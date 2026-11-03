@@ -73,6 +73,15 @@ namespace UE::TmvMedia::PathUtils
 	 * png, bmp, dds). TMV frame files, which it also plays, are not included: they can only be read through a media player.
 	 */
 	UE_API bool IsImageSequenceFrameFile(const FString& InFilename);
+
+	/**
+	 * Splits a printf-style frame file pattern, "frame_%06d.png", into its prefix ("frame_") and suffix (".png").
+	 * Returns false for a name without exactly one %d-style token.
+	 */
+	UE_API bool SplitFramePattern(const FString& InFileName, FString& OutPrefix, FString& OutSuffix);
+
+	/** Whether the file name is the prefix, one or more digits, then the suffix (case-insensitive). */
+	UE_API bool MatchesFramePattern(const FString& InFileName, const FString& InPrefix, const FString& InSuffix);
 }
 
 #undef UE_API

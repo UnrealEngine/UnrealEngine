@@ -14,6 +14,41 @@
 
 #define LOCTEXT_NAMESPACE "TmvMediaTranscodeJob"
 
+TRange<FTimespan> FTmvMediaTranscodeJobSettings::GetTrimmedRange(const TRange<FTimespan>& InSourceRange) const
+{
+	if (!bEnableTrim || InSourceRange.IsEmpty() || !InSourceRange.HasLowerBound() || !InSourceRange.HasUpperBound())
+	{
+		return InSourceRange;
+	}
+
+	const FTimespan SourceStart = InSourceRange.GetLowerBoundValue();
+	const FTimespan SourceEnd = InSourceRange.GetUpperBoundValue();
+	const FTimespan Start = FMath::Clamp(SourceStart + FTimespan::FromSeconds(FMath::Max(TrimStartSeconds, 0.0)), SourceStart, SourceEnd);
+	const FTimespan End = TrimDurationSeconds > 0.0
+		? FMath::Min(Start + FTimespan::FromSeconds(TrimDurationSeconds), SourceEnd)
+		: SourceEnd;
+	return End > Start ? TRange<FTimespan>(Start, End) : TRange<FTimespan>::Empty();
+}
+
+FString FTmvMediaTranscodeJobSettings::GetAbsoluteAudioInputPath() const
+{
+	if (!bIncludeAudio)
+	{
+		return FString();
+	}
+	if (!AudioInputPath.FilePath.IsEmpty())
+	{
+		return UE::TmvMedia::PathUtils::ConvertSanitizedPathToFull(AudioInputPath.FilePath);
+	}
+	// Images read from files have no sound of their own.
+	return bUseMediaPlayer ? GetAbsoluteInputPath() : FString();
+}
+
+FString FTmvMediaTranscodeJobSettings::GetAbsoluteOverlayPath() const
+{
+	return bEnableOverlay && !Overlay.FilePath.FilePath.IsEmpty() ? UE::TmvMedia::PathUtils::ConvertSanitizedPathToFull(Overlay.FilePath.FilePath) : FString();
+}
+
 FString FTmvMediaTranscodeJobSettings::GetInputPath() const
 {
 	if (InputSource == ETmvMediaTranscodeInputSource::File)

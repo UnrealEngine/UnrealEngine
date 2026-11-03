@@ -4,8 +4,15 @@
 
 #include "Async/Async.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "FileMediaSource.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "IImageWrapperModule.h"
+#include "IMediaControls.h"
 #include "IMediaEventSink.h"
+#include "IMediaPlayer.h"
+#include "ImageCore.h"
+#include "ImageUtils.h"
 #include "MediaDelegates.h"
 #include "MediaPlayer.h"
 #include "MediaPlayerFacade.h"
@@ -13,12 +20,16 @@
 #include "MediaPlaylist.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "RHIGlobals.h"
 #include "ScreenPass.h"
 #include "TextureResource.h"
 #include "TmvMediaLog.h"
 #include "TmvMediaPlayerFrameProducerResource.h"
+#include "TmvMediaTranscodeMediaTexture.h"
 #include "Transcoder/TmvMediaFrameConverter.h"
 #include "Transcoder/TmvMediaFrameMips.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
@@ -27,25 +38,58 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaPlayerFrameProducer)
 
+static float GTmvTranscodeMediaPlayerPumpBudgetMs = 20.0f;
+static FAutoConsoleVariableRef CVarTmvTranscodeMediaPlayerPumpBudgetMs(
+	TEXT("TmvMedia.Transcode.MediaPlayer.PumpBudgetMs"),
+	GTmvTranscodeMediaPlayerPumpBudgetMs,
+	TEXT("Raise this for faster transcodes at the cost of a less responsive editor while one runs; 0 reads one frame per ")
+	TEXT("engine tick, as the media clock does.\n")
+	TEXT("Milliseconds of each tick a transcode may spend reading frames from a media player (one with V2 timing) ")
+	TEXT("back to back. It is checked between frames, so a tick can run over by the time one frame takes to decode. ")
+	TEXT("Default 20."),
+	ECVF_Default);
+
 namespace UE::TmvMedia::Private
 {
+	/** A sample the player delivered. */
+	struct FDeliveredSample
+	{
+		FTimespan Time = FTimespan::MinValue();
+		FTimespan Duration = FTimespan::Zero();
+		bool bHasPixels = true;
+		/** How many samples the player delivered, this one included. */
+		uint64 Count = 0;
+	};
+
 	/**
-	 * Added to the media player next to the media texture's sink, to record the delivered samples the media texture does
-	 * not render because they have no pixels (an image sequence's filled gap). Keeps no sample.
+	 * Added to the media player next to the media texture's sink, to record the samples the player delivers: the last one,
+	 * and the last one the media texture does not render because it has no pixels (an image sequence's filled gap). Keeps
+	 * no sample.
 	 */
-	class FSamplesWithoutPixelsSink : public FMediaTextureSampleSink
+	class FDeliveredSamplesSink : public FMediaTextureSampleSink
 	{
 	public:
 		virtual bool Enqueue(const TSharedRef<IMediaTextureSample, ESPMode::ThreadSafe>& InSample) override
 		{
 			// Same test as the media texture's for a sample it can't display.
-			if (!InSample->GetMediaTextureSampleConverter() && !InSample->IsExternalImage() && !InSample->GetTexture() && !InSample->GetBuffer())
+			const bool bHasPixels = InSample->GetMediaTextureSampleConverter() || InSample->IsExternalImage() || InSample->GetTexture() || InSample->GetBuffer();
+			FScopeLock Lock(&CriticalSection);
+			LastDelivered.Time = InSample->GetTime().Time;
+			LastDelivered.Duration = InSample->GetDuration();
+			LastDelivered.bHasPixels = bHasPixels;
+			++LastDelivered.Count;
+			if (!bHasPixels)
 			{
-				FScopeLock Lock(&CriticalSection);
-				LastSampleTime = InSample->GetTime().Time;
-				LastSampleDuration = InSample->GetDuration();
+				LastSampleTime = LastDelivered.Time;
+				LastSampleDuration = LastDelivered.Duration;
 			}
 			return true;
+		}
+
+		FDeliveredSample GetLastDelivered() const
+		{
+			FScopeLock Lock(&CriticalSection);
+			return LastDelivered;
 		}
 
 		virtual int32 Num() const override
@@ -64,7 +108,7 @@ namespace UE::TmvMedia::Private
 		}
 
 		/** Returns false if no sample without pixels was delivered. */
-		bool GetLastSample(FTimespan& OutTime, FTimespan& OutDuration) const
+		bool GetLastSampleWithoutPixels(FTimespan& OutTime, FTimespan& OutDuration) const
 		{
 			FScopeLock Lock(&CriticalSection);
 			OutTime = LastSampleTime;
@@ -74,6 +118,7 @@ namespace UE::TmvMedia::Private
 
 	private:
 		mutable FCriticalSection CriticalSection;
+		FDeliveredSample LastDelivered;
 		FTimespan LastSampleTime = FTimespan::MinValue();
 		FTimespan LastSampleDuration;
 		std::atomic<uint32> FlushCount = 0;
@@ -81,6 +126,56 @@ namespace UE::TmvMedia::Private
 }
 
 #define LOCTEXT_NAMESPACE "TmvMediaPlayerFrameProducer"
+
+namespace UE::TmvMedia::Private
+{
+	/**
+	 * A media source for a file. Only some extensions spawn one (mov, mp4, wmv, image sequences); any other file goes to
+	 * the players as a file, which they take by the formats they read (mkv and webm for Electra, for one).
+	 */
+	UMediaSource* MakeFileMediaSource(const FString& InPath, UObject* InOuter)
+	{
+		UMediaSource* Source = UMediaSource::SpawnMediaSourceForString(InPath, InOuter);
+		if (Source == nullptr && FPaths::FileExists(InPath))
+		{
+			UFileMediaSource* FileMediaSource = NewObject<UFileMediaSource>(InOuter, NAME_None, RF_Transient);
+			FileMediaSource->SetFilePath(InPath);
+			Source = FileMediaSource;
+		}
+		if (Source)
+		{
+			// Electra's D3D12 video decoder, which it does not use by default on Windows, decodes H.264 several times faster
+			// than the system decoder, whose ~8 ms per frame otherwise caps a transcode at about 120 frames per second.
+			static const FName AllowD3D12VideoDecoder("ElectraAllowD3D12VideoDecoder");
+			Source->SetMediaOptionBool(AllowD3D12VideoDecoder, true);
+		}
+		return Source;
+	}
+
+	/** Options for a player a transcode reads frames from, showing them in InMediaTexture. */
+	FMediaPlayerOptions MakeTranscodePlayerOptions(const UMediaTexture* InMediaTexture)
+	{
+		FMediaPlayerOptions Options;
+		Options.SetAllAsOptional();
+
+		// Environment_Sequencer vs Environment_Preview:
+		// in Environment_Preview, the player will not try to pre-cache as it is not necessary for transcoding.
+		Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::Environment(), MediaPlayerOptionValues::Environment_Preview());
+
+		Options.PlayOnOpen = EMediaPlayerOptionBooleanOverride::Disabled;
+		Options.Loop = EMediaPlayerOptionBooleanOverride::Disabled;
+		// Let the media start at whichever time it defaults to.
+		Options.SeekTimeType = EMediaPlayerOptionSeekTimeType::Ignored;
+		// We don't need audio.
+		Options.Tracks.Audio = -1;
+		// For image media, we avoid filling the global cache which will needlessly hold onto frame data.
+		Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ImgMediaSmartCacheEnabled(), FVariant(true));
+		// Setting a look ahead time to 0 means the minimum of precaching, which should be 2 frames.
+		Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ImgMediaSmartCacheTimeToLookAhead(), FVariant(0.0f));
+		Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ViewMediaTexture(), FVariant(FSoftObjectPath(InMediaTexture).ToString()));
+		return Options;
+	}
+}
 
 /** Timespan logging utility functions. */
 namespace UE::TmvMedia
@@ -133,25 +228,21 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 		return false;
 	}
 
-	RequestedMaxProcessingFrames = InParentJob->Settings.NumProducerThreads;
-	if (RequestedMaxProcessingFrames <= 0)
-	{
-		RequestedMaxProcessingFrames = 8;	// Default when unset.
-	}
-
-	// Upper bound to avoid overloading the system.
-	RequestedMaxProcessingFrames = FMath::Min(RequestedMaxProcessingFrames, FPlatformMisc::NumberOfCores());
+	// More frames than the resource can have readbacks pending for would not all be read back.
+	RequestedMaxProcessingFrames = FMath::Min(UE::TmvMedia::GetRequestedFramesInFlight(InParentJob->Settings.NumProducerThreads),
+		FTmvMediaPlayerFrameProducerResource::MaxPendingReadbacks);
 
 	// Start at a single in-flight frame. The per-frame readback footprint is only known once the
 	// first frame renders; TryApplyMemoryAwareConcurrencyLimit then raises this to the memory-aware
 	// ceiling. Starting low avoids a burst of full-res readbacks before that ceiling is computed.
 	MaxProcessingFrames = 1;
+	InParentJob->FramesInFlight = MaxProcessingFrames;
 	bConcurrencyLimitApplied = false;
 
 	// Create media source.
 	if (InParentJob->Settings.InputSource == ETmvMediaTranscodeInputSource::File)
 	{
-		MediaSource = UMediaSource::SpawnMediaSourceForString(InParentJob->Settings.GetAbsoluteInputPath(), this);
+		MediaSource = UE::TmvMedia::Private::MakeFileMediaSource(InParentJob->Settings.GetAbsoluteInputPath(), this);
 		if (MediaSource == nullptr)
 		{
 			const FText Message = FText::Format(LOCTEXT("FailedToCreateMediaSource", 
@@ -198,12 +289,14 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 	MediaPlayer->OnMediaEvent().AddUObject(this, &UTmvMediaPlayerFrameProducer::HandleMediaPlayerEvent);
 
 	// Create texture.
-	MediaTexture = NewObject<UMediaTexture>(this, "MediaTexture", RF_Transient);
+	MediaTexture = NewObject<UTmvMediaTranscodeMediaTexture>(this, "MediaTexture", RF_Transient);
 	MediaTexture->SetMediaPlayer(MediaPlayer);
-	SamplesWithoutPixelsSink = MakeShared<UE::TmvMedia::Private::FSamplesWithoutPixelsSink, ESPMode::ThreadSafe>();
-	MediaPlayer->GetPlayerFacade()->AddVideoSampleSink(SamplesWithoutPixelsSink.ToSharedRef());
-	// Have the media texture generate the mipmaps (if possible).
-	MediaTexture->EnableGenMips = InParentJob->Settings.bEnableMipMapping;
+	DeliveredSamplesSink = MakeShared<UE::TmvMedia::Private::FDeliveredSamplesSink, ESPMode::ThreadSafe>();
+	MediaPlayer->GetPlayerFacade()->AddVideoSampleSink(DeliveredSamplesSink.ToSharedRef());
+	// Have the media texture generate the mipmaps (if possible). A transform makes its own from the full-size frame when
+	// it scales down (see FTmvMediaPlayerFrameProducerResource): the media texture's mips shift the levels of some
+	// decoders' output (AV1, VP9).
+	MediaTexture->EnableGenMips = InParentJob->Settings.bEnableMipMapping && !InParentJob->Settings.bEnableTransform;
 	MediaTexture->UpdateResource();
 
 	ProducerResource = MakeShared<FTmvMediaPlayerFrameProducerResource>(InParentJob, MediaTexture);
@@ -221,39 +314,32 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 	});
 
 	// Start playing.
+	JobSettings = InParentJob->Settings;
 	MediaStartTime = CurrentTime = MediaFrameDuration = FTimespan::Zero();
 	MediaPlaybackRange = TRange<FTimespan>::Empty();
 	MediaFrameRate = FFrameRate(0, 0);
 	FrameRateOverride = InParentJob->Settings.GetFrameRateOverride();
 	PreviousRenderedSampleTime = FTimespan::MinValue();
 	HeldFrameSampleTime = FTimespan::MinValue();
+	bCanPumpFrames = false;
+	bPumpFrames = false;
+	bMediaEndReached = false;
+	LastMovedSampleTime = FTimespan::MinValue();
+	PumpedSampleTimesInFlight.Reset();
 
-	FMediaPlayerOptions Options;
-	Options.SetAllAsOptional();
-
-	// Environment_Sequencer vs Environment_Preview:
-	// in Environment_Preview, the player will not try to pre-cache as it is not necessary for transcoding.
-	Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::Environment(), MediaPlayerOptionValues::Environment_Preview());
-	
-	// Read the time code from the source media if available.
-	Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ParseTimecodeInfo(), FVariant());
-	
-	Options.PlayOnOpen = EMediaPlayerOptionBooleanOverride::Disabled;
-	Options.Loop = EMediaPlayerOptionBooleanOverride::Disabled;
-	// Let the media start at whichever time it defaults to.
-	Options.SeekTimeType = EMediaPlayerOptionSeekTimeType::Ignored;
-	// We don't need audio.
-	Options.Tracks.Audio = -1;
-	// For image media, we avoid filling the global cache which will needlessly hold onto frame data.
-	Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ImgMediaSmartCacheEnabled(), FVariant(true));
-	// Setting a look ahead time to 0 means the minimum of precaching, which should be 2 frames.
-	Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ImgMediaSmartCacheTimeToLookAhead(), FVariant(0.0f));
-	Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ViewMediaTexture(), FVariant(FSoftObjectPath(MediaTexture).ToString()));
+	bOverlayReady = true;
+	bOverlayVisible = true;
+	if (JobSettings.bEnableOverlay && !StartOverlay(InParentJob))
+	{
+		Close(InParentJob);
+		return false;
+	}
 
 	CurrentState = EState::Opening;
 	WatchdogTimeRemaining = 10.0f;	// We will wait up to 10 seconds for the video to open.
-	
-	if (!MediaPlayer->OpenSourceWithOptions(MediaSource, Options))
+
+	// The first frame is drawn with a video overlay's first frame over it, so the media player opens once that is there.
+	if (bOverlayReady && !OpenMediaPlayer())
 	{
 		Close(InParentJob);
 		return false;
@@ -310,6 +396,12 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 		}
 	case EState::Opening:
 		{
+			if (!bOverlayReady && TryReadyOverlay(InParentJob) && !OpenMediaPlayer())
+			{
+				CurrentState = EState::Failed;
+				break;
+			}
+
 			// Make sure this doesn't drag on forever.
 			if ((WatchdogTimeRemaining -= DeltaTime) < 0.0f)
 			{
@@ -329,6 +421,11 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 			}
 
 			TryUpdateMediaInfo();
+			if (CurrentState != EState::Open)
+			{
+				// The media info showed the job can't read the media: playing it would hide that.
+				break;
+			}
 
 			// Wait for the first frame to be rendered (while player is paused).
 			// WARNING: This may not happen for all players. Some players don't produce frames until SetRate(1).
@@ -367,12 +464,19 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 						return;
 					}
 					
+					// The first frame came through the media clock's tick; the pump can take over from the next one.
+					const TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> Player = MediaPlayer->GetPlayerFacade()->GetPlayer();
+					bCanPumpFrames = GTmvTranscodeMediaPlayerPumpBudgetMs > 0.0f && Player.IsValid()
+						&& Player->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::UsePlaybackTimingV2);
+					LastMovedSampleTime = RenderedFrameTime;
+
 					// Since we already rendered the first frame, we want to block on the next one.
 					CurrentTime += FrameDuration;
 					UE_LOGF(LogTmvMedia, Verbose,
 						"Transcode Frame Producer: Initial SetBlockOnTimeRange [%ls, %ls) (target frame after first).",
 						*ToString(CurrentTime), *ToString(CurrentTime + FrameDuration));
 					MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(CurrentTime, CurrentTime + FrameDuration));
+					SyncOverlay(CurrentTime - MediaStartTime);
 				
 					MediaPlayer->Play();
 					if (MediaPlayer->IsPreparing())
@@ -408,13 +512,13 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 			{
 				CurrentState = EState::Playing;
 				WatchdogTimeRemaining = 5.0f;	// Reset watchdog.
-				HandlePlaying(InParentJob, DeltaTime);
+				HandlePlaying(InParentJob, InTime, DeltaTime);
 			}
 			break;
 		}
 	case EState::Playing:
 		{
-			HandlePlaying(InParentJob, DeltaTime);
+			HandlePlaying(InParentJob, InTime, DeltaTime);
 			break;
 		}
 	case EState::MediaCompleted:
@@ -440,6 +544,8 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 
 		if (ProducerResource)
 		{
+			// The count is read after the fence: once that has passed, it includes every frame the pump sent.
+			const bool bRenderedPumpedFrames = MediaCompletedFence.IsFenceComplete();
 			const int32 CurrentSubmittedCount = ProducerResource->GetSubmittedCount();
 			
 			int32 RenderedFrameIndex = 0;
@@ -470,7 +576,7 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 
 			// Wait for final captures to process.
 			ensure(CurrentSubmittedCount >= 0);
-			if (CurrentSubmittedCount == 0)
+			if (CurrentSubmittedCount == 0 && bRenderedPumpedFrames)
 			{
 				int32 FramesProduced = RenderedFrameIndex + 1;
 				
@@ -545,7 +651,7 @@ bool UTmvMediaPlayerFrameProducer::TryFailOnInsufficientMemory(UTmvMediaTranscod
 	return true;
 }
 
-void UTmvMediaPlayerFrameProducer::TryApplyMemoryAwareConcurrencyLimit()
+void UTmvMediaPlayerFrameProducer::TryApplyMemoryAwareConcurrencyLimit(UTmvMediaTranscodeJob* InParentJob)
 {
 	if (bConcurrencyLimitApplied || !ProducerResource.IsValid())
 	{
@@ -555,6 +661,7 @@ void UTmvMediaPlayerFrameProducer::TryApplyMemoryAwareConcurrencyLimit()
 	if (!UE::TmvMedia::IsMemoryAwareConcurrencyEnabled())
 	{
 		MaxProcessingFrames = RequestedMaxProcessingFrames;	// Legacy fixed cap.
+		InParentJob->FramesInFlight = MaxProcessingFrames;
 		bConcurrencyLimitApplied = true;
 		return;
 	}
@@ -576,10 +683,11 @@ void UTmvMediaPlayerFrameProducer::TryApplyMemoryAwareConcurrencyLimit()
 
 	MaxProcessingFrames = UE::TmvMedia::ClampConcurrencyToBudget(
 		Budget, RequestedMaxProcessingFrames, TEXT("Transcode Frame Producer"));
+	InParentJob->FramesInFlight = MaxProcessingFrames;
 	bConcurrencyLimitApplied = true;
 }
 
-void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParentJob, float InDeltaTime)
+void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaTranscodeJobTime& InTime, float InDeltaTime)
 {
 	using namespace UE::TmvMedia;
 	
@@ -597,10 +705,19 @@ void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParent
 
 	// Now that frames are rendering, the per-frame readback footprint is (or soon will be) known;
 	// raise the in-flight ceiling from its conservative start to what memory can hold.
-	TryApplyMemoryAwareConcurrencyLimit();
+	TryApplyMemoryAwareConcurrencyLimit(InParentJob);
 
 	// Get which frame the player is on.
 	const FTimespan RenderedSampleTime = ProducerResource->GetLastRenderedSampleTime();
+
+	// Past its end the player delivers nothing more; once what it delivered is rendered, there is no next frame to wait for.
+	if (bMediaEndReached && RenderedSampleTime != FTimespan::MinValue() && RenderedSampleTime >= DeliveredSamplesSink->GetLastDelivered().Time)
+	{
+		UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Media ended at %ls, before the playback range [%ls, %ls].",
+			*ToString(RenderedSampleTime), *ToString(MediaPlaybackRange.GetLowerBound()), *ToString(MediaPlaybackRange.GetUpperBound()));
+		CompleteMedia();
+		return;
+	}
 
 	if ((WatchdogTimeRemaining -= InDeltaTime) < 0.0f)
 	{
@@ -654,86 +771,26 @@ void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParent
 	
 	const FTimespan EndRenderedSampleTime = RenderedSampleTime + FrameDuration;
 
+	// Until the player can block on a fetch (it may still be buffering), frames come one per tick below; then the pump runs to the end.
+	if (bCanPumpFrames && !bPumpFrames)
+	{
+		const TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> Player = MediaPlayer->GetPlayerFacade()->GetPlayer();
+		bPumpFrames = Player.IsValid() && Player->GetControls().CanControl(EMediaControl::BlockOnFetch);
+	}
+
+	if (bPumpFrames)
+	{
+		PumpFrames(InParentJob, InTime);
+		return;
+	}
+
 	// Render time caught up with play time?
 	if (EndRenderedSampleTime >= CurrentTime)
 	{
-		const FFrameRate FrameRate = TimeUtils::GetOrComputeFrameRate(MediaFrameRate, FrameDuration);
-		int32 RenderedFrameIndex = 0;
-		int32 TotalFrames = 0;
-
-		if (FrameRate.IsValid())
-		{
-			const FTimespan RelativeFrameTime = RenderedSampleTime - MediaStartTime;
-			RenderedFrameIndex = TimeUtils::RoundToFrameIndex(FrameRate, RelativeFrameTime.GetTotalSeconds());
-
-			if (!MediaPlaybackRange.IsEmpty())
-			{
-				const FTimespan SequenceDuration = MediaPlaybackRange.Size<FTimespan>();
-				TotalFrames = TimeUtils::RoundToFrameIndex(FrameRate, SequenceDuration.GetTotalSeconds());
-			}
-		}
-
 		// Throttle the number of frames we send to avoid flooding encoding.
 		if (ProducerResource->GetSubmittedCount() < MaxProcessingFrames)
 		{
-			// Update notification.
-			UTmvMediaTranscodeJob::SafeUpdateProgress(InParentJob, FMath::Min(RenderedFrameIndex+1, TotalFrames), TotalFrames);
-
-			// Move to the next frame in the sequence.
-			CurrentTime = RenderedSampleTime + FrameDuration;
-
-			UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Moving to next frame: Rendered Time:%ls (Index: %d) Rendered Duration:%ls",
-				*ToString(RenderedSampleTime), RenderedFrameIndex, *ToString(FrameDuration));
-
-			if (!MediaPlaybackRange.IsEmpty())
-			{
-				// For detecting the last frame, it is possible there are small imprecision on the upper bound
-				// of the range or the frame's duration. Those values may be rounded down or up by 1 tick depending on players or
-				// containers. We will give a tolerance of a small fraction of a frame to the detection of the last frame to compensate.
-				const FTimespan UpperBoundTolerance = FMath::Max(FrameDuration * 0.1, FTimespan(2));
-				if (CurrentTime < MediaPlaybackRange.GetUpperBoundValue() - UpperBoundTolerance)
-				{
-					const TRange<FTimespan> NextBlockOnRange = TRange<FTimespan>(CurrentTime + FTimespan(1), CurrentTime + FrameDuration);
-					MediaPlayer->SetBlockOnTimeRange(NextBlockOnRange);
-				}
-				else
-				{
-					// Warn if the last expected frame may not have been rendered yet.
-					// CurrentTime here is the *next* frame's expected start time; the player should already
-					// have produced frame (RenderedFrameIndex) but the final one may still be in flight.
-					const int32 LastSubmittedSoFar = ProducerResource->GetSubmittedCount();
-					
-					if ((RenderedFrameIndex + 1) < TotalFrames)
-					{
-						UE_LOGF(LogTmvMedia, Warning,
-							"Transcode Frame Producer: Media completed but only %d/%d frames rendered. NextTime=%ls Range=[%ls, %ls] Tolerance=%ls LastRendered=%ls Submitted=%d.",
-							RenderedFrameIndex + 1, TotalFrames,
-							*ToString(CurrentTime),
-							*ToString(MediaPlaybackRange.GetLowerBound()), *ToString(MediaPlaybackRange.GetUpperBound()),
-							*ToString(UpperBoundTolerance),
-							*ToString(RenderedSampleTime),
-							LastSubmittedSoFar);
-					}
-					else
-					{
-						UE_LOGF(LogTmvMedia, Verbose,
-							"Transcode Frame Producer: Media completed: NextTime=%ls Range=[%ls, %ls] Tolerance=%ls LastRendered=%ls RenderedFrame=%d/%d Submitted=%d.",
-							*ToString(CurrentTime),
-							*ToString(MediaPlaybackRange.GetLowerBound()), *ToString(MediaPlaybackRange.GetUpperBound()),
-							*ToString(UpperBoundTolerance),
-							*ToString(RenderedSampleTime),
-							RenderedFrameIndex + 1, TotalFrames,
-							LastSubmittedSoFar);
-					}
-
-					// Frame production is completed on the player side, need to wait for the rest of the stages to finish.
-					CurrentState = EState::MediaCompleted;
-					WatchdogTimeRemaining = 10.0f;
-					LastSubmittedCount = LastSubmittedSoFar;
-					// removing the block on range ensures the player can complete without blocking.
-					MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>::Empty());
-				}
-			}
+			MoveToNextFrame(InParentJob, RenderedSampleTime, FrameDuration);
 		}
 		else
 		{
@@ -741,21 +798,417 @@ void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParent
 			// we wait, otherwise this could lead to timeouts because of the encoder.
 			WatchdogTimeRemaining = 5.0f;
 
-			UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: WAITING  Player Time: %ls Rendered Time: %ls Playback Range: [%ls, %ls] Frame: %d",
+			UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: WAITING  Player Time: %ls Rendered Time: %ls Playback Range: [%ls, %ls]",
 				*ToString(CurrentTime),
 				*ToString(RenderedSampleTime),
 				*ToString(MediaPlaybackRange.GetLowerBound()),
-				*ToString(MediaPlaybackRange.GetUpperBound()),
-				RenderedFrameIndex);
+				*ToString(MediaPlaybackRange.GetUpperBound()));
 		}
 	}
+}
+
+void UTmvMediaPlayerFrameProducer::PumpFrames(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaTranscodeJobTime& InTime)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UTmvMediaPlayerFrameProducer::PumpFrames);
+
+	const TSharedRef<FMediaPlayerFacade, ESPMode::ThreadSafe> Facade = MediaPlayer->GetPlayerFacade();
+	const double Deadline = FPlatformTime::Seconds() + GTmvTranscodeMediaPlayerPumpBudgetMs / 1000.0;
+
+	const FTimespan LastRenderedSampleTime = ProducerResource->GetLastRenderedSampleTime();
+	PumpedSampleTimesInFlight.RemoveAll([LastRenderedSampleTime](const FTimespan& InSampleTime) { return InSampleTime <= LastRenderedSampleTime; });
+
+	// A full pipeline waits on the encoder, which can be slow; the player is not stalled.
+	if (ProducerResource->GetSubmittedCount() + PumpedSampleTimesInFlight.Num() >= MaxProcessingFrames)
+	{
+		WatchdogTimeRemaining = 5.0f;
+	}
+
+	while (CurrentState == EState::Playing && FPlatformTime::Seconds() < Deadline
+		&& ProducerResource->GetSubmittedCount() + PumpedSampleTimesInFlight.Num() < MaxProcessingFrames)
+	{
+		// The media clock's tick may have fetched the block range's frame already; if not, fetch it, which waits for the
+		// player to deliver it.
+		UE::TmvMedia::Private::FDeliveredSample Delivered = DeliveredSamplesSink->GetLastDelivered();
+		if (Delivered.Time <= LastMovedSampleTime)
+		{
+			Facade->TickInput(FTimespan::Zero(), FTimespan::MinValue());
+			Delivered = DeliveredSamplesSink->GetLastDelivered();
+			if (Delivered.Time <= LastMovedSampleTime)
+			{
+				break;
+			}
+		}
+		WatchdogTimeRemaining = 5.0f;
+
+		if (Delivered.bHasPixels)
+		{
+			// The media texture's queue holds the sample just delivered, which it renders now rather than on the media
+			// clock's render tick.
+			MediaTexture->RenderDeliveredSample();
+		}
+		else
+		{
+			// The media texture still shows the previous frame, which stands for this one.
+			HeldFrameSampleTime = Delivered.Time;
+			ENQUEUE_RENDER_COMMAND(TmvMediaCaptureHeldFrame)([Resource = ProducerResource, Delivered](FRHICommandListImmediate&)
+			{
+				Resource->CaptureHeldFrame_RenderThread(Delivered.Time, Delivered.Duration);
+			});
+		}
+		PumpedSampleTimesInFlight.Add(Delivered.Time);
+
+		// A player recycles a decoded frame only once the GPU work that used it is done, which the engine otherwise submits
+		// at the end of the frame. A player with a small frame pool (Protron for ProRes, DNx, HAP; Electra for AV1) would
+		// run out within the tick, and the next fetch would wait until the facade gives up blocking.
+		ENQUEUE_RENDER_COMMAND(TmvMediaPumpFlush)([](FRHICommandListImmediate& InRHICmdList)
+		{
+			InRHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources, ERHISubmitFlags::SubmitToGPU);
+		});
+
+		const FTimespan FrameDuration = Delivered.Duration > FTimespan::Zero() ? Delivered.Duration : MediaFrameDuration;
+		if (!MoveToNextFrame(InParentJob, Delivered.Time, FrameDuration))
+		{
+			break;
+		}
+	}
+
+	// The readbacks of the frames rendered so far can complete before the next tick polls them.
+	ENQUEUE_RENDER_COMMAND(ProcessPendingReadbackRequests)([ProducerResourceWeak = ProducerResource.ToWeakPtr(), InTime](FRHICommandListImmediate& InRHICmdList)
+	{
+		if (const TSharedPtr<FTmvMediaPlayerFrameProducerResource> Resource = ProducerResourceWeak.Pin())
+		{
+			Resource->ProcessPendingReadbackRequests(InRHICmdList, InTime);
+		}
+	});
+}
+
+bool UTmvMediaPlayerFrameProducer::MoveToNextFrame(UTmvMediaTranscodeJob* InParentJob, const FTimespan& InSampleTime, const FTimespan& InFrameDuration)
+{
+	using namespace UE::TmvMedia;
+
+	const FFrameRate FrameRate = TimeUtils::GetOrComputeFrameRate(MediaFrameRate, InFrameDuration);
+	int32 FrameIndex = 0;
+	int32 TotalFrames = 0;
+	if (FrameRate.IsValid())
+	{
+		FrameIndex = TimeUtils::RoundToFrameIndex(FrameRate, (InSampleTime - MediaStartTime).GetTotalSeconds());
+		if (!MediaPlaybackRange.IsEmpty())
+		{
+			TotalFrames = TimeUtils::RoundToFrameIndex(FrameRate, MediaPlaybackRange.Size<FTimespan>().GetTotalSeconds());
+		}
+	}
+	UTmvMediaTranscodeJob::SafeUpdateProgress(InParentJob, FMath::Min(FrameIndex + 1, TotalFrames), TotalFrames);
+
+	// Move to the next frame in the sequence.
+	LastMovedSampleTime = InSampleTime;
+	CurrentTime = InSampleTime + InFrameDuration;
+
+	UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Moving to next frame: Time:%ls (Index: %d) Duration:%ls",
+		*ToString(InSampleTime), FrameIndex, *ToString(InFrameDuration));
+
+	if (MediaPlaybackRange.IsEmpty())
+	{
+		return true;	// The end is the player's end-reached event.
+	}
+
+	// For detecting the last frame, it is possible there are small imprecision on the upper bound
+	// of the range or the frame's duration. Those values may be rounded down or up by 1 tick depending on players or
+	// containers. We will give a tolerance of a small fraction of a frame to the detection of the last frame to compensate.
+	const FTimespan UpperBoundTolerance = FMath::Max(InFrameDuration * 0.1, FTimespan(2));
+	if (CurrentTime < MediaPlaybackRange.GetUpperBoundValue() - UpperBoundTolerance)
+	{
+		MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(CurrentTime + FTimespan(1), CurrentTime + InFrameDuration));
+		SyncOverlay(CurrentTime - MediaStartTime);
+		return true;
+	}
+
+	// CurrentTime here is the *next* frame's expected start time; the player should already have produced frame
+	// FrameIndex but the final one may still be in flight.
+	const int32 LastSubmittedSoFar = ProducerResource->GetSubmittedCount();
+	if ((FrameIndex + 1) < TotalFrames)
+	{
+		UE_LOGF(LogTmvMedia, Warning,
+			"Transcode Frame Producer: Media completed but only %d/%d frames read. NextTime=%ls Range=[%ls, %ls] Tolerance=%ls Last=%ls Submitted=%d.",
+			FrameIndex + 1, TotalFrames,
+			*ToString(CurrentTime),
+			*ToString(MediaPlaybackRange.GetLowerBound()), *ToString(MediaPlaybackRange.GetUpperBound()),
+			*ToString(UpperBoundTolerance),
+			*ToString(InSampleTime),
+			LastSubmittedSoFar);
+	}
+	else
+	{
+		UE_LOGF(LogTmvMedia, Verbose,
+			"Transcode Frame Producer: Media completed: NextTime=%ls Range=[%ls, %ls] Tolerance=%ls Last=%ls Frame=%d/%d Submitted=%d.",
+			*ToString(CurrentTime),
+			*ToString(MediaPlaybackRange.GetLowerBound()), *ToString(MediaPlaybackRange.GetUpperBound()),
+			*ToString(UpperBoundTolerance),
+			*ToString(InSampleTime),
+			FrameIndex + 1, TotalFrames,
+			LastSubmittedSoFar);
+	}
+
+	CompleteMedia();
+	return false;
+}
+
+void UTmvMediaPlayerFrameProducer::CompleteMedia()
+{
+	// Frame production is completed on the player side, need to wait for the rest of the stages to finish.
+	CurrentState = EState::MediaCompleted;
+	WatchdogTimeRemaining = 10.0f;
+	LastSubmittedCount = ProducerResource ? ProducerResource->GetSubmittedCount() : 0;
+	MediaCompletedFence.BeginFence();
+	// removing the block on range ensures the player can complete without blocking.
+	MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>::Empty());
+}
+
+bool UTmvMediaPlayerFrameProducer::OpenMediaPlayer()
+{
+	FMediaPlayerOptions Options = UE::TmvMedia::Private::MakeTranscodePlayerOptions(MediaTexture);
+	// Read the time code from the source media if available.
+	Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ParseTimecodeInfo(), FVariant());
+	return MediaPlayer->OpenSourceWithOptions(MediaSource, Options);
+}
+
+bool UTmvMediaPlayerFrameProducer::StartOverlay(UTmvMediaTranscodeJob* InParentJob)
+{
+	const FString OverlayPath = InParentJob->Settings.GetAbsoluteOverlayPath();
+	auto ReportFailure = [InParentJob, &OverlayPath]()
+	{
+		const FText Message = FText::Format(LOCTEXT("FailedToOpenOverlay", "Failed to open the overlay \"{0}\""), FText::FromString(OverlayPath));
+		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
+		UE_LOGF(LogTmvMedia, Error, "MediaPlayerFrameProducer::StartOverlay: %ls.", *Message.ToString());
+		return false;
+	};
+
+	// By extension: a still is read whole, and a video can be large.
+	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>("ImageWrapper");
+	if (ImageWrapperModule.GetImageFormatFromExtension(*OverlayPath) != EImageFormat::Invalid)
+	{
+		FImage Image;
+		if (!FImageUtils::LoadImage(*OverlayPath, Image))
+		{
+			return ReportFailure();
+		}
+		// The still is uploaded as one texture.
+		const int32 MaxTextureDimension = static_cast<int32>(GetMax2DTextureDimension());
+		if (Image.SizeX > MaxTextureDimension || Image.SizeY > MaxTextureDimension)
+		{
+			const FText Message = FText::Format(LOCTEXT("OverlayTooLarge", "The overlay \"{0}\" is {1}x{2}, larger than a texture can be ({3} pixels on a side)"),
+				FText::FromString(OverlayPath), Image.SizeX, Image.SizeY, MaxTextureDimension);
+			UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
+			UE_LOGF(LogTmvMedia, Error, "MediaPlayerFrameProducer::StartOverlay: %ls.", *Message.ToString());
+			return false;
+		}
+		ENQUEUE_RENDER_COMMAND(TmvMediaUploadOverlay)([ResourceWeak = ProducerResource.ToWeakPtr(), Image = MoveTemp(Image)](FRHICommandListImmediate& InRHICmdList)
+		{
+			if (const TSharedPtr<FTmvMediaPlayerFrameProducerResource> Resource = ResourceWeak.Pin())
+			{
+				Resource->SetOverlayImage_RenderThread(InRHICmdList, Image);
+			}
+		});
+		return true;
+	}
+
+	OverlaySource = UE::TmvMedia::Private::MakeFileMediaSource(OverlayPath, this);
+	if (OverlaySource == nullptr)
+	{
+		return ReportFailure();
+	}
+	OverlayPlayer = NewObject<UMediaPlayer>(this, "OverlayPlayer", RF_Transient);
+	OverlayPlayer->PlayOnOpen = false;
+	OverlayPlayer->SetLooping(false);
+	OverlayPlayer->OnMediaEvent().AddUObject(this, &UTmvMediaPlayerFrameProducer::HandleOverlayMediaEvent);
+
+	OverlayTexture = NewObject<UTmvMediaTranscodeMediaTexture>(this, "OverlayTexture", RF_Transient);
+	OverlayTexture->SetMediaPlayer(OverlayPlayer);
+	OverlayTexture->EnableGenMips = false;
+	OverlayTexture->UpdateResource();
+	OverlaySamplesSink = MakeShared<UE::TmvMedia::Private::FDeliveredSamplesSink, ESPMode::ThreadSafe>();
+	OverlayPlayer->GetPlayerFacade()->AddVideoSampleSink(OverlaySamplesSink.ToSharedRef());
+	ProducerResource->SetOverlayMediaTexture(OverlayTexture);
+
+	OverlayStartTime = FTimespan::Zero();
+	OverlayEnd = FTimespan::MaxValue();
+	OverlayLoopStart = FTimespan::Zero();
+	OverlaySeekCount = 0;
+	bOverlayEndFound = false;
+	bOverlayReady = false;
+
+	return OverlayPlayer->OpenSourceWithOptions(OverlaySource, UE::TmvMedia::Private::MakeTranscodePlayerOptions(OverlayTexture)) || ReportFailure();
+}
+
+bool UTmvMediaPlayerFrameProducer::TryReadyOverlay(UTmvMediaTranscodeJob* InParentJob)
+{
+	// The engine's media clock ticks the overlay's player until it delivers its first frame.
+	const UE::TmvMedia::Private::FDeliveredSample First = OverlaySamplesSink->GetLastDelivered();
+	if (First.Count == 0)
+	{
+		return false;
+	}
+
+	// A V1 player delivers nothing to StepOverlay's fetch, so SyncOverlay would take the first frame for the last.
+	const TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> Player = OverlayPlayer->GetPlayerFacade()->GetPlayer();
+	if (!Player.IsValid() || !Player->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::UsePlaybackTimingV2))
+	{
+		const FText Message = FText::Format(LOCTEXT("OverlayPlayerNotSupported",
+			"The media player that reads the overlay \"{0}\" can't be stepped frame by frame"),
+			FText::FromString(JobSettings.GetAbsoluteOverlayPath()));
+		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
+		UE_LOGF(LogTmvMedia, Error, "MediaPlayerFrameProducer: %ls.", *Message.ToString());
+		CurrentState = EState::NotSupported;
+		return false;
+	}
+	// Rendered now, ahead of the first frame, which the media player has not delivered: it is not open yet.
+	OverlayTexture->RenderDeliveredSample();
+	bOverlayReady = true;
+	OverlayStartTime = First.Time;
+	const FTimespan Duration = OverlayPlayer->GetDuration();
+	OverlayEnd = Duration > OverlayStartTime && Duration != FTimespan::MaxValue() ? Duration - OverlayStartTime : FTimespan::MaxValue();
+	// Paused until SyncOverlay first sets a block range: playing, the engine's media clock would run it ahead of the output.
+	return true;
+}
+
+void UTmvMediaPlayerFrameProducer::StepOverlay()
+{
+	const uint64 Delivered = OverlaySamplesSink->GetLastDelivered().Count;
+	// Waits for the block range's frame, as PumpFrames does for the media player.
+	OverlayPlayer->GetPlayerFacade()->TickInput(FTimespan::Zero(), FTimespan::MinValue());
+	const UE::TmvMedia::Private::FDeliveredSample Shown = OverlaySamplesSink->GetLastDelivered();
+	if (Shown.Count != Delivered && Shown.bHasPixels)
+	{
+		OverlayTexture->RenderDeliveredSample();
+	}
+}
+
+void UTmvMediaPlayerFrameProducer::SyncOverlay(const FTimespan& InOutputTime)
+{
+	if (!OverlayPlayer || !bOverlayReady)
+	{
+		return;
+	}
+
+	// Sample times are rounded to ticks, so the overlay frame that starts with an output frame can start a tick or two
+	// after it. No overlay has frames this close together.
+	const FTimespan RoundingSlack = FTimespan::FromMilliseconds(0.1);
+
+	// The overlay steps a frame at a time until its frame reaches the target: a player that has delivered its last frame
+	// stops, and from then on delivers its next frame whatever the block range. The bound allows 64 overlay frames per
+	// output frame.
+	constexpr int32 MaxSteps = 64;
+	for (int32 Step = 0; Step < MaxSteps; ++Step)
+	{
+		const UE::TmvMedia::Private::FDeliveredSample Shown = OverlaySamplesSink->GetLastDelivered();
+		FTimespan Target = FMath::Max(InOutputTime - OverlayLoopStart, FTimespan::Zero()) + RoundingSlack;
+		if (Target >= OverlayEnd)
+		{
+			switch (JobSettings.Overlay.End)
+			{
+			case ETmvMediaTranscodeOverlayEnd::Hide:
+				SetOverlayVisible(false);
+				return;
+			case ETmvMediaTranscodeOverlayEnd::Hold:
+				// Inside the last frame by the end known so far, so the block range has a frame to wait for. Once
+				// shown, the media texture keeps showing it.
+				Target = OverlayEnd - FMath::Max(FTimespan(Shown.Duration.GetTicks() / 2), FTimespan(1));
+				break;
+			case ETmvMediaTranscodeOverlayEnd::Loop:
+				// A seek, not the player's own looping: that repeats the duration, which can run past the last frame.
+				OverlayLoopStart += FTimespan(Target.GetTicks() / OverlayEnd.GetTicks() * OverlayEnd.GetTicks());
+				OverlaySeekCount = Shown.Count;
+				OverlayPlayer->Seek(FTimespan::Zero());
+				OverlayPlayer->Play();
+				continue;
+			}
+		}
+		SetOverlayVisible(true);
+
+		// Done once the frame shown reaches past the target. One that starts after it (a gap in the overlay) stays too.
+		const FTimespan MediaTarget = OverlayStartTime + Target;
+		const bool bShownSinceSeek = Shown.Count > OverlaySeekCount;
+		if (bShownSinceSeek && MediaTarget < Shown.Time + FMath::Max(Shown.Duration, FTimespan(1)))
+		{
+			return;
+		}
+		// The frame after the one shown, not the target's: past the last frame (where a longer sound track still runs)
+		// the player has no frame at the target, and would deliver none of the frames before it either.
+		const FTimespan NextFrame = (bShownSinceSeek ? Shown.Time + FMath::Max(Shown.Duration, FTimespan(1)) : OverlayStartTime) + RoundingSlack;
+		OverlayPlayer->SetBlockOnTimeRange(TRange<FTimespan>(NextFrame, NextFrame + FTimespan(1)));
+		if (!OverlayPlayer->IsPlaying())
+		{
+			OverlayPlayer->Play();
+		}
+		StepOverlay();
+		if (bShownSinceSeek && OverlaySamplesSink->GetLastDelivered().Count == Shown.Count)
+		{
+			if (bOverlayEndFound)
+			{
+				return;
+			}
+			// No frame after the one shown: it is the last, wherever the duration says the overlay ends.
+			const FTimespan LastFrameEnd = FMath::Max(Shown.Time + Shown.Duration - OverlayStartTime, FTimespan(1));
+			if (FMath::Abs((LastFrameEnd - OverlayEnd).GetTicks()) > RoundingSlack.GetTicks())
+			{
+				OverlayEnd = LastFrameEnd;
+			}
+			bOverlayEndFound = true;
+			if (Target < OverlayEnd)
+			{
+				return;
+			}
+		}
+	}
+}
+
+void UTmvMediaPlayerFrameProducer::SetOverlayVisible(bool bInVisible)
+{
+	if (bOverlayVisible == bInVisible)
+	{
+		return;
+	}
+	bOverlayVisible = bInVisible;
+	ENQUEUE_RENDER_COMMAND(TmvMediaSetOverlayVisible)([ResourceWeak = ProducerResource.ToWeakPtr(), bInVisible](FRHICommandListImmediate&)
+	{
+		if (const TSharedPtr<FTmvMediaPlayerFrameProducerResource> Resource = ResourceWeak.Pin())
+		{
+			Resource->SetOverlayVisible_RenderThread(bInVisible);
+		}
+	});
+}
+
+void UTmvMediaPlayerFrameProducer::HandleOverlayMediaEvent(EMediaEvent InEvent)
+{
+	if (InEvent == EMediaEvent::MediaOpenFailed)
+	{
+		UE_LOGF(LogTmvMedia, Error, "MediaPlayerFrameProducer: Failed to open the overlay \"%ls\".", *JobSettings.GetAbsoluteOverlayPath());
+		CurrentState = EState::Failed;
+	}
+}
+
+void UTmvMediaPlayerFrameProducer::CloseOverlay()
+{
+	// The player holds its sinks weakly.
+	OverlaySamplesSink.Reset();
+	if (OverlayTexture)
+	{
+		OverlayTexture->SetMediaPlayer(nullptr);
+		OverlayTexture = nullptr;
+	}
+	if (OverlayPlayer)
+	{
+		OverlayPlayer->OnMediaEvent().RemoveAll(this);
+		OverlayPlayer->Close();
+		OverlayPlayer = nullptr;
+	}
+	OverlaySource = nullptr;
 }
 
 void UTmvMediaPlayerFrameProducer::TryCaptureHeldFrame(const FTimespan& InRenderedSampleTime)
 {
 	FTimespan SampleTime;
 	FTimespan SampleDuration;
-	if (!SamplesWithoutPixelsSink || !SamplesWithoutPixelsSink->GetLastSample(SampleTime, SampleDuration)
+	if (!DeliveredSamplesSink || !DeliveredSamplesSink->GetLastSampleWithoutPixels(SampleTime, SampleDuration)
 		|| SampleTime <= InRenderedSampleTime || SampleTime == HeldFrameSampleTime
 		|| ProducerResource->GetSubmittedCount() >= MaxProcessingFrames)
 	{
@@ -782,7 +1235,7 @@ void UTmvMediaPlayerFrameProducer::Close(const UTmvMediaTranscodeJob* InParentJo
 	}
 
 	// The player holds its sinks weakly.
-	SamplesWithoutPixelsSink.Reset();
+	DeliveredSamplesSink.Reset();
 
 	if (MediaTexture)
 	{
@@ -807,6 +1260,8 @@ void UTmvMediaPlayerFrameProducer::Close(const UTmvMediaTranscodeJob* InParentJo
 		MediaPlayer->Close();
 		MediaPlayer = nullptr;
 	}
+
+	CloseOverlay();
 
 	CurrentState = EState::Closed;
 	WatchdogTimeRemaining = 0.0f;
@@ -853,6 +1308,34 @@ void UTmvMediaPlayerFrameProducer::TryUpdatePlaybackRange()
 				MediaPlaybackRange = TRange<FTimespan>(FTimespan::Zero(), MediaDuration);
 			}
 		}
+
+		// From here on the playback range is the part of the media the job reads: the seek on open, the end of the
+		// job and the frame counts all follow it.
+		const FTimespan MediaStart = MediaPlaybackRange.GetLowerBoundValue();
+		MediaPlaybackRange = JobSettings.GetTrimmedRange(MediaPlaybackRange);
+		if (MediaPlaybackRange.IsEmpty())
+		{
+			UE_LOGF(LogTmvMedia, Error, "Transcode Frame Producer: The trim window starts past the end of the media.");
+			CurrentState = EState::NotSupported;
+			return;
+		}
+
+		// Without the seek on open, the player starts where the media does, and its first frames would stand for the
+		// trim window's.
+		if (MediaPlaybackRange.GetLowerBoundValue() > MediaStart && !MediaPlayer->SupportsSeeking())
+		{
+			UE_LOGF(LogTmvMedia, Error, "Transcode Frame Producer: The media does not support seeking, so it can't be read from the trim start.");
+			CurrentState = EState::NotSupported;
+			return;
+		}
+
+		ENQUEUE_RENDER_COMMAND(SetOutputDuration)([ProducerResourceWeak = ProducerResource.ToWeakPtr(), Duration = MediaPlaybackRange.Size<FTimespan>()](FRHICommandListImmediate& InRHICmdList)
+		{
+			if (const TSharedPtr<FTmvMediaPlayerFrameProducerResource> ProducerResource = ProducerResourceWeak.Pin())
+			{
+				ProducerResource->SetOutputDuration_RenderThread(Duration);
+			}
+		});
 
 		UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Media Playback Range [%ls, %ls].",
 			*ToString(MediaPlaybackRange.GetLowerBound()), *ToString(MediaPlaybackRange.GetUpperBound()));
@@ -928,10 +1411,12 @@ void UTmvMediaPlayerFrameProducer::TryUpdateFrameDuration()
 			}
 		});
 		
-		// Update the track info
+		// Update the track info. Downstream stages see the output's frame rate.
 		{
 			FTmvMediaFrameProducerTrackInfo LocalVideoTrackInfo = GetVideoTrackInfo();
-			LocalVideoTrackInfo.FrameRate = OutputFrameRate;
+			LocalVideoTrackInfo.FrameRate = (JobSettings.bEnableOutputFrameRate && JobSettings.OutputFrameRate.IsValid())
+				? JobSettings.OutputFrameRate
+				: OutputFrameRate;
 			SetVideoTrackInfo(LocalVideoTrackInfo);
 		}
 	}
@@ -963,15 +1448,12 @@ void UTmvMediaPlayerFrameProducer::OnMediaOpenFailed(FString InUrl)
 void UTmvMediaPlayerFrameProducer::OnMediaEndReached()
 {
 	UE_LOGF(LogTmvMedia, Verbose, "MediaPlayerFrameProducer Media End Reached");
+	bMediaEndReached = true;
 
 	// This event is not precise enough, we will use it only if we don't have a playback range.
 	if (MediaPlaybackRange.IsEmpty())
 	{
-		CurrentState = EState::MediaCompleted;
-		WatchdogTimeRemaining = 10.0f;
-	
-		// Unblock the player.
-		MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>::Empty());
+		CompleteMedia();
 	}
 }
 
@@ -1022,10 +1504,11 @@ void UTmvMediaPlayerFrameProducer::HandleMediaPlayerEvent(EMediaEvent Event)
 	// Ensure FrameDuration and playback range are queried before we use them below.
 	TryUpdateMediaInfo();
 
-	// Anchor the seek/block-on at the start of the playback range.
-	const FTimespan StartTime = MediaPlaybackRange.IsEmpty()
-		? FTimespan::Zero()
-		: MediaPlaybackRange.GetLowerBoundValue();
+	// Anchor the seek/block-on at the start of the playback range, which is the trim start when the job trims. A
+	// player that does not know its duration yet still gets the trim start.
+	const FTimespan StartTime = !MediaPlaybackRange.IsEmpty()
+		? MediaPlaybackRange.GetLowerBoundValue()
+		: (JobSettings.bEnableTrim ? FTimespan::FromSeconds(FMath::Max(JobSettings.TrimStartSeconds, 0.0)) : FTimespan::Zero());
 
 	// MediaFrameDuration may still be zero here: some players (notably Electra on certain mp4s)
 	// don't populate GetVideoTrackFrameRate until after the UFUNCTION OnMediaOpened, which runs
@@ -1045,8 +1528,10 @@ void UTmvMediaPlayerFrameProducer::HandleMediaPlayerEvent(EMediaEvent Event)
 
 	// Seek-on-open + block-on-first-frame pattern.
 	// Specifying BlockOnTimeRange prior to seek ensures the correct first frame is presented.
+	// Past the media's start, the range opens a tick late, so the frame that ends exactly at StartTime is not picked.
+	const FTimespan BlockOnStart = StartTime > FTimespan::Zero() ? StartTime + FTimespan(1) : StartTime;
 	MediaPlayer->SetRate(0.0f);
-	MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(StartTime, StartTime + BlockOnDuration));
+	MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(BlockOnStart, StartTime + BlockOnDuration));
 	MediaPlayer->Seek(StartTime);
 }
 
