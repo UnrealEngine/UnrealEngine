@@ -30,6 +30,38 @@ float FRand(inout uint InOutSeed)
 	return Result - 1.0f;
 }
 
+// Stateless integer hash (lowbias32 from hash-prospector).
+uint IntegerHash(uint InValue)
+{
+	InValue ^= InValue >> 16;
+	InValue *= 0x7feb352du;
+	InValue ^= InValue >> 15;
+	InValue *= 0x846ca68bu;
+	return InValue ^ (InValue >> 16);
+}
+
+// Maps the hash of InValue to [0, 1). Keeps 24 bits, the float mantissa precision, so the result never rounds up to 1.0.
+float IntegerHashFraction(uint InValue)
+{
+	return (IntegerHash(InValue) >> 8) * (1.0f / 16777216.0f);
+}
+
+// Element InIndex of the Halton low-discrepancy sequence in InBase, in [0, 1). Use a different prime base per dimension, e.g. 2 and 3 for 2D. Index 0 always returns 0, so start sequences at 1.
+float Halton(uint InIndex, uint InBase)
+{
+	float Value = 0.0f;
+	float Fraction = 1.0f;
+
+	while (InIndex > 0)
+	{
+		Fraction /= InBase;
+		Value += Fraction * (InIndex % InBase);
+		InIndex /= InBase;
+	}
+
+	return Value;
+}
+
 float3 CreateGrid2D(uint ElementIndex, uint NumPoints, uint NumX, float3 Min, float3 Max)
 {
 	if (NumX == 0)

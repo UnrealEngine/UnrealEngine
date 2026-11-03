@@ -1,0 +1,167 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#define PCG_TILE_SIZE {TileSize}
+
+// Chart coverage at UV. Zero outside the texture.
+float Coverage(float2 UV)
+{
+	if (any(UV < 0.0f) || any(UV >= 1.0f))
+	{
+		return 0.0f;
+	}
+
+	return Positions_Sample(0, UV).w;
+}
+
+float3 SampleWorldPosition(float2 UV)
+{
+	return mul(float4(Positions_Sample(0, UV).xyz, 1.0f), MeshTerrain_GetLocalToWorld()).xyz;
+}
+
+// Surface-aligned rotation from finite differences of the baked positions, one texel along U and V.
+float4 SampleRotation(float2 UV, float3 WorldPosition)
+{
+	const float2 Step = 1.0f / float2(MeshTerrain_GetResolution());
+	float2 OffsetU = float2(Step.x, 0.0f);
+	float2 OffsetV = float2(0.0f, Step.y);
+	float Sign = 1.0f;
+
+	// Near a chart edge the forward neighbor lands mostly on uncovered texels, so difference backward instead.
+	// Each flip reverses the cross product, so Sign tracks it.
+	if (Coverage(UV + OffsetU) < 0.25f)
+	{
+		OffsetU = -OffsetU;
+		Sign = -Sign;
+	}
+
+	if (Coverage(UV + OffsetV) < 0.25f)
+	{
+		OffsetV = -OffsetV;
+		Sign = -Sign;
+	}
+
+	const float3 TangentU = SampleWorldPosition(UV + OffsetU) - WorldPosition;
+	const float3 TangentV = SampleWorldPosition(UV + OffsetV) - WorldPosition;
+
+	// Mirroring reverses the tangent cross product but must preserve the outward surface normal.
+	Sign *= determinant((float3x3)MeshTerrain_GetLocalToWorld()) < 0.0f ? -1.0f : 1.0f;
+
+	// Channel UV charts are laid out so that U x V matches the triangle front face normal.
+	return Quat_FromNormal(Sign * cross(TangentU, TangentV));
+}
+
+[numthreads(64, 1, 1)]
+void PCGMeshTerrainSamplerCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint ThreadIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
+	if (ThreadIndex >= GetNumThreads().x)
+	{
+		return;
+	}
+
+	uint DataIndex, Index;
+	if (!Out_GetThreadData(ThreadIndex, DataIndex, Index))
+	{
+		return;
+	}
+
+	if (Index == 0)
+	{
+		Out_SetBoundsMin(DataIndex, Index, float3(-1.0f, -1.0f, -1.0f));
+		Out_SetBoundsMax(DataIndex, Index, float3(1.0f, 1.0f, 1.0f));
+		Out_SetColor(DataIndex, Index, float4(1.0f, 1.0f, 1.0f, 1.0f));
+		Out_SetSteepness(DataIndex, Index, 0.5f);
+	}
+
+	Out_SetPosition(DataIndex, Index, float3(0.0f, 0.0f, 0.0f));
+	Out_SetRotation(DataIndex, Index, float4(0.0f, 0.0f, 0.0f, 1.0f));
+	Out_SetScale(DataIndex, Index, float3(1.0f, 1.0f, 1.0f));
+	Out_RemovePoint(DataIndex, Index);
+
+	const int ChannelUVAttributeId = MeshTerrain_GetChannelUVAttributeId();
+	const int SurfaceNormalAttributeId = MeshTerrain_GetSurfaceNormalAttributeId();
+
+	if (ChannelUVAttributeId != -1)
+	{
+		Out_SetFloat2(DataIndex, Index, ChannelUVAttributeId, float2(0.0f, 0.0f));
+	}
+
+	if (SurfaceNormalAttributeId != -1)
+	{
+		Out_SetFloat3(DataIndex, Index, SurfaceNormalAttributeId, float3(0.0f, 0.0f, 0.0f));
+	}
+
+	const uint NumChannels = MeshTerrain_GetNumChannels();
+
+	for (uint ChannelIndex = 0; ChannelIndex < NumChannels; ++ChannelIndex)
+	{
+		const uint2 Channel = MeshTerrain_GetChannel(ChannelIndex);
+		Out_SetFloat(DataIndex, Index, Channel.y, 0.0f);
+	}
+
+	const uint CandidatesPerTile = MeshTerrain_GetCandidatesPerTile();
+	const float PointsPerTile = MeshTerrain_GetPointsPerTile();
+	const int2 Resolution = MeshTerrain_GetResolution();
+	const uint Seed = ComputeSeed(GetSeed(), MeshTerrain_GetSectionSeed());
+	const uint TileSlot = Index / CandidatesPerTile;
+	const uint2 Tile = uint2(TileCoords_Load(TileSlot * 2u), TileCoords_Load(TileSlot * 2u + 1u));
+	const uint SampleIndex = Index % CandidatesPerTile;
+	const uint TileSeed = IntegerHash(Seed ^ IntegerHash(Tile.x) ^ IntegerHash(Tile.y + 0x9e3779b9u));
+	const uint PointSeed = IntegerHash(TileSeed ^ IntegerHash(SampleIndex + 1u));
+
+	Out_SetSeed(DataIndex, Index, PointSeed);
+
+	// Stochastic rounding keeps low and fractional densities unbiased without reseeding when the generation bounds change.
+	if (SampleIndex >= uint(floor(PointsPerTile)) && IntegerHashFraction(TileSeed ^ 0xa511e9b3u) >= frac(PointsPerTile))
+	{
+		return;
+	}
+
+	const float2 Shift = float2(IntegerHashFraction(TileSeed), IntegerHashFraction(TileSeed ^ 0x63d83595u));
+	const float2 Sample = frac(float2(Halton(SampleIndex + 1u, 2u), Halton(SampleIndex + 1u, 3u)) + Shift);
+	const float2 UV = (float2(Tile) + Sample) * float(PCG_TILE_SIZE) / float2(Resolution);
+
+	// Keep candidates with probability equal to the bilinear coverage, so density fades out over the last texel of a chart instead of
+	// cutting off at the first uncovered texel center. Candidates kept in partially covered texels take their position from the padding.
+	if (IntegerHashFraction(PointSeed ^ 0x2c1b3c6du) >= Coverage(UV))
+	{
+		return;
+	}
+
+	const float3 WorldPosition = SampleWorldPosition(UV);
+
+	if (!all(isfinite(WorldPosition)) || !IntersectAABB(WorldPosition, GetComponentBoundsMin(), GetComponentBoundsMax()))
+	{
+		return;
+	}
+
+	const float4 Rotation = SampleRotation(UV, WorldPosition);
+
+	if (ChannelUVAttributeId != -1)
+	{
+		Out_SetFloat2(DataIndex, Index, ChannelUVAttributeId, UV);
+	}
+
+	if (SurfaceNormalAttributeId != -1)
+	{
+		const float3 SurfaceNormal = normalize(Quat_RotateVector(Rotation, float3(0.0f, 0.0f, 1.0f)));
+		Out_SetFloat3(DataIndex, Index, SurfaceNormalAttributeId, SurfaceNormal);
+	}
+
+	for (uint ChannelIndex = 0; ChannelIndex < NumChannels; ++ChannelIndex)
+	{
+		const uint2 Channel = MeshTerrain_GetChannel(ChannelIndex);
+
+		if (Channel.x != 0xffffffffu)
+		{
+			const float Weight = MeshTerrain_SampleChannel(UV, Channel.x);
+			Out_SetFloat(DataIndex, Index, Channel.y, Weight);
+		}
+	}
+
+	Out_SetPosition(DataIndex, Index, WorldPosition);
+	Out_SetRotation(DataIndex, Index, Rotation);
+	Out_SetDensity(DataIndex, Index, 1.0f);
+}
+
+#undef PCG_TILE_SIZE

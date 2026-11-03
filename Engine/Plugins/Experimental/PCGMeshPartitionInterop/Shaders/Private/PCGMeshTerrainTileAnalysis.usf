@@ -1,0 +1,101 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#define PCG_TILE_SIZE {TileSize}
+
+// Matches the bake's one-texel dilation: uncovered texels take the average of their covered neighbors so bilinear position samples stay on the surface at chart edges.
+float3 PadPosition(int2 Texel, float4 Position, int2 Resolution)
+{
+	if (Position.w == 1.0f)
+	{
+		return Position.xyz;
+	}
+
+	float3 Sum = 0.0f;
+	float Weight = 0.0f;
+
+	UNROLL
+	for (int Dy = -1; Dy <= 1; ++Dy)
+	{
+		UNROLL
+		for (int Dx = -1; Dx <= 1; ++Dx)
+		{
+			if (Dx == 0 && Dy == 0)
+			{
+				continue;
+			}
+
+			const float4 Neighbor = MeshTerrainAnalysis_LoadPosition(clamp(Texel + int2(Dx, Dy), int2(0, 0), Resolution - 1));
+			if (Neighbor.w == 1.0f)
+			{
+				Sum += Neighbor.xyz;
+				Weight += 1.0f;
+			}
+		}
+	}
+
+	return Weight > 0.0f ? Sum / Weight : Position.xyz;
+}
+
+#define PCG_TEXELS_PER_TILE (PCG_TILE_SIZE * PCG_TILE_SIZE)
+
+// Set by any texel of the group's tile that lies within the tolerance-expanded bounds.
+groupshared uint TileSelected;
+
+// One group per tile, one thread per texel. The kernel asserts that a tile has exactly as many texels as a group has threads.
+[numthreads(64, 1, 1)]
+void PCGMeshTerrainTileAnalysisCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint ThreadIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
+
+	// The thread count is a whole number of tiles, so this only drops entire groups and the barriers below stay group-uniform.
+	if (ThreadIndex >= GetNumThreads().x)
+	{
+		return;
+	}
+
+	if (GroupIndex == 0)
+	{
+		TileSelected = 0u;
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	const uint TileIndex = ThreadIndex / PCG_TEXELS_PER_TILE;
+	const uint TexelIndex = ThreadIndex % PCG_TEXELS_PER_TILE;
+
+	const int2 Resolution = MeshTerrainAnalysis_GetResolution();
+	const uint NumTilesX = uint(Resolution.x) / PCG_TILE_SIZE;
+	const int2 TileOrigin = int2(TileIndex % NumTilesX, TileIndex / NumTilesX) * PCG_TILE_SIZE;
+	const int2 Texel = TileOrigin + int2(TexelIndex % PCG_TILE_SIZE, TexelIndex / PCG_TILE_SIZE);
+
+	const float4 Position = MeshTerrainAnalysis_LoadPosition(Texel);
+
+	// The unwrap bake writes alpha=1 at covered texels (cleared background is 0), so alpha is the validity signal; position (0,0,0) is a legal surface point.
+	if (Position.w != 0.0f)
+	{
+		const float Tolerance = MeshTerrainAnalysis_GetMaskTolerance();
+		const float3 WorldPosition = mul(float4(Position.xyz, 1.0f), MeshTerrainAnalysis_GetLocalToWorld()).xyz;
+
+		if (IntersectAABB(WorldPosition, GetComponentBoundsMin() - Tolerance, GetComponentBoundsMax() + Tolerance))
+		{
+			InterlockedOr(TileSelected, 1u);
+		}
+	}
+
+	// Coverage stays unpadded so the sampler can fade out candidates that land near the padding.
+	Positions_Store(0, uint2(Texel), float4(PadPosition(Texel, Position, Resolution), Position.w));
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (GroupIndex == 0 && TileSelected != 0u)
+	{
+		// The list order varies between runs, so the sampler derives seeds from the tile coordinates rather than the slot.
+		// @todo_pcg: The output point order follows the slot order, so it is not stable between runs. Compact with a prefix sum over per-tile flags instead of appending to make it deterministic.
+		const uint Slot = NumTiles_AtomicAdd(0, 1u);
+		TileCoords_Store(Slot * 2u, uint(TileOrigin.x / PCG_TILE_SIZE));
+		TileCoords_Store(Slot * 2u + 1u, uint(TileOrigin.y / PCG_TILE_SIZE));
+	}
+}
+
+#undef PCG_TEXELS_PER_TILE
+#undef PCG_TILE_SIZE

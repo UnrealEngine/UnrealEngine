@@ -5,6 +5,7 @@
 #include "RHIFwd.h"
 #include "RenderGraphFwd.h"
 #include "Math/IntPoint.h"
+#include "Math/Vector.h"
 
 class FRDGBuilder;
 struct FStaticMeshLODResources;
@@ -14,7 +15,7 @@ namespace PCGUnwrapMesh
 	/** Per-texel mesh attribute written by the unwrap pixel shader. */
 	enum class EMeshAttribute : uint8
 	{
-		/** RGB = local-space vertex position interpolated to the texel; alpha = 1 marks "covered". */
+		/** RGB = local-space vertex position minus FUnwrapParams::PositionOffset, interpolated to the texel; alpha = 1 marks "covered". */
 		LocalPosition = 0,
 
 		/** Coverage mask. Writes 1 on every channel so the mask is readable from any RT format (R8, R16F, RGBA, ...). */
@@ -36,6 +37,9 @@ namespace PCGUnwrapMesh
 		bool bFullPrecisionUVs = true;
 		EMeshAttribute Attribute = EMeshAttribute::LocalPosition;
 		FIntPoint Resolution = FIntPoint::ZeroValue;
+
+		/** Subtracted from local positions before they are written. Keeps the written values small for meshes far from their origin, so they survive low precision formats. */
+		FVector3f PositionOffset = FVector3f::ZeroVector;
 
 		PCGCOMPUTE_API void InitFromLOD(const FStaticMeshLODResources& LOD);
 	};
