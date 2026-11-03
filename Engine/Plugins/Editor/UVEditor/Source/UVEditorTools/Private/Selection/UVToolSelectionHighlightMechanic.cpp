@@ -2,6 +2,7 @@
 
 #include "Selection/UVToolSelectionHighlightMechanic.h"
 
+#include "InteractiveToolManager.h"
 #include "Actions/UVSeamSewAction.h"
 #include "Drawing/LineSetComponent.h"
 #include "Drawing/BasicPointSetComponent.h"
