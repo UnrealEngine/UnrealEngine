@@ -105,17 +105,16 @@ namespace UE::MediaProfile::Private
 		}
 
 		const FString OldSectionName = InOldPackageName.ToString() + TEXT(".") + InConfigClass->GetName();
-		const FConfigSection* LegacySection = GConfig->GetSection(*OldSectionName, false, ConfigFilename);
-		if (!LegacySection)
-		{
-			return;
-		}
-
 		const FString NewSectionName = InConfigClass->GetPathName();
-		for (FConfigSection::TConstIterator It(*LegacySection); It; ++It)
-		{
-			GConfig->AddUniqueToSection(*NewSectionName, It.Key(), It.Value().GetSavedValue(), ConfigFilename);
-		}
+
+		// Writing to the new section while walking the old one is safe: the walk runs on a snapshot
+		// passing false for bUseExpandedValues to get the macroified values
+		GConfig->ForEachValueInSection(*OldSectionName, ConfigFilename,
+			[&NewSectionName, &ConfigFilename](FName EntryName, const FString& EntryValue)
+			{
+				GConfig->AddUniqueToSection(*NewSectionName, EntryName, EntryValue, ConfigFilename);
+			},
+			false /*bUseExpandedValues*/);
 	}
 }
 

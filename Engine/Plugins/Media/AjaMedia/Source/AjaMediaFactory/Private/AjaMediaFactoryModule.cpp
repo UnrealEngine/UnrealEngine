@@ -6,11 +6,6 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
-#if WITH_EDITOR
-	#include "ISettingsModule.h"
-	#include "ISettingsSection.h"
-#endif
-
 #include "AjaMediaSettings.h"
 #include "IAjaMediaModule.h"
 
@@ -82,7 +77,7 @@ public:
 
 	virtual FGuid GetPlayerPluginGUID() const override
 	{
-		static FGuid PlayerPluginGUID(0xfde28f0a, 0xf72c4cb9, 0x9c1358fb, 0x1ae552d9);
+		static constexpr FGuid PlayerPluginGUID(0xfde28f0a, 0xf72c4cb9, 0x9c1358fb, 0x1ae552d9);
 		return PlayerPluginGUID;
 	}
 

@@ -99,6 +99,12 @@ public:
 private:
 	bool LoadModuleDependencies();
 
+	/** Creates and registers the device provider. Does nothing if one is already registered. */
+	void RegisterDeviceProvider();
+
+	/** Unregisters and destroys the device provider. Does nothing if none is registered. */
+	void UnregisterDeviceProvider();
+
 #if UE_EDITOR
 	void OnNDIMediaSettingsChanged(UObject* InSettings, struct FPropertyChangedEvent& InPropertyChangedEvent);
 	void OnRuntimeLibrarySettingsChanged(const UNDIMediaSettings* InSettings);

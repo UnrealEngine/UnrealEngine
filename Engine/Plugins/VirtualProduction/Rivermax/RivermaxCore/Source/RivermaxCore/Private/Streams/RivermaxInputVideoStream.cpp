@@ -174,7 +174,7 @@ namespace UE::RivermaxCore::Private
 	{
 		FormatInfo = FStandardVideoFormat::GetVideoFormatInfo(Options.PixelFormat);
 		ExpectedPayloadSize = CVarExpectedPayloadSize.GetValueOnGameThread();
-		bIsDynamicHeaderEnabled = RivermaxModule.GetRivermaxManager()->EnableDynamicHeaderSupport(Options.InterfaceAddress);
+		bIsDynamicHeaderEnabled = CachedRivermaxManager->EnableDynamicHeaderSupport(Options.InterfaceAddress);
 
 		if (Options.bEnforceVideoFormat)
 		{
@@ -184,7 +184,7 @@ namespace UE::RivermaxCore::Private
 		FrameDescriptionTracking.ExpectedSamplingType = Options.PixelFormat;
 	}
 
-	void FRivermaxInputVideoStream::OnPreThreadStop()
+	void FRivermaxInputVideoStream::OnPostThreadStop()
 	{
 #if PLATFORM_WINDOWS
 		if (bIsUsingGPUDirect && GPUStream)
@@ -198,16 +198,10 @@ namespace UE::RivermaxCore::Private
 			}
 		}
 #endif // PLATFORM_WINDOWS
-	}
 
-	void FRivermaxInputVideoStream::OnPostThreadStop()
-	{
 		if (bIsDynamicHeaderEnabled)
 		{
-			if (IRivermaxCoreModule* RivermaxModule = FModuleManager::GetModulePtr<IRivermaxCoreModule>(TEXT("RivermaxCore")))
-			{
-				RivermaxModule->GetRivermaxManager()->DisableDynamicHeaderSupport(Options.InterfaceAddress);
-			}
+			CachedRivermaxManager->DisableDynamicHeaderSupport(Options.InterfaceAddress);
 			bIsDynamicHeaderEnabled = false;
 		}
 	}
@@ -310,8 +304,7 @@ namespace UE::RivermaxCore::Private
 						const uint32 FrameNumber = Utils::TimestampToFrameNumber(RTPHeader.Timestamp, Options.FrameRate);
 						TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxInStartingFrameTraceEvents[FrameNumber % 10]);
 
-						IRivermaxCoreModule& RivermaxModule = FModuleManager::LoadModuleChecked<IRivermaxCoreModule>(TEXT("RivermaxCore"));
-						const uint64 CurrentTime = RivermaxModule.GetRivermaxManager()->GetTime();
+						const uint64 CurrentTime = CachedRivermaxManager->GetTime();
 
 						bIsFirstPacketReceived = true;
 
@@ -450,8 +443,7 @@ namespace UE::RivermaxCore::Private
 
 	void FRivermaxInputVideoStream::AllocateBuffers()
 	{
-		IRivermaxCoreModule& RivermaxModule = FModuleManager::LoadModuleChecked<IRivermaxCoreModule>(TEXT("RivermaxCore"));
-		if (RivermaxModule.GetRivermaxManager()->IsGPUDirectInputSupported() && Options.bUseGPUDirect)
+		if (CachedRivermaxManager->IsGPUDirectInputSupported() && Options.bUseGPUDirect)
 		{
 			bIsUsingGPUDirect = AllocateGPUBuffers();
 		}

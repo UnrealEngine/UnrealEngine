@@ -195,19 +195,19 @@ namespace UE::GPUTextureTransfer::Private
 
 		if (!BufferInfo)
 		{
-			UE_LOG(LogGPUTextureTransfer, Error, TEXT("Error while performing a GPU transfer texture, CPU Buffer %" UPTRINT_FMT " was not registered."), reinterpret_cast<uintptr_t>(InBuffer));
+			UE_LOGF(LogGPUTextureTransfer, Error, "Error while performing a GPU transfer texture, CPU Buffer %" UPTRINT_FMT " was not registered.", reinterpret_cast<uintptr_t>(InBuffer));
 			return false;
 		}
 
 		if (!TextureInfo)
 		{
-			UE_LOG(LogGPUTextureTransfer, Error, TEXT("Error while performing a GPU transfer texture, texture %" UPTRINT_FMT " was not registered."), reinterpret_cast<uintptr_t>(InRHITexture));
+			UE_LOGF(LogGPUTextureTransfer, Error, "Error while performing a GPU transfer texture, texture %" UPTRINT_FMT " was not registered.", reinterpret_cast<uintptr_t>(InRHITexture));
 			return false;
 		}
 
 		if (BufferInfo->GPUMemorySync && BufferInfo->SystemMemorySync)
 		{
-			//UE_LOG(LogGPUTextureTransfer, Verbose, TEXT("Transferring texture Buffer: %d")
+			//UE_LOGF(LogGPUTextureTransfer, Verbose, "Transferring texture Buffer: %d")
 
 			BufferInfo->GPUMemorySync->ReleaseValue++;
 			BufferInfo->PendingTextureHandle = TextureInfo->DVPHandle;

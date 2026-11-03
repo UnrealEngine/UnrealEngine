@@ -9,6 +9,8 @@
 #include "Logging/LogVerbosity.h"
 #include "Misc/Paths.h"
 
+#include <type_traits>
+
 /**
  * Single header drop in file to help diagnose audio issues
  * 
@@ -191,7 +193,7 @@ namespace UE::MediaIOAudioDebug
 			if (bStarted && CollectedSamples.Num())
 			{
 				TArray<uint8> WaveFileData;
-				Private::SerializeWaveFile(WaveFileData, (uint8*)CollectedSamples.GetData(), CollectedSamples.Num(), 1, 48000, sizeof(Type), TIsFloatingPoint<Type>::Value);
+				Private::SerializeWaveFile(WaveFileData, (uint8*)CollectedSamples.GetData(), CollectedSamples.Num(), 1, 48000, sizeof(Type), std::is_floating_point_v<Type>);
 
 				const FString WavFileName = BaseFileName + TEXT(".wav");
 

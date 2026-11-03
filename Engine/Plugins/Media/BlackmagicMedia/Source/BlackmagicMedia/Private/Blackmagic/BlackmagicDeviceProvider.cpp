@@ -486,7 +486,6 @@ FText FBlackmagicDeviceProvider::ToText(const FMediaIOConnection& InConnection) 
 	{
 		return FText::Format(LOCTEXT("FMediaIOConnectionToText", "{0} [device{1}]")
 			, FText::FromName(InConnection.Device.DeviceName)
-			, LOCTEXT("Device", "device")
 			, FText::AsNumber(InConnection.Device.DeviceIdentifier)
 			);
 	}

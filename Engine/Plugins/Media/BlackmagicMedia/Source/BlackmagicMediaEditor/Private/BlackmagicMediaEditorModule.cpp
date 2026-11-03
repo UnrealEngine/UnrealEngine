@@ -5,7 +5,9 @@
 #include "Interfaces/IPluginManager.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Templates/UniquePtr.h"
 
@@ -40,7 +42,7 @@ private:
 
 	void RegisterStyle()
 	{
-#define IMAGE_BRUSH(RelativePath, ...) FSlateImageBrush(StyleInstance->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
+#define RootToContentDir StyleInstance->RootToContentDir
 
 		StyleInstance = MakeUnique<FSlateStyleSet>("BlackmagicStyle");
 
@@ -50,17 +52,14 @@ private:
 			StyleInstance->SetContentRoot(FPaths::Combine(Plugin->GetContentDir(), TEXT("Editor/Icons")));
 		}
 
-		const FVector2D Icon20x20(20.0f, 20.0f);
-		const FVector2D Icon64x64(64.0f, 64.0f);
-
-		StyleInstance->Set("ClassThumbnail.BlackmagicMediaSource", new IMAGE_BRUSH("BlackmagicMediaSource_64x", Icon64x64));
-		StyleInstance->Set("ClassIcon.BlackmagicMediaSource", new IMAGE_BRUSH("BlackmagicMediaSource_20x", Icon20x20));
-		StyleInstance->Set("ClassThumbnail.BlackmagicMediaOutput", new IMAGE_BRUSH("BlackmagicMediaOutput_64x", Icon64x64));
-		StyleInstance->Set("ClassIcon.BlackmagicMediaOutput", new IMAGE_BRUSH("BlackmagicMediaOutput_20x", Icon20x20));
+		StyleInstance->Set("ClassThumbnail.BlackmagicMediaSource", new IMAGE_BRUSH("BlackmagicMediaSource_64x", CoreStyleConstants::Icon64x64));
+		StyleInstance->Set("ClassIcon.BlackmagicMediaSource", new IMAGE_BRUSH("BlackmagicMediaSource_20x", CoreStyleConstants::Icon20x20));
+		StyleInstance->Set("ClassThumbnail.BlackmagicMediaOutput", new IMAGE_BRUSH("BlackmagicMediaOutput_64x", CoreStyleConstants::Icon64x64));
+		StyleInstance->Set("ClassIcon.BlackmagicMediaOutput", new IMAGE_BRUSH("BlackmagicMediaOutput_20x", CoreStyleConstants::Icon20x20));
 
 		FSlateStyleRegistry::RegisterSlateStyle(*StyleInstance.Get());
 
-#undef IMAGE_BRUSH
+#undef RootToContentDir
 	}
 
 	void UnregisterStyle()

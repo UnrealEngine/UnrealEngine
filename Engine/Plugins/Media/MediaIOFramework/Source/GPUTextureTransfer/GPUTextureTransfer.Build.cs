@@ -24,8 +24,11 @@ namespace UnrealBuildTool.Rules
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64)
 			{
-				AddEngineThirdPartyPrivateStaticDependencies(Target, "Vulkan");
-				PrivateDependencyModuleNames.Add("VulkanRHI");
+				if (Target.Type != TargetType.Server)
+				{
+					AddEngineThirdPartyPrivateStaticDependencies(Target, "Vulkan");
+					PrivateDependencyModuleNames.Add("VulkanRHI");
+				}
 				PublicDefinitions.Add("DVP_SUPPORTED_PLATFORM=0");
 			}
 			else

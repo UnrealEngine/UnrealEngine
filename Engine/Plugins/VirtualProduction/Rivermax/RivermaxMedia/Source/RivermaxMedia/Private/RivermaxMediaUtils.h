@@ -30,6 +30,12 @@ namespace UE::RivermaxMediaUtils::Private
 		uint32 PayloadSize = 0;
 	};
 
+	/**
+	* Lowest port the output migration moves a colliding ANC stream to. FRivermaxAncStream keeps the shared 50000
+	* default because tagged serialization would otherwise silently repoint every asset that left it unset.
+	*/
+	static constexpr int32 AddedAncStreamPort = 50010;
+
 	/** ATC LTC timecode DID/SDID per SMPTE ST 291-1. */
 	static constexpr uint8 AncTimecodeDID  = 0x60;
 	static constexpr uint8 AncTimecodeSDID = 0x60;
@@ -78,6 +84,33 @@ namespace UE::RivermaxMediaUtils::Private
 	* OutPayloadSizeInformation contains information about the packet that requires smallest padding if an exact packet that fits equal number of bytes isn't found.
 	*/
 	void FindPayloadSize(uint32 InBytesPerLine, const uint32 PixelGroupSize, FPayloadSizeInformation& OutPayloadSizeInformation);
+
+	/**
+	* Whether two streams share interface, address and port, i.e. one flow.
+	* Compares the configured strings, so a wildcard and a literal IP for the same NIC read as distinct.
+	*/
+	bool DoStreamsShareEndpoint(const FRivermaxStream& Stream, const FRivermaxStream& OtherStream);
+
+	/** A stream taking part in the endpoint-uniqueness check, with the label used to report a clash. */
+	struct FStreamEndpointToValidate
+	{
+		const FRivermaxStream* Stream = nullptr;
+
+		/** How this stream is named in a failure message, e.g. "the video stream" or "ANC stream 0". */
+		FString Description;
+	};
+
+	/** The video stream and each enabled ANC stream. Entries point into the inputs, which must outlive the result. */
+	TArray<FStreamEndpointToValidate> GatherStreamEndpoints(const FRivermaxVideoStream& VideoStream, const TArray<FRivermaxAncStream>& AncStreams);
+
+	/** True if no two of the given streams share an interface, address and port. */
+	bool ValidateStreamEndpoints(TConstArrayView<FStreamEndpointToValidate> Streams, FString& OutFailureReason);
+
+	/**
+	* Repoints enabled ANC streams that collide with the video stream or an earlier ANC stream. Returns true if any moved.
+	* Sending side only: a receiver's ports are dictated by the remote sender.
+	*/
+	bool ResolveAncStreamPortCollisions(const FRivermaxVideoStream& VideoStream, TArray<FRivermaxAncStream>& AncStreams, FString& OutChangeDescription);
 }
 
 // Custom version to keep track of and restore depricated properties.

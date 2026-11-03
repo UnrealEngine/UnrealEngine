@@ -290,6 +290,12 @@ public:
 	/** Enable or disable channels based on bitfield flag */
 	UE_API void EnableTimedDataChannels(ITimedDataInput* Input, EMediaIOSampleType SampleTypes);
 
+	/** Whether the channel of any of the given sample types is enabled */
+	UE_API bool IsTimedDataChannelEnabled(EMediaIOSampleType SampleTypes) const;
+
+	/** Removes the queued samples of the given types */
+	UE_API void FlushSampleTypes(EMediaIOSampleType SampleTypes);
+
 	/** Initialize our different buffers with player's settings and wheter or not it should be displayed / supported in Timing monitor */
 	UE_API void InitializeVideoBuffer(const FMediaIOSamplingSettings& InSettings);
 	UE_API void InitializeAudioBuffer(const FMediaIOSamplingSettings& InSettings);

@@ -56,6 +56,26 @@ FText IMediaIOCoreDeviceProvider::ToText(const FMediaIOConfiguration& InConfigur
 }
 
 
+const FMediaIODevice* IMediaIOCoreDeviceProvider::FindListedDevice(const FMediaIODevice& InDevice, TConstArrayView<FMediaIODevice> InListedDevices) const
+{
+	return InListedDevices.FindByPredicate([this, &InDevice](const FMediaIODevice& InListedDevice)
+	{
+		return IsSameDevice(InDevice, InListedDevice);
+	});
+}
+
+
+int32 IMediaIOCoreDeviceProvider::GetUnusedDeviceIdentifier(TConstArrayView<FMediaIODevice> InDevices)
+{
+	int32 Identifier = 0;
+	while (InDevices.ContainsByPredicate([Identifier](const FMediaIODevice& InDevice) { return InDevice.DeviceIdentifier == Identifier; }))
+	{
+		++Identifier;
+	}
+	return Identifier;
+}
+
+
 FText IMediaIOCoreDeviceProvider::ToText(const FMediaIOConnection& InConnection) const
 {
 	if (InConnection.IsValid())

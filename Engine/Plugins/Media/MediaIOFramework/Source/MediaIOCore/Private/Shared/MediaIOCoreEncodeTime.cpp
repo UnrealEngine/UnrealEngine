@@ -43,6 +43,10 @@ FMediaIOCoreEncodeTime::FMediaIOCoreEncodeTime(EMediaIOCoreEncodePixelFormat InF
 		ColorBlack = static_cast<TColor>(PackR210(64));
 		ColorWhite = static_cast<TColor>(PackR210(960));
 	}
+	else if (Format == EMediaIOCoreEncodePixelFormat::YUVP216)
+	{
+		// Handled directly in SetPixel()
+	}
 	else
 	{
 		check(false);
@@ -152,6 +156,22 @@ void FMediaIOCoreEncodeTime::SetPixel(uint32 InX, uint32 InY, bool InSet) const
 		// Always clear Chroma
 		BlockPointer[0] &= 0xff00ff00;
 		BlockPointer[0] |= 0x00800080;
+	}
+	else if (Format == EMediaIOCoreEncodePixelFormat::YUVP216)
+	{
+		// Narrow-range 10-bit codes in the high bits of each 16-bit sample.
+		uint16* Luma = reinterpret_cast<uint16*>(reinterpret_cast<char*>(Buffer) + (Pitch * InY)) + InX;
+		*Luma = static_cast<uint16>((InSet ? 940 : 64) << 6);
+
+		// Always clear Chroma. The CbCr plane holds one Cb and one Cr per pair of pixels. With an odd width, the pitch
+		// may have no room for the Cr of the last pair.
+		const uint32 PairX = InX & ~1u;
+		uint16* Chroma = reinterpret_cast<uint16*>(reinterpret_cast<char*>(Buffer) + (Pitch * (Height + InY))) + PairX;
+		Chroma[0] = static_cast<uint16>(512 << 6);
+		if ((PairX + 2) * sizeof(uint16) <= Pitch)
+		{
+			Chroma[1] = static_cast<uint16>(512 << 6);
+		}
 	}
 	else
 	{
