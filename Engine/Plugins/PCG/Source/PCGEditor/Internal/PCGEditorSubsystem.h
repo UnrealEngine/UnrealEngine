@@ -53,6 +53,18 @@ public:
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "PCG|Graph")
 	PCGEDITOR_API UPCGGraph* CreateGraph(const FString& Name, const FString& Path = TEXT("/Game/PCG"));
 
+	/**
+	 * Controls automatic graph regeneration without requiring an open graph editor. Shares the toolbar's transient pause state.
+	 * Ordinary change notifications are deferred until resume; forced notifications and explicit execution can bypass the pause.
+	 * Restore the previous state after edits, including on failure. Closing the graph editor also resumes regeneration.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, NonTransactableToolCall, AIAccessMode = "Write"), Category = "PCG|Graph")
+	PCGEDITOR_API void SetGraphAutomaticRegenerationPaused(UPCGGraph* Graph, bool bPaused);
+
+	/** Returns whether automatic regeneration is paused for the graph by the user or scripting. Excludes temporary notification suppression. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "PCG|Graph")
+	PCGEDITOR_API bool IsGraphAutomaticRegenerationPaused(const UPCGGraph* Graph);
+
 	// Graph Params -----------------------------------------------------------------------------------------------------
 	/**
 	 * Returns the graph's name, description, nodes, and connections.
