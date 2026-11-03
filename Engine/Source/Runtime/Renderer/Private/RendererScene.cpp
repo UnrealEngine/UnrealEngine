@@ -128,6 +128,7 @@
 
 #if RHI_RAYTRACING
 #include "Nanite/NaniteRayTracing.h"
+#include "RayTracing/RayTracing.h"
 #include "RayTracing/RayTracingScene.h"
 #include "RayTracing/RayTracingSceneExtension.h"
 #include "RayTracing/RayTracingInstanceMask.h"
@@ -735,6 +736,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,   PathTracingInvalidationCounter(0)
 #if RHI_RAYTRACING
 ,   CachedRayTracingMeshCommandsType(ERayTracingType::RayTracing)
+,	bCachedRayTracingExcludeDecals(RayTracing::ShouldExcludeDecals())
 #endif
 ,	SkyLight(NULL)
 ,	ConvolvedSkyRenderTargetReadyIndex(-1)

@@ -365,7 +365,7 @@ private:
 	void AllocateRayTracingSBT(FRayTracingInstanceData& InstanceData, const FRHIRayTracingGeometry* CachedRayTracingInstanceGeometryRHI, uint32 CachedRayTracingInstanceSegmentCount);
 
 	void CacheRayTracingShaderBindingData(FRayTracingInstanceData& InstanceData, const FRHIRayTracingGeometry* CachedRayTracingInstanceGeometryRHI);
-	void CacheRayTracingInstance(FRayTracingInstanceData& InstanceData, FRayTracingGeometryInstance Instance);
+	void CacheRayTracingInstance(FRayTracingInstanceData& InstanceData, FRayTracingGeometryInstance Instance, bool bExcludeDecals);
 
 	// for cached static instances (hot path), we only cache data for one LOD, so inline allocator avoids cache misses.
 	TArray<FRayTracingLODData, TInlineAllocator<1>> RayTracingLODData;

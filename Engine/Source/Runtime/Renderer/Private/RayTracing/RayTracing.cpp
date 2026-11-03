@@ -153,10 +153,9 @@ static FAutoConsoleVariableRef CRayTracingExcludeSky(
 	TEXT(" 1: Sky objects excluded from the ray tracing scene (default)"),
 	ECVF_RenderThreadSafe);
 
-static int32 GRayTracingExcludeDecals = 0;
-static FAutoConsoleVariableRef CRayTracingExcludeDecals(
+static TAutoConsoleVariable<int32> CVarRayTracingExcludeDecals(
 	TEXT("r.RayTracing.ExcludeDecals"),
-	GRayTracingExcludeDecals,
+	0,
 	TEXT("A toggle that modifies the inclusion of decal meshes in the ray tracing BVH.\n")
 	TEXT(" 0: Decals included in the ray tracing BVH (default)\n")
 	TEXT(" 1: Decals excluded from the ray tracing BVH"),
@@ -714,7 +713,10 @@ namespace RayTracing
 			bUpdateCachedRayTracingState = true;
 		}
 
+		const bool bExcludeDecals = ShouldExcludeDecals();
+
 		if (CurrentType != Scene.CachedRayTracingMeshCommandsType
+			|| bExcludeDecals != Scene.bCachedRayTracingExcludeDecals
 			|| bNaniteRayTracingModeChanged
 			|| bUpdateCachedRayTracingState)
 		{
@@ -727,6 +729,7 @@ namespace RayTracing
 			FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions();
 
 			Scene.CachedRayTracingMeshCommandsType = CurrentType;
+			Scene.bCachedRayTracingExcludeDecals = bExcludeDecals;
 			Scene.RefreshCachedRayTracingData();
 			bUpdateCachedRayTracingState = false;
 		}
@@ -2613,7 +2616,8 @@ namespace RayTracing
 
 	bool ShouldExcludeDecals()
 	{
-		return GRayTracingExcludeDecals != 0;
+		// Called on the game thread (FScene construction) as well as the render thread and its tasks
+		return CVarRayTracingExcludeDecals.GetValueOnAnyThread() != 0;
 	}
 }
 

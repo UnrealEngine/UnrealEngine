@@ -546,6 +546,9 @@ public:
 #if RHI_RAYTRACING
 	/** What mode was the cached RT commands prepared for last? */
 	ERayTracingType CachedRayTracingMeshCommandsType;
+
+	/** Value of r.RayTracing.ExcludeDecals the cached SBT allocations were built with (decides whether they have a Decals layer). */
+	bool bCachedRayTracingExcludeDecals;
 #endif
 
 	/** The scene's sky light, if any. */

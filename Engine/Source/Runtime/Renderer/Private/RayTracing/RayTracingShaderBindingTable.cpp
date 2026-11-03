@@ -487,8 +487,10 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRange(uin
 {
 	ensure(!bStaticAllocationsLocked);
 
+	const bool bExcludeDecals = RayTracing::ShouldExcludeDecals();
+
 	// No allocation if we are not rendering decals and all segments are decals
-	if (RayTracing::ShouldExcludeDecals() && Flags.bAllSegmentsDecal)
+	if (bExcludeDecals && Flags.bAllSegmentsDecal)
 	{
 		return nullptr;
 	}
@@ -498,7 +500,7 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRange(uin
 	{
 		EnumAddFlags(AllocatedLayers, ERayTracingShaderBindingLayerMask::Base);
 	}
-	if (Flags.bAnySegmentsDecal && !RayTracing::ShouldExcludeDecals())
+	if (Flags.bAnySegmentsDecal && !bExcludeDecals)
 	{
 		EnumAddFlags(AllocatedLayers, ERayTracingShaderBindingLayerMask::Decals);
 	}
