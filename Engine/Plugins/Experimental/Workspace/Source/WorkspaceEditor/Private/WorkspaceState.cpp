@@ -91,6 +91,14 @@ void UWorkspaceState::HandleAssetRenamed(const FAssetData& InAssetData, const FS
 {
 	// Rewrites every soft path the state holds rather than only the documents', so paths inside schema-defined user
 	// state follow a rename too, as do any fields added later
-	FSoftObjectPathFixupArchive FixupArchive(InOldName, InAssetData.GetSoftObjectPath().ToString());
+	const FSoftObjectPath OldAssetPath(InOldName);
+	const FSoftObjectPath NewAssetPath = InAssetData.GetSoftObjectPath();
+	FSoftObjectPathFixupArchive FixupArchive(InOldName, NewAssetPath.ToString());
 	FixupArchive.Fixup(this);
+
+	// Export segments are names rather than soft paths, so the archive does not reach them
+	for (TInstancedStruct<FWorkspaceDocumentState>& DocumentState : DocumentStates)
+	{
+		DocumentState.GetMutable().Export.RemapAssetPath(OldAssetPath, NewAssetPath);
+	}
 }

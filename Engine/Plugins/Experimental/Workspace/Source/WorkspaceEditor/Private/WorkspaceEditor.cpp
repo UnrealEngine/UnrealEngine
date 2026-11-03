@@ -361,9 +361,32 @@ void FWorkspaceEditor::RestoreEditedObjectState()
 	const TArray<TInstancedStruct<FWorkspaceDocumentState>> DocumentStates = Workspace->GetState()->DocumentStates;
 	for (const TInstancedStruct<FWorkspaceDocumentState>& DocumentState : DocumentStates)
 	{
-		if (UObject* Object = DocumentState.Get().Object.TryLoad())
+		const FWorkspaceOutlinerItemExport& Export = DocumentState.Get().Export;
+
+		// A document whose export no longer loads cannot build its breadcrumb trail
+		const bool bExportResolves = [&Export]() -> bool
 		{
-			OpenDocument(Object, DocumentState.Get().Export, FDocumentTracker::RestorePreviousDocument);
+			TArray<FWorkspaceOutlinerItemExport> Exports;
+			Export.GetExports(Exports);
+			for (const FWorkspaceOutlinerItemExport& DocumentExport : Exports)
+			{
+				if (DocumentExport.GetFirstObjectOfType<UObject>() == nullptr)
+				{
+					return false;
+				}
+			}
+			
+			return true;
+		}();
+
+		UObject* Object = DocumentState.Get().Object.TryLoad();
+		if (Object && bExportResolves)
+		{
+			OpenDocument(Object, Export, FDocumentTracker::RestorePreviousDocument);
+		}
+		else
+		{
+			UE_LOGF(LogWorkspaceEditor, Log, "Skipped restoring document %ls because its object or export no longer resolves", *DocumentState.Get().Object.ToString());
 		}
 	}
 }
