@@ -93,6 +93,15 @@ public:
 	/** Destroy all runtime gen partition actors (both generated and pooled). Executed in next tick. */
 	void FlushAllGeneratedActors() { bActorFlushRequested = true; }
 
+	/** Collect no generation sources so runtime output is cleaned up. Balance each request with ResumeGeneration(). */
+	void PauseGeneration();
+
+	/** Release a pause request and rescan generation sources when the final request is released. */
+	void ResumeGeneration();
+
+	/** Whether any generation pause requests remain outstanding. */
+	bool IsGenerationPaused() const;
+
 #if WITH_EDITOR
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances);
 #endif
@@ -333,6 +342,9 @@ private:
 
 	/** True while a network replay scrub is in progress. Prevents ticking until scrub completes. */
 	bool bSuspendedForReplayScrub = false;
+
+	/** Outstanding pause requests. Refcounted because independent callers can each hold one. */
+	int32 GenerationPauseCount = 0;
 
 	/** Setting up a PA calls APCGPartitionActor::AddGraphInstance which later calls RefreshComponent, which can create
 	* an infinite refresh loop. To break this loop we write the OC pointer to this variable, and if Refresh gets called for

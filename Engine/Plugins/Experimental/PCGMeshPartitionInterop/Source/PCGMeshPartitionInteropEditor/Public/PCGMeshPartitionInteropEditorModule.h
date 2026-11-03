@@ -20,4 +20,7 @@ private:
 
 	void RegisterDataVisualizations();
 	void UnregisterDataVisualizations();
+
+	void RegisterEditorToolTracking();
+	void UnregisterEditorToolTracking();
 };
