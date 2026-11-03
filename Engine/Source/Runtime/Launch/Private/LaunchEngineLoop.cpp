@@ -29,6 +29,7 @@
 #include "Misc/TimeGuard.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
+#include "Misc/RunResult.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/ConfigUtilities.h"
@@ -6667,6 +6668,8 @@ void FEngineLoop::AppInitUpToSetupOutputDevices()
 		// Init logging to disk
 		FPlatformOutputDevices::SetupOutputDevices();
 	}
+	// UE59 AIX-3: the log folder is final now, so the run result's crash record can point at its default path
+	UE::RunResult::Private::NoteLogDirectoryReady();
 }
 
 void FEngineLoop::AppInitLoggingOnly()
