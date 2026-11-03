@@ -189,8 +189,7 @@ namespace UE::Editor::DataStorage
 						.AllowSearch(false)
 						.ShowTopLevelNodes(false)
 						.CreateCategoryNodes(PropertyColumnPanel::Private::HasCategorizedProperty(SourceTree->SharedClass))
-						// TODO: coming after this is submitted
-						//.InlineUncategorizedProperties(true)
+						.InlineUncategorizedProperties(true)
 						.OnPropertyMiddleClicked(this, &STedsPropertyColumnPanel::TogglePinForRow, SourceIndex)
 						.ConstructExternalColumnHeaders(this, &STedsPropertyColumnPanel::ConstructPinColumnHeader)
 						.ConstructExternalColumnCell(this, &STedsPropertyColumnPanel::ConstructPinColumnCell, SourceIndex)
