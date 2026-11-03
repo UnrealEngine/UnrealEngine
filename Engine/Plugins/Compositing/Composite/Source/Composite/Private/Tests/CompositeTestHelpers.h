@@ -28,7 +28,14 @@ struct FCompositeTestView
 private:
 	struct FDummyRenderTarget final : public FRenderTarget
 	{
+		float DisplayGammaOverride = 0.0f;
+
 		virtual FIntPoint GetSizeXY() const override { return GTestViewSize; }
+
+		virtual float GetDisplayGamma() const override
+		{
+			return DisplayGammaOverride > 0.0f ? DisplayGammaOverride : FRenderTarget::GetDisplayGamma();
+		}
 	};
 
 	FDummyRenderTarget     DummyRT;
@@ -36,10 +43,13 @@ private:
 	TUniquePtr<FSceneView> TestView;
 
 public:
-	FCompositeTestView()
+	/** Optional display gamma; zero retains the render target default. */
+	explicit FCompositeTestView(float DisplayGammaOverride = 0.0f)
 		: ViewFamily(FSceneViewFamily::ConstructionValues(&DummyRT, nullptr, FEngineShowFlags(ESFIM_Game))
 			.SetTime(FGameTime()))
 	{
+		DummyRT.DisplayGammaOverride = DisplayGammaOverride;
+
 		FSceneViewInitOptions ViewInitOptions;
 		ViewInitOptions.ViewFamily         = &ViewFamily;
 		ViewInitOptions.ViewOrigin         = FVector::ZeroVector;
