@@ -48,6 +48,81 @@ struct FPropertyInstantiatorGroupingPolicy
 #endif
 };
 
+/**
+ * Verify that a property resolved from a (potentially content-controlled) binding path actually has the
+ * reflected FProperty type that the bound track expects. Sequencer's generic fast/slow property paths
+ * reinterpret the resolved memory as the track's storage type, so a track bound to a mismatched property
+ * (for example a string track pointed at an integer) would otherwise read that memory as the wrong type.
+ * Custom property accessors are excluded by the caller because they are registered natively per class and
+ * path and are therefore inherently type-safe.
+ */
+static bool IsBoundPropertyTypeCompatible(
+	TArrayView<const FPropertyDefinition> Properties,
+	int32 PropertyDefinitionIndex,
+	const FProperty& BoundProperty)
+{
+	if (!Properties.IsValidIndex(PropertyDefinitionIndex))
+	{
+		return false;
+	}
+
+	const FPropertyDefinition& Definition = Properties[PropertyDefinitionIndex];
+	if (!Definition.Handler.IsValid())
+	{
+		// Without a handler we cannot introspect the expected type; preserve legacy behaviour rather than
+		// rejecting otherwise-valid content.
+		return true;
+	}
+
+	if (Definition.Handler->SupportsProperty(Definition, BoundProperty))
+	{
+		return true;
+	}
+
+	// Float properties are legitimately driven onto double properties (and float vectors onto double
+	// vectors) by UpgradeFloatToDoubleProperties, which runs after resolution. Accept the double
+	// counterpart here so those valid bindings are not rejected.
+	const FMovieSceneTracksComponentTypes* TrackComponents = FMovieSceneTracksComponentTypes::Get();
+
+	FComponentTypeID DoubleCounterpart;
+	bool bHasDoubleCounterpart = false;
+	if (Definition.PropertyType == TrackComponents->Float.PropertyTag)
+	{
+		DoubleCounterpart = TrackComponents->Double.PropertyTag;
+		bHasDoubleCounterpart = true;
+	}
+	else if (Definition.PropertyType == TrackComponents->FloatVector.PropertyTag)
+	{
+		DoubleCounterpart = TrackComponents->DoubleVector.PropertyTag;
+		bHasDoubleCounterpart = true;
+	}
+
+	if (bHasDoubleCounterpart)
+	{
+		const int32 DoubleIndex = Properties.IndexOfByPredicate(
+			[DoubleCounterpart](const FPropertyDefinition& Item) { return Item.PropertyType == DoubleCounterpart; });
+		if (Properties.IsValidIndex(DoubleIndex)
+			&& Properties[DoubleIndex].Handler.IsValid()
+			&& Properties[DoubleIndex].Handler->SupportsProperty(Properties[DoubleIndex], BoundProperty))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static bool IsBoundPropertyTypeCompatible(
+	TArrayView<const FPropertyDefinition> Properties,
+	int32 PropertyDefinitionIndex,
+	UObject& Object,
+	const FMovieScenePropertyBinding& PropertyBinding)
+{
+	FTrackInstancePropertyBindings Bindings(PropertyBinding.PropertyName, PropertyBinding.PropertyPath.ToString());
+	const FProperty* BoundProperty = Bindings.GetProperty(Object);
+	return !BoundProperty || IsBoundPropertyTypeCompatible(Properties, PropertyDefinitionIndex, *BoundProperty);
+}
+
 } // namespace UE::MovieScene
 
 
@@ -413,17 +488,19 @@ void UMovieScenePropertyInstantiatorSystem::UpgradeFloatToDoubleProperties(const
 		const bool bHadConversionInfo = PropertyInfo.ConvertedFromPropertyDefinitionIndex.IsSet();
 
 		// The first time we encounter a specific property, we need to figure out if it needs type conversion or not.
-		if (!bHadConversionInfo)
+		// Don't convert the property if it isn't of the kind of type we need to care about. Right now, we only
+		// support dealing with float->double and FVectorXf->FVectorXd.
+		const FPropertyDefinition& InitialPropertyDefinition = Properties[PropertyInfo.PropertyDefinitionIndex];
+		const bool bIsFloatDefinition = (
+			InitialPropertyDefinition.PropertyType == TrackComponents->Float.PropertyTag ||
+			InitialPropertyDefinition.PropertyType == TrackComponents->FloatVector.PropertyTag);
+		if (!bHadConversionInfo && !bIsFloatDefinition)
 		{
-			// Don't do anything if the property isn't of the kind of type we need to care about. Right now, we only
-			// support dealing with float->double and FVectorXf->FVectorXd.
-			const FPropertyDefinition& PropertyDefinition = Properties[PropertyInfo.PropertyDefinitionIndex];
-			if (PropertyDefinition.PropertyType != TrackComponents->Float.PropertyTag &&
-				PropertyDefinition.PropertyType != TrackComponents->FloatVector.PropertyTag)
-			{
-				PropertyInfo.ConvertedFromPropertyDefinitionIndex = INDEX_NONE;
-				continue;
-			}
+			PropertyInfo.ConvertedFromPropertyDefinitionIndex = INDEX_NONE;
+		}
+		else if (!bHadConversionInfo)
+		{
+			const FPropertyDefinition& PropertyDefinition = InitialPropertyDefinition;
 
 			FTrackInstancePropertyBindings Bindings(PropertyInfo.PropertyBinding.PropertyName, PropertyInfo.PropertyBinding.PropertyPath.ToString());
 			FProperty* BoundProperty = Bindings.GetProperty(*PropertyInfo.BoundObject);
@@ -475,13 +552,8 @@ void UMovieScenePropertyInstantiatorSystem::UpgradeFloatToDoubleProperties(const
 			}
 		}
 
-		const int32 OldPropertyDefinitionIndex = PropertyInfo.ConvertedFromPropertyDefinitionIndex.Get(INDEX_NONE);
-		if (OldPropertyDefinitionIndex == INDEX_NONE)
-		{
-			continue;
-		}
-
-		// Now we need to patch the contributors so that they have double-precision components.
+		// Now we need to patch the contributors so that they have double-precision components. This covers both
+		// properties converted above and float tracks that joined a property already resolved by a double track.
 		// We only need to do it for the *new* contributors discovered this frame.
 		FComponentTypeID OldPropertyTag, NewPropertyTag;
 		const FPropertyDefinition& PropertyDefinition = Properties[PropertyInfo.PropertyDefinitionIndex];
@@ -495,26 +567,31 @@ void UMovieScenePropertyInstantiatorSystem::UpgradeFloatToDoubleProperties(const
 			OldPropertyTag = TrackComponents->FloatVector.PropertyTag;
 			NewPropertyTag = TrackComponents->DoubleVector.PropertyTag;
 		}
-
-		if (ensure(OldPropertyTag && NewPropertyTag))
+		else
 		{
-			// Swap out the property tag
-			FContributorKey Key(PropertyIndex);
-			for (auto ContribIt = NewContributors.CreateKeyIterator(Key); ContribIt; ++ContribIt)
+			continue;
+		}
+
+		// Swap out the property tag
+		FContributorKey Key(PropertyIndex);
+		for (auto ContribIt = NewContributors.CreateKeyIterator(Key); ContribIt; ++ContribIt)
+		{
+			const FMovieSceneEntityID CurID(ContribIt.Value());
+			FComponentMask EntityType = Linker->EntityManager.GetEntityType(CurID);
+			if (EntityType.Contains(OldPropertyTag))
 			{
-				const FMovieSceneEntityID CurID(ContribIt.Value());
-				FComponentMask EntityType = Linker->EntityManager.GetEntityType(CurID);
 				EntityType.Remove(OldPropertyTag);
 				EntityType.Set(NewPropertyTag);
 				Linker->EntityManager.ChangeEntityType(CurID, EntityType);
 			}
+		}
 
-			// Update contributor info and stats. This is only done the first time this property is encountered.
-			if (!bHadConversionInfo)
-			{
-				--PropertyStats[OldPropertyDefinitionIndex].NumProperties;
-				++PropertyStats[PropertyInfo.PropertyDefinitionIndex].NumProperties;
-			}
+		// Update contributor info and stats. This is only done the first time this property is encountered.
+		const int32 OldPropertyDefinitionIndex = PropertyInfo.ConvertedFromPropertyDefinitionIndex.Get(INDEX_NONE);
+		if (!bHadConversionInfo && OldPropertyDefinitionIndex != INDEX_NONE)
+		{
+			--PropertyStats[OldPropertyDefinitionIndex].NumProperties;
+			++PropertyStats[PropertyInfo.PropertyDefinitionIndex].NumProperties;
 		}
 	}
 }
@@ -1113,13 +1190,30 @@ bool UMovieScenePropertyInstantiatorSystem::ResolveProperty(UE::MovieScene::FCus
 		return false;
 	}
 
+	TArrayView<const FPropertyDefinition> Properties = BuiltInComponents->PropertyRegistry.GetProperties();
+
 	if (ResolvedProperties.IsValidIndex(GroupID.GroupIndex))
 	{
+		const FObjectPropertyInfo& ExistingInfo = ResolvedProperties[GroupID.GroupIndex];
 #if !UE_BUILD_SHIPPING
-		const FObjectPropertyInfo& ResolvedProperty = ResolvedProperties[GroupID.GroupIndex];
-		ensure(ResolvedProperty.BoundObject == Object);
-		ensure(ResolvedProperty.PropertyBinding.PropertyPath == PropertyBinding.PropertyPath);
+		ensure(ExistingInfo.BoundObject == Object);
+		ensure(ExistingInfo.PropertyBinding.PropertyPath == PropertyBinding.PropertyPath);
 #endif
+
+		if (PropertyDefinitionIndex == ExistingInfo.PropertyDefinitionIndex
+			|| PropertyDefinitionIndex == ExistingInfo.ConvertedFromPropertyDefinitionIndex.Get(INDEX_NONE))
+		{
+			return true;
+		}
+
+		// Groups are keyed only on object and property path, so a track of a different type can join a group
+		// that another track already resolved. Hold it to the same type check as the first resolution. A custom
+		// accessor index is only meaningful within the registry of the definition that resolved it.
+		if (ExistingInfo.Property.IsType<FCustomPropertyIndex>() || !IsBoundPropertyTypeCompatible(Properties, PropertyDefinitionIndex, *Object, PropertyBinding))
+		{
+			UE_LOGF(LogMovieScene, Warning, "Refusing to bind sequencer track to property '%ls' on '%ls' instance '%ls' because its type is incompatible with the track.", *PropertyBinding.PropertyPath.ToString(), *Object->GetClass()->GetName(), *Object->GetName());
+			return false;
+		}
 		return true;
 	}
 
@@ -1127,6 +1221,16 @@ bool UMovieScenePropertyInstantiatorSystem::ResolveProperty(UE::MovieScene::FCus
 	if (!ResolvedProperty.IsSet())
 	{
 		UE_LOGF(LogMovieScene, Warning, "Unable to resolve property '%ls' from '%ls' instance '%ls'", *PropertyBinding.PropertyPath.ToString(), *Object->GetClass()->GetName(), *Object->GetName());
+		return false;
+	}
+
+	// Custom accessors are registered natively and are type-safe by construction. For the generic
+	// fast-offset and slow binding paths the property was resolved purely from a content-supplied path, so
+	// verify that its reflected type matches what this track expects before we allow it to read or write
+	// that memory as the track's storage type.
+	if (!ResolvedProperty->IsType<FCustomPropertyIndex>() && !IsBoundPropertyTypeCompatible(Properties, PropertyDefinitionIndex, *Object, PropertyBinding))
+	{
+		UE_LOGF(LogMovieScene, Warning, "Refusing to bind sequencer track to property '%ls' on '%ls' instance '%ls' because its type is incompatible with the track.", *PropertyBinding.PropertyPath.ToString(), *Object->GetClass()->GetName(), *Object->GetName());
 		return false;
 	}
 
