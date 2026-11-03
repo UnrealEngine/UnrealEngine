@@ -11,7 +11,7 @@
 /**
  * Settings for the PCGToolset plugin
  */
-UCLASS(Config=Editor, DefaultConfig, meta=(DisplayName="PCG Toolset"))
+UCLASS(MinimalAPI, Config=Editor, DefaultConfig, meta=(DisplayName="PCG Toolset"))
 class UPCGToolsetSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
