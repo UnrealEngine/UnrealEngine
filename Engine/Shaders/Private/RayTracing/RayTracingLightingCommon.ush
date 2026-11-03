@@ -11,6 +11,7 @@
 #include "RayTracingSkyLightEvaluation.ush"
 #endif
 #include "../LightGridCommon.ush"
+#include "../LightCulling.ush"
 #include "/Engine/Shared/LightDefinitions.h"
 #include "/Engine/Shared/RayTracingTypes.h"
 
@@ -171,8 +172,13 @@ float3 ComputeDirectLighting(
 {
 	float3 DirectLighting = float3(0, 0, 0);
 
+	if (!PassesLightGridEnergyCull(LightData, TranslatedWorldPosition, ForwardLightStruct.LightCullingMinSampleWeightEstimate))
+	{
+		return DirectLighting;
+	}
+
 	float3 ShadowRayDirection;
-	// ToLight should not be normalized because its length is used to compute the shadow ray TMax 
+	// ToLight should not be normalized because its length is used to compute the shadow ray TMax
 	float3 ToLight = LightData.TranslatedWorldPosition - TranslatedWorldPosition;
 	float LightMask = 1.0;
 
@@ -316,7 +322,9 @@ float3 ComputeDirectLighting(
 			float3 LightContribution = GetDynamicLighting(TranslatedWorldPosition, CameraVector, GBufferData, 1.0f, LightData, LightAttenuation, Dither, SVPos, SurfaceShadow).xyz;
 		#endif // SUBSTRATE_GBUFFER_FORMAT==1
 
-			DirectLighting = LightContribution * TransmittancePreCoverage * LightProfileMultiplier;
+			DirectLighting = LightContribution * LightProfileMultiplier;
+			DirectLighting *= SmoothFalloffMask(Luminance(DirectLighting) * View.PreExposure, ForwardLightStruct.LightCullingMinSampleWeight);
+			DirectLighting *= TransmittancePreCoverage;
 		}
 	}
 

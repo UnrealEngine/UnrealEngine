@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "LightData.ush"
+
 /**
  * Estimate local light weight based on the light mask (radius) and falloff
  * Follows GetLocalLightAttenuation() in DeferredLightingCommon.ush
@@ -27,7 +29,7 @@ float EstimateLocalLight(
 		LightFalloff = Pow2(saturate(1.0 - Pow2(NormalizeDistanceSquared))) / DistanceSquared;
 	}
 
-	return LightPower * LightFalloff * View.PreExposure / PI;
+	return LightPower * LightFalloff / PI;
 }
 
 float ComputeLightPower(FDeferredLightData LightData)
@@ -55,4 +57,26 @@ float EstimateLocalLight(FDeferredLightData LightData, float3 TranslatedWorldPos
 		LightPower,
 		LightData.InvRadius,
 		LightData.FalloffExponent);
+}
+
+// Smooth blend out of X values below Treshold to 0
+float SmoothFalloffMask(float X, float Treshold)
+{
+	float Mask = 1.0;
+
+	if (X > 0.0)
+	{
+		float NormalizedX = Pow4(Treshold / X);
+		Mask = Pow2(saturate(1.0 - NormalizedX));
+	}
+
+	return Mask;
+}
+
+/**
+ * Per shading point counterpart of the light grid energy cull
+ */
+bool PassesLightGridEnergyCull(FDeferredLightData LightData, float3 TranslatedWorldPosition, float MinSampleWeightEstimate)
+{
+	return !LightData.bRadialLight || EstimateLocalLight(LightData, TranslatedWorldPosition) >= MinSampleWeightEstimate;
 }

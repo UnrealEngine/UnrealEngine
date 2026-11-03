@@ -106,7 +106,6 @@ namespace MegaLights
 	bool IsVisualizeRaysEnabled();
 
 	uint32 GetSampleMargin();
-	float GetMinSampleWeightEstimate();
 	uint32 GetStateFrameIndex(FSceneViewState* ViewState, EShaderPlatform InPlatform, int32 ReferenceShadingPassCountOverride);
 
 	bool WriteWarnings(const FViewInfo& View, FScreenMessageWriter* Writer);
