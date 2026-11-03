@@ -2396,9 +2396,12 @@ TArray<UEdGraph*> UUAFRigVMAssetEditorData::GetAllEdGraphs() const
 	{
 		if(IUAFRigVMGraphInterface* GraphInterface = Cast<IUAFRigVMGraphInterface>(Entry))
 		{
-			UEdGraph* EdGraph = GraphInterface->GetEdGraph();
-			Graphs.Add(EdGraph);
-			EdGraph->GetAllChildrenGraphs(Graphs);
+			// An entry has no EdGraph while its graph is removed, e.g. after undoing the graph's creation
+			if(UEdGraph* EdGraph = GraphInterface->GetEdGraph())
+			{
+				Graphs.Add(EdGraph);
+				EdGraph->GetAllChildrenGraphs(Graphs);
+			}
 		}
 	}
 	for (URigVMEdGraph* RigVMEdGraph : FunctionEdGraphs)
