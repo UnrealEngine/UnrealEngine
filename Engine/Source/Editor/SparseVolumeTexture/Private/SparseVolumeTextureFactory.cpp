@@ -472,6 +472,25 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 		}
 	}
 
+	// Reimport must keep the existing asset's class (static vs. animated)
+	if (bIsReimport)
+	{
+		const bool bIsExistingAssetASequence = InClass->IsChildOf<UAnimatedSparseVolumeTexture>();
+
+		// Sequence discovery stops at the first numbering gap, so a missing frame can leave a sequence that no longer contains the recorded source file
+		if (bIsExistingAssetASequence && !PreviewData.SequenceFilenames.ContainsByPredicate([&Filename](const FString& SequenceFilename) { return FPaths::IsSamePath(SequenceFilename, Filename); }))
+		{
+			UE_LOGF(LogSparseVolumeTextureFactory, Error, "Reimport failed! The OpenVDB sequence for '%ls' is incomplete (missing frames?); the existing asset was left unchanged.", *Filename);
+			return nullptr;
+		}
+
+		if (ImportOptions.bIsSequence != bIsExistingAssetASequence)
+		{
+			UE_LOGF(LogSparseVolumeTextureFactory, Warning, "Reimport cannot change SparseVolumeTexture type; keeping existing type for '%ls'.", *Filename);
+			ImportOptions.bIsSequence = bIsExistingAssetASequence;
+		}
+	}
+
 	if (!ValidateImportOptions(ImportOptions, PreviewData.GridInfo))
 	{
 		UE_LOGF(LogSparseVolumeTextureFactory, Error, "Import options are invalid! This is likely due to invalid/out-of-bounds grid or component indices.");
