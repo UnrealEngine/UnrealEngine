@@ -1,0 +1,81 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ProvenanceC2PAModule.h"
+
+#include "HAL/PlatformProcess.h"
+#include "IAssetProvenanceModule.h"
+#include "IProvenanceC2PAModule.h"
+#include "Interfaces/IPluginManager.h"
+#include "LogProvenanceC2PA.h"
+#include "Misc/Attribute.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+#include "Provenance/ProvenanceStandardC2PA.h"
+#include "Provenance/Settings/EngineIdentitySettings.h"
+#include "Provenance/Settings/ProvenanceSettings.h"
+#include "Provenance/Settings/ProvenanceThumbnailSettings.h"
+#include "Settings/ProvenanceSettingsPerUserC2PA.h"
+#include "UObject/UObjectGlobals.h"
+
+namespace UE::ProvenanceC2PA
+{
+namespace ModuleDetail
+{
+#if WITH_C2PA
+static FString GetLibraryPath()
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ProvenanceC2PA"));
+	if (!Plugin)
+	{
+		return FString();
+	}
+
+	return FPaths::Combine(Plugin->GetBaseDir(), TEXT(C2PA_DLL_RELATIVE_PATH));
+}
+#endif
+}
+
+void FProvenanceC2PAModule::StartupModule()
+{
+#if WITH_C2PA
+	const FString LibraryPath = ModuleDetail::GetLibraryPath();
+	if (LibraryPath.IsEmpty())
+	{
+		UE_LOGF(LogProvenanceC2PA, Error, "Could not locate the ProvenanceC2PA plugin directory; content credentials are unavailable.");
+		return;
+	}
+
+	LibraryHandle = FPlatformProcess::GetDllHandle(*LibraryPath);
+	if (!LibraryHandle)
+	{
+		UE_LOGF(LogProvenanceC2PA, Error, "Failed to load '%ls'; content credentials are unavailable.", *LibraryPath);
+		return;
+	}
+
+	ProvenanceStandard = MakeShared<FProvenanceStandardC2PA>(
+		TAttribute<FSigningSettingsC2PA>::CreateLambda([] { return GetDefault<UProvenanceSettingsPerUserC2PA>()->SigningSettings; }),
+		TAttribute<FEngineIdentitySettings>::CreateLambda([] { return GetDefault<UProvenanceSettings>()->EngineIdentity; }),
+		TAttribute<FProvenanceThumbnailSettings>::CreateLambda([] { return GetDefault<UProvenanceSettings>()->Thumbnails; }),
+		TAttribute<AssetProvenance::FSensitiveDataSettings>::CreateLambda([] { return GetDefault<UProvenanceSettings>()->SensitiveData; })
+		);
+	AssetProvenance::IAssetProvenanceModule::Get().RegisterProvenanceStandard(StandardIdentifier, ProvenanceStandard.ToSharedRef());
+#endif
+}
+
+void FProvenanceC2PAModule::ShutdownModule()
+{
+	if (AssetProvenance::IAssetProvenanceModule* AssetProvenanceModule = AssetProvenance::IAssetProvenanceModule::GetPtr())
+	{
+		AssetProvenanceModule->UnregisterProvenanceStandard(StandardIdentifier);
+	}
+	ProvenanceStandard.Reset();
+
+	if (LibraryHandle)
+	{
+		FPlatformProcess::FreeDllHandle(LibraryHandle);
+		LibraryHandle = nullptr;
+	}
+}
+
+IMPLEMENT_MODULE(FProvenanceC2PAModule, ProvenanceC2PA);
+}
