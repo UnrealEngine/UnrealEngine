@@ -2,11 +2,7 @@
 
 #pragma once
 
-#include "/Engine/Private/GammaCorrectionCommon.ush"
-
-#define ESourceEncoding_None  0
-#define ESourceEncoding_Gamma 1
-#define ESourceEncoding_sRGB  2
+#include "/Plugin/CompositeCore/Public/CompositeColorEncoding.ush"
 
 // Safe reciprocal
 float SafeRcp(float x)
@@ -26,40 +22,6 @@ float4 Premultiply(float4 InColor)
 
 float InvertAlpha(float InAlpha, uint bInvertedAlpha)
 {
-	return select(bInvertedAlpha > 0, 1.0 - InAlpha, InAlpha);
-}
-
-float3 Decode(float3 InColor, uint InEncoding)
-{
-    BRANCH
-    if(InEncoding == ESourceEncoding_Gamma)
-    {
-        return pow(InColor, 2.2);
-    }
-    else if(InEncoding == ESourceEncoding_sRGB)
-    {
-        return sRGBToLinear(InColor);
-    }
-    else
-    {
-        return InColor;
-    }
-}
-
-float3 Encode(float3 InColor, uint InEncoding)
-{
-    BRANCH
-    if(InEncoding == ESourceEncoding_Gamma)
-    {
-        return pow(InColor, 1.0 / 2.2);
-    }
-    else if(InEncoding == ESourceEncoding_sRGB)
-    {
-        return LinearToSrgb(InColor);
-    }
-    else
-    {
-        return InColor;
-    }
+	return CompositeInvertAlpha(InAlpha, bInvertedAlpha);
 }
 

@@ -8,6 +8,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "SceneOutlinerFilters.h"
 #include "CompositeEditorCommands.h"
+#include "CompositeEditorLibrary.h"
 #include "CompositeEditorPanelSettings.h"
 #include "CompositeEditorStyle.h"
 #include "ContentBrowserModule.h"
@@ -120,11 +121,7 @@ public:
 					})
 					.OnCheckStateChanged_Lambda([this](ECheckBoxState CheckState)
 					{
-						if (UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>())
-						{
-							Settings->bSyncActorSelection = CheckState == ECheckBoxState::Checked;
-							Settings->SaveConfig();
-						}
+						UCompositeEditorLibrary::SetSyncActorSelection(CheckState == ECheckBoxState::Checked);
 					})
 					[
 						SNew(SImage)

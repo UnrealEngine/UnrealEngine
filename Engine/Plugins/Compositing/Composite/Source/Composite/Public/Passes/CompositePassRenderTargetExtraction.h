@@ -3,13 +3,13 @@
 #pragma once
 
 #include "CompositePassBase.h"
+#include "RHIDefinitions.h"
 
 #include "CompositePassRenderTargetExtraction.generated.h"
 
 #define UE_API COMPOSITE_API
 
 class FRDGBuilder;
-class FRHISamplerState;
 class FSceneView;
 class FTextureRenderTargetResource;
 class UTextureRenderTarget2D;
@@ -24,14 +24,14 @@ namespace UE::Composite::Private
 	 * 1 - Input alpha (un-inverting the scene-color convention). RGB is decoded to linear
 	 * according to SourceEncoding (0 = none/linear, 1 = gamma, 2 = sRGB; matches EEncoding
 	 * and CompositeCoreMerge.usf); pass 0 to copy RGB unchanged. DisplayGamma is (gamma,
-	 * 1/gamma), used for the gamma-decode path. InputSampler may be nullptr (bilinear).
+	 * 1/gamma), used for the gamma-decode path. InputFilter selects point or bilinear reconstruction.
 	 * Returns Output.
 	 */
 	UE_API FScreenPassTexture AddRenderTargetExtractionPass(
 		FRDGBuilder& GraphBuilder,
 		const FSceneView& InView,
 		const FScreenPassTexture& Input,
-		FRHISamplerState* InputSampler,
+		ESamplerFilter InputFilter,
 		bool bInvertAlpha,
 		uint32 SourceEncoding,
 		FVector2f DisplayGamma,
