@@ -79,7 +79,7 @@ public:
 	virtual bool CanPinBeHidden(const UEdGraphPin& Pin) const override;
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	virtual bool CustomRemovePin(UEdGraphPin& Pin) override;
-	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
+	virtual TArray<FCustomizableObjectNodePinGroup> GetPinGroups() const override;
 
 	// Own Interface : Editable area of the pin name management
 	virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;

@@ -823,27 +823,72 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 		// Tracking the index of the image. Needed for the FGeneratedImagePropertyKey
 		int32 ImageIndex = 0;
-	
-		for (const UEdGraphPin* InputPin : TypedNodeMaterialModify->GetAllNonOrphanPins())
-		{
-			if (FEdGraphPinReference(InputPin) == TypedNodeMaterialModify->MaterialPinRef.Get() || InputPin->Direction == EGPD_Output)
-			{
-				continue;
-			}
 
-			const FName ParameterName = TypedNodeMaterialModify->GetPinParameterName(*InputPin);
+		// Parameters already set by the node, in each of the parameter maps it fills: the name pins of several pairs can give the
+		// same name. Texture and Passthrough Texture parameters share the image map.
+		TSet<UE::Mutable::Private::FParameterKey> SetImageParameters;
+		TSet<UE::Mutable::Private::FParameterKey> SetColorParameters;
+		TSet<UE::Mutable::Private::FParameterKey> SetScalarParameters;
+
+		for (const FCONodeMaterialModifyParameterPinPair& ParameterPinPair : TypedNodeMaterialModify->ParameterPinPairs)
+		{
+			const UEdGraphPin* InputPin = ParameterPinPair.ParameterValuePin.Get();
+			check(InputPin);
+
+			// From the String node linked to the parameter name pin, or from its name box
+			const FName ParameterName = TypedNodeMaterialModify->GetParameterName(ParameterPinPair, GenerationContext);
 			if (ParameterName.IsNone())
 			{
 				GenerationContext.Log(LOCTEXT("NoneParameterName", "'None' is not a valid Material Parameter name."), Node, EMessageSeverity::Warning);
 				continue;
 			}
-			
+
 			const int32 LayerIndex = TypedNodeMaterialModify->GetPinParameterLayerIndex(*InputPin);
 			check(LayerIndex <= MAX_int8);
 
-			UE::Mutable::Private::FParameterKey ParameterKey = { ParameterName, (int8)LayerIndex };
+			const UE::Mutable::Private::FParameterKey ParameterKey = { ParameterName, (int8)LayerIndex };
 
 			const FName PinType = InputPin->PinType.PinCategory;
+
+			// Check for repeated entries
+			{
+				// Based on the type of param check if has already been set or not (multiple params with same name but of different types are OK)
+				TSet<UE::Mutable::Private::FParameterKey>* SetParameters = nullptr;
+				FText ParameterTypeName;
+				if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture || PinType == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
+				{
+					SetParameters = &SetImageParameters;
+					ParameterTypeName = LOCTEXT("MaterialModify_TextureParameterType", "Texture");
+				}
+				else if (PinType == UEdGraphSchema_CustomizableObject::PC_Color)
+				{
+					SetParameters = &SetColorParameters;
+					ParameterTypeName = LOCTEXT("MaterialModify_ColorParameterType", "Color");
+				}
+				else if (PinType == UEdGraphSchema_CustomizableObject::PC_Float)
+				{
+					SetParameters = &SetScalarParameters;
+					ParameterTypeName = LOCTEXT("MaterialModify_ScalarParameterType", "Scalar");
+				}
+			
+				bool bAlreadySet = false;
+				if (SetParameters)
+				{
+					SetParameters->Add(ParameterKey, &bAlreadySet);
+				}
+
+				if (bAlreadySet)
+				{
+					const FText Message = LayerIndex < 0
+						? FText::Format(LOCTEXT("MaterialModify_ParameterAlreadyDefined", "{0} Material Parameter '{1}' is defined multiple times in this node. Only one of the values is used."),
+							ParameterTypeName, FText::FromName(ParameterName))
+						: FText::Format(LOCTEXT("MaterialModify_LayerParameterAlreadyDefined", "{0} Material Parameter '{1}' of layer {2} is defined multiple times in this node. Only one of the values is used."),
+							ParameterTypeName, FText::FromName(ParameterName), FText::AsNumber(LayerIndex));
+					GenerationContext.Log(Message, Node, EMessageSeverity::Warning);
+				}
+			}
+			
+
 			if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture)
 			{
 				UE::Mutable::Private::FImageParameterData ImageData;

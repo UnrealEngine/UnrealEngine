@@ -316,6 +316,8 @@ struct FCustomizableObjectCustomVersion
 
 		SkeletalMeshBreakOverlayMaterialPin,
 
+		MaterialModifyNodeParameterNamePins, // Each Material Modify node parameter pin is paired with a String pin that can provide the parameter name.
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

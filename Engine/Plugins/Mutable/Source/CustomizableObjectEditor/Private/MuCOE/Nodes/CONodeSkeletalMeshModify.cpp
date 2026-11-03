@@ -7,9 +7,7 @@
 #include "Modules/ModuleManager.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "PropertyEditorModule.h"
-#include "SCONodeSkeletalMeshModify.h"
 #include "ScopedTransaction.h"
-#include "SCustomizableObjectNode.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSource.h"
@@ -191,8 +189,7 @@ void UCONodeSkeletalMeshModify::BackwardsCompatibleFixup(int32 CustomizableObjec
 		
 		auto GenerateSlotMaterialPinName = [LocalSlotMaterialPinBaseName, LocalMaterialSuffix](const int32 MaterialSlotPairIndex)-> FString
 		{
-			const FString Name = FText::Format(INVTEXT("{0} {1} - {2}"), FText::FromName(LocalSlotMaterialPinBaseName), FText::AsNumber(MaterialSlotPairIndex), FText::FromName(LocalMaterialSuffix)).ToString();
-			return Name;
+			return FString::Printf(TEXT("%s %d - %s"), *LocalSlotMaterialPinBaseName.ToString(), MaterialSlotPairIndex, *LocalMaterialSuffix.ToString());
 		};
 		auto GenerateSlotMaterialPinFriendlyName = []()-> FText
 		{
@@ -202,8 +199,7 @@ void UCONodeSkeletalMeshModify::BackwardsCompatibleFixup(int32 CustomizableObjec
 		
 		auto GenerateSlotIdentifierPinName = [LocalSlotMaterialPinBaseName, LocalIdentifierSuffix](const int32 MaterialSlotPairIndex)-> FString
 		{
-			const FString Name = FText::Format(INVTEXT("{0} {1} - {2}"), FText::FromName(LocalSlotMaterialPinBaseName), FText::AsNumber(MaterialSlotPairIndex), FText::FromName(LocalIdentifierSuffix)).ToString();
-			return Name;
+			return FString::Printf(TEXT("%s %d - %s"), *LocalSlotMaterialPinBaseName.ToString(), MaterialSlotPairIndex, *LocalIdentifierSuffix.ToString());
 		};
 		auto GenerateSlotIdentifierPinFriendlyName = [](EMaterialSlotSearchType SearchType)-> FText
 		{
@@ -378,9 +374,20 @@ bool UCONodeSkeletalMeshModify::CustomRemovePin(UEdGraphPin& Pin)
 }
 
 
-TSharedPtr<SGraphNode> UCONodeSkeletalMeshModify::CreateVisualWidget()
+TArray<FCustomizableObjectNodePinGroup> UCONodeSkeletalMeshModify::GetPinGroups() const
 {
-	return SNew(SCONodeSkeletalMeshModify, this);
+	TArray<FCustomizableObjectNodePinGroup> Groups;
+	Groups.Reserve(MaterialSlotPinPairs.Num());
+	
+	// Each Material + Slot Identifier pin pair is shown in its own box
+	for (const FCONodeSkeletalMeshModifySlotPinPair& PinPair : MaterialSlotPinPairs)
+	{
+		FCustomizableObjectNodePinGroup& PinGroup = Groups.AddDefaulted_GetRef();
+		PinGroup.Title = LOCTEXT("SCONodeSkeletalMeshModify_MaterialSlotPairTitle", "Material Slot");
+		PinGroup.Pins = { PinPair.SlotMaterialPin.Get(), PinPair.SlotIdentifierPin.Get() };
+	}
+	
+	return Groups;
 }
 
 
@@ -594,7 +601,7 @@ int32 UCONodeSkeletalMeshModify::GetTargetSlotIndex(const FCONodeSkeletalMeshMod
 
 FString UCONodeSkeletalMeshModify::GenerateSlotMaterialPinName(int32 Index)
 {
-	return FText::Format(INVTEXT("{0} {1} - {2}"), FText::FromName(SlotMaterialPinBaseName), FText::AsNumber(Index), FText::FromName(MaterialSuffix)).ToString();
+	return FString::Printf(TEXT("%s %d - %s"), *SlotMaterialPinBaseName.ToString(), Index, *MaterialSuffix.ToString());
 }
 
 
@@ -607,7 +614,7 @@ FText UCONodeSkeletalMeshModify::GenerateSlotMaterialPinFriendlyName()
 
 FString UCONodeSkeletalMeshModify::GenerateSlotIdentifierPinName(int32 Index)
 {
-	return FText::Format(INVTEXT("{0} {1} - {2}"), FText::FromName(SlotMaterialPinBaseName), FText::AsNumber(Index), FText::FromName(IdentifierSuffix)).ToString();
+	return FString::Printf(TEXT("%s %d - %s"), *SlotMaterialPinBaseName.ToString(), Index, *IdentifierSuffix.ToString());
 }
 
 
@@ -647,19 +654,14 @@ UEdGraphPin* UCONodeSkeletalMeshModify::CreateSlotIdentifierPinForIndex(int32 In
 
 bool UCONodeSkeletalMeshModify::IsSlotMaterialPin(const UEdGraphPin& Pin) const
 {
-	const FString PinName = Pin.PinName.ToString();
-	
-	return PinName.StartsWith(SlotMaterialPinBaseName.ToString()) && 
-		PinName.EndsWith(MaterialSuffix.ToString());
+	// By type: each role has its own. The pairs can not be used: they may not have all the pins, e.g. before a fixup.
+	return Pin.Direction == EGPD_Input && Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Material;
 }
 
 
 bool UCONodeSkeletalMeshModify::IsSlotIdentifierPin(const UEdGraphPin& Pin) const
 {
-	const FString PinName = Pin.PinName.ToString();
-	
-	return PinName.StartsWith(SlotMaterialPinBaseName.ToString()) && 
-		PinName.EndsWith(IdentifierSuffix.ToString());
+	return Pin.Direction == EGPD_Input && Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_String;
 }
 
 #undef LOCTEXT_NAMESPACE

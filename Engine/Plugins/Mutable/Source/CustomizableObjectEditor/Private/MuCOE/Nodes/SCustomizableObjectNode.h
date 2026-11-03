@@ -25,8 +25,21 @@ protected:
 	// SGraphNode interface
 	virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
 	virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
+	/** Lays out each group of pins of the node (UCustomizableObjectNode::GetPinGroups) inside its own framed box, and the rest of the pins as usual. */
+	virtual void CreatePinWidgets() override;
 	
 	virtual void CreateInputSideAddButton(TSharedPtr<SVerticalBox> OutputBox) override;
     virtual void CreateOutputSideAddButton(TSharedPtr<SVerticalBox> OutputBox) override;
     virtual FReply OnAddPin() override;
+
+private:
+
+	/** Background of a pin group box. */
+	TUniquePtr<FSlateBrush> PinGroupBackgroundBrush;
+
+	/** Background of a pin group box while hovered. */
+	TUniquePtr<FSlateBrush> PinGroupBackgroundHoveredBrush;
+
+	/** Background of the title row of a pin group box. */
+	TUniquePtr<FSlateBrush> PinGroupHeaderBrush;
 };

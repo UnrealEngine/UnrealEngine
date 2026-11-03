@@ -745,6 +745,12 @@ FText UCustomizableObjectNode::GetRemovePinButtonTooltipText() const
 }
 
 
+TArray<FCustomizableObjectNodePinGroup> UCustomizableObjectNode::GetPinGroups() const
+{
+	return {};
+}
+
+
 void UCustomizableObjectNode::AddPinFromUI()
 {
 	// You are not expected to call this method if not part of the "Add pin" in-node button operation. Use "CustomAddPin()" method instead.

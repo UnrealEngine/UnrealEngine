@@ -53,6 +53,20 @@ enum class EEditablePinNameBoxVisibilityPolicy : uint8
 };
 
 
+/**
+ * Pins a node shows together, in a framed box with a title (UCustomizableObjectNode::GetPinGroups): e.g. the Material and
+ * Slot Name pins of a Skeletal Mesh Modify material slot. A group can have any number of pins.
+ */
+struct FCustomizableObjectNodePinGroup
+{
+	/** Shown in the header of the box. */
+	FText Title;
+
+	/** The pins of the group, in the order they are shown. They must be input pins. */
+	TArray<UEdGraphPin*> Pins;
+};
+
+
 
 UENUM()
 enum class ESizeOptions : uint8
@@ -338,6 +352,12 @@ public:
 	
 	/** Determines the text to be used in the tooltip of the Remove Pin right mouse menu button */
 	UE_API virtual FText GetRemovePinButtonTooltipText() const;
+
+	/**
+	 * The groups of pins the node's widget (SCustomizableObjectNode, or a widget derived from it) shows in framed boxes, one
+	 * per group. Pins in no group are shown as usual. None by default: override it to group pins.
+	 */
+	UE_API virtual TArray<FCustomizableObjectNodePinGroup> GetPinGroups() const;
 
 	/**
 	 * Will request the generation of a new pin and, if successful, will notify the graph of the change.
