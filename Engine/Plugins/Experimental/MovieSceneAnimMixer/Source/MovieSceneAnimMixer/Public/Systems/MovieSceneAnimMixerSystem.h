@@ -429,11 +429,17 @@ private:
 	virtual void OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler) override;
 	virtual void OnCleanTaggedGarbage() override;
 
-	void HandlePreFlush(UMovieSceneEntitySystemLinker* InLinker);
+	/**
+	 * Queues an update for each sequence with a mixer track whose accumulated offset cache is out of date, which
+	 * rebuilds the cache once it has run and leaves the sequence evaluated with the rebuilt cache. The rebuild
+	 * evaluates the sequence at other times, which the runner allows only once an update has finished.
+	 */
+	void QueueAccumulatedOffsetCacheRebuilds();
 
 	UPROPERTY()
 	TObjectPtr<UMovieSceneRootMotionSystem> RootMotionSystem;
 
-	FDelegateHandle PreFlushHandle;
-	bool bInsidePreFlush = false;
+	/** Tracks with a rebuild queued that has not run yet. Shared with each queued rebuild, which takes its tracks back
+	 *  out when it is done with, whether it ran or the runner dropped its update. */
+	TSharedRef<TSet<TWeakObjectPtr<UMovieSceneAnimationMixerTrack>>> TracksAwaitingRebuild = MakeShared<TSet<TWeakObjectPtr<UMovieSceneAnimationMixerTrack>>>();
 };

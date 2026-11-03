@@ -417,7 +417,7 @@ void FRootMotionSettingsDecorationEditor::Tick(float /*DeltaTime*/)
 	}
 
 	// Rebuild the accumulated-offset cache up front. The bone-match bakes
-	// below run inside an FBakeEvaluationScope, and PreFlush skips cache
+	// below run inside an FBakeEvaluationScope, and the mixer system skips cache
 	// rebuilds while bake is active.
 	TSet<UMovieSceneAnimationMixerTrack*> SeenTracks;
 	for (const FRematchWork& Item : Work)

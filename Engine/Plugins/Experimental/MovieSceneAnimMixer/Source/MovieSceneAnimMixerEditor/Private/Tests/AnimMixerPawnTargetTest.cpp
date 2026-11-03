@@ -11,6 +11,7 @@
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "AnimationGraphSchema.h"
 #include "BindableValue/UAFPropertyBinding.h"
+#include "Channels/MovieSceneDoubleChannel.h"
 #include "Component/AnimNextComponent.h"
 #include "EdGraph/EdGraph.h"
 #include "Entries/AnimNextVariableEntry.h"
@@ -22,16 +23,20 @@
 #include "Module/AnimNextModule_EditorData.h"
 #include "Module/UAFSystemAssetData.h"
 #include "MovieSceneAnimMixerSettings.h"
+#include "MovieSceneRootMotionSection.h"
+#include "MovieSceneRootMotionTargetDecoration.h"
 #include "Param/ParamType.h"
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
+#include "Sections/MovieScene3DTransformSection.h"
 #include "Systems/MovieSceneAnimBlueprintTargetSystem.h"
 #include "Systems/MovieSceneAnimNextTargetSystem.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodes/UAFOverrideAssetRequest.h"
 #include "UAF/AnimNodes/UAFOverrideAssetSlotNode.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
+#include "Tracks/MovieScene3DTransformTrack.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UncookedOnlyUtils.h"
 #include "Variables/AnimNextVariableReference.h"
@@ -596,6 +601,241 @@ bool FAnimMixerPawnTarget_UAFLegacyInjection::RunTest(const FString&)
 		TEXT("UAF legacy injection"));
 
 	Fixture.Teardown();
+	return true;
+}
+
+/**
+ * Root motion goes to the actor while a transform track also moves it, and the playhead crosses a gap between two
+ * animation sections. For every way an actor runs its own anim graph or UAF system, and on both backends where the
+ * route can take either, the actor must follow its transform track in the gap.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimMixerPawnTarget_RootMotionGap,
+	"MovieScene.AnimMixer.PawnTarget.RootMotionGapFollowsTransformTrack",
+	UE::MovieScene::Tests::GSequenceParityTestFlags)
+bool FAnimMixerPawnTarget_RootMotionGap::RunTest(const FString&)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::MovieScene::Tests;
+	using namespace UE::MovieScene::Tests::PawnTarget;
+
+	USkeleton* Skeleton = LoadTestSkeleton();
+	if (!Skeleton)
+	{
+		AddError(TEXT("No engine skeletal mesh with a skeleton was available."));
+		return false;
+	}
+
+	// Everything compiled is built before any fixture, since compiling can collect garbage.
+	const FName AnimBlueprintTargetName(TEXT("PawnTargetGapTest"));
+	const TStrongObjectPtr<UAnimSequence> OwnAnim(MakeTestAnimSequence(Skeleton, 3.0f, 3, false, false));
+	const FName RequestName(TEXT("MixerRequest"));
+
+	FString Error;
+	const TStrongObjectPtr<UAnimBlueprint> AnimBlueprint(MakeMixerTargetAnimBlueprint(Skeleton, AnimBlueprintTargetName, Error));
+	const TStrongObjectPtr<UUAFSystem> LayerSystem(MakeSystem(
+		[&RequestName](UUAFSystem* InSystem)
+		{
+			UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InSystem);
+			UAnimNextVariableEntry* Entry = EditorData->AddVariable(
+				RequestName, FAnimNextParamType::GetType<UE::UAF::FUAFOverrideAssetRequest>(), FString(), false, false);
+			if (IUAFRigVMVariableInterface* Variable = Entry)
+			{
+				Variable->SetVariableScope(EUAFVariableScope::Input, false);
+			}
+		},
+		[&OwnAnim, &RequestName](UUAFSystem* InSystem)
+		{
+			TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc;
+			Desc.InitializeAs<UE::UAF::FUAFOverrideAssetSlotNodeDesc>();
+			UE::UAF::FUAFOverrideAssetSlotNodeDesc& Slot = Desc.GetMutable<UE::UAF::FUAFOverrideAssetSlotNodeDesc>();
+			Slot.Fallback.SetBase(MakeSequencePlayerDesc(OwnAnim.Get()));
+
+			FUAFPropertyBinding Binding;
+			Binding.SourceType = EUAFBindingSourceType::Variable;
+			Binding.SourceVariable = FAnimNextVariableReference::FromName(RequestName, InSystem);
+			Slot.Request.SetBinding(MoveTemp(Binding));
+			return Desc;
+		},
+		Error));
+	const TStrongObjectPtr<UUAFSystem> TakeoverSystem(MakeSystem(
+		[](UUAFSystem*) {},
+		[&OwnAnim](UUAFSystem*) { return MakeSequencePlayerDesc(OwnAnim.Get()); },
+		Error));
+	const UUAFSystem* InjectionSystem = GetDefault<UMovieSceneAnimMixerSettings>()->DefaultUAFModule.LoadSynchronous();
+	if (!AnimBlueprint || !LayerSystem || !TakeoverSystem || !InjectionSystem)
+	{
+		AddError(Error.IsEmpty() ? TEXT("The mixer's default UAF module could not be loaded.") : Error);
+		return false;
+	}
+
+	enum class EActor
+	{
+		AnimBlueprint,
+		UAFLayer,
+		UAFTakeover,
+		UAFInjection,
+	};
+	struct FCase
+	{
+		const TCHAR* Name;
+		EActor Actor;
+		bool bUseAnimOps;
+	};
+	const FCase Cases[] =
+	{
+		{ TEXT("Anim Blueprint, task backend"), EActor::AnimBlueprint, false },
+		{ TEXT("Anim Blueprint, anim node backend"), EActor::AnimBlueprint, true },
+		{ TEXT("UAF layer"), EActor::UAFLayer, true },
+		{ TEXT("UAF takeover"), EActor::UAFTakeover, true },
+		{ TEXT("UAF legacy injection"), EActor::UAFInjection, false },
+	};
+
+	// One second of animation, a one second gap, then one more second, at the fixture's display rate.
+	constexpr int32 FramesPerSecond = FMixerSequenceFixture::DisplayRate;
+	constexpr int32 TicksPerSecond = FMixerSequenceFixture::TickResolution;
+	constexpr int32 EndFrame = FramesPerSecond * 3;
+	constexpr double TrackTravelY = 300.0;
+
+	for (const FCase& Case : Cases)
+	{
+		for (const EMovieSceneRootMotionGapBehavior GapBehavior : { EMovieSceneRootMotionGapBehavior::ResetToOrigin, EMovieSceneRootMotionGapBehavior::PersistPreviousTransform })
+		{
+			const FString CaseName = FString::Printf(TEXT("%s, %s"), Case.Name,
+				GapBehavior == EMovieSceneRootMotionGapBehavior::ResetToOrigin ? TEXT("reset to origin") : TEXT("persist previous transform"));
+			const FScopedBackend Backend(Case.bUseAnimOps);
+
+			FMixerSequenceFixture Fixture;
+			if (!Fixture.Setup())
+			{
+				AddError(Fixture.FailureReason);
+				return false;
+			}
+
+			// Starting a UAF system can collect garbage, and the fixture's sequence and player are transient and
+			// otherwise unreferenced, so they are held for the whole case.
+			const TStrongObjectPtr<ULevelSequence> KeepSequence(Fixture.Sequence);
+			TStrongObjectPtr<ULevelSequencePlayer> KeepPlayer;
+
+			switch (Case.Actor)
+			{
+			case EActor::AnimBlueprint:
+			{
+				USkeletalMeshComponent* Mesh = Fixture.Actor->GetSkeletalMeshComponent();
+				Mesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+				Mesh->SetAnimInstanceClass(AnimBlueprint->GeneratedClass);
+				Fixture.MixerTrack->MixedAnimationTarget = TInstancedStruct<FMovieSceneAnimBlueprintTarget>::Make(AnimBlueprintTargetName);
+				break;
+			}
+			case EActor::UAFLayer:
+			case EActor::UAFTakeover:
+			case EActor::UAFInjection:
+			{
+				const UUAFSystem* System = Case.Actor == EActor::UAFLayer ? LayerSystem.Get()
+					: Case.Actor == EActor::UAFTakeover ? TakeoverSystem.Get()
+					: InjectionSystem;
+				if (!AddUAFComponent(Fixture, System))
+				{
+					AddError(FString::Printf(TEXT("%s: the UAF component did not start its system."), *CaseName));
+					continue;
+				}
+				FMovieSceneAnimNextInjectionTarget Target;
+				if (Case.Actor == EActor::UAFLayer)
+				{
+					Target.Route = EMovieSceneAnimMixerUAFRoute::Layer;
+					Target.LayerRequest = RequestName;
+				}
+				else if (Case.Actor == EActor::UAFTakeover)
+				{
+					Target.Route = EMovieSceneAnimMixerUAFRoute::Takeover;
+					Target.TakeoverPhase = TG_PrePhysics;
+				}
+				Fixture.MixerTrack->MixedAnimationTarget = TInstancedStruct<FMovieSceneAnimNextInjectionTarget>::Make(Target);
+				break;
+			}
+			}
+
+			// Sections whose animation has root motion get root motion settings, which bring the root motion target onto
+			// the track with its own root motion section. That section decides where the root motion goes.
+			UAnimSequence* Anim = MakeTestAnimSequence(Fixture.GetSkeleton(), 1.0f, 0);
+			if (!Anim
+				|| !Fixture.AddAnimationSpan(Anim, 0, 1.0f, 0, TicksPerSecond)
+				|| !Fixture.AddAnimationSpan(Anim, 0, 1.0f, TicksPerSecond * 2, TicksPerSecond * 3))
+			{
+				AddError(FString::Printf(TEXT("%s: the sections could not be added."), *CaseName));
+				Fixture.Teardown();
+				continue;
+			}
+			UMovieSceneRootMotionTargetDecoration* RootMotionTarget = Fixture.MixerTrack->FindDecoration<UMovieSceneRootMotionTargetDecoration>();
+			UMovieSceneRootMotionSection* RootMotionSection = RootMotionTarget ? RootMotionTarget->GetRootMotionSection() : nullptr;
+			TArrayView<FMovieSceneByteChannel*> DestinationChannels = RootMotionSection
+				? RootMotionSection->GetChannelProxy().GetChannels<FMovieSceneByteChannel>()
+				: TArrayView<FMovieSceneByteChannel*>();
+			if (!TestTrue(FString::Printf(TEXT("%s: the track has a root motion target"), *CaseName), RootMotionSection && DestinationChannels.Num() > 0)
+				|| !RootMotionSection)
+			{
+				Fixture.Teardown();
+				continue;
+			}
+			DestinationChannels[0]->SetDefault(static_cast<uint8>(EMovieSceneRootMotionDestination::Actor));
+			RootMotionSection->GapBehavior = GapBehavior;
+
+			UMovieScene3DTransformTrack* TransformTrack = Fixture.MovieScene->AddTrack<UMovieScene3DTransformTrack>(Fixture.Binding);
+			UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(TransformTrack->CreateNewSection());
+			TransformSection->SetRange(TRange<FFrameNumber>::All());
+			TransformTrack->AddSection(*TransformSection);
+			FMovieSceneDoubleChannel* LocationY = TransformSection->GetChannelProxy().GetChannel<FMovieSceneDoubleChannel>(1);
+			LocationY->AddLinearKey(FFrameNumber(0), 0.0);
+			LocationY->AddLinearKey(FFrameNumber(TicksPerSecond * 3), TrackTravelY);
+
+			if (!Fixture.StartPlayer())
+			{
+				AddError(FString::Printf(TEXT("%s: %s"), *CaseName, *Fixture.FailureReason));
+				Fixture.Teardown();
+				continue;
+			}
+			KeepPlayer.Reset(Fixture.Player);
+
+			// A UAF actor applies the result when the world ticks; the others when the mesh updates its animation.
+			auto EvaluateFrame = [&Fixture, &Case](int32 Frame)
+			{
+				if (Case.Actor == EActor::AnimBlueprint)
+				{
+					return Fixture.EvaluateAndReadActorTransform(Case.bUseAnimOps, Frame).GetTranslation();
+				}
+				EvaluateAndTickWorld(Fixture, Frame);
+				return Fixture.Actor->GetActorLocation();
+			};
+			auto TrackY = [](int32 Frame)
+			{
+				return TrackTravelY * static_cast<double>(Frame) / static_cast<double>(EndFrame);
+			};
+
+			// The first frames warm up whatever the route builds on its first evaluations.
+			EvaluateFrame(0);
+			const FVector Start = EvaluateFrame(1);
+			const FVector InFirstSection = EvaluateFrame(FramesPerSecond / 2);
+			const FVector MovedByRootMotion = InFirstSection - Start - FVector(0.0, TrackY(FramesPerSecond / 2) - TrackY(1), 0.0);
+			if (!TestTrue(FString::Printf(TEXT("%s: root motion reaches the actor through this route (moved %s besides the track)"), *CaseName, *MovedByRootMotion.ToString()),
+				MovedByRootMotion.Size() > 1.0))
+			{
+				Fixture.Teardown();
+				continue;
+			}
+
+			// Moving into the gap and through it.
+			for (const int32 Frame : { FramesPerSecond + FramesPerSecond / 4, FramesPerSecond + FramesPerSecond * 3 / 4 })
+			{
+				const FVector Location = EvaluateFrame(Frame);
+				TestTrue(FString::Printf(TEXT("%s: at frame %d in the gap the actor follows the transform track (Y %.2f, expected %.2f)"),
+					*CaseName, Frame, Location.Y, TrackY(Frame)),
+					FMath::IsNearlyEqual(Location.Y, TrackY(Frame), 0.5));
+			}
+
+			Fixture.Teardown();
+		}
+	}
+
 	return true;
 }
 

@@ -26,9 +26,9 @@ int32 GetBakeScopeCounterForTesting()
 
 /**
  * A bake evaluates through the loop and cross-section anchors in the track's accumulated-offset cache, which an edit
- * marks out of date until the next rebuild. Rebuild a dirty cache before baking, as the mixer system's pre-flush does
- * before a normal evaluation, so a bake sees the sequence as it is. Skipped while a bake is already active, as the
- * pre-flush skips it: the rebuild bakes, and its scopes would save and restore the outer bake's target. The rebuild
+ * marks out of date until the next rebuild. Rebuild a dirty cache before baking, as the mixer system does after a
+ * normal evaluation, so a bake sees the sequence as it is. Skipped while a bake is already active, as the mixer
+ * system skips it: the rebuild bakes, and its scopes would save and restore the outer bake's target. The rebuild
  * clears the dirty flag before it bakes, so its own bakes do not rebuild again. Also skipped when the sequence does
  * not resolve, where the rebuild could not bake and would leave an empty cache marked current.
  */
