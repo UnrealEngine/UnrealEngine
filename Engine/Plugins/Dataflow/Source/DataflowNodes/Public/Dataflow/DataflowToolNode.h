@@ -93,6 +93,9 @@ struct FDataflowToolNode : public FDataflowNode
 	UE_API FDataflowToolNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 	UE_API virtual ~FDataflowToolNode();
 
+	/** Copy/paste-time payload for state that has no text serializer (the FManagedArrayCollection inside each snapshot). */
+	UE_API virtual void SerializeCopyPasteExtras(FArchive& Ar) override;
+
 public:
 	UE_API TConstArrayView<FDataflowToolNodeSnapshot> GetSnapshots() const;
 	UE_API const FDataflowToolNodeSnapshot* GetActiveSnapshot() const;

@@ -119,6 +119,12 @@ FDataflowToolNode::~FDataflowToolNode()
 	UnregisterNotifyChanged();
 }
 
+void FDataflowToolNode::SerializeCopyPasteExtras(FArchive& Ar)
+{
+	// SerializeItem walks the struct's tagged properties, which routes FManagedArrayCollection::Data through its binary FArchive Serialize
+	FDataflowToolNodeSnapshotSet::StaticStruct()->SerializeItem(Ar, &Snapshots, /*Defaults=*/nullptr);
+}
+
 void FDataflowToolNode::RegisterNotifyChanged()
 {
 	UnregisterNotifyChanged();
