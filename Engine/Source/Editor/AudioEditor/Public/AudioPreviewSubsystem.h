@@ -14,6 +14,7 @@ class UAudioComponent;
 class USoundBase;
 class USoundCue;
 class USoundNode;
+class USoundWave;
 struct FAudioParameter;
 
 USTRUCT()
@@ -100,6 +101,16 @@ public:
 	/** Returns true while the preview is paused. */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
 	UE_API bool IsPreviewPaused() const;
+
+	/**
+	 * Loops the part of SoundWave from LoopStartTime to LoopEndTime seconds on the editor preview voice until stopped or
+	 * replaced, without changing the asset. Times are in the imported audio and it plays as imported, so waveform transformations
+	 * such as Normalize and fades don't apply and the level can differ from the Waveform Editor's loop preview. The preview
+	 * keeps the wave's volume, pitch, sound class and ambisonics, but not its submix, effects or sends. Raises if editor audio is
+	 * unavailable, SoundWave has no imported audio, or the region is empty or outside it.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
+	UE_API void PreviewSoundWaveLoopRegion(const USoundWave* SoundWave, const double LoopStartTime, const double LoopEndTime);
 
 private:
 	void StartPreview(const TCHAR* FunctionName, USoundBase* Sound, USoundNode* Node, float StartTime, const FString& PreviewDescription);

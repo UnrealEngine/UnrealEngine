@@ -6,12 +6,15 @@
 #include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "AudioEditorScriptingUtils.h"
 #include "AudioParameter.h"
+#include "AudioPreviewLoopWave.h"
 #include "Components/AudioComponent.h"
 #include "Editor.h"
 #include "HAL/PlatformTime.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundCue.h"
 #include "Sound/SoundNode.h"
+#include "Sound/SoundWave.h"
+#include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioPreviewSubsystem)
 
@@ -430,4 +433,59 @@ bool UAudioPreviewSubsystem::TickPendingWaits(float DeltaTime)
 		return false;
 	}
 	return true;
+}
+
+void UAudioPreviewSubsystem::PreviewSoundWaveLoopRegion(const USoundWave* SoundWave, const double LoopStartTime, const double LoopEndTime)
+{
+	using namespace UE::Audio::EditorScripting;
+
+	const TCHAR* FunctionName = TEXT("PreviewSoundWaveLoopRegion");
+	if (!SoundWave)
+	{
+		RaiseError(FunctionName, TEXT("SoundWave must not be null"));
+		return;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, SoundWave) || !ValidatePreviewAvailable(FunctionName))
+	{
+		return;
+	}
+
+	TArray<uint8> PCMData;
+	uint32 SampleRate = 0;
+	uint16 NumChannels = 0;
+	if (!SoundWave->GetImportedSoundWaveData(PCMData, SampleRate, NumChannels) || SampleRate == 0 || NumChannels == 0)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("'%s' has no imported audio"), *ToDisplayPath(SoundWave)));
+		return;
+	}
+
+	const int32 NumFrames = PCMData.Num() / (sizeof(int16) * NumChannels);
+	const double ImportedDuration = static_cast<double>(NumFrames) / SampleRate;
+	if (!FMath::IsFinite(LoopStartTime) || !FMath::IsFinite(LoopEndTime) || LoopStartTime < 0.0 || LoopStartTime >= LoopEndTime || LoopEndTime > ImportedDuration)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("the loop region must lie within the %g seconds of '%s' with LoopStartTime before LoopEndTime, got %g to %g"),
+			ImportedDuration, *ToDisplayPath(SoundWave), LoopStartTime, LoopEndTime));
+		return;
+	}
+
+	const int32 StartFrame = FMath::RoundToInt32(LoopStartTime * SampleRate);
+	const int32 EndFrame = FMath::Min(FMath::RoundToInt32(LoopEndTime * SampleRate), NumFrames);
+	if (EndFrame <= StartFrame)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("the loop region %g to %g is shorter than one frame"), LoopStartTime, LoopEndTime));
+		return;
+	}
+
+	TArray<int16> LoopSamples;
+	LoopSamples.Append(reinterpret_cast<const int16*>(PCMData.GetData()) + StartFrame * NumChannels, (EndFrame - StartFrame) * NumChannels);
+
+	UAudioPreviewLoopWave* LoopWave = NewObject<UAudioPreviewLoopWave>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UAudioPreviewLoopWave::StaticClass(), *(SoundWave->GetName() + TEXT("_LoopRegion"))));
+	LoopWave->SetLoop(MoveTemp(LoopSamples), NumChannels, SampleRate);
+	LoopWave->Volume = SoundWave->Volume;
+	LoopWave->Pitch = SoundWave->Pitch;
+	LoopWave->SoundClassObject = SoundWave->SoundClassObject;
+	LoopWave->bIsAmbisonics = SoundWave->bIsAmbisonics;
+
+	StartPreview(FunctionName, LoopWave, nullptr, 0.0f, FString::Printf(TEXT("%g to %g seconds of '%s'"), LoopStartTime, LoopEndTime, *ToDisplayPath(SoundWave)));
 }
