@@ -365,18 +365,12 @@ void USkeletonModifier::ExternalUpdate(const FReferenceSkeleton& InRefSkeleton)
 	
 	TransformComposer.Reset(new FTransformComposer(*ReferenceSkeleton));
 
-	int32 NumBones = InRefSkeleton.GetRawBoneNum();
-	BoneIndexTracker.Reset(NumBones);
-	for (int32 Index = 0; Index < NumBones; Index++)
-	{
-		BoneIndexTracker.Add(Index);
-	}
+	ResetChangeTracking();
 }
 
 bool USkeletonModifier::SetSkeletalMesh(USkeletalMesh* InSkeletalMesh)
 {
 	SkeletalMesh = nullptr;
-	MeshDescription.Reset();
 	ReferenceSkeleton.Reset();
 	TransformComposer.Reset();
 	BoneIndexTracker.Reset();
@@ -403,16 +397,12 @@ bool USkeletonModifier::SetSkeletalMesh(USkeletalMesh* InSkeletalMesh)
 		return false;
 	}
 	
-	// store pointer to mesh and instantiate a mesh description for commiting changes
+	// store pointer to mesh
 	SkeletalMesh = InSkeletalMesh;
 
-	// store mesh description to edit
-	MeshDescription = MakeUnique<FMeshDescription>();
-	SkeletalMesh->CloneMeshDescription(USkeletonModifierLocals::LODIndex, *MeshDescription);
-	
-	if (MeshDescription->IsEmpty())
+	if (!SkeletalMesh->HasMeshDescription(USkeletonModifierLocals::LODIndex))
 	{
-		UE_LOGF(LogAnimation, Error, "Skeleton Modifier: mesh description is emtpy.");
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier: Skeletal Mesh supplied has no mesh description.");
 		return false;
 	}
 
@@ -493,12 +483,7 @@ bool USkeletonModifier::SetReferenceSkeleton(const FReferenceSkeleton& InReferen
 	TransformComposer.Reset(new FTransformComposer(*ReferenceSkeleton));
 
 	// store initial bones indices to track for changes
-	const int32 NumBones = ReferenceSkeleton->GetRawBoneNum();
-	BoneIndexTracker.Reserve(NumBones);
-	for (int32 Index = 0; Index < NumBones; Index++)
-	{
-		BoneIndexTracker.Add(Index);
-	}
+	ResetChangeTracking();
 
 	return true;
 }
@@ -838,7 +823,7 @@ ESkeletonModificationType USkeletonModifier::PreCommitSkeleton(const ESkeletalMe
 
 bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 {
-	if (!SkeletalMesh.IsValid() || !ReferenceSkeleton || !MeshDescription)
+	if (!SkeletalMesh.IsValid() || !ReferenceSkeleton)
 	{
 		UE_LOGF(LogAnimation, Error, "Skeleton Modifier: No mesh loaded. Cannot apply skeleton edits.");
 		return false;
@@ -859,6 +844,13 @@ bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 	if (SkeletonModifications == ESkeletonModificationType::Cancel)
 	{
 		UE_LOGF(LogAnimation, Warning, "Skeleton Modifier: Skeleton can't be modified.");
+		return false;
+	}
+
+	FMeshDescription* MeshDescription = SkeletalMesh->GetMeshDescription(USkeletonModifierLocals::LODIndex);
+	if (!MeshDescription || MeshDescription->IsEmpty())
+	{
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier: mesh description is empty. Cannot apply skeleton edits.");
 		return false;
 	}
 
@@ -898,7 +890,7 @@ bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 	const TArray<FMeshBoneInfo>& BoneInfos = ReferenceSkeleton->GetRawRefBoneInfo();
 	
 	// update mesh description
-	CommitChangesToMeshDescription(Modifications);
+	CommitChangesToMeshDescription(Modifications, *MeshDescription);
 
 	// store retargeting modes
 	USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
@@ -935,7 +927,6 @@ bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 	
 	// update skeletal mesh LOD (cf. USkeletalMesh::CommitMeshDescription)
 	SkeletalMesh->ModifyMeshDescription(USkeletonModifierLocals::LODIndex);
-	SkeletalMesh->CreateMeshDescription(USkeletonModifierLocals::LODIndex, MoveTemp(*MeshDescription));
 	SkeletalMesh->CommitMeshDescription(USkeletonModifierLocals::LODIndex);
 
 	// update skeleton
@@ -994,6 +985,8 @@ bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 	// must be done once the skeleton is up to date
 	SkeletalMesh->PostEditChange();
 
+	ResetChangeTracking();
+
 	return true;
 #else
 	ensureMsgf(false, TEXT("Skeleton Modifier is an editor only feature."));
@@ -1001,9 +994,9 @@ bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 #endif
 }
 
-void USkeletonModifier::CommitChangesToMeshDescription(const ESkeletalMeshModificationType InSkeletalMeshModifications)
+void USkeletonModifier::CommitChangesToMeshDescription(const ESkeletalMeshModificationType InSkeletalMeshModifications, FMeshDescription& InOutMeshDescription)
 {
-	if (!SkeletalMesh.IsValid() || !ReferenceSkeleton || !MeshDescription)
+	if (!SkeletalMesh.IsValid() || !ReferenceSkeleton)
 	{
 		// this is supposed to be tested earlier
 		return;
@@ -1012,7 +1005,7 @@ void USkeletonModifier::CommitChangesToMeshDescription(const ESkeletalMeshModifi
 	const TArray<FMeshBoneInfo>& BoneInfos = ReferenceSkeleton->GetRawRefBoneInfo();
 	const TArray<FTransform>& Transforms = ReferenceSkeleton->GetRawRefBonePose();
 	
-	FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
+	FSkeletalMeshAttributes MeshAttributes(InOutMeshDescription);
 
 	// update bone data
 	if (!MeshAttributes.HasBones())
@@ -1046,7 +1039,7 @@ void USkeletonModifier::CommitChangesToMeshDescription(const ESkeletalMeshModifi
 			FSkinWeightsVertexAttributesRef SkinWeights = MeshAttributes.GetVertexSkinWeights(SkinWeightProfile);
 			if (SkinWeights.IsValid())
 			{
-				for (const FVertexID& VertexID: MeshDescription->Vertices().GetElementIDs())
+				for (const FVertexID& VertexID: InOutMeshDescription.Vertices().GetElementIDs())
 				{
 					FVertexBoneWeights BoneWeights = SkinWeights.Get(VertexID);
 					if (const int32 NumBoneWeights = BoneWeights.Num())
@@ -2129,6 +2122,16 @@ void USkeletonModifier::UpdateBoneTracker(const TArray<FMeshBoneInfo>& InOtherIn
 			const int32 NewIndex = ReferenceSkeleton->FindRawBoneIndex(InOtherInfos[IndexToTrack].Name);
 			BoneIndexTracker[Index] = NewIndex;
 		}
+	}
+}
+
+void USkeletonModifier::ResetChangeTracking()
+{
+	const int32 NumBones = ReferenceSkeleton->GetRawBoneNum();
+	BoneIndexTracker.Reset(NumBones);
+	for (int32 Index = 0; Index < NumBones; Index++)
+	{
+		BoneIndexTracker.Add(Index);
 	}
 }
 
