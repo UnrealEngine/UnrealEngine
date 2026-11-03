@@ -67,6 +67,12 @@ struct FCreateBrowserWindowSettings
 	bool bMobileJSReturnInDict = true;
     /** Whether to enable the W3C PaymentRequest API in this WebView. */
     bool bEnablePaymentRequest = false;
+	/**
+	 * Gives UObjects bound with BindUObject to the main frame only: subframes get no window.ue, and their calls are
+	 * refused. Same-origin subframes can still reach them through parent.ue, so keep untrusted content in cross-origin
+	 * or sandboxed frames. CEF only.
+	 */
+	bool bJSBindingsInMainFrameOnly = false;
 	TOptional<FBrowserContextSettings> Context;
 	TOptional<FString> ContentsToLoad;
 	TOptional<FString> UserAgentApplication;

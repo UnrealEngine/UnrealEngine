@@ -156,6 +156,7 @@ void SWebBrowser::Construct(const FArguments& InArgs, const TSharedPtr<IWebBrows
 				.OnDragWindow(InArgs._OnDragWindow)
 				.OnConsoleMessage(OnConsoleMessage)
 				.BrowserFrameRate(InArgs._BrowserFrameRate)
+				.JSBindingsInMainFrameOnly(InArgs._JSBindingsInMainFrameOnly)
 			]
 			+ SOverlay::Slot()
 			.HAlign(HAlign_Center)

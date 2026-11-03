@@ -25,6 +25,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "CEF/CEFBrowserApp.h"
 #include "CEF/CEFBrowserHandler.h"
+#include "CEF/CEFJSScripting.h"
 #include "CEF/CEFWebBrowserWindow.h"
 #include "CEF/CEFSchemeHandler.h"
 #include "CEF/CEFResourceContextHandler.h"
@@ -645,9 +646,11 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(
 		bool bThumbMouseButtonNavigation = BrowserWindowParent->IsThumbMouseButtonNavigationEnabled();
 		bool bUseTransparency = BrowserWindowParent->UseTransparency();
 		bool bUsingAcceleratedPaint = BrowserWindowParent->UsingAcceleratedPaint();
+		// FCEFBrowserHandler::OnBeforePopup gave the popup's renderer the same rule.
+		bool bJSBindingsInMainFrameOnly = BrowserWindowParent->AreJSBindingsInMainFrameOnly();
 		FString UserAgentProduct = BrowserWindowParent->GetUserAgentProduct();
 		FString InitialURL = WCHAR_TO_TCHAR(BrowserWindowInfo->Browser->GetMainFrame()->GetURL().ToWString().c_str());
-		TSharedPtr<FCEFWebBrowserWindow> NewBrowserWindow(new FCEFWebBrowserWindow(BrowserWindowInfo->Browser, BrowserWindowInfo->Handler, InitialURL, ContentsToLoad, UserAgentProduct, bShowErrorMessage, bThumbMouseButtonNavigation, bUseTransparency, bJSBindingsToLoweringEnabled, bUsingAcceleratedPaint));
+		TSharedPtr<FCEFWebBrowserWindow> NewBrowserWindow(new FCEFWebBrowserWindow(BrowserWindowInfo->Browser, BrowserWindowInfo->Handler, InitialURL, ContentsToLoad, UserAgentProduct, bShowErrorMessage, bThumbMouseButtonNavigation, bUseTransparency, bJSBindingsToLoweringEnabled, bJSBindingsInMainFrameOnly, bUsingAcceleratedPaint));
 		BrowserWindowInfo->Handler->SetBrowserWindow(NewBrowserWindow);
 		{
 			FScopeLock Lock(&WindowInterfacesCS);
@@ -768,7 +771,7 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 		}
 
 		// Create the CEF browser window.
-		CefRefPtr<CefBrowser> Browser = CefBrowserHost::CreateBrowserSync(WindowInfo, NewHandler.get(), TCHAR_TO_WCHAR(*WindowSettings.InitialURL), BrowserSettings, nullptr, RequestContext);
+		CefRefPtr<CefBrowser> Browser = CefBrowserHost::CreateBrowserSync(WindowInfo, NewHandler.get(), TCHAR_TO_WCHAR(*WindowSettings.InitialURL), BrowserSettings, FCEFJSScripting::CreateBrowserExtraInfo(WindowSettings.bJSBindingsInMainFrameOnly), RequestContext);
 		if (Browser.get())
 		{
 			// Create new window
@@ -782,6 +785,7 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 				WindowSettings.bThumbMouseButtonNavigation,
 				WindowSettings.bUseTransparency,
 				bJSBindingsToLoweringEnabled,
+				WindowSettings.bJSBindingsInMainFrameOnly,
 				WindowInfo.shared_texture_enabled == 1 ? true : false));
 			NewHandler->SetBrowserWindow(NewBrowserWindow);
 			{

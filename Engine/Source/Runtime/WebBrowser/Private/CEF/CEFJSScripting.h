@@ -45,9 +45,10 @@ class FCEFJSScripting
 	, public TSharedFromThis<FCEFJSScripting>
 {
 public:
-	FCEFJSScripting(CefRefPtr<CefBrowser> Browser, bool bJSBindingToLoweringEnabled)
+	FCEFJSScripting(CefRefPtr<CefBrowser> Browser, bool bJSBindingToLoweringEnabled, bool bInJSBindingsInMainFrameOnly)
 		: FWebJSScripting(bJSBindingToLoweringEnabled)
 		, InternalCefBrowser(Browser)
+		, bJSBindingsInMainFrameOnly(bInJSBindingsInMainFrameOnly)
 	{}
 
 	void UnbindCefBrowser();
@@ -59,11 +60,22 @@ public:
 	 * Called when a message was received from the renderer process.
 	 *
 	 * @param Browser The CefBrowser for this window.
+	 * @param Frame The frame the renderer sent the message through.
 	 * @param SourceProcess The process id of the sender of the message. Currently always PID_RENDERER.
 	 * @param Message The actual message.
 	 * @return true if the message was handled, else false.
 	 */
-	bool OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser, CefProcessId SourceProcess, CefRefPtr<CefProcessMessage> Message);
+	bool OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, CefProcessId SourceProcess, CefRefPtr<CefProcessMessage> Message);
+
+	bool AreJSBindingsInMainFrameOnly() const { return bJSBindingsInMainFrameOnly; }
+
+	/** CEF extra_info for a new browser or popup (popups do not inherit it). Null when every frame gets the bindings. */
+	static CefRefPtr<CefDictionaryValue> CreateBrowserExtraInfo(bool bJSBindingsInMainFrameOnly);
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Changes only the browser process's side of the rule, so tests can check it on its own. */
+	void SetJSBindingsInMainFrameOnlyForTests(bool bMainFrameOnly) { bJSBindingsInMainFrameOnly = bMainFrameOnly; }
+#endif
 
 	/**
 	 * Sends a message to the renderer process.
@@ -151,11 +163,14 @@ private:
 
 	/** Message handling helpers */
 
-	bool HandleExecuteUObjectMethodMessage(CefRefPtr<CefListValue> MessageArguments);
+	bool HandleExecuteUObjectMethodMessage(CefRefPtr<CefFrame> Frame, CefRefPtr<CefListValue> MessageArguments);
 	bool HandleReleaseUObjectMessage(CefRefPtr<CefListValue> MessageArguments);
 
 	/** Pointer to the CEF Browser for this window. */
 	CefRefPtr<CefBrowser> InternalCefBrowser;
+
+	/** Refuse UObject method calls from frames other than the main frame. */
+	bool bJSBindingsInMainFrameOnly;
 };
 
 #endif

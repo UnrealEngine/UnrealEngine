@@ -13,6 +13,7 @@
 #include "IWebBrowserSingleton.h"
 #include "WebBrowserSingleton.h"
 #include "CEFBrowserPopupFeatures.h"
+#include "CEFJSScripting.h"
 #include "CEFWebBrowserWindow.h"
 #include "CEFBrowserByteResource.h"
 #include "Framework/Application/SlateApplication.h"
@@ -169,6 +170,28 @@ void FCEFBrowserHandler::OnBeforeClose(CefRefPtr<CefBrowser> Browser)
 		BrowserWindow->OnBrowserClosed();
 	}
 
+}
+
+bool FCEFBrowserHandler::OnBeforePopup(CefRefPtr<CefBrowser> Browser,
+	CefRefPtr<CefFrame> Frame,
+#if CEF_VERSION_MAJOR >= 147
+	int /*PopupId*/,
+#endif
+	const CefString& TargetUrl,
+	const CefString& TargetFrameName,
+	CefLifeSpanHandler::WindowOpenDisposition /*TargetDisposition*/,
+	bool /*bUserGesture*/,
+	const CefPopupFeatures& PopupFeatures,
+	CefWindowInfo& OutWindowInfo,
+	CefRefPtr<CefClient>& OutClient,
+	CefBrowserSettings& OutSettings,
+	CefRefPtr<CefDictionaryValue>& OutExtraInfo,
+	bool* OutNoJavascriptAccess)
+{
+	// A popup does not inherit its opener's extra_info.
+	TSharedPtr<FCEFWebBrowserWindow> Opener = BrowserWindowPtr.Pin();
+	OutExtraInfo = FCEFJSScripting::CreateBrowserExtraInfo(Opener.IsValid() && Opener->AreJSBindingsInMainFrameOnly());
+	return OnBeforePopup(Browser, Frame, TargetUrl, TargetFrameName, PopupFeatures, OutWindowInfo, OutClient, OutSettings, OutNoJavascriptAccess);
 }
 
 bool FCEFBrowserHandler::OnBeforePopup(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, const CefString& TargetUrl, const CefString& TargetFrameName, const CefPopupFeatures& PopupFeatures, CefWindowInfo& OutWindowInfo, CefRefPtr<CefClient>& OutClient, CefBrowserSettings& OutSettings, bool* OutNoJavascriptAccess)
@@ -625,6 +648,17 @@ bool FCEFBrowserHandler::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser,
 	{
 		if (MessageName.StartsWith(TEXT("CEF::BROWSERCREATED")))
 		{
+			// An older EpicWebHelper ignores bJSBindingsInMainFrameOnly and does not acknowledge it here.
+			CefRefPtr<CefListValue> CreatedArguments = Message->GetArgumentList();
+			const bool bHelperHonorsMainFrameOnly = CreatedArguments->GetSize() > 1
+				&& CreatedArguments->GetType(1) == VTYPE_BOOL
+				&& CreatedArguments->GetBool(1);
+			if (BrowserWindow->AreJSBindingsInMainFrameOnly() && !bHelperHonorsMainFrameOnly && !bWarnedAboutOldHelper)
+			{
+				bWarnedAboutOldHelper = true;
+				UE_LOGF(LogWebBrowser, Warning, "This EpicWebHelper does not support bJSBindingsInMainFrameOnly, so subframes also get this browser's UObject bindings. Rebuild EpicWebHelper.");
+			}
+
 			// Register any JS bindings that are setup in the new browser. In theory there should be 0 here as we are still being created.
 			CefRefPtr<CefProcessMessage> SetValueMessage = CefProcessMessage::Create(TCHAR_TO_WCHAR(TEXT("CEF::STARTUP")));
 			CefRefPtr<CefListValue> MessageArguments = SetValueMessage->GetArgumentList();
