@@ -51,7 +51,12 @@ void BuildBatchedPrimitiveDataCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	}
 
 	const FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
-	const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
+	FPrimitiveSceneData PrimitiveData = (FPrimitiveSceneData)0;
+	if (InstanceData.PrimitiveId != INVALID_PRIMITIVE_ID)
+	{
+		PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
+	}
+
 	const uint MeshLODIndex = Info.MeshLODIndex_Flags & 0xFu;
 
 	const uint WriteOffset = PrimitiveSlot * BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4;
