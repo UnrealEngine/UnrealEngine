@@ -30,6 +30,7 @@
 #include "Lumen/Lumen.h"
 #include "Lumen/LumenRadianceCacheInterpolation.h"
 #include "Lumen/LumenReflections.h"
+#include "Lumen/RayTracedTranslucency.h"
 #include "Lumen/LumenSceneData.h"
 #include "Lumen/LumenShortRangeAO.h"
 #include "Lumen/LumenTracingUtils.h"
@@ -1196,9 +1197,11 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 		// Free view state resources when no longer enabled, ie scalability change
 		if (View.ViewState)
 		{
-			const bool bLumen = View.ViewState
-				&& (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen);
-			const bool bMegaLights = View.ViewState && MegaLights::IsEnabled(ViewFamily);
+			const bool bLumen = 
+				ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen
+				|| ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen
+				|| RayTracedTranslucency::IsEnabled(View);
+			const bool bMegaLights = MegaLights::IsEnabled(ViewFamily);
 
 			if (!bLumen)
 			{
