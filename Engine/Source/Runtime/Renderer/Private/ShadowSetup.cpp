@@ -1450,6 +1450,7 @@ FProjectedShadowInfo::FProjectedShadowInfo()
 	, bVolumetricShadow(false)
 	, bIsDynamicOnly(false)
 	, CSMShadowDepthReuseIndex(-1)
+	, CubeFaceShadowIndex(INDEX_NONE)
 	, PerObjectShadowFadeStart(UE_OLD_WORLD_MAX)		// LWC_TODO: Upgrade to double? Should have been HALF_WORLD_MAX to match precision.
 	, InvPerObjectShadowFadeLength(0.0f)
 	, OverlappedUVOnCachedShadowMap(-1.0f, -1.0f, -1.0f, -1.0f)
@@ -4497,7 +4498,8 @@ void ComputeWholeSceneShadowCacheModes(
 	uint32& InOutNumPointShadowCachesUpdatedThisFrame,
 	uint32& InOutNumSpotShadowCachesUpdatedThisFrame,
 	int32& OutNumShadowMaps, 
-	EShadowDepthCacheMode* OutCacheModes)
+	EShadowDepthCacheMode* OutCacheModes,
+	int32 CachedShadowMapIndex = 0)
 {
 	// Strategy:
 	// - Try to fallback if over budget. Budget is defined as number of updates currently
@@ -4529,9 +4531,10 @@ void ComputeWholeSceneShadowCacheModes(
 	{
 		TArray<FCachedShadowMapData>* CachedShadowMapDatas = CSMShadowScene.GetCachedShadowMapDatas(LightSceneInfo->Id);
 
-		if (CachedShadowMapDatas)
+		// UE59 web: a per-face cube shadow (CachedShadowMapIndex > 0) has its own entry; 0 is the light's only entry otherwise
+		if (CachedShadowMapDatas && CachedShadowMapDatas->Num() > CachedShadowMapIndex)
 		{
-			FCachedShadowMapData* CachedShadowMapData = &(*CachedShadowMapDatas)[0];
+			FCachedShadowMapData* CachedShadowMapData = &(*CachedShadowMapDatas)[CachedShadowMapIndex];
 
 			if (InOutProjectedShadowInitializer.IsCachedShadowValid(CachedShadowMapData->Initializer) 
 				&& CachedShadowMapData->bCachedShadowMapHasNaniteGeometry)
@@ -4608,7 +4611,13 @@ void ComputeWholeSceneShadowCacheModes(
 			TryToCacheShadowMap(Scene, CachedShadowMapsSize, OutNumShadowMaps, OutCacheModes, *NumCachesUpdatedThisFrame,
 			[&]()
 			{
-				CSMShadowScene.GetAllCachedShadowMaps().Add(LightSceneInfo->Id).Add(FCachedShadowMapData(InOutProjectedShadowInitializer, RealTime));
+				// UE59 web: for a per-face cube shadow, entries of faces not cached yet are filled with this face's initializer;
+				// they read as invalid for their own face, which re-initializes its entry when it is processed
+				TArray<FCachedShadowMapData>& NewCachedShadowMapDatas = CSMShadowScene.GetAllCachedShadowMaps().FindOrAdd(LightSceneInfo->Id);
+				while (NewCachedShadowMapDatas.Num() <= CachedShadowMapIndex)
+				{
+					NewCachedShadowMapDatas.Add(FCachedShadowMapData(InOutProjectedShadowInitializer, RealTime));
+				}
 			},
 			[&]()
 			{
@@ -5126,10 +5135,10 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 					int32 NumShadowMaps = 1;
 					EShadowDepthCacheMode CacheMode[2] = { SDCM_Uncached, SDCM_Uncached };
 
-					// UE59 web: a light with several whole-scene initializers (the WebGPU cube-face fallback, one per face) stays
-					// uncached: the cached shadow map is kept per light, so its faces would overwrite each other's cache
-					const bool bSingleWholeSceneShadow = ProjectedShadowInitializers.Num() == 1 || !IsWebGPUSM5ShaderPlatform(ShaderPlatform);
-					if (!bAnyViewIsSceneCapture && !ProjectedShadowInitializer.bRayTracedDistanceField && bSingleWholeSceneShadow)
+					// UE59 web: a light with several whole-scene initializers (the WebGPU cube-face fallback, one per face) caches
+					// each face in its own entry of the light's cached shadow maps, indexed by the face
+					const int32 CubeFaceShadowIndex = (ProjectedShadowInitializers.Num() > 1 && IsWebGPUSM5ShaderPlatform(ShaderPlatform)) ? ShadowIndex : INDEX_NONE;
+					if (!bAnyViewIsSceneCapture && !ProjectedShadowInitializer.bRayTracedDistanceField)
 					{
 						FIntPoint ShadowMapSize( SizeX + ShadowBorder * 2, SizeY + ShadowBorder * 2 );
 
@@ -5147,7 +5156,8 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 							InOutNumPointShadowCachesUpdatedThisFrame,
 							InOutNumSpotShadowCachesUpdatedThisFrame,
 							NumShadowMaps,
-							CacheMode);
+							CacheMode,
+							FMath::Max(CubeFaceShadowIndex, 0));
 
 						SizeX = ShadowMapSize.X - ShadowBorder * 2;
 						SizeY = ShadowMapSize.Y - ShadowBorder * 2;
@@ -5171,6 +5181,7 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 							);
 
 						ProjectedShadowInfo->CacheMode = CacheMode[CacheModeIndex];
+						ProjectedShadowInfo->CubeFaceShadowIndex = CubeFaceShadowIndex;
 						ProjectedShadowInfo->FadeAlphas = FadeAlphas;
 
 						// Initialize depth reuse data structures upfront for CSM
@@ -5230,7 +5241,7 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 						{
 							const bool bHasStaticPrimitives = ProjectedShadowInfo->HasSubjectPrims();
 							bRenderShadow = bHasStaticPrimitives;
-							FCachedShadowMapData& CachedShadowMapData = Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id);
+							FCachedShadowMapData& CachedShadowMapData = Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCachedShadowMapIndex());
 							CachedShadowMapData.bCachedShadowMapHasPrimitives = bHasStaticPrimitives;
 							CachedShadowMapData.bCachedShadowMapHasNaniteGeometry = ProjectedShadowInfo->bNaniteGeometry;
 						}
@@ -6741,7 +6752,7 @@ void FSceneRenderer::AllocateAtlasedShadowDepthTargets(
 
 		if (ProjectedShadowInfo->CacheMode == SDCM_MovablePrimitivesOnly && !ProjectedShadowInfo->HasSubjectPrims())
 		{
-			const FCachedShadowMapData& CachedShadowMapData = Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id);
+			const FCachedShadowMapData& CachedShadowMapData = Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id, FMath::Max(ProjectedShadowInfo->CubeFaceShadowIndex, 0));
 			ProjectedShadowInfo->X = ProjectedShadowInfo->Y = 0;
 			ProjectedShadowInfo->bAllocated = true;
 			// Skip the shadow depth pass since there are no movable primitives to composite, project from the cached shadowmap directly which contains static primitive depths
@@ -6880,7 +6891,7 @@ void FSceneRenderer::AllocateCachedShadowDepthTargets(FRHICommandListBase& RHICm
 		GRenderTargetPool.FindFreeElement(RHICmdList, ShadowMapDesc2D, ShadowMap.RenderTargets.DepthTarget, RTDebugName);
 
 		check(ProjectedShadowInfo->CacheMode == SDCM_StaticPrimitivesOnly);
-		FCachedShadowMapData& CachedShadowMapData = CSMShadowScene.GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id, FMath::Max(ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex, 0));
+		FCachedShadowMapData& CachedShadowMapData = CSMShadowScene.GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCachedShadowMapIndex());
 		CachedShadowMapData.ShadowMap = ShadowMap.RenderTargets;
 
 		ProjectedShadowInfo->X = ProjectedShadowInfo->Y = 0;
@@ -7409,7 +7420,7 @@ void FSceneRenderer::FilterDynamicShadows(FDynamicShadowsTaskData& TaskData)
 			// Skip the shadow rendering if there is no primitive in the cached shadow map and the current shadow map either
 			else if ((ProjectedShadowInfo->CacheMode == SDCM_StaticPrimitivesOnly || (ProjectedShadowInfo->CacheMode == SDCM_MovablePrimitivesOnly && !ProjectedShadowInfo->IsWholeSceneDirectionalShadow())) && !ProjectedShadowInfo->HasSubjectPrims())
 			{
-				const FCachedShadowMapData& CachedShadowMapData = Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id, FMath::Max(ProjectedShadowInfo->CascadeSettings.ShadowSplitIndex, 0));
+				const FCachedShadowMapData& CachedShadowMapData = Scene->GetExtension<FCSMSceneExtension>().GetCachedShadowMapDataRef(ProjectedShadowInfo->GetLightSceneInfo().Id, ProjectedShadowInfo->GetCachedShadowMapIndex());
 
 				// A shadowmap for movable primitives when there are no movable primitives would normally read directly from the cached shadowmap
 				// However if the cached shadowmap also had no primitives then we need to skip rendering the shadow entirely
