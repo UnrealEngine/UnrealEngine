@@ -1955,6 +1955,17 @@ void FBlueprintToolsetSpec::Define()
 			TestFalse(TEXT("Remove local on event graph raises"), Error.IsEmpty());
 		});
 
+		It(TEXT("removes a member variable from a Blueprint with no event graph, such as a Property Interface"), [this]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint();
+			Blueprint->UbergraphPages.Reset();
+			UBlueprintToolset::AddVariable(Blueprint, TEXT("ToRemove"), TEXT("int"), {});
+			FString Error = CaptureError([&]() { UBlueprintToolset::RemoveVariable(Blueprint, TEXT("ToRemove"), nullptr); });
+			TestTrue(TEXT("Removed"), Error.IsEmpty() && UBlueprintToolset::ListVariables(Blueprint, {}, nullptr, false).IsEmpty());
+			Error = CaptureError([&]() { UBlueprintToolset::RemoveVariable(Blueprint, TEXT("DoesNotExist"), nullptr); });
+			TestTrue(TEXT("Missing member raises the not-found error"), Error.Contains(TEXT("not found")));
+		});
+
 		It(TEXT("list_variables: member, local, and component scopes; writability; inherited; scope/graph mismatches"), [this]()
 		{
 			UBlueprint* Blueprint = CreateActorBlueprint();
