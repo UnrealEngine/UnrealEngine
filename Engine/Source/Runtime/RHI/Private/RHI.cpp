@@ -1354,7 +1354,9 @@ RHI_API bool RHISupportsVolumeTextureRendering(const FStaticShaderPlatform Platf
 #if WITH_EDITOR
 	// When preview platforms are supported (when building with editor) we might be previewing an RHI that doesn't support geometry shaders (such as Metal)
 	// while rendering with a runtime RHI that doesn't support vertex shader layers as an alternative (such as D3D), so take these DDPI entries into account, too.
-	return GSupportsVolumeTextureRendering && (RHISupportsGeometryShaders(Platform) || RHISupportsVertexShaderLayer(Platform));
+	// The web platform's desktop shader platform has neither: its RHI draws a pass into every slice of a volume once per
+	// depth slice instead
+	return GSupportsVolumeTextureRendering && (RHISupportsGeometryShaders(Platform) || RHISupportsVertexShaderLayer(Platform) || IsWebGPUSM5ShaderPlatform(Platform));
 #else
 	return GSupportsVolumeTextureRendering;
 #endif

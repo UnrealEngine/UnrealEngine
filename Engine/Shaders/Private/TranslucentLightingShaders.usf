@@ -16,10 +16,19 @@ struct FWriteToSliceVertexOutput
 	FScreenVertexOutput Vertex;
 #if USING_VERTEX_SHADER_LAYER
 	uint LayerIndex : SV_RenderTargetArrayIndex;
+#elif COMPILER_WGSL
+	nointerpolation uint LayerIndex : TEXCOORD1;
 #else
 	uint LayerIndex : TEXCOORD1;
 #endif
 };
+
+#if COMPILER_WGSL
+// WebGPU has neither geometry shaders nor a layer output: the pixel shaders read the slice index from the vertex shader
+#define FWriteToSlicePixelInput FWriteToSliceVertexOutput
+#else
+#define FWriteToSlicePixelInput FWriteToSliceGeometryOutput
+#endif
 
 /** Z index of the minimum slice in the range. */
 int MinZ;
@@ -38,7 +47,19 @@ void WriteToSliceMainVS(
 	Output.Vertex.Position = float4( InPosition, 0, 1 );
 	// Remap UVs based on the subregion of the volume texture being rendered to
     Output.Vertex.UV = InUV * UVScaleBias.xy + UVScaleBias.zw;
+#if COMPILER_WGSL
+	// The web RHI runs a draw into every slice of a volume once per depth slice, each pass with that slice as its attachment.
+	// It passes the slice plus one in the upper 16 bits of the instance index (0 when the pass targets a single slice), so
+	// only the instance of the pass's slice is drawn there.
+	const uint PassSlicePlusOne = LayerIndex >> 16;
+	Output.LayerIndex = (LayerIndex & 0xFFFF) + MinZ;
+	if (PassSlicePlusOne != 0 && Output.LayerIndex + 1 != PassSlicePlusOne)
+	{
+		Output.Vertex.Position = float4(2, 2, 2, 1);	// outside the clip volume: the quad is not drawn in this slice
+	}
+#else
 	Output.LayerIndex = LayerIndex + MinZ;
+#endif
 }
 
 /** Encodes HDR linear scene color for storage in the 8 bit light attenuation texture. */
@@ -364,7 +385,7 @@ void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 /** Add AmbientCubemap color to the volume. */
 void InjectAmbientCubemapMainPS(
-	FWriteToSliceGeometryOutput Input,
+	FWriteToSlicePixelInput Input,
 	out float4 OutColor : SV_Target0
 	)
 {

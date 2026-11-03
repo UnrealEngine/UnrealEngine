@@ -73,6 +73,26 @@ namespace UE::WebGPU
 	};
 	FLazyPass GLazyPass;
 
+	// A render pass into every slice of a volume texture (a 3D render target bound without a slice). WebGPU has no layer
+	// output, and a colour attachment of a 3D view writes one depth slice, so each non-indexed draw in the pass runs once per
+	// depth slice, in a pass of its own whose volume attachments target that slice. The draw's instance index carries the
+	// slice plus one in its upper 16 bits; the volume vertex shader (WriteToSliceMainVS) keeps only that slice's instance.
+	// Clears of the volume run when the pass begins, so every slice pass loads.
+	struct FVolumePass
+	{
+		bool bActive = false;
+		uint32 NumSlices = 0;   // depth slices of the volume attachments at their mip (the smallest)
+		TArray<WGPURenderPassColorAttachment, TInlineAllocator<8>> Colors;
+		TArray<int32, TInlineAllocator<8>> VolumeColors;   // indices in Colors of the attachments that take the slice
+		WGPURenderPassDepthStencilAttachment Depth = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+		bool bDepth = false;
+		bool bDepthHasStencil = false;
+		FRHITexture* DepthWritten = nullptr;
+		FRHITexture* StencilWritten = nullptr;
+		FString Name;
+	};
+	FVolumePass GVolumePass;
+
 	// w177: -WebGPUTraceFrame's lines name the RDG event path (the RHI breadcrumbs) they run under
 	TArray<FString> GBreadcrumbs;   // executor
 
@@ -688,7 +708,8 @@ namespace
 			{
 				for (WGPURenderPassColorAttachment& Attachment : Colors)
 				{
-					if (Attachment.view == Group.Colors[Index].view)
+					// a volume's 3D view is the same for every slice: the depth slice tells the slices apart
+					if (Attachment.view == Group.Colors[Index].view && Attachment.depthSlice == Group.Colors[Index].depthSlice)
 					{
 						if (Attachment.loadOp == WGPULoadOp_Load)
 						{
@@ -815,15 +836,15 @@ namespace
 		Lazy.DepthWritten = nullptr;   // no draw sampled anything in it
 		Lazy.StencilWritten = nullptr;
 		FPendingClears Group;
-		auto DropColor = [](WGPUTextureView View)
+		auto DropColor = [](WGPUTextureView View, uint32 DepthSlice)
 		{
-			for (FPendingClears& Older : GPendingClears) { Older.Colors.RemoveAll([View](const WGPURenderPassColorAttachment& A) { return A.view == View; }); }
+			for (FPendingClears& Older : GPendingClears) { Older.Colors.RemoveAll([View, DepthSlice](const WGPURenderPassColorAttachment& A) { return A.view == View && A.depthSlice == DepthSlice; }); }
 		};
 		for (const WGPURenderPassColorAttachment& Attachment : Lazy.Colors)
 		{
 			if (Attachment.loadOp == WGPULoadOp_Clear && Attachment.storeOp == WGPUStoreOp_Store)
 			{
-				DropColor(Attachment.view);   // this clear replaces an earlier one of the view
+				DropColor(Attachment.view, Attachment.depthSlice);   // this clear replaces an earlier one of the view (and slice)
 				Group.Colors.Add(Attachment);
 			}
 		}
@@ -883,6 +904,128 @@ namespace
 		for (TRefCountPtr<FRHIResource>& Texture : Lazy.Textures) { S.FrameResources.Add(MoveTemp(Texture)); }   // released after the submit, by then flushed
 		Lazy.Textures.Reset();
 		Lazy.Colors.Reset();
+	}
+
+	/** A volume pass's attachments for one depth slice: the volume attachments at that slice, the others as they are */
+	void VolumeSliceColors(TArray<WGPURenderPassColorAttachment, TInlineAllocator<8>>& OutColors, uint32 Slice)
+	{
+		OutColors = GVolumePass.Colors;
+		for (int32 Index : GVolumePass.VolumeColors)
+		{
+			OutColors[Index].depthSlice = Slice;
+		}
+	}
+
+	/**
+	 * A volume pass runs as several passes (FVolumePass), and any of them can be followed by another that loads the same
+	 * attachments: the next slice, or slice 0 again for the pass's next draw. Which one is the last is known only after it
+	 * was encoded, so every one of them stores every writable aspect (a discard store is only a hint). Read-only depth or
+	 * stencil keeps its undefined ops, and a depth format without stencil gets no stencil op. Resolve targets are unaffected.
+	 */
+	void StoreAcrossSlicePasses(FVolumePass& Volume)
+	{
+		for (WGPURenderPassColorAttachment& Attachment : Volume.Colors)
+		{
+			Attachment.storeOp = WGPUStoreOp_Store;
+		}
+		if (Volume.bDepth && !Volume.Depth.depthReadOnly)
+		{
+			Volume.Depth.depthStoreOp = WGPUStoreOp_Store;
+		}
+		if (Volume.bDepth && Volume.bDepthHasStencil && !Volume.Depth.stencilReadOnly)
+		{
+			Volume.Depth.stencilStoreOp = WGPUStoreOp_Store;
+		}
+	}
+
+	/**
+	 * A volume pass that clears: every slice of its volume attachments is cleared now, its other attachments and its depth in
+	 * the first slice's pass, and the pass then loads them all (its draws run in several passes, FVolumePass)
+	 */
+	void ClearVolumeSlices()
+	{
+		FVolumePass& Volume = GVolumePass;
+		bool bColorClears = false;
+		for (const WGPURenderPassColorAttachment& Attachment : Volume.Colors)
+		{
+			bColorClears |= Attachment.loadOp == WGPULoadOp_Clear;
+		}
+		const bool bClearDepth = Volume.bDepth && !Volume.Depth.depthReadOnly && Volume.Depth.depthLoadOp == WGPULoadOp_Clear;
+		const bool bClearStencil = Volume.bDepth && Volume.bDepthHasStencil && !Volume.Depth.stencilReadOnly && Volume.Depth.stencilLoadOp == WGPULoadOp_Clear;
+		if (!bColorClears && !bClearDepth && !bClearStencil)
+		{
+			return;
+		}
+		for (uint32 Slice = 0; Slice < Volume.NumSlices; ++Slice)
+		{
+			FPendingClears Group;
+			for (int32 Index = 0; Index < Volume.Colors.Num(); ++Index)
+			{
+				const bool bVolume = Volume.VolumeColors.Contains(Index);
+				if (Volume.Colors[Index].loadOp == WGPULoadOp_Clear && (bVolume || Slice == 0))
+				{
+					WGPURenderPassColorAttachment Attachment = Volume.Colors[Index];
+					Attachment.depthSlice = bVolume ? Slice : Attachment.depthSlice;
+					Group.Colors.Add(Attachment);
+				}
+			}
+			if (Slice == 0 && (bClearDepth || bClearStencil))
+			{
+				Group.Depth = Volume.Depth;
+				Group.bClearDepth = bClearDepth;
+				Group.bClearStencil = bClearStencil;
+			}
+			GPendingClears.Add(MoveTemp(Group));
+		}
+		EmitPendingClears();
+		for (WGPURenderPassColorAttachment& Attachment : Volume.Colors)
+		{
+			Attachment.loadOp = WGPULoadOp_Load;
+		}
+		if (bClearDepth)
+		{
+			Volume.Depth.depthLoadOp = WGPULoadOp_Load;
+		}
+		if (bClearStencil)
+		{
+			Volume.Depth.stencilLoadOp = WGPULoadOp_Load;
+		}
+	}
+
+	/** Opens a volume pass's pass for one depth slice; the pass open before it (an earlier slice's) ends */
+	void BeginVolumeSlicePass(uint32 Slice)
+	{
+		FVolumePass& Volume = GVolumePass;
+		FLazyPass& Lazy = GLazyPass;
+		if (!Lazy.bActive)
+		{
+			EndOpenPass();
+		}
+		Lazy.bActive = true;
+		VolumeSliceColors(Lazy.Colors, Slice);
+		Lazy.bDepth = Volume.bDepth;
+		Lazy.Depth = Volume.Depth;
+		Lazy.bDepthHasStencil = Volume.bDepthHasStencil;
+		Lazy.DepthWritten = Volume.DepthWritten;
+		Lazy.StencilWritten = Volume.StencilWritten;
+		Lazy.Name = Volume.Name;
+		BeginLazyPass();
+	}
+
+	/** A non-indexed draw in a volume pass: once per depth slice, the slice plus one in the instance index's upper 16 bits */
+	void DrawVolumeSlices(uint32 BaseVertexIndex, uint32 NumPrimitives, uint32 NumInstances)
+	{
+		FExecState& S = Exec();
+		for (uint32 Slice = 0; Slice < GVolumePass.NumSlices; ++Slice)
+		{
+			BeginVolumeSlicePass(Slice);
+			if (!PrepareDraw())
+			{
+				return;   // the same pipeline and bindings for every slice: none of them would draw
+			}
+			FSubmitStats::Add(EStat::Draws);
+			wgpuRenderPassEncoderDraw(S.Pass, VertexCount(S.GraphicsInit.PrimitiveType, NumPrimitives), FMath::Max(NumInstances, 1u), BaseVertexIndex, (Slice + 1) << 16);
+		}
 	}
 }
 
@@ -1011,6 +1154,9 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		S.ColorFormats.Reset();
 		S.SampleCount = 1;
 		GPassMustDraw = false;
+		GVolumePass.bActive = false;
+		TArray<int32, TInlineAllocator<8>> VolumeColors;   // attachments into every slice of a volume (FVolumePass)
+		uint32 VolumeSlices = 0;
 		for (const FColor& Color : Colors)
 		{
 			WGPURenderPassColorAttachment Attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
@@ -1021,6 +1167,12 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 			if (Desc.IsTexture3D())
 			{
 				Attachment.depthSlice = Slice;   // a volume target: its view is 3D (GetView), the pass draws into one slice
+				const uint32 Slices = FMath::Max<uint32>(Desc.Depth >> Color.Mip, 1);
+				if (Color.Slice < 0 && Slices > 1)
+				{
+					VolumeColors.Add(Attachments.Num());   // bound without a slice: the pass writes every slice
+					VolumeSlices = VolumeSlices ? FMath::Min(VolumeSlices, Slices) : Slices;
+				}
 			}
 			FSubmitStats::NoteResource(Attachment.view);
 			if (Color.Resolve)
@@ -1134,9 +1286,13 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		{
 			Key = HashCombineFast(Key, uint64(uintptr_t(Attachment.view)));
 			Key = HashCombineFast(Key, uint64(uintptr_t(Attachment.resolveTarget)));
+			Key = HashCombineFast(Key, uint64(Attachment.depthSlice));   // a volume's slices share one 3D view
 			bMergeable &= Attachment.loadOp == WGPULoadOp_Load && Attachment.resolveTarget == nullptr;
 			bContinuable &= Attachment.storeOp == WGPUStoreOp_Store && Attachment.resolveTarget == nullptr;
 		}
+		// a volume pass (FVolumePass) opens one pass per slice: it neither continues the open pass nor is continued
+		bMergeable &= VolumeColors.Num() == 0;
+		bContinuable &= VolumeColors.Num() == 0;
 		if (Depth)
 		{
 			Key = HashCombineFast(Key, uint64(uintptr_t(DepthAttachment.view)) ^ (uint64(DepthAttachment.depthReadOnly) << 1) ^ (uint64(DepthAttachment.stencilReadOnly) << 2));
@@ -1167,6 +1323,28 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		EndOpenPass();   // pending clears wait: this pass may take them
 		GOpenPassKey = Key;
 		bOpenPassContinuable = bContinuable;
+		if (VolumeColors.Num() > 0)
+		{
+			FVolumePass& Volume = GVolumePass;
+			Volume.bActive = true;
+			Volume.NumSlices = VolumeSlices;
+			Volume.Colors = Attachments;
+			Volume.VolumeColors = VolumeColors;
+			Volume.bDepth = Depth != nullptr;
+			Volume.Depth = DepthAttachment;
+			Volume.bDepthHasStencil = Depth && WebGPUGetFormat(Depth->GetDesc().Format).bStencil;
+			Volume.DepthWritten = DepthWritten;
+			Volume.StencilWritten = StencilWritten;
+			Volume.Name = PassName;
+			StoreAcrossSlicePasses(Volume);   // before the clears: the clear groups and every slice pass copy these ops
+			ClearVolumeSlices();   // its clears now; its passes load
+			Attachments = Volume.Colors;
+			DepthAttachment = Volume.Depth;
+			if (Tracing())
+			{
+				UE_LOGF(LogWebGPU, Display, "TRACE volume pass: %d attachments into all %u slices (%ls)", VolumeColors.Num(), VolumeSlices, *PassName);
+			}
+		}
 		FLazyPass& Lazy = GLazyPass;
 		Lazy.DepthWritten = DepthWritten;   // QA-0052: S.PassDepthWritten once the pass begins (BeginLazyPass)
 		Lazy.StencilWritten = StencilWritten;
@@ -1211,6 +1389,7 @@ void FWebGPUCommandContext::RHIEndRenderPass()
 	ReleaseDeferred();
 	GWebGPUExecutor.Enqueue([]()
 	{
+		GVolumePass.bActive = false;
 		if (GLazyPass.bActive)
 		{
 			EndLazyPassWithoutDraws();
@@ -1565,7 +1744,11 @@ void FWebGPUCommandContext::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumP
 		Pending.Apply();   // w167 (fold)
 		FScopedStatMicros Timed(EStat::DrawMicros);
 		FExecState& S = Exec();
-		if (PrepareDraw())
+		if (GVolumePass.bActive && NumInstances < (1u << 16))
+		{
+			DrawVolumeSlices(BaseVertexIndex, NumPrimitives, NumInstances);   // a pass into every slice of a volume
+		}
+		else if (PrepareDraw())
 		{
 			FSubmitStats::Add(EStat::Draws);
 			wgpuRenderPassEncoderDraw(S.Pass, VertexCount(S.GraphicsInit.PrimitiveType, NumPrimitives), FMath::Max(NumInstances, 1u), BaseVertexIndex, 0);
