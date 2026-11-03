@@ -614,6 +614,8 @@ namespace UnrealBuildTool
 		public IReadOnlyList<TargetInfo> PreBuildTargets => Inner.PreBuildTargets;
 		public IReadOnlyList<string> PreBuildSteps => Inner.PreBuildSteps;
 
+		public IReadOnlyList<string> ExternalDependencies => Inner.ExternalDependencies; // UE59 GAP-8
+
 		public IReadOnlyList<string> PostBuildSteps => Inner.PostBuildSteps;
 
 		public IReadOnlyList<string> AdditionalBuildProducts => Inner.AdditionalBuildProducts;

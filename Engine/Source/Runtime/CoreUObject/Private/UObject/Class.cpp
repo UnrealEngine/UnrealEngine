@@ -93,6 +93,12 @@
 DEFINE_LOG_CATEGORY(LogScriptSerialization);
 DEFINE_LOG_CATEGORY(LogClass);
 
+#if CPUPROFILERTRACE_ENABLED
+// UE59 GAP-40: one named cpu scope per class default object (start-up cost by class). Off unless the channel
+// is asked for: -trace=cpu,cdotime
+UE_TRACE_CHANNEL_DEFINE(CdoTimeChannel, "Adds a cpu timing event named after the class around each class default object's creation.");
+#endif
+
 LLM_DEFINE_TAG(UObject_UClass);
 
 #if defined(_MSC_VER) && _MSC_VER == 1900
@@ -5086,6 +5092,10 @@ UObject* UClass::CreateDefaultObject()
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if ( ClassDefaultObject == NULL )
 	{
+#if CPUPROFILERTRACE_ENABLED
+		// UE59 GAP-40: an FName, so no string is built while the channel is off
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_ON_CHANNEL(GetFName(), CdoTimeChannel);
+#endif
 #if UE_WITH_CONSTINIT_UOBJECT
 		checkfSlow(!HasAnyFlags(RF_NeedInitialization), TEXT("Class %s trying to create its default object when it still needs initialization"), *GetPathName());
 #endif // UE_WITH_CONSTINIT_UOBJECT

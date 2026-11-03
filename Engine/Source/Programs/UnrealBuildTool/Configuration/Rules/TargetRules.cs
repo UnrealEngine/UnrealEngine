@@ -3033,6 +3033,14 @@ namespace UnrealBuildTool
 		public List<string> PreBuildSteps { get; } = [];
 
 		/// <summary>
+		/// UE59 GAP-8: files outside the rules files that this target's rules read (a plugin deny list, a class strip list, a
+		/// trim profile). A change to one invalidates the makefile, as a change to the Target.cs does, so the rules are read
+		/// again. Relative paths are relative to the directory of the Target.cs. The target-level counterpart of
+		/// ModuleRules.ExternalDependencies.
+		/// </summary>
+		public List<string> ExternalDependencies { get; } = [];
+
+		/// <summary>
 		/// Specifies a list of steps which should be executed after this target is built, in the context of the host platform's shell.
 		/// The following variables will be expanded before execution:
 		/// $(EngineDir), $(ProjectDir), $(TargetName), $(TargetPlatform), $(TargetConfiguration), $(TargetType), $(ProjectFile).
