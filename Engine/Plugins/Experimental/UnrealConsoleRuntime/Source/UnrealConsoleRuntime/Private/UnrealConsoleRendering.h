@@ -52,7 +52,19 @@ namespace UE::UnrealConsole
 
 	/**
 	 * Gives World a renderer scene at the RHI's feature level. Worlds created while the process could not render get a
-	 * no-op scene and the default feature level. Call after EnsureRendering. Game thread only.
+	 * no-op scene and the default feature level; bring-up replaces it for worlds that exist then, and worlds initialized
+	 * afterwards with scenes get theirs when they initialize, so this is for any other world. Call after EnsureRendering.
+	 * Game thread only.
 	 */
 	bool PrepareWorldForRendering(UWorld* World, FString* OutError = nullptr);
+
+	/**
+	 * Advances rendering by one frame of DeltaSeconds, doing the rendering part of the engine tick, which Console does not run:
+	 * moves the clocks of worlds with a renderer scene that nothing else ticks, applies finished asset builds, ticks streaming,
+	 * and renders queued scene captures, including those that capture every frame. Captures created in this session in those
+	 * worlds first get what a game view has (UnrealConsole.Rendering.GameViewCaptureDefaults).
+	 * Once rendering is up, Console calls it from its idle loop (UnrealConsole.Rendering.Tick). A command that renders several
+	 * frames before returning calls it between them. Game thread only.
+	 */
+	void TickRendering(float DeltaSeconds);
 }

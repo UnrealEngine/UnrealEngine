@@ -131,7 +131,7 @@ namespace UE::UnrealConsole::OnDemandModules
 	// host doesn't run, and a module started later can bring structs that name more
 	static void ReportUnresolvedMakeBreakFunctions()
 	{
-#if UC_WITH_PY_MAKEBREAK_REPORT // UE59_COMPAT: IPythonScriptPlugin::ReportUnresolvedMakeBreakFunctions is FN 59829199 (PY-5's copy)
+#if UC_WITH_PY_MAKEBREAK_REPORT // UE59_COMPAT: not every PythonScriptPlugin has IPythonScriptPlugin::ReportUnresolvedMakeBreakFunctions
 		IPythonScriptPlugin* Python = IPythonScriptPlugin::Get();
 		if (Python && Python->IsPythonInitialized())
 		{

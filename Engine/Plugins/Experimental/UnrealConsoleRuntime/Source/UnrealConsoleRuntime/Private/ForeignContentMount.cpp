@@ -274,7 +274,7 @@ namespace UE::ForeignContent
 
 	// Subdirs we never descend into when looking for a .uplugin file. These are
 	// the well-known internal subdirs of a plugin: assets, code, build artifacts.
-	// Pruning them turns a 18s exhaustive walk of FortniteGame's tree into ~1s
+	// Pruning them turns an 18s exhaustive walk of a large project's tree into ~1s
 	// for missing-plugin lookups (the BFS otherwise descends into thousands of
 	// Content/ and Source/ subtrees that can't possibly hold another .uplugin).
 	static bool ShouldDescendIntoForPluginSearch(const FString& Subdir)
@@ -300,7 +300,7 @@ namespace UE::ForeignContent
 	// dramatically cheaper than building a full bulk index up front: most
 	// engine plugins are reachable at depth 2–3, so a typical found-plugin
 	// walk visits ~few-thousand directories (≈100ms wall-clock) instead of
-	// exhaustively walking the entire Plugins tree (~30s on FortniteGame).
+	// exhaustively walking the entire Plugins tree (~30s on a large project).
 	// Bails after MaxDepth levels to bound cost on pathological trees, and
 	// skips known plugin-internal subdirs (Content/Source/etc.) that can't
 	// possibly hold another .uplugin.
@@ -400,7 +400,7 @@ namespace UE::ForeignContent
 	// UnrealConsole's startup eager-mounts every content-bearing plugin
 	// IPluginManager discovers, so the common case is that dependencies are
 	// already mounted by the time anything hits this path. Eager dep parsing
-	// here was expensive on FortniteGame scale because most engine plugins
+	// here was expensive at large-project scale because most engine plugins
 	// live in non-canonical subdirs (Plugins/FX/Niagara,
 	// Plugins/Experimental/Foo, ...) that miss our fast-path patterns and
 	// trigger full-index walks.
