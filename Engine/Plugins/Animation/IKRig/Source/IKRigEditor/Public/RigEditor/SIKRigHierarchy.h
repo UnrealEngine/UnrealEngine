@@ -170,8 +170,25 @@ struct FIKRigHierarchyImportSettings
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Hierachy Import")
+	UPROPERTY(EditAnywhere, Category = "Hierarchy Import")
 	TObjectPtr<USkeletalMesh> Mesh = nullptr;
+};
+
+/**
+ * Backing object for the modeless "Import Hierarchy" dialog.
+ *
+ * The dialog outlives the widget that opened it, so the settings cannot live on the widget: they must be owned by
+ * the dialog and reference-collected, otherwise Mesh dangles once the widget is destroyed or the mesh is deleted.
+ */
+UCLASS()
+class UIKRigHierarchyImportSettingsObject : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Hierarchy Import", meta = (ShowOnlyInnerProperties))
+	FIKRigHierarchyImportSettings Settings;
 };
 
 typedef SBaseHierarchyTreeView<FIKRigTreeElement> SIKRigSkeletonTreeView;
@@ -315,8 +332,6 @@ private:
 	void SetExpansionRecursive(TSharedPtr<FIKRigTreeElement> InElement, bool bTowardsParent, bool bShouldBeExpanded);
 	void FillContextMenu(FMenuBuilder& MenuBuilder);
 	/** END tree view callbacks */
-
-	FIKRigHierarchyImportSettings ImportSettings;
 
 	friend SIKRigHierarchyItem;
 	friend FIKRigEditorController;
