@@ -14,7 +14,7 @@ class IMediaViewerLibrary;
 
 /**
  * Contains all data for a Library group which has dynamic elements based on an external source.
-*/
+ */
 struct FMediaViewerLibraryDynamicGroup : public FMediaViewerLibraryGroup
 {
 	DECLARE_DELEGATE_RetVal(TArray<TSharedRef<FMediaViewerLibraryItem>>, FGenerateItems)
@@ -27,6 +27,7 @@ struct FMediaViewerLibraryDynamicGroup : public FMediaViewerLibraryGroup
 
 	virtual ~FMediaViewerLibraryDynamicGroup() override = default;
 
+	/** Regenerates the items, reporting a change only where the result differs from what the group held. */
 	MEDIAVIEWER_API virtual void UpdateItems();
 
 	MEDIAVIEWER_API FSimpleMulticastDelegate::RegistrationType& GetOnItemsUpdated();
@@ -36,7 +37,19 @@ protected:
 	FGenerateItems GenerateItemsDelegate;
 	FSimpleMulticastDelegate OnItemsUpdated;
 
-	TOptional<TArray<FGuid>> GetUpdatedIs(const TArray<FGuid>& InCurrentIds);
+	/** Values whose id could not be claimed, so that each is reported once rather than on every poll. */
+	TSet<FString> UnclaimedStringValues;
+
+	/**
+	 * Builds the new item id list, adding newly generated items to the library.
+	 *
+	 * @param OutRemovedIds Ids this group held for items no longer generated. Releasing them is the
+	 *        caller's job, and only once this group has stopped referencing them, or CanRemoveItem refuses.
+	 *        An id another group still shows has to be left alone, RemoveItem taking an item out of every
+	 *        group.
+	 * @return Unset when there is nothing to do, which leaves OutRemovedIds empty.
+	 */
+	TOptional<TArray<FGuid>> GetUpdatedIds(const TArray<FGuid>& InCurrentIds, TArray<FGuid>& OutRemovedIds);
 };
 
 } // UE::MediaViewer
