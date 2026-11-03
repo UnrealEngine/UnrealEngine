@@ -2,12 +2,12 @@
 
 #include "WFToolset.h"
 #include "Misc/AssertionMacros.h"
-#include "SlateInspectorToolsetRefCache.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "WFCoreRecord.h"
 #include "WFModule.h"
+#include "WHRefCache.h"
 #include "Widgets/SWidget.h"
 
 namespace UE::WidgetFinderToolset::Private
@@ -28,14 +28,15 @@ namespace UE::WidgetFinderToolset::Private
 	}
 
 	/**
-	 * Mints a SlateInspector ref per live match, skipping records whose widget has since gone, so every row
+	 * Mints a WidgetHelper ref per live match, skipping records whose widget has since gone, so every row
 	 * has a usable Ref. Shared by Query and the WaitForQuery completion.
 	 */
 	void BuildResultsFromOutput(const UE::WidgetFinder::FQueryOutput& Output, TArray<FWidgetFinderQueryMatch>& OutResults)
 	{
 		using namespace UE::WidgetFinder;
 
-		FSlateInspectorToolsetRefCache& RefCache = FSlateInspectorToolsetRefCache::Get();
+		UE::WidgetHelper::FWidgetRefCache& RefCache = UE::WidgetHelper::FWidgetRefCache::Get();
+		static const FName QueryRefPrefix("q");
 
 		OutResults.Reserve(OutResults.Num() + Output.Hits.Num());
 		for (const FQueryHit& Hit : Output.Hits)
@@ -52,12 +53,12 @@ namespace UE::WidgetFinderToolset::Private
 			}
 
 			// The store observes read-only but the action tools mutate, so const is cast away at this
-			// locate/act boundary. GetOrAssignRef dedups by widget, unifying both toolsets' ref namespaces.
+			// locate/act boundary. GetOrAssignRef dedups by widget, so the action tools see one ref per widget.
 			const TSharedRef<SWidget> WidgetRef = ConstCastSharedRef<SWidget>(Widget.ToSharedRef());
 			const FRecord& Record = *Hit.Record;
 
 			FWidgetFinderQueryMatch& Result = OutResults.AddDefaulted_GetRef();
-			Result.Ref = RefCache.GetOrAssignRef(WidgetRef, TEXT("q"));
+			Result.Ref = RefCache.GetOrAssignRef(WidgetRef, QueryRefPrefix);
 			Result.Type = Record.Type;
 			Result.Name = Record.Name;
 			Result.Path = Record.Path;
