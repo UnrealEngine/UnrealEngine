@@ -12,6 +12,7 @@
 
 
 #include "AIAssistantCurrentConfig.h"
+#include "AIAssistantExternalAgent.h"
 #include "AIAssistantToolMenuPrompts.h"
 #include "ToolsetRegistry/DelegateHandle.h"
 
@@ -25,7 +26,9 @@ namespace UE::AIAssistant
 }
 
 class SAIAssistantWebBrowser;
+class SBox;
 class SDockTab;
+struct FPropertyChangedEvent;
 class UAIAssistantSubsystem;
 
 
@@ -111,6 +114,14 @@ private:
 		const TSharedRef<SDockTab>& InParentTab) const;
 
 	TSharedRef<SDockTab> OnSpawnPluginTab(const FSpawnTabArgs& SpawnTabArgs);
+	TSharedRef<SAIAssistantWebBrowser> CreateWebBrowserWidget();
+
+	// Settings changes and approvals schedule a configuration reload. Browser replacement waits
+	// for the running turn or the inactivity timeout and requires a different resolved agent.
+	void HandleExternalAgentSettingChanged(UObject* Settings, FPropertyChangedEvent& PropertyChangedEvent);
+	void HandleExternalAgentApproved();
+	void ScheduleExternalAgentRefresh(bool bOpenPanel);
+	void RefreshExternalAgent();
 
 	/**
 	 * Start presenting notifications outside the editor's own UI: the taskbar flash and badge
@@ -124,6 +135,17 @@ private:
 	TSharedPtr<FUICommandList> PluginCommands;
 	TSharedPtr<FAIAssistantInputProcessor> InputProcessor;
 	TSharedPtr<SAIAssistantWebBrowser> AIAssistantWebBrowserWidget;
+	// A panel drawer copies the tab's content when it opens, so a reload replaces the browser
+	// inside this box, which every host keeps showing.
+	TSharedPtr<SBox> AIAssistantWebBrowserBox;
+	// The agent the settings selected at the last check, so other setting changes leave the panel alone.
+	TOptional<UE::AIAssistant::FExternalAgentLaunch> SelectedExternalAgent;
+	// The agent the current browser runs, so a change that resolves the same agent leaves the page alone.
+	TOptional<UE::AIAssistant::FExternalAgentLaunch> WebBrowserExternalAgent;
+	FTSTicker::FDelegateHandle ExternalAgentRefreshTickerHandle;
+	bool bOpenPanelOnExternalAgentRefresh = false;
+	// Only events from the current browser update this state.
+	UE::AIAssistant::FExternalAgentSwitchWait ExternalAgentSwitchWait;
 	// Valid from startup to shutdown while the plugin is enabled. Shared with each web browser
 	// widget, and weakly with the status bar button's badge attributes.
 	TSharedPtr<UE::AIAssistant::FConversationNotifications> ConversationNotifications;

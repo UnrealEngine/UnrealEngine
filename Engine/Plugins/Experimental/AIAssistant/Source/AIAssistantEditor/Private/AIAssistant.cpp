@@ -2,12 +2,14 @@
 
 #include "AIAssistant.h"
 
+#include "Async/Async.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/GameViewportClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Slate/SceneViewport.h"
 #include "Styling/CoreStyle.h"
@@ -24,6 +26,7 @@
 #include "AIAssistantCommands.h"
 #include "AIAssistantConversationNotifications.h"
 #include "AIAssistantCurrentConfig.h"
+#include "AIAssistantExternalAgent.h"
 #include "AIAssistantHostServices.h"
 #include "AIAssistantInputProcessor.h"
 #include "AIAssistantLog.h"
@@ -33,6 +36,7 @@
 #include "AIAssistantSlateQuerier.h"
 #include "AIAssistantStatusBarBadge.h"
 #include "AIAssistantStyle.h"
+#include "AIAssistantToolset.h"
 #include "AIAssistantWebBrowser.h"
 #include "AIAssistantFileLockManager.h"
 #include "ToolsetRegistry/Private/ToolsetRegistry/EngineDelegatesCompatibility.h"
@@ -197,6 +201,10 @@ namespace
 {
 	UE::AIAssistant::FCurrentConfig::FConstructorArgs CurrentConfigArgs;
 	CurrentConfigArgs.ConfigIniFilename = GEditorIni;
+	CurrentConfigArgs.FindApprovedExternalAgent = []() -> TOptional<UE::AIAssistant::FExternalAgentLaunch>
+	{
+		return UE::AIAssistant::FindApprovedExternalAgent();
+	};
 	CurrentConfig = MakeShared<UE::AIAssistant::FCurrentConfig>(CurrentConfigArgs);
 	if (!CurrentConfig->IsEnabled()) return;
 
@@ -242,6 +250,11 @@ namespace
 		.SetIcon(FSlateIcon("AIAssistantStyle","AIAssistant.OpenPluginWindow"))
 		// Sidebar tabs stil cause some issue with the panel drawer
 		.SetCanSidebarTab(false);
+
+	UAIAssistantContextUser* UserSettings = GetMutableDefault<UAIAssistantContextUser>();
+	SelectedExternalAgent = UE::AIAssistant::GetSelectedExternalAgent(*UserSettings);
+	UserSettings->OnSettingChanged().AddRaw(this, &FAIAssistantModule::HandleExternalAgentSettingChanged);
+	UE::AIAssistant::OnExternalAgentApproved().AddRaw(this, &FAIAssistantModule::HandleExternalAgentApproved);
 
 
 	InputProcessor = MakeShared<FAIAssistantInputProcessor>(PluginCommands);
@@ -298,6 +311,13 @@ namespace
 	UE::AIAssistant::FFileLockManager::UnregisterFromEditor();
 
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(AIAssistantTabName);
+
+	UE::AIAssistant::OnExternalAgentApproved().RemoveAll(this);
+	if (UObjectInitialized())
+	{
+		GetMutableDefault<UAIAssistantContextUser>()->OnSettingChanged().RemoveAll(this);
+	}
+	FTSTicker::GetCoreTicker().RemoveTicker(ExternalAgentRefreshTickerHandle);
 }
 
 void FAIAssistantModule::EnsureAssistantPanelOpen()
@@ -570,18 +590,105 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 			[this](TSharedRef<SDockTab>) -> void
 			{
 				AIAssistantWebBrowserWidget.Reset();
+				AIAssistantWebBrowserBox.Reset();
+				ExternalAgentSwitchWait.Reset();
 			});
 
+	AIAssistantWebBrowserWidget = CreateWebBrowserWidget();
+	SAssignNew(AIAssistantWebBrowserBox, SBox)
+	[
+		AIAssistantWebBrowserWidget.ToSharedRef()
+	];
+	DockTabWidget->SetContent(AIAssistantWebBrowserBox.ToSharedRef());
+
+	return DockTabWidget;
+}
+
+TSharedRef<SAIAssistantWebBrowser> FAIAssistantModule::CreateWebBrowserWidget()
+{
 	// Work around for the web browser drawing out of bounds while doing the on demand clipping
-	AIAssistantWebBrowserWidget = SNew(SAIAssistantWebBrowser)
+	TSharedRef<SAIAssistantWebBrowser> WebBrowser = SNew(SAIAssistantWebBrowser)
 		.Clipping(EWidgetClipping::ClipToBounds)
 		.CurrentConfig(CurrentConfig)
 		.ConversationNotifications(ConversationNotifications)
 		.HostServices(UE::AIAssistant::CreateEditorWebApplicationHostServices());
+	WebBrowserExternalAgent = CurrentConfig->GetLoadedExternalAgent();
+	WebBrowser->OnConversationUpdated.AddLambda(
+		[this, WeakWebBrowser = WebBrowser.ToWeakPtr()](const UE::AIAssistant::FConversationUpdateEvent& Event) -> void
+		{
+			if (WeakWebBrowser.Pin() == AIAssistantWebBrowserWidget)
+			{
+				ExternalAgentSwitchWait.HandleConversationUpdated(Event, FPlatformTime::Seconds());
+			}
+		});
+	return WebBrowser;
+}
 
-	DockTabWidget->SetContent(AIAssistantWebBrowserWidget.ToSharedRef());
+void FAIAssistantModule::HandleExternalAgentSettingChanged(UObject* Settings, FPropertyChangedEvent& PropertyChangedEvent)
+{
+	TOptional<UE::AIAssistant::FExternalAgentLaunch> Selected =
+		UE::AIAssistant::GetSelectedExternalAgent(*CastChecked<UAIAssistantContextUser>(Settings));
+	if (UE::AIAssistant::IsSameExternalAgent(Selected, SelectedExternalAgent))
+	{
+		return;
+	}
+	SelectedExternalAgent = MoveTemp(Selected);
+	ScheduleExternalAgentRefresh(/*bOpenPanel*/ false);
+}
 
-	return DockTabWidget;
+void FAIAssistantModule::HandleExternalAgentApproved()
+{
+	ScheduleExternalAgentRefresh(/*bOpenPanel*/ true);
+}
+
+void FAIAssistantModule::ScheduleExternalAgentRefresh(bool bOpenPanel)
+{
+	// An undo or a run of edits can change several settings, so the panel rebuilds once.
+	bOpenPanelOnExternalAgentRefresh |= bOpenPanel;
+	ExternalAgentSwitchWait.HandleSwitchRequested(FPlatformTime::Seconds());
+	if (ExternalAgentRefreshTickerHandle.IsValid())
+	{
+		return;
+	}
+	ExternalAgentRefreshTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda([this](float) -> bool
+		{
+			if (ExternalAgentSwitchWait.ShouldWait(FPlatformTime::Seconds()))
+			{
+				return true;
+			}
+			ExternalAgentRefreshTickerHandle.Reset();
+			RefreshExternalAgent();
+			return false;
+		}));
+}
+
+void FAIAssistantModule::RefreshExternalAgent()
+{
+	const bool bOpenPanel = bOpenPanelOnExternalAgentRefresh;
+	bOpenPanelOnExternalAgentRefresh = false;
+	if (!AIAssistantWebBrowserBox.IsValid() && bOpenPanel)
+	{
+		EnsureAssistantPanelOpen();
+		return;
+	}
+	// Load() can request approval, so keep the current page while the selected agent's
+	// notification is pending.
+	CurrentConfig->Load();
+	const TOptional<UE::AIAssistant::FExternalAgentLaunch> LoadedAgent = CurrentConfig->GetLoadedExternalAgent();
+	if (!UE::AIAssistant::ShouldReplaceExternalAgentBrowser(
+		AIAssistantWebBrowserBox.IsValid(), LoadedAgent, WebBrowserExternalAgent,
+		UE::AIAssistant::IsExternalAgentApprovalPending(SelectedExternalAgent)))
+	{
+		return;
+	}
+	// The engine's browser view queues game thread tasks that use it after a URL change. Game
+	// thread tasks run in order, so a task queued now releases the replaced browser after them.
+	AsyncTask(ENamedThreads::GameThread, [ReplacedWebBrowser = AIAssistantWebBrowserWidget]() -> void {});
+	ExternalAgentSwitchWait.Reset();
+	// The browser reloads the configuration during construction.
+	AIAssistantWebBrowserWidget = CreateWebBrowserWidget();
+	AIAssistantWebBrowserBox->SetContent(AIAssistantWebBrowserWidget.ToSharedRef());
 }
 
 

@@ -11,6 +11,7 @@
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantCurrentConfig.h"
+#include "AIAssistantExternalAgentMode.h"
 #include "AIAssistantTestFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -87,6 +88,32 @@ void AIAssistantCurrentConfig::Define()
 					(void)TestEqual(TEXT("Reloaded config should have the original config value"),
 						ReloadedConfig->MainUrl, InitialMainUrl);
 				});
+
+			// Which branch runs depends on whether this machine has a configuration file with an agent.
+			It(TEXT("Should ask the settings for an agent only when the configuration file names none"), [this]
+				{
+					const FConfig FileConfig = FConfig::Load();
+					int32 Calls = 0;
+					FCurrentConfig::FConstructorArgs Args;
+					Args.FindApprovedExternalAgent = [&Calls]() -> TOptional<FExternalAgentLaunch>
+					{
+						++Calls;
+						return FExternalAgentLaunch{TEXT("/settings/agent"), {TEXT("acp")}};
+					};
+					FCurrentConfig CurrentConfig(Args);
+					const TSharedPtr<const FConfig> LoadedConfig = CurrentConfig.Load();
+					if (!TestTrue(TEXT("Config is loaded"), LoadedConfig.IsValid()))
+					{
+						return;
+					}
+					const FString ExpectedCommand = FileConfig.Agent.IsSet() ? FileConfig.Agent->Command : TEXT("/settings/agent");
+					TestEqual(TEXT("Calls"), Calls, FileConfig.Agent.IsSet() ? 0 : 1);
+					TestEqual(TEXT("Agent"), LoadedConfig->Agent.IsSet() ? LoadedConfig->Agent->Command : FString(), ExpectedCommand);
+					if (!FileConfig.Agent.IsSet())
+					{
+						TestTrue(TEXT("Mode requested"), IsExternalAgentModeRequested(LoadedConfig->MainUrl));
+					}
+				});
 		});
 
 	Describe(TEXT("GetOrLoad"), [this]
@@ -109,6 +136,56 @@ void AIAssistantCurrentConfig::Define()
 					auto Config = CurrentConfig.GetOrLoad();
 					(void)TestEqual(TEXT("Config instance should not change"),
 						Config, LoadedConfig);
+				});
+		});
+
+	Describe(TEXT("GetLoadedExternalAgent"), [this]
+		{
+			It(TEXT("Should report no agent before the first load"), [this]
+				{
+					FCurrentConfig::FConstructorArgs Args;
+					Args.FindApprovedExternalAgent = []() -> TOptional<FExternalAgentLaunch>
+					{
+						return FExternalAgentLaunch{TEXT("/settings/agent"), {TEXT("acp")}};
+					};
+					const FCurrentConfig CurrentConfig(Args);
+
+					TestFalse(TEXT("Agent is set"), CurrentConfig.GetLoadedExternalAgent().IsSet());
+				});
+
+			It(TEXT("Should report the agent the last load resolved"), [this]
+				{
+					const FConfig FileConfig = FConfig::Load();
+					FCurrentConfig::FConstructorArgs Args;
+					Args.FindApprovedExternalAgent = []() -> TOptional<FExternalAgentLaunch>
+					{
+						return FExternalAgentLaunch{TEXT("/settings/agent"), {TEXT("acp")}};
+					};
+					FCurrentConfig CurrentConfig(Args);
+					(void)CurrentConfig.Load();
+
+					const TOptional<FExternalAgentLaunch> Agent = CurrentConfig.GetLoadedExternalAgent();
+					if (!TestTrue(TEXT("Agent is set"), Agent.IsSet()))
+					{
+						return;
+					}
+					TestEqual(TEXT("Command"), Agent->Command, FileConfig.Agent.IsSet() ? FileConfig.Agent->Command : FString(TEXT("/settings/agent")));
+					TestEqual(TEXT("Arguments"), Agent->Arguments, FileConfig.Agent.IsSet() ? FileConfig.Agent->Arguments : TArray<FString>{TEXT("acp")});
+				});
+
+			It(TEXT("Should report only the file's agent while the settings agent is not approved"), [this]
+				{
+					const FConfig FileConfig = FConfig::Load();
+					FCurrentConfig::FConstructorArgs Args;
+					Args.FindApprovedExternalAgent = []() -> TOptional<FExternalAgentLaunch>
+					{
+						return {};
+					};
+					FCurrentConfig CurrentConfig(Args);
+					(void)CurrentConfig.Load();
+
+					const TOptional<FExternalAgentLaunch> Agent = CurrentConfig.GetLoadedExternalAgent();
+					TestEqual(TEXT("Command"), Agent.IsSet() ? Agent->Command : FString(), FileConfig.Agent.IsSet() ? FileConfig.Agent->Command : FString());
 				});
 		});
 

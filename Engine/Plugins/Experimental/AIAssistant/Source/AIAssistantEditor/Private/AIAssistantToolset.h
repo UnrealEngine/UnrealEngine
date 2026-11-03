@@ -14,6 +14,22 @@
 
 class SWindow;
 
+/** A coding agent that the assistant panel can run over the Agent Client Protocol. */
+UENUM()
+enum class EAIAssistantExternalAgent : uint8
+{
+	/** Runs claude-agent-acp, from the @agentclientprotocol/claude-agent-acp npm package. */
+	ClaudeCode UMETA(DisplayName = "Claude Code"),
+	/** Runs codex-acp, from the @agentclientprotocol/codex-acp npm package. */
+	Codex UMETA(DisplayName = "Codex"),
+	/** Runs "agent acp", from the Cursor CLI. */
+	Cursor UMETA(DisplayName = "Cursor"),
+	/** Runs "opencode acp", from the OpenCode CLI. */
+	OpenCode UMETA(DisplayName = "OpenCode"),
+	/** Runs the custom agent command with the custom agent arguments. */
+	Custom UMETA(DisplayName = "Custom"),
+};
+
 UCLASS(config=EditorPerProjectUserSettings, meta=(DisplayName="Epic Developer Assistant"))
 class UAIAssistantContextUser : public UDeveloperSettings
 {
@@ -31,6 +47,28 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant")
 	EAIAssistantToolAccessPreference DefaultToolAccessPreference =
 		EAIAssistantToolAccessPreference::Auto;
+
+	/// Runs your own coding agent in the assistant panel, in place of the Epic Developer
+	/// Assistant service. The editor asks before it first runs an agent command, and again
+	/// whenever the command changes. Declining turns this setting off. An AIAssistant.json that
+	/// names an agent overrides this.
+	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant|External Agent")
+	bool bUseExternalAgent = false;
+
+	/// The agent to run. Install its package first, then restart the editor so it can find the
+	/// program on PATH.
+	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant|External Agent")
+	EAIAssistantExternalAgent ExternalAgent = EAIAssistantExternalAgent::ClaudeCode;
+
+	/// The program a Custom agent runs, as a full path or a name found on PATH. Pass credentials
+	/// through the agent's environment or its own config, because the assistant can read this
+	/// field and the arguments, and the editor logs them when it starts the agent.
+	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant|External Agent")
+	FString CustomAgentCommand;
+
+	/// The arguments a Custom agent runs with. The editor leaves out empty entries.
+	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant|External Agent")
+	TArray<FString> CustomAgentArguments;
 
 	virtual void OverrideConfigSection(FString& InOutSectionName) override { InOutSectionName = TEXT("/Script/AIAssistant.AIAssistantContextUser"); }
 };
