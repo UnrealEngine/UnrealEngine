@@ -28,7 +28,7 @@ namespace UE::Geometry
 
 class FDynamicMeshSelectables;
 struct FDynamicMeshSelectableOverlayInputs;
-struct FDynamicMeshSelectableVisibilityInputs;
+struct FDynamicMeshSelectableRegionTestInputs;
 struct FDynamicMeshSelectionVisibilityBuffer;
 
 using FDynamicMeshSelectableOverlayLayers = TArray<FRDGTextureRef, TInlineAllocator<2>>;
@@ -37,6 +37,47 @@ bool IsDeformationOnlyChange(const FDynamicMeshChangeInfo& InChangeInfo);
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDynamicMeshSelectablesChanged,
 	const FDynamicMeshChangeInfo&, FDynamicMeshSelectables&);
+
+struct FDynamicMeshSelectableVersionedBuffer
+{
+	TRefCountPtr<FRDGPooledBuffer> Buffer;
+	uint32 Version = 0;
+};
+
+using FDynamicMeshSelectableVersionedBufferRef = TSharedRef<FDynamicMeshSelectableVersionedBuffer, ESPMode::ThreadSafe>;
+
+class FDynamicMeshSelectableDerivedBuffer
+{
+public:
+	using FDeriveFunc = TFunction<TRefCountPtr<FRDGPooledBuffer>(FRDGBuilder&, FRDGBufferRef)>;
+
+	FDynamicMeshSelectableDerivedBuffer(
+		const TSharedRef<const FDynamicMeshSelectableVersionedBuffer, ESPMode::ThreadSafe>& InSource,
+		FDeriveFunc InDeriveFunc)
+		: Source(InSource)
+		, DeriveFunc(MoveTemp(InDeriveFunc))
+	{
+	}
+
+	const TRefCountPtr<FRDGPooledBuffer>& Derive_RenderThread(FRDGBuilder& InOutGraphBuilder);
+
+private:
+	const TSharedRef<const FDynamicMeshSelectableVersionedBuffer, ESPMode::ThreadSafe> Source;
+	const FDeriveFunc DeriveFunc;
+
+	TRefCountPtr<FRDGPooledBuffer> Buffer;
+	uint32 SourceVersion = 0;
+};
+
+using FDynamicMeshSelectableDerivedBufferRef = TSharedRef<FDynamicMeshSelectableDerivedBuffer, ESPMode::ThreadSafe>;
+using FDynamicMeshSelectableDerivedBufferPtr = TSharedPtr<FDynamicMeshSelectableDerivedBuffer, ESPMode::ThreadSafe>;
+
+struct FDynamicMeshSelectableVisibilityPositions
+{
+	FRDGBufferRef VertexPositionsPerTriangleCorner = nullptr;
+	FRDGBufferRef VertexPositionPerPoint = nullptr;
+	FRDGBufferRef VertexPositionPairPerLine = nullptr;
+};
 
 struct FDynamicMeshSelectableModeData
 {
@@ -49,11 +90,11 @@ struct FDynamicMeshSelectableModeData
 
 		const int32 NumSelectables;
 
-		TRefCountPtr<FRDGPooledBuffer> TrianglePositions;
+		TFunction<FDynamicMeshSelectableVisibilityPositions(FRDGBuilder&)> DeriveVisibilityPositionsFunc;
 
 		TFunction<void(
-			FRDGBuilder&, const FDynamicMeshSelectableVisibilityInputs&,
-			const FDynamicMeshSelectionVisibilityBuffer&, FRDGBufferRef)> AddSelectableVisibilityPassesFunc;
+			FRDGBuilder&, const FDynamicMeshSelectableRegionTestInputs&,
+			const FDynamicMeshSelectionVisibilityBuffer&, FRDGBufferRef)> AddSelectableRegionTestPassesFunc;
 		TFunction<FDynamicMeshSelectableOverlayLayers(
 			FRDGBuilder&, const FSceneView&, const FDynamicMeshSelectableOverlayInputs&)> AddOverlayPassesFunc;
 	};
@@ -70,6 +111,8 @@ struct FDynamicMeshSelectableModeData
 	const int32 NumSelectables;
 
 	const FRenderDataRef RenderData;
+
+	TArray<FGeoSelectionID> SelectionIDPerSelectable;
 };
 
 struct FDynamicMeshSelectableBitMaskGPU
@@ -191,24 +234,23 @@ private:
 			void UploadTopology_RenderThread(FRDGBuilder& InOutGraphBuilder, TConstArrayView<uint32> InMeshVertexIDs);
 			void UploadPositions_RenderThread(FRDGBuilder& InOutGraphBuilder, TConstArrayView<float> InPositions);
 
-			FRDGBufferRef RegisterPositions_RenderThread(FRDGBuilder& InOutGraphBuilder) const;
-
-			TRefCountPtr<FRDGPooledBuffer> PositionPerVertexID;
+			const FDynamicMeshSelectableVersionedBufferRef PositionsPerVertexID =
+				MakeShared<FDynamicMeshSelectableVersionedBuffer, ESPMode::ThreadSafe>();
 
 			TRefCountPtr<FRDGPooledBuffer> MeshIndexBuffer;
-			TRefCountPtr<FRDGPooledBuffer> VertexPositionsPerTriangleCorner;
+			FDynamicMeshSelectableDerivedBufferPtr VertexPositionsPerTriangleCorner;
 
 			TRefCountPtr<FRDGPooledBuffer> VertexIDPerSelectableVertex;
-			TRefCountPtr<FRDGPooledBuffer> VertexPositionsPerSelectableVertex;
+			FDynamicMeshSelectableDerivedBufferPtr VertexPositionsPerSelectableVertex;
 
 			TRefCountPtr<FRDGPooledBuffer> VertexIDPairPerSelectableEdge;
-			TRefCountPtr<FRDGPooledBuffer> VertexPositionsPerSelectableEdge;
+			FDynamicMeshSelectableDerivedBufferPtr VertexPositionsPerSelectableEdge;
 
 			TRefCountPtr<FRDGPooledBuffer> VertexIDPerSelectablePolygroupCorner;
-			TRefCountPtr<FRDGPooledBuffer> VertexPositionsPerSelectablePolygroupCorner;
+			FDynamicMeshSelectableDerivedBufferPtr VertexPositionsPerSelectablePolygroupCorner;
 
 			TRefCountPtr<FRDGPooledBuffer> VertexIDPairPerPolygroupEdgeSegment;
-			TRefCountPtr<FRDGPooledBuffer> VertexPositionsPerPolygroupEdgeSegment;
+			FDynamicMeshSelectableDerivedBufferPtr VertexPositionsPerPolygroupEdgeSegment;
 
 			TRefCountPtr<FRDGPooledBuffer> SelectableVertexPairPerSelectableEdge;
 			TRefCountPtr<FRDGPooledBuffer> SelectableFacePairPerSelectableEdge;

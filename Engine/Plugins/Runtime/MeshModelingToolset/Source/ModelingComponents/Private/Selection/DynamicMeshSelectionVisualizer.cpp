@@ -19,7 +19,7 @@ constexpr EGeometrySelectionVisualizerDirtyFlags SelectionServedFlags =
 
 using namespace DynamicMeshSelectionVisualizerLocals;
 
-void UDynamicMeshSelectionVisualizer::Initialize(UWorld* InWorld)
+void UDynamicMeshSelectionVisualizer::Initialize(UWorld* InWorld, FDynamicMeshSelectionVisibilityBufferCacheRef InVisibilityBufferCache)
 {
 	if (InWorld == nullptr || ViewExtension.IsValid())
 	{
@@ -28,6 +28,7 @@ void UDynamicMeshSelectionVisualizer::Initialize(UWorld* InWorld)
 
 	ViewExtension = FSceneViewExtensions::NewExtension<FDynamicMeshSelectionSceneViewExtension>(InWorld);
 	ViewExtension->SetVisible(IsPresented());
+	ViewExtension->SetVisibilityBufferCache(MoveTemp(InVisibilityBufferCache));
 }
 
 void UDynamicMeshSelectionVisualizer::Shutdown()
@@ -186,5 +187,5 @@ void UDynamicMeshSelectionVisualizer::SetSelectable(
 		ModeRenderData = InOutSelectables.GetOrBuildModeData(InMode).RenderData;
 	}
 
-	ViewExtension->SetSelectable(MoveTemp(ModeRenderData));
+	ViewExtension->SetSelectable(InMode, MoveTemp(ModeRenderData));
 }

@@ -6,6 +6,7 @@
 #include "RenderGraphFwd.h"
 #include "SceneViewExtension.h"
 #include "Selection/DynamicMeshSelectables.h"
+#include "Selection/DynamicMeshSelectionVisibilityBufferCache.h"
 #include "Selection/GeometrySelectionVisualizer.h"
 
 namespace UE::Geometry
@@ -19,9 +20,11 @@ public:
 	void SetVisible(bool bInVisible);
 	void SetStyle(const FGeometrySelectionVisualizerStyle& InStyle);
 	void SetLocalToWorld(const FTransform& InLocalToWorld);
-	void SetSelectable(FDynamicMeshSelectableModeData::FRenderDataPtr InModeRenderData);
+	void SetSelectable(
+		const FDynamicMeshSelectables::FSelectionMode& InMode, FDynamicMeshSelectableModeData::FRenderDataPtr InModeRenderData);
 	void SetSelection(FDynamicMeshSelectableBitMaskGPUPtr InMask, FDynamicMeshSelectableSoftWeightsGPUPtr InSoftWeights);
 	void SetHover(FDynamicMeshSelectableBitMaskGPUPtr InMask);
+	void SetVisibilityBufferCache(FDynamicMeshSelectionVisibilityBufferCachePtr InVisibilityBufferCache);
 
 	virtual void PostCreateSceneRenderer(const FSceneViewFamily& InViewFamily, ISceneRenderer* InRenderer) override;
 
@@ -38,19 +41,22 @@ private:
 		FGeometrySelectionVisualizerStyle Style;
 		FTransform LocalToWorld = FTransform::Identity;
 
+		FDynamicMeshSelectables::FSelectionMode Mode;
 		FDynamicMeshSelectableModeData::FRenderDataPtr ModeRenderData;
 		FDynamicMeshSelectableBitMaskGPUPtr SelectionMask;
 		FDynamicMeshSelectableBitMaskGPUPtr HoverMask;
 		FDynamicMeshSelectableSoftWeightsGPUPtr SoftWeights;
 
-		bool CanRenderOverlay_RenderThread() const
+		FDynamicMeshSelectionVisibilityBufferCachePtr VisibilityBufferCache;
+
+		bool CanRender_RenderThread() const
 		{
-			return bVisible && ModeRenderData.IsValid() && ModeRenderData->AddOverlayPassesFunc
-				&& ModeRenderData->TrianglePositions.IsValid();
+			return bVisible && ModeRenderData.IsValid()
+				&& ModeRenderData->DeriveVisibilityPositionsFunc && ModeRenderData->AddOverlayPassesFunc;
 		}
 	};
 
-	void RenderOverlay_RenderThread(
+	void Render_RenderThread(
 		FRDGBuilder& InOutGraphBuilder,
 		const FSceneView& InView,
 		FRDGTextureRef InOutSceneColor,
