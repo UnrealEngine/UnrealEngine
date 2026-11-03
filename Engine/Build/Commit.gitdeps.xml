@@ -86323,6 +86323,7 @@
     <File Name="Engine/Platforms/Wasm/Build/ThirdParty/libOpus/wasm32/liblibOpus.a" Hash="1f81926675a5cdb9a8cb898a57a1d924d8542139" />
     <File Name="Engine/Platforms/Wasm/Build/ThirdParty/libOpus/wasm64/liblibOpus.a" Hash="3aa8a46329e5a00f0029443c0bebb0b218022e7c" />
     <File Name="Engine/Platforms/Wasm/Build/ThirdParty/libPNG/wasm64/liblibPNG.a" Hash="a94a5fb7f9b20326035677b96d5b07246c66f284" />
+    <File Name="Engine/Platforms/Wasm/Build/ThirdParty/zlib/wasm64/libz.a" Hash="78cd8621df5111eaf52f9bdffca26bd410bbf67a" />
     <File Name="Engine/Platforms/Wasm/Build/ThirdPartySource/OodleData/2.9.16/wasm.diff" Hash="ce562caabacfe13eacab75ceceb2f0d5e259263c" />
     <File Name="Engine/Platforms/Wasm/Build/ThirdPartySource/dawn-tint-0001-barrier-load-workgroupuniformload.patch" Hash="438206402199686f5f0b3dc158dd70b6d0bafce2" />
     <File Name="Engine/Platforms/Wasm/Build/ThirdPartySource/dawn-tint-0002-condition-check-follows-value.patch" Hash="d645230df8bd792a7d13c47f4d3d478f8d7ea1fe" />
@@ -176523,6 +176524,7 @@
     <Blob Hash="78c9fedb7b904dc7bc93b2877cc6a505490b26e4" Size="7180800" PackHash="7225836cdb790bc2f8c8a7091f855c4e87c04ebf" PackOffset="8" />
     <Blob Hash="78ca6594567a029d4f069ba07c0532931d00161c" Size="18038" PackHash="9860dac58043855d5eadcbca4a1ecd63ebb8e1a8" PackOffset="1109308" />
     <Blob Hash="78cc8b1b329fe96065766a6065b857ba60e1386c" Size="19248" PackHash="864a9bf3ee980eb9e172368d1306fd5b56893577" PackOffset="1073008" />
+    <Blob Hash="78cd8621df5111eaf52f9bdffca26bd410bbf67a" Size="141962" PackHash="dce98a67a881d47af197dbec4243422fecdaf646" PackOffset="8" />
     <Blob Hash="78cdd5c0eb35e7e9b568d55da12db545c1550b13" Size="33544" PackHash="c7b1beda8127e93af061eb367344d2d3701992fe" PackOffset="1819472" />
     <Blob Hash="78d0b24eecfa2ebdd37b971d7deff5db375f5a15" Size="6188" PackHash="8ab33af6d68b1ea76ee36a503f92c4c49c0971be" PackOffset="27314" />
     <Blob Hash="78d318ebc56f34723e0c515a0b26f950608b4d7d" Size="2699" PackHash="772740b0d99e16941f81a228c45e14b1f811e8e6" PackOffset="92775" />
@@ -233698,6 +233700,7 @@
     <Pack Hash="dcde37720d6f5d3b0b816466712a9f47c0ebb980" Size="755970" CompressedSize="68341" RemotePath="UnrealEngine-53809728" />
     <Pack Hash="dce40944ae9970229f3aef7c5d8d1f261accd3ab" Size="14362604" CompressedSize="1596817" RemotePath="UnrealEngine-48172573" />
     <Pack Hash="dce959d4b73a7f5823431939dc0aa17c85921b51" Size="1652350" CompressedSize="382948" RemotePath="UnrealEngine-32566973" />
+    <Pack Hash="dce98a67a881d47af197dbec4243422fecdaf646" Size="141970" CompressedSize="56031" RemotePath="UnrealEngine-60050250" />
     <Pack Hash="dceb9818f3210267c93ea80330322c39e57cbcf8" Size="1987725" CompressedSize="156126" RemotePath="UnrealEngine-59760225" />
     <Pack Hash="dcf068ef62f72f90f8a95421280719e3abfc65fa" Size="2097105" CompressedSize="510405" RemotePath="UnrealEngine-43118553" />
     <Pack Hash="dcf54f24c6c75141430610d321edc67a35039805" Size="10585538" CompressedSize="2321493" RemotePath="UnrealEngine-51803335" />
