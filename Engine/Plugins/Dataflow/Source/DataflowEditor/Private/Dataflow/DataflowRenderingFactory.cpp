@@ -37,6 +37,12 @@ namespace UE::Dataflow
 		return false;
 	}
 
+	bool FRenderingFactory::CanRenderInViewMode(const FRenderKey& Key, const IDataflowConstructionViewMode& ViewMode) const
+	{
+		const TUniquePtr<ICallbackInterface>* const Callbacks = CallbackMap.Find(Key);
+		return Callbacks && (*Callbacks)->CanRender(ViewMode);
+	}
+
 	FRenderingFactory* FRenderingFactory::GetInstance()
 	{
 		if (!Instance)

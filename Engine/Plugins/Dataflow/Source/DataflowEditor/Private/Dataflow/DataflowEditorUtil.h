@@ -56,6 +56,13 @@ namespace UE::Dataflow
 
 	bool IsViewModeSupported(const UDataflowEdNode& EdNode, const UDataflowBaseContent& EditorContent, const IDataflowConstructionViewMode& ViewMode, bool bCheckDebugDraw = true);
 
+	/**
+	* Get the name of the outputs the construction view would draw for a node in a specific view mode
+	* this does not look at the cache, so it also lists the outputs that have not been evaluated yet
+	* (@see CanRenderNodeOutput for the question of whether they can be drawn right now)
+	*/
+	void GetRenderedOutputNames(const UDataflowEdNode& EdNode, const IDataflowConstructionViewMode& ViewMode, TArray<FName>& OutOutputNames);
+
 	bool CanRenderNodeOutput(const UDataflowEdNode& EdNode, const UDataflowBaseContent& EditorContent, const UE::Dataflow::IDataflowConstructionViewMode& ViewMode, bool bCheckDebugDraw = true);
 
 	/** This function fills the managed array collection linked to the rendering facade from the callbacks.

@@ -223,6 +223,13 @@ private:
 	TSharedPtr<const FUICommandInfo> GetSelectedNodeToolCommand() const;
 	bool IsDataflowEditable() const;
 
+	/**
+	* Message to show when the construction view has nothing to draw for the selected node
+	* because the outputs it would have drawn have not been evaluated yet
+	* Returns an empty text when there is nothing to tell the user about
+	*/
+	FText GetUnevaluatedOutputsMessage(UE::Dataflow::FContext* Context) const;
+
 	/** True if the selected node is a tool node with an active snapshot override on the bound asset.
 	 *  Used as a secondary gate so tool launch is permitted on otherwise read-only (derived) assets
 	 *  when the user has explicitly created an override for that node. */

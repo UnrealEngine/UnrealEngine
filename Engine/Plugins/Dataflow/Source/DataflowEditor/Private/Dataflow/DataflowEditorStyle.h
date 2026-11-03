@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "Brushes/SlateColorBrush.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
@@ -36,6 +37,18 @@ public:
 
 		Set("Dataflow.Cached.False", new IMAGE_BRUSH("Slate/status_grey", Icon16x16));
 		Set("Dataflow.Cached.True", new IMAGE_BRUSH("Slate/status_green", Icon16x16));
+
+		// Markers for the nodes and the outputs that still need to be evaluated
+		// solid colour brushes so that this needs no art, the sizes are the ones the widgets use at 100% zoom
+		const FLinearColor NotEvaluatedColor(0.85f, 0.12f, 0.08f);
+
+		FSlateColorBrush* const NotEvaluatedNodeBar = new FSlateColorBrush(NotEvaluatedColor);
+		NotEvaluatedNodeBar->ImageSize = FVector2f(4.f, 16.f);
+		Set("Dataflow.NotEvaluated.NodeBar", NotEvaluatedNodeBar);
+
+		FSlateColorBrush* const NotEvaluatedOutputTab = new FSlateColorBrush(NotEvaluatedColor);
+		NotEvaluatedOutputTab->ImageSize = FVector2f(4.f, 12.f);
+		Set("Dataflow.NotEvaluated.OutputTab", NotEvaluatedOutputTab);
 
 		Set("Dataflow.SelectObject", new IMAGE_BRUSH("Slate/Dataflow_SelectObject_40x", Icon40x40));
 		Set("Dataflow.SelectFace", new IMAGE_BRUSH("Slate/Dataflow_SelectFace_40x", Icon40x40));

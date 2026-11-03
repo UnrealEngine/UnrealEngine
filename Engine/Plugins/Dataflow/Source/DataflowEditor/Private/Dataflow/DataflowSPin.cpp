@@ -2,6 +2,7 @@
 
 #include "Dataflow/DataflowSPin.h"
 #include "Dataflow/DataflowEdNode.h"
+#include "Dataflow/DataflowEditorStyle.h"
 
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
@@ -14,24 +15,41 @@
 
 void SDataflowPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 {
-	bIsPinInvalid = InArgs._IsPinInvalid.Get();
+	// keep the attribute bound rather than sampling it here : evaluating the graph fills the cache
+	// without rebuilding the pin widgets, so a value read once would never clear
+	bIsPinInvalid = InArgs._IsPinInvalid;
 	PinColorOverride = InArgs._PinColorOverride.Get();
 	bIsPinColorOverriden = InArgs._bIsPinColorOverriden.Get();
 
-	const FText InvalidPinDisplayText = bIsPinInvalid.Get() ? LOCTEXT("DataflowOutputPinInvalidText", "*") : LOCTEXT("DataflowOutputPinValidText", " ");
-
 	SGraphPin::Construct(SGraphPin::FArguments(), InPin);
+}
 
-	GetLabelAndValue()->AddSlot()
-		.Padding(2.0f, 0.0f, 0.0f, 0.0f)
-		[
-			SNew(STextBlock)
-			.Text_Lambda([InvalidPinDisplayText]()
-				{
-					return InvalidPinDisplayText;
-				})
-		.MinDesiredWidth(5)
-		];
+const FSlateBrush* SDataflowPin::GetPinStatusIcon() const
+{
+	if (bIsPinInvalid.Get())
+	{
+		return FDataflowEditorStyle::Get().GetBrush("Dataflow.NotEvaluated.OutputTab");
+	}
+	return SGraphPin::GetPinStatusIcon();
+}
+
+EVisibility SDataflowPin::GetPinStatusIconVisibility() const
+{
+	if (bIsPinInvalid.Get())
+	{
+		return EVisibility::Visible;
+	}
+	return SGraphPin::GetPinStatusIconVisibility();
+}
+
+FReply SDataflowPin::ClickedOnPinStatusIcon()
+{
+	// the marker is not a button, it only reports that the output needs evaluating
+	if (bIsPinInvalid.Get())
+	{
+		return FReply::Handled();
+	}
+	return SGraphPin::ClickedOnPinStatusIcon();
 }
 
 FSlateColor SDataflowPin::GetPinColor() const

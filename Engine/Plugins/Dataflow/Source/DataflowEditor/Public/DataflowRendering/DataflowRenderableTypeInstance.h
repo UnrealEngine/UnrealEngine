@@ -31,6 +31,13 @@ namespace UE::Dataflow
 		/** find all renderable instances for a specific node and a specific view mode */
 		static void GetRenderableInstancesForNode(FContext& Context, const IDataflowConstructionViewMode& ViewMode, const FDataflowNode& Node, bool bEvaluateOutputs, TArray<FRenderableTypeInstance>& OutRenderableInstances);
 
+		/**
+		* Find the outputs of a node that have a renderable type for a specific view mode
+		* this does not need a context because it only looks at the registered renderable types
+		* so it still answers correctly for outputs that have not been evaluated yet (@see GetRenderableInstancesForNode)
+		*/
+		static UE_API void GetRenderableOutputNames(const IDataflowConstructionViewMode& ViewMode, const FDataflowNode& Node, TArray<FName>& OutOutputNames);
+
 		/** Whether this instance can render */
 		bool CanRender() const;
 

@@ -99,6 +99,13 @@ namespace UE::Dataflow
 		DATAFLOWEDITOR_API void RenderNodeOutput(GeometryCollection::Facades::FRenderingFacade& RenderingFacade, const FGraphRenderingState& State);
 		DATAFLOWEDITOR_API bool CanRenderNodeOutput(const FGraphRenderingState& State) const;
 
+		/**
+		* Whether a callback is registered for this key and supports this view mode
+		* unlike CanRenderNodeOutput this never reads an output value, so it still answers
+		* correctly on a graph that has not been evaluated yet
+		*/
+		DATAFLOWEDITOR_API bool CanRenderInViewMode(const FRenderKey& Key, const UE::Dataflow::IDataflowConstructionViewMode& ViewMode) const;
+
 	private:
 
 		FRenderingFactory() {}

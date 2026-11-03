@@ -21,6 +21,8 @@
 #include "Dataflow/DataflowEditorModeToolkit.h"
 #include "Dataflow/DataflowEditorUtil.h"
 #include "Dataflow/DataflowGraphEditor.h"
+#include "Dataflow/DataflowInputOutput.h"
+#include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "Dataflow/DataflowConstructionScene.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
@@ -372,6 +374,49 @@ bool UDataflowEditorMode::IsSelectedNodeUpToDate(UE::Dataflow::FContext& Context
 		}
 	}
 	return false;
+}
+
+FText UDataflowEditorMode::GetUnevaluatedOutputsMessage(UE::Dataflow::FContext* Context) const
+{
+	// a running tool owns the viewport message, and while the selection change is still pending
+	// the node and the construction scene do not agree yet on what is on screen
+	if (!Context || !ConstructionViewMode || GetToolManager()->HasActiveTool(EToolSide::Left) || bPendingNodeSelectionChanged)
+	{
+		return FText::GetEmpty();
+	}
+
+	const TObjectPtr<UDataflowEdNode> SelectedNode = GetSelectedNode();
+	const TSharedPtr<const FDataflowNode> DataflowNode = SelectedNode ? SelectedNode->GetDataflowNode() : nullptr;
+	if (!DataflowNode)
+	{
+		return FText::GetEmpty();
+	}
+
+	TArray<FName> RenderedOutputNames;
+	UE::Dataflow::GetRenderedOutputNames(*SelectedNode, *ConstructionViewMode, RenderedOutputNames);
+
+	TArray<FText> StaleOutputNames;
+	for (const FName& OutputName : RenderedOutputNames)
+	{
+		if (const FDataflowOutput* const Output = DataflowNode->FindOutput(OutputName))
+		{
+			if (!Output->IsUpToDate(*Context))
+			{
+				StaleOutputNames.Add(FText::FromName(OutputName));
+			}
+		}
+	}
+
+	// nothing renderable on the node, or everything it renders is already cached
+	if (StaleOutputNames.IsEmpty())
+	{
+		return FText::GetEmpty();
+	}
+
+	return FText::Format(StaleOutputNames.Num() == 1
+		? LOCTEXT("UnevaluatedOutput", "View is stale: output \"{0}\" has not been evaluated (Node need to be re-evaluated)")
+		: LOCTEXT("UnevaluatedOutputs", "View is stale: outputs {0} have not been evaluated (Node need to be re-evaluated)"),
+		FText::Join(FText::FromString(TEXT(", ")), StaleOutputNames));
 }
 
 bool UDataflowEditorMode::IsDataflowEditable() const
@@ -910,7 +955,7 @@ void UDataflowEditorMode::ModeTick(float DeltaTime)
 	}
 	else
 	{
-		UserMessage = FText::GetEmpty();
+		UserMessage = GetUnevaluatedOutputsMessage(DataflowContext.Get());
 	}
 
 	if (bShouldRestartToolNextTick)

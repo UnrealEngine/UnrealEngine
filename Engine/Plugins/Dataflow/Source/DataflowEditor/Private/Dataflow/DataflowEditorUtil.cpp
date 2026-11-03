@@ -8,6 +8,7 @@
 #include "Dataflow/DataflowEditorToolkit.h"
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowInstance.h"
+#include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowRenderingFactory.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
@@ -164,6 +165,40 @@ namespace UE::Dataflow
 			}
 		}
 		return false;
+	}
+
+	void GetRenderedOutputNames(const UDataflowEdNode& EdNode, const IDataflowConstructionViewMode& ViewMode, TArray<FName>& OutOutputNames)
+	{
+		OutOutputNames.Reset();
+
+		const TSharedPtr<const FDataflowNode> DataflowNode = EdNode.GetDataflowNode();
+		if (!DataflowNode)
+		{
+			return;
+		}
+
+		// the rendering collection rendering system (legacy)
+		if (const FRenderingFactory* const Factory = FRenderingFactory::GetInstance())
+		{
+			for (const FRenderingParameter& Parameter : EdNode.GetRenderParameters())
+			{
+				if (Factory->CanRenderInViewMode({ Parameter.Name, Parameter.Type }, ViewMode))
+				{
+					for (const FName& OutputName : Parameter.Outputs)
+					{
+						OutOutputNames.AddUnique(OutputName);
+					}
+				}
+			}
+		}
+
+		// the component based rendering system (new)
+		TArray<FName> RenderableOutputNames;
+		FRenderableTypeInstance::GetRenderableOutputNames(ViewMode, *DataflowNode, RenderableOutputNames);
+		for (const FName& OutputName : RenderableOutputNames)
+		{
+			OutOutputNames.AddUnique(OutputName);
+		}
 	}
 
 	bool CanRenderNodeOutput(const UDataflowEdNode& EdNode, const UDataflowBaseContent& EditorContent, const IDataflowConstructionViewMode& ViewMode, bool bCheckDebugDraw)

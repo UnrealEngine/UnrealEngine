@@ -325,9 +325,20 @@ public:
 	/** Return whether the output has a frozen value in its owner node. */
 	DATAFLOWCORE_API bool HasFrozenValue() const;
 
-	bool HasCachedValue(const UE::Dataflow::FContext& Context) const
+	/**
+	* Whether the cached value of this output is up to date with the node that owns it
+	* This is the same test FDataflowNode::EvaluateNode uses to decide whether an output still
+	* needs computing, and it is what the marker on an output pin in the graph editor means
+	*/
+	bool IsUpToDate(const UE::Dataflow::FContext& Context) const
 	{
 		return Context.HasData(CacheKey(), GetOwningNodeTimestamp());
+	}
+
+	/** Kept for backward compatibility (@see IsUpToDate) */
+	bool HasCachedValue(const UE::Dataflow::FContext& Context) const
+	{
+		return IsUpToDate(Context);
 	}
 
 	// there's no need for a templatized version as the parameter will not be used

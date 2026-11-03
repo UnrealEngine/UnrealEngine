@@ -28,6 +28,15 @@ public:
 	virtual FSlateColor GetPinColor() const override;
 	virtual TSharedRef<SWidget> GetDefaultValueWidget() override;
 
+	/**
+	* The status icon slot is the first element of an output pin row, so it is where the marker
+	* for an output that has not been evaluated goes (@see SGraphPin::Construct)
+	* Dataflow does not use a pin value inspector, so the slot would otherwise stay empty
+	*/
+	virtual const FSlateBrush* GetPinStatusIcon() const override;
+	virtual EVisibility GetPinStatusIconVisibility() const override;
+	virtual FReply ClickedOnPinStatusIcon() override;
+
 private:
 	TSharedPtr<FDataflowNode> GetDataflowNode() const;
 

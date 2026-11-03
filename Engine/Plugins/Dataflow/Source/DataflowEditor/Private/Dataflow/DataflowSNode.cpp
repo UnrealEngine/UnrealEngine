@@ -155,6 +155,19 @@ void SDataflowEdNode::Construct(const FArguments& InArgs, UDataflowEdNode* InNod
 	PerfWidget = SNew(STextBlock);
 	WatchWidget = SNew(STextBlock);
 
+	//
+	// Not evaluated marker
+	//
+	// Bar down the left edge of the node, sat just outside it so it does not have to fight
+	// the per category title colour. Height is set per paint in GetOverlayWidgets
+	NotEvaluatedBarWidget = SNew(SImage)
+		.Image(FDataflowEditorStyle::Get().GetBrush("Dataflow.NotEvaluated.NodeBar"))
+		.ToolTipText(LOCTEXT("NotEvaluatedNodeTooltip", "Some outputs of this node have not been evaluated"))
+		.Visibility_Lambda([this]()->EVisibility
+			{
+				return NodeIsOutOfDate() ? EVisibility::Visible : EVisibility::Collapsed;
+			});
+
 	// Persistent "OVERRIDE" badge — constructed once, visibility polled per paint.
 	// The FDataflowNode model exposes only a boolean (HasPropertyOverride); all styling
 	// and layout live here in the view.
@@ -185,40 +198,63 @@ void SDataflowEdNode::Construct(const FArguments& InArgs, UDataflowEdNode* InNod
 		];
 }
 
+bool SDataflowEdNode::NodeIsOutOfDate() const
+{
+	if (DataflowGraphNode && DataflowInterface)
+	{
+		if (const TSharedPtr<const FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
+		{
+			if (DataflowNode->NumOutputs() == 0)
+			{
+				return false; // no output means the node cannot be out of date 
+			}
+			if (const TSharedPtr<UE::Dataflow::FContext> Context = DataflowInterface->GetDataflowContext())
+			{
+				for (const FDataflowOutput* const Output : DataflowNode->GetOutputs())
+				{
+					if (Output && Output->IsUpToDate(*Context))
+					{
+						return false;
+					}
+				}
+			}
+		}
+	}
+	return true;
+}
+
 TSharedPtr<SGraphPin> SDataflowEdNode::CreatePinWidget(UEdGraphPin* Pin) const
 {
 	if (DataflowGraphNode)
 	{
 		if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
 		{
-			bool bIsOutputInvalid = false;
+			// Polled every frame rather than resolved here : evaluating the graph fills the cache
+			// without rebuilding the pin widgets, so a value sampled now would never clear
+			TAttribute<bool> bIsOutputInvalid = false;
 
-			if (Pin->Direction == EEdGraphPinDirection::EGPD_Output)
+			if (Pin->Direction == EEdGraphPinDirection::EGPD_Output && DataflowInterface)
 			{
-				if (FDataflowOutput* Output = DataflowNode->FindOutput(Pin->GetFName()))
-				{
-					if (DataflowInterface)
+				bIsOutputInvalid = TAttribute<bool>::CreateLambda(
+					[WeakEdNode = TWeakObjectPtr<UDataflowEdNode>(DataflowGraphNode), PinName = Pin->GetFName(), Interface = DataflowInterface]() -> bool
 					{
-						if (const TSharedPtr<UE::Dataflow::FContext> DataflowContext = DataflowInterface->GetDataflowContext())
+						if (const UDataflowEdNode* const EdNode = WeakEdNode.Get())
 						{
-							TSet<UE::Dataflow::FContextCacheKey> CacheKeys;
-							const int32 NumKeys = DataflowContext->GetKeys(CacheKeys);
-
-							//
-							// DataStore is empty or 
-							// CacheKey is not in DataStore or
-							// Node's Timestamp is invalid or
-							// Node's Timestamp is greater than CacheKey's Timestamp -> Pin is invalid
-							//
-							bIsOutputInvalid = !NumKeys ||
-								!CacheKeys.Contains(Output->CacheKey()) ||
-								DataflowNode->GetTimestamp().IsInvalid() ||
-								!DataflowContext->IsCacheEntryAfterTimestamp(Output->CacheKey(), DataflowNode->GetTimestamp());
+							if (const TSharedPtr<const FDataflowNode> Node = EdNode->GetDataflowNode())
+							{
+								if (const FDataflowOutput* const Output = Node->FindOutput(PinName))
+								{
+									if (const TSharedPtr<UE::Dataflow::FContext> Context = Interface->GetDataflowContext())
+									{
+										return !Output->IsUpToDate(*Context);
+									}
+								}
+							}
 						}
-					}
-				}
+						return false;
+					});
 			}
-				
+
 			bool bColorOverriden = false;
 			FLinearColor OverrideColor = FLinearColor::Black;
 
@@ -431,6 +467,18 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 			BadgeInfo.OverlayOffset = FVector2f(4.0f, -22.0f);
 			BadgeInfo.Widget = OverrideBadgeWidget;
 			Widgets.Add(BadgeInfo);
+		}
+
+		if (NotEvaluatedBarWidget.IsValid())
+		{
+			// the node height is only known here, so the bar is stretched to it every paint
+			static constexpr float NotEvaluatedBarWidth = 4.f;
+			NotEvaluatedBarWidget->SetDesiredSizeOverride(FVector2D(NotEvaluatedBarWidth, WidgetSize.Y));
+
+			FOverlayWidgetInfo NotEvaluatedBarInfo;
+			NotEvaluatedBarInfo.OverlayOffset = FVector2f(-NotEvaluatedBarWidth, 0.f);
+			NotEvaluatedBarInfo.Widget = NotEvaluatedBarWidget;
+			Widgets.Add(NotEvaluatedBarInfo);
 		}
 	}
 

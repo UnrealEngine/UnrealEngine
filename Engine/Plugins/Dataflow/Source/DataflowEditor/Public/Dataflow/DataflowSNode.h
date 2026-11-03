@@ -82,9 +82,10 @@ private:
 	TSharedPtr<STextBlock> PerfWidget;
 	TSharedPtr<STextBlock> WatchWidget;
 	TSharedPtr<SBorder> OverrideBadgeWidget;
+	TSharedPtr<SImage> NotEvaluatedBarWidget;
 
-	//FCheckBoxStyle CacheStatusStyle;
-	//TSharedPtr<SCheckBox> CacheStatus;
+	/** True when all outputs of the node are out of date (freshly invalidated node) */
+	bool NodeIsOutOfDate() const;
 
 	FDataflowSEditorInterface* DataflowInterface;
 

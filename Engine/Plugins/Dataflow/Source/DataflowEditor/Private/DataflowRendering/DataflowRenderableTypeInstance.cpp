@@ -71,6 +71,36 @@ namespace UE::Dataflow
 		}
 	}
 
+	/* static */ void FRenderableTypeInstance::GetRenderableOutputNames(const IDataflowConstructionViewMode& ViewMode, const FDataflowNode& Node, TArray<FName>& OutOutputNames)
+	{
+		OutOutputNames.Reset();
+
+		// we do not want reroute node to be able to render
+		if (Node.AsType<FDataflowReRouteNode>())
+		{
+			return;
+		}
+
+		TArray<FDataflowOutput*> Outputs = Node.GetOutputs();
+		for (const FDataflowOutput* Output : Outputs)
+		{
+			if (Output)
+			{
+				const FRenderableTypeRegistry::FRenderableTypes& RenderableTypes = FRenderableTypeRegistry::GetInstance().GetRenderableTypes(Output->GetType());
+				for (const IRenderableType* RenderableType : RenderableTypes)
+				{
+					if (RenderableType && RenderableType->IsViewModeSupported(ViewMode))
+					{
+						if (Private::IsVisibleRenderGroup(RenderableType->GetRenderGroup(), *Output))
+						{
+							OutOutputNames.AddUnique(Output->GetName());
+						}
+					}
+				}
+			}
+		}
+	}
+
 	bool FRenderableTypeInstance::CanRender() const
 	{
 		return RenderableType ? RenderableType->CanRender(*this) : false;
