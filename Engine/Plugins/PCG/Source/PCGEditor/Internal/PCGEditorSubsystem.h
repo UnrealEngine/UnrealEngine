@@ -3,6 +3,7 @@
 #pragma once
 
 #include "EditorSubsystem.h"
+#include "PCGAssetExporter.h"
 #include "PCGEditorScriptingTypes.h"
 
 #include "Containers/Array.h"
@@ -14,6 +15,8 @@
 #include "PCGEditorSubsystem.generated.h"
 
 class UAsyncFunctionResultVoid;
+class UPCGDataAsset;
+struct FPCGDataCollection;
 
 namespace UE::PCGEditorScripting
 {
@@ -361,6 +364,16 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "PCG|Data")
 	PCGEDITOR_API FString GetExecutionSources(UObject* ExecutionSource = nullptr);
+
+	/**
+	 * Exports a data collection to a PCG Data Asset using the attribute inspector's save operation. Game thread only.
+	 * Headless, commandlet and unattended runs suppress the save dialog; provide Parameters.AssetPath and Parameters.AssetName.
+	 * Otherwise, Parameters.bOpenSaveDialog controls whether the destination is chosen interactively.
+	 * Parameters.bSaveOnExportEnded controls saving to disk, including unchanged assets.
+	 * Returns the asset, or null for empty data, cancellation, export failure or a failed requested save. Save diagnostics are reported separately.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, NonTransactableToolCall, AIAccessMode = "Write"), Category = "PCG|Data")
+	PCGEDITOR_API UPCGDataAsset* SaveDataAsAsset(const FPCGDataCollection& Data, const FPCGAssetExporterParameters& Parameters);
 
 	/**
 	 * Returns a JSON Data View of a specific node's output data from the supplied execution source.
