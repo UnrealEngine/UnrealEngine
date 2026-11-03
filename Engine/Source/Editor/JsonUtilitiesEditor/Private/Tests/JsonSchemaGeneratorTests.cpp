@@ -2036,7 +2036,7 @@ void FJsonSchemaGeneratorSpec::Define()
 					{
 						return;
 					}
-					TestRequired(*this, *ReservedInputSchema, TArray<FString>({ TEXT("tooltip") }));
+					TestRequired(*this, *ReservedInputSchema, TArray<FString>({ TEXT("tooltip"), TEXT("comment"), TEXT("worldContext") }));
 					TestFalse(TEXT("Tooltip parameter has no default"), (*TooltipParameter)->HasField(TEXT("default")));
 					TestEqual(TEXT("Runtime category default"), (*CategoryParameter)->GetStringField(TEXT("default")), FString(TEXT("cat")));
 
@@ -2097,8 +2097,8 @@ void FJsonSchemaGeneratorSpec::Define()
 						if (InputSchema)
 						{
 							// A param sharing its name with a function meta-data key must not inherit that
-							// key's value, so tooltip has no declared default and stays required.
-							TestRequired(*this, *InputSchema, TArray<FString>({ "tooltip" }));
+							// key's value, so tooltip, comment, and worldContext have no declared default and stay required.
+							TestRequired(*this, *InputSchema, TArray<FString>({ "tooltip", "comment", "worldContext" }));
 							const TSharedPtr<FJsonObject>* Properties = nullptr;
 							TestTrue("Input", InputSchema->Get()->TryGetObjectField(TEXT("properties"), Properties));
 							if (Properties)
@@ -2109,6 +2109,24 @@ void FJsonSchemaGeneratorSpec::Define()
 									if (Property)
 									{
 										TestString(*this, *Property, "TestReservedTooltipDesc");
+									}
+								}
+
+								{
+									const TSharedPtr<FJsonObject>* Property = nullptr;
+									TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("comment"), Property));
+									if (Property)
+									{
+										TestString(*this, *Property, "TestReservedCommentDesc");
+									}
+								}
+
+								{
+									const TSharedPtr<FJsonObject>* Property = nullptr;
+									TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("worldContext"), Property));
+									if (Property)
+									{
+										TestString(*this, *Property, "TestReservedWorldContextDesc");
 									}
 								}
 

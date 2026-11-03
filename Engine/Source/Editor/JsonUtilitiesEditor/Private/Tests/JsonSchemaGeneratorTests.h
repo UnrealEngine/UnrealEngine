@@ -442,13 +442,16 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 	 * TestReservedMetadataFuncDesc
 	 * @param Tooltip TestReservedTooltipDesc
 	 * @param Category TestReservedCategoryDesc
+	 * @param Comment TestReservedCommentDesc
+	 * @param WorldContext TestReservedWorldContextDesc
 	 */
-	UFUNCTION(BlueprintCallable, Category="Main")
-	void TestReservedMetadataFunc(const FString& Tooltip, const FString& Category = "cat")
+	UFUNCTION(BlueprintCallable, Category="Main", meta=(WorldContext="WorldContext"))
+	void TestReservedMetadataFunc(const FString& Tooltip, const FString& Comment, const FString& WorldContext, const FString& Category = "cat")
 	{
-		// Both parameter names match a meta-data key this function carries in its own right: Tooltip
-		// from the doc comment above, Category from the UFUNCTION specifier. Neither may be read as
-		// the parameter's declared default, so Tooltip stays required and Category reports "cat".
+		// Each parameter name matches a meta-data key this function carries in its own right: Tooltip
+		// and Comment from the doc comment above, Category and WorldContext from the UFUNCTION
+		// specifier. None may be read as the parameter's declared default, so Tooltip, Comment, and
+		// WorldContext stay required and Category reports "cat".
 	}
 
 	/**

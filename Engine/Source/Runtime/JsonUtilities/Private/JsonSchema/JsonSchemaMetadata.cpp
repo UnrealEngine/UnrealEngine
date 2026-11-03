@@ -201,8 +201,14 @@ namespace UE::JsonSchema::Metadata
 	static bool FindFunctionParameterDefaultValue(const UFunction* Function, const FProperty* Property, FString& OutString)
 	{
 #if WITH_METADATA
+		// A default under the param's own name shares that key with the function's own meta-data: the
+		// doc comment UHT writes under Comment, or a key naming the param, as WorldContext does.
 		const FName PropertyName = Property->GetFName();
 		const bool bReservedFunctionMetadataKey =
+			PropertyName == TEXT("Comment") ||
+			PropertyName == TEXT("ModuleRelativePath") ||
+			PropertyName == TEXT("WorldContext") ||
+			PropertyName == TEXT("LatentInfo") ||
 			PropertyName == TEXT("Tooltip") ||
 			PropertyName == TEXT("Category") ||
 			PropertyName == TEXT("Keywords") ||
