@@ -502,11 +502,11 @@ static bool ShouldEnableThinGeometryDetection()
 	return bNaniteFoliageEnabled || ThinGeometryDetection != 0;
 }
 
-// w177 draft (the WebGPU desktop tier): WebGPU has no texture atomics, so on SP_WEBGPU_SM5 the closest-occluder scatter
+// WebGPU has no texture atomics, so on SP_WEBGPU_SM5 the closest-occluder scatter
 // (TSR.PrevAtomics) is a storage buffer of 8x8 pixel tiles instead of a texture array (TSRClosestOccluder.ush).
 static bool TSRPrevAtomicsInBuffer(EShaderPlatform Platform)
 {
-	return IsWebGPUSM5ShaderPlatform(Platform);	// UE 5.9 REN-7: the shared helper
+	return IsWebGPUSM5ShaderPlatform(Platform);	// The shared helper
 }
 
 class FTSRShader : public FGlobalShader

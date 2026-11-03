@@ -5359,7 +5359,7 @@ static void LoadAllChunksInfoMap(const FString& Filename, TMap<FPackageId, TPair
 	FFileHelper::LoadFileToStringWithLineVisitor(*Filename, Visitor);
 }
 
-// UE59 TRIM-8a (FN Main CL 56533759, UE-383242, #okforgithub public): -csv=<path> -PackageDepsCsv writes each package's direct
+// -csv=<path> -PackageDepsCsv writes each package's direct
 // dependencies (hard, optional-segment and soft references, by package id) for the trim skill's closure tools. Off unless asked.
 static void WritePackageDependencyExport(
 	const FString& OutputPath,
@@ -5756,7 +5756,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 	if (GlobalIoStoreWriter)
 	{
 		IOSTORE_CPU_SCOPE(WriteScriptObjects);
-		// UE59 xweb (Excavator w187 Z4): -ScriptObjectsEmpty writes the chunk with no entries (a Shipping target never reads it, see
+		// -ScriptObjectsEmpty writes the chunk with no entries (a Shipping target never reads it, see
 		// CreateEmptyScriptObjectsBuffer). The packages' imports were already checked against the table above.
 		const bool bScriptObjectsEmpty = FParse::Param(FCommandLine::Get(), TEXT("ScriptObjectsEmpty"));
 		FIoBuffer ScriptObjectsBuffer = bScriptObjectsEmpty ? FPackageStoreOptimizer::CreateEmptyScriptObjectsBuffer() : PackageStoreOptimizer.CreateScriptObjectsBuffer();
@@ -6005,7 +6005,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(WriteCsvFiles);
 
-			// UE59 TRIM-8a (FN Main CL 56533759): the package dependency export, only with -PackageDepsCsv
+			// The package dependency export, only with -PackageDepsCsv
 			const bool bCsvPathIsDirectory = FPaths::DirectoryExists(Arguments.CsvPath);
 			if (FParse::Param(FCommandLine::Get(), TEXT("PackageDepsCsv")))
 			{

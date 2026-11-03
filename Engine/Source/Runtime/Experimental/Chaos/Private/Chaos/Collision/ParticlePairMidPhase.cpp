@@ -80,7 +80,7 @@ namespace Chaos
 
 		extern bool bChaosForceMACD;
 
-		// Excavator engine patch 0005 (w56 plan rank 3; profiling deep dive R14): transformed bounds in the Generic midphase
+		// Generic midphase bounds cache: transformed bounds in the Generic midphase
 		// are computed once per midphase update instead of once per leaf pair or node pair. A bit mask; 0 is the engine's own
 		// code path. Bit 0: each leaf shape's world transform and world bounds (FGenericParticlePairMidPhase::DoBoundsOverlap
 		// computed both for every leaf pair). Bit 1: in a BVH-versus-BVH pair, each node of the second BVH in the first one's
@@ -88,9 +88,9 @@ namespace Chaos
 		// the same inputs give the same values, and the candidate set, the visit order and the culling tests are unchanged.
 		int32 ChaosGenericMidPhaseBoundsCache = 0;
 		FAutoConsoleVariableRef CVarChaosGenericMidPhaseBoundsCache(TEXT("p.Chaos.Collision.GenericMidPhase.BoundsCache"), ChaosGenericMidPhaseBoundsCache,
-			TEXT("Excavator patch 0005. Bit mask: 1 = cache each leaf shape's world transform and bounds per Generic midphase update, 2 = cache each BVH node's transformed bounds per BVH-BVH visit. 0 = off (engine default). Exact: identical contacts."));
+			TEXT("Bit mask: 1 = cache each leaf shape's world transform and bounds per Generic midphase update, 2 = cache each BVH node's transformed bounds per BVH-BVH visit. 0 = off (engine default). Exact: identical contacts."));
 
-		// Excavator engine patch 0023 (w119, advisor round 10; the profiling report's bundle B): a motion-aware cull distance. The engine
+		// A motion-aware cull distance. The engine
 		// scales the cull distance by the larger dynamic body's extent (CullDistanceScale = extent / CullDistanceReferenceSize, at least 1),
 		// at rest as well as tumbling, as a proxy for the angular approach it cannot see; the project's census found 43-48 % of the collapse's
 		// manifold points beyond what the pair's motion could close in a step. With this on the scale is dropped and the velocity expansion
@@ -99,32 +99,32 @@ namespace Chaos
 		// MotionCullMaxCm, is added to the base cull distance. Behaviour-changing: fewer speculative contacts, a different scenario hash.
 		int32 ChaosCollisionMotionCull = 0;
 		FAutoConsoleVariableRef CVarChaosCollisionMotionCull(TEXT("p.Chaos.Collision.MotionCull"), ChaosCollisionMotionCull,
-			TEXT("Excavator patch 0023. 1 = the cull distance is the base distance plus the pair's linear and angular approach this step (times the velocity bounds multiplier, capped by p.Chaos.Collision.MotionCullMaxCm) instead of the base distance scaled by body size; 0 = off (engine default)."));
-		// Excavator engine patch 0024 (w119, advisor round 10): the bounds-test memo of the Generic midphase. A full traversal records
+			TEXT("1 = the cull distance is the base distance plus the pair's linear and angular approach this step (times the velocity bounds multiplier, capped by p.Chaos.Collision.MotionCullMaxCm) instead of the base distance scaled by body size; 0 = off (engine default)."));
+		// The bounds-test memo of the Generic midphase. A full traversal records
 		// the margin of every bounds test it runs; while no point of either particle can have moved by that margin since (a bound
 		// from the change of P and Q, the bounds radii and the origin distance) and the cull distance has not grown by it, every
 		// test would give the same verdict, so the traversal is skipped and its constraints are processed again in the same order.
 		// Exact. 0 = off (default).
 		int32 ChaosGenericMidPhaseMemo = 0;
 		FAutoConsoleVariableRef CVarChaosGenericMidPhaseMemo(TEXT("p.Chaos.Collision.GenericMidPhase.Memo"), ChaosGenericMidPhaseMemo,
-			TEXT("Excavator patch 0024: 1 = a Generic midphase whose bounds tests cannot have changed verdict since its last full traversal reuses that traversal's constraints (same order; exact); 0 = off (default)."));
+			TEXT("1 = a Generic midphase whose bounds tests cannot have changed verdict since its last full traversal reuses that traversal's constraints (same order; exact); 0 = off (default)."));
 		int32 ChaosGenericMidPhaseMemoVerify = 0;
 		FAutoConsoleVariableRef CVarChaosGenericMidPhaseMemoVerify(TEXT("p.Chaos.Collision.GenericMidPhase.MemoVerify"), ChaosGenericMidPhaseMemoVerify,
-			TEXT("Excavator patch 0024 (diagnostic): 1 = run the full traversal too when the memo would be used, compare (pointers and order) and use the traversal; mismatches are counted and logged."));
+			TEXT("Diagnostic: 1 = run the full traversal too when the memo would be used, compare (pointers and order) and use the traversal; mismatches are counted and logged."));
 		int32 ChaosGenericMidPhaseMemoLog = 0;
 		FAutoConsoleVariableRef CVarChaosGenericMidPhaseMemoLog(TEXT("p.Chaos.Collision.GenericMidPhase.MemoLog"), ChaosGenericMidPhaseMemoLog,
-			TEXT("Excavator patch 0024 (diagnostic): log the memo's counters (eligible, used, verify mismatches) every N eligible updates; 0 = off."));
+			TEXT("Diagnostic: log the memo's counters (eligible, used, verify mismatches) every N eligible updates; 0 = off."));
 
 		FRealSingle ChaosCollisionMotionCullMaxCm = 10.0f;
 		FAutoConsoleVariableRef CVarChaosCollisionMotionCullMaxCm(TEXT("p.Chaos.Collision.MotionCullMaxCm"), ChaosCollisionMotionCullMaxCm,
-			TEXT("Excavator patch 0023: the cap on the motion expansion of the cull distance (cm; default 10, the engine's MaxVelocityBoundsExpansion is 3)."));
+			TEXT("The cap on the motion expansion of the cull distance (cm; default 10, the engine's MaxVelocityBoundsExpansion is 3)."));
 	}
 
 	using namespace CVars;
 
 	namespace Private
 	{
-		// Excavator engine patch 0024: the margin accumulator of the Generic midphase traversal running on this thread (null when the
+		// bounds-test memo: the margin accumulator of the Generic midphase traversal running on this thread (null when the
 		// memo is off or no traversal is recording).
 		static thread_local FReal* GGenericMidPhaseMinMargin = nullptr;
 
@@ -166,10 +166,10 @@ namespace Chaos
 		{
 			const FAABB3 Box1In0 = Implicit1->CalculateTransformedBounds(ShapeTransform1To0).GrowByVector(LocalRelativeMovement0).Thicken(CullDistance);
 			const FAABB3 Box0 = Implicit0->BoundingBox();
-			Private::RecordBoundsTestMargin(Box0, Box1In0); // Excavator patch 0024
+			Private::RecordBoundsTestMargin(Box0, Box1In0); // bounds-test memo
 			return Box0.Intersects(Box1In0);
 		}
-		Private::RecordUnseenBoundsTest(); // Excavator patch 0024: a pass without a test (never memoized)
+		Private::RecordUnseenBoundsTest(); // bounds-test memo: a pass without a test (never memoized)
 		return true;
 	}
 
@@ -1056,7 +1056,7 @@ namespace Chaos
 
 	namespace Private
 	{
-		// Excavator patch 0023: the distance from a particle's origin to the farthest corner of its local bounds (cm), the lever arm
+		// motion-aware cull distance: the distance from a particle's origin to the farthest corner of its local bounds (cm), the lever arm
 		// that bounds how far any of its surface points moves per unit of angular speed. Zero without bounds.
 		inline FRealSingle MidPhaseBoundsRadius(const FConstGenericParticleHandle& Particle)
 		{
@@ -1088,7 +1088,7 @@ namespace Chaos
 
 			FRealSingle Dt = FRealSingle(InDt);
 
-			// CullDistance is scaled by the size of the dynamic objects (Excavator patch 0023: or not, when the motion-aware cull is on;
+			// CullDistance is scaled by the size of the dynamic objects (or not, when the motion-aware cull is on;
 			// the approach term below covers what the size scale stood for).
 			const bool bMotionCull = (CVars::ChaosCollisionMotionCull > 0) && !Flags.bIsMACD;
 			FRealSingle CullDistance = bMotionCull ? FRealSingle(InCullDistance) : FRealSingle(InCullDistance) * CullDistanceScale;
@@ -1124,7 +1124,7 @@ namespace Chaos
 				FRealSingle MaxVelocityBoundsExpansion = FRealSingle(Context.GetSettings().MaxVelocityBoundsExpansion);
 				if (bMotionCull)
 				{
-					// Excavator patch 0023: the approach of the pair's surfaces this step, linear and angular. PreV/PreW for the same reason
+					// motion-aware cull distance: the approach of the pair's surfaces this step, linear and angular. PreV/PreW for the same reason
 					// the engine uses PreV above (the velocities after the last solve; the same cull across a sleep transition). A static or
 					// kinematic body without a target velocity contributes zero.
 					const FRealSingle Radius0 = Private::MidPhaseBoundsRadius(P0);
@@ -1349,7 +1349,7 @@ namespace Chaos
 
 	namespace Private
 	{
-		// Excavator engine patch 0005, bit 0 of p.Chaos.Collision.GenericMidPhase.BoundsCache: the leaf cache of one Generic
+		// Generic midphase bounds cache, bit 0 of p.Chaos.Collision.GenericMidPhase.BoundsCache: the leaf cache of one Generic
 		// midphase update. One entry per leaf implicit of each of the pair's particles, indexed by the leaf object index that
 		// the hierarchy and BVH visitors pass. An entry is computed the first time its leaf reaches the bounds test and is
 		// reused only for the same implicit under the same relative transform, so a reused value is exactly the value that
@@ -1443,7 +1443,7 @@ namespace Chaos
 			// World-space expanded bounds check
 			if (BoundsTestFlags.bEnableAABBCheck)
 			{
-				RecordBoundsTestMargin(ShapeWorldBoundsA, ShapeWorldBoundsB); // Excavator patch 0024
+				RecordBoundsTestMargin(ShapeWorldBoundsA, ShapeWorldBoundsB); // bounds-test memo
 				if (!ShapeWorldBoundsA.Intersects(ShapeWorldBoundsB))
 				{
 					return false;
@@ -1492,7 +1492,7 @@ namespace Chaos
 	{
 	}
 
-	// UE 5.9 (GAP-12, R5): what the memo's traversal depended on besides the transforms: every shape's sim and probe flags and
+	// What the memo's traversal depended on besides the transforms: every shape's sim and probe flags and
 	// sim filter words (a shape filtered out before any bounds test left no constraint, so the memo cannot see it change)
 	static uint32 GenericMidPhaseMemoFilterSignature(const FGeometryParticleHandle* Particle)
 	{
@@ -1518,7 +1518,7 @@ namespace Chaos
 	{
 		Constraints.Empty();
 		NewConstraints.Empty();
-		BoundsMemo = FBoundsTestMemo(); // Excavator patch 0024
+		BoundsMemo = FBoundsTestMemo(); // bounds-test memo
 	}
 
 	void FGenericParticlePairMidPhase::SetConvexOptimizationIsActive(bool bSetConvexOptimizationIsActive, TFunctionRef<void(FPBDCollisionConstraint*)> OnDestroyingCollision)
@@ -1551,7 +1551,7 @@ namespace Chaos
 				// NOTE: An assert here would indicate that the OnDestroyingCollisions callback did not 
 				// remove collisions from the constraint graph.
 				Constraints.Reset();
-				BoundsMemo = FBoundsTestMemo(); // Excavator patch 0024
+				BoundsMemo = FBoundsTestMemo(); // bounds-test memo
 			}
 		}
 	}
@@ -1616,7 +1616,7 @@ namespace Chaos
 			}
 		}
 
-		// Excavator engine patch 0005 (bit 0): each leaf's world transform and bounds once per update (see FGenericMidPhaseLeafCache)
+		// Generic midphase bounds cache (bit 0): each leaf's world transform and bounds once per update (see FGenericMidPhaseLeafCache)
 		TOptional<FMemMark> LeafCacheMark;
 		TOptional<Private::FGenericMidPhaseLeafCache> LeafCache;
 		if ((CVars::ChaosGenericMidPhaseBoundsCache & 1) != 0)
@@ -1626,7 +1626,7 @@ namespace Chaos
 		}
 		TGuardValue<Private::FGenericMidPhaseLeafCache*> LeafCacheGuard(Private::GGenericMidPhaseLeafCache, LeafCache.GetPtrOrNull());
 
-		// Excavator engine patch 0024: the bounds-test memo. Only BVH traversals (the hierarchy-vs-hierarchy path tests inside the
+		// The bounds-test memo. Only BVH traversals (the hierarchy-vs-hierarchy path tests inside the
 		// union's own visitor, which records nothing) without CCD, MACD or a modifier.
 		const bool bMemoEligible = (CVars::ChaosGenericMidPhaseMemo > 0) && ((BVH0 != nullptr) || (BVH1 != nullptr))
 			&& !Flags.bIsCCDActive && !Flags.bIsMACD && !Flags.bIsModified;
@@ -1706,7 +1706,7 @@ namespace Chaos
 			GenerateCollisionsImplicitHierarchyImplicitHierarchy(GetParticle0(), Implicit0, ConvexOptimizer0, GetParticle1(), Implicit1, ConvexOptimizer1, CullDistance, Dt, Context);
 		}
 
-		// Excavator engine patch 0024: record this traversal for the next update (before ProcessNewConstraints resets the list)
+		// bounds-test memo: record this traversal for the next update (before ProcessNewConstraints resets the list)
 		if (bMemoEligible)
 		{
 			if (bMemoUsable && (NewConstraints != BoundsMemo.Constraints))
@@ -1764,7 +1764,7 @@ namespace Chaos
 		const FShapeInstanceArray& ShapeInstancesA = ParticleA->ShapeInstances();
 		const FShapeInstanceArray& ShapeInstancesB = ParticleB->ShapeInstances();
 
-		// Excavator engine patch 0005 (bit 1): each node of BVHB transformed into A space once per visit
+		// Generic midphase bounds cache (bit 1): each node of BVHB transformed into A space once per visit
 		const bool bCacheTransformedBoundsB = (CVars::ChaosGenericMidPhaseBoundsCache & 2) != 0;
 
 		// Visit all overlapping leaf node pairs in BVHA and BVHB
@@ -1802,7 +1802,7 @@ namespace Chaos
 									CullDistance, Dt, Context);
 							});
 					});
-			}, bCacheTransformedBoundsB, Private::GGenericMidPhaseMinMargin); // Excavator patch 0024: the node tests' margins
+			}, bCacheTransformedBoundsB, Private::GGenericMidPhaseMinMargin); // bounds-test memo: the node tests' margins
 	}
 
 	// Detect collisions between a BVH and some other implicit object (which may be a hierarchy)
@@ -1840,7 +1840,7 @@ namespace Chaos
 		const FCollisionContext& Context)
 	{
 		CHAOS_MIDPHASE_SCOPE_CYCLE_TIMER(FGenericParticlePairMidPhase_GenerateCollision_ImplicitHierarchyImplicitHierarch);
-		Private::RecordUnseenBoundsTest(); // Excavator patch 0024: its tests run inside the union's visitor
+		Private::RecordUnseenBoundsTest(); // bounds-test memo: its tests run inside the union's visitor
 
 		const FConstGenericParticleHandle PA = ParticleA;
 		const FConstGenericParticleHandle PB = ParticleB;
@@ -1943,7 +1943,7 @@ namespace Chaos
 					// ImplicitB has an internal BVH (e.g., HeightField). We perform the bounds tests in B space
 					// NOTE: IsOverlappingBounds performs a deep bounds test, using any internal BVH present on ImplicitB
 					const FAABB3 NodeBoundsAInB = RelativeNodeBoundsA.InverseTransformedAABB(ImplicitTransformBToA);
-					Private::RecordUnseenBoundsTest(); // Excavator patch 0024: a deep test the memo does not see
+					Private::RecordUnseenBoundsTest(); // bounds-test memo: a deep test the memo does not see
 					if (!ImplicitB->IsOverlappingBounds(NodeBoundsAInB))
 					{
 						return false;
@@ -1952,7 +1952,7 @@ namespace Chaos
 				else
 				{
 					// ImplicitB is a single object. We perform the bounds tests in A space to avoid the node bounds transform
-					Private::RecordBoundsTestMargin(ImplicitBoundsBInA, RelativeNodeBoundsA); // Excavator patch 0024
+					Private::RecordBoundsTestMargin(ImplicitBoundsBInA, RelativeNodeBoundsA); // bounds-test memo
 					if (!ImplicitBoundsBInA.Intersects(RelativeNodeBoundsA))
 					{
 						return false;
@@ -2004,7 +2004,7 @@ namespace Chaos
 		BoundsTestFlags.bEnableOBBCheck1 = true;
 
 		// Do the objects bounds overlap?
-		// Excavator engine patch 0005 (bit 0): the shapes' world transforms and bounds from this update's leaf cache
+		// Generic midphase bounds cache (bit 0): the shapes' world transforms and bounds from this update's leaf cache
 		const Private::FGenericMidPhaseLeafCache::FEntry* CachedLeafA = nullptr;
 		const Private::FGenericMidPhaseLeafCache::FEntry* CachedLeafB = nullptr;
 		if (Private::FGenericMidPhaseLeafCache* LeafCache = Private::GGenericMidPhaseLeafCache)
@@ -2095,7 +2095,7 @@ namespace Chaos
 		// World-space expanded bounds check
 		if (BoundsTestFlags.bEnableAABBCheck)
 		{
-			Private::RecordBoundsTestMargin(ShapeWorldBoundsA, ShapeWorldBoundsB); // Excavator patch 0024
+			Private::RecordBoundsTestMargin(ShapeWorldBoundsA, ShapeWorldBoundsB); // bounds-test memo
 			if (!ShapeWorldBoundsA.Intersects(ShapeWorldBoundsB))
 			{
 				return false;

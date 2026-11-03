@@ -150,7 +150,7 @@ namespace Chaos
 			CHAOS_API TArray<UE::Tasks::FTask> ApplyConstraintsParallelTasks(const FReal Dt);
 
 			/**
-			 * Excavator patch 0021 (p.Chaos.Solver.PartitionManager.FusedWaves): the same solve as ApplyConstraintsParallelTasks (the
+			 * fused-wave solve (p.Chaos.Solver.PartitionManager.FusedWaves): the same solve as ApplyConstraintsParallelTasks (the
 			 * same ranges in the same wave order), run synchronously by the calling thread and helper tasks that claim the units of
 			 * each wave from atomic counters and wait for the wave to close by spinning, instead of one task-graph task per unit
 			 * chained by prerequisites. Exact.
@@ -226,7 +226,7 @@ namespace Chaos
 			int32 MaxSerialBatches;
 			TArray<TArray<UE::Tasks::FTask>> ConstraintSolvePrerequisites;
 
-			// Excavator patch 0021: the fused-wave schedule (rebuilt per solve; the arrays keep their allocation)
+			// fused-wave solve: the fused-wave schedule (rebuilt per solve; the arrays keep their allocation)
 			enum class EFusedUnitKind : uint8 { PreApplyPosition, ApplyPosition, SetImplicitVelocity, PreApplyVelocity, ApplyVelocity, ApplyCorrections, PreApplyProjection, ApplyProjection };
 			struct FFusedUnit { EFusedUnitKind Kind; int32 ContainerIndex; int32 It; int32 NumIts; int32 Begin; int32 End; };
 			struct FFusedWave { int32 FirstUnit; int32 NumUnits; };

@@ -208,7 +208,7 @@ FBxDFSample SampleHairBxDF(uint TermMask, FGBufferData GBuffer, float3 V, float4
 FBxDFSample SampleBxDF(const uint TermMask, FGBufferData GBuffer, float3 V, float4 E)
 {
 #if WEBGPU_PROFILE_SM5
-	// w177: as IntegrateBxDF (ShadingModels.ush): DXC turns this switch of returns with shared case labels into a SPIR-V switch
+	// As IntegrateBxDF (ShadingModels.ush): DXC turns this switch of returns with shared case labels into a SPIR-V switch
 	// whose cases fall through, which Tint's SPIR-V reader rejects (every FScreenProbeIntegrateCS permutation); an if chain
 	const uint ShadingModelID = GBuffer.ShadingModelID;
 	if (ShadingModelID == SHADINGMODELID_DEFAULT_LIT || ShadingModelID == SHADINGMODELID_SINGLELAYERWATER
@@ -247,7 +247,7 @@ FBxDFSample SampleBxDF(const uint TermMask, FGBufferData GBuffer, float3 V, floa
 bool SupportsSampleBxDF(uint ShadingModelID)
 {
 #if WEBGPU_PROFILE_SM5
-	// w177: the same switch-of-returns shape as SampleBxDF's, as a comparison chain
+	// The same switch-of-returns shape as SampleBxDF's, as a comparison chain
 	return ShadingModelID == SHADINGMODELID_DEFAULT_LIT || ShadingModelID == SHADINGMODELID_SINGLELAYERWATER
 		|| ShadingModelID == SHADINGMODELID_SUBSURFACE || ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE
 		|| ShadingModelID == SHADINGMODELID_PREINTEGRATED_SKIN || ShadingModelID == SHADINGMODELID_CLEAR_COAT

@@ -1929,7 +1929,7 @@ void FShaderCompilingManager::BlockOnShaderMapCompletion(const TArray<int32>& Sh
 				const int32 CompletedJobsSinceLastTick = NumPreviousPendingJobs - NumPendingJobs;
 				if (CompletedJobsSinceLastTick > 0 && IsInGameThread())
 				{
-					UE::RunResult::NoteGameThreadHeartBeat(); // UE59 AIX-4: a blocking compile that makes progress is not a hang
+					UE::RunResult::NoteGameThreadHeartBeat(); // A blocking compile that makes progress is not a hang
 				}
 				SlowTask.EnterProgressFrame(CompletedJobsSinceLastTick, FText::Format(LOCTEXT("BlockOnShaderMapCompletion", "Compiling Shaders ({0})"), NumPendingJobs));
 				NumPreviousPendingJobs = NumPendingJobs;
@@ -2080,7 +2080,7 @@ void FShaderCompilingManager::BlockOnAllShaderMapCompletion(TMap<int32, FShaderM
 				const int32 CompletedJobsSinceLastTick = NumPreviousPendingJobs - NumPendingJobs;
 				if (CompletedJobsSinceLastTick > 0 && IsInGameThread())
 				{
-					UE::RunResult::NoteGameThreadHeartBeat(); // UE59 AIX-4: a blocking compile that makes progress is not a hang
+					UE::RunResult::NoteGameThreadHeartBeat(); // A blocking compile that makes progress is not a hang
 				}
 				SlowTask.EnterProgressFrame(CompletedJobsSinceLastTick, FText::Format(LOCTEXT("BlockOnAllShaderMapCompletion", "Compiling Shaders ({0})"), NumPendingJobs));
 				NumPreviousPendingJobs = NumPendingJobs;
@@ -5042,7 +5042,7 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
 	check(!FPlatformProperties::IsServerOnly());
 	check(GGlobalShaderMap[Platform]);
 
-	// Engine patch 0008 (w78): an enumeration of the map, not a renderer request.
+	// Global shader request record: an enumeration of the map, not a renderer request.
 	UE_GLOBAL_SHADER_REQUEST_SUPPRESS_SCOPE();
 
 	UE_LOGF(LogMaterial, Verbose, "Verifying Global Shaders for %ls (%ls)", *LegacyShaderPlatformToShaderFormat(Platform).ToString(), *ShaderCompiler::GetTargetPlatformName(TargetPlatform));
@@ -5272,7 +5272,7 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 	
-	// Engine patch 0008 (w78): an enumeration of the map, not a renderer request.
+	// Global shader request record: an enumeration of the map, not a renderer request.
 	UE_GLOBAL_SHADER_REQUEST_SUPPRESS_SCOPE();
 
 	// some RHIs (OpenGL) can only create shaders on the Render thread. Queue the creation instead of doing it here.

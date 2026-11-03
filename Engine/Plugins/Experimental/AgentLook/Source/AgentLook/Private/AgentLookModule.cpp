@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE 5.9 lane harness (REN-22): the look camera driver. New code (FNAdLook's idea, written for any project; no game code).
+// The look camera driver: fixed views with settle frames and frozen time, for comparing renders across platforms.
 //
 //   Look.Run <views.json>                 (console command, in a running game)
 //   -LookActors=<name>[+<name>...] [-LookCapture=page|engine|both] [-LookSettle=<frames>] [-LookExit]   (level actors)
@@ -356,7 +356,7 @@ public:
 	virtual void StartupModule() override
 	{
 		Command = IConsoleManager::Get().RegisterConsoleCommand(TEXT("Look.Run"),
-			TEXT("Look.Run <views.json>: capture each listed view (REN-22's look driver; see AgentLookModule.cpp)."),
+			TEXT("Look.Run <views.json>: capture each listed view (see AgentLookModule.cpp)."),
 			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FAgentLookModule::Run), ECVF_Default);
 		FString Views, Actors;
 		if (FParse::Value(FCommandLine::Get(), TEXT("-LookViews="), Views))

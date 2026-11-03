@@ -27,34 +27,34 @@ namespace Chaos
 		int32 Chaos_SolverPartitionManager_MinConstraintsForColoring = 1000;
 		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerMinConstraintsForColoring(TEXT("p.Chaos.Solver.PartitionManager.MinConstraintsForColoring"), Chaos_SolverPartitionManager_MinConstraintsForColoring, TEXT("Minimum number of constraints per constraint type needed to activate coloring."));
 
-		// Excavator patch 0017 (w119): Partitioning 2 = spatial regions (FSpatialRegionPartitioning).
+		// spatial region partitioning: Partitioning 2 = spatial regions (FSpatialRegionPartitioning).
 		int32 Chaos_SolverPartitionManager_Regions = 6;
 		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerRegions(TEXT("p.Chaos.Solver.PartitionManager.Regions"), Chaos_SolverPartitionManager_Regions,
-			TEXT("Excavator patch 0017: the number of slab regions of p.Chaos.Solver.PartitionManager.Partitioning 2 (2..16; the solve order, so the trajectory, depends on it)."));
+			TEXT("The number of slab regions of p.Chaos.Solver.PartitionManager.Partitioning 2 (2..16; the solve order, so the trajectory, depends on it)."));
 
 		int32 Chaos_SolverPartitionManager_RegionsMinConstraints = 512;
 		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerRegionsMinConstraints(TEXT("p.Chaos.Solver.PartitionManager.RegionsMinConstraints"), Chaos_SolverPartitionManager_RegionsMinConstraints,
-			TEXT("Excavator patch 0017: a container with fewer constraints is not partitioned (the 5.8.3 serial solve)."));
+			TEXT("A container with fewer constraints is not partitioned (the 5.8.3 serial solve)."));
 
-		// Excavator patch 0021 (w119): the fused-wave solve of a group that solves in parallel.
+		// The fused-wave solve of a group that solves in parallel.
 		int32 Chaos_SolverPartitionManager_FusedWaves = 0;
 		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerFusedWaves(TEXT("p.Chaos.Solver.PartitionManager.FusedWaves"), Chaos_SolverPartitionManager_FusedWaves,
-			TEXT("Excavator patch 0021: 1 = a group that solves in parallel runs its solve waves synchronously with helper tasks that claim units and spin between waves (the same ranges in the same order: exact); 0 = one task per unit chained by prerequisites (default)."));
+			TEXT("1 = a group that solves in parallel runs its solve waves synchronously with helper tasks that claim units and spin between waves (the same ranges in the same order: exact); 0 = one task per unit chained by prerequisites (default)."));
 
 		int32 Chaos_SolverPartitionManager_FusedWaveHelpers = 0;
 		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerFusedWaveHelpers(TEXT("p.Chaos.Solver.PartitionManager.FusedWaveHelpers"), Chaos_SolverPartitionManager_FusedWaveHelpers,
-			TEXT("Excavator patch 0021: helper tasks beside the calling thread (0 = the largest wave's units minus one, at most the workers minus one)."));
+			TEXT("Helper tasks beside the calling thread (0 = the largest wave's units minus one, at most the workers minus one)."));
 
 		int32 Chaos_SolverPartitionManager_FusedWaveSpinYields = 4096;
 		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerFusedWaveSpinYields(TEXT("p.Chaos.Solver.PartitionManager.FusedWaveSpinYields"), Chaos_SolverPartitionManager_FusedWaveSpinYields,
-			TEXT("Excavator patch 0021: a waiting participant spins this many times (a pause) before it yields its time slice between checks."));
+			TEXT("A waiting participant spins this many times (a pause) before it yields its time slice between checks."));
 
 		int32 Chaos_SolverPartitionManager_RegionsLog = 0;
 		FAutoConsoleVariableRef CVarChaosSolverPartitionManagerRegionsLog(TEXT("p.Chaos.Solver.PartitionManager.RegionsLog"), Chaos_SolverPartitionManager_RegionsLog,
-			TEXT("Excavator patch 0017 (diagnostic): log every Nth partitioned container (constraints, bodies, per-region and boundary counts); 0 = off."));
+			TEXT("Diagnostic: log every Nth partitioned container (constraints, bodies, per-region and boundary counts); 0 = off."));
 
-		extern int32 ChaosSolverParallelPrepare;    // Excavator patch 0073, defined in PBDCollisionContainerSolver.cpp
-		extern int32 ChaosSolverParallelPrepareMin; // Excavator patch 0073
+		extern int32 ChaosSolverParallelPrepare;    // parallel prepare, defined in PBDCollisionContainerSolver.cpp
+		extern int32 ChaosSolverParallelPrepareMin; // parallel prepare
 	}
 
 	namespace Private
@@ -280,7 +280,7 @@ namespace Chaos
 		{
 		}
 
-		// Excavator patch 0073 (p.Chaos.Solver.ParallelPrepare): BodyOrder sorted by (BodyKey, BodyUniqueIdx), the comparison of
+		// parallel prepare (p.Chaos.Solver.ParallelPrepare): BodyOrder sorted by (BodyKey, BodyUniqueIdx), the comparison of
 		// PreparePartitions' Before. The UniqueIdx are distinct, so without NaN keys that comparison is a strict total order and has
 		// exactly one sorted arrangement: sorting runs in parallel and merging them gives the order Algo::Sort gives. A NaN key (no
 		// such order) or a small body count returns false, and the caller sorts serially as before.
@@ -290,7 +290,7 @@ namespace Chaos
 			{
 				return false;
 			}
-			TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_Regions_SortBodiesParallel);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Regions_SortBodiesParallel);
 			BodySortItems.SetNumUninitialized(NumBodies, EAllowShrinking::No);
 			for (int32 Body = 0; Body < NumBodies; ++Body)
 			{
@@ -379,7 +379,7 @@ namespace Chaos
 			SlotUniqueIdx.SetNumUninitialized(2 * NumConstraints);
 			SlotX.SetNumUninitialized(2 * NumConstraints);
 			{
-				// Excavator patch 0020: the particle reads in parallel chunks, each slot into its own entries
+				// parallel particle reads: the particle reads in parallel chunks, each slot into its own entries
 				constexpr int32 ReadChunk = 512;
 				const int32 NumSlots = 2 * NumConstraints;
 				PhysicsParallelFor(FMath::DivideAndRoundUp(NumSlots, ReadChunk), [this, NumSlots](const int32 Chunk)
@@ -472,7 +472,7 @@ namespace Chaos
 			BodyOrder.SetNumUninitialized(NumBodies);
 			if (!SortBodiesParallel(NumBodies))
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_Regions_SortBodies);
+				TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Regions_SortBodies);
 				for (int32 Body = 0; Body < NumBodies; ++Body)
 				{
 					BodyOrder[Body] = Body;
@@ -493,9 +493,9 @@ namespace Chaos
 			Counts.SetNumZeroed(NumPartitions);
 			if ((CVars::ChaosSolverParallelPrepare > 0) && (NumConstraints >= FMath::Max(1, CVars::ChaosSolverParallelPrepareMin)))
 			{
-				// Excavator patch 0073: the same partition per constraint, in parallel chunks; the counts are integer sums of the
+				// parallel prepare: the same partition per constraint, in parallel chunks; the counts are integer sums of the
 				// chunks' counts (exact in any order)
-				TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_Regions_AssignParallel);
+				TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Regions_AssignParallel);
 				constexpr int32 AssignChunk = 1024;
 				const int32 NumChunks = FMath::DivideAndRoundUp(NumConstraints, AssignChunk);
 				ChunkCounts.SetNumUninitialized(NumChunks * NumPartitions, EAllowShrinking::No);
@@ -528,7 +528,7 @@ namespace Chaos
 			}
 			else
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_Regions_Assign);
+				TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Regions_Assign);
 				for (int32 ConstraintIndex = 0; ConstraintIndex < NumConstraints; ++ConstraintIndex)
 				{
 					const int32 B0 = SlotBody[2 * ConstraintIndex];

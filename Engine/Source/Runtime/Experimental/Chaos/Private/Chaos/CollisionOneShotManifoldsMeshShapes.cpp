@@ -45,7 +45,7 @@ namespace Chaos
 	extern bool bChaos_Collision_ConvexTriMeshSortByPhi;
 	extern bool bChaos_Collision_ConvexTriMeshSortByDistance;
 
-	// Excavator 0077: each convex-mesh and quadratic-mesh manifold built a new FMeshContactGenerator, whose three hash maps and
+	// Mesh contact generator reuse: each convex-mesh and quadratic-mesh manifold built a new FMeshContactGenerator, whose three hash maps and
 	// three arrays allocate on every construction (worker threads then wait in the allocator). With this on, each thread keeps
 	// one generator for each of up to four settings values. Taking one restores the only setting a use changes (bFixNormals,
 	// SetFixNormalsEnabled) and clears it (BeginCollect(0): the arrays and hash maps emptied, their memory kept; each generation
@@ -53,7 +53,7 @@ namespace Chaos
 	// use on the same thread gets a new one. 0 = a new generator per manifold (the engine code).
 	int32 Chaos_Collision_ReuseMeshContactGenerator = 0;
 	FAutoConsoleVariableRef CVarChaos_Collision_ReuseMeshContactGenerator(TEXT("p.Chaos.Collision.ReuseMeshContactGenerator"), Chaos_Collision_ReuseMeshContactGenerator,
-		TEXT("Excavator 0077: 1 = reuse one mesh contact generator per thread (same contacts, no per-manifold allocation); 0 = a new generator per manifold (engine default)."));
+		TEXT("Mesh contact generator reuse: 1 = reuse one mesh contact generator per thread (same contacts, no per-manifold allocation); 0 = a new generator per manifold (engine default)."));
 
 	namespace CVars
 	{

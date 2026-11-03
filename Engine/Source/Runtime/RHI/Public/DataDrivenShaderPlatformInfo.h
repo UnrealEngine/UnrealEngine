@@ -1086,7 +1086,7 @@ inline bool RHISupportsSeparateMSAAAndResolveTextures(const FStaticShaderPlatfor
 }
 
 /**
- * UE59 REN-3: the Wasm platform extension's WebGPU shader platforms, by DDPI name (their static slots, 41 and 42, are
+ * The Wasm platform extension's WebGPU shader platforms, by DDPI name (their static slots, 41 and 42, are
  * defined by the extension, so engine code cannot name them). False on every other platform.
  */
 inline bool IsWebGPUSM5ShaderPlatform(const FStaticShaderPlatform Platform)
@@ -1110,7 +1110,7 @@ inline bool RHISupportsGeometryShaders(const FStaticShaderPlatform Platform)
 		&& !IsVulkanMobilePlatform(Platform)
 		&& !IsVulkanMobileSM5Platform(Platform)
 		&& !(FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Platform) && FDataDrivenShaderPlatformInfo::GetIsSPIRV(Platform))
-		&& !IsWebGPUShaderPlatform(Platform);   // UE59 REN-4: WebGPU has no geometry shaders
+		&& !IsWebGPUShaderPlatform(Platform);   // WebGPU has no geometry shaders
 }
 
 inline bool RHIHasTiledGPU(const FStaticShaderPlatform Platform)
@@ -1169,7 +1169,7 @@ inline bool RHISupportsMSAA(const FStaticShaderPlatform Platform)
 
 inline bool RHISupportsBufferLoadTypeConversion(const FStaticShaderPlatform Platform)
 {
-	// w177 draft: WebGPU has no typed buffers, so SP_WEBGPU_SM5 reads a 16-bit typed view as 32-bit words. Without the
+	// WebGPU has no typed buffers, so SP_WEBGPU_SM5 reads a 16-bit typed view as 32-bit words. Without the
 	// conversion the light grid and the DF shadow tiles use 32-bit elements. (The mobile tier is unchanged: it is mobile, and
 	// has no distance fields.)
 	return !IsMetalPlatform(Platform) && !IsOpenGLPlatform(Platform) && !IsWebGPUSM5ShaderPlatform(Platform);

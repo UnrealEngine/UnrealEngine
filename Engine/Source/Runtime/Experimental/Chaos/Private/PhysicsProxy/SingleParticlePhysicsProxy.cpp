@@ -208,7 +208,7 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 		if(bUpdateCollisionData && !ForceNoCollisionIntoSQ)
 		{
 			//Some shapes were not dirty and may have collision - so have to iterate them all. TODO: find a better way to handle this case
-			// UE59 GAP-10 (Excavator 0003, w53): FDirtySet::AddShape pads ShapeDataIndices with an entry for every shape index up to the highest
+			// FDirtySet::AddShape pads ShapeDataIndices with an entry for every shape index up to the highest
 			// dirty one, so the count equals the shape count whenever the last shape is dirty, although only the dirty shapes were visited
 			// above. A push that disables only the last shape (or shapes including it) then cleared HasCollision and removed a particle
 			// with colliding shapes from the acceleration structure (no broadphase pairs until its next shape change). Visit every shape

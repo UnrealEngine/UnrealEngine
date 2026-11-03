@@ -54,7 +54,7 @@ namespace Chaos
 		{
 			SolverBodies.Reset();
 			Particles.Reset(MaxBodies);
-			// Excavator patch 0013 (p.Chaos.Solver.FastBodyBinding): forget the direct-table bindings of the last tick (only the
+			// fast body binding (p.Chaos.Solver.FastBodyBinding): forget the direct-table bindings of the last tick (only the
 			// slots that were set, so the table itself is never cleared or reallocated).
 			for (const int32 BoundIdx : BoundUniqueIdx)
 			{
@@ -100,10 +100,10 @@ namespace Chaos
 		// (or as close as we can get, given most constraints access 2 bodies so there is no perfect order)
 		// NOTE: This does not populate the solver body with any data from the particle - we must also call
 		// GatherInput for that to happen (GatherInput is highly parallizable but FindOrAdd is not)
-		// UE 5.9 (GAP-14): exported, so a project's constraint container can bind its own solver bodies
+		// Exported, so a project's constraint container can bind its own solver bodies
 		CHAOS_API FSolverBody* FindOrAdd(FGenericParticleHandle InParticle);
 
-		// Excavator patch 0018 (p.Chaos.Solver.ParallelBodyBindingMin): FindOrAdd of every particle in order, with the same results
+		// parallel body binding (p.Chaos.Solver.ParallelBodyBindingMin): FindOrAdd of every particle in order, with the same results
 		// and the same solver body order as calling FindOrAdd on each in turn; the particle reads (solver body cookie, dynamic and
 		// awake, UniqueIdx) run in parallel first, so the serial pass touches only flat arrays and direct tables.
 		// Requires p.Chaos.Solver.FastBodyBinding (the non-dynamic table).
@@ -156,14 +156,14 @@ namespace Chaos
 		// dynamic bodies can only be in one island whereas non-dynamics may be const-referenced in many.
 		TMap<FGenericParticleHandle, int32> ParticleToIndexMap;
 
-		// Excavator patch 0013 (p.Chaos.Solver.FastBodyBinding): the same lookup as ParticleToIndexMap for non-dynamic (and sleeping)
+		// fast body binding (p.Chaos.Solver.FastBodyBinding): the same lookup as ParticleToIndexMap for non-dynamic (and sleeping)
 		// particles, as a direct table indexed by the particle's UniqueIdx (INDEX_NONE = not in this container this tick), and the
 		// slots set this tick, cleared in Reset. Per container, so a kinematic shared by several island groups has one slot per
 		// group, as it had one map entry per group.
 		TArray<int32> UniqueIdxToIndex;
 		TArray<int32> BoundUniqueIdx;
 
-		// Excavator patch 0018: FindOrAddBatch's per-particle reads, and its direct table of the dynamic particles added in one batch
+		// parallel body binding: FindOrAddBatch's per-particle reads, and its direct table of the dynamic particles added in one batch
 		// (cleared at the end of each batch).
 		TArray<int32> BatchCookie;
 		TArray<int32> BatchUniqueIdx;

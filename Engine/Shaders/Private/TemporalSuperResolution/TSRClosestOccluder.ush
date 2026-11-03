@@ -103,7 +103,7 @@ float GetMaxEncodableHoleFillingPixelLength()
 #endif
 
 #if TSR_PREV_ATOMICS_IN_BUFFER
-// w177 draft (the WebGPU desktop tier): WebGPU has no texture atomics, so the closest occluders scatter into a storage buffer
+// WebGPU has no texture atomics, so the closest occluders scatter into a storage buffer
 // of 8x8 pixel tiles over the input extent, one tile grid per slice. A buffer has no dropped out-of-bounds accesses, so a pixel
 // outside the extent (the x = ~0 the scatter uses to skip a sample) is skipped here, and reads as 0 as the texture's would.
 uint PrevAtomicBufferIndex(uint2 PixelPos, uint Slice)

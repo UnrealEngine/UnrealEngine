@@ -172,7 +172,7 @@ namespace Chaos
 			}
 			else if (CVars::Chaos_SolverPartitionManager_Partitioning == 2 && SupportsPartitioning())
 			{
-				// Excavator patch 0017: spatial region partitioning
+				// spatial region partitioning
 				if (!SolverPartitionManager.IsValid() || SolverPartitionManager->GetType(Private::FSolverPartitionManager::FPasskey()) != Private::ESolverPartitionManagerType::SpatialRegions)
 				{
 					SolverPartitionManager = TUniquePtr<Private::FSpatialRegionPartitioning>(new Private::FSpatialRegionPartitioning(*this, Private::FSolverPartitionManager::FPasskey()));
@@ -203,7 +203,7 @@ namespace Chaos
 		TUniquePtr<Private::FSolverPartitionManager> SolverPartitionManager;
 
 		friend class Private::FGreedyConstraintColoring;
-		friend class Private::FSpatialRegionPartitioning; // Excavator patch 0017
+		friend class Private::FSpatialRegionPartitioning; // spatial region partitioning
 	};
 	
 	/**

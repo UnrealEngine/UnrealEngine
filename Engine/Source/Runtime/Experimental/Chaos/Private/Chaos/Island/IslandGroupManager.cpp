@@ -28,7 +28,7 @@ namespace Chaos
 
 	namespace CVars
 	{
-		extern int32 Chaos_SolverPartitionManager_FusedWaves; // Excavator patch 0021, defined in SolverPartitionManager.cpp
+		extern int32 Chaos_SolverPartitionManager_FusedWaves; // fused-wave solve, defined in SolverPartitionManager.cpp
 
 		// Different parallelism modes:
 		//   0: Single-Threaded
@@ -318,8 +318,8 @@ namespace Chaos
 
 			if (IslandGroup->SolveInParallel() && (CVars::Chaos_SolverPartitionManager_FusedWaves > 0))
 			{
-				// Excavator patch 0021: the fused-wave solve (synchronous: nothing is pending when it returns)
-				TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_FusedSolve);
+				// The fused-wave solve (synchronous: nothing is pending when it returns)
+				TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_FusedSolve);
 				IslandGroup->ApplyConstraintsFusedWaves(Dt);
 			}
 			else if (IslandGroup->SolveInParallel())
@@ -340,7 +340,7 @@ namespace Chaos
 
 			if (IslandGroup->SolveInParallel() && (CVars::Chaos_SolverPartitionManager_FusedWaves > 0))
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_FusedSolve); // Excavator patch 0021
+				TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_FusedSolve); // fused-wave solve
 				IslandGroup->ApplyConstraintsFusedWaves(Dt);
 			}
 			else if (IslandGroup->SolveInParallel())

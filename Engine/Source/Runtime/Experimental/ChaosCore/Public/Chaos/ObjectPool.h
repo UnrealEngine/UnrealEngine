@@ -223,7 +223,7 @@ namespace Chaos
 		}
 
 		/**
-		 * Excavator engine patch 0006: make sure at least NumFreeItems items are free, adding blocks as needed, and write one
+		 * Warm constraint pools: make sure at least NumFreeItems items are free, adding blocks as needed, and write one
 		 * byte per page of every added block so that the first allocations from it do not take its page faults. Existing
 		 * blocks, their free lists and the live items are unchanged; an added block is an ordinary empty block.
 		 * @param NumFreeItems - the number of free items to have after the call

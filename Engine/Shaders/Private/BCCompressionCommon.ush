@@ -946,8 +946,7 @@ uint4 BC3YCoCgCompressBlock(in float3 BlockRGB[16], uint Quality)
 }
 
 // ------------------------------------------------------------------------------------------------------------------------
-// UE 5.9 (GAP-23, Excavator engine patch 0050, w139): fixes to the encoders that the realtime BCn encoders above (UE6/FN
-// CLs 58966497 and 59315362) leave as 5.8 had them, chosen per shader by the bit mask BC_COMPRESSION_FIXES. Undefined or 0
+// Fixes to the encoders that the realtime BCn encoders above (taken from UE6) leave as 5.8 had them, chosen per shader by the bit mask BC_COMPRESSION_FIXES. Undefined or 0
 // compiles the encoders unchanged. A project sets it for the global shaders that want it with [GlobalShaderDefines] in its
 // Engine.ini (per shader type, so only those shaders recompile):
 //   [GlobalShaderDefines]
@@ -962,8 +961,8 @@ uint4 BC3YCoCgCompressBlock(in float3 BlockRGB[16], uint Quality)
 //   64  BC7 quality: two more least-squares refits, then the four p-bit pairs, keeping the lowest error
 //   128 BC4, BC5 and BC3 alpha quality, in place of BC4CompressBlock: saturated input, endpoints refined by an exact search,
 //       and the 6-value mode (explicit 0 and 1) tried too, keeping the lower error
-// Bits 2, 4, 8 and 32 of Excavator's patch selected UE6's BC1, sRGB, YCoCg and BC4 encoders; those are this file's default
-// now, so the bits do nothing (Excavator's 49 = 1 | 16 | 32 keeps working). Bits 64 and 128 cost several times as much as the default encoders.
+// Bits 2, 4, 8 and 32 are reserved: they once selected UE6's BC1, sRGB, YCoCg and BC4 encoders, which are this file's
+// default now, so they do nothing (49 = 1 | 16 | 32 keeps working). Bits 64 and 128 cost several times as much as the default encoders.
 // ------------------------------------------------------------------------------------------------------------------------
 
 #ifndef BC_COMPRESSION_FIXES
@@ -1208,7 +1207,7 @@ uint2 CompressBC1Block_SRGB( in float3 Block[16] )
 uint2 CompressBC4Block( in float Block[16] )
 {
 #if (BC_COMPRESSION_FIXES & 128)
-	// a value above 1.0 wrapped into the neighbouring field (patch 0050)
+	// a value above 1.0 wrapped into the neighbouring field (BC_COMPRESSION_FIXES bit 16)
 	for (uint FixIndex = 0; FixIndex < 16; ++FixIndex)
 	{
 		Block[FixIndex] = saturate(Block[FixIndex]);
@@ -1263,7 +1262,7 @@ uint4 CompressBC6HBlock(in float3 BlockRGB[16])
 {
 #if (BC_COMPRESSION_FIXES & 16)
 	// mode 11 is unsigned: a negative value sets f32tof16's sign bit and one past the half range gives 0x7C00, either of
-	// which spilled into the next 10-bit endpoint field; NaN becomes 0 (patch 0050)
+	// which spilled into the next 10-bit endpoint field; NaN becomes 0 (BC_COMPRESSION_FIXES bit 16)
 	for (uint FixIndex = 0; FixIndex < 16; ++FixIndex)
 	{
 		const float3 C = BlockRGB[FixIndex];
@@ -1346,7 +1345,7 @@ uint4 CompressBC6HBlock(in float3 BlockRGB[16])
 
 #if (BC_COMPRESSION_FIXES & (1 | 64))
 
-// ---- BC7 mode 6 (bits 1 and 64; patch 0050, see the top of the file)
+// ---- BC7 mode 6 (bits 1 and 64 of BC_COMPRESSION_FIXES, see the top of the file)
 
 // The 7-bit endpoint and its shared p-bit that best rebuild X * 255 (mode 6 stores 7 bits per channel plus one p-bit per
 // endpoint: 8-bit precision). Without bAlpha the alpha channel takes no part in the p-bit's choice and its 7 bits are 127,

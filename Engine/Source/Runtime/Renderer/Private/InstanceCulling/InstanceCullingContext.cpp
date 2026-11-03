@@ -116,9 +116,8 @@ static_assert(UE_ARRAY_COUNT(BatchProcessingModeStr) == uint32(EBatchProcessingM
 DECLARE_GPU_STAT(BuildRenderingCommandsDeferred);
 DECLARE_GPU_STAT(BuildRenderingCommands);
 
-// w177 draft: the WebGPU desktop tier. Its compaction permutations bind 17-18 storage buffers in one stage, over WebGPU's 16
-// (Docs/Validation/web-desktop-w177/sweep.md), so instance order preservation is off there, as on mobile. UE 5.9 REN-7: the
-// shared helper in DataDrivenShaderPlatformInfo.h
+// The WebGPU desktop tier. Its compaction permutations bind 17-18 storage buffers in one stage, over WebGPU's 16,
+// so instance order preservation is off there, as on mobile. The shared helper in DataDrivenShaderPlatformInfo.h
 static bool IsWebGPUSM5Platform(EShaderPlatform ShaderPlatform)
 {
 	return IsWebGPUSM5ShaderPlatform(ShaderPlatform);

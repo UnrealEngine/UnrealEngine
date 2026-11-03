@@ -12,7 +12,7 @@ namespace Chaos
 		int32 NumWorkerCollisionFactor = 2;
 		FAutoConsoleVariableRef CVarNumWorkerCollisionFactor(TEXT("p.Chaos.NumWorkerCollisionFactor"), NumWorkerCollisionFactor, TEXT("Set the number of tasks created for collision detection per worker."));
 
-		// Excavator engine patch 0012 (the w119 physics climb): the narrow phase's straggler is one particle with many expensive
+		// midphase balance: the narrow phase's straggler is one particle with many expensive
 		// midphases (a many-shape body against 160-box tiles: 130-190 Generic midphases), all in the context that owns the
 		// particle, so one collision task runs 3-7 ms while the others finish in a fraction of that. With this on, each
 		// assignment task moves its midphases whose estimated cost is at least ChaosMidPhaseBalanceHeavyCost to a side list, and
@@ -23,31 +23,31 @@ namespace Chaos
 		// otherwise only the order in which new constraints are gathered changes. 0 = off (the 5.8.3 behaviour).
 		int32 ChaosMidPhaseBalance = 0;
 		FAutoConsoleVariableRef CVarChaosMidPhaseBalance(TEXT("p.Chaos.BroadPhase.MidPhaseBalance"), ChaosMidPhaseBalance,
-			TEXT("Excavator patch 0012: 1 = deal the expensive midphases (estimated cost >= p.Chaos.BroadPhase.MidPhaseBalanceHeavyCost) to the least loaded collision contexts before the narrow phase; 0 = off."));
+			TEXT("1 = deal the expensive midphases (estimated cost >= p.Chaos.BroadPhase.MidPhaseBalanceHeavyCost) to the least loaded collision contexts before the narrow phase; 0 = off."));
 		int32 ChaosMidPhaseBalanceHeavyCost = 16;
 		FAutoConsoleVariableRef CVarChaosMidPhaseBalanceHeavyCost(TEXT("p.Chaos.BroadPhase.MidPhaseBalanceHeavyCost"), ChaosMidPhaseBalanceHeavyCost,
-			TEXT("Excavator patch 0012: the estimated cost at and above which a midphase is balanced (1 + 2 x its active constraints, + p.Chaos.BroadPhase.MidPhaseBalanceGenericCost for a Generic midphase)."));
-		// Excavator engine patch 0015 (w119): without determinism the new constraints of the collision contexts are merged by a binary
+			TEXT("The estimated cost at and above which a midphase is balanced (1 + 2 x its active constraints, + p.Chaos.BroadPhase.MidPhaseBalanceGenericCost for a Generic midphase)."));
+		// serial constraint merge: without determinism the new constraints of the collision contexts are merged by a binary
 		// tree of tasks that only append pointer arrays (log2(contexts) dependent task waves of dispatch latency); 1 = append them
 		// serially after one wait, in the same order (exact). 0 = the 5.8.3 tree.
 		int32 ChaosSerialConstraintMerge = 0;
 		FAutoConsoleVariableRef CVarChaosSerialConstraintMerge(TEXT("p.Chaos.BroadPhase.SerialConstraintMerge"), ChaosSerialConstraintMerge,
-			TEXT("Excavator patch 0015: 1 = merge the collision contexts' new constraints serially after one wait (same order, exact); 0 = the task tree (default)."));
+			TEXT("1 = merge the collision contexts' new constraints serially after one wait (same order, exact); 0 = the task tree (default)."));
 		int32 ChaosMidPhaseBalanceGenericCost = 16;
 		FAutoConsoleVariableRef CVarChaosMidPhaseBalanceGenericCost(TEXT("p.Chaos.BroadPhase.MidPhaseBalanceGenericCost"), ChaosMidPhaseBalanceGenericCost,
-			TEXT("Excavator patch 0012: the estimated cost added for a Generic midphase (BVH, union or mesh shapes)."));
+			TEXT("The estimated cost added for a Generic midphase (BVH, union or mesh shapes)."));
 
-		// Excavator engine patch 0007 (diagnostic; the w56 plan's census E2): a collision-detection task (one broad-phase context's
+		// slow collision task census: a collision-detection task (one broad-phase context's
 		// midphases and narrow phase) that takes at least this many milliseconds logs a census line: its midphase count, its
 		// longest midphase (type, both particles' leaf and midphase counts) and the particle with the most time over its midphases
 		// in the task. It names the narrow-phase straggler: one pair with many leaf pairs, or one particle with many pairs.
 		// 0 = off. Timing and logging only: what is simulated does not change.
 		FRealSingle ChaosMidPhaseCensusMs = 0.0f;
 		FAutoConsoleVariableRef CVarChaosMidPhaseCensusMs(TEXT("p.Chaos.Collision.MidPhaseCensusMs"), ChaosMidPhaseCensusMs,
-			TEXT("Excavator patch 0007 (diagnostic). Log a census of every collision task that takes at least this many ms (0 = off)."));
+			TEXT("Diagnostic: log a census of every collision task that takes at least this many ms (0 = off)."));
 
-		// Excavator engine patch 0072 (w144): the narrow phase runs one task per collision context, so a context with more or heavier
-		// midphases than the others is the straggler of the step. With this on, after the assignment tasks (and the 0012 deal), the
+		// ordered sub-chunks: the narrow phase runs one task per collision context, so a context with more or heavier
+		// midphases than the others is the straggler of the step. With this on, after the assignment tasks (and the midphase balance deal), the
 		// midphases of every context are cut into ordered sub-chunks (runs of one context's midphases, cut by estimated cost); the
 		// calling thread and helper tasks claim them through an atomic counter, the costliest first. Each sub-chunk's new constraints
 		// are recorded as a range of the list of the allocator that ran it and are appended to their context's list in sub-chunk
@@ -55,30 +55,30 @@ namespace Chaos
 		// the same inputs. 0 = one task per context (the 5.8.3 behaviour).
 		int32 ChaosOrderedSubChunks = 0;
 		FAutoConsoleVariableRef CVarChaosOrderedSubChunks(TEXT("p.Chaos.Collision.OrderedSubChunks"), ChaosOrderedSubChunks,
-			TEXT("Excavator patch 0072: 1 = the narrow phase runs as ordered sub-chunks of the contexts' midphases, claimed costliest first by the calling thread and helper tasks, each sub-chunk's new constraints appended to its context in sub-chunk order (the same lists and gather as 0: exact); 0 = one task per context (default)."));
+			TEXT("1 = the narrow phase runs as ordered sub-chunks of the contexts' midphases, claimed costliest first by the calling thread and helper tasks, each sub-chunk's new constraints appended to its context in sub-chunk order (the same lists and gather as 0: exact); 0 = one task per context (default)."));
 		int32 ChaosOrderedSubChunksPerThread = 4;
 		FAutoConsoleVariableRef CVarChaosOrderedSubChunksPerThread(TEXT("p.Chaos.Collision.OrderedSubChunks.PerThread"), ChaosOrderedSubChunksPerThread,
-			TEXT("Excavator patch 0072: the target number of sub-chunks per participating thread (the cut cost is the total estimated cost over threads x this). Scheduling only."));
+			TEXT("The target number of sub-chunks per participating thread (the cut cost is the total estimated cost over threads x this). Scheduling only."));
 		int32 ChaosOrderedSubChunksHelpers = 0;
 		FAutoConsoleVariableRef CVarChaosOrderedSubChunksHelpers(TEXT("p.Chaos.Collision.OrderedSubChunks.Helpers"), ChaosOrderedSubChunksHelpers,
-			TEXT("Excavator patch 0072: helper tasks beside the calling thread (0 = the task workers; at most the collision contexts minus one). Scheduling only."));
+			TEXT("Helper tasks beside the calling thread (0 = the task workers; at most the collision contexts minus one). Scheduling only."));
 		int32 ChaosOrderedSubChunksMeshCost = 64;
 		FAutoConsoleVariableRef CVarChaosOrderedSubChunksMeshCost(TEXT("p.Chaos.Collision.OrderedSubChunks.MeshCost"), ChaosOrderedSubChunksMeshCost,
-			TEXT("Excavator patch 0072: the estimated cost added for a midphase with a height field or triangle mesh particle (claim order and cuts only; the 0012 estimate is unchanged)."));
+			TEXT("The estimated cost added for a midphase with a height field or triangle mesh particle (claim order and cuts only; the midphase balance estimate is unchanged)."));
 	}
 
 	namespace
 	{
-		// Excavator patch 0012: a deterministic estimate of a midphase's narrow-phase work.
+		// midphase balance: a deterministic estimate of a midphase's narrow-phase work.
 		int32 EstimateMidPhaseCost(const FParticlePairMidPhase* MidPhase)
 		{
 			const int32 TypeCost = (MidPhase->GetMidPhaseType() == EParticlePairMidPhaseType::Generic) ? CVars::ChaosMidPhaseBalanceGenericCost : 0;
 			return 1 + 2 * FMath::Max(0, MidPhase->GetNumActiveConstraints()) + TypeCost;
 		}
 
-		// Excavator patch 0072: the sub-chunk estimate (scheduling only): the 0012 estimate, plus p.Chaos.Collision.OrderedSubChunks.MeshCost
+		// ordered sub-chunks: the sub-chunk estimate (scheduling only): the midphase balance estimate, plus p.Chaos.Collision.OrderedSubChunks.MeshCost
 		// when either particle is a height field or a triangle mesh (a convex against the soil field is one ShapePair midphase that
-		// the 0012 estimate rates as cheap).
+		// the midphase balance estimate rates as cheap).
 		bool IsMeshParticle(const FGeometryParticleHandle* Particle)
 		{
 			if (Particle == nullptr)
@@ -135,7 +135,7 @@ namespace Chaos
 			return (Particle != nullptr) ? const_cast<FGeometryParticleHandle*>(Particle)->ParticleCollisions().Num() : 0;
 		}
 
-		// One census line for a slow collision task (Excavator patch 0007)
+		// One census line for a slow collision task
 		static void LogMidPhaseCensus(const TArrayView<FParticlePairMidPhase* const> MidPhases, const TArrayView<const uint64> Cycles, const double TaskMs)
 		{
 			const int32 Num = MidPhases.Num();
@@ -248,7 +248,7 @@ namespace Chaos
 			check(!bSingleWorkerPhysics || NumActiveBroadphaseContexts <= 1);
 			// If bSingleWorkerPhysics is true, PendingTasks should be empty
 			check(!bSingleWorkerPhysics || PendingTasks.IsEmpty());
-			// UE 5.9 (GAP-12, R5): one read of the switch for this step's AssignMidPhases and ProduceCollisions
+			// One read of the switch for this step's AssignMidPhases and ProduceCollisions
 			bMidPhaseBalanceThisStep = CVars::ChaosMidPhaseBalance > 0;
 			if (bSingleWorkerPhysics)
 			{
@@ -290,9 +290,9 @@ namespace Chaos
 		const int32 NumContextTask = PendingTasks.Num();
 		if (!bSingleWorkerPhysics && bMidPhaseBalanceThisStep)
 		{
-			// Excavator patch 0012: every assignment task must be done before its midphases can move. With a single context task the
+			// midphase balance: every assignment task must be done before its midphases can move. With a single context task the
 			// deal still runs (it hands every set-aside midphase back to context 0): AssignMidPhases set them aside whenever the
-			// switch is on, so skipping the deal there dropped the expensive midphases' contacts (w119 machine grip, 2026-10-16).
+			// switch is on, so skipping the deal there dropped the expensive midphases' contacts.
 			UE::Tasks::Wait(BroadToNarrowTasks);
 			BalanceHeavyMidPhases(NumContextTask);
 		}
@@ -300,7 +300,7 @@ namespace Chaos
 		ContextsWithConstraints.Reset();
 		if (UseOrderedSubChunks() && (NumContextTask > 0))
 		{
-			// Excavator patch 0072: every assignment task must be done before its midphases are cut into sub-chunks
+			// ordered sub-chunks: every assignment task must be done before its midphases are cut into sub-chunks
 			UE::Tasks::Wait(BroadToNarrowTasks);
 			ProduceCollisionsOrderedSubChunks(Dt, NumContextTask);
 			return;
@@ -365,7 +365,7 @@ namespace Chaos
 							// Copy the elements from the end or Src to end of Dst (we will resize SrcMidPhases at the end)
 							SrcNum -= NumToMove;
 							DstMidPhases.Append(&SrcMidPhases[SrcNum], NumToMove);
-							// Excavator patch 0072: move the sub-chunk estimates with their midphases
+							// ordered sub-chunks: move the sub-chunk estimates with their midphases
 							TArray<int32>& SrcCosts = BroadphaseContexts[SrcContextIndex].MidPhaseCosts;
 							TArray<int32>& DstCosts = BroadphaseContexts[DstContextIndex].MidPhaseCosts;
 							if ((SrcCosts.Num() == SrcMidPhases.Num()) && (DstCosts.Num() + NumToMove == DstMidPhases.Num()))
@@ -383,7 +383,7 @@ namespace Chaos
 					check(SrcNum == NumMidPhasesPerContext);
 					if (BroadphaseContexts[SrcContextIndex].MidPhaseCosts.Num() == SrcMidPhases.Num())
 					{
-						BroadphaseContexts[SrcContextIndex].MidPhaseCosts.SetNum(SrcNum); // Excavator patch 0072
+						BroadphaseContexts[SrcContextIndex].MidPhaseCosts.SetNum(SrcNum); // ordered sub-chunks
 					}
 					SrcMidPhases.SetNum(SrcNum);
 				}
@@ -434,10 +434,10 @@ namespace Chaos
 
 		BroadphaseContext.MidPhases.SetNum(MidPhaseIndex);
 
-		// Excavator patch 0012: set the expensive midphases aside for BalanceHeavyMidPhases, and total the rest's estimated cost.
+		// midphase balance: set the expensive midphases aside for BalanceHeavyMidPhases, and total the rest's estimated cost.
 		BroadphaseContext.HeavyMidPhases.Reset();
 		BroadphaseContext.MidPhaseCost = 0;
-		// Excavator patch 0072: the sub-chunk estimate of every midphase kept in MidPhases (same index)
+		// ordered sub-chunks: the sub-chunk estimate of every midphase kept in MidPhases (same index)
 		const bool bSubChunkCosts = UseOrderedSubChunks();
 		BroadphaseContext.MidPhaseCosts.Reset();
 		if (!bSingleWorkerPhysics && bMidPhaseBalanceThisStep)
@@ -482,7 +482,7 @@ namespace Chaos
 		}
 	}
 
-	// Excavator patch 0012: deal the expensive midphases, longest first, to the context with the least estimated work. The order is
+	// midphase balance: deal the expensive midphases, longest first, to the context with the least estimated work. The order is
 	// deterministic: heavies are collected in context order, sorted stably by cost, and ties go to the lowest context index.
 	void FSpatialAccelerationBroadPhase::BalanceHeavyMidPhases(const int32 NumContexts)
 	{
@@ -519,7 +519,7 @@ namespace Chaos
 			}
 			BroadphaseContexts[Best].MidPhases.Add(Heavy.MidPhase);
 			BroadphaseContexts[Best].MidPhaseCost += Heavy.Cost;
-			// Excavator patch 0072: keep the sub-chunk estimates aligned with MidPhases
+			// ordered sub-chunks: keep the sub-chunk estimates aligned with MidPhases
 			if (UseOrderedSubChunks() && (BroadphaseContexts[Best].MidPhaseCosts.Num() + 1 == BroadphaseContexts[Best].MidPhases.Num()))
 			{
 				BroadphaseContexts[Best].MidPhaseCosts.Add(EstimateSubChunkCost(Heavy.MidPhase, Heavy.Cost));
@@ -540,7 +540,7 @@ namespace Chaos
 			BroadphaseContext.MidPhases[Index]->CachePrefetch();
 		}
 
-		// Excavator engine patch 0007 (diagnostic): per-midphase cycles for the census of a slow task
+		// slow collision task census (diagnostic): per-midphase cycles for the census of a slow task
 		const FRealSingle CensusMs = CVars::ChaosMidPhaseCensusMs;
 		TOptional<FMemMark> CensusMark;
 		TArray<uint64, TMemStackAllocator<>> CensusCycles;
@@ -591,7 +591,7 @@ namespace Chaos
 		PHYSICS_CSV_CUSTOM_EXPENSIVE(PhysicsCounters, NumFromBroadphase, NumPotentials, ECsvCustomStatOp::Accumulate);
 	}
 
-	// Excavator patch 0072: the loop of ProcessMidPhases over a range of one context's midphases, run with the given collision context
+	// ordered sub-chunks: the loop of ProcessMidPhases over a range of one context's midphases, run with the given collision context
 	// (the settings are the same object for every context; its allocator receives the new constraints). Same calls in the same order.
 	void FSpatialAccelerationBroadPhase::ProcessMidPhaseRange(const FReal Dt, const FCollisionContext& CollisionContext, const TArrayView<FParticlePairMidPhase* const> RangeMidPhases)
 	{
@@ -604,7 +604,7 @@ namespace Chaos
 			RangeMidPhases[Index]->CachePrefetch();
 		}
 
-		// Excavator engine patch 0007 (diagnostic): the census of a slow sub-chunk
+		// slow collision task census (diagnostic): the census of a slow sub-chunk
 		const FRealSingle CensusMs = CVars::ChaosMidPhaseCensusMs;
 		TOptional<FMemMark> CensusMark;
 		TArray<uint64, TMemStackAllocator<>> CensusCycles;
@@ -651,7 +651,7 @@ namespace Chaos
 		}
 	}
 
-	// Excavator patch 0072: claim sub-chunks until none is left. Slot is the index of the collision context whose allocator this
+	// ordered sub-chunks: claim sub-chunks until none is left. Slot is the index of the collision context whose allocator this
 	// participant uses (one participant per slot, so no allocator is used by two threads at once).
 	void FSpatialAccelerationBroadPhase::RunOrderedSubChunks(const FReal Dt, const int32 Slot)
 	{

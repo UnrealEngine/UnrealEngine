@@ -12203,7 +12203,7 @@ int32 FHLSLMaterialTranslator::GetHairColorFromMelanin(int32 Melanin, int32 Redn
 
 int32 FHLSLMaterialTranslator::DistanceToNearestSurface(int32 PositionArg, EPositionOrigin PositionOrigin)
 {
-	// w161 web engine (Docs/Plans/browser-port.md P6.1): WebGPU has no distance fields; the node reads as far from every
+	// WebGPU has no distance fields; the node reads as far from every
 	// surface (no gradient) there, so materials that use it for contact effects still compile
 	if (!FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform) && LegacyShaderPlatformToShaderFormat(Platform) == FName(TEXT("SF_WEBGPU_ES3_1")))
 	{
@@ -12226,7 +12226,7 @@ int32 FHLSLMaterialTranslator::DistanceToNearestSurface(int32 PositionArg, EPosi
 
 int32 FHLSLMaterialTranslator::DistanceFieldGradient(int32 PositionArg, EPositionOrigin PositionOrigin)
 {
-	// w161 web engine (Docs/Plans/browser-port.md P6.1): WebGPU has no distance fields; the node reads as far from every
+	// WebGPU has no distance fields; the node reads as far from every
 	// surface (no gradient) there, so materials that use it for contact effects still compile
 	if (!FDataDrivenShaderPlatformInfo::GetSupportsDistanceFields(Platform) && LegacyShaderPlatformToShaderFormat(Platform) == FName(TEXT("SF_WEBGPU_ES3_1")))
 	{

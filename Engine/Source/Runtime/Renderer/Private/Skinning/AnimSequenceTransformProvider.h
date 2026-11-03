@@ -376,13 +376,13 @@ private:
 		uint32& OutGroupSize,
 		uint32& OutInstancesPerGroup,
 		uint32& OutSlotsPerInstance,
-		bool bLimitTo256Bones = false)	// UE 5.9 (WEB-4): the runtime shader platform has no 512/1024 permutations (WebGPU)
+		bool bLimitTo256Bones = false)	// The runtime shader platform has no 512/1024 permutations (WebGPU)
 	{
 		OutSlotsPerInstance = FMath::RoundUpToPowerOfTwo(NumCompactBones);
 		OutGroupSize = GetGroupSize(NumCompactBones);
 		if (bLimitTo256Bones && OutGroupSize > 256)
 		{
-			// w161: no 512 or 1024 bone permutations on the WebGPU shader platforms (FEvaluateConcatenateScatterCS); a larger
+			// No 512 or 1024 bone permutations on the WebGPU shader platforms (FEvaluateConcatenateScatterCS); a larger
 			// skeleton is clamped to one 256-bone group, so its bones past 256 are not evaluated
 			static bool bWarned = false;
 			if (!bWarned)

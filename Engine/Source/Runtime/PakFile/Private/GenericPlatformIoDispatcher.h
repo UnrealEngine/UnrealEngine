@@ -63,7 +63,7 @@ private:
 	FCriticalSection CompletedRequestsCritical;
 	FFileIoStoreReadRequestList CompletedRequests;
 #if PLATFORM_WASM
-	// w190 (w186 S5.1): container reads as concurrent HTTP range fetches (GenericPlatformIoDispatcher.cpp)
+	// Container reads as concurrent HTTP range fetches (GenericPlatformIoDispatcher.cpp)
 	bool StartRangeReads(FFileIoStoreRequestQueue& RequestQueue, FFileIoStoreReadRequest* FirstRequest);
 	void ReadFromFile(FFileIoStoreReadRequest* Request);
 	FCriticalSection RangeUrlsCritical;

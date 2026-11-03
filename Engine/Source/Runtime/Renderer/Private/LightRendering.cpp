@@ -4262,7 +4262,7 @@ void DeferredLightGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 
 	FShaderType* ShaderType = FShaderType::GetShaderTypeByName(FDeferredLightPS::GetStaticType().GetName());
 	FGlobalShaderType* GlobalShaderType = ShaderType->GetGlobalShaderType();
-	UE_GLOBAL_SHADER_REQUEST_SUPPRESS_SCOPE(); // engine patch 0008 (w78): a PSO precache enumeration, not a request
+	UE_GLOBAL_SHADER_REQUEST_SUPPRESS_SCOPE(); // global shader request record: a PSO precache enumeration, not a request
 	for (int32 PermutationId = 0; PermutationId < GlobalShaderType->GetPermutationCount(); PermutationId++)
 	{
 		if (GlobalShaderType->ShouldCompilePermutation(ShaderPlatform, PermutationId, PermutationFlags) &&

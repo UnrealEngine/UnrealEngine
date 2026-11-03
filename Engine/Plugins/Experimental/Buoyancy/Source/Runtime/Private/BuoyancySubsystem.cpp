@@ -87,9 +87,9 @@ static FAutoConsoleVariableRef CVarBuoyancyUseImplicitDrag(
 	ECVF_Scalability
 );
 
-// UE 5.9 (GAP-15): in 5.8 Buoyancy's two sim callbacks (a midphase modification and the spline data manager) ran in every
+// In 5.8 Buoyancy's two sim callbacks (a midphase modification and the spline data manager) ran in every
 // world with physics, also in worlds without a water body, where they find no water: ChaosCloth, enabled by default, pulls
-// the plugin into every project (Excavator measured 0.32 ms per slow physics step, lockstep hash unchanged without them).
+// the plugin into every project (measured at 0.32 ms per slow physics step in a large scene, lockstep hash unchanged without them).
 // On by default: they are registered when the world's first water body arrives and removed when it has none. Read when the
 // subsystem starts and when water bodies are added or removed. p.Buoyancy.RegisterWithWaterBodiesOnly=0 restores 5.8.
 int32 GBuoyancyRegisterWithWaterBodiesOnly = 1;
@@ -343,7 +343,7 @@ void UBuoyancySubsystem::Tick(float DeltaTime)
 		return;
 	}
 
-	// UE 5.9 (GAP-15): with p.Buoyancy.RegisterWithWaterBodiesOnly, the first water body registers the sim callbacks and the
+	// With p.Buoyancy.RegisterWithWaterBodiesOnly, the first water body registers the sim callbacks and the
 	// last one leaving removes them
 	if (GBuoyancyRegisterWithWaterBodiesOnly != 0 && bWaterObjectsChanged)
 	{
