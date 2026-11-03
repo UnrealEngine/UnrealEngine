@@ -49,8 +49,7 @@ namespace UnrealBuildTool.Rules
 					"EditorViewport",
 					"InteractiveToolsFramework",
 					"EditorFramework",
-					"AdvancedPreviewScene",
-					"CQTest"
+					"AdvancedPreviewScene"
 				}
 			);
 		}

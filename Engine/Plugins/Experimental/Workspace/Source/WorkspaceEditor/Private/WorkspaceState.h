@@ -58,5 +58,4 @@ class UWorkspaceState : public UObject
 	friend class UE::Workspace::FWorkspaceEditor;
 	friend class UE::Workspace::FWorkspaceEditorModule;
 	friend class UWorkspace;
-	friend struct FWorkspaceStateRenameTests;
 };
