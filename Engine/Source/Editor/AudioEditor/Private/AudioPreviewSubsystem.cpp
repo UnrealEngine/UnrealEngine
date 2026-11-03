@@ -8,6 +8,7 @@
 #include "AudioParameter.h"
 #include "AudioPreviewLoopWave.h"
 #include "Components/AudioComponent.h"
+#include "Components/SynthComponent.h"
 #include "Editor.h"
 #include "HAL/PlatformTime.h"
 #include "Sound/SoundBase.h"
@@ -15,6 +16,7 @@
 #include "Sound/SoundNode.h"
 #include "Sound/SoundWave.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioPreviewSubsystem)
 
@@ -30,6 +32,22 @@ namespace UE::Audio::AudioPreviewSubsystem::Private
 	{
 		const USoundCue* PlayingCue = Cast<USoundCue>(PreviewComponent.Sound);
 		return PlayingCue && PlayingCue == GEditor->PreviewSoundCue ? ToRawPtr(PlayingCue->FirstNode) : nullptr;
+	}
+
+	// Asset editors such as the Waveform Editor play on their own preview components rather than the shared voice. Synth-owned
+	// components (the Media Player editor's audio) are left out: stopping one directly leaves its synth running silent.
+	TArray<UAudioComponent*> GetActiveEditorPreviewComponents(bool bIncludePaused)
+	{
+		TArray<UAudioComponent*> Active;
+		for (TObjectIterator<UAudioComponent> It(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			if (It->bIsPreviewSound && It->IsPlaying() && !It->GetOuter()->IsA<USynthComponent>()
+				&& (bIncludePaused || It->GetPlayState() != EAudioComponentPlayState::Paused))
+			{
+				Active.Add(*It);
+			}
+		}
+		return Active;
 	}
 
 	bool CheckSoundAcceptsParameter(const TCHAR* FunctionName, const USoundBase& Sound, const FAudioParameter& Parameter, const TCHAR* ParameterTypeName)
@@ -166,9 +184,18 @@ void UAudioPreviewSubsystem::PreviewSoundCueNode(USoundCue* SoundCue, USoundNode
 
 void UAudioPreviewSubsystem::StopPreview()
 {
+	using namespace UE::Audio::AudioPreviewSubsystem::Private;
+
 	if (GEditor)
 	{
 		GEditor->ResetPreviewAudioComponent();
+	}
+
+	for (UAudioComponent* PreviewComponent : GetActiveEditorPreviewComponents(true))
+	{
+		PreviewComponent->Stop();
+		// Stop keeps the paused flag, and the next Play would start paused.
+		PreviewComponent->SetPaused(false);
 	}
 }
 
@@ -176,8 +203,9 @@ bool UAudioPreviewSubsystem::IsPreviewing() const
 {
 	using namespace UE::Audio::AudioPreviewSubsystem::Private;
 
+	// A paused shared voice still counts, as SetPreviewPaused documents; paused asset editor previews don't.
 	const UAudioComponent* PreviewComponent = GetPreviewComponent();
-	return PreviewComponent && PreviewComponent->IsPlaying();
+	return (PreviewComponent && PreviewComponent->IsPlaying()) || !GetActiveEditorPreviewComponents(false).IsEmpty();
 }
 
 USoundBase* UAudioPreviewSubsystem::GetPreviewSound() const

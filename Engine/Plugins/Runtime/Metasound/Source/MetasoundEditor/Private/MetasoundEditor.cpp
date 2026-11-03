@@ -3059,7 +3059,14 @@ namespace Metasound
 
 		void FEditor::Play()
 		{
+			Play(0.0f);
+		}
+
+		bool FEditor::Play(float StartTime)
+		{
 			using namespace Engine;
+
+			bool bStarted = false;
 
 			if (USoundBase* MetaSoundToPlay = Cast<USoundBase>(GetMetasoundObject()))
 			{
@@ -3067,7 +3074,7 @@ namespace Metasound
 
 				if (HighestMessageSeverity == EMessageSeverity::Error)
 				{
-					return;
+					return false;
 				}
 
 				// Even though the MetaSoundSource will attempt to register via InitResources
@@ -3087,7 +3094,8 @@ namespace Metasound
 						if (Builder.IsValid())
 						{
 							FOnCreateAuditionGeneratorHandleDelegate GeneratorHandleDelegate;
-							CastChecked<UMetaSoundSourceBuilder>(Builder.Get())->Audition(nullptr, PreviewComp, GeneratorHandleDelegate, AssetEditorPrivate::bEnableLiveAudition);
+							CastChecked<UMetaSoundSourceBuilder>(Builder.Get())->Audition(nullptr, PreviewComp, GeneratorHandleDelegate, AssetEditorPrivate::bEnableLiveAudition, StartTime);
+							bStarted = PreviewComp->IsPlaying();
 						}
 
 						AttachToPreview(*PreviewComp);
@@ -3096,6 +3104,7 @@ namespace Metasound
 
 				StartPlaybackTimer();
 			}
+			return bStarted;
 		}
 
 		void FEditor::AttachToPreview(UAudioComponent& PreviewComp)

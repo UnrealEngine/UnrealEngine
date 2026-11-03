@@ -50,11 +50,14 @@ public:
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
 	UE_API void PreviewSoundCueNode(USoundCue* SoundCue, USoundNode* Node, float StartTime = 0.0f);
 
-	/** Stops the current preview, if any. */
+	/** Stops every editor preview, paused ones included: the shared preview voice and asset editors' own playback, such as
+	 * the Waveform Editor's. Synth-owned preview audio, such as the Media Player editor's, is left alone. */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
 	UE_API void StopPreview();
 
-	/** Returns true while a preview is playing. */
+	/** Returns true while the shared preview voice is playing, paused included, or while an asset editor's own playback,
+	 * such as the Waveform Editor's, is playing and not paused. Synth-owned preview audio, such as the Media Player
+	 * editor's, doesn't count. */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
 	UE_API bool IsPreviewing() const;
 
@@ -66,7 +69,11 @@ public:
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
 	UE_API USoundNode* GetPreviewSoundCueNode() const;
 
-	/** Completes when the current preview finishes, is stopped or is replaced by another preview; completes at once if nothing is previewing. Fails after TimeoutSeconds, which must be positive. */
+	/**
+	 * Completes when the shared preview voice, which the Preview functions play on, finishes, is stopped or is replaced; completes
+	 * at once if it isn't playing. Asset editors' own playback, which IsPreviewing also reports, isn't waited on. Fails after
+	 * TimeoutSeconds, which must be positive.
+	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Preview")
 	UE_API UAsyncFunctionResultVoid* WaitForPreviewToFinishAsync(double TimeoutSeconds = 30.0);
 

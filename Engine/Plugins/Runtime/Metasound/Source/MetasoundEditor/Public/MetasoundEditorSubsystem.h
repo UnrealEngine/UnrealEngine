@@ -205,6 +205,16 @@ public:
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Preview")
 	UE_API UMetasoundGeneratorHandle* GetPreviewMetaSoundGeneratorHandle() const;
 
+	/**
+	 * Previews MetaSound through its open MetaSound editor, from StartTime seconds in, as the editor's Play does: with the
+	 * editor's audition page and platform, live graph edits, and the editor's meters and live values. Raises if no editor is
+	 * open for it (open one with AssetEditorSubsystem first), if its graph has errors, or if StartTime is negative. A
+	 * StartTime above zero needs the MetaSound to implement the Start Time interface. The editor's play time still counts
+	 * from when the preview starts.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Preview")
+	UE_API void PreviewMetaSoundInEditor(UMetaSoundSource* MetaSound, double StartTime = 0.0);
+
 	static UE_API UMetaSoundEditorSubsystem& GetChecked();
 	static UE_API const UMetaSoundEditorSubsystem& GetConstChecked();
 
