@@ -214,6 +214,11 @@ FOutputDeviceStdOutput::FOutputDeviceStdOutput(const TCHAR* JsonFilePath)
 	{
 #if PLATFORM_WINDOWS
 		JsonFile = _wfsopen(JsonFilePath, L"wb", 0x20 /* _SH_DENYWR */);
+#elif PLATFORM_MICROSOFT
+		if (fopen_s(&JsonFile, TCHAR_TO_UTF8(JsonFilePath), "wb") != 0) // fopen is deprecated (C4996) in every Microsoft CRT
+		{
+			JsonFile = nullptr;
+		}
 #else
 		JsonFile = fopen(TCHAR_TO_UTF8(JsonFilePath), "wb");
 #endif

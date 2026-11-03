@@ -171,6 +171,42 @@ namespace UE::RunResult
 			FMemory::SystemFree(Stack);
 		}
 
+#if PLATFORM_DESKTOP
+		/**
+		 * R4 A4: the watchdog's forced exit runs ApplicationWillTerminate and flushes GLog on its thread; with a hung game thread
+		 * holding a lock that can block for good, so this second thread ends the process hard once it has logged nothing for
+		 * 10 s (a shutdown that still makes progress, such as a DDC flush or the result write, is not cut off half way), and at
+		 * the latest 120 s after the watchdog fired. Desktop only: _Exit is not declared by every platform's C library, and
+		 * elsewhere the forced exit is all there is (the watchdog only runs when a timeout switch or agent mode asks for it).
+		 */
+		class FHardExitThread final : public FRunnable
+		{
+		public:
+			explicit FHardExitThread(int32 InExitCode) : ExitCode(InExitCode) {}
+
+			virtual uint32 Run() override
+			{
+				const double FiredSeconds = FPlatformTime::Seconds();
+				for (;;)
+				{
+					FPlatformProcess::SleepNoStats(1.0f);
+					const double NowSeconds = FPlatformTime::Seconds();
+					const double LastLineSeconds = FMath::Max(Counter().LastLineSeconds.load(std::memory_order_relaxed), FiredSeconds);
+					if (NowSeconds - LastLineSeconds >= 10.0 || NowSeconds - FiredSeconds >= 120.0)
+					{
+						break;
+					}
+				}
+				fprintf(stderr, "UE_RUN ERROR {\"kind\": \"hard_exit\", \"exit_code\": %d}\n", ExitCode);
+				fflush(stderr);
+				_Exit(ExitCode);
+			}
+
+		private:
+			int32 ExitCode = 0;
+		};
+#endif
+
 		/**
 		 * AIX-4: -ExitTimeout=<s> (hard limit), -NoProgressTimeout=<s> (no log line for that long) and -HangTimeout=<s> (the
 		 * game thread, once it has run a frame, sends no heartbeat for that long). On a trigger: stacks into the log (the game
@@ -247,37 +283,9 @@ namespace UE::RunResult
 						}
 						WriteFile(Code, Why, true);
 						GFinalWrittenByWatchdog.store(true);
-						// R4 A4: the normal forced exit runs ApplicationWillTerminate and flushes GLog on this thread; with a hung game
-						// thread holding a lock that can block for good, so a second thread ends the process hard once it has logged
-						// nothing for 10 s (a shutdown that still makes progress, such as a DDC flush or the result
-						// write, is not cut off half way), and at the latest 120 s after the watchdog fired
-						// Desktop only: _Exit is not declared by every platform's C library, and elsewhere the forced exit below is all
-						// there is (the watchdog only runs when a timeout switch or agent mode asks for it)
 #if PLATFORM_DESKTOP
-						struct FHardExit final : public FRunnable
-						{
-							int32 Code = 0;
-							virtual uint32 Run() override
-							{
-								const double Fired = FPlatformTime::Seconds();
-								for (;;)
-								{
-									FPlatformProcess::SleepNoStats(1.0f);
-									const double Now = FPlatformTime::Seconds();
-									const double Last = FMath::Max(Counter().LastLineSeconds.load(std::memory_order_relaxed), Fired);
-									if (Now - Last >= 10.0 || Now - Fired >= 120.0)
-									{
-										break;
-									}
-								}
-								fprintf(stderr, "UE_RUN ERROR {\"kind\": \"hard_exit\", \"exit_code\": %d}\n", Code);
-								fflush(stderr);
-								_Exit(Code);
-							}
-						};
-						FHardExit* HardExit = new FHardExit(); // leaked: the process ends
-						HardExit->Code = Code;
-						FRunnableThread::Create(HardExit, TEXT("UE59RunHardExit"), 16 * 1024, TPri_Highest);
+						// leaked: the process ends (see FHardExitThread)
+						FRunnableThread::Create(new FHardExitThread(Code), TEXT("UE59RunHardExit"), 16 * 1024, TPri_Highest);
 #endif
 						FPlatformMisc::RequestExitWithStatus(true, uint8(Code), TEXT("AIX-4 watchdog"));
 						return 0;
@@ -303,7 +311,7 @@ namespace UE::RunResult
 			if (GCrashRecordPath[0])
 			{
 				FILE* F = nullptr;
-#if PLATFORM_WINDOWS
+#if PLATFORM_MICROSOFT // fopen is deprecated (C4996) in every Microsoft CRT, not only on Windows
 				if (fopen_s(&F, GCrashRecordPath, "wb") != 0)
 				{
 					F = nullptr;
