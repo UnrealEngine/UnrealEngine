@@ -10,6 +10,7 @@ D3D12Adapter.cpp:D3D12 Adapter implementation.
 #include "D3D12IntelExtensions.h"
 
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/OutputDeviceRedirector.h"
@@ -65,6 +66,16 @@ static FAutoConsoleVariableRef CVarAllowAsyncCompute(
 	TEXT("Allow usage of async compute"),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
+
+#if PLATFORM_WINDOWS
+static TAutoConsoleVariable<int32> CVarEnableASDStats(
+	TEXT("r.D3D12.EnableASDStats"),
+	1,
+	TEXT("Enable driver ASD cache statistics collection (default: 1).\n")
+	TEXT("Read once at device initialization. Set to 0 to disable collection. Requires a restart."),
+	ECVF_ReadOnly
+);
+#endif
 
 #if D3D12_SUPPORTS_PARTIAL_PROGRAMS
 static TAutoConsoleVariable<int32> CVarEnablePartialPrograms(
@@ -1100,8 +1111,13 @@ void FD3D12Adapter::InitializeDevices(EStaticRootSignatureMode InStaticRootSigna
 		CreateRootDevice(bWithD3DDebug);
 
 #if PLATFORM_WINDOWS
-		// Optional ASD cache statistics; stays null on runtimes/drivers without ID3D12DeviceStatistics.
-		RootDevice->QueryInterface(IID_PPV_ARGS(RootDeviceStatistics.GetInitReference()));
+		const bool bEnableASDStats = CVarEnableASDStats.GetValueOnGameThread() != 0;
+		if (bEnableASDStats)
+		{
+			// Optional ASD cache statistics; stays null on runtimes/drivers without ID3D12DeviceStatistics.
+			RootDevice->QueryInterface(IID_PPV_ARGS(RootDeviceStatistics.GetInitReference()));
+		}
+		UE_LOGF(LogD3D12RHI, Log, "ASD cache statistics: enabled=%d, available=%d", bEnableASDStats, RootDeviceStatistics != nullptr);
 #endif
 
 		// See if we can get any newer device interfaces (to use newer D3D12 features).
