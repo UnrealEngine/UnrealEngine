@@ -26,10 +26,34 @@ public:
 
 	static const TCHAR* DefaultDeviceName() { return TEXT("LocalBrowser"); }
 
-	/** The browsers offered by name, looked for where UAT's OpenBrowser looks (Windows); empty when not installed */
+	/** The browsers offered by name, looked for where UAT's OpenBrowser looks (Windows, Mac); empty when not installed */
 	static FString FindBrowser(const FString& BrowserName)
 	{
-#if PLATFORM_WINDOWS
+#if PLATFORM_MAC
+		struct FKnown { const TCHAR* Name; const TCHAR* Bundle; const TCHAR* Exe; };
+		static const FKnown Known[] =
+		{
+			{ TEXT("Chrome"), TEXT("Google Chrome.app"), TEXT("Google Chrome") },
+			{ TEXT("Edge"), TEXT("Microsoft Edge.app"), TEXT("Microsoft Edge") },
+			{ TEXT("Firefox"), TEXT("Firefox.app"), TEXT("firefox") },
+		};
+		for (const FKnown& Browser : Known)
+		{
+			if (BrowserName != Browser.Name)
+			{
+				continue;
+			}
+			// The system Applications folder, then the user's
+			for (const FString& Applications : { FString(TEXT("/Applications")), FPaths::Combine(FPlatformMisc::GetEnvironmentVariable(TEXT("HOME")), TEXT("Applications")) })
+			{
+				const FString Exe = FPaths::Combine(Applications, Browser.Bundle, TEXT("Contents/MacOS"), Browser.Exe);
+				if (FPaths::FileExists(Exe))
+				{
+					return Exe;
+				}
+			}
+		}
+#elif PLATFORM_WINDOWS
 		struct FKnown { const TCHAR* Name; const TCHAR* Exe; const TCHAR* Folders[3]; };
 		static const FKnown Known[] =
 		{

@@ -375,13 +375,12 @@ public class WasmPlatform : Platform
 			}
 		}
 
-		FileReference Python = FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Binaries", "ThirdParty", "Python3", "Win64", "python.exe");
 		FileReference Serve = FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Tools", "web", "serve.py");
 		if (!FileReference.Exists(Serve))
 		{
 			throw new AutomationException("Wasm: the engine's web server is missing: {0}", Serve);
 		}
-		string PythonExe = FileReference.Exists(Python) ? Python.FullName : "python";
+		string PythonExe = GetPythonExe();
 		string ServeArgs = String.Format("-I -B \"{0}\" --root \"{1}\" --port {2} --bind 127.0.0.1", Serve.FullName, SC.StageDirectory.FullName, Port);
 		// The run ends with the page: the page holds a session request open (?ue-session=1) and the server exits 10 s after the
 		// last one closes, so UAT, and the editor's Launch On task waiting on it, finish when the player closes the tab (a reload
@@ -454,14 +453,63 @@ public class WasmPlatform : Platform
 		return Server;
 	}
 
-	/// <summary>UE59 POL-49: the browsers Launch On offers by name, and where each is installed (Windows). The editor's device
-	/// list (WasmLocalBrowserDevice.h FindBrowser) looks in the same places</summary>
-	static readonly (string Name, string Exe, string[] Folders)[] KnownBrowsers =
+	/// <summary>The engine's Python for the web tools on this host, else the one on PATH</summary>
+	static string GetPythonExe()
 	{
-		("Chrome", "chrome.exe", new[] { "%ProgramFiles%\\Google\\Chrome\\Application", "%ProgramFiles(x86)%\\Google\\Chrome\\Application", "%LOCALAPPDATA%\\Google\\Chrome\\Application" }),
-		("Edge", "msedge.exe", new[] { "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application", "%ProgramFiles%\\Microsoft\\Edge\\Application" }),
-		("Firefox", "firefox.exe", new[] { "%ProgramFiles%\\Mozilla Firefox", "%ProgramFiles(x86)%\\Mozilla Firefox" }),
-	};
+		FileReference Python = OperatingSystem.IsWindows()
+			? FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Binaries", "ThirdParty", "Python3", "Win64", "python.exe")
+			: FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Binaries", "ThirdParty", "Python3", "Mac", "bin", "python3");
+		return FileReference.Exists(Python) ? Python.FullName : (OperatingSystem.IsWindows() ? "python" : "python3");
+	}
+
+	/// <summary>UE59 POL-49: the browsers Launch On offers by name, and where each is installed (Windows, Mac). The editor's
+	/// device list (WasmLocalBrowserDevice.h FindBrowser) looks in the same places</summary>
+	static readonly (string Name, string Exe, string[] Folders)[] KnownBrowsers = OperatingSystem.IsMacOS()
+		? new[]
+		{
+			("Chrome", "Google Chrome", new[] { "/Applications/Google Chrome.app/Contents/MacOS", "%HOME%/Applications/Google Chrome.app/Contents/MacOS" }),
+			("Edge", "Microsoft Edge", new[] { "/Applications/Microsoft Edge.app/Contents/MacOS", "%HOME%/Applications/Microsoft Edge.app/Contents/MacOS" }),
+			("Firefox", "firefox", new[] { "/Applications/Firefox.app/Contents/MacOS", "%HOME%/Applications/Firefox.app/Contents/MacOS" }),
+		}
+		: new[]
+		{
+			("Chrome", "chrome.exe", new[] { "%ProgramFiles%\\Google\\Chrome\\Application", "%ProgramFiles(x86)%\\Google\\Chrome\\Application", "%LOCALAPPDATA%\\Google\\Chrome\\Application" }),
+			("Edge", "msedge.exe", new[] { "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application", "%ProgramFiles%\\Microsoft\\Edge\\Application" }),
+			("Firefox", "firefox.exe", new[] { "%ProgramFiles%\\Mozilla Firefox", "%ProgramFiles(x86)%\\Mozilla Firefox" }),
+		};
+
+	/// <summary>A Mac app's version (CFBundleShortVersionString) from the Info.plist beside Contents/MacOS, or null</summary>
+	static string GetMacBundleVersion(string Exe)
+	{
+		string Plist = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Exe)), "Info.plist");
+		if (!File.Exists(Plist))
+		{
+			return null;
+		}
+		try
+		{
+			// PlistBuddy reads both the XML and the binary plist forms
+			System.Diagnostics.ProcessStartInfo StartInfo = new System.Diagnostics.ProcessStartInfo("/usr/libexec/PlistBuddy")
+			{
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				UseShellExecute = false,
+			};
+			StartInfo.ArgumentList.Add("-c");
+			StartInfo.ArgumentList.Add("Print :CFBundleShortVersionString");
+			StartInfo.ArgumentList.Add(Plist);
+			using (System.Diagnostics.Process Proc = System.Diagnostics.Process.Start(StartInfo))
+			{
+				string Output = Proc.StandardOutput.ReadToEnd().Trim();
+				Proc.WaitForExit();
+				return Proc.ExitCode == 0 && !String.IsNullOrWhiteSpace(Output) ? Output : null;
+			}
+		}
+		catch (Exception)
+		{
+			return null;
+		}
+	}
 
 	/// <summary>The browser's executable where it is installed, or null</summary>
 	static string FindBrowserExe((string Name, string Exe, string[] Folders) Known)
@@ -497,11 +545,11 @@ public class WasmPlatform : Platform
 	public override DeviceInfo[] GetDevices()
 	{
 		List<DeviceInfo> Devices = new List<DeviceInfo>();
-		if (OperatingSystem.IsWindows())
+		if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
 		{
 			// Local Browser reports the version of the default browser when it is one of the known ones; otherwise none (Turnkey
-			// parses any non-null version, so never "")
-			string DefaultBrowser = GetDefaultBrowserName();
+			// parses any non-null version, so never ""). Mac has no registry URL association; its versions come from Info.plist
+			string DefaultBrowser = OperatingSystem.IsWindows() ? GetDefaultBrowserName() : null;
 			List<DeviceInfo> Named = new List<DeviceInfo>();
 			string DefaultVersion = null;
 			foreach (var Known in KnownBrowsers)
@@ -509,7 +557,7 @@ public class WasmPlatform : Platform
 				string Exe = FindBrowserExe(Known);
 				if (Exe != null)
 				{
-					string Version = System.Diagnostics.FileVersionInfo.GetVersionInfo(Exe).ProductVersion;
+					string Version = OperatingSystem.IsWindows() ? System.Diagnostics.FileVersionInfo.GetVersionInfo(Exe).ProductVersion : GetMacBundleVersion(Exe);
 					Version = String.IsNullOrWhiteSpace(Version) ? null : Version;
 					Named.Add(new DeviceInfo(UnrealTargetPlatform.Wasm, Known.Name, Known.Name, Version, "Browser", false, true));
 					if (Known.Name == DefaultBrowser)
@@ -618,7 +666,6 @@ public class WasmPlatform : Platform
 		}
 		DirectoryReference Out = ParseParamValue(Args, "WasmDeployOut") is string O ? new DirectoryReference(O)
 			: DirectoryReference.Combine(Params.RawProjectPath.Directory, "Saved", "Wasm", "Deploy", Prefix);
-		FileReference Python = FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Binaries", "ThirdParty", "Python3", "Win64", "python.exe");
 		FileReference Tool = FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Tools", "deploy", "deploy.py");
 		if (!FileReference.Exists(Tool))
 		{
@@ -626,7 +673,7 @@ public class WasmPlatform : Platform
 		}
 		string ToolArgs = String.Format("-I -B \"{0}\" --stage \"{1}\" --host {2} --prefix {3} --out \"{4}\"{5}", Tool.FullName,
 			SC.StageDirectory.FullName, Host, Prefix, Out.FullName, Previous == null ? "" : " --previous " + Previous);
-		IProcessResult Result = Run(FileReference.Exists(Python) ? Python.FullName : "python", ToolArgs, null, ERunOptions.Default);
+		IProcessResult Result = Run(GetPythonExe(), ToolArgs, null, ERunOptions.Default);
 		if (Result.ExitCode == 1)
 		{
 			throw new AutomationException("Wasm: -deploy: the plan is blocked (release scan findings or host limits); see {0}", Out);
