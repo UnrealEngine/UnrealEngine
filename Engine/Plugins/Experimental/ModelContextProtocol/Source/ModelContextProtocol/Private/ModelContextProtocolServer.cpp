@@ -108,6 +108,7 @@ namespace UE::ModelContextProtocol::Private
 	bool IsServedDuringModalLoop(const FString& Method)
 	{
 		return Method == Methods::NotificationsInitialized
+			|| Method == Methods::ToolsList
 			|| Method == Methods::NotificationsCancelled
 			|| Method == Methods::ExecutionStateGet;
 	}
