@@ -91,6 +91,13 @@ static TAutoConsoleVariable<bool> CVarRayTracingVisualizeFarField(
 
 static FAutoConsoleVariableDeprecated CVarRayTracingDebugModeOpaqueOnly_Deprecated(TEXT("r.RayTracing.DebugVisualizationMode.OpaqueOnly"), TEXT("r.RayTracing.Visualize.OpaqueOnly"), TEXT("5.6"));
 
+static TAutoConsoleVariable<bool> CVarRayTracingVisualizePrintPayload(
+	TEXT("r.RayTracing.Visualize.PrintPayload"),
+	true,
+	TEXT("Whether to print the material payload under the debug cursor in material based ray tracing visualizations."),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<float> CVarRayTracingVisualizeTimingScale(
 	TEXT("r.RayTracing.Visualize.TimingScale"),
 	1.0f,
@@ -205,6 +212,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingDebugParameters, )
 	SHADER_PARAMETER(uint32, PickerDomain)
 	SHADER_PARAMETER(float, TimingScale)
 	SHADER_PARAMETER(uint32, OpaqueOnly)
+	SHADER_PARAMETER(uint32, PrintPayload)
 	SHADER_PARAMETER(float, TriangleHitCountMaxThreshold)
 	SHADER_PARAMETER(float, TriangleHitCountPerInstanceMaxThreshold)
 	SHADER_PARAMETER(uint32, TopKMostHitInstances)
@@ -1624,11 +1632,20 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	const uint32 DebugVisualizationMode = GetRaytracingDebugViewModeID(View);
 	const bool bSubstratePixelDebugEnable = DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA && View.ViewState && Substrate::IsSubstrateEnabled();
 
-	if (bSubstratePixelDebugEnable)
+	const bool bPrintPayload = CVarRayTracingVisualizePrintPayload.GetValueOnRenderThread()
+		&& DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA
+		&& DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_BARYCENTRICS
+		&& DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_TIMING_TRAVERSAL
+		&& DebugVisualizationMode != RAY_TRACING_DEBUG_VIZ_TIMING_ANY_HIT
+		&& !IsRayTracingDebugTraversalMode(DebugVisualizationMode)
+		&& !RequiresRayTracingDebugCHS(DebugVisualizationMode);
+
+	if (bSubstratePixelDebugEnable || bPrintPayload)
 	{
 		ShaderPrint::SetEnabled(true);
 		ShaderPrint::RequestSpaceForLines(1024);
-		ShaderPrint::RequestSpaceForCharacters(1024);
+		ShaderPrint::RequestSpaceForCharacters(2048);
+		ShaderPrint::RequestSpaceForTriangles(16);
 	}
 
 	if (DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_BARYCENTRICS || DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_TIMING_TRAVERSAL)
@@ -1776,6 +1793,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	SharedParameters.PickerDomain = CVarRayTracingVisualizePickerDomain.GetValueOnRenderThread();
 	SharedParameters.TimingScale = GetRayTracingDebugTimingScale();
 	SharedParameters.OpaqueOnly = IsRayTracingVisualizeOpaqueOnly() ? 1 : 0;
+	SharedParameters.PrintPayload = bPrintPayload ? 1 : 0;
 	SharedParameters.TriangleHitCountMaxThreshold = FMath::Clamp((float)CVarRayTracingVisualizeHitCountMaxThreshold.GetValueOnRenderThread(), 1, 100000);
 	SharedParameters.TriangleHitCountPerInstanceMaxThreshold = FMath::Max(1, CVarRayTracingVisualizeHitCountPerInstanceMaxThreshold.GetValueOnRenderThread());
 	SharedParameters.RayTracingDebugHitStatsUniformBuffer = DebugHitStatsUniformBuffer;
