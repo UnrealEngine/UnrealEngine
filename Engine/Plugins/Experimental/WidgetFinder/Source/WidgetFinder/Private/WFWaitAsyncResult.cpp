@@ -1,20 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "WFToolsetWaitAsyncResult.h"
+#include "WFWaitAsyncResult.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Internationalization/Internationalization.h"
 #include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
-#include "WFModule.h"
-#include "WFToolsetLog.h"
-#include "WFToolsetTypes.h"
+#include "WFLog.h"
+#include "WFSubsystem.h"
+#include "WFTypes.h"
 
-#define LOCTEXT_NAMESPACE "WFToolsetWaitAsyncResult"
+#define LOCTEXT_NAMESPACE "WFWaitAsyncResult"
 
-namespace UE::WidgetFinderToolset::Private
+namespace UE::WidgetFinder::Private::WaitAsyncResult
 {
-	// Interval to check if a task was canceled to unregister the observer
+	// How often a pending wait checks whether its tool call was cancelled.
 	constexpr float CancellationPollIntervalSeconds = 0.5f;
 }
 
@@ -23,16 +23,16 @@ void UWidgetFinderWaitAsyncResult::Complete(const FWidgetFinderWaitResponse& Res
 	const TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
 	if (!FJsonObjectConverter::UStructToJsonObject(FWidgetFinderWaitResponse::StaticStruct(), &Response, JsonObject))
 	{
-		UE_LOGF(LogWidgetFinderToolset, Warning, "Failed to serialize FWidgetFinderWaitResponse, so WaitForQuery returns an incomplete result.");
+		UE_LOGF(LogWidgetFinder, Warning, "Failed to serialize FWidgetFinderWaitResponse, so WaitForQuery returns an incomplete result.");
 	}
 	SetValue(MakeShared<FJsonValueObject>(JsonObject));
 }
 
 void UWidgetFinderWaitAsyncResult::WatchForCancellation(int32 InObserverId)
 {
-	using namespace UE::WidgetFinderToolset::Private;
+	using namespace UE::WidgetFinder::Private::WaitAsyncResult;
 
-	// Wait could be completed synchronously
+	// The wait may already have completed synchronously.
 	if (InObserverId == INDEX_NONE || bIsComplete || CancellationTickerHandle.IsValid())
 	{
 		return;
@@ -46,9 +46,7 @@ void UWidgetFinderWaitAsyncResult::WatchForCancellation(int32 InObserverId)
 
 bool UWidgetFinderWaitAsyncResult::TickCancellation(float /*DeltaTime*/)
 {
-	using namespace UE::WidgetFinder;
-
-	// Task is already finished, observer is gone, no need to check for cancellation
+	// Already settled, so the observer is gone and there is nothing to unregister.
 	if (bIsComplete)
 	{
 		CancellationTickerHandle.Reset();
@@ -58,16 +56,18 @@ bool UWidgetFinderWaitAsyncResult::TickCancellation(float /*DeltaTime*/)
 
 	if (!IsCanceled())
 	{
-		// Continue to tick
 		return true;
 	}
 
-	// The observer delegate holds a strong reference keeping 'this' alive, and dropping the observer drops that reference too.
+	// Unregistering also drops the observer delegate's strong reference to this result.
 	static const FText WaitCancelledText = LOCTEXT("WaitCancelled", "The Widget Finder wait was cancelled.");
 	SetError(WaitCancelledText.ToString());
-	FWidgetFinderModule::Get().UnregisterQueryObserver(ObserverId);
+	if (UWidgetFinderSubsystem* Subsystem = UWidgetFinderSubsystem::Get())
+	{
+		Subsystem->UnregisterQueryObserver(ObserverId);
+	}
 
-	UE_LOGF(LogWidgetFinderToolset, Warning, "Tool call cancelled: The Widget Finder wait was aborted.");
+	UE_LOGF(LogWidgetFinder, Warning, "Tool call cancelled: The Widget Finder wait was aborted.");
 
 	ObserverId = INDEX_NONE;
 	CancellationTickerHandle.Reset();
@@ -76,11 +76,11 @@ bool UWidgetFinderWaitAsyncResult::TickCancellation(float /*DeltaTime*/)
 
 TSharedRef<FJsonObject> UWidgetFinderWaitAsyncResult::MakeJsonSchema() const
 {
-	// The same struct Complete() serializes, so schema and value share same fields.
+	// The same struct Complete() serializes, so schema and value share the same fields.
 	const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FWidgetFinderWaitResponse::StaticStruct());
 	if (!Schema.IsValid())
 	{
-		UE_LOGF(LogWidgetFinderToolset, Warning, "Failed to generate the WaitForQuery JSON schema from FWidgetFinderWaitResponse.");
+		UE_LOGF(LogWidgetFinder, Warning, "Failed to generate the WaitForQuery JSON schema from FWidgetFinderWaitResponse.");
 		return MakeShared<FJsonObject>();
 	}
 	return Schema.ToSharedRef();

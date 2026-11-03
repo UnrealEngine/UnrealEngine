@@ -6,14 +6,13 @@
 #include "Containers/Ticker.h"
 #include "CoreTypes.h"
 #include "Templates/SharedPointer.h"
-#include "WFToolsetWaitAsyncResult.generated.h"
+#include "WFWaitAsyncResult.generated.h"
 
 struct FWidgetFinderWaitResponse;
 
 /**
- * Async result for UWidgetFinderToolset::WaitForQuery, completing exactly once with a
- * FWidgetFinderWaitResponse serialized to JSON. Schema and value are both reflection-derived from that
- * struct, so they stay in lockstep.
+ * Async result for UWidgetFinderSubsystem::WaitForQuery, completing once with a FWidgetFinderWaitResponse as JSON.
+ * Schema and value both come from that struct's reflection, so they stay in lockstep.
  */
 UCLASS(MinimalAPI)
 class UWidgetFinderWaitAsyncResult : public UAsyncFunctionResultJson
@@ -25,8 +24,8 @@ public:
 	void Complete(const FWidgetFinderWaitResponse& Response);
 
 	/**
-	 * Poll the tool call for cancellation status to unregister the observer and not leave it active for the whole session.
-	 * Polled because FCancellationToken is a bare flag with nothing to subscribe to, and a wait with no timeout never clears the observer.
+	 * Poll the tool call for cancellation, to unregister the observer instead of leaving it active all session.
+	 * Polled because FCancellationToken is a bare flag, and a wait without timeout would never clear its observer.
 	 */
 	void WatchForCancellation(int32 InObserverId);
 

@@ -14,10 +14,25 @@
 #include "Service/WFObserverRegistry.h"
 #include "WFCoreBackendRegistry.h"
 #include "WFLog.h"
-#include "WFModule.h"
+#include "WHRefCache.h"
+#include "Widgets/SWidget.h"
 
 namespace UE::WidgetFinder::Private
 {
+	FQueryExec FQueryExec::FromRequest(const FWidgetFinderQueryRequest& Request)
+	{
+		FQueryExec Exec;
+		if (Request.Limit >= 0)
+		{
+			Exec.Limit = Request.Limit;
+		}
+		if (Request.Offset > 0)
+		{
+			Exec.Offset = Request.Offset;
+		}
+		return Exec;
+	}
+
 	namespace Service
 	{
 		/** Both sides scale with the row count: past the fraction, one full read is cheaper than that many per-id queries. */
@@ -477,30 +492,56 @@ namespace UE::WidgetFinder::Private
 		return RunQuery(Parsed.GetValue(), Exec, Result);
 	}
 
-	void FQueryService::BuildQueryOutput(const FQueryResult& Result, FQueryOutput& Output) const
+	void FQueryService::BuildQueryResponse(const FQueryResult& Result, FWidgetFinderQueryResponse& OutResponse) const
 	{
-		Output.TotalMatchCount = Result.TotalMatchCount;
-		Output.bTruncated = Result.bTruncated;
+		// The page is already applied, so Matched is this page and the total is the pre-paging one.
+		OutResponse.TotalMatchCount = Result.TotalMatchCount;
+		OutResponse.bResultTruncated = Result.bTruncated;
 
-		Output.Hits.Reset();
-		Output.Hits.Reserve(Result.Matched.Num());
-		for (const FRecordPtr& Record : Result.Matched)
+		UE::WidgetHelper::FWidgetRefCache& RefCache = UE::WidgetHelper::FWidgetRefCache::Get();
+		static const FName QueryRefPrefix("q");
+
+		OutResponse.Results.Reserve(OutResponse.Results.Num() + Result.Matched.Num());
+		for (const FRecordPtr& RecordPtr : Result.Matched)
 		{
-			if (!Record.IsValid())
+			if (!RecordPtr.IsValid())
 			{
 				continue;
 			}
 
-			FQueryHit& Hit = Output.Hits.AddDefaulted_GetRef();
-			Hit.StableId = Record->StableId;
-			Hit.Record = Record;
-			Hit.Widget = ResolveWidget(Record->StableId);
+			// Skipped once gone, so every row has a usable Ref.
+			const FRecord& Record = *RecordPtr;
+			const TSharedPtr<const SWidget> Widget = ResolveWidget(Record.StableId).Pin();
+			if (!Widget.IsValid())
+			{
+				continue;
+			}
+
+			// The store observes read-only but the action tools mutate, so const is cast away at this boundary.
+			// GetOrAssignRef dedups by widget, so the SlateInspectorToolset action tools see one ref per widget.
+			const TSharedRef<SWidget> WidgetRef = ConstCastSharedRef<SWidget>(Widget.ToSharedRef());
+
+			FWidgetFinderQueryMatch& Match = OutResponse.Results.AddDefaulted_GetRef();
+			Match.Ref = RefCache.GetOrAssignRef(WidgetRef, QueryRefPrefix);
+			Match.Type = Record.Type;
+			Match.Name = Record.Name;
+			Match.Path = Record.Path;
+			// The one place the id becomes text, since BlueprintType has no uint64.
+			// Hex matches the logs and the panel, where a bit-cast int64 would show up negative.
+			Match.StableId = Record.StableId.ToString();
+			Match.bVisible = Record.bVisible;
+			Match.bDetached = Record.bDetached;
+			Match.X = Record.PosX;
+			Match.Y = Record.PosY;
+			// Absolute, not local, so it shares X/Y's space and the four are one on-screen rect.
+			Match.Width = Record.AbsSizeX;
+			Match.Height = Record.AbsSizeY;
 		}
 	}
 
-	int32 FQueryService::RegisterObserver(FQueryNodePtr ParsedQuery, const FObserverInput& Input)
+	int32 FQueryService::RegisterObserver(FQueryNodePtr ParsedQuery, const FWidgetFinderWaitRequest& Request, FOnQueryObserverResolved OnResolved)
 	{
-		return bStarted ? Observers->Register(MoveTemp(ParsedQuery), Input) : INDEX_NONE;
+		return bStarted ? Observers->Register(MoveTemp(ParsedQuery), Request, MoveTemp(OnResolved)) : INDEX_NONE;
 	}
 
 	void FQueryService::UnregisterObserver(int32 ObserverId)

@@ -16,7 +16,7 @@
 #include "Types/ISlateMetaData.h"
 #include "UObject/NameTypes.h"
 #include "WFCoreBackendRegistry.h"
-#include "WFModule.h"
+#include "WFSubsystem.h"
 #include "WFTags.h"
 #include "Widgets/Documentation/SWFDocumentation.h"
 #include "Widgets/Images/SImage.h"
@@ -602,14 +602,16 @@ namespace UE::WidgetFinder::Private::Widgets
 
 	FReply SBrowserPanel::HandleToggleServiceClicked()
 	{
-		FWidgetFinderModule& Module = FWidgetFinderModule::Get();
-		if (Module.IsServiceRunning())
+		if (UWidgetFinderSubsystem* Subsystem = UWidgetFinderSubsystem::Get())
 		{
-			Module.StopService();
-		}
-		else
-		{
-			Module.StartService();
+			if (Subsystem->IsServiceRunning())
+			{
+				Subsystem->StopService();
+			}
+			else
+			{
+				Subsystem->StartService();
+			}
 		}
 
 		// Now, not on the throttled flush: this is a user action.
@@ -619,7 +621,8 @@ namespace UE::WidgetFinder::Private::Widgets
 
 	bool SBrowserPanel::IsServiceRunning() const
 	{
-		return FWidgetFinderModule::Get().IsServiceRunning();
+		const UWidgetFinderSubsystem* Subsystem = UWidgetFinderSubsystem::Get();
+		return Subsystem != nullptr && Subsystem->IsServiceRunning();
 	}
 
 	FText SBrowserPanel::GetServiceButtonLabel() const
