@@ -26,8 +26,8 @@ public:
 
 	virtual void AddRenderer(UNiagaraRendererProperties* RendererToAdd) = 0;
 	virtual void RemoveRenderer(UNiagaraRendererProperties* Renderer) = 0;
-	virtual bool CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited = false) const = 0;
-	virtual void MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited = false) = 0;
+	virtual bool CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly = false) const = 0;
+	virtual void MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly = false) = 0;
 
 	virtual bool HasBaseRenderer(UNiagaraRendererProperties* Renderer) const = 0;
 	virtual bool IsRendererDifferentFromBase(UNiagaraRendererProperties* Renderer) const = 0;
@@ -74,8 +74,8 @@ public:
 	virtual void GetRenderers(TArray<UNiagaraRendererProperties*>& OutRenderers) const override;
 	virtual void AddRenderer(UNiagaraRendererProperties* RendererToAdd);
 	virtual void RemoveRenderer(UNiagaraRendererProperties* Renderer) override;
-	virtual bool CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited = false) const override;
-	virtual void MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited = false) override;
+	virtual bool CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly = false) const override;
+	virtual void MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly = false) override;
 	virtual bool HasBaseRenderer(UNiagaraRendererProperties* Renderer) const override;
 	virtual bool IsRendererDifferentFromBase(UNiagaraRendererProperties* Renderer) const override;
 	virtual void ResetRendererToBase(UNiagaraRendererProperties* Renderer) const override;
@@ -101,8 +101,8 @@ public:
 	virtual bool SupportsRendererClass(const UClass* RendererClass) const override;
 	virtual void AddRenderer(UNiagaraRendererProperties* RendererToAdd) override;
 	virtual void RemoveRenderer(UNiagaraRendererProperties* Renderer) override;
-	virtual bool CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited = false) const override;
-	virtual void MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited = false) override;
+	virtual bool CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly = false) const override;
+	virtual void MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly = false) override;
 	virtual bool ShouldShowRendererItemsInOverview() const override { return true; }
 	virtual UNiagaraStackEntry::EIconMode GetSupportedIconMode() const override { return UNiagaraStackEntry::EIconMode::Brush; }
 	virtual const FSlateBrush* GetIconBrush() const override;

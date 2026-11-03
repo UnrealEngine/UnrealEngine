@@ -107,15 +107,21 @@ void FNiagaraStackRenderersOwnerStandard::RemoveRenderer(UNiagaraRendererPropert
 	}
 }
 
-bool FNiagaraStackRenderersOwnerStandard::CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited) const
+bool FNiagaraStackRenderersOwnerStandard::CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly) const
 {
-	return UE::Niagara::AssetOperations::CanMoveRenderer(EmitterWeak.ResolveWeakPtr(), Renderer, NewIndex, bAllowInherited);
+	const FVersionedNiagaraEmitter Emitter = EmitterWeak.ResolveWeakPtr();
+	// HasBaseEmitter treats processing-only stacks as non-inherited to avoid merge processing, even when the asset has a parent.
+	return UE::Niagara::AssetOperations::CanMoveRenderer(Emitter, Renderer, NewIndex)
+		&& (bIsForDataProcessingOnly || !UE::Niagara::AssetOperations::HasBaseRenderer(Emitter, Renderer));
 }
 
-void FNiagaraStackRenderersOwnerStandard::MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited)
+void FNiagaraStackRenderersOwnerStandard::MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly)
 {
-	// Stack commands own the transaction, including drag-copy's add and positioning steps.
-	UE::Niagara::AssetOperations::MoveRenderer(EmitterWeak.ResolveWeakPtr(), Renderer, NewIndex, false, bAllowInherited);
+	if (CanMoveRenderer(Renderer, NewIndex, bIsForDataProcessingOnly))
+	{
+		// Stack commands own the transaction, including drag-copy's add and positioning steps.
+		UE::Niagara::AssetOperations::MoveRenderer(EmitterWeak.ResolveWeakPtr(), Renderer, NewIndex, false);
+	}
 }
 
 bool FNiagaraStackRenderersOwnerStandard::HasBaseRenderer(UNiagaraRendererProperties* Renderer) const
@@ -213,12 +219,12 @@ void FNiagaraStackRenderersOwnerStateless::RemoveRenderer(UNiagaraRendererProper
 	}
 }
 
-bool FNiagaraStackRenderersOwnerStateless::CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited) const
+bool FNiagaraStackRenderersOwnerStateless::CanMoveRenderer(const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly) const
 {
 	return UE::Niagara::AssetOperations::CanMoveRenderer(StatelessEmitterWeak.Get(), Renderer, NewIndex);
 }
 
-void FNiagaraStackRenderersOwnerStateless::MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited)
+void FNiagaraStackRenderersOwnerStateless::MoveRenderer(UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bIsForDataProcessingOnly)
 {
 	UE::Niagara::AssetOperations::MoveRenderer(StatelessEmitterWeak.Get(), Renderer, NewIndex, false);
 }

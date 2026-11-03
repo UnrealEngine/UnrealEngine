@@ -9,6 +9,7 @@
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "HAL/FileManager.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
@@ -26,6 +27,7 @@
 #include "UObject/UObjectHash.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
+#include "ViewModels/Stack/NiagaraStackEntry.h"
 #include "ViewModels/Stack/NiagaraStackRendererItem.h"
 #include "ViewModels/Stack/NiagaraStackRenderItemGroup.h"
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
@@ -45,7 +47,10 @@ BEGIN_DEFINE_SPEC(FNiagaraRendererAssetOperationsSpec, "System.Plugins.Niagara.E
 	int32 Notifications = 0;
 	bool bUseStateless = false;
 
-	UObject* Owner() const { return bUseStateless ? static_cast<UObject*>(Stateless.Get()) : Standard.Get(); }
+	UObject* Owner() const
+	{
+		return bUseStateless ? static_cast<UObject*>(Stateless.Get()) : Standard.Get();
+	}
 	const TArray<UNiagaraRendererProperties*>& Renderers() const
 	{
 		return bUseStateless ? Stateless->GetRenderers() : Versioned.GetEmitterData()->GetRenderers();
@@ -222,6 +227,16 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 				const FGuid ChangeId = Standard->GetChangeId();
 				const bool bDirty = Owner()->GetOutermost()->IsDirty();
 				TestTrue(TEXT("Valid query"), CanMove(OriginalOrder[1], 0));
+				if (bUseStateless)
+				{
+					TestFalse(TEXT("Missing owner query rejected"), CanMoveRenderer(nullptr, OriginalOrder[1], 0));
+					TestFalse(TEXT("Missing owner move rejected"), MoveRenderer(nullptr, OriginalOrder[1], 0));
+				}
+				else
+				{
+					TestFalse(TEXT("Missing owner query rejected"), CanMoveRenderer(FVersionedNiagaraEmitter(), OriginalOrder[1], 0));
+					TestFalse(TEXT("Missing owner move rejected"), MoveRenderer(FVersionedNiagaraEmitter(), OriginalOrder[1], 0));
+				}
 				for (int32 Index : TArray<int32>({INDEX_NONE, 3, 1}))
 				{
 					TestFalse(FString::Printf(TEXT("Index %d ineligible"), Index), CanMove(OriginalOrder[1], Index));
@@ -279,7 +294,7 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 					TArray<UNiagaraStackEntry*>({Items[0]}));
 				const UNiagaraStackEntry::FDropRequest Request(Drag, EItemDropZone::BelowItem,
 					UNiagaraStackEntry::EDragOptions::None, UNiagaraStackEntry::EDropOptions::None);
-				const auto Result = Items[2]->Drop(Request);
+				const TOptional<UNiagaraStackEntry::FDropRequestResponse> Result = Items[2]->Drop(Request);
 				TestTrue(TEXT("Drag to end accepted"), Result.IsSet() && Result->DropZone.IsSet());
 				TestEqual(TEXT("Drag converts insertion offset to final index"), Renderers()[2], OriginalOrder[1]);
 				TestEqual(TEXT("Drag emits once"), Notifications, 3);
@@ -337,7 +352,8 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 		bUseStateless = false;
 		AddRenderer();
 		AddRenderer();
-		TestTrue(TEXT("Unversioned emitter resolves its sole data for an explicit GUID"), MoveRenderer(FVersionedNiagaraEmitter(Standard.Get(), FGuid::NewGuid()), Versioned.GetEmitterData()->GetRenderers()[0], 1));
+		TestTrue(TEXT("Unversioned emitter resolves its sole data for an explicit GUID"),
+			MoveRenderer(FVersionedNiagaraEmitter(Standard.Get(), FGuid::NewGuid()), Versioned.GetEmitterData()->GetRenderers()[0], 1));
 		Standard->EnableVersioning();
 		const FGuid OriginalVersion = Standard->GetExposedVersion().VersionGuid;
 		const TArray<UNiagaraRendererProperties*> First = Standard->GetEmitterData(OriginalVersion)->GetRenderers();
@@ -346,6 +362,8 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 		Observe();
 		TestFalse(TEXT("Missing owner rejected"), MoveRenderer(FVersionedNiagaraEmitter(), First[0], 1));
 		TestFalse(TEXT("Unknown version rejected"), MoveRenderer(FVersionedNiagaraEmitter(Standard.Get(), FGuid::NewGuid()), First[0], 1));
+		const FVersionedNiagaraEmitter UnknownVersion(Standard.Get(), FGuid::NewGuid());
+		TestFalse(TEXT("Unknown version query rejected"), CanMoveRenderer(UnknownVersion, First[0], 1));
 		TestEqual(TEXT("Rejected versions do not notify"), Notifications, 0);
 		TestTrue(TEXT("Explicit version moved"), MoveRenderer(FVersionedNiagaraEmitter(Standard.Get(), OtherVersion), Other[0], 1));
 		TestEqual(TEXT("Other version unchanged"), Standard->GetEmitterData(OriginalVersion)->GetRenderers(), First);
@@ -353,7 +371,7 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 		TestEqual(TEXT("Exposed version moved"), Standard->GetEmitterData(OriginalVersion)->GetRenderers()[1], First[0]);
 	});
 
-	It("Inherited renderers are rejected but local and duplicated renderers can move", [this]()
+	It("Native renderer moves preserve inherited identity and undo", [this]()
 	{
 		bUseStateless = false;
 		AddRenderer();
@@ -362,12 +380,25 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 		Child->SetParent(Versioned);
 		const FVersionedNiagaraEmitter ChildVersion(Child.Get(), Child->GetExposedVersion().VersionGuid);
 		UNiagaraRendererProperties* Inherited = ChildVersion.GetEmitterData()->GetRenderers()[0];
+		const TArray<UNiagaraRendererProperties*> InheritedOrder = ChildVersion.GetEmitterData()->GetRenderers();
+		int32 ChildNotifications = 0;
+		const FDelegateHandle ChildObserver = Child->OnRenderersChanged().AddLambda([&ChildNotifications]() { ++ChildNotifications; });
+		ON_SCOPE_EXIT
+		{
+			Child->OnRenderersChanged().Remove(ChildObserver);
+		};
+		Transactions->Reset(NSLOCTEXT("RendererReorderTests", "InheritedReady", "Inherited fixture ready"));
 		TestTrue(TEXT("Inherited merge identity recognized"), HasBaseRenderer(ChildVersion, Inherited));
-		TestFalse(TEXT("Inherited query is strict by default"), CanMoveRenderer(ChildVersion, Inherited, 1));
-		TestFalse(TEXT("Inherited move rejected"), MoveRenderer(ChildVersion, Inherited, 1));
-		TestTrue(TEXT("Processing query opts into inherited moves"), CanMoveRenderer(ChildVersion, Inherited, 1, true));
-		TestTrue(TEXT("Processing move opts into inherited moves"), MoveRenderer(ChildVersion, Inherited, 1, true, true));
-		TestEqual(TEXT("Inherited opt-in moves to final index"), ChildVersion.GetEmitterData()->GetRenderers()[1], Inherited);
+		TestTrue(TEXT("Native query permits inherited moves"), CanMoveRenderer(ChildVersion, Inherited, 1));
+		TestEqual(TEXT("Query has no notification"), ChildNotifications, 0);
+		TestEqual(TEXT("Query has no undo entry"), Transactions->GetQueueLength(), 0);
+		TestTrue(TEXT("Native move permits inherited moves"), MoveRenderer(ChildVersion, Inherited, 1));
+		TestEqual(TEXT("Native move uses final index"), ChildVersion.GetEmitterData()->GetRenderers()[1], Inherited);
+		TestTrue(TEXT("Moved renderer retains inherited identity"), HasBaseRenderer(ChildVersion, Inherited));
+		TestEqual(TEXT("Native move notifies once"), ChildNotifications, 1);
+		TestEqual(TEXT("Native move creates one undo entry"), Transactions->GetQueueLength(), 1);
+		TestTrue(TEXT("Undo inherited native move"), GEditor->UndoTransaction());
+		TestEqual(TEXT("Undo restores inherited order"), ChildVersion.GetEmitterData()->GetRenderers(), InheritedOrder);
 		UNiagaraRendererProperties* Local = Inherited->StaticDuplicateWithNewMergeId(Child.Get());
 		Child->AddRenderer(Local, ChildVersion.Version);
 		TestFalse(TEXT("Copy has a local merge identity"), HasBaseRenderer(ChildVersion, Local));
@@ -403,7 +434,7 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 			const TSharedRef<FNiagaraStackEntryDragDropOp> Drag = MakeShared<FNiagaraStackEntryDragDropOp>(TArray<UNiagaraStackEntry*>({Items[2]}));
 			const UNiagaraStackEntry::FDropRequest MoveRequest(Drag, EItemDropZone::AboveItem,
 				UNiagaraStackEntry::EDragOptions::None, UNiagaraStackEntry::EDropOptions::None);
-			const auto MoveResult = Items[0]->Drop(MoveRequest);
+			const TOptional<UNiagaraStackEntry::FDropRequestResponse> MoveResult = Items[0]->Drop(MoveRequest);
 			TestEqual(TEXT("Inherited drag follows processing mode"), MoveResult.IsSet() && MoveResult->DropZone.IsSet(), bProcessingOnly);
 			TestEqual(TEXT("Backward drag uses final index"), Renderers()[bProcessingOnly ? 0 : 2], OriginalOrder[2]);
 
@@ -412,7 +443,7 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 			const TSharedRef<FNiagaraStackEntryDragDropOp> CopyDrag = MakeShared<FNiagaraStackEntryDragDropOp>(TArray<UNiagaraStackEntry*>({Items[2]}));
 			const UNiagaraStackEntry::FDropRequest CopyRequest(CopyDrag, EItemDropZone::AboveItem,
 				UNiagaraStackEntry::EDragOptions::Copy, UNiagaraStackEntry::EDropOptions::None);
-			const auto CopyResult = Items[0]->Drop(CopyRequest);
+			const TOptional<UNiagaraStackEntry::FDropRequestResponse> CopyResult = Items[0]->Drop(CopyRequest);
 			TestTrue(TEXT("Inherited copy accepted"), CopyResult.IsSet() && CopyResult->DropZone.IsSet());
 			if (TestEqual(TEXT("Copy adds one renderer"), Renderers().Num(), 4))
 			{
@@ -446,7 +477,8 @@ void FNiagaraRendererAssetOperationsSpec::Define()
 		bUseStateless = true;
 		CreateView(true);
 		const FVersionedNiagaraEmitter StandardInstance = System->GetEmitterHandle(0).GetInstance();
-		TestTrue(TEXT("Reorder standard before save"), MoveRenderer(StandardInstance, StandardInstance.GetEmitterData()->GetRenderers()[0], 2));
+		TestTrue(TEXT("Reorder standard before save"),
+			MoveRenderer(StandardInstance, StandardInstance.GetEmitterData()->GetRenderers()[0], 2));
 		TestTrue(TEXT("Reorder stateless before save"), Move(OriginalOrder[2], 0));
 		TArray<FGuid> StandardIds;
 		TArray<FGuid> StatelessIds;

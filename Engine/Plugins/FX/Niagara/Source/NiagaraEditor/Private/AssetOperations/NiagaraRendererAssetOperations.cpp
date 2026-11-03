@@ -2,6 +2,7 @@
 
 #include "AssetOperations/NiagaraRendererAssetOperations.h"
 
+#include "Containers/Array.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraRendererProperties.h"
 #include "NiagaraScriptMergeManager.h"
@@ -13,7 +14,20 @@
 namespace UE::Niagara::AssetOperations
 {
 
-bool HasBaseRenderer(FVersionedNiagaraEmitter Emitter, const UNiagaraRendererProperties* Renderer)
+namespace NiagaraRendererAssetOperationsLocal
+{
+	static bool IsValidRendererMove(const TArray<UNiagaraRendererProperties*>& Renderers, const UNiagaraRendererProperties* Renderer, int32 NewIndex)
+	{
+		if (Renderer == nullptr)
+		{
+			return false;
+		}
+		const int32 CurrentIndex = Renderers.IndexOfByKey(Renderer);
+		return CurrentIndex != INDEX_NONE && CurrentIndex != NewIndex && Renderers.IsValidIndex(NewIndex);
+	}
+}
+
+bool HasBaseRenderer(const FVersionedNiagaraEmitter& Emitter, const UNiagaraRendererProperties* Renderer)
 {
 	const FVersionedNiagaraEmitterData* EmitterData = Emitter.GetEmitterData();
 	if (EmitterData == nullptr || Renderer == nullptr)
@@ -25,34 +39,20 @@ bool HasBaseRenderer(FVersionedNiagaraEmitter Emitter, const UNiagaraRendererPro
 	return Parent.Emitter != nullptr && FNiagaraScriptMergeManager::Get()->HasBaseRenderer(Parent, Renderer->GetMergeId());
 }
 
-bool CanMoveRenderer(FVersionedNiagaraEmitter Emitter, const UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bAllowInherited)
+bool CanMoveRenderer(const FVersionedNiagaraEmitter& Emitter, const UNiagaraRendererProperties* Renderer, int32 NewIndex)
 {
 	const FVersionedNiagaraEmitterData* EmitterData = Emitter.GetEmitterData();
-	if (EmitterData == nullptr || Renderer == nullptr)
-	{
-		return false;
-	}
-
-	const auto& Renderers = EmitterData->GetRenderers();
-	const int32 CurrentIndex = Renderers.IndexOfByKey(Renderer);
-	return CurrentIndex != INDEX_NONE && CurrentIndex != NewIndex && Renderers.IsValidIndex(NewIndex) && (bAllowInherited || !HasBaseRenderer(Emitter, Renderer));
+	return EmitterData != nullptr && NiagaraRendererAssetOperationsLocal::IsValidRendererMove(EmitterData->GetRenderers(), Renderer, NewIndex);
 }
 
 bool CanMoveRenderer(const UNiagaraStatelessEmitter* Emitter, const UNiagaraRendererProperties* Renderer, int32 NewIndex)
 {
-	if (Emitter == nullptr || Renderer == nullptr)
-	{
-		return false;
-	}
-
-	const auto& Renderers = Emitter->GetRenderers();
-	const int32 CurrentIndex = Renderers.IndexOfByKey(Renderer);
-	return CurrentIndex != INDEX_NONE && CurrentIndex != NewIndex && Renderers.IsValidIndex(NewIndex);
+	return Emitter != nullptr && NiagaraRendererAssetOperationsLocal::IsValidRendererMove(Emitter->GetRenderers(), Renderer, NewIndex);
 }
 
-bool MoveRenderer(FVersionedNiagaraEmitter Emitter, UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bShouldTransact, bool bAllowInherited)
+bool MoveRenderer(const FVersionedNiagaraEmitter& Emitter, UNiagaraRendererProperties* Renderer, int32 NewIndex, bool bShouldTransact)
 {
-	if (!CanMoveRenderer(Emitter, Renderer, NewIndex, bAllowInherited))
+	if (!CanMoveRenderer(Emitter, Renderer, NewIndex))
 	{
 		return false;
 	}
