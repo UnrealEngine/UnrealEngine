@@ -287,7 +287,6 @@ TS_VECTOR4 TS_FN(Texture2DArraySampleGrad)(Texture2DArray Tex, SamplerState Samp
 	return Tex.SampleGrad(Sampler, UV, DDX, DDY);
 }
 
-#if FEATURE_LEVEL >= FEATURE_LEVEL_SM5 // Cubemap arrays are not supported in SM4 feature level
 TS_VECTOR4 TS_FN(TextureCubeArraySample)(TextureCubeArray Tex, SamplerState Sampler, float4 UV)
 {
 	return Tex.Sample(Sampler, UV);
@@ -338,4 +337,3 @@ TS_VECTOR4 TS_FN(TextureCubeArrayGatherAlpha)(TextureCubeArray Tex, SamplerState
 	uint StatusIgnored;
 	return Tex.GatherAlpha(Sampler, UV, StatusIgnored);
 }
-#endif // FEATURE_LEVEL >= FEATURE_LEVEL_SM5
