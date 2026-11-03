@@ -2,9 +2,12 @@
 
 #include "Editor/Promises/Derivation/RigPromiseUpgradeDerivation.h"
 
+#include "Animation/Skeleton.h"
+#include "AnimationDataSource.h"
 #include "ControlRig.h"
 #include "ControlRigEditorAsset.h"
 #include "Editor/Promises/Derivation/RigPromiseDerivation.h"
+#include "Engine/SkeletalMesh.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/EnumClassFlags.h"
 #include "Promises/RigPromiseStore.h"
@@ -45,6 +48,14 @@ namespace UE::ControlRigEditor::Promises
 		if (!ConstructedRig)
 		{
 			return;
+		}
+
+		// Register the preview mesh's skeleton as UControlRig::OwnerComponent, so a construction that imports bones from the skeleton finds them.
+		USkeletalMesh* const PreviewMesh = Asset.GetPreviewMesh();
+		USkeleton* const PreviewSkeleton = PreviewMesh ? PreviewMesh->GetSkeleton() : nullptr;
+		if (PreviewSkeleton)
+		{
+			ConstructedRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, PreviewSkeleton);
 		}
 
 		ConstructedRig->ExecuteConstructionEvents();
