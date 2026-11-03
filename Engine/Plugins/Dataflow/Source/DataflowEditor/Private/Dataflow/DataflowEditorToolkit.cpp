@@ -272,12 +272,42 @@ namespace UE::Dataflow::Private
 		if (TSharedPtr<const FDataflowNode> Node = Message.Node.Pin())
 		{
 			Timestamp = Node->GetTimestamp();
+			PendingNodes.Add(Node->GetGuid());
 		}
 		Entries.Emplace(FEntry
 			{
 				.Timestamp = Timestamp,
 				.Message = Message,
+				.bPending = true,
 			});
+	}
+
+	void FLogMessageStorage::MarkPending(const FDataflowNode& Node)
+	{
+		PendingNodes.Add(Node.GetGuid());
+	}
+
+	void FLogMessageStorage::CommitAll()
+	{
+		// Drop the previously-committed entries for every node touched this cycle
+		// Entries still tagged pending are what we're about to promote in their place.
+		Entries.RemoveAllSwap([this](const FEntry& Entry)
+		{
+			if (Entry.bPending)
+			{
+				return false;
+			}
+			const TSharedPtr<const FDataflowNode> Node = Entry.Message.Node.Pin();
+			return Node.IsValid() && PendingNodes.Contains(Node->GetGuid());
+		});
+
+		// Promote everything that survived (either pending from this cycle, or committed for nodes we didn't touch) into the committed set.
+		for (FEntry& Entry : Entries)
+		{
+			Entry.bPending = false;
+		}
+
+		PendingNodes.Reset();
 	}
 
 	void FLogMessageStorage::GetMessageForNode(const FDataflowNode& Node, TArray<UE::Dataflow::FContext::FLogMessage>& OutMessages) const
@@ -322,9 +352,9 @@ namespace UE::Dataflow::Private
 					bKeep = false;
 				}
 			}
-			else
+			else if (!Entry.Message.Node.IsValid())
 			{
-				// invalid node , remove the message even if the node does not match
+				// cleanupo orphaned entries (destroyed nodes or messages not associated with a node)
 				bKeep = false;
 			}
 			if (bKeep)
@@ -843,6 +873,9 @@ bool FDataflowEditorToolkit::OnRequestClose(EAssetEditorCloseReason InCloseReaso
 /** Called when this toolkit is being closed */
 void FDataflowEditorToolkit::OnClose()
 {
+	// Make sure we deselect nodes upon closing to prevent the editor from keeping any visualization component in the outliner across editor sessions
+	DeselectDataflowNodes(SelectedDataflowNodes);
+
 	// Tear down property gizmos before the mode's tools context is destroyed.
 	if (PropertyGizmoManager && PropertyGizmoManager->HasActiveGizmos())
 	{
@@ -1996,6 +2029,32 @@ const TObjectPtr<UDataflowEdNode> FDataflowEditorToolkit::GetOnlyFromSet(const T
 	return nullptr;
 }
 
+void FDataflowEditorToolkit::DeselectDataflowNodes(const TSet<TObjectPtr<UDataflowEdNode>>& InNodesToDeselect)
+{
+	if (InNodesToDeselect.IsEmpty())
+	{
+		return;
+	}
+
+	// Copy the set to make sure it is not the same as SelectedDataflowNodes and avoid removal while iterating 
+	TSet<TObjectPtr<UDataflowEdNode>> NodesToDeselect(InNodesToDeselect);
+	for (const TObjectPtr<UDataflowEdNode>& Node : NodesToDeselect)
+	{
+		if (Node)
+		{
+			// remove from renderable node for construction view
+			Node->SetShouldRenderNode(false);
+		}
+		SelectedDataflowNodes.Remove(Node);
+	}
+
+	// Force the construction scene to rebuild so any components owned by the deselected nodes are removed from the scene and the outliner.
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		EditorContent->SetConstructionDirty(true);
+	}
+}
+
 void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewSelection)
 {
 	// update the current selection set and keep the previous one
@@ -2012,24 +2071,16 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 	TSet<TObjectPtr<UDataflowEdNode>> StillSelectedNodes = PreviouslySelectedNodes.Intersect(SelectedDataflowNodes);
 	TSet<TObjectPtr<UDataflowEdNode>> NewlySelectedNodes = SelectedDataflowNodes.Difference(PreviouslySelectedNodes);
 
-	// update the render flag 
-	auto SetShouldRenderNodeFlag = [](const TSet<TObjectPtr<UDataflowEdNode>>& Nodes, bool bValue)
-		{
-			for (UDataflowEdNode* const Node : Nodes)
-			{
-				if (Node)
-				{
-					Node->SetShouldRenderNode(bValue);
-				}
-			}
-		};
-
 	const TObjectPtr<UDataflowEdNode> PrevSelectedNode = GetOnlyFromSet(PreviouslySelectedNodes);
 	const TObjectPtr<UDataflowEdNode> NewSelectedNode = GetOnlyFromSet(SelectedDataflowNodes);
 	const bool bSingleSelectionChanged = (PrevSelectedNode != NewSelectedNode);
 
-	SetShouldRenderNodeFlag(DeselectedNodes, false);
-	SetShouldRenderNodeFlag({ NewSelectedNode }, true);
+	// DeselectDataflowNodes takes care of the book keeping required when unselected nodes
+	DeselectDataflowNodes(DeselectedNodes);
+	if (NewSelectedNode)
+	{
+		NewSelectedNode->SetShouldRenderNode(true);
+	}
 
 	// todo : move the tool logic somewhere else: we should not be activelly looking for a collection here, we should have some sort of interface to talk to the tools
 	UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId));
@@ -2044,10 +2095,13 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent(); EditorContent->GetDataflowAsset())
 	{
 		EditorContent->SetSelectedNode(NewSelectedNode);
-		EditorContent->SetSelectedCollection(nullptr, /*bCollectionIsInput=*/ false);
 
 		if (bSingleSelectionChanged)
 		{
+			// A running tool keeps the collection it started with while its node stays selected
+			constexpr bool bCollectionIsInput = false;
+			EditorContent->SetSelectedCollection(nullptr, bCollectionIsInput);
+
 			// if alt is pressed, select make sure the first component is selected 
 			if (GetDataflowGraphEditor()->IsAltDown())
 			{
@@ -2255,20 +2309,18 @@ void FDataflowEditorToolkit::OnNodeInvalidated(UDataflow& DataflowAsset, FDatafl
 		}
 	}
 
-	LogMessages->RemoveForNode(Node, Node.GetTimestamp());
+	LogMessages->MarkPending(Node);
 }
 
 void FDataflowEditorToolkit::OnNodeDeleted(const TSet<UObject*>& NewSelection)
 {
 	const TSet<TObjectPtr<UDataflowEdNode>> DeletedNodes = FilterDataflowEdNodesFromSet(NewSelection);
 
+	DeselectDataflowNodes(DeletedNodes);
+
 	FGraphPanelSelectionSet DeletedNodesSet;
 	for (UDataflowEdNode* Node : DeletedNodes)
 	{
-		if (SelectedDataflowNodes.Contains(Node))
-		{
-			SelectedDataflowNodes.Remove(Node);
-		}
 		DeletedNodesSet.Add(Node);
 	}
 
@@ -2305,6 +2357,10 @@ void FDataflowEditorToolkit::OnSimulationViewSelectionChanged(const TArray<UPrim
 
 void FDataflowEditorToolkit::OnNodeBeginEvaluate(const FDataflowNode* Node, const FDataflowOutput* Output)
 {
+	if (Node)
+	{
+		LogMessages->MarkPending(*Node);
+	}
 	if (bDataflowLogNodeEvaluation)
 	{
 		if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
@@ -2563,8 +2619,9 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 						check(IsInGameThread());
 
 						const FDateTime EndEvaluationTime = FDateTime::Now();
-						// refresh views 
-						if (TSharedPtr<FDataflowEditorToolkit> ToolKit = WeakToolkit.Pin())
+						TSharedPtr<FDataflowEditorToolkit> ToolKit = WeakToolkit.Pin();
+						// refresh views
+						if (ToolKit)
 						{
 							ToolKit->bViewsNeedRefresh = true;
 							ToolKit->GraphEditor->NotifyGraphChanged();
@@ -2584,6 +2641,11 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 								}
 								EditorContent->SetConstructionDirty(true);
 							}
+						}
+						// last operation to make sure we capture all log message emitted in this function
+						if (ToolKit)
+						{
+							ToolKit->LogMessages->CommitAll();
 						}
 					};
 				bool bUseAsyncEvaluation = false;

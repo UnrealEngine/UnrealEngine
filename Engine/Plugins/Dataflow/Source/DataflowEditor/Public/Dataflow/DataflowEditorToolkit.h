@@ -50,7 +50,9 @@ namespace UE::Dataflow
 	class FDataflowNodeDetailExtensionHandler;
 	namespace Private
 	{
-		// stores the log message per node and 
+		// Class to store log messages emitted by nodes
+		// @see MarkPending()
+		// @see CommitAll()
 		struct FLogMessageStorage
 		{
 		public:
@@ -62,14 +64,22 @@ namespace UE::Dataflow
 			void GetMessage(int32 Index, UE::Dataflow::FContext::FLogMessage& OutMessage) const;
 			EMessageSeverity::Type GetMaxSeverity();
 
+			// Mark a node as touched in the current evaluation cycle. @see CommitAll() for details
+			void MarkPending(const FDataflowNode& Node);
+
+			// Called at the end of a graph evaluation: for every node marked pending, drop its prior committed entries; then promote all pending entries to committed.
+			void CommitAll();
+
 		private:
 			struct FEntry
 			{
 				UE::Dataflow::FTimestamp Timestamp;
 				UE::Dataflow::FContext::FLogMessage Message;
+				bool bPending = true;
 			};
 
 			TArray<FEntry> Entries;
+			TSet<FGuid> PendingNodes;
 		};
 	}
 }
@@ -200,6 +210,16 @@ protected:
 	UE_API void OnNodeSelectionChanged(const TSet<UObject*>& NewSelection);
 	UE_API void OnNodeInvalidated(UDataflow& DataflowAsset, FDataflowNode& Node);
 	UE_API void OnNodeDeleted(const TSet<UObject*>& NewSelection);
+
+	/**
+	 * Central deselection: drops the given nodes from SelectedDataflowNodes,
+	 * clears their bRenderInAssetEditor flag (which also removes them from
+	 * UDataflow::RenderTargets), and marks the construction scene dirty so it
+	 * rebuilds without their components. Every path that stops showing a node
+	 * (selection change, node deletion, editor close, editor reset) MUST go
+	 * through this to keep those three states in lockstep.
+	 */
+	UE_API void DeselectDataflowNodes(const TSet<TObjectPtr<UDataflowEdNode>>& NodesToDeselect);
 	UE_API void OnAssetPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
 	UE_API void OnConstructionViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements);
 	UE_API void OnSimulationViewSelectionChanged(const TArray<UPrimitiveComponent*>& SelectedComponents, const TArray<FDataflowBaseElement*>& SelectedElements);
