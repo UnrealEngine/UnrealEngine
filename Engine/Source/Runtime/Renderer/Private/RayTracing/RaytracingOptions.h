@@ -51,11 +51,14 @@ struct FRayTracingPrimaryRaysOptions
 
 enum class ERayTracingPipelineCompatibilityFlags
 {
-	// Rendering feature can use the full ray tracing pipeline, with raygen, hit and miss shaders.
-	FullPipeline = 1 << 0,
-
 	// Rendering feature can use inline ray tracing
-	Inline  = 1 << 1,
+	Inline = 1 << 0,
+
+	// Rendering feature can use the full ray tracing pipeline, with raygen, hit and miss shaders, using simplified material payload.
+	SimplifiedMaterialPipeline = 1 << 1,
+
+	// Rendering feature can use the full ray tracing pipeline, with raygen, hit and miss shaders.
+	FullPipeline = 1 << 2,
 };
 ENUM_CLASS_FLAGS(ERayTracingPipelineCompatibilityFlags);
 
