@@ -2846,7 +2846,7 @@ public:
 	 *
 	 * @return Returns the dilatable time
 	 */
-	FGameTime GetTime() const;
+	UE_API FGameTime GetTime() const;
 
 	/** Helper for getting the time since a certain time. */
 	double TimeSince(double Time) const;
@@ -4668,13 +4668,6 @@ inline double UWorld::GetAudioTimeSeconds() const
 inline float UWorld::GetDeltaSeconds() const
 {
 	return DeltaTimeSeconds;
-}
-
-inline FGameTime UWorld::GetTime() const
-{
-	return FGameTime::CreateDilated(
-		RealTimeSeconds, DeltaRealTimeSeconds,
-		TimeSeconds, DeltaTimeSeconds);
 }
 
 inline double UWorld::TimeSince(double Time) const

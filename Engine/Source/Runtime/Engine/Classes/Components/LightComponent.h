@@ -518,12 +518,7 @@ public:
 	ENGINE_API float GetRayEndBias() const;
 	ENGINE_API const FStaticShadowDepthMap* GetStaticShadowDepthMap() const;
 
-	inline static FLightSceneProxyDesc BuildSceneProxyDesc(const ULightComponent& InLightComponent)
-	{
-		FLightSceneProxyDesc ProxyDesc;
-		BuildSceneProxyDesc(InLightComponent, ProxyDesc);
-		return ProxyDesc;
-	}
+	ENGINE_API static FLightSceneProxyDesc BuildSceneProxyDesc(const ULightComponent& InLightComponent);
 
 protected:
 

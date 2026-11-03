@@ -193,6 +193,8 @@ float FRenderTarget::GetEngineDisplayGamma() // static
 	}
 }
 
+const UE::Color::FColorSpace& FRenderTarget::GetLimitingColorSpace() const { return UE::Color::FColorSpace::GetSRGB(); }
+
 FRenderTarget::FRenderTarget() = default;
 FRenderTarget::~FRenderTarget() = default;
 

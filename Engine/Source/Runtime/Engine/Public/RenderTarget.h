@@ -75,7 +75,7 @@ public:
 	virtual float GetMaximumLuminanceInNits() const { return 100.f; }
 	virtual float GetMaximumFullFrameLuminanceInNits() const { return 100.f; }
 	virtual float GetHDRPaperWhiteInNits() const { return 203.f; }
-	virtual const UE::Color::FColorSpace& GetLimitingColorSpace() const { return UE::Color::FColorSpace::GetSRGB(); }
+	ENGINE_API virtual const UE::Color::FColorSpace& GetLimitingColorSpace() const;
 
 	/**
 	* Handles freezing/unfreezing of rendering

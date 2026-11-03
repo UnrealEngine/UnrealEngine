@@ -800,10 +800,7 @@ public:
 	 * Making windows allows us to have popups that go outside the parent window, but cannot
 	 * be used in fullscreen and do not have per-pixel alpha.
 	 */
-	virtual FPopupMethodReply OnQueryPopupMethod() const
-	{
-		return FPopupMethodReply::Unhandled();
-	}
+	SLATECORE_API virtual FPopupMethodReply OnQueryPopupMethod() const;
 
 	/**
 	 * Called when navigation is requested

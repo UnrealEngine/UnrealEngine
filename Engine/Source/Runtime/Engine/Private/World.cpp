@@ -6900,6 +6900,13 @@ bool UWorld::HasBegunPlay() const
 	return GetBegunPlay() && PersistentLevel && PersistentLevel->Actors.Num();
 }
 
+FGameTime UWorld::GetTime() const
+{
+	return FGameTime::CreateDilated(
+		RealTimeSeconds, DeltaRealTimeSeconds,
+		TimeSeconds, DeltaTimeSeconds);
+}
+
 bool UWorld::AreActorsInitialized() const
 {
 	return bActorsInitialized && PersistentLevel && PersistentLevel->Actors.Num();

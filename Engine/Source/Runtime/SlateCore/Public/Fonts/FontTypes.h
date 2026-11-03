@@ -6,6 +6,7 @@
 #include "Containers/Set.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
+#include "Fonts/OnReleaseFontResources.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Math/UnrealMathSSE.h"
 #include "Templates/SharedPointer.h"
@@ -13,9 +14,6 @@
 #include "Textures/TextureAtlas.h"
 
 class FSlateShaderResource;
-
-
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnReleaseFontResources, const class FSlateFontCache&);
 
 
 struct FSlateFontKey

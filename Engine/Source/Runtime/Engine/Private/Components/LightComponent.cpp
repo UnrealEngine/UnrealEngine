@@ -566,6 +566,13 @@ const FStaticShadowDepthMap* ULightComponent::GetStaticShadowDepthMap() const
 	return &StaticShadowDepthMap;
 }
 
+FLightSceneProxyDesc ULightComponent::BuildSceneProxyDesc(const ULightComponent& InLightComponent)
+{
+	FLightSceneProxyDesc ProxyDesc;
+	BuildSceneProxyDesc(InLightComponent, ProxyDesc);
+	return ProxyDesc;
+}
+
 float ULightComponent::ComputeLightBrightness() const
 {
 	return UE::Lights::ApplyIESBrightness(Intensity, GetLightUnits(), IESTexture, bUseIESBrightness, IESBrightnessScale);

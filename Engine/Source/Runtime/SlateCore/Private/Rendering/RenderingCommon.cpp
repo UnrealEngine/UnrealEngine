@@ -99,6 +99,11 @@ FReply ISlateViewport::OnMotionDetected( const FGeometry& MyGeometry, const FMot
 	return FReply::Unhandled();
 }
 
+FPopupMethodReply ISlateViewport::OnQueryPopupMethod() const
+{
+	return FPopupMethodReply::Unhandled();
+}
+
 FNavigationReply ISlateViewport::OnNavigation( const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent )
 {
 	return FNavigationReply::Stop();

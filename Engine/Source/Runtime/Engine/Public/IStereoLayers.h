@@ -102,7 +102,7 @@ public:
 		FLayerDesc& operator=(const FLayerDesc&) = default;
 		FLayerDesc& operator=(FLayerDesc&&) = default;
 
-		bool HasValidTexture() const { return (TextureObj.IsValid() && TextureObj->GetResource() != nullptr); }
+		ENGINE_API bool HasValidTexture() const;
 		bool IsVisible() const { return !(Flags & LAYER_FLAG_HIDDEN) && HasValidTexture(); }
 
 		// Layer IDs must be larger than 0

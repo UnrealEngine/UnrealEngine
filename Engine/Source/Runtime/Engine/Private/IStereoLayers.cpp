@@ -4,6 +4,8 @@
 
 #include "Engine/TextureRenderTarget2D.h"
 
+bool IStereoLayers::FLayerDesc::HasValidTexture() const { return (TextureObj.IsValid() && TextureObj->GetResource() != nullptr); }
+
 IStereoLayers::FLayerDesc IStereoLayers::GetDebugCanvasLayerDesc(UTextureRenderTarget2D* Texture)
 {
 	// Default debug layer desc
