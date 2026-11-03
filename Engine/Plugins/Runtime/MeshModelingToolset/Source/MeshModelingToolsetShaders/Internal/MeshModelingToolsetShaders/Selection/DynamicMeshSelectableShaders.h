@@ -53,6 +53,7 @@ class FDynamicMeshSelectionTriangleVisibilityPS : public FGlobalShader
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(float, FrontFaceSign)
+		SHADER_PARAMETER(uint32, bShowBackFaces)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
@@ -69,6 +70,32 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, )
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, VertexPositionsPerTriangleCorner)
 END_SHADER_PARAMETER_STRUCT()
+
+class FDynamicMeshSelectableFrontFacingCS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FDynamicMeshSelectableFrontFacingCS, MESHMODELINGTOOLSETSHADERS_API);
+	SHADER_USE_PARAMETER_STRUCT(FDynamicMeshSelectableFrontFacingCS, FGlobalShader);
+
+public:
+	static constexpr uint32 ThreadGroupSize = 64;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FDynamicMeshSelectableOcclusionParameters, Occlusion)
+
+		SHADER_PARAMETER(uint32, NumTriangles)
+		SHADER_PARAMETER(uint32, NumSlotsPerTriangle)
+		SHADER_PARAMETER(uint32, bElementIndexIsTriangleIndex)
+		SHADER_PARAMETER(uint32, NumElements)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ElementPerTriangleSlot)
+
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutFrontFacingMask)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters);
+	static void ModifyCompilationEnvironment(
+		const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment);
+};
 
 BEGIN_SHADER_PARAMETER_STRUCT(FDynamicMeshSelectionRegionParameters, )
 	SHADER_PARAMETER(FIntPoint, Min)
@@ -132,8 +159,10 @@ public:
 		SHADER_PARAMETER(uint32, NumPoints)
 		SHADER_PARAMETER(uint32, NumSelectables)
 		SHADER_PARAMETER(uint32, bIncludeOccluded)
+		SHADER_PARAMETER(uint32, bUseFrontFacingPointMask)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, VertexPositionPerPoint)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, FrontFacingPointMask)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VisibilityTriangleIndex)
 
@@ -177,8 +206,10 @@ public:
 		SHADER_PARAMETER(uint32, NumSelectables)
 		SHADER_PARAMETER(uint32, bSelectableIndexIsLineIndex)
 		SHADER_PARAMETER(uint32, bIncludeOccluded)
+		SHADER_PARAMETER(uint32, bUseFrontFacingLineMask)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectableEdgePerLine)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, FrontFacingLineMask)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VisibilityTriangleIndex)
 
@@ -227,8 +258,10 @@ public:
 		SHADER_PARAMETER(uint32, NumSelectables)
 		SHADER_PARAMETER(uint32, bSelectableFaceIndexIsTriangleIndex)
 		SHADER_PARAMETER(uint32, bIncludeOccluded)
+		SHADER_PARAMETER(uint32, bUseFrontFacingFaceMask)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectableFacePerTriangle)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, FrontFacingFaceMask)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, VisibilityTriangleIndex)
 
@@ -320,12 +353,14 @@ public:
 		SHADER_PARAMETER(uint32, NumSelectablesPerLine)
 		SHADER_PARAMETER(uint32, bRequireAllSelectablesPerLine)
 		SHADER_PARAMETER(uint32, MaxVertexID)
+		SHADER_PARAMETER(uint32, bUseFrontFacingLineMask)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SelectionMask)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HoverMask)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectablesPerLine)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, VertexIDPairPerLine)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float>, SoftWeightPerVertexID)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, FrontFacingLineMask)
 
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutLineOverlayAttributes)
 	END_SHADER_PARAMETER_STRUCT()
@@ -396,6 +431,8 @@ public:
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDynamicMeshSelectableOverlayCommonParameters, Common)
 
 		SHADER_PARAMETER(uint32, bSelectableFaceIndexIsTriangleIndex)
+		SHADER_PARAMETER(float, FrontFaceSign)
+		SHADER_PARAMETER(uint32, bShowBackFaces)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, SelectableFacePerTriangle)
 	END_SHADER_PARAMETER_STRUCT()

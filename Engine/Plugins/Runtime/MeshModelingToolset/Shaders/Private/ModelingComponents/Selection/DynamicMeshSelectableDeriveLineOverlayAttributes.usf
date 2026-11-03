@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "/Engine/Public/Platform.ush"
+#include "DynamicMeshSelectionTriangleVisibility.ush"
 #include "DynamicMeshSelectableSelectionMask.ush"
 #include "DynamicMeshSelectableLineOverlayAttributes.ush"
 
@@ -9,10 +10,12 @@ uint bSelectableIndexIsLineIndex;
 uint NumSelectablesPerLine;
 uint bRequireAllSelectablesPerLine;
 uint MaxVertexID;
+uint bUseFrontFacingLineMask;
 
 Buffer<uint> SelectablesPerLine;
 Buffer<uint> VertexIDPairPerLine;
 StructuredBuffer<float> SoftWeightPerVertexID;
+StructuredBuffer<uint> FrontFacingLineMask;
 
 RWBuffer<uint> OutLineOverlayAttributes;
 
@@ -65,7 +68,8 @@ void DeriveLineOverlayAttributesCS(uint3 InDispatchThreadId : SV_DispatchThreadI
 
 	const uint LineVertexBase = LineIndex * 2u;
 	const uint AttributeBase = LineIndex * 3u;
-	OutLineOverlayAttributes[AttributeBase + 0u] = GetLineSelectionFlags(LineIndex);
+	const bool bBackFacing = !IsFrontFacing(bUseFrontFacingLineMask, FrontFacingLineMask, LineIndex);
+	OutLineOverlayAttributes[AttributeBase + 0u] = GetLineSelectionFlags(LineIndex) | (bBackFacing ? LineBackFacingFlag : 0u);
 	OutLineOverlayAttributes[AttributeBase + 1u] = asuint(LoadSoftWeight(VertexIDPairPerLine[LineVertexBase]));
 	OutLineOverlayAttributes[AttributeBase + 2u] = asuint(LoadSoftWeight(VertexIDPairPerLine[LineVertexBase + 1u]));
 }

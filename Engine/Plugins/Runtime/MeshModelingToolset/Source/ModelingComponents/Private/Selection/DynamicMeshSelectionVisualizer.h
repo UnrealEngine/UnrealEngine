@@ -30,6 +30,7 @@ public:
 	virtual void SetInActiveTransformation(bool bInInActiveTransformation) override;
 	virtual void MarkDirty(UE::Geometry::EGeometrySelectionVisualizerDirtyFlags InFlags) override;
 	virtual void SetStyle(const UE::Geometry::FGeometrySelectionVisualizerStyle& InStyle) override;
+	virtual void SetShowBackFaces(bool bInShowBackFaces) override;
 
 	void Initialize(UWorld* InWorld, UE::Geometry::FDynamicMeshSelectionVisibilityBufferCacheRef InVisibilityBufferCache);
 	void Shutdown();
