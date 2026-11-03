@@ -126,7 +126,10 @@ namespace UnrealBuildTool
 			XmlConfig.ApplyTo(_buildConfiguration);
 			arguments.ApplyTo(_buildConfiguration);
 
-			// Enabled plugin queries must use build selection, rather than IDE project-generation selection.
+			
+			 // Project-generation mode suppresses target-rule plugin overrides (bShouldTargetRulesTogglePlugins).
+			 // EnabledPlugins must honor those overrides to report the same enabled plugins as a normal build.
+			// TODO: Document this hack for queries that use project-generation mode.
 			ProjectFileGenerator.GenerateProjectFiles = Query != QueryType.EnabledPlugins;
 
 			if (Query == null)
