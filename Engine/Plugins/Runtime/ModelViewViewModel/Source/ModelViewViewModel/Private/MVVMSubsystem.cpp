@@ -96,6 +96,32 @@ UMVVMView* UMVVMSubsystem::GetViewFromUserWidget(const UUserWidget* UserWidget)
 }
 
 
+UMVVMView* UMVVMSubsystem::K2_GetViewForClass(const UUserWidget* UserWidget, TSubclassOf<UUserWidget> OwningClass) const
+{
+	return GetViewForClass(UserWidget, OwningClass);
+}
+
+
+UMVVMView* UMVVMSubsystem::GetViewForClass(const UUserWidget* UserWidget, const UClass* OwningClass)
+{
+	if (!UserWidget || !OwningClass)
+	{
+		return nullptr;
+	}
+
+	for (UUserWidgetExtension* Extension : UserWidget->GetExtensions(UMVVMView::StaticClass()))
+	{
+		UMVVMView* View = CastChecked<UMVVMView>(Extension);
+		if (View->GetViewClass() && View->GetViewClass()->GetOuter() == OwningClass)
+		{
+			return View;
+		}
+	}
+
+	return nullptr;
+}
+
+
 bool UMVVMSubsystem::SetViewModelByNameOnAllViews(UUserWidget* UserWidget, FName ViewModelName, TScriptInterface<INotifyFieldValueChanged> ViewModel)
 {
 	if (!UserWidget || ViewModelName.IsNone())
