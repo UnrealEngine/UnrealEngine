@@ -8,6 +8,7 @@
 #include "MeshPartitionMeshData.h"
 #include "MeshPartitionBuildPerfStats.h"
 #include "MeshPartitionCollisionComponent.h"
+#include "MaterialCache/MaterialCacheVirtualTexture.h"
 
 #include "MeshPartitionPreviewSection.generated.h"
 
@@ -18,7 +19,6 @@ PREDECLARE_USE_GEOMETRY_CLASS(FDynamicMesh3);
 class UStaticMeshComponent;
 class UTexture;
 class UMaterialInstanceDynamic;
-class UMaterialCacheVirtualTexture;
 
 namespace UE::MeshPartition
 {

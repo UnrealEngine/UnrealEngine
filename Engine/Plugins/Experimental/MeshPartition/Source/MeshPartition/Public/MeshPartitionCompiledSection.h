@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "MaterialCache/MaterialCacheVirtualTexture.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "MeshPartitionGridSettings.h"
 #include "MeshPartitionCompiledSection.generated.h"
@@ -14,7 +15,6 @@ class UStaticMesh;
 class UTexture;
 class FWorldPartitionActorDescInstance;
 class URuntimeVirtualTexture;
-class UMaterialCacheVirtualTexture;
 
 namespace UE::MeshPartition
 {

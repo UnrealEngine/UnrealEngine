@@ -2,10 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/ObjectPtr.h"
-
-class UMaterialCacheVirtualTexture;
-class UWorld;
+#include "MaterialCache/MaterialCacheVirtualTexture.h"
 
 namespace UE::MeshPartition
 {
