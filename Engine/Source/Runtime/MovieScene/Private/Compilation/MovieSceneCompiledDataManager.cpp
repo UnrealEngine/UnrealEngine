@@ -1605,6 +1605,13 @@ void UMovieSceneCompiledDataManager::GatherTrack(const FMovieSceneBinding* Objec
 			}
 #endif
 
+			// GenerateSubSequenceData skips open-bounded sub sections, so they must not produce entities either
+			const UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Entry.Section);
+			if (SubSection && (!SubSection->HasStartFrame() || !SubSection->HasEndFrame()))
+			{
+				continue;
+			}
+
 			IMovieSceneEntityProvider* EntityProvider = Cast<IMovieSceneEntityProvider>(Entry.Section);
 			if (!EntityProvider)
 			{
@@ -1840,6 +1847,12 @@ bool UMovieSceneCompiledDataManager::GenerateSubSequenceData(UMovieSceneSubTrack
 			continue;
 		}
 
+		if (!SubSection->HasStartFrame() || !SubSection->HasEndFrame())
+		{
+			UE_LOGF(LogMovieScene, Error, "Sub section %ls has an open (infinite) bound, which is not supported for sub sections; the section will be skipped. Give it a closed start and end time.", *SubSection->GetPathName());
+			continue;
+		}
+
 		const FMovieSceneSequenceID InnerSequenceID = RootPath->ResolveChildSequenceID(SubSection->GetSequenceID());
 
 		FSubSequenceInstanceDataParams InstanceParams{ InnerSequenceID, Operand };
@@ -1945,6 +1958,12 @@ void UMovieSceneCompiledDataManager::PopulateSubSequenceTree(UMovieSceneSubTrack
 	{
 		UMovieSceneSubSection* SubSection  = Cast<UMovieSceneSubSection>(Entry.Section);
 		if (!SubSection || SubSection->GetSequence() == nullptr || SubSection->GetSequence()->GetMovieScene() == nullptr)
+		{
+			continue;
+		}
+
+		// Must mirror the skip in GenerateSubSequenceData, which produces no sub data for open-bounded sections
+		if (!SubSection->HasStartFrame() || !SubSection->HasEndFrame())
 		{
 			continue;
 		}
