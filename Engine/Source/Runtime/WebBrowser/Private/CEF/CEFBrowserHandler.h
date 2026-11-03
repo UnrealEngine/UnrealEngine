@@ -100,10 +100,7 @@ public:
 		CefRefPtr<CefClient>& Client,
 		CefBrowserSettings& Settings,
 		CefRefPtr<CefDictionaryValue>& extra_info,
-		bool* no_javascript_access) override
-	{
-		return OnBeforePopup(Browser, Frame, Target_Url, Target_Frame_Name, PopupFeatures, WindowInfo, Client, Settings, no_javascript_access);
-	}
+		bool* no_javascript_access) override;
 	virtual bool OnBeforePopup(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> Frame, const CefString& Target_Url, const CefString& Target_Frame_Name, const CefPopupFeatures& PopupFeatures, CefWindowInfo& WindowInfo, CefRefPtr<CefClient>& Client, CefBrowserSettings& Settings, bool* no_javascript_access);
 
 	// CefLoadHandler Interface
@@ -228,6 +225,9 @@ private:
 
 	/** Stores popup window features and settings */
 	TSharedPtr<FCEFBrowserPopupFeatures> BrowserPopupFeatures;
+
+	/** Whether the warning about an EpicWebHelper that ignores bJSBindingsInMainFrameOnly was logged. */
+	bool bWarnedAboutOldHelper = false;
 
 	// Include the default reference counting implementation.
 	IMPLEMENT_REFCOUNTING(FCEFBrowserHandler);
