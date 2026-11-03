@@ -73,6 +73,10 @@ ERayTracingRuntimeMode FTargetPlatformSettingsBase::ParseRuntimeRayTracingMode(c
 	{
 		return ERayTracingRuntimeMode::Inline;
 	}
+	else if (ModeString.Equals(TEXT("SimplifiedMaterial"), ESearchCase::IgnoreCase))
+	{
+		return ERayTracingRuntimeMode::SimplifiedMaterial;
+	}
 	else if (ModeString.Equals(TEXT("Full"), ESearchCase::IgnoreCase))
 	{
 		return ERayTracingRuntimeMode::Full;

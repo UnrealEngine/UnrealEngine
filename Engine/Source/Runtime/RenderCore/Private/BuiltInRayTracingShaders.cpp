@@ -11,6 +11,11 @@
 
 uint32 GetRaytracingMaterialPayloadSizeFullySimplified(EShaderPlatform ShaderPlatform)
 {
+	if (IsRayTracingSimplifiedMaterialPlatform(ShaderPlatform))
+	{
+		return 16u;
+	}
+
 	const bool bSubstrateAdaptive = Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform);
 	if (bSubstrateAdaptive)
 	{

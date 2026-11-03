@@ -519,9 +519,13 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 
 		if (HashTableIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
 		{
+		#if RT_SIMPLIFIED_MATERIAL_PAYLOAD
+			const float3 Albedo = ApplyDiffuseColorBoost(Payload.GetAlbedo(), DiffuseColorBoost);
+		#else
 			const FRayTracedLightingContext Context = CreateRayContext(TileCoord, PathIndex);
 			const FLumenHitLightingMaterial LumenMaterial = GetLumenHitLightingMaterial(Context, Payload, Ray);
 			const float3 Albedo = LumenMaterial.ApproxFullyRoughDiffuseColor;
+		#endif
 
 			float3 Lighting = Payload.GetRadiance();
 			Lighting += Albedo * (1.0f / PI) * SampleDirectIrradiance(RandSequence, HitTranslatedWorldPosition, HitNormal, TileCoord, PathIndex, DebugContext);

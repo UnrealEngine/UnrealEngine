@@ -189,7 +189,7 @@ namespace LumenWorldCache
 		return CVarLumenWorldCacheSupported.GetValueOnAnyThread()
 			&& DoesPlatformSupportLumenGI(ShaderPlatform)
 			&& RHISupportsWaveOperations(ShaderPlatform)
-			&& ShouldCompileRayTracingShadersForProject(ShaderPlatform)
+			&& ShouldCompileRayTracingShadersForProject(ShaderPlatform, /*bSupportsSimplifiedMaterial*/ true)
 			&& RHISupportsInlineRayTracing(ShaderPlatform);
 	}
 
@@ -198,7 +198,7 @@ namespace LumenWorldCache
 		return ShouldCompileShaders(ViewFamily.GetShaderPlatform())
 			&& CVarLumenWorldCacheAllowed.GetValueOnRenderThread()
 			&& Lumen::UseHardwareRayTracing(ViewFamily)
-			&& LumenHardwareRayTracing::IsRayGenSupported(ViewFamily.GetShaderPlatform())
+			&& LumenHardwareRayTracing::IsRayGenSupported(ViewFamily.GetShaderPlatform(), /*bSupportsSimplifiedMaterialMode*/ true)
 			&& LumenHardwareRayTracing::IsInlineSupported(ViewFamily.GetShaderPlatform());
 	}
 
@@ -451,7 +451,7 @@ class FLumenWorldCacheTracePaths : public FLumenHardwareRayTracingShaderBase
 		}
 
 		return LumenWorldCache::ShouldCompileShaders(Parameters.Platform)
-			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
+			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType, /*bSupportsSimplifiedMaterialMode*/ true);
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)

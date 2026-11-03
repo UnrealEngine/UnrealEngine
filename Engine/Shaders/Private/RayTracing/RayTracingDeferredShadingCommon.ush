@@ -31,6 +31,8 @@ FGBufferData GetGBufferDataFromSceneTexturesLoad(uint2 PixelCoord, bool bGetNorm
 	return DecodeGBufferData(GBufferA, GBufferB, GBufferC, GBufferD, GBufferE, GBufferF, GBufferVelocity, CustomNativeDepth, CustomStencil, SceneDepth, bGetNormalizedNormal, CheckerFromPixelPos(PixelCoord));
 }
 
+#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
+
 FGBufferData GetGBufferDataFromPayload(in FMaterialClosestHitPayload Payload)
 {
 	FGBufferData GBufferData = (FGBufferData)0;
@@ -58,3 +60,5 @@ FGBufferData GetGBufferDataFromPayload(in FPackedMaterialClosestHitPayload Paylo
 	FRayDesc DummyRay = (FRayDesc)0; // Not needed to unpack GBuffer
 	return GetGBufferDataFromPayload(UnpackRayTracingPayload(Payload, DummyRay));
 }
+
+#endif // !RT_SIMPLIFIED_MATERIAL_PAYLOAD

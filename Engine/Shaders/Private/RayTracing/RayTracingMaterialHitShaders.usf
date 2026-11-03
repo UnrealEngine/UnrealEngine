@@ -47,6 +47,13 @@
 #define MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING 0
 #include "/Engine/Private/Substrate/SubstrateExport.ush"
 
+#if RT_SIMPLIFIED_MATERIAL_PAYLOAD
+
+#include "/Engine/Private/BRDF.ush"
+#include "/Engine/Private/Lumen/LumenCardMaterial.ush"
+
+#else // RT_SIMPLIFIED_MATERIAL_PAYLOAD
+
 /** Computes sky diffuse lighting, including precomputed shadowing. */
 void GetSkyLighting(
 	FMaterialPixelParameters MaterialParameters,
@@ -624,6 +631,8 @@ void GetMaterialPayload(
 }
 #endif // SUBSTRATE_GBUFFER_FORMAT==1
 
+#endif // RT_SIMPLIFIED_MATERIAL_PAYLOAD
+
 RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	FPackedMaterialClosestHitPayload, PackedPayload,
 	FRayTracingIntersectionAttributes, Attributes)
@@ -636,9 +645,13 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 	FVertexFactoryInterpolantsVSToPS Interpolants;
 	const float3 TranslatedWorldPosition = TranslatedWorldRayOrigin() + RayTCurrent() * WorldRayDirection();
 	const float4 SvPosition = TranslatedWorldPositionToSvPosition(TranslatedWorldPosition);
-	
+
+#if RT_SIMPLIFIED_MATERIAL_PAYLOAD
+	CalcInterpolants((FRayCone)0, Attributes, Interpolants);
+#else
 	FRayCone PropagatedCone = PropagateRayCone(PackedPayload.GetRayCone(), 0 /* surface curvature */, RayTCurrent());
 	CalcInterpolants(PropagatedCone, Attributes, Interpolants);
+#endif
 
 #if VF_SUPPORTS_RAYTRACING_PREPARE_MATERIAL_PIXEL_PARAMETERS
 	float3 GeoNormal = 0;
@@ -654,6 +667,29 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 		GeoNormal = -GeoNormal;
 	}
 
+#if RT_SIMPLIFIED_MATERIAL_PAYLOAD
+	const bool bIsFrontFace = IsFrontFaceHit();
+
+	CurrentPayloadInputFlags = PackedPayload.GetFlags();
+
+	FPixelMaterialInputs PixelMaterialInputs;
+	{
+		const float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
+		CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, bIsFrontFace, TranslatedWorldPosition, TranslatedWorldPosition);
+	}
+
+	const FLumenCardMaterial CardMaterial = GetLumenCardMaterial(PixelMaterialInputs, MaterialParameters, SvPosition);
+
+	uint OutputFlags = bIsFrontFace ? RAY_TRACING_PAYLOAD_OUTPUT_FLAG_FRONT_FACE : RAY_TRACING_PAYLOAD_OUTPUT_FLAG_NONE;
+	#if MATERIAL_TWOSIDED
+		OutputFlags |= RAY_TRACING_PAYLOAD_OUTPUT_FLAG_TWO_SIDED;
+	#endif
+
+	PackedPayload.SetAlbedoAndFlags(CardMaterial.DiffuseColor, OutputFlags);
+	PackedPayload.SetRadiance(CardMaterial.Emissive);
+	PackedPayload.SetWorldNormal(CardMaterial.WorldNormal);
+	PackedPayload.SetGeometryNormal(GeoNormal);
+#else // RT_SIMPLIFIED_MATERIAL_PAYLOAD
 	const float Dither = PackedPayload.GetRandom();
 	bool bIsLumenPayload = PackedPayload.IsLumenPayload();
 	uint GPUSceneInstanceId = 0;
@@ -782,6 +818,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 		PackedPayload.SetRayCone(IorOverride_Unused);
 	#endif
 	}
+#endif // RT_SIMPLIFIED_MATERIAL_PAYLOAD
 #endif // USE_MATERIAL_CLOSEST_HIT_SHADER
 }
 

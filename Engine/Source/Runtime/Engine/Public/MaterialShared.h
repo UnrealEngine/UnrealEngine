@@ -1429,6 +1429,11 @@ public:
 	 */
 	FName PreferredShaderCodeFormat;
 
+	/**
+	 * Whether the shader platform uses the SimplifiedMaterial ray tracing mode, which changes the payload of every ray tracing material shader.
+	 */
+	bool bSimplifiedRayTracingMaterial;
+
 	/** The Substrate configuration used when compiling this material, can be tweaked in the material editor for live visualization of simplification. */
 	FSubstrateCompilationConfig SubstrateCompilationConfig;
 
@@ -1446,6 +1451,7 @@ public:
 		, Usage(EMaterialShaderMapUsage::Default)
 		, bIsCookedId(false)
 		, bUsingNewHLSLGenerator(false)
+		, bSimplifiedRayTracingMaterial(false)
 		, SubstrateCompilationConfig()
 #endif
 	{ }

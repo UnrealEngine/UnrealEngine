@@ -7,7 +7,9 @@
 #include "../PathTracing/Utilities/PathTracingRandomSequence.ush" 
 #include "../LightShaderParameters.ush"
 #include "RayTracingLightSampling.ush"
+#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 #include "RayTracingSkyLightEvaluation.ush"
+#endif
 #include "../LightGridCommon.ush"
 #include "/Engine/Shared/LightDefinitions.h"
 #include "/Engine/Shared/RayTracingTypes.h"
@@ -57,6 +59,8 @@ float3 GenerateReflectedRayDirection(
 
 	return RayDirection;
 }
+
+#if !RT_SIMPLIFIED_MATERIAL_PAYLOAD
 
 float3 ComputeIndirectLighting(
 	in float3 TranslatedWorldPosition,
@@ -461,3 +465,5 @@ FMaterialClosestHitPayload TraceRayAndAccumulateResults(
 
 	return UnpackRayTracingPayload(Payload, Ray);
 }
+
+#endif // !RT_SIMPLIFIED_MATERIAL_PAYLOAD
