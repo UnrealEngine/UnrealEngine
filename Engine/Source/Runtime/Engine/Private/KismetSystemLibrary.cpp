@@ -3996,5 +3996,17 @@ void UKismetSystemLibrary::BreakARFilter(
 	}
 }
 
+void UKismetSystemLibrary::ClipboardCopy(const FString& Text)
+{
+	FPlatformApplicationMisc::ClipboardCopy(*Text);
+}
+
+FString UKismetSystemLibrary::ClipboardPaste()
+{
+	FString Text;
+	FPlatformApplicationMisc::ClipboardPaste(Text);
+	return Text;
+}
+
 #undef LOCTEXT_NAMESPACE
 

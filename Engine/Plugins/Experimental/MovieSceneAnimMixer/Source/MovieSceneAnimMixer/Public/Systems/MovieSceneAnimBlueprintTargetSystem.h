@@ -11,7 +11,7 @@
 /**
  * Declaring a unique target for the "Sequencer Mixer Target" node in an Anim BP. Will match the node's name with the name specified here.
  */
-USTRUCT(meta=(DisplayName="Anim Blueprint Target"))
+USTRUCT(meta=(DisplayName="Anim Blueprint Target", PythonType))
 struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBlueprintTarget : public FMovieSceneMixedAnimationTarget
 {
 	GENERATED_BODY() 
@@ -25,11 +25,7 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBlueprintTarget : public FMovieSce
 		return HashCombine(GetTypeHash(FMovieSceneAnimBlueprintTarget::StaticStruct()), GetTypeHash(Target.BlueprintNodeName));
 	}
 
-	FMovieSceneAnimBlueprintTarget(FName InBlueprintNodeName)
-		: BlueprintNodeName(InBlueprintNodeName)
-	{
-		
-	}
+	FMovieSceneAnimBlueprintTarget(FName InBlueprintNodeName);
 
 	FMovieSceneAnimBlueprintTarget()
 		: BlueprintNodeName(FAnimNode_SequencerMixerTarget::DefaultTargetName)

@@ -7,9 +7,6 @@ public class SequencerScripting : ModuleRules
 	public SequencerScripting(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-
-		// UE 5.9 (MCP-6): AddTrack refuses abstract or null track classes instead of a fatal NewObject (ledger/tools.md)
-		PrivateDefinitions.Add("UE59_ADDTRACK_CLASS_CHECK=1");
 		
 		PublicIncludePaths.AddRange(
 			new string[] {
@@ -27,6 +24,7 @@ public class SequencerScripting : ModuleRules
 			new string[]
 			{
 				"Core",
+				"ToolsetCore",
 				"TimeManagement",
 				"MovieScene",
                 "MovieSceneTracks",
@@ -38,6 +36,7 @@ public class SequencerScripting : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
+				"Json",
 				"Slate",
 				"SlateCore",
                 "LevelSequence",
@@ -51,5 +50,10 @@ public class SequencerScripting : ModuleRules
 				
 			}
 		);
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "AssetTools", "AssetRegistry", "UnrealEd" });
+		}
 	}
 }

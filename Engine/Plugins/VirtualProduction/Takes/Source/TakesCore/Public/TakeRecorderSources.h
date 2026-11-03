@@ -80,7 +80,7 @@ public:
 	UE_API UTakeRecorderSource* AddSource(TSubclassOf<UTakeRecorderSource> InSourceType);
 
 	/**
-	 * Remove the specified source from this list
+	 * Remove the specified source from this list. Raises a script error and does nothing if the source is null or not in the Sources or PreRecordedSources lists.
 	 *
 	 * @param InSource        The source to remove
 	 */

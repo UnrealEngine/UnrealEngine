@@ -915,9 +915,12 @@ protected:
 public:
 	virtual void NotifyMovieSceneDataChanged( EMovieSceneDataChangeType DataChangeType ) override;
 	virtual void RefreshTree() override;
+	virtual void SortAllNodesAndDescendants() override;
 	virtual void UpdatePlaybackRange() override;
 	virtual void SetPlaybackSpeed(float InPlaybackSpeed) override;
 	virtual float GetPlaybackSpeed() const override { return PlaybackSpeed; }
+	virtual void SetEmulatedNetworkMask(const EMovieSceneServerClientMask InMask) override;
+	virtual EMovieSceneServerClientMask GetEmulatedNetworkMask() const override;
 	virtual TArray<FGuid> AddActors(const TArray<TWeakObjectPtr<AActor> >& InActors, bool bSelectActors = true) override;
 	virtual FGuid AddEmptyBinding() override;
 	virtual TArray<FGuid> ConvertToSpawnable(FGuid Guid) override;
@@ -1218,9 +1221,6 @@ public:
 	void CollapseAllNodes();
 
 protected:
-
-	/** Sort all nodes and their descendants by category then alphabetically */
-	void SortAllNodesAndDescendants();
 
 	/** Add selected actors to sequencer */
 	void AddSelectedActors();

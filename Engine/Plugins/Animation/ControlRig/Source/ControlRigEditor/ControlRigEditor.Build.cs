@@ -13,8 +13,11 @@ namespace UnrealBuildTool.Rules
 					"AppFramework",
                     "RigVMEditor",
 					"CurveEditor",
-                    "InteractiveToolsFramework", 
-                    "TweeningUtilsEditor"
+                    "InteractiveToolsFramework",
+                    "TweeningUtilsEditor",
+					"ToolsetCore",
+					"AsyncFunctionResult",
+					"LevelSequence"
 				}
 			);
 
@@ -57,7 +60,6 @@ namespace UnrealBuildTool.Rules
                     "LevelEditor",
                     "SceneOutliner",
                     "EditorInteractiveToolsFramework",
-                    "LevelSequence",
                     "GraphEditor",
                     "PropertyPath",
                     "Persona",

@@ -14,6 +14,7 @@ class UMovieSceneControlRigParameterSection;
 
 namespace UE::ControlRigEditor
 {
+
 /** The id FControlRigMirrorTweenModel is registered under in TweeningUtilsEditor's FTweenModelRegistry. */
 inline FName GetBlendToMirrorTweenModelId()
 {
@@ -59,6 +60,9 @@ public:
 	virtual void BlendValues(float InNormalizedValue) override;
 	//~ End FTweenModel Interface
 
+	/** @return Whether StartBlendOperation found a mirror target to blend */
+	bool HasBlendTarget() const;
+
 private:
 
 	/** One key that interpolates between the state the drag found it in and the state the mirror gave it. */
@@ -82,4 +86,5 @@ private:
 
 	void ResetBlendState();
 };
-}
+
+} // namespace UE::ControlRigEditor

@@ -430,6 +430,7 @@ namespace UE::MovieScene
 
 				if (Component->AnimScriptInstance != PreviousAnimInstance.Get())
 				{
+					Component->ClearAnimScriptInstance();
 					Component->AnimScriptInstance = PreviousAnimInstance.Get();
 					bNeedsReInit = true;
 				}

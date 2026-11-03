@@ -243,7 +243,7 @@ public:
 /**
  * Structure that represents a group of nodes
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (PythonType))
 class UMovieSceneNodeGroup : public UObject
 {
 	GENERATED_BODY()

@@ -52,6 +52,7 @@ public:
 
 	/**
 	 * Get the starting time for the specified range in seconds, if it has one. Defined as the first valid time that is inside the range.
+	 * Raises for a range built in script that has no frame rate.
 	 *
 	 * @param Range       The range to get the start from
 	 */
@@ -60,6 +61,7 @@ public:
 
 	/**
 	 * Get the ending time for the specified range in seconds, if it has one. Defined as the first time that is outside of the range.
+	 * Raises for a range built in script that has no frame rate.
 	 *
 	 * @param Range       The range to get the end from
 	 */
@@ -68,6 +70,7 @@ public:
 
 	/**
 	 * Set the starting time for the specified range in seconds. Interpreted as the first valid time that is inside the range.
+	 * A range with no frame rate is given a 60000 fps rate, which also applies to any frames already set on it.
 	 *
 	 * @param Range       The range to set the start on
 	 */
@@ -76,6 +79,7 @@ public:
 
 	/**
 	 * Set the ending time for the specified range in seconds. Interpreted as the first time that is outside of the range.
+	 * A range with no frame rate is given a 60000 fps rate, which also applies to any frames already set on it.
 	 *
 	 * @param Range       The range to set the end on
 	 */

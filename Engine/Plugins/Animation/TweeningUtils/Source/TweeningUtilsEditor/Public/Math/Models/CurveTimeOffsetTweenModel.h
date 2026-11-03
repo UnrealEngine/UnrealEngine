@@ -37,6 +37,9 @@ public:
 	UE_API virtual void BlendValues(float InNormalizedValue) override;
 	//~ Begin FTweenModel Interface
 
+	/** @return Whether StartBlendOperation found keys to blend */
+	UE_API bool HasBlendTarget() const;
+
 protected:
 	
 	/** The curve editor on which to tween the curves. */
