@@ -5417,7 +5417,7 @@ bool FScene::ShouldRenderSkylightInBasePass(bool bIsTranslucent) const
 	}
 	else
 	{
-		bool bRenderSkyLight = SkyLight && !SkyLight->bHasStaticLighting;
+		bool bRenderSkyLight = SkyLight && !SkyLight->bHasStaticLighting && !(ShouldRenderRayTracingSkyLight(SkyLight, GetShaderPlatform()) && !IsForwardShadingEnabled(GetShaderPlatform()));
 
 		if (bIsTranslucent)
 		{
