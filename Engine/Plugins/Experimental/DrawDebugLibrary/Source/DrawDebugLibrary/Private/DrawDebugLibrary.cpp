@@ -2358,8 +2358,11 @@ void UDrawDebugLibrary::DrawDebugCircleArrow(const FDebugDrawer& Drawer, const F
 
 void UDrawDebugLibrary::DrawDebugArcArrow(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Angle, const FDrawDebugLineStyle& LineStyle , const bool bDepthTest, const float Radius, const int32 Segments, const FDrawDebugArrowSettings& Settings)
 {
-	const float AngleStartOffset = Settings.bArrowLineEndsAtStartHead ? FMath::Min(Settings.ArrowHeadStartSize / FMath::Max(Radius, UE_SMALL_NUMBER), FMath::DegreesToRadians(Angle) / 2.0f) : 0.0f;
-	const float AngleEndOffset = Settings.bArrowLineEndsAtEndHead ? FMath::Min(Settings.ArrowHeadEndSize / FMath::Max(Radius, UE_SMALL_NUMBER), FMath::DegreesToRadians(Angle) / 2.0f) : 0.0f;
+	// Negative angles draw the arc clockwise, so the offsets and the directions of the arrow heads are flipped
+
+	const float AngleSign = Angle < 0.0f ? -1.0f : 1.0f;
+	const float AngleStartOffset = Settings.bArrowLineEndsAtStartHead ? AngleSign * FMath::Min(Settings.ArrowHeadStartSize / FMath::Max(Radius, UE_SMALL_NUMBER), FMath::DegreesToRadians(FMath::Abs(Angle)) / 2.0f) : 0.0f;
+	const float AngleEndOffset = Settings.bArrowLineEndsAtEndHead ? AngleSign * FMath::Min(Settings.ArrowHeadEndSize / FMath::Max(Radius, UE_SMALL_NUMBER), FMath::DegreesToRadians(FMath::Abs(Angle)) / 2.0f) : 0.0f;
 	const FRotator ArcRotation = (Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, 0.0f, AngleStartOffset))).Rotator();
 
 	DrawDebugArc(Drawer, Location, ArcRotation, Angle - FMath::RadiansToDegrees(AngleStartOffset) - FMath::RadiansToDegrees(AngleEndOffset), LineStyle, bDepthTest, Radius, Segments);
@@ -2369,7 +2372,7 @@ void UDrawDebugLibrary::DrawDebugArcArrow(const FDebugDrawer& Drawer, const FVec
 		DrawDebugArrowHead(
 			Drawer,
 			Location + Rotation.RotateVector(Radius * FVector::ForwardVector),
-			(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, 0.0f, UE_PI / 2.0f))).Rotator(),
+			(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, 0.0f, AngleSign * UE_PI / 2.0f))).Rotator(),
 			LineStyle,
 			bDepthTest,
 			Settings.ArrowHeadStartType,
@@ -2381,7 +2384,7 @@ void UDrawDebugLibrary::DrawDebugArcArrow(const FDebugDrawer& Drawer, const FVec
 		DrawDebugArrowHead(
 			Drawer,
 			Location + Rotation.RotateVector(Radius * FVector(FMath::Cos(FMath::DegreesToRadians(Angle)), FMath::Sin(FMath::DegreesToRadians(Angle)), 0.0f)),
-			(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, 0.0f, FMath::DegreesToRadians(Angle) - UE_PI / 2.0f))).Rotator(),
+			(Rotation.Quaternion() * FQuat::MakeFromRotationVector(FVector(0.0f, 0.0f, FMath::DegreesToRadians(Angle) - AngleSign * UE_PI / 2.0f))).Rotator(),
 			LineStyle,
 			bDepthTest,
 			Settings.ArrowHeadEndType,
