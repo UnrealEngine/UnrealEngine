@@ -421,11 +421,21 @@ bool UPCGToolset::RemoveCommentBox(UPCGGraph* Graph, const FString& CommentId)
 	return Errors.GetCapturedMessage().IsEmpty();
 }
 
-UPCGExecuteGraphInstanceAsyncResult* UPCGToolset::ExecuteGraphInstance(const APCGVolume* PCGVolume)
+UPCGExecuteGraphInstanceAsyncResult* UPCGToolset::ExecuteGraphInstance(UObject* ExecutionSource)
 {
 	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
 	{
-		return Subsystem->ExecuteGraphInstance(PCGVolume);
+		return Subsystem->ExecuteGraphInstance(ExecutionSource);
+	}
+
+	return {};
+}
+
+UPCGExecuteGraphInstanceAsyncResult* UPCGToolset::WaitForGraphInstance(UObject* ExecutionSource)
+{
+	if (UPCGEditorSubsystem* Subsystem = UE::PCGToolset::Private::GetPCGEditorSubsystem())
+	{
+		return Subsystem->WaitForGraphInstance(ExecutionSource);
 	}
 
 	return {};
