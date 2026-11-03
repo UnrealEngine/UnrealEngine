@@ -38,6 +38,7 @@ namespace UE::PixelStreaming2
 		virtual bool					 SupportsFeature(EMediaFeature Feature) const override;
 		virtual FGuid					 GetPlayerPluginGUID() const override;
 		virtual const TArray<FString>&	 GetSupportedPlatforms() const override;
+		virtual TArray<FString>			 GetSupportedUriSchemes() const override;
 		// End IMediaPlayerFactory
 
 		TSharedPtr<FSharedTickableTasks>		  GetSharedTickableTasks();

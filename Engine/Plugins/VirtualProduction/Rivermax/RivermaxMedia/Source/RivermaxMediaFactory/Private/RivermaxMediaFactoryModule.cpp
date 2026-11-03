@@ -86,6 +86,11 @@ public:
 		return SupportedPlatforms;
 	}
 
+	virtual TArray<FString> GetSupportedUriSchemes() const override
+	{
+		return SupportedUriSchemes;
+	}
+
 	virtual bool SupportsFeature(EMediaFeature Feature) const override
 	{
 		return Feature == EMediaFeature::AudioSamples ||
