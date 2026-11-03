@@ -20299,6 +20299,15 @@ void UEngine::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChang
 		}
 	}
 
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UEngine, GameViewportClientClassName)
+		&& HasAnyFlags(RF_ClassDefaultObject) && GEngine && GEngine->IsA(GetClass()))
+	{
+		GEngine->GameViewportClientClassName = GameViewportClientClassName;
+		TSubclassOf<UGameViewportClient> LoadedClass;
+		LoadEngineClass<UGameViewportClient>(GEngine->GameViewportClientClassName, LoadedClass);
+		GEngine->GameViewportClientClass = LoadedClass;
+	}
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
