@@ -21,6 +21,8 @@
 #include "Preferences/PersonaOptions.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "ScopedTransaction.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SIKRigHierarchy)
 
@@ -740,26 +742,28 @@ bool SIKRigHierarchy::IsSkeletonLoaded() const
 
 FReply SIKRigHierarchy::OnImportSkeletonClicked() const
 {
-	TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FIKRigHierarchyImportSettings::StaticStruct(), (uint8*)&ImportSettings));
+	// The dialog is modeless and keeps no reference back to this widget, so it must own the settings it edits.
+	TStrongObjectPtr<UIKRigHierarchyImportSettingsObject> ImportSettingsObject(NewObject<UIKRigHierarchyImportSettingsObject>(GetTransientPackage()));
 
 	TSharedRef<SKismetInspector> KismetInspector = SNew(SKismetInspector);
-	KismetInspector->ShowSingleStruct(StructToDisplay);
+	KismetInspector->ShowDetailsForSingleObject(ImportSettingsObject.Get());
 
 	SGenericDialogWidget::FArguments DialogArguments;
-	DialogArguments.OnOkPressed_Lambda([this] ()
+	DialogArguments.OnOkPressed_Lambda([WeakEditorController = EditorController, ImportSettingsObject] ()
 	{
-		if (ImportSettings.Mesh == nullptr)
+		USkeletalMesh* Mesh = ImportSettingsObject->Settings.Mesh;
+		if (Mesh == nullptr)
 		{
 			return;
 		}
 
-		FIKRigEditorController* Controller = EditorController.Pin().Get();
+		const TSharedPtr<FIKRigEditorController> Controller = WeakEditorController.Pin();
 		if (!Controller)
 		{
 			return;
 		}
 
-		Controller->AssetController->SetSkeletalMesh(ImportSettings.Mesh);
+		Controller->AssetController->SetSkeletalMesh(Mesh);
 	});
 
 	constexpr bool bAsModalDialog = false;

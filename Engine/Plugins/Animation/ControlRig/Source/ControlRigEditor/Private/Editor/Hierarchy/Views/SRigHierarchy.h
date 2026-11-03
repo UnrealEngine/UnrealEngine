@@ -3,7 +3,6 @@
 #pragma once
 
 #include "ControlRigEditorAsset.h"
-#include "Editor/Hierarchy/RigHierarchyImportSettings.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 #include "EditorUndoClient.h"
 #include "Engine/SkeletalMesh.h"
@@ -146,9 +145,6 @@ private:
 
 	FRigHierarchyTreeDisplaySettings DisplaySettings;
 	const FRigHierarchyTreeDisplaySettings& GetDisplaySettings() const { return DisplaySettings; }
-
-	// struct for import hierarchy dialog (not on stack to allow non-modal dialog)
-	FRigHierarchyImportSettings ImportSettings;
 
 	/** Search box widget */
 	TSharedPtr<SSearchBox> FilterBox;

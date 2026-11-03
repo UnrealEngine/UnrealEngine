@@ -13,6 +13,7 @@
 #include "Editor/Hierarchy/DragDrop/ModularRigHierarchyElementDragDropOp.h"
 #include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
 #include "Editor/Hierarchy/DragDrop/RigHierarchyTagDragDropOp.h"
+#include "Editor/Hierarchy/RigHierarchyImportSettings.h"
 #include "Editor/Hierarchy/RigHierarchyTreePersistentStateStore.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -30,6 +31,8 @@
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
 #include "Types/WidgetActiveTimerDelegate.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -530,27 +533,33 @@ EVisibility SRigHierarchy::IsSearchbarVisible() const
 
 FReply SRigHierarchy::OnImportSkeletonClicked()
 {
-	TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FRigHierarchyImportSettings::StaticStruct(), (uint8*)&ImportSettings));
+	// The dialog is modeless and keeps no reference back to this widget, so it must own the settings it edits.
+	TStrongObjectPtr<URigHierarchyImportSettingsObject> ImportSettingsObject(NewObject<URigHierarchyImportSettingsObject>(GetTransientPackage()));
+
 #if WITH_RIGVMLEGACYEDITOR
 	TSharedRef<SKismetInspector> KismetInspector = SNew(SKismetInspector);
 #else
 	TSharedRef<SRigVMDetailsInspector> KismetInspector = SNew(SRigVMDetailsInspector);
 #endif
-	KismetInspector->ShowSingleStruct(StructToDisplay);
+	KismetInspector->ShowDetailsForSingleObject(ImportSettingsObject.Get());
 
 	SGenericDialogWidget::FArguments DialogArguments;
-	DialogArguments.OnOkPressed_Lambda([this] ()
+	DialogArguments.OnOkPressed_Lambda([WeakSelf = TWeakPtr<SRigHierarchy>(SharedThis(this)), ImportSettingsObject] ()
 	{
-		if (ImportSettings.Mesh != nullptr)
+		USkeletalMesh* Mesh = ImportSettingsObject->Settings.Mesh;
+		const TSharedPtr<SRigHierarchy> Self = WeakSelf.Pin();
+		if (Mesh == nullptr || !Self.IsValid() || !Self->ControlRigBlueprint.IsValid())
 		{
-			if(ControlRigBlueprint->IsControlRigModule())
-			{
-				UpdateMesh(ImportSettings.Mesh, true);
-			}
-			else
-			{
-				ImportHierarchy(FAssetData(ImportSettings.Mesh));
-			}
+			return;
+		}
+
+		if (Self->ControlRigBlueprint->IsControlRigModule())
+		{
+			Self->UpdateMesh(Mesh, true);
+		}
+		else
+		{
+			Self->ImportHierarchy(FAssetData(Mesh));
 		}
 	});
 
