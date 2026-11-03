@@ -7773,6 +7773,20 @@ bool FAssetRegistryImpl::TryPostLoadAssetRegistryTags(FAssetData* AssetData,
 		return true;
 	}
 
+	// This is the minimum engine phase required for tag upgrading
+	if (!FDelayedAutoRegisterHelper::HasCompletedEngineInitPhase(EDelayedRegisterRunPhase::PreObjectSystemReady))
+	{
+		if (!bForceCompletionEvenIfClassNotLoaded && DeferFlag != EDeferFlag::BypassNow)
+		{
+			// Defer until at least data-only upgraders are registered at PreObjectSystemReady
+			return false;
+		}
+
+		UE_LOGF(LogAssetRegistry, Error, "It is not supported to ScanPathsSynchronously before EDelayedRegisterRunPhase::PreObjectSystemReady "
+			"has run since doing so can result in data loss.");
+		return true;
+	}
+
 	const bool bCanExecuteGameThread = (DeferFlag == EDeferFlag::CanExecuteGameThread);
 	UE::AssetRegistry::FTagUpgraderRegistry& UpgraderRegistry = UE::AssetRegistry::FTagUpgraderRegistry::Get();
 
@@ -7812,6 +7826,26 @@ bool FAssetRegistryImpl::TryPostLoadAssetRegistryTags(FAssetData* AssetData,
 	}
 
 	// Slow legacy path below.
+
+	// We cannot run legacy upgraders until the ObjectSystem is ready and object requiring upgraders are registered
+	if (!FDelayedAutoRegisterHelper::HasCompletedEngineInitPhase(EDelayedRegisterRunPhase::ObjectSystemReady))
+	{
+		if (!bForceCompletionEvenIfClassNotLoaded && DeferFlag != EDeferFlag::BypassNow)
+		{
+			// Defer until reflection-based upgraders are registered at ObjectSystemReady
+			return false; 
+		}
+
+		// We are forced to complete now (ScanPathsSynchronous / WaitForCompletion before ObjectSystemReady)
+		// Since legacy upgraders requiring the object system can't run we so skip the assets and warn.
+		static bool bWarnedTagUpgradeBeforeObjectSystemReady = false;
+		UE_CLOGF(!bWarnedTagUpgradeBeforeObjectSystemReady, LogAssetRegistry, Warning,
+			"Skipping legacy AssetRegistry tag upgrades for '%ls' (and possibly others) due to ScanPathsSynchronous running before Engine initialization "
+			"phase EDelayedRegisterRunPhase::ObjectSystemReady is complete allowing for the necessary tag upgraders to be registered.",
+			*AssetData->GetObjectPathString());
+		bWarnedTagUpgradeBeforeObjectSystemReady = true;
+		return true;
+	}
 
 	// The legacy fixups only need per-class data. When that is available (assets of loaded native classes), run them here on any thread.
 	// This is equivalent to the gamethread-only, reflection based path below.

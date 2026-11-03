@@ -16,6 +16,8 @@
 DECLARE_MULTICAST_DELEGATE_OneParam(FDelayedAutoRegisterDelegate, EDelayedRegisterRunPhase);
 
 static TSet<EDelayedRegisterRunPhase> GPhasesAlreadyRun;
+static std::atomic<uint32> GCompletedEngineInitPhases = 0; // Each set bit indicates a set phase
+static_assert((uint8)EDelayedRegisterRunPhase::NumPhases < (sizeof(GCompletedEngineInitPhases) * 8), "EDelayedRegisterRunPhase values are used as bit indices into GCompletedEngineInitPhases");
 
 // A registration for a phase that already ran, made from a module library's static initialization, is held until the
 // module manager has processed that library's objects, so it doesn't run before the library's classes exist.
@@ -200,8 +202,16 @@ void FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelaye
 	// run all the delayed functions!
 	GetDelayedAutoRegisterDelegate(RunPhase).Broadcast(RunPhase);
 
+	// Record the phase as completed
+	GCompletedEngineInitPhases.fetch_or(1u << (uint32)RunPhase, std::memory_order_release);
+
 	if (bIsRunOncePhase)
 	{
 		GetDelayedAutoRegisterDelegate(RunPhase).Clear();
 	}
+}
+
+bool FDelayedAutoRegisterHelper::HasCompletedEngineInitPhase(const EDelayedRegisterRunPhase Phase)
+{
+	return (GCompletedEngineInitPhases.load(std::memory_order_acquire) & (1u << (uint32)Phase)) != 0;
 }

@@ -135,7 +135,9 @@ struct FTagFixupClassInfo
 /**
  * Process-global registry of Asset Registry tag upgraders, keyed by exact class path.
  * Types that need to fix up their saved tags can add an entry to this registry by calling FTagUpgraderRegsitery::Get()->Register anytime before the 
- * AssetRegistry starts processing gathered data (typically by adding the call in FDelayedAutoRegisterHelper with EDelayedRegisterRunPhase::ObjectSystemReady)
+ * AssetRegistry starts processing gathered data. The registry will begin tag upgrading after EDelayedRegisterRunPhase::PreObjectSystemReady has completed,
+ * so registering tag upgraders via FDelayedAutoRegisterHelper with EDelayedRegisterRunPhase::PreObjectSystemReady is recommended to avoid gathering data before
+ * all upgraders have been registered.
  */
 class FTagUpgraderRegistry
 {
