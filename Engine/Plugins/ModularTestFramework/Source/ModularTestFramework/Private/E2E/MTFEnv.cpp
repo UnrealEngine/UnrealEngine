@@ -7,6 +7,7 @@
 #include "E2E/MTFProjectSettings.h"
 #include "E2E/MTFRoles.h"
 #include "E2E/MTFWorkerEndpoint.h"
+#include "E2E/MTFWorkerLaunchStrategy.h"
 #include "MTFTimeoutSettings.h"
 #include "MTFTimeoutTypes.h"
 #include "Engine/NetDriver.h"
@@ -1089,6 +1090,12 @@ namespace UE::MTF::E2E
 {
 	bool HostAllowsWorkerRendering()
 	{
+		// Visible MultiProcess clients need a real RHI, so they count as rendering, over an explicit =0 too. InProcess is unchanged.
+		if (IsVisibleClientRequested() && UMTFEnv::GetRequestedBackend() == EMTFBackend::MultiProcess)
+		{
+			return true;
+		}
+
 		bool bOverride = false;
 
 		if (FParse::Bool(FCommandLine::Get(), TEXT("MTF.E2E.WorkerRendering="), bOverride))
@@ -1269,6 +1276,13 @@ namespace UE::MTF::E2E
 			}
 		}
 
-		return FoldExtraWorkerArgsIntoConfigGuid(Identity, ExtraServerArgs, ExtraClientArgs);
+		Identity = FoldExtraWorkerArgsIntoConfigGuid(Identity, ExtraServerArgs, ExtraClientArgs);
+
+		// Unlike other process-wide args, folded so a visible client never claims a hidden worker. The warm pool stamps the server too.
+		if (IsVisibleClientRequested())
+		{
+			Identity = FoldVisibleClientIntoConfigGuid(Identity);
+		}
+		return Identity;
 	}
 }

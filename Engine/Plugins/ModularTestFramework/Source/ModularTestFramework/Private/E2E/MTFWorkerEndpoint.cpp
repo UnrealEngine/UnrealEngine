@@ -50,6 +50,7 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/UObjectThreadContext.h"
 
 #if WITH_EDITOR
 #include "IPythonScriptPlugin.h"
@@ -965,6 +966,12 @@ void FMTFWorkerEndpoint::HandleHandshake(const FMTFHandshakeRequest& Msg, const 
 	});
 }
 
+namespace UE::MTF::Private
+{
+	/** Runs an op on the game thread, after any PostLoad in progress */
+	void RunOpOnGameThread(TFunction<void()> RunOp);
+}
+
 void FMTFWorkerEndpoint::HandleOpDispatch(const FMTFOpDispatch& Msg, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
 	UE_LOGF(LogMTFE2EProc, Log, "Worker[%ls]: op dispatch bus receipt: correlation=%d handler=%ls fn=%ls msg-guid=%ls self-guid=%ls", *RoleTag.ToString(), Msg.CorrelationId, *Msg.HandlerClass.ToString(), *Msg.FunctionName.ToString(), *Msg.SessionGuid.ToString(EGuidFormats::Digits), *SessionGuid.ToString(EGuidFormats::Digits));
@@ -988,7 +995,7 @@ void FMTFWorkerEndpoint::HandleOpDispatch(const FMTFOpDispatch& Msg, const TShar
 	TArray<uint8> ArgBytes = Msg.MarshalledArgs;
 	const FMessageAddress Sender = Context->GetSender();
 
-	AsyncTask(ENamedThreads::GameThread, [WeakSelf, CapturedSessionGuid, HandlerClass, FunctionName, CorrelationId, Args = MoveTemp(ArgBytes), Sender]() mutable
+	UE::MTF::Private::RunOpOnGameThread([WeakSelf, CapturedSessionGuid, HandlerClass, FunctionName, CorrelationId, Args = MoveTemp(ArgBytes), Sender]() mutable
 	{
 		TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> Self = WeakSelf.Pin();
 		if (!Self.IsValid())
@@ -1090,7 +1097,7 @@ void FMTFWorkerEndpoint::HandleOpDispatchByHash(const FMTFOpDispatchByHash& Msg,
 	TArray<uint8> ArgBytes = Msg.MarshalledArgs;
 	const FMessageAddress Sender = Context->GetSender();
 
-	AsyncTask(ENamedThreads::GameThread, [WeakSelf, CapturedSessionGuid, OpHash, bServerSide, CorrelationId, Args = MoveTemp(ArgBytes), Sender]() mutable
+	UE::MTF::Private::RunOpOnGameThread([WeakSelf, CapturedSessionGuid, OpHash, bServerSide, CorrelationId, Args = MoveTemp(ArgBytes), Sender]() mutable
 	{
 		TSharedPtr<FMTFWorkerEndpoint, ESPMode::ThreadSafe> Self = WeakSelf.Pin();
 		if (!Self.IsValid())
@@ -2047,4 +2054,39 @@ void FMTFWorkerEndpoint::HandleDisconnectFromServer(const FMTFDisconnectFromServ
 		UE_LOGF(LogMTFE2EProc, Log, "Worker: HandleDisconnectFromServer - GameNetDriver shutdown complete");
 		return false;
 	}), 0.0f);
+}
+
+namespace UE::MTF::Private
+{
+	// Game thread only
+	static TArray<TFunction<void()>> DeferredOps;
+
+	void RunOpOnGameThread(TFunction<void()> RunOp)
+	{
+		AsyncTask(ENamedThreads::GameThread, [RunOp = MoveTemp(RunOp)]() mutable
+		{
+			// A sync load can run game thread tasks while it routes PostLoad, where an op's ProcessEvent asserts: wait for the next tick.
+			// Later ops queue behind a deferred one, so ops still run in dispatch order.
+			if (DeferredOps.IsEmpty() && !FUObjectThreadContext::Get().IsRoutingPostLoad)
+			{
+				RunOp();
+				return;
+			}
+
+			if (DeferredOps.IsEmpty())
+			{
+				FTSTicker::GetCoreTicker().AddTicker(TEXT("MTFDeferredOps"), 0.0f, [](float)
+				{
+					for (int32 Index = 0; Index < DeferredOps.Num(); ++Index)
+					{
+						TFunction<void()> Op = MoveTemp(DeferredOps[Index]);
+						Op();
+					}
+					DeferredOps.Reset();
+					return false;
+				});
+			}
+			DeferredOps.Add(MoveTemp(RunOp));
+		});
+	}
 }

@@ -117,7 +117,7 @@ namespace UE::MTF::E2E
 		MODULARTESTFRAMEWORK_API explicit FMTFE2EWarmPool(const FGuid& InSessionGuid);
 #endif
 
-		// Eager-spawn the default Server + Client0 pair so they reach Idle in parallel with editor boot; suites with a null SuiteConfigGuid claim them directly.
+		// Eager-spawn the default Server + Client0 pair (more clients with -MTF.E2E.PrewarmClients) so they reach Idle in parallel with editor boot; suites with a null SuiteConfigGuid claim them directly.
 		void KickPreSpawn();
 
 		bool HasSlots() const;

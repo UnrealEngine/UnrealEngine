@@ -288,15 +288,20 @@ namespace UE::MTF::E2E
 	{
 		const double Now = FPlatformTime::Seconds();
 
-		auto LaunchSlot = [this, Now](FName RoleTag, const FString& Cmdline)
+		// With -MTF.E2E.VisibleClient every slot, the server too, carries the identity that suites claim with
+		const bool bVisibleClient = UE::MTF::E2E::IsVisibleClientRequested();
+		const FGuid DefaultGuid = UE::MTF::FoldTimeoutStateIntoConfigGuid(FGuid());
+		const FGuid PrewarmGuid = bVisibleClient ? UE::MTF::E2E::FoldVisibleClientIntoConfigGuid(DefaultGuid) : DefaultGuid;
+
+		auto LaunchSlot = [this, Now, &PrewarmGuid](FName RoleTag, const FString& Cmdline, bool bHidden)
 		{
 			const FString WorkerExe = UE::MTF::E2E::GetWorkerExecutable(RoleTag);
 
 			FWarmPoolSlot Slot;
 			Slot.RoleTag = RoleTag;
 			Slot.SpawnTime = Now;
-			Slot.LoadedConfigurationGuid = UE::MTF::FoldTimeoutStateIntoConfigGuid(FGuid());
-			Slot.Process = MakeUnique<FMonitoredProcess>(WorkerExe, Cmdline, /*bHidden=*/true, /*bCreatePipes=*/true);
+			Slot.LoadedConfigurationGuid = PrewarmGuid;
+			Slot.Process = MakeUnique<FMonitoredProcess>(WorkerExe, Cmdline, bHidden, /*bCreatePipes=*/true);
 
 			Slot.Process->OnOutput().BindLambda([this, RoleTag](FString Line)
 			{
@@ -318,8 +323,13 @@ namespace UE::MTF::E2E
 			Slots.Add(MoveTemp(Slot));
 		};
 
-		LaunchSlot(UE::MTF::E2E::NAME_Server, UE::MTF::E2E::BuildPreSpawnServerCmdline(SessionGuid));
-		LaunchSlot(UE::MTF::E2E::ClientRoleName(0), UE::MTF::E2E::BuildPreSpawnClientCmdline(0, SessionGuid));
+		LaunchSlot(UE::MTF::E2E::NAME_Server, UE::MTF::E2E::BuildPreSpawnServerCmdline(SessionGuid), /*bHidden=*/true);
+
+		const int32 PrewarmClientCount = UE::MTF::E2E::GetPrewarmClientCount();
+		for (int32 ClientIndex = 0; ClientIndex < PrewarmClientCount; ++ClientIndex)
+		{
+			LaunchSlot(UE::MTF::E2E::ClientRoleName(ClientIndex), UE::MTF::E2E::BuildPreSpawnClientCmdline(ClientIndex, SessionGuid), /*bHidden=*/!bVisibleClient);
+		}
 	}
 
 	void FMTFE2EWarmPool::ProgressAllSlots()
@@ -978,7 +988,7 @@ namespace UE::MTF::E2E
 		NewSlot.RoleTag = TargetRoleTag;
 		NewSlot.SpawnTime = FPlatformTime::Seconds();
 		NewSlot.LoadedConfigurationGuid = PendingConfigureTargetGuid;
-		NewSlot.Process = MakeUnique<FMonitoredProcess>(WorkerExe, Cmdline, /*bHidden=*/true, /*bCreatePipes=*/true);
+		NewSlot.Process = MakeUnique<FMonitoredProcess>(WorkerExe, Cmdline, /*bHidden=*/!UE::MTF::E2E::IsVisibleClientRequested(), /*bCreatePipes=*/true);
 
 		if (!NewSlot.Process->Launch())
 		{
@@ -1044,7 +1054,7 @@ namespace UE::MTF::E2E
 		NewSlot.RoleTag = TargetRoleTag;
 		NewSlot.SpawnTime = FPlatformTime::Seconds();
 		NewSlot.LoadedConfigurationGuid = PendingConfigureTargetGuid;
-		NewSlot.Process = MakeUnique<FMonitoredProcess>(WorkerExe, Cmdline, /*bHidden=*/true, /*bCreatePipes=*/true);
+		NewSlot.Process = MakeUnique<FMonitoredProcess>(WorkerExe, Cmdline, /*bHidden=*/!UE::MTF::E2E::IsVisibleClientRequested(), /*bCreatePipes=*/true);
 
 		if (!NewSlot.Process->Launch())
 		{

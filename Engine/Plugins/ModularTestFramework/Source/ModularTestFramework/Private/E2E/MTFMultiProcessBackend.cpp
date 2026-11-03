@@ -185,17 +185,19 @@ FMTFWireSession* FMTFMultiProcessBackend::GetActiveWireSession() const
 void FMTFMultiProcessBackend::KickoffFindClaim(UE::MTF::E2E::FMTFE2EWarmPool* Pool, int32 GapServers)
 {
 	// External-session and rendering roles are never adopted: a co-session worker was launched with framework args (boot URL, -nomcp, the controller's binary, -NullRHI), and adopting it would stamp the claim identity onto spawn args that were never checked.
+	// Visible clients (-MTF.E2E.VisibleClient) neither: a co-session client keeps the window and RHI it was launched with.
 	FindClaimGapRoles.Reset();
 	if (GapServers > 0 && !IsServerSessionExternal())
 	{
 		FindClaimGapRoles.Add(UE::MTF::E2E::NAME_Server);
 	}
 
+	const bool bVisibleClient = UE::MTF::E2E::IsVisibleClientRequested();
 	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
 	{
 		const bool bUnclaimed = !ClaimedClientIndices.IsValidIndex(ClientIndex) || !ClaimedClientIndices[ClientIndex];
 
-		if (bUnclaimed && !IsClientSessionExternal(ClientIndex) && !IsClientRendering(ClientIndex))
+		if (bUnclaimed && !bVisibleClient && !IsClientSessionExternal(ClientIndex) && !IsClientRendering(ClientIndex))
 		{
 			FindClaimGapRoles.Add(UE::MTF::E2E::ClientRoleName(ClientIndex));
 		}

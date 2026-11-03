@@ -30,11 +30,13 @@
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
 #include "AutomationWorkerMessages.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/PackageName.h"
+#include "Misc/Parse.h"
 #include "Misc/ScopedCVar.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/Paths.h"
@@ -654,6 +656,16 @@ void USelfTest_RoleLaunchStateFold::RunTest_Implementation(UModularTestSuite* Su
 	FGuid ExpectedIdentity = UE::MTF::FoldTimeoutStateIntoConfigGuid(HooksSuite->GetWorkerConfigurationGuid());
 	ExpectedIdentity = UE::MTF::E2E::FoldRoleLaunchStateIntoConfigGuid(ExpectedIdentity, DefaultServer, DefaultPair);
 	ExpectedIdentity = UE::MTF::E2E::FoldExtraWorkerArgsIntoConfigGuid(ExpectedIdentity, HooksSuite->GetExtraServerCmdlineArgs(), { HooksSuite->GetExtraClientCmdlineArgs(0), HooksSuite->GetExtraClientCmdlineArgs(1) });
+
+	// -MTF.E2E.VisibleClient(Args) folds into every identity on purpose, so under it both identities must differ. Same parse as the private IsVisibleClientRequested.
+	FString VisibleClientArgs;
+	FParse::Value(FCommandLine::Get(), TEXT("MTF.E2E.VisibleClientArgs="), VisibleClientArgs, /*bShouldStopOnSeparator=*/ false);
+	if (FParse::Param(FCommandLine::Get(), TEXT("MTF.E2E.VisibleClient")) || !VisibleClientArgs.IsEmpty())
+	{
+		AssertTrue(TEXT("The visible client flag changes the suite claim identity"), UE::MTF::E2E::ComputeSuiteClaimIdentity(HooksSuite, DefaultServer, DefaultPair) != ExpectedIdentity);
+		AssertTrue(TEXT("The visible client flag changes the null suite's claim identity"), UE::MTF::E2E::ComputeSuiteClaimIdentity(nullptr, DefaultServer, DefaultPair) != UE::MTF::FoldTimeoutStateIntoConfigGuid(FGuid()));
+		return;
+	}
 
 	AssertTrue(TEXT("The suite claim identity composes the three folds"), UE::MTF::E2E::ComputeSuiteClaimIdentity(HooksSuite, DefaultServer, DefaultPair) == ExpectedIdentity);
 	AssertTrue(TEXT("A null suite folds the claim identity from the null guid"), UE::MTF::E2E::ComputeSuiteClaimIdentity(nullptr, DefaultServer, DefaultPair) == UE::MTF::FoldTimeoutStateIntoConfigGuid(FGuid()));
