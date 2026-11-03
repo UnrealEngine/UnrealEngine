@@ -7,6 +7,12 @@ public class LandscapeEditor : ModuleRules
 {
 	public LandscapeEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"EditorSubsystem",
+			}
+			);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
