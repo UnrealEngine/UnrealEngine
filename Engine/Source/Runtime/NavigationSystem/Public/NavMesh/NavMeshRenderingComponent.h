@@ -20,6 +20,7 @@ class APlayerController;
 class ARecastNavMesh;
 class FColoredMaterialRenderProxy;
 class FMeshElementCollector;
+class FNavMeshHoverInspector;
 class FPrimitiveDrawInterface;
 class UCanvas;
 class UNavMeshRenderingComponent;
@@ -49,7 +50,9 @@ enum class ENavMeshDetailFlags : uint8
 	TileResolutions,
 	OnScreenInformation,
 	TileStateGrid,
-	TileSignificance
+	TileSignificance,
+	HoverPolys,
+	HoverLinks
 };
 
 // exported to API for GameplayDebugger module
@@ -92,6 +95,21 @@ struct FNavMeshSceneProxyData : public TSharedFromThis<FNavMeshSceneProxyData, E
 	};
 	TArray<FDebugText> DebugLabels;
 	
+	struct FHoverLink
+	{
+		FVector Left = FVector::ZeroVector;
+		FVector Right = FVector::ZeroVector;
+		TArray<FDebugRenderSceneProxy::FDebugLine> Lines;
+		FNavLinkId NavLinkId;
+		float Radius = 0.f;
+		float Height = 0.f;
+		uint8 AreaID = 0;
+		bool bIsGenerated = false;
+		bool bSnapToCheapestArea = false;
+	};
+	/** Drawn nav links kept for hovering, since the navmesh can't be queried for their drawn shape */
+	TArray<FHoverLink> HoverLinks;
+
 	TArray<FBoxCenterAndExtent>	OctreeBounds;
 
 	FBox Bounds;
@@ -177,9 +195,13 @@ public:
 		bNeedsNewData = InSceneProxy->ProxyData.bNeedsNewData;
 	}
 
+	/** Creates the hover inspector when hovering is enabled, moving the hover data out of the proxy data */
+	void CreateHoverInspector(const ARecastNavMesh* NavMesh, FNavMeshSceneProxyData& ProxyData);
+
 	void Reset()
 	{
 		DebugLabels.Reset();
+		HoverInspector.Reset();
 		bNeedsNewData = true;
 	}
 
@@ -188,6 +210,7 @@ protected:
 
 private:
 	TArray<FNavMeshSceneProxyData::FDebugText> DebugLabels;
+	TSharedPtr<FNavMeshHoverInspector> HoverInspector;
 	uint32 bForceRendering : 1;
 	uint32 bNeedsNewData : 1;
 };

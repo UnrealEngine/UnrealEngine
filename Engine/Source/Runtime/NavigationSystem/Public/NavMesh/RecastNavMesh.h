@@ -227,6 +227,8 @@ struct FRecastDebugGeometry
 		float	Radius;
 		float	Height;
 		FColor	Color;
+		FNavLinkId	NavLinkId;
+		bool	bSnapToCheapestArea;
 	};
 
 #if WITH_NAVMESH_CLUSTER_LINKS
@@ -867,6 +869,18 @@ class ARecastNavMesh : public ANavigationData
 	/** Draw a label for every poly that indicates its area id and the list of all NavAreaClass used in the displayed tiles. */
 	UPROPERTY(EditAnywhere, Category=Display)
 	uint32 bDrawPolygonAreaIDs:1;
+
+	/** Highlight the polygon under the mouse cursor and show its info. */
+	UPROPERTY(EditAnywhere, Category=Display)
+	uint32 bDrawHoveredPolyInfo:1;
+
+	/** Highlight the nav link under the mouse cursor and show its info, including where it comes from. */
+	UPROPERTY(EditAnywhere, Category=Display, meta=(EditCondition="bDrawNavLinks || bDrawFailedNavLinks"))
+	uint32 bDrawHoveredLinkInfo:1;
+
+	/** When a nav link is hovered, also highlight the polygons at its ends. */
+	UPROPERTY(EditAnywhere, Category=Display, meta=(EditCondition="bDrawHoveredLinkInfo"))
+	uint32 bDrawHoveredLinkConnectedPolys:1;
 
 	UPROPERTY(EditAnywhere, Category=Display)
 	uint32 bDrawLabelsOnPathNodes:1;

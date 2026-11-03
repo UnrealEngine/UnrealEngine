@@ -5,6 +5,7 @@
  =============================================================================*/
 
 #include "NavMesh/NavMeshRenderingComponent.h"
+#include "NavMeshHoverInspector.h"
 #include "Materials/Material.h"
 #include "NavigationSystem.h"
 #include "AI/NavigationSystemConfig.h"
@@ -956,7 +957,9 @@ namespace FNavMeshRenderingHelpers
 			(NavMesh->bDrawTileBuildTimesHeatMap ? (1 << static_cast<int32>(ENavMeshDetailFlags::TileBuildTimesHeatMap)) : 0) |
 			(NavMesh->bDrawOnScreenInformation ? (1 << static_cast<int32>(ENavMeshDetailFlags::OnScreenInformation)) : 0) |
 			(NavMesh->bDrawTileStateGrid ? (1 << static_cast<int32>(ENavMeshDetailFlags::TileStateGrid)) : 0) |
-			(NavMesh->bDrawTileSignificance ? (1 << static_cast<int32>(ENavMeshDetailFlags::TileSignificance)) : 0);
+			(NavMesh->bDrawTileSignificance ? (1 << static_cast<int32>(ENavMeshDetailFlags::TileSignificance)) : 0) |
+			(NavMesh->bDrawHoveredPolyInfo ? (1 << static_cast<int32>(ENavMeshDetailFlags::HoverPolys)) : 0) |
+			(NavMesh->bDrawHoveredLinkInfo ? (1 << static_cast<int32>(ENavMeshDetailFlags::HoverLinks)) : 0);
 	}
 #endif // WITH_RECAST
 
@@ -978,6 +981,7 @@ void FNavMeshSceneProxyData::Reset()
 	AuxPoints.Reset();
 	AuxBoxes.Reset();
 	DebugLabels.Reset();
+	HoverLinks.Reset();
 	OctreeBounds.Reset();
 	Bounds.Init();
 
@@ -1422,6 +1426,7 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 		// offset all navigation-link positions
 		const bool bGatherNavLinks = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::NavLinks);
 		const bool bGatherFailedNavLinks = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::FailedNavLinks);
+		const bool bGatherHoverLinks = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::HoverLinks);
 
 #if WITH_NAVMESH_CLUSTER_LINKS
 		const bool bGatherClusters = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::Clusters);
@@ -1441,7 +1446,23 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 					const FVector V1 = Link.Right + NavMeshDrawOffset;
 					const FColor LinkColor = ((Link.Direction && Link.ValidEnds) || (Link.ValidEnds & FRecastDebugGeometry::OMLE_Left)) ? FNavMeshRenderingHelpers::SemiDarkenColor(NavMeshColors[Link.AreaID]) : NavMeshRenderColor_OffMeshConnectionInvalid;
 
+					const int32 FirstLinkLine = NavLinkLines.Num();
 					FNavMeshRenderingHelpers::CacheLink(NavLinkLines, V0, V1, LinkColor, Link.Direction, Link.bIsGenerated);
+
+					// Keep the lines CacheLink just added for this link, so hovering matches the drawn shape
+					if (bGatherHoverLinks)
+					{
+						FHoverLink& HoverLink = HoverLinks.AddDefaulted_GetRef();
+						HoverLink.Left = Link.Left;
+						HoverLink.Right = Link.Right;
+						HoverLink.Lines.Append(NavLinkLines.GetData() + FirstLinkLine, NavLinkLines.Num() - FirstLinkLine);
+						HoverLink.NavLinkId = Link.NavLinkId;
+						HoverLink.Radius = Link.Radius;
+						HoverLink.Height = Link.Height;
+						HoverLink.bSnapToCheapestArea = Link.bSnapToCheapestArea;
+						HoverLink.AreaID = Link.AreaID;
+						HoverLink.bIsGenerated = Link.bIsGenerated;
+					}
 
 					// if the connection as a whole is valid check if there are any of ends is invalid
 					if (LinkColor != NavMeshRenderColor_OffMeshConnectionInvalid)
@@ -2388,7 +2409,17 @@ void FNavMeshDebugDrawDelegateHelper::DrawDebugLabels(UCanvas* Canvas, APlayerCo
 	}
 
 	const bool bVisible = (Canvas->SceneView && !!Canvas->SceneView->Family->EngineShowFlags.Navigation) || bForceRendering;
-	if (!bVisible || bNeedsNewData || DebugLabels.Num() == 0)
+	if (!bVisible || bNeedsNewData)
+	{
+		return;
+	}
+
+	if (HoverInspector)
+	{
+		HoverInspector->Draw(Canvas);
+	}
+
+	if (DebugLabels.Num() == 0)
 	{
 		return;
 	}
@@ -2427,6 +2458,19 @@ void FNavMeshDebugDrawDelegateHelper::DrawDebugLabels(UCanvas* Canvas, APlayerCo
 	}
 
 	Canvas->SetDrawColor(OldDrawColor);
+}
+
+void FNavMeshDebugDrawDelegateHelper::CreateHoverInspector(const ARecastNavMesh* NavMesh, FNavMeshSceneProxyData& ProxyData)
+{
+	HoverInspector.Reset();
+	const bool bDrawHoveredPolyInfo = FNavMeshRenderingHelpers::HasFlag(ProxyData.NavDetailFlags, ENavMeshDetailFlags::HoverPolys);
+	const bool bDrawHoveredLinkInfo = FNavMeshRenderingHelpers::HasFlag(ProxyData.NavDetailFlags, ENavMeshDetailFlags::HoverLinks);
+	if (!NavMesh || (!bDrawHoveredPolyInfo && !bDrawHoveredLinkInfo))
+	{
+		return;
+	}
+
+	HoverInspector = MakeShared<FNavMeshHoverInspector>(NavMesh, ProxyData, bDrawHoveredPolyInfo, bDrawHoveredLinkInfo);
 }
 #endif
 
@@ -2616,6 +2660,7 @@ FDebugRenderSceneProxy* UNavMeshRenderingComponent::CreateDebugSceneProxy()
 			GatherData(*NavMesh, ProxyData);
 			bTileStateGridHeightsPending = ProxyData.bTileStateGridHeightsPending;
 
+			NavMeshDebugDrawDelegateManager.CreateHoverInspector(NavMesh, ProxyData);
 			NavMeshSceneProxy = new FNavMeshSceneProxy(this, &ProxyData);
 			NavMeshDebugDrawDelegateManager.SetupFromProxy(NavMeshSceneProxy);
 		}

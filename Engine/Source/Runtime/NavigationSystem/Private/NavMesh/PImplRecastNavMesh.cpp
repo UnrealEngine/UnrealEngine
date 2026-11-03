@@ -3444,6 +3444,10 @@ int32 FPImplRecastNavMesh::GetTilesDebugGeometry(const FRecastNavMeshGenerator* 
 				, GetValidEnds(*DetourNavMesh, Tile, *LinkPoly, OffMeshConnection->getIsReversed())
 				, OffMeshConnection->getIsGenerated()
 				, UE_REAL_TO_FLOAT_CLAMPED_MAX(OffMeshConnection->rad)
+				, UE_REAL_TO_FLOAT_CLAMPED_MAX(OffMeshConnection->height)
+				, FColor()
+				, FNavLinkId(OffMeshConnection->userId)
+				, OffMeshConnection->getSnapToCheapestArea()
 			};
 
 			(LinkPoly->flags & ForbiddenFlags) != 0
