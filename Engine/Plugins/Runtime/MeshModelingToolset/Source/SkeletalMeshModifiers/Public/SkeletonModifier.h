@@ -273,6 +273,7 @@ private:
 	UE_API bool IsReferenceSkeletonValid(const bool bLog = true) const;
 
 	UE_API void UpdateBoneTracker(const TArray<FMeshBoneInfo>& InOtherInfos);
+	UE_API void ResetChangeTracking();
 	
 	// mirroring functions
 	UE_API void GetBonesToMirror(const TArray<FName>& InBonesName, const FMirrorOptions& InOptions, TArray<int32>& OutBonesToMirror) const;
@@ -295,15 +296,13 @@ private:
 	UE_API bool HasAnyOtherReferences(const bool bSkeletalMeshOnly) const;
 
 	// update mesh description on commit
-	UE_API void CommitChangesToMeshDescription(const ESkeletalMeshModificationType InSkeletalMeshModifications);
+	UE_API void CommitChangesToMeshDescription(const ESkeletalMeshModificationType InSkeletalMeshModifications, FMeshDescription& InOutMeshDescription);
 	
 	// notification
 	UE_API void NotifyFromSkeletonChanges() const;
 	
 	UPROPERTY(transient)
 	TWeakObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
-	
-	TUniquePtr<FMeshDescription> MeshDescription;
 
 	UPROPERTY(transient)
 	TWeakObjectPtr<UDynamicMesh> WeakDynamicMesh = nullptr;
