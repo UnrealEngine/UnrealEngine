@@ -86,6 +86,7 @@ static bool TryMakeCommonParameters(
 	}
 
 	check(InOverlayInputs.VisibilityBuffer.IsValid());
+	check(InOverlayInputs.SurfaceDepth.IsValid());
 	check(InOverlayInputs.SceneDepth != nullptr);
 
 	const FDynamicMeshSelectionPixelSpace& PixelSpace = InOverlayInputs.VisibilityBuffer.PixelSpace;
@@ -132,8 +133,8 @@ static bool TryMakeCommonParameters(
 	}
 
 	OutCommon.VisibilityTriangleIndex = InOverlayInputs.VisibilityBuffer.TriangleIndex;
-	OutCommon.VisibilityDepth = InOverlayInputs.VisibilityBuffer.Depth;
-	OutCommon.VisibilityDepthGradient = InOverlayInputs.VisibilityBuffer.DepthGradient;
+	OutCommon.VisibilityDepth = InOverlayInputs.SurfaceDepth.Depth;
+	OutCommon.VisibilityDepthGradient = InOverlayInputs.SurfaceDepth.DepthGradient;
 	OutCommon.SceneDepth = InOverlayInputs.SceneDepth;
 
 	return true;
@@ -167,17 +168,26 @@ float GetDynamicMeshSelectableMaxPointSizePixels()
 	return FMath::Max(UnselectedPointSizePixels, SelectedPointSizePixels) * SizeMultiplier;
 }
 
+float GetDynamicMeshSelectableLineWidthPixels()
+{
+	check(IsInRenderingThread());
+
+	const float SizeMultiplier = FMath::Max(0.0f, CVarLineWidthMultiplier.GetValueOnRenderThread());
+	return LineWidthPixels * SizeMultiplier;
+}
+
 void AddDynamicMeshSelectablePointOverlayPass(
 	FRDGBuilder& InOutGraphBuilder,
 	const FSceneView& InView,
 	const FDynamicMeshSelectableOverlayInputs& InOverlayInputs,
 	FRDGTextureRef InOutOverlayLayer,
-	FRDGBufferRef InVertexPositionPerPoint)
+	FRDGBufferRef InVertexPositionPerPoint,
+	FRDGBufferRef InVisibleSelectableMask)
 {
 	check(IsInRenderingThread());
 	check(InOutOverlayLayer != nullptr);
 	check(InVertexPositionPerPoint != nullptr);
-	check(InOverlayInputs.VisibleSelectableMask != nullptr);
+	check(InVisibleSelectableMask != nullptr);
 
 	const uint32 NumPoints = (uint32)(InVertexPositionPerPoint->GetSize()
 		/ (sizeof(FVector3f) * FDynamicMeshSelectablePointOverlayVS::NumVerticesPerPoint));
@@ -205,7 +215,7 @@ void AddDynamicMeshSelectablePointOverlayPass(
 	PassParameters->PS.MaxPointSizePixels = MaxPointSizePixels;
 	PassParameters->PS.UnselectedPointSizePixels = UnselectedPointSizePixels * SizeMultiplier;
 	PassParameters->PS.SelectedPointSizePixels = SelectedPointSizePixels * SizeMultiplier;
-	PassParameters->PS.VisibleSelectableMask = InOutGraphBuilder.CreateSRV(InOverlayInputs.VisibleSelectableMask);
+	PassParameters->PS.VisibleSelectableMask = InOutGraphBuilder.CreateSRV(InVisibleSelectableMask);
 
 	PassParameters->VertexPositionPerPoint = InVertexPositionPerPoint;
 

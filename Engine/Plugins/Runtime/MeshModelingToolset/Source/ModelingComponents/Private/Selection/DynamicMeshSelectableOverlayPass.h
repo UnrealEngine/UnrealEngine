@@ -23,7 +23,7 @@ struct FDynamicMeshSelectableOverlayInputs
 	FGeometrySelectionVisualizerStyle Style;
 
 	FDynamicMeshSelectionVisibilityBuffer VisibilityBuffer;
-	FRDGBufferRef VisibleSelectableMask = nullptr;
+	FDynamicMeshSelectionSurfaceDepth SurfaceDepth;
 
 	FRDGTextureRef SceneDepth = nullptr;
 };
@@ -35,13 +35,15 @@ enum class EDynamicMeshSelectableLineSelectionRule : uint8
 };
 
 float GetDynamicMeshSelectableMaxPointSizePixels();
+float GetDynamicMeshSelectableLineWidthPixels();
 
 void AddDynamicMeshSelectablePointOverlayPass(
 	FRDGBuilder& InOutGraphBuilder,
 	const FSceneView& InView,
 	const FDynamicMeshSelectableOverlayInputs& InOverlayInputs,
 	FRDGTextureRef InOutOverlayLayer,
-	FRDGBufferRef InVertexPositionPerPoint);
+	FRDGBufferRef InVertexPositionPerPoint,
+	FRDGBufferRef InVisibleSelectableMask);
 
 void AddDynamicMeshSelectableLineOverlayPass(
 	FRDGBuilder& InOutGraphBuilder,

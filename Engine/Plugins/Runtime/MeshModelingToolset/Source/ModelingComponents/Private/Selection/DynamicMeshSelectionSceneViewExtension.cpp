@@ -19,7 +19,6 @@
 #include "SceneTexturesConfig.h"
 #include "SceneView.h"
 #include "Selection/DynamicMeshSelectableOverlayPass.h"
-#include "Selection/DynamicMeshSelectableVisibilityPass.h"
 #include "Selection/DynamicMeshSelectionPixelSpace.h"
 #include "Selection/DynamicMeshSelectionTriangleVisibilityPass.h"
 #include "SystemTextures.h"
@@ -53,8 +52,15 @@ FDynamicMeshSelectionSceneViewExtension::FDynamicMeshSelectionSceneViewExtension
 
 void FDynamicMeshSelectionSceneViewExtension::SetVisible(bool bInVisible)
 {
+	const bool bBecameHidden = DisplayState.bVisible && bInVisible == false;
+
 	DisplayState.bVisible = bInVisible;
 	bDisplayDirty = true;
+
+	if (bBecameHidden && DisplayState.VisibilityBufferCache.IsValid())
+	{
+		DisplayState.VisibilityBufferCache->Reset();
+	}
 }
 
 void FDynamicMeshSelectionSceneViewExtension::SetStyle(const FGeometrySelectionVisualizerStyle& InStyle)
@@ -69,8 +75,10 @@ void FDynamicMeshSelectionSceneViewExtension::SetLocalToWorld(const FTransform& 
 	bDisplayDirty = true;
 }
 
-void FDynamicMeshSelectionSceneViewExtension::SetSelectable(FDynamicMeshSelectableModeData::FRenderDataPtr InModeRenderData)
+void FDynamicMeshSelectionSceneViewExtension::SetSelectable(
+	const FDynamicMeshSelectables::FSelectionMode& InMode, FDynamicMeshSelectableModeData::FRenderDataPtr InModeRenderData)
 {
+	DisplayState.Mode = InMode;
 	DisplayState.ModeRenderData = MoveTemp(InModeRenderData);
 	DisplayState.SelectionMask.Reset();
 	DisplayState.HoverMask.Reset();
@@ -89,6 +97,13 @@ void FDynamicMeshSelectionSceneViewExtension::SetSelection(
 void FDynamicMeshSelectionSceneViewExtension::SetHover(FDynamicMeshSelectableBitMaskGPUPtr InMask)
 {
 	DisplayState.HoverMask = MoveTemp(InMask);
+	bDisplayDirty = true;
+}
+
+void FDynamicMeshSelectionSceneViewExtension::SetVisibilityBufferCache(
+	FDynamicMeshSelectionVisibilityBufferCachePtr InVisibilityBufferCache)
+{
+	DisplayState.VisibilityBufferCache = MoveTemp(InVisibilityBufferCache);
 	bDisplayDirty = true;
 }
 
@@ -117,7 +132,7 @@ void FDynamicMeshSelectionSceneViewExtension::PrePostProcessPass_RenderThread(
 		return;
 	}
 
-	RenderOverlay_RenderThread(
+	Render_RenderThread(
 		InOutGraphBuilder, InView, InPostProcessInputs.SceneTextures->GetContents()->SceneColorTexture,
 		InPostProcessInputs.SceneTextures->GetContents()->SceneDepthTexture);
 }
@@ -140,16 +155,16 @@ void FDynamicMeshSelectionSceneViewExtension::PrePostProcessPassMobile_RenderThr
 			: nullptr;
 	}
 
-	RenderOverlay_RenderThread(InOutGraphBuilder, InView, SceneTextures.SceneColorTexture, SceneDepth);
+	Render_RenderThread(InOutGraphBuilder, InView, SceneTextures.SceneColorTexture, SceneDepth);
 }
 
-void FDynamicMeshSelectionSceneViewExtension::RenderOverlay_RenderThread(
+void FDynamicMeshSelectionSceneViewExtension::Render_RenderThread(
 	FRDGBuilder& InOutGraphBuilder,
 	const FSceneView& InView,
 	FRDGTextureRef InOutSceneColor,
 	FRDGTextureRef InSceneDepth)
 {
-	if (DisplayState_RenderThread.CanRenderOverlay_RenderThread() == false || InOutSceneColor == nullptr || InSceneDepth == nullptr)
+	if (DisplayState_RenderThread.CanRender_RenderThread() == false || InOutSceneColor == nullptr || InSceneDepth == nullptr)
 	{
 		return;
 	}
@@ -180,36 +195,37 @@ void FDynamicMeshSelectionSceneViewExtension::RenderOverlay_RenderThread(
 
 	const FDynamicMeshSelectableModeData::FRenderData& ModeRenderData = *DisplayState_RenderThread.ModeRenderData;
 
+	const FDynamicMeshSelectableVisibilityPositions VisibilityPositions = ModeRenderData.DeriveVisibilityPositionsFunc(InOutGraphBuilder);
+	if (VisibilityPositions.VertexPositionsPerTriangleCorner == nullptr)
+	{
+		return;
+	}
+
+	FDynamicMeshSelectionSurfaceDepth SurfaceDepth;
+	FDynamicMeshSelectionVisibilityBuffer VisibilityBuffer = AddDynamicMeshSelectionTriangleVisibilityPass(
+		InOutGraphBuilder, VisibilityInputs, VisibilityPositions.VertexPositionsPerTriangleCorner, SurfaceDepth);
+	if (VisibilityBuffer.IsValid() == false)
+	{
+		return;
+	}
+
+	VisibilityBuffer.VertexPositionPerPoint = VisibilityPositions.VertexPositionPerPoint;
+	VisibilityBuffer.VertexPositionPairPerLine = VisibilityPositions.VertexPositionPairPerLine;
+
+	if (DisplayState_RenderThread.VisibilityBufferCache.IsValid())
+	{
+		DisplayState_RenderThread.VisibilityBufferCache->Store_RenderThread(
+			InOutGraphBuilder, InView.GetViewKey(), DisplayState_RenderThread.Mode, VisibilityBuffer);
+	}
+
 	FDynamicMeshSelectableOverlayInputs OverlayInputs;
 	OverlayInputs.SelectionMask = DisplayState_RenderThread.SelectionMask;
 	OverlayInputs.HoverMask = DisplayState_RenderThread.HoverMask;
 	OverlayInputs.SoftWeights = DisplayState_RenderThread.SoftWeights;
 	OverlayInputs.LocalToWorld = DisplayState_RenderThread.LocalToWorld;
 	OverlayInputs.Style = DisplayState_RenderThread.Style;
-
-	OverlayInputs.VisibilityBuffer = AddDynamicMeshSelectionTriangleVisibilityPass(
-		InOutGraphBuilder, VisibilityInputs, InOutGraphBuilder.RegisterExternalBuffer(ModeRenderData.TrianglePositions));
-	if (OverlayInputs.VisibilityBuffer.IsValid() == false)
-	{
-		return;
-	}
-
-	if (ModeRenderData.AddSelectableVisibilityPassesFunc)
-	{
-		FDynamicMeshSelectableVisibilityInputs SelectableInputs;
-		SelectableInputs.NumSelectables = ModeRenderData.NumSelectables;
-		SelectableInputs.RegionRect = FIntRect(FIntPoint::ZeroValue, PixelSpace.ViewRect.Size());
-		SelectableInputs.RegionRect.InflateRect(FMath::CeilToInt(GetDynamicMeshSelectableMaxPointSizePixels() * 0.5f));
-
-		OverlayInputs.VisibleSelectableMask = InOutGraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(1, FMath::DivideAndRoundUp(ModeRenderData.NumSelectables, 32))),
-			TEXT("DynamicMeshSelection.VisibleSelectableMask"));
-		AddClearUAVPass(InOutGraphBuilder, InOutGraphBuilder.CreateUAV(OverlayInputs.VisibleSelectableMask), 0u);
-
-		ModeRenderData.AddSelectableVisibilityPassesFunc(
-			InOutGraphBuilder, SelectableInputs, OverlayInputs.VisibilityBuffer, OverlayInputs.VisibleSelectableMask);
-	}
-
+	OverlayInputs.VisibilityBuffer = VisibilityBuffer;
+	OverlayInputs.SurfaceDepth = SurfaceDepth;
 	OverlayInputs.SceneDepth = InSceneDepth;
 
 	const FDynamicMeshSelectableOverlayLayers OverlayLayers =

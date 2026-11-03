@@ -5,6 +5,7 @@
 #include "SkeletonModifier.h"
 #include "SkeletalMesh/SkeletonEditingTool.h"
 #include "SkeletonClipboard.h"
+#include "Animation/BoneReference.h"
 
 #include "SPositiveActionButton.h"
 
@@ -561,10 +562,10 @@ bool SReferenceSkeletonTree::HasSelectedItems() const
 
 void SReferenceSkeletonTree::BindCommands()
 {
+	const FSkeletonEditingToolCommands& Commands = FSkeletonEditingToolCommands::Get();
+
 	if (!bIsReadOnly)
 	{
-		const FSkeletonEditingToolCommands& Commands = FSkeletonEditingToolCommands::Get();
- 
 		CommandList->MapAction(Commands.NewBone,
 			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleNewBone),
 			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanAddNewBone));
@@ -596,7 +597,14 @@ void SReferenceSkeletonTree::BindCommands()
 		CommandList->MapAction(Commands.CopyBones,
 			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleCopyBones),
 			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanCopyBones));
-		
+	}
+
+	CommandList->MapAction(Commands.CopyBoneReferences,
+		FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleCopyBoneReferences),
+		FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanCopyBoneReferences));
+
+	if (!bIsReadOnly)
+	{
 		constexpr bool bPasteUsingGlobalTransforms = true;
 		CommandList->MapAction(Commands.PasteBonesLocal,
 			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandlePasteBones, !bPasteUsingGlobalTransforms),
@@ -608,9 +616,8 @@ void SReferenceSkeletonTree::BindCommands()
 		
 		CommandList->MapAction(Commands.DuplicateBones,
 			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleDuplicateBones),
-			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanDuplicateBones));	
+			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanDuplicateBones));
 	}
-
 
 	if (Delegates.OnExtendCommandList.IsBound())
 	{
@@ -761,6 +768,34 @@ bool SReferenceSkeletonTree::CanCopyBones() const
 		return false;
 	}
 
+	return Modifier.IsValid() && HasSelectedItems();
+}
+
+void SReferenceSkeletonTree::HandleCopyBoneReferences() const
+{
+	if (!ensure(Modifier.IsValid()))
+	{
+		return;
+	}
+
+	TArray<FName> SelectedBones;
+	GetSelectedBoneNames(SelectedBones);
+
+	if (!SelectedBones.IsEmpty())
+	{
+		TArray<FBoneReference> BoneReferences;
+		Algo::Transform(SelectedBones, BoneReferences,
+			[](const FName& BoneName)
+			{
+				return FBoneReference(BoneName);
+			});
+
+		SkeletonClipboard::CopyBoneReferencesToClipboard(BoneReferences);
+	}
+}
+
+bool SReferenceSkeletonTree::CanCopyBoneReferences() const
+{
 	return Modifier.IsValid() && HasSelectedItems();
 }
 
@@ -1276,14 +1311,27 @@ TSharedPtr<SWidget> SReferenceSkeletonTree::CreateContextMenu()
 	
 	const TArray<TSharedPtr<FBoneElement>> SelectedItems = GetSelectedItems();
 	
+	const FSkeletonEditingToolCommands& Commands = FSkeletonEditingToolCommands::Get();
+
 	bool bHasValidMenuOptions = false;
-	if (!bIsReadOnly)
+	if (bIsReadOnly)
 	{
-		const FSkeletonEditingToolCommands& Commands = FSkeletonEditingToolCommands::Get();
+		if (!SelectedItems.IsEmpty())
+		{
+			bHasValidMenuOptions = true;
+
+			MenuBuilder.BeginSection("CopyPasteBones", LOCTEXT("CopyPasteBonesOperations", "Copy & Paste"));
+
+			MenuBuilder.AddMenuEntry(Commands.CopyBoneReferences);
+
+			MenuBuilder.EndSection();
+		}
+	}
+	else
+	{
 		bHasValidMenuOptions = true;
 		if (SelectedItems.IsEmpty())
-		{
-			
+		{			
 			MenuBuilder.BeginSection("NewBone", LOCTEXT("AddNewBoneOperations", "Bones"));
 	
 			MenuBuilder.AddMenuEntry(Commands.NewBone);
@@ -1293,6 +1341,7 @@ TSharedPtr<SWidget> SReferenceSkeletonTree::CreateContextMenu()
 			MenuBuilder.BeginSection("CopyPasteBones", LOCTEXT("CopyPasteBonesOperations", "Copy & Paste"));
 
 			MenuBuilder.AddMenuEntry(Commands.CopyBones);
+			MenuBuilder.AddMenuEntry(Commands.CopyBoneReferences);
 			MenuBuilder.AddMenuEntry(Commands.PasteBonesLocal);
 			MenuBuilder.AddMenuEntry(Commands.PasteBonesGlobal);
 
@@ -1320,6 +1369,7 @@ TSharedPtr<SWidget> SReferenceSkeletonTree::CreateContextMenu()
 			MenuBuilder.BeginSection("CopyPasteBones", LOCTEXT("CopyPasteBonesOperations", "Copy & Paste"));
 			{
 				MenuBuilder.AddMenuEntry(Commands.CopyBones);
+				MenuBuilder.AddMenuEntry(Commands.CopyBoneReferences);
 				MenuBuilder.AddMenuEntry(Commands.PasteBonesLocal);
 				MenuBuilder.AddMenuEntry(Commands.PasteBonesGlobal);
 				MenuBuilder.AddMenuEntry(Commands.DuplicateBones);
@@ -1330,17 +1380,17 @@ TSharedPtr<SWidget> SReferenceSkeletonTree::CreateContextMenu()
 
 	if (Delegates.OnExtendContextMenu.IsBound())
 	{
-		if (Delegates.OnExtendContextMenu.Execute( MenuBuilder))
+		if (Delegates.OnExtendContextMenu.Execute(MenuBuilder))
 		{
 			bHasValidMenuOptions = true;
 		}
 	}
-	
+
 	if (bHasValidMenuOptions)
 	{
 		return MenuBuilder.MakeWidget();
 	}
-	
+
 	return nullptr;
 }
 

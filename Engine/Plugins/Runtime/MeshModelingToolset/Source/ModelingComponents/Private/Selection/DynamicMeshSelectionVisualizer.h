@@ -5,6 +5,7 @@
 #include "Math/Transform.h"
 #include "Misc/Optional.h"
 #include "Selection/DynamicMeshSelectables.h"
+#include "Selection/DynamicMeshSelectionVisibilityBufferCache.h"
 #include "Selection/GeometrySelectionVisualizer.h"
 #include "Selections/GeometrySelection.h"
 #include "Templates/SharedPointer.h"
@@ -30,7 +31,7 @@ public:
 	virtual void MarkDirty(UE::Geometry::EGeometrySelectionVisualizerDirtyFlags InFlags) override;
 	virtual void SetStyle(const UE::Geometry::FGeometrySelectionVisualizerStyle& InStyle) override;
 
-	void Initialize(UWorld* InWorld);
+	void Initialize(UWorld* InWorld, UE::Geometry::FDynamicMeshSelectionVisibilityBufferCacheRef InVisibilityBufferCache);
 	void Shutdown();
 
 	void HandleSelectablesChanged(
