@@ -113,9 +113,6 @@ enum class EBoneTransformStorageMode : uint8
 	BoneMap
 };
 
-// If true, the skinning scene extension supports GPU skin skeletal mesh objects.
-ENGINE_API extern bool IsGPUSkinSceneExtensionEnabled();
-
 struct FSkinBatchVertexFactoryUserData
 {
 	FGPUSkinCacheEntry* SkinCacheEntry = nullptr;

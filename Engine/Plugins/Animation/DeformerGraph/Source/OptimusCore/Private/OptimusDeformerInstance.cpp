@@ -541,9 +541,6 @@ void UOptimusDeformerInstance::EnqueueWork(UMeshDeformerInstance::FEnqueueWorkDe
 	FName ExecutionGroupName;
 	switch (InDesc.ExecutionGroup)
 	{
-	case UMeshDeformerInstance::ExecutionGroup_Immediate:
-		ExecutionGroupName = ComputeTaskExecutionGroup::Immediate;
-		break;
 	case UMeshDeformerInstance::ExecutionGroup_Default:
 	case UMeshDeformerInstance::ExecutionGroup_EndOfFrameUpdate:
 		ExecutionGroupName = ComputeTaskExecutionGroup::EndOfFrameUpdate;
@@ -602,11 +599,6 @@ void UOptimusDeformerInstance::EnqueueWork(UMeshDeformerInstance::FEnqueueWorkDe
 		{ 
 			FallbackDelegate.ExecuteIfBound();
 		});
-	}
-	else if (InDesc.ExecutionGroup == UMeshDeformerInstance::ExecutionGroup_Immediate)
-	{
-		// If we succesfully enqueued to the Immediate group then flush all work on that group now.
-		ComputeFramework::FlushWork(InDesc.Scene, ExecutionGroupName);
 	}
 }
 

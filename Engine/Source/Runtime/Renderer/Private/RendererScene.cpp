@@ -83,7 +83,6 @@
 #include "Engine/StaticMesh.h"
 #include "GPUSkinCache.h"
 #include "SkeletalMeshUpdater.h"
-#include "ComputeSystemInterface.h"
 #include "DynamicShadowMapChannelBindingHelper.h"
 #include "GPUScene.h"
 #include "HAL/LowLevelMemStats.h"
@@ -110,6 +109,7 @@
 #include "ComputeWorkerInterface.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "Skinning/SkinningSceneExtension.h"
+#include "ComputeTaskSceneExtension.h"
 #include "ObjectCacheContext.h"
 #include "Animation/AnimBank.h"
 #include "Skinning/AnimBankTransformProvider.h"
@@ -809,8 +809,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 
 	ParameterCollections = new FMaterialParameterCollectionBufferStore();
 
-	ComputeSystemInterface::CreateWorkers(this, ComputeTaskWorkers);
-
 	World->UpdateParameterCollectionInstances(false, false);
 
 	FPersistentUniformBuffers* PersistentUniformBuffers = &UniformBuffers;
@@ -866,8 +864,6 @@ FScene::~FScene()
 
 	delete ParameterCollections;
 	ParameterCollections = nullptr;
-
-	ComputeSystemInterface::DestroyWorkers(this, ComputeTaskWorkers);
 
 	delete SceneLightInfoUpdates;
 }
@@ -2361,6 +2357,11 @@ IAnimSequenceTransformProvider* FScene::GetAnimSequenceTransformProvider()
 ISkinningSceneExtension* FScene::GetSkinningSceneExtension()
 {
 	return SceneExtensions.GetExtensionPtr<FSkinningSceneExtension>();
+}
+
+void FScene::GetComputeTaskWorkers(TArray<IComputeTaskWorker*>& OutWorkers) const
+{
+	GetExtension<FComputeTaskSceneExtension>().GetComputeTaskWorkers(OutWorkers);
 }
 
 void FScene::GetLightIESAtlasSlot(const FLightSceneProxy* Proxy, FLightRenderParameters* Out)
@@ -5273,7 +5274,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 	}
 
-	if (auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>())
+	FSkinningSceneExtension::FUpdater& SkinningUpdater = SceneExtensionsUpdaters.GetUpdater<FSkinningSceneExtension::FUpdater>();
+
 	{
 		// TODO: Convert the skinning updater to iterate the dirty masks directly and retire this conversion.
 		TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& SceneInfosWithStaticDrawListUpdate = *GraphBuilder.AllocObject<TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>>();
@@ -5293,7 +5295,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			}
 		}
 
-		SkinningUpdater->PostMeshUpdate(GraphBuilder, SceneInfosWithStaticDrawListUpdate, SkeletalMeshSubmitData);
+		SkinningUpdater.PostMeshUpdate(GraphBuilder, SceneInfosWithStaticDrawListUpdate, SkeletalMeshSubmitData);
 	}
 
 	if (Parameters.Callbacks.PostStaticMeshUpdate)
@@ -5366,10 +5368,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	SceneExtensionsUpdaters.PostGPUSceneUpdate(GraphBuilder);
 
-	if (auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>())
-	{
-		SkinningUpdater->PerformSkinningSceneUpdate(GraphBuilder, Parameters.ViewUpdateChangeSet ? &Parameters.ViewUpdateChangeSet->CurrentTime : nullptr);
-	}
+	SkinningUpdater.PerformSkinningSceneUpdate(GraphBuilder, Parameters.ViewUpdateChangeSet ? &Parameters.ViewUpdateChangeSet->CurrentTime : nullptr);
 
 	DeletePrimitiveSceneInfoTask = GraphBuilder.AddSetupTask([DeletedPrimitiveSceneInfos = MoveTemp(DeletedPrimitiveSceneInfos)]
 	{
@@ -5392,21 +5391,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 	});
 
-	for (IComputeTaskWorker* ComputeTaskWorker : ComputeTaskWorkers)
-	{
-		if (ComputeTaskWorker->HasWork(ComputeTaskExecutionGroup::EndOfFrameUpdate))
-		{
-			FComputeContext Context
-			{
-				.GraphBuilder = GraphBuilder,
-				.ExecutionGroupName = ComputeTaskExecutionGroup::EndOfFrameUpdate,
-				.FeatureLevel = FeatureLevel,
-				.Scene = this,
-			};
-
-			ComputeTaskWorker->SubmitWork(Context);
-		}
-	}
+	GetExtension<FComputeTaskSceneExtension>().SubmitComputeWork(GraphBuilder, ComputeTaskExecutionGroup::EndOfFrameUpdate);
 
 	AddStaticMeshesTask.Wait();
 

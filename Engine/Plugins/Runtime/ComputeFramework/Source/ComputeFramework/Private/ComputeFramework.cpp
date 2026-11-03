@@ -8,10 +8,9 @@
 #include "ComputeFramework/ComputeKernelShaderCompilationManager.h"
 #include "ComputeFramework/ComputeSystem.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "RenderGraphBuilder.h"
 #include "ShaderCore.h"
 #include "UObject/UObjectIterator.h"
-#include "Rendering/RenderCommandPipes.h"
+#include "RenderingThread.h"
 
 DEFINE_LOG_CATEGORY(LogComputeFramework);
 
@@ -78,34 +77,6 @@ namespace ComputeFramework
 #if WITH_EDITOR
 		GComputeKernelShaderCompilationManager.Tick(DeltaSeconds);
 #endif // WITH_EDITOR
-	}
-
-	void FlushWork(FSceneInterface const* InScene, FName InExecutionGroupName)
-	{
-		FComputeFrameworkSystem* ComputeSystem = FComputeFrameworkModule::GetComputeSystem();
-		FComputeGraphTaskWorker* ComputeGraphWorker = ComputeSystem != nullptr ? ComputeSystem->GetComputeWorker(InScene) : nullptr;
-		if (ComputeGraphWorker)
-		{
-			UE::RenderCommandPipe::FSyncScope SyncScope({ &UE::RenderCommandPipe::SkeletalMesh });
-
-			ENQUEUE_RENDER_COMMAND(ComputeFrameworkFlushCommand)(
-				[ComputeGraphWorker, InExecutionGroupName, InScene](FRHICommandListImmediate& RHICmdList)
-				{
-					FRDGBuilder GraphBuilder(RHICmdList);
-
-					FComputeContext Context
-					{
-						.GraphBuilder = GraphBuilder,
-						.ExecutionGroupName = InExecutionGroupName,
-						.FeatureLevel = GMaxRHIFeatureLevel,
-						.Scene = InScene,
-					};
-
-					ComputeGraphWorker->SubmitWork(Context);
-
-					GraphBuilder.Execute();
-				});
-		}
 	}
 
 	void AbortWork(FSceneInterface const* InScene, UObject* InOwnerPointer)

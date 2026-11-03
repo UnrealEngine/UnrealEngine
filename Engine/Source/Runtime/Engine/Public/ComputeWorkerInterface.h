@@ -42,7 +42,6 @@ public:
 /** Core execution group names for use in IComputeTaskWorker::SubmitWork(). */
 struct ComputeTaskExecutionGroup
 {
-	static ENGINE_API FName Immediate;
 	static ENGINE_API FName EndOfFrameUpdate;
 	static ENGINE_API FName BeginInitViews;
 	static ENGINE_API FName PostTLASBuild;

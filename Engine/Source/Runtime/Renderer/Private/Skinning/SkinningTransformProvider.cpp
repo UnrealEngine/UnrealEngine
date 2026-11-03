@@ -8,11 +8,6 @@
 
 IMPLEMENT_SCENE_EXTENSION(FSkinningTransformProvider);
 
-bool FSkinningTransformProvider::ShouldCreateExtension(FScene& InScene)
-{
-	return IsGPUSkinSceneExtensionEnabled() || (NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true));
-}
-
 void FSkinningTransformProvider::RegisterProvider(const FSkinningTransformProvider::FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches, ESkinningProviderPhase Phase, const FOnQueryActiveSlots& OnQueryActiveSlots)
 {
 	checkf(!OnQueryActiveSlots.IsBound() || (!bUsesSkeletonBatches && Phase == ESkinningProviderPhase::SceneUpdate), TEXT("Active slots are only reported by primitive providers in the SceneUpdate phase."));

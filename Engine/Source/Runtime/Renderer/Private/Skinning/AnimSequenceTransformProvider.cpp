@@ -480,11 +480,6 @@ void FAnimSequenceTransformProvider::WriteBoneTransform(TArrayView<FVector4f>& D
 	}
 }
 
-bool FAnimSequenceTransformProvider::ShouldCreateExtension(FScene& InScene)
-{
-	return IsGPUSkinSceneExtensionEnabled();
-}
-
 void FAnimSequenceTransformProvider::InitExtension(FScene& InScene)
 {
 	if (auto TransformProvider = InScene.GetExtensionPtr<FSkinningTransformProvider>())

@@ -107,22 +107,9 @@ static FAutoConsoleVariableRef CVarGPUSkinBoneTransformAllocationMode(
 
 EBoneTransformAllocationMode GetBoneTransformAllocationMode()
 {
-	return GGPUSkinBoneTransformAllocationMode == 0 || !IsGPUSkinSceneExtensionEnabled()
+	return GGPUSkinBoneTransformAllocationMode == 0
 		? EBoneTransformAllocationMode::VertexFactory
 		: EBoneTransformAllocationMode::Scene;
-}
-
-bool GGPUSkinSceneExtensionEnabled = true;
-static FAutoConsoleVariableRef CVarGPUSkinUseSceneExtension(
-	TEXT("r.GPUSkin.UseSceneExtension"),
-	GGPUSkinSceneExtensionEnabled,
-	TEXT("When set, allows GPU skin skeletal meshes to be registered with the skinning scene extension."),
-	ECVF_ReadOnly
-);
-
-bool IsGPUSkinSceneExtensionEnabled()
-{
-	return GGPUSkinSceneExtensionEnabled;
 }
 
 static int32 GSkeletalMeshThrottleGPUSkinRayTracingUpdates = 0;
@@ -2191,7 +2178,7 @@ FSkinWeightVertexBufferInfo FSkeletalMeshObjectGPUSkin::GetSkinWeightVertexBuffe
 
 FSkinningSceneExtensionProxy* FSkeletalMeshObjectGPUSkin::CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const
 {
-	if (IsGPUSkinSceneExtensionEnabled() && BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene)
+	if (BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene)
 	{
 		return new FSkinningSceneExtensionProxy(this, InSkinnedAsset, bAllowScaling);
 	}

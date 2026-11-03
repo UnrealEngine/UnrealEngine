@@ -89,7 +89,7 @@ struct FPCGGPUGraphTestRunnerParams
 /**
  * Helper for writing GPU PCG automation tests.
  *
- * Handles all boilerplate: actor/component setup, bounds, graph creation, executor scheduling, tick/execute/FlushWork loop,
+ * Handles all boilerplate: actor/component setup, bounds, graph creation, executor scheduling, tick/execute/flush loop,
  * and GPU->CPU readback.
  *
  * Usage:

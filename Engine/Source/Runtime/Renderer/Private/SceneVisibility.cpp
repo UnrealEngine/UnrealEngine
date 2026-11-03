@@ -11,6 +11,7 @@
 #include "Skinning/SkinningCacheTypes.h"
 #include "CoreMinimal.h"
 #include "ComputeWorkerInterface.h"
+#include "ComputeTaskSceneExtension.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Stats/Stats.h"
 #include "Misc/MemStack.h"
@@ -5419,21 +5420,7 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 
 		if (Scene)
 		{
-			for (IComputeTaskWorker* ComputeTaskWorker : Scene->ComputeTaskWorkers)
-			{
-				if (ComputeTaskWorker->HasWork(ComputeTaskExecutionGroup::BeginInitViews))
-				{
-					FComputeContext Context
-					{
-						.GraphBuilder = GraphBuilder,
-						.ExecutionGroupName = ComputeTaskExecutionGroup::BeginInitViews,
-						.FeatureLevel = FeatureLevel,
-						.Scene = Scene,
-					};
-
-					ComputeTaskWorker->SubmitWork(Context);
-				}
-			}
+			Scene->GetExtension<FComputeTaskSceneExtension>().SubmitComputeWork(GraphBuilder, ComputeTaskExecutionGroup::BeginInitViews);
 		}
 
 		// Notify the FX system that the scene is about to perform visibility checks.

@@ -66,7 +66,6 @@ public:
 	enum EExectutionGroup
 	{
 		ExecutionGroup_Default,
-		ExecutionGroup_Immediate,
 		ExecutionGroup_EndOfFrameUpdate,
 		ExecutionGroup_BeginInitViews,
 	};

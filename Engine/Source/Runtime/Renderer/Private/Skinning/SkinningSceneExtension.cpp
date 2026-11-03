@@ -273,11 +273,6 @@ static void GetDefaultSkinningParameters(FSkinningSceneParameters& OutParameters
 IMPLEMENT_SCENE_EXTENSION(FSkinningSceneExtension);
 
 
-bool FSkinningSceneExtension::ShouldCreateExtension(FScene& InScene)
-{
-	return IsGPUSkinSceneExtensionEnabled() || (NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true));
-}
-
 FSkinningSceneExtension::FSkinningSceneExtension(FScene& InScene)
 :	ISceneExtension(InScene)
 {
@@ -317,37 +312,32 @@ void FSkinningSceneExtension::InitExtension(FScene& InScene)
 			false /* Use skeleton batching */
 		);
 
-		const bool bNaniteEnabled = UseNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()));
+		Buffers = MakeUnique<FBuffers>();
 
-		if (IsGPUSkinSceneExtensionEnabled() || bNaniteEnabled)
-		{
-			Buffers = MakeUnique<FBuffers>();
+		// The scheduler describes primitives from their headers in its plan's tasks (after the header allocation).
+		SkinningCacheScheduler = MakeUnique<FSkinningCacheScheduler>(InScene,
+			[this](int32 ScenePrimitiveId)
+			{
+				const bool bHasHeader = HeaderDatas.IsValidIndex(ScenePrimitiveId);
+				return bHasHeader ? TOptional<UE::SkinningCache::FPrimitiveDesc>(UE::SkinningCache::MakePrimitiveDesc(GetPrimitiveDescInputs(HeaderDatas[ScenePrimitiveId]))) : TOptional<UE::SkinningCache::FPrimitiveDesc>();
+			},
+			[this](int32 ScenePrimitiveId)
+			{
+				const bool bHasHeader = HeaderDatas.IsValidIndex(ScenePrimitiveId);
+				return bHasHeader ? HeaderDatas[ScenePrimitiveId].SingleMeshPose : UE::SkinningCache::FSingleMeshPose();
+			},
+			[this](int32 ScenePrimitiveId, FSkinningActiveSlotBits& OutActiveSlots)
+			{
+				const FHeaderData* Header = HeaderDatas.IsValidIndex(ScenePrimitiveId) ? &HeaderDatas[ScenePrimitiveId] : nullptr;
+				if (!Header || Header->bRefPoseFallback || Header->UniqueAnimationCount == 0)
+				{
+					return false;
+				}
 
-			// The scheduler describes primitives from their headers in its plan's tasks (after the header allocation).
-			SkinningCacheScheduler = MakeUnique<FSkinningCacheScheduler>(InScene,
-				[this](int32 ScenePrimitiveId)
-				{
-					const bool bHasHeader = HeaderDatas.IsValidIndex(ScenePrimitiveId);
-					return bHasHeader ? TOptional<UE::SkinningCache::FPrimitiveDesc>(UE::SkinningCache::MakePrimitiveDesc(GetPrimitiveDescInputs(HeaderDatas[ScenePrimitiveId]))) : TOptional<UE::SkinningCache::FPrimitiveDesc>();
-				},
-				[this](int32 ScenePrimitiveId)
-				{
-					const bool bHasHeader = HeaderDatas.IsValidIndex(ScenePrimitiveId);
-					return bHasHeader ? HeaderDatas[ScenePrimitiveId].SingleMeshPose : UE::SkinningCache::FSingleMeshPose();
-				},
-				[this](int32 ScenePrimitiveId, FSkinningActiveSlotBits& OutActiveSlots)
-				{
-					const FHeaderData* Header = HeaderDatas.IsValidIndex(ScenePrimitiveId) ? &HeaderDatas[ScenePrimitiveId] : nullptr;
-					if (!Header || Header->bRefPoseFallback || Header->UniqueAnimationCount == 0)
-					{
-						return false;
-					}
-
-					const FSkinningTransformProvider* TransformProvider = Scene.GetExtensionPtr<FSkinningTransformProvider>();
-					OutActiveSlots.Init(false, int32(Header->UniqueAnimationCount));
-					return TransformProvider->QueryActiveSlots(Header->ProviderId, *Header->Proxy, OutActiveSlots);
-				});
-		}
+				const FSkinningTransformProvider* TransformProvider = Scene.GetExtensionPtr<FSkinningTransformProvider>();
+				OutActiveSlots.Init(false, int32(Header->UniqueAnimationCount));
+				return TransformProvider->QueryActiveSlots(Header->ProviderId, *Header->Proxy, OutActiveSlots);
+			});
 	}
 }
 

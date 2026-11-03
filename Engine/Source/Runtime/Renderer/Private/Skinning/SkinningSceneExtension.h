@@ -119,8 +119,6 @@ public:
 
 	friend class FUpdater;
 
-	static bool ShouldCreateExtension(FScene& InScene);
-
 	explicit FSkinningSceneExtension(FScene& InScene);
 	virtual ~FSkinningSceneExtension();
 

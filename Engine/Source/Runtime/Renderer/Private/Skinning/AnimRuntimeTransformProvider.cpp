@@ -11,11 +11,6 @@ FAnimRuntimeTransformProvider::FAnimRuntimeTransformProvider(FScene& InScene)
 	: ISceneExtension(InScene)
 {}
 
-bool FAnimRuntimeTransformProvider::ShouldCreateExtension(FScene& InScene)
-{
-	return IsGPUSkinSceneExtensionEnabled() || (NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true));
-}
-
 void FAnimRuntimeTransformProvider::InitExtension(FScene& InScene)
 {
 	if (auto TransformProvider = InScene.GetExtensionPtr<FSkinningTransformProvider>())

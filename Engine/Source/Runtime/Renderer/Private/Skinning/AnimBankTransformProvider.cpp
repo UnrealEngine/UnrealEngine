@@ -99,11 +99,6 @@ FAnimBankTransformProvider::FAnimBankTransformProvider(FScene& InScene)
 	, SequenceTransformPersistentBuffer(0, TEXT("AnimBank.SequenceTransformBuffer"))
 {}
 
-bool FAnimBankTransformProvider::ShouldCreateExtension(FScene& InScene)
-{
-	return IsGPUSkinSceneExtensionEnabled();
-}
-
 void FAnimBankTransformProvider::InitExtension(FScene& InScene)
 {
 	if (auto TransformProvider = InScene.GetExtensionPtr<FSkinningTransformProvider>())

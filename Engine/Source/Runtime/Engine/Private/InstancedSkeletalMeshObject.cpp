@@ -131,7 +131,7 @@ void FInstancedSkeletalMeshObject::Update(
 
 FSkinningSceneExtensionProxy* FInstancedSkeletalMeshObject::CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const
 {
-	if (Type == EType::Nanite || (Type == EType::GPUSkin && IsGPUSkinSceneExtensionEnabled()))
+	if (Type == EType::Nanite || Type == EType::GPUSkin)
 	{
 		return new FInstancedSkinningSceneExtensionProxy(TransformProvider, this, InSkinnedAsset, bAllowScaling, bForceAnimateSockets, SkinningCacheState);
 	}

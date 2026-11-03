@@ -81,7 +81,7 @@ namespace UE::SkinningCache
 {
 	bool CanServeRenderData(const FSkeletalMeshRenderData& RenderData)
 	{
-		if (!IsGPUSkinSceneExtensionEnabled() || uint32(RenderData.LODRenderData.Num()) > INSTANCE_LOD_OVERRIDE_MAX_LODS)
+		if (uint32(RenderData.LODRenderData.Num()) > INSTANCE_LOD_OVERRIDE_MAX_LODS)
 		{
 			return false;
 		}

@@ -254,8 +254,6 @@ class FAnimSequenceTransformProvider
 public:
 	FAnimSequenceTransformProvider(FScene& InScene);
 
-	static bool ShouldCreateExtension(FScene& InScene);
-
 	virtual void InitExtension(FScene& InScene) override;
 
 	void RegisterProxy(FAnimSequenceTransformProviderProxy* Proxy) override;

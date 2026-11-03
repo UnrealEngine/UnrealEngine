@@ -21,8 +21,6 @@ class FAnimBankTransformProvider
 public:
 	FAnimBankTransformProvider(FScene& InScene);
 
-	static bool ShouldCreateExtension(FScene& InScene);
-
 	virtual void InitExtension(FScene& InScene) override;
 
 	void RegisterAnimBank(FAnimBankTransformProviderProxy* Proxy) override;

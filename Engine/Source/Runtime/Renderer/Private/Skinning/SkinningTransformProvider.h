@@ -144,8 +144,6 @@ public:
 public:
 	using ISceneExtension::ISceneExtension;
 
-	static bool ShouldCreateExtension(FScene& InScene);
-
 	/** Without OnQueryActiveSlots every slot is active. Only primitive providers in the SceneUpdate phase query active slots. */
 	RENDERER_API void RegisterProvider(const FProviderId& Id, const FOnProvideTransforms& Delegate, bool bUsesSkeletonBatches, ESkinningProviderPhase Phase = ESkinningProviderPhase::SceneUpdate, const FOnQueryActiveSlots& OnQueryActiveSlots = FOnQueryActiveSlots());
 	RENDERER_API void UnregisterProvider(const FProviderId& Id);

@@ -17,8 +17,6 @@ class FAnimRuntimeTransformProvider
 public:
 	FAnimRuntimeTransformProvider(FScene& InScene);
 
-	static bool ShouldCreateExtension(FScene& InScene);
-
 	virtual void InitExtension(FScene& InScene) override;
 
 	void RegisterProxy(FAnimRuntimeTransformProviderProxy* Proxy) override;

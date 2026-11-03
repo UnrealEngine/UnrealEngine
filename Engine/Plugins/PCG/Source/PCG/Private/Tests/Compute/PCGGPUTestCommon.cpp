@@ -66,7 +66,7 @@ bool PCGGPUTestCommon::RunCPUGPUParityTest(FAutomationTestBase* Test, FBuildGrap
 FPCGGPUGraphTestRunner::FPCGGPUGraphTestRunner(const FPCGGPUGraphTestRunnerConfig& InConfig)
 {
 	// Create an isolated game world so test artifacts (actors, landscapes, etc.) don't pollute
-	// the editor world. The world gets a renderer Scene (needed for ComputeFramework::FlushWork).
+	// the editor world. The world gets a renderer Scene, which runs the GPU work.
 	const FName WorldName = MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), FName(TEXT("PCGGPUTestWorld")));
 	FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Game);
 	TestWorld = UWorld::CreateWorld(EWorldType::Game, /*bInformEngineOfWorld=*/false, WorldName, GetTransientPackage());

@@ -765,9 +765,6 @@ public:
 	class FGPUSkinCache* GPUSkinCache;
 	class FSkeletalMeshUpdater* SkeletalMeshUpdater;
 
-	/* Array of registered compute work schedulers*/
-	TArray<class IComputeTaskWorker*> ComputeTaskWorkers;
-
 	/** Store of shared uniform buffers for material parameter collections instanced in this scene. */
 	class FMaterialParameterCollectionBufferStore* ParameterCollections;
 
@@ -1091,10 +1088,7 @@ public:
 		return SkeletalMeshUpdater;
 	}
 
-	virtual void GetComputeTaskWorkers(TArray<class IComputeTaskWorker*>& OutWorkers) const override
-	{
-		OutWorkers = ComputeTaskWorkers;
-	}
+	virtual void GetComputeTaskWorkers(TArray<class IComputeTaskWorker*>& OutWorkers) const override;
 
 #if RHI_RAYTRACING
 	virtual void UpdateCachedRayTracingState(class FPrimitiveSceneProxy* SceneProxy) override;

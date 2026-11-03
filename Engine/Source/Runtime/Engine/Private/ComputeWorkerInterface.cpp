@@ -17,7 +17,6 @@ void IComputeTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExecution
 	SubmitWork(Context);
 }
 
-FName ComputeTaskExecutionGroup::Immediate("Immediate");
 FName ComputeTaskExecutionGroup::EndOfFrameUpdate("EndOfFrameUpdate");
 FName ComputeTaskExecutionGroup::BeginInitViews("BeginInitViews");
 FName ComputeTaskExecutionGroup::PostTLASBuild("PostTLASBuild");
