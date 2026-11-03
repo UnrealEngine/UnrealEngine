@@ -44,8 +44,8 @@ namespace UE::UnrealCanvas::ExternalNames
 	/** The progress tag install-assets.py still emits in server builds made before it took InstallProgressTag. Read, never written. */
 	inline constexpr const TCHAR* LegacyInstallProgressTag = TEXT("[MERLIN-INSTALL]");
 
-	/** Prefix of a structured event line on the server's stdout. */
-	inline constexpr const TCHAR* ServerEventSentinel = TEXT("[[MERLIN]] ");
+	/** Prefix of a structured event line on the server's stdout. Servers before 0.20.0 print another, which is why that is the MIN server version. */
+	inline constexpr const TCHAR* ServerEventSentinel = TEXT("[[UNREALCANVAS]] ");
 
 	/** Name the page reaches the host binding under: window.ue.<name>. */
 	inline constexpr const TCHAR* PageBindingName = TEXT("merlin");

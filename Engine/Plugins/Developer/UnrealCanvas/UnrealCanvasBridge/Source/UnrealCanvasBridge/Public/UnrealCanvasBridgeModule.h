@@ -92,8 +92,9 @@ namespace UE::UnrealCanvasBridge::Private
 	 *
 	 *  MIN is the real gate. Raise it only when a contract genuinely breaks:
 	 *
-	 *  - 0.12.0 is the floor this plugin is tested against; a stream on the eap line starts
-	 *    at 0.12.1, the first eap version above it. It also covers the per-instance ports,
+	 *  - 0.20.0 is the first server to print its stdout events under ServerEventSentinel,
+	 *    the only prefix this plugin reads; a stream on the eap line starts at 0.20.1, the
+	 *    first eap version above it. It also covers the per-instance ports,
 	 *    which only reach a server new enough to receive them, and is the
 	 *    server generation this plugin's single mount, /mcp, is matched to.
 	 *  - The MOUNT SET is the trap, and the reason MIN has to move when it changes. An
@@ -115,7 +116,7 @@ namespace UE::UnrealCanvasBridge::Private
 	 *    passed the new argument.
 	 *  - MAX stays inside 0.x on purpose. A 1.0.0 server falls outside it and forces a
 	 *    deliberate read of this block rather than inheriting a ceiling nobody revisited. */
-	inline const FServerVersion UNREALCANVAS_SERVER_MIN_VERSION{ 0, 12, 0 };
+	inline const FServerVersion UNREALCANVAS_SERVER_MIN_VERSION{ 0, 20, 0 };
 	inline const FServerVersion UNREALCANVAS_SERVER_MAX_VERSION{ 0, 99, 0 };
 
 	/** A release line of the web frontend repo. Its main branch ships x.y.0 (it bumps only the minor) and
