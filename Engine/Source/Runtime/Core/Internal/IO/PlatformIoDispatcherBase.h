@@ -129,7 +129,7 @@ struct FIoFileBlockLink
 	uint32				FileBlockCount = 0;
 	FIoFileBlockLink*	NextLink = nullptr;
 };
-static_assert(sizeof(FIoFileBlockLink) == 24 + sizeof(void*) + (sizeof(void*) == 8 ? 0 : 0)); // w161: 28 bytes on wasm32
+static_assert(sizeof(FIoFileBlockLink) == 24 + sizeof(void*) + (sizeof(void*) == 8 ? 0 : 0)); // 28 bytes on wasm32
 using FIoFileBlockLinkAllocator = TSingleThreadedSlabAllocator<FIoFileBlockLink, 128>;
 
 ////////////////////////////////////////////////////////////////////////////////

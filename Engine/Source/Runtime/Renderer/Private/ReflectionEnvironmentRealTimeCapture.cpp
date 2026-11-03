@@ -43,7 +43,7 @@ static TAutoConsoleVariable<int32> CVarRealTimeReflectionCaptureTimeSlicing(
 	TEXT("When enabled, the real-time sky light capture and convolutions will by distributed over several frames to lower the per-frame cost."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
-// Excavator w172 (web): a static sky needs the capture only until it has converged. 0 = off (the stock behaviour).
+// A static sky needs the capture only until it has converged. 0 = off (the stock behaviour).
 static TAutoConsoleVariable<int32> CVarRealTimeReflectionCaptureFreezeAfterCycles(
 	TEXT("r.SkyLight.RealTimeReflectionCapture.FreezeAfterCycles"), 0,
 	TEXT("When > 0 and time slicing is on, the real-time sky light capture stops after this many completed time-sliced cycles and keeps the last converged cubemap and irradiance. A full recapture (first frame, a GPU without the cube, time slicing off) re-arms it. 0 = always capture."),

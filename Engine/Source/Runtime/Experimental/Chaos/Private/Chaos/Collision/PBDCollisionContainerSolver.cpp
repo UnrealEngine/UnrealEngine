@@ -29,42 +29,42 @@ namespace Chaos
 		extern float Chaos_PBDCollisionSolver_Position_MinInvMassScale;
 		extern float Chaos_PBDCollisionSolver_Velocity_MinInvMassScale;
 		extern bool bChaos_PBDCollisionSolver_Use1DFriction;
-		extern bool bChaosSolverFastBodyBinding; // Excavator patch 0013, defined in SolverBodyContainer.cpp
+		extern bool bChaosSolverFastBodyBinding; // fast body binding, defined in SolverBodyContainer.cpp
 
-		// Excavator patch 0018 (w119): with FastBodyBinding, a container of at least this many constraints binds them through
+		// parallel body binding: with FastBodyBinding, a container of at least this many constraints binds them through
 		// FSolverBodyContainer::FindOrAddBatch (the particle reads in parallel, the same FindOrAdd sequence) and sets up its collision
 		// solvers in parallel (each solver's own data). Exact. 0 = off (default).
 		int32 ChaosSolverParallelBodyBindingMin = 0;
 		FAutoConsoleVariableRef CVarChaosSolverParallelBodyBindingMin(TEXT("p.Chaos.Solver.ParallelBodyBindingMin"), ChaosSolverParallelBodyBindingMin,
-			TEXT("Excavator patch 0018: collision containers with at least this many constraints bind solver bodies with parallel particle reads and set up their solvers in parallel (exact; needs p.Chaos.Solver.FastBodyBinding); 0 = off (default)."));
+			TEXT("Collision containers with at least this many constraints bind solver bodies with parallel particle reads and set up their solvers in parallel (exact; needs p.Chaos.Solver.FastBodyBinding); 0 = off (default)."));
 
-		// Excavator patch 0022 (w119, advisor round 10): the solver and manifold-point scratch arrays are allocated without construction.
+		// unconstructed solver scratch: the solver and manifold-point scratch arrays are allocated without construction.
 		// FPBDCollisionSolver's default constructor sets nothing, and every FPBDCollisionSolverManifoldPoint field that is read is written
 		// first (InitManifoldPoint, UpdateMass / UpdateMassNormal under the same IsDynamic() guards the reads use), so the value-initialization
-		// of the points (a 272-byte zero fill per point, in a parallel-for) was pure cost. Exact. 0 = the 0020 code (default).
+		// of the points (a 272-byte zero fill per point, in a parallel-for) was pure cost. Exact. 0 = constructed in parallel chunks (default).
 		int32 ChaosSolverCollisionScratchUninitialized = 0;
 		FAutoConsoleVariableRef CVarChaosSolverCollisionScratchUninitialized(TEXT("p.Chaos.Solver.CollisionScratchUninitialized"), ChaosSolverCollisionScratchUninitialized,
-			TEXT("Excavator patch 0022: 1 = allocate the collision solver and manifold point scratch arrays without constructing them (exact: every field read is written first in AddBodies and GatherInput); 0 = off (default)."));
+			TEXT("1 = allocate the collision solver and manifold point scratch arrays without constructing them (exact: every field read is written first in AddBodies and GatherInput); 0 = off (default)."));
 
-		// Excavator patch 0014 (w119): the Gauss-Seidel sweeps (position, velocity) touch each constraint's two solver bodies, which
+		// solver body prefetch: the Gauss-Seidel sweeps (position, velocity) touch each constraint's two solver bodies, which
 		// are scattered through the island's body array; prefetch the bodies of the solver this many ahead (0 = off, the 5.8.3
 		// loop). A cache hint only: the same solvers run in the same order on the same data, so results are identical.
 		int32 ChaosSolverSweepPrefetch = 0;
 		FAutoConsoleVariableRef CVarChaosSolverSweepPrefetch(TEXT("p.Chaos.Solver.SweepPrefetch"), ChaosSolverSweepPrefetch,
-			TEXT("Excavator patch 0014: prefetch the solver bodies of the collision solver this many ahead in the position and velocity sweeps (0 = off, default; a hint only, exact)."));
+			TEXT("Prefetch the solver bodies of the collision solver this many ahead in the position and velocity sweeps (0 = off, default; a hint only, exact)."));
 
-		// Excavator patch 0073 (w144): the serial set-up of a collision container before its gather (Gather::Prepare) walks every
-		// constraint pointer three times (AddConstraints' sleep filter, the 0017 particle list, the 0013 manifold-point count) and
+		// parallel prepare: the serial set-up of a collision container before its gather (Gather::Prepare) walks every
+		// constraint pointer three times (AddConstraints' sleep filter, the spatial regions' particle list, fast body binding's manifold-point count) and
 		// sorts and scatters in one thread. With this on, a container of at least ParallelPrepareMin constraints does those walks in
 		// parallel chunks (each entry written in its own slot; filtered entries compacted chunk by chunk in order; integer counts summed
-		// per chunk), and the 0017 partitioning sorts its bodies, assigns partitions and scatters the constraints in parallel. The
+		// per chunk), and the spatial region partitioning sorts its bodies, assigns partitions and scatters the constraints in parallel. The
 		// arrays, counts and orders are the same as with 0: exact. 0 = the serial loops (default).
 		int32 ChaosSolverParallelPrepare = 0;
 		FAutoConsoleVariableRef CVarChaosSolverParallelPrepare(TEXT("p.Chaos.Solver.ParallelPrepare"), ChaosSolverParallelPrepare,
-			TEXT("Excavator patch 0073: 1 = the collision containers' set-up before the gather (sleep filter, particle list, manifold point count, the 0017 body sort, partition assignment and scatter) runs in parallel chunks with the same arrays, counts and order (exact); 0 = serial (default)."));
+			TEXT("1 = the collision containers' set-up before the gather (sleep filter, particle list, manifold point count, spatial regions' body sort, partition assignment and scatter) runs in parallel chunks with the same arrays, counts and order (exact); 0 = serial (default)."));
 		int32 ChaosSolverParallelPrepareMin = 1024;
 		FAutoConsoleVariableRef CVarChaosSolverParallelPrepareMin(TEXT("p.Chaos.Solver.ParallelPrepareMin"), ChaosSolverParallelPrepareMin,
-			TEXT("Excavator patch 0073: the fewest constraints (or half as many bodies, for the 0017 body sort) for which p.Chaos.Solver.ParallelPrepare uses its parallel path."));
+			TEXT("The fewest constraints (or half as many bodies, for spatial regions' body sort) for which p.Chaos.Solver.ParallelPrepare uses its parallel path."));
 
 		// If one body is more than MassRatio1 times the mass of the other, adjust the solver stiffness when the lighter body is underneath.
 		// Solver stiffness will be equal to 1 when the mass ratio is MassRatio1.
@@ -534,7 +534,7 @@ namespace Chaos
 
 	void FPBDCollisionContainerSolver::PrepareSolverBuffer()
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_Collision_PrepareSolverBuffer); // Excavator patch 0019 (diagnostic scope)
+		TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Collision_PrepareSolverBuffer); // diagnostic scope
 		NumCollisionSolverManifoldPoints = 0;
 		MaxCollisionSolverManifoldPoints = 0;
 		NumCollisionSolvers = 0;
@@ -547,10 +547,10 @@ namespace Chaos
 		// Count the manifold points
 		// @todo(chaos): can we avoid this?
 		const int32 ManifoldPointLimit = CVars::Chaos_Collision_MaxSolverManifoldPoints;
-		bFastBodyBindingThisStep = CVars::bChaosSolverFastBodyBinding;	// UE 5.9 (GAP-12, R5): one read per step
+		bFastBodyBindingThisStep = CVars::bChaosSolverFastBodyBinding;	// One read per step
 		if (bFastBodyBindingThisStep)
 		{
-			// Excavator patch 0013: the same count, prefetched, keeping each constraint's budget and particles for AddBodies
+			// fast body binding: the same count, prefetched, keeping each constraint's budget and particles for AddBodies
 			CountSolverManifoldPointsFast(ManifoldPointLimit);
 		}
 		else
@@ -578,7 +578,7 @@ namespace Chaos
 			return;
 		}
 
-		TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_Collision_AllocSolvers); // Excavator patch 0019 (diagnostic scope)
+		TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Collision_AllocSolvers); // diagnostic scope
 		// Resize the scratch buffer (up to 25% slack - see CalculateCollisionBufferGrowSize)
 		constexpr size_t AlignedSolverSize = Align(sizeof(Private::FPBDCollisionSolver), alignof(Private::FPBDCollisionSolver));
 		constexpr size_t AlignedPointSize = Align(sizeof(Private::FPBDCollisionSolverManifoldPoint), alignof(Private::FPBDCollisionSolverManifoldPoint));
@@ -598,7 +598,7 @@ namespace Chaos
 		// Allocate scratch space for the collision solvers and manifold points
 		if (CVars::ChaosSolverCollisionScratchUninitialized > 0)
 		{
-			// Excavator patch 0022: no construction. The solvers' constructor is empty; each point is fully written by InitManifoldPoint and
+			// unconstructed solver scratch: no construction. The solvers' constructor is empty; each point is fully written by InitManifoldPoint and
 			// UpdateMass before any read (the *Angular* fields of a non-dynamic body are never read: every use is under IsDynamic()), and
 			// AddBodies resets every solver and binds its bodies below. Slots at or past NumManifoldPoints are never read. The sentinel and
 			// the out-of-memory checks below are unchanged.
@@ -607,7 +607,7 @@ namespace Chaos
 		}
 		else if (bFastBodyBindingThisStep && (CVars::ChaosSolverParallelBodyBindingMin > 0) && (NumCollisionSolvers >= CVars::ChaosSolverParallelBodyBindingMin))
 		{
-			// Excavator patch 0020: the same default-constructed solvers and points as AllocArray, constructed in parallel chunks.
+			// parallel particle reads: the same default-constructed solvers and points as AllocArray, constructed in parallel chunks.
 			CollisionSolvers = Scratch.AllocArrayUninitialized<Private::FPBDCollisionSolver>(NumCollisionSolvers);
 			CollisionSolverManifoldPoints = Scratch.AllocArrayUninitialized<Private::FPBDCollisionSolverManifoldPoint>(MaxCollisionSolverManifoldPoints);
 			if ((CollisionSolvers != nullptr) && (CollisionSolverManifoldPoints != nullptr))
@@ -659,7 +659,7 @@ namespace Chaos
 
 	void FPBDCollisionContainerSolver::CountSolverManifoldPointsFast(const int32 ManifoldPointLimit)
 	{
-		// Excavator patch 0013 (p.Chaos.Solver.FastBodyBinding): identical to the counting loop in PrepareSolverBuffer (same limit
+		// fast body binding (p.Chaos.Solver.FastBodyBinding): identical to the counting loop in PrepareSolverBuffer (same limit
 		// test, same NumCollisionSolvers and MaxCollisionSolverManifoldPoints), with the constraints prefetched a few ahead and each
 		// constraint's point budget and particle handles kept, so AddBodies never dereferences a constraint again.
 		const int32 NumConstraints = CollisionConstraints.Num();
@@ -668,10 +668,10 @@ namespace Chaos
 
 		if ((ManifoldPointLimit < 0) && (CVars::ChaosSolverParallelPrepare > 0) && (NumConstraints >= FMath::Max(1, CVars::ChaosSolverParallelPrepareMin)))
 		{
-			// Excavator patch 0073: without a point limit nothing is dropped, so the walk is per constraint (its budget and particles in
+			// parallel prepare: without a point limit nothing is dropped, so the walk is per constraint (its budget and particles in
 			// its own slots) and the total is an integer sum of the chunk sums (exact in any order). With a limit the serial walk below
 			// finds the first constraint past it.
-			TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_Collision_CountPointsParallel);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Collision_CountPointsParallel);
 			constexpr int32 CountChunk = 512;
 			const int32 NumChunks = FMath::DivideAndRoundUp(NumConstraints, CountChunk);
 			PrepareChunkCounts.SetNumUninitialized(NumChunks, EAllowShrinking::No);
@@ -766,9 +766,9 @@ namespace Chaos
 		const int32 NumIslandConstraints = IslandConstraints.Num();
 		if ((CVars::ChaosSolverParallelPrepare > 0) && (NumIslandConstraints >= FMath::Max(1, CVars::ChaosSolverParallelPrepareMin)))
 		{
-			// Excavator patch 0073: the same filter per chunk, each chunk's kept constraints written in order at the start of the chunk's
+			// parallel prepare: the same filter per chunk, each chunk's kept constraints written in order at the start of the chunk's
 			// own range, then the chunks' runs moved down in chunk order: the same constraints in the same order as the loop below.
-			TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_Collision_AddConstraintsParallel);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Collision_AddConstraintsParallel);
 			constexpr int32 FilterChunk = 512;
 			const int32 NumChunks = FMath::DivideAndRoundUp(NumIslandConstraints, FilterChunk);
 			const int32 Base = CollisionConstraints.Num();
@@ -842,10 +842,10 @@ namespace Chaos
 		const int32 NumPartitions = PrefixSum.Num();
 		if ((CVars::ChaosSolverParallelPrepare > 0) && (NumConstraints >= FMath::Max(1, CVars::ChaosSolverParallelPrepareMin)) && (NumPartitions > 0) && (NumPartitions <= 64))
 		{
-			// Excavator patch 0073: the same stable counting sort. Element i of partition p goes to PrefixSum[p] plus the number of
+			// parallel prepare: the same stable counting sort. Element i of partition p goes to PrefixSum[p] plus the number of
 			// partition-p elements before it, which is the serial cursor's value; here that count is the chunk's start for p (the
 			// partition-p counts of the earlier chunks) plus the elements before i in its own chunk.
-			TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_Collision_PartitionScatterParallel);
+			TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Collision_PartitionScatterParallel);
 			check(PartitionIndices.Num() == NumConstraints);
 			constexpr int32 SortChunk = 1024;
 			const int32 NumChunks = FMath::DivideAndRoundUp(NumConstraints, SortChunk);
@@ -899,8 +899,8 @@ namespace Chaos
 		const int32 NumConstraints = CollisionConstraints.Num();
 		if ((CVars::ChaosSolverParallelPrepare > 0) && (NumConstraints >= FMath::Max(1, CVars::ChaosSolverParallelPrepareMin)))
 		{
-			// Excavator patch 0073: the same two entries per constraint, each written in its own slots by parallel chunks
-			TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_Collision_ConstrainedParticlesParallel);
+			// parallel prepare: the same two entries per constraint, each written in its own slots by parallel chunks
+			TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Collision_ConstrainedParticlesParallel);
 			ParticleHandles.SetNumUninitialized(2 * NumConstraints, EAllowShrinking::No);
 			constexpr int32 ReadChunk = 512;
 			PhysicsParallelFor(FMath::DivideAndRoundUp(NumConstraints, ReadChunk), [this, &ParticleHandles, NumConstraints](const int32 Chunk)
@@ -938,9 +938,9 @@ namespace Chaos
 
 		if (bFastBodyBindingThisStep && (CVars::ChaosSolverParallelBodyBindingMin > 0) && (NumSolvers() >= CVars::ChaosSolverParallelBodyBindingMin))
 		{
-			// Excavator patch 0018: the same bodies in the same FindOrAdd order (FindOrAddBatch), then each solver's own setup in
+			// parallel body binding: the same bodies in the same FindOrAdd order (FindOrAddBatch), then each solver's own setup in
 			// parallel from a serial prefix of the point budgets.
-			TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_Collision_BindBatch); // Excavator patch 0019 (diagnostic scope)
+			TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_Collision_BindBatch); // diagnostic scope
 			const int32 NumBound = NumSolvers();
 			SolverBodyContainer.FindOrAddBatch(TArrayView<FGeometryParticleHandle* const>(FastParticles.GetData(), 2 * NumBound), FastBodies);
 			FastPointOffsets.SetNumUninitialized(NumBound, EAllowShrinking::No);
@@ -968,7 +968,7 @@ namespace Chaos
 
 		if (bFastBodyBindingThisStep)
 		{
-			// Excavator patch 0013: the same operations in the same order as the loop below (so the same FindOrAdd sequence, body
+			// fast body binding: the same operations in the same order as the loop below (so the same FindOrAdd sequence, body
 			// indices and solver data), from the budgets and particles the count walk kept; the constraints are not touched again.
 			for (int32 ConstraintIndex = 0, ConstraintEndIndex = NumSolvers(); ConstraintIndex < ConstraintEndIndex; ++ConstraintIndex)
 			{
@@ -1179,7 +1179,7 @@ namespace Chaos
 		ApplyShockPropagation(ShockPropagation, BeginIndex, EndIndex);
 	}
 
-	// Excavator patch 0014: the two solver bodies of CollisionSolvers[Index] into the cache (a hint; no effect on results).
+	// solver body prefetch: the two solver bodies of CollisionSolvers[Index] into the cache (a hint; no effect on results).
 	static FORCEINLINE void PrefetchCollisionSolverBodies(const Private::FPBDCollisionSolver& Solver)
 	{
 		if (Solver.SolverBody0().IsValid())
@@ -1239,7 +1239,7 @@ namespace Chaos
 		const int32 Ahead = CVars::ChaosSolverSweepPrefetch;
 		if (Ahead > 0)
 		{
-			// Excavator patch 0014: the same loops with the bodies of the solver Ahead positions on prefetched
+			// solver body prefetch: the same loops with the bodies of the solver Ahead positions on prefetched
 			for (int32 SolverIndex = BeginIndex; (SolverIndex < BeginIndex + Ahead) && (SolverIndex < EndIndex); ++SolverIndex)
 			{
 				PrefetchCollisionSolverBodies(CollisionSolvers[SolverIndex]);
@@ -1317,7 +1317,7 @@ namespace Chaos
 		const int32 Ahead = CVars::ChaosSolverSweepPrefetch;
 		if (Ahead > 0)
 		{
-			// Excavator patch 0014: the same loop with the bodies of the solver Ahead positions on prefetched
+			// solver body prefetch: the same loop with the bodies of the solver Ahead positions on prefetched
 			for (int32 SolverIndex = BeginIndex; (SolverIndex < BeginIndex + Ahead) && (SolverIndex < EndIndex); ++SolverIndex)
 			{
 				PrefetchCollisionSolverBodies(CollisionSolvers[SolverIndex]);

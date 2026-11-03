@@ -251,7 +251,7 @@ float LoadInstanceCustomDataElementUBO(uint DrawInstanceId, uint CustomDataIdx, 
 	const uint Float4Index = (CustomDataIdx >> 2u);
 	// base where instance custom data starts
 	CustomDataFloat4Offset += 1u;
-	// w161 (w171's find, browser-port.md 4.3): the writer stores a float count (SceneDataMobileWriter.ush clamps it to the
+	// The writer stores a float count (SceneDataMobileWriter.ush clamps it to the
 	// instance stride); comparing the float4 index against it let floats past the count read the next instances' data
 	if (CustomDataIdx < CustomDataCount)
 	{

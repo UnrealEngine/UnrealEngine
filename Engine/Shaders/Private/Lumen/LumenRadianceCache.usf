@@ -128,7 +128,7 @@ RWBuffer<float4> RWProbeTraceData;
 groupshared float4 SharedBestOffset[THREADGROUP_SIZE];
 groupshared float4 SharedBestOffset2[THREADGROUP_SIZE];
 #if WEBGPU_PROFILE_SM5
-// w177: WGSL atomics are scalars; an atomic on a vector component (InterlockedAdd(SharedIdealProbeOffset.x, ...)) crashed Tint's
+// WGSL atomics are scalars; an atomic on a vector component (InterlockedAdd(SharedIdealProbeOffset.x, ...)) crashed Tint's
 // SPIR-V reader (vector_element_pointer): four scalar words on WebGPU
 groupshared uint SharedIdealProbeOffsetWords[4];
 #define SharedIdealProbeOffsetX SharedIdealProbeOffsetWords[0]

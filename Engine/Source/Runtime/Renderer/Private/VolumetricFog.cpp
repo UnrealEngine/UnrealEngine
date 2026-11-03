@@ -439,7 +439,7 @@ static bool SetupInjectShadowedLocalLightCommonParameters(
 
 static bool PlatformSupportsShadowedLocalLights(FStaticShaderPlatform Platform)
 {
-	// UE 5.9 (REN-7): the separate injection draws through FWriteToBoundingSphereVS into volume slices, which needs a geometry
+	// The separate injection draws through FWriteToBoundingSphereVS into volume slices, which needs a geometry
 	// shader or VS layer output (as TranslucentLighting.cpp requires); without either (WebGPU SM5) those lights take the
 	// unshadowed light-grid path. True on every native platform that renders volumetric fog.
 	if (!RHISupportsGeometryShaders(Platform) && !RHISupportsVertexShaderLayer(Platform))
@@ -757,7 +757,7 @@ const FProjectedShadowInfo* GetShadowForInjectionIntoVolumetricFog(const FVisibl
 
 bool LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(const FViewInfo& View, const FLightSceneInfo* LightSceneInfo, const FVisibleLightInfo& VisibleLightInfo, const FScene& InScene)
 {
-	// UE 5.9 (REN-7): no separate injection where its shaders are not compiled; the light grid then keeps the light
+	// No separate injection where its shaders are not compiled; the light grid then keeps the light
 	if (!PlatformSupportsShadowedLocalLights(View.GetShaderPlatform()))
 	{
 		return false;
@@ -1567,7 +1567,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 				bool bIsShadowed = LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(View, LightSceneInfo, VisibleLightInfos[LightSceneInfo->Id], *Scene);
 				bool bUsesRectLightTexture = GVolumetricFogRectLightTexture && LightSceneProxy->HasSourceTexture();
 
-				// UE 5.9 (REN-7): only where the shadowed injection shaders exist (see PlatformSupportsShadowedLocalLights)
+				// Only where the shadowed injection shaders exist (see PlatformSupportsShadowedLocalLights)
 				if ((bIsShadowed || bUsesRectLightTexture) && PlatformSupportsShadowedLocalLights(View.GetShaderPlatform()))
 				{
 					const FSphere LightBounds = LightSceneProxy->GetBoundingSphere();
@@ -2122,7 +2122,7 @@ void VolumetricFogGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 
 	FShaderType* ShaderType = FShaderType::GetShaderTypeByName(FInjectShadowedLocalLightPS::GetStaticType().GetName());
 	FGlobalShaderType* GlobalShaderType = ShaderType->GetGlobalShaderType();
-	UE_GLOBAL_SHADER_REQUEST_SUPPRESS_SCOPE(); // engine patch 0008 (w78): a PSO precache enumeration, not a request
+	UE_GLOBAL_SHADER_REQUEST_SUPPRESS_SCOPE(); // global shader request record: a PSO precache enumeration, not a request
 	for (int32 PermutationId = 0; PermutationId < GlobalShaderType->GetPermutationCount(); PermutationId++)
 	{
 		if (GlobalShaderType->ShouldCompilePermutation(ShaderPlatform, PermutationId, PermutationFlags) &&

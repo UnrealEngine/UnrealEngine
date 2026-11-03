@@ -3075,7 +3075,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	const int32 GroupIndex = GetGroupIndexForShader(ShaderIndex);
 
 #if PLATFORM_WASM
-	// w190 (w186 S5.1): whether this group's read was already in flight (a preload) or is started by this call
+	// Whether this group's read was already in flight (a preload) or is started by this call
 	bool bPreloadInFlightBefore = false;
 	{
 		// a plain lookup: a shader nobody preloaded (first created at run time, e.g. after a renderer feature is turned on) has
@@ -3142,7 +3142,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 			}
 #if PLATFORM_WASM
 			{
-				// w190: which shader waited on which read (the chunk's container offset comes from the .utoc offline:
+				// Which shader waited on which read (the chunk's container offset comes from the .utoc offline:
 				// Tools/Web/ema/preload_waits.py), counted over the run
 				static std::atomic<int32> Waits{0};
 				static std::atomic<int64> WaitMicroseconds{0};

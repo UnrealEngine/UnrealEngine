@@ -55,11 +55,11 @@ namespace Chaos::CVars
 
 	/** Cvar to enable/disable partial island sleeping for all islands */
 	bool bChaosSolverPartialIslandSleep = false;
-	// Excavator patch 0016 (w119): sort an island's edges with an exact LSD radix sort on GetSortKey() (a strict total order:
+	// island radix edge sort: sort an island's edges with an exact LSD radix sort on GetSortKey() (a strict total order:
 	// LevelSortKey is unique) instead of a comparison sort, when the island has at least this many edges. 0 = off (5.8.3).
 	int32 ChaosIslandRadixEdgeSortMin = 0;
 	FAutoConsoleVariableRef CVarChaosIslandRadixEdgeSortMin(TEXT("p.Chaos.Solver.Island.RadixEdgeSortMin"), ChaosIslandRadixEdgeSortMin,
-		TEXT("Excavator patch 0016: islands with at least this many edges sort them by an exact radix sort (0 = always the comparison sort, default)."));
+		TEXT("Islands with at least this many edges sort them by an exact radix sort (0 = always the comparison sort, default)."));
 	FAutoConsoleVariableRef CVarChaosSolverPartialIslandSleep(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep"), bChaosSolverPartialIslandSleep, TEXT("[EXPERIMENTAL] Single non-moving particles in islands will be deactivated even if they are connected to moving particles."));
 
 	/** Cvar to enable/disable partial island waking for all islands */
@@ -2395,7 +2395,7 @@ namespace Chaos::Private
 			bool bSorted = false;
 			if ((CVars::ChaosIslandRadixEdgeSortMin > 0) && (IslandEdges.Num() >= CVars::ChaosIslandRadixEdgeSortMin))
 			{
-				// Excavator patch 0016: stable LSD radix sort, 8-bit digits over the low 48 bits of the key (Level in bits 32-47).
+				// island radix edge sort: stable LSD radix sort, 8-bit digits over the low 48 bits of the key (Level in bits 32-47).
 				// Exact: the keys are distinct, so the sorted permutation is unique. A level beyond 16 bits falls back below.
 				FMemMark Mark(FMemStack::Get());
 				const int32 Num = IslandEdges.Num();

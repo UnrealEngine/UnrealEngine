@@ -33,7 +33,7 @@
 		"14.44.35207-14.44.99999"
 	],
 
-	"//03.1": "14.51 -- VS2026 18.10.x: Optimizer miscompile causes memory corruption. No fixed version yet (UE59 GAP-1: FN 58847616, FORT-1165638)",
+	"//03.1": "14.51 -- VS2026 18.10.x: Optimizer miscompile causes memory corruption. No fixed version yet",
 	"//03.2": "14.50.35717 -- VS2026 18.0.0 - 18.2.0: Internal compiler errors. Resolved with 14.50.35723",
 	"//03.3": "14.44.35207 -- VS2022 17.14.0 - 17.4.3: Template compile error. Resolved with 14.44.35211",
 	"//03.4": "14.40.x -- VS2022 17.10.0: Codegen issue causes runtime crash for AVX/2/512. 17.10.x: PGO optimize issue causes runtime crash",

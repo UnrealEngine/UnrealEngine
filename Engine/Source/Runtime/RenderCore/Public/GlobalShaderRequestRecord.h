@@ -3,7 +3,7 @@
 /*=============================================================================
 	GlobalShaderRequestRecord.h: a record of the global shader permutations the renderer requests.
 
-	Excavator engine patch 0008 (w78, diagnostic). With -RecordGlobalShaderRequests on the command line, every
+	A diagnostic. With -RecordGlobalShaderRequests on the command line, every
 	FGlobalShaderMap::GetShader(FShaderType*, PermutationId) call records its (type, permutation) the first time it
 	is seen: GetShader<T>(), both TShaderMapRef constructors and TOptionalShaderMapRef end there. Loops that enumerate
 	the map (VerifyGlobalShaders, the global PSO precache collectors) are not requests and run inside

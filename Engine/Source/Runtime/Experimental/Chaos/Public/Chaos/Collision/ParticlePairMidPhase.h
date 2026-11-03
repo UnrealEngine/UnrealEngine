@@ -204,7 +204,7 @@ namespace Chaos
 			return MidPhaseType;
 		}
 
-		/** Excavator patch 0012: the constraints this midphase kept active in its last update (a cost estimate for the broad phase). */
+		/** midphase balance: the constraints this midphase kept active in its last update (a cost estimate for the broad phase). */
 		int32 GetNumActiveConstraints() const
 		{
 			return NumActiveConstraints;
@@ -594,7 +594,7 @@ namespace Chaos
 		TMap<uint64, FPBDCollisionConstraintPtr> Constraints;
 		TArray<FPBDCollisionConstraint*> NewConstraints;
 
-		// Excavator engine patch 0024 (p.Chaos.Collision.GenericMidPhase.Memo): the last full traversal's constraints (in traversal
+		// bounds-test memo (p.Chaos.Collision.GenericMidPhase.Memo): the last full traversal's constraints (in traversal
 		// order) and the conditions under which every bounds test it ran still gives the same verdict (the particles' P/Q, the cull
 		// distance, the smallest test margin). Cleared with the constraints.
 		struct FBoundsTestMemo
@@ -609,7 +609,7 @@ namespace Chaos
 			FReal OriginDistance = 0;
 			bool bValid = false;
 			bool bConvexOptimizationUsed = false;
-			uint32 FilterSignature = 0;	// UE 5.9 (GAP-12, R5): both particles' shape filtering when recorded
+			uint32 FilterSignature = 0;	// Both particles' shape filtering when recorded
 		};
 		FBoundsTestMemo BoundsMemo;
 	};

@@ -2180,7 +2180,7 @@ private:
 #if PLATFORM_COMPILER_DISTINGUISHES_INT_AND_LONG
 	FArchive& SerializeByteOrderSwapped(unsigned long& Value)
 	{
-		if constexpr (sizeof(unsigned long) == sizeof(uint32)) // w161: wasm32
+		if constexpr (sizeof(unsigned long) == sizeof(uint32)) // Wasm32
 		{
 			return SerializeByteOrderSwapped(reinterpret_cast<uint32&>(Value));
 		}

@@ -13,14 +13,14 @@ namespace ChaosTest
 {
 	using namespace Chaos;
 
-	// UE59 GAP-10 (Excavator 0003): a push that disables only the last shape of a particle whose other shapes still collide must
+	// A push that disables only the last shape of a particle whose other shapes still collide must
 	// keep HasCollision (and the particle in the acceleration structure). Before the fix, FDirtySet::AddShape padded the dirty
 	// shape list up to the last shape, PushToPhysicsStateImp then skipped its pass over every shape, and HasCollision went false.
 	GTEST_TEST(ShapeCollisionTests, DisablingTheLastShapeKeepsHasCollision)
 	{
 		FChaosSolversModule* Module = FChaosSolversModule::GetModule();
 		const float AsyncDt = -1.0f;
-		FPBDRigidsSolver* Solver = Module->CreateSolver(nullptr, AsyncDt, EThreadingMode::SingleThread, TEXT("UE59 GAP-10 shape collision"));
+		FPBDRigidsSolver* Solver = Module->CreateSolver(nullptr, AsyncDt, EThreadingMode::SingleThread, TEXT("Shape collision filter test"));
 		ChaosTest::InitSolverSettings(Solver);
 
 		const FVec3 HalfExtents(1.0, 1.0, 1.0);
