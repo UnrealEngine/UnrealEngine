@@ -456,6 +456,8 @@ public:
 			}
 		}
 
+		FValidationRHI::ValidateRayTracingGeometryBuilds(Tracker, Params);
+
 		RHIContext->RHIBuildAccelerationStructures(Params, ScratchBufferRange);
 	}
 
@@ -1323,6 +1325,8 @@ public:
 				// #hwrt_todo: assert that Link.MicromapArray is in BVHRead state once explicit transitions for OMM are implemented
 			}
 		}
+
+		FValidationRHI::ValidateRayTracingGeometryBuilds(Tracker, Params);
 
 		RHIContext->RHIBuildAccelerationStructures(Params, ScratchBufferRange);
 	}

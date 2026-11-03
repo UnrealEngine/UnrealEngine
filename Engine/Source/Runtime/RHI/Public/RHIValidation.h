@@ -40,6 +40,7 @@ extern RHI_API bool GRHIValidateBufferSourceCopy;
 class FValidationComputeContext;
 class FValidationContext;
 struct FRayTracingShaderBindings;
+struct FRayTracingGeometryBuildParams;
 struct FRHIRayTracingAccelerationStructureCopyParams;
 
 class FValidationRHI : public FDynamicRHI
@@ -79,6 +80,7 @@ public:
 	static RHI_API void ValidateRayTracingPipelineOpacityMicromaps(FRHIRayTracingPipelineState* Pipeline, FRHIRayTracingShader* RayGenShader, const FRayTracingShaderBindings& GlobalResourceBindings);
 
 	// Shared by FValidationComputeContext and FValidationContext.
+	static RHI_API void ValidateRayTracingGeometryBuilds(RHIValidation::FTracker* Tracker, TConstArrayView<FRayTracingGeometryBuildParams> Params);
 	static RHI_API void ValidateCopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params);
 	static RHI_API void ValidateBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params);
 	static RHI_API void ValidateBuildAccelerationStructures(TConstArrayView<FRayTracingSceneBuildParams> Params);
@@ -995,6 +997,11 @@ public:
 
 
 #if RHI_RAYTRACING
+	virtual bool RHIAllowsRayTracingGeometryCompaction(const FRayTracingGeometryInitializer& Initializer) override final
+	{
+		return RHI->RHIAllowsRayTracingGeometryCompaction(Initializer);
+	}
+
 	virtual FRayTracingGeometryRHIRef RHICreateRayTracingGeometry(FRHICommandListBase& RHICmdList, const FRayTracingGeometryInitializer& Initializer) override final
 	{
 		// RHIs bind index and vertex data as raw views starting at these offsets
@@ -1013,6 +1020,9 @@ public:
 					*FString::Printf(TEXT("Ray tracing geometry '%s': segment %d VertexBufferOffset (%u) must be a multiple of %d."), *Initializer.DebugName.ToString(), SegmentIndex, Segment.VertexBufferOffset, RHI_RAW_VIEW_ALIGNMENT));
 			}
 		}
+
+		RHI_VALIDATION_CHECK(Initializer.ResultSizeOverride == 0 || GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction,
+			*FString::Printf(TEXT("Ray tracing geometry '%s': ResultSizeOverride requires GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction."), *Initializer.DebugName.ToString()));
 
 		if (Initializer.SourceGeometry)
 		{

@@ -1296,7 +1296,8 @@ void FMetal3CommandEncoder::WriteCompactedAccelerationStructureSize(MTL::Acceler
 	METAL_TRACE_CMD_SIMPLE(CommandBuffer, WriteCompactedAccelerationStructureSize);
 	MTL::AccelerationStructureCommandEncoder* Encoder = GetAccelerationStructureCommandEncoder();
 	check(Encoder);
-	Encoder->writeCompactedAccelerationStructureSize(AccelerationStructure, Buffer, Offset);
+	// Write the full 64-bit size: callers read uint64 values (see FRayTracingGeometryBuildParams::CompactedSizeOutputBuffer)
+	Encoder->writeCompactedAccelerationStructureSize(AccelerationStructure, Buffer, Offset, MTL::DataTypeULong);
 }
 
 void FMetal3CommandEncoder::CopyAndCompactAccelerationStructure(MTL::AccelerationStructure* SourceAccelerationStructure, MTL::AccelerationStructure* DestinationAccelerationStructure)

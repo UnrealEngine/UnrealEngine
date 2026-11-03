@@ -6,6 +6,7 @@
 #include "Misc/MemStack.h"
 #include "PipelineStateCache.h"
 #include "RHICommandList.h"
+#include "DynamicRHI.h"
 #include "RHIGlobals.h"
 #include "RHITracing.h"
 #include "RHIUniformBufferLayoutInitializer.h"
@@ -574,6 +575,23 @@ static FAutoConsoleVariableRef CVarRHIUniformBufferContentMapEnable(
 #endif
 	ECVF_Default);
 
+bool RHIIsRayTracingGeometryCompactable(const FRayTracingGeometryInitializer& Initializer)
+{
+#if RHI_RAYTRACING
+	return GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction
+		&& Initializer.bAllowCompaction
+		&& !Initializer.bFastBuild
+		&& !Initializer.bAllowUpdate
+		&& !Initializer.bTemplate
+		&& !Initializer.OfflineDataHeader.IsValid()
+		&& !Initializer.IsNull()
+		&& Initializer.ResultSizeOverride == 0 // Already compacted, see FRayTracingGeometryInitializer::ResultSizeOverride
+		&& GDynamicRHI->RHIAllowsRayTracingGeometryCompaction(Initializer);
+#else
+	return false;
+#endif
+}
+
 bool RHIIsRayTracingGeometryTopologyEquivalent(const FRayTracingGeometryInitializer& A, const FRayTracingGeometryInitializer& B)
 {
 	if (A.GeometryType != B.GeometryType
@@ -617,6 +635,29 @@ bool RHIIsRayTracingGeometryTopologyEquivalent(const FRayTracingGeometryInitiali
 			|| LinkA.IndexBufferOffset != LinkB.IndexBufferOffset
 			|| LinkA.IndexFormat != LinkB.IndexFormat
 			|| LinkA.BaseLocation != LinkB.BaseLocation)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool RHIIsRayTracingGeometryBindingEquivalent(const FRayTracingGeometryInitializer& A, const FRayTracingGeometryInitializer& B)
+{
+	if (!RHIIsRayTracingGeometryTopologyEquivalent(A, B) || A.IndexBuffer != B.IndexBuffer)
+	{
+		return false;
+	}
+
+	for (int32 SegmentIndex = 0; SegmentIndex < A.Segments.Num(); ++SegmentIndex)
+	{
+		const FRayTracingGeometrySegment& SegmentA = A.Segments[SegmentIndex];
+		const FRayTracingGeometrySegment& SegmentB = B.Segments[SegmentIndex];
+
+		if (SegmentA.VertexBuffer != SegmentB.VertexBuffer
+			|| SegmentA.VertexBufferOffset != SegmentB.VertexBufferOffset
+			|| SegmentA.VertexBufferStride != SegmentB.VertexBufferStride)
 		{
 			return false;
 		}

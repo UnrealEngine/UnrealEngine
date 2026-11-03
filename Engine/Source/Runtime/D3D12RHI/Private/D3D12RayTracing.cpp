@@ -3749,6 +3749,12 @@ FRayTracingGeometryRHIRef FD3D12DynamicRHI::RHICreateRayTracingGeometry(FRHIComm
 	return new FD3D12RayTracingGeometry(RHICmdList, &Adapter, Initializer);
 }
 
+bool FD3D12DynamicRHI::RHIAllowsRayTracingGeometryCompaction(const FRayTracingGeometryInitializer& Initializer)
+{
+	// Small geometries are built without compaction support (see r.D3D12.RayTracing.Compaction.MinPrimitiveCount), so querying their compacted size isn't valid
+	return EnumHasAnyFlags(GetRayTracingAccelerationStructureBuildFlags(Initializer), ERayTracingAccelerationStructureFlags::AllowCompaction);
+}
+
 FRayTracingSceneRHIRef FD3D12DynamicRHI::RHICreateRayTracingScene(FRayTracingSceneInitializer Initializer)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateRayTracingScene);
@@ -4127,12 +4133,23 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 		TEXT("Unexpected acceleration structure buffer size (0).\nGeometry initializer details:\n%s"),
 		*GetGeometryInitializerDebugString(Initializer));
 
+	// Compaction destinations only allocate the compacted size, while SizeInfo keeps the build requirements (see FRayTracingGeometryInitializer::ResultSizeOverride)
+	uint64 AccelerationStructureSize = SizeInfo.ResultSize;
+	if (Initializer.ResultSizeOverride != 0)
+	{
+		checkf(SourceData == nullptr && Initializer.ResultSizeOverride <= SizeInfo.ResultSize,
+			TEXT("Ray tracing geometry '%s': ResultSizeOverride (%llu) must not exceed the build size (%llu) and can't be used with offline data."), *DebugName.ToString(), Initializer.ResultSizeOverride, SizeInfo.ResultSize);
+
+		AccelerationStructureSize = Initializer.ResultSizeOverride;
+		AccelerationStructureCompactedSize = Initializer.ResultSizeOverride;
+	}
+
 	// Allocate acceleration structure buffer
 	FOREACH_GPU(GPUIndex < (uint32)PerGPUData.Num())
 	{
 		FPerGPUState& PerGPUState = PerGPUData[GPUIndex];
 
-		PerGPUState.AccelerationStructureBuffer = CreateRayTracingBuffer(Adapter, GPUIndex, SizeInfo.ResultSize, ERayTracingBufferType::AccelerationStructure, DebugName);
+		PerGPUState.AccelerationStructureBuffer = CreateRayTracingBuffer(Adapter, GPUIndex, AccelerationStructureSize, ERayTracingBufferType::AccelerationStructure, DebugName);
 		PerGPUState.AccelerationStructureBuffer->SetOwnerName(OwnerName);
 
 		IncrementBLASMemoryStats(PerGPUState.AccelerationStructureBuffer->GetSize(), Initializer.bAllowUpdate);
@@ -5586,6 +5603,11 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 
 			ScratchBufferOffset = Align(ScratchBufferOffset + ScratchBufferRequiredSize, ScratchAlignment);
 
+			// Compaction shrinks the acceleration structure memory but keeps SizeInfo, so a full build would write past its end
+			checkf(P.BuildMode != EAccelerationStructureBuildMode::Build || Geometry->PerGPUData[GPUIndex].AccelerationStructureBuffer->GetSize() >= Geometry->SizeInfo.ResultSize,
+				TEXT("Ray tracing geometry '%s' was compacted (%u bytes, %llu required) and can't be fully rebuilt. Recreate it instead."),
+				*Geometry->DebugName.ToString(), Geometry->PerGPUData[GPUIndex].AccelerationStructureBuffer->GetSize(), Geometry->SizeInfo.ResultSize);
+
 #if WITH_NVAPI
 			if (GeometryUsesLinearSweptSpheres(Geometry->GetInitializer()))
 			{
@@ -5649,8 +5671,9 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 
 		if (Geometry->IsDirty(GPUIndex))
 		{
+			// Geometries with a compacted size output are compacted by the caller (RHICopyAccelerationStructures), not by the RHI.
 			ERayTracingAccelerationStructureFlags GeometryBuildFlags = GetRayTracingAccelerationStructureBuildFlags(Geometry->Initializer);
-			if (ShouldCompactAfterBuild(GeometryBuildFlags))
+			if (ShouldCompactAfterBuild(GeometryBuildFlags) && P.CompactedSizeOutputBuffer == nullptr)
 			{
 				GetParentDevice()->GetRayTracingCompactionRequestHandler()->RequestCompact(Geometry);
 				Geometry->PerGPUData[GPUIndex].bHasPendingCompactionRequests = true;
@@ -5669,6 +5692,41 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(TConstArrayView<FRayTr
 	//		   Also could use the postbuild flags here if added (see CreateAccelerationStructureBuildDesc())
 
 	AddGlobalBarrier(ED3D12Access::BVHWrite, ED3D12Access::BVHRead);
+
+	// The compacted sizes are emitted after the barrier instead of through the build postbuild descs, so that platform overrides of
+	// BuildAccelerationStructuresInternal don't need to know about them.
+	bool bFlushedBarriers = false;
+
+	for (const FRayTracingGeometryBuildParams& P : Params)
+	{
+		if (P.CompactedSizeOutputBuffer == nullptr)
+		{
+			continue;
+		}
+
+		FD3D12RayTracingGeometry* Geometry = FD3D12DynamicRHI::ResourceCast(P.Geometry.GetReference());
+
+		checkf(P.BuildMode == EAccelerationStructureBuildMode::Build && RHIIsRayTracingGeometryCompactable(Geometry->Initializer),
+			TEXT("Ray tracing geometry '%s': CompactedSizeOutputBuffer requires a full build of a geometry eligible for compaction."), *Geometry->DebugName.ToString());
+		checkf(IsAligned(P.CompactedSizeOutputOffset, sizeof(uint64)), TEXT("Ray tracing geometry '%s': CompactedSizeOutputOffset must be 8-byte aligned."), *Geometry->DebugName.ToString());
+
+		if (!bFlushedBarriers)
+		{
+			// Must flush barriers before making a direct call to a D3D API
+			FlushResourceBarriers();
+			bFlushedBarriers = true;
+		}
+
+		FD3D12Buffer* OutputBuffer = FD3D12DynamicRHI::ResourceCast(P.CompactedSizeOutputBuffer, GPUIndex);
+		UpdateResidency(OutputBuffer->GetResource());
+
+		D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC PostBuildInfoDesc = {};
+		PostBuildInfoDesc.DestBuffer = OutputBuffer->ResourceLocation.GetGPUVirtualAddress() + P.CompactedSizeOutputOffset;
+		PostBuildInfoDesc.InfoType = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_COMPACTED_SIZE;
+
+		const D3D12_GPU_VIRTUAL_ADDRESS AccelerationStructureAddress = Geometry->GetGPUVirtualAddress(GPUIndex);
+		RayTracingCommandList()->EmitRaytracingAccelerationStructurePostbuildInfo(&PostBuildInfoDesc, 1, &AccelerationStructureAddress);
+	}
 }
 
 void FD3D12CommandContext::RHICopyAccelerationStructures(TConstArrayView<FRHIRayTracingAccelerationStructureCopyParams> Params)
@@ -5689,8 +5747,8 @@ void FD3D12CommandContext::RHICopyAccelerationStructures(TConstArrayView<FRHIRay
 		FD3D12RayTracingGeometry* Dst = FD3D12DynamicRHI::ResourceCast(P.Dst);
 		FD3D12RayTracingGeometry* Src = FD3D12DynamicRHI::ResourceCast(P.Src);
 
-		checkf(RHIIsRayTracingGeometryTopologyEquivalent(Dst->Initializer, Src->Initializer),
-			TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must be topology-equivalent to Src geometry '%s'."), *Dst->DebugName.ToString(), *Src->DebugName.ToString());
+		checkf(P.Mode == ERHIRayTracingAccelerationStructureCopyMode::Clone ? RHIIsRayTracingGeometryTopologyEquivalent(Dst->Initializer, Src->Initializer) : RHIIsRayTracingGeometryBindingEquivalent(Dst->Initializer, Src->Initializer),
+			TEXT("RHICopyAccelerationStructures: Dst geometry '%s' must be topology-equivalent (Clone) or binding-equivalent (Compact) to Src geometry '%s'."), *Dst->DebugName.ToString(), *Src->DebugName.ToString());
 		checkf(!Src->IsDirty(GPUIndex), TEXT("RHICopyAccelerationStructures: Src geometry '%s' must be a built geometry."), *Src->DebugName.ToString());
 
 		FD3D12Buffer* DstBuffer = Dst->PerGPUData[GPUIndex].AccelerationStructureBuffer;
@@ -5700,12 +5758,16 @@ void FD3D12CommandContext::RHICopyAccelerationStructures(TConstArrayView<FRHIRay
 		UpdateResidency(SrcBuffer->GetResource());
 		UpdateResidency(DstBuffer->GetResource());
 
+		const D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE CopyMode = P.Mode == ERHIRayTracingAccelerationStructureCopyMode::Compact
+			? D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_COMPACT
+			: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_CLONE;
+
 		RayTracingCommandList()->CopyRaytracingAccelerationStructure(
 			DstBuffer->ResourceLocation.GetGPUVirtualAddress(),
 			SrcBuffer->ResourceLocation.GetGPUVirtualAddress(),
-			D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_CLONE);
+			CopyMode);
 
-		// The clone replaces a build of Dst: do the same bookkeeping as RHIBuildAccelerationStructures so that Dst can be bound and updated with its own buffers.
+		// The copy replaces a build of Dst: do the same bookkeeping as RHIBuildAccelerationStructures so that Dst can be bound (and, for clones, updated with its own buffers).
 		Dst->UnregisterAsRenameListener(GPUIndex);
 		Dst->RegisterAsRenameListener(GPUIndex);
 		Dst->SetupHitGroupSystemParameters(GPUIndex);

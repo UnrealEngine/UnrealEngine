@@ -3707,6 +3707,11 @@ public:
 	ERayTracingGeometryInitializerType Type = ERayTracingGeometryInitializerType::Rendering;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	// If non-zero, the RHI allocates this many bytes of acceleration structure memory instead of the size required by a build. SizeInfo still reports the build requirements.
+	// Used by destinations of RHICopyAccelerationStructures with ERHIRayTracingAccelerationStructureCopyMode::Compact. Requires GRHIGlobals.RayTracing.SupportsAccelerationStructureCompaction.
+	// Such geometries can't be fully built again (only recreated). With multiple GPUs, the same size is allocated on every GPU.
+	uint64 ResultSizeOverride = 0;
+
 	// Partitions of geometry to allow different shader and resource bindings.
 	// All ray tracing geometries must have at least one segment.
 	TArray<FRayTracingGeometrySegment> Segments;
@@ -3811,10 +3816,18 @@ public:
 #endif
 };
 
+// Returns whether a geometry built from this initializer is eligible for compaction after a full build
+// (see FRayTracingGeometryBuildParams::CompactedSizeOutputBuffer and RHICopyAccelerationStructures).
+RHI_API bool RHIIsRayTracingGeometryCompactable(const FRayTracingGeometryInitializer& Initializer);
+
 // Returns whether an acceleration structure built from one initializer can be used (e.g. cloned and then updated) by a geometry created
 // from the other: same geometry type, primitive layout and build flags. Vertex buffers may differ. Index buffers may be different objects,
 // but their contents must match, which can't be checked here.
 RHI_API bool RHIIsRayTracingGeometryTopologyEquivalent(const FRayTracingGeometryInitializer& A, const FRayTracingGeometryInitializer& B);
+
+// Returns whether the initializers are topology-equivalent and also reference the same index and vertex buffer ranges, so that an acceleration structure
+// built from one matches the hit group data set up from the other without being rebuilt. Required by ERHIRayTracingAccelerationStructureCopyMode::Compact.
+RHI_API bool RHIIsRayTracingGeometryBindingEquivalent(const FRayTracingGeometryInitializer& A, const FRayTracingGeometryInitializer& B);
 
 #if DO_CHECK
 inline bool operator==(const FRayTracingGeometryInitializer& LHS, const FRayTracingGeometryInitializer& RHS)
@@ -3865,7 +3878,8 @@ inline bool operator==(const FRayTracingGeometryInitializer& LHS, const FRayTrac
 		|| LHS.bAllowUpdate != RHS.bAllowUpdate
 		|| LHS.bAllowCompaction != RHS.bAllowCompaction
 		|| LHS.bNullResource != RHS.bNullResource
-		|| LHS.Type != RHS.Type)
+		|| LHS.Type != RHS.Type
+		|| LHS.ResultSizeOverride != RHS.ResultSizeOverride)
 	{
 		return false;
 	}
