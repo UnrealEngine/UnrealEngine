@@ -203,18 +203,21 @@ bool UMovieSceneRootMotionSection::PopulateEvaluationFieldImpl(const TRange<FFra
 
 FTransform UMovieSceneRootMotionSection::GetAccumulatedOffsetAt(FFrameTime Time) const
 {
-	FTransform Result = FTransform::Identity;
+	const FRootMotionAccumulatedOffset* Entry = FindAccumulatedOffsetEntryAt(Time);
+	return Entry ? Entry->AccumulatedOffset : FTransform::Identity;
+}
+
+const FRootMotionAccumulatedOffset* UMovieSceneRootMotionSection::FindAccumulatedOffsetEntryAt(FFrameTime Time) const
+{
+	const FRootMotionAccumulatedOffset* Result = nullptr;
 
 	for (const FRootMotionAccumulatedOffset& Offset : AccumulatedOffsetCache)
 	{
-		if (Offset.StartFrame <= Time)
-		{
-			Result = Offset.AccumulatedOffset;
-		}
-		else
+		if (Offset.StartFrame > Time)
 		{
 			break;
 		}
+		Result = &Offset;
 	}
 
 	return Result;

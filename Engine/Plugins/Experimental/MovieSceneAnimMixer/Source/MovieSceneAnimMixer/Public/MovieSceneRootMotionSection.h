@@ -101,6 +101,9 @@ public:
 	/** Get the accumulated offset at a given time (world space) */
 	MOVIESCENEANIMMIXER_API FTransform GetAccumulatedOffsetAt(FFrameTime Time) const;
 
+	/** The cache entry in effect at a given time, the latest one starting at or before it, or nullptr before the first. */
+	MOVIESCENEANIMMIXER_API const FRootMotionAccumulatedOffset* FindAccumulatedOffsetEntryAt(FFrameTime Time) const;
+
 	/** Section-filtered accumulated offset lookup. bAllowCrossSection lets the
 	 *  query see entries owned by other sections that fall before this section's
 	 *  start, for AccumulatedOffset-style chaining. */
