@@ -494,6 +494,7 @@ protected:
 	FDelegateHandle OnDynamicMeshComponentChangedHandle;
 
 	int32 GetGroup(const int32 TriangleID) const;
+	int32 GetMirroredLabelGroup(const int32 GroupID) const;
 	void SetGroup(const int32 TriangleID, const int32 GroupID, FDynamicMesh3& Mesh) const;
 	
 	int32 GetGroupToSet() const;
