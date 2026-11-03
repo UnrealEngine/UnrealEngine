@@ -116,7 +116,7 @@ namespace BlackmagicPlatform
 
 	bool Free(void* Address, uint32_t BufferSize)
 	{
-		return VirtualFree(Address, BufferSize, MEM_RELEASE);
+		return VirtualFree(Address, 0, MEM_RELEASE);
 	}
 }
 

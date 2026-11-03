@@ -211,7 +211,7 @@ namespace UE::RivermaxCore::Private
 		struct ifaddrs* InterfaceList = nullptr;
 		if (getifaddrs(&InterfaceList) != 0)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("getifaddrs() failed: no Rivermax devices found."));
+			UE_LOGF(LogRivermax, Warning, "getifaddrs() failed: no Rivermax devices found.");
 			return;
 		}
 
@@ -268,7 +268,7 @@ namespace UE::RivermaxCore::Private
 				NewDevice.Description = FString::Printf(TEXT("ConnectX (%s)"), *InterfaceName);
 				NewDevice.InterfaceAddress = UTF8_TO_TCHAR(IPString);
 
-				UE_LOG(LogRivermax, Log, TEXT("Found adapter: Name: '%s', IP: '%s'"), *NewDevice.Description, *NewDevice.InterfaceAddress);
+				UE_LOGF(LogRivermax, Log, "Found adapter: Name: '%ls', IP: '%ls'", *NewDevice.Description, *NewDevice.InterfaceAddress);
 				Devices.Add(MoveTemp(NewDevice));
 			}
 		}

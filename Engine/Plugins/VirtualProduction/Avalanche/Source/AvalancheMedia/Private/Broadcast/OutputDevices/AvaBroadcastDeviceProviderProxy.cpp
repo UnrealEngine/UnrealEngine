@@ -116,7 +116,7 @@ const IMediaIOCoreDeviceProvider* FAvaBroadcastDeviceProviderWrapper::GetProvide
 	{
 		// For device from another server, the device name starts with the "ServerName:"
 		// See FAvaBroadcastDeviceProviderData::ApplyServerName.
-		if (DeviceName.StartsWith(ProviderInfo.ServerName))
+		if (DeviceName.StartsWith(ProviderInfo.ServerName + TEXT(": ")))
 		{
 			return (ProviderInfo.Proxy.IsValid()) ? ProviderInfo.Proxy.Get() : ProviderInfo.Provider; 
 		}
@@ -278,6 +278,21 @@ TArray<FMediaIOVideoTimecodeConfiguration> FAvaBroadcastDeviceProviderWrapper::G
 	}
 	return TimecodeConfigurations;
 }
+
+bool FAvaBroadcastDeviceProviderWrapper::IsSameDevice(const FMediaIODevice& InDevice, const FMediaIODevice& InOtherDevice) const
+{
+	// The provider that lists the device knows how to match it.
+	const IMediaIOCoreDeviceProvider* Provider = GetProviderForDeviceName(InOtherDevice.DeviceName);
+	return Provider ? Provider->IsSameDevice(InDevice, InOtherDevice) : IMediaIOCoreDeviceProvider::IsSameDevice(InDevice, InOtherDevice);
+}
+
+#if WITH_EDITOR
+FText FAvaBroadcastDeviceProviderWrapper::GetDeviceTooltip(const FMediaIODevice& InDevice) const
+{
+	const IMediaIOCoreDeviceProvider* Provider = GetProviderForDeviceName(InDevice.DeviceName);
+	return Provider ? Provider->GetDeviceTooltip(InDevice) : FText::GetEmpty();
+}
+#endif
 
 //-----------------------------------------------------------------------------
 //----- FAvaBroadcastDeviceProviderProxyManager ----------------------------------------

@@ -545,9 +545,13 @@ namespace BlackmagicDesign
 					}
 				}
 
-				UE_LOGF(LogBlackmagicCore, Verbose, "\tOnScheduledFrame %d, %d:%d", FoundFrame->FrameIdentifier, FoundFrame->Timecode.Seconds, FoundFrame->Timecode.Frames);
-
 				check(FoundFrame);
+				if (!FoundFrame)
+				{
+					return;
+				}
+
+				UE_LOGF(LogBlackmagicCore, Verbose, "\tOnScheduledFrame %d, %d:%d", FoundFrame->FrameIdentifier, FoundFrame->Timecode.Seconds, FoundFrame->Timecode.Frames);
 				if (FoundFrame->InFlightCount == 0)
 				{
 					UE_LOGF(LogBlackmagicCore, Error,"No frame is currently in flight, verify that the engine framerate is high enough to support the output framerate.");

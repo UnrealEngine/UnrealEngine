@@ -11,6 +11,7 @@ public class NDIMedia : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
+				"Engine",
 				"MediaAssets",
 				"MediaIOCore"
 			});
@@ -19,7 +20,6 @@ public class NDIMedia : ModuleRules
 			new string[] {
 				"CoreUObject",
 				"DeveloperSettings",
-				"Engine",
 				"MediaIOCore",
 				"MediaUtils",
 				"NDIMediaRendering",

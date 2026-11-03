@@ -210,6 +210,12 @@ public:
 	UE_API void SetColorConversionSettings(TSharedPtr<struct FOpenColorIOColorConversionSettings> InColorConversionSettings);
 
 	/**
+	 * Set the OCIO settings used for color conversion, with their render resources already cached on the game thread. Lets a
+	 * sample made on another thread be rendered with them as soon as it is queued.
+	 */
+	UE_API void SetColorConversionSettings(TSharedPtr<struct FOpenColorIOColorConversionSettings> InColorConversionSettings, TSharedPtr<struct FOpenColorIORenderPassResources> InCachedResources);
+
+	/**
 	 * Request an uninitialized sample buffer.
 	 * Should be used when the buffer could be filled by something else.
 	 * SetProperties should still be called after.

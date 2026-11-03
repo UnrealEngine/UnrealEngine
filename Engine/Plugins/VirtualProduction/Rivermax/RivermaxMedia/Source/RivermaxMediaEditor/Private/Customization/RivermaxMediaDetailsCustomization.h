@@ -21,5 +21,5 @@ public:
 private:
 
 	/** Shows up a path selection dialog and exports SDP there. Currently only works in Media Output and not in ndisplay. */
-	FReply OnExportSDP(URivermaxMediaOutput* Output);
+	FReply OnExportSDP(TWeakObjectPtr<URivermaxMediaOutput> WeakOutput);
 };

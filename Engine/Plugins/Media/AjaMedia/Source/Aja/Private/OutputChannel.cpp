@@ -552,6 +552,11 @@ namespace AJA
 
 		bool OutputChannelThread::SetAncillaryFrameData(const AJAOutputFrameBufferData& InFrameData, uint8_t* InAncillaryBuffer, uint32_t InAncillaryBufferSize)
 		{
+			if (!Device || !Device->GetCard())
+			{
+				return false;
+			}
+
 			const bool bIsProgressive = ::IsProgressivePicture(VideoFormat) || Options.bOutputInterlaceAsProgressive;
 
 			if (!UseAncillary())
@@ -612,6 +617,11 @@ namespace AJA
 
 		bool OutputChannelThread::SetAudioFrameData(const AJAOutputFrameBufferData& InFrameData, uint8_t* InAudioBuffer, uint32_t InAudioBufferSize)
 		{
+			if (!Device || !Device->GetCard())
+			{
+				return false;
+			}
+
 			if (!UseAudio())
 			{
 				return false;
@@ -647,6 +657,11 @@ namespace AJA
 
 		bool OutputChannelThread::SetVideoFrameData(const AJAOutputFrameBufferData& InFrameData, uint8_t* InVideoBuffer, uint32_t InVideoBufferSize)
 		{
+			if (!Device || !Device->GetCard())
+			{
+				return false;
+			}
+
 			const bool bIsProgressive = ::IsProgressivePicture(VideoFormat) || Options.bOutputInterlaceAsProgressive;
 
 			if (!UseVideo())
@@ -728,6 +743,11 @@ namespace AJA
 
 		bool OutputChannelThread::SetVideoFrameData(const AJAOutputFrameBufferData& InFrameData, FRHITexture* RHITexture)
 		{
+			if (!Device || !Device->GetCard())
+			{
+				return false;
+			}
+
 			const bool bIsProgressive = ::IsProgressivePicture(VideoFormat) || Options.bOutputInterlaceAsProgressive;
 
 			if (!bIsProgressive)

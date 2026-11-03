@@ -1417,7 +1417,7 @@ void UMediaCapture::InitializeSyncHandlers_RenderThread()
 	for (int32 Index = 0; Index < NumberOfCaptureFrame; ++Index)
 	{
 		TSharedPtr<FMediaCaptureSyncData> SyncData = MakeShared<FMediaCaptureSyncData>();
-		if (!ShouldCaptureRHIResource())
+		if (!ShouldCaptureRHIResource() || ShouldFenceRHIResourceCapture())
 		{
 			SyncData->RHIFence = RHICreateGPUFence(*FString::Printf(TEXT("MediaCaptureSync_%02d"), Index));
 		}
@@ -2002,8 +2002,8 @@ namespace MediaCaptureDetails
 	{
 		if (CaptureToBeValidated->GetState() != EMediaCaptureState::Capturing && CaptureToBeValidated->GetState() != EMediaCaptureState::Preparing)
 		{
-			UE_LOG(LogMediaIOCore, Error, TEXT("Can not update the capture. There is no capture currently.\
-			Only use UpdateSceneViewport or UpdateTextureRenderTarget2D when the state is Capturing or Preparing"));
+			UE_LOGF(LogMediaIOCore, Error, "Can not update the capture. There is no capture currently.\
+			Only use UpdateSceneViewport or UpdateTextureRenderTarget2D when the state is Capturing or Preparing");
 			return false;
 		}
 

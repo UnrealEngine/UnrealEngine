@@ -173,6 +173,12 @@ void FMediaIOCoreTextureSampleBase::SetColorConversionSettings(TSharedPtr<struct
 	}
 }
 
+void FMediaIOCoreTextureSampleBase::SetColorConversionSettings(TSharedPtr<struct FOpenColorIOColorConversionSettings> InColorConversionSettings, TSharedPtr<struct FOpenColorIORenderPassResources> InCachedResources)
+{
+	ColorConversionSettings = MoveTemp(InColorConversionSettings);
+	CachedOCIOResources = MoveTemp(InCachedResources);
+}
+
 void* FMediaIOCoreTextureSampleBase::RequestBuffer(uint32 InBufferSize)
 {
 	FreeSample();
