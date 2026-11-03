@@ -17,6 +17,8 @@ public class FileSystemToolsetTests : ModuleRules
 				"Core",
 				"CoreUObject",
 				"DevHttp",
+				"Json",
+				"JsonUtilities",
 				"Engine",
 				"FileSystemToolset",
 				"Projects",

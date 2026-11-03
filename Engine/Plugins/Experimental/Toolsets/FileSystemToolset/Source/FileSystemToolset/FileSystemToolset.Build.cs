@@ -22,6 +22,8 @@ public class FileSystemToolset : ModuleRules
 			new string[]
 			{
 				"DevHttp",
+				"Json",
+				"JsonUtilities",
 				"Projects",
 				"SourceControl",
 				"Sockets",
