@@ -174,7 +174,8 @@ namespace IPropertyReflection
 			const Verse::AssetReflection::FRootModule* InRootModule,
 			Verse::FIndent InIndent,
 			bool bInHasParent,
-			uint32 InVerseUploadedAtFNVersion)
+			uint32 InVerseUploadedAtFNVersion,
+			bool bInIsSceneGraphAnimationEnabled)
 			: AssetData(InAssetData), 
 			AssetType(InAssetType),
 			AssetAccessLevel(InAssetAccessLevel),
@@ -184,7 +185,8 @@ namespace IPropertyReflection
 			RootModule(InRootModule),
 			Indent(InIndent),
 			bHasParent(bInHasParent),
-			VerseUploadedAtFNVersion(InVerseUploadedAtFNVersion)
+			VerseUploadedAtFNVersion(InVerseUploadedAtFNVersion),
+			bIsSceneGraphAnimationEnabled(bInIsSceneGraphAnimationEnabled)
 		{}
 
 		const FAssetData* AssetData = nullptr;
@@ -197,6 +199,8 @@ namespace IPropertyReflection
 		Verse::FIndent Indent;
 		bool bHasParent;
 		uint32 VerseUploadedAtFNVersion;
+		// The owning package's EnableSceneGraphAnimation setting
+		bool bIsSceneGraphAnimationEnabled;
 	};
 
 	struct FPropertyGeneratorOutput

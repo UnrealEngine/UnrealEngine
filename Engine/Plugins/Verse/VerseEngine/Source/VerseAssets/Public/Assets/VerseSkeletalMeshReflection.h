@@ -17,6 +17,8 @@ namespace MeshReflection
 	{
 	public:
 		SkeletalMeshInstancedReflection(const FString& AssetTypeName);
+
+		virtual uint32 GetReflectionConfigHash() const override;
 	protected:
 		virtual bool CanAccessInstancedAsset(const FInstancedAssetQueryInput& Input) const override;
 		virtual bool IsReflectionEnabledForAssetClass() const override;

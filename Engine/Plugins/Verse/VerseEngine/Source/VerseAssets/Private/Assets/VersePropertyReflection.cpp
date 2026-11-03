@@ -325,7 +325,8 @@ namespace IPropertyReflection
 			Input.RootModule, 
 			Input.Indent,
 			bUsesParent,
-			Input.VerseUploadedAtFNVersion);
+			Input.VerseUploadedAtFNVersion,
+			Input.bIsSceneGraphAnimationEnabled);
 
 		FPropertyGeneratorOutput VerseProperties(Output.Manifest, Output.DigestNotes);
 		const bool bPropertiesGenerated = GetVersePropertiesFromObjectProperties(GeneratorInputs, VerseProperties) && Input.bDefsInClasses;

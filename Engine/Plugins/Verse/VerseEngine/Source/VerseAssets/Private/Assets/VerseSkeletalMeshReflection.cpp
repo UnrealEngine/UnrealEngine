@@ -16,8 +16,10 @@
 #include "Engine/SkeletalMeshSocket.h"
 #include "Animation/Skeleton.h"
 #include "Engine/AssetUserData.h"
+#include "Templates/TypeHash.h"
 #include "UObject/SoftObjectPath.h"
 #include "VerseAssetReflection.h"
+#include "VerseAssetsConfig.h"
 #include "VerseAssetsModule.h"
 
 namespace verse
@@ -43,11 +45,36 @@ FAutoConsoleVariableRef CVarEnableVerseParameterizedSkeletalMeshReflection(
 	TEXT("Reflect parameterized skeletal meshes in asset digest (true/false)")
 );
 
+bool bEnableBareSkeletalMeshComponentReflection = true;
+FAutoConsoleVariableRef CVarEnableBareSkeletalMeshComponentReflection(
+	TEXT("Valkyrie.EnableBareSkeletalMeshComponentReflection"),
+	bEnableBareSkeletalMeshComponentReflection,
+	TEXT("Reflect skeletal meshes as plain mesh_component subclasses (no has_skeletal_animation) when Scene Graph animation is disabled (true/false)")
+);
+
 #if WITH_VERSE_COMPILER
 
 SkeletalMeshInstancedReflection::SkeletalMeshInstancedReflection(const FString& AssetTypeName)
 	: MeshReflection::MeshInstancedReflection(AssetTypeName)
 {
+}
+
+uint32 SkeletalMeshInstancedReflection::GetReflectionConfigHash() const
+{
+	const uint32 SkeletalMeshConfigBits =
+		(bEnableVerseParameterizedSkeletalMeshReflection	? 1u << 0 : 0u) |
+		(bEnableSkeletalMeshDefaultModifiers				? 1u << 1 : 0u) |
+		(bEnableBareSkeletalMeshComponentReflection			? 1u << 2 : 0u);
+
+	uint32 Hash = HashCombine(MeshInstancedReflection::GetReflectionConfigHash(), SkeletalMeshConfigBits);
+
+	// The flag-off gate reads this from VerseEngine.ini, which is not otherwise part of the cache key
+	if (const FVerseAssetConfig* SkeletalMeshConfig = GetDefault<UVerseAssetsConfig>()->GetAssetConfig(GetAssetTypeName()))
+	{
+		Hash = HashCombine(Hash, ::GetTypeHash(SkeletalMeshConfig->ParameterizedVersion));
+	}
+
+	return Hash;
 }
 
 bool SkeletalMeshInstancedReflection::IsReflectionEnabledForAssetClass() const
@@ -69,7 +96,21 @@ bool SkeletalMeshInstancedReflection::CanAccessInstancedAsset(const FInstancedAs
 
 	if (!Input.bIsSceneGraphAnimationEnabled)
 	{
-		return false;
+		// Per-project opt-in (on for new projects): existing projects keep SK_X:mesh in the editor and on recook. The CVar is
+		// a kill switch.
+		if (!Input.bIsSkeletalMeshAsComponentEnabled || !bEnableBareSkeletalMeshComponentReflection)
+		{
+			return false;
+		}
+
+		// The class replaces the published SK_X:mesh value (since 41.00), so only uploads at or after Assets_skeletal_mesh's
+		// ParameterizedVersion get it; older islands keep the value on recook. Read through GetAssetTypeName(): the inherited
+		// GetPropertyAssetClass() reads Assets_mesh. Before the internal-API bypass because internal islands recook too.
+		const FVerseAssetConfig* SkeletalMeshConfig = Input.AssetsConfig.GetAssetConfig(GetAssetTypeName());
+		if (SkeletalMeshConfig == nullptr || !SkeletalMeshConfig->IsParameterizedAssetAvailableAtUploadedFNVersion(Input.VerseUploadedAtFNVersion))
+		{
+			return false;
+		}
 	}
 
 	if (Input.bProjectRequiresInternalAPI)
@@ -98,7 +139,9 @@ void SkeletalMeshInstancedReflection::GetAvailableConversions(TArray<FPropertyCo
 
 void SkeletalMeshInstancedReflection::OptionalTypeRemapping(const FInstancedAssetQueryInput& Input, FTypeRemap& OutTypeRemapper) const
 {
-	OutTypeRemapper.InheritedAssetType = "(/Verse.org/SceneGraph:)mesh_component, (/Verse.org/SceneGraph:)has_skeletal_animation";
+	OutTypeRemapper.InheritedAssetType = Input.bIsSceneGraphAnimationEnabled
+		? "(/Verse.org/SceneGraph:)mesh_component, (/Verse.org/SceneGraph:)has_skeletal_animation"
+		: "(/Verse.org/SceneGraph:)mesh_component";
 }
 
 bool SkeletalMeshInstancedReflection::GetVersePropertiesFromObjectProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const
@@ -173,6 +216,13 @@ bool SkeletalMeshInstancedReflection::GetVersePropertiesFromObjectProperties(con
 				}
 			}
 		}
+	}
+
+	// A plain mesh_component: no modifier stack, no default modifiers, no has_skeletal_animation gating or dependencies
+	if (!Input.bIsSceneGraphAnimationEnabled)
+	{
+		EmitMeshPartProperties(Input, Output);
+		return true;
 	}
 
 	verse::IPropertyReflection::FVerseProperty Property;
