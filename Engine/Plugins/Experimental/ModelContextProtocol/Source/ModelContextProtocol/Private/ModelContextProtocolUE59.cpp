@@ -40,11 +40,20 @@
 #define UE59_MCP_HAS_AGENT_INSTANCE 0
 #endif
 
+// POSIX random source and file modes: Unix, Apple and the web (emscripten's /dev/urandom); not the other Microsoft platforms
+#if PLATFORM_UNIX || PLATFORM_APPLE
+#define UE59_MCP_POSIX_FILES 1
+#elif defined(PLATFORM_HTML5) && PLATFORM_HTML5
+#define UE59_MCP_POSIX_FILES 1
+#else
+#define UE59_MCP_POSIX_FILES 0
+#endif
+
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <bcrypt.h>
 #include "Windows/HideWindowsPlatformTypes.h"
-#else
+#elif UE59_MCP_POSIX_FILES
 #include <stdio.h>
 #include <sys/stat.h>
 #endif
@@ -205,7 +214,7 @@ namespace UE::ModelContextProtocol::UE59
 			OutBytes.SetNumZeroed(NumBytes);
 #if PLATFORM_WINDOWS
 			return BCRYPT_SUCCESS(BCryptGenRandom(nullptr, OutBytes.GetData(), static_cast<ULONG>(NumBytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG));
-#else
+#elif UE59_MCP_POSIX_FILES
 			FILE* Random = fopen("/dev/urandom", "rb");
 			if (!Random)
 			{
@@ -214,12 +223,15 @@ namespace UE::ModelContextProtocol::UE59
 			const size_t Read = fread(OutBytes.GetData(), 1, static_cast<size_t>(NumBytes), Random);
 			fclose(Random);
 			return Read == static_cast<size_t>(NumBytes);
+#else
+			// No secure source wired up here: no auth token (the token file is a desktop feature)
+			return false;
 #endif
 		}
 
 		void RestrictToUser(const FString& Path)
 		{
-#if !PLATFORM_WINDOWS
+#if UE59_MCP_POSIX_FILES
 			// Owner read and write only. On Windows the file lives under %LOCALAPPDATA%, whose ACL is the user's.
 			chmod(TCHAR_TO_UTF8(*Path), S_IRUSR | S_IWUSR);
 #endif
