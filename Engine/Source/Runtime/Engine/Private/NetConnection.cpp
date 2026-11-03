@@ -256,6 +256,11 @@ namespace UE::Net::Connection::Private
 		return false;
 	}
 
+	float BandwidthClampAverageFrameTimeScale = 1.25f;
+	FAutoConsoleVariableRef CVarNetBandwidthClampAverageFrameTimeScale(TEXT("net.BandwidthClampAverageFrameTimeScale"), BandwidthClampAverageFrameTimeScale,
+		TEXT("Each tick's bandwidth refill is clamped to the larger of 1 / DesiredTickRate and the connection's recent average frame time times this scale, ")
+		TEXT("so a connection running steadily below DesiredTickRate still earns its full net speed while hitches are clamped. 0 clamps to 1 / DesiredTickRate only."));
+
 	bool bGracefulCloseEnabled = true;
 	FAutoConsoleVariableRef CVarNetGracefulCloseEnabled(TEXT("net.GracefulCloseEnabled"), bGracefulCloseEnabled, TEXT("If enabled, connections will wait for reliable bunches to be acked before cleaning up."));
 
@@ -5131,6 +5136,7 @@ void UNetConnection::Tick(float DeltaSeconds)
 	}
 
 	LastTime = CurrentRealtimeSeconds;
+	const double PreviousAverageFrameTime = AverageFrameTime;
 	CumulativeTime += FrameTime;
 	CountedFrames++;
 	if(CumulativeTime > 1.f)
@@ -5427,7 +5433,11 @@ void UNetConnection::Tick(float DeltaSeconds)
 		float BandwidthDeltaTime = DeltaTime;
 		if (DesiredTickRate != 0.0f)
 		{
-			BandwidthDeltaTime = FMath::Clamp(BandwidthDeltaTime, 0.0f, 1.0f / DesiredTickRate);
+			// A frame rate steadily below DesiredTickRate is not a hitch; clamping to 1 / DesiredTickRate alone would credit those connections
+			// only a fraction of their net speed every frame. The average from before this tick is used so a hitch that completes the averaging
+			// window cannot raise its own limit.
+			const float AverageFrameTimeClamp = static_cast<float>(PreviousAverageFrameTime) * UE::Net::Connection::Private::BandwidthClampAverageFrameTimeScale;
+			BandwidthDeltaTime = FMath::Clamp(BandwidthDeltaTime, 0.0f, FMath::Max(1.0f / DesiredTickRate, AverageFrameTimeClamp));
 		}
 
 		float DeltaBits = CurrentNetSpeed * BandwidthDeltaTime * 8.f;
