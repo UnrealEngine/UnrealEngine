@@ -58,7 +58,7 @@ struct FAudioDeviceParams
 	UWorld* AssociatedWorld = nullptr;
 	// This should be set to EAudioDeviceScope::Unique if you'd like to force a new device to be created from scratch, or use EAudioDeviceScope::Shared to use an existing device if possible.
 	EAudioDeviceScope Scope = EAudioDeviceScope::Default;
-	UE_DEPRECATED(6.0, "Use RenderMode.")
+	UE_DEPRECATED(5.9, "Use RenderMode.")
 	bool bIsNonRealtime = false;
 	// How the device should render. NonRealtime or Deterministic gets a device from the non-realtime renderer, and Shared
 	// requests only share a device requested with the same mode. Unset gets whatever the audio module gives (the default
