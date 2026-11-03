@@ -967,6 +967,8 @@ TOptional<TArray<TOptional<FVerseValue>>> Persona::FromJson(FCustomFromJson Cust
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 #endif
+	TArray<bool> Seen;
+	Seen.Init(false, Types.Num());
 	for (auto&& [FieldName, FieldJsonValue] : (*JsonObject)->Values)
 	{
 		// A field name is a decimal index: ASCII digits only, so no sign, whitespace or radix prefix,
@@ -974,20 +976,22 @@ TOptional<TArray<TOptional<FVerseValue>>> Persona::FromJson(FCustomFromJson Cust
 		// also rejects names too large for an int64.
 		if (FieldName.IsEmpty() || !Algo::AllOf(FieldName.ToView(), [](TCHAR Char) { return Char >= TEXT('0') && Char <= TEXT('9'); }))
 		{
-			return {};
+			continue;
 		}
 		const int64 Index = FCString::Atoi64(*FieldName);
 		if (Index >= Types.Num())
 		{
-			return {};
+			continue;
 		}
 		const auto I = static_cast<decltype(Types.Num())>(Index);
 		// Leading zeros give an index several names, so a second value for one element is an error
 		// rather than a race on map iteration order.
-		if (Result[I].IsSet())
+		if (Seen[I])
 		{
-			return {};
+			Result[I].Reset();
+			continue;
 		}
+		Seen[I] = true;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		Verse::VValue Value;
 		AutoRTFM::Open([&] {
@@ -999,23 +1003,18 @@ TOptional<TArray<TOptional<FVerseValue>>> Persona::FromJson(FCustomFromJson Cust
 					WrapCustomFromJson(CustomFromJson));
 			});
 		});
-		if (!Value)
+		if (Value)
 		{
-			return {};
+			Result[I] = FVerseValue(Value);
 		}
-		Result[I] = FVerseValue(Value);
 #else
-		UStruct* Struct = Types[I].AsUEStructNullableUnsafeDoNotUse();
-		if (!Struct)
+		if (UStruct* Struct = Types[I].AsUEStructNullableUnsafeDoNotUse())
 		{
-			return {};
+			if (TOptional<FVerseValue> FieldValue = verse::FromJson(CustomFromJson, *FieldJsonValue, *Struct))
+			{
+				Result[I] = ::MoveTemp(FieldValue);
+			}
 		}
-		TOptional<FVerseValue> FieldValue = verse::FromJson(CustomFromJson, *FieldJsonValue, *Struct);
-		if (!FieldValue)
-		{
-			return {};
-		}
-		Result[I] = FieldValue;
 #endif
 	}
 	return ::MoveTemp(Result);
