@@ -86334,7 +86334,6 @@
     <File Name="Engine/Platforms/Wasm/Build/Tools/deploy/templates/nginx.conf" Hash="49cd7c0d8b8a865a46ff985fa9f21c51aed3c693" />
     <File Name="Engine/Platforms/Wasm/Content/Editor/Slate/Launcher/Platform_Wasm_128x.png" Hash="4e94f7598a2de793deebaf02bc95445b3f1d63a9" />
     <File Name="Engine/Platforms/Wasm/Content/Editor/Slate/Launcher/Platform_Wasm_24x.png" Hash="2d58fdec52022e0aa036b0c05ae935a7409d3c61" />
-    <File Name="Engine/Platforms/Wasm/Content/Editor/Slate/Launcher/WebAssemblyLogo.tps" Hash="7eed21984c032d557343d8d52002de8654b196ea" />
     <File Name="Engine/Platforms/Wasm/Source/ThirdParty/WebGPU/lib/Win64/tint-sm5.exe" Hash="824e3fd125d0b60ac3a19da9e6e410300d625f37" IsExecutable="true" />
     <File Name="Engine/Platforms/Wasm/Source/ThirdParty/WebGPU/lib/Win64/tint.exe" Hash="78c9fedb7b904dc7bc93b2877cc6a505490b26e4" IsExecutable="true" />
     <File Name="Engine/Platforms/Wasm/Source/ThirdParty/WebGPU/lib/Win64/webgpu_dawn.dll" Hash="924f27cecf6b4352f56115b1b342034528984492" />
@@ -178620,7 +178619,6 @@
     <Blob Hash="7eec01f5b2f3d3d41e2f6606d3dbd6add0af89cb" Size="766" PackHash="61e2129a73fd7736ad1679a7b9817028dea3c8ca" PackOffset="783115" />
     <Blob Hash="7eec2fda2667a851a593ec83dbf21e4bf115f1d5" Size="1125" PackHash="d9cd2c7bd54546441ef49a264802a8def71406ec" PackOffset="1508556" />
     <Blob Hash="7eecc6065f56f61fae0ab2f971f2f2fd0eb1348e" Size="62230" PackHash="aa19ca68454484082bba309b1d4586b3b39c3838" PackOffset="997190" />
-    <Blob Hash="7eed21984c032d557343d8d52002de8654b196ea" Size="906" PackHash="2f324e4f3f14ac80948c1d46f28c4f43be8055ed" PackOffset="2564" />
     <Blob Hash="7eed2fc4cd898c09e32c3731eb4ef8706e69ffad" Size="19248" PackHash="52632b559427a8b726c33bbbb88dabd1609c674d" PackOffset="2036400" />
     <Blob Hash="7eed7990d50fe443f2357e565452bc7b843d2898" Size="4535" PackHash="241007d8dddba22e90dcc8537f024903866c88fc" PackOffset="113053" />
     <Blob Hash="7eedddea6a7180b7eb17f3fffd88c25b82217995" Size="200" PackHash="87f9081b839dd50b50677f943504b49c75f21983" PackOffset="1147680" />
