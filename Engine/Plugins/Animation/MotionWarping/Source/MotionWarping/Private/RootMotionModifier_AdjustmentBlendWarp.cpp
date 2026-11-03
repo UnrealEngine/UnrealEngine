@@ -135,7 +135,7 @@ void URootMotionModifier_AdjustmentBlendWarp::PrecomputeWarpedTracks()
 			const int32 BoneIndex = BoneContainer.GetPoseBoneIndexForBoneName(BoneName);
 			if (BoneIndex != INDEX_NONE)
 			{
-				RequiredBoneIndexArray.Add(BoneIndex);
+				RequiredBoneIndexArray.AddUnique(BoneIndex);
 			}
 		}
 
