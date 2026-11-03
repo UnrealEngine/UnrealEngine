@@ -39,7 +39,8 @@ public:
 			SlowTask = MakeUnique<FScopedSlowTask>(TotalWork, InDescription);
 			SlowTask->MakeDialog(true);
 		}
-		else if (FSlateApplication::IsInitialized())
+		// Headless runs have no window to show progress over.
+		else if (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetTopLevelWindows().Num() > 0)
 		{
 			ProgressWindow = SNew(SWindow)
 				.Title(InDescription)

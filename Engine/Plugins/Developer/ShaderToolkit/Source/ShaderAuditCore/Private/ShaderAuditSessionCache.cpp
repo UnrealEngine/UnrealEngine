@@ -551,6 +551,11 @@ bool ShowCacheSessionDialog(
 	{
 		return false;
 	}
+	// Headless runs have no window to show the dialog over: cache with the defaults.
+	if (FSlateApplication::Get().GetTopLevelWindows().Num() == 0)
+	{
+		return true;
+	}
 
 	bool bResult = false;
 

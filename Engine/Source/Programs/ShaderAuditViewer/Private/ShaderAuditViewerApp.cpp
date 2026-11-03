@@ -26,6 +26,7 @@
 // ShaderAudit data model & top-level widget (provided by ShaderAuditCore module).
 #include "ShaderAuditCore.h" // for LogShaderAudit
 #include "ShaderAuditSession.h"
+#include "ShaderAuditZenDownload.h"
 #include "ShaderHashResolver.h"
 #include "ShaderBytecodeDatabase.h"
 #include "ShaderPlatformHashes.h"
@@ -65,8 +66,12 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 	bool bUnattended = false;
 	for (int32 Index = 0; Index < ArgC; ++Index)
 	{
-		OriginalArguments.Add(ArgV[Index]);
-		bUnattended |= OriginalArguments.Last().Equals(TEXT("-unattended"), ESearchCase::IgnoreCase);
+		const FString& Argument = OriginalArguments.Add_GetRef(ArgV[Index]);
+		// Headless runs (see bHeadless below) must not open the project picker either.
+		bUnattended |= Argument.Equals(TEXT("-unattended"), ESearchCase::IgnoreCase)
+			|| Argument.StartsWith(TEXT("-ZenBuild="), ESearchCase::IgnoreCase)
+			|| Argument.StartsWith(TEXT("-ResolveHashes="), ESearchCase::IgnoreCase)
+			|| Argument.StartsWith(TEXT("-ResolvePlatformHashes="), ESearchCase::IgnoreCase);
 	}
 	// DiscoverStartupProjects runs before PreInit sets the command line. It loads files with FFileHelper, which calls
 	// FCommandLine::Get (via FScopedLoadingState) and that is fatal while the command line is unset.
@@ -276,7 +281,85 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 		]
 	);
 
-	FSlateApplication::Get().AddWindow(MainWindow);
+	FString ZenBuild;
+	FString ResolveText;
+	FString ResolvePlatformText;
+	const bool bZenBuild = FParse::Value(FCommandLine::Get(), TEXT("-ZenBuild="), ZenBuild, false);
+	const bool bResolveHashes = FParse::Value(FCommandLine::Get(), TEXT("-ResolveHashes="), ResolveText, false);
+	const bool bResolvePlatformHashes = FParse::Value(FCommandLine::Get(), TEXT("-ResolvePlatformHashes="), ResolvePlatformText, false);
+	// Headless runs log their results and exit, so they show no main window.
+	const bool bHeadless = bZenBuild || bResolveHashes || bResolvePlatformHashes;
+	if (!bHeadless)
+	{
+		FSlateApplication::Get().AddWindow(MainWindow);
+	}
+
+	int32 ExitCode = 0;
+	auto TickFrame = []()
+	{
+		BeginExitIfRequested();
+
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		UE::Stats::FStats::AdvanceFrame(false);
+		FTSTicker::GetCoreTicker().Tick(FApp::GetDeltaTime());
+		FSlateApplication::Get().PumpMessages();
+		FSlateApplication::Get().Tick();
+		FPlatformProcess::Sleep(0.01f);
+
+		GFrameCounter++;
+	};
+
+	auto LoadSHKs = [&Sessions, &OnSessionsChanged](const TArray<FString>& FilesToLoad)
+	{
+		FSessionFileInventory Inventory = FSessionFileInventory::Gather(MakeArrayView(FilesToLoad));
+		TArray<TSharedPtr<FShaderAuditSession>> NewSessions = FShaderAuditSession::LoadFromInventory(Inventory);
+		Sessions.Append(NewSessions);
+		OnSessionsChanged->Broadcast();
+		return NewSessions.Num();
+	};
+
+	if (bZenBuild)
+	{
+		FString Platform;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("-Platform="), Platform) || Platform.IsEmpty())
+		{
+			UE_LOGF(LogShaderAuditViewer, Error, "-ZenBuild= requires -Platform=<cook target type>, e.g. -Platform=XSXClient.");
+			ExitCode = 1;
+		}
+		else
+		{
+			struct FZenBuildResult
+			{
+				bool bSucceeded = false;
+				TArray<TArray<FString>> SHKPathsPerFormat;
+				FString Error;
+			};
+			const TSharedRef<TOptional<FZenBuildResult>> Result = MakeShared<TOptional<FZenBuildResult>>();
+			UE::ShaderAudit::DownloadZenBuild(ZenBuild, Platform, [Result](bool bSucceeded, TArray<TArray<FString>>&& SHKPathsPerFormat, FString&& Error)
+			{
+				Result->Emplace(FZenBuildResult{ bSucceeded, MoveTemp(SHKPathsPerFormat), MoveTemp(Error) });
+			});
+			while (!Result->IsSet() && !IsEngineExitRequested())
+			{
+				TickFrame();
+			}
+			if (Result->IsSet() && Result->GetValue().bSucceeded)
+			{
+				// The manifest's SHKs only: the cache folder may hold SHKs of another build of the same CL.
+				for (const TArray<FString>& SHKFiles : Result->GetValue().SHKPathsPerFormat)
+				{
+					const int32 NumLoaded = LoadSHKs(SHKFiles);
+					UE_LOGF(LogShaderAuditViewer, Log, "Loaded %d SHK file(s) for '%ls'.", NumLoaded, *FString::Join(SHKFiles, TEXT(", ")));
+				}
+			}
+			else
+			{
+				UE_LOGF(LogShaderAuditViewer, Error, "Zen build download failed: %ls",
+					Result->IsSet() ? *Result->GetValue().Error : TEXT("the viewer is exiting."));
+				ExitCode = 1;
+			}
+		}
+	}
 
 	// --- Load files from command line if provided ---
 	FString SHKPath;
@@ -293,21 +376,18 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 			{
 				FilesToLoad = FSessionFileInventory::FindSHKSiblings(FilesToLoad[0]);
 			}
-			FSessionFileInventory Inventory = FSessionFileInventory::Gather(MakeArrayView(FilesToLoad));
-			TArray<TSharedPtr<FShaderAuditSession>> NewSessions = FShaderAuditSession::LoadFromInventory(Inventory);
-			Sessions.Append(NewSessions);
-			OnSessionsChanged->Broadcast();
-
-			UE_LOGF(LogShaderAuditViewer, Log, "Loaded %d SHK file(s) from command line.", NewSessions.Num());
+			const int32 NumLoaded = LoadSHKs(FilesToLoad);
+			UE_LOGF(LogShaderAuditViewer, Log, "Loaded %d SHK file(s) from command line.", NumLoaded);
 		}
 	}
 
-	FString ResolveText;
-	FString ResolvePlatformText;
-	const bool bResolveHashes = FParse::Value(FCommandLine::Get(), TEXT("-ResolveHashes="), ResolveText, false);
-	const bool bResolvePlatformHashes = FParse::Value(FCommandLine::Get(), TEXT("-ResolvePlatformHashes="), ResolvePlatformText, false);
-	if (bResolveHashes || bResolvePlatformHashes)
+	if ((bResolveHashes || bResolvePlatformHashes) && ExitCode == 0)
 	{
+		if (Sessions.IsEmpty())
+		{
+			UE_LOGF(LogShaderAuditViewer, Error, "No session loaded, so no hash was resolved. Pass -shk= or -ZenBuild=.");
+			ExitCode = 1;
+		}
 		const TArray<FShaderHash> OutputHashes = UE::ShaderAudit::ParseShaderHashes(ResolveText);
 		const TArray<TArray<uint8>> PlatformHashes = UE::ShaderAudit::ParsePlatformShaderHashes(ResolvePlatformText);
 		for (const TSharedPtr<FShaderAuditSession>& Session : Sessions)
@@ -368,7 +448,7 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 				TStringBuilder<64> PlatformHashSecondary;
 				UE::String::BytesToHexLower(Result.PlatformHashSecondary, PlatformHashSecondary);
 				const int32* UniqueShaderId = Session->ShaderHashToIndex.Find(Result.Hash);
-				const FString StableKey = UniqueShaderId ? Session->GetShaderEntry(*UniqueShaderId).ToString() : FString();
+				const FString StableKey = UniqueShaderId && Session->UniqueShaders[*UniqueShaderId].FirstEntryIdx != INDEX_NONE ? Session->GetShaderEntry(*UniqueShaderId).ToString() : FString();
 				UE_LOGF(LogShaderAuditViewer, Display, "Session=%d Hash=%ls Source=%ls StableKey=[%ls] Frequency=%d CompressedSize=%u PlatformHash=%ls PlatformHashSecondary=%ls Symbols=[%ls] Archives=[%ls] ShaderMaps=[%ls] Assets=[%ls] SiblingStableKeys=%d [%ls]",
 					Session->SessionId, *Result.Hash.ToString(), Source, *StableKey, Result.Frequency, Result.CompressedSize, *PlatformHash, *PlatformHashSecondary, *FString::Join(Result.SymbolNames, TEXT(";")),
 					*FString::Join(Result.Archives, TEXT(";")), *FString::Join(MapHashes, TEXT(";")),
@@ -377,26 +457,22 @@ static int RunShaderAuditViewer(int32 ArgC, TCHAR* ArgV[])
 			UE_LOGF(LogShaderAuditViewer, Display, "Session=%d resolved %d hash(es) in %.2f ms", Session->SessionId, Results.Num(), ResolveMilliseconds);
 		}
 	}
+	// Headless runs: the results are in the log.
+	if (bHeadless)
+	{
+		RequestEngineExit(TEXT("Headless run done"));
+	}
 
 	// --- Main loop ---
 	while (!IsEngineExitRequested())
 	{
-		BeginExitIfRequested();
-
-		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-		UE::Stats::FStats::AdvanceFrame(false);
-		FTSTicker::GetCoreTicker().Tick(FApp::GetDeltaTime());
-		FSlateApplication::Get().PumpMessages();
-		FSlateApplication::Get().Tick();
-		FPlatformProcess::Sleep(0.01f);
-
-		GFrameCounter++;
+		TickFrame();
 	}
 
 	FCoreDelegates::OnExit.Broadcast();
 	FSlateApplication::Shutdown();
 
-	return 0;
+	return ExitCode;
 }
 
 #undef LOCTEXT_NAMESPACE

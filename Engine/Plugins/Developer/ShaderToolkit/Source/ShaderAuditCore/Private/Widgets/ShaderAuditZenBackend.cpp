@@ -15,8 +15,10 @@
 #include "NasSHKScanner.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "ShaderAuditCore.h"
 #include "ShaderAuditProgress.h"
 #include "ShaderAuditSession.h"
+#include "ShaderAuditZenDownload.h"
 
 #define LOCTEXT_NAMESPACE "NasSHKBrowser"
 
@@ -48,15 +50,18 @@ namespace UE::ShaderAudit
 			return Normalized.Replace(TEXT("/"), TEXT("-")).Replace(TEXT("+"), TEXT("-")).Replace(TEXT("."), TEXT("-")).ToLower();
 		}
 
-		/**
-		 * Read the branch from a record's buildgroup metadata, e.g. ++Project+Release-1.0 from ++Project+Release-1.0-CL-12345.
-		 * Zen stream names lose this spelling, and SHK file names and the local cache use it. Parses metadata only; no file access.
-		 * Fails unless the CL matches and the branch normalizes to ZenBranch.
-		 */
-		bool TryGetBuildGroupBranch(const UE::Zen::Build::FBuildServiceInstance::FBuildRecord& Record, int32 ExpectedChangelist, const FString& ZenBranch, FString& OutRawBranch)
+		FString GetBuildGroup(const UE::Zen::Build::FBuildServiceInstance::FBuildRecord& Record)
 		{
 			FCbFieldView Field = Record.Metadata.FindIgnoreCase("buildgroup");
-			const FString BuildGroup = Field.IsString() && !Field.HasError() ? FString(FUTF8ToTCHAR(Field.AsString())) : FString();
+			return Field.IsString() && !Field.HasError() ? FString(FUTF8ToTCHAR(Field.AsString())) : FString();
+		}
+
+		/**
+		 * Split a buildgroup such as ++Project+Release-1.0-CL-12345 into its branch and CL. A suffix after the CL, e.g. -PF-1, is ignored.
+		 * Fails unless the branch starts with ++ and holds no path separator.
+		 */
+		bool ParseBuildGroup(const FString& BuildGroup, FString& OutRawBranch, int32& OutChangelist)
+		{
 			const int32 Marker = BuildGroup.Find(TEXT("-CL-"), ESearchCase::CaseSensitive, ESearchDir::FromEnd);
 			const FString RawBranch = Marker > 0 ? BuildGroup.Left(Marker) : FString();
 			FString CLText = Marker > 0 ? BuildGroup.Mid(Marker + 4) : FString();
@@ -70,14 +75,60 @@ namespace UE::ShaderAudit
 			{
 				bValidCL &= Character >= TEXT('0') && Character <= TEXT('9');
 			}
-			if (!bValidCL || FCString::Atoi(*CLText) != ExpectedChangelist || !RawBranch.StartsWith(TEXT("++"))
-				|| RawBranch.Contains(TEXT("/")) || RawBranch.Contains(TEXT("\\"))
-				|| NormalizeZenBranchName(RawBranch) != NormalizeZenBranchName(ZenBranch))
+			if (!bValidCL || !RawBranch.StartsWith(TEXT("++")) || RawBranch.Contains(TEXT("/")) || RawBranch.Contains(TEXT("\\")))
 			{
 				return false;
 			}
 			OutRawBranch = RawBranch;
+			OutChangelist = FCString::Atoi(*CLText);
 			return true;
+		}
+
+		/**
+		 * Read the branch from a record's buildgroup metadata, e.g. ++Project+Release-1.0 from ++Project+Release-1.0-CL-12345.
+		 * Zen stream names lose this spelling, and SHK file names and the local cache use it. Parses metadata only; no file access.
+		 * Fails unless the CL matches and the branch normalizes to ZenBranch.
+		 */
+		bool TryGetBuildGroupBranch(const UE::Zen::Build::FBuildServiceInstance::FBuildRecord& Record, int32 ExpectedChangelist, const FString& ZenBranch, FString& OutRawBranch)
+		{
+			FString RawBranch;
+			int32 Changelist = 0;
+			if (!ParseBuildGroup(GetBuildGroup(Record), RawBranch, Changelist) || Changelist != ExpectedChangelist
+				|| NormalizeZenBranchName(RawBranch) != NormalizeZenBranchName(ZenBranch))
+			{
+				return false;
+			}
+			OutRawBranch = MoveTemp(RawBranch);
+			return true;
+		}
+
+		/**
+		 * Cook platform of a record whose buildgroup branch is BuildGroupBranch at Changelist, with a name safe for a cache folder.
+		 * ZenBranch is the stream the record was listed from.
+		 */
+		bool TryGetArtifactTarget(const FString& Namespace, const UE::Zen::Build::FBuildServiceInstance::FBuildRecord& Record,
+			int32 Changelist, const FString& ZenBranch, const FString& BuildGroupBranch, FString& OutTarget)
+		{
+			FString RawBranch;
+			FString Target = Record.GetCookPlatform();
+			if (!TryGetBuildGroupBranch(Record, Changelist, ZenBranch, RawBranch) || RawBranch != BuildGroupBranch
+				|| Target.IsEmpty() || Target.Contains(TEXT("/")) || Target.Contains(TEXT("\\")) || Namespace.IsEmpty() || Record.BucketId.IsEmpty())
+			{
+				return false;
+			}
+			OutTarget = MoveTemp(Target);
+			return true;
+		}
+
+		FCbObject MakeCommitQuery(int32 Changelist)
+		{
+			FCbWriter QueryWriter;
+			QueryWriter.BeginObject();
+			QueryWriter.BeginObject("commit");
+			QueryWriter.AddInteger("$eq", Changelist);
+			QueryWriter.EndObject();
+			QueryWriter.EndObject();
+			return QueryWriter.Save().AsObject();
 		}
 
 		/** Cook platform up to the first '_', as used by the local cache folders: Android_ASTCClient -> Android. */
@@ -411,6 +462,26 @@ namespace UE::ShaderAudit
 			{
 				IFileManager::Get().DeleteDirectory(*Dir, /*RequireExists=*/ false, /*Tree=*/ true);
 			}
+		}
+
+		/**
+		 * Move a finished transfer's file into the cache through a temporary file, so DestPath only ever holds a complete file.
+		 * A cross-volume move copies the file. Any thread.
+		 */
+		bool PublishStagedFile(const FString& StagedPath, const FString& DestPath, uint64 RawSize)
+		{
+			IFileManager& FileManager = IFileManager::Get();
+			const FString TempPath = DestPath + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".sav-download");
+			bool bPublished = FileManager.MakeDirectory(*FPaths::GetPath(DestPath), true)
+				&& FileManager.Move(*TempPath, *StagedPath, false, true, false, true);
+			if (!bPublished)
+			{
+				bPublished = FileManager.Copy(*TempPath, *StagedPath, true, true) == COPY_OK;
+			}
+			bPublished = bPublished && FileManager.FileSize(*TempPath) == static_cast<int64>(RawSize)
+				&& FileManager.Move(*DestPath, *TempPath, true, true, false, true);
+			FileManager.Delete(*TempPath, false, true, true);
+			return bPublished;
 		}
 	}
 
@@ -909,10 +980,8 @@ namespace UE::ShaderAudit
 	bool FShaderAuditZenBackend::TryMakeArtifactQuery(const FString& Namespace, const UE::Zen::Build::FBuildServiceInstance::FBuildRecord& Record,
 		const FDateTime& FallbackCreatedAt, int32 Changelist, const FString& BuildGroupBranch, FArtifactQuery& OutQuery) const
 	{
-		FString RawBranch;
-		const FString Target = Record.GetCookPlatform();
-		if (!ZenBackendPrivate::TryGetBuildGroupBranch(Record, Changelist, QueriedStream, RawBranch) || RawBranch != BuildGroupBranch
-			|| Target.IsEmpty() || Target.Contains(TEXT("/")) || Target.Contains(TEXT("\\")) || Namespace.IsEmpty() || Record.BucketId.IsEmpty())
+		FString Target;
+		if (!ZenBackendPrivate::TryGetArtifactTarget(Namespace, Record, Changelist, QueriedStream, BuildGroupBranch, Target))
 		{
 			return false;
 		}
@@ -1064,14 +1133,8 @@ namespace UE::ShaderAudit
 			const FString Namespace = Platform.Candidates[0].Namespace;
 			const FString TargetType = ZenBackendPrivate::GetTargetType(Platform.Candidates[0].Target);
 			const FString Bucket = FString::Printf(TEXT("%s.packaged-build.%s.%s"), *BucketInfo.Project, *BucketInfo.Stream, *BucketInfo.Platform);
-			FCbWriter QueryWriter;
-			QueryWriter.BeginObject();
-			QueryWriter.BeginObject("commit");
-			QueryWriter.AddInteger("$eq", State->Changelist);
-			QueryWriter.EndObject();
-			QueryWriter.EndObject();
 			++ZenBackendPrivate::GListRequestsInFlight;
-			Service->ListBuilds(Namespace, Bucket, QueryWriter.Save().AsObject(),
+			Service->ListBuilds(Namespace, Bucket, ZenBackendPrivate::MakeCommitQuery(State->Changelist),
 				[WeakThis, State, PlatformIndex, Namespace, TargetType](TIoStatusOr<FBuildServiceInstance::FListBuildsResult>&& Result)
 				{
 					TArray<FBuildServiceInstance::FBuildRecord> Records = Result.IsOk() ? Result.ConsumeValueOrDie().BuildRecords : TArray<FBuildServiceInstance::FBuildRecord>();
@@ -1712,18 +1775,7 @@ namespace UE::ShaderAudit
 			ActiveLoad->Publish = Async(EAsyncExecution::ThreadPool,
 				[StagedPath = FString(ActiveLoad->Transfer->GetStagedFilePath()), DestPath = File.DestPath, RawSize = File.Source.File.RawSize]()
 				{
-					IFileManager& FileManager = IFileManager::Get();
-					const FString TempPath = DestPath + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".sav-download");
-					bool bPublished = FileManager.MakeDirectory(*FPaths::GetPath(DestPath), true)
-						&& FileManager.Move(*TempPath, *StagedPath, false, true, false, true);
-					if (!bPublished)
-					{
-						bPublished = FileManager.Copy(*TempPath, *StagedPath, true, true) == COPY_OK;
-					}
-					bPublished = bPublished && FileManager.FileSize(*TempPath) == static_cast<int64>(RawSize)
-						&& FileManager.Move(*DestPath, *TempPath, true, true, false, true);
-					FileManager.Delete(*TempPath, false, true, true);
-					return bPublished;
+					return ZenBackendPrivate::PublishStagedFile(StagedPath, DestPath, RawSize);
 				});
 			return ELoadStatus::Running;
 		}
@@ -1894,6 +1946,391 @@ namespace UE::ShaderAudit
 		default:
 			return FString();
 		}
+	}
+
+	// ------------------------------------------------------------------------
+	// Headless download
+	// ------------------------------------------------------------------------
+
+	namespace ZenBackendPrivate
+	{
+		struct FZenDownloadBuild
+		{
+			FString Namespace;
+			FString Bucket;
+			FCbObjectId BuildId;
+			FString Target;
+		};
+
+		struct FZenDownloadFile
+		{
+			UE::Zen::Build::FBuildServiceInstance::FBuildFile File;
+			FString DestPath;
+		};
+
+		/** One DownloadZenBuild run. Game thread only, except bCanceled, which the worker parsing a manifest reads. */
+		struct FZenDownloadState
+		{
+			TUniqueFunction<void(bool bSucceeded, TArray<TArray<FString>>&& SHKPathsPerFormat, FString&& Error)> OnDone;
+			TSharedPtr<UE::Zen::Build::FBuildServiceInstance> Service;
+			FString BuildGroup;
+			FString RawBranch;
+			FString TargetType;
+			FString DestDir;
+			int32 Changelist = 0;
+			/** Namespace and bucket of the build lists to query: the staged builds, then the packaged builds if no staged build matches or lists SHKs. */
+			TArray<TPair<FString, FString>> Buckets;
+			int32 NextBucket = 0;
+			bool bPackagedListed = false;
+			/** Builds of TargetType, tried in order until one lists SHKs. */
+			TArray<FZenDownloadBuild> Candidates;
+			int32 NextCandidate = 0;
+			/** Every cook platform listed for the CL, reported when none matches TargetType. */
+			TSet<FString> CookPlatforms;
+			FZenDownloadBuild Build;
+			/** SHKs first, then bytecode and asset info. Files already cached are left out. */
+			TArray<FZenDownloadFile> Files;
+			int32 NextFile = 0;
+			TUniquePtr<FShaderAuditZenTransfer> Transfer;
+			TArray<TArray<FString>> SHKPathsPerFormat;
+			FString Error;
+			/** A list request not answered by then fails the run; 0 while none runs. */
+			double StepDeadlineSeconds = 0.0;
+			std::atomic<bool> bCanceled{ false };
+			bool bDownloading = false;
+			/** Set once the result is known. Later callbacks are dropped, and the ticker reports the result. */
+			bool bFinished = false;
+			bool bSucceeded = false;
+		};
+
+		constexpr double ZenDownloadStepTimeoutSeconds = 60.0;
+
+		void FailZenDownload(FZenDownloadState& State, FString&& Error)
+		{
+			if (State.bFinished)
+			{
+				return;
+			}
+			State.bFinished = true;
+			State.Error = MoveTemp(Error);
+			State.SHKPathsPerFormat.Reset();
+			State.bCanceled.store(true, std::memory_order_relaxed);
+			if (State.Transfer.IsValid())
+			{
+				// A canceled transfer keeps its staging folder, because zen.exe may still write to it. Releasing the transfer here
+				// keeps its destructor off the worker thread that may drop the last reference to the state.
+				State.Transfer->Cancel();
+				State.Transfer.Reset();
+			}
+		}
+
+		void StartZenDownloads(FZenDownloadState& State, const FZenDownloadBuild& Build, TMap<FString, FZenManifestFormat>&& Formats)
+		{
+			using FBuildFile = UE::Zen::Build::FBuildServiceInstance::FBuildFile;
+
+			State.Build = Build;
+			Formats.KeySort(TLess<FString>());
+			IFileManager& FileManager = IFileManager::Get();
+			int32 NumCached = 0;
+			auto GetDestPath = [&State](const FBuildFile& File, const TCHAR* SubDir)
+			{
+				return FPaths::Combine(State.DestDir, SubDir, FPaths::GetCleanFilename(File.Name));
+			};
+			auto QueueFiles = [&State, &FileManager, &NumCached, &GetDestPath](const TArray<FBuildFile>& Files, const TCHAR* SubDir)
+			{
+				for (const FBuildFile& File : Files)
+				{
+					FString DestPath = GetDestPath(File, SubDir);
+					const int64 ExistingSize = FileManager.FileSize(*DestPath);
+					if (ExistingSize >= 0 && static_cast<uint64>(ExistingSize) == File.RawSize)
+					{
+						++NumCached;
+					}
+					else
+					{
+						State.Files.Add({ File, MoveTemp(DestPath) });
+					}
+				}
+			};
+			for (const TPair<FString, FZenManifestFormat>& Pair : Formats)
+			{
+				TArray<FString>& SHKPaths = State.SHKPathsPerFormat.AddDefaulted_GetRef();
+				for (const FBuildFile& File : Pair.Value.SHKFiles)
+				{
+					SHKPaths.Add(GetDestPath(File, TEXT("PipelineCaches")));
+				}
+				QueueFiles(Pair.Value.SHKFiles, TEXT("PipelineCaches"));
+			}
+			for (const TPair<FString, FZenManifestFormat>& Pair : Formats)
+			{
+				QueueFiles(Pair.Value.BytecodeFiles, TEXT("ShaderLibrarySource"));
+			}
+			UE_LOGF(LogShaderAudit, Display, "Zen: build %ls in %ls lists %d format(s) of %ls: %d file(s) to download, %d already cached.",
+				*WriteToString<24>(Build.BuildId), *Build.Bucket, Formats.Num(), *Build.Target, State.Files.Num(), NumCached);
+			State.bDownloading = true;
+		}
+
+		/** Polls the active transfer and publishes its file, or starts the next transfer. */
+		void AdvanceZenDownload(FZenDownloadState& State)
+		{
+			if (State.Transfer.IsValid())
+			{
+				const EShaderAuditZenTransferStatus Status = State.Transfer->UpdateStatus();
+				if (Status == EShaderAuditZenTransferStatus::Queued || Status == EShaderAuditZenTransferStatus::Active)
+				{
+					return;
+				}
+				const FZenDownloadFile& File = State.Files[State.NextFile];
+				if (Status != EShaderAuditZenTransferStatus::Succeeded)
+				{
+					const FString& TransferError = State.Transfer->GetError();
+					FailZenDownload(State, FString::Printf(TEXT("Zen: downloading %s failed: %s"), *File.File.Name,
+						TransferError.IsEmpty() ? TEXT("the transfer was canceled.") : *TransferError));
+					return;
+				}
+				if (!PublishStagedFile(State.Transfer->GetStagedFilePath(), File.DestPath, File.File.RawSize))
+				{
+					FailZenDownload(State, FString::Printf(TEXT("Zen: failed to publish cached file '%s'."), *File.DestPath));
+					return;
+				}
+				State.Transfer.Reset();
+				++State.NextFile;
+			}
+			if (State.NextFile >= State.Files.Num())
+			{
+				State.bFinished = true;
+				State.bSucceeded = true;
+				return;
+			}
+
+			const FZenDownloadFile& File = State.Files[State.NextFile];
+			UE_LOGF(LogShaderAudit, Display, "Zen: downloading %ls (%llu bytes, file %d/%d)",
+				*FPaths::GetCleanFilename(File.File.Name), File.File.RawSize, State.NextFile + 1, State.Files.Num());
+			FShaderAuditZenTransferRequest Request;
+			Request.BuildId = State.Build.BuildId;
+			Request.Namespace = State.Build.Namespace;
+			Request.Bucket = State.Build.Bucket;
+			Request.RelativeFilePath = File.File.Name;
+			Request.ExpectedRawSize = File.File.RawSize;
+			Request.StagingRoot = GetStagingRoot();
+			FString StartError;
+			State.Transfer = FShaderAuditZenTransfer::Start(*State.Service, Request, StartError);
+			if (!State.Transfer.IsValid())
+			{
+				FailZenDownload(State, FString::Printf(TEXT("Zen: cannot download %s: %s"), *File.File.Name, *StartError));
+			}
+		}
+
+		void ListNextZenBuilds(const TSharedRef<FZenDownloadState>& State);
+
+		/** Replaces the staged buckets with the packaged-build buckets of the same project, stream and platform, and lists those. */
+		void ListPackagedZenBuilds(const TSharedRef<FZenDownloadState>& State)
+		{
+			State->bPackagedListed = true;
+			const TArray<TPair<FString, FString>> StagedBuckets = MoveTemp(State->Buckets);
+			State->Buckets.Reset();
+			State->NextBucket = 0;
+			for (const TPair<FString, FString>& Bucket : StagedBuckets)
+			{
+				UE::Zen::Build::FBuildListRetriever::FBucketInfo BucketInfo;
+				if (UE::Zen::Build::FBuildListRetriever::GetBucketInfo(Bucket.Value, BucketInfo))
+				{
+					State->Buckets.AddUnique(TPair<FString, FString>(Bucket.Key,
+						FString::Printf(TEXT("%s.packaged-build.%s.%s"), *BucketInfo.Project, *BucketInfo.Stream, *BucketInfo.Platform)));
+				}
+			}
+			ListNextZenBuilds(State);
+		}
+
+		/** Lists the manifest of the next candidate, lists the packaged builds once the staged ones are exhausted, or fails. */
+		void ListNextZenBuildContents(const TSharedRef<FZenDownloadState>& State)
+		{
+			using FBuildServiceInstance = UE::Zen::Build::FBuildServiceInstance;
+
+			if (State->NextCandidate < State->Candidates.Num())
+			{
+				const FZenDownloadBuild Candidate = State->Candidates[State->NextCandidate++];
+				State->StepDeadlineSeconds = FPlatformTime::Seconds() + ZenDownloadStepTimeoutSeconds;
+				State->Service->ListBuildContents(Candidate.Namespace, Candidate.Bucket, WriteToString<24>(Candidate.BuildId),
+					[State, Candidate](TIoStatusOr<FBuildServiceInstance::FListBuildContentsResult>&& Contents)
+					{
+						TMap<FString, FZenManifestFormat> Formats;
+						if (Contents.IsOk())
+						{
+							BuildZenManifestFormats(Contents.ValueOrDie(), Candidate.Target, State->bCanceled, Formats);
+						}
+						Async(EAsyncExecution::TaskGraphMainThread, [State, Candidate, Formats = MoveTemp(Formats)]() mutable
+						{
+							if (State->bFinished)
+							{
+								return;
+							}
+							State->StepDeadlineSeconds = 0.0;
+							if (Formats.IsEmpty())
+							{
+								ListNextZenBuildContents(State);
+								return;
+							}
+							StartZenDownloads(*State, Candidate, MoveTemp(Formats));
+						});
+					});
+				return;
+			}
+			if (!State->bPackagedListed)
+			{
+				ListPackagedZenBuilds(State);
+				return;
+			}
+			FailZenDownload(*State, FString::Printf(TEXT("Zen: no %s build of %s lists SHKs."), *State->TargetType, *State->BuildGroup));
+		}
+
+		/** Lists the builds of the CL in the next bucket, then the manifests of the builds that match. */
+		void ListNextZenBuilds(const TSharedRef<FZenDownloadState>& State)
+		{
+			using FBuildServiceInstance = UE::Zen::Build::FBuildServiceInstance;
+
+			if (State->NextBucket >= State->Buckets.Num())
+			{
+				if (State->Candidates.IsEmpty() && !State->bPackagedListed)
+				{
+					ListPackagedZenBuilds(State);
+					return;
+				}
+				if (State->Candidates.IsEmpty())
+				{
+					TArray<FString> CookPlatforms = State->CookPlatforms.Array();
+					CookPlatforms.Sort();
+					FailZenDownload(*State, FString::Printf(TEXT("Zen: no %s build of %s. Cook platforms found for CL %d: %s."), *State->TargetType,
+						*State->BuildGroup, State->Changelist, CookPlatforms.IsEmpty() ? TEXT("none") : *FString::Join(CookPlatforms, TEXT(", "))));
+					return;
+				}
+				ListNextZenBuildContents(State);
+				return;
+			}
+			const TPair<FString, FString> Bucket = State->Buckets[State->NextBucket++];
+			State->StepDeadlineSeconds = FPlatformTime::Seconds() + ZenDownloadStepTimeoutSeconds;
+			State->Service->ListBuilds(Bucket.Key, Bucket.Value, MakeCommitQuery(State->Changelist),
+				[State, Bucket](TIoStatusOr<FBuildServiceInstance::FListBuildsResult>&& Result)
+				{
+					const FString ListError = Result.IsOk() ? FString() : Result.Status().ToString();
+					TArray<FBuildServiceInstance::FBuildRecord> Records = Result.IsOk() ? Result.ConsumeValueOrDie().BuildRecords : TArray<FBuildServiceInstance::FBuildRecord>();
+					Async(EAsyncExecution::TaskGraphMainThread, [State, Bucket, ListError, Records = MoveTemp(Records)]()
+					{
+						if (State->bFinished)
+						{
+							return;
+						}
+						State->StepDeadlineSeconds = 0.0;
+						UE_CLOGF(!ListError.IsEmpty(), LogShaderAudit, Warning, "Zen: listing the builds in %ls failed: %ls", *Bucket.Value, *ListError);
+						for (const FBuildServiceInstance::FBuildRecord& Record : Records)
+						{
+							const FString CookPlatform = Record.GetCookPlatform();
+							if (!CookPlatform.IsEmpty())
+							{
+								State->CookPlatforms.Add(CookPlatform);
+							}
+							// Exact match, so preflight builds of the same CL, e.g. ++Project+Branch-CL-12345-PF-1, are left out.
+							FString Target;
+							if (GetBuildGroup(Record).Equals(State->BuildGroup, ESearchCase::CaseSensitive)
+								&& TryGetArtifactTarget(Bucket.Key, Record, State->Changelist, State->RawBranch, State->RawBranch, Target)
+								&& GetTargetType(Target).Equals(State->TargetType, ESearchCase::IgnoreCase))
+							{
+								State->Candidates.Add({ Bucket.Key, Record.BucketId, Record.BuildId, MoveTemp(Target) });
+							}
+						}
+						ListNextZenBuilds(State);
+					});
+				});
+		}
+
+		void OnZenDownloadCatalogReady(const TSharedRef<FZenDownloadState>& State, bool bConnected)
+		{
+			if (State->bFinished)
+			{
+				return;
+			}
+			if (!bConnected)
+			{
+				FailZenDownload(*State, TEXT("Zen: connection or catalog refresh failed."));
+				return;
+			}
+			const FString Project = GetCurrentProjectName();
+			const FString Branch = NormalizeZenBranchName(State->RawBranch);
+			for (const TPair<FString, FString>& NamespaceAndBucket : State->Service->GetNamespacesAndBuckets())
+			{
+				UE::Zen::Build::FBuildListRetriever::FBucketInfo BucketInfo;
+				if (UE::Zen::Build::FBuildListRetriever::GetBucketInfo(NamespaceAndBucket.Value, BucketInfo)
+					&& BucketInfo.BuildType == TEXT("staged-build")
+					&& BucketInfo.Project.Equals(Project, ESearchCase::IgnoreCase)
+					&& NormalizeZenBranchName(BucketInfo.Stream) == Branch)
+				{
+					State->Buckets.Add(NamespaceAndBucket);
+				}
+			}
+			if (State->Buckets.IsEmpty())
+			{
+				FailZenDownload(*State, FString::Printf(TEXT("Zen: the catalog has no staged builds of %s in %s."), *Project, *State->RawBranch));
+				return;
+			}
+			ListNextZenBuilds(State);
+		}
+
+		bool TickZenDownload(const TSharedRef<FZenDownloadState>& State)
+		{
+			if (!State->bFinished && State->StepDeadlineSeconds > 0.0 && FPlatformTime::Seconds() > State->StepDeadlineSeconds)
+			{
+				FailZenDownload(*State, TEXT("Zen: a build list request timed out."));
+			}
+			if (!State->bFinished && State->bDownloading)
+			{
+				AdvanceZenDownload(*State);
+			}
+			if (!State->bFinished)
+			{
+				return true;
+			}
+			TUniqueFunction<void(bool, TArray<TArray<FString>>&&, FString&&)> OnDone = MoveTemp(State->OnDone);
+			OnDone(State->bSucceeded, MoveTemp(State->SHKPathsPerFormat), MoveTemp(State->Error));
+			return false;
+		}
+	}
+
+	void DownloadZenBuild(
+		const FString& BuildGroup,
+		const FString& TargetType,
+		TUniqueFunction<void(bool bSucceeded, TArray<TArray<FString>>&& SHKPathsPerFormat, FString&& Error)>&& OnDone)
+	{
+		check(IsInGameThread());
+		const TSharedRef<ZenBackendPrivate::FZenDownloadState> State = MakeShared<ZenBackendPrivate::FZenDownloadState>();
+		State->OnDone = MoveTemp(OnDone);
+		State->Service = ZenBackendPrivate::GetZenBuildListRetriever()->GetServiceInstance();
+		State->BuildGroup = BuildGroup;
+		State->TargetType = TargetType;
+		const bool bValidBuildGroup = ZenBackendPrivate::ParseBuildGroup(BuildGroup, State->RawBranch, State->Changelist)
+			&& BuildGroup.Equals(FString::Printf(TEXT("%s-CL-%d"), *State->RawBranch, State->Changelist), ESearchCase::CaseSensitive);
+		const FString CacheSubDir = FPaths::Combine(FString::Printf(TEXT("%s-CL-%d"), *State->RawBranch, State->Changelist), TargetType, TEXT("Metadata"));
+		if (!bValidBuildGroup)
+		{
+			ZenBackendPrivate::FailZenDownload(*State, FString::Printf(TEXT("Zen: '%s' is not a build group such as ++Project+Branch-CL-12345."), *BuildGroup));
+		}
+		else if (TargetType.IsEmpty() || CacheSubDir.IsEmpty() || !FPaths::IsRelative(CacheSubDir) || CacheSubDir.Contains(TEXT(".."))
+			|| CacheSubDir.Contains(TEXT("\\")))
+		{
+			ZenBackendPrivate::FailZenDownload(*State, TEXT("Zen: cannot resolve the cache folder for this build."));
+		}
+		else
+		{
+			State->DestDir = FPaths::Combine(FNasSHKScanner::GetDefaultCacheDir(), CacheSubDir);
+			UE_LOGF(LogShaderAudit, Display, "Zen: caching %ls %ls in %ls", *BuildGroup, *TargetType, *FPaths::ConvertRelativePathToFull(State->DestDir));
+			ZenBackendPrivate::RequestZenCatalog([State](bool bConnected)
+			{
+				ZenBackendPrivate::OnZenDownloadCatalogReady(State, bConnected);
+			}, 0.0);
+		}
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([State](float /*DeltaTime*/)
+		{
+			return ZenBackendPrivate::TickZenDownload(State);
+		}), 0.1f);
 	}
 }
 
