@@ -41,6 +41,7 @@
 #include "Customizations/CompositeDepthMeshComponentCustomization.h"
 #include "Customizations/CompositePassColorKeyerCustomization.h"
 #include "Customizations/CompositePassMaskingCustomization.h"
+#include "Customizations/CompositePassResampleCustomization.h"
 #include "Customizations/CompositeSkySphereActorCustomization.h"
 #include "Layers/CompositeLayerMainRender.h"
 #include "Layers/CompositeLayerPlate.h"
@@ -52,6 +53,7 @@
 #include "Passes/CompositePassColorGrading.h"
 #include "Passes/CompositePassColorKeyer.h"
 #include "Passes/CompositePassMasking.h"
+#include "Passes/CompositePassResample.h"
 #include "UI/SCompositeEditorPanel.h"
 
 #define LOCTEXT_NAMESPACE "CompositeEditorModule"
@@ -308,6 +310,11 @@ void FCompositeEditorModule::RegisterCustomizations()
 	);
 
 	PropertyModule.RegisterCustomClassLayout(
+		UCompositePassResample::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositePassResampleCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
 		ACompositeSkySphereActor::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeSkySphereActorCustomization::MakeInstance)
 	);
@@ -332,6 +339,7 @@ void FCompositeEditorModule::UnregisterCustomizations()
 			PropertyModule->UnregisterCustomClassLayout(UCompositePassColorKeyer::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositePassMasking::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositePassUltimatteMasking::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositePassResample::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(ACompositeSkySphereActor::StaticClass()->GetFName());
 		}
 	}

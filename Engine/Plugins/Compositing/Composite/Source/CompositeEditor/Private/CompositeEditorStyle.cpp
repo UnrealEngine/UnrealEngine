@@ -53,6 +53,7 @@ FCompositeEditorStyle::FCompositeEditorStyle()
 	Set("ClassIcon.CompositePassMaterial", new CORE_IMAGE_BRUSH_SVG("Starship/AssetIcons/Material_16", Icon16x16));
 	Set("ClassIcon.CompositePassBlur", new IMAGE_BRUSH_SVG("Editor/Icons/BlurPass_16", Icon16x16));
 	Set("ClassIcon.CompositePassSharpen", new IMAGE_BRUSH_SVG("Editor/Icons/SharpenPass_16", Icon16x16));
+	Set("ClassIcon.CompositePassResample", new IMAGE_BRUSH_SVG("Editor/Icons/ResamplePass_16", Icon16x16));
 	Set("ClassIcon.CompositePassMasking", new IMAGE_BRUSH_SVG("Editor/Icons/MaskingPass_16", Icon16x16));
 	Set("ClassIcon.CompositePassUltimatteMasking", new IMAGE_BRUSH_SVG("Editor/Icons/MaskingPass_16", Icon16x16));
 	Set("ClassIcon.CompositePassLumaKeyer", new IMAGE_BRUSH_SVG("Editor/Icons/Chromakey", Icon16x16));
