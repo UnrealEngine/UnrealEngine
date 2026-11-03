@@ -1792,14 +1792,6 @@ namespace
 		if (bZero)
 		{
 			wgpuCommandEncoderClearBuffer(S.Encoder, Buffer->Buffer, Start, End - Start);
-			// ue59 web-6: and the expanded twin a typed view of a sub-32-bit format writes and reads (WebGPUTypedBuffers.cpp)
-			WGPUBuffer Twin = nullptr; uint64 TwinOffset = 0, TwinSize = 0;
-			if (Info.BufferType == FRHIViewDesc::EBufferType::Typed && Info.Format != PF_Unknown
-				&& GPixelFormats[Info.Format].BlockBytes != 4 * GPixelFormats[Info.Format].NumComponents
-				&& WebGPUExpandedTypedView(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes, Twin, TwinOffset, TwinSize))
-			{
-				wgpuCommandEncoderClearBuffer(S.Encoder, Twin, TwinOffset, Align(TwinSize, 4));
-			}
 			return;
 		}
 		WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
@@ -1818,7 +1810,34 @@ namespace
 		wgpuBufferRelease(Source);   // the encoder keeps it until the copy ran
 	}
 
-	/** The pattern of a clear value for the view's format: one word per 32-bit component; 16- and 8-bit formats unsupported */
+	/**
+	 * A buffer UAV of a 16- or 8-bit typed format: its elements do not fill whole words of the clear pattern, so the clear
+	 * writes the view's elements of the buffer's expanded twin and packs the words they cover (WebGPUTypedBuffers.cpp)
+	 */
+	void ClearNarrowBufferUAV(FRHIUnorderedAccessView* UAV, const uint32 (&Values)[4], bool bFloat)
+	{
+		FWebGPUBuffer* Buffer = static_cast<FWebGPUBuffer*>(UAV->GetBuffer());
+		const FRHIViewDesc::FBufferUAV::FViewInfo Info = UAV->GetDesc().Buffer.UAV.GetViewInfo(Buffer);
+		if (!Buffer->Buffer)
+		{
+			return;
+		}
+		EndPassIfOpen();
+		EnsureEncoder();
+		if (!WebGPUClearTypedTwin(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes, Values, bFloat, Exec().Encoder))
+		{
+			static TSet<FName> Warned;
+			const FName Name = Buffer->GetName();
+			if (!Warned.Contains(Name))
+			{
+				Warned.Add(Name);
+				UE_LOGF(LogWebGPU, Warning, "RHIClearUAV on a buffer view of %ls (%ls): the buffer has no expanded copy (larger than a storage binding): left as it was",
+					GPixelFormats[Info.Format].Name, *Name.ToString());
+			}
+		}
+	}
+
+	/** The pattern of a clear value for the view's format: one word per 32-bit component; 0 for 16- and 8-bit formats */
 	int32 ClearPattern(FRHIUnorderedAccessView* UAV, const uint32 (&Values)[4], uint32 (&Out)[4])
 	{
 		const FRHIViewDesc::FBufferUAV::FViewInfo Info = UAV->GetDesc().Buffer.UAV.GetViewInfo(static_cast<FRHIBuffer*>(UAV->GetBuffer()));
@@ -2008,13 +2027,13 @@ namespace
 		const int32 Words = ClearPattern(UAVRHI, Values, Pattern);
 		if (Words == 0)
 		{
-			static TSet<FName> Warned;
-			const FName Name = UAVRHI->GetBuffer()->GetName();
-			if (!Warned.Contains(Name))
+			const bool bFloat = FCString::Strcmp(Kind, TEXT("Float")) == 0;
+			GWebGPUExecutor.Enqueue([UAV = TRefCountPtr<FRHIUnorderedAccessView>(UAVRHI), P0 = Values[0], P1 = Values[1], P2 = Values[2], P3 = Values[3], bFloat]() mutable
 			{
-				Warned.Add(Name);
-				UE_LOGF(LogWebGPU, Warning, "RHIClearUAV%ls on a buffer view of a 16- or 8-bit format (%ls) is not implemented: left as it was", Kind, *Name.ToString());
-			}
+				const uint32 P[4] = { P0, P1, P2, P3 };
+				ClearNarrowBufferUAV(UAV, P, bFloat);
+				DeferRelease(UAV);
+			});
 			return;
 		}
 		GWebGPUExecutor.Enqueue([UAV = TRefCountPtr<FRHIUnorderedAccessView>(UAVRHI), P0 = Pattern[0], P1 = Pattern[1], P2 = Pattern[2], P3 = Pattern[3], Words]() mutable

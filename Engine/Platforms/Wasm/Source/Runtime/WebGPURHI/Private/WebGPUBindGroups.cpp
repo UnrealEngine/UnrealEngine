@@ -1209,7 +1209,7 @@ namespace UE::WebGPU
 							if (WebGPUExpandedTypedView(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes, Twin, TwinOffset, TwinSize))
 							{
 								Entry.buffer = Twin; Entry.offset = TwinOffset; Entry.size = TwinSize;
-								WebGPUNoteTwinWrite(Buffer, Info.Format);   // rc3: packed back after the dispatch
+								WebGPUNoteTwinWrite(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes);   // rc3: the view's elements packed back after the dispatch
 							}
 						}
 					}
