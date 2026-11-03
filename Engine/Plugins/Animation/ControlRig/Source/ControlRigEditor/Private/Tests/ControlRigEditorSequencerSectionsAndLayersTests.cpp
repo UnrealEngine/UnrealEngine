@@ -179,7 +179,7 @@ bool FControlRigEditorSequencerSectionChannelsTest::RunTest(const FString& Param
 
 	FBoundSkeletalCube Cube(Fixture, FTransform(FVector(20.0, 0.0, 0.0)));
 	UMovieScene3DTransformSection* TransformSection = Cube.IsValid() ? AddTransformSection(Fixture, Cube.Binding.BindingID) : nullptr;
-	if (TestNotNull(TEXT("A bound actor has a Transform section"), TransformSection))
+	if (TestNotNull(TEXT("A bound actor has a Transform section"), TransformSection) && TransformSection)
 	{
 		Errors = CaptureScriptErrors([TransformSection]()
 		{

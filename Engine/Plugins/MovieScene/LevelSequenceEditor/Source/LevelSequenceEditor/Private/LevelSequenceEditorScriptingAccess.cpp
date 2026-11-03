@@ -26,7 +26,7 @@ namespace UE::LevelSequenceEditor::Private
 	UMovieScene* FindScriptableMovieScene(UMovieSceneSequence* Sequence, bool bRequireWritable, const TCHAR* SequenceDescription, FString& OutError)
 	{
 		UMovieScene* MovieScene = IsValid(Sequence) ? Sequence->GetMovieScene() : nullptr;
-		if (!IsValid(MovieScene))
+		if (!Sequence || !MovieScene || !IsValid(MovieScene))
 		{
 			OutError = FString::Printf(TEXT("A valid %s is required"), SequenceDescription);
 			return nullptr;
