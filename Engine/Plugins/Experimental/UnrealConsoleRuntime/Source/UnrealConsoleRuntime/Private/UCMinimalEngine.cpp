@@ -14,6 +14,7 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
@@ -199,8 +200,30 @@ void UUnrealConsoleMinimalEngine::InitializeObjectReferencesForRendering()
 		}
 	}
 
+	// UE59: the asset manager's initial loading has the game features subsystem load the built-in game feature plugins,
+	// those enabled at startup. This host never configures them (ConfigureEnabledPlugins), so asking for that set ensures
+	// and finds none. Skip the load without asking, then put both settings back. Both writes keep the priority that last
+	// set each one: a fixed lower priority would be ignored after a console or command-line set.
+	IConsoleManager& ConsoleManager = IConsoleManager::Get();
+	IConsoleVariable* SkipBuiltInGameFeatures = ConsoleManager.FindConsoleVariable(TEXT("GameFeaturePlugin.SkipBuiltInGameFeatures"));
+	IConsoleVariable* TrimNonStartupPlugins = ConsoleManager.FindConsoleVariable(TEXT("GameFeaturePlugin.TrimNonStartupEnabledPlugins"));
+	const bool bGuardGameFeatures = SkipBuiltInGameFeatures && TrimNonStartupPlugins;
+	const bool bWasSkippingBuiltIn = bGuardGameFeatures && SkipBuiltInGameFeatures->GetBool();
+	const bool bWasTrimming = bGuardGameFeatures && TrimNonStartupPlugins->GetBool();
+	if (bGuardGameFeatures)
+	{
+		SkipBuiltInGameFeatures->SetWithCurrentPriority(true);
+		TrimNonStartupPlugins->SetWithCurrentPriority(false);
+	}
+
 	// UEditorEngine's override would initialize the editor subsystem collection a second time; Init already has.
 	UEngine::InitializeObjectReferences();
+
+	if (bGuardGameFeatures)
+	{
+		SkipBuiltInGameFeatures->SetWithCurrentPriority(bWasSkippingBuiltIn);
+		TrimNonStartupPlugins->SetWithCurrentPriority(bWasTrimming);
+	}
 }
 
 void UUnrealConsoleMinimalEngine::PreExit()
@@ -271,6 +294,11 @@ void UUnrealConsoleMinimalEngine::PreExit()
 
 void UUnrealConsoleMinimalEngine::Tick(float DeltaSeconds, bool bIdleMode)
 {
+}
+
+bool UUnrealConsoleMinimalEngine::ShouldDrawBrushWireframe(AActor* /*InActor*/)
+{
+	return false;
 }
 
 UEngineSubsystem* UUnrealConsoleMinimalEngine::HandleMissingEngineSubsystem(UClass* SubsystemClass) const

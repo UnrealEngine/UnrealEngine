@@ -84,6 +84,14 @@ public:
 	 */
 	virtual void Tick(float DeltaSeconds, bool bIdleMode) override;
 
+	/**
+	 * UE59: brush components ask this when they create their scene proxies. UEditorEngine asks the level editor's mode
+	 * tools outside a commandlet, and this host never starts the level editor, so rendering a level with brushes (volumes
+	 * included) from an MCP tool ensured. Answers as UEditorEngine does in a commandlet: no brush wireframes, as in a
+	 * game view.
+	 */
+	virtual bool ShouldDrawBrushWireframe(AActor* InActor) override;
+
 	//~ End UEngine Interface
 
 	/**

@@ -4,16 +4,23 @@
 #include "UnrealConsoleCompat.h"
 
 #include "AssetCompilingManager.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Components/SceneCaptureComponentCube.h"
+#include "Containers/Ticker.h"
 #include "ContentStreaming.h"
 #include "CoreGlobals.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "DistanceFieldAtlas.h"
+#include "DumpGPU.h"
 #include "DynamicRHI.h"
 #include "EngineModule.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/WorldSettings.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "RenderResource.h"
+#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -23,6 +30,7 @@
 #include "Materials/MaterialInstance.h"
 #include "MeshCardBuild.h"
 #include "Misc/App.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigUtilities.h"
 #include "Misc/DelayedAutoRegister.h"
@@ -46,6 +54,7 @@
 #include "StaticMeshResources.h"
 #include "Stats/Stats.h"
 #include "SystemSettings.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
@@ -205,7 +214,7 @@ namespace UE::UnrealConsole
 		{
 			// UEngine::Init, which the minimal engine skips: the material quality level cache, and the special materials
 			// and engine textures the renderer reads from the engine.
-			// UE59 (R3 U15): InitializeRenderingCVarsCaching already ran in UUnrealConsoleMinimalEngine::Init (FN 59902683),
+			// UE59 (R3 U15): InitializeRenderingCVarsCaching already ran in UUnrealConsoleMinimalEngine::Init,
 			// which this bring-up requires; a second call would register a second sink.
 
 			// The project's asset manager pumps messages while it scans, and that asks FApp::HasFocus, which asserts on
@@ -302,6 +311,176 @@ namespace UE::UnrealConsole
 			}
 			UE_LOGF(LogUnrealConsole, Display, "Rendering bring-up: created render resources for %d meshes loaded before it", NumMeshes);
 		}
+
+		bool IsLiveWorld(const UWorld* World)
+		{
+			return IsValid(World) && !World->IsTemplate() && World->IsInitialized() && !World->bIsTearingDown && World->Scene;
+		}
+
+		bool NeedsRenderScene(const UWorld& World)
+		{
+			return World.GetFeatureLevel() != GMaxRHIFeatureLevel || !World.Scene->GetRenderScene() || World.Scene->GetFeatureLevel() != GMaxRHIFeatureLevel;
+		}
+
+		// FRendererModule::AllocateScene gives a process that is not a client (Console, like a commandlet) a no-op scene:
+		// components register but get no scene proxies, so nothing draws. The scene RecreateScene makes starts empty,
+		// so callers recreate it while the world's components are unregistered.
+		void CreateRenderScene(UWorld& World)
+		{
+			// A world created before the RHI existed sits at the default feature level, whose global shader map does not exist.
+			if (World.GetFeatureLevel() != GMaxRHIFeatureLevel)
+			{
+				// UE59_COMPAT: 5.9's UWorld stores a feature level where UE6's stores a shader platform (UWorld::SetShaderPlatform).
+				// Not ShaderPlatformChanged: the no-op scene already reports the RHI's shader platform, so it would change nothing
+				// and RecreateScene would make a scene at a feature level the world doesn't have.
+				World.SetFeatureLevel(GMaxRHIFeatureLevel);
+			}
+			if (!World.Scene->GetRenderScene() || World.Scene->GetFeatureLevel() != GMaxRHIFeatureLevel)
+			{
+				TGuardValue<bool> ClientGuard(GIsClient, true);
+				// UE59_COMPAT: 5.9's RecreateScene takes the feature level
+				World.RecreateScene(GMaxRHIFeatureLevel, /*bBroadcastChange*/ false);
+			}
+		}
+
+		TAutoConsoleVariable<bool> CVarTickRendering(
+			TEXT("UnrealConsole.Rendering.Tick"),
+			true,
+			TEXT("Once rendering is up, Console's idle loop advances rendering as the engine tick would (UE::UnrealConsole::TickRendering)."));
+
+		TAutoConsoleVariable<bool> CVarGameViewCaptureDefaults(
+			TEXT("UnrealConsole.Rendering.GameViewCaptureDefaults"),
+			true,
+			TEXT("Scene captures created in this session in rendered worlds get what a game view has: a view state, and the project's ")
+			TEXT("global illumination and reflection methods where the capture has not set its own. Captures loaded from disk are left alone."));
+
+		// The way in for daemon clients ("cmd UnrealConsole.Rendering.Enable"), Python scripts (execute_console_command) and
+		// MCP clients (ExecConsoleCommand, or the host toolset's EnableRendering).
+		FAutoConsoleCommandWithOutputDevice EnableRenderingCommand(
+			TEXT("UnrealConsole.Rendering.Enable"),
+			TEXT("Brings rendering up in this session (UE::UnrealConsole::EnsureRendering): creates the RHI, compiles the global shaders ")
+			TEXT("and gives loaded worlds a renderer scene. Long-lived sessions (-daemon, -mcp) then render scene captures between requests."),
+			FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& Ar)
+			{
+				FString Error;
+				if (EnsureRendering(&Error))
+				{
+					Ar.Logf(TEXT("Rendering is up (%s, %s)."), GDynamicRHI->GetName(), *LexToString(GMaxRHIShaderPlatform));
+				}
+				else
+				{
+					Ar.Logf(TEXT("Rendering is not available: %s"), *Error);
+				}
+			}));
+
+		FTSTicker::FDelegateHandle RenderTickerHandle;
+		FDelegateHandle PostWorldInitializationHandle;
+
+		// A world created after bring-up gets a no-op scene like any other (AllocateScene checks GIsClient), so it is given
+		// its renderer scene here, usually before any of its components register.
+		void OnPostWorldInitialization(UWorld* World, const FWorldInitializationValues InitializationValues)
+		{
+			if (!InitializationValues.bInitializeScenes || !IsLiveWorld(World) || !NeedsRenderScene(*World))
+			{
+				return;
+			}
+			const bool bAnyComponentsRegistered = World->GetLevels().ContainsByPredicate([](const ULevel* Level)
+			{
+				return Level && Level->bAreComponentsCurrentlyRegistered;
+			});
+			if (bAnyComponentsRegistered)
+			{
+				World->ClearWorldComponents();
+			}
+			// UWorld::InitWorld initializes the persistent level's rendering resources after this returns. RecreateScene
+			// initializing them first would leave a volumetric lightmap grid manager that the level never frees, so it skips that level.
+			ULevel* PersistentLevel = World->PersistentLevel;
+			const bool bPersistentLevelVisible = PersistentLevel && PersistentLevel->bIsVisible;
+			if (PersistentLevel)
+			{
+				PersistentLevel->bIsVisible = false;
+			}
+			CreateRenderScene(*World);
+			if (PersistentLevel)
+			{
+				PersistentLevel->bIsVisible = bPersistentLevelVisible;
+			}
+			if (bAnyComponentsRegistered)
+			{
+				World->UpdateWorldComponents(/*bRerunConstructionScripts*/ false, /*bCurrentLevelOnly*/ false);
+			}
+		}
+
+		// Each world's real time after the last TickRendering. A world whose real time differs is ticked by something else.
+		TMap<TObjectKey<UWorld>, double> TickedWorldTimes;
+
+		TSet<TObjectKey<USceneCaptureComponent>> CapturesWithGameViewDefaults;
+
+		// Scene captures render without Lumen unless their settings ask for it; a game view uses the project's methods.
+		void ApplyGameViewPostProcessSettings(FPostProcessSettings& Settings)
+		{
+			static const IConsoleVariable* GlobalIlluminationMethod = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicGlobalIlluminationMethod"));
+			static const IConsoleVariable* ReflectionMethod = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ReflectionMethod"));
+			if (GlobalIlluminationMethod && !Settings.bOverride_DynamicGlobalIlluminationMethod)
+			{
+				Settings.bOverride_DynamicGlobalIlluminationMethod = true;
+				Settings.DynamicGlobalIlluminationMethod = static_cast<EDynamicGlobalIlluminationMethod::Type>(GlobalIlluminationMethod->GetInt());
+			}
+			if (ReflectionMethod && !Settings.bOverride_ReflectionMethod)
+			{
+				Settings.bOverride_ReflectionMethod = true;
+				Settings.ReflectionMethod = static_cast<EReflectionMethod::Type>(ReflectionMethod->GetInt());
+			}
+			const bool bUsesLumen = Settings.DynamicGlobalIlluminationMethod == EDynamicGlobalIlluminationMethod::Lumen || Settings.ReflectionMethod == EReflectionMethod::Lumen;
+			if (bUsesLumen && !Settings.bOverride_LumenSurfaceCacheResolution)
+			{
+				Settings.bOverride_LumenSurfaceCacheResolution = true;
+				Settings.LumenSurfaceCacheResolution = 1.0f;
+			}
+		}
+
+		// Lumen, eye adaptation and temporal history all live in the view state, which a capture only keeps if asked.
+		void ApplyGameViewDefaults(USceneCaptureComponent& Capture)
+		{
+			Capture.bAlwaysPersistRenderingState = true;
+			if (USceneCaptureComponent2D* Capture2D = Cast<USceneCaptureComponent2D>(&Capture))
+			{
+				ApplyGameViewPostProcessSettings(Capture2D->PostProcessSettings);
+			}
+			else if (USceneCaptureComponentCube* CaptureCube = Cast<USceneCaptureComponentCube>(&Capture))
+			{
+				ApplyGameViewPostProcessSettings(CaptureCube->PostProcessSettings);
+			}
+		}
+
+		// What the capture components' TickComponent does; nothing ticks components in Console.
+		void TickCapture(USceneCaptureComponent& Capture)
+		{
+			if (USceneCaptureComponent2D* Capture2D = Cast<USceneCaptureComponent2D>(&Capture))
+			{
+				const bool bTiling = Capture2D->GetEnableOrthographicTiling();
+				const int32 NumTiles = Capture2D->GetNumXTiles() * Capture2D->GetNumYTiles();
+				if (Capture2D->bCaptureEveryFrame || (bTiling && Capture2D->TileID < NumTiles))
+				{
+					Capture2D->CaptureSceneDeferred();
+				}
+				if (bTiling && Capture2D->bCaptureEveryFrame && NumTiles > 0)
+				{
+					Capture2D->TileID = (Capture2D->TileID + 1) % NumTiles;
+				}
+				else if (bTiling && Capture2D->TileID < NumTiles)
+				{
+					++Capture2D->TileID;
+				}
+			}
+			else if (USceneCaptureComponentCube* CaptureCube = Cast<USceneCaptureComponentCube>(&Capture))
+			{
+				if (CaptureCube->bCaptureEveryFrame)
+				{
+					CaptureCube->CaptureSceneDeferred();
+				}
+			}
+		}
 	}
 
 	void InstallMockDefaultMaterial()
@@ -373,11 +552,11 @@ namespace UE::UnrealConsole
 	{
 		using namespace Private;
 #if !UC_WITH_RENDERING
-		// UE59_COMPAT: bringing an RHI up on demand needs late shader registration (FN 59298940, 59712838; RenderCore,
-		// the render lane's files) - CON-11. Until then the host stays without rendering, as before FN 59712606.
+		// UE59_COMPAT: bringing an RHI up on demand needs late shader registration in RenderCore
+		// (RenderCore/Private/LateShaderRegistration.h). Without it the host stays without rendering.
 		if (OutError)
 		{
-			*OutError = TEXT("rendering on demand is not available in this engine build (UE 5.9 CON-11)");
+			*OutError = TEXT("rendering on demand is not available in this engine build (it needs late shader registration in RenderCore)");
 		}
 		return false;
 #else
@@ -432,7 +611,7 @@ namespace UE::UnrealConsole
 		TArray<UWorld*> LoadedWorlds;
 		for (TObjectIterator<UWorld> It; It; ++It)
 		{
-			if (!It->IsTemplate() && It->Scene && It->IsInitialized() && !It->bIsTearingDown)
+			if (IsLiveWorld(*It))
 			{
 				It->ClearWorldComponents();
 				LoadedWorlds.Add(*It);
@@ -487,6 +666,7 @@ namespace UE::UnrealConsole
 		CreateResourcesForLoadedContent();
 		for (UWorld* World : LoadedWorlds)
 		{
+			CreateRenderScene(*World);
 			World->UpdateWorldComponents(/*bRerunConstructionScripts*/ false, /*bCurrentLevelOnly*/ false);
 		}
 		LogStep(TEXT("render resources for loaded content"), StepStart);
@@ -497,6 +677,23 @@ namespace UE::UnrealConsole
 
 		// The engine's object references exist now, which modules started after boot held their handlers back for.
 		OnDemandModules::BroadcastDeferredPostEngineInit();
+
+		RenderTickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("UnrealConsole.Rendering"), 0.0f, [](float DeltaSeconds)
+		{
+			if (CVarTickRendering.GetValueOnGameThread())
+			{
+				TickRendering(DeltaSeconds);
+			}
+			return true;
+		});
+		PostWorldInitializationHandle = FWorldDelegates::OnPostWorldInitialization.AddStatic(&OnPostWorldInitialization);
+		AddShutdownCleanup(TEXT("Rendering tick"), []()
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(RenderTickerHandle);
+			RenderTickerHandle.Reset();
+			FWorldDelegates::OnPostWorldInitialization.Remove(PostWorldInitializationHandle);
+			PostWorldInitializationHandle.Reset();
+		});
 		return true;
 #endif // UC_WITH_RENDERING
 	}
@@ -505,10 +702,10 @@ namespace UE::UnrealConsole
 	{
 		check(IsInGameThread());
 
-		if (!Private::bRenderingAvailable || !World || !World->Scene)
+		if (!Private::bRenderingAvailable || !Private::IsLiveWorld(World))
 		{
 			const TCHAR* Reason = !Private::bRenderingAvailable ? TEXT("rendering has not been brought up")
-				: !World ? TEXT("no world") : TEXT("the world has no scene");
+				: !World ? TEXT("no world") : TEXT("the world is not initialized, is being torn down or has no scene");
 			UE_LOGF(LogUnrealConsole, Error, "Preparing a world for rendering failed: %ls.", Reason);
 			if (OutError)
 			{
@@ -518,26 +715,145 @@ namespace UE::UnrealConsole
 		}
 
 #if UC_WITH_RENDERING
-		// A world created before the RHI existed sits at the default feature level, whose global shader map does not exist.
-		if (World->GetFeatureLevel() != GMaxRHIFeatureLevel)
+		// Worlds loaded before rendering came up got their scene then. One created since still has a no-op scene.
+		if (Private::NeedsRenderScene(*World))
 		{
-			// UE 5.9 has no UWorld::SetShaderPlatform (UE6 does); ShaderPlatformChanged replaces the deprecated ChangeFeatureLevel
-			World->ShaderPlatformChanged(GMaxRHIShaderPlatform, /*bShowSlowProgressDialog*/ false);
-		}
-
-		// FRendererModule::AllocateScene gives a process that is not a client (Console, like a commandlet) a no-op scene:
-		// components register but get no scene proxies, so nothing draws.
-		if (!World->Scene->GetRenderScene() || World->Scene->GetFeatureLevel() != GMaxRHIFeatureLevel)
-		{
-			TGuardValue<bool> ClientGuard(GIsClient, true);
-			// UE59_COMPAT: 5.8's RecreateScene takes the feature level
-			World->RecreateScene(GMaxRHIFeatureLevel, /*bBroadcastChange*/ false);
+			World->ClearWorldComponents();
+			Private::CreateRenderScene(*World);
+			World->UpdateWorldComponents(/*bRerunConstructionScripts*/ false, /*bCurrentLevelOnly*/ false);
 		}
 		return World->Scene->GetRenderScene() != nullptr;
 #else
-		// UE59_COMPAT: unreachable while EnsureRendering reports rendering unavailable (CON-11); 5.8's UWorld has no
-		// SetShaderPlatform and its RecreateScene takes a feature level
+		// UE59_COMPAT: unreachable while EnsureRendering reports rendering unavailable
 		return false;
 #endif
+	}
+
+	void TickRendering(const float DeltaSeconds)
+	{
+		check(IsInGameThread());
+		using namespace Private;
+
+		// Console's prepared worlds, or the editor's when it renders as the reference.
+		TArray<UWorld*, TInlineAllocator<4>> RenderedWorlds;
+		for (TObjectIterator<UWorld> It; It; ++It)
+		{
+			if (IsLiveWorld(*It) && It->Scene->GetRenderScene())
+			{
+				RenderedWorlds.Add(*It);
+			}
+		}
+
+		// Views take their frame time from the world: auto exposure and other effects that settle over time need it to move.
+		for (UWorld* World : RenderedWorlds)
+		{
+			// As UWorld::Tick does: real time moves by the raw delta, unpaused and game time by the dilated, clamped one, game time only while unpaused.
+			double& TickedTime = TickedWorldTimes.FindOrAdd(World, -1.0);
+			if (TickedTime < 0.0 || World->RealTimeSeconds == TickedTime)
+			{
+				float GameDeltaSeconds = DeltaSeconds;
+				if (AWorldSettings* WorldSettings = World->GetWorldSettings(/*bCheckStreamingPersistent*/ false, /*bChecked*/ false))
+				{
+					GameDeltaSeconds = WorldSettings->FixupDeltaSeconds(DeltaSeconds * WorldSettings->GetEffectiveTimeDilation(), DeltaSeconds);
+				}
+				World->RealTimeSeconds += DeltaSeconds;
+				World->UnpausedTimeSeconds += GameDeltaSeconds;
+				World->DeltaTimeSeconds = GameDeltaSeconds;
+				World->DeltaRealTimeSeconds = DeltaSeconds;
+				if (!World->IsPaused())
+				{
+					World->TimeSeconds += GameDeltaSeconds;
+				}
+			}
+			TickedTime = World->RealTimeSeconds;
+		}
+		for (auto It = TickedWorldTimes.CreateIterator(); It; ++It)
+		{
+			if (!RenderedWorlds.Contains(It.Key().ResolveObjectPtr()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		// Distance fields and mesh cards, which Lumen traces, finish through the asset compiling manager too.
+		FAssetCompilingManager::Get().ProcessAsyncTasks(/*bLimitExecutionTime*/ true);
+		IStreamingManager::Get().Tick(DeltaSeconds);
+		GShaderCompilingManager->ProcessAsyncResults(/*bLimitExecutionTime*/ true, /*bBlockOnGlobalShaderCompletion*/ false);
+
+		bool bHasCaptures = false;
+		const bool bGameViewDefaults = CVarGameViewCaptureDefaults.GetValueOnGameThread();
+		// Only this tick's captures are kept; one that comes back gets the defaults again, which leave its own settings alone.
+		TSet<TObjectKey<USceneCaptureComponent>> CapturesSeen;
+		for (TObjectIterator<USceneCaptureComponent> It(RF_ClassDefaultObject | RF_BeginDestroyed, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			USceneCaptureComponent* Capture = *It;
+			if (Capture->IsTemplate() || !Capture->IsRegistered() || !RenderedWorlds.Contains(Capture->GetWorld()))
+			{
+				continue;
+			}
+			bHasCaptures = true;
+
+			CapturesSeen.Add(Capture);
+			// Changing a capture loaded from a level or Blueprint would be written back by a save in the same session.
+			const AActor* Owner = Capture->GetOwner();
+			const bool bLoaded = Capture->HasAnyFlags(RF_WasLoaded) || (Owner && Owner->HasAnyFlags(RF_WasLoaded));
+			if (bGameViewDefaults && !bLoaded && !CapturesWithGameViewDefaults.Contains(Capture))
+			{
+				ApplyGameViewDefaults(*Capture);
+			}
+			if (Capture->IsComponentTickEnabled())
+			{
+				TickCapture(*Capture);
+			}
+		}
+		CapturesWithGameViewDefaults = bGameViewDefaults ? MoveTemp(CapturesSeen) : TSet<TObjectKey<USceneCaptureComponent>>();
+
+		// What FEngineLoop::Tick brackets a frame with, rendering only the scene captures since Console has no viewport.
+		if (bHasCaptures)
+		{
+			++GFrameCounter;
+			++GFrameNumber;
+			FCoreDelegates::OnBeginFrame.Broadcast();
+			ENQUEUE_RENDER_COMMAND(UnrealConsoleBeginFrame)([CurrentFrameCounter = GFrameCounter](FRHICommandListImmediate& RHICmdList)
+			{
+				GFrameCounterRenderThread = CurrentFrameCounter;
+				++GFrameNumberRenderThread;
+				FCoreDelegates::OnBeginFrameRT.Broadcast();
+			});
+			const TSet<FSceneInterface*>& Scenes = GetRendererModule().GetAllocatedScenes();
+			for (FSceneInterface* Scene : Scenes)
+			{
+				ENQUEUE_RENDER_COMMAND(UnrealConsoleSceneStartFrame)([Scene](FRHICommandListImmediate& RHICmdList)
+				{
+					Scene->StartFrame();
+				});
+			}
+			for (UWorld* World : RenderedWorlds)
+			{
+				// Captures take their frame number from the scene, which otherwise only a viewport's view family advances.
+				World->Scene->IncrementFrameNumber();
+				World->SendAllEndOfFrameUpdates();
+				USceneCaptureComponent::UpdateDeferredCaptures(World->Scene);
+			}
+			// UE59_COMPAT: UE6's ENQUEUE_SCENE_UPDATE also closes StateStream scene ticks, which 5.9 doesn't have
+			ENQUEUE_RENDER_COMMAND(UnrealConsoleSceneEndFrame)([Scenes](FRHICommandListImmediate& RHICmdList)
+			{
+				for (FSceneInterface* Scene : Scenes)
+				{
+					Scene->EndFrame(RHICmdList);
+				}
+			});
+			ENQUEUE_RENDER_COMMAND(UnrealConsoleEndFrame)([](FRHICommandListImmediate& RHICmdList)
+			{
+				FCoreDelegates::OnEndFrameRT.Broadcast();
+				RHICmdList.EndFrame();
+			});
+			FCoreDelegates::OnEndFrame.Broadcast();
+#if WITH_DUMPGPU
+			UE::RenderCore::DumpGPU::TickEndFrame();
+#endif
+			// Frames queued faster than the GPU renders them would pile up; the engine loop waits here too.
+			FFrameEndSync::Sync(FFrameEndSync::EFlushMode::EndFrame);
+		}
 	}
 }

@@ -57,6 +57,32 @@ struct FUCCollectGarbageResult
 };
 
 USTRUCT(BlueprintType)
+struct FUCEnableRenderingResult
+{
+	GENERATED_BODY()
+
+	/** True when rendering is up in this session, brought up by this call or an earlier one. */
+	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
+	bool bOk = false;
+
+	/** Name of the RHI that renders (e.g. "D3D12"); empty when bOk is false. */
+	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
+	FString RHIName;
+
+	/** Shader platform the RHI renders with (e.g. "PCD3D_SM6"); empty when bOk is false. */
+	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
+	FString ShaderPlatform;
+
+	/** Wall time of this call, in milliseconds. The call that brings rendering up takes longest. */
+	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
+	double DurationMs = 0.0;
+
+	/** Why rendering is not available; empty on success. */
+	UPROPERTY(BlueprintReadOnly, Category = "UnrealConsoleHostToolset")
+	FString Error;
+};
+
+USTRUCT(BlueprintType)
 struct FUCProcessInfo
 {
 	GENERATED_BODY()
@@ -236,6 +262,17 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable))
 	static FUCExecConsoleCommandResult ExecConsoleCommand(const FString& Command);
+
+	/**
+	 * Bring rendering up in this session so scene captures render (the UnrealConsole.Rendering.Enable console command):
+	 * creates the RHI, compiles the global shaders and gives loaded worlds a renderer scene; worlds loaded afterwards get
+	 * theirs as they load. The first call takes seconds to minutes, later ones return at once. From then on the session's
+	 * idle loop compiles shaders, streams textures and renders queued scene captures between requests, so a capture taken
+	 * right after a level loads can show default materials until its shaders finish. Fails on a machine without a GPU the
+	 * RHI can use; a failure is final for the process.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static FUCEnableRenderingResult EnableRendering();
 
 #if UC_WITH_TOOLSETCORE // UE59_COMPAT: 5.8's UToolsetDefinition has no IsToolsetHidden / permission provider
 	//~ Begin UToolsetDefinition Interface
