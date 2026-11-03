@@ -8745,11 +8745,9 @@ void UStaticMesh::BeginPostLoadInternal(FStaticMeshPostLoadContext& Context)
 			Context.bShouldComputeExtendedBounds = true;
 			UE_LOGF(LogStaticMesh, Log, "%ls should be resaved to improve async compilation performance.", *GetFullName());
 		}
-		else if (!IsRunningCookCommandlet())
+		else
 		{
-			// Do not stall on this property if it doesn't need to be recomputed after rebuild. A cook keeps it locked until
-			// FinishPostLoadInternal has refreshed the saved bounds from the render data, so every reader in the cook sees
-			// the same value whether it ran before or after the asynchronous post-load.
+			// Do not stall on this property if it doesn't need to be recomputed after rebuild.
 			ReleaseAsyncProperty(EStaticMeshAsyncProperties::ExtendedBounds);
 		}
 	}
@@ -9403,9 +9401,6 @@ void UStaticMesh::FinishPostLoadInternal(FStaticMeshPostLoadContext& Context)
 	}
 
 #if WITH_EDITOR
-	// A cook holds this lock through the post-load (see BeginPostLoadInternal) so no reader sees the saved bounds before this refresh.
-	ReleaseAsyncProperty(EStaticMeshAsyncProperties::ExtendedBounds);
-
 	// Refresh saved extended bounds here on the game thread, assuming BeginPostLoadInternal may have released them early to other readers.
 	// Keep them when they already enclose the render data's bounds within tolerance to avoid needless cooked data changes.
 	if (!Context.bIsCookedForEditor && !Context.bShouldComputeExtendedBounds && GetRenderData() && GetRenderData()->LODResources.Num() > 0)
