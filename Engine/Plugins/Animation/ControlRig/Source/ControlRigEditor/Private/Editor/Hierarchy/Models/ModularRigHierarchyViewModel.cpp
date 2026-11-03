@@ -475,17 +475,6 @@ namespace UE::ControlRigEditor
 		return Module;
 	}
 
-	FControlRigAssetSoftReference FModularRigHierarchyViewModel::GetModuleAssetReference(const FName& ModuleName) const
-	{
-		FControlRigAssetSoftReference ModuleAssetReference;
-		if (const FRigModuleReference* Module = FindModule(ModuleName))
-		{
-			ModuleAssetReference = Module->ControlRigAssetReference;
-		}
-
-		return ModuleAssetReference;
-	}
-
 	TArray<FName> FModularRigHierarchyViewModel::GetModuleAndDecendants(const FRigModuleReference* ModuleRef) const
 	{
 		TArray<FName> Result;
