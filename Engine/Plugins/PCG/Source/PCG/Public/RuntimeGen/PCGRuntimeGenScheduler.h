@@ -312,6 +312,7 @@ private:
 	UPCGSubsystem* Subsystem = nullptr;
 	const UWorldPartitionSubsystem* WorldPartitionSubsystem = nullptr;
 
+	bool bRuntimeGenerationWasEnabledLastFrame = true;
 	bool bPoolingWasEnabledLastFrame = true;
 	uint32 BasePoolSizeLastFrame = 0;
 
