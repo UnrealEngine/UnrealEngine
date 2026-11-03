@@ -488,6 +488,30 @@ int32 FTmvSharedTilePool::GetTotalVisibleTileCount() const
 	return Total;
 }
 
+void FTmvSharedTilePool::CopyDebugSnapshot(FDebugSnapshot& OutSnapshot) const
+{
+	FScopeLock Lock(&Cs);
+
+	OutSnapshot.PoolId = reinterpret_cast<uint64>(this);
+	OutSnapshot.SlotBytes = Key.PerTileBytes;
+	OutSnapshot.NumOwners = Owners.Num();
+	OutSnapshot.VisibleListHead = VisibleLruHead;
+	OutSnapshot.EvictableListHead = NonVisibleLruHead;
+
+	OutSnapshot.Slots.SetNumUninitialized(Slots.Num(), EAllowShrinking::No);
+	for (int32 SlotIdx = 0; SlotIdx < Slots.Num(); ++SlotIdx)
+	{
+		const FSlot& Slot = Slots[SlotIdx];
+		FDebugSlot& Out = OutSnapshot.Slots[SlotIdx];
+		Out.OwnerId = Slot.OwnerId;
+		Out.Tile = Slot.Tile;
+		Out.NextInList = Slot.NextInList;
+		Out.List = Slot.List == ESlotList::VisibleLRU ? EDebugSlotList::Visible
+			: Slot.List == ESlotList::NonVisibleLRU ? EDebugSlotList::Evictable
+			: EDebugSlotList::Free;
+	}
+}
+
 bool FTmvSharedTilePool::EnsureCapacityFor(int32 InMinCapacity)
 {
 	// Quick capacity check. Capacity is also written by the async grow on the render
@@ -822,4 +846,21 @@ void FTmvSharedTilePoolManager::ReleaseAll()
 {
 	FScopeLock Lock(&PoolsLock);
 	Pools.Empty();
+}
+
+void FTmvSharedTilePoolManager::CopyDebugSnapshots(TArray<FTmvSharedTilePool::FDebugSnapshot>& OutSnapshots)
+{
+	// Copied outside PoolsLock, which every new mip buffer takes.
+	TArray<TSharedPtr<FTmvSharedTilePool, ESPMode::ThreadSafe>> LivePools;
+	{
+		FScopeLock Lock(&PoolsLock);
+		Pools.GenerateValueArray(LivePools);
+	}
+	LivePools.RemoveAll([](const TSharedPtr<FTmvSharedTilePool, ESPMode::ThreadSafe>& InPool) { return !InPool.IsValid(); });
+
+	OutSnapshots.SetNum(LivePools.Num());
+	for (int32 PoolIndex = 0; PoolIndex < LivePools.Num(); ++PoolIndex)
+	{
+		LivePools[PoolIndex]->CopyDebugSnapshot(OutSnapshots[PoolIndex]);
+	}
 }

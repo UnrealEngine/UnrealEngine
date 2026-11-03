@@ -86,6 +86,30 @@ FFrameRate FTmvMediaTranscodeJobSettings::GetInputFramerate() const
 	return FrameRate;
 }
 
+TOptional<FFrameRate> FTmvMediaTranscodeJobSettings::GetFrameRateOverride() const
+{
+	if (bOverrideFrameRate && FrameRate.Numerator > 0 && FrameRate.Denominator > 0)
+	{
+		return FrameRate;
+	}
+	return {};
+}
+
+bool FTmvMediaTranscodeJobSettings::GetMediaSourceFillGapsInSequence() const
+{
+	if (InputSource == ETmvMediaTranscodeInputSource::MediaSource)
+	{
+		if (const UMediaSource* MediaSource = InputMediaSource.LoadSynchronous())
+		{
+			if (const FBoolProperty* FillGapsProperty = FindFProperty<FBoolProperty>(MediaSource->GetClass(), TEXT("bFillGapsInSequence")))
+			{
+				return FillGapsProperty->GetPropertyValue_InContainer(MediaSource);
+			}
+		}
+	}
+	return true;
+}
+
 bool FTmvMediaTranscodeJobSettings::IsOutputPathSet() const
 {
 	return OutputPath.Path.IsEmpty() == false;
@@ -117,6 +141,10 @@ bool UTmvMediaTranscodeJob::Start(double InCurrentTime)
 	JobStatus = ETmvMediaTranscodeJobStatus::Running;
 	StopReason = ETmvMediaTranscodeJobStopReason::None;
 	bIsError = false;
+	{
+		FScopeLock Lock(&ErrorMessageLock);
+		ErrorMessage = FText::GetEmpty();
+	}
 	JobStats = FTmvMediaTranscodingJobStats();
 	JobStats.StartTime = InCurrentTime;
 
@@ -279,6 +307,21 @@ FTmvMediaTranscodingJobStats UTmvMediaTranscodeJob::GetJobStats() const
 {
 	FScopeLock lock(&JobStatsLock);
 	return JobStats;
+}
+
+FText UTmvMediaTranscodeJob::GetErrorMessage() const
+{
+	FScopeLock Lock(&ErrorMessageLock);
+	return ErrorMessage;
+}
+
+void UTmvMediaTranscodeJob::RecordErrorMessage(const FText& InErrorMessage)
+{
+	FScopeLock Lock(&ErrorMessageLock);
+	if (ErrorMessage.IsEmpty())
+	{
+		ErrorMessage = InErrorMessage;
+	}
 }
 
 bool UTmvMediaTranscodeJob::IsCompleted() const

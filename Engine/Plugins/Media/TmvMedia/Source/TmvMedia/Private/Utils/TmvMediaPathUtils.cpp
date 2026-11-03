@@ -2,6 +2,7 @@
 
 #include "Utils/TmvMediaPathUtils.h"
 
+#include "Containers/Set.h"
 #include "MediaSource.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
@@ -231,7 +232,7 @@ namespace UE::TmvMedia::PathUtils
 		
 		// Specify an upper bound (somewhere around typical max filename length for Os) for protection against DOS or OOM.
 		constexpr int32 ZeroPadFrameNumbersUpperBound = 255;
-		const int32 ZeroPadFrameNumber = FMath::Min(InZeroPadFrameNumbers, ZeroPadFrameNumbersUpperBound);
+		const int32 ZeroPadFrameNumber = FMath::Clamp(InZeroPadFrameNumbers, 0, ZeroPadFrameNumbersUpperBound);
 		FString FormattedName = InBaseName;
 		FString FrameNumber = FString::Printf(TEXT("%0*d"), ZeroPadFrameNumber, InFrameIndex);
 
@@ -286,5 +287,13 @@ namespace UE::TmvMedia::PathUtils
 			}
 		}
 		return FString();
+	}
+
+	bool IsImageSequenceFrameFile(const FString& InFilename)
+	{
+		// Must match the image media player's frame files (FImgMediaLoader::FindFiles), which can't be queried from here:
+		// ImgMedia depends on TmvMedia.
+		static const TSet<FString> FrameExtensions = { TEXT("exr"), TEXT("jpg"), TEXT("jpeg"), TEXT("png"), TEXT("bmp"), TEXT("dds") };
+		return FrameExtensions.Contains(FPaths::GetExtension(InFilename).ToLower());
 	}
 }

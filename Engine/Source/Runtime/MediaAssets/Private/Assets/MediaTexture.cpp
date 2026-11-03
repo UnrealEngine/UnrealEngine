@@ -433,7 +433,7 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 
 				// Track the sample's sRGB status and make sure the (high level) texture flags reflect it
 				// (this is really only good for Rec.703 type setups and will need enhancements!)
-				SRGB = Sample->IsOutputSrgb();
+				SRGB = !MediaTextureSampleFormat::IsScalarFloatFormat(Sample->GetFormat()) && Sample->IsOutputSrgb();
 				LastSrgb = SRGB;
 
 				TextureNumMips = static_cast<int32>(CalcTextureNumMips(*Sample, EnableGenMips));
@@ -453,7 +453,7 @@ void UMediaTexture::TickResource(FTimespan Timecode)
 						UpdateSampleInfo(Sample);
 
 						// See above: track sRGB state (for V1 we don't look at all samples - but this should be fine as this should not change on a per sample basis usually)
-						SRGB = Sample->IsOutputSrgb();
+						SRGB = !MediaTextureSampleFormat::IsScalarFloatFormat(Sample->GetFormat()) && Sample->IsOutputSrgb();
 						LastSrgb = SRGB;
 
 						TextureNumMips = static_cast<int32>(CalcTextureNumMips(*Sample, EnableGenMips));

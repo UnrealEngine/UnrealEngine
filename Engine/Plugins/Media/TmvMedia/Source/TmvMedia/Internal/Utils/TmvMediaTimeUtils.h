@@ -5,18 +5,39 @@
 
 namespace UE::TmvMedia::TimeUtils
 {
-	/** 
-	 * Compute the frame rate (num, den) for the given frame rate decimal value.
-	 * This function will consider the frame rate with a fractional part as "drop frame".
+	/**
+	 * Compute the frame rate (num, den) for the given frame rate decimal value, which may have lost precision (a float,
+	 * or the inverse of a duration in ticks): a whole rate, else a drop frame rate (N * 1000 / 1001), else a fraction
+	 * with a small denominator (e.g. 25/2), else a drop frame rate above it.
 	 */
 	inline FFrameRate GetFrameRate(const double InFrameRate)
 	{
-		// Fractional frame rates are considered "drop frame"
-		if (FMath::Fractional(InFrameRate) > UE_KINDA_SMALL_NUMBER)
+		constexpr double RelativeTolerance = 1e-4;
+		const auto IsNear = [InFrameRate, RelativeTolerance](double InCandidate)
 		{
-			return FFrameRate(FMath::CeilToInt(InFrameRate) * 1000, 1001);
+			return FMath::Abs(InCandidate - InFrameRate) <= RelativeTolerance * InFrameRate;
+		};
+
+		const double WholeRate = FMath::RoundToDouble(InFrameRate);
+		if (IsNear(WholeRate))
+		{
+			return FFrameRate(static_cast<int32>(WholeRate), 1);
 		}
-		return FFrameRate(InFrameRate, 1);
+		const double DropFrameNumerator = FMath::RoundToDouble(InFrameRate * 1.001) * 1000.0;
+		if (IsNear(DropFrameNumerator / 1001.0))
+		{
+			return FFrameRate(static_cast<int32>(DropFrameNumerator), 1001);
+		}
+		constexpr int32 MaxDenominator = 100;
+		for (int32 Denominator = 2; Denominator <= MaxDenominator; ++Denominator)
+		{
+			const double Numerator = FMath::RoundToDouble(InFrameRate * Denominator);
+			if (IsNear(Numerator / Denominator))
+			{
+				return FFrameRate(static_cast<int32>(Numerator), Denominator);
+			}
+		}
+		return FFrameRate(FMath::CeilToInt(InFrameRate) * 1000, 1001);
 	}
 
 	/**

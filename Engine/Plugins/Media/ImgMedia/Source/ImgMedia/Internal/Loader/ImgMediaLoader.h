@@ -253,6 +253,13 @@ public:
 	}
 
 	/**
+	 * Get the format of the image sequence, as the reader currently plays it.
+	 *
+	 * @return Format and compression, ex: "EXR, PIZ".
+	 */
+	FString GetSequenceFormat() const;
+
+	/**
 	 * Get the total duration of the image sequence.
 	 *
 	 * @return Duration.
@@ -285,6 +292,15 @@ public:
 	 * @return Returns path and filename of image.
 	 */
 	const FString& GetImagePath(int32 FrameNumber) const;
+
+	/**
+	 * Get a path that identifies the source, for logging and analytics.
+	 *
+	 * Unlike GetImagePath(0), this is valid for container files, which have no per-frame image paths.
+	 *
+	 * @return The container file path, the first image path, or an empty string if no sequence is loaded.
+	 */
+	const FString& GetSourcePath() const;
 
 	/** Gets the layer name being read in the sequence, if the images are EXR images */
 	const FString& GetLayerName() const { return LayerName; }
@@ -610,6 +626,9 @@ private:
 	 */
 	TArray<FString> ImagePaths;
 
+	/** Path to the container file (only valid when bIsContainerFile is true). */
+	FString ContainerPath;
+
 	/** Whether the source is a container file rather than a file sequence. */
 	bool bIsContainerFile = false;
 
@@ -666,6 +685,12 @@ private:
 
 	/** Width and height of the image sequence (in pixels) .*/
 	FIntPoint SequenceDim;
+
+	/** Format read from the first frame of the image sequence. */
+	FString SequenceFormatName;
+
+	/** Compression read from the first frame of the image sequence. Empty if the format has none. */
+	FString SequenceCompressionName;
 
 	/** Total length of the image sequence. */
 	FTimespan SequenceDuration;

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/FrameRate.h"
+#include "Misc/Optional.h"
 #include "Misc/Timecode.h"
 #include "Transcoder/TmvMediaTranscodeStage.h"
 #include "UObject/SoftObjectPtr.h"
@@ -84,11 +85,21 @@ struct FTmvMediaTranscodeJobSettings
 	/** Returns true if the input path is set. */
 	UE_API bool IsInputPathSet() const;
 
-	/** 
-	 * Returns the input frame rate setting. 
+	/**
+	 * Returns the input frame rate setting.
 	 * @remark will return the frame rate from the media source if specified.
 	 */
+	UE_DEPRECATED(6.0, "The output frame rate is the frame producer's video track frame rate: the rate a media player plays the input at, or the Frame Rate setting with Override Frame Rate on.")
 	UE_API FFrameRate GetInputFramerate() const;
+
+	/** Returns the Frame Rate setting if Override Frame Rate is on and it is valid. */
+	UE_API TOptional<FFrameRate> GetFrameRateOverride() const;
+
+	/**
+	 * Returns the input media source's Fill Gaps In Sequence setting (image sequence media sources), else true, as the
+	 * image media player fills gaps by default.
+	 */
+	UE_API bool GetMediaSourceFillGapsInSequence() const;
 
 	/** Returns true if the output path is set. */
 	UE_API bool IsOutputPathSet() const;
@@ -107,13 +118,6 @@ struct FTmvMediaTranscodeJobSettings
 	FFilePath InputPath;
 
 	/**
-	 * Allow to specify a frame rate if the media sources don't provide it.
-	 * Remark: Overriding the source frame rate is not possible with the current implementation.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "InputSource ==  ETmvMediaTranscodeInputSource::File", EditConditionHides))
-	FFrameRate FrameRate = FFrameRate(24, 1);
-
-	/**
 	 * Specify an existing media source as the input.
 	 *
 	 * @remark Restricted to UFileMediaSource and UImgMediaSource: these are the only source types the
@@ -121,6 +125,16 @@ struct FTmvMediaTranscodeJobSettings
 	 */
 	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "InputSource ==  ETmvMediaTranscodeInputSource::MediaSource", EditConditionHides, AllowedClasses = "/Script/MediaAssets.FileMediaSource,/Script/ImgMedia.ImgMediaSource"))
 	TSoftObjectPtr<UMediaSource> InputMediaSource;
+
+	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (InlineEditConditionToggle))
+	bool bOverrideFrameRate = false;
+
+	/**
+	 * Frame rate of the output. Without the override, the output has the frame rate a media player plays the input at.
+	 * With it, the input's frames are output one for one at this rate (e.g. an image sequence that states no frame rate).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "bOverrideFrameRate", DisplayName = "Override Frame Rate"))
+	FFrameRate FrameRate = FFrameRate(24, 1);
 
 	UPROPERTY(EditAnywhere, Category = "Input Sequence", AdvancedDisplay, meta = (InlineEditConditionToggle))
 	bool bEnableStartTimecodeOverride = false;
@@ -343,6 +357,7 @@ public:
 		if (IsValid(InJob))
 		{
 			const TSharedPtr<ITmvMediaTranscodeNotification> Notification = InJob->Notification;
+			InJob->RecordErrorMessage(InErrorMessage);
 			InJob->bIsError = true;
 
 			if (!InErrorMessage.IsEmpty() && Notification.IsValid())
@@ -399,6 +414,9 @@ public:
 	/** Returns a copy of job stats (thread safe). */
 	UE_API FTmvMediaTranscodingJobStats GetJobStats() const;
 
+	/** Returns the first error reported since the job was started, or empty if none was reported (thread safe). */
+	UE_API FText GetErrorMessage() const;
+
 	//~ Begin UObject
 	UE_API virtual void BeginDestroy() override;
 	//~ End UObject
@@ -406,7 +424,10 @@ public:
 private:
 	/** Called when the job stopped (all stages have stopped). */
 	void OnStopped(double InCurrentTime);
-	
+
+	/** Keeps the first non-empty error message (thread safe). */
+	UE_API void RecordErrorMessage(const FText& InErrorMessage);
+
 public:
 	/** Original Job Item Name. */
 	FString JobName;
@@ -444,7 +465,13 @@ protected:
 
 	/** Job statistics. */
 	FTmvMediaTranscodingJobStats JobStats;
-	
+
+	/** Error message critical section. */
+	mutable FCriticalSection ErrorMessageLock;
+
+	/** See GetErrorMessage. */
+	FText ErrorMessage;
+
 private:
 	/** 
 	 * Unique Id of this job item (from a corresponding job list). 

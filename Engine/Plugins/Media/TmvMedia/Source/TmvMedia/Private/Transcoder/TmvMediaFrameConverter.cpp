@@ -723,7 +723,7 @@ void UTmvMediaFrameConverter::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TU
 		}
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FrameConverter::RequestMipInfos);
-		if (!FrameEncoder->RequestMipInfos(InParentJob, InMips->TimeInfo, MipInfo, EncoderFrameMipInfo))
+		if (!FrameEncoder->RequestMipInfos(InParentJob, InMips->TimeInfo, InMips->SourceInfo, MipInfo, EncoderFrameMipInfo))
 		{
 			return;
 		}

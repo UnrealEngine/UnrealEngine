@@ -8,6 +8,8 @@
 #include "IMediaEventSink.h"
 #include "MediaDelegates.h"
 #include "MediaPlayer.h"
+#include "MediaPlayerFacade.h"
+#include "MediaSampleSink.h"
 #include "MediaPlaylist.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
@@ -24,6 +26,59 @@
 #include "Utils/TmvMediaTimeUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaPlayerFrameProducer)
+
+namespace UE::TmvMedia::Private
+{
+	/**
+	 * Added to the media player next to the media texture's sink, to record the delivered samples the media texture does
+	 * not render because they have no pixels (an image sequence's filled gap). Keeps no sample.
+	 */
+	class FSamplesWithoutPixelsSink : public FMediaTextureSampleSink
+	{
+	public:
+		virtual bool Enqueue(const TSharedRef<IMediaTextureSample, ESPMode::ThreadSafe>& InSample) override
+		{
+			// Same test as the media texture's for a sample it can't display.
+			if (!InSample->GetMediaTextureSampleConverter() && !InSample->IsExternalImage() && !InSample->GetTexture() && !InSample->GetBuffer())
+			{
+				FScopeLock Lock(&CriticalSection);
+				LastSampleTime = InSample->GetTime().Time;
+				LastSampleDuration = InSample->GetDuration();
+			}
+			return true;
+		}
+
+		virtual int32 Num() const override
+		{
+			return 0;
+		}
+
+		virtual void RequestFlush() override
+		{
+			++FlushCount;
+		}
+
+		virtual uint32 GetFlushCount() const override
+		{
+			return FlushCount;
+		}
+
+		/** Returns false if no sample without pixels was delivered. */
+		bool GetLastSample(FTimespan& OutTime, FTimespan& OutDuration) const
+		{
+			FScopeLock Lock(&CriticalSection);
+			OutTime = LastSampleTime;
+			OutDuration = LastSampleDuration;
+			return LastSampleTime != FTimespan::MinValue();
+		}
+
+	private:
+		mutable FCriticalSection CriticalSection;
+		FTimespan LastSampleTime = FTimespan::MinValue();
+		FTimespan LastSampleDuration;
+		std::atomic<uint32> FlushCount = 0;
+	};
+}
 
 #define LOCTEXT_NAMESPACE "TmvMediaPlayerFrameProducer"
 
@@ -145,6 +200,8 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 	// Create texture.
 	MediaTexture = NewObject<UMediaTexture>(this, "MediaTexture", RF_Transient);
 	MediaTexture->SetMediaPlayer(MediaPlayer);
+	SamplesWithoutPixelsSink = MakeShared<UE::TmvMedia::Private::FSamplesWithoutPixelsSink, ESPMode::ThreadSafe>();
+	MediaPlayer->GetPlayerFacade()->AddVideoSampleSink(SamplesWithoutPixelsSink.ToSharedRef());
 	// Have the media texture generate the mipmaps (if possible).
 	MediaTexture->EnableGenMips = InParentJob->Settings.bEnableMipMapping;
 	MediaTexture->UpdateResource();
@@ -152,11 +209,14 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 	ProducerResource = MakeShared<FTmvMediaPlayerFrameProducerResource>(InParentJob, MediaTexture);
 
 	// Note: using a weak ptr to the resource in case it gets cancelled before the render command runs.
-	ENQUEUE_RENDER_COMMAND(InitProducerResource)([ProducerResourceWeak = ProducerResource.ToWeakPtr()](FRHICommandListImmediate& InRHICmdList)
+	// The frame rate override is known now: frames rendered before the player reports its rate are output at it too.
+	ENQUEUE_RENDER_COMMAND(InitProducerResource)([ProducerResourceWeak = ProducerResource.ToWeakPtr(),
+		OutputFrameRate = InParentJob->Settings.GetFrameRateOverride().Get(FFrameRate(0, 0))](FRHICommandListImmediate& InRHICmdList)
 	{
 		if (TSharedPtr<FTmvMediaPlayerFrameProducerResource> ProducerResource = ProducerResourceWeak.Pin())
 		{
 			ProducerResource->InitRHI(InRHICmdList);
+			ProducerResource->SetMediaFrameRate_RenderThread(FFrameRate(0, 0), OutputFrameRate);
 		}
 	});
 
@@ -164,7 +224,9 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 	MediaStartTime = CurrentTime = MediaFrameDuration = FTimespan::Zero();
 	MediaPlaybackRange = TRange<FTimespan>::Empty();
 	MediaFrameRate = FFrameRate(0, 0);
+	FrameRateOverride = InParentJob->Settings.GetFrameRateOverride();
 	PreviousRenderedSampleTime = FTimespan::MinValue();
+	HeldFrameSampleTime = FTimespan::MinValue();
 
 	FMediaPlayerOptions Options;
 	Options.SetAllAsOptional();
@@ -438,6 +500,14 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 	case EState::NotSupported:
 	case EState::Failed:
 		{
+			if (InParentJob->IsRunning() && !InParentJob->bIsError)
+			{
+				UTmvMediaTranscodeJob::SafeReportError(InParentJob,
+					CurrentState == EState::TimedOut ? LOCTEXT("ReaderTimedOut", "The frame producer timed out")
+					: CurrentState == EState::NotSupported ? LOCTEXT("ReaderNotSupported", "The media player does not support this source")
+					: LOCTEXT("ReaderFailed", "The media player failed to read the source"));
+			}
+
 			// Opening failed. No point in doing anything, so close everything.
 			CurrentState = EState::Errored;
 			RequestStop(InParentJob);
@@ -543,6 +613,8 @@ void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParent
 	{
 		return;	// not rendered yet.
 	}
+
+	TryCaptureHeldFrame(RenderedSampleTime);
 
 	// Detect when new frames are rendered.
 	if (RenderedSampleTime != PreviousRenderedSampleTime)
@@ -679,6 +751,25 @@ void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParent
 	}
 }
 
+void UTmvMediaPlayerFrameProducer::TryCaptureHeldFrame(const FTimespan& InRenderedSampleTime)
+{
+	FTimespan SampleTime;
+	FTimespan SampleDuration;
+	if (!SamplesWithoutPixelsSink || !SamplesWithoutPixelsSink->GetLastSample(SampleTime, SampleDuration)
+		|| SampleTime <= InRenderedSampleTime || SampleTime == HeldFrameSampleTime
+		|| ProducerResource->GetSubmittedCount() >= MaxProcessingFrames)
+	{
+		return;
+	}
+
+	// The media texture has rendered the frame at InRenderedSampleTime, which it still shows.
+	HeldFrameSampleTime = SampleTime;
+	ENQUEUE_RENDER_COMMAND(TmvMediaCaptureHeldFrame)([Resource = ProducerResource, SampleTime, SampleDuration](FRHICommandListImmediate&)
+	{
+		Resource->CaptureHeldFrame_RenderThread(SampleTime, SampleDuration);
+	});
+}
+
 void UTmvMediaPlayerFrameProducer::Close(const UTmvMediaTranscodeJob* InParentJob)
 {
 	if (ProducerResource)
@@ -689,6 +780,9 @@ void UTmvMediaPlayerFrameProducer::Close(const UTmvMediaTranscodeJob* InParentJo
 			ProducerResource->ReleaseRHI();
 		});
 	}
+
+	// The player holds its sinks weakly.
+	SamplesWithoutPixelsSink.Reset();
 
 	if (MediaTexture)
 	{
@@ -822,19 +916,22 @@ void UTmvMediaPlayerFrameProducer::TryUpdateFrameDuration()
 		MediaFrameDuration = FTimespan::FromSeconds(1.0f / FrameRate);
         MediaFrameRate = UE::TmvMedia::TimeUtils::GetFrameRate(FrameRate);
 
+		// The frames are indexed at the rate the player plays them at, and output one for one at the override, if any.
+		const FFrameRate OutputFrameRate = FrameRateOverride.Get(MediaFrameRate);
+
 		// Propagate to the render thread resource to compute frame indices accurately.
-		ENQUEUE_RENDER_COMMAND(SetMediaFrameRate)([ProducerResourceWeak = ProducerResource.ToWeakPtr(), FrameRate = MediaFrameRate](FRHICommandListImmediate& InRHICmdList)
+		ENQUEUE_RENDER_COMMAND(SetMediaFrameRate)([ProducerResourceWeak = ProducerResource.ToWeakPtr(), FrameRate = MediaFrameRate, OutputFrameRate](FRHICommandListImmediate& InRHICmdList)
 		{
 			if (const TSharedPtr<FTmvMediaPlayerFrameProducerResource> ProducerResource = ProducerResourceWeak.Pin())
 			{
-				ProducerResource->SetMediaFrameRate_RenderThread(FrameRate);
+				ProducerResource->SetMediaFrameRate_RenderThread(FrameRate, OutputFrameRate);
 			}
 		});
 		
 		// Update the track info
 		{
 			FTmvMediaFrameProducerTrackInfo LocalVideoTrackInfo = GetVideoTrackInfo();
-			LocalVideoTrackInfo.FrameRate = MediaFrameRate;
+			LocalVideoTrackInfo.FrameRate = OutputFrameRate;
 			SetVideoTrackInfo(LocalVideoTrackInfo);
 		}
 	}
