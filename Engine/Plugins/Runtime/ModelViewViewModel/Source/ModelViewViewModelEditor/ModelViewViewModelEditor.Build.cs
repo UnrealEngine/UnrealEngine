@@ -30,6 +30,7 @@ public class ModelViewViewModelEditor : ModuleRules
 				"AdvancedWidgets",
 				"ApplicationCore",
 				"AssetTools",
+				"DeveloperSettings",
 				"EditorWidgets",
 				"GraphEditor",
 				"InputCore",

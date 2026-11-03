@@ -184,6 +184,9 @@ public:
 	/** Return the currently selected editor. Only valid for the duration of the OnSelectedNodesChanged callback where the property editor is updated. */
 	static const TWeakPtr<SDataflowGraphEditor>& GetSelectedGraphEditor() { return SelectedGraphEditor; }
 
+	/** Return the editor that last had a selection change. Unlike GetSelectedGraphEditor() this remains valid after that callback returns. */
+	static const TWeakPtr<SDataflowGraphEditor>& GetLastSelectedGraphEditor() { return LastSelectedGraphEditor; }
+
 	static const TWeakPtr<SDataflowGraphEditor>& GetLastActionMenuGraphEditor() { return LastActionMenuGraphEditor; }
 
 	bool GetFilterActionMenyByAssetType() const { return bFilterActionMenyByAssetType; }
@@ -247,6 +250,9 @@ private:
 
 	/** The current graph editor when the selection callback is invoked. */
 	static UE_API TWeakPtr<SDataflowGraphEditor> SelectedGraphEditor;
+
+	/** The last graph editor to have had a selection change. Unlike SelectedGraphEditor this is not reset when the callback returns. */
+	static UE_API TWeakPtr<SDataflowGraphEditor> LastSelectedGraphEditor;
 
 	/** The last graph editor used when a action context  menu was brough up in the graph. */
 	static UE_API TWeakPtr<SDataflowGraphEditor> LastActionMenuGraphEditor;

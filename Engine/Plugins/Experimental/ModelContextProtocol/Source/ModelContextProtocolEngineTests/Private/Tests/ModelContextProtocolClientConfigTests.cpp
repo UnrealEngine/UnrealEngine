@@ -2,6 +2,8 @@
 
 #include "ModelContextProtocolClientConfig.h"
 #include "ModelContextProtocol.h"
+#include "ModelContextProtocolSettings.h" // UE59 (MCP-14)
+#include "ModelContextProtocolUE59Access.h" // UE59 (MCP-14)
 
 #include "Containers/Array.h"
 #include "Containers/StringConv.h"
@@ -23,6 +25,11 @@
 BEGIN_DEFINE_SPEC(FModelContextProtocolClientConfigTests, "AIAssistant.ModelContextProtocol.ClientConfig", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	FString TestDirectory;
 	TArray<FString> RegisteredServerConfigurationNames;
+
+	// UE59 (MCP-14): the default entry becomes the stdio bridge when the port is this process's running server and that server
+	// requires a token, so the URL-entry tests use a port the running server does not serve (UE6 uses 8000, the default port).
+	uint32 TestPort = 0;
+	FString TestUrl;
 
 	bool RegisterTestServerConfiguration(const UE::ModelContextProtocol::ClientConfiguration::FServerConfiguration& ServerConfiguration)
 	{
@@ -54,6 +61,14 @@ void FModelContextProtocolClientConfigTests::Define()
 	{
 		TestDirectory = FPaths::Combine(FPaths::RootDir(), TEXT(".sandbox"), TEXT("MCPClientConfigTests"), FGuid::NewGuid().ToString(EGuidFormats::Digits));
 		IFileManager::Get().MakeDirectory(*TestDirectory, true);
+
+		// UE59 (MCP-14)
+		TestPort = 18000;
+		while (UE::ModelContextProtocol::UE59::IsTokenRequiredForClients(TestPort))
+		{
+			++TestPort;
+		}
+		TestUrl = UE::ModelContextProtocol::FormatServerUrl(TestPort, TEXT("/mcp"));
 	});
 
 	AfterEach([this]()
@@ -88,7 +103,7 @@ void FModelContextProtocolClientConfigTests::Define()
 	{
 		It("should write ClaudeCode .mcp.json with correct format", [this]()
 		{
-			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, TestPort, TEXT("/mcp"), TestDirectory));
 
 			const FString FilePath = FPaths::Combine(TestDirectory, TEXT(".mcp.json"));
 			TSharedPtr<FJsonObject> Root = ReadJsonFile(FilePath);
@@ -104,7 +119,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestTrue("Should have type field", (*Entry)->TryGetStringField(TEXT("type"), Type));
 			TestEqual("Type should be http", Type, TEXT("http"));
 			TestTrue("Should have url field", (*Entry)->TryGetStringField(TEXT("url"), Url));
-			TestEqual("URL should match", Url, TEXT("http://127.0.0.1:8000/mcp"));
+			TestEqual("URL should match", Url, TestUrl); // UE59 (MCP-14)
 		});
 
 		It("should write Cursor .cursor/mcp.json with correct format", [this]()
@@ -129,7 +144,7 @@ void FModelContextProtocolClientConfigTests::Define()
 
 		It("should write VSCode .vscode/mcp.json with servers root key", [this]()
 		{
-			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::VSCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::VSCode, TestPort, TEXT("/mcp"), TestDirectory));
 
 			const FString FilePath = FPaths::Combine(TestDirectory, TEXT(".vscode/mcp.json"));
 			TSharedPtr<FJsonObject> Root = ReadJsonFile(FilePath);
@@ -142,7 +157,7 @@ void FModelContextProtocolClientConfigTests::Define()
 
 		It("should write Gemini .gemini/settings.json with httpUrl field", [this]()
 		{
-			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Gemini, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Gemini, TestPort, TEXT("/mcp"), TestDirectory));
 
 			const FString FilePath = FPaths::Combine(TestDirectory, TEXT(".gemini/settings.json"));
 			TSharedPtr<FJsonObject> Root = ReadJsonFile(FilePath);
@@ -156,33 +171,33 @@ void FModelContextProtocolClientConfigTests::Define()
 
 			FString HttpUrl;
 			TestTrue("Should have httpUrl field", (*Entry)->TryGetStringField(TEXT("httpUrl"), HttpUrl));
-			TestEqual("httpUrl should match", HttpUrl, TEXT("http://127.0.0.1:8000/mcp"));
+			TestEqual("httpUrl should match", HttpUrl, TestUrl); // UE59 (MCP-14)
 			TestFalse("Should NOT have url field", (*Entry)->HasField(TEXT("url")));
 		});
 
 		It("should write Codex .codex/config.toml with correct format", [this]()
 		{
-			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Codex, TestPort, TEXT("/mcp"), TestDirectory));
 
 			const FString FilePath = FPaths::Combine(TestDirectory, TEXT(".codex/config.toml"));
 			FString Content;
 			if (!TestTrue("Should read file", FFileHelper::LoadFileToString(Content, *FilePath))) { return; }
 
 			TestTrue("Should contain mcp_servers section", Content.Contains(TEXT("[mcp_servers.\"unreal-mcp\"]")));
-			TestTrue("Should contain url", Content.Contains(TEXT("url = \"http://127.0.0.1:8000/mcp\"")));
+			TestTrue("Should contain url", Content.Contains(FString::Printf(TEXT("url = \"%s\""), *TestUrl))); // UE59 (MCP-14)
 		});
 
 		It("should refuse to overwrite existing Codex config", [this]()
 		{
 			// Write once
-			UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory);
+			UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Codex, TestPort, TEXT("/mcp"), TestDirectory);
 
 			// Attempt overwrite
 			AddExpectedError(TEXT("already exists"), EAutomationExpectedErrorFlags::Contains);
 			TestFalse("Should refuse to overwrite", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Codex, 9000, TEXT("/mcp"), TestDirectory));
 			FString Content;
 			TestTrue("Must read the original TOML", FFileHelper::LoadFileToString(Content, *UE::ModelContextProtocol::ClientConfiguration::GetFilePath(EModelContextProtocolClient::Codex, TestDirectory)));
-			TestTrue("Must retain the original port", Content.Contains(TEXT("http://127.0.0.1:8000/mcp")));
+			TestTrue("Must retain the original port", Content.Contains(TestUrl)); // UE59 (MCP-14)
 		});
 
 		It("should preserve existing entries when updating JSON config", [this]()
@@ -280,7 +295,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			using namespace UE::ModelContextProtocol::ClientConfiguration;
 			const FString FilePath = GetFilePath(EModelContextProtocolClient::ClaudeCode, TestDirectory);
 			TestTrue("Must create existing config", FFileHelper::SaveStringToFile(TEXT("{\"mcpServers\":{\"optional\":{\"command\":\"old\"}}}"), *FilePath));
-			TestTrue("Must write without providers", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must write without providers", Write(EModelContextProtocolClient::ClaudeCode, TestPort, TEXT("/mcp"), TestDirectory));
 			TSharedPtr<FJsonObject> Root = ReadJsonFile(FilePath);
 			if (!TestTrue("Must parse JSON", Root.IsValid())) { return; }
 			const TSharedPtr<FJsonObject>* Servers = nullptr;
@@ -288,7 +303,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestTrue("An absent provider must preserve its entry", (*Servers)->HasField(TEXT("optional")));
 			TestTrue("Must register the server", RegisterTestServerConfiguration({ TEXT("optional"), TEXT("new") }));
 
-			TestTrue("Must write with the provider", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must write with the provider", Write(EModelContextProtocolClient::ClaudeCode, TestPort, TEXT("/mcp"), TestDirectory));
 			Root = ReadJsonFile(FilePath);
 			if (!TestTrue("Must parse updated JSON", Root.IsValid())) { return; }
 			if (!TestTrue("Must contain the updated servers object", Root->TryGetObjectField(TEXT("mcpServers"), Servers))) { return; }
@@ -298,7 +313,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestTrue("Must unregister the stdio definition", UnregisterServerConfiguration(TEXT("optional")));
 			TestTrue("Must register the server", RegisterTestServerConfiguration({ TEXT("optional"), FString(), TEXT("https://example.com/mcp") }));
 
-			TestTrue("Must change the provider transport", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must change the provider transport", Write(EModelContextProtocolClient::ClaudeCode, TestPort, TEXT("/mcp"), TestDirectory));
 			Root = ReadJsonFile(FilePath);
 			if (!TestTrue("Must parse the HTTP config", Root.IsValid())) { return; }
 			if (!TestTrue("Must contain the HTTP servers object", Root->TryGetObjectField(TEXT("mcpServers"), Servers))) { return; }
@@ -306,7 +321,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestEqual("Must update the URL", (*Entry)->GetStringField(TEXT("url")), FString(TEXT("https://example.com/mcp")));
 			TestFalse("Must remove the old command", (*Entry)->HasField(TEXT("command")));
 			TestTrue("Must unregister the HTTP definition", UnregisterServerConfiguration(TEXT("optional")));
-			TestTrue("Must write after provider removal", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must write after provider removal", Write(EModelContextProtocolClient::ClaudeCode, TestPort, TEXT("/mcp"), TestDirectory));
 			Root = ReadJsonFile(FilePath);
 			if (!TestTrue("Must parse JSON after removal", Root.IsValid())) { return; }
 			if (!TestTrue("Must preserve the servers object", Root->TryGetObjectField(TEXT("mcpServers"), Servers))) { return; }
@@ -314,12 +329,12 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestEqual("Must preserve the last URL", (*Entry)->GetStringField(TEXT("url")), FString(TEXT("https://example.com/mcp")));
 			TestTrue("Must register the server", RegisterTestServerConfiguration({ TEXT("optional"), FString() }));
 
-			TestTrue("Must remove the named JSON entry", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must remove the named JSON entry", Write(EModelContextProtocolClient::ClaudeCode, TestPort, TEXT("/mcp"), TestDirectory));
 			Root = ReadJsonFile(FilePath);
 			if (!TestTrue("Must parse JSON after explicit removal", Root.IsValid())) { return; }
 			if (!TestTrue("Must retain the servers object after removal", Root->TryGetObjectField(TEXT("mcpServers"), Servers))) { return; }
 			TestFalse("Must omit the removed entry", (*Servers)->HasField(TEXT("optional")));
-			TestTrue("Must write new TOML", Write(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must write new TOML", Write(EModelContextProtocolClient::Codex, TestPort, TEXT("/mcp"), TestDirectory));
 			FString Toml;
 			TestTrue("Must read TOML", FFileHelper::LoadFileToString(Toml, *GetFilePath(EModelContextProtocolClient::Codex, TestDirectory)));
 			TestFalse("Must omit a removed server from TOML", Toml.Contains(TEXT("optional")));
@@ -336,7 +351,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			FString Content;
 			TestTrue("Must read the fixture", FFileHelper::LoadFileToString(Content, *FilePath));
 			TestEqual("Registration must leave saved files intact", Content, Original);
-			TestTrue("A rejected registration must not block generation", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("A rejected registration must not block generation", Write(EModelContextProtocolClient::ClaudeCode, TestPort, TEXT("/mcp"), TestDirectory));
 			const TSharedPtr<FJsonObject> Root = ReadJsonFile(FilePath);
 			if (!TestTrue("Must parse JSON", Root.IsValid())) { return; }
 			const TSharedPtr<FJsonObject>* Servers = nullptr;
@@ -353,7 +368,7 @@ void FModelContextProtocolClientConfigTests::Define()
 				AddExpectedMessage(TEXT("Invalid or duplicate MCP server name"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains);
 				TestFalse("Must reject invalid registration", RegisterTestServerConfiguration({ InvalidName, TEXT("second") }));
 				TestFalse("Registration must not generate configuration", IFileManager::Get().FileExists(*GetFilePath(EModelContextProtocolClient::ClaudeCode, TestDirectory)));
-				TestTrue("Must generate accepted definitions", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+				TestTrue("Must generate accepted definitions", Write(EModelContextProtocolClient::ClaudeCode, TestPort, TEXT("/mcp"), TestDirectory));
 				const TSharedPtr<FJsonObject> Root = ReadJsonFile(GetFilePath(EModelContextProtocolClient::ClaudeCode, TestDirectory));
 				if (!TestTrue("Must parse JSON", Root.IsValid())) { return; }
 				const TSharedPtr<FJsonObject>* Servers = nullptr;
@@ -370,7 +385,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			FServerConfiguration ServerConfiguration{ TEXT("copied-server"), TEXT("original") };
 			TestTrue("Must register the server", RegisterTestServerConfiguration(ServerConfiguration));
 			ServerConfiguration.Command = TEXT("changed");
-			TestTrue("Must generate the copied definition", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must generate the copied definition", Write(EModelContextProtocolClient::ClaudeCode, TestPort, TEXT("/mcp"), TestDirectory));
 			const TSharedPtr<FJsonObject> Root = ReadJsonFile(GetFilePath(EModelContextProtocolClient::ClaudeCode, TestDirectory));
 			if (!TestTrue("Must parse JSON", Root.IsValid())) { return; }
 			const TSharedPtr<FJsonObject>* Servers = nullptr;
@@ -380,7 +395,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestEqual("Must retain the copied command", (*Entry)->GetStringField(TEXT("command")), FString(TEXT("original")));
 			TestTrue("Must unregister the server", UnregisterServerConfiguration(ServerConfiguration.Name));
 			TestFalse("Must report an absent registration", UnregisterServerConfiguration(ServerConfiguration.Name));
-			TestTrue("Must generate new TOML after unregistration", Write(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must generate new TOML after unregistration", Write(EModelContextProtocolClient::Codex, TestPort, TEXT("/mcp"), TestDirectory));
 			FString Toml;
 			TestTrue("Must read TOML", FFileHelper::LoadFileToString(Toml, *GetFilePath(EModelContextProtocolClient::Codex, TestDirectory)));
 			TestFalse("Must omit the unregistered server", Toml.Contains(ServerConfiguration.Name));
@@ -392,7 +407,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			const FString FilePath = GetFilePath(EModelContextProtocolClient::ClaudeCode, TestDirectory);
 			TestTrue("Must write malformed JSON", FFileHelper::SaveStringToFile(TEXT("{"), *FilePath));
 			AddExpectedMessage(TEXT("malformed JSON"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains);
-			TestTrue("Must replace malformed JSON", Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must replace malformed JSON", Write(EModelContextProtocolClient::ClaudeCode, TestPort, TEXT("/mcp"), TestDirectory));
 			const TSharedPtr<FJsonObject> Root = ReadJsonFile(FilePath);
 			TestTrue("Must parse the replacement", Root.IsValid());
 		});
@@ -401,7 +416,7 @@ void FModelContextProtocolClientConfigTests::Define()
 		{
 			using namespace UE::ModelContextProtocol::ClientConfiguration;
 			TestTrue("Must register the server", RegisterTestServerConfiguration({ TEXT("test-\u00e9"), TEXT("C:/Tools/\u4e2d.exe") }));
-			TestEqual("Must write every format", WriteAll(8000, TEXT("/mcp"), TestDirectory), static_cast<int32>(EModelContextProtocolClient::Count));
+			TestEqual("Must write every format", WriteAll(TestPort, TEXT("/mcp"), TestDirectory), static_cast<int32>(EModelContextProtocolClient::Count));
 			for (uint8 Index = 0; Index < static_cast<uint8>(EModelContextProtocolClient::Count); ++Index)
 			{
 				const FString FilePath = GetFilePath(static_cast<EModelContextProtocolClient>(Index), TestDirectory);
@@ -425,7 +440,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestTrue("Must register the server", RegisterTestServerConfiguration({ Name, Command }));
 			TestTrue("Must register the server", RegisterTestServerConfiguration({ TEXT("remote.server"), FString(), TEXT("https://example.com/mcp?value=\"quoted\"&path=\\tools") }));
 
-			TestTrue("Must write TOML", Write(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Must write TOML", Write(EModelContextProtocolClient::Codex, TestPort, TEXT("/mcp"), TestDirectory));
 			const FString FilePath = GetFilePath(EModelContextProtocolClient::Codex, TestDirectory);
 			FString Content;
 			if (!TestTrue("Must read TOML", FFileHelper::LoadFileToString(Content, *FilePath))) { return; }
@@ -442,6 +457,59 @@ void FModelContextProtocolClientConfigTests::Define()
 				FString ExpectedJson;
 				FJsonSerializer::Serialize(Expected, TJsonWriterFactory<>::Create(&ExpectedJson));
 				TestTrue("Must export the expected values", FFileHelper::SaveStringToFile(ExpectedJson, *FPaths::Combine(ReportDirectory, TEXT("client-config-expected.json"))));
+			}
+		});
+	});
+	// UE59 (MCP-14): not in //UE6/Main. When this process's running server requires a token, the default entry for its
+	// port launches the stdio bridge and no URL or token is written.
+	Describe("UE59 bridge entry", [this]()
+	{
+		It("should write the stdio bridge for the running server's port when it requires a token", [this]()
+		{
+			using namespace UE::ModelContextProtocol::ClientConfiguration;
+			const uint32 LivePort = UE::ModelContextProtocol::GetServerPortNumber();
+			if (!UE::ModelContextProtocol::UE59::IsTokenRequiredForClients(LivePort))
+			{
+				AddInfo(TEXT("Skipped: this process's MCP server does not require a token on its configured port."));
+				return;
+			}
+			const FString PortString = FString::FromInt(LivePort);
+
+			TestTrue("Must write JSON", Write(EModelContextProtocolClient::ClaudeCode, LivePort, TEXT("/mcp"), TestDirectory));
+			const FString JsonPath = GetFilePath(EModelContextProtocolClient::ClaudeCode, TestDirectory);
+			TSharedPtr<FJsonObject> Root = ReadJsonFile(JsonPath);
+			if (!TestTrue("Must parse JSON", Root.IsValid())) { return; }
+			const TSharedPtr<FJsonObject>* Servers = nullptr;
+			if (!TestTrue("Must have mcpServers", Root->TryGetObjectField(TEXT("mcpServers"), Servers))) { return; }
+			const TSharedPtr<FJsonObject>* Entry = nullptr;
+			if (!TestTrue("Must have the unreal-mcp entry", (*Servers)->TryGetObjectField(UE::ModelContextProtocol::DefaultServerName, Entry))) { return; }
+
+			FString Type, Command;
+			TestTrue("Must have a type", (*Entry)->TryGetStringField(TEXT("type"), Type));
+			TestEqual("Type must be stdio", Type, FString(TEXT("stdio")));
+			TestTrue("Must have a command", (*Entry)->TryGetStringField(TEXT("command"), Command));
+			TestTrue("Command must be the engine's Python", Command.Contains(TEXT("ThirdParty/Python3")));
+			TestFalse("Must not have a url", (*Entry)->HasField(TEXT("url")));
+			const TArray<TSharedPtr<FJsonValue>>* Args = nullptr;
+			if (TestTrue("Must have args", (*Entry)->TryGetArrayField(TEXT("args"), Args)) && TestTrue("Must have at least one arg", Args->Num() > 0))
+			{
+				TestTrue("First arg must be the bridge script", (*Args)[0]->AsString().EndsWith(TEXT("ue_mcp_bridge.py")));
+				TestTrue("Args must name the port", Args->ContainsByPredicate([&PortString](const TSharedPtr<FJsonValue>& Arg) { return Arg->AsString().Contains(PortString); }));
+			}
+			FString JsonContent;
+			if (TestTrue("Must read JSON", FFileHelper::LoadFileToString(JsonContent, *JsonPath)))
+			{
+				TestFalse("Must not write a bearer token", JsonContent.Contains(TEXT("Bearer")) || JsonContent.Contains(TEXT("Authorization")));
+			}
+
+			TestTrue("Must write TOML", Write(EModelContextProtocolClient::Codex, LivePort, TEXT("/mcp"), TestDirectory));
+			FString TomlContent;
+			if (TestTrue("Must read TOML", FFileHelper::LoadFileToString(TomlContent, *GetFilePath(EModelContextProtocolClient::Codex, TestDirectory))))
+			{
+				TestTrue("TOML must have a command", TomlContent.Contains(TEXT("command = ")));
+				TestTrue("TOML must pass the bridge script", TomlContent.Contains(TEXT("args = [")) && TomlContent.Contains(TEXT("ue_mcp_bridge.py")));
+				TestFalse("TOML must not have a url", TomlContent.Contains(TEXT("url = ")));
+				TestFalse("TOML must not write a bearer token", TomlContent.Contains(TEXT("Bearer")) || TomlContent.Contains(TEXT("Authorization")));
 			}
 		});
 	});

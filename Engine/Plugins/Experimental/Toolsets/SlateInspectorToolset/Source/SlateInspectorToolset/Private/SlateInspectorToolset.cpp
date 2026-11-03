@@ -68,11 +68,7 @@ void USlateInspectorToolset::Initialize(FSubsystemCollectionBase& Collection)
 	// Use Observe() on specific windows or panels to drill deeper.
 	RootObserverIdentifier = FSlateInspectorToolsetObserverManager::Get().AddObserver(nullptr, 0);
 
-#if UE59_COMPAT // UE::Editor::PIE::OnEnd (55522778) is FEditorDelegates::EndPIE in 5.8
-	EndPIEDelegateHandle = FEditorDelegates::EndPIE.AddUObject(this, &USlateInspectorToolset::OnEndPIE);
-#else
 	EndPIEDelegateHandle = UE::Editor::PIE::OnEnd.AddUObject(this, &USlateInspectorToolset::OnEndPIE);
-#endif
 }
 
 void USlateInspectorToolset::Deinitialize()
@@ -80,11 +76,7 @@ void USlateInspectorToolset::Deinitialize()
 	// Anything still held would outlive the tools that could release it.
 	ReleaseHeldInput();
 
-#if UE59_COMPAT
-	FEditorDelegates::EndPIE.Remove(EndPIEDelegateHandle);
-#else
 	UE::Editor::PIE::OnEnd.Remove(EndPIEDelegateHandle);
-#endif
 	EndPIEDelegateHandle.Reset();
 
 	if (!RootObserverIdentifier.IsEmpty())

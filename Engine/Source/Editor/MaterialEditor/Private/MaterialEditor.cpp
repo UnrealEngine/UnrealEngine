@@ -4793,8 +4793,7 @@ void FMaterialEditor::OnCreateRerouteUsageFromDeclaration()
 							true,
 							false));
 
-						RerouteUsage->Declaration = Declaration;
-						RerouteUsage->DeclarationGuid = Declaration->VariableGuid;
+						RerouteUsage->SetDeclaration(Declaration);
 					}
 				}
 			}
@@ -4863,8 +4862,7 @@ void FMaterialEditor::OnConvertRerouteToNamedReroute()
 						true));
 					if (Usage)
 					{
-						Usage->Declaration = Declaration;
-						Usage->DeclarationGuid = Declaration->VariableGuid;
+						Usage->SetDeclaration(Declaration);
 						Usage->GraphNode->GetAllPins()[0]->MakeLinkTo(OutputPin); // usage node has a single pin
 					}
 					Index++;

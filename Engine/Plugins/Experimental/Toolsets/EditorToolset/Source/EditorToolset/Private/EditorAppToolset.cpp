@@ -17,9 +17,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SWindow.h"
 #include "Editor.h"
-#if !UE59_COMPAT // UE6-only header; UE59Compat.h maps its PIE delegates onto FEditorDelegates
 #include "Editor/EditorEngineDelegates.h"
-#endif
 #include "EditorAssetLibrary.h"
 #include "FileHelpers.h"
 #include "EditorModeManager.h"

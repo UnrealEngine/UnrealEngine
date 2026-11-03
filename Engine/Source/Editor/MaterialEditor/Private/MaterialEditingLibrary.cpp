@@ -9,6 +9,7 @@
 #include "MaterialShared.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphNode.h"
+#include "MaterialGraph/MaterialGraphNode_Root.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -25,6 +26,7 @@
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionNamedReroute.h"
 #include "MaterialEditor/MaterialEditorInstanceConstant.h"
 #include "MaterialStatsCommon.h"
 #include "EditorSupportDelegates.h"
@@ -576,6 +578,46 @@ namespace MaterialEditingLibraryImpl
 		}
 		return true;
 	}
+
+	// Raises and returns null if the expression is null, is not owned by a Material or MaterialFunction, or has been
+	// deleted from it. A Python handle to a deleted expression still points at the same object, which keeps its outer.
+	// ArgumentName is the parameter name used in the error.
+	FMaterialExpressionCollection* RequireExpressionInCollection(const UMaterialExpression* Expression, const TCHAR* ArgumentName)
+	{
+		if (!Expression)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s must not be null."), ArgumentName));
+			return nullptr;
+		}
+
+		FMaterialExpressionCollection* Collection = GetExpressionCollection(Expression->GetOuter());
+		if (!Collection)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not in a Material or a MaterialFunction."), *Expression->GetPathName()));
+			return nullptr;
+		}
+
+		if (!IsValid(Expression) || !Collection->Expressions.ContainsByPredicate([Expression](const UMaterialExpression* Item) { return Item == Expression; }))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' has been deleted from its Material or MaterialFunction."), *Expression->GetPathName()));
+			return nullptr;
+		}
+		return Collection;
+	}
+
+	// Numbers Name, as the editor does, if another declaration in the same asset already has it.
+	void SetNamedRerouteNameAndColor(UMaterialExpressionNamedRerouteDeclaration* Declaration, FName Name, const FLinearColor& NodeColor)
+	{
+		// SetEditableName finds the other declarations through the Material or Function back-pointer, and
+		// CreateMaterialExpressionEx leaves Function null. The Material Editor links a function's expressions back to it
+		// the same way when it saves the function.
+		if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(Declaration->GetOuter()))
+		{
+			Declaration->Function = MaterialFunction;
+		}
+		Declaration->SetEditableName(Name.ToString());
+		Declaration->NodeColor = NodeColor;
+	}
 }
 
 void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterial* BaseMaterial)
@@ -1092,7 +1134,6 @@ bool UMaterialEditingLibrary::ConnectMaterialProperty(UMaterialExpression* FromE
 				Input->Connect(FromIndex, FromExpression);
 				bResult = true;
 
-				Material->MarkPackageDirty();
 				MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
 			}
 		}
@@ -1111,10 +1152,7 @@ bool UMaterialEditingLibrary::ConnectMaterialExpressions(UMaterialExpression* Fr
 		{
 			Input->Connect(FromIndex, FromExpression);
 			bResult = true;
-			// Connect() mutates ToExpression's FExpressionInput, not FromExpression, so
-			// ToExpression is the one to mark dirty.
-			ToExpression->MarkPackageDirty();
-			MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Cast<UMaterial>(ToExpression->GetOuter()));
+			MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Cast<UMaterial>(FromExpression->GetOuter()));
 		}
 	}
 	return bResult;
@@ -1134,9 +1172,6 @@ bool UMaterialEditingLibrary::DisconnectMaterialExpressions(UMaterialExpression*
 	Input->Expression = nullptr;
 	Input->OutputIndex = 0;
 
-	// Mark the expression itself dirty rather than casting its outer to UMaterial, so this
-	// also covers expressions owned by a UMaterialFunction.
-	ToExpression->MarkPackageDirty();
 	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Cast<UMaterial>(ToExpression->GetOuter()));
 
 	return true;
@@ -1156,7 +1191,6 @@ bool UMaterialEditingLibrary::DisconnectMaterialProperty(UMaterial* Material, EM
 	Input->Expression = nullptr;
 	Input->OutputIndex = 0;
 
-	Material->MarkPackageDirty();
 	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
 
 	return true;
@@ -1230,8 +1264,16 @@ TArray<FString> UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
 	// Update streaming data
 	FMaterialEditorUtilities::BuildTextureStreamingData(Material);
 
-	if (const FMaterialResource* Resource = Material->GetMaterialResource(GMaxRHIShaderPlatform))
+	if (FMaterialResource* Resource = Material->GetMaterialResource(GMaxRHIShaderPlatform))
 	{
+		// PostEditChange translates synchronously but submits no shader jobs, so errors raised by the shader
+		// compiler rather than the translator (e.g. invalid Custom node HLSL) are not on the resource yet.
+		if (!Resource->IsGameThreadShaderMapComplete())
+		{
+			Resource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::High);
+		}
+		Resource->FinishCompilation();
+
 		return Resource->GetCompileErrors();
 	}
 
@@ -1276,10 +1318,6 @@ void UMaterialEditingLibrary::RecompileMaterials(TArray<UMaterial*>& Materials, 
 void UMaterialEditingLibrary::LayoutMaterialExpressions(UMaterial* Material)
 {
 	MaterialEditingLibraryImpl::LayoutMaterialExpressions( Material );
-	if (Material)
-	{
-		Material->MarkPackageDirty();
-	}
 	MaterialEditingLibraryImpl::NotifyMaterialEditorOfChange(Material);
 }
 
@@ -1344,8 +1382,10 @@ UMaterialExpression* UMaterialEditingLibrary::GetMaterialPropertyInputNode(UMate
 {
 	if (Material)
 	{
-		FExpressionInput*  ExpressionInput = Material->GetExpressionInputForProperty(Property);
-		return ExpressionInput->Expression;
+		if (FExpressionInput* ExpressionInput = Material->GetExpressionInputForProperty(Property))
+		{
+			return ExpressionInput->Expression;
+		}
 	}
 
 	return nullptr;
@@ -1384,7 +1424,8 @@ FString UMaterialEditingLibrary::GetMaterialPropertyInputNodeOutputName(UMateria
 	if (Material)
 	{
 		FExpressionInput* ExpressionInput = Material->GetExpressionInputForProperty(Property);
-		if (ExpressionInput->OutputIndex != INDEX_NONE
+		if (ExpressionInput
+			&& ExpressionInput->OutputIndex != INDEX_NONE
 			&& ExpressionInput->Expression
 			&& ExpressionInput->OutputIndex < ExpressionInput->Expression->Outputs.Num())
 		{
@@ -1496,6 +1537,57 @@ void UMaterialEditingLibrary::GetMaterialExpressionNodePosition(UMaterialExpress
 	}
 }
 
+void UMaterialEditingLibrary::GetMaterialRootNodePosition(UMaterial* Material, int32& OutX, int32& OutY)
+{
+	OutX = 0;
+	OutY = 0;
+
+	if (!Material)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Material must not be null."));
+		return;
+	}
+
+	OutX = Material->EditorX;
+	OutY = Material->EditorY;
+}
+
+void UMaterialEditingLibrary::SetMaterialRootNodePosition(UMaterial* Material, int32 X, int32 Y)
+{
+	if (!Material)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Material must not be null."));
+		return;
+	}
+
+	Material->Modify();
+	Material->EditorX = X;
+	Material->EditorY = Y;
+	Material->MarkPackageDirty();
+
+	// An open Material Editor draws the root node of its working copy and writes that node's position back to the
+	// asset on Apply, so the working copy has to move as well.
+	if (IMaterialEditor* MaterialEditor = MaterialEditingLibraryImpl::FindMaterialEditorForAsset(Material))
+	{
+		UMaterial* WorkingMaterial = Cast<UMaterial>(MaterialEditor->GetMaterialInterface());
+		if (WorkingMaterial && WorkingMaterial != Material)
+		{
+			WorkingMaterial->Modify();
+			WorkingMaterial->EditorX = X;
+			WorkingMaterial->EditorY = Y;
+
+			UMaterialGraph* WorkingGraph = WorkingMaterial->MaterialGraph;
+			if (WorkingGraph && WorkingGraph->RootNode)
+			{
+				WorkingGraph->RootNode->Modify();
+				WorkingGraph->RootNode->NodePosX = X;
+				WorkingGraph->RootNode->NodePosY = Y;
+				WorkingGraph->NotifyGraphChanged();
+			}
+		}
+	}
+}
+
 TArray<UTexture*> UMaterialEditingLibrary::GetUsedTextures(UMaterial* Material)
 {
 	return UMaterialEditingLibrary::GetMaterialUsedTextures(Material);
@@ -1504,7 +1596,10 @@ TArray<UTexture*> UMaterialEditingLibrary::GetUsedTextures(UMaterial* Material)
 TArray<UTexture*> UMaterialEditingLibrary::GetMaterialUsedTextures(UMaterialInterface* MaterialInterface)
 {
 	TArray<UTexture*> OutTextures;
-	MaterialInterface->GetUsedTextures(OutTextures, GetCurrentMaterialQualityLevelChecked());
+	if (MaterialInterface)
+	{
+		MaterialInterface->GetUsedTextures(OutTextures, GetCurrentMaterialQualityLevelChecked());
+	}
 	return OutTextures;
 }
 
@@ -1690,10 +1785,6 @@ void UMaterialEditingLibrary::UpdateMaterialFunctions(TArray<UMaterialFunctionIn
 void UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(UMaterialFunction* MaterialFunction)
 {
 	MaterialEditingLibraryImpl::LayoutMaterialExpressions( MaterialFunction );
-	if (MaterialFunction)
-	{
-		MaterialFunction->MarkPackageDirty();
-	}
 }
 
 void UMaterialEditingLibrary::SetMaterialInstanceParent(UMaterialInstanceConstant* Instance, UMaterialInterface* NewParent)
@@ -1702,7 +1793,6 @@ void UMaterialEditingLibrary::SetMaterialInstanceParent(UMaterialInstanceConstan
 	{
 		FMaterialUpdateContext UpdateContext;
 		Instance->SetParentEditorOnly(NewParent);
-		Instance->MarkPackageDirty();
 	}
 }
 
@@ -1711,7 +1801,6 @@ void UMaterialEditingLibrary::ClearAllMaterialInstanceParameters(UMaterialInstan
 	if (Instance)
 	{
 		Instance->ClearParameterValuesEditorOnly();
-		Instance->MarkPackageDirty();
 	}
 }
 
@@ -1733,6 +1822,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceScalarParameterValue(UMaterialI
 	{
 		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+		bResult = true;
 	}
 	return bResult;
 }
@@ -1755,6 +1845,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceTextureParameterValue(UMaterial
 	{
 		Instance->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+		bResult = true;
 	}
 	return bResult;
 }
@@ -1777,6 +1868,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceRuntimeVirtualTextureParameterV
 	{
 		Instance->SetRuntimeVirtualTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+		bResult = true;
 	}
 	return bResult;
 }
@@ -1799,6 +1891,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceSparseVolumeTextureParameterVal
 	{
 		Instance->SetSparseVolumeTextureParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+		bResult = true;
 	}
 	return bResult;
 }
@@ -1844,6 +1937,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceVectorParameterValue(UMaterialI
 	{
 		Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(ParameterName, Association, Association == EMaterialParameterAssociation::LayerParameter ? 0 : INDEX_NONE), Value);
 		UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
+		bResult = true;
 	}
 	return bResult;
 }
@@ -1876,6 +1970,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceStaticSwitchParameterValue(UMat
 		{
 			UMaterialEditingLibrary::UpdateMaterialInstance(Instance);
 		}
+		bResult = true;
 	}
 	return bResult;
 }
@@ -2438,7 +2533,7 @@ FMaterialStatistics UMaterialEditingLibrary::GetStatistics(class UMaterialInterf
 
 UMaterialInterface* UMaterialEditingLibrary::GetNaniteOverrideMaterial(UMaterialInterface* Material)
 {
-	return Material->GetNaniteOverride();
+	return Material ? Material->GetNaniteOverride() : nullptr;
 }
 
 UMaterialExpressionComment* UMaterialEditingLibrary::AddCommentBox(UObject* MaterialOrFunction, const FString& Text, int32 X, int32 Y, int32 Width, int32 Height)
@@ -2829,4 +2924,131 @@ TArray<FMaterialFunctionOutputInfo> UMaterialEditingLibrary::GetMaterialFunction
 		OutputInfo.Description = FunctionOutput.ExpressionOutput->Description;
 	}
 	return OutputInfos;
+}
+
+UMaterialExpressionNamedRerouteDeclaration* UMaterialEditingLibrary::CreateNamedRerouteDeclaration(UObject* MaterialOrFunction, FName Name, FLinearColor NodeColor, int32 NodePosX, int32 NodePosY)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	if (!RequireExpressionCollection(MaterialOrFunction))
+	{
+		return nullptr;
+	}
+
+	if (Name.IsNone())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Name must not be None."));
+		return nullptr;
+	}
+
+	MaterialOrFunction->Modify();
+
+	UMaterial* Material = Cast<UMaterial>(MaterialOrFunction);
+	UMaterialExpressionNamedRerouteDeclaration* Declaration = CastChecked<UMaterialExpressionNamedRerouteDeclaration>(
+		CreateMaterialExpressionEx(Material, Cast<UMaterialFunction>(MaterialOrFunction), UMaterialExpressionNamedRerouteDeclaration::StaticClass(), nullptr, NodePosX, NodePosY));
+	SetNamedRerouteNameAndColor(Declaration, Name, NodeColor);
+	NotifyMaterialEditorOfChange(Material);
+	return Declaration;
+}
+
+void UMaterialEditingLibrary::UpdateNamedRerouteDeclaration(UMaterialExpressionNamedRerouteDeclaration* Declaration, FName Name, FLinearColor NodeColor)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	if (!RequireExpressionInCollection(Declaration, TEXT("Declaration")))
+	{
+		return;
+	}
+
+	if (Name.IsNone())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Name must not be None."));
+		return;
+	}
+
+	Declaration->Modify();
+	SetNamedRerouteNameAndColor(Declaration, Name, NodeColor);
+	Declaration->MarkPackageDirty();
+	NotifyMaterialEditorOfChange(Cast<UMaterial>(Declaration->GetOuter()));
+}
+
+UMaterialExpressionNamedRerouteUsage* UMaterialEditingLibrary::CreateNamedRerouteUsage(UMaterialExpressionNamedRerouteDeclaration* Declaration, int32 NodePosX, int32 NodePosY)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	if (!RequireExpressionInCollection(Declaration, TEXT("Declaration")))
+	{
+		return nullptr;
+	}
+
+	UObject* MaterialOrFunction = Declaration->GetOuter();
+	MaterialOrFunction->Modify();
+
+	UMaterial* Material = Cast<UMaterial>(MaterialOrFunction);
+	UMaterialExpressionNamedRerouteUsage* Usage = CastChecked<UMaterialExpressionNamedRerouteUsage>(
+		CreateMaterialExpressionEx(Material, Cast<UMaterialFunction>(MaterialOrFunction), UMaterialExpressionNamedRerouteUsage::StaticClass(), nullptr, NodePosX, NodePosY));
+	Usage->SubgraphExpression = Declaration->SubgraphExpression;
+	Usage->SetDeclaration(Declaration);
+	NotifyMaterialEditorOfChange(Material);
+	return Usage;
+}
+
+void UMaterialEditingLibrary::SetNamedRerouteDeclaration(UMaterialExpressionNamedRerouteUsage* Usage, UMaterialExpressionNamedRerouteDeclaration* Declaration)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	if (!RequireExpressionInCollection(Usage, TEXT("Usage")) || !RequireExpressionInCollection(Declaration, TEXT("Declaration")))
+	{
+		return;
+	}
+
+	// Copy and paste only looks for a usage's declaration in the usage's own asset, and a pointer into another asset's
+	// graph would make that asset a hidden dependency of this one.
+	if (Usage->GetOuter() != Declaration->GetOuter())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Usage '%s' and Declaration '%s' are in different assets ('%s' and '%s')."),
+			*Usage->GetName(), *Declaration->GetName(), *Usage->GetOuter()->GetPathName(), *Declaration->GetOuter()->GetPathName()));
+		return;
+	}
+
+	Usage->Modify();
+	Usage->SetDeclaration(Declaration);
+	Usage->MarkPackageDirty();
+	NotifyMaterialEditorOfChange(Cast<UMaterial>(Usage->GetOuter()));
+}
+
+UMaterialExpressionNamedRerouteDeclaration* UMaterialEditingLibrary::GetNamedRerouteDeclaration(UMaterialExpressionNamedRerouteUsage* Usage)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	if (!RequireExpressionInCollection(Usage, TEXT("Usage")))
+	{
+		return nullptr;
+	}
+
+	// Deleting a declaration marks it as garbage but leaves its usages pointing at it.
+	return IsValid(Usage->Declaration) ? Usage->Declaration.Get() : nullptr;
+}
+
+TArray<UMaterialExpressionNamedRerouteUsage*> UMaterialEditingLibrary::GetNamedRerouteUsages(UMaterialExpressionNamedRerouteDeclaration* Declaration)
+{
+	using namespace MaterialEditingLibraryImpl;
+
+	TArray<UMaterialExpressionNamedRerouteUsage*> Usages;
+
+	FMaterialExpressionCollection* Collection = RequireExpressionInCollection(Declaration, TEXT("Declaration"));
+	if (!Collection)
+	{
+		return Usages;
+	}
+
+	for (UMaterialExpression* Expression : Collection->Expressions)
+	{
+		UMaterialExpressionNamedRerouteUsage* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression);
+		if (Usage && Usage->Declaration == Declaration)
+		{
+			Usages.Add(Usage);
+		}
+	}
+	return Usages;
 }

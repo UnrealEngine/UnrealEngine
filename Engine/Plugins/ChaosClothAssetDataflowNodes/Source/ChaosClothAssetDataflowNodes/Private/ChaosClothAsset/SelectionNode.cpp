@@ -308,7 +308,7 @@ void FChaosClothAssetSelectionNode_v2::OnImport(UE::Dataflow::FContext& Context)
 	}
 	else
 	{
-		Context.Warning(
+		Context.Error(
 			FText::Format(LOCTEXT("NoMatchingSelectionFoundDetails", "No matching selection with the name \"{0}\" has been found to import."),
 				FText::FromName(InInputName))
 			, this
@@ -336,7 +336,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	else
 	{
-		Context.Warning(
+		Context.Error(
 			FText::Format(LOCTEXT("NoMatchingSecondarySelectionFoundDetails", "No matching secondary selection with the name \"{0}\" has been found to import."),
 				FText::FromName(InInputName))
 			, this

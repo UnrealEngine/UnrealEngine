@@ -14,6 +14,8 @@
 #include "Customizations/MVVMPropertyBindingExtension.h"
 #include "Customizations/MVVMWidgetBlueprintDiffProvider.h"
 #include "Customizations/MVVMWidgetContextMenuExtension.h"
+#include "Designer/MVVMDesignerPreview.h"
+#include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -94,10 +96,27 @@ void FModelViewViewModelEditorModule::StartupModule()
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FModelViewViewModelEditorModule::HandleRegisterMenus));
 
 	UE::MVVM::FMVVMWidgetBlueprintDiff::RegisterCustomDiff(MakeShared<FMVVMWidgetBlueprintDiffProvider>());
+
+	ObjectsReplacedDelegateHandle = FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &FModelViewViewModelEditorModule::HandleObjectsReplaced);
+}
+
+void FModelViewViewModelEditorModule::HandleObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap)
+{
+	// Covers view-model blueprint recompiles too, not just the WBP's own.
+	if (UMVVMEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>() : nullptr)
+	{
+		Subsystem->HandleObjectsReplaced(ReplacementMap);
+	}
 }
 
 void FModelViewViewModelEditorModule::ShutdownModule()
 {
+	if (ObjectsReplacedDelegateHandle.IsValid())
+	{
+		FCoreUObjectDelegates::OnObjectsReplaced.Remove(ObjectsReplacedDelegateHandle);
+		ObjectsReplacedDelegateHandle.Reset();
+	}
+
 	UE::MVVM::FMVVMWidgetBlueprintDiff::UnregisterCustomDiff();
 
 	UnregisterMenus();
@@ -186,10 +205,78 @@ void FModelViewViewModelEditorModule::HandleRenameFieldReferences(UBlueprint* Bl
 void FModelViewViewModelEditorModule::HandleDeactiveMode(FWidgetBlueprintApplicationMode& InDesignerMode)
 {
 	TSharedPtr<FWidgetBlueprintEditor> BP = InDesignerMode.GetBlueprintEditor();
-	if (BP && BP->IsEditorClosing())
+	if (BP)
 	{
-		InDesignerMode.OnPostActivateMode.RemoveAll(this);
-		InDesignerMode.OnPreDeactivateMode.RemoveAll(this);
+		BP->OnWidgetPreviewUpdated.RemoveAll(this);
+		BP->OnWidgetPreviewReady.RemoveAll(this);
+
+		if (BP->IsEditorClosing())
+		{
+			InDesignerMode.OnPostActivateMode.RemoveAll(this);
+			InDesignerMode.OnPreDeactivateMode.RemoveAll(this);
+
+			if (GEditor)
+			{
+				if (UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>())
+				{
+					Subsystem->SetDesignTimePreviewWidget(BP->GetWidgetBlueprintObj(), nullptr);
+					Subsystem->SetWidgetBlueprintEditor(BP->GetWidgetBlueprintObj(), nullptr);
+					Subsystem->InvalidatePreviewViewModels(BP->GetWidgetBlueprintObj());
+				}
+			}
+		}
+	}
+}
+
+void FModelViewViewModelEditorModule::HandleWidgetPreviewUpdated(TWeakPtr<FWidgetBlueprintEditor> WeakBlueprintEditor)
+{
+	// OnWidgetPreviewUpdated fires when the preview is being recreated - too early to write properties
+	// because slate widgets are not constructed yet. We only refresh our cached widget pointer here;
+	// HandleWidgetPreviewReady (below) drives the compiled view once the designer view is live.
+	TSharedPtr<FWidgetBlueprintEditor> BlueprintEditor = WeakBlueprintEditor.Pin();
+	if (!BlueprintEditor || !GEditor)
+	{
+		return;
+	}
+	UWidgetBlueprint* WidgetBlueprint = BlueprintEditor->GetWidgetBlueprintObj();
+	UUserWidget* DesignTimeWidget = BlueprintEditor->GetPreview();
+	if (!WidgetBlueprint || !DesignTimeWidget)
+	{
+		return;
+	}
+	if (UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>())
+	{
+		Subsystem->SetDesignTimePreviewWidget(WidgetBlueprint, DesignTimeWidget);
+	}
+}
+
+void FModelViewViewModelEditorModule::HandleWidgetPreviewReady(TWeakPtr<FWidgetBlueprintEditor> WeakBlueprintEditor)
+{
+	// OnWidgetPreviewReady fires after SDesignerView finishes rebuilding the live preview - slate
+	// widgets are constructed and SynchronizeProperties has run, so our writes will stick.
+	TSharedPtr<FWidgetBlueprintEditor> BlueprintEditor = WeakBlueprintEditor.Pin();
+	if (!BlueprintEditor || !GEditor)
+	{
+		return;
+	}
+	UWidgetBlueprint* WidgetBlueprint = BlueprintEditor->GetWidgetBlueprintObj();
+	UUserWidget* DesignTimeWidget = BlueprintEditor->GetPreview();
+	if (!WidgetBlueprint || !DesignTimeWidget)
+	{
+		return;
+	}
+	if (UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>())
+	{
+		Subsystem->SetDesignTimePreviewWidget(WidgetBlueprint, DesignTimeWidget);
+
+		// Toggle-off flips the active state and then refreshes the preview, which re-fires this
+		// handler; gate here so disable-correctness doesn't hinge on the helpers' internal
+		// re-check of the same state.
+		if (Subsystem->IsBlueprintPreviewActive(WidgetBlueprint))
+		{
+			// A WBP never compiled with a view returns false and the rows show "compile to preview".
+			UE::MVVM::FMVVMDesignerPreview::EditorDriveCompiledView(WidgetBlueprint, DesignTimeWidget);
+		}
 	}
 }
 
@@ -197,6 +284,26 @@ void FModelViewViewModelEditorModule::HandleActivateMode(FWidgetBlueprintApplica
 {
 	if (TSharedPtr<FWidgetBlueprintEditor> BP = InDesignerMode.GetBlueprintEditor())
 	{
+		// OnWidgetPreviewUpdated fires early (preview recreated, slate widgets not yet built); we use
+		// it to refresh our cached widget pointer. OnWidgetPreviewReady fires after the designer
+		// view finishes rebuilding and is the only safe time to push property writes that have to
+		// survive the rest of the compile flow.
+		// The mode can be re-activated without an interleaved deactivate; drop any previous
+		// registration first so the handlers never run (and apply the preview) twice per event.
+		TWeakPtr<FWidgetBlueprintEditor> WeakDesignerPreviewBP = BP;
+		BP->OnWidgetPreviewUpdated.RemoveAll(this);
+		BP->OnWidgetPreviewReady.RemoveAll(this);
+		BP->OnWidgetPreviewUpdated.AddRaw(this, &FModelViewViewModelEditorModule::HandleWidgetPreviewUpdated, WeakDesignerPreviewBP);
+		BP->OnWidgetPreviewReady.AddRaw(this, &FModelViewViewModelEditorModule::HandleWidgetPreviewReady, WeakDesignerPreviewBP);
+		if (GEditor)
+		{
+			if (UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>())
+			{
+				Subsystem->SetWidgetBlueprintEditor(BP->GetWidgetBlueprintObj(), BP);
+			}
+		}
+		HandleWidgetPreviewReady(WeakDesignerPreviewBP);
+
 		if (!BP->GetExternalEditorWidget(FMVVMBindingSummoner::DrawerID))
 		{
 			bool bIsDrawerTab = true;

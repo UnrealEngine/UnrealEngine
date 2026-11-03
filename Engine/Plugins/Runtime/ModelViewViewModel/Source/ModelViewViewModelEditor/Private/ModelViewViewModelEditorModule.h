@@ -19,6 +19,7 @@ namespace UE::MVVM
 
 class FMVVMBindPropertiesDetailView;
 class FWidgetBlueprintApplicationMode;
+class FWidgetBlueprintEditor;
 class FWorkflowAllowedTabSet;
 class UBlueprint;
 class UWidgetBlueprint;
@@ -51,6 +52,12 @@ private:
 	void HandleCollectSaveOverrides(const UWidgetBlueprintGeneratedClass* GeneratedClass, FObjectCollectSaveOverridesContext SaveContext);
 	void HandleRegisterMenus();
 	void UnregisterMenus();
+
+	// Designer-time MVVM binding preview hooks (see MVVMDesignerPreview.h).
+	void HandleObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
+	void HandleWidgetPreviewUpdated(TWeakPtr<FWidgetBlueprintEditor> WeakBlueprintEditor);
+	void HandleWidgetPreviewReady(TWeakPtr<FWidgetBlueprintEditor> WeakBlueprintEditor);
+	FDelegateHandle ObjectsReplacedDelegateHandle;
 
 private:
 	TSharedPtr<UE::MVVM::FMVVMPropertyBindingExtension> PropertyBindingExtension;

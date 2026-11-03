@@ -6,6 +6,7 @@
 #include "MaterialExpressionNamedReroute.generated.h"
 
 class UMaterialExpressionNamedRerouteDeclaration;
+class UMaterialExpressionNamedRerouteUsage;
 
 UCLASS(abstract, MinimalAPI)
 class UMaterialExpressionNamedRerouteBase : public UMaterialExpressionRerouteBase
@@ -106,6 +107,13 @@ public:
 	// The variable GUID, to support copy across graphs
 	UPROPERTY()
 	FGuid DeclarationGuid;
+
+	/**
+	 * Link this usage to a declaration, keeping Declaration and DeclarationGuid in sync.
+	 * @param	InDeclaration	The declaration to link to. Must not be null.
+	 * @note	Does not touch the graph node; callers that own one must refresh it themselves.
+	 */
+	ENGINE_API void SetDeclaration(UMaterialExpressionNamedRerouteDeclaration* InDeclaration);
 
 	// Check that the declaration isn't deleted
 	bool IsDeclarationValid() const;
