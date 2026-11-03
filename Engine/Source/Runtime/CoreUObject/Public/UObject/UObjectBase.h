@@ -714,6 +714,25 @@ COREUOBJECT_API void SetPreCreateCompiledInClassDefaultObjects(bool bPreCreate);
 /** Current value of the SetPreCreateCompiledInClassDefaultObjects setting (see above). */
 COREUOBJECT_API bool GetPreCreateCompiledInClassDefaultObjects();
 
+/**
+ * Whether CoreUObject can delay registering compiled-in types until their module loads (see
+ * SetDelayCompiledInTypesOfUnloadedModules). Not with constinit UObjects, whose types are built in place rather than
+ * registered.
+ */
+#ifndef UE_WITH_DELAY_REGISTERED_MODULES
+	#define UE_WITH_DELAY_REGISTERED_MODULES (!UE_WITH_CONSTINIT_UOBJECT)
+#endif
+static_assert(!(UE_WITH_DELAY_REGISTERED_MODULES && UE_WITH_CONSTINIT_UOBJECT), "UE_WITH_DELAY_REGISTERED_MODULES isn't supported with UE_WITH_CONSTINIT_UOBJECT");
+
+/**
+ * Delays registering the compiled-in types of linked modules until a module that links against them, directly or not,
+ * loads, the way a modular build registers a library's types when the library loads. In a monolithic program that
+ * starts few of its linked modules, this skips building most types. Only the modules in LinkedModuleDependencies
+ * (linked module to the linked modules it links against directly) are delayed. Must be called before CoreUObject
+ * starts, and never in a modular build, where loading a module's library already does this.
+ */
+COREUOBJECT_API void SetDelayCompiledInTypesOfUnloadedModules(TMap<FName, TArray<FName>>&& LinkedModuleDependencies);
+
 #if !UE_WITH_CONSTINIT_UOBJECT
 /**
  * Helper class to perform registration of object information.  It blindly forwards a call to RegisterCompiledInInfo

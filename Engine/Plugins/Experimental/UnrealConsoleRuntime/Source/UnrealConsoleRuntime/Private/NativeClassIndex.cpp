@@ -16,46 +16,17 @@
 #include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Modules/CompiledInModuleDependencies.h"
 #include "Modules/ModuleManager.h"
 #include "Modules/ModuleManifest.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Templates/UniquePtr.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUnrealConsoleClassIndex, Log, All);
 
 namespace UE::UnrealConsole::NativeClassIndex
 {
-
-#if IS_MONOLITHIC
-
-	// Every linked class registers at startup, so a bare-name miss means the class does not
-	// exist - nothing is resolvable by loading.
-	int32 FindModulesForClass(const FString& ClassName, TArray<FName>& OutModules)
-	{
-		return OutModules.Num();
-	}
-
-	int32 FindModulesForType(const FString& TypeName, TArray<FName>& OutModules, ESearchCase::Type SearchCase)
-	{
-		return OutModules.Num();
-	}
-
-	int32 FindModulesForEnum(const FString& EnumName, TArray<FName>& OutModules)
-	{
-		return OutModules.Num();
-	}
-
-	int32 FindEngineNamesForScriptName(const FString& ScriptName, TArray<FString>& OutEngineNames)
-	{
-		return OutEngineNames.Num();
-	}
-
-	bool HasScriptName(const FString& EngineName)
-	{
-		return false;
-	}
-
-#else // !IS_MONOLITHIC
 
 namespace Private
 {
@@ -123,6 +94,28 @@ namespace Private
 		}
 	}
 
+	static void AddTypeNames(FName ModuleName, const FJsonObject& ModuleEntry)
+	{
+		FModuleTypeNames Types;
+		ModuleEntry.TryGetStringArrayField(TEXT("Classes"), Types.Classes);
+		ModuleEntry.TryGetStringArrayField(TEXT("Structs"), Types.Structs);
+		ModuleEntry.TryGetStringArrayField(TEXT("Enums"), Types.Enums);
+		ModuleEntry.TryGetStringArrayField(TEXT("Delegates"), Types.Delegates);
+		const TSharedPtr<FJsonObject>* ScriptNames = nullptr;
+		if (ModuleEntry.TryGetObjectField(TEXT("ScriptNames"), ScriptNames))
+		{
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& ScriptName : (*ScriptNames)->Values)
+			{
+				FString EngineName;
+				if (ScriptName.Value.IsValid() && ScriptName.Value->TryGetString(EngineName))
+				{
+					Types.ScriptNames.Add(FString(FStringView(ScriptName.Key)), MoveTemp(EngineName));
+				}
+			}
+		}
+		AddTypeNames(ModuleName, Types);
+	}
+
 	static void AddUnloadedModules(const TArray<FName, TInlineAllocator<1>>* Found, TArray<FName>& OutModules)
 	{
 		if (Found)
@@ -140,6 +133,112 @@ namespace Private
 	}
 	static bool bIndexBuilt = false;
 
+#if IS_MONOLITHIC
+	/**
+	 * Whether the program delays compiled-in types (EnableForDelayedCompiledInTypes). Otherwise every linked type is
+	 * registered at startup and the index has nothing to add: an unloaded module it named would define no type that
+	 * isn't already there.
+	 */
+	static bool bDelayingCompiledInTypes = false;
+
+	/** The native-class manifest UBT writes beside the monolithic executable */
+	static FString GetExecutableManifestPath()
+	{
+		return FPaths::ChangeExtension(FPlatformProcess::ExecutablePath(), TEXT("uclasses"));
+	}
+
+	/** The text of the manifest beside the monolithic executable, or nothing when it is missing or can't be read */
+	static FString ReadExecutableManifestText()
+	{
+		const FString ManifestPath = GetExecutableManifestPath();
+		if (!IFileManager::Get().FileExists(*ManifestPath))
+		{
+			return FString();
+		}
+
+		TArray<uint8> ManifestBytes;
+		if (TUniquePtr<FArchive> Reader = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*ManifestPath)))
+		{
+			const int64 TotalSize = Reader->TotalSize();
+			if (TotalSize > 0 && TotalSize <= MAX_int32)
+			{
+				ManifestBytes.SetNumUninitialized(static_cast<int32>(TotalSize));
+				Reader->Serialize(ManifestBytes.GetData(), ManifestBytes.Num());
+				if (Reader->IsError())
+				{
+					ManifestBytes.Empty();
+				}
+			}
+		}
+		if (ManifestBytes.IsEmpty())
+		{
+			UE_LOGF(LogUnrealConsoleClassIndex, Warning, "Could not read '%ls'", *ManifestPath);
+			return FString();
+		}
+		const FUTF8ToTCHAR ManifestText(reinterpret_cast<const UTF8CHAR*>(ManifestBytes.GetData()), ManifestBytes.Num());
+		return FString::ConstructFromPtrSize(ManifestText.Get(), ManifestText.Length());
+	}
+
+	// The executable's .uclasses lists every linked module. Modules whose types are already registered are in it
+	// too, and loaded ones are filtered out at query time, as for a modular build.
+	static void BuildIndex()
+	{
+		if (!bDelayingCompiledInTypes)
+		{
+			return;
+		}
+
+		const double StartTime = FPlatformTime::Seconds();
+		int32 NumManifestModules = 0;
+		int32 NumUnlinkedModules = 0;
+
+		// UBT writes the manifest after every link, but a failed write or a copy can leave one from another build. Only
+		// the modules linked into this executable can be started, which its compiled-in dependency table lists.
+		TSet<FName> LinkedModules;
+		for (const FCompiledInModuleDependencies& LinkedModule : FCompiledInModuleDependencies::GetAll())
+		{
+			LinkedModules.Add(FName(LinkedModule.ModuleName));
+		}
+
+		// { "BuildId": "", "Modules": { "Module": { "Classes": [...], ..., "ScriptNames": { "Script": "Engine", ... } }, ... } }
+		const FString ManifestText = ReadExecutableManifestText();
+		if (!ManifestText.IsEmpty())
+		{
+			TSharedPtr<FJsonObject> Manifest;
+			const TSharedPtr<FJsonObject>* Modules = nullptr;
+			if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::CreateFromView(ManifestText), Manifest) || !Manifest.IsValid())
+			{
+				UE_LOGF(LogUnrealConsoleClassIndex, Warning, "Could not parse the native-class manifest");
+			}
+			else if (Manifest->TryGetObjectField(TEXT("Modules"), Modules))
+			{
+				for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Module : (*Modules)->Values)
+				{
+					const TSharedPtr<FJsonObject>* ModuleEntry = nullptr;
+					if (Module.Value.IsValid() && Module.Value->TryGetObject(ModuleEntry))
+					{
+						const FName ModuleName(FStringView(Module.Key));
+						if (!LinkedModules.IsEmpty() && !LinkedModules.Contains(ModuleName))
+						{
+							++NumUnlinkedModules;
+							continue;
+						}
+						AddTypeNames(ModuleName, **ModuleEntry);
+						++NumManifestModules;
+					}
+				}
+			}
+		}
+		if (NumUnlinkedModules > 0)
+		{
+			UE_LOGF(LogUnrealConsoleClassIndex, Warning, "Ignored %d modules that '%ls' lists but aren't linked into the executable: it is from another build",
+				NumUnlinkedModules, *GetExecutableManifestPath());
+		}
+		UE_LOGF(LogUnrealConsoleClassIndex, Display,
+			"Native-class index built: %d classes and %d structs/enums/delegates from %d modules in %.0fms.",
+			GClassToModules.Num(), GOtherTypeToModules.Num(), NumManifestModules, (FPlatformTime::Seconds() - StartTime) * 1000.0);
+	}
+#else
 	static void BuildIndex()
 	{
 		const double StartTime = FPlatformTime::Seconds();
@@ -326,24 +425,7 @@ namespace Private
 					const TSharedPtr<FJsonObject>* ModuleEntry = nullptr;
 					if (Directory.ClassModules.IsValid() && Directory.ClassModules->TryGetObjectField(NameToFile.Key, ModuleEntry))
 					{
-						FModuleTypeNames Types;
-						(*ModuleEntry)->TryGetStringArrayField(TEXT("Classes"), Types.Classes);
-						(*ModuleEntry)->TryGetStringArrayField(TEXT("Structs"), Types.Structs);
-						(*ModuleEntry)->TryGetStringArrayField(TEXT("Enums"), Types.Enums);
-						(*ModuleEntry)->TryGetStringArrayField(TEXT("Delegates"), Types.Delegates);
-						const TSharedPtr<FJsonObject>* ScriptNames = nullptr;
-						if ((*ModuleEntry)->TryGetObjectField(TEXT("ScriptNames"), ScriptNames))
-						{
-							for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& ScriptName : (*ScriptNames)->Values)
-							{
-								FString EngineName;
-								if (ScriptName.Value.IsValid() && ScriptName.Value->TryGetString(EngineName))
-								{
-									Types.ScriptNames.Add(FString(FStringView(ScriptName.Key)), MoveTemp(EngineName));
-								}
-							}
-						}
-						AddTypeNames(ModuleName, Types);
+						AddTypeNames(ModuleName, **ModuleEntry);
 						++NumManifestModules;
 					}
 					else
@@ -371,6 +453,7 @@ namespace Private
 			}
 		}
 	}
+#endif // IS_MONOLITHIC
 
 	// The lazy build and the maps are unsynchronized, and every consumer is a game-thread driver;
 	// off-thread callers get "no entry" rather than a race.
@@ -444,6 +527,15 @@ namespace Private
 		return Private::EnsureIndexBuilt() && Private::GEngineNamesWithScriptName.Contains(EngineName);
 	}
 
-#endif // !IS_MONOLITHIC
+#if IS_MONOLITHIC
+	bool EnableForDelayedCompiledInTypes()
+	{
+		// Opened rather than only found, so an unreadable or empty one counts as missing. Not parsed: that costs as much
+		// as building the index, which waits until a type is asked for by name.
+		const TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Private::GetExecutableManifestPath(), FILEREAD_Silent));
+		Private::bDelayingCompiledInTypes = Reader && Reader->TotalSize() > 0;
+		return Private::bDelayingCompiledInTypes;
+	}
+#endif
 
 } // namespace UE::UnrealConsole::NativeClassIndex

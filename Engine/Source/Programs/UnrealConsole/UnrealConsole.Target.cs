@@ -18,9 +18,9 @@ public class UnrealConsoleTarget : TargetRules
 		// The standalone boot registers a module's reflected types only when the module, or one linking against it, loads
 		// (SetDelayCompiledInTypesOfUnloadedModules). It gets which modules link against which from the lists compiled into
 		// each module (FCompiledInModuleDependencies), and the Python resolver finds the module behind a type in <exe>.uclasses.
-		// UE59_COMPAT (CON-10): FN 59890145 (CoreUObject delayed types) is not ported, and 5.9's UBT only accepts the field
-		// (CON-2); until CON-10 lands the standalone target registers every linked module's types at boot, as 5.8 does.
-		//bSupportDelayedCompiledInTypes = true;
+		// Off switches: -NoDelayedTypes at runtime; false here (no table, so nothing is delayed); or
+		// GlobalDefinitions.Add("UE_WITH_DELAY_REGISTERED_MODULES=0") to compile the feature out.
+		bSupportDelayedCompiledInTypes = true;
 
 		if (bBuildAsEditorTarget)
 		{
