@@ -127,6 +127,11 @@ EContentBrowserPathType UContentBrowserDataSource::TryConvertVirtualPath(const F
 	return RootPathVirtualTree.TryConvertVirtualPathToInternal(InPath, OutPath);
 }
 
+EContentBrowserPathType UContentBrowserDataSource::TryConvertVirtualPathToInternalPaths(const FName InPath, TArray<FName>& OutPaths) const
+{
+	return RootPathVirtualTree.TryConvertVirtualPathToInternalPaths(InPath, OutPaths);
+}
+
 bool UContentBrowserDataSource::TryConvertVirtualPathToInternal(const FName InPath, FName& OutInternalPath)
 {
 	if (TryConvertVirtualPath(InPath, OutInternalPath) == EContentBrowserPathType::Internal)
@@ -207,9 +212,11 @@ void UContentBrowserDataSource::RootPathRemoved(const FStringView InInternalPath
 		Path.LeftChopInline(1);
 	}
 
+	// The virtual path may still be needed by other internal roots that share it
 	FName VirtualPath;
-	TryConvertInternalPathToVirtual(FName(Path), VirtualPath);
-	RootPathVirtualTree.RemovePath(VirtualPath, [](FName RemovedPath){});
+	const FName PathFName(Path);
+	TryConvertInternalPathToVirtual(PathFName, VirtualPath);
+	RootPathVirtualTree.RemovePath(VirtualPath, PathFName, [](FName RemovedPath){});
 }
 
 void UContentBrowserDataSource::CompileFilter(const FName InPath, const FContentBrowserDataFilter& InFilter, FContentBrowserDataCompiledFilter& OutCompiledFilter)

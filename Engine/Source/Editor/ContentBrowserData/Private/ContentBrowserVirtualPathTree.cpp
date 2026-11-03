@@ -18,6 +18,7 @@
 void FContentBrowserVirtualPathTree::Reset()
 {
 	VirtualToInternalMounts.Reset();
+	VirtualToAdditionalInternalMounts.Reset();
 	ParentPathToChildPaths.Reset();
 	ChildPathToParentPath.Reset();
 }
@@ -36,7 +37,8 @@ bool FContentBrowserVirtualPathTree::CachePath(FName Path, FName InternalPath, T
 
 	if (ParentPathToChildPaths.Contains(Path))
 	{
-		// Already cached - nothing more to do
+		// Already cached, though possibly for a different internal path
+		AddInternalMount(Path, InternalPath);
 		return false;
 	}
 
@@ -52,7 +54,8 @@ bool FContentBrowserVirtualPathTree::CachePath(FName Path, FName InternalPath, T
 
 		if (ParentPathToChildPaths.Contains(Path))
 		{
-			// Already cached - nothing more to do
+			// Already cached, though possibly for a different internal path
+			AddInternalMount(Path, InternalPath);
 			return false;
 		}
 	}
@@ -126,6 +129,24 @@ bool FContentBrowserVirtualPathTree::CachePath(FName Path, FName InternalPath, T
 	return true;
 }
 
+void FContentBrowserVirtualPathTree::AddInternalMount(FName Path, FName InternalPath)
+{
+	if (InternalPath.IsNone())
+	{
+		return;
+	}
+
+	FName& FirstInternalPath = VirtualToInternalMounts.FindOrAdd(Path);
+	if (FirstInternalPath.IsNone())
+	{
+		FirstInternalPath = InternalPath;
+	}
+	else if (FirstInternalPath != InternalPath)
+	{
+		VirtualToAdditionalInternalMounts.FindOrAdd(Path).AddUnique(InternalPath);
+	}
+}
+
 bool FContentBrowserVirtualPathTree::RemovePath(FName Path, TFunctionRef<void(FName)> OnPathRemoved)
 {
 	if (Path.IsNone())
@@ -185,9 +206,76 @@ bool FContentBrowserVirtualPathTree::RemovePath(FName Path, TFunctionRef<void(FN
 	}
 	
 	VirtualToInternalMounts.Remove(Path);
+	VirtualToAdditionalInternalMounts.Remove(Path);
 	ParentPathToChildPaths.Remove(Path);
 	ChildPathToParentPath.Remove(Path);
 	OnPathRemoved(Path);
+
+	return true;
+}
+
+bool FContentBrowserVirtualPathTree::RemovePath(FName Path, FName InternalPath, TFunctionRef<void(FName)> OnPathRemoved)
+{
+	if (Path.IsNone())
+	{
+		return false;
+	}
+
+	if (InternalPath.IsNone())
+	{
+		return RemovePath(Path, OnPathRemoved);
+	}
+
+	FName* FirstInternalPath = VirtualToInternalMounts.Find(Path);
+	if (!FirstInternalPath)
+	{
+		// Paths are cached without their trailing slash, so if the given path has a trailing slash, test it again now as it may already be cached
+		FString PathStr = Path.ToString();
+		if (PathStr[PathStr.Len() - 1] == '/')
+		{
+			PathStr.RemoveAt(PathStr.Len() - 1, EAllowShrinking::No);
+			Path = *PathStr;
+			FirstInternalPath = VirtualToInternalMounts.Find(Path);
+		}
+
+		if (!FirstInternalPath)
+		{
+			return false;
+		}
+	}
+
+	TArray<FName>* AdditionalInternalPaths = VirtualToAdditionalInternalMounts.Find(Path);
+	if (*FirstInternalPath == InternalPath)
+	{
+		if (AdditionalInternalPaths && AdditionalInternalPaths->Num() > 0)
+		{
+			*FirstInternalPath = (*AdditionalInternalPaths)[0];
+			AdditionalInternalPaths->RemoveAt(0);
+		}
+		else
+		{
+			VirtualToInternalMounts.Remove(Path);
+		}
+	}
+	else if (!AdditionalInternalPaths || AdditionalInternalPaths->Remove(InternalPath) == 0)
+	{
+		return false;
+	}
+
+	if (AdditionalInternalPaths && AdditionalInternalPaths->Num() == 0)
+	{
+		VirtualToAdditionalInternalMounts.Remove(Path);
+	}
+
+	// Keep the path while it's still needed for another internal path, or for its child paths (which may belong to other internal paths)
+	bool bHasChildPaths = false;
+	while (!Path.IsNone() && !VirtualToInternalMounts.Contains(Path) && !(PathExists(Path, bHasChildPaths) && bHasChildPaths))
+	{
+		// Removing this path may leave its parent unneeded too (eg, one whose internal path was removed while it still had this child path)
+		const FName ParentPath = GetParentPath(Path);
+		RemovePath(Path, OnPathRemoved);
+		Path = ParentPath;
+	}
 
 	return true;
 }
@@ -292,6 +380,17 @@ bool FContentBrowserVirtualPathTree::EnumerateSubPaths(FName BasePath, TFunction
 			return true;
 		}
 
+		if (const TArray<FName>* AdditionalInternalPaths = VirtualToAdditionalInternalMounts.Find(ChildPath))
+		{
+			for (const FName AdditionalInternalPath : *AdditionalInternalPaths)
+			{
+				if (!Callback(ChildPath, AdditionalInternalPath))
+				{
+					return true;
+				}
+			}
+		}
+
 		if (bRecurse)
 		{
 			EnumerateSubPaths(ChildPath, Callback, /*bRecurse=*/true);
@@ -337,15 +436,16 @@ const FString& FContentBrowserVirtualPathTree::GetAllFolderPrefix() const
 	return EmptyString;
 }
 
-EContentBrowserPathType FContentBrowserVirtualPathTree::TryConvertVirtualPathToInternal(FStringView InPath, FStringBuilderBase& OutPath) const
+EContentBrowserPathType FContentBrowserVirtualPathTree::FindInternalMount(FStringView InPath, int32& OutMountPathStartIndex, int32& OutMountPathLen, FStringBuilderBase& OutVirtualPath) const
 {
-	OutPath.Reset();
+	OutMountPathStartIndex = INDEX_NONE;
+	OutMountPathLen = INDEX_NONE;
 
 	// Special case
 	static const FStringView RootPath(TEXT("/"));
 	if (InPath.Equals(RootPath))
 	{
-		OutPath.Append(InPath);
+		OutVirtualPath.Append(InPath);
 		return EContentBrowserPathType::Virtual;
 	}
 
@@ -357,6 +457,7 @@ EContentBrowserPathType FContentBrowserVirtualPathTree::TryConvertVirtualPathToI
 	// Walk path until reaches internal mount point or ends remaining as a virtual path
 	bool bFailedPathExists = false;
 	int32 BestMountPointSplitIndex = INDEX_NONE;
+	int32 BestMountPointEndIndex = INDEX_NONE;
 	int32 SplitIndex = 0;
 	const TCHAR* PathStr = InPath.GetData();
 	const TCHAR* PathStrEnd = PathStr + InPath.Len();
@@ -372,6 +473,7 @@ EContentBrowserPathType FContentBrowserVirtualPathTree::TryConvertVirtualPathToI
 				if (!bCheckPathIsFullyVirtual)
 				{
 					BestMountPointSplitIndex = SplitIndex;
+					BestMountPointEndIndex = (int32)(PathCharPtr - PathStr);
 					break;
 				}
 				else
@@ -381,6 +483,7 @@ EContentBrowserPathType FContentBrowserVirtualPathTree::TryConvertVirtualPathToI
 						// This virtual path has other virtual paths as children (which is why bCheckPathIsFullyVirtual returned true)
 						// It's still a valid root to map against though, so keep track of it until we find a better match to use
 						BestMountPointSplitIndex = SplitIndex;
+						BestMountPointEndIndex = (int32)(PathCharPtr - PathStr);
 					}
 					SplitIndex = (int32)(PathCharPtr - PathStr);
 				}
@@ -401,49 +504,131 @@ EContentBrowserPathType FContentBrowserVirtualPathTree::TryConvertVirtualPathToI
 		++PathCharPtr;
 	}
 
-	if (SplitIndex > 0)
+	if (SplitIndex > 0 && BestMountPointSplitIndex == INDEX_NONE)
 	{
-		if (BestMountPointSplitIndex == INDEX_NONE)
+		if (bFailedPathExists)
 		{
-			if (bFailedPathExists)
-			{
-				return EContentBrowserPathType::None;
-			}
+			return EContentBrowserPathType::None;
+		}
 
-			// Strip "/All" to turn fully virtual path into something that can survive being saved/loaded to .ini file for favorites, colors and other systems
-			if (IsShowAllFolderEnabled())
+		// Strip "/All" to turn fully virtual path into something that can survive being saved/loaded to .ini file for favorites, colors and other systems
+		if (IsShowAllFolderEnabled())
+		{
+			FStringView InvariantPathView(InPath);
+			InvariantPathView.RightChopInline(GetAllFolderPrefix().Len());
+			if (InvariantPathView.Len() == 0)
 			{
-				FStringView InvariantPathView(InPath);
-				InvariantPathView.RightChopInline(GetAllFolderPrefix().Len());
-				if (InvariantPathView.Len() == 0)
-				{
-					OutPath.Append(TEXT("/"));
-				}
-				else
-				{
-					OutPath.Append(InvariantPathView);
-				}
+				OutVirtualPath.Append(TEXT("/"));
 			}
 			else
 			{
-				OutPath.Append(InPath);
+				OutVirtualPath.Append(InvariantPathView);
 			}
-
-			return EContentBrowserPathType::Virtual;
+		}
+		else
+		{
+			OutVirtualPath.Append(InPath);
 		}
 
-		FStringView InternalPathView(InPath);
-		InternalPathView.RightChopInline(BestMountPointSplitIndex);
-		OutPath.Append(InternalPathView);
-		return EContentBrowserPathType::Internal;
+		return EContentBrowserPathType::Virtual;
 	}
 	else if (BestMountPointSplitIndex != INDEX_NONE)
 	{
-		OutPath.Append(InPath);
+		OutMountPathStartIndex = BestMountPointSplitIndex;
+		OutMountPathLen = BestMountPointEndIndex;
 		return EContentBrowserPathType::Internal;
 	}
 
 	return EContentBrowserPathType::None;
+}
+
+void FContentBrowserVirtualPathTree::AppendInternalPath(FStringView InPath, int32 MountPathStartIndex, int32 MountPathLen, FName InternalMountPath, FStringBuilderBase& OutPath)
+{
+	const FStringView MountPathLastComponent = InPath.Mid(MountPathStartIndex, MountPathLen - MountPathStartIndex);
+	if (InternalMountPath.IsNone() || FNameBuilder(InternalMountPath).ToView().Equals(MountPathLastComponent, ESearchCase::IgnoreCase))
+	{
+		// The mount's last component is its internal path, so strip the virtual prefix (keeping the case InPath was given in)
+		OutPath.Append(InPath.RightChop(MountPathStartIndex));
+	}
+	else
+	{
+		// The mount is mapped to an internal path with a different name (eg, a plugin shown by its Verse path), so substitute it
+		InternalMountPath.AppendString(OutPath);
+		OutPath.Append(InPath.RightChop(MountPathLen));
+	}
+}
+
+EContentBrowserPathType FContentBrowserVirtualPathTree::TryConvertVirtualPathToInternal(FStringView InPath, FStringBuilderBase& OutPath) const
+{
+	OutPath.Reset();
+
+	int32 MountPathStartIndex = INDEX_NONE;
+	int32 MountPathLen = INDEX_NONE;
+	const EContentBrowserPathType PathType = FindInternalMount(InPath, MountPathStartIndex, MountPathLen, OutPath);
+	if (PathType == EContentBrowserPathType::Internal)
+	{
+		const FName* InternalMountPath = VirtualToInternalMounts.Find(FName(InPath.Left(MountPathLen)));
+		AppendInternalPath(InPath, MountPathStartIndex, MountPathLen, InternalMountPath ? *InternalMountPath : NAME_None, OutPath);
+	}
+	return PathType;
+}
+
+EContentBrowserPathType FContentBrowserVirtualPathTree::TryConvertVirtualPathToInternalPaths(FStringView InPath, TArray<FName>& OutPaths) const
+{
+	OutPaths.Reset();
+
+	int32 MountPathStartIndex = INDEX_NONE;
+	int32 MountPathLen = INDEX_NONE;
+	FNameBuilder PathBuilder;
+	const EContentBrowserPathType PathType = FindInternalMount(InPath, MountPathStartIndex, MountPathLen, PathBuilder);
+	if (PathType == EContentBrowserPathType::Virtual)
+	{
+		OutPaths.Add(FName(PathBuilder));
+	}
+	else if (PathType == EContentBrowserPathType::Internal)
+	{
+		auto AddAdditionalInternalPaths = [this, InPath, &PathBuilder, &OutPaths](const FName InMountPath, const int32 InMountPathStartIndex, const int32 InMountPathLen)
+		{
+			if (const TArray<FName>* AdditionalInternalMountPaths = VirtualToAdditionalInternalMounts.Find(InMountPath))
+			{
+				for (const FName AdditionalInternalMountPath : *AdditionalInternalMountPaths)
+				{
+					PathBuilder.Reset();
+					AppendInternalPath(InPath, InMountPathStartIndex, InMountPathLen, AdditionalInternalMountPath, PathBuilder);
+					OutPaths.Add(FName(PathBuilder));
+				}
+			}
+		};
+
+		const FName MountPath(InPath.Left(MountPathLen));
+		const FName* InternalMountPath = VirtualToInternalMounts.Find(MountPath);
+		AppendInternalPath(InPath, MountPathStartIndex, MountPathLen, InternalMountPath ? *InternalMountPath : NAME_None, PathBuilder);
+		OutPaths.Add(FName(PathBuilder));
+		AddAdditionalInternalPaths(MountPath, MountPathStartIndex, MountPathLen);
+
+		// The path is also within any mounts that are ancestors of its mount (eg, a plugin shown by its Verse path that has others nested in it)
+		for (FName AncestorMountPath = GetParentPath(MountPath); !AncestorMountPath.IsNone(); AncestorMountPath = GetParentPath(AncestorMountPath))
+		{
+			if (const FName* AncestorInternalMountPath = VirtualToInternalMounts.Find(AncestorMountPath))
+			{
+				const FNameBuilder AncestorMountPathBuilder(AncestorMountPath);
+				const int32 AncestorMountPathLen = AncestorMountPathBuilder.Len();
+				int32 AncestorMountPathStartIndex = INDEX_NONE;
+				AncestorMountPathBuilder.ToView().FindLastChar(TEXT('/'), AncestorMountPathStartIndex);
+
+				PathBuilder.Reset();
+				AppendInternalPath(InPath, AncestorMountPathStartIndex, AncestorMountPathLen, *AncestorInternalMountPath, PathBuilder);
+				OutPaths.Add(FName(PathBuilder));
+				AddAdditionalInternalPaths(AncestorMountPath, AncestorMountPathStartIndex, AncestorMountPathLen);
+			}
+		}
+	}
+	return PathType;
+}
+
+EContentBrowserPathType FContentBrowserVirtualPathTree::TryConvertVirtualPathToInternalPaths(FName InPath, TArray<FName>& OutPaths) const
+{
+	return TryConvertVirtualPathToInternalPaths(FNameBuilder(InPath).ToView(), OutPaths);
 }
 
 EContentBrowserPathType FContentBrowserVirtualPathTree::TryConvertVirtualPathToInternal(FStringView InPath, FString& OutPath) const

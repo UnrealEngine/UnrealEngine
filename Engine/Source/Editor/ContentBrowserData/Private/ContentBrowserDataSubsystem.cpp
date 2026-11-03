@@ -1099,8 +1099,22 @@ void UContentBrowserDataSubsystem::ConvertInternalPathToVirtual(const FStringVie
 		{
 			if (UsePluginVersePath(Plugin.ToSharedRef()))
 			{
-				OutPath.Append(FPathViews::GetPath(UE::String::RemoveFromEnd(FStringView(Plugin->GetVersePath()), TEXTVIEW("/"))));
-				OutPath.Append(InPath.GetData(), InPath.Len());
+				const FStringView PluginVersePath = UE::String::RemoveFromEnd(FStringView(Plugin->GetVersePath()), TEXTVIEW("/"));
+
+				bool bHadClassesPrefix = false;
+				FPathViews::GetMountPointNameFromPath(InPath, &bHadClassesPrefix);
+				if (bHadClassesPrefix)
+				{
+					// Class paths keep their (prefixed) mount point folder, under the parent of the Verse path
+					OutPath.Append(FPathViews::GetPath(PluginVersePath));
+					OutPath.Append(InPath.GetData(), InPath.Len());
+				}
+				else
+				{
+					// Replace the mount point with the whole Verse path, so that plugins with equal or nested Verse paths share the same folders
+					OutPath.Append(PluginVersePath);
+					OutPath.Append(InPath.RightChop(GetMountPoint().Len() + 1));
+				}
 				return;
 			}
 		}

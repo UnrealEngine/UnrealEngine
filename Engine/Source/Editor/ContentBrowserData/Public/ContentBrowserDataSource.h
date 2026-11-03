@@ -899,6 +899,13 @@ public:
 	UE_API EContentBrowserPathType TryConvertVirtualPath(const FName InPath, FName& OutPath) const;
 
 	/**
+	 * Attempt to convert the given virtual path to all of its internal paths, as a virtual path may be mapped to multiple internal roots (eg, plugins that share a Verse path)
+	 *
+	 * @return As TryConvertVirtualPath. When Internal is returned, OutPaths contains every internal path (the first being the one TryConvertVirtualPath returns)
+	 */
+	UE_API EContentBrowserPathType TryConvertVirtualPathToInternalPaths(const FName InPath, TArray<FName>& OutPaths) const;
+
+	/**
 	 * Rebuilds the tree of virtual paths that ends with internal roots
 	 */
 	UE_API virtual void BuildRootPathVirtualTree();

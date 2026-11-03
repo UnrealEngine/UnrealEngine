@@ -426,17 +426,75 @@ bool UContentBrowserAssetDataSource::CreatePathFilter(FAssetFilterInputParams& P
 	Params.AssetDataFilter->bFilterExcludesAllAssets = true;
 	Params.AssetDataFilter->ItemAttributeFilter = InFilter.ItemAttributeFilter;
 
-	FName ConvertedPath;
-	const EContentBrowserPathType ConvertedPathType = Params.DataSource->TryConvertVirtualPath(InPath, ConvertedPath);
+	// A virtual path within one mapped to multiple internal roots (eg, plugins that share a Verse path) has an internal path within each of them
+	TArray<FName> ConvertedPaths;
+	const EContentBrowserPathType ConvertedPathType = Params.DataSource->TryConvertVirtualPathToInternalPaths(InPath, ConvertedPaths);
 
 	if (ConvertedPathType == EContentBrowserPathType::Internal)
 	{
-		Params.InternalPaths.Add(ConvertedPath);
+		for (const FName ConvertedPath : ConvertedPaths)
+		{
+			Params.InternalPaths.Add(ConvertedPath);
+		}
 	}
 	else if (ConvertedPathType != EContentBrowserPathType::Virtual)
 	{
 		return false;
 	}
+
+	// Caches the virtual sub-paths of InPath, which may exist even when InPath is also internal (eg, a plugin shown by its Verse path that's nested in another's)
+	auto CacheVirtualSubPaths = [&Params, InPath]()
+	{
+		FContentBrowserCompiledVirtualFolderFilter* VirtualFolderFilter = nullptr;
+		Params.DataSource->GetRootPathVirtualTree().EnumerateSubPaths(InPath, [&Params, &VirtualFolderFilter](FName VirtualSubPath, FName InternalSubPath)
+		{
+			if (!InternalSubPath.IsNone())
+			{
+				if (UContentBrowserAssetDataSource::PathPassesCompiledDataFilter(*Params.AssetDataFilter, InternalSubPath))
+				{
+					Params.AssetDataFilter->CachedSubPaths.Add(InternalSubPath);
+				}
+			}
+			else
+			{
+				// Determine if any internal path under VirtualSubPath passes
+				bool bPassesFilter = false;
+				Params.DataSource->GetRootPathVirtualTree().EnumerateSubPaths(VirtualSubPath, [&Params, &VirtualFolderFilter, &bPassesFilter](FName RecursiveVirtualSubPath, FName RecursiveInternalSubPath)
+				{
+					bPassesFilter = bPassesFilter || (!RecursiveInternalSubPath.IsNone() && UContentBrowserAssetDataSource::PathPassesCompiledDataFilter(*Params.AssetDataFilter, RecursiveInternalSubPath));
+					return bPassesFilter == false;
+				}, true);
+
+				if (bPassesFilter)
+				{
+					if (!VirtualFolderFilter)
+					{
+						VirtualFolderFilter = &Params.FilterList->FindOrAddFilter<FContentBrowserCompiledVirtualFolderFilter>();
+					}
+
+					if (!VirtualFolderFilter->CachedSubPaths.Contains(VirtualSubPath))
+					{
+						VirtualFolderFilter->CachedSubPaths.Add(VirtualSubPath, Params.DataSource->CreateVirtualFolderItem(VirtualSubPath));
+					}
+				}
+			}
+
+			return true;
+		}, false);
+	};
+
+	// Adds the internal roots mounted (recursively) under InPath
+	auto AddInternalSubPathRoots = [&Params, InPath]()
+	{
+		Params.DataSource->GetRootPathVirtualTree().EnumerateSubPaths(InPath, [&Params](FName VirtualSubPath, FName InternalSubPath)
+		{
+			if (!InternalSubPath.IsNone() && UContentBrowserAssetDataSource::PathPassesCompiledDataFilter(*Params.AssetDataFilter, InternalSubPath))
+			{
+				Params.InternalPaths.Add(InternalSubPath);
+			}
+			return true;
+		}, true);
+	};
 
 	if (Params.bIncludeFolders)
 	{
@@ -472,59 +530,35 @@ bool UContentBrowserAssetDataSource::CreatePathFilter(FAssetFilterInputParams& P
 		{
 			Params.AssetDataFilter->bRunFolderQueryOnDemand = true;
 			Params.AssetDataFilter->VirtualPathToScanOnDemand = InPath.ToString();
+
+			if (Params.bIncludeFiles && ConvertedPathType == EContentBrowserPathType::Internal)
+			{
+				// Params.InternalPaths already contains ConvertedPaths, but may also have internal mounts nested under it
+				AddInternalSubPathRoots();
+			}
 		}
 		else
 		{
 			if (ConvertedPathType == EContentBrowserPathType::Internal)
 			{
-				SubPathEnumeration(ConvertedPath, [&Params](FName SubPath)
+				for (const FName ConvertedPath : ConvertedPaths)
 				{
-					if (UContentBrowserAssetDataSource::PathPassesCompiledDataFilter(*Params.AssetDataFilter, SubPath))
+					SubPathEnumeration(ConvertedPath, [&Params](FName SubPath)
 					{
-						Params.AssetDataFilter->CachedSubPaths.Add(SubPath);
-					}
+						if (UContentBrowserAssetDataSource::PathPassesCompiledDataFilter(*Params.AssetDataFilter, SubPath))
+						{
+							Params.AssetDataFilter->CachedSubPaths.Add(SubPath);
+						}
 
-					return true;
-				}, false);
+						return true;
+					}, false);
+				}
+
+				CacheVirtualSubPaths();
 			}
 			else if (ConvertedPathType == EContentBrowserPathType::Virtual)
 			{
-				FContentBrowserCompiledVirtualFolderFilter* VirtualFolderFilter = nullptr;
-				Params.DataSource->GetRootPathVirtualTree().EnumerateSubPaths(InPath, [&Params, &VirtualFolderFilter](FName VirtualSubPath, FName InternalSubPath)
-				{
-					if (!InternalSubPath.IsNone())
-					{
-						if (UContentBrowserAssetDataSource::PathPassesCompiledDataFilter(*Params.AssetDataFilter, InternalSubPath))
-						{
-							Params.AssetDataFilter->CachedSubPaths.Add(InternalSubPath);
-						}
-					}
-					else
-					{
-						// Determine if any internal path under VirtualSubPath passes
-						bool bPassesFilter = false;
-						Params.DataSource->GetRootPathVirtualTree().EnumerateSubPaths(VirtualSubPath, [&Params, &VirtualFolderFilter, &bPassesFilter](FName RecursiveVirtualSubPath, FName RecursiveInternalSubPath)
-						{
-							bPassesFilter = bPassesFilter || (!RecursiveInternalSubPath.IsNone() && UContentBrowserAssetDataSource::PathPassesCompiledDataFilter(*Params.AssetDataFilter, RecursiveInternalSubPath));
-							return bPassesFilter == false;
-						}, true);
-
-						if (bPassesFilter)
-						{
-							if (!VirtualFolderFilter)
-							{
-								VirtualFolderFilter = &Params.FilterList->FindOrAddFilter<FContentBrowserCompiledVirtualFolderFilter>();
-							}
-
-							if (!VirtualFolderFilter->CachedSubPaths.Contains(VirtualSubPath))
-							{
-								VirtualFolderFilter->CachedSubPaths.Add(VirtualSubPath, Params.DataSource->CreateVirtualFolderItem(VirtualSubPath));
-							}
-						}
-					}
-
-					return true;
-				}, false);
+				CacheVirtualSubPaths();
 			}
 		}
 	}
@@ -534,19 +568,13 @@ bool UContentBrowserAssetDataSource::CreatePathFilter(FAssetFilterInputParams& P
 		{
 			if (ConvertedPathType == EContentBrowserPathType::Internal)
 			{
-				// Nothing more to do, Params.InternalPaths already contains ConvertedPath
+				// Params.InternalPaths already contains ConvertedPaths, but may also have internal mounts nested under it
+				AddInternalSubPathRoots();
 			}
 			else if (ConvertedPathType == EContentBrowserPathType::Virtual)
 			{
 				// Include all internal mounts that pass recursively
-				Params.DataSource->GetRootPathVirtualTree().EnumerateSubPaths(InPath, [&Params](FName VirtualSubPath, FName InternalSubPath)
-				{
-					if (!InternalSubPath.IsNone() && UContentBrowserAssetDataSource::PathPassesCompiledDataFilter(*Params.AssetDataFilter, InternalSubPath))
-					{
-						Params.InternalPaths.Add(InternalSubPath);
-					}
-					return true;
-				}, true);
+				AddInternalSubPathRoots();
 
 				if (Params.InternalPaths.Num() == 0)
 				{
@@ -559,7 +587,7 @@ bool UContentBrowserAssetDataSource::CreatePathFilter(FAssetFilterInputParams& P
 		{
 			if (ConvertedPathType == EContentBrowserPathType::Internal)
 			{
-				// Nothing more to do, Params.InternalPaths already contains ConvertedPath
+				// Nothing more to do, Params.InternalPaths already contains ConvertedPaths
 			}
 			else if (ConvertedPathType == EContentBrowserPathType::Virtual)
 			{
@@ -1975,21 +2003,36 @@ void UContentBrowserAssetDataSource::EnumerateFoldersMatchingFilter(
 				return true;
 			}, true);
 
+			// The starting path may also be internal (eg, a plugin shown by its Verse path that has others nested in it)
+			TArray<FName> StartingInternalPaths;
+			if (DataSource->TryConvertVirtualPathToInternalPaths(StartingVirtualPath, StartingInternalPaths) == EContentBrowserPathType::Internal)
+			{
+				for (const FName StartingInternalPath : StartingInternalPaths)
+				{
+					HandleInternalPath(StartingInternalPath);
+				}
+			}
+
 			// Enumerate virtual path hierarchy again
 			TArray<FName, TInlineAllocator<16>> PathsToScan;
+			TSet<FName> PathsQueuedToScan;
 			PathsToScan.Add(StartingVirtualPath);
 			while (PathsToScan.Num() > 0)
 			{
 				const FName PathToScan = PathsToScan.Pop(EAllowShrinking::No);
-				DataSource->GetRootPathVirtualTree().EnumerateSubPaths(PathToScan, [&DataSource, &InSink, &AssetDataFilter, &VirtualPathsPassedFilter, &PathsToScan, &HandleInternalPath, &CreateFolderItem](FName VirtualSubPath, FName InternalPath)
+				DataSource->GetRootPathVirtualTree().EnumerateSubPaths(PathToScan, [&DataSource, &InSink, &AssetDataFilter, &VirtualPathsPassedFilter, &PathsToScan, &PathsQueuedToScan, &HandleInternalPath, &CreateFolderItem](FName VirtualSubPath, FName InternalPath)
 				{
 					if (VirtualPathsPassedFilter.Contains(VirtualSubPath))
 					{
 						if (!InternalPath.IsNone())
 						{
-							if (!InSink.ProduceItem(CreateFolderItem(InternalPath)))
+							// A virtual path mapped to multiple internal paths passes if any of them do, so this one must be tested itself (its sub-paths are tested by HandleInternalPath)
+							if (UContentBrowserAssetDataSource::PathPassesCompiledDataFilter(*AssetDataFilter, InternalPath))
 							{
-								return false;
+								if (!InSink.ProduceItem(CreateFolderItem(InternalPath)))
+								{
+									return false;
+								}
 							}
 
 							HandleInternalPath(InternalPath);
@@ -2002,7 +2045,13 @@ void UContentBrowserAssetDataSource::EnumerateFoldersMatchingFilter(
 							}
 						}
 
-						PathsToScan.Add(VirtualSubPath);
+						// Virtual paths mapped to multiple internal paths are enumerated once per internal path, but only need scanning once
+						bool bIsAlreadyQueued = false;
+						PathsQueuedToScan.Add(VirtualSubPath, &bIsAlreadyQueued);
+						if (!bIsAlreadyQueued)
+						{
+							PathsToScan.Add(VirtualSubPath);
+						}
 					}
 					return true;
 				}, false);
@@ -2010,10 +2059,13 @@ void UContentBrowserAssetDataSource::EnumerateFoldersMatchingFilter(
 		}
 		else
 		{
-			FName InternalPath;
-			if (DataSource->TryConvertVirtualPathToInternal(StartingVirtualPath, InternalPath))
+			TArray<FName> InternalPaths;
+			if (DataSource->TryConvertVirtualPathToInternalPaths(StartingVirtualPath, InternalPaths) == EContentBrowserPathType::Internal)
 			{
-				HandleInternalPath(InternalPath);
+				for (const FName InternalPath : InternalPaths)
+				{
+					HandleInternalPath(InternalPath);
+				}
 			}
 		}
 	}
@@ -2221,17 +2273,24 @@ void UContentBrowserAssetDataSource::EnumerateItemsMatchingFilter(const FContent
 
 void UContentBrowserAssetDataSource::EnumerateItemsAtPath(const FName InPath, const EContentBrowserItemTypeFilter InItemTypeFilter, TFunctionRef<bool(FContentBrowserItemData&&)> InCallback)
 {
-	FName InternalPath;
-	if (!TryConvertVirtualPathToInternal(InPath, InternalPath))
+	// A virtual path may be mapped to multiple internal paths (eg, plugins that share a Verse path)
+	TArray<FName> InternalPaths;
+	if (TryConvertVirtualPathToInternalPaths(InPath, InternalPaths) != EContentBrowserPathType::Internal)
 	{
 		return;
 	}
-	
+
 	if (EnumHasAnyFlags(InItemTypeFilter, EContentBrowserItemTypeFilter::IncludeFolders))
 	{
-		if (AssetRegistry->PathExists(InternalPath))
+		for (const FName InternalPath : InternalPaths)
 		{
-			InCallback(CreateAssetFolderItem(InternalPath));
+			if (AssetRegistry->PathExists(InternalPath))
+			{
+				if (!InCallback(CreateAssetFolderItem(InternalPath)))
+				{
+					return;
+				}
+			}
 		}
 	}
 
@@ -2239,7 +2298,7 @@ void UContentBrowserAssetDataSource::EnumerateItemsAtPath(const FName InPath, co
 	{
 		FARFilter ARFilter;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		ARFilter.ObjectPaths.Add(InternalPath);
+		ARFilter.ObjectPaths.Append(InternalPaths);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		AssetRegistry->EnumerateAssets(ARFilter, [this, &InCallback](const FAssetData& AssetData)
 		{
@@ -2454,18 +2513,27 @@ bool UContentBrowserAssetDataSource::IsFolderVisible(const FName InPath, const E
 		return false;
 	};
 
-	FName ConvertedPath;
-	const EContentBrowserPathType ConvertedPathType = TryConvertVirtualPath(InPath, ConvertedPath);
+	TArray<FName> ConvertedPaths;
+	const EContentBrowserPathType ConvertedPathType = TryConvertVirtualPathToInternalPaths(InPath, ConvertedPaths);
 	if (ConvertedPathType == EContentBrowserPathType::Internal)
 	{
-		if (!IsKnownContentPath(ConvertedPath))
+		// A virtual path mapped to multiple internal paths (eg, plugins that share a Verse path) is visible if any of them are
+		for (const FName ConvertedPath : ConvertedPaths)
 		{
-			return false;
+			if (IsKnownContentPath(ConvertedPath) && IsInternalFolderVisible(ConvertedPath))
+			{
+				return true;
+			}
 		}
-		return IsInternalFolderVisible(ConvertedPath);
+
+		// An internal path can also contain virtual paths (eg, a plugin shown by its Verse path that has others nested in it), which are visible as virtual folders are
+		bool bHasVirtualSubPaths = false;
+		return RootPathVirtualTree.PathExists(InPath, bHasVirtualSubPaths) && bHasVirtualSubPaths;
 	}
 	else if (ConvertedPathType == EContentBrowserPathType::Virtual)
 	{
+		const FName ConvertedPath = ConvertedPaths[0];
+
 		bool bAnyVisible = false;
 		// Make virtual folders visible if any of their child folders will be visible
 		RootPathVirtualTree.EnumerateSubPaths(
