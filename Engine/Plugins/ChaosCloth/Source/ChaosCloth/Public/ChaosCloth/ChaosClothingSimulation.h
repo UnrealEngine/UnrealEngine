@@ -89,6 +89,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual int32 GetNumDynamicParticles() const override { return NumDynamicParticles; }
 		virtual int32 GetNumIterations() const override { return NumIterations; }
 		virtual int32 GetNumSubsteps() const override { return NumSubsteps; }
+		CHAOSCLOTH_API virtual FClothCollisionCounts GetColliderCounts() const override;
 		virtual float GetSimulationTime() const override { return SimulationTime; }
 		virtual bool IsTeleported() const override { return bIsTeleported; }
 		//~ End IClothingSimulationInterface Interface
@@ -202,6 +203,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TAtomic<int32> NumDynamicParticles;
 		TAtomic<int32> NumIterations;
 		TAtomic<int32> NumSubsteps;
+		TAtomic<int32> NumColliderSpheres{0};
+		TAtomic<int32> NumColliderSphereConnections{0};
+		TAtomic<int32> NumColliderConvexes{0};
+		TAtomic<int32> NumColliderBoxes{0};
+		TAtomic<int32> NumColliderExtrudedTaperedCapsules{0};
 		TAtomic<float> SimulationTime;
 		TAtomic<bool> bIsTeleported;
 

@@ -3508,6 +3508,8 @@ void ARecastNavMesh::DrawDebugPathCorridor(NavNodeRef const* PathPolys, int32 Nu
 
 void ARecastNavMesh::OnNavMeshTilesUpdated(const TArray<FNavTileRef>& ChangedTiles)
 {
+	TotalUpdatedTilesCount += ChangedTiles.Num();
+
 	InvalidateAffectedPaths(ChangedTiles);
 }
 
@@ -5215,6 +5217,13 @@ void ARecastNavMesh::UpdateActiveTiles(const TArray<FNavigationInvokerRaw>& Invo
 
 	ActiveTiles.Reset();
 
+	// Each invoker's removal radius is capped so the loops below visit at most TileNumberHardLimit tiles for it. The cap is per invoker;
+	// the working sets grow with every invoker.
+	// The loops visit 2 * Radius / TileDim tiles per axis plus up to three more: the floor, the ceil and the inclusive range add one each.
+	constexpr int32 TilesVisitedBeyondDiameter = 3;
+	const int32 MaxTilesPerAxis = FMath::FloorToInt32(FMath::Sqrt(static_cast<double>(TileNumberHardLimit)));
+	const FVector::FReal MaxInvokerRadius = FMath::Max(0., (MaxTilesPerAxis - TilesVisitedBeyondDiameter) * TileDim / 2.);
+
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ARecastNavMesh::MinMaxDistance);
 		for (const FNavigationInvokerRaw& Invoker : InvokerLocations)
@@ -5224,18 +5233,39 @@ void ARecastNavMesh::UpdateActiveTiles(const TArray<FNavigationInvokerRaw>& Invo
 				continue;
 			}
 
-			const FVector InvokerRelativeLocation = ToNavMeshRelativeLocation(NavmeshOrigin, Invoker.Location);
-			const  FVector::FReal TileCenterDistanceToRemoveSq = FMath::Square(TileDim * UE_SQRT_2 / 2 + Invoker.RadiusMax);
-			const  FVector::FReal TileCenterDistanceToAddSq = FMath::Square(TileDim * UE_SQRT_2 / 2 + Invoker.RadiusMin);
+			FVector::FReal RadiusMax = Invoker.RadiusMax;
+			FVector::FReal RadiusMin = Invoker.RadiusMin;
+			if (RadiusMax > MaxInvokerRadius)
+			{
+				if (!bHasLoggedInvokerRadiusClamp)
+				{
+					bHasLoggedInvokerRadiusClamp = true;
+					UE_LOGF(LogNavigation, Warning
+						, "%ls: the invoker at (%.0f, %.0f) has removal radius %.0f, more tiles than TileNumberHardLimit (%d) allows. "
+						  "Clamping it to %.0f. Later clamps on this navmesh are not logged."
+						, *GetName(), Invoker.Location.X, Invoker.Location.Y, Invoker.RadiusMax, TileNumberHardLimit, MaxInvokerRadius);
+				}
 
-			const int64 MinX = FMath::FloorToInt((InvokerRelativeLocation.X - Invoker.RadiusMax) / TileDim);
-			const int64 MaxX = FMath::CeilToInt((InvokerRelativeLocation.X + Invoker.RadiusMax) / TileDim);
-			const int64 MinY = FMath::FloorToInt((InvokerRelativeLocation.Y - Invoker.RadiusMax) / TileDim);
-			const int64 MaxY = FMath::CeilToInt((InvokerRelativeLocation.Y + Invoker.RadiusMax) / TileDim);
-			ensureMsgf(IntFitsIn<int32>(MinX), TEXT("MinX %lld is out of tile coordinate range. Location: %f, Radius %f, TileSize: %f"), MinX, InvokerRelativeLocation.X, Invoker.RadiusMax, TileDim);
-			ensureMsgf(IntFitsIn<int32>(MaxX), TEXT("MaxX %lld is out of tile coordinate range. Location: %f, Radius %f, TileSize: %f"), MaxX, InvokerRelativeLocation.X, Invoker.RadiusMax, TileDim);
-			ensureMsgf(IntFitsIn<int32>(MinY), TEXT("MinY %lld is out of tile coordinate range. Location: %f, Radius %f, TileSize: %f"), MinY, InvokerRelativeLocation.Y, Invoker.RadiusMax, TileDim);
-			ensureMsgf(IntFitsIn<int32>(MaxY), TEXT("MaxY %lld is out of tile coordinate range. Location: %f, Radius %f, TileSize: %f"), MaxY, InvokerRelativeLocation.Y, Invoker.RadiusMax, TileDim);
+				RadiusMax = MaxInvokerRadius;
+				RadiusMin = FMath::Min(RadiusMin, RadiusMax);
+			}
+
+			const FVector InvokerRelativeLocation = ToNavMeshRelativeLocation(NavmeshOrigin, Invoker.Location);
+			const  FVector::FReal TileCenterDistanceToRemoveSq = FMath::Square(TileDim * UE_SQRT_2 / 2 + RadiusMax);
+			const  FVector::FReal TileCenterDistanceToAddSq = FMath::Square(TileDim * UE_SQRT_2 / 2 + RadiusMin);
+
+			const int64 MinX = FMath::FloorToInt((InvokerRelativeLocation.X - RadiusMax) / TileDim);
+			const int64 MaxX = FMath::CeilToInt((InvokerRelativeLocation.X + RadiusMax) / TileDim);
+			const int64 MinY = FMath::FloorToInt((InvokerRelativeLocation.Y - RadiusMax) / TileDim);
+			const int64 MaxY = FMath::CeilToInt((InvokerRelativeLocation.Y + RadiusMax) / TileDim);
+			ensureMsgf(IntFitsIn<int32>(MinX), TEXT("MinX %lld is out of tile coordinate range. Location: %f, Radius %f, TileSize: %f")
+				, MinX, InvokerRelativeLocation.X, RadiusMax, TileDim);
+			ensureMsgf(IntFitsIn<int32>(MaxX), TEXT("MaxX %lld is out of tile coordinate range. Location: %f, Radius %f, TileSize: %f")
+				, MaxX, InvokerRelativeLocation.X, RadiusMax, TileDim);
+			ensureMsgf(IntFitsIn<int32>(MinY), TEXT("MinY %lld is out of tile coordinate range. Location: %f, Radius %f, TileSize: %f")
+				, MinY, InvokerRelativeLocation.Y, RadiusMax, TileDim);
+			ensureMsgf(IntFitsIn<int32>(MaxY), TEXT("MaxY %lld is out of tile coordinate range. Location: %f, Radius %f, TileSize: %f")
+				, MaxY, InvokerRelativeLocation.Y, RadiusMax, TileDim);
 			
 			const int32 MinTileX = static_cast<int32>(FMath::Clamp(MinX, TNumericLimits<int32>::Min(), TNumericLimits<int32>::Max()));
 			const int32 MaxTileX = static_cast<int32>(FMath::Clamp(MaxX, TNumericLimits<int32>::Min(), TNumericLimits<int32>::Max()));

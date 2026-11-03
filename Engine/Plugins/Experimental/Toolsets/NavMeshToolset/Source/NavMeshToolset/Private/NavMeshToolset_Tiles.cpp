@@ -37,12 +37,8 @@ FNavMeshToolsetTileInfo UNavMeshToolset::GetTileInfo(
 	Info.TileX = TileX;
 	Info.TileY = TileY;
 	const FIntPoint Coord(TileX, TileY);
-#if UE59_COMPAT // GetNavMeshTileBoundsFromCoord / GetTileBuildState are UE6-only: CoordBounds unset, BuildState Unknown
-	Info.BuildState = ENavMeshToolsetTileBuildState::Unknown;
-#else
 	Info.CoordBounds = Navmesh->GetNavMeshTileBoundsFromCoord(Coord);
 	Info.BuildState = NavMeshToolset::ConvertTileBuildState(Navmesh->GetTileBuildState(Coord));
-#endif
 	Info.bInActiveSet = Navmesh->GetActiveTileSet().Contains(Coord);
 
 	TArray<FNavTileRef> TileRefs;

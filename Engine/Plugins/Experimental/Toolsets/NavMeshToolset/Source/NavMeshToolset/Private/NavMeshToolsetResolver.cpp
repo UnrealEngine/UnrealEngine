@@ -422,25 +422,18 @@ namespace NavMeshToolset
 
 	void FillCustomLinkEntry(UNavLinkCustomComponent& LinkComponent, FNavMeshToolsetNavLinkInfo& OutEntry)
 	{
-#if UE59_COMPAT // FNavLinkGeometry / GetLinkGeometry are UE6-only: 5.8's GetLinkData gives the direction
-		FVector UnusedLeft, UnusedRight;
-		ENavLinkDirection::Type LinkDirection = ENavLinkDirection::BothWays;
-		LinkComponent.GetLinkData(UnusedLeft, UnusedRight, LinkDirection);
-#else
-		FNavLinkGeometry RelativeGeometry;
-		LinkComponent.GetLinkGeometry(RelativeGeometry);
-#endif
+		// UE59: 5.9 has no segment links on UNavLinkCustomComponent (UE6 59576255), so read the point link data
+		FVector RelativeStart = FVector::ZeroVector;
+		FVector RelativeEnd = FVector::ZeroVector;
+		ENavLinkDirection::Type Direction = ENavLinkDirection::BothWays;
+		LinkComponent.GetLinkData(RelativeStart, RelativeEnd, Direction);
 
 		OutEntry.Kind = ENavMeshToolsetLinkKind::CustomLinkComponent;
 		OutEntry.OwnerActor = LinkComponent.GetOwner();
 		OutEntry.Component = &LinkComponent;
 		OutEntry.Start = LinkComponent.GetStartPoint();
 		OutEntry.End = LinkComponent.GetEndPoint();
-#if UE59_COMPAT
-		OutEntry.Direction = LinkDirection;
-#else
-		OutEntry.Direction = RelativeGeometry.Direction;
-#endif
+		OutEntry.Direction = Direction;
 		OutEntry.AreaClass = LinkComponent.GetEnabledArea();
 		OutEntry.DisabledAreaClass = LinkComponent.GetDisabledArea();
 		OutEntry.bEnabled = LinkComponent.IsEnabled();
@@ -460,10 +453,6 @@ namespace NavMeshToolset
 
 	void FillAdaptiveStats(const ARecastNavMesh& Navmesh, FNavMeshToolsetAdaptiveBuildStats& OutStats)
 	{
-#if UE59_COMPAT // FAdaptiveNavMeshBuildStats / GetAdaptiveBuildStats are UE6-only: report the feature as off
-		OutStats.bAvailable = false;
-	}
-#else
 		FAdaptiveNavMeshBuildStats EngineStats;
 		if (!Navmesh.GetAdaptiveBuildStats(EngineStats))
 		{
@@ -478,13 +467,11 @@ namespace NavMeshToolset
 		OutStats.PendingCount = EngineStats.PendingCount;
 		OutStats.BuildingCount = EngineStats.BuildingCount;
 		OutStats.ActiveCount = EngineStats.ActiveCount;
-		OutStats.PassiveCount = EngineStats.PassiveCount;
+		OutStats.PassiveCount = EngineStats.FrozenCount; // UE59: 5.9 predates the Frozen->Passive rename (UE6 55795088)
 		OutStats.DeferredDirtyCount = EngineStats.DeferredDirtyCount;
 		OutStats.bPreserveTiles = EngineStats.bPreserveTiles;
 	}
-#endif // UE59_COMPAT
 
-#if !UE59_COMPAT // ENavMeshTileBuildState is UE6-only (adaptive navmesh)
 	ENavMeshToolsetTileBuildState ConvertTileBuildState(const ENavMeshTileBuildState EngineState)
 	{
 		switch (EngineState)
@@ -505,7 +492,6 @@ namespace NavMeshToolset
 				return ENavMeshToolsetTileBuildState::Unknown;
 		}
 	}
-#endif // UE59_COMPAT
 
 	namespace
 	{

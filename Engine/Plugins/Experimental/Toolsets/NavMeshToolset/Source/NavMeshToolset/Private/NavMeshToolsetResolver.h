@@ -104,10 +104,8 @@ namespace NavMeshToolset
 	/** Copies a navmesh's progressive-build statistics; bAvailable false when the feature is off. */
 	void FillAdaptiveStats(const ARecastNavMesh& Navmesh, FNavMeshToolsetAdaptiveBuildStats& OutStats);
 
-#if !UE59_COMPAT // ENavMeshTileBuildState is UE6-only (adaptive navmesh)
 	/** Maps the engine per-tile build state onto the toolset mirror enum. */
 	ENavMeshToolsetTileBuildState ConvertTileBuildState(ENavMeshTileBuildState EngineState);
-#endif
 
 	/**
 	 * Reads a protected enum/byte/int UPROPERTY by name; for values with no public accessor.
