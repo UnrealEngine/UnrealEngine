@@ -787,6 +787,13 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 	bool bValidateChildren = !HasNodeFlags(EPropertyNodeFlags::SkipChildValidation);
 	bool bValidateChildrenKeyNodes = false;		// by default, we don't check this, since it's just for Map properties
 
+	// Item nodes are always created with a property, so if it no longer resolves the field was destroyed out from under us
+	// (e.g. a user defined struct member was renamed) and this node is stale. Treat it as an invalid object which will cause a refresh.
+	if (!Property.IsValid() && AsItemPropertyNode())
+	{
+		return EPropertyDataValidationResult::ObjectInvalid;
+	}
+
 	// If we have rebuilt children since last EnsureDataIsValid call let the caller know
 	if (bChildrenRebuilt)
 	{
