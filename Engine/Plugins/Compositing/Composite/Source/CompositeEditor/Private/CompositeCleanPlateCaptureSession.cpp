@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CompositeActor.h"
+#include "Editor.h"
 #include "EditorAssetLibrary.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Layers/CompositeLayerPlate.h"
@@ -77,6 +78,13 @@ bool UCompositeCleanPlateCaptureSession::Cancel()
 UTexture2D* UCompositeCleanPlateCaptureSession::SaveAsset(const FString& PackageName)
 {
 	if (!IsReady() || !FPackageName::IsValidLongPackageName(PackageName))
+	{
+		return nullptr;
+	}
+
+	// The editor asset queries refuse to run during PIE, so an existing asset would read as missing and
+	// a new one could be created but neither saved nor deleted again.
+	if (GEditor && GEditor->PlayWorld)
 	{
 		return nullptr;
 	}

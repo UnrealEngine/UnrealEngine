@@ -195,8 +195,12 @@ private:
 	/** Allow clipboard paste to share the copy operation without exposing unregistered sources to scripting. */
 	friend class SCompositePanelLayerTree;
 
-	/** Copy a registered or clipboard layer, clearing copied mesh ownership. The caller owns the transaction. */
-	static UCompositeLayerBase* CopyLayer(ACompositeActor& DestinationActor, UCompositeLayerBase& SourceLayer, int32 Index);
+	/**
+	 * Copy a registered or clipboard layer. The caller owns the transaction.
+	 * Copied plate mesh ownership is cleared unless bTransferPlateMeshes is set, which is only safe when the
+	 * source plate no longer exists (a cut). Meshes still used by another plate in the actor are then rejected.
+	 */
+	static UCompositeLayerBase* CopyLayer(ACompositeActor& DestinationActor, UCompositeLayerBase& SourceLayer, int32 Index, bool bTransferPlateMeshes = false);
 
 	/** Load the material selected by the editor defaults, or return null when automatic application is disabled. */
 	static UMaterialInterface* ResolveDefaultCompositeMeshMaterial();

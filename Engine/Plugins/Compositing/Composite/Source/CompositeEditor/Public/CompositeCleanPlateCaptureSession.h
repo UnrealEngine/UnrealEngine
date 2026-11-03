@@ -27,6 +27,7 @@ public:
 	 * Save the capture to a long package name such as /Game/Plates/CleanPlate and assign it to the keyer.
 	 * Returns the saved texture on success, including when the keyer disappears during saving and assignment is skipped.
 	 * Returns null on failure, leaving the capture available for a retry while IsReady() remains true.
+	 * Always fails during Play In Editor.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Composite|Editor|Clean Plate")
 	UTexture2D* SaveAsset(const FString& PackageName);

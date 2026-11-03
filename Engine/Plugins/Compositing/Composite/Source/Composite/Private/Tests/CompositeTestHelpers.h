@@ -19,6 +19,9 @@ namespace UE::Composite::Tests
 // clear of blur boundaries; small enough for fast texture allocation and readback).
 inline const FIntPoint GTestViewSize(64, 32);
 
+// Expected values assume the default display gamma, so test views do not follow the configurable engine setting.
+inline constexpr float GTestDisplayGamma = 2.2f;
+
 // Owns all game-thread resources needed to create a minimal FSceneView for
 // render-thread dispatch: a dummy render target, a view family, and the view itself.
 // Members are declared in construction order so that DummyRT is alive when ViewFamily
@@ -43,8 +46,8 @@ private:
 	TUniquePtr<FSceneView> TestView;
 
 public:
-	/** Optional display gamma; zero retains the render target default. */
-	explicit FCompositeTestView(float DisplayGammaOverride = 0.0f)
+	/** Display gamma for the view; zero uses the engine's configurable display gamma instead. */
+	explicit FCompositeTestView(float DisplayGammaOverride = GTestDisplayGamma)
 		: ViewFamily(FSceneViewFamily::ConstructionValues(&DummyRT, nullptr, FEngineShowFlags(ESFIM_Game))
 			.SetTime(FGameTime()))
 	{
