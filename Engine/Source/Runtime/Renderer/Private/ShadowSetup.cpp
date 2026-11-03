@@ -5126,7 +5126,10 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 					int32 NumShadowMaps = 1;
 					EShadowDepthCacheMode CacheMode[2] = { SDCM_Uncached, SDCM_Uncached };
 
-					if (!bAnyViewIsSceneCapture && !ProjectedShadowInitializer.bRayTracedDistanceField)
+					// UE59 web: a light with several whole-scene initializers (the WebGPU cube-face fallback, one per face) stays
+					// uncached: the cached shadow map is kept per light, so its faces would overwrite each other's cache
+					const bool bSingleWholeSceneShadow = ProjectedShadowInitializers.Num() == 1 || !IsWebGPUSM5ShaderPlatform(ShaderPlatform);
+					if (!bAnyViewIsSceneCapture && !ProjectedShadowInitializer.bRayTracedDistanceField && bSingleWholeSceneShadow)
 					{
 						FIntPoint ShadowMapSize( SizeX + ShadowBorder * 2, SizeY + ShadowBorder * 2 );
 

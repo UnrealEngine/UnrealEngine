@@ -2125,6 +2125,14 @@ bool FProjectedShadowInfo::IsWholeSceneDirectionalShadow() const
 
 bool FProjectedShadowInfo::IsWholeScenePointLightShadow() const
 {
+	// UE59 web: a face of the WebGPU cube-face fallback (a point or rect light shadow that is neither one-pass, distance-field
+	// nor virtual) is a perspective shadow: it takes the spot-light paths (depth bias, frustum stencil, occlusion query)
+	if (bWholeSceneShadow && !bOnePassPointLightShadow && !bRayTracedDistanceField && !bVSM
+		&& IsWebGPUSM5ShaderPlatform(LightSceneInfo->Scene->GetShaderPlatform()))
+	{
+		return false;
+	}
+
 	return bWholeSceneShadow && (LightSceneInfo->Proxy->GetLightType() == LightType_Point || LightSceneInfo->Proxy->GetLightType() == LightType_Rect);
 }
 

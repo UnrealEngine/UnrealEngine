@@ -82,6 +82,12 @@ bool FPointLightSceneProxy::GetWholeSceneProjectedShadowInitializer(const FScene
 	if ((ViewFamily.GetFeatureLevel() >= ERHIFeatureLevel::SM5 || DoesRuntimeSupportOnePassPointLightShadows(ViewFamily.GetShaderPlatform()))
 		&& GAllowPointLightCubemapShadows != 0)
 	{
+		// UE59 web: one perspective shadow per cube face where one-pass cube shadows cannot be rendered (WebGPU SM5)
+		if (GetCubeFaceShadowInitializers(ViewFamily, false, OutInitializers))
+		{
+			return true;
+		}
+
 		FWholeSceneProjectedShadowInitializer& OutInitializer = *new(OutInitializers) FWholeSceneProjectedShadowInitializer;
 		OutInitializer.PreShadowTranslation = -GetLightToWorld().GetOrigin();
 		OutInitializer.WorldToLight = GetWorldToLight().RemoveTranslation();
