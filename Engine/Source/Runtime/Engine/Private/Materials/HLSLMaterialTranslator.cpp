@@ -568,6 +568,16 @@ void FHLSLMaterialTranslator::AppendVersion(FShaderKeyGenerator& KeyGen, EShader
 	KeyGen.AppendSeparator();
 	KeyGen.Append(DDCVersion);
 	KeyGen.AppendSeparator();
+
+	// The web shader platforms translate texture samples differently (shader mip bias, see TextureSample); a change to
+	// that translation takes a new value here, which re-keys those platforms' material shader maps only.
+	if (IsWebGPUShaderPlatform(Platform))
+	{
+		static const FGuid WebMaterialTranslationVersion(0x3E9A64C1, 0x7B254D08, 0xA1F0C93E, 0x52D7B6F4);
+		KeyGen.AppendDebugText(TEXTVIEW("_WebMatTransl_"));
+		KeyGen.Append(WebMaterialTranslationVersion);
+		KeyGen.AppendSeparator();
+	}
 }
 
 FHLSLMaterialTranslator::FHLSLMaterialTranslator(FMaterial* InMaterial,
@@ -7371,11 +7381,20 @@ int32 FHLSLMaterialTranslator::TextureSample(
 	FString SamplerStateCode;
 	bool RequiresManualViewMipBias = AutomaticViewMipBias;
 
+	// WebGPU samplers have no LOD bias, so on the web shader platforms the bias a sampler state carries on other RHIs is
+	// added here: the view's material bias (r.MipMapLODBias plus the temporal upsampling bias) for samples with automatic
+	// view mip bias and for the landscape weightmap sampler, r.MipMapLODBias alone for the other 2D samples. There
+	// View.MaterialTextureMipBias holds both biases and View.MaterialTextureDerivativeMultiply the upsampling bias alone
+	// (FViewInfo::SetupUniformBufferParameters).
+	const bool bShaderSamplerMipBias = IsWebGPUShaderPlatform(Platform) && !bVirtualTexture && GatherMode == TGM_None && TextureType == MCT_Texture2D;
+	bool bShaderSamplerUsesViewMipBias = AutomaticViewMipBias;
+
 	if (!bVirtualTexture) //VT does not have explict samplers (and always requires manual view mip bias)
 	{
 		if (SamplerSource == SSM_FromTextureAsset)
 		{
 			SamplerStateCode = FString::Printf(TEXT("%sSampler"), *TextureName);
+			RequiresManualViewMipBias = AutomaticViewMipBias || bShaderSamplerMipBias;
 		}
 		else
 		{
@@ -7385,18 +7404,19 @@ int32 FHLSLMaterialTranslator::TextureSample(
 			{
 				// Use the shared sampler to save sampler slots
 				SharedSamplerName = AutomaticViewMipBias ? FString(TEXT("View.MaterialTextureBilinearWrapedSampler")) : FString::Printf(TEXT("%s.Wrap_WorldGroupSettings"), GetCurrentMaterialUniformBufferName());
-				RequiresManualViewMipBias = false;
+				RequiresManualViewMipBias = bShaderSamplerMipBias;
 			}
 			else if (SamplerSource == SSM_Clamp_WorldGroupSettings)
 			{
 				// Use the shared sampler to save sampler slots
 				SharedSamplerName = AutomaticViewMipBias ? FString(TEXT("View.MaterialTextureBilinearClampedSampler")) : FString::Printf(TEXT("%s.Clamp_WorldGroupSettings"), GetCurrentMaterialUniformBufferName());
-				RequiresManualViewMipBias = false;
+				RequiresManualViewMipBias = bShaderSamplerMipBias;
 			}
 			else if (SamplerSource == SSM_TerrainWeightmapGroupSettings)
 			{
 				SharedSamplerName = FString(TEXT("View.LandscapeWeightmapSampler"));
-				RequiresManualViewMipBias = false;
+				RequiresManualViewMipBias = bShaderSamplerMipBias;
+				bShaderSamplerUsesViewMipBias = true;
 			}
 
 			if (!SharedSamplerName.IsEmpty())
@@ -7417,22 +7437,36 @@ int32 FHLSLMaterialTranslator::TextureSample(
 
 	if (RequiresManualViewMipBias)
 	{
+		// The bias in mip levels (see bShaderSamplerMipBias above). Virtual textures on the web shader platforms keep the
+		// upsampling bias alone, as elsewhere.
+		const TCHAR* MipBiasCode = TEXT("View.MaterialTextureMipBias");
+		if (bShaderSamplerMipBias && !bShaderSamplerUsesViewMipBias)
+		{
+			MipBiasCode = TEXT("(View.MaterialTextureMipBias - log2(View.MaterialTextureDerivativeMultiply))");
+		}
+		else if (bVirtualTexture && IsWebGPUShaderPlatform(Platform))
+		{
+			MipBiasCode = TEXT("log2(View.MaterialTextureDerivativeMultiply)");
+		}
+
 		if (MipValueMode == TMVM_Derivative)
 		{
 			// When doing derivative based sampling, multiply.
-			int32 Multiplier = AddInlinedCodeChunkZeroDeriv(MCT_Float, TEXT("View.MaterialTextureDerivativeMultiply"));
+			int32 Multiplier = bShaderSamplerMipBias
+				? AddInlinedCodeChunkZeroDeriv(MCT_Float, TEXT("exp2(%s)"), MipBiasCode)
+				: AddInlinedCodeChunkZeroDeriv(MCT_Float, TEXT("View.MaterialTextureDerivativeMultiply"));
 			MipValue0Index = Mul(MipValue0Index, Multiplier);
 			MipValue1Index = Mul(MipValue1Index, Multiplier);
 		}
 		else if (MipValue0Index != INDEX_NONE && (MipValueMode == TMVM_MipLevel || MipValueMode == TMVM_MipBias))
 		{
 			// Adds bias to existing input level bias.
-			MipValue0Index = Add(MipValue0Index, AddInlinedCodeChunkZeroDeriv(MCT_Float, TEXT("View.MaterialTextureMipBias")));
+			MipValue0Index = Add(MipValue0Index, AddInlinedCodeChunkZeroDeriv(MCT_Float, TEXT("%s"), MipBiasCode));
 		}
 		else
 		{
 			// Sets bias.
-			MipValue0Index = AddInlinedCodeChunkZeroDeriv(MCT_Float1, TEXT("View.MaterialTextureMipBias"));
+			MipValue0Index = AddInlinedCodeChunkZeroDeriv(MCT_Float1, TEXT("%s"), MipBiasCode);
 		}
 
 		// If no Mip mode, then use MipBias.
