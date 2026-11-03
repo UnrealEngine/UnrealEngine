@@ -38,6 +38,7 @@
 
 #if WITH_ENGINE
 #include "Engine/NetConnection.h"
+#include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemDelegates.h"
@@ -1934,11 +1935,30 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		}
 
 		{
-			check(WorldContext.Get());
-			check(Connection.Get());
+			UObject* const Context = WorldContext.Get();
+			AVersePredictsClientConnection* const Conn = Connection.Get();
+			/**
+			 * Stopping PIE collects garbage after the client world began tearing down and its player controller, the
+			 * connection's owner, was destroyed: nothing of a dying world is worth keeping alive, and asking the handler
+			 * would read the net connection through that dead owner. Returning false lets AddReferencedObjects drop and
+			 * unlink the object; a check here would fail inside the GC. The world is judged first, so the owner of a dying
+			 * world's connection is never read.
+			 */
+#if WITH_ENGINE
+			const UWorld* const World = Context ? Context->GetWorld() : nullptr;
+			const bool bWorldOrConnectionGone = !World || World->bIsTearingDown || !Conn || !::IsValid(Conn->GetOwner());
+#else
+			const bool bWorldOrConnectionGone = !Context || !Conn;
+#endif
+			if (bWorldOrConnectionGone)
+			{
+				PREDICTS_LOG(VeryVerbose, Node.NodeID, "-> invalid (world tearing down / connection gone)");
+				return false;
+			}
+
 			TArray<uint8> EmptyManagedID;
 			FVersePredictsManagedObjectClient Info{
-				WorldContext.Get(), Connection->GetNetConnection(), Node.NodeID,
+				Context, Conn->GetNetConnection(), Node.NodeID,
 				FMemoryReader{Header.ManagedID ? *Header.ManagedID : EmptyManagedID}};
 			if (!Handler->ClientIsObjectValid(Obj, Info))
 			{
