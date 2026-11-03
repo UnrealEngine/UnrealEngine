@@ -17,6 +17,7 @@
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/PropertyBagRepository.h"
 
+#include "OnDiskOverrides.h"
 #include "OutputDeviceStderr.h"
 
 #include "RequiredProgramMainCPPInclude.h"
@@ -72,12 +73,18 @@ Options:
 	--save=PATH, -s=PATH
 	                   Save the stringified output to an explicit file path
 	--force, -f        Overwrite the output file if it already exists
+	--on-disk-overrides
+	                   Add a top-level "__OverriddenPropertiesOnDisk" block to each
+	                   asset's JSON: the override operations and override sub-arrays
+	                   decoded straight from the package file's tagged-property
+	                   streams, bypassing the loader. Off by default.
 	--batch=PATH       Process a batch of assets described by a JSON file.
 	                   In batch mode FILE is not required. Each asset's JSON is
 	                   streamed to stdout (one document per asset, in command order)
 	                   unless saving is enabled via --save, the "Save" option, or a
-	                   per-command "OutputJson". Command-line --save / --force apply
-	                   to every command and combine with the JSON "Options".
+	                   per-command "OutputJson". Command-line --save / --force /
+	                   --on-disk-overrides apply to every command and combine with
+	                   the JSON "Options".
 	--daemon           Long-lived mode: read stringify requests from stdin (one per
 	                   line) and answer on stdout. FILE is not required. For each
 	                   request a one-line JSON result header is written first,
@@ -104,12 +111,13 @@ Daemon result header (one line of compact JSON, newline terminated):
 
 Batch file format:
 	{
-	    "Options": { "Save": true, "Force": true },
+	    "Options": { "Save": true, "Force": true, "OnDiskOverrides": true },
 	    "Commands": [
 	        {"InputAsset": "D:\\foo\\bar.uasset", "OutputJson": "D:\\result\\bar_uas.json"}
 	    ]
 	}
-	Options and per-command OutputJson are optional. With no save enabled, the
+	Options and per-command OutputJson are optional. "OnDiskOverrides" is the
+	batch equivalent of --on-disk-overrides. With no save enabled, the
 	stringified JSON for every command is written to stdout instead of to files.
 
 Example:
@@ -117,6 +125,7 @@ Example:
 	UnrealAssetStringify.exe --save "D:\Path\To\A.uasset"
 	UnrealAssetStringify.exe --save="D:\Output\A.json" "D:\Path\To\A.uasset"
 	UnrealAssetStringify.exe -s="D:\Output\A.json" -f "D:\Path\To\A.uasset"
+	UnrealAssetStringify.exe --on-disk-overrides "D:\Path\To\A.uasset"
 	UnrealAssetStringify.exe --batch="D:\temp\batch.json"
 	UnrealAssetStringify.exe --daemon   (then feed asset paths on stdin))");
 	UE_LOGFMT(LogUnrealAssetStringify, Display, "{Usage}", Usage);
@@ -151,7 +160,8 @@ namespace UE::Private
 	//
 	// On EReturnCodes::Success the asset loaded and OutJson holds its JSON. Any other
 	// return code is a failure and OutJson/OutPackageName are unspecified.
-	static EReturnCodes LoadAndStringifyAsset(FStringView Filename, UPackage*& OutPackage, FUtf8String& OutJson, FString& OutPackageName);
+	// bOnDiskOverrides adds the top-level block built by UE::AssetStringify::BuildOnDiskOverridesJson.
+	static EReturnCodes LoadAndStringifyAsset(FStringView Filename, bool bOnDiskOverrides, UPackage*& OutPackage, FUtf8String& OutJson, FString& OutPackageName);
 
 	// Moves every object created while loading an asset out of the way so the next asset
 	// minted in the same process starts clean: packages are renamed under /Temp and type
@@ -315,6 +325,7 @@ struct FUnrealAssetStringifyArgs
 	bool bSave = false;
 	FString SavePath;   // explicit output path; empty means use default save dir
 	bool bForce = false;
+	bool bOnDiskOverrides = false;
 	// batch mode:
 	FString BatchFile;  // path to batch JSON; if set, Filename/bSave/SavePath are ignored
 	// daemon mode:
@@ -367,6 +378,10 @@ bool FUnrealAssetStringifyArgs::ParseArgs(int32 ArgC, TCHAR* const ArgV[], FUnre
 		{
 			OutArgs.bForce = true;
 		}
+		else if(Arg == TEXT("--on-disk-overrides"))
+		{
+			OutArgs.bOnDiskOverrides = true;
+		}
 		else if(TryParseFlag(Arg, TEXT("--batch"), Value))
 		{
 			OutArgs.BatchFile = MoveTemp(Value);
@@ -406,7 +421,7 @@ const UTF8CHAR* UE::Private::LexToString(EReturnCodes Code)
 	}
 }
 
-UE::Private::EReturnCodes UE::Private::LoadAndStringifyAsset(FStringView Filename, UPackage*& OutPackage, FUtf8String& OutJson, FString& OutPackageName)
+UE::Private::EReturnCodes UE::Private::LoadAndStringifyAsset(FStringView Filename, bool bOnDiskOverrides, UPackage*& OutPackage, FUtf8String& OutJson, FString& OutPackageName)
 {
 	OutJson.Reset();
 	OutPackageName.Reset();
@@ -476,6 +491,18 @@ UE::Private::EReturnCodes UE::Private::LoadAndStringifyAsset(FStringView Filenam
 	if(OutJson.IsEmpty())
 	{
 		OutJson = "{}"; // This can happen for packages that have no objects, but are otherwise well formed...
+	}
+
+	if(bOnDiskOverrides)
+	{
+		// Read from the file we were given rather than a package-name lookup, since the mount
+		// points registered above are fake and do not map back to disk.
+		const FUtf8String OverridesJson = UE::AssetStringify::BuildOnDiskOverridesJson(OutPackageName, FString(Filename));
+		if(!UE::AssetStringify::InjectTopLevelJsonBlock(OutJson, UE::AssetStringify::OnDiskOverridesKey, OverridesJson))
+		{
+			UE_LOGFMT(LogUnrealAssetStringify, Warning,
+				"Could not add the on-disk overrides block for {File}; it is omitted", Filename);
+		}
 	}
 	return EReturnCodes::Success;
 }
@@ -622,7 +649,7 @@ int32 FUnrealAssetStringifyArgs::StringifyFile(FStringView Filename, const FUnre
 	UPackage* Package = nullptr;
 	FUtf8String Json;
 	FString PackageName;
-	UE::Private::EReturnCodes LoadRet = UE::Private::LoadAndStringifyAsset(Filename, Package, Json, PackageName);
+	UE::Private::EReturnCodes LoadRet = UE::Private::LoadAndStringifyAsset(Filename, InArgs.bOnDiskOverrides, Package, Json, PackageName);
 	if(LoadRet != UE::Private::EReturnCodes::Success)
 	{
 		return (int32)LoadRet;
@@ -668,12 +695,14 @@ int32 FUnrealAssetStringifyArgs::RunBatch(const FUnrealAssetStringifyArgs& InArg
 	// keeps the batch file self-contained while still honoring command-line flags
 	bool bForce = InArgs.bForce;
 	bool bSave  = InArgs.bSave;
+	bool bOnDiskOverrides = InArgs.bOnDiskOverrides;
 	const TSharedPtr<FJsonObject>* OptionsObj;
 	if(Root->TryGetObjectField(TEXT("Options"), OptionsObj))
 	{
 		bool bOpt = false;
 		if((*OptionsObj)->TryGetBoolField(TEXT("Force"), bOpt)) { bForce |= bOpt; }
 		if((*OptionsObj)->TryGetBoolField(TEXT("Save"), bOpt))  { bSave  |= bOpt; }
+		if((*OptionsObj)->TryGetBoolField(TEXT("OnDiskOverrides"), bOpt)) { bOnDiskOverrides |= bOpt; }
 	}
 
 	// Read the commands array
@@ -712,6 +741,7 @@ int32 FUnrealAssetStringifyArgs::RunBatch(const FUnrealAssetStringifyArgs& InArg
 		CommandArgs.bSave    = bSave || !OutputJson.IsEmpty();
 		CommandArgs.SavePath = MoveTemp(OutputJson);
 		CommandArgs.bForce   = bForce;
+		CommandArgs.bOnDiskOverrides = bOnDiskOverrides;
 		CommandArgs.Filename = InputAsset;
 
 		// Track every UObject created during this asset's load via a create-listener.
@@ -916,7 +946,7 @@ int32 FUnrealAssetStringifyArgs::RunDaemon(const FUnrealAssetStringifyArgs& InAr
 		UPackage* Package = nullptr;
 		FUtf8String Json;
 		FString PackageName;
-		const EReturnCodes Ret = LoadAndStringifyAsset(InputAsset, Package, Json, PackageName);
+		const EReturnCodes Ret = LoadAndStringifyAsset(InputAsset, InArgs.bOnDiskOverrides, Package, Json, PackageName);
 
 		GUObjectArray.RemoveUObjectCreateListener(&Collector);
 
