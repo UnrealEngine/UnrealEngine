@@ -251,6 +251,9 @@ namespace UE::RunResult
 						// thread holding a lock that can block for good, so a second thread ends the process hard once it has logged
 						// nothing for 10 s (a shutdown that still makes progress, such as a DDC flush or the result
 						// write, is not cut off half way), and at the latest 120 s after the watchdog fired
+						// Desktop only: _Exit is not declared by every platform's C library, and elsewhere the forced exit below is all
+						// there is (the watchdog only runs when a timeout switch or agent mode asks for it)
+#if PLATFORM_DESKTOP
 						struct FHardExit final : public FRunnable
 						{
 							int32 Code = 0;
@@ -269,12 +272,13 @@ namespace UE::RunResult
 								}
 								fprintf(stderr, "UE_RUN ERROR {\"kind\": \"hard_exit\", \"exit_code\": %d}\n", Code);
 								fflush(stderr);
-								std::_Exit(Code);
+								_Exit(Code);
 							}
 						};
 						FHardExit* HardExit = new FHardExit(); // leaked: the process ends
 						HardExit->Code = Code;
 						FRunnableThread::Create(HardExit, TEXT("UE59RunHardExit"), 16 * 1024, TPri_Highest);
+#endif
 						FPlatformMisc::RequestExitWithStatus(true, uint8(Code), TEXT("AIX-4 watchdog"));
 						return 0;
 					}
@@ -298,7 +302,16 @@ namespace UE::RunResult
 		{
 			if (GCrashRecordPath[0])
 			{
-				if (FILE* F = fopen(GCrashRecordPath, "wb"))
+				FILE* F = nullptr;
+#if PLATFORM_WINDOWS
+				if (fopen_s(&F, GCrashRecordPath, "wb") != 0)
+				{
+					F = nullptr;
+				}
+#else
+				F = fopen(GCrashRecordPath, "wb");
+#endif
+				if (F)
 				{
 					fwrite(GCrashRecord, 1, sizeof(GCrashRecord) - 1, F);
 					fclose(F);

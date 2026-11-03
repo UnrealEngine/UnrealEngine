@@ -536,8 +536,8 @@ namespace UE::UnrealConsole
 		// A world created before the RHI existed sits at the default feature level, whose global shader map does not exist.
 		if (World->GetFeatureLevel() != GMaxRHIFeatureLevel)
 		{
-			// UE59_COMPAT: 5.8's UWorld stores a feature level (no SetShaderPlatform)
-			World->ChangeFeatureLevel(GMaxRHIFeatureLevel, /*bShowSlowProgressDialog*/ false);
+			// UE 5.9 has no UWorld::SetShaderPlatform (UE6 does); ShaderPlatformChanged replaces the deprecated ChangeFeatureLevel
+			World->ShaderPlatformChanged(GMaxRHIShaderPlatform, /*bShowSlowProgressDialog*/ false);
 		}
 
 		// FRendererModule::AllocateScene gives a process that is not a client (Console, like a commandlet) a no-op scene:
