@@ -31,6 +31,10 @@
 #include "Dataflow/DataflowMeshMakeNodes.h"
 #include "Dataflow/DataflowMeshSelectionNodes.h"
 
+#if WITH_EDITOR
+#include "PropertyEditorModule.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "DataflowNodes"
 
 class FGeometryCollectionAddScalarVertexPropertyCallbacks : public IDataflowAddScalarVertexPropertyCallbacks
