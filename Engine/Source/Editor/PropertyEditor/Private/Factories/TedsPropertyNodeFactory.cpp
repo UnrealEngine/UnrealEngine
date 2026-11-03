@@ -9,6 +9,7 @@
 #include "UObject/EnumProperty.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/TextProperty.h"
+#include "UserInterface/PropertyEditor/TedsBoolPropertyWidget.h"
 #include "UserInterface/PropertyEditor/TedsOptionalPropertyWidget.h"
 #include "VerseVM/VVMVerseClass.h"
 
@@ -49,6 +50,15 @@ void UTedsPropertyEditorFactory::RegisterWidgetPurposes(UE::Editor::DataStorage:
 		LOCTEXT("PropertyEditorPurpose", "Widgets that are meant to be displayed in the property editor/details panel."));
 
 	DataStorageUi.RegisterWidgetPurpose(PropertyEditorPurpose);
+	
+	const IUiProvider::FPurposeInfo PropertyEditorInlinePurpose = IUiProvider::FPurposeInfo(
+		"PropertyEditor", "Cell", "Inline",
+		IUiProvider::EPurposeType::UniqueByNameAndColumn,
+		LOCTEXT("PropertyEditorInlinePurpose", "Widgets that are meant to be displayed as an inline version of a property editor widget. Avoid "
+			"registering widgets here that wouldn't display correctly in a contained single cell format (ex: a Spreadsheet cell)"),
+		PropertyEditorPurpose.GeneratePurposeID());
+
+	DataStorageUi.RegisterWidgetPurpose(PropertyEditorInlinePurpose);
 
 	const IUiProvider::FPurposeInfo ValuePickerPurpose = IUiProvider::FPurposeInfo(
 		"PropertyEditor", "ValuePicker", NAME_None,
@@ -73,6 +83,13 @@ void UTedsPropertyEditorFactory::RegisterWidgetConstructors(UE::Editor::DataStor
 		DataStorageUi.RegisterWidgetFactory<FTedsOptionalPropertyWidgetConstructor>(
 			DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "Cell", NAME_None).GeneratePurposeID()),
 			TColumn(OptionalTableTag) && TColumn<FPropertyNameColumn>());
+	}
+	if (const UScriptStruct* BoolPropertyTag = DataStorage.GetTableInfo(TEXT("BoolPropertyTable")).IdTag)
+	{
+		// If needed, turn this widget off by replacing the frame's NAME_None with "Inline"
+		DataStorageUi.RegisterWidgetFactory<FTedsBoolPropertyWidgetConstructor>(
+			DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "Cell", NAME_None).GeneratePurposeID()),
+			Queries::TColumn<void>(BoolPropertyTag));
 	}
 }
 

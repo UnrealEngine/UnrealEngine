@@ -6,6 +6,7 @@
 #include "Framework/Views/ITypedTableView.h"
 #include "ITedsTableViewer.h"
 #include "TedsQueryStackInterfaces.h"
+#include "TedsSpreadsheetCellWidget.h"
 #include "Widgets/STedsTableViewer.h"
 #include "Widgets/STedsTableViewerRow.h"
 
@@ -128,7 +129,8 @@ namespace UE::Editor::DataStorage
 	public:
 
 		SLATE_BEGIN_ARGS(STedsSpreadsheetViewer)
-			: _CanSelectGeneratedColumn(true)
+			: _CellWidgetPurpose(UTedsSpreadsheetCellWidgetFactory::GetSpreadsheetCellPurposeID())
+			, _CanSelectGeneratedColumn(true)
 			, _ListSelectionMode(ESelectionMode::Type::Single)
 			, _MinColumnWidth(120.f)
 		{
@@ -148,6 +150,12 @@ namespace UE::Editor::DataStorage
 
 		// Metadata specific to the columns the spreadsheet is displaying
 		SLATE_ARGUMENT(TArray<TSharedPtr<FColumnMetaData>>, ColumnMetaData)
+
+		// The widget purpose to use to create the cell widgets
+		SLATE_ARGUMENT(IUiProvider::FPurposeID, CellWidgetPurpose)
+		
+		// The widget purpose to use to create the header widgets
+		SLATE_ARGUMENT(IUiProvider::FPurposeID, HeaderWidgetPurpose)
 
 		// Whether the user can select the generated columns by right-clicking on the header menu
 		SLATE_ARGUMENT(bool, CanSelectGeneratedColumn)

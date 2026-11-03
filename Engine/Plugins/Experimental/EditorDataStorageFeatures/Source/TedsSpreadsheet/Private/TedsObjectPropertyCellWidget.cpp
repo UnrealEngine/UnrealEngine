@@ -212,13 +212,14 @@ FTedsObjectPropertyCellWidgetConstructor::FTedsObjectPropertyCellWidgetConstruct
 
 FTedsObjectPropertyCellWidgetConstructor::FTedsObjectPropertyCellWidgetConstructor(FName InSourceToken,
 	const TArray<FName>& InPropertyPath, const FText& InDisplayName, const FTedsGetPropertySources& InGetPropertySources,
-	const FSimpleDelegate& InOnRequestRefresh)
+	const FSimpleDelegate& InOnRequestRefresh, const UE::Editor::DataStorage::IUiProvider::FPurposeInfo& InPropertyCellPurpose)
 	: FSimpleWidgetConstructor(StaticStruct())
 	, SourceToken(InSourceToken)
 	, PropertyPath(InPropertyPath)
 	, DisplayName(InDisplayName)
 	, GetPropertySources(InGetPropertySources)
 	, OnRequestRefresh(InOnRequestRefresh)
+	, PropertyCellPurpose(InPropertyCellPurpose)
 {
 }
 
@@ -261,7 +262,7 @@ TSharedPtr<SWidget> FTedsObjectPropertyCellWidgetConstructor::CreateWidget(
 				UE::Editor::PropertyEditor::BuildTedsPropertyNode(Object, PropertyPath, OnRequestRefresh);
 			if (PropertyNode.IsValid() && PropertyNode.Handle)
 			{
-				const RowHandle PurposeRow = DataStorageUi->FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "Cell", NAME_None).GeneratePurposeID());
+				const RowHandle PurposeRow = DataStorageUi->FindPurpose(PropertyCellPurpose.GeneratePurposeID());
 				const TArray<FName> LocalPropertyPath = PropertyPath;
 				const FName LocalSourceToken = SourceToken;
 				const FTedsGetPropertySources LocalGetPropertySources = GetPropertySources;

@@ -51,6 +51,15 @@ void FTedsPinnedPropertyColumns::SetRequestRefreshDelegate(FSimpleDelegate InDel
 	RequestRefreshDelegate = MoveTemp(InDelegate);
 }
 
+void FTedsPinnedPropertyColumns::SetPropertyCellPurpose(UE::Editor::DataStorage::IUiProvider::FPurposeInfo InPurpose)
+{
+	if (PropertyCellPurpose.GeneratePurposeID() != InPurpose.GeneratePurposeID())
+	{
+		PropertyCellPurpose = MoveTemp(InPurpose);
+		PinnedColumnsChangedEvent.Broadcast();
+	}
+}
+
 void FTedsPinnedPropertyColumns::SetIsPropertyVisibleDelegate(FTedsIsPropertyVisible InDelegate)
 {
 	IsPropertyVisibleDelegate = MoveTemp(InDelegate);
@@ -227,7 +236,7 @@ TArray<TSharedRef<UE::Editor::DataStorage::FTedsTableViewerColumn>> FTedsPinnedP
 	for (const FTedsPropertyColumnInfo& Column : Columns)
 	{
 		IUiProvider::FWidgetConstructorPtr CellConstructor = MakeShared<FTedsObjectPropertyCellWidgetConstructor>(
-			Column.SourceToken, Column.PropertyPath, Column.DisplayName, PropertySourcesDelegate, RequestRefreshDelegate);
+			Column.SourceToken, Column.PropertyPath, Column.DisplayName, PropertySourcesDelegate, RequestRefreshDelegate, PropertyCellPurpose);
 		IUiProvider::FWidgetConstructorPtr HeaderConstructor = MakeShared<FTedsPinnedPropertyHeaderWidgetConstructor>(
 			Column.DisplayName, Column.ToolTipText);
 		

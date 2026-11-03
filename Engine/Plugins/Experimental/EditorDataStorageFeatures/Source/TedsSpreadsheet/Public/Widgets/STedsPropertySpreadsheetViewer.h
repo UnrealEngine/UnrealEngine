@@ -32,7 +32,8 @@ namespace UE::Editor::DataStorage
 
 		UE_API virtual ~STedsPropertySpreadsheetViewer() override;
 
-		UE_API void Construct(const FArguments& InArgs, TSharedRef<FTedsPinnedPropertyColumns> InPropertyColumns);
+		UE_API void Construct(const FArguments& InArgs, TSharedRef<FTedsPinnedPropertyColumns> InPropertyColumns,
+			IUiProvider::FPurposeInfo InPropertyCellPurpose = IUiProvider::FPurposeInfo("PropertyEditor", "Cell", "Inline"));
 
 		TSharedRef<FTedsPinnedPropertyColumns> GetPropertyColumns() const { return PropertyColumns.ToSharedRef(); }
 

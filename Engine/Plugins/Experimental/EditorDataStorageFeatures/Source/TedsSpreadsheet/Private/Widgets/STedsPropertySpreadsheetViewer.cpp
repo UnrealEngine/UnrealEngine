@@ -18,10 +18,12 @@ namespace UE::Editor::DataStorage
 		PropertyColumnsChangedHandle.Reset();
 	}
 	
-	void STedsPropertySpreadsheetViewer::Construct(const FArguments& InArgs, TSharedRef<FTedsPinnedPropertyColumns> InPropertyColumns)
+	void STedsPropertySpreadsheetViewer::Construct(const FArguments& InArgs, TSharedRef<FTedsPinnedPropertyColumns> InPropertyColumns,
+		IUiProvider::FPurposeInfo InPropertyCellPurpose)
 	{
 		PropertyColumns = InPropertyColumns;
 		PropertyColumns->SetRequestRefreshDelegate(FSimpleDelegate::CreateSP(this, &STedsPropertySpreadsheetViewer::RefreshPinnedColumnWidgets));
+		PropertyColumns->SetPropertyCellPurpose(MoveTemp(InPropertyCellPurpose));
 		STedsSpreadsheetViewer::Construct(InArgs);
 
 		PropertyColumnsChangedHandle = PropertyColumns->OnPinnedColumnsChanged().AddSP(

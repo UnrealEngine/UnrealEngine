@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "DataStorage/Handles.h"
 #include "Delegates/Delegate.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Internationalization/Text.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
@@ -154,11 +155,17 @@ public:
 	// property's Set-to-Value/Clear buttons change its structure out from under an already-built widget
 	UE_API void SetRequestRefreshDelegate(FSimpleDelegate InDelegate);
 
+	// The TEDS UI purpose pinned cells request a property widget from
+	UE_API void SetPropertyCellPurpose(UE::Editor::DataStorage::IUiProvider::FPurposeInfo InPurpose);
+	const UE::Editor::DataStorage::IUiProvider::FPurposeInfo& GetPropertyCellPurpose() const { return PropertyCellPurpose; }
+
 private:
 	FTedsGetPropertySources PropertySourcesDelegate;
 	FTedsIsPropertyVisible IsPropertyVisibleDelegate;
 	FOnPinnedColumnsChanged PinnedColumnsChangedEvent;
 	FSimpleDelegate RequestRefreshDelegate;
+	UE::Editor::DataStorage::IUiProvider::FPurposeInfo PropertyCellPurpose = 
+		UE::Editor::DataStorage::IUiProvider::FPurposeInfo("PropertyEditor", "Cell", "Inline");
 
 	TArray<FTedsPropertyColumnInfo> Columns;
 };

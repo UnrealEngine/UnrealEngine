@@ -31,7 +31,9 @@ struct FTedsObjectPropertyCellWidgetConstructor : public FSimpleWidgetConstructo
 	
 	UE_API FTedsObjectPropertyCellWidgetConstructor(FName InSourceToken, const TArray<FName>& InPropertyPath,
 		const FText& InDisplayName, const FTedsGetPropertySources& InGetPropertySources,
-		const FSimpleDelegate& InOnRequestRefresh = FSimpleDelegate());
+		const FSimpleDelegate& InOnRequestRefresh = FSimpleDelegate(),
+		const UE::Editor::DataStorage::IUiProvider::FPurposeInfo& InPropertyCellPurpose = 
+			UE::Editor::DataStorage::IUiProvider::FPurposeInfo("PropertyEditor", "Cell", "Inline"));
 	
 	virtual ~FTedsObjectPropertyCellWidgetConstructor() override = default;
 	
@@ -58,6 +60,9 @@ private:
 	// Lets the cell's built property node ask the owning spreadsheet to rebuild this cell, for a widget (e.g.
 	// Optional's Set-to-Value/Clear buttons) whose own action changes its structure out from under itself
 	FSimpleDelegate OnRequestRefresh;
+	// The TEDS UI purpose to request the property widget from before falling back to inline text
+	UE::Editor::DataStorage::IUiProvider::FPurposeInfo PropertyCellPurpose = 
+		UE::Editor::DataStorage::IUiProvider::FPurposeInfo("PropertyEditor", "Cell", "Inline");
 };
 
 USTRUCT()
