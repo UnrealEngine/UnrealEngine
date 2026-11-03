@@ -8,12 +8,11 @@
 #include "Internationalization/Text.h"
 #include "Misc/Optional.h"
 #include "Query/WFQuery.h"
-#include "WFModule.h"
+#include "Service/WFQueryService.h"
+#include "WFTypes.h"
 
 namespace UE::WidgetFinder::Private
 {
-	class FQueryService;
-
 	/**
 	 * Resolves each registered query when its live match count first satisfies a comparison and threshold, or
 	 * when its timeout elapses. Game thread only.
@@ -30,8 +29,11 @@ namespace UE::WidgetFinder::Private
 		FObserverRegistry(const FObserverRegistry&) = delete;
 		FObserverRegistry& operator=(const FObserverRegistry&) = delete;
 
-		/** Queue an observer for a pre-parsed query, evaluating it once immediately. Returns its id. */
-		int32 Register(FQueryNodePtr ParsedQuery, const FObserverInput& Input);
+		/**
+		 * Queue an observer for a pre-parsed query, evaluating it once immediately. Returns its id.
+		 * The request's Limit/Offset page only the results returned on resolution, never the condition.
+		 */
+		int32 Register(FQueryNodePtr ParsedQuery, const FWidgetFinderWaitRequest& Request, FOnQueryObserverResolved OnResolved);
 
 		/** Remove an observer by id. No-op if the id is unknown or already resolved. */
 		void Unregister(int32 ObserverId);
@@ -47,17 +49,15 @@ namespace UE::WidgetFinder::Private
 		void CancelAll(const FText& Reason);
 
 	private:
-		/** The caller's input plus the parse, timeout and edge state the registry owns. */
+		/** The caller's request and callback plus the parse and timeout state the registry owns. */
 		struct FQueryObserverInternal
 		{
-			FObserverInput Input;
+			FWidgetFinderWaitRequest Request;
+			FOnQueryObserverResolved OnResolved;
 			FQueryNodePtr ParsedQuery;
 
 			/** Absolute FPlatformTime::Seconds(). Unset means no timeout. */
 			TOptional<double> DeadlineSeconds;
-
-			/** The last evaluated condition state, so a multi observer fires only on a false to true edge. */
-			bool bLastConditionMet = false;
 
 			int32 Id = INDEX_NONE;
 		};

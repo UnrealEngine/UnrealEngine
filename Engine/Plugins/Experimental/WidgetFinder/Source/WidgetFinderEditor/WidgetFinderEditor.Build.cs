@@ -13,6 +13,7 @@ public class WidgetFinderEditor : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Documentation",
+			"Engine",
 			"Slate",
 			"SlateCore",
 			"WidgetFinder",

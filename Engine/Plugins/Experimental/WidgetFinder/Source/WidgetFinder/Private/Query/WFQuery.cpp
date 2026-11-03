@@ -10,6 +10,7 @@
 #include "Query/WFQueryTermRegistry.h"
 #include "Query/WFQueryValidators.h"
 #include "UObject/NameTypes.h"
+#include "WFTypes.h"
 
 #define LOCTEXT_NAMESPACE "WFQuery"
 
@@ -747,6 +748,82 @@ namespace UE::WidgetFinder::Private::Query
 	const FQueryTermCatalog& GetRegisteredTerms()
 	{
 		return FQueryTermRegistry::Get().GetCatalog();
+	}
+
+	void BuildQuerySyntax(FWidgetFinderQuerySyntaxResponse& OutSyntax)
+	{
+		OutSyntax = FWidgetFinderQuerySyntaxResponse();
+
+		const FQueryTermCatalog& Catalog = GetRegisteredTerms();
+		OutSyntax.Description = Catalog.Description.ToString();
+
+		// Enum order, not TMap iteration order, for a stable and learnable layout.
+		static const EWidgetFinderQueryTermCategory CategoryOrder[] = {
+			EWidgetFinderQueryTermCategory::Value,
+			EWidgetFinderQueryTermCategory::Meta,
+			EWidgetFinderQueryTermCategory::Aggregate,
+			EWidgetFinderQueryTermCategory::Combinator,
+			EWidgetFinderQueryTermCategory::Relationship,
+			EWidgetFinderQueryTermCategory::Selector,
+		};
+
+		for (const EWidgetFinderQueryTermCategory CategoryKind : CategoryOrder)
+		{
+			const FQueryTermCategory& Category = Catalog.Categories.FindChecked(CategoryKind);
+
+			FWidgetFinderQuerySyntaxCategoryInfo& OutCategory = OutSyntax.Categories.AddDefaulted_GetRef();
+			OutCategory.Category = CategoryKind;
+			OutCategory.Description = Category.Description.ToString();
+			OutCategory.Terms.Reserve(Category.Terms.Num());
+
+			for (const TUniquePtr<FQueryCallableTerm>& TermPtr : Category.Terms)
+			{
+				const FQueryCallableTerm& Term = *TermPtr;
+
+				FWidgetFinderQuerySyntaxTermInfo& OutTerm = OutCategory.Terms.AddDefaulted_GetRef();
+				OutTerm.Name = Term.Name.ToString();
+				OutTerm.Description = Term.Description.ToString();
+				OutTerm.Signature = Term.Signature;
+
+				OutTerm.Aliases.Reserve(Term.Aliases.Num());
+				for (const FName& Alias : Term.Aliases)
+				{
+					OutTerm.Aliases.Add(Alias.ToString());
+				}
+
+				OutTerm.Params.Reserve(Term.Params.Num());
+				for (const FQueryParam& Param : Term.Params)
+				{
+					FWidgetFinderQuerySyntaxParamInfo& OutParam = OutTerm.Params.AddDefaulted_GetRef();
+					OutParam.Name = Param.Name.ToString();
+					OutParam.Type = Param.Type;
+					OutParam.Description = Param.Description.ToString();
+					OutParam.bOptional = Param.bOptional;
+					OutParam.bVariadic = Param.bVariadic;
+					OutParam.bAllowMatchAny = Param.bAllowMatchAny;
+					OutParam.bAllowPartialMatch = Param.bAllowPartialMatch;
+					if (const FQueryParamRule* Rule = FQueryParamRuleRegistry::Get().FindRule(Param.Rule))
+					{
+						OutParam.Rule = Rule->GetDocText().ToString();
+					}
+
+					OutTerm.bTakesSubQuery = OutTerm.bTakesSubQuery
+						|| Param.Type == EWidgetFinderQueryParamType::Query
+						|| Param.Type == EWidgetFinderQueryParamType::Path;
+				}
+
+				// The base pointer downcasts safely by Category, mirroring the parser.
+				if (CategoryKind == EWidgetFinderQueryTermCategory::Aggregate)
+				{
+					const FQueryAggregateTerm& Aggregate = static_cast<const FQueryAggregateTerm&>(Term);
+					OutTerm.Members.Reserve(Aggregate.Members.Num());
+					for (const FName& Member : Aggregate.Members)
+					{
+						OutTerm.Members.Add(Member.ToString());
+					}
+				}
+			}
+		}
 	}
 }
 

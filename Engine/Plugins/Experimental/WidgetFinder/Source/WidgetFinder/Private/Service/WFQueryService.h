@@ -17,14 +17,13 @@
 #include "UObject/NameTypes.h"
 #include "WFCoreRecord.h"
 #include "WFCoreTypes.h"
+#include "WFTypes.h"
 
 class SWidget;
 
 namespace UE::WidgetFinder
 {
 	class IStore;
-	struct FObserverInput;
-	struct FQueryOutput;
 }
 
 namespace UE::WidgetFinder::Private
@@ -36,6 +35,12 @@ namespace UE::WidgetFinder::Private
 	struct FStoreUpdate;
 
 	/**
+	 * Notifies that an observer resolved: condition met, timed out, cancelled, or failed to register.
+	 * A false bSuccess carries the reason in ErrorMessage and no results.
+	 */
+	DECLARE_DELEGATE_OneParam(FOnQueryObserverResolved, const FWidgetFinderWaitResponse& /*Response*/);
+
+	/**
 	 * Inputs beyond the query itself, pagination only today, but a struct so options can be added without
 	 * touching every call site. Unset Limit returns every match, unset or non-positive Offset starts at the first.
 	 */
@@ -43,6 +48,9 @@ namespace UE::WidgetFinder::Private
 	{
 		TOptional<int32> Limit;
 		TOptional<int32> Offset;
+
+		/** The request's paging. A negative Limit means no cap, a non-positive Offset starts at the first match. */
+		static FQueryExec FromRequest(const FWidgetFinderQueryRequest& Request);
 	};
 
 	/** Results of a query. TotalMatchCount is the count before paging, so a caller can drive a page UI. */
@@ -75,7 +83,7 @@ namespace UE::WidgetFinder::Private
 	 *
 	 * One core driven by both the browser panel and the agent and developer entry points, so a process has
 	 * exactly one store, cache, backend and highlight.
-	 * Owned lazily by the module for the session, never instantiated by consumers.
+	 * Owned lazily by UWidgetFinderSubsystem for the session, never instantiated by consumers.
 	 */
 	class FQueryService
 	{
@@ -125,16 +133,16 @@ namespace UE::WidgetFinder::Private
 		bool RunQuery(const FString& QueryText, const FQueryExec& Exec, FQueryResult& Result);
 
 		/**
-		 * Resolves each record's live widget handle. Shared by the module's RunQuery and the observer
-		 * registry, so both build hits identically.
+		 * Fills the response's results and paging from a query result, minting a WidgetHelper ref per live match.
+		 * Shared by the subsystem's Query and the observer registry, so both answer identically.
 		 */
-		void BuildQueryOutput(const FQueryResult& Result, FQueryOutput& Output) const;
+		void BuildQueryResponse(const FQueryResult& Result, FWidgetFinderQueryResponse& OutResponse) const;
 
 		/**
-		 * Takes a pre-parsed query, since the module parses and reports syntax errors. Returns the observer
-		 * id, or INDEX_NONE if the registry is unavailable.
+		 * Takes a pre-parsed query, since the subsystem parses and reports syntax errors.
+		 * Returns the observer id, or INDEX_NONE while stopped.
 		 */
-		int32 RegisterObserver(FQueryNodePtr ParsedQuery, const FObserverInput& Input);
+		int32 RegisterObserver(FQueryNodePtr ParsedQuery, const FWidgetFinderWaitRequest& Request, FOnQueryObserverResolved OnResolved);
 
 		/** Remove a query observer by id. No-op if the id is unknown. */
 		void UnregisterObserver(int32 ObserverId);
