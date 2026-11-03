@@ -11,6 +11,7 @@
 #include "IDetailPropertyRow.h"
 #include "ShowFlags.h"
 #include "RHI.h"
+#include "RenderUtils.h"
 
 
 TSharedRef<IPropertyTypeCustomization> FDebugCameraControllerSettingsViewModeIndexCustomization::MakeInstance()
@@ -53,7 +54,7 @@ void FDebugCameraControllerSettingsViewModeIndexCustomization::CustomizeHeader(T
 	EnumRestriction->AddHiddenValue(ViewModeIndexEnum->GetNameStringByValue((uint8)EViewModeIndex::VMI_LWCComplexity));
 	EnumRestriction->AddHiddenValue(ViewModeIndexEnum->GetNameStringByValue((uint8)EViewModeIndex::VMI_StationaryLightOverlap));
 
-	if (!GRHISupportsRayTracing || !GRHISupportsRayTracingShaders)
+	if (!GRHISupportsRayTracing || !CanUseRayTracingShaders(GMaxRHIShaderPlatform))
 	{
 		EnumRestriction->AddHiddenValue(ViewModeIndexEnum->GetNameStringByValue((uint8)EViewModeIndex::VMI_PathTracing));
 		EnumRestriction->AddHiddenValue(ViewModeIndexEnum->GetNameStringByValue((uint8)EViewModeIndex::VMI_RayTracingDebug));

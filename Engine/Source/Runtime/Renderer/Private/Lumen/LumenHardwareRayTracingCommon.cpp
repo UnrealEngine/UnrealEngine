@@ -185,10 +185,10 @@ bool LumenHardwareRayTracing::IsInlineSupported(EShaderPlatform ShaderPlatform)
 	return CanUseInlineRayTracing(ShaderPlatform);
 }
 
-bool LumenHardwareRayTracing::IsRayGenSupported(EShaderPlatform ShaderPlatform)
+bool LumenHardwareRayTracing::IsRayGenSupported(EShaderPlatform ShaderPlatform, bool bSupportsSimplifiedMaterialMode)
 {
 	// Indirect RayGen dispatch is required for Lumen RayGen shaders
-	return CanUseRayTracingShaders(ShaderPlatform) && GRHISupportsRayTracingDispatchIndirect;
+	return CanUseRayTracingShaders(ShaderPlatform, bSupportsSimplifiedMaterialMode) && GRHISupportsRayTracingDispatchIndirect;
 }
 
 LumenHardwareRayTracing::EAvoidSelfIntersectionsMode LumenHardwareRayTracing::GetAvoidSelfIntersectionsMode()
@@ -379,7 +379,7 @@ FIntPoint FLumenHardwareRayTracingShaderBase::GetThreadGroupSizeInternal(Lumen::
 	return FIntPoint(1, 1);
 }
 
-bool FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
+bool FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool bSupportsSimplifiedMaterialMode)
 {
 	const bool bInlineRayTracing = ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline;
 	if (bInlineRayTracing)
@@ -388,7 +388,7 @@ bool FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(const FGlobalS
 	}
 	else
 	{
-		return ShouldCompileRayTracingShadersForProject(Parameters.Platform);
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform, bSupportsSimplifiedMaterialMode);
 	}
 }
 

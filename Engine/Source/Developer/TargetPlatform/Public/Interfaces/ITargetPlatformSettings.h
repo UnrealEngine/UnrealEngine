@@ -14,6 +14,7 @@ enum class ERayTracingRuntimeMode : uint8
 {
 	Disabled,
 	Inline,
+	SimplifiedMaterial,
 	Full
 };
 

@@ -182,6 +182,11 @@ namespace UnrealBuildTool
 		Inline,
 
 		/// <summary>
+		/// Inline raytracing plus simplified material CHS
+		/// </summary>
+		SimplifiedMaterial,
+
+		/// <summary>
 		/// Full raytracing with RTPSOs and hit shaders are available
 		/// </summary>
 		Full,

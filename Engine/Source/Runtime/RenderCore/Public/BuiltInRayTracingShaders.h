@@ -48,6 +48,11 @@ class FPackedMaterialClosestHitPayloadMS : public FBuiltInRayTracingShader
 public:
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId);
 
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return ShouldCompileRayTracingShadersForProject(Parameters.Platform, /*bSupportsSimplifiedMaterial*/ true);
+	}
+
 	FPackedMaterialClosestHitPayloadMS() = default;
 	FPackedMaterialClosestHitPayloadMS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
 		: FBuiltInRayTracingShader(Initializer)

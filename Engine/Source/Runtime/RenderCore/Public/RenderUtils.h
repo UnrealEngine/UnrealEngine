@@ -605,8 +605,19 @@ Does not replace pixel format associations across the board**/
 RENDERCORE_API bool PlatformRequires128bitRT(EPixelFormat PixelFormat);
 
 RENDERCORE_API bool IsRayTracingEnabledForProject(EShaderPlatform ShaderPlatform);
-RENDERCORE_API bool ShouldCompileRayTracingShadersForProject(EShaderPlatform ShaderPlatform);
+RENDERCORE_API bool ShouldCompileRayTracingShadersForProject(EShaderPlatform ShaderPlatform, bool bSupportsSimplifiedMaterial = false);
 RENDERCORE_API bool ShouldCompileRayTracingCallableShadersForProject(EShaderPlatform ShaderPlatform);
+
+// Whether ShaderPlatform uses the SimplifiedMaterial ray tracing mode, which selects the ray tracing material payload layout and the
+// material features compiled into the hit shaders. Always false when no ray tracing pipeline shaders are compiled for ShaderPlatform.
+RENDERCORE_API bool IsRayTracingSimplifiedMaterialPlatform(EShaderPlatform ShaderPlatform);
+
+#if WITH_EDITOR
+// Applies a changed r.RayTracing.SimplifiedMaterialOverride to GMaxRHIShaderPlatform. The override is ignored by commandlets, so a cook
+// running in the editor process compiles for the cooked platform's RayTracingMode. Returns true when its ray tracing mode changed, with
+// rendering flushed; the caller then has to recompile every ray tracing shader before rendering again, as the material payload changed with it.
+RENDERCORE_API bool ApplyRayTracingSimplifiedMaterialOverride();
+#endif
 
 // Returns `true` when running on RT-capable machine, RT support is enabled for the project and by game graphics options and RT is enabled with r.Raytracing.Enable
 // This function may only be called at runtime, never during cooking.
@@ -618,7 +629,7 @@ RENDERCORE_API bool IsRayTracingEnabled(EShaderPlatform ShaderPlatform);
 
 // Whether ray tracing shaders (RayGen/hit/miss) can be used at runtime for ShaderPlatform.
 // This function may only be called at runtime, never during cooking.
-RENDERCORE_API bool CanUseRayTracingShaders(EShaderPlatform ShaderPlatform);
+RENDERCORE_API bool CanUseRayTracingShaders(EShaderPlatform ShaderPlatform, bool bSupportsSimplifiedMaterial = false);
 
 // Whether inline ray tracing can be used at runtime for ShaderPlatform.
 // This function may only be called at runtime, never during cooking.

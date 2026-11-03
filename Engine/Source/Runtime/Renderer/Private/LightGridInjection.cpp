@@ -275,7 +275,7 @@ namespace WorldLightGrid
 	// Only used for hit-lighting shaders
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
 	{
-		return ShouldCompileRayTracingShadersForProject(ShaderPlatform);
+		return ShouldCompileRayTracingShadersForProject(ShaderPlatform, /*bSupportsSimplifiedMaterial*/ true);
 	}
 
 	bool ShouldVisualize(EShaderPlatform InShaderPlatform)
