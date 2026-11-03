@@ -322,6 +322,7 @@ public:
 	static FORCEINLINE void DeleteBuffers(GLsizei Number, const GLuint* Buffers)	{ glDeleteBuffers(Number, Buffers); }
 	static FORCEINLINE void DeleteTextures(GLsizei Number, const GLuint* Textures)	{ glDeleteTextures(Number, Textures); }
 	static FORCEINLINE void Flush()													{ glFlush(); }
+	static FORCEINLINE void Finish()												{ glFinish(); }
 	static FORCEINLINE GLuint CreateShader(GLenum Type)								{ return glCreateShader(Type); }
 	static FORCEINLINE GLuint CreateProgram()										{ return glCreateProgram(); }
 	static FORCEINLINE bool TimerQueryDisjoint()									{ return false; }

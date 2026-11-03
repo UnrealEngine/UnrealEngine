@@ -2678,10 +2678,16 @@ void FOpenGLDynamicRHI::RHIBlockUntilGPUIdle()
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 	RHICmdList.EnqueueLambda([](FRHICommandListImmediate&)
 	{
-		FOpenGL::Flush();
+		VERIFY_GL_SCOPE();
+
+		// glFinish instead of a fence: fences are no-ops when the platform has no sync objects.
+		FOpenGL::Finish();
+
+		// Every GPU fence written so far has passed, so signal them for callers that poll readbacks after this.
+		FOpenGLGPUFence::PollFences();
 	});
-	
-	// @todo dev-pr use a render query to determine when the GPU is done
+
+	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 }
 
 template <typename TRHIShader>
