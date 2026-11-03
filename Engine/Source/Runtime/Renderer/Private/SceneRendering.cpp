@@ -1831,6 +1831,14 @@ void FViewInfo::SetupUniformBufferParameters(
 			FinalMaterialTextureMipBias += MaterialTextureMipBias;
 		}
 
+		// WebGPU samplers have no LOD bias: the web shader platforms' materials add the samplers' bias in the shader
+		// (FHLSLMaterialTranslator::TextureSample), so there the material bias also carries r.MipMapLODBias and the
+		// derivative multiply keeps the view's bias alone.
+		if (IsWebGPUShaderPlatform(GetShaderPlatform()))
+		{
+			ViewUniformShaderParameters.MaterialTextureMipBias = FinalMaterialTextureMipBias;
+		}
+
 		// Protect access to the view state sampler caches when called from multiple tasks.
 		static FCriticalSection CS;
 		FScopeLock Lock(&CS);
