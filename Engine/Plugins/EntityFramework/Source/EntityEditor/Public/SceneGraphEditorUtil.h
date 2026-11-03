@@ -374,18 +374,22 @@ namespace UE::SceneGraphEditorUtil
 	ENTITYEDITOR_API bool ForEachSelectedComponentInTEDS(TFunctionRef<void(TNotNull<verse::component*> Component, UE::Editor::DataStorage::RowHandle RowHandle)> Callback, const FName& SelectionSet = FName());
 
 	/**
-	 * Whether override UI (outliner badge, details status column and its override menu) applies to an entity or component:
+	 * Whether override UI (outliner badge, Details component tree badge and status dot) applies to an entity or component:
 	 * members of a placed prefab instance, a prefab deriving from another prefab in the prefab editor, and entities added
 	 * to either. Components of an added plain entity never qualify, those of an added prefab instance do. Other objects
 	 * resolve through their outer chain; anything that is not scene graph data returns true.
 	 */
 	ENTITYEDITOR_API bool ShouldShowUserFacingOverrides(TNotNull<const UObject*> Object);
 
-	/** The component's overridden state as presented: public properties only, NoOverrides unless ShouldShowUserFacingOverrides. */
+	/**
+	 * The component's overridden state as presented: public properties only, NoOverrides unless
+	 * ShouldShowUserFacingOverrides, and an instance root's transform ignores placement.
+	 */
 	ENTITYEDITOR_API EOverriddenState GetUserFacingOverriddenState(TNotNull<verse::component*> Component);
 	/**
-	 * The entity's own overridden state as presented: public properties and components, child entities excluded.
-	 * Descendants are rolled up into FUserFacingOverrideColumn by the entity sync queries; see GetDisplayedOverriddenState.
+	 * The entity's own overridden state as presented: public properties and components, child entities excluded,
+	 * an instance root's transform ignoring placement. Descendants are rolled up into FUserFacingOverrideColumn by the
+	 * entity sync queries; see GetDisplayedOverriddenState.
 	 */
 	ENTITYEDITOR_API EOverriddenState GetUserFacingOverriddenState(TNotNull<verse::entity*> Entity);
 
@@ -405,9 +409,9 @@ namespace UE::SceneGraphEditorUtil
 	 * Collects the user-facing override descriptors for an entity, approximating the filter that
 	 * GetUserFacingOverriddenState(verse::entity*) uses to decide whether the override icon appears:
 	 * instance-owned (non-archetype) overrides of user-editable or structural properties, with transform
-	 * components reduced to a single local-transform entry. Can diverge from the icon — an override
-	 * recorded at an outer prefab level lights the icon but yields no descriptor here. Intended for
-	 * diagnostic surfaces (the outliner icon tooltip, log dumps, etc.).
+	 * components reduced to a single local-transform entry and an instance root's placement omitted. Can diverge
+	 * from the icon: an override recorded at an outer prefab level lights the icon but yields no descriptor here.
+	 * Intended for diagnostic surfaces (the outliner icon tooltip, log dumps, etc.).
 	 *
 	 * @param Entity     The entity to inspect.
 	 * @param OutDescs   Receives the meaningful descriptors. Stops collecting once MaxCount is reached.

@@ -9,6 +9,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityEditorUtils/PropertyPathHelpers.h"
 #include "Placeholders/PlaceholderUtils.h"
+#include "SceneGraphEditorUtil.h"
 #include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/InstanceDataObjectUtils.h"
@@ -256,7 +257,7 @@ void UPropertyStateChangeTedsFactory::RegisterQueries(UE::Editor::DataStorage::I
 				if (Object)
 				{
 					// TODO We can probably do better than poll these each frame
-					if(OverridableManager.IsEnabled(Object)) // Make sure overrides are enabled for this entity
+					if (OverridableManager.IsEnabled(Object) && UE::SceneGraphEditorUtil::ShouldShowUserFacingOverrides(Object))
 					{
 						NewState.OverriddenState = OverridableManager.GetOverriddenState(Object, &UE::PropertyVisibility::ConsiderPropertyForOverriddenState);
 					}
