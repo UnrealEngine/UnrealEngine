@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -1487,7 +1488,7 @@ namespace EpicGames.Core
 		private static FileReference GetFreeLogFile(FileReference baseLogFile)
 		{
 			static string GetMutexName(FileReference logFile) =>
-				$"Global\\EpicGames_Log_{Sha1Hash.Compute(Encoding.Default.GetBytes(logFile.FullName))}";
+				$"Global\\EpicGames_Log_{StringUtils.FormatHexString(SHA256.HashData(Encoding.Default.GetBytes(logFile.FullName)))}";
 
 			FileReference baseLogFileWithoutExt = baseLogFile.ChangeExtension(null);
 			string mutexName = GetMutexName(baseLogFileWithoutExt);
