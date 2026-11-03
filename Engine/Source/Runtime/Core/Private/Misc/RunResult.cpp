@@ -561,6 +561,17 @@ namespace UE::RunResult
 			{
 				return;
 			}
+#if UE_BUILD_SHIPPING
+			// Security policy: a shipped game takes no caller-chosen output path, so a launch argument that reaches it cannot
+			// write a file. The result, when agent mode or -UERunHarness asks for one, goes to its default path under Saved/Logs.
+			FString IgnoredPath;
+			if (FParse::Value(CommandLine, TEXT("ResultFile="), IgnoredPath) || FParse::Value(CommandLine, TEXT("JsonLog="), IgnoredPath)
+				|| FParse::Value(CommandLine, TEXT("UERunMarkerLog="), IgnoredPath))
+			{
+				UE_LOGF(LogRun, Warning, "Shipping builds ignore -ResultFile=, -JsonLog= and -UERunMarkerLog=.");
+			}
+			const FString ResultPath;
+#else
 			// AIX-5: -JsonLog=<path> writes the stdout JSON records into a file beside the text log (with or without a result)
 			static std::atomic<bool> GJsonLogAdded{false};
 			FString JsonLogPath;
@@ -573,6 +584,7 @@ namespace UE::RunResult
 			}
 			FString ResultPath;
 			FParse::Value(CommandLine, TEXT("ResultFile="), ResultPath);
+#endif
 			// R4 A10: an inherited agent mode (a child of an agent-mode process) gets no result of its own unless asked
 			const bool bRequested = (UE::AgentMode::IsEnabled() && !UE::AgentMode::IsInherited()) || FParse::Param(CommandLine, TEXT("UERunHarness")) || !ResultPath.IsEmpty();
 			if (!bRequested)
@@ -599,7 +611,9 @@ namespace UE::RunResult
 			{
 				NoteLogDirectoryReady();
 			});
+#if !UE_BUILD_SHIPPING
 			FParse::Value(CommandLine, TEXT("UERunMarkerLog="), S.MarkerLogPath);
+#endif
 			S.CommandLine.Reset(); // R4 A9: never the raw line (FCommandLine::GetForLogging() is read when the file is written)
 			S.StartUtc = FDateTime::UtcNow();
 			S.StartSeconds = FPlatformTime::Seconds();
