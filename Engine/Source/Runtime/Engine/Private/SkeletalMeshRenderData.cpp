@@ -393,7 +393,7 @@ inline TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
 			// from the previous build. For a generated LOD that means the mesh description it reduces
 			// from; this LOD's own reparenting is layered on top by AddBoneAndReparentTarget.
 			const int32 SourceLODIndex = ResolveSourceLODIndex(LODIndex);
-			const FMeshDescription* MeshDescription = SourceLODIndex != INDEX_NONE ? SkelMesh->GetMeshDescription(SourceLODIndex) : nullptr;
+			const FMeshDescription* MeshDescription = (SkelMesh && SourceLODIndex != INDEX_NONE) ? SkelMesh->GetMeshDescription(SourceLODIndex) : nullptr;
 			if (MeshDescription)
 			{
 				const TArray<FBoneIndexType>* SourceBones = SourceLODBones.Find(SourceLODIndex);
