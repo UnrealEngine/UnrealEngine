@@ -4,6 +4,7 @@
 
 #include "ActorEditorUtils.h"
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "Algo/AnyOf.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "DataLayer/DataLayerEditorSubsystem.h"
 #include "DataLayer/DataLayerFactory.h"
@@ -563,7 +564,7 @@ TArray<FName> ULevelToolset::GetToolsToHide_Implementation(const TScriptInterfac
 	return {};
 }
 
-void ULevelToolset::LoadLevel(const FString& LevelPath)
+void ULevelToolset::LoadLevel(const FString& LevelPath, ELevelEditorUnsavedChangesPolicy UnsavedChangesPolicy)
 {
 	if (!UE::ToolsetRegistry::AssetExists(LevelPath))
 	{
@@ -571,13 +572,21 @@ void ULevelToolset::LoadLevel(const FString& LevelPath)
 			FString::Printf(TEXT("Cannot load %s: level does not exist."), *LevelPath));
 		return;
 	}
-	if (UE::ToolsetRegistry::AssetIsDirty(LevelPath))
+	// UnsavedChangesPolicy covers the open level. Any other target with unsaved changes stays loaded through the map
+	// transition, so it would open from memory instead of from disk.
+	const FString TargetPackagePath = UE::ToolsetRegistry::ToPackagePath(LevelPath);
+	const UWorld* EditorWorld = ResolveEditorWorld();
+	const bool bIsOpenLevel = EditorWorld && Algo::AnyOf(EditorWorld->GetLevels(), [&TargetPackagePath](const ULevel* Level)
+	{
+		return Level && Level->GetPackage()->GetName() == TargetPackagePath;
+	});
+	if (!bIsOpenLevel && UE::ToolsetRegistry::AssetIsDirty(LevelPath))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Cannot load %s: the level has unsaved changes. Save the level before loading it."), *LevelPath));
 		return;
 	}
-	Les()->LoadLevel(LevelPath);
+	Les()->LoadLevel(LevelPath, UnsavedChangesPolicy);
 }
 
 void ULevelToolset::CreateLevel(const FString& LevelPath, bool bWorldPartition)
