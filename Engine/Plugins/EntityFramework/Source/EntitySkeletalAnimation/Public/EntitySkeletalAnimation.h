@@ -20,6 +20,7 @@
 #define UE_API ENTITYSKELETALANIMATION_API
 
 struct FStreamableHandle;
+class UWorld;
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogEntitySkeletalAnimation, Log, All);
 
 class UEntitySkeletonModifierStackImpl;
@@ -97,6 +98,9 @@ namespace SkeletalAnimation
 {
 	// Helper function that determines whether animation output is observable for the specified modifier_stack
 	UE_API bool IsOutputObservable(TNonNullPtr<verse::modifier_stack> InModifierStack);
+
+	// Same as above for a world, for meshes that have no modifier_stack. False for a null world.
+	UE_API bool IsOutputObservable(const UWorld* InWorld);
 }
 
 class skeletal_animation : public UEntitySkeletalAnimationBase

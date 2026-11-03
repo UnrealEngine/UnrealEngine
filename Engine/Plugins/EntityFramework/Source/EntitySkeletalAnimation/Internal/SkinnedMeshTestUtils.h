@@ -1,0 +1,42 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Module/UAFWeakSystemReference.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace verse
+{
+class mesh_component;
+}
+
+namespace UE::EntitySkeletalAnimation
+{
+
+// Test access to the private skinned implementation, for tests without a renderer (no render data is built there).
+struct FSkinnedMeshTestUtils
+{
+	// True if backed by the skinned implementation
+	ENTITYSKELETALANIMATION_API static bool IsSkinned(verse::mesh_component& InMesh);
+
+	// True if a modifier stack is bound (has_skeletal_animation owners only)
+	ENTITYSKELETALANIMATION_API static bool HasModifierStack(verse::mesh_component& InMesh);
+
+	// The system UpdateSkinning would read its pose from; invalid when it reads none
+	ENTITYSKELETALANIMATION_API static FUAFWeakSystemReference GetRenderOutputSystemToRead(verse::mesh_component& InMesh);
+
+	// A pose and its reference pose, both in bone (parent) space and LOD bone order
+	struct FRenderOutputPose
+	{
+		TArray<FTransform> LocalTransforms;
+		TArray<FTransform> RefLocalTransforms;
+	};
+
+	// The last pose written by GetRenderOutputSystemToRead. False when there is no system or no pose yet.
+	ENTITYSKELETALANIMATION_API static bool ReadRenderOutputPose(verse::mesh_component& InMesh, FRenderOutputPose& OutPose);
+};
+
+}
+
+#endif

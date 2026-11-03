@@ -171,6 +171,15 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	void InitializeBounds();
 	verse::modifier_stack* GetModifierStack() const;
 
+	// True for has_skeletal_animation owners. Bare mesh_components have no stack: they render an external output or the ref pose.
+	bool HasModifierStack() const;
+
+	// False on dedicated servers, where nothing can observe the pose
+	bool IsPoseOutputObservable() const;
+
+	// UpdateSkinning's pose source: the external output if installed, else the stack's output. Invalid if neither, or on a dedicated server.
+	FUAFWeakSystemReference ResolveRenderOutputSystem() const;
+
 	// FMeshEntityComponentBaseImpl socket interface (skeletal bones + sockets).
 	virtual bool GetSocketTransform(FName InSocketName, FTransform& OutTransform, bool bWorldSpace) const override;
 	virtual bool HasSocket(FName InSocketName) const override;
@@ -195,12 +204,13 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	// Render-output system last read. When it changes (an entry added/removed on top), WriteSerialNumber holds the old
 	// system's independent serial, so UpdateSkinning forces a fresh read rather than risk a colliding serial.
 	FUAFWeakSystemReference LastRenderOutputSystemRef;
-	// While valid, UpdateSkinning reads this system's output in place of the modifier stack's render output.
-	// Installed/cleared by FActorPosePublisher, which also binds the system's output component to this impl.
+	// Set by FActorPosePublisher (which also binds the output). While valid, UpdateSkinning reads it instead of the stack;
+	// it is a bare mesh_component's only pose source.
 	FUAFWeakSystemReference ExternalRenderOutputSystemRef;
 	int32 PredictedLODLevel = 0;
 	int32 MinLodModel = 0;
 	uint8 bOverrideMinLod : 1 = false;
 	uint8 bIncludeComponentLocationIntoBounds : 1 = false;
 	uint8 bHideSkin : 1 = false;
+	uint8 bHasSkeletalAnimation : 1 = false;
 };

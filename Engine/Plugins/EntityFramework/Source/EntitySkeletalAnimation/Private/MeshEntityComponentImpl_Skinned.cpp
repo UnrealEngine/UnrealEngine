@@ -168,6 +168,15 @@ void FMeshEntityComponentImpl_Skinned::OnInitialized()
 {
 	// Find a reference to our animation stack impl
 	verse::mesh_component* MeshComponent = GetMeshComponent();
+
+	// TInterfaceInstance check()s the interface, and bare mesh_component subclasses don't implement it
+	bHasSkeletalAnimation = MeshComponent->GetClass()->ImplementsInterface(verse::has_skeletal_animation::StaticClass());
+	if (!bHasSkeletalAnimation)
+	{
+		ModifierStackImpl = nullptr;
+		return;
+	}
+
 	TInterfaceInstance<verse::has_skeletal_animation> HasSkeletalAnimation(MeshComponent);
 	TIfNoRuntimeError<TNonNullPtr<verse::modifier_stack>> ModifierStack = HasSkeletalAnimation->GetSkeletalAnimation(verse::FExecutionContext::GetActiveContext());
 	if (ModifierStack.GetNativeCallResult() == EVerseNativeCallResult::Valid)
@@ -186,7 +195,7 @@ void FMeshEntityComponentImpl_Skinned::BeginSimulation()
 {
 	Super::BeginSimulation();
 
-	if (ensure(ModifierStackImpl))
+	if (HasModifierStack())
 	{
 		ModifierStackImpl->OnBeginSimulation();
 	}
@@ -194,7 +203,7 @@ void FMeshEntityComponentImpl_Skinned::BeginSimulation()
 
 void FMeshEntityComponentImpl_Skinned::EndSimulation()
 {
-	if (ensure(ModifierStackImpl))
+	if (HasModifierStack())
 	{
 		ModifierStackImpl->OnEndSimulation();
 	}
@@ -207,7 +216,7 @@ void FMeshEntityComponentImpl_Skinned::RegisterRenderProxyUpdate()
 	Super::RegisterRenderProxyUpdate();
 
 	// This will (in editor) run any initial pose generation so it is ready for the first render proxy update
-	if (ensure(ModifierStackImpl))
+	if (HasModifierStack())
 	{
 		ModifierStackImpl->MeshImpl = this;
 		ModifierStackImpl->OnAddedToWorld();
@@ -241,7 +250,7 @@ void FMeshEntityComponentImpl_Skinned::AddToWorld()
 
 void FMeshEntityComponentImpl_Skinned::RemoveFromWorld()
 {
-	if (ensure(ModifierStackImpl))
+	if (HasModifierStack())
 	{
 		ModifierStackImpl->OnRemoveFromWorld();
 		ModifierStackImpl->MeshImpl = nullptr;
@@ -660,6 +669,39 @@ verse::modifier_stack* FMeshEntityComponentImpl_Skinned::GetModifierStack() cons
 	return ModifierStackImpl ? ModifierStackImpl->GetStack().Get() : nullptr;
 }
 
+bool FMeshEntityComponentImpl_Skinned::HasModifierStack() const
+{
+	// has_skeletal_animation owners always get a stack in OnInitialized, so a missing one is a bug
+	return bHasSkeletalAnimation ? ensure(ModifierStackImpl != nullptr) : false;
+}
+
+bool FMeshEntityComponentImpl_Skinned::IsPoseOutputObservable() const
+{
+	if (HasModifierStack())
+	{
+		return verse::SkeletalAnimation::IsOutputObservable(ModifierStackImpl->GetStack());
+	}
+
+	const verse::mesh_component* MeshComponent = GetMeshComponent();
+	return MeshComponent != nullptr && verse::SkeletalAnimation::IsOutputObservable(MeshComponent->GetWorld());
+}
+
+FUAFWeakSystemReference FMeshEntityComponentImpl_Skinned::ResolveRenderOutputSystem() const
+{
+	if (!IsPoseOutputObservable())
+	{
+		return FUAFWeakSystemReference();
+	}
+
+	// FActorPosePublisher's external output takes precedence over the stack
+	if (ExternalRenderOutputSystemRef.IsValid())
+	{
+		return ExternalRenderOutputSystemRef;
+	}
+
+	return HasModifierStack() ? ModifierStackImpl->GetRenderOutputSystemRef() : FUAFWeakSystemReference();
+}
+
 void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreating)
 {
 	if(MeshObject)
@@ -930,13 +972,10 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 		};
 
 		// Skip any pose calculations for non-observable animation
-		if (ensure(ModifierStackImpl) && verse::SkeletalAnimation::IsOutputObservable(ModifierStackImpl->GetStack()))
+		if (IsPoseOutputObservable())
 		{
-			// An external render output takes precedence over the stack while FActorPosePublisher has one installed.
-			// The source-change detection below covers the swap in both directions.
-			const FUAFWeakSystemReference RenderOutputRef = ExternalRenderOutputSystemRef.IsValid()
-				? ExternalRenderOutputSystemRef
-				: ModifierStackImpl->GetRenderOutputSystemRef();
+			// The source-change check below also covers swapping between the external output and the stack.
+			const FUAFWeakSystemReference RenderOutputRef = ResolveRenderOutputSystem();
 
 			// PoseSerialNumber is the render-output system's own counter. When that system changes (e.g. an entry was
 			// added/removed on top of the stack), the previous system's serial is meaningless against the new system's

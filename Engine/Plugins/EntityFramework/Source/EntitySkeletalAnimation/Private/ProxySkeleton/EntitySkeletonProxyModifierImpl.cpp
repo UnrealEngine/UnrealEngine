@@ -100,6 +100,12 @@ FUAFWeakSystemReference UEntitySkeletonProxyModifierImpl::ResolveSourceRenderSys
 		return FUAFWeakSystemReference();
 	}
 
+	// Bare mesh_components have no stack to follow, and TInterfaceInstance check()s the interface
+	if (!MeshComponent->GetClass()->ImplementsInterface(verse::has_skeletal_animation::StaticClass()))
+	{
+		return FUAFWeakSystemReference();
+	}
+
 	TInterfaceInstance<verse::has_skeletal_animation> HasSkeletalAnimation(MeshComponent);
 	const TIfNoRuntimeError<TNonNullPtr<verse::modifier_stack>> StackResult = HasSkeletalAnimation->GetSkeletalAnimation(verse::FExecutionContext::GetActiveContext());
 	if (StackResult.GetNativeCallResult() != EVerseNativeCallResult::Valid)

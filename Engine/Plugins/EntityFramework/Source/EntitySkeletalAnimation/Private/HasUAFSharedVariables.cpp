@@ -59,7 +59,11 @@ void RouteUAFSharedVariableSet(TInterfaceInstance<verse::has_uaf_shared_variable
 		return;
 	}
 
-	// has_skeletal_animation is only implemented by skeletal mesh components; guard the case where this mesh doesn't.
+	// Only Scene Graph animation meshes implement has_skeletal_animation, and TInterfaceInstance check()s it
+	if (!MeshComponent->GetClass()->ImplementsInterface(has_skeletal_animation::StaticClass()))
+	{
+		return;
+	}
 	TInterfaceInstance<has_skeletal_animation> HasSkeletalAnimation(MeshComponent);
 	TIfNoRuntimeError<TNonNullPtr<modifier_stack>> ModifierStack = HasSkeletalAnimation->GetSkeletalAnimation(FExecutionContext::GetActiveContext());
 	if (ModifierStack.GetNativeCallResult() != EVerseNativeCallResult::Valid)

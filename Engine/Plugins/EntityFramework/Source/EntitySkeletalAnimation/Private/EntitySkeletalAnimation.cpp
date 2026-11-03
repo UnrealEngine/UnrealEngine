@@ -81,13 +81,13 @@ namespace SkeletalAnimation
 {
 	bool IsOutputObservable(TNonNullPtr<verse::modifier_stack> InModifierStack)
 	{
-		// For now, we can avoid doing actual animation work on servers as neither users nor Verse can observe the output of animation
-		if (const UWorld* World = InModifierStack->GetWorld())
-		{
-			return World->GetNetMode() != NM_DedicatedServer;
-		}
+		return IsOutputObservable(InModifierStack->GetWorld());
+	}
 
-		return false;
+	bool IsOutputObservable(const UWorld* InWorld)
+	{
+		// For now, we can avoid doing actual animation work on servers as neither users nor Verse can observe the output of animation
+		return InWorld != nullptr && InWorld->GetNetMode() != NM_DedicatedServer;
 	}
 }
 
