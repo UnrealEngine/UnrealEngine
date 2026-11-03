@@ -29,7 +29,19 @@ namespace verse::SceneGraph
 {
 	TNonNullPtr<verse::collision_profile> MakeCollisionProfile(verse::subtype<verse::collision_channel> ChannelType, TVerseFunction<Ecollision_interaction(TNonNullPtr<verse::collision_channel>)> ChannelToInteraction)
 	{
-		collision_channel* Channel = NewObject<collision_channel>(GetTransientPackage(), ChannelType.AsUEClassChecked());
+		UClass* Class = ChannelType.AsUEClassChecked();
+		UObject* Outer = GetInstantiationOuter();
+		EObjectFlags SetFlags = GetInstantiationFlags();
+
+		FName Name = NAME_None;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+		{
+			Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
+		}
+#endif
+
+		collision_channel* Channel = NewObject<collision_channel>(Outer, Class, Name, SetFlags);
 		return collision_profile::Make(Channel, ChannelToInteraction);
 	}
 }
@@ -40,7 +52,19 @@ namespace verse
 
 	collision_channel* collision_channel::MakeChannel(ECollisionChannel InChannel)
 	{
-		collision_channel* Channel = NewObject<collision_channel>();
+		UClass* Class = collision_channel::StaticClass();
+		UObject* Outer = GetInstantiationOuter();
+		EObjectFlags SetFlags = GetInstantiationFlags();
+
+		FName Name = NAME_None;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+		{
+			Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
+		}
+#endif
+
+		collision_channel* Channel = NewObject<collision_channel>(Outer, Class, Name, SetFlags);
 		Channel->Channel = InChannel;
 		return Channel;
 	}
@@ -53,7 +77,19 @@ namespace verse
 
 	collision_profile* collision_profile::Make(verse::collision_channel* InChannel, TVerseFunction<Ecollision_interaction(TNonNullPtr<verse::collision_channel>)>& ChannelToInteraction)
 	{
-		collision_profile* Profile = NewObject<collision_profile>(GetTransientPackage());
+		UClass* Class = collision_profile::StaticClass();
+		UObject* Outer = GetInstantiationOuter();
+		EObjectFlags SetFlags = GetInstantiationFlags();
+
+		FName Name = NAME_None;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || Verse::FInstantiationScope::Context.bModuleTopLevel)
+		{
+			Name = Verse::MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
+		}
+#endif
+
+		collision_profile* Profile = NewObject<collision_profile>(Outer, Class, Name, SetFlags);
 		Profile->Channel.Init(InChannel, Profile);
 		Profile->GetChannelInteraction.Init(ChannelToInteraction, Profile);
 		return Profile;
