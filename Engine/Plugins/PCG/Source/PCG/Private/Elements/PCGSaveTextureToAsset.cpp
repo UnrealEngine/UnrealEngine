@@ -153,6 +153,12 @@ void FPCGSaveTextureToAssetContext::AddExtraStructReferencedObjects(FReferenceCo
 
 bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) const
 {
+	check(InContext);
+	return static_cast<FPCGAssetExportContext*>(InContext)->ExecuteExport(&ExecuteExportInternal);
+}
+
+bool FPCGSaveTextureToAssetElement::ExecuteExportInternal(FPCGContext* InContext)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSaveTextureToAssetElement::Execute);
 	check(InContext);
 
@@ -261,7 +267,7 @@ bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) cons
 	return true;
 }
 
-bool FPCGSaveTextureToAssetElement::ReadbackInputTexture(FPCGSaveTextureToAssetContext* InContext) const
+bool FPCGSaveTextureToAssetElement::ReadbackInputTexture(FPCGSaveTextureToAssetContext* InContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGSaveTextureToAssetElement::ReadbackInputTexture);
 
