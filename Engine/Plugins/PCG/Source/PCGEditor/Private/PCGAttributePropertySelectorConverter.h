@@ -4,7 +4,7 @@
 
 #include "ToolsetRegistry/ToolsetJsonConverter.h"
 
-namespace UE::PCGToolset
+namespace UE::PCGEditorScripting
 {
 	/** Converts FPCGAttributePropertySelector (and its Input/Output derivatives) to and from
 	*   the plain PCG DSL string (e.g. "$Density", "@Metadata.MyAttr", "MyAttr.X.Y") so the

@@ -14,8 +14,8 @@ class UPCGSpatialToolset : public UToolsetDefinition
 public:
 	// Graph -----------------------------------------------------------------------------------------------------------
 	/**
-	 * Runs an instant PCG graph with the specified parameters in fire-and-forget mode
-	 * (Should be called directly: Not callable in a python context execution context)
+	 * Runs an instant PCG graph with the specified parameters.
+	 * Returns an asynchronous result containing execution messages.
 	 *
 	 * @param Graph - The PCG graph to execute
 	 * @param Params - Key-value parameters to pass to the graph

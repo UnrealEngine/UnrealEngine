@@ -8,63 +8,20 @@ public class PCGToolset : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicIncludePaths.AddRange(
-			new string[] {
-				// ... add public include paths required here ...
-			}
-			);
-
-
-		PrivateIncludePaths.AddRange(
-			new string[] {
-				// ... add other private include paths required here ...
-			}
-			);
-
-
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AsyncFunctionResult",
 				"Core",
 				"CoreUObject",
 				"DeveloperSettings",
 				"Engine",
-				"AsyncFunctionResult",
-				"ToolsetRegistry",
-				"ToolsetRegistryEditor",
-				"PCG",
-				"Projects",
-				"EditorScriptingUtilities"
-				// ... add other public dependencies that you statically link with here ...
-			}
-			);
-
-
-		PrivateDependencyModuleNames.AddRange(
-			new string[]
-			{
-				"CoreUObject",
-				"Engine",
-				"UnrealEd",
-				"LevelEditor",
-				"Slate",
-				"SlateCore",
 				"PCG",
 				"PCGEditor",
-				"Json",
-				"JsonUtilities",
-				"UMG",
-				"Blutility",
-				"Kismet"
-				// ... add private dependencies that you statically link with here ...
+				"ToolsetRegistry"
 			}
 			);
 
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[]
-			{
-				// ... add any modules that your module loads dynamically here ...
-			}
-			);
+		PrivateDependencyModuleNames.Add("UnrealEd");
 	}
 }

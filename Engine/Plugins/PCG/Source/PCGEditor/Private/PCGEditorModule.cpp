@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PCGEditorModule.h"
+#include "PCGEditorSubsystem.h"
 
 #include "PCGComponent.h"
 #include "PCGComponentVisualizer.h"
@@ -140,6 +141,8 @@ namespace PCGEditorModule
 
 void FPCGEditorModule::StartupModule()
 {
+	ScriptingToolsetRegistration.Emplace(UPCGEditorSubsystem::StaticClass());
+
 	RegisterDetailsCustomizations();
 	RegisterSettings();
 	RegisterPCGDataVisualizations();
@@ -193,6 +196,8 @@ void FPCGEditorModule::StartupModule()
 
 void FPCGEditorModule::ShutdownModule()
 {
+	ScriptingToolsetRegistration.Reset();
+
 	FCoreDelegates::OnPreExit.RemoveAll(this);
 
 	IPCGEditorModule::SetEditorModule(nullptr);
@@ -425,6 +430,8 @@ void FPCGEditorModule::OnPostEngineInit()
 
 void FPCGEditorModule::OnPreExit()
 {
+	ScriptingToolsetRegistration.Reset();
+
 	UnregisterPinColorAndIcons();
 }
 

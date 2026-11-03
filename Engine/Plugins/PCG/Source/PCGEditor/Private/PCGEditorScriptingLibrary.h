@@ -1,15 +1,15 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
+#include "PCGEditorScriptingTypes.h"
 #include "PCGGraph.h"
-#include "PCGVolume.h"
-#include "PCGToolsetCustomTypes.h"
 #include "PCGSubgraph.h"
+#include "PCGVolume.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 
-namespace PCGToolsetLibrary
+namespace PCGEditorScripting
 {
 	namespace Json
 	{
@@ -75,10 +75,6 @@ namespace PCGToolsetLibrary
 			TEXT("InputsProcessingGraph"), TEXT("InputsFallbackGraph"), TEXT("CoreProcessGraph"), TEXT("PrepareOutputsGraph")
 		};
 
-		// Helpers to get directory settings
-		TSet<FName> GetSubgraphDirectories();
-		TSet<FName> GetExamplesDirectories();
-		TSet<FName> GetInstantGraphDirectories();
 	}
 
 }
