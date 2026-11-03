@@ -2,6 +2,7 @@
 
 #include "ViewModels/HierarchyEditor/NiagaraSummaryViewViewModel.h"
 
+#include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -12,6 +13,7 @@
 #include "NiagaraEmitterEditorData.h"
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraScriptVariable.h"
+#include "NiagaraScriptSource.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSimulationStageBase.h"
 #include "SDropTarget.h"
@@ -148,7 +150,8 @@ void UNiagaraSummaryViewViewModel::Initialize(TSharedRef<FNiagaraEmitterViewMode
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraSummaryViewViewModel::Initialize, NiagaraChannel);
 
 	EmitterViewModelWeak = EmitterViewModel;
-	EmitterViewModel->OnScriptGraphChanged().AddUObject(this, &UNiagaraSummaryViewViewModel::OnScriptGraphChanged);
+	UE::Niagara::AssetOperations::OnGraphChanged().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnGraphChanged().AddUObject(this, &UNiagaraSummaryViewViewModel::OnScriptGraphChanged);
 	//-TODO:Stateless: Do we need stateless support here?
 	if (EmitterViewModel->GetEmitter().Emitter)
 	{
@@ -164,7 +167,7 @@ void UNiagaraSummaryViewViewModel::FinalizeInternal()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraSummaryViewViewModel::FinalizeInternal, NiagaraChannel);
 
-	GetEmitterViewModel()->OnScriptGraphChanged().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnGraphChanged().RemoveAll(this);
 
 	if(GetEmitterViewModel()->GetEmitter().Emitter != nullptr)
 	{
@@ -1745,8 +1748,15 @@ TMap<FGuid, UObject*> UNiagaraSummaryViewViewModel::GetObjectsForProperties()
 	return GuidToObjectMap;
 }
 
-void UNiagaraSummaryViewViewModel::OnScriptGraphChanged(const FEdGraphEditAction& Action, const UNiagaraScript& Script)
+void UNiagaraSummaryViewViewModel::OnScriptGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& Action)
 {
+	const FVersionedNiagaraEmitterData* EmitterData = GetEmitterViewModel()->GetEmitter().GetEmitterData();
+	const UNiagaraScriptSource* Source = EmitterData != nullptr ? Cast<UNiagaraScriptSource>(EmitterData->GraphSource) : nullptr;
+	if (Source == nullptr || Source->NodeGraph != &ChangedGraph)
+	{
+		return;
+	}
+
 	// since OnScriptGraphChanged will be called many times in a row, we avoid refreshing too much by requesting a full refresh for next frame instead
 	// it will request a single refresh regardless of how often this is called until the refresh is done
 	if((Action.Action & EEdGraphActionType::GRAPHACTION_RemoveNode) != 0)

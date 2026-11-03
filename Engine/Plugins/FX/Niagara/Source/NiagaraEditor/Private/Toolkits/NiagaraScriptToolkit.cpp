@@ -2,6 +2,7 @@
 
 #include "NiagaraScriptToolkit.h"
 
+#include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "AssetDefinitions/AssetDefinition_NiagaraScript.h"
 #include "BusyCursor.h"
 #include "Diff/SNiagaraScriptDiff.h"
@@ -87,7 +88,7 @@ FNiagaraScriptToolkit::~FNiagaraScriptToolkit()
 	ParametersHierarchyViewModel = nullptr;
 
 	EditedNiagaraScript.Script->OnVMScriptCompiled().RemoveAll(this);
-	ScriptViewModel->GetGraphViewModel()->GetGraph()->RemoveOnGraphNeedsRecompileHandler(OnEditedScriptGraphChangedHandle);
+	UE::Niagara::AssetOperations::OnGraphChanged().Remove(OnEditedScriptGraphChangedHandle);
 
 	FNiagaraEditorModule& NiagaraEditorModule = FModuleManager::LoadModuleChecked<FNiagaraEditorModule>("NiagaraEditor");
 	NiagaraEditorModule.GetOnScriptToolkitsShouldFocusGraphElement().RemoveAll(this);
@@ -227,8 +228,7 @@ void FNiagaraScriptToolkit::Initialize( const EToolkitMode::Type Mode, const TSh
 	ParameterPanelViewModel->Init(UIContext);
 	ParameterDefinitionsPanelViewModel->Init(UIContext);
 
-	OnEditedScriptGraphChangedHandle = ScriptViewModel->GetGraphViewModel()->GetGraph()->AddOnGraphNeedsRecompileHandler(
-		FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraScriptToolkit::OnEditedScriptGraphChanged));
+	OnEditedScriptGraphChangedHandle = UE::Niagara::AssetOperations::OnGraphChanged().AddSP(this, &FNiagaraScriptToolkit::OnEditedScriptGraphChanged);
 
 	DetailsScriptSelection = MakeShareable(new FNiagaraObjectSelection());
 	DetailsScriptSelection->SetSelectedObject(EditedNiagaraScript.Script, &EditedNiagaraScript.Version);
@@ -345,13 +345,6 @@ void FNiagaraScriptToolkit::Initialize( const EToolkitMode::Type Mode, const TSh
 
 void FNiagaraScriptToolkit::InitViewWithVersionedData()
 {
-	// remove old listeners; the previous graph is garbage if undo just removed its version
-	UNiagaraGraph* PreviousGraph = ScriptViewModel->GetGraphViewModel()->GetGraph();
-	if (IsValid(PreviousGraph))
-	{
-		PreviousGraph->RemoveOnGraphNeedsRecompileHandler(OnEditedScriptGraphChangedHandle);
-	}
-
 	// reinitialize the ui with the new version data
 	const FSimpleDelegate RefreshParameterPanelDelegate = ParameterPanelViewModel.IsValid() ? FSimpleDelegate::CreateSP(ParameterPanelViewModel.ToSharedRef(), &INiagaraImmutableParameterPanelViewModel::Refresh) : FSimpleDelegate();
 	const FSimpleDelegate RefreshParameterDefinitionsPanelDelegate = ParameterDefinitionsPanelViewModel.IsValid() ? FSimpleDelegate::CreateSP(ParameterDefinitionsPanelViewModel.ToSharedRef(), &INiagaraImmutableParameterPanelViewModel::Refresh) : FSimpleDelegate();
@@ -405,10 +398,6 @@ void FNiagaraScriptToolkit::InitViewWithVersionedData()
 		InputPreviewPanel->SetupDelegates();
 		InputPreviewPanel->Refresh();
 	}	
-
-	// add listeners; weak so a binding left on an undone graph can't outlive this toolkit
-	OnEditedScriptGraphChangedHandle = ScriptViewModel->GetGraphViewModel()->GetGraph()->AddOnGraphNeedsRecompileHandler(
-        FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraScriptToolkit::OnEditedScriptGraphChanged));
 
 	RegenerateMenusAndToolbars();	
 	UpdateModuleStats();
@@ -1189,8 +1178,18 @@ bool FNiagaraScriptToolkit::OnRequestClose(EAssetEditorCloseReason InCloseReason
 	return true;
 }
 
-void FNiagaraScriptToolkit::OnEditedScriptGraphChanged(const FEdGraphEditAction& InAction)
+void FNiagaraScriptToolkit::OnEditedScriptGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction)
 {
+	if (ScriptViewModel->GetGraphViewModel()->GetGraph() != &ChangedGraph)
+	{
+		return;
+	}
+
+	if ((InAction.Action & GRAPHACTION_GenericNeedsRecompile) == 0)
+	{
+		return;
+	}
+
 	PromptVersioningWarning();
 	bRefreshSelected = true;
 }

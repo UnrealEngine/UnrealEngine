@@ -41,7 +41,6 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnPropertyChanged);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnScriptCompiled, UNiagaraScript*, const FGuid&);
 	DECLARE_MULTICAST_DELEGATE(FOnParentRemoved);
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnScriptGraphChanged, const FEdGraphEditAction&, const UNiagaraScript&);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnScriptParameterStoreChanged, const FNiagaraParameterStore&, const UNiagaraScript&);
 	DECLARE_DELEGATE_OneParam(FOnEmitterSelectionRequested, bool /* bClearSelection*/)
 
@@ -113,9 +112,6 @@ public:
 	/** Gets a delegate which is called when this emitters parent is removed. */
 	FOnParentRemoved& OnParentRemoved();
 
-	/** Gets a multicast delegate which is called any time a graph on a script owned by this emitter changes. */
-	FOnScriptGraphChanged& OnScriptGraphChanged();
-
 	/** Gets a multicast delegate which is called any time a parameter store on a script owned by this emitter changes. */
 	FOnScriptParameterStoreChanged& OnScriptParameterStoreChanged();
 
@@ -150,8 +146,6 @@ private:
 	void AddScriptEventHandlers();
 
 	void RemoveScriptEventHandlers();
-
-	void ScriptGraphChanged(const FEdGraphEditAction& InAction, const UNiagaraScript* OwningScript);
 
 	void ScriptParameterStoreChanged(const FNiagaraParameterStore* ChangedParameterStore, const UNiagaraScript* OwningScript);
 
@@ -200,8 +194,6 @@ private:
 	/** A multicast delegate which is called when this emitters parent is removed. */
 	FOnParentRemoved OnParentRemovedDelegate;
 
-	FOnScriptGraphChanged OnScriptGraphChangedDelegate;
-
 	FOnScriptParameterStoreChanged OnScriptParameterStoreChangedDelegate;
 
 	FOnEmitterSelectionRequested OnEmitterSelectionRequestedDelegate;
@@ -209,10 +201,6 @@ private:
 	TNiagaraViewModelManager<UNiagaraEmitter, FNiagaraEmitterViewModel>::Handle RegisteredHandle;
 
 	UEnum* ExecutionStateEnum;
-
-	/** A mapping of script to the delegate handle for it's on graph changed delegate. */
-	TMap<FObjectKey, FDelegateHandle> ScriptToOnGraphChangedHandleMap;
-	TMap<FObjectKey, FDelegateHandle> ScriptToRecompileHandleMap;
 
 	/** A mapping of script to the delegate handle for it's on parameter map changed delegate. */
 	TMap<FObjectKey, FDelegateHandle> ScriptToOnParameterStoreChangedHandleMap;

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GraphEditAction.h"
 #include "NiagaraParameterCollectionViewModel.h"
 #include "NiagaraParameterViewModel.h"
 
@@ -48,7 +49,7 @@ protected:
 
 private:
 	/** Handles when the graph for the script changes. */
-	void OnGraphChanged(const struct FEdGraphEditAction& InAction);
+	void OnGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction);
 
 	/** Handles when the name on a parameter changes. */
 	void OnParameterNameChanged(FName OldName, FName NewName, TWeakObjectPtr<UNiagaraNodeInput> InputNodeWeak);
@@ -74,7 +75,6 @@ private:
 
 	/** The handle to the graph changed delegate. */
 	FDelegateHandle OnGraphChangedHandle;
-	FDelegateHandle OnRecompileHandle;
 
 	/** Whether or not generic numeric type parameters are supported as inputs and outputs for this script. */
 	bool bCanHaveNumericParameters;

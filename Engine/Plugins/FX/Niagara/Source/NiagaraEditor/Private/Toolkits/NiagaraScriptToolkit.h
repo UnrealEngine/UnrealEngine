@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GraphEditAction.h"
 #include "Toolkits/IToolkitHost.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "UObject/GCObject.h"
@@ -12,6 +13,8 @@
 #include "NiagaraEditorCommon.h"
 #include "NiagaraScript.h"
 #include "ViewModels/HierarchyEditor/NiagaraScriptParametersHierarchyViewModel.h"
+
+class UNiagaraGraph;
 
 class UNiagaraScriptParametersHierarchyViewModel;
 class UNiagaraVersionMetaData;
@@ -172,7 +175,7 @@ private:
 
 	void UpdateOriginalNiagaraScript();
 
-	void OnEditedScriptGraphChanged(const FEdGraphEditAction& InAction);
+	void OnEditedScriptGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction);
 
 	void PromptVersioningWarning();
 

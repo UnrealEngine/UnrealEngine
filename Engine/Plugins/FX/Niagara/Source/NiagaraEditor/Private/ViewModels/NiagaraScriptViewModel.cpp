@@ -100,15 +100,6 @@ FNiagaraScriptViewModel::~FNiagaraScriptViewModel()
 	InputCollectionViewModel->GetSelection().OnSelectedObjectsChanged().RemoveAll(this);
 	GraphViewModel->GetNodeSelection()->OnSelectedObjectsChanged().RemoveAll(this);
 
-	if (Source.IsValid() && Source != nullptr)
-	{
-		UNiagaraGraph* Graph = Source->NodeGraph;
-		if (Graph != nullptr)
-		{
-			Graph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
-		}
-	}
-
 	for (int32 i = 0; i < Scripts.Num(); i++)
 	{
 		if (Scripts[i].Script.IsValid())
@@ -152,16 +143,7 @@ void FNiagaraScriptViewModel::SetScripts(UNiagaraScriptSource* InScriptSource, T
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptViewModel::SetScripts, NiagaraChannel);
 
-	// Remove the graph changed handler on the child.
-	if (Source.IsValid())
-	{
-		UNiagaraGraph* Graph = Source->NodeGraph;
-		if (Graph != nullptr)
-		{
-			Graph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
-		}
-	}
-	else
+	if (!Source.IsValid())
 	{
 		Source = nullptr;
 	}

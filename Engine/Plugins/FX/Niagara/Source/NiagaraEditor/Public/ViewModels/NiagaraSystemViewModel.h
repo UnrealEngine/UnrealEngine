@@ -600,11 +600,7 @@ private:
 	 */
 	void SystemParameterStoreChanged(const FNiagaraParameterStore* ChangedParameterStore, const UNiagaraScript* OwningScript);
 
-	/** Called whenever an emitter's script graph changes. */
-	void EmitterScriptGraphChanged(const FEdGraphEditAction& InAction, const UNiagaraScript& OwningScript, FGuid OwningEmitterHandleId);
-
-	/** Called whenever the system script graph changes. */
-	void SystemScriptGraphChanged(const FEdGraphEditAction& InAction);
+	void GraphChanged(const UNiagaraGraph& Graph, const FEdGraphEditAction& InAction);
 
 	/**
 	* Called whenever an emitter's parameter store owned by the system changes.
@@ -843,12 +839,6 @@ private:
 	/** The cache of stack module data for each emitter and for the system */
 	TMap<FGuid, TArray<FNiagaraStackModuleData>> GuidToCachedStackModuleData;
 	
-	/** A handle to the on graph changed delegate for the system script. */
-	FDelegateHandle SystemScriptGraphChangedHandle;
-
-	/** A handle to the on graph needs recompile delegate for the system script. */
-	FDelegateHandle SystemScriptGraphNeedsRecompileHandle;
-
 	/** An array of emitter handle ids which need their sequencer tracks refreshed next frame. */
 	TArray<FGuid> EmitterIdsRequiringSequencerTrackUpdate;
 

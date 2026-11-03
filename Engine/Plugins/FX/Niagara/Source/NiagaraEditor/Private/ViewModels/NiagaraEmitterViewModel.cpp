@@ -542,11 +542,6 @@ FNiagaraEmitterViewModel::FOnParentRemoved& FNiagaraEmitterViewModel::OnParentRe
 	return OnParentRemovedDelegate;
 }
 
-FNiagaraEmitterViewModel::FOnScriptGraphChanged& FNiagaraEmitterViewModel::OnScriptGraphChanged()
-{
-	return OnScriptGraphChangedDelegate;
-}
-
 FNiagaraEmitterViewModel::FOnScriptParameterStoreChanged& FNiagaraEmitterViewModel::OnScriptParameterStoreChanged()
 {
 	return OnScriptParameterStoreChangedDelegate;
@@ -565,15 +560,6 @@ void FNiagaraEmitterViewModel::AddScriptEventHandlers()
 		EmitterData->GetScripts(Scripts, false);
 		for (UNiagaraScript* Script : Scripts)
 		{
-			UNiagaraScriptSource* ScriptSource = CastChecked<UNiagaraScriptSource>(Script->GetLatestSource());
-			FDelegateHandle OnGraphChangedHandle = ScriptSource->NodeGraph->AddOnGraphChangedHandler(
-				FOnGraphChanged::FDelegate::CreateThreadSafeSP(this->AsShared(), &FNiagaraEmitterViewModel::ScriptGraphChanged, (const UNiagaraScript*)Script));
-			FDelegateHandle OnGraphNeedRecompileHandle = ScriptSource->NodeGraph->AddOnGraphNeedsRecompileHandler(
-				FOnGraphChanged::FDelegate::CreateThreadSafeSP(this->AsShared(), &FNiagaraEmitterViewModel::ScriptGraphChanged, (const UNiagaraScript*)Script));
-
-			ScriptToOnGraphChangedHandleMap.Add(FObjectKey(Script), OnGraphChangedHandle);
-			ScriptToRecompileHandleMap.Add(FObjectKey(Script), OnGraphNeedRecompileHandle);
-
 			FDelegateHandle OnParameterStoreChangedHandle = Script->RapidIterationParameters.AddOnChangedHandler(
 				FNiagaraParameterStore::FOnChanged::FDelegate::CreateThreadSafeSP(
 					this->AsShared(), &FNiagaraEmitterViewModel::ScriptParameterStoreChanged, (const FNiagaraParameterStore*)&Script->RapidIterationParameters, (const UNiagaraScript*)Script));
@@ -584,44 +570,16 @@ void FNiagaraEmitterViewModel::AddScriptEventHandlers()
 
 void FNiagaraEmitterViewModel::RemoveScriptEventHandlers()
 {
-	// Walks the bound scripts rather than the emitter's current ones so scripts of removed or undone stages are unbound too.
-	const FVersionedNiagaraEmitterData* EmitterData = EmitterWeakPtr.GetEmitterData();
-	UNiagaraScriptSource* EmitterSource = EmitterData != nullptr ? Cast<UNiagaraScriptSource>(EmitterData->GraphSource) : nullptr;
-	for (const TPair<FObjectKey, FDelegateHandle>& OnGraphChangedPair : ScriptToOnGraphChangedHandleMap)
+	// Removed or undone stages may no longer appear in the emitter's current script list.
+	for (const TPair<FObjectKey, FDelegateHandle>& OnParameterStoreChangedPair : ScriptToOnParameterStoreChangedHandleMap)
 	{
-		UNiagaraScript* Script = Cast<UNiagaraScript>(OnGraphChangedPair.Key.ResolveObjectPtrEvenIfGarbage());
-		if (Script == nullptr)
+		if (UNiagaraScript* Script = Cast<UNiagaraScript>(OnParameterStoreChangedPair.Key.ResolveObjectPtrEvenIfGarbage()))
 		{
-			continue;
-		}
-
-		UNiagaraScriptSource* ScriptSource = Cast<UNiagaraScriptSource>(Script->GetLatestSource());
-		if (ScriptSource == nullptr)
-		{
-			ScriptSource = EmitterSource;
-		}
-		if (ScriptSource != nullptr)
-		{
-			ScriptSource->NodeGraph->RemoveOnGraphChangedHandler(OnGraphChangedPair.Value);
-			if (const FDelegateHandle* OnGraphRecompileHandle = ScriptToRecompileHandleMap.Find(OnGraphChangedPair.Key))
-			{
-				ScriptSource->NodeGraph->RemoveOnGraphNeedsRecompileHandler(*OnGraphRecompileHandle);
-			}
-		}
-		if (const FDelegateHandle* OnParameterStoreChangedHandle = ScriptToOnParameterStoreChangedHandleMap.Find(OnGraphChangedPair.Key))
-		{
-			Script->RapidIterationParameters.RemoveOnChangedHandler(*OnParameterStoreChangedHandle);
+			Script->RapidIterationParameters.RemoveOnChangedHandler(OnParameterStoreChangedPair.Value);
 		}
 	}
 
-	ScriptToOnGraphChangedHandleMap.Empty();
-	ScriptToRecompileHandleMap.Empty();
 	ScriptToOnParameterStoreChangedHandleMap.Empty();
-}
-
-void FNiagaraEmitterViewModel::ScriptGraphChanged(const FEdGraphEditAction& InAction, const UNiagaraScript* OwningScript)
-{
-	OnScriptGraphChangedDelegate.Broadcast(InAction, *OwningScript);
 }
 
 void FNiagaraEmitterViewModel::ScriptParameterStoreChanged(const FNiagaraParameterStore* ChangedParameterStore, const UNiagaraScript* OwningScript)

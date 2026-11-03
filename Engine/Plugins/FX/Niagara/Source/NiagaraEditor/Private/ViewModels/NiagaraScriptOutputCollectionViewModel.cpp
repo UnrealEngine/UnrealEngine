@@ -2,6 +2,7 @@
 
 #include "NiagaraScriptOutputCollectionViewModel.h"
 
+#include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraScript.h"
@@ -37,11 +38,7 @@ FNiagaraScriptOutputCollectionViewModel::~FNiagaraScriptOutputCollectionViewMode
 		}
 	}
 
-	if (Graph.IsValid())
-	{
-		Graph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
-		Graph->RemoveOnGraphNeedsRecompileHandler(OnRecompileHandle);
-	}
+	UE::Niagara::AssetOperations::OnGraphChanged().Remove(OnGraphChangedHandle);
 }
 
 void FNiagaraScriptOutputCollectionViewModel::SetScripts(TArray<FVersionedNiagaraScript>& InScripts)
@@ -49,12 +46,6 @@ void FNiagaraScriptOutputCollectionViewModel::SetScripts(TArray<FVersionedNiagar
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScriptOutputCollectionViewModel::SetScripts, NiagaraChannel);
 
 	// Remove callback on previously held graph.
-	if (Graph.IsValid())
-	{
-		Graph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
-		Graph->RemoveOnGraphNeedsRecompileHandler(OnRecompileHandle);
-	}
-
 	Scripts.Empty();
 	for (FVersionedNiagaraScript& VersionedScript : InScripts)
 	{
@@ -66,10 +57,6 @@ void FNiagaraScriptOutputCollectionViewModel::SetScripts(TArray<FVersionedNiagar
 	if (Scripts.Num() > 0 && Scripts[0].Script.IsValid() && Scripts[0].Script->GetSource(Scripts[0].Version))
 	{
 		Graph = Cast<UNiagaraScriptSource>(Scripts[0].Script->GetSource(Scripts[0].Version))->NodeGraph;
-		OnGraphChangedHandle = Graph->AddOnGraphChangedHandler(
-			FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraScriptOutputCollectionViewModel::OnGraphChanged));
-		OnRecompileHandle = Graph->AddOnGraphNeedsRecompileHandler(
-			FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraScriptOutputCollectionViewModel::OnGraphChanged));
 		bCanHaveNumericParameters = Scripts[0].Script->IsStandaloneScript();
 
 		if (Scripts.Num() == 1)
@@ -91,6 +78,11 @@ void FNiagaraScriptOutputCollectionViewModel::SetScripts(TArray<FVersionedNiagar
 		Graph = nullptr;
 		OutputNode = nullptr;
 		bCanHaveNumericParameters = true;
+	}
+
+	if (!OnGraphChangedHandle.IsValid())
+	{
+		OnGraphChangedHandle = UE::Niagara::AssetOperations::OnGraphChanged().AddSP(this, &FNiagaraScriptOutputCollectionViewModel::OnGraphChanged);
 	}
 
 	RefreshParameterViewModels();
@@ -238,8 +230,13 @@ FNiagaraScriptOutputCollectionViewModel::FOnOutputParametersChanged& FNiagaraScr
 	return OnOutputParametersChangedDelegate;
 }
 
-void FNiagaraScriptOutputCollectionViewModel::OnGraphChanged(const struct FEdGraphEditAction& InAction)
+void FNiagaraScriptOutputCollectionViewModel::OnGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction)
 {
+	if (Graph.Get() != &ChangedGraph)
+	{
+		return;
+	}
+
 	bNeedsRefresh = true;
 }
 

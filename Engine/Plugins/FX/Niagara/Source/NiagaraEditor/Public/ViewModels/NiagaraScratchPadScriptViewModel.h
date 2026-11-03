@@ -7,6 +7,8 @@
 #include "HierarchyEditor/NiagaraScriptParametersHierarchyViewModel.h"
 #include "HierarchyEditor/NiagaraSummaryViewViewModel.h"
 
+class UNiagaraGraph;
+
 class INiagaraParameterPanelViewModel;
 class FNiagaraScriptToolkitParameterPanelViewModel;
 class FUICommandList;
@@ -114,7 +116,7 @@ public:
 private:
 	NIAGARAEDITOR_API FText GetDisplayNameInternal() const;
 
-	NIAGARAEDITOR_API void OnScriptGraphChanged(const FEdGraphEditAction &Action);
+	NIAGARAEDITOR_API void OnScriptGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction);
 
 	NIAGARAEDITOR_API void OnScriptPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent);
 
@@ -137,7 +139,7 @@ private:
 
 	TObjectPtr<UNiagaraScriptParametersHierarchyViewModel> ScriptHierarchyViewModel;
 	
-	FDelegateHandle OnGraphNeedsRecompileHandle;
+	FDelegateHandle OnGraphChangedHandle;
 
 	FOnRenamed OnRenamedDelegate;
 	FOnPinnedChanged OnPinnedChangedDelegate;

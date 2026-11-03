@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
  
 #include "NiagaraScriptVariableCustomization.h"
+
+#include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "StructUtils/StructView.h"
 #include "StructUtils/InstancedStruct.h"
 
@@ -46,13 +48,7 @@ FNiagaraScriptVariableDetails::FNiagaraScriptVariableDetails()
 
 FNiagaraScriptVariableDetails::~FNiagaraScriptVariableDetails()
 {
-	if(ParameterMapWatcherDelegate.IsValid() && Variable.IsValid())
-	{
-		if (UNiagaraGraph* Graph = Cast<UNiagaraGraph>(Variable->GetOuter()))
-		{
-			Graph->RemoveOnGraphChangedHandler(ParameterMapWatcherDelegate);	
-		}
-	}
+	UE::Niagara::AssetOperations::OnGraphChanged().Remove(ParameterMapWatcherDelegate);
 }
 
 UEdGraphPin* FNiagaraScriptVariableDetails::GetAnyDefaultPin()
@@ -286,9 +282,14 @@ void FNiagaraScriptVariableDetails::CustomizeDetailsParameterDefinitionsSynchron
 	}
 }
 
-void FNiagaraScriptVariableDetails::OnGraphChanged(const FEdGraphEditAction& EdGraphEditAction,	TWeakObjectPtr<UNiagaraScriptVariable> ScriptVariable)
+void FNiagaraScriptVariableDetails::OnGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction, TWeakObjectPtr<UNiagaraScriptVariable> ScriptVariable)
 {
-	if(!ScriptVariable.IsValid())
+	if ((InAction.Action & GRAPHACTION_GenericNeedsRecompile) != 0)
+	{
+		return;
+	}
+
+	if (!ScriptVariable.IsValid() || ScriptVariable->GetOuter() != &ChangedGraph)
 	{
 		return;
 	}
@@ -296,10 +297,7 @@ void FNiagaraScriptVariableDetails::OnGraphChanged(const FEdGraphEditAction& EdG
 	if(GetAnyDefaultPin() != nullptr)
 	{
 		Refresh();
-		if (UNiagaraGraph* Graph = Cast<UNiagaraGraph>(Variable->GetOuter()))
-		{
-			Graph->RemoveOnGraphChangedHandler(ParameterMapWatcherDelegate);	
-		}
+		UE::Niagara::AssetOperations::OnGraphChanged().Remove(ParameterMapWatcherDelegate);
 	}
 }
 
@@ -342,7 +340,8 @@ void FNiagaraScriptVariableDetails::AddGraphDefaultValueCustomRow(IDetailCategor
 	{
 		if (UNiagaraGraph* Graph = Cast<UNiagaraGraph>(Variable->GetOuter()))
 		{
-			ParameterMapWatcherDelegate = Graph->AddOnGraphChangedHandler(FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraScriptVariableDetails::OnGraphChanged, Variable));
+			UE::Niagara::AssetOperations::OnGraphChanged().Remove(ParameterMapWatcherDelegate);
+			ParameterMapWatcherDelegate = UE::Niagara::AssetOperations::OnGraphChanged().AddSP(this, &FNiagaraScriptVariableDetails::OnGraphChanged, Variable);
 		}
 		
 		if (Variable->DefaultMode == ENiagaraDefaultMode::Value)

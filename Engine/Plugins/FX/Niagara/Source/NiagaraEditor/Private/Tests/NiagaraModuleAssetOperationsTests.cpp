@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "AssetOperations/NiagaraGraphAssetOperations.h"
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
@@ -213,10 +214,15 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 		TestEqual(TEXT("Redo disables the input"), Input->GetDesiredEnabledState(), ENodeEnabledState::Disabled);
 
 		int32 RecompileNotifications = 0;
-		const FDelegateHandle Handle = Graph->AddOnGraphNeedsRecompileHandler(
-			FOnGraphChanged::FDelegate::CreateLambda([&RecompileNotifications](const FEdGraphEditAction&) { ++RecompileNotifications; }));
+		const FDelegateHandle Handle = UE::Niagara::AssetOperations::OnGraphChanged().AddLambda([this, &RecompileNotifications](const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction)
+		{
+			if (&ChangedGraph == Graph && (InAction.Action & GRAPHACTION_GenericNeedsRecompile) != 0)
+			{
+				++RecompileNotifications;
+			}
+		});
 		SetModuleEnabled(*Module, false);
-		Graph->RemoveOnGraphNeedsRecompileHandler(Handle);
+		UE::Niagara::AssetOperations::OnGraphChanged().Remove(Handle);
 		TestEqual(TEXT("Same-value enable still notifies"), RecompileNotifications, 1);
 		TestEqual(TEXT("Repeated setter also publishes its operation"), GlobalEnabledNotifications, 2);
 		TestEqual(TEXT("Same-value enable retains its transaction"), Transactions->GetQueueLength(), 2);

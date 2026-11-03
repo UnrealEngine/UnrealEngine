@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "GraphEditAction.h"
 #include "NiagaraEditorCommon.h"
 #include "NiagaraParameterPanelTypes.h"
 #include "NiagaraToolkitCommon.h"
@@ -430,12 +431,11 @@ private:
 
 	void RemoveParameterDefinitions(const FGuid& ParameterDefinitionsToRemoveId) const;
 
-	void OnGraphChanged(const struct FEdGraphEditAction& InAction) const;
+	void OnGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction) const;
 
 	void OnParameterRenamedExternally(const FNiagaraVariableBase& InOldVar, const FNiagaraVariableBase& InNewVar, UNiagaraEmitter* InOptionalEmitter);
 	void OnParameterRemovedExternally(const FNiagaraVariableBase& InOldVar, UNiagaraEmitter* InOptionalEmitter); 
 
-	void ReconcileOnGraphChangedBindings();
 
 private:
 	// Graphs viewed to gather UNiagaraScriptVariables that are displayed by the Parameter Panel.
@@ -447,7 +447,6 @@ private:
 	TWeakPtr<FNiagaraSystemGraphSelectionViewModel> SystemGraphSelectionViewModelWeak;
 
 	FDelegateHandle UserParameterStoreChangedHandle;
-	TMap<uint32, FDelegateHandle> GraphIdToOnGraphChangedHandleMap;
 
 	mutable FSystemToolkitUIContext UIContext;
 
@@ -547,7 +546,7 @@ private:
 
 	void RemoveParameterDefinitions(const FGuid& ParameterDefinitionsToRemoveId) const;
 
-	void OnGraphChanged(const struct FEdGraphEditAction& InAction) const;
+	void OnGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction) const;
 
 	void OnGraphSubObjectSelectionChanged(const UObject* Obj) const;
 
@@ -556,7 +555,6 @@ private:
 	mutable FScriptToolkitUIContext UIContext;
 
 	FDelegateHandle OnGraphChangedHandle;
-	FDelegateHandle OnGraphNeedsRecompileHandle;
 	FDelegateHandle OnSubObjectSelectionHandle;
 
 	TSharedPtr<FNiagaraObjectSelection> VariableObjectSelection;

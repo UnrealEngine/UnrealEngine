@@ -2,6 +2,7 @@
 
 #include "ViewModels/NiagaraParameterPanelViewModel.h"
 
+#include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -825,36 +826,7 @@ void FNiagaraSystemToolkitParameterPanelViewModel::Cleanup()
 
 	UNiagaraSystem& System = SystemViewModel->GetSystem();
 
-	auto GetGraphFromScript = [](UNiagaraScript* Script)->UNiagaraGraph* {
-		return CastChecked<UNiagaraScriptSource>(Script->GetLatestSource())->NodeGraph;
-	};
-
-	TSet<UNiagaraGraph*> GraphsToRemoveCallbacks;
-	GraphsToRemoveCallbacks.Add(GetGraphFromScript(System.GetSystemSpawnScript()));
-	GraphsToRemoveCallbacks.Add(GetGraphFromScript(System.GetSystemUpdateScript()));
-	for (TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel : SystemViewModel->GetEmitterHandleViewModels())
-	{
-		FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel->GetEmitterHandle();
-		FVersionedNiagaraEmitterData* EmitterData = EmitterHandle ? EmitterHandle->GetEmitterData() : nullptr;
-		if (EmitterData)
-		{
-			TArray<UNiagaraScript*> EmitterScripts;
-			const bool bCompilableOnly = false;
-			EmitterData->GetScripts(EmitterScripts, bCompilableOnly);
-			for (UNiagaraScript* EmitterScript : EmitterScripts)
-			{
-				GraphsToRemoveCallbacks.Add(GetGraphFromScript(EmitterScript));
-			}
-		}
-	}
-
-	for (UNiagaraGraph* Graph : GraphsToRemoveCallbacks)
-	{
-		if (FDelegateHandle* OnGraphChangedHandle = GraphIdToOnGraphChangedHandleMap.Find(Graph->GetUniqueID()))
-		{
-			Graph->RemoveOnGraphChangedHandler(*OnGraphChangedHandle);
-		}
-	}
+	UE::Niagara::AssetOperations::OnGraphChanged().RemoveAll(this);
 
 	if (SystemViewModel->GetEditMode() == ENiagaraSystemViewModelEditMode::SystemAsset)
 	{
@@ -879,7 +851,6 @@ void FNiagaraSystemToolkitParameterPanelViewModel::Cleanup()
 	SystemViewModel->OnParameterRenamedExternally().RemoveAll(this);
 
 	SystemViewModel->GetOnSubscribedParameterDefinitionsChangedDelegate().RemoveAll(this);
-	SystemViewModel->OnEmitterHandleViewModelsChanged().RemoveAll(this);
 
 }
 
@@ -925,40 +896,7 @@ void FNiagaraSystemToolkitParameterPanelViewModel::Init(const FSystemToolkitUICo
 		}
 	}
 
-	// Init bindings
-	// Bind OnChanged() and OnNeedsRecompile() callbacks for all script source graphs.
-	auto GetGraphFromScript = [](UNiagaraScript* Script)->UNiagaraGraph* {
-		return CastChecked<UNiagaraScriptSource>(Script->GetLatestSource())->NodeGraph;
-	};
-
-	TSet<UNiagaraGraph*> GraphsToAddCallbacks;
-	GraphsToAddCallbacks.Add(GetGraphFromScript(System.GetSystemSpawnScript()));
-	GraphsToAddCallbacks.Add(GetGraphFromScript(System.GetSystemUpdateScript()));
-	for (TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel : SystemViewModel->GetEmitterHandleViewModels())
-	{
-		if (FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel->GetEmitterHandle())
-		{
-			if (EmitterHandle->GetEmitterData() == nullptr)
-			{
-				continue;
-			}
-
-			TArray<UNiagaraScript*> EmitterScripts;
-			const bool bCompilableOnly = false;
-			EmitterHandle->GetEmitterData()->GetScripts(EmitterScripts, bCompilableOnly);
-			for (UNiagaraScript* EmitterScript : EmitterScripts)
-			{
-				GraphsToAddCallbacks.Add(GetGraphFromScript(EmitterScript));
-			}
-		}
-	}
-
-	for (UNiagaraGraph* Graph : GraphsToAddCallbacks)
-	{
-		FDelegateHandle OnGraphChangedHandle = Graph->AddOnGraphChangedHandler(
-			FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraSystemToolkitParameterPanelViewModel::OnGraphChanged));
-		GraphIdToOnGraphChangedHandleMap.Add(Graph->GetUniqueID(), OnGraphChangedHandle);
-	}
+	UE::Niagara::AssetOperations::OnGraphChanged().AddSP(this, &FNiagaraSystemToolkitParameterPanelViewModel::OnGraphChanged);
 
 	// Bind OnChanged() callback for system edit mode active emitter handle selection changing.
 	if (SystemViewModel->GetEditMode() == ENiagaraSystemViewModelEditMode::SystemAsset)
@@ -985,9 +923,6 @@ void FNiagaraSystemToolkitParameterPanelViewModel::Init(const FSystemToolkitUICo
 
 	// Bind OnChanged() bindings for parameter definitions.
 	SystemViewModel->GetOnSubscribedParameterDefinitionsChangedDelegate().AddSP(this, &FNiagaraSystemToolkitParameterPanelViewModel::Refresh);
-
-	// Bind OnChanged() bindings for emitter handles changing.
-	SystemViewModel->OnEmitterHandleViewModelsChanged().AddSP(this, &FNiagaraSystemToolkitParameterPanelViewModel::ReconcileOnGraphChangedBindings);
 
 	// Init default categories
 	if (DefaultCategories.Num() == 0)
@@ -2520,9 +2455,35 @@ void FNiagaraSystemToolkitParameterPanelViewModel::RemoveParameterDefinitions(co
 	UIContext.RefreshParameterDefinitionsPanel();
 }
 
-void FNiagaraSystemToolkitParameterPanelViewModel::OnGraphChanged(const struct FEdGraphEditAction& InAction) const
+void FNiagaraSystemToolkitParameterPanelViewModel::OnGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction) const
 {
-	RefreshNextTick();
+	if ((InAction.Action & GRAPHACTION_GenericNeedsRecompile) != 0)
+	{
+		return;
+	}
+
+	auto IsChangedSource = [&ChangedGraph](const UNiagaraScriptSourceBase* Source)
+	{
+		const UNiagaraScriptSource* ScriptSource = Cast<UNiagaraScriptSource>(Source);
+		return ScriptSource != nullptr && ScriptSource->NodeGraph == &ChangedGraph;
+	};
+
+	const UNiagaraSystem& System = SystemViewModel->GetSystem();
+	if (IsChangedSource(System.GetSystemSpawnScript()->GetLatestSource()) || IsChangedSource(System.GetSystemUpdateScript()->GetLatestSource()))
+	{
+		RefreshNextTick();
+		return;
+	}
+
+	for (const FNiagaraEmitterHandle& Handle : System.GetEmitterHandles())
+	{
+		const FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData();
+		if (EmitterData != nullptr && IsChangedSource(EmitterData->GraphSource))
+		{
+			RefreshNextTick();
+			return;
+		}
+	}
 }
 
 void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRenamedExternally(const FNiagaraVariableBase& InOldVar, const FNiagaraVariableBase& InNewVar, UNiagaraEmitter* InOptionalEmitter)
@@ -2691,54 +2652,6 @@ void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterRemovedExternally(
 	Refresh();
 }
 
-void FNiagaraSystemToolkitParameterPanelViewModel::ReconcileOnGraphChangedBindings()
-{
-	UNiagaraSystem& System = SystemViewModel->GetSystem();
-
-	auto GetGraphFromScript = [](UNiagaraScript* Script)->UNiagaraGraph* {
-		return CastChecked<UNiagaraScriptSource>(Script->GetLatestSource())->NodeGraph;
-	};
-
-	TSet<uint32> UnvisitedGraphIds;
-	GraphIdToOnGraphChangedHandleMap.GetKeys(UnvisitedGraphIds);
-	UnvisitedGraphIds.Remove(GetGraphFromScript(System.GetSystemSpawnScript())->GetUniqueID());
-	UnvisitedGraphIds.Remove(GetGraphFromScript(System.GetSystemUpdateScript())->GetUniqueID());
-
-	TSet<UNiagaraGraph*> GraphsToAddCallbacks;
-	for (TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel : SystemViewModel->GetEmitterHandleViewModels())
-	{
-		if (FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel->GetEmitterHandle())
-		{
-			TArray<UNiagaraScript*> EmitterScripts;
-			const bool bCompilableOnly = false;
-			if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle->GetEmitterData())
-			{
-				EmitterData->GetScripts(EmitterScripts, bCompilableOnly);
-				for (UNiagaraScript* EmitterScript : EmitterScripts)
-				{
-					GraphsToAddCallbacks.Add(GetGraphFromScript(EmitterScript));
-				}
-			}
-		}
-	}
-
-	for (UNiagaraGraph* Graph : GraphsToAddCallbacks)
-	{
-		UnvisitedGraphIds.Remove(Graph->GetUniqueID());
-		if (GraphIdToOnGraphChangedHandleMap.Find(Graph->GetUniqueID()) == nullptr)
-		{
-			FDelegateHandle OnGraphChangedHandle = Graph->AddOnGraphChangedHandler(
-				FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraSystemToolkitParameterPanelViewModel::OnGraphChanged));
-			GraphIdToOnGraphChangedHandleMap.Add(Graph->GetUniqueID(), OnGraphChangedHandle);
-		}
-	}
-
-	for (const uint32& UnvisitedGraphId : UnvisitedGraphIds)
-	{
-		GraphIdToOnGraphChangedHandleMap.Remove(UnvisitedGraphId);
-	}
-}
-
 ///////////////////////////////////////////////////////////////////////////////
 /// Script Toolkit Parameter Panel View Model								///
 ///////////////////////////////////////////////////////////////////////////////
@@ -2760,8 +2673,7 @@ void FNiagaraScriptToolkitParameterPanelViewModel::Cleanup()
 	UnregisterViewModelWithMap(RegisteredHandle);
 
 	UNiagaraGraph* NiagaraGraph = static_cast<UNiagaraGraph*>(ScriptViewModel->GetGraphViewModel()->GetGraph());
-	NiagaraGraph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
-	NiagaraGraph->RemoveOnGraphNeedsRecompileHandler(OnGraphNeedsRecompileHandle);
+	UE::Niagara::AssetOperations::OnGraphChanged().Remove(OnGraphChangedHandle);
 	NiagaraGraph->OnSubObjectSelectionChanged().Remove(OnSubObjectSelectionHandle);
 
 	ScriptViewModel->GetOnSubscribedParameterDefinitionsChangedDelegate().RemoveAll(this);
@@ -2773,10 +2685,8 @@ void FNiagaraScriptToolkitParameterPanelViewModel::Init(const FScriptToolkitUICo
 
 	// Init bindings
 	UNiagaraGraph* NiagaraGraph = static_cast<UNiagaraGraph*>(ScriptViewModel->GetGraphViewModel()->GetGraph());
-	OnGraphChangedHandle = NiagaraGraph->AddOnGraphChangedHandler(
-		FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraScriptToolkitParameterPanelViewModel::OnGraphChanged));
-	OnGraphNeedsRecompileHandle = NiagaraGraph->AddOnGraphNeedsRecompileHandler(
-		FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraScriptToolkitParameterPanelViewModel::OnGraphChanged));
+	UE::Niagara::AssetOperations::OnGraphChanged().RemoveAll(this);
+	OnGraphChangedHandle = UE::Niagara::AssetOperations::OnGraphChanged().AddSP(this, &FNiagaraScriptToolkitParameterPanelViewModel::OnGraphChanged);
 	OnSubObjectSelectionHandle = NiagaraGraph->OnSubObjectSelectionChanged().AddSP(this, &FNiagaraScriptToolkitParameterPanelViewModel::OnGraphSubObjectSelectionChanged);
 
 	ScriptViewModel->GetOnSubscribedParameterDefinitionsChangedDelegate().AddSP(this, &FNiagaraScriptToolkitParameterPanelViewModel::Refresh);
@@ -3497,8 +3407,13 @@ void FNiagaraScriptToolkitParameterPanelViewModel::RemoveParameterDefinitions(co
 	UIContext.RefreshParameterDefinitionsPanel();
 }
 
-void FNiagaraScriptToolkitParameterPanelViewModel::OnGraphChanged(const struct FEdGraphEditAction& InAction) const
+void FNiagaraScriptToolkitParameterPanelViewModel::OnGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction) const
 {
+	if (ScriptViewModel->GetGraphViewModel()->GetGraph() != &ChangedGraph)
+	{
+		return;
+	}
+
 	RefreshNextTick();
 }
 

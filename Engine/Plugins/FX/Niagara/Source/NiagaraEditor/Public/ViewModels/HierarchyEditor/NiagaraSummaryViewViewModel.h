@@ -3,11 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GraphEditAction.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeAssignment.h"
 #include "NiagaraSimulationStageBase.h"
 #include "DataHierarchyViewModelBase.h"
 #include "NiagaraSummaryViewViewModel.generated.h"
+
+class UNiagaraGraph;
 
 class UNiagaraStackEventHandlerPropertiesItem;
 class FNiagaraEmitterViewModel;
@@ -168,10 +171,11 @@ public:
 	NIAGARAEDITOR_API TOptional<struct FInputData> GetInputData(const UNiagaraHierarchyModuleInput& Input);
 
 private:
-	NIAGARAEDITOR_API void OnScriptGraphChanged(const FEdGraphEditAction& Action, const UNiagaraScript& Script);
+	NIAGARAEDITOR_API void OnScriptGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction);
 	NIAGARAEDITOR_API void OnRenderersChanged();
 	NIAGARAEDITOR_API void OnSimStagesChanged();
 	NIAGARAEDITOR_API void OnEventHandlersChanged();
+
 protected:
 	// The cache is used to speed up access across different inputs, as the view models for both regular inputs & modules, dynamic inputs & assignment nodes need to 'find' these nodes which is expensive
 	TMap<FGuid, TWeakObjectPtr<UNiagaraNodeFunctionCall>> FunctionCallCache;

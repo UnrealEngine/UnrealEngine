@@ -12,6 +12,8 @@
 #include "StructUtils/StructView.h"
 #include "NiagaraStackFunctionInput.generated.h"
 
+class UNiagaraGraph;
+
 #define UE_API NIAGARAEDITOR_API
 
 class UNiagaraHierarchyScriptParameter;
@@ -441,7 +443,7 @@ private:
 	NIAGARAEDITOR_API void RefreshFromMetaData(TArray<FStackIssue>& NewIssues);
 
 	/** Called whenever the graph which generated this input changes. */
-	NIAGARAEDITOR_API void OnGraphChanged(const struct FEdGraphEditAction& InAction);
+	NIAGARAEDITOR_API void OnGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction);
 
 	/** Called whenever rapid iteration parameters are changed for the script that owns the function that owns this input. */
 	NIAGARAEDITOR_API void OnRapidIterationParametersChanged();
@@ -604,7 +606,6 @@ private:
 
 	/** A handle for removing the graph changed delegate. */
 	FDelegateHandle GraphChangedHandle;
-	FDelegateHandle OnRecompileHandle;
 
 	/** A handle for removing the changed delegate for the rapid iteration parameters for the script
 	   that owns the function that owns this input. */

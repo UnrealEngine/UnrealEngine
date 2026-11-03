@@ -2,6 +2,7 @@
 
 #include "ViewModels/Stack/NiagaraStackScriptItemGroup.h"
 
+#include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -599,7 +600,7 @@ void UNiagaraStackScriptItemGroup::Initialize(
 	//-TODO:Stateless: Do we need stateless support here?
 	if (ScriptGraph.IsValid())
 	{
-		ScriptGraph->AddOnGraphChangedHandler(FOnGraphChanged::FDelegate::CreateUObject(this, &UNiagaraStackScriptItemGroup::OnScriptGraphChanged));
+		OnGraphChangedHandle = UE::Niagara::AssetOperations::OnGraphChanged().AddUObject(this, &UNiagaraStackScriptItemGroup::OnScriptGraphChanged);
 	}
 
 	if (ScriptUsage == ENiagaraScriptUsage::SystemSpawnScript || ScriptUsage == ENiagaraScriptUsage::EmitterSpawnScript)
@@ -644,10 +645,7 @@ void UNiagaraStackScriptItemGroup::FinalizeInternal()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackScriptItemGroup::FinalizeInternal, NiagaraChannel);
 
-	if (ScriptGraph.IsValid())
-	{
-		ScriptGraph->RemoveOnGraphChangedHandler(OnGraphChangedHandle);
-	}
+	UE::Niagara::AssetOperations::OnGraphChanged().Remove(OnGraphChangedHandle);
 	if (AddUtilities.IsValid())
 	{
 		AddUtilities.Reset();
@@ -1486,8 +1484,18 @@ void UNiagaraStackScriptItemGroup::ChildRequestDeprecatedRecommendation(UNiagara
 	//
 }
 
-void UNiagaraStackScriptItemGroup::OnScriptGraphChanged(const struct FEdGraphEditAction& InAction)
+void UNiagaraStackScriptItemGroup::OnScriptGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction)
 {
+	if (ScriptGraph.Get() != &ChangedGraph)
+	{
+		return;
+	}
+
+	if ((InAction.Action & GRAPHACTION_GenericNeedsRecompile) != 0)
+	{
+		return;
+	}
+
 	if (InAction.Action == GRAPHACTION_RemoveNode)
 	{
 		OnRequestFullRefreshDeferred().Broadcast();

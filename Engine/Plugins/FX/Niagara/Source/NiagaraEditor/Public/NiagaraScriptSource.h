@@ -11,6 +11,8 @@
 #include "GraphEditAction.h"
 #include "NiagaraScriptSource.generated.h"
 
+class UNiagaraGraph;
+
 struct FNiagaraScriptHashCollector;
 struct FNiagaraVMExecutableDataId;
 
@@ -96,6 +98,6 @@ public:
 	virtual void ChangedLinkedInputTypes(const FNiagaraVariable& ParametersToChange, const FNiagaraTypeDefinition& NewType) override;
 	virtual void ReplaceScriptReferences(UNiagaraScript* OldScript, UNiagaraScript* NewScript) override;
 private:
-	void OnGraphChanged(const FEdGraphEditAction &Action);
+	void OnGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& Action);
 	void OnGraphDataInterfaceChanged();
 };

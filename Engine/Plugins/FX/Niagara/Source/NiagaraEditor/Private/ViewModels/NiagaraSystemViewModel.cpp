@@ -2,6 +2,7 @@
 
 #include "ViewModels/NiagaraSystemViewModel.h"
 
+#include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "AssetOperations/NiagaraModuleAssetOperations.h"
 #include "AssetOperations/NiagaraStatelessAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
@@ -268,6 +269,7 @@ void FNiagaraSystemViewModel::Initialize(UNiagaraSystem& InSystem, FNiagaraSyste
 	
 	RefreshAll();
 	AddSystemEventHandlers();
+	UE::Niagara::AssetOperations::OnGraphChanged().AddSP(this, &FNiagaraSystemViewModel::GraphChanged);
 	UE::Niagara::AssetOperations::OnModuleRemoved().AddSP(this, &FNiagaraSystemViewModel::OnModuleRemoved);
 }
 
@@ -313,6 +315,7 @@ void FNiagaraSystemViewModel::InvalidateCachedParams()
 
 void FNiagaraSystemViewModel::Cleanup()
 {
+	UE::Niagara::AssetOperations::OnGraphChanged().RemoveAll(this);
 	UE::Niagara::AssetOperations::OnModuleRemoved().RemoveAll(this);
 
 #if UE_TRACE_ASSET_METADATA_ENABLED
@@ -374,7 +377,6 @@ void FNiagaraSystemViewModel::Cleanup()
 		HandleRef->OnNameChanged().RemoveAll(this);
 		HandleRef->GetEmitterViewModel()->OnPropertyChanged().RemoveAll(this);
 		HandleRef->GetEmitterViewModel()->OnScriptCompiled().RemoveAll(this);
-		HandleRef->GetEmitterViewModel()->OnScriptGraphChanged().RemoveAll(this);
 		HandleRef->GetEmitterViewModel()->OnScriptParameterStoreChanged().RemoveAll(this);
 		HandleRef->GetEmitterStackViewModel()->OnStructureChanged().RemoveAll(this);
 		HandleRef->Cleanup();
@@ -2539,12 +2541,10 @@ void FNiagaraSystemViewModel::RefreshEmitterHandleViewModels()
 
 			// These delegate bindings include the emitter handle id which may have changed since we're reusing existing view models, so remove the binding here.
 			ViewModel->OnPropertyChanged().RemoveAll(this);
-			ViewModel->GetEmitterViewModel()->OnScriptGraphChanged().RemoveAll(this);
 		}
 
 		// Add delegate bindings which require the emitter handle id passed as an additional parameter.
 		ViewModel->OnPropertyChanged().AddRaw(this, &FNiagaraSystemViewModel::EmitterHandlePropertyChanged, EmitterHandle->GetId());
-		ViewModel->GetEmitterViewModel()->OnScriptGraphChanged().AddRaw(this, &FNiagaraSystemViewModel::EmitterScriptGraphChanged, EmitterHandle->GetId());
 
 		EmitterHandleViewModels.Add(ViewModel.ToSharedRef());
 		ViewModel->Initialize(this->AsShared(), i, Simulation);
@@ -2560,7 +2560,6 @@ void FNiagaraSystemViewModel::RefreshEmitterHandleViewModels()
 		ViewModel->OnNameChanged().RemoveAll(this);
 		ViewModel->GetEmitterViewModel()->OnPropertyChanged().RemoveAll(this);
 		ViewModel->GetEmitterViewModel()->OnScriptCompiled().RemoveAll(this);
-		ViewModel->GetEmitterViewModel()->OnScriptGraphChanged().RemoveAll(this);
 		ViewModel->GetEmitterViewModel()->OnScriptParameterStoreChanged().RemoveAll(this);
 		ViewModel->GetEmitterStackViewModel()->OnStructureChanged().RemoveAll(this);
 		ViewModel->Reset();
@@ -3078,27 +3077,41 @@ void FNiagaraSystemViewModel::SystemParameterStoreChanged(const FNiagaraParamete
 	UpdateSimulationFromParameterChange();
 }
 
-void FNiagaraSystemViewModel::EmitterScriptGraphChanged(const FEdGraphEditAction& InAction, const UNiagaraScript& OwningScript, FGuid OwningEmitterHandleId)
+void FNiagaraSystemViewModel::GraphChanged(const UNiagaraGraph& Graph, const FEdGraphEditAction& InAction)
 {
-	if (bUpdatingEmittersFromSequencerDataChange == false)
+	auto IsChangedSource = [&Graph](const UNiagaraScriptSourceBase* Source)
 	{
-		EmitterIdsRequiringSequencerTrackUpdate.AddUnique(OwningEmitterHandleId);
+		const UNiagaraScriptSource* ScriptSource = Cast<UNiagaraScriptSource>(Source);
+		return ScriptSource != nullptr && ScriptSource->NodeGraph == &Graph;
+	};
+
+	bool bOwnedGraph = IsChangedSource(System->GetSystemSpawnScript()->GetLatestSource()) || IsChangedSource(System->GetSystemUpdateScript()->GetLatestSource());
+	if (bOwnedGraph)
+	{
+		GuidToCachedStackModuleData.Empty();
 	}
-	// Remove from cache on graph change
-	GuidToCachedStackModuleData.Remove(OwningEmitterHandleId);
+
+	for (const FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+	{
+		const FVersionedNiagaraEmitterData* EmitterData = Handle.GetEmitterData();
+		if (EmitterData != nullptr && IsChangedSource(EmitterData->GraphSource))
+		{
+			bOwnedGraph = true;
+			GuidToCachedStackModuleData.Remove(Handle.GetId());
+			if (!bUpdatingEmittersFromSequencerDataChange)
+			{
+				EmitterIdsRequiringSequencerTrackUpdate.AddUnique(Handle.GetId());
+			}
+		}
+	}
+
+	if (!bOwnedGraph)
+	{
+		return;
+	}
+
 	InvalidateCachedCompileStatus();
-
-	// Do a deferred refresh when responding to graph changes since we may be mid change and the graph could be invalid.
-	CurveSelectionViewModel->RefreshDeferred();
-
-	bPendingAssetMessagesChanged = true;
-}
-
-void FNiagaraSystemViewModel::SystemScriptGraphChanged(const FEdGraphEditAction& InAction)
-{
-	GuidToCachedStackModuleData.Empty();
-	InvalidateCachedCompileStatus();
-	// Do a deferred refresh when responding to graph changes since we may be mid change and the graph could be invalid.
+	// Graph edits can notify while an operation is still in progress.
 	CurveSelectionViewModel->RefreshDeferred();
 	bPendingAssetMessagesChanged = true;
 }
@@ -3723,11 +3736,6 @@ void FNiagaraSystemViewModel::AddSystemEventHandlers()
 		UserParameterStoreChangedHandle = System->GetExposedParameters().AddOnChangedHandler(
 			FNiagaraParameterStore::FOnChanged::FDelegate::CreateThreadSafeSP(
 				this->AsShared(), &FNiagaraSystemViewModel::SystemParameterStoreChanged, (const FNiagaraParameterStore*)&System->GetExposedParameters(), (const UNiagaraScript*)nullptr));
-
-		SystemScriptGraphChangedHandle = SystemScriptViewModel->GetGraphViewModel()->GetGraph()->AddOnGraphChangedHandler(
-			FOnGraphChanged::FDelegate::CreateSP(this->AsShared(), &FNiagaraSystemViewModel::SystemScriptGraphChanged));
-		SystemScriptGraphNeedsRecompileHandle = SystemScriptViewModel->GetGraphViewModel()->GetGraph()->AddOnGraphNeedsRecompileHandler(
-			FOnGraphChanged::FDelegate::CreateSP(this->AsShared(), &FNiagaraSystemViewModel::SystemScriptGraphChanged));
 	}
 }
 
@@ -3752,17 +3760,10 @@ void FNiagaraSystemViewModel::RemoveSystemEventHandlers()
 		}
 
 		System->GetExposedParameters().RemoveOnChangedHandler(UserParameterStoreChangedHandle);
-		if (SystemScriptViewModel.IsValid())
-		{
-			SystemScriptViewModel->GetGraphViewModel()->GetGraph()->RemoveOnGraphChangedHandler(SystemScriptGraphChangedHandle);
-			SystemScriptViewModel->GetGraphViewModel()->GetGraph()->RemoveOnGraphNeedsRecompileHandler(SystemScriptGraphNeedsRecompileHandle);
-		}
 	}
 
 	ScriptToOnParameterStoreChangedHandleMap.Empty();
 	UserParameterStoreChangedHandle.Reset();
-	SystemScriptGraphChangedHandle.Reset();
-	SystemScriptGraphNeedsRecompileHandle.Reset();
 }
 
 void FNiagaraSystemViewModel::BuildStackModuleData(UNiagaraScript* Script, FGuid InEmitterHandleId, TArray<FNiagaraStackModuleData>& OutStackModuleData)

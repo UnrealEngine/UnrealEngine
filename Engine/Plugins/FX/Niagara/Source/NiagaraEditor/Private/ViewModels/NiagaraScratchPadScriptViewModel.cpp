@@ -2,6 +2,7 @@
 
 #include "ViewModels/NiagaraScratchPadScriptViewModel.h"
 
+#include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "NiagaraTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/Linker.h"
@@ -38,16 +39,9 @@ FNiagaraScratchPadScriptViewModel::~FNiagaraScratchPadScriptViewModel()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraScratchPadScriptViewModel::~FNiagaraScratchPadScriptViewModel, NiagaraChannel);
 
+	UE::Niagara::AssetOperations::OnGraphChanged().Remove(OnGraphChangedHandle);
 	if (EditScript.Script != nullptr)
 	{
-		if (EditScript.Script->GetLatestSource() != nullptr)
-		{
-			UNiagaraScriptSource* EditScriptSource = CastChecked<UNiagaraScriptSource>(EditScript.Script->GetLatestSource());
-			if(EditScriptSource->NodeGraph != nullptr)
-			{
-				EditScriptSource->NodeGraph->RemoveOnGraphNeedsRecompileHandler(OnGraphNeedsRecompileHandle);
-			}
-		}
 		EditScript.Script->OnPropertyChanged().RemoveAll(this);
 		EditScript.Script = nullptr;
 	}
@@ -77,8 +71,11 @@ void FNiagaraScratchPadScriptViewModel::Initialize(UNiagaraScript* Script, UNiag
 	// Scratch pad scripts aren't created transactional, so details panel edits couldn't be undone without this.
 	EditScript.Script->SetFlags(RF_Transactional);
 
-	UNiagaraScriptSource* EditScriptSource = CastChecked<UNiagaraScriptSource>(EditScript.Script->GetLatestSource());
-	OnGraphNeedsRecompileHandle = EditScriptSource->NodeGraph->AddOnGraphNeedsRecompileHandler(FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraScratchPadScriptViewModel::OnScriptGraphChanged));
+	if (!OnGraphChangedHandle.IsValid())
+	{
+		OnGraphChangedHandle = UE::Niagara::AssetOperations::OnGraphChanged().AddSP(this, &FNiagaraScratchPadScriptViewModel::OnScriptGraphChanged);
+	}
+
 	EditScript.Script->OnPropertyChanged().AddSP(this, &FNiagaraScratchPadScriptViewModel::OnScriptPropertyChanged);
 	ParameterPanelCommands = MakeShared<FUICommandList>();
 
@@ -340,8 +337,18 @@ FText FNiagaraScratchPadScriptViewModel::GetDisplayNameInternal() const
 	return FText::FromString(OriginalScript->GetName());
 }
 
-void FNiagaraScratchPadScriptViewModel::OnScriptGraphChanged(const FEdGraphEditAction &Action)
+void FNiagaraScratchPadScriptViewModel::OnScriptGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction)
 {
+	if (GetGraphViewModel()->GetGraph() != &ChangedGraph)
+	{
+		return;
+	}
+
+	if ((InAction.Action & GRAPHACTION_GenericNeedsRecompile) == 0)
+	{
+		return;
+	}
+
 	if(bHasPendingChanges == false)
 	{
 		bHasPendingChanges = true;

@@ -2,6 +2,7 @@
 
 #include "NiagaraGraph.h"
 
+#include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/StableSort.h"
 #include "EdGraphSchema_Niagara.h"
@@ -246,30 +247,21 @@ void FNiagaraGraphFunctionAliasContext::AddPendingStaticSwitchVariable(const FNi
 	CompilerStaticSwitchVariables.AddUnique(SwitchVariable);
 }
 
-FDelegateHandle UNiagaraGraph::AddOnGraphNeedsRecompileHandler(const FOnGraphChanged::FDelegate& InHandler)
-{
-	return OnGraphNeedsRecompile.Add(InHandler);
-}
-
-void UNiagaraGraph::RemoveOnGraphNeedsRecompileHandler(FDelegateHandle Handle)
-{
-	OnGraphNeedsRecompile.Remove(Handle);
-}
-
 void UNiagaraGraph::NotifyGraphChanged(const FEdGraphEditAction& InAction)
 {
 	InvalidateCachedParameterData();
-	if ((InAction.Action & GRAPHACTION_AddNode) != 0 || (InAction.Action & GRAPHACTION_RemoveNode) != 0 ||
-		(InAction.Action & GRAPHACTION_GenericNeedsRecompile) != 0)
+	const bool bNeedsRecompile = (InAction.Action & GRAPHACTION_GenericNeedsRecompile) != 0;
+	if ((InAction.Action & (GRAPHACTION_AddNode | GRAPHACTION_RemoveNode)) != 0 || bNeedsRecompile)
 	{
 		MarkGraphRequiresSynchronization(TEXT("Graph Changed"));
 	}
-	if ((InAction.Action & GRAPHACTION_GenericNeedsRecompile) != 0)
+
+	if (!bNeedsRecompile)
 	{
-		OnGraphNeedsRecompile.Broadcast(InAction);
-		return;
+		Super::NotifyGraphChanged(InAction);
 	}
-	Super::NotifyGraphChanged(InAction);
+
+	UE::Niagara::AssetOperations::OnGraphChanged().Broadcast(*this, InAction);
 }
 
 void UNiagaraGraph::NotifyGraphChanged()
@@ -277,6 +269,7 @@ void UNiagaraGraph::NotifyGraphChanged()
 	Super::NotifyGraphChanged();
 	InvalidateCachedParameterData();
 	InvalidateNumericCache();
+	UE::Niagara::AssetOperations::OnGraphChanged().Broadcast(*this, FEdGraphEditAction());
 }
 
 void UNiagaraGraph::PostLoad_LWCFixup(int32 NiagaraVersion)

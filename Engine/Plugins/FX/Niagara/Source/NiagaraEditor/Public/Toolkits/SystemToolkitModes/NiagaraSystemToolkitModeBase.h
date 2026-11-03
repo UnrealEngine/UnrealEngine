@@ -5,6 +5,8 @@
 #include "WorkflowOrientedApp/ApplicationMode.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "GraphEditAction.h"
+
+class UNiagaraGraph;
 class FDocumentTracker;
 
 class FNiagaraSystemToolkit;
@@ -55,7 +57,6 @@ protected:
 	FDelegateHandle LastSelectionUpdateDelegate;
 	FDelegateHandle LastParamPanelSelectionUpdateDelegate;
 	FDelegateHandle LastSystemSelectionUpdateDelegate;
-	FDelegateHandle LastGraphEditDelegate;
 	FDelegateHandle UpdateSummaryViewHandle;
 	FDelegateHandle UpdateScratchPadScriptHierarchyHandle;
 
@@ -68,7 +69,7 @@ protected:
 	EVisibility GetObjectSelectionNoSelectionTextVisibility() const;
 	void UpdateSelectionForActiveDocument();
 	void OnParameterPanelViewModelExternalSelectionChanged();
-	void OnEditedScriptGraphChanged(const FEdGraphEditAction& InAction);
+	void OnEditedScriptGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction);
 	
 	TSharedRef<SWidget> CreateSummaryViewWidget() const;
 	void UpdateSummaryViewOnSelectionChanged() const;

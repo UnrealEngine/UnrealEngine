@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "GraphEditAction.h"
 #include "NiagaraParameterCollectionViewModel.h"
 
 class UNiagaraScript;
@@ -10,7 +11,7 @@ class UNiagaraNodeOutput;
 class UNiagaraEmitter;
 struct FNiagaraTypeDefinition;
 
-/** A paramter collection view model for script outputs. */
+/** A parameter collection view model for script outputs. */
 class FNiagaraScriptOutputCollectionViewModel : public FNiagaraParameterCollectionViewModel, public TSharedFromThis<FNiagaraScriptOutputCollectionViewModel>
 {
 public:
@@ -37,7 +38,7 @@ public:
 	void RefreshParameterViewModels();
 
 	/** Gets a multicast delegate which is called whenever the output parameter collection is changed, or when
-		a paramter in the collection is changed. */
+		a parameter in the collection is changed. */
 	FOnOutputParametersChanged& OnOutputParametersChanged();
 
 protected:
@@ -46,7 +47,7 @@ protected:
 
 private:
 	/** Handles the graph changing .*/
-	void OnGraphChanged(const struct FEdGraphEditAction& InAction);
+	void OnGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction);
 
 	/** Handles the name on a parameter changing .*/
 	void OnParameterNameChanged(FName OldName, FName NewName, FNiagaraVariable* ParameterVariable);
@@ -64,7 +65,7 @@ private:
 	/** The script which provides the output node which owns the output parameters. */
 	TArray<FVersionedNiagaraScriptWeakPtr> Scripts;
 
-	/** The graph which owns the output node which owns the output paramters. */
+	/** The graph which owns the output node which owns the output parameters. */
 	TWeakObjectPtr<UNiagaraGraph> Graph;
 
 	/** The output node which owns the output parameters. */
@@ -75,10 +76,9 @@ private:
 
 	/** The handle to the graph changed delegate needed for removing. */
 	FDelegateHandle OnGraphChangedHandle;
-	FDelegateHandle OnRecompileHandle;
 
 	/** A multicast delegate which is called whenever the output parameter collection is changed, or when
-	a paramter in the collection is changed. */
+	a parameter in the collection is changed. */
 	FOnOutputParametersChanged OnOutputParametersChangedDelegate;
 
 	/** Whether or not generic numeric type parameters are supported as inputs and outputs for this script. */

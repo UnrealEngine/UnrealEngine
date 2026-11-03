@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraScriptSource.h"
+
+#include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "EdGraphSchema_Niagara.h"
 #include "EdGraphUtilities.h"
 #include "GraphEditAction.h"
@@ -188,8 +190,7 @@ void UNiagaraScriptSource::PostLoad()
 		NodeGraph->ConditionalPostLoad();
 
 		// Hook up event handlers so the on changed handler can be called correctly.
-		NodeGraph->AddOnGraphChangedHandler(FOnGraphChanged::FDelegate::CreateUObject(this, &UNiagaraScriptSource::OnGraphChanged));
-		NodeGraph->AddOnGraphNeedsRecompileHandler(FOnGraphChanged::FDelegate::CreateUObject(this, &UNiagaraScriptSource::OnGraphChanged));
+		UE::Niagara::AssetOperations::OnGraphChanged().AddUObject(this, &UNiagaraScriptSource::OnGraphChanged);
 		NodeGraph->OnDataInterfaceChanged().AddUObject(this, &UNiagaraScriptSource::OnGraphDataInterfaceChanged);
 	}
 }
@@ -680,8 +681,13 @@ ENiagaraScriptCompileStatus UNiagaraScriptSource::Compile(UNiagaraScript* Script
 }
 */
 
-void UNiagaraScriptSource::OnGraphChanged(const FEdGraphEditAction &Action)
+void UNiagaraScriptSource::OnGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& Action)
 {
+	if (NodeGraph != &ChangedGraph)
+	{
+		return;
+	}
+
 	OnChangedDelegate.Broadcast();
 }
 

@@ -2,6 +2,7 @@
 
 #include "ViewModels/Stack/NiagaraStackFunctionInput.h"
 
+#include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraTypes.h"
 #include "StructUtils/InstancedStruct.h"
@@ -184,10 +185,7 @@ void UNiagaraStackFunctionInput::Initialize(
 	if (!SourceScript.IsValid())
 		UE_LOGF(LogNiagaraEditor, Warning, "Coudn't find source script in affected scripts.");
 
-	GraphChangedHandle = OwningFunctionCallNode->GetGraph()->AddOnGraphChangedHandler(
-		FOnGraphChanged::FDelegate::CreateUObject(this, &UNiagaraStackFunctionInput::OnGraphChanged));
-	OnRecompileHandle = OwningFunctionCallNode->GetNiagaraGraph()->AddOnGraphNeedsRecompileHandler(
-		FOnGraphChanged::FDelegate::CreateUObject(this, &UNiagaraStackFunctionInput::OnGraphChanged));
+	GraphChangedHandle = UE::Niagara::AssetOperations::OnGraphChanged().AddUObject(this, &UNiagaraStackFunctionInput::OnGraphChanged);
 
 	InputParameterHandle = FNiagaraParameterHandle(InInputParameterHandle);
 	GenerateInputParameterHandlePath(*OwningModuleNode, *OwningFunctionCallNode, InputParameterHandlePath);
@@ -222,11 +220,7 @@ void UNiagaraStackFunctionInput::FinalizeInternal()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackFunctionInput::FinalizeInternal, NiagaraChannel);
 
-	if (OwningFunctionCallNode.IsValid())
-	{
-		OwningFunctionCallNode->GetGraph()->RemoveOnGraphChangedHandler(GraphChangedHandle);
-		OwningFunctionCallNode->GetNiagaraGraph()->RemoveOnGraphNeedsRecompileHandler(OnRecompileHandle);
-	}
+	UE::Niagara::AssetOperations::OnGraphChanged().Remove(GraphChangedHandle);
 
 	if (SourceScript.IsValid())
 	{
@@ -3575,8 +3569,13 @@ void UNiagaraStackFunctionInput::SetInlineDisplayMode(ENiagaraStackEntryInlineDi
 	RefreshFilteredChildren();
 }
 
-void UNiagaraStackFunctionInput::OnGraphChanged(const struct FEdGraphEditAction& InAction)
+void UNiagaraStackFunctionInput::OnGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction)
 {
+	if (!OwningFunctionCallNode.IsValid() || OwningFunctionCallNode->GetNiagaraGraph() != &ChangedGraph)
+	{
+		return;
+	}
+
 	if (bUpdatingGraphDirectly == false)
 	{
 		OverrideNodeCache.Reset();

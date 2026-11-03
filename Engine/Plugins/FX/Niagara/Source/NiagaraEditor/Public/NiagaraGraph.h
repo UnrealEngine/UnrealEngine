@@ -420,12 +420,6 @@ public:
 
 	void ForceGraphToRecompileOnNextCheck();
 
-	/** Add a listener for OnGraphNeedsRecompile events */
-	FDelegateHandle AddOnGraphNeedsRecompileHandler(const FOnGraphChanged::FDelegate& InHandler);
-
-	/** Remove a listener for OnGraphNeedsRecompile events */
-	void RemoveOnGraphNeedsRecompileHandler(FDelegateHandle Handle);
-
 	FNiagaraTypeDefinition GetCachedNumericConversion(const class UEdGraphPin* InPin);
 
 	const class UEdGraphSchema_Niagara* GetNiagaraSchema() const;
@@ -525,9 +519,6 @@ private:
 
 	/** Marks the found parameter collections as invalid so they're rebuilt the next time they're requested. */
 	void InvalidateCachedParameterData();
-
-	/** A delegate that broadcasts a notification whenever the graph needs recompile due to structural change. */
-	FOnGraphChanged OnGraphNeedsRecompile;
 
 	/** Find all nodes in the graph that can be reached during compilation. */
 	TArray<UEdGraphNode*> FindReachableNodes(const TArray<FNiagaraVariable>& InStaticVars) const;

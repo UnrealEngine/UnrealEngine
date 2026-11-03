@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
  
 #pragma once
+
+#include "GraphEditAction.h"
  
 #include "CoreMinimal.h"
 #include "UObject/WeakObjectPtr.h"
@@ -9,6 +11,8 @@
 #include "Types/SlateEnums.h"
 
 #include "NiagaraScriptVariableCustomization.generated.h"
+
+class UNiagaraGraph;
  
 class IDetailCategoryBuilder;
 class UEdGraphPin;
@@ -64,7 +68,7 @@ private:
 	void CustomizeDetailsStaticSwitchScriptVariable(IDetailLayoutBuilder& DetailBuilder);
 	void CustomizeDetailsParameterDefinitionsSynchronizedScriptVariable(IDetailLayoutBuilder& DetailBuilder);
 
-	void OnGraphChanged(const FEdGraphEditAction& EdGraphEditAction, TWeakObjectPtr<class UNiagaraScriptVariable> ScriptVariable);
+	void OnGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction, TWeakObjectPtr<class UNiagaraScriptVariable> ScriptVariable);
 	
 	void AddGraphDefaultValueCustomRow(IDetailCategoryBuilder& CategoryBuilder);
 	void AddLibraryDefaultValueCustomRow(IDetailCategoryBuilder& CategoryBuilder, bool bInLibraryAsset);

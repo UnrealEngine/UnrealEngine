@@ -139,8 +139,6 @@ protected:
 	/** The stored latest compile status.*/
 	ENiagaraScriptCompileStatus LastCompileStatus;
 	
-	/** The handle to the graph changed delegate needed for removing. */
-	FDelegateHandle OnGraphChangedHandle;
 
 	TArray<TNiagaraViewModelManager<UNiagaraScript, FNiagaraScriptViewModel>::Handle> RegisteredHandles;
 

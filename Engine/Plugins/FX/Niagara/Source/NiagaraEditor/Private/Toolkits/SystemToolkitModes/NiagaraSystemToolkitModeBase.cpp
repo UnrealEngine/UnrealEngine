@@ -2,6 +2,7 @@
 
 #include "Toolkits/SystemToolkitModes/NiagaraSystemToolkitModeBase.h"
 
+#include "AssetOperations/NiagaraGraphAssetOperations.h"
 #include "AdvancedPreviewSceneModule.h"
 #include "ClassIconFinder.h"
 #include "NiagaraConstants.h"
@@ -84,12 +85,15 @@ const FName FNiagaraSystemToolkitModeBase::BlueprintPreviewTabID(TEXT("NiagaraSy
 FNiagaraSystemToolkitModeBase::FNiagaraSystemToolkitModeBase(FName InModeName, TWeakPtr<FNiagaraSystemToolkit> InSystemToolkit) : FApplicationMode(InModeName), SystemToolkit(InSystemToolkit), SwitcherIdx(0)
 {
 	DocChangedHandle = InSystemToolkit.Pin()->GetSystemViewModel()->GetDocumentViewModel()->OnActiveDocumentChanged().AddRaw(this, &FNiagaraSystemToolkitModeBase::OnActiveDocumentChanged);
+	UE::Niagara::AssetOperations::OnGraphChanged().AddRaw(this, &FNiagaraSystemToolkitModeBase::OnEditedScriptGraphChanged);
 	ObjectSelection = MakeShared<FNiagaraObjectSelection>();
 	LayoutExtender = MakeShared<FLayoutExtender>();
 }
 
 FNiagaraSystemToolkitModeBase::~FNiagaraSystemToolkitModeBase()
 {
+	UE::Niagara::AssetOperations::OnGraphChanged().RemoveAll(this);
+
 	if (SystemToolkit.Pin().IsValid())
 	{
 		SystemToolkit.Pin()->GetSystemViewModel()->GetDocumentViewModel()->OnActiveDocumentChanged().Remove(DocChangedHandle);
@@ -134,14 +138,29 @@ void FNiagaraSystemToolkitModeBase::OnActiveDocumentChanged(TSharedPtr<SDockTab>
 				LastParamPanelSelectionUpdateDelegate = ParameterPanelViewModel->GetVariableObjectSelection()->OnSelectedObjectsChanged().AddSP(this, &FNiagaraSystemToolkitModeBase::OnParameterPanelViewModelExternalSelectionChanged);
 			}
 			LastSystemSelectionUpdateDelegate = Toolkit->GetSystemViewModel()->GetSelectionViewModel()->OnEntrySelectionChanged().AddSP(this, &FNiagaraSystemToolkitModeBase::OnSystemSelectionChanged);
-			LastGraphEditDelegate = ScratchScriptVM->GetGraphViewModel()->GetGraph()->AddOnGraphNeedsRecompileHandler(FOnGraphChanged::FDelegate::CreateSP(this, &FNiagaraSystemToolkitModeBase::OnEditedScriptGraphChanged));
 		}
 	}
 }
 
-void FNiagaraSystemToolkitModeBase::OnEditedScriptGraphChanged(const FEdGraphEditAction& InAction)
+void FNiagaraSystemToolkitModeBase::OnEditedScriptGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction)
 {
+	if ((InAction.Action & GRAPHACTION_GenericNeedsRecompile) == 0)
+	{
+		return;
+	}
+
 	TSharedPtr<FNiagaraSystemToolkit> Toolkit = StaticCastSharedPtr<FNiagaraSystemToolkit>(SystemToolkit.Pin());
+	if (!Toolkit.IsValid())
+	{
+		return;
+	}
+
+	TSharedPtr<FNiagaraScratchPadScriptViewModel> ScriptViewModel = Toolkit->GetSystemViewModel()->GetDocumentViewModel()->GetActiveScratchPadViewModelIfSet();
+	if (!ScriptViewModel.IsValid() || ScriptViewModel->GetGraphViewModel()->GetGraph() != &ChangedGraph)
+	{
+		return;
+	}
+
 	// We need to update the parameter panel view model with new parameters potentially
 	if (Toolkit->GetSystemViewModel()->GetParameterPanelViewModel())
 		Toolkit->GetSystemViewModel()->GetParameterPanelViewModel()->RefreshFullNextTick(true);

@@ -2,10 +2,13 @@
 
 #pragma once
 
+#include "GraphEditAction.h"
 #include "ViewModels/Stack/NiagaraStackItemGroup.h"
 #include "NiagaraCommon.h"
 #include "AssetRegistry/AssetData.h"
 #include "NiagaraStackScriptItemGroup.generated.h"
+
+class UNiagaraGraph;
 
 class FNiagaraScriptViewModel;
 class UNiagaraNodeOutput;
@@ -62,7 +65,7 @@ private:
 
 	NIAGARAEDITOR_API void ChildRequestDeprecatedRecommendation(class UNiagaraStackModuleItem* TargetChild);
 
-	NIAGARAEDITOR_API void OnScriptGraphChanged(const struct FEdGraphEditAction& InAction);
+	NIAGARAEDITOR_API void OnScriptGraphChanged(const UNiagaraGraph& ChangedGraph, const FEdGraphEditAction& InAction);
 
 	NIAGARAEDITOR_API void OnSystemScriptCompiled(UNiagaraScript* InScript, const FGuid& ScriptVersion);
 
@@ -103,7 +106,7 @@ private:
 	FGuid ScriptUsageId;
 	bool bIsValidForOutput;
 
-	TWeakObjectPtr<UEdGraph> ScriptGraph;
+	TWeakObjectPtr<UNiagaraGraph> ScriptGraph;
 
 	TWeakObjectPtr<UNiagaraSystem> OwningSystemWeak;
 
