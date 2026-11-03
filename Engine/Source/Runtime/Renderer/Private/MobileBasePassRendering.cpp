@@ -189,12 +189,12 @@ IMPLEMENT_MOBILE_SHADING_BASEPASS_LIGHTMAPPED_SHADER_TYPE(FMobileSingleLayerWate
 
 bool MaterialRequiresColorTransmittanceBlending(const FMaterial& MaterialResource)
 {
-	return MaterialResource.GetShadingModels().HasShadingModel(MSM_ThinTranslucent) || MaterialResource.GetBlendMode() == BLEND_TranslucentColoredTransmittance;
+	return MaterialResource.GetShadingModels().HasShadingModel(MSM_ThinTranslucent) || (MaterialResource.IsSubstrateMaterial() && MaterialResource.GetBlendMode() == BLEND_TranslucentColoredTransmittance);
 }
 
 bool MaterialRequiresColorTransmittanceBlending(const FMaterialShaderParameters& MaterialParameters)
 {
-	return MaterialParameters.ShadingModels.HasShadingModel(MSM_ThinTranslucent) || MaterialParameters.BlendMode == BLEND_TranslucentColoredTransmittance;
+	return MaterialParameters.ShadingModels.HasShadingModel(MSM_ThinTranslucent) || (MaterialParameters.bIsSubstrateMaterial && MaterialParameters.BlendMode == BLEND_TranslucentColoredTransmittance);
 }
 
 bool ShouldCacheShaderForColorTransmittanceFallback(const FMaterialShaderPermutationParameters& Parameters, const EMobileTranslucentColorTransmittanceMode TranslucentColorTransmittanceFallback)
