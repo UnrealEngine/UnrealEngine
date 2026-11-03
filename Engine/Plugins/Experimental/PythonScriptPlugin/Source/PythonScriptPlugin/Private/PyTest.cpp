@@ -140,11 +140,7 @@ void UPyTestObject::PostEditChangeChainProperty(FPropertyChangedChainEvent& Prop
 
 	++ChangeNotifyCount;
 	LastChangeNotifyPropertyName = PropertyChangedEvent.GetMemberPropertyName();
-#if UE59_COMPAT // 5.8's FPropertyChangedChainEvent::GetArrayIndex takes the property name
-	LastChangeNotifyIndex = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty->GetName()) : INDEX_NONE;
-#else
 	LastChangeNotifyIndex = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty) : INDEX_NONE;
-#endif
 }
 #endif
 

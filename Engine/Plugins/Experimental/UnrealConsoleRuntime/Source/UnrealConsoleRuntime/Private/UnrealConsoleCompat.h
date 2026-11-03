@@ -14,11 +14,6 @@
 	#define UC_WITH_TOOLSETCORE 0
 #endif
 
-// FConfigCacheIni::ForEachValueInSection arrived with FN 58021936 (a config refactor 5.9 does not port): 0 walks the section.
-#ifndef UE59_COMPAT_HAS_FOREACHVALUEINSECTION
-	#define UE59_COMPAT_HAS_FOREACHVALUEINSECTION 0
-#endif
-
 // UWorld::CreateWorld's sixth parameter: ERHIFeatureLevel::Type in 5.8, EShaderPlatform in UE6.
 #ifndef UE59_COMPAT_CREATEWORLD_FEATURELEVEL
 	#define UE59_COMPAT_CREATEWORLD_FEATURELEVEL 1

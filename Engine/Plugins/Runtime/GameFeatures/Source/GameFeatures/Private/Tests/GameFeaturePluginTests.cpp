@@ -9,9 +9,11 @@
 
 #include "GameFeaturePluginOperationResult.h"
 #include "GameFeaturePluginStateMachine.h"
-#include "GameFeaturePluginTestsHelper.h"
 #include "GameFeaturesSubsystem.h"
 #include "GameFeatureTypes.h"
+#include "Tests/GameFeaturePluginTestHelper.h"
+
+using namespace UE::GameFeatures::Testing;
 
 DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FWaitForTrue, bool*, bVariableToWaitFor);
 bool FWaitForTrue::Update()

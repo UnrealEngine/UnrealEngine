@@ -367,11 +367,7 @@ void UBlueprintEditorLibrary::CompareSoftObjectSaveVersionTo(const TSoftObjectPt
 {
 	Result = EAssetSaveVersionComparisonResults::InvalidComparison;
 
-#if UE59_COMPAT // TSoftObjectPtr::IsLoaded is UE6-only (CoreUObject); 5.8's IsValid() is the same test (Get() != nullptr)
-	if (!ObjectToCheck.IsValid())
-#else
 	if (!ObjectToCheck.IsLoaded())
-#endif
 	{
 		UE_LOGF(LogBlueprintEditorLib, Error, "[%s] An invalid ObjectToCheck has been provided, cannot compare save versions.", __func__);
 		return;

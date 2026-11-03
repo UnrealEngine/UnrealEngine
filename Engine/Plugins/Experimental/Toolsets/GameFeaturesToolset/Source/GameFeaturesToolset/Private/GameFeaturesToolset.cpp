@@ -137,11 +137,6 @@ namespace UE::GameFeaturesToolset::Private
 		return Plugin;
 	}
 
-#if UE59_COMPAT // EBuiltInAutoState::Count is UE6-only; 5.8 has the same five values ending at Active
-#define UE59_BUILTIN_AUTOSTATE_COUNT ((uint8)EBuiltInAutoState::Active + 1)
-#else
-#define UE59_BUILTIN_AUTOSTATE_COUNT EBuiltInAutoState::Count
-#endif
 	static EPluginToolsetGFPAutoState ToToolsetAutoState(EBuiltInAutoState State)
 	{
 		switch (State)
@@ -160,7 +155,7 @@ namespace UE::GameFeaturesToolset::Private
 			checkNoEntry();
 			return EPluginToolsetGFPAutoState::Invalid;
 		}
-		static_assert((uint8)UE59_BUILTIN_AUTOSTATE_COUNT == 5, "Update ToToolsetAutoState to include new EBuiltInAutoState");
+		static_assert((uint8)EBuiltInAutoState::Count == 5, "Update ToToolsetAutoState to include new EBuiltInAutoState");
 	}
 
 	static EBuiltInAutoState ToEngineAutoState(EPluginToolsetGFPAutoState State)
@@ -181,7 +176,7 @@ namespace UE::GameFeaturesToolset::Private
 			checkNoEntry();
 			return EBuiltInAutoState::Invalid;
 		}
-		static_assert((uint8)UE59_BUILTIN_AUTOSTATE_COUNT == 5, "Update ToEngineAutoState to include new EBuiltInAutoState");
+		static_assert((uint8)EBuiltInAutoState::Count == 5, "Update ToEngineAutoState to include new EBuiltInAutoState");
 	}
 
 	// Serialise a single FJsonValue to its JSON literal text form. Wraps in a

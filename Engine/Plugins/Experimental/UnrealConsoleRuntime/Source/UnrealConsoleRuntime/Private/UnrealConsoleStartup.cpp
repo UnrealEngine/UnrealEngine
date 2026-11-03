@@ -325,21 +325,10 @@ static bool VirtualizationUsesRevisionControl()
 		return false;
 	}
 	bool bUsesRevisionControl = false;
-#if UE59_COMPAT_HAS_FOREACHVALUEINSECTION
 	GConfig->ForEachValueInSection(*GraphName, GEngineIni, [&bUsesRevisionControl](FName Key, const FString& Value)
 	{
 		bUsesRevisionControl |= Value.Contains(TEXT("Type=P4SourceControl"));
 	});
-#else
-	// UE59_COMPAT: walk the section (no ForEachValueInSection in 5.8)
-	if (const FConfigSection* GraphSection = GConfig->GetSection(*GraphName, false, GEngineIni))
-	{
-		for (const TPair<FName, FConfigValue>& Pair : *GraphSection)
-		{
-			bUsesRevisionControl |= Pair.Value.GetValue().Contains(TEXT("Type=P4SourceControl"));
-		}
-	}
-#endif
 	return bUsesRevisionControl;
 }
 

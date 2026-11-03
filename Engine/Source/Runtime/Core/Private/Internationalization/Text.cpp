@@ -74,6 +74,11 @@ const FString* FTextInspector::GetSourceString(const FText& Text)
 	return &Text.GetTextData().GetSourceString();
 }
 
+const FString& FTextInspector::GetSourceStringRef(const FText& Text)
+{
+	return Text.GetTextData().GetSourceString();
+}
+
 const FString& FTextInspector::GetDisplayString(const FText& Text)
 {
 	Text.Rebuild();

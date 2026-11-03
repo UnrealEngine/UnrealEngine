@@ -528,8 +528,7 @@ namespace UE::ToolsetRegistry
 		}
 		const FString PackagePath = ToPackagePath(AssetPath);
 		UPackage* Package = FindPackage(nullptr, *PackagePath);
-		// UE59 compat: 5.8 has no UEditorLoadingAndSavingUtils::IsPackageDirty (UE6 57135153); it returns Package->IsDirty().
-		const bool bInMemoryDirty = Package && Package->IsDirty();
+		const bool bInMemoryDirty = Package && UEditorLoadingAndSavingUtils::IsPackageDirty(Package);
 		return bInMemoryDirty || !IsOnDisk(PackagePath);
 	}
 

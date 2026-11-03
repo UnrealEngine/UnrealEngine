@@ -9,6 +9,8 @@
 #include "Styling/SlateIconFinder.h"
 
 FName FGameplayProvider::ProviderName("GameplayProvider");
+// UE59: from //UE6/Main 59008051, which also moves every reader to it; 5.9 keeps FGameplayProvider::ProviderName for them
+const FName IGameplayProvider::ProviderName("GameplayProvider");
 
 #define LOCTEXT_NAMESPACE "GameplayProvider"
 

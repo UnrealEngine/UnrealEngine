@@ -392,6 +392,9 @@ public:
 	 */
 	SLATE_API void UsePlatformCursorForCursorUser(bool bUsePlatformCursor);
 
+	/** @return True if the cursor user is driven by the platform cursor, false if it uses any other cursor (e.g. faux cursor). */
+	SLATE_API bool IsUsingPlatformCursorForCursorUser() const;
+
 	/** Changes the cursor type to Default (Visible) or None (Not Visible)*/
 	SLATE_API void SetPlatformCursorVisibility(bool bNewVisibility);
 

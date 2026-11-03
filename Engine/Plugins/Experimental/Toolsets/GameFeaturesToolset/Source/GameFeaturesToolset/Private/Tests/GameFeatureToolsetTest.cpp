@@ -12,14 +12,12 @@
 #include "Misc/Paths.h"
 #include "SourceControlHelpers.h"
 #include "Templates/SharedPointer.h"
-#if !UE59_COMPAT // Tests/GameFeaturePluginTestHelper.h is UE6-only: the toolset tests are left out in 5.9
 #include "Tests/GameFeaturePluginTestHelper.h"
-#endif
 #include "AsyncFunctionResult/AsyncFunctionResultBool.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/StrongObjectPtr.h"
 
-#if WITH_DEV_AUTOMATION_TESTS && !UE59_COMPAT
+#if WITH_DEV_AUTOMATION_TESTS
 
 namespace
 {
