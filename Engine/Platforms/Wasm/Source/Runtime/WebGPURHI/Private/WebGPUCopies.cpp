@@ -5,6 +5,7 @@
 #include "RHICommandList.h"
 #include "RHITextureUtils.h"
 #include "WebGPUBindGroups.h"
+#include "WebGPUDepthAspectCopy.h"
 #include "Misc/ScopeExit.h"
 
 using namespace UE::WebGPU;
@@ -177,6 +178,7 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 		FExecState& S = Exec();
 		EndPassIfOpen();
 		EnsureEncoder();
+		NoteDepthStencilWrites(Dest.GetReference(), Dest.GetReference());   // a depth-stencil destination's aspect copies are stale
 		const FRHITextureDesc& SourceDesc = Source->GetDesc();
 		for (uint32 Mip = 0; Mip < FMath::Max(CopyInfo.NumMips, 1u); ++Mip)
 		{
