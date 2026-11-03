@@ -27,6 +27,12 @@
 #include "Misc/ConfigCacheIni.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Containers/Set.h"
+#include "CoreGlobals.h"
+#include "HAL/CriticalSection.h"
+#include "Logging/LogVerbosity.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 
 #if PLATFORM_HAS_CPUID
 	#include <cpuid.h>
@@ -48,6 +54,8 @@
 #include <linux/limits.h>
 
 #include <glob.h>
+#include <dlfcn.h>
+#include <unistd.h>
 
 #include "Modules/ModuleManager.h"
 #include "HAL/ThreadHeartBeat.h"
@@ -1913,69 +1921,283 @@ bool FUnixPlatformMisc::SetupSyscallFilters()
 }
 
 #if ENABLE_PGO_PROFILE
-// presence of this symbol prevents automatic PGI initialization
-int CORE_API __llvm_profile_runtime = 0;
 
-namespace UnixPlatformMisc
+namespace UE::Unix::PGI
 {
-	bool GPGICollectionUnderway = false;
+	/** One instrumented binary and the file its profile runtime currently writes to. */
+	struct FRegisteredRuntime
+	{
+		FUnixPlatformMisc::FPGIRuntimeEntryPoints EntryPoints;
+
+		/** Binary name without the lib prefix or .so suffix, used to distinguish profile files. */
+		FString Tag;
+
+		/** Profile filename for the active collection. Empty when no collection is active. */
+		FString Filename;
+	};
+
+	/**
+	 * Defers logging until the registry lock is released. Registration runs inside dlopen()/dlclose() under the loader lock,
+	 * and logging may acquire that lock. Declare before FScopeLock so logging runs after the registry lock is released.
+	 */
+	class FDeferredLog
+	{
+	public:
+		~FDeferredLog()
+		{
+			for (const FMessage& Message : Messages)
+			{
+				switch (Message.Verbosity)
+				{
+				case ELogVerbosity::Error:
+					UE_LOGF(LogHAL, Error, "%ls", *Message.Text);
+					break;
+				case ELogVerbosity::Warning:
+					UE_LOGF(LogHAL, Warning, "%ls", *Message.Text);
+					break;
+				default:
+					UE_LOGF(LogHAL, Log, "%ls", *Message.Text);
+					break;
+				}
+			}
+		}
+
+		void Add(ELogVerbosity::Type Verbosity, FString&& Text)
+		{
+			Messages.Add({ Verbosity, MoveTemp(Text) });
+		}
+
+	private:
+		struct FMessage
+		{
+			ELogVerbosity::Type Verbosity;
+			FString Text;
+		};
+
+		TArray<FMessage> Messages;
+	};
+
+	/**
+	 * Collects profiles from each instrumented binary's private LLVM runtime. The executable and linked libraries register
+	 * during static initialization. Libraries loaded or unloaded later join or leave the active collection.
+	 */
+	class FRuntimeRegistry
+	{
+	public:
+		static FRuntimeRegistry& Get()
+		{
+			// Never destroyed: binary static destructors may unregister after Core's statics are destroyed.
+			static FRuntimeRegistry* Singleton = new FRuntimeRegistry();
+			return *Singleton;
+		}
+
+		void Register(const FUnixPlatformMisc::FPGIRuntimeEntryPoints& EntryPoints)
+		{
+			if (EntryPoints.ResetCounters == nullptr || EntryPoints.WriteFile == nullptr || EntryPoints.SetFilename == nullptr)
+			{
+				UE_LOGF(LogHAL, Error, "Cannot register PGI runtime: one or more required entry points are null.");
+				return;
+			}
+
+			FString Tag = MakeTag(EntryPoints);
+
+			FDeferredLog DeferredLog;
+			FScopeLock Lock(&Mutex);
+			if (FindRuntime(EntryPoints) != INDEX_NONE)
+			{
+				return;
+			}
+
+			FRegisteredRuntime& Runtime = Runtimes.AddDefaulted_GetRef();
+			Runtime.EntryPoints = EntryPoints;
+			Runtime.Tag = MoveTemp(Tag);
+			if (bCollecting)
+			{
+				// A binary loaded mid-collection starts with zeroed counters, so it only needs a file to write to.
+				AssignCollectionFile(Runtime, DeferredLog);
+			}
+		}
+
+		void Unregister(const FUnixPlatformMisc::FPGIRuntimeEntryPoints& EntryPoints)
+		{
+			FDeferredLog DeferredLog;
+			FScopeLock Lock(&Mutex);
+			const int32 Index = FindRuntime(EntryPoints);
+			if (Index == INDEX_NONE)
+			{
+				return;
+			}
+
+			// Save counters before unloading the binary, unless the process is exiting and cannot collect the file.
+			FRegisteredRuntime& Runtime = Runtimes[Index];
+			if (bCollecting && !IsEngineExitRequested())
+			{
+				DeferredLog.Add(ELogVerbosity::Log, FString::Printf(TEXT("Instrumented binary '%s' is being unloaded during PGI data collection, writing '%s'"), *Runtime.Tag, *Runtime.Filename));
+				WriteProfile(Runtime, DeferredLog);
+			}
+			Runtimes.RemoveAt(Index);
+		}
+
+		bool IsCollecting()
+		{
+			FScopeLock Lock(&Mutex);
+			return bCollecting;
+		}
+
+		bool StartCollection(const FString& AbsoluteFileName)
+		{
+			FDeferredLog DeferredLog;
+			FScopeLock Lock(&Mutex);
+			if (bCollecting)
+			{
+				DeferredLog.Add(ELogVerbosity::Error, FString::Printf(TEXT("Profiling data collection is already under way! (files being written derive from '%s')"), *BaseFilename));
+				return false;
+			}
+
+			if (Runtimes.IsEmpty())
+			{
+				DeferredLog.Add(ELogVerbosity::Error, TEXT("Cannot start PGI data collection, no instrumented binary has registered its profile runtime."));
+				return false;
+			}
+
+			bCollecting = true;
+			BaseFilename = AbsoluteFileName;
+			AssignedFiles.Reset();
+			WrittenFiles.Reset();
+
+			DeferredLog.Add(ELogVerbosity::Log, FString::Printf(TEXT("Starting PGI data collection in %d instrumented binaries, file names derive from '%s'"), Runtimes.Num(), *AbsoluteFileName));
+			for (FRegisteredRuntime& Runtime : Runtimes)
+			{
+				AssignCollectionFile(Runtime, DeferredLog);
+				Runtime.EntryPoints.ResetCounters();
+			}
+			return true;
+		}
+
+		bool StopCollection(TArray<FString>& OutWrittenFiles)
+		{
+			FDeferredLog DeferredLog;
+			FScopeLock Lock(&Mutex);
+			if (!bCollecting)
+			{
+				DeferredLog.Add(ELogVerbosity::Warning, TEXT("Cannot stop PGO data collection, it was not started."));
+				return false;
+			}
+
+			DeferredLog.Add(ELogVerbosity::Log, FString::Printf(TEXT("Stopping PGO data collection in %d instrumented binaries."), Runtimes.Num()));
+			for (FRegisteredRuntime& Runtime : Runtimes)
+			{
+				WriteProfile(Runtime, DeferredLog);
+				Runtime.Filename.Reset();
+			}
+			bCollecting = false;
+			fflush(stdout);
+
+			OutWrittenFiles = MoveTemp(WrittenFiles);
+			AssignedFiles.Reset();
+			BaseFilename.Reset();
+			return true;
+		}
+
+	private:
+		int32 FindRuntime(const FUnixPlatformMisc::FPGIRuntimeEntryPoints& EntryPoints) const
+		{
+			// The write function is hidden in each binary, so its address identifies the binary.
+			return Runtimes.IndexOfByPredicate([&EntryPoints](const FRegisteredRuntime& Runtime) { return Runtime.EntryPoints.WriteFile == EntryPoints.WriteFile; });
+		}
+
+		void AssignCollectionFile(FRegisteredRuntime& Runtime, FDeferredLog& DeferredLog)
+		{
+			const FString Filename = FPaths::Combine(FPaths::GetPath(BaseFilename),
+				FPaths::GetBaseFilename(BaseFilename) + TEXT("-") + Runtime.Tag + FPaths::GetExtension(BaseFilename, /*bIncludeDot*/ true));
+
+			// The runtime appends writes and only truncates the first file named in the process. Remove stale data once per
+			// collection, but preserve writes from binaries unloaded and reloaded during it. llvm-profdata reads the appended profiles.
+			bool bAlreadyAssigned = false;
+			AssignedFiles.Add(Filename, &bAlreadyAssigned);
+			if (!bAlreadyAssigned)
+			{
+				unlink(TCHAR_TO_UTF8(*Filename));
+			}
+
+			// The runtime keeps its own copy of the name.
+			Runtime.EntryPoints.SetFilename(TCHAR_TO_UTF8(*Filename));
+			Runtime.Filename = Filename;
+			DeferredLog.Add(ELogVerbosity::Log, FString::Printf(TEXT("  %s -> '%s'"), *Runtime.Tag, *Filename));
+		}
+
+		void WriteProfile(const FRegisteredRuntime& Runtime, FDeferredLog& DeferredLog)
+		{
+			const int Result = Runtime.EntryPoints.WriteFile();
+			if (Result == 0)
+			{
+				// Reloaded binaries write to the same file, so report each file only once.
+				WrittenFiles.AddUnique(Runtime.Filename);
+			}
+			else
+			{
+				DeferredLog.Add(ELogVerbosity::Error, FString::Printf(TEXT("Error %d writing out PGO file '%s' for '%s'."), Result, *Runtime.Filename, *Runtime.Tag));
+			}
+		}
+
+		static FString MakeTag(const FUnixPlatformMisc::FPGIRuntimeEntryPoints& EntryPoints)
+		{
+			Dl_info Info;
+			if (dladdr(reinterpret_cast<const void*>(EntryPoints.WriteFile), &Info) != 0 && Info.dli_fname != nullptr && Info.dli_fname[0] != '\0')
+			{
+				// This is argv[0] for the executable or the load path for a library.
+				FString Tag = FPaths::GetCleanFilename(UTF8_TO_TCHAR(Info.dli_fname));
+				Tag.RemoveFromStart(TEXT("lib"), ESearchCase::CaseSensitive);
+				Tag.RemoveFromEnd(TEXT(".so"), ESearchCase::CaseSensitive);
+				if (!Tag.IsEmpty())
+				{
+					return Tag;
+				}
+			}
+			return FString::Printf(TEXT("Binary-%016llx"), static_cast<uint64>(reinterpret_cast<UPTRINT>(EntryPoints.WriteFile)));
+		}
+
+		FCriticalSection Mutex;
+		TArray<FRegisteredRuntime> Runtimes;
+		bool bCollecting = false;
+		FString BaseFilename;
+
+		/** Every file name handed out during the active collection. */
+		TSet<FString> AssignedFiles;
+
+		/** Files written during the active collection, including binaries unloaded before collection stops. */
+		TArray<FString> WrittenFiles;
+	};
 }
 
-extern "C"
+void FUnixPlatformMisc::RegisterPGIRuntime(const FPGIRuntimeEntryPoints& EntryPoints)
 {
-	void __llvm_profile_initialize_file(void);
-	int __llvm_profile_write_file(void);
-	void __llvm_profile_reset_counters(void);
-};
+	UE::Unix::PGI::FRuntimeRegistry::Get().Register(EntryPoints);
+}
+
+void FUnixPlatformMisc::UnregisterPGIRuntime(const FPGIRuntimeEntryPoints& EntryPoints)
+{
+	UE::Unix::PGI::FRuntimeRegistry::Get().Unregister(EntryPoints);
+}
 
 bool FUnixPlatformMisc::StartNewPGOCollection(const FString& AbsoluteFileName)
-{ 
-	const TCHAR* ProfFileEnvVar = TEXT("LLVM_PROFILE_FILE");
-	if (FPlatformMisc::IsPGIActive())
-	{
-		UE_LOGF(LogHAL, Error, "Profiling data collection is already under way! (file being written is '%ls'", *FPlatformMisc::GetEnvironmentVariable(ProfFileEnvVar));
-		return false;
-	}
-
-	UnixPlatformMisc::GPGICollectionUnderway = true;
-	FPlatformMisc::SetEnvironmentVar(ProfFileEnvVar, *AbsoluteFileName);
-	UE_LOGF(LogHAL, Log, "Starting PGI data collection to file '%ls'", *AbsoluteFileName);
-	__llvm_profile_reset_counters();
-	__llvm_profile_initialize_file();
-	return true;
-};
+{
+	return UE::Unix::PGI::FRuntimeRegistry::Get().StartCollection(AbsoluteFileName);
+}
 
 bool FUnixPlatformMisc::IsPGIActive()
 {
-	return UnixPlatformMisc::GPGICollectionUnderway;
+	return UE::Unix::PGI::FRuntimeRegistry::Get().IsCollecting();
 }
-
 
 bool FUnixPlatformMisc::StopPGOCollectionAndCloseFile()
 {
-	if (!FPlatformMisc::IsPGIActive())
-	{
-		UE_LOGF(LogHAL, Warning, "Cannot stop PGO data collection, it was not started.");
-		return false;
-	}
-
-	UE_LOGF(LogHAL, Log, "Stopping PGO data collection.");
-
-	if (__llvm_profile_write_file() != 0)
-	{
-		UE_LOGF(LogHAL, Error, "Error writing out PGO file.");
-	}
-	UnixPlatformMisc::GPGICollectionUnderway = false;
-	fflush(stdout);
-
-	// write out a fake file to make sure the previous file is no longer kept open by the LLVM machinery
-	FString DummyProfileFileName = "/tmp/";
-	DummyProfileFileName += FGuid::NewGuid().ToString();
-	FPlatformMisc::SetEnvironmentVar(TEXT("LLVM_PROFILE_FILE"), *DummyProfileFileName);
-	__llvm_profile_reset_counters();
-	__llvm_profile_initialize_file();
-	__llvm_profile_write_file();
-
-	return true;
+	TArray<FString> WrittenFiles;
+	return StopPGOCollectionAndCloseFile(WrittenFiles);
 }
-#endif
+
+bool FUnixPlatformMisc::StopPGOCollectionAndCloseFile(TArray<FString>& OutWrittenFiles)
+{
+	return UE::Unix::PGI::FRuntimeRegistry::Get().StopCollection(OutWrittenFiles);
+}
+#endif // ENABLE_PGO_PROFILE

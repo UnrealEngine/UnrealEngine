@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/UnrealMemory.h"
 #include "UObject/NameTypes.h"
 #include "HAL/Memory.h"
@@ -15,6 +16,13 @@
 // Boilerplate that is included once for each module, even in monolithic builds
 #if !defined(PER_MODULE_BOILERPLATE_ANYLINK)
 #define PER_MODULE_BOILERPLATE_ANYLINK(ModuleImplClass, ModuleName)
+#endif
+
+// PGI (profile-guided instrumentation) boilerplate expanded once per binary.
+// Platforms with a private profile runtime per binary define this in their platform header (see UnixPlatformMisc.h).
+// Other platforms leave it empty.
+#if !defined(UE_PGI_PER_BINARY_BOILERPLATE)
+#define UE_PGI_PER_BINARY_BOILERPLATE
 #endif
 
 /**
@@ -117,4 +125,5 @@ class FChunkedFixedUObjectArray;
 #define PER_MODULE_BOILERPLATE \
 	UE_VISUALIZERS_HELPERS \
 	REPLACEMENT_OPERATOR_NEW_AND_DELETE \
-	UE_DEFINE_FMEMORY_WRAPPERS
+	UE_DEFINE_FMEMORY_WRAPPERS \
+	UE_PGI_PER_BINARY_BOILERPLATE

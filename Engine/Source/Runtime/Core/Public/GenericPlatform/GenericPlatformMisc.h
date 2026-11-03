@@ -2130,7 +2130,8 @@ public:
 	/**
 	 * On platforms that support run-time PGI on/off, starts a new collection with a given file name.
 	 *
-	 * @param AbsoluteFileName File to put the collection into
+	 * @param AbsoluteFileName File to put the collection into. Platforms that write one file per instrumented binary (Unix)
+	 *                         derive each file's name from it instead. StopPGOCollectionAndCloseFile(TArray<FString>&) returns those filenames.
 	 * @return true if everything was successful
 	 */
 	static bool StartNewPGOCollection(const FString& AbsoluteFileName) { return false; }
@@ -2151,6 +2152,16 @@ public:
 	 * @return true if everything was successful
 	 */
 	static bool StopPGOCollectionAndCloseFile() { return false; }
+
+	/**
+	 * Same as StopPGOCollectionAndCloseFile(), also returning every profile file the collection wrote. On Unix every
+	 * instrumented binary (the executable and, with merged modules, each shared library) writes its own file, named after
+	 * the file given to StartNewPGOCollection() with the binary's name inserted before the extension.
+	 *
+	 * @param OutWrittenFiles Absolute paths of the files written by this collection
+	 * @return true if a collection was under way and has been stopped. OutWrittenFiles is empty if no file could be written.
+	 */
+	static bool StopPGOCollectionAndCloseFile(TArray<FString>& OutWrittenFiles) { return false; }
 
 	static CORE_API void ShowConsoleWindow();
 

@@ -108,9 +108,36 @@ struct FUnixPlatformMisc : public FGenericPlatformMisc
 	static CORE_API bool HasBeenStartedRemotely();
 
 #if ENABLE_PGO_PROFILE
-	static bool StartNewPGOCollection(const FString& AbsoluteFileName);
-	static bool IsPGIActive();
-	static bool StopPGOCollectionAndCloseFile();
+	/**
+	 * Entry points for one binary's private LLVM profile runtime and counters. Take these addresses inside the binary
+	 * so they refer to its hidden runtime symbols. See UE_PGI_PER_BINARY_BOILERPLATE.
+	 */
+	struct FPGIRuntimeEntryPoints
+	{
+		void (*ResetCounters)(void) = nullptr;
+		int (*WriteFile)(void) = nullptr;
+		void (*SetFilename)(const char* FilenamePattern) = nullptr;
+	};
+
+	/**
+	 * Makes one binary's profile runtime part of PGO collections. Safe to call during static initialization. A binary
+	 * that registers while a collection is active joins it. Registering the same entry points twice has no effect.
+	 */
+	static CORE_API void RegisterPGIRuntime(const FPGIRuntimeEntryPoints& EntryPoints);
+
+	/** Removes a binary's runtime before unloading, writing its active profile unless the process is exiting. */
+	static CORE_API void UnregisterPGIRuntime(const FPGIRuntimeEntryPoints& EntryPoints);
+
+	/**
+	 * Starts a collection in every registered binary. Each binary writes its own file, named after AbsoluteFileName with
+	 * the binary's name inserted before the extension. Monolithic builds write one file.
+	 */
+	static CORE_API bool StartNewPGOCollection(const FString& AbsoluteFileName);
+	static CORE_API bool IsPGIActive();
+	static CORE_API bool StopPGOCollectionAndCloseFile();
+
+	/** Writes every registered binary's profile. Returns true if a collection was under way, even if no file could be written. */
+	static CORE_API bool StopPGOCollectionAndCloseFile(TArray<FString>& OutWrittenFiles);
 #endif
 
 	/**
@@ -138,3 +165,44 @@ struct FUnixPlatformMisc : public FGenericPlatformMisc
 	 */
 	static CORE_API bool SetupSyscallFilters();
 };
+
+#if ENABLE_PGO_PROFILE
+
+extern "C"
+{
+	void __llvm_profile_reset_counters(void);
+	int __llvm_profile_write_file(void);
+	void __llvm_profile_set_filename(const char* FilenamePattern);
+}
+
+/** Registers the profile runtime of one binary with Core for the lifetime of that binary. */
+struct FUnixPGIRuntimeRegistrant
+{
+	explicit FUnixPGIRuntimeRegistrant(const FUnixPlatformMisc::FPGIRuntimeEntryPoints& InEntryPoints)
+		: EntryPoints(InEntryPoints)
+	{
+		FUnixPlatformMisc::RegisterPGIRuntime(EntryPoints);
+	}
+
+	~FUnixPGIRuntimeRegistrant()
+	{
+		FUnixPlatformMisc::UnregisterPGIRuntime(EntryPoints);
+	}
+
+	FUnixPlatformMisc::FPGIRuntimeEntryPoints EntryPoints;
+};
+
+/**
+ * Expanded exactly once per binary (PER_MODULE_BOILERPLATE, HAL/PerModuleInline.inl).
+ * Defining __llvm_profile_runtime keeps the LLVM runtime from registering its own atexit() dump, so Core alone decides
+ * when and where each binary's profile is written.
+ * Take hidden runtime symbol addresses in this binary's static initializer. An inline function could resolve to another
+ * binary's copy of the function and its runtime.
+ */
+#if !defined(UE_PGI_PER_BINARY_BOILERPLATE)
+#define UE_PGI_PER_BINARY_BOILERPLATE \
+	extern "C" { int __llvm_profile_runtime = 0; } \
+	static FUnixPGIRuntimeRegistrant GUnixPGIRuntimeRegistrant(FUnixPlatformMisc::FPGIRuntimeEntryPoints{ &__llvm_profile_reset_counters, &__llvm_profile_write_file, &__llvm_profile_set_filename });
+#endif
+
+#endif // ENABLE_PGO_PROFILE
