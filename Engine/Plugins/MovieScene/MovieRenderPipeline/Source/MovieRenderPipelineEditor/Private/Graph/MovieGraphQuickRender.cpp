@@ -10,6 +10,7 @@
 #include "EngineUtils.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
@@ -41,6 +42,7 @@
 #include "Tracks/MovieSceneSubTrack.h"
 
 #include "Graph/MovieGraphEditorExecutor.h"
+#include "Graph/MovieGraphQuickRenderEditorWorld.h"
 #include "Graph/MovieGraphRenderLayerSubsystem.h"
 #include "Graph/MovieRenderGraphEditorSettings.h"
 #include "Graph/Nodes/MovieGraphApplyViewportLookNode.h"
@@ -71,6 +73,14 @@
 
 namespace
 {
+	TAutoConsoleVariable<bool> CVarQuickRenderEnableEditorWorldMode(
+		TEXT("MoviePipeline.QuickRender.EnableEditorWorldMode"),
+		false,
+		TEXT("Whether Quick Render offers the experimental Editor World (no PIE) render mode. When false, Quick Render's settings hide Render Mode ")
+		TEXT("and renders started from its toolbar or settings window use Play In Editor. Code that passes its own settings to BeginQuickRender ")
+		TEXT("can use Editor World either way."),
+		ECVF_Default);
+
 	/**
 	 * Writes a target level sequence to disk and opens it in Sequencer. Generally this is useful for debugging transient level sequences generated
 	 * by Quick Render. InAssetPath should be of the format /Game/Temp/<AssetName>.
@@ -246,6 +256,11 @@ public:
 private:
 	int32 TransactionId = 0;
 };
+
+bool UE::MovieRenderPipeline::Private::IsQuickRenderEditorWorldModeEnabled()
+{
+	return CVarQuickRenderEnableEditorWorldMode.GetValueOnGameThread();
+}
 
 void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRenderMode InQuickRenderMode, const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings)
 {
