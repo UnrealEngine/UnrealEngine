@@ -175,6 +175,7 @@ namespace UE::WidgetFinder::Private
 		}
 
 		PendingDirty.Reset();
+		PendingChildOrder.Reset();
 		KnownIds.Reset();
 		LiveById.Reset();
 		FlushesSinceReconcile = 0;
@@ -274,6 +275,7 @@ namespace UE::WidgetFinder::Private
 		KnownIds.Reset();
 		LiveById.Reset();
 		PendingDirty.Reset();
+		PendingChildOrder.Reset();
 		FlushesSinceReconcile = 0;
 		bStructuralSinceReconcile = false;
 		DB.ClearAll();
@@ -417,6 +419,15 @@ namespace UE::WidgetFinder::Private
 				}
 			}
 		};
+
+		for (const TWeakPtr<const SWidget>& WeakParent : PendingChildOrder)
+		{
+			if (const TSharedPtr<const SWidget> Parent = WeakParent.Pin())
+			{
+				EnqueueChildren(*Parent);
+			}
+		}
+		PendingChildOrder.Reset();
 
 		// Drop the row a widget stopped owning, unless another widget already claimed the id this flush,
 		// eg: two same-type siblings trading places, where the first one processed wrote the id the second leaves.
@@ -1007,21 +1018,14 @@ namespace UE::WidgetFinder::Private
 		// Any invalidation may have moved this widget's metadata or geometry.
 		EnqueueDirty(Args.Widget);
 
-		// A child-order change may mean a child was *reparented* in, docking a tab into a tab well say. Such
-		// a child keeps its pointer, so paint will not rediscover it and it does not self-invalidate, leaving
-		// its selector and ParentId stale until a manual refresh. Enqueueing the children re-extracts the
-		// arrival under its new parent, and ProcessDirty cascades the subtree on the resulting id change. The
-		// flush throttle and PendingDirty dedup keep it cheap.
-		if (Args.Widget && EnumHasAnyFlags(Args.WidgetReason, EInvalidateWidgetReason::ChildOrder))
+		// A reparented child (eg: a docked tab) keeps its pointer and never self-invalidates, so only re-reading
+		// the parent's children refreshes its row. Not here though: AssignParentWidget sends this while the slot
+		// is still being built, when Num() can count a child GetChildAt() cannot return yet.
+		if (Args.Widget 
+			&& Args.Widget->DoesSharedInstanceExist() 
+			&& EnumHasAnyFlags(Args.WidgetReason, EInvalidateWidgetReason::ChildOrder))
 		{
-			if (FChildren* Children = const_cast<SWidget*>(Args.Widget)->Debug_GetChildrenForReflector())
-			{
-				const int32 Num = Children->Num();
-				for (int32 Index = 0; Index < Num; ++Index)
-				{
-					EnqueueDirty(&Children->GetChildAt(Index).Get());
-				}
-			}
+			PendingChildOrder.Add(Args.Widget->AsWeak());
 		}
 	}
 
