@@ -61,6 +61,12 @@ namespace UE::TmvMedia::Transcode
 		}
 		return NAME_None;
 	}
+
+	/** Whether two canvas sides are both set (non-zero) and differ. */
+	static bool DoCanvasSidesDiffer(int32 InSideA, int32 InSideB)
+	{
+		return InSideA > 0 && InSideB > 0 && InSideA != InSideB;
+	}
 }
 
 void UTmvMediaTranscodeList::InsertItemAt(int32 InItemIndex, const FTmvMediaTranscodeListItem* InItem)
@@ -190,9 +196,9 @@ bool UTmvMediaTranscodeList::ValidateJobItem(const FTmvMediaTranscodeListItem& I
 			AppendReason(TEXT("An overlay needs the transform: it sets the canvas the overlay is placed on."));
 			bValid = false;
 		}
-		// A side left at zero takes the frame's when the overlay is drawn, which checks the result.
-		else if ((Overlay.Transform.CanvasSize.X > 0 && Overlay.Transform.CanvasSize.X != InJobItem.Settings.Transform.CanvasSize.X)
-			|| (Overlay.Transform.CanvasSize.Y > 0 && Overlay.Transform.CanvasSize.Y != InJobItem.Settings.Transform.CanvasSize.Y))
+		// A canvas side left at zero is only known when the picture is drawn, which checks the overlay against the frame then.
+		else if (UE::TmvMedia::Transcode::DoCanvasSidesDiffer(Overlay.Transform.CanvasSize.X, InJobItem.Settings.Transform.CanvasSize.X)
+			|| UE::TmvMedia::Transcode::DoCanvasSidesDiffer(Overlay.Transform.CanvasSize.Y, InJobItem.Settings.Transform.CanvasSize.Y))
 		{
 			AppendReason(TEXT("The overlay's canvas size must be the transform's."));
 			bValid = false;

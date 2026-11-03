@@ -172,6 +172,10 @@ TEST_CLASS(FTmvMediaTranscodeListValidateJobItemTests, "System.Plugins.TmvMedia.
 		FrameCanvas.Settings.Overlay.Transform.CanvasSize = FIntPoint::ZeroValue;
 		ASSERT_THAT(IsTrue(UTmvMediaTranscodeList::ValidateJobItem(FrameCanvas, &OutError)));
 
+		FTmvMediaTranscodeListItem NaturalCanvas = Item;
+		NaturalCanvas.Settings.Transform.CanvasSize = FIntPoint::ZeroValue;
+		ASSERT_THAT(IsTrue(UTmvMediaTranscodeList::ValidateJobItem(NaturalCanvas, &OutError)));
+
 		FTmvMediaTranscodeListItem MissingFile = Item;
 		MissingFile.Settings.Overlay.FilePath.FilePath = OverlayPath + TEXT(".missing.png");
 		ASSERT_THAT(IsFalse(UTmvMediaTranscodeList::ValidateJobItem(MissingFile, &OutError)));
