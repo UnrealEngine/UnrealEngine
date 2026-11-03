@@ -283,8 +283,7 @@ bool JsonDataToProperty(
 	const FJsonObjectConverter::CustomImportCallback ImportCallback =
 		MakeImportCallback(Outer, ImportFlags, OutFailReason == nullptr, OutDiagnostics, Rejections);
 	const bool bImported = FJsonObjectConverter::JsonValueToUProperty(
-		JsonValue, Property, OutValue, 0, 0, false, OutFailReason, &ImportCallback, OutDiagnostics,
-		ImportFlags | EJsonObjectImportFlags::StrictImport); // UE59 (R5 P6-P9): UE6's strict import, opt-in in 5.9
+		JsonValue, Property, OutValue, 0, 0, false, OutFailReason, &ImportCallback, OutDiagnostics, ImportFlags);
 	return Rejections.Finish(bImported, OutFailReason);
 }
 
@@ -332,8 +331,7 @@ bool JsonDataToStruct(
 	const FJsonObjectConverter::CustomImportCallback ImportCallback =
 		MakeImportCallback(Outer, ImportFlags, OutFailReason == nullptr, OutDiagnostics, Rejections);
 	const bool bImported = FJsonObjectConverter::JsonObjectToUStruct(
-		JsonObject, StructDefinition, OutStruct, 0, 0, false, OutFailReason, &ImportCallback, OutDiagnostics,
-		ImportFlags | EJsonObjectImportFlags::StrictImport); // UE59 (R5 P6-P9): UE6's strict import, opt-in in 5.9
+		JsonObject, StructDefinition, OutStruct, 0, 0, false, OutFailReason, &ImportCallback, OutDiagnostics, ImportFlags);
 	return Rejections.Finish(bImported, OutFailReason);
 }
 
