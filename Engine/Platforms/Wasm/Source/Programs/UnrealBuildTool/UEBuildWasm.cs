@@ -1,0 +1,239 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// w161 (the Excavator browser port, Docs/Plans/browser-port.md P1.1): the Wasm platform, WebAssembly through Emscripten.
+// Modelled on Platform/Linux/UEBuildLinux.cs. Wasm registers no platform groups: it is not Unix, Desktop or PosixOS, which
+// would pull Linux code (UnixCommonStartup, AudioMixerSDL) into the build.
+
+using System;
+using System.Collections.Generic;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
+using UnrealBuildBase;
+
+namespace UnrealBuildTool
+{
+	partial struct UnrealTargetPlatform
+	{
+		/// <summary>
+		/// WebAssembly in a browser (Emscripten)
+		/// </summary>
+		public static UnrealTargetPlatform Wasm { get; } = FindOrAddByName("Wasm");
+	}
+
+	partial struct UnrealArch
+	{
+		/// <summary>
+		/// 32-bit WebAssembly
+		/// </summary>
+		public static UnrealArch Wasm32 { get; } = FindOrAddByName("wasm32", bIsX64: false);
+
+		/// <summary>
+		/// 64-bit WebAssembly (Memory64)
+		/// </summary>
+		public static UnrealArch Wasm64 { get; } = FindOrAddByName("wasm64", bIsX64: false);
+	}
+
+	class WasmArchitectureConfig : UnrealArchitectureConfig
+	{
+		public WasmArchitectureConfig()
+			// w161 D3 (decided in P1.4): wasm64. CoreUObject packs pointers into 64-bit tokens (ReferenceToken.h BitCast<uint64>),
+			// MemoryArena tags bits 48-63 and the GC and Chaos assume LP64; guarding each site would change too much engine code.
+			: base(UnrealArch.Wasm64)
+		{
+		}
+	}
+
+	class WasmPlatform : UEBuildPlatform
+	{
+		/// <summary>
+		/// The index of the WEBGPU_ES3_1 static shader platform (the mobile tier): slot 41, the one Epic's sheet of
+		/// platform-extension slots gives the Wasm platform (slots 32-47 serve platform extensions, RHIShaderPlatform.h). Two
+		/// platforms on one slot stop every editor at start (RHIStaticShaderPlatformNames.cpp).
+		/// </summary>
+		public const int WebGPUStaticShaderIndex = 41;
+
+		readonly WasmPlatformSDK SDK;
+
+		public WasmPlatform(WasmPlatformSDK InSDK, ILogger InLogger)
+			: base(UnrealTargetPlatform.Wasm, InSDK, new WasmArchitectureConfig(), InLogger)
+		{
+			SDK = InSDK;
+		}
+
+		public override void ResetTarget(TargetRules Target)
+		{
+			// UE59 WEB-18: defaults every web game needs, from the Wasm block a shipped web game had in its Target.cs. Set here (before the
+			// target's constructor, so a game can turn one back on) and not in ValidateTarget (after it). UBT compares a game with
+			// the engine's own target for the same platform, which gets the same defaults, so they force no unique build
+			// environment. Game choices (navmesh, the gameplay debugger, logging in Shipping, map override in Shipping) stay with
+			// the game: Engine/Platforms/Wasm/Docs/README.md lists them.
+			Target.bWithPerfCounters = false;                   // the perf counters serve over a socket the browser cannot open
+			Target.bCompileRewindDebuggerSupport = false;       // trace is off on Wasm (UE_TRACE_ENABLED=0)
+			Target.bEnableTraceSecureConnection = false;        // as above
+			Target.bCompileChaosVisualDebuggerSupport = false;  // WITH_CHAOS_VISUAL_DEBUGGER=0 below; this keeps UBT's view the same
+			Target.bCompileAsioSSLSupport = false;              // no raw sockets for Asio in the browser
+			Target.bCompileIoStoreOnDemand = false;             // [HTTP] bUseNullHttp=true: no HTTP backend for on-demand chunks
+			ValidateTarget(Target);
+		}
+
+		public override void ValidateTarget(TargetRules Target)
+		{
+			base.ValidateTarget(Target);
+
+			Target.bCompileISPC = false;
+			Target.bCompileICU = false;
+			Target.bCompileCEF3 = false;
+			Target.bWithLiveCoding = false;
+			// UE 5.9 WEB-8 (the large-game web port 502625f, T1b: on FN Main, off cost 0.75 s to first frame natively): the target's constinit UObject
+			// setting can be kept with WasmPlatform.bKeepConstInitUObject (-WasmConstInitUObject); off stays the default until
+			// it is measured on 5.8
+			if (!Target.WasmPlatform.bKeepConstInitUObject)
+			{
+				Target.bEnableConstInitUObject = false;
+			}
+			Target.bUseAutoRTFMCompiler = false;
+			Target.bChainPCHs = false;
+			Target.bDeterministic = false;
+			Target.StaticAllocator = StaticAllocatorType.Ansi;
+			Target.bUsePCHFiles = true;
+			// No automation tests in the browser build (they also assume 64-bit sizes in places)
+			// UE 5.9 enginetest (A15): WasmPlatform.bAutomationTests (-WasmAutomationTests) keeps them, for EngineTest on web
+			if (!Target.WasmPlatform.bAutomationTests)
+			{
+				Target.bForceDisableAutomationTests = true;
+			}
+
+			// One binary: Emscripten links a single .wasm
+			Target.LinkType = TargetLinkType.Monolithic;
+		}
+
+		public override bool CanUseXGE() => false;
+		public override bool CanUseFASTBuild() => false;
+
+		public override bool IsBuildProduct(string FileName, string[] NamePrefixes, string[] NameSuffixes)
+		{
+			return IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".js")
+				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".wasm")
+				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".wasm.map")
+				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".symbols")
+				|| IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".a");
+		}
+
+		public override string GetBinaryExtension(UEBuildBinaryType InBinaryType)
+		{
+			switch (InBinaryType)
+			{
+				case UEBuildBinaryType.Executable:
+					return ".js";
+				case UEBuildBinaryType.StaticLibrary:
+					return ".a";
+				case UEBuildBinaryType.DynamicLinkLibrary:
+					return ".so"; // asked for names only: Wasm links monolithic binaries
+			}
+			return base.GetBinaryExtension(InBinaryType);
+		}
+
+		public override string[] GetDebugInfoExtensions(ReadOnlyTargetRules InTarget, UEBuildBinaryType InBinaryType)
+		{
+			return Array.Empty<string>();
+		}
+
+		public override bool ShouldCompileMonolithicBinary(UnrealTargetPlatform InPlatform) => true;
+
+		public override bool ShouldCreateDebugInfo(ReadOnlyTargetRules Target) => false;
+
+		/// <summary>
+		/// The WEBGPU_SM5 static shader platform (the desktop tier on WebGPU): slot 42, the Wasm platform's second slot on Epic's
+		/// sheet of platform-extension slots.
+		/// </summary>
+		public const int WebGPUSM5StaticShaderIndex = 42;
+
+		static readonly StaticShader[] StaticShaders = new[]
+		{
+			new StaticShader { Name = "WEBGPU_ES3_1", Index = WebGPUStaticShaderIndex },
+			new StaticShader { Name = "WEBGPU_SM5", Index = WebGPUSM5StaticShaderIndex },
+		};
+
+		// UBT calls this for every registered platform, the active one included (UEBuildPlatform.PlatformModifyHostModuleRules)
+		public override void ModifyModuleRulesForOtherPlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
+		{
+			AddPlatformStaticShaders(Target, Rules, StaticShaders);
+
+			if (!UEBuildPlatform.IsPlatformAvailableForTarget(Platform, Target, bIgnoreSDKCheck: true))
+			{
+				return;
+			}
+
+			// The Win64 editor and tools load the Wasm target platform, the shader format and the RHI (native runs on Dawn
+			// through -PlatformRHI=Wasm). P4.4 of the plan; the modules exist once P4/P5 add them.
+			if (Target.Platform == UnrealTargetPlatform.Win64 && !Target.bBuildRequiresCookedData)
+			{
+				if (ModuleName == "Engine" && Target.bBuildDeveloperTools)
+				{
+					foreach (string Name in WasmEditorModules.TargetPlatformModules)
+					{
+						Rules.DynamicallyLoadedModuleNames.Add(Name);
+					}
+				}
+				// UE59 W62: the shader format only where TargetPlatform.Build.cs builds the other platforms' formats
+				// (developer tools) or a target asks for shader formats (ShaderCompileWorker), as UEBuildAndroid.cs does: a program
+				// such as UnrealPak or BlankProgram no longer builds and stages ShaderFormatWGSL with DXC and SPIRV-Reflect
+				if (ModuleName == "TargetPlatform" && (Target.bForceBuildShaderFormats || Target.bBuildDeveloperTools))
+				{
+					foreach (string Name in WasmEditorModules.ShaderFormatModules)
+					{
+						Rules.DynamicallyLoadedModuleNames.Add(Name);
+					}
+				}
+			}
+		}
+
+		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
+		{
+			CompileEnvironment.Definitions.Add("PLATFORM_WASM=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_WASM=1");
+			CompileEnvironment.Definitions.Add("PLATFORM_IS_EXTENSION=1");
+			// w163 (Docs/Plans/web-startup-inventory-w163.md #9): a Shipping game copies the previous log to a backup before
+			// opening the new one; in OPFS that is a start-up cost on the game thread and keeps a file nobody reads
+			CompileEnvironment.Definitions.Add("PRESERVE_LOG_BACKUPS_IN_SHIPPING=0");
+			bool bWasm64 = Target.Architecture == UnrealArch.Wasm64;
+			CompileEnvironment.Definitions.Add("PLATFORM_WASM32=" + (bWasm64 ? "0" : "1"));
+			CompileEnvironment.Definitions.Add("PLATFORM_WASM64=" + (bWasm64 ? "1" : "0"));
+			CompileEnvironment.Definitions.Add("UE_ARCH_NAME=" + (bWasm64 ? "wasm64" : "wasm32"));
+			// TraceLog's Config.h honours a predefined value; LLM goes off in WasmPlatform.h (PLATFORM_SUPPORTS_LLM 0)
+			CompileEnvironment.Definitions.Add("UE_TRACE_ENABLED=0");
+			CompileEnvironment.Definitions.Add("WASM_SSE_EMULATION=" + (Target.WasmPlatform.bSseEmulation && Target.WasmPlatform.bSimd128 ? "1" : "0"));
+			CompileEnvironment.Definitions.Add("WITH_CHAOS_VISUAL_DEBUGGER=0");
+			// A bare token (C++ stringifies it): string defines do not survive response-file quoting reliably
+			CompileEnvironment.Definitions.Add("UE_WASM_PROJECT_NAME=" + (Target.ProjectFile?.GetFileNameWithoutExtension() ?? Target.Name));
+		}
+
+		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
+		{
+			return new WasmToolChain(Target, SDK, Logger);
+		}
+
+		public override void Deploy(TargetReceipt Receipt)
+		{
+		}
+	}
+
+	/// <summary>
+	/// Editor-side modules of the Wasm platform, loaded by Win64 tools (the list grows as P4 and P5 add them)
+	/// </summary>
+	static class WasmEditorModules
+	{
+		// The RHI loads natively on Dawn with -PlatformRHI=Wasm (P4.3); the target platform (P5.7) hints ShaderFormatWGSL
+		public static readonly string[] TargetPlatformModules = { "WebGPURHI", "WasmTargetPlatform", "WasmTargetPlatformSettings", "WasmTargetPlatformControls" };
+		public static readonly string[] ShaderFormatModules = { "ShaderFormatWGSL" };
+	}
+
+	class WasmPlatformFactory : UEBuildPlatformFactory
+	{
+		public override UnrealTargetPlatform TargetPlatform => UnrealTargetPlatform.Wasm;
+
+		public override void RegisterBuildPlatforms(ILogger Logger)
+		{
+			UEBuildPlatform.RegisterBuildPlatform(new WasmPlatform(new WasmPlatformSDK(Logger), Logger), Logger);
+		}
+	}
+}

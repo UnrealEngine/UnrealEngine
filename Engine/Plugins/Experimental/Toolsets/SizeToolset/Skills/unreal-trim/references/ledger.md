@@ -8,7 +8,7 @@
   "utc": "2026-11-12T14:05:00Z",
   "machine": "<host>",
   "engine_commit": "<sha or CL>", "project_commit": "<sha>",
-  "platform": "HTML5", "config": "Shipping",
+  "platform": "Wasm", "config": "Shipping",
   "commands": { "build": "...", "cook": "...", "stage": "..." },
   "change": "engine plugins off by default + 9 plugins (one lever)",
   "yardstick": { "name": "web before play", "bytes": 30212345, "session_bytes": 41234567 },

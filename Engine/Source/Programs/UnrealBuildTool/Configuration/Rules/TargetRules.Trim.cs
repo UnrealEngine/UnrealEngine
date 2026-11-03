@@ -28,7 +28,7 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// UE59 TRIM-3a: write what the trim skill's code attribution needs next to the binary: on Windows the linker map
-		/// (sets <see cref="bCreateMapFile"/>), on HTML5 the wasm-ld map (<c>&lt;Target&gt;.wasm-ld.map</c>) and the symbol map in every
+		/// (sets <see cref="bCreateMapFile"/>), on Wasm the wasm-ld map (<c>&lt;Target&gt;.wasm-ld.map</c>) and the symbol map in every
 		/// configuration. Inspect with <c>SizeToolset/Skills/unreal-trim/scripts/trim_code.py</c>. Default false.
 		/// </summary>
 		[CommandLine("-WriteSizeReport")]
@@ -110,7 +110,7 @@ namespace UnrealBuildTool
 		/// <c>Config/TrimProfiles/&lt;Name&gt;.json</c>, which wins) to this target: plugin defaults, target switches and
 		/// definitions for a client-only game. Call it from the Target.cs constructor after setting Type; every value it sets can
 		/// be overridden on the next line. A profile names TargetRules members: booleans, strings, enums by name, and string lists
-		/// (appended); "Shipping" holds members applied only to Shipping, "Platforms": { "HTML5": { ... } } per platform. An
+		/// (appended); "Shipping" holds members applied only to Shipping, "Platforms": { "Wasm": { ... } } per platform. An
 		/// unknown member name is an error, so a typo never passes silently. Switches that need a unique build environment are
 		/// skipped (with a warning) on an installed engine.
 		/// </summary>

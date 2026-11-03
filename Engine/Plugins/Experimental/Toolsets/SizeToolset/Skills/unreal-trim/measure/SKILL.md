@@ -29,7 +29,7 @@ project's own cook settings. Stage content with the same configuration as the bi
 Shipping stage).
 
 ```bat
-:: desktop (Win64); for the web use -platform=HTML5 (the 5.9 web target)
+:: desktop (Win64); for the web use -platform=Wasm (the 5.9 web target)
 Engine\Build\BatchFiles\RunUAT.bat BuildCookRun -project=<Project>.uproject -target=<GameTarget> -platform=Win64 ^
   -clientconfig=Shipping -build -cook -stage -pak -iostore -compressed -package -archive ^
   -archivedirectory=<OutDir> -nodebuginfo -distribution -unattended -nopause -nosplash
@@ -62,7 +62,7 @@ anything under `Saved` (logs and dumps of runs made from the stage).
 
 The usual shape: IoStore containers (`*.ucas`, `*.utoc`, `global.*`) 60-85 %, the binary (exe or wasm) 10-30 %, the pak
 (`*.pak`: config, localization, ICU, fonts, Slate images, non-asset files) 2-10 %, DLLs and loose files the rest. On the web,
-check the page's cache list (`html5-cache.json` or the loader's equivalent): files in it are fetched before play.
+check the page's cache list (`wasm-cache.json` or the loader's equivalent): files in it are fetched before play.
 
 ## 4. Containers (IoStore)
 

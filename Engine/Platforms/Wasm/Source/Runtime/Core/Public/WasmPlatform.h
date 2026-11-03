@@ -1,0 +1,114 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// w161 (Docs/Plans/browser-port.md P1.2): setup for the Wasm platform (WebAssembly through Emscripten, pthreads).
+// Modelled on Unix/UnixPlatform.h. Ported from UE's own Wasm platform (D15) when its code is readable; until then written
+// from the 5.8 Unix files.
+
+#pragma once
+
+// HEADER_UNIT_SKIP - Not included directly
+
+#include <emscripten/emscripten.h>
+#include "Clang/ClangPlatform.h"
+
+struct FGenericPlatformTypes;
+
+/**
+* Wasm specific types
+**/
+struct FWasmPlatformTypes : public FGenericPlatformTypes
+{
+	typedef unsigned int		DWORD;
+	typedef __SIZE_TYPE__		SIZE_T;
+	typedef decltype(__null)	TYPE_OF_NULL;
+	typedef char16_t			WIDECHAR;
+	typedef WIDECHAR			TCHAR;
+};
+
+typedef FWasmPlatformTypes FPlatformTypes;
+
+#define WASM_MAX_PATH 4096
+
+#define PLATFORM_DESKTOP								0
+#define PLATFORM_CAN_SUPPORT_EDITORONLY_DATA			0
+
+#define PLATFORM_SEH_EXCEPTIONS_DISABLED				1
+#define PLATFORM_LITTLE_ENDIAN							1
+#define PLATFORM_SUPPORTS_UNALIGNED_LOADS				1
+#define PLATFORM_COMPILER_DISTINGUISHES_INT_AND_LONG	1
+#define PLATFORM_SUPPORTS_PRAGMA_PACK					1
+#define PLATFORM_USE_LS_SPEC_FOR_WIDECHAR				1
+#define PLATFORM_WCHAR_IS_4_BYTES						1
+#define PLATFORM_TCHAR_IS_CHAR16						1
+#define PLATFORM_HAS_BSD_TIME							1
+#define PLATFORM_USE_PTHREADS							1
+#define PLATFORM_MAX_FILEPATH_LENGTH_DEPRECATED			WASM_MAX_PATH
+#define PLATFORM_HAS_NO_EPROCLIM						1
+#define PLATFORM_SUPPORTS_STACK_SYMBOLS					0
+#define PLATFORM_IS_ANSI_MALLOC_THREADSAFE				1
+#define PLATFORM_USE_ANSI_POSIX_MALLOC					1
+#define PLATFORM_SUPPORTS_BINDLESS_RENDERING			0
+#define PLATFORM_SUPPORTS_MESH_SHADERS					0
+#define PLATFORM_SUPPORTS_LLM							0
+// No sockets in the browser (w161 P5.3: the null socket subsystem)
+#define PLATFORM_HAS_BSD_SOCKETS						0
+// GuardedMain from Launch.cpp (LaunchWasm.cpp's main calls it)
+#define PLATFORM_USE_GENERIC_LAUNCH_IMPLEMENTATION		1
+#define PLATFORM_HAS_BSD_IPV6_SOCKETS					0
+// No virtual memory in WebAssembly: the linear allocators fall back to blocks from malloc
+#define PLATFORM_HAS_FPlatformVirtualMemoryBlock		0
+// PROXY_TO_PTHREAD: static initialization runs on the browser main thread, the game thread is the pthread running main()
+#define IS_RUNNING_GAMETHREAD_ON_EXTERNAL_THREAD		1
+#define PLATFORM_HAS_128BIT_ATOMICS						0
+#define PLATFORM_CACHE_LINE_SIZE						64
+#define PLATFORM_ALLOW_ALLOCATIONS_IN_FASYNCWRITER_SERIALIZEBUFFERTOARCHIVE 0
+#define PLATFORM_SUPPORTS_VIRTUAL_TEXTURE_STREAMING		0
+#define PLATFORM_USES_FIXED_GMalloc_CLASS				0
+// UE's SSE vector math on Emscripten's SSE4.1 headers, which map to WebAssembly SIMD128 (-msimd128 -msse4.1, WasmToolChain; WasmTargetRules.bSseEmulation):
+// the scalar fallback (UnrealMathFPU) lacks functions Chaos and VectorVM use (P5.1). x86-only code stays off: PLATFORM_CPU_X86_FAMILY 0.
+#ifndef WASM_SSE_EMULATION
+	#define WASM_SSE_EMULATION							0
+#endif
+#define PLATFORM_ENABLE_VECTORINTRINSICS				WASM_SSE_EMULATION
+#define PLATFORM_ALWAYS_HAS_SSE4_1						WASM_SSE_EMULATION
+#define PLATFORM_ALWAYS_HAS_SSE4_2						0
+#define PLATFORM_ALWAYS_HAS_AVX							0
+#define PLATFORM_ALWAYS_HAS_AVX_2						0
+#define PLATFORM_ALWAYS_HAS_FMA3						0
+
+#define PLATFORM_RETURN_ADDRESS_FOR_CALLSTACKTRACING	PLATFORM_RETURN_ADDRESS
+#define PLATFORM_BREAK()								__builtin_trap()
+// A store to a small address does not fault in WebAssembly (it overwrites the bottom of the main thread's stack): trap instead
+#define UE_FORCE_CRASH_AT_OFFSET(x)						__builtin_trap()
+#define PLATFORM_CODE_SECTION(Name)
+
+// Function type macros.
+#define VARARGS
+#define CDECL
+#define STDCALL
+#if UE_BUILD_DEBUG
+	#define FORCEINLINE inline
+#else
+	#define FORCEINLINE inline __attribute__ ((always_inline))
+#endif
+#define FORCENOINLINE __attribute__((noinline))
+#define FUNCTION_CHECK_RETURN_END __attribute__ ((warn_unused_result))
+#define FUNCTION_NO_RETURN_END __attribute__ ((noreturn))
+
+#define PRAGMA_DISABLE_OPTIMIZATION_ACTUAL _Pragma("clang optimize off")
+#define PRAGMA_ENABLE_OPTIMIZATION_ACTUAL  _Pragma("clang optimize on")
+
+#define ABSTRACT abstract
+
+// DLL export and import definitions (monolithic only)
+#define DLLEXPORT			__attribute__((visibility("default")))
+#define DLLIMPORT			__attribute__((visibility("default")))
+
+// Alignment.
+#define GCC_PACK(n)			__attribute__((packed,aligned(n)))
+#define GCC_ALIGN(n)		__attribute__((aligned(n)))
+
+// operator new/delete operators
+#define OPERATOR_NEW_THROW_SPEC
+#define OPERATOR_DELETE_THROW_SPEC noexcept
+#define OPERATOR_NEW_NOTHROW_SPEC  noexcept
+#define OPERATOR_DELETE_NOTHROW_SPEC  noexcept

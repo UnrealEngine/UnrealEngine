@@ -45,7 +45,7 @@ public:
 public:
 	void HandlePacket();
 	void OnReceive(void* Data, uint32 Size);
-	void OnRawRecieve(void* Data, uint32 Size);
+	void OnRawReceive(void* Data, uint32 Size);
 	void OnRawWebSocketWritable(WebSocketInternal* wsi);
 	void OnClose();
 
@@ -70,7 +70,7 @@ public:
 
 	/** libwebsocket Protocols that can be serviced by this implemenation*/
 	WebSocketInternalProtocol* Protocols;
-#else // ! USE_LIBWEBSOCKET -- HTML5 uses BSD network API
+#else // ! USE_LIBWEBSOCKET -- Wasm uses BSD network API
 	int SockFd;
 #endif
 	struct sockaddr_in RemoteAddr;

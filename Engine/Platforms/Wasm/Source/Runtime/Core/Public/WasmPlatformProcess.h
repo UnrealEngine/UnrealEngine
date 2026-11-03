@@ -1,0 +1,65 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// w161 (Docs/Plans/browser-port.md P1.2): process functions on Wasm. One process per page: no DLLs, child processes or pipes.
+// Threads are pthreads (the generic FRunnableThreadPThread through PLATFORM_USE_PTHREADS) with no priority or affinity.
+// The file system layout under WasmFS: /<Project>/Binaries/Wasm is the base directory, /<Project>/Saved is OPFS-backed.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "GenericPlatform/GenericPlatformProcess.h"
+#include "WasmSystemIncludes.h"
+
+class FRunnableThread;
+
+struct FProcHandle : public TProcHandle<void*, nullptr>
+{
+public:
+	UE_FORCEINLINE_HINT constexpr FProcHandle()
+		: TProcHandle()
+	{
+	}
+
+	UE_FORCEINLINE_HINT explicit FProcHandle(HandleType Other)
+		: TProcHandle(Other)
+	{
+	}
+};
+
+struct FWasmPlatformProcess : public FGenericPlatformProcess
+{
+	/** The spin-loop pause: WebAssembly has no pause instruction (the generic one calls unimplemented()) */
+	static inline void Yield()
+	{
+	}
+
+	static CORE_API const TCHAR* BaseDir();
+	static CORE_API const TCHAR* UserDir();
+	static CORE_API const TCHAR* UserSettingsDir();
+	static CORE_API const TCHAR* UserTempDir();
+	static CORE_API const TCHAR* UserHomeDir();
+	static CORE_API const TCHAR* ApplicationSettingsDir();
+	static CORE_API const TCHAR* ComputerName();
+	static CORE_API const TCHAR* UserName(bool bOnlyAlphaNumeric = true);
+	static CORE_API const TCHAR* ExecutablePath();
+	static CORE_API const TCHAR* ExecutableName(bool bRemoveExtension = true);
+	static CORE_API bool ShouldSaveToUserDir();
+	static CORE_API uint32 GetCurrentProcessId();
+	static CORE_API uint32 GetCurrentCoreNumber();
+	static CORE_API void SetThreadAffinityMask(uint64 AffinityMask);
+	static CORE_API void SetThreadName(const TCHAR* ThreadName);
+	static CORE_API FRunnableThread* CreateRunnableThread();
+	static CORE_API bool IsApplicationRunning(const TCHAR* ProcName);
+	static bool IsApplicationRunning(uint32 ProcessId) { return ProcessId == 1; }
+	static CORE_API bool IsProcRunning(FProcHandle& ProcessHandle);
+	static CORE_API void LaunchURL(const TCHAR* URL, const TCHAR* Parms, FString* Error);
+	static CORE_API bool CanLaunchURL(const TCHAR* URL);
+	static CORE_API void* GetDllHandle(const TCHAR* Filename);
+	static CORE_API void FreeDllHandle(void* DllHandle);
+	static CORE_API void* GetDllExport(void* DllHandle, const TCHAR* ProcName);
+	static CORE_API const TCHAR* GetModulePrefix();
+	static CORE_API const TCHAR* GetModuleExtension();
+	static CORE_API const TCHAR* GetBinariesSubdirectory();
+	static CORE_API bool SupportsMultithreading();
+};
+
+typedef FWasmPlatformProcess FPlatformProcess;

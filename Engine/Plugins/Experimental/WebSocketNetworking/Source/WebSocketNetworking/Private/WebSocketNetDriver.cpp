@@ -266,7 +266,7 @@ bool UWebSocketNetDriver::IsNetResourceValid(void)
 	return false;
 }
 
-// Just logging, not yet attached to html5 clients.
+// Just logging, not yet attached to wasm clients.
 void UWebSocketNetDriver::OnWebSocketServerConnected()
 {
 	check(GetServerConnection());

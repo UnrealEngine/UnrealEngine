@@ -1,0 +1,217 @@
+<!doctype html>
+<!-- The page of a staged Wasm game (UE59 WEB-9: one generic page). UAT stages it at the folder's root next to
+     wasm-manifest.json and replaces %UE_PROJECT% with the project's name (the folder of its .js and .wasm, in
+     <Project>/Binaries/Wasm/) and %UE_TITLE% with its title (WasmPlatform.Automation.cs).
+     The cover: the game starts at once behind it; the cover lists the start-up steps with a loading bar and lifts when the engine
+     says the game is ready ('ue-ready', wasm-play.js). Sound starts on the first click or key (browsers allow audio only after
+     a gesture). The ue-start meta set to "click" keeps the cover up after ready until the player clicks (that click is the
+     gesture for sound and pointer lock).
+     Query: ?args=<UE command line> (before the defaults: UE reads a map from the first token and a flag's first occurrence),
+     ?harness=1 (no cover, no hint: Build/Tools/web), ?sw=0 (no data cache), ?swranges=wait|net, ?blob=0, ?gpucheck=1, ?compat=1, ?debug=1 (the debug overlay, wasm-debug.js).
+     Page settings (meta, filled by the template or a project's copy of it): ue-args (UE switches every load gets), ue-max-dpr
+     (device pixels per CSS pixel, default 1), ue-start (auto|click), ue-hint ("Esc=Menu;Tab=Controls": the key hint shown while
+     playing, none by default), ue-gpucheck (1: the first-visit GPU check picks a starting resolution), ue-native-build (a link
+     for players whose browser cannot run the game). -->
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%UE_TITLE%</title><meta name="ue-project" content="%UE_PROJECT%"><meta name="ue-game" content="%UE_GAME%"><link rel="icon" href="data:,">
+<!-- UE switches every load gets (wasm-loader.js puts them after ?args=). Threads: Chrome stops at about 76 Workers, so the
+     task graph creates its workers on demand and does not oversubscribe -->
+<meta name="ue-args" content="-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1">
+<!-- what a link's ?args= may pass: all, safe (a /Game/ map and the page's switches) or off; UAT writes all in Development,
+     safe in Test and Shipping (setting QueryArgs) -->
+<meta name="ue-query-args" content="safe">
+<meta name="ue-max-dpr" content="1">
+<meta name="ue-start" content="auto">
+<meta name="ue-hint" content="">
+<meta name="ue-gpucheck" content="0">
+<!-- Compatibility policy (wasm-compat.js): warnings below these, required texture features, phones and tablets (warn|block|
+     allow), the line non-Chrome browsers read (empty: the built-in one; "none": no line); arguments for one browser only -->
+<meta name="ue-min-cpus" content="4">
+<meta name="ue-min-memory-gb" content="8">
+<meta name="ue-texture-formats" content="texture-compression-bc">
+<meta name="ue-mobile" content="warn">
+<meta name="ue-browser-advice" content="">
+<meta name="ue-args-firefox" content="">
+<!-- Data cache (sw.js): when to ask for persistent storage (load|ready|never). The host turns the cache off for everyone by
+     serving wasm-cache.json as {"sw": "off"} -->
+<meta name="ue-persist" content="load">
+<!-- A host that cannot send the isolation headers (COOP/COEP): 1 lets the service worker add them (one reload); 0: off -->
+<meta name="ue-sw-isolation" content="0">
+<!-- The end card (POL-8): an optional https link offered when the game ends, and its text -->
+<meta name="ue-end-link" content="">
+<meta name="ue-end-link-text" content="">
+<!-- An intro shell (POL-5): a script the project stages (Build/Wasm/Template) that registers with ue.shell; empty: none -->
+<meta name="ue-shell" content="">
+<!-- Error reports (POL-40): an https endpoint that takes a JSON POST (empty: none) and when to send (ask|always) -->
+<meta name="ue-crash-url" content="">
+<meta name="ue-crash-consent" content="ask">
+<script>
+// The display's refresh rate from 30 requestAnimationFrame intervals (median), read by wasm-loader.js as the frame cap; a
+// rate that is not measured in time leaves the game uncapped
+(() => {
+  let ready;
+  window.ueDisplayHzReady = new Promise((resolve) => { ready = resolve; });
+  const times = [];
+  const step = (t) => {
+    times.push(t);
+    if (times.length < 31) { requestAnimationFrame(step); return; }
+    const gaps = times.slice(1).map((v, i) => v - times[i]).sort((x, y) => x - y);
+    const hz = 1000 / gaps[gaps.length >> 1];
+    window.ueDisplayHz = [30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 240].reduce((a, c) => Math.abs(c - hz) < Math.abs(a - hz) ? c : a);
+    console.log('PAGE DISPLAY_HZ ' + window.ueDisplayHz + ' (measured ' + hz.toFixed(1) + ')');
+    ready(window.ueDisplayHz);
+  };
+  requestAnimationFrame(step);
+})();
+</script>
+<style>
+/* Colours and the cover's look are custom properties, so a project restyles the page here (POL-4 fills them from settings) */
+:root{--bg:#101010;--panel:#1c1c1c;--text:#ddd;--muted:#999;--accent:#f0b429;--bad:#e5534b;--line:#333;
+  --pill:#1b2130cc;--paint:#f0b429;--done:#8cc152;--cover-top:#26292d;--cover-bottom:#17191b;--title:#e9e6df}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif;overflow:hidden}
+canvas{width:100%;height:100%;display:block;outline:none}
+#status{display:none}
+/* The cover: a size container, so the art and the loader scale with the window (cqw/cqh) */
+#cover{position:fixed;inset:0;z-index:5;overflow:hidden;container-type:size;background:var(--cover-bottom);transition:opacity .5s}
+#cover.lifting{opacity:0;pointer-events:none}
+#cover[hidden]{display:none}
+#cover.click{cursor:pointer}
+#shell{position:absolute;inset:0}
+#shell:empty{display:none}
+#steps[hidden],#loader[hidden],#art[hidden]{display:none}
+#art{position:absolute;inset:0;background:linear-gradient(180deg,var(--cover-top),var(--cover-bottom))}
+#art .title{position:absolute;left:0;right:0;top:30cqh;text-align:center}
+#art h1{margin:0 16px;font:800 min(11cqh,9cqw)/1 system-ui,sans-serif;letter-spacing:.02em;color:var(--title);text-shadow:0 .03em .08em #0008;
+  overflow-wrap:anywhere}
+/* The steps (top left) and the bar (under the title) */
+#steps{position:absolute;left:16px;top:16px;margin:0;padding:10px 14px;list-style:none;background:var(--pill);color:#eef1f6;border-radius:10px;
+  font:13px/1.5 system-ui,sans-serif;max-width:min(460px,calc(100cqw - 32px));box-sizing:border-box}
+#steps li{display:flex;gap:8px;align-items:baseline}
+#steps li::before{content:'';flex:none;width:9px;height:9px;border-radius:50%;border:2px solid #8a93a6;box-sizing:border-box;transform:translateY(1px)}
+#steps li.active::before{border-color:var(--paint);border-top-color:transparent;animation:spin .8s linear infinite}
+#steps li.done::before{background:var(--done);border-color:var(--done)}
+#steps li.warn::before{background:var(--paint);border-color:var(--paint)}
+#steps li.pending{color:#9aa3b5}
+#steps .detail{color:#b9c2d3;font-variant-numeric:tabular-nums}
+@keyframes spin{to{transform:translateY(1px) rotate(360deg)}}
+#loader{width:min(66cqh,74cqw,calc(100cqw - 32px));margin:min(3cqh,3.2cqw) auto 0}
+.bar{height:clamp(8px,1.8cqh,20px);background:#000a;border:2px solid #000;border-radius:99px;overflow:hidden}
+.bar>div{height:100%;width:0;background:var(--paint);transition:width .3s}
+#progress-text{margin-top:6px;text-align:center;color:#e9e4da;font:600 14px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#notice{width:min(640px,calc(100cqw - 32px));box-sizing:border-box;margin:min(2.4cqh,2.6cqw) auto 0;padding:8px 12px;border-radius:8px;background:var(--pill);color:#ffe3a3;font-size:13px;text-align:center}
+#notice[hidden]{display:none}
+#art.shell{background:none;pointer-events:none}#art.shell h1{visibility:hidden}
+.openurl{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:calc(100vw - 32px);box-sizing:border-box;padding:10px 14px;border-radius:8px;background:var(--pill);font-size:14px;z-index:30;overflow-wrap:anywhere}
+.openurl a{color:#ffe3a3}.openurl[hidden]{display:none}
+/* The error card over the cover */
+#error{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);
+  overflow:auto;box-sizing:border-box;background:var(--panel);border:1px solid var(--bad);border-radius:10px;padding:18px 20px;color:var(--text)}
+#error pre{white-space:pre-wrap;word-break:break-word;max-height:200px;overflow:auto;color:var(--muted);font-size:12px}
+/* The key hint (top left, on while playing; <meta name="ue-hint">): keycaps on a dark plate, a few pulses after the cover lifts */
+#hint{position:fixed;left:16px;top:16px;z-index:4;padding:9px 14px;border-radius:10px;background:#0b0c0de6;border:1px solid #f0b42966;
+  color:#fff;font:600 16px/1.5 system-ui,sans-serif;pointer-events:none;user-select:none;box-shadow:0 2px 10px #0008;text-shadow:0 1px 2px #000}
+#hint[hidden]{display:none}
+#hint kbd{display:inline-block;min-width:34px;padding:0 7px;margin-right:8px;border:1px solid #000;border-bottom-width:3px;border-radius:5px;
+  background:var(--paint);color:#111;font:800 14px/22px system-ui,sans-serif;text-align:center;text-shadow:none}
+#hint .key+.key{margin-left:18px}
+#hint.fresh{animation:hint-pulse 1.2s ease-in-out 5}
+/* UE59 POL-46: no spinning, pulsing or fading for players who ask the system for less motion; a visible keyboard focus */
+@media (prefers-reduced-motion: reduce){#cover,.bar>div{transition:none}#steps li.active::before,#hint.fresh{animation:none}}
+button:focus-visible,#cover:focus-visible,canvas:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@keyframes hint-pulse{50%{border-color:var(--paint);box-shadow:0 0 0 4px #f0b42955,0 2px 10px #0008}}
+#hint .sound{display:block;color:#ffe3a3;font-weight:500;font-size:14px}
+#hint .sound[hidden]{display:none}
+/* The end card (POL-8) over the cover */
+.endcard{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+.endcard[hidden]{display:none}
+#ended-link{color:var(--accent)}
+#ended-link[hidden]{display:none}
+/* Cards the ?compat=1 and bench pages show (wasm-compat.js, a staged wasm-bench.js) */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:22px 24px;width:min(560px,calc(100vw - 32px));
+  max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box}
+h1{margin:0 0 4px;font-size:22px}
+.sub{color:var(--muted);margin:0 0 16px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+button{font:inherit;padding:9px 18px;border-radius:6px;border:1px solid var(--line);background:#2a2a2a;color:var(--text);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#111;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+table{border-collapse:collapse;width:100%;margin-top:8px}
+td{padding:3px 6px;border-bottom:1px solid #262626;vertical-align:top}
+td:first-child{white-space:nowrap;color:var(--accent);width:1%}
+</style></head>
+<body><canvas id="canvas" tabindex="0" aria-label="%UE_TITLE%"></canvas><div id="status"></div>
+<div id="hint" hidden><span id="hint-keys"></span><span class="sound" id="hint-sound" hidden data-i18n>Click or press a key for sound</span></div>
+<div id="cover" role="dialog" aria-modal="true" aria-labelledby="cover-title" aria-busy="true">
+  <div id="shell"></div>
+  <div id="art">
+    <div class="title"><h1 id="cover-title">%UE_TITLE%</h1>
+      <div id="loader"><div class="bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressbar"><div id="bar"></div></div><div id="progress-text" role="status" aria-live="polite" data-i18n>Starting...</div></div>
+      <div id="notice" hidden></div></div></div>
+  <ol id="steps" aria-label="Start-up steps"></ol>
+  <div id="ended" class="card endcard" hidden><h1 id="ended-title" data-i18n>Thanks for playing</h1>
+    <p class="sub" data-i18n>The game has ended.</p>
+    <div class="row"><button id="again" class="primary" data-i18n>Play again</button><a id="ended-link" hidden target="_blank" rel="noopener"></a></div></div>
+  <div id="error" role="alert"><strong data-i18n>The game stopped.</strong><pre id="error-text"></pre>
+    <div class="row"><button id="log" data-i18n>Download the log</button><button id="report" hidden data-i18n>Send a report</button><button id="reload" data-i18n>Reload</button></div></div>
+</div>
+<script src="wasm-strings.js"></script>
+<script>
+// The page shell: helpers every script uses; then the page's scripts, in order
+const $ = (id) => document.getElementById(id);
+// UE59 POL-47: the page's strings in the browser's language (wasm-strings.js); English when no table has the text
+const uePageLanguages = (() => { const l = (navigator.language || 'en').toLowerCase(); return [l, l.split('-')[0]]; })();
+const T = (text) => { for (const l of uePageLanguages) { const t = (window.ueStrings || {})[l]; if (t && t[text]) return t[text]; } return text; };
+document.documentElement.lang = navigator.language || 'en';
+for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = T(el.textContent);
+const megabytes = (n) => (n / 1e6).toFixed(1);
+const query = new URLSearchParams(location.search);
+const pageMeta = (name, fallback = '') => { const m = document.querySelector('meta[name="' + name + '"]'); return m ? m.content : fallback; };
+</script>
+<script src="wasm-harness.js"></script>
+<script src="wasm-compat.js"></script>
+<script src="wasm-play.js"></script>
+<script src="wasm-loader.js"></script>
+<script>
+// The page's default hooks: pointer lock for mouse look, taken on a click in the canvas (and within the cover's click in
+// ue-start=click). A game that installs its own Module.ueWebPage ({lock(), wanted}) keeps it.
+(() => {
+  const canvas = $('canvas');
+  const lock = () => {
+    // wanted: the engine's high-precision mouse mode (FWasmApplication::SetHighPrecisionMouseMode); a menu keeps the cursor
+    if (!(Module.ueWebPage && Module.ueWebPage.wanted)) return;
+    if (document.pointerLockElement || !canvas.requestPointerLock) return;
+    try { const p = canvas.requestPointerLock({ unadjustedMovement: true }); if (p && p.catch) p.catch(() => { try { const q = canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch (e) {} }); } catch (e) {}
+  };
+  const install = () => { if (window.Module && !Module.ueWebPage) Module.ueWebPage = { lock, wanted: !!Module.ueWebPageWanted }; };
+  document.addEventListener('pointerlockchange', () => console.log('PAGE POINTERLOCK ' + (document.pointerLockElement ? 1 : 0)));
+  // Ask that the cached game files not be evicted under storage pressure (warm visits re-downloaded without it).
+  // <meta name="ue-persist">: load (ask at once, the default), ready (once the game is ready: some browsers show a prompt),
+  // never
+  const persist = () => { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then((p) => console.log('PAGE STORAGE_PERSIST ' + (p ? 1 : 0))).catch(() => {}); };
+  const when = pageMeta('ue-persist', 'load');
+  if (when === 'load') persist();
+  else if (when === 'ready') window.addEventListener('ue-ready', persist, { once: true });
+  // POL-53: the debug overlay, only with ?debug=1
+  if (query.get('debug') === '1') {
+    const d = document.createElement('script');
+    d.src = 'wasm-debug.js';
+    document.head.appendChild(d);
+  }
+  // POL-5: the project's intro shell, loaded after wasm-play.js defined ue.shell
+  const shellUrl = pageMeta('ue-shell');
+  if (shellUrl && !harness) {
+    const s = document.createElement('script');
+    s.src = shellUrl;
+    s.dataset.ueShell = '1';
+    // review P31: the loader waits for the shell's script (it may set window.ueExtraArgs) before it builds the command line
+    window.ueShellReady = new Promise((resolve) => {
+      s.onload = resolve;
+      s.onerror = () => { console.log('PAGE SHELL missing: ' + shellUrl); resolve(); };
+    });
+    document.head.appendChild(s);
+  }
+  // capture phase: runs before wasm-play.js's click listeners read Module.ueWebPage
+  document.addEventListener('click', install, true);
+  canvas.addEventListener('mousedown', () => { install(); if ($('cover').hidden) window.Module && Module.ueWebPage && Module.ueWebPage.lock(); });
+})();
+</script>
+</body></html>

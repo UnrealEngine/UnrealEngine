@@ -1,0 +1,443 @@
+// The cover: progress, the start-up steps, errors, the log download. A classic script: its top-level names are shared with the
+// page's other scripts, which index.html loads in order (wasm-harness, wasm-compat, wasm-play, wasm-loader).
+// The game starts by itself and the cover lifts when the engine says the game is ready. The loader reports each step (ueSteps),
+// the bar never moves back, and the last step (the engine loading the startup level) eases towards the end until the ready
+// signal. Sound waits for the first click or key; the key hint (ue-hint) stays at the top left while playing.
+//
+// The ready signal (PLAN.md 2.10; UE59 WEB-9): the engine's page bridge (WasmPage module) dispatches 'ue-ready' and prints
+// 'UE_RUN READY'. Older names count too, for one release: the events 'ue-site-ready' and 'ue-interactive', and the log lines
+// 'LOADING_READY' and 'FNAD_INTERACTIVE' (wasm-loader.js print). A build whose log reaches the page lifts the cover on the line
+// (an event sent from the game thread can run ahead of the frame that shows the level); one that prints nothing lifts it on the
+// event.
+
+const harness = query.get('harness') === '1';
+const cover = $('cover');
+const hint = $('hint');
+const startOnClick = pageMeta('ue-start', 'auto') === 'click' && !harness;
+if (harness) cover.hidden = true;
+let failed = false;
+// UE59 POL-6: the cover's state, forward only, on every load path (cached, uncached, reload, hard reload):
+//   loading (page, browser check, download) -> engine (script and runtime) -> level (the startup level, warm-up)
+//   -> ready (the engine's ready signal) -> [click (ue-start=click)] -> lifted;   failed and ended (POL-8) from any state.
+// Each change is a 'PAGE COVER <state> <ms>' line and body[data-cover], so harnesses and tests read one sequence
+const coverStates = ['loading', 'engine', 'level', 'ready', 'click', 'lifted'];
+let coverState = 'loading';
+function coverTo(state) {
+  if (coverState === 'failed' || coverState === 'ended') return;
+  const terminal = state === 'failed' || state === 'ended';
+  if (!terminal && coverStates.indexOf(state) <= coverStates.indexOf(coverState)) return;   // never back
+  coverState = state;
+  document.body.dataset.cover = state;
+  console.log('PAGE COVER ' + state + ' ' + Math.round(performance.now()));
+}
+let shown = 0;
+let lifted = false;
+let ready = false;
+function progress(text, fraction) {
+  if (lifted || ready) return;   // the game is ready; later reports (a late file) leave the cover's last line alone
+  $('progress-text').textContent = T(text);
+  if (fraction === undefined) return;
+  shown = Math.max(shown, Math.min(1, fraction));
+  $('bar').style.width = (shown * 100).toFixed(1) + '%';
+  const pb = $('progressbar'); if (pb && pb.setAttribute) pb.setAttribute('aria-valuenow', String(Math.round(shown * 100)));
+}
+function fail(message) {
+  if (failed) return;
+  const kind = classifyLine(String(message));
+  if (kind) { failKind(kind, String(message)); return; }
+  console.log('UE_RUN ERROR ' + JSON.stringify({ kind: 'page', message: String(message) }));
+  window.dispatchEvent(new CustomEvent('ue-error', { detail: { kind: 'page', message: String(message) } }));
+  failQuiet(message);
+  // review P27: wasm traps, Emscripten aborts and script errors are the commonest crash: they reach the report too
+  crashReport(/\b(Aborted|abort|RuntimeError|unreachable|trap)\b/i.test(String(message)) ? 'abort' : 'page', String(message));
+}
+function failQuiet(message) {
+  if (failed) return;
+  failed = true;
+  coverTo('failed');
+  cover.hidden = false;
+  cover.classList.remove('lifting', 'click');
+  hint.hidden = true;
+  $('error').style.display = 'block';
+  $('error-text').textContent = message;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+// UE59 POL-3: what a player reads when the game stops, by kind. The engine raises 'ue-error' {kind, message}; the loader also
+// recognises the engine's own lines (wasm-loader.js print/printErr) and Emscripten's abort text
+const errorCards = {
+  'device-lost': 'The graphics device stopped (the GPU driver reset or the browser took the GPU back). Reload the page to play on.',
+  'out-of-memory': 'The game ran out of memory in this tab. Close other tabs or programs and reload; a computer with more memory helps.',
+  'abort': 'The game stopped with an error.',
+};
+function failKind(kind, detail) {
+  const text = T(errorCards[kind] || errorCards.abort);
+  console.log('UE_RUN ERROR ' + JSON.stringify({ kind, message: String(detail || '') }));
+  failQuiet(text + (detail ? '\n\n' + detail : ''));
+  crashReport(kind, String(detail || ''));
+}
+
+// UE59 POL-40: an error report to the project's endpoint (<meta name="ue-crash-url">, setting CrashReportUrl), off by default.
+// ue-crash-consent: "ask" (the default: the error card offers "Send a report"; nothing leaves before the click) or "always".
+// The report: kind, message, the last engine lines, browser and GPU, the page path without its query, the build's files'
+// sha1s; no cookies, no storage contents, no query string. One report per page load
+// Review P26: a report carries no command line and no query string. The engine's 'LogInit: Command Line:' (and any line that
+// echoes the arguments) holds ?args= and the tokens a portal adds, so it is dropped; in other lines URL queries, key=value
+// secrets and long token-like runs are masked
+const engineLines = [];
+function redactLine(t) {
+  const s = String(t);
+  if (/Command ?Line\s*:|UE_RUN CONFIG|staged_cmdline/i.test(s)) return '[command line removed]';
+  return s
+    .replace(/\?[^\s"'<>]*=[^\s"'<>]*/g, '?[query removed]')
+    .replace(/(-?\b(?:auth\w*|token|password|passwd|secret|key|code|ticket|session\w*|epicapp\w*|exchangecode)\s*[=:]\s*)("[^"]*"|\S+)/gi, '$1[removed]')
+    .replace(/[A-Za-z0-9+/_\-]{32,}={0,2}/g, '[token removed]');
+}
+function rememberLine(t) { engineLines.push(redactLine(t).slice(0, 300)); if (engineLines.length > 60) engineLines.shift(); }
+let crashSent = false;
+function crashReport(kind, message) {
+  const url = pageMeta('ue-crash-url');
+  if (!url || !/^https:\/\//.test(url) || crashSent) return;
+  const send = async () => {
+    if (crashSent) return;
+    crashSent = true;
+    let compat = null;
+    try { compat = window.ueCompat ? { browser: window.ueCompat.browser(), adapter: (await window.ueCompat.probe()).adapter } : null; } catch (e) { compat = null; }
+    const report = { version: 1, project: pageMeta('ue-project'), title: document.title, kind, message: redactLine(message).slice(0, 4000),
+      page: location.pathname, time: new Date().toISOString(), uptime_ms: Math.round(performance.now()), lines: engineLines.slice(),
+      browser: compat && compat.browser, adapter: compat && compat.adapter, files: (window.ueStageFiles || []).slice(0, 20) };
+    try {
+      await fetch(url, { method: 'POST', mode: 'cors', keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report) });
+      console.log('PAGE CRASH_REPORT sent');
+      const b = $('report'); if (b) { b.disabled = true; b.textContent = 'Report sent'; }
+    } catch (e) { console.log('PAGE CRASH_REPORT failed: ' + e); }
+  };
+  if (pageMeta('ue-crash-consent', 'ask') === 'always') { send(); return; }
+  const b = $('report');
+  if (b) { b.hidden = false; b.onclick = send; }
+}
+// UE59 POL-8: the end card. The engine says it is ending ('ue-exit' {code}, WasmPage at engine exit: QuitGame, the console's
+// exit, -UERunExitAfterReady); the page shows the card over the last frame: "Play again" reloads, and a project link
+// (<meta name="ue-end-link" content="https://..."> with ue-end-link-text) is offered as a plain link the player clicks (a page
+// cannot open a tab without a click). Code 0 is a normal end; any other code is an error card
+function gameEnded(code, doneLogged) {
+  if (failed || coverState === 'ended') return;
+  if (code) { failKind('abort', 'The game ended with code ' + code + '.'); return; }
+  coverTo('ended');
+  if (!doneLogged) console.log('UE_RUN DONE 0');   // the engine printed it already under -UERunExitAfterReady
+  if (harness) return;
+  if (document.pointerLockElement) document.exitPointerLock();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  hint.hidden = true;
+  const card = $('ended');
+  const link = pageMeta('ue-end-link');
+  const a = $('ended-link');
+  if (link && /^https:\/\//.test(link)) { a.href = link; a.textContent = pageMeta('ue-end-link-text') || link; a.hidden = false; }
+  card.hidden = false;
+  cover.hidden = false;
+  cover.classList.remove('lifting', 'click');
+  $('art').hidden = true;
+  $('steps').hidden = true;
+}
+window.addEventListener('ue-exit', (event) => gameEnded(Number((event.detail || {}).code) || 0, !!(event.detail || {}).done));
+
+// Review W97: the engine opened a link (FPlatformProcess::LaunchURL) and the browser blocked the new tab: the page offers the
+// link for the player to click (a click is a gesture, so that tab opens). Only http(s) links
+window.addEventListener('ue-open-url', (event) => {
+  const d = event.detail || {};
+  const url = String(d.url || '');
+  if (!d.blocked || !/^https?:\/\//i.test(url)) return;
+  let bar = $('openurl');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'openurl';
+    bar.className = 'openurl';
+    if (bar.setAttribute) bar.setAttribute('role', 'status');
+    document.body.appendChild(bar);
+  }
+  bar.textContent = '';
+  const a = document.createElement('a');
+  a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = T('Open the link') + ': ' + url;
+  a.addEventListener('click', () => { bar.hidden = true; });
+  bar.appendChild(a);
+  bar.hidden = false;
+  console.log('PAGE OPEN_URL offered');
+});
+
+// The engine's events ('page' is the page's own, sent by fail())
+window.addEventListener('ue-error', (event) => {
+  const d = event.detail || {};
+  if (d.kind && d.kind !== 'page') failKind(d.kind, d.message);
+});
+// Lines that name a failure the player should hear about
+function classifyLine(t) {
+  if (/WEBGPU ERROR device lost|WebGPU device lost/.test(t)) return 'device-lost';
+  if (/Ran out of memory|Out of memory|Cannot enlarge memory|OOM\b/.test(t)) return 'out-of-memory';
+  return null;
+}
+
+// A line under the bar that stays while loading (browser advice, a compat warning)
+function notice(text) {
+  const n = $('notice');
+  n.textContent = n.hidden ? text : n.textContent + ' ' + text;
+  n.hidden = false;
+}
+
+// The start-up steps, in order; the loader sets each one's state ('active', 'done', 'warn') and a detail line
+const ueSteps = (() => {
+  const order = [
+    ['browser', 'Checking the browser'],
+    ['gpu', 'Finding the graphics card'],
+    ['settings', 'Picking the settings'],
+    ['download', 'Downloading the game'],
+    ['engine', 'Starting the engine'],
+    ['site', 'Loading the level'],
+  ];
+  const list = $('steps');
+  const rows = new Map();
+  const started = new Map();
+  for (const [id, label] of order) {
+    const li = document.createElement('li');
+    li.className = 'pending';
+    li.innerHTML = '<span><span class="label"></span> <span class="detail"></span></span>';
+    li.querySelector('.label').textContent = T(label);
+    list.appendChild(li);
+    rows.set(id, li);
+  }
+  function set(id, state, detail) {
+    const li = rows.get(id);
+    if (!li) return;
+    if (state === 'active' && !started.has(id)) started.set(id, performance.now());
+    li.className = state;
+    if (detail !== undefined) li.querySelector('.detail').textContent = detail ? '(' + detail + ')' : '';
+    if (state !== 'active') console.log('LOADSTEP ' + id + ' ' + state + ' ' + Math.round(performance.now()) + (detail ? ' ' + detail : ''));
+  }
+  // Seconds since the step went active, for its detail line ("0.3 s")
+  const took = (id) => started.has(id) ? ((performance.now() - started.get(id)) / 1000).toFixed(1) + ' s' : '';
+  // A step still active when the game is ready (no byte count reached its total) ends as done
+  const finish = (id) => { const li = rows.get(id); if (li && li.className === 'active') set(id, 'done'); };
+  return { set, took, finish };
+})();
+
+// The last stretch: the engine is up and loads the startup level (pipelines, textures). The page counts what the engine
+// reports ('ue-progress' {fraction}, 'ue-warmup' {pso, textures}); without reports the bar eases from where it is towards 99 %
+// (time constant tau s) until the ready signal
+let siteTimer = null;
+let warm = null;
+window.addEventListener('ue-warmup', (event) => {
+  const d = event.detail || {};
+  if (!warm) warm = { most: 0, pso: 0, textures: 0 };
+  warm.most = Math.max(warm.most, d.pso || 0);
+  warm.pso = d.pso || 0;
+  warm.textures = d.textures || 0;
+});
+let levelFraction = null;
+window.addEventListener('ue-progress', (event) => {
+  const d = event.detail || {};
+  if (typeof d.fraction === 'number') levelFraction = Math.max(levelFraction || 0, Math.min(1, d.fraction));
+});
+function siteStarted(tau) {
+  coverTo('level');
+  const from = shown, t0 = performance.now();
+  ueSteps.set('site', 'active');
+  siteTimer = setInterval(() => {
+    const t = (performance.now() - t0) / 1000;
+    const eased = from + (0.99 - from) * (1 - Math.exp(-t / tau));
+    if (warm && warm.most > 0 && warm.pso > 0) {
+      const compiled = warm.most - warm.pso;
+      progress(`Preparing shaders ${compiled} / ${warm.most}`, Math.max(eased * 0.5, from + (0.99 - from) * compiled / warm.most));
+      ueSteps.set('site', 'active', `${compiled} / ${warm.most}`);
+    } else if (warm && warm.textures > 0) {
+      progress(`Loading textures (${warm.textures} left)`, eased);
+      ueSteps.set('site', 'active', `${warm.textures} textures left`);
+    } else if (levelFraction !== null) {
+      progress(`Loading the level... ${Math.round(levelFraction * 100)} %`, Math.max(eased * 0.5, from + (0.99 - from) * levelFraction));
+    } else {
+      progress('Loading the level... ' + t.toFixed(0) + ' s', eased);
+    }
+  }, 250);
+  // A build that never sends the ready signal still gets the page back after two minutes
+  setTimeout(gameReady, 120000);
+}
+// The game is ready: the last line, then the cover lifts (at once, or on the player's click with ue-start=click)
+function gameReady() {
+  if (ready || failed) return;
+  ready = true;
+  coverTo('ready');
+  if (siteTimer) clearInterval(siteTimer);
+  ueSteps.set('site', 'done', ueSteps.took('site'));
+  ueSteps.finish('download');
+  $('progress-text').textContent = T(startOnClick ? 'Ready: click to play' : 'Ready');
+  if (cover.setAttribute) cover.setAttribute('aria-busy', 'false');
+  shown = 1;
+  $('bar').style.width = '100%';
+  document.body.dataset.ready = '1';
+  if (harness) { lifted = true; return; }
+  if (startOnClick) {
+    coverTo('click');
+    cover.classList.add('click');
+    const start = () => {
+      resumeAudio();
+      if (window.Module && Module.ueWebPage) Module.ueWebPage.lock();
+      liftCover();
+    };
+    cover.addEventListener('click', start, { once: true });
+    // UE59 POL-46: the keyboard starts it too (the cover takes the focus; Enter or Space)
+    if (cover.setAttribute) cover.setAttribute('tabindex', '0');
+    if (cover.focus) cover.focus();
+    cover.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); start(); } });
+    return;
+  }
+  liftCover();
+}
+// UE59 POL-5: the intro-shell slot. A project script (index.html <meta name="ue-shell" content="shell.js">, staged through the
+// project's Build/Wasm/Template) plays something of its own while the engine boots and hands over when the game is ready:
+//   ue.shell.register({ show(container) { ... }, handoff() { return a Promise }, hideLoader: true });
+// show() gets the cover's #shell element (the default art is hidden); hideLoader hides the steps and the bar; at ready the
+// page calls handoff() and lifts the cover when it resolves (at most 3 s later). Arguments for the engine go in
+// window.ueExtraArgs before the game starts. The shell's events are PAGE SHELL lines
+const ueShell = (() => {
+  let shell = null;
+  let handedOff = false;
+  return {
+    register(s) {
+      if (shell || lifted || failed || !s) return false;
+      shell = s;
+      console.log('PAGE SHELL registered ' + Math.round(performance.now()));
+      try {
+        // review P30: only the default art (background, title) goes; #art also holds the bar and the notices, which stay
+        // unless the shell asks (hideLoader)
+        $('art').classList.add('shell');
+        if (s.hideLoader) { $('steps').hidden = true; $('loader').hidden = true; }
+        if (s.show) s.show($('shell'));
+      } catch (e) { console.log('PAGE SHELL show failed: ' + e); }
+      return true;
+    },
+    get active() { return !!shell; },
+    get handedOff() { return handedOff; },
+    async handoff() {
+      if (!shell || handedOff) return;
+      handedOff = true;
+      const t0 = performance.now();
+      try {
+        if (shell.handoff) await Promise.race([Promise.resolve(shell.handoff()), new Promise((r) => setTimeout(r, 3000))]);
+      } catch (e) { console.log('PAGE SHELL handoff failed: ' + e); }
+      console.log('PAGE SHELL handoff ' + Math.round(performance.now() - t0) + ' ms');
+    },
+  };
+})();
+window.ue = window.ue || {};
+window.ue.shell = ueShell;
+
+// web-lanes 2664cd134 (QA-0061: the cover lifted onto an empty canvas for 0.3-0.7 s; frame 1 presents before anything drew): the
+// WebGPU RHI fires ue-first-canvas-frame on the first frame it copies to the canvas, and the cover waits for it, at most 3 s past
+// the ready signal, so a build without the event still lifts
+let canvasFrame = false, liftWaiting = false;
+window.addEventListener('ue-first-canvas-frame', () => {
+  canvasFrame = true;
+  console.log('LOADTIME first_canvas_frame ' + Math.round(performance.now()));
+  if (liftWaiting) liftCover(true);
+});
+function liftCover(force) {
+  if (lifted || failed) return;
+  if (!canvasFrame && force !== true) {
+    if (!liftWaiting) { liftWaiting = true; setTimeout(() => liftCover(true), 3000); }
+    return;
+  }
+  if (ueShell.active && !ueShell.handedOff) { ueShell.handoff().then(() => liftCover(true)); return; }
+  lifted = true;
+  coverTo('lifted');
+  cover.classList.remove('click');
+  cover.classList.add('lifting');
+  setTimeout(() => { if (!failed) cover.hidden = true; }, 600);
+  if (hintKeys.length) {
+    hint.hidden = false;
+    hint.classList.add('fresh');   // a few pulses so the player sees the keys
+  }
+  $('canvas').focus();
+}
+// Old name of gameReady() (scripts written for the previous page call it)
+const coverReady = gameReady;
+let logPrinting = false;   // wasm-loader.js sets it at the first printed line
+const readyEvent = () => {
+  if (!logPrinting) gameReady();
+  else setTimeout(gameReady, 65000);   // the ready line should follow; the longest a cover waited for it was 60 s (Firefox)
+};
+for (const name of ['ue-ready', 'ue-site-ready', 'ue-interactive']) window.addEventListener(name, readyEvent);
+
+// Sound: an AudioContext made before a gesture starts suspended (the autoplay rules). The first click, key or touch anywhere
+// resumes it; the hint says so while it waits. A return visit that the browser trusts plays at once
+function audioContext() { return window.Module && Module.ueAudioContext; }
+function resumeAudio() {
+  const context = audioContext();
+  if (context && context.state !== 'running') context.resume().catch(() => {});
+}
+for (const type of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(type, resumeAudio, { capture: true });
+
+// The key hint from <meta name="ue-hint" content="Esc=Menu;Tab=Controls"> (none by default). A game that installs
+// Module.ueWebPage and sets wanted=false (its menu is open) shows only the first key's entry ("Back to the game" for Esc)
+const hintKeys = pageMeta('ue-hint').split(';').map((s) => s.trim()).filter(Boolean)
+  .map((s) => { const i = s.indexOf('='); return i > 0 ? [s.slice(0, i).trim(), s.slice(i + 1).trim()] : [s, '']; });
+(() => {
+  const keys = $('hint-keys');
+  for (const [key, label] of hintKeys) {
+    const span = document.createElement('span');
+    span.className = 'key';
+    const kbd = document.createElement('kbd');
+    kbd.textContent = key;
+    span.appendChild(kbd);
+    span.appendChild(document.createTextNode(label));
+    keys.appendChild(span);
+  }
+})();
+setInterval(() => {
+  if (hint.hidden) return;
+  const page = window.Module && Module.ueWebPage;
+  const inMenu = !!(page && !page.wanted);
+  const spans = $('hint-keys').children;
+  for (let i = 0; i < spans.length; i++) {
+    spans[i].hidden = inMenu && i > 0;
+    if (i === 0 && spans[i].lastChild) spans[i].lastChild.textContent = inMenu ? 'Back to the game' : hintKeys[0][1];
+  }
+  const context = audioContext();
+  $('hint-sound').hidden = !(context && context.state === 'suspended');
+}, 150);   // 150 ms: at 500 ms the text lagged the game's menu by 0.4-0.9 s
+
+// Tab reaches the game: without a fullscreen keyboard lock the browser's default for Tab moves the focus off the canvas. While
+// the game plays, the page cancels that default; the key still reaches the game's listeners. ?tab=browser leaves Tab alone
+window.addEventListener('keydown', (event) => {
+  if (query.get('tab') === 'browser') return;
+  if (lifted && !failed && event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) event.preventDefault();
+}, { capture: true });
+
+// The gesture a player's first click gives, for scripted checks (Runtime.evaluate with userGesture)
+window.uePage = {
+  gesture() {
+    resumeAudio();
+    $('canvas').focus();
+    if (window.Module && Module.ueWebPage) Module.ueWebPage.lock();
+    return true;
+  },
+};
+
+$('reload').addEventListener('click', () => location.reload());
+$('again').addEventListener('click', () => location.reload());
+$('log').addEventListener('click', async () => {
+  // UE's log lives in OPFS (Saved/Logs/<Project>.log, lowercased by the icase backend)
+  const name = (pageMeta('ue-project') || 'game').toLowerCase() + '.log';
+  let text = 'no log';
+  try {
+    const root = await navigator.storage.getDirectory();
+    const logs = await (await root.getDirectoryHandle('logs')).getFileHandle(name);
+    text = await (await logs.getFile()).text();
+  } catch (e) {
+    text = 'The log could not be read: ' + e + '\n\n' + $('error-text').textContent;
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  link.download = name;
+  link.click();
+});
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock();
+});

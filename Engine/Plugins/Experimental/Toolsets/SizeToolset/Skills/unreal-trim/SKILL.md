@@ -104,7 +104,7 @@ engine you are working on before relying on one, and use the fallback each step 
 ## 5. The first pass: free levers that usually pay (in this order)
 
 Each line names the sub-skill section with the how, the check and the trap. Measure after each. The numbers in brackets are
-one measured run of each lever on the stock Blank C++ template (TP_Blank, HTML5 Shipping, Brotli quality 11 / 24-bit window,
+one measured run of each lever on the stock Blank C++ template (TP_Blank, Wasm Shipping, Brotli quality 11 / 24-bit window,
 MB = 10^6 bytes; baseline 63.72 MB wire, 274.15 MB install, final 42.72 / 163.82, every kept row booted with an unchanged
 frame): they show the order of size, not what your project will get. The Third Person C++ template, trimmed the same way
 with its own plugin list and closure, went from 63.40 to 44.01 MB wire (plugins 8.79, switches 0.25, packaging 4.18, cook
@@ -131,7 +131,7 @@ scope 4.55, tier textures 1.62).
    run. One folder, `/Paper2D/PlaceholderTextures/`, failed the cook with "Content is missing from cook" because kept content
    references it: run the cook after each never-cook list, and never never-cook a plugin root.)
    **Engine textures a tier never reads** (web, mobile tier only): DefaultBloomKernel, the calibration textures and
-   materials, the Substrate glint arrays, excluded in the HTML5 Shipping pak rules (the engine's own ExcludeContentForMobile
+   materials, the Substrate glint arrays, excluded in the Wasm Shipping pak rules (the engine's own ExcludeContentForMobile
    list plus the glints). (Blank: -1.65 MB wire.) **Only with the desktop tier off** (`bTargetDesktopTier` false): the
    SM5 web tier can read convolution bloom and glints. Editor startup packages (billboard sprites, flatten virtual
    textures) saved 4.1 MB of install but 0.01 MB of wire: not worth a rule for the web, and a Shipping game that spawns

@@ -1,0 +1,1622 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// web-lanes-0: bind groups and resource tables (lane A2): the stage's bindings resolved into a layout signature, a layout
+// and entries; storage-format shader variants. Split out of WebGPUCommands.cpp unchanged.
+
+#include "WebGPUBindGroups.h"
+#include "WebGPUStats.h"
+#include "WebGPUDebugDump.h"
+#include "RHIStaticStates.h"
+#include "Misc/Crc.h"
+#include "Hash/CityHash.h"
+#include "Misc/CommandLine.h"
+
+using namespace UE::WebGPU;
+
+namespace
+{
+	/** The texture and view a texture or SRV binding resolves to */
+	bool ResolveTextureBinding(FRHIResource* Resource, const FWebGPUShaderBinding& Binding, WGPUTextureView& OutView, EWebGPUSampleType& OutType, WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize)
+	{
+		OutView = nullptr;
+		OutBuffer = nullptr;
+		if (!Resource)
+		{
+			return false;
+		}
+		if (Resource->GetType() == RRT_ShaderResourceView)
+		{
+			FRHIShaderResourceView* SRV = static_cast<FRHIShaderResourceView*>(Resource);
+			const FRHIViewDesc& Desc = SRV->GetDesc();
+			if (Desc.IsBuffer())
+			{
+				FWebGPUBuffer* Buffer = static_cast<FWebGPUBuffer*>(SRV->GetBuffer());
+				const FRHIViewDesc::FBufferSRV::FViewInfo Info = Desc.Buffer.SRV.GetViewInfo(Buffer);
+				// Typed views read as structured buffers of their shader type (ShaderFormatWGSL): exact only for 32-bit components.
+				// ue59 web-6: a narrower format binds the buffer's expanded twin (WebGPUTypedBuffers.cpp)
+				if (Info.BufferType == FRHIViewDesc::EBufferType::Typed && Info.Format != PF_Unknown
+					&& GPixelFormats[Info.Format].BlockBytes != 4 * GPixelFormats[Info.Format].NumComponents
+					&& WebGPUExpandedTypedView(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes, OutBuffer, OutOffset, OutSize))
+				{
+					return true;
+				}
+				if (Info.BufferType == FRHIViewDesc::EBufferType::Typed && Info.Format != PF_Unknown
+					&& GPixelFormats[Info.Format].BlockBytes != 4 * GPixelFormats[Info.Format].NumComponents)
+				{
+					static TSet<FName> Warned;   // w167: by buffer, with its name (which buffer the shader misreads)
+					if (!Warned.Contains(Buffer->GetName()))
+					{
+						Warned.Add(Buffer->GetName());
+						UE_LOGF(LogWebGPU, Warning, "Typed buffer view of format %ls (buffer %ls, %u bytes) is read as 32-bit components (WebGPU has no typed buffers)",
+							GPixelFormats[Info.Format].Name, *Buffer->GetName().ToString(), uint32(Buffer->GetSize()));
+					}
+				}
+				OutBuffer = Buffer->Buffer;
+				OutOffset = Info.OffsetInBytes;
+				// Storage bindings cover whole 4-byte words (a 16-bit typed view of one element is 2 bytes); buffers are allocated
+				// in words, so the rounded range stays inside. ue59 web-4: and cover one 16-byte element at least: a typed view is a
+				// runtime array of vec4 in WGSL, whose minimum binding size is 16; FNullVertexBuffer's R8G8B8A8 view of a float3 was
+				// 12 bytes and failed validation ("bound with size 12 ... is too small", the DebugViewModes tests)
+				OutSize = FMath::Min<uint64>(FMath::Max<uint64>(Align(uint64(Info.SizeInBytes), 4), 16), Buffer->AllocatedSize > OutOffset ? Buffer->AllocatedSize - OutOffset : 0);
+				return true;
+			}
+			FWebGPUTexture* Texture = static_cast<FWebGPUTexture*>(SRV->GetTexture()->GetTextureBaseRHI());
+			const FRHIViewDesc::FTextureSRV::FViewInfo Info = Desc.Texture.SRV.GetViewInfo(Texture);
+			const bool bDepth = WebGPUGetFormat(Texture->GetDesc().Format).bDepth;
+			// w177 + the large-game web port E2 (f72cf30): a stencil-plane view of a depth-stencil texture (SceneStencil, CustomDepth's stencil,
+			// PF_X24_G8, the mobile stencil reads) reads the stencil aspect as uint; its depth aspect would not match the shader's
+			// texture_2d<u32> ("supported sample types ... (Uint)")
+			const bool bStencil = WebGPUGetFormat(Texture->GetDesc().Format).bStencil && Info.Plane == ERHITexturePlane::Stencil;
+			OutView = Texture->GetView(Info.MipRange.First, Info.MipRange.Num, Info.ArrayRange.First * (Texture->GetDesc().IsTextureCube() ? 6 : 1),
+				Info.ArrayRange.Num * (Texture->GetDesc().IsTextureCube() ? 6 : 1), ViewDimension(Binding.Dimension),
+				bStencil ? WGPUTextureAspect_StencilOnly : (bDepth ? WGPUTextureAspect_DepthOnly : WGPUTextureAspect_All));
+			OutType = bStencil ? EWebGPUSampleType::Uint : Texture->SampleType;
+			return true;
+		}
+		if (FWebGPUTexture* Texture = AsTexture(Resource))
+		{
+			if (!Texture->bIsBackBuffer)
+			{
+				Texture->GetTexture(); // creates the object when the use reaches the executor before the queued create
+			}
+			if (!Texture->Texture && !Texture->bIsBackBuffer)
+			{
+				// w161: a texture with no GPU object (seen after sg.ShadowQuality changed mid-run): the stand-in binds instead of
+				// the access violation in Dawn, and the name says which one
+				static TSet<FName> Warned;
+				if (!Warned.Contains(Texture->GetName()))
+				{
+					Warned.Add(Texture->GetName());
+					UE_LOGF(LogWebGPU, Error, "Texture %p %ls (type %d, %ls %dx%d, %d mips) is bound with no GPU texture", Texture, *Texture->GetName().ToString(),
+						int32(Resource->GetType()), GPixelFormats[Texture->GetDesc().Format].Name, Texture->GetDesc().Extent.X, Texture->GetDesc().Extent.Y,
+						int32(Texture->GetDesc().NumMips));
+				}
+				return false;
+			}
+			const bool bDepth = WebGPUGetFormat(Texture->GetDesc().Format).bDepth;
+			OutView = Texture->GetView(0, Texture->GetDesc().NumMips, 0, 0xFFFF, ViewDimension(Binding.Dimension), bDepth ? WGPUTextureAspect_DepthOnly : WGPUTextureAspect_All);
+			OutType = Texture->SampleType;
+			return true;
+		}
+		return false;
+	}
+
+	/** A 1x1 black texture view of the given shape, for a binding the engine left unbound (WebGPU rejects missing entries) */
+	WGPUTextureView DummyView(EWebGPUTextureDim Dim, EWebGPUSampleType Type, bool bMultisampled)
+	{
+		FExecState& S = Exec();
+		const uint32 Key = uint32(Dim) | (uint32(Type) << 8) | (uint32(bMultisampled) << 16);
+		if (WGPUTextureView* Found = S.DummyViews.Find(Key))
+		{
+			return *Found;
+		}
+		WGPUTextureFormat Format = WGPUTextureFormat_RGBA8Unorm;
+		uint32 Bytes = 4;
+		switch (Type)
+		{
+		case EWebGPUSampleType::Depth: Format = WGPUTextureFormat_Depth32Float; break;
+		case EWebGPUSampleType::Sint: Format = WGPUTextureFormat_R32Sint; break;
+		case EWebGPUSampleType::Uint: Format = WGPUTextureFormat_R32Uint; break;
+		case EWebGPUSampleType::UnfilterableFloat: Format = WGPUTextureFormat_R32Float; break;
+		default: break;
+		}
+		const bool bCube = Dim == EWebGPUTextureDim::Cube || Dim == EWebGPUTextureDim::CubeArray;
+		WGPUTextureDescriptor Desc = WGPU_TEXTURE_DESCRIPTOR_INIT;
+		Desc.dimension = Dim == EWebGPUTextureDim::D3 ? WGPUTextureDimension_3D : (Dim == EWebGPUTextureDim::D1 ? WGPUTextureDimension_1D : WGPUTextureDimension_2D);
+		Desc.size = { 1, 1, bCube ? 6u : 1u };
+		Desc.format = Format;
+		Desc.mipLevelCount = 1;
+		Desc.sampleCount = bMultisampled ? 4 : 1;
+		Desc.usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst | (bMultisampled || Type == EWebGPUSampleType::Depth ? WGPUTextureUsage_RenderAttachment : 0);
+		WGPUTexture Texture = wgpuDeviceCreateTexture(GWebGPU.Device, &Desc);
+		if (!bMultisampled && Type != EWebGPUSampleType::Depth)
+		{
+			static const uint8 Zero[256 * 6] = {};
+			WGPUTexelCopyTextureInfo Destination = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+			Destination.texture = Texture;
+			WGPUTexelCopyBufferLayout Layout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+			Layout.bytesPerRow = 256;
+			Layout.rowsPerImage = 1;
+			WGPUExtent3D Extent = { 1, 1, bCube ? 6u : 1u };
+			wgpuQueueWriteTexture(GWebGPU.Queue, &Destination, Zero, Bytes + 256 * ((bCube ? 6 : 1) - 1), &Layout, &Extent);
+		}
+		WGPUTextureViewDescriptor ViewDesc = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
+		ViewDesc.dimension = ViewDimension(Dim);
+		ViewDesc.arrayLayerCount = bCube ? 6 : 1;
+		ViewDesc.mipLevelCount = 1;
+		WGPUTextureView View = wgpuTextureCreateView(Texture, &ViewDesc);
+		S.DummyViews.Add(Key, View);
+		return View;
+	}
+
+	WGPUTextureSampleType LayoutSampleType(EWebGPUSampleType Declared, EWebGPUSampleType Actual)
+	{
+		if (Declared == EWebGPUSampleType::Depth) { return WGPUTextureSampleType_Depth; }
+		if (Declared == EWebGPUSampleType::Sint) { return WGPUTextureSampleType_Sint; }
+		if (Declared == EWebGPUSampleType::Uint) { return WGPUTextureSampleType_Uint; }
+		// A depth or unfilterable texture behind a float declaration: unfilterable-float (A.5)
+		if (Actual == EWebGPUSampleType::Depth || Actual == EWebGPUSampleType::UnfilterableFloat || Declared == EWebGPUSampleType::UnfilterableFloat)
+		{
+			return WGPUTextureSampleType_UnfilterableFloat;
+		}
+		return WGPUTextureSampleType_Float;
+	}
+
+	/** The WGSL texel format name of a storage texture format (WebGPU's storage-capable formats) */
+	const TCHAR* WgslTexelName(WGPUTextureFormat Format)
+	{
+		switch (Format)
+		{
+		case WGPUTextureFormat_RGBA8Unorm: return TEXT("rgba8unorm");
+		case WGPUTextureFormat_RGBA8Snorm: return TEXT("rgba8snorm");
+		case WGPUTextureFormat_RGBA8Uint: return TEXT("rgba8uint");
+		case WGPUTextureFormat_RGBA8Sint: return TEXT("rgba8sint");
+		case WGPUTextureFormat_BGRA8Unorm: return TEXT("bgra8unorm");
+		case WGPUTextureFormat_RGBA16Uint: return TEXT("rgba16uint");
+		case WGPUTextureFormat_RGBA16Sint: return TEXT("rgba16sint");
+		case WGPUTextureFormat_RGBA16Float: return TEXT("rgba16float");
+		case WGPUTextureFormat_R32Uint: return TEXT("r32uint");
+		case WGPUTextureFormat_R32Sint: return TEXT("r32sint");
+		case WGPUTextureFormat_R32Float: return TEXT("r32float");
+		case WGPUTextureFormat_RG32Uint: return TEXT("rg32uint");
+		case WGPUTextureFormat_RG32Sint: return TEXT("rg32sint");
+		case WGPUTextureFormat_RG32Float: return TEXT("rg32float");
+		case WGPUTextureFormat_RGBA32Uint: return TEXT("rgba32uint");
+		case WGPUTextureFormat_RGBA32Sint: return TEXT("rgba32sint");
+		case WGPUTextureFormat_RGBA32Float: return TEXT("rgba32float");
+		// texture-formats-tier1 storage formats
+		case WGPUTextureFormat_R8Unorm: return TEXT("r8unorm");
+		case WGPUTextureFormat_R8Snorm: return TEXT("r8snorm");
+		case WGPUTextureFormat_R8Uint: return TEXT("r8uint");
+		case WGPUTextureFormat_R8Sint: return TEXT("r8sint");
+		case WGPUTextureFormat_RG8Unorm: return TEXT("rg8unorm");
+		case WGPUTextureFormat_RG8Snorm: return TEXT("rg8snorm");
+		case WGPUTextureFormat_RG8Uint: return TEXT("rg8uint");
+		case WGPUTextureFormat_RG8Sint: return TEXT("rg8sint");
+		case WGPUTextureFormat_R16Uint: return TEXT("r16uint");
+		case WGPUTextureFormat_R16Sint: return TEXT("r16sint");
+		case WGPUTextureFormat_R16Float: return TEXT("r16float");
+		case WGPUTextureFormat_RG16Uint: return TEXT("rg16uint");
+		case WGPUTextureFormat_RG16Sint: return TEXT("rg16sint");
+		case WGPUTextureFormat_RG16Float: return TEXT("rg16float");
+		case WGPUTextureFormat_R16Unorm: return TEXT("r16unorm");
+		case WGPUTextureFormat_RG16Unorm: return TEXT("rg16unorm");
+		case WGPUTextureFormat_RGBA16Unorm: return TEXT("rgba16unorm");
+		case WGPUTextureFormat_RGB10A2Uint: return TEXT("rgb10a2uint");
+		case WGPUTextureFormat_RGB10A2Unorm: return TEXT("rgb10a2unorm");
+		case WGPUTextureFormat_RG11B10Ufloat: return TEXT("rg11b10ufloat");
+		default: return nullptr;
+		}
+	}
+
+	/** w167: a zeroed uniform block for bindings the engine left without data (created zeroed, never written) */
+	constexpr uint32 ZeroUniformSize = 65536;
+	WGPUBuffer ZeroUniform()
+	{
+		static WGPUBuffer Buffer = nullptr;
+		if (!Buffer)
+		{
+			WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+			Desc.size = ZeroUniformSize;
+			Desc.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_Storage;
+			Buffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+		}
+		return Buffer;
+	}
+
+	/**
+	 * w167: the upload ring with its writes batched: allocations copy into a CPU shadow of the chunk, and one queue write per
+	 * chunk goes out before the context's submit (the old ring wrote each allocation: one JS call and one IPC message each)
+	 */
+	class FBatchedRing
+	{
+	public:
+		void Allocate(const void* Data, uint32 Size, WGPUBuffer& OutBuffer, uint64& OutOffset)
+		{
+			const uint64 Aligned = Align(uint64(Size), uint64(256));
+			if (Offset + Aligned > ChunkSize)
+			{
+				++ChunkIndex;
+				Offset = 0;
+			}
+			while (ChunkIndex >= Chunks.Num())
+			{
+				WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+				Desc.size = ChunkSize;
+				Desc.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst | WGPUBufferUsage_Storage;
+				FChunk& Chunk = Chunks.AddDefaulted_GetRef();
+				Chunk.Buffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+				Chunk.Shadow.SetNumZeroed(int32(ChunkSize));
+			}
+			FChunk& Chunk = Chunks[ChunkIndex];
+			FMemory::Memcpy(Chunk.Shadow.GetData() + Offset, Data, Size);
+			OutBuffer = Chunk.Buffer;
+			OutOffset = Offset;
+			Offset += Aligned;
+			Chunk.Used = Offset;
+		}
+
+		void FlushAndReset()
+		{
+			for (FChunk& Chunk : Chunks)
+			{
+				if (Chunk.Used)
+				{
+					wgpuQueueWriteBuffer(GWebGPU.Queue, Chunk.Buffer, 0, Chunk.Shadow.GetData(), size_t(Chunk.Used));
+					FSubmitStats::NoteUpload([]() { return FString(TEXT("ring:batched")); }, Chunk.Used);
+					FSubmitStats::Add(EStat::RingWrites);
+					Chunk.Used = 0;
+				}
+			}
+			ChunkIndex = 0;
+			Offset = 0;
+		}
+
+	private:
+		static constexpr uint64 ChunkSize = 4 * 1024 * 1024;
+		struct FChunk { WGPUBuffer Buffer = nullptr; TArray<uint8> Shadow; uint64 Used = 0; };
+		TArray<FChunk> Chunks;
+		int32 ChunkIndex = 0;
+		uint64 Offset = 0;
+	};
+	FBatchedRing GBatchedRing;
+
+	/**
+	 * w167 (-WebGPUSubmit ubring): single-frame and single-draw uniform buffers in one 16 MB ring instead of a buffer each. A
+	 * queue write is ordered after every submit before it, so a slot can be reused once the ring wraps: about 100 KB a frame
+	 * at the site leaves well over a hundred frames between a slot's write and its reuse, against at most a few frames
+	 * between a write and the submit that reads it.
+	 */
+	constexpr uint64 UniformRingSize = 16 * 1024 * 1024;
+	WGPUBuffer GUniformRing = nullptr;
+	uint64 GUniformRingOffset = 0;
+	uint64 GUniformRingSinceSubmit = 0;
+	// w167 (ubbatch): slots written since the last flush, one contiguous run of the ring from GUniformPendingBase
+	TArray<uint8> GUniformPending;
+	uint64 GUniformPendingBase = 0;
+
+	void FlushUniformPending()
+	{
+		if (GUniformPending.Num())
+		{
+			wgpuQueueWriteBuffer(GWebGPU.Queue, GUniformRing, GUniformPendingBase, GUniformPending.GetData(), size_t(GUniformPending.Num()));
+			FSubmitStats::Add(EStat::BufferWrites);
+			FSubmitStats::NoteUpload([]() { return FString(TEXT("ubring:batched")); }, GUniformPending.Num());
+			GUniformPending.Reset();
+		}
+	}   // bytes written since the context's last submit: past the ring's size, a slot was reused unread
+
+	/** w167: bind groups kept across draws and frames, keyed by their layout and entries */
+	struct FCachedGroup
+	{
+		WGPUBindGroup BindGroup = nullptr;
+		TArray<uint64, TInlineAllocator<128>> Words;   // the layout, then six words per entry (binding, buffer, offset, size, sampler, view)
+		uint32 LastUsedFrame = 0;
+	};
+	TMap<uint64, FCachedGroup> GGroupCache;
+	TMap<const void*, TSet<uint64>> GGroupUsers;   // handle -> cache keys of the groups that bind it
+	uint32 GLastEviction = 0;
+
+	/** w167: what the draw being traced binds (-WebGPUTraceDump) */
+	struct FTraceWindow { WGPUBuffer Buffer; FString Name; uint64 Offset; uint32 Size; };
+	TArray<FTraceWindow> GTraceWindows;
+	TArray<FString> GTraceTextures;
+	int32 GTraceDrawIndex = 0;
+	FString GTracePass;
+
+	/** Groups unused for this many render frames are released */
+	constexpr uint32 GroupMaxAgeFrames = 300;
+
+	template <typename TFunc>
+	void ForEachGroupHandle(const TArray<uint64, TInlineAllocator<128>>& Words, TFunc&& Func)
+	{
+		for (int32 Index = 1; Index + 6 <= Words.Num(); Index += 6)
+		{
+			for (int32 Field : { 1, 4, 5 })
+			{
+				if (Words[Index + Field])
+				{
+					Func(reinterpret_cast<const void*>(uintptr_t(Words[Index + Field])));
+				}
+			}
+		}
+	}
+
+	/** Drops a cached group and its key from every handle's set; the group is released after the next submit */
+	void RemoveGroup(uint64 Key)
+	{
+		UE::WebGPU::BumpBindings();
+		FCachedGroup Removed;
+		if (!GGroupCache.RemoveAndCopyValue(Key, Removed))
+		{
+			return;
+		}
+		ForEachGroupHandle(Removed.Words, [Key](const void* Handle)
+		{
+			if (TSet<uint64>* Users = GGroupUsers.Find(Handle))
+			{
+				Users->Remove(Key);
+				if (Users->IsEmpty()) { GGroupUsers.Remove(Handle); }
+			}
+		});
+		Exec().FrameBindGroups.Add(Removed.BindGroup);
+	}
+
+	void EvictOldGroups()
+	{
+		const uint32 Frame = GFrameNumberRenderThread;
+		if (Frame - GLastEviction < 120)
+		{
+			return;
+		}
+		GLastEviction = Frame;
+		TArray<uint64> Old;
+		for (const TPair<uint64, FCachedGroup>& Pair : GGroupCache)
+		{
+			if (Frame - Pair.Value.LastUsedFrame > GroupMaxAgeFrames) { Old.Add(Pair.Key); }
+		}
+		for (uint64 Key : Old) { RemoveGroup(Key); }
+	}
+}
+
+namespace
+{
+	/**
+	 * w167 (srt): the resources a shader takes through its uniform buffers' tables, decoded once per shader from its
+	 * resource table (ApplyResourceTables decoded the token streams and copied every resource into the stage's maps on every
+	 * draw, 14 % of the executor's time). A slot packs kind (4 bits), bind index, buffer index and resource index (16 each).
+	 */
+	enum class ESlotKind : uint64 { Texture = 0, Sampler = 1, UAV = 2 };
+
+	void BuildResourceSlots(FWebGPUShaderData* Shader)
+	{
+		Shader->bResourceSlotsBuilt = true;
+		Shader->ResourceSlots.Reset();
+		const FRHIShader* RHIShader = Shader->RHIShader;
+		if (!RHIShader)
+		{
+			return;
+		}
+		const FShaderResourceTable& SRT = RHIShader->GetShaderResourceTable();
+		uint32 Bits = SRT.ResourceTableBits;
+		while (Bits)
+		{
+			const int32 BufferIndex = FMath::CountTrailingZeros(Bits);
+			Bits &= Bits - 1;
+			auto Add = [&](const TArray<uint32>& Map, ESlotKind Kind)
+			{
+				if (!Map.IsValidIndex(BufferIndex) || Map[BufferIndex] == 0)
+				{
+					return;
+				}
+				for (int32 Offset = Map[BufferIndex]; Map.IsValidIndex(Offset) && int32(FRHIResourceTableEntry::GetUniformBufferIndex(Map[Offset])) == BufferIndex; ++Offset)
+				{
+					Shader->ResourceSlots.Add((uint64(Kind) << 60) | (uint64(FRHIResourceTableEntry::GetBindIndex(Map[Offset]) & 0xFFFF) << 32)
+						| (uint64(BufferIndex & 0xFFFF) << 16) | uint64(FRHIResourceTableEntry::GetResourceIndex(Map[Offset]) & 0xFFFF));
+				}
+			};
+			Add(SRT.TextureMap, ESlotKind::Texture);
+			Add(SRT.ShaderResourceViewMap, ESlotKind::Texture);
+			Add(SRT.SamplerMap, ESlotKind::Sampler);
+			Add(SRT.UnorderedAccessViewMap, ESlotKind::UAV);
+		}
+	}
+
+	/** The uniform buffer at a shader buffer index: its static slot's buffer when set, else the one bound there */
+	FRHIUniformBuffer* StageUniformBuffer(FWebGPUShaderData* Shader, FStageBindings& Bindings, uint16 BufferIndex)
+	{
+		FExecState& S = Exec();
+		if (Shader->RHIShader)
+		{
+			const TArray<FUniformBufferStaticSlot>& Slots = Shader->RHIShader->GetStaticSlots();
+			if (Slots.IsValidIndex(BufferIndex))
+			{
+				const FUniformBufferStaticSlot Slot = Slots[BufferIndex];
+				if (IsUniformBufferStaticSlotValid(Slot) && S.StaticUniformBuffers.IsValidIndex(Slot) && S.StaticUniformBuffers[Slot])
+				{
+					return S.StaticUniformBuffers[Slot].GetReference();
+				}
+			}
+		}
+		const TRefCountPtr<FRHIUniformBuffer>* Found = Bindings.UniformBuffers.Find(BufferIndex);
+		return Found ? Found->GetReference() : nullptr;
+	}
+
+	/** The resource a binding takes from a uniform buffer's table (as ApplyResourceTables put it), else what the stage has bound */
+	template <typename T>
+	T* StageResource(FWebGPUShaderData* Shader, FStageBindings& Bindings, ESlotKind Kind, uint16 BindIndex, TMap<uint16, TRefCountPtr<T>>& Map)
+	{
+		if (SubmitLevers().bDirectTables)
+		{
+			for (const uint64 SlotWord : Shader->ResourceSlots)
+			{
+				if (ESlotKind(SlotWord >> 60) != Kind || uint16(SlotWord >> 32) != BindIndex)
+				{
+					continue;
+				}
+				if (FRHIUniformBuffer* UB = StageUniformBuffer(Shader, Bindings, uint16(SlotWord >> 16)))
+				{
+					const TArray<TRefCountPtr<FRHIResource>>& Table = UB->GetResourceTable();
+					const int32 ResourceIndex = int32(SlotWord & 0xFFFF);
+					if (Table.IsValidIndex(ResourceIndex) && Table[ResourceIndex])
+					{
+						return static_cast<T*>(Table[ResourceIndex].GetReference());
+					}
+				}
+			}
+		}
+		const TRefCountPtr<T>* Found = Map.Find(BindIndex);
+		return Found ? Found->GetReference() : nullptr;
+	}
+}
+
+namespace UE::WebGPU
+{
+	/** w163: each created layout's entries, by signature (LayoutEntriesFor, LayoutFromEntries) */
+	static TMap<uint32, TArray<WGPUBindGroupLayoutEntry>>& LayoutEntriesBySignature()
+	{
+		static TMap<uint32, TArray<WGPUBindGroupLayoutEntry>> Entries;
+		return Entries;
+	}
+
+	/**
+	 * The shader module for the storage texture formats actually bound (A.5): the WGSL names a texel format per storage
+	 * texture, DXC guesses it from the HLSL type (float4 -> rgba32float); a different bound format gets a variant module with
+	 * the declarations rewritten, cached per format set.
+	 */
+	WGPUShaderModule ModuleFor(FWebGPUShaderData* Shader, const FStageGroup& Group)
+	{
+		if (Group.StorageFormats.Num() == 0)
+		{
+			return Shader->ModuleNow();
+		}
+		uint32 Key = 0x57A6E;
+		bool bChanged = false;
+		for (const TPair<uint32, WGPUTextureFormat>& Pair : Group.StorageFormats)
+		{
+			Key = HashCombine(Key, HashCombine(Pair.Key, uint32(Pair.Value)));
+		}
+		if (WGPUShaderModule* Found = Shader->Variants.Find(Key))
+		{
+			return *Found;
+		}
+		// w163: the source is split only for a format set not seen yet (it was split on every dispatch: 125 KB for each of the
+		// proctex bake's GenerateCS)
+		const FString Source(Shader->View.Code);
+		TArray<FString> Lines;
+		Source.ParseIntoArrayLines(Lines, false);
+		for (FString& Line : Lines)
+		{
+			const int32 At = Line.Find(TEXT("texture_storage_"));
+			if (At == INDEX_NONE)
+			{
+				continue;
+			}
+			for (const TPair<uint32, WGPUTextureFormat>& Pair : Group.StorageFormats)
+			{
+				if (!Line.Contains(FString::Printf(TEXT("@binding(%uu)"), Pair.Key)) && !Line.Contains(FString::Printf(TEXT("@binding(%u)"), Pair.Key)))
+				{
+					continue;
+				}
+				const TCHAR* Texel = WgslTexelName(Pair.Value);
+				const int32 Open = Line.Find(TEXT("<"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At);
+				const int32 Comma = Line.Find(TEXT(","), ESearchCase::CaseSensitive, ESearchDir::FromStart, Open);
+				if (Texel && Open != INDEX_NONE && Comma != INDEX_NONE && Line.Mid(Open + 1, Comma - Open - 1).TrimStartAndEnd() != Texel)
+				{
+					Line = Line.Left(Open + 1) + Texel + Line.Mid(Comma);
+					bChanged = true;
+				}
+			}
+		}
+		// w163: the shader's own module only when no declaration changed: a shader whose bound formats always differ from DXC's
+		// guess never needs it, and the browser parses and validates each module (w171's Dawn trace: 185 modules, 2.3 s of the
+		// L4's GPU main thread before the compute drain)
+		WGPUShaderModule Module = nullptr;
+		if (!bChanged)
+		{
+			Module = Shader->ModuleNow();
+		}
+		else
+		{
+			const FTCHARToUTF8 Utf8(*FString::Join(Lines, TEXT("\n")));
+			Module = Shader->CreateModule(FAnsiStringView(Utf8.Get(), Utf8.Length()), TEXT("storage-format variant"));
+		}
+		Shader->Variants.Add(Key, Module);
+		return Module;
+	}
+
+	/** Static uniform buffers into the shader's buffer indices, then the resources inside its bound uniform buffers (A.4) */
+	void ApplyResourceTables(FWebGPUShaderData* Shader, FStageBindings& Bindings)
+	{
+		FExecState& S = Exec();
+		const FRHIShader* RHIShader = Shader->RHIShader;
+		if (!RHIShader)
+		{
+			return;
+		}
+		const TArray<FUniformBufferStaticSlot>& Slots = RHIShader->GetStaticSlots();
+		for (int32 BufferIndex = 0; BufferIndex < Slots.Num(); ++BufferIndex)
+		{
+			const FUniformBufferStaticSlot Slot = Slots[BufferIndex];
+			if (IsUniformBufferStaticSlotValid(Slot) && S.StaticUniformBuffers.IsValidIndex(Slot) && S.StaticUniformBuffers[Slot])
+			{
+				SetBinding(Bindings.UniformBuffers, uint16(BufferIndex), S.StaticUniformBuffers[Slot]);
+			}
+		}
+
+		const FShaderResourceTable& SRT = RHIShader->GetShaderResourceTable();
+		uint32 Bits = SRT.ResourceTableBits;
+		while (Bits)
+		{
+			const int32 BufferIndex = FMath::CountTrailingZeros(Bits);
+			Bits &= Bits - 1;
+			const TRefCountPtr<FRHIUniformBuffer>* Found = Bindings.UniformBuffers.Find(uint16(BufferIndex));
+			if (Tracing())
+			{
+				UE_LOGF(LogWebGPU, Display, "TRACE     srt ub idx%d: %ls, %d resources, texture map %d", BufferIndex,
+					(Found && Found->IsValid()) ? *(*Found)->GetLayout().GetDebugName() : TEXT("MISSING"),
+					(Found && Found->IsValid()) ? (*Found)->GetResourceTable().Num() : -1,
+					SRT.TextureMap.IsValidIndex(BufferIndex) ? int32(SRT.TextureMap[BufferIndex]) : -1);
+			}
+			if (!Found || !Found->IsValid())
+			{
+				continue;
+			}
+			const TArray<TRefCountPtr<FRHIResource>>& Resources = (*Found)->GetResourceTable();
+			auto ForEach = [&](const TArray<uint32>& Map, auto&& Bind)
+			{
+				if (!Map.IsValidIndex(BufferIndex) || Map[BufferIndex] == 0)
+				{
+					return;
+				}
+				// The token stream of this buffer ends at the first token of another buffer (or the end-of-stream token)
+				for (int32 Offset = Map[BufferIndex]; Map.IsValidIndex(Offset) && int32(FRHIResourceTableEntry::GetUniformBufferIndex(Map[Offset])) == BufferIndex; ++Offset)
+				{
+					const uint16 ResourceIndex = FRHIResourceTableEntry::GetResourceIndex(Map[Offset]);
+					if (Resources.IsValidIndex(ResourceIndex) && Resources[ResourceIndex])
+					{
+						Bind(Resources[ResourceIndex].GetReference(), uint16(FRHIResourceTableEntry::GetBindIndex(Map[Offset])));
+					}
+				}
+			};
+			ForEach(SRT.TextureMap, [&](FRHIResource* Resource, uint16 Index) { SetBinding(Bindings.Textures, Index, Resource); });
+			ForEach(SRT.ShaderResourceViewMap, [&](FRHIResource* Resource, uint16 Index) { SetBinding(Bindings.Textures, Index, Resource); });
+			ForEach(SRT.SamplerMap, [&](FRHIResource* Resource, uint16 Index) { SetBinding(Bindings.Samplers, Index, static_cast<FRHISamplerState*>(Resource)); });
+			ForEach(SRT.UnorderedAccessViewMap, [&](FRHIResource* Resource, uint16 Index) { SetBinding(Bindings.UAVs, Index, static_cast<FRHIUnorderedAccessView*>(Resource)); });
+		}
+	}
+
+	// w167 (stageskip): what BuildStageGroup read for each uniform binding, for the memo
+	struct FUniformSource
+	{
+		uint16 BindingIndex;            // in Shader->View.Bindings
+		int16 Dynamic;                  // its entry in Out.Dynamic
+		uint8 Kind;                     // 0 a uniform buffer's own or ring storage, 1 a uniform view, 2 the packed globals
+		const FRHIUniformBuffer* UB;    // kind 1, and a uniform buffer with resources: by identity
+		WGPUBuffer Buffer;              // kind 0: the backing it must still have
+		uint32 Size;
+		bool bRing;
+	};
+	struct FStageRecord
+	{
+		TArray<FUniformSource, TInlineAllocator<8>> Sources;
+		bool bEligible = false;
+	};
+	FStageRecord GStageRecord[2];
+	FStageRecord* GRecording = nullptr;
+
+	struct FStageMemo
+	{
+		FWebGPUShaderData* Shader = nullptr;
+		uint64 Version = 0;
+		FStageGroup Group;
+		WGPUBindGroup BindGroup = nullptr;
+		FStageRecord Record;
+		bool bValid = false;
+	};
+	FStageMemo GStageMemo[2];
+
+	/**
+	 * w172 (QA-0035: the roof's weathering streaks drew as hard-edged rectangles on the web and soft on PC, the same shot of the
+	 * same material): one unfilterable texture in a stage (a depth view in a float slot, a 32-bit float format) made every sampler
+	 * of that stage non-filtering, so the whole material sampled its textures point-filtered. WebGPU requires that only of the
+	 * samplers that sample such a texture: which those are comes from the module's WGSL, the texture and sampler of each
+	 * textureSample* / textureGather* call (Tint writes module-scope names; a call it cannot resolve keeps the old rule, all)
+	 */
+	const TArray<uint16>* SamplerPairs(FWebGPUShaderData* Shader)
+	{
+		if (Shader->PairsState != 0)
+		{
+			return Shader->PairsState > 0 ? &Shader->SamplerPairs : nullptr;
+		}
+		Shader->PairsState = -1;
+		const FAnsiString Source(Shader->View.Code);
+		const ANSICHAR* Code = *Source;
+		auto IsIdent = [](ANSICHAR C) { return FCharAnsi::IsAlnum(C) || C == '_'; };
+		auto SkipSpace = [](const ANSICHAR* P) { while (*P == ' ' || *P == '\t' || *P == '\n' || *P == '\r') { ++P; } return P; };
+		TMap<FAnsiString, uint8> Names;   // module-scope texture and sampler names: binding
+		for (const ANSICHAR* At = FCStringAnsi::Strstr(Code, "@binding("); At; At = FCStringAnsi::Strstr(At, "@binding("))
+		{
+			At += 9;
+			const int32 Number = FCStringAnsi::Atoi(At);
+			const ANSICHAR* Var = FCStringAnsi::Strstr(At, "var");
+			const ANSICHAR* End = FCStringAnsi::Strchr(At, ';');
+			if (!Var || !End || Var > End || Var[3] == '<')
+			{
+				continue;   // a buffer (var<uniform> / var<storage>)
+			}
+			const ANSICHAR* Name = SkipSpace(Var + 3);
+			const ANSICHAR* NameEnd = Name;
+			while (IsIdent(*NameEnd)) { ++NameEnd; }
+			Names.Add(FAnsiString::ConstructFromPtrSize(Name, int32(NameEnd - Name)), uint8(Number));
+		}
+		TArray<uint16> Pairs;
+		for (const ANSICHAR* At = FCStringAnsi::Strstr(Code, "texture"); At; At = FCStringAnsi::Strstr(At + 1, "texture"))
+		{
+			if (At > Code && IsIdent(At[-1]))
+			{
+				continue;
+			}
+			const ANSICHAR* Fn = At + 7;
+			const bool bSample = FCStringAnsi::Strncmp(Fn, "Sample", 6) == 0;
+			const bool bGather = FCStringAnsi::Strncmp(Fn, "Gather", 6) == 0;
+			if (!bSample && !bGather)
+			{
+				continue;
+			}
+			const ANSICHAR* P = Fn;
+			while (IsIdent(*P)) { ++P; }
+			if (FAnsiString::ConstructFromPtrSize(Fn, int32(P - Fn)).Contains("Compare"))
+			{
+				continue;   // a comparison sampler: never filtering-typed
+			}
+			P = SkipSpace(P);
+			if (*P != '(')
+			{
+				continue;
+			}
+			// the first three arguments, as written (an identifier, or a gather's component)
+			FAnsiString Args[3];
+			int32 NumArgs = 0;
+			int32 Depth = 0;
+			const ANSICHAR* ArgStart = P + 1;
+			for (++P; *P && NumArgs < 3; ++P)
+			{
+				if (*P == '(' || *P == '[') { ++Depth; }
+				else if ((*P == ')' || *P == ']') && Depth > 0) { --Depth; }
+				else if ((*P == ',' || *P == ')') && Depth == 0)
+				{
+					FAnsiString Arg = FAnsiString::ConstructFromPtrSize(ArgStart, int32(P - ArgStart));
+					Arg.TrimStartAndEndInline();
+					Args[NumArgs++] = MoveTemp(Arg);
+					ArgStart = P + 1;
+					if (*P == ')') { break; }
+				}
+			}
+			const int32 First = bGather && NumArgs >= 3 && !Names.Contains(Args[0]) ? 1 : 0;
+			const uint8* Texture = First + 1 < NumArgs ? Names.Find(Args[First]) : nullptr;
+			const uint8* Sampler = First + 1 < NumArgs ? Names.Find(Args[First + 1]) : nullptr;
+			if (!Texture || !Sampler)
+			{
+				return nullptr;   // a texture or sampler passed some other way: all samplers stay non-filtering
+			}
+			Pairs.AddUnique(uint16((uint32(*Sampler) << 8) | *Texture));
+		}
+		Shader->SamplerPairs = MoveTemp(Pairs);
+		Shader->PairsState = 1;
+		return &Shader->SamplerPairs;
+	}
+
+	void BuildStageGroup(FWebGPUShaderData* Shader, int32 Stage, WGPUShaderStage Visibility, FStageGroup& Out, TArray<WGPUBindGroupLayoutEntry>* OutLayoutEntries)
+	{
+		FExecState& S = Exec();
+		Out = FStageGroup();
+		GRecording = Stage >= 0 && Stage < 2 ? &GStageRecord[Stage] : nullptr;
+		if (GRecording)
+		{
+			GRecording->Sources.Reset();
+			GRecording->bEligible = SubmitLevers().bStageSkip && SubmitLevers().bDirectTables && !Tracing();
+		}
+		ON_SCOPE_EXIT { GRecording = nullptr; };
+		if (!Shader || Stage < 0 || Stage >= int32(UE_ARRAY_COUNT(S.Stages)))
+		{
+			return;
+		}
+		FStageBindings& Bindings = S.Stages[Stage];
+		if (!SubmitLevers().bDirectTables || Tracing())
+		{
+			ApplyResourceTables(Shader, Bindings);   // the old path, and the trace's listing
+		}
+		else if (!Shader->bResourceSlotsBuilt)
+		{
+			BuildResourceSlots(Shader);
+		}
+		TArray<WGPUBindGroupLayoutEntry, TInlineAllocator<16>> LayoutEntries;
+		TArray<uint32, TInlineAllocator<32>> SignatureWords;
+		TArray<uint8, TInlineAllocator<4>> UnfilterableBindings;   // w172: the textures whose samplers must be non-filtering
+		// w167: uniform bindings take dynamic offsets (the packed globals, uniform views and ring-backed uniform buffers move
+		// every draw or frame), so a draw that changes only those reuses its bind group; at most half the device's limit per
+		// pipeline layout per stage (two stages; WebGPU's default 8 gives 4, Chrome's 10 gives 5: GWebGPU.DynamicUniformsPerStage)
+		const bool bDynamicAllowed = SubmitLevers().bBindGroupCache;
+		int32 NumDynamic = 0;
+		auto UseDynamicOffset = [&](WGPUBindGroupLayoutEntry& Layout, WGPUBindGroupEntry& Entry, uint32& Word, uint64 DynamicOffset)
+		{
+			Layout.buffer.hasDynamicOffset = true;
+			Word |= 1u << 16;
+			Out.Dynamic.Add({ Entry.binding, uint32(DynamicOffset) });
+			++NumDynamic;
+		};
+
+		// First pass: textures, to know whether this stage's samplers must be non-filtering
+		struct FResolved { WGPUTextureView View = nullptr; EWebGPUSampleType Type = EWebGPUSampleType::Float; WGPUBuffer Buffer = nullptr; uint64 Offset = 0; uint64 Size = 0; };
+		TArray<FResolved, TInlineAllocator<16>> Resolved;
+		Resolved.SetNum(Shader->View.Bindings.Num());
+		for (int32 Index = 0; Index < Shader->View.Bindings.Num(); ++Index)
+		{
+			const FWebGPUShaderBinding& Binding = Shader->View.Bindings[Index];
+			if (Binding.Kind == EWebGPUBindingKind::SampledTexture || Binding.Kind == EWebGPUBindingKind::StorageBufferRead)
+			{
+				FResolved& R = Resolved[Index];
+				FRHIResource* Bound = StageResource(Shader, Bindings, ESlotKind::Texture, Binding.UEIndex, Bindings.Textures);
+				FWebGPUTexture* Texture = AsTexture(Bound);
+				if (!Texture && Bound && Bound->GetType() == RRT_ShaderResourceView && static_cast<FRHIShaderResourceView*>(Bound)->IsTexture())
+				{
+					Texture = static_cast<FWebGPUTexture*>(static_cast<FRHIShaderResourceView*>(Bound)->GetTexture()->GetTextureBaseRHI());
+				}
+				if (Texture && Texture->bIsBackBuffer)
+				{
+					Out.bNoCache = true;   // w167: the back buffer's views are replaced every frame
+				}
+				// w172 (QA-0052, Firefox: "Texture 'None' (mips 0..1) used as RESOURCE and DEPTH_STENCIL_WRITE" on the first site frame,
+				// the sky capture's mobile base passes; the whole encoder was rejected and the view stayed black): a texture the open pass
+				// writes as its depth target binds the stand-in, as when unbound (reading it there is undefined anyway; Dawn let it pass).
+				// Per aspect: only a view of the aspect the pass writes conflicts (ResolveTextureBinding's choice: a stencil-plane SRV
+				// reads the stencil aspect, everything else the depth aspect), so a DepthRead_StencilWrite pass samples SceneDepth
+				const bool bStencilView = Texture && Bound && Bound->GetType() == RRT_ShaderResourceView && static_cast<FRHIShaderResourceView*>(Bound)->IsTexture()
+					&& static_cast<FRHIShaderResourceView*>(Bound)->GetDesc().Texture.SRV.GetViewInfo(Texture).Plane == ERHITexturePlane::Stencil;
+				// ue59 web-4: only where the implementation splits usage by aspect (GWebGPU.bPerAspectUsage); Firefox's wgpu treats a
+				// write of either aspect as a write of the whole texture
+				const bool bDepthConflict = S.PassDepthWritten && Texture == S.PassDepthWritten;
+				const bool bStencilConflict = S.PassStencilWritten && Texture == S.PassStencilWritten;
+				if (Texture && Binding.Kind == EWebGPUBindingKind::SampledTexture
+					&& (GWebGPU.bPerAspectUsage ? (bStencilView ? bStencilConflict : bDepthConflict) : (bDepthConflict || bStencilConflict)))
+				{
+					static int32 Logged = 0;
+					if (Logged++ < 4)
+					{
+						UE_LOGF(LogWebGPU, Display, "WEBGPU_DEPTH_SRV binding %u samples the pass's own written depth target %ls: the stand-in binds",
+							uint32(Binding.Binding), *Texture->GetName().ToString());
+					}
+					continue;
+				}
+				// w161 (lanes-21 repeat visit: "Cube view on a 1-layer Texture None"): a cube slot given a texture that is not a cube
+				// binds the cube stand-in instead, and the first of each shader and slot names both
+				const WGPUTextureViewDimension Want = ViewDimension(Binding.Dimension);
+				if (Texture && Binding.Kind == EWebGPUBindingKind::SampledTexture && (Want == WGPUTextureViewDimension_Cube || Want == WGPUTextureViewDimension_CubeArray)
+					&& !Texture->GetDesc().IsTextureCube())
+				{
+					static TSet<uint64> Warned;
+					const uint64 Key = (uint64(UPTRINT(Shader)) << 8) ^ uint64(Binding.Binding);
+					if (!Warned.Contains(Key))
+					{
+						Warned.Add(Key);
+						const FString Entry = Shader->RHIShader ? FString::Printf(TEXT("%s %s"), Shader->RHIShader->GetShaderName(), *Shader->RHIShader->GetHash().ToString().Left(16)) : FString(ANSI_TO_TCHAR(*Shader->EntryPoint));   // the debug name is only in some builds; the hash names it in the cook's shader list
+						UE_LOGF(LogWebGPU, Warning, "WEBGPU_CUBE_SLOT shader %ls binding %u (UE index %u) is a cube, bound to %ls (%ls %dx%d, %d slices): the cube stand-in binds instead",
+							*Entry, uint32(Binding.Binding), uint32(Binding.UEIndex), *Texture->GetName().ToString(),
+							GPixelFormats[Texture->GetDesc().Format].Name, Texture->GetDesc().Extent.X, Texture->GetDesc().Extent.Y, int32(Texture->GetDesc().ArraySize));
+					}
+					continue;
+				}
+				// The large-game web port R2 (W3's c2-25-wasm match: a 2D view of BlackVolumeTexture3D, the fallback for a missing texture, then
+				// 7,439 cascading errors): a volume texture in a non-volume slot, or the reverse, binds the slot's stand-in too
+				if (Texture && Binding.Kind == EWebGPUBindingKind::SampledTexture && Texture->GetDesc().IsTexture3D() != (Want == WGPUTextureViewDimension_3D))
+				{
+					static TSet<uint64> Warned;
+					const uint64 Key = (uint64(UPTRINT(Shader)) << 8) ^ uint64(Binding.Binding);
+					if (!Warned.Contains(Key))
+					{
+						Warned.Add(Key);
+						const FString Entry = Shader->RHIShader ? FString::Printf(TEXT("%s %s"), Shader->RHIShader->GetShaderName(), *Shader->RHIShader->GetHash().ToString().Left(16)) : FString(ANSI_TO_TCHAR(*Shader->EntryPoint));
+						UE_LOGF(LogWebGPU, Warning, "WEBGPU_DIM_SLOT shader %ls binding %u (UE index %u) wants view dimension %d, bound to %ls (%ls, %ls %dx%dx%d): the slot's stand-in binds instead",
+							*Entry, uint32(Binding.Binding), uint32(Binding.UEIndex), int32(Want), *Texture->GetName().ToString(),
+							Texture->GetDesc().IsTexture3D() ? TEXT("volume") : TEXT("not a volume"), GPixelFormats[Texture->GetDesc().Format].Name,
+							Texture->GetDesc().Extent.X, Texture->GetDesc().Extent.Y, int32(Texture->GetDesc().Depth));
+					}
+					continue;
+				}
+				if (Bound && ResolveTextureBinding(Bound, Binding, R.View, R.Type, R.Buffer, R.Offset, R.Size))
+				{
+					// An integer texture as well: WebGPU allows only non-filtering samplers with it (Lumen's
+					// ScreenProbeTemporalReprojectionCS gathers one through View.SharedPointClampedSampler)
+					const WGPUTextureSampleType SampleType = Binding.Kind == EWebGPUBindingKind::SampledTexture ? LayoutSampleType(Binding.SampleType, R.Type) : WGPUTextureSampleType_Float;
+					if (SampleType == WGPUTextureSampleType_UnfilterableFloat || SampleType == WGPUTextureSampleType_Uint || SampleType == WGPUTextureSampleType_Sint)
+					{
+						UnfilterableBindings.Add(Binding.Binding);
+					}
+				}
+			}
+		}
+
+		for (int32 Index = 0; Index < Shader->View.Bindings.Num(); ++Index)
+		{
+			const FWebGPUShaderBinding& Binding = Shader->View.Bindings[Index];
+			WGPUBindGroupLayoutEntry Layout = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+			Layout.binding = Binding.Binding;
+			Layout.visibility = Visibility;
+			WGPUBindGroupEntry Entry = WGPU_BIND_GROUP_ENTRY_INIT;
+			Entry.binding = Binding.Binding;
+			uint32 Word = (uint32(Binding.Binding) << 8) | uint32(Binding.Kind);
+			switch (Binding.Kind)
+			{
+			case EWebGPUBindingKind::UniformBuffer:
+			{
+				Layout.buffer.type = WGPUBufferBindingType_Uniform;
+				Layout.buffer.hasDynamicOffset = false;
+				const uint32 Size = FMath::Max<uint32>(Binding.UniformSize, 16);
+				// w167: the first DynamicUniformsPerStage uniform bindings of a stage take dynamic offsets whatever backs them this draw (the layout must
+				// not depend on it): the entry binds the buffer at 0 and the draw passes the offset
+				const bool bDynamic = bDynamicAllowed && NumDynamic < GWebGPU.DynamicUniformsPerStage;
+				auto Bind = [&](WGPUBuffer Buffer, uint64 Offset, uint64 BindSize, bool bFixedRingOffset)
+				{
+					Entry.buffer = Buffer;
+					Entry.size = BindSize;
+					if (bDynamic)
+					{
+						Entry.offset = 0;
+						UseDynamicOffset(Layout, Entry, Word, Offset);
+					}
+					else
+					{
+						Entry.offset = Offset;
+						Out.bNoCache |= bFixedRingOffset;   // a fixed ring offset: no other draw shares it
+					}
+				};
+				auto BindZero = [&]()
+				{
+					FSubmitStats::Add(EStat::ZeroStandins);
+					if (bDynamicAllowed && Size <= ZeroUniformSize)
+					{
+						Bind(ZeroUniform(), 0, Size, false);
+						return;
+					}
+					TArray<uint8> Zero; Zero.SetNumZeroed(Size);
+					WGPUBuffer Buffer = nullptr; uint64 Offset = 0;
+					RingAllocate(Zero.GetData(), Size, Buffer, Offset);
+					Bind(Buffer, Offset, Size, true);
+				};
+				if (Binding.bPackedGlobals)
+				{
+					TArray<uint8>& Globals = Bindings.Globals;
+					if (uint32(Globals.Num()) < Size) { Globals.SetNumZeroed(Size); }
+					WGPUBuffer Buffer = nullptr; uint64 Offset = 0;
+					RingAllocate(Globals.GetData(), Size, Buffer, Offset);
+					Bind(Buffer, Offset, Size, true);
+					if (GRecording)
+					{
+						GRecording->bEligible &= bDynamic;
+						GRecording->Sources.Add({ uint16(Index), int16(Out.Dynamic.Num() - 1), 2, nullptr, Buffer, Size, true });
+					}
+					break;
+				}
+				FRHIUniformBuffer* UB = nullptr;
+				if (Binding.bStaticSlot)
+				{
+					UB = S.StaticUniformBuffers.IsValidIndex(Binding.UEIndex) ? S.StaticUniformBuffers[Binding.UEIndex].GetReference() : nullptr;
+				}
+				else
+				{
+					UB = SubmitLevers().bDirectTables ? StageUniformBuffer(Shader, Bindings, Binding.UEIndex) : nullptr;
+					if (!SubmitLevers().bDirectTables)
+					{
+						if (TRefCountPtr<FRHIUniformBuffer>* Found = Bindings.UniformBuffers.Find(Binding.UEIndex)) { UB = Found->GetReference(); }
+					}
+				}
+				FWebGPUUniformBuffer* WebUB = static_cast<FWebGPUUniformBuffer*>(UB);
+				if (Tracing())
+				{
+					const TArray<FUniformBufferStaticSlot>& StaticSlots = Shader->RHIShader ? Shader->RHIShader->GetStaticSlots() : TArray<FUniformBufferStaticSlot>();
+					const int32 StaticSlot = StaticSlots.IsValidIndex(Binding.UEIndex) ? int32(StaticSlots[Binding.UEIndex]) : -1;
+					const bool bStaticSet = StaticSlot >= 0 && IsUniformBufferStaticSlotValid(FUniformBufferStaticSlot(StaticSlot))
+						&& S.StaticUniformBuffers.IsValidIndex(StaticSlot) && S.StaticUniformBuffers[StaticSlot];
+					UE_LOGF(LogWebGPU, Display, "TRACE     ub b%u idx%u slot %d (%ls, %d static slots): %ls %u/%u bytes", uint32(Binding.Binding),
+						uint32(Binding.UEIndex), StaticSlot, bStaticSet ? TEXT("set") : TEXT("unset"), StaticSlots.Num(),
+						WebUB ? *WebUB->GetLayout().GetDebugName() : TEXT("MISSING"), WebUB ? uint32(WebUB->Size) : 0u, uint32(Binding.UniformSize));
+				}
+				FWebGPUBuffer* ViewBuffer = (WebUB && WebUB->UniformViewSRV) ? static_cast<FWebGPUBuffer*>(WebUB->UniformViewSRV->GetBuffer()) : nullptr;
+				if (ViewBuffer && ViewBuffer->Buffer)
+				{
+					// A uniform view: the SRV's range of its buffer, stepped by the slot's dynamic offset
+					uint64 Offset = WebUB->UniformViewSRV->GetDesc().Buffer.SRV.OffsetInBytes;
+					const TArray<FUniformBufferStaticSlot>& StaticSlots = Shader->RHIShader ? Shader->RHIShader->GetStaticSlots() : TArray<FUniformBufferStaticSlot>();
+					if (StaticSlots.IsValidIndex(Binding.UEIndex) && S.StaticUniformBufferOffsets.IsValidIndex(StaticSlots[Binding.UEIndex]))
+					{
+						Offset += S.StaticUniformBufferOffsets[StaticSlots[Binding.UEIndex]];
+					}
+					const uint64 BufferSize = ViewBuffer->AllocatedSize ? ViewBuffer->AllocatedSize : uint64(ViewBuffer->GetSize());
+					if (Tracing())
+					{
+						UE_LOGF(LogWebGPU, Display, "TRACE     uview b%u idx%u: %ls %p offset %llu (srv %llu) size %u of %llu", uint32(Binding.Binding), uint32(Binding.UEIndex),
+							*ViewBuffer->GetName().ToString(), ViewBuffer->Buffer, (unsigned long long)Offset,
+							(unsigned long long)WebUB->UniformViewSRV->GetDesc().Buffer.SRV.OffsetInBytes, Size, (unsigned long long)BufferSize);
+						if (Offset < BufferSize)
+						{
+							GTraceWindows.Add({ ViewBuffer->Buffer, ViewBuffer->GetName().ToString(), Offset, uint32(FMath::Min<uint64>(Size, (BufferSize - Offset) & ~uint64(15))) });
+						}
+					}
+					if (BufferSize >= Offset + uint64(Size))
+					{
+						Bind(ViewBuffer->Buffer, Offset, Size, false);
+						if (GRecording)
+						{
+							GRecording->bEligible &= bDynamic;
+							GRecording->Sources.Add({ uint16(Index), int16(Out.Dynamic.Num() - 1), 1, WebUB, ViewBuffer->Buffer, Size, false });
+						}
+					}
+					else
+					{
+						// The block must be bound whole: past the buffer's end, a zero-padded stand-in (the shader reads only the
+						// primitives of this draw)
+						BindZero();
+						if (GRecording) { GRecording->bEligible = false; }
+					}
+				}
+				else if (WebUB && WebUB->Buffer)
+				{
+					if (uint64(WebUB->Size) < uint64(Binding.UniformSize))
+					{
+						// The shader declares a larger block than the buffer (UE's batched primitive parameters size the buffer
+						// to the batch, the shader to the maximum): WebGPU needs the whole block bound, so a zero-padded copy
+						TArray<uint8> Padded;
+						Padded.SetNumZeroed(Size);
+						FMemory::Memcpy(Padded.GetData(), WebUB->Shadow.GetData(), FMath::Min<int32>(WebUB->Shadow.Num(), Padded.Num()));
+						WGPUBuffer Buffer = nullptr; uint64 Offset = 0;
+						RingAllocate(Padded.GetData(), Size, Buffer, Offset);
+						FSubmitStats::Add(EStat::PaddedCopies);
+						Bind(Buffer, Offset, Size, true);
+						if (GRecording) { GRecording->bEligible = false; }
+					}
+					else
+					{
+						// w167: a single-frame buffer lives in the uniform ring at its offset; its own buffer otherwise (offset 0)
+						const uint64 BindSize = FMath::Min<uint64>(Align(uint64(WebUB->Size), 16), Align(uint64(Size), 16));
+						Bind(WebUB->Buffer, WebUB->Offset, BindSize ? BindSize : uint64(WGPU_WHOLE_SIZE), WebUB->bRingBacked);
+						WebUB->LastBoundSerial = SubmitSerial();
+						if (GRecording)
+						{
+							GRecording->bEligible &= bDynamic && BindSize != 0;
+							GRecording->Sources.Add({ uint16(Index), int16(Out.Dynamic.Num() - 1), 0, WebUB->GetResourceTable().Num() ? WebUB : nullptr,
+								WebUB->Buffer, WebUB->Size, WebUB->bRingBacked });
+						}
+						if (Tracing() && BindSize >= 16)
+						{
+							// w167: a traced draw's plain uniform buffers are dumped too (-WebGPUTraceDump), as ub:<layout>
+							GTraceWindows.Add({ WebUB->Buffer, TEXT("ub:") + WebUB->GetLayout().GetDebugName(), WebUB->Offset, uint32(BindSize & ~uint64(15)) });
+						}
+					}
+				}
+				else
+				{
+					BindZero();
+					if (GRecording) { GRecording->bEligible = false; }
+				}
+				break;
+			}
+			case EWebGPUBindingKind::Sampler:
+			case EWebGPUBindingKind::ComparisonSampler:
+			{
+				const bool bComparison = Binding.Kind == EWebGPUBindingKind::ComparisonSampler;
+				bool bUnfilterable = false;
+				if (UnfilterableBindings.Num() && !bComparison)
+				{
+					const TArray<uint16>* Pairs = SamplerPairs(Shader);
+					bUnfilterable = !Pairs;
+					for (int32 Pair = 0; Pairs && Pair < Pairs->Num() && !bUnfilterable; ++Pair)
+					{
+						bUnfilterable = ((*Pairs)[Pair] >> 8) == Binding.Binding && UnfilterableBindings.Contains(uint8((*Pairs)[Pair] & 0xFF));
+					}
+					static int32 Logged = 0;
+					if (Logged < 24 && (bUnfilterable || Logged < 8))
+					{
+						++Logged;
+						UE_LOGF(LogWebGPU, Display, "WEBGPU_NONFILTER %hs sampler b%u: %ls (unfilterable texture b%u%ls)", *Shader->EntryPoint, uint32(Binding.Binding),
+							bUnfilterable ? TEXT("non-filtering") : TEXT("filtering"), uint32(UnfilterableBindings[0]), Pairs ? TEXT("") : TEXT(", the WGSL's pairs unread"));
+					}
+				}
+				Layout.sampler.type = bComparison ? WGPUSamplerBindingType_Comparison : (bUnfilterable ? WGPUSamplerBindingType_NonFiltering : WGPUSamplerBindingType_Filtering);
+				Word |= uint32(Layout.sampler.type) << 16;
+				FRHISamplerState* Bound = StageResource(Shader, Bindings, ESlotKind::Sampler, Binding.UEIndex, Bindings.Samplers);
+				FWebGPUSamplerState* Sampler = static_cast<FWebGPUSamplerState*>(Bound ? Bound : TStaticSamplerState<SF_Point>::GetRHI());
+				Entry.sampler = Sampler->GetSampler(!bUnfilterable && !bComparison ? true : bComparison);
+				break;
+			}
+			case EWebGPUBindingKind::SampledTexture:
+			{
+				FResolved& R = Resolved[Index];
+				Layout.texture.sampleType = LayoutSampleType(Binding.SampleType, R.Type);
+				Layout.texture.viewDimension = ViewDimension(Binding.Dimension);
+				Layout.texture.multisampled = Binding.bMultisampled != 0;
+				Word |= (uint32(Layout.texture.sampleType) << 16) | (uint32(Layout.texture.viewDimension) << 24);
+				Entry.textureView = R.View;
+				if (Tracing())
+				{
+					TRefCountPtr<FRHIResource>* Bound = Bindings.Textures.Find(Binding.UEIndex);
+					UE_LOGF(LogWebGPU, Display, "TRACE     texture b%u idx%u: %ls", uint32(Binding.Binding), uint32(Binding.UEIndex), *TraceName(Bound ? Bound->GetReference() : nullptr));
+					GTraceTextures.Add(TraceName(Bound ? Bound->GetReference() : nullptr));
+				}
+				if (!Entry.textureView)
+				{
+					// Unbound: a black stand-in of the declared shape (the layout above already follows the declaration)
+					Entry.textureView = DummyView(Binding.Dimension, Binding.SampleType == EWebGPUSampleType::Depth ? EWebGPUSampleType::Depth
+						: (Layout.texture.sampleType == WGPUTextureSampleType_UnfilterableFloat ? EWebGPUSampleType::UnfilterableFloat : Binding.SampleType),
+						Binding.bMultisampled != 0);
+				}
+				break;
+			}
+			case EWebGPUBindingKind::StorageBufferRead:
+			case EWebGPUBindingKind::StorageBuffer:
+			{
+				Layout.buffer.type = Binding.Kind == EWebGPUBindingKind::StorageBufferRead ? WGPUBufferBindingType_ReadOnlyStorage : WGPUBufferBindingType_Storage;
+				if (Binding.Kind == EWebGPUBindingKind::StorageBufferRead)
+				{
+					FResolved& R = Resolved[Index];
+					Entry.buffer = R.Buffer; Entry.offset = R.Offset; Entry.size = R.Size ? R.Size : WGPU_WHOLE_SIZE;
+				}
+				else if (FRHIUnorderedAccessView* UAV = StageResource(Shader, Bindings, ESlotKind::UAV, Binding.UEIndex, Bindings.UAVs))
+				{
+					if (UAV->IsBuffer())
+					{
+						FWebGPUBuffer* Buffer = static_cast<FWebGPUBuffer*>(UAV->GetBuffer());
+						const FRHIViewDesc::FBufferUAV::FViewInfo Info = UAV->GetDesc().Buffer.UAV.GetViewInfo(Buffer);
+						Entry.buffer = Buffer->Buffer; Entry.offset = Info.OffsetInBytes; Entry.size = Info.SizeInBytes;
+						// ue59 web-6: a typed UAV of a sub-32-bit format writes the expanded twin its typed SRVs read
+						if (Info.BufferType == FRHIViewDesc::EBufferType::Typed && Info.Format != PF_Unknown
+							&& GPixelFormats[Info.Format].BlockBytes != 4 * GPixelFormats[Info.Format].NumComponents)
+						{
+							WGPUBuffer Twin = nullptr; uint64 TwinOffset = 0, TwinSize = 0;
+							if (WebGPUExpandedTypedView(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes, Twin, TwinOffset, TwinSize))
+							{
+								Entry.buffer = Twin; Entry.offset = TwinOffset; Entry.size = TwinSize;
+								WebGPUNoteTwinWrite(Buffer, Info.Format);   // rc3: packed back after the dispatch
+							}
+						}
+					}
+				}
+				break;
+			}
+			case EWebGPUBindingKind::StorageTexture:
+			{
+				Layout.storageTexture.access = Binding.bMultisampled == 2 ? WGPUStorageTextureAccess_ReadWrite : (Binding.bMultisampled == 1 ? WGPUStorageTextureAccess_ReadOnly : WGPUStorageTextureAccess_WriteOnly);
+				Word |= uint32(Binding.bMultisampled) << 24;
+				Layout.storageTexture.viewDimension = ViewDimension(Binding.Dimension);
+				if (FRHIUnorderedAccessView* UAV = StageResource(Shader, Bindings, ESlotKind::UAV, Binding.UEIndex, Bindings.UAVs))
+				{
+					if (UAV->IsTexture())
+					{
+						FWebGPUTexture* Texture = static_cast<FWebGPUTexture*>(UAV->GetTexture()->GetTextureBaseRHI());
+						const FRHIViewDesc::FTextureUAV::FViewInfo Info = UAV->GetDesc().Texture.UAV.GetViewInfo(Texture);
+						// w177: the storage format (linear for an sRGB texture with UAVs)
+						const WGPUTextureFormat StorageFormat = Texture->StorageFormat != WGPUTextureFormat_Undefined ? Texture->StorageFormat : Texture->Format;
+						Layout.storageTexture.format = StorageFormat;
+						Out.StorageFormats.Add({ uint32(Binding.Binding), StorageFormat });
+						Entry.textureView = Texture->GetView(Info.MipLevel, 1, Info.ArrayRange.First, Info.ArrayRange.Num, ViewDimension(Binding.Dimension), WGPUTextureAspect_All, true);
+					}
+				}
+				Word |= uint32(Layout.storageTexture.format) << 16;
+				SignatureWords.Add(0x5E000000u | uint32(Layout.storageTexture.viewDimension) | (uint32(Binding.Binding) << 8));
+				break;
+			}
+			}
+			LayoutEntries.Add(Layout);
+			Out.Entries.Add(Entry);
+			SignatureWords.Add(Word | (uint32(Visibility) << 28));
+		}
+		Out.bEmpty = LayoutEntries.Num() == 0;
+		// A layout over the per-stage storage buffer limit is invalid, and a pipeline made from it invalidates the whole command
+		// buffer it is set in (every other pass of that submit is dropped). Skip that one draw or dispatch instead, and say so.
+		uint32 NumStorageBuffers = 0;
+		for (const WGPUBindGroupLayoutEntry& Layout : LayoutEntries)
+		{
+			NumStorageBuffers += Layout.buffer.type == WGPUBufferBindingType_Storage || Layout.buffer.type == WGPUBufferBindingType_ReadOnlyStorage ? 1 : 0;
+		}
+		if (GWebGPU.Limits.maxStorageBuffersPerShaderStage != 0 && NumStorageBuffers > GWebGPU.Limits.maxStorageBuffersPerShaderStage)
+		{
+			Out.bOverLimit = true;
+			static TSet<FString> Logged;
+			const FString Name(Shader->EntryPoint);
+			if (!Logged.Contains(Name) && Logged.Num() < 64)
+			{
+				Logged.Add(Name);
+				UE_LOGF(LogWebGPU, Warning, "Skipping %hs: it binds %u storage buffers in one stage, the device allows %u", *Shader->EntryPoint,
+					NumStorageBuffers, GWebGPU.Limits.maxStorageBuffersPerShaderStage);
+			}
+			return;
+		}
+		Out.Signature = FCrc::MemCrc32(SignatureWords.GetData(), SignatureWords.Num() * sizeof(uint32), uint32(LayoutEntries.Num()) + 1);
+		if (WGPUBindGroupLayout* Found = S.BindGroupLayouts.Find(Out.Signature))
+		{
+			Out.Layout = *Found;
+		}
+		else if (OutLayoutEntries)
+		{
+			// w177: the prewarm's layout with nothing bound, for its signature only: a storage texture has no format unbound,
+			// and the browser rejects such a layout (createBindGroupLayout throws); the prewarm makes the one it uses
+			OutLayoutEntries->Append(LayoutEntries.GetData(), LayoutEntries.Num());
+		}
+		else
+		{
+			WGPUBindGroupLayoutDescriptor Desc = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+			Desc.label = WGPUStringView{ *Shader->EntryPoint, size_t(Shader->EntryPoint.Len()) };   // names the shader in validation errors
+			Desc.entryCount = LayoutEntries.Num();
+			Desc.entries = LayoutEntries.GetData();
+			Out.Layout = wgpuDeviceCreateBindGroupLayout(GWebGPU.Device, &Desc);
+			S.BindGroupLayouts.Add(Out.Signature, Out.Layout);
+			LayoutEntriesBySignature().Add(Out.Signature, TArray<WGPUBindGroupLayoutEntry>(LayoutEntries));   // w163
+		}
+	}
+
+	WGPUBindGroupLayout EmptyLayout()
+	{
+		FExecState& S = Exec();
+		if (WGPUBindGroupLayout* Found = S.BindGroupLayouts.Find(0))
+		{
+			return *Found;
+		}
+		WGPUBindGroupLayoutDescriptor Desc = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+		WGPUBindGroupLayout Layout = wgpuDeviceCreateBindGroupLayout(GWebGPU.Device, &Desc);
+		S.BindGroupLayouts.Add(0, Layout);
+		LayoutEntriesBySignature().Add(0, TArray<WGPUBindGroupLayoutEntry>());   // w163
+		return Layout;
+	}
+
+	const TArray<WGPUBindGroupLayoutEntry>* LayoutEntriesFor(uint32 Signature)
+	{
+		return LayoutEntriesBySignature().Find(Signature);
+	}
+
+	WGPUBindGroupLayout LayoutFromEntries(uint32 Signature, TConstArrayView<WGPUBindGroupLayoutEntry> Entries, FAnsiStringView Label)
+	{
+		if (Signature == 0 && Entries.Num() == 0)
+		{
+			return EmptyLayout();
+		}
+		FExecState& S = Exec();
+		if (WGPUBindGroupLayout* Found = S.BindGroupLayouts.Find(Signature))
+		{
+			return *Found;
+		}
+		WGPUBindGroupLayoutDescriptor Desc = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+		Desc.label = WGPUStringView{ Label.GetData(), size_t(Label.Len()) };
+		Desc.entryCount = Entries.Num();
+		Desc.entries = Entries.GetData();
+		WGPUBindGroupLayout Layout = wgpuDeviceCreateBindGroupLayout(GWebGPU.Device, &Desc);
+		S.BindGroupLayouts.Add(Signature, Layout);
+		LayoutEntriesBySignature().Add(Signature, TArray<WGPUBindGroupLayoutEntry>(Entries));
+		return Layout;
+	}
+
+	uint64 GBindingsVersion = 1;
+
+	/** The uniform buffer a binding of the shader reads, as BuildStageGroup resolves it */
+	FWebGPUUniformBuffer* UniformAt(FWebGPUShaderData* Shader, FStageBindings& Bindings, const FWebGPUShaderBinding& Binding)
+	{
+		FExecState& S = Exec();
+		FRHIUniformBuffer* UB = Binding.bStaticSlot
+			? (S.StaticUniformBuffers.IsValidIndex(Binding.UEIndex) ? S.StaticUniformBuffers[Binding.UEIndex].GetReference() : nullptr)
+			: StageUniformBuffer(Shader, Bindings, Binding.UEIndex);
+		return static_cast<FWebGPUUniformBuffer*>(UB);
+	}
+
+	bool TryStageMemo(FWebGPUShaderData* Shader, int32 Stage, FStageGroup& Out, WGPUBindGroup& OutBindGroup)
+	{
+		FStageMemo& Memo = GStageMemo[Stage];
+		if (!SubmitLevers().bStageSkip || !Memo.bValid || Memo.Shader != Shader || Memo.Version != GBindingsVersion || Tracing())
+		{
+			return false;
+		}
+		FExecState& S = Exec();
+		FStageBindings& Bindings = S.Stages[Stage];
+		TArray<uint32, TInlineAllocator<8>> Offsets;
+		Offsets.SetNumUninitialized(Memo.Group.Dynamic.Num());
+		TArray<FWebGPUUniformBuffer*, TInlineAllocator<8>> Bound;
+		for (const FUniformSource& Source : Memo.Record.Sources)
+		{
+			const FWebGPUShaderBinding& Binding = Shader->View.Bindings[Source.BindingIndex];
+			uint64 Offset = 0;
+			if (Source.Kind == 2)
+			{
+				continue;   // the globals take a ring slot only once the rest matched
+			}
+			FWebGPUUniformBuffer* WebUB = UniformAt(Shader, Bindings, Binding);
+			if (!WebUB)
+			{
+				return false;
+			}
+			if (Source.Kind == 1)
+			{
+				// a uniform view: the same buffer (its view is in its table) stepped by the slot's dynamic offset
+				if (WebUB != Source.UB || !WebUB->UniformViewSRV)
+				{
+					return false;
+				}
+				Offset = WebUB->UniformViewSRV->GetDesc().Buffer.SRV.OffsetInBytes;
+				const TArray<FUniformBufferStaticSlot>& StaticSlots = Shader->RHIShader ? Shader->RHIShader->GetStaticSlots() : TArray<FUniformBufferStaticSlot>();
+				if (StaticSlots.IsValidIndex(Binding.UEIndex) && S.StaticUniformBufferOffsets.IsValidIndex(StaticSlots[Binding.UEIndex]))
+				{
+					Offset += S.StaticUniformBufferOffsets[StaticSlots[Binding.UEIndex]];
+				}
+				FWebGPUBuffer* ViewBuffer = static_cast<FWebGPUBuffer*>(WebUB->UniformViewSRV->GetBuffer());
+				const uint64 BufferSize = ViewBuffer->AllocatedSize ? ViewBuffer->AllocatedSize : uint64(ViewBuffer->GetSize());
+				if (ViewBuffer->Buffer != Source.Buffer || BufferSize < Offset + uint64(Source.Size))
+				{
+					return false;
+				}
+			}
+			else
+			{
+				// its own or ring storage: the same backing and size, and a buffer with resources only by identity
+				if (WebUB->UniformViewSRV || WebUB->Buffer != Source.Buffer || WebUB->Size != Source.Size || WebUB->bRingBacked != Source.bRing
+					|| (Source.UB ? WebUB != Source.UB : WebUB->GetResourceTable().Num() != 0) || uint64(WebUB->Size) < uint64(Binding.UniformSize))
+				{
+					return false;
+				}
+				Offset = WebUB->Offset;
+				Bound.Add(WebUB);
+			}
+			Offsets[Source.Dynamic] = uint32(Offset);
+		}
+		for (const FUniformSource& Source : Memo.Record.Sources)
+		{
+			if (Source.Kind == 2)
+			{
+				TArray<uint8>& Globals = Bindings.Globals;
+				if (uint32(Globals.Num()) < Source.Size) { Globals.SetNumZeroed(Source.Size); }
+				WGPUBuffer Buffer = nullptr; uint64 Offset = 0;
+				RingAllocate(Globals.GetData(), Source.Size, Buffer, Offset);
+				if (Buffer != Source.Buffer)
+				{
+					return false;   // a new ring chunk: a different bind group (the slot is spent, the build takes another)
+				}
+				Offsets[Source.Dynamic] = uint32(Offset);
+			}
+		}
+		for (FWebGPUUniformBuffer* WebUB : Bound)
+		{
+			WebUB->LastBoundSerial = SubmitSerial();   // as the build does: ubinplace must see it bound in this submission
+		}
+		Out = Memo.Group;
+		for (int32 Index = 0; Index < Out.Dynamic.Num(); ++Index)
+		{
+			Out.Dynamic[Index].Value = Offsets[Index];
+		}
+		OutBindGroup = Memo.BindGroup;
+		FSubmitStats::Add(EStat::StageSkipped);
+		return true;
+	}
+
+	void RecordStageMemo(FWebGPUShaderData* Shader, int32 Stage, const FStageGroup& Group, WGPUBindGroup BindGroup)
+	{
+		FStageMemo& Memo = GStageMemo[Stage];
+		const FStageRecord& Record = GStageRecord[Stage];
+		Memo.bValid = Record.bEligible && !Group.bNoCache && BindGroup && Group.Dynamic.Num() == Record.Sources.Num() && Shader;
+		if (!Memo.bValid)
+		{
+			return;
+		}
+		Memo.Shader = Shader;
+		Memo.Version = GBindingsVersion;
+		Memo.Group = Group;
+		Memo.BindGroup = BindGroup;
+		Memo.Record = Record;
+	}
+
+	WGPUBindGroup MakeBindGroup(const FStageGroup& Group)
+	{
+		WGPUBindGroupDescriptor Desc = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+		Desc.layout = Group.Layout ? Group.Layout : EmptyLayout();
+		Desc.entryCount = Group.Entries.Num();
+		Desc.entries = Group.Entries.GetData();
+		if (!SubmitLevers().bBindGroupCache || Group.bNoCache)
+		{
+			WGPUBindGroup BindGroup = wgpuDeviceCreateBindGroup(GWebGPU.Device, &Desc);
+			FSubmitStats::Add(EStat::BindGroupsCreated);
+			Exec().FrameBindGroups.Add(BindGroup);
+			return BindGroup;
+		}
+		EvictOldGroups();
+		TArray<uint64, TInlineAllocator<128>> Words;
+		Words.Add(uint64(uintptr_t(Desc.layout)));
+		for (const WGPUBindGroupEntry& Entry : Group.Entries)
+		{
+			Words.Add(Entry.binding);
+			Words.Add(uint64(uintptr_t(Entry.buffer)));
+			Words.Add(Entry.offset);
+			Words.Add(Entry.size);
+			Words.Add(uint64(uintptr_t(Entry.sampler)));
+			Words.Add(uint64(uintptr_t(Entry.textureView)));
+		}
+		const uint64 Key = CityHash64(reinterpret_cast<const char*>(Words.GetData()), Words.Num() * sizeof(uint64));
+		FCachedGroup* Found = GGroupCache.Find(Key);
+		if (Found && Found->Words == Words)
+		{
+			Found->LastUsedFrame = GFrameNumberRenderThread;
+			FSubmitStats::Add(EStat::BindGroupsReused);
+			return Found->BindGroup;
+		}
+		WGPUBindGroup BindGroup = wgpuDeviceCreateBindGroup(GWebGPU.Device, &Desc);
+		FSubmitStats::Add(EStat::BindGroupsCreated);
+		if (Found)
+		{
+			RemoveGroup(Key);   // a hash collision: the new group takes the slot
+		}
+		FCachedGroup& Cached = GGroupCache.Add(Key);
+		Cached.BindGroup = BindGroup;
+		Cached.Words = MoveTemp(Words);
+		Cached.LastUsedFrame = GFrameNumberRenderThread;
+		ForEachGroupHandle(Cached.Words, [Key](const void* Handle) { GGroupUsers.FindOrAdd(Handle).Add(Key); });
+		return BindGroup;
+	}
+
+	void ForgetBindGroupsUsing(const void* Handle)
+	{
+		BumpBindings();   // w167 (stageskip): a memo's bind group may be one of them
+		ForgetBoundHandle(Handle);
+		const TSet<uint64>* Users = Handle ? GGroupUsers.Find(Handle) : nullptr;
+		if (!Users)
+		{
+			return;
+		}
+		const TArray<uint64> Keys = Users->Array();
+		for (uint64 Key : Keys)
+		{
+			RemoveGroup(Key);
+		}
+		GGroupUsers.Remove(Handle);
+	}
+
+	void TracePassBegin(const FString& PassName)
+	{
+		GTracePass = PassName;
+	}
+
+	void TraceDrawBegin()
+	{
+		GTraceWindows.Reset();
+		GTraceTextures.Reset();
+	}
+
+	FTraceWindow GTraceIndirect = { nullptr, FString(), 0, 0 };
+
+	void TraceIndirectArgs(WGPUBuffer Buffer, const FString& Name, uint64 Offset)
+	{
+		// the 20-byte argument block, from its 16-byte-aligned start
+		GTraceIndirect = { Buffer, TEXT("args:") + Name, Offset & ~uint64(15), uint32(Align((Offset & 15) + 20, uint64(16))) };
+	}
+
+	void TraceDrawEnd(const char* VertexShader, const char* PixelShader)
+	{
+		static const FString Filter = []() { FString Value; FParse::Value(FCommandLine::Get(), TEXT("WebGPUTraceDump="), Value); return Value; }();
+		const int32 Draw = GTraceDrawIndex++;
+		const bool bIndirect = GTraceIndirect.Buffer != nullptr;
+		if (bIndirect)
+		{
+			GTraceWindows.Add(GTraceIndirect);
+			GTraceIndirect.Buffer = nullptr;
+		}
+		if (Filter.IsEmpty() || GTraceWindows.Num() == 0)
+		{
+			return;
+		}
+		// "pass:<name part>" matches the render pass's name (depth passes bind no textures), anything else a bound texture's
+		bool bMatch = false;
+		// "indirect" matches every indirect draw (the instanced meshes' counts live in their argument buffers)
+		// "indirect:<pass part>" only those of matching render passes
+		const bool bIndirectFilter = Filter == TEXT("indirect") || Filter.StartsWith(TEXT("indirect:"));
+		const bool bByTexture = !Filter.StartsWith(TEXT("pass:")) && !bIndirectFilter;
+		if (Filter.StartsWith(TEXT("pass:")))
+		{
+			bMatch = GTracePass.Contains(Filter.Mid(5));
+		}
+		bMatch |= bIndirectFilter && bIndirect && (Filter.Len() <= 9 || GTracePass.Contains(Filter.Mid(9)));
+		for (const FString& Texture : GTraceTextures) { bMatch |= bByTexture && Texture.Contains(Filter); }
+		if (!bMatch)
+		{
+			return;
+		}
+		// w167: the indirect filter dumps one frame of instance data and arguments (the plain uniform buffers would flood the log)
+		static uint32 GIndirectFrame = 0;
+		if (bIndirectFilter)
+		{
+			if (GIndirectFrame == 0)
+			{
+				GIndirectFrame = GFrameNumberRenderThread;
+			}
+			if (GIndirectFrame != GFrameNumberRenderThread)
+			{
+				return;
+			}
+		}
+		for (const FTraceWindow& Window : GTraceWindows)
+		{
+			if (bIndirectFilter && Window.Name.StartsWith(TEXT("ub:")))
+			{
+				continue;
+			}
+			const FString Label = FString::Printf(TEXT("%s@draw%d(%hs/%hs,%s)"), *Window.Name, Draw, VertexShader, PixelShader, *GTracePass.Replace(TEXT(" "), TEXT("_")));
+			UE_LOGF(LogWebGPU, Display, "TRACE   dump %ls +%llu %u bytes (texture match *%ls*)", *Label, (unsigned long long)Window.Offset, Window.Size, *Filter);
+			DumpBufferWindow(Window.Buffer, Label, Window.Offset, Window.Size);
+		}
+	}
+
+	void RingAllocate(const void* Data, uint32 Size, WGPUBuffer& OutBuffer, uint64& OutOffset)
+	{
+		FSubmitStats::Add(EStat::RingAllocs);
+		FSubmitStats::Add(EStat::RingBytes, Size);
+		if (SubmitLevers().bRingBatch)
+		{
+			GBatchedRing.Allocate(Data, Size, OutBuffer, OutOffset);
+		}
+		else
+		{
+			FSubmitStats::Add(EStat::RingWrites);
+			Exec().Ring.Allocate(Data, Size, OutBuffer, OutOffset);
+		}
+	}
+
+	void UniformRingWrite(const void* Data, uint32 Size, WGPUBuffer& OutBuffer, uint64& OutOffset)
+	{
+		if (!GUniformRing)
+		{
+			WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+			Desc.size = UniformRingSize;
+			Desc.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst | (BufferDumpsEnabled() ? WGPUBufferUsage_CopySrc : WGPUBufferUsage_None);   // w167: trace dumps copy from it
+			GUniformRing = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+		}
+		// Each slot keeps room for a whole 64 KB block past it, so a shader's binding of this buffer stays inside the ring
+		const uint64 Aligned = Align(uint64(FMath::Max<uint32>(Size, 16)), uint64(256));
+		if (GUniformRingOffset + Aligned + 65536 > UniformRingSize)
+		{
+			FlushUniformPending();
+			GUniformRingOffset = 0;
+		}
+		OutBuffer = GUniformRing;
+		OutOffset = GUniformRingOffset;
+		GUniformRingOffset += Aligned;
+		GUniformRingSinceSubmit += Aligned;
+		if (GUniformRingSinceSubmit > UniformRingSize - 65536)
+		{
+			static bool bWarned = false;
+			if (!bWarned)
+			{
+				bWarned = true;
+				UE_LOGF(LogWebGPU, Error, "The uniform ring wrapped within one submission (%llu KB since the last submit): single-frame uniform data was overwritten before use", (unsigned long long)(GUniformRingSinceSubmit / 1024));
+			}
+		}
+		if (SubmitLevers().bBatchUniformRing)
+		{
+			// w167 (ubbatch): the slot joins the run written at the submit (slots are allocated in order, so runs are contiguous
+			// until the ring wraps, which flushes first); every draw that reads it runs after that write
+			if (GUniformPending.Num() && GUniformPendingBase + uint64(GUniformPending.Num()) != OutOffset)
+			{
+				FlushUniformPending();
+			}
+			if (GUniformPending.Num() == 0)
+			{
+				GUniformPendingBase = OutOffset;
+			}
+			const int32 At = GUniformPending.Num();
+			GUniformPending.AddZeroed(int32(Aligned));
+			FMemory::Memcpy(GUniformPending.GetData() + At, Data, Size);
+			return;
+		}
+		const uint32 WriteSize = Align(Size, 4u);
+		if (WriteSize == Size)
+		{
+			wgpuQueueWriteBuffer(GWebGPU.Queue, OutBuffer, OutOffset, Data, Size);
+		}
+		else
+		{
+			TArray<uint8> Padded; Padded.SetNumZeroed(WriteSize);
+			FMemory::Memcpy(Padded.GetData(), Data, Size);
+			wgpuQueueWriteBuffer(GWebGPU.Queue, OutBuffer, OutOffset, Padded.GetData(), WriteSize);
+		}
+		FSubmitStats::Add(EStat::BufferWrites);
+	}
+
+	// w167 (vbarena)
+	constexpr uint64 VolatileArenaSize = 8 * 1024 * 1024;
+	WGPUBuffer GVolatileArena = nullptr;
+	TArray<uint8> GVolatileShadow;
+	uint64 GVolatileOffset = 0, GVolatileSinceSubmit = 0;
+	uint64 GVolatileDirtyLo = ~uint64(0), GVolatileDirtyHi = 0;
+
+	void FlushVolatileArena()
+	{
+		if (GVolatileDirtyHi > GVolatileDirtyLo)
+		{
+			wgpuQueueWriteBuffer(GWebGPU.Queue, GVolatileArena, GVolatileDirtyLo, GVolatileShadow.GetData() + GVolatileDirtyLo, size_t(GVolatileDirtyHi - GVolatileDirtyLo));
+			FSubmitStats::Add(EStat::BufferWrites);
+			FSubmitStats::NoteUpload([]() { return FString(TEXT("vbarena:batched")); }, GVolatileDirtyHi - GVolatileDirtyLo);
+		}
+		GVolatileDirtyLo = ~uint64(0);
+		GVolatileDirtyHi = 0;
+	}
+
+	bool UsesVolatileArena(EBufferUsageFlags Usage, uint32 Size)
+	{
+		// only what binds as vertex or index data (no views, copies or readbacks of it), and small
+		const EBufferUsageFlags Allowed = BUF_Volatile | BUF_VertexBuffer | BUF_IndexBuffer;
+		return SubmitLevers().bVolatileArena && EnumHasAnyFlags(Usage, BUF_Volatile) && EnumHasAnyFlags(Usage, BUF_VertexBuffer | BUF_IndexBuffer)
+			&& !EnumHasAnyFlags(Usage, ~Allowed) && Size > 0 && Size <= 256 * 1024;
+	}
+
+	void VolatileArenaAllocate(uint64 Size, WGPUBuffer& OutBuffer, uint64& OutOffset)
+	{
+		if (!GVolatileArena)
+		{
+			WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+			Desc.size = VolatileArenaSize;
+			Desc.usage = WGPUBufferUsage_Vertex | WGPUBufferUsage_Index | WGPUBufferUsage_CopyDst | WGPUBufferUsage_CopySrc;
+			GVolatileArena = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+			GVolatileShadow.SetNumZeroed(int32(VolatileArenaSize));
+		}
+		const uint64 Aligned = Align(FMath::Max<uint64>(Size, 4), uint64(256));
+		if (GVolatileOffset + Aligned > VolatileArenaSize)
+		{
+			FlushVolatileArena();   // the dirty range must not span the wrap
+			GVolatileOffset = 0;
+		}
+		OutBuffer = GVolatileArena;
+		OutOffset = GVolatileOffset;
+		GVolatileOffset += Aligned;
+		GVolatileSinceSubmit += Aligned;
+		if (GVolatileSinceSubmit > VolatileArenaSize)
+		{
+			static bool bWarned = false;
+			if (!bWarned)
+			{
+				bWarned = true;
+				UE_LOGF(LogWebGPU, Error, "The volatile arena wrapped within one submission (%llu KB since the last submit): volatile vertex data was overwritten before use", (unsigned long long)(GVolatileSinceSubmit / 1024));
+			}
+		}
+	}
+
+	void VolatileArenaWrite(uint64 Offset, const void* Data, uint64 Size)
+	{
+		if (!GVolatileArena || Size == 0 || Offset + Size > VolatileArenaSize)
+		{
+			return;
+		}
+		FMemory::Memcpy(GVolatileShadow.GetData() + Offset, Data, Size);
+		GVolatileDirtyLo = FMath::Min(GVolatileDirtyLo, Offset & ~uint64(3));
+		GVolatileDirtyHi = FMath::Max(GVolatileDirtyHi, Align(Offset + Size, uint64(4)));
+	}
+
+	void RingFlushAndReset()
+	{
+		GUniformRingSinceSubmit = 0;
+		GVolatileSinceSubmit = 0;
+		FlushVolatileArena();
+		FlushUniformPending();
+		GBatchedRing.FlushAndReset();
+		Exec().Ring.Reset();
+	}
+}

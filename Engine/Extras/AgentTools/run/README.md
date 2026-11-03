@@ -1,7 +1,7 @@
 # The run core (UE 5.9, `Engine/Extras/AgentTools/run`)
 
 Platform-neutral pieces every UE run harness shares (PLAN.md 2.10, D-13): one marker contract, one `result.json` v1, one
-fixture table, a native runner and a scoreboard. The web harness (`Engine/Platforms/HTML5/Build/Tools/web`) imports these;
+fixture table, a native runner and a scoreboard. The web harness (`Engine/Platforms/Wasm/Build/Tools/web`) imports these;
 native runs use them directly. Python 3.10+, standard library only (`psutil` optional for memory samples).
 
 | File | What |

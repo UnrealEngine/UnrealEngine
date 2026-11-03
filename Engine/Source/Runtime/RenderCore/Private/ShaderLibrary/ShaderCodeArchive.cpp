@@ -3074,7 +3074,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	const FIoStoreShaderCodeEntry& ShaderEntry = Header.ShaderEntries[ShaderIndex];
 	const int32 GroupIndex = GetGroupIndexForShader(ShaderIndex);
 
-#if PLATFORM_HTML5
+#if PLATFORM_WASM
 	// w190 (w186 S5.1): whether this group's read was already in flight (a preload) or is started by this call
 	bool bPreloadInFlightBefore = false;
 	{
@@ -3137,7 +3137,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 			{
 				UE_LOGF(LogShaderLibrary, Warning, "Spent %.2f ms in a blocking wait for shader preload, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d", WaitDuration * 1000.0, PreloadEntryPtr->NumRefs, PreloadEntryPtr->FramePreloadStarted, GFrameNumber);
 			}
-#if PLATFORM_HTML5
+#if PLATFORM_WASM
 			{
 				// w190: which shader waited on which read (the chunk's container offset comes from the .utoc offline:
 				// Tools/Web/ema/preload_waits.py), counted over the run

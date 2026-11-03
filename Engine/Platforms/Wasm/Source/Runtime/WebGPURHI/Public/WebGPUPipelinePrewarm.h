@@ -1,0 +1,76 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// w163 (Docs/Plans/web-startup-w163.md C3, lane B1): pipeline prewarm and record. The game's Wasm driver reads a
+// recorded list (-WebGPUPipelineRecord makes the RHI keep one) and, as soon as the shader library is open, asks for each
+// render pipeline here, so the browser compiles them during the map load instead of at their first draws.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "RHIResources.h"
+
+/** One recorded render pipeline, rebuilt by the game: the shaders (from the shader library by hash), the states and the
+ *  vertex declaration (RHICreate*), and the pass it was drawn in */
+struct FWebGPUPrewarmDesc
+{
+	FGraphicsPipelineStateInitializer Init;    // BoundShaderState, BlendState, RasterizerState, DepthStencilState, PrimitiveType
+	TArray<uint32, TInlineAllocator<8>> ColorFormats;   // WGPUTextureFormat values, as recorded
+	uint32 DepthFormat = 0;                    // WGPUTextureFormat, 0 for none
+	uint32 SampleCount = 1;
+	uint32 Signatures[2] = { 0, 0 };           // the recorded bind-group layout signatures (vertex, pixel)
+	/** The recorded layouts' entries, 12 integers each (WebGPUPipelines.cpp LayoutEntryWords): a stage whose layout built
+	 *  with nothing bound differs from the record (bound depth or unfilterable textures) is made from these instead */
+	TArray<uint32> LayoutWords[2];
+	/** UE59 R5: each stage's storage texture formats as recorded ("storage" in the warm-list line: (binding, WGPUTextureFormat)
+	 *  pairs); they pick the module variant, as for compute. Empty for a list recorded before them */
+	TArray<TPair<uint32, uint32>> StorageFormats[2];
+};
+
+/** Queues the pipeline's async creation on the executor (counted in r.WebGPU.PendingPipelines while it compiles). Skipped
+ *  when its layouts, built with nothing bound, differ from the recorded signatures */
+WEBGPURHI_API void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc);
+
+#define WEBGPU_HAS_COMPUTE_PREWARM 1   // the game's driver builds its compute replay only against an engine with this
+
+/** One recorded compute pipeline (w163, the proctex bake's ~35): the shader (from the shader library by hash), its bind
+ *  group's signature and layout entries (12 integers each) and the storage texture formats it was dispatched with */
+struct FWebGPUComputePrewarmDesc
+{
+	FComputeShaderRHIRef Shader;
+	uint32 Signature = 0;
+	TArray<uint32> LayoutWords;
+	TArray<TPair<uint32, uint32>> StorageFormats;   // (binding, WGPUTextureFormat)
+};
+
+/** Queues the compute pipeline's async creation on the executor (r.WebGPU.PendingComputePipelines while it compiles); a
+ *  dispatch that needs it before it is ready creates it synchronously (counted as late) */
+WEBGPURHI_API void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc);
+
+/** -WebGPUPipelineRecord: the JSON lines recorded since the last call, one per new render or compute pipeline */
+WEBGPURHI_API void WebGPUTakeRecordedPipelines(TArray<FString>& OutLines);
+
+/** Prewarms queued, created (a new cache entry) and skipped (no shader module, or a layout mismatch) */
+WEBGPURHI_API void WebGPUPrewarmStats(int32& OutQueued, int32& OutCreated, int32& OutSkipped);
+
+/** w163: render and compute pipelines still compiling asynchronously, readable from any thread. The cvars
+ *  r.WebGPU.PendingPipelines and r.WebGPU.PendingComputePipelines are references the RHI writes directly, so a game-thread
+ *  GetInt() returns their registration value (0), not the count: the loading cover and the proctex bake read 0 */
+#define WEBGPU_HAS_PENDING_COUNTS 1
+WEBGPURHI_API int32 WebGPUPendingRenderPipelines();
+WEBGPURHI_API int32 WebGPUPendingComputePipelines();
+
+/** w163: render pipelines still compiling that a draw has asked for (and skipped); prewarm compiles nobody has drawn yet are
+ *  not among them. The loading cover waits for these instead of every pending one (-DemolitionCoverAllPending: all) */
+#define WEBGPU_HAS_WANTED_COUNTS 1
+WEBGPURHI_API int32 WebGPUWantedRenderPipelines();
+/** w163: draws skipped so far because their pipeline was still compiling (the game counts those after the cover's lift) */
+WEBGPURHI_API int32 WebGPUDrawsSkippedPending();
+/** w163: the RHI's blocking waits since the last summary (counts and ms by kind: andwait, gpuidle, bufferlock, staginglock,
+ *  readsurface, inflight; executor busy and yield time), as the viewport's "end drawing viewport" lines print them; taking it
+ *  resets them. For the game's start-up diagnostics (the cold gap before the loading movie finishes) */
+#define WEBGPU_HAS_WAIT_SUMMARY 1
+WEBGPURHI_API FString WebGPUTakeWaitSummary();
+/** The large-game web port R2 (0a3ae5d): the WGPUTextureFormat of the back buffer (bgra8unorm, or with -WebGPUCanvasPreferred the browser's
+ *  preferred canvas format: rgba8unorm on Linux Chrome), so a warm list recorded with one format maps its back-buffer
+ *  pipelines to the running one */
+#define WEBGPU_HAS_BACKBUFFER_FORMAT 1
+WEBGPURHI_API uint32 WebGPUBackBufferFormat();

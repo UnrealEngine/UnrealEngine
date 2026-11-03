@@ -10,7 +10,7 @@ raw keys, console.log (every line stamped `[  s.sss]` with the harness clock), t
 
 Read `pass`, `reasons`, `exit_code` and `config` before any number. Times in `markers_s` are seconds since the run's origin
 (navigation start on the web, process launch natively). The same schema is written by native runs (AgentTools/run) and web
-runs (HTML5/Build/Tools/web); AIX-3's in-process result file is merged into `process_result` when the run left one.
+runs (Wasm/Build/Tools/web); AIX-3's in-process result file is merged into `process_result` when the run left one.
 """
 
 from __future__ import annotations

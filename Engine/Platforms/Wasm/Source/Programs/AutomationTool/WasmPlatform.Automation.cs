@@ -1,0 +1,1019 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// w161 (Docs/Plans/browser-port.md P5.8): UAT for Wasm. Stages the game's .js and .wasm and the page template, cooks for
+// the "Wasm" target platform, paks and IoStore with Zlib (no Oodle at run time, D8) and writes wasm-manifest.json: every
+// staged data file the page mounts read-only through WasmFS's fetch backend (WasmStartup.cpp). No devices, no deploy and
+// no run: the game clone's Tools/Web/serve.py and run_page.py serve and drive the staged folder.
+
+using System;
+using System.Buffers;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using AutomationTool;
+using EpicGames.Core;
+using Microsoft.Extensions.Logging;
+using UnrealBuildTool;
+
+public class WasmPlatform : Platform
+{
+	public WasmPlatform() : base(UnrealTargetPlatform.Wasm)
+	{
+	}
+
+	public override bool IsSupported { get { return true; } }
+
+	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
+	{
+		return "Wasm";
+	}
+
+	public override string GetEditorCookPlatform()
+	{
+		return "Wasm";
+	}
+
+	public override bool DeployLowerCaseFilenames(StagedFileType FileType)
+	{
+		return false;
+	}
+
+	public override PakType RequiresPak(ProjectParams Params)
+	{
+		return PakType.Always;
+	}
+
+	/// <summary>UE59 Q-67 (A13, EMA ue59-trim-q67raw-2 / -q67zlib-2: Shipping, 50 Mbit/s, 6 runs each): raw containers with
+	/// Brotli siblings reach READY 0.78 s sooner than Zlib and fetch 11.5 MB less, for +52 MB of browser cache (no block decode
+	/// on the main path). That held while the web had only Zlib; since WEB-12 the packaging settings' Oodle Kraken is the
+	/// default (below), and [/Script/WasmTargetPlatform.WasmTargetSettings] bCompressContainers=False stages them
+	/// uncompressed (as -ForceUncompressed)</summary>
+	public override void PlatformSetupParams(ref ProjectParams ProjParams)
+	{
+		base.PlatformSetupParams(ref ProjParams);
+		// ProjectParams declares ForceCompressed but nothing parses -ForceCompressed (the stage
+		// stayed uncompressed): read it here, so the switch the log and BaseWasmGame.ini name works
+		if (!ProjParams.ForceCompressed && Environment.GetCommandLineArgs().Any(x => x.Equals("-ForceCompressed", StringComparison.OrdinalIgnoreCase)))
+		{
+			ProjParams.ForceCompressed = true;
+			Logger.LogInformation("Wasm: -ForceCompressed: containers staged compressed");
+		}
+		if (ProjParams.ForceCompressed || ProjParams.RawProjectPath == null)
+		{
+			return;
+		}
+		ConfigHierarchy Config = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjParams.RawProjectPath), TargetPlatformType);
+		// UE59 Q-67 with WEB-12 (TPWebL, Development, cloud L4 hosts, 6 runs each): with Oodle
+		// in wasm, Kraken containers reach READY 1.9 % sooner at 50 Mbit/s and 4.8 % at 300 Mbit/s than raw + Brotli and halve
+		// the cache, so they are the default (Daniel, 2026-11-02 18:11Z); bCompressContainers=False stages them uncompressed
+		bool bCompress = !Config.GetBool("/Script/WasmTargetPlatform.WasmTargetSettings", "bCompressContainers", out bool Value) || Value;
+		if (!bCompress && !ProjParams.ForceUncompressed)
+		{
+			ProjParams.ForceUncompressed = true;
+			Logger.LogInformation("Wasm: containers staged uncompressed (bCompressContainers=False; the default is Oodle Kraken)");
+		}
+	}
+
+	// UE59 WEB-12: no forced compression format. The web decodes Oodle (Build/ThirdParty/OodleData), so the packaging settings
+	// decide, as on other platforms (Oodle Kraken from BaseGame.ini when containers are compressed)
+
+	// UE59 WEB-13 (a 17.2 MB padding share in one container): no compression-block alignment in the web's
+	// containers. The 64 KiB default pads every block that would cross a boundary, which only helps a disk read; the browser
+	// reads ranges (49.33 -> 45.18 MB on one test stage)
+	public override string GetPlatformIoStoreCommandLine(ProjectParams Params, DeploymentContext SC)
+	{
+		return " -iostorepatchpaddingalign=0" + ScriptObjectsEmptyArgument(SC);
+	}
+
+	// UE59 xweb (Excavator w187 Z4, 1.151 MB of global.ucas on the wire): a Shipping stage gets an empty script-object table
+	// (-ScriptObjectsEmpty, IoStoreUtilities.cpp). The runtime reads the table only for script import debugging
+	// (AsyncLoading2.cpp, ALT2_ENABLE_SCRIPT_IMPORTS_DEBUGGING, off in Shipping) and checks only that the chunk exists.
+	// Development and Test stages keep the table, as does a stage that mixes configurations.
+	static string ScriptObjectsEmptyArgument(DeploymentContext SC)
+	{
+		bool bAllShipping = SC.StageTargets.Count > 0 && SC.StageTargets.All(x => x.Receipt.Configuration == UnrealTargetConfiguration.Shipping);
+		if (bAllShipping)
+		{
+			Logger.LogInformation("Wasm: Shipping stage: the script-object table is written empty");
+		}
+		return bAllShipping ? " -ScriptObjectsEmpty" : "";
+	}
+
+	public override void GetFilesToDeployOrStage(ProjectParams Params, DeploymentContext SC)
+	{
+		// The game's .js and .wasm (and .symbols) are the receipt's build products
+		foreach (StageTarget Target in SC.StageTargets)
+		{
+			SC.StageBuildProductsFromReceipt(Target.Receipt, Target.RequireFilesExist, Params.bTreatNonShippingBinariesAsDebugFiles);
+			// The receipt lists only the .js: em++ writes the .wasm (and the Shipping .symbols map) beside it
+			foreach (BuildProduct Product in Target.Receipt.BuildProducts.Where(x => x.Path.HasExtension(".js")))
+			{
+				foreach (string Extension in new[] { ".wasm", ".js.symbols" })
+				{
+					FileReference Sibling = Product.Path.ChangeExtension(Extension);
+					if (FileReference.Exists(Sibling))
+					{
+						// UE59 WEB-13: the symbol map is a debug file: staged for symbolizing, never in the download set
+						SC.StageFile(Extension == ".js.symbols" ? StagedFileType.DebugNonUFS : StagedFileType.NonUFS, Sibling);
+					}
+				}
+			}
+		}
+
+		// The page: index.html and the runtime scripts at the stage root
+		DirectoryReference Template = DirectoryReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Template");
+		// UE59 POL-4: a project's Build/Wasm/Template/ replaces the engine's template file by file (and may add files)
+		DirectoryReference ProjectTemplate = DirectoryReference.Combine(SC.ProjectRoot, "Build", "Wasm", "Template");
+		SortedDictionary<string, FileReference> PageFiles = new SortedDictionary<string, FileReference>(StringComparer.OrdinalIgnoreCase);
+		foreach (DirectoryReference Source in new[] { Template, ProjectTemplate })
+		{
+			if (DirectoryReference.Exists(Source))
+			{
+				foreach (FileReference File in DirectoryReference.EnumerateFiles(Source, "*", SearchOption.AllDirectories))
+				{
+					PageFiles[File.MakeRelativeTo(Source).Replace('\\', '/')] = File;
+				}
+			}
+		}
+		if (DirectoryReference.Exists(ProjectTemplate))
+		{
+			Logger.LogInformation("Wasm: the project's Build/Wasm/Template overrides the engine template ({Count} files)", DirectoryReference.EnumerateFiles(ProjectTemplate, "*", SearchOption.AllDirectories).Count());
+		}
+		PageSettings Settings = PageSettings.Read(Params, SC);
+		foreach (KeyValuePair<string, FileReference> Pair in PageFiles)
+		{
+			FileReference File = Pair.Value;
+			StagedFileReference Staged = new StagedFileReference(Pair.Key);
+			// UE59 WEB-9/WEB-13: index.html names the project whose .js and .wasm it loads (%UE_PROJECT%) and its title
+			// (%UE_TITLE%, PageTitle); WEB-21/POL-48 fill the page settings, POL-4 the branding
+			if (Pair.Key.Equals("index.html", StringComparison.OrdinalIgnoreCase))
+			{
+				string Title = String.IsNullOrWhiteSpace(Settings.Get("PageTitle")) ? Params.ShortProjectName : Settings.Get("PageTitle");
+				// %UE_GAME%: the game target whose script the page loads (LyraGame for project Lyra); the project's name when
+				// nothing was staged from a receipt
+				string GameName = SC.StageTargets.Select(x => x.Receipt.TargetName).FirstOrDefault(x => !String.IsNullOrEmpty(x)) ?? Params.ShortProjectName;
+				string Page = System.IO.File.ReadAllText(File.FullName).Replace("%UE_PROJECT%", Params.ShortProjectName).Replace("%UE_GAME%", GameName).Replace("%UE_TITLE%", System.Net.WebUtility.HtmlEncode(Title));
+				Page = Settings.ApplyToPage(Page);
+				Page = Settings.ApplyQueryArgs(Page, Params.ClientConfigsToBuild.Contains(UnrealTargetConfiguration.Shipping) || Params.ClientConfigsToBuild.Contains(UnrealTargetConfiguration.Test));
+				Page = Settings.ApplyBranding(Page, SC);
+				FileReference Generated = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Wasm", "index.html");
+				DirectoryReference.CreateDirectory(Generated.Directory);
+				System.IO.File.WriteAllText(Generated.FullName, Page, new UTF8Encoding(false));
+				SC.StageFile(StagedFileType.NonUFS, Generated, Staged);
+				continue;
+			}
+			SC.StageFile(StagedFileType.NonUFS, File, Staged);
+		}
+
+		// UE59 REN-11a (render's request): per-tier delivery
+		StageDesktopTierLoose(Params, SC);
+		StagePipelineLists(Params, SC);
+	}
+
+	/// <summary>The project's pipeline prewarm lists (Build/Wasm/PipelinePrewarm/PipelinePrewarm-&lt;shader format&gt;.jsonl,
+	/// made by Build/Tools/web/pipeline_list.py from a -WebGPUPipelineRecord run), staged loose in the project's Content folder,
+	/// where WasmPage's WasmPipelinePrewarm.cpp reads the running tier's list at the end of engine init. Loose, so each tier
+	/// fetches only its own list (the desktop tier's name matches DesktopTierFile)</summary>
+	static void StagePipelineLists(ProjectParams Params, DeploymentContext SC)
+	{
+		DirectoryReference Lists = DirectoryReference.Combine(SC.ProjectRoot, "Build", "Wasm", "PipelinePrewarm");
+		if (!DirectoryReference.Exists(Lists))
+		{
+			return;
+		}
+		foreach (FileReference File in DirectoryReference.EnumerateFiles(Lists, "PipelinePrewarm-*.jsonl"))
+		{
+			SC.StageFile(StagedFileType.NonUFS, File, new StagedFileReference($"{Params.ShortProjectName}/Content/{File.GetFileName()}"));
+			Logger.LogInformation("Wasm: pipeline prewarm list {Name} ({Lines} pipelines) staged", File.GetFileName(), System.IO.File.ReadLines(File.FullName).Count(x => x.Length > 0));
+		}
+	}
+
+	/// <summary>The desktop tier's own files: its shader libraries and shader type info (-SF_WEBGPU_SM5-), its global shader
+	/// map (GlobalShaderCache-SP_WEBGPU_SM5.bin) and anything else cooked per SP_WEBGPU_SM5 (a pipeline list, REN-12)</summary>
+	static readonly System.Text.RegularExpressions.Regex DesktopTierFile = new System.Text.RegularExpressions.Regex(@"[-_.]S[FP]_WEBGPU_SM5(?:[-_.]|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+	/// <summary>UE59 REN-11a (render's request): per-tier delivery. The desktop tier's files leave the containers and are
+	/// staged loose, so a mobile-tier player never fetches them: the page's data cache (sw.js) prefetches only Content/Paks,
+	/// and the engine opens a loose file only on the tier that reads it (RenderCore ShouldLookForLooseCookedChunks on Wasm:
+	/// a library the containers do not hold is opened from the loose file, through the page's fetch backend)</summary>
+	// The cooked files are staged (UFS) after this hook runs, so they are staged loose here from the cook folder, and
+	// [WasmDesktopTierLoose] in Engine/Platforms/Wasm/Config/BaseWasmPakFileRules.ini keeps their UFS copies out of the
+	// paks and containers
+	static void StageDesktopTierLoose(ProjectParams Params, DeploymentContext SC)
+	{
+		if (SC.PlatformCookDir == null || !DirectoryReference.Exists(SC.PlatformCookDir))
+		{
+			return;
+		}
+		int Count = 0;
+		long Bytes = 0;
+		foreach (FileReference File in DirectoryReference.EnumerateFiles(SC.PlatformCookDir, "*", SearchOption.AllDirectories))
+		{
+			if (!DesktopTierFile.IsMatch(File.GetFileName()) || (SC.MetadataDir != null && File.IsUnderDirectory(SC.MetadataDir)) || File.FullName.Replace('\\', '/').Contains("/Metadata/"))
+			{
+				continue;
+			}
+			SC.StageFile(StagedFileType.NonUFS, File, new StagedFileReference(File.MakeRelativeTo(SC.PlatformCookDir)));
+			Count++;
+			Bytes += new FileInfo(File.FullName).Length;
+		}
+		Logger.LogInformation("Wasm: per-tier delivery: {Count} desktop-tier files ({MiB:F2} MiB) staged loose, outside the containers", Count, Bytes / 1048576.0);
+	}
+
+	public override void Package(ProjectParams Params, DeploymentContext SC, int WorkingCL)
+	{
+		RemoveUnloadedFiles(SC.StageDirectory, Params.ShortProjectName);
+		ApplyRelayout(Params, SC);
+		SplitDebugFiles(SC.StageDirectory);
+		// UE59 POL-13: -archive copies only the stage folder; the debug files go beside it as <archive>/<platform>-Debug
+		if (Params.Archive && !String.IsNullOrEmpty(Params.ArchiveDirectoryParam))
+		{
+			DirectoryReference DebugDirectory = new DirectoryReference(SC.StageDirectory.FullName.TrimEnd('\\', '/') + "-Debug");
+			DirectoryReference ArchiveDebug = DirectoryReference.Combine(new DirectoryReference(Params.ArchiveDirectoryParam), SC.FinalCookPlatform + "-Debug");
+			if (DirectoryReference.Exists(ArchiveDebug))
+			{
+				DirectoryReference.Delete(ArchiveDebug, true);
+			}
+			if (DirectoryReference.Exists(DebugDirectory))
+			{
+				foreach (FileReference File in DirectoryReference.EnumerateFiles(DebugDirectory, "*", SearchOption.AllDirectories))
+				{
+					FileReference Target = FileReference.Combine(ArchiveDebug, File.MakeRelativeTo(DebugDirectory));
+					DirectoryReference.CreateDirectory(Target.Directory);
+					FileReference.Copy(File, Target, true);
+				}
+				Logger.LogInformation("Wasm: debug files archived to {ArchiveDebug}", ArchiveDebug);
+			}
+		}
+		RemoveOrphanSiblings(SC.StageDirectory);
+		WriteTiers(Params, SC);
+		WriteManifest(SC.StageDirectory);
+		// UE59 WEB-13: in Test and Shipping every file at Brotli quality 11 with a
+		// 24-bit window (14 MB less than q5 on one 300 MB wasm; 5.8 MB less on a 210 MB container, about 10 min more staging);
+		// Development everything at quality 5 for restage speed
+		bool bRelease = Params.ClientConfigsToBuild.Contains(UnrealTargetConfiguration.Shipping) || Params.ClientConfigsToBuild.Contains(UnrealTargetConfiguration.Test);
+		// UE59 POL-48: the qualities come from the project settings (BrotliQualityRelease, BrotliQualityDevelopment)
+		PageSettings Settings = PageSettings.Read(Params, SC);
+		int Quality = bRelease ? Math.Clamp(Settings.GetInt("BrotliQualityRelease", 11), 1, 11) : Math.Clamp(Settings.GetInt("BrotliQualityDevelopment", 5), 1, 11);
+		WriteBrotliSiblings(SC.StageDirectory, bRelease, Quality);
+		WriteCacheList(SC.StageDirectory);
+		LogServeHint();
+	}
+
+	public override IProcessResult RunClient(ERunOptions ClientRunFlags, string ClientApp, string ClientCmdLine, ProjectParams Params)
+	{
+		throw new AutomationException("Wasm: -run needs the staged folder: BuildCookRun -platform=Wasm ... -stage -run");
+	}
+
+	/// <summary>UE59 WEB-21: BuildCookRun -run (and the editor's Launch on a browser) serves the staged folder with the engine's
+	/// web server (Build/Tools/web/serve.py: cross-origin isolation, ranges, .br) on 127.0.0.1 and opens the page in the
+	/// default browser with the run's arguments as ?args=. -WasmPort=N (default 8900); -WasmNoBrowser, or -unattended, only
+	/// serves; -WasmServeSeconds=N checks the page answers, serves N seconds and stops (scripted checks). Otherwise UAT waits
+	/// until the server stops: 10 s after the page's tab is closed, or when stopped by hand with -WasmKeepServing</summary>
+	public override IProcessResult RunClient(ERunOptions ClientRunFlags, string ClientApp, string ClientCmdLine, ProjectParams Params, DeploymentContext SC)
+	{
+		string[] Args = Environment.GetCommandLineArgs();
+		int Port = int.TryParse(ParseParamValue(Args, "WasmPort"), out int P) && P > 0 && P < 65536 ? P : 8900;
+		// UE59 WEB-21: the editor's Wasm.LaunchOn passes these two through the environment (its launcher profile has no
+		// field for platform switches); a switch on UAT's command line wins
+		int ServeSeconds = int.TryParse(ParseParamValue(Args, "WasmServeSeconds") ?? Environment.GetEnvironmentVariable("UE59_WASM_SERVE_SECONDS"), out int S) ? S : 0;
+		bool bOpenBrowser = !Params.Unattended && !Args.Any(x => x.Equals("-WasmNoBrowser", StringComparison.OrdinalIgnoreCase))
+			&& Environment.GetEnvironmentVariable("UE59_WASM_NO_BROWSER") != "1";
+
+		// UE59 WEB-21: the editor's Launch On stages without -package, and the page cannot start without wasm-manifest.json
+		// ("The game files are missing"): finish the page here the way Package does
+		// (review R5-PAGE-4) a manifest older than a staged file is from an earlier packaged run into a kept stage: redo it
+		FileReference Manifest = FileReference.Combine(SC.StageDirectory, "wasm-manifest.json");
+		if (!FileReference.Exists(Manifest))
+		{
+			Logger.LogInformation("Wasm: the stage was not packaged (Launch On): writing the page's file lists before serving");
+			Package(Params, SC, 0);
+		}
+		else
+		{
+			DateTime ManifestTime = File.GetLastWriteTimeUtc(Manifest.FullName);
+			// only the files the manifest lists (WriteManifest's filter): Package's own later outputs do not count
+			bool bStale = Directory.EnumerateFiles(SC.StageDirectory.FullName, "*", SearchOption.AllDirectories)
+				.Select(F => (Full: F, Relative: Path.GetRelativePath(SC.StageDirectory.FullName, F).Replace('\\', '/')))
+				.Where(F => F.Relative.Contains('/') && !F.Relative.Contains("/Binaries/") && !F.Relative.EndsWith(".br"))
+				.Any(F => File.GetLastWriteTimeUtc(F.Full) > ManifestTime);
+			if (bStale)
+			{
+				Logger.LogInformation("Wasm: wasm-manifest.json is older than staged files (a kept stage): writing the page's file lists again");
+				Package(Params, SC, 0);
+			}
+		}
+
+		FileReference Python = FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Binaries", "ThirdParty", "Python3", "Win64", "python.exe");
+		FileReference Serve = FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Tools", "web", "serve.py");
+		if (!FileReference.Exists(Serve))
+		{
+			throw new AutomationException("Wasm: the engine's web server is missing: {0}", Serve);
+		}
+		string PythonExe = FileReference.Exists(Python) ? Python.FullName : "python";
+		string ServeArgs = String.Format("-I -B \"{0}\" --root \"{1}\" --port {2} --bind 127.0.0.1", Serve.FullName, SC.StageDirectory.FullName, Port);
+		// The run ends with the page: the page holds a session request open (?ue-session=1) and the server exits 10 s after the
+		// last one closes, so UAT, and the editor's Launch On task waiting on it, finish when the player closes the tab (a reload
+		// reconnects within the 10 s). Not with -WasmServeSeconds (a timed check) or -WasmKeepServing
+		bool bEndWithPage = ServeSeconds <= 0 && !Args.Any(x => x.Equals("-WasmKeepServing", StringComparison.OrdinalIgnoreCase));
+		if (bEndWithPage)
+		{
+			ServeArgs += " --exit-after-session 10";
+		}
+		// UE59 POL-49: -WasmNet=<profile> shapes the responses (serve.py --net: none, 300mbit, 50mbit, 10mbit or <mbit>:<rtt ms>)
+		string Net = ParseParamValue(Args, "WasmNet");
+		if (!String.IsNullOrWhiteSpace(Net))
+		{
+			if (!System.Text.RegularExpressions.Regex.IsMatch(Net, "^[A-Za-z0-9.:]+$"))
+			{
+				throw new AutomationException("Wasm: -WasmNet={0} is not a profile (none, 300mbit, 50mbit, 10mbit or <mbit>:<rtt ms>)", Net);
+			}
+			ServeArgs += " --net " + Net;
+		}
+		else
+		{
+			Net = null;
+		}
+		// The browser: the Launch On device (Wasm@Chrome, Wasm@Edge, Wasm@Firefox; Wasm@LocalBrowser = the default
+		// browser), or -WasmBrowser=<name>
+		string Browser = ParseParamValue(Args, "WasmBrowser") ?? Params.DeviceNames.FirstOrDefault() ?? "LocalBrowser";
+		IProcessResult Server = Run(PythonExe, ServeArgs, null, ClientRunFlags | ERunOptions.NoWaitForExit);
+
+		// The run's own arguments go to the page as ?args= (the page puts them first; UE reads a map from the first token)
+		// UAT's own switches for a native client (its -project= path, the messaging and crash hooks) mean nothing in a browser
+		string PageArgs = String.Join(" ", System.Text.RegularExpressions.Regex.Matches(ClientCmdLine ?? "", "(?:[^\\s\"]+|\"[^\"]*\")+")
+			.Select(m => m.Value)
+			.Where(a => !a.StartsWith("-project=", StringComparison.OrdinalIgnoreCase) && !a.Equals("-Messaging", StringComparison.OrdinalIgnoreCase)
+				&& !a.Equals("-CrashForUAT", StringComparison.OrdinalIgnoreCase) && !a.Equals("-unattended", StringComparison.OrdinalIgnoreCase)));
+		List<string> QueryParts = new List<string>();
+		if (!String.IsNullOrWhiteSpace(PageArgs))
+		{
+			QueryParts.Add("args=" + Uri.EscapeDataString(PageArgs));
+		}
+		if (bEndWithPage)
+		{
+			QueryParts.Add("ue-session=1");
+		}
+		string Query = QueryParts.Count == 0 ? "" : "?" + String.Join("&", QueryParts);
+		string Url = String.Format("http://127.0.0.1:{0}/index.html{1}", Port, Query);
+		bool bServing = WaitForPage(String.Format("http://127.0.0.1:{0}/index.html", Port), 15);
+		if (!bServing)
+		{
+			Server.StopProcess();
+			throw new AutomationException("Wasm: the web server did not answer on port {0} within 15 s", Port);
+		}
+		Logger.LogInformation("Wasm: serving {Stage} at {Url}{Net}", SC.StageDirectory, Url, Net == null ? "" : " (network profile " + Net + ")");
+		// Without a browser (-WasmNoBrowser, -unattended) the chosen browser is still resolved and its command line logged
+		try
+		{
+			OpenBrowser(Browser, Url, Params, bOpenBrowser);
+		}
+		catch (Exception)
+		{
+			Server.StopProcess();   // an unknown or missing browser ends the run: leave no server behind
+			throw;
+		}
+		if (ServeSeconds > 0)
+		{
+			Thread.Sleep(TimeSpan.FromSeconds(ServeSeconds));
+			Server.StopProcess();
+			Server.ExitCode = 0;   // stopped on purpose: the run succeeded (a stopped process reports -1)
+			Logger.LogInformation("Wasm: served for {Seconds} s, stopped", ServeSeconds);
+		}
+		return Server;
+	}
+
+	/// <summary>UE59 POL-49: the browsers Launch On offers by name, and where each is installed (Windows). The editor's device
+	/// list (WasmLocalBrowserDevice.h FindBrowser) looks in the same places</summary>
+	static readonly (string Name, string Exe, string[] Folders)[] KnownBrowsers =
+	{
+		("Chrome", "chrome.exe", new[] { "%ProgramFiles%\\Google\\Chrome\\Application", "%ProgramFiles(x86)%\\Google\\Chrome\\Application", "%LOCALAPPDATA%\\Google\\Chrome\\Application" }),
+		("Edge", "msedge.exe", new[] { "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application", "%ProgramFiles%\\Microsoft\\Edge\\Application" }),
+		("Firefox", "firefox.exe", new[] { "%ProgramFiles%\\Mozilla Firefox", "%ProgramFiles(x86)%\\Mozilla Firefox" }),
+	};
+
+	/// <summary>The browser's executable where it is installed, or null</summary>
+	static string FindBrowserExe((string Name, string Exe, string[] Folders) Known)
+	{
+		return Known.Folders.Select(f => Path.Combine(Environment.ExpandEnvironmentVariables(f), Known.Exe)).FirstOrDefault(File.Exists);
+	}
+
+	/// <summary>The known browser (KnownBrowsers) that opens http links for this user, from the shell's URL association, or
+	/// null when it is another browser or cannot be read</summary>
+	[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+	static string GetDefaultBrowserName()
+	{
+		try
+		{
+			using (Microsoft.Win32.RegistryKey Key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\http\\UserChoice"))
+			{
+				string ProgId = Key?.GetValue("ProgId") as string ?? "";
+				if (ProgId.StartsWith("ChromeHTML", StringComparison.OrdinalIgnoreCase)) { return "Chrome"; }
+				if (ProgId.StartsWith("MSEdgeHTM", StringComparison.OrdinalIgnoreCase)) { return "Edge"; }
+				if (ProgId.StartsWith("FirefoxURL", StringComparison.OrdinalIgnoreCase)) { return "Firefox"; }
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return null;
+	}
+
+	/// <summary>Turnkey's devices: the default browser and each named browser found installed, the list the editor's target
+	/// platform offers (WasmLocalBrowserDevice.h). Turnkey resolves -device=Wasm@(name) from it, which the editor's Launch On
+	/// runs (VerifySdk) before it cooks, and the Platforms menu shows each one's status. A browser is always reachable and has
+	/// no software of its own to update</summary>
+	public override DeviceInfo[] GetDevices()
+	{
+		List<DeviceInfo> Devices = new List<DeviceInfo>();
+		if (OperatingSystem.IsWindows())
+		{
+			// Local Browser reports the version of the default browser when it is one of the known ones; otherwise none (Turnkey
+			// parses any non-null version, so never "")
+			string DefaultBrowser = GetDefaultBrowserName();
+			List<DeviceInfo> Named = new List<DeviceInfo>();
+			string DefaultVersion = null;
+			foreach (var Known in KnownBrowsers)
+			{
+				string Exe = FindBrowserExe(Known);
+				if (Exe != null)
+				{
+					string Version = System.Diagnostics.FileVersionInfo.GetVersionInfo(Exe).ProductVersion;
+					Version = String.IsNullOrWhiteSpace(Version) ? null : Version;
+					Named.Add(new DeviceInfo(UnrealTargetPlatform.Wasm, Known.Name, Known.Name, Version, "Browser", false, true));
+					if (Known.Name == DefaultBrowser)
+					{
+						DefaultVersion = Version;
+					}
+				}
+			}
+			string DefaultName = DefaultBrowser != null ? String.Format("Local Browser (default: {0})", DefaultBrowser) : "Local Browser (default)";
+			Devices.Add(new DeviceInfo(UnrealTargetPlatform.Wasm, DefaultName, "LocalBrowser", DefaultVersion, "Browser", true, true));
+			Devices.AddRange(Named);
+		}
+		return Devices.ToArray();
+	}
+
+	/// <summary>Opens the page: the default browser for LocalBrowser; a named browser with its own profile under
+	/// (Project)/Saved/Wasm/BrowserProfile/(name), so a run's site data (service worker, cache) stays out of the player's
+	/// everyday profile and survives between runs. The command line goes to the log; bLaunch false only logs it</summary>
+	static void OpenBrowser(string Browser, string Url, ProjectParams Params, bool bLaunch)
+	{
+		string Skipped = bLaunch ? "" : " (not started: -WasmNoBrowser or -unattended)";
+		if (String.IsNullOrWhiteSpace(Browser) || Browser.Equals("LocalBrowser", StringComparison.OrdinalIgnoreCase))
+		{
+			Logger.LogInformation("Wasm: default browser: {Url}{Skipped}", Url, Skipped);
+			if (bLaunch)
+			{
+				System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Url) { UseShellExecute = true });
+			}
+			return;
+		}
+		var Known = KnownBrowsers.FirstOrDefault(x => x.Name.Equals(Browser, StringComparison.OrdinalIgnoreCase));
+		if (Known.Name == null)
+		{
+			throw new AutomationException("Wasm: unknown browser '{0}' (LocalBrowser, {1})", Browser, String.Join(", ", KnownBrowsers.Select(x => x.Name)));
+		}
+		string Exe = FindBrowserExe(Known);
+		if (Exe == null)
+		{
+			throw new AutomationException("Wasm: {0} is not installed here (looked for {1} in {2})", Known.Name, Known.Exe, String.Join("; ", Known.Folders));
+		}
+		DirectoryReference ProfileDir = DirectoryReference.Combine(Params.RawProjectPath.Directory, "Saved", "Wasm", "BrowserProfile", Known.Name);
+		string BrowserArgs = Known.Name == "Firefox"
+			? String.Format("-no-remote -profile \"{0}\" \"{1}\"", ProfileDir.FullName, Url)
+			: String.Format("--user-data-dir=\"{0}\" --no-first-run --no-default-browser-check \"{1}\"", ProfileDir.FullName, Url);
+		Logger.LogInformation("Wasm: {Browser}: \"{Exe}\" {Args}{Skipped}", Known.Name, Exe, BrowserArgs, Skipped);
+		if (bLaunch)
+		{
+			DirectoryReference.CreateDirectory(ProfileDir);
+			System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Exe, BrowserArgs) { UseShellExecute = false });
+		}
+	}
+
+	/// <summary>True once the URL answers 200 within the given seconds</summary>
+	static bool WaitForPage(string Url, int Seconds)
+	{
+		using (System.Net.Http.HttpClient Client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(2) })
+		{
+			DateTime End = DateTime.UtcNow.AddSeconds(Seconds);
+			while (DateTime.UtcNow < End)
+			{
+				try
+				{
+					using (System.Net.Http.HttpResponseMessage Response = Client.GetAsync(Url).GetAwaiter().GetResult())
+					{
+						if ((int)Response.StatusCode == 200)
+						{
+							return true;
+						}
+					}
+				}
+				catch (Exception)
+				{
+				}
+				Thread.Sleep(250);
+			}
+		}
+		return false;
+	}
+
+	/// <summary>UE59 WEB-24: BuildCookRun -deploy plans a deploy of the staged folder with POL-42's tool
+	/// (Build/Tools/deploy/deploy.py): the release scan, the object list with content types and cache rules, the host's
+	/// limits, the switch, rollback and cleanup steps, and the host's configuration snippet, written to
+	/// (Project)/Saved/Wasm/Deploy/(prefix). It never uploads and reads no credentials: publishing stays a person's step.
+	/// -WasmHost=static|pages|r2worker|s3cf|netlify|zip (default static), -WasmDeployPrefix=(id) (default the UTC time),
+	/// -WasmDeployPrevious=(id) (the prefix live now, for the rollback step), -WasmDeployOut=(folder).
+	/// A blocked plan (scan findings, host limits) fails the command</summary>
+	public override void Deploy(ProjectParams Params, DeploymentContext SC)
+	{
+		string[] Args = Environment.GetCommandLineArgs();
+		// The editor's Launch On always adds -deploy (the step that installs a build on a device); a local browser needs
+		// nothing installed, so a run (-run) plans only when a host is named (Launch On failed on the plan)
+		if (Params.Run && ParseParamValue(Args, "WasmHost") == null)
+		{
+			Logger.LogInformation("Wasm: -deploy with -run: nothing to install for a local browser (name -WasmHost= to plan a deploy)");
+			return;
+		}
+		string Host = ParseParamValue(Args, "WasmHost") ?? "static";
+		string Prefix = ParseParamValue(Args, "WasmDeployPrefix") ?? DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
+		string Previous = ParseParamValue(Args, "WasmDeployPrevious");
+		foreach (string Value in new[] { Host, Prefix, Previous ?? "x" })
+		{
+			if (!System.Text.RegularExpressions.Regex.IsMatch(Value, "^[A-Za-z0-9._-]+$"))
+			{
+				throw new AutomationException("Wasm: -deploy: '{0}' is not a host or prefix name (letters, digits, . _ -)", Value);
+			}
+		}
+		DirectoryReference Out = ParseParamValue(Args, "WasmDeployOut") is string O ? new DirectoryReference(O)
+			: DirectoryReference.Combine(Params.RawProjectPath.Directory, "Saved", "Wasm", "Deploy", Prefix);
+		FileReference Python = FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Binaries", "ThirdParty", "Python3", "Win64", "python.exe");
+		FileReference Tool = FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Tools", "deploy", "deploy.py");
+		if (!FileReference.Exists(Tool))
+		{
+			throw new AutomationException("Wasm: -deploy: the deploy tool is missing: {0}", Tool);
+		}
+		string ToolArgs = String.Format("-I -B \"{0}\" --stage \"{1}\" --host {2} --prefix {3} --out \"{4}\"{5}", Tool.FullName,
+			SC.StageDirectory.FullName, Host, Prefix, Out.FullName, Previous == null ? "" : " --previous " + Previous);
+		IProcessResult Result = Run(FileReference.Exists(Python) ? Python.FullName : "python", ToolArgs, null, ERunOptions.Default);
+		if (Result.ExitCode == 1)
+		{
+			throw new AutomationException("Wasm: -deploy: the plan is blocked (release scan findings or host limits); see {0}", Out);
+		}
+		if (Result.ExitCode != 0)
+		{
+			throw new AutomationException("Wasm: -deploy: deploy.py failed with exit code {0}", Result.ExitCode);
+		}
+		Logger.LogInformation("Wasm: deploy plan for host {Host}, prefix {Prefix}: {Out} (plan only; nothing was uploaded)", Host, Prefix, Out);
+	}
+
+	/// <summary>UE59 WEB-13: loose folders the engine's staging rules add that the web build never loads (the debug
+	/// last-resort font, the GPU dump viewer, the project's splash images). They are removed from the staged folder before
+	/// wasm-manifest.json and wasm-cache.json are written, so neither lists them; {Project} is the project's name</summary>
+	static readonly string[] UnloadedDirectories = { "Engine/Content/SlateDebug", "Engine/Extras/GPUDumpViewer", "{Project}/Content/Splash" };
+
+	static void RemoveUnloadedFiles(DirectoryReference StageDirectory, string ProjectName)
+	{
+		foreach (string Name in UnloadedDirectories)
+		{
+			DirectoryReference Directory = DirectoryReference.Combine(StageDirectory, Name.Replace("{Project}", ProjectName));
+			if (!DirectoryReference.Exists(Directory))
+			{
+				continue;
+			}
+			List<FileReference> Files = DirectoryReference.EnumerateFiles(Directory, "*", SearchOption.AllDirectories).ToList();
+			long Bytes = Files.Sum(x => new FileInfo(x.FullName).Length);
+			DirectoryReference.Delete(Directory, true);
+			Logger.LogInformation("Wasm: removed {Directory} ({Count} files, {Megabytes:F1} MB): not loaded on the web", Name.Replace("{Project}", ProjectName), Files.Count, Bytes / 1e6);
+		}
+	}
+
+	/// <summary>UE59 TRIM-12: -WasmRelayoutDir=(dir) puts relaid containers (the trim skill's delivery/scripts/relayout.py:
+	/// the same chunks and blocks, physically reordered so what boot needs arrives first) in place of the staged ones before
+	/// the manifests and Brotli copies are written, so the lists carry their sizes and sha1s. Each (name).ucas needs its
+	/// (name).utoc beside it, and a container that is not staged is an error (a stale order would be silent otherwise)</summary>
+	static void ApplyRelayout(ProjectParams Params, DeploymentContext SC)
+	{
+		string Dir = ParseParamValue(Environment.GetCommandLineArgs(), "WasmRelayoutDir");
+		if (String.IsNullOrEmpty(Dir))
+		{
+			return;
+		}
+		DirectoryReference Relaid = new DirectoryReference(Dir);
+		if (!DirectoryReference.Exists(Relaid))
+		{
+			throw new AutomationException("Wasm: -WasmRelayoutDir={0} does not exist", Dir);
+		}
+		DirectoryReference Paks = DirectoryReference.Combine(SC.StageDirectory, SC.ShortProjectName, "Content", "Paks");
+		int Count = 0;
+		foreach (FileReference Ucas in DirectoryReference.EnumerateFiles(Relaid, "*.ucas"))
+		{
+			FileReference Utoc = Ucas.ChangeExtension(".utoc");
+			FileReference StagedUcas = FileReference.Combine(Paks, Ucas.GetFileName());
+			if (!FileReference.Exists(Utoc) || !FileReference.Exists(StagedUcas))
+			{
+				throw new AutomationException("Wasm: relaid {0} needs its .utoc beside it and a staged container of that name in {1}", Ucas.GetFileName(), Paks);
+			}
+			if (new FileInfo(Ucas.FullName).Length != new FileInfo(StagedUcas.FullName).Length)
+			{
+				throw new AutomationException("Wasm: relaid {0} is {1} bytes, the staged one {2}: it was relaid from another cook", Ucas.GetFileName(), new FileInfo(Ucas.FullName).Length, new FileInfo(StagedUcas.FullName).Length);
+			}
+			FileReference.Copy(Ucas, StagedUcas, true);
+			FileReference.Copy(Utoc, FileReference.Combine(Paks, Utoc.GetFileName()), true);
+			++Count;
+		}
+		Logger.LogInformation("Wasm: {Count} relaid containers from {Dir}", Count, Relaid);
+	}
+
+	static string ParseParamValue(string[] Args, string Name)
+	{
+		string Prefix = "-" + Name + "=";
+		foreach (string Arg in Args)
+		{
+			if (Arg.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
+			{
+				return Arg.Substring(Prefix.Length).Trim('"');
+			}
+		}
+		return null;
+	}
+
+	/// <summary>UE59 POL-13: files that never go to a public host: the symbol map and UAT's file manifests. They move to a
+	/// sibling folder "(stage)-Debug" (same relative paths) before wasm-manifest.json and wasm-cache.json are written, so the
+	/// stage folder is the deployable set; the debug folder is emptied first, so a re-package leaves nothing stale</summary>
+	static bool IsDebugOnly(string Relative)
+	{
+		return Relative.EndsWith(".js.symbols", StringComparison.OrdinalIgnoreCase)
+			|| (!Relative.Contains('/') && Relative.StartsWith("Manifest_", StringComparison.OrdinalIgnoreCase) && Relative.EndsWith(".txt", StringComparison.OrdinalIgnoreCase));
+	}
+
+	static void SplitDebugFiles(DirectoryReference StageDirectory)
+	{
+		DirectoryReference DebugDirectory = new DirectoryReference(StageDirectory.FullName.TrimEnd('\\', '/') + "-Debug");
+		if (DirectoryReference.Exists(DebugDirectory))
+		{
+			DirectoryReference.Delete(DebugDirectory, true);
+		}
+		int Count = 0;
+		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories).ToList())
+		{
+			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
+			if (!IsDebugOnly(Relative))
+			{
+				continue;
+			}
+			FileReference Target = FileReference.Combine(DebugDirectory, Relative);
+			DirectoryReference.CreateDirectory(Target.Directory);
+			FileReference.Move(File, Target);
+			++Count;
+		}
+		if (Count > 0)
+		{
+			Logger.LogInformation("Wasm: {Count} debug files moved to {DebugDirectory} (never deployed)", Count, DebugDirectory);
+		}
+	}
+
+	/// <summary>UE59 WEB-21, POL-48: the project's [/Script/WasmTargetPlatform.WasmTargetSettings] (UWasmTargetSettings in
+	/// WasmTargetPlatform), read from the Engine config hierarchy of the project and platform. A key that is not set keeps the
+	/// template's default, so the template and the class agree without UAT repeating the defaults</summary>
+	class PageSettings
+	{
+		const string Section = "/Script/WasmTargetPlatform.WasmTargetSettings";
+		ConfigHierarchy Config;
+
+		public static PageSettings Read(ProjectParams Params, DeploymentContext SC)
+		{
+			return new PageSettings { Config = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType, SC.CustomConfig) };
+		}
+
+		public string Get(string Key)
+		{
+			if (!Config.TryGetValue(Section, Key, out string Value))
+			{
+				return null;
+			}
+			// review P33: one enclosing pair of quotes only (PageArgs = -ExecCmds="stat fps" keeps its closing quote)
+			Value = Value.Trim();
+			return Value.Length >= 2 && Value[0] == '"' && Value[Value.Length - 1] == '"' ? Value.Substring(1, Value.Length - 2) : Value;
+		}
+
+		/// <summary>Review P3: <meta name="ue-query-args"> (all, safe, off) from QueryArgs; Default is all in Debug and
+		/// Development, safe in Test and Shipping</summary>
+		public string ApplyQueryArgs(string Page, bool bRelease)
+		{
+			string Setting = (Get("QueryArgs") ?? "Default").ToLowerInvariant();
+			string Value = Setting == "all" || Setting == "safe" || Setting == "off" ? Setting : (bRelease ? "safe" : "all");
+			string Tag = "<meta name=\"ue-query-args\" content=\"" + Value + "\">";
+			System.Text.RegularExpressions.Regex Existing = new System.Text.RegularExpressions.Regex("<meta name=\"ue-query-args\" content=\"[^\"]*\">");
+			Logger.LogInformation("Wasm: ?args= from links: {Value} (QueryArgs {Setting})", Value, Setting);
+			return Existing.IsMatch(Page) ? Existing.Replace(Page, Tag, 1) : Page.Replace("</head>", Tag + "\n</head>");
+		}
+
+		public int GetInt(string Key, int Default)
+		{
+			return Config.TryGetValue(Section, Key, out int Value) ? Value : Default;
+		}
+
+		// setting key -> (meta name, value conversion)
+		static readonly (string Key, string Meta, Func<string, string> Convert)[] MetaKeys =
+		{
+			("PageArgs", "ue-args", x => x),
+			("FirefoxArgs", "ue-args-firefox", x => x),
+			("MaxDevicePixelRatio", "ue-max-dpr", x => x),
+			("StartMode", "ue-start", x => x.ToLowerInvariant()),
+			("KeyHint", "ue-hint", x => x),
+			("EndLinkUrl", "ue-end-link", x => x),
+			("EndLinkText", "ue-end-link-text", x => x),
+			("IntroShellScript", "ue-shell", x => x),
+			("CrashReportUrl", "ue-crash-url", x => x),
+			("bCrashReportAsksFirst", "ue-crash-consent", x => x.Equals("False", StringComparison.OrdinalIgnoreCase) ? "always" : "ask"),
+			("MinLogicalCpus", "ue-min-cpus", x => x),
+			("MinDeviceMemoryGB", "ue-min-memory-gb", x => x),
+			("RequiredTextureFeatures", "ue-texture-formats", x => x),
+			("MobileDevices", "ue-mobile", x => x.ToLowerInvariant()),
+			("OtherBrowserAdvice", "ue-browser-advice", x => x),
+			("NativeBuildUrl", "ue-native-build", x => x),
+			("bGpuCheckPicksResolution", "ue-gpucheck", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
+			("PersistentStorage", "ue-persist", x => x.ToLowerInvariant()),
+			("bInjectIsolationHeaders", "ue-sw-isolation", x => x.Equals("True", StringComparison.OrdinalIgnoreCase) ? "1" : "0"),
+		};
+
+		/// <summary>Each set key replaces its <meta name="..." content="..."> value (added to the head when the template has no
+		/// such tag, e.g. ue-native-build)</summary>
+		public string ApplyToPage(string Page)
+		{
+			foreach ((string Key, string Meta, Func<string, string> Convert) in MetaKeys)
+			{
+				string Value = Get(Key);
+				if (Value == null)
+				{
+					continue;
+				}
+				string Tag = "<meta name=\"" + Meta + "\" content=\"" + System.Net.WebUtility.HtmlEncode(Convert(Value)) + "\">";
+				System.Text.RegularExpressions.Regex Existing = new System.Text.RegularExpressions.Regex("<meta name=\"" + System.Text.RegularExpressions.Regex.Escape(Meta) + "\" content=\"[^\"]*\">");
+				Page = Existing.IsMatch(Page) ? Existing.Replace(Page, Tag.Replace("$", "$$"), 1) : Page.Replace("</head>", Tag + "\n</head>");
+				Logger.LogInformation("Wasm: page setting {Key} -> <meta name=\"{Meta}\">", Key, Meta);
+			}
+			return Page;
+		}
+
+		/// <summary>A project file named by an FFilePath setting ((FilePath="...") relative to the project, or absolute)</summary>
+		public FileReference GetProjectFile(string Key, DeploymentContext SC)
+		{
+			string Value = Get(Key);
+			if (String.IsNullOrWhiteSpace(Value))
+			{
+				return null;
+			}
+			System.Text.RegularExpressions.Match Match = System.Text.RegularExpressions.Regex.Match(Value, "FilePath=\"([^\"]*)\"");
+			string Path = Match.Success ? Match.Groups[1].Value : Value;
+			if (String.IsNullOrWhiteSpace(Path))
+			{
+				return null;
+			}
+			FileReference File = System.IO.Path.IsPathRooted(Path) ? new FileReference(Path) : FileReference.Combine(SC.ProjectRoot, Path);
+			if (!FileReference.Exists(File))
+			{
+				Logger.LogWarning("Wasm: {Key} names {File}, which does not exist", Key, File);
+				return null;
+			}
+			return File;
+		}
+
+		static readonly System.Text.RegularExpressions.Regex Colour = new System.Text.RegularExpressions.Regex("^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$");
+
+		/// <summary>UE59 POL-4: the accent colour (theme-color, keycaps, bar), the cover's background, the page icon and a
+		/// splash image over the cover (staged at the page root as favicon.ext and splash.ext)</summary>
+		public string ApplyBranding(string Page, DeploymentContext SC)
+		{
+			List<string> Css = new List<string>();
+			string Theme = Get("ThemeColor");
+			if (!String.IsNullOrWhiteSpace(Theme) && Colour.IsMatch(Theme))
+			{
+				Css.Add(":root{--accent:" + Theme + ";--paint:" + Theme + "}");
+				Page = Page.Replace("</head>", "<meta name=\"theme-color\" content=\"" + Theme + "\">\n</head>");
+			}
+			string Cover = Get("CoverBackgroundColor");
+			if (!String.IsNullOrWhiteSpace(Cover) && Colour.IsMatch(Cover))
+			{
+				Css.Add(":root{--cover-top:" + Cover + ";--cover-bottom:" + Cover + "}");
+			}
+			FileReference Splash = GetProjectFile("SplashImage", SC);
+			if (Splash != null)
+			{
+				string Name = "splash" + Splash.GetExtension().ToLowerInvariant();
+				SC.StageFile(StagedFileType.NonUFS, Splash, new StagedFileReference(Name));
+				Css.Add("#art{background:url(\"" + Name + "\") center/cover no-repeat,linear-gradient(180deg,var(--cover-top),var(--cover-bottom))}");
+			}
+			FileReference Icon = GetProjectFile("FaviconFile", SC);
+			if (Icon != null)
+			{
+				string Name = "favicon" + Icon.GetExtension().ToLowerInvariant();
+				SC.StageFile(StagedFileType.NonUFS, Icon, new StagedFileReference(Name));
+				Page = Page.Replace("<link rel=\"icon\" href=\"data:,\">", "<link rel=\"icon\" href=\"" + Name + "\">");
+			}
+			if (Css.Count > 0)
+			{
+				Page = Page.Replace("</head>", "<style>/* UE59 POL-4: project branding (WasmTargetSettings) */\n" + String.Join("\n", Css) + "\n</style>\n</head>");
+				Logger.LogInformation("Wasm: page branding: {Count} rules", Css.Count);
+			}
+			return Page;
+		}
+	}
+
+	/// <summary>UE59 REN-3/REN-11a (A5's request): wasm-tiers.json at the stage root says which renderer tiers this stage was
+	/// cooked for, from [/Script/WasmTargetPlatform.WasmTargetSettings] bTargetDesktopTier (default false: mobile only). The
+	/// page's compat check (wasm-compat.js tiers()) reads "sm5" and "shaderPlatforms"; a stage without the file is mobile only.
+	/// Format v1: {"version": 1, "sm5": bool, "shaderPlatforms": ["ES3_1"] or ["ES3_1", "SM5"]}</summary>
+	static void WriteTiers(ProjectParams Params, DeploymentContext SC)
+	{
+		ConfigHierarchy EngineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType, SC.CustomConfig);
+		bool bDesktopTier = false;
+		EngineConfig.GetBool("/Script/WasmTargetPlatform.WasmTargetSettings", "bTargetDesktopTier", out bDesktopTier);
+		string Json = bDesktopTier
+			? "{\"version\": 1, \"sm5\": true, \"shaderPlatforms\": [\"ES3_1\", \"SM5\"]}\n"
+			: "{\"version\": 1, \"sm5\": false, \"shaderPlatforms\": [\"ES3_1\"]}\n";
+		System.IO.File.WriteAllText(Path.Combine(SC.StageDirectory.FullName, "wasm-tiers.json"), Json, new UTF8Encoding(false));
+		Logger.LogInformation("Wasm: wasm-tiers.json: {Tiers}", bDesktopTier ? "mobile and desktop tiers" : "mobile tier only");
+	}
+
+	/// <summary>UE59 POL-13: a .br sibling whose file is gone (a file removed since the last package) would be served
+	/// instead of a 404; remove every orphan before the siblings are written again</summary>
+	static void RemoveOrphanSiblings(DirectoryReference StageDirectory)
+	{
+		foreach (FileReference Sibling in DirectoryReference.EnumerateFiles(StageDirectory, "*.br", SearchOption.AllDirectories).ToList())
+		{
+			FileReference Original = new FileReference(Sibling.FullName.Substring(0, Sibling.FullName.Length - 3));
+			// also one older than its file (the file changed and no longer gets a sibling: under 1 KiB or no gain)
+			if (!FileReference.Exists(Original) || FileReference.GetLastWriteTimeUtc(Sibling) < FileReference.GetLastWriteTimeUtc(Original))
+			{
+				FileReference.Delete(Sibling);
+				Logger.LogInformation("Wasm: removed stale {Sibling}", Sibling.MakeRelativeTo(StageDirectory));
+			}
+		}
+	}
+
+	/// <summary>The later pak chunks' and the optional chunks' containers (as sw.js isLate)</summary>
+	static readonly System.Text.RegularExpressions.Regex LateContainer = new System.Text.RegularExpressions.Regex(@"/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+	/// <summary>wasm-manifest.json: [{path, url, size, sha1}] for every staged file outside the page and binaries</summary>
+	static void WriteManifest(DirectoryReference StageDirectory)
+	{
+		List<string> Entries = new List<string>();
+		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories).OrderBy(x => x.FullName, StringComparer.Ordinal))
+		{
+			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
+			if (!Relative.Contains('/') || Relative.Contains("/Binaries/") || Relative.EndsWith(".br") || Relative == "wasm-manifest.json")
+			{
+				continue;
+			}
+			string Sha1;
+			using (SHA1 Hash = SHA1.Create())
+			using (FileStream Stream = System.IO.File.OpenRead(File.FullName))
+			{
+				Sha1 = Convert.ToHexString(Hash.ComputeHash(Stream)).ToLowerInvariant();
+			}
+			long Size = new FileInfo(File.FullName).Length;
+			// UE59 WEB-13: a later or optional pak chunk's container gets its own fetch backend with small
+			// chunks ("late": true; sw.js's isLate), so the reads before its whole-file load cost about what they ask for
+			bool bLate = LateContainer.IsMatch(Relative);
+			Entries.Add(String.Format("  {{\"path\": \"/{0}\", \"url\": \"{0}\", \"size\": {1}, \"sha1\": \"{2}\"{3}}}", Relative, Size, Sha1, bLate ? ", \"late\": true" : ""));
+		}
+		string Json = "[\n" + String.Join(",\n", Entries) + "\n]\n";
+		System.IO.File.WriteAllText(Path.Combine(StageDirectory.FullName, "wasm-manifest.json"), Json, new UTF8Encoding(false));
+		Logger.LogInformation("Wasm: wasm-manifest.json lists {Count} files", Entries.Count);
+	}
+
+	/// <summary>File names at the stage root that the page loads itself (never cached by sw.js)</summary>
+	static readonly HashSet<string> PageFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "index.html", "sw.js", "wasm-manifest.json", "wasm-cache.json" };
+
+	static string Sha1Of(string Path)
+	{
+		using (SHA1 Hash = SHA1.Create())
+		using (FileStream Stream = System.IO.File.OpenRead(Path))
+		{
+			return Convert.ToHexString(Hash.ComputeHash(Stream)).ToLowerInvariant();
+		}
+	}
+
+	/// <summary>w163 (plan P8.2): a <name>.br sibling of each staged file that Brotli shrinks below 90 %, served with
+	/// Content-Encoding: br to requests without a Range (the page's whole-file loads; Tools/Web/serve.py)</summary>
+	static void WriteBrotliSiblings(DirectoryReference StageDirectory, bool bRelease, int Quality)
+	{
+		DateTime Started = DateTime.UtcNow;
+		long Raw = 0, Packed = 0;
+		int Count = 0;
+		List<FileInfo> Inputs = new List<FileInfo>();
+		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories))
+		{
+			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
+			FileInfo Info = new FileInfo(File.FullName);
+			// Containers too: Oodle data gains nothing and keeps no sibling (the threshold below), but a container
+			// whose chunks are stored raw does (a global.ucas with uncompressed shader groups: 10.4 MB raw against 3.8 MB .br)
+			if (Relative.EndsWith(".br") || Relative.EndsWith(".tmp") || Relative.EndsWith(".symbols") || Relative.StartsWith("Manifest_") || Info.Length < 1024)
+			{
+				continue;
+			}
+			Inputs.Add(Info);
+		}
+		// UE59 WEB-13: files in parallel, largest first, so the wasm starts at once and the rest fill around it
+		ParallelOptions Options = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Math.Min(16, Environment.ProcessorCount / 2)) };
+		Parallel.ForEach(Inputs.OrderByDescending(x => x.Length), Options, Info =>
+		{
+			// UE59 TRIM-12 (A13: 6.09 MB less on one Development stage, 5.13 of it on the wasm, lossless): a 24-bit window for
+			// every configuration; the quality alone trades staging time for size
+			int Window = 24;
+			string Target = Info.FullName + ".br";
+			if (System.IO.File.Exists(Target))
+			{
+				System.IO.File.Delete(Target);
+			}
+			string Temporary = Target + ".tmp";
+			CompressBrotli(Info.FullName, Temporary, Quality, Window);
+			long Size = new FileInfo(Temporary).Length;
+			if (Size < Info.Length * 9 / 10 || Size < Info.Length - 65536)   // w169: the pak saves 0.26 MB at 93 %
+			{
+				System.IO.File.Move(Temporary, Target);
+				Interlocked.Add(ref Raw, Info.Length);
+				Interlocked.Add(ref Packed, Size);
+				Interlocked.Increment(ref Count);
+			}
+			else
+			{
+				System.IO.File.Delete(Temporary);
+			}
+		});
+		Logger.LogInformation("Wasm: Brotli ({Mode}) siblings for {Count} files, {Raw:F1} MB to {Packed:F1} MB, {Seconds:F0} s", "q" + Quality + "/24", Count, Raw / 1e6, Packed / 1e6, (DateTime.UtcNow - Started).TotalSeconds);
+	}
+
+	/// <summary>UE59 WEB-13: one file to Brotli at an explicit quality and window (BrotliStream fixes the window at 22 bits)</summary>
+	static void CompressBrotli(string InputPath, string OutputPath, int Quality, int Window)
+	{
+		using (FileStream Input = System.IO.File.OpenRead(InputPath))
+		using (FileStream Output = System.IO.File.Create(OutputPath))
+		using (BrotliEncoder Encoder = new BrotliEncoder(Quality, Window))
+		{
+			byte[] Source = new byte[1 << 20];
+			byte[] Destination = new byte[BrotliEncoder.GetMaxCompressedLength(Source.Length)];
+			int Read;
+			do
+			{
+				Read = Input.Read(Source, 0, Source.Length);
+				bool bFinal = Read == 0;
+				ReadOnlySpan<byte> Pending = new ReadOnlySpan<byte>(Source, 0, Read);
+				OperationStatus Status;
+				do
+				{
+					Status = Encoder.Compress(Pending, Destination, out int Consumed, out int Written, bFinal);
+					Output.Write(Destination, 0, Written);
+					Pending = Pending.Slice(Consumed);
+				}
+				while (Status == OperationStatus.DestinationTooSmall || (!bFinal && Pending.Length > 0));
+				if (Status == OperationStatus.InvalidData)
+				{
+					throw new AutomationException("Wasm: Brotli failed on {0}", InputPath);
+				}
+			}
+			while (Read > 0);
+		}
+	}
+
+	/// <summary>w163 (plan P8.3): wasm-cache.json, [{url, size, sha1, br}] for every file the page's service worker
+	/// (sw.js) keeps in Cache Storage: the game's binaries and the manifest's data files. br is the .br sibling's size.</summary>
+	static void WriteCacheList(DirectoryReference StageDirectory)
+	{
+		List<string> Entries = new List<string>();
+		foreach (FileReference File in DirectoryReference.EnumerateFiles(StageDirectory, "*", SearchOption.AllDirectories).OrderBy(x => x.FullName, StringComparer.Ordinal))
+		{
+			string Relative = File.MakeRelativeTo(StageDirectory).Replace('\\', '/');
+			if (PageFiles.Contains(Relative) || Relative.EndsWith(".br") || Relative.EndsWith(".symbols") || !Relative.Contains('/'))   // .symbols: a debug file
+			{
+				continue;
+			}
+			string Brotli = File.FullName + ".br";
+			long BrotliSize = System.IO.File.Exists(Brotli) ? new FileInfo(Brotli).Length : 0;
+			Entries.Add(String.Format("  {{\"url\": \"{0}\", \"size\": {1}, \"sha1\": \"{2}\", \"br\": {3}}}", Relative, new FileInfo(File.FullName).Length, Sha1Of(File.FullName), BrotliSize));
+		}
+		System.IO.File.WriteAllText(Path.Combine(StageDirectory.FullName, "wasm-cache.json"), "[\n" + String.Join(",\n", Entries) + "\n]\n", new UTF8Encoding(false));
+		Logger.LogInformation("Wasm: wasm-cache.json lists {Count} files", Entries.Count);
+	}
+
+	static void LogServeHint()
+	{
+		Logger.LogInformation("Wasm: serve the staged folder with Tools/Web/serve.py (COOP/COEP) and open index.html");
+	}
+
+	public override List<string> GetDebugFileExtensions()
+	{
+		return new List<string> { ".symbols" };
+	}
+
+	public override bool CanHostPlatform(UnrealTargetPlatform Platform)
+	{
+		return false;
+	}
+}
