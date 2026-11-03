@@ -25,8 +25,9 @@ namespace UE::AIAssistant
 		Refuse,
 	};
 
-	// Permanent bindings are replayed across navigation, so a bridged panel must stay on its
-	// configured origin. Allow about:blank, launch external HTTP(S) and mailto links in the
-	// system browser, and reject other schemes. Unbridged panels retain their navigation policy.
+	// Permanent bindings are replayed across navigation, so a bridged panel must stay inside the
+	// directory of its main page on the configured origin. Allow about:blank, launch other
+	// HTTP(S) and mailto links in the system browser, and reject other schemes. Unbridged panels
+	// retain their navigation policy.
 	EMainFrameNavigation GetMainFrameNavigation(const FConfig& Config, const FString& Url);
 }

@@ -8,13 +8,11 @@
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantLog.h"
-#include "UE59AIAssistantCompat.h" // UE59 compat (MCP-27)
 
 namespace UE::AIAssistant
 {
 	namespace
 	{
-#if !UE59_COMPAT // UE59 compat: needs UE6's FInteractiveProcess (FInteractiveProcessSettings, Write, ReadOutput)
 		class FInteractiveAgentProcess final : public IAgentProcess
 		{
 		public:
@@ -51,7 +49,6 @@ namespace UE::AIAssistant
 		private:
 			TUniquePtr<FInteractiveProcess> Process;
 		};
-#endif
 
 		// CreateProc takes a command line, so quote arguments before joining them.
 		FString QuoteArgument(const FString& Argument)
@@ -165,11 +162,6 @@ namespace UE::AIAssistant
 					TEXT("Argument %d of the agent %s."), Index + 1, *Problem.GetValue()));
 			}
 		}
-#if UE59_COMPAT
-		// UE59 compat: external agents (ACP) need UE6's FInteractiveProcess API, which 5.8 lacks.
-		(void)BuildQuotedCommandLine(AgentConfig.Arguments);
-		return MakeError(FString::Printf(TEXT("External agents are not available in UE 5.9 yet (could not start \"%s\")."), *AgentConfig.Command));
-#else
 		FInteractiveProcessSettings Settings;
 		// WorkingDirectory stays empty to inherit the editor's. Using the project directory would
 		// let project files shadow programs that a .cmd launcher invokes by name, such as node.
@@ -190,6 +182,5 @@ namespace UE::AIAssistant
 		}
 		UE_LOGF(LogAIAssistant, Log, "Started the agent \"%ls\".", *AgentConfig.Command);
 		return MakeValue(StaticCastSharedRef<IAgentProcess>(Process));
-#endif
 	}
 }

@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UE59AIAssistantCompat.h" // UE59 compat (MCP-27)
-#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
@@ -201,22 +199,8 @@ namespace
 
 void FAIAssistantConsoleProjectId::RunAfterConsoleVariableUpdate(TFunction<void()>&& Work)
 {
-#if UE59_COMPAT
-	// UE59 compat: 5.8's FAutomationTestFramework appends a command enqueued from a running
-	// latent command behind the spec's AfterEach (UE6 inserts it ahead), so a latent It that
-	// waits on it times out and the AfterEach restore lands between its two writes. A one-shot
-	// core ticker gives the same wait without the latent queue.
-	FTSTicker::GetCoreTicker().AddTicker(
-		FTickerDelegate::CreateLambda([Work = MoveTemp(Work)](float) -> bool
-			{
-				Work();
-				return false;
-			}),
-		ConsoleVariableUpdateDelayInSeconds);
-#else
 	AddCommand(new FDelayedFunctionLatentCommand(
 		MoveTemp(Work), ConsoleVariableUpdateDelayInSeconds));
-#endif
 }
 
 void FAIAssistantConsoleProjectId::Define()
@@ -332,4 +316,4 @@ void FAIAssistantConsoleProjectId::Define()
 		});
 }
 
-#endif
+#endif

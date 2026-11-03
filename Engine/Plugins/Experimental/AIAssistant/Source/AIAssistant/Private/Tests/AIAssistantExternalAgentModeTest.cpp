@@ -168,7 +168,7 @@ void FAIAssistantExternalAgentModeTest::Define()
 				static_cast<int32>(EMainFrameNavigation::Allow));
 		});
 
-		It(TEXT("Allows the assistant's own site"), [this, MakeBridgedConfig]() -> void
+		It(TEXT("Allows the whole site when the main page is at its root"), [this, MakeBridgedConfig]() -> void
 		{
 			const FConfig Config = MakeBridgedConfig();
 			TestEqual(
@@ -203,6 +203,71 @@ void FAIAssistantExternalAgentModeTest::Define()
 					Url, static_cast<int32>(GetMainFrameNavigation(Config, Url)),
 					static_cast<int32>(EMainFrameNavigation::OpenInSystemBrowser));
 			}
+		});
+
+		It(TEXT("Allows only the main page's directory on its site"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("https://assistant.example/embed-view/assistant/?externalAgent=1");
+			SetAgent(Config, TEXT("run-agent"));
+			for (const TCHAR* Url : {
+					TEXT("https://assistant.example/embed-view/assistant/unreal-engine/conversation/1"),
+					TEXT("https://assistant.example/embed-view/assistant"),
+					TEXT("https://assistant.example/embed-view/assistant?externalAgent=1")})
+			{
+				TestEqual(
+					Url, static_cast<int32>(GetMainFrameNavigation(Config, Url)),
+					static_cast<int32>(EMainFrameNavigation::Allow));
+			}
+			for (const TCHAR* Url : {
+					TEXT("https://assistant.example/embed-view/documentation/page"),
+					TEXT("https://assistant.example/embed-view/assistant-other/"),
+					TEXT("https://assistant.example/EMBED-VIEW/assistant/"),
+					TEXT("https://assistant.example/EMBED-VIEW/ASSISTANT"),
+					TEXT("https://assistant.example/community/forums"),
+					TEXT("https://assistant.example/community/embed-view/assistant/page"),
+					TEXT("https://assistant.example/embed-view/assistant/..%2F..%2Fcommunity/page"),
+					TEXT("https://assistant.example/embed-view/assistant/..%5c..%5ccommunity/page"),
+					TEXT("https://assistant.example/embed-view/assistant/%2E%2E/community/page")})
+			{
+				TestEqual(
+					Url, static_cast<int32>(GetMainFrameNavigation(Config, Url)),
+					static_cast<int32>(EMainFrameNavigation::OpenInSystemBrowser));
+			}
+		});
+
+		It(TEXT("Applies the directory rule to an http main page"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = TEXT("http://localhost:4200/embed-view/assistant/?externalAgent=1");
+			SetAgent(Config, TEXT("run-agent"));
+			TestEqual(
+				TEXT("Inside"),
+				static_cast<int32>(GetMainFrameNavigation(
+					Config, TEXT("http://localhost:4200/embed-view/assistant/unreal-engine"))),
+				static_cast<int32>(EMainFrameNavigation::Allow));
+			TestEqual(
+				TEXT("Outside"),
+				static_cast<int32>(GetMainFrameNavigation(
+					Config, TEXT("http://localhost:4200/embed-view/documentation/page"))),
+				static_cast<int32>(EMainFrameNavigation::OpenInSystemBrowser));
+		});
+
+		It(TEXT("Allows the default assistant route and opens community links externally"), [this]() -> void
+		{
+			FConfig Config;
+			Config.MainUrl = FConfig::DefaultMainUrl + TEXT("?externalAgent=1");
+			SetAgent(Config, TEXT("run-agent"));
+			TestEqual(
+				TEXT("Assistant"),
+				static_cast<int32>(GetMainFrameNavigation(
+					Config, TEXT("https://dev.epicgames.com/embed-view/assistant/unreal-engine?externalAgent=1"))),
+				static_cast<int32>(EMainFrameNavigation::Allow));
+			TestEqual(
+				TEXT("Community"),
+				static_cast<int32>(GetMainFrameNavigation(
+					Config, TEXT("https://dev.epicgames.com/community/"))),
+				static_cast<int32>(EMainFrameNavigation::OpenInSystemBrowser));
 		});
 
 		It(TEXT("Allows only the main page when it is a local file"), [this]() -> void

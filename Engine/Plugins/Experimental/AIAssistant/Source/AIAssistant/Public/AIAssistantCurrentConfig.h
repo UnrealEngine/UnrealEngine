@@ -3,20 +3,32 @@
 
 #include <atomic>
 
+#include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
 #include "Delegates/Delegate.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/Optional.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
 #include "ToolsetRegistry/DelegateHandle.h"
 
 class AIAssistantCurrentConfig;
+class FAIAssistantModule;
 class SAIAssistantWebBrowser;
 
 namespace UE::AIAssistant
 {
 	struct FConfig;
+
+	// An agent command and arguments, including selections awaiting approval.
+	struct FExternalAgentLaunch
+	{
+		FString Command;
+		TArray<FString> Arguments;
+	};
+
 	// Central location for the plugin's static configuration.
 	//
 	// At the moment, FWebApplication currently independently manages subscriptions to
@@ -37,6 +49,9 @@ namespace UE::AIAssistant
 			// IMPORTANT: The provided delegate lifetime must be longer than this object and 
 			// FCurrentConfig constructed with this object.
 			FSimpleMulticastDelegate* OnPreExit = &FCoreDelegates::OnPreExit;
+			// Load() calls this only when the configuration file names no agent. The callback
+			// returns an approved settings agent, or unset when no approved agent is available.
+			TFunction<TOptional<FExternalAgentLaunch>()> FindApprovedExternalAgent;
 		};
 
 	public:
@@ -60,9 +75,14 @@ namespace UE::AIAssistant
 	private:
 		friend class ::AIAssistantCurrentConfig;
 		friend class ::SAIAssistantWebBrowser;
+		friend class ::FAIAssistantModule;
 
 		AIASSISTANT_API TSharedPtr<const FConfig> Load();
 		AIASSISTANT_API TSharedPtr<const FConfig> GetOrLoad();
+
+		// Returns the agent that the last Load() resolved, from the configuration file or the
+		// settings. Unset before the first Load(), and when the last Load() found no agent to run.
+		AIASSISTANT_API TOptional<FExternalAgentLaunch> GetLoadedExternalAgent() const;
 
 		// Handles OnPreExit event.
 		void OnPreExitHandler();
@@ -72,6 +92,7 @@ namespace UE::AIAssistant
 		std::atomic<bool> bIsExiting;
 		FSimpleMulticastDelegate& OnPreExitDelegate;
 		UE::ToolsetRegistry::FDelegateHandleRaii OnPreExitDelegateHandle;
+		TFunction<TOptional<FExternalAgentLaunch>()> FindApprovedExternalAgent;
 		bool bIsEnabled = true;
 	};
 

@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// UE59 compat (MCP-27): copy of //UE6/Main/Engine/Source/Editor/UnrealEd/Public/IEditorAccount.h@59938331, a header 5.8 lacks;
-// shipped inside the plugin (lead: no new engine files). Remove when the engine has it.
 #pragma once
 
+#include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "Features/IModularFeature.h"
+#include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 
 /**
@@ -45,4 +45,16 @@ public:
 
 	/** Broadcast each time anything this reports may have changed. */
 	virtual FSimpleMulticastDelegate& OnAccountChanged() = 0;
+
+	/**
+	 * Ask the host for a single-use exchange code for the signed-in account, so an editor feature
+	 * with its own Epic Online Services login can sign in as the same user without a prompt.
+	 *
+	 * @param Callback Called once on the game thread, possibly before this returns. The code is
+	 *                 empty when the host is not signed in, cannot make a code, or the request fails.
+	 */
+	virtual void RequestExchangeCode(TFunction<void(const FString& ExchangeCode)> Callback)
+	{
+		Callback(FString());
+	}
 };

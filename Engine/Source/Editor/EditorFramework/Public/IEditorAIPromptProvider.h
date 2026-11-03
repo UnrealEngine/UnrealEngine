@@ -3,16 +3,13 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
-#include "Misc/AssertionMacros.h" // UE59 compat: ensure() in the inline statics
 #include "Internationalization/Text.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/NameTypes.h"
 
-// UE59 compat (MCP-27): UE6 58237025 puts this interface in EditorFramework; 5.9 ships it inside AIAssistantEditor,
-// the only provider and user in 5.9, with the three statics inline (UE6 EditorFramework/Private/EditorAIPromptProvider.cpp).
-#define UE_API
+#define UE_API EDITORFRAMEWORK_API
 
 class UToolMenu;
 struct FToolMenuContext;
@@ -120,28 +117,13 @@ class IEditorAIPromptProvider
 {
 public:
 	/** Register the given provider if none is already registered */
-	static void Register(IEditorAIPromptProvider* InProvider)
-	{
-		if (ensure(RegisteredProvider == nullptr))
-		{
-			RegisteredProvider = InProvider;
-		}
-	}
+	static UE_API void Register(IEditorAIPromptProvider* InProvider);
 
 	/** Unregister the given provider if it is the one registered */
-	static void Unregister(IEditorAIPromptProvider* InProvider)
-	{
-		if (ensure(RegisteredProvider == InProvider))
-		{
-			RegisteredProvider = nullptr;
-		}
-	}
+	static UE_API void Unregister(IEditorAIPromptProvider* InProvider);
 
 	/** Returns the registered AI prompt provider, or nullptr if the AI assistant plugin is not loaded */
-	static IEditorAIPromptProvider* Get()
-	{
-		return RegisteredProvider;
-	}
+	static UE_API IEditorAIPromptProvider* Get();
 
 	/**
 	 * Adds the given entry to the AI Prompt Provider's own section of the given menu. The provider owns the name, the
@@ -156,7 +138,7 @@ protected:
 	~IEditorAIPromptProvider() = default;
 
 private:
-	static inline IEditorAIPromptProvider* RegisteredProvider = nullptr;
+	static IEditorAIPromptProvider* RegisteredProvider;
 };
 
 #undef UE_API
