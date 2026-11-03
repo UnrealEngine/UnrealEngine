@@ -838,12 +838,11 @@ void FWebGPUDynamicRHI::Init()
 	GSupportsShaderFramebufferFetch = false;
 	GSupportsDepthBoundsTest = false;
 	GSupportsTimestampRenderQueries = false;
-	// UE59 REN-4: no raster into volume slices: WebGPU has neither geometry shaders nor a vertex-shader layer output (DDPI
-	// bSupportsVertexShaderLayer=false), so FWriteToSlice* and the material FTranslucentLightingInjectPS are not compiled for
-	// either tier. With the engine default (true) the desktop tier's translucency lighting volume took the unbatched raster path
-	// for the directional light and aborted on the missing shader (PointerTable check). Its users (translucency
-	// lighting volume, indirect lighting cache, HDR UI composite) then take their no-volume paths.
-	GSupportsVolumeTextureRendering = false;
+	// Raster into volume slices on the desktop tier. WebGPU has neither geometry shaders nor a vertex-shader layer output (DDPI
+	// bSupportsVertexShaderLayer=false): a pass into every slice of a volume runs each draw once per depth slice instead
+	// (FVolumePass, WebGPUCommands.cpp), and SP_WEBGPU_SM5 compiles the volume slice shaders for it (WriteToSliceMainVS and
+	// the translucency lighting volume's injection pixel shaders). The mobile tier does not compile them.
+	GSupportsVolumeTextureRendering = GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5;
 	// The large-game web port R2: WebGPU occlusion results are only "some samples passed or not" on some backends (Dawn D3D12: binary queries)
 	GRHISupportsExactOcclusionQueries = false;
 	GRHISupportsTextureStreaming = true;
