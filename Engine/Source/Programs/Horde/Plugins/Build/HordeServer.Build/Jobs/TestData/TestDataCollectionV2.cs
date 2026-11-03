@@ -4,6 +4,7 @@ using EpicGames.Analytics;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Jobs.TestData;
 using EpicGames.Horde.Streams;
@@ -1695,9 +1696,25 @@ namespace HordeServer.Jobs.TestData
 
 		private async Task<ITestRecipeRef?> AddTestRecipeAsync(TestId nameRef, AutomatedTestSessionData.TestRecipe recipe, IJob job, IJobStep jobStep, StreamId streamId, CancellationToken cancellationToken)
 		{
-			WorkflowId? workflow = jobStep.Annotations?.WorkflowId;
 			TemplateId jobTemplate = job.TemplateId;
 			string stepName = jobStep.Name;
+
+			// Template annotations first, node annotations override, same merge as the issue service; an empty id means no workflow
+			NodeAnnotations annotations = new NodeAnnotations();
+			if (_buildConfig.CurrentValue.TryGetStream(streamId, out StreamConfig? streamConfig)
+				&& streamConfig.TryGetTemplate(jobTemplate, out TemplateRefConfig? templateConfig))
+			{
+				annotations.Merge(templateConfig.Annotations);
+			}
+			if (jobStep.Annotations != null)
+			{
+				annotations.Merge(jobStep.Annotations);
+			}
+			WorkflowId? workflow = annotations.WorkflowId;
+			if (workflow is { IsEmpty: true })
+			{
+				workflow = null;
+			}
 
 			FilterDefinition<TestRecipeDocument> filter = FilterDefinition<TestRecipeDocument>.Empty;
 			FilterDefinitionBuilder<TestRecipeDocument> filterBuilder = Builders<TestRecipeDocument>.Filter;

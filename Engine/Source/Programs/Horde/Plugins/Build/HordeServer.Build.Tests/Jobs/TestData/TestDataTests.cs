@@ -90,17 +90,7 @@ namespace HordeServer.Tests.Jobs.TestData
 		[TestInitialize]
 		public async Task SetupAsync()
 		{
-			ProjectConfig projectConfig = new ProjectConfig { Id = new ProjectId("ue5"), Name = "UE5" };
-			projectConfig.Streams.Add(CreateStream(_mainStreamId, MainStreamName));
-			projectConfig.Streams.Add(CreateStream(_releaseStreamId, ReleaseStreamName));
-
-			BuildConfig buildConfig = new BuildConfig();
-			buildConfig.Projects.Add(projectConfig);
-
-			GlobalConfig globalConfig = new GlobalConfig();
-			globalConfig.Plugins.AddBuildConfig(buildConfig);
-
-			await SetConfigAsync(globalConfig);
+			await ApplyConfigAsync(null);
 
 			NodeAnnotations workflowAnnotations = new NodeAnnotations();
 			workflowAnnotations.WorkflowId = new WorkflowId("test-workflow-id");
@@ -509,21 +499,8 @@ namespace HordeServer.Tests.Jobs.TestData
 			IJob job3 = CreateJob(_mainStreamId, 106, "Test Build", _graph);
 			IJobStep step3 = job3.Batches[0].Steps[0];
 
-			BsonDocument testData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines4));
-			List<(string key, BsonDocument)> data = new List<(string key, BsonDocument)>();
-			foreach (BsonValue item in testData.GetValue("items").AsBsonArray.ToList())
-			{
-				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
-				data.Add((item.AsBsonDocument.GetValue("key").AsString, value));
-			}
-
-			BsonDocument testData2 = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines4));
-			List<(string key, BsonDocument)> data2 = new List<(string key, BsonDocument)>();
-			foreach (BsonValue item in testData2.GetValue("items").AsBsonArray.ToList())
-			{
-				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
-				data2.Add((item.AsBsonDocument.GetValue("key").AsString, value));
-			}
+			List<(string key, BsonDocument)> data = ParseRecipeSessionData();
+			List<(string key, BsonDocument)> data2 = ParseRecipeSessionData();
 
 			await TestDataCollectionV2.AddAsync(job, step, data.ToArray());
 			await TestDataCollectionV2.AddAsync(job2, step2, data.ToArray());
@@ -574,6 +551,152 @@ namespace HordeServer.Tests.Jobs.TestData
 			List<GetTestSessionResponse> sessions = testSessionResult.Value;
 			Assert.AreEqual(3, sessions.Count);
 			Assert.AreEqual(testRecipes[0].Id, sessions[0].RecipeId);
+		}
+
+		List<(string key, BsonDocument)> ParseRecipeSessionData()
+		{
+			BsonDocument testData = BsonDocument.Parse(String.Join('\n', _sessionTestDataV2Lines4));
+			List<(string key, BsonDocument)> data = new List<(string key, BsonDocument)>();
+			foreach (BsonValue item in testData.GetValue("items").AsBsonArray)
+			{
+				data.Add((item.AsBsonDocument.GetValue("key").AsString, item.AsBsonDocument.GetValue("data").AsBsonDocument));
+			}
+			return data;
+		}
+
+		static IGraph CreateSingleNodeGraph(string? nodeWorkflow)
+		{
+			NodeAnnotations annotations = new NodeAnnotations();
+			if (nodeWorkflow != null)
+			{
+				annotations.WorkflowId = new WorkflowId(nodeWorkflow);
+			}
+
+			return CreateSingleNodeGraph(annotations);
+		}
+
+		static IGraph CreateSingleNodeGraph(NodeAnnotations annotations)
+		{
+			Mock<INodeGroup> grp = new Mock<INodeGroup>(MockBehavior.Strict);
+			grp.SetupGet(x => x.Nodes).Returns(new List<INode> { MockNode("Update Version Files", annotations) });
+
+			Mock<IGraph> graphMock = new Mock<IGraph>(MockBehavior.Strict);
+			graphMock.SetupGet(x => x.Groups).Returns(new List<INodeGroup> { grp.Object });
+			return graphMock.Object;
+		}
+
+		async Task ApplyConfigAsync(string? templateWorkflow, bool dropMainStream = false)
+		{
+			ProjectConfig projectConfig = new ProjectConfig { Id = new ProjectId("ue5"), Name = "UE5" };
+			foreach ((StreamId id, string name) in new[] { (_mainStreamId, MainStreamName), (_releaseStreamId, ReleaseStreamName) })
+			{
+				if (dropMainStream && id == _mainStreamId)
+				{
+					continue;
+				}
+				StreamConfig streamConfig = CreateStream(id, name);
+				if (templateWorkflow != null)
+				{
+					streamConfig.Templates[0].WorkflowId = new WorkflowId(templateWorkflow);
+				}
+				projectConfig.Streams.Add(streamConfig);
+			}
+
+			BuildConfig buildConfig = new BuildConfig();
+			buildConfig.Projects.Add(projectConfig);
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddBuildConfig(buildConfig);
+			await SetConfigAsync(globalConfig);
+		}
+
+		// Ingests the recipe test data as a new session and returns the main stream recipe
+		Task<ITestRecipeRef> IngestRecipeSessionAsync(string? nodeWorkflow, int change)
+		{
+			return IngestRecipeGraphSessionAsync(CreateSingleNodeGraph(nodeWorkflow), change);
+		}
+
+		async Task<ITestRecipeRef> IngestRecipeGraphSessionAsync(IGraph graph, int change)
+		{
+			IJob job = CreateJob(_mainStreamId, change, "Test Build", graph);
+			await TestDataCollectionV2.AddAsync(job, job.Batches[0].Steps[0], ParseRecipeSessionData().ToArray());
+			await TestDataService.TickForTestingAsync();
+
+			IReadOnlyList<ITestRecipeRef> recipes = await TestDataCollectionV2.FindTestRecipesAsync(streamIds: new[] { _mainStreamId });
+			return recipes.Single();
+		}
+
+		async Task<List<string>> GetWorkflowAuditLinesAsync(TestId testId)
+		{
+			IAuditLogChannel<TestId> log = TestDataCollectionV2.GetTestAuditLogger(testId);
+			await log.FlushAsync();
+			List<string> messages = new List<string>();
+			await foreach (IAuditLogMessage message in log.FindAsync())
+			{
+				messages.Add(message.Data);
+			}
+			return messages;
+		}
+
+		[TestMethod]
+		[DataRow("test-workflow", null, true, "test-workflow")]
+		[DataRow(null, "test-workflow", true, "test-workflow")]
+		[DataRow("test-workflow-id", "test-workflow", true, "test-workflow-id")]
+		[DataRow(null, null, true, null)]
+		[DataRow("", "test-workflow", true, null)]
+		[DataRow(null, "", true, null)]
+		[DataRow(null, "missing-workflow", true, "missing-workflow")]
+		[DataRow("test-workflow-id", null, false, "test-workflow-id")]
+		[DataRow(null, "test-workflow", false, null)]
+		public async Task RecipeWorkflowResolutionAsync(string? nodeWorkflow, string? templateWorkflow, bool streamInConfig, string? expected)
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+			await ApplyConfigAsync(templateWorkflow, dropMainStream: !streamInConfig);
+
+			NodeAnnotations annotations = new NodeAnnotations();
+			if (nodeWorkflow != null)
+			{
+				annotations[NodeAnnotations.WorkflowKeyName] = nodeWorkflow;
+			}
+
+			ITestRecipeRef recipe = await IngestRecipeGraphSessionAsync(CreateSingleNodeGraph(annotations), 105);
+			string row = $"node={nodeWorkflow ?? "<absent>"}, template={templateWorkflow ?? "<absent>"}, streamInConfig={streamInConfig}";
+			Assert.AreEqual(expected == null ? null : new WorkflowId(expected), recipe.WorkflowId, row);
+			Assert.AreEqual(0, (await GetWorkflowAuditLinesAsync(recipe.NameRef)).Count, row);
+		}
+
+		[TestMethod]
+		public async Task RecipeWorkflowDailyRefreshAsync()
+		{
+			await TestDataService.StartAsync(CancellationToken.None);
+
+			IMongoService mongoService = ServiceProvider.GetRequiredService<IMongoService>();
+			IMongoCollection<BsonDocument> recipes = mongoService.GetCollection<BsonDocument>("TestDataV2.TestRecipes");
+
+			async Task<DateTime> ReadStampAsync() => (await recipes.Find(Builders<BsonDocument>.Filter.Empty).SingleAsync())["s"].ToUniversalTime();
+
+			async Task<DateTime> BackdateAsync()
+			{
+				await recipes.UpdateManyAsync(Builders<BsonDocument>.Filter.Empty, Builders<BsonDocument>.Update.Set("s", DateTime.UtcNow.AddDays(-2)));
+				return await ReadStampAsync();
+			}
+
+			ITestRecipeRef recipe = await IngestRecipeSessionAsync("test-workflow", 105);
+			Assert.AreEqual(new WorkflowId("test-workflow"), recipe.WorkflowId);
+			DateTime stamp = await ReadStampAsync();
+
+			recipe = await IngestRecipeSessionAsync("test-workflow-id", 106);
+			Assert.AreEqual(new WorkflowId("test-workflow"), recipe.WorkflowId, "same day keeps the stored workflow");
+			Assert.AreEqual(stamp, await ReadStampAsync(), "same day, no write");
+
+			DateTime backdated = await BackdateAsync();
+			recipe = await IngestRecipeSessionAsync("test-workflow-id", 107);
+			Assert.AreEqual(new WorkflowId("test-workflow-id"), recipe.WorkflowId);
+			Assert.IsTrue(await ReadStampAsync() > backdated, "day tick writes");
+
+			await BackdateAsync();
+			await ApplyConfigAsync("test-workflow");
+			recipe = await IngestRecipeSessionAsync(null, 108);
+			Assert.AreEqual(new WorkflowId("test-workflow"), recipe.WorkflowId, "template default applied at the day tick");
 		}
 
 		[TestMethod]
