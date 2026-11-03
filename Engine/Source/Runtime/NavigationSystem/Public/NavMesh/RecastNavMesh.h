@@ -1299,6 +1299,12 @@ public:
 	/** Returns the number of tiles that have active data (header and dataSize > 0). Unlike GetNavMeshTilesCount, this counts actual populated tiles rather than pool capacity. */
 	NAVIGATIONSYSTEM_API int32 GetNumActiveTiles() const;
 
+	/** Returns the lifetime total of tiles passed to OnNavMeshTilesUpdated on this navmesh. */
+	uint64 GetTotalUpdatedTilesCount() const
+	{
+		return TotalUpdatedTilesCount;
+	}
+
 	/** Retrieves all tiles in this navmesh */
 	NAVIGATIONSYSTEM_API void GetAllNavMeshTiles(TArray<FNavTileRef>& OutRefs) const;
 
@@ -1806,7 +1812,10 @@ private:
 
 	/** NavMesh versioning. */
 	uint32 NavMeshVersion;
-	
+
+	/** Set once UpdateActiveTiles has warned about an invoker radius over the TileNumberHardLimit cap, so the warning fires once per navmesh. */
+	bool bHasLoggedInvokerRadiusClamp = false;
+
 	/** 
 	 * This is a pimpl-style arrangement used to tightly hide the Recast internals from the rest of the engine.
 	 * Using this class should *not* require the inclusion of the private RecastNavMesh.h
@@ -1831,6 +1840,9 @@ private:
 	 *  per-tick sort. May hold dead/duplicate slots (harmless - injection clears set membership); CompactCoverageFrontierQueue reclaims them. */
 	TArray<FIntPoint> CoverageFrontierQueue;
 	int32 CoverageFrontierQueueReadIndex = 0;
+
+	/** Lifetime total of tiles passed to OnNavMeshTilesUpdated. Cheap churn indicator; never reset. */
+	uint64 TotalUpdatedTilesCount = 0;
 
 #if RECAST_ASYNC_REBUILDING
 	/** batch query counter */

@@ -8,9 +8,6 @@ public class NavMeshToolset : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		// UE 5.9 compat (MCP-7): selects the 5.9 side of this module's compat hunks (adaptive-navmesh API is UE6-only)
-		PrivateDefinitions.Add("UE59_COMPAT=1");
-
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

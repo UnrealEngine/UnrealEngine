@@ -127,10 +127,8 @@ FNavMeshToolsetNavSystemInfo UNavMeshToolset::GetNavigationSystemInfo(UWorld* co
 	Info.NumRunningBuildTasks = NavSys->GetNumRunningBuildTasks();
 	Info.NumRemainingBuildTasks = NavSys->GetNumRemainingBuildTasks();
 	Info.bGenerateOnlyAroundInvokers = NavSys->IsActiveTilesGenerationEnabled();
-#if !UE59_COMPAT // UNavigationSystemV1::bPreserveTilesOutsideInvokerRadius is UE6-only (adaptive navmesh): false in 5.9
 	Info.bPreserveTilesOutsideInvokers = NavMeshToolset::ReadReflectedBoolValue(
 		*NavSys, TEXT("bPreserveTilesOutsideInvokerRadius"), false, &Info.UnresolvedProperties);
-#endif
 	// Fallback keeps the struct's Invalid sentinel: a reflection miss must not read as a real mode.
 	Info.DataGatheringMode = static_cast<ENavDataGatheringModeConfig>(NavMeshToolset::ReadReflectedEnumValue(
 		*NavSys, TEXT("DataGatheringMode"), static_cast<int64>(ENavDataGatheringModeConfig::Invalid),
@@ -340,7 +338,6 @@ FNavMeshToolsetBuildStatusReport UNavMeshToolset::GetNavMeshBuildStatus(
 	Report.NumRunningBuildTasks = NavSys->GetNumRunningBuildTasks();
 	Report.NumRemainingBuildTasks = NavSys->GetNumRemainingBuildTasks();
 
-#if !UE59_COMPAT // UNavigationSystemV1::GetDefaultDirtyAreasController is UE6-only: no pending dirty-area list in 5.9
 	const FNavigationDirtyAreasController& DirtyAreasController = NavSys->GetDefaultDirtyAreasController();
 	for (const FNavigationDirtyArea& DirtyArea : DirtyAreasController.DirtyAreas)
 	{
@@ -355,7 +352,6 @@ FNavMeshToolsetBuildStatusReport UNavMeshToolset::GetNavMeshBuildStatus(
 		Entry.RawFlags = static_cast<int32>(DirtyArea.Flags);
 		Entry.SourceDescription = DirtyArea.GetSourceDescription();
 	}
-#endif
 
 	for (const TObjectPtr<ANavigationData>& WorldNavData : NavSys->NavDataSet)
 	{
@@ -376,9 +372,7 @@ FNavMeshToolsetBuildStatusReport UNavMeshToolset::GetNavMeshBuildStatus(
 			continue;
 		}
 
-#if !UE59_COMPAT // ARecastNavMesh::GetTotalUpdatedTilesCount is UE6-only
 		Entry.TotalUpdatedTilesCount = static_cast<int64>(RecastNavmesh->GetTotalUpdatedTilesCount());
-#endif
 		NavMeshToolset::FillAdaptiveStats(*RecastNavmesh, Entry.AdaptiveStats);
 
 		if (bSpecificTarget)
@@ -392,7 +386,6 @@ FNavMeshToolsetBuildStatusReport UNavMeshToolset::GetNavMeshBuildStatus(
 				*RecastNavmesh, TEXT("TilePoolSize"), 0, &Entry.UnresolvedProperties));
 			Entry.NavmeshBounds = RecastNavmesh->GetNavMeshBounds();
 
-#if !UE59_COMPAT // FNavMeshTileGridExtent / GetTileGridExtent are UE6-only: bHasTileStateGrid stays false
 			const FNavMeshTileGridExtent& GridExtent = RecastNavmesh->GetTileGridExtent();
 			if (GridExtent.Num() > 0)
 			{
@@ -400,7 +393,6 @@ FNavMeshToolsetBuildStatusReport UNavMeshToolset::GetNavMeshBuildStatus(
 				Entry.GridMin = GridExtent.Origin;
 				Entry.GridMax = GridExtent.Origin + FIntPoint(GridExtent.Width - 1, GridExtent.Height - 1);
 			}
-#endif
 		}
 	}
 
