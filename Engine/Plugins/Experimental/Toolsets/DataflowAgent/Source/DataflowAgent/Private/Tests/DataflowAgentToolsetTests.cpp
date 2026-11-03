@@ -76,7 +76,7 @@ bool FDataflowAgentToolsetTest::RunTest(const FString& Parameters)
 	UDataflowEdNode* Noise = UDataflowAgentToolset::AddNode(Graph, TEXT("FDataflowPerlinNoiseGeneratorNode"), TEXT("Noise"), TEXT("{\"Offset\": 0.0000001}"), 0, 300);
 	const TSharedPtr<FDataflowNode> NoiseNode = Noise ? Noise->GetDataflowNode() : nullptr;
 	const FFloatProperty* OffsetProperty = NoiseNode ? CastField<FFloatProperty>(NoiseNode->TypedScriptStruct()->FindPropertyByName(TEXT("Offset"))) : nullptr;
-	if (TestNotNull(TEXT("AddNode adds a node with a float property"), OffsetProperty))
+	if (TestNotNull(TEXT("AddNode adds a node with a float property"), OffsetProperty) && OffsetProperty)
 	{
 		const float Offset = OffsetProperty->GetPropertyValue_InContainer(NoiseNode.Get());
 		TestTrue(TEXT("AddNode keeps the digits of a small number"), FMath::IsNearlyEqual(Offset, 1e-7f, 1e-12f));

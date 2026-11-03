@@ -259,7 +259,7 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 						}
 					}
 					const UEdGraphPin* BreakPin = ForLoop ? ForLoop->FindPin(TEXT("Break"), EGPD_Input) : nullptr;
-					if (Test.TestNotNull(TEXT("the for takes the break-capable macro"), BreakPin))
+					if (Test.TestNotNull(TEXT("the for takes the break-capable macro"), BreakPin) && BreakPin)
 					{
 						Test.TestEqual(TEXT("the for's Break is wired"), BreakPin->LinkedTo.Num(), 1);
 					}
