@@ -49,10 +49,20 @@
 	"inlineHeaderMarkers": ["[[ IncludeTool: Inline ]]"],
 	"headerCompileExclusionMarkers": ["HEADER_UNIT_SKIP", "HEADER_UNIT_UNSUPPORTED"],
 	"headerCompileExclusionLineMarkers": ["UE_DEPRECATED_HEADER"],
+	"moduleBuildFileSuffixes": [".Build.cs"],
+	"moduleHeaderCompileExclusionLineMarkers": ["IWYUSupport = IWYUSupport.None"],
 	"ignoredIncludeLineMarkers": ["HEADER_UNIT_IGNORE"],
 	"includeRootDirectories": ["Public", "Classes"],
 	"headerHarnessSourceSuffixes": [".cpp", ".cxx", ".cc", ".c"],
 	"unharnessedHeaderSuffixes": [".hpp", ".hh", ".hxx"],
 	"analysisCompilerArguments": ["-Wno-invalid-token-paste"],
+	"analysisDefines": [
+		"-D__autortfm_get_mode(...)=(0 * sizeof(__typeof__(__VA_ARGS__) *))",
+		"-D__autortfm_declcall(...)=sizeof((void)(__VA_ARGS__), 0)"
+	],
+	"headerMappings": [
+		{"regex": "<(?!immintrin\\.h)[a-z0-9_]+intrin\\.h>", "target": "<immintrin.h>", "kind": "forbiddenDirect", "reason": "the compiler's SIMD sub-headers reject direct inclusion; the umbrella is their only public route"},
+		{"include": "<intrin0.h>", "target": "<intrin.h>", "kind": "private", "reason": "the compiler-internal split of <intrin.h>, its only public includer"}
+	],
 	"serviceOptions": "unreal.service.json"
 }
