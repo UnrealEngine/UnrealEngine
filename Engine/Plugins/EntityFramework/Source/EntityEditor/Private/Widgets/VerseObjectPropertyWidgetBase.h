@@ -134,6 +134,9 @@ protected:
 	// Builds the everything picker with the Reference context, and the Instance context if HasInstanceContext() returns true.
 	TSharedRef<SWidget> BuildPicker();
 
+	// Wraps Content in the background menus draw, for picker content that isn't hosted in a menu of its own. 
+	static TSharedRef<SWidget> MakeMenuBackground(const TSharedRef<SWidget>& Content);
+
 	virtual TSharedRef<SWidget> MakeReferenceContextView() = 0;
 
 	// Whether the picker offers to create a new instance of a constructible type alongside referencing existing objects.

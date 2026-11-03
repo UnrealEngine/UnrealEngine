@@ -28,7 +28,9 @@
 #include "VersePickerContextUtil.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
+#include "Styling/AppStyle.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SEverythingPicker.h"
 #include "Widgets/SNullWidget.h"
@@ -386,16 +388,16 @@ TSharedRef<SWidget> SVerseObjectPickerBase::BuildPicker()
 
 	if (!HasInstanceContext())
 	{
-		// A single context, so skip the tab label and show the reference list on its own
-		return SNew(SEverythingPicker)
-			.WidthOverride(350.0f)
-			.HeightOverride(300.0f)
-			.ShowTabLabelWhenSingle(false)
-			+ SEverythingPicker::Context()
-			.Label(LOCTEXT("VerseObjectReferenceContext", "Reference"))
-			[
-				MakeReferenceContextView()
-			];
+		return MakeMenuBackground(
+				SNew(SEverythingPicker)
+				.WidthOverride(350.0f)
+				.HeightOverride(300.0f)
+				.ShowTabLabelWhenSingle(false)
+				+ SEverythingPicker::Context()
+				.Label(LOCTEXT("VerseObjectReferenceContext", "Reference"))
+				[
+					MakeReferenceContextView()
+				]);
 	}
 
 	return SNew(SEverythingPicker)
@@ -412,6 +414,16 @@ TSharedRef<SWidget> SVerseObjectPickerBase::BuildPicker()
 		.ToolTip(LOCTEXT("VerseObjectInstanceContextToolTip", "Create a new object to use"))
 		[
 			MakeInstanceContextView()
+		];
+}
+
+TSharedRef<SWidget> SVerseObjectPickerBase::MakeMenuBackground(const TSharedRef<SWidget>& Content)
+{
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+		.Padding(2.0f)
+		[
+			Content
 		];
 }
 
