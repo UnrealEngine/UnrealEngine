@@ -354,7 +354,7 @@ FPCGEditor* FPCGEditor::OpenEditorForGraph(UPCGGraph* InPCGGraph)
 		OpenDocument(InPCGGraph, FDocumentTracker::EOpenDocumentCause::OpenNewDocument);
 		return this;
 	}
-	else if(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(InPCGGraph))
+	else if (GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(InPCGGraph, EToolkitMode::Standalone, TSharedPtr<IToolkitHost>(), /*bShowProgressWindow=*/true, PCGEditorUtils::GetAssetOpenMethod(InPCGGraph)))
 	{
 		TSharedPtr<FPCGEditor> PCGEditor = InPCGGraph->GetEditorGraph() && InPCGGraph->GetEditorGraph()->GetEditor().IsValid() ? InPCGGraph->GetEditorGraph()->GetEditor().Pin() : nullptr;
 		PCGEditor->OpenDocument(InPCGGraph, FDocumentTracker::OpenNewDocument);
@@ -774,12 +774,36 @@ bool FPCGEditor::IsPanelAvailable(const FName PanelID) const
 	return bIsPanelAvailable;
 }
 
+bool FPCGEditor::IsGraphEditable() const
+{
+	return GetOpenMethod() == EAssetOpenMethod::Edit;
+}
+
 void FPCGEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 	FWorkflowCentricApplication::RegisterTabSpawners(InTabManager);
 
 	DocumentManager->SetTabManager(InTabManager);
+}
+
+void FPCGEditor::RegisterGraphDocumentReadOnlyBehavior(const TSharedRef<FTabManager>& InTabManager)
+{
+	// Graph document tabs have no spawner entry, so a read-only tab manager disables their entire content.
+	// Register a hidden, never-spawnable entry under the document id purely to carry the Custom read-only
+	// behavior; the editor handles read-only itself (non-editable canvas, gated commands).
+	if (TSharedPtr<FTabSpawnerEntry> ExistingSpawner = InTabManager->FindTabSpawnerFor(PCGEditorTabs::GraphEditorID))
+	{
+		ExistingSpawner->SetReadOnlyBehavior(ETabReadOnlyBehavior::Custom);
+	}
+	else
+	{
+		InTabManager->RegisterTabSpawner(PCGEditorTabs::GraphEditorID,
+			FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&) { return SNew(SDockTab); }),
+			FCanSpawnTab::CreateLambda([](const FSpawnTabArgs&) { return false; }))
+			.SetMenuType(ETabSpawnerMenuType::Hidden)
+			.SetReadOnlyBehavior(ETabReadOnlyBehavior::Custom);
+	}
 }
 
 void FPCGEditor::AddReferencedObjects(FReferenceCollector& Collector)
@@ -966,6 +990,29 @@ void FPCGEditor::RegisterToolbarButton(FToolBarBuilder& ToolbarBuilder, EPCGTool
 	}
 }
 
+void FPCGEditor::SetupReadOnlyMenuProfiles(FReadOnlyAssetEditorCustomization& OutReadOnlyCustomization)
+{
+	const FPCGEditorCommands& PCGEditorCommands = FPCGEditorCommands::Get();
+
+	// Keep the non-mutating toolbar actions available on read-only assets so users can still regenerate, inspect and debug.
+	const TSharedPtr<FUICommandInfo> AllowedCommands[] =
+	{
+		PCGEditorCommands.Find,
+		PCGEditorCommands.PauseAutoRegeneration,
+		PCGEditorCommands.ForceGraphRegeneration,
+		PCGEditorCommands.CancelExecution,
+		PCGEditorCommands.OpenDebugObjectTreeTab,
+		PCGEditorCommands.EditGraph,
+		PCGEditorCommands.ToggleGraphParams,
+		PCGEditorCommands.EditGraphSettings
+	};
+
+	for (const TSharedPtr<FUICommandInfo>& Command : AllowedCommands)
+	{
+		OutReadOnlyCustomization.ToolbarPermissionList.AddAllowListItem(GetReadOnlyMenuProfileName(), Command->GetCommandName());
+	}
+}
+
 void FPCGEditor::BindCommands()
 {
 	CreateGraphEditorCommands();
@@ -992,7 +1039,8 @@ void FPCGEditor::BindCommands()
 
 	ToolkitCommands->MapAction(
 		PCGEditorCommands.AutoLayoutNodes,
-		FExecuteAction::CreateSP(this, &FPCGEditor::OnAutoLayoutNodes_Clicked));
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnAutoLayoutNodes_Clicked),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::IsGraphEditable));
 
 	ToolkitCommands->MapAction(
 		PCGEditorCommands.CancelExecution,
@@ -1578,6 +1626,11 @@ bool FPCGEditor::IsToggleGraphParamsToggled() const
 
 bool FPCGEditor::CanCollapseNodesInSubgraph(bool bCollapseToEmbeddedSubgraph) const
 {
+	if (!IsGraphEditable())
+	{
+		return false;
+	}
+
 	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
 	if (!FocusedGraphWidget)
 	{
@@ -1629,6 +1682,11 @@ void FPCGEditor::OnAddDynamicPin(const EPCGPinDirection Direction)
 
 bool FPCGEditor::CanAddDynamicPin(const EPCGPinDirection Direction) const
 {
+	if (!IsGraphEditable())
+	{
+		return false;
+	}
+
 	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
 	check(FocusedGraphWidget.IsValid());
 
@@ -1664,6 +1722,11 @@ void FPCGEditor::OnRenameNode()
 
 bool FPCGEditor::CanRenameNode() const
 {
+	if (!IsGraphEditable())
+	{
+		return false;
+	}
+
 	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
 	check(FocusedGraphWidget.IsValid());
 
@@ -1875,6 +1938,11 @@ FReply FPCGEditor::OnSpawnNodeByShortcut(FInputChord InChord, const FVector2D& I
 
 FReply FPCGEditor::OnSpawnNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UPCGEditorGraph* InGraph)
 {
+	if (!IsGraphEditable())
+	{
+		return FReply::Unhandled();
+	}
+
 	const TSharedPtr<FEdGraphSchemaAction> Action = FPCGEditorSpawnNodeCommands::Get().GetGraphActionByChord(InChord);
 	if (Action.IsValid())
 	{
@@ -2309,6 +2377,11 @@ void FPCGEditor::OnConvertToStandaloneNodes()
 
 bool FPCGEditor::CanConvertToStandaloneNodes() const
 {
+	if (!IsGraphEditable())
+	{
+		return false;
+	}
+
 	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
 	if (!FocusedGraphWidget)
 	{
@@ -2633,6 +2706,11 @@ void FPCGEditor::OnToggleEnabled()
 
 bool FPCGEditor::CanToggleEnabled() const
 {
+	if (!IsGraphEditable())
+	{
+		return false;
+	}
+
 	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
 	if (!FocusedGraphWidget)
 	{
@@ -2946,6 +3024,11 @@ void FPCGEditor::OnEditInViewport()
 
 bool FPCGEditor::CanToggleViewportEditing() const
 {
+	if (!IsGraphEditable())
+	{
+		return false;
+	}
+
 	const TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
 	if (!FocusedGraphWidget)
 	{
@@ -3098,6 +3181,11 @@ void FPCGEditor::DeleteSelectedNodes()
 
 bool FPCGEditor::CanDeleteSelectedNodes() const
 {
+	if (!IsGraphEditable())
+	{
+		return false;
+	}
+
 	if (TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget())
 	{
 		for (UObject* Object : FocusedGraphWidget->GetSelectedNodes())
@@ -3291,6 +3379,11 @@ void FPCGEditor::PasteNodesHere(const FVector2D& Location)
 
 bool FPCGEditor::CanPasteNodes() const
 {
+	if (!IsGraphEditable())
+	{
+		return false;
+	}
+
 	FString ClipboardContent;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardContent);
 
@@ -3305,7 +3398,7 @@ void FPCGEditor::DuplicateNodes()
 
 bool FPCGEditor::CanDuplicateNodes() const
 {
-	return CanCopySelectedNodes();
+	return IsGraphEditable() && CanCopySelectedNodes();
 }
 
 void FPCGEditor::OnAlignTop()
@@ -3433,44 +3526,54 @@ void FPCGEditor::CreateGraphEditorCommands()
 
 	// Alignment Commands
 	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().AlignNodesTop,
-		FExecuteAction::CreateSP(this, &FPCGEditor::OnAlignTop)
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnAlignTop),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::IsGraphEditable)
 	);
 
 	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().AlignNodesMiddle,
-		FExecuteAction::CreateSP(this, &FPCGEditor::OnAlignMiddle)
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnAlignMiddle),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::IsGraphEditable)
 	);
 
 	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().AlignNodesBottom,
-		FExecuteAction::CreateSP(this, &FPCGEditor::OnAlignBottom)
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnAlignBottom),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::IsGraphEditable)
 	);
 
 	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().AlignNodesLeft,
-		FExecuteAction::CreateSP(this, &FPCGEditor::OnAlignLeft)
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnAlignLeft),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::IsGraphEditable)
 	);
 
 	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().AlignNodesCenter,
-		FExecuteAction::CreateSP(this, &FPCGEditor::OnAlignCenter)
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnAlignCenter),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::IsGraphEditable)
 	);
 
 	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().AlignNodesRight,
-		FExecuteAction::CreateSP(this, &FPCGEditor::OnAlignRight)
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnAlignRight),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::IsGraphEditable)
 	);
 
 	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().StraightenConnections,
-		FExecuteAction::CreateSP(this, &FPCGEditor::OnStraightenConnections)
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnStraightenConnections),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::IsGraphEditable)
 	);
 
 	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().CreateComment,
-		FExecuteAction::CreateSP(this, &FPCGEditor::OnCreateComment)
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnCreateComment),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::IsGraphEditable)
 	);
 
 	// Distribution Commands
 	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().DistributeNodesHorizontally,
-		FExecuteAction::CreateSP(this, &FPCGEditor::OnDistributeNodesH)
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnDistributeNodesH),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::IsGraphEditable)
 	);
 
 	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().DistributeNodesVertically,
-		FExecuteAction::CreateSP(this, &FPCGEditor::OnDistributeNodesV)
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnDistributeNodesV),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::IsGraphEditable)
 	);
 }
 
@@ -3508,7 +3611,9 @@ TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget(TSharedPtr<FTabInfo
 
 	TSharedRef<SGraphEditor> GraphWidget = SNew(SGraphEditor)
 		.AdditionalCommands(GraphEditorCommands)
-		.IsEditable(true)
+		// Note: DisplayAsReadOnly is deliberately not set - it paints every node widget as disabled, which
+		// blocks selection and the node context menu; read-only graphs must stay inspectable (like the graph diff).
+		.IsEditable(TAttribute<bool>::CreateSPLambda(this, [this]() { return IsGraphEditable(); }))
 		.Appearance(GetAppearanceInfo())
 		.GraphToEdit(InGraph)
 		.GraphEvents(InEvents)
@@ -3677,6 +3782,7 @@ TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateDebugObjectTreeTabFactory()
 {
 	FPCGGenericTabFactoryParams Params(PCGEditorTabs::DebugObjectID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateDebugObjectTreeWidget(); });
 	Params.Label = LOCTEXT("DebugLabel", "Debug Object");
+	Params.ReadOnlyBehavior = ETabReadOnlyBehavior::Custom;
 	return MakeShared<FPCGGenericTabFactory>(Params);
 }
 
@@ -3694,6 +3800,7 @@ TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateFindTabFactory()
 {
 	FPCGGenericTabFactoryParams Params(PCGEditorTabs::FindID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateFindWidget(); });
 	Params.Label = LOCTEXT("FindLabel", "Find");
+	Params.ReadOnlyBehavior = ETabReadOnlyBehavior::Custom;
 	return MakeShared<FPCGGenericTabFactory>(Params);
 }
 
@@ -3712,7 +3819,8 @@ TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateAttributesTabFactory(int32 Ind
 	check(Index >= 0 && Index < PCGEditorTabs::NumAttributeTabs);
 
 	FPCGGenericTabFactoryParams Params(PCGEditorTabs::AttributesID[Index], SharedThis<FPCGEditor>(this), [this, Index]() { return GetOrCreateAttributesWidget(Index); });
-	
+	Params.ReadOnlyBehavior = ETabReadOnlyBehavior::Custom;
+
 	static FText AttributeText[4] =
 	{
 		LOCTEXT("AttributeLabel1", "Attributes"),
@@ -3821,6 +3929,7 @@ TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateGraphParamsTabFactory()
 {
 	FPCGGenericTabFactoryParams Params(PCGEditorTabs::UserParamsID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateGraphParamsWidget(); });
 	Params.Label = LOCTEXT("UserParamsLabel", "Graph Parameters");
+	Params.ReadOnlyBehavior = ETabReadOnlyBehavior::Custom;
 	return MakeShared<FPCGGenericTabFactory>(Params);
 }
 
@@ -3839,6 +3948,7 @@ TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreatePropertyDetailsTabFactory(int3
 	check(Index >= 0 && Index < PCGEditorTabs::NumPropertyDetailTabs);
 
 	FPCGGenericTabFactoryParams Params(PCGEditorTabs::PropertyDetailsID[Index], SharedThis<FPCGEditor>(this), [this, Index]() { return GetOrCreatePropertyDetailsWidget(Index); });
+	Params.ReadOnlyBehavior = ETabReadOnlyBehavior::Custom;
 
 	static FText PropertyDetailText[4] =
 	{
@@ -4535,7 +4645,7 @@ void FPCGEditor::OnNodeDoubleClicked(UEdGraphNode* Node)
 			else if (Object)
 			{
 				// Fallback: open the asset editor for any other UObject target (e.g. UBlueprint from a Blueprint element node).
-				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Object);
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Object, EToolkitMode::Standalone, TSharedPtr<IToolkitHost>(), /*bShowProgressWindow=*/true, PCGEditorUtils::GetAssetOpenMethod(Object));
 			}
 		}
 	}

@@ -7,6 +7,7 @@
 #include "WorkflowOrientedApp/WorkflowUObjectDocuments.h"
 
 enum ETabRole : uint8;
+enum class ETabReadOnlyBehavior : int32;
 class FPCGEditor;
 struct FSlateIcon;
 class FText;
@@ -36,6 +37,9 @@ struct FPCGGenericTabFactoryParams
 	TOptional<FSlateIcon> Icon;
 	TOptional<FText> Label;
 
+	/** How the tab behaves when the asset is opened read-only (View mode). Tabs opting into Custom stay interactive and must handle read-only themselves. */
+	TOptional<ETabReadOnlyBehavior> ReadOnlyBehavior;
+
 	TSharedPtr<FWorkspaceItem> Group;
 };
 
@@ -46,12 +50,14 @@ public:
 
 	PCGEDITOR_API virtual TSharedRef<SDockTab> SpawnTab(const FWorkflowTabSpawnInfo& Info) const;
 	PCGEDITOR_API virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
+	PCGEDITOR_API virtual FTabSpawnerEntry& RegisterTabSpawner(TSharedRef<FTabManager> InTabManager, const FApplicationMode* CurrentApplicationMode) const override;
 
 private:
 	void OnTabClosed(TSharedRef<SDockTab> DockTab) const;
 
 	TFunction<TSharedRef<SWidget>()> CreateTabBodyFunc;
 	FPCGGenericTabClosed OnTabClosedDelegate;
+	TOptional<ETabReadOnlyBehavior> ReadOnlyBehavior;
 };
 struct FPCGGraphEditorDocumentTabFactory : public FDocumentTabFactoryForObjects<UPCGEditorGraph>
 {

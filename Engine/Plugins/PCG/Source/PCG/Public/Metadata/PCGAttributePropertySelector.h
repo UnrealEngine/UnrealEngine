@@ -281,7 +281,8 @@ struct TStructOpsTypeTraits<FPCGAttributePropertySelector> : public TStructOpsTy
 		WithExportTextItem = true,
 		WithImportTextItem = true,
 		WithPostSerialize = true,
-		WithSerializer = true
+		WithSerializer = true,
+		WithIdenticalViaEquality = true
 	};
 };
 
