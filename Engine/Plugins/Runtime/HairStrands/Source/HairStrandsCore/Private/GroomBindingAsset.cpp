@@ -281,10 +281,30 @@ void UGroomBindingAsset::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FAnimObjectVersion::GUID);
 
+	// UE59 web: one Wasm cook serves both tiers and the desktop tier turns hair off at runtime, so the Wasm platform data
+	// block is always written (empty if the cooker has none) and always read (dropped when hair is off), keeping the serial size
+#if WITH_EDITOR
+	const bool bWasmCook = Ar.IsCooking() && Ar.IsSaving() && Ar.CookingTarget() && Ar.CookingTarget()->IniPlatformName() == TEXT("Wasm");
+#endif
+
 	// Early out if hair strands are disabled
 	const bool bIsHairEnabled = IsGroomEnabled();
 	if (!bIsHairEnabled)
 	{
+#if WITH_EDITOR
+		if (bWasmCook)
+		{
+			TArray<UGroomBindingAsset::FHairGroupPlatformData> EmptyDatas;
+			InternalSerializePlatformDatas(Ar, this, EmptyDatas, Flags);
+		}
+#elif PLATFORM_WASM
+		// Only the cook writes the block: an in-memory duplicate's archive has none
+		if (Ar.IsLoading() && Ar.IsLoadingFromCookedPackage())
+		{
+			TArray<UGroomBindingAsset::FHairGroupPlatformData> DroppedDatas;
+			InternalSerializePlatformDatas(Ar, this, DroppedDatas, Flags);
+		}
+#endif
 		return;
 	}
 
@@ -302,6 +322,11 @@ void UGroomBindingAsset::Serialize(FArchive& Ar)
 		else
 		{
 			UE_LOGF(LogHairStrands, Error, "[Groom] The binding asset (%ls) has missing cooked platform data.", *GetName());
+			if (bWasmCook)
+			{
+				TArray<UGroomBindingAsset::FHairGroupPlatformData> EmptyDatas;
+				InternalSerializePlatformDatas(Ar, this, EmptyDatas, Flags);
+			}
 		}
 	}
 #else
