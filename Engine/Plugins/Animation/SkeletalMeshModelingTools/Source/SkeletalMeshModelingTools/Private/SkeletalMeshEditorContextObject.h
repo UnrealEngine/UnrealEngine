@@ -8,7 +8,7 @@
 #include "UObject/Object.h"
 #include "UObject/WeakInterfacePtr.h"
 
-#include "SkeletalMeshEditorUtils.generated.h"
+#include "SkeletalMeshEditorContextObject.generated.h"
 
 #define UE_API SKELETALMESHMODELINGTOOLS_API
 
@@ -58,6 +58,7 @@ public:
 	UE_API virtual TMap<FName, float> GetMorphTargetWeights() override;
 	UE_API virtual void NotifyMorphTargetEdited() override;
 	UE_API virtual const UE::Geometry::FMeshPlanarSymmetry* GetBaseMeshSymmetry() override;
+	UE_API virtual bool IsBoneWeighted(FName BoneName) override;
 	UE_API virtual const TArray<int32>& GetIsolatedTriangles() const override;
 	
 

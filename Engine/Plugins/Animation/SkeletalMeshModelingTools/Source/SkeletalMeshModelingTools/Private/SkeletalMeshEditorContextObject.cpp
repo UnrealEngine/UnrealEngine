@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SkeletalMeshEditorUtils.h"
+#include "SkeletalMeshEditorContextObject.h"
 
 #include "ContextObjectStore.h"
 #include "EditorModeManager.h"
@@ -11,7 +11,7 @@
 #include "SkeletonModifier.h"
 #include "Widgets/Docking/SDockTab.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshEditorUtils)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshEditorContextObject)
 
 bool UE::SkeletalMeshEditorUtils::RegisterEditorContextObject(UInteractiveToolsContext* ToolsContext)
 {
@@ -148,6 +148,16 @@ const UE::Geometry::FMeshPlanarSymmetry* USkeletalMeshEditorContextObject::GetBa
 	}
 	USkeletalMeshEditingCache* Cache = EditorMode->GetCurrentEditingCache();
 	return Cache ? Cache->GetBaseMeshSymmetry() : nullptr;
+}
+
+bool USkeletalMeshEditorContextObject::IsBoneWeighted(const FName BoneName)
+{
+	if (!EditorMode.IsValid())
+	{
+		return true;
+	}
+	USkeletalMeshEditingCache* Cache = EditorMode->GetCurrentEditingCache();
+	return Cache ? Cache->IsBoneWeighted(BoneName) : true;
 }
 
 const TArray<int32>& USkeletalMeshEditorContextObject::GetIsolatedTriangles() const

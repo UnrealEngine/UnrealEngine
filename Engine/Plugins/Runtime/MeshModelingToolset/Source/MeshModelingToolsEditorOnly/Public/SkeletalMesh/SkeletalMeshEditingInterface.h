@@ -165,6 +165,9 @@ public:
 	// Owned by the host; may be invalidated by edits that mutate base geometry.
 	virtual const UE::Geometry::FMeshPlanarSymmetry* GetBaseMeshSymmetry() { return nullptr; }
 
+	// Returns true if the bone is weighted in the edited mesh
+	virtual bool IsBoneWeighted(FName BoneName) { return true; }
+
 	virtual const TArray<int32>& GetIsolatedTriangles() const { static const TArray<int32> Empty; return Empty; }
 	
 	virtual void BindTo(ISkeletalMeshEditingInterface* InEditingInterface) PURE_VIRTUAL(USkeletalMeshEditorContextObjectBase::BindTo, return;)

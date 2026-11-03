@@ -326,6 +326,9 @@ private:
 	UE_API void SelectBone(const FName& InBoneName);
 	UE_API FName GetCurrentBone() const;
 
+	// Returns true when BoneName is weighted
+	bool IsBoneWeighted(FName BoneName) const;
+
 	UE_API void NormalizeSelection();
 
 	// setup

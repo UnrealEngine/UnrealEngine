@@ -6,6 +6,7 @@
 #include "ContextObjectStore.h"
 #include "SkeletalMeshModelingToolsEditorModeToolkit.h"
 #include "SkeletalMeshModelingToolsCommands.h"
+#include "SkeletalMeshEditorContextObject.h"
 #include "SkeletalMeshGizmoUtils.h"
 
 #include "BaseGizmos/TransformGizmoUtil.h"
@@ -83,7 +84,8 @@
 #include "RemoveOccludedTrianglesTool.h"
 #include "SimplifyMeshTool.h"
 #include "SkeletalMeshEditingCache.h"
-#include "SkeletalMeshEditorUtils.h"
+#include "Components/SKMBackedDynaMeshComponent.h"
+#include "DynamicMesh/DynamicMesh3.h"
 #include "SmoothMeshTool.h"
 #include "ToolTargetManager.h"
 #include "WeldMeshEdgesTool.h"
@@ -617,6 +619,14 @@ void USkeletalMeshModelingToolsEditorMode::SetSelectedBones(const TArray<FName>&
 TArray<FName> USkeletalMeshModelingToolsEditorMode::GetSelectedBones() const 
 {
 	return SelectedBones;
+}
+
+bool USkeletalMeshModelingToolsEditorMode::IsBoneWeightedAtEditedLOD(FName BoneName)
+{
+	USkeletalMeshEditingCache* EditingCache = GetCurrentEditingCache();
+	USkeletalMeshBackedDynamicMeshComponent* EditingMeshComponent = EditingCache ? EditingCache->GetEditingMeshComponent() : nullptr;
+		
+	return EditingMeshComponent ? EditingMeshComponent->IsBoneWeighted(BoneName) : true;
 }
 
 FName USkeletalMeshModelingToolsEditorMode::GetEditingMorphTarget() const
