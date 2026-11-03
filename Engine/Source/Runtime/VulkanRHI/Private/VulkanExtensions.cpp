@@ -57,7 +57,7 @@ TAutoConsoleVariable<int32> GVulkanRayTracingCVar(
 	ECVF_ReadOnly
 );
 
-TAutoConsoleVariable<int32> GVulkanRayTracingInvocationReorderCVar(
+static TAutoConsoleVariable<int32> GVulkanRayTracingInvocationReorderCVar(
 	TEXT("r.Vulkan.RayTracing.InvocationReorder"),
 	1,
 	TEXT("0: Do not enable VK_EXT_ray_tracing_invocation_reorder (shader execution reordering)\n")
@@ -65,7 +65,7 @@ TAutoConsoleVariable<int32> GVulkanRayTracingInvocationReorderCVar(
 	ECVF_ReadOnly
 );
 
-TAutoConsoleVariable<int32> GVulkanAllowHostQueryResetCVar(
+static TAutoConsoleVariable<int32> GVulkanAllowHostQueryResetCVar(
 	TEXT("r.Vulkan.AllowHostQueryReset"),
 	1,
 	TEXT("0: Do not enable support for Host Query Reset extension\n")
@@ -73,7 +73,7 @@ TAutoConsoleVariable<int32> GVulkanAllowHostQueryResetCVar(
 	ECVF_ReadOnly
 );
 
-TAutoConsoleVariable<int32> GVulkanAllowPageableDeviceLocalMemoryCVar(
+static TAutoConsoleVariable<int32> GVulkanAllowPageableDeviceLocalMemoryCVar(
 	TEXT("r.Vulkan.AllowPageableDeviceLocalMemory"),
 	0,
 	TEXT("0: Do not enable support for VK_EXT_pageable_device_local_memory (default)\n")
@@ -81,7 +81,7 @@ TAutoConsoleVariable<int32> GVulkanAllowPageableDeviceLocalMemoryCVar(
 	ECVF_ReadOnly
 );
 
-TAutoConsoleVariable<int32> GVulkanAllowSync2BarriersCVar(
+static TAutoConsoleVariable<int32> GVulkanAllowSync2BarriersCVar(
 	TEXT("r.Vulkan.AllowSynchronization2"),
 	1,
 	TEXT("Enables the use of advanced barriers that combine the use of the VK_KHR_separate_depth_stencil_layouts \n")
@@ -92,7 +92,7 @@ TAutoConsoleVariable<int32> GVulkanAllowSync2BarriersCVar(
 	ECVF_ReadOnly
 );
 
-TAutoConsoleVariable<int32> GVulkanAllowDynamicRenderingCVar(
+static TAutoConsoleVariable<int32> GVulkanAllowDynamicRenderingCVar(
 	TEXT("r.Vulkan.AllowDynamicRendering"),
 	1,
 	TEXT("Enables the use of VK_KHR_dynamic_rendering to remove the need for render passes. \n")
@@ -101,7 +101,7 @@ TAutoConsoleVariable<int32> GVulkanAllowDynamicRenderingCVar(
 	ECVF_ReadOnly
 );
 
-TAutoConsoleVariable<int32> GVulkanAllowDynamicStatesCVar(
+static TAutoConsoleVariable<int32> GVulkanAllowDynamicStatesCVar(
 	TEXT("r.Vulkan.AllowDynamicStates"),
 	15,
 	TEXT("Enables the use of VK_EXT_extended_dynamic_state1, 2, 3 and \n")
@@ -116,7 +116,7 @@ TAutoConsoleVariable<int32> GVulkanAllowDynamicStatesCVar(
 	ECVF_ReadOnly
 );
 
-TAutoConsoleVariable<int32> GVulkanAllowShaderObjectCVar(
+static TAutoConsoleVariable<int32> GVulkanAllowShaderObjectCVar(
 	TEXT("r.Vulkan.AllowShaderObject"),
 	1,
 	TEXT("Enables the use of VK_EXT_shader_object to replace graphic pipelines. \n")
@@ -125,7 +125,7 @@ TAutoConsoleVariable<int32> GVulkanAllowShaderObjectCVar(
 	ECVF_ReadOnly
 );
 
-TAutoConsoleVariable<int32> GVulkanAllowGraphicPipelineLibraryCVar(
+static TAutoConsoleVariable<int32> GVulkanAllowGraphicPipelineLibraryCVar(
 	TEXT("r.Vulkan.AllowGraphicPipelineLibrary"),
 	0,
 	TEXT("Enables the use of VK_EXT_graphics_pipeline_library to replace graphic pipelines. \n")
@@ -134,7 +134,16 @@ TAutoConsoleVariable<int32> GVulkanAllowGraphicPipelineLibraryCVar(
 	ECVF_ReadOnly
 );
 
-TAutoConsoleVariable<int32> GVulkanAllowHostImageCopyCVar(
+static TAutoConsoleVariable<int32> GVulkanAllowDeviceGeneratedCommandsCVar(
+	TEXT("r.Vulkan.AllowDeviceGeneratedCommands"),
+	1,
+	TEXT("Enables the use of VK_EXT_device_generated_commands for shader bundles. \n")
+	TEXT("0: Do not enable support for device generated commands\n")
+	TEXT("1: Enable device generated commands (default)"),
+	ECVF_ReadOnly
+);
+
+static TAutoConsoleVariable<int32> GVulkanAllowHostImageCopyCVar(
 	TEXT("r.Vulkan.AllowHostImageCopy"),
 	0,
 	TEXT("Enables the use of VK_EXT_host_image_copy to avoid an extra copy on unified memory devices. \n")
@@ -143,7 +152,7 @@ TAutoConsoleVariable<int32> GVulkanAllowHostImageCopyCVar(
 	ECVF_ReadOnly
 );
 
-TAutoConsoleVariable<int32> GVulkanAllowRobustness2CVar(
+static TAutoConsoleVariable<int32> GVulkanAllowRobustness2CVar(
 	TEXT("r.Vulkan.AllowRobustness2"),
 	0,
 	TEXT("Enables the use of VK_EXT_Robustness2. \n")
@@ -152,7 +161,7 @@ TAutoConsoleVariable<int32> GVulkanAllowRobustness2CVar(
 	ECVF_ReadOnly
 );
 
-TAutoConsoleVariable<int32> GVulkanVariableRateShadingFormatCVar(
+static TAutoConsoleVariable<int32> GVulkanVariableRateShadingFormatCVar(
 	TEXT("r.Vulkan.VRSFormat"),
 	0,
 	TEXT("Allows to choose the preferred Variable Rate Shading option. \n")
@@ -165,7 +174,7 @@ TAutoConsoleVariable<int32> GVulkanVariableRateShadingFormatCVar(
 	ECVF_ReadOnly
 );
 
-TAutoConsoleVariable<int32> GVulkanAllowFDMOffsetCVar(
+static TAutoConsoleVariable<int32> GVulkanAllowFDMOffsetCVar(
 	TEXT("r.Vulkan.AllowFDMOffset"),
 	0,
 	TEXT("Enables the use of VK_EXT_fragment_density_map_offset\n")
@@ -183,7 +192,7 @@ TAutoConsoleVariable<int32> GVulkanAllowImageRobustness(
 	ECVF_ReadOnly
 );
 
-TAutoConsoleVariable<int32> GVulkanAllowAddressBindingReport(
+static TAutoConsoleVariable<int32> GVulkanAllowAddressBindingReport(
 	TEXT("r.Vulkan.AllowAddressBindingReport"),
 	0,
 	TEXT("Whether to allow VK_EXT_device_address_binding_report\n")
@@ -3203,7 +3212,8 @@ public:
 		: FVulkanDeviceExtension(InDevice, VK_EXT_DEVICE_GENERATED_COMMANDS_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
 		, DeviceGeneratedCommandsProperties(GetDeviceExtensionProperties().DeviceGeneratedCommandsProperties)
 	{
-		bEnabledInCode = bEnabledInCode && FDataDrivenShaderPlatformInfo::GetSupportsShaderBundleDispatch(GMaxRHIShaderPlatform);
+		// Only used to dispatch shader bundles natively
+		bEnabledInCode = bEnabledInCode && FDataDrivenShaderPlatformInfo::GetSupportsShaderBundleDispatch(GMaxRHIShaderPlatform) && GVulkanAllowDeviceGeneratedCommandsCVar.GetValueOnAnyThread();
 	}
 
 	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
@@ -3214,7 +3224,8 @@ public:
 
 	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		bRequirementsPassed = (DeviceGeneratedCommandsFeatures.deviceGeneratedCommands == VK_TRUE);
+		// Generated commands select shader objects and write per-record uniform buffer bindings as descriptor heap push data (shader objects require descriptor heaps)
+		bRequirementsPassed = (DeviceGeneratedCommandsFeatures.deviceGeneratedCommands == VK_TRUE) && ExtensionFlags.HasEXTShaderObject;
 	}
 
 	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
@@ -3228,15 +3239,12 @@ public:
 
 	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
-		bRequirementsPassed = bRequirementsPassed && (DeviceGeneratedCommandsProperties.maxIndirectCommandsTokenCount >= 32);
+		bRequirementsPassed = bRequirementsPassed && VKHasAllFlags(DeviceGeneratedCommandsProperties.supportedIndirectCommandsShaderStagesShaderBinding, VK_SHADER_STAGE_COMPUTE_BIT);
 		ExtensionFlags.HasEXTDeviceGeneratedCommands = bRequirementsPassed;
 		if (bRequirementsPassed)
 		{
 			UE_LOGF(LogVulkanRHI, Display, "Device Generated Commands Enabled (PipelineCount=%d, SequenceCount=%d)",
 				DeviceGeneratedCommandsProperties.maxIndirectPipelineCount, DeviceGeneratedCommandsProperties.maxIndirectSequenceCount);
-
-			GRHISupportsShaderBundleDispatch = true;
-			GRHISupportsShaderBundleParallel = false;
 		}
 	}
 
@@ -3631,11 +3639,11 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTExtendedDynamicState3Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTVertexInputDynamicStateExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTHostImageCopyExtension);
-	ADD_CUSTOM_EXTENSION(FVulkanEXTDeviceGeneratedCommandsExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTRobustness2Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRShaderUntypedPointersExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDescriptorHeapExtension);  // must be kept BEFORE ShaderObject
-	ADD_CUSTOM_EXTENSION(FVulkanEXTShaderObjectExtension);    // must be kept AFTER DescriptorHeap
+	ADD_CUSTOM_EXTENSION(FVulkanEXTShaderObjectExtension);    // must be kept AFTER DescriptorHeap and BEFORE DeviceGeneratedCommands
+	ADD_CUSTOM_EXTENSION(FVulkanEXTDeviceGeneratedCommandsExtension);  // must be kept AFTER ShaderObject
 	ADD_CUSTOM_EXTENSION(FVulkanEXTTextureCompressionASTCHDRExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRPipelineBinaryExtension);  // must be placed AFTER all the requirements for GraphicsPiplineLibraries (see FVulkanDevice::SupportsGraphicPipelineLibraries)
 

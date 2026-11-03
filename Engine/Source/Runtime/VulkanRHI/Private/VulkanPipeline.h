@@ -709,6 +709,26 @@ public:
 		return SpecializationConstants[StageIndex];
 	}
 
+	// Selects the stage's shader object, FVulkanShader::GUnspecializedHash without specialization constants
+	uint32 GetStageSpecializationHash(uint32 StageIndex) const
+	{
+		const FSpecializationContainerType& StageSpecializationConstants = GetStageSpecializationConstants(StageIndex);
+		if (StageSpecializationConstants.Num() == 0)
+		{
+			return FVulkanShader::GUnspecializedHash;
+		}
+
+		const uint32 SpecializationHash = GetArrayHash(StageSpecializationConstants.GetData(), StageSpecializationConstants.Num());
+		checkfSlow(SpecializationHash != FVulkanShader::GUnspecializedHash, TEXT("Specialization hash collision with GUnspecializedHash!"));
+		return SpecializationHash;
+	}
+
+	FVulkanShader* GetStageShader(uint32 StageIndex) const
+	{
+		check(StageIndex < NumPipelineStages);
+		return VulkanShaders[StageIndex];
+	}
+
 	void DeleteVkPipeline(bool ImmediateDestroy)
 	{
 		VkPipeline CurrentPipeline = PipelineHandle.exchange(VK_NULL_HANDLE);
@@ -792,6 +812,11 @@ public:
 	const FSpecializationContainerType& GetSpecializationConstants() const
 	{
 		return GetStageSpecializationConstants(ComputeShaderIndex);
+	}
+
+	uint32 GetSpecializationHash() const
+	{
+		return GetStageSpecializationHash(ComputeShaderIndex);
 	}
 
 	// False when the Vulkan pipeline could not be created, mirrored on the RHI wrapper

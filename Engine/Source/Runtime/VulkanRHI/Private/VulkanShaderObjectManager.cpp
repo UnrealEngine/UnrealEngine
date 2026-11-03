@@ -211,6 +211,10 @@ void FVulkanShaderObjectManager::InitAndLoad()
 	{
 		ContextHash = HashCombine(ContextHash, (uint32)(GRHIVariableRateShadingImageDataType + 1));
 	}
+	if (Device.GetOptionalExtensions().HasEXTDeviceGeneratedCommands)
+	{
+		ContextHash = HashCombine(ContextHash, (uint32)VK_SHADER_CREATE_INDIRECT_BINDABLE_BIT_EXT);
+	}
 	BinaryCompatibilitySuffix = FString::Printf(TEXT("%s.%08x.%08x"),
 		*BytesToHex(ShaderObjectProperties.shaderBinaryUUID, VK_UUID_SIZE), ShaderObjectProperties.shaderBinaryVersion, ContextHash);
 	UE_LOGF(LogVulkanRHI, Display, "FVulkanShaderObjectManager: binary compatibility key is %ls", *BinaryCompatibilitySuffix);
@@ -796,6 +800,25 @@ void FVulkanShaderObjectManager::CreateSpecializedShaderObjects(VkShaderCreateIn
 	ShaderCreateInfo.pSpecializationInfo = nullptr;
 }
 
+// Stages shader bundles dispatch, the usage is stored on the RHI shader
+static bool HasShaderBundleUsage(const FVulkanShader& VulkanShader)
+{
+	switch (VulkanShader.Frequency)
+	{
+	case SF_Compute:
+		return static_cast<const FVulkanComputeShader&>(VulkanShader).HasShaderBundleUsage();
+	case SF_Vertex:
+		return static_cast<const FVulkanVertexShader&>(VulkanShader).HasShaderBundleUsage();
+	case SF_Pixel:
+		return static_cast<const FVulkanPixelShader&>(VulkanShader).HasShaderBundleUsage();
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	case SF_Mesh:
+		return static_cast<const FVulkanMeshShader&>(VulkanShader).HasShaderBundleUsage();
+#endif
+	default:
+		return false;
+	}
+}
 
 static void FillShaderCreateInfo(FVulkanDevice& Device, FVulkanShader& VulkanShader, FVulkanShader::FSpirvCode& SpirvCode,
 	VkShaderCreateInfoEXT& OutShaderCreateInfo,
@@ -892,6 +915,11 @@ void FVulkanShaderObjectManager::InternalCreateShaderObject(FVulkanShader& Vulka
 	if (VulkanShader.Frequency == SF_Mesh)
 	{
 		ShaderCreateInfo.flags |= VK_SHADER_CREATE_NO_TASK_SHADER_BIT_EXT;
+	}
+
+	if (HasShaderBundleUsage(VulkanShader) && Device.GetOptionalExtensions().HasEXTDeviceGeneratedCommands)
+	{
+		ShaderCreateInfo.flags |= VK_SHADER_CREATE_INDIRECT_BINDABLE_BIT_EXT;
 	}
 
 	check((VulkanShader.ShaderObject == VK_NULL_HANDLE) && VulkanShader.SpecializedShaderObjects.IsEmpty());

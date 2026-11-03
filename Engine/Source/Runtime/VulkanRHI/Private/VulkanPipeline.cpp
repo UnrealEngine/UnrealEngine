@@ -3263,17 +3263,8 @@ void FVulkanGraphicsPipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 			uint32 SpecializationHashes[ShaderStage::NumGraphicsStages];
 			for (int32 ShaderStage = 0; ShaderStage < ShaderStage::NumGraphicsStages; ++ShaderStage)
 			{
-				const uint32 NumSpecConsts = SpecializationConstants[ShaderStage].Num();
-				checkf(NumSpecConsts < GMaxNumSpecializationConstants, TEXT("Exceeded maximum number of specialization constants!  Raise GMaxNumSpecializationConstants."));
-				if (NumSpecConsts == 0)
-				{
-					SpecializationHashes[ShaderStage] = FVulkanShader::GUnspecializedHash;
-				}
-				else
-				{
-					SpecializationHashes[ShaderStage] = GetArrayHash(SpecializationConstants[ShaderStage].GetData(), SpecializationConstants[ShaderStage].Num());
-					checkfSlow(SpecializationHashes[ShaderStage] != FVulkanShader::GUnspecializedHash, TEXT("Specialization hash collision with GUnspecializedHash!"));
-				}
+				checkf(SpecializationConstants[ShaderStage].Num() < GMaxNumSpecializationConstants, TEXT("Exceeded maximum number of specialization constants!  Raise GMaxNumSpecializationConstants."));
+				SpecializationHashes[ShaderStage] = GetStageSpecializationHash(ShaderStage);
 			}
 
 			TArray<VkShaderStageFlagBits, TInlineAllocator<ShaderStage::MaxActiveGraphicStages>> ShaderStages;
@@ -3331,18 +3322,7 @@ void FVulkanComputePipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 	{
 		FVulkanShader* VulkanShader = GetComputeShader();
 		check(VulkanShader);
-		const FSpecializationContainerType& ComputeSpecializationConstants = GetSpecializationConstants();
-		uint32 SpecializationHash;
-		if (ComputeSpecializationConstants.Num() == 0)
-		{
-			SpecializationHash = FVulkanShader::GUnspecializedHash;
-		}
-		else
-		{
-			SpecializationHash = GetArrayHash(ComputeSpecializationConstants.GetData(), ComputeSpecializationConstants.Num());
-			checkfSlow(SpecializationHash != FVulkanShader::GUnspecializedHash, TEXT("Specialization hash collision with GUnspecializedHash!"));
-		}
-		CommandBuffer.BindComputeShaderObject(VulkanShader, SpecializationHash);
+		CommandBuffer.BindComputeShaderObject(VulkanShader, GetSpecializationHash());
 	}
 	else
 	{
