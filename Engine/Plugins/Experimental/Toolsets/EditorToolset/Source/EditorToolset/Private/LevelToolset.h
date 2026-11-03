@@ -7,6 +7,7 @@
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "Engine/EngineTypes.h"
+#include "LevelEditorSubsystem.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "WorldPartition/WorldPartitionBlueprintLibrary.h"
 
@@ -106,11 +107,13 @@ public:
 	//~ End UToolsetDefinition Interface
 
 	/**
-	 * Loads a level in the editor.
+	 * Loads a level in the editor, closing the current one.
 	 * @param LevelPath The path to the level asset.
+	 * @param UnsavedChangesPolicy What to do if there are unsaved level changes: Fail raises an error naming them, Save saves
+	 *        them first, Discard loses them.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "LevelToolset")
-	static void LoadLevel(const FString& LevelPath);
+	static void LoadLevel(const FString& LevelPath, ELevelEditorUnsavedChangesPolicy UnsavedChangesPolicy = ELevelEditorUnsavedChangesPolicy::Fail);
 
 	/**
 	 * Creates a new empty level asset and opens it in the editor.

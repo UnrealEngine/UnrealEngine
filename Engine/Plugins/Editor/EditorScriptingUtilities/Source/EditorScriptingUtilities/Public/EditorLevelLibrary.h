@@ -268,7 +268,8 @@ public:
 	static EDITORSCRIPTINGUTILITIES_API bool NewLevelFromTemplate(const FString& AssetPath, const FString& TemplateAssetPath);
 
 	/**
-	 * Close the current Persistent Level (without saving it). Loads the specified level.
+	 * Close the current Persistent Level and load the specified level. Refuses with a script error when there are unsaved level changes;
+	 * LevelEditorSubsystem.LoadLevel can save or discard them instead.
 	 * @param	AssetPath				Asset Path of the level to be loaded.
 	 *		ie. /Game/MyFolder/MyAsset
 	 * @return	True if the operation succeeds.
