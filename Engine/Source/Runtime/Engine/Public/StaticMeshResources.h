@@ -707,6 +707,8 @@ struct FStaticMeshRayTracingProxyLOD : public FRayTracingStreamableAsset
 	bool bRayTracingGeometryStreamedIn : 1 = false;
 	bool bBuffersStreamedIn : 1 = false;
 
+	bool bOfflineBVHMetadataApplied : 1 = false;
+
 	ENGINE_API virtual ~FStaticMeshRayTracingProxyLOD();
 
 	void InitResources(UStaticMesh* Owner, int32 LODIndex);
