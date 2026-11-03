@@ -14,7 +14,7 @@
 #include "EdGraphSchema_K2.h"
 #include "EdGraphSchema_K2_Actions.h"
 #include "Kismet2/KismetEditorUtilities.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 #include "Algo/Transform.h"
 #include "BlueprintModes/WidgetBlueprintApplicationModes.h"
@@ -868,7 +868,7 @@ FReply FBlueprintWidgetCustomization::HandleAddOrViewEventForVariable(const FNam
 	if (UWidgetBlueprint* BlueprintObj = Blueprint.Get())
 	{
 		FText ErrorMessage;
-		FWidgetBlueprintOperationUtils::BindToEventProperty(BlueprintObj, EventName, PropertyName, PropertyClass.Get(), true, ErrorMessage);
+		UWidgetBlueprintEditorSubsystem::BindToEventProperty(BlueprintObj, EventName, PropertyName, PropertyClass.Get(), true, ErrorMessage);
 	}
 
 	return FReply::Handled();

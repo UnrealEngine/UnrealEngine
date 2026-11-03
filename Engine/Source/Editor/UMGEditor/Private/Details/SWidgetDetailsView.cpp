@@ -31,7 +31,7 @@
 #include "WidgetBlueprintEditorUtils.h"
 #include "ScopedTransaction.h"
 #include "Styling/SlateIconFinder.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 #include "UMGEditorModule.h"
 #include "UMGEditorProjectSettings.h"
 
@@ -650,7 +650,7 @@ void SWidgetDetailsView::HandleIsVariableChanged(ECheckBoxState CheckState)
 			const FScopedTransaction Transaction(LOCTEXT("VariableToggle", "Variable Toggle"));
 			for (UWidget* Widget : WidgetToModify)
 			{
-				FWidgetBlueprintOperationUtils::ToggleWidgetAsVariable(Blueprint, Widget, CheckState == ECheckBoxState::Checked, false);
+				UWidgetBlueprintEditorSubsystem::Get()->ToggleWidgetAsVariable(Blueprint, Widget, CheckState == ECheckBoxState::Checked, false);
 			}
 
 			// Refresh references and flush editors
