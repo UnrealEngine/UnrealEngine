@@ -13,6 +13,7 @@ namespace UnrealBuildTool.Rules
 					"EditorSubsystem",
 					"Engine",
 					"Slate",
+					"StylusInputTypes",
 					"UnrealEd",
 				]
 			);

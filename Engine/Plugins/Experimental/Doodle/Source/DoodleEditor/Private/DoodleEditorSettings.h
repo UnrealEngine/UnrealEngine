@@ -1,0 +1,83 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Color/DoodleEditorColor.h"
+#include "Containers/Array.h"
+#include "Engine/DeveloperSettings.h"
+#include "Misc/DoodleEditorCaptureFunctions.h"
+#include "Tools/DoodleSlateToolSettings.h"
+#include "UObject/Object.h"
+#include "UObject/SoftObjectPath.h"
+#include "DoodleEditorSettings.generated.h"
+
+namespace UE::Doodle
+{
+
+UCLASS(config=EditorPerProjectUserSettings, DisplayName="Doodle Editor")
+class UDoodleEditorSettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+
+public:
+	/** Max number of colors to have in the Color Bar. Does not include the custom color */
+	static constexpr int32 MaxColorNum = 7;
+
+	UDoodleEditorSettings();
+
+	/** Options to capture the scene with for sharing */
+	FCaptureSceneOptions GetCaptureSceneOptions() const;
+
+	const FString& GetCaptureAssetOutputPath() const
+	{
+		return CaptureAssetOutputPath.Path;
+	}
+
+	const FString& GetCapturePngOutputPath() const
+	{
+		return CapturePngOutputPath.Path;
+	}
+
+	TConstArrayView<FDoodleEditorColor> GetColors() const
+	{
+		return Colors;
+	}
+
+	const FDoodleSlateToolSettings& GetLastToolSettings() const
+	{
+		return LastToolSettings;
+	}
+
+	void SetLastToolSettings(const FDoodleSlateToolSettings& InToolSettings);
+
+	//~ Begin UObject
+	virtual void PostInitProperties() override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	//~ End UObject
+
+private:
+	/** Ensures that color array always has at most MaxColorNum entries */
+	void ClampColorCount();
+
+	/** Directory the save dialog for Texture2D assets starts in. If left empty, starts in the last directory an asset was created in */
+	UPROPERTY(Config, EditAnywhere, Category="Capture Settings", meta=(ContentDir, DisplayPriority=2))
+	FDirectoryPath CaptureAssetOutputPath;
+
+	/** Relative directory to output the PNGs to. If left empty, will default to the /Saved/Doodles/ directory */
+	UPROPERTY(Config, EditAnywhere, DisplayName="Capture PNG Output Path", Category="Capture Settings", meta=(DisplayPriority=2))
+	FDirectoryPath CapturePngOutputPath;
+
+	/** Preset colors to show in the color bar */
+	UPROPERTY(Config, EditAnywhere, Category="Color Settings", meta=(EditFixedSize))
+	TArray<FDoodleEditorColor> Colors;
+
+	/** Whether to include the capture context with the doodle drawing composited on top, or only include the doodle drawing */
+	UPROPERTY(Config, EditAnywhere, Category="Capture Settings", meta=(DisplayPriority=1))
+	bool bIncludeContextInCapture = true;
+
+	/** Tool settings a canvas was last left with. */
+	UPROPERTY(Config, VisibleAnywhere, Category="Tool Settings")
+	FDoodleSlateToolSettings LastToolSettings;
+};
+
+} // UE::Doodle
