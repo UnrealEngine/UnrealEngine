@@ -411,7 +411,7 @@ TArray<FString> UEntityPrefab::FindOtherPrefabObjectsInPackage(FName PackageName
 	}
 
 	// A package deleted this session can outlive its file when something still references its objects
-	if (const UPackage* Package = FindPackage(nullptr, *PackageName.ToString()))
+	if (const UPackage* Package = FindObjectFast<UPackage>(nullptr, PackageName))
 	{
 		TArray<UObject*> PackageObjects;
 		GetObjectsWithPackage(Package, PackageObjects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);

@@ -75,11 +75,14 @@ namespace UE::EntityPrefabEditorModule::Local
 			FText::AsCultureInvariant(PackageName), FText::AsCultureInvariant(OtherPrefabObjects[0]), FText::AsCultureInvariant(FPackageName::GetShortName(PackageName)));
 	}
 
-	// Asset creation and duplication ask through IAssetTools::IsObjectPathAllowed with the destination package name only, so this also
-	// refuses a non-prefab asset into a package holding a foreign prefab; accepted, since that would produce the same two-asset file
-	static bool IsPrefabPackageAvailable(const FString& PackageName, FText* OutErrorMessage)
+	// Asset creation and duplication ask through IAssetTools::IsObjectPathAllowed with the destination package name, the scripting
+	// libraries with the new asset's object path, so this also refuses a non-prefab asset into a package holding a foreign prefab;
+	// accepted, since that would produce the same two-asset file
+	static bool IsPrefabPackageAvailable(const FString& ObjectPath, FText* OutErrorMessage)
 	{
-		const TArray<FString> OtherPrefabObjects = UEntityPrefab::FindOtherPrefabObjectsInPackage(FName(*PackageName), FPackageName::GetShortFName(*PackageName));
+		const FString PackageName = FPackageName::ObjectPathToPackageName(ObjectPath);
+		const FString AssetName = ObjectPath.Len() > PackageName.Len() ? FPackageName::ObjectPathToObjectName(ObjectPath) : FPackageName::GetShortName(PackageName);
+		const TArray<FString> OtherPrefabObjects = UEntityPrefab::FindOtherPrefabObjectsInPackage(FName(*PackageName), FName(*AssetName));
 		if (OtherPrefabObjects.IsEmpty())
 		{
 			return true;
