@@ -26,6 +26,49 @@ namespace SkeletonSelectionModeConstants
 	static const float BodyTraceDistance = 10000.0f;
 }
 
+namespace SkeletonSelectionModeUtils
+{
+	static void ApplyDelta(
+		const FTransform& WorldTM,
+		const FVector& InDrag, const FRotator& InRot, const FVector& InScale,
+		const UE::Widget::EWidgetMode WidgetMode, const ECoordSystem CoordSystem,
+		FRotator& InOutRotation, FVector& InOutTranslation, FVector& InOutScale)
+	{
+		const FTransform CurrentTM(InOutRotation, InOutTranslation, InOutScale);
+
+		// Remove the relative transform from the world transform, as we need to translate/rotate in the non-controlled space
+		const FTransform BaseTM = WorldTM.GetRelativeTransformReverse(CurrentTM);
+
+		const bool bDoRotation = WidgetMode == UE::Widget::WM_Rotate || WidgetMode == UE::Widget::WM_TranslateRotateZ;
+		const bool bDoTranslation = WidgetMode == UE::Widget::WM_Translate || WidgetMode == UE::Widget::WM_TranslateRotateZ;
+		const bool bDoScale = WidgetMode == UE::Widget::WM_Scale;
+
+		if (bDoRotation)
+		{
+			FVector RotAxis;
+			float RotAngle;
+			InRot.Quaternion().ToAxisAndAngle(RotAxis, RotAngle);
+
+			const FVector BoneSpaceAxis = BaseTM.TransformVectorNoScale(RotAxis);
+
+			FQuat DeltaQuat(BoneSpaceAxis, RotAngle);
+			DeltaQuat.Normalize();
+
+			InOutRotation = (CurrentTM * FTransform(DeltaQuat)).Rotator();
+		}
+
+		if (bDoTranslation)
+		{
+			InOutTranslation += BaseTM.TransformVector(InDrag);
+		}
+
+		if (bDoScale)
+		{
+			InOutScale += CoordSystem == COORD_World ? BaseTM.TransformVector(InScale) : InScale;
+		}
+	}
+}
+
 FSkeletonSelectionEditMode::FSkeletonSelectionEditMode()
 	: bManipulating(false)
 	, bResumeAfterManipulating(false)
@@ -101,7 +144,10 @@ FSelectedSocketInfo FSkeletonSelectionEditMode::DuplicateAndSelectSocket(const F
 bool FSkeletonSelectionEditMode::BeginTransform(const FGizmoState& InState)
 {
 	bManipulating = bInTransaction = false;
-	
+
+	// The selected bones cache is not validated during a manipulation, whatever is manipulated (bones, socket or actor)
+	UpdateSelectedBonesCache();
+
 	const UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene().GetPreviewMeshComponent();
 	const USkeletalMesh* SkeletalMeshAsset = PreviewMeshComponent ? PreviewMeshComponent->GetSkeletalMeshAsset() : nullptr;
 	if (!SkeletalMeshAsset)
@@ -112,14 +158,16 @@ bool FSkeletonSelectionEditMode::BeginTransform(const FGizmoState& InState)
 	// transact bone transform?
 	const int32 BoneIndex = GetAnimPreviewScene().GetSelectedBoneIndex();
 	const FReferenceSkeleton& ReferenceSkeleton = GetReferenceSkeletonForComponent(PreviewMeshComponent);
-	if (BoneIndex >= INDEX_NONE && ReferenceSkeleton.IsValidIndex(BoneIndex))
+	if (ReferenceSkeleton.IsValidIndex(BoneIndex))
 	{
 		PreviewMeshComponent->PreviewInstance->SetFlags(RF_Transactional);	// Undo doesn't work without this!
 		PreviewMeshComponent->PreviewInstance->Modify();
 
 		// now modify the bone array
-		const FName BoneName = ReferenceSkeleton.GetBoneName(BoneIndex);
-		PreviewMeshComponent->PreviewInstance->ModifyBone(BoneName);
+		for (const int32 SelectedBoneIndex : GetSelectedBoneIndices())
+		{
+			PreviewMeshComponent->PreviewInstance->ModifyBone(ReferenceSkeleton.GetBoneName(SelectedBoneIndex));
+		}
 
 		bManipulating = bInTransaction = true;
 		return true;
@@ -162,6 +210,10 @@ bool FSkeletonSelectionEditMode::StartTracking(FEditorViewportClient* InViewport
 {
 	const EAxisList::Type CurrentAxis = InViewportClient->GetCurrentWidgetAxis();
 	const UE::Widget::EWidgetMode WidgetMode = InViewportClient->GetWidgetMode();
+
+	// The selected bones cache is not validated during a manipulation, whatever is manipulated (bones, socket or actor).
+	// The manipulation may already have been started by BeginTransform, hence the explicit update.
+	UpdateSelectedBonesCache();
 
 	const UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene().GetPreviewMeshComponent();
 	if(PreviewMeshComponent != nullptr && PreviewMeshComponent->GetSkeletalMeshAsset() != nullptr)
@@ -225,8 +277,10 @@ bool FSkeletonSelectionEditMode::StartTracking(FEditorViewportClient* InViewport
 						bInTransaction = true;
 
 						// now modify the bone array
-						const FName BoneName = ReferenceSkeleton.GetBoneName(BoneIndex);
-						PreviewMeshComponent->PreviewInstance->ModifyBone(BoneName);
+						for (const int32 SelectedBoneIndex : GetSelectedBoneIndices())
+						{
+							PreviewMeshComponent->PreviewInstance->ModifyBone(ReferenceSkeleton.GetBoneName(SelectedBoneIndex));
+						}
 					}
 				}
 			}
@@ -295,104 +349,53 @@ bool FSkeletonSelectionEditMode::InputDelta(FEditorViewportClient* InViewportCli
 	{
 		bHandled = true;
 
-		int32 BoneIndex = GetAnimPreviewScene().GetSelectedBoneIndex();
+		// Translations and rotations are applied to all the selected bones, each one around its own origin (e.g. to curl a chain),
+		// compounding with the transforms inherited from their selected ancestors.
+		// Scales are only applied to the top selected bones, each one around its own origin, as the others inherit them.
+		const bool bTransformAllSelectedBones = WidgetMode == UE::Widget::WM_Translate || WidgetMode == UE::Widget::WM_Rotate || WidgetMode == UE::Widget::WM_TranslateRotateZ;
+		const TArray<int32>& BoneIndicesToTransform = bTransformAllSelectedBones ? GetSelectedBoneIndices() : GetTopSelectedBoneIndices();
 		USkeletalMeshSocket* SelectedSocket = GetAnimPreviewScene().GetSelectedSocket().Socket;
 		AActor* SelectedActor = GetAnimPreviewScene().GetSelectedActor();
-		FAnimNode_ModifyBone* SkelControl = nullptr;
 
-		if ( BoneIndex >= 0 )
+		if (!BoneIndicesToTransform.IsEmpty())
 		{
 			// Retrieve reference skeleton from either current USkeletalMesh, or USkeleton if no mesh is set
 			const FReferenceSkeleton& ReferenceSkeleton = GetReferenceSkeletonForComponent(PreviewMeshComponent);
-			const FName BoneName = ReferenceSkeleton.GetBoneName(BoneIndex);
-			//Get the skeleton control manipulating this bone
-			SkelControl = &(PreviewMeshComponent->PreviewInstance->ModifyBone(BoneName));
+
+			// Outside of world space, the gizmo is oriented by the primary bone (or its parent) and each bone receives the delta
+			// in its own local (or parent) space rather than the primary one, so the bones are transformed along their own axes
+			const bool bTransformInEachLocalSpace = CoordSystem != COORD_World;
+			const int32 PrimaryBoneIndex = GetSelectedBoneIndices()[0];
+			const FQuat InversePrimaryRotation = bTransformInEachLocalSpace
+				? GetBoneCoordinateSystemTransform(ReferenceSkeleton, PrimaryBoneIndex, CoordSystem).GetRotation().Inverse()
+				: FQuat::Identity;
+			const FQuat DeltaRotation = InRot.Quaternion();
+
+			for (const int32 BoneIndex : BoneIndicesToTransform)
+			{
+				FVector BoneDrag = InDrag;
+				FRotator BoneRot = InRot;
+				if (bTransformInEachLocalSpace && BoneIndex != PrimaryBoneIndex)
+				{
+					const FQuat BoneRotation = GetBoneCoordinateSystemTransform(ReferenceSkeleton, BoneIndex, CoordSystem).GetRotation();
+					const FQuat PrimaryToBoneSpace = BoneRotation * InversePrimaryRotation;
+					BoneDrag = PrimaryToBoneSpace.RotateVector(InDrag);
+					BoneRot = (PrimaryToBoneSpace * DeltaRotation * PrimaryToBoneSpace.Inverse()).Rotator();
+				}
+
+				FAnimNode_ModifyBone& SkelControl = PreviewMeshComponent->PreviewInstance->ModifyBone(ReferenceSkeleton.GetBoneName(BoneIndex));
+				SkeletonSelectionModeUtils::ApplyDelta(
+					PreviewMeshComponent->GetBoneTransform(BoneIndex),
+					BoneDrag, BoneRot, InScale, WidgetMode, CoordSystem,
+					SkelControl.Rotation, SkelControl.Translation, SkelControl.Scale);
+			}
 		}
-
-		if ( SkelControl || SelectedSocket )
+		else if (SelectedSocket)
 		{
-			FTransform CurrentSkelControlTM(
-				SelectedSocket ? SelectedSocket->RelativeRotation : SkelControl->Rotation,
-				SelectedSocket ? SelectedSocket->RelativeLocation : SkelControl->Translation,
-				SelectedSocket ? SelectedSocket->RelativeScale : SkelControl->Scale);
-
-			FTransform BaseTM;
-
-			if ( SelectedSocket )
-			{
-				BaseTM = SelectedSocket->GetSocketTransform( PreviewMeshComponent );
-			}
-			else
-			{
-				BaseTM = PreviewMeshComponent->GetBoneTransform( BoneIndex );
-			}
-
-			// Remove SkelControl's orientation from BoneMatrix, as we need to translate/rotate in the non-SkelControlled space
-			BaseTM = BaseTM.GetRelativeTransformReverse(CurrentSkelControlTM);
-
-			const bool bDoRotation    = WidgetMode == UE::Widget::WM_Rotate    || WidgetMode == UE::Widget::WM_TranslateRotateZ;
-			const bool bDoTranslation = WidgetMode == UE::Widget::WM_Translate || WidgetMode == UE::Widget::WM_TranslateRotateZ;
-			const bool bDoScale = WidgetMode == UE::Widget::WM_Scale;
-
-			if (bDoRotation)
-			{
-				FVector RotAxis;
-				float RotAngle;
-				InRot.Quaternion().ToAxisAndAngle( RotAxis, RotAngle );
-
-				FVector4 BoneSpaceAxis = BaseTM.TransformVectorNoScale( RotAxis );
-
-				//Calculate the new delta rotation
-				FQuat DeltaQuat( BoneSpaceAxis, RotAngle );
-				DeltaQuat.Normalize();
-
-				FRotator NewRotation = ( CurrentSkelControlTM * FTransform( DeltaQuat )).Rotator();
-
-				if ( SelectedSocket )
-				{
-					SelectedSocket->RelativeRotation = NewRotation;
-				}
-				else
-				{
-					SkelControl->Rotation = NewRotation;
-				}
-			}
-
-			if (bDoTranslation)
-			{
-				FVector4 BoneSpaceOffset = BaseTM.TransformVector(InDrag);
-				if (SelectedSocket)
-				{
-					SelectedSocket->RelativeLocation += BoneSpaceOffset;
-				}
-				else
-				{
-					SkelControl->Translation += BoneSpaceOffset;
-				}
-			}
-			if(bDoScale)
-			{
-				FVector4 BoneSpaceScaleOffset;
-
-				if (CoordSystem == COORD_World)
-				{
-					BoneSpaceScaleOffset = BaseTM.TransformVector(InScale);
-				}
-				else
-				{
-					BoneSpaceScaleOffset = InScale;
-				}
-
-				if(SelectedSocket)
-				{
-					SelectedSocket->RelativeScale += BoneSpaceScaleOffset;
-				}
-				else
-				{
-					SkelControl->Scale += BoneSpaceScaleOffset;
-				}
-			}
-
+			SkeletonSelectionModeUtils::ApplyDelta(
+				SelectedSocket->GetSocketTransform(PreviewMeshComponent),
+				InDrag, InRot, InScale, WidgetMode, CoordSystem,
+				SelectedSocket->RelativeRotation, SelectedSocket->RelativeLocation, SelectedSocket->RelativeScale);
 		}
 		else if( SelectedActor != nullptr )
 		{
@@ -513,6 +516,109 @@ bool FSkeletonSelectionEditMode::IsSelectedBoneRequired() const
 	return false;
 }
 
+const TArray<int32>& FSkeletonSelectionEditMode::GetSelectedBoneIndices() const
+{
+	if (!bManipulating)
+	{
+		UpdateSelectedBonesCache();
+	}
+	return SelectedBonesCache.SelectedBoneIndices;
+}
+
+const TArray<int32>& FSkeletonSelectionEditMode::GetTopSelectedBoneIndices() const
+{
+	if (!bManipulating)
+	{
+		UpdateSelectedBonesCache();
+	}
+	return SelectedBonesCache.TopSelectedBoneIndices;
+}
+
+void FSkeletonSelectionEditMode::UpdateSelectedBonesCache() const
+{
+	const UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene().GetPreviewMeshComponent();
+	if (!PreviewMeshComponent)
+	{
+		SelectedBonesCache = FSelectedBonesCache();
+		return;
+	}
+
+	// The preview scene stores the whole bone selection on the preview component
+	const int32 PrimaryBoneIndex = GetAnimPreviewScene().GetSelectedBoneIndex();
+	const TArray<int32>& BonesOfInterest = PreviewMeshComponent->BonesOfInterest;
+	const FReferenceSkeleton& ReferenceSkeleton = GetReferenceSkeletonForComponent(PreviewMeshComponent);
+
+	const int32 NumBones = ReferenceSkeleton.GetNum();
+	bool bIsSameHierarchy = SelectedBonesCache.SourceReferenceSkeleton == &ReferenceSkeleton && SelectedBonesCache.SourceParentIndices.Num() == NumBones;
+	for (int32 BoneIndex = 0; bIsSameHierarchy && BoneIndex < NumBones; ++BoneIndex)
+	{
+		bIsSameHierarchy = SelectedBonesCache.SourceParentIndices[BoneIndex] == ReferenceSkeleton.GetParentIndex(BoneIndex);
+	}
+
+	if (bIsSameHierarchy &&
+		SelectedBonesCache.SourcePrimaryBoneIndex == PrimaryBoneIndex &&
+		SelectedBonesCache.SourceBonesOfInterest == BonesOfInterest)
+	{
+		return;
+	}
+
+	SelectedBonesCache.SourceReferenceSkeleton = &ReferenceSkeleton;
+	SelectedBonesCache.SourcePrimaryBoneIndex = PrimaryBoneIndex;
+	SelectedBonesCache.SourceBonesOfInterest = BonesOfInterest;
+	if (!bIsSameHierarchy)
+	{
+		SelectedBonesCache.SourceParentIndices.SetNumUninitialized(NumBones);
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			SelectedBonesCache.SourceParentIndices[BoneIndex] = ReferenceSkeleton.GetParentIndex(BoneIndex);
+		}
+	}
+
+	TArray<int32>& SelectedBoneIndices = SelectedBonesCache.SelectedBoneIndices;
+	TArray<int32>& TopSelectedBoneIndices = SelectedBonesCache.TopSelectedBoneIndices;
+	SelectedBoneIndices.Reset();
+	TopSelectedBoneIndices.Reset();
+
+	if (!ReferenceSkeleton.IsValidIndex(PrimaryBoneIndex))
+	{
+		return;
+	}
+
+	TBitArray<> IsBoneSelected(false, NumBones);
+
+	SelectedBoneIndices.Reserve(BonesOfInterest.Num() + 1);
+	SelectedBoneIndices.Add(PrimaryBoneIndex);
+	IsBoneSelected[PrimaryBoneIndex] = true;
+
+	for (const int32 BoneIndex : BonesOfInterest)
+	{
+		if (ReferenceSkeleton.IsValidIndex(BoneIndex) && !IsBoneSelected[BoneIndex])
+		{
+			SelectedBoneIndices.Add(BoneIndex);
+			IsBoneSelected[BoneIndex] = true;
+		}
+	}
+
+	if (SelectedBoneIndices.Num() == 1)
+	{
+		TopSelectedBoneIndices = SelectedBoneIndices;
+		return;
+	}
+
+	// Parents always come before their children in a reference skeleton, so a single pass propagates the selection down the hierarchy
+	TBitArray<> IsBoneOrAncestorSelected(false, NumBones);
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+	{
+		const int32 ParentIndex = ReferenceSkeleton.GetParentIndex(BoneIndex);
+		const bool bIsAncestorSelected = ParentIndex != INDEX_NONE && IsBoneOrAncestorSelected[ParentIndex];
+		if (IsBoneSelected[BoneIndex] && !bIsAncestorSelected)
+		{
+			TopSelectedBoneIndices.Add(BoneIndex);
+		}
+		IsBoneOrAncestorSelected[BoneIndex] = bIsAncestorSelected || IsBoneSelected[BoneIndex];
+	}
+}
+
 bool FSkeletonSelectionEditMode::ShouldDrawWidget() const
 {
 	UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene().GetPreviewMeshComponent();
@@ -581,6 +687,19 @@ FTransform FSkeletonSelectionEditMode::GetBoneTransform(const int32 BoneIndex) c
 	return FTransform::Identity;
 }
 
+FTransform FSkeletonSelectionEditMode::GetBoneCoordinateSystemTransform(const FReferenceSkeleton& ReferenceSkeleton, const int32 BoneIndex, const ECoordSystem CoordSystem) const
+{
+	if (CoordSystem == COORD_Parent)
+	{
+		const int32 ParentIndex = ReferenceSkeleton.GetParentIndex(BoneIndex);
+		if (ParentIndex != INDEX_NONE)
+		{
+			return GetBoneTransform(ParentIndex);
+		}
+	}
+	return GetBoneTransform(BoneIndex);
+}
+
 FTransform FSkeletonSelectionEditMode::GetSocketTransform(const USkeletalMeshSocket* Socket) const
 {
 	const UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene().GetPreviewMeshComponent();
@@ -623,18 +742,10 @@ bool FSkeletonSelectionEditMode::GetCustomDrawingCoordinateSystem(FMatrix& InMat
 		// Retrieve reference skeleton from either current USkeletalMesh, or USkeleton if no mesh is set
 		const FReferenceSkeleton& ReferenceSkeleton = GetReferenceSkeletonForComponent(PreviewMeshComponent);
 		
-		int32 BoneIndex = GetAnimPreviewScene().GetSelectedBoneIndex();
+		const int32 BoneIndex = GetAnimPreviewScene().GetSelectedBoneIndex();
 		if (BoneIndex != INDEX_NONE && ReferenceSkeleton.IsValidIndex(BoneIndex))
 		{
-			if (bIsParentMode)
-			{
-				const int32 ParentIndex = ReferenceSkeleton.GetParentIndex(BoneIndex);
-				if (ParentIndex != INDEX_NONE)
-				{
-					BoneIndex = ParentIndex;
-				}
-			}
-			const FTransform BoneMatrix = GetBoneTransform(BoneIndex);
+			const FTransform BoneMatrix = GetBoneCoordinateSystemTransform(ReferenceSkeleton, BoneIndex, Owner ? Owner->GetCoordSystem() : COORD_World);
 			InMatrix = BoneMatrix.ToMatrixNoScale().RemoveTranslation();
 			return true;
 		}
@@ -697,6 +808,49 @@ FVector FSkeletonSelectionEditMode::GetWidgetLocation() const
 
 bool FSkeletonSelectionEditMode::HandleClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, const FViewportClick& Click)
 {
+	const bool bToggleSelection = Click.IsControlDown();
+	const bool bAddToSelection = Click.IsShiftDown();
+	if (bToggleSelection || bAddToSelection)
+	{
+		if (!HitProxy)
+		{
+			return false;
+		}
+
+		if (const HPersonaBoneHitProxy* BoneHitProxy = HitProxyCast<HPersonaBoneHitProxy>(HitProxy))
+		{
+			TArray<FName> BoneNames;
+			if (const UDebugSkelMeshComponent* PreviewMeshComponent = GetAnimPreviewScene().GetPreviewMeshComponent())
+			{
+				for (const int32 SelectedBoneIndex : GetSelectedBoneIndices())
+				{
+					const FName SelectedBoneName = PreviewMeshComponent->GetBoneName(SelectedBoneIndex);
+					if (SelectedBoneName != NAME_None)
+					{
+						BoneNames.Add(SelectedBoneName);
+					}
+				}
+			}
+
+			if (bToggleSelection && BoneNames.Contains(BoneHitProxy->BoneName))
+			{
+				BoneNames.Remove(BoneHitProxy->BoneName);
+			}
+			else
+			{
+				BoneNames.AddUnique(BoneHitProxy->BoneName);
+			}
+
+			// Deselecting first ensures that bones toggled off are also removed from the skeleton tree selection
+			GetAnimPreviewScene().DeselectAll();
+			if (!BoneNames.IsEmpty())
+			{
+				GetAnimPreviewScene().SetSelectedBones(BoneNames, ESelectInfo::OnMouseClick);
+			}
+			return true;
+		}
+	}
+
 	GetAnimPreviewScene().DeselectAll();
 	USkeletalMeshComponent* MeshComponent = GetAnimPreviewScene().GetPreviewMeshComponent();
 	if (MeshComponent)

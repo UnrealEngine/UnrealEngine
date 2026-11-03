@@ -26,9 +26,9 @@ namespace UE::Geometry
 namespace DynamicMeshSelectableOverlayPassLocals
 {
 
-static constexpr float UnselectedPointSizePixels = 8.0f;
-static constexpr float SelectedPointSizePixels = 8.0f;
-static constexpr float LineWidthPixels = 1.5f;
+static constexpr float UnselectedPointSizeUnscaledPixels = 8.0f;
+static constexpr float SelectedPointSizeUnscaledPixels = 8.0f;
+static constexpr float LineWidthUnscaledPixels = 1.5f;
 
 static TAutoConsoleVariable<float> CVarLineWidthMultiplier(
 	TEXT("modeling.Selection.Visualizer.LineWidthMultiplier"), 1.0f,
@@ -73,6 +73,14 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTriangleOverlayPassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
+[[nodiscard]] static FRDGBufferRef CreateEmptyHoverMask(FRDGBuilder& InOutGraphBuilder, int32 InNumWords)
+{
+	FRDGBufferRef Mask = InOutGraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(1, InNumWords)), TEXT("DynamicMeshSelection.EmptyHoverMask"));
+	AddClearUAVPass(InOutGraphBuilder, InOutGraphBuilder.CreateUAV(Mask), 0u);
+	return Mask;
+}
+
 static bool TryMakeCommonParameters(
 	FRDGBuilder& InOutGraphBuilder,
 	const FSceneView& InView,
@@ -80,7 +88,7 @@ static bool TryMakeCommonParameters(
 	bool bInUseSelection,
 	FDynamicMeshSelectableOverlayCommonParameters& OutCommon)
 {
-	if (bInUseSelection && (InOverlayInputs.SelectionMask.IsValid() == false || InOverlayInputs.HoverMask.IsValid() == false))
+	if (bInUseSelection && InOverlayInputs.SelectionMask.IsValid() == false)
 	{
 		return false;
 	}
@@ -96,11 +104,9 @@ static bool TryMakeCommonParameters(
 		LocalToWorld * FTranslationMatrix(InView.ViewMatrices.GetPreViewTranslation());
 	OutCommon.LocalToClip = FMatrix44f(LocalToTranslatedWorld * InView.ViewMatrices.GetTranslatedWorldToClip());
 
-	const FIntPoint UnscaledViewRectSize = PixelSpace.UnscaledViewRect.Size();
 	const FIntPoint ViewSize = PixelSpace.ViewRect.Size();
 	const FVector2D ProjectionJitter = InView.ViewMatrices.GetTemporalAAJitter();
 
-	OutCommon.UnscaledViewSize = FVector2f((float)UnscaledViewRectSize.X, (float)UnscaledViewRectSize.Y);
 	OutCommon.ViewSize = FVector2f((float)ViewSize.X, (float)ViewSize.Y);
 	OutCommon.ViewRectMin = PixelSpace.ViewRect.Min;
 	OutCommon.SceneDepthJitterPixels = FVector2f(
@@ -123,7 +129,9 @@ static bool TryMakeCommonParameters(
 	{
 		OutCommon.NumSelectableWords = (uint32)InOverlayInputs.SelectionMask->NumWords();
 		OutCommon.SelectionMask = InOutGraphBuilder.CreateSRV(InOverlayInputs.SelectionMask->Register_RenderThread(InOutGraphBuilder));
-		OutCommon.HoverMask = InOutGraphBuilder.CreateSRV(InOverlayInputs.HoverMask->Register_RenderThread(InOutGraphBuilder));
+		OutCommon.HoverMask = InOutGraphBuilder.CreateSRV(InOverlayInputs.HoverMask.IsValid()
+			? InOverlayInputs.HoverMask->Register_RenderThread(InOutGraphBuilder)
+			: CreateEmptyHoverMask(InOutGraphBuilder, InOverlayInputs.SelectionMask->NumWords()));
 	}
 	else
 	{
@@ -160,20 +168,20 @@ static void SetOverlayViewport(FRHICommandList& InOutRHICmdList, const FIntPoint
 
 using namespace DynamicMeshSelectableOverlayPassLocals;
 
-float GetDynamicMeshSelectableMaxPointSizePixels()
+float GetDynamicMeshSelectableMaxPointSizePixels(const FDynamicMeshSelectionPixelSpace& InPixelSpace)
 {
 	check(IsInRenderingThread());
 
 	const float SizeMultiplier = FMath::Max(0.0f, CVarPointSizeMultiplier.GetValueOnRenderThread());
-	return FMath::Max(UnselectedPointSizePixels, SelectedPointSizePixels) * SizeMultiplier;
+	return InPixelSpace.UnscaledToViewPixels(FMath::Max(UnselectedPointSizeUnscaledPixels, SelectedPointSizeUnscaledPixels) * SizeMultiplier);
 }
 
-float GetDynamicMeshSelectableLineWidthPixels()
+float GetDynamicMeshSelectableLineWidthPixels(const FDynamicMeshSelectionPixelSpace& InPixelSpace)
 {
 	check(IsInRenderingThread());
 
 	const float SizeMultiplier = FMath::Max(0.0f, CVarLineWidthMultiplier.GetValueOnRenderThread());
-	return LineWidthPixels * SizeMultiplier;
+	return InPixelSpace.UnscaledToViewPixels(LineWidthUnscaledPixels * SizeMultiplier);
 }
 
 void AddDynamicMeshSelectablePointOverlayPass(
@@ -205,7 +213,8 @@ void AddDynamicMeshSelectablePointOverlayPass(
 		return;
 	}
 
-	const float MaxPointSizePixels = GetDynamicMeshSelectableMaxPointSizePixels();
+	const FDynamicMeshSelectionPixelSpace& PixelSpace = InOverlayInputs.VisibilityBuffer.PixelSpace;
+	const float MaxPointSizePixels = GetDynamicMeshSelectableMaxPointSizePixels(PixelSpace);
 
 	FPointOverlayPassParameters* PassParameters = InOutGraphBuilder.AllocParameters<FPointOverlayPassParameters>();
 	PassParameters->VS.Common = Common;
@@ -213,8 +222,8 @@ void AddDynamicMeshSelectablePointOverlayPass(
 
 	PassParameters->PS.Common = Common;
 	PassParameters->PS.MaxPointSizePixels = MaxPointSizePixels;
-	PassParameters->PS.UnselectedPointSizePixels = UnselectedPointSizePixels * SizeMultiplier;
-	PassParameters->PS.SelectedPointSizePixels = SelectedPointSizePixels * SizeMultiplier;
+	PassParameters->PS.UnselectedPointSizePixels = PixelSpace.UnscaledToViewPixels(UnselectedPointSizeUnscaledPixels * SizeMultiplier);
+	PassParameters->PS.SelectedPointSizePixels = PixelSpace.UnscaledToViewPixels(SelectedPointSizeUnscaledPixels * SizeMultiplier);
 	PassParameters->PS.VisibleSelectableMask = InOutGraphBuilder.CreateSRV(InVisibleSelectableMask);
 
 	PassParameters->VertexPositionPerPoint = InVertexPositionPerPoint;
@@ -343,7 +352,7 @@ void AddDynamicMeshSelectableLineOverlayPass(
 
 	FLineOverlayPassParameters* PassParameters = InOutGraphBuilder.AllocParameters<FLineOverlayPassParameters>();
 	PassParameters->VS.Common = Common;
-	PassParameters->VS.LineWidthPixels = LineWidthPixels * SizeMultiplier;
+	PassParameters->VS.LineWidthPixels = InOverlayInputs.VisibilityBuffer.PixelSpace.UnscaledToViewPixels(LineWidthUnscaledPixels * SizeMultiplier);
 	PassParameters->VS.bDrawSelected = 0u;
 
 	PassParameters->PS.Common = Common;
@@ -471,6 +480,39 @@ void AddDynamicMeshSelectableTriangleOverlayPass(
 			InOutRHICmdList.SetStreamSource(0, InVertexPositionsPerTriangleCorner->GetRHI(), 0);
 			InOutRHICmdList.DrawPrimitive(0, NumTriangles, 1);
 		});
+}
+
+FDynamicMeshSelectableBitMaskGPURef AddDynamicMeshSelectableApplyMarqueePreviewPass(
+	FRDGBuilder& InOutGraphBuilder,
+	const FSceneView& InView,
+	const FDynamicMeshSelectableBitMaskGPU& InSelectionMask,
+	const FDynamicMeshSelectableBitMaskGPU& InSelectableInRegionMask,
+	EGeometrySelectionChangeType InChangeType)
+{
+	check(InSelectionMask.GetModeSerial() == InSelectableInRegionMask.GetModeSerial());
+
+	const int32 NumSelectableWords = InSelectionMask.NumWords();
+	FDynamicMeshSelectableBitMaskGPURef DisplayedSelectionMask =
+		MakeShared<FDynamicMeshSelectableBitMaskGPU, ESPMode::ThreadSafe>(NumSelectableWords, InSelectionMask.GetModeSerial());
+
+	FDynamicMeshSelectableApplyMarqueePreviewCS::FParameters* PassParameters =
+		InOutGraphBuilder.AllocParameters<FDynamicMeshSelectableApplyMarqueePreviewCS::FParameters>();
+	PassParameters->NumSelectableWords = (uint32)NumSelectableWords;
+	PassParameters->bKeepSelection = InChangeType != EGeometrySelectionChangeType::Replace ? 1u : 0u;
+	PassParameters->bRemoveRegion = InChangeType == EGeometrySelectionChangeType::Remove ? 1u : 0u;
+	PassParameters->SelectionMask = InOutGraphBuilder.CreateSRV(InSelectionMask.Register_RenderThread(InOutGraphBuilder));
+	PassParameters->SelectableInRegionMask = InOutGraphBuilder.CreateSRV(InSelectableInRegionMask.Register_RenderThread(InOutGraphBuilder));
+	PassParameters->OutDisplayedSelectionMask = InOutGraphBuilder.CreateUAV(DisplayedSelectionMask->AllocateForFill_RenderThread(InOutGraphBuilder));
+
+	TShaderMapRef<FDynamicMeshSelectableApplyMarqueePreviewCS> ComputeShader(GetGlobalShaderMap(InView.GetShaderPlatform()));
+	FComputeShaderUtils::AddPass(
+		InOutGraphBuilder,
+		RDG_EVENT_NAME("DynamicMeshSelection.ApplyMarqueePreview"),
+		ComputeShader,
+		PassParameters,
+		FComputeShaderUtils::GetGroupCount(NumSelectableWords, (int32)FDynamicMeshSelectableApplyMarqueePreviewCS::ThreadGroupSize));
+
+	return DisplayedSelectionMask;
 }
 
 }

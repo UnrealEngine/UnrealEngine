@@ -34,7 +34,8 @@ enum class EModelingSelectionInteraction_DragMode : uint8
 {
 	NoDragInteraction = 0,
 	PathInteraction = 1,
-	RectangleMarqueeInteraction = 2
+	RectangleMarqueeInteraction = 2,
+	PolyLassoMarqueeInteraction = 3
 };
 
 UENUM()

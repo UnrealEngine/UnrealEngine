@@ -46,6 +46,7 @@ struct FDynamicMeshSelectionVisibilityBuffer
 	FRDGBufferRef FrontFacingLineMask = nullptr;
 	FRDGBufferRef FrontFacingFaceMask = nullptr;
 
+	FMatrix LocalToWorld = FMatrix::Identity;
 	FMatrix44f LocalToClip = FMatrix44f::Identity;
 
 	FVector3f LocalViewOrigin = FVector3f::ZeroVector;

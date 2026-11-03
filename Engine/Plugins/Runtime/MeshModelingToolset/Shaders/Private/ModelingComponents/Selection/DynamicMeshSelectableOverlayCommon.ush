@@ -6,7 +6,6 @@
 #include "DynamicMeshSelectableSelectionMask.ush"
 
 float4x4 LocalToClip;
-float2 UnscaledViewSize;
 float2 ViewSize;
 int2 ViewRectMin;
 float2 SceneDepthJitterPixels;
