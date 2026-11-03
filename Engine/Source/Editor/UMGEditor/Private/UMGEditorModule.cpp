@@ -53,6 +53,15 @@
 #include "Extensions/UIComponentContainerDesignerExtension.h"
 #include "UIComponentUtils.h"
 #include "UIComponentClipboardExtension.h"
+#include "Debugging/SWidgetLifetimeLogWindow.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Docking/TabManager.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "WorkspaceMenuStructure.h"
+#include "WorkspaceMenuStructureModule.h"
+#include "ToolsetCore/ToolsetRegistration.h"
+#include "WidgetBlueprintEditorSubsystem.h"
+#include "Debugging/UMGDebuggerSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -83,6 +92,9 @@ public:
 		FModuleManager::LoadModuleChecked<IEditorStyleModule>("EditorStyle");
 		FModuleManager::LoadModuleChecked<IUMGModule>("UMG");
 
+		ToolsetRegistration.Emplace(UWidgetBlueprintEditorSubsystem::StaticClass());
+		DebuggerToolsetRegistration.Emplace(UUMGDebuggerSubsystem::StaticClass());
+
 		// Any attempt to use GEditor right now will fail as it hasn't been initialized yet. Waiting for post engine init resolves that.
 		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FUMGEditorModule::OnPostEngineInit);
 		FEditorDelegates::StartPIE.AddRaw(this, &FUMGEditorModule::OnStartPIE);
@@ -93,6 +105,8 @@ public:
 			FDesignerCommands::Register();
 			FBindWidgetCommands::Register();
 		}
+
+		RegisterWidgetLifetimeLogTab();
 
 		MenuExtensibilityManager = MakeShared<FExtensibilityManager>();
 		ToolBarExtensibilityManager = MakeShared<FExtensibilityManager>();
@@ -159,9 +173,14 @@ public:
 	/** Called before the module is unloaded, right before the module object is destroyed. */
 	virtual void ShutdownModule() override
 	{
+		ToolsetRegistration.Reset();
+		DebuggerToolsetRegistration.Reset();
+
 		FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 		FEditorDelegates::StartPIE.RemoveAll(this);
 		FEditorDelegates::EndPIE.RemoveAll(this);
+
+		UnregisterWidgetLifetimeLogTab();
 
 		FModuleManager::Get().OnModulesChanged().Remove(ModuleChangedHandle);
 
@@ -401,6 +420,40 @@ private:
 		bOnPostEngineInitHandled = true;
 	}
 
+	void RegisterWidgetLifetimeLogTab()
+	{
+		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
+			UE::UMGEditor::WidgetLifetimeLogTabId,
+			FOnSpawnTab::CreateRaw(this, &FUMGEditorModule::SpawnWidgetLifetimeLogTab))
+			.SetDisplayName(LOCTEXT("WidgetLifetimeLogTabTitle", "Widget Lifetime Log"))
+			.SetTooltipText(LOCTEXT("WidgetLifetimeLogTabTooltip", "Live log of user widgets entering and leaving the Slate hierarchy"))
+			.SetGroup(WorkspaceMenu::GetMenuStructure().GetDeveloperToolsDebugCategory());
+	}
+
+	void UnregisterWidgetLifetimeLogTab()
+	{
+		if (!FSlateApplication::IsInitialized())
+		{
+			return;
+		}
+
+		// An open tab outlives its spawner, and its window code lives in this module.
+		if (TSharedPtr<SDockTab> LiveTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(UE::UMGEditor::WidgetLifetimeLogTabId)))
+		{
+			LiveTab->RequestCloseTab();
+		}
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(UE::UMGEditor::WidgetLifetimeLogTabId);
+	}
+
+	TSharedRef<SDockTab> SpawnWidgetLifetimeLogTab(const FSpawnTabArgs&)
+	{
+		return SNew(SDockTab)
+			.TabRole(ETabRole::NomadTab)
+			[
+				SNew(SWidgetLifetimeLogWindow)
+			];
+	}
+
 	void OnStartPIE(const bool bIsSimulating)
 	{
 		if (UEditorEngine* EditorEngine = Cast<UEditorEngine>(GEngine))
@@ -513,6 +566,8 @@ private:
 	}
 
 private:
+	TOptional<UE::Toolset::FToolsetRegistration> ToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> DebuggerToolsetRegistration;
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 	TSharedPtr<FDesignerExtensibilityManager> DesignerExtensibilityManager;

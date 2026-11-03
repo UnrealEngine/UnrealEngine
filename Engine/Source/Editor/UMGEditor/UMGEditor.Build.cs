@@ -15,6 +15,8 @@ public class UMGEditor : ModuleRules
 				"FieldNotification",
 				"SequencerCore",
 				"Sequencer",
+				"EditorSubsystem",
+				"ToolsetCore",
 			});
 
 		PrivateDependencyModuleNames.AddRange(
@@ -31,7 +33,6 @@ public class UMGEditor : ModuleRules
 				"Engine",
 				"AssetTools",
 				"EditorConfig",
-				"EditorSubsystem",
 				"EditorFramework",
 				"InteractiveToolsFramework",
 				"UnrealEd", // for Asset Editor Subsystem

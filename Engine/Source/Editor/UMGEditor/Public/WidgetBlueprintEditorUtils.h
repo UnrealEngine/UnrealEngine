@@ -27,7 +27,7 @@ class FWidgetTemplateClass;
 
 class FWidgetBlueprintEditorUtils
 {
-	friend class FWidgetBlueprintOperationUtils;
+	friend class UWidgetBlueprintEditorSubsystem;
 
 public:
 	struct FWidgetThumbnailProperties
