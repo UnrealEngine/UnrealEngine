@@ -2,8 +2,8 @@
 
 This folder is `//UE6/Main/Engine/Plugins/Experimental/Toolsets@59938331` (MCP-6). The subfolders below are **not copied**
 (`intake.py ue6-folder ... --exclude <name>`), and the 5.9 edition of `AllToolsets/AllToolsets.uplugin` does not list them
-(`_UE59/tools/toolsets/alltoolsets_59.py`). Each needs an engine or feature-plugin API that 5.8 lacks and that costs more than
-about an hour to bridge (PLAN.md 2.7; lead decisions 2026-10-31). Evidence: `_UE59/Docs/Validation/tools/scan/`.
+(a 5.9 generator script). Each needs an engine or feature-plugin API that 5.8 lacks and that costs more than
+about an hour to bridge (PLAN.md 2.7; lead decisions 2026-10-31).
 This file is 5.9-only.
 
 | Toolset | Missing in 5.8 | Brings it back |

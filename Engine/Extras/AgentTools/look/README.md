@@ -18,9 +18,9 @@ region: CIEDE2000 mean and p95, luma SSIM, luma shift, mean |dRGB| (Excavator's 
 and the bright-quarter luminance ratio (auto exposure).
 
 Status (2026-10-31): the compare core and its self-test, and UE59WebTest's `look` fixture on the web. Not yet built:
-- the engine-side camera driver (`Look.Run <views.json>`: fixed views with settle frames and frozen time, FNAdLook's logic
-  without Fortnite);
+- the engine-side camera driver (`Look.Run <views.json>`: fixed views with settle frames and frozen time, a large game's look tool's logic,
+  engine-only);
 - the arm runner (D3D12 SM6, D3D12 at web cvars, D3D12 ES3_1, native Dawn SM5 and ES3_1, Chrome SM5 and ES3_1).
 
-The native arms need the TR's GPU gate (Q-9); the Chrome arms run on EMA g6. Needs numpy and Pillow; scipy is used when it
+The native arms need a local GPU; the Chrome arms run on cloud Linux hosts with an NVIDIA L4. Needs numpy and Pillow; scipy is used when it
 is present.

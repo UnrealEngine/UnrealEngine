@@ -489,7 +489,7 @@ def build(run: Path, raw: dict | None = None, context: dict | None = None, fixtu
         "warnings": warnings,
         "machine": context.get("machine"),
         "browser": context.get("browser") or _load(run / "browser.json"),
-        # the display the page presents to (EMA g6 Xorg 60 Hz, the TR 165 Hz): frame numbers compare only at equal Hz
+        # the display the page presents to (a cloud Xorg host at 60 Hz, a desktop at 165 Hz): frame numbers compare only at equal Hz
         "display_hz": (lambda m: float(m.group(1)) if m else None)(re.search(r"PAGE DISPLAY_HZ \S+ \(measured ([\d.]+)\)", console)),
         "build": context.get("build"),
         "run": {k: context.get(k) for k in ("fixture", "profile", "net", "cpus", "headed", "ue_args", "url", "exe", "rhi",

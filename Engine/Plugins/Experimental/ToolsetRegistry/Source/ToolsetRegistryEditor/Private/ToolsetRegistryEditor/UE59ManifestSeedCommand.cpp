@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // UE 5.9 (MCP-3/MCP-7): writes /ToolsetRegistry/ToolsetManifestSeed with this engine's package versions. UE6's saved seed
-// does not load in 5.9 (newer FortniteMain custom version), so 5.9 ships a seed saved by its own editor. 5.9-only file.
+// does not load in 5.9 (a newer custom version), so 5.9 ships a seed saved by its own editor. 5.9-only file.
 
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
