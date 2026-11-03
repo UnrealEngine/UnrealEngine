@@ -39,6 +39,14 @@ namespace UnrealBuildTool.Rules
 					"GaussianSplat"
 				}
 			);
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"AdvancedPreviewScene",
+					"InputCore",
+					"ToolMenus"
+				}
+			);
 		}
 	}
 }

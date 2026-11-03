@@ -53,8 +53,6 @@ public:
 	UE_API virtual void OnUnregister() override;
 	//~ End UActorComponent interface
 
-	UE_API void RebindRenderer();
-
 private:
 	/** The renderer chosen at OnRegister; cleared on OnUnregister. Lifetime owned by the renderer's module. */
 	IGaussianSplatRenderer* ActiveRenderer = nullptr;

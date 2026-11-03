@@ -5,18 +5,14 @@
 #include "CoreMinimal.h"
 #include "Toolkits/IToolkitHost.h"
 #include "Toolkits/AssetEditorToolkit.h"
-#include "UObject/WeakObjectPtr.h"
 
 class UGaussianSplat;
-class FNiagaraGaussianSplatViewModel;
+class FGaussianSplatEditorViewModel;
 
-// Editor for Niagara Gaussian Splats
-class FNiagaraGaussianSplatToolkit : public FAssetEditorToolkit
+// Editor for Gaussian Splats, rendered by the Gaussian Splat renderer
+class FGaussianSplatEditorToolkit : public FAssetEditorToolkit
 {
 public:
-	FNiagaraGaussianSplatToolkit();
-	~FNiagaraGaussianSplatToolkit();
-	
 	virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
 	virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
 
@@ -36,10 +32,8 @@ protected:
 private:
 	TSharedRef<SDockTab> SpawnTab_Viewport(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& Args);
-
-	void ExtendToolbar();
+	TSharedRef<SDockTab> SpawnTab_PreviewSettings(const FSpawnTabArgs& Args);
 
 private:
-	TWeakObjectPtr<UGaussianSplat>		WeakAsset;
-	TSharedPtr<FNiagaraGaussianSplatViewModel>	ViewModel;
+	TSharedPtr<FGaussianSplatEditorViewModel>	ViewModel;
 };
