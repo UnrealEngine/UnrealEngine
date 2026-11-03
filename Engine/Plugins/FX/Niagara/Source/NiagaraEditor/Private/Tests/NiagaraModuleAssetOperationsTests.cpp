@@ -289,6 +289,36 @@ void FNiagaraModuleAssetOperationsSpec::Define()
 		});
 	}
 
+	It("Processing views track system handles across undo and redo", [this]()
+	{
+		CreateModel(false, true);
+		TFunction<bool()> HandlesAreLive = [this]()
+		{
+			const TArray<FNiagaraEmitterHandle>& Handles = System->GetEmitterHandles();
+			for (const TSharedRef<FNiagaraEmitterHandleViewModel>& HandleViewModel : Model->GetEmitterHandleViewModels())
+			{
+				const FNiagaraEmitterHandle* Handle = HandleViewModel->GetEmitterHandle();
+				if (!Handles.ContainsByPredicate([Handle](const FNiagaraEmitterHandle& LiveHandle) { return &LiveHandle == Handle; }))
+				{
+					return false;
+				}
+			}
+			return Model->GetEmitterHandleViewModels().Num() == Handles.Num();
+		};
+		{
+			// Same shape as the external edit utilities' module removal; undo reallocates the system's handle array.
+			const FScopedTransaction Outer(NSLOCTEXT("NiagaraModuleAssetOperationsTests", "SystemRemoval", "Remove module with system"));
+			System->Modify();
+			TestTrue(TEXT("Removal inside a system transaction succeeds"), RemoveModule(*System, EmitterId, *Module, false));
+		}
+		TestTrue(TEXT("Undo system removal succeeds"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Undo leaves handle views on the live handles"), HandlesAreLive());
+		TestTrue(TEXT("Redo system removal succeeds"), GEditor->RedoTransaction());
+		TestTrue(TEXT("Redo leaves handle views on the live handles"), HandlesAreLive());
+		Model->GetCurveSelectionViewModel()->Refresh();
+		Model->Tick(0.0f);
+	});
+
 	It("Opted out direct mutations create no transaction", [this]()
 	{
 		SetModuleEnabled(*PreviousModule, false, false);
