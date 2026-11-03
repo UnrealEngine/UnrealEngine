@@ -141,8 +141,7 @@ void UDeformableSKMClothingAssetBase::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 #if WITH_EDITORONLY_DATA
-	if (Ar.IsLoading() &&
-		Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::DeformableSKMClothingAssetModelArray)
+	if (Ar.IsLoading())
 	{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Move the pre-array asset and model selection into a single asset model, but only when there was a selection to migrate
@@ -360,7 +359,7 @@ void UDeformableSKMClothingAssetBase::OnAssetChanged(const bool bReregisterCompo
 void UDeformableSKMClothingAssetBase::PostLoad()
 {
 	Super::PostLoad();
-
+	
 	// Subscribe to PostMeshCached to keep the stored model id in sync when the Skeletal Mesh reloads or rebuilds
 	if (USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(GetOuter()))
 	{
