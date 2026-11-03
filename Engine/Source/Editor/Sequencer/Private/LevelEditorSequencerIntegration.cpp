@@ -36,6 +36,7 @@
 #include "SequencerInfoColumn.h"
 #include "SequencerSpawnableColumn.h"
 #include "LevelEditorViewport.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "PropertyEditorModule.h"
@@ -730,11 +731,17 @@ void FLevelEditorSequencerIntegration::ActivateSequencerEditorMode()
 	FEditorModeID ModeID = TEXT("SequencerToolsEditMode");
 	GLevelEditorModeTools().ActivateMode(ModeID);
 
-	GLevelEditorModeTools().ActivateMode( FSequencerEdMode::EM_SequencerMode );
+	FEditorModeInfo SequencerModeInfo;
+	const UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	const bool bHasSequencerEditorMode = AssetEditorSubsystem
+		&& AssetEditorSubsystem->FindEditorModeInfo(FSequencerEdMode::EM_SequencerMode, SequencerModeInfo);
+	if (bHasSequencerEditorMode)
+	{
+		GLevelEditorModeTools().ActivateMode(FSequencerEdMode::EM_SequencerMode);
+	}
 	FSequencerEdMode* SequencerEdMode = (FSequencerEdMode*)GLevelEditorModeTools().GetActiveMode(FSequencerEdMode::EM_SequencerMode);
 
-	// SequencerEdMode is unregistered in headless / -NullRHI contexts (see SequencerModule::StartupModule
-	// guarded by FApp::CanEverRender()), so ActivateMode silently no-ops and GetActiveMode returns null.
+	// SequencerEdMode is not registered in headless or NullRHI contexts.
 	if (SequencerEdMode)
 	{
 		for (const FSequencerAndOptions& SequencerAndOptions : BoundSequencers)
