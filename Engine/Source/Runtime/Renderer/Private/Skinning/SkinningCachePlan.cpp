@@ -867,12 +867,10 @@ int32 FSkinningCache::AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& 
 
 	const FSkeletalMeshObject& MeshObject = *Primitive.MeshObject;
 
-	// Instances share transforms across LODs, which only a unified bone map lays out the same way.
 	const FSkeletalMeshRenderData& RenderData = MeshObject.GetSkeletalMeshRenderData();
 	const bool bHasVertices = RenderData.LODRenderData.IsValidIndex(LODIndex) && RenderData.LODRenderData[LODIndex].GetNumVertices() > 0;
-	const bool bHasTransformLayout = RenderData.HasUnifiedBoneMap() || (Primitive.MeshKind == UE::SkinningCache::EMeshKind::Single);
 
-	if (!bHasVertices || !bHasTransformLayout)
+	if (!bHasVertices)
 	{
 		return INDEX_NONE;
 	}

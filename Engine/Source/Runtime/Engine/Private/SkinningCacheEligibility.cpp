@@ -2,6 +2,7 @@
 
 #include "SkinningCacheEligibility.h"
 
+#include "Animation/TransformProviderData.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Engine/SkinnedAsset.h"
 #include "GPUSkinCache.h"
@@ -118,9 +119,13 @@ namespace UE::SkinningCache
 		return true;
 	}
 
-	static bool CanServeInstancedRenderData(const FSkeletalMeshRenderData& RenderData)
+	bool CanServeInstancedRenderData(const FSkeletalMeshRenderData& RenderData, EBoneTransformStorageMode StorageMode)
 	{
-		return RenderData.HasUnifiedBoneMap() && CanServeRenderData(RenderData);
+		const int32 NumLODs = RenderData.LODRenderData.Num();
+		const bool bHasBoneMapStorage = StorageMode == EBoneTransformStorageMode::BoneMap;
+		const bool bHasCompatibleLODLayout = RenderData.HasUnifiedBoneMap() || (NumLODs == 1);
+		const bool bHasCompatibleLayout = (NumLODs > 0) && bHasBoneMapStorage && bHasCompatibleLODLayout;
+		return bHasCompatibleLayout && CanServeRenderData(RenderData);
 	}
 
 	static bool IsLegacyFallbackActive()
@@ -198,11 +203,13 @@ namespace UE::SkinningCache
 	ESkinningCacheMode GetInstancedSkinnedMeshMode(
 		const FInstancedSkinnedMeshSceneProxyDesc& MeshDesc,
 		const FSkeletalMeshRenderData& RenderData,
-		bool bUsesSkeletonBatching,
+		EBoneTransformStorageMode StorageMode,
 		ERHIFeatureLevel::Type FeatureLevel)
 	{
 		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-		const bool bCacheCanServe = CanServeInstancedRenderData(RenderData) && !bUsesSkeletonBatching && RHISupportsManualVertexFetch(ShaderPlatform);
+		const bool bCanServeRenderData = CanServeInstancedRenderData(RenderData, StorageMode);
+		const bool bUsesSkeletonBatching = MeshDesc.TransformProvider && MeshDesc.TransformProvider->UsesSkeletonBatching();
+		const bool bCacheCanServe = bCanServeRenderData && !bUsesSkeletonBatching && RHISupportsManualVertexFetch(ShaderPlatform);
 
 		if (bCacheCanServe)
 		{
@@ -239,12 +246,30 @@ namespace UE::SkinningCache
 
 			if (!bIsAlreadyReported)
 			{
-				UE_LOGF(LogSkeletalMesh, Error, "%ls: the instanced skinning cache cannot serve it (too many LODs or vertices, no unified bone map, or skeleton batching), and this platform has no inline skinning shaders for instanced skinned meshes.",
+				UE_LOGF(LogSkeletalMesh, Error, "%ls: the instanced skinning cache cannot serve it (too many LODs or vertices, incompatible bone transform layout, or skeleton batching), and this platform has no inline skinning shaders for instanced skinned meshes.",
 					*AssetPath.ToString());
 			}
 		}
 
 		return ESkinningCacheMode::Disabled;
+	}
+
+	ESkinningCacheEligibility GetInstancedRayTracingEligibility(
+		const FInstancedSkinnedMeshSceneProxyDesc& MeshDesc,
+		const FSkeletalMeshRenderData& RenderData,
+		EBoneTransformStorageMode StorageMode)
+	{
+		if (MeshDesc.bRenderStatic || IsLegacyFallbackActive() || !IsRayTracingCacheActive())
+		{
+			return ESkinningCacheEligibility::None;
+		}
+
+		if (!CanServeInstancedRenderData(RenderData, StorageMode))
+		{
+			return ESkinningCacheEligibility::None;
+		}
+
+		return ESkinningCacheEligibility::RayTracing;
 	}
 
 	static bool CanServeMeshDesc(const FSkinnedMeshSceneProxyDesc& MeshDesc, EShaderPlatform ShaderPlatform)
@@ -390,8 +415,4 @@ namespace UE::SkinningCache
 		return bIsRayTraced ? ESkinningCacheEligibility::RayTracing : ESkinningCacheEligibility::None;
 	}
 
-	bool CanRayTraceInstancedSkinnedMesh(const FSkeletalMeshRenderData& RenderData, bool bRenderStatic)
-	{
-		return !IsLegacyFallbackActive() && !bRenderStatic && CanServeInstancedRenderData(RenderData) && IsRayTracingCacheActive();
-	}
 }

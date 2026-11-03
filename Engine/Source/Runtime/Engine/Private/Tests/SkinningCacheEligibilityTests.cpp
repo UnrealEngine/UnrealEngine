@@ -6,7 +6,139 @@
 
 #include "Engine/SkinnedAssetCommon.h"
 #include "Misc/AutomationTest.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "SkeletalRenderPublic.h"
 #include "SkinningCacheEligibility.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheInstancedRenderDataTest,
+	"System.Renderer.SkinningCache.Eligibility.InstancedRenderData",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningCacheInstancedRenderDataTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SkinningCache;
+
+	struct FTestCase
+	{
+		const TCHAR* Description;
+		bool bHasUnifiedBoneMap;
+		int32 NumLODs;
+		EBoneTransformStorageMode StorageMode;
+		bool bExpected;
+	};
+
+	const FTestCase TestCases[] =
+	{
+		{
+			TEXT("No LODs with a bone map"),
+			false,
+			0,
+			EBoneTransformStorageMode::BoneMap,
+			false
+		},
+		{
+			TEXT("No LODs with a unified bone map"),
+			true,
+			0,
+			EBoneTransformStorageMode::BoneMap,
+			false
+		},
+		{
+			TEXT("One non-unified LOD with bone-map storage"),
+			false,
+			1,
+			EBoneTransformStorageMode::BoneMap,
+			true
+		},
+		{
+			TEXT("One unified LOD with bone-map storage"),
+			true,
+			1,
+			EBoneTransformStorageMode::BoneMap,
+			true
+		},
+		{
+			TEXT("Multiple non-unified LODs with bone-map storage"),
+			false,
+			2,
+			EBoneTransformStorageMode::BoneMap,
+			false
+		},
+		{
+			TEXT("Multiple unified LODs with bone-map storage"),
+			true,
+			2,
+			EBoneTransformStorageMode::BoneMap,
+			true
+		},
+		{
+			TEXT("No LODs with direct storage"),
+			false,
+			0,
+			EBoneTransformStorageMode::Direct,
+			false
+		},
+		{
+			TEXT("No LODs with unified direct storage"),
+			true,
+			0,
+			EBoneTransformStorageMode::Direct,
+			false
+		},
+		{
+			TEXT("One non-unified LOD with direct storage"),
+			false,
+			1,
+			EBoneTransformStorageMode::Direct,
+			false
+		},
+		{
+			TEXT("One unified LOD with direct storage"),
+			true,
+			1,
+			EBoneTransformStorageMode::Direct,
+			false
+		},
+		{
+			TEXT("Multiple non-unified LODs with direct storage"),
+			false,
+			2,
+			EBoneTransformStorageMode::Direct,
+			false
+		},
+		{
+			TEXT("Multiple unified LODs with direct storage"),
+			true,
+			2,
+			EBoneTransformStorageMode::Direct,
+			false
+		},
+	};
+
+	const TArray<FBoneIndexType> UnifiedBoneMap = { 0 };
+	for (const FTestCase& TestCase : TestCases)
+	{
+		FSkeletalMeshRenderData RenderData;
+		while (RenderData.LODRenderData.Num() < TestCase.NumLODs)
+		{
+			FSkeletalMeshLODRenderData* LODData = new FSkeletalMeshLODRenderData();
+			if (TestCase.bHasUnifiedBoneMap)
+			{
+				LODData->UnifiedBoneMap = UnifiedBoneMap;
+			}
+
+			RenderData.LODRenderData.Add(LODData);
+		}
+
+		RenderData.InitUnifiedBoneMapFromLODs();
+
+		const bool bCanServeRenderData = CanServeInstancedRenderData(RenderData, TestCase.StorageMode);
+		TestEqual(TestCase.Description, bCanServeRenderData, TestCase.bExpected);
+	}
+
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningCacheRasterLODTest,
 	"System.Renderer.SkinningCache.Eligibility.RasterLOD",

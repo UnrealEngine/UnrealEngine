@@ -20,11 +20,12 @@ extern void InitGPUSkinVertexFactoryComponents(
 
 void FInstancedSkeletalMeshObject::InitSkinningCacheState(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, ERHIFeatureLevel::Type InFeatureLevel)
 {
+	const bool bIsStaticMesh = Type == EType::Static;
+
 	ESkinningCacheMode Mode = ESkinningCacheMode::Disabled;
 	if (Type == EType::GPUSkin)
 	{
-		const bool bUsesSkeletonBatching = TransformProvider && TransformProvider->UsesSkeletonBatching();
-		Mode = UE::SkinningCache::GetInstancedSkinnedMeshMode(InMeshDesc, GetSkeletalMeshRenderData(), bUsesSkeletonBatching, InFeatureLevel);
+		Mode = UE::SkinningCache::GetInstancedSkinnedMeshMode(InMeshDesc, GetSkeletalMeshRenderData(), BoneTransformStorageMode, InFeatureLevel);
 	}
 
 	SkinningCacheState.Mode = Mode;
@@ -36,8 +37,15 @@ void FInstancedSkeletalMeshObject::InitSkinningCacheState(const FInstancedSkinne
 	SkinningSceneExtensionPrivateData.bUseRasterSkinningCache = (Mode == ESkinningCacheMode::Required)
 		|| (Mode == ESkinningCacheMode::Allowed && UE::SkinningCache::IsRasterCacheActive());
 
-	const bool bIsRayTraced = (Type != EType::Static) && UE::SkinningCache::CanRayTraceInstancedSkinnedMesh(GetSkeletalMeshRenderData(), InMeshDesc.bRenderStatic);
-	SkinningSceneExtensionPrivateData.SkinningCacheEligibility = bIsRayTraced ? ESkinningCacheEligibility::RayTracing : ESkinningCacheEligibility::None;
+	if (bIsStaticMesh)
+	{
+		SkinningSceneExtensionPrivateData.SkinningCacheEligibility = ESkinningCacheEligibility::None;
+	}
+	else
+	{
+		SkinningSceneExtensionPrivateData.SkinningCacheEligibility =
+			UE::SkinningCache::GetInstancedRayTracingEligibility(InMeshDesc, GetSkeletalMeshRenderData(), BoneTransformStorageMode);
+	}
 }
 
 FInstancedSkeletalMeshObject::FInstancedSkeletalMeshObject(
@@ -60,9 +68,9 @@ FInstancedSkeletalMeshObject::FInstancedSkeletalMeshObject(
 	bUseGpuLodSelection = NumLODs > 1 && InMeshDesc.bUseGpuLodSelection && ((bIsGPUSkin && InRenderData->HasUnifiedBoneMap()) || Type == EType::Static);
 	bForceAnimateSockets = InMeshDesc.bForceAnimateSockets;
 
-	InitSkinningCacheState(InMeshDesc, InFeatureLevel);
-
 	BoneTransformStorageMode = (bIsGPUSkin || InRenderData->HasUnifiedBoneMap()) ? EBoneTransformStorageMode::BoneMap : EBoneTransformStorageMode::Direct;
+
+	InitSkinningCacheState(InMeshDesc, InFeatureLevel);
 
 	InitResources(InMeshDesc);
 
