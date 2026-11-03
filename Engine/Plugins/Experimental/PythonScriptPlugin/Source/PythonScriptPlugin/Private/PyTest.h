@@ -356,10 +356,8 @@ public:
 	UPROPERTY(meta=(PythonReadOnly))
 	int32 PythonReadOnlyInt = 0;
 
-#if 0 // UE59 compat: FVariant is not a reflected struct in 5.9 (UE6 59381994; PY-32)
 	UPROPERTY(meta=(PythonReadWrite))
 	FVariant VariantProp;
-#endif // UE59 compat
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Python|Internal")
 	bool Bool;
@@ -543,14 +541,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal")
 	FInstancedStruct FuncTakingInstancedStruct(const FInstancedStruct& InStruct) const;
 
-#if 0 // UE59 compat: FVariant is not a reflected struct in 5.9 (UE6 59381994; PY-32)
 	UFUNCTION(meta = (PythonCallable), Category = "Python|Internal")
 	FVariant FuncTakingVariant(const FVariant& InVariant) const;
 
 	/** @return Variants that hold a value with no Python form: an enum, a network GUID and a custom type */
 	UFUNCTION(meta = (PythonCallable), Category = "Python|Internal")
 	static TArray<FVariant> GetVariantsWithNoPythonForm();
-#endif // UE59 compat
 
 	UFUNCTION(BlueprintCallable, Category = "Python|Internal", meta=(DeprecatedFunction, DeprecationMessage="LegacyFuncTakingPyTestStruct is deprecated. Please use FuncTakingPyTestStruct instead."))
 	void LegacyFuncTakingPyTestStruct(const FPyTestStruct& InStruct) const;

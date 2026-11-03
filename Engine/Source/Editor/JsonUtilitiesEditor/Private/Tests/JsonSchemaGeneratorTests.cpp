@@ -2125,7 +2125,6 @@ void FJsonSchemaGeneratorSpec::Define()
 		});
 	});
 
-#if 0 // UE59 compat: FVariant is not a reflected struct in 5.9 (UE6 59381994; PY-32)
 	Describe("FVariant", [this]()
 	{
 		It("Takes any JSON value, and documents _structType for an object", [this]()
@@ -2175,7 +2174,6 @@ void FJsonSchemaGeneratorSpec::Define()
 			}
 		});
 	});
-#endif // UE59 compat
 }
 
 #endif

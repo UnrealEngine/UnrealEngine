@@ -8133,6 +8133,12 @@ UScriptStruct* TBaseStructure<FDateTime>::Get()
 	return ScriptStruct;
 }
 
+UScriptStruct* TBaseStructure<FVariant>::Get()
+{
+	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("Variant"));
+	return ScriptStruct;
+}
+
 UScriptStruct* TBaseStructure<FFrameNumber>::Get()
 {
 	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("FrameNumber"));

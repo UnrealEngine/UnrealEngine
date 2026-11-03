@@ -2751,7 +2751,9 @@ namespace EpicGames.UHT.Utils
 
 				if (engineExtendedType.HasEngineName() && engineExtendedType.MustBeUnique())
 				{
-					UhtType? existingType = _engineNameSymbolTable.FindCaselessType(null, engineExtendedType.MustBeUniqueFindOptions(), type.EngineName);
+					// UE59: engine names only need to be unique within a package, as in //UE6/Main (59512054), so that
+					// /Script/CoreUObject.Variant (FVariant, 59381994) can coexist with /Script/VariantManagerContent.Variant (UVariant)
+					UhtType? existingType = _engineNameSymbolTable.FindTypeInPackage(type.Package, engineExtendedType.MustBeUniqueFindOptions(), type.EngineName);
 					if (existingType != null)
 					{
 						type.HeaderFile.LogError(type.LineNumber,

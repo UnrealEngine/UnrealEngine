@@ -13,11 +13,9 @@
 #include "UObject/Class.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/TopLevelAssetPath.h"
-#if !UE59_COMPAT // FVariant is a reflected struct only in UE6 (59381994; PY-32)
 #include "UObject/VariantStruct.h"
-#endif
 
-#if WITH_PYTHON && !UE59_COMPAT
+#if WITH_PYTHON
 
 namespace UE::Python::Variant
 {
@@ -372,19 +370,3 @@ void AddMethods(PyTypeObject* InPyType)
 }
 
 #endif	// WITH_PYTHON
-
-#if WITH_PYTHON && UE59_COMPAT
-// UE59 compat (PY-5): no FVariant struct is reflected in 5.9, so no Python type wraps one (WITH_PY_VARIANT 0).
-namespace UE::Python::Variant
-{
-	bool IsVariantType(const UScriptStruct* InStruct) { return false; }
-	FPyWrapperStruct* WrapValue(PyObject* InPyValue, PyTypeObject* InType) { return nullptr; }
-	int Init(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds)
-	{
-		// Review R5 P29: a failed tp_init must set an exception, or Python raises SystemError instead
-		PyErr_SetString(PyExc_TypeError, "FVariant is not available to Python in this engine version");
-		return -1;
-	}
-	void AddMethods(PyTypeObject* InPyType) {}
-}
-#endif	// WITH_PYTHON && UE59_COMPAT

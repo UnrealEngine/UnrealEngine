@@ -315,11 +315,9 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 	UPROPERTY(EditAnywhere, Category = "Main", meta = (ClampMin = "-101.0", ClampMax = "102.0"))
 	float TestFloat = 1.0f;
 	
-#if 0 // UE59 compat: FVariant is not a reflected struct in 5.9 (UE6 59381994; PY-32)
 	/** Not Blueprint: FVariant is exposed to script only. */
 	UFUNCTION()
 	FVariant TestVariantFunc(const FVariant& VariantParam) { return VariantParam; }
-#endif // UE59 compat
 
 	/**
 	 * TestFuncDesc	 

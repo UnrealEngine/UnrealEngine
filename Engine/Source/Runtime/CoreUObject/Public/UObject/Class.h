@@ -5667,6 +5667,13 @@ template<> struct TBaseStructure<FDateTime>
 	static COREUOBJECT_API UScriptStruct* Get();
 };
 
+class FVariant;
+
+template<> struct TBaseStructure<FVariant>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
 struct FPolyglotTextData;
 
 template<> struct TBaseStructure<FPolyglotTextData>

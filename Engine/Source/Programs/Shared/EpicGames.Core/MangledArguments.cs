@@ -12,7 +12,7 @@ namespace EpicGames.Core
 	/// </summary>
 	public static class MangledArguments
 	{
-		static readonly System.Text.RegularExpressions.Regex s_gitRewrite = new System.Text.RegularExpressions.Regex(
+		static readonly System.Text.RegularExpressions.Regex s_gitRewrite = new(
 			@"^[A-Za-z]:/Program Files/Git/(?!(bin|cmd|usr|etc|dev|tmp|share|lib|libexec|mingw32|mingw64|clangarm64)(/|$))", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
 		/// <summary>
