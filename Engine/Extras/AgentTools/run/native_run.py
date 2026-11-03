@@ -18,7 +18,7 @@ READY. It writes context.json and result.json v1 (result_v1.py); its last line i
 
 RHIs: null (-nullrhi, the default: headless, no GPU gate), d3d12 (-d3d12 -sm6), d3d11, es31 (D3D11 at ES3.1, the mobile-tier
 look reference), vulkan, webgpu (the web renderer on Dawn: -PlatformRHI=HTML5, needs the desktop-tier RHI in the build).
-GPU RHIs render off-screen (-RenderOffscreen) unless --windowed, and need the TR's GPU gate (`heavy_lock.py run ... --gpu`).
+GPU RHIs render off-screen (-RenderOffscreen) unless --windowed, and need a free GPU.
 Exit code: the result's exit_code (0 ok, 1 error, 3 crash, 124 timeout, 126 hang); 2 on a setup error of this tool.
 """
 
