@@ -23,6 +23,46 @@
 TUniquePtr<BpiLib::IBpiLib> FFabDownloadRequest::BuildPatchServices;
 FTSTicker::FDelegateHandle FFabDownloadRequest::BpsTickerHandle;
 
+namespace
+{
+	/**
+	 * The url as FHttpModule can fetch it.
+	 *
+	 * FabAssetInstaller::NormalizeDownloadUrl hands the internal build share over as file://host\path.
+	 * curl refuses a file url whose host is followed by a backslash, and reads file://host/path as the
+	 * UNC path \\host\path, so only the separators change.
+	 */
+	FString ToFetchableUrl(const FString& Url)
+	{
+		return Url.StartsWith(TEXT("file://")) ? Url.Replace(TEXT("\\"), TEXT("/")) : Url;
+	}
+
+	/**
+	 * Whether a finished request delivered what it asked for.
+	 *
+	 * curl reports no status code for a file url, so a completed one needs no 2xx. An https request
+	 * that a redirect moved to plaintext fails: the scheme was checked on the url Fab returned, and
+	 * the redirect target was never checked.
+	 */
+	bool IsTransferSuccessful(const FHttpRequestPtr& Request, const FHttpResponsePtr& Response, bool bRequestComplete)
+	{
+		if (!bRequestComplete || !Request.IsValid() || !Response.IsValid())
+		{
+			return false;
+		}
+
+		if (Request->GetURL().StartsWith(TEXT("https://")) && !Response->GetEffectiveURL().StartsWith(TEXT("https://")))
+		{
+			FAB_LOG_ERROR("Refusing a download that a redirect moved off https.");
+			return false;
+		}
+
+		const int32 ResponseCode = Response->GetResponseCode();
+		return (ResponseCode >= 200 && ResponseCode < 300)
+			|| (ResponseCode == 0 && Request->GetURL().StartsWith(TEXT("file://")));
+	}
+}
+
 FFabDownloadRequest::FFabDownloadRequest(const FString& InAssetID, const FString& InDownloadURL, const FString& InDownloadLocation, EFabDownloadType InDownloadType)
 	: AssetID(InAssetID)
 	, DownloadURL(InDownloadURL)
@@ -81,14 +121,15 @@ void FFabDownloadRequest::ShutdownBpsModule()
 
 void FFabDownloadRequest::ExecuteHTTPRequest()
 {
-	const FString FullFileName = GetFilenameFromURL(DownloadURL);
+	const FString FetchUrl     = ToFetchableUrl(DownloadURL);
+	const FString FullFileName = GetFilenameFromURL(FetchUrl);
 	const FString SaveFilename = DownloadLocation / FullFileName;
 	const FString DownloadFile = SaveFilename + TEXT(".download");
 
 	FHttpModule& HTTPModule = FHttpModule::Get();
 
 	DownloadRequest = HTTPModule.CreateRequest().ToSharedPtr();
-	DownloadRequest->SetURL(DownloadURL);
+	DownloadRequest->SetURL(FetchUrl);
 	DownloadRequest->OnHeaderReceived().BindLambda(
 		[this, FullFileName](FHttpRequestPtr Request, const FString& HeaderName, const FString& HeaderValue)
 		{
@@ -193,9 +234,8 @@ void FFabDownloadRequest::ExecuteHTTPRequest()
 			return;
 		}
 
-		const int32 ResponseCode = Response.IsValid() ? Response->GetResponseCode() : 0;
 		DownloadStats.bIsSuccess = false; // false unless we can download and rename
-		if (bFileInDisk && bRequestComplete && ResponseCode >= 200 && ResponseCode < 300)
+		if (bFileInDisk && IsTransferSuccessful(Request, Response, bRequestComplete))
 		{
 			// Remove existing file at destination — MoveFile fails if it already exists on Windows
 			if (PlatformFile.FileExists(*SaveFilename))
@@ -244,11 +284,11 @@ void FFabDownloadRequest::ExecuteBuildPatchRequest()
 	FHttpModule& HTTPModule = FHttpModule::Get();
 
 	DownloadRequest = HTTPModule.CreateRequest().ToSharedPtr();
-	DownloadRequest->SetURL(ManifestURL);
+	DownloadRequest->SetURL(ToFetchableUrl(ManifestURL));
 	DownloadRequest->OnProcessRequestComplete().BindLambda(
 		[this, BaseURL](FHttpRequestPtr Request, FHttpResponsePtr Response, const bool bRequestComplete)
 		{
-			if (bRequestComplete && Response.IsValid() && Response->GetResponseCode() >= 200 && Response->GetResponseCode() < 300)
+			if (IsTransferSuccessful(Request, Response, bRequestComplete))
 			{
 				ManifestData = Response->GetContent();
 				OnPackManifestDownloaded(BaseURL);
@@ -280,11 +320,11 @@ void FFabDownloadRequest::ExecuteBuildPatchInstallRequest()
 	FHttpModule& HTTPModule = FHttpModule::Get();
 
 	DownloadRequest = HTTPModule.CreateRequest().ToSharedPtr();
-	DownloadRequest->SetURL(ManifestURL);
+	DownloadRequest->SetURL(ToFetchableUrl(ManifestURL));
 	DownloadRequest->OnProcessRequestComplete().BindLambda(
 		[this, BaseURL](FHttpRequestPtr Request, FHttpResponsePtr Response, const bool bRequestComplete)
 		{
-			if (bRequestComplete && Response.IsValid() && Response->GetResponseCode() >= 200 && Response->GetResponseCode() < 300)
+			if (IsTransferSuccessful(Request, Response, bRequestComplete))
 			{
 				ManifestData = Response->GetContent();
 				OnPluginManifestDownloaded(BaseURL);

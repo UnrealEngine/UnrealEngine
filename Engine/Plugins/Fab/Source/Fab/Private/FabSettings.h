@@ -86,5 +86,34 @@ public:
 
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 
+	/**
+	 * Switches to another environment for the rest of this session and saves the choice.
+	 *
+	 * Use this rather than assigning Environment. The sign-in is tied to one environment - its EOS
+	 * deployment and backend - so a bare assignment moves the API host while the signed-in token
+	 * still belongs to the old environment, and every authenticated request fails until a restart.
+	 * This signs out and re-creates the EOS platform, as the settings panel does. In an editor that
+	 * never set EOS up - Emporium editors and commandlets - there is no platform to re-create: the
+	 * API host still moves at once, and the sign-in follows at the next startup that sets EOS up.
+	 *
+	 * @return false, changing nothing, when NewEnvironment is already the current one.
+	 */
+	bool SetEnvironment(EFabEnvironment NewEnvironment);
+
+	/**
+	 * The browser origin for the current environment. Use this for anything
+	 * the embedded browser loads or matches against. Prod returns the bare domain: FFabBrowser's
+	 * URL matching assumes no www, and this is also the CEF cookie origin.
+	 */
 	FString GetUrlFromEnvironment() const;
+
+	/**
+	 * The API host for the current environment. Use this for the native REST clients - /p/agents and
+	 * /e/. Prod and Gamedev serve those paths on the www host, Local on the browser host.
+	 */
+	FString GetApiUrlFromEnvironment() const;
+
+private:
+	/** Signs out and re-creates the EOS platform for the environment now in Environment. */
+	void ApplyEnvironmentChange();
 };

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/UnrealString.h"
 #include "Templates/SharedPointer.h"
 
 class IFabWorkflow;
@@ -24,6 +25,14 @@ public:
 	 *         workflow is neither stored nor bound and must not be executed.
 	 */
 	[[nodiscard]] static bool TryAddWorkflow(const TSharedRef<IFabWorkflow>& InWorkflow);
+
+	/**
+	 * Whether a workflow for this asset id is in flight.
+	 *
+	 * For reporting only. The answer can change before the caller acts on it, so TryAddWorkflow
+	 * stays the check that refuses a duplicate.
+	 */
+	[[nodiscard]] static bool IsInFlight(const FString& AssetId);
 
 	/** Releases and unbinds everything still in flight. Called at module shutdown. */
 	static void Shutdown();
