@@ -5,6 +5,8 @@
 #include "Tests/PCGTestsCommon.h"
 
 #include "PCGGraph.h"
+#include "Helpers/PCGGraphParametersHelpers.h"
+
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
 
@@ -21,6 +23,7 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphChangeTypeUserParametersPropaga
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphRemovingGraphCleansUserParameters, FPCGTestBaseClass, "Plugins.PCG.Graph.RemovingGraphCleansUserParameters", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphSetGraphUpdatesUserParameters, FPCGTestBaseClass, "Plugins.PCG.Graph.SetGraphCleansUserParameters", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphSetValueUserParametersPropagates, FPCGTestBaseClass, "Plugins.PCG.Graph.SetValueUserParametersPropagates", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphParametersHelpersNullGraph, FPCGTestBaseClass, "Plugins.PCG.Graph.ParametersHelpers.NullGraph", PCGTestsCommon::TestFlags)
 
 #define PCG_FMT(Text, ...) FString::Printf(TEXT(Text), __VA_ARGS__)
 
@@ -448,6 +451,21 @@ bool FPCGGraphSetValueUserParametersPropagates::RunTest(const FString& Parameter
 
 	if (!Verification(GraphInstance, TEXT("GraphInstance"))) { return false; }
 	if (!Verification(GraphInstanceChild, TEXT("GraphInstanceChild"))) { return false; }
+
+	return true;
+}
+
+bool FPCGGraphParametersHelpersNullGraph::RunTest(const FString& Parameters)
+{
+	AddExpectedError(TEXT("Invalid graph interface."), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/3, /*bIsRegex=*/false);
+	AddExpectedError(TEXT("does not exist."), EAutomationExpectedErrorFlags::Contains, /*Occurrences=*/1, /*bIsRegex=*/false);
+
+	UTEST_EQUAL("Null graph float getter returns default", UPCGGraphParametersHelpers::GetFloatParameter(nullptr, TEXT("Missing")), 0.0f);
+	UTEST_EQUAL("Null graph vector getter returns default", UPCGGraphParametersHelpers::GetVectorParameter(nullptr, TEXT("Missing")), FVector::ZeroVector);
+	UPCGGraphParametersHelpers::SetFloatParameter(nullptr, TEXT("Missing"), 1.0f);
+
+	UPCGGraph* Graph = NewObject<UPCGGraph>();
+	UTEST_EQUAL("Missing parameter on valid graph returns default", UPCGGraphParametersHelpers::GetFloatParameter(Graph, TEXT("Missing")), 0.0f);
 
 	return true;
 }
