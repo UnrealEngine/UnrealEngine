@@ -1251,7 +1251,6 @@ void UModelingToolsEditorMode::Enter()
 		// Ensures selections are cleaned up to avoid crashing with editing level instances
 		if (SelectionManager)
 		{
-			SelectionManager->DisconnectPreviewGeometry();
 			SelectionManager->ClearSelection();
 			SelectionManager->ClearActiveTargets();
 		}
@@ -1444,7 +1443,6 @@ void UModelingToolsEditorMode::OnEditorClosed()
 
 	if (SelectionManager != nullptr)
 	{
-		SelectionManager->DisconnectPreviewGeometry();
 		SelectionManager->ClearSelection();
 		SelectionManager->ClearActiveTargets();
 	}
@@ -1747,8 +1745,7 @@ void UModelingToolsEditorMode::OnToolsContextRender(IToolsContextRenderAPI* Rend
 
 	if (GetSelectionManager())
 	{
-		// currently relying on debug rendering to visualize selections
-		GetSelectionManager()->DebugRender(RenderAPI);
+		GetSelectionManager()->Render(RenderAPI);
 	}
 }
 

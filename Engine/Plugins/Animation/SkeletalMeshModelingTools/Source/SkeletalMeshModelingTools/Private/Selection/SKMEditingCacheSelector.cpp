@@ -618,6 +618,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 // Rendering overrides (remap editing IDs to preview IDs, then use base/preview mesh)
 // ============================================================================
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FSkeletalMeshEditingCacheSelector::AccumulateSelectionElements(
 	const FGeometrySelection& Selection,
 	FGeometrySelectionElements& Elements,
@@ -643,6 +644,7 @@ void FSkeletalMeshEditingCacheSelector::AccumulateSelectionElements(
 		ApplyTransform,
 		Flags);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FSkeletalMeshEditingCacheSelector::AccumulateSelectionBounds(
 	const FGeometrySelection& Selection,
