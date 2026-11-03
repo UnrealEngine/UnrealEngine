@@ -794,7 +794,9 @@ void UMaterialEditingLibrary::DeleteAllMaterialExpressions(UMaterial* Material)
 {
 	if (Material)
 	{
-		for (UMaterialExpression* Expression : Material->GetExpressions())
+		// Iterate a copy: each delete removes the expression from the material's array.
+		const TArray<TObjectPtr<UMaterialExpression>> Expressions(Material->GetExpressions());
+		for (UMaterialExpression* Expression : Expressions)
 		{
 			DeleteMaterialExpression(Material, Expression);
 		}
@@ -1668,7 +1670,9 @@ void UMaterialEditingLibrary::DeleteAllMaterialExpressionsInFunction(UMaterialFu
 {
 	if (MaterialFunction)
 	{
-		for (UMaterialExpression* Expression : MaterialFunction->GetExpressions())
+		// Iterate a copy: each delete removes the expression from the function's array.
+		const TArray<TObjectPtr<UMaterialExpression>> Expressions(MaterialFunction->GetExpressions());
+		for (UMaterialExpression* Expression : Expressions)
 		{
 			DeleteMaterialExpressionInFunction(MaterialFunction, Expression);
 		}
