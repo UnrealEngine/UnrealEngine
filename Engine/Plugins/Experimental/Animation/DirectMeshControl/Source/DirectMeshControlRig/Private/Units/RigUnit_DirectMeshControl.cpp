@@ -5,13 +5,17 @@
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
 #include "ControlRig.h"
 #include "ControlRigGizmoActor.h"
+#include "DirectMeshControlComponent.h"
 #include "DirectMeshControlProxyWrapper.h"
 #include "DirectMeshControlUtilities.h"
 #include "IControlRigObjectBinding.h"
 #include "OptimusDeformer.h"
 #include "OptimusDeformerInstance.h"
 #include "Engine/SkeletalMesh.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/ObjectKey.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_DirectMeshControl)
 
@@ -67,6 +71,42 @@ namespace UE::DMC
 			return FindSubAttachedComponent(SkeletalMeshComponent, SubComponentName);
 		}
 		return nullptr;
+	}
+	
+	/**
+	 * Forcing the mesh deformer on the source renders its materials missing the mesh deformer usage with the default material, unless the
+	 * editor sets the flag for the session, and in cooked builds unless the material is saved with it.
+	 */
+	void NotifyMissingMeshDeformerUsage(const USkeletalMeshComponent* InSourceComponent)
+	{
+		static TSet<FObjectKey> NotifiedMaterials;
+
+		TArray<FString> MaterialNames;
+		for (int32 MaterialIndex = 0; MaterialIndex < InSourceComponent->GetNumMaterials(); ++MaterialIndex)
+		{
+			const UMaterialInterface* Material = InSourceComponent->GetMaterial(MaterialIndex);
+			// the usage flag lives on the base material, which is what needs fixing
+			const UMaterial* BaseMaterial = Material ? Material->GetMaterial() : nullptr;
+			if (BaseMaterial && !BaseMaterial->bUsedAsSpecialEngineMaterial && !BaseMaterial->GetUsageByFlag(MATUSAGE_MeshDeformer))
+			{
+				bool bAlreadyNotified = false;
+				NotifiedMaterials.Add(FObjectKey(BaseMaterial), &bAlreadyNotified);
+				if (!bAlreadyNotified)
+				{
+					MaterialNames.AddUnique(FString::Printf(TEXT("%s (used by %s)"), *GetNameSafe(BaseMaterial), *Material->GetName()));
+				}
+			}
+		}
+
+		if (!MaterialNames.IsEmpty())
+		{
+			const USkeletalMesh* SkeletalMesh = InSourceComponent->GetSkeletalMeshAsset();
+			NotifyWarning(FText::Format(NSLOCTEXT("DirectMeshControl", "DirectMeshControl_MissingMeshDeformerUsage",
+				"'{0}': DMC requires a mesh deformer, but these materials are missing 'Used with Mesh Deformer' and will "
+				"render with the default material unless it is set and the material saved: {1}."),
+				FText::FromString(SkeletalMesh ? SkeletalMesh->GetName() : InSourceComponent->GetName()),
+				FText::FromString(FString::Join(MaterialNames, TEXT(", ")))));
+		}
 	}
 }
 
@@ -202,14 +242,10 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 			{
 				ShapeDefinition.PostSetupFunction = [SubComponentName = SubComponent](AControlRigShapeActor* InShape)
 				{
-					if (USkeletalMeshComponent* DMCComponent = InShape ? Cast<USkeletalMeshComponent>(InShape->ProxyComponent.Get()) : nullptr)
+					if (UDirectMeshControlComponent* DMCComponent = InShape ? Cast<UDirectMeshControlComponent>(InShape->ProxyComponent.Get()) : nullptr)
 					{
-						{
-							// FIXME culling
-							DMCComponent->bAllowCullDistanceVolume = false;
-							DMCComponent->bNeverDistanceCull = true;
-							DMCComponent->BoundsScale = 1000.0f;
-						}
+						DMCComponent->bAllowCullDistanceVolume = false;
+						DMCComponent->bNeverDistanceCull = true;
 
 						// prepare source skm
 						UControlRig* ControlRig = InShape->ControlRig.Get();
@@ -222,9 +258,16 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 
 						if (BindingComponent)
 						{
+							const bool bWasUsingMeshDeformer = BindingComponent->GetAlwaysUseMeshDeformer();
 							BindingComponent->SetAlwaysUseMeshDeformer(true);
 							BindingComponent->SetForcedLOD(1);
+							if (!bWasUsingMeshDeformer)
+							{
+								UE::DMC::NotifyMissingMeshDeformerUsage(BindingComponent);
+							}
 						}
+
+						DMCComponent->SetSourceComponent(BindingComponent);
 
 						// add deformer
 						DMCComponent->SetMeshDeformer(UE::DMC::GetDeformer());
