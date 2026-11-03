@@ -526,6 +526,9 @@ public:
 
 	// save/restore user specified settings for each tool mode
 	UE_API FSkinWeightBrushConfig& GetBrushConfig();
+
+	UE_API float GetBrushModeValueMax() const;
+	
 	TMap<EWeightEditOperation, FSkinWeightBrushConfig*> BrushConfigs;
 	UPROPERTY(Config)
 	FSkinWeightBrushConfig BrushConfigAdd;

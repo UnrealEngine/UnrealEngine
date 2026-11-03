@@ -819,7 +819,6 @@ namespace UE::MeshVertexAttributePaintToolBase
 
 	void FVertexAttributePaintToolDetailCustomization::AddBrushValueRow(IDetailCategoryBuilder& BrushCategory) const
 	{
-		// All brushes has the same default range, use Ctrl to invert the brush for full range
 		auto GetMinValue = [this]() -> float
 			{
 				return 0.0f;
@@ -827,7 +826,7 @@ namespace UE::MeshVertexAttributePaintToolBase
 
 		auto GetMaxValue = [this]() -> float
 			{
-				return 1.0f;
+				return ToolProperties.IsValid() ? ToolProperties->BrushProperties.GetBrushModeValueMax() : 1.0f;
 			};
 
 
