@@ -96,8 +96,9 @@ private:
 	 * @param bThumbMouseButtonNavigation Whether to allow forward and back navigation via the mouse thumb buttons.
 	 * @param bUseTransparency Whether to enable transparency.
 	 * @param bJSBindingToLoweringEnabled Whether we ToLower all JavaScript member names.
+	 * @param bJSBindingsInMainFrameOnly Whether only the main frame may call the bound UObjects.
 	 */
-	FCEFWebBrowserWindow(CefRefPtr<CefBrowser> Browser, CefRefPtr<FCEFBrowserHandler> Handler, FString Url, TOptional<FString> ContentsToLoad, FString UserAgentProduct, bool bShowErrorMessage, bool bThumbMouseButtonNavigation, bool bUseTransparency, bool bJSBindingToLoweringEnabled, bool bUsingAcceleratedPaint);
+	FCEFWebBrowserWindow(CefRefPtr<CefBrowser> Browser, CefRefPtr<FCEFBrowserHandler> Handler, FString Url, TOptional<FString> ContentsToLoad, FString UserAgentProduct, bool bShowErrorMessage, bool bThumbMouseButtonNavigation, bool bUseTransparency, bool bJSBindingToLoweringEnabled, bool bJSBindingsInMainFrameOnly, bool bUsingAcceleratedPaint);
 
 	/**
 	 * Create the SWidget for this WebBrowserWindow
@@ -113,7 +114,13 @@ public:
 	bool UseTransparency() const { return bUseTransparency; }
 	bool UsingAcceleratedPaint() const { return bUsingAcceleratedPaint; }
 	FString GetUserAgentProduct() const { return UserAgentProduct; }
-	
+	bool AreJSBindingsInMainFrameOnly() const;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** See FCEFJSScripting::SetJSBindingsInMainFrameOnlyForTests. */
+	void SetJSBindingsInMainFrameOnlyForTests(bool bMainFrameOnly);
+#endif
+
 public:
 
 	// IWebBrowserWindow Interface

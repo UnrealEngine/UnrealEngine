@@ -166,6 +166,12 @@ public:
 #if WITH_CEF3
 	/** Return true if this URL will support adding an Authorization header to it */
 	bool URLRequestAllowsCredentials(const FString& URL);
+
+	/** Whether CEF started in this process; without it no browser window can be created. */
+	bool IsCEFInitialized() const
+	{
+		return bCEFInitialized;
+	}
 #endif
 private:
 

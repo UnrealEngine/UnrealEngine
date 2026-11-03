@@ -414,7 +414,7 @@ private:
 
 
 
-FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefRefPtr<FCEFBrowserHandler> InHandler, FString InUrl, TOptional<FString> InContentsToLoad, FString InUserAgentProduct, bool bInShowErrorMessage, bool bInThumbMouseButtonNavigation, bool bInUseTransparency, bool bInJSBindingToLoweringEnabled, bool bInUsingAcceleratedPaint)
+FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefRefPtr<FCEFBrowserHandler> InHandler, FString InUrl, TOptional<FString> InContentsToLoad, FString InUserAgentProduct, bool bInShowErrorMessage, bool bInThumbMouseButtonNavigation, bool bInUseTransparency, bool bInJSBindingToLoweringEnabled, bool bInJSBindingsInMainFrameOnly, bool bInUsingAcceleratedPaint)
 	: DocumentState(EWebBrowserDocumentState::NoDocument)
 	, InternalCefBrowser(InBrowser)
 	, WebBrowserHandler(InHandler)
@@ -452,7 +452,7 @@ FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefR
 #if PLATFORM_MAC
 	, LastPaintedSharedHandle(nullptr)
 #endif
-	, Scripting(new FCEFJSScripting(InBrowser, bInJSBindingToLoweringEnabled))
+	, Scripting(new FCEFJSScripting(InBrowser, bInJSBindingToLoweringEnabled, bInJSBindingsInMainFrameOnly))
 #if !PLATFORM_LINUX
 	, Ime(new FCEFImeHandler(InBrowser))
 #endif
@@ -3118,7 +3118,7 @@ bool FCEFWebBrowserWindow::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browse
 		return false;
 	}
 
-	bool bHandled = Scripting->OnProcessMessageReceived(Browser, SourceProcess, Message);
+	bool bHandled = Scripting->OnProcessMessageReceived(Browser, frame, SourceProcess, Message);
 
 	if (!bHandled)
 	{
@@ -3144,6 +3144,18 @@ void FCEFWebBrowserWindow::UnbindUObject(const FString& Name, UObject* Object, b
 {
 	Scripting->UnbindUObject(Name, Object, bIsPermanent);
 }
+
+bool FCEFWebBrowserWindow::AreJSBindingsInMainFrameOnly() const
+{
+	return Scripting->AreJSBindingsInMainFrameOnly();
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void FCEFWebBrowserWindow::SetJSBindingsInMainFrameOnlyForTests(bool bMainFrameOnly)
+{
+	Scripting->SetJSBindingsInMainFrameOnlyForTests(bMainFrameOnly);
+}
+#endif
 
 void FCEFWebBrowserWindow::BindInputMethodSystem(ITextInputMethodSystem* TextInputMethodSystem)
 {
