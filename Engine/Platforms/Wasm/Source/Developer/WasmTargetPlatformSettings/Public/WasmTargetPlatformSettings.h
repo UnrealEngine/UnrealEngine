@@ -57,6 +57,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// cook keeps them beside the low-quality ones; a mobile-tier cook strips them, as before (Android does the same for
 			// Vulkan SM5)
 			return TargetsDesktopTier();
+		case ETargetPlatformFeatures::GrayscaleSRGB:
+			// WebGPU has no sRGB single-channel format (PF_G8 is R8Unorm, the sRGB flag is dropped) and the material's
+			// greyscale lookup does not decode for WGSL, so an sRGB G8 texture read as linear (EngineTest MaterialLayer_Decals:
+			// the decal's roughness noise). False: the cook expands sRGB grayscale to BGRA8 with an sRGB view, as for Windows
+			return false;
 		default:
 			return TSuper::SupportsFeature(Feature);
 		}
