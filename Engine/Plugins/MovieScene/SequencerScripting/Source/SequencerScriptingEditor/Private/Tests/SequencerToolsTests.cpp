@@ -75,6 +75,9 @@ namespace UE::SequencerScripting::SequencerToolsTests
 
 	constexpr int32 SourceAnimationFrames = 30;
 
+	// The smallest FCPXML document the importer accepts. FXmlFile discards every line that starts with <?xml, so the root element must sit on its own line or it is discarded with the declaration.
+	constexpr const TCHAR* EmptyFcpxmlDocument = TEXT("<?xml version=\"1.0\"?>\n<xmeml version=\"4\"></xmeml>");
+
 	// Builds a 30 fps animation whose root bone starts away from the reference pose (5 units along X, 3 along Y, 5 degrees about Z), then slides along X by 10 units per frame and rotates one degree per frame, so every frame, including the first, has a distinct pose.
 	UAnimSequence* MakeMotionAnimation(UObject* Outer, const FName Name, const EObjectFlags Flags, USkeleton* Skeleton, const FName RootBone)
 	{
@@ -608,7 +611,7 @@ void FSequencerToolsSpec::Define()
 		FSequencerToolsAssetFixture Restricted;
 		UMovieScene* Scene = Restricted.Sequence->GetMovieScene();
 		const FString InputPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsFcpxmlDenied-"), TEXT(".xml"));
-		TestTrue(TEXT("Input fixture created"), FFileHelper::SaveStringToFile(TEXT("<?xml version=\"1.0\"?><xmeml version=\"4\"></xmeml>"), *InputPath));
+		TestTrue(TEXT("Input fixture created"), FFileHelper::SaveStringToFile(UE::SequencerScripting::SequencerToolsTests::EmptyFcpxmlDocument, *InputPath));
 		ON_SCOPE_EXIT { IFileManager::Get().Delete(*InputPath); };
 		ULevelSequence* const LevelSequence = Restricted.Sequence.Get();
 		auto Import = [LevelSequence, InputPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceFCPXML(LevelSequence, InputPath); };
@@ -632,7 +635,7 @@ void FSequencerToolsSpec::Define()
 		ON_SCOPE_EXIT { IFileManager::Get().Delete(*CorruptPath); };
 
 		// The importer logs its own parse diagnostic to LogMovieScene. The raised tool error is what this test asserts.
-		AddExpectedErrorPlain(TEXT("Malformed Xml File"), EAutomationExpectedErrorFlags::Contains, -1);
+		AddExpectedErrorPlain(TEXT("Failed to parse the loaded document"), EAutomationExpectedErrorFlags::Contains, -1);
 		ExpectRejected(TEXT("Corrupt file"), [this, &CorruptPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceFCPXML(Sequence.Get(), CorruptPath); },
 			TEXT("Failed to import FCPXML file"));
 	});
@@ -640,7 +643,7 @@ void FSequencerToolsSpec::Define()
 	It("imports an empty FCPXML document without error", [this]()
 	{
 		const FString FcpxmlPath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SequencerToolsFcpxmlValid-"), TEXT(".xml"));
-		TestTrue(TEXT("FCPXML fixture created"), FFileHelper::SaveStringToFile(TEXT("<?xml version=\"1.0\"?><xmeml version=\"4\"></xmeml>"), *FcpxmlPath));
+		TestTrue(TEXT("FCPXML fixture created"), FFileHelper::SaveStringToFile(UE::SequencerScripting::SequencerToolsTests::EmptyFcpxmlDocument, *FcpxmlPath));
 		ON_SCOPE_EXIT { IFileManager::Get().Delete(*FcpxmlPath); };
 
 		ExpectSucceeds(TEXT("Import FCPXML"), [this, &FcpxmlPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceFCPXML(Sequence.Get(), FcpxmlPath); });
@@ -674,6 +677,8 @@ void FSequencerToolsSpec::Define()
 		ON_SCOPE_EXIT { IFileManager::Get().Delete(*DoctoredPath); };
 		TestTrue(TEXT("Doctored FCPXML fixture created"), FFileHelper::SaveStringToFile(DoctoredXml, *DoctoredPath));
 
+		// The importer logs the generic error it raises for a failed clipitem to LogMovieScene. The raised tool error is what this test asserts.
+		AddExpectedErrorPlain(TEXT("Generic error occurred importing Final Cut Pro 7 XML file"), EAutomationExpectedErrorFlags::Contains, -1);
 		ExpectRejected(TEXT("Partial FCPXML import"), [this, &DoctoredPath]() { return USequencerToolsFunctionLibrary::ImportLevelSequenceFCPXML(Sequence.Get(), DoctoredPath); },
 			TEXT("Failed to import FCPXML file"));
 
