@@ -352,7 +352,7 @@ namespace uba
 
 		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
 		{
-			if (file.EndsWith(TCV(".obj")) || file.EndsWith(TCV(".o")) || file.EndsWith(TCV(".o.tmp")) || file.EndsWith(TCV(".obj.tmp")))
+			if (file.EndsWith(TCV(".obj")) || file.EndsWith(TCV(".o")) || file.EndsWith(TCV(".o.tmp")) || file.EndsWith(TCV(".obj.tmp")) || file.EndsWith(TCV(".dwo")))
 				return 1024 * 1024 * 1024; // There are huge obj files when building with -stresstestunity
 			if (file.EndsWith(TCV(".d")) || file.EndsWith(TCV(".d.tmp")))
 				return 32 * 1024 * 1024;
@@ -376,6 +376,7 @@ namespace uba
 				|| fileName.EndsWith(TCV(".d.tmp"))
 				|| fileName.EndsWith(TCV(".o"))
 				|| fileName.EndsWith(TCV(".o.tmp"))
+				|| fileName.EndsWith(TCV(".dwo"))
 				|| fileName.EndsWith(TCV(".gch"))
 				|| fileName.EndsWith(TCV(".gch.tmp"))
 				|| fileName.EndsWith(TCV(".obj"))
