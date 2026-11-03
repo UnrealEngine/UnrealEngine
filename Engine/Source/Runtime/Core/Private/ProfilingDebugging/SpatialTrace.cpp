@@ -2,7 +2,7 @@
 
 #include "ProfilingDebugging/SpatialTrace.h"
 
-#if UE_TRACE_SPATIAL_ENABLED
+#if UE_PRIVATE_SPATIAL_TRACE_ENABLED
 #include "HAL/PlatformTime.h"
 #include "Trace/Trace.inl"
 
@@ -179,4 +179,4 @@ namespace UE::SpatialTrace::Private
 
 } // namespace UE::SpatialTrace::Private
 
-#endif // UE_TRACE_SPATIAL_ENABLED
+#endif // UE_PRIVATE_SPATIAL_TRACE_ENABLED
