@@ -199,8 +199,7 @@ void UIKRetargetOffsetGoalsController::SetSettings(FIKRetargetOffsetGoalsOpSetti
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	reinterpret_cast<FIKRetargetOffsetGoalsOpSettings*>(OpSettingsToControl)->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetOffsetGoalsOpSettings::StaticStruct(), InSettings);
 }
 
 #if WITH_EDITOR

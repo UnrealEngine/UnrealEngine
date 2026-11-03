@@ -446,8 +446,7 @@ void UIKRetargetPinBoneController::SetSettings(FIKRetargetPinBoneOpSettings InSe
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetPinBoneOpSettings::StaticStruct(), InSettings);
 }
 
 void UIKRetargetPinBoneController::ClearAllBonePairs()

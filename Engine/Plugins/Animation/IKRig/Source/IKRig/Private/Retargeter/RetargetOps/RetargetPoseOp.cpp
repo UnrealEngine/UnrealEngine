@@ -72,7 +72,6 @@ void UIKRetargetPoseController::SetSettings(FIKRetargetPoseOpSettings InSettings
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	reinterpret_cast<FIKRetargetPoseOpSettings*>(OpSettingsToControl)->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetPoseOpSettings::StaticStruct(), InSettings);
 }
 

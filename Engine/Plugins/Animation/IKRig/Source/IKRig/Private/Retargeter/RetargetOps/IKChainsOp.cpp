@@ -569,8 +569,7 @@ void UIKRetargetIKChainsController::SetSettings(FIKRetargetIKChainsOpSettings In
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetIKChainsOpSettings::StaticStruct(), InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

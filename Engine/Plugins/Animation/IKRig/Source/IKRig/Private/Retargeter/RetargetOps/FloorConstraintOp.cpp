@@ -783,8 +783,7 @@ void UIKRetargetFloorConstraintController::SetSettings(FIKRetargetFloorConstrain
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetFloorConstraintOpSettings::StaticStruct(), InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

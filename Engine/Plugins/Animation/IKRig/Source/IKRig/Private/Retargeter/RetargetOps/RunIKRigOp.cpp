@@ -718,8 +718,16 @@ void UIKRetargetRunIKRigController::SetSettings(FIKRetargetRunIKRigOpSettings In
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetRunIKRigOpSettings::StaticStruct(), InSettings);
+}
+
+void UIKRetargetRunIKRigController::SetIKRig(UIKRigDefinition* InIKRig)
+{
+	if (!HasOpSettings(TEXT("SetIKRig")))
+	{
+		return;
+	}
+	AssignTargetIKRigToOp(TEXT("SetIKRig"), InIKRig);
 }
 
 #undef LOCTEXT_NAMESPACE

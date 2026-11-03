@@ -232,6 +232,5 @@ void UIKRetargetCurveRemapController::SetSettings(FIKRetargetCurveRemapOpSetting
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetCurveRemapOpSettings::StaticStruct(), InSettings);
 }

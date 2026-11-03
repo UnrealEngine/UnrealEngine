@@ -138,8 +138,7 @@ void UIKRetargetFilterBoneController::SetSettings(FIKRetargetFilterBoneOpSetting
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetFilterBoneOpSettings::StaticStruct(), InSettings);
 }
 
 void UIKRetargetFilterBoneController::ClearBonesToFilter()

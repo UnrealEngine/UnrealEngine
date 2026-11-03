@@ -454,8 +454,7 @@ void UIKRetargetSpeedPlantingController::SetSettings(FIKRetargetSpeedPlantingOpS
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetSpeedPlantingOpSettings::StaticStruct(), InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

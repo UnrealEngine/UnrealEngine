@@ -137,7 +137,6 @@ void UIKRetargetAdditivePoseController::SetSettings(FIKRetargetAdditivePoseOpSet
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	reinterpret_cast<FIKRetargetAdditivePoseOpSettings*>(OpSettingsToControl)->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetAdditivePoseOpSettings::StaticStruct(), InSettings);
 }
 

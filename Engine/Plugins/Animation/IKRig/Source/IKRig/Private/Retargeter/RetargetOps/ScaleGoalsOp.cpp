@@ -197,8 +197,7 @@ void UIKRetargetScaleGoalsController::SetSettings(FIKRetargetScaleGoalsOpSetting
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	reinterpret_cast<FIKRetargetScaleGoalsOpSettings*>(OpSettingsToControl)->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetScaleGoalsOpSettings::StaticStruct(), InSettings);
 }
 
 #if WITH_EDITOR

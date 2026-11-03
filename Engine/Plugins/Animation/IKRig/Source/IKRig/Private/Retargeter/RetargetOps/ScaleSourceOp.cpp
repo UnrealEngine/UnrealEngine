@@ -98,6 +98,5 @@ void UIKRetargetScaleSourceController::SetSettings(FIKRetargetScaleSourceOpSetti
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetScaleSourceOpSettings::StaticStruct(), InSettings);
 }

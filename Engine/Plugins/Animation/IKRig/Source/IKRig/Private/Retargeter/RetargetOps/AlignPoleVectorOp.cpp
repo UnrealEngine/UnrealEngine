@@ -445,8 +445,7 @@ void UIKRetargetAlignPoleVectorController::SetSettings(FIKRetargetAlignPoleVecto
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetAlignPoleVectorOpSettings::StaticStruct(), InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

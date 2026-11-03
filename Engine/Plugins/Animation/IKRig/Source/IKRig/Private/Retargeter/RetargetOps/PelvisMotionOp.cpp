@@ -469,8 +469,7 @@ void UIKRetargetPelvisMotionController::SetSettings(FIKRetargetPelvisMotionOpSet
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetPelvisMotionOpSettings::StaticStruct(), InSettings);
 }
 
 void UIKRetargetPelvisMotionController::SetSourcePelvisBone(const FName InSourcePelvisBone)

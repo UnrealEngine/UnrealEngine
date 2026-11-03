@@ -551,6 +551,20 @@ protected:
 
 	// call first in every function: false, after raising a script error that names the function, when the settings this controller edited are gone
 	UE_API bool HasOpSettings(const TCHAR* InFunctionName) const;
+
+	// call from SetSettings instead of copying the settings yourself: marks the owning retargeter as modified, copies what the op takes while it
+	// runs, and raises a script error naming each requested setting the copy did not take (the rest are applied): a chain entry for a chain the
+	// op does not have, or a field the op only lets this controller's own functions change.
+	// A controller on a retarget profile (no owning retargeter) only copies, and reports nothing, as SetSettings always did.
+	UE_API void ApplySettings(const TCHAR* InFunctionName, const UScriptStruct* InSettingsType, const FIKRetargetOpSettingsBase& InSettings) const;
+
+	// the op whose settings this controller edits, found in the owning retargeter, and that op's parent (null if it has none).
+	// Null for a controller on a retarget profile's settings, which belong to no op.
+	UE_API FIKRetargetOpBase* FindOwnedOp(const FIKRetargetOpBase*& OutParentOp) const;
+
+	// assigns InIKRig as the op's target IK Rig: the op and then its child ops update their chains, as with the editor's Assign IK Rig, and the
+	// owning retargeter is marked as modified (undoable inside the caller's transaction, like the other setters). False, after raising a script error that names the function, for a controller that edits no op in a retargeter.
+	UE_API bool AssignTargetIKRigToOp(const TCHAR* InFunctionName, const UIKRigDefinition* InIKRig) const;
 };
 
 

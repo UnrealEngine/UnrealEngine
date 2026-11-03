@@ -238,8 +238,7 @@ void UIKRetargetWeaponGoalsOpController::SetSettings(FIKRetargetWeaponGoalsOpSet
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetWeaponGoalsOpSettings::StaticStruct(), InSettings);
 }
 
 namespace WeaponGoalsOpController

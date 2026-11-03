@@ -377,8 +377,7 @@ void UIKRetargetRootMotionController::SetSettings(FIKRetargetRootMotionOpSetting
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetRootMotionOpSettings::StaticStruct(), InSettings);
 }
 
 void UIKRetargetRootMotionController::SetSourceRootBone(const FName InSourceRootBone)

@@ -107,6 +107,16 @@ const UClass* FIKRetargetStretchChainOpSettings::GetControllerType() const
 
 void FIKRetargetStretchChainOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
+	// copies everything except the chain settings (copied by chain name below) and the IK Rig (changing it requires reinit)
+	const TArray<FName> PropertiesToIgnore = {
+		GET_MEMBER_NAME_CHECKED(FIKRetargetStretchChainOpSettings, ChainsToStretch),
+		GET_MEMBER_NAME_CHECKED(FIKRetargetStretchChainOpSettings, IKRigAsset)};
+	FIKRetargetOpBase::CopyStructProperties(
+		FIKRetargetStretchChainOpSettings::StaticStruct(),
+		InSettingsToCopyFrom,
+		this,
+		PropertiesToIgnore);
+
 	// copy chains
 	const FIKRetargetStretchChainOpSettings* NewSettings = reinterpret_cast<const FIKRetargetStretchChainOpSettings*>(InSettingsToCopyFrom);
 	IKRetargetOpUtils::CopyChainSettingsAtRuntime(NewSettings->ChainsToStretch, ChainsToStretch);
@@ -333,8 +343,16 @@ void UIKRetargetStretchChainController::SetSettings(FIKRetargetStretchChainOpSet
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetStretchChainOpSettings::StaticStruct(), InSettings);
+}
+
+void UIKRetargetStretchChainController::SetIKRig(UIKRigDefinition* InIKRig)
+{
+	if (!HasOpSettings(TEXT("SetIKRig")))
+	{
+		return;
+	}
+	AssignTargetIKRigToOp(TEXT("SetIKRig"), InIKRig);
 }
 
 #undef LOCTEXT_NAMESPACE

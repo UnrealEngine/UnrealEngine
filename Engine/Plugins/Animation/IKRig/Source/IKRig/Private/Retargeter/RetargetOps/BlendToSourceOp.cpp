@@ -278,8 +278,7 @@ void UIKRetargetBlendToSourceController::SetSettings(FIKRetargetBlendToSourceOpS
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	reinterpret_cast<FIKRetargetBlendToSourceOpSettings*>(OpSettingsToControl)->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetBlendToSourceOpSettings::StaticStruct(), InSettings);
 }
 
 #if WITH_EDITOR

@@ -216,8 +216,7 @@ void UIKRetargetCopyBasePoseController::SetSettings(FIKRetargetCopyBasePoseOpSet
 	{
 		return;
 	}
-	ModifyOwningRetargeter();
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	ApplySettings(TEXT("SetSettings"), FIKRetargetCopyBasePoseOpSettings::StaticStruct(), InSettings);
 }
 
 void UIKRetargetCopyBasePoseController::SetCopyFromStart(const FName InBoneName) const
