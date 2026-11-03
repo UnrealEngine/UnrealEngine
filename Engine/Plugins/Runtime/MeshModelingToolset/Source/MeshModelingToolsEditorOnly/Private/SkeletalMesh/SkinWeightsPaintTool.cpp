@@ -46,6 +46,7 @@
 #include "MeshDescription.h"
 #include "MeshModelingToolsEditorOnly.h"
 #include "DynamicSubmesh3.h"
+#include "DynamicMesh/DynamicBoneAttribute.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 #include "DynamicMesh/MeshAdapterUtil.h"
 #include "TargetInterfaces/DynamicMeshCommitter.h"
@@ -1141,8 +1142,27 @@ void UWeightToolTransferManager::TransferWeightsFromOtherMeshOrSubset()
 	FTransferBoneWeights TransferBoneWeights(SourceMesh, ToolProperties->SourceSkinWeightProfile);
 	TransferBoneWeights.TransferMethod = FTransferBoneWeights::ETransferBoneWeightsMethod::InpaintWeights;
 	
+	// The tool weights index into the ref skeleton, so the transfer must remap into the ref skeleton bone order
 	FDynamicMeshAttributeSet* TargetAttributes = TargetMesh.Attributes();
-	if (!TargetAttributes->HasBones())
+	if (ISkeletonProvider* SkeletonProvider = CastChecked<ISkeletonProvider>(WeightTool->GetTarget()))
+	{
+		const FReferenceSkeleton& RefSkeleton = SkeletonProvider->GetSkeleton();
+		const int32 NumBones = RefSkeleton.GetRawBoneNum();
+		TargetAttributes->EnableBones(NumBones);
+
+		UE::Geometry::FDynamicMeshBoneNameAttribute* BoneNames = TargetAttributes->GetBoneNames();
+		UE::Geometry::FDynamicMeshBoneParentIndexAttribute* BoneParentIndices = TargetAttributes->GetBoneParentIndices();
+		UE::Geometry::FDynamicMeshBonePoseAttribute* BonePoses = TargetAttributes->GetBonePoses();
+		const TArray<FMeshBoneInfo>& BoneInfos = RefSkeleton.GetRawRefBoneInfo();
+		const TArray<FTransform>& Transforms = RefSkeleton.GetRawRefBonePose();
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			BoneNames->SetValue(BoneIndex, BoneInfos[BoneIndex].Name);
+			BoneParentIndices->SetValue(BoneIndex, BoneInfos[BoneIndex].ParentIndex);
+			BonePoses->SetValue(BoneIndex, Transforms[BoneIndex]);
+		}
+	}
+	else if (!TargetAttributes->HasBones())
 	{
 		TargetAttributes->CopyBoneAttributes(*SourceMesh->Attributes());
 	}

@@ -140,6 +140,18 @@ public:
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut) override;
 
+	UE_API virtual void UpdateSelectionViaRectangleMarquee(
+		const FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+		FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut) override;
+
+	UE_API virtual void UpdateSelectionViaPolyLassoMarquee(
+		const FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+		FGeometrySelectionEditor& SelectionEditor,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut) override;
+
 	// --- Transformation ---
 
 	UE_API virtual IGeometrySelectionTransformer* InitializeTransformation(const FGeometrySelection& Selection) override;

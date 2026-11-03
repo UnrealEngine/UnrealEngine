@@ -23,9 +23,17 @@ float4x4 LocalToClip;
 float2 ViewSize;
 uint bSelectableFaceIndexIsTriangleIndex;
 
+uint bUseFrontFacingPointMask;
+uint bUseFrontFacingLineMask;
+uint bUseFrontFacingFaceMask;
+
 Buffer<float> VertexPositionPerPoint;
 Buffer<uint> SelectableEdgePerLine;
 Buffer<uint> SelectableFacePerTriangle;
+
+StructuredBuffer<uint> FrontFacingPointMask;
+StructuredBuffer<uint> FrontFacingLineMask;
+StructuredBuffer<uint> FrontFacingFaceMask;
 
 Texture2D<uint> VisibilityTriangleIndex;
 
@@ -95,6 +103,11 @@ void SelectableVertexRegionTestCS(uint3 InDispatchThreadId : SV_DispatchThreadID
 		return;
 	}
 
+	if (!IsFrontFacing(bUseFrontFacingPointMask, FrontFacingPointMask, SelectableIndex))
+	{
+		return;
+	}
+
 	const float3 Position = LoadPointPosition(PointIndex);
 	float2 PixelPosition;
 	if (!TryProjectToViewPixelPosition(Position, PixelPosition))
@@ -158,6 +171,11 @@ void SelectableEdgeRegionTestPS(FSelectableEdgeRegionTestInterpolants In, out fl
 	OutColor = float4(0.0f, 0.0f, 0.0f, 0.0f);
 
 	if (!IsRegionCovered(int2(In.Position.xy)))
+	{
+		return;
+	}
+
+	if (!IsFrontFacing(bUseFrontFacingLineMask, FrontFacingLineMask, In.LineIndex))
 	{
 		return;
 	}
@@ -252,7 +270,7 @@ void SelectableFaceRegionTestPS(FSelectableFaceRegionTestInterpolants In, out fl
 	}
 
 	const uint SelectableIndex = bSelectableFaceIndexIsTriangleIndex != 0u ? In.TriangleIndex : SelectableFacePerTriangle[In.TriangleIndex];
-	if (SelectableIndex < NumSelectables)
+	if (SelectableIndex < NumSelectables && IsFrontFacing(bUseFrontFacingFaceMask, FrontFacingFaceMask, SelectableIndex))
 	{
 		MarkSelectableInRegion(SelectableIndex);
 	}

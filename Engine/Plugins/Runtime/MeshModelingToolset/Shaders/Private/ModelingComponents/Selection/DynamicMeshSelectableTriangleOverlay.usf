@@ -4,6 +4,8 @@
 #include "DynamicMeshSelectableOverlayCommon.ush"
 
 uint bSelectableFaceIndexIsTriangleIndex;
+float FrontFaceSign;
+uint bShowBackFaces;
 
 Buffer<uint> SelectableFacePerTriangle;
 
@@ -28,8 +30,14 @@ void TriangleOverlayVS(FTriangleOverlayVertexShaderInput In, out FTriangleOverla
 	Out.Position = mul(float4(In.TriangleCornerPosition, 1.0f), LocalToClip);
 }
 
-void TriangleOverlayPS(FTriangleOverlayInterpolants In, out float4 OutColor : SV_Target0)
+void TriangleOverlayPS(FTriangleOverlayInterpolants In, in bool bInIsFrontFace : SV_IsFrontFace, out float4 OutColor : SV_Target0)
 {
+	const bool bFrontFacing = FrontFaceSign >= 0.0f ? bInIsFrontFace : !bInIsFrontFace;
+	if (bShowBackFaces == 0u && !bFrontFacing)
+	{
+		discard;
+	}
+
 	const uint SelectableIndex = bSelectableFaceIndexIsTriangleIndex != 0u
 		? In.TriangleIndex
 		: SelectableFacePerTriangle[In.TriangleIndex];

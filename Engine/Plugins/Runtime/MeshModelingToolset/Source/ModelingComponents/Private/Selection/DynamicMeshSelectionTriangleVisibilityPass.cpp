@@ -10,6 +10,7 @@
 #include "RenderGraphUtils.h"
 #include "RHIStaticStates.h"
 #include "ShaderParameterStruct.h"
+#include "SystemTextures.h"
 
 namespace UE::Geometry
 {
@@ -34,6 +35,11 @@ END_SHADER_PARAMETER_STRUCT()
 
 using namespace DynamicMeshSelectionTriangleVisibilityPassLocals;
 
+float GetDynamicMeshSelectionFrontFaceSign(const FMatrix& InLocalToWorld)
+{
+	return InLocalToWorld.RotDeterminant() < 0.0 ? -1.0f : 1.0f;
+}
+
 FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityPass(
 	FRDGBuilder& InOutGraphBuilder, const FDynamicMeshSelectionTriangleVisibilityInputs& InVisibilityInputs, FRDGBufferRef InVertexPositionsPerTriangleCorner,
 	FDynamicMeshSelectionSurfaceDepth& OutSurfaceDepth)
@@ -56,6 +62,7 @@ FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityP
 	Result.LocalViewOrigin = InVisibilityInputs.LocalViewOrigin;
 	Result.LocalViewDirection = InVisibilityInputs.LocalViewDirection;
 	Result.bPerspective = InVisibilityInputs.bPerspective;
+	Result.bShowBackFaces = InVisibilityInputs.bShowBackFaces;
 	Result.PixelSpace = InVisibilityInputs.PixelSpace;
 
 	const FIntPoint TargetSize = InVisibilityInputs.PixelSpace.ViewRect.Size();
@@ -81,7 +88,8 @@ FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityP
 
 	FTriangleVisibilityPassParameters* Parameters = InOutGraphBuilder.AllocParameters<FTriangleVisibilityPassParameters>();
 	Parameters->VertexShader.LocalToClip = InVisibilityInputs.LocalToClip;
-	Parameters->PixelShader.FrontFaceSign = InVisibilityInputs.LocalToWorld.RotDeterminant() < 0.0 ? -1.0f : 1.0f;
+	Parameters->PixelShader.FrontFaceSign = GetDynamicMeshSelectionFrontFaceSign(InVisibilityInputs.LocalToWorld);
+	Parameters->PixelShader.bShowBackFaces = InVisibilityInputs.bShowBackFaces ? 1u : 0u;
 	Parameters->VertexPositionsPerTriangleCorner = InVertexPositionsPerTriangleCorner;
 
 	Parameters->RenderTargets[0] = FRenderTargetBinding(Result.TriangleIndex, ERenderTargetLoadAction::ELoad);
@@ -145,6 +153,54 @@ FDynamicMeshSelectableOcclusionParameters GetDynamicMeshSelectableOcclusionParam
 	Parameters.ProjectedTriangleTolerancePixels = ProjectedTriangleTolerancePixels;
 	Parameters.VertexPositionsPerTriangleCorner = InOutGraphBuilder.CreateSRV(InVisibilityBuffer.VertexPositionsPerTriangleCorner, PF_R32_FLOAT);
 	return Parameters;
+}
+
+FRDGBufferRef AddDynamicMeshSelectableFrontFacingPass(
+	FRDGBuilder& InOutGraphBuilder,
+	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
+	FRDGBufferRef InElementPerTriangleSlot,
+	uint32 InNumSlotsPerTriangle,
+	uint32 InNumElements,
+	const TCHAR* InName)
+{
+	check(IsInRenderingThread());
+	check(InVisibilityBuffer.IsValid());
+	check(InNumSlotsPerTriangle > 0);
+
+	const uint32 NumTriangles = (uint32)(InVisibilityBuffer.VertexPositionsPerTriangleCorner->GetSize() / (3u * sizeof(FVector3f)));
+	const bool bElementIndexIsTriangleIndex = InElementPerTriangleSlot == nullptr;
+	check(bElementIndexIsTriangleIndex || InElementPerTriangleSlot->Desc.NumElements == NumTriangles * InNumSlotsPerTriangle);
+
+	FRDGBufferRef FrontFacingMask = InOutGraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(1u, FMath::DivideAndRoundUp(InNumElements, 32u))), InName);
+	AddClearUAVPass(InOutGraphBuilder, InOutGraphBuilder.CreateUAV(FrontFacingMask), 0u);
+
+	if (NumTriangles == 0 || InNumElements == 0)
+	{
+		return FrontFacingMask;
+	}
+
+	FDynamicMeshSelectableFrontFacingCS::FParameters* Parameters =
+		InOutGraphBuilder.AllocParameters<FDynamicMeshSelectableFrontFacingCS::FParameters>();
+	Parameters->Occlusion = GetDynamicMeshSelectableOcclusionParameters(InOutGraphBuilder, InVisibilityBuffer);
+	Parameters->NumTriangles = NumTriangles;
+	Parameters->NumSlotsPerTriangle = InNumSlotsPerTriangle;
+	Parameters->bElementIndexIsTriangleIndex = bElementIndexIsTriangleIndex ? 1u : 0u;
+	Parameters->NumElements = InNumElements;
+	Parameters->ElementPerTriangleSlot = InOutGraphBuilder.CreateSRV(
+		bElementIndexIsTriangleIndex ? GSystemTextures.GetDefaultBuffer(InOutGraphBuilder, sizeof(uint32)) : InElementPerTriangleSlot,
+		PF_R32_UINT);
+	Parameters->OutFrontFacingMask = InOutGraphBuilder.CreateUAV(FrontFacingMask);
+
+	TShaderMapRef<FDynamicMeshSelectableFrontFacingCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	FComputeShaderUtils::AddPass(
+		InOutGraphBuilder,
+		RDG_EVENT_NAME("DynamicMeshSelection.FrontFacing"),
+		ComputeShader,
+		Parameters,
+		FComputeShaderUtils::GetGroupCount((int32)NumTriangles, (int32)FDynamicMeshSelectableFrontFacingCS::ThreadGroupSize));
+
+	return FrontFacingMask;
 }
 
 }
