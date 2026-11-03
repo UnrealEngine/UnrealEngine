@@ -45,6 +45,12 @@ void FAutomationRHITest::Define()
 			TestEqual("Clear Float StructuredBuffer failed", bResult, 1);
 		});
 
+		It("RHI Copy And Clear Narrow Typed Buffer", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(FRHIBufferTests::Test_RHICopyAndClear_NarrowTypedBuffer);
+			TestEqual("Copy And Clear Narrow Typed Buffer failed", bResult, 1);
+		});
+
 		It("RHI Clear Texture2D", [this]()
 		{
 			bool bResult = RunOnRenderThreadSynchronous(FRHITextureTests::Test_RHIClearUAV_Texture2D);

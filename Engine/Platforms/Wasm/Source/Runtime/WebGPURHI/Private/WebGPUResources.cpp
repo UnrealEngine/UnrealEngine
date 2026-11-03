@@ -440,7 +440,13 @@ void* FWebGPUDynamicRHI::LockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList
 			Desc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
 			WGPUBuffer Staging = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
 			WGPUCommandEncoder Encoder = wgpuDeviceCreateCommandEncoder(GWebGPU.Device, nullptr);
-			wgpuCommandEncoderCopyBufferToBuffer(Encoder, Buffer->Buffer, AlignedOffset, Staging, 0, CopySize);
+			// typed UAV writes of narrow formats not yet in the packed bytes (a pixel shader's) reach the read; a volatile buffer
+			// is a range of the arena from ArenaOffset
+			if (WebGPUHasTwinWrites())
+			{
+				WebGPUPackTwinWrites(Encoder);
+			}
+			wgpuCommandEncoderCopyBufferToBuffer(Encoder, Buffer->Buffer, AlignedOffset + Buffer->ArenaOffset, Staging, 0, CopySize);
 			WGPUCommandBuffer Commands = wgpuCommandEncoderFinish(Encoder, nullptr);
 			wgpuQueueSubmit(GWebGPU.Queue, 1, &Commands);
 			wgpuCommandBufferRelease(Commands);

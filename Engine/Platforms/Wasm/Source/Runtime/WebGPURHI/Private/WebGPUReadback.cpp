@@ -32,8 +32,15 @@ void FWebGPUCommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRH
 		}
 		EndPassIfOpen();
 		EnsureEncoder();
-		// Copies need 4-byte aligned offsets: UE's staging readbacks start at 0 or at element boundaries
-		wgpuCommandEncoderCopyBufferToBuffer(Exec().Encoder, static_cast<FWebGPUBuffer*>(Source.GetReference())->Buffer, Offset & ~3u, Dest->Buffer, 0, Bytes);
+		// typed UAV writes of narrow formats not yet in the packed bytes (a pixel shader's) reach the readback
+		if (WebGPUHasTwinWrites())
+		{
+			WebGPUPackTwinWrites(Exec().Encoder);
+		}
+		// Copies need 4-byte aligned offsets: UE's staging readbacks start at 0 or at element boundaries. A volatile buffer is a
+		// range of the arena from ArenaOffset
+		const FWebGPUBuffer* From = static_cast<FWebGPUBuffer*>(Source.GetReference());
+		wgpuCommandEncoderCopyBufferToBuffer(Exec().Encoder, From->Buffer, (Offset & ~3u) + From->ArenaOffset, Dest->Buffer, 0, Bytes);
 		FSubmitStats::Add(EStat::StagingCopies);   // w167: each one submits and maps at once
 		// Submit now and map at once: the data is in Contents by the time UE's fence for this copy reports ready
 		SubmitPending();
