@@ -98,6 +98,17 @@ void WebGPUSetupPixelFormats()
 			Set(PF_G16R16, WGPUTextureFormat_RG32Float, WGPUTextureFormat_Undefined, S::Float, true);
 			GWebGPUFormats[PF_G16R16].bUnorm16AsHalf = false;
 			GWebGPUFormats[PF_G16R16].bUnorm16AsFloat = true;
+			// PF_A16B16G16R16 is the desktop tier's velocity target when Lumen or distance fields need the depth velocity
+			// (FVelocityRendering::GetFormat): EncodeVelocityToTexture splits the 32-bit depth velocity and the pixel animation
+			// and temporal responsiveness bits across z and w as 16-bit unorm. A half float keeps 11 bits of mantissa, so those
+			// bits came back wrong every frame and TSR and Lumen discarded their history. 32-bit floats keep the encoding exact,
+			// as for PF_G16R16 above. Uploads convert.
+			if (GWebGPU.bSM5)
+			{
+				Set(PF_A16B16G16R16, WGPUTextureFormat_RGBA32Float, WGPUTextureFormat_Undefined, S::Float, true);
+				GWebGPUFormats[PF_A16B16G16R16].bUnorm16AsHalf = false;
+				GWebGPUFormats[PF_A16B16G16R16].bUnorm16AsFloat = true;
+			}
 		}
 	}
 	Set(PF_R16_SINT, WGPUTextureFormat_R16Sint, WGPUTextureFormat_Undefined, S::Sint, true);
