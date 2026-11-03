@@ -52,6 +52,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		case ETargetPlatformFeatures::DeferredRendering:
 			// UE59 R5 (review R2 gpu-3 #5): a desktop-tier cook keeps the deferred renderer's data (Lumen cards, the desktop
 			// landscape data) that SP_WEBGPU_SM5 uses; the mobile tier alone strips it, as before
+		case ETargetPlatformFeatures::LumenGI:
+			// A desktop-tier cook keeps the static meshes' Lumen cards (StaticMesh.cpp strips them unless the target reports
+			// both DeferredRendering and LumenGI): without them the surface cache is empty and Lumen returns almost no light
 		case ETargetPlatformFeatures::HighQualityLightmaps:
 			// UE59 sm5boot: high-quality lightmaps (and volume lighting samples) are what SP_WEBGPU_SM5 reads, so a desktop-tier
 			// cook keeps them beside the low-quality ones; a mobile-tier cook strips them, as before (Android does the same for
