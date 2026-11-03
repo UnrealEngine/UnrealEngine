@@ -1717,8 +1717,9 @@ void UUserWidget::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 
+	// Only a class default writes the value: an instance is also notified of a change made on its class default, and still holds its old value
 	static FName DesiredFocusWidgetPropertyName(GET_MEMBER_NAME_CHECKED(UUserWidget, DesiredFocusWidget));
-	if (PropertyName == DesiredFocusWidgetPropertyName)
+	if (PropertyName == DesiredFocusWidgetPropertyName && HasAnyFlags(RF_ClassDefaultObject))
 	{
 		if (UWidgetBlueprintGeneratedClass* BGClass = GetWidgetTreeOwningClass())
 		{
