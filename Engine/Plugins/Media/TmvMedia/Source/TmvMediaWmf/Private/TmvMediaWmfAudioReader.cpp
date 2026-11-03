@@ -159,16 +159,22 @@ namespace UE::TmvMedia::Wmf
 			// Where this buffer's first frame falls relative to the requested start.
 			const int64 BufferFrame = FMath::RoundToInt64(static_cast<double>(Timestamp) * SampleRate / HundredNanosecondsPerSecond) - StartFrame;
 
-			if (OutputFrames == 0 && BufferFrame > 0)
+			// Audio that starts after the requested start begins with silence.
+			const int64 Silence = (OutputFrames == 0 && BufferFrame > 0) ? FMath::Min(BufferFrame, WantedFrames) : 0;
+			const int64 SkipFrames = FMath::Clamp<int64>(OutputFrames + Silence - BufferFrame, 0, NumFrames);
+			const int64 KeepFrames = FMath::Min(NumFrames - SkipFrames, WantedFrames - OutputFrames - Silence);
+
+			// The whole track is held in one array, and a WAV's data size is 32-bit.
+			if (OutPcm.Samples.Num() + (Silence + FMath::Max<int64>(KeepFrames, 0)) * NumChannels > MAX_int32)
 			{
-				// Audio that starts after the requested start begins with silence.
-				const int64 Silence = FMath::Min(BufferFrame, WantedFrames);
-				OutPcm.Samples.AddZeroed(Silence * NumChannels);
-				OutputFrames += Silence;
+				Buffer->Unlock();
+				OutError = FString::Printf(TEXT("The audio of \"%s\" is too long to read: it can be at most %.0f minutes at %u Hz with %u channels."),
+					*InFilename, static_cast<double>(MAX_int32 / NumChannels) / SampleRate / 60.0, SampleRate, NumChannels);
+				return EAudioReadResult::Failed;
 			}
 
-			const int64 SkipFrames = FMath::Clamp<int64>(OutputFrames - BufferFrame, 0, NumFrames);
-			const int64 KeepFrames = FMath::Min(NumFrames - SkipFrames, WantedFrames - OutputFrames);
+			OutPcm.Samples.AddZeroed(Silence * NumChannels);
+			OutputFrames += Silence;
 			if (KeepFrames > 0)
 			{
 				OutPcm.Samples.Append(Frames + SkipFrames * NumChannels, KeepFrames * NumChannels);
