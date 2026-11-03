@@ -74,6 +74,28 @@ void UMotionWarpingUtilities::ExtractComponentSpacePose(const UAnimSequenceBase*
 	OutPose.InitPose(MoveTemp(Pose));
 }
 
+FTransform UMotionWarpingUtilities::ExtractBoneTransformFromAnimation(const UAnimSequenceBase* Animation, const FBoneContainer& BoneContainer, float Time, int32 MeshBoneIndex)
+{
+	if (MeshBoneIndex == INDEX_NONE)
+	{
+		UE_LOGF(LogMotionWarping, Warning, "UMotionWarpingUtilities::ExtractBoneTransformFromAnimation: Invalid Bone/Socket Index when extracting transform from %ls",
+			*GetNameSafe(Animation));
+		return FTransform::Identity;
+	}
+
+	// The root has to be present and not duplicated
+	TArray<FBoneIndexType> RequiredBoneIndexArray = { 0 };
+	RequiredBoneIndexArray.AddUnique(static_cast<FBoneIndexType>(MeshBoneIndex));
+	BoneContainer.GetReferenceSkeleton().EnsureParentsExistAndSort(RequiredBoneIndexArray);
+
+	const FBoneContainer LimitedBoneContainer(RequiredBoneIndexArray, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *BoneContainer.GetAsset());
+
+	FCSPose<FCompactPose> Pose;
+	ExtractComponentSpacePose(Animation, LimitedBoneContainer, Time, false, Pose);
+
+	return Pose.GetComponentSpaceTransform(LimitedBoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIndex)));
+}
+
 FTransform UMotionWarpingUtilities::ExtractRootMotionFromAnimation(const UAnimSequenceBase* Animation, float StartTime, float EndTime)
 {
 	if (const UAnimMontage* Anim = Cast<UAnimMontage>(Animation))
@@ -180,36 +202,52 @@ void UMotionWarpingUtilities::GetMotionWarpingWindowsForWarpTargetFromAnimation(
 }
 
 
-FTransform UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtTime(const ACharacter& Character, const UAnimSequenceBase* Animation, float Time, const FName& WarpPointBoneName)
+bool UMotionWarpingUtilities::ResolveBoneOrSocket(const USkeletalMeshComponent* Mesh, FName Name, int32& OutMeshBoneIndex, FTransform& OutLocalOffset)
 {
-	if (const USkeletalMeshComponent* Mesh = Character.GetMesh())
+	OutMeshBoneIndex = INDEX_NONE;
+	OutLocalOffset = FTransform::Identity;
+
+	if (Mesh == nullptr)
+	{
+		return false;
+	}
+
+	if (Mesh->GetSocketInfoByName(Name, OutLocalOffset, OutMeshBoneIndex) != nullptr)
+	{
+		// The warp point is a frame. Socket scale would otherwise scale the root offset computed relative to it.
+		OutLocalOffset.SetScale3D(FVector::OneVector);
+	}
+	else
+	{
+		OutMeshBoneIndex = Mesh->GetBoneIndex(Name);
+	}
+
+	return OutMeshBoneIndex != INDEX_NONE;
+}
+
+
+/** Resolves WarpPointName as a socket or bone on the mesh and returns the root transform relative to it, in the owner's space */
+static FTransform CalculateRootTransformRelativeToWarpPointBone(const USkeletalMeshComponent* Mesh, const FQuat& BaseRotationOffset, const UAnimSequenceBase* Animation, float Time, const FName& WarpPointName)
+{
+	if (Mesh)
 	{
 		if (const UAnimInstance* AnimInstance = Mesh->GetAnimInstance())
 		{
-			const FBoneContainer& FullBoneContainer = AnimInstance->GetRequiredBones();
-			const int32 BoneIndex = FullBoneContainer.GetPoseBoneIndexForBoneName(WarpPointBoneName);
-			if (BoneIndex == 0)
+			int32 BoneIndex = INDEX_NONE;
+			FTransform WarpPointLocalOffset;
+			if (UMotionWarpingUtilities::ResolveBoneOrSocket(Mesh, WarpPointName, BoneIndex, WarpPointLocalOffset))
 			{
-				return FTransform::Identity;
-			}
-			else if (BoneIndex != INDEX_NONE)
-			{
-				TArray<FBoneIndexType> RequiredBoneIndexArray = { 0, (FBoneIndexType)BoneIndex };
-				FullBoneContainer.GetReferenceSkeleton().EnsureParentsExistAndSort(RequiredBoneIndexArray);
-
-				FBoneContainer LimitedBoneContainer(RequiredBoneIndexArray, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *FullBoneContainer.GetAsset());
-
-				FCSPose<FCompactPose> Pose;
-				UMotionWarpingUtilities::ExtractComponentSpacePose(Animation, LimitedBoneContainer, Time, false, Pose);
+				const FBoneContainer& BoneContainer = AnimInstance->GetRequiredBones();
 
 				// Inverse of mesh's relative rotation. Used to convert root and warp point in the animation from Y forward to X forward
-				const FTransform MeshCompRelativeRotInverse = FTransform(Character.GetBaseRotationOffset().Inverse());
-				const FCompactPoseBoneIndex WarpPointCompactIndex = LimitedBoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIndex));
-
-				const FTransform RootTransform = MeshCompRelativeRotInverse * Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(0));
-				const FTransform WarpPointTransform = MeshCompRelativeRotInverse * Pose.GetComponentSpaceTransform(WarpPointCompactIndex);
+				const FTransform MeshCompRelativeRotInverse = FTransform(BaseRotationOffset.Inverse());
+				const FTransform RootTransform = MeshCompRelativeRotInverse * UMotionWarpingUtilities::ExtractBoneTransformFromAnimation(Animation, BoneContainer, Time, 0);
+				const FTransform WarpPointTransform = MeshCompRelativeRotInverse * (WarpPointLocalOffset * UMotionWarpingUtilities::ExtractBoneTransformFromAnimation(Animation, BoneContainer, Time, BoneIndex));
 				return RootTransform.GetRelativeTransform(WarpPointTransform);
 			}
+
+			UE_LOGF(LogMotionWarping, Warning, "UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointBone: Invalid Bone or Socket. Mesh: %ls Animation: %ls WarpPointBoneName: %ls",
+				*GetNameSafe(Mesh), *GetNameSafe(Animation), *WarpPointName.ToString());
 		}
 	}
 
@@ -217,40 +255,15 @@ FTransform UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtT
 }
 
 
+FTransform UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtTime(const ACharacter& Character, const UAnimSequenceBase* Animation, float Time, const FName& WarpPointBoneName)
+{
+	return CalculateRootTransformRelativeToWarpPointBone(Character.GetMesh(), Character.GetBaseRotationOffset(), Animation, Time, WarpPointBoneName);
+}
+
+
 FTransform UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtTime(const UMotionWarpingBaseAdapter& WarpingAdapter, const UAnimSequenceBase* Animation, float Time, const FName& WarpPointBoneName)
 {
-	if (const USkeletalMeshComponent* Mesh = WarpingAdapter.GetMesh())
-	{
-		if (const UAnimInstance* AnimInstance = Mesh->GetAnimInstance())
-		{
-			const FBoneContainer& FullBoneContainer = AnimInstance->GetRequiredBones();
-			const int32 BoneIndex = FullBoneContainer.GetPoseBoneIndexForBoneName(WarpPointBoneName);
-			if (BoneIndex == 0)
-			{
-				return FTransform::Identity;
-			}
-			else if (BoneIndex != INDEX_NONE)
-			{
-				TArray<FBoneIndexType> RequiredBoneIndexArray = { 0, (FBoneIndexType)BoneIndex };
-				FullBoneContainer.GetReferenceSkeleton().EnsureParentsExistAndSort(RequiredBoneIndexArray);
-
-				FBoneContainer LimitedBoneContainer(RequiredBoneIndexArray, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *FullBoneContainer.GetAsset());
-
-				FCSPose<FCompactPose> Pose;
-				UMotionWarpingUtilities::ExtractComponentSpacePose(Animation, LimitedBoneContainer, Time, false, Pose);
-
-				// Inverse of mesh's relative rotation. Used to convert root and warp point in the animation from Y forward to X forward
-				const FTransform MeshCompRelativeRotInverse = FTransform(WarpingAdapter.GetBaseVisualRotationOffset().Inverse());
-				const FCompactPoseBoneIndex WarpPointCompactIndex = LimitedBoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIndex));
-
-				const FTransform RootTransform = MeshCompRelativeRotInverse * Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(0));
-				const FTransform WarpPointTransform = MeshCompRelativeRotInverse * Pose.GetComponentSpaceTransform(WarpPointCompactIndex);
-				return RootTransform.GetRelativeTransform(WarpPointTransform);
-			}
-		}
-	}
-
-	return FTransform::Identity;
+	return CalculateRootTransformRelativeToWarpPointBone(WarpingAdapter.GetMesh(), WarpingAdapter.GetBaseVisualRotationOffset(), Animation, Time, WarpPointBoneName);
 }
 
 
@@ -279,7 +292,9 @@ void UMotionWarpingUtilities::ExtractBoneTransformFromAnimationAtTime(const UAni
 	{
 		FMemMark Mark(FMemStack::Get());
 
-		const int32 MeshBoneIndex = AnimInstance->GetRequiredBones().GetPoseBoneIndexForBoneName(BoneName);
+		int32 MeshBoneIndex = INDEX_NONE;
+		FTransform LocalOffset;
+		ResolveBoneOrSocket(AnimInstance->GetSkelMeshComponent(), BoneName, MeshBoneIndex, LocalOffset);
 		const FCompactPoseBoneIndex PoseBoneIndex = AnimInstance->GetRequiredBones().MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIndex));
 
 		if (PoseBoneIndex != INDEX_NONE)
@@ -288,13 +303,13 @@ void UMotionWarpingUtilities::ExtractBoneTransformFromAnimationAtTime(const UAni
 			{
 				FCompactPose Pose;
 				ExtractLocalSpacePose(Animation, AnimInstance->GetRequiredBones(), Time, bExtractRootMotion, Pose);
-				OutTransform = Pose[PoseBoneIndex];
+				OutTransform = LocalOffset * Pose[PoseBoneIndex];
 			}
 			else
 			{
 				FCSPose<FCompactPose> Pose;
 				UMotionWarpingUtilities::ExtractComponentSpacePose(Animation, AnimInstance->GetRequiredBones(), Time, bExtractRootMotion, Pose);
-				OutTransform = Pose.GetComponentSpaceTransform(PoseBoneIndex);
+				OutTransform = LocalOffset * Pose.GetComponentSpaceTransform(PoseBoneIndex);
 			}
 		}
 	}

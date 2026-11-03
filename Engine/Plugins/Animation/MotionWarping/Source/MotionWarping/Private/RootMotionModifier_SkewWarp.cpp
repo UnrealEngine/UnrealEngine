@@ -343,25 +343,27 @@ FTransform URootMotionModifier_SkewWarp::GetDebugWarpPointTransform(USkeletalMes
 	{
 		if (const UAnimInstance* AnimInstance = MeshComp->GetAnimInstance())
 		{
-			const FBoneContainer& FullBoneContainer = AnimInstance->GetRequiredBones();
-			const int32 BoneIndex = FullBoneContainer.GetPoseBoneIndexForBoneName(WarpPointAnimBoneName);
+			int32 BoneIndex = INDEX_NONE;
+			FTransform WarpPointLocalOffset;
+			if (!UMotionWarpingUtilities::ResolveBoneOrSocket(MeshComp, WarpPointAnimBoneName, BoneIndex, WarpPointLocalOffset))
+			{
+				return FTransform::Identity;
+			}
+
 			if (BoneIndex == 0)
 			{
-				// Using the root bone as the warp point is equivalent to EWarpPointAnimProvider::None
-				WarpPointTransform = UE::Anim::ExtractRootMotionFromAnimationAsset(InAnimation, MirrorTable, 0.0, NotifyEndTime);
+				// Using the root bone as the warp point is equivalent to EWarpPointAnimProvider::None. A socket on the root keeps its offset.
+				WarpPointTransform = WarpPointLocalOffset * UE::Anim::ExtractRootMotionFromAnimationAsset(InAnimation, nullptr, 0.0, NotifyEndTime);
 			}
-			else if (BoneIndex != INDEX_NONE)
+			else
 			{
-				TArray<FBoneIndexType> RequiredBoneIndexArray = { 0, (FBoneIndexType)BoneIndex };
-				FullBoneContainer.GetReferenceSkeleton().EnsureParentsExistAndSort(RequiredBoneIndexArray);
+				WarpPointTransform = WarpPointLocalOffset * UMotionWarpingUtilities::ExtractBoneTransformFromAnimation(InAnimation, AnimInstance->GetRequiredBones(), NotifyEndTime, BoneIndex);
+			}
 
-				const FBoneContainer LimitedBoneContainer(RequiredBoneIndexArray, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *FullBoneContainer.GetAsset());
-
-				FCSPose<FCompactPose> Pose;
-				UMotionWarpingUtilities::ExtractComponentSpacePose(InAnimation, LimitedBoneContainer, NotifyEndTime, false, Pose);
-
-				const FCompactPoseBoneIndex WarpPointCompactIndex = LimitedBoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(BoneIndex));
-				WarpPointTransform = Pose.GetComponentSpaceTransform(WarpPointCompactIndex);
+			// Mirror the warp point the same way the preview mirrors the root motion
+			if (MirrorTable)
+			{
+				WarpPointTransform = UE::Anim::MirrorTransform(WarpPointTransform, *MirrorTable);
 			}
 		}
 	}
