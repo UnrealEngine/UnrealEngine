@@ -2,6 +2,7 @@
 
 #include "FIoStoreScriptRunner.h"
 #include "SIoStoreDependencyViewer.h"
+#include "ContainerGraph.h"
 #include "IoStoreLoader.h"
 #include "IoStoreZenQuery.h"
 #include "IoStoreConfigHelpers.h"
@@ -147,9 +148,23 @@ bool FIoStoreScriptRunner::Tick(float DeltaTime)
 		if (Script.Steps.IsValidIndex(CurrentStep))
 		{
 			const EIoStoreScriptAction FinishedAction = Script.Steps[CurrentStep].Action;
-			if (FinishedAction == EIoStoreScriptAction::ExportAssets || FinishedAction == EIoStoreScriptAction::ExportDeps)
+			if (FinishedAction == EIoStoreScriptAction::ExportAssets
+				|| FinishedAction == EIoStoreScriptAction::ExportDeps
+				|| FinishedAction == EIoStoreScriptAction::ExportContainerAssets)
 			{
 				ApplyLoadStatsToExitCode(Viewer, ExitCode);
+			}
+
+			// The wait above only says the worker stopped. Without this a failed export leaves the
+			// script reporting success.
+			if (FinishedAction == EIoStoreScriptAction::ExportContainerAssets)
+			{
+				const TOptional<bool> Succeeded = Viewer->ConsumeLastContainerExportResult();
+				if (Succeeded.IsSet() && !Succeeded.GetValue())
+				{
+					UE_LOGF(LogTemp, Error, "Script step %d: container assets export failed", CurrentStep + 1);
+					ExitCode = 1;
+				}
 			}
 		}
 
@@ -379,6 +394,47 @@ bool FIoStoreScriptRunner::ExecuteStep(const FIoStoreScriptStep& Step, FString& 
 			if (!Viewer->BeginExportAssetsToJson(OutputPath))
 			{
 				OutError = TEXT("Failed to start assets export");
+				return false;
+			}
+
+			bWaitingForOperation = true;
+			return true;
+		}
+
+		case EIoStoreScriptAction::ExportContainerAssets:
+		{
+			const FString OutputPath = Step.Params.FindRef(TEXT("output"));
+			const FString Container = Step.Params.FindRef(TEXT("container"));
+			if (OutputPath.IsEmpty() || Container.IsEmpty())
+			{
+				OutError = TEXT("ExportContainerAssets requires: container, output");
+				return false;
+			}
+
+			// Defaults to outgoing, not both: on a widely shared container the incoming side runs
+			// to over a million rows, so a script has to ask for it by name.
+			const FString DirectionStr = Step.Params.FindRef(TEXT("direction"));
+			EContainerJustificationDirection Direction = EContainerJustificationDirection::Outgoing;
+			if (DirectionStr.Equals(TEXT("incoming"), ESearchCase::IgnoreCase))
+			{
+				Direction = EContainerJustificationDirection::Incoming;
+			}
+			else if (DirectionStr.Equals(TEXT("both"), ESearchCase::IgnoreCase))
+			{
+				Direction = EContainerJustificationDirection::Both;
+			}
+			else if (!DirectionStr.IsEmpty()
+				&& !DirectionStr.Equals(TEXT("outgoing"), ESearchCase::IgnoreCase))
+			{
+				OutError = FString::Printf(
+					TEXT("ExportContainerAssets: unknown direction '%s' (outgoing, incoming, both)"),
+					*DirectionStr);
+				return false;
+			}
+
+			if (!Viewer->StartContainerAssetExport(Container, Direction, OutputPath))
+			{
+				OutError = TEXT("Failed to start container assets export");
 				return false;
 			}
 

@@ -1678,6 +1678,93 @@ bool FIoStoreLoader::ExportEdgeAssetsToJsonSync(const FString& OutputPath,
 	return true;
 }
 
+bool FIoStoreLoader::ExportContainerAssetsToJsonSync(const FString& OutputPath,
+	const FString& Container, EContainerJustificationDirection Direction) const
+{
+	const TSharedRef<const IAssetGraph> Graph = ActiveGraph();
+	if (Graph->GetAssetCount() == 0)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Warning, "No assets loaded for export");
+		return false;
+	}
+
+	const TArray<FContainerJustification> Rows =
+		CollectContainerJustifications(*Graph, Container, Direction);
+
+	const TCHAR* DirectionName =
+		Direction == EContainerJustificationDirection::Outgoing ? TEXT("outgoing") :
+		Direction == EContainerJustificationDirection::Incoming ? TEXT("incoming") : TEXT("both");
+
+	// Reported rather than written, for the same reason as the single-edge export: an empty file
+	// reads like "this container depends on nothing", when the real answer is usually a mistyped
+	// name -- or a direction that genuinely has no rows, which is worth saying separately.
+	if (Rows.Num() == 0)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error,
+			"No %ls cross-container references touching %ls -- check the container name (use the "
+			"names from -ExportContainerGraph, which drop the .utoc/.uondemandtoc extension), or "
+			"try the other direction.",
+			DirectionName, *Container);
+		return false;
+	}
+
+	int32 NumOutgoing = 0;
+	for (const FContainerJustification& Row : Rows)
+	{
+		NumOutgoing += Row.bOutgoing ? 1 : 0;
+	}
+
+	TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
+	RootObj->SetStringField(TEXT("container"), ContainerIdentity(Container));
+	// Recorded so a one-direction file is never mistaken for a complete one.
+	RootObj->SetStringField(TEXT("directions"), DirectionName);
+	RootObj->SetNumberField(TEXT("referenceCount"), Rows.Num());
+	RootObj->SetNumberField(TEXT("outgoingCount"), NumOutgoing);
+	RootObj->SetNumberField(TEXT("incomingCount"), Rows.Num() - NumOutgoing);
+
+	TArray<TSharedPtr<FJsonValue>> JsonRows;
+	JsonRows.Reserve(Rows.Num());
+	for (const FContainerJustification& Row : Rows)
+	{
+		TSharedPtr<FJsonObject> JsonRow = MakeShared<FJsonObject>();
+		JsonRow->SetStringField(TEXT("referencer"), Row.ReferencingAsset);
+		JsonRow->SetStringField(TEXT("referenced"), Row.ReferencedAsset);
+		JsonRow->SetStringField(TEXT("otherContainer"), Row.OtherContainer);
+		// Spelled out rather than a bool: the row is unreadable without knowing which end the
+		// subject container is on.
+		JsonRow->SetStringField(TEXT("direction"), Row.bOutgoing ? TEXT("outgoing") : TEXT("incoming"));
+		JsonRows.Add(MakeShared<FJsonValueObject>(JsonRow));
+	}
+	RootObj->SetArrayField(TEXT("references"), JsonRows);
+
+	AddContainerLoadStatsToJson(RootObj);
+
+	TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateFileWriter(*OutputPath));
+	if (!FileArchive)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to create file for writing: %ls", *OutputPath);
+		return false;
+	}
+
+	TSharedRef<TJsonWriter<UTF8CHAR>> Writer = TJsonWriterFactory<UTF8CHAR>::Create(FileArchive.Get());
+	FJsonSerializer::Serialize(RootObj.ToSharedRef(), Writer);
+	Writer->Close();
+	FileArchive->Close();
+
+	if (FileArchive->IsError())
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error,
+			"Failed to write container assets JSON (I/O error): %ls", *OutputPath);
+		return false;
+	}
+
+	UE_LOGF(LogIoStoreDependencyViewer, Display,
+		"Container %ls (%ls): %d reference(s) (%d out, %d in) -> %ls",
+		*ContainerIdentity(Container), DirectionName, Rows.Num(), NumOutgoing,
+		Rows.Num() - NumOutgoing, *OutputPath);
+	return true;
+}
+
 bool FIoStoreLoader::ExportContainerGraphToJsonSync(const FString& OutputPath) const
 {
 	const TSharedRef<const IAssetGraph> Graph = ActiveGraph();

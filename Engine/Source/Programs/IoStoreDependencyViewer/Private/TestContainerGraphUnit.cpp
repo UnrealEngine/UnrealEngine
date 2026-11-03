@@ -512,6 +512,182 @@ namespace ContainerGraphTest
 				AssignLayers(0, {{0, 1}}).Num() == 0, TEXT("expected empty"));
 		}
 	}
+
+	void RunContainerJustificationTests(FTestResult& Result)
+	{
+		UE_LOGF(LogContainerGraphTest, Display, "Container justifications");
+
+		auto CountWhere = [](const TArray<FContainerJustification>& Rows, bool bOutgoing)
+		{
+			int32 Count = 0;
+			for (const FContainerJustification& Row : Rows)
+			{
+				Count += Row.bOutgoing == bOutgoing ? 1 : 0;
+			}
+			return Count;
+		};
+
+		// pak1 is depended on by pak0 and depends on pak2, so it has a row in each direction.
+		{
+			FFakeGraph G;
+			TSharedPtr<FIoStoreAssetInfo> Outside = G.Add(TEXT("/A/outside"), 1, TEXT("pakchunk0-Windows.utoc"));
+			TSharedPtr<FIoStoreAssetInfo> Inside = G.Add(TEXT("/B/inside"), 2, TEXT("pakchunk1-Windows.utoc"));
+			TSharedPtr<FIoStoreAssetInfo> Downstream = G.Add(TEXT("/C/downstream"), 3, TEXT("pakchunk2-Windows.utoc"));
+			FFakeGraph::DependsOn(Outside, Inside);
+			FFakeGraph::DependsOn(Inside, Downstream);
+
+			const TArray<FContainerJustification> Rows =
+				CollectContainerJustifications(G, TEXT("pakchunk1-Windows.utoc"));
+
+			Result.Report(TEXT("Both directions are collected in one pass"),
+				Rows.Num() == 2, FString::Printf(TEXT("got %d"), Rows.Num()));
+			Result.Report(TEXT("One row each way"),
+				CountWhere(Rows, true) == 1 && CountWhere(Rows, false) == 1,
+				FString::Printf(TEXT("got %d out, %d in"),
+					CountWhere(Rows, true), CountWhere(Rows, false)));
+
+			const FContainerJustification* Out = Rows.FindByPredicate(
+				[](const FContainerJustification& Row) { return Row.bOutgoing; });
+			Result.Report(TEXT("The outgoing row names the depended-on container, pair in order"),
+				Out != nullptr && Out->OtherContainer == TEXT("pakchunk2-Windows")
+					&& Out->ReferencingAsset.Contains(TEXT("inside"))
+					&& Out->ReferencedAsset.Contains(TEXT("downstream")),
+				Out != nullptr ? Out->OtherContainer : TEXT("no outgoing row"));
+
+			const FContainerJustification* In = Rows.FindByPredicate(
+				[](const FContainerJustification& Row) { return !Row.bOutgoing; });
+			Result.Report(TEXT("The incoming row names the referencing container, not the subject"),
+				In != nullptr && In->OtherContainer == TEXT("pakchunk0-Windows")
+					&& In->ReferencingAsset.Contains(TEXT("outside"))
+					&& In->ReferencedAsset.Contains(TEXT("inside")),
+				In != nullptr ? In->OtherContainer : TEXT("no incoming row"));
+		}
+
+		// Choosing a direction is the size control, so it has to actually filter.
+		{
+			FFakeGraph G;
+			TSharedPtr<FIoStoreAssetInfo> Outside = G.Add(TEXT("/A/outside"), 1, TEXT("pakchunk0-Windows.utoc"));
+			TSharedPtr<FIoStoreAssetInfo> Inside = G.Add(TEXT("/B/inside"), 2, TEXT("pakchunk1-Windows.utoc"));
+			TSharedPtr<FIoStoreAssetInfo> Downstream = G.Add(TEXT("/C/downstream"), 3, TEXT("pakchunk2-Windows.utoc"));
+			FFakeGraph::DependsOn(Outside, Inside);
+			FFakeGraph::DependsOn(Inside, Downstream);
+
+			const TArray<FContainerJustification> Out = CollectContainerJustifications(
+				G, TEXT("pakchunk1-Windows.utoc"), EContainerJustificationDirection::Outgoing);
+			Result.Report(TEXT("Outgoing returns only outgoing rows"),
+				Out.Num() == 1 && Out[0].bOutgoing && Out[0].OtherContainer == TEXT("pakchunk2-Windows"),
+				FString::Printf(TEXT("got %d rows"), Out.Num()));
+
+			const TArray<FContainerJustification> In = CollectContainerJustifications(
+				G, TEXT("pakchunk1-Windows.utoc"), EContainerJustificationDirection::Incoming);
+			Result.Report(TEXT("Incoming returns only incoming rows"),
+				In.Num() == 1 && !In[0].bOutgoing && In[0].OtherContainer == TEXT("pakchunk0-Windows"),
+				FString::Printf(TEXT("got %d rows"), In.Num()));
+
+			Result.Report(TEXT("Both still returns the union"),
+				CollectContainerJustifications(G, TEXT("pakchunk1-Windows.utoc"),
+					EContainerJustificationDirection::Both).Num() == Out.Num() + In.Num(),
+				TEXT("expected out + in"));
+		}
+
+		// A direction with nothing in it is empty rather than falling back to the other one.
+		{
+			FFakeGraph G;
+			TSharedPtr<FIoStoreAssetInfo> A = G.Add(TEXT("/A/one"), 1, TEXT("pakchunk0-Windows.utoc"));
+			TSharedPtr<FIoStoreAssetInfo> B = G.Add(TEXT("/B/two"), 2, TEXT("pakchunk1-Windows.utoc"));
+			FFakeGraph::DependsOn(A, B);
+
+			Result.Report(TEXT("A leaf container has no outgoing rows"),
+				CollectContainerJustifications(G, TEXT("pakchunk1-Windows.utoc"),
+					EContainerJustificationDirection::Outgoing).Num() == 0,
+				TEXT("expected empty"));
+		}
+
+		// Soft references justify an edge too, so they have to appear.
+		{
+			FFakeGraph G;
+			TSharedPtr<FIoStoreAssetInfo> A = G.Add(TEXT("/A/one"), 1, TEXT("pakchunk0-Windows.utoc"));
+			TSharedPtr<FIoStoreAssetInfo> B = G.Add(TEXT("/B/two"), 2, TEXT("pakchunk1-Windows.utoc"));
+			FFakeGraph::DependsOn(A, B, /*bSoft=*/true);
+
+			const int32 Num = CollectContainerJustifications(G, TEXT("pakchunk1-Windows.utoc")).Num();
+			Result.Report(TEXT("A soft reference is justified like a hard one"),
+				Num == 1, FString::Printf(TEXT("got %d"), Num));
+		}
+
+		// The twin variants are one container, so the same reference must not be reported twice.
+		{
+			FFakeGraph Twin;
+			TSharedPtr<FIoStoreAssetInfo> A = Twin.Add(TEXT("/A/one"), 1, TEXT("pakchunk0-Windows.utoc"));
+			TSharedPtr<FIoStoreAssetInfo> ATwin = Twin.Add(TEXT("/A/one"), 1, TEXT("pakchunk0-Windows.uondemandtoc"));
+			TSharedPtr<FIoStoreAssetInfo> B = Twin.Add(TEXT("/B/two"), 2, TEXT("pakchunk1-Windows.utoc"));
+			FFakeGraph::DependsOn(A, B);
+			FFakeGraph::DependsOn(ATwin, B);
+
+			const int32 Num = CollectContainerJustifications(Twin, TEXT("pakchunk1-Windows.utoc")).Num();
+			Result.Report(TEXT("A reference listed by both twins is justified once"),
+				Num == 1, FString::Printf(TEXT("got %d"), Num));
+		}
+
+		// The counterpart to the twin case: two genuinely different paks are two referencers, and a
+		// dedupe keyed globally rather than per container would drop one of them.
+		{
+			FFakeGraph Shared;
+			TSharedPtr<FIoStoreAssetInfo> A = Shared.Add(TEXT("/A/one"), 1, TEXT("pakchunk0-Windows.utoc"));
+			TSharedPtr<FIoStoreAssetInfo> APatch = Shared.Add(TEXT("/A/one"), 1, TEXT("pakchunk9-Windows.utoc"));
+			TSharedPtr<FIoStoreAssetInfo> B = Shared.Add(TEXT("/B/two"), 2, TEXT("pakchunk1-Windows.utoc"));
+			FFakeGraph::DependsOn(A, B);
+			FFakeGraph::DependsOn(APatch, B);
+
+			const int32 Num = CollectContainerJustifications(Shared, TEXT("pakchunk1-Windows.utoc")).Num();
+			Result.Report(TEXT("The same package in two different paks justifies from both"),
+				Num == 2, FString::Printf(TEXT("got %d"), Num));
+		}
+
+		// Callers pass names that are already identities, so normalising twice must not keep
+		// eating dotted segments.
+		{
+			Result.Report(TEXT("Container identity is idempotent"),
+				ContainerIdentity(ContainerIdentity(TEXT("pakchunk0-Windows.utoc"))) == TEXT("pakchunk0-Windows")
+					&& ContainerIdentity(ContainerIdentity(TEXT("pakchunk0-Windows.o.utoc"))) == TEXT("pakchunk0-Windows")
+					&& ContainerIdentity(ContainerIdentity(TEXT("pakchunk0-Windows.uondemandtoc"))) == TEXT("pakchunk0-Windows"),
+				ContainerIdentity(ContainerIdentity(TEXT("pakchunk0-Windows.o.utoc"))));
+			Result.Report(TEXT("A dotted suffix that is not a container extension survives"),
+				ContainerIdentity(TEXT("pakchunk1-Windows.v1")) == TEXT("pakchunk1-Windows.v1"),
+				ContainerIdentity(TEXT("pakchunk1-Windows.v1")));
+		}
+
+		// A dependency-free twin sharing the container and chunk id must not claim the dedupe slot
+		// and hide the entry that carries the references.
+		{
+			FFakeGraph Twin;
+			TSharedPtr<FIoStoreAssetInfo> Bare = Twin.Add(TEXT("/A/one"), 1, TEXT("pakchunk0-Windows.utoc"));
+			TSharedPtr<FIoStoreAssetInfo> Real = Twin.Add(TEXT("/A/one"), 1, TEXT("pakchunk0-Windows.uondemandtoc"));
+			TSharedPtr<FIoStoreAssetInfo> Target = Twin.Add(TEXT("/B/two"), 2, TEXT("pakchunk1-Windows.utoc"));
+			// Bare deliberately has no dependencies and is added first.
+			FFakeGraph::DependsOn(Real, Target);
+
+			const int32 Num = CollectContainerJustifications(Twin, TEXT("pakchunk1-Windows.utoc")).Num();
+			Result.Report(TEXT("A dependency-free twin does not hide the entry carrying the references"),
+				Num == 1, FString::Printf(TEXT("got %d"), Num));
+		}
+
+		// Self-contained and absent containers report nothing rather than failing.
+		{
+			FFakeGraph G;
+			TSharedPtr<FIoStoreAssetInfo> A = G.Add(TEXT("/A/one"), 1, TEXT("pakchunk0-Windows.utoc"));
+			TSharedPtr<FIoStoreAssetInfo> B = G.Add(TEXT("/A/two"), 2, TEXT("pakchunk0-Windows.utoc"));
+			FFakeGraph::DependsOn(A, B);
+			FFakeGraph::DependsOnMissing(A, 99);
+
+			const int32 Inside = CollectContainerJustifications(G, TEXT("pakchunk0-Windows.utoc")).Num();
+			Result.Report(TEXT("A container whose references stay inside it yields no rows"),
+				Inside == 0, FString::Printf(TEXT("got %d"), Inside));
+			Result.Report(TEXT("An unknown container yields no rows"),
+				CollectContainerJustifications(G, TEXT("pakchunk404-Windows.utoc")).Num() == 0,
+				TEXT("expected empty"));
+		}
+	}
 }
 
 bool RunTestContainerGraphUnit()
@@ -528,6 +704,7 @@ bool RunTestContainerGraphUnit()
 	ContainerGraphTest::RunClusteringTests(Result);
 	ContainerGraphTest::RunClusterToleranceTests(Result);
 	ContainerGraphTest::RunLayeringTests(Result);
+	ContainerGraphTest::RunContainerJustificationTests(Result);
 
 	UE_LOGF(LogContainerGraphTest, Display, "========================================");
 	UE_LOGF(LogContainerGraphTest, Display, "Summary: %d passed, %d failed", Result.NumPassed, Result.NumFailed);

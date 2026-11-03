@@ -23,6 +23,7 @@ void SDependencyGraphPanel::Construct(const FArguments& InArgs)
 	LastClickTime = 0.0;
 	LastClickPosition = FVector2D::ZeroVector;
 	OnNodeActivatedDelegate = InArgs._OnNodeActivated;
+	OnExportContainerAssetsDelegate = InArgs._OnExportContainerAssets;
 
 	// Enable tooltips by setting a dynamic tooltip text attribute
 	// Use CreateSP instead of CreateRaw to track widget lifetime (prevents dangling pointer if tooltip evaluated after widget destroyed)
@@ -499,6 +500,7 @@ void SDependencyGraphPanel::RebuildGraphContainers()
 			{
 				Cluster = MakeShared<FGraphNode>();
 				Cluster->bIsContainer = true;
+				Cluster->bIsCycleCluster = true;
 				Cluster->ContainerName = ClusterLabel(CycleIndex);
 				Cluster->DisplayName = Cluster->ContainerName + TEXT(" - double-click to open");
 				Cluster->Size = FVector2D(NodeWidth, NodeHeight);
@@ -2469,6 +2471,38 @@ TSharedPtr<SWidget> SDependencyGraphPanel::OnGraphContextMenuOpening()
 			FUIAction(FExecuteAction::CreateSP(this, &SDependencyGraphPanel::CopyNodeAssetToClipboard))
 		);
 
+		// The two directions are separate entries rather than one command with a prompt: on a base
+		// chunk, incoming runs to over a million rows while outgoing is a couple of thousand, so
+		// the expensive one should never be the accidental click.
+		if (RightClickedNode->bIsContainer && OnExportContainerAssetsDelegate.IsBound())
+		{
+			MenuBuilder.AddSubMenu(
+				LOCTEXT("ExportContainerAssets", "Export Assets"),
+				LOCTEXT("ExportContainerAssetsTooltip",
+					"Export the assets that justify this container's dependencies"),
+				FNewMenuDelegate::CreateLambda([this](FMenuBuilder& SubMenu)
+				{
+					SubMenu.AddMenuEntry(
+						LOCTEXT("ExportOutgoing", "Outgoing (what this depends on)"),
+						LOCTEXT("ExportOutgoingTooltip",
+							"Every reference from this container out to another"),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateSP(this,
+							&SDependencyGraphPanel::RequestContainerAssetExport,
+							EContainerJustificationDirection::Outgoing)));
+
+					SubMenu.AddMenuEntry(
+						LOCTEXT("ExportIncoming", "Incoming (what depends on this)"),
+						LOCTEXT("ExportIncomingTooltip",
+							"Every reference into this container. On a widely shared container this "
+							"can run to over a million rows."),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateSP(this,
+							&SDependencyGraphPanel::RequestContainerAssetExport,
+							EContainerJustificationDirection::Incoming)));
+				}));
+		}
+
 		MenuBuilder.AddSeparator();
 	}
 
@@ -2491,6 +2525,16 @@ TSharedPtr<SWidget> SDependencyGraphPanel::OnGraphContextMenuOpening()
 	}
 
 	return MenuBuilder.MakeWidget();
+}
+
+void SDependencyGraphPanel::RequestContainerAssetExport(EContainerJustificationDirection Direction)
+{
+	// The menu is built from RightClickedNode, but the entry is executed later, so re-check rather
+	// than trusting it still points at a container the graph can resolve.
+	if (RightClickedNode.IsValid() && RightClickedNode->bIsContainer && !RightClickedNode->bIsCycleCluster)
+	{
+		OnExportContainerAssetsDelegate.ExecuteIfBound(RightClickedNode->ContainerName, Direction);
+	}
 }
 
 void SDependencyGraphPanel::CopyTreeToClipboardHelper(TSharedPtr<FGraphNode> Node, bool bOnlyHighlighted, bool bShowSelectedMarker)

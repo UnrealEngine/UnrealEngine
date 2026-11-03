@@ -3,6 +3,7 @@
 #include "IoStoreDependencyViewer.h"
 #include "SIoStoreDependencyViewer.h"
 #include "IoStoreLoader.h"
+#include "ContainerGraph.h"
 #include "RequiredProgramMainCPPInclude.h"
 #include "StandaloneRenderer.h"
 #include "Framework/Application/SlateApplication.h"
@@ -89,6 +90,37 @@ namespace
 		ArgC = KeptArgC;
 		return InlineKeys;
 	}
+
+	/**
+	 * Reads a -Key=value / Key=value switch, matching only at a token boundary.
+	 *
+	 * Not FParse::Value: it accepts its key after any non-alphanumeric character, so it also
+	 * matches the key inside another argument's value and would route an export on the strength of
+	 * a path. Quotes are trimmed because the caller compares the value against graph names.
+	 *
+	 * @return false when the switch is absent or carries no value.
+	 */
+	bool FindSwitchValue(const TCHAR* Key, FString& OutValue)
+	{
+		const TCHAR* Stream = FCommandLine::Get();
+		FString Token;
+		while (FParse::Token(Stream, Token, /*UseEscape=*/false))
+		{
+			if (!Token.StartsWith(TEXT("-")) && !Token.StartsWith(TEXT("/")))
+			{
+				continue;
+			}
+
+			const FString Flag = Token.RightChop(1);
+			if (Flag.StartsWith(Key, ESearchCase::IgnoreCase))
+			{
+				OutValue = Flag.RightChop(FCString::Strlen(Key));
+				OutValue.TrimQuotesInline();
+				return !OutValue.IsEmpty();
+			}
+		}
+		return false;
+	}
 }
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
@@ -119,6 +151,10 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	// Track exit code for test modes
 	int32 ExitCode = 0;
 	bool bRunGuiMode = true;
+
+	FString ContainerAssetsProbe;
+	const bool bHasContainerAssetsCommand =
+		FindSwitchValue(TEXT("ExportContainerAssets="), ContainerAssetsProbe);
 
 	// Show help if requested
 	if (FParse::Param(FCommandLine::Get(), TEXT("help")) || FParse::Param(FCommandLine::Get(), TEXT("h")) || FParse::Param(FCommandLine::Get(), TEXT("?")))
@@ -617,7 +653,10 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	else if (FParse::Param(FCommandLine::Get(), TEXT("ExportAssets")) ||
 			 FParse::Param(FCommandLine::Get(), TEXT("ExportDeps")) ||
 			 FParse::Param(FCommandLine::Get(), TEXT("ExportContainerGraph")) ||
-			 FParse::Param(FCommandLine::Get(), TEXT("ExportEdgeAssets")))
+			 FParse::Param(FCommandLine::Get(), TEXT("ExportEdgeAssets")) ||
+			 // Carries a value instead of being a bare switch, so Param never sees it. Leaving it out
+			 // of this gate makes the run open the GUI and look like a slow export that never writes.
+			 bHasContainerAssetsCommand)
 	{
 		bool bExportAssets = FParse::Param(FCommandLine::Get(), TEXT("ExportAssets"));
 		const bool bExportContainerGraph = FParse::Param(FCommandLine::Get(), TEXT("ExportContainerGraph"));
@@ -625,6 +664,33 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		FString EdgeFrom, EdgeTo;
 		FParse::Value(FCommandLine::Get(), TEXT("from="), EdgeFrom);
 		FParse::Value(FCommandLine::Get(), TEXT("to="), EdgeTo);
+
+		// Reuses what the gate matched at a token boundary; a second FParse::Value here could
+		// disagree with the gate and pick up the key from inside another argument's value.
+		const FString& AssetsForContainer = ContainerAssetsProbe;
+		const bool bExportContainerAssets = bHasContainerAssetsCommand;
+
+		// Picking one direction is how the caller opts in to that direction in full: a base chunk
+		// has a handful of outgoing references and over a million incoming ones.
+		EContainerJustificationDirection ContainerDirection = EContainerJustificationDirection::Both;
+		FString DirectionArg;
+		if (FindSwitchValue(TEXT("direction="), DirectionArg))
+		{
+			if (DirectionArg.Equals(TEXT("outgoing"), ESearchCase::IgnoreCase))
+			{
+				ContainerDirection = EContainerJustificationDirection::Outgoing;
+			}
+			else if (DirectionArg.Equals(TEXT("incoming"), ESearchCase::IgnoreCase))
+			{
+				ContainerDirection = EContainerJustificationDirection::Incoming;
+			}
+			else if (!DirectionArg.Equals(TEXT("both"), ESearchCase::IgnoreCase))
+			{
+				UE_LOGF(LogIoStoreDependencyViewer, Warning,
+					"Unknown -direction=%ls, expected outgoing, incoming or both. Using both.",
+					*DirectionArg);
+			}
+		}
 		FString IniPath, DirPath, OutputFile, RootPackage;
 		FString CloudNamespace, CloudBucket, CloudBuildId, CloudDownloadPath;
 		bool bPartial = FParse::Param(FCommandLine::Get(), TEXT("partial"));
@@ -759,6 +825,11 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 					{
 						bExported = Loader->ExportEdgeAssetsToJsonSync(OutputFile, EdgeFrom, EdgeTo);
 					}
+					else if (bExportContainerAssets)
+					{
+						bExported = Loader->ExportContainerAssetsToJsonSync(
+							OutputFile, AssetsForContainer, ContainerDirection);
+					}
 					else if (bExportContainerGraph)
 					{
 						bExported = Loader->ExportContainerGraphToJsonSync(OutputFile);
@@ -804,6 +875,46 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		}
 		bRunGuiMode = false;
 	}
+	// A -List/-Export flag none of the branches above claimed would otherwise reach the GUI branch
+	// and open a window that idles forever. Unattended that is indistinguishable from a slow
+	// headless run -- the process is alive, uses a little CPU and writes nothing -- so it is worth
+	// failing loudly here. Two ways in: a flag that carries a value where the gate only tests
+	// FParse::Param, and a flag that simply does not exist.
+	if (bRunGuiMode)
+	{
+		// FParse::Token, not a whitespace split: a quoted value such as -Path="D:/My Exports/x"
+		// splits into bare words, and one of them starting with Export would reject a valid run.
+		const TCHAR* Stream = FCommandLine::Get();
+		FString Token;
+		while (FParse::Token(Stream, Token, /*UseEscape=*/false))
+		{
+			const bool bLooksLikeFlag = Token.StartsWith(TEXT("-")) || Token.StartsWith(TEXT("/"));
+			if (!bLooksLikeFlag)
+			{
+				continue;
+			}
+
+			const FString Flag = Token.RightChop(1);
+			// Case-insensitive, matching how the switch parsing treats flags: -exportTypo must be
+			// rejected too, not waved through into GUI mode.
+			if (!Flag.StartsWith(TEXT("List"), ESearchCase::IgnoreCase)
+				&& !Flag.StartsWith(TEXT("Export"), ESearchCase::IgnoreCase))
+			{
+				continue;
+			}
+
+			UE_LOGF(LogIoStoreDependencyViewer, Error,
+				"Unrecognised command '%ls'. Valid: -ListBuckets, -ListBuilds, -ExportAssets, "
+				"-ExportDeps, -ExportContainerGraph, -ExportEdgeAssets, "
+				"-ExportContainerAssets=<container>. Run with no command for the GUI.",
+				*Token);
+			RequestEngineExit(TEXT("Unrecognised command"));
+			FEngineLoop::AppPreExit();
+			FEngineLoop::AppExit();
+			return 1;
+		}
+	}
+
 	// Run GUI mode if not in test mode
 	if (bRunGuiMode)
 	{

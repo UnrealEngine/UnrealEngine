@@ -6,6 +6,7 @@
 #include "IoStoreConfigHelpers.h"
 #include "IoStoreLoader.h"
 #include "ViewerPresentation.h"
+#include "PolledTaskSlot.h"
 #include "Tasks/Task.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
@@ -120,6 +121,14 @@ public:
 
 	/** Check if an async operation (loading or exporting) is in progress. */
 	bool IsOperationInProgress() const;
+
+	/**
+	 * Whether the last finished container export wrote its file.
+	 *
+	 * @return unset if none has finished since the last call; the script runner consumes it so a
+	 *         failed export cannot leave a later step's exit code at 0.
+	 */
+	TOptional<bool> ConsumeLastContainerExportResult();
 
 	/** Clears all data and UI state */
 	void ClearAllData();
@@ -332,14 +341,57 @@ private:
 	bool bSearchLaunchPending = false;
 	uint64 SearchRequestEpoch = 0;
 	TSharedPtr<std::atomic<bool>> SearchCancelFlag;
-	UE::Tasks::FTask SearchFilterTask;
-	FCriticalSection SearchPendingLock;
-	TSharedPtr<FSearchFilterResult> SearchPendingResult;
+	TPolledTaskSlot<FSearchFilterResult> SearchFilter;
 
 	EActiveTimerReturnType SearchDebounceTick(double Now, float DeltaTime);
 	void LaunchAsyncSearchFilter();
 	void DrainSearchPendingResult();
 	void ApplyFilteredResultDisplay();
+
+	/**
+	 * Container asset export, handed back through a polled slot for the same reason as the search
+	 * filter: this app does not pump the game thread's task queue.
+	 */
+	struct FContainerExportResult
+	{
+		FString Container;
+		FString OutputPath;
+		bool bSucceeded = false;
+	};
+
+	TPolledTaskSlot<FContainerExportResult> ContainerExport;
+
+	/** Result of the last finished container export, for the script runner's exit code. */
+	TOptional<bool> LastContainerExportSucceeded;
+
+	bool bContainerExportTimerRegistered = false;
+
+	/** Asks for a destination, then hands off to StartContainerAssetExport. */
+	void ExportContainerAssets(FString Container, EContainerJustificationDirection Direction);
+	void DrainContainerExportResult();
+
+public:
+	/**
+	 * Collects and writes off the game thread, with the destination already chosen.
+	 *
+	 * Separate from ExportContainerAssets so a script can drive the same path: the file dialog is
+	 * modal and would hang an unattended run.
+	 *
+	 * @return false if an export is already running, which is refused rather than queued.
+	 */
+	bool StartContainerAssetExport(const FString& Container,
+		EContainerJustificationDirection Direction, const FString& OutputPath);
+
+private:
+
+	/**
+	 * Drains the export slot.
+	 *
+	 * Its own timer rather than the search debounce tick: that one is only registered while a
+	 * search is pending and stands down when idle, so an export finishing in a quiet window would
+	 * never be picked up.
+	 */
+	EActiveTimerReturnType ContainerExportTick(double Now, float DeltaTime);
 
 	/**
 	 * Repaint the All Assets filter highlight from the current FilteredAssets.

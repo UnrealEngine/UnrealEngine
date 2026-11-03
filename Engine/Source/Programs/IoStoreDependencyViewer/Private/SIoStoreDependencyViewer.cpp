@@ -25,6 +25,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 #include "DesktopPlatformModule.h"
+#include "ContainerGraph.h"
 #include "IDesktopPlatform.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/CommandLine.h"
@@ -775,6 +776,11 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 					.Padding(0.0f)
 					[
 						SAssignNew(GraphPanel, SDependencyGraphPanel)
+						.OnExportContainerAssets_Lambda(
+							[this](FString Container, EContainerJustificationDirection Direction)
+						{
+							ExportContainerAssets(MoveTemp(Container), Direction);
+						})
 						.OnNodeActivated_Lambda([this](TSharedPtr<FIoStoreAssetInfo> Asset)
 						{
 							// Double-click in the graph navigates to that asset, matching
@@ -868,12 +874,19 @@ bool SIoStoreDependencyViewer::IsOperationInProgress() const
 	// loader's SharedDataLock; the export entry walks the same storage under lock.
 	// Including the panel here gates BeginExport*ToJson and the script runner's
 	// poll loop on the worker draining, so the two never overlap.
+	// The container export walks the same asset storage, and the script runner polls this to know
+	// when a step has finished -- without it a scripted export advances before the file exists.
 	return (Loader.IsValid() && Loader->IsOperationInProgress())
-		|| (SearchSummaryPanel.IsValid() && SearchSummaryPanel->IsBusy());
+		|| (SearchSummaryPanel.IsValid() && SearchSummaryPanel->IsBusy())
+		|| ContainerExport.IsBusy();
 }
 
 void SIoStoreDependencyViewer::WaitForBackgroundTask()
 {
+	// The container export walks the same FIoStoreAssetInfo storage, so it is joined here for the
+	// same reason as the panel below: closing mid-export would otherwise race engine shutdown.
+	ContainerExport.Wait();
+
 	// Drain the panel first so its worker stops touching FIoStoreAssetInfo before
 	// Loader->WaitForBackgroundTask() drops the loader's task handle (and ClearData
 	// callers go on to drop AllAssets).
@@ -2280,9 +2293,9 @@ EActiveTimerReturnType SIoStoreDependencyViewer::SearchDebounceTick(double Now, 
 	// Clear completed-but-undrained task handles too — a worker may have been
 	// cancelled mid-flight and exited without writing a result. Without this
 	// the handle stays valid+completed and blocks the next launch.
-	if (SearchFilterTask.IsValid() && SearchFilterTask.IsCompleted())
+	if (!SearchFilter.IsBusy())
 	{
-		SearchFilterTask = UE::Tasks::FTask();
+		SearchFilter.ResetTask();
 		SearchCancelFlag.Reset();
 	}
 
@@ -2290,7 +2303,7 @@ EActiveTimerReturnType SIoStoreDependencyViewer::SearchDebounceTick(double Now, 
 	// is the single arm/disarm flag: OnSearchTextChanged arms, the launch below
 	// disarms. Draining a result no longer re-arms — without this the tick
 	// would relaunch forever once the quiet window elapsed.
-	if (bSearchLaunchPending && Now >= SearchDebounceFireTime && !SearchFilterTask.IsValid())
+	if (bSearchLaunchPending && Now >= SearchDebounceFireTime && !SearchFilter.IsBusy())
 	{
 		LaunchAsyncSearchFilter();
 		bSearchLaunchPending = false;
@@ -2298,7 +2311,7 @@ EActiveTimerReturnType SIoStoreDependencyViewer::SearchDebounceTick(double Now, 
 
 	// Stay registered while there's work to do: a worker in flight or a launch
 	// still pending. Otherwise stand down until the next keystroke re-arms.
-	const bool bWorkerInFlight = SearchFilterTask.IsValid() && !SearchFilterTask.IsCompleted();
+	const bool bWorkerInFlight = SearchFilter.IsBusy();
 	if (bWorkerInFlight || bSearchLaunchPending)
 	{
 		return EActiveTimerReturnType::Continue;
@@ -2329,7 +2342,7 @@ void SIoStoreDependencyViewer::LaunchAsyncSearchFilter()
 	const bool bIncludeTags = bSearchIncludeTags;
 	TWeakPtr<SIoStoreDependencyViewer> WeakSelf = SharedThis(this);
 
-	SearchFilterTask = UE::Tasks::Launch(TEXT("AssetSearchFilter"),
+	SearchFilter.SetTask(UE::Tasks::Launch(TEXT("AssetSearchFilter"),
 		[Snapshot = MoveTemp(Snapshot), CancelFlag, Epoch, SearchText, bIncludeTags, WeakSelf]() mutable
 	{
 		if (CancelFlag->load(std::memory_order_relaxed))
@@ -2428,27 +2441,171 @@ void SIoStoreDependencyViewer::LaunchAsyncSearchFilter()
 			auto Result = MakeShared<FSearchFilterResult>();
 			Result->Filtered = MoveTemp(Filtered);
 			Result->Epoch = Epoch;
-			FScopeLock Lock(&Self->SearchPendingLock);
-			Self->SearchPendingResult = Result;
+			Self->SearchFilter.Publish(Result);
 		}
-	});
+	}));
+}
+
+void SIoStoreDependencyViewer::ExportContainerAssets(FString Container,
+	EContainerJustificationDirection Direction)
+{
+	if (!Loader.IsValid())
+	{
+		return;
+	}
+
+	// Checked before the dialog as well as inside the start, so a busy export says so immediately
+	// instead of after the user has picked a file.
+	if (ContainerExport.IsInFlight())
+	{
+		if (StatusText.IsValid())
+		{
+			StatusText->SetText(LOCTEXT("ExportBusy", "An asset export is already running."));
+		}
+		return;
+	}
+
+	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+	if (!DesktopPlatform)
+	{
+		return;
+	}
+
+	const bool bOutgoing = Direction == EContainerJustificationDirection::Outgoing;
+	const FString DefaultName = FString::Printf(TEXT("%s-%s-assets.json"),
+		*ContainerIdentity(Container), bOutgoing ? TEXT("outgoing") : TEXT("incoming"));
+
+	TArray<FString> SelectedFiles;
+	if (!DesktopPlatform->SaveFileDialog(
+			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+			TEXT("Export container assets"),
+			FPaths::ProjectDir(),
+			DefaultName,
+			TEXT("JSON files (*.json)|*.json|All files (*.*)|*.*"),
+			EFileDialogFlags::None,
+			SelectedFiles)
+		|| SelectedFiles.Num() == 0)
+	{
+		return;
+	}
+
+	StartContainerAssetExport(Container, Direction, SelectedFiles[0]);
+}
+
+bool SIoStoreDependencyViewer::StartContainerAssetExport(const FString& Container,
+	EContainerJustificationDirection Direction, const FString& OutputPath)
+{
+	if (!Loader.IsValid())
+	{
+		return false;
+	}
+
+	// One at a time, and that includes the loader's own exports: two writers can be pointed at the
+	// same output path. Collecting the incoming side of a widely shared container also walks the
+	// whole asset graph, so a second request is refused rather than queued behind it.
+	if (IsOperationInProgress())
+	{
+		if (StatusText.IsValid())
+		{
+			StatusText->SetText(LOCTEXT("ExportBusy", "An asset export is already running."));
+		}
+		return false;
+	}
+
+	const bool bOutgoing = Direction == EContainerJustificationDirection::Outgoing;
+	if (StatusText.IsValid())
+	{
+		StatusText->SetText(FText::Format(
+			LOCTEXT("ExportRunning", "Exporting {0} assets for {1}..."),
+			FText::FromString(bOutgoing ? TEXT("outgoing") : TEXT("incoming")),
+			FText::FromString(ContainerIdentity(Container))));
+	}
+
+	TWeakPtr<SIoStoreDependencyViewer> WeakSelf = SharedThis(this);
+	TSharedPtr<FIoStoreLoader> LoaderRef = Loader;
+
+	if (!bContainerExportTimerRegistered)
+	{
+		constexpr float ExportPollSeconds = 0.100f;
+		bContainerExportTimerRegistered = true;
+		RegisterActiveTimer(ExportPollSeconds,
+			FWidgetActiveTimerDelegate::CreateSP(this, &SIoStoreDependencyViewer::ContainerExportTick));
+	}
+
+	ContainerExport.SetTask(UE::Tasks::Launch(TEXT("ExportContainerAssets"),
+		[WeakSelf, LoaderRef, OutputPath, Container, Direction]()
+	{
+		const bool bSucceeded =
+			LoaderRef->ExportContainerAssetsToJsonSync(OutputPath, Container, Direction);
+
+		if (TSharedPtr<SIoStoreDependencyViewer> Self = WeakSelf.Pin())
+		{
+			TSharedPtr<FContainerExportResult> Result = MakeShared<FContainerExportResult>();
+			Result->Container = ContainerIdentity(Container);
+			Result->OutputPath = OutputPath;
+			Result->bSucceeded = bSucceeded;
+			Self->ContainerExport.Publish(MoveTemp(Result));
+		}
+	}));
+
+	return true;
+}
+
+TOptional<bool> SIoStoreDependencyViewer::ConsumeLastContainerExportResult()
+{
+	TOptional<bool> Result = LastContainerExportSucceeded;
+	LastContainerExportSucceeded.Reset();
+	return Result;
+}
+
+void SIoStoreDependencyViewer::DrainContainerExportResult()
+{
+	TSharedPtr<FContainerExportResult> Picked = ContainerExport.Drain();
+	if (!Picked.IsValid())
+	{
+		return;
+	}
+
+	// Not ResetTask here: the next export may already be running under the same slot, and clearing
+	// the handle would report it idle.
+	LastContainerExportSucceeded = Picked->bSucceeded;
+
+	if (StatusText.IsValid())
+	{
+		StatusText->SetText(Picked->bSucceeded
+			? FText::Format(LOCTEXT("ExportDone", "Exported {0} to {1}"),
+				FText::FromString(Picked->Container), FText::FromString(Picked->OutputPath))
+			// The loader logs why; the common cause is a direction with no references at all.
+			: FText::Format(LOCTEXT("ExportFailed", "Export of {0} failed -- see the log"),
+				FText::FromString(Picked->Container)));
+	}
+}
+
+EActiveTimerReturnType SIoStoreDependencyViewer::ContainerExportTick(double /*Now*/, float /*DeltaTime*/)
+{
+	DrainContainerExportResult();
+
+	// IsBusy, not IsInFlight: a worker that published between the drain above and this check has
+	// a result waiting, and stopping here would strand it with the status stuck mid-export.
+	if (ContainerExport.IsBusy())
+	{
+		return EActiveTimerReturnType::Continue;
+	}
+
+	bContainerExportTimerRegistered = false;
+	return EActiveTimerReturnType::Stop;
 }
 
 void SIoStoreDependencyViewer::DrainSearchPendingResult()
 {
-	TSharedPtr<FSearchFilterResult> Picked;
-	{
-		FScopeLock Lock(&SearchPendingLock);
-		Picked = MoveTemp(SearchPendingResult);
-		SearchPendingResult.Reset();
-	}
+	TSharedPtr<FSearchFilterResult> Picked = SearchFilter.Drain();
 	if (!Picked.IsValid())
 	{
 		return;
 	}
 
 	// Mark the task done — even if epoch is stale, the worker has exited.
-	SearchFilterTask = UE::Tasks::FTask();
+	SearchFilter.ResetTask();
 	SearchCancelFlag.Reset();
 
 	// Discard superseded results — newer keystrokes have already kicked.

@@ -18,6 +18,9 @@
 // Only ever named through TSharedPtr in this header; the definition is a .cpp concern.
 class FJsonObject;
 
+/** Defined in ContainerGraph.h; forward-declared so this header does not pull the graph in. */
+enum class EContainerJustificationDirection : uint8;
+
 class FIoContainerMetaReader;
 class FIoStoreReaderAdapter;
 
@@ -278,6 +281,16 @@ public:
 	 */
 	bool ExportEdgeAssetsToJsonSync(const FString& OutputPath,
 		const FString& FromContainer, const FString& ToContainer) const;
+
+	/**
+	 * The same answer for every edge touching one container at once, in both directions, with each
+	 * row marked as outgoing or incoming.
+	 *
+	 * Costs one pass over the asset graph rather than one per edge, but a busy container is the sum
+	 * of all its edges, so this is the call to make off the game thread.
+	 */
+	bool ExportContainerAssetsToJsonSync(const FString& OutputPath, const FString& Container,
+		EContainerJustificationDirection Direction) const;
 
 	/**
 	 * The shared body of both dependency exports: builds the JSON tree the two of them write.

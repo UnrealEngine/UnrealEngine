@@ -6,6 +6,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SCanvas.h"
 #include "ViewerPresentation.h"
+#include "ContainerGraph.h"
 
 // By reference only in the declarations below, so the definition stays out of every file
 // that includes this panel.
@@ -28,6 +29,14 @@ struct FGraphNode
 	// For container view
 	FString ContainerName;
 	bool bIsContainer = false;
+
+	/**
+	 * A collapsed dependency cycle standing in for its member paks.
+	 *
+	 * Also a container node, but ContainerName holds a generated label rather than a pak name, so
+	 * anything that resolves ContainerName against the graph has to skip these.
+	 */
+	bool bIsCycleCluster = false;
 
 	/**
 	 * Non-empty when this node stands for a collapsed dependency cycle, listing its members.
@@ -66,8 +75,17 @@ public:
 	 *  navigate to the underlying asset (same effect as picking it from the asset list). */
 	DECLARE_DELEGATE_OneParam(FOnNodeActivated, TSharedPtr<FIoStoreAssetInfo>);
 
+	/**
+	 * Raised when a container node asks to export the assets justifying its edges.
+	 *
+	 * The panel does not run the export: the loader owns export operations, and the collect is
+	 * far too heavy for the game thread.
+	 */
+	DECLARE_DELEGATE_TwoParams(FOnExportContainerAssets, FString, EContainerJustificationDirection);
+
 	SLATE_BEGIN_ARGS(SDependencyGraphPanel) {}
 		SLATE_EVENT(FOnNodeActivated, OnNodeActivated)
+		SLATE_EVENT(FOnExportContainerAssets, OnExportContainerAssets)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -393,6 +411,12 @@ private:
 
 	/** Callback invoked when a node is double-clicked (set via SLATE_EVENT). */
 	FOnNodeActivated OnNodeActivatedDelegate;
+
+	/** Callback invoked to export a container's justifying assets (set via SLATE_EVENT). */
+	FOnExportContainerAssets OnExportContainerAssetsDelegate;
+
+	/** Raises OnExportContainerAssetsDelegate for the right-clicked container node. */
+	void RequestContainerAssetExport(EContainerJustificationDirection Direction);
 
 	/** Selected and hovered nodes */
 	TSharedPtr<FGraphNode> SelectedNode;

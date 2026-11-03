@@ -72,6 +72,8 @@ bool FIoStoreScript::LoadFromFile(const FString& FilePath, FIoStoreScript& OutSc
 			Action = EIoStoreScriptAction::Wait;
 		else if (ActionStr == TEXT("ExportAssets"))
 			Action = EIoStoreScriptAction::ExportAssets;
+		else if (ActionStr == TEXT("ExportContainerAssets"))
+			Action = EIoStoreScriptAction::ExportContainerAssets;
 		else if (ActionStr == TEXT("ExportDeps"))
 			Action = EIoStoreScriptAction::ExportDeps;
 		else if (ActionStr == TEXT("SelectAsset"))

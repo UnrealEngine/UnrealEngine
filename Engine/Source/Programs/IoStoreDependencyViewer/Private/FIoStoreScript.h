@@ -16,6 +16,7 @@ enum class EIoStoreScriptAction
 	ListBuilds,          // Query cloud builds and write JSON
 	Wait,                // Wait/sleep for N seconds
 	ExportAssets,        // Write assets JSON
+	ExportContainerAssets, // Write the assets justifying one container's cross-container edges
 	ExportDeps,          // Write dependencies JSON
 	SelectAsset,         // Set asset search filter
 	ClearSelection,      // Deselect the current asset

@@ -98,6 +98,52 @@ TArray<TPair<FString, FString>> CollectEdgeJustifications(
 	const FString& FromContainer,
 	const FString& ToContainer);
 
+/**
+ * Which side of a container's references to collect.
+ *
+ * Asking for one direction is how the caller opts in to that direction in full: a base chunk has
+ * a handful of outgoing references and over a million incoming ones, so the choice is the size
+ * control. Neither direction is capped.
+ */
+enum class EContainerJustificationDirection : uint8
+{
+	/** References from the subject container out to others. */
+	Outgoing,
+	/** References from other containers into the subject. */
+	Incoming,
+	Both
+};
+
+/** One cross-container reference touching a container, and which way it points. */
+struct FContainerJustification
+{
+	FString ReferencingAsset;
+	FString ReferencedAsset;
+
+	/**
+	 * The container at the other end of the reference, identity-resolved: the .utoc /
+	 * .uondemandtoc / .o.utoc extension is dropped, so it matches the node names in the container
+	 * graph rather than the raw ContainerName on an asset.
+	 */
+	FString OtherContainer;
+
+	/** True when the subject container holds the referencing asset, false when it holds the referenced one. */
+	bool bOutgoing = false;
+};
+
+/**
+ * Every justifying pair for every edge touching one container, both directions.
+ *
+ * One walk of the asset graph: calling CollectEdgeJustifications per edge would walk it once per
+ * edge instead.
+ *
+ * @return rows in asset-graph order; empty when the container has no cross-container references.
+ */
+TArray<FContainerJustification> CollectContainerJustifications(
+	const IAssetGraph& Graph,
+	const FString& Container,
+	EContainerJustificationDirection Direction = EContainerJustificationDirection::Both);
+
 /** A group of containers coupled at or above the threshold: what a multi-circle layout draws as one ring. */
 struct FContainerCluster
 {

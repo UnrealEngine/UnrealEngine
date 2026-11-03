@@ -204,16 +204,25 @@ TArray<FContainerCluster> ClusterByCoupling(const FContainerGraph& Graph, int64 
 
 FString ContainerIdentity(const FString& ContainerName)
 {
-	// Drop the extension so a .utoc and its .uondemandtoc twin are one node. They share every
-	// chunk id, so left separate they would duplicate the pak and show an edge to themselves.
-	FString Identity(FPathViews::GetBaseFilenameWithPath(ContainerName));
+	// Drop the container extension so a .utoc and its .uondemandtoc twin are one node. They share
+	// every chunk id, so left separate they would duplicate the pak and show an edge to itself.
+	//
+	// Only these extensions, rather than whatever follows the last dot: callers pass names that
+	// are already identities (graph node names, and the container the GUI right-clicked), so this
+	// has to be idempotent. A generic strip keeps eating segments -- pakchunk1-Windows.v1 would
+	// become pakchunk1-Windows and then match nothing in the graph.
+	//
+	// .o.utoc before .utoc, or the optional variant leaves a trailing ".o" behind.
+	static const TCHAR* ContainerExtensions[] = { TEXT(".uondemandtoc"), TEXT(".o.utoc"), TEXT(".utoc") };
 
-	// GetBaseFilenameWithPath strips one extension, so the optional variant pakchunk0-X.o.utoc
-	// would come back as "pakchunk0-X.o" -- a third node for the same pak, under a name that
-	// reads like a truncation bug. FAssetCollection groups it with the twins for the same reason.
-	if (Identity.EndsWith(TEXT(".o"), ESearchCase::CaseSensitive))
+	FString Identity = ContainerName;
+	for (const TCHAR* Extension : ContainerExtensions)
 	{
-		Identity.LeftChopInline(2);
+		if (Identity.EndsWith(Extension, ESearchCase::IgnoreCase))
+		{
+			Identity.LeftChopInline(FCString::Strlen(Extension));
+			break;
+		}
 	}
 	return Identity;
 }
@@ -428,6 +437,93 @@ TArray<TPair<FString, FString>> CollectEdgeJustifications(
 	});
 
 	return Pairs;
+}
+
+TArray<FContainerJustification> CollectContainerJustifications(
+	const IAssetGraph& Graph,
+	const FString& Container,
+	EContainerJustificationDirection Direction)
+{
+	const FString Subject = ContainerIdentity(Container);
+	const bool bWantOutgoing = Direction != EContainerJustificationDirection::Incoming;
+	const bool bWantIncoming = Direction != EContainerJustificationDirection::Outgoing;
+
+	TArray<FContainerJustification> Rows;
+	// Keyed per container, not globally: BuildContainerGraph counts a package shipped in two
+	// genuinely different paks as an asset in each, so a global key would drop the patch chunk's rows.
+	TMap<FString, TSet<FIoChunkId>> SeenByContainer;
+	Graph.ForEachAsset([&](const TSharedPtr<FIoStoreAssetInfo>& Asset)
+	{
+		if (!Asset.IsValid())
+		{
+			return;
+		}
+
+		// Before the dedupe, not after: an asset with no dependencies can produce no row in either
+		// direction, and letting one claim the container/chunk slot would skip a twin that does
+		// carry the package's references.
+		if (Asset->HardDependencies.Num() == 0 && Asset->SoftDependencies.Num() == 0)
+		{
+			return;
+		}
+
+		const FString Owner = ContainerIdentity(Asset->ContainerName);
+		const bool bOwnedBySubject = Owner == Subject;
+
+		// Drop assets the chosen direction can produce no row for before paying for the dedupe
+		// bookkeeping -- for one direction that is most of the graph.
+		if (bOwnedBySubject ? !bWantOutgoing : !bWantIncoming)
+		{
+			return;
+		}
+
+		bool bAlreadySeen = false;
+		SeenByContainer.FindOrAdd(Owner).Add(Asset->ChunkId, &bAlreadySeen);
+		if (bAlreadySeen)
+		{
+			return;
+		}
+
+		auto Collect = [&](const TArray<FAssetDependency>& Deps)
+		{
+			for (const FAssetDependency& Dep : Deps)
+			{
+				const TSharedPtr<FIoStoreAssetInfo> DepAsset = Graph.FindAssetByPackageId(Dep.PackageId);
+				if (!DepAsset.IsValid())
+				{
+					continue;
+				}
+
+				const FString DepOwner = ContainerIdentity(DepAsset->ContainerName);
+				if (DepOwner == Owner)
+				{
+					continue;
+				}
+
+				if (bOwnedBySubject)
+				{
+					Rows.Add({
+						IoStoreViewer::GetDisplayFileName(Asset, &Graph),
+						IoStoreViewer::GetDisplayFileName(DepAsset, &Graph),
+						DepOwner,
+						true });
+				}
+				else if (DepOwner == Subject)
+				{
+					Rows.Add({
+						IoStoreViewer::GetDisplayFileName(Asset, &Graph),
+						IoStoreViewer::GetDisplayFileName(DepAsset, &Graph),
+						Owner,
+						false });
+				}
+			}
+		};
+
+		Collect(Asset->HardDependencies);
+		Collect(Asset->SoftDependencies);
+	});
+
+	return Rows;
 }
 
 TArray<int32> AssignLayers(int32 NumNodes, const TArray<TPair<int32, int32>>& Edges)
