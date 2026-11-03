@@ -1,0 +1,42 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "IAssetProvenanceModule.h"
+#include "Modules/ModuleManager.h"
+#include "Provenance/Interface/Asset/UnrealAssetProvenanceManager.h"
+#include "Sensitivity/SensitiveDataServiceRegistry.h"
+#include "Templates/UniquePtr.h"
+
+namespace UE::AssetProvenance
+{
+class FAssetProvenanceModule : public IAssetProvenanceModule
+{
+public:
+
+	//~ Begin IModuleInterface Interface
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
+	//~ End IModuleInterface Interface
+
+	//~ Begin IAssetProvenanceModule Interface
+	virtual void RegisterProvenanceStandard(FName InIdentifier, const TSharedRef<IProvenanceStandard>& InProvenanceStandard) override;
+	virtual void UnregisterProvenanceStandard(FName InIdentifier) override;
+	virtual TArray<FProvenanceStandardRef> GetStandards() const override { return RegisteredStandards; }
+	virtual TOptional<FProvenanceStandardRef> GetDefaultStandard() const override;
+	virtual IUnrealAssetProvenanceManager& GetProvenanceAccess() override { return *ProvenanceAccess; }
+	virtual Sensitivity::ISensitiveDataServiceRegistry& GetSensitiveDataServiceRegistry() override { return SensitiveDataServiceRegistry; }
+	//~ End IAssetProvenanceModule Interface
+
+private:
+
+	/** The standards registered to this module. */
+	TArray<FProvenanceStandardRef> RegisteredStandards;
+
+	Sensitivity::FSensitiveDataServiceRegistry SensitiveDataServiceRegistry;
+
+	/** Lives exactly as long as the module does, because it watches engine-wide delegates while it exists. */
+	TUniquePtr<FUnrealAssetProvenanceManager> ProvenanceAccess;
+};
+}
+
