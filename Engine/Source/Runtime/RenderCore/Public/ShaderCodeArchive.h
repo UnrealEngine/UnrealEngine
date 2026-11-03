@@ -974,6 +974,7 @@ public:
 	RENDERCORE_API virtual bool ResolveShaderMap(int32 ShaderMapIndex, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc) const override;
 	RENDERCORE_API virtual bool PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray& OutCompletionEvents) override;
 	RENDERCORE_API virtual bool PreloadShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc) override;
+	RENDERCORE_API virtual void RaiseShaderMapPreloadPriority(int32 ShaderMapIndex, int32 Priority) override;
 	RENDERCORE_API virtual void ReleasePreloadedShader(int32 ShaderIndex) override;
 
 	/** Returns true if all IoChunks associated with the specified shadermap have been resolved and are available for use without any further delay.

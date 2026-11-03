@@ -453,6 +453,7 @@ TTSMulticastDelegate<void(FCoreDelegates::FExtraBinaryConfigData&)>& FCoreDelega
 TDelegate<void(TArrayView<const FShaderHash>, FCoreDelegates::FIoChunkIdResolvedFunc)> FCoreDelegates::ResolvePackageShaderMaps;
 TDelegate<void(TArrayView<const FShaderHash>, FCoreDelegates::FAttachShaderReadRequestFunc)> FCoreDelegates::PreloadPackageShaderMaps;
 TDelegate<void(TArrayView<const FShaderHash>)> FCoreDelegates::ReleasePreloadedPackageShaderMaps;
+TDelegate<void(TArrayView<const FShaderHash>, int32)> FCoreDelegates::RaisePackageShaderMapsPreloadPriority;
 TMulticastDelegate<void(const FLogCategoryName&, ELogVerbosity::Type, ELogVerbosity::Type)> FCoreDelegates::OnLogVerbosityChanged;
 
 TMulticastDelegate<void(bool)> FCoreDelegates::ApplicationNetworkInitializationChanged;

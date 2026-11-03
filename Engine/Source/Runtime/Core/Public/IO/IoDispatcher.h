@@ -192,6 +192,7 @@ public:
 	CORE_API const FIoBuffer&				GetResultOrDie() const;
 	CORE_API void							Cancel();
 	CORE_API void							UpdatePriority(int32 NewPriority);
+	CORE_API int32							GetPriority() const;
 	CORE_API void							Release();
 
 private:

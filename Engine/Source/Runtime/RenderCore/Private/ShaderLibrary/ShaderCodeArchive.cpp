@@ -3350,6 +3350,31 @@ bool FIoStoreShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FCoreDele
 		&AttachShaderReadRequestFunc);
 }
 
+void FIoStoreShaderCodeArchive::RaiseShaderMapPreloadPriority(int32 ShaderMapIndex, int32 Priority)
+{
+	const FIoStoreShaderMapEntry& ShaderMapEntry = Header.ShaderMapEntries[ShaderMapIndex];
+
+	// Group reads are shared and keep the priority of the package that started them.
+	// The write lock stops concurrent raises from lowering a read again.
+	FWriteScopeLock Lock(PreloadedShaderGroupsLock);
+	for (uint32 Index = 0u; Index < ShaderMapEntry.NumShaders; ++Index)
+	{
+		const int32 ShaderIndex = Header.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + Index];
+		FShaderGroupPreloadEntry** EntryPtrPtr = PreloadedShaderGroups.Find(GetGroupIndexForShader(ShaderIndex));
+		if (EntryPtrPtr == nullptr)
+		{
+			continue;
+		}
+
+		FShaderGroupPreloadEntry& Entry = **EntryPtrPtr;
+		const bool bReadInFlight = Entry.PreloadEvent && !Entry.PreloadEvent->IsComplete();
+		if (bReadInFlight && Entry.ShaderGroupData->IoRequest.GetPriority() < Priority)
+		{
+			Entry.ShaderGroupData->IoRequest.UpdatePriority(Priority);
+		}
+	}
+}
+
 void FIoStoreShaderCodeArchive::ReleasePreloadEntry(int32 ShaderGroupIndex
 #if UE_SCA_DEBUG_PRELOADING
 	, const FString& CallsiteInfo

@@ -645,6 +645,8 @@ public:
 	using FAttachShaderReadRequestFunc = TFunctionRef<FShaderReadRequestResult(const class FIoChunkId&, FGraphEventRef)>;
 	static CORE_API TDelegate<void(TArrayView<const FShaderHash>, FAttachShaderReadRequestFunc)> PreloadPackageShaderMaps;
 	static CORE_API TDelegate<void(TArrayView<const FShaderHash>)> ReleasePreloadedPackageShaderMaps;
+	/** Raises in-flight shader map reads to at least the given priority. Never lowers. */
+	static CORE_API TDelegate<void(TArrayView<const FShaderHash>, int32)> RaisePackageShaderMapsPreloadPriority;
 	/** Called when the verbosity of a log category is changed */
 	static CORE_API TMulticastDelegate<void(const FLogCategoryName& CategoryName, ELogVerbosity::Type OldVerbosity, ELogVerbosity::Type NewVerbosity)> OnLogVerbosityChanged;
 

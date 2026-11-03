@@ -6,6 +6,7 @@
 
 #include "Serialization/AsyncLoading2.h"
 #include "Algo/AnyOf.h"
+#include "Algo/MaxElement.h"
 #include "Algo/Partition.h"
 #include "AutoRTFM.h"
 #include "IO/IoDispatcher.h"
@@ -503,6 +504,22 @@ static FAutoConsoleVariableRef CVarGRemoveUnreachableObjectsOnGT(
 	TEXT("s.RemoveUnreachableObjectsOnGT"),
 	GRemoveUnreachableObjectsOnGT,
 	TEXT("Remove unreachable objects from GlobalImportStore on the GT from the GC callback NotifyUnreachableObjects (slow)."),
+	ECVF_Default
+);
+
+static bool GBoostSharedShaderMapIoRequests = true;
+static FAutoConsoleVariableRef CVarGBoostSharedShaderMapIoRequests(
+	TEXT("s.BoostSharedShaderMapIoRequests"),
+	GBoostSharedShaderMapIoRequests,
+	TEXT("Raise in-flight shader group reads to the priority of the packages that need them."),
+	ECVF_Default
+);
+
+static bool GPrioritizeExternalReads = true;
+static FAutoConsoleVariableRef CVarPrioritizeExternalReads(
+	TEXT("s.PrioritizeExternalReads"),
+	GPrioritizeExternalReads,
+	TEXT("Release packages waiting for external reads as soon as their reads complete, waiting on the highest priority one first. 0 = strict FIFO order."),
 	ECVF_Default
 );
 
@@ -5023,6 +5040,15 @@ private:
 		TDefaultMapHashableKeyFuncs<FPackageId, FAsyncPackage2*, false>, FSharedMutexStripedMapLockingPolicy> AsyncPackageLookup;
 
 	TMpscQueue<FAsyncPackage2*> ExternalReadQueue;
+	/** Packages moved off ExternalReadQueue, in arrival order. */
+	TArray<FAsyncPackage2*> PendingExternalReadPackages;
+
+	bool HasPendingExternalReads() const;
+	/** Releases pending packages whose reads are done. Returns true if any were released. */
+	bool PollExternalReads(FAsyncLoadingThreadState2& ThreadState);
+	/** Blocks on the highest priority pending package (oldest in FIFO mode), then releases it. */
+	void WaitForExternalReads(FAsyncLoadingThreadState2& ThreadState);
+	void MoveQueuedExternalReadPackagesToPending();
 	TAsyncAtomic<int32> PendingIoRequestsCounter{ 0 };
 
 	/** List of all pending package requests */
@@ -6188,7 +6214,12 @@ void FAsyncLoadingThread2::UpdatePackagePriority(FAsyncLoadingThreadState2& Thre
 	TRACE_CPUPROFILER_EVENT_SCOPE(UpdatePackagePriority);
 	EAsyncPackageLoadingState2 LoadingState = Package->AsyncPackageLoadingState;
 
-	// TODO: Shader requests are not tracked so they won't be reprioritized correctly here
+	// Shader map preloads are held from load start until ExportsDone.
+	if (GBoostSharedShaderMapIoRequests && LoadingState >= EAsyncPackageLoadingState2::WaitingForIo && LoadingState < EAsyncPackageLoadingState2::ExportsDone
+		&& !Package->Data.ShaderMapHashes.IsEmpty())
+	{
+		FCoreDelegates::RaisePackageShaderMapsPreloadPriority.ExecuteIfBound(Package->Data.ShaderMapHashes, Package->Desc.Priority);
+	}
 	if (LoadingState <= EAsyncPackageLoadingState2::WaitingForIo)
 	{
 		Package->SerializationState.IoRequest.UpdatePriority(Package->Desc.Priority);
@@ -7935,10 +7966,8 @@ void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBat
 						TRACE_COUNTER_SET(AsyncLoadingPendingIoRequests, LocalPendingIoRequestsCounter);
 						FAsyncLoadingThread2& LocalAsyncLoadingThread = AsyncLoadingThread;
 						GetPackageNode(Package_ExportsSerialized).ReleaseBarrier(nullptr);
-						if (LocalPendingIoRequestsCounter == 0)
-						{
-							LocalAsyncLoadingThread.AltZenaphore.NotifyOne();
-						}
+						// Packages may wait on this read as an external read, so wake the loading thread.
+						LocalAsyncLoadingThread.AltZenaphore.NotifyOne();
 					})
 #if USE_MMAPPED_SHADERARCHIVE
 					, MoveTemp(MappedRegionStatus)
@@ -7946,6 +7975,11 @@ void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBat
 				);
 			};
 		FCoreDelegates::PreloadPackageShaderMaps.ExecuteIfBound(Data.ShaderMapHashes, ReadShaderMapFunc);
+		if (GBoostSharedShaderMapIoRequests)
+		{
+			// Reads may already be in flight for a lower priority package.
+			FCoreDelegates::RaisePackageShaderMapsPreloadPriority.ExecuteIfBound(Data.ShaderMapHashes, Desc.Priority);
+		}
 	}
 }
 
@@ -11110,15 +11144,14 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessAsyncLoadingFromGameThread
 				break;
 			}
 
-			if (!ExternalReadQueue.IsEmpty())
+			if (HasPendingExternalReads())
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(WaitingForExternalReads);
 
-				FAsyncPackage2* Package = nullptr;
-				ExternalReadQueue.Dequeue(Package);
-
-				EAsyncPackageState::Type Result = Package->ProcessExternalReads(ThreadState, FAsyncPackage2::ExternalReadAction_Wait);
-				check(Result == EAsyncPackageState::Complete);
+				if (!PollExternalReads(ThreadState))
+				{
+					WaitForExternalReads(ThreadState);
+				}
 
 				bDidSomething = true;
 				break;
@@ -11907,11 +11940,7 @@ uint32 FAsyncLoadingThread2::Run()
 					if (bShouldWaitForExternalReads)
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(WaitingForExternalReads);
-						FAsyncPackage2* Package = nullptr;
-						ExternalReadQueue.Dequeue(Package);
-						check(Package);
-						EAsyncPackageState::Type Result = Package->ProcessExternalReads(ThreadState, FAsyncPackage2::ExternalReadAction_Wait);
-						check(Result == EAsyncPackageState::Complete);
+						WaitForExternalReads(ThreadState);
 						bShouldWaitForExternalReads = false;
 						continue;
 					}
@@ -11975,18 +12004,12 @@ uint32 FAsyncLoadingThread2::Run()
 						}
 					}
 
+					if (HasPendingExternalReads())
 					{
-						FAsyncPackage2** Package = ExternalReadQueue.Peek();
-						if (Package != nullptr)
+						TRACE_CPUPROFILER_EVENT_SCOPE(PollExternalReads);
+						if (PollExternalReads(ThreadState))
 						{
-							TRACE_CPUPROFILER_EVENT_SCOPE(PollExternalReads);
-							check(*Package);
-							EAsyncPackageState::Type Result = (*Package)->ProcessExternalReads(ThreadState, FAsyncPackage2::ExternalReadAction_Poll);
-							if (Result == EAsyncPackageState::Complete)
-							{
-								ExternalReadQueue.Dequeue();
-								continue;
-							}
+							continue;
 						}
 					}
 
@@ -12003,7 +12026,7 @@ uint32 FAsyncLoadingThread2::Run()
 					continue;
 				}
 
-				if (!ExternalReadQueue.IsEmpty())
+				if (HasPendingExternalReads())
 				{
 					bShouldWaitForExternalReads = true;
 					continue;
@@ -12941,6 +12964,58 @@ EAsyncPackageState::Type FAsyncPackage2::ProcessExternalReads(FAsyncLoadingThrea
 	ExternalReadDependencies.Empty();
 	GetPackageNode(Package_ExportsSerialized).ReleaseBarrier(&ThreadState);
 	return EAsyncPackageState::Complete;
+}
+
+bool FAsyncLoadingThread2::HasPendingExternalReads() const
+{
+	return !ExternalReadQueue.IsEmpty() || !PendingExternalReadPackages.IsEmpty();
+}
+
+void FAsyncLoadingThread2::MoveQueuedExternalReadPackagesToPending()
+{
+	FAsyncPackage2* Package = nullptr;
+	while (ExternalReadQueue.Dequeue(Package))
+	{
+		PendingExternalReadPackages.Add(Package);
+	}
+}
+
+bool FAsyncLoadingThread2::PollExternalReads(FAsyncLoadingThreadState2& ThreadState)
+{
+	MoveQueuedExternalReadPackagesToPending();
+
+	if (!GPrioritizeExternalReads)
+	{
+		// Strict FIFO: poll only the oldest package.
+		if (PendingExternalReadPackages.IsEmpty()
+			|| PendingExternalReadPackages[0]->ProcessExternalReads(ThreadState, FAsyncPackage2::ExternalReadAction_Poll) != EAsyncPackageState::Complete)
+		{
+			return false;
+		}
+		PendingExternalReadPackages.RemoveAt(0, EAllowShrinking::No);
+		return true;
+	}
+
+	const int32 NumReleased = PendingExternalReadPackages.RemoveAll([&ThreadState](FAsyncPackage2* Package)
+		{
+			return Package->ProcessExternalReads(ThreadState, FAsyncPackage2::ExternalReadAction_Poll) == EAsyncPackageState::Complete;
+		});
+	return NumReleased > 0;
+}
+
+void FAsyncLoadingThread2::WaitForExternalReads(FAsyncLoadingThreadState2& ThreadState)
+{
+	MoveQueuedExternalReadPackagesToPending();
+	check(!PendingExternalReadPackages.IsEmpty());
+
+	FAsyncPackage2** WaitPackage = GPrioritizeExternalReads
+		? Algo::MaxElementBy(PendingExternalReadPackages, [](const FAsyncPackage2* Package) { return int32(Package->Desc.Priority); })
+		: PendingExternalReadPackages.GetData();
+
+	EAsyncPackageState::Type Result = (*WaitPackage)->ProcessExternalReads(ThreadState, FAsyncPackage2::ExternalReadAction_Wait);
+	check(Result == EAsyncPackageState::Complete);
+	const int32 WaitIndex = UE_PTRDIFF_TO_INT32(WaitPackage - PendingExternalReadPackages.GetData());
+	PendingExternalReadPackages.RemoveAt(WaitIndex, EAllowShrinking::No);
 }
 
 EAsyncPackageState::Type FAsyncPackage2::PostLoadInstances(FAsyncLoadingThreadState2& ThreadState)

@@ -38,6 +38,7 @@ public:
 	virtual bool PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents) { return false; }
 	virtual bool PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray& OutCompletionEvents) { return false; }
 	virtual bool PreloadShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc) { return false; }
+	virtual void RaiseShaderMapPreloadPriority(int32 ShaderMapIndex, int32 Priority) {}
 	virtual void ReleasePreloadedShader(int32 ShaderIndex) {}
 
 	/**

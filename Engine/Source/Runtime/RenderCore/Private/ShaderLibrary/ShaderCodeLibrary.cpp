@@ -1098,6 +1098,7 @@ public:
 		FCoreDelegates::ResolvePackageShaderMaps.BindRaw(this, &FShaderLibrariesCollection::ResolvePackageShaderMapsDelegate);
 		FCoreDelegates::PreloadPackageShaderMaps.BindRaw(this, &FShaderLibrariesCollection::PreloadPackageShaderMapsDelegate);
 		FCoreDelegates::ReleasePreloadedPackageShaderMaps.BindRaw(this, &FShaderLibrariesCollection::ReleasePreloadedPackageShaderMapsDelegate);
+		FCoreDelegates::RaisePackageShaderMapsPreloadPriority.BindRaw(this, &FShaderLibrariesCollection::RaisePackageShaderMapsPreloadPriorityDelegate);
 		OnEndFrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FShaderLibrariesCollection::ReleaseUnreferencedShaders);
 	}
 
@@ -1107,6 +1108,7 @@ public:
 		FCoreDelegates::ResolvePackageShaderMaps.Unbind();
 		FCoreDelegates::PreloadPackageShaderMaps.Unbind();
 		FCoreDelegates::ReleasePreloadedPackageShaderMaps.Unbind();
+		FCoreDelegates::RaisePackageShaderMapsPreloadPriority.Unbind();
 
 #if WITH_EDITOR
 		for (uint32 i = 0; i < EShaderPlatform::SP_NumPlatforms; i++)
@@ -2581,6 +2583,19 @@ public:
 					FScopeLock ScopeLock(&ActivePreloadsCS);
 					ActivePreloads.FindOrAdd(ShaderMapHash).Add(MoveTemp(Resource));
 				}
+			}
+		}
+	}
+
+	void RaisePackageShaderMapsPreloadPriorityDelegate(TArrayView<const FShaderHash> ShaderMapHashes, int32 Priority)
+	{
+		for (const FShaderHash& ShaderMapHash : ShaderMapHashes)
+		{
+			int32 ShaderMapIndex;
+			FShaderLibraryInstance::FUseGuard LibraryInstance = FindShaderLibraryForShaderMap(ShaderMapHash, ShaderMapIndex);
+			if (LibraryInstance)
+			{
+				LibraryInstance->Library->RaiseShaderMapPreloadPriority(ShaderMapIndex, Priority);
 			}
 		}
 	}

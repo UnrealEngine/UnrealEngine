@@ -1524,6 +1524,12 @@ FIoRequest::UpdatePriority(int32 NewPriority)
 	GIoDispatcher->Impl->Reprioritize(Impl);
 }
 
+int32
+FIoRequest::GetPriority() const
+{
+	return Impl ? int32(Impl->Priority) : 0;
+}
+
 void
 FIoRequest::Release()
 {
