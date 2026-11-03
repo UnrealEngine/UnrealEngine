@@ -167,15 +167,23 @@ public:
 
 	// Graph Instance Params --------------------------------------------------------------------------------------------
 	/**
-	 * Schedules generation and returns immediately. The editor must continue ticking for generation to progress.
+	 * Schedules generation and returns immediately. Returns an error if the source is already generating. Allow editor ticks for generation to progress.
 	 * Completion includes generation post-processing. Error reports invalid input, scheduling failure, cancellation or abandonment.
 	 * Value contains captured node messages, which can include errors even when Error is empty.
 	 *
-	 * @param PCGVolume - The PCG Volume whose graph instance to execute.
+	 * @param ExecutionSource - Object implementing PCGGraphExecutionSource, such as a PCG component or a source returned by GetExecutionSources.
 	 * @return Async result to retain until bIsComplete is true, when Error and Value are available.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, NonTransactableToolCall, AIAccessMode = "Execute"), Category = "PCG|GraphInstanceParams")
-	PCGEDITOR_API UPCGExecuteGraphInstanceAsyncResult* ExecuteGraphInstance(const APCGVolume* PCGVolume); // @todo_pcg: Running on a PCG Volume isn't ideal long term
+	PCGEDITOR_API UPCGExecuteGraphInstanceAsyncResult* ExecuteGraphInstance(UObject* ExecutionSource);
+
+	/**
+	 * Returns an async result for the source's current generation, without starting or restarting it. Returns an error if no generation is active.
+	 * Await the result in Python, or allow editor ticks until it completes, then inspect Error and Value as with ExecuteGraphInstance.
+	 * @param ExecutionSource - Object implementing PCGGraphExecutionSource, such as a PCG component.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, NonTransactableToolCall, AIAccessMode = "Read"), Category = "PCG|GraphInstanceParams")
+	PCGEDITOR_API UPCGExecuteGraphInstanceAsyncResult* WaitForGraphInstance(UObject* ExecutionSource);
 
 	/**
 	 * Gets the graph instance params of a specific actor, actor MUST have a graph instance
