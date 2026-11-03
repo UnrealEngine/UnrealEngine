@@ -18,6 +18,7 @@
 #include "Dataflow/DataflowSubGraph.h"
 #include "Dataflow/DataflowVariableNodes.h"
 #include "Dataflow/SDataflowGraphActionWidget.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "ScopedTransaction.h"
 #include "IStructureDetailsView.h"
@@ -697,69 +698,42 @@ void SDataflowGraphEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSelec
 
 FReply SDataflowGraphEditor::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (InKeyEvent.GetKey() == EKeys::LeftControl)
-	{
-		LeftControlKeyDown = true;
-	}
-	if (InKeyEvent.GetKey() == EKeys::RightControl)
-	{
-		RightControlKeyDown = true;
-	}
-	if (InKeyEvent.GetKey() == EKeys::LeftAlt)
-	{
-		LeftAltKeyDown = true;
-	}
-	if (InKeyEvent.GetKey() == EKeys::RightAlt)
-	{
-		RightAltKeyDown = true;
-	}
-	if (InKeyEvent.GetKey() == EKeys::V)
-	{
-		VKeyDown = true;
-	}
 	return SGraphEditor::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
 bool SDataflowGraphEditor::IsControlDown() const
 {
-	return LeftControlKeyDown || RightControlKeyDown;
+	return FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsControlDown();
 }
 
 bool SDataflowGraphEditor::IsAltDown() const
 {
-	return LeftAltKeyDown || RightAltKeyDown;
+	return FSlateApplication::IsInitialized() && FSlateApplication::Get().GetModifierKeys().IsAltDown();
 }
-
-
-
 
 FReply SDataflowGraphEditor::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (InKeyEvent.GetKey() == EKeys::LeftControl)
 	{
-		LeftControlKeyDown = false;
-	}
-	if (InKeyEvent.GetKey() == EKeys::RightControl)
-	{
-		RightControlKeyDown = false;
-	}
-	if (InKeyEvent.GetKey() == EKeys::LeftAlt)
-	{
-		LeftAltKeyDown = false;
-	}
-	if (InKeyEvent.GetKey() == EKeys::RightAlt)
-	{
-		RightAltKeyDown = false;
-	}
-	if (InKeyEvent.GetKey() == EKeys::V)
-	{
-		VKeyDown = false;
-	}
-	if (InKeyEvent.GetKey() == EKeys::LeftControl)
-	{
 		return FReply::Unhandled();
 	}
 	return SGraphEditor::OnKeyUp(MyGeometry, InKeyEvent);
+}
+
+void SDataflowGraphEditor::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	SGraphEditor::OnMouseEnter(MyGeometry, MouseEvent);
+
+	if (SGraphPanel* const GraphPanel = GetGraphPanel())
+	{
+		PendingFocus.SetPendingFocusIfNeeded(GraphPanel->AsWeak());
+	}
+}
+
+void SDataflowGraphEditor::OnMouseLeave(const FPointerEvent& MouseEvent)
+{
+	SGraphEditor::OnMouseLeave(MouseEvent);
+	PendingFocus.ResetPendingFocus();
 }
 
 

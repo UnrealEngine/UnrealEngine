@@ -1,0 +1,30 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+#include "DynamicMeshSelectionTriangleVisibility.ush"
+
+float4x4 LocalToClip;
+
+float FrontFaceSign;
+
+void TriangleVisibilityVS(
+	in float3 InPosition : ATTRIBUTE0,
+	in uint InVertexID : SV_VertexID,
+	out nointerpolation uint OutTriangleIndex : TEXCOORD0,
+	out float4 OutPosition : SV_POSITION)
+{
+	OutTriangleIndex = InVertexID / 3u;
+	OutPosition = mul(float4(InPosition, 1.0f), LocalToClip);
+}
+
+void TriangleVisibilityPS(
+	in nointerpolation uint InTriangleIndex : TEXCOORD0,
+	in float4 InPosition : SV_POSITION,
+	in bool bInIsFrontFace : SV_IsFrontFace,
+	out uint OutTriangleIndex : SV_Target0,
+	out float2 OutDepthGradient : SV_Target1)
+{
+	const bool bFrontFacing = FrontFaceSign >= 0.0f ? bInIsFrontFace : !bInIsFrontFace;
+	OutTriangleIndex = InTriangleIndex | (bFrontFacing ? 0u : BackFaceFlag);
+	OutDepthGradient = float2(ddx(InPosition.z), ddy(InPosition.z));
+}

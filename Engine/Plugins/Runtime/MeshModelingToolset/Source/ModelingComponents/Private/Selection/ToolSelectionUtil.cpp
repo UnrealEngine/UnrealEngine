@@ -48,23 +48,6 @@ bool ToolSelectionUtil::AccumulateSelectionElements(
 	const FDynamicMesh3& SourceMesh,
 	const FGroupTopology* GroupTopology,
 	const FTransform* ApplyTransform,
-	bool bMapFacesToEdges)
-{
-	return AccumulateSelectionElements(
-		Elements,
-		Selection,
-		SourceMesh,
-		GroupTopology,
-		ApplyTransform,
-		EEnumerateSelectionMapping::Default | (bMapFacesToEdges ? EEnumerateSelectionMapping::FacesToEdges : EEnumerateSelectionMapping::None));
-}
-
-bool ToolSelectionUtil::AccumulateSelectionElements(
-	FGeometrySelectionElements& Elements,
-	const FGeometrySelection& Selection,
-	const FDynamicMesh3& SourceMesh,
-	const FGroupTopology* GroupTopology,
-	const FTransform* ApplyTransform,
 	const EEnumerateSelectionMapping Flags)
 {
 	auto AddPoint = [&Elements](uint32 Vid, const FVector3d& Point) { Elements.Points.Add(Point); };

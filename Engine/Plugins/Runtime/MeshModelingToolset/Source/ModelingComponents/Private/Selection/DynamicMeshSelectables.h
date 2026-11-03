@@ -4,8 +4,10 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Map.h"
 #include "Delegates/Delegate.h"
+#include "RenderGraphFwd.h"
 #include "RenderGraphResources.h"
 #include "Selections/GeometrySelection.h"
 #include "Templates/Function.h"
@@ -15,105 +17,110 @@
 #include "Templates/UniquePtr.h"
 
 class FRDGBuilder;
+class FSceneView;
 struct FDynamicMeshChangeInfo;
 
 PREDECLARE_GEOMETRY(class FDynamicMesh3);
+PREDECLARE_GEOMETRY(class FGroupTopology);
 
 namespace UE::Geometry
 {
 
 class FDynamicMeshSelectables;
+struct FDynamicMeshSelectableOverlayInputs;
+struct FDynamicMeshSelectableVisibilityInputs;
+struct FDynamicMeshSelectionVisibilityBuffer;
 
-bool IsDeformationOnlyChange(const FDynamicMeshChangeInfo& ChangeInfo);
+using FDynamicMeshSelectableOverlayLayers = TArray<FRDGTextureRef, TInlineAllocator<2>>;
+
+bool IsDeformationOnlyChange(const FDynamicMeshChangeInfo& InChangeInfo);
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDynamicMeshSelectablesChanged,
 	const FDynamicMeshChangeInfo&, FDynamicMeshSelectables&);
 
 struct FDynamicMeshSelectableModeData
 {
-	EGeometryTopologyType SelectionTopologyType = EGeometryTopologyType::Triangle;
-	EGeometryElementType SelectionElementType = EGeometryElementType::Vertex;
+	struct FRenderData
+	{
+		explicit FRenderData(int32 InNumSelectables)
+			: NumSelectables(InNumSelectables)
+		{
+		}
 
-	int32 NumSelectables = 0;
-	int32 NumRenderables = 0;
-	uint32 NumMeshVertsPerRenderable = 0;
+		const int32 NumSelectables;
 
-	TArray<uint32> VertexIDPerRenderableVertex;
-	TArray<uint32> SelectablePerRenderable;
-	TArray<int32> SelectablePerMeshID;
-};
+		TRefCountPtr<FRDGPooledBuffer> TrianglePositions;
 
-class FDynamicMeshSelectableModeRenderData
-{
-public:
-	explicit FDynamicMeshSelectableModeRenderData(const FDynamicMeshSelectableModeData& ModeData)
-		: SelectionTopologyType(ModeData.SelectionTopologyType)
-		, SelectionElementType(ModeData.SelectionElementType)
-		, NumSelectables(ModeData.NumSelectables)
-		, NumRenderables(ModeData.NumRenderables)
-		, NumMeshVertsPerRenderable(ModeData.NumMeshVertsPerRenderable)
+		TFunction<void(
+			FRDGBuilder&, const FDynamicMeshSelectableVisibilityInputs&,
+			const FDynamicMeshSelectionVisibilityBuffer&, FRDGBufferRef)> AddSelectableVisibilityPassesFunc;
+		TFunction<FDynamicMeshSelectableOverlayLayers(
+			FRDGBuilder&, const FSceneView&, const FDynamicMeshSelectableOverlayInputs&)> AddOverlayPassesFunc;
+	};
+
+	using FRenderDataRef = TSharedRef<FRenderData, ESPMode::ThreadSafe>;
+	using FRenderDataPtr = TSharedPtr<FRenderData, ESPMode::ThreadSafe>;
+
+	explicit FDynamicMeshSelectableModeData(int32 InNumSelectables)
+		: NumSelectables(InNumSelectables)
+		, RenderData(MakeShared<FRenderData, ESPMode::ThreadSafe>(InNumSelectables))
 	{
 	}
 
-	const EGeometryTopologyType SelectionTopologyType;
-	const EGeometryElementType SelectionElementType;
 	const int32 NumSelectables;
-	const int32 NumRenderables;
-	const uint32 NumMeshVertsPerRenderable;
 
-	bool IsValid() const
-	{
-		return NumRenderables > 0 && PositionPerRenderableVertex.IsValid();
-	}
-
-	void UploadModeData_RenderThread(
-		FRDGBuilder& GraphBuilder, TConstArrayView<uint32> InVertexIDPerRenderableVertex,
-		TConstArrayView<uint32> InSelectablePerRenderable);
-
-	void DerivePositions_RenderThread(FRDGBuilder& GraphBuilder, FRDGBufferRef PositionPerVertexID);
-
-	FRDGBufferRef RegisterPositionPerRenderableVertex_RenderThread(FRDGBuilder& GraphBuilder) const;
-
-	FRDGBufferRef RegisterSelectablePerRenderable_RenderThread(FRDGBuilder& GraphBuilder) const;
-
-private:
-	TRefCountPtr<FRDGPooledBuffer> VertexIDPerRenderableVertex;
-	TRefCountPtr<FRDGPooledBuffer> SelectablePerRenderable;
-	TRefCountPtr<FRDGPooledBuffer> PositionPerRenderableVertex;
+	const FRenderDataRef RenderData;
 };
-
-using FDynamicMeshSelectableModeRenderDataRef = TSharedRef<FDynamicMeshSelectableModeRenderData, ESPMode::ThreadSafe>;
-using FDynamicMeshSelectableModeRenderDataPtr = TSharedPtr<FDynamicMeshSelectableModeRenderData, ESPMode::ThreadSafe>;
 
 struct FDynamicMeshSelectableBitMaskGPU
 {
-	FDynamicMeshSelectableBitMaskGPU(
-		EGeometryTopologyType InTopologyType, EGeometryElementType InElementType, int32 InNumSelectables)
-		: SelectionTopologyType(InTopologyType)
-		, SelectionElementType(InElementType)
-		, NumSelectables(InNumSelectables)
+	explicit FDynamicMeshSelectableBitMaskGPU(int32 InWordCount)
+		: WordCount(InWordCount)
 	{
 	}
-
-	const EGeometryTopologyType SelectionTopologyType;
-	const EGeometryElementType SelectionElementType;
-	const int32 NumSelectables;
 
 	int32 NumWords() const
 	{
-		return FMath::Max(1, FMath::DivideAndRoundUp(NumSelectables, 32));
+		return WordCount;
 	}
 
-	FRDGBufferRef AllocateForFill_RenderThread(FRDGBuilder& GraphBuilder);
+	FRDGBufferRef AllocateForFill_RenderThread(FRDGBuilder& InOutGraphBuilder);
 
-	FRDGBufferRef Register_RenderThread(FRDGBuilder& GraphBuilder) const;
+	FRDGBufferRef Register_RenderThread(FRDGBuilder& InOutGraphBuilder) const;
 
 private:
+	const int32 WordCount;
+
 	TRefCountPtr<FRDGPooledBuffer> Buffer;
 };
 
 using FDynamicMeshSelectableBitMaskGPURef = TSharedRef<FDynamicMeshSelectableBitMaskGPU, ESPMode::ThreadSafe>;
 using FDynamicMeshSelectableBitMaskGPUPtr = TSharedPtr<FDynamicMeshSelectableBitMaskGPU, ESPMode::ThreadSafe>;
+
+struct FDynamicMeshSelectableSoftWeightsGPU
+{
+	explicit FDynamicMeshSelectableSoftWeightsGPU(int32 InMaxVertexID)
+		: MaxVertexID(InMaxVertexID)
+	{
+	}
+
+	int32 GetMaxVertexID() const
+	{
+		return MaxVertexID;
+	}
+
+	FRDGBufferRef AllocateForFill_RenderThread(FRDGBuilder& InOutGraphBuilder);
+
+	FRDGBufferRef Register_RenderThread(FRDGBuilder& InOutGraphBuilder) const;
+
+private:
+	const int32 MaxVertexID;
+
+	TRefCountPtr<FRDGPooledBuffer> Buffer;
+};
+
+using FDynamicMeshSelectableSoftWeightsGPURef = TSharedRef<FDynamicMeshSelectableSoftWeightsGPU, ESPMode::ThreadSafe>;
+using FDynamicMeshSelectableSoftWeightsGPUPtr = TSharedPtr<FDynamicMeshSelectableSoftWeightsGPU, ESPMode::ThreadSafe>;
 
 class FDynamicMeshSelectables
 {
@@ -131,59 +138,123 @@ public:
 		{
 		}
 
-		explicit FSelectionMode(const FGeometrySelection& Selection)
-			: TopologyType(Selection.TopologyType)
-			, ElementType(Selection.ElementType)
+		explicit FSelectionMode(const FGeometrySelection& InSelection)
+			: TopologyType(InSelection.TopologyType)
+			, ElementType(InSelection.ElementType)
 		{
 		}
 
-		bool operator==(const FSelectionMode& Other) const
+		bool operator==(const FSelectionMode& InOther) const
 		{
-			return TopologyType == Other.TopologyType && ElementType == Other.ElementType;
+			return TopologyType == InOther.TopologyType && ElementType == InOther.ElementType;
 		}
 
-		bool operator!=(const FSelectionMode& Other) const
+		bool operator!=(const FSelectionMode& InOther) const
 		{
-			return (*this == Other) == false;
+			return (*this == InOther) == false;
 		}
 
-		friend uint32 GetTypeHash(const FSelectionMode& Mode)
+		friend uint32 GetTypeHash(const FSelectionMode& InMode)
 		{
-			return HashCombine(::GetTypeHash((uint8)Mode.TopologyType), ::GetTypeHash((uint8)Mode.ElementType));
+			return HashCombine(::GetTypeHash((uint8)InMode.TopologyType), ::GetTypeHash((uint8)InMode.ElementType));
 		}
 	};
 
 	static bool IsGPUSupported();
-	static bool IsModeSupported(const FSelectionMode& Mode);
+	static bool IsModeSupported(const FSelectionMode& InMode);
 
-	explicit FDynamicMeshSelectables(TUniqueFunction<const FDynamicMesh3*()> InGetMeshFunc);
+	FDynamicMeshSelectables(
+		TUniqueFunction<const FDynamicMesh3*()> InGetMeshFunc,
+		TUniqueFunction<const FGroupTopology*()> InGetGroupTopologyFunc);
 	FDynamicMeshSelectables(const FDynamicMeshSelectables&) = delete;
 	FDynamicMeshSelectables& operator=(const FDynamicMeshSelectables&) = delete;
 
-	void HandleMeshChanged(const FDynamicMeshChangeInfo& ChangeInfo);
+	void HandleMeshChanged(const FDynamicMeshChangeInfo& InChangeInfo);
 
 	FOnDynamicMeshSelectablesChanged& OnChanged()
 	{
 		return Changed;
 	}
 
-	void UploadPositions();
+	const FDynamicMeshSelectableModeData& GetOrBuildModeData(const FSelectionMode& InMode);
 
-	FDynamicMeshSelectableModeRenderDataRef GetModeRenderData(const FSelectionMode& Mode);
+	FDynamicMeshSelectableBitMaskGPURef MakeMask(const FGeometrySelection& InSelection);
 
-	FDynamicMeshSelectableBitMaskGPURef MakeMask(const FGeometrySelection& Selection);
+	FDynamicMeshSelectableSoftWeightsGPURef MakeSoftWeights(const FGeometrySelection& InSelection);
 
 private:
-	static FDynamicMeshSelectableModeData BuildTriangleVertexModeData(const FDynamicMesh3& Mesh);
-	static TArray<uint32> BuildMaskWords(
-		const FDynamicMeshSelectableModeData& ModeData, const FGeometrySelection& Selection, int32 NumWords);
+	struct FMeshData
+	{
+		class FRenderData
+		{
+		public:
+			void UploadTopology_RenderThread(FRDGBuilder& InOutGraphBuilder, TConstArrayView<uint32> InMeshVertexIDs);
+			void UploadPositions_RenderThread(FRDGBuilder& InOutGraphBuilder, TConstArrayView<float> InPositions);
 
-	const FDynamicMeshSelectableModeData& BuildModeData(const FSelectionMode& Mode);
+			FRDGBufferRef RegisterPositions_RenderThread(FRDGBuilder& InOutGraphBuilder) const;
+
+			TRefCountPtr<FRDGPooledBuffer> PositionPerVertexID;
+
+			TRefCountPtr<FRDGPooledBuffer> MeshIndexBuffer;
+			TRefCountPtr<FRDGPooledBuffer> VertexPositionsPerTriangleCorner;
+
+			TRefCountPtr<FRDGPooledBuffer> VertexIDPerSelectableVertex;
+			TRefCountPtr<FRDGPooledBuffer> VertexPositionsPerSelectableVertex;
+
+			TRefCountPtr<FRDGPooledBuffer> VertexIDPairPerSelectableEdge;
+			TRefCountPtr<FRDGPooledBuffer> VertexPositionsPerSelectableEdge;
+
+			TRefCountPtr<FRDGPooledBuffer> VertexIDPerSelectablePolygroupCorner;
+			TRefCountPtr<FRDGPooledBuffer> VertexPositionsPerSelectablePolygroupCorner;
+
+			TRefCountPtr<FRDGPooledBuffer> VertexIDPairPerPolygroupEdgeSegment;
+			TRefCountPtr<FRDGPooledBuffer> VertexPositionsPerPolygroupEdgeSegment;
+
+			TRefCountPtr<FRDGPooledBuffer> SelectableVertexPairPerSelectableEdge;
+			TRefCountPtr<FRDGPooledBuffer> SelectableFacePairPerSelectableEdge;
+
+			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupCornerPairPerPolygroupEdgeSegment;
+			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupEdgePerSegment;
+			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupFacePerTriangle;
+			TRefCountPtr<FRDGPooledBuffer> SelectablePolygroupFacePairPerPolygroupEdgeSegment;
+		};
+
+		using FRenderDataRef = TSharedRef<FRenderData, ESPMode::ThreadSafe>;
+		using FRenderDataPtr = TSharedPtr<FRenderData, ESPMode::ThreadSafe>;
+
+		TArray<int32> SelectableVertexPerMeshID;
+		TArray<int32> SelectableEdgePerMeshID;
+		TArray<int32> SelectableFacePerMeshID;
+
+		TMap<int32, int32> GroupIDToSelectable;
+
+		TMap<FSelectionMode, TUniquePtr<FDynamicMeshSelectableModeData>> ModeDatas;
+
+		FRenderDataPtr RenderData;
+
+		int32 ConvertGeoSelectionIDToSelectable(
+			const FSelectionMode& InMode, FGeoSelectionID InSelectionIdentifier, const FDynamicMesh3* InMesh) const;
+	};
+
+	TUniquePtr<FDynamicMeshSelectableModeData> BuildTriangleVertexModeData(const FDynamicMesh3& InMesh);
+	TUniquePtr<FDynamicMeshSelectableModeData> BuildTriangleEdgeModeData(const FDynamicMesh3& InMesh);
+	TUniquePtr<FDynamicMeshSelectableModeData> BuildTriangleFaceModeData(const FDynamicMesh3& InMesh);
+
+	TUniquePtr<FDynamicMeshSelectableModeData> BuildPolygroupVertexModeData(const FDynamicMesh3& InMesh, const FGroupTopology& InTopology);
+	TUniquePtr<FDynamicMeshSelectableModeData> BuildPolygroupEdgeModeData(const FDynamicMesh3& InMesh, const FGroupTopology& InTopology);
+	TUniquePtr<FDynamicMeshSelectableModeData> BuildPolygroupFaceModeData(const FDynamicMesh3& InMesh, const FGroupTopology& InTopology);
+
+	void UploadPositions();
+
+	FMeshData::FRenderDataRef GetOrBuildMeshRenderData();
+
 	TArray<float> BuildPositionPerVertexID() const;
 
 	TUniqueFunction<const FDynamicMesh3*()> GetMeshFunc;
-	TMap<FSelectionMode, TUniquePtr<FDynamicMeshSelectableModeData>> ModeDatas;
-	TMap<FSelectionMode, FDynamicMeshSelectableModeRenderDataRef> ModeRenderDatas;
+	TUniqueFunction<const FGroupTopology*()> GetGroupTopologyFunc;
+
+	FMeshData MeshData;
+
 	FOnDynamicMeshSelectablesChanged Changed;
 };
 

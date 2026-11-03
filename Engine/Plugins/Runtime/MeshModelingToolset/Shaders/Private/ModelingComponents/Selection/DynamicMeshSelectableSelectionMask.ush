@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+uint NumSelectableWords;
+StructuredBuffer<uint> SelectionMask;
+StructuredBuffer<uint> HoverMask;
+
+static const uint NoSelectableIndex = 0xFFFFFFFFu;
+
+bool IsBitSet(StructuredBuffer<uint> InMask, uint InIndex)
+{
+	if (InIndex == NoSelectableIndex)
+	{
+		return false;
+	}
+
+	const uint WordIndex = InIndex >> 5u;
+	if (WordIndex >= NumSelectableWords)
+	{
+		return false;
+	}
+
+	return (InMask[WordIndex] & (1u << (InIndex & 31u))) != 0u;
+}

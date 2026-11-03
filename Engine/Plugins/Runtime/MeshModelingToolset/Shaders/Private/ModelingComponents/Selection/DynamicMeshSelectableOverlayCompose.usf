@@ -6,28 +6,41 @@
 #define EYE_ADAPTATION_LOOSE_PARAMETERS 1
 #include "/Engine/Private/EyeAdaptationCommon.ush"
 
-Texture2D<float4> OverlayColorTexture;
+Texture2D<float4> OverlayLayers_0;
 
-void SelectableOverlayComposePS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+#if OVERLAY_LAYER_COUNT > 1
+Texture2D<float4> OverlayLayers_1;
+#endif
+
+float4 CompositeOver(float4 InTopPremultipliedColor, float4 InBottomPremultipliedColor)
 {
-	const float2 RenderViewportMin = float2(View.ViewRectMinAndSize.xy);
-	const float2 RenderViewportSize = float2(View.ViewRectMinAndSize.zw);
+	return InTopPremultipliedColor + InBottomPremultipliedColor * (1.0f - InTopPremultipliedColor.a);
+}
 
-	const float2 RenderPixelPos = SvPosition.xy - RenderViewportMin;
-	if (any(RenderPixelPos < 0.0f) || any(RenderPixelPos >= RenderViewportSize))
+void SelectableOverlayComposePS(float4 InSvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+{
+	const float2 ViewRectMin = float2(View.ViewRectMinAndSize.xy);
+	const float2 ViewSize = float2(View.ViewRectMinAndSize.zw);
+
+	const float2 ViewPixelPosition = InSvPosition.xy - ViewRectMin;
+	if (any(ViewPixelPosition < 0.0f) || any(ViewPixelPosition >= ViewSize))
 	{
 		discard;
 	}
 
-	float4 Overlay = OverlayColorTexture.Load(int3((int2)RenderPixelPos, 0));
-	if (Overlay.a <= 0.0f)
+	const int3 LoadPosition = int3((int2)ViewPixelPosition, 0);
+
+	float4 OverlayColor = OverlayLayers_0.Load(LoadPosition);
+#if OVERLAY_LAYER_COUNT > 1
+	OverlayColor = CompositeOver(OverlayLayers_1.Load(LoadPosition), OverlayColor);
+#endif
+
+	if (OverlayColor.a <= 0.0f)
 	{
 		discard;
 	}
 
-	Overlay.rgb /= max(Overlay.a, 0.0001f);
-	Overlay.rgb *= View.PreExposure * EyeAdaptationInverseLookup(1.0f);
-	Overlay.rgb *= Overlay.a;
+	OverlayColor.rgb *= View.PreExposure * EyeAdaptationInverseLookup(1.0f);
 
-	OutColor = Overlay;
+	OutColor = OverlayColor;
 }

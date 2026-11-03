@@ -6,7 +6,6 @@
 #include "RenderGraphFwd.h"
 #include "SceneViewExtension.h"
 #include "Selection/DynamicMeshSelectables.h"
-#include "Selection/DynamicMeshSelectionPixelSpace.h"
 #include "Selection/GeometrySelectionVisualizer.h"
 
 namespace UE::Geometry
@@ -15,22 +14,22 @@ namespace UE::Geometry
 class FDynamicMeshSelectionSceneViewExtension : public FWorldSceneViewExtension
 {
 public:
-	FDynamicMeshSelectionSceneViewExtension(const FAutoRegister& AutoRegister, UWorld* InWorld);
+	FDynamicMeshSelectionSceneViewExtension(const FAutoRegister& InAutoRegister, UWorld* InWorld);
 
-	void SetVisible(bool bVisible);
-	void SetStyle(const FGeometrySelectionVisualizerStyle& Style);
-	void SetLocalToWorld(const FTransform& LocalToWorld);
-	void SetSelectable(FDynamicMeshSelectableModeRenderDataPtr ModeRenderData);
-	void SetSelection(FDynamicMeshSelectableBitMaskGPUPtr Mask);
-	void SetHover(FDynamicMeshSelectableBitMaskGPUPtr Mask);
+	void SetVisible(bool bInVisible);
+	void SetStyle(const FGeometrySelectionVisualizerStyle& InStyle);
+	void SetLocalToWorld(const FTransform& InLocalToWorld);
+	void SetSelectable(FDynamicMeshSelectableModeData::FRenderDataPtr InModeRenderData);
+	void SetSelection(FDynamicMeshSelectableBitMaskGPUPtr InMask, FDynamicMeshSelectableSoftWeightsGPUPtr InSoftWeights);
+	void SetHover(FDynamicMeshSelectableBitMaskGPUPtr InMask);
 
-	virtual void PostCreateSceneRenderer(const FSceneViewFamily& InViewFamily, ISceneRenderer* Renderer) override;
+	virtual void PostCreateSceneRenderer(const FSceneViewFamily& InViewFamily, ISceneRenderer* InRenderer) override;
 
 	virtual void PrePostProcessPass_RenderThread(
-		FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessingInputs& Inputs) override;
+		FRDGBuilder& InOutGraphBuilder, const FSceneView& InView, const FPostProcessingInputs& InPostProcessInputs) override;
 
 	virtual void PrePostProcessPassMobile_RenderThread(
-		FRDGBuilder& GraphBuilder, const FSceneView& View, const FMobilePostProcessingInputs& Inputs) override;
+		FRDGBuilder& InOutGraphBuilder, const FSceneView& InView, const FMobilePostProcessingInputs& InPostProcessInputs) override;
 
 private:
 	struct FDisplayState
@@ -38,24 +37,28 @@ private:
 		bool bVisible = false;
 		FGeometrySelectionVisualizerStyle Style;
 		FTransform LocalToWorld = FTransform::Identity;
-		FDynamicMeshSelectableModeRenderDataPtr ModeRenderData;
+
+		FDynamicMeshSelectableModeData::FRenderDataPtr ModeRenderData;
 		FDynamicMeshSelectableBitMaskGPUPtr SelectionMask;
 		FDynamicMeshSelectableBitMaskGPUPtr HoverMask;
+		FDynamicMeshSelectableSoftWeightsGPUPtr SoftWeights;
 
-		bool CanDraw() const
+		bool CanRenderOverlay_RenderThread() const
 		{
-			return bVisible && ModeRenderData.IsValid() && ModeRenderData->IsValid()
-				&& SelectionMask.IsValid() && HoverMask.IsValid();
+			return bVisible && ModeRenderData.IsValid() && ModeRenderData->AddOverlayPassesFunc
+				&& ModeRenderData->TrianglePositions.IsValid();
 		}
 	};
 
-	void Draw_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, FRDGTextureRef SceneColor);
-	void DrawRenderables_RenderThread(
-		FRDGBuilder& GraphBuilder, const FSceneView& View, const FDynamicMeshSelectionPixelSpace& PixelSpace,
-		FRDGTextureRef OverlayColor);
+	void RenderOverlay_RenderThread(
+		FRDGBuilder& InOutGraphBuilder,
+		const FSceneView& InView,
+		FRDGTextureRef InOutSceneColor,
+		FRDGTextureRef InSceneDepth);
 
 	FDisplayState DisplayState;
 	bool bDisplayDirty = false;
+
 	FDisplayState DisplayState_RenderThread;
 };
 

@@ -12,6 +12,7 @@
 #include "Dataflow/DataflowContent.h"
 #include "Dataflow/DataflowEditorCollectionComponent.h"
 #include "Dataflow/DataflowEditorMode.h"
+#include "Dataflow/DataflowEditorOptions.h"
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
 #include "DataflowEditorTools/DataflowEditorWeightMapPaintBrushOps.h"
@@ -484,15 +485,16 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 
 void UDataflowEditorVertexAttributePaintTool::SetFocusInViewport() const
 {
+	const UDataflowEditorOptions* const Options = GetDefault<UDataflowEditorOptions>();
+	if (Options && Options->bPendingFocusOnHover)
+	{
+		return;
+	}
+
 	if (ensure(Mode))
 	{
 		Mode->SetInputFocusOnConstructionViewport();
 	}
-
-	//if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetToolManager()->GetContextObjectStore()->FindContext<UPersonaEditorModeManagerContext>())
-	//{
-	//	PersonaModeManagerContext->SetFocusInViewport();
-	//}
 }
 
 void UDataflowEditorVertexAttributePaintTool::SetDataflowEditorContextObject(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject)

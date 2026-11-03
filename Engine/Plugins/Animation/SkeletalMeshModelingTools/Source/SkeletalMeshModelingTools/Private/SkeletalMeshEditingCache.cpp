@@ -100,7 +100,13 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 		PreviewMesh->ReplaceMesh(MoveTemp(PreviewMeshObject));
 	});
 
-	SkeletalMeshToolsHelper::SetupPreviewTangentMode(Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent()));
+	UDynamicMeshComponent* PreviewMeshComponent = Cast<UDynamicMeshComponent>(PreviewMesh->GetRootComponent());
+	SkeletalMeshToolsHelper::SetupPreviewTangentMode(PreviewMeshComponent);
+
+	if (PreviewMeshComponent && SkeletalMesh)
+	{
+		USkeletalMeshBackedDynamicMeshComponent::ApplySkinnedVertexColorParity(*PreviewMeshComponent, *SkeletalMesh);
+	}
 
 	PreviewMesh->SetMaterials(Materials);
 

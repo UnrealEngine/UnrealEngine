@@ -916,8 +916,6 @@ public:
 
 	// toggle the display of weights on the preview mesh (if false, uses the normal skeletal mesh material)
 	UE_API void SetDisplayVertexColors(bool bShowVertexColors=true);
-	// set focus back to viewport so that hotkeys are immediately detected while hovering
-	UE_API void SetFocusInViewport() const;
 
 	// get the target manager (cached from Setup)
 	UToolTargetManager* GetTargetManager() const { return TargetManager.Get(); };
@@ -1004,7 +1002,8 @@ public:
 	UE_API virtual bool IsInputSelectionValidOnOutput() override;
 
 	// IHotkeyHintProvider
-	UE_API virtual void GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const override;
+	UE_API virtual FName GetHotkeyCommandContextName() const override;
+	UE_API virtual void CustomizeHotkeyHints(TArray<FHotkeyHint>& InOutHints) const override;
 protected:
 	// UInteractiveTool overrides
 	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;

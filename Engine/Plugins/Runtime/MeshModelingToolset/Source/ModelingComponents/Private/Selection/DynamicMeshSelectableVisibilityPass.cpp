@@ -1,0 +1,60 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Selection/DynamicMeshSelectableVisibilityPass.h"
+
+#include "GlobalShader.h"
+#include "MeshModelingToolsetShaders/Selection/DynamicMeshSelectableShaders.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RenderingThread.h"
+
+namespace UE::Geometry
+{
+
+void AddDynamicMeshSelectableVertexVisibilityPass(
+	FRDGBuilder& InOutGraphBuilder,
+	const FDynamicMeshSelectableVisibilityInputs& InVisibilityInputs,
+	const FDynamicMeshSelectionVisibilityBuffer& InVisibilityBuffer,
+	FRDGBufferRef InVertexPositionPerPoint,
+	FRDGBufferRef OutVisibleSelectableMask)
+{
+	check(IsInRenderingThread());
+
+	check(InVisibilityBuffer.IsValid());
+	check(InVertexPositionPerPoint != nullptr);
+
+	const FIntRect& RegionRect = InVisibilityInputs.RegionRect;
+
+	const uint32 NumPoints = (uint32)(InVertexPositionPerPoint->GetSize() / sizeof(FVector3f));
+	if (RegionRect.Width() <= 0 || RegionRect.Height() <= 0 || InVisibilityInputs.NumSelectables == 0 || NumPoints == 0)
+	{
+		return;
+	}
+
+	FDynamicMeshSelectableVertexVisibilityCS::FParameters* Parameters =
+		InOutGraphBuilder.AllocParameters<FDynamicMeshSelectableVertexVisibilityCS::FParameters>();
+	Parameters->Occlusion = GetDynamicMeshSelectableOcclusionParameters(InOutGraphBuilder, InVisibilityBuffer);
+
+	Parameters->NumPoints = NumPoints;
+	Parameters->NumSelectables = (uint32)InVisibilityInputs.NumSelectables;
+
+	Parameters->RegionMin = RegionRect.Min;
+	Parameters->RegionSize = RegionRect.Size();
+
+	Parameters->VertexPositionPerPoint = InOutGraphBuilder.CreateSRV(InVertexPositionPerPoint, PF_R32_FLOAT);
+
+	Parameters->VisibilityTriangleIndex = InVisibilityBuffer.TriangleIndex;
+
+	Parameters->OutVisibleSelectableMask = InOutGraphBuilder.CreateUAV(OutVisibleSelectableMask);
+
+	TShaderMapRef<FDynamicMeshSelectableVertexVisibilityCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+
+	FComputeShaderUtils::AddPass(
+		InOutGraphBuilder,
+		RDG_EVENT_NAME("DynamicMeshSelection.SelectableVertexVisibility"),
+		ComputeShader,
+		Parameters,
+		FComputeShaderUtils::GetGroupCount((int32)NumPoints, (int32)FDynamicMeshSelectableVertexVisibilityCS::ThreadGroupSize));
+}
+
+}
