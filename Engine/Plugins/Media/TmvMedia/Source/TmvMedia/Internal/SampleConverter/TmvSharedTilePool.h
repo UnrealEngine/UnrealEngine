@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/EventCount.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -351,27 +352,8 @@ private:
 	/** True while an async grow render command is in flight; suppresses duplicate triggers. */
 	std::atomic<bool> bGrowing{false};
 
-	/**
-	 * Auto-reset event triggered when bGrowing transitions back to false at
-	 * the end of a grow render command. Workers blocked in WaitForGrowComplete
-	 * wake up here. Auto-reset (not manual-reset like GpuReadyEvent) because
-	 * grows happen repeatedly - each grow should wake exactly the threads
-	 * that were waiting for it, and the next grow's waiters should block
-	 * again until that grow's own trigger.
-	 *
-	 * Multi-waiter pattern: many workers can call WaitForGrowComplete
-	 * concurrently; the grow render command should Trigger() this event
-	 * enough times for all of them. We track the wait count atomically and
-	 * Trigger as many times as needed.
-	 */
-	FEvent* GrowDoneEvent = nullptr;
-
-	/**
-	 * Number of threads currently parked inside WaitForGrowComplete. The
-	 * grow-completion code uses this to Trigger() the auto-reset event the
-	 * right number of times (one trigger per blocked thread).
-	 */
-	std::atomic<int32> GrowWaiters{0};
+	/** Notified each time bGrowing goes back to false; one Notify() wakes every thread in WaitForGrowComplete. */
+	UE::FEventCount GrowDoneEvent;
 
 	TArray<FSlot> Slots;
 	TMap<TPair<int32, FIntPoint>, int32> OwnerKeyToSlot;
