@@ -1033,6 +1033,8 @@ bool UTmvMediaPlayerFrameProducer::StartOverlay(UTmvMediaTranscodeJob* InParentJ
 	OverlayEnd = FTimespan::MaxValue();
 	OverlayLoopStart = FTimespan::Zero();
 	OverlaySeekCount = 0;
+	OverlayResumeTime = FTimespan::Zero();
+	bOverlayRetrying = false;
 	bOverlayEndFound = false;
 	bOverlayReady = false;
 
@@ -1064,6 +1066,7 @@ bool UTmvMediaPlayerFrameProducer::TryReadyOverlay(UTmvMediaTranscodeJob* InPare
 	OverlayTexture->RenderDeliveredSample();
 	bOverlayReady = true;
 	OverlayStartTime = First.Time;
+	OverlayResumeTime = First.Time;
 	const FTimespan Duration = OverlayPlayer->GetDuration();
 	OverlayEnd = Duration > OverlayStartTime && Duration != FTimespan::MaxValue() ? Duration - OverlayStartTime : FTimespan::MaxValue();
 	// Paused until SyncOverlay first sets a block range: playing, the engine's media clock would run it ahead of the output.
@@ -1117,6 +1120,8 @@ void UTmvMediaPlayerFrameProducer::SyncOverlay(const FTimespan& InOutputTime)
 				// A seek, not the player's own looping: that repeats the duration, which can run past the last frame.
 				OverlayLoopStart += FTimespan(Target.GetTicks() / OverlayEnd.GetTicks() * OverlayEnd.GetTicks());
 				OverlaySeekCount = Shown.Count;
+				OverlayResumeTime = OverlayStartTime;
+				bOverlayRetrying = false;
 				OverlayPlayer->Seek(FTimespan::Zero());
 				OverlayPlayer->Play();
 				continue;
@@ -1127,27 +1132,51 @@ void UTmvMediaPlayerFrameProducer::SyncOverlay(const FTimespan& InOutputTime)
 		// Done once the frame shown reaches past the target. One that starts after it (a gap in the overlay) stays too.
 		const FTimespan MediaTarget = OverlayStartTime + Target;
 		const bool bShownSinceSeek = Shown.Count > OverlaySeekCount;
+		if (bShownSinceSeek)
+		{
+			bOverlayRetrying = false;
+		}
 		if (bShownSinceSeek && MediaTarget < Shown.Time + FMath::Max(Shown.Duration, FTimespan(1)))
 		{
 			return;
 		}
 		// The frame after the one shown, not the target's: past the last frame (where a longer sound track still runs)
 		// the player has no frame at the target, and would deliver none of the frames before it either.
-		const FTimespan NextFrame = (bShownSinceSeek ? Shown.Time + FMath::Max(Shown.Duration, FTimespan(1)) : OverlayStartTime) + RoundingSlack;
+		const FTimespan NextFrame = (bShownSinceSeek ? Shown.Time + FMath::Max(Shown.Duration, FTimespan(1)) : OverlayResumeTime) + RoundingSlack;
 		OverlayPlayer->SetBlockOnTimeRange(TRange<FTimespan>(NextFrame, NextFrame + FTimespan(1)));
 		if (!OverlayPlayer->IsPlaying())
 		{
 			OverlayPlayer->Play();
 		}
 		StepOverlay();
-		if (bShownSinceSeek && OverlaySamplesSink->GetLastDelivered().Count == Shown.Count)
+		const uint64 Delivered = OverlaySamplesSink->GetLastDelivered().Count;
+		if (bShownSinceSeek ? Delivered == Shown.Count : (bOverlayRetrying && Delivered == OverlaySeekCount))
 		{
 			if (bOverlayEndFound)
 			{
 				return;
 			}
-			// No frame after the one shown: it is the last, wherever the duration says the overlay ends.
 			const FTimespan LastFrameEnd = FMath::Max(Shown.Time + Shown.Duration - OverlayStartTime, FTimespan(1));
+
+			// The engine's media clock plays the player between output frames, so a job slower than the overlay can see it
+			// run ahead and end before it delivered its last frames. Short of the duration, the next frame is asked for
+			// again with a seek, once: a frame still missing then is not there (a longer sound track sets the duration).
+			if (!bOverlayRetrying && LastFrameEnd < OverlayEnd - RoundingSlack)
+			{
+				UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: the overlay stopped at %ls, short of its duration end %ls: asking again for the frame at %ls.",
+					*UE::TmvMedia::ToString(LastFrameEnd), *UE::TmvMedia::ToString(OverlayEnd), *UE::TmvMedia::ToString(NextFrame - RoundingSlack));
+				bOverlayRetrying = true;
+				OverlayResumeTime = NextFrame - RoundingSlack;
+				OverlaySeekCount = Delivered;
+				OverlayPlayer->Seek(NextFrame);
+				OverlayPlayer->Play();
+				continue;
+			}
+			bOverlayRetrying = false;
+
+			// No frame after the one shown: it is the last, wherever the duration says the overlay ends.
+			UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: the overlay ends at %ls (its duration says %ls).",
+				*UE::TmvMedia::ToString(LastFrameEnd), *UE::TmvMedia::ToString(OverlayEnd));
 			if (FMath::Abs((LastFrameEnd - OverlayEnd).GetTicks()) > RoundingSlack.GetTicks())
 			{
 				OverlayEnd = LastFrameEnd;

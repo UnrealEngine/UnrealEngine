@@ -283,6 +283,12 @@ protected:
 	/** Samples the overlay's player had delivered when it last seeked: the ones after are from the new position. */
 	uint64 OverlaySeekCount = 0;
 
+	/** Media time of the frame the overlay's player was seeked to: its first after a loop, the one asked for again after a retry. */
+	FTimespan OverlayResumeTime = FTimespan::Zero();
+
+	/** Whether the overlay's player was seeked to ask again for a frame it stopped short of (see SyncOverlay). */
+	bool bOverlayRetrying = false;
+
 	/** Whether the player delivered the overlay's last frame. */
 	bool bOverlayEndFound = false;
 

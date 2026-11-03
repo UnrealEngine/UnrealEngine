@@ -162,9 +162,21 @@ bool UTmvMediaFileSequenceFrameProducer::Start(UTmvMediaTranscodeJob* InParentJo
 	FrameRate = InParentJob->Settings.GetFrameRateOverride().Get(FFrameRate(0, 0));
 	if (!FrameRate.IsValid())
 	{
-		// A media source is made from a file: for a folder, its first frame file, from which the player plays the folder.
+		// A media source is made from a file: for a folder, its first frame file, from which the player plays the folder;
+		// for a pattern, which names no file, its first frame.
 		FString ProbePath = InputMediaPath;
-		if (FPaths::DirectoryExists(ProbePath))
+		FString PatternPrefix;
+		FString PatternSuffix;
+		if (UE::TmvMedia::PathUtils::SplitFramePattern(FPaths::GetCleanFilename(ProbePath), PatternPrefix, PatternSuffix))
+		{
+			const FString PatternDir = FPaths::GetPath(ProbePath);
+			const TArray<FString> FileNames = UE::TmvMedia::FindFrameFiles(PatternDir, TEXT("*"), [&PatternPrefix, &PatternSuffix](const FString& InFileName)
+			{
+				return UE::TmvMedia::PathUtils::MatchesFramePattern(InFileName, PatternPrefix, PatternSuffix);
+			});
+			ProbePath = FileNames.IsEmpty() ? ProbePath : FPaths::Combine(PatternDir, FileNames[0]);
+		}
+		else if (FPaths::DirectoryExists(ProbePath))
 		{
 			const TArray<FString> FileNames = UE::TmvMedia::FindFrameFiles(ProbePath, TEXT("*"), &UE::TmvMedia::PathUtils::IsImageSequenceFrameFile);
 			ProbePath = FileNames.IsEmpty() ? ProbePath : FPaths::Combine(ProbePath, FileNames[0]);
