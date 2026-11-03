@@ -1202,7 +1202,8 @@ void AllocateOcclusionTests(const FScene* Scene, FViewOcclusionQueriesPerView& Q
 				!View.bIsReflectionCapture)
 			{
 				// +1 to buffered frames because the query is submitted late into the main frame, but read at the beginning of a frame
-				const int32 NumReflectionBufferedFrames = NumBufferedFrames + 1;
+				// (at most MaxBufferedOcclusionFrames: the history holds that many queries; the read in PlanarReflectionRendering.cpp clamps the same way)
+				const int32 NumReflectionBufferedFrames = FMath::Min(NumBufferedFrames + 1, (int32)FOcclusionQueryHelpers::MaxBufferedOcclusionFrames);
 
 				for (int32 ReflectionIndex = 0; ReflectionIndex < Scene->PlanarReflections.Num(); ReflectionIndex++)
 				{
