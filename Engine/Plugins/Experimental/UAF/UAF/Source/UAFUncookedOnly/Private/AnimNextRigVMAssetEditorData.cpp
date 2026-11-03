@@ -190,8 +190,11 @@ void UUAFRigVMAssetEditorData::Serialize(FArchive& Ar)
 	
 	for (UUAFRigVMAssetEntry* Entry : Entries)
 	{
+		if (Entry)
+		{
 		Entry->ConditionalPreload();
 	}
+}
 }
 
 void UUAFRigVMAssetEditorData::Initialize(bool bRecompileVM)
@@ -317,6 +320,13 @@ void UUAFRigVMAssetEditorData::PostTransacted(const FTransactionObjectEvent& Tra
 
 	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
 	{
+		// An entry collected before its removal was undone cannot come back; drop the hole it leaves
+		Entries.RemoveAll([](const TObjectPtr<UUAFRigVMAssetEntry>& Entry)
+		{
+			return Entry == nullptr;
+		});
+
+		RefreshExternalModels();
 		BroadcastModified(EAnimNextEditorDataNotifType::UndoRedo, this);
 	}
 }
@@ -2399,10 +2409,10 @@ TArray<UEdGraph*> UUAFRigVMAssetEditorData::GetAllEdGraphs() const
 			// An entry has no EdGraph while its graph is removed, e.g. after undoing the graph's creation
 			if(UEdGraph* EdGraph = GraphInterface->GetEdGraph())
 			{
-				Graphs.Add(EdGraph);
-				EdGraph->GetAllChildrenGraphs(Graphs);
-			}
+			Graphs.Add(EdGraph);
+			EdGraph->GetAllChildrenGraphs(Graphs);
 		}
+	}
 	}
 	for (URigVMEdGraph* RigVMEdGraph : FunctionEdGraphs)
 	{
@@ -2708,6 +2718,11 @@ bool UUAFRigVMAssetEditorData::RemoveEntry(UUAFRigVMAssetEntry* InEntry, bool bS
 	// Remove from internal array
 	UUAFRigVMAssetEntry* EntryToRemove = *EntryToRemovePtr;
 
+	if (bSetupUndoRedo)
+	{
+		EntryToRemove->Modify();
+	}
+
 	bool bResult = true;
 	if(const IUAFRigVMGraphInterface* GraphInterface = Cast<IUAFRigVMGraphInterface>(EntryToRemove))
 	{
@@ -2720,15 +2735,14 @@ bool UUAFRigVMAssetEditorData::RemoveEntry(UUAFRigVMAssetEntry* InEntry, bool bS
 		}
 	}
 
-	if (bSetupUndoRedo)
-	{
-		EntryToRemove->Modify();
-	}
 	RemoveEntryInternal(EntryToRemove);
 	RefreshExternalModels();
 
-	// This will cause any external package to be removed when saved
+	// Keep transacted entries alive so undo can restore them after garbage collection.
+	if (!bSetupUndoRedo)
+	{
 	EntryToRemove->MarkAsGarbage();
+	}
 
 	BroadcastModified(EAnimNextEditorDataNotifType::EntryRemoved, this);
 
