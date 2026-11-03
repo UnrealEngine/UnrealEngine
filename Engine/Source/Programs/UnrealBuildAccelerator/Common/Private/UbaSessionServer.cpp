@@ -46,6 +46,7 @@ namespace uba
 		,	m_done(EventResetType_Manual)
 		{
 			m_startInfo.weight = weight_;
+			m_radObj = Contains(m_startInfo.arguments, TC("/radobj"), true);
 		}
 
 		~RemoteProcess()
@@ -128,6 +129,7 @@ namespace uba
 		Vector<u8> m_trackedOutputs;
 		Atomic<bool> m_cancelled = false;
 		bool m_returnPending = false; // Protected by m_remoteProcessAndSessionLock. Queued but not dequeueable until CallRemoteProcessReturnedEvent is done
+		bool m_radObj = false; // /radobj was requested; helper sends converted .obj files as (compressed) cas
 		bool m_canCrossArchitecture = false;
 		bool m_canCrossPlatform = false;
 		CrossCapabilities m_crossCapabilities = 0;
@@ -1853,7 +1855,7 @@ namespace uba
 			}
 			else if (m_storeIntermediateFilesCompressed)
 			{
-				writeCompressed = IsCompressed(casKey) && g_globalRules.FileCanBeCompressed(destination);
+				writeCompressed = IsCompressed(casKey) && g_globalRules.FileCanBeCompressed(destination) && !(process->m_radObj && rules.ShouldExtractSymbols(destination)); // Rad obj files are already compact, don't double compress on disk
 			}
 
 			if (shouldWritePlaceholder)
