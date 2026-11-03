@@ -233,6 +233,9 @@ namespace UE::WidgetFinder::Private
 		/** Widgets seen via events that still need re-extraction on the next flush. */
 		TSet<TWeakPtr<const SWidget>> PendingDirty;
 
+		/** Parents with a ChildOrder invalidation, their children walked on the next flush rather than mid-event. */
+		TSet<TWeakPtr<const SWidget>> PendingChildOrder;
+
 		/** Widgets already decided about, stored or ignored, doubling as the is-known test via FindKnown. */
 		TMap<const SWidget*, FKnownWidget> KnownIds;
 
