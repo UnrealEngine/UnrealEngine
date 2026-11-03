@@ -113,127 +113,120 @@ class ULandscapeLayerInfoObject : public UObject
 	FLinearColor LayerUsageDebugColor;
 
 public:
-	inline ELandscapeTargetLayerBlendMethod GetBlendMethod() const 
-	{
-		return BlendMethod;
-	}
-	static FName GetBlendMethodMemberName() 
-	{
-		return GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, BlendMethod); 
-	};
-	LANDSCAPE_API void SetBlendMethod(ELandscapeTargetLayerBlendMethod InBlendMethod, bool bInModify);
-
-	LANDSCAPE_API FName GetBlendGroup() const; 
-	static FName GetBlendGroupMemberName()
-	{
-		return GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, BlendGroup);
-	};
-	LANDSCAPE_API void SetBlendGroup(const FName& InBlendGroup, bool bInModify);
 
 	// TODO [jared.ritchie] in 5.9 when public properties are made private, re-enable deprecation warnings
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	inline const FName& GetLayerName() const
-	{
-		return LayerName;
-	}
-	static FName GetLayerNameMemberName()
-	{
-		return GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, LayerName);
-	};
+
+	/** Name of the target layer this asset belongs to. Not settable from scripts: landscapes match the asset to a target layer by it. */
+	UFUNCTION(meta = (PythonCallable))
+	FName GetLayerName() const { return LayerName; }
 	LANDSCAPE_API void SetLayerName(const FName& InLayerName, bool bInModify);
 
-	inline TObjectPtr<UPhysicalMaterial> GetPhysicalMaterial() const
-	{
-		return PhysMaterial;
-	}
-	static FName GetPhysicalMaterialMemberName()
-	{
-		return GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, PhysMaterial);
-	};
-	LANDSCAPE_API void SetPhysicalMaterial(TObjectPtr<UPhysicalMaterial> InPhysicalMaterial, bool bInModify);
+	/** How this layer's weight is blended against the other target layers. */
+	UFUNCTION(meta = (PythonCallable))
+	ELandscapeTargetLayerBlendMethod GetBlendMethod() const { return BlendMethod; }
+	UFUNCTION(meta = (PythonCallable))
+	LANDSCAPE_API void SetBlendMethod(ELandscapeTargetLayerBlendMethod InBlendMethod, bool bInModify = true);
 
-	inline float GetHardness() const
-	{
-		return Hardness;
-	}
-	static FName GetHardnessMemberName()
-	{
-		return GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, Hardness);
-	};
+	/** Advanced weight blending only: layers in the same group are weight-blended against one another. */
+	UFUNCTION(meta = (PythonCallable))
+	LANDSCAPE_API FName GetBlendGroup() const;
+	UFUNCTION(meta = (PythonCallable))
+	LANDSCAPE_API void SetBlendGroup(const FName& InBlendGroup, bool bInModify = true);
+
+	/** Physical material used where this layer is dominant. Ignored when the landscape material uses a Landscape Physical Material node. */
+	UFUNCTION(meta = (PythonCallable))
+	UPhysicalMaterial* GetPhysicalMaterial() const { return PhysMaterial; }
+	UFUNCTION(meta = (PythonCallable))
+	LANDSCAPE_API void SetPhysicalMaterial(UPhysicalMaterial* InPhysicalMaterial, bool bInModify = true);
+
+	/** Resistance to the Erosion tool, 0 (fully affected) to 1 (unaffected). */
+	UFUNCTION(meta = (PythonCallable))
+	float GetHardness() const { return Hardness; }
 	LANDSCAPE_API void SetHardness(float InHardness, bool bInModify, EPropertyChangeType::Type InChangeType);
-
-	inline const FLinearColor& GetLayerUsageDebugColor() const
+	UFUNCTION(meta = (PythonCallable))
+	void SetHardness(float InHardness, bool bInModify = true)
 	{
-		return LayerUsageDebugColor;
+		SetHardness(InHardness, bInModify, EPropertyChangeType::ValueSet);
 	}
-	static FName GetLayerUsageDebugColorMemberName()
-	{
-		return GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, LayerUsageDebugColor);
-	};
+
+	/** Color the layer usage debug view draws this layer in. */
+	UFUNCTION(meta = (PythonCallable))
+	FLinearColor GetLayerUsageDebugColor() const { return LayerUsageDebugColor; }
 	LANDSCAPE_API void SetLayerUsageDebugColor(const FLinearColor& InLayerUsageDebugColor, bool bInModify, EPropertyChangeType::Type InChangeType);
+	UFUNCTION(meta = (PythonCallable))
+	void SetLayerUsageDebugColor(const FLinearColor& InColor, bool bInModify = true)
+	{
+		SetLayerUsageDebugColor(InColor, bInModify, EPropertyChangeType::ValueSet);
+	}
 
 #if WITH_EDITORONLY_DATA
-	inline float GetMinimumCollisionRelevanceWeight() const
-	{
-		return MinimumCollisionRelevanceWeight;
-	}
-	static FName GetMinimumCollisionRelevanceWeightMemberName()
-	{
-		return GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, MinimumCollisionRelevanceWeight);
-	};
+	/** Minimum weight this layer needs to be picked as the dominant physical layer. */
+	UFUNCTION(meta = (PythonCallable))
+	float GetMinimumCollisionRelevanceWeight() const { return MinimumCollisionRelevanceWeight; }
 	LANDSCAPE_API void SetMinimumCollisionRelevanceWeight(float InMinimumCollisionRelevanceWeight, bool bInModify, EPropertyChangeType::Type InChangeType);
-
-	inline TObjectPtr<UTexture2D> GetSplineFalloffModulationTexture() const
+	UFUNCTION(meta = (PythonCallable))
+	void SetMinimumCollisionRelevanceWeight(float InWeight, bool bInModify = true)
 	{
-		return SplineFalloffModulationTexture;
+		SetMinimumCollisionRelevanceWeight(InWeight, bInModify, EPropertyChangeType::ValueSet);
 	}
-	static FName GetSplineFalloffModulationTextureMemberName()
-	{
-		return GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationTexture);
-	};
-	LANDSCAPE_API void SetSplineFalloffModulationTexture(TObjectPtr<UTexture2D> InSplineFalloffModulationTexture, bool bInModify);
 
-	inline ESplineModulationColorMask GetSplineFalloffModulationColorMask() const
-	{
-		return SplineFalloffModulationColorMask;
-	}
-	static FName GetSplineFalloffModulationColorMaskMemberName()
-	{
-		return GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationColorMask);
-	};
-	LANDSCAPE_API void SetSplineFalloffModulationColorMask(ESplineModulationColorMask InSplineFalloffModulationColorMask, bool bInModify);
+	/** Texture that modulates the splines falloff of this layer, with the channel to read and how to tile, bias and scale the sample. */
+	UFUNCTION(meta = (PythonCallable))
+	UTexture2D* GetSplineFalloffModulationTexture() const { return SplineFalloffModulationTexture; }
+	UFUNCTION(meta = (PythonCallable))
+	LANDSCAPE_API void SetSplineFalloffModulationTexture(UTexture2D* InTexture, bool bInModify = true);
 
-	inline float GetSplineFalloffModulationTiling() const
-	{
-		return SplineFalloffModulationTiling;
-	}
-	static FName GetSplineFalloffModulationTilingMemberName()
-	{
-		return GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationTiling);
-	};
+	UFUNCTION(meta = (PythonCallable))
+	ESplineModulationColorMask GetSplineFalloffModulationColorMask() const { return SplineFalloffModulationColorMask; }
+	UFUNCTION(meta = (PythonCallable))
+	LANDSCAPE_API void SetSplineFalloffModulationColorMask(ESplineModulationColorMask InColorMask, bool bInModify = true);
+
+	UFUNCTION(meta = (PythonCallable))
+	float GetSplineFalloffModulationTiling() const { return SplineFalloffModulationTiling; }
 	LANDSCAPE_API void SetSplineFalloffModulationTiling(float InSplineFalloffModulationTiling, bool bInModify, EPropertyChangeType::Type InChangeType);
-
-	inline float GetSplineFalloffModulationBias() const
+	UFUNCTION(meta = (PythonCallable))
+	void SetSplineFalloffModulationTiling(float InTiling, bool bInModify = true)
 	{
-		return SplineFalloffModulationBias;
+		SetSplineFalloffModulationTiling(InTiling, bInModify, EPropertyChangeType::ValueSet);
 	}
-	static FName GetSplineFalloffModulationBiasMemberName()
-	{
-		return GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationBias);
-	};
+
+	UFUNCTION(meta = (PythonCallable))
+	float GetSplineFalloffModulationBias() const { return SplineFalloffModulationBias; }
 	LANDSCAPE_API void SetSplineFalloffModulationBias(float InSplineFalloffModulationBias, bool bInModify, EPropertyChangeType::Type InChangeType);
-
-	inline float GetSplineFalloffModulationScale() const
+	UFUNCTION(meta = (PythonCallable))
+	void SetSplineFalloffModulationBias(float InBias, bool bInModify = true)
 	{
-		return SplineFalloffModulationScale;
+		SetSplineFalloffModulationBias(InBias, bInModify, EPropertyChangeType::ValueSet);
 	}
-	static FName GetSplineFalloffModulationScaleMemberName()
-	{
-		return GET_MEMBER_NAME_CHECKED(ULandscapeLayerInfoObject, SplineFalloffModulationScale);
-	};
+
+	UFUNCTION(meta = (PythonCallable))
+	float GetSplineFalloffModulationScale() const { return SplineFalloffModulationScale; }
 	LANDSCAPE_API void SetSplineFalloffModulationScale(float InSplineFalloffModulationScale, bool bInModify, EPropertyChangeType::Type InChangeType);
+	UFUNCTION(meta = (PythonCallable))
+	void SetSplineFalloffModulationScale(float InScale, bool bInModify = true)
+	{
+		SetSplineFalloffModulationScale(InScale, bInModify, EPropertyChangeType::ValueSet);
+	}
 #endif // WITH_EDITORONLY_DATA
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	//~ Property names for change notifications, so code outside the class can compare FPropertyChangedEvent member names without naming private members.
+	static FName GetLayerNameMemberName() { return GET_MEMBER_NAME_CHECKED(ThisClass, LayerName); }
+	static FName GetBlendMethodMemberName() { return GET_MEMBER_NAME_CHECKED(ThisClass, BlendMethod); }
+	static FName GetBlendGroupMemberName() { return GET_MEMBER_NAME_CHECKED(ThisClass, BlendGroup); }
+	static FName GetPhysicalMaterialMemberName() { return GET_MEMBER_NAME_CHECKED(ThisClass, PhysMaterial); }
+	static FName GetHardnessMemberName() { return GET_MEMBER_NAME_CHECKED(ThisClass, Hardness); }
+	static FName GetLayerUsageDebugColorMemberName() { return GET_MEMBER_NAME_CHECKED(ThisClass, LayerUsageDebugColor); }
+#if WITH_EDITORONLY_DATA
+	static FName GetMinimumCollisionRelevanceWeightMemberName() { return GET_MEMBER_NAME_CHECKED(ThisClass, MinimumCollisionRelevanceWeight); }
+	static FName GetSplineFalloffModulationTextureMemberName() { return GET_MEMBER_NAME_CHECKED(ThisClass, SplineFalloffModulationTexture); }
+	static FName GetSplineFalloffModulationColorMaskMemberName() { return GET_MEMBER_NAME_CHECKED(ThisClass, SplineFalloffModulationColorMask); }
+	static FName GetSplineFalloffModulationTilingMemberName() { return GET_MEMBER_NAME_CHECKED(ThisClass, SplineFalloffModulationTiling); }
+	static FName GetSplineFalloffModulationBiasMemberName() { return GET_MEMBER_NAME_CHECKED(ThisClass, SplineFalloffModulationBias); }
+	static FName GetSplineFalloffModulationScaleMemberName() { return GET_MEMBER_NAME_CHECKED(ThisClass, SplineFalloffModulationScale); }
+#endif // WITH_EDITORONLY_DATA
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void Serialize(FArchive& Ar) override;
 
