@@ -17,7 +17,10 @@ class UHorizontalBoxSlot;
  * * Many Children
  * * Flow Horizontal
  */
-UCLASS(meta = (ShortTooltip = "A layout panel for automatically laying child widgets out horizontally"), MinimalAPI)
+UCLASS(meta = (
+	ShortTooltip = "A layout panel for automatically laying child widgets out horizontally",
+	NavigationChildFocusPolicy = "Auto-navigation (Left/Right) walks the row of children by arranged geometry; Up/Down escapes to the parent."
+), MinimalAPI)
 class UHorizontalBox : public UPanelWidget
 {
 	GENERATED_UCLASS_BODY()

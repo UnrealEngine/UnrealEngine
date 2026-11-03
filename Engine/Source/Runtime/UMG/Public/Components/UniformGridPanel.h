@@ -15,7 +15,10 @@ class UUniformGridSlot;
 /**
  * A panel that evenly divides up available space between all of its children.
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (
+	NavigationChildFocusPolicy = "Each child occupies a uniform cell at its (Column,Row); spatial navigation moves focus between focusable descendants based on their on-screen cell positions.",
+	NavigationNotes = "2D directional (keyboard arrow / gamepad analog) navigation between children emerges from spatial layout via the global Slate navigation engine. Spatial navigation depends entirely on arranged cell positions, so identical/overlapping (Row,Column) or zero-size cells make directional moves ambiguous or skip widgets; collapsing a child collapses and reindexes its whole row/column, which can silently reroute neighbor navigation."
+))
 class UUniformGridPanel : public UPanelWidget
 {
 	GENERATED_UCLASS_BODY()

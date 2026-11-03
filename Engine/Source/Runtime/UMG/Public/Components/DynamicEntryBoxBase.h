@@ -28,7 +28,9 @@ enum class EDynamicBoxType : uint8
  *
  * @see UDynamicEntryBox for a ready-to-use version
  */
-UCLASS(Abstract, MinimalAPI)
+UCLASS(Abstract, MinimalAPI, meta = (
+	NavigationChildFocusPolicy = "The box wraps an inner SPanel chosen by EntryBoxType (horizontal/vertical/wrap/overlay/radial) and never captures or gates focus; navigation between the auto-generated entries resolves spatially against that arrangement."
+))
 class UDynamicEntryBoxBase : public UWidget
 {
 	GENERATED_BODY()

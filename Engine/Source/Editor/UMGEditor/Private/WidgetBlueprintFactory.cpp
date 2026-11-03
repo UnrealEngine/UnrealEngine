@@ -7,7 +7,7 @@
 #include "WidgetBlueprint.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Modules/ModuleManager.h"
-#include "WidgetBlueprintOperationUtils.h"
+#include "WidgetBlueprintEditorSubsystem.h"
 
 #include "UMGEditorProjectSettings.h"
 #include "ClassViewerModule.h"
@@ -183,7 +183,7 @@ UObject* UWidgetBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* InPar
 		RootWidgetClass = GetDefault<UUMGEditorProjectSettings>()->DefaultRootWidget;
 	}
 
-	return FWidgetBlueprintOperationUtils::CreateWidgetBlueprint(InParent, Name, BlueprintType, CurrentParentClass, RootWidgetClass, CallingContext, /*bRegisterAndCompile=*/false);
+	return UWidgetBlueprintEditorSubsystem::CreateWidgetBlueprint(InParent, Name, BlueprintType, CurrentParentClass, RootWidgetClass, CallingContext, /*bRegisterAndCompile=*/false);
 }
 
 UObject* UWidgetBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
