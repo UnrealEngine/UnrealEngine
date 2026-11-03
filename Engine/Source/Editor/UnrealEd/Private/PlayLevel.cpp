@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlayLevel.h"
-#include "Editor/EditorEngineDelegates.h" // UE59 AIX-13
+#include "Editor/EditorEngineDelegates.h"
 #include "CoreMinimal.h"
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -1018,8 +1018,7 @@ void UEditorEngine::RequestPlaySession(const FRequestPlaySessionParams& InParams
 
 void UEditorEngine::CancelRequestPlaySession()
 {
-	FEditorDelegates::CancelPIE.Broadcast();
-	UE::Editor::PIE::OnCancel.Broadcast(); // UE59 AIX-13: the 58841716 delegate MTF listens to (5.8 keeps FEditorDelegates)
+	UE::Editor::PIE::OnCancel.Broadcast();
 	PlaySessionRequest.Reset();
 	PlayInEditorSessionInfo.Reset();
 }
@@ -2994,8 +2993,24 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	FEditorDelegates::PostPIEStarted.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
-	UE::Editor::PIE::OnPostStarted.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor); // UE59 AIX-13
+	UE::Editor::PIE::OnPostStarted.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
+}
+
+namespace
+{
+	void ReportPIEStartupFailure(const FText& FailureReason)
+	{
+		UE::Editor::PIE::OnStartupFailed.Broadcast(FailureReason);
+		UE_LOGF(LogPlayLevel, Warning, "Play-In-Editor startup failed: %ls", *FailureReason.ToString());
+
+		FNotificationInfo Info(FailureReason);
+		Info.ExpireDuration = 10.0f;
+		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification.IsValid())
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Fail);
+		}
+	}
 }
 
 /** Creates an GameInstance with the given settings. A window is created if this isn't a server. */
@@ -3022,7 +3037,7 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 	const FGameInstancePIEResult InitializeResult = GameInstance->InitializeForPlayInEditor(InPIEInstanceIndex, InPIEParameters);
 	if (!InitializeResult.IsSuccess())
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, InitializeResult.FailureReason);
+		ReportPIEStartupFailure(InitializeResult.FailureReason);
 		FEditorDelegates::EndPIE.Broadcast(InPIEParameters.bSimulateInEditor);
 		FNavigationSystem::OnPIEEnd(*EditorWorld);
 
@@ -3117,7 +3132,7 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 		NewLocalPlayer = ViewportClient->SetupInitialLocalPlayer(Error);
 		if (!NewLocalPlayer)
 		{
-			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("UnrealEd", "Error_CouldntSpawnPlayer", "Couldn't spawn player: {0}"), FText::FromString(Error)));
+			ReportPIEStartupFailure(FText::Format(NSLOCTEXT("UnrealEd", "Error_CouldntSpawnPlayer", "Couldn't spawn player: {0}"), FText::FromString(Error)));
 			// go back to using the real world as GWorld
 			RestoreEditorWorld(EditorWorld);
 			EndPlayMap();
@@ -3209,7 +3224,7 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 
 	if (!StartResult.IsSuccess())
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, StartResult.FailureReason);
+		ReportPIEStartupFailure(StartResult.FailureReason);
 		RestoreEditorWorld(EditorWorld);
 		EndPlayMap();
 		return nullptr;

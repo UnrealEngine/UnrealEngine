@@ -4,10 +4,21 @@
 
 #if WITH_EDITOR
 
-// UE59 AIX-13 (from //UE5/Release-5.8-MTF CL 58841716; only the delegates 5.9 broadcasts)
 namespace UE::Editor::PIE
 {
+	FOnPIEEvent OnStart;
+	FOnPIEEvent OnPreBegin;
+	FOnPIEEvent OnBegin;
 	FOnPIEEvent OnPostStarted;
+	FOnPIEStartupFailed OnStartupFailed;
+	FOnPIEEvent OnPreEnd;
+	FOnPIEEvent OnEnd;
+	FOnPIEEvent OnShutdown;
+	FOnPIEEvent OnPause;
+	FOnPIEEvent OnResume;
+	FOnPIEEvent OnSingleStep;
+	FOnPIEEvent OnPreSwitchPIEandSIE;
+	FOnPIEEvent OnSwitchPIEandSIE;
 	FSimpleMulticastDelegate OnCancel;
 }
 

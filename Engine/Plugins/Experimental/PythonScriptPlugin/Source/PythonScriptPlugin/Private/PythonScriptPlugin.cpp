@@ -64,9 +64,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
-#if !UE59_COMPAT // UE6 decoupling header (55522778); 5.9 keeps FEditorDelegates (Editor.h)
 #include "Editor/EditorEngineDelegates.h"
-#endif
 #include "EditorSupportDelegates.h"
 #include "PackageTools_Private.h"
 #include "EditorUtilities/EditorPythonExecuter.h"
@@ -1597,11 +1595,7 @@ bool FPythonScriptPlugin::InitializePython()
 
 #if WITH_EDITOR
 		FEditorSupportDelegates::PrepareToCleanseEditorObject.AddRaw(this, &FPythonScriptPlugin::OnPrepareToCleanseEditorObject);
-#if UE59_COMPAT
-		FEditorDelegates::PrePIEEnded.AddRaw(this, &FPythonScriptPlugin::OnPIEEnd);
-#else
 		UE::Editor::PIE::OnPreEnd.AddRaw(this, &FPythonScriptPlugin::OnPIEEnd);
-#endif
 		UE::UnrealEd::PackageTools_Private::OnUnloadPackagesDelegate.AddRaw(this, &FPythonScriptPlugin::OnUnloadPackages);
 #endif	// WITH_EDITOR
 	}
@@ -1953,11 +1947,7 @@ void FPythonScriptPlugin::ShutdownPython()
 	BlueprintsPendingWrapperRefresh.Reset();
 
 	FEditorSupportDelegates::PrepareToCleanseEditorObject.RemoveAll(this);
-#if UE59_COMPAT
-	FEditorDelegates::PrePIEEnded.RemoveAll(this);
-#else
 	UE::Editor::PIE::OnPreEnd.RemoveAll(this);
-#endif
 	UE::UnrealEd::PackageTools_Private::OnUnloadPackagesDelegate.RemoveAll(this);
 #endif	// WITH_EDITOR
 

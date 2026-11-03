@@ -170,6 +170,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Features")
 	bool bAllowConditionBinding = true;
 
+	/** How many conversion functions a binding can chain, counting the root and any nested as its arguments. 1 disables nesting. */
+	UPROPERTY(EditAnywhere, config, Category = "Features", meta = (ClampMin = 1))
+	int32 MaxConversionFunctionChainLength = 3;
+
 	/**
 	 * Compile-time validator for Conversion functions with a Material Parameter.
 	 * Catches typo'd or unset ParameterName, unresolvable destinations (null brush material,
@@ -236,6 +240,10 @@ public:
 	/** Useful in the case we want to create conditions directly on widget fields. */
 	UPROPERTY()
 	bool bAllowWidgetInConditionSource = false;
+
+	/** Default state of the View Bindings panel's design-time preview toggle the first time a WBP editor opens; the per-WBP override is transient and lost on UE restart. */
+	UPROPERTY(EditAnywhere, config, Category = "Designer Preview")
+	bool bDesignerPreviewActiveByDefault = false;
 
 private:
 	/** MVVM Generated function permission list */

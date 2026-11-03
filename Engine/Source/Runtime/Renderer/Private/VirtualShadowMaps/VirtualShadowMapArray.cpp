@@ -3643,6 +3643,7 @@ class FVSMDrawFalseColorCS : public FVirtualShadowMapGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FVSMDrawFalseColorCS, FVirtualShadowMapGlobalShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<uint4>, VisualizationPackedDataA)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<uint4>, VisualizationPackedDataB)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutVisualize)
@@ -3672,12 +3673,12 @@ void FVirtualShadowMapArray::RenderDebugInfo(FRDGBuilder& GraphBuilder, TArrayVi
 	const FVirtualShadowMapVisualizationData& VisualizationData = GetVirtualShadowMapVisualizationData();
 	const int32 ActiveModeId = VisualizationData.GetActiveModeID();
 
-	// Helper lambda: dispatch DrawFalseColor CS for a single mode into an output texture.
-	auto DispatchDrawFalseColor = [&](FViewVSMDebugData& Debug, int32 ModeID, FIntPoint Extent, FRDGTextureRef OutputTexture)
+	auto DispatchDrawFalseColor = [this, &GraphBuilder, &VisualizationData](int32 ViewIndex, FViewVSMDebugData& Debug, int32 ModeID, FIntPoint Extent, FRDGTextureRef OutputTexture)
 	{
 		extern int32 GNaniteVisualizeOverdrawScale;
 
 		FVSMDrawFalseColorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVSMDrawFalseColorCS::FParameters>();
+		PassParameters->VirtualShadowMap = GetUniformBuffer(ViewIndex);
 		PassParameters->VisualizationPackedDataA = GraphBuilder.CreateSRV(Debug.PackedDataA);
 		PassParameters->VisualizationPackedDataB = GraphBuilder.CreateSRV(Debug.PackedDataB);
 		PassParameters->OutVisualize = GraphBuilder.CreateUAV(OutputTexture);
@@ -3724,7 +3725,7 @@ void FVirtualShadowMapArray::RenderDebugInfo(FRDGBuilder& GraphBuilder, TArrayVi
 					FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(Extent, PF_A32B32G32R32F, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_UAV);
 					Tile.ModeOutput = GraphBuilder.CreateTexture(OutputDesc, TEXT("Shadow.Virtual.OverviewTile"));
 
-					DispatchDrawFalseColor(Debug, Tile.ModeID, Extent, Tile.ModeOutput);
+					DispatchDrawFalseColor(ViewIndex, Debug, Tile.ModeID, Extent, Tile.ModeOutput);
 				}
 
 				Debug.OverviewTiles.Add(MoveTemp(Tile));
@@ -3744,7 +3745,7 @@ void FVirtualShadowMapArray::RenderDebugInfo(FRDGBuilder& GraphBuilder, TArrayVi
 			}
 
 			FIntPoint Extent = Views[ViewIndex].ViewRect.Max - Views[ViewIndex].ViewRect.Min;
-			DispatchDrawFalseColor(Debug, ActiveModeId, Extent, Debug.VisualizationOutput);
+			DispatchDrawFalseColor(ViewIndex, Debug, ActiveModeId, Extent, Debug.VisualizationOutput);
 		}
 		return;
 	}

@@ -268,15 +268,6 @@ void ULogsToolset::SetVerbosity(const FString& LogCategory, const FString& Verbo
 		return;
 	}
 
-#if UE59_COMPAT // FLogSuppressionInterface::FindCategory is UE6-only (57429130): name check only, no compile-time maximum
-	if (!GetLogCategories(LogCategory, FString()).ContainsByPredicate([&LogCategory](const FString& C)
-		{ return C.Equals(LogCategory, ESearchCase::IgnoreCase); }))
-	{
-		UKismetSystemLibrary::RaiseScriptError(
-			FString::Printf(TEXT("Log category '%s' not found."), *LogCategory));
-		return;
-	}
-#else
 	// The log command would silently ignore an unknown category, and would trip an ensure
 	// for a verbosity above the category's compile-time maximum, so check both up front.
 	const FLogCategoryBase* Category =
@@ -296,7 +287,6 @@ void ULogsToolset::SetVerbosity(const FString& LogCategory, const FString& Verbo
 			*Verbosity, ToString(MaxVerbosity), *LogCategory));
 		return;
 	}
-#endif
 
 	FOutputDeviceNull Null;
 	FSelfRegisteringExec::StaticExec(
