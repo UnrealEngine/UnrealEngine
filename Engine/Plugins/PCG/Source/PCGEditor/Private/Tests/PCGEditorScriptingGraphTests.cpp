@@ -137,6 +137,96 @@ void FPCGEditorScriptingGraphSpec::Define()
 		});
 	});
 
+	Describe(TEXT("AutomaticRegeneration"), [this]()
+	{
+		It(TEXT("defers ordinary graph edits without an open graph editor and resumes once"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			TStrongObjectPtr<UPCGGraph> Graph(PCGEditorScriptingTest::MakeTransientGraph());
+			int32 NotificationCount = 0;
+			const FDelegateHandle Handle = Graph->OnGraphChangedDelegate.AddLambda(
+				[&NotificationCount](UPCGGraphInterface*, EPCGChangeType)
+				{
+					++NotificationCount;
+				});
+
+			TestFalse(TEXT("Initially running"), Subsystem.IsGraphAutomaticRegenerationPaused(Graph.Get()));
+			Subsystem.SetGraphAutomaticRegenerationPaused(Graph.Get(), true);
+			Subsystem.SetGraphAutomaticRegenerationPaused(Graph.Get(), true);
+			TestTrue(TEXT("Toolbar state is paused"), Graph->NotificationsForEditorArePausedByUser());
+
+			UPCGSettings* Settings = nullptr;
+			UPCGNode* Node = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), Settings);
+			TestNotNull(TEXT("Added node while paused"), Node);
+			if (Node == nullptr)
+			{
+				Graph->OnGraphChangedDelegate.Remove(Handle);
+				Subsystem.SetGraphAutomaticRegenerationPaused(Graph.Get(), false);
+				return;
+			}
+
+			Graph->RemoveNode(Node);
+			TestEqual(TEXT("Edits are deferred"), NotificationCount, 0);
+			TestTrue(TEXT("Edits preserve pause state"), Subsystem.IsGraphAutomaticRegenerationPaused(Graph.Get()));
+
+			Subsystem.SetGraphAutomaticRegenerationPaused(Graph.Get(), false);
+			TestFalse(TEXT("Toolbar state is resumed"), Graph->NotificationsForEditorArePausedByUser());
+			TestFalse(TEXT("Notifications are enabled"), Graph->AreNotificationsForEditorDisabled());
+			TestEqual(TEXT("One accumulated notification"), NotificationCount, 1);
+
+			Subsystem.SetGraphAutomaticRegenerationPaused(Graph.Get(), false);
+			TestEqual(TEXT("Repeated resume has no effect"), NotificationCount, 1);
+
+			Subsystem.SetGraphAutomaticRegenerationPaused(Graph.Get(), true);
+			Graph->ForceNotificationForEditor(EPCGChangeType::ExternalModification);
+			TestEqual(TEXT("Explicit force still broadcasts while paused"), NotificationCount, 2);
+			TestTrue(TEXT("Explicit force preserves pause state"), Subsystem.IsGraphAutomaticRegenerationPaused(Graph.Get()));
+			Subsystem.SetGraphAutomaticRegenerationPaused(Graph.Get(), false);
+			Graph->OnGraphChangedDelegate.Remove(Handle);
+		});
+
+		It(TEXT("preserves other notification suppression and shares toolbar changes"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			TStrongObjectPtr<UPCGGraph> Graph(PCGEditorScriptingTest::MakeTransientGraph());
+			Graph->DisableNotificationsForEditor();
+			TestFalse(TEXT("Temporary suppression is not user pause"), Subsystem.IsGraphAutomaticRegenerationPaused(Graph.Get()));
+			Subsystem.SetGraphAutomaticRegenerationPaused(Graph.Get(), false);
+			TestTrue(TEXT("Resume preserves existing suppression"), Graph->AreNotificationsForEditorDisabled());
+
+			Subsystem.SetGraphAutomaticRegenerationPaused(Graph.Get(), true);
+			Subsystem.SetGraphAutomaticRegenerationPaused(Graph.Get(), false);
+			TestTrue(TEXT("Pause and resume preserve existing suppression"), Graph->AreNotificationsForEditorDisabled());
+			Graph->EnableNotificationsForEditor();
+			TestFalse(TEXT("Suppression remains balanced"), Graph->AreNotificationsForEditorDisabled());
+
+			Graph->ToggleUserPausedNotificationsForEditor();
+			TestTrue(TEXT("Query sees toolbar pause"), Subsystem.IsGraphAutomaticRegenerationPaused(Graph.Get()));
+			Subsystem.SetGraphAutomaticRegenerationPaused(Graph.Get(), false);
+			TestFalse(TEXT("Scripting resumes toolbar pause"), Graph->NotificationsForEditorArePausedByUser());
+		});
+
+		It(TEXT("rejects a null graph when setting pause"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([]()
+			{
+				PCGEditorScriptingTest::GetSubsystem().SetGraphAutomaticRegenerationPaused(nullptr, true);
+			});
+
+			ExpectExceptionContains(TEXT("Graph not found"));
+		});
+
+		It(TEXT("rejects a null graph when querying pause"), [this]()
+		{
+			ExceptionHandler->CaptureErrorsIn([this]()
+			{
+				TestFalse(TEXT("Invalid graph returns false"), PCGEditorScriptingTest::GetSubsystem().IsGraphAutomaticRegenerationPaused(nullptr));
+			});
+
+			ExpectExceptionContains(TEXT("Graph not found"));
+		});
+	});
+
 	Describe(TEXT("SubsystemIntegration"), [this]()
 	{
 		It(TEXT("resolves the live subsystem and executes registered tools"), [this]()
