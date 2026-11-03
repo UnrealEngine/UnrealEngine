@@ -31,6 +31,11 @@ public class LyraGameTarget : TargetRules
 		bool bIsTest = Target.Configuration == UnrealTargetConfiguration.Test;
 		bool bIsShipping = Target.Configuration == UnrealTargetConfiguration.Shipping;
 		bool bIsDedicatedServer = Target.Type == TargetType.Server;
+		if (Target.Type == TargetType.Game)
+		{
+			// Offline and listen-server matches run the authority-side game code (bots, teams, damage, server travel)
+			Target.bWithServerCode = true;
+		}
 		if (Target.BuildEnvironment == TargetBuildEnvironment.Unique)
 		{
 			Target.CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Error;
