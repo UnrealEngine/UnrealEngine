@@ -138,6 +138,7 @@ public:
 
 public:
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChainEvent) override;
+	UE_API virtual void PostEditUndo() override;
 
 private:
 	static UE_API const UFunction* GetEventSignature(const UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintPropertyPath& PropertyPath);

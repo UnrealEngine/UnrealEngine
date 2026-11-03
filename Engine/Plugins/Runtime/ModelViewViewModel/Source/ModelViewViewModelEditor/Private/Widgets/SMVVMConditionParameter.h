@@ -41,6 +41,7 @@ private:
 
 	void HandleFieldSelectionChanged(FMVVMLinkedPinValue Value, SFieldSelectorMenu::ESelectionType SelectionType);
 	FFieldSelectionContext GetSelectedSelectionContext() const;
+	void HandleWrapperGraphModified();
 
 	int32 GetCurrentWidgetIndex() const;
 
