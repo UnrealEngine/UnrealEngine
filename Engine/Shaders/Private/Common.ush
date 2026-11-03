@@ -1703,7 +1703,7 @@ float2 RayIntersectSphere(float3 RayOrigin, float3 RayDirection, float4 Sphere)
 }
 
 /** Transforms a vector from tangent space to world space */
-MaterialFloat3 TransformTangentVectorToWorld(MaterialFloat3x3 TangentToWorld, MaterialFloat3 InTangentVector)
+float3 TransformTangentVectorToWorld(float3x3 TangentToWorld, float3 InTangentVector)
 {
 	// Transform directly to world space
 	// The vector transform is optimized for this case, only one vector-matrix multiply is needed

@@ -209,7 +209,7 @@ half3 DualSpecularGGX(half AverageRoughness, half Lobe0Roughness, half Lobe1Roug
 }
 
 // UE_DEPRECATED 5.7 - Deprecated by Substrate
-FDirectLighting DefaultLitBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
+FDirectLighting DefaultLitBxDF( FGBufferData GBuffer, half3 N, float3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
 	BxDFContext Context;
 	FDirectLighting Lighting;
@@ -1136,7 +1136,7 @@ FDirectLighting ToonBxDF(FGBufferData GBuffer, half3 N, half3 V, FAreaLight Area
 #endif // SUBSTRATE_ENABLED
 
 // UE_DEPRECATED 5.7 - Deprecated by Substrate - Substrate uses SubstrateEvaluateBSDFCommon() instead
-FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
+FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, float3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
 #if WEBGPU_PROFILE_SM5
 	// w177: DXC turns this switch of returns (with its shared case labels) into a SPIR-V switch whose cases fall through once
