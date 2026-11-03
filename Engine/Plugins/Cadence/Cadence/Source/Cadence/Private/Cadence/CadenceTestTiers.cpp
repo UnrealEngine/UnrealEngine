@@ -17,9 +17,6 @@ namespace UE::Cadence::Private
 
 		/** Owned by a change that may not be in this build; skipped without a warning when missing. */
 		bool bOptional;
-
-		/** Set at console priority, so CadenceSceneGraph's SetByCode sync of the Verse-side CVars to cadence.Enable cannot undo it. */
-		bool bOutrankCadenceSync = false;
 	};
 
 	/** Columns are tiers 1-6: stock async physics, blocking async physics pacing, fixed tick, fixed tick with Cadence input, full Cadence resimulation, variable frame over blocking async physics pacing. */
@@ -42,15 +39,51 @@ namespace UE::Cadence::Private
 		{ TEXT("p.Resim.GuardFromPerformanceCollapse"),        { TEXT("1"), TEXT("0"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("0") },  false },
 		{ TEXT("VerseInput.RaiseInputsOnServerFrame"),         { TEXT("1"), TEXT("1"),  TEXT("1"), TEXT("1"), TEXT("1"), TEXT("1") },  true },
 		/** Off everywhere: player_input lives on the PlayerState, so every client resolves every player's input_events, which observers need to predict other players' Verse input. */
-		{ TEXT("VerseInput.InputEventsOwnerRelevancy"),        { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("0") },  true, true },
+		{ TEXT("VerseInput.InputEventsOwnerRelevancy"),        { TEXT("0"), TEXT("0"),  TEXT("0"), TEXT("0"), TEXT("0"), TEXT("0") },  true },
 		/** verse.input.simproxy.Forward follows cadence.Enable and cadence.Input.ScheduleForwardedInput in CadenceSceneGraph. */
 	};
 
+	/**
+	 * Tiers set at SetByTemp under their own tag: above ini, hotfix and SetByCode values (CadenceSceneGraph's Verse-side CVar sync included),
+	 * below the console, so a console command still overrides a single CVar. The tag lets tier 0 remove the tier's entries and nothing else.
+	 */
+	static constexpr EConsoleVariableFlags HasDynamicsTierSetBy = ECVF_SetByTemp;
+	static const FName HasDynamicsTierTag(TEXT("cadence.Test.HasDynamicsTier"));
+
+	static bool bHasDynamicsTierApplied = false;
+
+	static void RestoreHasDynamicsTier()
+	{
+		if (!bHasDynamicsTierApplied)
+		{
+			return;
+		}
+
+		FString Restored;
+		for (const FHasDynamicsTierCVar& Entry : HasDynamicsTierCVars)
+		{
+			if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Entry.Name))
+			{
+				CVar->Unset(HasDynamicsTierSetBy, HasDynamicsTierTag);
+				Restored += FString::Printf(TEXT(" %s=%s"), Entry.Name, *CVar->GetString());
+			}
+		}
+		bHasDynamicsTierApplied = false;
+
+		UE_CADENCE_LOG(Log, "cadence.Test.HasDynamicsTier 0 restored:%ls", *Restored);
+	}
+
 	static void ApplyHasDynamicsTier(int32 Tier)
 	{
+		if (Tier == 0)
+		{
+			RestoreHasDynamicsTier();
+			return;
+		}
+
 		if (Tier < 1 || Tier > NumHasDynamicsTiers)
 		{
-			UE_CLOGF(Tier != 0, LogCadence, Warning, "cadence.Test.HasDynamicsTier %d does not exist; the tiers are 1 to %d, 0 touches nothing.", Tier, NumHasDynamicsTiers);
+			UE_CADENCE_LOG(Warning, "cadence.Test.HasDynamicsTier %d does not exist; the tiers are 1 to %d, 0 restores what a tier set.", Tier, NumHasDynamicsTiers);
 			return;
 		}
 
@@ -67,10 +100,10 @@ namespace UE::Cadence::Private
 				continue;
 			}
 
-			/** SetByCode outranks ini and hotfix values, while a later console command can still override a single CVar. */
-			CVar->Set(Entry.Values[Tier - 1], Entry.bOutrankCadenceSync ? ECVF_SetByConsole : ECVF_SetByCode);
+			CVar->Set(Entry.Values[Tier - 1], HasDynamicsTierSetBy, HasDynamicsTierTag);
 			Applied += FString::Printf(TEXT(" %s=%s"), Entry.Name, *CVar->GetString());
 		}
+		bHasDynamicsTierApplied = true;
 
 		UE_CADENCE_LOG(Log, "cadence.Test.HasDynamicsTier %d applied:%ls", Tier, *Applied);
 	}
@@ -79,7 +112,7 @@ namespace UE::Cadence::Private
 		TEXT("cadence.Test.HasDynamicsTier"),
 		0,
 		TEXT("Sets every CVar of one networked physics test setup, for comparing <predicts> has_dynamics calls across setups.\n")
-		TEXT("Set the same tier on the server and every client. 0 = touch nothing.\n")
+		TEXT("Set the same tier on the server and every client. 0 = remove what a tier set, back to each CVar's value without the tier. A console command still overrides one CVar of a tier.\n")
 		TEXT("1 = stock async interpolated physics, Cadence off.\n")
 		TEXT("2 = blocking async physics pacing (p.AsyncPhysicsBlockMode 1, one-step interpolation look-behind), Cadence off.\n")
 		TEXT("3 = Cadence fixed tick with FixedSync physics, no Cadence input, stock physics resim from recorded push data.\n")
