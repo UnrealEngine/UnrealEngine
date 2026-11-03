@@ -31,6 +31,8 @@ void SEventParameter::Construct(const FArguments& InArgs, UWidgetBlueprint* InWi
 
 	ViewEvent = InArgs._Event;
 	check(InArgs._Event);
+	// Undo/Redo can destroy the UEdGraphPin that GraphPin points to.
+	InArgs._Event->OnWrapperGraphModified.AddSP(this, &SEventParameter::HandleWrapperGraphModified);
 
 	ParameterId = InArgs._ParameterId;
 	check(ParameterId.IsValid());
@@ -128,6 +130,13 @@ void SEventParameter::Construct(const FArguments& InArgs, UWidgetBlueprint* InWi
 int32 SEventParameter::GetCurrentWidgetIndex() const
 {
 	return bDefaultValueVisible && bAllowDefault ? 0 : 1;
+}
+
+void SEventParameter::HandleWrapperGraphModified()
+{
+	GraphPin.Reset();
+	bDefaultValueVisible = false;
+	Invalidate(EInvalidateWidgetReason::Layout);
 }
 
 ECheckBoxState SEventParameter::OnGetIsBindArgumentChecked() const 

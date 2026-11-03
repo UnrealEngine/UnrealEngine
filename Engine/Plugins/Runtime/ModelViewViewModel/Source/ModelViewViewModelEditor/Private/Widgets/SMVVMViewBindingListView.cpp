@@ -4,6 +4,7 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "BlueprintEditor.h"
+#include "CoreGlobals.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Views/TableViewMetadata.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -383,22 +384,16 @@ void SBindingsList::ConditionParametersRegenerate(UMVVMBlueprintViewCondition* C
 	}
 }
 
-EActiveTimerReturnType SBindingsList::HandleDeferredRefresh(double InCurrentTime, float InDeltaTime)
-{
-	bRefreshPending = false;
-	Refresh();
-	return EActiveTimerReturnType::Stop;
-}
-
 void SBindingsList::Refresh()
 {
-	// Refreshing can create wrapper graphs, which opens transactions. Wait until the undo/redo is applied.
 	if (GIsTransacting)
 	{
-		if (!bRefreshPending)
+		AllRootGroups.Reset();
+		FilteredRootGroups.Reset();
+
+		if (!RefreshAfterTransactionHandle.IsValid())
 		{
-			bRefreshPending = true;
-			RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SBindingsList::HandleDeferredRefresh));
+			RefreshAfterTransactionHandle = RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SBindingsList::RefreshAfterTransaction));
 		}
 		return;
 	}
@@ -780,8 +775,20 @@ void SBindingsList::Refresh()
 				continue;
 			}
 
+			const FMVVMBlueprintPropertyPath& DestinationPath = Condition->GetDestinationPath();
+			bool bHasValidDestination = DestinationPath.IsValid();
+			if (bHasValidDestination)
+			{
+				const TArray<UE::MVVM::FMVVMConstFieldVariant> DestinationFields = DestinationPath.GetCompleteFields(WidgetBlueprint);
+				bHasValidDestination = !DestinationFields.IsEmpty()
+					&& !DestinationFields.ContainsByPredicate([](const UE::MVVM::FMVVMConstFieldVariant& Field) { return Field.IsEmpty(); });
+			}
+
 			// Make sure the graph is up to date
-			Condition->GetOrCreateWrapperGraph();
+			if (bHasValidDestination)
+			{
+				Condition->GetOrCreateWrapperGraph();
+			}
 
 			// Find the group entry
 			FPreviousGroup* PreviousGroupEntry = FindPreviousGroupEntry(GroupName);
@@ -815,6 +822,11 @@ void SBindingsList::Refresh()
 
 			// Register to any modifications made by the graph
 			RegisterWrapperGraphModified(Condition, ConditionEntry);
+
+			if (!bHasValidDestination || Condition->GetWrapperDestinationNode() == nullptr)
+			{
+				continue;
+			}
 
 			// Create/Find entries for function parameters
 			for (const FMVVMBlueprintPin& Pin : Condition->GetPins())
@@ -872,6 +884,13 @@ void SBindingsList::Refresh()
 			Private::ExpandAll(TreeView, Entry);
 		}
 	}
+}
+
+EActiveTimerReturnType SBindingsList::RefreshAfterTransaction(double InCurrentTime, float InDeltaTime)
+{
+	RefreshAfterTransactionHandle.Reset();
+	ForceRefresh();
+	return EActiveTimerReturnType::Stop;
 }
 
 void SBindingsList::ForceRefresh()

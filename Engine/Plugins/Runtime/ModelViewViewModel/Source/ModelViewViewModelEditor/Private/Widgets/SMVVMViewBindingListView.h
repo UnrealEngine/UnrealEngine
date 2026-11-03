@@ -75,10 +75,10 @@ private:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	void ForceRefresh();
+	EActiveTimerReturnType RefreshAfterTransaction(double InCurrentTime, float InDeltaTime);
 	template<typename TEntryValueType>
 	void RegisterWrapperGraphModified(TEntryValueType* EntryValue, TSharedPtr<FBindingEntry> GroupEntry);
 	void HandleRefreshChildren(FObjectKey EntryKey);
-	EActiveTimerReturnType HandleDeferredRefresh(double InCurrentTime, float InDeltaTime);
 
 private:
 	TWeakPtr<SBindingsPanel> BindingPanel;
@@ -88,10 +88,10 @@ private:
 	TArray<TSharedPtr<FBindingEntry>> FilteredRootGroups;
 	TWeakObjectPtr<UMVVMWidgetBlueprintExtension_View> MVVMExtension;
 	TWeakPtr<FWidgetBlueprintEditor> WeakBlueprintEditor;
+	TSharedPtr<FActiveTimerHandle> RefreshAfterTransactionHandle;
 	mutable bool bSelectionChangedGuard = false;
 	FText FilterText;
 	EFilterMode FilterMode = EFilterMode::All;
-	bool bRefreshPending = false;
 };
 
 } // namespace UE::MVVM
