@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/WorldPartitionEditorState.h"
-#include "WorldPartition/LoaderAdapter/LoaderAdapterShape.h"
-#include "WorldPartition/WorldPartitionEditorLoaderAdapter.h"
+#include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionActorLoaderInterface.h"
 #include "WorldPartition/WorldPartitionEditorSettings.h"
 #include "Engine/World.h"
 #include "LocationVolume.h"
@@ -114,11 +114,7 @@ UEditorState::FOperationResult UWorldPartitionEditorState::RestoreState() const
 			LoadedEditorRegionsHashes.FindOrAdd(GetRegionHash(LoadedRegion), &bAlreadyInSet);
 			if (!bAlreadyInSet)
 			{
-				UWorldPartitionEditorLoaderAdapter* EditorLoaderAdapter = CurrentWorld->GetWorldPartition()->CreateEditorLoaderAdapter<FLoaderAdapterShape>(CurrentWorld, LoadedRegion, TEXT("Loaded Region"));
-				IWorldPartitionActorLoaderInterface::ILoaderAdapter* LoaderAdapter = EditorLoaderAdapter->GetLoaderAdapter();
-				check(LoaderAdapter);
-				LoaderAdapter->SetUserCreated(true);
-				LoaderAdapter->Load();
+				CurrentWorld->GetWorldPartition()->CreateLoadedEditorRegion(LoadedRegion, /*bInUserCreated=*/true);
 				NbRegionsLoaded++;
 			}
 		}
