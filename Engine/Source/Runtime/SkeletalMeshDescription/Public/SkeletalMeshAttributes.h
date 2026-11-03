@@ -111,9 +111,13 @@ public:
 	 */
 	SKELETALMESHDESCRIPTION_API TArray<FName> GetSkinWeightProfileNames(const bool bInUserDefinedOnly = false) const;
 	
-	/// Returns \c true if the given identifier is a valid profile name. If the name is empty, or matches the default profile,
-	/// then the profile name is considered invalid. 
+	/// Returns \c true if the given identifier is a valid profile name. If the name is empty, matches the default profile,
+	/// or is too long to form a skin weight attribute name, then the profile name is considered invalid.
 	static SKELETALMESHDESCRIPTION_API bool IsValidSkinWeightProfileName(const FName InProfileName);
+
+	/// Returns \c true if the given profile name is too long for its prefixed skin weight attribute name to fit in an FName.
+	/// A canonical trailing "_number" is stored separately by FName and does not count against the limit.
+	static SKELETALMESHDESCRIPTION_API bool IsSkinWeightProfileNameTooLong(const FName InProfileName);
 
 	/// Helper function that indicates whether an attribute name represents a skin weight attribute.
 	static SKELETALMESHDESCRIPTION_API bool IsSkinWeightAttribute(const FName InAttributeName);

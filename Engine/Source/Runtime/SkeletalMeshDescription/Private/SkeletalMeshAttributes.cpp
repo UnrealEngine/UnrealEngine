@@ -512,7 +512,15 @@ TArray<FName> FSkeletalMeshAttributesShared::GetSkinWeightProfileNames(const boo
 
 bool FSkeletalMeshAttributesShared::IsValidSkinWeightProfileName(const FName InProfileName)
 {
-	return !InProfileName.IsNone() && !InProfileName.IsEqual(DefaultSkinWeightProfileName, ENameCase::IgnoreCase);
+	return !InProfileName.IsNone() && !InProfileName.IsEqual(DefaultSkinWeightProfileName, ENameCase::IgnoreCase) && !IsSkinWeightProfileNameTooLong(InProfileName);
+}
+
+bool FSkeletalMeshAttributesShared::IsSkinWeightProfileNameTooLong(const FName InProfileName)
+{
+	// The attribute name is "<prefix><plain profile name>" and must fit in an FName (NAME_SIZE includes
+	// the terminator). A canonical trailing "_number" is stored separately by FName, outside the limit,
+	// so only the plain part counts.
+	return SkinWeightAttributeNamePrefix().Len() + InProfileName.GetDisplayNameEntry()->GetNameLength() > NAME_SIZE - 1;
 }
 
 bool FSkeletalMeshAttributesShared::IsSkinWeightAttribute(const FName InAttributeName)
@@ -545,7 +553,13 @@ FName FSkeletalMeshAttributesShared::CreateSkinWeightAttributeName(const FName I
 	if (InProfileName.IsNone() || InProfileName.IsEqual(FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName, ENameCase::IgnoreCase))
 	{
 		return MeshAttribute::Vertex::SkinWeights;
-	}	
+	}
+
+	// The combined name would fail the FName constructor's fatal length check.
+	if (IsSkinWeightProfileNameTooLong(InProfileName))
+	{
+		return NAME_None;
+	}
 
 	return FName(SkinWeightAttributeNamePrefix() + InProfileName.ToString());
 }

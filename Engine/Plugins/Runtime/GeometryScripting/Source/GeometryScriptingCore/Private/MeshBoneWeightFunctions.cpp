@@ -189,6 +189,12 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::MeshCreateBoneWeig
 	bProfileExisted = false;
 	if (TargetMesh)
 	{
+		if (FSkeletalMeshAttributes::IsSkinWeightProfileNameTooLong(Profile.GetProfileName()))
+		{
+			AppendError(static_cast<UGeometryScriptDebug*>(nullptr), EGeometryScriptErrorType::InvalidInputs, LOCTEXT("CreateBoneWeights_ProfileNameTooLong", "MeshCreateBoneWeights: Profile name is too long to form a skin weight attribute name"));
+			return TargetMesh;
+		}
+
 		TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh)
 		{
 			if (EditMesh.HasAttributes() == false)
@@ -627,6 +633,11 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::ComputeSmoothBoneW
 		AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ComputeSmoothBoneWeights_InvalidInput", "ComputeSmoothBoneWeights: TargetMesh is Null"));
 		return TargetMesh;
 	}
+	if (FSkeletalMeshAttributes::IsSkinWeightProfileNameTooLong(Profile.GetProfileName()))
+	{
+		AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ComputeSmoothBoneWeights_ProfileNameTooLong", "ComputeSmoothBoneWeights: Profile name is too long to form a skin weight attribute name"));
+		return TargetMesh;
+	}
 	if (Skeleton == nullptr)
 	{
 		AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ComputeSmoothBoneWeights_InvalidSkeleton", "ComputeSmoothBoneWeights: Skeleton is Null"));
@@ -678,6 +689,11 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::TransferBoneWeight
 	if (TargetMesh == nullptr)
 	{
 		AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("TransferBoneWeightsFromMesh_InvalidTargetMesh", "TransferBoneWeightsFromMesh: Target Mesh is Null"));
+		return TargetMesh;
+	}
+	if (FSkeletalMeshAttributes::IsSkinWeightProfileNameTooLong(Options.TargetProfile.GetProfileName()))
+	{
+		AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("TransferBoneWeightsFromMesh_ProfileNameTooLong", "TransferBoneWeightsFromMesh: Target Profile name is too long to form a skin weight attribute name"));
 		return TargetMesh;
 	}
 

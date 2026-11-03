@@ -1262,8 +1262,14 @@ void FDynamicMeshToMeshDescription::Convert_NoSharedInstances(const FDynamicMesh
 		for (const TTuple<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttributeInfo: MeshIn->Attributes()->GetSkinWeightsAttributes())
 		{
 			FName ProfileName = AttributeInfo.Key;
-		
+
 			FSkinWeightsVertexAttributesRef& VertexBoneWeights = VertexBoneWeightsMap[ProfileName];
+			if (!VertexBoneWeights.IsValid())
+			{
+				// Profile failed to register, e.g. a name too long for a skin weight attribute FName
+				UE_LOGF(LogTemp, Warning, "FDynamicMeshToMeshDescription - could not create skin weight attribute for profile %ls", *ProfileName.ToString());
+				continue;
+			}
 
 			const FDynamicMeshVertexSkinWeightsAttribute *MeshSkinWeights = AttributeInfo.Value.Get();
 			for (int32 VertexIndex = 0; VertexIndex < MapV.Num(); VertexIndex++)
