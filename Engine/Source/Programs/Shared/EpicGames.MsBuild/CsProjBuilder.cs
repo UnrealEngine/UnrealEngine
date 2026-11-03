@@ -276,14 +276,13 @@ namespace EpicGames.MsBuild
 				buildRecords.AddOrUpdate(entry.ProjectFile, entry, (key, oldValue) => entry);
 			});
 
-			// The environment variables each project reads, with no values until a build succeeds, so that a project that fails
-			// to build is built again. Found in one pass rather than in the loop above, since nearly every project imports the same
-			// files and each is read only once.
+			// Record the environment variables each project reads. Values are set on successful build only.
+			// Not in the loop above, since nearly every project imports the same files and each is read only once.
 			Dictionary<ProjectRootElement, (string[] Build, string[] NoneItems)> propertyReferences = [];
 			foreach (Project project in projects.Values.Where(x => !String.IsNullOrEmpty(x.FullPath)))
 			{
 				CsProjBuildRecord buildRecord = buildRecords[new FileReference(project.FullPath)].BuildRecord;
-				foreach (string name in GetEnvironmentVariablesRead(project, propertyReferences, hook))
+				foreach (string name in GetPropertyEnvironmentVariableNames(project, propertyReferences, hook))
 				{
 					buildRecord.EnvironmentVariables.Add(name, null);
 				}
@@ -486,11 +485,9 @@ namespace EpicGames.MsBuild
 				{
 					entry.BuildRecord.HostDepsFileHash = hook.GetHostDepsFileHash(entry.ProjectFile);
 
-					// Each variable was set when the project was evaluated. If something has unset it since, the null left here
-					// rebuilds the project next time, as for a failed build.
 					foreach (string name in entry.BuildRecord.EnvironmentVariables.Keys.ToList())
 					{
-						entry.BuildRecord.EnvironmentVariables[name] = Environment.GetEnvironmentVariable(name);
+						entry.BuildRecord.EnvironmentVariables[name] = CsProjBuildRecord.GetEnvironmentVariable(name);
 					}
 				}
 			});
@@ -618,15 +615,18 @@ namespace EpicGames.MsBuild
 		}
 
 		/// <summary>
-		/// Gets the environment variables that the project file and its imports, other than the .NET SDK's and NuGet's, read
-		/// while the project is evaluated. Variables that are not set are left out: a reference to one cannot be told apart
-		/// from the many references to properties that are only ever set optionally, such as ArtifactsPath.
+		/// Gets the properties that the project file and its imports (other than the .NET SDK's and NuGet's) read
+		/// while the project is evaluated, which an environment variable sets or could set.
 		/// </summary>
 		/// <param name="project">The evaluated project</param>
 		/// <param name="propertyReferences">The properties each file refers to, from <see cref="GetPropertyReferences"/>, shared
 		/// between projects since most import the same files</param>
 		/// <param name="hook">Interface to fetch data about the building environment</param>
-		private static HashSet<string> GetEnvironmentVariablesRead(Project project, Dictionary<ProjectRootElement, (string[] Build, string[] NoneItems)> propertyReferences, ICsProjBuildHook hook)
+		/// <returns>Environment variable names of the read properties.</returns>
+		private static HashSet<string> GetPropertyEnvironmentVariableNames(
+			Project project,
+			Dictionary<ProjectRootElement, (string[] Build, string[] NoneItems)> propertyReferences,
+			ICsProjBuildHook hook)
 		{
 			// A None item that does not say whether it is copied to the output is copied if the project's item definition says so
 			bool noneItemsCopied = project.ItemDefinitions.TryGetValue("None", out ProjectItemDefinition? noneDefinition)
@@ -652,15 +652,22 @@ namespace EpicGames.MsBuild
 					// The property as it was first set, since a project can reassign one that came from the environment, such as to
 					// append to it
 					ProjectProperty? property = project.GetProperty(name);
-					while (property is { IsEnvironmentProperty: false })
+					ProjectProperty? environmentProperty = property;
+					while (environmentProperty is { IsEnvironmentProperty: false })
 					{
-						property = property.Predecessor;
+						environmentProperty = environmentProperty.Predecessor;
 					}
 
 					// By the variable's own name: property names are case-insensitive, but variable names are not on every platform
-					if (property != null && Environment.GetEnvironmentVariable(property.Name) != null)
+					if (environmentProperty != null)
 					{
-						names.Add(property.Name);
+						names.Add(environmentProperty.Name);
+					}
+					// MSBuildThisFile and similar are reserved too, but differ per file, so the project has none of them to look at.
+					else if (property is not { IsGlobalProperty: true } and not { IsReservedProperty: true }
+						&& !name.StartsWith("MSBuildThisFile", StringComparison.OrdinalIgnoreCase))
+					{
+						names.Add(property?.Name ?? name);
 					}
 				}
 			}

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 
 #pragma warning disable CA2227 // Collection properties should be read only
@@ -48,7 +49,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Version number making it possible to quickly invalidate written records.
 		/// </summary>
-		public static readonly int CurrentVersion = 11;
+		public static readonly int CurrentVersion = 12;
 
 		/// <summary>
 		/// Build configuration for valid written records
@@ -100,7 +101,7 @@ namespace EpicGames.Core
 
 		/// <summary>
 		/// Environment variables the project reads while it is evaluated, such as a platform SDK's location, with the values it
-		/// was last built with. Each value is null until a build succeeds.
+		/// was last built with, empty for one that wasn't set. Each value is null until a build succeeds.
 		/// </summary>
 		public Dictionary<string, string?> EnvironmentVariables { get; set; } = [];
 
@@ -162,6 +163,29 @@ namespace EpicGames.Core
 		/// List of globs
 		/// </summary>
 		public List<Glob> Globs { get; set; } = [];
+
+		/// <summary>
+		/// Get an environment variable's value case-insensitively to match MSBuild.
+		/// </summary>
+		/// <param name="name">Name of the variable</param>
+		public static string GetEnvironmentVariable(string name)
+		{
+			string? value = Environment.GetEnvironmentVariable(name);
+
+			// Environment variables are case-insensitive on Windows.
+			if (value == null && !OperatingSystem.IsWindows())
+			{
+				foreach (DictionaryEntry variable in Environment.GetEnvironmentVariables())
+				{
+					if (String.Equals((string)variable.Key, name, StringComparison.OrdinalIgnoreCase))
+					{
+						value = (string?)variable.Value;
+						break;
+					}
+				}
+			}
+			return value ?? String.Empty;
+		}
 	}
 
 	/// <summary>

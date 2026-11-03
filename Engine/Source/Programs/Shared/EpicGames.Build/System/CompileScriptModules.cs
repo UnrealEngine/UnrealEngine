@@ -685,13 +685,15 @@ namespace UnrealBuildBase
 			}
 
 			// A changed environment variable can point the project at a different SDK's files without changing any recorded
-			// dependency. Values are recorded only after a successful build, so a project whose last build failed has none.
+			// dependency. Values are recorded only after a successful build.
 			foreach ((string name, string? value) in buildRecord.EnvironmentVariables)
 			{
-				string? currentValue = Environment.GetEnvironmentVariable(name);
+				string currentValue = CsProjBuildRecord.GetEnvironmentVariable(name);
 				if (value == null || currentValue != value)
 				{
-					validationFailureMessage = $"recorded environment variable {name} ({value ?? "none"}) does not match the current value ({currentValue ?? "unset"})";
+					string recordedText = value == null ? "none" : value.Length == 0 ? "unset" : value;
+					string currentText = currentValue.Length == 0 ? "unset" : currentValue;
+					validationFailureMessage = $"recorded environment variable {name} ({recordedText}) does not match the current value ({currentText})";
 					return false;
 				}
 			}
