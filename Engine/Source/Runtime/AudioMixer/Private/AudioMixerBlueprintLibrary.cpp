@@ -23,6 +23,50 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioMixerBlueprintLibrary)
 
+namespace UE::Audio::MixerBlueprintLibraryPrivate
+{
+	// Logs for callers with no script frame, and raises for Blueprint and Python callers.
+	static void RaiseError(const ANSICHAR* FunctionName, const FString& Reason)
+	{
+		const FString Message = FString::Printf(TEXT("%hs: %s"), FunctionName, *Reason);
+		UE_LOGF(LogAudioMixer, Warning, "%ls", *Message);
+		UKismetSystemLibrary::RaiseScriptError(Message);
+	}
+
+	static bool ValidateSubmixArgument(const ANSICHAR* FunctionName, const USoundSubmix* SoundSubmix)
+	{
+		if (!SoundSubmix)
+		{
+			RaiseError(FunctionName, TEXT("SoundSubmix must not be None"));
+			return false;
+		}
+		return true;
+	}
+
+	// The chain itself changes on the audio render thread, so only an index that can never be valid is caught here.
+	static bool ValidateChainIndex(const ANSICHAR* FunctionName, int32 SubmixChainIndex)
+	{
+		if (SubmixChainIndex < 0)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("SubmixChainIndex %d must not be negative"), SubmixChainIndex));
+			return false;
+		}
+		return true;
+	}
+
+	// Only for calls meant to apply something. Clearing or removing from a submix that isn't running is already done,
+	// and callers do it defensively, for example while a submix's registration is still queued.
+	static bool ValidateSubmixIsRunning(const ANSICHAR* FunctionName, const ::Audio::FMixerDevice& MixerDevice, const USoundSubmix& SoundSubmix)
+	{
+		if (!MixerDevice.GetSubmixInstance(&SoundSubmix).IsValid())
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' isn't running on this audio device"), *SoundSubmix.GetPathName()));
+			return false;
+		}
+		return true;
+	}
+}
+
 // This is our global recording task:
 static TUniquePtr<Audio::FAudioRecordingData> RecordingData;
 
@@ -148,13 +192,26 @@ void UAudioMixerBlueprintLibrary::ClearMasterSubmixEffects(const UObject* WorldC
 
 int32 UAudioMixerBlueprintLibrary::AddSubmixEffect(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, USoundEffectSubmixPreset* SubmixEffectPreset)
 {
-	if (!SubmixEffectPreset || !InSoundSubmix)
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	const ANSICHAR* FunctionName = "AddSubmixEffect";
+	if (!ValidateSubmixArgument(FunctionName, InSoundSubmix))
 	{
+		return 0;
+	}
+	if (!SubmixEffectPreset)
+	{
+		RaiseError(FunctionName, TEXT("SubmixEffectPreset must not be None"));
 		return 0;
 	}
 
 	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
+		if (!ValidateSubmixIsRunning(FunctionName, *MixerDevice, *InSoundSubmix))
+		{
+			return 0;
+		}
+
 		FSoundEffectSubmixInitData InitData;
 		InitData.DeviceID = MixerDevice->DeviceID;
 		InitData.SampleRate = MixerDevice->GetSampleRate();
@@ -176,17 +233,22 @@ void UAudioMixerBlueprintLibrary::RemoveSubmixEffectPreset(const UObject* WorldC
 
 void UAudioMixerBlueprintLibrary::RemoveSubmixEffect(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, USoundEffectSubmixPreset* InSubmixEffectPreset)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	const ANSICHAR* FunctionName = "RemoveSubmixEffect";
+	if (!ValidateSubmixArgument(FunctionName, InSoundSubmix))
+	{
+		return;
+	}
 	if (!InSubmixEffectPreset)
 	{
-		UE_LOGF(LogAudioMixer, Warning, "RemoveSubmixEffect was passed invalid submix effect preset");
-		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveSubmixEffect: SubmixEffectPreset must not be None"));
+		RaiseError(FunctionName, TEXT("SubmixEffectPreset must not be None"));
 		return;
 	}
 
 	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
-		uint32 SubmixPresetUniqueId = InSubmixEffectPreset->GetUniqueID();
-		MixerDevice->RemoveSubmixEffect(InSoundSubmix, SubmixPresetUniqueId);
+		MixerDevice->RemoveSubmixEffect(InSoundSubmix, InSubmixEffectPreset->GetUniqueID());
 	}
 }
 
@@ -197,6 +259,14 @@ void UAudioMixerBlueprintLibrary::RemoveSubmixEffectPresetAtIndex(const UObject*
 
 void UAudioMixerBlueprintLibrary::RemoveSubmixEffectAtIndex(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, int32 SubmixChainIndex)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	const ANSICHAR* FunctionName = "RemoveSubmixEffectAtIndex";
+	if (!ValidateSubmixArgument(FunctionName, InSoundSubmix) || !ValidateChainIndex(FunctionName, SubmixChainIndex))
+	{
+		return;
+	}
+
 	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->RemoveSubmixEffectAtIndex(InSoundSubmix, SubmixChainIndex);
@@ -210,15 +280,31 @@ void UAudioMixerBlueprintLibrary::ReplaceSoundEffectSubmix(const UObject* WorldC
 
 void UAudioMixerBlueprintLibrary::ReplaceSubmixEffect(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, int32 SubmixChainIndex, USoundEffectSubmixPreset* SubmixEffectPreset)
 {
-	if (!SubmixEffectPreset || !InSoundSubmix)
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	const ANSICHAR* FunctionName = "ReplaceSubmixEffect";
+	if (!ValidateSubmixArgument(FunctionName, InSoundSubmix) || !ValidateChainIndex(FunctionName, SubmixChainIndex))
 	{
+		return;
+	}
+	if (!SubmixEffectPreset)
+	{
+		RaiseError(FunctionName, TEXT("SubmixEffectPreset must not be None"));
 		return;
 	}
 
 	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
+		if (!ValidateSubmixIsRunning(FunctionName, *MixerDevice, *InSoundSubmix))
+		{
+			return;
+		}
+
+		// RemoveSubmixEffect finds an effect by its preset id, so the replacement needs one as AddSubmixEffect's effects do.
 		FSoundEffectSubmixInitData InitData;
+		InitData.DeviceID = MixerDevice->DeviceID;
 		InitData.SampleRate = MixerDevice->GetSampleRate();
+		InitData.ParentPresetUniqueId = SubmixEffectPreset->GetUniqueID();
 
 		TSoundEffectSubmixPtr SoundEffectSubmix = USoundEffectPreset::CreateInstance<FSoundEffectSubmixInitData, FSoundEffectSubmix>(InitData, *SubmixEffectPreset);
 		SoundEffectSubmix->SetEnabled(true);
@@ -229,6 +315,14 @@ void UAudioMixerBlueprintLibrary::ReplaceSubmixEffect(const UObject* WorldContex
 
 void UAudioMixerBlueprintLibrary::ClearSubmixEffects(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	const ANSICHAR* FunctionName = "ClearSubmixEffects";
+	if (!ValidateSubmixArgument(FunctionName, InSoundSubmix))
+	{
+		return;
+	}
+
 	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->ClearSubmixEffects(InSoundSubmix);
@@ -237,8 +331,26 @@ void UAudioMixerBlueprintLibrary::ClearSubmixEffects(const UObject* WorldContext
 
 void UAudioMixerBlueprintLibrary::SetSubmixEffectChainOverride(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, TArray<USoundEffectSubmixPreset*> InSubmixEffectPresetChain, float InFadeTimeSec)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	const ANSICHAR* FunctionName = "SetSubmixEffectChainOverride";
+	if (!ValidateSubmixArgument(FunctionName, InSoundSubmix))
+	{
+		return;
+	}
+	if (!InSubmixEffectPresetChain.ContainsByPredicate([](const USoundEffectSubmixPreset* Preset) { return Preset != nullptr; }))
+	{
+		RaiseError(FunctionName, TEXT("SubmixEffectPresetChain must contain at least one preset"));
+		return;
+	}
+
 	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
+		if (!ValidateSubmixIsRunning(FunctionName, *MixerDevice, *InSoundSubmix))
+		{
+			return;
+		}
+
 		TArray<FSoundEffectSubmixPtr> NewSubmixEffectPresetChain;
 
 		for (USoundEffectSubmixPreset* SubmixEffectPreset : InSubmixEffectPresetChain)
@@ -256,16 +368,21 @@ void UAudioMixerBlueprintLibrary::SetSubmixEffectChainOverride(const UObject* Wo
 				NewSubmixEffectPresetChain.Add(SoundEffectSubmix);
 			}
 		}
-		
-		if (NewSubmixEffectPresetChain.Num() > 0)
-		{
-			MixerDevice->SetSubmixEffectChainOverride(InSoundSubmix, NewSubmixEffectPresetChain, InFadeTimeSec);
-		}
+
+		MixerDevice->SetSubmixEffectChainOverride(InSoundSubmix, NewSubmixEffectPresetChain, InFadeTimeSec);
 	}
 }
 
 void UAudioMixerBlueprintLibrary::ClearSubmixEffectChainOverride(const UObject* WorldContextObject, USoundSubmix* InSoundSubmix, float InFadeTimeSec)
 {
+	using namespace UE::Audio::MixerBlueprintLibraryPrivate;
+
+	const ANSICHAR* FunctionName = "ClearSubmixEffectChainOverride";
+	if (!ValidateSubmixArgument(FunctionName, InSoundSubmix))
+	{
+		return;
+	}
+
 	if (Audio::FMixerDevice* MixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject))
 	{
 		MixerDevice->ClearSubmixEffectChainOverride(InSoundSubmix, InFadeTimeSec);
