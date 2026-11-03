@@ -22,43 +22,43 @@ namespace
 	  "generated_at": "2026-10-27T12:23:57Z",
 	  "channels": {
 	    "release": [
-	      { "version": "v0.18.0", "path": "release/v0.18.0/", "manifest": "release/v0.18.0/{ReleaseManifest}",
-	        "build_channel": "stable", "branch": "", "commit_subject": "Release 0.18.0",
+	      { "version": "v0.20.0", "path": "release/v0.20.0/", "manifest": "release/v0.20.0/{ReleaseManifest}",
+	        "build_channel": "stable", "branch": "", "commit_subject": "Release 0.20.0",
 	        "commit_date": "2026-10-21T10:15:02-04:00", "released_at": "2026-10-21T15:03:44Z",
-	        "server_version": "0.18.0", "platforms": ["windows-x64", "macos-arm64", "linux-x64"], "lore": [] }
+	        "server_version": "0.20.0", "platforms": ["windows-x64", "macos-arm64", "linux-x64"], "lore": [] }
 	    ],
 	    "dev": [
-	      { "version": "v0.18.0-92-g665c2333a8", "path": "dev/v0.18.0-92-g665c2333a8/",
-	        "manifest": "dev/v0.18.0-92-g665c2333a8/{ReleaseManifest}", "build_channel": "stable", "branch": "main",
+	      { "version": "v0.20.0-92-g665c2333a8", "path": "dev/v0.20.0-92-g665c2333a8/",
+	        "manifest": "dev/v0.20.0-92-g665c2333a8/{ReleaseManifest}", "build_channel": "stable", "branch": "main",
 	        "commit_subject": "Consolidate Tool Shelf personalities", "commit_date": "2026-10-27T08:11:49-04:00",
-	        "released_at": "2026-10-27T12:23:39Z", "server_version": "0.18.0",
+	        "released_at": "2026-10-27T12:23:39Z", "server_version": "0.20.0",
 	        "platforms": ["windows-x64", "macos-arm64", "linux-x64"], "lore": [] },
-	      { "version": "v0.18.0-91-gef340256d1", "path": "dev/v0.18.0-91-gef340256d1/",
-	        "manifest": "dev/v0.18.0-91-gef340256d1/{ReleaseManifest}", "build_channel": "stable", "branch": "main",
+	      { "version": "v0.20.0-91-gef340256d1", "path": "dev/v0.20.0-91-gef340256d1/",
+	        "manifest": "dev/v0.20.0-91-gef340256d1/{ReleaseManifest}", "build_channel": "stable", "branch": "main",
 	        "commit_subject": "Storage-API reads", "commit_date": "2026-10-27T08:10:39-04:00",
-	        "released_at": "2026-10-27T12:17:47Z", "server_version": "0.18.0",
+	        "released_at": "2026-10-27T12:17:47Z", "server_version": "0.20.0",
 	        "platforms": ["windows-x64", "macos-arm64", "linux-x64"], "lore": [] }
 	    ],
 	    "preview": [
-	      { "version": "v0.18.0-19-g5e6f7a8b9c-preview", "path": "preview/v0.18.0-19-g5e6f7a8b9c-preview/",
-	        "manifest": "preview/v0.18.0-19-g5e6f7a8b9c-preview/{ReleaseManifest}", "build_channel": "preview",
-	        "branch": "feature/new-inspector", "commit_date": "2026-10-28T16:20:00-04:00", "server_version": "0.18.0",
+	      { "version": "v0.20.0-19-g5e6f7a8b9c-preview", "path": "preview/v0.20.0-19-g5e6f7a8b9c-preview/",
+	        "manifest": "preview/v0.20.0-19-g5e6f7a8b9c-preview/{ReleaseManifest}", "build_channel": "preview",
+	        "branch": "feature/new-inspector", "commit_date": "2026-10-28T16:20:00-04:00", "server_version": "0.20.0",
 	        "platforms": ["windows-x64", "macos-arm64", "linux-x64"], "lore": [] }
 	    ],
 	    "pr": [
-	      { "pr": 1316, "version": "v0.18.0-20-g7a1b2c3d4e-pr1316-preview",
-	        "path": "pr/1316/v0.18.0-20-g7a1b2c3d4e-pr1316-preview/",
-	        "manifest": "pr/1316/v0.18.0-20-g7a1b2c3d4e-pr1316-preview/{ReleaseManifest}", "build_channel": "preview",
+	      { "pr": 1316, "version": "v0.20.0-20-g7a1b2c3d4e-pr1316-preview",
+	        "path": "pr/1316/v0.20.0-20-g7a1b2c3d4e-pr1316-preview/",
+	        "manifest": "pr/1316/v0.20.0-20-g7a1b2c3d4e-pr1316-preview/{ReleaseManifest}", "build_channel": "preview",
 	        "branch": "feature/remote-builds", "commit_subject": "Try a thing", "commit_date": "2026-10-23T09:48:11-04:00",
-	        "server_version": "0.18.0", "platforms": ["windows-x64", "macos-arm64", "linux-x64"], "lore": [] }
+	        "server_version": "0.20.0", "platforms": ["windows-x64", "macos-arm64", "linux-x64"], "lore": [] }
 	    ],
 	    "branch": [
 	      { "branch_slug": "experimental-canvas-prototype-ux",
-	        "version": "v0.18.0-34-g0badc0ffee-br-experimental-canvas-prototype-ux-preview",
-	        "path": "branch/experimental-canvas-prototype-ux/v0.18.0-34-g0badc0ffee-br-experimental-canvas-prototype-ux-preview/",
-	        "manifest": "branch/experimental-canvas-prototype-ux/v0.18.0-34-g0badc0ffee-br-experimental-canvas-prototype-ux-preview/{ReleaseManifest}",
+	        "version": "v0.20.0-34-g0badc0ffee-br-experimental-canvas-prototype-ux-preview",
+	        "path": "branch/experimental-canvas-prototype-ux/v0.20.0-34-g0badc0ffee-br-experimental-canvas-prototype-ux-preview/",
+	        "manifest": "branch/experimental-canvas-prototype-ux/v0.20.0-34-g0badc0ffee-br-experimental-canvas-prototype-ux-preview/{ReleaseManifest}",
 	        "build_channel": "preview", "branch": "experimental/canvas-prototype-UX", "commit_date": "2026-10-23T08:12:45-04:00",
-	        "server_version": "0.18.0", "platforms": ["windows-x64", "macos-arm64", "linux-x64"], "lore": [] }
+	        "server_version": "0.20.0", "platforms": ["windows-x64", "macos-arm64", "linux-x64"], "lore": [] }
 	    ],
 	    "nightly": [ { "version": "anything" } ]
 	  }
@@ -78,7 +78,7 @@ namespace
 	{
 		return FString::Printf(TEXT(R"JSON({"schema": 1, "channels": {"%s": [
 			{"version": "%s", "path": "%s", "manifest": "%s", "build_channel": "%s",
-			 "server_version": "0.18.0", "platforms": ["windows-x64", "macos-arm64", "linux-x64"]}]}})JSON"),
+			 "server_version": "0.20.0", "platforms": ["windows-x64", "macos-arm64", "linux-x64"]}]}})JSON"),
 			*Channel, *Version, *Path, *Manifest, *BuildChannel);
 	}
 
@@ -146,41 +146,41 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasRemoteIndexRejectsUnsafeEntries,
 
 bool FUnrealCanvasRemoteIndexRejectsUnsafeEntries::RunTest(const FString& Parameters)
 {
-	const FString Good = TEXT("v0.18.0-92-g665c2333a8");
+	const FString Good = TEXT("v0.20.0-92-g665c2333a8");
 	TestEqual(TEXT("baseline entry accepted"),
-		CountValidEntries(MakeDevIndex(Good, TEXT("dev/v0.18.0-92-g665c2333a8/"), ManifestIn(TEXT("dev/v0.18.0-92-g665c2333a8/")))), 1);
+		CountValidEntries(MakeDevIndex(Good, TEXT("dev/v0.20.0-92-g665c2333a8/"), ManifestIn(TEXT("dev/v0.20.0-92-g665c2333a8/")))), 1);
 
 	// The version is the install folder name and the path becomes a URL, so every one
 	// of these must be refused rather than repaired.
 	TestEqual(TEXT("traversal in version"),
 		CountValidEntries(MakeDevIndex(TEXT("../../evil"), TEXT("dev/../../evil/"), ManifestIn(TEXT("dev/../../evil/")))), 0);
 	TestEqual(TEXT("path outside its channel"),
-		CountValidEntries(MakeDevIndex(Good, TEXT("release/v0.18.0-92-g665c2333a8/"), ManifestIn(TEXT("release/v0.18.0-92-g665c2333a8/")))), 0);
+		CountValidEntries(MakeDevIndex(Good, TEXT("release/v0.20.0-92-g665c2333a8/"), ManifestIn(TEXT("release/v0.20.0-92-g665c2333a8/")))), 0);
 	TestEqual(TEXT("path differing only in case"),
-		CountValidEntries(MakeDevIndex(Good, TEXT("DEV/v0.18.0-92-g665c2333a8/"), ManifestIn(TEXT("DEV/v0.18.0-92-g665c2333a8/")))), 0);
+		CountValidEntries(MakeDevIndex(Good, TEXT("DEV/v0.20.0-92-g665c2333a8/"), ManifestIn(TEXT("DEV/v0.20.0-92-g665c2333a8/")))), 0);
 	TestEqual(TEXT("manifest elsewhere"),
-		CountValidEntries(MakeDevIndex(Good, TEXT("dev/v0.18.0-92-g665c2333a8/"), ManifestIn(TEXT("dev/other/")))), 0);
+		CountValidEntries(MakeDevIndex(Good, TEXT("dev/v0.20.0-92-g665c2333a8/"), ManifestIn(TEXT("dev/other/")))), 0);
 	TestEqual(TEXT("release-shaped name under dev"),
-		CountValidEntries(MakeDevIndex(TEXT("v0.18.0"), TEXT("dev/v0.18.0/"), ManifestIn(TEXT("dev/v0.18.0/")))), 0);
+		CountValidEntries(MakeDevIndex(TEXT("v0.20.0"), TEXT("dev/v0.20.0/"), ManifestIn(TEXT("dev/v0.20.0/")))), 0);
 	TestEqual(TEXT("short sha"),
-		CountValidEntries(MakeDevIndex(TEXT("v0.18.0-92-g665c233"), TEXT("dev/v0.18.0-92-g665c233/"), ManifestIn(TEXT("dev/v0.18.0-92-g665c233/")))), 0);
+		CountValidEntries(MakeDevIndex(TEXT("v0.20.0-92-g665c233"), TEXT("dev/v0.20.0-92-g665c233/"), ManifestIn(TEXT("dev/v0.20.0-92-g665c233/")))), 0);
 	TestEqual(TEXT("quote in version"),
-		CountValidEntries(MakeDevIndex(TEXT("v0.18.0-92-g665c2333a8\\\" --zip x"), TEXT("dev/x/"), ManifestIn(TEXT("dev/x/")))), 0);
+		CountValidEntries(MakeDevIndex(TEXT("v0.20.0-92-g665c2333a8\\\" --zip x"), TEXT("dev/x/"), ManifestIn(TEXT("dev/x/")))), 0);
 	TestEqual(TEXT("dev build marked preview"),
-		CountValidEntries(MakeDevIndex(Good, TEXT("dev/v0.18.0-92-g665c2333a8/"), ManifestIn(TEXT("dev/v0.18.0-92-g665c2333a8/")), TEXT("preview"))), 0);
+		CountValidEntries(MakeDevIndex(Good, TEXT("dev/v0.20.0-92-g665c2333a8/"), ManifestIn(TEXT("dev/v0.20.0-92-g665c2333a8/")), TEXT("preview"))), 0);
 	TestEqual(TEXT("unknown build channel"),
-		CountValidEntries(MakeDevIndex(Good, TEXT("dev/v0.18.0-92-g665c2333a8/"), ManifestIn(TEXT("dev/v0.18.0-92-g665c2333a8/")), TEXT("beta"))), 0);
+		CountValidEntries(MakeDevIndex(Good, TEXT("dev/v0.20.0-92-g665c2333a8/"), ManifestIn(TEXT("dev/v0.20.0-92-g665c2333a8/")), TEXT("beta"))), 0);
 
-	const FString PrVersion = TEXT("v0.18.0-20-g7a1b2c3d4e-pr1316-preview");
+	const FString PrVersion = TEXT("v0.20.0-20-g7a1b2c3d4e-pr1316-preview");
 	const FString PrMismatch = FString::Printf(TEXT(R"JSON({"schema": 1, "channels": {"pr": [
 		{"pr": 99, "version": "%s", "path": "pr/99/%s/", "manifest": "pr/99/%s/%s",
-		 "build_channel": "preview", "server_version": "0.18.0", "platforms": ["linux-x64"]}]}})JSON"), *PrVersion, *PrVersion, *PrVersion, UE::UnrealCanvas::ExternalNames::ReleaseManifestName);
+		 "build_channel": "preview", "server_version": "0.20.0", "platforms": ["linux-x64"]}]}})JSON"), *PrVersion, *PrVersion, *PrVersion, UE::UnrealCanvas::ExternalNames::ReleaseManifestName);
 	TestEqual(TEXT("pr number disagrees with version"), CountValidEntries(PrMismatch), 0);
 
-	const FString BranchVersion = TEXT("v0.18.0-34-g0badc0ffee-br-exp-preview");
+	const FString BranchVersion = TEXT("v0.20.0-34-g0badc0ffee-br-exp-preview");
 	const FString StableBranch = FString::Printf(TEXT(R"JSON({"schema": 1, "channels": {"branch": [
 		{"branch_slug": "exp", "version": "%s", "path": "branch/exp/%s/", "manifest": "branch/exp/%s/%s",
-		 "build_channel": "stable", "server_version": "0.18.0", "platforms": ["linux-x64"]}]}})JSON"), *BranchVersion, *BranchVersion, *BranchVersion, UE::UnrealCanvas::ExternalNames::ReleaseManifestName);
+		 "build_channel": "stable", "server_version": "0.20.0", "platforms": ["linux-x64"]}]}})JSON"), *BranchVersion, *BranchVersion, *BranchVersion, UE::UnrealCanvas::ExternalNames::ReleaseManifestName);
 	TestEqual(TEXT("-preview suffix on a stable branch build is read as part of its slug, which then mismatches"),
 		CountValidEntries(StableBranch), 0);
 
@@ -211,12 +211,12 @@ bool FUnrealCanvasRemoteFilterAndNewest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("unknown platform lists nothing"), FilterRemoteBuilds(Index->Builds, TEXT("linux-arm64"), true).Num(), 0);
 	TestEqual(TEXT("no platform lists nothing"), FilterRemoteBuilds(Index->Builds, FString(), true).Num(), 0);
 
-	// 0.18.1 is inside [MIN, MAX], but a nonzero patch is the eap release line, and this
+	// 0.20.1 is inside [MIN, MAX], but a nonzero patch is the eap release line, and this
 	// stream takes only main-line (x.y.0) servers; see IsServerVersionSupported.
 	TArray<FUnrealCanvasRemoteBuild> WrongLine = Index->Builds;
 	for (FUnrealCanvasRemoteBuild& Build : WrongLine)
 	{
-		Build.ServerVersion = TEXT("0.18.1");
+		Build.ServerVersion = TEXT("0.20.1");
 	}
 	TestEqual(TEXT("an eap-line server is not this stream's"), FilterRemoteBuilds(WrongLine, TEXT("linux-x64"), true).Num(), 0);
 
@@ -224,7 +224,7 @@ bool FUnrealCanvasRemoteFilterAndNewest::RunTest(const FString& Parameters)
 	const FUnrealCanvasRemoteBuild* Newest = FindNewestOfferedBuild(All);
 	if (TestNotNull(TEXT("newest offered"), Newest))
 	{
-		TestEqual(TEXT("newest dev build wins"), Newest->Version, TEXT("v0.18.0-92-g665c2333a8"));
+		TestEqual(TEXT("newest dev build wins"), Newest->Version, TEXT("v0.20.0-92-g665c2333a8"));
 	}
 	return true;
 }
@@ -237,8 +237,8 @@ bool FUnrealCanvasRemoteStoreUrl::RunTest(const FString& Parameters)
 {
 	const FString Store = TEXT("https://example.invalid/canvas-prototype");
 	const FString ZipName = FString::Printf(TEXT("%s-linux-x64.zip"), UE::UnrealCanvas::ExternalNames::ServerName);
-	TestEqual(TEXT("plain join"), MakeStoreUrl(Store, TEXT("dev/v0.18.0-92-g665c2333a8/") + ZipName),
-		Store + TEXT("/dev/v0.18.0-92-g665c2333a8/") + ZipName);
+	TestEqual(TEXT("plain join"), MakeStoreUrl(Store, TEXT("dev/v0.20.0-92-g665c2333a8/") + ZipName),
+		Store + TEXT("/dev/v0.20.0-92-g665c2333a8/") + ZipName);
 	TestTrue(TEXT("parent folder"), MakeStoreUrl(Store, TEXT("dev/../../other/index.json")).IsEmpty());
 	TestTrue(TEXT("absolute"), MakeStoreUrl(Store, TEXT("/etc/passwd")).IsEmpty());
 	TestTrue(TEXT("query"), MakeStoreUrl(Store, TEXT("index.json?list")).IsEmpty());
@@ -301,7 +301,7 @@ bool FUnrealCanvasRemoteDropdownGroups::RunTest(const FString& Parameters)
 	}
 
 	FUnrealCanvasVersionInfo Installed;
-	Installed.FolderName = TEXT("v0.18.0-91-gef340256d1");
+	Installed.FolderName = TEXT("v0.20.0-91-gef340256d1");
 	const TArray<FUnrealCanvasVersionInfo> Rows = FUnrealCanvasVersionManager::BuildRemoteVersions(
 		FilterRemoteBuilds(Index->Builds, TEXT("linux-x64"), /*bIncludePreviewBuilds=*/true), { Installed });
 
@@ -312,11 +312,11 @@ bool FUnrealCanvasRemoteDropdownGroups::RunTest(const FString& Parameters)
 	}
 	const TArray<FString> Expected =
 	{
-		TEXT("# Releases"), TEXT("v0.18.0"),
-		TEXT("# Main"), TEXT("v0.18.0-92-g665c2333a8"),
-		TEXT("# Previews"), TEXT("v0.18.0-19-g5e6f7a8b9c-preview"),
-		TEXT("# Pull requests"), TEXT("v0.18.0-20-g7a1b2c3d4e-pr1316-preview"),
-		TEXT("# Branch: experimental/canvas-prototype-UX"), TEXT("v0.18.0-34-g0badc0ffee-br-experimental-canvas-prototype-ux-preview"),
+		TEXT("# Releases"), TEXT("v0.20.0"),
+		TEXT("# Main"), TEXT("v0.20.0-92-g665c2333a8"),
+		TEXT("# Previews"), TEXT("v0.20.0-19-g5e6f7a8b9c-preview"),
+		TEXT("# Pull requests"), TEXT("v0.20.0-20-g7a1b2c3d4e-pr1316-preview"),
+		TEXT("# Branch: experimental/canvas-prototype-UX"), TEXT("v0.20.0-34-g0badc0ffee-br-experimental-canvas-prototype-ux-preview"),
 	};
 	TestEqual(TEXT("groups in order, installed build left out"), FString::Join(Shape, TEXT("|")), FString::Join(Expected, TEXT("|")));
 

@@ -1015,18 +1015,18 @@ bool FUnrealCanvasAssetFfmpegLaunchArgument::RunTest(const FString& Parameters)
 	const FServerVersion OldVersion{0, 10, 0};
 	const FServerVersion NewVersion{0, 12, 0};
 	TestTrue(TEXT("0.10.0 is no longer wire-compatible"), !IsServerVersionSupported(OldVersion));
-	TestTrue(TEXT("0.11.0 is skipped"), !IsServerVersionSupported(FServerVersion{0, 11, 0}));
+	TestTrue(TEXT("0.19.0 prints its events under the old prefix"), !IsServerVersionSupported(FServerVersion{0, 19, 0}));
 	// A RANGE, not a pin: a server release must not need an engine change
 	// here, so every version on this stream's release line up to MAX is in. A
 	// main build (x.y.0) and an eap release (x.y.z, z above 0) are each listed
 	// only by the stream on their line -- see UNREALCANVAS_SERVER_RELEASE_LINE in
 	// UnrealCanvasBridgeModule.h.
 	const bool bTakesEap = UNREALCANVAS_SERVER_RELEASE_LINE == EUnrealCanvasServerReleaseLine::Eap;
-	TestEqual(TEXT("0.12.0 is wire-compatible on the main line"), IsServerVersionSupported(NewVersion), !bTakesEap);
-	TestEqual(TEXT("a main build is listed only on the main line"), IsServerVersionSupported(FServerVersion{0, 18, 0}), !bTakesEap);
-	TestEqual(TEXT("a main release needs no plugin CL"), IsServerVersionSupported(FServerVersion{0, 19, 0}), !bTakesEap);
-	TestEqual(TEXT("an eap release is listed only on the eap line"), IsServerVersionSupported(FServerVersion{0, 18, 1}), bTakesEap);
-	TestEqual(TEXT("an eap patch release needs no plugin CL"), IsServerVersionSupported(FServerVersion{0, 18, 2}), bTakesEap);
+	TestEqual(TEXT("0.20.0 is wire-compatible on the main line"), IsServerVersionSupported(FServerVersion{0, 20, 0}), !bTakesEap);
+	TestEqual(TEXT("a main build is listed only on the main line"), IsServerVersionSupported(FServerVersion{0, 21, 0}), !bTakesEap);
+	TestEqual(TEXT("a main release needs no plugin CL"), IsServerVersionSupported(FServerVersion{0, 22, 0}), !bTakesEap);
+	TestEqual(TEXT("an eap release is listed only on the eap line"), IsServerVersionSupported(FServerVersion{0, 21, 1}), bTakesEap);
+	TestEqual(TEXT("an eap patch release needs no plugin CL"), IsServerVersionSupported(FServerVersion{0, 21, 2}), bTakesEap);
 	TestFalse(TEXT("the range has a ceiling"), IsServerVersionSupported(FServerVersion{1, 0, 0}));
 	TestFalse(TEXT("the ceiling holds on the eap line"), IsServerVersionSupported(FServerVersion{1, 0, 1}));
 	TestTrue(TEXT("old server gets no unknown flag"),
