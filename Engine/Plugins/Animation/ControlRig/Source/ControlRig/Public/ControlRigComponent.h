@@ -600,6 +600,7 @@ public:
 		
 	CONTROLRIG_API void SetControlRig(UControlRig* ControlRig);
 
+	UE_DEPRECATED(5.9, "Use SetControlRigAssetReference instead.")
 	UFUNCTION(BlueprintCallable, Category = "ControlRig", meta=(DeprecatedFunction, DeprecationMessage="Use SetControlRigAssetReference instead."))
 	CONTROLRIG_API void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
 	

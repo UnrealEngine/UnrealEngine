@@ -859,7 +859,7 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 
 				if (IsValid(ControlRigNode))
 				{
-					ControlRigNode->Node.SetControlRigClass(ControlRigClass);
+					ControlRigNode->Node.SetControlRigAssetReference(FControlRigAssetStrongReference(ControlRigClass));
 				}
 			}
 		}

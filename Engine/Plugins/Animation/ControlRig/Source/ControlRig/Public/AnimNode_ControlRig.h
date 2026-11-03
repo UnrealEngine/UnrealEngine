@@ -48,7 +48,9 @@ public:
 	UE_API virtual void InitializeProperties(const UObject* InSourceInstance, UClass* InTargetClass) override;
 	UE_API virtual void InitializeProperties(const UObject* InSourceInstance, FControlRigAssetStrongReference InTargetReference);
 	UE_API virtual void PropagateInputProperties(const UObject* InSourceInstance) override;
+	UE_DEPRECATED(5.9, "Use SetControlRigAssetReference instead")
 	UE_API void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
+	UE_API void SetControlRigAssetReference(const FControlRigAssetStrongReference& InControlRigAssetReference);
 
 private:
 	UE_API void HandleOnInitialized_AnyThread(URigVMHost*, const FName&);

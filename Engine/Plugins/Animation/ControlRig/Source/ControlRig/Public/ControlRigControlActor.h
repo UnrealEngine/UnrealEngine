@@ -30,6 +30,7 @@ public:
 	virtual void BeginPlay() override { Clear(); }
 	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	UE_API virtual void BeginDestroy() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -40,8 +41,13 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Control Actor")
 	TObjectPtr<class AActor> ActorToTrack;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Control Actor", meta = (DisallowCreateNew))
+	UE_DEPRECATED(5.9, "Use ControlRigAssetReference instead.")
+	UPROPERTY(BlueprintReadWrite, Category = "Control Actor", meta = (DeprecatedProperty, DeprecationMessage = "Use ControlRigAssetReference instead."))
 	TSubclassOf<UControlRig> ControlRigClass;
+
+	/** The Control Rig whose controls are displayed, either a blueprint class or a runtime asset */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Control Actor", meta = (DisallowCreateNew))
+	FControlRigAssetStrongReference ControlRigAssetReference;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Control Actor")
 	bool bRefreshOnTick;

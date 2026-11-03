@@ -478,7 +478,9 @@ public:
 
 	UE_API TArray<const FRigModuleReference*> FindModuleInstancesOfClass(const FString& InModuleClassPath) const;
 	UE_API TArray<const FRigModuleReference*> FindModuleInstancesOfClass(const FAssetData& InModuleAsset) const;
+	UE_DEPRECATED(5.9, "Use FindModuleInstancesOfSource that takes an FControlRigAssetSoftReference instead.")
 	UE_API TArray<const FRigModuleReference*> FindModuleInstancesOfClass(TSoftClassPtr<UControlRig> InClass) const;
+	UE_API TArray<const FRigModuleReference*> FindModuleInstancesOfSource(const FControlRigAssetSoftReference& InModuleSource) const;
 	
 	UE_API TArray<FName> GetSupportedEvents() const;
 

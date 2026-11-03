@@ -627,7 +627,12 @@ TArray<const FRigModuleReference*> FModularRigModel::FindModuleInstancesOfClass(
 
 TArray<const FRigModuleReference*> FModularRigModel::FindModuleInstancesOfClass(TSoftClassPtr<UControlRig> InClass) const
 {
-	return FindModuleInstancesOfClass(*InClass.ToString());
+	return FindModuleInstancesOfSource(FControlRigAssetSoftReference(InClass));
+}
+
+TArray<const FRigModuleReference*> FModularRigModel::FindModuleInstancesOfSource(const FControlRigAssetSoftReference& InModuleSource) const
+{
+	return FindModuleInstancesOfClass(InModuleSource.ToSoftObjectPath().GetAssetPathString());
 }
 
 TArray<FName> FModularRigModel::GetSupportedEvents() const
