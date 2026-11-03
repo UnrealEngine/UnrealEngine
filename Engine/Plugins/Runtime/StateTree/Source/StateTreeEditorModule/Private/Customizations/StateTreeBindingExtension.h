@@ -5,8 +5,14 @@
 #include "IDetailPropertyExtensionHandler.h"
 #include "IDetailPropertyChildrenCustomizationHandler.h"
 #include "PropertyBindingExtension.h"
+#include "Templates/Function.h"
 
 enum class EStateTreePropertyUsage : uint8;
+
+namespace UE::StateTree
+{
+	enum class ETaskCompletionCondition : uint8;
+}
 
 class IPropertyHandle;
 class IDetailLayoutBuilder;
@@ -18,6 +24,17 @@ namespace UE::StateTree::PropertyBinding
 {
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStateTreePropertyBindingChanged, const FPropertyBindingPath& /*SourcePath*/, const FPropertyBindingPath& /*TargetPath*/);
 	extern STATETREEEDITORMODULE_API FOnStateTreePropertyBindingChanged OnStateTreePropertyBindingChanged;
+
+	/** StateTree details adapter shared by the property widget and its editor tests. Owned by the widget or caller. */
+	struct FStateTreeBindingAdapter : UE::PropertyBinding::FCachedBindingData
+	{
+		using FCachedBindingData::FCachedBindingData;
+
+		/** Scopes a completion condition to one action, including actions that return before committing. */
+		virtual void WithTaskCompletionCondition(UE::StateTree::ETaskCompletionCondition InCondition, TFunctionRef<void()> InAction) = 0;
+	};
+
+	[[nodiscard]] TSharedRef<FStateTreeBindingAdapter> CreateCachedBindingData(IPropertyBindingBindingCollectionOwner* InOwner, const FPropertyBindingPath& InTargetPath, const TSharedPtr<IPropertyHandle>& InPropertyHandle, TConstArrayView<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> InAccessibleStructs);
 } // UE::StateTree::PropertyBinding
 
 class FStateTreeBindingExtension : public FPropertyBindingExtension
@@ -31,7 +48,7 @@ public:
 
 private:
 	virtual TSharedPtr<UE::PropertyBinding::FCachedBindingData> CreateCachedBindingData(IPropertyBindingBindingCollectionOwner* InBindingsOwner, const FPropertyBindingPath& InTargetPath, const TSharedPtr<IPropertyHandle>& InPropertyHandle, TConstArrayView<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> InAccessibleStructs) const override;
-	virtual bool CanBindToProperty(const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const override;
+	virtual bool CanBindToProperty(const IPropertyBindingBindingCollectionOwner& InBindingsOwner, const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const override;
 	virtual bool GetPromotionToParameterOverrideInternal(const FProperty& InProperty, bool& bOutOverride) const override;
 	virtual void UpdateContextStruct(TConstStructView<FPropertyBindingBindableStructDescriptor> InStructDesc,FBindingContextStruct& InOutContextStruct, TMap<FString, FText>& InOutSectionNames) const override;
 	virtual bool CanBindToArrayElements() const override

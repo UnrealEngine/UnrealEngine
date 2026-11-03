@@ -5,6 +5,9 @@
 #include "StateTreeState.h"
 #include "StateTreeEditorPropertyBindings.h"
 #include "StateTreeEditorTypes.h"
+#include "StateTreeEditorResult.h"
+#include "StateTreeDelegate.h"
+#include "Misc/Optional.h"
 #include "Debugger/StateTreeDebuggerTypes.h"
 #include "StateTreeEditorData.generated.h"
 
@@ -131,6 +134,7 @@ public:
 #endif
 
 	/** @return the public parameters ID that could be used for bindings within the Tree. */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
 	FGuid GetRootParametersGuid() const
 	{
 		return RootParametersGuid;
@@ -254,7 +258,7 @@ public:
 	}
 
 	/** Find the first extension of the requested type. */
-	UFUNCTION(BlueprintCallable, Category = "StateTree|Extension", Meta = (DisplayName="Get Extension", DeterminesOutputType = "ExtensionType"))
+	UFUNCTION(BlueprintCallable, Category = "StateTree|Extension", Meta = (DisplayName="Get Extension", ScriptName = "GetExtension", DeterminesOutputType = "ExtensionType"))
 	UE_API UStateTreeEditorDataExtension* K2_GetExtension(TSubclassOf<UStateTreeEditorDataExtension> ExtensionType);
 
 	/** Make sure the child and parent states are pointing to each other. */
@@ -299,6 +303,7 @@ public:
 
 	/**
 	 * Moves an existing sub tree to a specific location in the sub tree list.
+	 * @return true if moved; false when the subtree is already at that index.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Sub Tree", ScriptName = "MoveSubTree"))
@@ -348,6 +353,7 @@ public:
 
 	/**
 	 * Moves an existing evaluator to a specific location in the evaluator list.
+	 * @return true if moved; false when the evaluator is already at that index.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Evaluator", ScriptName = "MoveEvaluator"))
@@ -388,6 +394,7 @@ public:
 
 	/**
 	 * Moves an existing global task to a specific location in the global task list.
+	 * @return true if moved; false when the global task is already at that index.
 	 * @note You must call UStateTreeEditingSubsystem::MarkAsModified to notify the system that the tree has been modified.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (DisplayName = "Move Global Task", ScriptName = "MoveGlobalTask"))
@@ -442,6 +449,78 @@ public:
 		}
 		return false;
 	}
+
+	// Script binding API. Refusals and unresolvable addresses raise a script error, which only reaches a caller from script (Python);
+	// C++ callers should use UE::StateTree::Editor::Bindings, which returns the full result.
+
+	/**
+	 * Lists typed property addresses, descending through value structs. Owner IDs must be refreshed after duplicating an asset.
+	 * Raises a script error for an owner that does not exist in this asset.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API TArray<FStateTreeBindingEndpoint> GetBindableProperties(FGuid OwnerID) const;
+
+	/**
+	 * Lists compatible sources in scope, exact matches before numeric promotions. Unset MaxDepth is unlimited; 1 is top-level only.
+	 * Function options identify templates. Whole-task listener options require an explicit CompletionCondition when binding.
+	 * Raises a script error for a target that does not resolve.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API TArray<FStateTreeBindingEndpoint> GetBindingOptions(const FPropertyBindingPath& Target, bool bExactOnly, TOptional<int32> MaxDepth) const;
+
+	/**
+	 * Resolves a known address using internal names and array indices. Prefer paths returned by discovery.
+	 * Raises a script error when the owner or path does not resolve.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API FPropertyBindingPath ResolveBindingPath(FGuid OwnerID, const FString& Path) const;
+
+	/** Checks a proposed binding without editing. Leave CompletionCondition unset except for a whole-task source bound to a listener. */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API FStateTreeEditorResult CanBind(
+		const FPropertyBindingPath& Target,
+		const FPropertyBindingPath& Source,
+		TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition) const;
+
+	/**
+	 * Returns an exact target binding; bOutFound is false when the target has none. A stored binding is returned even if its
+	 * target property no longer exists. Raises a script error for an unbound target that does not resolve.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API FStateTreeBindingInfo GetBinding(const FPropertyBindingPath& Target, bool& bOutFound) const;
+
+	/** Lists all bindings, or only bindings targeting the supplied State. */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API TArray<FStateTreeBindingInfo> GetBindings(const UStateTreeState* State = nullptr) const;
+
+	/**
+	 * Validates and replaces a binding. Output targets write into the source address.
+	 * Leave CompletionCondition unset except for a whole-task source bound to a listener. Caller owns the undo transaction.
+	 * On refusal, raises a script error with CanBind's diagnostics and keeps the previous binding.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API void SetBinding(
+		const FPropertyBindingPath& Target,
+		const FPropertyBindingPath& Source,
+		TOptional<UE::StateTree::ETaskCompletionCondition> CompletionCondition);
+
+	/**
+	 * Removes bindings at or below Target, including owned functions. A whole-owner path removes all its bindings. Caller owns the undo transaction.
+	 * Raises a script error when there is nothing to remove.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API void ClearBinding(const FPropertyBindingPath& Target);
+
+	/**
+	 * Creates a parameter from Target's type and current value and binds Target to it, like Promote to Parameter in the details panel.
+	 * The parameter goes to ParameterState's parameters, or the tree's global parameters when ParameterState is null. ParameterState must
+	 * be Target's state or an ancestor, in this tree, and neither linked nor linked-asset. A None ParameterName uses the property's name,
+	 * and the created name is made unique. An existing binding on Target is replaced; its old source is left as is.
+	 * Caller owns the undo transaction.
+	 * @return the created parameter's address. Raises a script error and changes nothing when refused.
+	 */
+	UFUNCTION(Category = "StateTree|Bindings", meta = (PythonCallable))
+	UE_API FPropertyBindingPath PromoteToParameter(const FPropertyBindingPath& Target, const UStateTreeState* ParameterState, FName ParameterName);
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 	UE_API bool HasAnyBreakpoint(FGuid ID) const;

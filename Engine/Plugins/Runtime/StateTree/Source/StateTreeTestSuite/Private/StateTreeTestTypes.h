@@ -11,6 +11,9 @@
 #include "StateTreePropertyRef.h"
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeDelegate.h"
+#include "StateTreeAnyEnum.h"
+#include "StateTreeEditorData.h"
+#include "Containers/Map.h"
 #include "AutoRTFM.h"
 #include <atomic>
 
@@ -873,6 +876,31 @@ struct FTestTask_PropertyRefOnNodeAndInstance : public FStateTreeTaskBase
 };
 
 USTRUCT()
+struct FTestTask_PromotionTargets_InstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Parameter, meta = (RefType = "int32", Optional, NoPromoteToParameter))
+	FStateTreePropertyRef NoPromoteRef;
+
+	UPROPERTY(EditAnywhere, Category = Parameter, meta = (RefType = "int32", CanRefToArray, Optional))
+	FStateTreePropertyRef IntOrArrayRef;
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	int32 FixedValues[2] = { 7, 42 };
+};
+
+USTRUCT()
+struct FTestTask_PromotionTargets : public FStateTreeTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FTestTask_PromotionTargets_InstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+};
+
+USTRUCT()
 struct FTestCondition_PropertyRefOnNodeAndInstance : public FStateTreeConditionBase
 {
 	GENERATED_BODY()
@@ -1021,6 +1049,9 @@ class UStateTreeTest_PropertyObjectInstanced : public UObject
 {
 	GENERATED_BODY()
 public:
+
+	UPROPERTY(EditAnywhere, Category = "", meta = (AllowAnyBinding))
+	FStateTreeAnyEnum EnumValue;
 
 	UPROPERTY(EditAnywhere, Category = "")
 	int32 A = 0;
@@ -1180,6 +1211,78 @@ struct FTestPropertyFunction : public FStateTreePropertyFunctionBase
 		FTestPropertyFunction_InstanceData& InstanceData = Context.GetInstanceData<FTestPropertyFunction_InstanceData>(*this);
 		InstanceData.Result = InstanceData.Input + 1;
 	}
+};
+
+USTRUCT()
+struct FStateTreeTest_MultipleOutputFunctionInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	int32 Input = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	int32 Result = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	FStateTreeTest_PropertyStruct Nested;
+};
+
+USTRUCT(meta = (Hidden))
+struct FStateTreeTest_MultipleOutputFunction : public FStateTreePropertyFunctionBase
+{
+	GENERATED_BODY()
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FStateTreeTest_MultipleOutputFunctionInstanceData::StaticStruct();
+	}
+};
+
+UCLASS(HideDropdown, Transient)
+class UStateTreeTest_BindingEditorData : public UStateTreeEditorData
+{
+	GENERATED_BODY()
+
+public:
+	int32 BindingChangeCount = 0;
+	mutable TMap<FGuid, int32> DataViewLookups;
+	mutable int32 FunctionEnumerations = 0;
+
+	virtual bool GetBindingDataViewByID(const FGuid StructID, FPropertyBindingDataView& OutDataView) const override
+	{
+		++DataViewLookups.FindOrAdd(StructID);
+		return Super::GetBindingDataViewByID(StructID, OutDataView);
+	}
+
+	virtual void OnPropertyBindingChanged(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath) override
+	{
+		++BindingChangeCount;
+		Super::OnPropertyBindingChanged(InSourcePath, InTargetPath);
+	}
+
+	virtual EStateTreeVisitor EnumerateBindablePropertyFunctionNodes(TFunctionRef<EStateTreeVisitor(
+		const UScriptStruct*, const FStateTreeBindableStructDesc&, const FStateTreeDataView)> InFunc) const override
+	{
+		const UScriptStruct* Node = FStateTreeTest_MultipleOutputFunction::StaticStruct();
+		++FunctionEnumerations;
+		FStateTreeBindableStructDesc Desc;
+		Desc.ID = FGuid::NewDeterministicGuid(Node->GetName());
+		Desc.Struct = FStateTreeTest_MultipleOutputFunctionInstanceData::StaticStruct();
+		Desc.DataSource = EStateTreeBindableStructSource::PropertyFunction;
+		Desc.Name = FName("MultipleOutputFunction");
+		return InFunc(Node, Desc, FStateTreeDataView(Desc.Struct, nullptr));
+	}
+};
+
+USTRUCT()
+struct FStateTreeTest_StructRefWithoutBase
+{
+	GENERATED_BODY()
+
+	// Intentionally omits BaseStruct to exercise invalid reference declarations.
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FStateTreeStructRef StructRef;
 };
 
 USTRUCT()

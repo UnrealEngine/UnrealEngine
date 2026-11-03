@@ -2,6 +2,10 @@
 
 #pragma once
 
+#include "StateTreeEditorNode.h"
+#include "StateTreePropertyBindings.h"
+#include "StateTreeState.h"
+
 #include "StateTreeEditorDataClipboardHelpers.generated.h"
 
 namespace UE::StateTreeEditor
@@ -10,9 +14,6 @@ struct FClipboardEditorData;
 }
 
 struct FPropertyBindingBinding;
-struct FStateTreeTransition;
-struct FStateTreeEditorNode;
-struct FStateTreePropertyPathBinding;
 
 class UStateTreeEditorData;
 
