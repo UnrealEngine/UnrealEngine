@@ -5224,6 +5224,12 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 		{
 			View.bDisableQuerySubmissions = true;
 			View.bIgnoreExistingQueries = true;
+			if (ViewState && !DoOcclusionQueries())
+			{
+				// If occlusion queries are disabled, make sure occlusion history is cleared
+				ViewState->Occlusion.PrimitiveOcclusionHistorySet.Reset();
+				ViewState->OcclusionFeedback.AdvanceFrame(ViewState->OcclusionFrameCounter);
+			}
 		}
 
 		// set up the screen area for occlusion
