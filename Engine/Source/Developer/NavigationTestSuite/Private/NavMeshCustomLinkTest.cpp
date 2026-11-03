@@ -5,11 +5,16 @@
 
 #if WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
 
+#include "AI/Navigation/NavigationElement.h"
+#include "AI/Navigation/NavigationRelevantData.h"
+#include "AI/NavigationModifier.h"
 #include "Components/BoxComponent.h"
 #include "Detour/DetourCommon.h"
 #include "Detour/DetourNavMesh.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
+#include "NavAreas/NavArea_Default.h"
+#include "NavigationSystem.h"
 #include "NavLinkCustomComponent.h"
 #include "NavMesh/NavMeshPath.h"
 
@@ -71,13 +76,27 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 		bUseSegmentLink = bInUseSegmentLink;
 		OnPreBuild = [this](FNavMeshTestEnvironment&, FAutomationTestBase& InTest)
 		{
-			return SpawnWallAndLink(InTest);
+			return SpawnWall(InTest) && SpawnLink(InTest);
 		};
 
 		return FNavMeshTestEnvironment::Setup(Test);
 	}
 
-	bool SpawnWallAndLink(FAutomationTestBase& Test)
+	/** Same as Setup, but the link modifier is exported directly by a navigation element, without going through the link processor
+	 *  (FNavigationSystem::FNavLinkProcessor), like ABuildingWall does: the direction of the link is only handled by the navmesh generator.
+	 *  Link stays null. */
+	bool SetupWithoutLinkProcessor(FAutomationTestBase& Test, const bool bInUseSegmentLink, const ENavLinkDirection::Type Direction)
+	{
+		bUseSegmentLink = bInUseSegmentLink;
+		OnPreBuild = [this, Direction](FNavMeshTestEnvironment&, FAutomationTestBase& InTest)
+		{
+			return SpawnWall(InTest) && AddLinkElement(InTest, Direction);
+		};
+
+		return FNavMeshTestEnvironment::Setup(Test);
+	}
+
+	bool SpawnWall(FAutomationTestBase& Test)
 	{
 		AActor* WallActor = World->SpawnActor<AActor>();
 		if (!WallActor)
@@ -93,7 +112,11 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 		Wall->SetMobility(EComponentMobility::Static);
 		WallActor->SetRootComponent(Wall);
 		Wall->RegisterComponent();
+		return true;
+	}
 
+	bool SpawnLink(FAutomationTestBase& Test)
+	{
 		AActor* LinkActor = World->SpawnActor<AActor>();
 		if (!LinkActor)
 		{
@@ -113,6 +136,54 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 		}
 		Link->RegisterComponent();
 
+		return true;
+	}
+
+	/** Adds a navigation element exporting the link of the layout with the given direction. */
+	bool AddLinkElement(FAutomationTestBase& Test, const ENavLinkDirection::Type Direction)
+	{
+		AActor* LinkOwner = World->SpawnActor<AActor>();
+		if (!LinkOwner)
+		{
+			Test.AddError(TEXT("Failed to spawn link owner actor"));
+			return false;
+		}
+
+		const double LinkZ = FloorHalfExtent.Z + 10.;
+		const double MinY = Layout.LinkY - Layout.SegmentHalfWidth;
+		const double MaxY = Layout.LinkY + Layout.SegmentHalfWidth;
+		TArray<FNavigationLink> PointLinks;
+		TArray<FNavigationSegmentLink> SegmentLinks;
+		if (bUseSegmentLink)
+		{
+			FNavigationSegmentLink& SegmentLink = SegmentLinks.Emplace_GetRef(
+				FVector(Layout.LinkLeftX, MinY, LinkZ), FVector(Layout.LinkLeftX, MaxY, LinkZ),
+				FVector(Layout.LinkRightX, MinY, LinkZ), FVector(Layout.LinkRightX, MaxY, LinkZ));
+			SegmentLink.Direction = Direction;
+			SegmentLink.SetAreaClass(UNavArea_Default::StaticClass());
+		}
+		else
+		{
+			FNavigationLink& PointLink = PointLinks.Emplace_GetRef(FVector(Layout.LinkLeftX, Layout.LinkY, LinkZ), FVector(Layout.LinkRightX, Layout.LinkY, LinkZ));
+			PointLink.Direction = Direction;
+			PointLink.SetAreaClass(UNavArea_Default::StaticClass());
+		}
+
+		FNavigationElement Element(*LinkOwner);
+		Element.SetBounds(FBox(FVector(Layout.LinkLeftX, MinY, 0.), FVector(Layout.LinkRightX, MaxY, LinkZ)).ExpandBy(100.));
+		Element.SetGeometryExportType(EHasCustomNavigableGeometry::DontExport);
+		Element.NavigationDataExportDelegate.BindLambda([PointLinks, SegmentLinks](const FNavigationElement&, FNavigationRelevantData& Data)
+			{
+				if (!PointLinks.IsEmpty())
+				{
+					Data.Modifiers.Add(FSimpleLinkNavModifier(PointLinks, FTransform::Identity));
+				}
+				if (!SegmentLinks.IsEmpty())
+				{
+					Data.Modifiers.Add(FSimpleLinkNavModifier(SegmentLinks, FTransform::Identity));
+				}
+			});
+		UNavigationSystemV1::AddNavigationElement(World, MoveTemp(Element));
 		return true;
 	}
 
@@ -323,6 +394,41 @@ struct FCustomLinkTestEnvironment : UE::Navigation::NavMeshTestUtils::FNavMeshTe
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 };
 
+/** Tests the paths across the wall for a link of each direction, exported without the link processor. */
+bool TestLinkDirectionsWithoutLinkProcessor(FAutomationTestBase& Test, const bool bUseSegmentLink)
+{
+	struct FDirectionCase
+	{
+		ENavLinkDirection::Type Direction;
+		const TCHAR* Name;
+		bool bLeftToRightAllowed;
+		bool bRightToLeftAllowed;
+	};
+	const FDirectionCase DirectionCases[] =
+	{
+		{ ENavLinkDirection::BothWays, TEXT("BothWays"), true, true },
+		{ ENavLinkDirection::LeftToRight, TEXT("LeftToRight"), true, false },
+		{ ENavLinkDirection::RightToLeft, TEXT("RightToLeft"), false, true },
+	};
+
+	const TCHAR* LinkType = bUseSegmentLink ? TEXT("segment link") : TEXT("point link");
+	for (const FDirectionCase& DirectionCase : DirectionCases)
+	{
+		FCustomLinkTestEnvironment Environment;
+		if (!Environment.SetupWithoutLinkProcessor(Test, bUseSegmentLink, DirectionCase.Direction))
+		{
+			return false;
+		}
+
+		Test.TestEqual(*FString::Printf(TEXT("%s %s: path from left to right should be complete only if the direction allows it"), DirectionCase.Name, LinkType),
+			Environment.IsCompletePath(Environment.FindPathAcrossWall(LinkY, /*bRightToLeft*/ false)), DirectionCase.bLeftToRightAllowed);
+		Test.TestEqual(*FString::Printf(TEXT("%s %s: path from right to left should be complete only if the direction allows it"), DirectionCase.Name, LinkType),
+			Environment.IsCompletePath(Environment.FindPathAcrossWall(LinkY, /*bRightToLeft*/ true)), DirectionCase.bRightToLeftAllowed);
+	}
+
+	return !Test.HasAnyErrors();
+}
+
 } // namespace UE::Navigation::NavMeshCustomLinkTest
 
 //----------------------------------------------------------------------//
@@ -378,6 +484,15 @@ bool FNavMeshCustomLink_PointDisabled::RunTest(const FString& Parameters)
 		Environment.IsCompletePath(Environment.FindPathAcrossWall(LinkY)));
 
 	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_PointDirectionWithoutLinkProcessor,
+	"System.Navigation.NavMesh.CustomLink.Point.DirectionWithoutLinkProcessor",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_PointDirectionWithoutLinkProcessor::RunTest(const FString& Parameters)
+{
+	return UE::Navigation::NavMeshCustomLinkTest::TestLinkDirectionsWithoutLinkProcessor(*this, /*bUseSegmentLink*/ false);
 }
 
 #if WITH_NAVMESH_SEGMENT_LINKS
@@ -558,6 +673,15 @@ bool FNavMeshCustomLink_SegmentOneWay::RunTest(const FString& Parameters)
 	}
 
 	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentDirectionWithoutLinkProcessor,
+	"System.Navigation.NavMesh.CustomLink.Segment.DirectionWithoutLinkProcessor",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshCustomLink_SegmentDirectionWithoutLinkProcessor::RunTest(const FString& Parameters)
+{
+	return UE::Navigation::NavMeshCustomLinkTest::TestLinkDirectionsWithoutLinkProcessor(*this, /*bUseSegmentLink*/ true);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshCustomLink_SegmentConnectedOnTileAdd,

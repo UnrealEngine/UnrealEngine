@@ -346,11 +346,15 @@ struct dtOffMeshSegmentConnection
 	/// Sets link flags
 	inline void setFlags(unsigned char conFlags)
 	{
-		flags = ((conFlags & DT_OFFMESH_CON_BIDIR) ? 0x80 : 0) ;
+		flags = ((conFlags & DT_OFFMESH_CON_BIDIR) ? 0x80 : 0) |
+				((conFlags & DT_OFFMESH_CON_REVERSED) ? 0x10 : 0);
 	}
 
 	/// Gets the link direction
 	inline bool getBiDirectional() const { return (flags & 0x80) != 0; }
+
+	/// Indicates if the one way link goes from segment B to segment A
+	inline bool getIsReversed() const { return (flags & 0x10) != 0; }
 };
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 //@UE END

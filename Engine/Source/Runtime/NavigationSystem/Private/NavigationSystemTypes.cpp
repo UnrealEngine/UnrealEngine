@@ -154,6 +154,8 @@ namespace NavigationHelper
 			{
 				Swap(Link.LeftStart, Link.RightStart);
 				Swap(Link.LeftEnd, Link.RightEnd);
+				// already swapped, so AddSegmentLinks must not also set DT_OFFMESH_CON_REVERSED
+				Link.Direction = ENavLinkDirection::LeftToRight;
 			}
 
 			if (Link.MaxFallDownLength > 0)

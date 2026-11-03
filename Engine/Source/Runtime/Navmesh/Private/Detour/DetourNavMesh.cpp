@@ -825,6 +825,15 @@ static void createSegmentPolys(dtNavMesh* nav, dtMeshTile* tile, dtOffMeshSegmen
 
 	unsigned char sideFwd = DT_LINK_FLAG_OFFMESH_CON | (con->getBiDirectional() ? DT_LINK_FLAG_OFFMESH_CON_BIDIR : 0);
 	unsigned char sideBck = sideFwd | DT_LINK_FLAG_OFFMESH_CON_BACKTRACKER;
+
+	// One way links go from segment A to segment B, or from segment B to segment A when reversed: swap the forward and backtracker sides.
+	// Segment A stays edge 0 and segment B edge 1.
+	const bool bReversed = con->getIsReversed() && !con->getBiDirectional();
+	const unsigned char sideToA = bReversed ? sideFwd : sideBck;
+	const unsigned char sideToB = bReversed ? sideBck : sideFwd;
+	const unsigned char sideFromA = bReversed ? sideBck : sideFwd;
+	const unsigned char sideFromB = bReversed ? sideFwd : sideBck;
+
 	con->firstPoly = (unsigned short)(polyBase - tile->header->offMeshSegPolyBase);
 	con->npolys = (nparts > 0 && nparts < 256) ? (unsigned char)nparts : 0;
 
@@ -864,10 +873,10 @@ static void createSegmentPolys(dtNavMesh* nav, dtMeshTile* tile, dtOffMeshSegmen
 		// add links
 		const unsigned char sideA = (tile == it->tileA) ? DT_CONNECTION_INTERNAL : 0;
 		const unsigned char sideB = (tile == it->tileB) ? DT_CONNECTION_INTERNAL : 0;
-		nav->linkOffMeshHelper(tile, polyBase + i, it->tileA, it->polyA, sideBck | sideA, 0);
-		nav->linkOffMeshHelper(tile, polyBase + i, it->tileB, it->polyB, sideFwd | sideB, 1);
-		nav->linkOffMeshHelper(it->tileA, it->polyA, tile, polyBase + i, sideFwd | sideA, 0xff);
-		nav->linkOffMeshHelper(it->tileB, it->polyB, tile, polyBase + i, sideBck | sideB, 0xff);
+		nav->linkOffMeshHelper(tile, polyBase + i, it->tileA, it->polyA, sideToA | sideA, 0);
+		nav->linkOffMeshHelper(tile, polyBase + i, it->tileB, it->polyB, sideToB | sideB, 1);
+		nav->linkOffMeshHelper(it->tileA, it->polyA, tile, polyBase + i, sideFromA | sideA, 0xff);
+		nav->linkOffMeshHelper(it->tileB, it->polyB, tile, polyBase + i, sideFromB | sideB, 0xff);
 	}
 
 	// Clear the remaining polys reserved for this segment link, they may hold parts from a previous connection.
