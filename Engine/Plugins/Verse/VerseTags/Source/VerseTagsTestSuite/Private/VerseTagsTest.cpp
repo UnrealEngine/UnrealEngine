@@ -7,6 +7,13 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "TagSet.h"
+#include "VerseVM/VVMExecutionContext.h"
+
+#include "Simulation.Tags.has_tags.gen.h"
+#include "Simulation.Tags.read_tags.gen.h"
+#include "Simulation.Tags.write_tags.gen.h"
+#include "VerseTags.Tags.gen.h"
 
 #define LOCTEXT_NAMESPACE "VerseTagsTest"
 
@@ -14,6 +21,35 @@
 
 namespace FVerseTagsTest
 {
+	// ContainsTag on the generated read_tags wrapper is <decides>, so it needs a failure context.
+	static TOptional<EVerseTrue> ReadTagsContainsTag(TInterfaceInstance<verse::read_tags> ReadTags, verse::castable_subtype<verse::tag> TagType)
+	{
+		return FDecidesContext::Transact([&](FDecidesContext DecidesContext)
+			{
+				TIfNoRuntimeError<TOptional<EVerseTrue>> Result = ReadTags->ContainsTag(verse::FExecutionContext::GetActiveContext(), DecidesContext, TagType);
+				return Result ? *Result : TOptional<EVerseTrue>{};
+			});
+	}
+
+	static TOptional<FVerseTagKey> WriteTagsAddTag(TInterfaceInstance<verse::write_tags> WriteTags, TNonNullPtr<verse::tag> Tag)
+	{
+		FVerseTagKey Key;
+		if (WriteTags->AddTag(verse::FExecutionContext::GetActiveContext(), Tag, Key) == EVerseNativeCallResult::Valid)
+		{
+			return Key;
+		}
+		return {};
+	}
+
+	static TOptional<EVerseTrue> WriteTagsRemoveTag(TInterfaceInstance<verse::write_tags> WriteTags, const FVerseTagKey& Key)
+	{
+		return FDecidesContext::Transact([&](FDecidesContext DecidesContext)
+			{
+				TIfNoRuntimeError<TOptional<EVerseTrue>> Result = WriteTags->RemoveTag(verse::FExecutionContext::GetActiveContext(), DecidesContext, Key);
+				return Result ? *Result : TOptional<EVerseTrue>{};
+			});
+	}
+
 	// Retiring a class marks it CLASS_NewerVersionExists (see ModularTestDiscovery.cpp), and that flag alone is what
 	// turns FVerseTagTypeInfo::IsValid() false while the class object is still alive. Setting it directly is the
 	// only practical way to reach that state from a unit test - actually reinstancing needs an editor and a
@@ -580,6 +616,67 @@ namespace FVerseTagsTest
 				CHECK_MESSAGE(TEXT("Test that ContainsTag() returns true for the correct tag in the target container"), U2->TagContainer.ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()));
 			});
 		}); // SerializeFromMismatchedTag
+
+		Describe("AsReadOnly and AsWriteOnly", [this]()
+		{
+			It("Wrap the owner in a new object and return an existing wrapper unchanged", [this]()
+			{
+				TNonNullPtr<verse::tag_set> Owner(NewObject<verse::tag_set>());
+				TInterfaceInstance<verse::has_tags> OwnerTags(TNonNullPtr<UObject>(Owner.Get()));
+
+				TInterfaceInstance<verse::read_tags> ReadOnly = verse::Tags::AsReadOnly(OwnerTags);
+				CHECK_MESSAGE(TEXT("AsReadOnly returns an object other than the owner"), ReadOnly.GetObject().Get() != Owner.Get());
+				CHECK_MESSAGE(TEXT("AsReadOnly wraps the owner afresh on every call"), verse::Tags::AsReadOnly(OwnerTags).GetObject().Get() != ReadOnly.GetObject().Get());
+				CHECK_MESSAGE(TEXT("AsReadOnly returns an existing read-only object unchanged"), verse::Tags::AsReadOnly(ReadOnly).GetObject().Get() == ReadOnly.GetObject().Get());
+
+				TInterfaceInstance<verse::write_tags> WriteOnly = verse::Tags::AsWriteOnly(OwnerTags);
+				CHECK_MESSAGE(TEXT("AsWriteOnly returns an object other than the owner"), WriteOnly.GetObject().Get() != Owner.Get());
+				CHECK_MESSAGE(TEXT("AsWriteOnly wraps the owner afresh on every call"), verse::Tags::AsWriteOnly(OwnerTags).GetObject().Get() != WriteOnly.GetObject().Get());
+				CHECK_MESSAGE(TEXT("AsWriteOnly returns an existing write-only object unchanged"), verse::Tags::AsWriteOnly(WriteOnly).GetObject().Get() == WriteOnly.GetObject().Get());
+				CHECK_MESSAGE(TEXT("The read-only and write-only objects are distinct"), ReadOnly.GetObject().Get() != WriteOnly.GetObject().Get());
+			});
+
+			It("Hide the owner from casts", [this]()
+			{
+				TNonNullPtr<verse::tag_set> Owner(NewObject<verse::tag_set>());
+				TInterfaceInstance<verse::has_tags> OwnerTags(TNonNullPtr<UObject>(Owner.Get()));
+				UObject* ReadOnly = verse::Tags::AsReadOnly(OwnerTags).GetObject().Get();
+				UObject* WriteOnly = verse::Tags::AsWriteOnly(OwnerTags).GetObject().Get();
+
+				CHECK_MESSAGE(TEXT("The read-only object is not the owner's class"), Cast<verse::tag_set>(ReadOnly) == nullptr);
+				CHECK_MESSAGE(TEXT("The read-only object implements read_tags"), ReadOnly->GetClass()->ImplementsInterface(verse::read_tags::StaticClassType::StaticClass()));
+				CHECK_FALSE_MESSAGE(TEXT("The read-only object does not implement write_tags"), ReadOnly->GetClass()->ImplementsInterface(verse::write_tags::StaticClassType::StaticClass()));
+				CHECK_FALSE_MESSAGE(TEXT("The read-only object does not implement has_tags"), ReadOnly->GetClass()->ImplementsInterface(verse::has_tags::StaticClassType::StaticClass()));
+
+				CHECK_MESSAGE(TEXT("The write-only object is not the owner's class"), Cast<verse::tag_set>(WriteOnly) == nullptr);
+				CHECK_MESSAGE(TEXT("The write-only object implements write_tags"), WriteOnly->GetClass()->ImplementsInterface(verse::write_tags::StaticClassType::StaticClass()));
+				CHECK_FALSE_MESSAGE(TEXT("The write-only object does not implement read_tags"), WriteOnly->GetClass()->ImplementsInterface(verse::read_tags::StaticClassType::StaticClass()));
+				CHECK_FALSE_MESSAGE(TEXT("The write-only object does not implement has_tags"), WriteOnly->GetClass()->ImplementsInterface(verse::has_tags::StaticClassType::StaticClass()));
+			});
+
+			It("Forward queries and mutations to the owner", [this]()
+			{
+				TNonNullPtr<verse::tag_set> Owner(NewObject<verse::tag_set>());
+				TInterfaceInstance<verse::has_tags> OwnerTags(TNonNullPtr<UObject>(Owner.Get()));
+				TInterfaceInstance<verse::read_tags> ReadOnly = verse::Tags::AsReadOnly(OwnerTags);
+				TInterfaceInstance<verse::write_tags> WriteOnly = verse::Tags::AsWriteOnly(OwnerTags);
+
+				CHECK_FALSE_MESSAGE(TEXT("The read-only object reports no tag before one is added"), ReadTagsContainsTag(ReadOnly, TagDucati->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+
+				TOptional<FVerseTagKey> Key = WriteTagsAddTag(WriteOnly, TagDucati);
+				CHECK_MESSAGE(TEXT("AddTag through the write-only object completes"), Key.IsSet());
+				CHECK_MESSAGE(TEXT("AddTag through the write-only object lands on the owner"), Owner->ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+				CHECK_MESSAGE(TEXT("The read-only object sees the tag added to the owner"), ReadTagsContainsTag(ReadOnly, TagDucati->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+				CHECK_FALSE_MESSAGE(TEXT("The read-only object does not report an unrelated tag"), ReadTagsContainsTag(ReadOnly, TagSaab->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+
+				if (Key.IsSet())
+				{
+					CHECK_MESSAGE(TEXT("RemoveTag through the write-only object succeeds"), WriteTagsRemoveTag(WriteOnly, *Key).IsSet());
+					CHECK_FALSE_MESSAGE(TEXT("RemoveTag through the write-only object removes the owner's tag"), Owner->ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+					CHECK_FALSE_MESSAGE(TEXT("The read-only object no longer sees the removed tag"), ReadTagsContainsTag(ReadOnly, TagDucati->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+				}
+			});
+		}); // AsReadOnly and AsWriteOnly
 
 	} // FVerseTagsTestFixture
 } // FVerseTagsTest

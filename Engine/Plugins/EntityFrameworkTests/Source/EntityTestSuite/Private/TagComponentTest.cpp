@@ -7,6 +7,11 @@
 #include "SimulationEntity.h"
 #include "TagComponent.h"
 #include "TagComponentTestUtil.h"
+#include "VerseVM/VVMExecutionContext.h"
+
+#include "Simulation.Tags.read_tags.gen.h"
+#include "Simulation.Tags.write_tags.gen.h"
+#include "VerseTags.Tags.gen.h"
 
 #define LOCTEXT_NAMESPACE "TagComponentTest"
 
@@ -14,6 +19,40 @@
 
 namespace FTagComponentTest
 {
+	// ContainsTag on the generated read_tags wrapper is <decides>, so it needs a failure context, see TestBeginPossess in PossessableComponentTest.
+	static TOptional<EVerseTrue> ReadTagsContainsTag(TInterfaceInstance<verse::read_tags> ReadTags, verse::castable_subtype<verse::tag> TagType)
+	{
+		return FDecidesContext::Transact([&](FDecidesContext DecidesContext)
+			{
+				TIfNoRuntimeError<TOptional<EVerseTrue>> Result = ReadTags->ContainsTag(verse::FExecutionContext::GetActiveContext(), DecidesContext, TagType);
+				return Result ? *Result : TOptional<EVerseTrue>{};
+			});
+	}
+
+	static TOptional<FVerseTagKey> WriteTagsAddTag(TInterfaceInstance<verse::write_tags> WriteTags, TNonNullPtr<verse::tag> Tag)
+	{
+		FVerseTagKey Key;
+		if (WriteTags->AddTag(verse::FExecutionContext::GetActiveContext(), Tag, Key) == EVerseNativeCallResult::Valid)
+		{
+			return Key;
+		}
+		return {};
+	}
+
+	static TOptional<EVerseTrue> WriteTagsRemoveTag(TInterfaceInstance<verse::write_tags> WriteTags, const FVerseTagKey& Key)
+	{
+		return FDecidesContext::Transact([&](FDecidesContext DecidesContext)
+			{
+				TIfNoRuntimeError<TOptional<EVerseTrue>> Result = WriteTags->RemoveTag(verse::FExecutionContext::GetActiveContext(), DecidesContext, Key);
+				return Result ? *Result : TOptional<EVerseTrue>{};
+			});
+	}
+
+	static bool ImplementsVerseInterface(const UObject* Object, const UClass* InterfaceClass)
+	{
+		return Object->GetClass()->ImplementsInterface(InterfaceClass);
+	}
+
 	BEGIN_DEFINE_SPEC(FTagComponentTestFixture, "SceneGraph.Entity.Component.TagComponent", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 		DECLARE_TAG_COMPONENT_TEST_VARIABLES();
 		verse::tag_component* TagComponent = nullptr;
@@ -233,6 +272,98 @@ namespace FTagComponentTest
 				ENTITY_TEST_NOT_EQUAL(TEXT("Test that ContainsTag() returns false for the correct tag when RemoveAllTags is invoked with the base tag type"), TagComponent->ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()), TOptional<EVerseTrue>{ EVerseTrue::Value });
 			});
 		}); // Native API
+
+		Describe("read_tags and write_tags", [this]()
+		{
+			It("Dispatch through the split interfaces reaches the component", [this]()
+			{
+				TInterfaceInstance<verse::has_tags> HasTags{TNonNullPtr<UObject>(TagComponent)};
+				TInterfaceInstance<verse::read_tags> ReadTags = HasTags;
+				TInterfaceInstance<verse::write_tags> WriteTags = HasTags;
+
+				ENTITY_TEST_FALSE(TEXT("ContainsTag through read_tags is false before any tag is added"), ReadTagsContainsTag(ReadTags, TagDucati->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+
+				TOptional<FVerseTagKey> Key = WriteTagsAddTag(WriteTags, TagDucati);
+				ENTITY_TEST_TRUE(TEXT("AddTag through write_tags completes"), Key.IsSet());
+				ENTITY_TEST_EQUAL(TEXT("The component holds the tag added through write_tags"), TagComponent->ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()), TOptional<EVerseTrue>{ EVerseTrue::Value });
+				ENTITY_TEST_TRUE(TEXT("ContainsTag through read_tags sees the tag"), ReadTagsContainsTag(ReadTags, TagDucati->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+				ENTITY_TEST_TRUE(TEXT("ContainsTag through read_tags sees the parent tag type"), ReadTagsContainsTag(ReadTags, verse::verse_tags_test_tag_vehicle_bike::StaticClass()).IsSet());
+				ENTITY_TEST_FALSE(TEXT("ContainsTag through read_tags does not report an unrelated tag"), ReadTagsContainsTag(ReadTags, TagSaab->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+
+				if (Key.IsSet())
+				{
+					ENTITY_TEST_TRUE(TEXT("RemoveTag through write_tags succeeds"), WriteTagsRemoveTag(WriteTags, *Key).IsSet());
+					ENTITY_TEST_NOT_EQUAL(TEXT("The component no longer holds the tag removed through write_tags"), TagComponent->ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()), TOptional<EVerseTrue>{ EVerseTrue::Value });
+					ENTITY_TEST_FALSE(TEXT("RemoveTag through write_tags fails for an already removed key"), WriteTagsRemoveTag(WriteTags, *Key).IsSet());
+				}
+			});
+
+			It("Dispatch through the split interfaces reaches an entity", [this]()
+			{
+				TInterfaceInstance<verse::has_tags> HasTags{TNonNullPtr<UObject>(A)};
+				TInterfaceInstance<verse::read_tags> ReadTags = HasTags;
+				TInterfaceInstance<verse::write_tags> WriteTags = HasTags;
+
+				ENTITY_TEST_FALSE(TEXT("ContainsTag through read_tags is false before any tag is added to the entity"), ReadTagsContainsTag(ReadTags, TagDucati->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+				ENTITY_TEST_TRUE(TEXT("AddTag through write_tags completes on the entity"), WriteTagsAddTag(WriteTags, TagDucati).IsSet());
+				ENTITY_TEST_EQUAL(TEXT("The entity holds the tag added through write_tags"), A->ContainsTag(TagDucati->GetTagTypeInfo().GetInternalType().Get()), TOptional<EVerseTrue>{ EVerseTrue::Value });
+				ENTITY_TEST_TRUE(TEXT("ContainsTag through read_tags sees the entity's tag"), ReadTagsContainsTag(ReadTags, TagDucati->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+			});
+
+			It("AsReadOnly hides the owner and forwards queries", [this]()
+			{
+				TInterfaceInstance<verse::has_tags> HasTags{TNonNullPtr<UObject>(TagComponent)};
+				TInterfaceInstance<verse::read_tags> ReadOnly = verse::Tags::AsReadOnly(HasTags);
+				UObject* ReadOnlyObject = ReadOnly.GetObject().Get();
+
+				ENTITY_TEST_NOT_EQUAL(TEXT("The read-only object is not the component"), ReadOnlyObject, static_cast<UObject*>(TagComponent));
+				ENTITY_TEST_NULL(TEXT("The read-only object is not a component"), Cast<verse::component>(ReadOnlyObject));
+				ENTITY_TEST_TRUE(TEXT("The read-only object implements read_tags"), ImplementsVerseInterface(ReadOnlyObject, verse::read_tags::StaticClassType::StaticClass()));
+				ENTITY_TEST_FALSE(TEXT("The read-only object does not implement write_tags"), ImplementsVerseInterface(ReadOnlyObject, verse::write_tags::StaticClassType::StaticClass()));
+				ENTITY_TEST_FALSE(TEXT("The read-only object does not implement has_tags"), ImplementsVerseInterface(ReadOnlyObject, verse::has_tags::StaticClassType::StaticClass()));
+
+				ENTITY_TEST_FALSE(TEXT("The read-only object reports no tag before one is added"), ReadTagsContainsTag(ReadOnly, TagDucati->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+				TagComponent->AddTag(TagDucati);
+				ENTITY_TEST_TRUE(TEXT("The read-only object sees a tag added to the component afterwards"), ReadTagsContainsTag(ReadOnly, TagDucati->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+				ENTITY_TEST_FALSE(TEXT("The read-only object does not report an unrelated tag"), ReadTagsContainsTag(ReadOnly, TagSaab->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+			});
+
+			It("AsWriteOnly hides the owner and forwards mutations", [this]()
+			{
+				TInterfaceInstance<verse::has_tags> HasTags{TNonNullPtr<UObject>(TagComponent)};
+				TInterfaceInstance<verse::write_tags> WriteOnly = verse::Tags::AsWriteOnly(HasTags);
+				UObject* WriteOnlyObject = WriteOnly.GetObject().Get();
+
+				ENTITY_TEST_NOT_EQUAL(TEXT("The write-only object is not the component"), WriteOnlyObject, static_cast<UObject*>(TagComponent));
+				ENTITY_TEST_NULL(TEXT("The write-only object is not a component"), Cast<verse::component>(WriteOnlyObject));
+				ENTITY_TEST_TRUE(TEXT("The write-only object implements write_tags"), ImplementsVerseInterface(WriteOnlyObject, verse::write_tags::StaticClassType::StaticClass()));
+				ENTITY_TEST_FALSE(TEXT("The write-only object does not implement read_tags"), ImplementsVerseInterface(WriteOnlyObject, verse::read_tags::StaticClassType::StaticClass()));
+				ENTITY_TEST_FALSE(TEXT("The write-only object does not implement has_tags"), ImplementsVerseInterface(WriteOnlyObject, verse::has_tags::StaticClassType::StaticClass()));
+
+				TOptional<FVerseTagKey> Key = WriteTagsAddTag(WriteOnly, TagSaab);
+				ENTITY_TEST_TRUE(TEXT("AddTag through the write-only object completes"), Key.IsSet());
+				ENTITY_TEST_EQUAL(TEXT("AddTag through the write-only object lands on the component"), TagComponent->ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()), TOptional<EVerseTrue>{ EVerseTrue::Value });
+				if (Key.IsSet())
+				{
+					ENTITY_TEST_TRUE(TEXT("RemoveTag through the write-only object succeeds"), WriteTagsRemoveTag(WriteOnly, *Key).IsSet());
+					ENTITY_TEST_NOT_EQUAL(TEXT("RemoveTag through the write-only object removes the component's tag"), TagComponent->ContainsTag(TagSaab->GetTagTypeInfo().GetInternalType().Get()), TOptional<EVerseTrue>{ EVerseTrue::Value });
+				}
+			});
+
+			It("AsReadOnly on an entity hides the entity", [this]()
+			{
+				TInterfaceInstance<verse::has_tags> HasTags{TNonNullPtr<UObject>(A)};
+				TInterfaceInstance<verse::read_tags> ReadOnly = verse::Tags::AsReadOnly(HasTags);
+				UObject* ReadOnlyObject = ReadOnly.GetObject().Get();
+
+				ENTITY_TEST_NULL(TEXT("The read-only object is not an entity"), Cast<verse::entity>(ReadOnlyObject));
+				ENTITY_TEST_FALSE(TEXT("The read-only object does not implement has_tags"), ImplementsVerseInterface(ReadOnlyObject, verse::has_tags::StaticClassType::StaticClass()));
+
+				FVerseTagKey OutKey;
+				A->AddTag(TagHuman, OutKey);
+				ENTITY_TEST_TRUE(TEXT("The read-only object sees a tag added to the entity afterwards"), ReadTagsContainsTag(ReadOnly, TagHuman->GetTagTypeInfo().GetInternalType().Get()).IsSet());
+			});
+		}); // read_tags and write_tags
 
 	} // FTagComponentTestFixture
 } // FTagComponentTest
