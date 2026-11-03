@@ -89,7 +89,7 @@ enum EPlayModeType : int
 };
 
 
-UENUM()
+UENUM(meta=(PythonType))
 enum EPlayNetMode : int
 {
 	/** A standalone game will be started. This will not create a dedicated server, nor automatically connect to one. A server can be launched by enabling bLaunchSeparateServer if you need to test offline -> server connection flow for your game. */
@@ -210,7 +210,7 @@ public:
 /**
  * Implements the Editor's play settings.
  */
-UCLASS(config=EditorPerProjectUserSettings, MinimalAPI)
+UCLASS(config=EditorPerProjectUserSettings, MinimalAPI, meta=(PythonType))
 class ULevelEditorPlaySettings
 	: public UObject
 {
