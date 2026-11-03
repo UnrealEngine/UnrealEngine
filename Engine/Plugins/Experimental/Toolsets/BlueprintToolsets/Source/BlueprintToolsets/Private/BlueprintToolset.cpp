@@ -25,6 +25,7 @@
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "LayeredBlueprintLayoutLibrary.h"
 #include "Misc/PackageName.h"
 #include "PackageTools.h"
@@ -3278,14 +3279,7 @@ void UBlueprintToolset::RemoveVariable(UBlueprint* Blueprint, const FString& Nam
 		InvalidateNodeTypeCache(Blueprint);
 		return;
 	}
-	UEdGraph* EventGraph = UBlueprintEditorLibrary::FindEventGraph(Blueprint);
-	if (!EventGraph)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Could not find a graph in \"%s\" to remove the variable from."), *Blueprint->GetName()));
-		return;
-	}
-	UBlueprintGraphEditor* Editor = UBlueprintGraphEditor::GetGraphEditor(EventGraph);
-	if (!Editor || !Editor->RemoveMemberVariable(FName(*Name)))
+	if (FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, FName(*Name)) == INDEX_NONE)
 	{
 		TArray<FString> Names = VariableNames(Blueprint, EBlueprintVariableScope::Member, nullptr).Get(TArray<FString>());
 		Names.Sort();
@@ -3295,6 +3289,7 @@ void UBlueprintToolset::RemoveVariable(UBlueprint* Blueprint, const FString& Nam
 			*Name, *Blueprint->GetName(), *SummarizeOptions(Names, TEXT("call ListVariables and ListEventDispatchers"))));
 		return;
 	}
+	FBlueprintEditorUtils::RemoveMemberVariable(Blueprint, FName(*Name));
 	InvalidateNodeTypeCache(Blueprint);
 }
 
