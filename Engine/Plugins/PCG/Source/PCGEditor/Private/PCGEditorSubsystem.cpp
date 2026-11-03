@@ -38,6 +38,7 @@
 #include "Data/DataView/PCGDataViewNativeJsonConverters.h"
 
 #include "AssetToolsModule.h"
+#include "CoreGlobals.h"
 #include "Editor.h"
 #include "EditorModeManager.h"
 #include "EngineUtils.h"
@@ -65,8 +66,13 @@
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "Subsystems/EditorActorSubsystem.h"
+#include "Templates/SharedPointer.h"
 #include "ToolsetRegistry/ToolsetJsonConverter.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
+#include "UObject/GCObject.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace PCGEditorScripting
 {
@@ -1807,12 +1813,41 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteGraphInstance(c
 	{
 		if (UPCGSubsystem* PCGSubsystem = Component->GetSubsystem())
 		{
-			UPCGExecuteGraphInstanceAsyncResult* AsyncResult = NewObject<UPCGExecuteGraphInstanceAsyncResult>();
-			PCGSubsystem->ScheduleGeneric([Component = TWeakObjectPtr<UPCGComponent>(Component), AsyncResult = TStrongObjectPtr(AsyncResult)]()
+			// Executor teardown can discard tasks without invoking their abort callbacks.
+			struct FPendingExecutionResult : public FGCObject
+			{
+				TObjectPtr<UPCGExecuteGraphInstanceAsyncResult> Result = NewObject<UPCGExecuteGraphInstanceAsyncResult>();
+
+				virtual ~FPendingExecutionResult() override
+				{
+					if (!GExitPurge && !IsEngineExitRequested() && !Result->bIsComplete)
+					{
+						Result->SetError(TEXT("Graph generation was abandoned before completion."));
+					}
+				}
+
+				virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Collector.AddReferencedObject(Result); }
+
+				virtual FString GetReferencerName() const override { return TEXT("PCGEditorSubsystem::FPendingExecutionResult"); }
+
+				virtual bool GetReferencerPropertyName(UObject* Object, FString& OutPropertyName) const override
+				{
+					if (Object != Result)
+					{
+						return false;
+					}
+
+					OutPropertyName = TEXT("Result");
+					return true;
+				}
+			};
+
+			const TSharedRef<FPendingExecutionResult> PendingResult = MakeShared<FPendingExecutionResult>();
+			const FPCGTaskId CompletionTaskId = PCGSubsystem->ScheduleGeneric([Component = TWeakObjectPtr<UPCGComponent>(Component), PendingResult]()
 			{
 				if (!Component.IsValid())
 				{
-					AsyncResult->SetError(TEXT("PCG Component was no longer valid."));
+					PendingResult->Result->SetError(TEXT("PCG Component was no longer valid."));
 					return true;
 				}
 
@@ -1838,11 +1873,19 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteGraphInstance(c
 					}
 				}
 
-				AsyncResult->SetValue(MoveTemp(Messages));
+				PendingResult->Result->SetValue(MoveTemp(Messages));
 				return true;
+			}, [PendingResult]()
+			{
+				PendingResult->Result->SetError(TEXT("Graph generation was cancelled or aborted."));
 			}, Component, {TaskId});
 
-			return AsyncResult;
+			if (CompletionTaskId == InvalidPCGTaskId)
+			{
+				PendingResult->Result->SetError(TEXT("Failed to schedule graph generation completion tracking."));
+			}
+
+			return PendingResult->Result.Get();
 		}
 	}
 
