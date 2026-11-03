@@ -85,6 +85,17 @@ class UGameFeaturesEditorSettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
+	/**
+	 * Broadcast when PluginTemplates may have changed because config reloaded, for example when a game feature plugin
+	 * merges its own Editor.ini. Reloads do not send OnSettingChanged, because that delegate is only for property edits.
+	 */
+	DECLARE_MULTICAST_DELEGATE(FOnPluginTemplatesReloaded);
+	FOnPluginTemplatesReloaded OnPluginTemplatesReloaded;
+
+	// ~ Begin UObject Interface
+	virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
+	// ~ End UObject Interface
+
 	// Array of Plugin templates. Allows projects to specify reusable plugin templates for the plugin creation wizard.
 	UPROPERTY(config, EditAnywhere, Category = Plugins)
 	TArray<FPluginTemplateData> PluginTemplates;

@@ -461,7 +461,9 @@ private:
 
 		void Init()
 		{
-			GetMutableDefault<UGameFeaturesEditorSettings>()->OnSettingChanged().AddSP(this, &FGameFeaturesEditorSettingsWatcher::OnSettingsChanged);
+			UGameFeaturesEditorSettings* GameFeaturesEditorSettings = GetMutableDefault<UGameFeaturesEditorSettings>();
+			GameFeaturesEditorSettings->OnSettingChanged().AddSP(this, &FGameFeaturesEditorSettingsWatcher::OnSettingsChanged);
+			GameFeaturesEditorSettings->OnPluginTemplatesReloaded.AddSP(this, &FGameFeaturesEditorSettingsWatcher::OnPluginTemplatesReloaded);
 		}
 
 		void OnSettingsChanged(UObject* Settings, FPropertyChangedEvent& PropertyChangedEvent)
@@ -469,6 +471,14 @@ private:
 			if (ParentModule != nullptr)
 			{
 				ParentModule->OnSettingsChanged(Settings, PropertyChangedEvent);
+			}
+		}
+
+		void OnPluginTemplatesReloaded()
+		{
+			if (ParentModule != nullptr)
+			{
+				ParentModule->ResetPluginTemplates();
 			}
 		}
 	private:
