@@ -581,7 +581,7 @@ void WebGPUPackTwinWrites(WGPUCommandEncoder Encoder)
 	for (const FTwinWrite& Write : GTwinWrites)
 	{
 		FWebGPUBuffer* Buffer = Write.Buffer.GetReference();
-		if (!Buffer->Expanded || Buffer->ExpandedFormat != uint8(Write.Format) || PackedKind(Write.Format) == EPacked::None || !Buffer->Buffer)
+		if (!Buffer || !Buffer->Expanded || Buffer->ExpandedFormat != uint8(Write.Format) || PackedKind(Write.Format) == EPacked::None || !Buffer->Buffer)
 		{
 			continue;
 		}
