@@ -47,11 +47,9 @@ struct FAnimNode_Steering : public FAnimNode_SkeletalControlBase
 	float ProceduralTargetTime = 0.2f;
 	
 	// Deprected old/unused parameter, to avoid breaking data
-#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.6, "Use Procedural target time for the correction time scale and AnimatedTargetTime for the look ahead time on the animation")
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use Procedural target time for the correction time scale and AnimatedTargetTime for the look ahead time on the animation"))
 	float TargetTime_DEPRECATED = 0.2f;
-#endif // WITH_EDITORONLY_DATA
 	
 	// The number of seconds in the future to sample the root motion to know how much this animation is expected to turn
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Evaluation, meta=(PinShownByDefault))
