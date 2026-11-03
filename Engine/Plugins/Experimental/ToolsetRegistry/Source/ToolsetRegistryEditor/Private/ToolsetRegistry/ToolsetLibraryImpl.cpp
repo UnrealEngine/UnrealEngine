@@ -586,8 +586,28 @@ bool LeafShapeFits(const FProperty& Property, const FJsonValue& Value, FString& 
 
 		OutExpected = FString::Printf(TEXT("an integer %s can hold"), *Property.GetCPPType());
 
+		// The importer parses an integer string exactly and refuses one the property cannot hold.
+		if (bIsString)
+		{
+			return true;
+		}
+
+		const double Number = Value.AsNumber();
+
 		// The importer writes a number the property cannot hold as a different integer instead of refusing it.
-		return NumericProperty->CanHoldValue(Value.AsNumber());
+		if (Number != FMath::TruncToDouble(Number) || Number < static_cast<double>(TNumericLimits<int64>::Min()) || Number >= static_cast<double>(TNumericLimits<int64>::Max()))
+		{
+			return false;
+		}
+
+		// The int64 overload of CanHoldValue wraps a negative number into a uint64.
+		if (Property.IsA<FUInt64Property>())
+		{
+			return Number >= 0.0;
+		}
+
+		// CanHoldValue(double) casts before comparing, which is undefined out of range.
+		return NumericProperty->CanHoldValue(static_cast<int64>(Number));
 	}
 
 	if (Property.IsA<FStrProperty>() || Property.IsA<FNameProperty>())

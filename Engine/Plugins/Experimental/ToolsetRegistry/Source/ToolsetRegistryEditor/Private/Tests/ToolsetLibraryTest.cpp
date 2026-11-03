@@ -3713,6 +3713,132 @@ void FToolsetLibrarySpec::Define()
 			TestEqual(TEXT("value left untouched"), static_cast<int32>(Obj->ByteField), 7);
 		});
 
+		It(TEXT("refuses a number beyond the 64-bit range for an int scalar, and keeps the value."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntField = 5;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"intField": 1e19})json")));
+			});
+
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("could not set intField, got: %s"), *Msg), Msg.Contains(TEXT("could not set")) && Msg.Contains(TEXT("intField")));
+			TestEqual(TEXT("value left untouched"), Obj->IntField, 5);
+		});
+
+		It(TEXT("refuses a number below the int32 range for an int scalar, and keeps the value."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->IntField = 5;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"intField": -2147483649})json")));
+			});
+
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("could not set intField, got: %s"), *Msg), Msg.Contains(TEXT("could not set")) && Msg.Contains(TEXT("intField")));
+			TestEqual(TEXT("value left untouched"), Obj->IntField, 5);
+		});
+
+		It(TEXT("refuses an integer string a byte property cannot hold, and keeps the value."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->ByteField = 7;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"byteField": "300"})json")));
+			});
+
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("could not set byteField, got: %s"), *Msg), Msg.Contains(TEXT("could not set")) && Msg.Contains(TEXT("byteField")));
+			TestEqual(TEXT("value left untouched"), static_cast<int32>(Obj->ByteField), 7);
+		});
+
+		It(TEXT("accepts a number above the 32-bit range for a uint64 property."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"uInt64Field": 4294967296})json")));
+			TestEqual(TEXT("value written"), static_cast<int64>(Obj->UInt64Field), static_cast<int64>(4294967296));
+		});
+
+		It(TEXT("refuses a negative number for a uint64 property, and keeps the value."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->UInt64Field = 7;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"uInt64Field": -1})json")));
+			});
+
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("could not set uInt64Field, got: %s"), *Msg), Msg.Contains(TEXT("could not set")) && Msg.Contains(TEXT("uInt64Field")));
+			TestEqual(TEXT("value left untouched"), static_cast<int64>(Obj->UInt64Field), static_cast<int64>(7));
+		});
+
+		It(TEXT("accepts the largest integer string a uint64 property can hold, exactly."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"uInt64Field": "18446744073709551615"})json")));
+			TestTrue(TEXT("value written exactly"), Obj->UInt64Field == TNumericLimits<uint64>::Max());
+		});
+
+		It(TEXT("accepts the largest integer string an int64 property can hold, exactly."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+
+			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"int64Field": "9223372036854775807"})json")));
+			TestEqual(TEXT("value written exactly"), Obj->Int64Field, TNumericLimits<int64>::Max());
+		});
+
+		It(TEXT("refuses the first number past the int64 range, and keeps the value."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->Int64Field = 5;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"int64Field": 9223372036854775808})json")));
+			});
+
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("could not set int64Field, got: %s"), *Msg), Msg.Contains(TEXT("could not set")) && Msg.Contains(TEXT("int64Field")));
+			TestEqual(TEXT("value left untouched"), Obj->Int64Field, static_cast<int64>(5));
+		});
+
+		It(TEXT("refuses a number below the int64 range, and keeps the value."), [this]()
+		{
+			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
+			Obj->Int64Field = 5;
+
+			AddExpectedErrorPlain(TEXT("could not set"), EAutomationExpectedErrorFlags::Contains, 1);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([this, Obj]()
+			{
+				TestFalse(TEXT("Set reports failure"), UToolsetLibrary::SetObjectProperties(Obj, TEXT(R"json({"int64Field": -1e19})json")));
+			});
+
+			const FString Msg = ExceptionHandler.GetException();
+			TestTrue(FString::Printf(TEXT("could not set int64Field, got: %s"), *Msg), Msg.Contains(TEXT("could not set")) && Msg.Contains(TEXT("int64Field")));
+			TestEqual(TEXT("value left untouched"), Obj->Int64Field, static_cast<int64>(5));
+		});
+
 		It(TEXT("refuses a number with a fractional part for an int scalar, and keeps the value."), [this]()
 		{
 			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();

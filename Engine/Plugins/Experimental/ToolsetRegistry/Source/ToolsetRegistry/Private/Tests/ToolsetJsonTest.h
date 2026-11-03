@@ -233,6 +233,13 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
 	uint8 ByteField = 0;
 
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	int64 Int64Field = 0;
+
+	// UHT rejects BlueprintReadWrite on uint64; CPF_Edit alone satisfies the write gate.
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	uint64 UInt64Field = 0;
+
 	// Keywords give the listing name filter a second name to match that the wire key does not carry.
 	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest", meta=(Keywords="Magnitude"))
 	float FloatField = 0.f;
