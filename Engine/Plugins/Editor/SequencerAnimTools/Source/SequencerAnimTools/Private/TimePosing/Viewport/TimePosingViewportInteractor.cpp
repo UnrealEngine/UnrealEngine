@@ -1090,7 +1090,8 @@ namespace UE::AIE::TimePosing
 		}
 		else
 		{
-			Frame = SequencerRef->GetFocusedTickResolution().AsFrameNumber(InContext.LocalTime);
+			// Rounds to the nearest tick, as AddControlKeys does.
+			Frame = SequencerRef->GetFocusedTickResolution().AsFrameTime(InContext.LocalTime).RoundToFrame();
 		}
 
 		// Outside the falloff window Time Posing stays out of the way - the plain key stands.
