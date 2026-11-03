@@ -82,10 +82,16 @@ namespace WGSL
 		}
 		const FString Candidates[] =
 		{
+#if PLATFORM_MAC
+			// Staged next to the engine binaries by the shader format's runtime dependencies
+			FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/Mac/tint")),
+			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Source/ThirdParty/Tint/chromium-8059/bin/Mac/arm64/Release/tint")),
+#else
 			// Staged next to the engine binaries by the WebGPU module's runtime dependencies
 			FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/Win64/tint.exe")),
 			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Binaries/ThirdParty/WebGPU/Win64/tint.exe")),
 			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Source/ThirdParty/WebGPU/lib/Win64/tint.exe")),
+#endif
 		};
 		for (const FString& Candidate : Candidates)
 		{
@@ -2291,7 +2297,7 @@ namespace WGSL
 			return Override;
 		}
 		const FString Tint = FindTint();
-		const FString Beside = Tint.IsEmpty() ? FString() : FPaths::Combine(FPaths::GetPath(Tint), TEXT("tint-sm5.exe"));
+		const FString Beside = Tint.IsEmpty() ? FString() : FPaths::Combine(FPaths::GetPath(Tint), PLATFORM_WINDOWS ? TEXT("tint-sm5.exe") : TEXT("tint-sm5"));
 		return !Beside.IsEmpty() && FPaths::FileExists(Beside) ? Beside : Tint;
 	}
 
