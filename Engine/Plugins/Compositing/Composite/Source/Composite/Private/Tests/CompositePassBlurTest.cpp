@@ -208,7 +208,7 @@ static FLinearColor RunResizeScenario(
 	UE::CompositeCore::EEncoding Encoding,
 	FIntPoint ReadTexel,
 	EPixelFormat InputFormat = PF_A32B32G32R32F,
-	float DisplayGamma = 0.0f)
+	float DisplayGamma = GTestDisplayGamma)
 {
 	using namespace UE::Composite::Private;
 	using namespace UE::CompositeCore;
@@ -959,6 +959,14 @@ bool FCompositeBlurLinearSpacePassTest::RunTest(const FString& Parameter)
 					const FString Label = FString::Printf(
 						TEXT("Decoded range %s format=%d encoding=%d override=%d"),
 						Scenario.Name, static_cast<int32>(InputFormat), static_cast<int32>(Encoding), bOverrideOutput);
+
+					// Without an override, a non-FP32 input is written in the configured scene-color format,
+					// which need not hold this range.
+					if (!bOverrideOutput && InputFormat != PF_A32B32G32R32F && OutputFormat != InputFormat)
+					{
+						AddInfo(Label + TEXT(" skipped: the scene-color format differs from the input format"));
+						continue;
+					}
 
 					TestEqual(Label + TEXT(" preserves positive HDR"), Actual.R, Value, 0.25f);
 					TestEqual(Label + TEXT(" preserves negative HDR"), Actual.G, -Value, 0.25f);
