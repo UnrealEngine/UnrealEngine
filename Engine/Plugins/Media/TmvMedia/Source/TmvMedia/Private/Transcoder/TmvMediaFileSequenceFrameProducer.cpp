@@ -162,9 +162,21 @@ bool UTmvMediaFileSequenceFrameProducer::Start(UTmvMediaTranscodeJob* InParentJo
 	FrameRate = InParentJob->Settings.GetFrameRateOverride().Get(FFrameRate(0, 0));
 	if (!FrameRate.IsValid())
 	{
-		// A media source is made from a file: for a folder, its first frame file, from which the player plays the folder.
+		// A media source is made from a file: for a folder, its first frame file, from which the player plays the folder;
+		// for a pattern, which names no file, its first frame.
 		FString ProbePath = InputMediaPath;
-		if (FPaths::DirectoryExists(ProbePath))
+		FString PatternPrefix;
+		FString PatternSuffix;
+		if (UE::TmvMedia::PathUtils::SplitFramePattern(FPaths::GetCleanFilename(ProbePath), PatternPrefix, PatternSuffix))
+		{
+			const FString PatternDir = FPaths::GetPath(ProbePath);
+			const TArray<FString> FileNames = UE::TmvMedia::FindFrameFiles(PatternDir, TEXT("*"), [&PatternPrefix, &PatternSuffix](const FString& InFileName)
+			{
+				return UE::TmvMedia::PathUtils::MatchesFramePattern(InFileName, PatternPrefix, PatternSuffix);
+			});
+			ProbePath = FileNames.IsEmpty() ? ProbePath : FPaths::Combine(PatternDir, FileNames[0]);
+		}
+		else if (FPaths::DirectoryExists(ProbePath))
 		{
 			const TArray<FString> FileNames = UE::TmvMedia::FindFrameFiles(ProbePath, TEXT("*"), &UE::TmvMedia::PathUtils::IsImageSequenceFrameFile);
 			ProbePath = FileNames.IsEmpty() ? ProbePath : FPaths::Combine(ProbePath, FileNames[0]);
@@ -244,11 +256,19 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UTmvMediaFileSequenceFrameProducer::ProcessAllImages);
 
-	// This could be either the first image of the sequence, or a directory.
+	// This could be either the first image of the sequence, a printf-style pattern (frame_%06d.png), or a directory.
 	FString SequencePath = InSequencePath;
 	FString FileExtension = TEXT("*");
 
-	if (FPaths::FileExists(SequencePath))
+	// A pattern picks one stream out of a folder that holds several, e.g. a render's passes.
+	FString PatternPrefix;
+	FString PatternSuffix;
+	const bool bIsPattern = UE::TmvMedia::PathUtils::SplitFramePattern(FPaths::GetCleanFilename(SequencePath), PatternPrefix, PatternSuffix);
+	if (bIsPattern)
+	{
+		SequencePath = FPaths::GetPath(SequencePath);
+	}
+	else if (FPaths::FileExists(SequencePath))
 	{
 		// If a file with an extension is specified, use it to restrict the file search in the folder.
 		FileExtension += FPaths::GetExtension(SequencePath, /*IncludeDot*/ true);
@@ -267,8 +287,13 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 	// Get source files. Only image files are frames (a folder can also hold sidecar files). From a media source, the frames
 	// are the files the image media player plays; from a file input, any image file the decoder reads.
 	const bool bIsMediaSourceInput = InParentJob->Settings.InputSource == ETmvMediaTranscodeInputSource::MediaSource;
-	TArray<FString> FoundFiles = UE::TmvMedia::FindFrameFiles(SequencePath, *FileExtension, [this, bIsMediaSourceInput](const FString& FileName)
+	TArray<FString> FoundFiles = UE::TmvMedia::FindFrameFiles(SequencePath, *FileExtension,
+		[this, bIsMediaSourceInput, bIsPattern, &PatternPrefix, &PatternSuffix](const FString& FileName)
 	{
+		if (bIsPattern && !UE::TmvMedia::PathUtils::MatchesFramePattern(FileName, PatternPrefix, PatternSuffix))
+		{
+			return false;
+		}
 		return bIsMediaSourceInput ? UE::TmvMedia::PathUtils::IsImageSequenceFrameFile(FileName)
 			: ImageWrapperModule->GetImageFormatFromExtension(*FileName) != EImageFormat::Invalid;
 	});
@@ -287,7 +312,7 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 
 	// Same frame numbering as the image media player for a folder, so the output plays like the source: the number at
 	// the end of the file name; of two files with the same number, only one is used; files without a number follow the
-	// numbered ones, in name order.
+	// numbered ones, in name order. A pattern's frame number is its token, as the name can hold other numbers after it.
 	TArray<TPair<int32, FString>> Frames;
 	{
 		TSortedMap<int32, FString> FilesByFrameNumber;
@@ -296,7 +321,11 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 		for (const FString& FileName : FoundFiles)
 		{
 			int32 FrameNumber = 0;
-			if (!UE::TmvMedia::GetFrameNumberFromFilename(FileName, FrameNumber))
+			if (bIsPattern)
+			{
+				FrameNumber = FCString::Atoi(*FileName.Mid(PatternPrefix.Len(), FileName.Len() - PatternPrefix.Len() - PatternSuffix.Len()));
+			}
+			else if (!UE::TmvMedia::GetFrameNumberFromFilename(FileName, FrameNumber))
 			{
 				UnnumberedFiles.Add(FileName);
 				continue;
@@ -369,15 +398,7 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 		SetVideoTrackInfo(LocalVideoTrackInfo);
 	}
 
-	// Get number of threads to use.
-	int32 NumThreads = InParentJob->Settings.NumProducerThreads;
-	if (NumThreads <= 0)
-	{
-		NumThreads = 8;
-	}
-
-	// Upper bound for this to avoid overloading the system. Todo: Make this configurable?
-	NumThreads = FMath::Min(NumThreads, FPlatformMisc::NumberOfCores());
+	int32 NumThreads = UE::TmvMedia::GetRequestedFramesInFlight(InParentJob->Settings.NumProducerThreads);
 
 	// Loop through all frames.
 	NumActiveFrames = 0;
@@ -388,6 +409,7 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 	}
 	// With the clamp disabled this starts latched, so the loop fans out immediately as it used to.
 	bool bConcurrencyClamped = !UE::TmvMedia::IsMemoryAwareConcurrencyEnabled();
+	InParentJob->FramesInFlight = bConcurrencyClamped ? NumThreads : 1;
 	int32 FileIndex = 0;
 	int32 NumFramesLeftForFile = NumFramesPerFile[0];
 	for (int64 FrameIndex = 0; FrameIndex < TotalNum; ++FrameIndex)
@@ -455,6 +477,7 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 			{
 				NumThreads = UE::TmvMedia::ComputeFileSequenceConcurrencyLimit(
 					MeasuredBytes, InParentJob->Settings.bEnableMipMapping, NumThreads);
+				InParentJob->FramesInFlight = NumThreads;
 				bConcurrencyClamped = true;
 			}
 		}

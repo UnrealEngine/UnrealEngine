@@ -47,6 +47,13 @@
 			"LoadingPhase" : "PostEngineInit",
 			"PlatformAllowList" : [ "Win64", "Mac", "Linux", "LinuxArm64" ],
 			"TargetDenyList" : [ "Server" ]
+		},
+		{
+			"Name" : "TmvMediaWmf",
+			"Type" : "Runtime",
+			"LoadingPhase" : "PostEngineInit",
+			"PlatformAllowList" : [ "Win64" ],
+			"TargetDenyList" : [ "Server" ]
 		}
 	],
 	"Plugins" :

@@ -6,6 +6,7 @@
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "Encoder/ITmvMediaMuxerFactory.h"
+#include "Misc/Paths.h"
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaTranscodeList)
@@ -59,6 +60,12 @@ namespace UE::TmvMedia::Transcode
 			}
 		}
 		return NAME_None;
+	}
+
+	/** Whether two canvas sides are both set (non-zero) and differ. */
+	static bool DoCanvasSidesDiffer(int32 InSideA, int32 InSideB)
+	{
+		return InSideA > 0 && InSideB > 0 && InSideA != InSideB;
 	}
 }
 
@@ -172,6 +179,39 @@ bool UTmvMediaTranscodeList::ValidateJobItem(const FTmvMediaTranscodeListItem& I
 	if (InJobItem.Settings.bMakeOutputAsset && InJobItem.Settings.OutputAssetDirectory.Path.IsEmpty())
 	{
 		AppendReason(TEXT("bMakeOutputAsset is set but OutputAssetDirectory is empty."));
+		bValid = false;
+	}
+	const bool bNeedsMediaPlayer = InJobItem.Settings.bEnableTransform || InJobItem.Settings.bEnableTrim || InJobItem.Settings.bEnableOutputFrameRate
+		|| InJobItem.Settings.bEnableOverlay;
+	if (bNeedsMediaPlayer && !InJobItem.Settings.bUseMediaPlayer)
+	{
+		AppendReason(TEXT("Transform, trim, output frame rate and overlay need bUseMediaPlayer."));
+		bValid = false;
+	}
+	if (InJobItem.Settings.bEnableOverlay)
+	{
+		const FTmvMediaTranscodeOverlay& Overlay = InJobItem.Settings.Overlay;
+		if (!InJobItem.Settings.bEnableTransform)
+		{
+			AppendReason(TEXT("An overlay needs the transform: it sets the canvas the overlay is placed on."));
+			bValid = false;
+		}
+		// A canvas side left at zero is only known when the picture is drawn, which checks the overlay against the frame then.
+		else if (UE::TmvMedia::Transcode::DoCanvasSidesDiffer(Overlay.Transform.CanvasSize.X, InJobItem.Settings.Transform.CanvasSize.X)
+			|| UE::TmvMedia::Transcode::DoCanvasSidesDiffer(Overlay.Transform.CanvasSize.Y, InJobItem.Settings.Transform.CanvasSize.Y))
+		{
+			AppendReason(TEXT("The overlay's canvas size must be the transform's."));
+			bValid = false;
+		}
+		if (!FPaths::FileExists(InJobItem.Settings.GetAbsoluteOverlayPath()))
+		{
+			AppendReason(TEXT("The overlay file does not exist."));
+			bValid = false;
+		}
+	}
+	if (InJobItem.Settings.bEnableOutputFrameRate && (!InJobItem.Settings.OutputFrameRate.IsValid() || InJobItem.Settings.OutputFrameRate.Numerator <= 0))
+	{
+		AppendReason(TEXT("OutputFrameRate is not a valid frame rate."));
 		bValid = false;
 	}
 	return bValid;

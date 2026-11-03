@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "HAL/CriticalSection.h"
 #include "Transcoder/TmvMediaFrameEncoder.h"
 #include "TmvMediaTmvFrameEncoder.generated.h"
 
@@ -49,4 +50,7 @@ private:
 
 	/** Whether the track config has been set on the container muxer. */
 	bool bContainerTrackConfigSet = false;
+
+	/** Frames come in on several threads; the first ones must not each set the track config. */
+	FCriticalSection ContainerTrackConfigLock;
 };

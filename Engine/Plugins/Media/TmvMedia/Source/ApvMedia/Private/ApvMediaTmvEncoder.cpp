@@ -4,7 +4,6 @@
 
 #include "Apv/ApvEncoder.h"
 #include "Apv/ApvMipBufferUtils.h"
-#include "ApvMediaSettings.h"
 #include "ImageCoreUtils.h"
 #include "SampleConverter/TmvMediaFrameMipBuffer.h"
 #include "Utils/TmvMediaMessageContext.h"
@@ -162,6 +161,14 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(
 		return ETmvMediaEncoderResult::Fail; 
 	}
 
+	// OpenApv fixes its thread count when the encoder is created, so a new budget means a new encoder. The budget
+	// settles once the job knows how many frames it keeps in flight.
+	const int32 NumThreads = EncoderOptions.NumThreads > 0 ? EncoderOptions.NumThreads : ThreadBudget;
+	if (EncoderContext && EncoderContextNumThreads != NumThreads)
+	{
+		EncoderContext.Reset();
+	}
+
 	if (!EncoderContext)
 	{
 		if (FTmvMediaFrameMipBufferHandle MipBuffer = InMipRequests.IsValidIndex(0) ? InMipRequests[0].MipBuffer : nullptr)
@@ -171,7 +178,11 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(
 			EncoderMipInfo.Height = MipBuffer->GetMipInfoRef().Height;
 			EncoderMipInfo.ColorInfo = MipBuffer->GetMipInfoRef().ColorInfo;
 			EncoderMipInfo.bEnableMips = InMipRequests.Num() > 1 ? true : false;
-			EncoderContext = MakeUnique<UE::ApvMedia::FApvEncoderContext>(EncoderOptions, EncoderMipInfo, InTimeInfo, OutMessageContext);
+
+			FApvMediaTmvEncoderOptions ContextOptions = EncoderOptions;
+			ContextOptions.NumThreads = NumThreads;
+			EncoderContext = MakeUnique<UE::ApvMedia::FApvEncoderContext>(ContextOptions, EncoderMipInfo, InTimeInfo, OutMessageContext);
+			EncoderContextNumThreads = NumThreads;
 		}
 		else 
 		{
@@ -212,9 +223,10 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(
 	}
 	
 	// Bitstream buffer
-	if (BitStreamBuffer.IsEmpty())
+	if (BitStreamBuffer.Num() != EncoderContext->MaxBitStreamBytes)
 	{
-		BitStreamBuffer.SetNumUninitialized(GetDefault<UApvMediaSettings>()->MaxEncoderBitStreamBufferSize);
+		BitStreamBuffer.Empty(EncoderContext->MaxBitStreamBytes);
+		BitStreamBuffer.SetNumUninitialized(EncoderContext->MaxBitStreamBytes);
 	}
 
 	oapv_bitb_t BitStream;
@@ -250,6 +262,11 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(
 	// All encoded frames are in a single access unit.
 	InAccessUnit.Write(BitStreamBuffer.GetData(), EncodeStat.write);
 	return ETmvMediaEncoderResult::Success;
+}
+
+void FApvMediaTmvEncoder::SetThreadBudget(int32 InNumThreads)
+{
+	ThreadBudget = FMath::Max(0, InNumThreads);
 }
 
 #undef LOCTEXT_NAMESPACE

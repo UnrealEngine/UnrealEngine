@@ -17,6 +17,7 @@
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaContainerTranscodeMuxer.h"
 #include "Transcoder/TmvMediaFrameProducer.h"
+#include "Transcoder/TmvMediaTranscodeMemoryBudget.h"
 #include "Transcoder/TmvMediaTranscodeMuxer.h"
 #include "Utils/TmvMediaMessageContext.h"
 #include "Utils/TTmvMediaSharedObjectPool.h"
@@ -284,6 +285,7 @@ bool UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJo
 	}
 
 	// Set the container muxer track config on first call now that we know dimensions.
+	FScopeLock TrackConfigLock(&ContainerTrackConfigLock);
 	if (ContainerMuxer && !bContainerTrackConfigSet && StreamId != INDEX_NONE)
 	{
 		FTmvMediaMuxerTrackConfig TrackConfig;
@@ -386,6 +388,7 @@ void UTmvMediaTmvFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, T
 		}
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(UTmvMediaTmvFrameEncoder::Encode);
+		EncoderHandle->SetThreadBudget(UE::TmvMedia::GetEncoderThreadsPerFrame(InParentJob->FramesInFlight));
 		FTmvMediaMessageContext MessageContext;
 		const ETmvMediaEncoderResult Result = EncoderHandle->Encode(InMips->TimeInfo, InMips->SourceInfo, AccessUnit, MipRequests, &MessageContext);
 		if (Result != ETmvMediaEncoderResult::Success)
