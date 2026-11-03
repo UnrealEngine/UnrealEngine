@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.	
 
 using System.Collections.Concurrent;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -555,28 +556,119 @@ namespace HordeServer.Issues.External
 				}
 			});
 
-			HttpResponseMessage response = await _retryPolicy.ExecuteAsync(ctx => _client.PostAsync(uri, new StringContent(bodyJson, Encoding.UTF8, "application/json"), ctx), cancellationToken);
-
+			HttpResponseMessage response;
+			string responseBody;
 			try
 			{
-				response.EnsureSuccessStatusCode();
+				response = await _retryPolicy.ExecuteAsync(ctx => _client.PostAsync(uri, new StringContent(bodyJson, Encoding.UTF8, "application/json"), ctx), cancellationToken);
+				responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
 			}
-			catch
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
-				_logger.LogWarning("JiraService create issue: {Uri} returned {Code} Payload: {BodyJson}", uri, response.StatusCode, bodyJson);
+				throw;
+			}
+			catch (Exception ex) when (ex is HttpRequestException || ex is IOException || ex is TaskCanceledException)
+			{
+				_logger.LogWarning(ex, "JiraService create issue: {Uri} request failed Payload: {BodyJson}", uri, bodyJson);
+				throw new ExternalIssueServiceException(null, $"Jira request failed: {ex.Message}", ex);
+			}
+
+			if (!response.IsSuccessStatusCode)
+			{
+				_logger.LogWarning("JiraService create issue: {Uri} returned {Code} Response: {ResponseBody} Payload: {BodyJson}", uri, response.StatusCode, responseBody, bodyJson);
+				throw new ExternalIssueServiceException(response.StatusCode, ParseJiraErrorMessage(response.StatusCode, responseBody));
+			}
+
+			string key;
+			try
+			{
+				key = ParseJiraCreateResponse(response.StatusCode, responseBody);
+			}
+			catch (ExternalIssueServiceException)
+			{
+				_logger.LogWarning("JiraService create issue: {Uri} returned {Code} without an issue key Response: {ResponseBody}", uri, response.StatusCode, responseBody);
 				throw;
 			}
 
-			string responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+			return (key, $"{_jiraBaseUrl}browse/{key}");
+		}
 
-			JiraCreateResponse? jiraResponse = JsonSerializer.Deserialize<JiraCreateResponse>(responseBody, s_jsonOptions);
+		/// <summary>
+		/// Extracts the issue key from a successful Jira create response
+		/// </summary>
+		internal static string ParseJiraCreateResponse(HttpStatusCode statusCode, string body)
+		{
+			JiraCreateResponse? jiraResponse;
+			try
+			{
+				jiraResponse = JsonSerializer.Deserialize<JiraCreateResponse>(body, s_jsonOptions);
+			}
+			catch (JsonException ex)
+			{
+				throw new ExternalIssueServiceException(statusCode, $"Jira returned {(int)statusCode} ({statusCode}) but the response did not contain an issue key", ex);
+			}
 
 			if (jiraResponse == null || String.IsNullOrEmpty(jiraResponse.Key))
 			{
-				throw new Exception($"Unable to parse returned jira json: {responseBody}");
+				throw new ExternalIssueServiceException(statusCode, $"Jira returned {(int)statusCode} ({statusCode}) but the response did not contain an issue key");
 			}
 
-			return (jiraResponse.Key, $"{_jiraBaseUrl}browse/{jiraResponse.Key}");
+			return jiraResponse.Key;
+		}
+
+		/// <summary>
+		/// Builds a human-readable message from a failed Jira response
+		/// </summary>
+		internal static string ParseJiraErrorMessage(HttpStatusCode statusCode, string? body)
+		{
+			string prefix = $"Jira returned {(int)statusCode} ({statusCode})";
+
+			string trimmedBody = (body ?? String.Empty).Trim();
+			if (trimmedBody.Length == 0)
+			{
+				return prefix;
+			}
+
+			List<string> messages = new List<string>();
+			try
+			{
+				using JsonDocument document = JsonDocument.Parse(trimmedBody);
+				if (document.RootElement.ValueKind == JsonValueKind.Object)
+				{
+					if (document.RootElement.TryGetProperty("errorMessages", out JsonElement errorMessages) && errorMessages.ValueKind == JsonValueKind.Array)
+					{
+						foreach (JsonElement errorMessage in errorMessages.EnumerateArray())
+						{
+							if (errorMessage.ValueKind == JsonValueKind.String && !String.IsNullOrWhiteSpace(errorMessage.GetString()))
+							{
+								messages.Add(errorMessage.GetString()!);
+							}
+						}
+					}
+					if (document.RootElement.TryGetProperty("errors", out JsonElement errors) && errors.ValueKind == JsonValueKind.Object)
+					{
+						foreach (JsonProperty error in errors.EnumerateObject())
+						{
+							if (error.Value.ValueKind == JsonValueKind.String && !String.IsNullOrWhiteSpace(error.Value.GetString()))
+							{
+								messages.Add(error.Value.GetString()!);
+							}
+						}
+					}
+				}
+			}
+			catch (JsonException)
+			{
+				// Not JSON, nothing to extract
+			}
+
+			if (messages.Count > 0)
+			{
+				return $"{prefix}: {String.Join("; ", messages)}";
+			}
+
+			// Raw upstream bodies stay out of the message since it reaches REST callers
+			return prefix;
 		}
 
 		/// <summary>

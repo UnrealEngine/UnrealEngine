@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.	
 
+using System.Net;
 using HordeServer.Streams;
 using HordeServer.Users;
 using Microsoft.Extensions.Hosting;
@@ -94,6 +95,29 @@ namespace HordeServer.Issues.External
 		/// <param name="cancellationToken"></param>
 		/// <returns></returns>;
 		Task<List<IExternalIssueProject>> GetProjectsAsync(StreamConfig streamConfig, CancellationToken cancellationToken);
+	}
+
+	/// <summary>
+	/// Thrown when an external issue tracker rejects or fails a request
+	/// </summary>
+	public class ExternalIssueServiceException : Exception
+	{
+		/// <summary>
+		/// Status code returned by the external tracker, or null if there was no response (timeout, connection failure)
+		/// </summary>
+		public HttpStatusCode? StatusCode { get; }
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="statusCode">Status code returned by the external tracker, or null if there was no response</param>
+		/// <param name="message">Human-readable description of the failure</param>
+		/// <param name="innerException">The underlying exception, if any</param>
+		public ExternalIssueServiceException(HttpStatusCode? statusCode, string message, Exception? innerException = null)
+			: base(message, innerException)
+		{
+			StatusCode = statusCode;
+		}
 	}
 
 	/// <summary>
