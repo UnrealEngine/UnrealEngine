@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "RigVMEditorModule.h"
+#include "RigVMBlueprintGeneratedClass.h"
 #include "RigVMEditorAssetActions.h"
 #include "AssetToolsModule.h"
 #include "Modules/ModuleManager.h"
@@ -500,6 +501,11 @@ void FRigVMEditorModule::GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBluep
 		
 		FARFilter ControlRigAssetFilter;
 
+		// The generated classes are added alongside their editor counterparts because a cooked function
+		// library is registered under its generated class, never its Blueprint. A blueprint independent
+		// rig cannot contribute them through GetRigVMGeneratedClassPrototype, which returns nullptr by
+		// design - that null is how callers test for an independent rig - so without this the filter
+		// rejects every cooked library and the rig is offered none of their public functions.
 		auto AddClassToFilter = [&ControlRigAssetFilter](const UClass* InClass)
 		{
 			const UClass* Class = InClass;
@@ -509,18 +515,22 @@ void FRigVMEditorModule::GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBluep
 				if (Class == URigVMBlueprint::StaticClass())
 				{
 					ControlRigAssetFilter.ClassPaths.Add(URigVMRuntimeAsset::StaticClass()->GetClassPathName());
+					ControlRigAssetFilter.ClassPaths.Add(URigVMBlueprintGeneratedClass::StaticClass()->GetClassPathName());
 				}
 				else if (Class == URigVMRuntimeAsset::StaticClass())
 				{
 					ControlRigAssetFilter.ClassPaths.Add(URigVMBlueprint::StaticClass()->GetClassPathName());
+					ControlRigAssetFilter.ClassPaths.Add(URigVMBlueprintGeneratedClass::StaticClass()->GetClassPathName());
 				}
 				else if (Class->GetClassPathName() == FTopLevelAssetPath(TEXT("/Script/ControlRig"), TEXT("ControlRigRuntimeAsset")))
 				{
 					ControlRigAssetFilter.ClassPaths.Add(FTopLevelAssetPath(TEXT("/Script/ControlRigDeveloper"), TEXT("ControlRigBlueprint")));
+					ControlRigAssetFilter.ClassPaths.Add(FTopLevelAssetPath(TEXT("/Script/ControlRig"), TEXT("ControlRigBlueprintGeneratedClass")));
 				}
 				else if (Class->GetClassPathName() == FTopLevelAssetPath(TEXT("/Script/ControlRigDeveloper"), TEXT("ControlRigBlueprint")))
 				{
 					ControlRigAssetFilter.ClassPaths.Add(FTopLevelAssetPath(TEXT("/Script/ControlRig"), TEXT("ControlRigRuntimeAsset")));
+					ControlRigAssetFilter.ClassPaths.Add(FTopLevelAssetPath(TEXT("/Script/ControlRig"), TEXT("ControlRigBlueprintGeneratedClass")));
 				}
 				Class = Class->GetSuperClass();
 				if(Class == nullptr)
