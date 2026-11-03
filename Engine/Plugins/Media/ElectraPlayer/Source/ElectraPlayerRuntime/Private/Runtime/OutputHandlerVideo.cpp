@@ -6,6 +6,7 @@ namespace Electra
 {
 
 	FOutputHandlerVideo::FOutputHandlerVideo()
+		: IOutputHandlerBase(EType::Video)
 	{
 	}
 
@@ -81,6 +82,9 @@ namespace Electra
 			{ }
 		}
 
+		// Reset the loop tracker.
+		LoopTracker.Reset();
+
 		// Anything that has not been returned by now we drop from the sample info stats.
 		EnqueuedSampleInfosLock.Lock();
 		EnqueuedSampleInfos.Empty();
@@ -142,6 +146,7 @@ namespace Electra
 		{
 			return false;
 		}
+		LoopTracker.UpdateCommittedLoopSample(MediaSamples, HandlerType);
 		bool bCanRcv = true;
 		PendingOutputSamplesLock.Lock();
 		int32 NumPendingOutputSamples = PendingOutputSamples.Num();
@@ -204,6 +209,7 @@ namespace Electra
 						InTextureSampleToReturn->SetOutputProtection(EMediaTextureOutputProtection::None);
 					}
 
+					TrackNextLoopSample(InTextureSampleToReturn);
 					MediaSamples->AddVideo(InTextureSampleToReturn.ToSharedRef());
 					++NumTotalSamplesAdded;
 				}
@@ -240,6 +246,7 @@ namespace Electra
 			}
 			if (MediaSamples.IsValid() && !ps.SampleInfo.bIsDummy)
 			{
+				TrackNextLoopSample(ps.Sample);
 				MediaSamples->AddVideo(ps.Sample.ToSharedRef());
 				++NumTotalSamplesAdded;
 			}
@@ -249,17 +256,27 @@ namespace Electra
 		PendingOutputSamplesLock.Unlock();
 	}
 
+	void FOutputHandlerVideo::TrackNextLoopSample(FElectraTextureSamplePtr InNextSample)
+	{
+		FLoopTrackedSample ts;
+		ts.Timestamp = InNextSample->GetTime();
+		ts.AddedAt = FPlatformTime::Seconds();
+		LoopTracker.TrackNextLoopSample(ts);
+	}
+
 	void FOutputHandlerVideo::ReleaseSampleToPool(IElectraTextureSampleBase* InTextureSampleToReturn, uint64 InSampleID)
 	{
 		FTimeValue RenderTime;
 
 		// Remove the sample stats.
 		FEnqueuedSampleInfo si;
+		TOptional<FMediaTimeStamp> SampleTime;
 		EnqueuedSampleInfosLock.Lock();
 		for(int32 i=0, iMax=EnqueuedSampleInfos.Num(); i<iMax; ++i)
 		{
 			if (EnqueuedSampleInfos[i].SampleID == InSampleID)
 			{
+				SampleTime = EnqueuedSampleInfos[i].Timestamp;
 				RenderTime.SetFromTimespan(EnqueuedSampleInfos[i].Timestamp.GetTime(), EnqueuedSampleInfos[i].Timestamp.GetIndexValue());
 				EnqueuedSampleDuration -= EnqueuedSampleInfos[i].Duration;
 				EnqueuedSampleInfos.RemoveAt(i);
@@ -271,6 +288,11 @@ namespace Electra
 		if (Clock && RenderTime.IsValid())
 		{
 			Clock->SetCurrentTime(IMediaRenderClock::ERendererType::Video, RenderTime);
+		}
+
+		if (SampleTime.IsSet())
+		{
+			LoopTracker.UpdateCommittedLoopSample(SampleTime.GetValue(), true);
 		}
 	}
 
