@@ -18,6 +18,9 @@ class FExportObjectInnerContext;
 class UActorComponent;
 class UAssetExportTask;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreAssetExportTask, const UAssetExportTask& /*Task*/);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPostAssetExportTask, const UAssetExportTask& /*Task*/, bool /*bSuccess*/);
+
 UCLASS(abstract, transient, MinimalAPI)
 class UExporter : public UObject
 {
@@ -66,6 +69,12 @@ class UExporter : public UObject
 	TObjectPtr<class UAssetExportTask> ExportTask;
 
 	ENGINE_API static		FString	CurrentFilename;
+
+	/** Broadcast before RunAssetExportTask exports anything. */
+	static ENGINE_API FOnPreAssetExportTask OnPreAssetExportTask;
+	/** Broadcast when RunAssetExportTask returns. bSuccess is its return value; a file may not have been written even when it is true. */
+	static ENGINE_API FOnPostAssetExportTask OnPostAssetExportTask;
+	
 	/** (debugging purposes only) */
 	static	const		bool	bEnableDebugBrackets;
 
@@ -330,4 +339,8 @@ protected:
 
 	/** If set to true and BatchExportMode is also true, all other export from this bulk export should be cancel */
 	bool CancelBatch;
+
+private:
+	/** Does the work of RunAssetExportTask, between the pre and post export broadcasts. */
+	static bool RunAssetExportTaskInternal(UAssetExportTask* Task);
 };
