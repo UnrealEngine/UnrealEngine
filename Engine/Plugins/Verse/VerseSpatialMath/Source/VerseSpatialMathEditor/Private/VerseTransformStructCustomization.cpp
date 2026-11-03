@@ -13,7 +13,9 @@
 #include "Misc/ConfigCacheIni.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
+#include "SpatialMath/Rotation.h"
 #include "SpatialMath/Transform.h"
+#include "SpatialMath/Vector3.h"
 #include "VerseClipboardLiteral.h"
 #include "Templates/UnrealTemplate.h"
 #include "VerseVM/VVMNames.h"
@@ -54,6 +56,12 @@ namespace VerseTransformStructCustomization::Private
 			return FastDecimalFormat::NumberToString(Value, ExpressionParser::GetLocalizedNumberFormattingRules(), NumberFormattingOptions);
 		}
 	};
+
+	constexpr double MultiSelectEulerToleranceDegrees = 1e-6;
+	constexpr int32 RotationFractionalDigits = 3;
+
+	// Half of the last shown digit, so committing the shown text is not an edit. Update with RotationFractionalDigits.
+	constexpr double RotationCommitToleranceDegrees = 0.5e-3;
 }
 
 TSharedRef<IPropertyTypeCustomization> FVerseTransformStructCustomization::MakeInstance()
@@ -169,7 +177,7 @@ void FVerseTransformStructCustomization::CustomizeChildren(TSharedRef<class IPro
 
 		TSharedPtr<INumericTypeInterface<FRotator::FReal>> TypeInterface;
 		TypeInterface = MakeShared<VerseTransformStructCustomization::Private::FRoundedNumericTypeInterface>(EUnit::Degrees);
-		TypeInterface->SetMaxFractionalDigits(3);
+		TypeInterface->SetMaxFractionalDigits(VerseTransformStructCustomization::Private::RotationFractionalDigits);
 
 		ChildBuilder.AddProperty(RotationPropertyHandle.ToSharedRef())
 		.CustomWidget()
@@ -340,39 +348,13 @@ bool FVerseTransformStructCustomization::CacheTranslation(TSharedRef<IPropertyHa
 	return false;
 }
 
-namespace VerseTransformStructCustomizationPrivate
-{
-	TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal> RadiansToDegrees(const TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal>& Rads)
-	{
-		constexpr FQuat::FReal RadsToDegrees = (180.f / UE_PI);
-		TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal> Output
-		{
-			Rads.Get<0>() * RadsToDegrees,
-			Rads.Get<1>() * RadsToDegrees,
-			Rads.Get<2>() * RadsToDegrees
-		};
-		return Output;
-	}
-
-	TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal> DegreesToRadians(const TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal>& Rads)
-	{
-		constexpr FQuat::FReal DegreesToRadians = (UE_PI / 180.f);
-		TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal> Output
-		{
-			Rads.Get<0>() * DegreesToRadians,
-			Rads.Get<1>() * DegreesToRadians,
-			Rads.Get<2>() * DegreesToRadians
-		};
-		return Output;
-	}
-}
-
 bool FVerseTransformStructCustomization::CacheRotation(TSharedRef<IPropertyHandle> PropertyHandle) const
 {
 	TArray<void*> RawData;
 	PropertyHandle->AccessRawData(RawData);
 
 	const FVRotation* FirstVerseRotationValue = nullptr;
+	FVVector3 FirstDisplayEulerDegrees;
 	for (void* RawDataPtr : RawData)
 	{
 		FVRotation* VerseRotationValue = reinterpret_cast<FVRotation*>(RawDataPtr);
@@ -390,10 +372,16 @@ bool FVerseTransformStructCustomization::CacheRotation(TSharedRef<IPropertyHandl
 			{
 				return false;
 			}
+
+			if (!VerseSpatialMath::IsEqual(FirstDisplayEulerDegrees, VerseSpatialMath::GetDisplayEulerDegrees(*VerseRotationValue), VerseTransformStructCustomization::Private::MultiSelectEulerToleranceDegrees))
+			{
+				return false;
+			}
 		}
 		else
 		{
 			FirstVerseRotationValue = VerseRotationValue;
+			FirstDisplayEulerDegrees = VerseSpatialMath::GetDisplayEulerDegrees(*FirstVerseRotationValue);
 		}
 	}
 
@@ -401,49 +389,35 @@ bool FVerseTransformStructCustomization::CacheRotation(TSharedRef<IPropertyHandl
 	{
 		if (!bIsUsingSlider)
 		{
-			// After FlushValues writes a rotation, post-change processing may modify the quat.
-			// We capture it on the first CacheRotation call after the write, then compare on
-			// subsequent calls to detect external changes (gizmo, undo). This avoids re-deriving
-			// via ToLUFEuler which has an Asin singularity at Up near +/- 90 deg, where the
-			// Left and Forward axes become indeterminate.
+			// Keep the cached euler until the quat or authored Euler changes outside the panel.
 			bool bShouldRederive = true;
 
 			if (bRotationJustFlushed)
 			{
-				// First call after FlushValues: capture the quat (may differ from what we wrote)
-				ExpectedRotationQuat = FirstVerseRotationValue->Quaternion;
+				// First call after FlushValues: capture the rotation (may differ from what we wrote)
+				ExpectedRotation = *FirstVerseRotationValue;
 				bRotationJustFlushed = false;
 				bShouldRederive = false;
 			}
-			else if (ExpectedRotationQuat.IsSet())
+			else if (ExpectedRotation.IsSet())
 			{
-				const FQuat CurrentQuat = FirstVerseRotationValue->Quaternion;
-				// +ive and -ive quats are the same rotation
-				if (CurrentQuat.Equals(ExpectedRotationQuat.GetValue(), UE_DOUBLE_KINDA_SMALL_NUMBER)
-					|| CurrentQuat.Equals(-ExpectedRotationQuat.GetValue(), UE_DOUBLE_KINDA_SMALL_NUMBER))
+				// +ive and -ive quats are the same rotation. FVRotation's == ignores authored Euler, so compare it separately.
+				if (VerseSpatialMath::IsSameRotation(FirstVerseRotationValue->Quaternion, ExpectedRotation->Quaternion, UE_DOUBLE_KINDA_SMALL_NUMBER)
+					&& ExpectedRotation->AuthoredEulerDegrees == FirstVerseRotationValue->AuthoredEulerDegrees)
 				{
-					// Quat unchanged from what we captured, keep cached euler
+					// Rotation unchanged from what we captured, keep cached euler
 					bShouldRederive = false;
 				}
 				else
 				{
-					// Quat changed externally; clear and re-derive
-					ExpectedRotationQuat.Reset();
+					// Rotation changed externally; clear and re-derive
+					ExpectedRotation.Reset();
 				}
 			}
 
 			if (bShouldRederive)
 			{
-				// The rotation stored is a left-handed quaternion in UE coordinate space (left-handed Z up)
-				// It needs to be converted to the right-handed Y-up euler coordinates
-				TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal> VerseEulerRad = FirstVerseRotationValue->Quaternion.ToLUFEuler();
-				TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal> VerseEulerDegrees = VerseTransformStructCustomizationPrivate::RadiansToDegrees(VerseEulerRad);
-
-				const FRotator::FReal Pitch = VerseEulerDegrees.Get<0>();
-				const FRotator::FReal Yaw = VerseEulerDegrees.Get<1>();
-				const FRotator::FReal Roll = VerseEulerDegrees.Get<2>();
-				UE::Math::TRotator<FRotator::FReal> Rotator(Pitch, Yaw, Roll);
-				CachedRotation->Set(Rotator);
+				CachedRotation->Set(UE::Math::TRotator<FRotator::FReal>(FirstDisplayEulerDegrees.Left, FirstDisplayEulerDegrees.Up, FirstDisplayEulerDegrees.Forward));
 			}
 		}
 		return true;
@@ -598,12 +572,8 @@ bool FVerseTransformStructCustomization::FlushValues(TWeakPtr<IPropertyHandle> P
 			if (VerseRotationValue)
 			{
 				const FQuat CurrentRotation = VerseRotationValue->Quaternion;
-				using EulerType = TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal>;
 				
-				// During slider drag (and its final commit), use cached display values to avoid
-				// calling ToLUFEuler() which has an Asin singularity at Up near +/- 90 deg.
-				// CacheRotation skips re-derivation while bIsUsingSlider is set, so unchanged axes
-				// keep their last-known-good values while the changed axis tracks the user's input.
+				// During a slider drag and its final commit, use the cached values.
 				double LeftAxisAngle, UpAxisAngle, ForwardAxisAngle;
 				if ((bIsUsingSlider || bUseCachedEulerForFinalFlush) && CachedRotation->IsSet())
 				{
@@ -613,25 +583,25 @@ bool FVerseTransformStructCustomization::FlushValues(TWeakPtr<IPropertyHandle> P
 				}
 				else
 				{
-					const EulerType LUFEulerRads    = CurrentRotation.ToLUFEuler();
-					const EulerType LUFEulerDegrees = VerseTransformStructCustomizationPrivate::RadiansToDegrees(LUFEulerRads);
-					LeftAxisAngle    = CachedRotationPitch->IsSet() ? CachedRotationPitch->Get() : LUFEulerDegrees.Get<0>();
-					UpAxisAngle      = CachedRotationYaw->IsSet()   ? CachedRotationYaw->Get()   : LUFEulerDegrees.Get<1>();
-					ForwardAxisAngle = CachedRotationRoll->IsSet()  ? CachedRotationRoll->Get()  : LUFEulerDegrees.Get<2>();
+					const FVVector3 CurrentEulerDegrees = VerseSpatialMath::GetDisplayEulerDegrees(*VerseRotationValue);
+					LeftAxisAngle    = CachedRotationPitch->IsSet() ? CachedRotationPitch->Get() : CurrentEulerDegrees.Left;
+					UpAxisAngle      = CachedRotationYaw->IsSet()   ? CachedRotationYaw->Get()   : CurrentEulerDegrees.Up;
+					ForwardAxisAngle = CachedRotationRoll->IsSet()  ? CachedRotationRoll->Get()  : CurrentEulerDegrees.Forward;
 				}
 
-				const TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal> VerseEulerDegs
-				{
-					LeftAxisAngle,
-					UpAxisAngle,
-					ForwardAxisAngle
-				};
-				const TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal> VerseEulerRads = VerseTransformStructCustomizationPrivate::DegreesToRadians(VerseEulerDegs);
+				const FVVector3 NewEulerDegrees = VerseSpatialMath::MakeLUFEulerDegrees(LeftAxisAngle, UpAxisAngle, ForwardAxisAngle);
+				FVRotation NewValue = *VerseRotationValue;
+				VerseSpatialMath::SetAuthoredEuler(NewValue, NewEulerDegrees);
 
-				// 
-				FQuat NewRotation = FQuat::MakeFromLUFEuler(VerseEulerRads).GetNormalized();
-				
-				if (!bNotifiedPreChange && (!CurrentRotation.Equals(NewRotation, UE_DOUBLE_KINDA_SMALL_NUMBER) || (!bIsUsingSlider && bIsInteractiveChangeInProgress)))
+				const bool bEulerChanged = !VerseSpatialMath::IsEqual(NewEulerDegrees, VerseSpatialMath::GetDisplayEulerDegrees(*VerseRotationValue), VerseTransformStructCustomization::Private::RotationCommitToleranceDegrees);
+				const bool bQuatChanged = !VerseSpatialMath::IsSameRotation(CurrentRotation, NewValue.Quaternion, UE_DOUBLE_KINDA_SMALL_NUMBER);
+				const bool bFinishingInteractiveChange = !bIsUsingSlider && bIsInteractiveChangeInProgress;
+				if (!bEulerChanged && !bQuatChanged && !bFinishingInteractiveChange)
+				{
+					continue;
+				}
+
+				if (!bNotifiedPreChange)
 				{
 					if (!bIsInteractiveChangeInProgress)
 					{
@@ -644,9 +614,9 @@ bool FVerseTransformStructCustomization::FlushValues(TWeakPtr<IPropertyHandle> P
 					bIsInteractiveChangeInProgress = bIsUsingSlider;
 				}
 
-				*VerseRotationValue = FVRotation{ .Quaternion = NewRotation };
+				*VerseRotationValue = NewValue;
 				bRotationJustFlushed = true;
-				ExpectedRotationQuat.Reset();
+				ExpectedRotation.Reset();
 			}
 		}
 		else if (PropertyName == ScalePropertyName)
@@ -763,11 +733,10 @@ void FVerseTransformStructCustomization::OnPaste(FTransformField::Type Type, TWe
 			if (EngineRotation.InitFromString(EngineText))
 			{
 				FScopedTransaction Transaction(LOCTEXT("PasteRotation", "Paste Rotation"));
-				const TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal> LUFEulerRads = EngineRotation.Quaternion().GetNormalized().ToLUFEuler();
-				const TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal> LUFEulerDegrees = VerseTransformStructCustomizationPrivate::RadiansToDegrees(LUFEulerRads);
-				CachedRotationPitch->Set(LUFEulerDegrees.Get<0>());
-				CachedRotationYaw->Set(LUFEulerDegrees.Get<1>());
-				CachedRotationRoll->Set(LUFEulerDegrees.Get<2>());
+				const FVVector3 EulerDegrees = VerseSpatialMath::ToPreferredLUFEulerDegrees(EngineRotation.Quaternion());
+				CachedRotationPitch->Set(EulerDegrees.Left);
+				CachedRotationYaw->Set(EulerDegrees.Up);
+				CachedRotationRoll->Set(EulerDegrees.Forward);
 				FlushValues(PropertyHandlePtr);
 			}
 		}

@@ -70,6 +70,7 @@ namespace UnrealBuildTool.Rules
 				"VerseAssetsEditor",
 				"VerseNative",
 				"VerseColors",
+				"VerseSpatialMath",
 				"VerseTags",
 				"VerseTagsEditor",
 				"PlacementMode",

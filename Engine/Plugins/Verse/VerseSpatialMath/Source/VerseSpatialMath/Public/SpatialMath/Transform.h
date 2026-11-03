@@ -39,4 +39,14 @@ namespace VerseSpatialMath
 	VERSESPATIALMATH_API FVTransform IdentityTransform();
 	VERSESPATIALMATH_API FTransform GetFTransform(const FVTransform& InTransform);
 	VERSESPATIALMATH_API FVTransform CreateFromFTransform(const FTransform& Transform);
+
+	/** CreateFromFTransform, keeping Previous's authored Euler while it still produces the new rotation. Same as CreateFromFTransform without editor-only data. */
+	VERSESPATIALMATH_API FVTransform CreateFromFTransformKeepingAuthoredEuler(const FTransform& Transform, const FVTransform& Previous);
+
+	/**
+	 * CreateFromFTransformKeepingAuthoredEuler, but when Previous's Euler no longer produces the new rotation, stores the equivalent Euler closest to the one
+	 * Previous displayed, so winding accumulates across edits from any writer. Leaves an unchanged rotation without authored Euler as it was.
+	 * Runs a closest-equivalent search on every rotation change, so use it for editor authoring data only.
+	 */
+	VERSESPATIALMATH_API FVTransform CreateFromFTransformAligningAuthoredEuler(const FTransform& Transform, const FVTransform& Previous);
 }

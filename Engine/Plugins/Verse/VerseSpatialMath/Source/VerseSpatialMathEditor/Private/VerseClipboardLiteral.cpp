@@ -3,8 +3,7 @@
 #include "VerseClipboardLiteral.h"
 
 #include "Customizations/VerseLiteralClipboard.h"
-#include "Math/Quat.h"
-#include "Math/UnrealMathUtility.h"
+#include "SpatialMath/Rotation.h"
 #include "SpatialMath/Transform.h"
 
 namespace VerseClipboard
@@ -29,8 +28,7 @@ namespace VerseClipboard
 
 	FString MakeVerseRotationLiteral(const FVRotation& Rotation)
 	{
-		const FQuat Quaternion = Rotation.Quaternion.GetNormalized();
-		const TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal> EulerRadians = Quaternion.ToLUFEuler();
-		return VerseLiteralClipboard::MakeRotationLiteral(FMath::RadiansToDegrees(EulerRadians.Get<0>()), FMath::RadiansToDegrees(EulerRadians.Get<1>()), FMath::RadiansToDegrees(EulerRadians.Get<2>()));
+		const FVVector3 EulerDegrees = VerseSpatialMath::GetDisplayEulerDegrees(Rotation);
+		return VerseLiteralClipboard::MakeRotationLiteral(EulerDegrees.Left, EulerDegrees.Up, EulerDegrees.Forward);
 	}
 }

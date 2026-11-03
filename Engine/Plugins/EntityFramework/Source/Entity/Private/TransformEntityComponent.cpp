@@ -21,6 +21,8 @@
 #include "ReplicationEntityComponent.h"
 #include "SceneGraphNetAPI.h"
 #include "SimulationEntity.h"
+#include "SpatialMath/Rotation.h"
+#include "SpatialMath/Transform.h"
 #include "UObject/PackageStructuredMetadata.h"
 #include "Utils/ContentScopeRepository.h"
 #include "VerseVM/VVMContentScope.h"
@@ -84,6 +86,18 @@ namespace UE::TransformUtils
 		{
 			MARK_PROPERTY_DIRTY_UNSAFE(Component, LocalTransformRepIndex);
 		}
+	}
+
+	// Only authoring data realigns authored Euler on rotation changes, since that search would otherwise run on every simulated move in PIE
+	static FVTransform CreateLocalTransformInternal(TNotNull<const verse::transform_component*> Component, const FTransform& NewLocalTransform, const FVTransform& PreviousLocalTransform)
+	{
+#if WITH_EDITOR
+		if (UE::SceneGraphUtil::IsAuthoringEntityData(Component))
+		{
+			return VerseSpatialMath::CreateFromFTransformAligningAuthoredEuler(NewLocalTransform, PreviousLocalTransform);
+		}
+#endif // WITH_EDITOR
+		return VerseSpatialMath::CreateFromFTransformKeepingAuthoredEuler(NewLocalTransform, PreviousLocalTransform);
 	}
 
 	// A client's predicted code read or wrote Transform through the <predicts> entity extensions:
@@ -528,7 +542,7 @@ void transform_component::SetGlobalFTransform(const FTransform& NewGlobalTransfo
 	{
 		GlobalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewGlobalTransform), this);
 
-		LocalTransformInternal.Set( VerseSpatialMath::CreateFromFTransform(NewGlobalTransform.GetRelativeTransform(LastDependentTransform)), this);
+		LocalTransformInternal.Set(UE::TransformUtils::CreateLocalTransformInternal(this, NewGlobalTransform.GetRelativeTransform(LastDependentTransform), LocalTransformInternal.Get()), this);
 		UE::TransformUtils::MarkLocalTransformDirty(this);
 		StampReplicatedServerFrame();
 
@@ -566,7 +580,7 @@ void transform_component::SetLocalFTransform(const FTransform& NewLocalTransform
 	{
 		Modify(/*bAlwaysMarkDirty*/false);
 		
-		LocalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewLocalTransform), this);
+		LocalTransformInternal.Set(UE::TransformUtils::CreateLocalTransformInternal(this, NewLocalTransform, LocalTransformInternal.Get()), this);
 		UE::TransformUtils::MarkLocalTransformDirty(this);
 		StampReplicatedServerFrame();
 
@@ -921,7 +935,7 @@ void transform_component::ReevaluateOriginAndUpdateTransformInternal(ETransformC
 		FTransform NewLocalTransform = VerseSpatialMath::GetFTransform(GlobalTransformInternal.Get()).GetRelativeTransform(NewDependentTransform);
 		if (bForceOnTransformUpdate || !VerseSpatialMath::GetFTransform(LocalTransformInternal.Get()).Equals(NewLocalTransform))
 		{
-			LocalTransformInternal.Set(VerseSpatialMath::CreateFromFTransform(NewLocalTransform), this);
+			LocalTransformInternal.Set(UE::TransformUtils::CreateLocalTransformInternal(this, NewLocalTransform, LocalTransformInternal.Get()), this);
 			UE::TransformUtils::MarkLocalTransformDirty(this);
 			StampReplicatedServerFrame();
 			OnTransformUpdated(TransformChangedSignal);

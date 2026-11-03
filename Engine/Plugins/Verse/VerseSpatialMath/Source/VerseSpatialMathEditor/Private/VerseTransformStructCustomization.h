@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Customizations/MathStructProxyCustomizations.h"
+#include "SpatialMath/Rotation.h"
 
 class FVerseTransformStructCustomization
 	: public FMatrixStructCustomization<FTransform::FReal>
@@ -62,15 +63,13 @@ private:
 	FVector SliderScaleRatio;
 
 	/** After FlushValues writes a rotation, post-change processing may modify the quaternion.
-	 *  We capture the quat on the first CacheRotation call after the write. Subsequent calls
-	 *  compare against it: if the quat matches, we keep the cached euler (avoiding ToLUFEuler's
-	 *  Asin singularity at Up near +/- 90 deg). If it differs, an external change occurred and
-	 *  we re-derive. */
-	mutable TOptional<FQuat> ExpectedRotationQuat;
+	 *  We capture the rotation on the first CacheRotation call after the write.
+	 *  Subsequent calls compare its quat and authored Euler: if both match, we keep the cached euler.
+	 *  If either differs, an external change occurred and we re-derive. */
+	mutable TOptional<FVRotation> ExpectedRotation;
 	mutable bool bRotationJustFlushed = false;
 
-	/** Set during the final commit of a slider drag so FlushValues reuses the cached euler
-	 *  values (avoiding ToLUFEuler's Asin singularity); the transaction end itself only
-	 *  happens when bIsUsingSlider is false. */
+	/** Set during the final commit of a slider drag so FlushValues reuses the cached euler values.
+	 *  The transaction end itself only happens when bIsUsingSlider is false. */
 	bool bUseCachedEulerForFinalFlush = false;
 };

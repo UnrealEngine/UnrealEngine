@@ -23,5 +23,8 @@ public class VerseSpatialMathTests : TestModuleRules
 				"CoreUObject",
 				"VerseSpatialMath",
 			});
+
+		// The test target links monolithically, so the module's unexported internals are reachable
+		PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("VerseSpatialMath"), "Internal"));
 	}
 }
