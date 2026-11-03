@@ -216,7 +216,7 @@ void ShadeLightSamplesCS(
 
 				uint2 DownsampledScreenCoord = ScreenCoord;
 
-				#if DOWNSAMPLE_FACTOR_X == 2 && DOWNSAMPLE_FACTOR_Y == 1
+				if (DOWNSAMPLE_FACTOR_X == 2 && DOWNSAMPLE_FACTOR_Y == 1)
 				{
 					int2 SampleOffsets[4];
 					SampleOffsets[0] = int2(0, 0);
@@ -231,7 +231,7 @@ void ShadeLightSamplesCS(
 					bValidPixel = PackedPixelData.HasValidStochasticSample();
 					DownsampledScreenCoord = clamp(DownsampledScreenCoord00 + StochasticBilinearOffset, int2(DownsampledViewMin), int2(DownsampledViewMin) + int2(DownsampledViewSize) - 1);
 				}
-				#elif DOWNSAMPLE_FACTOR_X == 2
+				else if (DOWNSAMPLE_FACTOR_X == 2)
 				{
 					FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
 					int2 StochasticBilinearOffset = PackedPixelData.GetStochasticSampleOffset();
@@ -240,7 +240,6 @@ void ShadeLightSamplesCS(
 					bValidPixel = PackedPixelData.HasValidStochasticSample();
 					DownsampledScreenCoord = clamp(DownsampledScreenCoord00 + StochasticBilinearOffset, int2(DownsampledViewMin), int2(DownsampledViewMin) + int2(DownsampledViewSize) - 1);
 				}
-				#endif
 
 				#if DEBUG_MODE
 				if (DebugContext.bIsActive)
@@ -509,9 +508,8 @@ void ShadeLightSamplesCS(
 			if (ShadingSampleIndex == 0)
 			#endif
 			{
-				#if REFERENCE_MODE
 				//This is not the first shading pass, hence we try to accumulate from previous one
-				if (ShadingPassIndex > 0)
+				if (REFERENCE_MODE && ShadingPassIndex > 0)
 				{
 					float3 PrevDiffuseLighting = RWResolvedDiffuseLighting[ScreenCoord];
 					float3 PrevSpecularLighting = RWResolvedSpecularLighting[ScreenCoord];
@@ -548,7 +546,6 @@ void ShadeLightSamplesCS(
 					}
 					#endif
 				}
-				#endif
 
 				RWResolvedDiffuseLighting[ScreenCoord] = DiffuseLighting;
 				RWResolvedSpecularLighting[ScreenCoord] = SpecularLighting;

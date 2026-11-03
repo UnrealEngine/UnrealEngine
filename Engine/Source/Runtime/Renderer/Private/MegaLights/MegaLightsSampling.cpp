@@ -93,7 +93,7 @@ class FGenerateLightSamplesCS : public FGlobalShader
 	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 1, 2, 4);
 	class FInputType : SHADER_PERMUTATION_INT("INPUT_TYPE", int32(EMegaLightsInput::Count));
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	class FReferenceMode : SHADER_PERMUTATION_BOOL("REFERENCE_MODE");
+	class FReferenceMode : SHADER_SPECIALIZATION_BOOL("REFERENCE_MODE");
 	class FHairComplexTransmittance: SHADER_PERMUTATION_BOOL("USE_HAIR_COMPLEX_TRANSMITTANCE");
 	using FPermutationDomain = TShaderPermutationDomain<FTileType, FNumSamplesPerPixel1d, FInputType, FDebugMode, FReferenceMode, FHairComplexTransmittance>;
 

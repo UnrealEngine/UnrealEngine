@@ -386,13 +386,13 @@ void GenerateLightSamplesCS(
 					}
 				}
 
-			#if REFERENCE_MODE
-				FLightSampler LightSampler;
-				InitLightSamplerFromSequence(LightSampler, DownsampledScreenCoord, MegaLightsStateFrameIndex);
-			#else
 				const float RandomScalar = BlueNoiseScalar(DownsampledScreenCoord, MegaLightsStateFrameIndex);
 				FLightSampler LightSampler = InitLightSamplerStratified(RandomScalar);
-			#endif
+				if (REFERENCE_MODE)
+				{
+					// Overwrites every field, so the stratified initialization above is dead code in reference mode
+					InitLightSamplerFromSequence(LightSampler, DownsampledScreenCoord, MegaLightsStateFrameIndex);
+				}
 
 				const uint ScalarGridIndex = WaveReadLaneFirst(GridIndex);
 				const bool bScalarGridCell = WaveActiveAllTrue(ScalarGridIndex == GridIndex);
@@ -483,14 +483,17 @@ void GenerateLightSamplesCS(
 						const bool bAreaLight = IsAreaLight(LightData) && bSupportSoftShadows;
 						if (bAreaLight)
 						{
-							#if REFERENCE_MODE
+							if (REFERENCE_MODE)
+							{
 								FRandomSequence RandSequence = RandomSequenceCreate(uint3(SampleCoord, MegaLightsStateFrameIndex), LightSampleIndex, NUM_SAMPLES_1D);
 								// The Get1D() are to skip the first two samples used in the lights selection above, ensuring area light uv sampling is uncorrelated to it.
 								RandSequence.Get1D();
 								LightSampleRay.UV = RandSequence.Get2D();
-							#else
+							}
+							else
+							{
 								LightSampleRay.UV = BlueNoiseVec2(SampleCoord, MegaLightsStateFrameIndex);
-							#endif
+							}
 						}
 
 						bool bWasHiddenInLastFrame = true;
