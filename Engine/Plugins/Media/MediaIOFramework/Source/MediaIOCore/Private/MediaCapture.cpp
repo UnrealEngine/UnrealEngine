@@ -356,6 +356,9 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 		return false;
 	}
 
+	// A restart requested by the previous capture may still be queued, and must not restart this one.
+	bIsAutoRestartRequired = false;
+
 	SetState(EMediaCaptureState::Preparing);
 
 	bool bInitialized = InitializeCapture();
@@ -1059,6 +1062,22 @@ void UMediaCapture::SetState(EMediaCaptureState InNewState)
 void UMediaCapture::RestartCapture()
 {
 	check(IsInGameThread());
+
+	// Queued from the render thread, so an earlier restart or a capture started since may have cleared the request.
+	if (!bIsAutoRestartRequired)
+	{
+		return;
+	}
+
+	// Restarting a capture that is stopping would undo the stop, and an errored capture must reach StopCapture.
+	const EMediaCaptureState StateBeforeRestart = GetState();
+	if (!CaptureSource.IsValid() || (StateBeforeRestart != EMediaCaptureState::Capturing && StateBeforeRestart != EMediaCaptureState::Preparing))
+	{
+		// A frame in flight may have failed its size check without reading the flag yet. Clearing it under that frame would make it set Error.
+		FlushRenderingCommands();
+		bIsAutoRestartRequired = false;
+		return;
+	}
 
 	UE_LOGF(LogMediaIOCore, Log, "Media Capture restarting for new size %dx%d", CaptureSource->GetSize().X, CaptureSource->GetSize().Y);
 
