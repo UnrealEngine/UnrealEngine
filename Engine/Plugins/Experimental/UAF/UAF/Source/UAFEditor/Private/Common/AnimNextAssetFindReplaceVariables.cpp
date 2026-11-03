@@ -19,6 +19,7 @@
 #include "Param/ParamUtils.h"
 #include "Variables/AnimNextSoftVariableReference.h"
 #include "Variables/SVariablePickerCombo.h"
+#include "Variables/VariablePickerArgs.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAssetFindReplaceVariables)
 
@@ -266,7 +267,6 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
       					const UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UUAFRigVMAssetEditorData,const UUAFRigVMAsset>(InAsset);
       					EditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([&AssetsInExportChain](const UUAFSharedVariablesEntry* VariablesEntry)
       					{
-      						// [TODO] struct, currently doesn't have any exports so cannot filter against them
       						if (VariablesEntry->GetAsset())
       						{
       							AssetsInExportChain.AddUnique(VariablesEntry->GetAsset());							
@@ -284,22 +284,15 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
       				ProcessAsset(Asset);
       			}
       			
-      			// GetAssetsOfType force loads the assets, so if the variable owner is part of the export chain it would have been loaded		
-      			const UObject* VariableOwner = InVariableReference.GetSoftObjectPath().ResolveObject();
-      			bShouldFilterAsset = !VariableOwner || !AssetsInExportChain.Contains(VariableOwner);
+      			// GetAssetsOfType force loads the assets, so every owner in the export chain is loaded.
+      			bShouldFilterAsset = !IsVariableOwnedByAssets(InVariableReference, TArray<TWeakObjectPtr<const UUAFRigVMAsset>>(AssetsInExportChain));
       		}
       		else if (CurrentSearchScope == ESearchScope::Workspace)
       		{
       			TArray<FAssetData> Assets;
       			SharedWorkspaceEditor->GetAssets(Assets);
   
-      			if (!Assets.ContainsByPredicate([ObjectPath = InVariableReference.GetSoftObjectPath()](const FAssetData& AssetData)
-      			{
-      				return AssetData.GetSoftObjectPath() == ObjectPath;
-      			}))
-      			{
-      				bShouldFilterAsset = true;
-      			}
+      			bShouldFilterAsset = !IsVariableOwnedByAssets(InVariableReference, Assets);
       		}
       	}			
       	return (SearchReference != InVariableReference && !bShouldFilterAsset) ? EFilterVariableResult::Include : EFilterVariableResult::Exclude;		

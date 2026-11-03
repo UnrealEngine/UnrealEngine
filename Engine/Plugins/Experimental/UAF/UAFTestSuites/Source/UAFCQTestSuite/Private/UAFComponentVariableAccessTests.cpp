@@ -5,6 +5,7 @@
 
 #include "UAFTestsUtilities.h"
 #include "CQTest.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor.h"
 #include "Animation/AnimSequence.h"
 #include "AnimNextTest.h"
@@ -39,8 +40,11 @@
 #include "Variables/AnimNextSharedVariablesFactory.h"
 #include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
 #include "Variables/IAnimNextRigVMVariableInterface.h"
+#include "Variables/AnimNextSoftVariableReference.h"
 #include "Variables/UAFInputVariableReference.h"
 #include "Variables/UAFVariableScope.h"
+#include "Variables/VariablePickerArgs.h"
+#include "Variables/VariablePickerContainers.h"
 #include "EdGraph/RigVMEdGraphNode.h"
 #include "Module/AnimNextModuleInitMethod.h"
 #include "NativeInputVariableTestTypes.h"
@@ -819,6 +823,38 @@ TEST_CLASS(FUAFComponentVariableAccessTests, "Animation.UAF.System")
 
 			const FUAFInputVariableReference InternalRef = FUAFInputVariableReference::FromName(NativeInternalName, GetNativeInternalStruct());
 			ASSERT_THAT(AreEqual(EPropertyBagResult::PropertyNotFound, SetFloat(SystemRef, InternalRef, 99.0f)));
+			SystemRef.Reset();
+		});
+	}
+
+	TEST_METHOD(NativeStruct_PickedInputReferenceWritesTheRunningSystem)
+	{
+		TestCommandBuilder.Do(TEXT("A reference from the Input variable picker writes the native Input member the graph reads"), [this]()
+		{
+			CreateSystemMirroringNativeInput(TEXT("Sys_NativeInputPicked"));
+			FAssetRegistryModule::AssetCreated(System);
+
+			Editor::FVariablePickerArgs Args;
+			Args.OnGetIncludeExcludeFilter = Editor::FOnGetIncludeExcludeFilter::CreateLambda([](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
+			{
+				OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Input;
+				OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
+			});
+			const TArray<Editor::FVariablePickerContainer> Containers = Editor::GatherVariablePickerContainers(Args);
+			const Editor::FVariablePickerContainer* StructContainer = Containers.FindByPredicate([](const Editor::FVariablePickerContainer& InContainer)
+			{
+				return InContainer.OwnerPath == FSoftObjectPath(GetNativeInputStruct());
+			});
+			ASSERT_THAT(IsNotNull(StructContainer, TEXT("The Input picker offers the native Input struct")));
+			ASSERT_THAT(IsNotNull(StructContainer->PropertyBag->FindPropertyDescByName(NativeInputName)));
+
+			// The same conversion the FUAFInputVariableReference customization applies to a pick
+			const FUAFInputVariableReference PickedRef((FAnimNextVariableReference(FAnimNextSoftVariableReference::FromName(NativeInputName, StructContainer->OwnerPath))));
+			FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), GEditor->GetEditorWorldContext().World(),
+				EAnimNextModuleInitMethod::None, FUAFInputVariableContext::Create());
+			ASSERT_THAT(AreEqual(EPropertyBagResult::Success, SetFloat(SystemRef, PickedRef, 42.0f)));
+			RunFrame(SystemRef);
+			ASSERT_THAT(IsTrue(42.0f == ReadMirror(SystemRef), TEXT("The graph reads the value written through the picked reference")));
 			SystemRef.Reset();
 		});
 	}

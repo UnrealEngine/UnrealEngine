@@ -3,11 +3,8 @@
 #include "SVariablePicker.h"
 
 #include "EditorUtils.h"
-#include "Engine/Blueprint.h"
 #include "HAL/IConsoleManager.h"
 #include "IAnimNextUncookedOnlyModule.h"
-#include "UncookedOnlyUtils.h"
-#include "UAFAssetRegistryDataVersion.h"
 #include "Param/ParamType.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBox.h"
@@ -18,6 +15,8 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Settings/UAFEditorUserSettings.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/UserDefinedStruct.h"
+#include "Styling/SlateIconFinder.h"
 
 #define LOCTEXT_NAMESPACE "SVariablePicker"
 
@@ -31,9 +30,8 @@ void SVariablePicker::Construct(const FArguments& InArgs)
 	FieldIterator = MakeUnique<FFieldIterator>();
 	FieldIterator->Outer = this;
 	FieldIterator->CompatibleTypes = Args.CompatibleTypes;
-	const bool bAutoExpand = Args.CompatibleTypes.Num() > 0;
-	FieldIterator->bAllowStructExpansion = Args.bAllowStructExpansion || bAutoExpand;
-	FieldExpander.bAllowStructExpansion  = Args.bAllowStructExpansion || bAutoExpand;
+	FieldIterator->bAllowStructExpansion = Args.AllowsStructExpansion();
+	FieldExpander.bAllowStructExpansion = Args.AllowsStructExpansion();
 	FieldExpander.bIsOutputBinding = Args.bIsOutputBinding;
 
 	// Only request the post-slot when GUIDs are actually shown — no need for a trailing GUID widget otherwise.
@@ -99,117 +97,25 @@ void SVariablePicker::Construct(const FArguments& InArgs)
 void SVariablePicker::RefreshEntries()
 {
 	PropertyViewer->RemoveAll();
-	CachedContainers.Reset();
 	ContainerMap.Reset();
 
-	EAnimNextExportedVariableFlags FlagInclusionFilter = Args.FlagInclusionFilter;
-	EAnimNextExportedVariableFlags FlagExclusionFilter = Args.FlagExclusionFilter;
-	Args.OnGetIncludeExcludeFilter.ExecuteIfBound(FlagInclusionFilter, FlagExclusionFilter);
-
-	const bool bRequiresOutputFlags = EnumHasAnyFlags(FlagInclusionFilter, EAnimNextExportedVariableFlags::Output) || Args.RequiresOutputFlags();
-	const bool bRequiresScopeFlags = bRequiresOutputFlags
-		|| EnumHasAnyFlags(FlagInclusionFilter | FlagExclusionFilter, EAnimNextExportedVariableFlags::Input)
-		|| Args.RequiresScopeFlags();
-	const UncookedOnly::FUAFAssetRegistryDataVersion::Type RequiredScopeVersion = bRequiresOutputFlags
-		? UncookedOnly::FUAFAssetRegistryDataVersion::VariableDeclarationExportsIncludeOutput
-		: UncookedOnly::FUAFAssetRegistryDataVersion::VariableDeclarationExportsIncludeScope;
-
-	// Add variables exposed on assets
-	TMap<FAssetData, FAnimNextAssetRegistryExports> Exports;
-	if(UncookedOnly::FUtils::GetExportsOfTypeFromAssetRegistry<FAnimNextVariableDeclarationData>(Exports))
+	CachedContainers = GatherVariablePickerContainers(Args);
+	for (int32 ContainerIndex = 0; ContainerIndex < CachedContainers.Num(); ++ContainerIndex)
 	{
-		for(TPair<FAssetData, FAnimNextAssetRegistryExports>& ExportPair : Exports)
-		{
-			if (bRequiresScopeFlags && UncookedOnly::FUtils::GetAssetRegistryDataVersion(ExportPair.Key) < RequiredScopeVersion)
-			{
-				FAnimNextAssetRegistryExports VersionedExports;
-				if (UncookedOnly::FUtils::GetAssetExportsAtVersion(ExportPair.Key, RequiredScopeVersion, /*bLoadIfStale=*/ false, VersionedExports))
-				{
-					ExportPair.Value = MoveTemp(VersionedExports);
-				}
-			}
-
-			if(ExportPair.Value.Exports.Num() > 0)
-			{
-				// Add a placeholder struct for this asset's properties
-				TArray<FPropertyBagPropertyDesc> PropertyDescs;
-				PropertyDescs.Reserve(ExportPair.Value.Exports.Num());
-				for(const FAnimNextExport& Export : ExportPair.Value.Exports)
-				{
-					if (const FAnimNextVariableDeclarationData* VariableEntry = Export.Data.GetPtr<FAnimNextVariableDeclarationData>())
-					{
-						if (!Args.IsScopeAllowed(static_cast<EAnimNextExportedVariableFlags>(VariableEntry->Flags)))
-						{
-							continue;
-						}
-
-						const bool bHasInclusionFlags = EnumHasAllFlags(static_cast<EAnimNextExportedVariableFlags>(VariableEntry->Flags), FlagInclusionFilter);
-						const bool bHasExclusionFlags = EnumHasAnyFlags(static_cast<EAnimNextExportedVariableFlags>(VariableEntry->Flags), FlagExclusionFilter);
-						
-						if(bHasInclusionFlags && !bHasExclusionFlags && Export.Identifier != NAME_None && VariableEntry->Type.IsValid())
-						{
-							const FAnimNextSoftVariableReference VariableReference = FAnimNextSoftVariableReference::FromName(Export.Identifier, ExportPair.Key.ToSoftObjectPath());
-							if (!Args.OnFilterVariable.IsBound() || Args.OnFilterVariable.Execute(VariableReference) == EFilterVariableResult::Include)
-							{
-								bool bPassesTypeFilter = IsPickableType(VariableEntry->Type);
-
-								if (!bPassesTypeFilter && FieldIterator->bAllowStructExpansion &&
-									VariableEntry->Type.GetValueType() == EPropertyBagPropertyType::Struct)
-								{
-									if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(VariableEntry->Type.GetValueTypeObject()))
-									{
-										// Without sub-property picking the struct row itself must still pass the type filter.
-										const bool bStructPassesFilter = Args.OnSubPropertyVariablePicked.IsBound() 
-											|| !Args.OnFilterVariableType.IsBound()
-											|| Args.OnFilterVariableType.Execute(VariableEntry->Type) == EFilterVariableResult::Include;
-										bPassesTypeFilter = bStructPassesFilter && HasPickableStructMember(ScriptStruct);
-									}
-								}
-
-								if (bPassesTypeFilter)
-								{
-									FPropertyBagPropertyDesc& Desc = PropertyDescs.Emplace_GetRef(Export.Identifier, VariableEntry->Type.GetContainerType(), VariableEntry->Type.GetValueType(), VariableEntry->Type.GetValueTypeObject());
-								}
-							}
-						}
-					}
-				}
-
-				if(PropertyDescs.Num() > 0)
-				{
-					const FText DisplayName = FText::FromName(ExportPair.Key.AssetName);
-					const FText TooltipText = FText::FromString(ExportPair.Key.GetObjectPathString());
-					FContainerInfo& ContainerInfo = CachedContainers.Emplace_GetRef(DisplayName, TooltipText, ExportPair.Key, MakeUnique<FInstancedPropertyBag>());
-					ContainerInfo.PropertyBag->AddProperties(PropertyDescs);
-					UE::PropertyViewer::SPropertyViewer::FHandle Handle = PropertyViewer->AddContainer(ContainerInfo.PropertyBag.Get()->GetPropertyBagStruct(), DisplayName);
-					ContainerMap.Add(Handle, CachedContainers.Num() - 1);
-				}
-			}
-		}
+		const FVariablePickerContainer& Container = CachedContainers[ContainerIndex];
+		UE::PropertyViewer::SPropertyViewer::FHandle Handle = PropertyViewer->AddContainer(Container.PropertyBag->GetPropertyBagStruct(), Container.DisplayName);
+		ContainerMap.Add(Handle, ContainerIndex);
 	}
-
 }
 
 bool SVariablePicker::GetFieldInfo(UE::PropertyViewer::SPropertyViewer::FHandle InHandle, const FFieldVariant& InField, FAnimNextSoftVariableReference& OutVariableReference, FAnimNextParamType& OutType) const
 {
 	if(const int32* ContainerIndexPtr = ContainerMap.Find(InHandle))
 	{
-		const FContainerInfo& ContainerInfo = CachedContainers[*ContainerIndexPtr];
+		const FVariablePickerContainer& Container = CachedContainers[*ContainerIndexPtr];
 		if(FProperty* Property = InField.Get<FProperty>())
 		{
-			FSoftObjectPath ObjectPath = ContainerInfo.AssetData.ToSoftObjectPath();
-			UClass* AssetClass = ContainerInfo.AssetData.GetClass(EResolveClass::Yes);
-			
-			if (AssetClass != nullptr && AssetClass->IsChildOf(UBlueprint::StaticClass()))
-			{
-				// Shortcut to avoid loading asset
-				// We know that the generated class of a blueprint will be appended with _C
-				// We want the path to be to the runtime asset (i.e. the generated class) not the blueprint
-				FString GeneratedClassName = ContainerInfo.AssetData.GetObjectPathString() + TEXT("_C");
-				ObjectPath = GeneratedClassName;
-			}
-
-			OutVariableReference = FAnimNextSoftVariableReference::FromName(Property->GetFName(), ObjectPath);
+			OutVariableReference = FAnimNextSoftVariableReference::FromName(Property->GetFName(), Container.OwnerPath);
 			OutType = FAnimNextParamType::FromProperty(Property);
 
 			return true;
@@ -230,7 +136,7 @@ void SVariablePicker::HandleFieldPicked(UE::PropertyViewer::SPropertyViewer::FHa
 		FAnimNextSoftVariableReference SoftVariableReference;
 		if(GetFieldInfo(InHandle, InFields.Last(), SoftVariableReference, Type))
 		{
-			if (!IsPickableType(Type))
+			if (!Args.IsPickableType(Type))
 			{
 				return;  // not directly compatible — user must expand and pick a sub-property
 			}
@@ -261,7 +167,7 @@ void SVariablePicker::HandleFieldPicked(UE::PropertyViewer::SPropertyViewer::FHa
 			}
 			if (PathNames.Num() > 0 && LeafType.IsValid())
 			{
-				if (!IsPickableType(LeafType))
+				if (!Args.IsPickableType(LeafType))
 				{
 					return;  // intermediate struct node — user must expand further
 				}
@@ -278,7 +184,7 @@ TSharedRef<SWidget> SVariablePicker::HandleGenerateContainer(UE::PropertyViewer:
 	{
 		if(CachedContainers.IsValidIndex(*ContainerIndexPtr))
 		{
-			FContainerInfo& ContainerInfo = CachedContainers[*ContainerIndexPtr];
+			const FVariablePickerContainer& Container = CachedContainers[*ContainerIndexPtr];
 
 			return SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
@@ -287,14 +193,14 @@ TSharedRef<SWidget> SVariablePicker::HandleGenerateContainer(UE::PropertyViewer:
 			.VAlign(VAlign_Center)
 			[
 				SNew(SImage)
-				.Image(FAppStyle::GetBrush("ClassIcon.Object"))
+				.Image(Container.AssetData.IsValid() ? FAppStyle::GetBrush("ClassIcon.Object") : FSlateIconFinder::FindIconBrushForClass(UUserDefinedStruct::StaticClass()))
 			]
 			+SHorizontalBox::Slot()
 			.Padding(4.0f)
 			[
 				SNew(STextBlock)
-				.Text(ContainerInfo.DisplayName)
-				.ToolTipText(ContainerInfo.TooltipText)
+				.Text(Container.DisplayName)
+				.ToolTipText(Container.TooltipText)
 			];
 		}
 	}
@@ -327,8 +233,8 @@ TSharedPtr<SWidget> SVariablePicker::HandleGenerateFieldPostSlot(UE::PropertyVie
 		return nullptr;
 	}
 
-	const FContainerInfo& ContainerInfo = CachedContainers[*ContainerIndexPtr];
-	const UObject* Asset = ContainerInfo.AssetData.FastGetAsset();
+	const FVariablePickerContainer& Container = CachedContainers[*ContainerIndexPtr];
+	const UObject* Asset = Container.AssetData.IsValid() ? Container.AssetData.FastGetAsset() : Container.OwnerPath.ResolveObject();
 	if (!Asset)
 	{
 		// Avoid forcing a load just to display a debug GUID.
@@ -357,7 +263,7 @@ TArray<FFieldVariant> SVariablePicker::FFieldIterator::GetFields(const UStruct* 
 			return false;
 		}
 		FAnimNextParamType Type = FAnimNextParamType::FromProperty(InProperty);
-		return Type.IsValid() && Outer->IsPickableType(Type);
+		return Type.IsValid() && Outer->Args.IsPickableType(Type);
 	};
 
 	TArray<FFieldVariant> Result;
@@ -377,7 +283,7 @@ TArray<FFieldVariant> SVariablePicker::FFieldIterator::GetFields(const UStruct* 
 			// Include struct-type properties that contain any compatible leaf at any depth (handles nested structs like FTransform -> FVector -> float)
 			if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))
 			{
-				if (Outer->HasPickableStructMember(StructProp->Struct))
+				if (Outer->Args.HasPickableStructMember(StructProp->Struct))
 				{
 					Result.Add(FFieldVariant(Property));
 				}
@@ -405,22 +311,6 @@ bool SVariablePicker::FFieldExpander::CanExpandScriptStruct(const FStructPropert
 TOptional<const UStruct*> SVariablePicker::FFieldExpander::GetExpandedFunction(const UFunction* Function) const
 {
 	return TOptional<const UStruct*>();
-}
-
-bool SVariablePicker::IsDirectlyCompatible(const FAnimNextParamType& TestType) const
-{
-	return Args.IsTypeCompatible(TestType);
-}
-
-bool SVariablePicker::IsPickableType(const FAnimNextParamType& TestType) const
-{
-	return IsDirectlyCompatible(TestType)
-		&& (!Args.OnFilterVariableType.IsBound() || Args.OnFilterVariableType.Execute(TestType) == EFilterVariableResult::Include);
-}
-
-bool SVariablePicker::HasPickableStructMember(const UScriptStruct* Struct) const
-{
-	return FUtils::FindCompatibleStructProperty(Struct, [this](const FAnimNextParamType& InLeafType){ return IsPickableType(InLeafType); });
 }
 
 }

@@ -4,12 +4,17 @@
 
 #include "AnimNextExports.h"
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
 #include "Param/ParamType.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Variables/UAFVariableScope.h"
 
+class UScriptStruct;
+class UUAFRigVMAsset;
 struct FAnimNextVariableReference;
 struct FAnimNextSoftVariableReference;
+struct FAssetData;
 
 namespace UE::UAF::Editor
 {
@@ -78,6 +83,18 @@ struct FVariablePickerArgs
 	// Shared by whole-variable selection and nested struct leaves.
 	UAFEDITOR_API bool IsTypeCompatible(const FAnimNextParamType& InType) const;
 
+	// True if InType is compatible and OnFilterVariableType accepts it.
+	bool IsPickableType(const FAnimNextParamType& InType) const;
+
+	// True if InStruct contains a pickable leaf at any depth.
+	bool HasPickableStructMember(const UScriptStruct* InStruct) const;
+
+	// True if bAllowStructExpansion is set or CompatibleTypes is not empty.
+	bool AllowsStructExpansion() const
+	{
+		return bAllowStructExpansion || CompatibleTypes.Num() > 0;
+	}
+
 	// Delegate called to determined context sensitivity
 	FOnIsContextSensitive OnIsContextSensitive;
 
@@ -108,5 +125,12 @@ struct FVariablePickerArgs
 	bool RequiresScopeFlags() const;
 	bool RequiresOutputFlags() const;
 };
+
+// True if InReference belongs to one of InAssets or to a native shared variables struct one of them uses.
+// A struct counts when an asset reaches it directly or through shared variables assets.
+UAFEDITOR_API bool IsVariableOwnedByAssets(const FAnimNextSoftVariableReference& InReference, TConstArrayView<TWeakObjectPtr<const UUAFRigVMAsset>> InAssets);
+
+// True if InReference belongs to one of InAssets or to a native shared variables struct a loaded one uses.
+UAFEDITOR_API bool IsVariableOwnedByAssets(const FAnimNextSoftVariableReference& InReference, TConstArrayView<FAssetData> InAssets);
 
 }

@@ -486,6 +486,10 @@ void FBindableValueCustomization::ApplyBinding(FUAFPropertyBinding InBinding, UE
 			UncookedOnly::FUtils::EnsureSharedVariableDependency(UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(CurrentRigVMAsset.Get()), SourceSharedVariables);
 		}
 	}
+	else if (const UScriptStruct* SourceVariableStruct = Cast<UScriptStruct>(InBinding.SourceVariable.GetObject()); SourceVariableStruct && CurrentRigVMAsset.IsValid())
+	{
+		UncookedOnly::FUtils::EnsureSharedVariableStructDependency(UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(CurrentRigVMAsset.Get()), SourceVariableStruct);
+	}
 
 	// Promote function to public if necessary
 	const UObject* SourceFunctionOwner = InBinding.FunctionCall.GetObject();

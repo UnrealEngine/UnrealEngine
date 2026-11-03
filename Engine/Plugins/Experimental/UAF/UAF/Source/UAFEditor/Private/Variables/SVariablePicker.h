@@ -6,10 +6,9 @@
 #include "Framework/PropertyViewer/IFieldIterator.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Variables/VariablePickerArgs.h"
+#include "Variables/VariablePickerContainers.h"
 #include "Widgets/PropertyViewer/SPropertyViewer.h"
 #include "Widgets/Views/STreeView.h"
-#include "StructUtils/PropertyBag.h"
-#include "AssetRegistry/AssetData.h"
 
 class IPropertyRowGenerator;
 class IStructureDataProvider;
@@ -39,16 +38,6 @@ private:
 	TSharedRef<SWidget> HandleGenerateContainer(UE::PropertyViewer::SPropertyViewer::FHandle InHandle, TOptional<FText> InDisplayName);
 
 	TSharedPtr<SWidget> HandleGenerateFieldPostSlot(UE::PropertyViewer::SPropertyViewer::FHandle InHandle, TArrayView<const FFieldVariant> InFields);
-
-	// Returns true if TestType is directly compatible with any entry in Args.CompatibleTypes.
-	// Returns true unconditionally when CompatibleTypes is empty.
-	bool IsDirectlyCompatible(const FAnimNextParamType& TestType) const;
-
-	// Returns true if TestType can be picked: directly compatible and accepted by Args.OnFilterVariableType.
-	bool IsPickableType(const FAnimNextParamType& TestType) const;
-
-	// Returns true if Struct contains a pickable leaf at any depth.
-	bool HasPickableStructMember(const UScriptStruct* Struct) const;
 
 private:
 	friend class SVariablePickerRow;
@@ -84,22 +73,7 @@ private:
 
 	TUniquePtr<FFieldIterator> FieldIterator;
 
-	struct FContainerInfo
-	{
-		FContainerInfo(const FText& InDisplayName, const FText& InTooltipText, const FAssetData& InAssetData, TUniquePtr<FInstancedPropertyBag>&& InPropertyBag)
-			: DisplayName(InDisplayName)
-			, TooltipText(InTooltipText)
-			, PropertyBag(MoveTemp(InPropertyBag))
-			, AssetData(InAssetData)
-		{}
-
-		FText DisplayName;
-		FText TooltipText;
-		TUniquePtr<FInstancedPropertyBag> PropertyBag;
-		FAssetData AssetData;
-	};
-	
-	TArray<FContainerInfo> CachedContainers;
+	TArray<FVariablePickerContainer> CachedContainers;
 
 	TMap<UE::PropertyViewer::SPropertyViewer::FHandle, int32> ContainerMap;
 };
