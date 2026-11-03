@@ -151,6 +151,12 @@ public class UnrealCanvasBridge : ModuleRules
 		}
 		PrivateDefinitions.Add("WITH_UNREALCANVAS_SHARED_MEMORY_MEDIA=" + (bSharedMemoryMedia ? "1" : "0"));
 
+		// Audio-only media jobs decode with the TMV transcoder's Media Foundation reader, which only Windows has.
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			PrivateDependencyModuleNames.Add("TmvMediaWmf");
+		}
+
 		// SHA-256 of artifact bytes (UUnrealCanvasAssetConversionCache::ArtifactHashMatches).
 		// FPlatformMisc::GetSHA256Signature has no desktop implementation.
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");

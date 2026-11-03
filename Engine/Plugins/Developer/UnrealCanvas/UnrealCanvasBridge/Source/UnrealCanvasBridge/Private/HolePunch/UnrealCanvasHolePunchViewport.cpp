@@ -764,7 +764,7 @@ public:
 			// One of the extra surfaces (a compare grid's tile, a split's pane).
 			FUnrealCanvasHolePunchRect Surface;
 			const UUnrealCanvasHolePunchBinding* B = Binding.Get();
-			Latest = (B && B->GetSurface(Slot - 2, Surface)) ? Surface : FUnrealCanvasHolePunchRect();
+			Latest = (B && B->GetSurfaceInSlot(Slot, Surface)) ? Surface : FUnrealCanvasHolePunchRect();
 		}
 		if (Latest.Link != CurrentLink)
 		{
@@ -1734,7 +1734,7 @@ private:
 		// (so it never ticked to notice): the media tier owns its slot now.
 		FUnrealCanvasHolePunchRect Surface;
 		const UUnrealCanvasHolePunchBinding* EB = ExtraBinding();
-		if (Slot >= 2 && EB && EB->GetSurface(Slot - 2, Surface) && FUnrealCanvasPunchMediaKinds::Contains(Surface.View))
+		if (Slot >= 2 && EB && EB->GetSurfaceInSlot(Slot, Surface) && FUnrealCanvasPunchMediaKinds::Contains(Surface.View))
 		{
 			return;
 		}

@@ -31,6 +31,7 @@
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonWriter.h"
 #include "Styling/CoreStyle.h"
+#include "Styling/StyleDefaults.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "Widgets/Layout/SBorder.h"
@@ -163,6 +164,12 @@ namespace UnrealCanvasPunchMediaDefs
 	constexpr double FrameSlackSeconds = 0.001;
 	constexpr double MaxFrameSlackFrames = 0.25;
 
+	/** That slack in frames, at a frame rate. */
+	static double FrameSlackFrames(float Fps)
+	{
+		return FMath::Min(MaxFrameSlackFrames, FrameSlackSeconds * Fps) + 1e-6;
+	}
+
 	/** A seek for a frame goes this far past its start (FrameSeekSeconds). */
 	constexpr double FramePastStartSeconds = 0.001;
 
@@ -280,7 +287,8 @@ FString SUnrealCanvasHolePunchMedia::DescribeLiveState(int32 InSlot)
 		Self->bHasPicture ? 1 : 0, Self->bWantsPlaying ? 1 : 0, P->IsPlaying() ? 1 : 0,
 		P->GetTime().GetTotalSeconds(), P->GetDuration().GetTotalSeconds(),
 		P->GetRate(), Self->ParkedSeconds, Self->ShownRotationCCW(), *Self->DescribeMipSelect(),
-		Self->IsGrouped() ? *FString::Printf(TEXT(" group='%s' offset=%.3f loop=%d lead=%.1fms"), *Self->Group, Self->GroupOffset, P->IsLooping() ? 1 : 0, Self->LeadIn.GetSeconds() * 1000.0) : TEXT(""));
+		Self->IsGrouped() ? *FString::Printf(TEXT(" group='%s' offset=%.3f loop=%d lead=%.1fms%s"), *Self->Group, Self->GroupOffset, P->IsLooping() ? 1 : 0, Self->LeadIn.GetSeconds() * 1000.0,
+			Self->bHasGroupWindow ? *FString::Printf(TEXT(" window=%.3f..%.3f in=%d opacity=%.2f volume=%.2f"), Self->GroupWindowStart, Self->GroupWindowEnd, Self->bInWindow ? 1 : 0, Self->PictureOpacity, Self->SoundVolume()) : TEXT("")) : TEXT(""));
 }
 
 void SUnrealCanvasHolePunchMedia::Construct(const FArguments& InArgs)
@@ -301,20 +309,26 @@ void SUnrealCanvasHolePunchMedia::Construct(const FArguments& InArgs)
 
 		// The punch's own background, so the letterbox around a clip whose aspect
 		// differs from the node's matches the grey the web paints under the marker.
+		// A timeline's clip has none: the clips under it show around its picture.
 		+ SOverlay::Slot()
 		[
 			SNew(SBorder)
 			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 			.BorderBackgroundColor(FSlateColor(UUnrealCanvasHolePunchBinding::PunchBackgroundColor()))
-			.Visibility(EVisibility::HitTestInvisible)
+			.Visibility_Lambda([this]() { return IsGrouped() && bHasGroupWindow ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
 		]
 
 		// The page's zoom and pan apply to the fitted picture, as the page
 		// transforms its own video element, and the surface clips what leaves it.
+		// A timeline clip's opacity fades the picture alone.
 		+ SOverlay::Slot()
 		[
-			SNew(SBox)
+			SNew(SBorder)
+			.BorderImage(FStyleDefaults::GetNoBrush())
+			.Padding(0.0f)
+			.Visibility(EVisibility::SelfHitTestInvisible)
 			.Clipping(EWidgetClipping::ClipToBounds)
+			.ColorAndOpacity_Lambda([this]() { return FLinearColor(1.0f, 1.0f, 1.0f, PictureOpacity); })
 			[
 				SNew(SOverlay)
 				+ SOverlay::Slot()
@@ -346,15 +360,23 @@ void SUnrealCanvasHolePunchMedia::Construct(const FArguments& InArgs)
 
 		// A Transform or Merge preview: the output canvas with the picture placed
 		// in it and the editing chrome, as the page would draw it under the punch.
+		// Faded by the same opacity as the fitted picture.
 		+ SOverlay::Slot()
 		[
-			SAssignNew(PlanPicture, SUnrealCanvasPunchPlanPicture)
-			.Brush(this, &SUnrealCanvasHolePunchMedia::GetPlanPictureBrush)
-			.UnderBrush(&Brush)
-			.Rotation(this, &SUnrealCanvasHolePunchMedia::GetPlanPictureRotation)
-			.UnderRotation(this, &SUnrealCanvasHolePunchMedia::ShownRotationCCW)
-			.Plan_Lambda([this]() { return Plan.GetPtrOrNull(); })
-			.Visibility_Lambda([this]() { return Plan.IsSet() ? GetImageVisibility() : EVisibility::Collapsed; })
+			SNew(SBorder)
+			.BorderImage(FStyleDefaults::GetNoBrush())
+			.Padding(0.0f)
+			.Visibility(EVisibility::SelfHitTestInvisible)
+			.ColorAndOpacity_Lambda([this]() { return FLinearColor(1.0f, 1.0f, 1.0f, PictureOpacity); })
+			[
+				SAssignNew(PlanPicture, SUnrealCanvasPunchPlanPicture)
+				.Brush(this, &SUnrealCanvasHolePunchMedia::GetPlanPictureBrush)
+				.UnderBrush(&Brush)
+				.Rotation(this, &SUnrealCanvasHolePunchMedia::GetPlanPictureRotation)
+				.UnderRotation(this, &SUnrealCanvasHolePunchMedia::ShownRotationCCW)
+				.Plan_Lambda([this]() { return Plan.GetPtrOrNull(); })
+				.Visibility_Lambda([this]() { return Plan.IsSet() ? GetImageVisibility() : EVisibility::Collapsed; })
+			]
 		]
 
 		// A surface the punch covers to its edges keeps the page's rounded corners.
@@ -496,6 +518,18 @@ bool SUnrealCanvasHolePunchMedia::Reconcile(float /*DeltaSeconds*/)
 			GroupOffset = R.Offset;
 		}
 	}
+	bHasGroupWindow = R.bHasWindow;
+	GroupWindowStart = R.WindowStart;
+	GroupWindowEnd = R.WindowEnd;
+	OpacityKeys = R.Opacity;
+	VolumeKeys = R.Volume;
+	// FollowGroup places a grouped clip's window, opacity and volume at the group's time. A
+	// window and a volume are a group's; outside one, opacity keys run on the clip's own time.
+	if (!IsGrouped())
+	{
+		bInWindow = true;
+		PictureOpacity = static_cast<float>(FMath::Clamp(OpacityKeys.Evaluate(CurrentSeconds()), 0.0, 1.0));
+	}
 
 	ZoomScale = R.ZoomScale;
 	ZoomOffset = R.ZoomOffset;
@@ -622,7 +656,7 @@ bool SUnrealCanvasHolePunchMedia::Reconcile(float /*DeltaSeconds*/)
 	{
 		if (IsGrouped())
 		{
-			ReportGroupIdle(*B);
+			WaitForGroup(*B);
 		}
 		return true;
 	}
@@ -633,7 +667,7 @@ bool SUnrealCanvasHolePunchMedia::Reconcile(float /*DeltaSeconds*/)
 		// Heard only while the user wants it playing and the file is where it should be: the player runs its
 		// first frame to get a picture, and a carried switch or a swap opens from the start before it seeks.
 		const bool bOwnSoundHeard = bAudible && bWantsPlaying && bReported && !bSwapping && CarrySeconds < 0.0;
-		Sound->Tick(bOwnSoundHeard);
+		Sound->Tick(bOwnSoundHeard, SoundVolume());
 
 		// The source's sound, while the picture is its TMV. Opened straight away, muted or not: it is how
 		// the web learns the clip has sound (hasSound, for its mute toggle), and it makes unmuting instant.
@@ -655,7 +689,7 @@ bool SUnrealCanvasHolePunchMedia::Reconcile(float /*DeltaSeconds*/)
 		if (Companion.IsValid() && bSwapping)
 		{
 			// Mid-swap only the restore drives the picture, but a pause or a seek stops the sound now.
-			Companion->TickSound(bAudible);
+			Companion->TickSound(bAudible, SoundVolume());
 			if (!PlayingIntent())
 			{
 				Companion->Pause();
@@ -663,8 +697,16 @@ bool SUnrealCanvasHolePunchMedia::Reconcile(float /*DeltaSeconds*/)
 		}
 		else if (Companion.IsValid())
 		{
-			Companion->Tick(*Player, bWantsPlaying, bAudible, KnownFps,
-				FTimespan::FromSeconds(CurrentSeconds()).GetTicks());
+			// A grouped clip's group places its picture, so its sound follows the picture instead of leading.
+			if (IsGrouped())
+			{
+				Companion->Follow(*Player, bWantsPlaying, bAudible, SoundVolume());
+			}
+			else
+			{
+				Companion->Tick(*Player, bWantsPlaying, bAudible, KnownFps,
+					FTimespan::FromSeconds(CurrentSeconds()).GetTicks());
+			}
 			if (!Companion->MayHaveSound())
 			{
 				// No sound track is no sound. A player that failed may do better, so the next play opens
@@ -883,7 +925,7 @@ bool SUnrealCanvasHolePunchMedia::Reconcile(float /*DeltaSeconds*/)
 		}
 		else
 		{
-			ReportGroupIdle(*B);
+			WaitForGroup(*B);
 		}
 	}
 
@@ -1473,6 +1515,9 @@ void SUnrealCanvasHolePunchMedia::HandOverTo(SUnrealCanvasHolePunchMedia& Next)
 		Next.HeldRotationCCW = ShownRotationCCW();
 		Next.Brush.SetResourceObject(Texture.Get());
 		Next.Brush.ImageSize = Brush.ImageSize;
+		// The held picture shows as this one did until the successor follows the group itself.
+		Next.bInWindow = bInWindow;
+		Next.PictureOpacity = PictureOpacity;
 		// The successor draws the held picture now, at its own size once it has painted: its provider takes over
 		// the texture's mip selection, from this tier's size until then. Registered there before it is dropped here.
 		if (MipRegistration.IsActive())
@@ -1730,14 +1775,21 @@ void SUnrealCanvasHolePunchMedia::PullBack(double Target, double Behind, bool bL
 
 void SUnrealCanvasHolePunchMedia::FollowGroup(UUnrealCanvasHolePunchBinding& B)
 {
+	FUnrealCanvasPunchSyncGroup::FClock Clock;
+	const bool bHasClock = B.GetGroupClock(Group, Clock);
+	// Even before the clip's length is known: its first frame can come before it,
+	// and must not show outside the clip's window.
+	if (bHasClock)
+	{
+		UpdateTimelineState(Clock.Time);
+	}
 	if (KnownDuration <= 0.0)
 	{
 		// No length yet: the group cannot place this clip, and waits for it.
 		ReportGroupIdle(B);
 		return;
 	}
-	FUnrealCanvasPunchSyncGroup::FClock Clock;
-	if (!B.GetGroupClock(Group, Clock))
+	if (!bHasClock)
 	{
 		// No surface names the group this moment (a React remount, or this
 		// surface's own group dropped for a frame): the clip carries on as it is,
@@ -1749,17 +1801,21 @@ void SUnrealCanvasHolePunchMedia::FollowGroup(UUnrealCanvasHolePunchBinding& B)
 	const double Now = FPlatformTime::Seconds();
 	const double FrameSeconds = KnownFps > 0.0f ? 1.0 / KnownFps : 1.0 / 24.0;
 	const double LastFrame = LastFrameSeconds();
+	// The part of the clip its window plays, all of it without one: the clip leads
+	// in, parks and runs out against its ends.
+	const double ClipStart = bHasGroupWindow ? FMath::Clamp(GroupWindowStart + GroupOffset, 0.0, LastFrame) : 0.0;
+	const double ClipEnd = bHasGroupWindow ? FMath::Clamp(GroupWindowEnd + GroupOffset, ClipStart, LastFrame) : LastFrame;
 	const double Target = Clock.Time + GroupOffset;
-	const double Clamped = FMath::Clamp(Target, 0.0, LastFrame);
-	const bool bPastEnd = Target > LastFrame;
-	const bool bInside = Target >= 0.0 && !bPastEnd;
+	const double Clamped = FMath::Clamp(Target, ClipStart, ClipEnd);
+	const bool bPastEnd = Target > ClipEnd;
+	const bool bInside = Target >= ClipStart && !bPastEnd;
 	const bool bMoving = Clock.Phase != EPhase::Held;
 	const double PlayerTime = Player->GetTime().GetTotalSeconds();
 
 	// Past its end while the group plays on, a clip still playing runs out to
 	// its last frame and stops there (a grouped player does not loop), rather
 	// than seeking back to a frame it is about to show anyway.
-	const bool bRunOut = bMoving && bPastEnd && bWantsPlaying && Player->IsPlaying() && PlayerTime < LastFrame;
+	const bool bRunOut = bMoving && bPastEnd && bWantsPlaying && Player->IsPlaying() && PlayerTime < ClipEnd;
 
 	// A clip whose time is still to come starts that much early, about as long
 	// as a player takes to show its first new frame, so it is on time when its
@@ -1771,7 +1827,8 @@ void SUnrealCanvasHolePunchMedia::FollowGroup(UUnrealCanvasHolePunchBinding& B)
 	}
 	GroupTickAt = Now;
 	const bool bWasLeadIn = bLeadIn;
-	bLeadIn = Clock.Phase == EPhase::Running && Target < 0.0 && (bWasLeadIn || Target + 0.5 * GroupTickSeconds >= -LeadIn.GetSeconds());
+	bLeadIn = Clock.Phase == EPhase::Running && Target < ClipStart
+		&& (bWasLeadIn || Target + 0.5 * GroupTickSeconds >= ClipStart - LeadIn.GetSeconds());
 
 	const bool bPlay = bMoving && (bInside || bRunOut || bLeadIn);
 	bHeldAtEnd = bPastEnd;
@@ -1791,11 +1848,8 @@ void SUnrealCanvasHolePunchMedia::FollowGroup(UUnrealCanvasHolePunchBinding& B)
 		LeadIn.Cancel();
 	}
 
-	FUnrealCanvasPunchSyncGroup::FReport Report;
-	Report.Client = ClientId;
+	FUnrealCanvasPunchSyncGroup::FReport Report = MakeGroupReport();
 	Report.bReady = true;
-	Report.Duration = KnownDuration;
-	Report.Offset = GroupOffset;
 	Report.Seq = Clock.Seq;
 	Report.At = Now;
 
@@ -1807,23 +1861,28 @@ void SUnrealCanvasHolePunchMedia::FollowGroup(UUnrealCanvasHolePunchBinding& B)
 			// Parked on this clip's frame of the clock: its first before it starts,
 			// its last past its end. Judged by the frame on screen, which a pause
 			// leaves up to a frame off the player's clock, so the picture is the
-			// frame the readout names.
-			const int64 Want = FrameIndexAt(Clamped);
+			// frame the readout names. A time within a frame's slack of the window's
+			// end reads as the frame after the window, and the group holds a
+			// millisecond before its end: the clip parks on the window's last frame.
+			const double ParkAt = bHasGroupWindow && KnownFps > 0.0f
+				? FMath::Min(Clamped, FMath::Max(ClipStart, ClipEnd - 2.0 * UnrealCanvasPunchMediaDefs::FrameSlackFrames(KnownFps) / KnownFps))
+				: Clamped;
+			const int64 Want = FrameIndexAt(ParkAt);
 			const bool bOnFrame = Want != INDEX_NONE
 				? ShownFrameIndex() == Want
-				: FMath::Abs(PlayerTime - Clamped) <= 0.5 * FrameSeconds;
+				: FMath::Abs(PlayerTime - ParkAt) <= 0.5 * FrameSeconds;
 			const bool bAsked = ParkedSeconds >= 0.0 && (Want != INDEX_NONE
 				? FrameIndexAt(ParkedSeconds) == Want
-				: FMath::Abs(ParkedSeconds - Clamped) <= 0.5 * FrameSeconds);
+				: FMath::Abs(ParkedSeconds - ParkAt) <= 0.5 * FrameSeconds);
 			if (bOnFrame)
 			{
 				// The readout follows the clock inside the frame.
-				ParkedSeconds = Clamped;
+				ParkedSeconds = ParkAt;
 				Report.bSettled = true;
 			}
 			else if (!bAsked)
 			{
-				SeekTo(Clamped);
+				SeekTo(ParkAt);
 				GroupParkAt = Now;
 			}
 			else
@@ -1896,6 +1955,13 @@ void SUnrealCanvasHolePunchMedia::TrimDrift(double FrameSeconds)
 	{
 		return;
 	}
+	// A clip heard through its own player would sound off pitch at another rate:
+	// its drift is left to PullBack. A TMV's sound plays in the companion, at 1x.
+	if (IsAudible() && !bPlayingTmv)
+	{
+		SetTrimRate(1.0f);
+		return;
+	}
 	// Players differ: Protron plays at 1x only, Electra and ImgMedia (a TMV) at
 	// other rates too. A rate the player does not list would pause it instead.
 	if (!bCanTrimRate.IsSet())
@@ -1957,13 +2023,41 @@ void SUnrealCanvasHolePunchMedia::SetTrimRate(float Rate)
 
 void SUnrealCanvasHolePunchMedia::ReportGroupIdle(UUnrealCanvasHolePunchBinding& B) const
 {
+	FUnrealCanvasPunchSyncGroup::FReport Report = MakeGroupReport();
+	Report.bFailed = bFailed;
+	B.ReportGroupMember(Group, Slot, Report);
+}
+
+void SUnrealCanvasHolePunchMedia::WaitForGroup(UUnrealCanvasHolePunchBinding& B)
+{
+	FUnrealCanvasPunchSyncGroup::FClock Clock;
+	if (B.PeekGroupClock(Group, Clock))
+	{
+		UpdateTimelineState(Clock.Time);
+	}
+	ReportGroupIdle(B);
+}
+
+FUnrealCanvasPunchSyncGroup::FReport SUnrealCanvasHolePunchMedia::MakeGroupReport() const
+{
 	FUnrealCanvasPunchSyncGroup::FReport Report;
 	Report.Client = ClientId;
-	Report.bFailed = bFailed;
 	Report.Duration = KnownDuration;
 	Report.Offset = GroupOffset;
+	Report.bHasWindow = bHasGroupWindow;
+	Report.WindowStart = GroupWindowStart;
+	Report.WindowEnd = GroupWindowEnd;
 	Report.At = FPlatformTime::Seconds();
-	B.ReportGroupMember(Group, Slot, Report);
+	return Report;
+}
+
+void SUnrealCanvasHolePunchMedia::UpdateTimelineState(double GroupTime)
+{
+	bInWindow = !bHasGroupWindow || (GroupTime >= GroupWindowStart && GroupTime < GroupWindowEnd);
+	// Clip-local: from the window's start.
+	const double LocalSeconds = GroupTime - (bHasGroupWindow ? GroupWindowStart : 0.0);
+	PictureOpacity = static_cast<float>(FMath::Clamp(OpacityKeys.Evaluate(LocalSeconds), 0.0, 1.0));
+	GroupVolume = VolumeKeys.IsSet() ? static_cast<float>(FMath::Clamp(VolumeKeys->Evaluate(LocalSeconds), 0.0, 1.0)) : 0.0f;
 }
 
 void SUnrealCanvasHolePunchMedia::ApplyLooping()
@@ -2015,9 +2109,11 @@ void SUnrealCanvasHolePunchMedia::SeekTo(double Seconds)
 	}
 
 	const int64 LastTicks = FMath::Max<int64>(0, DurationTicks - FTimespan::FromSeconds(EndMarginSeconds()).GetTicks());
-	const int64 Target = FMath::Clamp<int64>(static_cast<int64>(Seconds * ETimespan::TicksPerSecond), 0, LastTicks);
 
-	ParkedSeconds = FTimespan(Target).GetTotalSeconds();
+	// The time asked for, not its tick: one within a frame's slack of the next
+	// frame's start would read as the frame before it once truncated, and
+	// FollowGroup, which asked for the next, would seek again for good.
+	ParkedSeconds = FMath::Clamp(Seconds, 0.0, FTimespan(LastTicks).GetTotalSeconds());
 	bGroupDriftValid = false;
 	LeadIn.Cancel();
 	if (Companion.IsValid())
@@ -2039,8 +2135,7 @@ int64 SUnrealCanvasHolePunchMedia::FrameIndexAt(double Seconds) const
 	{
 		return INDEX_NONE;
 	}
-	const double Slack = FMath::Min(UnrealCanvasPunchMediaDefs::MaxFrameSlackFrames, UnrealCanvasPunchMediaDefs::FrameSlackSeconds * KnownFps) + 1e-6;
-	return FMath::Max<int64>(0, FMath::FloorToInt64(Seconds * KnownFps + Slack));
+	return FMath::Max<int64>(0, FMath::FloorToInt64(Seconds * KnownFps + UnrealCanvasPunchMediaDefs::FrameSlackFrames(KnownFps)));
 }
 
 double SUnrealCanvasHolePunchMedia::FrameSeekSeconds(double Seconds) const
@@ -2432,13 +2527,19 @@ void SUnrealCanvasHolePunchMedia::TickRange()
 
 bool SUnrealCanvasHolePunchMedia::HasOwnSound() const
 {
-	// A grouped clip is silent: several takes at once would play over each other.
-	return Slot != 1 && !bSurfaceAutoplay && !IsGrouped() && GEngine != nullptr && GEngine->UseSound();
+	// A grouped clip is silent: several takes at once would play over each other. A timeline's
+	// clip is heard at the volume the page gives it.
+	return Slot != 1 && !bSurfaceAutoplay && (!IsGrouped() || VolumeKeys.IsSet()) && GEngine != nullptr && GEngine->UseSound();
 }
 
 bool SUnrealCanvasHolePunchMedia::IsAudible() const
 {
-	return HasOwnSound() && !UnrealCanvasPunchSound::IsMuted();
+	return HasOwnSound() && !UnrealCanvasPunchSound::IsMuted() && (!IsGrouped() || bInWindow);
+}
+
+float SUnrealCanvasHolePunchMedia::SoundVolume() const
+{
+	return IsGrouped() ? GroupVolume : 1.0f;
 }
 
 bool SUnrealCanvasHolePunchMedia::GetSlotRect(const UUnrealCanvasHolePunchBinding& B, FUnrealCanvasHolePunchRect& Out) const
@@ -2448,7 +2549,7 @@ bool SUnrealCanvasHolePunchMedia::GetSlotRect(const UUnrealCanvasHolePunchBindin
 		Out = B.GetLatest();
 		return true;
 	}
-	return B.GetSurface(Slot - 2, Out) && FPlatformTime::Seconds() - Out.ReceivedAt <= UnrealCanvasPunchMediaDefs::StaleSurfaceSeconds;
+	return B.GetSurfaceInSlot(Slot, Out) && FPlatformTime::Seconds() - Out.ReceivedAt <= UnrealCanvasPunchMediaDefs::StaleSurfaceSeconds;
 }
 
 void SUnrealCanvasHolePunchMedia::ReportSlotState(bool bReady)
@@ -2479,7 +2580,8 @@ TOptional<FSlateRenderTransform> SUnrealCanvasHolePunchMedia::GetZoomTransform()
 
 bool SUnrealCanvasHolePunchMedia::SoundLeads() const
 {
-	return Companion.IsValid() && Companion->Leads() && IsAudible();
+	// A grouped clip's sound follows its picture (FUnrealCanvasPunchSoundCompanion::Follow).
+	return Companion.IsValid() && !IsGrouped() && Companion->Leads() && IsAudible();
 }
 
 bool SUnrealCanvasHolePunchMedia::IsHeldForSound() const
@@ -2627,7 +2729,7 @@ void SUnrealCanvasHolePunchMedia::ReleaseStill()
 
 EVisibility SUnrealCanvasHolePunchMedia::GetImageVisibility() const
 {
-	return ((bHasPicture || HeldTexture.IsValid()) && Brush.GetResourceObject() != nullptr)
+	return (bInWindow && (bHasPicture || HeldTexture.IsValid()) && Brush.GetResourceObject() != nullptr)
 		? EVisibility::HitTestInvisible
 		: EVisibility::Collapsed;
 }

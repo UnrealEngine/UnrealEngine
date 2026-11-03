@@ -13,6 +13,11 @@
 // a seek or a wrap it waits for every member to park on its frame first, so a
 // slow decoder does not start late and stay late.
 //
+// A timeline's clips also name a window of group time (FReport::bHasWindow):
+// the group is as long as the last window's end, and a member whose window is
+// still well ahead or over does not hold the clock. The web can fix the length
+// and have the clock stop there instead of wrapping (SetLength, SetLooping).
+//
 // The clock is advanced lazily from FPlatformTime, whenever a member or the web
 // asks for it. Game thread.
 
@@ -70,6 +75,12 @@ public:
 		double Ahead = 0.0;
 		/** FPlatformTime::Seconds() of the report. */
 		double At = 0.0;
+		/** The member's window of group time, in seconds (FUnrealCanvasHolePunchRect::bHasWindow).
+		 *  Set, it holds the clock only from WindowLeadSeconds before its start until its end, and
+		 *  counts its end towards the length instead of Duration - Offset. */
+		bool bHasWindow = false;
+		double WindowStart = 0.0;
+		double WindowEnd = 0.0;
 	};
 
 	explicit FUnrealCanvasPunchSyncGroup(const FString& InId = FString()) : Id(InId) {}
@@ -80,6 +91,14 @@ public:
 	/** Forgets Member's report if Client wrote it. */
 	void Forget(int32 Member, uint64 Client);
 
+	/** A member the rect names with a window before its tier has reported (a clip the page has
+	 *  just added) stands in as not ready with that window, so one added ahead of its window
+	 *  does not hold the clock while its tier is built. Its tier's first report replaces it. */
+	void ExpectMember(int32 Member, double WindowStart, double WindowEnd);
+
+	/** Member's last report, null when there is none. */
+	const FReport* FindReport(int32 Member) const { return Reports.Find(Member); }
+
 	/** Runs the clock up to Now for the members the rect names now, and answers
 	 *  what they follow. With no members (a payload that drops every surface for
 	 *  a frame or two) it changes nothing and answers Peek. */
@@ -88,7 +107,8 @@ public:
 	/** The clock as it stands at Now, changing nothing: for a state query. */
 	FClock Peek(double Now) const;
 
-	void Play();
+	/** A group that does not loop and stopped at its end starts again from 0. */
+	void Play(double Now);
 	void Pause(double Now);
 
 	/** Moves the clock and keeps the play state: members park on the new time,
@@ -97,10 +117,20 @@ public:
 
 	bool IsPlaying() const { return bPlaying; }
 
-	/** The longest Duration - Offset over the ready members, 0 before any is. */
+	/** Fixes the length in seconds, whatever the members say, until set again. 0 goes back to theirs.
+	 *  A clock stopped past the new end moves to its last moment. */
+	void SetLength(double Seconds, double Now);
+
+	/** Whether the clock wraps to 0 at the length (the default) or stops there, paused, on its
+	 *  last moment. */
+	void SetLooping(bool bInLoop) { bLoop = bInLoop; }
+	bool IsLooping() const { return bLoop; }
+
+	/** The fixed length, else the longest window end or Duration - Offset over the members (a
+	 *  member with no window counts once ready), 0 before any counts. */
 	double GetLength() const { return Length; }
 
-	/** Every member that can be ready is, so the clock may run. */
+	/** Every member that holds the clock now and can be ready is, so the clock may run. */
 	bool AreMembersReady() const { return bMembersReady; }
 
 	EPhase GetPhase() const { return Phase; }
@@ -120,6 +150,10 @@ public:
 	 *  instead of holding the clock until it reports. */
 	static constexpr double ReportKeepSeconds = 2.0;
 
+	/** A member with a window holds the clock from this long before its window starts, so it is
+	 *  open and parked on its first frame when its time comes. */
+	static constexpr double WindowLeadSeconds = 0.25;
+
 	/** A member playing with a running clock but off it by a frame or more is
 	 *  trimmed by playing slightly fast or slow, on a player that can: the rate
 	 *  it should play at next, given the rate it plays at and how far behind the
@@ -134,8 +168,15 @@ private:
 	double TimeAt(double Now) const;
 
 	/** TimeAt, wrapped as Advance would wrap it: 0 once a running clock has
-	 *  reached the length. */
+	 *  reached the length, or its last moment when it does not loop. */
 	double WrappedTimeAt(double Now) const;
+
+	/** The latest time inside the length, where a seek past it lands and a group that does not
+	 *  loop stops. */
+	double LastTime() const;
+
+	/** Whether a member holds the clock at group time AtTime (WindowLeadSeconds). */
+	static bool MattersAt(const FReport& R, double AtTime);
 
 	/** Stops the clock at AtTime. Members park there before it runs again. */
 	void Hold(double AtTime, double Now, const TCHAR* Why);
@@ -157,8 +198,35 @@ private:
 	double SettleSince = -1.0;
 	bool bPlaying = false;
 	double Length = 0.0;
+	/** SetLength's, 0 when the members decide. */
+	double FixedLength = 0.0;
+	/** The members' own length, as Advance last found it. */
+	double MembersLength = 0.0;
+	bool bLoop = true;
 	bool bMembersReady = false;
 	TMap<int32, FReport> Reports;
+};
+
+/**
+ * A value that changes over a timeline clip's time, as its opacity or volume does: a constant,
+ * or keys by clip-local seconds, straight lines between them and held before the first and
+ * after the last.
+ */
+struct FUnrealCanvasPunchKeyedValue
+{
+	struct FKey
+	{
+		double Seconds = 0.0;
+		double Value = 0.0;
+	};
+
+	/** The value with no keys. */
+	double Constant = 1.0;
+
+	/** By time. Keys at the same time step from the first to the last. */
+	TArray<FKey> Keys;
+
+	double Evaluate(double LocalSeconds) const;
 };
 
 /**

@@ -25,6 +25,18 @@ void FUnrealCanvasPunchSyncGroup::Forget(int32 Member, uint64 Client)
 	}
 }
 
+void FUnrealCanvasPunchSyncGroup::ExpectMember(int32 Member, double WindowStart, double WindowEnd)
+{
+	if (!Reports.Contains(Member))
+	{
+		FReport Expected;
+		Expected.bHasWindow = true;
+		Expected.WindowStart = WindowStart;
+		Expected.WindowEnd = WindowEnd;
+		Reports.Add(Member, Expected);
+	}
+}
+
 double FUnrealCanvasPunchSyncGroup::TimeAt(double Now) const
 {
 	return Phase == EPhase::Running ? Time + (Now - AnchorAt) : Time;
@@ -33,7 +45,21 @@ double FUnrealCanvasPunchSyncGroup::TimeAt(double Now) const
 double FUnrealCanvasPunchSyncGroup::WrappedTimeAt(double Now) const
 {
 	const double At = TimeAt(Now);
-	return Phase == EPhase::Running && Length > 0.0 && At >= Length ? 0.0 : At;
+	if (Phase != EPhase::Running || Length <= 0.0 || At < Length)
+	{
+		return At;
+	}
+	return bLoop ? 0.0 : LastTime();
+}
+
+double FUnrealCanvasPunchSyncGroup::LastTime() const
+{
+	return FMath::Max(0.0, Length - UnrealCanvasPunchSyncDefs::EndSeconds);
+}
+
+bool FUnrealCanvasPunchSyncGroup::MattersAt(const FReport& R, double AtTime)
+{
+	return !R.bHasWindow || (R.WindowStart - AtTime <= WindowLeadSeconds && AtTime < R.WindowEnd);
 }
 
 FUnrealCanvasPunchSyncGroup::FClock FUnrealCanvasPunchSyncGroup::Peek(double Now) const
@@ -79,13 +105,21 @@ void FUnrealCanvasPunchSyncGroup::UpdateMembers(double Now, TConstArrayView<int3
 	}
 
 	// A member with no report has no tier yet, or one still being built: not ready.
+	// A window counts towards the length whether its clip has opened or not.
+	const double AtTime = TimeAt(Now);
 	bool bAllReady = true;
 	bool bAnyReady = false;
-	Length = 0.0;
+	bool bAnyWindow = false;
+	MembersLength = 0.0;
 	for (const int32 Member : Members)
 	{
 		const FReport* R = Reports.Find(Member);
-		if (R && R->bFailed)
+		if (R && R->bHasWindow)
+		{
+			bAnyWindow = true;
+			MembersLength = FMath::Max(MembersLength, R->WindowEnd);
+		}
+		if (R && (R->bFailed || !MattersAt(*R, AtTime)))
 		{
 			continue;
 		}
@@ -95,9 +129,15 @@ void FUnrealCanvasPunchSyncGroup::UpdateMembers(double Now, TConstArrayView<int3
 			continue;
 		}
 		bAnyReady = true;
-		Length = FMath::Max(Length, R->Duration - R->Offset);
+		if (!R->bHasWindow)
+		{
+			MembersLength = FMath::Max(MembersLength, R->Duration - R->Offset);
+		}
 	}
-	bMembersReady = bAllReady && bAnyReady;
+	Length = FixedLength > 0.0 ? FixedLength : MembersLength;
+	// Where no clip of a timeline is on, its windows still say how long it is: the clock runs on
+	// through the gap.
+	bMembersReady = bAllReady && (bAnyReady || bAnyWindow);
 }
 
 FUnrealCanvasPunchSyncGroup::FClock FUnrealCanvasPunchSyncGroup::Advance(double Now, TConstArrayView<int32> Members)
@@ -122,10 +162,19 @@ FUnrealCanvasPunchSyncGroup::FClock FUnrealCanvasPunchSyncGroup::Advance(double 
 	}
 
 	// The longest clip has ended: every member goes back to its start together,
-	// and the clock runs again once they are all there.
+	// and the clock runs again once they are all there. A group that does not
+	// loop pauses on its last moment instead, as a page video ends.
 	if (Phase == EPhase::Running && Length > 0.0 && TimeAt(Now) >= Length)
 	{
-		Hold(0.0, Now, *FString::Printf(TEXT("wrapped at %.3fs"), Length));
+		if (bLoop)
+		{
+			Hold(0.0, Now, *FString::Printf(TEXT("wrapped at %.3fs"), Length));
+		}
+		else
+		{
+			bPlaying = false;
+			Hold(LastTime(), Now, *FString::Printf(TEXT("ended at %.3fs"), Length));
+		}
 	}
 
 	if (Phase != EPhase::Held || !bPlaying || !bMembersReady)
@@ -145,7 +194,7 @@ FUnrealCanvasPunchSyncGroup::FClock FUnrealCanvasPunchSyncGroup::Advance(double 
 		for (const int32 Member : Members)
 		{
 			const FReport* R = Reports.Find(Member);
-			if (R && !R->bFailed && !(R->Seq == Seq && R->bSettled))
+			if (R && !R->bFailed && MattersAt(*R, Time) && !(R->Seq == Seq && R->bSettled))
 			{
 				bAllSettled = false;
 			}
@@ -175,7 +224,7 @@ FUnrealCanvasPunchSyncGroup::FClock FUnrealCanvasPunchSyncGroup::Advance(double 
 		for (const int32 Member : Members)
 		{
 			const FReport* R = Reports.Find(Member);
-			if (!R || R->bFailed)
+			if (!R || R->bFailed || !MattersAt(*R, Time))
 			{
 				continue;
 			}
@@ -218,8 +267,12 @@ FUnrealCanvasPunchSyncGroup::FClock FUnrealCanvasPunchSyncGroup::Advance(double 
 	return Out;
 }
 
-void FUnrealCanvasPunchSyncGroup::Play()
+void FUnrealCanvasPunchSyncGroup::Play(double Now)
 {
+	if (!bPlaying && !bLoop && Phase == EPhase::Held && Length > 0.0 && Time >= LastTime())
+	{
+		Hold(0.0, Now, TEXT("played from the end"));
+	}
 	// A held clock starts in Advance, once every member is ready and parked.
 	bPlaying = true;
 }
@@ -238,9 +291,45 @@ void FUnrealCanvasPunchSyncGroup::Seek(double Seconds, double Now)
 	double Target = FMath::Max(0.0, Seconds);
 	if (Length > 0.0)
 	{
-		Target = FMath::Min(Target, FMath::Max(0.0, Length - UnrealCanvasPunchSyncDefs::EndSeconds));
+		Target = FMath::Min(Target, LastTime());
 	}
 	Hold(Target, Now, TEXT("seek"));
+}
+
+void FUnrealCanvasPunchSyncGroup::SetLength(double Seconds, double Now)
+{
+	FixedLength = FMath::IsFinite(Seconds) ? FMath::Max(0.0, Seconds) : 0.0;
+	// At once, so a seek in the same command lands inside the length it sets, or the members' own
+	// once cleared, not the old fixed one.
+	Length = FixedLength > 0.0 ? FixedLength : MembersLength;
+	// A running clock past the new end stops or wraps in Advance.
+	if (Phase != EPhase::Running && Length > 0.0 && Time > LastTime())
+	{
+		Hold(LastTime(), Now, TEXT("the length was shortened"));
+	}
+}
+
+double FUnrealCanvasPunchKeyedValue::Evaluate(double LocalSeconds) const
+{
+	if (Keys.IsEmpty())
+	{
+		return Constant;
+	}
+	if (LocalSeconds < Keys[0].Seconds)
+	{
+		return Keys[0].Value;
+	}
+	for (int32 Index = 1; Index < Keys.Num(); ++Index)
+	{
+		const FKey& After = Keys[Index];
+		if (LocalSeconds < After.Seconds)
+		{
+			// Past the key before, so the span is not empty.
+			const FKey& Before = Keys[Index - 1];
+			return FMath::Lerp(Before.Value, After.Value, (LocalSeconds - Before.Seconds) / (After.Seconds - Before.Seconds));
+		}
+	}
+	return Keys.Last().Value;
 }
 
 void FUnrealCanvasPunchLeadIn::Begin(uint32 Seq)
