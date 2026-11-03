@@ -40,7 +40,7 @@ FText UPVRemoveBranchesSettings::GetNodeTooltipText() const
 
 FPCGDataTypeIdentifier UPVRemoveBranchesSettings::GetInputPinTypeIdentifier() const
 {
-	return PV::Types::SkeletonFamilyInput();
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
 FPCGDataTypeIdentifier UPVRemoveBranchesSettings::GetOutputPinTypeIdentifier() const
@@ -64,13 +64,15 @@ bool FPVRemoveBranchesElement::ExecuteInternal(FPCGContext* InContext) const
 	
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
-		if(const UPVData* InputData = Cast<UPVData>(Input.Data))
+		if(const UPVGrowthData* InputData = Cast<UPVGrowthData>(Input.Data))
 		{
 			FManagedArrayCollection OutCollection = InputData->GetCollection();
-
+		
+			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+			
 			FPVRemoveBranches::ApplyRemoveBranches(Settings->BranchRemoveBasis, Settings->Threshold, OutCollection);
-
-			UPVData* OutManagedArrayCollectionData = InputData->CloneWithCollection(InContext, MoveTemp(OutCollection));
+			
+			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
 		}
 		else

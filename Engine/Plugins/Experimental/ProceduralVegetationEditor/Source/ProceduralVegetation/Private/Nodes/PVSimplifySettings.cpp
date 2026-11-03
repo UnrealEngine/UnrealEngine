@@ -37,7 +37,7 @@ FText UPVSimplifySettings::GetNodeTooltipText() const
 
 FPCGDataTypeIdentifier UPVSimplifySettings::GetInputPinTypeIdentifier() const
 {
-	return PV::Types::SkeletonFamilyInput();
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
 FPCGDataTypeIdentifier UPVSimplifySettings::GetOutputPinTypeIdentifier() const
@@ -61,16 +61,18 @@ bool FPVSimplifyElement::ExecuteInternal(FPCGContext* InContext) const
 
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
-		if (const UPVData* InputData = Cast<UPVData>(Input.Data))
+		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Input.Data))
 		{
 			FManagedArrayCollection OutCollection = InputData->GetCollection();
+
+			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 
 			if (Settings->Amount > 0.f)
 			{
 				PV::SimplifyPlantSkeleton(OutCollection, Settings->Amount);
 			}
 
-			UPVData* OutManagedArrayCollectionData = InputData->CloneWithCollection(InContext, MoveTemp(OutCollection));
+			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
 		}
 		else

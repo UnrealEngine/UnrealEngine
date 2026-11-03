@@ -44,11 +44,6 @@ protected:
 	void OnGizmoTransformEnd(UTransformProxy* Proxy);
 
 private:
-	UMaterialInstanceDynamic* GetTrimOutsideMaterial(const int MeshIndex, const float Opacity);
-	
-	void ApplyTrimOutsideMaterial(const int MeshIndex, const float Opacity);
-	void UpdateCollidersTrimOutsideOpacity();
-
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> MeshComponents;
 
@@ -59,8 +54,4 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCombinedTransformGizmo> CombinedGizmo = nullptr;
-	
-	UPROPERTY(Transient)
-	TMap<int32, TObjectPtr<UMaterialInstanceDynamic>> TrimOutsideMaterialsCache;
-
 };

@@ -40,7 +40,7 @@ FText UPVSlopeSettings::GetNodeTooltipText() const
 
 FPCGDataTypeIdentifier UPVSlopeSettings::GetInputPinTypeIdentifier() const
 {
-	return PV::Types::SkeletonFamilyInput();
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
 FPCGDataTypeIdentifier UPVSlopeSettings::GetOutputPinTypeIdentifier() const
@@ -64,16 +64,18 @@ bool FPVSlopeElement::ExecuteInternal(FPCGContext* InContext) const
 
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
-		if (const UPVData* InputData = Cast<UPVData>(Input.Data))
+		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Input.Data))
 		{
 			FManagedArrayCollection OutCollection = InputData->GetCollection();
+
+			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 
 			if (Settings->SlopeParams.SlopeAngle != 0.0f)
 			{
 				FPVSlope::ApplySlope(Settings->SlopeParams, OutCollection);
 			}
 
-			UPVData* OutManagedArrayCollectionData = InputData->CloneWithCollection(InContext, MoveTemp(OutCollection));
+			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
 		}
 		else

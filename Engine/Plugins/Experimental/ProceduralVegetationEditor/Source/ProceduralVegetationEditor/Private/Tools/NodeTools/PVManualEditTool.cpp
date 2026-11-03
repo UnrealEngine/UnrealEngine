@@ -1,26 +1,27 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVManualEditTool.h"
 
-#include "InteractiveGizmoManager.h"
+#include "EditorCategoryUtils.h"
+#include "EditorModeManager.h"
+#include "EngineUtils.h"
 #include "PreviewMesh.h"
 #include "PrimitiveDrawingUtils.h"
 #include "PVEditorCommon.h"
 #include "ScopedTransaction.h"
-#include "UnrealClient.h"
 
-#include "BaseBehaviors/KeyInputBehavior.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
-#include "BaseBehaviors/MouseWheelBehavior.h"
 #include "BaseBehaviors/SingleClickBehavior.h"
 
-#include "BaseGizmos/AxisAngleGizmo.h"
 #include "BaseGizmos/TransformGizmoUtil.h"
 #include "BaseGizmos/TransformProxy.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/Viewport.h"
 
-#include "DataTypes/PVGrowthData.h"
+#include "DynamicMesh/DynamicMesh3.h"
+
+#include "Generators/SphereGenerator.h"
 
 #include "Materials/MaterialInterface.h"
 
@@ -53,34 +54,14 @@ void UPVManualEditTool::Setup()
 	MouseHoverBehavior->Initialize(this);
 	AddInputBehavior(MouseHoverBehavior);
 
-	// Captured by the tool so they take priority over the viewport's own W/E/R widget-mode bindings
-	UKeyInputBehavior* TransformModeKeyBehavior = NewObject<UKeyInputBehavior>(this);
-	TransformModeKeyBehavior->bRequireAllKeys = false;
-	TransformModeKeyBehavior->ModifierCheckFunc = [](const FInputDeviceState& Input)
-		{
-			// W is also fly-camera forward, which the viewport drives while a mouse button is held
-			return !Input.Mouse.Right.bDown && !Input.Mouse.Middle.bDown;
-		};
-	TransformModeKeyBehavior->Initialize(this, TArray<FKey>{EKeys::W, EKeys::E, EKeys::R});
-	AddInputBehavior(TransformModeKeyBehavior);
-
-	// Behind Ctrl so the bare wheel keeps zooming the viewport
-	UMouseWheelInputBehavior* SelectionSizeWheelBehavior = NewObject<UMouseWheelInputBehavior>(this);
-	SelectionSizeWheelBehavior->ModifierCheckFunc = [](const FInputDeviceState& Input)
-		{
-			return Input.bCtrlKeyDown;
-		};
-	SelectionSizeWheelBehavior->Initialize(this);
-	AddInputBehavior(SelectionSizeWheelBehavior);
-
 	TransformProxy = NewObject<UTransformProxy>(this);
 
-	CombinedGizmo = UE::TransformGizmoUtil::CreateCustomTransformGizmo(GetToolManager(), ETransformGizmoSubElements::FullTranslateRotateScale, this);
+	CombinedGizmo = UE::TransformGizmoUtil::CreateCustomTransformGizmo(GetToolManager(), ETransformGizmoSubElements::StandardTranslateRotate, this);
 	CombinedGizmo->SetActiveTarget(TransformProxy, GetToolManager());
 	CombinedGizmo->SetVisibility(false);
+	CombinedGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Combined;
 	CombinedGizmo->bUseContextGizmoMode = false;
 	CombinedGizmo->bUseContextCoordinateSystem = false;
-	ApplyTransformEditMode();
 	for (UActorComponent* Component : CombinedGizmo->GetGizmoActor()->GetComponents())
 	{
 		if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
@@ -100,14 +81,13 @@ void UPVManualEditTool::Setup()
 	PreviewComponent->GetPointMeshInstancerComponent()->RegisterComponentWithWorld(TargetWorld);
 	PreviewComponent->SetUseMeshPreview(true);
 	PreviewComponent->SetVisibility(false);
-	PreviewComponent->OnDrawPoint.BindWeakLambda(NodeSettings, 
-		[Settings = GetNodeSettings<UPVManualEditSettings>()](const int32 PointBudNumber, FVector& PointLocation, float& PointScale)
+	PreviewComponent->OnDrawPoint.BindLambda(
+		[Settings = GetNodeSettings<UPVManualEditSettings>()](const int32 PointBudNumber, FVector& PointLocation)
 			{
 				const bool bIsRemoved = Settings->ManualEditSettings.RemovedPoints[PointBudNumber];
 				if (!bIsRemoved)
 				{
 					PointLocation += FVector(Settings->ManualEditSettings.RelativeOffsets[PointBudNumber]);
-					PointScale = PV::ManualEdit::ApplyRelativeScale(PointScale, Settings->ManualEditSettings.RelativeScales[PointBudNumber]);
 				}
 				return !bIsRemoved;
 			}
@@ -120,16 +100,37 @@ void UPVManualEditTool::OnTick(float DeltaTime)
 {
 	Super::OnTick(DeltaTime);
 
+	if (bIsTransforming || !CombinedGizmo || !CombinedGizmo->IsVisible())
+	{
+		return;
+	}
+
+	bHoveringRotationGizmo = false;
+
 	FViewport* FocusedViewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
 	if (!FocusedViewport)
 	{
 		return;
 	}
 
-	if (PendingHitProxyInvalidations > 0)
+	HHitProxy* HitProxy = FocusedViewport->GetHitProxy(FocusedViewport->GetMouseX(), FocusedViewport->GetMouseY());
+	if (!HitProxy)
 	{
-		--PendingHitProxyInvalidations;
-		FocusedViewport->InvalidateHitProxy();
+		return;
+	}
+
+	if (const HActor* ActorProxy = HitProxyCast<HActor>(HitProxy))
+	{
+		if (const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(ActorProxy->PrimComponent))
+		{
+			if (const UStaticMesh* Mesh = StaticMeshComponent->GetStaticMesh())
+			{
+				if (Mesh->GetName().Contains("GizmoQuarterCircleHandle"))
+				{
+					bHoveringRotationGizmo = true;
+				}
+			}
+		}
 	}
 }
 
@@ -144,7 +145,10 @@ void UPVManualEditTool::Render(IToolsContextRenderAPI* RenderAPI)
 	const TObjectPtr<UPVManualEditSettings> ManualEditSettings = GetNodeSettings<UPVManualEditSettings>();
 	const FPVSkeletonSelectionParams& SelectionParams = ManualEditSettings->ManualEditSettings.SkeletonSelectionParams;
 
-	RenderSelectionHighlights(PDI, ManualEditSettings);
+	const int32 SelectedBranchIndex = Selection->GetSelectedBranchIndex();
+	const int32 SelectedBranchPointIndex = Selection->GetSelectedBranchPointIndex();
+
+	RenderSelectionHighlights(PDI, ManualEditSettings, SelectedBranchIndex, SelectedBranchPointIndex);
 	RenderHoverHighlight(PDI);
 	if (SelectionParams.SkeletonSelectionMode == ESkeletonSelectionMode::SelectByEuclideanDistance)
 	{
@@ -161,7 +165,8 @@ void UPVManualEditTool::Shutdown(EToolShutdownType ShutdownType)
 	
 	if (CombinedGizmo)
 	{
-		GetToolManager()->GetPairedGizmoManager()->DestroyGizmo(CombinedGizmo);
+		CombinedGizmo->ClearActiveTarget();
+		CombinedGizmo->Shutdown();
 		CombinedGizmo = nullptr;
 	}
 
@@ -221,6 +226,7 @@ void UPVManualEditTool::OnClicked(const FInputDeviceRay& ClickPos)
 	{
 		if (!PV::Tools::FindBranchSelectionFromRay(SkeletonVisualizerComponent, ClickPos.WorldRay, HitBranchIndex, HitBranchPointIndex))
 		{
+			PreviousRotation = FQuat4f::Identity;
 			Selection->ClearSelection();
 			CombinedGizmo->SetVisibility(false);
 			return;
@@ -361,14 +367,20 @@ void UPVManualEditTool::OnNodeSettingsChanged(UPCGSettings* InNodeSettings, EPCG
 
 	if (InChangeType == EPCGChangeType::Settings)
 	{
-		ApplyTransformEditMode();
-
 		if (Selection->HasSelection())
 		{
 			const TObjectPtr<UPVManualEditSettings> ManualEditSettings = GetNodeSettings<UPVManualEditSettings>();
+			const FPVSkeletonSelectionParams& SelectionParams = ManualEditSettings->ManualEditSettings.SkeletonSelectionParams;
 			TArray<FVector3f>& Offsets = ManualEditSettings->ManualEditSettings.RelativeOffsets;
 
-			Selection->ExtendSelection(GetEffectiveSelectionParams(), Offsets);
+			Selection->ExtendSelection(
+				SelectionParams.SkeletonSelectionMode,
+				SelectionParams.SkeletonSelectionMode == ESkeletonSelectionMode::SelectByNeighbours
+				? static_cast<float>(SelectionParams.NumPointsSelection)
+				: SelectionParams.SelectionDistance,
+				Offsets,
+				SelectionParams.SelectionFalloff
+			);
 
 			const int32 SelectedPointIndex = Attributes.BranchPoints[Selection->GetSelectedBranchIndex()][Selection->GetSelectedBranchPointIndex()];
 			const int32 SelectedPointBudBumber = Attributes.PointBudNumber[SelectedPointIndex];
@@ -406,15 +418,8 @@ void UPVManualEditTool::InitializeTool()
 		PreviewComponent->SetVisibility(false);
 		return;
 	}
-	
-	ensureMsgf(
-		GetInputData()->IsA<UPVGrowthData>(),
-		TEXT("UPVManualEditTool requires UPVGrowthData, got %s"),
-		*GetInputData()->GetClass()->GetName()
-	);
 
-	Selection = MakeUnique<FSkeletonPointsSelection>(CurrentCollection);
-	BranchNumberToIndex.Init(Attributes.BranchNumber);
+	Selection = MakeUnique<FSkeletonPointsSelection>(CurrentCollection.Get());
 	if (CombinedGizmo)
 	{
 		CombinedGizmo->SetVisibility(false);
@@ -423,7 +428,6 @@ void UPVManualEditTool::InitializeTool()
 	const TObjectPtr<UPVManualEditSettings> ManualEditSettings = GetNodeSettings<UPVManualEditSettings>();
 
 	TArray<FVector3f>& Offsets = ManualEditSettings->ManualEditSettings.RelativeOffsets;
-	TArray<float>& RelativeScales = ManualEditSettings->ManualEditSettings.RelativeScales;
 	TArray<bool>& RemovedPoints = ManualEditSettings->ManualEditSettings.RemovedPoints;
 
 	if (const int32* MaxBudNumber = Algo::MaxElement(Attributes.PointBudNumber))
@@ -432,16 +436,6 @@ void UPVManualEditTool::InitializeTool()
 		{
 			Offsets.SetNumZeroed(*MaxBudNumber + 1);
 		}
-		if (RelativeScales.Num() < (*MaxBudNumber + 1))
-		{
-			// New entries default to 1, not 0, so that untouched points keep their authored pscale
-			const int32 FirstNewBudNumber = RelativeScales.Num();
-			RelativeScales.SetNum(*MaxBudNumber + 1);
-			for (int32 BudNumber = FirstNewBudNumber; BudNumber < RelativeScales.Num(); ++BudNumber)
-			{
-				RelativeScales[BudNumber] = 1.0f;
-			}
-		}
 		if (RemovedPoints.Num() < (*MaxBudNumber + 1))
 		{
 			RemovedPoints.SetNumZeroed(*MaxBudNumber + 1);
@@ -449,7 +443,7 @@ void UPVManualEditTool::InitializeTool()
 	}
 
 	PreviewComponent->SetVisibility(true);
-	PreviewComponent->SetCollection(CurrentCollection);
+	PreviewComponent->SetCollection(GetCollection().Get());
 	PreviewComponent->SetBuildOctree(true);
 	PreviewComponent->SetUseMeshPreview(true);
 }
@@ -465,49 +459,6 @@ void UPVManualEditTool::OnGizmoTransformBegin(UTransformProxy* InTransformProxy)
 	{
 		return;
 	}
-
-	// The gizmo captures this scale before we get here and derives its own delta as StartScale * (1 + Delta), so a
-	// non-positive value leaves it unable to report any change. Repair the proxy for the next drag and sit this one out.
-	GizmoScaleAtDragStart = InTransformProxy->GetTransform().GetScale3D();
-	if (GizmoScaleAtDragStart.GetMin() <= 0.0)
-	{
-		GizmoScaleAtDragStart = FVector::ZeroVector;
-		if (CombinedGizmo)
-		{
-			CombinedGizmo->SetNewChildScale(FVector::OneVector);
-		}
-	}
-
-	const FPVManualEditParams& ManualEditParams = GetNodeSettings<UPVManualEditSettings>()->ManualEditSettings;
-
-	const TArray<float>& RelativeScales = ManualEditParams.RelativeScales;
-	RelativeScalesAtDragStart.Reset();
-	for (const FSkeletonPointsSelection::FSelectedPoint& SelectedPoint : Selection->GetSelectedPoints())
-	{
-		const int32 BudNumber = GetEditableBudNumber(SelectedPoint);
-		if (RelativeScales.IsValidIndex(BudNumber))
-		{
-			RelativeScalesAtDragStart.Add(BudNumber, RelativeScales[BudNumber]);
-		}
-	}
-
-	OffsetsAtDragStart = ManualEditParams.RelativeOffsets;
-	RotationAtDragStart = FQuat4f(InTransformProxy->GetTransform().GetRotation());
-	PivotAtDragStart = FVector3f::ZeroVector;
-
-	if (Selection->HasSelection())
-	{
-		const TArray<int32>& AnchorBranchPoints = Attributes.BranchPoints[Selection->GetSelectedBranchIndex()];
-		if (AnchorBranchPoints.IsValidIndex(Selection->GetSelectedBranchPointIndex()))
-		{
-			const int32 AnchorPointIndex = AnchorBranchPoints[Selection->GetSelectedBranchPointIndex()];
-			const int32 AnchorBudNumber = Attributes.PointBudNumber[AnchorPointIndex];
-			PivotAtDragStart = Attributes.PointPosition[AnchorPointIndex]
-				+ (OffsetsAtDragStart.IsValidIndex(AnchorBudNumber) ? OffsetsAtDragStart[AnchorBudNumber] : FVector3f::ZeroVector);
-		}
-	}
-
-	BuildSoftRotationPoints();
 
 	GEditor->BeginTransaction(NSLOCTEXT("PVManualEditTool", "MoveTransform", "Move Transform"));
 	bIsTransforming = true;
@@ -536,356 +487,108 @@ void UPVManualEditTool::OnGizmoTransformChanged(UTransformProxy* InTransformProx
 		const FVector3f OriginalPosition = Attributes.PointPosition[PrimarySelectedPointIndex] + Offsets[PrimaryPointBudNumber];
 		const FVector3f NewPosition = FVector3f(InTransform.GetLocation());
 		const FVector3f Offset = NewPosition - OriginalPosition;
-		if (!Offset.IsZero() && ManualEditSettings->ManualEditSettings.TransformEditMode == ETransformEditMode::Translate)
+		if (!Offset.IsZero())
 		{
 			for (const FSkeletonPointsSelection::FSelectedPoint& SelectedPoint : Selection->GetSelectedPoints())
 			{
-				const int32 SelectedPointBudNumber = GetEditableBudNumber(SelectedPoint);
-				if (Offsets.IsValidIndex(SelectedPointBudNumber))
+				// Skip the root point of a branch (index 0) as it's shared with the parent branch's point
+				// and will be transformed via the parent branch
+				const bool bIsTrunk = Attributes.BranchParents[SelectedPoint.BranchIndex] == 0;
+				if (!bIsTrunk && SelectedPoint.BranchPointIndex == 0)
 				{
-					Offsets[SelectedPointBudNumber] += Offset * SelectedPoint.Weight;
+					continue;
 				}
+
+				const TArray<int32>& BranchPoints = Attributes.BranchPoints[SelectedPoint.BranchIndex];
+				const int32 SelectedPointIndex = BranchPoints[SelectedPoint.BranchPointIndex];
+				const int32 SelectedPointBudNumber = Attributes.PointBudNumber[SelectedPointIndex];
+				Offsets[SelectedPointBudNumber] += Offset * SelectedPoint.Weight;
 			}
 		}
 
-		// Restricted to a rotate drag because it writes offsets absolutely from the drag-start snapshot, which would
-		// undo the translation above. Runs even at identity, so rotating back to where the drag began restores exactly.
-		if (ManualEditSettings->ManualEditSettings.TransformEditMode == ETransformEditMode::Rotate)
+		const FQuat4f CurrentRotation = FQuat4f(InTransform.GetRotation());
+		const FQuat4f DeltaRotation = CurrentRotation * PreviousRotation.Inverse();
+		if (!DeltaRotation.IsIdentity())
 		{
-			ApplySoftRotation(FQuat4f(InTransform.GetRotation()) * RotationAtDragStart.Inverse(), Offsets);
-		}
-
-		if (GizmoScaleAtDragStart.GetMin() <= 0.0)
-		{
-			return;
-		}
-
-		if (ManualEditSettings->ManualEditSettings.TransformEditMode == ETransformEditMode::Scale)
-		{
-			// Points carry a single scale, so take the axis the drag actually moved: an axis handle changes one component,
-			// a plane handle two by the same factor and the uniform handle all three, leaving the untouched axes at a ratio
-			// of exactly 1. Floored because the handles keep going as the cursor passes the pivot, through zero and negative.
-			const FVector CurrentScale = InTransform.GetScale3D();
-			float DragScaleRatio = 1.0f;
-			for (int32 Axis = 0; Axis < 3; ++Axis)
+			for (int32 BranchPointIndex = PrimarySelectedBranchPointIndex + 1; BranchPointIndex < PrimaryBranchPoints.Num(); BranchPointIndex++)
 			{
-				const float AxisRatio =
-					FMath::Max(static_cast<float>(CurrentScale[Axis]), PV::EditorCommon::MinRelativeScale)
-					/ static_cast<float>(GizmoScaleAtDragStart[Axis]);
-
-				if (FMath::Abs(AxisRatio - 1.0f) > FMath::Abs(DragScaleRatio - 1.0f))
-				{
-					DragScaleRatio = AxisRatio;
-				}
+				const int32 PointIndex = PrimaryBranchPoints[BranchPointIndex];
+				const int32 PointBudNumber = Attributes.PointBudNumber[PointIndex];
+				const FVector3f PointPosition = Attributes.PointPosition[PointIndex] + Offsets[PointBudNumber];
+				const FVector3f UpdatedPosition = OriginalPosition + DeltaRotation.RotateVector(PointPosition - OriginalPosition);
+				const FVector3f PointOffset = UpdatedPosition - PointPosition;
+				Offsets[PointBudNumber] += PointOffset;
 			}
 
-			TArray<float>& RelativeScales = ManualEditSettings->ManualEditSettings.RelativeScales;
-			for (const FSkeletonPointsSelection::FSelectedPoint& SelectedPoint : Selection->GetSelectedPoints())
+			const float PointLFR = Attributes.PointLengthFromRoot[PrimarySelectedPointIndex];
+
+			for (int32 BranchChildNumber : PV::Tools::GetBranchImmediateChildren(Attributes, PrimarySelectedBranch))
 			{
-				const int32 BudNumber = GetEditableBudNumber(SelectedPoint);
-				const float* ScaleAtDragStart = RelativeScalesAtDragStart.Find(BudNumber);
-				if (ScaleAtDragStart && RelativeScales.IsValidIndex(BudNumber))
+				if (const int32 BranchIndex = Attributes.BranchNumber.Find(BranchChildNumber); BranchIndex != INDEX_NONE)
 				{
-					// Weighting the exponent rather than the ratio keeps the multiplier positive at every falloff weight
-					RelativeScales[BudNumber] = FMath::Clamp(
-						*ScaleAtDragStart * FMath::Pow(DragScaleRatio, SelectedPoint.Weight),
-						PV::EditorCommon::MinRelativeScale,
-						PV::EditorCommon::MaxRelativeScale
-					);
+					const TArray<int32>& ChildBranchPoints = Attributes.BranchPoints[BranchIndex];
+					if (Attributes.PointLengthFromRoot[ChildBranchPoints[0]] > PointLFR)
+					{
+						// Start from index 1 to skip the root point (index 0) of the child branch,
+						// as it's shared with the parent branch's point
+						for (int32 ChildBranchPointIndexInArray = 1; ChildBranchPointIndexInArray < ChildBranchPoints.Num();
+						     ChildBranchPointIndexInArray++)
+						{
+							const int32 ChildBranchPointIndex = ChildBranchPoints[ChildBranchPointIndexInArray];
+							const int32 ChildPointBudNumber = Attributes.PointBudNumber[ChildBranchPointIndex];
+							const FVector3f PointPosition = Attributes.PointPosition[ChildBranchPointIndex] + Offsets[ChildPointBudNumber];
+							const FVector3f UpdatedPosition = OriginalPosition + DeltaRotation.RotateVector(PointPosition - OriginalPosition);
+							const FVector3f PointOffset = UpdatedPosition - PointPosition;
+							Offsets[ChildPointBudNumber] += PointOffset;
+						}
+
+						for (int32 SubBranchChildNumber : Attributes.BranchChildren[BranchIndex])
+						{
+							if (const int32 SubBranchIndex = Attributes.BranchNumber.Find(SubBranchChildNumber); SubBranchIndex != INDEX_NONE)
+							{
+								const TArray<int32>& SubBranchPoints = Attributes.BranchPoints[SubBranchIndex];
+								// Start from index 1 to skip the root point (index 0) of the sub-branch,
+								// as it's shared with the parent branch's point
+								for (int32 SubBranchPointIndexInArray = 1; SubBranchPointIndexInArray < SubBranchPoints.Num();
+								     SubBranchPointIndexInArray++)
+								{
+									const int32 ChildSubBranchPointIndex = SubBranchPoints[SubBranchPointIndexInArray];
+									const int32 SubPointBudNumber = Attributes.PointBudNumber[ChildSubBranchPointIndex];
+									const FVector3f PointPosition = Attributes.PointPosition[ChildSubBranchPointIndex] + Offsets[SubPointBudNumber];
+									const FVector3f UpdatedPosition = OriginalPosition + DeltaRotation.RotateVector(PointPosition - OriginalPosition);
+									const FVector3f PointOffset = UpdatedPosition - PointPosition;
+									Offsets[SubPointBudNumber] += PointOffset;
+								}
+							}
+						}
+					}
 				}
 			}
 		}
+
+		PreviousRotation = CurrentRotation;
 	}
 }
 
 void UPVManualEditTool::OnGizmoTransformEnd(UTransformProxy* InTransformProxy)
 {
-	// Runs before the initialization check: the scale handles derive their delta by multiplying the proxy's existing
-	// scale, so a zero or negative left on the proxy here would make them permanently dead
-	bIsTransforming = false;
-	RelativeScalesAtDragStart.Reset();
-	SoftRotationPoints.Reset();
-	OffsetsAtDragStart.Reset();
-	RotationAtDragStart = FQuat4f::Identity;
-	PivotAtDragStart = FVector3f::ZeroVector;
-	GizmoScaleAtDragStart = FVector::OneVector;
-	if (CombinedGizmo)
-	{
-		CombinedGizmo->SetNewChildScale(FVector::OneVector);
-	}
-
-	// Closed before the initialization check too: if the graph re-cooked mid-drag the transaction would otherwise stay
-	// open and swallow every later editor edit into this one undo step
-	if (GEditor->IsTransactionActive())
-	{
-		GEditor->EndTransaction();
-	}
-
 	if (!IsToolInitialized())
 	{
 		return;
 	}
 
+	bIsTransforming = false;
+	GEditor->EndTransaction();
 	GetNodeSettings()->PostEditChange();
 	PreviewComponent->RebuildSkeleton();
 }
 
-void UPVManualEditTool::BuildSoftRotationPoints()
-{
-	SoftRotationPoints.Reset();
-
-	if (!Selection->HasSelection())
-	{
-		return;
-	}
-
-	// The band is keyed by bud number so it survives the branch root points that two branches share
-	TMap<int32, float> BandStrengthByBudNumber;
-	for (const FSkeletonPointsSelection::FSelectedPoint& SelectedPoint : Selection->GetSelectedPoints())
-	{
-		const TArray<int32>& BranchPoints = Attributes.BranchPoints[SelectedPoint.BranchIndex];
-		if (BranchPoints.IsValidIndex(SelectedPoint.BranchPointIndex))
-		{
-			float& Strength = BandStrengthByBudNumber.FindOrAdd(Attributes.PointBudNumber[BranchPoints[SelectedPoint.BranchPointIndex]], 0.0f);
-			Strength = FMath::Max(Strength, SelectedPoint.RotationStrength);
-		}
-	}
-
-	struct FWalkEntry
-	{
-		int32 BranchIndex = INDEX_NONE;
-		int32 BranchPointIndex = INDEX_NONE;
-		float InheritedStrength = 0.0f;
-	};
-
-	TArray<FWalkEntry> Stack;
-	Stack.Push({Selection->GetSelectedBranchIndex(), Selection->GetSelectedBranchPointIndex(), 0.0f});
-
-	float FurthestStrength = 0.0f;
-	while (!Stack.IsEmpty())
-	{
-		const FWalkEntry Entry = Stack.Pop();
-
-		const TArray<int32>& BranchPoints = Attributes.BranchPoints[Entry.BranchIndex];
-		if (!BranchPoints.IsValidIndex(Entry.BranchPointIndex))
-		{
-			continue;
-		}
-		const int32 PointIndex = BranchPoints[Entry.BranchPointIndex];
-
-		// Clamped against the inherited value so strength never falls off going outwards. Euclidean selection is not
-		// monotone along a branch, and a dip would kink the branch where its own parent had already rotated further.
-		const float* BandStrength = BandStrengthByBudNumber.Find(Attributes.PointBudNumber[PointIndex]);
-		const float Strength = FMath::Max(BandStrength ? *BandStrength : 0.0f, Entry.InheritedStrength);
-
-		const int32 BudNumber = GetEditableBudNumber({Entry.BranchIndex, Entry.BranchPointIndex});
-		if (OffsetsAtDragStart.IsValidIndex(BudNumber))
-		{
-			SoftRotationPoints.Add({BudNumber, Attributes.PointPosition[PointIndex] + OffsetsAtDragStart[BudNumber], Strength});
-			FurthestStrength = FMath::Max(FurthestStrength, Strength);
-		}
-
-		if (BranchPoints.IsValidIndex(Entry.BranchPointIndex + 1))
-		{
-			Stack.Push({Entry.BranchIndex, Entry.BranchPointIndex + 1, Strength});
-		}
-
-		// Entered at their shared root point rather than past it, so branches co-rooted with this one are found too
-		for (const int32 ChildBranchIndex : PV::PlantTraversalHelper::GetBranchPointChildBranchIndices(
-			Attributes.BranchChildren, Attributes.BranchParents, BranchNumberToIndex, Attributes.BranchPoints,
-			Entry.BranchIndex, Entry.BranchPointIndex))
-		{
-			Stack.Push({ChildBranchIndex, 0, Strength});
-		}
-	}
-
-	// Normalized over what actually rotates rather than over the selection: a Euclidean band reaches its full strength
-	// on points outside the subtree, which would leave the subtree permanently lagging the gizmo. No strength at all
-	// means the band never covered the subtree, and the whole thing rotates rigidly.
-	if (FurthestStrength <= 0.0f)
-	{
-		for (FSoftRotationPoint& RotationPoint : SoftRotationPoints)
-		{
-			RotationPoint.Strength = 1.0f;
-		}
-	}
-	else if (!FMath::IsNearlyEqual(FurthestStrength, 1.0f))
-	{
-		for (FSoftRotationPoint& RotationPoint : SoftRotationPoints)
-		{
-			RotationPoint.Strength /= FurthestStrength;
-		}
-	}
-}
-
-void UPVManualEditTool::ApplySoftRotation(const FQuat4f& TotalRotation, TArray<FVector3f>& Offsets) const
-{
-	for (const FSoftRotationPoint& RotationPoint : SoftRotationPoints)
-	{
-		if (!Offsets.IsValidIndex(RotationPoint.BudNumber))
-		{
-			continue;
-		}
-
-		const FQuat4f PointRotation = FQuat4f::Slerp(FQuat4f::Identity, TotalRotation, RotationPoint.Strength);
-		const FVector3f RotatedPosition = PivotAtDragStart + PointRotation.RotateVector(RotationPoint.StartPosition - PivotAtDragStart);
-		Offsets[RotationPoint.BudNumber] = OffsetsAtDragStart[RotationPoint.BudNumber] + (RotatedPosition - RotationPoint.StartPosition);
-	}
-}
-
-void UPVManualEditTool::OnKeyPressed(const FKey& KeyID)
-{
-	if (KeyID == EKeys::W)
-	{
-		SetTransformEditMode(ETransformEditMode::Translate);
-	}
-	else if (KeyID == EKeys::E)
-	{
-		SetTransformEditMode(ETransformEditMode::Rotate);
-	}
-	else if (KeyID == EKeys::R)
-	{
-		SetTransformEditMode(ETransformEditMode::Scale);
-	}
-}
-
-bool UPVManualEditTool::HasPendingTransform() const
-{
-	return bIsTransforming || GEditor->IsTransactionActive();
-}
-
-FInputRayHit UPVManualEditTool::ShouldRespondToMouseWheel(const FInputDeviceRay& CurrentPos)
-{
-	if (
-		!IsToolInitialized() ||
-		HasPendingTransform() ||
-		GetNodeSettings<UPVManualEditSettings>()->ManualEditSettings.ManualEditMode != EManualEditMode::TRS
-	)
-	{
-		return FInputRayHit();
-	}
-
-	return FInputRayHit(0.0f);
-}
-
-void UPVManualEditTool::OnMouseWheelScrollUp(const FInputDeviceRay& CurrentPos)
-{
-	StepSelectionSize(true);
-}
-
-void UPVManualEditTool::OnMouseWheelScrollDown(const FInputDeviceRay& CurrentPos)
-{
-	StepSelectionSize(false);
-}
-
-void UPVManualEditTool::StepSelectionSize(const bool bGrow)
-{
-	if (HasPendingTransform() || !IsToolInitialized())
-	{
-		return;
-	}
-
-	FPVManualEditParams& ManualEditParams = GetNodeSettings<UPVManualEditSettings>()->ManualEditSettings;
-	FPVSkeletonSelectionParams& SelectionParams = ManualEditParams.SkeletonSelectionParams;
-
-	if (SelectionParams.SkeletonSelectionMode == ESkeletonSelectionMode::SelectByNeighbours)
-	{
-		SelectionParams.NumPointsSelection = FMath::Max(SelectionParams.NumPointsSelection + (bGrow ? 1 : -1), 0);
-	}
-	else
-	{
-		// Proportional so a notch stays useful whether the plant is authored in tens or hundreds of units, floored so
-		// it can still climb back out of zero
-		const float Step = FMath::Max(SelectionParams.SelectionDistance * 0.1f, 1.0f);
-		SelectionParams.SelectionDistance = FMath::Max(SelectionParams.SelectionDistance + (bGrow ? Step : -Step), 0.0f);
-	}
-
-	if (Selection->HasSelection())
-	{
-		Selection->ExtendSelection(GetEffectiveSelectionParams(), ManualEditParams.RelativeOffsets);
-	}
-}
-
-void UPVManualEditTool::SetTransformEditMode(const ETransformEditMode InTransformEditMode)
-{
-	if (HasPendingTransform() || !IsToolInitialized())
-	{
-		return;
-	}
-
-	FPVManualEditParams& ManualEditParams = GetNodeSettings<UPVManualEditSettings>()->ManualEditSettings;
-	if (ManualEditParams.ManualEditMode != EManualEditMode::TRS || ManualEditParams.TransformEditMode == InTransformEditMode)
-	{
-		return;
-	}
-
-	ManualEditParams.TransformEditMode = InTransformEditMode;
-	ApplyTransformEditMode();
-
-	if (Selection->HasSelection())
-	{
-		Selection->ExtendSelection(GetEffectiveSelectionParams(), ManualEditParams.RelativeOffsets);
-	}
-}
-
-void UPVManualEditTool::ApplyTransformEditMode()
-{
-	if (!CombinedGizmo)
-	{
-		return;
-	}
-
-	const EToolContextTransformGizmoMode PreviousGizmoMode = CombinedGizmo->ActiveGizmoMode;
-
-	switch (GetNodeSettings<UPVManualEditSettings>()->ManualEditSettings.TransformEditMode)
-	{
-	case ETransformEditMode::Translate:
-		CombinedGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Translation;
-		break;
-
-	case ETransformEditMode::Rotate:
-		CombinedGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Rotation;
-		break;
-
-	case ETransformEditMode::Scale:
-		CombinedGizmo->ActiveGizmoMode = EToolContextTransformGizmoMode::Scale;
-		break;
-	}
-
-	// Only when the mode really moved, otherwise every unrelated property edit costs a forced hit proxy re-render
-	if (CombinedGizmo->ActiveGizmoMode != PreviousGizmoMode)
-	{
-		PendingHitProxyInvalidations = 2;
-	}
-}
-
-FPVSkeletonSelectionParams UPVManualEditTool::GetEffectiveSelectionParams() const
-{
-	const FPVManualEditParams& ManualEditParams = GetNodeSettings<UPVManualEditSettings>()->ManualEditSettings;
-
-	FPVSkeletonSelectionParams SelectionParams = ManualEditParams.SkeletonSelectionParams;
-	if (ManualEditParams.TransformEditMode == ETransformEditMode::Rotate)
-	{
-		SelectionParams.SkeletonSelectionGrowMode = ESkeletonSelectionGrowMode::Descendants;
-	}
-
-	return SelectionParams;
-}
-
-int32 UPVManualEditTool::GetEditableBudNumber(const FSkeletonPointsSelection::FSelectedPoint& SelectedPoint) const
-{
-	// The root point of a non-trunk branch is shared with the parent branch's point and is edited via the parent
-	const bool bIsTrunk = Attributes.BranchParents[SelectedPoint.BranchIndex] == 0;
-	if (!bIsTrunk && SelectedPoint.BranchPointIndex == 0)
-	{
-		return INDEX_NONE;
-	}
-
-	const TArray<int32>& BranchPoints = Attributes.BranchPoints[SelectedPoint.BranchIndex];
-	return Attributes.PointBudNumber[BranchPoints[SelectedPoint.BranchPointIndex]];
-}
-
-void UPVManualEditTool::RenderSelectionHighlights(FPrimitiveDrawInterface* PDI, const UPVManualEditSettings* ManualEditSettings)
+void UPVManualEditTool::RenderSelectionHighlights(
+	FPrimitiveDrawInterface* PDI,
+	const UPVManualEditSettings* ManualEditSettings,
+	const int32 SelectedBranchIndex,
+	const int32 SelectedBranchPointIndex
+)
 {
 	if (!IsToolInitialized())
 	{
@@ -930,7 +633,16 @@ void UPVManualEditTool::RenderSelectionHighlights(FPrimitiveDrawInterface* PDI, 
 
 			CurScale = FMath::Max(CurScale, PV::EditorCommon::PointMinScale);
 
-			const bool bPointSelected = SelectedSet.Contains({BranchIndex, BranchPointIndex});
+			bool bPointSelected;
+			if (bHoveringRotationGizmo)
+			{
+				bPointSelected = SelectedBranchIndex == BranchIndex && SelectedBranchPointIndex < BranchPointIndex;
+			}
+			else
+			{
+				bPointSelected = SelectedSet.Contains({BranchIndex, BranchPointIndex});
+			}
+
 			if (bPointSelected)
 			{
 				PV::Tools::DrawPointHighlight(PDI, CurPos, CurScale, PV::EditorCommon::SelectedHighlightColor);
@@ -1021,16 +733,25 @@ void UPVManualEditTool::RenderInfluenceRadius(FPrimitiveDrawInterface* PDI, cons
 void UPVManualEditTool::ApplySelectionAtClick(const int32 HitBranchIndex, const int32 HitBranchPointIndex)
 {
 	const TObjectPtr<UPVManualEditSettings> ManualEditSettings = GetNodeSettings<UPVManualEditSettings>();
+	const FPVSkeletonSelectionParams& SelectionParams = ManualEditSettings->ManualEditSettings.SkeletonSelectionParams;
 
 	Selection->SelectPoint(HitBranchIndex, HitBranchPointIndex);
 
-	TArray<FVector3f>& Offsets = ManualEditSettings->ManualEditSettings.RelativeOffsets;
+	Selection->ExtendSelection(
+		SelectionParams.SkeletonSelectionMode,
+		SelectionParams.SkeletonSelectionMode == ESkeletonSelectionMode::SelectByNeighbours
+		? static_cast<float>(SelectionParams.NumPointsSelection)
+		: SelectionParams.SelectionDistance,
+		ManualEditSettings->ManualEditSettings.RelativeOffsets,
+		SelectionParams.SelectionFalloff
+	);
 
-	Selection->ExtendSelection(GetEffectiveSelectionParams(), Offsets);
+	TArray<FVector3f>& Offsets = ManualEditSettings->ManualEditSettings.RelativeOffsets;
 
 	const int32 SelectedPointIndex = Attributes.BranchPoints[HitBranchIndex][HitBranchPointIndex];
 	const int32 SelectedPointBudNumber = Attributes.PointBudNumber[SelectedPointIndex];
 	const FVector Position = FVector(Attributes.PointPosition[SelectedPointIndex] + Offsets[SelectedPointBudNumber]);
+	PreviousRotation = FQuat4f::Identity;
 	CombinedGizmo->SetVisibility(true);
 	CombinedGizmo->ReinitializeGizmoTransform(FTransform(Position));
 }
@@ -1039,9 +760,10 @@ void UPVManualEditTool::ApplyBranchRemovalAtClick(int32 HitBranchIndex, int32 Hi
 {
 	const TObjectPtr<UPVManualEditSettings> ManualEditSettings = GetNodeSettings<UPVManualEditSettings>();
 
+	PreviousRotation = FQuat4f::Identity;
 	Selection->ClearSelection();
 	CombinedGizmo->SetVisibility(false);
-
+	
 	FScopedTransaction RemovalTransaction(NSLOCTEXT("PVManualEditTool", "RemovalTransaction", "Branch Removal"));
 	NodeSettings->Modify();
 
@@ -1125,14 +847,5 @@ bool UPVManualEditTool::GetPointWorldPositionAndScale(
 	}
 	const TObjectPtr<UPVManualEditSettings> ManualEditSettings = GetNodeSettings<UPVManualEditSettings>();
 	const TArray<FVector3f>& Offsets = ManualEditSettings->ManualEditSettings.RelativeOffsets;
-	const TArray<float>& RelativeScales = ManualEditSettings->ManualEditSettings.RelativeScales;
-	return PV::Tools::GetPointWorldPositionAndScale(
-		Attributes,
-		Offsets,
-		RelativeScales,
-		BranchIndex,
-		BranchPointIndex,
-		OutPosition,
-		OutScale
-	);
+	return PV::Tools::GetPointWorldPositionAndScale(Attributes, Offsets, BranchIndex, BranchPointIndex, OutPosition, OutScale);
 }

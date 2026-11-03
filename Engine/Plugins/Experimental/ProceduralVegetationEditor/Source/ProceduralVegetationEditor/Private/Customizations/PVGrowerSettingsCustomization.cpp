@@ -5,10 +5,8 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-#include "EditConditionEvaluator.h"
 #include "IDetailGroup.h"
 #include "IDetailPropertyRow.h"
-#include "ProceduralVegetationEditorModule.h"
 #include "PropertyHandle.h"
 #include "UObject/Class.h"
 
@@ -56,39 +54,6 @@ namespace
 			return SectionId.RightChop(PipeIndex + 1).TrimStart();
 		}
 		return SectionId;
-	}
-
-	TAttribute<bool> MakeParentEditConditionAttr(const TSharedPtr<IPropertyHandle>& StructHandle)
-	{
-		static const FName NAME_EditCondition("EditCondition");
-		const FProperty* StructProp = StructHandle.IsValid() ? StructHandle->GetProperty() : nullptr;
-		if (!StructProp || !StructProp->HasMetaData(NAME_EditCondition))
-		{
-			return TAttribute<bool>();
-		}
-
-		const UScriptStruct* OwnerStruct = Cast<UScriptStruct>(StructProp->GetOwnerStruct());
-		const TSharedPtr<IPropertyHandle> ParentHandle = StructHandle->GetParentHandle();
-		if (!OwnerStruct || !ParentHandle.IsValid())
-		{
-			UE_LOGF(LogProceduralVegetationEditor, Warning, "PVGrower: EditCondition on %ls is not struct-owned; children will not grey.",
-				*StructProp->GetName());
-			return TAttribute<bool>();
-		}
-
-		return MakeAttributeLambda([StructProp, OwnerStruct, ParentHandle]
-		{
-			TArray<const void*> RawData;
-			ParentHandle->AccessRawData(RawData);
-			for (const void* Memory : RawData)
-			{
-				if (Memory && !EditConditionEvaluator::IsPropertyEditable(StructProp, OwnerStruct, Memory))
-				{
-					return false; // In case of Multi-select: disable if the condition fails on any object.
-				}
-			}
-			return true;
-		});
 	}
 }
 
@@ -507,7 +472,6 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 		}
 		if (bGroupByInnerCategory)
 		{
-			const TAttribute<bool> ParentCondAttr = MakeParentEditConditionAttr(ChildHandle);
 			// For pipe-categories the suffix is the part after "|" (e.g. "Trunk").
 			// For plain categories (e.g. "Growth") the suffix is empty so group
 			// headers show just the inner category name.
@@ -596,18 +560,14 @@ void FPVGrowerSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 							if (InnerHandle.IsValid())
 							{
 								Group.AddPropertyRow(InnerHandle.ToSharedRef())
-									.Visibility(GroupVisAttr)
-									.IsEnabled(ParentCondAttr);
+									.Visibility(GroupVisAttr);
 							}
 						}
 					}
 					else
 					{
 						Group.AddPropertyRow(PropHandle.ToSharedRef())
-							.Visibility(GroupVisAttr)
-							// The owning struct has no row of its own, so the engine can't pass its edit
-							// condition down to these children. Re-apply it here.
-							.IsEnabled(ParentCondAttr);					
+							.Visibility(GroupVisAttr);
 					}
 				}
 			}

@@ -25,11 +25,8 @@
 #include "Customizations/PVOutputSettingsCustomizations.h"
 
 #include "DataTypes/PVData.h"
-#include "DataTypes/PVFoliageInfo.h"
 #include "DataTypes/PVGrowthData.h"
 #include "DataTypes/PVMeshData.h"
-#include "DataTypes/PVImportedMeshData.h"
-#include "DataTypes/PVImportedMeshLODData.h"
 #include "Params/PVExportParams.h"
 #include "Params/PVImportStaticMeshParams.h"
 #include "Nodes/PVTrunkTextureSetupSettings.h"
@@ -44,7 +41,6 @@
 #include "MessageLogModule.h"
 
 #include "Customizations/PVColliderParamsCustomization.h"
-#include "Customizations/PVFoliageInfoCustomization.h"
 #include "Customizations/PVGrowerSettingsCustomization.h"
 #include "Customizations/PVImportStaticMeshParamsCustomization.h"
 #include "Customizations/PVLoopDebugStepperCustomization.h"
@@ -55,8 +51,6 @@
 #include "Nodes/PVGrowerSettings.h"
 #include "Nodes/GrowerSettings/PVGrowerBaseSettings.h"
 #include "Nodes/PVObjectInteractionSettings.h"
-
-#include "PresetBrowser/PVGrowthPresetBrowserRegistration.h"
 
 #include "Templates/SharedPointer.h"
 
@@ -86,7 +80,6 @@ void FProceduralVegetationEditorModule::StartupModule()
 	PropertyEditor.RegisterCustomPropertyTypeLayout(FPVFloatRamp::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVFloatRampCustomization::MakeInstance));
 	PropertyEditor.RegisterCustomPropertyTypeLayout(FLoopDebugStepper::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVLoopDebugStepperCustomization::MakeInstance));
 	PropertyEditor.RegisterCustomPropertyTypeLayout(FPVImportStaticMeshParams::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVImportStaticMeshParamsCustomization::MakeInstance));
-	PropertyEditor.RegisterCustomPropertyTypeLayout(FPVFoliageInfo::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVFoliageInfoCustomization::MakeInstance));
 
 	PropertyEditor.RegisterCustomClassLayout(UPVTrunkTextureSetupSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FPVTrunkTextureSetupSettingsCustomization::MakeInstance));
 	PropertyEditor.RegisterCustomClassLayout(UPVGrowerSettings::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FPVGrowerSettingsCustomization::MakeInstance));
@@ -94,14 +87,10 @@ void FProceduralVegetationEditorModule::StartupModule()
 	
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing(PVEditor::MessageLogName, LOCTEXT("PVEditorLogLabel", "Procedural Vegetation Editor"));
-
-	PV::PresetBrowser::Register();
 }
 
 void FProceduralVegetationEditorModule::ShutdownModule()
 {
-	PV::PresetBrowser::Unregister();
-
 	UnregisterLevelEditorMenuExtension();
 	UnregisterPinColorAndIcons();
 	FPVEditorCommands::Unregister();
@@ -115,7 +104,6 @@ void FProceduralVegetationEditorModule::ShutdownModule()
 			PropertyEditor->UnregisterCustomPropertyTypeLayout(FPVFloatRamp::StaticStruct()->GetFName());
 			PropertyEditor->UnregisterCustomPropertyTypeLayout(FLoopDebugStepper::StaticStruct()->GetFName());
 			PropertyEditor->UnregisterCustomPropertyTypeLayout(FPVImportStaticMeshParams::StaticStruct()->GetFName());
-			PropertyEditor->UnregisterCustomPropertyTypeLayout(FPVFoliageInfo::StaticStruct()->GetFName());
 			PropertyEditor->UnregisterCustomClassLayout(UPVTrunkTextureSetupSettings::StaticClass()->GetFName());
 			PropertyEditor->UnregisterCustomClassLayout(UPVGrowerSettings::StaticClass()->GetFName());
 			PropertyEditor->UnregisterCustomClassLayout(UPVGrowerBaseSettings::StaticClass()->GetFName());
@@ -233,9 +221,6 @@ void FProceduralVegetationEditorModule::RegisterPinColorAndIcons()
 
 	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoGrowth::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->GrowthDataPinColor; });
 	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoMesh::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->MeshDataPinColor; });
-	// Imported-mesh pins carry retained geometry; color them like Mesh data so the graph reads consistently.
-	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoImportedMesh::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->MeshDataPinColor; });
-	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoImportedMeshLOD::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->MeshDataPinColor; });
 }
 
 void FProceduralVegetationEditorModule::UnregisterPinColorAndIcons()
@@ -244,8 +229,6 @@ void FProceduralVegetationEditorModule::UnregisterPinColorAndIcons()
 
 	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoGrowth::AsId());
 	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoMesh::AsId());
-	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoImportedMesh::AsId());
-	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoImportedMeshLOD::AsId());
 }
 
 TSharedRef<FExtender> FProceduralVegetationEditorModule::OnExtendLevelEditorActorSelectionMenu(const TSharedRef<FUICommandList> InCommandList, TArray<AActor*> InSelectedActors)

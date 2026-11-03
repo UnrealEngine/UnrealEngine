@@ -72,14 +72,14 @@ UPVSkeletonVisualizerComponent::UPVSkeletonVisualizerComponent()
 	}
 }
 
-const TSharedPtr<const FManagedArrayCollection>& UPVSkeletonVisualizerComponent::GetCollection() const
+const FManagedArrayCollection* UPVSkeletonVisualizerComponent::GetCollection() const
 {
 	return SkeletonCollection;
 }
 
-void UPVSkeletonVisualizerComponent::SetCollection(const TSharedPtr<const FManagedArrayCollection>& InSkeletonCollection)
+void UPVSkeletonVisualizerComponent::SetCollection(const FManagedArrayCollection* const InSkeletonCollection)
 {
-	if (!InSkeletonCollection.IsValid())
+	if (InSkeletonCollection == nullptr)
 	{
 		return;
 	}
@@ -90,11 +90,11 @@ void UPVSkeletonVisualizerComponent::SetCollection(const TSharedPtr<const FManag
 
 void UPVSkeletonVisualizerComponent::RebuildSkeleton()
 {
-	if (!SkeletonCollection.IsValid())
+	if (!SkeletonCollection)
 	{
 		return;
 	}
-
+	
 	const PV::Facades::FBranchFacade BranchFacade(*SkeletonCollection);
 	const PV::Facades::FPointFacade PointFacade(*SkeletonCollection);
 	if (!BranchFacade.IsValid() || !PointFacade.IsValid())
@@ -148,21 +148,16 @@ void UPVSkeletonVisualizerComponent::RebuildSkeleton()
 				const int32 IndexA = BranchPoints[BranchPointIndex];
 				const int32 PointBudNumber = PointFacade.GetBudNumber(IndexA);
 				FVector PositionA = FVector(PointsPositions[IndexA]);
-				const float SourcePointScaleA = PointScales[IndexA];
-				float EditedPointScaleA = SourcePointScaleA;
 				if (OnDrawPoint.IsBound() && PointBudNumber != INDEX_NONE)
 				{
-					if (!OnDrawPoint.Execute(PointBudNumber, PositionA, EditedPointScaleA))
+					if (!OnDrawPoint.Execute(PointBudNumber, PositionA))
 					{
 						break;
 					}
 				}
 
 				BBox += PositionA;
-				// An edited point shows its true radius; the rest keep the floor so thin tips stay visible and clickable
-				const FVector PointScaleA = FVector(EditedPointScaleA != SourcePointScaleA
-					? EditedPointScaleA
-					: FMath::Max(EditedPointScaleA, PV::EditorCommon::PointMinScale));
+				const FVector PointScaleA = FVector(FMath::Max(PointScales[IndexA], PV::EditorCommon::PointMinScale));
 				const FLinearColor ColorA = bHasVisualizationMode ? PointColors[IndexA] : DefaultColor;
 				FTransform TransformA(FQuat::Identity, PositionA, PointScaleA);
 

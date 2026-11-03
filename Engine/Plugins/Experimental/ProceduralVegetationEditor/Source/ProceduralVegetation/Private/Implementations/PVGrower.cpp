@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Implementations/PVGrower.h"
+#include "PVGrower.h"
 
 #include <random>
 #include "ProceduralVegetationModule.h"
@@ -13,7 +13,6 @@
 #include "Facades/PVPointFacade.h"
 #include "Helpers/PVAttributesHelper.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "Implementations/PVGrowerData.h"
 #include "Implementations/PVSeedGenerator.h"
 #include "Implementations/PVLightDetection.h"
 #include "UObject/Package.h"
@@ -94,12 +93,6 @@ void FPVGrowerParams::GetBifurcation(FPVGrowerBifurcationParams& OutBifurcation,
 	}
 
 	OutBifurcation = Bifurcation;
-}
-
-void FPVGrower::Grow(const FPVGrowerParams& InGrowerParams, FManagedArrayCollection& InCollection, bool bUseSplitPoints)
-{
-	const FPVSeedPoint SeedPoint;
-	Grow(SeedPoint, InGrowerParams, InCollection, bUseSplitPoints);
 }
 
 void FPVGrower::Grow(const FPVSeedPoint& SeedPoint, const FPVGrowerParams& InGrowerParams, FManagedArrayCollection& InCollection, bool bUseSplitPoints)

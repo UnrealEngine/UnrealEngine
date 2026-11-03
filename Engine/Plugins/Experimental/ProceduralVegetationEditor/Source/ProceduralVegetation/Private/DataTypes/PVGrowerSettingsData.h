@@ -29,7 +29,7 @@ struct FPVDataTypeInfoGrowerPhyllotaxy : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO();
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
 #if WITH_EDITOR
 	// If the type should be hidden to the user.
@@ -56,7 +56,7 @@ struct FPVDataTypeInfoGrowerAgeSenescence : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO();
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
 #if WITH_EDITOR
 	// If the type should be hidden to the user.
@@ -83,7 +83,7 @@ struct FPVDataTypeInfoGrowerLightSenescence : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO();
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
 #if WITH_EDITOR
 	// If the type should be hidden to the user.
@@ -110,7 +110,7 @@ struct FPVDataTypeInfoGrowerDirectional : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO();
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
 #if WITH_EDITOR
 	// If the type should be hidden to the user.
@@ -137,7 +137,7 @@ struct FPVDataTypeInfoGrowerAuxin : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO();
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
 #if WITH_EDITOR
 	// If the type should be hidden to the user.
@@ -164,7 +164,7 @@ struct FPVDataTypeInfoGrowerGravity : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO();
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
 #if WITH_EDITOR
 	// If the type should be hidden to the user.
@@ -191,7 +191,7 @@ struct FPVDataTypeInfoGrowerBifurcation : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO();
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
 #if WITH_EDITOR
 	// If the type should be hidden to the user.
@@ -218,7 +218,7 @@ struct FPVDataTypeInfoGrowerFoliage : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO();
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
 #if WITH_EDITOR
 	// If the type should be hidden to the user.
@@ -245,7 +245,7 @@ struct FPVDataTypeInfoGrowerPhototropism : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO();
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
 #if WITH_EDITOR
 	// If the type should be hidden to the user.
@@ -272,7 +272,7 @@ struct FPVDataTypeInfoGrowerTrunkGrowth : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO();
+	PCG_DECLARE_TYPE_INFO(PROCEDURALVEGETATION_API);
 
 #if WITH_EDITOR
 	// If the type should be hidden to the user.

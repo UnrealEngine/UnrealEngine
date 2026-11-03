@@ -1,34 +1,23 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVMeshBuilderSettings.h"
-
-#include "PCGNode.h"
 #include "ProceduralVegetationModule.h"
 #include "PVCommon.h"
-#include "PVCustomVersion.h"
-
-#include "Data/PCGBasePointData.h"
-
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVGrowthData.h"
-#include "DataTypes/PVImportedMeshData.h"
-#include "DataTypes/PVImportedMeshLODData.h"
-#include "DataTypes/PVLODData.h"
-#include "DataTypes/PVMeshBuilderParams.h"
-#include "DataTypes/PVMeshBuilderSettingsData.h"
 #include "DataTypes/PVMeshData.h"
-#include "DataTypes/PVPlantProfileData.h"
+#include "Data/PCGBasePointData.h"
 #include "DataTypes/PVTrunkTextureSetupData.h"
-
+#include "DataTypes/PVPlantProfileData.h"
+#include "DataTypes/PVMeshBuilderSettingsData.h"
+#include "PCGNode.h"
+#include "Facades/PVBranchFacade.h"
+#include "Facades/PVProfileFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
-
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVAnalyticsHelper.h"
-#include "Helpers/PVUtilities.h"
-
-#include "Implementations/PVBoneBuilder.h"
 #include "Implementations/PVMeshBuilder.h"
-
+#include "Implementations/PVTrunkTextureSetup.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
@@ -131,25 +120,6 @@ void UPVMeshBuilderSettings::PostLoad()
 	{
 		MesherSettings.DisplacementValues.Empty();
 	}
-
-	if (UserDataVersion < FPVCustomVersion::MesherLODArray && LODSettings.LODs.IsEmpty())
-	{
-		LODSettings.SkeletonResolution = MesherSettings.MeshDetails_DEPRECATED.SkeletonResolution_DEPRECATED;
-		LODSettings.LODs.Emplace_GetRef().MeshDetails = MesherSettings.MeshDetails_DEPRECATED;
-	}
-}
-
-void UPVMeshBuilderSettings::ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InInputPins,
-	TArray<TObjectPtr<UPCGPin>>& InOutputPins)
-{
-	Super::ApplyDeprecationBeforeUpdatePins(InOutNode, InInputPins, InOutputPins);
-
-	if (UserDataVersion >= FPVCustomVersion::MesherLODArray)
-	{
-		return;
-	}
-
-	InOutNode->RenameInputPin(PV::Pins::MeshBuilderMeshDetailsInputLabel, PV::Pins::MeshBuilderLODsInputLabel, /*bInBroadcastUpdate=*/false);
 }
 
 bool UPVMeshBuilderSettings::CanEditChange(const FProperty* InProperty) const
@@ -157,11 +127,6 @@ bool UPVMeshBuilderSettings::CanEditChange(const FProperty* InProperty) const
 	if (!InProperty || !Super::CanEditChange(InProperty))
 	{
 		return false;
-	}
-
-	if (InProperty->GetOwnerStruct() == FPVBoneBuilderParams::StaticStruct())
-	{
-		return bCreateBones;
 	}
 
 	const UPCGNode* Node = Cast<UPCGNode>(GetOuter());
@@ -175,15 +140,14 @@ bool UPVMeshBuilderSettings::CanEditChange(const FProperty* InProperty) const
 		return !Node->IsInputPinConnected(PinLabel);
 	};
 
-	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPVMeshBuilderSettings, LODSettings)
-		|| InProperty->GetOwnerStruct() == FPVMeshBuilderLODChainParams::StaticStruct())
-	{
-		return Disconnected(PV::Pins::MeshBuilderLODsInputLabel);
-	}
-
 	if (InProperty->GetOwnerStruct() == FPVMeshBuilderParams::StaticStruct())
 	{
 		const FName PropName = InProperty->GetFName();
+
+		if (PropName == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderParams, MeshDetails))
+		{
+			return Disconnected(PV::Pins::MeshBuilderMeshDetailsInputLabel);
+		}
 
 		if (PropName == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderParams, ProfileDetails))
 		{
@@ -217,12 +181,11 @@ bool UPVMeshBuilderSettings::CanEditChange(const FProperty* InProperty) const
 
 FPCGDataTypeIdentifier UPVMeshBuilderSettings::GetInputPinTypeIdentifier() const
 {
-	return PV::Types::SkeletonFamilyInput();
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
 FPCGDataTypeIdentifier UPVMeshBuilderSettings::GetOutputPinTypeIdentifier() const
 {
-	// Output is always Mesh regardless of which skeleton-family input is wired, so no dynamic-pin mirroring here.
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoMesh::AsId() };
 }
 
@@ -234,17 +197,6 @@ FPCGElementPtr UPVMeshBuilderSettings::CreateElement() const
 TArray<FPCGPinProperties> UPVMeshBuilderSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties = Super::InputPinProperties();
-
-#if WITH_EDITORONLY_DATA
-	// The skeleton input accepts the whole family (Growth / ImportedMesh / ImportedMeshLOD). When an imported-mesh
-	// type is wired we deform its retained geometry; a bare skeleton (Growth) synthesizes tubes as usual.
-	if (Properties.Num() > 0)
-	{
-		Properties[0].Tooltip = LOCTEXT("GrowthInputMeshTooltip",
-			"Plant skeleton to build a mesh from. If an imported mesh (from Mesh Import) is wired, "
-			"that geometry is deformed by the edited skeleton; otherwise tube geometry is synthesized.");
-	}
-#endif
 
 	FPCGPinProperties& ProfilePin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderProfileInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoPlantProfile::AsId()});
 	ProfilePin.SetAllowMultipleConnections(false);
@@ -271,10 +223,10 @@ TArray<FPCGPinProperties> UPVMeshBuilderSettings::InputPinProperties() const
 	PlantProfileSettingsPin.SetAdvancedPin();
 	PlantProfileSettingsPin.bAllowMultipleData = false;
 
-	FPCGPinProperties& LODSettingsPin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderLODsInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoMeshLOD::AsId() });
-	LODSettingsPin.SetAllowMultipleConnections(false);
-	LODSettingsPin.SetAdvancedPin();
-	LODSettingsPin.bAllowMultipleData = false;
+	FPCGPinProperties& MeshSettingsPin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderMeshDetailsInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoMeshBuilderMeshDetail::AsId() });
+	MeshSettingsPin.SetAllowMultipleConnections(false);
+	MeshSettingsPin.SetAdvancedPin();
+	MeshSettingsPin.bAllowMultipleData = false;
 
 	FPCGPinProperties& MaterialSettingsPin = Properties.Emplace_GetRef(PV::Pins::MeshBuilderMaterialDetailsInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoMeshBuilderMaterialDetail::AsId() });
 	MaterialSettingsPin.SetAllowMultipleConnections(false);
@@ -313,7 +265,7 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 
 	if (!Inputs.IsEmpty())
 	{
-		if (const UPVData* InputData = Cast<UPVData>(Inputs[0].Data))
+		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
 		{
 			const FManagedArrayCollection& SkeletonCollection = InputData->GetCollection();
 
@@ -321,19 +273,12 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 			// bDeriveFromTrunkTextureSetup overrides without mutating the settings asset.
 			FPVMeshBuilderParams ResolvedParams = Settings->MesherSettings;
 
-			FPVMeshBuilderLODChainParams ResolvedLODSettings = Settings->LODSettings;
-
-			for (const FPCGTaggedData& TD : InContext->InputData.GetInputsByPin(PV::Pins::MeshBuilderLODsInputLabel))
+			for (const FPCGTaggedData& TD : InContext->InputData.GetInputsByPin(PV::Pins::MeshBuilderMeshDetailsInputLabel))
 			{
-				if (const UPVMeshLODData* Data = Cast<UPVMeshLODData>(TD.Data))
+				if (const UPVMeshBuilderMeshDetailData* Data = Cast<UPVMeshBuilderMeshDetailData>(TD.Data))
 				{
-					ResolvedLODSettings = Data->Params;
+					ResolvedParams.MeshDetails = Data->Params;
 				}
-			}
-
-			if (ResolvedLODSettings.LODs.IsEmpty())
-			{
-				ResolvedLODSettings.LODs.AddDefaulted();
 			}
 
 			for (const FPCGTaggedData& TD : InContext->InputData.GetInputsByPin(PV::Pins::MeshBuilderProfileDetailsInputLabel))
@@ -425,118 +370,14 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 
 			PVE_PARAM_DEBUG_INIT(Settings, OutManagedArrayCollectionData);
 
-			TArray<const FManagedArrayCollection*> ImportedLODMeshes;
-			if (const UPVImportedMeshData* ImportedMeshData = Cast<UPVImportedMeshData>(InputData))
-			{
-				if (ImportedMeshData->HasMesh())
-				{
-					ImportedLODMeshes.Add(ImportedMeshData->GetMesh().Get());
-				}
-			}
-			else if (const UPVImportedMeshLODData* ImportedMeshLODData = Cast<UPVImportedMeshLODData>(InputData))
-			{
-				const TArray<FPVLODMeshEntry>& LODEntries = ImportedMeshLODData->GetLODEntries();
-				ImportedLODMeshes.Reserve(LODEntries.Num());
-				for (const FPVLODMeshEntry& LODEntry : LODEntries)
-				{
-					ImportedLODMeshes.Add(LODEntry.Mesh.Get());
-				}
-			}
-
-			FManagedArrayCollection BaseSkeleton;
-			const bool bHasBaseSkeleton = FPVMeshBuilder::BuildSharedBaseSkeleton(SkeletonCollection, ResolvedParams,
-					ResolvedLODSettings.SkeletonResolution, BaseSkeleton);
-
-			FManagedArrayCollection OriginalSkeleton;
-			TArray<int32> RefinedToOriginalPoint;
-			const bool bHasOriginalSkeleton = bHasBaseSkeleton
-				&& FPVBoneBuilder::RecreateOriginalSkeleton(BaseSkeleton, OriginalSkeleton, &RefinedToOriginalPoint);
-
-			const int32 NumImportedEntries = ImportedLODMeshes.Num();
-			int32 FirstReusedLOD = INDEX_NONE;
-			int32 FirstSynthesizedLOD = INDEX_NONE;
-			bool bAnyLODRequestsImported = false;
-
-			for (int32 LODIndex = 0; LODIndex < ResolvedLODSettings.LODs.Num(); ++LODIndex)
-			{
-				const bool bRequested = ResolvedLODSettings.LODs[LODIndex].bUseImportedMesh;
-				bAnyLODRequestsImported |= bRequested;
-
-				const bool bBacked = bRequested && bHasOriginalSkeleton && ImportedLODMeshes.IsValidIndex(LODIndex)
-						&& ImportedLODMeshes[LODIndex] != nullptr
-						&& FPVMeshBuilder::CanReuseImportedEntry(*ImportedLODMeshes[LODIndex]);
-
-				if (bBacked)
-				{
-					FirstReusedLOD = FirstReusedLOD == INDEX_NONE ? LODIndex : FirstReusedLOD;
-				}
-				else
-				{
-					FirstSynthesizedLOD = FirstSynthesizedLOD == INDEX_NONE ? LODIndex : FirstSynthesizedLOD;
-
-					if (bRequested && NumImportedEntries > 0 && !ImportedLODMeshes.IsValidIndex(LODIndex))
-					{
-						UE_LOGF(LogProceduralVegetation, Log,
-							"LOD %i synthesizes: Use Imported Mesh is set but the imported chain carries only %i entries.",
-							LODIndex, NumImportedEntries);
-					}
-				}
-			}
-
-			if (bAnyLODRequestsImported && NumImportedEntries > 0 && !bHasOriginalSkeleton)
-			{
-				PCGLog::LogWarningOnGraph(LOCTEXT("ImportedMeshNoOriginalSkeleton",
-					"Use Imported Mesh is set, but the original-topology skeleton could not be recreated, so those LODs "
-					"synthesize instead. The recreation error above names the offending points."), InContext);
-			}
-
-			if (NumImportedEntries > ResolvedLODSettings.LODs.Num())
-			{
-				UE_LOGF(LogProceduralVegetation, Log,
-					"%i of %i imported LOD entries ignored: the Mesh Builder emits the %i LODs it authors.",
-					NumImportedEntries - ResolvedLODSettings.LODs.Num(), NumImportedEntries, ResolvedLODSettings.LODs.Num());
-			}
-
-			if (FirstReusedLOD != INDEX_NONE && FirstSynthesizedLOD != INDEX_NONE && FirstReusedLOD > FirstSynthesizedLOD)
-			{
-				UE_LOGF(LogProceduralVegetation, Log,
-					"LOD %i reuses imported geometry while the finer LOD %i synthesizes, so this chain may not decrease in cost.",
-					FirstReusedLOD, FirstSynthesizedLOD);
-			}
-
-			TArray<FPVLODData> LODs;
-			if (bHasBaseSkeleton)
-			{
-				FPVMeshBuilder::GenerateMeshLODs(MoveTemp(BaseSkeleton), PlantProfileCollection, ResolvedParams, ResolvedLODSettings.LODs,
-					ImportedLODMeshes, bHasOriginalSkeleton ? &OriginalSkeleton : nullptr, RefinedToOriginalPoint, LODs);
-			}
+			FGeometryCollection OutGeometryCollection;
+			FPVMeshBuilder::GenerateGeometryCollection(SkeletonCollection, PlantProfileCollection, ResolvedParams, OutGeometryCollection);
 
 			PVE_PARAM_DEBUG_END()
 
-			if (bHasOriginalSkeleton && Settings->bCreateBones)
-			{
-				if (!FPVBoneBuilder::CreateBones(OriginalSkeleton, Settings->BoneParams))
-				{
-					PCGLog::LogWarningOnGraph(LOCTEXT("CreateBonesFailed",
-						"Create Bones is set but no bones could be built from the skeleton, so the LODs are emitted unskinned."), InContext);
-				}
-				else if (!FPVBoneBuilder::SkinLODs(OriginalSkeleton, LODs))
-				{
-					PCGLog::LogWarningOnGraph(LOCTEXT("SkinLODsFailed",
-						"Bones were built but one or more LODs could not be skinned. The errors above name them."), InContext);
-				}
-			}
-
-			if (bHasOriginalSkeleton)
-			{
-				OutManagedArrayCollectionData->Initialize(MoveTemp(OriginalSkeleton));
-			}
-			else
-			{
-				OutManagedArrayCollectionData->Initialize(FManagedArrayCollection(SkeletonCollection));
-			}
-
-			OutManagedArrayCollectionData->InitializeLODs(MoveTemp(LODs));
+			FManagedArrayCollection ManagedArrayCollection;
+			OutGeometryCollection.CopyTo(&ManagedArrayCollection);
+			OutManagedArrayCollectionData->Initialize(MoveTemp(ManagedArrayCollection));
 
 			FPCGTaggedData& CollectionOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
 			CollectionOutput.Data = OutManagedArrayCollectionData;

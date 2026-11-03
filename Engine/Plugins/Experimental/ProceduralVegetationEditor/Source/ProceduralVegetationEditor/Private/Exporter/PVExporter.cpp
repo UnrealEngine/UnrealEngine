@@ -1,22 +1,77 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVExporter.h"
 
-#include "EditorSupportDelegates.h"
 #include "IMessageLogListing.h"
 #include "MessageLogModule.h"
 #include "PackagesDialog.h"
 #include "ProceduralVegetationEditorModule.h"
-#include "SkinnedAssetCompiler.h"
-#include "StaticMeshCompiler.h"
-#include "Exporter/PVMeshExporter.h"
-#include "Helpers/PVUtilities.h"
+
+#include "Facades/PVAttributesNames.h"
+
+#include "GeometryCollection/GeometryCollection.h"
+
+#include "Helpers/PVExportHelper.h"
+
+#include "Misc/MessageDialog.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/UObjectToken.h"
 
 #include "Styling/SlateTypes.h"
 
 #define LOCTEXT_NAMESPACE "PVExporter"
+
+void FPVOutputEntryStats::SetupStats(const FManagedArrayCollection& InCollection)
+{
+	if (InCollection.HasGroup(PV::GroupNames::PointGroup))
+	{
+		NumPoints = InCollection.NumElements(PV::GroupNames::PointGroup);
+	}
+	if (InCollection.HasGroup(PV::GroupNames::BranchGroup))
+	{
+		NumBranches = InCollection.NumElements(PV::GroupNames::BranchGroup);
+	}
+	if (InCollection.HasGroup(FGeometryCollection::VerticesGroup))
+	{
+		NumVertices = InCollection.NumElements(FGeometryCollection::VerticesGroup);
+	}
+	if (InCollection.HasGroup(FGeometryCollection::FacesGroup))
+	{
+		NumTris = InCollection.NumElements(FGeometryCollection::FacesGroup);
+	}
+	if (InCollection.HasGroup(PV::GroupNames::BonesGroup))
+	{
+		NumBones = InCollection.NumElements(PV::GroupNames::BonesGroup);
+	}
+	if (InCollection.HasGroup(PV::GroupNames::FoliageNamesGroup))
+	{
+		NumFoliage = InCollection.NumElements(PV::GroupNames::FoliageNamesGroup);
+	}
+	if (InCollection.HasGroup(PV::GroupNames::FoliageGroup))
+	{
+		NumFoliageInstances = InCollection.NumElements(PV::GroupNames::FoliageGroup);
+	}
+}
+
+void UPVExportEntry::Initialize(
+	const TSharedPtr<FManagedArrayCollection>& InCollection,
+	const TObjectPtr<UPCGNode> InNode,
+	const bool InIsNodeSelected,
+	const bool InHasFoliage
+)
+{
+	check(InNode);
+
+	bIsNodeSelected = InIsNodeSelected;
+	Node = InNode;
+	bExportFoliage = InHasFoliage;
+	Settings = CastChecked<UPVExportSettings>(InNode->GetSettings());
+	OutputCollection = InCollection;
+
+	check(Settings && OutputCollection);
+	
+	Stats.SetupStats(*OutputCollection);
+}
 
 TSharedRef<FTokenizedMessage> FPVExporter::FScopedMessages::Error(const FText& ErrorMsg)
 {
@@ -41,7 +96,7 @@ TSharedRef<FTokenizedMessage> FPVExporter::FScopedMessages::Info(const FText& Er
 
 bool FPVExporter::FScopedMessages::ContainsErrors() const
 {
-	for (const TSharedRef<FTokenizedMessage>& Message : Messages)
+	for (TSharedRef<FTokenizedMessage> Message : Messages)
 	{
 		if (Message->GetSeverity() == EMessageSeverity::Error)
 		{
@@ -129,7 +184,7 @@ bool FPVExporter::Export()
 
 				ExportCollectionSlowTask.FrameMessage = Stage;
 
-				ExportCollectionSlowTask.CompletedWork = Progress;
+				ExportCollectionSlowTask.CompletedWork += ExportCollectionSlowTask.CurrentFrameScope;
 
 				const float WorkRemaining = ExportCollectionSlowTask.TotalAmountOfWork - ExportCollectionSlowTask.CompletedWork;
 				ExportCollectionSlowTask.CurrentFrameScope = FMath::Min(WorkRemaining, WorkThisFrame);
@@ -139,23 +194,13 @@ bool FPVExporter::Export()
 			};
 
 		TArray<FString> CreatedAssets;
-		TArray<FText> ExportWarnings;
-		const PV::Export::EExportResult ExportResult = PV::Export::ExportVegetationAsMesh(
+		const PV::Export::EExportResult ExportResult = PV::Export::ExportCollectionAsMesh(
 			ProceduralVegetation,
+			*ExportEntry->OutputCollection,
 			ExportEntry,
 			CreatedAssets,
-			ExportWarnings,
 			OnStatusUpdated
 		);
-
-		for (const FText& ExportWarning : ExportWarnings)
-		{
-			Messages.Warning(FText::Format(
-				LOCTEXT("ExportWarning", "Exporting mesh \"{0}\": {1}"),
-				FText::FromName(ExportEntry->Settings->ExportSettings.MeshName),
-				ExportWarning
-			))->AddToken(FUObjectToken::Create(ExportEntry->Settings));
-		}
 
 		if (ExportResult == PV::Export::EExportResult::Fail)
 		{
@@ -208,30 +253,17 @@ bool FPVExporter::Export()
 		}
 	}
 
-	FStaticMeshCompilingManager::Get().FinishAllCompilation();
-	FSkinnedAssetCompilingManager::Get().FinishAllCompilation();
-
-	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
-
 	return !bExportFailed;
 }
 
 bool FPVExporter::ValidateExportEntries()
 {
-	bool bIsValid = true;
-
-	TMap<FName, TArray<TObjectPtr<UPVExportEntry>>> EntriesByAssetPath;
-	EntriesByAssetPath.Reserve(ExportEntries.Num() * 3);
-
+	bool bHasInvalidPath = false;
 	for (const TObjectPtr<UPVExportEntry>& ExportEntry : ExportEntries)
 	{
-		const FPVExportParams& ExportParams = ExportEntry->Settings->ExportSettings;
-
-		bool bIsEntryValid = true;
-
-		if (FString PathError; !ExportParams.Validate(PathError))
+		if (FString PathError; !ExportEntry->Settings->ExportSettings.Validate(PathError))
 		{
-			const TSharedRef<FTokenizedMessage> Error = Messages.Error(
+			TSharedRef<FTokenizedMessage> Error = Messages.Error(
 				FText::Format(
 					LOCTEXT("ExportFailed_InvalidPath", "Invalid export path for node \"{0}\": \"{1}\""),
 					ExportEntry->Node->GetDefaultTitle(),
@@ -239,75 +271,11 @@ bool FPVExporter::ValidateExportEntries()
 				)
 			);
 			Error->AddToken(FUObjectToken::Create(ExportEntry->Settings));
-			bIsValid = false;
-			bIsEntryValid = false;
-		}
-
-		const TArray<FString> TransientFoliage = PV::Utilities::GetTransientFoliageNames(*ExportEntry->OutputCollection);
-
-		if (!TransientFoliage.IsEmpty())
-		{
-			TSharedRef<FTokenizedMessage> Error = Messages.Error(
-				FText::Format(
-					LOCTEXT("ExportFailed_TransientFoliageMesh", "Foliage with a transient mesh cannot be exported from node \"{0}\": {1}. Bake the mesh on the Foliage Generator first."),
-					ExportEntry->Node->GetDefaultTitle(),
-					FText::FromString(FString::Join(TransientFoliage, TEXT(", ")))
-				)
-			);
-			Error->AddToken(FUObjectToken::Create(ExportEntry->Settings));
-			bIsValid = false;
-			bIsEntryValid = false;
-		}
-
-		if (!bIsEntryValid)
-		{
-			continue;
-		}
-
-		EntriesByAssetPath.FindOrAdd(FName(*ExportParams.GetOutputMeshPackagePath())).Add(ExportEntry);
-		if (ExportParams.ExportMeshType == EPVExportMeshType::SkeletalMesh)
-		{
-			EntriesByAssetPath.FindOrAdd(FName(*ExportParams.GetOutputSkeletonPackagePath())).Add(ExportEntry);
-			if (ExportParams.IsCollisionEnable())
-			{
-				EntriesByAssetPath.FindOrAdd(FName(*ExportParams.GetOutputPhysicsAssetPackagePath())).Add(ExportEntry);
-			}
+			bHasInvalidPath = true;
 		}
 	}
 
-	for (const TPair<FName, TArray<TObjectPtr<UPVExportEntry>>>& AssetPath : EntriesByAssetPath)
-	{
-		if (AssetPath.Value.Num() < 2)
-		{
-			continue;
-		}
-
-		TArray<FText> NodeTitles;
-		NodeTitles.Reserve(AssetPath.Value.Num());
-		for (const TObjectPtr<UPVExportEntry>& ExportEntry : AssetPath.Value)
-		{
-			NodeTitles.Add(FText::Format(LOCTEXT("ExportFailed_DuplicatePathNode", "\"{0}\""), ExportEntry->Node->GetDefaultTitle()));
-		}
-
-		const TSharedRef<FTokenizedMessage> Error = Messages.Error(
-			FText::Format(
-				LOCTEXT("ExportFailed_DuplicatePath",
-					"{0} export nodes write the same asset \"{1}\": {2}. Give each node its own Mesh Name or Content Browser Folder."),
-				AssetPath.Value.Num(),
-				FText::FromName(AssetPath.Key),
-				FText::Join(FText::FromString(TEXT(", ")), NodeTitles)
-			)
-		);
-
-		for (const TObjectPtr<UPVExportEntry>& ExportEntry : AssetPath.Value)
-		{
-			Error->AddToken(FUObjectToken::Create(ExportEntry->Settings));
-		}
-
-		bIsValid = false;
-	}
-
-	return bIsValid;
+	return !bHasInvalidPath;
 }
 
 bool FPVExporter::ShouldOverwriteAssets()

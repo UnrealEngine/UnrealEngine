@@ -12,7 +12,7 @@
 
 FPCGDataTypeIdentifier UPVObjectInteractionSettings::GetInputPinTypeIdentifier() const
 {
-	return PV::Types::SkeletonFamilyInput();
+	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};
 }
 
 FPCGDataTypeIdentifier UPVObjectInteractionSettings::GetOutputPinTypeIdentifier() const
@@ -37,23 +37,23 @@ bool FPVObjectInteractionElement::ExecuteInternal(FPCGContext* InContext) const
 	const TArray<FPCGTaggedData>& Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	if (!Inputs.IsEmpty())
 	{
-		if (const UPVData* InputData = Cast<UPVData>(Inputs[0].Data))
+		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
 		{
-			// Cloned before the edit because the out object must already exist when the loop debugger latches onto it.
-			UPVData* OutManagedArrayCollectionData = InputData->CloneWithCollection(InContext, FManagedArrayCollection(InputData->GetCollection()));
-			FManagedArrayCollection& OutCollection = OutManagedArrayCollectionData->GetCollection();
+			FManagedArrayCollection OutCollection = InputData->GetCollection();
+			UPVData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 
 #if WITH_EDITORONLY_DATA
 			PVE_LOOP_DEBUG_INIT(InputSettings, LoopDebugStepper, OutManagedArrayCollectionData);
 #endif
-
+			
 			for (const auto& Collider : InputSettings->ObjectInteractionSettings.Colliders)
 			{
 				PVE_OUTER_LOOP_DEBUG_CHECK(break);
-
+				
 				FPVObjectInteraction::ObjectInteraction(OutCollection, Collider);
 			}
 
+			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
 
 			PVE_LOOP_DEBUG_END();
@@ -72,18 +72,6 @@ FLinearColor UPVObjectInteractionSettings::GetNodeTitleColor() const
 FText UPVObjectInteractionSettings::GetCategoryOverride() const
 {
 	return PV::Categories::PostGrowthModifiers;
-}
-
-EPCGChangeType UPVObjectInteractionSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
-{
-	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPVColliderParams, Opacity)
-	|| InPropertyName == GET_MEMBER_NAME_CHECKED(FPVColliderParams, bTranslucent)
-	)
-	{
-		return EPCGChangeType::Cosmetic;
-	}
-	
-	return Super::GetChangeTypeForProperty(InPropertyName);
 }
 
 #endif

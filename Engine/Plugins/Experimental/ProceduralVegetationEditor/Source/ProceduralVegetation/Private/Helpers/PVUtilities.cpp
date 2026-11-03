@@ -11,7 +11,6 @@
 #include "Misc/PackageName.h"
 #include "AssetRegistry/AssetData.h"
 #include "Facades/PVBranchFacade.h"
-#include "Facades/PVFoliageFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "Implementations/PVFoliage.h"
 #include "Misc/FileHelper.h"
@@ -210,22 +209,6 @@ namespace PV::Utilities
 		Facades::FBranchFacade BranchFacade = Facades::FBranchFacade(Collection);
 	
 		return PointFacade.IsValid() && BranchFacade.IsValid();
-	}
-
-	TArray<FString> GetTransientFoliageNames(const FManagedArrayCollection& InCollection)
-	{
-		const Facades::FFoliageFacade FoliageFacade(InCollection);
-
-		TArray<FString> Names;
-		for (const FPVFoliageInfo& Info : FoliageFacade.GetFoliageInfos())
-		{
-			if (Info.bMeshTransient && !Info.bUseAsMask)
-			{
-				Names.Add(Info.Name.ToString());
-			}
-		}
-
-		return Names;
 	}
 
 	template <typename T>

@@ -54,7 +54,7 @@ FPCGElementPtr UPVRecomputeGrowthDataAttributesSettings::CreateElement() const
 
 FPCGDataTypeIdentifier UPVRecomputeGrowthDataAttributesSettings::GetInputPinTypeIdentifier() const
 {
-	return PV::Types::SkeletonFamilyInput();
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
  
 FPCGDataTypeIdentifier UPVRecomputeGrowthDataAttributesSettings::GetOutputPinTypeIdentifier() const
@@ -70,15 +70,15 @@ bool FPVRecomputeGrowthDataAttributesElement::ExecuteInternal(FPCGContext* InCon
  
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
-		if (const UPVData* InputData = Cast<UPVData>(Input.Data))
+		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Input.Data))
 		{
 			FManagedArrayCollection OutCollection = InputData->GetCollection();
 
 			PV::AttributesHelper::RecomputeAllGrowthDataAttributes(OutCollection);
 
-			// Clone the concrete input type (Growth / ImportedMesh / ImportedMeshLOD), carrying its mesh payloads forward.
-			UPVData* OutData = InputData->CloneWithCollection(InContext, MoveTemp(OutCollection));
-			InContext->OutputData.TaggedData.Emplace(OutData);
+			UPVGrowthData* OutGrowthData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+			OutGrowthData->Initialize(MoveTemp(OutCollection));
+			InContext->OutputData.TaggedData.Emplace(OutGrowthData);
 		}
 		else
 		{

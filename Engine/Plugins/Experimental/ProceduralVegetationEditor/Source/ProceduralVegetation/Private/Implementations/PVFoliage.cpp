@@ -1,66 +1,45 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVFoliage.h"
 
 #include "ProceduralVegetationModule.h"
-
-#include "Facades/PVBranchFacade.h"
-#include "Facades/PVFoliageFacade.h"
-
-#include "Helpers/PVDistributionHelper.h"
-#include "Helpers/PVUtilities.h"
-
+#include "Utils/PVFloatRamp.h"
+#include "Algo/RandomShuffle.h"
 #include "Math/StaticSpatialIndex.h"
 
-#include "Utils/PVAttributes.h"
-#include "Utils/PVFloatRamp.h"
+#include "Facades/PVAttributesNames.h"
+#include "Facades/PVBranchFacade.h"
+#include "Facades/PVBudVectorsFacade.h"
+#include "Facades/PVFoliageFacade.h"
+#include "Facades/PVPointFacade.h"
+#include "Helpers/PVDistributionHelper.h"
+#include "Helpers/PVPhyllotaxyHelper.h"
+#include "Helpers/PVUtilities.h"
 
 using namespace PV::DistributionConditionUtils;
 using PV::DistributionConditionUtils::FConditionAttributes;
 
 namespace PVFoliage
 {
-	static void RecomputeBranchFoliageIds(PV::Facades::FFoliageFacade& FoliageFacade)
+	void RecomputeBranchFoliageIds(PV::Facades::FFoliageFacade& FoliageFacade)
 	{
 		// Re-calculate Foliage IDs for each branch
 		TMap<int32, TArray<int32>> BranchIndexToFoliageIDs;
 		for (int32 i = 0; i < FoliageFacade.NumFoliageEntries(); ++i)
 		{
-			const int32 BranchIndex = FoliageFacade.GetFoliageBranchId(i);
+			const int32 BranchIndex = FoliageFacade.GetFoliageEntry(i).BranchId;
 			TArray<int32>& IDs = BranchIndexToFoliageIDs.FindOrAdd(BranchIndex);
 			IDs.Add(i);
 		}
 		for (const TPair<int32, TArray<int32>>& Pair : BranchIndexToFoliageIDs)
 		{
-			const int32 BranchId = Pair.Key;
+			int32 BranchId = Pair.Key;
 			const TArray<int32>& FoliageIDs = Pair.Value;
 			FoliageFacade.SetFoliageIdsArray(BranchId, FoliageIDs);
 		}
 	}
 
-	static int32 FindPaletteOffset(const PV::Facades::FFoliageFacade& InFacade, const TArray<FPVFoliageInfo>& InPalette)
-	{
-		const TArray<FString> MeshPaths = InFacade.GetFoliageMeshPaths();
-
-		const int32 PaletteOffset = MeshPaths.Num() - InPalette.Num();
-
-		if (PaletteOffset < 0)
-		{
-			return INDEX_NONE;
-		}
-
-		for (int32 PaletteIndex = 0; PaletteIndex < InPalette.Num(); ++PaletteIndex)
-		{
-			if (MeshPaths[PaletteOffset + PaletteIndex] != InPalette[PaletteIndex].Mesh.ToString())
-			{
-				return INDEX_NONE;
-			}
-		}
-
-		return PaletteOffset;
-	}
-
-	static TArray<PV::DistributionHelper::FAttachmentPoint> FilterOverlappingPoints(
+	TArray<PV::DistributionHelper::FAttachmentPoint> FilterOverlappingPoints(
 		PV::FFoliagePivotPointAttributeConstView PivotPointsAttribute,
 		const TArray<PV::DistributionHelper::FAttachmentPoint>& AttachmentPoints,
 		float ChainMaskDistance
@@ -122,15 +101,13 @@ namespace PVFoliage
 		return FilteredAttachmentPoints;
 	}
 
-	static void DistributeFoliageEntries(
+	void DistributeFoliageEntries(
 		FManagedArrayCollection& OutCollection,
 		const TArray<FPVFoliageInfo>& FoliageInfos,
 		const TArray<PV::DistributionHelper::FAttachmentPoint>& AttachmentPoints,
 		const FPVDistributionConditionParams& DistributionConditions,
-		const FRandomStream& RandomStream,
-		const float ChainMaskDistance,
-		const int32 FirstInstanceID
-	)
+		FRandomStream& RandomStream,
+		float ChainMaskDistance)
 	{
 		PV::Facades::FFoliageFacade FoliageFacadeOutput(OutCollection);
 
@@ -144,10 +121,8 @@ namespace PVFoliage
 			{
 				return ConditionPicker::GetAttributeValue(FoliageInfos[CandidateIndex].Attributes, Condition);
 			};
-
-		const PV::FFoliagePivotPointAttributeAccessor PivotPointsAttribute(OutCollection);
-
-		int32 NextInstanceID = FMath::Max(FoliageFacadeOutput.GetNextInstanceID(), FirstInstanceID);
+		
+		PV::FFoliagePivotPointAttributeAccessor PivotPointsAttribute(OutCollection);
 
 		const TArray<PV::DistributionHelper::FAttachmentPoint> FilteredAttachmentPoints = PVFoliage::FilterOverlappingPoints(
 			PivotPointsAttribute.GetConstView(),
@@ -192,8 +167,7 @@ namespace PVFoliage
 					.ConditionScale = AttachmentPoint.ConditionSample.Scale,
 					.ConditionHealth = AttachmentPoint.ConditionSample.Health,
 					.ConditionHeight = AttachmentPoint.ConditionSample.Height,
-					.ConditionGeneration = AttachmentPoint.ConditionSample.Generation,
-					.InstanceID = NextInstanceID++
+					.ConditionGeneration = AttachmentPoint.ConditionSample.Generation
 				});
 			}
 		}
@@ -201,11 +175,10 @@ namespace PVFoliage
 		RecomputeBranchFoliageIds(FoliageFacadeOutput);
 	}
 
-	static FNormalizedPointCaches BuildNormalizedPointCaches(
-		const FManagedArrayCollection& OutCollection,
+	FNormalizedPointCaches BuildNormalizedPointCaches(
+		FManagedArrayCollection& OutCollection,
 		const FPVDistributionConditionParams& DistributionConditions,
-		TArray<float> PScalesOverride = {}
-	)
+		TArray<float> PScalesOverride = {})
 	{
 		FNormalizedPointCaches NormalizedPointCaches;
 		FNormalizationInputs Inputs;
@@ -232,8 +205,7 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 	const FPVDistributionConditionParams& DistributionConditions,
 	const int32 RandomSeed,
 	float ChainMaskDistance,
-	float TrunkOffset,
-	int32 InFirstInstanceID
+	float TrunkOffset
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVFoliage::DistributeFoliageWithHormoneBasedSettings);
@@ -243,7 +215,7 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 		return;
 	}
 
-	const PV::Facades::FFoliageFacade FoliagePaletteFacade(FoliageCollection);
+	PV::Facades::FFoliageFacade FoliagePaletteFacade(FoliageCollection);
 	if (const int32 NumFoliageMeshes = FoliagePaletteFacade.NumFoliageInfo(); NumFoliageMeshes == 0)
 	{
 		UE_LOGF(LogProceduralVegetation, Warning, "There are no foliage meshes available in input for distribution");
@@ -253,8 +225,8 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 	TArray<float> PScalesOverride;
 	if (DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale))
 	{
-		const PV::FPointScaleAttributeConstView PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(OutCollection);
-		const PV::FBudHormoneLevelsAttributeConstView BudHormoneLevels    = PV::FBudHormoneLevelsAttribute::GetAttribute(OutCollection);
+		auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(OutCollection);
+		auto BudHormoneLevels    = PV::FBudHormoneLevelsAttribute::GetAttribute(OutCollection);
 		PScalesOverride = PV::HormoneDistributionHelper::RemapPScalesToEthyleneThreshold(
 			PointScaleAttribute,
 			BudHormoneLevels,
@@ -287,166 +259,8 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 		AttachmentPoints,
 		DistributionConditions,
 		RandomStream,
-		ChainMaskDistance,
-		InFirstInstanceID
+		ChainMaskDistance
 	);
-}
-
-int32 FPVFoliage::GetChainNextInstanceID(const TConstArrayView<FPVLODData> InLODs)
-{
-	int32 NextInstanceID = 0;
-	for (const FPVLODData& LOD : InLODs)
-	{
-		if (LOD.Skeleton.IsValid())
-		{
-			NextInstanceID = FMath::Max(NextInstanceID, LOD.MakeFoliageFacade().GetNextInstanceID());
-		}
-	}
-
-	return NextInstanceID;
-}
-
-void FPVFoliage::BuildLODArcTable(const FPVLODData& InLOD, PV::DistributionHelper::FBranchArcTable& OutArcs)
-{
-	const FManagedArrayCollection& Collection = InLOD.GetSkeletonCollection();
-
-	if (InLOD.HasMeshedPointsMask())
-	{
-		PV::DistributionHelper::BuildBranchArcTable(Collection, InLOD.MeshedPoints, OutArcs);
-	}
-	else
-	{
-		PV::DistributionHelper::BuildBranchArcTable(Collection, OutArcs);
-	}
-}
-
-PV::DistributionHelper::FReprojectionStats FPVFoliage::ProjectFoliageToLOD(
-	const FPVLODData& InSourceLOD,
-	FPVLODData& InOutTargetLOD,
-	const TArray<FPVFoliageInfo>& InPalette,
-	const int32 InTargetLODIndex,
-	const PV::DistributionHelper::FBranchArcTable* InSourceArcs
-)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPVFoliage::ProjectFoliageToLOD);
-
-	PV::DistributionHelper::FReprojectionStats Stats;
-
-	if (!InSourceLOD.Skeleton.IsValid() || !InOutTargetLOD.Skeleton.IsValid())
-	{
-		return Stats;
-	}
-
-	if (!ensureMsgf(InSourceLOD.Skeleton != InOutTargetLOD.Skeleton,
-		TEXT("LOD %d shares its skeleton with the LOD foliage was distributed on"), InTargetLODIndex))
-	{
-		return Stats;
-	}
-
-	const PV::Facades::FFoliageFacade SourceFacade = InSourceLOD.MakeFoliageFacade();
-	if (!SourceFacade.IsValid())
-	{
-		return Stats;
-	}
-
-	const int32 NumSourceInstances = SourceFacade.NumFoliageEntries();
-
-	if (NumSourceInstances == 0 || InPalette.IsEmpty())
-	{
-		return Stats;
-	}
-
-	const int32 SourcePaletteOffset = PVFoliage::FindPaletteOffset(SourceFacade, InPalette);
-	if (SourcePaletteOffset == INDEX_NONE)
-	{
-		UE_LOGF(LogProceduralVegetation, Warning,
-			"LOD %d receives no foliage: the %d palette rows the distributor ran with are not the last rows of the %d "
-			"the distributed LOD carries, so none of its instances can be traced back to this palette",
-			InTargetLODIndex, InPalette.Num(), SourceFacade.NumFoliageNames());
-
-		return Stats;
-	}
-
-	const FPVLODData& ReadOnlyTargetLOD = InOutTargetLOD;
-	TArray<int32> TargetInstanceIDToIndex;
-	ReadOnlyTargetLOD.MakeFoliageFacade().BuildInstanceIDLookup(TargetInstanceIDToIndex);
-
-	const TManagedArray<int32>& SourceInstanceIDs = SourceFacade.GetInstanceIDs();
-	const TManagedArray<int32>& SourceNameIds = SourceFacade.GetFoliageNameIDs();
-
-	TArray<int32> SelectedIndices;
-	SelectedIndices.Reserve(NumSourceInstances);
-
-	for (int32 SourceIndex = 0; SourceIndex < NumSourceInstances; ++SourceIndex)
-	{
-		const int32 InstanceID = SourceInstanceIDs[SourceIndex];
-
-		if (InstanceID < 0 || SourceNameIds[SourceIndex] < SourcePaletteOffset)
-		{
-			continue;
-		}
-
-		if (TargetInstanceIDToIndex.IsValidIndex(InstanceID) && TargetInstanceIDToIndex[InstanceID] != INDEX_NONE)
-		{
-			continue;
-		}
-
-		SelectedIndices.Add(SourceIndex);
-	}
-
-	if (SelectedIndices.IsEmpty())
-	{
-		return Stats;
-	}
-
-	PV::Facades::FFoliageFacade TargetFacade = InOutTargetLOD.MakeFoliageFacade();
-	if (!TargetFacade.IsValid())
-	{
-		return Stats;
-	}
-
-	FManagedArrayCollection& TargetCollection = InOutTargetLOD.GetMutableSkeletonCollection();
-
-	const int32 TargetPaletteOffset = TargetFacade.AppendFoliageInfos(InPalette);
-	ensureMsgf(TargetFacade.NumFoliageNames() == TargetPaletteOffset + InPalette.Num(),
-		TEXT("LOD %d took %d palette rows at offset %d but its FoliageNames group holds %d"),
-		InTargetLODIndex, InPalette.Num(), TargetPaletteOffset, TargetFacade.NumFoliageNames());
-
-	const int32 FirstAppendedIndex = TargetFacade.AppendEntriesFrom(SourceFacade, SelectedIndices, TargetPaletteOffset - SourcePaletteOffset);
-	if (!ensureMsgf(FirstAppendedIndex != INDEX_NONE, TEXT("LOD %d could not receive %d foliage entries"),
-		InTargetLODIndex, SelectedIndices.Num()))
-	{
-		return Stats;
-	}
-
-	PV::DistributionHelper::FBranchArcTable BuiltSourceArcs;
-	if (!InSourceArcs)
-	{
-		BuildLODArcTable(InSourceLOD, BuiltSourceArcs);
-	}
-
-	PV::DistributionHelper::FBranchArcTable TargetArcs;
-	BuildLODArcTable(InOutTargetLOD, TargetArcs);
-
-	Stats = PV::DistributionHelper::ReprojectFoliagePivots(
-		TargetCollection,
-		InSourceArcs ? *InSourceArcs : BuiltSourceArcs,
-		TargetArcs,
-		FirstAppendedIndex,
-		SelectedIndices.Num());
-
-	PVFoliage::RecomputeBranchFoliageIds(TargetFacade);
-
-	if (const int32 NumFailed = Stats.NumFailed(); NumFailed > 0)
-	{
-		UE_LOGF(LogProceduralVegetation, Warning,
-			"LOD %d: %d of %d foliage instances kept their distributed pivot because they could not be re-projected "
-			"(%d name a branch the LOD does not describe, %d sit on a polyline of fewer than two points)",
-			InTargetLODIndex, NumFailed, SelectedIndices.Num(),
-			Stats.NumMissingBranch, Stats.NumDegenerate);
-	}
-
-	return Stats;
 }
 
 void FPVFoliage::DistributeFoliageWithParametricSettings(
@@ -460,8 +274,7 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 	const FPVDistributionConditionParams& DistributionConditions,
 	const int32 RandomSeed,
 	float ChainMaskDistance,
-	float TrunkOffset,
-	int32 InFirstInstanceID
+	float TrunkOffset
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PVFoliage::DistributeFoliageWithParametricSettings);
@@ -471,7 +284,7 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 		return;
 	}
 
-	const PV::Facades::FFoliageFacade FoliagePaletteFacade(FoliageCollection);
+	PV::Facades::FFoliageFacade FoliagePaletteFacade(FoliageCollection);
 	if (const int32 NumFoliageMeshes = FoliagePaletteFacade.NumFoliageInfo(); NumFoliageMeshes == 0)
 	{
 		UE_LOGF(LogProceduralVegetation, Warning, "There are no foliage meshes available in input for distribution");
@@ -481,9 +294,9 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 	TArray<float> PScalesOverride;
 	if (DistributionConditions.IsActiveCondition(EPVDistributionCondition::Scale))
 	{
-		const PV::FBranchPointsAttributeConstView BranchPointsAttribute       = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
-		const PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
-		const PV::FPointScaleAttributeConstView PointScaleAttribute          = PV::FPointScaleAttribute::GetAttribute(OutCollection);
+		auto BranchPointsAttribute       = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
+		auto PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::GetAttribute(OutCollection);
+		auto PointScaleAttribute          = PV::FPointScaleAttribute::GetAttribute(OutCollection);
 		PScalesOverride = PV::ParametricDistributionHelper::RemapPScalesToGradientRange(
 			BranchPointsAttribute,
 			PointLengthFromRootAttribute,
@@ -518,7 +331,6 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 		AttachmentPoints,
 		DistributionConditions,
 		RandomStream,
-		ChainMaskDistance,
-		InFirstInstanceID
+		ChainMaskDistance
 	);
 }
