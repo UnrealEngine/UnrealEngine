@@ -2,7 +2,10 @@
 
 #include "RigVMPythonUtilsInternal.h"
 #include "Containers/Array.h"
+#include "RigVMCore/RigVMScriptErrors.h"
+#include "RigVMDeveloperModule.h"
 #include "UObject/EnumProperty.h"
+#include "UObject/SoftObjectPtr.h"
 #include "UObject/StrProperty.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/UnrealType.h"
@@ -59,9 +62,8 @@ FString RigVMPythonUtils::PropertyToPythonName(const UStruct* InStruct, const FN
 #endif
 }
 
-namespace RigVMPythonUtils::Private
+namespace RigVMPythonUtils
 {
-	/** Returns InValue of InProperty as a Python literal, or an empty string for a type it can't write. */
 	FString PropertyValueToPythonString(
 		const FProperty* InProperty,
 		const void* InValue,
@@ -126,6 +128,29 @@ namespace RigVMPythonUtils::Private
 			return FString::Printf(TEXT("unreal.load_object(name=%s, outer=None)"), *ObjectPathString);
 		}
 
+		if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(InProperty))
+		{
+			const FSoftObjectPtr SoftObject = SoftObjectProperty->GetPropertyValue(InValue);
+			if (SoftObject.IsNull())
+			{
+				return TEXT("None");
+			}
+
+			// When the object doesn't load here, the script's load_object returns None too, so the replay holds a null reference
+			const bool bLoadsObject = SoftObject.LoadSynchronous() != nullptr;
+			if (!bLoadsObject)
+			{
+				const FString WarningMessage = FString::Printf(
+					TEXT("Soft object path '%s' doesn't load. The script's load_object returns None for it, ")
+					TEXT("because Python sets a soft reference only from a loaded object."),
+					*SoftObject.ToString());
+				UE::RigVM::RaiseScriptWarningOrLog(WarningMessage, LogRigVMDeveloper);
+			}
+
+			const FString ObjectPathString = StringToPythonString(SoftObject.ToString());
+			return FString::Printf(TEXT("unreal.load_object(name=%s, outer=None)"), *ObjectPathString);
+		}
+
 		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
 		{
 			FScriptArrayHelper ArrayHelper(ArrayProperty, InValue);
@@ -161,6 +186,18 @@ namespace RigVMPythonUtils::Private
 			*InProperty->GetCPPType());
 		return FString();
 	}
+}
+
+FString RigVMPythonUtils::PropertyValueToPythonString(
+	const FProperty* InProperty,
+	const void* InValue)
+{
+	const auto WriteNoStruct = [](const UScriptStruct*, const void*)
+	{
+		return TOptional<FString>();
+	};
+
+	return PropertyValueToPythonString(InProperty, InValue, WriteNoStruct);
 }
 
 FString RigVMPythonUtils::StructValueToPythonString(
@@ -237,7 +274,7 @@ FString RigVMPythonUtils::StructValueToPythonString(
 			continue;
 		}
 
-		const FString ValueString = Private::PropertyValueToPythonString(
+		const FString ValueString = PropertyValueToPythonString(
 			Property,
 			PropertyValue,
 			InStructWriter);

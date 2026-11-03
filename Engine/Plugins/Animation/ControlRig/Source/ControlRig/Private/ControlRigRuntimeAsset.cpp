@@ -273,11 +273,6 @@ void UControlRigRuntimeAsset::PostTransacted(const FTransactionObjectEvent& Tran
 		EditorAsset->PostTransacted(TransactionEvent);
 	}	
 }
-
-FName UControlRigRuntimeAsset::GetRigModuleSettingsMemberNameChecked()
-{
-	return GET_MEMBER_NAME_CHECKED(UControlRigRuntimeAsset, RigModuleSettings);
-}
 #endif
 
 void UControlRigRuntimeAsset::PostDuplicate(bool bDuplicateForPIE)

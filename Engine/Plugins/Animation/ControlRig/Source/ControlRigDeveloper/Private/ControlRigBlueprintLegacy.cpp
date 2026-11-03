@@ -440,17 +440,14 @@ TArray<FString> UControlRigBlueprint::GeneratePythonContextCommands(const FStrin
 	return InternalCommands;
 }
 
-FString UControlRigBlueprint::GenerateSetRigModuleSettingsPythonCommand(const FString& InSettingsPythonValue) const
+const TCHAR* UControlRigBlueprint::GetAssetSettingsPythonVariableName() const
 {
-	const FString SettingsPropertyPythonName = RigVMPythonUtils::PropertyToPythonName(
-		UControlRigBlueprint::StaticClass(),
-		GET_MEMBER_NAME_CHECKED(UControlRigBlueprint, RigModuleSettings));
+	return RigVMPythonUtils::ScriptVariableNames::Asset;
+}
 
-	return FString::Printf(
-		TEXT("%s.set_editor_property('%s', %s)"),
-		RigVMPythonUtils::ScriptVariableNames::Asset,
-		*SettingsPropertyPythonName,
-		*InSettingsPythonValue);
+const UClass* UControlRigBlueprint::GetAssetSettingsClass() const
+{
+	return UControlRigBlueprint::StaticClass();
 }
 #endif
 

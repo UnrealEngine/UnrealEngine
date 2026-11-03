@@ -31,4 +31,16 @@ namespace UE::RigVM
 			UE_LOGF_REF(InLogCategory, Error, "%ls", *InMessage);
 		}
 	}
+
+	void RaiseScriptWarningOrLog(const FString& InMessage, const FScriptErrorLogCategory& InLogCategory)
+	{
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			FFrame::KismetExecutionMessage(*InMessage, ELogVerbosity::Warning);
+		}
+		else
+		{
+			UE_LOGF_REF(InLogCategory, Warning, "%ls", *InMessage);
+		}
+	}
 }

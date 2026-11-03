@@ -81,6 +81,20 @@ namespace RigVMPythonUtils
 		const void* InValue,
 		TFunctionRef<TOptional<FString>(const UScriptStruct*, const void*)> InStructWriter);
 
+	/** Returns InValue of InProperty as a Python literal. Returns an empty string for a type it can't write, and ensures. */
+	RIGVMDEVELOPER_API FString PropertyValueToPythonString(
+		const FProperty* InProperty,
+		const void* InValue);
+
+	/**
+	 * Returns InValue of InProperty as a Python literal. Returns an empty string for a type it can't write, and ensures.
+	 * Calls InStructWriter first on every struct value, nested ones included, and uses its result when set.
+	 */
+	RIGVMDEVELOPER_API FString PropertyValueToPythonString(
+		const FProperty* InProperty,
+		const void* InValue,
+		TFunctionRef<TOptional<FString>(const UScriptStruct*, const void*)> InStructWriter);
+
 	namespace Private
 	{
 		/**

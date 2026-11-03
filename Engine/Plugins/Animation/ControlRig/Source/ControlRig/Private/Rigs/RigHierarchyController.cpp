@@ -2848,7 +2848,13 @@ TArray<FString> URigHierarchyController::GeneratePythonCommands()
 	TArray<FString> Commands;
 	Hierarchy->Traverse([&](FRigBaseElement* Element, bool& bContinue)
 	{
-		Commands.Append(GetAddElementPythonCommands(Element));
+		// Write the metadata only after a command adds the element, so every setter finds its element
+		const TArray<FString> AddElementCommands = GetAddElementPythonCommands(Element);
+		if (!AddElementCommands.IsEmpty())
+		{
+			Commands.Append(AddElementCommands);
+			Commands.Append(GetSetMetadataPythonCommands(Element));
+		}
 
 		bContinue = true;
 		return;
@@ -3106,6 +3112,50 @@ TArray<FString> URigHierarchyController::GetAddComponentPythonCommands(const FRi
 		*ElementKeyStr,
 		*RigVMPythonUtils::StringToPythonString(ContentStr)
 	));
+
+	return Commands;
+}
+
+TArray<FString> URigHierarchyController::GetSetMetadataPythonCommands(const FRigBaseElement* Element) const
+{
+	TArray<FString> Commands;
+
+	const URigHierarchy* Hierarchy = GetHierarchy();
+	const FRigElementKey ElementKey = Element->GetKey();
+	const FString ElementKeyString = ElementKey.ToPythonString();
+	const UEnum* MetadataTypeEnum = StaticEnum<ERigMetadataType>();
+
+	for (const FName& MetadataName : Hierarchy->GetMetadataNames(ElementKey))
+	{
+		const FRigBaseMetadata* Metadata = Hierarchy->FindMetadataForElement(
+			Element,
+			MetadataName,
+			ERigMetadataType::Invalid);
+
+		const int64 MetadataTypeValue = static_cast<int64>(Metadata->GetType());
+		const FString MetadataTypeName = MetadataTypeEnum->GetNameStringByValue(MetadataTypeValue);
+		const FName SetterName(FString::Printf(TEXT("Set%sMetadata"), *MetadataTypeName));
+		const FString SetterPythonName = RigVMPythonUtils::FunctionToPythonName(
+			URigHierarchy::StaticClass(),
+			SetterName);
+		const FString ValueString = RigVMPythonUtils::PropertyValueToPythonString(
+			Metadata->GetValueProperty(),
+			Metadata->GetValueData());
+
+		// Leave out an entry the script can't write, so the replay never holds another value
+		const bool bCanWriteEntry = !SetterPythonName.IsEmpty() && !ValueString.IsEmpty();
+		if (!bCanWriteEntry)
+		{
+			continue;
+		}
+
+		Commands.Add(FString::Printf(
+			TEXT("hierarchy.%s(%s, %s, %s)"),
+			*SetterPythonName,
+			*ElementKeyString,
+			*RigVMPythonUtils::StringToPythonString(MetadataName.ToString()),
+			*ValueString));
+	}
 
 	return Commands;
 }
