@@ -91,6 +91,41 @@ namespace
 		return Text;
 	}
 
+	/** %XX -> byte. The manifest's URLs come from URL.href, which percent-encodes a path's spaces and other characters */
+	std::string PercentDecode(const std::string& Text)
+	{
+		auto Hex = [](char Char) -> int
+		{
+			return (Char >= '0' && Char <= '9') ? Char - '0' : (Char >= 'a' && Char <= 'f') ? Char - 'a' + 10 : (Char >= 'A' && Char <= 'F') ? Char - 'A' + 10 : -1;
+		};
+		std::string Result;
+		Result.reserve(Text.size());
+		for (size_t Index = 0; Index < Text.size(); ++Index)
+		{
+			if (Text[Index] == '%' && Index + 2 < Text.size() && Hex(Text[Index + 1]) >= 0 && Hex(Text[Index + 2]) >= 0)
+			{
+				Result += char(Hex(Text[Index + 1]) * 16 + Hex(Text[Index + 2]));
+				Index += 2;
+			}
+			else
+			{
+				Result += Text[Index];
+			}
+		}
+		return Result;
+	}
+
+	/** Url without its last Count '/'-separated components ('/' is never percent-encoded, so this works on the encoded URL) */
+	std::string DropUrlComponents(const std::string& Url, size_t Count)
+	{
+		size_t End = Url.size();
+		for (; Count > 0 && End != std::string::npos && End > 0; --Count)
+		{
+			End = Url.rfind('/', End - 1);
+		}
+		return (End == std::string::npos) ? std::string() : Url.substr(0, End);
+	}
+
 	/** mkdir -p over the default (memory) backend, for every component below Path's last one */
 	bool MakeParents(const std::string& Path)
 	{
@@ -173,21 +208,26 @@ bool FWasmStartup::MountFileSystems(const ANSICHAR* ProjectName)
 				*Flags = 0;
 			}
 			const std::string Url = Tab + 1;
+			// UE59 web EngineTest: URL.href percent-encodes the path (a space is %20), so compare file and directory names
+			// against the decoded URL; the URLs themselves stay encoded (the fetch backend joins raw child names to its base).
+			// A raw '#', '?' or '%' would change the meaning of that joined URL, so paths with them are still not mounted
+			const std::string DecodedUrl = PercentDecode(Url);
 			const size_t PathSlash = Path.rfind('/');
 			const size_t UrlSlash = Url.rfind('/');
 			bool bValid = PathSlash != std::string::npos && PathSlash > 0 && UrlSlash != std::string::npos
-				&& Url.substr(UrlSlash + 1) == Path.substr(PathSlash + 1);
+				&& Path.find_first_of("#?%") == std::string::npos
+				&& PercentDecode(Url.substr(UrlSlash + 1)) == Path.substr(PathSlash + 1);
 			if (bValid)
 			{
 				FEntry Entry{ Path, Path.substr(0, PathSlash), false, bLate, Url };
 				// Under a root: the URL ends with "/<path below the root>", and the root's base URL is what comes before
 				const size_t RootSlash = Path.find('/', 1);
 				const std::string Below = Path.substr(RootSlash + 1);
-				if (RootSlash != std::string::npos && Url.size() > Below.size() + 1
-					&& Url.compare(Url.size() - Below.size() - 1, std::string::npos, "/" + Below) == 0)
+				if (RootSlash != std::string::npos && DecodedUrl.size() > Below.size() + 1
+					&& DecodedUrl.compare(DecodedUrl.size() - Below.size() - 1, std::string::npos, "/" + Below) == 0)
 				{
 					const std::string Root = Path.substr(0, RootSlash);
-					const std::string Base = Url.substr(0, Url.size() - Below.size() - 1);
+					const std::string Base = DropUrlComponents(Url, std::count(Below.begin(), Below.end(), '/') + 1);
 					Entry.bRooted = RootUrls.emplace(Root, Base).first->second == Base;
 				}
 				if (!Entry.bRooted)
