@@ -139,6 +139,11 @@ inline constexpr uint64_t MagicPrefix = 0xa273'0000'0000'0000;
 // function.
 inline constexpr uint64_t PosOffsetMagicPrefix = 0xa272'0000'0000'0000;
 inline constexpr uint64_t NegOffsetMagicPrefix = 0xa271'0000'0000'0000;
+// On Windows, a hot-patchable function (clang-cl /hotpatch) has this int3
+// padding between its Magic Prefix word and its entry point, so the word sits
+// 16 bytes before the function address. A hot-patcher overwrites the last 5
+// bytes of the padding with a jump and leaves the first 3 alone.
+inline constexpr uint8_t HotPatchPadding[8] = { 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc };
 
 }  // namespace AutoRTFM::Constants
 #endif

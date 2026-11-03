@@ -80,6 +80,12 @@ static SmallVector<OperandBundleDef, 1> CopyFuncletBundle(CallBase* CB)
     return Bundles;
 }
 
+// True for a function compiled with clang-cl /hotpatch (-fms-hotpatch).
+static bool IsHotPatchable(const Function& F)
+{
+    return F.getFnAttribute("patchable-function").getValueAsString() == "prologue-short-redirect";
+}
+
 static cl::opt<bool> VerifyOpt("autortfm-verify", cl::desc("Run verification after the AutoRTFM compiler pass"), cl::init(false));
 
 static cl::opt<bool> NoMagicPrefixOpt("autortfm-no-magic-prefix", cl::desc("Disable the use of a magic prefix on functions"), cl::init(false));
@@ -624,6 +630,13 @@ static void EmitModeTrampolinesForAddressTakes(Module& M, ImportedFunctions& Imp
 
     LLVMContext& C = M.getContext();
 
+    // clang-cl /hotpatch marks every function definition it emits, but no
+    // declaration, and the setting itself is not visible to IR passes.
+    const bool bModuleIsHotPatchable = any_of(M.functions(), [](const Function& Fn)
+    {
+        return !Fn.isDeclaration() && IsHotPatchable(Fn);
+    });
+
     for (Function* F : Candidates)
     {
         // Quick check: are there any non-call uses to rewrite? Iterating
@@ -691,6 +704,14 @@ static void EmitModeTrampolinesForAddressTakes(Module& M, ImportedFunctions& Imp
             {
                 Trampoline->addFnAttr(F->getFnAttribute(AttrName));
             }
+        }
+
+        // Likewise under clang-cl /hotpatch, which also selects the padded
+        // magic prefix. F may be a declaration (an imported virtual, say), so
+        // the module rather than F says whether /hotpatch is in effect.
+        if (bModuleIsHotPatchable)
+        {
+            Trampoline->addFnAttr("patchable-function", "prologue-short-redirect");
         }
 
         BasicBlock* const BB = BasicBlock::Create(C, "", Trampoline);
@@ -1671,7 +1692,22 @@ struct AutoRTFMInstrumentationPassImpl final
                 // The top 16-bits of the pointer will be 0, so doing an add that only has
                 // values in those bits means it behaves like an 'or' operation.
                 Constant* const MagicPrefix = ConstantInt::get(Ty.Int64, ::AutoRTFM::Constants::MagicPrefix);
-                F.setPrefixData(ConstantExpr::getAdd(ClosedFAsInt, MagicPrefix));
+                Constant* const MagicWord = ConstantExpr::getAdd(ClosedFAsInt, MagicPrefix);
+
+                // A hot-patcher such as Live++ redirects a function by writing a 5-byte jump into the bytes just
+                // before its entry, and refuses any function whose preceding bytes are not padding. Hot-patchable
+                // functions therefore get a word of int3 padding between the magic word and the entry, and the
+                // runtime looks for the magic word at entry-16 when entry-8 holds that padding.
+                if (IsHotPatchable(F))
+                {
+                    Constant* const Padding = ConstantDataArray::get(C,
+                        ArrayRef<uint8_t>(::AutoRTFM::Constants::HotPatchPadding));
+                    F.setPrefixData(ConstantStruct::getAnon(C, { MagicWord, Padding }, /* Packed */ true));
+                }
+                else
+                {
+                    F.setPrefixData(MagicWord);
+                }
             }
             else
             {

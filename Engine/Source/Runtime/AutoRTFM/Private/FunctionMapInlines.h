@@ -59,6 +59,18 @@ AUTORTFM_INTERNAL UE_AUTORTFM_FORCEINLINE void* FunctionMapLookupUsingMagicPrefi
 	{
 		return reinterpret_cast<void*>(PrefixData & 0x0000'ffff'ffff'ffff);
 	}
+	// A hot-patchable function has Constants::HotPatchPadding between our
+	// Magic Prefix and its entry. Only the first 3 padding bytes are checked,
+	// as a hot-patcher may have written a jump over the other 5.
+	else if (AUTORTFM_UNLIKELY(0x00cc'cccc == (PrefixData & 0x00ff'ffff)))
+	{
+		static_assert(sizeof(Constants::HotPatchPadding) == sizeof(uint64_t) && Constants::HotPatchPadding[0] == 0xcc);
+		memcpy(&PrefixData, reinterpret_cast<char*>(OpenFn) - sizeof(uint64_t) * 2, sizeof(uint64_t));
+		if (AUTORTFM_LIKELY(Constants::MagicPrefix == (PrefixData & 0xffff'0000'0000'0000)))
+		{
+			return reinterpret_cast<void*>(PrefixData & 0x0000'ffff'ffff'ffff);
+		}
+	}
 	// UBSAN adds a type hash prefix to the function as a "prologue" that
 	// ends preceding our Magic Prefix. They use 0xc105cafe in the
 	// lower 32-bits to distinguish the 64-bit word containing their type
