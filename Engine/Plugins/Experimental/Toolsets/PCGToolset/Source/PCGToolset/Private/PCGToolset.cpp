@@ -458,7 +458,7 @@ bool UPCGToolset::ResetGraphInstanceParams(const APCGVolume* PCGVolume, const TA
 }
 
 // Node Search -----------------------------------------------------------------------------------------------------
-TArray<FString> UPCGToolset::ListNativeNodes(const bool bCommonOnly)
+TArray<FString> UPCGToolset::ListNativeNodes()
 {
 	using namespace PCGToolsetLibrary;
 	TArray<FString> Nodes;
@@ -466,11 +466,6 @@ TArray<FString> UPCGToolset::ListNativeNodes(const bool bCommonOnly)
 	const TMap<FName, UPCGSettings*>& NodeNameToSettingsMap = Graph::GetNodeNameToSettingsMap();
 	for (const auto& [Name, Settings] : NodeNameToSettingsMap)
 	{
-		if (bCommonOnly && !Constants::CommonNativeNodes.Contains(Name.ToString()))
-		{
-			continue;
-		}
-
 		Nodes.Add(Name.ToString());
 	}
 
