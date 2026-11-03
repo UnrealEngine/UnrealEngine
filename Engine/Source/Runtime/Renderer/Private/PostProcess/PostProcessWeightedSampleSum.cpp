@@ -226,6 +226,8 @@ public:
 	class FStaticSampleCount : SHADER_PERMUTATION_INT("STATIC_SAMPLE_COUNT", MAX_FILTER_COMPILE_TIME_SAMPLES + 1);
 	class FCombineAdditive : SHADER_PERMUTATION_BOOL("USE_COMBINE_ADDITIVE");
 	class FManualUVBorder : SHADER_PERMUTATION_BOOL("USE_MANUAL_UV_BORDER");
+	// UE59 web: also weight the additive input's edge taps like a border sampler (web shader platforms only).
+	class FAdditiveBorderEmulation : SHADER_PERMUTATION_BOOL("USE_ADDITIVE_BORDER_EMULATION");
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -249,6 +251,12 @@ public:
 		}
 	}
 
+	// UE59 web: the additive border emulation only exists on web shader platforms, on top of an additive manual-border pass.
+	static bool ShouldCompileAdditiveBorderEmulation(EShaderPlatform Platform, bool bAdditiveBorderEmulation, bool bCombineAdditive, bool bManualUVBorder)
+	{
+		return !bAdditiveBorderEmulation || (IsWebGPUShaderPlatform(Platform) && bCombineAdditive && bManualUVBorder);
+	}
+
 	FFilterShader() = default;
 	FFilterShader(const CompiledShaderInitializerType& Initializer)
 		: FGlobalShader(Initializer)
@@ -261,7 +269,7 @@ public:
 	DECLARE_GLOBAL_SHADER(FFilterPS);
 	SHADER_USE_PARAMETER_STRUCT(FFilterPS, FFilterShader);
 
-	using FPermutationDomain = TShaderPermutationDomain<FStaticSampleCount, FCombineAdditive, FManualUVBorder>;
+	using FPermutationDomain = TShaderPermutationDomain<FStaticSampleCount, FCombineAdditive, FManualUVBorder, FAdditiveBorderEmulation>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FFilterParameters, Filter)
@@ -273,6 +281,11 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (!ShouldCompileAdditiveBorderEmulation(Parameters.Platform, PermutationVector.Get<FAdditiveBorderEmulation>(), PermutationVector.Get<FCombineAdditive>(), PermutationVector.Get<FManualUVBorder>()))
+		{
+			return false;
+		}
 
 		return FFilterShader::ShouldCompilePermutation(Parameters.Platform, PermutationVector.Get<FStaticSampleCount>());
 	}
@@ -313,7 +326,7 @@ public:
 	DECLARE_GLOBAL_SHADER(FFilterCS);
 	SHADER_USE_PARAMETER_STRUCT(FFilterCS, FFilterShader);
 
-	using FPermutationDomain = TShaderPermutationDomain<FStaticSampleCount, FCombineAdditive, FManualUVBorder>;
+	using FPermutationDomain = TShaderPermutationDomain<FStaticSampleCount, FCombineAdditive, FManualUVBorder, FAdditiveBorderEmulation>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FFilterParameters, Filter)
@@ -330,6 +343,13 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (!ShouldCompileAdditiveBorderEmulation(Parameters.Platform, PermutationVector.Get<FAdditiveBorderEmulation>(), PermutationVector.Get<FCombineAdditive>(), PermutationVector.Get<FManualUVBorder>()))
+		{
+			return false;
+		}
+
 		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
 	}
 };
@@ -357,7 +377,15 @@ FScreenPassTexture AddGaussianBlurPass(
 
 	const bool bCombineAdditive = Additive.IsValid();
 
-	const bool bManualUVBorder = Filter.ViewRect.Min != FIntPoint::ZeroValue || Filter.ViewRect.Max != Filter.TextureSRV->Desc.Texture->Desc.Extent;
+	bool bManualUVBorder = Filter.ViewRect.Min != FIntPoint::ZeroValue || Filter.ViewRect.Max != Filter.TextureSRV->Desc.Texture->Desc.Extent;
+
+	// UE59 web: the web RHI has no border address mode (AM_Border becomes clamp-to-edge), so taps past the image edge would
+	// read the edge texel instead of transparent black, brightening bloom near the screen edges. Where the stock path relies
+	// on the hardware border, use the manual UV border instead, plus the matching edge weight on the additive input.
+	const bool bEmulateBorderSampler = !bManualUVBorder && !UseMirrorAddressMode && IsWebGPUShaderPlatform(View.GetShaderPlatform());
+	bManualUVBorder |= bEmulateBorderSampler;
+	const bool bAdditiveBorderEmulation = bEmulateBorderSampler && bCombineAdditive
+		&& Additive.ViewRect.Min == FIntPoint::ZeroValue && Additive.ViewRect.Max == Additive.Texture->Desc.Extent;
 
 	const uint32 SampleCount = SampleOffsets.Num();
 
@@ -403,6 +431,7 @@ FScreenPassTexture AddGaussianBlurPass(
 		PermutationVector.Set<FFilterCS::FCombineAdditive>(bCombineAdditive);
 		PermutationVector.Set<FFilterCS::FStaticSampleCount>(StaticSampleCount);
 		PermutationVector.Set<FFilterPS::FManualUVBorder>(bManualUVBorder);
+		PermutationVector.Set<FFilterCS::FAdditiveBorderEmulation>(bAdditiveBorderEmulation);
 		TShaderMapRef<FFilterCS> ComputeShader(View.ShaderMap, PermutationVector);
 
 		FComputeShaderUtils::AddPass(
@@ -427,6 +456,7 @@ FScreenPassTexture AddGaussianBlurPass(
 		PixelPermutationVector.Set<FFilterPS::FCombineAdditive>(bCombineAdditive);
 		PixelPermutationVector.Set<FFilterPS::FStaticSampleCount>(StaticSampleCount);
 		PixelPermutationVector.Set<FFilterPS::FManualUVBorder>(bManualUVBorder);
+		PixelPermutationVector.Set<FFilterPS::FAdditiveBorderEmulation>(bAdditiveBorderEmulation);
 		TShaderMapRef<FFilterPS> PixelShader(View.ShaderMap, PixelPermutationVector);
 
 		if (StaticSampleCount != 0)
