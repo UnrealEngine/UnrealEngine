@@ -26,6 +26,7 @@ public class MeshPartitionEditor : ModuleRules
 				"EditorSubsystem",
 				"ModelingComponents", // IMeshSculptLayersManager
 				"MeshPartition",
+				"ToolsetCore", // IToolsetProvider, FToolsetRegistration
 			}
 			);
 			
