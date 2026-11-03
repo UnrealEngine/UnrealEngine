@@ -74,10 +74,9 @@ public:
 	UE_API void SetChannelData(TConstArrayView<uint8> InChannelTable, const FVector2f& InTexcoordDesc);
 	const TArray<uint8>& GetChannelTable() const { return ChannelTable; }
 	UE_API void SetChannelTexture(UTexture* InChannelTexture);
-	UTexture* GetChannelTexture() const { return ChannelTexture; }	
-	const TArray<TObjectPtr<UMaterialCacheVirtualTexture>>& GetMaterialCacheTextures() const { return MaterialCacheTextures; }	
-	FVector2f GetChannelTexcoordDesc() const { return ChannelTexcoordDesc; }
-
+	UTexture* GetChannelTexture() const { return ChannelTexture; }
+	const TArray<TObjectPtr<UMaterialCacheVirtualTexture>>& GetMaterialCacheTextures() const { return MaterialCacheTextures; }
+	
 	void SetChannelGenerationMesh(const MeshPartition::FSectionChannelGenerationMeshData& InSection) { SectionChannelMesh = InSection; }
 	const MeshPartition::FSectionChannelGenerationMeshData& GetChannelGenerationMesh() const { return SectionChannelMesh; }
 

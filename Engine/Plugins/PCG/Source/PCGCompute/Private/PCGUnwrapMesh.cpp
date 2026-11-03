@@ -19,7 +19,6 @@ namespace PCGUnwrapMesh
 		SHADER_USE_PARAMETER_STRUCT(FPCGUnwrapMeshVS, FGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-			SHADER_PARAMETER(FVector3f, PositionOffset)
 		END_SHADER_PARAMETER_STRUCT()
 	};
 
@@ -136,7 +135,6 @@ namespace PCGUnwrapMesh
 			[PassParameters, VertexShader, PixelShader, Params, VertexDecl](FRHICommandList& RHICmdList)
 			{
 				FPCGUnwrapMeshVS::FParameters VSParams;
-				VSParams.PositionOffset = Params.PositionOffset;
 				FPCGUnwrapMeshPS::FParameters PSParams = *PassParameters;
 
 				FGraphicsPipelineStateInitializer PSOInit;
