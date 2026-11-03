@@ -107,6 +107,7 @@
       <SubType>Component</SubType>
     </Compile>
     <Compile Include="ProvideSolutionProperties.cs" />
+    <Compile Include="ProvideTextMateGrammars.cs" />
     <Compile Include="QuickBuild.cs" />
     <Compile Include="StartupProjectSelector.cs" />
     <Compile Include="UnrealProjectBuilder.cs" />
@@ -119,6 +120,19 @@
     <Compile Include="WatchQuickAdd.cs" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Verse TextMate files. VS applies a theme only to the grammar sharing its file name (verse.tmLanguage.*). -->
+    <Content Include="Grammars\verse.tmLanguage.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
+    <Content Include="Grammars\verse.tmLanguage.tmTheme">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
+    <Content Include="verse-language-configuration.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
     <Content Include="UnrealVS.settings.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <IncludeInVSIX>true</IncludeInVSIX>

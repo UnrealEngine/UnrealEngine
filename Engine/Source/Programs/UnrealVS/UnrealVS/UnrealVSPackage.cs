@@ -67,6 +67,8 @@ namespace UnrealVS
 	[ProvideUnrealVSSettings]
 	[ProvideSolutionProperties(GuidList.UnrealVSPackageString)]
 
+	[ProvideTextMateGrammars(ExtensionName, "Grammars", ScopeName = "source.verse", LanguageConfiguration = "verse-language-configuration.json")]
+
 	/// <summary>
 	/// UnrealVSPackage implements Package abstract class.  This is the main class that is registered
 	/// with Visual Studio shell and serves as the entry point into our extension
@@ -83,7 +85,7 @@ namespace UnrealVS
 	{
 		/** Constants */
 
-		private const string VersionString = "v1.92";
+		private const string VersionString = "v1.93";
 		private const string UnrealSolutionFileNamePrefix = "UE";
 		private const string ExtensionName = "UnrealVS";
 		private const string CommandLineOptionKey = ExtensionName + "CommandLineMRU";

@@ -1,0 +1,15 @@
+{
+	"comments": {
+		"lineComment": "#",
+		"blockComment": [ "<#", "#>" ]
+	},
+	"brackets": [
+		[ "{", "}" ],
+		[ "[", "]" ],
+		[ "(", ")" ]
+	],
+	"indentationRules": {
+		"increaseIndentPattern": "^[^#]*([:]|[!]|[:][>]|[<][#][>]|[=]|[.])[\\s\\t]*($|[#])",
+		"decreaseIndentPattern": ".^"
+	}
+}

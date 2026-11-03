@@ -1,3 +1,6 @@
+1.93.0.0
+* Add Verse syntax highlighting (.verse, .versetest).
+
 1.92.0.2
 * Disable Compile and Profile Single File when the active platform is not Win64, since CompileScore needs MSVC timing output.
 
