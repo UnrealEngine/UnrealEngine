@@ -45,7 +45,7 @@
 			"Name" : "OpenExrWrapper",
 			"Type" : "RuntimeNoCommandlet",
 			"LoadingPhase" : "PostEngineInit",
-			"PlatformAllowList" : [ "Mac", "Win64" ]
+			"PlatformAllowList" : [ "Mac", "Win64", "Linux" ]
 		},
 		{
 			"Name" : "ExrReaderGpu",
