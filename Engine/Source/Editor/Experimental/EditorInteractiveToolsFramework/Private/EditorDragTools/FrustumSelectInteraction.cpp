@@ -155,6 +155,22 @@ UFrustumSelectInteraction::UFrustumSelectInteraction()
 
 FInputRayHit UFrustumSelectInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
 {
+	if (!IsEnabled())
+	{
+		return FInputRayHit();
+	}
+
+	// Ortho viewports marquee via UBoxSelectInteraction instead (the same routing the legacy drag
+	// tools use, see FMouseDeltaTracker::ConditionalBeginUsingDragTool); side planes through the
+	// camera position do not bound a meaningful region under an orthographic projection.
+	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	{
+		if (EditorViewportClient->IsOrtho())
+		{
+			return FInputRayHit();
+		}
+	}
+
 	return FInputRayHit(TNumericLimits<float>::Max()); // bHit is true. Depth is max to lose the standard tiebreaker.
 }
 
@@ -173,7 +189,7 @@ void UFrustumSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 	// Remove any active hover objects
 	FLevelEditorViewportClient::ClearHoverFromObjects();
 
-	const FVector2D MouseDownPosition = ClickDragInputBehavior->GetMouseDownPosition();
+	const FVector2D MouseDownPosition = ClickDragInputBehavior->GetMouseDownRay().ScreenPosition;
 	Start = FVector(MouseDownPosition.X, MouseDownPosition.Y, 0);
 	End = Start;
 }

@@ -81,6 +81,11 @@ UBoxSelectInteraction::UBoxSelectInteraction()
 
 FInputRayHit UBoxSelectInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
 {
+	if (!IsEnabled())
+	{
+		return FInputRayHit();
+	}
+
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{
 		if (EditorViewportClient->IsOrtho())
@@ -114,7 +119,7 @@ void UBoxSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 	OnActivateTool().Broadcast();
 	bIsDragging = true;
 
-	const FVector2D MouseDownPosition = ClickDragInputBehavior->GetMouseDownPosition();
+	const FVector2D MouseDownPosition = ClickDragInputBehavior->GetMouseDownRay().ScreenPosition;
 	Start = FVector(MouseDownPosition.X, MouseDownPosition.Y, 0.0);
 	End = Start;
 
