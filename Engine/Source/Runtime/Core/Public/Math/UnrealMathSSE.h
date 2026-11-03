@@ -416,6 +416,10 @@ FORCEINLINE constexpr VectorRegister4Int MakeVectorRegisterIntConstant(int32 X, 
 {
 #if !PLATFORM_LITTLE_ENDIAN
 #error Big-endian unimplemented
+#elif PLATFORM_HTML5
+	// Emscripten's __m128i (v128_t) is a vector of four int32, not two int64: the int64 pair below would be narrowed to
+	// { X, Z, 0, 0 }, which breaks IntAllMask (VectorIntNot, VectorIntCompareGE/LE/NEQ), IntOne, IntMinusOne and the sign masks.
+	return VectorRegister4Int { X, Y, Z, W };
 #elif defined(_MSC_VER) && !defined(__clang__)
     return {static_cast<char>(X >> 0), static_cast<char>(X >> 8), static_cast<char>(X >> 16), static_cast<char>(X >> 24),
             static_cast<char>(Y >> 0), static_cast<char>(Y >> 8), static_cast<char>(Y >> 16), static_cast<char>(Y >> 24), 
