@@ -602,6 +602,9 @@ public:
 	const TArray<TObjectPtr<UObject>>& GetExtraEditorNodes() const { return ExtraEditorNodes; }
 	UE_API void SetExtraEditorNodes(const TArray<TObjectPtr<const UObject>>& InNodes);
 
+	/** Stores copies of editor extras and optionally maps the supplied objects to those copies. */
+	UE_API void SetExtraEditorNodes(const TArray<TObjectPtr<const UObject>>& InNodes, TMap<const UObject*, UObject*>* OutNodeMapping);
+
 	const TArray<FPCGGraphCommentNodeData>& GetCommentNodes() const { return CommentNodes; }
 	void SetCommentNodes(TArray<FPCGGraphCommentNodeData> InNodes) { CommentNodes = std::move(InNodes); }
 	UE_API void RemoveCommentNode(const FGuid& InNodeGUID);

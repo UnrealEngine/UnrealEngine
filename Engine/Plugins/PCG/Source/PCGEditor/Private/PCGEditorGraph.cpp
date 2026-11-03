@@ -186,7 +186,7 @@ void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCrea
 	CreateLinks(GraphNode, bCreateInbound, bCreateOutbound, PCGNodeToPCGEditorNodeMap);
 }
 
-void UPCGEditorGraph::ReplicateExtraNodes() const
+void UPCGEditorGraph::ReplicateExtraNodes(TMap<const UObject*, UObject*>* OutNodeMapping) const
 {
 	if (UPCGGraph* PCGGraph = GetPCGGraph())
 	{
@@ -206,7 +206,7 @@ void UPCGEditorGraph::ReplicateExtraNodes() const
 
 		}
 
-		PCGGraph->SetExtraEditorNodes(ExtraNodes);
+		PCGGraph->SetExtraEditorNodes(ExtraNodes, OutNodeMapping);
 		PCGGraph->SetCommentNodes(std::move(CommentData));
 	}
 }
