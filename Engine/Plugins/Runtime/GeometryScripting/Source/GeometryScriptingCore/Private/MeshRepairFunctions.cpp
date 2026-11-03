@@ -2,6 +2,7 @@
 
 #include "GeometryScript/MeshRepairFunctions.h"
 
+#include "DegenerateTriangleUtil.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
@@ -445,43 +446,16 @@ UDynamicMesh* UGeometryScriptLibrary_MeshRepairFunctions::RepairMeshDegenerateGe
 
 	bool bModified = false;
 
-	auto DeleteByAreaPass = [&bModified, &Options](FDynamicMesh3& EditMesh)
+	auto DeleteDegeneratePass = [&bModified, &Options](FDynamicMesh3& EditMesh)
 	{
-		TArray<int32> ToDelete;
-		for (int32 tid : EditMesh.TriangleIndicesItr())
-		{
-			if (EditMesh.GetTriArea(tid) < Options.MinTriangleArea)
-			{
-				ToDelete.Add(tid);
-			}
-		}
-		FDynamicMeshEditor Editor(&EditMesh);
-		Editor.RemoveTriangles(ToDelete, true);
-		bModified = true;
-	};
-
-	auto DeleteByEdgePass = [&bModified, &Options](FDynamicMesh3& EditMesh)
-	{
-		TArray<int32> ToDelete;
-		for (int32 eid : EditMesh.EdgeIndicesItr())
-		{
-			FDynamicMesh3::FEdge Edge = EditMesh.GetEdge(eid);
-			if ( Distance(EditMesh.GetVertex(Edge.Vert.A), EditMesh.GetVertex(Edge.Vert.B)) < Options.MinEdgeLength )
-			{
-				ToDelete.AddUnique(Edge.Tri.A);
-				if (Edge.Tri.B != IndexConstants::InvalidID)
-				{
-					ToDelete.AddUnique(Edge.Tri.B);
-				}
-			}
-		}
+		const TArray<int32> ToDelete = UE::Private::DegenerateTriangles::CollectDegenerateTriangles(EditMesh, Options.MinTriangleArea, Options.MinEdgeLength);
 		FDynamicMeshEditor Editor(&EditMesh);
 		Editor.RemoveTriangles(ToDelete, true);
 		bModified = true;
 	};
 
 
-	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh) 
+	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh)
 	{
 		bool bTryRepair = (Options.Mode != EGeometryScriptRepairMeshMode::DeleteOnly);
 		bool bDoDelete = (Options.Mode != EGeometryScriptRepairMeshMode::RepairOrSkip);
@@ -513,8 +487,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshRepairFunctions::RepairMeshDegenerateGe
 
 		if (bDoDelete)
 		{
-			DeleteByAreaPass(EditMesh);
-			DeleteByEdgePass(EditMesh);
+			DeleteDegeneratePass(EditMesh);
 		}
 
 		if (bModified && Options.bCompactOnCompletion)
