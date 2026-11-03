@@ -1033,12 +1033,19 @@ namespace HordeServer.Tests.Compute
 		[TestMethod]
 		public async Task Connection_UbaCache_CacheServerNotDefined_Async()
 		{
-			ComputeServiceException cse1 = await Assert.ThrowsExactlyAsync<ComputeServiceException>(() => AllocateWithAgentAsync(useUbaCache: true, ubaConfig: null));
-			Assert.IsTrue(cse1.Message.StartsWith("No UBA cache server defined for compute cluster", StringComparison.Ordinal));
-			
-			UbaComputeClusterConfig uccc = new() { CacheEndpoint = "localhost:7009", CacheHttpEndpoint = null, CacheHttpCrypto = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" };
-			ComputeServiceException cse2 = await Assert.ThrowsExactlyAsync<ComputeServiceException>(() => AllocateWithAgentAsync(useUbaCache: true, ubaConfig: uccc));
-			Assert.IsTrue(cse2.Message.StartsWith("No UBA cache server defined for compute cluster", StringComparison.Ordinal));
+			// A cluster without a cache still hands out compute, just without UBA cache settings
+			ComputeResource? cr1 = await AllocateWithAgentAsync(useUbaCache: true, ubaConfig: null);
+			Assert.IsNotNull(cr1);
+			Assert.IsNull(cr1.Uba);
+		}
+		
+		[TestMethod]
+		public void UbaCacheConfiguredDetection()
+		{
+			Assert.IsFalse(ComputeService.IsUbaCacheConfigured(new ComputeClusterConfig()));
+			Assert.IsFalse(ComputeService.IsUbaCacheConfigured(new ComputeClusterConfig { Uba = new UbaComputeClusterConfig { CacheEndpoint = "localhost:7009", CacheHttpEndpoint = null, CacheHttpCrypto = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } }));
+			Assert.IsFalse(ComputeService.IsUbaCacheConfigured(new ComputeClusterConfig { Uba = new UbaComputeClusterConfig { CacheEndpoint = "", CacheHttpEndpoint = "localhost:7010", CacheHttpCrypto = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } }));
+			Assert.IsTrue(ComputeService.IsUbaCacheConfigured(new ComputeClusterConfig { Uba = new UbaComputeClusterConfig { CacheEndpoint = "localhost:7009", CacheHttpEndpoint = "localhost:7010", CacheHttpCrypto = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } }));
 		}
 		
 		#endregion Connection

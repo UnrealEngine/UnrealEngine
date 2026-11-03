@@ -254,7 +254,7 @@ namespace HordeServer
 	/// <summary>
 	/// Configuration settings for Unreal Build Accelerator (UBA) for a compute cluster
 	/// Contains cache server connectivity and other UBA-related settings.
-	/// Ensure all cache related fields are non-null to activate use of cache.
+	/// Set all three cache related fields to activate use of cache, or none of them to have no cache. A partial setting is a config error.
 	/// </summary>
 	public class UbaComputeClusterConfig
 	{
@@ -344,6 +344,15 @@ namespace HordeServer
 		/// <param name="parentAcl">The parent config instance</param>
 		public void PostLoad(AclConfig parentAcl)
 		{
+			if (Uba != null)
+			{
+				int numSet = new[] { Uba.CacheEndpoint, Uba.CacheHttpEndpoint, Uba.CacheHttpCrypto }.Count(x => !String.IsNullOrEmpty(x));
+				if (numSet != 0 && numSet != 3)
+				{
+					throw new InvalidDataException($"Compute cluster '{Id}' has an incomplete UBA cache configuration. Set all of CacheEndpoint, CacheHttpEndpoint and CacheHttpCrypto, or none of them.");
+				}
+			}
+			
 			AclAction[] aclActions = AclConfig.GetActions(
 				[
 					typeof(AgentAclAction),

@@ -173,7 +173,7 @@ namespace HordeServer.Compute
 		}
 
 		/// <summary>
-		/// Request a UBA cache server session
+		/// Request a UBA cache server session. Returns an empty cache endpoint if the cluster has no cache configured.
 		/// </summary>
 		/// <param name="clusterId">ID of the compute cluster</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
@@ -185,6 +185,12 @@ namespace HordeServer.Compute
 			if (!_computeConfig.Value.TryGetComputeCluster(clusterId, out ComputeClusterConfig? clusterConfig))
 			{
 				return NotFound(clusterId);
+			}
+			
+			if (!ComputeService.IsUbaCacheConfigured(clusterConfig))
+			{
+				// Not an error, the cluster just has no cache. Clients treat an empty endpoint as "no cache".
+				return new UbaConfig(String.Empty, String.Empty, false);
 			}
 			
 			UbaComputeResource ucr = await _computeService.AllocateUbaCacheServerAsync(User, clusterConfig, 120, cancellationToken);

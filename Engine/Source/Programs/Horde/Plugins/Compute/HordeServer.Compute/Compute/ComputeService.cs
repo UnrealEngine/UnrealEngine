@@ -497,9 +497,9 @@ namespace HordeServer.Compute
 			}
 			
 			Task<UbaComputeResource>? ubaCache = null;
-			if (arp.UseUbaCache ?? false)
+			if ((arp.UseUbaCache ?? false) && IsUbaCacheConfigured(clusterConfig))
 			{
-				// Allocate UBA cache session key in the background, await the task later
+				// A cluster without a cache just returns no UBA settings. Allocate UBA cache session key in the background, await the task later
 				ubaCache = AllocateUbaCacheServerAsync(arp.User, clusterConfig, 120, cancellationToken);
 			}
 
@@ -602,9 +602,17 @@ namespace HordeServer.Compute
 			}
 		}
 		
+		/// <summary>
+		/// Whether the cluster has a complete UBA cache server definition. A cluster without one simply has no cache.
+		/// </summary>
+		internal static bool IsUbaCacheConfigured(ComputeClusterConfig clusterConfig)
+		{
+			return !String.IsNullOrEmpty(clusterConfig.Uba?.CacheEndpoint) && !String.IsNullOrEmpty(clusterConfig.Uba.CacheHttpEndpoint) && !String.IsNullOrEmpty(clusterConfig.Uba.CacheHttpCrypto);
+		}
+		
 		internal static bool VerifyUbaCache(ClaimsPrincipal user, ComputeClusterConfig clusterConfig)
 		{
-			if (clusterConfig.Uba?.CacheEndpoint == null || clusterConfig.Uba.CacheHttpEndpoint == null || clusterConfig.Uba.CacheHttpCrypto == null)
+			if (!IsUbaCacheConfigured(clusterConfig))
 			{
 				throw new ComputeServiceException($"No UBA cache server defined for compute cluster {clusterConfig.Id}") { ShowToUser = true };
 			}
@@ -1237,13 +1245,14 @@ return deleted";
 		public async Task<UbaComputeResource> AllocateUbaCacheServerAsync(
 			ClaimsPrincipal user, ComputeClusterConfig clusterConfig, int ttl, CancellationToken cancellationToken, HttpClient? httpClient = null)
 		{
-			string? cacheEndpoint = clusterConfig.Uba?.CacheEndpoint;
-			string? httpEndpoint = clusterConfig.Uba?.CacheHttpEndpoint;
-			string? httpCrypto = clusterConfig.Uba?.CacheHttpCrypto;
-			if (cacheEndpoint == null || httpEndpoint == null || httpCrypto == null)
+			if (!IsUbaCacheConfigured(clusterConfig))
 			{
 				throw new ComputeServiceException($"No UBA cache server defined for compute cluster {clusterConfig.Id}") { ShowToUser = true };
 			}
+			
+			string cacheEndpoint = clusterConfig.Uba!.CacheEndpoint!;
+			string httpEndpoint = clusterConfig.Uba.CacheHttpEndpoint!;
+			string httpCrypto = clusterConfig.Uba.CacheHttpCrypto!;
 			
 			bool hasReadAccess = clusterConfig.Authorize(ComputeAclAction.UbaCacheRead, user);
 			bool hasWriteAccess = clusterConfig.Authorize(ComputeAclAction.UbaCacheWrite, user);
