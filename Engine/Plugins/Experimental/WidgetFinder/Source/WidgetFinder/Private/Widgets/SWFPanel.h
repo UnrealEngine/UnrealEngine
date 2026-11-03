@@ -32,14 +32,12 @@ namespace UE::WidgetFinder::Private::Widgets
 	class SDetails;
 
 	/**
-	 * Content of the browser: a service Start/Stop toggle, a search box, tree navigation, an options menu and
-	 * a list of cached widget records. Hosted in an editor dock tab or, at runtime, a standalone window (see
-	 * FWidgetFinderModule::CreatePanel).
+	 * Content of the browser: a Start/Stop toggle, a search box, tree navigation, an options menu and a record list.
+	 * Hosted in an editor dock tab, or at runtime in a standalone window (see UWidgetFinderSubsystem::CreatePanel).
 	 *
-	 * The service is off by default, so the panel opens empty and every control needing a store is disabled
-	 * until it starts. Purely a view over the module-owned FQueryService: it runs queries and
-	 * resolves live widgets through the service and holds only view state. Closing it clears the highlight
-	 * but leaves the service running for agent queries.
+	 * The service is off by default, so the panel opens empty with its store controls disabled until it starts.
+	 * A pure view over the subsystem-owned FQueryService, holding only view state.
+	 * Closing it clears the highlight but leaves the service running for agent queries.
 	 */
 	class SBrowserPanel : public SCompoundWidget
 	{
@@ -125,7 +123,7 @@ namespace UE::WidgetFinder::Private::Widgets
 		 */
 		void RefreshSelectedRowsFromStore();
 
-		/** The shared query engine, owned by FWidgetFinderModule. Weak, as the tab manager can keep us alive past it. */
+		/** The shared query engine, owned by UWidgetFinderSubsystem. Weak, since a dock tab can outlive it. */
 		TWeakPtr<FQueryService> WeakService;
 
 		TArray<FRecordPtr> VisibleRows;

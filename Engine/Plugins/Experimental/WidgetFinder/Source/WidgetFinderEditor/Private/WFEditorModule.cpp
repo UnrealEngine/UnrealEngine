@@ -3,6 +3,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Internationalization/Internationalization.h"
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "SDocumentationToolTip.h"
@@ -10,8 +11,9 @@
 #include "UObject/NameTypes.h"
 #include "WFCoreRecord.h"
 #include "WFExtensions.h"
-#include "WFModule.h"
+#include "WFSubsystem.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/SToolTip.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
@@ -24,10 +26,11 @@ namespace UE::WidgetFinderEditor::Private
 
 	static TSharedRef<SDockTab> SpawnPanelTab(const FSpawnTabArgs& /*Args*/)
 	{
+		UWidgetFinderSubsystem* Subsystem = UWidgetFinderSubsystem::Get();
 		return SNew(SDockTab)
 			.TabRole(ETabRole::NomadTab)
 			[
-				WidgetFinder::FWidgetFinderModule::Get().CreatePanel()
+				Subsystem ? Subsystem->CreatePanel() : SNullWidget::NullWidget
 			];
 	}
 
@@ -94,12 +97,15 @@ namespace UE::WidgetFinderEditor::Private
 				.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Search"))
 				.SetGroup(WorkspaceMenu::GetMenuStructure().GetDeveloperToolsDebugCategory());
 
-			// So WidgetFinder.Open focuses this panel instead of opening a second one in its own window.
-			FWidgetFinderModule::Get().SetPanelSurfaceHandler(
-				FOnSurfaceWidgetFinderPanel::CreateLambda([]
-				{
-					FGlobalTabmanager::Get()->TryInvokeTab(TabId);
-				}));
+			// The subsystem is created during engine init, after this module starts in the editor.
+			if (UWidgetFinderSubsystem::Get())
+			{
+				BindPanelSurfaceHandler();
+			}
+			else
+			{
+				PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FWidgetFinderEditorModule::BindPanelSurfaceHandler);
+			}
 
 			// The runtime module owns the term, this only adds another source for it.
 			PRAGMA_DISABLE_INTERNAL_WARNINGS
@@ -117,20 +123,41 @@ namespace UE::WidgetFinderEditor::Private
 				FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TabId);
 			}
 
-			// The extractor's code lives in this module's image, so it must go before we unload; and the panel
-			// handler must stop claiming to surface, so the runtime module falls back to its own window.
+			FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+
+			// The panel handler must stop claiming to surface, so the subsystem falls back to its own window.
+			if (UWidgetFinderSubsystem* Subsystem = UWidgetFinderSubsystem::Get())
+			{
+				Subsystem->SetPanelSurfaceHandler(UWidgetFinderSubsystem::FOnSurfaceWidgetFinderPanel());
+			}
+
+			// The extractor's code lives in this module's image, so it must go before we unload.
 			if (FModuleManager::Get().IsModuleLoaded("WidgetFinder"))
 			{
 				PRAGMA_DISABLE_INTERNAL_WARNINGS
 				WidgetFinder::UnregisterWidgetTraitExtractor(TooltipExtractorHandle);
 				PRAGMA_ENABLE_INTERNAL_WARNINGS
-				WidgetFinder::FWidgetFinderModule::Get().SetPanelSurfaceHandler(WidgetFinder::FOnSurfaceWidgetFinderPanel());
 			}
 		}
 
 	private:
+		/** So WidgetFinder.Open focuses this panel instead of opening a second one in its own window. */
+		void BindPanelSurfaceHandler()
+		{
+			if (UWidgetFinderSubsystem* Subsystem = UWidgetFinderSubsystem::Get())
+			{
+				Subsystem->SetPanelSurfaceHandler(UWidgetFinderSubsystem::FOnSurfaceWidgetFinderPanel::CreateLambda([]
+				{
+					FGlobalTabmanager::Get()->TryInvokeTab(TabId);
+				}));
+			}
+		}
+
 		/** Removes ExtractDocumentationTooltipText from the runtime module's registry on shutdown. */
 		WidgetFinder::FTraitExtractorHandle TooltipExtractorHandle;
+
+		/** Defers BindPanelSurfaceHandler until the engine, and so the subsystem, exists. */
+		FDelegateHandle PostEngineInitHandle;
 	};
 }
 

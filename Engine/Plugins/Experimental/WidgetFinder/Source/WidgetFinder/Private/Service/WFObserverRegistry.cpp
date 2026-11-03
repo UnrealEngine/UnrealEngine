@@ -42,36 +42,32 @@ namespace UE::WidgetFinder::Private
 			"The Widget Finder query observers were released, so the wait was cancelled."));
 	}
 
-	int32 FObserverRegistry::Register(FQueryNodePtr ParsedQuery, const FObserverInput& Input)
+	int32 FObserverRegistry::Register(FQueryNodePtr ParsedQuery, const FWidgetFinderWaitRequest& Request, FOnQueryObserverResolved OnResolved)
 	{
 		FQueryObserverInternal Observer;
 		Observer.Id = NextObserverId++;
-		Observer.Input = Input;
+		Observer.Request = Request;
+		Observer.OnResolved = MoveTemp(OnResolved);
 		Observer.ParsedQuery = MoveTemp(ParsedQuery);
-		if (Input.TimeoutSeconds.IsSet())
+
+		// Negative waits indefinitely, so leave the deadline unset.
+		if (Request.TimeoutSeconds >= 0.0)
 		{
-			Observer.DeadlineSeconds = FPlatformTime::Seconds() + Input.TimeoutSeconds.GetValue();
+			Observer.DeadlineSeconds = FPlatformTime::Seconds() + Request.TimeoutSeconds;
 		}
 
 		const int32 Id = Observer.Id;
 
 		// Once against the store as it stands, so an already-true condition resolves without waiting for a flush.
-		// Any backlog reaches it through the next flush broadcast.
-		const bool bConditionMet = EvaluateCondition(Observer);
-		Observer.bLastConditionMet = bConditionMet;
-
-		// A deadline already past means check once, then give up, without ever queuing.
-		const bool bExpired = Observer.DeadlineSeconds.IsSet() && FPlatformTime::Seconds() >= Observer.DeadlineSeconds.GetValue();
-
-		// An already-satisfied single-shot, or a multi with no time left for a second edge, resolves now.
-		// A met condition wins over an expired deadline: already being here is a success, not a timeout.
-		if (bConditionMet && (!Input.bMulti || bExpired))
+		// Any backlog reaches it through the next flush broadcast. A met condition wins over an expired deadline.
+		if (EvaluateCondition(Observer))
 		{
 			Resolve(MoveTemp(Observer), /*bTimedOut*/ false);
 			return Id;
 		}
 
-		if (bExpired)
+		// A deadline already past means check once, then give up, without ever queuing.
+		if (Observer.DeadlineSeconds.IsSet() && FPlatformTime::Seconds() >= Observer.DeadlineSeconds.GetValue())
 		{
 			Resolve(MoveTemp(Observer), /*bTimedOut*/ true);
 			return Id;
@@ -79,15 +75,6 @@ namespace UE::WidgetFinder::Private
 
 		const bool bHasDeadline = Observer.DeadlineSeconds.IsSet();
 		Observers.Add(Id, MoveTemp(Observer));
-
-		// An already-satisfied multi observer fires its first edge now, from the queued entry, not the moved-from local.
-		if (bConditionMet && Input.bMulti)
-		{
-			if (const FQueryObserverInternal* Queued = Observers.Find(Id))
-			{
-				Resolve(*Queued, /*bTimedOut*/ false);
-			}
-		}
 
 		if (bHasDeadline)
 		{
@@ -114,34 +101,15 @@ namespace UE::WidgetFinder::Private
 		Observers.GenerateKeyArray(Ids);
 		for (const int32 Id : Ids)
 		{
-			FQueryObserverInternal* Observer = Observers.Find(Id);
-			if (Observer == nullptr)
+			const FQueryObserverInternal* Observer = Observers.Find(Id);
+			if (Observer == nullptr || !EvaluateCondition(*Observer))
 			{
 				continue;
 			}
 
-			const bool bConditionMet = EvaluateCondition(*Observer);
-
-			// Only on a rising edge, so a multi observer notifies once per appearance, not every flush.
-			if (bConditionMet && !Observer->bLastConditionMet)
-			{
-				if (Observer->Input.bMulti)
-				{
-					// Before resolving, and do not touch Observer after: the handler may remove or move it.
-					Observer->bLastConditionMet = true;
-					Resolve(*Observer, /*bTimedOut*/ false);
-				}
-				else
-				{
-					FQueryObserverInternal Removed;
-					Observers.RemoveAndCopyValue(Id, Removed);
-					Resolve(MoveTemp(Removed), /*bTimedOut*/ false);
-				}
-			}
-			else
-			{
-				Observer->bLastConditionMet = bConditionMet;
-			}
+			FQueryObserverInternal Removed;
+			Observers.RemoveAndCopyValue(Id, Removed);
+			Resolve(MoveTemp(Removed), /*bTimedOut*/ false);
 		}
 	}
 
@@ -158,12 +126,12 @@ namespace UE::WidgetFinder::Private
 
 		for (const TPair<int32, FQueryObserverInternal>& Pair : Cancelled)
 		{
-			// Not through Resolve, which re-runs the query to collect hits, while cancellation happens with the
-			// store already closed. An error output carries no hits, matching a failed registration.
-			FObserverOutput Output;
-			Output.ObserverId = Pair.Value.Id;
-			Output.ErrorMessage = Reason;
-			Pair.Value.Input.OnResolved.ExecuteIfBound(Output);
+			// Not through Resolve, which re-runs the query while the store is already closed.
+			// An error response carries no results, matching a failed registration.
+			FWidgetFinderWaitResponse Response;
+			Response.bSuccess = false;
+			Response.ErrorMessage = Reason;
+			Pair.Value.OnResolved.ExecuteIfBound(Response);
 		}
 	}
 
@@ -177,32 +145,23 @@ namespace UE::WidgetFinder::Private
 		{
 			return false; // no store open, so not met. Any timeout still resolves it
 		}
-		return CompareCount(Result.TotalMatchCount, Observer.Input.Comparison, Observer.Input.Threshold);
+		return CompareCount(Result.TotalMatchCount, Observer.Request.Comparison, Observer.Request.Threshold);
 	}
 
 	void FObserverRegistry::Resolve(FQueryObserverInternal Observer, bool bTimedOut)
 	{
-		FObserverOutput Output;
-		Output.ObserverId = Observer.Id;
-		Output.bTimedOut = bTimedOut;
-		Output.bConditionMet = !bTimedOut;
+		FWidgetFinderWaitResponse Response;
+		Response.bTimedOut = bTimedOut;
+		Response.bConditionMet = !bTimedOut;
 
-		// Once more, paged, to hand back the widgets the caller mints refs from. These hits reflect the store
-		// exactly at resolution, with no caller re-query race.
-		FQueryExec Exec;
-		Exec.Limit = Observer.Input.ResultLimit;
-		if (Observer.Input.ResultOffset > 0)
-		{
-			Exec.Offset = Observer.Input.ResultOffset;
-		}
-
+		// Once more, paged, to return the matches as the store stands at resolution, with no re-query race.
 		FQueryResult Result;
-		if (Service.RunQuery(Observer.ParsedQuery, Exec, Result))
+		if (Service.RunQuery(Observer.ParsedQuery, FQueryExec::FromRequest(Observer.Request), Result))
 		{
-			Service.BuildQueryOutput(Result, Output);
+			Service.BuildQueryResponse(Result, Response);
 		}
 
-		Observer.Input.OnResolved.ExecuteIfBound(Output);
+		Observer.OnResolved.ExecuteIfBound(Response);
 	}
 
 	void FObserverRegistry::EnsureTimeoutTicker()
@@ -231,7 +190,6 @@ namespace UE::WidgetFinder::Private
 			}
 			if (Now >= Observer->DeadlineSeconds.GetValue())
 			{
-				// A timeout is the observer's lifetime cap, so it removes single and multi alike.
 				FQueryObserverInternal Removed;
 				Observers.RemoveAndCopyValue(Id, Removed);
 				Resolve(MoveTemp(Removed), /*bTimedOut*/ true);
