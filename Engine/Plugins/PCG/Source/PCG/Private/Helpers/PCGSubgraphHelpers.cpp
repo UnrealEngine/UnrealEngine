@@ -236,8 +236,9 @@ namespace PCGSubgraphHelpersExtra
 	{
 		check(OriginalGraph && NewGraph);
 
-		// Not needed if we are creating a new embedded graph (and not an asset)
-		if(NewGraph->GetEmbeddedParentGraph() == OriginalGraph)
+		// Embedded graphs with the same root can keep sharing their existing embedded dependencies.
+		const UPCGGraph* OriginalRootGraph = OriginalGraph->IsEmbeddedSubgraph() ? OriginalGraph->GetEmbeddedParentGraph() : OriginalGraph;
+		if (NewGraph->GetEmbeddedParentGraph() == OriginalRootGraph)
 		{
 			return;
 		}

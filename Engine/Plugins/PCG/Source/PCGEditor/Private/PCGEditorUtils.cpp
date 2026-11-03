@@ -3,11 +3,21 @@
 #include "PCGEditorUtils.h"
 
 #include "PCGDataAsset.h"
+#include "PCGEditor.h"
+#include "PCGEditorGraph.h"
 #include "PCGGraph.h"
+#include "PCGGraphFactory.h"
+#include "PCGNode.h"
+#include "PCGSubgraph.h"
 #include "Elements/PCGExecuteBlueprint.h"
+#include "Helpers/PCGSubgraphHelpers.h"
+#include "Nodes/PCGEditorGraphNodeComment.h"
+#include "Schema/PCGEditorGraphSchema.h"
 
 #include "AssetToolsModule.h"
+#include "AssetViewUtils.h"
 #include "ContentBrowserModule.h"
+#include "EdGraphNode_Comment.h"
 #include "Editor.h"
 #include "FrontendFilterBase.h"
 #include "IAssetTools.h"
@@ -20,13 +30,22 @@
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/BlueprintSupport.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
+#include "EdGraph/EdGraphNode.h"
+#include "Editor/PCGGraphComment.h"
 #include "Filters/SBasicFilterBar.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Math/IntPoint.h"
+#include "Math/IntRect.h"
+#include "Misc/Guid.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Types/SlateEnums.h"
+#include "UObject/Package.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -34,6 +53,92 @@
 #include "Widgets/SWindow.h"
 
 #define LOCTEXT_NAMESPACE "PCGEditorUtils"
+
+namespace PCGEditorUtils
+{
+	// Returns the owning graph asset for an embedded graph, or Graph itself.
+	static UPCGGraph* GetRootGraph(UPCGGraph* Graph)
+	{
+		return Graph && Graph->IsEmbeddedSubgraph() ? Graph->GetEmbeddedParentGraph() : Graph;
+	}
+
+	// Embedded graph documents share the editor of their owning graph asset.
+	static TSharedPtr<FPCGEditor> FindGraphEditor(UPCGGraph* Graph)
+	{
+		UPCGGraph* RootGraph = GetRootGraph(Graph);
+		UPCGEditorGraph* EditorGraph = RootGraph ? RootGraph->GetEditorGraph() : nullptr;
+		return EditorGraph ? EditorGraph->GetEditor().Pin() : nullptr;
+	}
+
+	// Checks whether the graph can be edited, returning a failure reason if it cannot.
+	static bool CanEditGraph(UPCGGraph* Graph, FText& OutFailReason)
+	{
+		if (!IsValid(Graph) || Graph->GetPackage()->HasAnyPackageFlags(PKG_Cooked))
+		{
+			OutFailReason = LOCTEXT("InvalidCollapseGraph", "A valid editable PCG graph is required.");
+			return false;
+		}
+
+		const TSharedPtr<FPCGEditor> Editor = FindGraphEditor(Graph);
+		if (GetAssetOpenMethod(Graph) == EAssetTypeActivationOpenedMethod::View || (Editor && !Editor->IsGraphEditable()))
+		{
+			OutFailReason = LOCTEXT("ReadOnlyCollapseGraph", "The graph is read-only.");
+			return false;
+		}
+
+		return true;
+	}
+
+	// Adds comments around only the selected node positions, preserving any explicitly selected editor extras.
+	static void GatherCommentsToCollapse(const UPCGGraph* Graph, const TSet<UPCGNode*>& Nodes, TArray<UObject*>& InOutExtraNodes)
+	{
+		TSet<FGuid> SelectedCommentIds;
+		for (const UObject* ExtraNode : InOutExtraNodes)
+		{
+			if (const UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(ExtraNode))
+			{
+				SelectedCommentIds.Add(Comment->NodeGuid);
+			}
+		}
+
+		for (const FPCGGraphCommentNodeData& Comment : Graph->GetCommentNodes())
+		{
+			if (SelectedCommentIds.Contains(Comment.GUID))
+			{
+				continue;
+			}
+
+			// Node dimensions depend on Slate layout; positions also work when no graph editor is open.
+			const FIntPoint Min(Comment.NodePosX, Comment.NodePosY);
+			const FIntRect Bounds(Min, Min + FIntPoint(Comment.NodeWidth, Comment.NodeHeight));
+			bool bHasSelectedNode = false;
+
+			const bool bContainsOnlySelectedNodes = Graph->ForEachNode([&Bounds, &Nodes, &bHasSelectedNode](UPCGNode* Node)
+			{
+				if (!Bounds.Contains(FIntPoint(Node->PositionX, Node->PositionY)))
+				{
+					return true;
+				}
+
+				if (!Nodes.Contains(Node))
+				{
+					return false;
+				}
+
+				bHasSelectedNode = true;
+				return true;
+			});
+
+			if (bHasSelectedNode && bContainsOnlySelectedNodes)
+			{
+				UPCGEditorGraphNodeComment* CommentNode = NewObject<UPCGEditorGraphNodeComment>();
+				CommentNode->InitializeFromNodeData(Comment);
+				InOutExtraNodes.Add(CommentNode);
+				SelectedCommentIds.Add(Comment.GUID);
+			}
+		}
+	}
+}
 
 bool PCGEditorUtils::IsAssetPCGBlueprint(const FAssetData& InAssetData)
 {
@@ -69,6 +174,135 @@ void PCGEditorUtils::GetParentPackagePathAndUniqueName(const UObject* OriginalOb
 	
 	FString DummyPackageName;
 	AssetTools.CreateUniqueAssetName(OutPackagePath, NewAssetTentativeName, DummyPackageName, OutUniqueName);
+}
+
+UPCGGraph* PCGEditorUtils::CollapseNodesToSubgraph(UPCGGraph* Graph, const TArray<UPCGNode*>& Nodes, TArray<UObject*> ExtraNodesToCollapse, FText& OutFailReason, const FString& AssetPath, const FText& NewGraphTitle)
+{
+	OutFailReason = FText::GetEmpty();
+
+	if (!CanEditGraph(Graph, OutFailReason))
+	{
+		return nullptr;
+	}
+
+	UPCGGraph* RootGraph = GetRootGraph(Graph);
+	if (RootGraph != Graph && !CanEditGraph(RootGraph, OutFailReason))
+	{
+		return nullptr;
+	}
+
+	TSet<UPCGNode*> UniqueNodes;
+	TArray<UPCGNode*> NodesToCollapse;
+	UniqueNodes.Reserve(Nodes.Num());
+	NodesToCollapse.Reserve(Nodes.Num());
+
+	for (UPCGNode* Node : Nodes)
+	{
+		if (!Node || !Graph->GetNodes().Contains(Node))
+		{
+			OutFailReason = LOCTEXT("InvalidCollapseNode", "Nodes must be ordinary nodes belonging directly to Graph.");
+			return nullptr;
+		}
+
+		if (!UniqueNodes.Contains(Node))
+		{
+			UniqueNodes.Add(Node);
+			NodesToCollapse.Add(Node);
+		}
+	}
+
+	if (NodesToCollapse.Num() < 2 || (AssetPath.IsEmpty() && !RootGraph->SupportsEmbeddedSubgraphs()))
+	{
+		OutFailReason = LOCTEXT("InvalidCollapseSelection", "Supply at least two different nodes and a graph supporting the chosen subgraph destination.");
+		return nullptr;
+	}
+
+	if (const UPCGEditorGraph* EditorGraph = Graph->GetEditorGraph())
+	{
+		// Use live comments for collapse and reconstruction, and synchronize before the transaction so undo restores them too.
+		TMap<const UObject*, UObject*> ExtraNodeMapping;
+		EditorGraph->ReplicateExtraNodes(&ExtraNodeMapping);
+		for (UObject*& ExtraNode : ExtraNodesToCollapse)
+		{
+			if (UObject* const* StoredNode = ExtraNodeMapping.Find(ExtraNode))
+			{
+				ExtraNode = *StoredNode;
+			}
+		}
+	}
+
+	GatherCommentsToCollapse(Graph, UniqueNodes, ExtraNodesToCollapse);
+
+	UPCGGraph* NewAsset = nullptr;
+	if (!AssetPath.IsEmpty())
+	{
+		if (!AssetViewUtils::IsValidObjectPathForCreate(AssetPath, OutFailReason))
+		{
+			return nullptr;
+		}
+
+		const FString PackageName = FPackageName::ObjectPathToPackageName(AssetPath);
+		const FString PackagePath = FPackageName::GetLongPackagePath(PackageName);
+		const FString AssetName = FPackageName::ObjectPathToObjectName(AssetPath);
+
+		UPCGGraphFactory* Factory = NewObject<UPCGGraphFactory>();
+		Factory->bSkipTemplateSelection = true;
+		NewAsset = Cast<UPCGGraph>(FAssetToolsModule::GetModule().Get().CreateAsset(AssetName, PackagePath, Graph->GetClass(), Factory));
+
+		if (!NewAsset)
+		{
+			OutFailReason = LOCTEXT("CollapseAssetCreationFailed", "Could not create the destination graph.");
+			return nullptr;
+		}
+	}
+
+	bool bSucceeded = false;
+	ON_SCOPE_EXIT
+	{
+		if (!bSucceeded && NewAsset)
+		{
+			FAssetRegistryModule::AssetDeleted(NewAsset);
+			NewAsset->GetPackage()->SetDirtyFlag(false);
+			NewAsset->ClearFlags(RF_Public | RF_Standalone);
+			NewAsset->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+			NewAsset->MarkAsGarbage();
+		}
+	};
+
+	FScopedTransaction Transaction(LOCTEXT("CollapseNodes", "[PCG] Collapse into Subgraph"));
+	const bool bPackageWasDirty = Graph->GetPackage()->IsDirty();
+	RootGraph->DisableNotificationsForEditor();
+	ON_SCOPE_EXIT { RootGraph->EnableNotificationsForEditor(); };
+
+	Graph->Modify();
+	UPCGGraph* NewGraph = NewAsset ? NewAsset : RootGraph->AddNewEmbeddedSubgraph();
+	if (!NewGraphTitle.IsEmpty())
+	{
+		NewGraph->Modify();
+		NewGraph->Title = NewGraphTitle;
+		NewGraph->bOverrideTitle = true;
+	}
+
+	const UPCGEditorGraphSchema* Schema = Graph->GetEditorGraph() ? Cast<UPCGEditorGraphSchema>(Graph->GetEditorGraph()->GetSchema()) : nullptr;
+	if (!FPCGSubgraphHelpers::CollapseIntoSubgraphWithReason(Graph, NodesToCollapse, ExtraNodesToCollapse, OutFailReason, NewGraph, Schema ? Schema->GetSubgraphSettingsClass() : nullptr))
+	{
+		if (!NewAsset)
+		{
+			RootGraph->DeleteEmbeddedSubgraph(NewGraph);
+		}
+
+		Transaction.Cancel();
+		Graph->GetPackage()->SetDirtyFlag(bPackageWasDirty);
+		return nullptr;
+	}
+
+	if (UPCGEditorGraph* EditorGraph = Graph->GetEditorGraph())
+	{
+		EditorGraph->ReconstructGraph();
+	}
+
+	bSucceeded = true;
+	return NewGraph;
 }
 
 void PCGEditorUtils::ForEachAssetData(const FARFilter& InFilter, TFunctionRef<bool(const FAssetData&)> InFunc)
