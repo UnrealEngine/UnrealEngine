@@ -43,6 +43,8 @@
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
+#include "Serialization/ArchiveReplaceObjectRef.h"
+#include "Serialization/FindObjectReferencers.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Types/SlateEnums.h"
 #include "UObject/Package.h"
@@ -87,6 +89,24 @@ namespace PCGEditorUtils
 		}
 
 		return true;
+	}
+
+	// Checks that the graph is still owned by an editable root before changing its embedded graph list or titles.
+	static bool CanEditEmbeddedSubgraph(UPCGGraph* EmbeddedGraph, FText& OutFailReason)
+	{
+		if (!CanEditGraph(EmbeddedGraph, OutFailReason))
+		{
+			return false;
+		}
+
+		UPCGGraph* RootGraph = EmbeddedGraph->GetEmbeddedParentGraph();
+		if (!RootGraph || !RootGraph->ContainsEmbeddedSubgraph(EmbeddedGraph) || !RootGraph->SupportsEmbeddedSubgraphs())
+		{
+			OutFailReason = LOCTEXT("InvalidEmbeddedGraph", "Supply an embedded graph belonging to a PCG graph asset.");
+			return false;
+		}
+
+		return CanEditGraph(RootGraph, OutFailReason);
 	}
 
 	// Adds comments around only the selected node positions, preserving any explicitly selected editor extras.
@@ -303,6 +323,96 @@ UPCGGraph* PCGEditorUtils::CollapseNodesToSubgraph(UPCGGraph* Graph, const TArra
 
 	bSucceeded = true;
 	return NewGraph;
+}
+
+bool PCGEditorUtils::CanRenameEmbeddedSubgraph(UPCGGraph* EmbeddedGraph, const FText& Name, FText& OutFailReason)
+{
+	OutFailReason = FText::GetEmpty();
+	if (!CanEditEmbeddedSubgraph(EmbeddedGraph, OutFailReason))
+	{
+		return false;
+	}
+
+	if (Name.IsEmptyOrWhitespace())
+	{
+		OutFailReason = LOCTEXT("EmptyEmbeddedGraphName", "Supply a nonempty embedded graph name.");
+		return false;
+	}
+
+	for (const UPCGGraph* Sibling : EmbeddedGraph->GetEmbeddedParentGraph()->GetEmbeddedSubgraphs())
+	{
+		if (Sibling != EmbeddedGraph && Sibling->Title.EqualToCaseIgnored(Name))
+		{
+			OutFailReason = LOCTEXT("DuplicateEmbeddedGraphName", "An embedded graph with that name already exists.");
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool PCGEditorUtils::RenameEmbeddedSubgraph(UPCGGraph* EmbeddedGraph, const FText& Name, FText& OutFailReason)
+{
+	if (!CanRenameEmbeddedSubgraph(EmbeddedGraph, Name, OutFailReason))
+	{
+		return false;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("RenameEmbeddedSubgraph", "Rename Embedded Subgraph"));
+	EmbeddedGraph->Modify();
+	EmbeddedGraph->Title = Name;
+	EmbeddedGraph->ForceNotificationForEditor(EPCGChangeType::Cosmetic);
+	return true;
+}
+
+TArray<UObject*> PCGEditorUtils::GetEmbeddedSubgraphReferencers(UPCGGraph* EmbeddedGraph)
+{
+	TArray<UObject*> Referencers;
+	if (IsValid(EmbeddedGraph))
+	{
+		for (const TPair<UPCGGraph*, UObject*>& Referencer : TFindObjectReferencers<UPCGGraph>({EmbeddedGraph}, EmbeddedGraph->GetPackage(), /*bIgnoreTemplates=*/false))
+		{
+			if (!Referencer.Key->IsIn(Referencer.Value) && !Referencer.Value->IsIn(Referencer.Key))
+			{
+				Referencers.Add(Referencer.Value);
+			}
+		}
+	}
+
+	return Referencers;
+}
+
+bool PCGEditorUtils::DeleteEmbeddedSubgraph(UPCGGraph* EmbeddedGraph, FText& OutFailReason, bool bAllowReferenced)
+{
+	OutFailReason = FText::GetEmpty();
+	if (!CanEditEmbeddedSubgraph(EmbeddedGraph, OutFailReason))
+	{
+		return false;
+	}
+
+	const TArray<UObject*> Referencers = GetEmbeddedSubgraphReferencers(EmbeddedGraph);
+	if (!Referencers.IsEmpty() && !bAllowReferenced)
+	{
+		OutFailReason = LOCTEXT("ReferencedEmbeddedGraph", "The embedded graph is still referenced. Set bAllowReferenced to clear its references and delete it.");
+		return false;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("DeleteEmbeddedSubgraph", "Delete Embedded Subgraph"));
+	TMap<UPCGGraph*, UPCGGraph*> Redirects;
+	Redirects.Add(EmbeddedGraph, nullptr);
+	for (UObject* Referencer : Referencers)
+	{
+		Referencer->Modify();
+		FArchiveReplaceObjectRef<UPCGGraph>(Referencer, Redirects);
+	}
+
+	if (const TSharedPtr<FPCGEditor> Editor = FindGraphEditor(EmbeddedGraph))
+	{
+		Editor->CloseDocument(EmbeddedGraph);
+	}
+
+	EmbeddedGraph->GetEmbeddedParentGraph()->DeleteEmbeddedSubgraph(EmbeddedGraph);
+	return true;
 }
 
 void PCGEditorUtils::ForEachAssetData(const FARFilter& InFilter, TFunctionRef<bool(const FAssetData&)> InFunc)

@@ -61,6 +61,18 @@ public:
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "PCG|Subgraphs")
 	PCGEDITOR_API UPCGGraph* CollapseNodesToSubgraph(UPCGGraph* Graph, const TArray<UPCGNode*>& Nodes, const FString& Name, const FString& AssetPath = FString());
 
+	/** Lists the embedded graphs owned by Graph, including unused ones. An embedded Graph lists its owner's graphs. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "PCG|Subgraphs")
+	PCGEDITOR_API TArray<UPCGGraph*> ListEmbeddedSubgraphs(UPCGGraph* Graph);
+
+	/** Changes an embedded graph's display name. Name must be nonempty and unique among its siblings, ignoring case. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "PCG|Subgraphs")
+	PCGEDITOR_API bool RenameEmbeddedSubgraph(UPCGGraph* EmbeddedGraph, const FString& Name);
+
+	/** Deletes an embedded graph. Referenced graphs raise a script error unless bAllowReferenced is true, which clears references and leaves missing-subgraph nodes. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "PCG|Subgraphs")
+	PCGEDITOR_API bool DeleteEmbeddedSubgraph(UPCGGraph* EmbeddedGraph, bool bAllowReferenced = false);
+
 	/**
 	 * Controls automatic graph regeneration without requiring an open graph editor. Shares the toolbar's transient pause state.
 	 * Ordinary change notifications are deferred until resume; forced notifications and explicit execution can bypass the pause.
