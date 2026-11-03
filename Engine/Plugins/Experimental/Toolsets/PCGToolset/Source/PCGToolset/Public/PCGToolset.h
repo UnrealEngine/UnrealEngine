@@ -384,8 +384,4 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "PCG|Other")
 	static UAsyncFunctionResultVoid* DrawSpline(const FString& ActorLabel, const FString& ActorTag, bool bRedraw, bool bClosedSpline);
-
-	//~ Begin UToolsetDefinition Interface
-	virtual bool IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const override;
-	//~ End UToolsetDefinition Interface
 };
