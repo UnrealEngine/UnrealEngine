@@ -60,8 +60,8 @@ namespace PixelInspector
 		/** Virtual destructor. */
 		virtual ~SPixelInspector();
 
-		/** Release all the ressource */
-		void ReleaseRessource();
+		/** Release editor resources once, before editor teardown or when the widget is destroyed. */
+		void ReleaseResources();
 
 		SLATE_BEGIN_ARGS(SPixelInspector){}
 		SLATE_END_ARGS()
@@ -157,10 +157,12 @@ namespace PixelInspector
 		void ReleaseAllRequests();
 		FDelegateHandle OnLevelActorDeletedDelegateHandle;
 		FDelegateHandle OnEditorCloseHandle;
+		FDelegateHandle OnEditorPreExitHandle;
 		FDelegateHandle OnRedrawViewportHandle;
 		FDelegateHandle OnApplicationPreInputKeyDownListenerHandle;
 
 		bool bIsPixelInspectorEnable;
+		bool bResourcesReleased = false;
 
 		int32 TickSinceLastCreateRequest;
 		FPixelInspectorRequest Requests[2];
