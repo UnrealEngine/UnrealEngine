@@ -2,6 +2,7 @@
 
 #include "PreflightService.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
@@ -314,7 +315,16 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 											EDialogFactoryResult Result = EDialogFactoryResult::FirstButton;
 											if (!CurrentTagValue.IsEmpty())
 											{
-												Result = ShowUpdatePreflightTagDialog();
+												if (!FSlateApplication::IsInitialized())
+												{
+													// Headless has no operator, and the null dialog accepts every prompt; keep the value the caller set.
+													UE_LOGF(LogSubmitTool, Display, "Newer preflight %ls is available; headless run keeps tag %ls as '%ls'.", *HordePreflights->PreflightList[0].ID, *PreflightTag->Definition.GetTagId(), *CurrentTagValue);
+													Result = EDialogFactoryResult::SecondButton;
+												}
+												else
+												{
+													Result = ShowUpdatePreflightTagDialog();
+												}
 											}
 
 											if(Result == EDialogFactoryResult::FirstButton)
