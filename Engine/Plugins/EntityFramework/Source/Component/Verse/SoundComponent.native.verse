@@ -43,14 +43,17 @@ sound_component<native><public> := class<epic_internal><abstract><final_super>(c
     # End Enableable implementation
     
     @doc("The path to the sound asset")
+    @validator_ignore_access_specifiers
     InternalMetaSoundAssetPath<epic_internal><native>:metasound = metasound{}
     
     # Need a replicated property to indicate to the client whether this is
     # a standalone component or wrapping actor based functionality
     @replicated("")
+    @transient
     var bWantsImplementation<private><native>:logic=true
 
     @replicated("RepNotify")
+    @transient
     var StartCounter<private><native>:int = -1
 
     OnRep_StartCounter<private><native>():void

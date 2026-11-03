@@ -59,6 +59,7 @@ particle_system_component<native><public> := class<final_super><epic_internal>(c
 
     # Need a replicated property to indicate to the client whether this is a standalone component or wrapping actor based functionality
     @replicated("")
+    @transient
     var bWantsImplementation<private><native>:logic = true
 
     @doc("Should the niagara component tick pre (default) or post physics?")
@@ -70,6 +71,7 @@ particle_system_component<native><public> := class<final_super><epic_internal>(c
 
     # Counter to track playing or not playing and number of calls.  Incremented after each Play/Stop call, negative means not playing, positive means playing
     @replicated("RepNotify")
+    @transient
     var StartCounter<private><native>:int = -1
 
     # Set functions called from the digest

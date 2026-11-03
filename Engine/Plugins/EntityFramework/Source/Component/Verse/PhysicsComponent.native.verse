@@ -53,6 +53,7 @@ physics_component<native><epic_internal> := class<final><final_super>(component,
 
     # Need a replicated property to indicate to the client whether this is a standalone component or wrapping actor based functionality
     @replicated("")
+    @transient
     var bWantsImplementation<private><native>:logic = true
 
     #@editable

@@ -59,6 +59,7 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
     
     # Need a replicated property to indicate to the client whether this is a standalone component or wrapping actor based functionality
     @replicated("")
+    @transient
     var bWantsImplementation<private><native>:logic=true
 
     @doc("If the mesh should be rendered.")
