@@ -14,6 +14,8 @@ enum class EFabEnvironment : uint8
 	Prod UMETA(DisplayName = "Prod"),
 	Gamedev UMETA(DisplayName = "Gamedev"),
 	Local UMETA(DisplayName = "Local"),
+	/** Prod, except that the agents routes the MCP tools call go to the live origin. For testing the MCP tools. */
+	McpTest UMETA(DisplayName = "MCP Test"),
 };
 
 UENUM()
