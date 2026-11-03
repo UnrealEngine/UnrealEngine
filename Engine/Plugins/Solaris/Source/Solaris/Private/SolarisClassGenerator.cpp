@@ -1530,15 +1530,30 @@ void FSolClassGenerator::CreateDataProperty(FSolarisScopeBindingData* BindingDat
 
 AUTORTFM_DISABLE static uLang::TArray<const uLang::CFunction*> GetSortedFunctionsFromScope(const uLang::CLogicalScope& Scope)
 {
-	uLang::TArray<const uLang::CFunction*> OutArray;
+	// Cache each function's name once then sort because GetDecoratedName() builds the string each call.
+	struct FNamedFunction
+	{
+		uLang::CUTF8String DecoratedName;
+		const uLang::CFunction* Function;
+	};
+
+	uLang::TArray<FNamedFunction> NamedFunctions;
 	for (const uLang::CFunction* Function : Scope.GetDefinitionsOfKind<uLang::CFunction>())
 	{
-		OutArray.Add(Function);
+		NamedFunctions.Add({Function->GetDecoratedName(), Function});
 	}
-	OutArray.Sort([](const uLang::CFunction& LHS, const uLang::CFunction& RHS) -> bool
+
+	NamedFunctions.Sort([](const FNamedFunction& LHS, const FNamedFunction& RHS) -> bool
 		{
-			return strcmp(LHS.GetDecoratedName().AsCString(), RHS.GetDecoratedName().AsCString()) < 0;
+			return strcmp(LHS.DecoratedName.AsCString(), RHS.DecoratedName.AsCString()) < 0;
 		});
+
+	uLang::TArray<const uLang::CFunction*> OutArray;
+	OutArray.Reserve(NamedFunctions.Num());
+	for (const FNamedFunction& NamedFunction : NamedFunctions)
+	{
+		OutArray.Add(NamedFunction.Function);
+	}
 	return OutArray;
 }
 
