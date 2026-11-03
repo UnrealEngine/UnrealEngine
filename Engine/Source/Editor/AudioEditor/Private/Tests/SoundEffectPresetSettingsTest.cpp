@@ -250,8 +250,10 @@ void FSoundEffectPresetSettingsSpec::Define()
 			UFunction* Setter = Preset->FindFunction(FName(FunctionName));
 			const FStructProperty* SettingsProperty = FindFProperty<FStructProperty>(PresetClass, TEXT("Settings"));
 			const FFloatProperty* SavedProperty = SettingsProperty ? FindFProperty<FFloatProperty>(SettingsProperty->Struct, SettingName) : nullptr;
-			if (!TestNotNull(TEXT("Setter"), Setter) || !TestNotNull(TEXT("Saved setting"), SavedProperty))
+			if (!Setter || !SettingsProperty || !SavedProperty)
 			{
+				TestNotNull(TEXT("Setter"), Setter);
+				TestNotNull(TEXT("Saved setting"), SavedProperty);
 				return;
 			}
 			const float* SavedValue = SavedProperty->ContainerPtrToValuePtr<float>(SettingsProperty->ContainerPtrToValuePtr<void>(Preset));
