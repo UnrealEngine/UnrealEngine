@@ -10,14 +10,14 @@ namespace Chaos
 #if UE59_CHAOS_MIDPHASE_INDEX
 	namespace CVars
 	{
-		// Excavator engine patch 0006 (w56 plan rank 4; profiling deep dive R14 "a hash in FindMidPhase"): a particle whose midphase
+		// midphase key index: a particle whose midphase
 		// list reaches this many entries gets a key index, so the broad phase's lookup of a pair's midphase
 		// (FCollisionContextAllocator::GetMidPhase -> FParticleCollisions::FindMidPhase) is a hash lookup instead of a scan of the list.
 		// 0 = off: the engine's linear scan. The index is dropped below half the threshold and whenever two entries share a key, so a
 		// lookup returns exactly what the scan returns.
 		int32 ChaosMidPhaseIndexThreshold = 0;
 		FAutoConsoleVariableRef CVarChaosMidPhaseIndexThreshold(TEXT("p.Chaos.Collision.MidPhaseIndexThreshold"), ChaosMidPhaseIndexThreshold,
-			TEXT("Excavator patch 0006. A particle with at least this many midphases indexes them by key for FindMidPhase (0 = off, the engine's linear scan). Exact: the same midphase is found."));
+			TEXT("A particle with at least this many midphases indexes them by key for FindMidPhase (0 = off, the engine's linear scan). Exact: the same midphase is found."));
 	}
 #endif // UE59_CHAOS_MIDPHASE_INDEX
 
@@ -40,7 +40,7 @@ namespace Chaos
 		InMidPhase->SetParticleCollisionsIndex(InParticle, Index);
 
 #if UE59_CHAOS_MIDPHASE_INDEX
-		// Excavator engine patch 0006: keep the key index, or build it once the list is long enough
+		// midphase key index: keep the key index, or build it once the list is long enough
 		const int32 Threshold = CVars::ChaosMidPhaseIndexThreshold;
 		if (bHasMidPhaseIndex)
 		{
@@ -113,7 +113,7 @@ namespace Chaos
 		}
 
 #if UE59_CHAOS_MIDPHASE_INDEX
-		// Excavator engine patch 0006: the key index follows the swap (the keys are unique while it exists)
+		// midphase key index: the key index follows the swap (the keys are unique while it exists)
 		const int32 Threshold = CVars::ChaosMidPhaseIndexThreshold;
 		if (bHasMidPhaseIndex)
 		{

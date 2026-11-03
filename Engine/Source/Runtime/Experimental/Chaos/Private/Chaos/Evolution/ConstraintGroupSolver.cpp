@@ -13,8 +13,8 @@ namespace Chaos
 		extern int32 Chaos_SolverPartitionManager_Partitioning;
 		extern int32 Chaos_SolverPartitionManager_ParallelSolve;
 		extern int32 Chaos_SolverPartitionManager_MinBatchSize;
-		extern int32 Chaos_SolverPartitionManager_FusedWaveHelpers;   // Excavator patch 0021
-		extern int32 Chaos_SolverPartitionManager_FusedWaveSpinYields; // Excavator patch 0021
+		extern int32 Chaos_SolverPartitionManager_FusedWaveHelpers;   // fused-wave solve
+		extern int32 Chaos_SolverPartitionManager_FusedWaveSpinYields; // fused-wave solve
 	}
 
 	namespace Private
@@ -106,7 +106,7 @@ namespace Chaos
 				{
 					if (CVars::Chaos_SolverPartitionManager_Partitioning)
 					{
-						TRACE_CPUPROFILER_EVENT_SCOPE(Excavator_PrepareSolverPartitions); // Excavator patch 0019 (diagnostic scope)
+						TRACE_CPUPROFILER_EVENT_SCOPE(Chaos_PrepareSolverPartitions); // diagnostic scope
 						QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_PrepareSolverPartitions);
 						CSV_SCOPED_TIMING_STAT(PhysicsVerbose, GatherPrepare_PrepareSolverPartitions);
 						MaxSerialBatches = FMath::Max(MaxSerialBatches, ConstraintContainerSolvers[ContainerIndex]->PrepareSolverPartitions());
@@ -227,7 +227,7 @@ namespace Chaos
 		{
 			// Solve in parallel if (a) explicitly requested by the user or (b) partitioning triggers it
 			const bool bUserTriggeredParallelSolve = CVars::Chaos_SolverPartitionManager_ParallelSolve == 1;
-			// Excavator patch 0017: with spatial regions only a group whose containers produced partitions takes the task path; the
+			// spatial region partitioning: with spatial regions only a group whose containers produced partitions takes the task path; the
 			// small groups keep the serial solve (MaxSerialBatches is set in AddConstraintsAndBodies, before any solve).
 			if ((CVars::Chaos_SolverPartitionManager_ParallelSolve == -1) && (CVars::Chaos_SolverPartitionManager_Partitioning == 2))
 			{
@@ -649,7 +649,7 @@ namespace Chaos
 			return ConstraintSolvePrerequisites.Last();
 		}
 
-		// Excavator patch 0021: the fused-wave solve. The schedule mirrors ApplyConstraintsParallelTasks: the same waves (each
+		// The fused-wave solve. The schedule mirrors ApplyConstraintsParallelTasks: the same waves (each
 		// DispatchApplyConstraints serial batch, or a single unit for a container without batches; each DispatchUpdateSolverBodies
 		// batch set) with the same unit ranges, in the same order.
 		void FPBDConstraintGroupSolver::BuildFusedSchedule(const FReal Dt)

@@ -43,7 +43,7 @@ namespace Chaos
 
 			// A unique index for this object in the hierarchy. E.g., if the same FImplicitObject is referenced 
 			// multiple times in the hierarchy in a union of transformed objects, each will have a different ObjectIndex.
-			// This is the ObjectIndex assigned when visiting the hierarchy via FImplicitObject::VisitHierachy and other 
+			// This is the ObjectIndex assigned when visiting the hierarchy via FImplicitObject::VisitHierarchy and other 
 			// visit methods and can be used to index arrays initialized via those visitors.
 			// @todo(chaos): rename to GetObjectId()
 			int32 GetObjectIndex() const { return ObjectIndex; }
@@ -117,7 +117,7 @@ namespace Chaos
 				TArray<FImplicitBVHObject>& LeafObjects, const int32 LeafObjectIndex);
 
 			// Create a BVH around a set of ImplicitObjects. Usually these are the immediate child elements of an FImplcitObjectUnion
-			// TryMake will then recurse into the geometry hierachy and add all descendents to the BVH. Will return null if the 
+			// TryMake will then recurse into the geometry hierarchy and add all descendents to the BVH. Will return null if the 
 			// number of descendents is less that MinObjects.
 			static TUniquePtr<FImplicitBVH> TryMake(const TArrayView<const Chaos::FImplicitObjectPtr>& InRootObjects, const int32 MinObjects, const int32 InMaxBVHDepth);
 			
@@ -203,9 +203,9 @@ namespace Chaos
 				return IsOverlappingBoundsStack(FAABB3f(LocalBounds));
 			}
 
-			// bCacheTransformedBoundsB (Excavator engine patch 0005): transform each node of BVHB into A space at most once per
+			// bCacheTransformedBoundsB: transform each node of BVHB into A space at most once per
 			// call instead of once per node pair visited. The traversal, the values and the visited pairs are unchanged.
-			// OutMinMargin (Excavator engine patch 0024): when not null, lowered to the margin of every node-pair bounds test the
+			// OutMinMargin (the Generic midphase's bounds-test memo): when not null, lowered to the margin of every node-pair bounds test the
 			// traversal runs (the largest per-axis gap of a rejected pair, the smallest per-axis overlap of an accepted one).
 			template<typename TVisitor>
 			static void VisitOverlappingLeafNodes(const FImplicitBVH& BVHA, const FImplicitBVH& BVHB, const FRigidTransform3& TransformBToA, const TVisitor& LeafPairVisitor, const bool bCacheTransformedBoundsB = false, FReal* OutMinMargin = nullptr)
@@ -213,7 +213,7 @@ namespace Chaos
 				VisitOverlappingLeafNodesStack(BVHA, BVHB, TransformBToA, LeafPairVisitor, bCacheTransformedBoundsB, OutMinMargin);
 			}
 
-			// Excavator engine patch 0024: the margin of TAABB::Intersects(A, B) (positive gap when it rejects, the non-negative
+			// bounds-test memo: the margin of TAABB::Intersects(A, B) (positive gap when it rejects, the non-negative
 			// smallest overlap when it accepts), the distance either box must move before the verdict can change.
 			template<typename T>
 			static T BoundsTestMargin(const TAABB<T, 3>& A, const TAABB<T, 3>& B)
@@ -351,7 +351,7 @@ namespace Chaos
 				const int32 NodeStackMax = BVHA.GetDepth() + BVHB.GetDepth();
 				NodePairStack.Reserve(NodeStackMax);
 
-				// Excavator engine patch 0005: BVHB's node bounds in A space, one TransformedAABB per node and call. A node
+				// Generic midphase bounds cache: BVHB's node bounds in A space, one TransformedAABB per node and call. A node
 				// of B is paired with every node of A that the descent visits, so without the cache the same transform
 				// is recomputed for each of those pairs. Same inputs, same function: the values are bit-identical.
 				TArray<FAABB3f, TMemStackAllocator<>> CachedBoundsBInA;

@@ -67,7 +67,7 @@ namespace Chaos
 		size_t CalculateCollisionBufferSize(const size_t InTightFittingNum, const size_t InCurrentBufferNum) const;
 		int32 CalculateConstraintMaxManifoldPoints(const FPBDCollisionConstraint* Constraint) const;
 		void PrepareSolverBuffer();
-		void CountSolverManifoldPointsFast(const int32 ManifoldPointLimit); // Excavator patch 0013
+		void CountSolverManifoldPointsFast(const int32 ManifoldPointLimit); // fast body binding
 		void UpdatePositionShockPropagation(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings);
 		void UpdateVelocityShockPropagation(const FReal Dt, const int32 It, const int32 NumIts, const int32 BeginIndex, const int32 EndIndex, const FPBDCollisionSolverSettings& SolverSettings);
 		void ApplyShockPropagation(const FSolverReal ShockPropagation, const int32 BeginIndex, const int32 EndIndex);
@@ -99,17 +99,17 @@ namespace Chaos
 		TArray<bool> bCollisionConstraintPerIterationCollisionDetection;
 		bool bPerIterationCollisionDetection;
 
-		// Excavator patch 0013 (p.Chaos.Solver.FastBodyBinding): per constraint of this tick, the manifold-point budget and the two
+		// fast body binding (p.Chaos.Solver.FastBodyBinding): per constraint of this tick, the manifold-point budget and the two
 		// particle handles that the count walk read, so AddBodies binds without touching the constraints again. Per container (one
 		// island group), written and read on the group's thread only.
 		TArray<int32> FastPointCounts;
 		TArray<FGeometryParticleHandle*> FastParticles;
-		// UE 5.9 (GAP-12, R5): p.Chaos.Solver.FastBodyBinding, latched in PrepareSolverBuffer for this step's AddBodies
+		// P.Chaos.Solver.FastBodyBinding, latched in PrepareSolverBuffer for this step's AddBodies
 		bool bFastBodyBindingThisStep = false;
-		// Excavator patch 0018: the bound solver bodies (two per constraint) and each constraint's first manifold point
+		// parallel body binding: the bound solver bodies (two per constraint) and each constraint's first manifold point
 		TArray<FSolverBody*> FastBodies;
 		TArray<int32> FastPointOffsets;
-		// Excavator patch 0073 (p.Chaos.Solver.ParallelPrepare): per-chunk counts and the scatter buffer of the parallel set-up paths
+		// parallel prepare (p.Chaos.Solver.ParallelPrepare): per-chunk counts and the scatter buffer of the parallel set-up paths
 		TArray<int32> PrepareChunkCounts;
 		TArray<FPBDCollisionConstraint*> PrepareSortScratch;
 

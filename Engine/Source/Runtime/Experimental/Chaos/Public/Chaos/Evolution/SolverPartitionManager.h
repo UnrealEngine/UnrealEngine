@@ -14,7 +14,7 @@ namespace Chaos
 		enum class ESolverPartitionManagerType : uint8
 		{
 			GreedyConstraintColoring,
-			SpatialRegions, // Excavator patch 0017
+			SpatialRegions, // spatial region partitioning
 		};
 
 		// Stable counting sort: groups Elements into contiguous blocks by partition index, preserving the original relative order of elements within each block.
@@ -156,7 +156,7 @@ namespace Chaos
 		};
 
 		/**
-		 * Excavator patch 0017 (w119, p.Chaos.Solver.PartitionManager.Partitioning 2): K slab regions along the longest axis of the
+		 * spatial region partitioning: K slab regions along the longest axis of the
 		 * container's awake dynamic bodies, cut by cumulative constraint count. Serial batch 0 holds the K regions, solved in parallel
 		 * (a constraint whose awake dynamic bodies all lie in one region belongs to it); serial batch 1 holds the boundary constraints
 		 * (awake dynamic bodies in two regions), solved by one task after them in every sweep. No two constraints solved at the same
@@ -173,12 +173,12 @@ namespace Chaos
 
 		private:
 			void Reset();
-			bool SortBodiesParallel(const int32 NumBodies); // Excavator patch 0073
+			bool SortBodiesParallel(const int32 NumBodies); // parallel prepare
 
 			TArray<const FGeometryParticleHandle*> ConstrainedParticles; // 2 per constraint
 			TArray<int32> SlotBody;        // per particle slot: index into the awake dynamic bodies, or INDEX_NONE
-			TArray<int32> SlotUniqueIdx;   // per particle slot: UniqueIdx of an awake dynamic particle, else INDEX_NONE (patch 0020)
-			TArray<FVec3> SlotX;           // per particle slot: its position, for awake dynamic particles (patch 0020)
+			TArray<int32> SlotUniqueIdx;   // per particle slot: UniqueIdx of an awake dynamic particle, else INDEX_NONE (parallel particle reads)
+			TArray<FVec3> SlotX;           // per particle slot: its position, for awake dynamic particles (parallel particle reads)
 			TArray<int32> BodyUniqueIdx;   // awake dynamic bodies, in first-appearance order
 			TArray<FReal> BodyKey;         // position along the split axis
 			TArray<FVec3> BodyPos;
@@ -190,7 +190,7 @@ namespace Chaos
 			TArray<int32> PrefixSum;
 			TArray<int32> Counts;
 
-			// Excavator patch 0073 (p.Chaos.Solver.ParallelPrepare): the bodies' sort items (key, UniqueIdx, body) for the parallel
+			// parallel prepare (p.Chaos.Solver.ParallelPrepare): the bodies' sort items (key, UniqueIdx, body) for the parallel
 			// chunk sort and merge, and the per-chunk partition counts
 			struct FBodySortItem
 			{

@@ -1249,7 +1249,7 @@ namespace TypeTests
 	static_assert(!PLATFORM_WCHAR_IS_4_BYTES || sizeof(wchar_t) == 4, "wchar_t size must be 4 bytes.");
 	static_assert(PLATFORM_WCHAR_IS_4_BYTES || sizeof(wchar_t) == 2, "wchar_t size must be 2 bytes.");
 
-#if !PLATFORM_WASM32 // w161: the browser port builds wasm32 (Docs/Validation/web-port-w161/wasm32-fixes.md)
+#if !PLATFORM_WASM32 // The browser port builds wasm32
 	static_assert(sizeof(void*) == 8, "Pointer size must be 64-bit.");
 #endif
 

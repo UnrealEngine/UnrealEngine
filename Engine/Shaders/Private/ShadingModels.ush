@@ -1139,7 +1139,7 @@ FDirectLighting ToonBxDF(FGBufferData GBuffer, half3 N, half3 V, FAreaLight Area
 FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, float3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
 #if WEBGPU_PROFILE_SM5
-	// w177: DXC turns this switch of returns (with its shared case labels) into a SPIR-V switch whose cases fall through once
+	// DXC turns this switch of returns (with its shared case labels) into a SPIR-V switch whose cases fall through once
 	// it is inlined, which Tint's SPIR-V reader rejects (every FDeferredLightPS permutation); the same choice as an if chain
 	const uint ShadingModelID = GBuffer.ShadingModelID;
 	if (ShadingModelID == SHADINGMODELID_DEFAULT_LIT || ShadingModelID == SHADINGMODELID_SINGLELAYERWATER || ShadingModelID == SHADINGMODELID_THIN_TRANSLUCENT)

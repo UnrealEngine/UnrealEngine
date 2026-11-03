@@ -195,7 +195,7 @@ namespace LowLevelTasks
 	 * This class is just here to hide some variables away
 	 * because we don't want to become too close friends with the FScheduler
 	 */
-#if PLATFORM_WASM32 // w161: the state, name and flags need 64 bits; wasm has 64-bit atomics
+#if PLATFORM_WASM32 // The state, name and flags need 64 bits; wasm has 64-bit atomics
 	using FTaskPackedInt = uint64;
 #else
 	using FTaskPackedInt = uintptr_t;
@@ -308,7 +308,7 @@ namespace LowLevelTasks
 		};
 
 	private:
-		using FTaskDelegate = TTaskDelegate<FTask*(bool), LOWLEVEL_TASK_SIZE - sizeof(FPackedData) - (PLATFORM_WASM32 ? sizeof(uint64) : sizeof(void*))>; // w161: UserData is padded to 8 bytes on wasm32
+		using FTaskDelegate = TTaskDelegate<FTask*(bool), LOWLEVEL_TASK_SIZE - sizeof(FPackedData) - (PLATFORM_WASM32 ? sizeof(uint64) : sizeof(void*))>; // UserData is padded to 8 bytes on wasm32
 		FTaskDelegate Runnable;
 		mutable void* UserData = nullptr;
 		FPackedDataAtomic PackedData;

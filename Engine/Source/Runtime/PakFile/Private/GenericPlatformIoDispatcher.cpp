@@ -48,9 +48,9 @@ void FGenericFileIoStoreEventQueue::ServiceWait()
 }
 
 #if PLATFORM_WASM
-// w190 (w186 start-up plan S5.1, the shader preload waits): the containers are WasmFS fetch-backed files. WasmFS holds a file's
+// The containers are WasmFS fetch-backed files. WasmFS holds a file's
 // lock through a whole read, its fetch included, and the reader thread reads one block at a time, so every 1 MiB chunk the fetch
-// backend had not fetched yet cost one serial round trip through sw.js (EMA w189-replay: 47-74 "blocking wait for shader preload"
+// backend had not fetched yet cost one serial round trip through sw.js (47-74 "blocking wait for shader preload"
 // lines of 6-7 ms on a cold load, each a shader group read alone). A container the page's manifest names is read here with HTTP
 // range fetches from a worker of its own (its event loop runs the promises): up to -WebIoRangeReads=<n> (16) reads in flight,
 // contiguous ones in one fetch. A read that fails is read from the file as before; -NoWebIoRangeReads: every read from the file

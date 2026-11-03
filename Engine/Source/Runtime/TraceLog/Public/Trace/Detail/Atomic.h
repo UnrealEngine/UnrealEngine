@@ -49,7 +49,7 @@ inline void PlatformYield()
 #	else
 		__builtin_arm_yield();
 #	endif
-#elif defined(__wasm__) // w161: no pause instruction in WebAssembly
+#elif defined(__wasm__) // No pause instruction in WebAssembly
 #else
 	#error Unsupported architecture!
 #endif

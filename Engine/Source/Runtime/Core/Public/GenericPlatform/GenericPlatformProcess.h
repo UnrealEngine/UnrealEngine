@@ -1092,7 +1092,7 @@ struct FGenericPlatformProcess
 #	else
 			__builtin_arm_yield();
 #	endif
-#elif defined(__wasm__) // w161: spin without a pause instruction
+#elif defined(__wasm__) // Spin without a pause instruction
 #else
 #			error "Not implemented on this platform"
 #endif

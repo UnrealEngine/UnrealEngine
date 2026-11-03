@@ -324,7 +324,7 @@ uint GetGroupMax(uint GroupThreadIndex, uint Value)
 	uint WaveLaneCount = 1;
 
 #if WEBGPU_PROFILE_SM5
-	// w177: on WebGPU the result decides BuildLightTilesCS's merge loop, whose next GetGroupMax has barriers: WGSL wants that
+	// On WebGPU the result decides BuildLightTilesCS's merge loop, whose next GetGroupMax has barriers: WGSL wants that
 	// loop's condition provably uniform. The groupshared reduction ends in barrier; load of SharedScratchMemory[0], which Tint's
 	// WGSL raise makes a workgroupUniformLoad (a subgroupMax result is not uniform to it). The first barrier keeps this call's
 	// writes from racing the previous call's reads of SharedScratchMemory[0].
@@ -485,7 +485,7 @@ void BuildLightTilesCS(
 			uint PackedSampleIndex = 0;
 
 		#if WEBGPU_PROFILE_SM5
-			// w177: a fixed trip count, so GetGroupMax's barriers stay in uniform control flow for WGSL (the loop below leaves on a
+			// A fixed trip count, so GetGroupMax's barriers stay in uniform control flow for WGSL (the loop below leaves on a
 			// value read from groupshared memory, which WGSL cannot prove uniform); the same samples, merged in the same order
 			bool bMergeDone = false;
 			for (uint MergeIteration = 0; MergeIteration < MAX_LIGHT_SAMPLES; ++MergeIteration)

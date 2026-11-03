@@ -36,7 +36,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogGlobalShaderRequests, Log, All);
 
-// Excavator engine patch 0008 (w78): the global shader request record (GlobalShaderRequestRecord.h).
+// The global shader request record (GlobalShaderRequestRecord.h).
 namespace UE::GlobalShaderRequestRecord::Private
 {
 	static thread_local int32 GSuppressDepth = 0;
@@ -98,7 +98,7 @@ namespace UE::GlobalShaderRequestRecord::Private
 
 	static FAutoConsoleCommand GDumpCommand(
 		TEXT("r.GlobalShaderRequests.Dump"),
-		TEXT("Writes the global shader request record now (engine patch 0008; needs -RecordGlobalShaderRequests)."),
+		TEXT("Writes the global shader request record now (needs -RecordGlobalShaderRequests)."),
 		FConsoleCommandDelegate::CreateStatic(&Flush));
 }
 
@@ -195,7 +195,7 @@ void UE::GlobalShaderRequestRecord::Flush()
 
 	FString Out;
 	Out.Reserve(4096 + Entries.Num() * 96);
-	Out += TEXT("# GlobalShaderRequests (Excavator engine patch 0008)\n");
+	Out += TEXT("# GlobalShaderRequests\n");
 	Out.Appendf(TEXT("# command line: %s\n"), FCommandLine::Get());
 	Out.Appendf(TEXT("# build: %s %s\n"), LexToString(FApp::GetBuildConfiguration()), FApp::GetBuildVersion());
 	Out.Appendf(TEXT("# written at frame %llu, %.3f s\n"), GFrameCounter, FPlatformTime::Seconds() - GStartTime);

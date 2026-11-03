@@ -18,7 +18,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogD3D, Log, All);
 static TMap<uint64, TPair<TRefCountPtr<ID3D11Device>, int32>> D3D11AdapterDevices;
 static TMap<uint64, TRefCountPtr<ID3D12Device>> D3D12AdapterDevices;
 
-// Excavator patch 0010 (w86, w88). ChooseD3D12Adapter creates a test D3D12 device on every adapter, and the devices stay cached
+// ChooseD3D12Adapter creates a test D3D12 device on every adapter, and the devices stay cached
 // until PlatformCreateDynamicRHI releases them. An idle integrated GPU powers down about 50 ms after its last use even with a device
 // open, and a call that needs it during the power cycle that follows (the release included) waits about 0.5 s for the cycle to
 // end, on the game thread, before the project module starts. The switch skips the test device on adapters the choice can never

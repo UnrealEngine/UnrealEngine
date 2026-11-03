@@ -8,13 +8,13 @@ namespace Chaos
 {
 	namespace CVars
 	{
-		// Excavator patch 0013 (w119): the collision container's AddBodies walks its constraints once (prefetched), keeping each
+		// fast body binding: the collision container's AddBodies walks its constraints once (prefetched), keeping each
 		// constraint's manifold-point budget and particles for the bind loop, and non-dynamic particles bind through a direct table
 		// indexed by UniqueIdx instead of a TMap. Exact: the same FindOrAdd call sequence, so the same solver body indices, order
 		// and solver data. 0 = the 5.8.3 code (default).
 		bool bChaosSolverFastBodyBinding = false;
 		FAutoConsoleVariableRef CVarChaosSolverFastBodyBinding(TEXT("p.Chaos.Solver.FastBodyBinding"), bChaosSolverFastBodyBinding,
-			TEXT("Excavator patch 0013: 1 = bind constraints to solver bodies in one prefetched walk and look non-dynamic particles up in a direct table (exact); 0 = the 5.8.3 code (default)."));
+			TEXT("1 = bind constraints to solver bodies in one prefetched walk and look non-dynamic particles up in a direct table (exact); 0 = the 5.8.3 code (default)."));
 	}
 
 	inline void UpdateSolverBodyFromParticle(FSolverBody& SolverBody, const FGeometryParticleHandle* Particle, const FReal Dt)
@@ -117,7 +117,7 @@ namespace Chaos
 
 	void FSolverBodyContainer::FindOrAddBatch(const TArrayView<FGeometryParticleHandle* const> InParticles, TArray<FSolverBody*>& OutBodies)
 	{
-		// Excavator patch 0018: the exact FindOrAdd sequence. A particle's cookie is read once up front: the cookies this batch sets
+		// parallel body binding: the exact FindOrAdd sequence. A particle's cookie is read once up front: the cookies this batch sets
 		// are only those of dynamic awake particles first added here, and their later appearances in the batch are found in
 		// BatchDynamicIndex, as FindOrAdd would find them through the cookie. A cookie set before the batch (another container of the
 		// group, or a stale sleeping cookie) is used as is, as FindOrAdd does.
@@ -218,7 +218,7 @@ namespace Chaos
 			}
 			else if (CVars::bChaosSolverFastBodyBinding && (InParticle->UniqueIdx().Idx >= 0)) // Not Dynamic: direct table
 			{
-				// Excavator patch 0013: the same first-appearance assignment as the map below, without hashing. The table grows to the
+				// fast body binding: the same first-appearance assignment as the map below, without hashing. The table grows to the
 				// largest UniqueIdx seen (never shrinks); Reset clears only the slots set this tick.
 				const int32 UniqueIdx = InParticle->UniqueIdx().Idx;
 				if (UniqueIdx >= UniqueIdxToIndex.Num())
