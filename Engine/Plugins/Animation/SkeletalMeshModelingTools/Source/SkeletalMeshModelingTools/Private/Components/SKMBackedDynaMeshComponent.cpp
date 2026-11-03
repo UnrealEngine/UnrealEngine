@@ -8,6 +8,8 @@
 #include "LODUtilities.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "ModelingToolTargetEditorOnlyUtil.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletonModifier.h"
 #include "SkeletalMeshTypes.h"
@@ -22,6 +24,55 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SKMBackedDynaMeshComponent)
 
 #define LOCTEXT_NAMESPACE "SKMBackedDynaMeshComponent"
+
+namespace
+{
+	// Collects the ref-skeleton bones that carry skin weight above threshold in the given mesh.
+	void GetWeightedBonesInDynamicMesh(
+		const UE::Geometry::FDynamicMesh3& InMesh,
+		const FReferenceSkeleton& InRefSkeleton,
+		TSet<FName>& OutWeightedBones)
+	{
+		using namespace UE::Geometry;
+		using namespace UE::AnimationCore;
+
+		OutWeightedBones.Reset();
+
+		const FDynamicMeshAttributeSet* Attributes = InMesh.Attributes();
+		const FDynamicMeshVertexSkinWeightsAttribute* SkinWeights = Attributes ?
+			Attributes->GetSkinWeightsAttribute(FSkeletalMeshAttributes::DefaultSkinWeightProfileName) :
+			nullptr;
+		if (!SkinWeights)
+		{
+			return;
+		}
+
+		// Deduplicate bone indices before the name lookup
+		TSet<int32> WeightedBoneIndices;
+		for (const int32 VertexID : InMesh.VertexIndicesItr())
+		{
+			FBoneWeights BoneWeights;
+			SkinWeights->GetValue(VertexID, BoneWeights);
+			for (const FBoneWeight& BoneWeight : BoneWeights)
+			{
+				if (BoneWeight.GetWeight() > BoneWeightThreshold)
+				{
+					WeightedBoneIndices.Add(BoneWeight.GetBoneIndex());
+				}
+			}
+		}
+
+		const int32 NumBones = InRefSkeleton.GetNum();
+		OutWeightedBones.Reserve(WeightedBoneIndices.Num());
+		for (const int32 BoneIndex : WeightedBoneIndices)
+		{
+			if (BoneIndex >= 0 && BoneIndex < NumBones)
+			{
+				OutWeightedBones.Add(InRefSkeleton.GetBoneName(BoneIndex));
+			}
+		}
+	}
+}
 
 void USkeletalMeshBackedDynamicMeshComponent::FSkeletonChangeTracker::Init(int32 NumBones)
 {
@@ -57,6 +108,31 @@ int32 USkeletalMeshBackedDynamicMeshComponent::FSkeletonChangeTracker::GetChange
 const TArray<int32>& USkeletalMeshBackedDynamicMeshComponent::FSkeletonChangeTracker::GetBoneIndexTracker() const
 {
 	return BoneIndexTracker;
+}
+
+bool USkeletalMeshBackedDynamicMeshComponent::FWeightedBonesTracker::IsBoneWeighted(FName BoneName) const
+{
+	return WeightedBones.Contains(BoneName);
+}
+
+bool USkeletalMeshBackedDynamicMeshComponent::FWeightedBonesTracker::IsUpToDate(int32 InChangeCount) const
+{
+	return BuiltAtChangeCount == InChangeCount;
+}
+
+void USkeletalMeshBackedDynamicMeshComponent::FWeightedBonesTracker::Rebuild(
+	int32 InChangeCount,
+	const FDynamicMesh3& Mesh,
+	const FReferenceSkeleton& RefSkeleton)
+{
+	GetWeightedBonesInDynamicMesh(Mesh, RefSkeleton, WeightedBones);
+	BuiltAtChangeCount = InChangeCount;
+}
+
+void USkeletalMeshBackedDynamicMeshComponent::FWeightedBonesTracker::Reset()
+{
+	WeightedBones.Reset();
+	BuiltAtChangeCount = -1;
 }
 
 void USkeletalMeshBackedDynamicMeshComponent::FMorphTargetChangeTracker::Init(const TArray<FName> ExistingMorphTargets)
@@ -1097,6 +1173,8 @@ void USkeletalMeshBackedDynamicMeshComponent::ResetTrackersDirect()
 	TArray<FName> MorphTargetNames;
 	GetMesh()->Attributes()->GetMorphTargetAttributes().GenerateKeyArray(MorphTargetNames);
 	Trackers.MorphTargetChangeTracker.Init(MorphTargetNames);
+
+	Trackers.WeightedBonesTracker.Reset();
 }
 
 FName USkeletalMeshBackedDynamicMeshComponent::GetAvailableMorphTargetName(FName InNewName, FName InOldName) const
@@ -1352,6 +1430,25 @@ void USkeletalMeshBackedDynamicMeshComponent::UpdateGroupTopologyIfNeeded()
 	GetDynamicMesh()->ProcessMesh([this](const FDynamicMesh3& Mesh)
 	{
 		CachedGroupTopology = MakePimpl<UE::Geometry::FGroupTopology>(&Mesh, true);
+	});
+}
+
+bool USkeletalMeshBackedDynamicMeshComponent::IsBoneWeighted(FName BoneName)
+{
+	UpdateWeightedBonesIfNeeded();
+	return Trackers.WeightedBonesTracker.IsBoneWeighted(BoneName);
+}
+
+void USkeletalMeshBackedDynamicMeshComponent::UpdateWeightedBonesIfNeeded()
+{
+	if (Trackers.WeightedBonesTracker.IsUpToDate(Trackers.ChangeCount))
+	{
+		return;
+	}
+
+	GetDynamicMesh()->ProcessMesh([this](const FDynamicMesh3& Mesh)
+	{
+		Trackers.WeightedBonesTracker.Rebuild(Trackers.ChangeCount, Mesh, GetRefSkeleton());
 	});
 }
 

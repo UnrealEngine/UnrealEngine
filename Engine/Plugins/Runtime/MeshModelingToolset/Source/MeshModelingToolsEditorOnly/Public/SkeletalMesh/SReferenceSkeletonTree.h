@@ -109,6 +109,10 @@ struct FRefSkeletonTreeDelegates
 	// Tools can use these to extend the skeleton tree with extra commands or widgets
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGetRowWidget, FName)
 	FOnGetRowWidget	OnGetRowWidget;
+
+	// A delegate returning true when the named bone has any skin weights assigned
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnGetBoneIsWeighted, FName /** BoneName */)
+	FOnGetBoneIsWeighted OnGetBoneIsWeighted;
 	
 	DECLARE_DELEGATE_OneParam(FOnExtendCommandList, TSharedPtr<FUICommandList>)
 	FOnExtendCommandList OnExtendCommandList;
@@ -133,7 +137,7 @@ class SBoneItem : public SCompoundWidget
 	void Construct(const FArguments& InArgs);
 
 	void HandleOnRenameRequested(const ReferenceSkeletonTreeLocals::EBoneRenameType InType);
-	
+
 private:
 
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage) const;
@@ -142,8 +146,12 @@ private:
 	void OnEnterEditingMode();
 	void OnExitEditingMode();
 
-	static FSlateColor GetTextColor(FIsSelected InIsSelected);
-	
+	// Row color for this bone, given its selection and whether it carries skin weights.
+	FSlateColor GetTextColor(FIsSelected InIsSelected) const;
+
+	// Whether this row's bone has skin weights. True when no weighting provider is bound.
+	bool IsBoneWeighted() const;
+
 	FText GetName() const;
 	
 	TWeakPtr<FBoneElement> WeakTreeElement;
@@ -155,6 +163,9 @@ private:
 
 	/** Delegate executed when the bone name was committed */
 	FRefSkeletonTreeDelegates::FOnBoneElementNameCommitted OnBoneElementNameCommitted;
+
+	/** Provides whether this row's bone has skin weights, used to dim unweighted bones */
+	FRefSkeletonTreeDelegates::FOnGetBoneIsWeighted OnGetBoneIsWeighted;
 };
 
 class FBoneItemDragDropOp : public FDecoratedDragDropOp
@@ -238,6 +249,9 @@ public:
 	UE_API TSharedPtr<ISkeletalMeshNotifier> GetNotifier();
 
 private:
+	// Returns true when BoneNameA should sort before BoneNameB
+	static bool CompareBoneNamesLexically(FName BoneNameA, FName BoneNameB);
+
 	// SWidget interface
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	// END SWidget interface

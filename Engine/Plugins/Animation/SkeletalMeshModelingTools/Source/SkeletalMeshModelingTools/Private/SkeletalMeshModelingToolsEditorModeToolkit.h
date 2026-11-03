@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "SkeletalMeshEditorUtils.h"
 #include "SkeletalMeshModelingToolsEditorMode.h"
 #include "StatusBarSubsystem.h"
 #include "Toolkits/BaseToolkit.h"
@@ -14,6 +13,7 @@ class USkeletalMeshModelingToolsEditorMode;
 enum class EMeshLODIdentifier;
 class IToolkitHost;
 class STextBlock;
+class SReferenceSkeletonTree;
 
 
 class FSkeletalMeshModelingToolsEditorModeToolkit : public FModeToolkit

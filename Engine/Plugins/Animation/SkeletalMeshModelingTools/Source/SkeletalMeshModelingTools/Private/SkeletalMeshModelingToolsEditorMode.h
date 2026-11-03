@@ -174,9 +174,13 @@ public:
 	void ShowSkeletonForTool();
 	void ToggleBoneManipulation(bool bEnable);
 	USkeletonModifier* GetSkeletonReader();
+	TWeakObjectPtr<USkeletalMesh> GetEditedSkeletalMesh() const { return SkeletalMesh; }
 	void SetSelectedBones(const TArray<FName>& InSelectedBones);
 	TArray<FName> GetSelectedBones() const;
-	
+
+	/** Returns true if the bone is weighted at currently edited LOD */
+	bool IsBoneWeightedAtEditedLOD(FName BoneName);
+
 	// IMorphTargetManagerDataSource
 	virtual TArray<FName> GetMorphTargets() override;
 	virtual float         GetMorphTargetWeight(FName MorphTarget) override;

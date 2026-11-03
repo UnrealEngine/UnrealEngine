@@ -10,6 +10,7 @@
 #include "BoneWeights.h"
 #include "DynamicSubmesh3.h"
 #include "GroupTopology.h"
+#include "FrameTypes.h"
 #include "ISkeletalMeshGeometryIsolationAwareTool.h"
 #include "IHotkeyHintProvider.h"
 #include "SkeletalMeshAttributes.h"
@@ -501,6 +502,18 @@ public:
 	/** Thickness multiplier for polygroup boundary edges. Drives the visualizer's ThicknessScale since the visualizer renders only polygroup edges. */
 	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
 	float GroupBoundaryThickness = 1.5f;
+
+	/** Show a transform axis at the center of the current component selection (vertices, edges or faces). */
+	UPROPERTY(Config)
+	bool bShowSelectionAxis = false;
+
+	/** Length, in world units, of each drawn selection-axis line. */
+	UPROPERTY(Config)
+	float SelectionAxisLength = 10.0f;
+
+	/** Thickness, in world units, of each drawn selection-axis line. */
+	UPROPERTY(Config)
+	float SelectionAxisThickness = .2f;
 
 	// weight editing arguments
 	UPROPERTY(Config)
@@ -1085,6 +1098,7 @@ protected:
 	// which bone are we currently painting?
 	UE_API void UpdateCurrentBone(const FName &BoneName);
 	UE_API BoneIndex GetBoneIndexFromName(const FName BoneName) const;
+	bool IsBoneWeighted(const FName BoneName) const;
 	UE_API bool HasSelectedBone() const;
 	FName CurrentBone = NAME_None;
 	TOptional<FName> PendingCurrentBone;
@@ -1114,6 +1128,15 @@ protected:
 	bool bBypassLocks = false;
 
 	
+	// Cached world-space selection center the axis is drawn at. Unset while nothing is selected, or while its drawing is disabled.
+	TOptional<UE::Geometry::FFrame3d> CachedSelectionAxisWorldFrame;
+
+	/** Recomputes the cached selection axis frame, leaving it unset while its drawing is disabled. */
+	UE_API void UpdateSelectionAxis();
+
+	/** Renders the selection axis, only when its drawing is enabled */
+	UE_API void RenderSelectionAxis(IToolsContextRenderAPI* RenderAPI) const;
+
 	// the selection system for the main mesh
 	UPROPERTY()
 	TObjectPtr<UToolMeshSelector> MeshSelector;
