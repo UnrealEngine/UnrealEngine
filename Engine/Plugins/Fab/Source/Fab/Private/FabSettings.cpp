@@ -83,6 +83,8 @@ FString UFabSettings::GetUrlFromEnvironment() const
 	{
 	default:
 		// fall through
+	case EFabEnvironment::McpTest:
+		// fall through
 	case EFabEnvironment::Prod:
 		// The bare domain, deliberately. This is the browser origin, and FFabBrowser's URL
 		// matching is built around it - GetMatchingFabBaseUrl adds the www itself and so double
@@ -102,6 +104,8 @@ FString UFabSettings::GetApiUrlFromEnvironment() const
 	switch (Environment)
 	{
 	default:
+		// fall through
+	case EFabEnvironment::McpTest:
 		// fall through
 	case EFabEnvironment::Prod:
 		// Must be the www host. The REST paths are not routed on the bare domain at all - they

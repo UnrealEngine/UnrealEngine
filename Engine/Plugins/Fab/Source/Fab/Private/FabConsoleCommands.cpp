@@ -64,10 +64,14 @@ static FAutoConsoleCommand ConsoleCmd_FabSetEnvironment(
 		{
 			NewEnvironment = EFabEnvironment::Local;
 		}
+		else if (Environment.Equals(TEXT("mcptest"), ESearchCase::IgnoreCase))
+		{
+			NewEnvironment = EFabEnvironment::McpTest;
+		}
 		else
 		{
 			// Rejected before anything changes: switching signs the user out, which a typo must not do.
-			FAB_LOGF_ERROR("Unknown Fab environment '%ls'. Use prod, gamedev or local.", *Environment);
+			FAB_LOGF_ERROR("Unknown Fab environment '%ls'. Use prod, gamedev, local or mcptest.", *Environment);
 			return;
 		}
 
