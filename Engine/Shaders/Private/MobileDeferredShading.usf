@@ -209,7 +209,7 @@ void MobileDirectionalLightPS(
 	float2 ScreenPos = UVAndScreenPos.zw;
 	float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPos, GBuffer.Depth), GBuffer.Depth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;
 
-	half3 CameraVector = normalize(TranslatedWorldPosition);
+	float3 CameraVector = normalize(TranslatedWorldPosition);
 	half3 V = -CameraVector;
 	half NoV = dot(GBuffer.WorldNormal, V);
 	half3 ReflectionVector = GBuffer.WorldNormal * (NoV * 2.0) - V;
