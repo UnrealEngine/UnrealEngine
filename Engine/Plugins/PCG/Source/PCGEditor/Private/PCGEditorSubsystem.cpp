@@ -43,6 +43,7 @@
 #include "EngineUtils.h"
 #include "IAssetTools.h"
 #include "InteractiveToolManager.h"
+#include "JsonObjectConverter.h"
 #include "LevelEditorSubsystem.h"
 #include "ScopedTransaction.h"
 #include "ActorFactories/ActorFactory.h"
@@ -64,6 +65,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
 #include "Subsystems/EditorActorSubsystem.h"
+#include "ToolsetRegistry/ToolsetJsonConverter.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 
 namespace PCGEditorScripting
@@ -283,7 +285,49 @@ FPCGGraphSchema UPCGEditorSubsystem::GetGraphSchema(const UPCGGraph* Graph)
 	FInstancedPropertyBag FilteredBag = Graph::GetGraphParams(Graph);
 	if (const UPropertyBag* BagStruct = FilteredBag.GetPropertyBagStruct())
 	{
-		Result.GraphParamsSchema = UToolsetLibrary::ListStructProperties(const_cast<UPropertyBag*>(BagStruct), /*bUserVisiblePropertiesOnly=*/false);
+		TSharedPtr<FJsonObject> ParamsSchema = Json::ParseJson(UToolsetLibrary::ListStructProperties(BagStruct, /*bUserVisiblePropertiesOnly=*/false));
+		if (!ParamsSchema)
+		{
+			UKismetSystemLibrary::RaiseScriptError("Error: Failed to generate graph parameter schema");
+			return {};
+		}
+
+		FJsonObjectConverter::CustomExportCallback ExportCallback;
+		ExportCallback.BindLambda([](FProperty* Property, const void* Value) -> TSharedPtr<FJsonValue>
+		{
+			if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
+			{
+				if (TSharedPtr<UE::ToolsetRegistry::FToolsetJsonConverter> Converter = Registry->GetConverterForProperty(Property))
+				{
+					return Converter->PropertyToJsonData(Property, Value);
+				}
+			}
+
+			return nullptr;
+		});
+
+		// The bag type is shared between graphs; its constructed defaults do not contain this graph's authored values.
+		for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+		{
+			const TSharedPtr<FJsonObject>* PropertySchema = nullptr;
+			if (!Desc.CachedProperty || !ParamsSchema->TryGetObjectField(Desc.CachedProperty->GetAuthoredName(), PropertySchema))
+			{
+				continue;
+			}
+
+			FProperty* Property = const_cast<FProperty*>(Desc.CachedProperty);
+			const void* Value = Property->ContainerPtrToValuePtr<void>(FilteredBag.GetValue().GetMemory());
+			TSharedPtr<FJsonValue> DefaultValue = FJsonObjectConverter::UPropertyToJsonValue(Property, Value, 0, CPF_Deprecated, &ExportCallback);
+			if (!DefaultValue)
+			{
+				UKismetSystemLibrary::RaiseScriptError("Error: Failed to serialize graph parameter default");
+				return {};
+			}
+
+			(*PropertySchema)->SetField(TEXT("default"), MoveTemp(DefaultValue));
+		}
+
+		Result.GraphParamsSchema = Json::ToJsonString(ParamsSchema);
 	}
 
 	Result.InputPins = Graph::GetNodePinsSchema(Graph->GetInputNode()->OutputPinProperties());

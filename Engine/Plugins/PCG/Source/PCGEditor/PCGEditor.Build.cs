@@ -39,6 +39,7 @@ namespace UnrealBuildTool.Rules
 					"ToolsetRegistry",
 					"ToolsetRegistryEditor",
 					"Json",
+					"JsonUtilities",
 					"AdvancedPreviewScene",
 					"AppFramework",
 					"ApplicationCore",
