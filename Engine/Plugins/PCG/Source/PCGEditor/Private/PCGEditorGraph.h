@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IPropertyBagEditorGraph.h"
+#include "Containers/Map.h"
 #include "EdGraph/EdGraph.h"
 
 #include "PCGGraph.h"
@@ -45,8 +46,8 @@ public:
 	/** Creates the links for a given node */
 	void CreateLinks(UPCGEditorGraphNodeBase* InGraphNode, bool bCreateInbound, bool bCreateOutbound);
 
-	/** To be called everytime we need to replicate our extra nodes to the underlying PCGGraph */
-	void ReplicateExtraNodes() const;
+	/** Synchronizes editor extras and comments to the PCG graph, optionally returning the live-to-stored mapping for non-comment extras. */
+	void ReplicateExtraNodes(TMap<const UObject*, UObject*>* OutNodeMapping = nullptr) const;
 
 	UPCGGraph* GetPCGGraph() const { return WeakPCGGraph.Get(); }
 

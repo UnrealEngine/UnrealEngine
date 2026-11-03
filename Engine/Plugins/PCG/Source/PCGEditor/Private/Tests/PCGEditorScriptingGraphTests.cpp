@@ -1,24 +1,35 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
+#include "IAssetTools.h"
+#include "PCGEditor.h"
+#include "PCGEditorGraph.h"
 #include "PCGEditorSubsystem.h"
+#include "PCGEditorUtils.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
+#include "PCGSubgraph.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "EdGraph/EdGraphNode.h"
 #include "Elements/PCGAttributeNoise.h"
 #include "Metadata/PCGMetadataCommon.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/NamePermissionList.h"
+#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
 #include "StructUtils/PropertyBag.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "Templates/SharedPointer.h"
 #include "Tests/PCGEditorScriptingTestFixture.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "UObject/SoftObjectPath.h"
@@ -312,6 +323,608 @@ void FPCGEditorScriptingGraphSpec::Define()
 			UScriptStruct* MessageType = FPCGNodeExecutionMessage::StaticStruct();
 			TestFalse(TEXT("Hidden from Blueprint variable selection"), UEdGraphSchema_K2::IsAllowableBlueprintVariableType(MessageType, false));
 			TestTrue(TEXT("Allowed for internal Blueprint use"), UEdGraphSchema_K2::IsAllowableBlueprintVariableType(MessageType, true));
+		});
+	});
+
+	Describe(TEXT("CollapseNodesToSubgraph"), [this]()
+	{
+		It(TEXT("deduplicates nodes in first-encountered order"), [this]()
+		{
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGAttributeNoiseSettings* Settings = nullptr;
+			UPCGNode* A = Graph->AddNodeOfType(Settings);
+			UPCGNode* B = Graph->AddNodeOfType(Settings);
+			UPCGNode* C = Graph->AddNodeOfType(Settings);
+			TestNotNull(TEXT("Node A"), A);
+			TestNotNull(TEXT("Node B"), B);
+			TestNotNull(TEXT("Node C"), C);
+			if (A == nullptr || B == nullptr || C == nullptr)
+			{
+				return;
+			}
+
+			A->NodeTitle = FName("A");
+			B->NodeTitle = FName("B");
+			C->NodeTitle = FName("C");
+			Graph->AddEdge(A, FName("Out"), B, FName("In"));
+			Graph->AddEdge(B, FName("Out"), C, FName("In"));
+			UPCGGraph* Collapsed = PCGEditorScriptingTest::GetSubsystem().CollapseNodesToSubgraph(Graph, {C, A, C, B, A, B}, TEXT("Deduplicated"));
+			TestNotNull(TEXT("Collapsed graph"), Collapsed);
+			if (Collapsed == nullptr)
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Each node copied once"), Collapsed->GetNodes().Num(), 3);
+			TestEqual(TEXT("Internal connections retained"), Collapsed->GetAllEdges().Num(), 2);
+			const TArray<FString> ExpectedOrder = {TEXT("C"), TEXT("A"), TEXT("B")};
+			for (int32 Index = 0; Index < FMath::Min(Collapsed->GetNodes().Num(), ExpectedOrder.Num()); ++Index)
+			{
+				const UPCGNode* Node = Collapsed->GetNodes()[Index];
+				TestNotNull(TEXT("Collapsed node"), Node);
+				if (Node == nullptr)
+				{
+					continue;
+				}
+
+				TestEqual(TEXT("First-encountered node order preserved"), Node->NodeTitle.ToString(), ExpectedOrder[Index]);
+			}
+		});
+
+		It(TEXT("requires two distinct nodes after deduplication"), [this]()
+		{
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGAttributeNoiseSettings* Settings = nullptr;
+			UPCGNode* A = Graph->AddNodeOfType(Settings);
+			TestNotNull(TEXT("Node A"), A);
+			if (A == nullptr)
+			{
+				return;
+			}
+
+			ExceptionHandler->CaptureErrorsIn([this, Graph, A]()
+			{
+				TestNull(TEXT("One repeated node rejected"), PCGEditorScriptingTest::GetSubsystem().CollapseNodesToSubgraph(Graph, {A, A}, TEXT("Invalid")));
+			});
+			ExpectExceptionContains(TEXT("at least two"));
+			TestEqual(TEXT("Source node retained"), Graph->GetNodes().Num(), 1);
+			TestTrue(TEXT("No embedded graph created"), Graph->GetEmbeddedSubgraphs().IsEmpty());
+		});
+
+		It(TEXT("collapses connected nodes into an embedded graph and preserves the external connections"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGAttributeNoiseSettings* SettingsA = nullptr;
+			UPCGAttributeNoiseSettings* SettingsB = nullptr;
+			UPCGNode* A = Graph->AddNodeOfType(SettingsA);
+			UPCGNode* B = Graph->AddNodeOfType(SettingsB);
+			TestNotNull(TEXT("Node A"), A);
+			TestNotNull(TEXT("Node B"), B);
+			if (A == nullptr || B == nullptr)
+			{
+				return;
+			}
+
+			Graph->AddEdge(Graph->GetInputNode(), FName("In"), A, FName("In"));
+			Graph->AddEdge(A, FName("Out"), B, FName("In"));
+			Graph->AddEdge(B, FName("Out"), Graph->GetOutputNode(), FName("Out"));
+			A->SetNodePosition(1000, 0);
+			B->SetNodePosition(1400, 0);
+			Subsystem.AddCommentBox(Graph, {A, B}, TEXT("Move with these nodes"), FLinearColor::Red);
+			TestEqual(TEXT("Source comment created"), Graph->GetCommentNodes().Num(), 1);
+			if (Graph->GetCommentNodes().Num() != 1)
+			{
+				return;
+			}
+
+			const FPCGGraphCommentNodeData OriginalComment = Graph->GetCommentNodes()[0];
+			UPCGGraph* Collapsed = Subsystem.CollapseNodesToSubgraph(Graph, {A, B}, TEXT("Collapsed"));
+			TestNotNull(TEXT("Collapsed graph"), Collapsed);
+			if (Collapsed == nullptr)
+			{
+				return;
+			}
+
+			TestEqual(TEXT("One parent subgraph node"), Graph->GetNodes().Num(), 1);
+			TestEqual(TEXT("Both nodes moved into subgraph"), Collapsed->GetNodes().Num(), 2);
+			TestEqual(TEXT("Both external edges retained"), Graph->GetAllEdges().Num(), 2);
+			TestEqual(TEXT("Embedded owner"), Collapsed->GetEmbeddedParentGraph(), Graph);
+			TestTrue(TEXT("Contained comment removed from source"), Graph->GetCommentNodes().IsEmpty());
+			TestEqual(TEXT("Contained comment moved"), Collapsed->GetCommentNodes().Num(), 1);
+			if (Collapsed->GetCommentNodes().Num() == 1)
+			{
+				const FPCGGraphCommentNodeData& MovedComment = Collapsed->GetCommentNodes()[0];
+				TestEqual(TEXT("Comment identity preserved"), MovedComment.GUID, OriginalComment.GUID);
+				TestEqual(TEXT("Comment text preserved"), MovedComment.NodeComment, OriginalComment.NodeComment);
+				TestEqual(TEXT("Comment color preserved"), MovedComment.CommentColor, OriginalComment.CommentColor);
+				TestEqual(TEXT("Comment X preserved"), MovedComment.NodePosX, OriginalComment.NodePosX);
+				TestEqual(TEXT("Comment Y preserved"), MovedComment.NodePosY, OriginalComment.NodePosY);
+				TestEqual(TEXT("Comment width preserved"), MovedComment.NodeWidth, OriginalComment.NodeWidth);
+				TestEqual(TEXT("Comment height preserved"), MovedComment.NodeHeight, OriginalComment.NodeHeight);
+			}
+		});
+
+		It(TEXT("moves nested and overlapping comments while retaining mixed and empty comments"), [this]()
+		{
+			FTestAssetSandbox Sandbox(TEXT("PCGCollapseComments"));
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGAttributeNoiseSettings* SettingsA = nullptr;
+			UPCGAttributeNoiseSettings* SettingsB = nullptr;
+			UPCGAttributeNoiseSettings* SettingsC = nullptr;
+			UPCGNode* A = Graph->AddNodeOfType(SettingsA);
+			UPCGNode* B = Graph->AddNodeOfType(SettingsB);
+			UPCGNode* C = Graph->AddNodeOfType(SettingsC);
+			TestNotNull(TEXT("Node A"), A);
+			TestNotNull(TEXT("Node B"), B);
+			TestNotNull(TEXT("Node C"), C);
+			if (A == nullptr || B == nullptr || C == nullptr)
+			{
+				return;
+			}
+
+			A->SetNodePosition(1000, 0);
+			B->SetNodePosition(1400, 0);
+			C->SetNodePosition(1800, 0);
+			const auto MakeComment = [](int32 MinX, int32 Width)
+			{
+				FPCGGraphCommentNodeData Comment;
+				Comment.GUID = FGuid::NewGuid();
+				Comment.NodePosX = MinX;
+				Comment.NodePosY = -50;
+				Comment.NodeWidth = Width;
+				Comment.NodeHeight = 200;
+				return Comment;
+			};
+			const FPCGGraphCommentNodeData Inner = MakeComment(950, 300);
+			const FPCGGraphCommentNodeData Outer = MakeComment(900, 800);
+			const FPCGGraphCommentNodeData Overlapping = MakeComment(1300, 450);
+			const FPCGGraphCommentNodeData Mixed = MakeComment(1300, 800);
+			const FPCGGraphCommentNodeData Empty = MakeComment(2500, 400);
+			const FPCGGraphCommentNodeData IncludesInputOutput = MakeComment(-50, 1700);
+			Graph->SetCommentNodes({Inner, Outer, Overlapping, Mixed, Empty, IncludesInputOutput});
+
+			UPCGGraph* Collapsed = PCGEditorScriptingTest::GetSubsystem().CollapseNodesToSubgraph(Graph, {A, B}, TEXT("Comments"), Sandbox.Folder());
+			TestNotNull(TEXT("Collapsed asset"), Collapsed);
+			if (Collapsed == nullptr)
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Three contained comments moved"), Collapsed->GetCommentNodes().Num(), 3);
+			TestEqual(TEXT("Three comments retained"), Graph->GetCommentNodes().Num(), 3);
+			for (const FPCGGraphCommentNodeData& Comment : Collapsed->GetCommentNodes())
+			{
+				TestTrue(TEXT("Only comments around selected nodes moved"), Comment.GUID == Inner.GUID || Comment.GUID == Outer.GUID || Comment.GUID == Overlapping.GUID);
+			}
+
+			for (const FPCGGraphCommentNodeData& Comment : Graph->GetCommentNodes())
+			{
+				TestTrue(TEXT("Mixed and empty comments retained"), Comment.GUID == Mixed.GUID || Comment.GUID == Empty.GUID || Comment.GUID == IncludesInputOutput.GUID);
+			}
+		});
+
+		It(TEXT("uses current editor comments and moves selected extras without leaving source copies"), [this]()
+		{
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGAttributeNoiseSettings* SettingsA = nullptr;
+			UPCGAttributeNoiseSettings* SettingsB = nullptr;
+			UPCGNode* A = Graph->AddNodeOfType(SettingsA);
+			UPCGNode* B = Graph->AddNodeOfType(SettingsB);
+			TestNotNull(TEXT("Node A"), A);
+			TestNotNull(TEXT("Node B"), B);
+			if (A == nullptr || B == nullptr)
+			{
+				return;
+			}
+
+			A->SetNodePosition(1000, 0);
+			B->SetNodePosition(1400, 0);
+			UAssetEditorSubsystem* AssetEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			TestNotNull(TEXT("Asset editor subsystem"), AssetEditors);
+			if (AssetEditors == nullptr)
+			{
+				return;
+			}
+
+			TSharedRef<FPCGEditor> Editor = MakeShared<FPCGEditor>();
+			AssetEditors->NotifyAssetOpened(Graph, &Editor.Get());
+			UPCGEditorGraph* EditorGraph = Editor->GetOrCreatePCGEditorGraph(Graph);
+			TestNotNull(TEXT("Editor graph"), EditorGraph);
+			if (EditorGraph == nullptr)
+			{
+				return;
+			}
+
+			UEdGraphNode* SelectedExtra = NewObject<UEdGraphNode>(EditorGraph);
+			SelectedExtra->CreateNewGuid();
+			SelectedExtra->NodeComment = TEXT("Selected extra");
+			EditorGraph->AddNode(SelectedExtra);
+			UEdGraphNode* RetainedExtra = NewObject<UEdGraphNode>(EditorGraph);
+			RetainedExtra->CreateNewGuid();
+			RetainedExtra->NodeComment = TEXT("Retained extra");
+			EditorGraph->AddNode(RetainedExtra);
+
+			UEdGraphNode_Comment* RetainedComment = NewObject<UEdGraphNode_Comment>(EditorGraph);
+			RetainedComment->CreateNewGuid();
+			RetainedComment->NodePosX = 3000;
+			RetainedComment->NodeWidth = 300;
+			RetainedComment->NodeHeight = 200;
+			RetainedComment->NodeComment = TEXT("Stored comment text");
+			EditorGraph->AddNode(RetainedComment);
+			EditorGraph->ReplicateExtraNodes();
+			SelectedExtra->NodeComment = TEXT("Selected extra with live edits");
+			RetainedExtra->NodeComment = TEXT("Retained extra with live edits");
+			RetainedComment->NodeComment = TEXT("Live comment text");
+			RetainedComment->NodePosX = 3100;
+			const FGuid RetainedCommentId = RetainedComment->NodeGuid;
+
+			UEdGraphNode_Comment* NewRetainedComment = DuplicateObject(RetainedComment, EditorGraph);
+			NewRetainedComment->CreateNewGuid();
+			NewRetainedComment->NodePosX = 4000;
+			NewRetainedComment->NodeComment = TEXT("New unsaved retained comment");
+			EditorGraph->AddNode(NewRetainedComment);
+			const FGuid NewRetainedCommentId = NewRetainedComment->NodeGuid;
+
+			UEdGraphNode_Comment* Comment = NewObject<UEdGraphNode_Comment>(EditorGraph);
+			Comment->CreateNewGuid();
+			Comment->NodePosX = 950;
+			Comment->NodePosY = -50;
+			Comment->NodeWidth = 800;
+			Comment->NodeHeight = 200;
+			Comment->NodeComment = TEXT("Unsaved editor comment");
+			EditorGraph->AddNode(Comment);
+			const FGuid CommentId = Comment->NodeGuid;
+			UEdGraphNode_Comment* AutomaticComment = DuplicateObject(Comment, EditorGraph);
+			AutomaticComment->CreateNewGuid();
+			EditorGraph->AddNode(AutomaticComment);
+			const FGuid AutomaticCommentId = AutomaticComment->NodeGuid;
+			TestEqual(TEXT("Only the original retained comment is stored"), Graph->GetCommentNodes().Num(), 1);
+			FText FailReason;
+			UPCGGraph* Collapsed = PCGEditorUtils::CollapseNodesToSubgraph(Graph, {A, B}, {Comment, SelectedExtra}, FailReason);
+			TestNotNull(TEXT("Collapsed graph"), Collapsed);
+			if (Collapsed == nullptr)
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Explicit and automatic comments each moved once"), Collapsed->GetCommentNodes().Num(), 2);
+			if (Collapsed->GetCommentNodes().Num() == 2)
+			{
+				TestEqual(TEXT("Current comment text retained"), Collapsed->GetCommentNodes()[0].NodeComment, FString(TEXT("Unsaved editor comment")));
+				TestEqual(TEXT("Comment identity retained"), Collapsed->GetCommentNodes()[0].GUID, CommentId);
+				TestEqual(TEXT("Automatic comment text retained"), Collapsed->GetCommentNodes()[1].NodeComment, FString(TEXT("Unsaved editor comment")));
+				TestEqual(TEXT("Automatic comment identity retained"), Collapsed->GetCommentNodes()[1].GUID, AutomaticCommentId);
+			}
+
+			TestEqual(TEXT("Only the unselected extra remains in source data"), Graph->GetExtraEditorNodes().Num(), 1);
+			TestEqual(TEXT("Selected extra copied once to destination"), Collapsed->GetExtraEditorNodes().Num(), 1);
+			if (Collapsed->GetExtraEditorNodes().Num() == 1)
+			{
+				const UEdGraphNode* MovedExtra = Cast<UEdGraphNode>(Collapsed->GetExtraEditorNodes()[0]);
+				TestNotNull(TEXT("Moved editor extra"), MovedExtra);
+				if (MovedExtra == nullptr)
+				{
+					return;
+				}
+
+				TestEqual(TEXT("Selected extra keeps live edits"), MovedExtra->NodeComment, FString(TEXT("Selected extra with live edits")));
+			}
+
+			TestEqual(TEXT("Both retained comments saved to source data"), Graph->GetCommentNodes().Num(), 2);
+			int32 RetainedCommentCount = 0;
+			int32 RetainedExtraCount = 0;
+			for (const UEdGraphNode* EditorNode : EditorGraph->Nodes)
+			{
+				const UEdGraphNode_Comment* RebuiltComment = Cast<UEdGraphNode_Comment>(EditorNode);
+				if (RebuiltComment == nullptr)
+				{
+					if (EditorNode->GetClass() == UEdGraphNode::StaticClass())
+					{
+						++RetainedExtraCount;
+						TestEqual(TEXT("Only the unselected extra is reconstructed with live edits"), EditorNode->NodeComment, FString(TEXT("Retained extra with live edits")));
+					}
+
+					continue;
+				}
+
+				++RetainedCommentCount;
+				if (RebuiltComment->NodeGuid == RetainedCommentId)
+				{
+					TestEqual(TEXT("Retained comment keeps live text"), RebuiltComment->NodeComment, FString(TEXT("Live comment text")));
+					TestEqual(TEXT("Retained comment keeps live position"), RebuiltComment->NodePosX, 3100);
+				}
+				else
+				{
+					TestEqual(TEXT("New retained comment keeps its identity"), RebuiltComment->NodeGuid, NewRetainedCommentId);
+					TestEqual(TEXT("New retained comment keeps its text"), RebuiltComment->NodeComment, FString(TEXT("New unsaved retained comment")));
+				}
+			}
+
+			TestEqual(TEXT("Both retained comments survive reconstruction"), RetainedCommentCount, 2);
+			TestEqual(TEXT("Only the unselected extra survives reconstruction"), RetainedExtraCount, 1);
+		});
+
+		It(TEXT("rejects a cyclic collapse without leaving an embedded graph or changing edges"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGAttributeNoiseSettings* SettingsA = nullptr;
+			UPCGAttributeNoiseSettings* SettingsB = nullptr;
+			UPCGAttributeNoiseSettings* SettingsC = nullptr;
+			UPCGNode* A = Graph->AddNodeOfType(SettingsA);
+			UPCGNode* B = Graph->AddNodeOfType(SettingsB);
+			UPCGNode* C = Graph->AddNodeOfType(SettingsC);
+			TestNotNull(TEXT("Node A"), A);
+			TestNotNull(TEXT("Node B"), B);
+			TestNotNull(TEXT("Node C"), C);
+			if (A == nullptr || B == nullptr || C == nullptr)
+			{
+				return;
+			}
+
+			Graph->AddEdge(A, FName("Out"), B, FName("In"));
+			Graph->AddEdge(B, FName("Out"), C, FName("In"));
+			A->SetNodePosition(1000, 0);
+			B->SetNodePosition(1400, 0);
+			C->SetNodePosition(1800, 0);
+			Subsystem.AddCommentBox(Graph, {A}, TEXT("Keep after rejected collapse"));
+			ExceptionHandler->CaptureErrorsIn([this, &Subsystem, Graph, A, C]()
+			{
+				TestNull(TEXT("Cyclic collapse rejected"), Subsystem.CollapseNodesToSubgraph(Graph, {A, C}, TEXT("Invalid")));
+			});
+			ExpectExceptionContains(TEXT("cycle"));
+			TestEqual(TEXT("All nodes retained"), Graph->GetNodes().Num(), 3);
+			TestEqual(TEXT("All edges retained"), Graph->GetAllEdges().Num(), 2);
+			TestTrue(TEXT("No orphaned embedded graph"), Graph->GetEmbeddedSubgraphs().IsEmpty());
+			TestEqual(TEXT("Comment retained after failure"), Graph->GetCommentNodes().Num(), 1);
+		});
+
+		It(TEXT("returns native failure details without raising a script error and discards the new asset"), [this]()
+		{
+			FTestAssetSandbox Sandbox(TEXT("PCGCollapseFailure"));
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGAttributeNoiseSettings* SettingsA = nullptr;
+			UPCGAttributeNoiseSettings* SettingsB = nullptr;
+			UPCGAttributeNoiseSettings* SettingsC = nullptr;
+			UPCGNode* A = Graph->AddNodeOfType(SettingsA);
+			UPCGNode* B = Graph->AddNodeOfType(SettingsB);
+			UPCGNode* C = Graph->AddNodeOfType(SettingsC);
+			TestNotNull(TEXT("Node A"), A);
+			TestNotNull(TEXT("Node B"), B);
+			TestNotNull(TEXT("Node C"), C);
+			if (A == nullptr || B == nullptr || C == nullptr)
+			{
+				return;
+			}
+
+			Graph->AddEdge(A, FName("Out"), B, FName("In"));
+			Graph->AddEdge(B, FName("Out"), C, FName("In"));
+			const FSoftObjectPath AssetPath(Sandbox.Folder() / TEXT("RejectedCollapse.RejectedCollapse"));
+			FText FailReason;
+			ExceptionHandler->CaptureErrorsIn([this, Graph, A, C, &AssetPath, &FailReason]()
+			{
+				TestNull(TEXT("Native collapse rejected"), PCGEditorUtils::CollapseNodesToSubgraph(Graph, {A, C}, {}, FailReason, AssetPath.ToString()));
+			});
+
+			ExpectNoException();
+			TestTrue(TEXT("Native caller receives reason"), FailReason.ToString().Contains(TEXT("cycle")));
+			TestEqual(TEXT("All nodes retained"), Graph->GetNodes().Num(), 3);
+			TestEqual(TEXT("All edges retained"), Graph->GetAllEdges().Num(), 2);
+			TestNull(TEXT("Failed asset discarded"), AssetPath.ResolveObject());
+			TestFalse(TEXT("Failed asset removed from registry"), FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(AssetPath).IsValid());
+		});
+
+		It(TEXT("rejects collapse from a read-only folder without an open editor"), [this]()
+		{
+			FTestAssetSandbox Sandbox(TEXT("PCGCollapseReadOnly"));
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraph* Graph = Subsystem.CreateGraph(TEXT("Source"), Sandbox.Folder());
+			TestNotNull(TEXT("Source graph"), Graph);
+			if (Graph == nullptr)
+			{
+				return;
+			}
+
+			UPCGAttributeNoiseSettings* Settings = nullptr;
+			UPCGNode* A = Graph->AddNodeOfType(Settings);
+			UPCGNode* B = Graph->AddNodeOfType(Settings);
+			TestNotNull(TEXT("Node A"), A);
+			TestNotNull(TEXT("Node B"), B);
+			if (A == nullptr || B == nullptr)
+			{
+				return;
+			}
+
+			Graph->AddEdge(A, FName("Out"), B, FName("In"));
+			TestNull(TEXT("No editor graph is open"), Graph->GetEditorGraph());
+			const FName PermissionOwner("PCGCollapseReadOnlyTest");
+			TSharedRef<FPathPermissionList> WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
+			WritableFolders->AddDenyListItem(PermissionOwner, Sandbox.Folder());
+			ON_SCOPE_EXIT { WritableFolders->UnregisterOwner(PermissionOwner); };
+
+			for (const FString& AssetPath : {FString(), Sandbox.Folder()})
+			{
+				ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
+				ExceptionHandler->CaptureErrorsIn([this, &Subsystem, Graph, A, B, &AssetPath]()
+				{
+					TestNull(TEXT("Read-only collapse rejected"), Subsystem.CollapseNodesToSubgraph(Graph, {A, B}, TEXT("Rejected"), AssetPath));
+				});
+				ExpectExceptionContains(TEXT("read-only"));
+				TestEqual(TEXT("Source nodes retained"), Graph->GetNodes().Num(), 2);
+				TestEqual(TEXT("Source edge retained"), Graph->GetAllEdges().Num(), 1);
+				TestTrue(TEXT("No embedded destination created"), Graph->GetEmbeddedSubgraphs().IsEmpty());
+			}
+
+			const FSoftObjectPath DestinationPath(Sandbox.Folder() / TEXT("Rejected.Rejected"));
+			TestNull(TEXT("No destination asset created"), DestinationPath.ResolveObject());
+			TestFalse(TEXT("No destination registered"), FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(DestinationPath).IsValid());
+		});
+
+		It(TEXT("rejects an existing destination asset without changing either graph"), [this]()
+		{
+			FTestAssetSandbox Sandbox(TEXT("PCGCollapseExistingAsset"));
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGAttributeNoiseSettings* SettingsA = nullptr;
+			UPCGAttributeNoiseSettings* SettingsB = nullptr;
+			UPCGNode* A = Graph->AddNodeOfType(SettingsA);
+			UPCGNode* B = Graph->AddNodeOfType(SettingsB);
+			UPCGGraph* ExistingAsset = PCGEditorScriptingTest::GetSubsystem().CreateGraph(TEXT("Existing"), Sandbox.Folder());
+			TestNotNull(TEXT("Node A"), A);
+			TestNotNull(TEXT("Node B"), B);
+			TestNotNull(TEXT("Existing asset"), ExistingAsset);
+			if (A == nullptr || B == nullptr || ExistingAsset == nullptr)
+			{
+				return;
+			}
+
+			Graph->AddEdge(A, FName("Out"), B, FName("In"));
+			const FSoftObjectPath AssetPath(ExistingAsset);
+			FText FailReason;
+			TestNull(TEXT("Existing destination rejected"), PCGEditorUtils::CollapseNodesToSubgraph(Graph, {A, B}, {}, FailReason, AssetPath.ToString()));
+			TestFalse(TEXT("Failure reason supplied"), FailReason.IsEmpty());
+			TestEqual(TEXT("Source nodes retained"), Graph->GetNodes().Num(), 2);
+			TestEqual(TEXT("Source edge retained"), Graph->GetAllEdges().Num(), 1);
+			TestEqual(TEXT("Existing asset retained"), AssetPath.ResolveObject(), static_cast<UObject*>(ExistingAsset));
+			TestTrue(TEXT("Existing asset remains empty"), ExistingAsset->GetNodes().IsEmpty());
+			TestTrue(TEXT("Existing asset remains registered"), FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(AssetPath).IsValid());
+		});
+
+		It(TEXT("preserves explicit comment selection even when comments include unselected nodes"), [this]()
+		{
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGAttributeNoiseSettings* SettingsA = nullptr;
+			UPCGAttributeNoiseSettings* SettingsB = nullptr;
+			UPCGNode* A = Graph->AddNodeOfType(SettingsA);
+			UPCGNode* B = Graph->AddNodeOfType(SettingsB);
+			TestNotNull(TEXT("Node A"), A);
+			TestNotNull(TEXT("Node B"), B);
+			if (A == nullptr || B == nullptr)
+			{
+				return;
+			}
+
+			UEdGraphNode_Comment* SelectedComment = NewObject<UEdGraphNode_Comment>();
+			SelectedComment->CreateNewGuid();
+			SelectedComment->NodeComment = TEXT("Selected comment");
+			FPCGGraphCommentNodeData SelectedData;
+			SelectedData.InitializeFromCommentNode(*SelectedComment);
+			FPCGGraphCommentNodeData UnselectedData = SelectedData;
+			UnselectedData.GUID = FGuid::NewGuid();
+			Graph->SetCommentNodes({SelectedData, UnselectedData});
+
+			FText FailReason;
+			UPCGGraph* Collapsed = PCGEditorUtils::CollapseNodesToSubgraph(Graph, {A, B}, {SelectedComment}, FailReason);
+			TestNotNull(TEXT("Collapsed graph"), Collapsed);
+			if (Collapsed == nullptr)
+			{
+				AddError(FailReason.ToString());
+				return;
+			}
+
+			TestEqual(TEXT("One source comment remains"), Graph->GetCommentNodes().Num(), 1);
+			TestEqual(TEXT("One comment moved"), Collapsed->GetCommentNodes().Num(), 1);
+			if (Graph->GetCommentNodes().Num() == 1 && Collapsed->GetCommentNodes().Num() == 1)
+			{
+				TestEqual(TEXT("Unselected comment retained"), Graph->GetCommentNodes()[0].GUID, UnselectedData.GUID);
+				TestEqual(TEXT("Selected comment moved"), Collapsed->GetCommentNodes()[0].GUID, SelectedData.GUID);
+			}
+		});
+
+		It(TEXT("copies embedded dependencies when collapsing into a separate graph asset"), [this]()
+		{
+			FTestAssetSandbox Sandbox(TEXT("PCGCollapseAsset"));
+			UPCGGraph* Root = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGGraph* Source = Root->AddNewEmbeddedSubgraph();
+			UPCGGraph* Dependency = Root->AddNewEmbeddedSubgraph();
+			UPCGSubgraphSettings* SubgraphSettings = nullptr;
+			UPCGAttributeNoiseSettings* NoiseSettings = nullptr;
+			UPCGNode* Caller = Source->AddNodeOfType(SubgraphSettings);
+			UPCGNode* Noise = Source->AddNodeOfType(NoiseSettings);
+			TestNotNull(TEXT("Caller"), Caller);
+			TestNotNull(TEXT("Noise"), Noise);
+			TestNotNull(TEXT("Subgraph settings"), SubgraphSettings);
+			if (Caller == nullptr || Noise == nullptr || SubgraphSettings == nullptr)
+			{
+				return;
+			}
+
+			SubgraphSettings->SetSubgraph(Dependency);
+			UPCGGraph* Collapsed = PCGEditorScriptingTest::GetSubsystem().CollapseNodesToSubgraph(Source, {Caller, Noise}, TEXT("Collapsed"), Sandbox.Folder());
+			TestNotNull(TEXT("Collapsed graph asset"), Collapsed);
+			if (Collapsed == nullptr)
+			{
+				return;
+			}
+
+			TestFalse(TEXT("Standalone graph asset"), Collapsed->IsEmbeddedSubgraph());
+			TestEqual(TEXT("One dependency copied"), Collapsed->GetEmbeddedSubgraphs().Num(), 1);
+			bool bFoundCopiedDependency = false;
+			for (const UPCGNode* Node : Collapsed->GetNodes())
+			{
+				if (const UPCGBaseSubgraphSettings* Settings = Cast<UPCGBaseSubgraphSettings>(Node->GetSettings()))
+				{
+					const UPCGGraph* CopiedDependency = Settings->GetSubgraph();
+					TestNotNull(TEXT("Copied dependency"), CopiedDependency);
+					if (CopiedDependency == nullptr)
+					{
+						continue;
+					}
+
+					TestNotEqual(TEXT("Dependency is independent of original"), CopiedDependency, static_cast<const UPCGGraph*>(Dependency));
+					TestEqual(TEXT("Dependency owned by new asset"), CopiedDependency->GetEmbeddedParentGraph(), Collapsed);
+					bFoundCopiedDependency = true;
+				}
+			}
+
+			TestTrue(TEXT("Copied caller uses embedded dependency"), bFoundCopiedDependency);
+		});
+
+		It(TEXT("keeps sibling references when collapsing inside an embedded graph"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraph* Root = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGGraph* Source = Root->AddNewEmbeddedSubgraph();
+			UPCGGraph* Dependency = Root->AddNewEmbeddedSubgraph();
+			TestNotNull(TEXT("Source"), Source);
+			TestNotNull(TEXT("Dependency"), Dependency);
+			if (Source == nullptr || Dependency == nullptr)
+			{
+				return;
+			}
+
+			UPCGSubgraphSettings* SubgraphSettings = nullptr;
+			UPCGAttributeNoiseSettings* NoiseSettings = nullptr;
+			UPCGNode* Caller = Source->AddNodeOfType(SubgraphSettings);
+			UPCGNode* Noise = Source->AddNodeOfType(NoiseSettings);
+			TestNotNull(TEXT("Caller"), Caller);
+			TestNotNull(TEXT("Noise"), Noise);
+			TestNotNull(TEXT("Subgraph settings"), SubgraphSettings);
+			if (Caller == nullptr || Noise == nullptr || SubgraphSettings == nullptr)
+			{
+				return;
+			}
+
+			SubgraphSettings->SetSubgraph(Dependency);
+			UPCGGraph* Collapsed = Subsystem.CollapseNodesToSubgraph(Source, {Caller, Noise}, TEXT("Collapsed"));
+			TestNotNull(TEXT("Collapsed"), Collapsed);
+			if (Collapsed == nullptr)
+			{
+				return;
+			}
+
+			TestEqual(TEXT("New graph is a sibling"), Collapsed->GetEmbeddedParentGraph(), Root);
+			TestTrue(TEXT("No nested embedded graphs"), Collapsed->GetEmbeddedSubgraphs().IsEmpty());
+			bool bFoundDependency = false;
+			for (const UPCGNode* Node : Collapsed->GetNodes())
+			{
+				if (const UPCGBaseSubgraphSettings* Settings = Cast<UPCGBaseSubgraphSettings>(Node->GetSettings()))
+				{
+					bFoundDependency |= Settings->GetSubgraph() == Dependency;
+				}
+			}
+
+			TestTrue(TEXT("Shared dependency retained"), bFoundDependency);
 		});
 	});
 
