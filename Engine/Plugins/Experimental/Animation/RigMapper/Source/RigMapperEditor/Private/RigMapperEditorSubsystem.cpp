@@ -67,11 +67,11 @@ FGuid CreateSequencerSpawnable(const UMovieScene* MovieScene, UObject* ObjectToS
 	return FSequencerUtilities::CreateOrReplaceBinding(nullptr, MovieScene->GetTypedOuter<UMovieSceneSequence>(), ObjectToSpawn, CreateBindingParams);
 }
 
-UMovieSceneControlRigParameterSection* CreateControlRigSequence(const FString& PackageName, const FString& AssetName, const FFrameRate& FrameRate, const TSubclassOf<UControlRig>& ControlRigClass, USkeletalMesh* SkeletalMesh)
+UMovieSceneControlRigParameterSection* CreateControlRigSequence(const FString& PackageName, const FString& AssetName, const FFrameRate& FrameRate, const FControlRigAssetStrongReference& ControlRigAssetReference, USkeletalMesh* SkeletalMesh)
 {
-	if (!SkeletalMesh || !ControlRigClass)
+	if (!SkeletalMesh || !ControlRigAssetReference.IsValid())
 	{
-		UE_LOGF(LogRigMapperEditor, Error, "Could not create level sequence and control rig track to record, invalid skeletal mesh or control rig class provided")
+		UE_LOGF(LogRigMapperEditor, Error, "Could not create level sequence and control rig track to record, invalid skeletal mesh or control rig provided")
 		return nullptr;
 	}
 
@@ -86,7 +86,8 @@ UMovieSceneControlRigParameterSection* CreateControlRigSequence(const FString& P
 	UPackage* Package = bCreatePackage ? CreatePackage(*UniquePackageName) : GetTransientPackage();
 
 	ULevelSequence* Sequence = FindObject<ULevelSequence>(Package, *UniqueAssetName);
-	if (!Sequence)
+	const bool bCreatedSequence = Sequence == nullptr;
+	if (bCreatedSequence)
 	{
 		Sequence = NewObject<ULevelSequence>(Package, *UniqueAssetName, bCreatePackage ? RF_Public | RF_Standalone : RF_NoFlags);
 		Sequence->Initialize();
@@ -110,13 +111,30 @@ UMovieSceneControlRigParameterSection* CreateControlRigSequence(const FString& P
 		MovieScene->AddTrack(UMovieSceneControlRigParameterTrack::StaticClass(), NewGuid));
 	check(Track);
 
-	FString TrackName = ControlRigClass->GetName();
+	FString TrackName = ControlRigAssetReference.GetName();
 	TrackName.RemoveFromEnd(TEXT("_C"));
 
 	Track->SetTrackName(*TrackName);
 	Track->SetDisplayName(FText::FromString(TrackName));
 
-	UControlRig* ControlRig = NewObject<UControlRig>(Track, ControlRigClass, *TrackName, RF_Transactional);
+	UControlRig* ControlRig = ControlRigAssetReference.CreateInstance(Track, *TrackName, RF_Transactional);
+	if (!ControlRig)
+	{
+		UE_LOGF(LogRigMapperEditor, Error, "Failed to create a control rig instance from %ls", *ControlRigAssetReference.GetPathName())
+
+		// Discard what this call added, so a failed instantiation does not leave a partial level sequence behind.
+		MovieScene->RemoveTrack(*Track);
+		if (bCreatedSequence)
+		{
+			Sequence->ClearFlags(RF_Public | RF_Standalone);
+			Sequence->MarkAsGarbage();
+			if (bCreatePackage)
+			{
+				Package->SetDirtyFlag(false);
+			}
+		}
+		return nullptr;
+	}
 
 	ControlRig->Modify();
 	ControlRig->Initialize();
@@ -522,8 +540,17 @@ bool URigMapperEditorSubsystem::ConvertAnimSequenceToControlRigSection(const UAn
 
 UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertAnimSequenceToControlRigSectionNew(const UAnimSequence* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const TSubclassOf<UControlRig>& ControlRigClass, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
 {
-	UMovieSceneControlRigParameterSection* NewSection = CreateControlRigSequence(NewAssetPath.Path, NewAssetName.ToString(), Source->GetTypedOuter<UMovieScene>()->GetDisplayRate(), ControlRigClass, TargetMesh);
-	
+	return ConvertAnimSequenceToControlRigSectionNewFromReference(Source, TargetMesh, Definitions, FControlRigAssetStrongReference(ControlRigClass), NewAssetPath, NewAssetName);
+}
+
+UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertAnimSequenceToControlRigSectionNewFromReference(const UAnimSequence* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FControlRigAssetStrongReference& ControlRigAssetReference, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
+{
+	UMovieSceneControlRigParameterSection* NewSection = CreateControlRigSequence(NewAssetPath.Path, NewAssetName.ToString(), Source->GetTypedOuter<UMovieScene>()->GetDisplayRate(), ControlRigAssetReference, TargetMesh);
+	if (!NewSection)
+	{
+		return nullptr;
+	}
+
 	TArray<FString> CurveNames;
 	TArray<FFrameTime> FrameTimes;
 	FFrameValues CurveValuesPerFrame;
@@ -775,8 +802,17 @@ bool URigMapperEditorSubsystem::ConvertControlRigSection(const UMovieSceneContro
 
 UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertControlRigSectionNew(const UMovieSceneControlRigParameterSection* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const TSubclassOf<UControlRig>& ControlRigClass, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
 {
-	UMovieSceneControlRigParameterSection* NewSection = CreateControlRigSequence(NewAssetPath.Path, NewAssetName.ToString(), Source->GetTypedOuter<UMovieScene>()->GetDisplayRate(), ControlRigClass, TargetMesh);
-	
+	return ConvertControlRigSectionNewFromReference(Source, TargetMesh, Definitions, FControlRigAssetStrongReference(ControlRigClass), NewAssetPath, NewAssetName);
+}
+
+UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertControlRigSectionNewFromReference(const UMovieSceneControlRigParameterSection* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FControlRigAssetStrongReference& ControlRigAssetReference, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
+{
+	UMovieSceneControlRigParameterSection* NewSection = CreateControlRigSequence(NewAssetPath.Path, NewAssetName.ToString(), Source->GetTypedOuter<UMovieScene>()->GetDisplayRate(), ControlRigAssetReference, TargetMesh);
+	if (!NewSection)
+	{
+		return nullptr;
+	}
+
 	if (ConvertControlRigSection(Source, NewSection, Definitions))
 	{
 		return NewSection;
@@ -800,7 +836,16 @@ bool URigMapperEditorSubsystem::ConvertCsvToControlRigSection(const FFilePath& I
 
 UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertCsvToControlRigSectionNew(const FFilePath& InputFile, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FFrameRate& FrameRate, const TSubclassOf<UControlRig>& ControlRigClass, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
 {
-	UMovieSceneControlRigParameterSection* NewSection = CreateControlRigSequence(NewAssetPath.Path, NewAssetName.ToString(), FrameRate, ControlRigClass, TargetMesh);
+	return ConvertCsvToControlRigSectionNewFromReference(InputFile, TargetMesh, Definitions, FrameRate, FControlRigAssetStrongReference(ControlRigClass), NewAssetPath, NewAssetName);
+}
+
+UMovieSceneControlRigParameterSection* URigMapperEditorSubsystem::ConvertCsvToControlRigSectionNewFromReference(const FFilePath& InputFile, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FFrameRate& FrameRate, const FControlRigAssetStrongReference& ControlRigAssetReference, const FDirectoryPath& NewAssetPath, const FName NewAssetName)
+{
+	UMovieSceneControlRigParameterSection* NewSection = CreateControlRigSequence(NewAssetPath.Path, NewAssetName.ToString(), FrameRate, ControlRigAssetReference, TargetMesh);
+	if (!NewSection)
+	{
+		return nullptr;
+	}
 
 	if (ConvertCsvToControlRigSection(InputFile, NewSection, Definitions))
 	{

@@ -36,7 +36,8 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimCurveMetadata.h"
 #include "ControlRig.h"
-#include "ControlRigBlueprintLegacy.h"
+#include "ControlRigEditorAsset.h"
+#include "ControlRigRuntimeAsset.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -737,10 +738,19 @@ static void OpenImportCurvesDialogue(TArray<FName>& OutCurveNames)
 	{
 		if (UObject* DefaultAnimatingRig = SelectedMesh->GetDefaultAnimatingRig().LoadSynchronous())
 		{
-			if (UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(DefaultAnimatingRig))
+			// The default animating rig is a Control Rig Blueprint, a Blueprint Independent editor asset, or a runtime asset.
+			URigHierarchy* Hierarchy = nullptr;
+			if (DefaultAnimatingRig->Implements<UControlRigEditorAssetInterface>())
 			{
-				URigHierarchy* Hierarchy = ControlRigBlueprint->GetHierarchy();
+				Hierarchy = FControlRigAssetInterfacePtr(DefaultAnimatingRig)->GetHierarchy();
+			}
+			else if (DefaultAnimatingRig->Implements<UControlRigRuntimeAssetInterface>())
+			{
+				Hierarchy = TScriptInterface<IControlRigRuntimeAssetInterface>(DefaultAnimatingRig)->GetHierarchy();
+			}
 
+			if (Hierarchy)
+			{
 				for (FRigControlElement* Control : Hierarchy->GetControlElements())
 				{
 					if (Hierarchy->GetControlType(Control) == ERigControlType::Float)
