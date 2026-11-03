@@ -394,10 +394,6 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 
 		CachedRayTracingMaterialsLODIndex = LODIndex;
 	}
-	else
-	{
-		RayTracingInstance.bInstanceMaskAndFlagsDirty = false;
-	}
 
 	RayTracingInstance.Geometry = &Geometry;
 	RayTracingInstance.NumTransforms = 1;

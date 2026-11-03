@@ -653,24 +653,7 @@ public:
 #if RHI_RAYTRACING
 	bool : 0; // force separate storage unit to avoid race conditions with tasks modifying other non-raytracing bits.
 	bool bIsCachedRayTracingInstanceValid : 1;
-	bool : 0; // force separate storage unit to avoid race condition modifying bIsCachedRayTracingInstanceValid and bDynamicRayTracingInstanceCachedDataDirty.
-	bool bDynamicRayTracingInstanceCachedDataDirty : 1 = true;
-
-	struct FDynamicRayTracingInstanceCachedData
-	{
-		uint8 Mask = 0;
-		ERayTracingInstanceFlags Flags = ERayTracingInstanceFlags::None;
-		UE_DEPRECATED(6.0, "Use Flags instead of manually deriving from bForceOpaque.")
-		uint8 bForceOpaque : 1 = false;
-		UE_DEPRECATED(6.0, "Use Flags instead of manually deriving from bDoubleSided.")
-		uint8 bDoubleSided : 1 = false;
-		UE_DEPRECATED(6.0, "Use Flags instead of manually deriving from bReverseCulling.")
-		uint8 bReverseCulling : 1 = false;
-		uint8 bAnySegmentsDecal : 1 = false;
-		uint8 bAllSegmentsDecal : 1 = false;
-		uint8 bAllSegmentsTranslucent : 1 = false;
-	};
-	FDynamicRayTracingInstanceCachedData DynamicRayTracingInstanceCachedData;
+	bool : 0; // force separate storage unit to avoid race conditions with tasks modifying bIsCachedRayTracingInstanceValid.
 
 	struct FRayTracingInstanceData
 	{

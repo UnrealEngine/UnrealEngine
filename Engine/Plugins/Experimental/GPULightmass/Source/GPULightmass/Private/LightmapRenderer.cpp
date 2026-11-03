@@ -1149,13 +1149,24 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 						MeshBatches[0].Elements[0].MinVertexIndex = 0;
 						MeshBatches[0].Elements[0].MaxVertexIndex = 0;
 
+						const int32 BaseCommandIndex = DynamicRayTracingMeshCommandStorage.Num();
+
 						for (const FMeshBatch& MeshBatch : MeshBatches)
 						{
-							FDynamicRayTracingMeshCommandContext CommandContext(DynamicRayTracingMeshCommandStorage, DynamicRTShaderBindings, RayTracingInstance.GeometryRHI, MeshBatch.SegmentIndex, RayTracingGeometry.GetInitializer().bAllowUpdate, SBTAllocation);
+							FDynamicRayTracingMeshCommandContext CommandContext(DynamicRayTracingMeshCommandStorage, MeshBatch.SegmentIndex);
 							FLightmapRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext);
 
 							RayTracingMeshProcessor.AddMeshBatch(MeshBatch, 1, nullptr);
 						}
+
+						EmitDynamicRayTracingShaderBindings(
+							DynamicRayTracingMeshCommandStorage,
+							BaseCommandIndex,
+							DynamicRayTracingMeshCommandStorage.Num() - BaseCommandIndex,
+							RayTracingInstance.GeometryRHI,
+							RayTracingGeometry.GetInitializer().bAllowUpdate,
+							*SBTAllocation,
+							DynamicRTShaderBindings);
 
 						FRayTracingMaskAndStatus RayTracingMaskAndStatus;
 						RayTracingMaskAndStatus.UpdateInstanceMaskAndStatus(FeatureLevel, MeshBatches);
