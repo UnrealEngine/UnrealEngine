@@ -4,6 +4,7 @@
 #include "/Engine/Shared/LightDefinitions.h"
 #include "LightData.ush"
 #include "IntersectionUtils.ush"
+#include "LightCulling.ush"
 
 #define RECT_TEST 2 // 0: half-space only
                     // 1: barndoors (planes only)
@@ -17,8 +18,10 @@
 uint NumLights;
 float WorldLightGridFirstClipmapExtent;
 uint WorldLightGridNumClipmaps;
+float MinSampleWeightEstimate;
 StructuredBuffer<float4> ForwardLightBuffer;
 StructuredBuffer<int> LightIndices;
+StructuredBuffer<float2> LightWeightEstimates;
 
 FForwardLightData LoadForwardLightData(uint LightIndex)
 {
@@ -48,18 +51,25 @@ RWBuffer<uint> RWLightGridData;
 #define THREADGROUP_NUM_THREADS (THREADGROUPSIZE_X * THREADGROUPSIZE_Y * THREADGROUPSIZE_Z)
 
 /**
- * Precise test of a single light against the bounds of a cell: sphere of influence, then half-space, barndoors and cone depending on the light type.
+ * Precise test of a single light against the bounds of a cell: sphere of influence, estimated energy contribution, then half-space, barndoors and cone depending on the light type.
  */
-bool DoesLightAffectCell(FForwardLightData LightData, float3 Lo, float3 Hi)
+bool DoesLightAffectCell(FForwardLightData LightData, float2 WeightEstimate, float3 Lo, float3 Hi)
 {
 	const uint LightType = UnpackLightType(UnpackLightSceneInfoExtraDataPacked(LightData));
 	const float3 Center = UnpackLightTranslatedWorldPosition(LightData);
-	const float Radius = 1.0f / UnpackLightInvRadius(LightData);
+	const float InvRadius = UnpackLightInvRadius(LightData);
+	const float Radius = 1.0f / InvRadius;
 	const float3 Normal = -UnpackLightDirection(LightData);
 
 	if (!AABBOverlapsSphere(Lo, Hi, Center, Radius))
 	{
 		// bounds don't overlap the sphere of influence
+		return false;
+	}
+
+	const float BoxDistanceSq = ComputeSquaredDistanceFromBoxToPoint(0.5f * (Lo + Hi), 0.5f * (Hi - Lo), Center);
+	if (EstimateLocalLight(BoxDistanceSq, WeightEstimate.x, InvRadius, WeightEstimate.y) < MinSampleWeightEstimate)
+	{
 		return false;
 	}
 
@@ -214,9 +224,10 @@ void WorldLightGridInjectionCS(uint3 DispatchThreadId : SV_DispatchThreadID, uin
 				const uint Bit = firstbitlow(Mask);
 				Mask ^= 1u << Bit;
 
-				const uint LightIndex = LightIndices[BatchStart + WordIndex * 32 + Bit];
+				const uint ListIndex = BatchStart + WordIndex * 32 + Bit;
+				const uint LightIndex = LightIndices[ListIndex];
 				const FForwardLightData LightData = LoadForwardLightData(LightIndex);
-				if (DoesLightAffectCell(LightData, CellLo, CellHi))
+				if (DoesLightAffectCell(LightData, LightWeightEstimates[ListIndex], CellLo, CellHi))
 				{
 					RWLightGridData[Offset + NumVisible] = LightIndex;
 					++NumVisible;
@@ -232,7 +243,7 @@ void WorldLightGridInjectionCS(uint3 DispatchThreadId : SV_DispatchThreadID, uin
 		const uint LightIndex = LightIndices[ListIndex];
 		const FForwardLightData LightData = LoadForwardLightData(LightIndex);
 
-		if (DoesLightAffectCell(LightData, CellLo, CellHi))
+		if (DoesLightAffectCell(LightData, LightWeightEstimates[ListIndex], CellLo, CellHi))
 		{
 			RWLightGridData[Offset + NumVisible] = LightIndex;
 			++NumVisible;

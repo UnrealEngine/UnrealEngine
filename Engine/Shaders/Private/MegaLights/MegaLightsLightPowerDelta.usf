@@ -2,7 +2,7 @@
 
 #include "../Common.ush"
 #include "../LightGridCommon.ush"
-#include "../MegaLights/MegaLightsEstimateLight.ush"
+#include "../LightCulling.ush"
 #include "../LightFunctionAtlas/LightFunctionAtlasCommon.usf"
 
 #ifdef ComputeLightPowerDeltaCS

@@ -88,7 +88,6 @@ Texture2D<uint> PackedPixelDataTexture;
 
 uint bSubPixelShading;
 uint ShadingSampleIndex;
-float MinSampleWeight;
 float MaxShadingWeight;
 float MaxShadingWeightForHiddenLight;
 uint UseShadingConfidence;
@@ -445,7 +444,7 @@ void ShadeLightSamplesCS(
 								}
 
 								const float Lum = Luminance(SplitLighting.DiffuseLighting.xyz + SplitLighting.SpecularLighting.xyz) * View.PreExposure;
-								SampleWeight *= SmoothFalloffMask(Lum, MinSampleWeight);
+								SampleWeight *= SmoothFalloffMask(Lum, ForwardLightStruct.LightCullingMinSampleWeight);
 
 								DiffuseLighting += SplitLighting.DiffuseLighting.xyz * SampleWeight;
 								SpecularLighting += SplitLighting.SpecularLighting.xyz * SampleWeight;

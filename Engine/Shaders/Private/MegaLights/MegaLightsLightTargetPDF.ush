@@ -5,8 +5,6 @@
 #include "MegaLights.ush"
 #include "MegaLightsShading.ush"
 
-float MinSampleWeight;
-
 struct FLightTargetPDF
 {
 	float Weight;
@@ -45,7 +43,7 @@ FLightTargetPDF GetLocalLightTargetPDF(int ForwardLightIndex, FDeferredLightData
 	//float Lum = Luminance(SplitLighting.DiffuseLighting.xyz + SplitLighting.SpecularLighting.xyz) * View.PreExposure;
 	float Lum = SplitLighting.LightingLuminance * View.PreExposure;
 
-	if (Lum > MinSampleWeight && LightData.IESAtlasIndex >= 0)
+	if (Lum > ForwardLightStruct.LightCullingMinSampleWeight && LightData.IESAtlasIndex >= 0)
 	{
 		Lum *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
 	}
@@ -53,7 +51,7 @@ FLightTargetPDF GetLocalLightTargetPDF(int ForwardLightIndex, FDeferredLightData
 	FLightTargetPDF LightTargetPDF = InitLightTargetPDF();
 	LightTargetPDF.Luminance = Lum;
 
-	Lum *= SmoothFalloffMask(Lum, MinSampleWeight);
+	Lum *= SmoothFalloffMask(Lum, ForwardLightStruct.LightCullingMinSampleWeight);
 
 	// Perceptual weighting reduces noise in areas with very strong hidden lights
 	LightTargetPDF.Weight = log2(Lum + 1.0f);

@@ -156,9 +156,12 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 		const uint LightIndex = CullData.GetForwardLightIndex(LocalLightIterator.GetIndex());
 		const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ true);
 
-		// Pre-expose for float16 packing inside FLightSampler
-		const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * LumenPTCachedLightingPreExposure;
-		AddLightSample(LightSampler, LightIndex, LocalLightIterator.GetInvProbability(), float4(Irradiance, 0.0));
+		if (PassesLightGridEnergyCull(LightData, TranslatedWorldPosition, ForwardLightStruct.LightCullingMinSampleWeightEstimate))
+		{
+			// Pre-expose for float16 packing inside FLightSampler and MinSampleWeightIrradiance
+			const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * View.PreExposure;
+			AddLightSample(LightSampler, LightIndex, LocalLightIterator.GetInvProbability(), float4(Irradiance, 0.0), ForwardLightStruct.LightCullingMinSampleWeightIrradiance);
+		}
 
 		LocalLightIterator.Next();
 	}
@@ -169,9 +172,9 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 		const uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
 		const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ true);
 
-		// Pre-expose for float16 packing inside FLightSampler
-		const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * LumenPTCachedLightingPreExposure;
-		AddLightSample(LightSampler, LightIndex, /*InvCandidateProbability*/ 1.0, float4(Irradiance, 0.0));
+		// Pre-expose for float16 packing inside FLightSampler and MinSampleWeightIrradiance
+		const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * View.PreExposure;
+		AddLightSample(LightSampler, LightIndex, /*InvCandidateProbability*/ 1.0, float4(Irradiance, 0.0), ForwardLightStruct.LightCullingMinSampleWeightIrradiance);
 	}
 
 	float3 DirectLighting = 0.0;
@@ -228,7 +231,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 
 		if (!bRayHit)
 		{
-			DirectLighting = CandidateSample.Lighting.xyz * (LightSampler.WeightSum / CandidateSample.Weight) * LumenPTOneOverCachedLightingPreExposure;
+			DirectLighting = CandidateSample.Lighting.xyz * (LightSampler.WeightSum / CandidateSample.Weight) * View.OneOverPreExposure;
 		}
 
 		#if DEBUG_MODE
