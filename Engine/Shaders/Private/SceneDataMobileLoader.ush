@@ -173,6 +173,9 @@ FPrimitiveSceneData LoadPrimitiveDataUBO(uint DrawInstanceId, FInstanceSceneData
 	}
 
 	// CustomPrimitiveData (capped by remaining stride slots; effective mobile UBO max is BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4 - DataIdx).
+	// Only written when the primitive has custom data, otherwise it stays zero from the init above.
+	BRANCH
+	if ((InstanceData.PrimitiveFlags & PRIMITIVE_SCENE_DATA_FLAG_HAS_PRIMITIVE_CUSTOM_DATA) != 0u)
 	{
 		uint NumCustomData = min(NUM_CUSTOM_PRIMITIVE_DATA, BATCHED_PRIMITIVE_DATA_STRIDE_FLOAT4 - DataIdx);
 		UNROLL
