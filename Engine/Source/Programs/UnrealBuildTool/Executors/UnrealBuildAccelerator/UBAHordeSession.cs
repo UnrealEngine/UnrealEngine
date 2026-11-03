@@ -178,6 +178,13 @@ namespace UnrealBuildTool
 				// Might get cancelled if the actions finish faster than the call to allocate a cache server. This is fine.
 				return null;
 			}
+			catch (Exception ex) when (ex is ComputeClientException or System.Net.Http.HttpRequestException)
+			{
+				// The cache is optional: when the server cannot allocate one (for example no cache server is defined for the
+				// cluster), build without it rather than failing the build.
+				_logger.LogWarning("Horde could not allocate a UBA cache server for cluster '{ClusterId}'; building without it: {Message}", clusterId, ex.Message);
+				return null;
+			}
 			timelineEvent.End();
 			if (String.IsNullOrEmpty(ubaConfig.CacheEndpoint))
 			{
