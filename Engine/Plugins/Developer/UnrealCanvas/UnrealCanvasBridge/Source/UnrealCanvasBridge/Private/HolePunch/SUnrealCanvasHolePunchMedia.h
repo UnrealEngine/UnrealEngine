@@ -55,11 +55,12 @@ public:
 		SLATE_ARGUMENT(TWeakObjectPtr<UUnrealCanvasHolePunchBinding>, Binding)
 		/** 0 plays the rect's File. 1 plays File2, the right side of a wipe: it
 		 *  follows slot 0's play state and frame, and does not report ready or
-		 *  failed to the panel, which gates on slot 0. 2 + N plays extra surface
-		 *  N (UUnrealCanvasHolePunchBinding::GetSurfaces) with its own transport, and
-		 *  reports its readiness through the binding's slot content state. A
-		 *  surface that names a sync group (slot 0 or 2 + N) follows the group's
-		 *  clock instead of its own transport (FollowGroup). */
+		 *  failed to the panel, which gates on slot 0. 2 and up play the extra
+		 *  surface given that slot (FUnrealCanvasHolePunchRect::SurfaceSlot), wherever
+		 *  it is in the list, with its own transport, and report its readiness
+		 *  through the binding's slot content state. A surface that names a sync
+		 *  group (slot 0 or 2 and up) follows the group's clock instead of its own
+		 *  transport (FollowGroup). */
 		SLATE_ARGUMENT(int32, Slot)
 	SLATE_END_ARGS()
 
@@ -172,16 +173,33 @@ private:
 
 	/**
 	 * A grouped surface: show the group clock's time plus this clip's offset,
-	 * clamped to the clip. Plays while the clock runs and that time is inside the
-	 * clip, holds the first frame before it and the last past it, parks on the
-	 * frame while the clock is held, and pulls back in when playback drifts, as
-	 * FollowLeader does. Reports to the group what its barrier waits on.
+	 * clamped to the clip, or to the part of it its window plays. Plays while the
+	 * clock runs and that time is inside it, holds the first frame before it and
+	 * the last past it, parks on the frame while the clock is held, and pulls back
+	 * in when playback drifts, as FollowLeader does. Reports to the group what its
+	 * barrier waits on.
 	 */
 	void FollowGroup(UUnrealCanvasHolePunchBinding& B);
 
 	/** A grouped surface that cannot follow yet (opening, swapping, carrying,
 	 *  failed) tells its group it is not ready. */
 	void ReportGroupIdle(UUnrealCanvasHolePunchBinding& B) const;
+
+	/** ReportGroupIdle for a tier the group's clock does not move this tick. A
+	 *  picture it holds meanwhile shows inside its window only, at its opacity. */
+	void WaitForGroup(UUnrealCanvasHolePunchBinding& B);
+
+	/** What every report to the group carries: this tier, the clip's length,
+	 *  offset and window, and now. */
+	FUnrealCanvasPunchSyncGroup::FReport MakeGroupReport() const;
+
+	/** A grouped surface at group time `GroupTime`: whether that is inside its
+	 *  window, and its opacity and volume there. */
+	void UpdateTimelineState(double GroupTime);
+
+	/** The volume this tier's sound plays at when heard: a grouped clip's keyed
+	 *  volume, else full. */
+	float SoundVolume() const;
 
 	/** Whether this surface plays in a sync group. */
 	bool IsGrouped() const { return !Group.IsEmpty(); }
@@ -208,7 +226,8 @@ private:
 	 * A grouped clip a frame or more off the clock, too little for a seek to be
 	 * worth its stall: a player that plays at other rates (Electra, ImgMedia)
 	 * runs 5% fast or slow until it is back within half a frame. One that plays
-	 * at 1x only (Protron) is left until the next park.
+	 * at 1x only (Protron) is left until the next park, as is a timeline clip
+	 * heard through its own player, whose sound would change pitch.
 	 */
 	void TrimDrift(double FrameSeconds);
 
@@ -270,7 +289,8 @@ private:
 	FString StateJson() const;
 
 	/** Whether this tier's sound is heard: any slot but a wipe's second clip, on a surface that is not
-	 *  autoplaying nor grouped, in an editor with sound, not muted. */
+	 *  autoplaying nor grouped (unless the rect gives the grouped clip a volume, and then only inside its
+	 *  window), in an editor with sound, not muted. */
 	bool IsAudible() const;
 
 	/** Whether this tier has a sound for the web's toggle at all: as IsAudible, muted or not. */
@@ -301,8 +321,8 @@ private:
 	 *  when the picture is neither zoomed nor panned. */
 	TOptional<FSlateRenderTransform> GetZoomTransform() const;
 
-	/** The rect this slot shows: the primary for slots 0 and 1, extra surface
-	 *  Slot - 2 after. False when the rect names no such surface. */
+	/** The rect this slot shows: the primary for slots 0 and 1, the extra
+	 *  surface given this slot after. False when the rect names no such surface. */
 	bool GetSlotRect(const UUnrealCanvasHolePunchBinding& B, FUnrealCanvasHolePunchRect& Out) const;
 
 	/** Extra surfaces report whether their clip is up, under OpenSignature,
@@ -330,6 +350,20 @@ private:
 
 	/** Since when the rect has stopped naming Group, 0 while it names it. */
 	double GroupUnnamedSince = 0.0;
+
+	/** A timeline clip's window, opacity and volume (FUnrealCanvasHolePunchRect::bHasWindow,
+	 *  Opacity, Volume), from the rect. */
+	bool bHasGroupWindow = false;
+	double GroupWindowStart = 0.0;
+	double GroupWindowEnd = 0.0;
+	FUnrealCanvasPunchKeyedValue OpacityKeys;
+	TOptional<FUnrealCanvasPunchKeyedValue> VolumeKeys;
+
+	/** UpdateTimelineState's answers at the group's time (the clip's own for opacity outside a
+	 *  group). Outside its window the picture is collapsed and the sound silent. */
+	bool bInWindow = true;
+	float PictureOpacity = 1.0f;
+	float GroupVolume = 0.0f;
 
 	/** A grouped clip: when it last seeked to park on the clock, and where it
 	 *  stood when the group last asked it to start (for the Seq in GroupStartSeq),

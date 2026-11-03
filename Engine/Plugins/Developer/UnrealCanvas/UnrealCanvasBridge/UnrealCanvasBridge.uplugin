@@ -42,6 +42,29 @@
 			"Enabled": true
 		},
 		{
+			"Name": "AppleProResDecoderElectra",
+			"Enabled": true,
+			"PlatformAllowList": [ "Win64", "Mac" ]
+		},
+		{
+			"Name": "AvidDNxHDDecoderElectra",
+			"Enabled": true,
+			"PlatformAllowList": [ "Win64" ]
+		},
+		{
+			"Name": "HAPDecoderElectra",
+			"Enabled": true,
+			"PlatformAllowList": [ "Win64", "Mac" ]
+		},
+		{
+			"Name": "VPxDecoderElectra",
+			"Enabled": true
+		},
+		{
+			"Name": "AV1DecoderElectra",
+			"Enabled": true
+		},
+		{
 			"Name": "GaussianSplat",
 			"Enabled": true
 		},

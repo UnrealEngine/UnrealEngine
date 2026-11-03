@@ -19,6 +19,7 @@
 #include "UnrealCanvasBridgeTelemetry.h"
 #include "Cache/UnrealCanvasAssetConversionCache.h"
 #include "Cache/UnrealCanvasCacheTools.h"
+#include "Media/UnrealCanvasMediaTools.h"
 #include "Cutout/UnrealCanvasCutoutTools.h"
 #include "Gsplat/UnrealCanvasGsplatTools.h"
 #include "Reflection/UnrealCanvasReflectionTools.h"
@@ -141,6 +142,7 @@ namespace UE::UnrealCanvasBridge::Private
 		});
 
 		AddCacheTools(ToolList);
+		AddMediaTools(ToolList);
 		AddMeshOpsTools(ToolList);
 		AddPromoteAssetsTools(ToolList);
 		AddViewportCameraTools(ToolList);
@@ -1474,23 +1476,8 @@ void FUnrealCanvasBridgeModule::FinishLaunchServer(const FString& ServerExe, con
 			*AIModelsRoot, Version.Major, Version.Minor, Version.Patch, UE::UnrealCanvas::ExternalNames::AIModelsRootEnvVar);
 	}
 
-	// The manifest is not cached by the launcher. Load it here, including when
-	// launching an already-installed build without going through the installer.
-	// Parsing validates both Dest and Keep with IsSafeRelativeSubpath before
-	// DeriveFfmpegPath combines them into a quoted child-process argument.
-	if (const TOptional<UE::UnrealCanvasBridge::FUnrealCanvasReleaseInfo> Manifest = UE::UnrealCanvasBridge::LoadBuildManifest(FPaths::GetPath(ServerExe)))
-	{
-		const FString FfmpegPath = UE::UnrealCanvasBridge::DeriveFfmpegPath(
-			*Manifest, UE::UnrealCanvasBridge::GetAssetsRoot(), AIModelsRoot,
-			UE::UnrealCanvasBridge::GetRunningPlatformKey());
-		Args += UE::UnrealCanvasBridge::BuildFfmpegArgument(FfmpegPath, Version.IsAtLeast(0, 12, 0));
-		if (!FfmpegPath.IsEmpty() && FPaths::FileExists(FfmpegPath) && !Version.IsAtLeast(0, 12, 0))
-		{
-			UE_LOGF(LogUnrealCanvasBridge, Log,
-				"[UnrealCanvasBridge] Skipping --ffmpeg-path \"%ls\": server version %u.%u.%u predates 0.12.0. Falling back to the frontend's External Paths setting.",
-				*FfmpegPath, Version.Major, Version.Minor, Version.Patch);
-		}
-	}
+	// No --ffmpeg-path: this editor's media jobs (MediaJobStart) do the server's video work, and the plugin ships and
+	// installs no ffmpeg.
 
 	// Project config: resolve the active Unreal Canvas project target (per-user
 	// override, then project-wide default from DefaultEditor.ini) and forward

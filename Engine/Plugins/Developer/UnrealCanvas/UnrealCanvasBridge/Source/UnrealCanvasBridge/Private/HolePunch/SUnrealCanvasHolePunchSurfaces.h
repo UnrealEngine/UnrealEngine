@@ -6,13 +6,17 @@
 // a media tier with its own clip and transport, at its own rect, with the
 // surface's caption over its lower left corner. The first surface keeps the
 // panel's own punch, with its curtain, media tier and wipe.
+//
+// The widgets are kept by the surface's slot (FUnrealCanvasPunchSurfaceSlots),
+// not its place in the list: a keyed surface keeps its viewport and its clip
+// wherever the page moves it, and only its place in the stack changes.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Widgets/Layout/SConstraintCanvas.h"
 #include "Widgets/SCompoundWidget.h"
 
-class SConstraintCanvas;
 class UUnrealCanvasHolePunchBinding;
 struct FUnrealCanvasHolePunchRect;
 
@@ -37,14 +41,28 @@ public:
 	static TSharedRef<SWidget> MakeCaption(TAttribute<FString> Text);
 
 private:
-	/** Adds or removes viewports so there is one per surface in the rect. */
-	void SyncSurfaceCount(int32 Count);
+	/** One slot's widgets, its 3D viewport and media tier with the curtain and caption. */
+	struct FSurfaceWidget
+	{
+		TSharedPtr<SWidget> Widget;
+		/** Owned by the canvas, as long as Widget is in it. */
+		SConstraintCanvas::FSlot* CanvasSlot = nullptr;
+		/** When the rect stopped naming the slot, 0 while it names it. */
+		double GoneSince = 0.0;
+	};
+
+	/** Gives every slot the rect names its widgets, stacked in list order, and
+	 *  drops those of a slot the rect has not named for SurfaceGraceSeconds.
+	 *  Now is FPlatformTime::Seconds(). */
+	void SyncSurfaces(double Now);
+
+	/** Builds the widgets that draw whichever surface holds `Slot`, at ZOrder. */
+	void AddSurfaceWidget(int32 Slot, float ZOrder);
 
 	TWeakObjectPtr<UUnrealCanvasHolePunchBinding> Binding;
 	TWeakPtr<SWidget> KeyForwardTarget;
 	FRectToOffset RectToOffset;
 	TSharedPtr<SConstraintCanvas> Canvas;
-	TArray<TSharedRef<SWidget>> SurfaceWidgets;
-	/** When the rect first named fewer surfaces than there are viewports, or 0. */
-	double ShrinkSince = 0.0;
+	/** By slot. */
+	TMap<int32, FSurfaceWidget> SurfaceWidgets;
 };

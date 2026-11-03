@@ -81,9 +81,13 @@ struct FUnrealCanvasHolePunchRect
 	/** Caption drawn over the surface, where the page's own is under the punch. */
 	FString Label;
 	/** The surface's identity on the page (its data-*-native-key attribute): a media
-	 *  transport command naming it reaches this surface's clip. Empty from a
-	 *  web build that sends none. */
+	 *  transport command naming it reaches this surface's clip, and an extra surface
+	 *  keeps its tiers by it (SurfaceSlot). Empty from a web build that sends none. */
 	FString Key;
+	/** Extra surfaces only: the slot (2 and up) whose tiers draw the surface, its 3D
+	 *  viewport and its media tier, and which its sync group and slot content state
+	 *  know it by (FUnrealCanvasPunchSurfaceSlots). 0 for the primary. */
+	int32 SurfaceSlot = 0;
 	/** Media only: plays on its own, looping and silent, as a page video with
 	 *  autoplay, muted and loop does (a compare grid's tile). */
 	bool bAutoplay = false;
@@ -103,13 +107,35 @@ struct FUnrealCanvasHolePunchRect
 	/** Media only: the sync group the clip plays in (data-*-native-group),
 	 *  empty for none. Surfaces with the same group follow one clock
 	 *  (FUnrealCanvasPunchSyncGroup), driven by MediaControl's group ops: they never
-	 *  autoplay, are silent, and ignore their own play, pause and seek. A
-	 *  grouped clip ignores its trim window. Not part of the content signature. */
+	 *  autoplay, are silent unless they carry a Volume, and ignore their own play,
+	 *  pause and seek. A grouped clip ignores its trim window. Not part of the
+	 *  content signature. */
 	FString Group;
 	/** Media only: the clip's time at group time 0, in seconds
 	 *  (data-*-native-offset). Group time t shows it at t + Offset, held on
 	 *  its first frame before its start and on its last past its end. */
 	double Offset = 0.0;
+	/** Media only, in a sync group: where a timeline puts the clip, in group seconds
+	 *  (`"window":{"start":s,"end":s}`, both needed). Outside [WindowStart, WindowEnd) the
+	 *  surface draws nothing and is silent. Inside it, group time t shows the clip at
+	 *  t + Offset, so it plays from WindowStart + Offset, and it holds its last frame past
+	 *  its end. The clip holds the group's clock only from
+	 *  FUnrealCanvasPunchSyncGroup::WindowLeadSeconds before WindowStart until WindowEnd, and
+	 *  the group is as long as its last window's end. A surface with a window draws no
+	 *  background and no curtain of its own, so the surfaces under it show around its picture
+	 *  and while it opens. Ignored outside a group. Not part of the content signature. */
+	bool bHasWindow = false;
+	double WindowStart = 0.0;
+	double WindowEnd = 0.0;
+	/** Media only: the picture's opacity, 0 to 1 (`"opacity"`: a number, or keys
+	 *  `[[t, v], ...]` by clip-local seconds, which in a group are group seconds from
+	 *  WindowStart, or from 0 without a window, and otherwise the clip's own time). Applied
+	 *  every tick. 1 when absent. */
+	FUnrealCanvasPunchKeyedValue Opacity;
+	/** Media only, in a sync group: the clip's volume, 0 to 1 (`"volume"`, as opacity). Set,
+	 *  the grouped clip is heard at it while inside its window (always, without one). Unset, a
+	 *  grouped clip is silent. Ignored outside a group. */
+	TOptional<FUnrealCanvasPunchKeyedValue> Volume;
 	/** 3D content only: the camera the page keeps for this content (probe `cam`
 	 *  field, from data-*-native-camera), which is the view its still shows.
 	 *  The viewport frames the content from it when the content is shown, so
@@ -118,6 +144,35 @@ struct FUnrealCanvasHolePunchRect
 	FVector CameraLocation = FVector::ZeroVector;
 	FRotator CameraRotation = FRotator::ZeroRotator;
 	FVector CameraLookAt = FVector::ZeroVector;
+};
+
+/**
+ * Which slot's tiers draw each extra surface. A surface with a key keeps its slot while
+ * the key stays in the list, wherever it moves in it, so the page can insert, drop and
+ * reorder keyed surfaces without their clips reopening. One without a key, or a key
+ * named twice, keeps the slot of its place in the list, as before. A slot the list stops
+ * naming is held KeepSeconds, longer than its tiers keep a surface the list drops
+ * (UUnrealCanvasHolePunchBinding::SurfaceGraceSeconds), so they have closed before
+ * another surface takes it. A new surface takes the lowest free slot, so a list without
+ * keys gets 2 + its place.
+ */
+class FUnrealCanvasPunchSurfaceSlots
+{
+public:
+	/** Sets each surface's SurfaceSlot. Now is FPlatformTime::Seconds(). */
+	void Assign(TArray<FUnrealCanvasHolePunchRect>& InSurfaces, double Now);
+
+	static constexpr double KeepSeconds = 2.0;
+
+private:
+	struct FEntry
+	{
+		int32 Slot = 0;
+		double LastNamedAt = 0.0;
+	};
+
+	/** By "key:<key>", or "place:<index>" for a surface that goes by its place. */
+	TMap<FString, FEntry> Entries;
 };
 
 /** JS-callable receiver for per-frame rect updates from the web UI's
@@ -190,9 +245,16 @@ public:
 	 *  (video surfaces naming the same `group` play on one clock, with a
 	 *  per-surface `offset`, driven by MediaControl's group ops),
 	 *  "contentState" (GetContentState), "covers" (a surface's `covers`, the boxes
-	 *  the page draws over it, left out of it) and "liveSurfaces" (surfaces showing
+	 *  the page draws over it, left out of it), "liveSurfaces" (surfaces showing
 	 *  the same live picture share one SharedMemoryMedia player, so each of them
-	 *  gets its frames). The web uses them only on a build that lists them. */
+	 *  gets its frames) and "videoTimeline" (a grouped video surface's `window`,
+	 *  `opacity` and `volume`, surfaces stacked in list order over one rect, and
+	 *  the group ops' `length` and `loop`, with `failed` and `failedKeys` in their
+	 *  state; extra surfaces are matched to their tiers by key, so the page may
+	 *  insert, remove and reorder keyed surfaces freely: each keeps its open clip
+	 *  and its sync group state, and only its place in the stack follows the list,
+	 *  FUnrealCanvasPunchSurfaceSlots). The web uses them only on a build that
+	 *  lists them. */
 	UFUNCTION()
 	FString GetPunchFeatures();
 
@@ -229,14 +291,24 @@ public:
 	 *  A sync group (FUnrealCanvasHolePunchRect::Group) is driven as a whole, with no
 	 *  key: `{"op":"group","group":<id>,"action":"play"|"pause"|"state"}` or
 	 *  `{"op":"group","group":<id>,"action":"seek","time":<seconds>}` (a seek
-	 *  keeps the play state). Each answers with the group's state:
-	 *  `{"group","time","playing","running","length","ready","members":[...]}`,
+	 *  keeps the play state). A play, pause or seek may also carry `"length":<seconds>`,
+	 *  which fixes the group's length whatever its members say (0 goes back to
+	 *  theirs), and `"loop":<bool>`: true (the default) wraps the clock to 0 at the
+	 *  length, false stops it there, paused on the group's last moment, and a play
+	 *  from there starts again from 0. Both are kept until a command changes them,
+	 *  so a pause can carry them without changing anything else. Each answers with
+	 *  the group's state:
+	 *  `{"group","time","playing","running","length","ready","members":[...],"failedKeys":[...]}`,
 	 *  where `playing` is the request and `running` whether the clock moves
-	 *  (every member ready and parked), and each member is its surface's own
-	 *  state with its `key` and `offset`, primary first. "" when no punched
-	 *  surface names the group. A play, pause or seek for a group the rect does
-	 *  not name yet is kept for SurfaceGraceSeconds, so one sent just before
-	 *  the rect that names the group still applies. */
+	 *  (every member that matters now ready and parked), and each member is its
+	 *  surface's own state with its `key`, `offset` and `failed` (true when its clip
+	 *  will not open), primary first. `failedKeys` lists those members' keys. ""
+	 *  when no punched surface names the group. A play, pause or seek for a group
+	 *  the rect does not name yet applies to the group at once and is kept for
+	 *  SurfaceGraceSeconds, so one sent just before the rect that names the group
+	 *  still applies. Nothing is queued: a seek moves the clock where the last one
+	 *  left it, and each member seeks to the clock's time once its last seek has
+	 *  landed (a drag sends one per pointer move). */
 	UFUNCTION()
 	FString MediaControl(const FString& CommandJson);
 
@@ -249,9 +321,10 @@ public:
 	 *  a single slot would hand the probe the preview scene's void grey as the
 	 *  freeze-frame for a video, so every canvas pan would blank the clip. */
 	void SetMediaFrameHandler(FUnrealCanvasHolePunchFrameHandler InHandler) { MediaFrameHandler = MoveTemp(InHandler); }
-	/** Slot 0 plays File, slot 1 plays File2 for a wipe, slot 2 + N plays extra
-	 *  surface N. MediaControl sends a primary's command to slots 0 and 1 and
-	 *  answers with slot 0's state, slot 1's under "b". */
+	/** Slot 0 plays File, slot 1 plays File2 for a wipe, slot 2 and up play the
+	 *  extra surface given that slot (FUnrealCanvasHolePunchRect::SurfaceSlot).
+	 *  MediaControl sends a primary's command to slots 0 and 1 and answers with
+	 *  slot 0's state, slot 1's under "b". */
 	void SetMediaControlHandler(int32 Slot, FUnrealCanvasHolePunchMediaControlHandler InHandler)
 	{
 		if (Slot >= 0)
@@ -264,21 +337,28 @@ public:
 	 *  when no surface names the group. Game thread, as the rest of the group. */
 	bool GetGroupClock(const FString& Group, FUnrealCanvasPunchSyncGroup::FClock& Out);
 
+	/** The group's clock as it stands, not run on: for a tier that does not follow
+	 *  the group this tick. False when the group has not formed. */
+	bool PeekGroupClock(const FString& Group, FUnrealCanvasPunchSyncGroup::FClock& Out) const;
+
 	/** A grouped media tier's state for its group, every tick: its readiness and
 	 *  length for the barrier, and whether it is parked on or moving with the
-	 *  clock. `Slot` is the tier's (0 the primary, 2 + N extra surface N). */
+	 *  clock. `Slot` is the tier's (0 the primary, else its surface's SurfaceSlot). */
 	void ReportGroupMember(const FString& Group, int32 Slot, const FUnrealCanvasPunchSyncGroup::FReport& Report);
 
 	/** Forgets the slot's report in any group, if `Client` wrote it: the tier
 	 *  closed, or its surface left the group. */
 	void ForgetGroupMember(int32 Slot, uint64 Client);
 
-	/** A video surface naming a sync group: its media slot, key and offset. */
+	/** A video surface naming a sync group: its media slot, key, offset and window. */
 	struct FGroupMember
 	{
 		int32 Slot = 0;
 		FString Key;
 		double Offset = 0.0;
+		bool bHasWindow = false;
+		double WindowStart = 0.0;
+		double WindowEnd = 0.0;
 	};
 	using FGroupMembers = TArray<FGroupMember, TInlineAllocator<16>>;
 
@@ -393,12 +473,15 @@ public:
 	 *  compare grid's other tiles, a split's other pane, a face's other video
 	 *  tiles. Each shows in its own 3D viewport or, for a video, its own media
 	 *  tier (SUnrealCanvasHolePunchSurfaces). Same fields as the primary; Pos/Size
-	 *  are CSS pixels and Dpr is the primary's. */
+	 *  are CSS pixels and Dpr is the primary's. Surfaces that overlap (a timeline's
+	 *  clips, all over one rect) stack in list order, the first at the bottom, over
+	 *  the primary. Each carries the slot whose tiers draw it (SurfaceSlot). */
 	TArray<FUnrealCanvasHolePunchRect> GetSurfaces() const;
-	bool GetSurface(int32 Index, FUnrealCanvasHolePunchRect& Out) const;
-	/** Surface Index with its geometry delayed as GetDelayed delays the
+	/** The extra surface given `Slot`, false when the rect names none there. */
+	bool GetSurfaceInSlot(int32 Slot, FUnrealCanvasHolePunchRect& Out) const;
+	/** GetSurfaceInSlot with its geometry delayed as GetDelayed delays the
 	 *  primary's, so every surface moves in step with the page under it. */
-	bool GetDelayedSurface(int32 Index, float DelaySeconds, FUnrealCanvasHolePunchRect& Out) const;
+	bool GetDelayedSurfaceInSlot(int32 Slot, float DelaySeconds, FUnrealCanvasHolePunchRect& Out) const;
 
 	/** Content state of the viewports after the punch's own (slot 1 a mesh
 	 *  wipe's B side, 2+ the extra surfaces): each client reports the
@@ -410,7 +493,8 @@ public:
 	/** Forgets the slot's state if `Client` wrote it: while F11 rebuilds the
 	 *  panel, an old and a new client share a slot number for a moment. */
 	void ClearSlotContentState(int32 Slot, uint64 Client);
-	bool IsSurfaceContentReady(int32 Index) const;
+	/** Whether the slot holds the extra surface given it, ready. */
+	bool IsSurfaceInSlotReady(int32 Slot) const;
 	bool IsWipeContentReady() const;
 	/** Whether `Client` wrote the slot's state last. A slot an extra surface
 	 *  switches between a mesh and a video has two writers, and each puts its
@@ -539,6 +623,8 @@ private:
 	TMap<FString, FLinkCamera> LinkCameras;
 	uint64 LinkCameraSeq = 0;
 	TArray<FUnrealCanvasHolePunchRect> Surfaces;
+	/** The extra surfaces' slots. Under Lock. */
+	FUnrealCanvasPunchSurfaceSlots SurfaceSlots;
 	struct FSlotContentState
 	{
 		uint64 Client = 0;

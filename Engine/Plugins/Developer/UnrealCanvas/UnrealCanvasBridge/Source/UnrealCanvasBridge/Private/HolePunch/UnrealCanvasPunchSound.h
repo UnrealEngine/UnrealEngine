@@ -40,8 +40,9 @@ public:
 	void Detach();
 	bool IsAttached() const { return Component.IsValid(); }
 
-	/** Every tick. `bAudible` false keeps the sound silent (muted, or a compare's follower). */
-	void Tick(bool bAudible);
+	/** Every tick. `bAudible` false keeps the sound silent (muted, or a compare's follower). Heard, it
+	 *  plays at `Volume` (a timeline clip's). */
+	void Tick(bool bAudible, float Volume = 1.f);
 
 	/** How loud the sound is right now, 0 when silent or not following. For tests (UnrealCanvas.HolePunch.SoundEnvelope). */
 	float GetEnvelope() const;
@@ -102,9 +103,17 @@ public:
 	 */
 	void Tick(UMediaPlayer& Picture, bool bWantsPlaying, bool bAudible, float PictureFps, int64 IntendedTicks);
 
+	/**
+	 * Every tick instead of Tick, for a picture that keeps its own clock (a sync group's clip, which its group
+	 * places): the sound follows the picture rather than leading it. It plays while the picture plays and is
+	 * heard, at `Volume`, from where the picture is, and is moved there again when it drifts more than
+	 * SeekDriftSeconds. The picture is never held, sped up or moved.
+	 */
+	void Follow(const UMediaPlayer& Picture, bool bWantsPlaying, bool bAudible, float Volume);
+
 	/** Only the sound's own upkeep, for while the picture's player is reopening (a swap) and must not be
 	 *  driven. Tick does this too. */
-	void TickSound(bool bAudible);
+	void TickSound(bool bAudible, float Volume = 1.f);
 
 	/** The picture was moved while playing. Both restart from there, sound first. */
 	void NoteSeek();
@@ -185,6 +194,9 @@ private:
 	int64 LastRenderedTicks = -1;
 	double LastAdvanceAt = 0.0;
 	double LastPictureSeekAt = 0.0;
+
+	/** Follow: when the sound player was last moved to the picture. */
+	double LastFollowSeekAt = 0.0;
 
 	/** While paused: where the picture last was, and since when, to move the sound there once it settles. */
 	int64 StillPictureTicks = -1;
