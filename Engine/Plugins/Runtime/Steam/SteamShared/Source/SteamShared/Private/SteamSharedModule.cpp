@@ -272,7 +272,7 @@ void FSteamSharedModule::LoadSteamModules()
 #if PLATFORM_MAC
 	FString SteamModuleFileName("libsteam_api.dylib");
 #else
-	UE_LOGF(LogSteamShared, Warning, "Loading libsteam_api.so");
+	UE_LOGF(LogSteamShared, Verbose, "Loading libsteam_api.so");
 	FString SteamModuleFileName("libsteam_api.so");
 #endif // PLATFORM_MAC
 
