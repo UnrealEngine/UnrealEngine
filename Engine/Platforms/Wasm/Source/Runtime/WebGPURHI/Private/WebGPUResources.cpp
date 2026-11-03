@@ -14,6 +14,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "RHICoreStats.h"
+#include "RHIUtilities.h"
 #include "Containers/ResourceArray.h"
 #include "Serialization/MemoryReader.h"
 #include "ShaderParameterStruct.h"
@@ -847,9 +848,12 @@ WGPUSampler FWebGPUSamplerState::GetSampler(bool bFiltering)
 		Desc.addressModeV = WebGPUAddressMode(Initializer.AddressV);
 		Desc.addressModeW = WebGPUAddressMode(Initializer.AddressW);
 		const bool bLinear = bFiltering && Initializer.Filter != SF_Point;
+		// SF_AnisotropicPoint (the World texture groups' default) filters like SF_AnisotropicLinear, as on D3D11/D3D12: WebGPU
+		// only allows anisotropy with linear mips, and point mips without anisotropy blurred every oblique world texture
+		const bool bAnisotropic = Initializer.Filter == SF_AnisotropicLinear || Initializer.Filter == SF_AnisotropicPoint;
 		Desc.magFilter = bLinear ? WGPUFilterMode_Linear : WGPUFilterMode_Nearest;
 		Desc.minFilter = bLinear ? WGPUFilterMode_Linear : WGPUFilterMode_Nearest;
-		Desc.mipmapFilter = (bFiltering && (Initializer.Filter == SF_Trilinear || Initializer.Filter == SF_AnisotropicLinear)) ? WGPUMipmapFilterMode_Linear : WGPUMipmapFilterMode_Nearest;
+		Desc.mipmapFilter = (bFiltering && (Initializer.Filter == SF_Trilinear || bAnisotropic)) ? WGPUMipmapFilterMode_Linear : WGPUMipmapFilterMode_Nearest;
 		Desc.lodMinClamp = FMath::Max(Initializer.MinMipLevel, 0.0f);
 		Desc.lodMaxClamp = FMath::Min(Initializer.MaxMipLevel, 32.0f);
 		// The large-game web port R2 (T1a's warm web loads, 2 of 15: "LOD min clamp (0.000000) is larger than the max clamp (0.000000)"): an
@@ -863,9 +867,10 @@ WGPUSampler FWebGPUSamplerState::GetSampler(bool bFiltering)
 		{
 			Desc.compare = WebGPUCompare(ECompareFunction(Initializer.SamplerComparisonFunction == SCF_Less ? CF_Less : CF_LessEqual));
 		}
-		if (bLinear && Desc.mipmapFilter == WGPUMipmapFilterMode_Linear && Initializer.Filter == SF_AnisotropicLinear)
+		if (bLinear && Desc.mipmapFilter == WGPUMipmapFilterMode_Linear && bAnisotropic)
 		{
-			Desc.maxAnisotropy = uint16(FMath::Clamp(Initializer.MaxAnisotropy, 1, 16));
+			// 0 means r.MaxAnisotropy (the shared World group samplers pass 0), as in the other RHIs
+			Desc.maxAnisotropy = uint16(ComputeAnisotropyRT(Initializer.MaxAnisotropy));
 		}
 		Target = wgpuDeviceCreateSampler(GWebGPU.Device, &Desc);
 	}
