@@ -62,6 +62,7 @@ namespace PCGGraphParametersHelpersPrivate
 	{
 		if (!GraphInterface)
 		{
+			ThrowBlueprintException(InvalidGraphInterfaceError);
 			return T{};
 		}
 
