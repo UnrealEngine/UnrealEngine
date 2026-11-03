@@ -381,6 +381,9 @@ public:
 	// Returns the inner ReferredExport from the item data only valid for asset references, otherwise will return *this
 	WORKSPACEEDITOR_API FWorkspaceOutlinerItemExport& GetResolvedExport();	
 	WORKSPACEEDITOR_API const FWorkspaceOutlinerItemExport& GetResolvedExport() const;
+
+	// Rewrites every segment that names the old asset, and the identifier that repeats its asset name
+	WORKSPACEEDITOR_API void RemapAssetPath(const FSoftObjectPath& InOldAssetPath, const FSoftObjectPath& InNewAssetPath);
 };
 
 USTRUCT()
