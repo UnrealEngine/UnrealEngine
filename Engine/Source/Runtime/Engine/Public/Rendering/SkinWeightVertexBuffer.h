@@ -101,6 +101,7 @@ public:
 	}
 
 	void Init(uint32 InNumVertices);
+	void CopyDataFromBuffer(const uint8* InLookupData, uint32 InNumVertices);
 
 	friend FArchive& operator<<(FArchive& Ar, FSkinWeightLookupVertexBuffer& VertexBuffer);
 
@@ -389,6 +390,8 @@ public:
 	ENGINE_API FSkinWeightInfo GetVertexSkinWeights(uint32 VertexIndex) const;
 
 	ENGINE_API void CopySkinWeightRawDataFromBuffer(const uint8* InSkinWeightData, uint32 InNumVertices);
+	/** Copies weight data and, for variable bones per vertex, the lookup data laid out as this buffer's metadata describes. */
+	ENGINE_API void CopySkinWeightRawDataFromBuffer(const uint8* InSkinWeightData, const uint8* InLookupData, uint32 InNumVertices);
 
 	ENGINE_API friend FArchive& operator<<(FArchive& Ar, FSkinWeightVertexBuffer& VertexBuffer);
 

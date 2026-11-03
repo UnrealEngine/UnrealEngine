@@ -63,6 +63,16 @@ void FSkinWeightLookupVertexBuffer::Init(uint32 InNumVertices)
 	ResizeBuffer(InNumVertices);
 }
 
+void FSkinWeightLookupVertexBuffer::CopyDataFromBuffer(const uint8* InLookupData, uint32 InNumVertices)
+{
+	Init(InNumVertices);
+
+	if (Data)
+	{
+		FMemory::Memcpy(Data, InLookupData, GetVertexDataSize());
+	}
+}
+
 void FSkinWeightLookupVertexBuffer::ResizeBuffer(uint32 InNumVertices)
 {
 	NumVertices = InNumVertices;
@@ -612,7 +622,8 @@ void FSkinWeightDataVertexBuffer::ResetVertexBoneWeights(uint32 VertexWeightOffs
 
 void FSkinWeightDataVertexBuffer::CopyDataFromBuffer(const uint8* InSkinWeightData, uint32 InNumVertices)
 {
-	Init(InNumVertices * GetMaxBoneInfluences(), InNumVertices);
+	const uint32 NumWeights = bVariableBonesPerVertex ? NumBoneWeights : InNumVertices * GetMaxBoneInfluences();
+	Init(NumWeights, InNumVertices);
 	FMemory::Memcpy(Data, InSkinWeightData, GetVertexDataSize());
 }
 
@@ -944,4 +955,15 @@ FSkinWeightInfo FSkinWeightVertexBuffer::GetVertexSkinWeights(uint32 VertexIndex
 void FSkinWeightVertexBuffer::CopySkinWeightRawDataFromBuffer(const uint8* InSkinWeightData, uint32 InNumVertices)
 {
 	DataVertexBuffer.CopyDataFromBuffer(InSkinWeightData, InNumVertices);
+}
+
+void FSkinWeightVertexBuffer::CopySkinWeightRawDataFromBuffer(const uint8* InSkinWeightData, const uint8* InLookupData, uint32 InNumVertices)
+{
+	DataVertexBuffer.CopyDataFromBuffer(InSkinWeightData, InNumVertices);
+
+	if (GetVariableBonesPerVertex())
+	{
+		check(InLookupData);
+		LookupVertexBuffer.CopyDataFromBuffer(InLookupData, InNumVertices);
+	}
 }
