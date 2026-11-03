@@ -82,6 +82,16 @@ namespace UnrealBuildTool
 
 				AddDisableAutoUpgradeDebugInfoFlags(arguments);
 			}
+
+			if (Options.HasFlag(ClangToolChainOptions.EnableDeadStripping))
+			{
+				arguments.Add("-Wl,--gc-sections");
+			}
+
+			if (TargetRules?.bIdenticalCodeFolding == true)
+			{
+				arguments.Add("-Wl,--icf=all");
+			}
 		}
 
 		protected virtual void GetLinkArguments_Sanitizers(LinkEnvironment linkEnvironment, List<string> arguments)

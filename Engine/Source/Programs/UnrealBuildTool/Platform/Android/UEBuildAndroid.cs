@@ -575,6 +575,14 @@ namespace UnrealBuildTool
 			{
 				options |= ClangToolChainOptions.EnableThinLTO;
 			}
+			if (AndroidToolChain.CompressDebugSymbols(target.ProjectFile))
+			{
+				options |= ClangToolChainOptions.CompressDebugFile;
+			}
+			if (!AndroidToolChain.DisableFunctionDataSections(target.ProjectFile))
+			{
+				options |= ClangToolChainOptions.EnableDeadStripping;
+			}
 			return new AndroidToolChain(target.ProjectFile, options, Logger);
 		}
 		public virtual UEToolChain CreateTempToolChainForProject(FileReference? projectFile)

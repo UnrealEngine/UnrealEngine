@@ -223,7 +223,10 @@ namespace UnrealBuildTool
 		public override void ValidateTarget(TargetRules target)
 		{
 			base.ValidateTarget(target);
-			
+
+			// Apple ld deduplicates identical code by default
+			target.bIdenticalCodeFolding = true;
+
 			if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLANG_STATIC_ANALYZER_MODE")))
 			{
 				target.StaticAnalyzer = StaticAnalyzer.Default;

@@ -95,7 +95,7 @@ namespace UnrealBuildTool
 		GenerateSymbols = 1 << 14,
 
 		/// <summary>
-		/// Enables dead code/data stripping and common code folding.
+		/// Enables dead code/data stripping.
 		/// </summary>
 		EnableDeadStripping = 1 << 15,
 

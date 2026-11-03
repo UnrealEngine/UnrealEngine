@@ -667,7 +667,8 @@ namespace UnrealBuildTool
 		/// <returns>New toolchain instance.</returns>
 		public override UEToolChain CreateToolChain(ReadOnlyTargetRules target)
 		{
-			ClangToolChainOptions options = ClangToolChainOptions.None;
+			// Dead stripping applies to shared libraries too: exported symbols and init/fini arrays are roots, so anything reachable from another module is kept
+			ClangToolChainOptions options = ClangToolChainOptions.EnableDeadStripping;
 
 			if (target.LinuxPlatform.bEnableAddressSanitizer)
 			{

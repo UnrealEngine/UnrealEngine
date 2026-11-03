@@ -239,6 +239,12 @@ namespace UnrealBuildTool
 		{
 			base.ValidateTarget(target);
 
+			// Xcode skips the deduplication pass in Debug, otherwise linking takes very long
+			if (target.Configuration == UnrealTargetConfiguration.Debug)
+			{
+				target.bIdenticalCodeFolding = false;
+			}
+
 				if (target.bStaticAnalyzerIncludeGenerated)
 				{
 					target.bAlwaysUseUnityForGeneratedFiles = false;

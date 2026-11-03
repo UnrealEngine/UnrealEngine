@@ -812,9 +812,6 @@ namespace UnrealBuildTool
 			// Additionally speeds up editor startup by 1-2s
 			arguments.Add("-Wl,--hash-style=gnu");
 
-			// Shared libraries too: exported symbols and init/fini arrays are roots, so anything reachable from another module is kept
-			arguments.Add("-Wl,--gc-sections");
-
 			if (!linkEnvironment.IsBuildingDLL)
 			{
 				if (linkEnvironment.UsePIE)
@@ -847,11 +844,6 @@ namespace UnrealBuildTool
 					arguments.Add($"-L\"{NormalizeCommandLinePath(DirectoryReference.Combine(sysRootPath, "usr", "lib"), linkEnvironment.RootPaths)}\"");
 					arguments.Add($"-L\"{NormalizeCommandLinePath(DirectoryReference.Combine(sysRootPath, "usr", "lib64"), linkEnvironment.RootPaths)}\"");
 				}
-			}
-
-			if (TargetRules?.bIdenticalCodeFolding == true)
-			{
-				arguments.Add("-Wl,--icf=all");
 			}
 
 			if (linkEnvironment.Configuration == CppConfiguration.Shipping)

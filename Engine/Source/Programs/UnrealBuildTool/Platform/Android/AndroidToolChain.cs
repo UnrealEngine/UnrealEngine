@@ -122,10 +122,6 @@ namespace UnrealBuildTool
 		{
 			Options = toolchainOptions;
 			ProjectFile = inProjectFile;
-			if (CompressDebugSymbols())
-			{
-				Options |= ClangToolChainOptions.CompressDebugFile;
-			}
 			lock (CtorLock)
 			{
 				StaticInit(Logger);
@@ -294,15 +290,15 @@ namespace UnrealBuildTool
 			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bBuildWithHiddenSymbolVisibility", out bool build) && build;
 		}
 
-		private bool CompressDebugSymbols()
+		internal static bool CompressDebugSymbols(FileReference? projectFile)
 		{
-			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
+			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(projectFile), UnrealTargetPlatform.Android);
 			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bCompressDebugSymbols", out bool build) && build;
 		}
-		
-		private bool DisableFunctionDataSections()
+
+		internal static bool DisableFunctionDataSections(FileReference? projectFile)
 		{
-			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
+			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(projectFile), UnrealTargetPlatform.Android);
 			return ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bDisableFunctionDataSections", out bool disableFunctionDataSections) && disableFunctionDataSections;
 		}
 
@@ -593,7 +589,7 @@ namespace UnrealBuildTool
 			}
 
 			// Some switches interfere with on-device debugging
-			if (compileEnvironment.Configuration != CppConfiguration.Debug && !DisableFunctionDataSections())
+			if (compileEnvironment.Configuration != CppConfiguration.Debug && !DisableFunctionDataSections(ProjectFile))
 			{
 				arguments.Add("-ffunction-sections");   // Places each function in its own section of the output file, linker may be able to perform opts to improve locality of reference
 				arguments.Add("-fdata-sections");       // Places each data item in its own section of the output file, linker may be able to perform opts to improve locality of reference
@@ -722,10 +718,6 @@ namespace UnrealBuildTool
 			result += " -shared";
 			result += " -Wl,-Bsymbolic";
 			result += " -Wl,--no-undefined";
-			if (!DisableFunctionDataSections())
-			{
-				result += " -Wl,--gc-sections"; // Enable garbage collection of unused input sections. works best with -ffunction-sections, -fdata-sections
-			}
 
 			if (architecture == UnrealArch.X64)
 			{
@@ -736,11 +728,6 @@ namespace UnrealBuildTool
 			{
 				result += ToolchainLinkParamsArm64;
 				result += " -march=armv8-a";
-			}
-
-			if (TargetRules?.bIdenticalCodeFolding == true)
-			{
-				result += " -Wl,--icf=all";
 			}
 
 			if (linkEnvironment.Configuration == CppConfiguration.Shipping)

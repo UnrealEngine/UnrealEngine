@@ -929,6 +929,15 @@ namespace UnrealBuildTool
 		{
 			base.GetLinkArguments_Optimizations(linkEnvironment, arguments);
 
+			arguments.Add("-dead_strip");
+
+			// unsupported, Apple ld deduplicates identical code by default
+			arguments.Remove("-Wl,--icf=all");
+			if (TargetRules?.bIdenticalCodeFolding == false)
+			{
+				arguments.Add("-Wl,-no_deduplicate");
+			}
+
 			bool ltoEnabled = Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization);
 			bool thinLTOEnabled = Options.HasFlag(ClangToolChainOptions.EnableThinLTO);
 
@@ -968,8 +977,6 @@ namespace UnrealBuildTool
 			// Pass through architecture and OS info		
 			arguments.Add(FormatArchitectureArg(linkEnvironment.Architectures));
 			arguments.Add($"-target {Settings.GetTargetTuple(linkEnvironment.Architecture, Target!.Platform, Target!.Type)}");
-
-			arguments.Add("-dead_strip");
 		}
 
 		/// <summary>
