@@ -4787,29 +4787,41 @@ UClass* FLinkerLoad::GetExportLoadClass(int32 Index)
 }
 
 #if WITH_EDITOR
-static UStruct* FindOrCreateSuperStruct(const UE::Serialization::Private::FImportTypeHierarchy* ImportTypeHierarchy, int32 SuperTypeIndex = 0)
+/**
+ * Resolves the super struct of a placeholder type from its import type hierarchy: the first super type that exists or that a
+ * placeholder can stand in for. Placeholder types are opaque property bags, so a super type that can't be a placeholder itself
+ * (a native class in particular, see UE::CanCreatePropertyBagPlaceholderSuperType) is skipped and the chain ends at UObject: an
+ * instance of the placeholder is not an instance of the native type, and a property typed with the native type rejects it.
+ * Under the Verse UObject binding, a placeholder for a Verse class keeps its existing parent instead, so pins and properties
+ * typed with it keep their class until the next Verse build generates the real class and reinstances onto it.
+ * PlaceholderClassName is the class of the type the super is being resolved for.
+ */
+static UStruct* FindOrCreateSuperStruct(const UE::Serialization::Private::FImportTypeHierarchy* ImportTypeHierarchy, FName PlaceholderClassName, int32 SuperTypeIndex = 0)
 {
 	UStruct* SuperStruct = nullptr;
 
 	if (ImportTypeHierarchy)
 	{
 		const TArray<UE::Serialization::Private::FTypeResource>& SuperTypes = ImportTypeHierarchy->GetSuperTypes();
+		const bool bUseExistingSuperTypeOfAnyKind = UE::Private::GIsVerseUObjectBindingActive && PlaceholderClassName == NAME_VerseClass;
 
 		// Types are ordered bottom-up (child classes to parent classes).
 		for (int32 TypeIndex = SuperTypeIndex; TypeIndex < SuperTypes.Num(); ++TypeIndex)
 		{
 			const UE::Serialization::Private::FTypeResource& SuperTypeResource = SuperTypes[TypeIndex];
+			const bool bCanCreatePlaceholder = UE::CanCreatePropertyBagPlaceholderSuperType(SuperTypeResource);
 
-			// A super type that exists is used whatever its kind (a native parent in particular); the placeholder rule
-			// below only decides whether a missing one may be stood in for.
-			const FCoreRedirectObjectName SuperTypeRedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, { SuperTypeResource.TypeName, FName{}, SuperTypeResource.PackageName });
-			if (UPackage* SuperTypePackage = FindObjectFast<UPackage>(nullptr, SuperTypeRedirectedName.PackageName, EFindObjectFlags::ExactClass))
+			if (bCanCreatePlaceholder || bUseExistingSuperTypeOfAnyKind)
 			{
-				SuperStruct = FindObjectFast<UStruct>(SuperTypePackage, SuperTypeRedirectedName.ObjectName, EFindObjectFlags::None);
+				const FCoreRedirectObjectName SuperTypeRedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, { SuperTypeResource.TypeName, FName{}, SuperTypeResource.PackageName });
+				if (UPackage* SuperTypePackage = FindObjectFast<UPackage>(nullptr, SuperTypeRedirectedName.PackageName, EFindObjectFlags::ExactClass))
+				{
+					SuperStruct = FindObjectFast<UStruct>(SuperTypePackage, SuperTypeRedirectedName.ObjectName, EFindObjectFlags::None);
+				}
 			}
 
 			// If the type doesn't exist attempt to create a placeholder for it.
-			if (!SuperStruct && UE::CanCreatePropertyBagPlaceholderSuperType(SuperTypeResource))
+			if (!SuperStruct && bCanCreatePlaceholder)
 			{
 				if (UObject* ClassPackage = FindObjectFast<UPackage>(nullptr, SuperTypeResource.ClassPackageName, EFindObjectFlags::ExactClass))
 				{
@@ -4827,7 +4839,7 @@ static UStruct* FindOrCreateSuperStruct(const UE::Serialization::Private::FImpor
 							}
 
 							// Get the next super type in the array.
-							UStruct* SuperSuperStruct = FindOrCreateSuperStruct(ImportTypeHierarchy, TypeIndex+1);
+							UStruct* SuperSuperStruct = FindOrCreateSuperStruct(ImportTypeHierarchy, SuperTypeResource.ClassName, TypeIndex+1);
 							SuperStruct = UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(Package, Class, SuperTypeResource.TypeName, RF_Public, SuperSuperStruct);
 						}
 					}
@@ -4912,7 +4924,7 @@ UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 						ClassObjectName = MakeUniqueObjectName(ClassObjectPackage, ImportClass, ClassObjectName);
 					}
 
-					UStruct* SuperStruct = FindOrCreateSuperStruct(ImportTypeHierarchy);
+					UStruct* SuperStruct = FindOrCreateSuperStruct(ImportTypeHierarchy, Import.ClassName);
 
 					// Create an opaque, non-native public type object that has no reflected properties.
 					UStruct* StructObject = UE::FPropertyBagRepository::FindOrCreatePropertyBagPlaceholderType(ClassObjectPackage, ImportClass, ClassObjectName, ClassObjectFlags, SuperStruct);
