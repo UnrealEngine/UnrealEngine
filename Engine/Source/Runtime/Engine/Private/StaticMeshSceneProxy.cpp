@@ -158,6 +158,18 @@ static TAutoConsoleVariable<int32> CVarRayTracingStaticMeshes(
 	TEXT(" 1: raytracing cached MDCs for static mesh are created and instances are added to the RayTracing scene (default).\n")
 	TEXT(" 2: static meshes are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
 
+static TAutoConsoleVariable<int32> CVarRayTracingStaticMeshesCacheInstances(
+	TEXT("r.RayTracing.Geometry.StaticMeshes.CacheInstances"),
+	1,
+	TEXT("Whether to cache ray tracing instances of static meshes whose ray tracing proxy doesn't use the rendering LODs (default = 1).\n")
+	TEXT("Those meshes don't select the ray tracing LOD based on the view so their instances don't need to be gathered every frame."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		// ray tracing primitive flags are only queried when cached ray tracing state is updated
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarRayTracingStaticMeshesWPOCulling(
 	TEXT("r.RayTracing.Geometry.StaticMeshes.WPO.Culling"),
 	1,
@@ -1898,15 +1910,98 @@ ERayTracingPrimitiveFlags FStaticMeshSceneProxy::GetRayTracingPrimitiveFlags()
 		return ResultFlags;
 	}
 
-	if (!EnumHasAnyFlags(ResultFlags, ERayTracingPrimitiveFlags::Dynamic)
-		&& RenderData != nullptr
-		&& RenderData->RayTracingProxy != nullptr
-		&& RenderData->RayTracingProxy->bUsingRenderingLODs)
+	if (EnumHasAnyFlags(ResultFlags, ERayTracingPrimitiveFlags::Dynamic)
+		|| RenderData == nullptr
+		|| RenderData->RayTracingProxy == nullptr)
+	{
+		return ResultFlags;
+	}
+
+	if (RenderData->RayTracingProxy->bUsingRenderingLODs)
 	{
 		ResultFlags |= ERayTracingPrimitiveFlags::ComputeLOD;
 	}
+	else if (CanCacheStaticRayTracingInstances())
+	{
+		if (GetFirstValidStaticRayTracingLODIndex() == INDEX_NONE)
+		{
+			// Use Skip rather than Exclude so the primitive drives reference based residency.
+			// Cached state is updated once a LOD becomes valid (see FRayTracingGeometryManager::RequestUpdateCachedRenderState(...)).
+			return ERayTracingPrimitiveFlags::Skip | (ResultFlags & ERayTracingPrimitiveFlags::FarField);
+		}
+
+		ResultFlags |= ERayTracingPrimitiveFlags::CacheInstances;
+	}
 
 	return ResultFlags;
+}
+
+bool FStaticMeshSceneProxy::CanCacheStaticRayTracingInstances() const
+{
+	// Without rendering LODs, the ray tracing LOD doesn't depend on the view (first valid LOD is used)
+	// and only changes when geometries are built/evicted, which triggers an update of the cached ray tracing state.
+	return CVarRayTracingStaticMeshesCacheInstances.GetValueOnRenderThread() != 0
+		&& RenderData != nullptr
+		&& RenderData->RayTracingProxy != nullptr
+		&& !RenderData->RayTracingProxy->bUsingRenderingLODs;
+}
+
+int32 FStaticMeshSceneProxy::GetFirstValidStaticRayTracingLODIndex() const
+{
+	const FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RenderData->RayTracingProxy->LODs;
+
+	for (int32 LODIndex = 0; LODIndex < RayTracingLODs.Num(); ++LODIndex)
+	{
+		const FRayTracingGeometry* RayTracingGeometry = RayTracingLODs[LODIndex].RayTracingGeometry;
+
+		if (RayTracingGeometry != nullptr
+			&& RayTracingGeometry->IsValid()
+			&& !RayTracingGeometry->IsEvicted()
+			&& !RayTracingGeometry->GetRequiresBuild()
+			&& !RayTracingGeometry->HasPendingBuildRequest())
+		{
+			return LODIndex;
+		}
+	}
+
+	return INDEX_NONE;
+}
+
+void FStaticMeshSceneProxy::GetRayTracingMaterials(int32 LODIndex, ESceneDepthPriorityGroup DepthPriorityGroup, TArray<FMeshBatch>& OutMaterials) const
+{
+	const int32 NumBatches = GetNumMeshBatches();
+	const int32 NumSections = RenderData->RayTracingProxy->LODs[LODIndex].Sections->Num();
+
+	OutMaterials.Reserve(OutMaterials.Num() + NumBatches * NumSections);
+
+	for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
+	{
+		for (int32 SectionIndex = 0; SectionIndex < NumSections; SectionIndex++)
+		{
+			FMeshBatch MeshBatch;
+
+			bool bResult;
+			if (RenderData->RayTracingProxy->bUsingRenderingLODs)
+			{
+				// when using rendering LODs we can reuse the main GetMeshElement(...)
+				bResult = GetMeshElement(LODIndex, BatchIndex, SectionIndex, DepthPriorityGroup, false, false, MeshBatch);
+			}
+			else
+			{
+				// otherwise initialize MeshBatch using ray tracing proxy VB/IB/Section data
+				bResult = GetRayTracingMeshElement(LODIndex, BatchIndex, SectionIndex, DepthPriorityGroup, MeshBatch);
+			}
+
+			if (bResult)
+			{
+				MeshBatch.ReverseCulling = bReverseCulling; // overwrite what came from GetMeshElement as DXR only needs the user driven flag, not the flipping implied by the transform
+				MeshBatch.SegmentIndex = SectionIndex;
+				MeshBatch.MeshIdInPrimitive = SectionIndex;
+
+				OutMaterials.Add(MoveTemp(MeshBatch));
+			}
+		}
+	}
 }
 
 TArray<FRayTracingGeometry*> FStaticMeshSceneProxy::GetStaticRayTracingGeometries() const
@@ -1930,10 +2025,35 @@ TArray<FRayTracingGeometry*> FStaticMeshSceneProxy::GetStaticRayTracingGeometrie
 
 void FStaticMeshSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances)
 {
-	const int32 NumBatches = GetNumMeshBatches();
 	const ESceneDepthPriorityGroup PrimitiveDPG = GetStaticDepthPriorityGroup();
 
 	const FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RenderData->RayTracingProxy->LODs;
+
+	if (CanCacheStaticRayTracingInstances())
+	{
+		// Primitives with ERayTracingPrimitiveFlags::CacheInstances only cache a single LOD (see GatherRelevantStaticPrimitives(...))
+		// so output the first valid LOD in slot 0
+		const int32 ValidLODIndex = GetFirstValidStaticRayTracingLODIndex();
+		if (ValidLODIndex == INDEX_NONE)
+		{
+			return;
+		}
+
+		TArray<FMeshBatch> RayTracingMaterials;
+		GetRayTracingMaterials(ValidLODIndex, PrimitiveDPG, RayTracingMaterials);
+
+		if (RayTracingMaterials.IsEmpty())
+		{
+			return;
+		}
+
+		FRayTracingInstance& OutRayTracingInstance = OutRayTracingInstances.LODs.AddDefaulted_GetRef().Instances.AddDefaulted_GetRef();
+		OutRayTracingInstance.Geometry = RayTracingLODs[ValidLODIndex].RayTracingGeometry;
+		OutRayTracingInstance.Materials = MoveTemp(RayTracingMaterials);
+		OutRayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
+		return;
+	}
+
 	const int32 NumLODs = RayTracingLODs.Num();
 	const int32 RayTracingMinLOD = RenderData->RayTracingProxy->bUsingRenderingLODs ? ClampedMinLOD : 0;
 
@@ -1944,35 +2064,7 @@ void FStaticMeshSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstan
 		const FStaticMeshRayTracingProxyLOD& RayTracingLOD = RayTracingLODs[LODIndex];
 
 		TArray<FMeshBatch> RayTracingMaterials;
-
-		for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
-		{
-			for (int32 SectionIndex = 0; SectionIndex < RayTracingLOD.Sections->Num(); SectionIndex++)
-			{
-				FMeshBatch MeshBatch;
-
-				bool bResult;
-				if (RenderData->RayTracingProxy->bUsingRenderingLODs)
-				{
-					// when using rendering LODs we can reuse the main GetMeshElement(...)
-					bResult = GetMeshElement(LODIndex, BatchIndex, SectionIndex, PrimitiveDPG, false, false, MeshBatch);
-				}
-				else
-				{
-					// otherwise initialize MeshBatch using ray tracing proxy VB/IB/Section data
-					bResult = GetRayTracingMeshElement(LODIndex, BatchIndex, SectionIndex, PrimitiveDPG, MeshBatch);
-				}
-
-				if (bResult)
-				{
-					MeshBatch.ReverseCulling = bReverseCulling; // overwrite what came from GetMeshElement as DXR only needs the user driven flag, not the flipping implied by the transform
-					MeshBatch.SegmentIndex = SectionIndex;
-					MeshBatch.MeshIdInPrimitive = SectionIndex;
-
-					RayTracingMaterials.Add(MeshBatch);
-				}
-			}
-		}
+		GetRayTracingMaterials(LODIndex, PrimitiveDPG, RayTracingMaterials);
 
 		if (RayTracingMaterials.IsEmpty())
 		{
@@ -2181,36 +2273,7 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		if (NumRayTracingMaterialEntries != CachedRayTracingMaterials.Num() || CachedRayTracingMaterialsLODIndex != LODIndex)
 		{
 			CachedRayTracingMaterials.Reset();
-			CachedRayTracingMaterials.Reserve(NumRayTracingMaterialEntries);
-
-			for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
-			{
-				for (int32 SectionIndex = 0; SectionIndex < RayTracingLOD.Sections->Num(); SectionIndex++)
-				{
-					FMeshBatch MeshBatch;
-
-					bool bResult;
-					if (RenderData->RayTracingProxy->bUsingRenderingLODs)
-					{
-						// when using rendering LODs we can reuse the main GetMeshElement(...)
-						bResult = GetMeshElement(LODIndex, BatchIndex, SectionIndex, PrimitiveDPG, false, false, MeshBatch);
-					}
-					else
-					{
-						// otherwise initialize MeshBatch using ray tracing proxy VB/IB/Section data
-						bResult = GetRayTracingMeshElement(LODIndex, BatchIndex, SectionIndex, PrimitiveDPG, MeshBatch);
-					}
-
-					if (bResult)
-					{
-						MeshBatch.ReverseCulling = bReverseCulling; // overwrite what came from GetMeshElement as DXR only needs the user driven flag, not the flipping implied by the transform
-						MeshBatch.SegmentIndex = SectionIndex;
-						MeshBatch.MeshIdInPrimitive = SectionIndex;
-
-						CachedRayTracingMaterials.Add(MoveTemp(MeshBatch));
-					}
-				}
-			}
+			GetRayTracingMaterials(LODIndex, PrimitiveDPG, CachedRayTracingMaterials);
 
 			// scene proxies live for the duration of Render(), so referencing it with an array view here is safe
 			RayTracingInstance.MaterialsView = MakeArrayView(CachedRayTracingMaterials);

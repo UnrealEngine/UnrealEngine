@@ -301,6 +301,15 @@ protected:
 	ENGINE_API void CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdList);
 	ENGINE_API void ReleaseDynamicRayTracingGeometries();
 
+	/** Whether static ray tracing instances can be cached (ray tracing proxy LOD selection doesn't depend on the view). */
+	bool CanCacheStaticRayTracingInstances() const;
+
+	/** Returns the first ray tracing proxy LOD with a valid, resident and built geometry, or INDEX_NONE. */
+	int32 GetFirstValidStaticRayTracingLODIndex() const;
+
+	/** Appends one mesh batch per (batch, section) of the ray tracing proxy LOD. */
+	void GetRayTracingMaterials(int32 LODIndex, ESceneDepthPriorityGroup DepthPriorityGroup, TArray<FMeshBatch>& OutMaterials) const;
+
 	bool bSupportRayTracing : 1;
 	bool bHasRayTracingRepresentation : 1;
 	bool bDynamicRayTracingInstances : 1;
