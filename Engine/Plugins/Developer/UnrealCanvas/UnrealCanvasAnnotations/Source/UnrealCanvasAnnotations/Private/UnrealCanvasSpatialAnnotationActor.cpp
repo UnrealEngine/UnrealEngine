@@ -1,0 +1,105 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "UnrealCanvasSpatialAnnotationActor.h"
+#include "UnrealCanvasSpatialAnnotationComponent.h"
+#include "UnrealCanvasSpatialAnnotationMaterial.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	static const TCHAR* GCubeMeshPath = TEXT("/Engine/BasicShapes/Cube.Cube");
+}
+
+AUnrealCanvasSpatialAnnotationActor::AUnrealCanvasSpatialAnnotationActor()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	bListedInSceneOutliner = false;
+
+	ProxyMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ProxyMesh"));
+	RootComponent = ProxyMesh;
+	ProxyMesh->SetMobility(EComponentMobility::Movable);
+	ProxyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ProxyMesh->SetCastShadow(false);
+	ProxyMesh->SetGenerateOverlapEvents(false);
+
+	Annotation = CreateDefaultSubobject<UUnrealCanvasSpatialAnnotationComponent>(TEXT("Annotation"));
+	Annotation->SetupAttachment(RootComponent);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(GCubeMeshPath);
+	if (CubeFinder.Succeeded())
+	{
+		ProxyMesh->SetStaticMesh(CubeFinder.Object);
+	}
+}
+
+void AUnrealCanvasSpatialAnnotationActor::SetShapeMesh(EUnrealCanvasAnnotationShape Shape)
+{
+	if (!ProxyMesh)
+	{
+		return;
+	}
+	if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, UnrealCanvasAnnotationShapes::MeshPath(Shape)))
+	{
+		ProxyMesh->SetStaticMesh(Mesh);
+		ProxyMID = nullptr;
+		EnsureMID();
+		if (ProxyMID && Annotation)
+		{
+			ProxyMID->SetVectorParameterValue(TEXT("Color"), Annotation->Color);
+		}
+	}
+}
+
+void AUnrealCanvasSpatialAnnotationActor::EnsureMID()
+{
+	if (ProxyMID || !ProxyMesh)
+	{
+		return;
+	}
+	if (UMaterialInterface* BaseMaterial = UnrealCanvasSpatialAnnotation::GetProxyBaseMaterial())
+	{
+		ProxyMID = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+		ProxyMesh->SetMaterial(0, ProxyMID);
+	}
+}
+
+void AUnrealCanvasSpatialAnnotationActor::SetColor(FLinearColor InColor)
+{
+	if (Annotation)
+	{
+		Annotation->Color = InColor;
+	}
+	EnsureMID();
+	if (ProxyMID)
+	{
+		ProxyMID->SetVectorParameterValue(TEXT("Color"), InColor);
+	}
+}
+
+void AUnrealCanvasSpatialAnnotationActor::PostLoad()
+{
+	Super::PostLoad();
+	if (Annotation)
+	{
+		EnsureMID();
+		if (ProxyMID)
+		{
+			ProxyMID->SetVectorParameterValue(TEXT("Color"), Annotation->Color);
+		}
+	}
+}
+
+#if WITH_EDITOR
+void AUnrealCanvasSpatialAnnotationActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	if (Annotation)
+	{
+		SetColor(Annotation->Color);
+	}
+}
+#endif
