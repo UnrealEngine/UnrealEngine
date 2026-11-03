@@ -245,6 +245,7 @@ void UUserWidget::DuplicateAndInitializeFromWidgetTree(UWidgetTree* InWidgetTree
 	if ( ensure(InWidgetTree) && !HasAnyFlags(RF_NeedPostLoad))
 	{
 		FObjectInstancingGraph ObjectInstancingGraph;
+		TArray<TPair<UWidget*, FName>> SubstituteWidgets;
 
 		// Archetype substitution: gated on the precomputed WBPGC flag so trees with no substitutable
 		// archetypes pay a single bool check. When the flag is stale, scan InWidgetTree as fallback.
@@ -307,7 +308,7 @@ void UUserWidget::DuplicateAndInitializeFromWidgetTree(UWidgetTree* InWidgetTree
 				LocalPlayerForResolve = ActivePlayerContext.GetLocalPlayer();
 			}
 
-			InWidgetTree->ForEachWidget([&ObjectInstancingGraph, WorldForResolve, LocalPlayerForResolve](UWidget* SourceWidget)
+			InWidgetTree->ForEachWidget([&ObjectInstancingGraph, &SubstituteWidgets, WorldForResolve, LocalPlayerForResolve](UWidget* SourceWidget)
 			{
 				if (!SourceWidget || !SourceWidget->IsA(UUserWidget::StaticClass()))
 				{
@@ -332,23 +333,30 @@ void UUserWidget::DuplicateAndInitializeFromWidgetTree(UWidgetTree* InWidgetTree
 					return;
 				}
 
-				// Allocate substitute in the transient package. The instancing graph will rename
-				// it under the new WidgetTree during the subsequent NewObject pass.
+				// A shared transient name would make every owner reconstruct the same substitute in place.
+				// The substitute takes the source name when it moves under the new WidgetTree below.
 				UWidget* Substitute = NewObject<UUserWidget>(
 					GetTransientPackage(),
 					ResolvedClass,
-					SourceWidget->GetFName(),
+					MakeUniqueObjectName(GetTransientPackage(), ResolvedClass, SourceWidget->GetFName()),
 					RF_Transient);
 
 				if (Substitute)
 				{
 					ObjectInstancingGraph.PrepopulateWithInstance(Substitute, SourceWidget);
+					SubstituteWidgets.Emplace(Substitute, SourceWidget->GetFName());
 				}
 			});
 		}
 
 		WidgetTree = NewObject<UWidgetTree>(this, InWidgetTree->GetClass(), NAME_None, RF_Transactional, InWidgetTree, false, &ObjectInstancingGraph);
 		WidgetTree->SetFlags(RF_Transient | RF_DuplicateTransient);
+
+		// Prepopulated instances keep their outer, so move each one before Initialize resolves its world.
+		for (const TPair<UWidget*, FName>& SubstituteWidget : SubstituteWidgets)
+		{
+			SubstituteWidget.Key->Rename(*SubstituteWidget.Value.ToString(), WidgetTree, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+		}
 
 		// After using the widget tree as a template, we need to loop over the instanced sub-objects and
 		// initialize any UserWidgets, so that they can repeat the process for their children.
