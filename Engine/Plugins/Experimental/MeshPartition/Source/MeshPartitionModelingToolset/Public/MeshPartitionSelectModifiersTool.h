@@ -107,9 +107,19 @@ class USelectModifiersToolProperties : public UInteractiveToolPropertySet
 	GENERATED_BODY()
 
 public:
-	/** The Mesh Partition actor whose modifier stack is queried. Prefilled with the first one found in the level. */
+	/**
+	* The Mesh Partition actor whose modifier stack is queried. Prefilled with the last one picked here, else the one
+	* active in the Mesh Partition outliner, else the first one found in the level.
+	*/
 	UPROPERTY(EditAnywhere, Category = Target, meta = (TransientToolProperty))
 	TObjectPtr<MeshPartition::AMeshPartition> TargetMeshPartition = nullptr;
+
+	/**
+	* The last TargetMeshPartition picked in the details panel. Weak, so the property cache neither keeps its level alive
+	* nor hands it back from an unloaded world; the cache itself is transient, so this lasts the editor session only.
+	*/
+	UPROPERTY()
+	TWeakObjectPtr<MeshPartition::AMeshPartition> PickedMeshPartition;
 
 	/** Which stack layer or cluster to select. Edited through FModifierSelectionTargetCustomization, which lists the
 	    layers with their clusters nested beneath them. Ctrl + Mouse Wheel in the viewport steps to the next or previous entry. */
@@ -209,7 +219,7 @@ protected:
 	/** Gray out everything but the target Mesh Partition's preview sections (everything while it has none); nothing without a target. */
 	UE_API void UpdateIsolationShading();
 
-	/** Pick the first AMeshPartition in the world and seed Properties (target + selection entry). */
+	/** Pick the target AMeshPartition (see TargetMeshPartition) and seed Properties (target + selection entry). */
 	UE_API void InitializeDefaultTarget();
 
 	/**

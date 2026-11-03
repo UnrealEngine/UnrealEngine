@@ -10,6 +10,7 @@
 #define UE_API MESHPARTITIONEDITORUI_API
 
 class AActor;
+class UWorld;
 
 namespace UE::MeshPartition
 {
@@ -42,6 +43,12 @@ public:
 	UE_API virtual void RegisterWidgetPurposes(Editor::DataStorage::IUiProvider& DataStorageUi) const override;
 
 	UE_API virtual void PreShutdown(Editor::DataStorage::ICoreProvider& DataStorage) override;
+
+	/**
+	* @return The Mesh Partition picked in the Mesh Partition outliner, if it belongs to InWorld. The pick outlives the
+	*         outliner tab, so this is only null when there is none (tab never opened this session, or partition deleted).
+	*/
+	static UE_API AMeshPartition* GetActiveMeshPartition(const UWorld& InWorld);
 
 public:
 
@@ -79,6 +86,7 @@ private:
 	Editor::DataStorage::QueryHandle DefinitionLayerQueryRW;
 	Editor::DataStorage::QueryHandle DefinitionQuery;
 	Editor::DataStorage::QueryHandle MegaMeshQueryRW;
+	Editor::DataStorage::QueryHandle ActiveMeshPartitionQuery;
 	Editor::DataStorage::QueryHandle UnresolvedRetrievalQuery;
 	Editor::DataStorage::QueryHandle BoundsFilterObjectQuery;
 };

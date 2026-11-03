@@ -116,6 +116,7 @@ void UMegaMeshTedsFactory::PreRegister(Editor::DataStorage::ICoreProvider& DataS
 	DefinitionLayerQueryRW = InvalidQueryHandle;
 	DefinitionQuery = InvalidQueryHandle;
 	MegaMeshQuery = InvalidQueryHandle;
+	ActiveMeshPartitionQuery = InvalidQueryHandle;
 	MegaMeshQueryRW = InvalidQueryHandle;
 	UnresolvedRetrievalQuery = InvalidQueryHandle;
 	ActiveLayerQuery = InvalidQueryHandle;
@@ -464,6 +465,13 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 		.ReadOnly<FTypedElementUObjectColumn, FMegaMeshRowParentColumn>()
 		.Where()
 		.All<FIsMegaMeshObjectTag>()
+		.Compile()
+	);
+
+	ActiveMeshPartitionQuery = DataStorage.RegisterQuery(Select()
+		.ReadOnly<FTypedElementUObjectColumn>()
+		.Where()
+		.All<FIsMegaMeshObjectTag, FIsMegaMeshActiveInOutlinerTag>()
 		.Compile()
 	);
 
@@ -1090,6 +1098,34 @@ void UMegaMeshTedsFactory::PreShutdown(Editor::DataStorage::ICoreProvider& DataS
 	FEditorDelegates::MapChange.RemoveAll(this);
 	FCoreDelegates::OnActorLabelChanged.RemoveAll(this);
 #endif
+}
+
+AMeshPartition* UMegaMeshTedsFactory::GetActiveMeshPartition(const UWorld& InWorld)
+{
+	using namespace Editor::DataStorage;
+
+	ICoreProvider* const DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	const UMegaMeshTedsFactory* const Factory = DataStorage ? DataStorage->FindFactory<UMegaMeshTedsFactory>() : nullptr;
+
+	if (!Factory)
+	{
+		return nullptr;
+	}
+
+	AMeshPartition* ActiveMeshPartition = nullptr;
+
+	DataStorage->RunQuery(Factory->ActiveMeshPartitionQuery, Queries::CreateDirectQueryCallbackBinding(
+		[&InWorld, &ActiveMeshPartition](IDirectQueryContext& InContext, const RowHandle InRow, const FTypedElementUObjectColumn& InObject)
+		{
+			AMeshPartition* const Candidate = Cast<AMeshPartition>(InObject.Object.Get());
+
+			if (!ActiveMeshPartition && Candidate && (Candidate->GetWorld() == &InWorld))
+			{
+				ActiveMeshPartition = Candidate;
+			}
+		}));
+
+	return ActiveMeshPartition;
 }
 
 void UMegaMeshTedsFactory::OnMegaMeshChanged(const FOnChangedEventInfo& Info)

@@ -19,6 +19,7 @@
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionIsolationShading.h"
 #include "MeshPartitionPreviewSection.h"
+#include "MeshPartitionTedsFactory.h"
 #include "Modifiers/MeshPartitionEditableModifierBase.h"
 
 #include "Editor.h"
@@ -510,6 +511,21 @@ void USelectModifiersTool::InitializeDefaultTarget()
 	// The target isn't persisted across activations (TransientToolProperty), so this normally runs every time.
 	if (!Properties->TargetMeshPartition)
 	{
+		// A pick from an earlier activation wins over the outliner, as long as it's still in this world.
+		MeshPartition::AMeshPartition* const PickedMeshPartition = Properties->PickedMeshPartition.Get();
+
+		if (PickedMeshPartition && (PickedMeshPartition->GetWorld() == World))
+		{
+			Properties->TargetMeshPartition = PickedMeshPartition;
+		}
+		else
+		{
+			Properties->TargetMeshPartition = UMegaMeshTedsFactory::GetActiveMeshPartition(*World);
+		}
+	}
+
+	if (!Properties->TargetMeshPartition)
+	{
 		TActorIterator<MeshPartition::AMeshPartition> ActorIt(World);
 
 		if (ActorIt)
@@ -553,6 +569,8 @@ void USelectModifiersTool::OnPropertyModified(UObject* InPropertySet, FProperty*
 
 	if (InProperty && (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(USelectModifiersToolProperties, TargetMeshPartition)))
 	{
+		Properties->PickedMeshPartition = Properties->TargetMeshPartition;
+
 		if (ResetSelectionTargetIfUnavailable())
 		{
 			// The picker caches its rows, so it has to be rebuilt against the new partition to show the fallback.

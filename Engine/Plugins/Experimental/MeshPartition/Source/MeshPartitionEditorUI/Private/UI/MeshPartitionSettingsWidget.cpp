@@ -708,7 +708,16 @@ void SMegaMeshSettingsWidget::Tick(const FGeometry& AllottedGeometry, const doub
 		RebuildMegaMeshSelectionList();
 		if (MegaMeshList.Num() > 0)
 		{
-			ActiveMegaMesh = MegaMeshList[0];
+			// The tag outlives the tab, so a reopened outliner resumes the previous pick
+			using namespace Editor::DataStorage;
+
+			ICoreProvider* const DataStorage = GetDataStorage();
+			const TSharedPtr<FMegaMeshEntry>* const PreviousEntry = DataStorage ? MegaMeshList.FindByPredicate([DataStorage](const TSharedPtr<FMegaMeshEntry>& InEntry)
+				{
+					return DataStorage->HasColumns<FIsMegaMeshActiveInOutlinerTag>(InEntry->MegaMeshRow);
+				}) : nullptr;
+
+			ActiveMegaMesh = PreviousEntry ? *PreviousEntry : MegaMeshList[0];
 			MegaMeshSelector->SetSelectedItem(ActiveMegaMesh);
 		}
 	}
@@ -1022,9 +1031,16 @@ void SMegaMeshSettingsWidget::OnComboBoxSelectionChanged(TSharedPtr<FMegaMeshEnt
 	using namespace Editor::DataStorage;
 	if (ICoreProvider* DataStorage = GetDataStorage())
 	{
-		if (ActiveMegaMesh && InNewSelection != ActiveMegaMesh)
+		// Not just ActiveMegaMesh: a previous instance of this tab may have left another row tagged.
+		// Every caller rebuilds MegaMeshList first, so it covers all partition rows.
+		for (const TSharedPtr<FMegaMeshEntry>& Entry : MegaMeshList)
 		{
-			DataStorage->RemoveColumns<FIsMegaMeshActiveInOutlinerTag>(ActiveMegaMesh->MegaMeshRow);
+			const bool bIsNewSelection = InNewSelection && (Entry->MegaMeshRow == InNewSelection->MegaMeshRow);
+
+			if (!bIsNewSelection && DataStorage->HasColumns<FIsMegaMeshActiveInOutlinerTag>(Entry->MegaMeshRow))
+			{
+				DataStorage->RemoveColumns<FIsMegaMeshActiveInOutlinerTag>(Entry->MegaMeshRow);
+			}
 		}
 
 		if (InNewSelection)
