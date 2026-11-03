@@ -598,23 +598,29 @@ void GetSkyLighting(FMaterialPixelParameters MaterialParameters, VTPageTableResu
 	#define SkyAtmAerialPerspecSharedSampler	View.CameraAerialPerspectiveVolumeSampler
 #endif
 
-/** Calculates indirect lighting contribution on this object from precomputed data. ALVDiffuseTint only applies to the sky light part. */
+/**
+ * Calculates indirect lighting contribution on this object from precomputed data. ALVDiffuseTint only applies to the sky light part.
+ * The signature is shared with the mobile base pass (MobileBasePassPixelShader.usf) so that the Substrate forward lighting can call it on both paths.
+ * OutWaterDiffuseIndirectLuminance is the sky diffuse part alone; it is used by the mobile single layer water path.
+ */
 void GetPrecomputedIndirectLightingAndSkyLight(
-	FMaterialPixelParameters MaterialParameters, 
+	FMaterialPixelParameters MaterialParameters,
 	FVertexFactoryInterpolantsVSToPS Interpolants,
 	FBasePassInterpolantsVSToPS BasePassInterpolants,
 	VTPageTableResult LightmapVTPageTableResult,
 	bool bEvaluateBackface,
-	float3 DiffuseDir,
+	half3 DiffuseDir,
 	float3 VolumetricLightmapBrickTextureUVs,
 	float3 ALVDiffuseTint,
-	out float3 OutDiffuseLighting,
-	out float3 OutSubsurfaceLighting,
-	out float OutIndirectIrradiance)
+	out half3 OutDiffuseLighting,
+	out half3 OutSubsurfaceLighting,
+	out half OutIndirectIrradiance,
+	out half3 OutWaterDiffuseIndirectLuminance)
 {
 	OutIndirectIrradiance = 0;
 	OutDiffuseLighting = 0;
 	OutSubsurfaceLighting = 0;
+	OutWaterDiffuseIndirectLuminance = 0;
 	LightmapUVType SkyOcclusionUV = (LightmapUVType)0;
 	uint SkyOcclusionDataIndex = 0u;
 
@@ -790,6 +796,7 @@ void GetPrecomputedIndirectLightingAndSkyLight(
 	GetSkyLighting(MaterialParameters, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, SkyOcclusionUV, SkyOcclusionDataIndex, VolumetricLightmapBrickTextureUVs, ALVDiffuseTint, SkyDiffuseLighting, SkySubsurfaceLighting);
 
 	OutSubsurfaceLighting += SkySubsurfaceLighting;
+	OutWaterDiffuseIndirectLuminance = SkyDiffuseLighting;
 
 	// Sky lighting must contribute to IndirectIrradiance for ReflectionEnvironment lightmap mixing
 	OutDiffuseLighting += SkyDiffuseLighting;
@@ -1416,7 +1423,8 @@ void FPixelShaderInOut_MainPS(
 		#endif
 
 		const bool bEvaluateBackface = GetShadingModelRequiresBackfaceLighting(GBuffer.ShadingModelID);
-		GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, VolumetricLightmapBrickTextureUVs, ALVDiffuseTint, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance);
+		half3 UnusedWaterDiffuseIndirectLuminance = 0.0f;
+		GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, VolumetricLightmapBrickTextureUVs, ALVDiffuseTint, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, UnusedWaterDiffuseIndirectLuminance);
 
 		float IndirectOcclusion = 1.0f;
 		float2 NearestResolvedDepthScreenUV = 0;
@@ -2109,7 +2117,8 @@ void FPixelShaderInOut_MainPS(
 			}
 
 			const bool bEvaluateBackface = GetShadingModelRequiresBackfaceLighting(GBuffer.ShadingModelID);
-			GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, VolumetricLightmapBrickTextureUVs, /*ALVDiffuseTint*/ 1.0f.xxx, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance);
+			half3 UnusedWaterDiffuseIndirectLuminance = 0.0f;
+			GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, VolumetricLightmapBrickTextureUVs, /*ALVDiffuseTint*/ 1.0f.xxx, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, UnusedWaterDiffuseIndirectLuminance);
 
 			float IndirectOcclusion = 1.0f;
 			float2 NearestResolvedDepthScreenUV = 0;

@@ -29,6 +29,7 @@
 
 #define UseBasePassSkylightDiffuse  (1)
 #define UseBasePassSkylightSpecular (MobileBasePass.ReflectionsParameters.SkyLightParameters.y)
+#define UseBasePassSkylight         UseBasePassSkylightDiffuse	// Name used by the Substrate forward lighting code shared with the desktop base pass
 
 #define MOBILE_USE_PREINTEGRATED_GF (MATERIAL_USE_PREINTEGRATED_GF && !MOBILE_QL_FORCE_DISABLE_PREINTEGRATEDGF)
 
@@ -142,7 +143,7 @@
 #include "/Engine/Private/Substrate/SubstrateEvaluation.ush"
 #endif
 #if SUBSTRATE_TRANSLUCENT_FORWARD || SUBSTRATE_FORWARD_SHADING
-#include "/Engine/Private/Substrate/SubstrateMobileForwardLighting.ush"
+#include "/Engine/Private/Substrate/SubstrateForwardLighting.ush"
 #endif
 
 #if MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING || SUBSTRATE_MATERIAL_EXPORT_EXECUTED || SUBSTRATE_GBUFFER_FORMAT==0
@@ -238,12 +239,28 @@ void GetSkyLighting(half3 SkyLightColor, half3 WorldNormal, bool bEvaluateBackfa
 #endif
 }
 
-void GetPrecomputedIndirectLightingAndSkyLight(VTPageTableResult LightmapVTPageTableResult, FVertexFactoryInterpolantsVSToPS Interpolants, bool bEvaluateBackface, half3 DiffuseDir, half3 SkyLightColor, out half3 OutDiffuseIndirectLighting, out half3 OutSubsurfaceIndirectLighting, out half OutIndirectIrradiance, out half3 OutWaterDiffuseIndirectLuminance)
+/**
+ * Mobile version of the function of the same name in BasePassPixelShader.usf, with the same signature so that the Substrate forward lighting shared with the desktop base pass can call it.
+ * MaterialParameters, BasePassInterpolants, VolumetricLightmapBrickTextureUVs and ALVDiffuseTint are unused on mobile.
+ */
+void GetPrecomputedIndirectLightingAndSkyLight(
+	FMaterialPixelParameters MaterialParameters,
+	FVertexFactoryInterpolantsVSToPS Interpolants,
+	FMobileBasePassInterpolantsVSToPS BasePassInterpolants,
+	VTPageTableResult LightmapVTPageTableResult,
+	bool bEvaluateBackface,
+	half3 DiffuseDir,
+	float3 VolumetricLightmapBrickTextureUVs,
+	float3 ALVDiffuseTint,
+	out half3 OutDiffuseLighting,
+	out half3 OutSubsurfaceLighting,
+	out half OutIndirectIrradiance,
+	out half3 OutWaterDiffuseIndirectLuminance)
 {
 	//To keep IndirectLightingCache conherence with PC, initialize the OutIndirectIrradiance to zero.
 	OutIndirectIrradiance = 0;
-	OutDiffuseIndirectLighting = 0;
-	OutSubsurfaceIndirectLighting = 0;
+	OutDiffuseLighting = 0;
+	OutSubsurfaceLighting = 0;
 
 	// Indirect Diffuse
 #if LQ_TEXTURE_LIGHTMAP
@@ -251,7 +268,7 @@ void GetPrecomputedIndirectLightingAndSkyLight(VTPageTableResult LightmapVTPageT
 	uint LightmapDataIndex;
 	GetLightMapCoordinates(Interpolants, LightmapUV0, LightmapUV1, LightmapDataIndex);
 
-	GetLightMapColorLQ(LightmapVTPageTableResult, LightmapUV0, LightmapUV1, LightmapDataIndex, DiffuseDir, bEvaluateBackface, OutDiffuseIndirectLighting, OutSubsurfaceIndirectLighting);
+	GetLightMapColorLQ(LightmapVTPageTableResult, LightmapUV0, LightmapUV1, LightmapDataIndex, DiffuseDir, bEvaluateBackface, OutDiffuseLighting, OutSubsurfaceLighting);
 #elif CACHED_POINT_INDIRECT_LIGHTING
 	#if MATERIALBLENDING_MASKED || MATERIALBLENDING_SOLID
 		// Take the normal into account for opaque
@@ -271,43 +288,43 @@ void GetPrecomputedIndirectLightingAndSkyLight(VTPageTableResult LightmapVTPageT
 		FThreeBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH3(DiffuseDir, 1);
 
 		// Compute diffuse lighting which takes the normal into account
-		OutDiffuseIndirectLighting += max(half3(0, 0, 0), DotSH3(PointIndirectLighting, DiffuseTransferSH));
+		OutDiffuseLighting += max(half3(0, 0, 0), DotSH3(PointIndirectLighting, DiffuseTransferSH));
 
 		#if SHADINGMODEL_REQUIRES_BACKFACE_LIGHTING
 		if (bEvaluateBackface)
 		{
 			FThreeBandSHVector SubsurfaceTransferSH = CalcDiffuseTransferSH3(-DiffuseDir, 1);
-			OutSubsurfaceIndirectLighting += max(half3(0, 0, 0), DotSH3(PointIndirectLighting, SubsurfaceTransferSH));
+			OutSubsurfaceLighting += max(half3(0, 0, 0), DotSH3(PointIndirectLighting, SubsurfaceTransferSH));
 		}
 		#endif
 	#else 
 		// Non-directional for translucency
 		// Ambient terms packed in xyz
 		// Already divided by PI and SH ambient on CPU
-		OutDiffuseIndirectLighting += IndirectLightingCache.IndirectLightingSHSingleCoefficient.rgb;
+		OutDiffuseLighting += IndirectLightingCache.IndirectLightingSHSingleCoefficient.rgb;
 
 		#if SHADINGMODEL_REQUIRES_BACKFACE_LIGHTING
 		if (bEvaluateBackface)
 		{
-			OutSubsurfaceIndirectLighting += IndirectLightingCache.IndirectLightingSHSingleCoefficient.rgb;
+			OutSubsurfaceLighting += IndirectLightingCache.IndirectLightingSHSingleCoefficient.rgb;
 		}
 		#endif
 	#endif
 #endif
 
 	// Apply indirect lighting scale while we have only accumulated lightmaps
-	OutDiffuseIndirectLighting *= View.PrecomputedIndirectLightingColorScale;
-	OutSubsurfaceIndirectLighting *= View.PrecomputedIndirectLightingColorScale;
+	OutDiffuseLighting *= View.PrecomputedIndirectLightingColorScale;
+	OutSubsurfaceLighting *= View.PrecomputedIndirectLightingColorScale;
 
 	half3 SkyDiffuseLighting;
 	half3 SkySubsurfaceLighting;
-	GetSkyLighting(SkyLightColor, DiffuseDir, bEvaluateBackface, SkyDiffuseLighting, SkySubsurfaceLighting, OutWaterDiffuseIndirectLuminance);
+	GetSkyLighting(View.SkyLightColor.rgb, DiffuseDir, bEvaluateBackface, SkyDiffuseLighting, SkySubsurfaceLighting, OutWaterDiffuseIndirectLuminance);
 
-	OutDiffuseIndirectLighting += SkyDiffuseLighting;
-	OutSubsurfaceIndirectLighting += SkySubsurfaceLighting;
+	OutDiffuseLighting += SkyDiffuseLighting;
+	OutSubsurfaceLighting += SkySubsurfaceLighting;
 
 #if LQ_TEXTURE_LIGHTMAP || CACHED_POINT_INDIRECT_LIGHTING
-	OutIndirectIrradiance = Luminance(OutDiffuseIndirectLighting);
+	OutIndirectIrradiance = Luminance(OutDiffuseLighting);
 #endif
 }
 
@@ -896,7 +913,7 @@ void Main(
 
 		const bool bEvaluateBackface = GetShadingModelRequiresBackfaceLighting(GBuffer.ShadingModelID);
 
-		GetPrecomputedIndirectLightingAndSkyLight(LightmapVTPageTableResult, Interpolants, bEvaluateBackface, DiffuseDir, ResolvedView.SkyLightColor.rgb, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, WaterDiffuseIndirectLuminance);
+		GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, /*VolumetricLightmapBrickTextureUVs*/ 0.0f.xxx, /*ALVDiffuseTint*/ 1.0f.xxx, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, WaterDiffuseIndirectLuminance);
 
 		// Apply MaterialAO since we don't have the DiffuseIndirectComposite pass on mobile deferred.
 		IndirectIrradiance *= GBuffer.GBufferAO;
@@ -942,7 +959,7 @@ void Main(
 		// TODO: needed? Remove?
 		float3 VolumetricLightmapBrickTextureUVs = 0;
 		const float SceneDepth = MaterialParameters.ScreenPosition.w;;
-		Color = SubstrateMobileForwardLighting(
+		Color = SubstrateForwardLighting(
 			EyeIndex,
 			SvPosition,
 			Settings,
@@ -1093,7 +1110,7 @@ void Main(
 
 	const bool bEvaluateBackface = GetShadingModelRequiresBackfaceLighting(GBuffer.ShadingModelID);
 
-	GetPrecomputedIndirectLightingAndSkyLight(LightmapVTPageTableResult, Interpolants, bEvaluateBackface, DiffuseDir, ResolvedView.SkyLightColor.rgb, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, WaterDiffuseIndirectLuminance);
+	GetPrecomputedIndirectLightingAndSkyLight(MaterialParameters, Interpolants, BasePassInterpolants, LightmapVTPageTableResult, bEvaluateBackface, DiffuseDir, /*VolumetricLightmapBrickTextureUVs*/ 0.0f.xxx, /*ALVDiffuseTint*/ 1.0f.xxx, DiffuseIndirectLighting, SubsurfaceIndirectLighting, IndirectIrradiance, WaterDiffuseIndirectLuminance);
 
 	// Apply MaterialAO since we don't have the DiffuseIndirectComposite pass on mobile deferred.
 	IndirectIrradiance *= GBuffer.GBufferAO;

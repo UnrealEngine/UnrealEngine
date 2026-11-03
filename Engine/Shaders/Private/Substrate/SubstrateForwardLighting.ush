@@ -6,6 +6,10 @@
 #include "SubstrateLightingCommon.ush"
 #include "../LightData.ush"
 
+#if SHADING_PATH_MOBILE
+#include "../MobileLightingCommon.ush"
+#endif
+
 #if VIRTUAL_SHADOW_MAP
 #include "../BlueNoise.ush"
 #include "../VirtualShadowMaps/VirtualShadowMapProjectionCommon.ush"
@@ -16,6 +20,18 @@
 #endif // VIRTUAL_SHADOW_MAP
 
 #define FORWARD_PER_PIXEL_SHADING (FORWARD_SHADING || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING || MATERIAL_SHADINGMODEL_SINGLELAYERWATER)
+
+// The mobile path has no translucency lighting volume: the volumetric translucency lighting modes are approximated per light by projecting each light to SH (see GetTranslucencyLightingVector).
+#define SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC_DIRECTIONAL    (SHADING_PATH_MOBILE && (TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL || TRANSLUCENCY_LIGHTING_SURFACE_LIGHTINGVOLUME))
+#define SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC_NONDIRECTIONAL (SHADING_PATH_MOBILE && (TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL))
+#define SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC                (SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC_DIRECTIONAL || SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC_NONDIRECTIONAL)
+
+// The base pass interpolants differ between the mobile and the desktop base pass.
+#if SHADING_PATH_MOBILE
+#define FSubstrateForwardBasePassInterpolants FMobileBasePassInterpolantsVSToPS
+#else
+#define FSubstrateForwardBasePassInterpolants FBasePassInterpolantsVSToPS
+#endif
 
 // Forward declarations
 void GetVolumeLightingNonDirectional(float4 AmbientLightingVector, float3 DiffuseColor, inout float3 InterpolatedLighting, out float4 VolumeLighting);
@@ -33,22 +49,23 @@ FShadingOcclusion ApplyBentNormal(
 void GetPrecomputedIndirectLightingAndSkyLight(
 	FMaterialPixelParameters MaterialParameters,
 	FVertexFactoryInterpolantsVSToPS Interpolants,
-	FBasePassInterpolantsVSToPS BasePassInterpolants,
+	FSubstrateForwardBasePassInterpolants BasePassInterpolants,
 	VTPageTableResult LightmapVTPageTableResult,
 	bool bEvaluateBackface,
-	float3 DiffuseDir,
+	half3 DiffuseDir,
 	float3 VolumetricLightmapBrickTextureUVs,
 	float3 ALVDiffuseTint,
-	out float3 OutDiffuseLighting,
-	out float3 OutSubsurfaceLighting,
-	out float OutIndirectIrradiance);
+	out half3 OutDiffuseLighting,
+	out half3 OutSubsurfaceLighting,
+	out half OutIndirectIrradiance,
+	out half3 OutWaterDiffuseIndirectLuminance);
 
 // This code should map to GetForwardDirectLightingSplit
 float3 SubstrateForwardLighting(
 	uint EyeIndex,
 	float4 SvPosition,
 	FSubstrateIntegrationSettings Settings,
-	FBasePassInterpolantsVSToPS BasePassInterpolants,
+	FSubstrateForwardBasePassInterpolants BasePassInterpolants,
 	FVertexFactoryInterpolantsVSToPS Interpolants,
 	VTPageTableResult LightmapVTPageTableResult,
 	float3 VolumetricLightmapBrickTextureUVs,
@@ -73,9 +90,14 @@ float3 SubstrateForwardLighting(
 	OutCoverage = 0.0f;
 	OutTransmittancePreCoverage = 1.0f;
 
+#if SHADING_PATH_MOBILE
+	// Mobile only supports the primary precomputed shadow mask, evaluated once per pixel and shared by all lights.
+	const half4 PrecomputedShadowFactor = GetPrimaryPrecomputedShadowMask(LightmapVTPageTableResult, Interpolants, MaterialParameters);
+#else
 	float4 DynamicShadowFactors = 1;
 #if MATERIALBLENDING_SOLID || MATERIALBLENDING_MASKED
 	DynamicShadowFactors = GetForwardDynamicShadowFactors(ScreenUV); // does that match between sub0/1?
+#endif
 #endif
 
 	float SpecularScale = 1;
@@ -86,7 +108,7 @@ float3 SubstrateForwardLighting(
 
 	uint PrimitiveLightingChannelMask = GetPrimitive_LightingChannelMask(PrimitiveId);
 
-#if FORWARD_PER_PIXEL_SHADING
+#if FORWARD_PER_PIXEL_SHADING && !SHADING_PATH_MOBILE
 	// Create the common directional light data use for all layers
 	const FDirectionalLightData DirectionalLightData = GetDirectionalLightData();
 	
@@ -152,10 +174,13 @@ float3 SubstrateForwardLighting(
 
 	float4 DirLightAttenuation = float4(DirLightDynamicShadowFactor.x, DirLightDynamicShadowFactor.x, 1, 1);
 #endif
-#endif // FORWARD_PER_PIXEL_SHADING
+#endif // FORWARD_PER_PIXEL_SHADING && !SHADING_PATH_MOBILE
 
 	uint GridIndex = 0;
-#if FEATURE_LEVEL >= FEATURE_LEVEL_SM5
+#if SHADING_PATH_MOBILE
+	const float2 LocalPosition = SvPosition.xy - ResolvedView.ViewRectMin.xy;
+	GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), SvPosition.w, EyeIndex);
+#elif FEATURE_LEVEL >= FEATURE_LEVEL_SM5
 	GridIndex = ComputeLightGridCellIndex((uint2)((MaterialParameters.SvPosition.xy - ResolvedView.ViewRectMin.xy) * View.LightProbeSizeRatioAndInvSizeRatio.zw), MaterialParameters.SvPosition.w, EyeIndex);
 #endif
 
@@ -203,7 +228,7 @@ float3 SubstrateForwardLighting(
 				const FShadingOcclusion ShadingOcclusion = ApplyBentNormal(MaterialParameters.CameraVector, SubstrateBSDFContext.N, GetWorldBentNormalZero(MaterialParameters), Roughness,  SubstrateGetAO(SubstratePixelHeader));
 
 				float IndirectOcclusion = 1.0f;
-				float IndirectIrradiance = 0.0f; 
+				half  IndirectIrradiance = 0.0f;
 
 				// 1. Diffuse Sky evaluation using bent normal
 				{
@@ -222,10 +247,11 @@ float3 SubstrateForwardLighting(
 					{
 						const bool bEvaluateBackface = any(SubsurfaceColorForIndirect > 0.0);
 
-						float3 DiffuseIndirectLighting = 0.0f;
-						float3 SubsurfaceIndirectLighting = 0.0f;
+						half3 DiffuseIndirectLighting = 0.0f;
+						half3 SubsurfaceIndirectLighting = 0.0f;
+						half3 UnusedWaterDiffuseIndirectLuminance = 0.0f;
 
-					#if (MATERIALBLENDING_TRANSLUCENT || MATERIALBLENDING_ADDITIVE || MATERIALBLENDING_MODULATE) && PROJECT_SUPPORTS_LUMEN && !FORWARD_SHADING
+					#if (MATERIALBLENDING_TRANSLUCENT || MATERIALBLENDING_ADDITIVE || MATERIALBLENDING_MODULATE) && PROJECT_SUPPORTS_LUMEN && !FORWARD_SHADING && !SHADING_PATH_MOBILE
 						if (IsLumenTranslucencyGIEnabled())
 						{
 							if (any((DiffuseColorForIndirect + SubsurfaceColorForIndirect) > 0.0f)) // Lumen evaluation can be skipped if all diffuse components are 0.
@@ -273,10 +299,12 @@ float3 SubstrateForwardLighting(
 								ALVDiffuseTint,
 								DiffuseIndirectLighting,
 								SubsurfaceIndirectLighting,
-								IndirectIrradiance);
+								IndirectIrradiance,
+								UnusedWaterDiffuseIndirectLuminance);
 						}
 
-					#if FORWARD_SHADING && (MATERIALBLENDING_SOLID || MATERIALBLENDING_MASKED)
+					#if FORWARD_SHADING && (MATERIALBLENDING_SOLID || MATERIALBLENDING_MASKED) && !SHADING_PATH_MOBILE
+						// SUBSTRATE_TODO: mobile has no indirect occlusion data for now (the base pass AmbientOcclusionTexture is not hooked to this).
 						float2 NearestResolvedDepthScreenUV = CalculateNearestResolvedDepthScreenUV(ScreenUV, MaterialParameters.ScreenPosition.w);
 
 						IndirectOcclusion = GetIndirectOcclusion(NearestResolvedDepthScreenUV, SubstratePixelHeader.HasDynamicIndirectShadowCasterRepresentation());
@@ -288,8 +316,13 @@ float3 SubstrateForwardLighting(
 						// For diffuse, we specify a perpendicular to the surface light direction for the transmittance to light to not be view dependent.
 						const float DiffuseEnvLightingNoL = 1.0f;
 
-						Color += (DiffuseIndirectLighting * DiffuseColorForIndirect + SubsurfaceIndirectLighting * SubsurfaceColorForIndirect) * 
-							LuminanceWeight(DiffuseEnvLightingNoL, CurrentBSDF) * AOMultiBounce(SubstrateEnvLight.DiffuseColor, ShadingOcclusion.DiffOcclusion);
+					#if SHADING_PATH_MOBILE
+						if (any((DiffuseColorForIndirect + SubsurfaceColorForIndirect) > 0.0f))
+					#endif
+						{
+							Color += (DiffuseIndirectLighting * DiffuseColorForIndirect + SubsurfaceIndirectLighting * SubsurfaceColorForIndirect) *
+								LuminanceWeight(DiffuseEnvLightingNoL, CurrentBSDF) * AOMultiBounce(SubstrateEnvLight.DiffuseColor, ShadingOcclusion.DiffOcclusion);
+						}
 					}
 				}
 
@@ -298,20 +331,30 @@ float3 SubstrateForwardLighting(
 				// Every components of forward shading reflection (Sky, SSR, Lumen) are enabled/disabled within GetImageBasedReflectionSpecular.
 				{
 					// Evaluate specular parameters without bent normal
-					FSubstrateEnvLightResult SubstrateEnvLight = SubstrateEvaluateForEnvLight(SubstrateBSDFContext, true/*bEnableSpecular*/, Settings);
+					FSubstrateEnvLightResult SubstrateEnvLight = SubstrateEvaluateForEnvLight(SubstrateBSDFContext, true /*bEnableSpecular*/, Settings);
 
 					// Evaluate specular lighting for the main lobe
 					if (any(SubstrateEnvLight.SpecularWeight > 0.0f))
 					{
+					#if SHADING_PATH_MOBILE
+						const float3 SpecularEnvLighting = GetImageBasedReflectionSpecular(SubstrateEnvLight.SpecularDirection, SubstrateEnvLight.SpecularSafeRoughness, MaterialParameters.WorldPosition_CamRelative, SubstrateBSDFContext.N, ShadingOcclusion.SpecOcclusion, IndirectIrradiance, GridIndex);
+					#else
 						int SingleCaptureIndex = GetPrimitiveData(MaterialParameters).SingleCaptureIndex;
-						Color += GetImageBasedReflectionSpecular(MaterialParameters, SubstrateEnvLight.SpecularDirection, SubstrateEnvLight.SpecularSafeRoughness, IndirectIrradiance, GridIndex, SingleCaptureIndex, ALVSpecularTint) *
+						const float3 SpecularEnvLighting = GetImageBasedReflectionSpecular(MaterialParameters, SubstrateEnvLight.SpecularDirection, SubstrateEnvLight.SpecularSafeRoughness, IndirectIrradiance, GridIndex, SingleCaptureIndex, ALVSpecularTint);
+					#endif
+						Color += SpecularEnvLighting *
 								SubstrateEnvLight.SpecularWeight * IndirectOcclusion * LuminanceWeight(SubstrateBSDFContext, CurrentBSDF) * AOMultiBounce(SubstrateEnvLight.SpecularColor, ShadingOcclusion.SpecOcclusion);
 					}
 					// And for the second lobe if needed
 					if (any(SubstrateEnvLight.SpecularHazeWeight > 0.0f))
 					{
+					#if SHADING_PATH_MOBILE
+						const float3 SpecularHazeEnvLighting = GetImageBasedReflectionSpecular(SubstrateEnvLight.SpecularHazeDirection, SubstrateEnvLight.SpecularHazeSafeRoughness, MaterialParameters.WorldPosition_CamRelative, SubstrateBSDFContext.N, ShadingOcclusion.SpecOcclusion, IndirectIrradiance, GridIndex);
+					#else
 						int SingleCaptureIndex = GetPrimitiveData(MaterialParameters).SingleCaptureIndex;
-						Color += GetImageBasedReflectionSpecular(MaterialParameters, SubstrateEnvLight.SpecularHazeDirection, SubstrateEnvLight.SpecularHazeSafeRoughness, IndirectIrradiance, GridIndex, SingleCaptureIndex, ALVSpecularTint) *
+						const float3 SpecularHazeEnvLighting = GetImageBasedReflectionSpecular(MaterialParameters, SubstrateEnvLight.SpecularHazeDirection, SubstrateEnvLight.SpecularHazeSafeRoughness, IndirectIrradiance, GridIndex, SingleCaptureIndex, ALVSpecularTint);
+					#endif
+						Color += SpecularHazeEnvLighting *
 							SubstrateEnvLight.SpecularHazeWeight * IndirectOcclusion * LuminanceWeight(SubstrateBSDFContext, CurrentBSDF) * AOMultiBounce(SubstrateEnvLight.SpecularColor, ShadingOcclusion.SpecOcclusion);
 					}
 				}
@@ -321,7 +364,7 @@ float3 SubstrateForwardLighting(
 				//// Evaluate translucent lighting volume / vertex lighting.
 				////
 
-				// In deferred shading, the translucenyt volume is used by 
+				// In deferred shading, the translucency volume is used by
 				//	- TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_NONDIRECTIONAL
 				//	- TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL
 				//	- TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL
@@ -332,9 +375,10 @@ float3 SubstrateForwardLighting(
 				//  - TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL will follow the SubstrateForwardLightingCommon path and directionality is removed using NON_DIRECTIONAL_DIRECT_LIGHTING
 				//  - TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL will be same as TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING but without the environment specular contribution
 				//	- TRANSLUCENCY_LIGHTING_SURFACE_LIGHTINGVOLUME becomes the same as TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING
+				// On mobile, there is no translucency lighting volume: all the volumetric modes go through the per light path below with each light projected to SH (SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC).
 				// SUBSTRATE_TODO simplify all that and have forward map to the same technique as in deferred.
 
-			#if TRANSLUCENCY_PERVERTEX_FORWARD_SHADING || TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL || (!FORWARD_SHADING && (TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL || TRANSLUCENCY_LIGHTING_SURFACE_LIGHTINGVOLUME))
+			#if !SHADING_PATH_MOBILE && (TRANSLUCENCY_PERVERTEX_FORWARD_SHADING || TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL || (!FORWARD_SHADING && (TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL || TRANSLUCENCY_LIGHTING_SURFACE_LIGHTINGVOLUME)))
 				float4 VolumeLighting;
 				float3 SurfaceLighting = 0;
 				float3 InnerVolumeUVs;
@@ -406,7 +450,7 @@ float3 SubstrateForwardLighting(
 						SelfShadowing = 1;
 					}
 
-					// The volume lighting already contains the contribution of the directional light, 
+					// The volume lighting already contains the contribution of the directional light,
 					// So calculate the amount of light to remove from the volume lighting in order to apply per-pixel self shadowing
 					// VolumeLighting.a stores all attenuation and opaque shadow factors
 					float3 SelfShadowingCorrection = TranslucentSelfShadow.DirectionalLightColor.rgb * VolumeLighting.a * (1 - SelfShadowing);
@@ -419,8 +463,21 @@ float3 SubstrateForwardLighting(
 				const float LightVolumeNoL = 1.0f;
 				Color += SurfaceLighting * LuminanceWeight(LightVolumeNoL, CurrentBSDF) + BSDFEvaluate.EmissivePathValue * CurrentBSDF.LuminanceWeightV;
 
-			#elif FORWARD_PER_PIXEL_SHADING
+			#elif FORWARD_PER_PIXEL_SHADING || SHADING_PATH_MOBILE
 
+			#if SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC
+				// The BSDF is evaluated once and each light below is projected to SH and integrated against it.
+				float4 VolumeLighting = 0;
+				float3 InterpolatedLighting = 0;
+				FSubstrateEvaluateResult BSDFEvaluate = SubstrateEvaluateBSDF(SubstrateBSDFContext, Settings);
+				#if SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC_DIRECTIONAL
+				#if MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+				const float3 VolumetricDirectionalNormal = BSDFEvaluate.Volumetric6AxisNormal;
+				#else
+				const float3 VolumetricDirectionalNormal = SubstrateBSDFContext.N;
+				#endif
+				#endif
+			#endif
 
 				////
 				//// Evaluate emissive
@@ -430,6 +487,24 @@ float3 SubstrateForwardLighting(
 				////
 				//// Evaluate the single directional light selected for forward lighting.
 				////
+			#if SHADING_PATH_MOBILE
+				// Mobile uses the directional light of the primitive lighting channel (MobileDirectionalLight is bound per draw) and samples its cascaded shadow maps here.
+				const bool bHasDirectionalLight = any(MobileDirectionalLight.DirectionalLightColor.rgb > 0);
+				BRANCH
+				if (bHasDirectionalLight)
+				{
+					half DynamicShadowing = 1.0f;
+					FDirectionalShadowSettings DirectionalShadowSettings = GetDefaultDirectionalShadowSettings();
+					FDeferredLightData DirLightData = GetDirectionalLightData(MaterialParameters.ScreenPosition, DynamicShadowing, DirectionalShadowSettings);
+					half4 DirLightAttenuation = half4(1, 1, DynamicShadowing, DynamicShadowing);
+					uint DirLightingChannelMask = LIGHTING_CHANNEL_MASK;
+					float3 ToDirLight = DirLightData.Direction;	// Already normalized
+					float DirLightMask = 1;
+
+				#if SUBSTRATE_TRANSLUCENT_MATERIAL
+					if (DirLightData.bAffectsTranslucentLighting > 0)
+				#endif
+			#else
 				BRANCH
 				if (DirectionalLightData.HasDirectionalLight
 			#if SUBSTRATE_TRANSLUCENT_MATERIAL
@@ -444,45 +519,60 @@ float3 SubstrateForwardLighting(
 					{
 						DirLightMask = GetLocalLightAttenuation(TranslatedWorldPosition, DirLightData, ToDirLight, DirLightL);
 					}
+			#endif // SHADING_PATH_MOBILE
+					{
+						float DirectionalLightCloudShadow = 1.0f;
+					#if NEEDS_BASEPASS_CLOUD_SHADOW_INTERPOLATOR && !SHADING_PATH_MOBILE
+						DirectionalLightCloudShadow = BasePassInterpolants.VertexCloudShadow;
+					#endif
 
-					float DirectionalLightCloudShadow = 1.0f;
-				#if NEEDS_BASEPASS_CLOUD_SHADOW_INTERPOLATOR
-					DirectionalLightCloudShadow = BasePassInterpolants.VertexCloudShadow;
-				#endif
+					#if SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC
+						FTranslucencyLightingVector LightingVector = GetTranslucencyLightingVector(DirLightData, TranslatedWorldPosition);
+						InterpolatedLighting = 0; // GetVolumeLightingDirectional accumulates
+						#if SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC_DIRECTIONAL
+						GetVolumeLightingDirectional(LightingVector.AmbientLightingVector, LightingVector.DirectionalLightingVector, VolumetricDirectionalNormal, BSDFEvaluate.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), InterpolatedLighting, VolumeLighting);
+						#else
+						GetVolumeLightingNonDirectional(LightingVector.AmbientLightingVector, BSDFEvaluate.DiffuseColor, InterpolatedLighting, VolumeLighting);
+						#endif
+						Color += InterpolatedLighting * LuminanceWeight(1.0f/*LightVolumeNoL*/, CurrentBSDF);
+					#else
+						SubstrateBSDFContext.SubstrateUpdateBSDFContext(ToDirLight);
 
-					SubstrateBSDFContext.SubstrateUpdateBSDFContext(ToDirLight);
+					#if !SHADING_PATH_MOBILE
+						const bool bIsDirLight = true;
+						// Get base precompute shadow factors.
+						float4 PrecomputedShadowFactor = GetPrecomputedShadowFactors(SubstratePixelHeader, TranslatedWorldPosition, bIsDirLight);
+						// Mix in the static light map shadow factors.
+						PrecomputedShadowFactor *= GetPrecomputedShadowMasks(LightmapVTPageTableResult, Interpolants, MaterialParameters, VolumetricLightmapBrickTextureUVs);
+					#endif
 
-					const bool bIsDirLight = true;
-					// Get base precompute shadow factors.
-					float4 PrecomputedShadowFactor = GetPrecomputedShadowFactors(SubstratePixelHeader, TranslatedWorldPosition, bIsDirLight);
-					// Mix in the static light map shadow factors.
-					PrecomputedShadowFactor *= GetPrecomputedShadowMasks(LightmapVTPageTableResult, Interpolants, MaterialParameters, VolumetricLightmapBrickTextureUVs);
-
-					FSubstrateEvaluateResult BSDFEvaluate = (FSubstrateEvaluateResult)0;
-					Color += SubstrateForwardLightingCommon(
-						Dither,
-						Settings,
-						DirLightData,
-						ToDirLight,
-						DirLightMask,
-						DirLightAttenuation,
-						InitRectTexture(),
-						DirLightingChannelMask,
-						PrimitiveLightingChannelMask,
-						PrecomputedShadowFactor,
-						TranslatedWorldPosition,
-						SceneDepth,
-						LuminanceWeight(SubstrateBSDFContext, CurrentBSDF),
-						SubstratePixelHeader,
-						SubstrateBSDFContext,
-						BSDFEvaluate) * DirectionalLightCloudShadow;
+						FSubstrateEvaluateResult BSDFEvaluate = (FSubstrateEvaluateResult)0;
+						Color += SubstrateForwardLightingCommon(
+							Dither,
+							Settings,
+							DirLightData,
+							ToDirLight,
+							DirLightMask,
+							DirLightAttenuation,
+							InitRectTexture(),
+							DirLightingChannelMask,
+							PrimitiveLightingChannelMask,
+							PrecomputedShadowFactor,
+							TranslatedWorldPosition,
+							SceneDepth,
+							LuminanceWeight(SubstrateBSDFContext, CurrentBSDF),
+							SubstratePixelHeader,
+							SubstrateBSDFContext,
+							BSDFEvaluate) * DirectionalLightCloudShadow;
+					#endif // SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC
+					}
 				}
 
 				////
 				//// Evaluate local lights
 				////
 
-			#if !DISABLE_FORWARD_LOCAL_LIGHTS && (FORWARD_SHADING || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING) // Forbidden for Single Layer Water
+			#if !DISABLE_FORWARD_LOCAL_LIGHTS && (FORWARD_SHADING || TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING) && (!SHADING_PATH_MOBILE || ENABLE_CLUSTERED_LIGHTS) // Forbidden for Single Layer Water
 				// Basic implementation for FORWARD_LOCAL_LIGHTS where local lights are reloaded per BSDF layer. It is fast by default when layer==1.
 				const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 
@@ -490,11 +580,13 @@ float3 SubstrateForwardLighting(
 				// This prevents GPU hangs when the PS tries to read from uninitialized NumCulledLightsGrid buffer
 				const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumLights, GetMaxLightsPerCell());
 
+			#if !SHADING_PATH_MOBILE
 				const bool bIsDirLight = false;
 				// Get base precompute shadow factors.
 				float4 PrecomputedShadowFactor = GetPrecomputedShadowFactors(SubstratePixelHeader, TranslatedWorldPosition, bIsDirLight);
 				// Mix in the static light map shadow factors.
 				PrecomputedShadowFactor *= GetPrecomputedShadowMasks(LightmapVTPageTableResult, Interpolants, MaterialParameters, VolumetricLightmapBrickTextureUVs);
+			#endif
 
 				LOOP
 				for (uint GridLightListIndex = 0; GridLightListIndex < NumLightsInGridCell; GridLightListIndex++)
@@ -512,10 +604,6 @@ float3 SubstrateForwardLighting(
 					uint  LocalLightChannelMask = LIGHTING_CHANNEL_MASK;
 					FDeferredLightData LightData = ConvertToDeferredLight(LocalLight, 1.0f /*SpecularScale*/, PreviewShadowMapChannelMask, LocalLightChannelMask);
 
-					#if USE_IES_PROFILE
-					LightData.Color *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
-					#endif
-
 					// Rect light optionally supported in forward.
 					// * This is not done explicitely in the legacy path (resulting in no lighting) but we do it for Substrate in order to avoid visual artefact.
 					// * This can be removed when LocalLight properly supports rect lights.
@@ -530,8 +618,13 @@ float3 SubstrateForwardLighting(
 					#endif
 					const FRectTexture LocalRectTexture = ConvertToRectTexture(LightData);
 
+				#if SHADING_PATH_MOBILE
+					// Local lights are not dynamically shadowed on mobile. GetShadowTermsBase reads .zw for every light on mobile.
+					float4 LightAttenuation = float4(1, 1, 1, 1);
+				#else
 					float DynamicShadowing = dot(PreviewShadowMapChannelMask, DynamicShadowFactors);
 					float4 LightAttenuation = float4(1, 1, DynamicShadowing.x, DynamicShadowing.x);
+				#endif
 
 					float3 L = LightData.Direction;	// Already normalized
 					float3 ToLight = L;
@@ -540,6 +633,17 @@ float3 SubstrateForwardLighting(
 					{
 						LightMask = GetLocalLightAttenuation(TranslatedWorldPosition, LightData, ToLight, L);
 					}
+
+					// The light grid is coarse: skip lights whose radius does not reach this pixel, and lights not affecting the primitive lighting channels, before shadowing and evaluating the BSDF.
+					// Such lights would end up with LightMask == 0 in SubstrateForwardLightingCommon anyway, this only skips the per light work below.
+					if (!IsLightVisible(LocalLight, TranslatedWorldPosition) || (LocalLightChannelMask & PrimitiveLightingChannelMask) == 0)
+					{
+						continue;
+					}
+
+					#if USE_IES_PROFILE
+					LightData.Color *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
+					#endif
 
 					#if VIRTUAL_SHADOW_MAP && SUPPORT_SHADOWED_LOCAL_LIGHT_ON_FORWARD_LIT_TRANSLUCENT
 					BRANCH
@@ -551,14 +655,14 @@ float3 SubstrateForwardLighting(
 						{
 							const FLightShaderParameters LocalLightShaderParameters = ConvertToLightShaderParameters(LightData);
 
-							const float ScreenRayLengthWorld = VirtualShadowMap.ScreenRayLength * View.ClipToView[1][1] * Depth;
+							const float ScreenRayLengthWorld = VirtualShadowMap.ScreenRayLength * View.ClipToView[1][1] * SceneDepth;
 							float SMRTRayOffset = ScreenRayLengthWorld;
 
 							// Use the surface normal instead of the layer's normal, for a single evaluation before runing throught the SubstrateTree
 							const half3 WorldNormal = normalize(MaterialParameters.TangentToWorld[2]);
 
 							FVirtualShadowMapSampleResult VirtualShadowMapSample = TraceLocalLight(
-								LocalLight.VirtualShadowMapId,
+								LocalLight.Internal.VirtualShadowMapId,
 								LocalLightShaderParameters,
 								PixelPos,
 								SceneDepth,
@@ -582,6 +686,16 @@ float3 SubstrateForwardLighting(
 					}
 					#endif
 
+				#if SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC
+					FTranslucencyLightingVector LightingVector = GetTranslucencyLightingVector(LightData, TranslatedWorldPosition);
+					InterpolatedLighting = 0; // GetVolumeLightingDirectional accumulates
+					#if SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC_DIRECTIONAL
+					GetVolumeLightingDirectional(LightingVector.AmbientLightingVector, LightingVector.DirectionalLightingVector, VolumetricDirectionalNormal, BSDFEvaluate.DiffuseColor, GetMaterialTranslucencyDirectionalLightingIntensity(), InterpolatedLighting, VolumeLighting);
+					#else
+					GetVolumeLightingNonDirectional(LightingVector.AmbientLightingVector, BSDFEvaluate.DiffuseColor, InterpolatedLighting, VolumeLighting);
+					#endif
+					Color += InterpolatedLighting * LuminanceWeight(1.0f/*LightVolumeNoL*/, CurrentBSDF);
+				#else
 					// Update the Substrate BSDF context according to the new normalized L
 					SubstrateBSDFContext.SubstrateUpdateBSDFContext(L);
 
@@ -603,6 +717,7 @@ float3 SubstrateForwardLighting(
 						SubstratePixelHeader,
 						SubstrateBSDFContext,
 						BSDFEvaluate);
+				#endif // SUBSTRATE_MOBILE_TRANSLUCENCY_VOLUMETRIC
 				}
 
 			#endif // !DISABLE_FORWARD_LOCAL_LIGHTS
