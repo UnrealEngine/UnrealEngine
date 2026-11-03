@@ -22,10 +22,6 @@ namespace PV::EditorCommon
 	// Minimum scale for the point sphere.
 	constexpr float PointMinScale = 0.1f;
 
-	// Clamp range for the manual edit tool's accumulated pscale multiplier. Matches UPVScaleSettings::Scale.
-	constexpr float MinRelativeScale = 0.01f;
-	constexpr float MaxRelativeScale = 100.0f;
-
 	// Scale biases applied to the mesh sphere, point highlight, and edge highlight.
 	constexpr float HighlightPointScaleBias = 1.25f;
 	constexpr float HighlightEdgeScaleBias = 1.1f;

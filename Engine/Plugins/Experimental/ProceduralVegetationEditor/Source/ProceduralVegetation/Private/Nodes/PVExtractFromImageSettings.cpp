@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Nodes/PVExtractFromImageSettings.h"
+#include "PVExtractFromImageSettings.h"
 #include "PVImportCommon.h"
 #include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrowthData.h"

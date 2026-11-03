@@ -1,22 +1,17 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "CoreMinimal.h"
-
-#include "Engine/Texture2D.h"
-
 #include "Utils/PVFloatRamp.h"
+#include "Engine/Texture2D.h"
 
 #include "PVMeshBuilderParams.generated.h"
 
 /**
  * Shared helper types for branch radii and skeleton shaping.
+ * Originally defined in PVMeshBuilder.h; kept here so sub-param structs
+ * can reference them without a circular dependency.
  */
-
-namespace PV::Mesher
-{
-	inline constexpr int32 DefaultSkeletonResolution = 10;
-}
 
 /** A single per-generation noise layer used by FPVMeshBuilderSkeletonShapingParams. */
 USTRUCT()
@@ -94,9 +89,11 @@ struct FPVMeshBuilderMeshDetailParams
 {
 	GENERATED_BODY()
 
-	/** Replaced by FPVMeshBuilderLODChainParams::SkeletonResolution. */
-	UPROPERTY(meta=(DeprecatedProperty))
-	int32 SkeletonResolution_DEPRECATED = PV::Mesher::DefaultSkeletonResolution;
+	UPROPERTY(EditAnywhere, Category="Mesh Details", DisplayName="Skeletal Resolution",
+		meta=(ClampMin=1, ClampMax=100, UIMin=1, UIMax=100, Tooltip=
+			"Number of segments the longest branch is divided into for skeleton interpolation.\n\nHigher values add more interpolated points for smoother branch curvature at the cost of vertex count."
+		))
+	int32 SkeletonResolution = 10;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Details", DisplayName="Point Removal",
 		meta=(ClampMin=0.0f, ClampMax=0.1f, UIMin=0.0f, UIMax=0.1f, Tooltip=
@@ -302,46 +299,6 @@ struct FPVMeshBuilderDisplacementParams
 	int32 GenerationUpperLimit = 1;
 };
 
-// ─── Import Blend ───────────────────────────────────────────────────────────
-
-// Junction between deformed IMPORTED geometry and freshly SYNTHESIZED grown geometry: the grown tube can
-// start earlier and OVERLAY the imported surface to hide the seam. Deform path only; ignored otherwise.
-USTRUCT()
-struct FPVMeshBuilderImportBlendParams
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category="Import Blend", DisplayName="Enable Blend Region",
-		meta=(Tooltip=
-			"Overlay the synthesized grown geometry onto the imported geometry across a blend region at the junction, instead of butt-joining at the imported tip.\n\nWhen on, the grown tube starts earlier (see Blend Start) and overlaps the imported surface, with its radius matched to the imported surface at the overlap start and ramped to its natural radius toward the tip. When off, the grown tube starts at the last imported point and is welded to it."))
-	bool bEnableBlend = true;
-
-	UPROPERTY(EditAnywhere, Category="Import Blend", DisplayName="Blend Start",
-		meta=(EditCondition="bEnableBlend", ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=
-			"Where the grown geometry starts within the last imported segment, as a fraction of that segment measured BACK from the junction.\n\n0 = start at the LAST imported point (no overlap - the grown tube is butt-welded to the imported tip). 1 = start at the SECOND-LAST imported point (maximum overlap / longest blend region). Intermediate values start proportionally in between."))
-	float BlendStart = 0.5f;
-};
-
-// ─── Import Cull ──────────────────────────────────────────────────────────────
-
-// Repair passes for the deform path, where an upstream edit deletes SKELETON points but never the imported
-// mesh: MeshBuilder culls the unsupported geometry, and these two decide how the opening it leaves is handled.
-USTRUCT()
-struct FPVMeshBuilderImportCullParams
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category="Import Cull", DisplayName="Restore Intact Shells",
-		meta=(Tooltip=
-			"Un-cull vertices sitting on a tube shell that survives almost entirely, so removing a branch cannot punch a hole through the wall of an otherwise intact neighbour.\n\nThe cull decides per vertex, by how much of its bind weight still resolves in the edited skeleton. At a junction a ring of PARENT wall can carry most of its weight on the child twig - the twig's first point is simply nearer than the next parent point along - so deleting the twig takes a ring out of a wall the imported mesh had no hole in. A shell that keeps over 90% of itself is a wounded wall, not a removed branch, and its casualties are reinstated. A shell that lost a real share of itself is a genuine break and is left exactly as the cull decided.\n\nTurn off to see the raw cull result, which is what you want when diagnosing the binding rather than shipping a plant."))
-	bool bRestoreIntactShells = true;
-
-	UPROPERTY(EditAnywhere, Category="Import Cull", DisplayName="Fill Holes",
-		meta=(Tooltip=
-			"Synthesise cap geometry over the sockets the cull opens. Off leaves them open.\n\nWhere a child branch fused into its parent, the child's own tube wall WAS the closure of the parent's surface - the parent never spanned the child's base, because it did not need to. Delete the child and the retained mesh must open there; no amount of preserving parent geometry can close it, because that geometry belonged to the child. This pass finds each closed rim the face removal exposed and builds a dome over it.\n\nDistinct from Restore Intact Shells, which prevents wounds the cull should never have inflicted. This one repairs openings the cull was right to make."))
-	bool bFillHoles = true;
-};
-
 // ─── Skeleton Shaping ─────────────────────────────────────────────────────────
 
 USTRUCT()
@@ -353,34 +310,4 @@ struct FPVMeshBuilderSkeletonShapingParams
 		meta=(Tooltip=
 			"Per-generation noise layers.\n\nEach entry targets a specific generation. Higher-generation entries override lower-generation fallbacks when bImpactRemainingGenerations is on."))
 	TArray<FPVSkeletonShapingEntry> Entries;
-};
-
-USTRUCT()
-struct FPVMeshBuilderLODParams
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Mesh Details", meta=(ShowOnlyInnerProperties, PCG_NotOverridable))
-	FPVMeshBuilderMeshDetailParams MeshDetails;
-
-	UPROPERTY(EditAnywhere, Category = "Mesh Details", meta = (PCG_NotOverridable, Tooltip=
-		"Reuse the imported mesh for this level of detail instead of building tubes from the skeleton.\n\nIgnored unless an imported mesh is wired in with an entry at this LOD's index."
-		))
-	bool bUseImportedMesh = true;
-};
-
-USTRUCT()
-struct FPVMeshBuilderLODChainParams
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "LODs", DisplayName = "Skeletal Resolution",
-		meta = (ClampMin=1, ClampMax=100, UIMin=1, UIMax=100, PCG_NotOverridable, Tooltip=
-			"Number of segments the longest branch is split into.\n\nHigher values give smoother branches and more vertices."
-		))
-	int32 SkeletonResolution = PV::Mesher::DefaultSkeletonResolution;
-
-	UPROPERTY(EditAnywhere, Category = "LODs", meta = (PCG_NotOverridable, Tooltip=
-		"One entry per level of detail, highest quality first.\n\nEmpty means one LOD at the default parameters."))
-	TArray<FPVMeshBuilderLODParams> LODs;
 };

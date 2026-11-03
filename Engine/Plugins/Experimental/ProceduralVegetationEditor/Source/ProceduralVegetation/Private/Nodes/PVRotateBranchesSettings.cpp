@@ -39,7 +39,7 @@ FText UPVRotateBranchesSettings::GetNodeTooltipText() const
 
 FPCGDataTypeIdentifier UPVRotateBranchesSettings::GetInputPinTypeIdentifier() const
 {
-	return PV::Types::SkeletonFamilyInput();
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
 FPCGDataTypeIdentifier UPVRotateBranchesSettings::GetOutputPinTypeIdentifier() const
@@ -63,13 +63,15 @@ bool FPVRotateBranchesElement::ExecuteInternal(FPCGContext* InContext) const
 
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
-		if (const UPVData* InputData = Cast<UPVData>(Input.Data))
+		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Input.Data))
 		{
 			FManagedArrayCollection OutCollection = InputData->GetCollection();
 
+			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+
 			FPVRotateBranches::ApplyRotateBranches(Settings->RotateBranchesParams, OutCollection);
 
-			UPVData* OutManagedArrayCollectionData = InputData->CloneWithCollection(InContext, MoveTemp(OutCollection));
+			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
 		}
 		else

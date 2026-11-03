@@ -1,17 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataTypes/PVData.h"
-
 #include "PCGContext.h"
-
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
-
 #include "Helpers/PCGHelpers.h"
-#include "Helpers/PVAttributesHelper.h"
-
 #include "Serialization/ArchiveCrc32.h"
-
 #include "UObject/Package.h"
 
 UPVData::UPVData(const FObjectInitializer& ObjectInitializer)
@@ -33,10 +27,10 @@ void UPVData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	{
 		// Implementation note: metadata not supported at this point.
 
-		FString ClassName = GetClass()->GetPathName();
+		FString ClassName = StaticClass()->GetPathName();
 
 		Ar << ClassName;
-		PV::AttributesHelper::AddCollectionToCrc(*Collection, Ar);
+		Ar << *Collection;
 #if WITH_EDITOR
 		Ar << DebugSettings;
 #endif
@@ -67,31 +61,24 @@ const UPCGBasePointData* UPVData::ToBasePointData(FPCGContext* Context, const FB
 
 UPCGSpatialData* UPVData::CopyInternal(FPCGContext* Context) const
 {
+	UPVData* NewProceduralVegetationData = FPCGContext::NewObject_AnyThread<UPVData>(Context);
+
 	FManagedArrayCollection NewCollection;
 	Collection->CopyTo(&NewCollection);
-
-	// Delegate to CloneWithCollection so the concrete type and all auxiliary payloads are preserved in one place.
-	return CloneWithCollection(Context, MoveTemp(NewCollection));
-}
-
-UPVData* UPVData::CloneWithCollection(FPCGContext* Context, FManagedArrayCollection&& InCollection) const
-{
-	UPVData* NewProceduralVegetationData = FPCGContext::NewObject_AnyThread<UPVData>(Context, GetTransientPackage(), GetClass());
-	NewProceduralVegetationData->Initialize(MoveTemp(InCollection));
-	NewProceduralVegetationData->ManagedResources = ManagedResources;
+	
+	NewProceduralVegetationData->Initialize(MoveTemp(NewCollection));
 
 #if WITH_EDITOR
 	NewProceduralVegetationData->DebugSettings = DebugSettings;
 #endif
-
+	
 	return NewProceduralVegetationData;
 }
 
 #if WITH_EDITORONLY_DATA
 void UPVData::AddVisualizationCollection(FManagedArrayCollection InCollection, TArray<FPVVisualizationSettings> InVisualizationSettings)
 {
-	VisualizationCollections.Emplace(MakeShared<FManagedArrayCollection>(MoveTemp(InCollection)),
-		MoveTemp(InVisualizationSettings));
+	VisualizationCollections.Emplace(MoveTemp(InCollection), MoveTemp(InVisualizationSettings));
 }
 
 void UPVData::SetDebugSettings(const FPVDebugSettings& InSettings) const

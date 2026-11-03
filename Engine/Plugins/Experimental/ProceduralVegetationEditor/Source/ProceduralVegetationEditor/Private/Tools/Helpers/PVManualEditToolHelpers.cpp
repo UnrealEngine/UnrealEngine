@@ -3,16 +3,17 @@
 #include "Tools/Helpers/PVManualEditToolHelpers.h"
 
 #include "EngineUtils.h"
-#include "PrimitiveDrawingUtils.h"
+
+#include "Facades/PVBranchFacade.h"
+#include "Facades/PVPointFacade.h"
+
 #include "PrimitiveDrawInterface.h"
+#include "PrimitiveDrawingUtils.h"
+
 #include "PVEditorCommon.h"
 
 #include "Components/DynamicMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
-
-#include "Facades/PVBranchFacade.h"
-
-#include "Nodes/PVManualEditSettings.h"
 
 #include "Visualizations/PVSkeletonVisualizerComponent.h"
 
@@ -75,7 +76,6 @@ namespace PV::Tools
 	bool GetPointWorldPositionAndScale(
 		const FManualEditAttributes& Attributes,
 		const TArray<FVector3f>& Offsets,
-		const TArray<float>& RelativeScales,
 		const int32 BranchIndex,
 		const int32 BranchPointIndex,
 		FVector& OutPosition,
@@ -91,9 +91,8 @@ namespace PV::Tools
 		const int32 PointIndex = BranchPoints[BranchPointIndex];
 		const int32 BudNumber = Attributes.PointBudNumber[PointIndex];
 		const FVector3f Offset = Offsets.IsValidIndex(BudNumber) ? Offsets[BudNumber] : FVector3f::ZeroVector;
-		const float RelativeScale = RelativeScales.IsValidIndex(BudNumber) ? RelativeScales[BudNumber] : 1.0f;
 		OutPosition = FVector(Attributes.PointPosition[PointIndex] + Offset);
-		OutScale = PV::ManualEdit::ApplyRelativeScale(Attributes.PointScale[PointIndex], RelativeScale);
+		OutScale = Attributes.PointScale[PointIndex];
 		return true;
 	}
 

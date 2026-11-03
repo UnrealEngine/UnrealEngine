@@ -58,7 +58,6 @@ namespace PV::Tools
 	bool GetPointWorldPositionAndScale(
 		const FManualEditAttributes& Attributes,
 		const TArray<FVector3f>& Offsets,
-		const TArray<float>& RelativeScales,
 		const int32 BranchIndex,
 		const int32 BranchPointIndex,
 		FVector& OutPosition,

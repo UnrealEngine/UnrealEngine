@@ -8,13 +8,14 @@ public class ProceduralVegetationEditor : ModuleRules
 	public ProceduralVegetationEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		
+		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "../ProceduralVegetation/Private"));
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"AdvancedPreviewScene",
 				"AssetDefinition",
-				"AssetRegistry",
 				"AssetTools",
 				"Chaos",
 				"ContentBrowser",
@@ -23,11 +24,14 @@ public class ProceduralVegetationEditor : ModuleRules
 				"CoreUObject",
 				"CurveEditor",
 				"DataflowEditor",
+				"DynamicWind",
+				"DynamicWindEditor",
 				"EditorFramework",
 				"EditorWidgets",
 				"Engine",
 				"GeometryCore",
 				"GeometryFramework",
+				"GeometryScriptingCore",
 				"InputCore",
 				"InteractiveToolsFramework",
 				"Json",
@@ -35,11 +39,11 @@ public class ProceduralVegetationEditor : ModuleRules
 				"LevelEditor",
 				"MeshConversion",
 				"MeshConversionEngineTypes",
-				"MeshDescription",
 				"ModelingComponents",
 				"PCG",
 				"PCGEditor",
 				"PackagesDialog",
+				"PlanarCut",
 				"ProceduralVegetation",
 				"Projects",
 				"PropertyEditor",
@@ -51,14 +55,8 @@ public class ProceduralVegetationEditor : ModuleRules
 				"StaticMeshDescription",
 				"ToolMenus",
 				"ToolWidgets",
-				"UnrealEd",
-				"WorkspaceMenuStructure"
+				"UnrealEd"
 			}
 		);
-
-		if (Directory.Exists(Path.Combine(EngineDirectory, "Source", "Editor", "EditorViewport")))
-		{
-			PrivateDependencyModuleNames.Add("EditorViewport");
-		}
 	}
 }

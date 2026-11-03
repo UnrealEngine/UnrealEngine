@@ -1,9 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreMinimal.h"
-#include "IPreviewLODController.h"
 
 #include "Visualizations/PVSkeletonVisualizerComponent.h"
 
@@ -14,9 +13,6 @@
 #include "SPVEditorViewport.generated.h"
 
 class IPVRenderSettings;
-class UPCGPin;
-
-DECLARE_DELEGATE_OneParam(FOnOutputPinSelected, UPCGPin*);
 
 UENUM()
 enum class EPVVisualizationMode : uint8
@@ -33,10 +29,6 @@ enum class EPVVisualizationMode : uint8
 	FoliageAttachmentMesh			UMETA(DisplayName = "Foliage attachments + Mesh"),
 	BonesMesh						UMETA(DisplayName = "Bones + Mesh"),
 	GraftsGrid						UMETA(DisplayName = "Grafts grid"),
-	MeshImportedOnly				UMETA(DisplayName = "Mesh - Imported only"),
-	MeshGeneratedOnly				UMETA(DisplayName = "Mesh - Generated only"),
-	MeshBlendOnly					UMETA(DisplayName = "Mesh - Blend only"),
-	MeshPartsDebugColor			UMETA(DisplayName = "Mesh - Parts Debug Color"),
 	BoundingBoxOnly					UMETA(Hidden, DisplayName = "Bounding Box Only")
 };
 
@@ -73,7 +65,7 @@ public:
 	TSharedPtr<TMap<FString, bool>> FoliageVisibility = nullptr;
 };
 
-class SPVEditorViewport : public SPCGEditorViewport, public IPreviewLODController
+class SPVEditorViewport : public SPCGEditorViewport
 {
 public:
 	SLATE_BEGIN_ARGS(SPVEditorViewport)
@@ -83,46 +75,14 @@ public:
 	SLATE_END_ARGS()
 
 	SPVEditorViewport();
-
+	
 	void Construct(const FArguments& InArgs);
 	FToolMenuEntry CreateSettingsToolbarMenu();
-	FToolMenuEntry CreatePreviewLODToolbarMenu();
 	FToolMenuEntry CreateVisualizationModeToolbarMenu();
-	FToolMenuEntry CreateOutputPinToolbarMenu();
 	void CreatePointDataSettingsMenu(UToolMenu* InPointDataSubMenu);
-
-	//~ Begin IPreviewLODController interface
-	virtual int32 GetCurrentLOD() const override;
-	virtual bool IsLODSelected(int32 InLODIndex) const override;
-	virtual int32 GetLODCount() const override;
-	virtual void SetLODLevel(int32 InLODIndex) override;
-	
-	virtual int32 GetAutoLODStartingIndex() const override { return 0; }
-	//~ End IPreviewLODController interface
-
-	/**
-	 * Sets how many LODs the inspected data has, and clamps the selection into that range.
-	 * @param InLODCount Number of LODs. Zero hides the selector and leaves the selection alone.
-	 */
-	void SetAvailableLODs(int32 InLODCount);
-
-	/**
-	 * Resolves the selection against a LOD count.
-	 * @param InLODCount Number of LODs to resolve against.
-	 * @return The selection clamped into [0, InLODCount), or INDEX_NONE when InLODCount is zero or less.
-	 */
-	int32 ResolveSelectedLODIndex(int32 InLODCount) const;
-	
-	FSimpleDelegate OnRequestSceneRefresh;
 
 	void OnNodeInspectionChanged(IPVRenderSettings* InSettings);
 	void ClearNodeInspection();
-
-	/** Populates the "Output Pin" toolbar selector. InDefaultPin is preselected when no override is active. */
-	void SetSelectablePins(const TArray<TObjectPtr<UPCGPin>>& InPins, UPCGPin* InDefaultPin);
-
-	/** Broadcast when the user picks a different pin from the "Output Pin" toolbar selector. */
-	FOnOutputPinSelected OnOutputPinSelected;
 
 	void SetOverlayText(const FText& CurrentlyLockedNodeName = FText::GetEmpty());
 	void PopulateStatsOverlayText(const TArrayView<FText> TextItems);
@@ -178,14 +138,7 @@ private:
 	EPVVisualizationMode CurrentVisualizationMode = EPVVisualizationMode::Default;
 	IPVRenderSettings* InspectedNodeSettings = nullptr;
 
-	TArray<TWeakObjectPtr<UPCGPin>> SelectablePins;
-	TWeakObjectPtr<UPCGPin> CurrentOutputPin;
-	
-	int32 SelectedLODIndex = 0;
-	int32 AvailableLODCount = 0;
-
 	void OnVisualizationModeChanged(EPVVisualizationMode InMode);
-	void OnOutputPinChanged(TWeakObjectPtr<UPCGPin> InPin);
 
 	bool bFocusOnNextUpdate = true;
 	

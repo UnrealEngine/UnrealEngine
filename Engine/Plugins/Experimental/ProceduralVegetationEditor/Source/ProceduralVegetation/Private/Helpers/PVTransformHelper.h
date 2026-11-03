@@ -67,7 +67,7 @@ struct FTransformPointAttributeCollection
 	}
 };
 
-extern void TransformPoint(
+PROCEDURALVEGETATION_API extern void TransformPoint(
 	const FTransformPointAttributeCollection& Attributes,
 	int32 BranchIndex,
 	int32 PointIndex,

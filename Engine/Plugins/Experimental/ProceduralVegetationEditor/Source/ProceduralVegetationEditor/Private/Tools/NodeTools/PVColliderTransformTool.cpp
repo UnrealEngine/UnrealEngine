@@ -15,7 +15,6 @@
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/Viewport.h"
-#include "Helpers/PVMaterialHelpers.h"
 
 #include "Tools/EdModeInteractiveToolsContext.h"
 
@@ -56,7 +55,7 @@ void UPVColliderTransformTool::Shutdown(EToolShutdownType ShutdownType)
 	{
 		GEditor->EndTransaction();
 	}
-
+	
 	ClearColliderPreviews();
 
 	if (CombinedGizmo)
@@ -73,10 +72,6 @@ void UPVColliderTransformTool::Shutdown(EToolShutdownType ShutdownType)
 
 void UPVColliderTransformTool::OnNodeSettingsChanged(UPCGSettings* InNodeSettings, EPCGChangeType InChangeType)
 {
-	if (InChangeType == EPCGChangeType::Cosmetic)
-	{
-		UpdateCollidersTrimOutsideOpacity();
-	}
 	if (InChangeType == EPCGChangeType::Settings)
 	{
 		ClearColliderPreviews();
@@ -152,15 +147,6 @@ void UPVColliderTransformTool::SetupColliderPreviews()
 			PreviewMeshComponent->RegisterComponent();
 
 			MeshComponents.Add(PreviewMeshComponent);
-			
-			if (Collider.CollisionType == EPVCollisionType::TRIM_OUTSIDE && Collider.bTranslucent)
-			{
-				ApplyTrimOutsideMaterial(Index, Collider.Opacity);
-			}
-		}
-		else
-		{
-			MeshComponents.Add(nullptr);
 		}
 		++Index;
 	}
@@ -170,10 +156,9 @@ void UPVColliderTransformTool::ClearColliderPreviews()
 {
 	for (const TObjectPtr<UStaticMeshComponent>& MeshComponent : MeshComponents)
 	{
-		if (MeshComponent) MeshComponent->DestroyComponent();
+		MeshComponent->DestroyComponent();
 	}
 	MeshComponents.Empty();
-	TrimOutsideMaterialsCache.Empty();
 }
 
 void UPVColliderTransformTool::OnGizmoTransformBegin(UTransformProxy* Proxy)
@@ -187,7 +172,7 @@ void UPVColliderTransformTool::OnGizmoTransformBegin(UTransformProxy* Proxy)
 
 void UPVColliderTransformTool::OnGizmoTransformChanged(UTransformProxy* Proxy, FTransform NewTransform)
 {
-	if (SelectedComponentIndex != INDEX_NONE && MeshComponents.IsValidIndex(SelectedComponentIndex) && MeshComponents[SelectedComponentIndex])
+	if (SelectedComponentIndex != INDEX_NONE && MeshComponents.IsValidIndex(SelectedComponentIndex))
 	{
 		MeshComponents[SelectedComponentIndex]->SetWorldTransform(NewTransform);
 		GetNodeSettings<UPVObjectInteractionSettings>()->ObjectInteractionSettings.Colliders[SelectedComponentIndex].Transform = NewTransform;
@@ -200,72 +185,6 @@ void UPVColliderTransformTool::OnGizmoTransformEnd(UTransformProxy* Proxy)
 	if (NodeSettings)
 	{
 		NodeSettings->PostEditChange();
-	}
-}
-
-UMaterialInstanceDynamic* UPVColliderTransformTool::GetTrimOutsideMaterial(const int MeshIndex, const float Opacity)
-{
-	if (const TObjectPtr<UMaterialInstanceDynamic>* MaterialPtr = TrimOutsideMaterialsCache.Find(MeshIndex))
-	{
-		if (UMaterialInstanceDynamic* Material = MaterialPtr->Get(); ::IsValid(Material))
-		{
-			float PreviousOpacity;
-			if (Material->GetScalarParameterValue(TEXT("Opacity"), PreviousOpacity))
-			{
-				if (!FMath::IsNearlyEqual(Opacity,PreviousOpacity))
-				{
-					Material->SetScalarParameterValue(TEXT("Opacity"), Opacity);
-				}
-				return Material;
-			}
-		}
-	}
-
-	if (UMaterialInstanceDynamic* Material = PV::Materials::CreateDefaultTranslucentMaterial(this, Opacity))
-	{
-		TrimOutsideMaterialsCache.Add(MeshIndex, Material);
-		return Material;
-	}
-	return nullptr;
-}
-
-void UPVColliderTransformTool::UpdateCollidersTrimOutsideOpacity()
-{
-	const TArray<FPVColliderParams>& Colliders = GetNodeSettings<UPVObjectInteractionSettings>()->ObjectInteractionSettings.Colliders;
-	for (int32 Index = 0; Index < Colliders.Num(); ++Index)
-	{
-		const FPVColliderParams& Collider = Colliders[Index];
-		if (Collider.CollisionType == EPVCollisionType::TRIM_OUTSIDE &&  MeshComponents.IsValidIndex(Index) &&  MeshComponents[Index])
-		{
-			TObjectPtr<UStaticMeshComponent> PreviewMeshComponent = MeshComponents[Index];
-			if (!Collider.bTranslucent)
-			{
-				// Keep the cached MID (TrimOutsideMaterialsCache) so toggling translucency back on reuses it
-				PreviewMeshComponent->EmptyOverrideMaterials();
-			}
-			else
-			{
-				ApplyTrimOutsideMaterial(Index, Collider.Opacity);
-			}
-		}
-	}
-}
-
-void UPVColliderTransformTool::ApplyTrimOutsideMaterial(const int MeshIndex, const float Opacity)
-{
-	UStaticMeshComponent* MeshComponent = MeshComponents[MeshIndex];
-	check(MeshComponent);
-	if (UMaterialInstanceDynamic* Material = GetTrimOutsideMaterial(MeshIndex, Opacity))
-	{
-		if (MeshComponent->GetMaterial(0) == Material)
-		{
-			return;
-		}
-		const int32 NumMaterials = MeshComponent->GetNumMaterials();
-		for (int32 SlotIndex = 0; SlotIndex < NumMaterials; ++SlotIndex)
-	    {
-	        MeshComponent->SetMaterial(SlotIndex, Material);
-	    }
 	}
 }
 

@@ -7,25 +7,8 @@
 
 #include "GeometryCollection/ManagedArrayCollection.h"
 
-namespace PV::Tools::Internal
+namespace
 {
-	float GetExtensionLimit(const FPVSkeletonSelectionParams& SelectionParams)
-	{
-		return SelectionParams.SkeletonSelectionMode == ESkeletonSelectionMode::SelectByNeighbours
-			? static_cast<float>(SelectionParams.NumPointsSelection)
-			: SelectionParams.SelectionDistance;
-	}
-
-	bool ShouldGrowAscendants(const ESkeletonSelectionGrowMode GrowMode)
-	{
-		return GrowMode == ESkeletonSelectionGrowMode::Ascendants || GrowMode == ESkeletonSelectionGrowMode::Both;
-	}
-
-	bool ShouldGrowDescendants(const ESkeletonSelectionGrowMode GrowMode)
-	{
-		return GrowMode == ESkeletonSelectionGrowMode::Descendants || GrowMode == ESkeletonSelectionGrowMode::Both;
-	}
-
 	// Walk one step toward the root: given a branch, find the (BranchIndex, BranchPointIndex) of the
 	// parent-branch point whose length-from-root is just past this branch's root point.
 	TPair<int32, int32> GetParentPointOnParentBranch(
@@ -91,10 +74,10 @@ namespace PV::Tools::Internal
 	}
 }
 
-FSkeletonPointsSelection::FSkeletonPointsSelection(const TSharedPtr<const FManagedArrayCollection>& InCollection)
+FSkeletonPointsSelection::FSkeletonPointsSelection(const FManagedArrayCollection* const InCollection)
 	: Collection(InCollection)
 {
-	check(Collection.IsValid());
+	check(Collection);
 }
 
 void FSkeletonPointsSelection::SelectPoint(const int32 InBranchIndex, const int32 InBranchPointIndex)
@@ -107,9 +90,14 @@ void FSkeletonPointsSelection::SelectPoint(const int32 InBranchIndex, const int3
 	SelectedPoints.Empty();
 }
 
-void FSkeletonPointsSelection::ExtendSelection(const FPVSkeletonSelectionParams& SelectionParams, const TArray<FVector3f>& Offsets)
+void FSkeletonPointsSelection::ExtendSelection(
+	const ESkeletonSelectionMode SelectionMode,
+	const float ExtensionLimit,
+	const TArray<FVector3f>& Offsets,
+	const EPointSelectionSmoothnessMethod SmoothnessMethod
+)
 {
-	check(Collection.IsValid());
+	check(Collection);
 
 	const PV::Facades::FPointFacade PointFacade(*Collection);
 	const PV::Facades::FBranchFacade BranchFacade(*Collection);
@@ -122,94 +110,71 @@ void FSkeletonPointsSelection::ExtendSelection(const FPVSkeletonSelectionParams&
 	PrimarySelectedPoint.Weight = 0.0f;
 	SelectedPoints.Add(PrimarySelectedPoint);
 
-	const ESkeletonSelectionMode SelectionMode = SelectionParams.SkeletonSelectionMode;
-	const ESkeletonSelectionGrowMode GrowMode = SelectionParams.SkeletonSelectionGrowMode;
-	const bool bRestrictToPrimaryBranch = SelectionParams.bRestrictToPrimaryBranch;
-	const float ExtensionLimit = PV::Tools::Internal::GetExtensionLimit(SelectionParams);
-
 	switch (SelectionMode)
 	{
 	case ESkeletonSelectionMode::SelectByNeighbours:
-		ExtendSelectionByNeighbours(PointFacade, BranchFacade, GrowMode, bRestrictToPrimaryBranch, ExtensionLimit);
+		ExtendSelectionByNeighbours(PointFacade, BranchFacade, ExtensionLimit);
 		break;
 
 	case ESkeletonSelectionMode::SelectByTreeDistance:
-		ExtendSelectionByTreeDistance(PointFacade, BranchFacade, GrowMode, bRestrictToPrimaryBranch, Offsets, ExtensionLimit);
+		ExtendSelectionByTreeDistance(PointFacade, BranchFacade, Offsets, ExtensionLimit);
 		break;
 
 	case ESkeletonSelectionMode::SelectByEuclideanDistance:
-		ExtendSelectionByEuclideanDistance(PointFacade, BranchFacade, bRestrictToPrimaryBranch, Offsets, ExtensionLimit);
+		ExtendSelectionByEuclideanDistance(PointFacade, BranchFacade, Offsets, ExtensionLimit);
 		break;
 
 	default:
 		break;
 	}
 
-	ApplySelectionWeights(SelectionMode, SelectionParams.SelectionFalloff);
+	ApplySelectionWeights(SelectionMode, ExtensionLimit, SmoothnessMethod);
 }
 
 void FSkeletonPointsSelection::ExtendSelectionByNeighbours(
 	const PV::Facades::FPointFacade& PointFacade,
 	const PV::Facades::FBranchFacade& BranchFacade,
-	const ESkeletonSelectionGrowMode GrowMode,
-	const bool bRestrictToPrimaryBranch,
 	const float ExtensionLimit)
 {
-	using namespace PV::Tools::Internal;
-
-	const bool bGrowAscendants = ShouldGrowAscendants(GrowMode);
-	const bool bGrowDescendants = ShouldGrowDescendants(GrowMode);
-
 	int32 CurrentNeighbour = 0;
 	const int32 MaxNeighbours = static_cast<int32>(ExtensionLimit);
 	while (CurrentNeighbour <= MaxNeighbours)
 	{
 		for (int32 SelectedPointIndex = 0; SelectedPointIndex < SelectedPoints.Num(); SelectedPointIndex++)
 		{
-			// AddUnique below can reallocate SelectedPoints.
-			const FSelectedPoint SelectedPoint = SelectedPoints[SelectedPointIndex];
+			const FSelectedPoint& SelectedPoint = SelectedPoints[SelectedPointIndex];
 			if (SelectedPoint.NeighbourIndex != CurrentNeighbour)
 			{
 				continue;
 			}
 
-			// The two hops that leave the branch. Skipping both is what confines the selection: every step below
-			// keeps BranchIndex, so once these are off the walk can only ever run along the primary branch.
-			if (!bRestrictToPrimaryBranch)
+			if (SelectedPoint.BranchPointIndex == 0)
 			{
-				if (bGrowAscendants && SelectedPoint.BranchPointIndex == 0)
+				const auto [ParentBranchIndex, ParentBranchPointIndex] = GetParentPointOnParentBranch(PointFacade, BranchFacade, SelectedPoint.BranchIndex);
+				if (ParentBranchIndex != INDEX_NONE && ParentBranchPointIndex != INDEX_NONE)
 				{
-					const auto [ParentBranchIndex, ParentBranchPointIndex] = GetParentPointOnParentBranch(
-						PointFacade, BranchFacade, SelectedPoint.BranchIndex
-					);
-					if (ParentBranchIndex != INDEX_NONE && ParentBranchPointIndex != INDEX_NONE)
-					{
-						SelectedPoints.AddUnique({ParentBranchIndex, ParentBranchPointIndex, 0.0f, CurrentNeighbour});
-					}
+					SelectedPoints.AddUnique({ParentBranchIndex, ParentBranchPointIndex, 0.0f, CurrentNeighbour});
 				}
-				if (bGrowDescendants)
-				{
-					const TArray<TPair<int32, int32>> ChildPoints = GetChildPointsAtSegment(
-						PointFacade, BranchFacade,
-						SelectedPoint.BranchIndex,
-						SelectedPoint.BranchPointIndex,
-						BranchFacade.GetImmediateChildren(SelectedPoint.BranchIndex)
-					);
-					for (const auto [ChildBranchIndex, ChildBranchPointIndex] : ChildPoints)
-					{
-						SelectedPoints.AddUnique({ChildBranchIndex, ChildBranchPointIndex, 0.0f, CurrentNeighbour});
-					}
-				}
+			}
+			const TArray<TPair<int32, int32>> ChildPoints = GetChildPointsAtSegment(
+				PointFacade, BranchFacade,
+				SelectedPoint.BranchIndex,
+				SelectedPoint.BranchPointIndex,
+				BranchFacade.GetImmediateChildren(SelectedPoint.BranchIndex)
+			);
+			for (const auto [ChildBranchIndex, ChildBranchPointIndex] : ChildPoints)
+			{
+				SelectedPoints.AddUnique({ChildBranchIndex, ChildBranchPointIndex, 0.0f, CurrentNeighbour});
 			}
 
 			if (CurrentNeighbour < static_cast<int32>(ExtensionLimit))
 			{
 				const TArray<int32>& BranchPoints = BranchFacade.GetPoints(SelectedPoint.BranchIndex);
-				if (bGrowAscendants && BranchPoints.IsValidIndex(SelectedPoint.BranchPointIndex - 1))
+				if (BranchPoints.IsValidIndex(SelectedPoint.BranchPointIndex - 1))
 				{
 					SelectedPoints.AddUnique({SelectedPoint.BranchIndex, SelectedPoint.BranchPointIndex - 1, 0.0f, CurrentNeighbour + 1});
 				}
-				if (bGrowDescendants && BranchPoints.IsValidIndex(SelectedPoint.BranchPointIndex + 1))
+				if (BranchPoints.IsValidIndex(SelectedPoint.BranchPointIndex + 1))
 				{
 					SelectedPoints.AddUnique({SelectedPoint.BranchIndex, SelectedPoint.BranchPointIndex + 1, 0.0f, CurrentNeighbour + 1});
 				}
@@ -223,16 +188,9 @@ void FSkeletonPointsSelection::ExtendSelectionByNeighbours(
 void FSkeletonPointsSelection::ExtendSelectionByTreeDistance(
 	const PV::Facades::FPointFacade& PointFacade,
 	const PV::Facades::FBranchFacade& BranchFacade,
-	const ESkeletonSelectionGrowMode GrowMode,
-	const bool bRestrictToPrimaryBranch,
 	const TArray<FVector3f>& Offsets,
 	const float ExtensionLimit)
 {
-	using namespace PV::Tools::Internal;
-
-	const bool bGrowAscendants = ShouldGrowAscendants(GrowMode);
-	const bool bGrowDescendants = ShouldGrowDescendants(GrowMode);
-
 	int32 CurrentNeighbour = 0;
 	bool bPointAdded = true;
 	while (bPointAdded)
@@ -240,39 +198,29 @@ void FSkeletonPointsSelection::ExtendSelectionByTreeDistance(
 		bPointAdded = false;
 		for (int32 SelectedPointIndex = 0; SelectedPointIndex < SelectedPoints.Num(); SelectedPointIndex++)
 		{
-			// AddUnique below can reallocate SelectedPoints.
-			const FSelectedPoint SelectedPoint = SelectedPoints[SelectedPointIndex];
+			const FSelectedPoint& SelectedPoint = SelectedPoints[SelectedPointIndex];
 			if (SelectedPoint.NeighbourIndex != CurrentNeighbour)
 			{
 				continue;
 			}
 
-			// See ExtendSelectionByNeighbours: these are the only two steps that change BranchIndex.
-			if (!bRestrictToPrimaryBranch)
+			if (SelectedPoint.BranchPointIndex == 0)
 			{
-				if (bGrowAscendants && SelectedPoint.BranchPointIndex == 0)
+				const auto [ParentBranchIndex, ParentBranchPointIndex] = GetParentPointOnParentBranch(PointFacade, BranchFacade, SelectedPoint.BranchIndex);
+				if (ParentBranchIndex != INDEX_NONE && ParentBranchPointIndex != INDEX_NONE)
 				{
-					const auto [ParentBranchIndex, ParentBranchPointIndex] = GetParentPointOnParentBranch(
-						PointFacade, BranchFacade, SelectedPoint.BranchIndex
-					);
-					if (ParentBranchIndex != INDEX_NONE && ParentBranchPointIndex != INDEX_NONE)
-					{
-						SelectedPoints.AddUnique({ParentBranchIndex, ParentBranchPointIndex, SelectedPoint.Weight, CurrentNeighbour});
-					}
+					SelectedPoints.AddUnique({ParentBranchIndex, ParentBranchPointIndex, SelectedPoint.Weight, CurrentNeighbour});
 				}
-				if (bGrowDescendants)
-				{
-					const TArray<TPair<int32, int32>> ChildPoints = GetChildPointsAtSegment(
-						PointFacade, BranchFacade,
-						SelectedPoint.BranchIndex,
-						SelectedPoint.BranchPointIndex,
-						BranchFacade.GetImmediateChildren(SelectedPoint.BranchIndex)
-					);
-					for (const auto [ChildBranchIndex, ChildBranchPointIndex] : ChildPoints)
-					{
-						SelectedPoints.AddUnique({ChildBranchIndex, ChildBranchPointIndex, SelectedPoint.Weight, CurrentNeighbour});
-					}
-				}
+			}
+			const TArray<TPair<int32, int32>> ChildPoints = GetChildPointsAtSegment(
+				PointFacade, BranchFacade,
+				SelectedPoint.BranchIndex,
+				SelectedPoint.BranchPointIndex,
+				BranchFacade.GetImmediateChildren(SelectedPoint.BranchIndex)
+			);
+			for (const auto [ChildBranchIndex, ChildBranchPointIndex] : ChildPoints)
+			{
+				SelectedPoints.AddUnique({ChildBranchIndex, ChildBranchPointIndex, SelectedPoint.Weight, CurrentNeighbour});
 			}
 
 			const TArray<int32>& BranchPoints = BranchFacade.GetPoints(SelectedPoint.BranchIndex);
@@ -280,7 +228,7 @@ void FSkeletonPointsSelection::ExtendSelectionByTreeDistance(
 			const int32 SelectedBudNumber = PointFacade.GetBudNumber(SelectedIndex);
 			const FVector3f SelectedPointPosition = PointFacade.GetPosition(SelectedIndex) + Offsets[SelectedBudNumber];
 
-			if (bGrowAscendants && BranchPoints.IsValidIndex(SelectedPoint.BranchPointIndex - 1))
+			if (BranchPoints.IsValidIndex(SelectedPoint.BranchPointIndex - 1))
 			{
 				const int32 PointIndex = BranchPoints[SelectedPoint.BranchPointIndex - 1];
 				const int32 PointBudNumber = PointFacade.GetBudNumber(PointIndex);
@@ -294,7 +242,7 @@ void FSkeletonPointsSelection::ExtendSelectionByTreeDistance(
 					bPointAdded = true;
 				}
 			}
-			if (bGrowDescendants && BranchPoints.IsValidIndex(SelectedPoint.BranchPointIndex + 1))
+			if (BranchPoints.IsValidIndex(SelectedPoint.BranchPointIndex + 1))
 			{
 				const int32 PointIndex = BranchPoints[SelectedPoint.BranchPointIndex + 1];
 				const int32 PointBudNumber = PointFacade.GetBudNumber(PointIndex);
@@ -317,7 +265,6 @@ void FSkeletonPointsSelection::ExtendSelectionByTreeDistance(
 void FSkeletonPointsSelection::ExtendSelectionByEuclideanDistance(
 	const PV::Facades::FPointFacade& PointFacade,
 	const PV::Facades::FBranchFacade& BranchFacade,
-	const bool bRestrictToPrimaryBranch,
 	const TArray<FVector3f>& Offsets,
 	const float ExtensionLimit)
 {
@@ -330,12 +277,6 @@ void FSkeletonPointsSelection::ExtendSelectionByEuclideanDistance(
 	// Loop through all branches and their points
 	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); BranchIndex++)
 	{
-		// Radial selection reaches branches it never walked to, so the restriction has to be a filter here.
-		if (bRestrictToPrimaryBranch && BranchIndex != PrimarySelectedPoint.BranchIndex)
-		{
-			continue;
-		}
-
 		const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
 		for (int32 BranchPointIndex = 0; BranchPointIndex < BranchPoints.Num(); BranchPointIndex++)
 		{
@@ -362,30 +303,17 @@ void FSkeletonPointsSelection::ExtendSelectionByEuclideanDistance(
 
 void FSkeletonPointsSelection::ApplySelectionWeights(
 	const ESkeletonSelectionMode SelectionMode,
+	const float ExtensionLimit,
 	const EPointSelectionSmoothnessMethod SmoothnessMethod
 )
 {
-	// Normalized against what the skeleton actually yielded, not the requested limit: the walk
-	// usually runs out of points first, and normalizing against the limit then flattens the falloff.
 	switch (SelectionMode)
 	{
 	case ESkeletonSelectionMode::SelectByNeighbours:
 		{
-			int32 FurthestNeighbourIndex = 0;
-			for (const FSelectedPoint& SelectedPoint : SelectedPoints)
-			{
-				FurthestNeighbourIndex = FMath::Max(FurthestNeighbourIndex, SelectedPoint.NeighbourIndex);
-			}
-
-			const float MaxNeighbours = FurthestNeighbourIndex + 1;
+			const float MaxNeighbours = static_cast<int32>(ExtensionLimit) + 1;
 			for (FSelectedPoint& SelectedPoint : SelectedPoints)
 			{
-				// Rotation needs full strength at the band edge, so it cannot share Weight's floor
-				const float NormalizedDistance = FurthestNeighbourIndex > 0
-					? SelectedPoint.NeighbourIndex / static_cast<float>(FurthestNeighbourIndex)
-					: 0.0f;
-
-				SelectedPoint.RotationStrength = GetWeightBySelectedSmoothness(NormalizedDistance, SmoothnessMethod);
 				SelectedPoint.Weight = GetWeightBySelectedSmoothness(
 					(MaxNeighbours - SelectedPoint.NeighbourIndex) / MaxNeighbours,
 					SmoothnessMethod
@@ -397,19 +325,12 @@ void FSkeletonPointsSelection::ApplySelectionWeights(
 	case ESkeletonSelectionMode::SelectByTreeDistance:
 	case ESkeletonSelectionMode::SelectByEuclideanDistance:
 		{
-			float FurthestDistance = 0.0f;
-			for (const FSelectedPoint& SelectedPoint : SelectedPoints)
-			{
-				FurthestDistance = FMath::Max(FurthestDistance, SelectedPoint.Weight);
-			}
-
 			for (FSelectedPoint& SelectedPoint : SelectedPoints)
 			{
-				// Weight still holds the accumulated distance here
-				const float NormalizedDistance = FurthestDistance != 0.0f ? SelectedPoint.Weight / FurthestDistance : 0.0f;
-
-				SelectedPoint.RotationStrength = GetWeightBySelectedSmoothness(NormalizedDistance, SmoothnessMethod);
-				SelectedPoint.Weight = GetWeightBySelectedSmoothness(1.0f - NormalizedDistance, SmoothnessMethod);
+				SelectedPoint.Weight = GetWeightBySelectedSmoothness(
+					1.0f - (ExtensionLimit != 0.0f ? SelectedPoint.Weight / ExtensionLimit : 0.0f),
+					SmoothnessMethod
+				);
 			}
 		}
 		break;

@@ -4,8 +4,6 @@
 #include "PCGContext.h"
 #include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrowthData.h"
-#include "DataTypes/PVImportedMeshData.h"
-#include "DataTypes/PVImportedMeshLODData.h"
 #include "DataTypes/PVDistributionSettingsData.h"
 #include "ProceduralVegetationPreset.h"
 #include "DataTypes/PVGrafterPaletteData.h"
@@ -132,16 +130,12 @@ TArray<FPCGPinProperties> UPVGraftDistributorSettings::InputPinProperties() cons
 
 FPCGDataTypeIdentifier UPVGraftDistributorSettings::GetOutputPinTypeIdentifier() const
 {
-	// Emits ImportedMesh when the host or any palette entry carried geometry, bare Growth otherwise - the palette's
-	// contents aren't knowable at edit time, so declare both. Never ImportedMeshLOD: a LOD host is flattened to LOD 0.
-	return FPCGDataTypeIdentifier::Construct(
-		FPVDataTypeInfoGrowth::AsId(),
-		FPVDataTypeInfoImportedMesh::AsId());
+	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};
 }
 
 FPCGDataTypeIdentifier UPVGraftDistributorSettings::GetSkeletonPinTypeIdentifier() const
 {
-	return PV::Types::SkeletonFamilyInput();
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowth::AsId() };
 }
 
 FPCGDataTypeIdentifier UPVGraftDistributorSettings::GetGraftPinTypeIdentifier() const
@@ -208,7 +202,7 @@ bool FPVGraftDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
-	const UPVData* SkeletonInputData = Cast<UPVData>(SkeletonPinInputs[0].Data);
+	const UPVGrowthData* SkeletonInputData = Cast<UPVGrowthData>(SkeletonPinInputs[0].Data);
 	const UPVGrafterPaletteData* GraftPaletteInputData = Cast<UPVGrafterPaletteData>(GraftPinInputs[0].Data);
 	if (!SkeletonInputData || !GraftPaletteInputData)
 	{
@@ -223,43 +217,16 @@ bool FPVGraftDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
-	// Resolve any retained imported geometry (a separate immutable mesh entry) off the concrete skeleton-family type.
-	// A bare skeleton (UPVGrowthData) has none; a LOD bundle deforms its highest-detail (LOD 0) entry.
-	auto GetImportedMeshShared = [](const UPVData* InData, uint32& OutCrc) -> TSharedPtr<const FManagedArrayCollection>
-	{
-		if (const UPVImportedMeshData* Imported = Cast<UPVImportedMeshData>(InData))
-		{
-			if (Imported->HasMesh())
-			{
-				OutCrc = Imported->GetMeshCrc();
-				return Imported->GetMesh();
-			}
-		}
-		else if (const UPVImportedMeshLODData* ImportedLOD = Cast<UPVImportedMeshLODData>(InData))
-		{
-			if (const FPVLODMeshEntry* Entry = ImportedLOD->FindLODEntry(0))
-			{
-				OutCrc = Entry->MeshCrc;
-				return Entry->Mesh;
-			}
-		}
-		return nullptr;
-	};
-
-	const TArray<TObjectPtr<UPVData>>& GraftPaletteElements = GraftPaletteInputData->GetGrowthDataElements();
+	const TArray<TObjectPtr<UPVGrowthData>>& GraftPaletteElements = GraftPaletteInputData->GetGrowthDataElements();
 	if (GraftPaletteElements.IsEmpty())
 	{
 		return true;
 	}
-
+	
 	TArray<FManagedArrayCollection> SourceGraftCollections;
-	// Both index-aligned with SourceGraftCollections (null = skeleton-only graft). The shared array keeps each palette
-	// entry's imported mesh alive for as long as the grafter holds the raw pointers.
-	TArray<TSharedPtr<const FManagedArrayCollection>> SourceGraftGeometryShared;
-	TArray<const FManagedArrayCollection*> SourceGraftGeometryPtrs;
 	for (int32 i = 0; i < GraftPaletteElements.Num(); ++i)
 	{
-		const UPVData* GraftElement = GraftPaletteElements[i];
+		const UPVGrowthData* GraftElement = GraftPaletteElements[i];
 		if (!GraftElement)
 		{
 			continue;
@@ -267,13 +234,8 @@ bool FPVGraftDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 
 		FManagedArrayCollection SourceGraft = GraftElement->GetCollection();
 		SourceGraftCollections.Add(SourceGraft);
-
-		uint32 GraftMeshCrc = 0;
-		TSharedPtr<const FManagedArrayCollection> GraftGeometry = GetImportedMeshShared(GraftElement, GraftMeshCrc);
-		SourceGraftGeometryShared.Add(GraftGeometry);
-		SourceGraftGeometryPtrs.Add(GraftGeometry.Get());
 	}
-
+	
 	if (SourceGraftCollections.Num() == 0)
 	{
 		return true;
@@ -282,20 +244,12 @@ bool FPVGraftDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 	FManagedArrayCollection OutCollection;
 	SourceSkeletonCollection.CopyTo(&OutCollection);
 
+	UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+
 	if (FPVGrafter::RemoveFoliageDataIfPresent(OutCollection))
 	{
 		PCGLog::LogWarningOnGraph(LOCTEXT("FoliageDataRemovedFromSourceSkeleton", "Foliage data removed from source skeleton"), InContext);
 	}
-
-	// Fold the host skeleton's imported mesh plus every grafted instance that carries geometry into the single mesh the
-	// Mesh Builder deforms. bMerged stays false and MergedGeometry untouched unless something contributed geometry.
-	uint32 HostMeshCrc = 0;
-	const TSharedPtr<const FManagedArrayCollection> HostGeometryShared = GetImportedMeshShared(SkeletonInputData, HostMeshCrc);
-	FManagedArrayCollection MergedGeometry;
-	FPVGraftGeometryMergeContext GeometryContext;
-	GeometryContext.SourceGeometries = &SourceGraftGeometryPtrs;
-	GeometryContext.HostGeometry = HostGeometryShared.Get();
-	GeometryContext.OutMergedGeometry = &MergedGeometry;
 
 	if (Settings->Mode == EPVDistributionSettingsMode::HormoneBasedSettings)
 	{
@@ -345,8 +299,7 @@ bool FPVGraftDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 			VectorSettings,
 			ConditionSettings,
 			Settings->RandomSeed,
-			Settings->bRecomputeLight,
-			&GeometryContext);
+			Settings->bRecomputeLight);
 	}
 	else
 	{
@@ -406,34 +359,10 @@ bool FPVGraftDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 			VectorSettings,
 			ConditionSettings,
 			Settings->RandomSeed,
-			Settings->bRecomputeLight,
-			&GeometryContext);
+			Settings->bRecomputeLight);
 	}
 
-	// Choose the concrete output type from whatever geometry survives. Reusing the host mesh unchanged (ref-count bump)
-	// is safe because grafting only appends points with fresh BudNumbers, so the host's own binding stays valid.
-	UPVData* OutManagedArrayCollectionData = nullptr;
-	if (GeometryContext.bMerged)
-	{
-		UPVImportedMeshData* OutImportedMesh = FPCGContext::NewObject_AnyThread<UPVImportedMeshData>(InContext);
-		OutImportedMesh->Initialize(MoveTemp(OutCollection));
-		OutImportedMesh->SetMesh(MoveTemp(MergedGeometry));
-		OutManagedArrayCollectionData = OutImportedMesh;
-	}
-	else if (HostGeometryShared.IsValid())
-	{
-		UPVImportedMeshData* OutImportedMesh = FPCGContext::NewObject_AnyThread<UPVImportedMeshData>(InContext);
-		OutImportedMesh->Initialize(MoveTemp(OutCollection));
-		OutImportedMesh->SetSharedMesh(HostGeometryShared, HostMeshCrc);
-		OutManagedArrayCollectionData = OutImportedMesh;
-	}
-	else
-	{
-		UPVGrowthData* OutGrowthData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
-		OutGrowthData->Initialize(MoveTemp(OutCollection));
-		OutManagedArrayCollectionData = OutGrowthData;
-	}
-
+	OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
 	InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
 
 	return true;
