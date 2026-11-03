@@ -118,7 +118,7 @@ assert_semantic_error(3593):
 # E: <internal> is scoped to the enclosing MODULE, not the package, so a member the gated leaves
 #    override has to be at least <protected> once it lives in UICore. This is the 45-error wall the
 #    first build of this change hit.
-assert_semantic_error(3593, 3593):
+assert_semantic_error(3593):
     vpackage(P_LIVE, /Verse.org/SceneGraph, ?Scope:=PublicAPI):
         snippet:
             using { /Verse.org/Native }
