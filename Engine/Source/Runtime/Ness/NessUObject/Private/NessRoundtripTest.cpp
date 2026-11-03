@@ -76,49 +76,62 @@ bool IsRunningResaveCommandlet()
 }
 
 // -ness       : type, load and save hooks
+// -ness=none  : no hooks, Ness disabled unless -bind= says otherwise
 // -ness=bind  : type hook only
 // -ness=load  : type and load hooks
 // -ness=save  : type and save hooks
-// Ness commandlets ignore -ness and pick the hooks they rely on.
+// The ness roundtrip commandlets ignore -ness and pick the hooks they rely on.
+// The NessResave commandlet defaults to the save hook, -ness=bind resaves without the Ness payload, e.g. as a size baseline.
 EHookMode GetNessHookModeFromCommandLine()
 {
 	static EHookMode Mode = []()
 	{
+		TOptional<EHookMode> Hook;
 	#if WITH_EDITOR
-		if (IsRunningNessCommandlet())
+		if (IsRunningNessCommandlet() && !IsRunningResaveCommandlet())
 		{
-			// The roundtrip commandlets install their own scoped hooks; resave chains onto the global save hook
-			return IsRunningResaveCommandlet() ? EHookMode::Save : EHookMode::Bind;
+			return EHookMode::Bind;
 		}
 
 		const TCHAR* Params = FCommandLine::Get();
 		if (FString Value; FParse::Value(Params, TEXT("-ness="), Value))
 		{
-			if (Value.Equals(TEXT("bind"), ESearchCase::IgnoreCase))
+			if (Value.Equals(TEXT("none"), ESearchCase::IgnoreCase))
 			{
-				return EHookMode::Bind;
+				Hook = EHookMode::None;
 			}
-			if (Value.Equals(TEXT("load"), ESearchCase::IgnoreCase))
+			else if (Value.Equals(TEXT("bind"), ESearchCase::IgnoreCase))
 			{
-				return EHookMode::Load;
+				Hook = EHookMode::Bind;
 			}
-			if (Value.Equals(TEXT("save"), ESearchCase::IgnoreCase))
+			else if (Value.Equals(TEXT("load"), ESearchCase::IgnoreCase))
 			{
-				return EHookMode::Save;
+				Hook = EHookMode::Load;
 			}
-			if (!Value.Equals(TEXT("all"), ESearchCase::IgnoreCase))
+			else if (Value.Equals(TEXT("save"), ESearchCase::IgnoreCase))
 			{
-				UE_LOGFMT(LogNessUObject, Warning, "Unknown '-ness={Value}', expected bind, load, save or all; using all.", Value);
+				Hook = EHookMode::Save;
 			}
-			return EHookMode::All;
+			else
+			{
+				if (!Value.Equals(TEXT("all"), ESearchCase::IgnoreCase))
+				{
+					UE_LOGFMT(LogNessUObject, Warning, "Unknown '-ness={Value}', expected none, bind, load, save or all; using all.", Value);
+				}
+				Hook = EHookMode::All;
+			}
+		}
+		else if (FParse::Param(Params, TEXT("ness")))
+		{
+			Hook = EHookMode::All;
 		}
 
-		if (FParse::Param(Params, TEXT("ness")))
+		if (!Hook && IsRunningResaveCommandlet())
 		{
-			return EHookMode::All;
+			Hook = EHookMode::Save;
 		}
 	#endif // WITH_EDITOR
-		return EHookMode::None;
+		return Hook.Get(EHookMode::None);
 	}();
 	return Mode;
 }
@@ -146,7 +159,11 @@ NESSUOBJECT_API EBindMode GetBindModeFromCommandLine()
 			{
 				return EBindMode::All;
 			}
-			UE_LOGFMT(LogNessUObject, Warning, "Unknown '-bind={Value}', expected runtime, source or all; using the default.", Value);
+			if (Value.Equals(TEXT("none"), ESearchCase::IgnoreCase))
+			{
+				return EBindMode::None;
+			}
+			UE_LOGFMT(LogNessUObject, Warning, "Unknown '-bind={Value}', expected none, runtime, source or all; using the default.", Value);
 		}
 
 		if (IsRunningMemoryRoundtripCommandlet())
@@ -2272,6 +2289,7 @@ int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> S
 
 #if UE_WITH_NESS
 	static decltype(GSerializeOverride) PrevOverride = GSerializeOverride;
+	if (PrevOverride != nullptr) // null when resaving without the Ness payload (-ness=bind)
 	{
 		static EPrint SavePrintFlags;
 		SavePrintFlags = PrintFlags;
