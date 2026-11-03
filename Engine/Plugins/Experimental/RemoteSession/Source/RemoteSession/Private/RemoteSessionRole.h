@@ -114,6 +114,9 @@ protected:
 
 	virtual void 	BindEndpoints(TBackChannelSharedPtr<IBackChannelConnection> InConnection);
 
+	/* Register subclass routes after BindEndpoints so rejection and rebinding can remove them too. */
+	void			RegisterAdditionalRouteDelegate(const TCHAR* Path, FBackChannelRouteDelegate::FDelegate InDelegate);
+
 	void 			OnReceiveLegacyVersion(IBackChannelPacket& Message);
 
 	void			SendHello();
@@ -219,6 +222,7 @@ private:
 
 	TArray<FBackChannelRouteDelegate::FDelegate> ExternalHelloRouteDelegates;
 	TArray<FDelegateHandle> ExternalHelloRouteDelegateHandles;
+	TArray<TPair<FString, FDelegateHandle>> AdditionalRouteDelegateHandles;
 
 	ConnectionState			CurrentState = ConnectionState::Disconnected;
 
