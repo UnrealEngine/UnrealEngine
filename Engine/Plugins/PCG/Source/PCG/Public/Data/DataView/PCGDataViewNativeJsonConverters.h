@@ -19,6 +19,18 @@ struct FPCGDataViewJsonParameters
 
 	UPROPERTY(EditAnywhere, Category = "Json")
 	bool bPrettyJson = false;
+
+	/** Serialize only the elements in [StartIndex, EndIndex). When disabled, all elements are serialized. */
+	UPROPERTY(EditAnywhere, Category = "Json")
+	bool bUseElementRange = false;
+
+	/** First element to serialize, inclusive. */
+	UPROPERTY(EditAnywhere, Category = "Json", meta = (EditCondition = "bUseElementRange", EditConditionHides))
+	int32 StartIndex = 0;
+
+	/** Last element to serialize, exclusive. */
+	UPROPERTY(EditAnywhere, Category = "Json", meta = (EditCondition = "bUseElementRange", EditConditionHides))
+	int32 EndIndex = 0;
 };
 
 /** Holds the root Json object for a PCG Data <-> Json conversion. @todo_pcg: consider a serializable option. */
