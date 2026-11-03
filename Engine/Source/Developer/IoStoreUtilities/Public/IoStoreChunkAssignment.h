@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/StringFwd.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
 #include "IO/IoChunkId.h"
@@ -17,6 +18,13 @@ namespace UE { class FZenStoreHttpClient; }
 
 namespace UE::IoStore::Private
 {
+
+/**
+ * Oplog key of the op the post-cook chunk assigner appends. An op under this key whose value is not an attachment means
+ * "no assignment"; the cook appends one at the start of an incremental session so that an assignment inherited from a
+ * previous cook is never honoured by staging and IoStore.
+ */
+inline constexpr FUtf8StringView ChunkAssignmentOplogKey = UTF8TEXTVIEW("ChunkAssignment");
 
 struct FBulkDataSegment
 {

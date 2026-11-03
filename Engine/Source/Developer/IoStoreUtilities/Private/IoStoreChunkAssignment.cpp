@@ -24,7 +24,7 @@ static bool TryFindChunkAssignmentAttachmentHash(const FCbObject& OplogObject, F
 	for (FCbFieldView EntryField : OplogObject["entries"].AsArrayView())
 	{
 		FCbObjectView EntryObj = EntryField.AsObjectView();
-		if (EntryObj["key"].AsString() != UTF8TEXTVIEW("ChunkAssignment"))
+		if (EntryObj["key"].AsString() != UE::IoStore::Private::ChunkAssignmentOplogKey)
 		{
 			continue;
 		}

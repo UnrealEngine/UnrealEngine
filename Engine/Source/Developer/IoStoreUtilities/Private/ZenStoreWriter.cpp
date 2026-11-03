@@ -17,6 +17,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "IO/IoDispatcher.h"
+#include "IoStoreChunkAssignment.h"
 #include "IPAddress.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/App.h"
@@ -832,6 +833,12 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 		{
 			RemoveCookedPackages();
 		}
+	}
+
+	// Every incremental session, not only the first: a post-cook step may have run between two sessions of one writer.
+	if (!Info.bFullBuild && !Info.bWorkerOnSharedSandbox && CookMode == ICookedPackageWriter::FCookInfo::CookByTheBookMode)
+	{
+		DropInheritedPostCookOps();
 	}
 
 	// A parent (base game) cooked with sharding keeps its data in the selected base of its platform group, not in the
@@ -2129,6 +2136,24 @@ FCbPackage FZenStoreWriter::CreateReferencedSetOpPackage()
 #else // else !WITH_EDITOR
 	return FCbPackage();
 #endif
+}
+
+void FZenStoreWriter::DropInheritedPostCookOps()
+{
+	// The post-cook chunk assigner appends its op after the cook, so an incremental cook inherits the previous job's
+	// assignment with the oplog, and staging and IoStore honour whatever op they find. An op under the same key with no
+	// attachment is what both readers treat as "no assignment"; a job that runs the assigner appends a real one later.
+	FCbWriter Writer;
+	Writer.BeginObject();
+	Writer.AddString("key", UE::IoStore::Private::ChunkAssignmentOplogKey);
+	Writer.EndObject();
+	FCbPackage Pkg;
+	Pkg.SetObject(Writer.Save().AsObject());
+	TIoStatusOr<uint64> Status = HttpClient->AppendOp(MoveTemp(Pkg));
+	// An Error fails the cook like any other failed oplog write: output staged with the inherited assignment would be
+	// packed by another job's rules while reporting success.
+	UE_CLOGF(!Status.IsOk(), LogZenStoreWriter, Error, "Failed to drop the chunk assignment inherited by oplog '%ls/%ls'; staging would honour a stale one. Reason: %ls",
+		*ProjectId, *OplogId, *Status.Status().ToString());
 }
 
 FCbPackage FZenStoreWriter::CreateProjectMetaDataOpPackage(const ANSICHAR* MetadataOplogKeyName)

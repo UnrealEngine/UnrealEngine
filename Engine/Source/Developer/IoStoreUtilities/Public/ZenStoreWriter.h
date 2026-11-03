@@ -266,6 +266,7 @@ private:
 
 	FCbPackage CreateReferencedSetOpPackage();
 	FCbPackage CreateProjectMetaDataOpPackage(const ANSICHAR* MetadataOplogKeyName);
+	void DropInheritedPostCookOps();
 	void CreateProjectMetaData(FCbPackage& Pkg, FCbWriter& PackageObj);
 	void WriteManifestEntryToPackageWriter(FCbPackage& Pkg, FCbWriter& PackageObj,
 		const FZenFileSystemManifestEntry& Entry) const;
