@@ -240,6 +240,11 @@ public:
 	virtual bool IsSceneGraphAnimationEnabled() const = 0;
 
 	/**
+	 * Return whether skeletal meshes are reflected as a plain mesh_component when Scene Graph Animation is off. This impacts which Verse asset digest is generated.
+	 */
+	virtual bool IsSkeletalMeshAsComponentEnabled() const = 0;
+
+	/**
 	 * Returns true if this is a root plugin. A root plugin is meant as a collection of other plugins.
 	 * Root plugins should only have plugin dependencies and be used to designate some group of plugins.
 	 */

@@ -268,6 +268,7 @@ struct FInstancedAssetQueryInput
 	const UVerseAssetsConfig& AssetsConfig;	
 	const bool bIsSceneGraphEnabled{ false };
 	const bool bIsSceneGraphAnimationEnabled{ false };
+	const bool bIsSkeletalMeshAsComponentEnabled{ false };
 	const bool bProjectRequiresInternalAPI{ false };
 	const bool bIsRedirector{ false };
 	const uint32 VerseUploadedAtFNVersion{ 0 };
@@ -305,6 +306,7 @@ struct FInstancedAssetReflectionInput
 	const bool bProjectRequiresInternalAPI{ false };
 	const bool bIsSceneGraphEnabled{ false };
 	const bool bIsSceneGraphAnimationEnabled{ false };
+	const bool bIsSkeletalMeshAsComponentEnabled{ false };
 	const bool bDefsInClasses{ true };
 
 	SOLARIS_API uLang::CUTF8String GetFullPath() const;

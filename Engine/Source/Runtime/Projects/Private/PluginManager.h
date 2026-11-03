@@ -135,6 +135,11 @@ public:
 		return Descriptor.bEnableSceneGraphAnimation;
 	}
 
+	virtual bool IsSkeletalMeshAsComponentEnabled() const override
+	{
+		return Descriptor.bEnableSkeletalMeshAsComponent;
+	}
+
 	virtual bool IsRootPlugin() const override
 	{
 		return Descriptor.bNoCode && Descriptor.bNoGameFeatureContent;

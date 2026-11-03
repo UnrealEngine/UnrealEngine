@@ -361,6 +361,7 @@ static void SetPackageSettingsFromSourcePackageSettings(uLang::CSourcePackage::S
 	OutPackageSettings->_bAllowExperimental = SourcePackageSettings->_bAllowExperimental;
 	OutPackageSettings->_bEnableSceneGraph = SourcePackageSettings->_bEnableSceneGraph;
 	OutPackageSettings->_bEnableSceneGraphAnimation = SourcePackageSettings->_bEnableSceneGraphAnimation;
+	OutPackageSettings->_bEnableSkeletalMeshAsComponent = SourcePackageSettings->_bEnableSkeletalMeshAsComponent;
 	OutPackageSettings->_bEnableAssetRedirectorReflection = SourcePackageSettings->_bEnableAssetRedirectorReflection;
 	OutPackageSettings->_DefaultAssetAccessSpecifier = static_cast<uLang::EAssetAccessSpecifier>(SourcePackageSettings->_DefaultAssetAccessSpecifier);
 	OutPackageSettings->_AdditionalScopedAccessPaths = SourcePackageSettings->_AdditionalScopedAccessPaths;
@@ -405,6 +406,7 @@ static void SetPackageSettingsFromSourcePackageSettingsForUpload(uLang::CSourceP
 	OutPackageSettings->_bAllowExperimental = SourcePackageSettings->bAllowExperimental;
 	OutPackageSettings->_bEnableSceneGraph = SourcePackageSettings->bEnableSceneGraph;
 	OutPackageSettings->_bEnableSceneGraphAnimation = SourcePackageSettings->bEnableSceneGraphAnimation;
+	OutPackageSettings->_bEnableSkeletalMeshAsComponent = SourcePackageSettings->bEnableSkeletalMeshAsComponent;
 	OutPackageSettings->_bEnableAssetRedirectorReflection = SourcePackageSettings->bEnableAssetRedirectorReflection;
 	OutPackageSettings->_DefaultAssetAccessSpecifier = uLang::EAssetAccessSpecifier(SourcePackageSettings->DefaultAssetAccessSpecifier);
 	for (const FString& ScopedAccessPath : SourcePackageSettings->AdditionalScopedAccessPaths)
@@ -451,6 +453,7 @@ static void SetPackageSettingsForUploadFromPackageSettings(FVersePackageContaine
 	OutPackageSettings.bAllowExperimental = SourcePackageSettings._bAllowExperimental;
 	OutPackageSettings.bEnableSceneGraph = SourcePackageSettings._bEnableSceneGraph;
 	OutPackageSettings.bEnableSceneGraphAnimation = SourcePackageSettings._bEnableSceneGraphAnimation;
+	OutPackageSettings.bEnableSkeletalMeshAsComponent = SourcePackageSettings._bEnableSkeletalMeshAsComponent;
 	OutPackageSettings.bEnableAssetRedirectorReflection = SourcePackageSettings._bEnableAssetRedirectorReflection;
 	OutPackageSettings.DefaultAssetAccessSpecifier = EVersePackageAssetAccessSpecifier(SourcePackageSettings._DefaultAssetAccessSpecifier);
 	for (const Verse::CUTF8String& ScopedAccessPath : SourcePackageSettings._AdditionalScopedAccessPaths)
@@ -998,6 +1001,7 @@ TOptional<ISolarisModule::FAssetManifestResult> FSolarisModule::GenerateAssetMan
 	}
 	Settings._bEnableSceneGraph = Descriptor.bEnableSceneGraph;
 	Settings._bEnableSceneGraphAnimation = Descriptor.bEnableSceneGraphAnimation;
+	Settings._bEnableSkeletalMeshAsComponent = Descriptor.bEnableSkeletalMeshAsComponent;
 	Settings._bEnableAssetRedirectorReflection = Descriptor.bEnableVerseAssetRedirectorReflection;
 	Settings._DefaultAssetAccessSpecifier = static_cast<uLang::EAssetAccessSpecifier>(Descriptor.DefaultVerseAssetAccessSpecifier);
 	for (const FString& ScopedAccessPath : Descriptor.AdditionalVerseScopedAccessPaths)
@@ -2293,6 +2297,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 		bool bClosureComputed = false;
 		bool bEnableSceneGraph = false;
 		bool bEnableSceneGraphAnimation = false;
+		bool bEnableSkeletalMeshAsComponent = false;
 		bool bEnableAssetRedirectorReflection = false;
 		EVerseAssetAccessSpecifier::Type DefaultAssetAccessSpecifier = EVerseAssetAccessSpecifier::Private;
 		uLang::TArray<uLang::CUTF8String> AdditionalScopedAccessPaths;
@@ -2591,6 +2596,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 				.bClosureComputed = false,
 				.bEnableSceneGraph = Descriptor.bEnableSceneGraph,
 				.bEnableSceneGraphAnimation = Descriptor.bEnableSceneGraphAnimation,
+				.bEnableSkeletalMeshAsComponent = Descriptor.bEnableSkeletalMeshAsComponent,
 				.bEnableAssetRedirectorReflection = bEnableAssetClassRedirectors || Descriptor.bEnableVerseAssetRedirectorReflection,
 				.DefaultAssetAccessSpecifier = Descriptor.DefaultVerseAssetAccessSpecifier,
 				.AdditionalScopedAccessPaths = MoveTemp(AdditionalScopedAccessPaths),
@@ -2786,6 +2792,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 				._bAllowExperimental = IsExperimentalAllowed(MountPointRecord.Value.bIsExperimentalVersion, MountPointRecord.Value.VerseScope),
 				._bEnableSceneGraph = MountPointRecord.Value.bEnableSceneGraph,
 				._bEnableSceneGraphAnimation = MountPointRecord.Value.bEnableSceneGraphAnimation,
+				._bEnableSkeletalMeshAsComponent = MountPointRecord.Value.bEnableSkeletalMeshAsComponent,
 				._bEnableAssetRedirectorReflection = MountPointRecord.Value.bEnableAssetRedirectorReflection,
 				._DefaultAssetAccessSpecifier = MountPointRecord.Value.DefaultAssetAccessSpecifier,
 				._AdditionalScopedAccessPaths = MountPointRecord.Value.AdditionalScopedAccessPaths,
@@ -2822,6 +2829,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 					._bAllowExperimental = IsExperimentalAllowed(false, MountPointRecord.Value.VerseScope), // Initially just `VniDependencyPackages` and `PublishedAssetsPackageName`.
 					._bEnableSceneGraph = MountPointRecord.Value.bEnableSceneGraph,
 					._bEnableSceneGraphAnimation = MountPointRecord.Value.bEnableSceneGraphAnimation,
+					._bEnableSkeletalMeshAsComponent = MountPointRecord.Value.bEnableSkeletalMeshAsComponent,
 					._bEnableAssetRedirectorReflection = MountPointRecord.Value.bEnableAssetRedirectorReflection,
 					._DefaultAssetAccessSpecifier = MountPointRecord.Value.DefaultAssetAccessSpecifier,
 					._AdditionalScopedAccessPaths = MountPointRecord.Value.AdditionalScopedAccessPaths,
@@ -2854,6 +2862,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 					._bAllowExperimental = IsExperimentalAllowed(true, EVerseScope::InternalUser),
 					._bEnableSceneGraph = MountPointRecord.Value.bEnableSceneGraph,
 					._bEnableSceneGraphAnimation = MountPointRecord.Value.bEnableSceneGraphAnimation,
+					._bEnableSkeletalMeshAsComponent = MountPointRecord.Value.bEnableSkeletalMeshAsComponent,
 					._bEnableAssetRedirectorReflection = MountPointRecord.Value.bEnableAssetRedirectorReflection,
 					._DefaultAssetAccessSpecifier = MountPointRecord.Value.DefaultAssetAccessSpecifier,
 					._AdditionalScopedAccessPaths = MountPointRecord.Value.AdditionalScopedAccessPaths,
@@ -2990,6 +2999,7 @@ FVersePackageDesc FSolarisModule::ConvertVniPackage(const FVniPackageDesc* VniPa
 			._bAllowExperimental = false,
 			._bEnableSceneGraph = false,
 			._bEnableSceneGraphAnimation = false,
+			._bEnableSkeletalMeshAsComponent = false,
 			._bEnableAssetRedirectorReflection = false,
 			._DefaultAssetAccessSpecifier = EVerseAssetAccessSpecifier::Private,
 			._bEnableVNI = VniPackage->bEnableVNI,

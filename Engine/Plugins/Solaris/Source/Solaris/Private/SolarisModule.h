@@ -90,6 +90,7 @@ struct FVersePackageSettings
 	bool                                 _bAllowExperimental = false; // If true, this package can use experimental definitions (but cannot publish in UEFN).
 	bool                                 _bEnableSceneGraph = false; // If true, this package can use scene graph (which impacts the generated asset digest)
 	bool                                 _bEnableSceneGraphAnimation = false; // If true, this package can use scene graph animation (which impacts the generated asset digest)
+	bool                                 _bEnableSkeletalMeshAsComponent = false; // If true, skeletal meshes reflect as a plain mesh_component when scene graph animation is off (impacts the generated asset digest)
 	// Whether to include asset redirectors in asset reflection.
 	bool                                 _bEnableAssetRedirectorReflection = false;
 	// Default accessibility for modules created (solely) by asset reflection.

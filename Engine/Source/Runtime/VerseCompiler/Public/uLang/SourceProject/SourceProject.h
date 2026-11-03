@@ -122,6 +122,7 @@ public:
         bool                   _bAllowExperimental = false; // If true, this package can use experimental definitions (but cannot publish in UEFN).
         bool                   _bEnableSceneGraph = false; // If true, Scene Graph is enabled. This impacts the asset digest that is generated.
         bool                   _bEnableSceneGraphAnimation = false; // If true, Scene Graph Animation is enabled. This impacts the asset digest that is generated.
+        bool                   _bEnableSkeletalMeshAsComponent = false; // If true, skeletal meshes reflect as a plain mesh_component when Scene Graph Animation is off. This impacts the asset digest that is generated.
         bool                   _bEnableAssetRedirectorReflection = false;
         EAssetAccessSpecifier  _DefaultAssetAccessSpecifier = EAssetAccessSpecifier::Private;
         TArray<CUTF8String>    _AdditionalScopedAccessPaths; // Extra Verse paths granted access by the default scoped{} of asset-reflected modules
@@ -182,6 +183,7 @@ public:
             Generator->Update(&_bAllowExperimental, sizeof(_bAllowExperimental), "SSettings::_bAllowExperimental");
             Generator->Update(&_bEnableSceneGraph, sizeof(_bEnableSceneGraph), "SSettings::_bEnableSceneGraph");
             Generator->Update(&_bEnableSceneGraphAnimation, sizeof(_bEnableSceneGraphAnimation), "SSettings::_bEnableSceneGraphAnimation");
+            Generator->Update(&_bEnableSkeletalMeshAsComponent, sizeof(_bEnableSkeletalMeshAsComponent), "SSettings::_bEnableSkeletalMeshAsComponent");
             Generator->Update(&_bEnableAssetRedirectorReflection, sizeof(_bEnableAssetRedirectorReflection), "SSettings::_bEnableAssetRedirectorReflection");
             Generator->Update(&_DefaultAssetAccessSpecifier, sizeof(_DefaultAssetAccessSpecifier), "SSettings::_DefaultAssetAccessSpecifier");
             for (const uLang::CUTF8String& ScopedAccessPath : _AdditionalScopedAccessPaths)

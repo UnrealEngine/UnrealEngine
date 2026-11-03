@@ -126,6 +126,9 @@ public:
 		/** Whether this plugin has SceneGraph Animation enabled, which impacts the generated Verse Asset Digest. */
 		bool bEnableSceneGraphAnimation = false;
 
+		/** Whether skeletal meshes are reflected as a plain mesh_component when SceneGraph Animation is off, which impacts the generated Verse Asset Digest. */
+		bool bEnableSkeletalMeshAsComponent = false;
+
 		/** If to generate Verse source code definitions from assets contained in this plugin */
 		bool bEnableVerseAssetReflection = false;
 

@@ -354,6 +354,7 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 	TryGetBoolField(Object, TEXT("EnableVerseAssetReflection"), Result.bEnableVerseAssetReflection);
 	TryGetBoolField(Object, TEXT("EnableSceneGraph"), Result.bEnableSceneGraph);
 	TryGetBoolField(Object, TEXT("EnableSceneGraphAnimation"), Result.bEnableSceneGraphAnimation);
+	TryGetBoolField(Object, TEXT("EnableSkeletalMeshAsComponent"), Result.bEnableSkeletalMeshAsComponent);
 	TryGetBoolField(Object, TEXT("EnableVerseAssetRedirectorReflection"), Result.bEnableVerseAssetRedirectorReflection);
 	
 	Json::FValue::ConstMemberIterator AssetAccessSpecifier = Object.FindMember(TEXT("DefaultVerseAssetAccessSpecifier"));
@@ -570,6 +571,15 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	else
 	{
 		JsonObject.RemoveField(TEXT("EnableSceneGraphAnimation"));
+	}
+
+	if (bEnableSkeletalMeshAsComponent)
+	{
+		JsonObject.SetBoolField(TEXT("EnableSkeletalMeshAsComponent"), bEnableSkeletalMeshAsComponent);
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("EnableSkeletalMeshAsComponent"));
 	}
 
 	if (bEnableVerseAssetRedirectorReflection)

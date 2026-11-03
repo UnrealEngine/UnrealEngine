@@ -685,6 +685,7 @@ struct AUTORTFM_DISABLE FGeneratorContext
 		, PackageVersePath(Settings._VersePath)
 		, bIsSceneGraphEnabled(Settings._bEnableSceneGraph)
 		, bIsSceneGraphAnimationEnabled(Settings._bEnableSceneGraphAnimation)
+		, bIsSkeletalMeshAsComponentEnabled(Settings._bEnableSkeletalMeshAsComponent)
 		, bDefsInClasses(Settings._bDefsInClassesInAssetManifests)
 		, OutDependencyPackages(InOutDependencyPackages)
 		, OutClassImports(InOutClassImports)
@@ -706,6 +707,7 @@ struct AUTORTFM_DISABLE FGeneratorContext
 	const CUTF8String& PackageVersePath;
 	const bool bIsSceneGraphEnabled;
 	const bool bIsSceneGraphAnimationEnabled;
+	const bool bIsSkeletalMeshAsComponentEnabled;
 	const bool bDefsInClasses;
 
 	// Outputs from calling GenerateAssetManifest
@@ -833,7 +835,7 @@ namespace
 
 // Bump GAssetManifestCacheVersion whenever verse asset manifest generation logic changes.
 // Bump GTypeSystemCacheVersion whenever KnownAssetTypes registration/type system changes.
-static constexpr FGuid GAssetManifestCacheVersion(0x608517DC, 0xF30A46E0, 0xBFEA094F, 0x5DB49E84);
+static constexpr FGuid GAssetManifestCacheVersion(0xD6495B69, 0xA8404471, 0x69061D79, 0x9436AE18);
 static constexpr FGuid GTypeSystemCacheVersion(0x1E3F9B47, 0xC6A28D50, 0x73E4012C, 0xB95D8A67);
 
 // Per-asset payload stored in DDC. Captures everything Fragment.Function() writes for one asset.
@@ -939,7 +941,8 @@ namespace
 									// conversion error for (AssetRemapBits << 4) |, so OR individual bits to the result.
 									((AssetRemapBits & 1)					? 1 << 5 : 0) |
 									((AssetRemapBits & 2)					? 1 << 6 : 0) |
-									(Verse::CVarFullyQualifyModulesInManifest.GetValueOnAnyThread() ? 1 << 8 : 0);
+									(Verse::CVarFullyQualifyModulesInManifest.GetValueOnAnyThread() ? 1 << 8 : 0) |
+									(Context.bIsSkeletalMeshAsComponentEnabled	? 1 << 9 : 0);
 		KeyBuilder << ConfigBits;
 		KeyBuilder << Context.EffectiveVerseVersion;
 		KeyBuilder << Context.VerseUploadedAtFNVersion;
@@ -1004,6 +1007,7 @@ private:
 			.AssetsConfig = *Ctx.AssetsConfig,
 			.bIsSceneGraphEnabled = Ctx.bIsSceneGraphEnabled,
 			.bIsSceneGraphAnimationEnabled = Ctx.bIsSceneGraphAnimationEnabled,
+			.bIsSkeletalMeshAsComponentEnabled = Ctx.bIsSkeletalMeshAsComponentEnabled,
 			.bProjectRequiresInternalAPI = Ctx.bProjectRequiresInternalAPI,
 			.bIsRedirector = Ctx.bIsSceneGraphEnabled && Ctx.bAllowRedirectorReflection && Asset.Data.IsRedirector(),
 			.VerseUploadedAtFNVersion = Ctx.VerseUploadedAtFNVersion,
@@ -1673,6 +1677,7 @@ void FKnownAssetTypesImpl::ReflectAssetsForModule(
 					.bProjectRequiresInternalAPI = Ctx.bProjectRequiresInternalAPI,
 					.bIsSceneGraphEnabled = Ctx.bIsSceneGraphEnabled,
 					.bIsSceneGraphAnimationEnabled = Ctx.bIsSceneGraphAnimationEnabled,
+					.bIsSkeletalMeshAsComponentEnabled = Ctx.bIsSkeletalMeshAsComponentEnabled,
 					.bDefsInClasses = Ctx.bDefsInClasses,
 				};
 

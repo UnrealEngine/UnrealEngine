@@ -168,6 +168,7 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	"EnableVerseAssetReflection": true,
 	"EnableSceneGraph": true,
 	"EnableSceneGraphAnimation": true,
+	"EnableSkeletalMeshAsComponent": true,
 	"EnableVerseAssetRedirectorReflection": true,
 	"DefaultVerseAssetAccessSpecifier": "EpicInternal",
 	"AdditionalVerseScopedAccessPaths": ["/VersePath.com/Extra", "/OtherPath.com/Thing"],
@@ -293,6 +294,7 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	REQUIRE(Descriptor.bEnableVerseAssetReflection == true);
 	REQUIRE(Descriptor.bEnableSceneGraph == true);
 	REQUIRE(Descriptor.bEnableSceneGraphAnimation == true);
+	REQUIRE(Descriptor.bEnableSkeletalMeshAsComponent == true);
 	REQUIRE(Descriptor.bEnableVerseAssetRedirectorReflection == true);
 	REQUIRE(Descriptor.DefaultVerseAssetAccessSpecifier == EVerseAssetAccessSpecifier::EpicInternal);
 	REQUIRE(Descriptor.AdditionalVerseScopedAccessPaths.Num() == 2);

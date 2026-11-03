@@ -180,6 +180,11 @@ namespace UnrealBuildTool
 		public bool? EnableSceneGraphAnimation { get; set; } = false;
 
 		/// <summary>
+		/// Whether skeletal meshes are reflected as a plain mesh_component when SceneGraph Animation is off, which impacts the generated Verse Asset Digest.
+		/// </summary>
+		public bool? EnableSkeletalMeshAsComponent { get; set; } = false;
+
+		/// <summary>
 		/// Whether to include asset redirectors in the generated Verse Asset Digest.
 		/// </summary>
 		public bool? EnableVerseAssetRedirectorReflection { get; set; } = false;
@@ -462,6 +467,12 @@ namespace UnrealBuildTool
 				EnableSceneGraphAnimation = pluginEnableSceneGraphAnimation;
 			}
 
+			bool pluginEnableSkeletalMeshAsComponent;
+			if (rawObject.TryGetBoolField("EnableSkeletalMeshAsComponent", out pluginEnableSkeletalMeshAsComponent))
+			{
+				EnableSkeletalMeshAsComponent = pluginEnableSkeletalMeshAsComponent;
+			}
+
 			bool pluginEnableVerseAssetRedirectorReflection;
 			if (rawObject.TryGetBoolField("EnableVerseAssetRedirectorReflection", out pluginEnableVerseAssetRedirectorReflection))
 			{
@@ -667,6 +678,10 @@ namespace UnrealBuildTool
 			{
 				writer.WriteValue("EnableSceneGraphAnimation", true);
 			}
+			if (EnableSkeletalMeshAsComponent == true)
+			{
+				writer.WriteValue("EnableSkeletalMeshAsComponent", true);
+			}
 			if (EnableVerseAssetReflection == true)
 			{
 				writer.WriteValue("EnableVerseAssetReflection", true);
@@ -809,6 +824,10 @@ namespace UnrealBuildTool
 			if (EnableSceneGraphAnimation == true)
 			{
 				_cachedJson.AddOrSetFieldValue("EnableSceneGraphAnimation", true);
+			}
+			if (EnableSkeletalMeshAsComponent == true)
+			{
+				_cachedJson.AddOrSetFieldValue("EnableSkeletalMeshAsComponent", true);
 			}
 			if (EnableVerseAssetReflection == true)
 			{

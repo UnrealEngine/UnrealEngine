@@ -43,6 +43,9 @@ struct FVersePackageContainerSettings
 	bool bEnableSceneGraphAnimation = false; // If true, this package can use scene graph animation (which impacts the generated asset digest)
 
 	UPROPERTY()
+	bool bEnableSkeletalMeshAsComponent = false; // If true, skeletal meshes reflect as a plain mesh_component when scene graph animation is off (impacts the generated asset digest)
+
+	UPROPERTY()
 	bool bEnableAssetRedirectorReflection = false;
 
 	UPROPERTY()

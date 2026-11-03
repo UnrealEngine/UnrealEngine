@@ -114,6 +114,9 @@ struct FPluginDescriptor
 	/** Whether this plugin has SceneGraph Animation enabled, which impacts the generated Verse Asset Digest. */
 	bool bEnableSceneGraphAnimation = false;
 
+	/** Whether skeletal meshes are reflected as a plain mesh_component when SceneGraph Animation is off, which impacts the generated Verse Asset Digest. */
+	bool bEnableSkeletalMeshAsComponent = false;
+
 	/** Whether to include asset redirectors in the generated Verse Asset Digest. */
 	bool bEnableVerseAssetRedirectorReflection = false;
 
