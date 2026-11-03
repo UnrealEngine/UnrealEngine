@@ -57,6 +57,7 @@ public:
 	UE_API bool IsValid() const;
 	UE_API FString GetName() const;
 	UE_API FString GetPathName() const;
+	UE_API FSoftObjectPath ToSoftObjectPath() const;
 	UE_API UObject* Get() const;
 	UE_API UStruct* GetVariablesStruct() const;
 	UE_API uint8* GetVariablesMemory() const;
@@ -132,6 +133,8 @@ public:
 	UE_API FControlRigAssetSoftReference(UObject* InAsset);
 	UE_API FControlRigAssetSoftReference(TSoftClassPtr<UControlRig> InClass);
 	UE_API FControlRigAssetSoftReference(TSoftObjectPtr<UControlRigRuntimeAsset> InRuntimeAsset);
+	/** A class path (a generated class ending in _C, or a native class in a script package) names the rig class; any other path names a runtime asset. */
+	UE_API explicit FControlRigAssetSoftReference(const FSoftObjectPath& InAssetPath);
 	
 	void Set(TSoftClassPtr<UControlRig> InClass) { BlueprintRigClass = InClass; ControlRigAsset.Reset(); }
 	void Set(TSoftObjectPtr<UControlRigRuntimeAsset> InAsset) { ControlRigAsset = InAsset; BlueprintRigClass.Reset(); }

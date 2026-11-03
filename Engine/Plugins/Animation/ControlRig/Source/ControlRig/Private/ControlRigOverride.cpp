@@ -80,12 +80,13 @@ namespace
 			return nullptr;
 		}
 
-		// Loading a package counts as async loading, where the unforced path declines to load.
-		const FControlRigAssetStrongReference Asset = Module->ControlRigAssetReference.LoadStrongReference(/*bForceLoad=*/true);
+		// Forced because loading a package counts as async loading, where the unforced fallback declines to load.
+		constexpr bool bForceLoad = true;
+		const FControlRigAssetStrongReference Asset = Module->GetModuleAsset(bForceLoad);
 		if (UObject* AssetObject = Asset.Get())
 		{
-			// A forced load mid-serialize only guarantees the export exists - under a nested load
-			// Serialize and PostLoad can both still be pending, leaving the property bag unpopulated.
+			// Mid-serialize the import is only guaranteed to exist - under a nested load Serialize and
+			// PostLoad can both still be pending, leaving the property bag unpopulated.
 			AssetObject->ConditionalPreload();
 			AssetObject->ConditionalPostLoad();
 		}
@@ -2156,11 +2157,7 @@ bool FControlRigOverrideContainer::Serialize(FArchive& Ar)
 			// Worth contrasting with the owner struct in the message: an override left behind by a module
 			// upgrade names the old asset while the module names the new one. This and the model above
 			// are both set by PatchModelsOnLoad, which runs later, so on load they are often unknown.
-			FString ModuleAssetPath = Module->ControlRigAssetReference.GetPathName();
-			if (ModuleAssetPath.IsEmpty() && !Module->Class_DEPRECATED.IsNull())
-			{
-				ModuleAssetPath = Module->Class_DEPRECATED.ToSoftObjectPath().GetAssetPath().ToString();
-			}
+			const FString ModuleAssetPath = Module->GetModuleAssetPath().ToString();
 			Description += ModuleAssetPath.IsEmpty()
 				? FString(TEXT(" (module asset not resolved yet)"))
 				: FString::Printf(TEXT(" (module asset '%ls')"), *ModuleAssetPath);
