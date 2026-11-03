@@ -549,6 +549,8 @@ void SUnrealCanvasPanel::CreateBrowser(const FString& URL)
 		.ShowAddressBar(false)
 		.ShowErrorMessage(true)
 		.SupportsTransparency(false)
+		// Frames the page embeds, such as extension panels, get no window.ue.
+		.JSBindingsInMainFrameOnly(true)
 		.OnSuppressContextMenu_Lambda([]() -> bool { return true; })
 		.OnConsoleMessage_Lambda([WeakSelf](const FString& Message, const FString& Source, int32 Line, EWebBrowserConsoleLogSeverity Severity)
 			{
