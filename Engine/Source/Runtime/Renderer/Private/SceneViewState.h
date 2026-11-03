@@ -396,10 +396,6 @@ public:
 	TPimplPtr<FPathTracingState> PathTracingState;
 	uint32 PathTracingInvalidationCounter = 0;
 
-	// Ray Traced Sky Light Sample Direction Data
-	TRefCountPtr<FRDGPooledBuffer> SkyLightVisibilityRaysBuffer;
-	FIntVector SkyLightVisibilityRaysDimensions;
-
 	// List of landscape ray tracing state associated with this view, so it can be cleaned up if the view gets deleted.
 	TPimplPtr<FLandscapeRayTracingStateList> LandscapeRayTracingStates;
 

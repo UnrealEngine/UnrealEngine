@@ -787,7 +787,6 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 				{
 					PrepareRayTracingShadows(View, *Scene, RayGenShaders);
 					PrepareRayTracingAmbientOcclusion(View, RayGenShaders);
-					PrepareRayTracingSkyLight(View, *Scene, RayGenShaders);
 					PrepareRayTracingGlobalIlluminationPlugin(View, RayGenShaders);
 					PrepareRayTracingTranslucency(View, RayGenShaders);
 					PrepareRayTracingVolumetricFogShadows(View, *Scene, RayGenShaders);
@@ -3436,20 +3435,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				RenderHairStrandsVolumetricScatteringFilter(GraphBuilder, Views);
 			}
 
-		#if RHI_RAYTRACING
-			if (ShouldRenderRayTracingSkyLight(Scene->SkyLight, Scene->GetShaderPlatform()) 
-				//@todo - integrate RenderRayTracingSkyLight into RenderDiffuseIndirectAndAmbientOcclusion
-				&& GetViewPipelineState(Views[0]).DiffuseIndirectMethod != EDiffuseIndirectMethod::Lumen
-				&& GetViewPipelineState(Views[0]).DiffuseIndirectMethod != EDiffuseIndirectMethod::LumenPT
-				&& ViewFamily.EngineShowFlags.GlobalIllumination)
-			{
-				FRDGTextureRef SkyLightTexture = nullptr;
-				FRDGTextureRef SkyLightHitDistanceTexture = nullptr;
-				RenderRayTracingSkyLight(GraphBuilder, SceneTextures.Color.Target, SkyLightTexture, SkyLightHitDistanceTexture);
-				CompositeRayTracingSkyLight(GraphBuilder, SceneTextures, SkyLightTexture, SkyLightHitDistanceTexture);
-			}
-		#endif
-
 			if (Substrate::IsSubstrateEnabled())
 			{
 				// Now remove all the Substrate tile stencil tags used by deferred tiled light passes. Make later marks such as responssive AA works.
@@ -4390,10 +4375,8 @@ static bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View,
 		return false;
 	}
 
-	// Path tracer, ray tracing visualization debug modes, and sky light ray tracing force ray tracing on, regardless of what the view says
-	if (View.Family->EngineShowFlags.PathTracing
-		|| View.Family->EngineShowFlags.RayTracingDebug
-		|| ShouldRenderRayTracingSkyLight(Scene->SkyLight, View.GetShaderPlatform()))
+	// Path tracer and ray tracing visualization debug modes force ray tracing on, regardless of what the view says
+	if (View.Family->EngineShowFlags.PathTracing || View.Family->EngineShowFlags.RayTracingDebug)
 	{
 		return true;
 	}

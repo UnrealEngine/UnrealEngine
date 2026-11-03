@@ -741,9 +741,7 @@ float3 CalculateDirectLighting(
 		Context.HitLightingShadowTranslucencyMode,
 		Context.bHitLightingDirectLighting,
 		/*bShouldDoEmissiveAndIndirectLighting*/ false,
-		/*bTopLayerRayTraceSkyLightContribution*/ false,
 		/*bEnableSkyLightContribution*/ false,
-		/*bDecoupleSampleGeneration*/ false,
 		Context.RayCone,
 		DirectLighting);
 	return DirectLighting;
