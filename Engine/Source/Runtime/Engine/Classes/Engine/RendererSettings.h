@@ -692,11 +692,6 @@ class URendererSettings : public UDeveloperSettings
 		ConfigRestartRequired = true))
 		uint32 bGenerateRayTracingProxies : 1;
 
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
-		uint32 bEnableRayTracingSkylight_DEPRECATED : 1;
-#endif // WITH_EDITORONLY_DATA
-
 	UPROPERTY(config, EditAnywhere, Category = HardwareRayTracing, meta = (
 		ConsoleVariable = "r.RayTracing.UseTextureLod", DisplayName = "Texture LOD",
 		ToolTip = "Enable automatic texture mip level selection in ray tracing material shaders. Unchecked: highest resolution mip level is used for all texture (default). Checked: texture LOD is approximated based on total ray length, output resolution and texel density at hit point (ray cone method).",
