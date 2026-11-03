@@ -1809,12 +1809,17 @@ void FStaticMeshRayTracingProxyLOD::InitResources(UStaticMesh* Parent, int32 LOD
 #if RHI_RAYTRACING
 	if (IsRayTracingAllowed() && RayTracingGeometry != nullptr && bOwnsRayTracingGeometry)
 	{
-		if (RayTracingGeometry->RawDataHeader.IsValid())
+		if (RayTracingGeometry->RawDataHeader.IsValid() && !bOfflineBVHMetadataApplied)
 		{
-			FRayTracingAccelerationStructureOfflineMetadata OfflineMetadata = RHIGetRayTracingGeometryOfflineMetadata(RayTracingGeometry->RawDataHeader);
+			// The serialized offset/size locates the offline BVH blob inside StreamableData;
+			// the blob's own header tells us where the BVH payload starts within it, so the two have to be combined.
+			const FRayTracingAccelerationStructureOfflineMetadata OfflineMetadata = RHIGetRayTracingGeometryOfflineMetadata(RayTracingGeometry->RawDataHeader);
 
 			OfflineBVHOffset += OfflineMetadata.SerializedOffset;
 			OfflineBVHSize = OfflineMetadata.SerializedSize;
+
+			// InitResources(...) can run more than once on the same LOD (already-initialized render data (UE-365996) and release/re-init cycles), and the offset adjustment above is not idempotent.
+			bOfflineBVHMetadataApplied = true;
 		}
 
 		ENQUEUE_RENDER_COMMAND(InitStaticMeshRayTracingGeometry)(
@@ -2049,6 +2054,8 @@ void FStaticMeshRayTracingProxyLOD::SerializeMetaData(FArchive& Ar)
 	{
 		Ar << OfflineBVHOffset;
 		Ar << OfflineBVHSize;
+		
+		bOfflineBVHMetadataApplied = false;
 
 		Ar << RayTracingGeometry->RawDataHeader;
 
