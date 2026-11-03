@@ -30,6 +30,7 @@
 #include "Builders/CubeBuilder.h"
 #include "Components/BrushComponent.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 
@@ -161,6 +162,8 @@ bool UPCGToolset::SetGraphParams(UPCGGraph* Graph, const TArray<FPCGParamDefinit
 	for (const FPCGParamDefinition& Param : Params)
 	{
 		FPropertyBagPropertyDesc NewDesc = PCGPropertyHelpers::CreatePropertyBagDescWithMetadataType(Param.Name, Param.Type);
+		// Assign IDs before the bag type is hashed so serialization preserves its identity.
+		NewDesc.ID = FGuid::NewGuid();
 		NewDesc.SetMetaData(TEXT("ToolTip"), Param.Description);
 		NewDesc.ContainerTypes = FPropertyBagContainerTypes{Param.ContainerType};
 		NewDescs.Add(NewDesc);
