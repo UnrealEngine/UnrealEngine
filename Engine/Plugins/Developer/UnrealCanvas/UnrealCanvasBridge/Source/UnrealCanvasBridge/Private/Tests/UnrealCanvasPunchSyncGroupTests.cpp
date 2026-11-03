@@ -4,12 +4,35 @@
 
 #if WITH_AUTOMATION_TESTS
 
+#include "HolePunch/UnrealCanvasHolePunchBinding.h"
 #include "HolePunch/UnrealCanvasPunchSyncGroup.h"
 
 namespace UE::UnrealCanvasBridge::Tests::SyncGroup
 {
 	using FGroup = FUnrealCanvasPunchSyncGroup;
 	using EPhase = FUnrealCanvasPunchSyncGroup::EPhase;
+
+	/** Extra surfaces with these keys, in this order ("" for none). */
+	TArray<FUnrealCanvasHolePunchRect> SurfacesKeyed(const TArray<FString>& Keys)
+	{
+		TArray<FUnrealCanvasHolePunchRect> Out;
+		for (const FString& Key : Keys)
+		{
+			Out.AddDefaulted_GetRef().Key = Key;
+		}
+		return Out;
+	}
+
+	/** Each surface's slot, in list order. */
+	TArray<int32> SlotsInOrder(const TArray<FUnrealCanvasHolePunchRect>& Surfaces)
+	{
+		TArray<int32> Out;
+		for (const FUnrealCanvasHolePunchRect& Surface : Surfaces)
+		{
+			Out.Add(Surface.SurfaceSlot);
+		}
+		return Out;
+	}
 
 	FGroup::FReport Ready(double Duration, double Offset = 0.0)
 	{
@@ -18,6 +41,15 @@ namespace UE::UnrealCanvasBridge::Tests::SyncGroup
 		R.bReady = true;
 		R.Duration = Duration;
 		R.Offset = Offset;
+		return R;
+	}
+
+	/** A timeline's clip: R on from Start to End of group time. */
+	FGroup::FReport InWindow(FGroup::FReport R, double Start, double End)
+	{
+		R.bHasWindow = true;
+		R.WindowStart = Start;
+		R.WindowEnd = End;
 		return R;
 	}
 
@@ -64,7 +96,7 @@ bool FUnrealCanvasPunchSyncGroupClock::RunTest(const FString& Parameters)
 	double Now = 100.0;
 
 	// The barrier: play asked for, but one member is still opening.
-	Group.Play();
+	Group.Play(Now);
 	Group.Report(0, Base[0]);
 	Group.Report(2, Base[2]);
 	FGroup::FClock Clock = Group.Advance(Now, Members);
@@ -109,7 +141,7 @@ bool FUnrealCanvasPunchSyncGroupClock::RunTest(const FString& Parameters)
 
 	// Playing from 29.5 s: wraps at the length, held at 0 until all park again.
 	Group.Seek(29.5, Now);
-	Group.Play();
+	Group.Play(Now);
 	Clock = Group.Advance(Now, Members);
 	ParkAll(Group, Base, Clock, Now);
 	Clock = Group.Advance(Now, Members);
@@ -170,7 +202,7 @@ bool FUnrealCanvasPunchSyncGroupRemountGap::RunTest(const FString& Parameters)
 	// A running clock.
 	FGroup Group(TEXT("gap"));
 	double Now = 100.0;
-	Group.Play();
+	Group.Play(Now);
 	ParkAll(Group, Base, Group.Advance(Now, Members), Now);
 	FGroup::FClock Clock = Group.Advance(Now, Members);
 	MoveAll(Group, Base, Clock, Now, 0.0);
@@ -232,7 +264,7 @@ bool FUnrealCanvasPunchSyncGroupRemountGap::RunTest(const FString& Parameters)
 	// A pause with the wrap still to come stops at 0, where Advance would have wrapped.
 	FGroup Wrapping(TEXT("wrap"));
 	Now = 200.0;
-	Wrapping.Play();
+	Wrapping.Play(Now);
 	ParkAll(Wrapping, Base, Wrapping.Advance(Now, Members), Now);
 	Clock = Wrapping.Advance(Now, Members);
 	MoveAll(Wrapping, Base, Clock, Now, 0.0);
@@ -332,6 +364,211 @@ bool FUnrealCanvasPunchSyncGroupLeadIn::RunTest(const FString& Parameters)
 	TooEarly.Begin(1);
 	RunReadings(TooEarly, 1, -1.0);
 	TestEqual(TEXT("never below 0"), TooEarly.GetSeconds(), 0.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasPunchSyncGroupWindows,
+	"UnrealCanvas.HolePunch.SyncGroup.Windows",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasPunchSyncGroupWindows::RunTest(const FString& Parameters)
+{
+	using namespace UE::UnrealCanvasBridge::Tests::SyncGroup;
+	const TArray<int32> Members = {0, 1, 2};
+	// A timeline: clip 0 on from 0 to 3 s, clip 1 from 4 to 8 s, still opening, and
+	// clip 2 from 6 to 9 s, just added, so its tier has not reported yet.
+	const FGroup::FReport Clip0 = InWindow(Ready(10.0), 0.0, 3.0);
+	const FGroup::FReport Clip1 = InWindow(Ready(10.0, -4.0), 4.0, 8.0);
+	FGroup::FReport Opening1 = Clip1;
+	Opening1.bReady = false;
+
+	FGroup Group(TEXT("timeline"));
+	double Now = 100.0;
+	Group.Play(Now);
+	Group.Report(0, Clip0);
+	Group.Report(1, Opening1);
+	Group.ExpectMember(2, 6.0, 9.0);
+	FGroup::FClock Clock = Group.Advance(Now, Members);
+	TestTrue(TEXT("clips whose windows are still ahead do not hold the clock"), Group.AreMembersReady());
+	TestEqual(TEXT("as long as the last window, its clip open or not"), Group.GetLength(), 9.0);
+	const FGroup::FReport* Expected = Group.FindReport(2);
+	TestTrue(TEXT("a clip with no tier yet stands in with its window, not ready"),
+		Expected && Expected->bHasWindow && Expected->WindowEnd == 9.0 && !Expected->bReady);
+
+	// Only the clip that is on parks and starts.
+	ParkAll(Group, {Clip0}, Clock, Now);
+	Clock = Group.Advance(Now += 0.05, Members);
+	TestTrue(TEXT("starting once the clip that is on parks"), Clock.Phase == EPhase::Starting);
+	MoveAll(Group, {Clip0}, Clock, Now, 0.0);
+	Clock = Group.Advance(Now, Members);
+	TestTrue(TEXT("running once it moves"), Clock.Phase == EPhase::Running);
+	const double StartedAt = Now;
+
+	// Between two windows nothing is on: clip 0 reopening there holds nothing.
+	FGroup::FReport Reopening0 = Clip0;
+	Reopening0.bReady = false;
+	Group.Report(0, Reopening0);
+	Clock = Group.Advance(Now = StartedAt + 3.5, Members);
+	TestTrue(TEXT("a gap between windows runs on"), Clock.Phase == EPhase::Running);
+	Group.Report(0, Clip0);
+
+	// Clip 1 still opening just before its window: the clock waits for it there.
+	Clock = Group.Advance(Now = StartedAt + 4.0 - FGroup::WindowLeadSeconds + 0.05, Members);
+	TestTrue(TEXT("a clip about to come on holds the clock until it is open"), Clock.Phase == EPhase::Held);
+	TestFalse(TEXT("not ready while it opens"), Group.AreMembersReady());
+
+	// Open and parked, it starts the clock again. Clip 0 is over and clip 2 not on yet.
+	Group.Report(1, Clip1);
+	Clock = Group.Advance(Now += 0.1, Members);
+	TestTrue(TEXT("ready once it is open"), Group.AreMembersReady());
+	ParkAll(Group, {Clip0, Clip1}, Clock, Now);
+	Clock = Group.Advance(Now, Members);
+	TestTrue(TEXT("starting once the clip coming on parks"), Clock.Phase == EPhase::Starting);
+
+	// Clip 2 on, with no tier yet: its stand-in holds the clock until its tier reports.
+	Group.Seek(7.0, Now);
+	Clock = Group.Advance(Now, Members);
+	TestFalse(TEXT("a clip on now with no tier yet holds the clock"), Group.AreMembersReady());
+	Group.Report(2, InWindow(Ready(5.0, -6.0), 6.0, 9.0));
+	Clock = Group.Advance(Now, Members);
+	TestTrue(TEXT("ready once its tier reports"), Group.AreMembersReady());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasPunchSyncGroupLengthAndLoop,
+	"UnrealCanvas.HolePunch.SyncGroup.LengthAndLoop",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasPunchSyncGroupLengthAndLoop::RunTest(const FString& Parameters)
+{
+	using namespace UE::UnrealCanvasBridge::Tests::SyncGroup;
+	const TArray<int32> Members = {0};
+	const TArray<FGroup::FReport> Base = {Ready(10.0)};
+
+	// A fixed length that does not loop, running.
+	FGroup Group(TEXT("once"));
+	double Now = 100.0;
+	TestTrue(TEXT("loops by default"), Group.IsLooping());
+	Group.SetLooping(false);
+	Group.SetLength(4.0, Now);
+	Group.Play(Now);
+	ParkAll(Group, Base, Group.Advance(Now, Members), Now);
+	FGroup::FClock Clock = Group.Advance(Now, Members);
+	MoveAll(Group, Base, Clock, Now, 0.0);
+	Clock = Group.Advance(Now, Members);
+	TestTrue(TEXT("running"), Clock.Phase == EPhase::Running);
+	TestEqual(TEXT("a fixed length wins over the members'"), Group.GetLength(), 4.0);
+
+	// Past the length it stops on its last moment, paused, instead of wrapping.
+	const double PeekedEnd = Group.Peek(Now + 4.5).Time;
+	TestTrue(TEXT("a peek past the end reads the last moment"), PeekedEnd > 3.99 && PeekedEnd < 4.0);
+	Clock = Group.Advance(Now += 4.5, Members);
+	TestTrue(TEXT("held at the end"), Clock.Phase == EPhase::Held);
+	TestFalse(TEXT("paused at the end"), Group.IsPlaying());
+	TestTrue(TEXT("on its last moment, inside the length"), Clock.Time > 3.99 && Clock.Time < 4.0);
+	Clock = Group.Advance(Now += 1.0, Members);
+	TestTrue(TEXT("stays there"), Clock.Phase == EPhase::Held && Clock.Time > 3.99);
+
+	// A play from there starts again from 0; a seek past the end lands on the last moment.
+	Group.Play(Now);
+	Clock = Group.Advance(Now, Members);
+	TestEqual(TEXT("a play from the end starts from 0"), Clock.Time, 0.0);
+	TestTrue(TEXT("playing again"), Group.IsPlaying());
+	Group.Seek(50.0, Now);
+	Clock = Group.Advance(Now, Members);
+	TestTrue(TEXT("a seek stays inside the fixed length"), Clock.Time > 3.99 && Clock.Time < 4.0);
+	TestTrue(TEXT("a seek keeps playing"), Group.IsPlaying());
+
+	// Paused past a shorter length, the clock moves back inside it.
+	Group.Pause(Now);
+	Group.Seek(3.5, Now);
+	Group.SetLength(2.0, Now);
+	Clock = Group.Advance(Now, Members);
+	TestTrue(TEXT("a shorter length moves a paused clock to its last moment"), Clock.Time > 1.99 && Clock.Time < 2.0);
+	Group.Play(Now);
+
+	// Cleared, the members' length comes back at once: a seek in the same command is not held to the
+	// old fixed length. Looping again, the end wraps.
+	Group.SetLength(0.0, Now);
+	TestEqual(TEXT("cleared, the members' length at once"), Group.GetLength(), 10.0);
+	Group.Seek(6.0, Now);
+	TestEqual(TEXT("a seek with the clear lands past the old length"), Group.Peek(Now).Time, 6.0);
+	Group.SetLooping(true);
+	Clock = Group.Advance(Now, Members);
+	TestEqual(TEXT("cleared, the members' length"), Group.GetLength(), 10.0);
+	Group.Seek(9.5, Now);
+	ParkAll(Group, Base, Group.Advance(Now, Members), Now);
+	Clock = Group.Advance(Now, Members);
+	MoveAll(Group, Base, Clock, Now, 0.0);
+	Clock = Group.Advance(Now, Members);
+	Clock = Group.Advance(Now += 0.6, Members);
+	TestEqual(TEXT("looping, the end wraps to 0"), Clock.Time, 0.0);
+	TestTrue(TEXT("and plays on"), Group.IsPlaying());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasPunchKeyedValueEvaluate,
+	"UnrealCanvas.HolePunch.SyncGroup.KeyedValue",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasPunchKeyedValueEvaluate::RunTest(const FString& Parameters)
+{
+	FUnrealCanvasPunchKeyedValue Value;
+	TestEqual(TEXT("no keys: 1 by default"), Value.Evaluate(3.0), 1.0);
+	Value.Constant = 0.25;
+	TestEqual(TEXT("no keys: the number"), Value.Evaluate(-2.0), 0.25);
+
+	Value.Keys = {{1.0, 0.0}, {3.0, 1.0}, {3.0, 0.5}, {5.0, 0.5}};
+	TestEqual(TEXT("before the first key: its value"), Value.Evaluate(0.0), 0.0);
+	TestEqual(TEXT("on the first key"), Value.Evaluate(1.0), 0.0);
+	TestTrue(TEXT("a straight line between keys"), FMath::IsNearlyEqual(Value.Evaluate(2.5), 0.75, 1e-9));
+	TestEqual(TEXT("keys at one time step to the last of them"), Value.Evaluate(3.0), 0.5);
+	TestEqual(TEXT("after the last key: its value"), Value.Evaluate(9.0), 0.5);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnrealCanvasPunchSurfaceSlotsAssign,
+	"UnrealCanvas.HolePunch.SurfaceSlots",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FUnrealCanvasPunchSurfaceSlotsAssign::RunTest(const FString& Parameters)
+{
+	using namespace UE::UnrealCanvasBridge::Tests::SyncGroup;
+	double Now = 100.0;
+
+	// Without keys a surface goes by its place: 2 + its place, as before.
+	FUnrealCanvasPunchSurfaceSlots Grid;
+	TArray<FUnrealCanvasHolePunchRect> Tiles = SurfacesKeyed({TEXT(""), TEXT(""), TEXT("")});
+	Grid.Assign(Tiles, Now);
+	TestTrue(TEXT("without keys, 2 + the place in the list"), SlotsInOrder(Tiles) == TArray<int32>({2, 3, 4}));
+	Tiles = SurfacesKeyed({TEXT(""), TEXT("")});
+	Grid.Assign(Tiles, Now += 0.1);
+	Tiles = SurfacesKeyed({TEXT(""), TEXT(""), TEXT("")});
+	Grid.Assign(Tiles, Now += 0.1);
+	TestEqual(TEXT("a place dropped for a moment comes back to its slot"), Tiles[2].SurfaceSlot, 4);
+
+	// A timeline's clips keep their slots when a clip goes in below them, one is
+	// dropped, and they change places.
+	FUnrealCanvasPunchSurfaceSlots Timeline;
+	TArray<FUnrealCanvasHolePunchRect> Clips = SurfacesKeyed({TEXT("a"), TEXT("b"), TEXT("c")});
+	Timeline.Assign(Clips, Now);
+	Clips = SurfacesKeyed({TEXT("d"), TEXT("b"), TEXT("c")});
+	Timeline.Assign(Clips, Now += 0.1);
+	TestTrue(TEXT("kept by key with a clip inserted below and another dropped"), Clips[1].SurfaceSlot == 3 && Clips[2].SurfaceSlot == 4);
+	TestEqual(TEXT("a new key takes a free slot, not the dropped clip's"), Clips[0].SurfaceSlot, 5);
+	Clips = SurfacesKeyed({TEXT("c"), TEXT("d"), TEXT("b")});
+	Timeline.Assign(Clips, Now += 0.1);
+	TestTrue(TEXT("kept by key when reordered"), SlotsInOrder(Clips) == TArray<int32>({4, 5, 3}));
+
+	// Once its tiers have closed, the dropped clip's slot goes to the next new key.
+	Clips = SurfacesKeyed({TEXT("c"), TEXT("d"), TEXT("b"), TEXT("e")});
+	Timeline.Assign(Clips, Now += FUnrealCanvasPunchSurfaceSlots::KeepSeconds + 0.1);
+	TestEqual(TEXT("a slot free again goes to a new key"), Clips[3].SurfaceSlot, 2);
+
+	// A key named twice: the second goes by its place, in a slot of its own.
+	Clips = SurfacesKeyed({TEXT("c"), TEXT("c")});
+	Timeline.Assign(Clips, Now += 0.1);
+	TestTrue(TEXT("a key named twice still gets two slots"), Clips[0].SurfaceSlot == 4 && Clips[1].SurfaceSlot != 4);
 	return true;
 }
 

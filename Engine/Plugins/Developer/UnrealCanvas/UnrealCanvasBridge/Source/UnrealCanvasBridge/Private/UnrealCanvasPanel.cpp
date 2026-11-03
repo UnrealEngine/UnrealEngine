@@ -1454,11 +1454,17 @@ namespace
 	{
 		using namespace UE::UnrealCanvasBridge;
 
+		// The editor's media jobs do the video work, and installing ffmpeg would still put patented codecs on the machine.
+		const TCHAR* const SkippedAssetId = TEXT("ffmpeg");
+
 		TArray<FString> AllIds;
 		AllIds.Reserve(Manifest.Assets.Num());
 		for (const FUnrealCanvasAssetItem& Item : Manifest.Assets)
 		{
-			AllIds.Add(Item.Id);
+			if (Item.Id != SkippedAssetId)
+			{
+				AllIds.Add(Item.Id);
+			}
 		}
 		return SelectAssetsToDownload(Manifest, FilterSelection(Manifest, AllIds, Params.PlatformKey), Params);
 	}

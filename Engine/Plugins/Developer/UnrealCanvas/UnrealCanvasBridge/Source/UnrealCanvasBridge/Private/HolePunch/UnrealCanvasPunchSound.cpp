@@ -97,7 +97,7 @@ void FUnrealCanvasPunchSound::Detach()
 	bStarted = false;
 }
 
-void FUnrealCanvasPunchSound::Tick(const bool bAudible)
+void FUnrealCanvasPunchSound::Tick(const bool bAudible, const float Volume)
 {
 	if (!Component.IsValid())
 	{
@@ -113,11 +113,11 @@ void FUnrealCanvasPunchSound::Tick(const bool bAudible)
 		bStarted = bWantStarted;
 	}
 
-	const float Volume = bAudible ? 1.f : 0.f;
-	if (Volume != AppliedVolume)
+	const float Heard = bAudible ? Volume : 0.f;
+	if (Heard != AppliedVolume)
 	{
-		Component->SetVolumeMultiplier(Volume);
-		AppliedVolume = Volume;
+		Component->SetVolumeMultiplier(Heard);
+		AppliedVolume = Heard;
 	}
 }
 
@@ -160,6 +160,10 @@ namespace UnrealCanvasPunchSoundCompanionDefs
 	/** Nothing is corrected this close to either player's loop point. The source and its TMV rarely have
 	 *  quite the same length, so they wrap at slightly different moments. */
 	static constexpr double LoopMarginSeconds = 0.2;
+
+	/** Follow: a sound moved to the picture is left this long to land before its drift is read again. A
+	 *  source seeks far slower than a TMV, and until it lands the sound reports its old time. */
+	static constexpr double FollowSeekLandSeconds = 1.0;
 }
 
 FUnrealCanvasPunchSoundCompanion::FUnrealCanvasPunchSoundCompanion() = default;
@@ -271,10 +275,11 @@ void FUnrealCanvasPunchSoundCompanion::Reset()
 	bAdoptArmed = false;
 	LastAdvanceAt = 0.0;
 	LastPictureSeekAt = 0.0;
+	LastFollowSeekAt = 0.0;
 	StillSince = 0.0;
 }
 
-void FUnrealCanvasPunchSoundCompanion::TickSound(const bool bAudible)
+void FUnrealCanvasPunchSoundCompanion::TickSound(const bool bAudible, const float Volume)
 {
 	if (!Player.IsValid() || bNoSound)
 	{
@@ -308,7 +313,63 @@ void FUnrealCanvasPunchSoundCompanion::TickSound(const bool bAudible)
 	}
 	if (Sound.IsValid())
 	{
-		Sound->Tick(bAudible);
+		Sound->Tick(bAudible, Volume);
+	}
+}
+
+void FUnrealCanvasPunchSoundCompanion::Follow(const UMediaPlayer& Picture, const bool bWantsPlaying, const bool bAudible, const float Volume)
+{
+	using namespace UnrealCanvasPunchSoundCompanionDefs;
+
+	if (!Player.IsValid())
+	{
+		return;
+	}
+	TickSound(bAudible, Volume);
+
+	// A source with no sound needs no companion.
+	if (Player.IsValid() && Player->IsReady() && Player->GetDuration().GetTicks() > 0
+		&& Player->GetNumTracks(EMediaPlayerTrack::Audio) == 0)
+	{
+		bNoSound = true;
+		bNoSoundTrack = true;
+	}
+	if (!Player.IsValid() || bNoSound)
+	{
+		Close();
+		return;
+	}
+
+	if (!bWantsPlaying || !bAudible || !Picture.IsPlaying())
+	{
+		if (Player->IsPlaying())
+		{
+			Player->Pause();
+		}
+		return;
+	}
+	if (!Player->IsReady())
+	{
+		return;
+	}
+
+	const double Now = FPlatformTime::Seconds();
+	const int64 PictureTicks = Picture.GetTime().GetTicks();
+	if (!Player->IsPlaying())
+	{
+		Player->Seek(FTimespan(PictureTicks));
+		Player->Play();
+		LastFollowSeekAt = Now;
+		return;
+	}
+	const int64 SoundTicks = RenderedTicks();
+	if (SoundTicks >= 0 && Now - LastFollowSeekAt > FollowSeekLandSeconds
+		&& FMath::Abs(SoundTicks - PictureTicks) > FTimespan::FromSeconds(SeekDriftSeconds).GetTicks())
+	{
+		UE_LOGF(LogUnrealCanvasPunchSound, Verbose, "punch sound moved from %.3fs to the picture at %.3fs",
+			FTimespan(SoundTicks).GetTotalSeconds(), FTimespan(PictureTicks).GetTotalSeconds());
+		Player->Seek(FTimespan(PictureTicks));
+		LastFollowSeekAt = Now;
 	}
 }
 

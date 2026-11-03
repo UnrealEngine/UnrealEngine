@@ -175,9 +175,9 @@ static FAutoConsoleCommand GUnrealCanvasPunchStatus(
 		for (int32 Index = 0; Index < Extra.Num(); ++Index)
 		{
 			const FUnrealCanvasHolePunchRect& S = Extra[Index];
-			UE_LOGF(LogUnrealCanvasPunchDebug, Log, "surface %d: view='%ls' key='%ls' vis=%d ready=%d autoplay=%d group='%ls' offset=%.3f zoom=%.2f media: %ls",
-				Index, *S.View, *S.Key, S.bVisible ? 1 : 0, Binding->IsSurfaceContentReady(Index) ? 1 : 0,
-				S.bAutoplay ? 1 : 0, *S.Group, S.Offset, S.ZoomScale, *SUnrealCanvasHolePunchMedia::DescribeLiveState(2 + Index));
+			UE_LOGF(LogUnrealCanvasPunchDebug, Log, "surface %d (slot %d): view='%ls' key='%ls' vis=%d ready=%d autoplay=%d group='%ls' offset=%.3f zoom=%.2f media: %ls",
+				Index, S.SurfaceSlot, *S.View, *S.Key, S.bVisible ? 1 : 0, Binding->IsSurfaceInSlotReady(S.SurfaceSlot) ? 1 : 0,
+				S.bAutoplay ? 1 : 0, *S.Group, S.Offset, S.ZoomScale, *SUnrealCanvasHolePunchMedia::DescribeLiveState(S.SurfaceSlot));
 		}
 		UE_LOGF(LogUnrealCanvasPunchDebug, Log, "tmv mip select: %ls, %d registration(s), %d media texture(s) tracked",
 			UnrealCanvasPunchMipSelect::IsEnabled() ? TEXT("on") : TEXT("off"), FUnrealCanvasPunchTileVisibilityRegistration::NumLive(),

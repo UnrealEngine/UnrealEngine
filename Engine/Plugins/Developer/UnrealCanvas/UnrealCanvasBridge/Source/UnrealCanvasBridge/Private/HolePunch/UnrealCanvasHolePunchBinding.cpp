@@ -67,9 +67,49 @@ static bool ParseCssRgb(const FString& Css, FLinearColor& Out)
 	return true;
 }
 
+/** A number, or keys [[t, v], ...] (FUnrealCanvasPunchKeyedValue). False when the field is
+ *  neither; keys that are not two finite numbers are left out. */
+static bool ParseKeyedValue(const FJsonObject& Obj, const TCHAR* Field, FUnrealCanvasPunchKeyedValue& Out)
+{
+	const TSharedPtr<FJsonValue> Value = Obj.TryGetField(Field);
+	if (!Value.IsValid())
+	{
+		return false;
+	}
+	if (Value->Type == EJson::Number)
+	{
+		const double Number = Value->AsNumber();
+		Out.Constant = FMath::IsFinite(Number) ? Number : 1.0;
+		return true;
+	}
+	const TArray<TSharedPtr<FJsonValue>>* Keys = nullptr;
+	if (!Value->TryGetArray(Keys))
+	{
+		return false;
+	}
+	constexpr int32 MaxKeys = 256;
+	for (const TSharedPtr<FJsonValue>& Key : *Keys)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Pair = nullptr;
+		double Seconds = 0.0, KeyValue = 0.0;
+		if (Out.Keys.Num() < MaxKeys && Key.IsValid() && Key->TryGetArray(Pair) && Pair->Num() == 2
+			&& (*Pair)[0].IsValid() && (*Pair)[0]->TryGetNumber(Seconds) && FMath::IsFinite(Seconds)
+			&& (*Pair)[1].IsValid() && (*Pair)[1]->TryGetNumber(KeyValue) && FMath::IsFinite(KeyValue))
+		{
+			Out.Keys.Add(FUnrealCanvasPunchKeyedValue::FKey{Seconds, KeyValue});
+		}
+	}
+	Out.Keys.StableSort([](const FUnrealCanvasPunchKeyedValue::FKey& A, const FUnrealCanvasPunchKeyedValue::FKey& B)
+	{
+		return A.Seconds < B.Seconds;
+	});
+	return true;
+}
+
 /** The media fields every surface can carry, the primary and each extra one:
  *  its key, autoplay, zoom ({"s":scale,"x":px,"y":px}), a preview's plan, its
- *  trim window ({"start":s,"end":s}), its sync group and offset, the
+ *  trim window ({"start":s,"end":s}), its sync group and offset, its timeline
+ *  window ({"start":s,"end":s}), opacity and volume, the
  *  rounded corners of a surface the punch covers to its edges, and the page's
  *  boxes over it ([{"x","y","w","h"}] in CSS pixels from its top left
  *  corner), which need its size parsed first. */
@@ -96,6 +136,19 @@ static void ParseMediaSurfaceFields(const FJsonObject& Obj, FUnrealCanvasHolePun
 	{
 		(*Range)->TryGetNumberField(TEXT("start"), Out.RangeStart);
 		(*Range)->TryGetNumberField(TEXT("end"), Out.RangeEnd);
+	}
+	const TSharedPtr<FJsonObject>* Window = nullptr;
+	if (Obj.TryGetObjectField(TEXT("window"), Window)
+		&& (*Window)->TryGetNumberField(TEXT("start"), Out.WindowStart) && FMath::IsFinite(Out.WindowStart)
+		&& (*Window)->TryGetNumberField(TEXT("end"), Out.WindowEnd) && FMath::IsFinite(Out.WindowEnd))
+	{
+		Out.bHasWindow = true;
+	}
+	ParseKeyedValue(Obj, TEXT("opacity"), Out.Opacity);
+	FUnrealCanvasPunchKeyedValue Volume;
+	if (ParseKeyedValue(Obj, TEXT("volume"), Volume))
+	{
+		Out.Volume = MoveTemp(Volume);
 	}
 	const TSharedPtr<FJsonObject>* Zoom = nullptr;
 	if (Obj.TryGetObjectField(TEXT("zoom"), Zoom))
@@ -299,6 +352,7 @@ void UUnrealCanvasHolePunchBinding::SetRect(const FString& RectJson)
 		}
 
 		Latest = R;
+		SurfaceSlots.Assign(NewSurfaces, R.ReceivedAt);
 		Surfaces = MoveTemp(NewSurfaces);
 		Ring[WriteCount % RingSize] = R;
 		SurfaceRing[WriteCount % RingSize] = Surfaces;
@@ -362,12 +416,11 @@ FString UUnrealCanvasHolePunchBinding::MediaControl(const FString& CommandJson)
 	{
 		if (Key != Primary.Key)
 		{
-			const TArray<FUnrealCanvasHolePunchRect> Extra = GetSurfaces();
-			for (int32 Index = 0; Index < Extra.Num(); ++Index)
+			for (const FUnrealCanvasHolePunchRect& Surface : GetSurfaces())
 			{
-				if (Extra[Index].Key == Key && FUnrealCanvasPunchMediaKinds::Contains(Extra[Index].View))
+				if (Surface.Key == Key && FUnrealCanvasPunchMediaKinds::Contains(Surface.View))
 				{
-					return RunMediaControl(2 + Index, CommandJson);
+					return RunMediaControl(Surface.SurfaceSlot, CommandJson);
 				}
 			}
 			return FString();
@@ -427,13 +480,13 @@ UUnrealCanvasHolePunchBinding::FGroupMembers UUnrealCanvasHolePunchBinding::GetG
 	{
 		if (R.Group == Group && FUnrealCanvasPunchMediaKinds::Contains(R.View))
 		{
-			Out.Add(FGroupMember{Slot, R.Key, R.Offset});
+			Out.Add(FGroupMember{Slot, R.Key, R.Offset, R.bHasWindow, R.WindowStart, R.WindowEnd});
 		}
 	};
 	Add(Latest, 0);
-	for (int32 Index = 0; Index < Surfaces.Num(); ++Index)
+	for (const FUnrealCanvasHolePunchRect& Surface : Surfaces)
 	{
-		Add(Surfaces[Index], 2 + Index);
+		Add(Surface, Surface.SurfaceSlot);
 	}
 	return Out;
 }
@@ -447,6 +500,21 @@ static TArray<int32, TInlineAllocator<16>> SlotsOf(const UUnrealCanvasHolePunchB
 		Slots.Add(Member.Slot);
 	}
 	return Slots;
+}
+
+/** Runs the group up to Now for the members. One with a window whose tier has not reported yet
+ *  stands in with the rect's window (FUnrealCanvasPunchSyncGroup::ExpectMember). */
+static FUnrealCanvasPunchSyncGroup::FClock AdvanceGroup(FUnrealCanvasPunchSyncGroup& Group,
+	const UUnrealCanvasHolePunchBinding::FGroupMembers& Members, double Now)
+{
+	for (const UUnrealCanvasHolePunchBinding::FGroupMember& Member : Members)
+	{
+		if (Member.bHasWindow)
+		{
+			Group.ExpectMember(Member.Slot, Member.WindowStart, Member.WindowEnd);
+		}
+	}
+	return Group.Advance(Now, SlotsOf(Members));
 }
 
 FUnrealCanvasPunchSyncGroup& UUnrealCanvasHolePunchBinding::FindOrAddSyncGroup(const FString& Id)
@@ -468,7 +536,18 @@ bool UUnrealCanvasHolePunchBinding::GetGroupClock(const FString& Group, FUnrealC
 	{
 		return false;
 	}
-	Out = FindOrAddSyncGroup(Group).Advance(FPlatformTime::Seconds(), SlotsOf(Members));
+	Out = AdvanceGroup(FindOrAddSyncGroup(Group), Members, FPlatformTime::Seconds());
+	return true;
+}
+
+bool UUnrealCanvasHolePunchBinding::PeekGroupClock(const FString& Group, FUnrealCanvasPunchSyncGroup::FClock& Out) const
+{
+	const FUnrealCanvasPunchSyncGroup* Found = SyncGroups.Find(Group);
+	if (!Found)
+	{
+		return false;
+	}
+	Out = Found->Peek(FPlatformTime::Seconds());
 	return true;
 }
 
@@ -552,11 +631,23 @@ FString UUnrealCanvasHolePunchBinding::RunGroupControl(const FJsonObject& Comman
 	FUnrealCanvasPunchSyncGroup* Group = &FindOrAddSyncGroup(Id);
 
 	// Brought up to now first, so a pause stops it where it is.
-	const TArray<int32, TInlineAllocator<16>> Slots = SlotsOf(Members);
-	Group->Advance(Now, Slots);
+	AdvanceGroup(*Group, Members, Now);
+
+	// A timeline's length and end, kept until a command changes them.
+	double Length = 0.0;
+	if (Command.TryGetNumberField(TEXT("length"), Length))
+	{
+		Group->SetLength(Length, Now);
+	}
+	bool bLoop = true;
+	if (Command.TryGetBoolField(TEXT("loop"), bLoop))
+	{
+		Group->SetLooping(bLoop);
+	}
+
 	if (Action == TEXT("play"))
 	{
-		Group->Play();
+		Group->Play(Now);
 	}
 	else if (Action == TEXT("pause"))
 	{
@@ -572,7 +663,7 @@ FString UUnrealCanvasHolePunchBinding::RunGroupControl(const FJsonObject& Comman
 		}
 	}
 	UE_LOGF(LogUnrealCanvasHolePunch, Log, "sync group '%ls' %ls (%d member(s))", *Id, *Action, Members.Num());
-	const FUnrealCanvasPunchSyncGroup::FClock Clock = Group->Advance(Now, Slots);
+	const FUnrealCanvasPunchSyncGroup::FClock Clock = AdvanceGroup(*Group, Members, Now);
 	return Members.IsEmpty() ? FString() : GroupStateJson(Id, *Group, Clock, Members);
 }
 
@@ -590,6 +681,7 @@ FString UUnrealCanvasHolePunchBinding::GroupStateJson(const FString& Id, const F
 	// One call for every member, each one's state from its own tier, as a
 	// command naming its key would answer.
 	TArray<TSharedPtr<FJsonValue>> MemberStates;
+	TArray<TSharedPtr<FJsonValue>> FailedKeys;
 	const FString StateCommand = TEXT("{\"op\":\"state\"}");
 	for (const FGroupMember& Member : Members)
 	{
@@ -601,11 +693,21 @@ FString UUnrealCanvasHolePunchBinding::GroupStateJson(const FString& Id, const F
 			MemberState = MakeShared<FJsonObject>();
 			MemberState->SetBoolField(TEXT("ready"), false);
 		}
+		const FUnrealCanvasPunchSyncGroup::FReport* Report = Group.FindReport(Member.Slot);
+		bool bFailed = false;
+		MemberState->TryGetBoolField(TEXT("failed"), bFailed);
+		bFailed = bFailed || (Report && Report->bFailed);
 		MemberState->SetStringField(TEXT("key"), Member.Key);
 		MemberState->SetNumberField(TEXT("offset"), Member.Offset);
+		MemberState->SetBoolField(TEXT("failed"), bFailed);
 		MemberStates.Add(MakeShared<FJsonValueObject>(MemberState));
+		if (bFailed)
+		{
+			FailedKeys.Add(MakeShared<FJsonValueString>(Member.Key));
+		}
 	}
 	State->SetArrayField(TEXT("members"), MemberStates);
+	State->SetArrayField(TEXT("failedKeys"), FailedKeys);
 
 	FString Out;
 	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer =
@@ -661,7 +763,7 @@ FString UUnrealCanvasHolePunchBinding::GetViewExtensions()
 
 FString UUnrealCanvasHolePunchBinding::GetPunchFeatures()
 {
-	return TEXT("[\"meshWipe\",\"surfaces\",\"videoSurfaces\",\"videoZoom\",\"videoPlans\",\"videoBlend\",\"videoPlanTurns\",\"videoSync\",\"contentState\",\"covers\",\"liveSurfaces\"]");
+	return TEXT("[\"meshWipe\",\"surfaces\",\"videoSurfaces\",\"videoZoom\",\"videoPlans\",\"videoBlend\",\"videoPlanTurns\",\"videoSync\",\"contentState\",\"covers\",\"liveSurfaces\",\"videoTimeline\"]");
 }
 
 FString UUnrealCanvasHolePunchBinding::GetContentState()
@@ -739,33 +841,89 @@ TArray<FUnrealCanvasHolePunchRect> UUnrealCanvasHolePunchBinding::GetSurfaces() 
 	return Surfaces;
 }
 
-bool UUnrealCanvasHolePunchBinding::GetSurface(int32 Index, FUnrealCanvasHolePunchRect& Out) const
+/** The surface given `Slot` in a list of extra surfaces, null when none is. */
+static const FUnrealCanvasHolePunchRect* FindSurfaceInSlot(const TArray<FUnrealCanvasHolePunchRect>& InSurfaces, int32 Slot)
+{
+	return InSurfaces.FindByPredicate([Slot](const FUnrealCanvasHolePunchRect& R) { return R.SurfaceSlot == Slot; });
+}
+
+static_assert(FUnrealCanvasPunchSurfaceSlots::KeepSeconds > UUnrealCanvasHolePunchBinding::SurfaceGraceSeconds,
+	"A slot must outlive the tiers that keep a dropped surface, or another surface takes it from them");
+
+void FUnrealCanvasPunchSurfaceSlots::Assign(TArray<FUnrealCanvasHolePunchRect>& InSurfaces, double Now)
+{
+	TArray<FString, TInlineAllocator<16>> Identities;
+	TSet<FString> Named;
+	for (int32 Index = 0; Index < InSurfaces.Num(); ++Index)
+	{
+		const FString& Key = InSurfaces[Index].Key;
+		FString Identity = Key.IsEmpty() ? FString() : TEXT("key:") + Key;
+		if (Identity.IsEmpty() || Named.Contains(Identity))
+		{
+			Identity = FString::Printf(TEXT("place:%d"), Index);
+		}
+		Named.Add(Identity);
+		Identities.Add(MoveTemp(Identity));
+	}
+
+	// Freed before any is handed out, so a list that churns reuses low slots.
+	for (auto It = Entries.CreateIterator(); It; ++It)
+	{
+		if (!Named.Contains(It.Key()) && Now - It.Value().LastNamedAt > KeepSeconds)
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	for (int32 Index = 0; Index < InSurfaces.Num(); ++Index)
+	{
+		FEntry* Entry = Entries.Find(Identities[Index]);
+		if (!Entry)
+		{
+			TSet<int32> Taken;
+			for (const TPair<FString, FEntry>& Pair : Entries)
+			{
+				Taken.Add(Pair.Value.Slot);
+			}
+			int32 Free = 2;
+			while (Taken.Contains(Free))
+			{
+				++Free;
+			}
+			Entry = &Entries.Add(Identities[Index], FEntry{Free, Now});
+		}
+		Entry->LastNamedAt = Now;
+		InSurfaces[Index].SurfaceSlot = Entry->Slot;
+	}
+}
+
+bool UUnrealCanvasHolePunchBinding::GetSurfaceInSlot(int32 Slot, FUnrealCanvasHolePunchRect& Out) const
 {
 	FScopeLock ScopeLock(&Lock);
-	if (!Surfaces.IsValidIndex(Index))
+	const FUnrealCanvasHolePunchRect* Found = FindSurfaceInSlot(Surfaces, Slot);
+	if (!Found)
 	{
 		return false;
 	}
-	Out = Surfaces[Index];
+	Out = *Found;
 	return true;
 }
 
-bool UUnrealCanvasHolePunchBinding::GetDelayedSurface(int32 Index, float DelaySeconds, FUnrealCanvasHolePunchRect& Out) const
+bool UUnrealCanvasHolePunchBinding::GetDelayedSurfaceInSlot(int32 Slot, float DelaySeconds, FUnrealCanvasHolePunchRect& Out) const
 {
 	FScopeLock ScopeLock(&Lock);
-	if (!Surfaces.IsValidIndex(Index))
+	const FUnrealCanvasHolePunchRect* Current = FindSurfaceInSlot(Surfaces, Slot);
+	if (!Current)
 	{
 		return false;
 	}
-	// History counts only while the same surface held this index: the list
-	// can reorder, and another tile's old rect must not pull this one aside.
-	const FUnrealCanvasHolePunchRect& Current = Surfaces[Index];
-	const FString Sig = MakeSignature(Current);
-	Out = DelayGeometry(Current, DelaySeconds, [this, Index, &Current, &Sig](int64 Entry) -> const FUnrealCanvasHolePunchRect*
+	// History counts only while the same surface held this slot: one without a
+	// key goes by its place, and another tile's old rect must not pull it aside.
+	const FString Sig = MakeSignature(*Current);
+	Out = DelayGeometry(*Current, DelaySeconds, [this, Slot, Current, &Sig](int64 Entry) -> const FUnrealCanvasHolePunchRect*
 	{
-		const TArray<FUnrealCanvasHolePunchRect>& Then = SurfaceRing[Entry % RingSize];
-		return Then.IsValidIndex(Index) && Then[Index].Label == Current.Label && MakeSignature(Then[Index]) == Sig
-			? &Then[Index] : nullptr;
+		const FUnrealCanvasHolePunchRect* Then = FindSurfaceInSlot(SurfaceRing[Entry % RingSize], Slot);
+		return Then && Then->Label == Current->Label && MakeSignature(*Then) == Sig ? Then : nullptr;
 	});
 	return true;
 }
@@ -802,18 +960,19 @@ bool UUnrealCanvasHolePunchBinding::IsSlotReadyFor(int32 Slot, const FString& Si
 	return State && State->bReady && State->Sig == Sig;
 }
 
-bool UUnrealCanvasHolePunchBinding::IsSurfaceContentReady(int32 Index) const
+bool UUnrealCanvasHolePunchBinding::IsSurfaceInSlotReady(int32 Slot) const
 {
 	FString Sig;
 	{
 		FScopeLock ScopeLock(&Lock);
-		if (!Surfaces.IsValidIndex(Index))
+		const FUnrealCanvasHolePunchRect* Found = FindSurfaceInSlot(Surfaces, Slot);
+		if (!Found)
 		{
 			return false;
 		}
-		Sig = MakeSignature(Surfaces[Index]);
+		Sig = MakeSignature(*Found);
 	}
-	return IsSlotReadyFor(2 + Index, Sig);
+	return IsSlotReadyFor(Slot, Sig);
 }
 
 bool UUnrealCanvasHolePunchBinding::IsWipeContentReady() const
