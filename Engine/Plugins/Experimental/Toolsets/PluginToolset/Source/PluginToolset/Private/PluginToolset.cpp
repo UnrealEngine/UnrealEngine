@@ -525,11 +525,7 @@ FString UPluginToolset::CreatePlugin(
 	}
 
 	FText TemplateError;
-#if UE59_COMPAT // 5.8's FPluginTemplateDescription::OnPluginCreated takes no error out-parameter
-	Template->OnPluginCreated(NewPlugin);
-#else
-	Template->OnPluginCreated(NewPlugin, TemplateError);
-#endif
+	Template->OnPluginCreated(NewPlugin, TemplateError); // UE 5.9 has UE6's overload with the error out-parameter
 	if (!TemplateError.IsEmpty())
 	{
 		UE::PluginToolset::Private::RaiseError(TemplateError.ToString());
