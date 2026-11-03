@@ -22,6 +22,7 @@ CustomizableObjectMeshUpdate.cpp: Helpers to stream in CustomizableObject skelet
 #include "Containers/Ticker.h"
 #include "ContentStreaming.h"
 #include "Engine/SkeletalMesh.h"
+#include "HAL/IConsoleManager.h"
 #include "MuR/LOD.h"
 #include "ProfilingDebugging/MiscTrace.h"
 #include "Streaming/RenderAssetUpdate.inl"
@@ -30,6 +31,12 @@ CustomizableObjectMeshUpdate.cpp: Helpers to stream in CustomizableObject skelet
 template class TRenderAssetUpdate<FSkelMeshUpdateContext>;
 
 #define UE_MUTABLE_UPDATE_MESH_REGION		TEXT("Task_Mutable_UpdateMesh")
+
+static TAutoConsoleVariable<bool> CVarRollbackCancelLODStreamingOnInitFailure(
+	TEXT("Mutable.Rollback.CancelLODStreamingOnInitFailure"),
+	true,
+	TEXT("If true, when a streamed LOD fails to initialize its render data, the streamer stops requesting that LOD and the more detailed ones until the mesh is regenerated. If false, the streamer keeps requesting it."),
+	ECVF_Default);
 
 FCustomizableObjectMeshStreamIn::FCustomizableObjectMeshStreamIn(
 	const UCustomizableObjectSkeletalMesh* InMesh,
@@ -276,6 +283,19 @@ void FCustomizableObjectMeshStreamIn::RequestMeshUpdate(const FContext& Context)
 }
 
 
+void FCustomizableObjectMeshStreamIn::CancelLODStreamingFrom(const UCustomizableObjectSkeletalMesh* Mesh, int32 FailedLODIdx)
+{
+	ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakMesh = TWeakObjectPtr<const UCustomizableObjectSkeletalMesh>(Mesh), FailedLODIdx]()
+	{
+		if (UCustomizableObjectSkeletalMesh* StreamedMesh = const_cast<UCustomizableObjectSkeletalMesh*>(WeakMesh.Get()))
+		{
+			FStreamableRenderResourceState& State = StreamedMesh->CachedSRRState;
+			const int32 NumLODsLessDetailedThanFailed = State.MaxNumLODs - FailedLODIdx - 1;
+			State.NumNonOptionalLODs = static_cast<uint8>(FMath::Max<int32>(FMath::Min<int32>(State.NumNonOptionalLODs, NumLODsLessDetailedThanFailed), State.NumResidentLODs));
+		}
+	});
+}
+
 void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool& bOutMarkRenderStateDirty)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectMeshStreamIn::ConvertMesh);
@@ -294,16 +314,7 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 		UE_LOGF(LogMutableCore, Warning, "Failed to generate LOD %d of %ls, its data may not be available. Cancelling the LOD streaming request.", UpdateContext->FailedLODIndex, *GetNameSafe(Mesh));
 
 		// The streamer would request the same LODs again. Stop it from requesting the failed LOD and the more detailed ones, until the mesh is regenerated.
-		ExecuteOnGameThread(UE_SOURCE_LOCATION,
-			[WeakMesh = TWeakObjectPtr<const UCustomizableObjectSkeletalMesh>(Mesh), FailedLODIdx = UpdateContext->FailedLODIndex - Context.AssetLODBias]()
-		{
-			if (UCustomizableObjectSkeletalMesh* StreamedMesh = const_cast<UCustomizableObjectSkeletalMesh*>(WeakMesh.Get()))
-			{
-				FStreamableRenderResourceState& State = StreamedMesh->CachedSRRState;
-				const int32 NumLODsLessDetailedThanFailed = State.MaxNumLODs - FailedLODIdx - 1;
-				State.NumNonOptionalLODs = static_cast<uint8>(FMath::Max<int32>(FMath::Min<int32>(State.NumNonOptionalLODs, NumLODsLessDetailedThanFailed), State.NumResidentLODs));
-			}
-		});
+		CancelLODStreamingFrom(Mesh, UpdateContext->FailedLODIndex - Context.AssetLODBias);
 
 		Abort();
 		return;
@@ -375,6 +386,12 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 		const bool bInitSuccess = UE::Mutable::Private::SkeletalMeshConversionUtils::InitSkeletalMeshLODRenderData(*(const_cast<USkeletalMesh*>(Context.Mesh)), *SkeletalMesh, LODIndexAbsolute, bIsStreaming, bLODRenderSectionsModified, RenderToMutableMeshIndexMap);
 		if (!bInitSuccess)
 		{
+			if (CVarRollbackCancelLODStreamingOnInitFailure.GetValueOnAnyThread())
+			{
+				// Retrying would fail the same way.
+				CancelLODStreamingFrom(Mesh, LODIndex);
+			}
+
 			Abort();
 			return;
 		}

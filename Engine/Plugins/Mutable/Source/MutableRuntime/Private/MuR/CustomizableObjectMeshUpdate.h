@@ -94,6 +94,8 @@ private:
 
 	void MarkRenderStateDirty(const FContext& Context);
 
+	static void CancelLODStreamingFrom(const UCustomizableObjectSkeletalMesh* Mesh, int32 FailedLODIdx);
+
 	/** Data of the MeshUpdate. */
 	TSharedPtr<FMutableMeshUpdateContext> UpdateContext;
 };

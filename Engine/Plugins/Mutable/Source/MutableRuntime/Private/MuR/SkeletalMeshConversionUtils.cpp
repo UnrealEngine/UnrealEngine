@@ -17,6 +17,7 @@
 #include "UObject/StrongObjectPtr.h"
 #include "Containers/Map.h"
 #include "GPUSkinVertexFactory.h"
+#include "HAL/IConsoleManager.h"
 #include "MeshUVChannelInfo.h"
 
 #include "Engine/SkeletalMesh.h"
@@ -28,6 +29,12 @@
 #include "Rendering/PositionVertexBuffer.h"
 #include "Rendering/StaticMeshVertexBuffer.h"
 #include "Rendering/MorphTargetVertexCodec.h"
+
+static TAutoConsoleVariable<bool> CVarRollbackStreamingLODInitAcceptsPartialMesh(
+	TEXT("Mutable.Rollback.StreamingLODInitAcceptsPartialMesh"),
+	true,
+	TEXT("If true, streaming a LOD in only requires the streamed Mutable mesh to contain the requested LOD. If false, the streamed mesh must have as many LODs as the render data, which meshes generated from skeletal mesh parameters never have."),
+	ECVF_Default);
 
 namespace UE::Mutable::Private
 {
@@ -2497,7 +2504,15 @@ namespace SkeletalMeshConversionUtils
 		const int32 NumLODs = InSkeletalMesh.LODs.Num();
 
 		FSkeletalMeshRenderData* RenderData = OutSkeletalMesh.GetResourceForRendering();
-		if (!RenderData || RenderData->LODRenderData.Num() != NumLODs)
+		if (bIsStreaming && CVarRollbackStreamingLODInitAcceptsPartialMesh.GetValueOnAnyThread())
+		{
+			// Streamed meshes only hold the LODs up to the requested one.
+			if (!RenderData || !RenderData->LODRenderData.IsValidIndex(LODIndex) || !InSkeletalMesh.LODs.IsValidIndex(LODIndex))
+			{
+				return false;
+			}
+		}
+		else if (!RenderData || RenderData->LODRenderData.Num() != NumLODs)
 		{
 			return false;
 		}
