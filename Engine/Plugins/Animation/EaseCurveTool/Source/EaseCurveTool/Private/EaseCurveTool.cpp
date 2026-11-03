@@ -21,6 +21,7 @@
 #include "ISequencer.h"
 #include "ISettingsModule.h"
 #include "ScopedTransaction.h"
+#include "UObject/UObjectBase.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SEaseCurveTool.h"
 
@@ -55,7 +56,7 @@ FEaseCurveTool::FEaseCurveTool(const TSharedRef<ISequencer>& InSequencer)
 
 FEaseCurveTool::~FEaseCurveTool()
 {
-	if (ToolSettings)
+	if (ToolSettings && UObjectInitialized())
 	{
 		ToolSettings->OnSequencerTypeSettingsChanged().RemoveAll(this);
 	}
