@@ -166,6 +166,12 @@ namespace UE::ShaderLibrary::Private
 			return FString::Printf(TEXT("ChunkID:%d Root:%s File:%s"), ChunkId, *MountPoint, *PakFilename);
 		}
 
+		/** True for the stand-in made for a known chunk id (AddKnownChunkIDs, chunk discovery) rather than a mounted pak */
+		bool IsChunkPlaceholder() const
+		{
+			return PakFilename == TEXT("Fake");
+		}
+
 		friend uint32 GetTypeHash(const FMountedPakFileInfo& InData)
 		{
 			return HashCombine(HashCombine(GetTypeHash(InData.PakFilename), GetTypeHash(InData.MountPoint)), ::GetTypeHash(InData.ChunkId));
@@ -200,6 +206,11 @@ namespace UE::ShaderLibrary::Private
 
 		/** Even putting aside chunking, each named library can be potentially comprised of multiple files */
 		TArray<FShaderLibraryInstancePriorityPair> Components;
+
+		/** Chunk library name -> the pak whose mount opened that component. Several paks can report the same chunk id,
+		  * and only the opening one closes it. Guarded by ComponentsMutex.
+		  */
+		TMap<FString, FString> ComponentOpeningPakFiles;
 
 		FNamedShaderLibrary(const FString& InLogicalName, const EShaderPlatform InShaderPlatform, const FString& InBaseDirectory)
 			: LogicalName(InLogicalName)
@@ -303,7 +314,11 @@ namespace UE::ShaderLibrary::Private
 			if (!HasComponent(ChunkInfo.ChunkLibraryName))
 			{
 				// Parts of shader library might be in the UFS (e.g. .metallibs), hence we need to look for them in the appropriate directory.
-				OpenShaderCode(Directory, ChunkInfo.ChunkLibraryName, ChunkInfo.ChunkId, ChunkInfo.Priority);
+				if (OpenShaderCode(Directory, ChunkInfo.ChunkLibraryName, ChunkInfo.ChunkId, ChunkInfo.Priority) && !MountInfo.IsChunkPlaceholder())
+				{
+					FRWScopeLock WriteLock(ComponentsMutex, SLT_Write);
+					ComponentOpeningPakFiles.Add(ChunkInfo.ChunkLibraryName, MountInfo.PakFilename);
+				}
 			}
 		}
 
@@ -345,6 +360,22 @@ namespace UE::ShaderLibrary::Private
 			{
 				UE_LOGF(LogShaderLibrary, Verbose, "Keeping shader library '%ls' open on unmount of '%ls': another mounted pak maps to it", *ChunkInfo.ChunkLibraryName, *MountInfo.PakFilename);
 				return;
+			}
+
+			/** A pak that reports the chunk id of a component it didn't open (e.g. a plugin pak whose trailer records chunk 0 beside the game's
+			  * pakchunk0) must not close it: its shaders are still in use. A component without a recorded opener keeps the old behavior.
+			  */
+			{
+				FRWScopeLock WriteLock(ComponentsMutex, SLT_Write);
+				if (const FString* OpeningPakFile = ComponentOpeningPakFiles.Find(ChunkInfo.ChunkLibraryName))
+				{
+					if (*OpeningPakFile != MountInfo.PakFilename)
+					{
+						UE_LOGF(LogShaderLibrary, Display, "Keeping shader library component '%ls' open on unmount of '%ls': it was opened by '%ls'", *ChunkInfo.ChunkLibraryName, *MountInfo.PakFilename, **OpeningPakFile);
+						return;
+					}
+					ComponentOpeningPakFiles.Remove(ChunkInfo.ChunkLibraryName);
+				}
 			}
 
 			CloseShaderCode(Directory, ChunkInfo.ChunkLibraryName, ChunkInfo.ChunkId);
