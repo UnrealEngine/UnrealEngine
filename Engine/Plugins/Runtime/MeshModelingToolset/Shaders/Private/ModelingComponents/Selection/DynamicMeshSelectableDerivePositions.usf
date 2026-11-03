@@ -3,23 +3,24 @@
 #include "/Engine/Public/Platform.ush"
 
 Buffer<float> MeshPositions;
-Buffer<uint> VertexIDPerRenderable;
+Buffer<uint> MeshVertexIDPerRenderableVertex;
+
 RWBuffer<float> OutRenderablePositions;
 
-uint NumRenderableVerts;
+uint NumRenderableVertices;
 
 [numthreads(THREAD_GROUP_SIZE, 1, 1)]
-void DeriveRenderablePositionsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+void DeriveRenderablePositionsCS(uint3 InDispatchThreadId : SV_DispatchThreadID)
 {
-	const uint RenderableVertIndex = DispatchThreadId.x;
-	if (RenderableVertIndex >= NumRenderableVerts)
+	const uint RenderableVertexIndex = InDispatchThreadId.x;
+	if (RenderableVertexIndex >= NumRenderableVertices)
 	{
 		return;
 	}
 
-	const uint MeshVertexID = VertexIDPerRenderable[RenderableVertIndex];
+	const uint MeshVertexID = MeshVertexIDPerRenderableVertex[RenderableVertexIndex];
 	const uint SourceBase = MeshVertexID * 3u;
-	const uint DestBase = RenderableVertIndex * 3u;
+	const uint DestBase = RenderableVertexIndex * 3u;
 
 	OutRenderablePositions[DestBase + 0u] = MeshPositions[SourceBase + 0u];
 	OutRenderablePositions[DestBase + 1u] = MeshPositions[SourceBase + 1u];

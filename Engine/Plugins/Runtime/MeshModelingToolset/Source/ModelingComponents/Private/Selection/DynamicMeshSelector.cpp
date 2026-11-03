@@ -16,7 +16,6 @@
 #include "Selection/DynamicMeshPolygroupTransformer.h"
 #include "Selection/DynamicMeshSelectables.h"
 #include "Selection/DynamicMeshSelectionVisualizer.h"
-#include "Selection/DynamicMeshSelectionVisualizerV2.h"
 #include "Selection/ToolSelectionUtil.h"
 #include "ToolDataVisualizer.h"
 #include "Parameterization/MeshDijkstra.h"
@@ -26,29 +25,12 @@
 
 using namespace UE::Geometry;
 
-static TAutoConsoleVariable<int32> CVarGeometrySelectionManager_FullSelectionHoverHighlights(
-	TEXT("modeling.Selection.FullHoverHighlights"),
-	1,
-	TEXT("Use full selection hover highlights instead of simplified highlights")
-);
-
 #define LOCTEXT_NAMESPACE "FBaseDynamicMeshSelector"
 
-
-static TAutoConsoleVariable<int32> CVarModelingSelectionUseVisualizerV2(
-	TEXT("modeling.Selection.UseVisualizerV2"),
-	0,
-	TEXT("Use the SceneViewExtension-based mesh element selection visualizer instead of the PreviewGeometry-based one")
-);
 
 static UDynamicMeshSelectionVisualizer* AsDynamicMeshSelectionVisualizer(IGeometrySelectionVisualizer* Visualizer)
 {
 	return Cast<UDynamicMeshSelectionVisualizer>(Visualizer);
-}
-
-static UDynamicMeshSelectionVisualizerV2* AsDynamicMeshSelectionVisualizerV2(IGeometrySelectionVisualizer* Visualizer)
-{
-	return Cast<UDynamicMeshSelectionVisualizerV2>(Visualizer);
 }
 
 
@@ -967,12 +949,6 @@ void FBaseDynamicMeshSelector::AccumulateSelectionBounds(const FGeometrySelectio
 
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void FBaseDynamicMeshSelector::AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, bool bIsForPreview)
-{
-	// where if bIsForPreview is true, we are mapping faces to edges
-	AccumulateSelectionElements(Selection, Elements, bTransformToWorld, EEnumerateSelectionMapping::Default | (bIsForPreview ? EEnumerateSelectionMapping::FacesToEdges : EEnumerateSelectionMapping::None));
-}
-
 void FBaseDynamicMeshSelector::AccumulateSelectionElements(const FGeometrySelection& Selection, FGeometrySelectionElements& Elements, bool bTransformToWorld, const EEnumerateSelectionMapping Flags)
 {
 	const FTransform UseWorldTransform = GetLocalToWorldTransform();
@@ -1007,115 +983,70 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-
 FDynamicMeshSelectables& FBaseDynamicMeshSelector::GetSelectables()
 {
 	checkf(TargetMesh.IsValid(), TEXT("FBaseDynamicMeshSelector used before Initialize / after Shutdown or Sleep"));
+
 	if (Selectables.IsValid() == false)
 	{
-		Selectables = MakePimpl<FDynamicMeshSelectables>([WeakMesh = TargetMesh]() -> const FDynamicMesh3*
-		{
-			UDynamicMesh* Mesh = WeakMesh.Get();
-			return Mesh != nullptr ? Mesh->GetMeshPtr() : nullptr;
-		});
+		Selectables = MakePimpl<FDynamicMeshSelectables>(
+			[WeakMesh = TargetMesh]() -> const FDynamicMesh3*
+			{
+				UDynamicMesh* Mesh = WeakMesh.Get();
+				return Mesh != nullptr ? Mesh->GetMeshPtr() : nullptr;
+			},
+			[this]() -> const FGroupTopology*
+			{
+				return GetGroupTopology();
+			});
 	}
+
 	return *Selectables;
 }
 
 TScriptInterface<IGeometrySelectionVisualizer> FBaseDynamicMeshSelector::CreateVisualizer(UObject* Outer, UWorld* World)
 {
-	if (CVarModelingSelectionUseVisualizerV2.GetValueOnGameThread() != 0
-		&& FDynamicMeshSelectables::IsGPUSupported())
+	if (FDynamicMeshSelectables::IsGPUSupported() == false)
 	{
-		UDynamicMeshSelectionVisualizerV2* VisualizerV2 = NewObject<UDynamicMeshSelectionVisualizerV2>(Outer);
-		SelectablesChangedHandle = GetSelectables().OnChanged().AddUObject(
-			VisualizerV2, &UDynamicMeshSelectionVisualizerV2::HandleSelectablesChanged);
-
-		VisualizerV2->Initialize(World);
-
-		return TScriptInterface<IGeometrySelectionVisualizer>(VisualizerV2);
+		return TScriptInterface<IGeometrySelectionVisualizer>();
 	}
 
 	UDynamicMeshSelectionVisualizer* Visualizer = NewObject<UDynamicMeshSelectionVisualizer>(Outer);
-	Visualizer->SetTargetMesh(TargetMesh.Get());
+	SelectablesChangedHandle = GetSelectables().OnChanged().AddUObject(
+		Visualizer, &UDynamicMeshSelectionVisualizer::HandleSelectablesChanged);
+
 	Visualizer->Initialize(World);
+
 	return TScriptInterface<IGeometrySelectionVisualizer>(Visualizer);
 }
 
 void FBaseDynamicMeshSelector::DestroyVisualizer(IGeometrySelectionVisualizer* InVisualizer)
 {
-	if (UDynamicMeshSelectionVisualizerV2* VisualizerV2 = AsDynamicMeshSelectionVisualizerV2(InVisualizer))
+	UDynamicMeshSelectionVisualizer* Visualizer = AsDynamicMeshSelectionVisualizer(InVisualizer);
+	if (Visualizer == nullptr)
 	{
-		if (Selectables.IsValid())
-		{
-			Selectables->OnChanged().Remove(SelectablesChangedHandle);
-		}
-		SelectablesChangedHandle.Reset();
-		VisualizerV2->Shutdown();
 		return;
 	}
 
-	if (UDynamicMeshSelectionVisualizer* Visualizer = AsDynamicMeshSelectionVisualizer(InVisualizer))
+	if (Selectables.IsValid())
 	{
-		Visualizer->Shutdown();
+		Selectables->OnChanged().Remove(SelectablesChangedHandle);
 	}
+	SelectablesChangedHandle.Reset();
+	Visualizer->Shutdown();
 }
 
 
 void FBaseDynamicMeshSelector::UpdateVisualizerSelection(IGeometrySelectionVisualizer* InVisualizer, const FGeometrySelection& Selection)
 {
-	if (UDynamicMeshSelectionVisualizerV2* VisualizerV2 = AsDynamicMeshSelectionVisualizerV2(InVisualizer))
-	{
-		if (TargetMesh.IsValid() && VisualizerV2->IsSelectionDirty())
-		{
-			VisualizerV2->SetLocalToWorld(GetLocalToWorldTransform());
-			VisualizerV2->SetSelection(Selection, GetSelectables());
-		}
-		return;
-	}
-
 	UDynamicMeshSelectionVisualizer* Visualizer = AsDynamicMeshSelectionVisualizer(InVisualizer);
-	if (Visualizer == nullptr || TargetMesh.IsValid() == false)
+	if (Visualizer == nullptr || TargetMesh.IsValid() == false || Visualizer->IsSelectionDirty() == false)
 	{
 		return;
 	}
 
-	const EGeometrySelectionVisualizerDirtyFlags DirtyFlags = Visualizer->GetDirtyFlags();
-
-	if (EnumHasAnyFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::Selection))
-	{
-		FGeometrySelectionElements SelectionElements;
-		FBaseDynamicMeshSelector::AccumulateSelectionElements(Selection, SelectionElements, true, EEnumerateSelectionMapping::Default);
-		Visualizer->SetSelection(SelectionElements);
-	}
-
-	if (EnumHasAnyFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::Selectable))
-	{
-		FGeometrySelection AllElementSelection;
-		AllElementSelection.ElementType = Selection.ElementType;
-		AllElementSelection.TopologyType = Selection.TopologyType;
-
-		// Get full selection, according to the type and topo of AllElementSelection
-		FBaseDynamicMeshSelector::InitializeSelectionFromPredicate(AllElementSelection, [](FGeoSelectionID) -> bool { return true; }, EInitializeSelectionMode::All, &Selection);
-
-		FGeometrySelectionElements AllElements;
-		FBaseDynamicMeshSelector::AccumulateSelectionElements(AllElementSelection, AllElements, true, EEnumerateSelectionMapping::FacesToEdges);
-		Visualizer->SetSelectable(AllElements);
-	}
-
-	if (EnumHasAnyFlags(DirtyFlags, EGeometrySelectionVisualizerDirtyFlags::SoftSelection))
-	{
-		FGeometrySelection SoftSelectionEdges;
-		SoftSelectionEdges.TopologyType = Selection.TopologyType;
-		SoftSelectionEdges.ElementType = EGeometryElementType::Edge;
-		FBaseDynamicMeshSelector::ConvertSelection(Selection.GetSoftSelectedVertices(), SoftSelectionEdges, EEnumerateSelectionConversionParams::ExpandSelection);
-
-		FGeometrySelectionElements SoftSelectionElements;
-		FBaseDynamicMeshSelector::AccumulateSelectionElements(SoftSelectionEdges, SoftSelectionElements, true, EEnumerateSelectionMapping::Default);
-		Visualizer->SetSoftSelection(SoftSelectionElements);
-	}
+	Visualizer->SetLocalToWorld(GetLocalToWorldTransform());
+	Visualizer->SetSelection(Selection, GetSelectables());
 }
 
 
@@ -1124,92 +1055,14 @@ void FBaseDynamicMeshSelector::UpdateVisualizerHover(
 	const FGeometrySelection& HoverPreview,
 	const FGeometrySelection& CurrentSelection)
 {
-	if (UDynamicMeshSelectionVisualizerV2* VisualizerV2 = AsDynamicMeshSelectionVisualizerV2(InVisualizer))
-	{
-		if (TargetMesh.IsValid() && VisualizerV2->IsHoverDirty())
-		{
-			VisualizerV2->SetHover(HoverPreview, CurrentSelection, GetSelectables());
-		}
-		return;
-	}
-
 	UDynamicMeshSelectionVisualizer* Visualizer = AsDynamicMeshSelectionVisualizer(InVisualizer);
-	if (Visualizer == nullptr || TargetMesh.IsValid() == false)
+	if (Visualizer == nullptr || TargetMesh.IsValid() == false || Visualizer->IsHoverDirty() == false)
 	{
 		return;
 	}
 
-	if (EnumHasAnyFlags(Visualizer->GetDirtyFlags(), EGeometrySelectionVisualizerDirtyFlags::Hover) == false)
-	{
-		return;
-	}
-
-	FGeometrySelection OverSelected;
-	FGeometrySelection OverUnselected;
-	OverSelected.InitializeTypes(HoverPreview);
-	OverUnselected.InitializeTypes(HoverPreview);
-
-	if (HoverPreview.TopologyType == EGeometryTopologyType::Polygroup)
-	{
-		// Get all polygroup IDs in current preview selection
-		TSet<uint32> SelectedGroupIDs;
-		for (const uint64 ID : CurrentSelection.Selection)
-		{
-			SelectedGroupIDs.Add(FGeoSelectionID(ID).TopologyID);
-		}
-
-		// Get GroupID of active preview selection (hovered items)
-		for (const uint64 ID : HoverPreview.Selection)
-		{
-			const uint32 TopoID = FGeoSelectionID(ID).TopologyID;
-
-			// add to selection according to if an element with the GroupID is already selected
-			if (SelectedGroupIDs.Contains(TopoID))
-			{
-				OverSelected.Selection.Add(ID);
-			}
-			else
-			{
-				OverUnselected.Selection.Add(ID);
-			}
-		}
-	}
-	// Triangle Topology mode is more straightforward
-	else
-	{
-		for (const uint64 ID : HoverPreview.Selection)
-		{
-			if (CurrentSelection.Selection.Contains(ID))
-			{
-				OverSelected.Selection.Add(ID);
-			}
-			else
-			{
-				OverUnselected.Selection.Add(ID);
-			}
-		}
-	}
-
-	FGeometrySelectionElements OverSelectedElements;
-	FGeometrySelectionElements OverUnselectedElements;
-	if (HoverPreview.IsEmpty() == false)
-	{
-		// defaults to off/false; when off, will show outlines and fill color when hovering. When on/true, will only show outlines
-		EEnumerateSelectionMapping MappingFlags = EEnumerateSelectionMapping::Default | EEnumerateSelectionMapping::FacesToEdges;
-		if (CVarGeometrySelectionManager_FullSelectionHoverHighlights.GetValueOnGameThread() == 0)
-		{
-			// Unset FacesToFaces flag if full hover highlights are disabled
-			MappingFlags &= ~EEnumerateSelectionMapping::FacesToFaces;
-		}
-
-		FBaseDynamicMeshSelector::AccumulateSelectionElements(OverSelected, OverSelectedElements, true, MappingFlags);
-		FBaseDynamicMeshSelector::AccumulateSelectionElements(OverUnselected, OverUnselectedElements, true, MappingFlags);
-	}
-	Visualizer->SetHover(OverSelectedElements, OverUnselectedElements);
+	Visualizer->SetHover(HoverPreview, CurrentSelection, GetSelectables());
 }
-
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 

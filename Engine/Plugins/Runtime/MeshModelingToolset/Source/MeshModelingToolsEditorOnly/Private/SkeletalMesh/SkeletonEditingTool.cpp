@@ -594,11 +594,6 @@ namespace SkeletonEditingTool::Private
 		constexpr const TCHAR* ComponentCycling            = TEXT("ComponentCycling");
 		constexpr const TCHAR* SnapBone                    = TEXT("SnapBone");
 	}
-
-	constexpr const TCHAR* const HotkeyHintCommands[] = {
-		Commands::CreateNewBone, Commands::DeleteSelectedBones, Commands::SelectBones, Commands::UnparentBones,
-		Commands::CopyBones, Commands::PasteBonesLocal, Commands::PasteBonesGlobal, Commands::DuplicateBones,
-	};
 }
 
 void USkeletonEditingTool::RegisterCreateAction(FInteractiveToolActionSet& InOutActionSet, const int32 InActionId)
@@ -1773,12 +1768,9 @@ bool USkeletonEditingTool::IsInputSelectionValidOnOutput()
 	return true;
 }
 
-void USkeletonEditingTool::GetHotkeyHints(TArray<FHotkeyHint>& OutHints) const
+FName USkeletonEditingTool::GetHotkeyCommandContextName() const
 {
-	for (const TCHAR* CommandName : SkeletonEditingTool::Private::HotkeyHintCommands)
-	{
-		IHotkeyHintProvider::TryAppendCommandHint(OutHints, ActionCommandsContextName, CommandName);
-	}
+	return ActionCommandsContextName;
 }
 
 void USkeletonEditingTool::SelectBone(const FName& InBoneName)

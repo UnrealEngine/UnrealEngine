@@ -35,6 +35,18 @@ void SDataflowConstructionViewport::Construct(const FArguments& InArgs, const FA
 	Client->VisibilityDelegate.BindSP(this, &SDataflowConstructionViewport::IsVisible);
 }
 
+void SDataflowConstructionViewport::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	SBaseCharacterFXEditorViewport::OnMouseEnter(MyGeometry, MouseEvent);
+	PendingFocus.SetPendingFocusIfNeeded(ViewportWidget);
+}
+
+void SDataflowConstructionViewport::OnMouseLeave(const FPointerEvent& MouseEvent)
+{
+	SBaseCharacterFXEditorViewport::OnMouseLeave(MouseEvent);
+	PendingFocus.ResetPendingFocus();
+}
+
 TWeakPtr<FDataflowConstructionScene> SDataflowConstructionViewport::GetConstructionScene() const
 {
 	if (DataflowClient)
