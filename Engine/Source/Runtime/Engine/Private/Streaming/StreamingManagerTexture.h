@@ -18,6 +18,7 @@ class AActor;
 class FRenderAssetStreamingMipCalcTask;
 class IPakFile;
 class UPrimitiveComponent;
+namespace UE::Trace { struct FMetricsCollectionContext; }
 
 template<typename TTask> class FAsyncTask;
 
@@ -323,6 +324,7 @@ private:
 	void	SetLastUpdateTime();
 	void	UpdateStats();
 	void	UpdateCSVOnlyStats();
+	void	OutputTraceMetrics(const UE::Trace::FMetricsCollectionContext& Context) const;
 	void	LogViewLocationChange();
 
 	void	IncrementalUpdate( float Percentage, bool bUpdateDynamicComponents);
@@ -471,6 +473,7 @@ private:
 
 	FDelegateHandle OnPakFileMounted2Handle;
 	FDelegateHandle NewFileAddedDelegateHandle;
+	FDelegateHandle TraceMetricsContributorHandle;
 
 	ENGINE_API virtual void MarkMountedStateDirty(FIoFilenameHash FilenameHash) override;
 

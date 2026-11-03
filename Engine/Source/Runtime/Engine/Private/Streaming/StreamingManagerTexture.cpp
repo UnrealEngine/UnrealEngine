@@ -31,6 +31,7 @@
 #include "TextureResource.h"
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/MetadataTrace.h"
+#include "ProfilingDebugging/MetricsTrace.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
 #include "SceneInterface.h"
 #include "Engine/Engine.h"
@@ -235,6 +236,10 @@ FRenderAssetStreamingManager::FRenderAssetStreamingManager()
 		MarkMountedStateDirty(MakeIoFilenameHash(FileName));
 	});
 
+#if UE_TRACE_METRICS_ENABLED
+	TraceMetricsContributorHandle = UE::Trace::FMetricsTrace::AddContributor(NAME_None, UE::Trace::FMetricsContributor::CreateRaw(this, &FRenderAssetStreamingManager::OutputTraceMetrics));
+#endif
+
 	AsyncUnsafeStreamingRenderAssets.Reserve(UE_STREAMINGRENDERASSETS_ARRAY_DEFAULT_RESERVED_SIZE);
 }
 
@@ -248,6 +253,9 @@ FRenderAssetStreamingManager::~FRenderAssetStreamingManager()
 	FCoreDelegates::GetOnPakFileMounted2().Remove(OnPakFileMounted2Handle);
 	FCoreDelegates::NewFileAddedDelegate.Remove(NewFileAddedDelegateHandle);
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().RemoveAll(this);
+#if UE_TRACE_METRICS_ENABLED
+	UE::Trace::FMetricsTrace::RemoveContributor(TraceMetricsContributorHandle);
+#endif
 
 	// Clear the stats
 	DisplayedStats.Reset();
@@ -1924,6 +1932,58 @@ void FRenderAssetStreamingManager::UpdateCSVOnlyStats()
 
 	FRenderAssetStreamingDelegates::OnStreamingStatsGathered.Broadcast(DisplayedStats);
 }
+
+#if UE_TRACE_METRICS_ENABLED
+void FRenderAssetStreamingManager::OutputTraceMetrics(const UE::Trace::FMetricsCollectionContext& Context) const
+{
+	using namespace UE::Trace;
+
+	// 0 when the pool is unlimited.
+	const int64 RequestedPoolSize = GetPoolSize();
+	if (RequestedPoolSize > 0)
+	{
+		Context.OutputMetric("TextureStreaming.RequestedPoolBytes", RequestedPoolSize, EMetricUnit::Bytes);
+	}
+
+	// Negative when meshes share the texture pool.
+	if (Settings.MeshPoolSize >= 0)
+	{
+		Context.OutputMetric("TextureStreaming.MeshPoolBytes", int64(Settings.MeshPoolSize) * 1024 * 1024, EMetricUnit::Bytes);
+	}
+
+	// Fields that only UpdateStats_Async fills (visible/hidden/forced mips, over budget) are left out so every configuration
+	// reports the same set.
+#if STATS || UE_WITH_RENDER_ASSET_STREAMING_CSV_STATS
+	// 0 until the first stats update.
+	if (DisplayedStats.RenderAssetPool == 0)
+	{
+		return;
+	}
+
+	// Without a budget the pools hold MAX_int64-based sentinels; same 1 TB cutoff as FRenderAssetStreamingStats::Apply.
+	if (DisplayedStats.RenderAssetPool < (1ll << 40))
+	{
+		Context.OutputMetric("TextureStreaming.PoolBytes", DisplayedStats.RenderAssetPool, EMetricUnit::Bytes);
+		Context.OutputMetric("TextureStreaming.BudgetBytes", DisplayedStats.StreamingPool, EMetricUnit::Bytes);
+		Context.OutputMetric("TextureStreaming.SafetyPoolBytes", DisplayedStats.SafetyPool, EMetricUnit::Bytes);
+		Context.OutputMetric("TextureStreaming.TemporaryPoolBytes", DisplayedStats.TemporaryPool, EMetricUnit::Bytes);
+	}
+
+	Context.OutputMetric("TextureStreaming.RequiredBytes", DisplayedStats.RequiredPool, EMetricUnit::Bytes);
+	Context.OutputMetric("TextureStreaming.WantedBytes", DisplayedStats.WantedMips, EMetricUnit::Bytes);
+	Context.OutputMetric("TextureStreaming.CachedBytes", DisplayedStats.CachedMips, EMetricUnit::Bytes);
+	Context.OutputMetric("TextureStreaming.PendingStreamInBytes", DisplayedStats.PendingRequests, EMetricUnit::Bytes);
+	Context.OutputMetric("TextureStreaming.NonStreamedTextureBytes", DisplayedStats.NonStreamingMips, EMetricUnit::Bytes);
+	Context.OutputMetric("TextureStreaming.NumStreamedTextures", DisplayedStats.NumTextures, EMetricUnit::Count);
+	Context.OutputMetric("TextureStreaming.NumWantedTextures", DisplayedStats.NumTexturesWanted, EMetricUnit::Count);
+	Context.OutputMetric("TextureStreaming.NumTexturesAtWantedMips", DisplayedStats.NumTexturesAtWantedMip, EMetricUnit::Count);
+	Context.OutputMetric("TextureStreaming.StreamedMeshBytes", DisplayedStats.StreamedMeshMem, EMetricUnit::Bytes);
+	Context.OutputMetric("TextureStreaming.ResidentMeshBytes", DisplayedStats.ResidentMeshMem, EMetricUnit::Bytes);
+	Context.OutputMetric("TextureStreaming.EvictedMeshBytes", DisplayedStats.EvictedMeshMem, EMetricUnit::Bytes);
+	Context.OutputMetric("TextureStreaming.NumStreamedMeshes", DisplayedStats.NumStreamedMeshes, EMetricUnit::Count);
+#endif
+}
+#endif // UE_TRACE_METRICS_ENABLED
 
 void FRenderAssetStreamingManager::LogViewLocationChange()
 {

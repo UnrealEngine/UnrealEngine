@@ -10,6 +10,9 @@
 #include "SynthBenchmark.h"
 #include "EngineAnalytics.h"
 #include "Interfaces/IProjectManager.h"
+#include "Misc/App.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "ProfilingDebugging/MetricsTrace.h"
 
 #if WITH_EDITOR
 #include "Editor/IEditorPreviewPlatformProvider.h"
@@ -993,6 +996,46 @@ FQualityLevels GetQualityLevels()
 
 	return Ret;
 }
+
+#if UE_TRACE_METRICS_ENABLED
+/**
+ * Reads the CVars directly: they hold the levels in effect, while GetQualityLevels returns the saved levels during a
+ * temporary override.
+ */
+static void OutputTraceMetrics(const UE::Trace::FMetricsCollectionContext& Context)
+{
+	using namespace UE::Trace;
+
+	if (!FApp::CanEverRender())
+	{
+		return;
+	}
+
+	// 0 keeps the project's default screen percentage.
+	const float ResolutionQuality = CVarResolutionQuality.GetValueOnGameThread();
+	if (ResolutionQuality > 0.0f)
+	{
+		Context.OutputMetric("Quality.ResolutionPercent", FMath::RoundToInt64(double(ResolutionQuality)), EMetricUnit::Count);
+	}
+
+	Context.OutputMetric("Quality.ViewDistance", CVarViewDistanceQuality.GetValueOnGameThread(), EMetricUnit::Enum);
+	Context.OutputMetric("Quality.AntiAliasing", CVarAntiAliasingQuality.GetValueOnGameThread(), EMetricUnit::Enum);
+	Context.OutputMetric("Quality.Shadow", CVarShadowQuality.GetValueOnGameThread(), EMetricUnit::Enum);
+	Context.OutputMetric("Quality.GlobalIllumination", CVarGlobalIlluminationQuality.GetValueOnGameThread(), EMetricUnit::Enum);
+	Context.OutputMetric("Quality.Reflection", CVarReflectionQuality.GetValueOnGameThread(), EMetricUnit::Enum);
+	Context.OutputMetric("Quality.PostProcess", CVarPostProcessQuality.GetValueOnGameThread(), EMetricUnit::Enum);
+	Context.OutputMetric("Quality.Texture", CVarTextureQuality.GetValueOnGameThread(), EMetricUnit::Enum);
+	Context.OutputMetric("Quality.Effects", CVarEffectsQuality.GetValueOnGameThread(), EMetricUnit::Enum);
+	Context.OutputMetric("Quality.Foliage", CVarFoliageQuality.GetValueOnGameThread(), EMetricUnit::Enum);
+	Context.OutputMetric("Quality.Shading", CVarShadingQuality.GetValueOnGameThread(), EMetricUnit::Enum);
+	Context.OutputMetric("Quality.Landscape", CVarLandscapeQuality.GetValueOnGameThread(), EMetricUnit::Enum);
+}
+
+static FDelayedAutoRegisterHelper GRegisterTraceMetrics(EDelayedRegisterRunPhase::EndOfEngineInit, []()
+	{
+		UE::Trace::FMetricsTrace::AddContributor(NAME_None, UE::Trace::FMetricsContributor::CreateStatic(&OutputTraceMetrics));
+	});
+#endif // UE_TRACE_METRICS_ENABLED
 
 void ToggleTemporaryQualityLevels(bool bEnable, const FQualityLevels& QualityLevelsOverride)
 {
