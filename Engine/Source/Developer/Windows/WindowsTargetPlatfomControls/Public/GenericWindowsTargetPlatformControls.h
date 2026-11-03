@@ -19,6 +19,8 @@
 
 // IWYU pragma: end_exports
 
+#include "Interfaces/TargetDeviceId.h"
+
 #define LOCTEXT_NAMESPACE "TGenericWindowsTargetPlatformControls"
 
 /**

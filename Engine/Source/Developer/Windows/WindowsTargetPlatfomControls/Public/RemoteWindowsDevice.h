@@ -6,6 +6,7 @@
 
 #include "CoreMinimal.h"
 #include "Common/TargetPlatformBase.h"
+#include "Interfaces/TargetDeviceId.h"
 #include "Logging/LogMacros.h"
 #include "Misc/Paths.h"
 #include "HAL/PlatformProcess.h"

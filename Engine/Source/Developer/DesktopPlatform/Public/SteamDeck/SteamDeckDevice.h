@@ -6,6 +6,7 @@
 
 #include "CoreMinimal.h"
 #include "Common/TargetPlatformBase.h"
+#include "Interfaces/TargetDeviceId.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "Serialization/MemoryLayout.h"
