@@ -38,9 +38,6 @@ class UMeshVertexAttributePaintToolSmoothBrushOpProps;
 class UMeshVertexAttributePaintToolPaintBrushOpProps;
 class UMeshVertexAttributePaintToolBase;
 
-
-
-
 namespace UE::MeshVertexAttributePaintToolBase::Private
 {
 	class FMeshChange;
@@ -259,6 +256,9 @@ struct FMeshVertexAttributePaintToolDisplayProperties
 
 	UPROPERTY()
 	float MaxValue = 100;
+
+	UPROPERTY()
+	int32 ValueFontSize = 10;
 
 	/** Should mesh boundary edges be shown */
 	UPROPERTY()

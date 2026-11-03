@@ -24,6 +24,7 @@
 #include "Selection/SKMGeometrySelectionTransformTweaker.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryClickSelection.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryDoubleClickSelection.h"
+#include "ViewportInteractions/SKMModelingToolsGeometryPolyLassoMarqueeSelection.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryRectangleMarqueeSelection.h"
 #include "ViewportInteractions/SKMModelingToolsGeometryHoverInteraction.h"
 #include "ViewportInteractions/SKMModelingToolsGeometrySoftSelectRadiusDrag.h"
@@ -1064,6 +1065,7 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 	
 	// Colors initialized here any time Modeling mode is entered
 	SelectionManager->SetSelectionColors(ModelingEditorSettings->UnselectedColor, ModelingEditorSettings->HoverOverSelectedColor, ModelingEditorSettings->HoverOverUnselectedColor, ModelingEditorSettings->GeometrySelectedColor, ModelingEditorSettings->GeometrySoftSelectedColor);
+	SelectionManager->SetIncludeOccluded(ModelingEditorSettings->bMeshSelectionIncludeOccluded);
 
 	ActiveGeometrySelectionCommandList = MakeShared<FUICommandList>();
 
@@ -1146,6 +1148,57 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 			return WeakThis->SelectionManager->GetHitBackFaces();
 		}));
 	CommandList->MapAction(ToolManagerCommands.SelectionHitBackFaces, ToggleHitBackFacesAction);
+
+	FUIAction ToggleIncludeOccludedAction = FUIAction(
+		FExecuteAction::CreateLambda([WeakThis]
+		{
+			if (!WeakThis.IsValid())
+			{
+				return;
+			}
+			UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
+			ModelingEditorSettings->bMeshSelectionIncludeOccluded = !ModelingEditorSettings->bMeshSelectionIncludeOccluded;
+			WeakThis->SelectionManager->SetIncludeOccluded(ModelingEditorSettings->bMeshSelectionIncludeOccluded);
+			ModelingEditorSettings->SaveConfig();
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([WeakThis]()
+		{
+			if (!WeakThis.IsValid())
+			{
+				return false;
+			}
+			return WeakThis->SelectionManager->GetIncludeOccluded();
+		}));
+	CommandList->MapAction(ToolManagerCommands.SelectionIncludeOccluded, ToggleIncludeOccludedAction);
+
+	auto MakeSelectionDragModeAction = [WeakThis](EModelingSelectionInteraction_DragMode InSelectionDragMode)
+		{
+			return FUIAction(
+				FExecuteAction::CreateLambda([WeakThis, InSelectionDragMode]
+				{
+					if (!WeakThis.IsValid())
+					{
+						return;
+					}
+					WeakThis->SelectionDragMode = InSelectionDragMode;
+					WeakThis->ToggleGeometrySelectionViewportInteractions(WeakThis->IsGeometrySelectionActive());
+				}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([WeakThis, InSelectionDragMode]()
+				{
+					if (!WeakThis.IsValid())
+					{
+						return false;
+					}
+					return WeakThis->SelectionDragMode == InSelectionDragMode;
+				}));
+		};
+
+	CommandList->MapAction(ToolManagerCommands.SelectionDragMode_RectangleMarquee,
+		MakeSelectionDragModeAction(EModelingSelectionInteraction_DragMode::RectangleMarqueeInteraction));
+	CommandList->MapAction(ToolManagerCommands.SelectionDragMode_PolyLassoMarquee,
+		MakeSelectionDragModeAction(EModelingSelectionInteraction_DragMode::PolyLassoMarqueeInteraction));
 
 	// Register Geometry Isolation commands
 	CommandList->MapAction(FSkeletalMeshModelingToolsCommands::Get().IsolateSelection, FUIAction(
@@ -1393,6 +1446,10 @@ void USkeletalMeshModelingToolsEditorMode::OnBuildViewportInteractions(UViewport
 		Source->AddInteraction<USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection>();
 	GeometryRectangleMarqueeSelection->BindSelectionManager(SelectionManager);
 
+	USkeletalMeshModelingToolsGeometryPolyLassoMarqueeSelection* GeometryPolyLassoMarqueeSelection =
+		Source->AddInteraction<USkeletalMeshModelingToolsGeometryPolyLassoMarqueeSelection>();
+	GeometryPolyLassoMarqueeSelection->BindSelectionManager(SelectionManager);
+
 	USkeletalMeshModelingToolsGeometryClickSelection* GeometryClickSelection =
 		Source->AddInteraction<USkeletalMeshModelingToolsGeometryClickSelection>();
 	GeometryClickSelection->BindSelectionManager(SelectionManager);
@@ -1447,7 +1504,10 @@ void USkeletalMeshModelingToolsEditorMode::ToggleGeometrySelectionViewportIntera
 	{
 		UViewportInteractionsBehaviorSource* BehaviorSource = GetModeManager()->GetInteractiveToolsContext()->GetViewportInteractionsBehaviorSource();
 		
-		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection::StaticClass())->SetEnabled(bEnable);
+		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection::StaticClass())->SetEnabled(
+			bEnable && SelectionDragMode == EModelingSelectionInteraction_DragMode::RectangleMarqueeInteraction);
+		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryPolyLassoMarqueeSelection::StaticClass())->SetEnabled(
+			bEnable && SelectionDragMode == EModelingSelectionInteraction_DragMode::PolyLassoMarqueeInteraction);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryClickSelection::StaticClass())->SetEnabled(bEnable);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryDoubleClickSelection::StaticClass())->SetEnabled(bEnable);
 		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryHoverInteraction::StaticClass())->SetEnabled(bEnable);
@@ -1503,7 +1563,9 @@ bool USkeletalMeshModelingToolsEditorMode::HandleClick(FEditorViewportClient* In
 	}
 	
 	// Making sure we can still select bones from viewport even if FPersonaEditModes::SkeletonSelection is deactivated
-	if (TSharedPtr<ISkeletalMeshEditorBinding> EditorBindingPtr = GetEditorBinding())
+	// When it is active, it already handles the click (including multi-selection) and this single bone selection would override it
+	TSharedPtr<ISkeletalMeshEditorBinding> EditorBindingPtr = GetEditorBinding();
+	if (EditorBindingPtr && !IsSkeletalMeshBoneManipulationEnabled())
 	{
 		TArray<FName> Selected;
 		if (HitProxy && EditorBindingPtr->GetNameFunction())

@@ -7,6 +7,33 @@
 #include "Selection/GeometrySelectionManager.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
+namespace SKMModelingToolsGeometryRectangleMarqueeSelectionLocals
+{
+
+[[nodiscard]] static bool CanUpdateSelection(const TWeakObjectPtr<UGeometrySelectionManager>& InSelectionManager)
+{
+	return InSelectionManager.IsValid()
+		&& InSelectionManager->HasActiveTargets()
+		&& InSelectionManager->GetMeshTopologyMode() != UGeometrySelectionManager::EMeshTopologyMode::None;
+}
+
+[[nodiscard]] static UE::Geometry::FGeometrySelectionUpdateConfig MakeUpdateConfig(const FInputDeviceState& InInputState)
+{
+	UE::Geometry::FGeometrySelectionUpdateConfig UpdateConfig;
+	UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Replace;
+	if (FInputDeviceState::IsShiftKeyDown(InInputState))
+	{
+		UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Add;
+	}
+	else if (FInputDeviceState::IsCtrlKeyDown(InInputState))
+	{
+		UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Remove;
+	}
+	return UpdateConfig;
+}
+
+} // namespace SKMModelingToolsGeometryRectangleMarqueeSelectionLocals
+
 USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection::USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection()
 {
 	InteractionName = TEXT("Skeletal Mesh Modeling Tools Geometry Rectangle Marquee Selection");
@@ -56,26 +83,25 @@ void USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection::OnDragStart(co
 void USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection::OnDrag(const FDragArgs& InDrag)
 {
 	End = FVector(InDrag.Ray.ScreenPosition.X, InDrag.Ray.ScreenPosition.Y, 0);
+
+	if (SKMModelingToolsGeometryRectangleMarqueeSelectionLocals::CanUpdateSelection(SelectionManager))
+	{
+		IGeometrySelector::FRectangleMarqueeQueryInfo RectangleMarqueeInfo;
+		RectangleMarqueeInfo.StartDeviceRay = ClickDragInputBehavior->GetMouseDownRay();
+		RectangleMarqueeInfo.EndDeviceRay = InDrag.Ray;
+		SelectionManager->GetToolsContext()->ToolManager->GetContextQueriesAPI()->GetCurrentViewState(RectangleMarqueeInfo.CameraState);
+
+		SelectionManager->UpdateSelectionPreviewViaRectangleMarquee(RectangleMarqueeInfo, SKMModelingToolsGeometryRectangleMarqueeSelectionLocals::MakeUpdateConfig(InputState));
+	}
 }
 
 void USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection::OnDragEnd(const FInputDeviceRay& InReleasePos)
 {
 	End = FVector(InReleasePos.ScreenPosition.X, InReleasePos.ScreenPosition.Y, 0);
 
-	if (SelectionManager.IsValid()
-		&& SelectionManager->HasActiveTargets() 
-		&& SelectionManager->GetMeshTopologyMode() != UGeometrySelectionManager::EMeshTopologyMode::None)
+	if (SKMModelingToolsGeometryRectangleMarqueeSelectionLocals::CanUpdateSelection(SelectionManager))
 	{
-		UE::Geometry::FGeometrySelectionUpdateConfig UpdateConfig;
-		UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Replace;
-		if (FInputDeviceState::IsShiftKeyDown(InputState))
-		{
-			UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Add;
-		}
-		else if ( FInputDeviceState::IsCtrlKeyDown(InputState))
-		{
-			UpdateConfig.ChangeType = UE::Geometry::EGeometrySelectionChangeType::Remove;
-		}			
+		const UE::Geometry::FGeometrySelectionUpdateConfig UpdateConfig = SKMModelingToolsGeometryRectangleMarqueeSelectionLocals::MakeUpdateConfig(InputState);
 
 		IGeometrySelector::FRectangleMarqueeQueryInfo RectangleMarqueeInfo;
 		RectangleMarqueeInfo.StartDeviceRay = ClickDragInputBehavior->GetMouseDownRay();
@@ -85,6 +111,11 @@ void USkeletalMeshModelingToolsGeometryRectangleMarqueeSelection::OnDragEnd(cons
 		UE::Geometry::FGeometrySelectionUpdateResult Result;
 		SelectionManager->UpdateSelectionViaRectangleMarquee(
 			RectangleMarqueeInfo, UpdateConfig, Result);
+	}
+
+	if (SelectionManager.IsValid())
+	{
+		SelectionManager->ClearMarqueeSelectionPreview();
 	}
 
 	UDragToolInteraction::OnDragEnd(InReleasePos);

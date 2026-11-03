@@ -941,7 +941,7 @@ void FAnimationEditorPreviewScene::SetSelectedBones(const TArray<FName>& InBoneN
 			{
 				SelectedBoneIndex = MeshBoneIndex;
 			}
-			SkeletalMeshComponent->BonesOfInterest.Add(SelectedBoneIndex);
+			SkeletalMeshComponent->BonesOfInterest.AddUnique(MeshBoneIndex);
 		}
 	}
 
@@ -1300,19 +1300,25 @@ void FAnimationEditorPreviewScene::HandleSkeletonTreeSelectionChanged(const TArr
 		}
 		else
 		{
+			TArray<FName> SelectedBoneNames;
 			for(const TSharedPtr<ISkeletonTreeItem>& Item : InSelectedItems)
 			{
 				if(Item->IsOfTypeByName("FSkeletonTreeBoneItem"))
 				{
-					SetSelectedBone(Item->GetRowItemName(), InSelectInfo);
+					SelectedBoneNames.Add(Item->GetRowItemName());
 				}
-				else if(Item->IsOfTypeByName("FSkeletonTreeSocketItem"))
+				else if(SelectedBoneNames.IsEmpty() && Item->IsOfTypeByName("FSkeletonTreeSocketItem"))
 				{
 					FSelectedSocketInfo SocketInfo;
 					SocketInfo.Socket = CastChecked<USkeletalMeshSocket>(Item->GetObject());
 					SocketInfo.bSocketIsOnSkeleton = !SocketInfo.Socket->GetOuter()->IsA<USkeletalMesh>();
 					SetSelectedSocket(SocketInfo);
 				}
+			}
+
+			if (!SelectedBoneNames.IsEmpty())
+			{
+				SetSelectedBones(SelectedBoneNames, InSelectInfo);
 			}
 		}
 	}

@@ -58,7 +58,7 @@ void LineOverlayVS(FLineOverlayVertexShaderInput In, out FLineOverlayInterpolant
 
 	FLineQuadVertex QuadVertex;
 	if (!TryExpandLineQuadVertex(
-		In.InstancedQuadVertexIndex, In.LineStartPosition, In.LineEndPosition, LocalToClip, UnscaledViewSize, ViewSize, LineWidthPixels,
+		In.InstancedQuadVertexIndex, In.LineStartPosition, In.LineEndPosition, LocalToClip, ViewSize, LineWidthPixels,
 		QuadVertex))
 	{
 		Out.Position = CulledClipPosition;
@@ -82,14 +82,14 @@ void LineOverlayPS(FLineOverlayInterpolants In, out float4 OutColor : SV_Target0
 
 	const FLineFragment Fragment = EvaluateLineFragment(
 		In.Position.xy, In.LineStartAndEndPixels, In.LineStartAndEndClipW, In.LineStartLocalPosition, In.LineEndLocalPosition,
-		UnscaledViewSize, ViewSize, LineWidthPixels);
+		LineWidthPixels);
 	const float FragmentCoverage = Fragment.Coverage;
 	const float LineLocalParameter = Fragment.LineLocalParameter;
 
 	const float LineDeviceDepth = lerp(In.LineStartAndEndDepth.x, In.LineStartAndEndDepth.y, Fragment.LineParameter);
 	if (FragmentCoverage <= 0.0f
 		|| IsLineFragmentOccluded(
-			Fragment.LinePixelPosition, Fragment.LineLocalPosition, UnscaledViewSize, ViewSize, SceneDepthJitterPixels, VisibilityTriangleIndex))
+			Fragment.LinePixelPosition, Fragment.LineLocalPosition, ViewSize, SceneDepthJitterPixels, VisibilityTriangleIndex))
 	{
 		discard;
 	}

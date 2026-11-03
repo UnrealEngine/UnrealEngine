@@ -355,6 +355,8 @@ private:
 	bool IsGeometrySelectionActive() const;
 	bool HasActiveGeometrySelection() const;
 	void ToggleGeometrySelectionViewportInteractions(bool bEnable);
+
+	EModelingSelectionInteraction_DragMode SelectionDragMode = EModelingSelectionInteraction_DragMode::RectangleMarqueeInteraction;
 	
 	// Geometry isolation (return false if no-op)
 	bool IsolateSelection();

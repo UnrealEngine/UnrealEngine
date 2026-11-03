@@ -7,6 +7,7 @@
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Map.h"
 #include "Delegates/Delegate.h"
+#include "Misc/TVariant.h"
 #include "RenderGraphFwd.h"
 #include "RenderGraphResources.h"
 #include "Selections/GeometrySelection.h"
@@ -29,7 +30,11 @@ namespace UE::Geometry
 class FDynamicMeshSelectables;
 struct FDynamicMeshSelectableOverlayInputs;
 struct FDynamicMeshSelectableRegionTestInputs;
+struct FDynamicMeshSelectableCollectInRegionOperation;
+struct FDynamicMeshSelectablePickOperation;
 struct FDynamicMeshSelectionVisibilityBuffer;
+
+using FDynamicMeshSelectableRegionTestOperation = TVariant<FDynamicMeshSelectableCollectInRegionOperation, FDynamicMeshSelectablePickOperation>;
 
 using FDynamicMeshSelectableOverlayLayers = TArray<FRDGTextureRef, TInlineAllocator<2>>;
 
@@ -83,20 +88,22 @@ struct FDynamicMeshSelectableModeData
 {
 	struct FRenderData
 	{
-		explicit FRenderData(int32 InNumSelectables)
+		FRenderData(int32 InNumSelectables, uint32 InModeSerial)
 			: NumSelectables(InNumSelectables)
+			, Serial(InModeSerial)
 		{
 		}
 
 		const int32 NumSelectables;
+		const uint32 Serial;
 
 		TFunction<FDynamicMeshSelectableVisibilityPositions(FRDGBuilder&)> DeriveVisibilityPositionsFunc;
 
 		TFunction<void(FRDGBuilder&, FDynamicMeshSelectionVisibilityBuffer&)> AddFrontFacingPassesFunc;
 
 		TFunction<void(
-			FRDGBuilder&, const FDynamicMeshSelectableRegionTestInputs&,
-			const FDynamicMeshSelectionVisibilityBuffer&, FRDGBufferRef)> AddSelectableRegionTestPassesFunc;
+			FRDGBuilder&, const FDynamicMeshSelectableRegionTestInputs&, const FDynamicMeshSelectableRegionTestOperation&,
+			const FDynamicMeshSelectionVisibilityBuffer&)> AddSelectableRegionTestPassesFunc;
 		TFunction<FDynamicMeshSelectableOverlayLayers(
 			FRDGBuilder&, const FSceneView&, const FDynamicMeshSelectableOverlayInputs&)> AddOverlayPassesFunc;
 	};
@@ -106,21 +113,29 @@ struct FDynamicMeshSelectableModeData
 
 	explicit FDynamicMeshSelectableModeData(int32 InNumSelectables)
 		: NumSelectables(InNumSelectables)
-		, RenderData(MakeShared<FRenderData, ESPMode::ThreadSafe>(InNumSelectables))
+		, Serial(AllocateSerial())
+		, RenderData(MakeShared<FRenderData, ESPMode::ThreadSafe>(InNumSelectables, Serial))
 	{
 	}
 
 	const int32 NumSelectables;
+	const uint32 Serial;
 
 	const FRenderDataRef RenderData;
 
 	TArray<FGeoSelectionID> SelectionIDPerSelectable;
+
+private:
+	static uint32 AllocateSerial();
 };
 
 struct FDynamicMeshSelectableBitMaskGPU
 {
-	explicit FDynamicMeshSelectableBitMaskGPU(int32 InWordCount)
+	explicit FDynamicMeshSelectableBitMaskGPU(const FDynamicMeshSelectableModeData& InModeData);
+
+	FDynamicMeshSelectableBitMaskGPU(int32 InWordCount, uint32 InModeSerial)
 		: WordCount(InWordCount)
+		, ModeSerial(InModeSerial)
 	{
 	}
 
@@ -129,12 +144,23 @@ struct FDynamicMeshSelectableBitMaskGPU
 		return WordCount;
 	}
 
+	uint32 GetModeSerial() const
+	{
+		return ModeSerial;
+	}
+
+	bool IsFor(const FDynamicMeshSelectableModeData::FRenderData& InModeRenderData) const
+	{
+		return ModeSerial == InModeRenderData.Serial;
+	}
+
 	FRDGBufferRef AllocateForFill_RenderThread(FRDGBuilder& InOutGraphBuilder);
 
 	FRDGBufferRef Register_RenderThread(FRDGBuilder& InOutGraphBuilder) const;
 
 private:
 	const int32 WordCount;
+	const uint32 ModeSerial;
 
 	TRefCountPtr<FRDGPooledBuffer> Buffer;
 };
@@ -225,6 +251,10 @@ public:
 
 	FDynamicMeshSelectableBitMaskGPURef MakeMask(const FGeometrySelection& InSelection);
 
+	int32 FindSelectableIndex(const FSelectionMode& InMode, FGeoSelectionID InSelectionID);
+
+	int32 FindTriangleID(uint32 InTriangleIndex) const;
+
 	FDynamicMeshSelectableSoftWeightsGPURef MakeSoftWeights(const FGeometrySelection& InSelection);
 
 private:
@@ -272,6 +302,7 @@ private:
 		using FRenderDataRef = TSharedRef<FRenderData, ESPMode::ThreadSafe>;
 		using FRenderDataPtr = TSharedPtr<FRenderData, ESPMode::ThreadSafe>;
 
+		TArray<int32> TriangleIDPerTriangleIndex;
 		TArray<int32> SelectableVertexPerMeshID;
 		TArray<int32> SelectableEdgePerMeshID;
 		TArray<int32> SelectableFacePerMeshID;

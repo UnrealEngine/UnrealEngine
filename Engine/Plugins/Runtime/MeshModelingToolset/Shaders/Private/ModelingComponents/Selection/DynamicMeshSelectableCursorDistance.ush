@@ -1,0 +1,9 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+float GetCursorToPixelDistance(float2 InCursorPosition, int2 InPixel)
+{
+	const float2 OutsidePixel = max(abs(InCursorPosition - (float2(InPixel) + 0.5f)) - 0.5f, float2(0.0f, 0.0f));
+	return length(OutsidePixel);
+}

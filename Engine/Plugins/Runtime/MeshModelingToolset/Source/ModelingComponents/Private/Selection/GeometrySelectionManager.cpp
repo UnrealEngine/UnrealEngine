@@ -315,7 +315,7 @@ FGeometrySelectionHitQueryConfig UGeometrySelectionManager::GetCurrentSelectionQ
 	FGeometrySelectionHitQueryConfig HitQueryConfig;
 	HitQueryConfig.TopologyType = GetSelectionTopologyType();
 	HitQueryConfig.ElementType = GetSelectionElementType();
-	HitQueryConfig.bOnlyVisible = true;
+	HitQueryConfig.bOnlyVisible = !GetIncludeOccluded();
 	HitQueryConfig.bHitBackFaces = GetHitBackFaces();
 	return HitQueryConfig;
 }
@@ -334,6 +334,17 @@ void UGeometrySelectionManager::SetHitBackFaces(const bool bInHitBackFaces)
 	if (IGeometrySelectionVisualizer* Visualizer = ActiveVisualizer.GetInterface())
 	{
 		Visualizer->SetShowBackFaces(bHitBackFaces);
+	}
+}
+
+void UGeometrySelectionManager::SetIncludeOccluded(const bool bInIncludeOccluded)
+{
+	bIncludeOccluded = bInIncludeOccluded;
+	for (const TSharedPtr<FGeometrySelectionTarget>& Target : ActiveTargetReferences)
+	{
+		FGeometrySelectionHitQueryConfig TargetQueryConfig = Target->SelectionEditor->GetQueryConfig();
+		TargetQueryConfig.bOnlyVisible = !bIncludeOccluded;
+		Target->SelectionEditor->UpdateQueryConfig(TargetQueryConfig, Target->SelectionEditor->GetIsTopologyIDFilteringEnabled());
 	}
 }
 
@@ -1290,23 +1301,49 @@ bool UGeometrySelectionManager::UpdateSelectionPreviewViaRaycast(
 	IToolsContextQueriesAPI* QueryAPI = this->ToolsContext->ToolManager->GetContextQueriesAPI();
 	QueryAPI->GetCurrentViewState(RayQueryInfo.CameraState);
 
-	FGeometrySelectionPreview NewPreview( *(Target->SelectionEditor) );
-	Target->Selector->GetConditionalSelectionPreviewForRaycast( RayQueryInfo, NewPreview, &Target->Selection );
-	if ( ! UE::Geometry::AreSelectionsIdentical(NewPreview.PreviewSelection, ActivePreviewSelection) )
-	{
-		ActivePreviewSelection = MoveTemp(NewPreview.PreviewSelection);
-		MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::Hover);
-	}
+	ActiveHoverRay = RayQueryInfo;
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::Hover);
 
-	return (ActivePreviewSelection.IsEmpty() == false);
+	FInputRayHit HoverHit;
+	return Target->Selector->RayHitTest(RayQueryInfo, GetCurrentSelectionQueryConfig(), HoverHit);
 }
 
 void UGeometrySelectionManager::ClearSelectionPreview()
 {
-	if (ActivePreviewSelection.IsEmpty() == false)
+	if (ActiveHoverRay.IsSet())
 	{
-		ActivePreviewSelection.Reset();
+		ActiveHoverRay.Reset();
 		MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::Hover);
+	}
+}
+
+void UGeometrySelectionManager::UpdateSelectionPreviewViaRectangleMarquee(
+	const IGeometrySelector::FRectangleMarqueeQueryInfo& RectangleMarqueeInfo,
+	const FGeometrySelectionUpdateConfig& UpdateConfig )
+{
+	ActiveRectangleMarqueePreview = RectangleMarqueeInfo;
+	ActivePolyLassoMarqueePreview.Reset();
+	ActiveMarqueePreviewUpdateConfig = UpdateConfig;
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::MarqueePreview);
+}
+
+void UGeometrySelectionManager::UpdateSelectionPreviewViaPolyLassoMarquee(
+	const IGeometrySelector::FPolyLassoMarqueeQueryInfo& PolyLassoMarqueeInfo,
+	const FGeometrySelectionUpdateConfig& UpdateConfig )
+{
+	ActivePolyLassoMarqueePreview = PolyLassoMarqueeInfo;
+	ActiveRectangleMarqueePreview.Reset();
+	ActiveMarqueePreviewUpdateConfig = UpdateConfig;
+	MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::MarqueePreview);
+}
+
+void UGeometrySelectionManager::ClearMarqueeSelectionPreview()
+{
+	if (ActiveRectangleMarqueePreview.IsSet() || ActivePolyLassoMarqueePreview.IsSet())
+	{
+		ActiveRectangleMarqueePreview.Reset();
+		ActivePolyLassoMarqueePreview.Reset();
+		MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::MarqueePreview);
 	}
 }
 
@@ -1730,7 +1767,9 @@ void UGeometrySelectionManager::DestroyActiveVisualizer()
 	ActiveVisualizerTarget.Reset();
 
 	// the preview refers to elements of the Target that is no longer presented
-	ActivePreviewSelection.Reset();
+	ActiveHoverRay.Reset();
+	ActiveRectangleMarqueePreview.Reset();
+	ActivePolyLassoMarqueePreview.Reset();
 }
 
 
@@ -1828,7 +1867,17 @@ void UGeometrySelectionManager::Render(IToolsContextRenderAPI* RenderAPI)
 		FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
 
 		Target->Selector->UpdateVisualizerSelection(Visualizer, Target->Selection);
-		Target->Selector->UpdateVisualizerHover(Visualizer, ActivePreviewSelection, Target->Selection);
+		Target->Selector->UpdateVisualizerHover(Visualizer, ActiveHoverRay, Target->Selection);
+		if (ActivePolyLassoMarqueePreview.IsSet())
+		{
+			Target->Selector->UpdateVisualizerPolyLassoMarquee(
+				Visualizer, ActivePolyLassoMarqueePreview, *Target->SelectionEditor, ActiveMarqueePreviewUpdateConfig);
+		}
+		else
+		{
+			Target->Selector->UpdateVisualizerRectangleMarquee(
+				Visualizer, ActiveRectangleMarqueePreview, *Target->SelectionEditor, ActiveMarqueePreviewUpdateConfig);
+		}
 	}
 
 	Visualizer->Render(RenderAPI);
