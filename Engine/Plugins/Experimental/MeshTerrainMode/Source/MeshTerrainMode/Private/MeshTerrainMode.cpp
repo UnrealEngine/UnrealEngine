@@ -2068,8 +2068,7 @@ void UMeshTerrainMode::OnToolsContextRender(IToolsContextRenderAPI* RenderAPI)
 
 	if (GetSelectionManager())
 	{
-		// currently relying on debug rendering to visualize selections
-		GetSelectionManager()->DebugRender(RenderAPI);
+		GetSelectionManager()->Render(RenderAPI);
 	}
 }
 

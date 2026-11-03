@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "ConvexVolume.h"
 #include "Selections/GeometrySelection.h"
+#include "Selection/GeometrySelectionVisualizer.h"
 #include "Selection/GeometrySelector.h"
 #include "Selection/GeometrySelectionChanges.h"
 
@@ -21,7 +22,7 @@ class UGeometrySelectionEditCommand;
 class UGeometrySelectionEditCommandArguments;
 
 USTRUCT()
-struct FMeshElementSelectionParams
+struct UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).") FMeshElementSelectionParams
 {
 	GENERATED_BODY()
 	TStaticArray<FString, 3> Identifiers {};
@@ -33,7 +34,7 @@ struct FMeshElementSelectionParams
 	TObjectPtr<UMaterialInstanceDynamic> SelectionFillColor = nullptr;
 };
 
-enum class EEnumerateRenderCachesDirtyFlags: uint8
+enum class UE_DEPRECATED(5.9, "Use UE::Geometry::EGeometrySelectionVisualizerDirtyFlags instead.") EEnumerateRenderCachesDirtyFlags: uint8
 {
 	None = 0,
 
@@ -44,7 +45,9 @@ enum class EEnumerateRenderCachesDirtyFlags: uint8
 
 	Default = SelectionCachesDirty | UnselectedCachesDirty | PreviewCachesDirty | SoftSelectionCachesDirty,
 };
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 ENUM_CLASS_FLAGS(EEnumerateRenderCachesDirtyFlags);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /**
  * UGeometrySelectionManager provides the infrastructure for "Element Selection", ie 
@@ -134,10 +137,7 @@ public:
 	// Switch the selection mode and type, optionally converting any existing selection to the new type and mode
 	UE_API virtual void SetMeshSelectionTypeAndMode(EGeometryElementType NewElementType, EMeshTopologyMode NewSelectionMode, bool bConvertSelection);
 
-	/**
-	 * Removes Triangle, Line, and Point sets with the given SetIdentifier prefix
-	 * Full Identifier strings are in the format: SetIdentifier_Triangles, SetIdentifier_Lines, and SetIdentifier_Points
-	 */
+	UE_DEPRECATED(5.9, "Legacy set utility; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	UE_API void RemoveSets(const TArrayView<FString>& SetIdentifiers) const;
 	
 
@@ -197,10 +197,7 @@ public:
 		FInputRayHit& HitResultOut
 	);
 
-	/**
-	 * Invalidates all cached selection elements by default.
-	 * When desired, can choose to not mark the Selectable render cache as dirty
-	 */
+	UE_DEPRECATED(5.9, "No longer used; the Manager marks the active Visualizer dirty as the state it presents changes.")
 	UE_API void MarkRenderCachesDirty(bool bMarkSelectableDirty = true);
 	
 	//
@@ -455,15 +452,18 @@ public:
 public:
 	/** Print information about the active selection using UE_LOG */
 	UE_API virtual void DebugPrintSelection();
-	/** Visualize the active selection using PDI drawing */
-	UE_API virtual void DebugRender(IToolsContextRenderAPI* RenderAPI);
+
+	UE_API virtual void Render(IToolsContextRenderAPI* RenderAPI);
 	
 	/** Set the colors to be used during mesh element selection for:
 	 * Unselected elements, Hover over selection, Hover over non-selection, Selected elements, and Soft selected element
 	 */
 	UE_API void SetSelectionColors(FLinearColor UnselectedCol, FLinearColor HoverOverSelectedCol, FLinearColor HoverOverUnselectedCol, FLinearColor GeometrySelectedCol, FLinearColor SoftSelectedCol);
 
-	/** Disconnect and cleanup for PreviewGeometry object. */
+	UE_DEPRECATED(5.9, "Use Render Instead.")
+	UE_API virtual void DebugRender(IToolsContextRenderAPI* RenderAPI);
+
+	UE_DEPRECATED(5.9, "The display lives with its selection target; ClearActiveTargets/Shutdown destroy it.")
 	UE_API void DisconnectPreviewGeometry();
 	
 protected:
@@ -561,29 +561,22 @@ protected:
 	UE_API void OnTargetGeometryModified(IGeometrySelector* Selector);
 
 	
-	// todo [nickolas.drake]: cane we move CachedSelectionRenderElements, Cached[Un]selectedPreviewRenderElements, and bSelectionRenderCachesDirty to private?
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	TObjectPtr<UPreviewGeometry> PreviewGeometry = nullptr;
 
-	/**
-	 * Calls the CreateOrUpdate function for Triangle, Line, and Point sets to build sets for PreviewGeometry
-	 * @param SelectionParams struct containing information (color, depth bias, line thickness, identifier) for the type of selection we are currently
-	 * building a set for (as Selected, Selectable, HoverSelected, HoverUnselected all have different visual information needed to contruct their sets)
-	 */
+	UE_DEPRECATED(5.9, "Legacy set utility; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	UE_API void CreateOrUpdateAllSets(const FGeometrySelectionElements& Elements, const FMeshElementSelectionParams SelectionParams) const;
 	
-	TArray<FGeometrySelectionElements> CachedSelectionRenderElements;				// Cached 3D geometry for current selection
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	UE_API void UpdateSelectionRenderCacheOnTargetChange();
+
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	UE_API void RebuildSelectionRenderCaches();
 
-    FGeometrySelection ActivePreviewSelection;
-	FGeometrySelection SelectedActivePreviewSelection;
-	FGeometrySelection UnselectedActivePreviewSelection;
-	
-	FGeometrySelectionElements CachedSelectedPreviewRenderElements;		// Cached 3D geometry for active preview elements that are in the current selection
-	FGeometrySelectionElements CachedUnselectedPreviewRenderElements;  // Cached 3D geometry for active preview elements that are NOT in the current selection
-    UE_API void ClearActivePreview();
+	UE_DEPRECATED(5.9, "Use ClearSelectionPreview, which now performs the clear directly.")
+	UE_API void ClearActivePreview();
 
 	inline static TStaticArray<FString, 3> UnselectedSetIds = { "Unselected_Vertices", "Unselected_Lines", "Unselected_Triangles"};
 	inline static TStaticArray<FString, 3> HoverOverSelectedSetIds = {  "HoverSelected_Vertices", "HoverSelected_Lines", "HoverSelected_Triangles"};
@@ -591,16 +584,18 @@ protected:
 	inline static TStaticArray<FString, 3> SelectedSetIds = {"Selected_Vertices", "Selected_Lines", "Selected_Triangles"};
 	inline static TStaticArray<FString, 3> SoftSelectedSetIds = {"SoftSelected_Vertices", "SoftSelected_Lines", "SoftSelected_Triangles"};
 
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	FMeshElementSelectionParams UnselectedParams {UnselectedSetIds, 5.f, 2.f, 8.f};
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	FMeshElementSelectionParams HoverOverSelectedParams {HoverOverSelectedSetIds, 10.f, 6.f, 10.f};
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	FMeshElementSelectionParams HoverOverUnselectedParams {HoverOverUnselectedSetIds, 10.f, 6.f, 10.f};
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	FMeshElementSelectionParams SelectedParams {SelectedSetIds, 6.f, 6.f, 10.f};
-	UPROPERTY()
+	UE_DEPRECATED(5.9, "No longer used; the selection display is Visualizer-owned (see IGeometrySelectionVisualizer).")
 	FMeshElementSelectionParams SoftSelectedParams {SoftSelectedSetIds, 5.5f, 2.f, 10.f};
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	
 	// various change types need internal access
@@ -622,27 +617,6 @@ protected:
 
 private:
 
-	//
-	// 3D geometry for element selections of each ActiveTarget is cached
-	// to improve rendering performance
-	//
-
-	UE_API void RebuildSelectionRenderCache();
-	
-	TArray<FGeometrySelectionElements> CachedSelectableRenderElements;				// Cached 3D geometry for all selectable elements
-	UE_API void RebuildSelectableRenderCache();
-	
-	UE_API void RebuildPreviewRenderCache();
-
-	TArray<FGeometrySelectionElements> CachedSoftSelectionRenderElements;
-	UE_API void RebuildSoftSelectionRenderCache();
-
-	EEnumerateRenderCachesDirtyFlags RenderCachesDirtyFlags = EEnumerateRenderCachesDirtyFlags::None;
-
-	UE_API void RemoveAllSets() const;
-
-	UE_API void RebuildSelectable() const;
-
 	// Tracks saved selection state. Useful when the selection is temporarily cleared (e.g., for a tool)
 	struct FSavedSelection
 	{
@@ -662,7 +636,21 @@ private:
 	FSavedSelection SavedSelection;
 
 
-	void UpdateSoftSelectionOnSelectionModified();
+	UPROPERTY()
+	TScriptInterface<IGeometrySelectionVisualizer> ActiveVisualizer;
+
+	// Pushed to a visualizer when it is created and when it changes
+	UE::Geometry::FGeometrySelectionVisualizerStyle CachedVisualizerStyle;
+
+	FGeometrySelection ActivePreviewSelection;
+
+	UE_API void CreateVisualizerForTarget();
+	UE_API void DestroyActiveVisualizer();
+
+	UE_API void MarkVisualizerDirty(UE::Geometry::EGeometrySelectionVisualizerDirtyFlags Flags);
+
+
+	void HandleSelectionModified();
 	void UpdateSoftSelectionOnConfigModified(bool bRecomputeDistances);
 
 	// Soft Selection
