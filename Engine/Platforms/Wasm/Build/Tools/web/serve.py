@@ -37,6 +37,7 @@ import ssl
 import threading
 import time
 import re
+import webbrowser
 import socket
 import sys
 from http import HTTPStatus
@@ -308,7 +309,7 @@ class TLSServer(StageServer):
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", required=True)
-    parser.add_argument("--port", type=int, default=8800)
+    parser.add_argument("--port", type=int, default=8800, help="0 picks a free port (printed, and used by --open)")
     parser.add_argument("--bind", default="127.0.0.1")
     parser.add_argument("--immutable", action="store_true")
     parser.add_argument("--log-json", default=None, help="append one JSON line per response (time, path, range, bytes sent)")
@@ -318,6 +319,9 @@ def main(argv=None) -> int:
                         "10mbit (10 Mbit/s, 80 ms) or <Mbit>/<round trip ms>")
     parser.add_argument("--exit-after-session", type=float, default=None, metavar="SECONDS",
                         help="exit 0 this many seconds after the last ?ue-session=1 page closed (UAT's -run)")
+    parser.add_argument("--open", default=None, metavar="PAGE",
+                        help="open this page (relative to the root, e.g. 'index.html?ue-session=1') in the default browser "
+                        "once the server listens (a packaged build's Play_<Game> launcher)")
     args = parser.parse_args(argv)
     if bool(args.tls_cert) != bool(args.tls_key):
         parser.error("--tls-cert and --tls-key go together")
@@ -345,7 +349,14 @@ def main(argv=None) -> int:
     if tls is not None:
         server.tls = tls
     scheme = "https" if tls is not None else "http"
-    print(f"serve: {scheme}://{args.bind}:{args.port}/ from {root}" + (f", net {args.net}" if shaping else ""), flush=True)
+    port = server.server_address[1]   # the bound port: --port 0 lets the system pick a free one
+    print(f"serve: {scheme}://{args.bind}:{port}/ from {root}" + (f", net {args.net}" if shaping else ""), flush=True)
+    if args.open:
+        host = "127.0.0.1" if args.bind in ("0.0.0.0", "") else args.bind
+        page = f"{scheme}://{host}:{port}/{args.open.lstrip('/')}"
+        print(f"serve: opening {page}", flush=True)
+        # after serve_forever starts accepting; the socket already listens, so the browser's first request just queues
+        threading.Timer(0.2, webbrowser.open, args=(page,)).start()
     if args.exit_after_session is not None:
         Handler.sessions = Sessions()
         grace = max(0.0, args.exit_after_session)

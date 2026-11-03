@@ -248,6 +248,7 @@ public class WasmPlatform : Platform
 				}
 				Logger.LogInformation("Wasm: debug files archived to {ArchiveDebug}", ArchiveDebug);
 			}
+			WriteLaunchers(Params, SC, new DirectoryReference(Params.ArchiveDirectoryParam));
 		}
 		RemoveOrphanSiblings(SC.StageDirectory);
 		WriteTiers(Params, SC);
@@ -262,6 +263,72 @@ public class WasmPlatform : Platform
 		WriteBrotliSiblings(SC.StageDirectory, bRelease, Quality);
 		WriteCacheList(SC.StageDirectory);
 		LogServeHint();
+	}
+
+	/// <summary>An archived package plays from a double click: the page needs a web server (a file:// page cannot load the game),
+	/// so the archive gets the engine's serve.py and a Play_(Game).bat / play-(game).sh beside the page folder. They serve the
+	/// page on a free local port, open it in the default browser and stop once its tab has been closed (serve.py
+	/// --exit-after-session). They need Python 3; nothing goes into the page folder itself, which is what a host serves</summary>
+	static void WriteLaunchers(ProjectParams Params, DeploymentContext SC, DirectoryReference ArchiveRoot)
+	{
+		FileReference Serve = FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Tools", "web", "serve.py");
+		if (!FileReference.Exists(Serve))
+		{
+			Logger.LogWarning("Wasm: no launcher in the archive, the engine's web server is missing: {Serve}", Serve);
+			return;
+		}
+		DirectoryReference.CreateDirectory(ArchiveRoot);
+		FileReference.Copy(Serve, FileReference.Combine(ArchiveRoot, "serve.py"), true);
+		string Game = Params.ShortProjectName;
+		string PageFolder = SC.FinalCookPlatform;
+		string ServeArgs = $"--root \"{PageFolder}\" --port 0 --open \"index.html?ue-session=1\" --exit-after-session 10";
+
+		string Bat = String.Join("\r\n", new[]
+		{
+			"@echo off",
+			$"rem Plays {Game} in the default browser: serves the {PageFolder} folder next to this file on a free local port and opens",
+			"rem the page. The server stops about 10 seconds after the game's tab is closed. Needs Python 3 (py or python on PATH).",
+			"setlocal",
+			"cd /d \"%~dp0\"",
+			"rem each candidate must actually run: without Python installed, Windows' python.exe is a store stub that does not",
+			"set \"PY=py -3\"",
+			"%PY% -c \"import sys; sys.exit(sys.version_info < (3, 8))\" >nul 2>nul",
+			"if not errorlevel 1 goto run",
+			"set \"PY=python\"",
+			"%PY% -c \"import sys; sys.exit(sys.version_info < (3, 8))\" >nul 2>nul",
+			"if not errorlevel 1 goto run",
+			"set \"PY=python3\"",
+			"%PY% -c \"import sys; sys.exit(sys.version_info < (3, 8))\" >nul 2>nul",
+			"if not errorlevel 1 goto run",
+			"echo Python 3.8 or newer is needed to serve the game on this computer: https://www.python.org/downloads/",
+			"pause",
+			"exit /b 1",
+			":run",
+			$"%PY% -I -B serve.py {ServeArgs}",
+			"if errorlevel 1 pause",
+			"",
+		});
+		string Sh = String.Join("\n", new[]
+		{
+			"#!/bin/sh",
+			$"# Plays {Game} in the default browser: serves the {PageFolder} folder next to this file on a free local port and opens",
+			"# the page. The server stops about 10 seconds after the game's tab is closed. Needs Python 3. Run it with",
+			$"# 'sh play-{Game.ToLowerInvariant()}.sh' (an archive made on Windows cannot mark it executable).",
+			"cd \"$(dirname \"$0\")\" || exit 1",
+			"PY=$(command -v python3 || command -v python)",
+			"if [ -z \"$PY\" ]; then echo \"Python 3 is needed to serve the game on this computer: https://www.python.org/downloads/\"; exit 1; fi",
+			$"exec \"$PY\" -I -B serve.py {ServeArgs}",
+			"",
+		});
+		FileReference BatFile = FileReference.Combine(ArchiveRoot, $"Play_{Game}.bat");
+		FileReference ShFile = FileReference.Combine(ArchiveRoot, $"play-{Game.ToLowerInvariant()}.sh");
+		File.WriteAllText(BatFile.FullName, Bat, new UTF8Encoding(false));
+		File.WriteAllText(ShFile.FullName, Sh, new UTF8Encoding(false));
+		if (!OperatingSystem.IsWindows())
+		{
+			File.SetUnixFileMode(ShFile.FullName, File.GetUnixFileMode(ShFile.FullName) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+		}
+		Logger.LogInformation("Wasm: launchers {Bat} and {Sh} (with serve.py) written to {Archive}", BatFile.GetFileName(), ShFile.GetFileName(), ArchiveRoot);
 	}
 
 	public override IProcessResult RunClient(ERunOptions ClientRunFlags, string ClientApp, string ClientCmdLine, ProjectParams Params)
