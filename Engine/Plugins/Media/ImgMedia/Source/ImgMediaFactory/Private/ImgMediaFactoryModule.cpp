@@ -121,6 +121,43 @@ public:
 		return SupportedPlatforms;
 	}
 
+	/** Image sequences are opened by folder, so only the container files that TMV demuxers read have extensions. */
+	virtual TArray<FString> GetSupportedFileExtensions() const override
+	{
+		TArray<FString> Extensions;
+
+		if (const ITmvMediaModule* TmvModule = FModuleManager::LoadModulePtr<ITmvMediaModule>("TmvMedia"))
+		{
+			TArray<TWeakPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe>> DemuxerFactories;
+			TmvModule->GetDemuxerFactories(DemuxerFactories);
+
+			for (const TWeakPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe>& DemuxerFactoryWeak : DemuxerFactories)
+			{
+				if (const TSharedPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe> DemuxerFactory = DemuxerFactoryWeak.Pin())
+				{
+					for (const FString& Extension : DemuxerFactory->GetSupportedContainerFormats())
+					{
+						Extensions.AddUnique(Extension);
+					}
+				}
+			}
+		}
+
+		return Extensions;
+	}
+
+	virtual TArray<FString> GetSupportedUriSchemes() const override
+	{
+		TArray<FString> Schemes = SupportedUriSchemes;
+
+		if (!GetSupportedFileExtensions().IsEmpty())
+		{
+			Schemes.Add(TEXT("file"));
+		}
+
+		return Schemes;
+	}
+
 	virtual bool SupportsFeature(EMediaFeature Feature) const override
 	{
 		return ((Feature == EMediaFeature::VideoSamples) ||
