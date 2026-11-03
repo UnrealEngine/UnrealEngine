@@ -54,6 +54,10 @@ public:
 	{
 		Inner->WriteBulkData(Info, BulkData, FileRegions);
 	}
+	virtual void WriteBulkDataPayloadInfo(FName PackageName, FBulkDataPayloadInfo&& PayloadInfo) override
+	{
+		Inner->WriteBulkDataPayloadInfo(PackageName, MoveTemp(PayloadInfo));
+	}
 	virtual void WriteAdditionalFile(const FAdditionalFileInfo& Info, const FIoBuffer& FileData) override
 	{
 		Inner->WriteAdditionalFile(Info, FileData);

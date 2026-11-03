@@ -478,6 +478,24 @@ void FIncrementalValidatePackageWriter::WriteBulkData(const FBulkDataInfo& Info,
 	}
 }
 
+void FIncrementalValidatePackageWriter::WriteBulkDataPayloadInfo(FName PackageName, FBulkDataPayloadInfo&& PayloadInfo)
+{
+	switch (SaveAction)
+	{
+	case ESaveAction::CheckForDiffs:
+		Super::WriteBulkDataPayloadInfo(PackageName, MoveTemp(PayloadInfo));
+		break;
+	case ESaveAction::SaveToInner:
+		Inner->WriteBulkDataPayloadInfo(PackageName, MoveTemp(PayloadInfo));
+		break;
+	case ESaveAction::IgnoreResults:
+		break;
+	default:
+		checkNoEntry();
+		break;
+	}
+}
+
 void FIncrementalValidatePackageWriter::WriteAdditionalFile(const FAdditionalFileInfo& Info, const FIoBuffer& FileData)
 {
 	switch (SaveAction)

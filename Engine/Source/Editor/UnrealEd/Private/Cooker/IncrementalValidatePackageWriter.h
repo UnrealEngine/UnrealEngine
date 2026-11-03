@@ -32,6 +32,7 @@ public:
 		const TArray<FFileRegion>& FileRegions) override;
 	virtual void WriteBulkData(const FBulkDataInfo& Info, const FIoBuffer& BulkData,
 		const TArray<FFileRegion>& FileRegions) override;
+	virtual void WriteBulkDataPayloadInfo(FName PackageName, FBulkDataPayloadInfo&& PayloadInfo) override;
 	virtual void WriteAdditionalFile(const FAdditionalFileInfo& Info, const FIoBuffer& FileData) override;
 	virtual void WriteLinkerAdditionalData(const FLinkerAdditionalDataInfo& Info, const FIoBuffer& Data,
 		const TArray<FFileRegion>& FileRegions) override;
