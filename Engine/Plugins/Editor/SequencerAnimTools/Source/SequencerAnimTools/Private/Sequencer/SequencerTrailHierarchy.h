@@ -78,6 +78,30 @@ public:
 	FGuid AddControlRigTrail(USkeletalMeshComponent* Component, UControlRig* ControlRig, UMovieSceneControlRigParameterTrack* CRTrack, const FName& ControlName);
 	FGuid PinComponent(USceneComponent* InSceneComponent, FName InSocketName);
 
+	/** @return the Sequencer this hierarchy draws trails for. */
+	TSharedPtr<ISequencer> GetSequencer() const { return WeakSequencer.Pin(); }
+
+	/** @return the guid of the live trail for a component (an actor's root or a bound component), or an invalid guid. */
+	FGuid FindComponentTrail(USceneComponent* InComponent) const;
+
+	/** @return the guid of the live trail for a Control Rig control, or an invalid guid. */
+	FGuid FindControlRigTrail(UControlRig* InControlRig, FName InControlName) const;
+
+	/** @return the guid of the live trail for a component's socket or bone, or an invalid guid. */
+	FGuid FindSocketTrail(USceneComponent* InComponent, FName InSocketName) const;
+
+	/**
+	 * Pin a component's trail without changing the selection, reusing its live trail or adding one.
+	 * @return the trail guid, or an invalid guid when it could not be pinned (MaxNumberPinned reached)
+	 */
+	FGuid PinComponentTrail(const FGuid& InBindingGuid, USceneComponent* InComponent, UMovieScene3DTransformTrack* InTransformTrack);
+
+	/**
+	 * Pin a Control Rig control's trail without changing the selection, reusing its live trail or adding one.
+	 * @return the trail guid, or an invalid guid when it could not be pinned (an animation channel, or MaxNumberPinned reached)
+	 */
+	FGuid PinControlRigTrail(USkeletalMeshComponent* InComponent, UControlRig* InControlRig, UMovieSceneControlRigParameterTrack* InTrack, FName InControlName);
+
 private:
 	
 

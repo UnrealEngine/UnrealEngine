@@ -4,9 +4,11 @@
 
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Delegates/IDelegateInstance.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 class FExtender;
 class FUICommandList;
@@ -28,6 +30,9 @@ public:
 
 private:
 	TSharedPtr<FUICommandList> CommandBindings;
+
+	/** Registers USequencerAnimToolsEditorLibrary as a toolset (MCP tools). */
+	TOptional<UE::Toolset::FToolsetRegistration> EditorLibraryToolsetRegistration;
 
 	/** Curve editor tool extension registration. */
 	FDelegateHandle TimePosingCurveEditorToolHandle;
