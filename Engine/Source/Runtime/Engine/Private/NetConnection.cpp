@@ -112,6 +112,11 @@ static TAutoConsoleVariable<bool> CVarCongestionControl(
 	false,
 	TEXT("Egress congestion control that responds to available bandwidth."));
 
+static TAutoConsoleVariable<bool> CVarAllowPacketSequenceSendMargin(
+	TEXT("net.AllowPacketSequenceSendMargin"),
+	true,
+	TEXT("When false, connections ignore SetPacketSequenceSendMargin and keep sending no matter how many packets are unacknowledged."));
+
 static TAutoConsoleVariable<int32> CVarLogUnhandledFaults(TEXT("net.LogUnhandledFaults"), 1,
 	TEXT("Whether or not to warn about unhandled net faults (could be deliberate, depending on implementation). 0 = off, 1 = log once, 2 = log always."));
 
@@ -2535,6 +2540,25 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 
 	if (SendBuffer.GetNumBits() || HasDirtyAcks || bShouldFlushForCongestionSignal || ( Driver->GetElapsedTime() - LastSendTime > Driver->KeepAliveTime && !IsInternalAck() && GetConnectionState() != USOCK_Closed))
 	{
+		const bool bMarginReached = IsPacketSequenceSendMarginReached();
+		if (bMarginReached != bPacketSequenceSendMarginReached)
+		{
+			bPacketSequenceSendMarginReached = bMarginReached;
+			const uint32 UnackedPacketCount = uint32((PacketNotify.GetOutSeq() - PacketNotify.GetOutAckSeq()).Get()) - 1U;
+			UE_LOGF(LogNet, Log, "%ls sends, %u packets are unacknowledged. %ls", bMarginReached ? TEXT("Holding back") : TEXT("Resuming"), UnackedPacketCount, *Describe());
+		}
+
+		// While the remote isn't acking, keep-alive and ack-only packets only use up the reserve, so just send one now and then for the remote to ack once it hears us again.
+		if (SendBuffer.GetNumBits() == 0 && bMarginReached)
+		{
+			constexpr double ProbeIntervalInSeconds = 1.0;
+			const bool bShouldProbe = PacketNotify.CanSend() && (Driver->GetElapsedTime() - LastSendTime) > ProbeIntervalInSeconds;
+			if (!bShouldProbe)
+			{
+				return;
+			}
+		}
+
 		// Due to the PacketHandler handshake code, servers must never send the client data,
 		// before first receiving a client control packet (which is taken as an indication of a complete handshake).
 		if (!HasReceivedClientPacket() && CVarRandomizeSequence.GetValueOnAnyThread() != 0)
@@ -2863,6 +2887,11 @@ uint32 UNetConnection::GetBytesAvailable() const
 		return std::numeric_limits<uint32>::max();
 	}
 
+	if (IsPacketSequenceSendMarginReached())
+	{
+		return 0;
+	}
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (NetConnectionHelper::HasDisabledBandwidthThrottling())
 	{
@@ -2902,6 +2931,16 @@ uint32 UNetConnection::GetBytesAvailable() const
 bool UNetConnection::IsPacketSequenceWindowFull(uint32 SafetyMargin)
 {
 	return PacketNotify.IsSequenceWindowFull(SafetyMargin);
+}
+
+bool UNetConnection::IsPacketSequenceSendMarginReached() const
+{
+	if (PacketSequenceSendMargin == 0 || IsInternalAck() || !CVarAllowPacketSequenceSendMargin.GetValueOnAnyThread())
+	{
+		return false;
+	}
+
+	return !PacketNotify.CanSend(PacketSequenceSendMargin);
 }
 
 void UNetConnection::ReadInput( float DeltaSeconds )

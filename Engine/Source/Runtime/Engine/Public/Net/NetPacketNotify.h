@@ -126,8 +126,11 @@ public:
 	/** Get the last outgoing sequence number acknowledged by remote */
 	SequenceNumberT GetOutAckSeq() const { return OutAckSeq; }
 
-	/** If we do have more unacknowledged sequence numbers in-flight than our maximum sendwindow we should not send more as the receiving end will not be able to detect if the sequence number has wrapped around */
-	bool CanSend() const { SequenceNumberT NextOutSeq = OutSeq; ++NextOutSeq; return NextOutSeq >= OutAckSeq; }
+	/**
+	 * If we do have more unacknowledged sequence numbers in-flight than our maximum sendwindow we should not send more as the receiving end will not be able to detect if the sequence number has wrapped around
+	 * @param SafetyMargin Number of sequence numbers to hold back from the limit.
+	 */
+	bool CanSend(uint32 SafetyMargin = 0U) const;
 
 	/**
 	 * Return whether we can send packets without exhausting the packet sequence history window, as it could cause packets to be NAKed even when they've been received by the remote peer. 
@@ -191,6 +194,13 @@ inline bool FNetPacketNotify::IsSequenceWindowFull(uint32 SafetyMargin) const
 {
 	const SequenceNumberT SequenceLength = OutSeq - OutAckSeq;
 	return SequenceLength > MaxSequenceHistoryLength || (SafetyMargin >= MaxSequenceHistoryLength) || (SequenceLength.Get() > (MaxSequenceHistoryLength - SafetyMargin));
+}
+
+inline bool FNetPacketNotify::CanSend(uint32 SafetyMargin) const
+{
+	constexpr uint32 SeqNumberHalf = SequenceNumberT::SeqNumberHalf;
+	const uint32 SequenceLength = (OutSeq - OutAckSeq).Get();
+	return SafetyMargin < SeqNumberHalf && SequenceLength + 1U + SafetyMargin < SeqNumberHalf;
 }
 
 template<class Functor>

@@ -4,6 +4,7 @@
 #include "NetworkAutomationTestMacros.h"
 #include "Net/NetPacketNotify.h"
 #include "Logging/LogScopedVerbosityOverride.h"
+#include "Math/NumericLimits.h"
 #include "Net/Util/SequenceHistory.h"
 #include "Net/Util/SequenceNumber.h"
 #include "Serialization/BitWriter.h"
@@ -135,6 +136,9 @@ struct FNetPacketNotifyTestUtil : public FNetworkAutomationTestSuiteFixture
 
 		FBitWriter Writer{FNetPacketNotify::MaxSequenceHistoryLength, true};
 
+		// Mirrors UNetConnection::SetPacketSequenceSendMargin: SendBurst stops early when PacketNotify.CanSend(PacketSequenceSendMargin) fails. 0 turns it off.
+		uint32 PacketSequenceSendMargin = 0;
+
 		FTestNode(FNetPacketNotify::SequenceNumberT FirstSequence = 0)
 		{
 			InPacketId = FirstSequence.Get() - 1U;
@@ -178,7 +182,7 @@ struct FNetPacketNotifyTestUtil : public FNetworkAutomationTestSuiteFixture
 			{
 				Writer.Reset();
 			}
-			while (NumPackets > 0)
+			while (NumPackets > 0 && (PacketSequenceSendMargin == 0 || PacketNotify.CanSend(PacketSequenceSendMargin)))
 			{
 				Send(false);
 				--NumPackets;
@@ -1010,6 +1014,111 @@ UE_NET_TEST_FIXTURE(FNetPacketNotifyTestUtil, TestSendWithDeferredAck)
 	}, &Src);
 
 	Src.Receive(Dst.Writer, &Dst);
+}
+
+UE_NET_TEST_FIXTURE(FNetPacketNotifyTestUtil, TestLongReceiverStallKeepsAcksInSync)
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogNetTraffic, ELogVerbosity::Error);
+
+	// The server sends many packets for each packet the client sends back, like a busy server talking to a client that only sends keep-alives.
+	constexpr int32 PacketsPerServerFrame = 10;
+	constexpr int32 ServerFramesPerClientKeepAlive = 6;
+	constexpr uint32 ServerPacketSequenceSendMargin = 1024;
+	constexpr int32 StallPacketCount = FNetPacketNotify::SequenceNumberT::SeqNumberHalf;
+
+	struct FStallCase
+	{
+		int32 BufferedPacketCount;
+		int32 PacketsPastMargin;
+	};
+
+	// Either the client's socket keeps everything the server sends during the stall, or it keeps the first packets and drops the rest.
+	// The last case also sends the whole reserve past the margin, like reliable data that UNetConnection still sends while held back.
+	const FStallCase StallCases[] =
+	{
+		{StallPacketCount, 0},
+		{1000, 0},
+		{StallPacketCount, static_cast<int32>(ServerPacketSequenceSendMargin) + 1},
+	};
+
+	for (const FStallCase& StallCase : StallCases)
+	{
+		FTestNode Server;
+		FTestNode Client;
+		Server.PacketSequenceSendMargin = ServerPacketSequenceSendMargin;
+
+		// Leave the client with an accepted packet that the server has not seen acked yet, so the overflow below starts a sequence history flush.
+		Server.SendAndDeliverTo(Client);
+		Client.SendAndDeliverTo(Server);
+		Server.SendAndDeliverTo(Client);
+
+		// The client freezes for long enough that the server would send half the sequence space, then reads what its socket kept.
+		Server.SendBurst(StallCase.BufferedPacketCount);
+		for (int32 PacketIt = 0; PacketIt < StallCase.PacketsPastMargin; ++PacketIt)
+		{
+			Server.Send(false);
+		}
+		UE_NET_ASSERT_TRUE(Client.ReceiveBurst(Server.Writer, &Server));
+		UE_NET_ASSERT_TRUE(Client.PacketNotify.IsWaitingForSequenceHistoryFlush());
+
+		// The rest never arrive, and the margin stops the server before it gets through all of them.
+		Server.SendBurst(StallPacketCount - StallCase.BufferedPacketCount);
+		UE_NET_ASSERT_FALSE(Server.PacketNotify.CanSend(ServerPacketSequenceSendMargin));
+		const bool bExpectReserveLeft = StallCase.PacketsPastMargin == 0;
+		UE_NET_ASSERT_EQ(Server.PacketNotify.CanSend(), bExpectReserveLeft);
+
+		// Keep the traffic going for a full lap of the sequence space.
+		constexpr int32 ServerFrameCount = FNetPacketNotify::SequenceNumberT::SeqNumberCount / PacketsPerServerFrame;
+		for (int32 ServerFrame = 0; ServerFrame < ServerFrameCount; ++ServerFrame)
+		{
+			Server.SendBurst(PacketsPerServerFrame);
+			UE_NET_ASSERT_TRUE(Client.ReceiveBurst(Server.Writer, &Server));
+
+			if (ServerFrame % ServerFramesPerClientKeepAlive == 0)
+			{
+				Client.SendBurst(1);
+				UE_NET_ASSERT_TRUE(Server.ReceiveBurst(Client.Writer, &Client));
+			}
+		}
+
+		// One more round trip so the server also learns that its last packet arrived.
+		Client.SendBurst(1);
+		UE_NET_ASSERT_TRUE(Server.ReceiveBurst(Client.Writer, &Client));
+
+		UE_NET_ASSERT_FALSE(Client.PacketNotify.IsWaitingForSequenceHistoryFlush());
+		UE_NET_ASSERT_FALSE(Server.PacketNotify.IsWaitingForSequenceHistoryFlush());
+		UE_NET_ASSERT_EQ(Client.AcceptedInPackets.Last(), Server.OutPacketId - 1U);
+		UE_NET_ASSERT_EQ(Server.AcknowledgedPackets.Last(), Server.OutPacketId - 1U);
+	}
+}
+
+UE_NET_TEST_FIXTURE(FNetPacketNotifyTestUtil, TestCanSendMarginAcrossSequenceWrap)
+{
+	constexpr uint32 SeqNumberHalf = FNetPacketNotify::SequenceNumberT::SeqNumberHalf;
+
+	for (const uint32 SafetyMargin : {0U, 1024U})
+	{
+		// Start close to the end of the sequence space so the sends below wrap around.
+		FNetPacketNotify PacketNotify;
+		PacketNotify.Init(FNetPacketNotify::SequenceNumberT(0), FNetPacketNotify::SequenceNumberT(FNetPacketNotify::SequenceNumberT::SeqNumberMax - 16U));
+
+		// Sending stays allowed while the packets in flight, the next one and the margin all fit below half the sequence space.
+		const uint32 AllowedSendCount = SeqNumberHalf - 3U - SafetyMargin;
+		for (uint32 SendIt = 0; SendIt < AllowedSendCount; ++SendIt)
+		{
+			PretendSendSeq(PacketNotify, 0);
+		}
+		UE_NET_ASSERT_TRUE(PacketNotify.CanSend(SafetyMargin));
+
+		PretendSendSeq(PacketNotify, 0);
+		UE_NET_ASSERT_FALSE(PacketNotify.CanSend(SafetyMargin));
+	}
+
+	// A margin that leaves no room for the next packet below half the sequence space never allows sending.
+	FNetPacketNotify PacketNotify = DefaultNotify;
+	UE_NET_ASSERT_FALSE(PacketNotify.CanSend(SeqNumberHalf - 1U));
+	UE_NET_ASSERT_FALSE(PacketNotify.CanSend(SeqNumberHalf));
+	UE_NET_ASSERT_FALSE(PacketNotify.CanSend(TNumericLimits<uint32>::Max()));
 }
 
 // Stress test to find random cases.

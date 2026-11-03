@@ -1099,6 +1099,18 @@ public:
 	 */
 	ENGINE_API bool IsPacketSequenceWindowFull(uint32 SafetyMargin=0U);
 
+	/**
+	 * Hold back sending once fewer than Margin packets are left before half the packet sequence space is unacknowledged,
+	 * since past that point the remote can't tell which wrap of the sequence space a packet belongs to. 0, the default, turns it off.
+	 * While held back IsNetReady() returns false, so replication waits and unreliable RPCs are skipped, and keep-alive and ack-only packets
+	 * are limited to an occasional probe so the remote can ack again once it hears us. Data already in the send buffer, such as reliable RPCs
+	 * and control messages, still goes out, so Margin must cover the reliable bunches each open channel can have outstanding.
+	 */
+	void SetPacketSequenceSendMargin(uint32 Margin)
+	{
+		PacketSequenceSendMargin = Margin;
+	}
+
 	/** 
 	 * Handle the player controller client
 	 *
@@ -1815,6 +1827,9 @@ private:
 	bool CheckIncomingPacketEmulation(double CurrentTimeInS, FBitReader& Reader);
 #endif
 
+	/** Returns true when PacketSequenceSendMargin says to hold back sends until the remote acks more packets */
+	bool IsPacketSequenceSendMarginReached() const;
+
 	/** Write packetHeader */
 	void WritePacketHeader(FBitWriter& Writer);
 
@@ -1901,6 +1916,12 @@ private:
 
 	/** Keep old behavior where we send a packet with only acks even if we have no other outgoing data if we got incoming data */
 	uint32 HasDirtyAcks;
+
+	/** See SetPacketSequenceSendMargin */
+	uint32 PacketSequenceSendMargin = 0;
+
+	/** Whether sends were held back by PacketSequenceSendMargin the last time FlushNet checked, so changes are only logged once */
+	bool bPacketSequenceSendMarginReached = false;
 	
 	/** True if we've hit the actor channel limit and logged a warning about it */
 	bool bHasWarnedAboutChannelLimit;
