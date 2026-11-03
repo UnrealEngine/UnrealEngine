@@ -33,6 +33,8 @@ public class ModelingComponents : ModuleRules
 				"Engine",
 				"RenderCore",
 				"RHI",
+				"Renderer",
+				"MeshModelingToolsetShaders",
 				"ImageWriteQueue",
 				"SkeletalMeshDescription", // FSkeletalMeshAttributes::DefaultSkinWeightProfileName
 				"SlateCore",

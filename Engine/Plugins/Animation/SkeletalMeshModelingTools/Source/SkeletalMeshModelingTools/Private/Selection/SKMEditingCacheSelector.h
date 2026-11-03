@@ -103,13 +103,14 @@ public:
 
 	// --- Rendering overrides (remap editing IDs to preview IDs for visualization) ---
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_API virtual void AccumulateSelectionElements(
-		const FGeometrySelection& Selection,
-		FGeometrySelectionElements& Elements,
-		bool bTransformToWorld,
-		UE::Geometry::EEnumerateSelectionMapping Flags = UE::Geometry::EEnumerateSelectionMapping::Default) override;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UE_API virtual void UpdateVisualizerSelection(
+		IGeometrySelectionVisualizer* InVisualizer,
+		const FGeometrySelection& Selection) override;
+
+	UE_API virtual void UpdateVisualizerHover(
+		IGeometrySelectionVisualizer* InVisualizer,
+		const FGeometrySelection& HoverPreview,
+		const FGeometrySelection& CurrentSelection) override;
 
 	UE_API virtual void AccumulateSelectionBounds(
 		const FGeometrySelection& Selection,
