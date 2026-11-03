@@ -682,7 +682,8 @@ struct FCachedInnerLUTSettings
 		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.OutputMaxLuminance, TonemapperOutputDeviceParameters.OutputMaxLuminance, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.OutputDevice.bOutputDeviceIsHDR, TonemapperOutputDeviceParameters.bOutputDeviceIsHDR, bHasChanged);
 
-		const UE::Color::FColorSpace& LimitingColorSpace = ViewFamily.RenderTarget->GetLimitingColorSpace();
+		const bool bSDRSceneInHDROutput = IsSDRSceneInHDROutput(ViewFamily);
+		const UE::Color::FColorSpace& LimitingColorSpace = bSDRSceneInHDROutput ? UE::Color::FColorSpace::GetSRGB() : ViewFamily.RenderTarget->GetLimitingColorSpace();
 		const FMatrix44d& LimitingRgbToXYZ = LimitingColorSpace.GetRgbToXYZ();
 		UPDATE_CACHE_SETTINGS(Parameters.LimitingRgbToXYZ0, FVector3f(LimitingRgbToXYZ.GetColumn(0)), bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.LimitingRgbToXYZ1, FVector3f(LimitingRgbToXYZ.GetColumn(1)), bHasChanged);
@@ -724,7 +725,8 @@ struct FCachedInnerLUTSettings
 			Parameters.ACESTonemapParameters.ACESGamutTable = GBlackTextureWithSRV->ShaderResourceViewRHI;
 		}
 
-		const float HDRPaperWhiteRatio = ViewFamily.RenderTarget->GetHDRPaperWhiteInNits() / UE_HDR_REFERENCE_WHITE_NITS;
+		// AddSDRSceneToHDRPass applies paper white to the SDR image.
+		const float HDRPaperWhiteRatio = bSDRSceneInHDROutput ? 1.f : ViewFamily.RenderTarget->GetHDRPaperWhiteInNits() / UE_HDR_REFERENCE_WHITE_NITS;
 		UPDATE_CACHE_SETTINGS(Parameters.TotalSceneColorMultiplier, HDRPaperWhiteRatio * TonemapperParams.ACESSceneColorMultiplier, bHasChanged);
 		UPDATE_CACHE_SETTINGS(Parameters.FilmicHDRPaperWhiteRatio, HDRPaperWhiteRatio, bHasChanged);
 

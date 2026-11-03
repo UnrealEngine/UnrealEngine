@@ -14,15 +14,17 @@
 #include "PostProcess/PostProcessMobile.h"
 #include "PostProcess/PostProcessing.h"
 #include "ClearQuad.h"
+#include "CommonRenderResources.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "PipelineStateCache.h"
+#include "PixelShaderUtils.h"
 #include "Rendering/Texture2DResource.h"
 #include "Math/Halton.h"
+#include "SceneViewState.h"
+#include "StereoRenderUtils.h"
 #include "SystemTextures.h"
 #include "HDRHelper.h"
 #include "VariableRateShadingImageManager.h"
-#include "DataDrivenShaderPlatformInfo.h"
-#include "CommonRenderResources.h"
-#include "SceneViewState.h"
 
 bool SupportsFilmGrain(EShaderPlatform Platform)
 {
@@ -70,6 +72,16 @@ static TAutoConsoleVariable<int32> CVarBackbufferQuantizationDitheringOverride(
 	TEXT(" <0: disable quantization dithering\n")
 	TEXT("  0: automatically determine the bitdepth from FSceneViewFamily::RenderTarget's pixel format (default)\n")
 	TEXT(" >0: override the bitdepth"),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<int32> CVarHDRDisplaySDRScene(
+	TEXT("r.HDR.Display.SDRScene"),
+	0,
+	TEXT("With HDR output, tonemap the scene for SDR and show the SDR image at paper white.\n")
+	TEXT("Post-process materials after tonemapping see the same values as with SDR output.\n")
+	TEXT("Not supported with mobile multiview.\n")
+	TEXT("0: Off (default)\n")
+	TEXT("1: On"),
 	ECVF_RenderThreadSafe);
 
 const int32 GTonemapComputeTileSizeX = 8;
@@ -241,6 +253,48 @@ bool DoShowFlagsForceTonemapperGammaOnly(const FSceneViewFamily& Family)
 	return !Family.EngineShowFlags.Tonemapper || !Family.EngineShowFlags.PostProcessing;
 }
 
+bool IsSDRSceneInHDROutput(const FSceneViewFamily& Family)
+{
+	if (CVarHDRDisplaySDRScene.GetValueOnAnyThread() == 0
+		|| UE::StereoRenderUtils::FStereoShaderAspects(Family.GetShaderPlatform()).IsMobileMultiViewEnabled()
+		|| Family.SceneCaptureSource != SCS_FinalColorLDR
+		|| !Family.RenderTarget
+		|| !Family.RenderTarget->GetSceneHDREnabled())
+	{
+		return false;
+	}
+
+	const EDisplayOutputFormat OutputFormat = Family.RenderTarget->GetDisplayOutputFormat();
+	if (OutputFormat != EDisplayOutputFormat::HDR_ST2084 && OutputFormat != EDisplayOutputFormat::HDR_scRGB)
+	{
+		return false;
+	}
+
+	// Only enable where the post-processing chain also converts SDR back to HDR.
+	const FEngineShowFlags& ShowFlags = Family.EngineShowFlags;
+	if (!ShowFlags.PostProcessing || !ShowFlags.Tonemapper || ShowFlags.ShaderComplexity || Family.UseDebugViewPS())
+	{
+		return false;
+	}
+
+	if (Family.GetFeatureLevel() >= ERHIFeatureLevel::SM5)
+	{
+		return !ShowFlags.VisualizeDistanceFieldAO
+			&& !ShowFlags.VisualizeShadingModels
+			&& !ShowFlags.VisualizeVolumetricCloudConservativeDensity;
+	}
+
+	return IsMobileHDR() && !IsMobileTonemapSubpassEnabled(Family.GetShaderPlatform(), Family.bRequireMultiView);
+}
+
+static float GetOutputMaxLuminance(const FSceneViewFamily& Family, bool bIsHDR)
+{
+	static const IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
+	return CVarHDRDisplayOverrideOSMaxLuminance->GetBool() ?
+		(bIsHDR ? HDRGetDisplayMaximumLuminance() : UE_BT1886_WHITE_NITS) :
+		Family.RenderTargetMaximumLuminanceInNits;
+}
+
 FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSceneViewFamily& Family)
 {
 	EDisplayOutputFormat OutputDeviceValue;
@@ -260,6 +314,12 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 		bIsHDR = Family.RenderTarget->GetSceneHDREnabled();
 	}
 
+	const bool bSDRSceneInHDROutput = bIsHDR && IsSDRSceneInHDROutput(Family);
+	if (bSDRSceneInHDROutput)
+	{
+		OutputDeviceValue = EDisplayOutputFormat::SDR_sRGB;
+	}
+
 	float Gamma = CVarTonemapperGamma.GetValueOnRenderThread();
 
 	// In case gamma is unspecified, fall back to 2.2 which is the most common case
@@ -274,6 +334,8 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 		OutputDeviceValue = EDisplayOutputFormat::SDR_ExplicitGammaMapping;
 	}
 
+	const EDisplayColorGamut OutputGamut = bSDRSceneInHDROutput ? EDisplayColorGamut::sRGB_D65 : Family.RenderTarget->GetDisplayColorGamut();
+
 	FVector3f InvDisplayGammaValue;
 	InvDisplayGammaValue.X = 1.0f / Family.RenderTarget->GetDisplayGamma();
 	InvDisplayGammaValue.Y = (OutputDeviceValue == EDisplayOutputFormat::HDR_LinearWithToneCurve) ? 1.f : (2.2f / Family.RenderTarget->GetDisplayGamma());
@@ -282,11 +344,8 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 	FTonemapperOutputDeviceParameters Parameters;
 	Parameters.InverseGamma = InvDisplayGammaValue;
 	Parameters.OutputDevice = static_cast<uint32>(OutputDeviceValue);
-	Parameters.OutputGamut = static_cast<uint32>(Family.RenderTarget->GetDisplayColorGamut());
-	static const IConsoleVariable* const CVarHDRDisplayOverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.Display.OverrideOSMaxLuminance"));
-	Parameters.OutputMaxLuminance = CVarHDRDisplayOverrideOSMaxLuminance->GetBool() ?
-		(bIsHDR ? HDRGetDisplayMaximumLuminance() : 100.f) :
-		Family.RenderTargetMaximumLuminanceInNits;
+	Parameters.OutputGamut = static_cast<uint32>(OutputGamut);
+	Parameters.OutputMaxLuminance = bSDRSceneInHDROutput ? UE_BT1886_WHITE_NITS : GetOutputMaxLuminance(Family, bIsHDR);
 	Parameters.bOutputDeviceIsHDR =
 		(OutputDeviceValue == EDisplayOutputFormat::HDR_ST2084 ||
 		 OutputDeviceValue == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084_DEPRECATED ||
@@ -1287,3 +1346,46 @@ void AddMobileCustomResolvePass(FRDGBuilder& GraphBuilder, const FViewInfo& View
 		});
 }
 
+class FSDRSceneToHDRPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FSDRSceneToHDRPS);
+	SHADER_USE_PARAMETER_STRUCT(FSDRSceneToHDRPS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
+		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
+		SHADER_PARAMETER(float, PaperWhiteNits)
+		SHADER_PARAMETER(uint32, OutputGamut)
+		SHADER_PARAMETER(uint32, bOutputScRGB)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+};
+
+IMPLEMENT_GLOBAL_SHADER(FSDRSceneToHDRPS, "/Engine/Private/PostProcessSDRSceneToHDR.usf", "MainPS", SF_Pixel);
+
+FScreenPassTexture AddSDRSceneToHDRPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FSDRSceneToHDRInputs& Inputs)
+{
+	check(Inputs.SceneColor.IsValid());
+
+	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
+	if (!Output.IsValid())
+	{
+		Output = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, Inputs.SceneColor, View.GetOverwriteLoadAction(), TEXT("SDRSceneToHDR"));
+	}
+
+	FSDRSceneToHDRPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSDRSceneToHDRPS::FParameters>();
+	PassParameters->Input = GetScreenPassTextureInput(Inputs.SceneColor, TStaticSamplerState<SF_Point>::GetRHI());
+	PassParameters->SvPositionToInputTextureUV = (
+		FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+		FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Inputs.SceneColor), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
+	PassParameters->PaperWhiteNits = FMath::Min(View.Family->RenderTarget->GetHDRPaperWhiteInNits(), GetOutputMaxLuminance(*View.Family, true));
+	PassParameters->OutputGamut = static_cast<uint32>(View.Family->RenderTarget->GetDisplayColorGamut());
+	PassParameters->bOutputScRGB = View.Family->RenderTarget->GetDisplayOutputFormat() == EDisplayOutputFormat::HDR_scRGB ? 1 : 0;
+	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
+
+	TShaderMapRef<FSDRSceneToHDRPS> PixelShader(View.ShaderMap);
+	FPixelShaderUtils::AddFullscreenPass(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("SDRSceneToHDR"), PixelShader, PassParameters, Output.ViewRect);
+
+	return MoveTemp(Output);
+}

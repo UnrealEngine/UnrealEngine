@@ -25,6 +25,20 @@ RENDERER_API FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParamete
 // Whether the showflags force the tonemap pass to only apply display gamma, instead of the full tonemap and output device encoding.
 bool DoShowFlagsForceTonemapperGammaOnly(const FSceneViewFamily& Family);
 
+/** HDR output shows the SDR image: the tonemapper outputs SDR and AddSDRSceneToHDRPass encodes it for the display. */
+bool IsSDRSceneInHDROutput(const FSceneViewFamily& Family);
+
+struct FSDRSceneToHDRInputs
+{
+	// [Optional] Render to the specified output. If invalid, a new texture is created and returned.
+	FScreenPassRenderTarget OverrideOutput;
+
+	// [Required] SDR code values after post-tonemap post-processing, displayed as BT.1886 (gamma 2.4) at paper white.
+	FScreenPassTexture SceneColor;
+};
+
+FScreenPassTexture AddSDRSceneToHDRPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FSDRSceneToHDRInputs& Inputs);
+
 static void GrainRandomFromFrame(FVector3f* RESTRICT const Constant, uint32 FrameNumber)
 {
 	Constant->X = Halton(FrameNumber & 1023, 2);

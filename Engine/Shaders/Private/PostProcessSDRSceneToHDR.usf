@@ -1,0 +1,39 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Common.ush"
+#include "ScreenPass.ush"
+#include "TonemapCommon.ush"
+
+SCREEN_PASS_TEXTURE_VIEWPORT(Input)
+
+Texture2D Input_Texture;
+SamplerState Input_Sampler;
+
+FScreenTransform SvPositionToInputTextureUV;
+float PaperWhiteNits;
+uint OutputGamut;
+uint bOutputScRGB;
+
+static const float BT1886Gamma = 2.4;
+
+void MainPS(
+	float4 SvPosition : SV_POSITION,
+	out float4 OutColor : SV_Target0)
+{
+	const float2 UV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
+	const float4 SceneColor = Texture2DSample(Input_Texture, Input_Sampler, UV);
+
+	// SDR output clips at the back buffer.
+	const float3 LinearSRGB = pow(saturate(SceneColor.rgb), BT1886Gamma) * PaperWhiteNits;
+
+	BRANCH
+	if (bOutputScRGB != 0)
+	{
+		OutColor.rgb = LinearSRGB / UE_SCRGB_WHITE_NITS;
+	}
+	else
+	{
+		OutColor.rgb = LinearToST2084(mul(sRGBToOutputGamutMatrix(OutputGamut), LinearSRGB));
+	}
+	OutColor.a = SceneColor.a;
+}
