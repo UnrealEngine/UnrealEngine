@@ -297,7 +297,7 @@ TArray<FOpenColorIOColorSpace> UOpenColorIOConfiguration::GetAllColorSpaces() co
 #if WITH_OCIO
 	TPimplPtr<FOpenColorIOWrapperConfig> TemporaryConfig;
 	const FOpenColorIOWrapperConfig* ConfigWrapper = GetConfigWrapper();
-	if (!ConfigWrapper)
+	if (!ConfigWrapper || !ConfigWrapper->IsValid())
 	{
 		TemporaryConfig = CreateConfigurationWrapper();
 		ConfigWrapper = TemporaryConfig.Get();
@@ -329,7 +329,7 @@ TArray<FOpenColorIODisplayView> UOpenColorIOConfiguration::GetAllDisplayViews() 
 #if WITH_OCIO
 	TPimplPtr<FOpenColorIOWrapperConfig> TemporaryConfig;
 	const FOpenColorIOWrapperConfig* ConfigWrapper = GetConfigWrapper();
-	if (!ConfigWrapper)
+	if (!ConfigWrapper || !ConfigWrapper->IsValid())
 	{
 		TemporaryConfig = CreateConfigurationWrapper();
 		ConfigWrapper = TemporaryConfig.Get();
@@ -824,6 +824,22 @@ void UOpenColorIOConfiguration::PostEditChangeProperty(FPropertyChangedEvent& Pr
 
 	// Scripted edits may leave the change type unspecified and can both add and remove selections.
 	const bool bUnspecifiedChange = PropertyChangedEvent.ChangeType == EPropertyChangeType::Unspecified;
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, DesiredColorSpaces) || PropertyName == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, DesiredDisplayViews))
+	{
+		// Enumeration falls back to a fresh load, so selections can come from a config file repaired since the cached load failed.
+		// Transforms created while the config was invalid are unusable, so a repaired file rebuilds all of them. A reload that
+		// fails clears the selection, so only reload once the file loads.
+		const FOpenColorIOWrapperConfig* ConfigWrapper = GetConfigWrapper();
+		if (!ConfigWrapper || !ConfigWrapper->IsValid())
+		{
+			const TPimplPtr<FOpenColorIOWrapperConfig> RepairedConfig = CreateConfigurationWrapper();
+			if (RepairedConfig.Get() && RepairedConfig->IsValid())
+			{
+				ReloadExistingColorspaces(true);
+			}
+		}
+	}
 
 	if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UOpenColorIOConfiguration, ConfigurationFile))
 	{

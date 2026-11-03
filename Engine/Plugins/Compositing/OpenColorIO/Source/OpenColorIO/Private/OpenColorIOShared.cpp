@@ -265,7 +265,10 @@ OPENCOLORIO_API  bool FOpenColorIOTransformResource::IsCompilationFinished() con
 
 namespace UE::OpenColorIO::Private
 {
-	/** Bindings address resources by byte offset, and ValidateShaderParameters is compiled out in test and shipping (UE-398434). */
+	/**
+	 * Bindings address resources by byte offset, and ValidateShaderParameters is compiled out in test and shipping (UE-398434).
+	 * A map that is still compiling has no bindings yet, so only its id is checked.
+	 */
 	static bool IsShaderMapLayoutCompatible(const FOpenColorIOShaderMap& InShaderMap, const FShaderParametersMetadata& InParametersMetadata, const TCHAR*& OutMismatchSource, uint32& OutFoundLayoutHash)
 	{
 		const uint32 ExpectedLayoutHash = InParametersMetadata.GetLayoutHash();
@@ -278,13 +281,17 @@ namespace UE::OpenColorIO::Private
 			return false;
 		}
 
-		const TShaderRef<FShader> PixelShader = InShaderMap.GetShader(&FOpenColorIOPixelShader::GetStaticType());
-
-		if (!PixelShader.IsNull() && PixelShader->Bindings.StructureLayoutHash != ExpectedLayoutHash)
+		if (InShaderMap.IsCompilationFinalized())
 		{
-			OutMismatchSource = TEXT("shader bindings");
-			OutFoundLayoutHash = PixelShader->Bindings.StructureLayoutHash;
-			return false;
+			// Raw lookup: TShaderRef construction asserts on a missing shader, which is legitimate for a failed compile.
+			const FShader* PixelShader = InShaderMap.GetContent()->GetShader(&FOpenColorIOPixelShader::GetStaticType());
+
+			if (PixelShader && PixelShader->Bindings.StructureLayoutHash != ExpectedLayoutHash)
+			{
+				OutMismatchSource = TEXT("shader bindings");
+				OutFoundLayoutHash = PixelShader->Bindings.StructureLayoutHash;
+				return false;
+			}
 		}
 
 		return true;
