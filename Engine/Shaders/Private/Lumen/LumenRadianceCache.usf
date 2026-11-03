@@ -1411,11 +1411,15 @@ void PrepareProbeOcclusionCS(
 			float InvCellSize = GetRadianceProbeClipmapInvCellSize(ProbeData.ClipmapIndex);
 
 			float2 Occlusion = min(float2(AccumulatedDepth, AccumulatedDepthSq) * float2(InvCellSize, Square(InvCellSize)), MaxHalfFloat);
+			// WGSL has no read-write storage access for rg16float, so reading the atlas would invalidate the binding.
+			// The history is never used there: PF_G16R16F lacks TypedUAVLoad, which keeps NewDataTemporalWeight at 1.
+#if !COMPILER_WGSL
 			if (NewDataAlpha < 1.0)
 			{
 				float2 HistoryOcclusion = RWProbeOcclusionAtlas[FinalAtlasCoord];
 				Occlusion = lerp(HistoryOcclusion, Occlusion, NewDataAlpha);
 			}
+#endif
 
 			RWProbeOcclusionAtlas[FinalAtlasCoord] = MakeFinite(Occlusion);
 		}
