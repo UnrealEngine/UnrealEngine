@@ -265,10 +265,12 @@ void UMVVMWidgetBlueprintExtension_View::HandleBeginCompilation(FWidgetBlueprint
 		UClass* ViewModelClass = AvailableViewModel.GetViewModelClass();
 		if (WidgetBlueprint && ViewModelClass)
 		{
-			if (UBlueprint* ViewModelBP = Cast<UBlueprint>(ViewModelClass->ClassGeneratedBy))
+			UClass* TargetClass = ViewModelClass;
+			while (UBlueprint* ViewModelBP = Cast<UBlueprint>(TargetClass ? TargetClass->ClassGeneratedBy : nullptr))
 			{
 				ViewModelBP->CachedDependents.Add(WidgetBlueprint);
 				WidgetBlueprint->CachedDependencies.Add(ViewModelBP);
+				TargetClass = TargetClass->GetSuperClass();
 			}
 		}
 #endif // WITH_EDITORONLY_DATA
