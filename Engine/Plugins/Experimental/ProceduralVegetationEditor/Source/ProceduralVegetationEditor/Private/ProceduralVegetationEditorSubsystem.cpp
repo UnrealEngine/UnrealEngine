@@ -2,17 +2,26 @@
 
 #include "ProceduralVegetationEditorSubsystem.h"
 
+#include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Data/Registry/PCGDataTypeCommon.h"
+#include "DataTypes/PVLODData.h"
+#include "DataTypes/PVMeshData.h"
 #include "Editor.h"
 #include "Editor/EditorEngineDelegates.h"
 #include "Editor/IPCGEditorModule.h"
+#include "Exporter/PVExportEntry.h"
+#include "Exporter/PVExportHelper.h"
+#include "Exporter/PVMeshExporter.h"
+#include "Helpers/PVUtilities.h"
 #include "IAssetTools.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Nodes/PVBaseSettings.h"
 #include "Nodes/PVExportSettings.h"
 #include "PCGCommon.h"
@@ -23,13 +32,17 @@
 #include "PCGSettings.h"
 #include "ProceduralVegetation.h"
 #include "ProceduralVegetationFactory.h"
-#include "RHIShaderPlatform.h"
-#include "RenderUtils.h"
 #include "ScopedTransaction.h"
+#include "SkinnedAssetCompiler.h"
+#include "StaticMeshCompiler.h"
+#include "Subsystems/EditorAssetSubsystem.h"
 #include "Subsystems/IPCGBaseSubsystem.h"
 #include "Subsystems/PCGEngineSubsystem.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
+#include "UObject/Package.h"
 #include "UObject/PackageReload.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "Utils/PCGExtraCapture.h"
@@ -263,6 +276,23 @@ namespace UE::ProceduralVegetationEditor::SubsystemPrivate
 		}
 		return Messages;
 	}
+
+	static FString DescribeExportStop(const UProceduralVegetationGraph& Graph, const FPVEGraphExport& Export, const FString& StopCause)
+	{
+		if (Export.Entries.IsEmpty())
+		{
+			return FString::Printf(TEXT("Export: The export of '%s' %s. Nothing was exported."), *Graph.GetPathName(), *StopCause);
+		}
+
+		TArray<FString> CreatedAssets;
+		for (const FPVEExportedNode& Node : Export.Result.Nodes)
+		{
+			CreatedAssets.Append(Node.CreatedAssets);
+		}
+		return FString::Printf(TEXT("Export: The export of '%s' %s after %d of %d Export nodes. %s Call GetExportState for each node's status."),
+			*Graph.GetPathName(), *StopCause, Export.Result.Nodes.Num(), Export.NodeNames.Num(),
+			CreatedAssets.IsEmpty() ? TEXT("No assets were created.") : *FString::Printf(TEXT("Created: %s."), *FString::Join(CreatedAssets, TEXT(", "))));
+	}
 }
 
 UObject* UProceduralVegetationEditorSubsystem::ResolveToolDispatchTarget() const
@@ -285,6 +315,19 @@ void UProceduralVegetationEditorSubsystem::Initialize(FSubsystemCollectionBase& 
 
 void UProceduralVegetationEditorSubsystem::Deinitialize()
 {
+	TArray<TObjectPtr<UProceduralVegetationGraph>> ExportedGraphs;
+	GraphExports.GetKeys(ExportedGraphs);
+	for (UProceduralVegetationGraph* Graph : ExportedGraphs)
+	{
+		FinishExport(Graph, TEXT("was stopped because the editor is closing"), /*bCanSave=*/false);
+	}
+	GraphExports.Reset();
+	if (ExportTicker.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(ExportTicker);
+		ExportTicker.Reset();
+	}
+
 	TArray<TObjectPtr<UProceduralVegetationGraph>> ExecutedGraphs;
 	GraphExecutions.GetKeys(ExecutedGraphs);
 	for (UProceduralVegetationGraph* Graph : ExecutedGraphs)
@@ -706,6 +749,14 @@ UPVEExecutionAsyncResult* UProceduralVegetationEditorSubsystem::ExecuteGraph(UOb
 		}
 	}
 
+	// Executing would release the outputs an export of this graph reads.
+	if (const FPVEGraphExport* Export = GraphExports.Find(Graph); Export && Export->PendingResult)
+	{
+		Result->SetError(FString::Printf(
+			TEXT("ExecuteGraph: '%s' has an export waiting or running. Wait for it to finish, or call CancelExport."), *Graph->GetPathName()));
+		return Result;
+	}
+
 	ReleaseExecution(Graph);
 
 	UPCGDefaultExecutionSource* ExecutionSource = IPCGBaseSubsystem::CreateExecutionSource<UPCGDefaultExecutionSource>({ .GraphInterface = Graph });
@@ -776,6 +827,12 @@ void UProceduralVegetationEditorSubsystem::ReleaseExecution(UProceduralVegetatio
 	{
 		Execution.PendingResult->SetError(FString::Printf(TEXT("ExecuteGraph: The execution of '%s' was cancelled."), *GetPathNameSafe(Graph)));
 	}
+
+	// A waiting export can't go ahead without the execution it was waiting for.
+	if (const FPVEGraphExport* Export = GraphExports.Find(Graph); Export && Export->PendingResult && Export->bIsWaitingForExecution)
+	{
+		StopExport(Graph, TEXT("was stopped because the execution it was waiting for didn't finish"), /*bForget=*/false);
+	}
 }
 
 bool UProceduralVegetationEditorSubsystem::CancelExecution(UObject* GraphOrAsset)
@@ -837,45 +894,578 @@ TArray<FPVEExportNodeSettings> UProceduralVegetationEditorSubsystem::GetExportSe
 		return ExportNodes;
 	}
 
-	// Like the editor's Export: only the main graph's nodes, with the settings set on the node.
-	TArray<FString> ExportNodeNames;
-	for (const UPCGNode* Node : Graph->GetNodes())
+	// The settings set on the node, like the editor's Export uses.
+	const TArray<UPCGNode*> AllExportNodes = PV::Export::Internal::GetExportNodes(*Graph);
+	for (const UPCGNode* Node : AllExportNodes)
 	{
-		const UPVExportSettings* Settings = Node ? Cast<UPVExportSettings>(Node->GetSettings()) : nullptr;
-		if (!Settings)
-		{
-			continue;
-		}
-
-		FString NodeName = Node->GetName();
 		// Node names are object names, which don't depend on case.
-		if (ExportNode.IsEmpty() || NodeName.Equals(ExportNode, ESearchCase::IgnoreCase))
+		if (ExportNode.IsEmpty() || Node->GetName().Equals(ExportNode, ESearchCase::IgnoreCase))
 		{
 			FPVEExportNodeSettings& Entry = ExportNodes.AddDefaulted_GetRef();
-			Entry.NodeName = NodeName;
-			Entry.Settings = Settings->ExportSettings;
+			Entry.NodeName = Node->GetName();
+			Entry.Settings = CastChecked<UPVExportSettings>(Node->GetSettings())->ExportSettings;
 		}
-		ExportNodeNames.Add(MoveTemp(NodeName));
 	}
 
 	if (!ExportNode.IsEmpty() && ExportNodes.IsEmpty())
 	{
-		const FString ExportNodeList = ExportNodeNames.IsEmpty()
-			? FString(TEXT("It has no Export nodes."))
-			: FString::Printf(TEXT("Its Export nodes: %s."), *FString::Join(ExportNodeNames, TEXT(", ")));
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("GetExportSettings: '%s' has no Export node named '%s'. %s"), *Graph->GetPathName(), *ExportNode, *ExportNodeList));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetExportSettings: '%s' has no Export node named '%s'. %s"),
+			*Graph->GetPathName(), *ExportNode, *PV::Export::Internal::DescribeExportNodes(AllExportNodes)));
 	}
 	return ExportNodes;
 }
 
 FPVEExportSupport UProceduralVegetationEditorSubsystem::GetExportSupport() const
 {
-	// The same checks ExportVegetationAsMesh uses to decide whether Nanite and Nanite foliage are kept.
+	const PV::Export::Internal::FNaniteExportSupport NaniteSupport = PV::Export::Internal::GetNaniteExportSupport();
 	FPVEExportSupport Support;
-	Support.bNaniteSupported = DoesPlatformSupportNanite(GMaxRHIShaderPlatform);
-	Support.bNaniteFoliageSupported = Support.bNaniteSupported && NaniteAssembliesSupported();
+	Support.bNaniteSupported = NaniteSupport.bNaniteSupported;
+	Support.bNaniteFoliageSupported = NaniteSupport.bNaniteFoliageSupported;
+	Support.bNaniteVoxelsSupported = NaniteSupport.bNaniteVoxelsSupported;
 	return Support;
+}
+
+UPVEExportAsyncResult* UProceduralVegetationEditorSubsystem::Export(UObject* GraphOrAsset, const FString& ExportNode, bool bSave, bool bOverwriteExisting)
+{
+	return StartExport(TEXT("Export"), GraphOrAsset, ExportNode, nullptr, bSave, bOverwriteExisting);
+}
+
+UPVEExportAsyncResult* UProceduralVegetationEditorSubsystem::ExportWithSettings(UObject* GraphOrAsset, const FString& ExportNode, const FPVExportParams& Settings, bool bSave, bool bOverwriteExisting)
+{
+	return StartExport(TEXT("ExportWithSettings"), GraphOrAsset, ExportNode, &Settings, bSave, bOverwriteExisting);
+}
+
+UPVEExportAsyncResult* UProceduralVegetationEditorSubsystem::StartExport(const TCHAR* FunctionName, UObject* GraphOrAsset, const FString& ExportNode, const FPVExportParams* SettingsOverride, bool bSave, bool bOverwriteExisting)
+{
+	using namespace UE::ProceduralVegetationEditor::SubsystemPrivate;
+	using namespace PV::Export::Internal;
+
+	UPVEExportAsyncResult* Result = NewObject<UPVEExportAsyncResult>();
+
+	FString Error;
+	UProceduralVegetationGraph* Graph = ResolveExecutableGraph(FunctionName, GraphOrAsset, Error);
+	if (!Graph)
+	{
+		Result->SetError(Error);
+		return Result;
+	}
+
+	// Exported meshes link back to the PVE asset they came from (PV::Utilities::AttachProceduralVegetationLink).
+	if (!Cast<UProceduralVegetation>(Graph->GetOuter()))
+	{
+		Result->SetError(FString::Printf(TEXT("%s: '%s' isn't inside a PVE asset. Export from a PVE asset or the graph inside one."), FunctionName, *Graph->GetPathName()));
+		return Result;
+	}
+
+	if (const FPVEGraphExport* Existing = GraphExports.Find(Graph); Existing && Existing->PendingResult)
+	{
+		Result->SetError(FString::Printf(TEXT("%s: '%s' is already exporting. Wait for it to finish, or call CancelExport."), FunctionName, *Graph->GetPathName()));
+		return Result;
+	}
+
+	const TArray<UPCGNode*> ExportNodes = GetExportNodes(*Graph);
+	TArray<FExportTarget> Targets;
+	for (const UPCGNode* Node : ExportNodes)
+	{
+		// Node names are object names, which don't depend on case.
+		if (ExportNode.IsEmpty() || Node->GetName().Equals(ExportNode, ESearchCase::IgnoreCase))
+		{
+			FExportTarget& Target = Targets.AddDefaulted_GetRef();
+			Target.NodeName = Node->GetName();
+			Target.Params = SettingsOverride ? *SettingsOverride : CastChecked<UPVExportSettings>(Node->GetSettings())->ExportSettings;
+		}
+	}
+
+	if (Targets.IsEmpty())
+	{
+		Result->SetError(ExportNode.IsEmpty()
+			? FString::Printf(TEXT("%s: '%s' has no Export nodes."), FunctionName, *Graph->GetPathName())
+			: FString::Printf(TEXT("%s: '%s' has no Export node named '%s'. %s"), FunctionName, *Graph->GetPathName(), *ExportNode, *DescribeExportNodes(ExportNodes)));
+		return Result;
+	}
+
+	if (SettingsOverride && Targets.Num() > 1)
+	{
+		Result->SetError(FString::Printf(TEXT("%s: '%s' has %d Export nodes; name the one to export with these settings. %s"),
+			FunctionName, *Graph->GetPathName(), Targets.Num(), *DescribeExportNodes(ExportNodes)));
+		return Result;
+	}
+
+	// Checked before waiting for an execution, so a bad destination is reported straight away.
+	if (!CheckExportTargets(Targets, bOverwriteExisting, Error))
+	{
+		Result->SetError(FString::Printf(TEXT("%s: %s Nothing was exported."), FunctionName, *Error));
+		return Result;
+	}
+
+	const FPVEGraphExecution* Execution = GraphExecutions.Find(Graph);
+	if (!Execution)
+	{
+		Result->SetError(FString::Printf(TEXT("%s: '%s' has no execution to export from. Call ExecuteGraph first."), FunctionName, *Graph->GetPathName()));
+		return Result;
+	}
+	if (!Execution->PendingResult && Execution->bIsOutOfDate)
+	{
+		Result->SetError(FString::Printf(TEXT("%s: '%s' changed after its latest execution. Call ExecuteGraph again first."), FunctionName, *Graph->GetPathName()));
+		return Result;
+	}
+
+	FPVEGraphExport& NewExport = GraphExports.Add(Graph);
+	NewExport.PendingResult = Result;
+	for (const FExportTarget& Target : Targets)
+	{
+		NewExport.NodeNames.Add(Target.NodeName);
+	}
+	if (SettingsOverride)
+	{
+		NewExport.SettingsOverride = *SettingsOverride;
+		NewExport.bHasSettingsOverride = true;
+	}
+	NewExport.bSave = bSave;
+	NewExport.bOverwriteExisting = bOverwriteExisting;
+	NewExport.bIsWaitingForExecution = Execution->PendingResult != nullptr;
+
+	// Exports advance one node per tick. The ticker also polls the caller's cancellation token while an export waits.
+	if (!ExportTicker.IsValid())
+	{
+		ExportTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+		{
+			return TickExports();
+		}));
+	}
+
+	if (!NewExport.bIsWaitingForExecution && !BeginExportingNodes(Graph, Error))
+	{
+		FinishExport(Graph, FString::Printf(TEXT("couldn't start: %s"), *Error));
+	}
+	return Result;
+}
+
+bool UProceduralVegetationEditorSubsystem::BeginExportingNodes(UProceduralVegetationGraph* Graph, FString& OutError)
+{
+	using namespace PV::Export::Internal;
+
+	FPVEGraphExport& Export = GraphExports.FindChecked(Graph);
+	const FPVEGraphExecution* Execution = GraphExecutions.Find(Graph);
+	UPCGDefaultExecutionSource* ExecutionSource = Execution ? Execution->ExecutionSource.Get() : nullptr;
+	if (!ExecutionSource)
+	{
+		OutError = TEXT("the graph's execution is gone. Call ExecuteGraph again");
+		return false;
+	}
+	if (Execution->bIsOutOfDate)
+	{
+		OutError = TEXT("the graph changed after its latest execution. Call ExecuteGraph again");
+		return false;
+	}
+
+	const TArray<UPCGNode*> ExportNodes = GetExportNodes(*Graph);
+	TArray<FExportTarget> Targets;
+	TArray<TObjectPtr<UPVExportEntry>> Entries;
+	for (const FString& NodeName : Export.NodeNames)
+	{
+		UPCGNode* const* FoundNode = ExportNodes.FindByPredicate([&NodeName](const UPCGNode* Node)
+		{
+			return Node->GetName() == NodeName;
+		});
+		if (!FoundNode)
+		{
+			OutError = FString::Printf(TEXT("Export node '%s' was removed while the export waited for the execution"), *NodeName);
+			return false;
+		}
+
+		const UPVMeshData* MeshData = FindExportNodeMesh(*ExecutionSource, **FoundNode);
+		if (!MeshData)
+		{
+			OutError = FString::Printf(TEXT("Export node '%s' got no mesh in the latest execution. Check what's connected to it and the execution's messages"), *NodeName);
+			return false;
+		}
+
+		// Built like FPVEditor::OnExport builds it. The entry shares the mesh data with the kept execution rather than copying it.
+		UPVExportEntry* Entry = NewObject<UPVExportEntry>(GetTransientPackage());
+		const bool bHasFoliage = Algo::AnyOf(MeshData->GetLODs(), [](const FPVLODData& LOD)
+		{
+			return LOD.HasFoliage();
+		});
+		Entry->Initialize(MeshData->GetSharedCollection(), *FoundNode, /*InIsNodeSelected=*/false, bHasFoliage, MeshData->GetLODs());
+
+		// A copy, so edits to the node during the export don't change what passed the checks.
+		UPVExportSettings* SettingsCopy = NewObject<UPVExportSettings>(GetTransientPackage());
+		SettingsCopy->ExportSettings = Export.bHasSettingsOverride ? Export.SettingsOverride : Entry->Settings->ExportSettings;
+		Entry->Settings = SettingsCopy;
+
+		const TArray<FString> TransientFoliage = PV::Utilities::GetTransientFoliageNames(*Entry->OutputCollection);
+		if (!TransientFoliage.IsEmpty())
+		{
+			OutError = FString::Printf(TEXT("Export node '%s' has foliage with a transient mesh: %s. Bake the mesh on the Foliage Generator first"),
+				*NodeName, *FString::Join(TransientFoliage, TEXT(", ")));
+			return false;
+		}
+
+		Targets.Add({ NodeName, SettingsCopy->ExportSettings });
+		Entries.Add(Entry);
+	}
+
+	// Checked again: destinations and assets can change while an export waits.
+	if (!CheckExportTargets(Targets, Export.bOverwriteExisting, OutError))
+	{
+		return false;
+	}
+
+	Export.bIsWaitingForExecution = false;
+	Export.Entries = MoveTemp(Entries);
+	return true;
+}
+
+void UProceduralVegetationEditorSubsystem::ResumeWaitingExport(UProceduralVegetationGraph* Graph)
+{
+	const FPVEGraphExport* Export = GraphExports.Find(Graph);
+	if (!Export || !Export->PendingResult || !Export->bIsWaitingForExecution)
+	{
+		return;
+	}
+
+	FString Error;
+	if (!BeginExportingNodes(Graph, Error))
+	{
+		FinishExport(Graph, FString::Printf(TEXT("couldn't start: %s"), *Error));
+	}
+}
+
+bool UProceduralVegetationEditorSubsystem::TickExports()
+{
+	TArray<TObjectPtr<UProceduralVegetationGraph>> Graphs;
+	GraphExports.GetKeys(Graphs);
+	for (UProceduralVegetationGraph* Graph : Graphs)
+	{
+		const FPVEGraphExport* Export = GraphExports.Find(Graph);
+		if (!Export || !Export->PendingResult)
+		{
+			continue;
+		}
+
+		if (Export->bStopRequested)
+		{
+			FinishExport(Graph, Export->StopCause);
+		}
+		else if (Export->PendingResult->IsCanceled())
+		{
+			FinishExport(Graph, TEXT("was cancelled by the caller"));
+		}
+		else if (!Export->bIsWaitingForExecution)
+		{
+			ExportNextNode(Graph);
+		}
+	}
+
+	// Checked after exporting, since whoever awaits a finished result may have started another export.
+	for (const TPair<TObjectPtr<UProceduralVegetationGraph>, FPVEGraphExport>& GraphExport : GraphExports)
+	{
+		if (GraphExport.Value.PendingResult)
+		{
+			return true;
+		}
+	}
+
+	ExportTicker.Reset();
+	return false;
+}
+
+void UProceduralVegetationEditorSubsystem::ExportNextNode(UProceduralVegetationGraph* Graph)
+{
+	using namespace PV::Export::Internal;
+
+	FPVEGraphExport* Export = GraphExports.Find(Graph);
+	const int32 EntryIndex = Export->Result.Nodes.Num();
+
+	// Held here because the export below can run other code (its progress window ticks Slate), which can change GraphExports.
+	const TStrongObjectPtr<UPVExportEntry> Entry(Export->Entries[EntryIndex]);
+	const TWeakObjectPtr<UPVEExportAsyncResult> WeakResult = Export->PendingResult;
+	const FPVExportParams& Params = Entry->Settings->ExportSettings;
+
+	FPVEExportedNode NodeResult;
+	NodeResult.NodeName = Export->NodeNames[EntryIndex];
+
+	// Assets can appear at the destination between frames.
+	FString Error;
+	if (!CheckOverwrite({ NodeResult.NodeName, Params }, Export->bOverwriteExisting, Error))
+	{
+		NodeResult.Status = TEXT("Failed");
+		NodeResult.Message = Error;
+		Export->Result.Nodes.Add(MoveTemp(NodeResult));
+		FinishExport(Graph);
+		return;
+	}
+
+	NodeResult.Warnings = GatherNaniteWarnings(Params, GetNaniteExportSupport(), Entry->LODs.Num(), Entry->bExportFoliage);
+
+	// The progress window and cancel check of the editor's Export (FPVExporter::Export).
+	FScopedSlowTask SlowTask(1.f, FText::Format(LOCTEXT("ExportingNode", "Exporting \"{0}\" ..."), FText::FromName(Params.MeshName)));
+	SlowTask.MakeDialog(/*bShowCancelButton=*/true);
+	float PreviousProgress = 0.f;
+	const auto OnStatusUpdated = [this, Graph, WeakResult, &SlowTask, &PreviousProgress](const FText& Stage, const float Progress) -> bool
+	{
+		const float WorkThisFrame = Progress - PreviousProgress;
+		PreviousProgress = Progress;
+		SlowTask.FrameMessage = Stage;
+		SlowTask.CompletedWork = Progress;
+		SlowTask.CurrentFrameScope = FMath::Min(SlowTask.TotalAmountOfWork - SlowTask.CompletedWork, WorkThisFrame);
+		SlowTask.ForceRefresh();
+
+		const FPVEGraphExport* CurrentExport = GraphExports.Find(Graph);
+		return !SlowTask.ShouldCancel() && CurrentExport && !CurrentExport->bStopRequested && WeakResult.IsValid() && !WeakResult->IsCanceled();
+	};
+
+	TArray<FString> CreatedPackageNames;
+	TArray<FText> ExportWarnings;
+	TArray<FString> LoggedErrors;
+	PV::Export::EExportResult ExportResult;
+	{
+		FExportErrorCapture ErrorCapture;
+		TGuardValue<bool> ExportingNodeGuard(bIsExportingNode, true);
+		ExportResult = PV::Export::ExportVegetationAsMesh(
+			Cast<UProceduralVegetation>(Graph->GetOuter()), TObjectPtr<UPVExportEntry>(Entry.Get()), CreatedPackageNames, ExportWarnings, OnStatusUpdated);
+		LoggedErrors = MoveTemp(ErrorCapture.Errors);
+	}
+	const bool bCancelledInWindow = SlowTask.ShouldCancel();
+
+	// Found again: other code may have changed GraphExports. Only FinishExport removes the entry, and it doesn't run during a node.
+	Export = GraphExports.Find(Graph);
+
+	for (const FText& ExportWarning : ExportWarnings)
+	{
+		NodeResult.Warnings.Add(ExportWarning.ToString());
+	}
+
+	// ExportVegetationAsMesh also returns Cancelled when building the mesh fails, so it means cancelled only if a cancel was asked for.
+	// A cancel asked for while the node ran stops the export even when the node finished, as CancelExport promises.
+	// Each node opens its own progress window, so a cancel from this one would otherwise be lost.
+	const bool bCancelledByCaller = WeakResult.IsValid() && WeakResult->IsCanceled();
+	const bool bCancelRequested = Export->bStopRequested || bCancelledByCaller || bCancelledInWindow;
+	const PV::Export::EExportResult NodeOutcome = (ExportResult == PV::Export::EExportResult::Cancelled && !bCancelRequested)
+		? PV::Export::EExportResult::Fail
+		: ExportResult;
+
+	switch (NodeOutcome)
+	{
+	case PV::Export::EExportResult::Success:
+		NodeResult.Status = TEXT("Exported");
+		for (const FString& PackageName : CreatedPackageNames)
+		{
+			NodeResult.CreatedAssets.Add(FString::Printf(TEXT("%s.%s"), *PackageName, *FPackageName::GetShortName(PackageName)));
+		}
+		Export->CreatedPackageNames.Append(CreatedPackageNames);
+		break;
+	case PV::Export::EExportResult::Skipped:
+		NodeResult.Status = TEXT("Skipped");
+		NodeResult.Message = TEXT("An asset already exists at the destination and the node's Asset Replace Policy is Ignore, so the existing asset was kept.");
+		break;
+	case PV::Export::EExportResult::Cancelled:
+		NodeResult.Status = TEXT("Cancelled");
+		NodeResult.Message = TEXT("The export was cancelled while this node was exporting. Its partly written assets were removed.");
+		break;
+	default:
+		NodeResult.Status = TEXT("Failed");
+		NodeResult.Message = LoggedErrors.IsEmpty()
+			? TEXT("PVE couldn't export this node. The Output Log (LogProceduralVegetation) may have details.")
+			: FString::Join(LoggedErrors, TEXT("\n"));
+		break;
+	}
+	Export->Result.Nodes.Add(MoveTemp(NodeResult));
+
+	if (NodeOutcome == PV::Export::EExportResult::Fail)
+	{
+		FinishExport(Graph);
+	}
+	else if (bCancelRequested)
+	{
+		const FString StopCause = Export->bStopRequested ? Export->StopCause
+			: bCancelledByCaller ? FString(TEXT("was cancelled by the caller"))
+			: FString(TEXT("was cancelled from the progress window"));
+		FinishExport(Graph, StopCause);
+	}
+	else if (Export->Result.Nodes.Num() == Export->Entries.Num())
+	{
+		FinishExport(Graph);
+	}
+}
+
+void UProceduralVegetationEditorSubsystem::FinishExport(UProceduralVegetationGraph* Graph, const FString& StopCause, bool bCanSave)
+{
+	using namespace UE::ProceduralVegetationEditor::SubsystemPrivate;
+
+	FPVEGraphExport* Export = GraphExports.Find(Graph);
+	if (!Export || !Export->PendingResult)
+	{
+		return;
+	}
+
+	const bool bStopped = !StopCause.IsEmpty();
+	const FString Error = bStopped ? DescribeExportStop(*Graph, *Export, StopCause) : FString();
+
+	const FString NotExportedMessage = bStopped
+		? FString::Printf(TEXT("Not exported: the export %s first."), *StopCause)
+		: FString(TEXT("Not exported: the export stopped at an earlier node that failed."));
+	for (int32 NodeIndex = Export->Result.Nodes.Num(); NodeIndex < Export->NodeNames.Num(); ++NodeIndex)
+	{
+		FPVEExportedNode& NotExported = Export->Result.Nodes.AddDefaulted_GetRef();
+		NotExported.NodeName = Export->NodeNames[NodeIndex];
+		NotExported.Status = TEXT("NotExported");
+		NotExported.Message = NotExportedMessage;
+	}
+
+	bool bSaveFailed = false;
+	if (!Export->CreatedPackageNames.IsEmpty())
+	{
+		if (!bCanSave)
+		{
+			bSaveFailed = Export->bSave;
+		}
+		else
+		{
+			// As the editor's Export does, so the assets are complete before they're saved or used.
+			FStaticMeshCompilingManager::Get().FinishAllCompilation();
+			FSkinnedAssetCompilingManager::Get().FinishAllCompilation();
+
+			if (Export->bSave)
+			{
+				TArray<UObject*> CreatedAssets;
+				for (const FString& PackageName : Export->CreatedPackageNames)
+				{
+					if (UPackage* Package = FindPackage(nullptr, *PackageName))
+					{
+						if (UObject* CreatedAsset = Package->FindAssetInPackage())
+						{
+							CreatedAssets.Add(CreatedAsset);
+						}
+					}
+				}
+				UEditorAssetSubsystem* EditorAssetSubsystem = GEditor ? GEditor->GetEditorSubsystem<UEditorAssetSubsystem>() : nullptr;
+				bSaveFailed = !EditorAssetSubsystem || !EditorAssetSubsystem->SaveLoadedAssets(CreatedAssets, /*bOnlyIfIsDirty=*/false);
+			}
+		}
+	}
+	if (bSaveFailed)
+	{
+		Export->Result.Warnings.Add(TEXT("The created assets weren't saved (saving isn't allowed while playing in the editor or while it closes). They're still in memory; save them later."));
+	}
+
+	const bool bAllNodesDone = Algo::AllOf(Export->Result.Nodes, [](const FPVEExportedNode& Node)
+	{
+		return Node.Status == TEXT("Exported") || Node.Status == TEXT("Skipped");
+	});
+	Export->Result.bSucceeded = !bStopped && !bSaveFailed && bAllNodesDone;
+	Export->bHasResult = true;
+	Export->Entries.Reset();
+	Export->CreatedPackageNames.Reset();
+	Export->bIsWaitingForExecution = false;
+	Export->bStopRequested = false;
+
+	UPVEExportAsyncResult* Result = Export->PendingResult;
+	Export->PendingResult = nullptr;
+	const FPVEExportResult Value = Export->Result;
+	if (Export->bForgetWhenFinished)
+	{
+		GraphExports.Remove(Graph);
+	}
+
+	// Completed last: whoever awaits the result may start another export of the graph straight away.
+	if (!Result->bIsComplete)
+	{
+		if (bStopped)
+		{
+			Result->SetError(Error);
+		}
+		else
+		{
+			Result->SetValue(Value);
+		}
+	}
+}
+
+void UProceduralVegetationEditorSubsystem::StopExport(UProceduralVegetationGraph* Graph, const FString& StopCause, bool bForget)
+{
+	FPVEGraphExport* Export = GraphExports.Find(Graph);
+	if (!Export)
+	{
+		return;
+	}
+
+	if (!Export->PendingResult)
+	{
+		if (bForget)
+		{
+			GraphExports.Remove(Graph);
+		}
+		return;
+	}
+
+	Export->bForgetWhenFinished |= bForget;
+
+	// PVE's export is running further up the stack: it stops at its next progress step, and the ticker finishes the export.
+	if (bIsExportingNode)
+	{
+		Export->bStopRequested = true;
+		Export->StopCause = StopCause;
+		return;
+	}
+
+	FinishExport(Graph, StopCause);
+}
+
+bool UProceduralVegetationEditorSubsystem::CancelExport(UObject* GraphOrAsset)
+{
+	using namespace UE::ProceduralVegetationEditor::SubsystemPrivate;
+
+	FString Error;
+	UProceduralVegetationGraph* Graph = ResolveExecutableGraph(TEXT("CancelExport"), GraphOrAsset, Error);
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error);
+		return false;
+	}
+
+	const FPVEGraphExport* Export = GraphExports.Find(Graph);
+	if (!Export || !Export->PendingResult)
+	{
+		return false;
+	}
+
+	StopExport(Graph, TEXT("was cancelled"), /*bForget=*/false);
+	return true;
+}
+
+FPVEExportState UProceduralVegetationEditorSubsystem::GetExportState(UObject* GraphOrAsset) const
+{
+	using namespace UE::ProceduralVegetationEditor::SubsystemPrivate;
+
+	FPVEExportState State;
+	FString Error;
+	UProceduralVegetationGraph* Graph = ResolveExecutableGraph(TEXT("GetExportState"), GraphOrAsset, Error);
+	if (!Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error);
+		return State;
+	}
+
+	if (const FPVEGraphExport* Export = GraphExports.Find(Graph))
+	{
+		const bool bIsActive = Export->PendingResult != nullptr;
+		State.bIsWaitingForExecution = bIsActive && Export->bIsWaitingForExecution;
+		State.bIsExporting = bIsActive && !Export->bIsWaitingForExecution;
+		State.NumNodes = Export->NodeNames.Num();
+		State.NumNodesDone = Export->Result.Nodes.Num();
+		if (State.bIsExporting && Export->NodeNames.IsValidIndex(State.NumNodesDone))
+		{
+			State.CurrentNode = Export->NodeNames[State.NumNodesDone];
+		}
+		State.bHasResult = !bIsActive && Export->bHasResult;
+		if (State.bHasResult)
+		{
+			State.Result = Export->Result;
+		}
+	}
+	return State;
 }
 
 void UProceduralVegetationEditorSubsystem::OnPCGSourceGenerationDone(IPCGBaseSubsystem* PCGSubsystem, IPCGGraphExecutionSource* ExecutionSource, EPCGGenerationStatus Status)
@@ -923,6 +1513,7 @@ void UProceduralVegetationEditorSubsystem::OnPCGSourceGenerationDone(IPCGBaseSub
 		}
 		Value.bSucceeded = !bHasErrors && !Value.bIsOutOfDate;
 		Result->SetValue(MoveTemp(Value));
+		ResumeWaitingExport(Graph);
 		return;
 	}
 
@@ -957,9 +1548,23 @@ void UProceduralVegetationEditorSubsystem::OnExecutedGraphChanged(UPCGGraphInter
 
 void UProceduralVegetationEditorSubsystem::OnAssetsPreDelete(const TArray<UObject*>& Assets)
 {
-	// A kept execution references its graph, which would make the delete dialog report the asset as in use. This
-	// runs before the delete is confirmed, so a cancelled delete also loses the kept result. It has to: the delete
-	// dialog checks for references right after this event.
+	// A kept execution or export references its graph, which would make the delete dialog report the asset as in use. This
+	// runs before the delete is confirmed, so a cancelled delete also loses the kept results. It has to: the delete
+	// dialog checks for references right after this event. Exports are stopped first, so they report why rather than
+	// failing on the released execution.
+	TArray<UProceduralVegetationGraph*> GraphsToStop;
+	for (const TPair<TObjectPtr<UProceduralVegetationGraph>, FPVEGraphExport>& GraphExport : GraphExports)
+	{
+		if (GraphExport.Key && Assets.Contains(GraphExport.Key->GetOuter()))
+		{
+			GraphsToStop.Add(GraphExport.Key);
+		}
+	}
+	for (UProceduralVegetationGraph* Graph : GraphsToStop)
+	{
+		StopExport(Graph, TEXT("was stopped because a delete of the asset started"), /*bForget=*/true);
+	}
+
 	TArray<UProceduralVegetationGraph*> GraphsToRelease;
 	for (const TPair<TObjectPtr<UProceduralVegetationGraph>, FPVEGraphExecution>& GraphExecution : GraphExecutions)
 	{
@@ -982,6 +1587,19 @@ void UProceduralVegetationEditorSubsystem::OnPackageReloaded(EPackageReloadPhase
 	if (Phase != EPackageReloadPhase::PrePackageFixup || !Event)
 	{
 		return;
+	}
+
+	TArray<UProceduralVegetationGraph*> GraphsToStop;
+	for (const TPair<TObjectPtr<UProceduralVegetationGraph>, FPVEGraphExport>& GraphExport : GraphExports)
+	{
+		if (GraphExport.Key && GraphExport.Key->GetPackage() == Event->GetOldPackage())
+		{
+			GraphsToStop.Add(GraphExport.Key);
+		}
+	}
+	for (UProceduralVegetationGraph* Graph : GraphsToStop)
+	{
+		StopExport(Graph, TEXT("was stopped because the asset was reloaded"), /*bForget=*/true);
 	}
 
 	TArray<UProceduralVegetationGraph*> GraphsToRelease;

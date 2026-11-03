@@ -19,6 +19,7 @@ class IPCGGraphExecutionSource;
 class UPCGDefaultExecutionSource;
 class UPCGGraphInterface;
 class UPCGNode;
+class UPVExportEntry;
 class UProceduralVegetationGraph;
 enum class EPCGChangeType : uint32;
 enum class EPCGGenerationStatus : uint8;
@@ -39,6 +40,50 @@ struct FPVEGraphExecution
 
 	/** Set when the graph changes after the execution started. */
 	bool bIsOutOfDate = false;
+};
+
+/** The latest export of one graph, kept by UProceduralVegetationEditorSubsystem. */
+USTRUCT()
+struct FPVEGraphExport
+{
+	GENERATED_BODY()
+
+	/** Set while the export waits or runs; completed and cleared when it ends. */
+	UPROPERTY()
+	TObjectPtr<UPVEExportAsyncResult> PendingResult = nullptr;
+
+	/** The requested Export nodes, in graph order. */
+	TArray<FString> NodeNames;
+
+	/** Used instead of the node's settings when bHasSettingsOverride is set. */
+	UPROPERTY()
+	FPVExportParams SettingsOverride;
+
+	bool bHasSettingsOverride = false;
+	bool bSave = false;
+	bool bOverwriteExisting = false;
+	bool bIsWaitingForExecution = false;
+
+	/** Set by a stop that arrives while a node is exporting; acted on once that node returns. */
+	bool bStopRequested = false;
+	FString StopCause;
+
+	/** Set when the asset is deleted or reloaded: the entry is removed once the export has stopped. */
+	bool bForgetWhenFinished = false;
+
+	/**
+	 * One per requested node while exporting. Each references the node's mesh data in the kept execution and holds a
+	 * copy of its settings, so edits made during the export don't change it. Emptied when the export ends.
+	 */
+	UPROPERTY()
+	TArray<TObjectPtr<UPVExportEntry>> Entries;
+
+	/** Package names written so far, saved at the end when bSave is set. */
+	TArray<FString> CreatedPackageNames;
+
+	/** Filled as nodes finish, and kept after the export ends for GetExportState. */
+	FPVEExportResult Result;
+	bool bHasResult = false;
 };
 
 /**
@@ -231,12 +276,78 @@ public:
 	PROCEDURALVEGETATIONEDITOR_API TArray<FPVEExportNodeSettings> GetExportSettings(UObject* GraphOrAsset, const FString& ExportNode = TEXT("")) const;
 
 	/**
-	 * Returns whether exports in this project can use Nanite and Nanite foliage. An export that asks for one that isn't
-	 * available is written the way the editor's Export writes it: without Nanite, or with the foliage merged into the
-	 * mesh. Both depend on project settings the editor reads at startup, so restart the editor after changing them.
+	 * Returns whether exports in this project can use Nanite, Nanite foliage and Nanite voxels. An export that asks for
+	 * one that isn't available is written the way the editor's Export writes it: without Nanite, with the foliage merged
+	 * into the mesh, or built without Voxelize shape preservation. All depend on project settings the editor reads at
+	 * startup, so restart the editor after changing them.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "PVE")
 	PROCEDURALVEGETATIONEDITOR_API FPVEExportSupport GetExportSupport() const;
+
+	/**
+	 * Exports the meshes of a PVE graph's Export nodes as Static Mesh or Skeletal Mesh assets, without dialogs, and
+	 * returns a result to await. Exports every Export node, or the one named, with each node's own settings (see
+	 * GetExportSettings), from the graph's latest execution: call ExecuteGraph first. If the graph is still executing,
+	 * the export waits for it. One node is exported per editor frame, with a progress window that can cancel it. The
+	 * editor is busy while a node is exported, which can take minutes for large plants with Nanite.
+	 *
+	 * Nothing is written when a check fails: a destination is in engine content or an engine plugin (copies of the
+	 * samples point into PVE's own content; set another destination with ExportWithSettings), a destination isn't
+	 * valid, two nodes would write the same asset, foliage isn't baked, or an asset exists where the node's Asset
+	 * Replace Policy is Replace and bOverwriteExisting is false. If a node fails, the export stops there, like the
+	 * editor's Export, and the assets of earlier nodes are kept, and saved with bSave. Where the project can't use what
+	 * the settings ask for (see GetExportSupport), the asset is written the way the editor's Export writes it and the
+	 * node's Warnings say so.
+	 *
+	 * The result completes with an error if GraphOrAsset isn't a PVE asset or PVE graph, the graph has no execution or
+	 * changed since its execution, it's already exporting (wait for it, or call CancelExport), a check fails, the export
+	 * is cancelled (by the caller, CancelExport or the progress window; GetExportState then has each node's status), the
+	 * execution it waited for doesn't finish, or the asset is deleted or reloaded. Otherwise its value lists each node's
+	 * status, created asset paths and warnings.
+	 *
+	 * @param GraphOrAsset			A PVE asset or the graph inside one.
+	 * @param ExportNode			Optional name of one Export node, as returned by GetExportSettings. Empty exports every Export node.
+	 * @param bSave					Save the created assets. With source control, they're checked out or marked for add.
+	 * @param bOverwriteExisting	Allow replacing existing assets where the node's Asset Replace Policy is Replace.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable), Category = "PVE")
+	PROCEDURALVEGETATIONEDITOR_API UPVEExportAsyncResult* Export(UObject* GraphOrAsset, const FString& ExportNode = TEXT(""), bool bSave = false, bool bOverwriteExisting = false);
+
+	/**
+	 * Like Export, but exports one Export node with Settings instead of its own settings. The node isn't changed. Start
+	 * from the node's settings (GetExportSettings) and change what you need: Settings must be complete, since a field
+	 * left out over MCP gets its default value, not the node's. In Python, change fields with set_editor_property.
+	 *
+	 * @param GraphOrAsset			A PVE asset or the graph inside one.
+	 * @param ExportNode			The Export node to export. May be empty when the graph has exactly one.
+	 * @param Settings				The export settings for this export.
+	 * @param bSave					Save the created assets. With source control, they're checked out or marked for add.
+	 * @param bOverwriteExisting	Allow replacing existing assets when Settings' Asset Replace Policy is Replace.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write", PythonCallable), Category = "PVE")
+	PROCEDURALVEGETATIONEDITOR_API UPVEExportAsyncResult* ExportWithSettings(UObject* GraphOrAsset, const FString& ExportNode, const FPVExportParams& Settings, bool bSave = false, bool bOverwriteExisting = false);
+
+	/**
+	 * Returns whether the graph's export is waiting or running, how far it is, and the latest finished export's result.
+	 * Use it to check on an export after a timed-out call. Raises an error if GraphOrAsset isn't a PVE asset or PVE
+	 * graph, or is an embedded subgraph.
+	 *
+	 * @param GraphOrAsset	A PVE asset or the graph inside one.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "PVE")
+	PROCEDURALVEGETATIONEDITOR_API FPVEExportState GetExportState(UObject* GraphOrAsset) const;
+
+	/**
+	 * Cancels the graph's export if one is waiting or running, and returns true if there was one. A node being exported
+	 * stops at its next progress step and its partly written assets are removed; if it finishes first, its assets are
+	 * kept. Assets of finished nodes are kept, and saved if the export was started with bSave. The result completes
+	 * once the export has stopped, with a "cancelled" error, and GetExportState has each node's status. Raises an error
+	 * if GraphOrAsset isn't a PVE asset or PVE graph, or is an embedded subgraph.
+	 *
+	 * @param GraphOrAsset	A PVE asset or the graph inside one.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute", PythonCallable), Category = "PVE")
+	PROCEDURALVEGETATIONEDITOR_API bool CancelExport(UObject* GraphOrAsset);
 
 private:
 	void OnPCGSourceGenerationDone(IPCGBaseSubsystem* PCGSubsystem, IPCGGraphExecutionSource* ExecutionSource, EPCGGenerationStatus Status);
@@ -259,4 +370,37 @@ private:
 
 	/** Polls pending results for cancellation while any execution is in progress. */
 	FTSTicker::FDelegateHandle CancellationTicker;
+
+	UPVEExportAsyncResult* StartExport(const TCHAR* FunctionName, UObject* GraphOrAsset, const FString& ExportNode, const FPVExportParams* SettingsOverride, bool bSave, bool bOverwriteExisting);
+
+	/** Snapshots the requested nodes from the kept execution and checks them again. Returns false with OutError when nothing may be written. */
+	bool BeginExportingNodes(UProceduralVegetationGraph* Graph, FString& OutError);
+
+	/** Starts or fails a graph's waiting export once its execution has completed. */
+	void ResumeWaitingExport(UProceduralVegetationGraph* Graph);
+
+	/** Exports the next node of each exporting graph. Returns false once no export is waiting or running, which stops the ticker. */
+	bool TickExports();
+
+	void ExportNextNode(UProceduralVegetationGraph* Graph);
+
+	/**
+	 * Ends a graph's export: waits for mesh builds, saves if asked, keeps the result for GetExportState and completes
+	 * the pending result. StopCause says why it stopped early (e.g. "was cancelled"); empty completes it with a value.
+	 * bCanSave is false while the editor closes.
+	 */
+	void FinishExport(UProceduralVegetationGraph* Graph, const FString& StopCause = FString(), bool bCanSave = true);
+
+	/** Stops a graph's export at once, or once the node being exported returns. bForget also drops its kept result. */
+	void StopExport(UProceduralVegetationGraph* Graph, const FString& StopCause, bool bForget);
+
+	/** The latest export of each graph exported through Export or ExportWithSettings. */
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UProceduralVegetationGraph>, FPVEGraphExport> GraphExports;
+
+	/** Runs while any export is waiting or running. */
+	FTSTicker::FDelegateHandle ExportTicker;
+
+	/** True while a node is inside PVE's export, which can run other code: its progress window ticks Slate. */
+	bool bIsExportingNode = false;
 };

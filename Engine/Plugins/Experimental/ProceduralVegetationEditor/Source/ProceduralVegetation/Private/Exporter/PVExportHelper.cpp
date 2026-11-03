@@ -6,9 +6,20 @@
 
 #include <atomic>
 
+#include "AssetViewUtils.h"
 #include "DynamicWindImportData.h"
+#include "IAssetTools.h"
 #include "MaterialDomain.h"
+#include "PCGCommon.h"
+#include "PCGData.h"
+#include "PCGDefaultExecutionSource.h"
+#include "PCGGraph.h"
+#include "PCGGraphExecutionInspection.h"
+#include "PCGNode.h"
+#include "PCGPin.h"
+#include "ProceduralVegetation.h"
 #include "ProceduralVegetationModule.h"
+#include "RenderUtils.h"
 #include "SkeletalMeshAttributes.h"
 #include "StaticMeshResources.h"
 #include "UDynamicMesh.h"
@@ -21,6 +32,10 @@
 
 #include "Async/ParallelFor.h"
 
+#include "Containers/Map.h"
+
+#include "DataTypes/PVMeshData.h"
+
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
@@ -28,9 +43,15 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 
+#include "Exporter/PVAssetHelpers.h"
+
 #include "Facades/PVBoneFacade.h"
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
+
+#include "Graph/PCGStackContext.h"
+
+#include "HAL/PlatformTLS.h"
 
 #include "Helpers/PVAttributesHelper.h"
 #include "Helpers/PVMeshBuffer.h"
@@ -39,7 +60,12 @@
 
 #include "Materials/Material.h"
 
+#include "Misc/NamePermissionList.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+
+#include "Nodes/PVExportSettings.h"
 
 #include "Params/PVExportParams.h"
 
@@ -47,6 +73,9 @@
 #include "PhysicsEngine/SkeletalBodySetup.h"
 
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+
+#include "UObject/NameTypes.h"
+#include "UObject/UObjectGlobals.h"
 
 #include "Utils/PVAttributes.h"
 
@@ -1136,6 +1165,255 @@ namespace PV::Export::Internal
 		}
 
 		return ResolveFoliageInstanceBones(InTable, InNumPlantBones, InOutInstanceTransforms, InInstanceIDs, OutBindBones);
+	}
+}
+
+namespace PV::Export::Internal
+{
+	TArray<UPCGNode*> GetExportNodes(const UProceduralVegetationGraph& Graph)
+	{
+		TArray<UPCGNode*> ExportNodes;
+		for (UPCGNode* Node : Graph.GetNodes())
+		{
+			if (Node && Cast<UPVExportSettings>(Node->GetSettings()))
+			{
+				ExportNodes.Add(Node);
+			}
+		}
+		return ExportNodes;
+	}
+
+	FString DescribeExportNodes(const TArray<UPCGNode*>& ExportNodes)
+	{
+		if (ExportNodes.IsEmpty())
+		{
+			return TEXT("It has no Export nodes.");
+		}
+
+		TArray<FString> NodeNames;
+		for (const UPCGNode* Node : ExportNodes)
+		{
+			NodeNames.Add(Node->GetName());
+		}
+		return FString::Printf(TEXT("Its Export nodes: %s."), *FString::Join(NodeNames, TEXT(", ")));
+	}
+
+	// Lists the same packages FPVExporter::ValidateExportEntries does.
+	TArray<FString> GetExportPackageNames(const FPVExportParams& Params)
+	{
+		TArray<FString> PackageNames = { Params.GetOutputMeshPackagePath() };
+		if (Params.ExportMeshType == EPVExportMeshType::SkeletalMesh)
+		{
+			PackageNames.Add(Params.GetOutputSkeletonPackagePath());
+			if (Params.IsCollisionEnable())
+			{
+				PackageNames.Add(Params.GetOutputPhysicsAssetPackagePath());
+			}
+		}
+		return PackageNames;
+	}
+
+	// Copies of the samples point into PVE's own plugin content, so engine content and engine plugins are refused.
+	bool CanExportTo(const FString& FolderPath, FString& OutReason)
+	{
+		if (AssetViewUtils::IsEngineFolder(FolderPath, /*bIncludePlugins=*/true))
+		{
+			OutReason = TEXT("it's in engine content or an engine plugin. Choose a project folder, e.g. under /Game");
+			return false;
+		}
+		if (!IAssetTools::Get().GetWritableFolderPermissionList()->PassesStartsWithFilter(FStringView(FolderPath)))
+		{
+			OutReason = TEXT("this editor doesn't allow writing there. Choose a writable project folder");
+			return false;
+		}
+		return true;
+	}
+
+	// The same existence test PVE's export makes before it replaces an asset (PV::Utilities::GetValidAssetPath).
+	TArray<FString> FindExistingPackages(const TArray<FString>& PackageNames)
+	{
+		TArray<FString> ExistingPackageNames;
+		for (const FString& PackageName : PackageNames)
+		{
+			if (FindPackage(nullptr, *PackageName) || FPackageName::DoesPackageExist(PackageName))
+			{
+				ExistingPackageNames.Add(PackageName);
+			}
+		}
+		return ExistingPackageNames;
+	}
+
+	TArray<FString> PredictWrittenPackageNames(const FPVExportParams& Params)
+	{
+		TArray<FString> PackageNames = GetExportPackageNames(Params);
+		if (Params.ReplacePolicy != EPVAssetReplacePolicy::Append)
+		{
+			return PackageNames;
+		}
+
+		// The name PV::Utilities::GetValidAssetPath gives a destination that already exists.
+		const TArray<FString> ExistingPackageNames = FindExistingPackages(PackageNames);
+		for (FString& PackageName : PackageNames)
+		{
+			if (ExistingPackageNames.Contains(PackageName))
+			{
+				FString UniquePackageName;
+				FString UniqueAssetName;
+				IAssetTools::Get().CreateUniqueAssetName(PackageName, FString(), UniquePackageName, UniqueAssetName);
+				PackageName = MoveTemp(UniquePackageName);
+			}
+		}
+		return PackageNames;
+	}
+
+	bool CheckOverwrite(const FExportTarget& Target, bool bOverwriteExisting, FString& OutError)
+	{
+		if (bOverwriteExisting || Target.Params.ReplacePolicy != EPVAssetReplacePolicy::Replace)
+		{
+			return true;
+		}
+
+		const TArray<FString> ExistingPackageNames = FindExistingPackages(GetExportPackageNames(Target.Params));
+		if (ExistingPackageNames.IsEmpty())
+		{
+			return true;
+		}
+
+		OutError = FString::Printf(TEXT("Export node '%s' would replace existing assets: %s. Pass bOverwriteExisting to replace them, or export to another folder with ExportWithSettings."),
+			*Target.NodeName, *FString::Join(ExistingPackageNames, TEXT(", ")));
+		return false;
+	}
+
+	// The checks FPVExporter::ValidateExportEntries makes, plus the folder guard, the overwrite check and the names Append
+	// will give. Keep them in step with FPVExporter until both use one export core.
+	bool CheckExportTargets(const TArray<FExportTarget>& Targets, bool bOverwriteExisting, FString& OutError)
+	{
+		// Keyed like FPVExporter's destinations.
+		TMap<FName, FString> NodeNameByPackageName;
+		for (const FExportTarget& Target : Targets)
+		{
+			// The guard comes first, so a protected folder is always reported as such. An empty folder is left to Validate.
+			FString Reason;
+			const FString& FolderPath = Target.Params.ContentBrowserFolder.Path;
+			if (!FolderPath.IsEmpty() && !CanExportTo(FolderPath, Reason))
+			{
+				OutError = FString::Printf(TEXT("Export node '%s' can't export to '%s': %s."), *Target.NodeName, *FolderPath, *Reason);
+				return false;
+			}
+			if (!Target.Params.Validate(Reason))
+			{
+				OutError = FString::Printf(TEXT("Export node '%s' has an invalid destination: %s"), *Target.NodeName, *Reason);
+				return false;
+			}
+			if (!CheckOverwrite(Target, bOverwriteExisting, OutError))
+			{
+				return false;
+			}
+
+			for (const FString& PackageName : PredictWrittenPackageNames(Target.Params))
+			{
+				const FName PackageKey(*PackageName);
+				if (const FString* OtherNodeName = NodeNameByPackageName.Find(PackageKey))
+				{
+					OutError = FString::Printf(TEXT("Export nodes '%s' and '%s' would both write '%s'. Give each node its own Mesh Name or Content Browser Folder."),
+						**OtherNodeName, *Target.NodeName, *PackageName);
+					return false;
+				}
+				NodeNameByPackageName.Add(PackageKey, Target.NodeName);
+			}
+		}
+		return true;
+	}
+
+	// Read the way the PVE editor reads an Export node's input (FPVEditor::GetDataFromPin), from the root of the execution.
+	const UPVMeshData* FindExportNodeMesh(UPCGDefaultExecutionSource& ExecutionSource, UPCGNode& Node)
+	{
+		const UPCGPin* InPin = Node.GetInputPin(PCGPinConstants::DefaultInputLabel);
+		if (!InPin)
+		{
+			return nullptr;
+		}
+
+		FPCGStack Stack;
+		Stack.PushFrame(&ExecutionSource);
+		Stack.PushFrame(ExecutionSource.GetGraph());
+		Stack.PushFrame(&Node);
+		Stack.PushFrame(InPin);
+
+		const UPVMeshData* MeshData = nullptr;
+		ExecutionSource.GetExecutionState().GetInspection().InspectData(Stack, [&MeshData](const FPCGDataCollection& DataCollection)
+		{
+			MeshData = DataCollection.TaggedData.IsEmpty() ? nullptr : Cast<UPVMeshData>(DataCollection.TaggedData[0].Data);
+		});
+		return MeshData;
+	}
+
+	FNaniteExportSupport GetNaniteExportSupport()
+	{
+		// The checks ExportVegetationAsMesh and the mesh builders use to decide whether Nanite, Nanite foliage and voxels are kept.
+		FNaniteExportSupport Support;
+		Support.bNaniteSupported = PV::Utilities::IsNaniteSupported();
+		Support.bNaniteFoliageSupported = Support.bNaniteSupported && NaniteAssembliesSupported();
+		Support.bNaniteVoxelsSupported = Support.bNaniteSupported && NaniteVoxelsSupported();
+		return Support;
+	}
+
+	TArray<FString> GatherNaniteWarnings(const FPVExportParams& Params, const FNaniteExportSupport& Support, int32 NumLODs, bool bHasFoliage)
+	{
+		TArray<FString> Warnings;
+		if (!Params.bEnableNanite)
+		{
+			return Warnings;
+		}
+
+		const FString MeshName = Params.MeshName.ToString();
+		const bool bMergesFoliage = bHasFoliage && Params.bCreateNaniteFoliage && !Support.bNaniteFoliageSupported;
+		if (!Support.bNaniteSupported)
+		{
+			Warnings.Add(FString::Printf(TEXT("\"%s\" was written without Nanite: this project's default RHI doesn't support Nanite.%s"),
+				*MeshName, bMergesFoliage ? TEXT(" Its foliage was merged into the mesh.") : TEXT("")));
+			return Warnings;
+		}
+
+		if (bMergesFoliage)
+		{
+			Warnings.Add(FString::Printf(TEXT("The foliage of \"%s\" was merged into the mesh: Nanite Foliage isn't enabled in Project Settings. Enable it and restart the editor to keep Nanite foliage."), *MeshName));
+		}
+		// The mesh builders (FStaticMeshBuilder, FSkeletalMeshBuilder) drop Voxelize here and only log it.
+		if (Params.NaniteShapePreservation == ENaniteShapePreservation::Voxelize && !Support.bNaniteVoxelsSupported)
+		{
+			Warnings.Add(FString::Printf(TEXT("\"%s\" was built without Voxelize shape preservation: voxels aren't enabled in this project. Enable Nanite Foliage in Project Settings, or set r.Nanite.AllowVoxels=1, and restart the editor."), *MeshName));
+		}
+		if (NumLODs > 1)
+		{
+			Warnings.Add(FString::Printf(TEXT("Nanite is on, so only LOD 0 of the %d LODs of \"%s\" was written. To also export the whole chain without Nanite, split it with a LOD Tier Splitter node."), NumLODs, *MeshName));
+		}
+		return Warnings;
+	}
+
+	// Like PCG's FScopedCallOutputDevice, only the creating thread is listened to, so work running elsewhere isn't mixed in.
+	FExportErrorCapture::FExportErrorCapture()
+		: ThreadId(FPlatformTLS::GetCurrentThreadId())
+	{
+		GLog->AddOutputDevice(this);
+	}
+
+	FExportErrorCapture::~FExportErrorCapture()
+	{
+		GLog->RemoveOutputDevice(this);
+	}
+
+	bool FExportErrorCapture::CanBeUsedOnMultipleThreads() const
+	{
+		return true;
+	}
+
+	void FExportErrorCapture::Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)
+	{
+		if ((Verbosity & ELogVerbosity::VerbosityMask) == ELogVerbosity::Error && FPlatformTLS::GetCurrentThreadId() == ThreadId && Errors.Num() < MaxErrors)
+		{
+			Errors.Add(Message);
+		}
 	}
 }
 

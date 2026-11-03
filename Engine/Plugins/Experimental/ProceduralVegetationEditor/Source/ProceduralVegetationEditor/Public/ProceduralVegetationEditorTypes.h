@@ -240,4 +240,116 @@ struct FPVEExportSupport
 	 */
 	UPROPERTY(meta = (PythonReadOnly))
 	bool bNaniteFoliageSupported = false;
+
+	/**
+	 * True when Nanite is supported and voxels are enabled: Nanite Foliage in Project Settings, or r.Nanite.AllowVoxels.
+	 * Otherwise exports whose Nanite Shape Preservation is Voxelize are built without shape preservation.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bNaniteVoxelsSupported = false;
+};
+
+/** How one Export node's export went, part of FPVEExportResult. */
+USTRUCT(meta = (PythonType))
+struct FPVEExportedNode
+{
+	GENERATED_BODY()
+
+	/** The Export node's name in the graph. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString NodeName;
+
+	/**
+	 * "Exported"; "Skipped" (an asset was already there and the node's Asset Replace Policy is Ignore); "Failed";
+	 * "Cancelled"; or "NotExported" (the export stopped before this node).
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Status;
+
+	/** Why the node wasn't exported, and what to do about it. Empty when it was exported. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Message;
+
+	/** Object paths of the assets written for this node. Use these rather than building paths from the settings: the Append policy adds numbers to names. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FString> CreatedAssets;
+
+	/** Where the export differs from the settings, e.g. written without Nanite because the project can't use it. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FString> Warnings;
+};
+
+/** The outcome of an export started by UProceduralVegetationEditorSubsystem::Export or ExportWithSettings. */
+USTRUCT(meta = (PythonType))
+struct FPVEExportResult
+{
+	GENERATED_BODY()
+
+	/** True when every requested Export node was exported or skipped and, if saving was asked for, saved. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bSucceeded = false;
+
+	/** One entry per requested Export node, in graph order. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FPVEExportedNode> Nodes;
+
+	/** Warnings about the export as a whole, e.g. that saving was refused. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FString> Warnings;
+};
+
+/** Where a graph's export stands, returned by UProceduralVegetationEditorSubsystem::GetExportState. */
+USTRUCT(meta = (PythonType))
+struct FPVEExportState
+{
+	GENERATED_BODY()
+
+	/** True while the export waits for the graph's execution to finish. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsWaitingForExecution = false;
+
+	/** True while Export nodes are being exported. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsExporting = false;
+
+	/** How many of the NumNodes requested Export nodes are finished. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 NumNodesDone = 0;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 NumNodes = 0;
+
+	/** The Export node being exported now. Empty when none is. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString CurrentNode;
+
+	/**
+	 * True when Result holds the graph's latest finished export, including one that failed or was cancelled. It's kept
+	 * until the graph is exported again, the asset is reloaded, a delete of the asset starts, or the editor closes.
+	 */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bHasResult = false;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FPVEExportResult Result;
+};
+
+/**
+ * Completes when an export started by UProceduralVegetationEditorSubsystem::Export or ExportWithSettings ends.
+ * Completes with an error when the export can't start, is cancelled, or the execution it waited for doesn't finish.
+ */
+UCLASS(MinimalAPI)
+class UPVEExportAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	/** The finished export, also when a node failed (see bSucceeded). Meaningful only after completion with no Error. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FPVEExportResult Value;
+
+	bool SetValue(FPVEExportResult InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
 };
