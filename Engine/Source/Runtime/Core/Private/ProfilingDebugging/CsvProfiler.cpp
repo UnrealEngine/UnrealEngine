@@ -25,6 +25,7 @@
 #include "Containers/Map.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/App.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "HAL/Runnable.h"
 #include "Misc/EngineVersion.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -562,6 +563,7 @@ struct FEventExecCmds
 static TSAN_ATOMIC(bool) GCsvEventExecCmdsActive = false;
 static TArray<FEventExecCmds>* GCsvEventExecCmds = NULL;
 static TQueue<FString, EQueueMode::Mpsc> GCsvFrameEvents;
+static TArray<FString>* GCsvEndCaptureExecCmds = nullptr;
 
 bool IsContinuousWriteEnabled(bool bGameThread)
 {
@@ -4385,6 +4387,20 @@ bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentComman
 		// signal external profiler that we are done
 		OnCSVProfileEndDelegate.Broadcast();
 
+#if CSV_PROFILER_ALLOW_DEBUG_FEATURES
+		// Run EndCaptureExecCmds inline via ProcessUserConsoleInput rather than deferring to the next frame's exec commands: the last captured frame 
+		// is complete by now and there may not be another frame if the capture ended due to engine exit.
+		// Re-entry while the file is still writing (e.g. a forced flush) must not run them again
+		if (GCsvProfilerIsCapturing && GCsvEndCaptureExecCmds)
+		{
+			for (const FString& Command : *GCsvEndCaptureExecCmds)
+			{
+				UE_LOGF(LogCsvProfiler, Display, "Executing CsvEndCaptureExecCommand : %ls", *Command);
+				IConsoleManager::Get().ProcessUserConsoleInput(*Command, *GLog, nullptr);
+			}
+		}
+#endif
+
 		// Signal to the processing thread to write the file out (if we have one).
 		GCsvProfilerIsWritingFile = true;
 		GCsvProfilerIsCapturing = false;
@@ -5511,6 +5527,16 @@ void FCsvProfiler::InitInternal()
 					UE_LOGF(LogCsvProfiler, Display, "Added CsvEventExecCommand - event \"%ls\" : %ls", *EventStr, *CommandStr);
 				}
 			}
+		}
+	}
+
+	if (FParse::Value(FCommandLine::Get(), TEXT("-csvEndCaptureExecCmds="), CsvExecCommandsStr, false))
+	{
+		GCsvEndCaptureExecCmds = new TArray<FString>();
+		CsvExecCommandsStr.ParseIntoArray(*GCsvEndCaptureExecCmds, TEXT(","), true);
+		for (const FString& Command : *GCsvEndCaptureExecCmds)
+		{
+			UE_LOGF(LogCsvProfiler, Display, "Added CsvEndCaptureExecCommand : %ls", *Command);
 		}
 	}
 
