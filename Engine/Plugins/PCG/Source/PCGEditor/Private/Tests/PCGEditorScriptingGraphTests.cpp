@@ -22,6 +22,8 @@
 #include "Tests/PCGEditorScriptingTestFixture.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/TextProperty.h"
+#include "UObject/UnrealType.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -43,6 +45,96 @@ void FPCGEditorScriptingGraphSpec::Define()
 		{
 			ExpectNoException();
 		}
+	});
+
+	Describe(TEXT("GraphEdgeScripting"), [this]()
+	{
+		It(TEXT("preserves Blueprint signatures and exposes boolean subsystem operations"), [this]()
+		{
+			for (FName FunctionName : {FName("ValidateEdge"), FName("TryAddEdge")})
+			{
+				const UFunction* GraphFunction = UPCGGraph::StaticClass()->FindFunctionByName(FunctionName);
+				const UFunction* ScriptFunction = UPCGEditorSubsystem::StaticClass()->FindFunctionByName(FunctionName);
+				TestNotNull(TEXT("Graph function"), GraphFunction);
+				TestNotNull(TEXT("Subsystem function"), ScriptFunction);
+				if (GraphFunction == nullptr || ScriptFunction == nullptr)
+				{
+					return;
+				}
+
+				TestTrue(TEXT("Graph function remains Blueprint callable"), GraphFunction->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+				TestTrue(TEXT("Graph function is hidden from Python"), GraphFunction->HasMetaData("ScriptNoExport"));
+				TestNotNull(TEXT("Graph function still returns an enum"), CastField<FEnumProperty>(GraphFunction->GetReturnProperty()));
+				TestNotNull(TEXT("Graph function retains its reason output"), FindFProperty<FTextProperty>(GraphFunction, "OutReason"));
+				TestTrue(TEXT("Subsystem function is Python callable"), ScriptFunction->HasMetaData("PythonCallable"));
+				TestNotNull(TEXT("Subsystem function returns a bool"), CastField<FBoolProperty>(ScriptFunction->GetReturnProperty()));
+				TestNull(TEXT("Subsystem function has no reason output"), FindFProperty<FProperty>(ScriptFunction, "OutReason"));
+			}
+		});
+
+		It(TEXT("validates without mutation and adds an edge idempotently without a result check"), [this]()
+		{
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGAttributeNoiseSettings* Settings = nullptr;
+			UPCGNode* From = Graph->AddNodeOfType(Settings);
+			UPCGNode* To = Graph->AddNodeOfType(Settings);
+			TestNotNull(TEXT("Source node"), From);
+			TestNotNull(TEXT("Destination node"), To);
+			if (From == nullptr || To == nullptr)
+			{
+				return;
+			}
+
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			TestTrue(TEXT("Valid connection"), Subsystem.ValidateEdge(From, "Out", To, "In"));
+			TestTrue(TEXT("Validation leaves the graph unchanged"), Graph->GetAllEdges().IsEmpty());
+
+			ExceptionHandler->CaptureErrorsIn([this, &Subsystem, From, To]()
+			{
+				TestTrue(TEXT("Addition succeeds"), Subsystem.TryAddEdge(From, "Out", To, "In"));
+				TestTrue(TEXT("Duplicate succeeds"), Subsystem.TryAddEdge(From, "Out", To, "In"));
+			});
+
+			ExpectNoException();
+			TestEqual(TEXT("Exactly one edge"), Graph->GetAllEdges().Num(), 1);
+			TestFalse(TEXT("Reverse edge would create a cycle"), Subsystem.ValidateEdge(To, "Out", From, "In"));
+		});
+
+		It(TEXT("raises the rejection reason and preserves existing edges"), [this]()
+		{
+			UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
+			UPCGAttributeNoiseSettings* Settings = nullptr;
+			UPCGNode* From = Graph->AddNodeOfType(Settings);
+			UPCGNode* To = Graph->AddNodeOfType(Settings);
+			TestNotNull(TEXT("Source node"), From);
+			TestNotNull(TEXT("Destination node"), To);
+			if (From == nullptr || To == nullptr)
+			{
+				return;
+			}
+
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			TestTrue(TEXT("Initial edge succeeds"), Subsystem.TryAddEdge(From, "Out", To, "In"));
+			const TArray<UPCGEdge*> OriginalEdges = Graph->GetAllEdges();
+			ExceptionHandler->CaptureErrorsIn([this, &Subsystem, From, To]()
+			{
+				TestFalse(TEXT("Rejected addition"), Subsystem.TryAddEdge(From, "Missing", To, "In"));
+			});
+
+			ExpectExceptionContains(TEXT("Missing"));
+			TestTrue(TEXT("Rejected connection preserves edges"), Graph->GetAllEdges() == OriginalEdges);
+		});
+
+		It(TEXT("raises for invalid validation arguments"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			ExceptionHandler->CaptureErrorsIn([this, &Subsystem]()
+			{
+				TestFalse(TEXT("Invalid source"), Subsystem.ValidateEdge(nullptr, "Out", nullptr, "In"));
+			});
+
+			ExpectExceptionContains(TEXT("source node"));
+		});
 	});
 
 	Describe(TEXT("SubsystemIntegration"), [this]()
