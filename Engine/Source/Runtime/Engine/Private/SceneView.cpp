@@ -11,6 +11,7 @@
 #include "Camera/CameraTypes.h"
 #include "Engine/Engine.h"
 #include "Engine/RendererSettings.h"
+#include "Engine/Texture2D.h"
 #include "Engine/TextureCube.h"
 #include "Engine/World.h"
 #include "EngineModule.h"
@@ -2870,7 +2871,9 @@ void SetupCommonViewUniformBufferParameters(
 	ViewUniformShaderParameters.CullingSign = Inputs.bReverseCulling ? -1.0f : 1.0f;
 	ViewUniformShaderParameters.NearPlane = InViewMatrices.ComputeNearPlane();
 	ViewUniformShaderParameters.OrthoFarPlane = InViewMatrices.ComputeOrthoFarPlane();
-	ViewUniformShaderParameters.MaterialTextureMipBias = 0.0f;
+	// WebGPU samplers have no LOD bias: the web shader platforms' materials add r.MipMapLODBias in the shader from this
+	// value (FHLSLMaterialTranslator::TextureSample; the renderer's views set it in FViewInfo::SetupUniformBufferParameters).
+	ViewUniformShaderParameters.MaterialTextureMipBias = IsWebGPUShaderPlatform(GMaxRHIShaderPlatform) ? UTexture2D::GetGlobalMipMapLODBias() : 0.0f;
 	ViewUniformShaderParameters.MaterialTextureDerivativeMultiply = 1.0f;
 	ViewUniformShaderParameters.ResolutionFractionAndInv = FVector2f(1.0f, 1.0f);
 	ViewUniformShaderParameters.ProjectionDepthThicknessScale = InViewMatrices.GetPerProjectionDepthThicknessScale();
