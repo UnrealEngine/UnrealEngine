@@ -92,7 +92,7 @@ public:
 	 * @return True if the tag was added successfully.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameplayCues")
-	static bool AddCueTag(const FString& CueTag, const FString& Comment);
+	static bool AddCueTag(const FString& CueTag, const FString& Comment = TEXT(""));
 
 	/**
 	 * Removes a gameplay cue tag from the project.
