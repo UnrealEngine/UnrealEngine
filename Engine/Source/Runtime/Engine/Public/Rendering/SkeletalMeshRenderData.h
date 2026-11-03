@@ -71,7 +71,10 @@ public:
 	ENGINE_API void SyncUVChannelData(const TArray<FSkeletalMaterial>& ObjectData);
 #endif
 
-	/** Serialize to/from the specified archive.. */
+	/** Serialize to/from the specified archive.. 
+	 *  When calling in a DDC context using USkinnedMesh::BuildDerivedDataKey, a call to this function should be wrapped with 
+	 *  FSkeletalMeshBuildVersionDDCSerializationScope, or the DDC key augmented/bumped, since otherwise the data format won't be correct.
+	 */
 	ENGINE_API void Serialize(FArchive& Ar, USkinnedAsset* Owner);
 
 	/** Initializes rendering resources. */

@@ -876,6 +876,9 @@ public:
 	/** Draw the skeleton hierarchy for this skel mesh. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = Rendering)
 	uint8 bDisplayBones:1;
+	
+	UPROPERTY()
+	uint8 bPreferTrianglesForWireframe:1;
 #endif
 
 	/** Disable Morphtarget for this component. */
@@ -1433,11 +1436,13 @@ public:
 	 *	@param	InForceWireframe		New value of bForceWireframe.
 	 */
 	ENGINE_API void SetForceWireframe(bool InForceWireframe);
-
+	
 	/** Precache all PSOs which can be used by the component */
 	ENGINE_API virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
 	
 #if WITH_EDITOR
+	ENGINE_API void SetPreferTrianglesForWireframe(const bool bInPreferTrianglesForWireframe);
+	
 	/** Return value of SectionIndexPreview  */
 	int32 GetSectionPreview() const { return SectionIndexPreview;  }
 	/** Sets the value of the SectionIndexPreview option. */

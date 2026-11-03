@@ -134,6 +134,9 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 #endif
 		,	bAllowDynamicMeshBounds(FMath::IsNearlyEqual(InMeshDesc.BoundsScale, 1.0f))
 		,	bUseGpuLodSelection(false)
+#if WITH_EDITOR
+		,	bPreferTrianglesForWireframe(InMeshDesc.bPreferTrianglesForWireframe)
+#endif
 		,	FeatureLevel(GetScene().GetFeatureLevel())
 		,	bMaterialsNeedMorphUsage_GameThread(false)
 		,	MaterialRelevance(InMeshDesc.GetMaterialRelevance(GetScene().GetShaderPlatform()))
@@ -967,7 +970,16 @@ void FSkeletalMeshSceneProxy::GetOverlayMeshBatch(const FSkeletalMeshLODRenderDa
 	OutOverlayMeshBatch.MeshIdInPrimitive += LODData.RenderSections.Num();
 }
 
-void FSkeletalMeshSceneProxy::CreateBaseMeshBatch(const FSceneView* View, const FSkeletalMeshLODRenderData& LODData, const int32 LODIndex, const int32 SectionIndex, const FSectionElementInfo& SectionElementInfo, FMeshBatch& Mesh, ESkinVertexFactoryMode VFMode) const
+void FSkeletalMeshSceneProxy::CreateBaseMeshBatch(
+	const FSceneView* View, 
+	const FSkeletalMeshLODRenderData& LODData, 
+	const int32 LODIndex, 
+	const int32 SectionIndex, 
+	const FSectionElementInfo& SectionElementInfo, 
+	const bool bWantWireframe,
+	FMeshBatch& Mesh, 
+	ESkinVertexFactoryMode VFMode
+	) const
 {
 	const FSkelMeshRenderSection& Section = LODData.RenderSections[SectionIndex];
 
@@ -989,13 +1001,37 @@ void FSkeletalMeshSceneProxy::CreateBaseMeshBatch(const FSceneView* View, const 
 #endif
 
 	FMeshBatchElement& BatchElement = Mesh.Elements[0];
-	BatchElement.FirstIndex = Section.BaseIndex;
-	BatchElement.IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
+#if WITH_EDITOR
+	if (bWantWireframe && 
+		LODData.MultiSizeWireframeIndexContainer.IsIndexBufferValid() && 
+		!bPreferTrianglesForWireframe && 
+		VFMode != ESkinVertexFactoryMode::RayTracing 
+		)
+	{
+		BatchElement.FirstIndex = Section.WireframeBaseIndex;
+		BatchElement.IndexBuffer = LODData.MultiSizeWireframeIndexContainer.GetIndexBuffer();
+		BatchElement.NumPrimitives = Section.NumWireLines;
+		Mesh.Type = PT_LineList;
+		
+		// If there are no polygon boundaries to display, then skip this section.
+		if (Section.NumWireLines == 0)
+		{
+			Mesh.VertexFactory = nullptr;
+		}
+	}
+	else
+#endif
+	{
+		BatchElement.FirstIndex = Section.BaseIndex;
+		BatchElement.IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
+		BatchElement.NumPrimitives = Section.NumTriangles;
+		Mesh.Type = PT_TriangleList;
+
+	}
 	BatchElement.MinVertexIndex = Section.GetVertexBufferIndex();
 	BatchElement.MaxVertexIndex = Section.GetVertexBufferIndex() + Section.GetNumVertices() - 1;
 	BatchElement.bFetchInstanceCountFromScene = bInstancedSkinnedMesh;
 	BatchElement.NumInstances = GetInstanceDataHeader().NumInstances;
-	BatchElement.NumPrimitives = Section.NumTriangles;
 	BatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
 }
 
@@ -1055,7 +1091,7 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 #endif // #if WITH_EDITOR
 
 	const bool bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
-
+	
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		if (VisibilityMap & (1 << ViewIndex))
@@ -1063,8 +1099,8 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 			const FSceneView* View = Views[ViewIndex];
 
 			FMeshBatch& Mesh = Collector.AllocateMesh();
-
-			CreateBaseMeshBatch(View, LODData, LODIndex, SectionIndex, SectionElementInfo, Mesh);
+			
+			CreateBaseMeshBatch(View, LODData, LODIndex, SectionIndex, SectionElementInfo, bIsWireframe, Mesh);
 			//For dynamic mesh elements, Mesh.MeshIdInPrimitive is setup in Collector.AddMesh.
 			
 			if(!Mesh.VertexFactory)
@@ -1074,7 +1110,6 @@ void FSkeletalMeshSceneProxy::GetDynamicElementsSection(const TArray<const FScen
 			}
 
 			Mesh.bWireframe |= bForceWireframe;
-			Mesh.Type = PT_TriangleList;
 			Mesh.bSelectable = bInSelectable;
 
 			FMeshBatchElement& BatchElement = Mesh.Elements[0];
@@ -1385,7 +1420,8 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		const FSectionElementInfo& SectionElementInfo = Iter.GetSectionElementInfo();
 
 		FMeshBatch MeshBatch;
-		CreateBaseMeshBatch(nullptr, LODData, LODIndex, SectionIndex, SectionElementInfo, MeshBatch, ESkinVertexFactoryMode::RayTracing);
+		constexpr bool bWantWireframe = false;
+		CreateBaseMeshBatch(nullptr, LODData, LODIndex, SectionIndex, SectionElementInfo, bWantWireframe, MeshBatch, ESkinVertexFactoryMode::RayTracing);
 
 		CollectorMeshBatches.Add(MeshBatch);
 

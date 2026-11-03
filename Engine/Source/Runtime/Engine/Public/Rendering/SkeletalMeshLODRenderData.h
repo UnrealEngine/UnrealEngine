@@ -18,6 +18,7 @@
 #include "Animation/SkeletalMeshVertexAttribute.h"
 #include "Rendering/SkinWeightProfile.h"
 
+class FStripDataFlags;
 class USkinnedAsset;
 #if WITH_EDITOR
 class FSkeletalMeshLODModel;
@@ -31,9 +32,17 @@ struct FSkelMeshRenderSection
 
 	/** The offset of this section's indices in the LOD's index buffer. */
 	uint32 BaseIndex;
-
+	
 	/** The number of triangles in this section. */
 	uint32 NumTriangles;
+	
+#if WITH_EDITOR
+	/** The offset of this section's indices in the LOD's wireframe index buffer, if defined. */
+	uint32 WireframeBaseIndex;
+	
+	/** The number of wire line segments in this section, if wireframe is defined. */
+	uint32 NumWireLines;
+#endif	
 
 	/** This section will recompute tangent in runtime */
 	bool bRecomputeTangent;
@@ -92,6 +101,10 @@ struct FSkelMeshRenderSection
 		: MaterialIndex(0)
 		, BaseIndex(0)
 		, NumTriangles(0)
+#if WITH_EDITOR
+		, WireframeBaseIndex(0)
+		, NumWireLines(0)
+#endif
 		, bRecomputeTangent(false)
 		, bCastShadow(true)
 		, bVisibleInRayTracing(true)
@@ -145,6 +158,14 @@ public:
 	// Index Buffer (MultiSize: 16bit or 32bit)
 	FMultiSizeIndexContainer	MultiSizeIndexContainer;
 
+#if WITH_EDITOR
+	// Index Buffer for wireframe display in the editor (MultiSize: 16bit or 32bit)
+	// The indices come in pairs, each defining a line segment, drawn with PT_LineList
+	// If this buffer is not defined, then MultiSizeIndexContainer is used instead and
+	// the triangle wireframe is shown instead.
+	FMultiSizeIndexContainer	MultiSizeWireframeIndexContainer;
+#endif
+	
 	/** static vertices from chunks for skinning on GPU */
 	FStaticMeshVertexBuffers	StaticVertexBuffers;
 
@@ -251,7 +272,7 @@ public:
 	*/
 	ENGINE_API void SerializeStreamedData(FArchive& Ar, USkinnedAsset* Owner, int32 LODIdx, uint8 ClassStripFlags, bool bNeedsCPUAccess, bool bForceKeepCPUResources);
 
-	void SerializeAvailabilityInfo(FArchive& Ar, int32 LODIdx, bool bHasAdjacencyData, bool bNeedsCPUAccess);
+	void SerializeAvailabilityInfo(FArchive& Ar, int32 LODIdx, const FStripDataFlags& StripFlags, bool bNeedsCPUAccess);
 
 #if WITH_EDITOR
 

@@ -80,6 +80,7 @@ public class UnrealEd : ModuleRules
 				"NavigationSystem",
 				"MeshDescription",
 				"StaticMeshDescription",
+				"SkeletalMeshDescription",
 				"MeshBuilder",
 				"MaterialShaderQualitySettings",
 				"EditorSubsystem",

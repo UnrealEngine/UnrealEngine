@@ -44,6 +44,7 @@ void UE::Geometry::CommitDynamicMeshViaMeshDescription(
 {
 	FConversionToMeshDescriptionOptions ConversionOptions;
 	ConversionOptions.bSetPolyGroups = CommitInfo.bPolygroupsChanged;
+	ConversionOptions.bSetTriangleGroupsAsPolygons = CommitInfo.bWantPolygonTopology;
 	ConversionOptions.bUpdatePositions = CommitInfo.bPositionsChanged;
 	ConversionOptions.bUpdateNormals = CommitInfo.bNormalsChanged;
 	ConversionOptions.bUpdateTangents = CommitInfo.bTangentsChanged;

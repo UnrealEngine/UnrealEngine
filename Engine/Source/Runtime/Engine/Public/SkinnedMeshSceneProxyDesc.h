@@ -117,6 +117,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	uint8 bCPUSkinning : 1 = false;
 #if WITH_EDITORONLY_DATA
 	uint8 bClothPainting : 1 = false;
+	uint8 bPreferTrianglesForWireframe : 1 = false;
 #endif
 	uint32 bSortTriangles :1 = false;
 	uint8 bAllowAlwaysVisible : 1 = false;

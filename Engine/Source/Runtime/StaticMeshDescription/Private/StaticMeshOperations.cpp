@@ -1184,33 +1184,41 @@ void FStaticMeshOperations::AppendMeshDescriptions(const TArray<const FMeshDescr
 
 		// Polygons
 		TArray<FVertexInstanceID> PolygonVertexInstanceIDs;
+		TArray<FIntVector3> Triangulation;
 		PolygonVertexInstanceIDs.Reserve(8);
 		
 		for (const FPolygonID SourcePolygonID: SourceMesh.Polygons().GetElementIDs())
 		{
-			SourceMesh.GetPolygonVertexInstances(SourcePolygonID, PolygonVertexInstanceIDs);
-
 			//Find the polygonGroupID
 			FPolygonGroupID TargetPolygonGroupID = SinglePolygonGroup != INDEX_NONE ? SinglePolygonGroup : RemapPolygonGroup[SourceMesh.GetPolygonPolygonGroup(SourcePolygonID)];
 
+			FPolygonID TargetPolygonID;
 			TArray<FVertexInstanceID, TInlineAllocator<4>> VertexInstanceIDs;
 			VertexInstanceIDs.Reserve(4);
 			if (bReverseCulling)
 			{
+				// FIXME: In this case, we ditch the triangulation since we don't have a good way of flipping it. There are ways,
+				// but we don't have one handy now.
+				SourceMesh.GetPolygonPerimeterVertexInstances(SourcePolygonID, PolygonVertexInstanceIDs);
+				
 				for (int32 ReverseVertexInstanceIdIndex = PolygonVertexInstanceIDs.Num()-1; ReverseVertexInstanceIdIndex >= 0; ReverseVertexInstanceIdIndex--)
 				{
 					VertexInstanceIDs.Add(SourceToTargetVertexInstanceID[PolygonVertexInstanceIDs[ReverseVertexInstanceIdIndex]]);
 				}
+				TargetPolygonID = TargetMesh.CreatePolygon(TargetPolygonGroupID, VertexInstanceIDs);
 			}
 			else
 			{
+				Triangulation.Reset();
+				SourceMesh.GetPolygonTriangulationAndVertexInstances(SourcePolygonID, PolygonVertexInstanceIDs, Triangulation);
+				
 				for (const FVertexInstanceID& VertexInstanceID : PolygonVertexInstanceIDs)
 				{
 					VertexInstanceIDs.Add(SourceToTargetVertexInstanceID[VertexInstanceID]);
 				}
+				TargetPolygonID = TargetMesh.CreatePolygonFromTriangles(TargetPolygonGroupID, VertexInstanceIDs, Triangulation);
 			}
 
-			FPolygonID TargetPolygonID = TargetMesh.CreatePolygon(TargetPolygonGroupID, VertexInstanceIDs);
 
 			// Copy the source object name, if requested. If the attribute doesn't exist on the source, just leave the name at default.
 			// SourcePolygonObjectNames can only be valid if TargetPolygonObjectNames, so we only check that here.
@@ -2443,9 +2451,9 @@ void FStaticMeshOperations::GenerateCylindricalUV(FMeshDescription& MeshDescript
 	}
 
 	// Fix the UV coordinates for triangles at the seam where the angle wraps around
-	for (const FPolygonID PolygonID : MeshDescription.Polygons().GetElementIDs())
+	for (const FTriangleID TriangleID : MeshDescription.Triangles().GetElementIDs())
 	{
-		TArray<FVertexInstanceID, TInlineAllocator<4>> VertexInstances = MeshDescription.GetPolygonVertexInstances<TInlineAllocator<4>>(PolygonID);
+		TArrayView<const FVertexInstanceID> VertexInstances = MeshDescription.GetTriangleVertexInstances(TriangleID);
 		int32 NumInstances = VertexInstances.Num();
 		if (NumInstances >= 2)
 		{
