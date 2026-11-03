@@ -32,6 +32,21 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLevelEditorMapChanged, int32, Map
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLevelEditorMapOpened, const FString&, Filename, bool, bAsTemplate);
 
 /**
+ * What a level operation that closes the current level does with unsaved level changes, which are the dirty map packages
+ * the editor prompts to save when a level is opened from the UI.
+ */
+UENUM(BlueprintType)
+enum class ELevelEditorUnsavedChangesPolicy : uint8
+{
+	/** Don't load the level, and report the dirty packages. */
+	Fail,
+	/** Save the dirty packages, checking them out from source control if needed, then load the level. */
+	Save,
+	/** Load the level and lose the unsaved changes. */
+	Discard
+};
+
+/**
 * ULevelEditorSubsystem
 * Subsystem for exposing Level Editor related functionality to scripts
 */
@@ -183,13 +198,16 @@ public:
 	UE_API bool NewLevelFromTemplate(const FString& AssetPath, const FString& TemplateAssetPath);
 
 	/**
-	 * Close the current Persistent Level (without saving it). Loads the specified level.
+	 * Close the current Persistent Level and load the specified level. Loading the level that is already open reloads it from disk.
+	 * If there are unsaved level changes, UnsavedChangesPolicy decides whether they are saved, discarded, or block the load.
+	 * Raises a script error naming the dirty packages when the load is refused or saving them fails.
 	 * @param	AssetPath				Asset Path of the level to be loaded.
 	 *		ie. /Game/MyFolder/MyAsset
+	 * @param	UnsavedChangesPolicy	What to do with unsaved level changes.
 	 * @return	True if the operation succeeds.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
-	UE_API bool LoadLevel(const FString& AssetPath);
+	UE_API bool LoadLevel(const FString& AssetPath, ELevelEditorUnsavedChangesPolicy UnsavedChangesPolicy = ELevelEditorUnsavedChangesPolicy::Fail);
 
 	/**
 	 * Saves the specified Level. Must already be saved at lease once to have a valid path.

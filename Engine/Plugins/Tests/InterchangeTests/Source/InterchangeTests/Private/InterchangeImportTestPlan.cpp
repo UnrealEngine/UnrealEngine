@@ -279,7 +279,7 @@ void UInterchangeImportTestPlan::SetupLevelForImport()
 	{
 		if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
 		{
-			LevelEditorSubsystem->LoadLevel(WorldPath.GetAssetPathString());
+			LevelEditorSubsystem->LoadLevel(WorldPath.GetAssetPathString(), ELevelEditorUnsavedChangesPolicy::Discard);
 		}
 	}
 	else
@@ -315,7 +315,7 @@ void UInterchangeImportTestPlan::CleanupLevel()
 	{
 		if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
 		{
-			LevelEditorSubsystem->LoadLevel(WorldPath.GetAssetPathString());
+			LevelEditorSubsystem->LoadLevel(WorldPath.GetAssetPathString(), ELevelEditorUnsavedChangesPolicy::Discard);
 		}
 	}
 	else if (TransientWorld)
