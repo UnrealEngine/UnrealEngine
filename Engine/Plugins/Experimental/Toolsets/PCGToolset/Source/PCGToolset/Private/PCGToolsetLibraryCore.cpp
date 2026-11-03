@@ -410,6 +410,7 @@ const TMap<FName, UPCGSettings*>& PCGToolsetLibrary::Graph::GetNodeNameToSetting
 		GetDerivedClasses(UPCGSettings::StaticClass(), PCGSettingsClasses, true);
 		TMap<FName, TSubclassOf<UPCGSettings>> SettingsMap;
 		UPackage* PCGPackage = FindPackage(nullptr, TEXT("/Script/PCG"));
+		UPackage* PCGPythonInteropEditorPackage = FindPackage(nullptr, TEXT("/Script/PCGPythonInteropEditor"));
 
 		for (UClass* PCGSettingClass : PCGSettingsClasses)
 		{
@@ -418,7 +419,8 @@ const TMap<FName, UPCGSettings*>& PCGToolsetLibrary::Graph::GetNodeNameToSetting
 				continue;
 			}
 
-			if (!PCGSettingClass->IsInPackage(PCGPackage))
+			if (!PCGSettingClass->IsInPackage(PCGPackage)
+				&& (!PCGPythonInteropEditorPackage || !PCGSettingClass->IsInPackage(PCGPythonInteropEditorPackage)))
 			{
 				continue;
 			}
