@@ -62,6 +62,9 @@ private:
 	/** Try to fulfill pending muxer requests from the buffer. */
 	void FlushPendingRequests();
 
+	/** Answer every pending muxer request with an empty final sample, once no more samples come. */
+	void SendFinalSamplesForPendingRequests();
+
 	/** Extended stream info with container track mapping. */
 	struct FContainerStreamInfo
 	{

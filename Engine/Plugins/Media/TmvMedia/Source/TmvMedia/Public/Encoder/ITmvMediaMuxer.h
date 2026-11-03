@@ -65,6 +65,18 @@ struct FTmvMediaMuxerConfig
 	 * Typical value: 500ms.
 	 */
 	FTimespan InterleaveDuration = FTimespan::FromMilliseconds(500);
+
+	/**
+	 * Media file whose audio the output carries, or empty for no audio. A muxer that can hold audio reads and encodes
+	 * it itself, so the frame pipeline stays video-only; a muxer that cannot ignores it.
+	 */
+	FString AudioSourceFilename;
+
+	/** Time in the audio source the output's audio starts at. */
+	FTimespan AudioStartTime = FTimespan::Zero();
+
+	/** Length of audio to carry. Zero carries it to the end of the source. */
+	FTimespan AudioDuration = FTimespan::Zero();
 };
 
 /**

@@ -66,6 +66,32 @@ namespace UE::ApvMedia
 		return FMath::Clamp(NumThreads, 1, OAPV_MAX_THREADS);
 	}
 
+	/**
+	 * Worst-case size of an access unit holding every frame of InDescriptor, using OpenApv's own bound for a tile's
+	 * bitstream: 4 bytes per sample of each component, plus the tile header.
+	 */
+	static uint64 ComputeWorstCaseAccessUnitBytes(const oapve_cdesc_t& InDescriptor, EApvMediaChromaFormat InChromaFormat)
+	{
+		const uint64 NumComponents = InChromaFormat == EApvMediaChromaFormat::YCbCr400 ? 1
+			: InChromaFormat == EApvMediaChromaFormat::YCbCrA4444 ? 4 : 3;
+		constexpr uint64 TileHeaderBytes = 4096;
+		constexpr uint64 AccessUnitHeaderBytes = 64 * 1024;	// Access unit, frame and metadata headers.
+
+		uint64 Bytes = AccessUnitHeaderBytes;
+		for (int32 FrameIndex = 0; FrameIndex < InDescriptor.max_num_frms; ++FrameIndex)
+		{
+			const oapve_param_t& Params = InDescriptor.param[FrameIndex];
+			if (Params.tile_w <= 0 || Params.tile_h <= 0)
+			{
+				return 0;	// oapve_create rejects the tile size.
+			}
+			const uint64 NumTiles = static_cast<uint64>(FMath::DivideAndRoundUp(Params.w, Params.tile_w))
+				* static_cast<uint64>(FMath::DivideAndRoundUp(Params.h, Params.tile_h));
+			Bytes += NumTiles * (static_cast<uint64>(Params.tile_w) * Params.tile_h * NumComponents * 4 + TileHeaderBytes);
+		}
+		return Bytes;
+	}
+
 	/** Log helper for displaying the name of an enum value as string. */
 	template <typename InEnumType>
 	FString GetEnumNameStringByValue(const int64 InValue)
@@ -206,7 +232,14 @@ namespace UE::ApvMedia
 		}
 
 		EncoderDescriptor.threads = GetValidatedNumThreads(InOptions.NumThreads);
-		EncoderDescriptor.max_bs_buf_size = GetDefault<UApvMediaSettings>()->MaxEncoderBitStreamBufferSize;
+
+		// Each frame in flight has its own encoder, so reserve what this frame size can need rather than the
+		// setting's maximum every time. OpenApv sizes its per-tile buffers from this too.
+		const uint64 MaxSettingBytes = GetDefault<UApvMediaSettings>()->MaxEncoderBitStreamBufferSize;
+		const uint64 WorstCaseBytes = ComputeWorstCaseAccessUnitBytes(EncoderDescriptor, InOptions.GetChromaFormat());
+		EncoderDescriptor.max_bs_buf_size = static_cast<int>(FMath::Min<uint64>(
+			(WorstCaseBytes > 0) ? FMath::Min(MaxSettingBytes, WorstCaseBytes) : MaxSettingBytes, MAX_int32));
+		MaxBitStreamBytes = EncoderDescriptor.max_bs_buf_size;
 
 		// Report invalid bitstream buffer size.
 		if (EncoderDescriptor.max_bs_buf_size <= 0)

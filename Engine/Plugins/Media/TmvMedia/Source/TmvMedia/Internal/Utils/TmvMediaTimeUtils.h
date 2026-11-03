@@ -96,4 +96,34 @@ namespace UE::TmvMedia::TimeUtils
 	{
 		return InFrameRate.AsFrameTime(InSeconds).RoundToFrame().Value;
 	}
+
+	/**
+	 * Output frames, [OutFirst, OutEnd), a source frame fills when the output runs at its own frame rate: none for a
+	 * dropped frame, several for a repeated one. The frame's start and end are each rounded to the nearest output frame
+	 * (halves up), as ffmpeg's fps filter maps them, so a clip resampled here keeps the frames ffmpeg kept. A source frame
+	 * that ends at the output's end also fills the output up to its last frame.
+	 *
+	 * @param InOutputRate Output frame rate.
+	 * @param InRelativeStart Source frame's start, in seconds from the first output frame.
+	 * @param InDuration Source frame's duration in seconds.
+	 * @param InOutputDuration Output length in seconds, or zero if unknown (no end clamp).
+	 */
+	inline void GetOutputFrameRange(const FFrameRate& InOutputRate, double InRelativeStart, double InDuration, double InOutputDuration, int32& OutFirst, int32& OutEnd)
+	{
+		// In output frames. Sample times and durations come in 100 ns ticks, so a boundary that should land on a half
+		// (24 -> 12, 30 -> 24) can come out a few millionths short, and would round the other way without it.
+		constexpr double Epsilon = 1.0e-4;
+		const double Rate = InOutputRate.AsDecimal();
+		OutFirst = FMath::Max(0, FMath::FloorToInt32(InRelativeStart * Rate + 0.5 + Epsilon));
+		OutEnd = FMath::Max(0, FMath::FloorToInt32((InRelativeStart + InDuration) * Rate + 0.5 + Epsilon));
+		if (InOutputDuration > 0.0)
+		{
+			const int32 TotalFrames = FMath::Max(1, FMath::RoundToInt32(InOutputDuration * Rate));
+			if (InRelativeStart + InDuration >= InOutputDuration - 0.5 / Rate)
+			{
+				OutEnd = TotalFrames;
+			}
+			OutEnd = FMath::Min(OutEnd, TotalFrames);
+		}
+	}
 }

@@ -296,4 +296,44 @@ namespace UE::TmvMedia::PathUtils
 		static const TSet<FString> FrameExtensions = { TEXT("exr"), TEXT("jpg"), TEXT("jpeg"), TEXT("png"), TEXT("bmp"), TEXT("dds") };
 		return FrameExtensions.Contains(FPaths::GetExtension(InFilename).ToLower());
 	}
+
+	bool SplitFramePattern(const FString& InFileName, FString& OutPrefix, FString& OutSuffix)
+	{
+		int32 TokenStart = INDEX_NONE;
+		if (!InFileName.FindChar(TEXT('%'), TokenStart))
+		{
+			return false;
+		}
+		int32 TokenEnd = TokenStart + 1;
+		while (TokenEnd < InFileName.Len() && FChar::IsDigit(InFileName[TokenEnd]))
+		{
+			++TokenEnd;
+		}
+		if (TokenEnd >= InFileName.Len() || InFileName[TokenEnd] != TEXT('d'))
+		{
+			return false;
+		}
+		OutPrefix = InFileName.Left(TokenStart);
+		OutSuffix = InFileName.Mid(TokenEnd + 1);
+		return !OutSuffix.Contains(TEXT("%"));
+	}
+
+	bool MatchesFramePattern(const FString& InFileName, const FString& InPrefix, const FString& InSuffix)
+	{
+		if (InFileName.Len() <= InPrefix.Len() + InSuffix.Len()
+			|| !InFileName.StartsWith(InPrefix, ESearchCase::IgnoreCase)
+			|| !InFileName.EndsWith(InSuffix, ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+		const FString Digits = InFileName.Mid(InPrefix.Len(), InFileName.Len() - InPrefix.Len() - InSuffix.Len());
+		for (const TCHAR Char : Digits)
+		{
+			if (!FChar::IsDigit(Char))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 }

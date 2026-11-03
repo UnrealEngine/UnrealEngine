@@ -141,7 +141,8 @@ struct FApvMediaTmvEncoderOptions : public FTmvMediaEncoderOptions
 	EApvMediaPreset Preset = EApvMediaPreset::Medium;
 
 	/**
-	 * Number of worker thread to encode tiles (0 = automatically use the available number of cores).
+	 * Number of worker thread to encode tiles. 0 = automatic: in a transcode job, each frame in flight gets an equal
+	 * share of the hardware threads; elsewhere, the number of cores.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Advanced", meta = (ClampMin = "0.0"))
 	int32 NumThreads = 0;
