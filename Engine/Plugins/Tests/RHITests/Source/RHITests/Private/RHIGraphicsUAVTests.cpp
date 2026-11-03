@@ -32,9 +32,8 @@ class FTestGraphicsUAVWriteVS : public FGlobalShader
 	}
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		// WebGPU has no storage writes in vertex shaders: the output UAV is compiled out and the mandatory bind would fail.
-		// The test skips itself there at run time (GRHIGlobals.SupportsVertexShaderUAVs).
-		return !IsWebGPUShaderPlatform(Parameters.Platform);
+		// Without UAVs in vertex shaders the output UAV is compiled out and the mandatory bind would fail
+		return FDataDrivenShaderPlatformInfo::GetSupportsVertexShaderUAVs(Parameters.Platform) != ERHIFeatureSupport::Unsupported;
 	}
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -167,7 +166,8 @@ bool FRHIGraphicsUAVTests::Test_GraphicsUAV_PixelShader(FRHICommandListImmediate
 
 bool FRHIGraphicsUAVTests::Test_GraphicsUAV_VertexShader(FRHICommandListImmediate& RHICmdList)
 {
-	if (!GRHIGlobals.SupportsVertexShaderUAVs)
+	if (!GRHIGlobals.SupportsVertexShaderUAVs
+		|| FDataDrivenShaderPlatformInfo::GetSupportsVertexShaderUAVs(GMaxRHIShaderPlatform) == ERHIFeatureSupport::Unsupported)
 	{
 		return true;
 	}
