@@ -24,7 +24,7 @@ void LumenVisualizationFinalize(
 	inout float3 FinalColor)
 {
 #if ENABLE_VISUALIZE_MODE
-	const int2 DebugScreenCoord = View.CursorPosition.x >= 0 ? View.CursorPosition : View.BufferSizeAndInvSize.xy / 2;
+	const int2 DebugScreenCoord = View.CursorPosition;
 	FShaderPrintContext DebugContext = InitShaderPrintContext(all(OutputScreenCoord == DebugScreenCoord), float2(0.6, 0.1));
 	if (DebugContext.bIsActive && VisualizeMode == VISUALIZE_MODE_ALBEDO && bRayHit)
 	{
