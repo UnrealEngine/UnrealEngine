@@ -70,6 +70,7 @@ public:
 			return ((PrimitiveId == Other.PrimitiveId) && 
 					(LightComponentId == Other.LightComponentId) && 
 					(ShadowSplitIndex == Other.ShadowSplitIndex) && 
+					(CubeFaceShadowIndex == Other.CubeFaceShadowIndex) &&
 					(bTranslucentShadow == Other.bTranslucentShadow));
 		}
 
@@ -79,6 +80,7 @@ public:
 			: PrimitiveId(InPrimitiveId)
 			, LightComponentId(InLightComponentId)
 			, ShadowSplitIndex(InSplitIndex)
+			, CubeFaceShadowIndex(INDEX_NONE)
 			, bTranslucentShadow(bInTranslucentShadow)
 		{
 		}
@@ -92,6 +94,8 @@ public:
 		FPrimitiveComponentId PrimitiveId;
 		FLightComponentId LightComponentId;
 		int32 ShadowSplitIndex;
+		/** Cube face of a point or rect light shadow rendered as one perspective shadow per face, so each face has its own query; INDEX_NONE otherwise. */
+		int32 CubeFaceShadowIndex;
 		bool bTranslucentShadow;
 	};
 

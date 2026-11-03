@@ -3848,6 +3848,7 @@ FSceneViewState::FProjectedShadowKey::FProjectedShadowKey(const FProjectedShadow
 	: PrimitiveId(ProjectedShadowInfo.GetParentSceneInfo() ? ProjectedShadowInfo.GetParentSceneInfo()->PrimitiveComponentId : FPrimitiveComponentId())
 	, LightComponentId(ProjectedShadowInfo.GetLightSceneInfo().Proxy->GetLightComponentId())
 	, ShadowSplitIndex(ProjectedShadowInfo.CascadeSettings.ShadowSplitIndex)
+	, CubeFaceShadowIndex(ProjectedShadowInfo.CubeFaceShadowIndex)
 	, bTranslucentShadow(ProjectedShadowInfo.bTranslucentShadow)
 {
 }
