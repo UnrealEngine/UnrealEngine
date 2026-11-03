@@ -196,10 +196,25 @@ namespace AutomationTool.Tasks
 					stream = FileReference.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read);
 				}
 				using Stream streamForDispose = stream;
-				NeedsResponse putModuleResponse = await PutModuleAsync(httpClient, moduleName, stream, chunks, cancellationToken);
+				(string pdbIdentifier, int pdbAge) = ExtractModuleInformation(moduleName, stream);
+				byte[] putSymbolsPayload = CreatePutSymbolsPayload(chunks, moduleName, pdbIdentifier, pdbAge, stream.Length);
 
-				await Parallel.ForEachAsync(putModuleResponse.Needs, parallelOptions, async (ioHash, token) =>
-					await UploadChunkAsync(httpClient, file, moduleName, chunksByHash, ioHash, token));
+				// The server only links chunks to the ref if they exist when the ref is put, and only finalizes it once nothing is
+				// missing, so put the ref again after uploading what it asked for. Chunks can be garbage collected in between, hence the loop.
+				const int MaxPutAttempts = 3;
+				NeedsResponse putModuleResponse = await PutModuleAsync(httpClient, moduleName, putSymbolsPayload, cancellationToken);
+				for (int attempt = 1; putModuleResponse.Needs.Count > 0; attempt++)
+				{
+					if (attempt >= MaxPutAttempts)
+					{
+						throw new AutomationException("Module {0} still has {1} missing chunk(s) after {2} attempts: {3}", moduleName, putModuleResponse.Needs.Count, attempt, String.Join(", ", putModuleResponse.Needs));
+					}
+
+					await Parallel.ForEachAsync(putModuleResponse.Needs, parallelOptions, async (ioHash, token) =>
+						await UploadChunkAsync(httpClient, file, moduleName, chunksByHash, ioHash, token));
+
+					putModuleResponse = await PutModuleAsync(httpClient, moduleName, putSymbolsPayload, cancellationToken);
+				}
 			}
 			finally
 			{
@@ -364,11 +379,9 @@ namespace AutomationTool.Tasks
 			}
 		}
 
-		private async Task<NeedsResponse> PutModuleAsync(HttpClient httpClient, string moduleName, Stream stream, ChunkMetadata[] chunks,
+		private async Task<NeedsResponse> PutModuleAsync(HttpClient httpClient, string moduleName, byte[] putSymbolsPayload,
 			CancellationToken cancellationToken = default)
 		{
-			(string pdbIdentifier, int pdbAge) = ExtractModuleInformation(moduleName, stream);
-			byte[] putSymbolsPayload = CreatePutSymbolsPayload(chunks, moduleName, pdbIdentifier, pdbAge, stream.Length);
 			Uri requestUri = new Uri($"api/v1/symbols/{_parameters.Namespace}/{moduleName}", UriKind.Relative);
 
 			using HttpResponseMessage response = await CallWithRetriesAsync(async (token) =>
