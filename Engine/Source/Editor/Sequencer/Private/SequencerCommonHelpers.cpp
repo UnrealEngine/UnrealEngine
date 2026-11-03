@@ -16,10 +16,10 @@
 #include "IDetailsView.h"
 #include "ISequencerSection.h"
 #include "IStructureDetailsView.h"
+#include "MVVM/Extensions/ILayerBarExtension.h"
 #include "MVVM/Extensions/ITrackAreaExtension.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/FolderModel.h"
-#include "MVVM/ViewModels/LayerBarModel.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
 #include "MVVM/ViewModels/ObjectBindingModel.h"
 #include "MVVM/ViewModels/SectionModel.h"
@@ -888,7 +888,7 @@ TArray<TWeakObjectPtr<>> SequencerHelpers::GetSectionObjectsFromTrackAreaModels(
 	return OutWeakSectionObjects;
 }
 
-void SequencerHelpers::SortOutlinerItems(FSequencer& Sequencer
+void SequencerHelpers::SortOutlinerItems(ISequencer& InSequencer
 	, const TArray<UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InItems
 	, const bool bInSortByItemOrder
 	, const bool bInDescending
@@ -901,124 +901,99 @@ void SequencerHelpers::SortOutlinerItems(FSequencer& Sequencer
 		return;
 	}
 
-	UMovieSceneSequence* const Sequence = Sequencer.GetFocusedMovieSceneSequence();
+	UMovieSceneSequence* const Sequence = InSequencer.GetFocusedMovieSceneSequence();
 	if (!IsValid(Sequence))
 	{
 		return;
 	}
 
 	UMovieScene* const MovieScene = Sequence->GetMovieScene();
-	if (!IsValid(Sequence))
+	if (!IsValid(MovieScene))
 	{
 		return;
 	}
 
-	/** Represents a layer bar. Holds cached pointers for element operations. */
-	struct FSortBarElement
+	/** An outliner item to place among its siblings, with the start of its earliest section as its sort key */
+	struct FSortElement
 	{
-		static FSortBarElement FromTrack(FSequencer& InSequencer, const TViewModelPtr<ITrackAreaExtension>& InTrackAreaExtension)
-		{
-			for (const FViewModelPtr& TrackAreaModel : InTrackAreaExtension->GetTopLevelChildTrackAreaModels())
-			{
-				if (const TViewModelPtr<FLayerBarModel> BarModel = TrackAreaModel.ImplicitCast())
-				{
-					return FSortBarElement(InSequencer, BarModel);
-				}
-			}
-			for (const TViewModelPtr<ILayerBarExtension>& TrackAreaModel : InTrackAreaExtension->GetTrackAreaModelListAs<ILayerBarExtension>())
-			{
-				if (const TViewModelPtr<ILayerBarExtension> BarModel = TrackAreaModel.ImplicitCast())
-				{
-					return FSortBarElement(InSequencer, BarModel);
-				}
-			}
-			return FSortBarElement(InSequencer);
-		}
-	
-		FSortBarElement(FSequencer& InSequencer)
-			: Sequencer(InSequencer)
-		{}
-		FSortBarElement(FSequencer& InSequencer, const TViewModelPtr<FLayerBarModel>& InBarModel)
-			: Sequencer(InSequencer)
-		{
-			if (const TViewModelPtr<IOutlinerExtension> LinkedOutlinerItem = InBarModel->GetLinkedOutlinerItem())
-			{
-				if (const TViewModelPtr<ISortableExtension> SortableExtension = LinkedOutlinerItem.ImplicitCast())
-				{
-					const TViewModelPtr<ISortableExtension> ParentSortableItem = LinkedOutlinerItem.AsModel()->FindAncestorOfType<ISortableExtension>();
-
-					BarModel.Emplace<TViewModelPtr<FLayerBarModel>>(InBarModel);
-					SortableItem = SortableExtension;
-					ParentItem = ParentSortableItem.IsValid()? ParentSortableItem : CastViewModelChecked<ISortableExtension>(Sequencer.GetViewModel()->GetRootSequenceModel());
-					Range = InBarModel->ComputeRange();
-				}
-			}
-		}
-		FSortBarElement(FSequencer& InSequencer, const TViewModelPtr<ILayerBarExtension>& InBarModel)
-			: Sequencer(InSequencer)
-		{
-			if (const TViewModelPtr<FLinkedOutlinerExtension> LinkedOutlinerExtension = InBarModel.ImplicitCast())
-			{
-				if (const TViewModelPtr<IOutlinerExtension> LinkedOutlinerItem = LinkedOutlinerExtension->GetLinkedOutlinerItem())
-				{
-					if (const TViewModelPtr<ISortableExtension> SortableExtension = LinkedOutlinerItem.ImplicitCast())
-					{
-						const TViewModelPtr<ISortableExtension> ParentSortableItem = LinkedOutlinerItem.AsModel()->FindAncestorOfType<ISortableExtension>();
-
-						BarModel.Emplace<TViewModelPtr<ILayerBarExtension>>(InBarModel);
-						SortableItem = SortableExtension;
-						ParentItem = ParentSortableItem.IsValid() ? ParentSortableItem : CastViewModelChecked<ISortableExtension>(Sequencer.GetViewModel()->GetRootSequenceModel());
-						Range = InBarModel->GetLayerBarRange();
-					}
-				}
-			}
-		}
-
-		bool IsValid() const
-		{
-			if (const TViewModelPtr<FLayerBarModel>* LayerBarModel = BarModel.TryGet<TViewModelPtr<FLayerBarModel>>())
-			{
-				return LayerBarModel->IsValid();
-			}
-			if (const TViewModelPtr<ILayerBarExtension>* LayerBarExtension = BarModel.TryGet<TViewModelPtr<ILayerBarExtension>>())
-			{
-				return LayerBarExtension->IsValid();
-			}
-			return false;
-		}
-
-		FSequencer& Sequencer;
-
-		TVariant<TViewModelPtr<FLayerBarModel>, TViewModelPtr<ILayerBarExtension>> BarModel;
-
 		TViewModelPtr<ISortableExtension> SortableItem;
 		TViewModelPtr<ISortableExtension> ParentItem;
 		TRange<FFrameNumber> Range;
 	};
 
-	// Gather all the selected folder and layer bar models from InItems so we can sort them
-	TMap<TViewModelPtr<FFolderModel>, TArray<FSortBarElement>> FolderPairs;
-	TMap<TViewModelPtr<ISortableExtension>, TArray<FSortBarElement>> SortItems;
+	// The element for InItem, or nothing when InItem is not sortable. Sections carry the ranges a layer bar shows, so this
+	// needs no layer bar model and works while layer bars are hidden. A node with no start reads as frame 0.
+	const auto MakeElement = [&InSequencer](const TViewModelPtr<IOutlinerExtension>& InItem) -> TOptional<FSortElement>
+	{
+		const TViewModelPtr<ISortableExtension> SortableItem = InItem.ImplicitCast();
+		if (!SortableItem.IsValid())
+		{
+			return {};
+		}
 
-	for (const TViewModelPtr<IOutlinerExtension>& TrackItem : InItems)
+		const TViewModelPtr<ISortableExtension> ParentSortableItem = InItem.AsModel()->FindAncestorOfType<ISortableExtension>();
+
+		FSortElement Element;
+		Element.SortableItem = SortableItem;
+		Element.ParentItem = ParentSortableItem.IsValid() ? ParentSortableItem : CastViewModelChecked<ISortableExtension>(InSequencer.GetViewModel()->GetRootSequenceModel());
+		Element.Range = TRange<FFrameNumber>::Empty();
+		for (const TViewModelPtr<ILayerBarExtension>& Section : InItem.AsModel()->GetDescendantsOfType<ILayerBarExtension>())
+		{
+			Element.Range = TRange<FFrameNumber>::Hull(Section->GetLayerBarRange(), Element.Range);
+		}
+
+		return Element;
+	};
+
+	// An item listed twice would take two slots in the reorder below and push a sibling out of its slot
+	TArray<TViewModelPtr<IOutlinerExtension>> Items;
+	Items.Reserve(InItems.Num());
+	for (const TViewModelPtr<IOutlinerExtension>& Item : InItems)
+	{
+		Items.AddUnique(Item);
+	}
+
+	// Whether a descendant of InElement's item is listed too
+	const auto HasListedDescendant = [&Items](const FSortElement& InElement) -> bool
+	{
+		for (const TViewModelPtr<IOutlinerExtension>& Descendant : InElement.SortableItem.AsModel()->GetDescendantsOfType<IOutlinerExtension>())
+		{
+			if (Items.Contains(Descendant))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	};
+
+	// Gather the selected folders and items from Items so we can sort them
+	TMap<TViewModelPtr<FFolderModel>, TArray<FSortElement>> FolderPairs;
+	TMap<TViewModelPtr<ISortableExtension>, TArray<FSortElement>> SortItems;
+
+	for (const TViewModelPtr<IOutlinerExtension>& Item : Items)
 	{
 		// Handle folders
 		if (!bInSortByItemOrder)
 		{
-			if (const TViewModelPtr<FFolderModel> FolderModel = TrackItem.ImplicitCast())
+			if (const TViewModelPtr<FFolderModel> FolderModel = Item.ImplicitCast())
 			{
-				TArray<FSortBarElement> FolderElements;
-
-				for (const TViewModelPtr<IOutlinerExtension>& ChildTrack : FolderModel->GetChildrenOfType<IOutlinerExtension>())
+				TArray<FSortElement> FolderElements;
+				for (const TViewModelPtr<IOutlinerExtension>& Child : FolderModel->GetChildrenOfType<IOutlinerExtension>())
 				{
-					if (const TViewModelPtr<ITrackAreaExtension> ChildTrackArea = ChildTrack.ImplicitCast())
+					const TOptional<FSortElement> ChildElement = MakeElement(Child);
+					if (!ChildElement.IsSet())
 					{
-						FSortBarElement NewElement = FSortBarElement::FromTrack(Sequencer, ChildTrackArea);
-						if (NewElement.IsValid())
-						{
-							FolderElements.Add(MoveTemp(NewElement));
-						}
+						continue;
 					}
+
+					// A listed child with a listed descendant keeps its place here, as it does among the sibling groups below
+					if (Items.Contains(Child) && HasListedDescendant(ChildElement.GetValue()))
+					{
+						continue;
+					}
+
+					FolderElements.Add(ChildElement.GetValue());
 				}
 
 				if (!FolderElements.IsEmpty())
@@ -1028,21 +1003,37 @@ void SequencerHelpers::SortOutlinerItems(FSequencer& Sequencer
 			}
 		}
 
-		// Handle track areas
-		if (const TViewModelPtr<ITrackAreaExtension> TrackArea = TrackItem.ImplicitCast())
+		const TOptional<FSortElement> Element = MakeElement(Item);
+		if (Element.IsSet())
 		{
-			FSortBarElement NewElement = FSortBarElement::FromTrack(Sequencer, TrackArea);
-			if (NewElement.IsValid())
-			{
-				SortItems.FindOrAdd(NewElement.ParentItem).Add(NewElement);
-			}
+			SortItems.FindOrAdd(Element->ParentItem).Add(Element.GetValue());
 		}
+	}
+
+	// An item whose descendant is also listed keeps its place, so the descendant can be placed among its own siblings
+	for (TPair<TViewModelPtr<ISortableExtension>, TArray<FSortElement>>& SortItemPair : SortItems)
+	{
+		SortItemPair.Value.RemoveAll(HasListedDescendant);
+	}
+
+	for (auto It = SortItems.CreateIterator(); It; ++It)
+	{
+		if (It.Value().IsEmpty())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	// Nothing to place, so no transaction and no dirty asset
+	if (FolderPairs.IsEmpty() && SortItems.IsEmpty())
+	{
+		return;
 	}
 
 	// Begin the transaction operation
 	const FText TransactionText = bInDescending
-		? NSLOCTEXT("Sequencer", "SortByAscending_Transaction", "Sort Tracks (Ascending)")
-		: NSLOCTEXT("Sequencer", "SortByDescending_Transaction", "Sort Tracks (Descending)");
+		? NSLOCTEXT("Sequencer", "SortByDescending_Transaction", "Sort Tracks (Descending)")
+		: NSLOCTEXT("Sequencer", "SortByAscending_Transaction", "Sort Tracks (Ascending)");
 	FScopedTransaction SortNodesTransaction(TransactionText, bInTransact);
 
 	if (bInTransact)
@@ -1050,65 +1041,13 @@ void SequencerHelpers::SortOutlinerItems(FSequencer& Sequencer
 		MovieScene->Modify();
 	}
 
-	// Set the sort order for all selected folder children
-	if (!bInSortByItemOrder)
+	// Reorders InParent's children so that InElements take, in order, the slots those children hold now, and every other child keeps its slot
+	const auto ReorderSiblings = [](const TViewModelPtr<ISortableExtension>& InParent, const TArray<FSortElement>& InElements)
 	{
-		int32 SortOrder = 0;
-		for (TPair<TViewModelPtr<FFolderModel>, TArray<FSortBarElement>>& FolderModel : FolderPairs)
-		{
-			FolderModel.Value.Sort([bInDescending](const FSortBarElement& InLayerBarA, const FSortBarElement& InLayerBarB) -> bool
-				{
-					if (bInDescending)
-					{
-						return InLayerBarA.Range.GetLowerBoundValue() > InLayerBarB.Range.GetLowerBoundValue();
-					}
-					return InLayerBarA.Range.GetLowerBoundValue() < InLayerBarB.Range.GetLowerBoundValue();
-				});
-
-			SortOrder = 0;
-			for (const FSortBarElement& Element : FolderModel.Value)
-			{
-				Element.SortableItem->SetCustomOrder(SortOrder);
-				++SortOrder;
-			}
-		}
-	}
-
-	// Set the sort order for all items
-	for (TPair<TViewModelPtr<ISortableExtension>, TArray<FSortBarElement>>& LayerBarSortItemPair : SortItems)
-	{
-		TViewModelPtr<ISortableExtension>& ParentSortableItem = LayerBarSortItemPair.Key;
-		TArray<FSortBarElement>& Elements = LayerBarSortItemPair.Value;
-
-		// Remove all layer models that have a descendant that is in the InItems list
-		Elements.RemoveAll([&InItems](const FSortBarElement& InElement) -> bool
-			{
-				for (const TViewModelPtr<IOutlinerExtension>& ChildOutlinerExtension : InElement.SortableItem.AsModel()->GetDescendantsOfType<IOutlinerExtension>())
-				{
-					if (InItems.Contains(ChildOutlinerExtension))
-					{
-						return true;
-					}
-				}
-				return false;
-			});
-
-		if (!bInSortByItemOrder)
-		{
-			Elements.Sort([bInDescending](const FSortBarElement& InSortItemA, const FSortBarElement& InSortItemB) -> bool
-				{
-					if (bInDescending)
-					{
-						return InSortItemA.Range.GetLowerBoundValue() > InSortItemB.Range.GetLowerBoundValue();
-					}
-					return InSortItemA.Range.GetLowerBoundValue() < InSortItemB.Range.GetLowerBoundValue();
-				});
-		}
-
 		// Save the current sortable children and begin the re-ordering operation.
 		// We will attempt to maintain any current custom ordering that exists.
 		TArray<TViewModelPtr<ISortableExtension>> SortableChildren;
-		ParentSortableItem.AsModel()->GetChildrenOfType<ISortableExtension>().ToArray(SortableChildren);
+		InParent.AsModel()->GetChildrenOfType<ISortableExtension>().ToArray(SortableChildren);
 
 		// Sort to make sure we are in the correct order since the array can be out of order from what is actually displayed
 		SortableChildren.Sort([](const TViewModelPtr<ISortableExtension>& InA, const TViewModelPtr<ISortableExtension>& InB) -> bool
@@ -1122,7 +1061,7 @@ void SequencerHelpers::SortOutlinerItems(FSequencer& Sequencer
 		for (int32 Index = SortableChildren.Num() - 1; Index >= 0; --Index)
 		{
 			const TViewModelPtr<ISortableExtension>& SortableChild = SortableChildren[Index];
-			const bool bHasItemToSort = Elements.ContainsByPredicate([&SortableChild](const FSortBarElement& InItemCache)
+			const bool bHasItemToSort = InElements.ContainsByPredicate([&SortableChild](const FSortElement& InItemCache)
 				{
 					return InItemCache.SortableItem == SortableChild;
 				});
@@ -1140,9 +1079,9 @@ void SequencerHelpers::SortOutlinerItems(FSequencer& Sequencer
 		int32 CurrentIndex = 0;
 		for (const int32 ItemIndex : ItemIndicesToReinsert)
 		{
-			if (Elements.IsValidIndex(CurrentIndex))
+			if (InElements.IsValidIndex(CurrentIndex))
 			{
-				SortableChildren.Insert(Elements[CurrentIndex].SortableItem, ItemIndex);
+				SortableChildren.Insert(InElements[CurrentIndex].SortableItem, ItemIndex);
 				++CurrentIndex;
 			}
 		}
@@ -1153,9 +1092,38 @@ void SequencerHelpers::SortOutlinerItems(FSequencer& Sequencer
 		{
 			SortableChild->SetCustomOrder(CustomOrder++);
 		}
+	};
+
+	// Earlier start first, or later start first when descending. An empty range has exclusive bounds at frame 0, so a node
+	// with no start reads as frame 0 rather than asserting.
+	const auto CompareByStart = [bInDescending](const FSortElement& InElementA, const FSortElement& InElementB) -> bool
+	{
+		return bInDescending
+			? InElementA.Range.GetLowerBoundValue() > InElementB.Range.GetLowerBoundValue()
+			: InElementA.Range.GetLowerBoundValue() < InElementB.Range.GetLowerBoundValue();
+	};
+
+	// Set the sort order for all selected folder children
+	if (!bInSortByItemOrder)
+	{
+		for (TPair<TViewModelPtr<FFolderModel>, TArray<FSortElement>>& FolderModel : FolderPairs)
+		{
+			FolderModel.Value.Sort(CompareByStart);
+			ReorderSiblings(FolderModel.Key.ImplicitCast(), FolderModel.Value);
+		}
 	}
 
-	Sequencer.RefreshTree();
+	// Set the sort order for all items
+	for (TPair<TViewModelPtr<ISortableExtension>, TArray<FSortElement>>& SortItemPair : SortItems)
+	{
+		if (!bInSortByItemOrder)
+		{
+			SortItemPair.Value.Sort(CompareByStart);
+		}
+		ReorderSiblings(SortItemPair.Key, SortItemPair.Value);
+	}
+
+	InSequencer.RefreshTree();
 }
 
 bool SequencerHelpers::HasCompatibleDecorations(const UMovieSceneDecorationContainerObject* DecorationContainer)

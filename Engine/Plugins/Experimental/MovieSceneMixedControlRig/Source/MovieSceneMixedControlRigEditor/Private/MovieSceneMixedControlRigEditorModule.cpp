@@ -8,6 +8,7 @@
 #include "MixedControlRigBakeProvider.h"
 #include "Modules/ModuleManager.h"
 #include "MovieSceneAnimationMixerLayer.h"
+#include "MovieSceneMixedControlRigEditorLibrary.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Systems/MovieSceneAnimMixerSystem.h"
 
@@ -51,10 +52,14 @@ void FMovieSceneMixedControlRigEditorModule::StartupModule()
 	BakeProvider = MakeUnique<FMixedControlRigBakeProvider>();
 	IModularFeatures::Get().RegisterModularFeature(
 		IMovieSceneAnimMixerBakeProvider::GetModularFeatureName(), BakeProvider.Get());
+
+	LibraryToolsetRegistration.Emplace(UMovieSceneMixedControlRigEditorLibrary::StaticClass());
 }
 
 void FMovieSceneMixedControlRigEditorModule::ShutdownModule()
 {
+	LibraryToolsetRegistration.Reset();
+
 	if (BakeProvider)
 	{
 		IModularFeatures::Get().UnregisterModularFeature(

@@ -14,15 +14,16 @@ public class LevelSequenceEditor : ModuleRules
 
         DynamicallyLoadedModuleNames.AddRange(
             new string[] {
-				"AssetTools",
 				"PlacementMode",
 			}
         );
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
+				"AsyncFunctionResult",
 				"SequencerScripting",
 				"SequencerScriptingEditor",
+				"ToolsetCore",
 			}
 		);
         
@@ -30,6 +31,8 @@ public class LevelSequenceEditor : ModuleRules
 			new string[] {
 				"ApplicationCore",
 				"AppFramework",
+				"AssetRegistry",
+				"AssetTools",
                 "LevelSequence",
 				"BlueprintGraph",
                 "CinematicCamera",

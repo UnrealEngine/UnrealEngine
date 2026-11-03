@@ -49,9 +49,10 @@ class FSequencerTrackFilter_HideIsolate : public FSequencerTrackFilter
 public:
 	static FString StaticName() { return TEXT("HideIsolate"); }
 
-	FSequencerTrackFilter_HideIsolate(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory = nullptr);
+	/** The identity HideTracks and IsolateTracks store for an outliner node, as GetHiddenTrackPaths and GetIsolatedTrackPaths hold it */
+	static FSequencerFilterPersistentPath GetPersistentPath(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode);
 
-	void ResetFilter();
+	FSequencerTrackFilter_HideIsolate(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory = nullptr);
 
 	UE_DEPRECATED(5.8, "GetHiddenTracks() is deprecated. Use GetHiddenTrackPaths() instead")
 	const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& GetHiddenTracks() const;
@@ -61,24 +62,29 @@ public:
 	const TSet<FSequencerFilterPersistentPath>& GetHiddenTrackPaths() const;
 	const TSet<FSequencerFilterPersistentPath>& GetIsolatedTrackPaths() const;
 
-	void HideTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks, const bool bInAddToExisting);
-	void UnhideTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks);
+	SEQUENCER_API void HideTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks, const bool bInAddToExisting);
+	SEQUENCER_API void UnhideTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks);
 
-	void IsolateTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks, const bool bInAddToExisting);
-	void UnisolateTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks);
+	SEQUENCER_API void IsolateTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks, const bool bInAddToExisting);
+	SEQUENCER_API void UnisolateTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks);
 
 	void IsolateCategoryGroupTracks(const TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InTracks
 		, const TSet<FName>& InCategoryNames
 		, const bool bInAddToExisting);
 
-	void ShowAllTracks();
+	SEQUENCER_API void ShowAllTracks();
 
 	bool HasHiddenTracks() const;
 	bool HasIsolatedTracks() const;
 	bool HasHiddenOrIsolatedTracks() const;
 
-	bool IsTrackHidden(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InTrack) const;
-	bool IsTrackIsolated(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InTrack) const;
+	SEQUENCER_API bool IsTrackHidden(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InTrack) const;
+	SEQUENCER_API bool IsTrackIsolated(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InTrack) const;
+
+	/** Whether InTrack was hidden itself, leaving out an ancestor hidden above it */
+	SEQUENCER_API bool IsTrackDirectlyHidden(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InTrack) const;
+	/** Whether InTrack was isolated itself, leaving out an ancestor isolated above it */
+	SEQUENCER_API bool IsTrackDirectlyIsolated(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InTrack) const;
 
 	/**
 	 * Returns whether the item passes the parts of this filter that should affect keying.

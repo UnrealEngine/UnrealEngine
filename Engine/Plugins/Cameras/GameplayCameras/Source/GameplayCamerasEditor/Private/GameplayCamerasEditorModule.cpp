@@ -41,6 +41,7 @@
 #include "Features/IModularFeatures.h"
 #include "GameFramework/GameplayCameraComponentBase.h"
 #include "GameplayCameras.h"
+#include "GameplayCamerasEditorSubsystem.h"
 #include "GameplayCamerasLiveEditManager.h"
 #include "IGameplayCamerasEditorModule.h"
 #include "IGameplayCamerasModule.h"
@@ -49,6 +50,7 @@
 #include "ISettingsModule.h"
 #include "K2Node_Event.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Modules/ModuleManager.h"
 #include "Nodes/Utility/BlueprintCameraNode.h"
 #include "ObjectTools.h"
@@ -64,6 +66,9 @@
 #include "Toolkits/CameraRigAssetEditorToolkit.h"
 #include "Toolkits/CameraShakeAssetEditorToolkit.h"
 #include "Toolkits/SingleCameraDirectorAssetEditorMode.h"
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(6,0,0)
+#include "ToolsetCore/ToolsetRegistration.h"
+#endif
 #include "Trace/CameraSystemRewindDebuggerExtension.h"
 #include "Trace/CameraSystemRewindDebuggerTrack.h"
 #include "Trace/CameraSystemTraceModule.h"
@@ -93,6 +98,10 @@ public:
 
 	virtual void StartupModule() override
 	{
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(6,0,0)
+		EditorSubsystemToolsetRegistration.Emplace(UGameplayCamerasEditorSubsystem::StaticClass());
+#endif
+
 		if (GEditor)
 		{
 			OnPostEngineInit();
@@ -123,6 +132,10 @@ public:
 	virtual void ShutdownModule() override
 	{
 		using namespace UE::Cameras;
+
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(6,0,0)
+		EditorSubsystemToolsetRegistration.Reset();
+#endif
 
 		UToolMenus::UnRegisterStartupCallback(this);
 
@@ -704,6 +717,10 @@ private:
 
 	TStrongObjectPtr<UGameplayCameraActorFactory> GameplayCameraActorFactory;
 	TStrongObjectPtr<UGameplayCameraRigActorFactory> GameplayCameraRigActorFactory;
+
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(6,0,0)
+	TOptional<UE::Toolset::FToolsetRegistration> EditorSubsystemToolsetRegistration;
+#endif
 
 #if UE_GAMEPLAY_CAMERAS_TRACE
 	TSharedPtr<UE::Cameras::FCameraSystemTraceModule> TraceModule;

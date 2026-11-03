@@ -141,13 +141,13 @@ public:
 
 	/**
 	 * Sorts an array of outliner items by start time of the first layer bar or selection order
-	 * @param Sequencer The Sequencer that the outliner items belong to
+	 * @param InSequencer The Sequencer that the outliner items belong to
 	 * @param InItems The list of outliner items to sort
 	 * @param bInSortByItemOrder If true, sorts by the order of the item in the array instead of by start time of the layer bar
 	 * @param bInDescending If true, sorts in reverse order instead of ascending
 	 * @param bInTransact If true, creates an editor transaction that can be undone
 	 */
-	static void SortOutlinerItems(FSequencer& Sequencer
+	static void SortOutlinerItems(ISequencer& InSequencer
 		, const TArray<UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>>& InItems
 		, const bool bInSortByItemOrder
 		, const bool bInDescending

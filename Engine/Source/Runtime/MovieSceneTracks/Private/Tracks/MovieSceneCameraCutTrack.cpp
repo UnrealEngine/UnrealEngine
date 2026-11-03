@@ -290,6 +290,11 @@ void UMovieSceneCameraCutTrack::SetIsAutoManagingSections(bool bInAutoArrangeSec
 	bAutoArrangeSections = bInAutoArrangeSections;
 }
 
+bool UMovieSceneCameraCutTrack::IsAutoArrangeSectionsEnabled() const
+{
+	return bAutoArrangeSections;
+}
+
 bool UMovieSceneCameraCutTrack::AutoArrangeSectionsIfNeeded(UMovieSceneSection& ChangedSection, bool bWasDeletion, bool bCleanUp)
 {
 	if (IsAutoManagingSections())
@@ -315,6 +320,7 @@ void UMovieSceneCameraCutTrack::RearrangeAllSections()
 	}
 
 	// Sort sections by time.
+	Modify();
 	MovieSceneHelpers::SortConsecutiveSections(MutableView(Sections));
 
 	// Go over the sections and change anything we don't want to support.
@@ -371,16 +377,13 @@ void UMovieSceneCameraCutTrack::RearrangeAllSections()
 		// Remove any easings from blending overlaps or manual ease-in/out.
 		if (bRemoveEasings)
 		{
+			CurSection->Modify();
 			CurSection->Easing.AutoEaseInDuration = 0;
 			CurSection->Easing.ManualEaseInDuration = 0;
 
+			PrevSection->Modify();
 			PrevSection->Easing.AutoEaseOutDuration = 0;
 			PrevSection->Easing.ManualEaseOutDuration = 0;
-		}
-
-		if (MeetupFrame.IsSet() || bRemoveEasings)
-		{
-			CurSection->Modify();
 		}
 	}
 
@@ -389,19 +392,17 @@ void UMovieSceneCameraCutTrack::RearrangeAllSections()
 	{
 		UMovieSceneSection* FirstSection = Sections[0];
 
+		FirstSection->Modify();
 		FirstSection->Easing.AutoEaseInDuration = 0;
 		FirstSection->Easing.ManualEaseInDuration = 0;
-
-		FirstSection->Modify();
 	}
 	if (bRemoveEasings && Sections.Num() > 1)
 	{
 		UMovieSceneSection* LastSection = Sections.Last();
 
+		LastSection->Modify();
 		LastSection->Easing.AutoEaseOutDuration = 0;
 		LastSection->Easing.ManualEaseOutDuration = 0;
-
-		LastSection->Modify();
 	}
 }
 

@@ -20,12 +20,11 @@ This file is 5.9-only.
 | CrashDiagnosticsToolset | the CrashDiagnostics known-issues API (`CrashKnownIssuesProvider.h`, FEditorCrashKnownIssuesColumn; 59851708, 23 files) on top of 35 CrashDiagnostics files that differ from 5.8 | MCP-9 |
 | MutableAgentSkills | UCustomizableObjectScriptingSubsystem (59604629: a new 3,280-line Mutable editor subsystem); the plugin only holds skills that teach that API | MCP-9 |
 
-Not in 5.9 (lead, 2026-10-31; MCP-9 brings them back): the **native sequencer toolsets** that UE6 registers from engine
-scripting libraries, `SequencerScripting.MovieSceneBindingExtensions` and `LevelSequenceEditor.LevelSequenceEditorSubsystem`
-(UE6 58995072, 167 files). 5.9 does not register them, so ToolsetRegistry and MCP cannot call them; AnimationAssistantToolset's
-skills that name them get a "toolset not registered" error. AnimationToolset's Python tests (which exercise them) are not
-registered in 5.9 (`init_unreal.py`), so they are out of the gate. Python's `MovieSceneBindingExtensions.add_track` with an
-abstract or null class is refused as a script error (UE59_ADDTRACK_CLASS_CHECK) instead of 5.8's fatal NewObject.
+Brought back with the Sequencer / Anim Mixer scripting backport from UE6/Main: the **native sequencer toolsets** that UE6
+registers from engine scripting libraries, `SequencerScripting.MovieSceneBindingExtensions` and
+`LevelSequenceEditor.LevelSequenceEditorSubsystem` (UE6 58995072). AnimationToolset's Python tests are registered again
+(`init_unreal.py`), and `MovieSceneBindingExtensions.add_track` refuses an abstract or null class as a script error natively,
+so the UE59_ADDTRACK_CLASS_CHECK stopgap is gone.
 
 Known headless limitation (lead, 2026-10-31): AnimationAssistantToolset stays, but its Python test
 `animation_toolset.tests.test_native_sequencer_binding_edits` is skipped under `-nullrhi` (opening a Level Sequence editor

@@ -4,7 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "IMovieSceneEditingContextLayerResolver.h"
+#include "Misc/Optional.h"
 #include "Modules/ModuleInterface.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 class FMixedControlRigBakeProvider;
 
@@ -28,6 +30,7 @@ public:
 private:
 	FMixedControlRigLayerResolver LayerResolver;
 	TUniquePtr<FMixedControlRigBakeProvider> BakeProvider;
+	TOptional<UE::Toolset::FToolsetRegistration> LibraryToolsetRegistration;
 };
 
 } // namespace UE::MovieScene

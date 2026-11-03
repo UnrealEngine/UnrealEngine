@@ -15,6 +15,22 @@ public class GameplayCamerasEditor : ModuleRules
 			}
 		);
 
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"CoreUObject",
+				"EditorSubsystem",
+				"MovieScene",
+			}
+		);
+
+		// UGameplayCamerasEditorSubsystem's script access is only compiled from 6.0, where ToolsetCore exists.
+		if (Target.Version.MajorVersion >= 6)
+		{
+			PublicDependencyModuleNames.Add("ToolsetCore");
+		}
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{

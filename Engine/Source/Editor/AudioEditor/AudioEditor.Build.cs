@@ -14,9 +14,12 @@ public class AudioEditor : ModuleRules
 			{
 				"AudioExtensions",
 				"AudioLinkEngine",
+				"ContentBrowserData",
 				"DeveloperSettings",
 				"EditorSubsystem",
 				"GameProjectGeneration",
+				"MovieScene",
+				"MovieSceneTracks",
 				"ToolMenus",
 				"ToolWidgets",
 				"UMG",
