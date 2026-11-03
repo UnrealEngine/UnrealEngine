@@ -57,19 +57,6 @@ static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeWorldCullingMaxVoxel
 	TEXT("Maximum number of ambient lighting volumes to store per world culling voxel after culling. The remaining ones are dropped based on distance and priority. Hard capped to ALV_MAX_INSTANCE_COUNT (64)."),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeDebugWireframe(
-	TEXT("r.AmbientLightingVolume.DebugWireframe"), 0,
-	TEXT("Draws every ambient lighting volume in the scene as a wireframe colored by its VolumeSortPriority.\n")
-	TEXT("Hue ramps from blue (lowest priority present in the scene) to red (highest). Dimmed volumes were skipped when building\n")
-	TEXT("the instance buffer, e.g. tint disabled, or culled by the r.AmbientLightingVolume.MaxInstanceCount budget."),
-	ECVF_RenderThreadSafe | ECVF_Cheat);
-
-static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeDebugWireframeLegend(
-	TEXT("r.AmbientLightingVolume.DebugWireframe.Legend"), 1,
-	TEXT("When r.AmbientLightingVolume.DebugWireframe is enabled, draws an on-screen gradient strip labelled with the range of Priority,\n")
-	TEXT("plus the submitted volume count."),
-	ECVF_RenderThreadSafe | ECVF_Cheat);
-
 static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeEnableForLumen(
 	TEXT("r.AmbientLightingVolume.EnableForLumen"), 0,
 	TEXT("When enabled, Ambient Lighting Volumes also modulate the global illumination contribution evaluated by Lumen (HW and SW ray tracing). Default disabled."),
@@ -138,24 +125,6 @@ static uint32 GetAmbientLightingVolumeWorldCullingMaxVoxelInstanceCount(FStaticS
 	// We do not allow more than 255 instances since culled indices might be stored as u8 values.
 	static_assert(ALV_MAX_INSTANCE_COUNT <= 255, "Culled instance indices might be stored as u8 values.");
 	return FMath::Clamp((uint32)CVarAmbientLightingVolumeWorldCullingMaxVoxelInstanceCount.GetValueOnRenderThread(), 1u, (uint32)ALV_MAX_INSTANCE_COUNT);
-}
-
-static bool ShouldDrawAmbientLightingVolumeDebugWireframes()
-{
-#if UE_ENABLE_DEBUG_DRAWING
-	return CVarAmbientLightingVolumeDebugWireframe.GetValueOnRenderThread() != 0;
-#else
-	return false;
-#endif // UE_ENABLE_DEBUG_DRAWING
-}
-
-static bool ShouldDrawAmbientLightingVolumeDebugWireframeLegend()
-{
-#if UE_ENABLE_DEBUG_DRAWING
-	return ShouldDrawAmbientLightingVolumeDebugWireframes() && CVarAmbientLightingVolumeDebugWireframeLegend.GetValueOnRenderThread() != 0;
-#else
-	return false;
-#endif // UE_ENABLE_DEBUG_DRAWING
 }
 
 
@@ -678,6 +647,8 @@ class FAmbientLightingVolumeWorldCullingVisualisePS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, SceneDepthTexture)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, AmbientLightingVolumeCullingDataBuffer)
+		SHADER_PARAMETER(FScreenTransform, ScreenToPrimaryScreenPos)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -685,11 +656,7 @@ class FAmbientLightingVolumeWorldCullingVisualisePS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		if (IsMobilePlatform(Parameters.Platform))
-		{
-			return false;
-		}
-		return true;
+		return ProjectSupportsAmbientLightingVolumes(Parameters.Platform) && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -756,7 +723,7 @@ static void DrawAmbientLightingVolumeDebugWireframes(const FScene* Scene, FViewI
 {
 	int32 MinPriority = 0;
 	int32 MaxPriority = 0;
-	if (!ShouldDrawAmbientLightingVolumeDebugWireframes() || !AmbientLightingVolumeDebug::GetScenePriorityRange(Scene, MinPriority, MaxPriority))
+	if (!AmbientLightingVolumeDebug::GetScenePriorityRange(Scene, MinPriority, MaxPriority))
 	{
 		return;
 	}
@@ -798,25 +765,10 @@ static void DrawAmbientLightingVolumeDebugWireframes(const FScene* Scene, FViewI
 	Ambient lighting volume priority legend
 =============================================================================*/
 
-bool ShouldRenderAmbientLightingVolumePriorityLegend(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
-{
-#if UE_ENABLE_DEBUG_DRAWING
-	int32 MinPriority = 0;
-	int32 MaxPriority = 0;
+#if WITH_EDITOR
 
-	return Scene != nullptr
-		&& ShouldRenderAmbientLightingVolume(Scene, SceneViewFamily)
-		&& SceneViewFamily.EngineShowFlags.OnScreenDebug
-		&& ShouldDrawAmbientLightingVolumeDebugWireframeLegend()
-		&& AmbientLightingVolumeDebug::GetScenePriorityRange(Scene, MinPriority, MaxPriority);
-#else
-	return false;
-#endif // UE_ENABLE_DEBUG_DRAWING
-}
-
-void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const FScene* Scene, const FViewInfo& View, FScreenPassRenderTarget Output)
+static void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const FScene* Scene, const FViewInfo& View, FScreenPassRenderTarget Output)
 {
-#if UE_ENABLE_DEBUG_DRAWING
 	int32 MinPriority = 0;
 	int32 MaxPriority = 0;
 	if (!Output.IsValid() || !AmbientLightingVolumeDebug::GetScenePriorityRange(Scene, MinPriority, MaxPriority))
@@ -826,6 +778,8 @@ void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const
 
 	// Snapshot everything the canvas lambda reads, so it does not reach back into the scene or the view.
 	const uint32 SubmittedCount = View.AmbientLightingVolumeViewData.GPUInstanceCount;
+	const uint32 BudgetCulledCount = View.AmbientLightingVolumeViewData.BudgetCulledInstanceCount;
+	const uint32 MaxInstanceCount = GetAmbientLightingVolumeMaxInstanceCount();
 	const int32 TotalCount = Scene->AmbientLightingVolumes.Num();
 
 	// Collect information on scene capture cubemap array slots used. ALVs with CaptureSource=SpecifiedCubemap can
@@ -840,12 +794,15 @@ void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const
 	const int32 ArraySlotsUsed = ReflectionSceneData.CubemapArraySlotsUsed.CountSetBits();
 	const int32 ArraySlotsMax = ReflectionSceneData.CubemapArray.IsValid() ? ReflectionSceneData.CubemapArray.GetMaxRegularCubemaps() : 0;
 
+	// Text drawn before the primary upscale is scaled down, so that it keeps its size once upscaled.
+	const float TextScale = Output.ViewRect.Width() / float(View.UnscaledViewRect.Width());
+
 	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("AmbientLightingVolume.PriorityLegend"), View, Output,
-		[MinPriority, MaxPriority, SubmittedCount, TotalCount, SharedSlotCount, SharedMemberCount, ArraySlotsUsed, ArraySlotsMax](FCanvas& Canvas)
+		[MinPriority, MaxPriority, SubmittedCount, BudgetCulledCount, MaxInstanceCount, TotalCount, SharedSlotCount, SharedMemberCount, ArraySlotsUsed, ArraySlotsMax, TextScale](FCanvas& Canvas)
 		{
 			const FIntRect& OutputViewRect = Canvas.GetViewRect();
 
-			const float DPIScale = Canvas.GetDPIScale();
+			const float DPIScale = Canvas.GetDPIScale() * TextScale;
 			Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(OutputViewRect.Width(), OutputViewRect.Height())));
 
 			const UFont* StatsFont = GetStatsFont();
@@ -870,11 +827,12 @@ void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const
 			const int32 NumSlices = 64;
 			const float LineHeight = 16.0f;
 
-			const float LegendPosX = float(OutputViewRect.Min.X + (OutputViewRect.Width() / 2) - (LegendWidth / 2));
-			const float LegendPosY = float(OutputViewRect.Max.Y - OffsetFromViewBottom);
+			// The base transform scales positions too, so the view rect is brought into the scaled space.
+			const float LegendPosX = float(OutputViewRect.Width() / 2) / DPIScale - float(LegendWidth / 2);
+			const float LegendPosY = float(OutputViewRect.Height()) / DPIScale - float(OffsetFromViewBottom);
 
 			// Title, centered over the bar.
-			const FString Title(TEXT("Ambient Lighting Volume Priority"));
+			const FString Title(TEXT("Ambient Lighting Volume Priority (Wireframe Color)"));
 			int32 TitleSizeX = 0;
 			int32 TitleSizeY = 0;
 			StringSize(StatsFont, TitleSizeX, TitleSizeY, Title);
@@ -914,13 +872,21 @@ void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const
 
 			// Info on how many volumes have been culled.
 			TextY += LineHeight;
-			DrawString(LegendPosX, TextY, FString::Printf(TEXT("Skylight Tint Volumes: %u / %d submitted (%d culled)"), SubmittedCount, TotalCount, TotalCount - SubmittedCount));
+			DrawString(LegendPosX, TextY, FString::Printf(TEXT("Skylight Tint Volumes: %u / %d submitted (%d skipped by cull distance, camera frustum, or a disabled or identity tint)"), SubmittedCount, TotalCount, TotalCount - int32(SubmittedCount + BudgetCulledCount)));
+
+			// Volumes dropped by the instance budget are missing lighting that should be visible, which is worse than distance culling, so they are called out in red.
+			if (BudgetCulledCount > 0)
+			{
+				TextY += LineHeight;
+				Canvas.DrawShadowedString(LegendPosX, TextY, *FString::Printf(TEXT("%u culled by r.AmbientLightingVolume.MaxInstanceCount = %u"), BudgetCulledCount, MaxInstanceCount), StatsFont, FLinearColor::Red);
+			}
 
 			TextY += LineHeight;
 			DrawString(LegendPosX, TextY, FString::Printf(TEXT("Specified Cubemap Slots: %d (%d volumes) | Cubemap Array: %d / %d"), SharedSlotCount, SharedMemberCount, ArraySlotsUsed, ArraySlotsMax));
 		});
-#endif // UE_ENABLE_DEBUG_DRAWING
 }
+
+#endif // WITH_EDITOR
 
 
 /*=============================================================================
@@ -1089,6 +1055,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	SortKeys.Sort();
 
 	// We limit the instance count to the per view budget. Lower priority/back-most volumes are discarded first.
+	const uint32 UnculledCount = FinalCount;
 	FinalCount = FMath::Min(FinalCount, GetAmbientLightingVolumeMaxInstanceCount());
 
 	FBox3d TranslatedWorldAABB(EForceInit::ForceInit);
@@ -1128,6 +1095,7 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	TranslatedWorldAABB.Max.Z = FMath::Max(TranslatedWorldAABB.Max.Z, TranslatedWorldAABB.Min.Z + SMALL_NUMBER);
 
 	View.AmbientLightingVolumeViewData.GPUInstanceCount = FinalCount;
+	View.AmbientLightingVolumeViewData.BudgetCulledInstanceCount = UnculledCount - FinalCount;
 	View.AmbientLightingVolumeViewData.TranslatedWorldAABB = TranslatedWorldAABB;
 
 	View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBuffer = CreateVertexBuffer(
@@ -1211,7 +1179,11 @@ void InitAmbientLightingVolumesForViews(
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, AmbientLightingVolumes, "AmbientLightingVolumes");
 
-		const bool bDrawDebugWireframes = ShouldDrawAmbientLightingVolumeDebugWireframes();
+#if UE_ENABLE_DEBUG_DRAWING
+		const bool bDrawDebugWireframes = GIsEditor && SceneViewFamily.EngineShowFlags.VisualizeAmbientLightingVolumes;
+#else
+		const bool bDrawDebugWireframes = false;
+#endif // UE_ENABLE_DEBUG_DRAWING
 
 		for (FViewInfo& View : Views)
 		{
@@ -1379,52 +1351,56 @@ FScreenPassTexture RenderAmbientLightingVolumeWorldCullingVisualizationPostProce
 
 	if (ScreenPassSceneColor.Texture != OutputRT.GetRenderTargetBinding().GetTexture())
 	{
-		// Copy the scene color because below we do not write and copy all the view pixel. We only stamp the atlas and its tiles on top.
-		AddDrawTexturePass(
-			GraphBuilder,
-			View,
-			ScreenPassSceneColor.Texture,
-			OutputRT.GetRenderTargetBinding().GetTexture(),
-			FIntPoint::ZeroValue,
-			OutputRT.GetRenderTargetBinding().GetTexture()->Desc.Extent,
-			FIntPoint::ZeroValue,
-			OutputRT.GetRenderTargetBinding().GetTexture()->Desc.Extent);
+		// Copy the scene color because the overlay below is blended on top of it.
+		// The view rects can differ in size when the mobile secondary upscale is left to the last pass, so the copy stretches the scene color to the output.
+		AddDrawTexturePass(GraphBuilder, View, ScreenPassSceneColor, OutputRT);
 	}
 
 	check(View.Family);
-
-	if (View.AmbientLightingVolumeViewData.GPUInstanceCount == 0)
-	{
-		return OutputRT;
-	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, AmbientLightingVolumes, "AmbientLightingVolume.WorldCullingVisualization");
 
 	FRDGTextureRef SceneColorTexture = OutputRT.Texture;
 
-	FAmbientLightingVolumeWorldCullingVisualisePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAmbientLightingVolumeWorldCullingVisualisePS::FParameters>();
-	PassParameters->View = GetShaderBinding(View.ViewUniformBuffer);
-	PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
-	PassParameters->SceneDepthTexture = SceneDepth.Texture ? SceneDepth.Texture : GSystemTextures.GetDepthDummy(GraphBuilder);
-	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ELoad);
+	// The key and the legend are still drawn without submitted volumes, so that the legend shows why they were all culled.
+	if (View.AmbientLightingVolumeViewData.GPUInstanceCount > 0)
+	{
+		FAmbientLightingVolumeWorldCullingVisualisePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAmbientLightingVolumeWorldCullingVisualisePS::FParameters>();
+		PassParameters->View = GetShaderBinding(View.ViewUniformBuffer);
+		PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
+		PassParameters->SceneDepthTexture = SceneDepth.Texture ? SceneDepth.Texture : GSystemTextures.GetDepthDummy(GraphBuilder);
+		PassParameters->AmbientLightingVolumeCullingDataBuffer = View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBufferSRV;
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ELoad);
 
-	FAmbientLightingVolumeWorldCullingVisualisePS::FPermutationDomain PsPermutationVector;
-	TShaderMapRef<FAmbientLightingVolumeWorldCullingVisualisePS> PixelShader(View.ShaderMap, PsPermutationVector);
+		// The scene color may already be upscaled by TSR or the primary upscale, while the scene depth is still at render resolution.
+		PassParameters->ScreenToPrimaryScreenPos =
+			FScreenTransform::ChangeTextureBasisFromTo(OutputRT, FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+			FScreenTransform::ChangeTextureBasisFromTo(SceneDepth, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TexelPosition);
 
-	FPixelShaderUtils::AddFullscreenPass(
-		GraphBuilder,
-		View.ShaderMap,
-		RDG_EVENT_NAME("AmbientLightingVolume.VisualizeWorldCulling"),
-		PixelShader,
-		PassParameters,
-		View.ViewRect,
-		TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI());
+		FAmbientLightingVolumeWorldCullingVisualisePS::FPermutationDomain PsPermutationVector;
+		TShaderMapRef<FAmbientLightingVolumeWorldCullingVisualisePS> PixelShader(View.ShaderMap, PsPermutationVector);
+
+		FPixelShaderUtils::AddFullscreenPass(
+			GraphBuilder,
+			View.ShaderMap,
+			RDG_EVENT_NAME("AmbientLightingVolume.VisualizeWorldCulling"),
+			PixelShader,
+			PassParameters,
+			OutputRT.ViewRect,
+			TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_SourceAlpha>::GetRHI());
+	}
+
+	const uint32 MaxVoxelInstanceCount = GetAmbientLightingVolumeWorldCullingMaxVoxelInstanceCount(View.GetShaderPlatform());
+	const bool bSingleVolumePerVoxel = PlatformUsesAmbientLightingVolumeSingleVolumePerVoxel(View.GetShaderPlatform());
+
+	// Text drawn before the primary upscale is scaled down, so that it keeps its size once upscaled.
+	const float TextScale = OutputRT.ViewRect.Width() / float(View.UnscaledViewRect.Width());
 
 	// Debug overlay text.
-	AddDrawCanvasPass(GraphBuilder, {}, View, FScreenPassRenderTarget(SceneColorTexture, ERenderTargetLoadAction::ELoad),
-		[&View](FCanvas& Canvas)
+	AddDrawCanvasPass(GraphBuilder, {}, View, FScreenPassRenderTarget(SceneColorTexture, OutputRT.ViewRect, ERenderTargetLoadAction::ELoad),
+		[&View, MaxVoxelInstanceCount, bSingleVolumePerVoxel, TextScale](FCanvas& Canvas)
 		{
-			const float DPIScale = Canvas.GetDPIScale();
+			const float DPIScale = Canvas.GetDPIScale() * TextScale;
 			Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
 
 			Canvas.DrawShadowedString(50.0, 50.0, TEXT("AMBIENT LIGHTING VOLUME WORLD CULLING DEBUG VIEW"), GEngine->GetLargeFont(), FLinearColor::White);
@@ -1433,7 +1409,30 @@ FScreenPassTexture RenderAmbientLightingVolumeWorldCullingVisualizationPostProce
 			FString Text = FString::Printf(TEXT("= %u"), InstanceCount);
 			Canvas.DrawShadowedString(50.0, 70.0, TEXT("Visible Instance Count"), GEngine->GetLargeFont(), FLinearColor::White);
 			Canvas.DrawShadowedString(220.0, 70.0, *Text, GEngine->GetLargeFont(), FLinearColor::White);
+
+			const FString ModeText = bSingleVolumePerVoxel ? FString(TEXT("Hardcoded single volume per voxel")) : FString::Printf(TEXT("Up to %u volume(s) per voxel"), MaxVoxelInstanceCount);
+			Canvas.DrawShadowedString(50.0, 90.0, *ModeText, GEngine->GetLargeFont(), bSingleVolumePerVoxel ? FLinearColor::Yellow : FLinearColor::White);
+
+			UFont* KeyFont = GEngine->GetSmallFont();
+			float KeyY = 115.0;
+			Canvas.DrawShadowedString(50.0, KeyY, TEXT("Blinking red: a volume dropped from the voxel covers the pixel, so its lighting is missing"), KeyFont, FLinearColor::Red);
+			KeyY += 15.0;
+			if (bSingleVolumePerVoxel || MaxVoxelInstanceCount == 1)
+			{
+				Canvas.DrawShadowedString(50.0, KeyY, TEXT("Orange: the voxel dropped volumes that don't cover the pixel, no visual impact"), KeyFont, FLinearColor(1.0f, 0.5f, 0.0f));	// Orange
+				Canvas.DrawShadowedString(50.0, KeyY + 15.0, TEXT("Cyan: the voxel contains exactly one volume"), KeyFont, FLinearColor(0.0f, 1.0f, 1.0f));	// Cyan
+				KeyY += 30.0;
+			}
+			else
+			{
+				Canvas.DrawShadowedString(50.0, KeyY, TEXT("Other tints: number of volumes kept in the voxel, cyan with one volume and orange when full"), KeyFont, FLinearColor(1.0f, 0.5f, 0.0f));	// Orange
+				KeyY += 15.0;
+			}
+			Canvas.DrawShadowedString(50.0, KeyY, TEXT("Darkened: outside of the world culling grid"), KeyFont, FLinearColor::Gray);
 		});
+
+	// Key for the volume wireframes drawn by DrawAmbientLightingVolumeDebugWireframes.
+	AddAmbientLightingVolumePriorityLegendPass(GraphBuilder, View.Family->Scene->GetRenderScene(), View, FScreenPassRenderTarget(SceneColorTexture, OutputRT.ViewRect, ERenderTargetLoadAction::ELoad));
 
 #endif
 

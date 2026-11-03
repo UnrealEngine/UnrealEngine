@@ -4888,25 +4888,6 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 	}
 #endif //SUPPORTS_VISUALIZE_TEXTURE
 
-#if UE_ENABLE_DEBUG_DRAWING
-	if (ViewFamilyTexture && ShouldRenderAmbientLightingVolumePriorityLegend(Scene, ViewFamily))
-	{
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-		{
-			const FViewInfo& View = Views[ViewIndex];
-
-			if (!View.IsPerspectiveProjection() || View.bIsReflectionCapture || View.bIsSceneCapture)
-			{
-				continue;
-			}
-
-			const FScreenPassRenderTarget Output(ViewFamilyTexture, View.UnconstrainedViewRect, ERenderTargetLoadAction::ELoad);
-
-			AddAmbientLightingVolumePriorityLegendPass(GraphBuilder, Scene, View, Output);
-		}
-	}
-#endif //UE_ENABLE_DEBUG_DRAWING
-
 	{
 		SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_ViewExtensionPostRenderView);
 		for(int32 ViewExt = 0; ViewExt < ViewFamily.ViewExtensions.Num(); ++ViewExt)

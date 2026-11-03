@@ -2,6 +2,7 @@
 #include "../Common.ush"
 #include "../SceneTexturesCommon.ush"
 #include "../ColorMap.ush"
+#include "../ScreenPass.ush"
 
 #include "AmbientLightingVolumeCommon.ush"
 
@@ -12,7 +13,17 @@
 
 #if ALV_VIS_WORLDCULLING_PS
 
+// Cyan and orange are the two ends of the hue ramp showing how full a voxel is, so they are defined by their hue as taken by HUE_2_LinearRGB.
+#define ALV_VIS_SINGLE_VOLUME_HUE			0.5f			// Cyan
+#define ALV_VIS_FULL_VOXEL_HUE				0.083333f		// Orange
+
+// Pixels missing the lighting of a dropped volume blink between these two colors.
+#define ALV_VIS_MISSING_LIGHTING_COLOR_A	float3(1.0, 0.0, 0.0)	// Red
+#define ALV_VIS_MISSING_LIGHTING_COLOR_B	float3(1.0, 0.0, 1.0)	// Magenta
+
 Texture2D<float> SceneDepthTexture;
+Buffer<float4> AmbientLightingVolumeCullingDataBuffer;
+FScreenTransform ScreenToPrimaryScreenPos;
 
 void AmbientLightingVolumeWorldCullingVisualisePS(
 	in float4 SVPos : SV_POSITION,
@@ -23,12 +34,19 @@ void AmbientLightingVolumeWorldCullingVisualisePS(
 	// Darken pixel out of the world culling volume by default
 	float Coverage = 0.6;
 	float3 DebugColor = 0.0;
+	float OutlineOpacity = 0.0;
 
-	const float DeviceZ = SceneDepthTexture.Load(int3(int2(SVPos.xy), 0)).r;
+	const float2 PrimarySVPos = ApplyScreenTransform(SVPos.xy, ScreenToPrimaryScreenPos);
+	const float DeviceZ = SceneDepthTexture.Load(int3(int2(PrimarySVPos), 0)).r;
+	const float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(float4(PrimarySVPos, DeviceZ, 1.0f));
+
+	// Voxel space position, computed like SampleAmbientLightingVolumesFromWorld does. Its derivatives are taken before branching on depth so that they stay defined across the quad.
+	const float3 ALVWorldCullingAABBSize = ALVTranslatedWorldCullingAABBMax - ALVTranslatedWorldCullingAABBMin;
+	const float3 VoxelPos = (TranslatedWorldPosition - ALVTranslatedWorldCullingAABBMin) / ALVWorldCullingAABBSize * float3(ALVWorldCullingDataResolution);
+	const float3 VoxelPosDelta = fwidth(VoxelPos);
+
 	if (DeviceZ > 0)
 	{
-		const float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(float4(SVPos.xy, DeviceZ, 1.0f));
-
 		int DebugALVCount = -1;
 		FALVSample ALVSample = SampleAmbientLightingVolumesFromWorld(TranslatedWorldPosition, DebugALVCount);
 
@@ -36,19 +54,71 @@ void AmbientLightingVolumeWorldCullingVisualisePS(
 		{
 			if (DebugALVCount > 0)
 			{
-				// Display complexity
 				Coverage = 0.5;
-				DebugColor = GetHSVDebugColor(float(DebugALVCount) / 4.0f);
+#if PROJECT_AMBIENTLIGHTINGVOLUME_SINGLE_VOLUME_PER_VOXEL
+				// The voxel holds its only volume, which is shown in cyan.
+				DebugColor = HUE_2_LinearRGB(ALV_VIS_SINGLE_VOLUME_HUE);
+#else
+				// Display complexity with a hue ramp from cyan for a single volume to orange for a full voxel.
+				// A capacity of one volume keeps cyan, like the single volume per voxel mode.
+				const float FillRatio = ALVWorldCullingMaxVoxelInstanceCount > 1 ? saturate(float(DebugALVCount - 1) / float(ALVWorldCullingMaxVoxelInstanceCount - 1)) : 0.0f;
+				DebugColor = HUE_2_LinearRGB(lerp(ALV_VIS_SINGLE_VOLUME_HUE, ALV_VIS_FULL_VOXEL_HUE, FillRatio));
+#endif
 			}
 			else
 			{
 				Coverage = 0.0;
 			}
+
+			const uint3 VoxelCoord = min(uint3(VoxelPos), ALVWorldCullingDataResolution - 1);
+			const float3 VoxelMin = lerp(ALVTranslatedWorldCullingAABBMin, ALVTranslatedWorldCullingAABBMax, float3(VoxelCoord) * ALVWorldCullingDataResolutionInv);
+			const float3 VoxelMax = lerp(ALVTranslatedWorldCullingAABBMin, ALVTranslatedWorldCullingAABBMax, (float3(VoxelCoord) + 1.0f) * ALVWorldCullingDataResolutionInv);
+
+			// AmbientLightingVolumeWorldCullingCS keeps the first volumes in instance order whose culling sphere intersects the voxel,
+			// up to the voxel capacity. Replaying its test over all instances finds the volumes it dropped from this voxel.
+			uint IntersectingCount = 0;
+			bool bDroppedVolumeCoversPixel = false;
+			LOOP
+			for (uint ALVIndex = 0; ALVIndex < ALVInstcount; ++ALVIndex)
+			{
+				// Same result as the voxel plane test in AmbientLightingVolumeWorldCullingCS.
+				const float4 Sphere = AmbientLightingVolumeCullingDataBuffer[ALVIndex];
+				if (all(VoxelMin - Sphere.xyz <= Sphere.w) && all(Sphere.xyz - VoxelMax <= Sphere.w))
+				{
+					if (IntersectingCount >= uint(DebugALVCount))
+					{
+						bDroppedVolumeCoversPixel = bDroppedVolumeCoversPixel || GetAmbientLightingVolumeCoverage(GetAmbientLightingVolumeGPUInstanceData(ALVIndex), TranslatedWorldPosition) > 0.0f;
+					}
+					IntersectingCount++;
+				}
+			}
+
+			if (bDroppedVolumeCoversPixel)
+			{
+				// A dropped volume should be visible on this pixel, so blink between red and magenta to make the missing lighting obvious.
+				Coverage = 0.8;
+				DebugColor = frac(ResolvedView.RealTime) < 0.5 ? ALV_VIS_MISSING_LIGHTING_COLOR_A : ALV_VIS_MISSING_LIGHTING_COLOR_B;
+			}
+			else if (IntersectingCount > uint(DebugALVCount))
+			{
+				// The voxel dropped volumes that don't cover this pixel. Nothing is missing yet, but growing a volume or its falloff could change that.
+				Coverage = 0.5;
+				DebugColor = HUE_2_LinearRGB(ALV_VIS_FULL_VOXEL_HUE);
+			}
+
+			// Draw one pixel wide translucent dark outlines on the pixels closest to where the surface crosses a voxel face.
+			// Axes where one pixel spans more than a voxel are skipped, which hides the outlines of depth discontinuities and of voxels too small on screen to tell apart.
+			const float3 DistanceToVoxelFace = abs(frac(VoxelPos + 0.5) - 0.5);
+			const float3 OnVoxelFace = step(DistanceToVoxelFace, 0.5 * VoxelPosDelta) * step(VoxelPosDelta, 1.0);
+			OutlineOpacity = 0.1 * max3(OnVoxelFace.x, OnVoxelFace.y, OnVoxelFace.z);
 		}
 	}
 
 	DebugColor = DebugColor * Coverage;
 	OutColor = float4(DebugColor, 1.0 - Coverage);
+
+	// Darken both the overlay and the scene behind it, so that the outlines stay visible over every pixel class.
+	OutColor *= 1.0 - OutlineOpacity;
 }
 
 #endif // ALV_VIS_WORLDCULLING_PS

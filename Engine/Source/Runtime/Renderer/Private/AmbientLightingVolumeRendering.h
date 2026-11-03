@@ -91,6 +91,8 @@ public:
 struct FAmbientLightingVolumeViewData
 {
 	uint32 GPUInstanceCount = 0;
+	/** Visible volumes that were dropped by the r.AmbientLightingVolume.MaxInstanceCount budget. */
+	uint32 BudgetCulledInstanceCount = 0;
 	FBox3d TranslatedWorldAABB = FBox3d();
 
 	FRDGBufferRef GPUInstanceCullingDataBuffer = nullptr;
@@ -160,18 +162,6 @@ FMobileAmbientLightingVolumeBakedTintsParameters GetMobileAmbientLightingVolumeB
 
 struct FScreenPassTexture;
 struct FScreenPassRenderTarget;
-
-/**
- * True when the r.AmbientLightingVolume.DebugWireframe view and its legend are both enabled, the OnScreenDebug show flag
- * permits screen-space debug overlays, and the scene has volumes to describe. Always false in Test and Shipping configs.
- */
-bool ShouldRenderAmbientLightingVolumePriorityLegend(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
-
-/**
- * Draws the on-screen key for the wireframe debug view: a gradient strip labelled with the range of VolumeSortPriority
- * values present in the scene, the submitted-vs-total volume count. Does nothing in Test and Shipping configs.
- */
-void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder, const FScene* Scene, const FViewInfo& View, FScreenPassRenderTarget Output);
 
 FScreenPassTexture RenderAmbientLightingVolumeWorldCullingVisualizationPostProcess(
 	FRDGBuilder& GraphBuilder,
