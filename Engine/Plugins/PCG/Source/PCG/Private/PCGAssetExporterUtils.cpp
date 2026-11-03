@@ -22,6 +22,45 @@ namespace PCGAssetExporterUtils
 	static const FText NonEditorError = LOCTEXT("CannotExportInNonEditor", "PCG Asset Exporter Utils cannot be used in non-editor builds.");
 }
 
+bool FPCGAssetExportContext::ExecuteExport(bool (*ExportFunction)(FPCGContext*))
+{
+	check(IsInGameThread());
+	check(ExportFunction);
+
+	if (!bExportQueued && !bExportComplete)
+	{
+		bExportQueued = true;
+		bIsPaused = true;
+
+		auto Export = [ContextHandle = GetOrCreateHandle(), ExportFunction]()
+		{
+			FPCGContext::FSharedContext<FPCGAssetExportContext> SharedContext(ContextHandle);
+			if (FPCGAssetExportContext* Context = SharedContext.Get())
+			{
+				FPCGContextScope ContextScope(Context);
+				Context->bIsPaused = false;
+				Context->bExportComplete = ExportFunction(Context);
+				Context->bExportQueued = false;
+			}
+		};
+
+#if WITH_EDITOR
+		if (!IsRunningCommandlet())
+		{
+			// Modal callbacks can tick another world. The core ticker runs after the outer world's tick has finished.
+			FPCGModule::GetPCGModuleChecked().ExecuteNextTick(MoveTemp(Export));
+		}
+		else
+#endif
+		{
+			// Commandlets can drive graph execution without pumping the core ticker.
+			Export();
+		}
+	}
+
+	return bExportComplete;
+}
+
 UPackage* UPCGAssetExporterUtils::CreateAsset(UPCGAssetExporter* Exporter, FPCGAssetExporterParameters Parameters)
 {
 	return CreateAsset(Exporter, Parameters, nullptr);
