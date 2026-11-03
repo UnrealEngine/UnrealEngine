@@ -307,7 +307,6 @@ namespace UE::UnrealConsole
 	void InstallMockDefaultMaterial()
 	{
 		using namespace Private;
-#if UE59_COMPAT_HAS_FOREACHVALUEINSECTION
 		GConfig->ForEachValueInSection(TEXT("/Script/Engine.Engine"), GEngineIni,
 			[](FName KeyName, const FString& Value)
 			{
@@ -318,20 +317,6 @@ namespace UE::UnrealConsole
 				}
 			},
 			/*bUseExpandedValues=*/false);
-#else
-		// UE59_COMPAT: walk the section (no ForEachValueInSection in 5.8); unexpanded values, as FN asks for
-		if (const FConfigSection* EngineSection = GConfig->GetSection(TEXT("/Script/Engine.Engine"), false, GEngineIni))
-		{
-			for (const TPair<FName, FConfigValue>& Pair : *EngineSection)
-			{
-				FString Key = Pair.Key.ToString();
-				if (Key.Contains(TEXT("Default")) && Key.Contains(TEXT("Material")) && !Key.Contains(TEXT("Color")))
-				{
-					ReplacedDefaultMaterialConfig.Emplace(MoveTemp(Key), Pair.Value.GetSavedValue());
-				}
-			}
-		}
-#endif
 		SetDefaultMaterialConfig(/*bMock*/ true);
 		NewObject<UMaterial>(GetTransientPackage(), UMaterial::StaticClass(),
 			FName(TEXT("MockDefaultMaterial")), RF_Transient | RF_MarkAsRootSet);

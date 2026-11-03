@@ -1145,9 +1145,7 @@ void FSlateApplication::UsePlatformCursorForCursorUser(bool bUsePlatformCursor)
 {
 	if (TSharedPtr<FSlateUser> SlateUser = GetUser(CursorUserIndex))
 	{
-		const bool bIsUsingPlatformCursor = SlateUser->GetCursor() == PlatformApplication->Cursor;
-
-		if (bIsUsingPlatformCursor != bUsePlatformCursor)
+		if (IsUsingPlatformCursorForCursorUser() != bUsePlatformCursor)
 		{
 			if (PlatformApplication && PlatformApplication->Cursor)
 			{
@@ -1157,6 +1155,13 @@ void FSlateApplication::UsePlatformCursorForCursorUser(bool bUsePlatformCursor)
 			}
 		}
 	}
+}
+
+bool FSlateApplication::IsUsingPlatformCursorForCursorUser() const
+{
+	const TSharedPtr<const FSlateUser> SlateUser = GetUser(CursorUserIndex);
+	return SlateUser.IsValid() && PlatformApplication.IsValid() && PlatformApplication->Cursor.IsValid()
+		&& SlateUser->GetCursor() == PlatformApplication->Cursor;
 }
 
 void FSlateApplication::SetPlatformCursorVisibility(bool bNewVisibility)

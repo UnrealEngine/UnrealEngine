@@ -4465,13 +4465,7 @@ FString GetFieldTooltipImpl(const FieldType* InField)
 {
 	// We use the source string here as the culture may change while the editor is running, and also because some versions 
 	// of Python (<3.4) can't override the default encoding to UTF-8 so produce errors when trying to print the help docs
-#if UE59_COMPAT // FTextInspector::GetSourceStringRef is UE6-only; 5.8's GetSourceString returns a pointer
-	const FText ToolTip = InField->GetToolTipText();
-	const FString* SourceString = FTextInspector::GetSourceString(ToolTip);
-	return SourceString ? *SourceString : ToolTip.ToString();
-#else
 	return FTextInspector::GetSourceStringRef(InField->GetToolTipText());
-#endif
 }
 
 FString GetFieldTooltip(const UField* InField)
@@ -4488,13 +4482,7 @@ FString GetEnumEntryTooltip(const UEnum* InEnum, const int64 InEntryIndex)
 {
 	// We use the source string here as the culture may change while the editor is running, and also because some versions 
 	// of Python (<3.4) can't override the default encoding to UTF-8 so produce errors when trying to print the help docs
-#if UE59_COMPAT // FTextInspector::GetSourceStringRef is UE6-only; 5.8's GetSourceString returns a pointer
-	const FText ToolTip = InEnum->GetToolTipTextByIndex(InEntryIndex);
-	const FString* SourceString = FTextInspector::GetSourceString(ToolTip);
-	return SourceString ? *SourceString : ToolTip.ToString();
-#else
 	return FTextInspector::GetSourceStringRef(InEnum->GetToolTipTextByIndex(InEntryIndex));
-#endif
 }
 
 FString BuildSourceInformationDocString(const UField* InOwnerType)

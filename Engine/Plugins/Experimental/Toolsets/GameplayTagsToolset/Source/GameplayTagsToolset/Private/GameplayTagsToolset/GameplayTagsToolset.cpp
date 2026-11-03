@@ -173,21 +173,7 @@ void UGameplayTagsToolset::AddTag(
 	}
 
 	TArray<FText> Errors;
-#if UE59_COMPAT // 5.8's IGameplayTagsEditorModule has no OutErrors parameter (the message stays generic)
-	// UE6's AddNewGameplayTagToINI refuses non-ini sources; 5.8 writes them into the class default config file
-	if (const FGameplayTagSource* TargetSource = UGameplayTagsManager::Get().FindTagSource(SourceName);
-		TargetSource && TargetSource->SourceType != EGameplayTagSourceType::DefaultTagList
-		&& TargetSource->SourceType != EGameplayTagSourceType::TagList
-		&& TargetSource->SourceType != EGameplayTagSourceType::RestrictedTagList)
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Failed to add gameplay tag %s, %s is not a writable tag source! "
-			"Tags can only be added to DefaultTagList, TagList and RestrictedTagList sources."), *TagName, *SourceName.ToString()));
-		return;
-	}
-	if (!GetModule().AddNewGameplayTagToINI(TagName, DevComment, SourceName, false, true))
-#else
 	if (!GetModule().AddNewGameplayTagToINI(TagName, DevComment, SourceName, false, true, &Errors))
-#endif
 	{
 		RaiseScriptErrorFromModule(Errors,
 			FString::Printf(TEXT("Failed to add gameplay tag '%s'."), *TagName));
@@ -291,11 +277,7 @@ void UGameplayTagsToolset::RemoveTag(const FString& TagName)
 		return;
 	}
 	TArray<FText> Errors;
-#if UE59_COMPAT
-	if (!GetModule().DeleteTagFromINI(TagNode))
-#else
 	if (!GetModule().DeleteTagFromINI(TagNode, &Errors))
-#endif
 	{
 		RaiseScriptErrorFromModule(Errors,
 			FString::Printf(TEXT("Failed to remove gameplay tag '%s'."), *TagName));
@@ -318,11 +300,7 @@ void UGameplayTagsToolset::RenameTag(const FString& OldTagName, const FString& N
 	}
 
 	TArray<FText> Errors;
-#if UE59_COMPAT
-	if (!GetModule().RenameTagInINI(OldTagName, NewTagName, true))
-#else
 	if (!GetModule().RenameTagInINI(OldTagName, NewTagName, true, &Errors))
-#endif
 	{
 		RaiseScriptErrorFromModule(Errors, FString::Printf(
 			TEXT("Failed to rename gameplay tag '%s' to '%s'."), *OldTagName, *NewTagName));
@@ -347,43 +325,8 @@ FGameplayTagsMoveResult UGameplayTagsToolset::MoveTags(
 	}
 
 	TArray<FText> Errors;
-#if UE59_COMPAT // 5.8's MoveTagsBetweenINI has no OutErrors: turn its false result and failed tags into errors
-	// 5.8 logs an unknown target or a missing tag as LogGameplayTags errors; UE6 reports them through OutErrors.
-	// Check both first and report them as UE6 does, and hand 5.8 only the tags that exist.
-	if (!UGameplayTagsManager::Get().FindTagSource(FName(*TargetTagSource)))
-	{
-		RaiseScriptErrorFromModule({ FText::FromString(FString::Printf(TEXT("Target tag source '%s' could not be found."), *TargetTagSource)) },
-			FString::Printf(TEXT("Failed to move one or more gameplay tags to '%s'."), *TargetTagSource));
-		return Result;
-	}
-	TArray<FString> ExistingTags;
-	for (const FString& Tag : TagsToMove)
-	{
-		if (UGameplayTagsManager::Get().FindTagNode(FName(*Tag)).IsValid())
-		{
-			ExistingTags.Add(Tag);
-		}
-		else
-		{
-			Result.FailedToMoveTags.Add(Tag);
-		}
-	}
-	TArray<FString> Moved, Failed;
-	if (ExistingTags.Num() > 0 && !GetModule().MoveTagsBetweenINI(
-		ExistingTags, FName(*TargetTagSource), Moved, Failed))
-	{
-		Errors.Add(FText::FromString(FString::Printf(TEXT("Could not move tags to '%s' (unknown or unsupported tag source)."), *TargetTagSource)));
-	}
-	Result.TagsMoved.Append(Moved);
-	Result.FailedToMoveTags.Append(Failed);
-	for (const FString& FailedTag : Result.FailedToMoveTags)
-	{
-		Errors.Add(FText::FromString(FString::Printf(TEXT("Could not move tag '%s'."), *FailedTag)));
-	}
-#else
 	GetModule().MoveTagsBetweenINI(
 		TagsToMove, FName(*TargetTagSource), Result.TagsMoved, Result.FailedToMoveTags, &Errors);
-#endif
 
 	if (Errors.Num() > 0)
 	{
