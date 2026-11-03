@@ -37,6 +37,15 @@
 #include <atomic>
 #include <cstdlib>
 #include <stdio.h>
+#if !PLATFORM_DESKTOP && (PLATFORM_APPLE || PLATFORM_ANDROID)
+#include <unistd.h>
+#endif
+#if !PLATFORM_DESKTOP && !PLATFORM_APPLE && !PLATFORM_ANDROID && __has_include(<csignal>) // not every console C library has it
+#include <csignal>
+#define UE_RUNRESULT_DEFAULT_SIGABRT 1
+#else
+#define UE_RUNRESULT_DEFAULT_SIGABRT 0
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogRun, Log, All);
 
@@ -171,13 +180,13 @@ namespace UE::RunResult
 			FMemory::SystemFree(Stack);
 		}
 
-#if PLATFORM_DESKTOP
 		/**
 		 * R4 A4: the watchdog's forced exit runs ApplicationWillTerminate and flushes GLog on its thread; with a hung game thread
 		 * holding a lock that can block for good, so this second thread ends the process hard once it has logged nothing for
 		 * 10 s (a shutdown that still makes progress, such as a DDC flush or the result write, is not cut off half way), and at
-		 * the latest 120 s after the watchdog fired. Desktop only: _Exit is not declared by every platform's C library, and
-		 * elsewhere the forced exit is all there is (the watchdog only runs when a timeout switch or agent mode asks for it).
+		 * the latest 120 s after the watchdog fired. Desktop C libraries end the process with the exit code (_Exit); _Exit is
+		 * not declared by every platform's C library, so Apple and Android use POSIX _exit and the rest abort with the default
+		 * SIGABRT action (the result file already holds the code).
 		 */
 		class FHardExitThread final : public FRunnable
 		{
@@ -199,13 +208,23 @@ namespace UE::RunResult
 				}
 				fprintf(stderr, "UE_RUN ERROR {\"kind\": \"hard_exit\", \"exit_code\": %d}\n", ExitCode);
 				fflush(stderr);
+#if PLATFORM_DESKTOP
 				_Exit(ExitCode);
+#elif PLATFORM_APPLE || PLATFORM_ANDROID
+				_exit(ExitCode); // POSIX: no handlers, no atexit, keeps the exit code
+#else
+				// where the C library has signals, the engine's SIGABRT crash handler would call GLog->Panic, which can block on
+				// the log this thread is escaping
+#if UE_RUNRESULT_DEFAULT_SIGABRT
+				std::signal(SIGABRT, SIG_DFL);
+#endif
+				std::abort();
+#endif
 			}
 
 		private:
 			int32 ExitCode = 0;
 		};
-#endif
 
 		/**
 		 * AIX-4: -ExitTimeout=<s> (hard limit), -NoProgressTimeout=<s> (no log line for that long) and -HangTimeout=<s> (the
@@ -283,10 +302,8 @@ namespace UE::RunResult
 						}
 						WriteFile(Code, Why, true);
 						GFinalWrittenByWatchdog.store(true);
-#if PLATFORM_DESKTOP
 						// leaked: the process ends (see FHardExitThread)
 						FRunnableThread::Create(new FHardExitThread(Code), TEXT("UE59RunHardExit"), 16 * 1024, TPri_Highest);
-#endif
 						FPlatformMisc::RequestExitWithStatus(true, uint8(Code), TEXT("AIX-4 watchdog"));
 						return 0;
 					}
