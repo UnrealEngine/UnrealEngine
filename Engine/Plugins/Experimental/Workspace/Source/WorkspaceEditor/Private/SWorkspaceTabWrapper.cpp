@@ -245,11 +245,8 @@ void SWorkspaceTabWrapper::RebuildBreadcrumbTrail() const
 
 		for (const FWorkspaceOutlinerItemExport& DocumentExport : Exports)
 		{
-			UObject* DocumentID = DocumentExport.GetFirstObjectOfType<UObject>();
-			check(DocumentID);
-
-			// [TODO] DocumentID can fail to resolve for previously moved assets (need to resolve redirector?)
-			if (DocumentID)
+			// A stale export, left by a moved or deleted asset, contributes no crumb
+			if (UObject* DocumentID = DocumentExport.GetFirstObjectOfType<UObject>())
 			{
 				if (const TSharedPtr<UE::Workspace::FWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
 				{
