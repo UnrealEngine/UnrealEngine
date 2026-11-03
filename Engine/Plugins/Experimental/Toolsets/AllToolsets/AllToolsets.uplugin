@@ -140,6 +140,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "SlateDebugger",
+			"Enabled": true
+		},
+		{
 			"Name": "SlateInspectorToolset",
 			"Enabled": true
 		},
