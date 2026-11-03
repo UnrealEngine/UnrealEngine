@@ -23,7 +23,6 @@
 #include "Components/SceneComponent.h"
 #include "Engine/Blueprint.h"
 #include "Engine/DataAsset.h"
-#include "Engine/EngineTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -83,22 +82,6 @@ namespace
 			}
 		}
 		return FString::Join(Found, TEXT(", "));
-	}
-
-	// Imports the JSON object Json into Out as a tool parameter of type T is imported.
-	template <typename T>
-	bool ImportAsParameter(const FString& Json, T& Out)
-	{
-		const TSharedPtr<FJsonObject> JsonObject = UE::ToolsetRegistry::Internal::JsonStringToJsonObject(Json);
-		if (!JsonObject.IsValid())
-		{
-			return false;
-		}
-		const TUniquePtr<FStructProperty> Property = MakeUnique<FStructProperty>(FFieldVariant(), NAME_None);
-		Property->Struct = TBaseStructure<T>::Get();
-		Property->SetElementSize(sizeof(T));
-		return UE::ToolsetRegistry::Internal::ToolsetJson::JsonDataToProperty(
-			MakeShared<FJsonValueObject>(JsonObject), Property.Get(), &Out);
 	}
 }
 
@@ -1134,97 +1117,6 @@ void FToolsetLibrarySpec::Define()
 				FToolsetBScalarStruct::StaticStruct(), &Dest, 0, 0, false, nullptr, nullptr, &Diags);
 			TestEqual(TEXT("no false positives"), CountTypeMismatch(Diags), 0);
 			TestEqual(TEXT("string parsed to int"), Dest.IntProp, 42);
-		});
-	});
-
-	Describe(TEXT("StructToJson"), [this]()
-	{
-		It(TEXT("names fields as a tool's schema does, at any depth."), [this]()
-		{
-			FToolsetLibraryNestedStruct Value;
-			Value.Name = TEXT("Outer");
-			Value.Inner.Name = TEXT("Inner");
-			Value.Inner.Items = { 1, 2 };
-			const TSharedPtr<FJsonObject> Json =
-				JsonStringToJsonObject(UToolsetLibrary::StructToJson(FInstancedStruct::Make(Value)));
-			if (!TestTrue(TEXT("Is an object"), Json.IsValid()))
-			{
-				return;
-			}
-			TestEqual(TEXT("name"), Json->GetStringField(TEXT("name")), TEXT("Outer"));
-			const TSharedPtr<FJsonObject>* Inner = nullptr;
-			if (TestTrue(TEXT("inner"), Json->TryGetObjectField(TEXT("inner"), Inner)) && Inner)
-			{
-				TestEqual(TEXT("inner.name"), (*Inner)->GetStringField(TEXT("name")), TEXT("Inner"));
-				TestEqual(TEXT("inner.items"), (*Inner)->GetArrayField(TEXT("items")).Num(), 2);
-			}
-		});
-
-		It(TEXT("keeps a bool's b prefix."), [this]()
-		{
-			FMeshBuildSettings Value;
-			Value.bUseMikkTSpace = false;
-			const TSharedPtr<FJsonObject> Json =
-				JsonStringToJsonObject(UToolsetLibrary::StructToJson(FInstancedStruct::Make(Value)));
-			bool bUseMikkTSpace = true;
-			TestTrue(TEXT("Has bUseMikkTSpace"),
-				Json.IsValid() && Json->TryGetBoolField(TEXT("bUseMikkTSpace"), bUseMikkTSpace));
-			TestFalse(TEXT("bUseMikkTSpace"), bUseMikkTSpace);
-		});
-
-		It(TEXT("converts a type with a registered converter whole."), [this]()
-		{
-			const FTransform Value(FRotator(10.0, 20.0, 30.0), FVector(1.0, 2.0, 3.0));
-			const TSharedPtr<FJsonObject> Json =
-				JsonStringToJsonObject(UToolsetLibrary::StructToJson(FInstancedStruct::Make(Value)));
-			const TSharedPtr<FJsonObject>* Rotation = nullptr;
-			if (TestTrue(TEXT("rotation"), Json.IsValid() && Json->TryGetObjectField(TEXT("rotation"), Rotation)) && Rotation)
-			{
-				TestTrue(TEXT("rotation is a rotator"), (*Rotation)->HasField(TEXT("pitch")));
-			}
-		});
-
-		It(TEXT("returns what imports back to the same value."), [this]()
-		{
-			const FTransform Transform(FRotator(10.0, 20.0, 30.0), FVector(1.0, 2.0, 3.0), FVector(2.0));
-			FTransform ImportedTransform;
-			TestTrue(TEXT("Imports the transform"), ImportAsParameter(
-				UToolsetLibrary::StructToJson(FInstancedStruct::Make(Transform)), ImportedTransform));
-			TestTrue(TEXT("Same transform"), ImportedTransform.Equals(Transform, UE_KINDA_SMALL_NUMBER));
-
-			FToolsetLibraryNestedStruct Nested;
-			Nested.Name = TEXT("Outer");
-			Nested.Inner.Items = { 3 };
-			FToolsetLibraryNestedStruct ImportedNested;
-			TestTrue(TEXT("Imports the nested struct"), ImportAsParameter(
-				UToolsetLibrary::StructToJson(FInstancedStruct::Make(Nested)), ImportedNested));
-			TestEqual(TEXT("Same name"), ImportedNested.Name, Nested.Name);
-			TestTrue(TEXT("Same items"), ImportedNested.Inner.Items == Nested.Inner.Items);
-		});
-
-		It(TEXT("keeps transient members, at any depth, through a round trip."), [this]()
-		{
-			FToolsetTransientStruct Value;
-			Value.Value = 1;
-			Value.TransientValue = 2;
-			Value.Inner.TransientValue = 3;
-			FToolsetTransientStruct Imported;
-			TestTrue(TEXT("Imports the struct"), ImportAsParameter(
-				UToolsetLibrary::StructToJson(FInstancedStruct::Make(Value)), Imported));
-			TestEqual(TEXT("Same value"), Imported.Value, Value.Value);
-			TestEqual(TEXT("Same transientValue"), Imported.TransientValue, Value.TransientValue);
-			TestEqual(TEXT("Same inner.transientValue"), Imported.Inner.TransientValue, Value.Inner.TransientValue);
-		});
-
-		It(TEXT("raises an error for an empty value."), [this]()
-		{
-			FToolCallExceptionHandler ExceptionHandler;
-			ExceptionHandler.CaptureErrorsIn(
-				[this]()
-				{
-					TestTrue(TEXT("Returns nothing"), UToolsetLibrary::StructToJson(FInstancedStruct()).IsEmpty());
-				});
-			TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
 		});
 	});
 

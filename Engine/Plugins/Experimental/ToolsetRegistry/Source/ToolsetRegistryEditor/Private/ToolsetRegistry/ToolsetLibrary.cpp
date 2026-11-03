@@ -363,32 +363,6 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 	return JsonToString(PropertyData.ToSharedRef());
 }
 
-FString UToolsetLibrary::StructToJson(const FInstancedStruct& Value)
-{
-	using namespace UE::ToolsetRegistry::Internal;
-
-	const UScriptStruct* Struct = Value.GetScriptStruct();
-	if (!Struct)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("StructToJson: the value holds no struct"));
-		return FString();
-	}
-	// Converted as a property of the struct's type, so a converter registered for the type, such as
-	// FTransform's, converts it whole, as it would a tool parameter. Heap-allocated because an FField
-	// gets its class from its operator new.
-	const TUniquePtr<FStructProperty> Property = MakeUnique<FStructProperty>(FFieldVariant(), NAME_None);
-	Property->Struct = const_cast<UScriptStruct*>(Struct);
-	Property->SetElementSize(Struct->GetStructureSize());
-	const TSharedPtr<FJsonValue> Json = ToolsetJson::PropertyToJsonData(Property.Get(), Value.GetMemory());
-	if (!Json.IsValid())
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("StructToJson: could not convert a %s"), *Struct->GetName()));
-		return FString();
-	}
-	return JsonToString(Json.ToSharedRef());
-}
-
 bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson,
 	EBypassContainerCheck BypassContainerCheck, const FString& PropertyListHint)
 {

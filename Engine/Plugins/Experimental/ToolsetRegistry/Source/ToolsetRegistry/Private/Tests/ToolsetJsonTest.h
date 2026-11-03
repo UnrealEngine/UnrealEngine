@@ -94,32 +94,6 @@ public:
 	FToolsetLibraryTestStruct Inner;
 };
 
-/** Inner struct with a transient member, for verifying that conversion to JSON keeps transient members. */
-USTRUCT(BlueprintType)
-struct FToolsetTransientInnerStruct
-{
-	GENERATED_BODY()
-public:
-	UPROPERTY(Transient, BlueprintReadWrite, Category="ToolsetTest")
-	int32 TransientValue = 0;
-};
-
-/** Struct with a transient member and a nested struct with one, for verifying that conversion to JSON keeps transient members at any depth. */
-USTRUCT(BlueprintType)
-struct FToolsetTransientStruct
-{
-	GENERATED_BODY()
-public:
-	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
-	int32 Value = 0;
-
-	UPROPERTY(Transient, BlueprintReadWrite, Category="ToolsetTest")
-	int32 TransientValue = 0;
-
-	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
-	FToolsetTransientInnerStruct Inner;
-};
-
 /**
  * Element type of UToolsetContainerTestObject::Codes, whose own static array shares that name. Lets
  * "Codes[1].Codes" test that a leaf's static-array-ness comes from its own segment rather than from

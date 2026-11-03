@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "StructUtils/InstancedStruct.h"
 
 #include "ToolsetRegistry/ToolsetImage.h"
 
@@ -95,14 +94,6 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API FString GetObjectProperties(const UObject* Object, const TArray<FName>& PropertyNames);
-
-	/*
-	 * Returns a struct as JSON, in the form a tool takes for a parameter of its type.
-	 * @param Value The struct to convert.
-	 * @return A JSON formatted string of the struct's value.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static UE_API FString StructToJson(const FInstancedStruct& Value);
 
 	/*
 	 * Sets the values of specific properties in an Object. The whole call is one undo transaction.

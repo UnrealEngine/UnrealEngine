@@ -267,11 +267,7 @@ TSharedPtr<FJsonValue> PropertyToJsonData(
 	RequiredModules::EnsureLoaded();
 	FJsonObjectConverter::CustomExportCallback CustomExportCallback;
 	CustomExportCallback.BindStatic(CustomExport);
-	// Skip only deprecated properties, as the schema does. With no skip flags, FJsonObjectConverter
-	// also skips transient ones, which the schema declares and import accepts.
-	const EPropertyFlags SkipFlags = CPF_Deprecated;
-	return RestoreSchemaKeyCase(
-		FJsonObjectConverter::UPropertyToJsonValue(Property, Value, CPF_None, SkipFlags, &CustomExportCallback), Schema);
+	return RestoreSchemaKeyCase(FJsonObjectConverter::UPropertyToJsonValue(Property, Value, 0, 0, &CustomExportCallback), Schema);
 }
 
 bool JsonDataToProperty(

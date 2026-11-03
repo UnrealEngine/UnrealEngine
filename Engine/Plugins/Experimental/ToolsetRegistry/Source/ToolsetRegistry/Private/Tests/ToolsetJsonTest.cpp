@@ -162,47 +162,6 @@ void FToolsetJsonSpec::Define()
 			JsonToString(JsonValue.ToSharedRef()),
 			ToolCallAsyncResult->GetValueAsJsonString());
 	});
-
-	It(TEXT("Converts transient struct members to JSON at any depth, as the schema declares them"), [this]()
-	{
-		const TSharedPtr<FJsonObject> Schema = StructToJsonSchema(FToolsetTransientStruct::StaticStruct());
-		const TSharedPtr<FJsonObject>* SchemaProperties = nullptr;
-		if (!(TestTrue(TEXT("Schema has properties"),
-			Schema.IsValid() && Schema->TryGetObjectField(TEXT("properties"), SchemaProperties)) && SchemaProperties))
-		{
-			return;
-		}
-		TestTrue(TEXT("Schema declares transientValue"), (*SchemaProperties)->HasField(TEXT("transientValue")));
-
-		FToolsetTransientStruct TestIn;
-		TestIn.Value = 1;
-		TestIn.TransientValue = 2;
-		TestIn.Inner.TransientValue = 3;
-		// Heap-allocated because an FField gets its class from its operator new.
-		const TUniquePtr<FStructProperty> Property = MakeUnique<FStructProperty>(FFieldVariant(), NAME_None);
-		Property->Struct = FToolsetTransientStruct::StaticStruct();
-		Property->SetElementSize(FToolsetTransientStruct::StaticStruct()->GetStructureSize());
-
-		const TSharedPtr<FJsonValue> JsonValue = PropertyToJsonData(Property.Get(), &TestIn);
-		const TSharedPtr<FJsonObject>* Json = nullptr;
-		if (!(TestTrue(TEXT("Converted to a JSON object"), JsonValue.IsValid() && JsonValue->TryGetObject(Json)) && Json))
-		{
-			return;
-		}
-		int32 Number = 0;
-		TestTrue(TEXT("Has value"), (*Json)->TryGetNumberField(TEXT("value"), Number));
-		TestEqual(TEXT("value"), Number, 1);
-		Number = 0;
-		TestTrue(TEXT("Has transientValue"), (*Json)->TryGetNumberField(TEXT("transientValue"), Number));
-		TestEqual(TEXT("transientValue"), Number, 2);
-		const TSharedPtr<FJsonObject>* Inner = nullptr;
-		if (TestTrue(TEXT("Has inner"), (*Json)->TryGetObjectField(TEXT("inner"), Inner)) && Inner)
-		{
-			Number = 0;
-			TestTrue(TEXT("Has inner.transientValue"), (*Inner)->TryGetNumberField(TEXT("transientValue"), Number));
-			TestEqual(TEXT("inner.transientValue"), Number, 3);
-		}
-	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
