@@ -28,6 +28,10 @@ public:
 
 	UE_API const FTextureResource* GetResource() const;
 
+	DECLARE_TS_MULTICAST_DELEGATE(FOnFrameReceived);
+	/** Broadcast from whichever thread delivered the frame, so handlers need to be thread-safe. */
+	FOnFrameReceived OnFrameReceived;
+
 protected:
 	// UObject overrides.
 	UE_API virtual void BeginDestroy() override;
