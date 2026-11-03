@@ -28,7 +28,7 @@ public:
 	FString PipelineDisplayName;
 
 	/** If enabled, imports all texture assets found in the source. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Textures")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Textures", meta = (ImportDialogAssetTypeEnable))
 	bool bImportTextures = true;
 
 	/** If set, and there is only one asset and one source, the imported asset will be given this name. */

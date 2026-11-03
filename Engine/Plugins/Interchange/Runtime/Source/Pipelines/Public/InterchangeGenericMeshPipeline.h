@@ -69,7 +69,7 @@ public:
 	//////	STATIC_MESHES_CATEGORY Properties //////
 
 	/** If enabled, imports all static mesh assets found in the sources. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta = (ImportDialogAssetTypeEnable))
 	bool bImportStaticMeshes = true;
 
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage = "bCombineStaticMeshes is no longer used. Use CombineStaticMeshesBehavior"))
@@ -200,7 +200,7 @@ public:
 	//////	SKELETAL_MESHES_CATEGORY Properties //////
 
 	/** If enabled, imports all skeletal mesh assets found in the sources. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skeletal Meshes", meta = (ImportDialogAssetTypeEnable))
 	bool bImportSkeletalMeshes = true;
 
 	/** Determines what types of information are imported for skeletal meshes. */
@@ -270,7 +270,7 @@ public:
 	//////	GEOMETRY_CACHES_CATEGORY Properties //////
 
 	/** If enabled, imports all geometry cache assets found in the sources. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry Caches")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Geometry Caches", meta = (ImportDialogAssetTypeEnable = "/Script/GeometryCache.GeometryCache"))
 	bool bImportGeometryCaches = true;
 
 	/** Whether or not to merge all vertex animation into one track */

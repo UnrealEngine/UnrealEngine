@@ -23,7 +23,7 @@ public:
 	FString PipelineDisplayName;
 
 	/** If enabled, imports all sounds found in the source. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Audio")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Audio", meta = (ImportDialogAssetTypeEnable = "/Script/Engine.SoundWave"))
 	bool bImportSounds = true;
 
 	virtual bool IsScripted() override

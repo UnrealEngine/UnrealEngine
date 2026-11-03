@@ -81,7 +81,7 @@ public:
 	FString AssetName;
 
 	/** If enabled, imports the material assets found in the sources. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials", meta = (ImportDialogAssetTypeEnable))
 	bool bImportMaterials = true;
 
 	/**

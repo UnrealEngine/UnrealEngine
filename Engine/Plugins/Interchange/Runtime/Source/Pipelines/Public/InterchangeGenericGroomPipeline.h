@@ -30,11 +30,11 @@ public:
 	bool bEnableGroomTypesImport = false;
 
 	/** If enabled, import all groom assets found in the source. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grooms", meta = (EditCondition = bEnableGroomTypesImport))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grooms", meta = (EditCondition = bEnableGroomTypesImport, ImportDialogAssetTypeEnable = "/Script/HairStrandsCore.GroomAsset"))
 	bool bImportGrooms = true;
 
 	/** If enabled, import all groom bindings found in the source. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grooms", meta = (EditCondition = bEnableGroomTypesImport))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grooms", meta = (EditCondition = bEnableGroomTypesImport, ImportDialogAssetTypeEnable = "/Script/HairStrandsCore.GroomBindingAsset"))
 	bool bImportGroomBindings = true;
 
 	/** Settings that will be applied to all hair groups in the groom asset */
@@ -42,7 +42,7 @@ public:
 	FHairGroupsInterpolation GroupInterpolationSettings;
 
 	/** If enabled, import all groom caches found in the source. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grooms", meta = (SubCategory = "Caches", EditCondition = bEnableGroomTypesImport))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Grooms", meta = (SubCategory = "Caches", EditCondition = bEnableGroomTypesImport, ImportDialogAssetTypeEnable = "/Script/HairStrandsCore.GroomCache"))
 	bool bImportGroomCaches = true;
 
 	/** If the groom asset is not imported, provide an existing one against which the groom cache will be validated */

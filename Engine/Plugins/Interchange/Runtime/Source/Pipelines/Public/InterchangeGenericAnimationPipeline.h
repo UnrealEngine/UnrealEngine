@@ -68,7 +68,7 @@ public:
 
 	//////	ANIMATION_CATEGORY Properties //////
 	/** If enabled, import all animation assets found in the source. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (ImportDialogAssetTypeEnable))
 	bool bImportAnimations = true;
 
 	/** Import bone transform tracks. If false, this will discard any bone transform tracks.*/
