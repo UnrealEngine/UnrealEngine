@@ -44,8 +44,6 @@ public:
 	// IGeometrySelectionVisualizer API implementation
 	//
 
-	virtual void Initialize(UWorld* World) override;
-	virtual void Shutdown() override;
 	virtual void SetEnabled(bool bEnabled) override;
 	virtual void SetInActiveTransformation(bool bInActiveTransformation) override;
 	virtual void MarkDirty(UE::Geometry::EGeometrySelectionVisualizerDirtyFlags Flags) override;
@@ -62,6 +60,8 @@ public:
 	UE::Geometry::EGeometrySelectionVisualizerDirtyFlags GetDirtyFlags() const;
 
 	void SetTargetMesh(UDynamicMesh* TargetMesh);
+	void Initialize(UWorld* World);
+	void Shutdown();
 
 	/** All elements the user could select. */
 	void SetSelectable(const UE::Geometry::FGeometrySelectionElements& Elements);

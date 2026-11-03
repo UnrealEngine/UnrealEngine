@@ -1,0 +1,90 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+
+float4x4 LocalToClip;
+float2 UnscaledPixelSpaceSize;
+float MaxPointSizePixels;
+float UnselectedPointSizePixels;
+float SelectedPointSizePixels;
+float FeatherPixels;
+
+float4 UnselectedColor;
+float4 SelectedColor;
+float4 HoverOverSelectedColor;
+float4 HoverOverUnselectedColor;
+uint NumSelectableWords;
+
+Buffer<uint> SelectablePerRenderable;
+StructuredBuffer<uint> SelectionMask;
+StructuredBuffer<uint> HoverMask;
+
+struct FSelectableOverlayInterpolants
+{
+	nointerpolation uint RenderableIndex : TEXCOORD0;
+	float2 ShapeCoord : TEXCOORD1;
+	float4 Position : SV_POSITION;
+};
+
+bool IsBitSet(StructuredBuffer<uint> Mask, uint Index)
+{
+	const uint WordIndex = Index >> 5u;
+	if (WordIndex >= NumSelectableWords)
+	{
+		return false;
+	}
+	return (Mask[WordIndex] & (1u << (Index & 31u))) != 0u;
+}
+
+void SelectableOverlayVS(
+	in float3 InRenderablePosition : ATTRIBUTE0,
+	in uint InVertexID : SV_VertexID,
+	in uint InInstanceID : SV_InstanceID,
+	out FSelectableOverlayInterpolants Out)
+{
+	const bool bMinusX = (InVertexID & 2u) != 0u;
+	const bool bPlusY = (InVertexID & 1u) != 0u;
+
+	const float4 AnchorClip = mul(float4(InRenderablePosition, 1.0f), LocalToClip);
+
+	const float2 HalfSizeNDC = (MaxPointSizePixels * 0.5f + FeatherPixels)
+		/ max(UnscaledPixelSpaceSize, float2(1.0f, 1.0f)) * 2.0f;
+
+	const float2 CornerSign = float2(bMinusX ? -1.0f : 1.0f, bPlusY ? -1.0f : 1.0f);
+
+	Out.RenderableIndex = InInstanceID;
+	Out.ShapeCoord = CornerSign;
+	Out.Position = float4(
+		AnchorClip.xy + CornerSign * HalfSizeNDC * AnchorClip.w, AnchorClip.z, AnchorClip.w);
+}
+
+void SelectableOverlayPS(FSelectableOverlayInterpolants In, out float4 OutColor : SV_Target0)
+{
+	const uint SelectableIndex = SelectablePerRenderable[In.RenderableIndex];
+	const bool bSelected = IsBitSet(SelectionMask, SelectableIndex);
+	const bool bHovered = IsBitSet(HoverMask, SelectableIndex);
+
+	const float PointSizePixels = (bSelected || bHovered) ? SelectedPointSizePixels : UnselectedPointSizePixels;
+	const float QuadHalfSizePixels = MaxPointSizePixels * 0.5f + FeatherPixels;
+	const float RadiusPixels = length(In.ShapeCoord) * QuadHalfSizePixels;
+	const float Coverage =
+		1.0f - saturate((RadiusPixels - PointSizePixels * 0.5f) / max(FeatherPixels, 1e-4f));
+
+	if (Coverage <= 0.0f)
+	{
+		discard;
+	}
+
+	float4 Color;
+	if (bHovered)
+	{
+		Color = bSelected ? HoverOverSelectedColor : HoverOverUnselectedColor;
+	}
+	else
+	{
+		Color = bSelected ? SelectedColor : UnselectedColor;
+	}
+
+	const float Alpha = Color.a * Coverage;
+	OutColor = float4(Color.rgb * Alpha, Alpha);
+}
