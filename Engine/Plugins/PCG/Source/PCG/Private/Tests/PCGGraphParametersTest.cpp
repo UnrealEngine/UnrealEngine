@@ -22,6 +22,7 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphRenameUserParametersPropagates,
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphChangeTypeUserParametersPropagates, FPCGTestBaseClass, "Plugins.PCG.Graph.ChangeTypeUserParameterPropagates", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphRemovingGraphCleansUserParameters, FPCGTestBaseClass, "Plugins.PCG.Graph.RemovingGraphCleansUserParameters", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphSetGraphUpdatesUserParameters, FPCGTestBaseClass, "Plugins.PCG.Graph.SetGraphCleansUserParameters", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphParametersHelpersIsOverridden, FPCGTestBaseClass, "Plugins.PCG.Graph.ParametersHelpers.IsOverridden", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphSetValueUserParametersPropagates, FPCGTestBaseClass, "Plugins.PCG.Graph.SetValueUserParametersPropagates", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGGraphParametersHelpersNullGraph, FPCGTestBaseClass, "Plugins.PCG.Graph.ParametersHelpers.NullGraph", PCGTestsCommon::TestFlags)
 
@@ -404,6 +405,40 @@ bool FPCGGraphSetGraphUpdatesUserParameters::RunTest(const FString& Parameters)
 	UTEST_NOT_NULL("Second property exists", PropertyDesc);
 
 	UTEST_TRUE("First property is an int", PropertyDesc->IsNumericType() && !PropertyDesc->IsNumericFloatType());
+
+	return true;
+}
+
+bool FPCGGraphParametersHelpersIsOverridden::RunTest(const FString& Parameters)
+{
+	UPCGGraph* Graph = NewObject<UPCGGraph>();
+	UPCGGraphInstance* GraphInstance = NewObject<UPCGGraphInstance>();
+
+	GraphInstance->SetGraph(Graph);
+
+	const FName MyPropertyName = TEXT("MyProperty");
+
+	Graph->UpdateUserParametersStruct([MyPropertyName](FInstancedPropertyBag& UserParameters)
+	{
+		UserParameters.AddProperty(MyPropertyName, EPropertyBagPropertyType::Double, nullptr);
+	});
+
+	const FPropertyBagPropertyDesc* PropertyDesc = GraphInstance->GetUserParametersStruct()->FindPropertyDescByName(MyPropertyName);
+	UTEST_NOT_NULL("Property exists on GraphInstance", PropertyDesc);
+	if (PropertyDesc == nullptr)
+	{
+		return false;
+	}
+
+	UTEST_FALSE("Graph parameter is not overridden", UPCGGraphParametersHelpers::IsOverridden(Graph, MyPropertyName));
+	UTEST_FALSE("GraphInstance parameter is not overridden by default", UPCGGraphParametersHelpers::IsOverridden(GraphInstance, MyPropertyName));
+	UTEST_FALSE("Missing parameter is not overridden", UPCGGraphParametersHelpers::IsOverridden(GraphInstance, TEXT("Missing")));
+
+	GraphInstance->UpdatePropertyOverride(PropertyDesc->CachedProperty, /*bMarkAsOverridden=*/true);
+	UTEST_TRUE("GraphInstance parameter is overridden after marking it", UPCGGraphParametersHelpers::IsOverridden(GraphInstance, MyPropertyName));
+
+	GraphInstance->UpdatePropertyOverride(PropertyDesc->CachedProperty, /*bMarkAsOverridden=*/false);
+	UTEST_FALSE("GraphInstance parameter is not overridden after reset", UPCGGraphParametersHelpers::IsOverridden(GraphInstance, MyPropertyName));
 
 	return true;
 }

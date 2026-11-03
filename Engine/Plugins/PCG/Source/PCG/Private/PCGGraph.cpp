@@ -3499,7 +3499,8 @@ FString UPCGGraphInstance::ExportOverriddenPropertyIdsChangeForEditor(const FPro
 
 bool UPCGGraphInstance::IsGraphParameterOverridden(const FName PropertyName) const
 {
-	return (ParametersOverrides.Parameters.FindPropertyDescByName(PropertyName) != nullptr);
+	const FPropertyBagPropertyDesc* PropertyDesc = ParametersOverrides.Parameters.FindPropertyDescByName(PropertyName);
+	return PropertyDesc && IsPropertyOverridden(PropertyDesc->CachedProperty);
 }
 
 bool UPCGGraphInstance::CanGraphInterfaceBeSet(const UPCGGraphInterface* GraphInterface) const
