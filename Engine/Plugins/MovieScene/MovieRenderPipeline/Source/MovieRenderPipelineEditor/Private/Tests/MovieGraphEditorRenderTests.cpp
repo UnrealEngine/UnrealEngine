@@ -695,7 +695,8 @@ bool FMovieGraphEditorWorldDirectorBindingTest::RunTest(const FString& Parameter
 	{
 		const FMovieSceneBindingReference* Reference = Capture->GetBindingReferences()->GetReference(SpawnableGuid, 0);
 		const UMovieSceneSpawnableDirectorBlueprintBinding* CaptureSpawnable = Reference ? Cast<UMovieSceneSpawnableDirectorBlueprintBinding>(Reference->CustomBinding) : nullptr;
-		if (TestNotNull(TEXT("Copy has the Director Blueprint spawnable"), CaptureSpawnable))
+		TestNotNull(TEXT("Copy has the Director Blueprint spawnable"), CaptureSpawnable);
+		if (CaptureSpawnable)
 		{
 			TestTrue(TEXT("Copy is a distinct binding"), CaptureSpawnable != Spawnable);
 			TestTrue(TEXT("Copy keeps the shared Director Blueprint endpoint"), CaptureSpawnable->DynamicBinding.Function == Endpoint);
@@ -720,7 +721,8 @@ bool FMovieGraphEditorWorldSharedSubsequenceTest::RunTest(const FString& Paramet
 	// create without new dependencies; validation and remapping don't depend on the type.
 	UClass* SharedClass = FindObject<UClass>(nullptr, TEXT("/Script/UMG.WidgetAnimation"));
 	const FObjectProperty* MovieSceneProperty = SharedClass ? CastField<FObjectProperty>(SharedClass->FindPropertyByName("MovieScene")) : nullptr;
-	if (!TestNotNull(TEXT("Widget Animation stands in for a shared sequence type"), MovieSceneProperty))
+	TestNotNull(TEXT("Widget Animation stands in for a shared sequence type"), MovieSceneProperty);
+	if (!MovieSceneProperty)
 	{
 		return false;
 	}
@@ -787,7 +789,8 @@ bool FMovieGraphEditorWorldSharedSubsequenceTest::RunTest(const FString& Paramet
 	const UMovieSceneSubTrack* CaptureRootTrack = CaptureRoot ? CaptureRoot->GetMovieScene()->FindTrack<UMovieSceneSubTrack>() : nullptr;
 	const UMovieSceneSubSection* CaptureMiddleSection = CaptureRootTrack ? Cast<UMovieSceneSubSection>(CaptureRootTrack->GetAllSections()[0]) : nullptr;
 	const ULevelSequence* CaptureMiddle = CaptureMiddleSection ? Cast<ULevelSequence>(CaptureMiddleSection->GetSequence()) : nullptr;
-	if (TestNotNull(TEXT("Capture resolves the Level Sequence subsequence"), CaptureMiddle) && TestTrue(TEXT("Level Sequence subsequence is duplicated"), CaptureMiddle != Middle))
+	TestNotNull(TEXT("Capture resolves the Level Sequence subsequence"), CaptureMiddle);
+	if (CaptureRoot && CaptureMiddleSection && CaptureMiddle && TestTrue(TEXT("Level Sequence subsequence is duplicated"), CaptureMiddle != Middle))
 	{
 		const UMovieSceneSubSection* CaptureSharedSection = Cast<UMovieSceneSubSection>(CaptureMiddle->GetMovieScene()->FindTrack<UMovieSceneSubTrack>()->GetAllSections()[0]);
 		TestTrue(TEXT("Shared subsequence is evaluated in place"), CaptureSharedSection->GetSequence() == Shared);
