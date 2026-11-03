@@ -312,7 +312,7 @@ FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, inout half Out
 	return LightData;
 }
 
-void AccumulateDirectionalLighting(FGBufferData GBuffer, float3 TranslatedWorldPosition, half3 CameraVector, float4 ScreenPosition, in half4 DynamicShadowFactors, in float Dither, inout float OutDirectionalLightShadow, inout FLightAccumulator DirectLighting)
+void AccumulateDirectionalLighting(FGBufferData GBuffer, float3 TranslatedWorldPosition, float3 CameraVector, float4 ScreenPosition, in half4 DynamicShadowFactors, in float Dither, inout float OutDirectionalLightShadow, inout FLightAccumulator DirectLighting)
 {
 	FDirectionalShadowSettings DirectionalShadowSettings = GetDefaultDirectionalShadowSettings();
 #if MOBILE_SHADINGMODEL_SUPPORT && SUBSTRATE_ENABLED

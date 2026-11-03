@@ -105,7 +105,7 @@ FAreaLight CreateAreaLight(float Roughness, half3 N, half3 V, FCapsuleLight Caps
 }
 
 // UE_DEPRECATED 5.7 - Deprecated by Substrate
-FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FCapsuleLight Capsule, FShadowTerms Shadow, bool bInverseSquared )
+FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, float3 V, FCapsuleLight Capsule, FShadowTerms Shadow, bool bInverseSquared )
 {
 	GBuffer.Roughness = max( GBuffer.Roughness, View.MinRoughness );
 	FAreaLight AreaLight = CreateAreaLight(GBuffer.Roughness, N, V, Capsule, bInverseSquared);

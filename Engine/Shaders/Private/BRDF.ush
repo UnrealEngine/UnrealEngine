@@ -9,8 +9,8 @@
 struct BxDFContext
 {
 	half NoV;
-	half NoL;
-	half VoL;
+	float NoL;
+	float VoL;
 	half NoH;
 	half VoH;
 	half XoV;
@@ -21,7 +21,7 @@ struct BxDFContext
 	half YoH;
 };
 
-void Init( inout BxDFContext Context, half3 N, half3 V, half3 L )
+void Init( inout BxDFContext Context, half3 N, float3 V, half3 L )
 {
 	Context.NoL = dot(N, L);
 	Context.NoV = dot(N, V);
@@ -40,7 +40,7 @@ void Init( inout BxDFContext Context, half3 N, half3 V, half3 L )
 	Context.YoH = 0.0f;
 }
 
-void Init( inout BxDFContext Context, half3 N, half3 X, half3 Y, half3 V, half3 L )
+void Init( inout BxDFContext Context, half3 N, half3 X, half3 Y, float3 V, half3 L )
 {
 	Context.NoL = dot(N, L);
 	Context.NoV = dot(N, V);
