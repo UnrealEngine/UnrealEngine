@@ -243,6 +243,7 @@ void UMeshGroupPaintTool::Setup()
 	CalculateBrushRadius();
 
 	PaintBrushOpProperties = NewObject<UGroupPaintBrushOpProps>(this);
+	PaintBrushOpProperties->GetTriangleGroupLambda = [this](int32 TriangleID) { return GetGroup(TriangleID); };
 	RegisterBrushType((int32)EMeshGroupPaintBrushType::Paint, LOCTEXT("Paint", "Paint"),
 		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FGroupPaintBrushOp>(); }),
 		PaintBrushOpProperties);
@@ -250,6 +251,7 @@ void UMeshGroupPaintTool::Setup()
 	// secondary brushes
 	EraseBrushOpProperties = NewObject<UGroupEraseBrushOpProps>(this);
 	EraseBrushOpProperties->GetCurrentGroupLambda = [this]() { return PaintBrushOpProperties->GetGroup(); };
+	EraseBrushOpProperties->GetTriangleGroupLambda = [this](int32 TriangleID) { return GetGroup(TriangleID); };
 
 	RegisterSecondaryBrushType((int32)EMeshGroupPaintBrushType::Erase, LOCTEXT("Erase", "Erase"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<FGroupEraseBrushOp>>(),
@@ -895,6 +897,28 @@ bool UMeshGroupPaintTool::SyncMeshWithGroupBuffer(FDynamicMesh3* Mesh)
 	int NumModified = 0;
 	const int32 NumTriangles = ROITriangleBuffer.Num();
 	const bool bPaintingLabel = IsPaintingLabel();
+
+	// Mirror-side labels ignore the brush op output: its filters test the unmirrored label, and MirrorLabel is not its own
+	// inverse, so a filtered-out pass-through value can't be mirrored back.
+	// Filter and target are evaluated in mirror space instead.
+	int32 MirrorTargetGroupID = INDEX_NONE, MirrorOnlyCurrentGroupID = INDEX_NONE;
+	bool bMirrorOnlyUngrouped = false;
+	if (bPaintingLabel && MirrorTriangleStartIndex < NumTriangles)
+	{
+		if (GetInEraseStroke())
+		{
+			MirrorTargetGroupID = GetMirroredLabelGroup(EraseBrushOpProperties->GetGroup());
+			if (EraseBrushOpProperties->bOnlyEraseCurrent)
+			{
+				MirrorOnlyCurrentGroupID = GetMirroredLabelGroup(EraseBrushOpProperties->GetCurrentGroupLambda());
+			}
+		}
+		else
+		{
+			MirrorTargetGroupID = GetMirroredLabelGroup(PaintBrushOpProperties->GetGroup());
+			bMirrorOnlyUngrouped = PaintBrushOpProperties->bOnlyPaintUngrouped;
+		}
+	}
 	
 	// change update could be async here if we collected array of <idx,orig,new> and dispatched independently
 	for (int32 Index = 0; Index < NumTriangles; ++Index)
@@ -922,11 +946,13 @@ bool UMeshGroupPaintTool::SyncMeshWithGroupBuffer(FDynamicMesh3* Mesh)
 			}
 			else
 			{
-				const FName CurLabel = LabelAdapter->GetValueFromGroup(CurGroupID);
-				const FName NewLabelSym = SymmetryProperties->MirrorLabel(LabelAdapter->GetValueFromGroup(NewGroupID));
-				if (NewLabelSym != CurLabel)
+				const bool bFilteredOut = (MirrorOnlyCurrentGroupID != INDEX_NONE && CurGroupID != MirrorOnlyCurrentGroupID)
+					|| (bMirrorOnlyUngrouped && CurGroupID != 0);
+				NewGroupID = MirrorTargetGroupID;
+				if (!bFilteredOut && NewGroupID != CurGroupID)
 				{
-					NewGroupID = LabelAdapter->GetGroupFromValue(NewLabelSym);
+					const FName CurLabel = LabelAdapter->GetValueFromGroup(CurGroupID);
+					const FName NewLabelSym = LabelAdapter->GetValueFromGroup(NewGroupID);
 					ActiveLabelEditBuilder->SaveTriangle(TriID, CurLabel, NewLabelSym);
 					SetGroup(TriID, NewGroupID, *Mesh);
 					NumModified++;
@@ -1847,6 +1873,12 @@ bool UMeshGroupPaintTool::ShouldFilterTrianglesBySelection() const
 int32 UMeshGroupPaintTool::GetGroup(const int32 TriangleID) const
 {
 	return IsPaintingLabel() ? LabelAdapter->GetGroup(TriangleID) : ActiveGroupSet->GetGroup(TriangleID);
+}
+
+int32 UMeshGroupPaintTool::GetMirroredLabelGroup(const int32 GroupID) const
+{
+	const FName MirroredLabel = SymmetryProperties->MirrorLabel(LabelAdapter->GetValueFromGroup(GroupID));
+	return LabelAdapter->GetGroupFromValue(MirroredLabel);
 }
 
 void UMeshGroupPaintTool::SetGroup(const int32 TriangleID, const int32 GroupID, FDynamicMesh3& Mesh) const
