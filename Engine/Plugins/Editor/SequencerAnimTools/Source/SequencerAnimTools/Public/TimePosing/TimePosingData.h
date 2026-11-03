@@ -101,7 +101,7 @@ public:
 	 * Set all four anchors, each snapped to a display frame; a far anchor closer than one display frame to its middle moves out to
 	 * one display frame. Changes nothing and returns false unless the values keep FarLeft < MiddleLeft <= MiddleRight < FarRight.
 	 */
-	UE_API bool SetAnchors(FFrameNumber InFarLeft, FFrameNumber InMiddleLeft, FFrameNumber InMiddleRight, FFrameNumber InFarRight);
+	bool SetAnchors(FFrameNumber InFarLeft, FFrameNumber InMiddleLeft, FFrameNumber InMiddleRight, FFrameNumber InFarRight);
 
 	/** @return the current time of an anchor. */
 	FFrameNumber GetAnchorTime(UE::AIE::TimePosing::EAnchor InAnchor) const;
