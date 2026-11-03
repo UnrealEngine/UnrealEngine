@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Logic/Validators/ValidatorBase.h"
+#include "Containers/RingBuffer.h"
 #include "Containers/StringFwd.h"
 
 class FBuildVersion;
@@ -14,6 +15,9 @@ struct FProcessTrackingData
 	bool bIgnoringWarningsAsErrors = false;
 	TArray<FString> ErrorList;
 	TArray<FString> WarningList;
+
+	/** Tail of the process output, reported on failure so a failing exit code with no recognized error lines still shows its cause */
+	TRingBuffer<FString> RecentOutput;
 };
 
 namespace SubmitToolParseConstants

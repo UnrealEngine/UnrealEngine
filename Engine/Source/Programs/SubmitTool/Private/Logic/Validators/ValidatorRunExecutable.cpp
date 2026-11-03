@@ -7,12 +7,14 @@
 #include "CommandLine/CmdLineParameters.h"
 #include "Configuration/Configuration.h"
 #include "HAL/FileManagerGeneric.h"
+#include "HAL/PlatformOutputDevices.h"
 #include "Internationalization/Regex.h"
 #include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "Logic/Validators/ValidatorFactory.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
+#include "Misc/StringBuilder.h"
 #include "Misc/StringOutputDevice.h"
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
@@ -26,6 +28,11 @@
 REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::CustomValidator, FValidatorRunExecutable)
 REGISTER_VALIDATOR_TYPE_ALIAS(SubmitToolParseConstants::ExecutableValidator, FValidatorRunExecutable, ExecutableAlias) 
 
+
+namespace ValidatorRunExecutablePrivate
+{
+	constexpr int32 MaxRecentOutputLines = 15;
+}
 
 int32 FValidatorRunExecutable::ProcessCounter = 0;
 FString FValidatorRunExecutable::GetProcessName(FStringView ExecutablePath)
@@ -291,6 +298,16 @@ void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, FStr
 		return;
 	}
 
+	if (OutputType == EProcessOutputType::STDOutput || OutputType == EProcessOutputType::STDErr)
+	{
+		TRingBuffer<FString>& RecentOutput = ProcessesData[ProcessId].RecentOutput;
+		if (RecentOutput.Num() >= ValidatorRunExecutablePrivate::MaxRecentOutputLines)
+		{
+			RecentOutput.PopFront();
+		}
+		RecentOutput.Add(Line);
+	}
+
 	for (const FRegexLockdownTrigger& LockdownTrigger : GetTypedDefinition<FValidatorRunExecutableDefinition>()->LogLockdownTriggers)
 	{
 		FRegexMatcher Regex = FRegexMatcher(*LockdownTrigger.BuiltRegex, Line);
@@ -437,7 +454,31 @@ void FValidatorRunExecutable::OnProcessComplete(const FString& ProcessId, int32 
 	}
 	else
 	{
-		LogFailure(FString::Printf(TEXT("[%s] [%s] Task process failed with exit code %d and %d log errors."), *GetValidatorName(), *ProcessId, ReturnCode, ProcessesData[ProcessId].ErrorList.Num()));
+		const FProcessTrackingData& Data = ProcessesData[ProcessId];
+		LogFailure(FString::Printf(TEXT("[%s] [%s] Task process failed with exit code %d and %d log errors."), *GetValidatorName(), *ProcessId, ReturnCode, Data.ErrorList.Num()));
+
+		TStringBuilder<1024> Details;
+		Details.Appendf(TEXT("[%s] [%s] Failure details:"), *GetValidatorName(), *ProcessId);
+
+		const FProcessWrapper* Process = Processes.FindByPredicate([&ProcessId](const FProcessWrapper& InProcess) { return InProcess.GetProcessName() == ProcessId; });
+		if (Process != nullptr)
+		{
+			Details.Appendf(TEXT("\n\tCommand: \"%s\" %s"), *Process->GetExecutable(), *Process->GetArgs());
+		}
+
+		// Without any recognized error lines the exit code alone gives no hint of the cause, so surface the tail of the output
+		if (Data.ErrorList.IsEmpty() && !Data.RecentOutput.IsEmpty())
+		{
+			Details.Appendf(TEXT("\n\tNo output was recognized as an error, last %d lines of output:"),
+				Data.RecentOutput.Num());
+			for (const FString& OutputLine : Data.RecentOutput)
+			{
+				Details << TEXT("\n\t\t") << OutputLine;
+			}
+		}
+
+		Details.Appendf(TEXT("\n\tFull output (lines prefixed with [%s] [%s]) is in: %s"), *GetValidatorName(), *ProcessId, *FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename()));
+		LogFailure(FString(Details.ToView()));
 	}
 }
 
