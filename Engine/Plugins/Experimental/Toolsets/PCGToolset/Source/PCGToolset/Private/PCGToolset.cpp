@@ -111,6 +111,11 @@ UPCGGraph* UPCGToolset::CreateGraph(const FString& Name, const FString& Path)
 	AssetToolsModule.Get().CreateUniqueAssetName(FullPath, FString(), GraphPackageNameToUse, GraphUniqueAssetName);
 	const FString PackagePath = FPackageName::GetLongPackagePath(GraphPackageNameToUse);
 
+	if (!UToolsetLibrary::ValidateAssetPath(PackagePath))
+	{
+		return nullptr;
+	}
+
 	UObject* NewAsset = AssetToolsModule.Get().CreateAsset(GraphUniqueAssetName, PackagePath, UPCGGraph::StaticClass(), nullptr);
 	UPCGGraph* Graph = Cast<UPCGGraph>(NewAsset);
 
