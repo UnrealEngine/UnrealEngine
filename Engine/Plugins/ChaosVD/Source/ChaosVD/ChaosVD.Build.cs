@@ -61,6 +61,7 @@ public class ChaosVD : ModuleRules
 			);
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled; // This module subscribes to UWorld::OnActorDestroyed, which can be broadcast inside an AutoRTFM transaction.
 
 		SetupModulePhysicsSupport(Target);
 	}

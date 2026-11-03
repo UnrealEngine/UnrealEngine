@@ -10,6 +10,7 @@ public class TedsActorCompatibility : ModuleRules
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+		AutoRTFM.DefaultMode = AutoRTFMMode.Enabled; // This module subscribes to UWorld::OnActorDestroyed, which can be broadcast inside an AutoRTFM transaction.
 
 		if (Target.bBuildEditor)
 		{
