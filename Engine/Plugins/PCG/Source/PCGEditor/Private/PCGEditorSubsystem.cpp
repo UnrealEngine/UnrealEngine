@@ -49,6 +49,7 @@
 #include "Algo/AnyOf.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "Builders/CubeBuilder.h"
 #include "Components/BrushComponent.h"
@@ -1664,19 +1665,17 @@ namespace PCGEditorScriptingAsync::Private
 
 UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteGraphInstance(const APCGVolume* PCGVolume)
 {
-	UPCGExecuteGraphInstanceAsyncResult* AsyncResult = NewObject<UPCGExecuteGraphInstanceAsyncResult>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (!PCGVolume)
 	{
-		AsyncResult->SetError(TEXT("Error: PCGVolume is null"));
-		return AsyncResult;
+		return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Error: PCGVolume is null"));
 	}
 
 	UPCGComponent* Component = PCGVolume->PCGComponent;
 	if (!Component)
 	{
-		AsyncResult->SetError(TEXT("Error: No PCG Component found"));
-		return AsyncResult;
+		return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Error: No PCG Component found"));
 	}
 
 	FPCGTaskId TaskId = Component->GenerateLocalGetTaskId(/*bForce=*/true);
@@ -1685,6 +1684,7 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteGraphInstance(c
 	{
 		if (UPCGSubsystem* PCGSubsystem = Component->GetSubsystem())
 		{
+			UPCGExecuteGraphInstanceAsyncResult* AsyncResult = NewObject<UPCGExecuteGraphInstanceAsyncResult>();
 			PCGSubsystem->ScheduleGeneric([Component = TWeakObjectPtr<UPCGComponent>(Component), AsyncResult = TStrongObjectPtr(AsyncResult)]()
 			{
 				if (!Component.IsValid())
@@ -1723,12 +1723,13 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteGraphInstance(c
 		}
 	}
 
-	AsyncResult->SetError(FString::Format(TEXT("Failed to call Execute on instance {0}."), { PCGVolume->GetName() }));
-	return AsyncResult;
+	return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(FString::Format(TEXT("Failed to call Execute on instance {0}."), { PCGVolume->GetName() }));
 }
 
 UAsyncFunctionResultVoid* UPCGEditorSubsystem::DrawSpline(const FString& ActorLabel, const FString& ActorTag, bool bRedraw, bool bClosedSpline)
 {
+	using namespace UE::AsyncFunctionResult;
+
 	const FEditorModeID EM_PCGEditorModeId = TEXT("EM_PCGEditorMode");
 	ensure(IsInGameThread());
 
@@ -1739,9 +1740,7 @@ UAsyncFunctionResultVoid* UPCGEditorSubsystem::DrawSpline(const FString& ActorLa
 
 	if (!GEditor || !EditorActorSubsystem)
 	{
-		UAsyncFunctionResultVoid* ReturnValue = NewObject<UAsyncFunctionResultVoid>();
-		ReturnValue->SetError(TEXT("Redraw: Invalid engine state (unable to retrieve editor or editor actor subsystem)."));
-		return ReturnValue;
+		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Redraw: Invalid engine state (unable to retrieve editor or editor actor subsystem)."));
 	}
 
 	if (bRedraw)
@@ -1750,9 +1749,7 @@ UAsyncFunctionResultVoid* UPCGEditorSubsystem::DrawSpline(const FString& ActorLa
 		AActor** FoundActor = AllActors.FindByPredicate([&ActorLabel](AActor* Actor) { return Actor->GetActorLabel() == ActorLabel; });
 		if (!FoundActor)
 		{
-			UAsyncFunctionResultVoid* ReturnValue = NewObject<UAsyncFunctionResultVoid>();
-			ReturnValue->SetError(TEXT("Redraw: Actor not found."));
-			return ReturnValue;
+			return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Redraw: Actor not found."));
 		}
 
 		EditorActorSubsystem->SetSelectedLevelActors({*FoundActor});
@@ -1776,9 +1773,7 @@ UAsyncFunctionResultVoid* UPCGEditorSubsystem::DrawSpline(const FString& ActorLa
 			UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext(true).World() : nullptr;
 			if (!EnableToolCommand->Execute(EnableToolArgs, EditorWorld, OutputDevice))
 			{
-				UAsyncFunctionResultVoid* ReturnValue = NewObject<UAsyncFunctionResultVoid>();
-				ReturnValue->SetError(TEXT("Fail to enable draw mode."));
-				return ReturnValue;
+				return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Fail to enable draw mode."));
 			}
 
 			TSharedPtr<FDelegateHandle> ToolEndedDelegateHandle = MakeShared<FDelegateHandle>();
@@ -1790,9 +1785,7 @@ UAsyncFunctionResultVoid* UPCGEditorSubsystem::DrawSpline(const FString& ActorLa
 
 			if (!ToolManager)
 			{
-				UAsyncFunctionResultVoid* ReturnValue = NewObject<UAsyncFunctionResultVoid>();
-				ReturnValue->SetError(TEXT("Fail to enable draw mode."));
-				return ReturnValue;
+				return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Fail to enable draw mode."));
 			}
 
 			UInteractiveToolManager::FToolManagerToolStartedSignature& OnEditorModeToolStarted = ToolManager->OnToolStarted;
@@ -1913,38 +1906,31 @@ UAsyncFunctionResultVoid* UPCGEditorSubsystem::DrawSpline(const FString& ActorLa
 		}
 		else
 		{
-			UAsyncFunctionResultVoid* ReturnValue = NewObject<UAsyncFunctionResultVoid>();
-			ReturnValue->SetError(TEXT("Fail to get PCGEditorModule."));
-			return ReturnValue;
+			return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Fail to get PCGEditorModule."));
 		}
 	}
 
-	UAsyncFunctionResultVoid* ReturnValue = NewObject<UAsyncFunctionResultVoid>();
-	ReturnValue->SetError(TEXT("Unknown error."));
-	return ReturnValue;
+	return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Unknown error."));
 }
 
 UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteTransientGraphAsync(UPCGGraph* Graph, const TMap<FString, FString>& Params)
 {
-	UPCGExecuteGraphInstanceAsyncResult* AsyncResult = NewObject<UPCGExecuteGraphInstanceAsyncResult>();
+	using namespace UE::AsyncFunctionResult;
 
 	if (!ensure(IsInGameThread()))
 	{
-		AsyncResult->SetError(TEXT("Error: This needs to be run from the game thread."));
-		return AsyncResult;
+		return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Error: This needs to be run from the game thread."));
 	}
 
 	if (!Graph)
 	{
-		AsyncResult->SetError(TEXT("Error: Graph is null"));
-		return AsyncResult;
+		return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Error: Graph is null"));
 	}
 
 	UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld();
 	if (!PCGSubsystem)
 	{
-		AsyncResult->SetError(TEXT("Error: Failed to get PCGSubsystem for current world"));
-		return AsyncResult;
+		return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Error: Failed to get PCGSubsystem for current world"));
 	}
 
 	// Create a transient graph instance to avoid modifying the source asset.
@@ -1958,8 +1944,7 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteTransientGraphA
 	UPCGGraphInstance* GraphInstance = NewObject<UPCGGraphInstance>(PCGSubsystem, MakeUniqueObjectName(PCGSubsystem, UPCGGraphInstance::StaticClass(), Graph->GetFName()), RF_Transient);
 	if (!GraphInstance)
 	{
-		AsyncResult->SetError(TEXT("Error: Failed to create graph instance"));
-		return AsyncResult;
+		return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Error: Failed to create graph instance"));
 	}
 
 	GraphInstance->SetGraph(Graph);
@@ -1968,8 +1953,7 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteTransientGraphA
 	const FInstancedPropertyBag* PropertyBag = GraphInstance->GetUserParametersStruct();
 	if (!PropertyBag)
 	{
-		AsyncResult->SetError(FString::Printf(TEXT("Error: Failed to get property bag for graph '%s'"), *GraphName));
-		return AsyncResult;
+		return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(FString::Printf(TEXT("Error: Failed to get property bag for graph '%s'"), *GraphName));
 	}
 
 	TArray<FPCGNodeExecutionMessage> WarningMessages;
@@ -1999,10 +1983,11 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteTransientGraphA
 	{
 		if (!PCGEditorScripting::Graph::SetGraphInstanceParams(GraphInstance, PCGEditorScripting::Json::ToJsonString(ValidParams)))
 		{
-			AsyncResult->SetError(TEXT("Error: Failed to apply graph instance parameters"));
-			return AsyncResult;
+			return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Error: Failed to apply graph instance parameters"));
 		}
 	}
+
+	UPCGExecuteGraphInstanceAsyncResult* AsyncResult = NewObject<UPCGExecuteGraphInstanceAsyncResult>();
 
 	FPCGDefaultWorldObjectExecutionSourceParams ExecutionParams;
 	ExecutionParams.GraphInterface = GraphInstance;
