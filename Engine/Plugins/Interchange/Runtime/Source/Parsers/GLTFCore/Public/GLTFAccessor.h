@@ -69,7 +69,7 @@ namespace GLTF
 		    , ByteLength(InLength)
 		    , ByteStride(InStride)
 		{
-			// check that view fits completely inside the buffer
+			// FFileReader::SetupBufferView clamps the view to fit inside the buffer
 		}
 
 		void operator=(const FBufferView& InBufferView)
