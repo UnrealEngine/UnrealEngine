@@ -2345,14 +2345,68 @@ export class TestDataHandler {
         }
     }
 
-    async queryAudits(tests: TestNameRef[], withHistory?: boolean) {
+    // fetchTestAudit stores an empty record before its request resolves, so presence in testAudits does not mean loaded
+    // withHistory marks entries that fetch history; a history query must not rely on a latest-only entry
+    private auditsInFlight = new Map<TestNameRef, { request: Promise<void>, withHistory: boolean }>();
 
-        const missingTests = tests.filter(t => !this.testAudits.get(t) || (withHistory && this.testAudits.get(t)!.history.length === 1));
+    async queryAudits(tests: TestNameRef[], withHistory?: boolean, quiet?: boolean) {
 
-        if (missingTests.length === 0) {
-            this.setAuditQueryLoading(false);
+        const getInFlight = () => {
+            const requests = new Set<Promise<void>>();
+            tests.forEach(t => {
+                const entry = this.auditsInFlight.get(t);
+                entry && requests.add(entry.request);
+            });
+            return requests;
+        };
+
+        const getMissing = () => tests.filter(t => {
+            const entry = this.auditsInFlight.get(t);
+            if (entry && (!withHistory || entry.withHistory)) {
+                return false;
+            }
+            const records = this.testAudits.get(t);
+            return !records || (withHistory && records.history.length === 1);
+        });
+
+        const inFlight = getInFlight();
+
+        if (getMissing().length === 0 && inFlight.size === 0) {
+            if (!quiet) {
+                this.setAuditQueryLoading(false);
+            }
             return;
         }
+
+        if (!quiet) {
+            this.setAuditQueryLoading(true);
+        }
+
+        // a history fetch must not overlap a latest-only fetch on the same records
+        if (inFlight.size) {
+            await Promise.allSettled(inFlight);
+        }
+
+        const missingTests = getMissing();
+        if (missingTests.length) {
+            const request = this.fetchAudits(missingTests, withHistory);
+            const entry = { request, withHistory: !!withHistory };
+            missingTests.forEach(t => this.auditsInFlight.set(t, entry));
+            request.finally(() => missingTests.forEach(t => {
+                if (this.auditsInFlight.get(t) === entry) {
+                    this.auditsInFlight.delete(t);
+                }
+            })).catch(() => { });
+        }
+
+        await Promise.allSettled(getInFlight());
+
+        if (!quiet && this.loaded) {
+            this.setAuditQueryLoading(false);
+        }
+    }
+
+    private async fetchAudits(missingTests: TestNameRef[], withHistory?: boolean) {
 
         let queryWeeks: number | undefined;
         if (withHistory) {
@@ -2360,14 +2414,18 @@ export class TestDataHandler {
             queryWeeks = state.weeks && state.weeks > defaultQueryWeeks ? state.weeks : defaultQueryWeeks;
         }
 
-        this.setAuditQueryLoading(true);
-
         for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
             console.debug(`Fetching from version ${fetcherVersion.version} test audits`);
             try {
                 await fetcherVersion.fetchTestAudit(missingTests, this.testAudits, queryWeeks);
             } catch (reason) {
                 console.debug(`Failed to fetch audits from version ${fetcherVersion.version}: ${reason}`);
+                // the fetcher leaves an empty placeholder on failure; drop it so the next query retries
+                missingTests.forEach(test => {
+                    if (this.testAudits.get(test)?.history.length === 0) {
+                        this.testAudits.delete(test);
+                    }
+                });
             }
         }
 
@@ -2376,10 +2434,6 @@ export class TestDataHandler {
                 const records = this.testAudits.get(test);
                 records?.sortRecords();
             });
-        }
-
-        if (this.loaded) {
-            this.setAuditQueryLoading(false);
         }
     }
 

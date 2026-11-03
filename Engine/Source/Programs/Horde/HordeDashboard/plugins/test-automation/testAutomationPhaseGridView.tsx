@@ -4,6 +4,7 @@ import { IconButton, Stack, Text, Spinner, SpinnerSize, Link, FontIcon, DefaultB
 import React, { useState, useEffect, useCallback, useRef, memo, useMemo } from "react";
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestSessionDetails, MetadataRef, PhaseSessionResult } from "./testData";
+import { TestNameHoverCard } from "./testNameHoverCard";
 import dashboard from "horde/backend/Dashboard";
 import { CheckListOption, CheckListOptionSmall, getPhaseSessionStatusColor, ICheckListOption, phaseFiltersContext, PhaseHistoryGraphWidget, PhasesStatusPie, PhaseValues, StreamSelector, styles, tagColors, testViewIcons, TestViewType } from "./testAutomationCommon";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
@@ -584,7 +585,7 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
                             context.setPhaseGroups([]);
                         }}
                     />
-                    <Link style={{padding: '0px 5px'}} title="open test health view" onClick={() => {
+                    <TestNameHoverCard test={context.test ?? handler.findTestById(handler.getSearchParam('grid') as string)} handler={handler} hint="Click to open the Test Health view"><Link style={{padding: '0px 5px'}} aria-label="open test health view" onClick={() => {
                             handler.setSearchParam('view', TestViewType.Health);
                             handler.setSearchParam('health', handler.getSearchParam('grid') as string);
                             handler.removeSearchParam('grid');
@@ -592,7 +593,7 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
                             handler.removeSearchParam('metagrid');
                         }}>
                         <FontIcon iconName={testViewIcons.get(TestViewType.Health)} style={{fontSize: 15, paddingRight: 4}} />
-                    </Link>
+                    </Link></TestNameHoverCard>
                 </Stack>
     }, []);
     const onMetaStatusHeaderRender = useCallback((column: PhaseColumn) => {

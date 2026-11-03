@@ -4,6 +4,7 @@ import { Callout, DefaultButton, FontIcon, IconButton, mergeStyles, mergeStyleSe
 import { useState, useEffect, useCallback, useRef, Fragment } from "react";
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestNameRef, MetadataRef, TestSessionStatus, TestSessionResult, TestStatus, TestTagRef } from "./testData";
+import { TestNameHoverCard } from "./testNameHoverCard";
 import { TestOutcome } from './api';
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime } from "horde/base/utilities/timeUtils";
@@ -157,12 +158,12 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
                         <Stack>
                             <Text style={{ fontFamily: "Horde Open Sans Semibold" }} variant='medium'>{name}</Text>
                         </Stack>
-                        <Link style={{padding: '0px 5px'}} title="open test health view" onClick={() => {
+                        <TestNameHoverCard test={test} handler={handler} hint="Click to open the Test Health view"><Link style={{padding: '0px 5px'}} aria-label="open test health view" onClick={() => {
                                 handler.setSearchParam('view', TestViewType.Health);
                                 handler.setSearchParam('health', test.id);
                             }}>
                             <FontIcon iconName={testViewIcons.get(TestViewType.Health)} style={{fontSize: 15, paddingRight: 4}} />
-                        </Link>
+                        </Link></TestNameHoverCard>
                     </Stack>
                 </Stack>
                 <Stack horizontal tokens={{childrenGap: 15}} style={{ paddingBottom: 12, paddingTop: 5 }}>

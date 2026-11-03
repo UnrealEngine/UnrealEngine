@@ -4,6 +4,7 @@ import { IconButton, Stack, Text, Spinner, SpinnerSize, Link, FontIcon, DefaultB
 import { useState, useEffect, useCallback, useRef, memo, useMemo } from "react";
 import { observer } from "mobx-react-lite";
 import { TestDataHandler, TestSessionDetails, TestPhaseStatus, MetadataRef, TestNameRef } from "./testData";
+import { TestNameHoverCard } from "./testNameHoverCard";
 import { TestPhaseOutcome } from './api';
 import { getSessionHref, handleLinkClick } from "./testAutomationLinks";
 import { getSummaryUrl, getTrackerUrl, ISSUES_PARAM, ISSUE_PARAM } from "./testAutomationTracker";
@@ -490,13 +491,13 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
                                             }}>Artifacts</DefaultButton>
                                     </Stack>
                                     {!!sessionDetails.test && !!handler.stream &&
-                                        <Link style={{padding: '0px 5px'}} title="open test health view" onClick={() => {
+                                        <TestNameHoverCard test={sessionDetails.test} handler={handler} hint="Click to open the Test Health view"><Link style={{padding: '0px 5px'}} aria-label="open test health view" onClick={() => {
                                                 handler.setSearchParam('view', TestViewType.Health);
                                                 handler.setSearchParam('health', sessionDetails.test!.id);
                                                 handler.removeSearchParam('session');
                                             }}>
                                             <FontIcon iconName={testViewIcons.get(TestViewType.Health)} style={{fontSize: 15, paddingRight: 4}} />
-                                        </Link>
+                                        </Link></TestNameHoverCard>
                                     }
                                 </Stack>
                             </Stack>

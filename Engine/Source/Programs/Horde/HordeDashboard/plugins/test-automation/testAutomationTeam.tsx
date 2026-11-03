@@ -9,10 +9,10 @@ import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { ConfirmationDialog } from "horde/components/ConfirmationDialog";
 import { randomTeamColor, teamKey, TestTeamItem, testTeamHandler, TestTeamProxy } from "./testTeam";
 import { getStatusColors, SameNameMetaMask, UserPickerModal } from "./testAutomationCommon";
-import { booleanColors, UsersInfoCache } from "./testHealthData";
+import { booleanColors, usersInfoCache } from "./testHealthData";
 import { TestDataHandler, TestNameRef } from "./testData";
-
-const usersInfoCache = new UsersInfoCache();
+import { TestNameHoverCard } from "./testNameHoverCard";
+import { teamColorBorder, withAlpha } from "./testMetaBadges";
 
 export const ellipsis = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const;
 
@@ -21,12 +21,6 @@ const isInsideNestedFluentPopup = (ev: Event): boolean => {
     const target = ev.target;
     return target instanceof Element && !!target.closest('.ms-Callout, .ms-Suggestions-container');
 };
-
-// #rrggbb with an alpha byte
-export const withAlpha = (color: string, alphaHex: string) => /^#[0-9a-fA-F]{6}$/.test(color) ? `${color}${alphaHex}` : color;
-
-// left border, faded when not selected, transparent keeps the alignment
-export const teamColorBorder = (color?: string, faded?: boolean) => `4px solid ${color ? (faded ? withAlpha(color, "66") : color) : 'transparent'}`;
 
 const activeRowColor = 'rgba(128, 128, 128, 0.2)';
 
@@ -168,9 +162,9 @@ const testDisplayInfo = (handler: TestDataHandler): (ref: TestNameRef) => TestIn
 const keySuffix = (ref: TestNameRef) => /\(([^()]+)\)\s*$/.exec(ref.key)?.[1];
 
 // same as the Summary and Health lists
-const renderTestName = (ref: TestNameRef, info: TestInfo, dim?: boolean, struck?: boolean) => {
+const renderTestName = (ref: TestNameRef, info: TestInfo, dim?: boolean, struck?: boolean, noTitle?: boolean) => {
     const suffix = info.meta ?? keySuffix(ref);
-    return <Text style={{ ...ellipsis, maxWidth: 260, opacity: dim ? 0.6 : 1, textDecoration: struck ? 'line-through' : undefined, color: info.live ? undefined : getHordeTheme().palette.neutralTertiary }} title={`${ref.key}${info.live ? "" : ", no run in the selected period"}`}>
+    return <Text style={{ ...ellipsis, maxWidth: 260, opacity: dim ? 0.6 : 1, textDecoration: struck ? 'line-through' : undefined, color: info.live ? undefined : getHordeTheme().palette.neutralTertiary }} title={noTitle ? undefined : `${ref.key}${info.live ? "" : ", no run in the selected period"}`}>
         {ref.name}{!!suffix && <span style={{ fontSize: 11 }}> - {suffix}</span>}
     </Text>;
 };
@@ -236,13 +230,14 @@ const TeamTests: React.FC<{ item: TestTeamItem, canEdit: boolean, committing: bo
         const edit = staged.get(ref);
         const leaving = edit === false;
         const error = item.testErrors.get(ref);
-        return <Stack key={`test-${ref.id}`} style={userTagStyle} horizontal verticalAlign="center">
-            {renderTestName(ref, displayInfo(ref), edit !== undefined, leaving)}
+        const info = displayInfo(ref);
+        return <TestNameHoverCard key={`test-${ref.id}`} test={ref} handler={handler} hint={info.live ? undefined : "No run in the selected period"}><Stack style={userTagStyle} horizontal verticalAlign="center">
+            {renderTestName(ref, info, edit !== undefined, leaving, true)}
             {!!error && !committing && <FontIcon iconName="ErrorBadge" title={`${error} Commit again to retry.`} style={{ fontSize: 13, paddingLeft: 6, color: failureColor }} />}
             {committing && edit !== undefined
                 ? <Spinner size={SpinnerSize.xSmall} style={{ paddingLeft: 6 }} />
                 : canEdit && <FontIcon iconName={leaving ? "Undo" : "Cancel"} title={edit === undefined ? "remove" : "undo"} style={{ cursor: 'pointer', fontSize: 11, paddingLeft: 6 }} onClick={() => item.stageTest(ref, leaving)} />}
-        </Stack>;
+        </Stack></TestNameHoverCard>;
     };
 
     // five rows of tags before it scrolls

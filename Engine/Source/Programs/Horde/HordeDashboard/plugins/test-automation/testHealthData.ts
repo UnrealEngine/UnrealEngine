@@ -524,3 +524,6 @@ export class UsersInfoCache {
 
     private cache : Map<string | undefined, GetUserResponse>;
 }
+
+// shared by the views and the hover card
+export const usersInfoCache = new UsersInfoCache();

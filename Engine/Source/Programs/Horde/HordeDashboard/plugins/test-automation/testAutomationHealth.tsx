@@ -5,13 +5,13 @@ import { MetadataRef, TestDataHandler, TestMetaStatus, TestNameRef, TestSessionR
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { observer } from "mobx-react-lite";
 import { TestOutcome } from "./api";
-import { DomainNameColors, EditableTextField, SameNameMetaMask, StreamSelector, tagColors, UserPickerModal, styles, getStatusColors, TestHealthDetailsType, testHealthDetailsIcons } from "./testAutomationCommon";
+import { EditableTextField, SameNameMetaMask, StreamSelector, tagColors, UserPickerModal, styles, getStatusColors, TestHealthDetailsType, testHealthDetailsIcons } from "./testAutomationCommon";
 import { TestHistoryGraphWidget, getRestoredCompareStream } from "./testAutomationSummary";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { projectStore } from "horde/backend/ProjectStore";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime, msecToElapsed } from "horde/base/utilities/timeUtils";
-import { aggregateMetaHealth, booleanColors, cadenceColors, cadenceOrders, computeCadence, computeHealth, healthColors, healthStars, minHealthWeight, TestCadence, TestHealth, TestHealthCounts, TestHealthExplain, TestHealthItem, TestHealthTiming, TestMetaHealth, UsersInfoCache } from "./testHealthData";
+import { aggregateMetaHealth, booleanColors, cadenceColors, cadenceOrders, computeCadence, computeHealth, healthColors, healthStars, minHealthWeight, TestCadence, TestHealth, TestHealthCounts, TestHealthExplain, TestHealthItem, TestHealthTiming, TestMetaHealth, usersInfoCache } from "./testHealthData";
 import { GetUserResponse, DeepLinkResponse } from "horde/backend/Api";
 import { errorDialogStore } from "horde/components/error/ErrorStore";
 import backend from "horde/backend";
@@ -21,18 +21,10 @@ import { testIssueColor } from "./testAutomationIssueList";
 import { testIssueHandler } from "./testIssue";
 import { testTeamHandler } from "./testTeam";
 import { getSessionHref } from "./testAutomationLinks";
-import { teamColorBorder, TeamPicker, teamPickValue } from "./testAutomationTeam";
+import { TeamPicker, teamPickValue } from "./testAutomationTeam";
+import { badgeStyle, harnessColors, healthBadgeBackground, ProfileBadge, profileColors, syncMetaColorDomains, TeamBadge, teamColorBorder, teamColors, teamLabel, userTagStyle } from "./testMetaBadges";
 
 /// Colors
-const profileColors = new DomainNameColors();
-
-const teamColors = new DomainNameColors();
-// an alias shows and sorts as the registered name
-const teamLabel = (text?: string) => text ? (testTeamHandler.resolve(text)?.name ?? text) : undefined;
-
-const harnessColors = new DomainNameColors();
-
-const healthBadgeBackground = () => dashboard.darktheme? "#67676748" : "#8f8f8f9e";
 const textEmphasisColor = () => dashboard.darktheme? "#ffffff75" : "#00000075";
 const badgeLightTextColor = () => dashboard.darktheme? "#ffffffe0" : "#ffffff";
 const borderCardColor = () => dashboard.darktheme ? "#2D2B29" : "#EDEBE9";
@@ -41,17 +33,8 @@ const borderCardColor = () => dashboard.darktheme ? "#2D2B29" : "#EDEBE9";
 const pivotFillClass = mergeStyles({ display: 'flex', flexDirection: 'column', flexGrow: 1, minHeight: 0 });
 
 const healthStyles = {
-    userTag: {
-        backgroundColor: booleanColors.get(false),
-        padding: '2px 9px',
-        borderRadius: 11,
-        height: 23
-    },
-    badge: {
-        padding: '3px 12px',
-        borderRadius: 4,
-        cursor: 'default'
-    }
+    userTag: userTagStyle,
+    badge: badgeStyle
 }
 
 enum UserType {
@@ -294,9 +277,9 @@ const getHealthColumns = (items: TestHealthItem[], columns: TestHealthColumn[], 
             isSorted: false,
             isSortedDescending: true,
             onRender: (item: TestHealthItem) => {
-                const profile = !!item.profile ? item.profile : "N/A";
-                return <Stack style={{...healthStyles.badge, backgroundColor: profileColors.get(item.profile)}} horizontalAlign="center" horizontal>
-                            <Text title={profile} style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap'}}>{profile}</Text>
+                if (item.profile) return <ProfileBadge profile={item.profile} />;
+                return <Stack style={healthStyles.badge} horizontalAlign="center" horizontal>
+                            <Text title="N/A" style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap'}}>N/A</Text>
                         </Stack>
             },
             onColumnClick: (_, column) => onClickColumn(column),
@@ -312,9 +295,9 @@ const getHealthColumns = (items: TestHealthItem[], columns: TestHealthColumn[], 
             isSorted: false,
             isSortedDescending: true,
             onRender: (item: TestHealthItem) => {
-                const team = teamLabel(item.team) ?? "N/A";
-                return <Stack style={{...healthStyles.badge, paddingLeft: 8, backgroundColor: healthBadgeBackground(), borderLeft: teamColorBorder(testTeamHandler.colorOf(item.team) ?? teamColors.get(item.team))}} horizontalAlign="center" horizontal>
-                            <Text title={team} style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap'}}>{team}</Text>
+                if (item.team) return <TeamBadge team={item.team} />;
+                return <Stack style={{...healthStyles.badge, paddingLeft: 8, backgroundColor: healthBadgeBackground(), borderLeft: teamColorBorder()}} horizontalAlign="center" horizontal>
+                            <Text title="N/A" style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap'}}>N/A</Text>
                         </Stack>
             },
             onColumnClick: (_, column) => onClickColumn(column),
@@ -629,8 +612,6 @@ const TestHealthTimes: React.FC<{ test: TestHealthItem }> = ({test}) => {
             </Stack> 
 }
 
-
-const usersInfoCache = new UsersInfoCache();
 
 type DeepLinkState = {
     directMessage: {
@@ -1168,7 +1149,7 @@ const TestHealthDetailsModal: React.FC<{ test: TestHealthItem, handler: TestData
     return <Modal isOpen={true} isBlocking={true} topOffsetFixed={true} styles={{ main: { padding: 4, width: 'calc(100vw - 300px)', hasBeenOpened: false, top: "80px", position: "absolute" } }} onDismiss={() => onDismiss()} >
             <Stack grow>
                 <Stack horizontal verticalAlign="center">
-                    <Stack><Text style={{ paddingLeft: 8, fontSize: 16, fontWeight: 600 }}>Health Details - {title}</Text></Stack>
+                    <Stack><Text title={test.nameRef.key} style={{ paddingLeft: 8, fontSize: 16, fontWeight: 600 }}>Health Details - {title}</Text></Stack>
                     <Stack grow />
                     {test.isTransient &&
                         <Stack style={{ paddingRight: 6 }} title="Commit changes">
@@ -1267,21 +1248,7 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
     stateRef.current = healthListState;
 
     // stream-wide values, the pickers list them all and colors hold across filters
-    const updateColorDomains = useCallback((items: TestHealthItem[]) => {
-        const collect = (key: 'profile' | 'team' | 'harness') => {
-            const values = new Map(handler.getAllStreamTestMetaValues(key).map(v => [v.toLowerCase(), v]));
-            items.forEach(i => {
-                const value = i[key];
-                if (value && !values.has(value.toLowerCase())) {
-                    values.set(value.toLowerCase(), value);
-                }
-            });
-            return Array.from(values.values()).sort((a, b) => a.localeCompare(b));
-        };
-        profileColors.setDomain(collect('profile'));
-        teamColors.setDomain(collect('team'));
-        harnessColors.setDomain(collect('harness'));
-    }, [handler]);
+    const updateColorDomains = useCallback((items: TestHealthItem[]) => syncMetaColorDomains(handler, items), [handler]);
 
     const initHealthListData = useCallback(() => {
         const initItems = getTestHealthItems(handler, handler.stream);
