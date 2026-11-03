@@ -40,8 +40,8 @@
 #define UE59_MCP_HAS_AGENT_INSTANCE 0
 #endif
 
-// POSIX random source and file modes: Unix, Apple and the web (emscripten's /dev/urandom); not the other Microsoft platforms
-#if PLATFORM_UNIX || PLATFORM_APPLE
+// POSIX random source and file modes: Unix, Apple, Android and the web (emscripten's /dev/urandom); the Microsoft platforms use BCrypt
+#if PLATFORM_UNIX || PLATFORM_APPLE || PLATFORM_ANDROID
 #define UE59_MCP_POSIX_FILES 1
 #elif defined(PLATFORM_HTML5) && PLATFORM_HTML5
 #define UE59_MCP_POSIX_FILES 1
@@ -49,10 +49,10 @@
 #define UE59_MCP_POSIX_FILES 0
 #endif
 
-#if PLATFORM_WINDOWS
-#include "Windows/AllowWindowsPlatformTypes.h"
+#if PLATFORM_MICROSOFT
+#include "Microsoft/AllowMicrosoftPlatformTypes.h"
 #include <bcrypt.h>
-#include "Windows/HideWindowsPlatformTypes.h"
+#include "Microsoft/HideMicrosoftPlatformTypes.h"
 #elif UE59_MCP_POSIX_FILES
 #include <stdio.h>
 #include <sys/stat.h>
@@ -212,7 +212,7 @@ namespace UE::ModelContextProtocol::UE59
 		bool FillSecureRandom(TArray<uint8>& OutBytes, int32 NumBytes)
 		{
 			OutBytes.SetNumZeroed(NumBytes);
-#if PLATFORM_WINDOWS
+#if PLATFORM_MICROSOFT
 			return BCRYPT_SUCCESS(BCryptGenRandom(nullptr, OutBytes.GetData(), static_cast<ULONG>(NumBytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG));
 #elif UE59_MCP_POSIX_FILES
 			FILE* Random = fopen("/dev/urandom", "rb");
@@ -224,7 +224,8 @@ namespace UE::ModelContextProtocol::UE59
 			fclose(Random);
 			return Read == static_cast<size_t>(NumBytes);
 #else
-			// No secure source wired up here: no auth token (the token file is a desktop feature)
+			// Remaining platforms: their secure random APIs live in their platform extensions; until one is wired here
+			// the server runs without an auth token file on them (disabled-inventory/int.md)
 			return false;
 #endif
 		}
