@@ -709,7 +709,7 @@ void FGlobalShaderMapId::AppendKeyString(FString& KeyString, const TArray<FShade
 		KeyString.AppendChar('_');
 	}
 
-	AppendKeyStringShaderDependencies(Dependencies, ShaderPipelineTypeDependencies, TConstArrayView<FVertexFactoryTypeDependency>(), LayoutParams, KeyString);
+	AppendKeyStringShaderDependencies(Dependencies, ShaderPipelineTypeDependencies, TConstArrayView<FVertexFactoryTypeDependency>(), LayoutParams, ShaderPlatform, KeyString);
 
 	// Extra logic, just for Global shaders
 	for (const FShaderTypeDependency& ShaderTypeDependency : Dependencies)

@@ -4741,6 +4741,7 @@ FSHAHash GetShaderTypeLayoutHash(const FTypeLayoutDesc& TypeDesc, FPlatformTypeL
 void AppendKeyStringShaderDependencies(
 	TConstArrayView<FShaderTypeDependency> ShaderTypeDependencies,
 	FPlatformTypeLayoutParameters LayoutParams,
+	EShaderPlatform ShaderPlatform,
 	FString& OutKeyString,
 	bool bIncludeSourceHashes)
 {
@@ -4750,6 +4751,7 @@ void AppendKeyStringShaderDependencies(
 		TConstArrayView<FShaderPipelineTypeDependency>(),
 		TConstArrayView<FVertexFactoryTypeDependency>(),
 		LayoutParams,
+		ShaderPlatform,
 		OutKeyString,
 		bIncludeSourceHashes);
 }
@@ -4759,12 +4761,13 @@ void AppendKeyStringShaderDependencies(
 	TConstArrayView<FShaderPipelineTypeDependency> ShaderPipelineTypeDependencies,
 	TConstArrayView<FVertexFactoryTypeDependency> VertexFactoryTypeDependencies,
 	FPlatformTypeLayoutParameters LayoutParams,
+	EShaderPlatform ShaderPlatform,
 	FString& OutKeyString,
 	bool bIncludeSourceHashes)
 {
 	FShaderKeyGenerator KeyGen(OutKeyString);
 	AppendShaderDependencies(KeyGen, ShaderTypeDependencies, ShaderPipelineTypeDependencies,
-		VertexFactoryTypeDependencies, LayoutParams, bIncludeSourceHashes);
+		VertexFactoryTypeDependencies, LayoutParams, ShaderPlatform, bIncludeSourceHashes);
 }
 
 void AppendShaderDependencies(
@@ -4773,6 +4776,7 @@ void AppendShaderDependencies(
 	TConstArrayView<FShaderPipelineTypeDependency> ShaderPipelineTypeDependencies,
 	TConstArrayView<FVertexFactoryTypeDependency> VertexFactoryTypeDependencies,
 	FPlatformTypeLayoutParameters LayoutParams,
+	EShaderPlatform ShaderPlatform,
 	bool bIncludeSourceHashes)
 {
 	FMemMark MemMark(FMemStack::Get());
@@ -4802,7 +4806,7 @@ void AppendShaderDependencies(
 		ERayTracingPayloadType RayTracingPayloadType = ShaderType->GetRayTracingPayloadType(ShaderTypeDependency.PermutationId);
 		KeyGen.Append(static_cast<uint32>(RayTracingPayloadType));
 		KeyGen.AppendSeparator();
-		KeyGen.Append(GetRayTracingPayloadTypeMaxSize(RayTracingPayloadType));
+		KeyGen.Append(GetRayTracingPayloadTypeMaxSize(RayTracingPayloadType, ShaderPlatform));
 
 		if (bIncludeSourceHashes)
 		{

@@ -108,7 +108,7 @@ bool FComputeKernelShaderMapId::operator==(const FComputeKernelShaderMapId& InRe
 }
 
 #if WITH_EDITOR
-void FComputeKernelShaderMapId::AppendKeyString(FString& OutKeyString) const
+void FComputeKernelShaderMapId::AppendKeyString(EShaderPlatform InShaderPlatform, FString& OutKeyString) const
 {
 	OutKeyString.Appendf(TEXT("%llX"), ShaderCodeHash);
 	OutKeyString.AppendChar('_');
@@ -124,7 +124,7 @@ void FComputeKernelShaderMapId::AppendKeyString(FString& OutKeyString) const
 	LayoutParams.AppendKeyString(OutKeyString);
 
 	// Add the inputs for any shaders that are stored inline in the shader map
-	AppendKeyStringShaderDependencies(MakeArrayView(ShaderTypeDependencies), LayoutParams, OutKeyString);
+	AppendKeyStringShaderDependencies(MakeArrayView(ShaderTypeDependencies), LayoutParams, InShaderPlatform, OutKeyString);
 }
 
 /**
@@ -243,7 +243,7 @@ static UE::DerivedData::FCacheKey GetComputeKernelShaderMapKey(const FComputeKer
 
 	FString CoreShaderMapKey;
 	ShaderMapAppendKeyString(InPlatform, CoreShaderMapKey);
-	InShaderMapId.AppendKeyString(CoreShaderMapKey);
+	InShaderMapId.AppendKeyString(InPlatform, CoreShaderMapKey);
 	KeyBuilder << CoreShaderMapKey;
 
 	static UE::DerivedData::FCacheBucket Bucket(UTF8TEXTVIEW("ComputeKernel"));

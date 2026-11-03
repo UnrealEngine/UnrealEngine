@@ -96,7 +96,7 @@ public:
 
 #if WITH_EDITOR
 	/** Appends string representations of this Id to a key string. */
-	void AppendKeyString(FString& OutKeyString) const;
+	void AppendKeyString(EShaderPlatform InShaderPlatform, FString& OutKeyString) const;
 #endif // WITH_EDITOR
 
 	/** Returns true if the requested shader type is a dependency of this shader map Id. */
