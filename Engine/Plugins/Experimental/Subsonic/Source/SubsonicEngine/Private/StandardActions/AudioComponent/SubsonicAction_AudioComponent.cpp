@@ -88,7 +88,7 @@ namespace UE::Subsonic
 		return LOCTEXT("AudioComponentPlayHeader", "{Type} {Name} with {Context.Sound}");
 	}
 
-	void FSubsonicEventAction_AudioComponentPlay::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
+	void FSubsonicEventAction_AudioComponentPlay::IsDataValid(const Core::FSubsonicEventCollectionDefinition& /*Definition*/, const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
 	{
 		if (Context.Sound == nullptr)
 		{

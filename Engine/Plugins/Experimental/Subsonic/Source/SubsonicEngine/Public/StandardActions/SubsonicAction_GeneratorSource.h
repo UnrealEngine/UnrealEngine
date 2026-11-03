@@ -278,7 +278,7 @@ namespace UE::Subsonic
 #if WITH_EDITOR
 		virtual const FSlateBrush* GetEditorIcon() const override;
 
-		virtual void IsDataValid(const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
+		virtual void IsDataValid(const Core::FSubsonicEventCollectionDefinition& Definition, const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 
 		// Shows TriggerMode and Parameters unless Sound mode's sound is set and is not a plain wave.
 		virtual bool IsPropertyVisible(FName PropertyName) const override;
@@ -318,7 +318,7 @@ namespace UE::Subsonic
 
 		virtual FText GetHeaderFormat() const override;
 
-		virtual void IsDataValid(const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
+		virtual void IsDataValid(const Core::FSubsonicEventCollectionDefinition& Definition, const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 #endif // WITH_EDITOR
 
 	public:

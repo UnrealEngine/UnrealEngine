@@ -23,7 +23,7 @@ and the on-disk data layout are treated as freely breakable. The plugin carries 
 [Development conventions](#development-conventions).
 
 Automated coverage is thin: CQTest classes over the collection model, asset tags, GeneratorSource
-action validation, and the editor's event view registry and card models (see [Testing](#testing)).
+action validation, Delay Event's parameter overrides, and the editor's event view registry and card models (see [Testing](#testing)).
 The generator-source playback path and the rest of the editor have no automated coverage, so
 changes there are validated by hand.
 
@@ -53,7 +53,7 @@ type; the first compatible match wins:
 
 | Order | Scope | Written by |
 |---|---|---|
-| 0 | Event Instance | The store passed to one `ExecuteEvent` call |
+| 0 | Event Instance | The store passed to one `ExecuteEvent` call, such as a Delay Event's parameter overrides |
 | 1 | Event Definition | Authored on the event |
 | 2 | Executor | `SetParameters` on the executor |
 | 3 | Collection | Authored on the collection |
@@ -135,6 +135,8 @@ Then:
   `FAudioDeviceManager` from core.
 - Override the editor-only hooks you need: `GetHeaderFormat`, `GetDisplayInfo`, `GetEditorIcon`,
   `IsDataValid`, `IsPropertyVisible`, `OnPostLoad`, `OnPostEditChange`, `InitializeDefaultName`.
+  `IsDataValid` is handed the collection being validated, so an action can check what it names
+  elsewhere in it, such as the event a Delay Event executes.
   `GetHeaderFormat` makes the row header read as a sentence around the type picker, the name selector
   and asset pickers, such as `{Type} of {Name} to {Modifier.Attenuation}`. `GetDisplayInfo` follows
   the header, so it leaves out what the header shows. `InitializeDefaultName` only reaches an action
@@ -173,7 +175,7 @@ Full recipe, and the test for whether a subscriber is warranted, in
 | `SubsonicCore` | Runtime | The authoring model with no engine-audio dependency: collection / event / action definitions, parameter stores, the binding resolver, handles, the executor, the registry interface, and validation. |
 | `SubsonicEngine` | Runtime | Everything touching the audio engine: the asset UObject, the subsystem and registry implementation, the shipped actions, and the subscribers owning audio components and generator sources. |
 | `SubsonicEditor` | UncookedOnly | The asset editor and its audition preview world, details customizations, the binding chip, the parameter-bag schema, the Blueprint K2 nodes, and the subsystem holding the action, collection, and favorite registries behind the event picker. |
-| `SubsonicEngineTest` | UncookedOnly | CQTest coverage for the model, binding, and asset tags. |
+| `SubsonicEngineTest` | UncookedOnly | CQTest coverage for the model, binding, asset tags, and Delay Event's parameter overrides. |
 
 Dependency direction is strictly `SubsonicCore <- SubsonicEngine <- SubsonicEditor`. `SubsonicCore`
 never includes an `AudioDevice` header; runtime code needing one lives in `SubsonicEngine` behind
@@ -287,10 +289,15 @@ live in `SubsonicEditor` under `Private/Tests`, next to the private types they c
 | `Audio.Subsonic.Engine` | `SubsonicEngineTest` | Collection creation and executor dispatch |
 | `Audio.Subsonic.Engine.CollectionAssetTags` | `SubsonicEngineTest` | Event duplication semantics, asset-registry tag round-trip |
 | `Audio.Subsonic.Engine.GeneratorSourceActions` | `SubsonicEngineTest` | The Play Source base parameters' built-in store; what each sound mode picks (Sound mode its one entry, the Random and Shuffle rules among plain waves, Shuffle's state asked for only by Shuffle, nothing from the abstract selector base); how a mode change conforms the one sounds array; how the trigger mode decides whether a sound loops and how many may play, including a MetaSound with and without the OneShot interface; the sounds Play Source warns on in each mode; and when the Inspector shows the trigger mode and the base parameters |
-| `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions; Play Source card sound resolution, when the card shows, sound acceptance, drop rules in each mode, a mode change keeping one array of what the mode plays, the selection rules the drop-down lists, and the Set Sound, mode and rule, Add Waves (which keeps a selector's rule) and Remove Wave (which moves later bindings with their waves) transactions; knob arc mapping (pitch among them), bypass ends, readouts, edited state, time limits (a selector's longest wave among them), bindings, the lane envelope and window, and the knob edit transaction; action type menu groups (a parent's Category, every standard action grouped) and listing; name types (which action members are name slots, the names a collection's sibling and referenced events author for a type, recency order, which names carry over when an action's type changes, and how typed text becomes a name); action row headers (how a header format splits into words and member arguments, the widget each argument shows, an asset picker for a set of assets, what an action with no format reads as, and the sentences the standard actions read as) |
+| `Audio.Subsonic.Engine.EventDispatchActions` | `SubsonicEngineTest` | Delay Event's parameter overrides: validation flagging each override its event does not define, marks Private, or defines as another type, but not against an event the collection does not define or a bound event name; execution forwarding an override of the event's own parameter while dropping one of a collection parameter it would shadow; and a pending delay keeping a UObject it forwards from GC until its executor stops |
+| `Audio.Subsonic.Editor` | `SubsonicEditor` | Waveform lane peak binning, envelope gain, envelope outline and its gain-to-height mapping, which lane handle a press takes (bars, ramps, level) and how far a drag moves it, and clip rule; event view registry lookup and scoped action edit transactions; Play Source card sound resolution, when the card shows, sound acceptance, drop rules in each mode, a mode change keeping one array of what the mode plays, the selection rules the drop-down lists, and the Set Sound, mode and rule, Add Waves (which keeps a selector's rule) and Remove Wave (which moves later bindings with their waves) transactions; knob arc mapping (pitch among them), bypass ends, readouts, edited state, time limits (a selector's longest wave among them), bindings, the lane envelope and window, and the knob edit transaction; action type menu groups (a parent's Category, every standard action grouped, the Delay Event actions under Event) and listing (a Hidden type left out, as an Abstract one is); name types (which action members are name slots, the names a collection's sibling and referenced events author for a type, recency order, which names carry over when an action's type changes, and how typed text becomes a name); action row headers (how a header format splits into words and member arguments, the widget each argument shows, an asset picker for a set of assets, what an action with no format reads as, and the sentences the standard actions read as) |
 
-No test needs an audio device, world, or rendering context, so they run in any editor target that
-enables the plugin. Filter on `Audio.Subsonic` to run everything.
+No test needs a rendering context. The executor host and Delay Event execution tests spawn a world,
+and Delay Event's two execution tests need an audio device too, as the subscriber that executes its
+event lives on one: run with `-nosound`, they skip with a warning, so run
+`Audio.Subsonic.Engine.EventDispatchActions` with audio enabled to cover them. The rest need neither,
+so they run in any editor target that enables the plugin. Filter on `Audio.Subsonic` to run
+everything.
 
 Assert on behaviour, not log text: expected-log matching is order-dependent across a test group, so
 inserting a test can silently stop an existing one's expectations from matching.
@@ -351,6 +358,8 @@ Detail lives in the header that owns the feature. Paths relative to `Source/`.
 | The modifier pattern and one-modifier action shells | `SubsonicEngine/Private/StandardActions/AudioComponent/SubsonicAudioComponentModifierBase.h` |
 | The MetaSound Template actions: Play MetaSound Template (a transient MetaSound built from any MetaSound document template, with values for its graph inputs), Stop MetaSound Template | `SubsonicEngine/Private/StandardActions/MetaSoundTemplate/SubsonicAction_MetaSoundTemplate.h` |
 | Transient MetaSounds built per action and executor at executor registration, live edits to playing voices | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicMetaSoundTemplateSubscriber.h` |
+| The event dispatch actions, both listed under Event in the action type menu: Delay Event (an event of the executor's collection, after a delay or at once, keyed by its delay name, with parameter overrides forwarded as the event's Event Instance store; only an override naming a Public parameter of the event, of its type, reaches it, the rest dropped with a warning and flagged by validation), Cancel Delay Event | `SubsonicEngine/Private/StandardActions/SubsonicAction_EventDispatch.h` |
+| Pending delayed events per executor and delay name, the parameters each forwards, their UObjects kept from GC until the delay ends, the cycle guard on immediate executions | `SubsonicEngine/Private/StandardEventSubscribers/SubsonicEventDispatchSubscriber.h` |
 | The asset editor: tree, inspector, audition, clipboard, transactions, undo | `SubsonicEditor/Private/SubsonicEventCollectionEditor.h` |
 | The action type menu (Add Action and an action row's type picker): groups by `Category`, search, keyboard picking | `SubsonicEditor/Private/SSubsonicSelectActionMenu.h` |
 | Name types: the `SubsonicNameType` marker, the names an action offers (its collection's sibling events and referenced collections, per type), recency order, the name selector on action rows and in the Inspector, renaming a name across the collection's own events, asking for a new action's name on its card | `SubsonicEditor/Private/SubsonicNameTypes.h`, `SSubsonicNameSelector.h`, `SubsonicEventCollectionEditor.h` |

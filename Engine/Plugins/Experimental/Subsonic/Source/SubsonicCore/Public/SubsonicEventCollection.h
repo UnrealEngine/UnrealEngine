@@ -129,9 +129,10 @@ namespace UE::Subsonic::Core
 
 		// Per-action self-validation. Overrides emit findings describing configuration problems with
 		// this action (e.g. a required asset is unset); the pass fills in the owning event name and
-		// this action's index where an override left them unset (see SubsonicValidation.h). Base
-		// implementation is a no-op.
-		virtual void IsDataValid(const FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Validation::FSubsonicDataValidationContext>& OutValidationContext) const { }
+		// this action's index where an override left them unset (see SubsonicValidation.h). Definition
+		// is the collection being validated, for rules that compare actions across its effective events.
+		// Base implementation is a no-op.
+		virtual void IsDataValid(const FSubsonicEventCollectionDefinition& Definition, const FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Validation::FSubsonicDataValidationContext>& OutValidationContext) const { }
 
 		// Whether the Inspector shows the member property PropertyName. Override to hide a member that
 		// applies only to some configurations of the action, such as a parameter set for one kind of

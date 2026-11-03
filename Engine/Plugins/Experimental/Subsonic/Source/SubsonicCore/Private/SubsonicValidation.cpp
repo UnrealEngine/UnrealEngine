@@ -61,7 +61,7 @@ namespace UE::Subsonic::Core::Validation
 				}
 
 				const int32 FirstIndex = OutValidationContext.Num();
-				ActionMemory->IsDataValid(Event, ActionIndex, OutValidationContext);
+				ActionMemory->IsDataValid(Definition, Event, ActionIndex, OutValidationContext);
 				ValidationPrivate::StampFindings(OutValidationContext, FirstIndex, EventName, ActionIndex);
 			}
 		}

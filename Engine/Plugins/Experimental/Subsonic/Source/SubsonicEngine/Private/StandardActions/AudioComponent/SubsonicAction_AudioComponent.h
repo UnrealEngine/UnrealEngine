@@ -52,7 +52,7 @@ namespace UE::Subsonic
 #if WITH_EDITOR
 		virtual const FSlateBrush* GetEditorIcon() const override;
 		virtual FText GetHeaderFormat() const override;
-		virtual void IsDataValid(const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
+		virtual void IsDataValid(const Core::FSubsonicEventCollectionDefinition& Definition, const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 		virtual void OnPostLoad() override;
 
 		// Drops the parameters the Sound does not expose, which a Sound set outside the Inspector, such as from the row

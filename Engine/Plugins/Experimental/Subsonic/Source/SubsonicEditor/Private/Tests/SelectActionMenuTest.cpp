@@ -16,6 +16,7 @@ namespace UE::Subsonic::Editor::Test
 	namespace SelectActionMenuTestPrivate
 	{
 		const FString AudioComponentCategory = TEXT("Audio Component (Legacy)");
+		const FString EventCategory = TEXT("Event");
 		const FString GeneratorSourceCategory = TEXT("Generator Source");
 
 		// Most standard actions are private to SubsonicEngine, so they are found by path.
@@ -45,13 +46,28 @@ namespace UE::Subsonic::Editor::Test
 			ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*PlayTemplate), AudioComponentCategory));
 		}
 
+		TEST_METHOD(DelayEventActionsAreListedUnderEvent)
+		{
+			using namespace SelectActionMenuTestPrivate;
+
+			for (const TCHAR* StructName : { TEXT("SubsonicEventAction_DelayEvent"), TEXT("SubsonicEventAction_DelayEvent_Cancel") })
+			{
+				const UScriptStruct* Action = FindEngineAction(StructName);
+				ASSERT_THAT(IsNotNull(Action));
+				ASSERT_THAT(IsTrue(SelectActionMenu::IsListed(*Action)));
+				ASSERT_THAT(AreEqual(SelectActionMenu::GetCategory(*Action), EventCategory));
+			}
+		}
+
 		TEST_METHOD(HiddenAndAbstractActionsAreNotListed)
 		{
 			using namespace SelectActionMenuTestPrivate;
 
-			const UScriptStruct* DelayEvent = FindEngineAction(TEXT("SubsonicEventAction_DelayEvent"));
-			ASSERT_THAT(IsNotNull(DelayEvent));
-			ASSERT_THAT(IsFalse(SelectActionMenu::IsListed(*DelayEvent)));
+			// No standard action is Hidden without being Abstract, so the engine tests' recording action stands in for one.
+			const UScriptStruct* HiddenAction = FindObject<UScriptStruct>(nullptr, TEXT("/Script/SubsonicEngineTest.SubsonicExecutorHostTestAction"));
+			ASSERT_THAT(IsNotNull(HiddenAction));
+			ASSERT_THAT(IsFalse(HiddenAction->HasMetaData(TEXT("Abstract"))));
+			ASSERT_THAT(IsFalse(SelectActionMenu::IsListed(*HiddenAction)));
 
 			const UScriptStruct* ModifierActionBase = FindEngineAction(TEXT("SubsonicEventAction_AudioComponentModifierActionBase"));
 			ASSERT_THAT(IsNotNull(ModifierActionBase));
@@ -79,7 +95,7 @@ namespace UE::Subsonic::Editor::Test
 
 				++NumListed;
 				const FString Category = SelectActionMenu::GetCategory(ActionStruct);
-				if (Category != AudioComponentCategory && Category != GeneratorSourceCategory)
+				if (Category != AudioComponentCategory && Category != EventCategory && Category != GeneratorSourceCategory)
 				{
 					Ungrouped.Add(ActionStruct.GetName());
 				}

@@ -164,7 +164,7 @@ namespace UE::Subsonic
 		return Super::GetEditorIcon();
 	}
 
-	void FSubsonicEventAction_MetaSoundTemplatePlay::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
+	void FSubsonicEventAction_MetaSoundTemplatePlay::IsDataValid(const Core::FSubsonicEventCollectionDefinition& /*Definition*/, const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
 	{
 		using namespace Subsonic::Core::Validation;
 

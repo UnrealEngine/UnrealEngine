@@ -32,7 +32,7 @@ namespace UE::Subsonic
 
 		virtual const FSlateBrush* GetEditorIcon() const override;
 
-		virtual void IsDataValid(const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
+		virtual void IsDataValid(const Core::FSubsonicEventCollectionDefinition& Definition, const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 
 		// A committed template change syncs SourceParameters to the template's graph inputs.
 		// Every edit, drag steps included, reaches the sounds this action is playing.

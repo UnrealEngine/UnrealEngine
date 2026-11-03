@@ -23,9 +23,11 @@ namespace UE::Subsonic::Core
 	 * raises an editor warning is silent in a packaged build.
 	 *
 	 * Producers are the pass's own empty-event-name check, each action's IsDataValid override, and
-	 * the inheritance-signature checks. An action override need not know its row context: the pass
-	 * stamps the owning event name and action index onto findings that left them unset, and only
-	 * where unset, so an override may deliberately attribute a finding elsewhere.
+	 * the inheritance-signature checks. The pass hands each override the definition under validation,
+	 * so an action can check what it names elsewhere in the collection, such as the event a Delay
+	 * Event executes. An action override need not know its row context: the pass stamps the owning
+	 * event name and action index onto findings that left them unset, and only where unset, so an
+	 * override may deliberately attribute a finding elsewhere.
 	 *
 	 * Two filtering rules mean absence of a row diagnostic does not imply validity: Info findings
 	 * are discarded, and a Warning or Error the pass could not attribute to a specific event and

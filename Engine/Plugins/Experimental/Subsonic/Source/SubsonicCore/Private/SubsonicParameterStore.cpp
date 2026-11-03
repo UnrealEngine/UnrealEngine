@@ -102,7 +102,12 @@ namespace UE::Subsonic
 
 	void FSubsonicParameterStore::MergeFrom(const FSubsonicParameterStore& Other)
 	{
-		const UPropertyBag* OtherBagStruct = Other.Parameters.GetPropertyBagStruct();
+		MergeFrom(Other.Parameters);
+	}
+
+	void FSubsonicParameterStore::MergeFrom(const FInstancedPropertyBag& Other)
+	{
+		const UPropertyBag* OtherBagStruct = Other.GetPropertyBagStruct();
 		if (!OtherBagStruct)
 		{
 			return;
@@ -116,7 +121,7 @@ namespace UE::Subsonic
 
 		// Ensure all properties from Other exist in this bag, then overwrite the values.
 		Parameters.AddProperties(OtherDescs);
-		Parameters.CopyMatchingValuesByName(Other.Parameters);
+		Parameters.CopyMatchingValuesByName(Other);
 	}
 
 	const FPropertyBagPropertyDesc* FSubsonicParameterStore::FindPropertyDescByName(FName SanitizedBagName) const

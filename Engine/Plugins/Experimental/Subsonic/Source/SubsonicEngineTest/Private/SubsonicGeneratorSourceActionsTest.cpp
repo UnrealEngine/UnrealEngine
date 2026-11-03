@@ -32,9 +32,10 @@ namespace UE::Subsonic::Test
 		// Keys rather than messages, so the checks survive rewording.
 		TArray<FString> ValidateAction(const FActionStruct& Action)
 		{
+			const Core::FSubsonicEventCollectionDefinition Definition;
 			Core::FSubsonicEvent OwningEvent;
 			TArray<Core::Validation::FSubsonicDataValidationContext> Findings;
-			Action.Get().IsDataValid(OwningEvent, 0, Findings);
+			Action.Get().IsDataValid(Definition, OwningEvent, 0, Findings);
 
 			TArray<FString> Keys;
 			for (const Core::Validation::FSubsonicDataValidationContext& Finding : Findings)

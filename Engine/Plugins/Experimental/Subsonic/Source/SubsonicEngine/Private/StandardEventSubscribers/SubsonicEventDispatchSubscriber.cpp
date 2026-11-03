@@ -4,6 +4,7 @@
 
 #include "SubsonicCoreLog.h"
 #include "SubsonicExecutor.h"
+#include "UObject/UObjectGlobals.h"
 
 
 namespace UE::Subsonic
@@ -13,6 +14,7 @@ namespace UE::Subsonic
 		struct FPendingDelay
 		{
 			FName EventName;
+			FSubsonicParameterStore Parameters;
 			float RemainingTime = 0.0f;
 			TWeakPtr<const Core::FSubsonicExecutor> WeakExecutor;
 		};
@@ -42,6 +44,16 @@ namespace UE::Subsonic
 			TSet<uint32> DispatchingExecutors;
 
 		public:
+			void AddReferencedObjects(FReferenceCollector& Collector, const UObject* Referencer)
+			{
+				// A parameter store's values live in a property bag, which reports them only through its UStruct's own
+				// AddStructReferencedObjects, so the plain AddPropertyReferences would miss every one.
+				for (TPair<FDelayKey, FPendingDelay>& Pair : PendingDelays)
+				{
+					Collector.AddPropertyReferencesWithStructARO(FSubsonicParameterStore::StaticStruct(), &Pair.Value.Parameters, Referencer);
+				}
+			}
+
 			void CancelDelayedEventByName(const Core::FExecutorScopeKey& InKey, FName DelayName)
 			{
 				FDelayKey Key;
@@ -56,7 +68,7 @@ namespace UE::Subsonic
 				DispatchingExecutors.Reset();
 			}
 
-			bool ExecuteWithCycleGuard(const Core::FSubsonicExecutor& InExecutor, FName EventName)
+			bool ExecuteWithCycleGuard(const Core::FSubsonicExecutor& InExecutor, FName EventName, const FSubsonicParameterStore& Parameters)
 			{
 				const uint32 ExecutorId = InExecutor.GetId();
 				if (DispatchingExecutors.Contains(ExecutorId))
@@ -65,7 +77,7 @@ namespace UE::Subsonic
 				}
 
 				DispatchingExecutors.Add(ExecutorId);
-				InExecutor.ExecuteEvent(EventName, { });
+				InExecutor.ExecuteEvent(EventName, Parameters);
 				DispatchingExecutors.Remove(ExecutorId);
 
 				return true;
@@ -91,6 +103,7 @@ namespace UE::Subsonic
 				const Core::FExecutorScopeKey& InKey,
 				FName DelayName,
 				FName EventName,
+				FSubsonicParameterStore Parameters,
 				float Delay,
 				TWeakPtr<const Core::FSubsonicExecutor> WeakExecutor)
 			{
@@ -100,6 +113,7 @@ namespace UE::Subsonic
 
 				FPendingDelay& Pending = PendingDelays.FindOrAdd(Key);
 				Pending.EventName = EventName;
+				Pending.Parameters = MoveTemp(Parameters);
 				Pending.RemainingTime = Delay;
 				Pending.WeakExecutor = MoveTemp(WeakExecutor);
 			}
@@ -124,7 +138,7 @@ namespace UE::Subsonic
 				{
 					if (TSharedPtr<const Core::FSubsonicExecutor> Executor = Pair.Value.WeakExecutor.Pin())
 					{
-						Executor->ExecuteEvent(Pair.Value.EventName, { });
+						Executor->ExecuteEvent(Pair.Value.EventName, Pair.Value.Parameters);
 					}
 				}
 			}
@@ -152,6 +166,17 @@ namespace UE::Subsonic
 		Super::Deinitialize();
 	}
 
+	void USubsonicEventDispatchSubscriber::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+	{
+		USubsonicEventDispatchSubscriber* This = CastChecked<USubsonicEventDispatchSubscriber>(InThis);
+		if (This->Impl.IsValid())
+		{
+			This->Impl->AddReferencedObjects(Collector, This);
+		}
+
+		Super::AddReferencedObjects(InThis, Collector);
+	}
+
 	void USubsonicEventDispatchSubscriber::CancelDelayedEventByName(const Core::FExecutorScopeKey& InKey, FName DelayName)
 	{
 		if (Impl.IsValid())
@@ -160,11 +185,11 @@ namespace UE::Subsonic
 		}
 	}
 
-	bool USubsonicEventDispatchSubscriber::ExecuteWithCycleGuard(const Core::FSubsonicExecutor& InExecutor, FName EventName)
+	bool USubsonicEventDispatchSubscriber::ExecuteWithCycleGuard(const Core::FSubsonicExecutor& InExecutor, FName EventName, const FSubsonicParameterStore& Parameters)
 	{
 		if (Impl.IsValid())
 		{
-			return Impl->ExecuteWithCycleGuard(InExecutor, EventName);
+			return Impl->ExecuteWithCycleGuard(InExecutor, EventName, Parameters);
 		}
 
 		return false;
@@ -186,12 +211,13 @@ namespace UE::Subsonic
 		const Core::FExecutorScopeKey& InKey,
 		FName DelayName,
 		FName EventName,
+		FSubsonicParameterStore Parameters,
 		float Delay,
 		TWeakPtr<const Core::FSubsonicExecutor> WeakExecutor)
 	{
 		if (Impl.IsValid())
 		{
-			Impl->ScheduleDelayedEventByName(InKey, DelayName, EventName, Delay, MoveTemp(WeakExecutor));
+			Impl->ScheduleDelayedEventByName(InKey, DelayName, EventName, MoveTemp(Parameters), Delay, MoveTemp(WeakExecutor));
 		}
 	}
 

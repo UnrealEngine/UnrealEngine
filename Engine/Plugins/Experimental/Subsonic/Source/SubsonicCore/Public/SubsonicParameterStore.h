@@ -102,6 +102,10 @@ namespace UE::Subsonic
 		// existing value with the same name.
 		UE_API void MergeFrom(const FSubsonicParameterStore& Other);
 
+		// The same overlay from a bare bag, whose property names are already bag keys. Access levels
+		// are untouched, as above.
+		UE_API void MergeFrom(const FInstancedPropertyBag& Other);
+
 		// Returns the bag's property descriptor for SanitizedBagName, or nullptr if absent.
 		UE_API const FPropertyBagPropertyDesc* FindPropertyDescByName(FName SanitizedBagName) const;
 
