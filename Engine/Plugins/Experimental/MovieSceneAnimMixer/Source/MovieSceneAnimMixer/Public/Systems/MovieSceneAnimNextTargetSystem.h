@@ -40,16 +40,12 @@ struct FMovieSceneAnimMixerEvaluationModifier : public UE::UAF::IEvaluationModif
  * Targets an Unreal Animation Framework system. Delivers the mixer's result by whichever route is chosen here, or
  * by the best route the system supports when left automatic.
  */
-USTRUCT(meta=(DisplayName="UAF Module Injection"))
+USTRUCT(meta=(DisplayName="UAF Module Injection", PythonType))
 struct MOVIESCENEANIMMIXER_API FMovieSceneAnimNextInjectionTarget : public FMovieSceneMixedAnimationTarget
 {
 	GENERATED_BODY()
 
-	FMovieSceneAnimNextInjectionTarget(const FAnimNextSoftVariableReference& InVariableReference)
-		: InjectionSite(InVariableReference)
-	{
-
-	}
+	FMovieSceneAnimNextInjectionTarget(const FAnimNextSoftVariableReference& InVariableReference);
 
 	FMovieSceneAnimNextInjectionTarget()
 		: InjectionSite()

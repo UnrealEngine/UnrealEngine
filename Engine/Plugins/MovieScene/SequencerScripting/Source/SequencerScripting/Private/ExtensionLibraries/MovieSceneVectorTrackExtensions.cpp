@@ -2,14 +2,19 @@
 
 #include "ExtensionLibraries/MovieSceneVectorTrackExtensions.h"
 #include "Tracks/MovieSceneVectorTrack.h"
+#include "SequencerScriptingAccess.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneVectorTrackExtensions)
 
 void UMovieSceneFloatVectorTrackExtensions::SetNumChannelsUsed(UMovieSceneFloatVectorTrack* Track, int32 InNumChannelsUsed)
 {
-	if (!Track)
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, true, TEXT("Cannot call SetNumChannelsUsed on a null track")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetNumChannelsUsed on a null track"), ELogVerbosity::Error);
+		return;
+	}
+	if (InNumChannelsUsed < 2 || InNumChannelsUsed > 4)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("A vector track uses 2, 3 or 4 channels"));
 		return;
 	}
 
@@ -21,9 +26,8 @@ void UMovieSceneFloatVectorTrackExtensions::SetNumChannelsUsed(UMovieSceneFloatV
 
 int32 UMovieSceneFloatVectorTrackExtensions::GetNumChannelsUsed(UMovieSceneFloatVectorTrack* Track)
 {
-	if (!Track)
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, false, TEXT("Cannot call GetNumChannelsUsed on a null track")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetNumChannelsUsed on a null track"), ELogVerbosity::Error);
 		return -1;
 	}
 
@@ -32,9 +36,13 @@ int32 UMovieSceneFloatVectorTrackExtensions::GetNumChannelsUsed(UMovieSceneFloat
 
 void UMovieSceneDoubleVectorTrackExtensions::SetNumChannelsUsed(UMovieSceneDoubleVectorTrack* Track, int32 InNumChannelsUsed)
 {
-	if (!Track)
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, true, TEXT("Cannot call SetNumChannelsUsed on a null track")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call SetNumChannelsUsed on a null track"), ELogVerbosity::Error);
+		return;
+	}
+	if (InNumChannelsUsed < 2 || InNumChannelsUsed > 4)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("A vector track uses 2, 3 or 4 channels"));
 		return;
 	}
 
@@ -46,9 +54,8 @@ void UMovieSceneDoubleVectorTrackExtensions::SetNumChannelsUsed(UMovieSceneDoubl
 
 int32 UMovieSceneDoubleVectorTrackExtensions::GetNumChannelsUsed(UMovieSceneDoubleVectorTrack* Track)
 {
-	if (!Track)
+	if (!UE::SequencerScripting::CheckObjectAccessForScripting(Track, false, TEXT("Cannot call GetNumChannelsUsed on a null track")))
 	{
-		FFrame::KismetExecutionMessage(TEXT("Cannot call GetNumChannelsUsed on a null track"), ELogVerbosity::Error);
 		return -1;
 	}
 

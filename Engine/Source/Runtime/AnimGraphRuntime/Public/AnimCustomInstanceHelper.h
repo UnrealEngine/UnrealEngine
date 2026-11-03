@@ -97,6 +97,7 @@ public:
 
 			{
 				InstanceClassType* SequencerInstance = NewObject<InstanceClassType>(InSkeletalMeshComponent, InstanceClassType::StaticClass());
+				InSkeletalMeshComponent->ClearAnimScriptInstance();
 				InSkeletalMeshComponent->AnimScriptInstance = SequencerInstance;
 				InSkeletalMeshComponent->AnimScriptInstance->InitializeAnimation();
 				bOutWasCreated = true;
@@ -214,6 +215,7 @@ public:
 						{
 							// clear before you remove
 							SequencerInterface->SetSourceAnimInstance(nullptr);
+							InSkeletalMeshComponent->ClearAnimScriptInstance();
 							InSkeletalMeshComponent->AnimScriptInstance = SourceAnimInstance;
 							bClearAnimScriptInstance = false;
 						}
@@ -241,6 +243,7 @@ public:
 					else if (SourceInstance)
 					{
 						SequencerInterface->SetSourceAnimInstance(nullptr);
+						InSkeletalMeshComponent->ClearAnimScriptInstance();
 						InSkeletalMeshComponent->AnimScriptInstance = SourceInstance;
 					}
 				}
@@ -256,6 +259,7 @@ public:
 				if (SourceInstance)
 				{
 					SequencerInterface->SetSourceAnimInstance(nullptr);
+					InSkeletalMeshComponent->ClearAnimScriptInstance();
 					InSkeletalMeshComponent->AnimScriptInstance = SourceInstance;
 					AnimInstance = SourceInstance;
 				}

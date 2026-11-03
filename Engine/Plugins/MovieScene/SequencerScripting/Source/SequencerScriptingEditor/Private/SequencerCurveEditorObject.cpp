@@ -4,7 +4,6 @@
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/ChannelModel.h"
-#include "MVVM/SectionModelStorageExtension.h"
 #include "MVVM/ViewModels/OutlinerViewModel.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/ViewModels/TrackModel.h"
@@ -20,14 +19,72 @@
 #include "Modification/Utils/ScopedCurveChange.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
 #include "Modification/Keys/CurveChangeDiff.h"
+#include "Misc/Optional.h"
+#include "SCurveEditorPanel.h"
+#include "SequencerScriptingAccess.h"
 
 //For custom colors on channels, stored in editor pref's
 #include "CurveEditorSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerCurveEditorObject)
 
+TSharedPtr<FCurveEditor> USequencerCurveEditorObject::GetCurveEditorOrRaise(const TCHAR* InOperation, const bool bInRequireOpen) const
+{
+	using namespace UE::SequencerScripting;
 
-TSharedPtr<FCurveEditor> USequencerCurveEditorObject::GetCurveEditor()
+	if (!CurrentSequencer.IsValid())
+	{
+		RaiseScriptingChannelError(FString::Printf(TEXT("%s requires an active Sequencer"), InOperation));
+		return nullptr;
+	}
+
+	const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor();
+	if (!CurveEditor.IsValid() || !CurveEditor->GetPanel().IsValid())
+	{
+		RaiseScriptingChannelError(FString::Printf(TEXT("%s requires a Sequencer with a Curve Editor"), InOperation));
+		return nullptr;
+	}
+
+	if (bInRequireOpen && !IsCurveEditorOpen())
+	{
+		RaiseScriptingChannelError(FString::Printf(TEXT("%s requires the Curve Editor to be open"), InOperation));
+		return nullptr;
+	}
+
+	return CurveEditor;
+}
+
+/** The panel view identifier behind a scripted view mode */
+static ECurveEditorViewID ToCurveEditorViewID(const ESequencerCurveEditorViewMode InViewMode)
+{
+	switch (InViewMode)
+	{
+	case ESequencerCurveEditorViewMode::Stacked:
+		return ECurveEditorViewID::Stacked;
+	case ESequencerCurveEditorViewMode::Normalized:
+		return ECurveEditorViewID::Normalized;
+	default:
+		return ECurveEditorViewID::Absolute;
+	}
+}
+
+/** The scripted view mode behind a panel view identifier, unset for a custom or combined identifier */
+static TOptional<ESequencerCurveEditorViewMode> ToSequencerCurveEditorViewMode(const ECurveEditorViewID InViewID)
+{
+	switch (InViewID)
+	{
+	case ECurveEditorViewID::Absolute:
+		return ESequencerCurveEditorViewMode::Absolute;
+	case ECurveEditorViewID::Stacked:
+		return ESequencerCurveEditorViewMode::Stacked;
+	case ECurveEditorViewID::Normalized:
+		return ESequencerCurveEditorViewMode::Normalized;
+	default:
+		return TOptional<ESequencerCurveEditorViewMode>();
+	}
+}
+
+TSharedPtr<FCurveEditor> USequencerCurveEditorObject::GetCurveEditor() const
 {
 	using namespace UE::Sequencer;
 	if (CurrentSequencer.IsValid())
@@ -54,7 +111,7 @@ void USequencerCurveEditorObject::OpenCurveEditor()
 	}
 }
 
-bool USequencerCurveEditorObject::IsCurveEditorOpen()
+bool USequencerCurveEditorObject::IsCurveEditorOpen() const
 {
 	using namespace UE::Sequencer;
 	if (CurrentSequencer.IsValid())
@@ -149,6 +206,57 @@ void USequencerCurveEditorObject::EmptySelection()
 	{
 		CurveEditor->Selection.Clear();
 	}
+}
+
+void USequencerCurveEditorObject::SetViewMode(const ESequencerCurveEditorViewMode ViewMode)
+{
+	if (const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditorOrRaise(TEXT("SetViewMode"), false))
+	{
+		CurveEditor->GetPanel()->SetViewMode(ToCurveEditorViewID(ViewMode));
+	}
+}
+
+ESequencerCurveEditorViewMode USequencerCurveEditorObject::GetViewMode() const
+{
+	const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditorOrRaise(TEXT("GetViewMode"), false);
+	if (!CurveEditor.IsValid())
+	{
+		return ESequencerCurveEditorViewMode::Absolute;
+	}
+
+	const TOptional<ESequencerCurveEditorViewMode> ViewMode = ToSequencerCurveEditorViewMode(CurveEditor->GetPanel()->GetViewMode());
+	if (!ViewMode.IsSet())
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("GetViewMode found a view mode that is not Absolute, Stacked or Normalized"));
+		return ESequencerCurveEditorViewMode::Absolute;
+	}
+
+	return ViewMode.GetValue();
+}
+
+void USequencerCurveEditorObject::FrameAll()
+{
+	if (const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditorOrRaise(TEXT("FrameAll"), true))
+	{
+		CurveEditor->ZoomToFitAll();
+	}
+}
+
+void USequencerCurveEditorObject::FrameSelection()
+{
+	const TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditorOrRaise(TEXT("FrameSelection"), true);
+	if (!CurveEditor.IsValid())
+	{
+		return;
+	}
+
+	if (CurveEditor->GetSelection().Count() == 0)
+	{
+		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("FrameSelection requires selected keys"));
+		return;
+	}
+
+	CurveEditor->ZoomToFitSelection();
 }
 
 void USequencerCurveEditorObject::ShowCurve(const FSequencerChannelProxy& ChannelProxy, bool bShowCurve)

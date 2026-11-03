@@ -8,6 +8,7 @@
 
 namespace UE::TweeningUtilsEditor
 {
+
 FCurveBufferTweenModel::FCurveBufferTweenModel(TAttribute<TWeakPtr<FCurveEditor>> InWeakCurveEditor)
 	: WeakCurveEditor(MoveTemp(InWeakCurveEditor))
 {}
@@ -17,6 +18,7 @@ void FCurveBufferTweenModel::StartBlendOperation()
 	TargetCurves.Reset();
 	KeysToBlend.Reset();
 	OriginalKeyState.Reset();
+	bLastBlendApplied = false;
 
 	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Get().Pin();
 	if (!CurveEditor)
@@ -85,6 +87,18 @@ void FCurveBufferTweenModel::BlendValues(float InNormalizedValue)
 
 	// Signed weight: positive blends toward the buffer (1 == fully buffer), negative blends away from it.
 	const double Weight = ScaleBlendValue(InNormalizedValue);
-	CurveEditor->BlendBufferedCurves(TargetCurves, Weight, KeysToBlend);
+	bLastBlendApplied = CurveEditor->BlendBufferedCurves(TargetCurves, Weight, KeysToBlend);
 }
+
+bool FCurveBufferTweenModel::HasBlendTarget() const
+{
+	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Get().Pin();
+	return !TargetCurves.IsEmpty() && CurveEditor.IsValid() && CurveEditor->GetNumBufferedCurves() > 0;
 }
+
+bool FCurveBufferTweenModel::DidBlend() const
+{
+	return bLastBlendApplied;
+}
+
+} // namespace UE::TweeningUtilsEditor

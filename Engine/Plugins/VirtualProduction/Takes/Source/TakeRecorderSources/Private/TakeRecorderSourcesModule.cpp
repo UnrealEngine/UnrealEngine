@@ -162,6 +162,7 @@ void FTakeRecorderSourcesModule::StartupModule()
 	ExtensionData.OnAddActorSource = ITakeRecorderModule::FSourceExtensionData::FAddActorSource::CreateStatic(TakeRecorderSourceHelpers::AddActorSources);
 	ExtensionData.OnRemoveActorSource = ITakeRecorderModule::FSourceExtensionData::FRemoveActorSource::CreateStatic(TakeRecorderSourceHelpers::RemoveActorSources);
 	ExtensionData.OnGetSourceActor = ITakeRecorderModule::FSourceExtensionData::FGetSourceActor::CreateStatic(TakeRecorderSourceHelpers::GetSourceActor);
+	ExtensionData.OnFindSourceForActor = ITakeRecorderModule::FSourceExtensionData::FFindSourceForActor::CreateStatic(TakeRecorderSourceHelpers::FindMatchingSourceForActor);
 	TakeRecorderModule.RegisterSourcesExtension(ExtensionData);
 	
 	TakeRecorderModule.RegisterSettingsObject(GetMutableDefault<UTakeRecorderMicrophoneAudioSourceSettings>());

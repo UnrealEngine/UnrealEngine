@@ -25,6 +25,7 @@ namespace UE::ControlRigEditor
 {
 namespace MirrorTweenDetail
 {
+
 /** A float channel the mirror is expected to key, plus the state it was in before the mirror ran. */
 struct FMirrorTarget
 {
@@ -282,7 +283,8 @@ static FMovieSceneFloatValue BlendKey(const FMovieSceneFloatValue& InBase, const
 	Result.Tangent.LeaveTangentWeight = FMath::Lerp(InBase.Tangent.LeaveTangentWeight, InMirrored.Tangent.LeaveTangentWeight, InWeight);
 	return Result;
 }
-}
+
+} // namespace MirrorTweenDetail
 
 void FControlRigMirrorTweenModel::StartBlendOperation()
 {
@@ -447,10 +449,16 @@ void FControlRigMirrorTweenModel::BlendValues(float InNormalizedValue)
 	}
 }
 
+bool FControlRigMirrorTweenModel::HasBlendTarget() const
+{
+	return !BlendedKeys.IsEmpty();
+}
+
 void FControlRigMirrorTweenModel::ResetBlendState()
 {
 	AffectedSections.Reset();
 	AffectedChannels.Reset();
 	BlendedKeys.Reset();
 }
-}
+
+} // namespace UE::ControlRigEditor

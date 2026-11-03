@@ -12,6 +12,8 @@
 #include "Constraints/ControlRigTransformableHandle.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformConstraintUtil.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "UObject/Stack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigPose)
 
@@ -20,6 +22,32 @@
 #endif
 
 #define LOCTEXT_NAMESPACE "ControlRigPose"
+
+//Raises a script error, or logs it as an error when no script frame is active.
+static void RaisePoseScriptError(const FString& Message)
+{
+#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING) || WITH_EDITOR
+	if (FFrame::GetThreadLocalTopStackFrame())
+	{
+		UKismetSystemLibrary::RaiseScriptError(Message);
+		return;
+	}
+#endif
+	FFrame::KismetExecutionMessage(*Message, ELogVerbosity::Error);
+}
+
+//Raises a script error only while a script frame is active and returns whether it did; native and editor UI callers stay silent.
+static bool RaisePoseScriptErrorIfScripted(const FString& Message)
+{
+#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING) || WITH_EDITOR
+	if (FFrame::GetThreadLocalTopStackFrame())
+	{
+		UKismetSystemLibrary::RaiseScriptError(Message);
+		return true;
+	}
+#endif
+	return false;
+}
 
 //Returns the world-space transform of the scene component the control rig is bound to (identity if unbound). Used to
 //convert a control's rig-space global into world space when compensating for constraints.
@@ -789,7 +817,13 @@ void UControlRigPoseAsset::PostLoad()
 
 void UControlRigPoseAsset::SavePose(UControlRig* InControlRig, bool bUseAll, bool bSaveValues)
 {
-	if (!InControlRig)
+	if (!InControlRig || !InControlRig->GetHierarchy())
+	{
+		RaisePoseScriptError(TEXT("SavePose: The Control Rig is null"));
+		return;
+	}
+	if (!bUseAll && InControlRig->CurrentControlSelection().IsEmpty()
+		&& RaisePoseScriptErrorIfScripted(TEXT("SavePose: No controls are selected on the Control Rig and bUseAll is false, so the pose would be empty")))
 	{
 		return;
 	}
@@ -803,7 +837,13 @@ void UControlRigPoseAsset::PastePose(UControlRig* InControlRig, bool bDoKey, boo
 
 void UControlRigPoseAsset::PastePose(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive, const TSet<FName>* InSelectedControls)
 {
-	if (!InControlRig)
+	if (!InControlRig || !InControlRig->GetHierarchy())
+	{
+		RaisePoseScriptError(TEXT("PastePose: The Control Rig is null"));
+		return;
+	}
+	if ((InSelectedControls == nullptr || bDoAdditive) && InControlRig->CurrentControlSelection().IsEmpty()
+		&& RaisePoseScriptErrorIfScripted(TEXT("PastePose: No controls are selected on the Control Rig; the pose only pastes onto selected controls (see SelectControls)")))
 	{
 		return;
 	}
@@ -828,11 +868,22 @@ void UControlRigPoseAsset::PastePose(UControlRig* InControlRig, bool bDoKey, boo
 
 void UControlRigPoseAsset::SelectControls(UControlRig* InControlRig, bool bDoMirror, bool bClearSelection)
 {
-	if (!InControlRig)
+	if (!InControlRig || !InControlRig->GetHierarchy())
+	{
+		RaisePoseScriptError(TEXT("SelectControls: The Control Rig is null"));
+		return;
+	}
+	const TArray<FName> PoseControlNames = Pose.GetControlNames();
+	const bool bAnyControlExists = PoseControlNames.ContainsByPredicate([InControlRig](const FName& Name)
+		{
+			return InControlRig->GetHierarchy()->Find<FRigControlElement>(FRigElementKey(Name, ERigElementType::Control)) != nullptr;
+		});
+	if (!bAnyControlExists
+		&& RaisePoseScriptErrorIfScripted(TEXT("SelectControls: None of the pose's controls exist on the Control Rig")))
 	{
 		return;
 	}
-	
+
 #if WITH_EDITOR
 	FScopedTransaction ScopedTransaction(LOCTEXT("SelectControlTransaction", "Select Control"));
 	InControlRig->Modify();
@@ -845,14 +896,13 @@ void UControlRigPoseAsset::SelectControls(UControlRig* InControlRig, bool bDoMir
 	{
 		InControlRig->ClearControlSelection(bUndo);
 	}
-	TArray<FName> Controls = Pose.GetControlNames();
 	FControlRigPoseMirrorTable MirrorTable;
 	FControlRigControlPose TempPose;
 	if (bDoMirror)
 	{
 		TempPose.SavePose(InControlRig, true , false/*no values*/);
 	}
-	for (const FName& Name : Controls)
+	for (const FName& Name : PoseControlNames)
 	{
 		if (bDoMirror)
 		{
@@ -882,8 +932,9 @@ void UControlRigPoseAsset::SelectControls(UControlRig* InControlRig, bool bDoMir
 
 void UControlRigPoseAsset::GetCurrentPose(UControlRig* InControlRig, FControlRigControlPose& OutPose)
 {
-	if (!InControlRig)
+	if (!InControlRig || !InControlRig->GetHierarchy())
 	{
+		RaisePoseScriptError(TEXT("GetCurrentPose: The Control Rig is null"));
 		return;
 	}
 	OutPose.SavePose(InControlRig, true);
@@ -912,11 +963,31 @@ TArray<FName> UControlRigPoseAsset::GetControlNames() const
 
 void UControlRigPoseAsset::ReplaceControlName(const FName& CurrentName, const FName& NewName)
 {
+	if (!Pose.ContainsName(CurrentName)
+		&& RaisePoseScriptErrorIfScripted(FString::Printf(TEXT("ReplaceControlName: The pose has no control named '%s'"), *CurrentName.ToString())))
+	{
+		return;
+	}
+	if (NewName.IsNone()
+		&& RaisePoseScriptErrorIfScripted(TEXT("ReplaceControlName: The new control name is empty")))
+	{
+		return;
+	}
+	if (NewName != CurrentName && Pose.ContainsName(NewName)
+		&& RaisePoseScriptErrorIfScripted(FString::Printf(TEXT("ReplaceControlName: The pose already has a control named '%s'"), *NewName.ToString())))
+	{
+		return;
+	}
 	Pose.ReplaceControlName(CurrentName, NewName);
 }
 
-bool UControlRigPoseAsset::DoesMirrorMatch(UControlRig* ControlRig, const FName& ControlName) 
+bool UControlRigPoseAsset::DoesMirrorMatch(UControlRig* ControlRig, const FName& ControlName)
 {
+	if (!ControlRig || !ControlRig->GetHierarchy())
+	{
+		RaisePoseScriptError(TEXT("DoesMirrorMatch: The Control Rig is null"));
+		return false;
+	}
 	return (MirrorMatchTable.IsMatched(ControlRig,ControlName));
 }
 

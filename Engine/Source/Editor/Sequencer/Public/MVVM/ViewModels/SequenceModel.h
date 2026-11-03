@@ -78,6 +78,7 @@ public:
 	UE_API void SetCustomOrder(int32 InCustomOrder) override;
 
 	/*~ Begin ISequenceDataEventHandler */
+	UE_API virtual void OnClockChanged(EUpdateClockSource NewClock, UMovieSceneClock* NewCustomClock) override;
 	UE_API virtual void OnDecorationAdded(UObject* AddedDecoration) override;
 	UE_API virtual void OnDecorationRemoved(UObject* RemovedDecoration) override;
 	/*~ End ISequenceDataEventHandler */

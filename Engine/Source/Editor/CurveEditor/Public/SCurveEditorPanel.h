@@ -167,6 +167,9 @@ class SCurveEditorPanel : public SCompoundWidget
 	 */
 	UE_API void RemoveCurveFromViews(FCurveModelID InCurveID);
 
+	/** Sets the View Mode for the UI to the specified mode. This will destroy and re-create all views, but leave additional pinned views unmodified. */
+	UE_API void SetViewMode(const ECurveEditorViewID InViewMode);
+
 	/** Get the last set View Mode for this UI. Utility function for the UI. */
 	ECurveEditorViewID GetViewMode() const { return DefaultViewID; }
 
@@ -406,9 +409,6 @@ private:
 	uint32 KeyDataSerialNumber = 0;
 
 private:
-
-	/** Sets the View Mode for the UI to the specified mode. This will destroy and re-create all views, but leave additional pinned views unmodified. */
-	UE_API void SetViewMode(const ECurveEditorViewID NewViewMode);
 
 	/** Compare if our current view mode matches the specified one. Utility function for the UI. */
 	UE_API bool CompareViewMode(const ECurveEditorViewID InViewMode) const;

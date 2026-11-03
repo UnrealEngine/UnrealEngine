@@ -4,6 +4,8 @@
 
 #include "Modules/ModuleManager.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogGeometryCacheLevelSequenceBaker, Log, All);
 
@@ -15,4 +17,6 @@ public:
 	virtual void ShutdownModule() override;
 
 	FGuid CustomizationHandle;
+
+	TOptional<UE::Toolset::FToolsetRegistration> BakerSubsystemToolsetRegistration;
 };

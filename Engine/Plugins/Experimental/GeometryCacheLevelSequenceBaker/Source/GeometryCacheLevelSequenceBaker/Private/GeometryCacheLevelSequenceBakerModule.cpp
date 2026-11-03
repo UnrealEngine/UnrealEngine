@@ -3,8 +3,10 @@
 #include "GeometryCacheLevelSequenceBakerModule.h"
 
 #include "FGeometryCacheLevelSequenceBakerCustomization.h"
+#include "GeometryCacheLevelSequenceBaker.h"
 #include "GeometryCacheLevelSequenceBakerCommands.h"
 #include "GeometryCacheLevelSequenceBakerStyle.h"
+#include "GeometryCacheLevelSequenceBakerSubsystem.h"
 #include "LevelSequenceEditorModule.h"
 #include "SequencerCustomizationManager.h"
 
@@ -16,6 +18,7 @@ void FGeometryCacheLevelSequenceBakerModule::StartupModule()
 {
 	FGeometryCacheLevelSequenceBakerStyle::Register();	
 	FGeometryCacheLevelSequenceBakerCommands::Register();
+	BakerSubsystemToolsetRegistration.Emplace(UGeometryCacheLevelSequenceBakerSubsystem::StaticClass());
 	
 	ILevelSequenceEditorModule& LevelSequenceEditorModule = FModuleManager::Get().LoadModuleChecked<ILevelSequenceEditorModule>("LevelSequenceEditor");
 	CustomizationHandle = LevelSequenceEditorModule.RegisterAdditionalLevelSequenceEditorCustomization(FOnGetSequencerCustomizationInstance::CreateLambda([]()
@@ -26,8 +29,12 @@ void FGeometryCacheLevelSequenceBakerModule::StartupModule()
 
 void FGeometryCacheLevelSequenceBakerModule::ShutdownModule()
 {
+	FGeometryCacheLevelSequenceBaker::CancelBake(TEXT("the editor is shutting down"));
+
 	ILevelSequenceEditorModule& LevelSequenceEditorModule = FModuleManager::Get().LoadModuleChecked<ILevelSequenceEditorModule>("LevelSequenceEditor");
 	LevelSequenceEditorModule.UnregisterAdditionalLevelSequenceEditorCustomization(CustomizationHandle);
+
+	BakerSubsystemToolsetRegistration.Reset();
 }
 
 

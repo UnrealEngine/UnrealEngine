@@ -34,7 +34,7 @@ namespace UE::MovieScene
 
 // Target type that writes the mixer's evaluated pose to a named bus.
 // Other mixers can then read from the bus via UMovieSceneAnimBusSection.
-USTRUCT(meta=(DisplayName="Bus Target"))
+USTRUCT(meta=(DisplayName="Bus Target", PythonType))
 struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBusTarget : public FMovieSceneMixedAnimationTarget
 {
 	GENERATED_BODY()
@@ -47,10 +47,7 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBusTarget : public FMovieSceneMixe
 		return HashCombine(GetTypeHash(FMovieSceneAnimBusTarget::StaticStruct()), GetTypeHash(Target.BusName));
 	}
 
-	FMovieSceneAnimBusTarget(FName InBusName)
-		: BusName(InBusName)
-	{
-	}
+	FMovieSceneAnimBusTarget(FName InBusName);
 
 	FMovieSceneAnimBusTarget()
 		: BusName(NAME_None)

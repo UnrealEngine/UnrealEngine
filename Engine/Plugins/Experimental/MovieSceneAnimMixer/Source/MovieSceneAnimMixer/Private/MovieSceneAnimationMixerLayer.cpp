@@ -10,6 +10,31 @@ UMovieSceneAnimationMixerLayer::UMovieSceneAnimationMixerLayer(const FObjectInit
 {
 }
 
+bool UMovieSceneAnimationMixerLayer::HasChildTrack() const
+{
+	return ChildTrack != nullptr;
+}
+
+UMovieSceneTrack* UMovieSceneAnimationMixerLayer::GetChildTrack() const
+{
+	return ChildTrack;
+}
+
+const TArray<TObjectPtr<UMovieSceneSection>>& UMovieSceneAnimationMixerLayer::GetSections() const
+{
+	return Sections;
+}
+
+int32 UMovieSceneAnimationMixerLayer::GetNumSections() const
+{
+	return Sections.Num();
+}
+
+bool UMovieSceneAnimationMixerLayer::IsEmpty() const
+{
+	return Sections.IsEmpty() && ChildTrack == nullptr;
+}
+
 void UMovieSceneAnimationMixerLayer::SetChildTrack(UMovieSceneTrack* InTrack)
 {
 	if (ChildTrack != InTrack)
@@ -75,6 +100,11 @@ const UMovieSceneAnimationMixerTrack* UMovieSceneAnimationMixerLayer::GetMixerTr
 }
 
 #if WITH_EDITORONLY_DATA
+
+bool UMovieSceneAnimationMixerLayer::HasCustomDisplayName() const
+{
+	return !DisplayName.IsEmpty();
+}
 
 FText UMovieSceneAnimationMixerLayer::GetDisplayName() const
 {

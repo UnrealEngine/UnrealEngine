@@ -4,6 +4,7 @@
 
 #include "Filters/ISequencerTrackFilters.h"
 #include "ISequencer.h"
+#include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
@@ -11,12 +12,29 @@
 #include "MVVM/Selection/Selection.h"
 #include "IKeyArea.h"
 #include "LevelSequence.h"
+#include "LevelSequenceEditorScriptingAccess.h"
+#include "Factories/LevelSequenceFactoryNew.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetScriptingUtils.h"
+#include "IAssetTools.h"
+#include "PackageTools.h"
+#include "Math/UnrealMathUtility.h"
+#include "Misc/NamePermissionList.h"
+#include "Misc/PackageName.h"
+#include "UObject/NameTypes.h"
+#include "UObject/UObjectGlobals.h"
 #include "Channels/MovieSceneChannel.h"
+#include "Channels/MovieSceneChannelProxy.h"
 
 #include "LevelEditorViewport.h"
 #include "MovieScene.h"
+#include "ScopedTransaction.h"
+#include "SequencerScriptingAccess.h"
+#include "MovieSceneFolder.h"
 #include "MovieSceneBindingProxy.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "UObject/Stack.h"
 
 #include "ExtensionLibraries/MovieSceneSectionExtensions.h"
 
@@ -35,6 +53,8 @@ namespace
 	static TWeakPtr<ISequencer> CurrentSequencer;
 }
 
+using UE::LevelSequenceEditor::Private::RaiseScriptingError;
+
 bool ULevelSequenceEditorBlueprintLibrary::OpenLevelSequence(ULevelSequence* LevelSequence)
 {
 	if (LevelSequence)
@@ -52,6 +72,55 @@ ULevelSequence* ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence()
 		return Cast<ULevelSequence>(CurrentSequencer.Pin()->GetRootMovieSceneSequence());
 	}
 	return nullptr;
+}
+
+ULevelSequence* ULevelSequenceEditorBlueprintLibrary::CreateLevelSequence(const FString& PackagePath, const FString& AssetName)
+{
+	if (PackagePath.IsEmpty() || AssetName.IsEmpty())
+	{
+		RaiseScriptingError(PackagePath.IsEmpty() ? TEXT("Package path is empty") : TEXT("Asset name is empty"));
+		return nullptr;
+	}
+
+	const FString PackageName = PackagePath / AssetName;
+	if (UPackageTools::SanitizePackageName(PackageName) != PackageName)
+	{
+		RaiseScriptingError(TEXT("Package path or asset name would be changed by package-name sanitization"));
+		return nullptr;
+	}
+	FText InvalidReason;
+	if (!FName::IsValidXName(AssetName, INVALID_OBJECTNAME_CHARACTERS, &InvalidReason))
+	{
+		RaiseScriptingError(FString::Printf(TEXT("Asset name '%s' is not a valid object name: %s"), *AssetName, *InvalidReason.ToString()));
+		return nullptr;
+	}
+	if (!FPackageName::IsValidLongPackageName(PackageName, false, &InvalidReason))
+	{
+		RaiseScriptingError(FString::Printf(TEXT("'%s' is not a package path under a mounted content root: %s"), *PackageName, *InvalidReason.ToString()));
+		return nullptr;
+	}
+	const FString ObjectPath = FString::Printf(TEXT("%s.%s"), *PackageName, *AssetName);
+	IAssetTools& AssetTools = IAssetTools::Get();
+	if (AssetScriptingUtils::GetNewAssetAccess(ObjectPath) != AssetScriptingUtils::EAssetAccess::Allowed)
+	{
+		RaiseScriptingError(FString::Printf(TEXT("Asset path '%s' is not writable in this editor"), *PackageName));
+		return nullptr;
+	}
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	if (AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPath)).IsValid() || FindObject<UObject>(nullptr, *ObjectPath)
+		|| FindPackage(nullptr, *PackageName) || FPackageName::DoesPackageExist(PackageName))
+	{
+		RaiseScriptingError(FString::Printf(TEXT("An asset already exists at '%s'"), *PackageName));
+		return nullptr;
+	}
+
+	ULevelSequenceFactoryNew* Factory = NewObject<ULevelSequenceFactoryNew>();
+	ULevelSequence* Sequence = Cast<ULevelSequence>(AssetTools.CreateAsset(AssetName, PackagePath, ULevelSequence::StaticClass(), Factory));
+	if (!Sequence)
+	{
+		RaiseScriptingError(FString::Printf(TEXT("Failed to create Level Sequence '%s' at '%s'"), *AssetName, *PackagePath));
+	}
+	return Sequence;
 }
 
 ULevelSequence* ULevelSequenceEditorBlueprintLibrary::GetFocusedLevelSequence()
@@ -284,6 +353,13 @@ FMovieSceneSequencePlaybackParams ULevelSequenceEditorBlueprintLibrary::GetLocal
 
 void ULevelSequenceEditorBlueprintLibrary::SetPlaybackSpeed(float NewPlaybackSpeed)
 {
+	// A negative speed plays in reverse; zero would never advance the playhead.
+	if (!FMath::IsFinite(NewPlaybackSpeed) || NewPlaybackSpeed == 0.f)
+	{
+		RaiseScriptingError(TEXT("Playback speed must be non-zero and finite"));
+		return;
+	}
+
 	if (CurrentSequencer.IsValid())
 	{
 		CurrentSequencer.Pin()->SetPlaybackSpeed(NewPlaybackSpeed);
@@ -511,10 +587,14 @@ TArray<FMovieSceneBindingProxy> ULevelSequenceEditorBlueprintLibrary::GetSelecte
 	TArray<FMovieSceneBindingProxy> OutSelectedBindings;
 	if (CurrentSequencer.IsValid())
 	{
+		UMovieSceneSequence* Sequence = CurrentSequencer.Pin()->GetFocusedMovieSceneSequence();
+		if (!Sequence)
+		{
+			return OutSelectedBindings;
+		}
+
 		TArray<FGuid> OutSelectedGuids;
 		CurrentSequencer.Pin()->GetSelectedObjects(OutSelectedGuids);
-
-		UMovieSceneSequence* Sequence = CurrentSequencer.Pin()->GetFocusedMovieSceneSequence();
 
 		for (const FGuid& SelectedGuid : OutSelectedGuids)
 		{
@@ -524,42 +604,154 @@ TArray<FMovieSceneBindingProxy> ULevelSequenceEditorBlueprintLibrary::GetSelecte
 	return OutSelectedBindings;
 }
 
+static bool IsSelectableInFocusedMovieScene(const UObject* Object, const UMovieScene* FocusedMovieScene)
+{
+	return IsValid(Object) && Object->GetTypedOuter<UMovieScene>() == FocusedMovieScene;
+}
+
+/** Reports a failure on the executing script frame. Does not unwind: callers must return immediately afterwards. */
+static void RaiseSelectionScriptError(const FString& Message)
+{
+	if (FFrame::GetThreadLocalTopStackFrame())
+	{
+		UKismetSystemLibrary::RaiseScriptError(Message);
+	}
+	else
+	{
+		FFrame::KismetExecutionMessage(*Message, ELogVerbosity::Error);
+	}
+}
+
+/**
+ * Whether ISequencer::SelectByChannels would find a node for Name on the section: Name is the metadata name of
+ * one of the section's channels or the label of the outliner node that contains a channel group.
+ */
+static bool HasChannelNamed(ISequencer& Sequencer, const UMovieSceneSection* Section, FName Name)
+{
+	using namespace UE::Sequencer;
+
+	FSectionModelStorageExtension* SectionModelStorage = Sequencer.GetViewModel()->GetRootModel()->CastDynamic<FSectionModelStorageExtension>();
+	const TSharedPtr<FSectionModel> SectionModel = SectionModelStorage ? SectionModelStorage->FindModelForSection(Section) : nullptr;
+	if (!SectionModel)
+	{
+		return false;
+	}
+
+	const TSharedPtr<FViewModel> TrackNode = SectionModel->GetParentSectionOwnerModel().AsModel();
+	for (const TViewModelPtr<FChannelGroupOutlinerModel>& KeyAreaNode : TrackNode->GetDescendantsOfType<FChannelGroupOutlinerModel>())
+	{
+		const TViewModelPtr<IOutlinerExtension> Parent = KeyAreaNode->FindAncestorOfType<IOutlinerExtension>();
+		if (Parent && FName(*Parent->GetLabel().ToString()) == Name)
+		{
+			return true;
+		}
+
+		for (const TSharedRef<IKeyArea>& KeyArea : KeyAreaNode->GetAllKeyAreas())
+		{
+			const FMovieSceneChannelMetaData* MetaData = KeyArea->GetChannel().GetMetaData();
+			if (MetaData && MetaData->Name == Name)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/** The focused movie scene that selection entries must belong to; raises and returns null when there is none. */
+static UMovieScene* GetSelectionMovieSceneOrRaise(const TSharedPtr<ISequencer>& Sequencer)
+{
+	if (!Sequencer.IsValid())
+	{
+		RaiseSelectionScriptError(TEXT("No level sequence is open in Sequencer"));
+		return nullptr;
+	}
+	const UMovieSceneSequence* FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+	UMovieScene* FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+	if (!FocusedMovieScene)
+	{
+		RaiseSelectionScriptError(TEXT("Sequencer has no focused movie scene"));
+	}
+	return FocusedMovieScene;
+}
+
 void ULevelSequenceEditorBlueprintLibrary::SelectTracks(const TArray<UMovieSceneTrack*>& Tracks)
 {
-	if (CurrentSequencer.IsValid())
+	const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin();
+	const UMovieScene* FocusedMovieScene = GetSelectionMovieSceneOrRaise(Sequencer);
+	if (!FocusedMovieScene)
 	{
-		for (UMovieSceneTrack* Track : Tracks)
+		return;
+	}
+
+	for (UMovieSceneTrack* Track : Tracks)
+	{
+		if (!IsSelectableInFocusedMovieScene(Track, FocusedMovieScene))
 		{
-			CurrentSequencer.Pin()->SelectTrack(Track);
+			RaiseSelectionScriptError(TEXT("All tracks must belong to the focused level sequence"));
+			return;
 		}
+	}
+
+	for (UMovieSceneTrack* Track : Tracks)
+	{
+		Sequencer->SelectTrack(Track);
 	}
 }
 
 void ULevelSequenceEditorBlueprintLibrary::SelectSections(const TArray<UMovieSceneSection*>& Sections)
 {
-	if (CurrentSequencer.IsValid())
+	const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin();
+	const UMovieScene* FocusedMovieScene = GetSelectionMovieSceneOrRaise(Sequencer);
+	if (!FocusedMovieScene)
 	{
-		for (UMovieSceneSection* Section : Sections)
+		return;
+	}
+
+	for (UMovieSceneSection* Section : Sections)
+	{
+		if (!IsSelectableInFocusedMovieScene(Section, FocusedMovieScene))
 		{
-			CurrentSequencer.Pin()->SelectSection(Section);
+			RaiseSelectionScriptError(TEXT("All sections must belong to the focused level sequence"));
+			return;
 		}
+	}
+
+	for (UMovieSceneSection* Section : Sections)
+	{
+		Sequencer->SelectSection(Section);
 	}
 }
 
 void ULevelSequenceEditorBlueprintLibrary::SelectChannels(const TArray<FSequencerChannelProxy>& Channels)
 {
-	if (CurrentSequencer.IsValid())
+	const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin();
+	const UMovieScene* FocusedMovieScene = GetSelectionMovieSceneOrRaise(Sequencer);
+	if (!FocusedMovieScene)
 	{
-		for (FSequencerChannelProxy ChannelProxy : Channels)
+		return;
+	}
+
+	for (const FSequencerChannelProxy& ChannelProxy : Channels)
+	{
+		if (!IsSelectableInFocusedMovieScene(ChannelProxy.Section, FocusedMovieScene))
 		{
-			UMovieSceneSection* Section = ChannelProxy.Section;
-			if (Section)
-			{
-				TArray<FName> ChannelNames;
-				ChannelNames.Add(ChannelProxy.ChannelName);
-				CurrentSequencer.Pin()->SelectByChannels(Section, ChannelNames, false, true);
-			}
+			RaiseSelectionScriptError(TEXT("All channels must belong to the focused level sequence"));
+			return;
 		}
+
+		if (!HasChannelNamed(*Sequencer, ChannelProxy.Section, ChannelProxy.ChannelName))
+		{
+			RaiseSelectionScriptError(FString::Printf(TEXT("Channel '%s' does not exist on its section"), *ChannelProxy.ChannelName.ToString()));
+			return;
+		}
+	}
+
+	for (const FSequencerChannelProxy& ChannelProxy : Channels)
+	{
+		TArray<FName> ChannelNames;
+		ChannelNames.Add(ChannelProxy.ChannelName);
+		Sequencer->SelectByChannels(ChannelProxy.Section, ChannelNames, false, true);
 	}
 }
 
@@ -604,23 +796,51 @@ void ULevelSequenceEditorBlueprintLibrary::SelectKeys(const FSequencerChannelPro
 
 void ULevelSequenceEditorBlueprintLibrary::SelectFolders(const TArray<UMovieSceneFolder*>& Folders)
 {
-	if (CurrentSequencer.IsValid())
+	const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin();
+	const UMovieScene* FocusedMovieScene = GetSelectionMovieSceneOrRaise(Sequencer);
+	if (!FocusedMovieScene)
 	{
-		for (UMovieSceneFolder* Folder : Folders)
+		return;
+	}
+
+	for (UMovieSceneFolder* Folder : Folders)
+	{
+		if (!IsSelectableInFocusedMovieScene(Folder, FocusedMovieScene))
 		{
-			CurrentSequencer.Pin()->SelectFolder(Folder);
+			RaiseSelectionScriptError(TEXT("All folders must belong to the focused level sequence"));
+			return;
 		}
+	}
+
+	for (UMovieSceneFolder* Folder : Folders)
+	{
+		Sequencer->SelectFolder(Folder);
 	}
 }
 
 void ULevelSequenceEditorBlueprintLibrary::SelectBindings(const TArray<FMovieSceneBindingProxy>& ObjectBindings)
 {
-	if (CurrentSequencer.IsValid())
+	const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin();
+	const UMovieScene* FocusedMovieScene = GetSelectionMovieSceneOrRaise(Sequencer);
+	if (!FocusedMovieScene)
 	{
-		for (const FMovieSceneBindingProxy& ObjectBinding : ObjectBindings)
+		return;
+	}
+	const UMovieSceneSequence* FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+
+	for (const FMovieSceneBindingProxy& ObjectBinding : ObjectBindings)
+	{
+		if (ObjectBinding.Sequence.Get() != FocusedSequence || !ObjectBinding.BindingID.IsValid()
+			|| !FocusedMovieScene->FindBinding(ObjectBinding.BindingID))
 		{
-			CurrentSequencer.Pin()->SelectObject(ObjectBinding.BindingID);
+			RaiseSelectionScriptError(TEXT("All bindings must belong to the focused level sequence"));
+			return;
 		}
+	}
+
+	for (const FMovieSceneBindingProxy& ObjectBinding : ObjectBindings)
+	{
+		Sequencer->SelectObject(ObjectBinding.BindingID);
 	}
 }
 
@@ -797,6 +1017,41 @@ int32 ULevelSequenceEditorBlueprintLibrary::GetSelectionRangeEnd()
 	return 0;
 }
 
+/** GetSelectionMovieSceneOrRaise that also raises when the focused sequence is not visible to scripting. */
+static UMovieScene* GetVisibleSelectionMovieSceneOrRaise(const TSharedPtr<ISequencer>& Sequencer)
+{
+	UMovieScene* MovieScene = GetSelectionMovieSceneOrRaise(Sequencer);
+	FString AccessError;
+	if (MovieScene && !UE::SequencerScripting::IsObjectAccessibleForScripting(MovieScene, /* bRequireWritable */ false, AccessError))
+	{
+		RaiseSelectionScriptError(AccessError);
+		return nullptr;
+	}
+	return MovieScene;
+}
+
+bool ULevelSequenceEditorBlueprintLibrary::HasSelectionRange()
+{
+	const UMovieScene* MovieScene = GetVisibleSelectionMovieSceneOrRaise(CurrentSequencer.Pin());
+	return MovieScene && !MovieScene->GetSelectionRange().IsEmpty();
+}
+
+void ULevelSequenceEditorBlueprintLibrary::ClearSelectionRange()
+{
+	// Read access only, as for the selection range setters and Sequencer's Clear Selection Range: the selection range is
+	// editor view state that Sequencer lets users change on read-only and locked sequences.
+	UMovieScene* MovieScene = GetVisibleSelectionMovieSceneOrRaise(CurrentSequencer.Pin());
+	if (!MovieScene || MovieScene->GetSelectionRange().IsEmpty())
+	{
+		return;
+	}
+
+	// Its own undo step, like the selection range start and end setters, which go through Sequencer's transaction.
+	const FScopedTransaction Transaction(NSLOCTEXT("LevelSequenceEditorBlueprintLibrary", "ClearSelectionRange", "Clear Selection Range"));
+	MovieScene->Modify();
+	MovieScene->SetSelectionRange(TRange<FFrameNumber>::Empty());
+}
+
 void ULevelSequenceEditorBlueprintLibrary::SetSequencer(TSharedRef<ISequencer> InSequencer)
 {
 	CurrentSequencer = TWeakPtr<ISequencer>(InSequencer);
@@ -936,10 +1191,26 @@ void ULevelSequenceEditorBlueprintLibrary::SetTrackFilterEnabled(const FText& Tr
 
 void ULevelSequenceEditorBlueprintLibrary::SetTrackFilterActive(const FText& TrackFilterName, bool bActive)
 {
-	if (const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin())
+	const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin();
+	if (!Sequencer)
 	{
-		Sequencer->GetFilterInterface()->SetFilterActiveByDisplayName(TrackFilterName.ToString(), bActive);
+		RaiseSelectionScriptError(TEXT("No level sequence is open in Sequencer"));
+		return;
 	}
+	const TSharedRef<ISequencerTrackFilters> Filters = Sequencer->GetFilterInterface();
+	const FString FilterName = TrackFilterName.ToString();
+	// Filter bars match display names without regard to case.
+	auto MatchesFilterName = [&FilterName](const FText& DisplayName)
+	{
+		return DisplayName.ToString().Equals(FilterName, ESearchCase::IgnoreCase);
+	};
+	if (!Filters->GetFilterDisplayNames().ContainsByPredicate(MatchesFilterName)
+		&& !Filters->GetCustomTextFilterNames().ContainsByPredicate(MatchesFilterName))
+	{
+		RaiseSelectionScriptError(FString::Printf(TEXT("No track filter is named '%s'"), *FilterName));
+		return;
+	}
+	Filters->SetFilterActiveByDisplayName(FilterName, bActive);
 }
 
 TArray<FText> ULevelSequenceEditorBlueprintLibrary::GetTrackFilterNames()
@@ -949,6 +1220,30 @@ TArray<FText> ULevelSequenceEditorBlueprintLibrary::GetTrackFilterNames()
 		return Sequencer->GetFilterInterface()->GetFilterDisplayNames();
 	}
 	return {};
+}
+
+FString ULevelSequenceEditorBlueprintLibrary::GetTrackFilterText()
+{
+	const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		RaiseSelectionScriptError(TEXT("No level sequence is open in Sequencer"));
+		return FString();
+	}
+
+	return Sequencer->GetFilterInterface()->GetTextFilterString();
+}
+
+void ULevelSequenceEditorBlueprintLibrary::SetTrackFilterText(const FString& FilterText)
+{
+	const TSharedPtr<ISequencer> Sequencer = CurrentSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		RaiseSelectionScriptError(TEXT("No level sequence is open in Sequencer"));
+		return;
+	}
+
+	Sequencer->GetFilterInterface()->SetTextFilterString(FilterText);
 }
 
 bool ULevelSequenceEditorBlueprintLibrary::HasCustomColorForChannel(UClass* Class, const FString& Identifier)

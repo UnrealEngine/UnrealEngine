@@ -54,6 +54,7 @@
 #include "Recorder/TakeRecorderSubsystem.h"
 #include "Containers/Ticker.h"
 #include "TakeRecorderSourcesModule.h"
+#include "TakeRecorderSourceHelpers.h"
 #include "TakeRecorderTimeProcessing.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
 
@@ -552,53 +553,10 @@ UTakeRecorderSource* UTakeRecorderActorSource::AddSourceForActor(AActor* InActor
 		return nullptr;
 	}
 
-#if WITH_EDITOR
-	//Look through our sources and see if one actor matches the incoming one either from editor or PIE world.
+	if (UTakeRecorderSource* ExistingSource = TakeRecorderSourceHelpers::FindMatchingSourceForActor(InSources, InActor))
 	{
-		//Cache  InputActor comparison data
-		const bool bIsAlreadyPIEActor = InActor->GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor);
-		const AActor* InputActorEditor = EditorUtilities::GetEditorWorldCounterpartActor(InActor);
-		const AActor* InputActorPIE = EditorUtilities::GetSimWorldCounterpartActor(InActor);
-
-		TArray<UTakeRecorderSource*> SourceArray = InSources->GetSourcesCopy();
-		for (UTakeRecorderSource* CurrentSource : SourceArray)
-		{
-			UTakeRecorderActorSource* CurrentActorSource = Cast<UTakeRecorderActorSource>(CurrentSource);
-			if (CurrentActorSource != nullptr)
-			{
-				AActor* CurrentActor = CurrentActorSource->Target.Get();
-				if (CurrentActor == nullptr)
-				{
-					continue;
-				}
-
-				if (InActor == CurrentActor)
-				{
-					return CurrentActorSource;
-				}
-				else 
-				{
-					if (bIsAlreadyPIEActor)
-					{
-						//The input actor is from PIE -> Bring it into Editor world and compare. 
-						if (InputActorEditor == CurrentActor)
-						{
-							return CurrentActorSource;
-						}
-					}
-					else
-					{
-						//The input actor is from Editor -> Bring it into PIE world and compare. 
-						if (InputActorPIE == CurrentActor)
-						{
-							return CurrentActorSource;
-						}
-					}
-				}
-			}
-		}
+		return ExistingSource;
 	}
-#endif // WITH_EDITOR
 
 	UTakeRecorderActorSource* NewSource = InSources->AddSource<UTakeRecorderActorSource>();
 	NewSource->SetSourceActor(InActor);
@@ -619,50 +577,10 @@ void UTakeRecorderActorSource::RemoveActorFromSources(AActor* InActor, UTakeReco
 		return;
 	}
 
-#if WITH_EDITOR
-	//Cache  InputActor comparison data
-	const bool bIsAlreadyPIEActor = InActor->GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor);
-	const AActor* InputActorEditor = EditorUtilities::GetEditorWorldCounterpartActor(InActor);
-	const AActor* InputActorPIE = EditorUtilities::GetSimWorldCounterpartActor(InActor);
-
-	TArray<UTakeRecorderSource*> SourceArray = InSources->GetSourcesCopy();
-	for (UTakeRecorderSource* CurrentSource : SourceArray)
+	if (UTakeRecorderSource* ExistingSource = TakeRecorderSourceHelpers::FindMatchingSourceForActor(InSources, InActor))
 	{
-		UTakeRecorderActorSource* CurrentActorSource = Cast<UTakeRecorderActorSource>(CurrentSource);
-		if (CurrentActorSource != nullptr)
-		{
-			const AActor* CurrentActor = CurrentActorSource->Target.Get();
-			if (CurrentActor == nullptr)
-			{
-				continue;
-			}
-
-			if (InActor == CurrentActor)
-			{
-				InSources->RemoveSource(CurrentSource);
-			}
-			else
-			{
-				if (bIsAlreadyPIEActor)
-				{
-					//The input actor is from PIE -> Bring it into Editor world and compare. 
-					if (InputActorEditor == CurrentActor)
-					{
-						InSources->RemoveSource(CurrentSource);
-					}
-				}
-				else
-				{
-					//The input actor is from Editor -> Bring it into PIE world and compare. 
-					if (InputActorPIE == CurrentActor)
-					{
-						InSources->RemoveSource(CurrentSource);
-					}
-				}
-			}
-		}
+		InSources->RemoveSource(ExistingSource);
 	}
-#endif // WITH_EDITOR
 }
 
 namespace TakeRecorderActorSource

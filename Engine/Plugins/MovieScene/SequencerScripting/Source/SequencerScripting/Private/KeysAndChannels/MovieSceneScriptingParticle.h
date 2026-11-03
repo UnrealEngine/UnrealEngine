@@ -9,6 +9,7 @@
 #include "Sections/MovieSceneParticleSection.h"
 #include "KeyParams.h"
 #include "MovieSceneTimeUnit.h"
+#include "SequencerScriptingAccess.h"
 
 #include "MovieSceneScriptingParticle.generated.h"
 
@@ -37,7 +38,14 @@ public:
 	* @param TimeUnit		Should the NewFrameNumber be interpreted as Display Rate frames or in Tick Resolution?
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Time (Particle)"))
-	void SetTime(const FFrameNumber& NewFrameNumber, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate) { SetTimeInChannel(KeyHandle, OwningSequence, OwningSection, NewFrameNumber, TimeUnit, SubFrame); }
+	void SetTime(const FFrameNumber& NewFrameNumber, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate)
+	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
+		SetTimeInChannel(KeyHandle, OwningSequence, OwningSection, NewFrameNumber, TimeUnit, SubFrame);
+	}
 
 	/**
 	* Gets the value for this key from the owning channel.
@@ -56,6 +64,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Value (Particle)"))
 	void SetValue(EParticleKey InNewValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		uint8 NewValue = (uint8)InNewValue;
 		SetValueInChannel(KeyHandle, OwningSection, NewValue);
 	}
@@ -69,6 +81,12 @@ class UMovieSceneScriptingParticleChannel : public UMovieSceneScriptingChannel
 	using Impl = TMovieSceneScriptingChannel<FMovieSceneParticleChannel, UMovieSceneScriptingParticleKey, uint8>;
 
 public:
+	/** Checks the owning sequence and section, raising on failure; bRequireWritable also rejects read-only owners. */
+	bool CheckScriptingAccess(bool bRequireWritable) const
+	{
+		return UE::SequencerScripting::CheckScriptingChannelAccess(OwningSequence.Get(), OwningSection.Get(), bRequireWritable);
+	}
+
 	/**
 	* Add a key to this channel. This initializes a new key and returns a reference to it.
 	* @param	InTime			The frame this key should go on. Respects TimeUnit to determine if it is a display rate frame or a tick resolution frame.
@@ -80,16 +98,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Add Key (Particle)"))
 	UMovieSceneScriptingParticleKey* AddKey(const FFrameNumber& InTime, EParticleKey NewParticleValue, float SubFrame = 0.f, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return nullptr;
+		}
 		uint8 NewValue = (uint8)NewParticleValue;
 		return Impl::AddKeyInChannel(ChannelHandle, OwningSequence, OwningSection, InTime, NewValue, SubFrame, TimeUnit, EMovieSceneKeyInterpolation::Auto);
 	}
 
 	/**
-	* Removes the specified key. Does nothing if the key is not specified or the key belongs to another channel.
+	* Removes the specified key. Raises a script error if the channel is not writable or the key belongs to another channel; a null key does nothing.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Remove Key (Particle)"))
 	virtual void RemoveKey(UMovieSceneScriptingKey* Key)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::RemoveKeyFromChannel(ChannelHandle, Key);
 	}
 
@@ -101,6 +127,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Keys (Particle)"))
 	virtual TArray<UMovieSceneScriptingKey*> GetKeys() const override
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		return Impl::GetKeysInChannel(ChannelHandle, OwningSequence, OwningSection);
 	}
 
@@ -113,6 +143,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Keys By Index (Particle)"))
 	virtual TArray<UMovieSceneScriptingKey*> GetKeysByIndex(const TArray<int32>& Indices) const override
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		return Impl::GetKeysInChannelByIndex(ChannelHandle, OwningSequence, OwningSection, Indices);
 	}
 
@@ -122,6 +156,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Num Keys (Particle)"))
 	int32 GetNumKeys() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return 0;
+		}
 		return ChannelHandle.Get() ? ChannelHandle.Get()->GetNumKeys() : 0;
 	}
 
@@ -133,6 +171,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Evaluate Keys (Particle)"))
 	TArray<EParticleKey> EvaluateKeys(FSequencerScriptingRange Range, FFrameRate FrameRate) const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		TArray<uint8> EvaluatedKeys = Impl::EvaluateKeysInChannel(ChannelHandle, OwningSequence, Range, FrameRate);
 		TArray<EParticleKey> EvaluatedParticleKeys;
 		EvaluatedParticleKeys.SetNum(EvaluatedKeys.Num());
@@ -151,6 +193,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Compute Effective Range (Particle)"))
 	FSequencerScriptingRange ComputeEffectiveRange() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		return Impl::ComputeEffectiveRangeInChannel(ChannelHandle, OwningSequence);
 	}
 
@@ -161,6 +207,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Default (Particle)"))
 	void SetDefault(EParticleKey InDefaultValue)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		uint8 DefaultValue = (uint8)InDefaultValue;
 		Impl::SetDefaultInChannel(ChannelHandle, OwningSequence, OwningSection, DefaultValue);
 	}
@@ -172,6 +222,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Default (Particle)"))
 	EParticleKey GetDefault() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return {};
+		}
 		TOptional<uint8> DefaultValue = Impl::GetDefaultFromChannel(ChannelHandle);
 		return DefaultValue.IsSet() ? (EParticleKey)DefaultValue.GetValue() : EParticleKey::Activate;
 	}
@@ -182,6 +236,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Remove Default (Particle)"))
 	void RemoveDefault()
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::RemoveDefaultFromChannel(ChannelHandle, OwningSequence, OwningSection);
 	}
 
@@ -191,6 +249,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Has Default (Particle)"))
 	bool HasDefault() const
 	{
+		if (!CheckScriptingAccess(false))
+		{
+			return false;
+		}
 		return Impl::GetDefaultFromChannel(ChannelHandle).IsSet();
 	}
 
@@ -206,6 +268,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Transform (Particle)"))
 	void Transform(FFrameNumber OffsetFrame, double Scale, FFrameNumber PivotFrame, FSequencerScriptingRange ScriptingRange, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate)
 	{
+		if (!CheckScriptingAccess(true))
+		{
+			return;
+		}
 		Impl::TransformKeysInChannel(ChannelHandle, OwningSequence, OwningSection, OffsetFrame, Scale, PivotFrame, ScriptingRange, TimeUnit);
 	}
 

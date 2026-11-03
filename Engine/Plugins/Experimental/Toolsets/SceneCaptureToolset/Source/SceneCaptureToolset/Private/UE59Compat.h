@@ -15,7 +15,6 @@
 #define HDR_ACES_2000nit_ScRGB_DEPRECATED HDR_ACES_2000nit_ScRGB
 
 // Tests: UE6 editor API names with a 5.8 equivalent.
-#define GetWidgetModeWithoutOverride GetWidgetMode   // FEditorModeTools (the restore guard tolerates an override)
 #define HasValidLockedElement HasValidLockedActor    // FLevelViewportActorLock (UE6 locks TEDS elements)
 
 #endif

@@ -105,11 +105,19 @@ class UMovieSceneComponentMaterialParameterSection
 	GENERATED_UCLASS_BODY()
 
 public:
-	/** Adds a a key for a specific scalar parameter at the specified time with the specified value. */
+	/**
+	 * Adds a key for a specific scalar parameter at the specified time with the specified value.
+	 * InTime is in tick resolution frames, not display rate frames.
+	 * Raises a script error if the section is locked or read-only.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API void AddScalarParameterKey(const FMaterialParameterInfo& InParameterInfo, FFrameNumber InTime, float InValue, const FString& InLayerName, const FString& InAssetName, EMovieSceneKeyInterpolation DefaultInterpolation = EMovieSceneKeyInterpolation::Auto);
 
-	/** Adds a a key for a specific color parameter at the specified time with the specified value. */
+	/**
+	 * Adds a key for a specific color parameter at the specified time with the specified value.
+	 * InTime is in tick resolution frames, not display rate frames.
+	 * Raises a script error if the section is locked or read-only.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API void AddColorParameterKey(const FMaterialParameterInfo& InParameterInfo, FFrameNumber InTime, FLinearColor InValue, const FString& InLayerName, const FString& InAssetName, const FParameterChannelNames& InChannelNames=FParameterChannelNames(), EMovieSceneKeyInterpolation DefaultInterpolation = EMovieSceneKeyInterpolation::Auto);
 

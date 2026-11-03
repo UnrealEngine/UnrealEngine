@@ -26,6 +26,16 @@ namespace UnrealBuildTool.Rules
 					"Sequencer",
 					"ControlRig",
 					"ControlRigEditor",
+					"UAFAnimNode",
+					"AsyncFunctionResult",
+					"MovieSceneAnimMixerScripting",
+				}
+			);
+
+			PublicDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"ToolsetCore",
 				}
 			);
 		}

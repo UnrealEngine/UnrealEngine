@@ -341,27 +341,57 @@ class UMovieSceneParameterSection
 	GENERATED_UCLASS_BODY()
 
 public:
-	/** Adds a a key for a specific scalar parameter at the specified time with the specified value. */
+	/**
+	 * Adds a key for a specific scalar parameter at the specified time with the specified value.
+	 * InTime is in tick resolution frames, not display rate frames.
+	 * Raises a script error if the section is locked or read-only.
+	 * On a Custom Primitive Data section, InParameterName is the first primitive data index as a string, such as "0" or "4".
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API void AddScalarParameterKey(FName InParameterName, FFrameNumber InTime, float InValue, EMovieSceneKeyInterpolation DefaultInterpolation = EMovieSceneKeyInterpolation::Auto);
 
-	/** Adds a a key for a specific bool parameter at the specified time with the specified value. */
+	/**
+	 * Adds a key for a specific bool parameter at the specified time with the specified value.
+	 * InTime is in tick resolution frames, not display rate frames.
+	 * Raises a script error if the section is locked or read-only.
+	 * Custom Primitive Data sections do not evaluate bool parameters, so a key added to one has no effect.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API void AddBoolParameterKey(FName InParameterName, FFrameNumber InTime, bool InValue);
 
-	/** Adds a a key for a specific vector2D parameter at the specified time with the specified value. */
+	/**
+	 * Adds a key for a specific vector2D parameter at the specified time with the specified value.
+	 * InTime is in tick resolution frames, not display rate frames.
+	 * Raises a script error if the section is locked or read-only.
+	 * On a Custom Primitive Data section, InParameterName is the first primitive data index as a string, such as "0" or "4".
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API void AddVector2DParameterKey(FName InParameterName, FFrameNumber InTime, FVector2D InValue, EMovieSceneKeyInterpolation DefaultInterpolation = EMovieSceneKeyInterpolation::Auto);
 
-	/** Adds a a key for a specific vector parameter at the specified time with the specified value. */
+	/**
+	 * Adds a key for a specific vector parameter at the specified time with the specified value.
+	 * InTime is in tick resolution frames, not display rate frames.
+	 * Raises a script error if the section is locked or read-only.
+	 * On a Custom Primitive Data section, InParameterName is the first primitive data index as a string, such as "0" or "4".
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API void AddVectorParameterKey(FName InParameterName, FFrameNumber InTime, FVector InValue, EMovieSceneKeyInterpolation DefaultInterpolation = EMovieSceneKeyInterpolation::Auto);
 
-	/** Adds a a key for a specific color parameter at the specified time with the specified value. */
+	/**
+	 * Adds a key for a specific color parameter at the specified time with the specified value.
+	 * InTime is in tick resolution frames, not display rate frames.
+	 * Raises a script error if the section is locked or read-only.
+	 * On a Custom Primitive Data section, InParameterName is the first primitive data index as a string, such as "0" or "4".
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API void AddColorParameterKey(FName InParameterName, FFrameNumber InTime, FLinearColor InValue, EMovieSceneKeyInterpolation DefaultInterpolation = EMovieSceneKeyInterpolation::Auto);
 
-	/** Adds a a key for a specific color parameter at the specified time with the specified value. */
+	/**
+	 * Adds a key for a specific transform parameter at the specified time with the specified value.
+	 * InTime is in tick resolution frames, not display rate frames.
+	 * Raises a script error if the section is locked or read-only.
+	 * Custom Primitive Data sections do not evaluate transform parameters, so a key added to one has no effect.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API void AddTransformParameterKey(FName InParameterName, FFrameNumber InTime, const FTransform& InValue, EMovieSceneKeyInterpolation DefaultInterpolation = EMovieSceneKeyInterpolation::Auto);
 

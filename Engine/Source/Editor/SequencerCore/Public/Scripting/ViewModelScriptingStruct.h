@@ -50,8 +50,8 @@ public:
 	GENERATED_BODY()
 
 	UFUNCTION(BlueprintPure, Category = "Sequencer Editor", meta=(ScriptMethod))
-	static FString GetLabel(const FSequencerViewModelScriptingStruct& ViewModel);
+	static SEQUENCERCORE_API FString GetLabel(const FSequencerViewModelScriptingStruct& ViewModel);
 
 	UFUNCTION(BlueprintPure, Category = "Sequencer Editor", meta = (ScriptMethod))
-	static FString GetPath(const FSequencerViewModelScriptingStruct& ViewModel);
+	static SEQUENCERCORE_API FString GetPath(const FSequencerViewModelScriptingStruct& ViewModel);
 };

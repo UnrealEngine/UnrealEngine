@@ -24,6 +24,7 @@ public:
 	/**
 	 * Get this preset's level sequence that is used as a template for a new take recording
 	 */
+	UFUNCTION(BlueprintPure, Category = "Take Recorder")
 	ULevelSequence* GetLevelSequence() const
 	{
 		return LevelSequence;

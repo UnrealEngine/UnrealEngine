@@ -40,7 +40,7 @@ enum class EMovieSceneRootMotionSpace : uint8
 
 
 // Enum describing what space that root motion should be applied in.
-UENUM()
+UENUM(meta=(PythonType))
 enum class EMovieSceneRootMotionTransformMode : uint8
 {
 	// Uses root motion exclusively from the asset as is

@@ -17,6 +17,7 @@ class FCurveEditor;
 
 namespace UE::TweeningUtilsEditor
 {
+
 /**
  * Shared base for "offset" tween tools that recompute each blended key's value as
  *     NewY = OldY + ScaledBlendValue * OffsetFunction(KeyFrameNumber)
@@ -41,6 +42,9 @@ public:
 	UE_API virtual void StopBlendOperation() override;
 	UE_API virtual void BlendValues(float InNormalizedValue) override;
 	//~ End FTweenModel Interface
+
+	/** @return Whether StartBlendOperation found keys to blend */
+	UE_API bool HasBlendTarget() const;
 
 protected:
 
@@ -105,6 +109,7 @@ protected:
 	UE_API virtual double ComputeBlendedValue(const FCurveModelID& InCurveId, double InScaledBlendValue, const FVector2d& InCurrentKey, double InFrameNumber) const override;
 	//~ End FCurveKeyOffsetTweenModel Interface
 };
-}
+
+} // namespace UE::TweeningUtilsEditor
 
 #undef UE_API

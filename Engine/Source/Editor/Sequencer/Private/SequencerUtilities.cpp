@@ -79,6 +79,7 @@
 #include "Bindings/MovieSceneReplaceableBinding.h"
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
 #include "Bindings/MovieSceneReplaceableActorBinding.h"
+#include "Conditions/MovieSceneCondition.h"
 #include "ActorFactories/ActorFactory.h"
 #include "Tracks/MovieSceneBindingLifetimeTrack.h"
 #include "ClassViewerModule.h"
@@ -92,6 +93,7 @@
 #include "Misc/FeedbackContext.h"
 #include "Variants/MovieSceneTimeWarpVariant.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
+#include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "ObjectTools.h"
 #include "MVVM/Extensions/ISectionOwnerExtension.h"
@@ -2055,6 +2057,44 @@ bool FSequencerUtilities::CanPasteFolders(const FString& TextToImport)
 	return FolderFactory.CanCreateObjectsFromText(TextToImport);
 }
 
+namespace UE::Sequencer::Private
+{
+	/**
+	 * Pasted text can describe objects of any class, so a paste does not pass through the class filters that gate
+	 * adding tracks, custom bindings and conditions elsewhere. Returns the first object in or under Roots whose class
+	 * those filters disallow, or nullptr if all of them are allowed.
+	 */
+	const UObject* FindDisallowedPastedObject(const TArray<UObject*>& Roots)
+	{
+		TArray<UObject*> Objects;
+		for (UObject* Root : Roots)
+		{
+			if (Root)
+			{
+				Objects.Add(Root);
+				GetObjectsWithOuter(Root, Objects);
+			}
+		}
+
+		for (const UObject* Object : Objects)
+		{
+			UClass* Class = Object->GetClass();
+			if ((Class->IsChildOf<UMovieSceneTrack>() && !UMovieScene::IsTrackClassAllowed(Class))
+				|| (Class->IsChildOf<UMovieSceneCustomBinding>() && !UMovieScene::IsCustomBindingClassAllowed(Class))
+				|| (Class->IsChildOf<UMovieSceneCondition>() && !UMovieScene::IsConditionClassAllowed(Class)))
+			{
+				return Object;
+			}
+		}
+		return nullptr;
+	}
+
+	FNotificationInfo MakeDisallowedPasteError(const UObject& DisallowedObject)
+	{
+		return FNotificationInfo(FText::Format(LOCTEXT("Paste_DisallowedClass", "Can't paste. {0} is not allowed in this editor"), DisallowedObject.GetClass()->GetDisplayNameText()));
+	}
+}
+
 /**
  *
  * Copy/paste tracks
@@ -2175,6 +2215,12 @@ bool FSequencerUtilities::PasteTracks(const FString& TextToImport, FMovieScenePa
 
 	if (ImportedTracks.Num() == 0)
 	{
+		return false;
+	}
+
+	if (const UObject* DisallowedObject = UE::Sequencer::Private::FindDisallowedPastedObject(TArray<UObject*>(ImportedTracks)))
+	{
+		OutErrors.Add(UE::Sequencer::Private::MakeDisallowedPasteError(*DisallowedObject));
 		return false;
 	}
 
@@ -2421,6 +2467,12 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 
 	if (ImportedSections.Num() == 0)
 	{
+		return false;
+	}
+
+	if (const UObject* DisallowedObject = UE::Sequencer::Private::FindDisallowedPastedObject(TArray<UObject*>(ImportedSections)))
+	{
+		OutErrors.Add(UE::Sequencer::Private::MakeDisallowedPasteError(*DisallowedObject));
 		return false;
 	}
 
@@ -2885,6 +2937,12 @@ bool FSequencerUtilities::PasteDecorations(const FString& TextToImport, FMovieSc
 	ImportDecorationsFromText(TextToImport, SourceDecorations);
 	if (SourceDecorations.Num() == 0)
 	{
+		return false;
+	}
+
+	if (const UObject* DisallowedObject = UE::Sequencer::Private::FindDisallowedPastedObject(SourceDecorations))
+	{
+		OutErrors.Add(UE::Sequencer::Private::MakeDisallowedPasteError(*DisallowedObject));
 		return false;
 	}
 
@@ -3821,6 +3879,28 @@ bool FSequencerUtilities::PasteBindings(const FString& TextToImport, TSharedRef<
 
 		if (ImportedBindings.Num() == 0)
 		{
+			return false;
+		}
+
+		// Custom bindings and copied tracks are imported alongside each binding rather than beneath it, so they are
+		// checked explicitly
+		TArray<UObject*> PastedObjects;
+		for (UMovieSceneCopyableBinding* CopyableBinding : ImportedBindings)
+		{
+			if (CopyableBinding->Spawnable.GetGuid().IsValid() && !Sequence->AllowsSpawnableObjects())
+			{
+				OutErrors.Add(FNotificationInfo(LOCTEXT("PasteBindings_SpawnablesNotAllowed", "Can't paste binding. Spawnables are not allowed in this sequence")));
+				return false;
+			}
+
+			PastedObjects.Add(CopyableBinding);
+			PastedObjects.Append(CopyableBinding->Tracks);
+			PastedObjects.Append(CopyableBinding->CustomBindings);
+		}
+
+		if (const UObject* DisallowedObject = UE::Sequencer::Private::FindDisallowedPastedObject(PastedObjects))
+		{
+			OutErrors.Add(UE::Sequencer::Private::MakeDisallowedPasteError(*DisallowedObject));
 			return false;
 		}
 
