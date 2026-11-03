@@ -816,7 +816,8 @@ public:
 
 	/**
 	 * Returns the nodes that a group-mode comment moves with it: those in the comment's graph (root or composite
-	 * subgraph) whose estimated bounds lie fully inside the comment. The comment boxes themselves are not returned.
+	 * subgraph) whose estimated bounds lie fully inside the comment, including comment boxes nested inside it. The
+	 * comment itself is not returned.
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	static UE_API TArray<UMaterialExpression*> GetNodesInComment(UMaterialExpressionComment* CommentBox);

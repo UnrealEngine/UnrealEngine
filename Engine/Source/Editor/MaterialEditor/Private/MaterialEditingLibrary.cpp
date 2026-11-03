@@ -2738,13 +2738,13 @@ TArray<UMaterialExpression*> UMaterialEditingLibrary::GetNodesInComment(UMateria
 	const int64 Top = CommentBox->MaterialExpressionEditorY;
 	const int64 Right = Left + CommentBox->SizeX;
 	const int64 Bottom = Top + CommentBox->SizeY;
-	for (UMaterialExpression* Node : Collection->Expressions)
+	const auto AddIfInside = [CommentBox, Left, Top, Right, Bottom, &NodesInComment](UMaterialExpression* Node)
 	{
-		// A comment made through CreateMaterialExpression is stored in Expressions and would otherwise fit inside itself.
-		// Nodes in other subgraphs share the flat list but not the comment's coordinate space.
-		if (!Node || Node->IsA<UMaterialExpressionComment>() || Node->SubgraphExpression != CommentBox->SubgraphExpression)
+		// A comment always fits inside itself. Nodes in other subgraphs share the flat lists but not the comment's
+		// coordinate space.
+		if (!Node || Node == CommentBox || Node->SubgraphExpression != CommentBox->SubgraphExpression)
 		{
-			continue;
+			return;
 		}
 
 		const FIntPoint Size = EstimateNodeSize(Node);
@@ -2755,6 +2755,17 @@ TArray<UMaterialExpression*> UMaterialEditingLibrary::GetNodesInComment(UMateria
 		{
 			NodesInComment.Add(Node);
 		}
+	};
+
+	// Nested comments count too, as the editor's group movement carries them. Comments authored in the editor are kept
+	// in EditorComments; one made through CreateMaterialExpression is in Expressions.
+	for (UMaterialExpression* Node : Collection->Expressions)
+	{
+		AddIfInside(Node);
+	}
+	for (UMaterialExpressionComment* NestedComment : Collection->EditorComments)
+	{
+		AddIfInside(NestedComment);
 	}
 	return NodesInComment;
 }
