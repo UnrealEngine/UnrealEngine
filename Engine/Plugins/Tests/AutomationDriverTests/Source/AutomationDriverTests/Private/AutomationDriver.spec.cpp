@@ -795,7 +795,7 @@ void FAutomationDriverSpec::Define()
 
 				It("", EAsyncExecution::ThreadPool, [this]()
 				{
-					FDriverElementRef Element = Driver->FindElement(By::Path("#Documents//Tiles"));
+					FDriverElementRef Element = Driver->FindElement(By::Path("#Documents//List"));
 					Driver->Wait(Until::ElementIsScrolledToBeginning(Element, FWaitTimeout::InSeconds(3)));
 					TEST_TRUE(Element->IsScrolledToBeginning());
 
@@ -1722,7 +1722,7 @@ void FAutomationDriverSpec::Define()
 
 				It("", EAsyncExecution::ThreadPool, [this]()
 				{
-					FDriverElementRef Element = Driver->FindElement(By::Path("#Documents//Tiles"));
+					FDriverElementRef Element = Driver->FindElement(By::Path("#Documents//List"));
 					Driver->Wait(Until::ElementIsScrolledToEnd(Element, FWaitTimeout::InSeconds(3)));
 					TEST_TRUE(Element->IsScrolledToEnd());
 
