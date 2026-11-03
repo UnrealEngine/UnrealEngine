@@ -79,11 +79,11 @@ struct FMeterResults
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer)
 	float TimeSeconds = 0.0f;
 
-	// The meter value
+	// The meter (envelope) value, in dB. In overall results, the average of the channels' linear values, converted to dB.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer)
 	float MeterValue = 0.0f;
 
-	// The peak value
+	// The peak-hold value, in dB. In overall results, the average of the channels' linear values, converted to dB.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer)
 	float PeakValue = 0.0f;
 
@@ -91,18 +91,18 @@ struct FMeterResults
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer)
 	int32 NumSamplesClipping = 0;
 
-	// The value (if non-zero) if clipping was detected above the clipping threshold
+	// The largest sample magnitude above the clipping threshold in the period, in dB. Only meaningful when NumSamplesClipping is above 0.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer)
 	float ClippingValue = 0.0f;
 };
 
-/** Delegate to receive all overall loudness results (time-stamped in an array) since last delegate call. */
+/** Delegate to receive all overall loudness results (time-stamped in an array) since last delegate call. Overall meter and peak values are averaged across channels. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnOverallMeterResults, const TArray<FMeterResults>&, MeterResults);
 
 /** shadow delegate declaration for above */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnOverallMeterResultsNative, UMeterAnalyzer*, const TArray<FMeterResults>&);
 
-/** Delegate to receive only the most recent overall meter results. */
+/** Delegate to receive only the most recent overall meter results. Overall meter and peak values are averaged across channels. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnLatestOverallMeterResults, const FMeterResults&, LatestOverallMeterResults);
 
 /** shadow delegate declaration for above */
@@ -138,7 +138,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AudioAnalyzer)
 	TObjectPtr<UMeterSettings> Settings;
 
-	/** Delegate to receive all overall meter results since last delegate call. */
+	/**
+	 * Delegate to receive all overall meter results since last delegate call.
+	 * Overall meter and peak values are the average of the channels' linear values, converted to dB, so a signal in
+	 * only one channel of a stereo pair reads 6 dB below that channel's own result. Overall clipping values are the
+	 * maximum across channels. Use the per-channel results for the loudest channel.
+	 */
 	UPROPERTY(BlueprintAssignable)
 	FOnOverallMeterResults OnOverallMeterResults;
 
@@ -150,7 +155,12 @@ public:
 
 	FOnPerChannelMeterResultsNative OnPerChannelMeterResultsNative;
 
-	/** Delegate to receive the latest overall meter results. */
+	/**
+	 * Delegate to receive the latest overall meter results.
+	 * Overall meter and peak values are the average of the channels' linear values, converted to dB, so a signal in
+	 * only one channel of a stereo pair reads 6 dB below that channel's own result. Overall clipping values are the
+	 * maximum across channels. Use the per-channel results for the loudest channel.
+	 */
 	UPROPERTY(BlueprintAssignable)
 	FOnLatestOverallMeterResults OnLatestOverallMeterResults;
 

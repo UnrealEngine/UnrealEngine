@@ -5,6 +5,7 @@
 #include "Algo/AllOf.h"
 #include "AudioDevice.h"
 #include "Audio/AudioTraceUtil.h"
+#include "SoundSettingsIdentical.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundConcurrency)
 
@@ -159,6 +160,16 @@ bool FSoundConcurrencySettings::IsEvictionSupported() const
 			return true;
 		}
 	}
+}
+
+bool FSoundConcurrencySettings::Identical(const FSoundConcurrencySettings* Other, uint32 PortFlags) const
+{
+	return Other && UE::Audio::Private::AreSavedPropertiesIdentical(*StaticStruct(), this, Other, PortFlags);
+}
+
+bool FSoundConcurrencySettings::operator==(const FSoundConcurrencySettings& Other) const
+{
+	return Identical(&Other, PPF_None);
 }
 
 FConcurrencyHandle::FConcurrencyHandle(const FSoundConcurrencySettings& InSettings)

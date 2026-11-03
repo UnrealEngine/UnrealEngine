@@ -14,24 +14,24 @@ struct FSoundCueTemplateQualitySettingsNotifier
 	void OnAudioSettingsChanged() const;
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FSoundCueTemplateQualitySettings
 {
 	GENERATED_BODY()
 
-	UPROPERTY(VisibleAnywhere, Category = "Quality")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quality")
 	FText DisplayName;
 
 	// The max number of variations to include for the given quality in a SoundCueContainer set to 'Concatenate'.
-	UPROPERTY(EditAnywhere, Category = "Quality", meta = (ClampMin = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quality", meta = (ClampMin = "1"))
 	int32 MaxConcatenatedVariations;
 
 	// The max number of variations to include for the given quality in a SoundCueContainer set to 'Randomized'.
-	UPROPERTY(EditAnywhere, Category = "Quality", meta = (ClampMin = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quality", meta = (ClampMin = "1"))
 	int32 MaxRandomizedVariations;
 
 	// The max number of variations to include for the given quality in a SoundCueContainer set to 'Mix'.
-	UPROPERTY(EditAnywhere, Category = "Quality", meta = (ClampMin = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Quality", meta = (ClampMin = "1"))
 	int32 MaxMixVariations;
 
 	FSoundCueTemplateQualitySettings();

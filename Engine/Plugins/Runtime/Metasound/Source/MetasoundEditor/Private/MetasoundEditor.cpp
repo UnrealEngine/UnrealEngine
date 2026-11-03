@@ -1423,6 +1423,7 @@ namespace Metasound
 			DocTemplateWidgetData.Reset();
 
 			check(GEditor);
+			GEditor->OnSoundBasePreview.RemoveAll(this);
 			GEditor->UnregisterForUndo(this);
 		}
 
@@ -2044,6 +2045,8 @@ namespace Metasound
 				FLevelEditorModule& LevelEditor = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 				LevelEditor.OnMapChanged().AddSP(this, &FEditor::ChangeDocTemplateWidgetWorld);
 			}
+
+			GEditor->OnSoundBasePreview.AddSP(this, &FEditor::HandleSoundBasePreview);
 
 			Palette = SNew(SMetasoundPalette);
 
@@ -3072,6 +3075,7 @@ namespace Metasound
 				// re-registering to make sure everything is up-to-date.
 				FGraphBuilder::RegisterGraphWithFrontend(*MetaSoundToPlay);
 
+				ResetRenderInfoOnRestart();
 				UpdateRenderInfo(true /* bIsPlaying */);
 				UpdatePageInfo(true);
 
@@ -3086,54 +3090,96 @@ namespace Metasound
 							CastChecked<UMetaSoundSourceBuilder>(Builder.Get())->Audition(nullptr, PreviewComp, GeneratorHandleDelegate, AssetEditorPrivate::bEnableLiveAudition);
 						}
 
-						if (IsPlaying())
-						{
-							constexpr bool bIsAuditioning = true;
-							for (FBPIdWidgetDataPair& Pair : DocTemplateWidgetData)
-							{
-								Pair.Value.SetAuditionState(PreviewComp, bIsAuditioning);
-							}
-						}
-
-						SetPreviewID(PreviewComp->GetUniqueID());
-
-						if (UAudioBus* AudioBus = AnalyzerRack->GetAudioBus())
-						{
-							PreviewComp->SetAudioBusSendPostEffect(AudioBus, 1.0f);
-						}
-
-						GraphConnectionManager = RebuildConnectionManager(PreviewComp);
+						AttachToPreview(*PreviewComp);
 					}
 				}
 
-				MetasoundGraphEditor->RegisterActiveTimer(0.0f,
-					FWidgetActiveTimerDelegate::CreateLambda([this](double InCurrentTime, float InDeltaTime)
-					{
-						const bool bIsPlaying = IsPlaying();
-						UpdateRenderInfo(bIsPlaying, InDeltaTime);
-
-						if (bIsPlaying)
-						{
-							return EActiveTimerReturnType::Continue;
-						}
-						else
-						{
-							UpdatePageInfo(bIsPlaying);
-							GraphConnectionManager = RebuildConnectionManager();
-
-							constexpr bool bIsAuditioning = false;
-							for (FBPIdWidgetDataPair& Pair : DocTemplateWidgetData)
-							{
-								Pair.Value.SetAuditionState(nullptr, bIsAuditioning);
-							}
-
-							return EActiveTimerReturnType::Stop;
-						}
-					})
-				);
-
-				AnalyzerRack->StartProcessing();
+				StartPlaybackTimer();
 			}
+		}
+
+		void FEditor::AttachToPreview(UAudioComponent& PreviewComp)
+		{
+			if (IsPlaying())
+			{
+				constexpr bool bIsAuditioning = true;
+				for (FBPIdWidgetDataPair& Pair : DocTemplateWidgetData)
+				{
+					Pair.Value.SetAuditionState(&PreviewComp, bIsAuditioning);
+				}
+			}
+
+			SetPreviewID(PreviewComp.GetUniqueID());
+
+			if (UAudioBus* AudioBus = AnalyzerRack->GetAudioBus())
+			{
+				PreviewComp.SetAudioBusSendPostEffect(AudioBus, 1.0f);
+			}
+
+			GraphConnectionManager = RebuildConnectionManager(&PreviewComp);
+		}
+
+		void FEditor::ResetRenderInfoOnRestart()
+		{
+			// A restart keeps the running timer, so the stats never see playback stop; clear the last run's play time and maxima.
+			if (PlaybackTimer.IsValid())
+			{
+				UpdateRenderInfo(false /* bIsPlaying */);
+			}
+		}
+
+		void FEditor::StartPlaybackTimer()
+		{
+			// A restarted preview gets a new component but keeps the timer that's already running; a second one would
+			// advance the play time twice per frame.
+			if (PlaybackTimer.IsValid())
+			{
+				return;
+			}
+
+			PlaybackTimer = MetasoundGraphEditor->RegisterActiveTimer(0.0f,
+				FWidgetActiveTimerDelegate::CreateLambda([this](double InCurrentTime, float InDeltaTime)
+				{
+					const bool bIsPlaying = IsPlaying();
+					UpdateRenderInfo(bIsPlaying, InDeltaTime);
+
+					if (bIsPlaying)
+					{
+						return EActiveTimerReturnType::Continue;
+					}
+					else
+					{
+						UpdatePageInfo(bIsPlaying);
+						GraphConnectionManager = RebuildConnectionManager();
+
+						constexpr bool bIsAuditioning = false;
+						for (FBPIdWidgetDataPair& Pair : DocTemplateWidgetData)
+						{
+							Pair.Value.SetAuditionState(nullptr, bIsAuditioning);
+						}
+
+						return EActiveTimerReturnType::Stop;
+					}
+				})
+			);
+
+			AnalyzerRack->StartProcessing();
+		}
+
+		void FEditor::HandleSoundBasePreview(TObjectPtr<USoundBase> Sound)
+		{
+			// Play attaches the editor itself; this catches previews started elsewhere, such as the Content Browser or a script.
+			UAudioComponent* PreviewComp = GEditor ? GEditor->GetPreviewAudioComponent() : nullptr;
+			if (!Sound || Sound.Get() != GetMetasoundObject() || !PreviewComp || !HasEditingObject())
+			{
+				return;
+			}
+
+			ResetRenderInfoOnRestart();
+			UpdateRenderInfo(true /* bIsPlaying */);
+			UpdatePageInfo(true);
+			AttachToPreview(*PreviewComp);
+			StartPlaybackTimer();
 		}
 
 		void FEditor::SetPreviewID(uint32 InPreviewID)

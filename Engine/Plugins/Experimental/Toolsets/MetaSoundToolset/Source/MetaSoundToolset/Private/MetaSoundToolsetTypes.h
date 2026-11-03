@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MetasoundEditorNodeClassTypes.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendLiteral.h"
 
@@ -40,32 +41,6 @@ enum class EMetaSoundToolsetVariableNodeKind : uint8
 
 // ---------- Pins ----------
 
-/** One pin as its class declares it. */
-USTRUCT()
-struct FMetaSoundToolsetClassPin
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FName Name;
-
-	/** MetaSound data type, e.g. "Audio", "Float". None when the type resolves on connection. */
-	UPROPERTY()
-	FName TypeName;
-
-	/** Value for a pin read once at construction, Reference for one read every block. */
-	UPROPERTY()
-	EMetasoundFrontendVertexAccessType AccessType = EMetasoundFrontendVertexAccessType::Unset;
-
-	/** What the pin is for, from the class author. Often the only record of its meaning. */
-	UPROPERTY()
-	FString Description;
-
-	/** The class's own default. What clearing an authored value restores. Outputs declare none. */
-	UPROPERTY()
-	FString Default;
-};
-
 /**
  * One pin on a node, carrying what that node authored rather than what its class declares.
  * DescribeNodeClass reports the description and class default.
@@ -100,113 +75,6 @@ struct FMetaSoundToolsetInstancePin
 };
 
 // ---------- Discovery ----------
-
-/**
- * One node, and the variants of it that matched -- best variant first.
- *
- * Classes differing only in the variant segment of their triple are one node offered over several
- * data types or channel configurations, so they arrive as one of these. Namespace, Name and a variant
- * off the list make a whole class triple, which is all that adding or describing a node takes.
- *
- * Neither pins nor per-variant prose are here. A wide query returns mostly candidates the caller
- * discards, and either is payload spent to rule them out -- the variant name is the whole
- * discriminator, since that is what the segment means. Read DescribeNodeClass for the pins on the one
- * variant that survives.
- */
-USTRUCT()
-struct FMetaSoundToolsetNodeClassGroup
-{
-	GENERATED_BODY()
-
-	/** Namespace segment of the class triple, shared by every variant here. Empty for an asset. */
-	UPROPERTY()
-	FString Namespace;
-
-	/** Name segment, shared by every variant here. */
-	UPROPERTY()
-	FString Name;
-
-	/**
-	 * Highest registered major version; variants of one node registered at different majors arrive as
-	 * separate groups.
-	 *
-	 * Reported, not required: adding and describing resolve the highest themselves, so this is here to
-	 * say which version you would get rather than to be quoted back.
-	 */
-	UPROPERTY()
-	int32 MajorVersion = 0;
-
-	/**
-	 * Editor label, carried only where every class in the group answers to it. Empty where they
-	 * disagree, as they do wherever the label names the configuration -- read Name instead, which is
-	 * what the editor falls back to for an unlabelled class and what the group is keyed on.
-	 *
-	 * The asset's name for an asset-backed group, and the only readable field on it: Name is a GUID.
-	 */
-	UPROPERTY()
-	FString DisplayName;
-
-	/**
-	 * Description of the best-ranked variant. Siblings of one node seldom describe themselves
-	 * differently, and where they do it only restates the variant name.
-	 */
-	UPROPERTY()
-	FString Description;
-
-	/**
-	 * Variant segments this group covers, best first. Never empty.
-	 *
-	 * With Suffixes empty these are the choice: Namespace, Name and any one of them are a whole class
-	 * triple. With Suffixes populated there is exactly one here, shared by every class in the group.
-	 *
-	 * Empty for a node registering no variant at all, which is the spelling that addresses it.
-	 */
-	UPROPERTY()
-	TArray<FString> Variants;
-
-	/**
-	 * Name suffixes that matched, best first, e.g. "(Mono, 2)". Empty for most nodes, and where it is
-	 * empty Name is already whole.
-	 *
-	 * Some nodes are generated per channel count or input count and spend their Name on saying which
-	 * -- "Audio Mixer (Mono, 2)", "Crossfade (Audio, 2)". Name is the shared prefix for those and these
-	 * are the choice, so the class name is Name and one suffix joined by a space, with the group's
-	 * single variant. Nothing has to be read out of the suffix text to rebuild the triple.
-	 */
-	UPROPERTY()
-	TArray<FString> Suffixes;
-
-	/**
-	 * How many classes matched in all. Larger than the populated list holds when MaxPerGroup cut it.
-	 */
-	UPROPERTY()
-	int32 TotalClasses = 0;
-};
-
-/**
- * One slice of a class search, and how many groups the query matched in total.
- *
- * Counts are in groups, not classes: a group is one result to scan, whatever it holds. The order
- * depends only on the query, so offset stepping needs no cursor. A class registering between calls
- * is the one thing that can shift it.
- */
-USTRUCT()
-struct FMetaSoundToolsetNodeClassSearchResult
-{
-	GENERATED_BODY()
-
-	/** Matching groups before narrowing. More remain when FirstResult + Results is short of it. */
-	UPROPERTY()
-	int32 TotalMatches = 0;
-
-	/** Where this slice starts, clamped to TotalMatches when the request overshot the end. */
-	UPROPERTY()
-	int32 FirstResult = 0;
-
-	/** This slice's groups, best match first. */
-	UPROPERTY()
-	TArray<FMetaSoundToolsetNodeClassGroup> Results;
-};
 
 /** A registered MetaSound data type and the literal kind that produces values for it. */
 USTRUCT()
@@ -266,21 +134,6 @@ struct FMetaSoundToolsetAssetSearchResult
 	/** This slice, ordered by path. */
 	UPROPERTY()
 	TArray<FMetaSoundToolsetAssetInfo> Results;
-};
-
-// ---------- Inspection ----------
-
-/** Every input and output pin a node class declares. */
-USTRUCT()
-struct FMetaSoundToolsetNodeInterface
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	TArray<FMetaSoundToolsetClassPin> Inputs;
-
-	UPROPERTY()
-	TArray<FMetaSoundToolsetClassPin> Outputs;
 };
 
 // ---------- Graph records ----------

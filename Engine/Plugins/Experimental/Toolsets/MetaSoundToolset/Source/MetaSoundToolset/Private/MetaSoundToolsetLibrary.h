@@ -13,33 +13,10 @@ namespace UE::MetaSoundToolset::Library
 	// ---------- Registry lookups ----------
 
 	/**
-	 * The search engine's class listing, highest version of each. Drops deprecated classes.
-	 *
-	 * Includes asset MetaSounds nothing has loaded, built from their asset registry tags. Those
-	 * classes are not in the node registry, so resolving one loads it.
-	 */
-	TArray<Metasound::Frontend::FMetaSoundClassInfo> GetNodeClasses();
-
-	/**
-	 * Requests the asset-tag sweep GetNodeClasses needs to report asset MetaSounds. False while it is
-	 * still running, when the listing holds no asset classes yet and the caller should ask again.
-	 */
-	bool TryPrimeNodeClasses();
-
-	/**
 	 * The asset a class came from, null for a native one. An asset's class name is its GUID, so this
 	 * is the only thing saying which asset a patch or source node instantiates.
 	 */
 	FTopLevelAssetPath FindAssetPathForClass(const FMetasoundFrontendClassMetadata& Metadata);
-
-	/** Same, for a listing entry. */
-	FTopLevelAssetPath FindAssetPathForClass(const Metasound::Frontend::FMetaSoundClassInfo& ClassInfo);
-
-	/**
-	 * Declared label, else the backing asset's name, else empty. An asset-backed class serializes no
-	 * search text and is named by GUID, so it has no label of its own to show.
-	 */
-	FString GetClassDisplayName(const Metasound::Frontend::FMetaSoundClassInfo& ClassInfo);
 
 	/** Returns the highest registered version of every MetaSound interface. */
 	TArray<FMetasoundFrontendVersion> GetInterfaces();
@@ -72,18 +49,8 @@ namespace UE::MetaSoundToolset::Library
 	 * The interface the node's class declares, accounting for a node configuration.
 	 * For naming a node's pins with their descriptions, which the node itself does not carry.
 	 */
-	FMetaSoundToolsetNodeInterface GetClassInterfaceForNode(UMetaSoundBuilderBase* Builder,
+	FMetaSoundNodeClassPins GetClassInterfaceForNode(UMetaSoundBuilderBase* Builder,
 		const FGuid& NodeId, const FGuid& PageId);
-
-	/**
-	 * The class's default interface, at the highest registered version. Cannot account for a node
-	 * configuration, there being no node. OutResult is Failed when no class of that name is
-	 * registered at all.
-	 *
-	 * Loads the asset behind an unloaded class, which has no interface until registered.
-	 */
-	FMetaSoundToolsetNodeInterface GetNodeClassInterface(
-		const FMetasoundFrontendClassName& ClassName, EMetaSoundBuilderResult& OutResult);
 
 	/**
 	 * The highest registered version of a class, or a zeroed version when the name is not registered.

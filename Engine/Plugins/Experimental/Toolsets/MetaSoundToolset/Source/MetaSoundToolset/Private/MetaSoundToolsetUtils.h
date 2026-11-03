@@ -101,14 +101,6 @@ bool ResolveProjectPage(const FString& Page, FGuid& OutPageId, FString& OutError
 bool CheckPageIsBuildPage(UMetaSoundBuilderBase* Builder, const FString& BuilderName, const FString& Page);
 
 /**
- * Builds a literal from a written value, interpreted against the pin's data type: "1" is an Int on
- * an Int32 pin and a Float on a Float pin. An empty value yields an empty literal, which clears the
- * default. Returns false and fills OutError when the value cannot be read as that type.
- */
-bool ToLiteral(const FString& Value, FName DataType, FMetasoundFrontendLiteral& OutLiteral,
-	FString& OutError);
-
-/**
  * Finds a pin handle by name, or the node's only pin in that direction when the name is None.
  * Graph inputs, outputs and interface members carry exactly one pin, so omitting it is unambiguous.
  */

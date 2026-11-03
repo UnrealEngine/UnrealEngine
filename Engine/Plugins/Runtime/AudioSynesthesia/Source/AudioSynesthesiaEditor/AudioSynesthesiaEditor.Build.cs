@@ -9,14 +9,17 @@ public class AudioSynesthesiaEditor : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AsyncFunctionResult",
 				"AudioAnalyzer",
 				"AudioEditor",
+				"AudioMixerCore",
 				"AudioSynesthesia",
 				"Core",
 				"CoreUObject",
 				"Engine",
 				"EditorFramework",
 				"EditorStyle",
+				"EditorSubsystem",
 				"InputCore",
 				"Slate",
 				"SlateCore",
@@ -26,7 +29,10 @@ public class AudioSynesthesiaEditor : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
-				"AssetDefinition"
+				"AssetDefinition",
+				"AudioExtensions",
+				"AudioSynesthesiaCore",
+				"SignalProcessing"
 			});
 	}
 }

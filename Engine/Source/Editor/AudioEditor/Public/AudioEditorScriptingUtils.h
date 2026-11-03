@@ -6,6 +6,7 @@
 
 #define UE_API AUDIOEDITOR_API
 
+class UClass;
 class UObject;
 
 /** Shared checks for the script-facing audio editor subsystems. Each Check* raises a script error and returns false on failure. */
@@ -22,6 +23,9 @@ namespace UE::Audio::EditorScripting
 	/** Accepts an internal or virtual package path and returns the internal path, or Path unchanged when it cannot be converted. */
 	UE_API FString ToInternalPath(const FString& Path);
 
+	// False if Asset is in a folder the current user cannot see. Transient objects always pass.
+	UE_API bool CanReadAsset(const UObject* Asset);
+
 	/** Fails if Asset is in a folder the current user cannot see. Transient objects always pass. */
 	UE_API bool CheckCanReadAsset(const TCHAR* FunctionName, const UObject* Asset);
 
@@ -33,6 +37,16 @@ namespace UE::Audio::EditorScripting
 
 	/** Fails if AssetName is empty, the path is invalid or not writable, or an asset already exists there. PackagePath may be internal or virtual; OutInternalPackagePath receives the internal form. */
 	UE_API bool CheckCanCreateAsset(const TCHAR* FunctionName, const FString& PackagePath, const FString& AssetName, FString& OutInternalPackagePath);
+
+	/** Fails if the project does not allow creating assets of AssetClass. */
+	UE_API bool CheckCanCreateAssetClass(const TCHAR* FunctionName, const UClass* AssetClass);
+
+	/**
+	 * Writes the config section of Settings, a defaultconfig settings object, to ConfigFile the way Project Settings does:
+	 * checks the file out or adds it under source control, falling back to making it writable. Raises and returns false if
+	 * the file can't be written, or where the editor hides the Project Settings tab.
+	 */
+	UE_API bool SaveDefaultConfig(const TCHAR* FunctionName, UObject& Settings, const FString& ConfigFile);
 }
 
 #undef UE_API

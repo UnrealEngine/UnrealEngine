@@ -25,6 +25,7 @@ public class SoundCueTemplatesEditor : ModuleRules
 				"CoreUObject",
 				
 				"Engine",
+				"EditorSubsystem",
 				"GameProjectGeneration",
 				"UnrealEd",
 				"Slate",

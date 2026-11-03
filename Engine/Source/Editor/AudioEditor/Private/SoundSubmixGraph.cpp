@@ -215,7 +215,11 @@ void USoundSubmixGraph::RefreshGraphLinks()
 							ChildNode = FindExistingNode(ChildSubmix);
 						}
 
-						ChildPin->MakeLinkTo(ChildNode->GetParentPin());
+						// An endpoint submix has no parent pin, so a child list naming one can only come from bad data.
+						if (UEdGraphPin* ParentPin = ChildNode->GetParentPin())
+						{
+							ChildPin->MakeLinkTo(ParentPin);
+						}
 					}
 				}
 			}

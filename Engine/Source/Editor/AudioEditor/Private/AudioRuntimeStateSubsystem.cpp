@@ -1,0 +1,391 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AudioRuntimeStateSubsystem.h"
+
+#include "AudioDevice.h"
+#include "AudioEditorScriptingUtils.h"
+#include "AudioMixerDevice.h"
+#include "AudioMixerSubmix.h"
+#include "CoreGlobals.h"
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "Math/UnrealMathUtility.h"
+#include "Sound/AudioVolume.h"
+#include "Sound/ReverbEffect.h"
+#include "Sound/SoundEffectSubmix.h"
+#include "Sound/SoundMix.h"
+#include "Sound/SoundSubmix.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AudioRuntimeStateSubsystem)
+
+namespace UE::Audio::AudioRuntimeStateSubsystem::Private
+{
+	// Mix and class state belong to the audio thread. The editor has none, so the game thread can read them; fencing a running
+	// audio thread instead risks deadlocks during teardown.
+	FAudioDevice* FindAudioDevice(const TCHAR* FunctionName, const UObject* WorldContextObject)
+	{
+		using namespace UE::Audio::EditorScripting;
+
+		if (IsAudioThreadRunning())
+		{
+			RaiseError(FunctionName, TEXT("only works in the editor, where audio runs on the game thread"));
+			return nullptr;
+		}
+
+		if (!WorldContextObject)
+		{
+			RaiseError(FunctionName, TEXT("WorldContextObject must not be None"));
+			return nullptr;
+		}
+
+		UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull) : nullptr;
+		if (!World)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is not in a world"), *ToDisplayPath(WorldContextObject)));
+			return nullptr;
+		}
+
+		// Same conditions under which GameplayStatics.push_sound_mix_modifier does nothing.
+		FAudioDevice* AudioDevice = (GEngine->UseSound() && World->bAllowAudioPlayback) ? World->GetAudioDeviceRaw() : nullptr;
+		if (!AudioDevice)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("world '%s' does not play audio"), *World->GetName()));
+		}
+		return AudioDevice;
+	}
+
+	// FSoundClassProperties' constructor isn't exported, so failures return the class defaults instead.
+	const FSoundClassProperties& GetDefaultProperties()
+	{
+		return GetDefault<USoundClass>()->Properties;
+	}
+
+	UEditorEngine* FindEditor(const TCHAR* FunctionName)
+	{
+		if (!GEditor)
+		{
+			UE::Audio::EditorScripting::RaiseError(FunctionName, TEXT("needs the editor"));
+		}
+		return GEditor;
+	}
+}
+
+namespace UE::Audio::AudioRuntimeStateSubsystem::Private
+{
+	// UEFN hides engine and game content, so don't name assets the user couldn't open.
+	void HideUnreadableAssets(FReverbSettings& ReverbSettings)
+	{
+		using namespace UE::Audio::EditorScripting;
+
+		if (ReverbSettings.ReverbEffect && !CanReadAsset(ReverbSettings.ReverbEffect))
+		{
+			ReverbSettings.ReverbEffect = nullptr;
+		}
+		if (ReverbSettings.ReverbPluginEffect && !CanReadAsset(ReverbSettings.ReverbPluginEffect))
+		{
+			ReverbSettings.ReverbPluginEffect = nullptr;
+		}
+	}
+}
+
+TArray<FAudioActivatedReverb> UAudioRuntimeStateSubsystem::GetActivatedReverbEffects(const UObject* WorldContextObject) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+	TArray<FAudioActivatedReverb> ActivatedReverbs;
+
+	FAudioDevice* AudioDevice = FindAudioDevice(TEXT("GetActivatedReverbEffects"), WorldContextObject);
+	if (!AudioDevice)
+	{
+		return ActivatedReverbs;
+	}
+
+	for (const TPair<FName, FActivatedReverb>& Pair : AudioDevice->GetActiveReverb())
+	{
+		FAudioActivatedReverb& ActivatedReverb = ActivatedReverbs.AddDefaulted_GetRef();
+		ActivatedReverb.Tag = Pair.Key;
+		ActivatedReverb.Priority = Pair.Value.Priority;
+		ActivatedReverb.ReverbSettings = Pair.Value.ReverbSettings;
+		HideUnreadableAssets(ActivatedReverb.ReverbSettings);
+	}
+
+	// Stable, so equal priorities keep the device's order and the first is the one it applies.
+	ActivatedReverbs.StableSort([](const FAudioActivatedReverb& A, const FAudioActivatedReverb& B)
+	{
+		return A.Priority > B.Priority;
+	});
+
+	return ActivatedReverbs;
+}
+
+FAudioVolumeReverb UAudioRuntimeStateSubsystem::GetListenerAudioVolumeReverb(const UObject* WorldContextObject) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	FAudioVolumeReverb VolumeReverb;
+
+	const TCHAR* FunctionName = TEXT("GetListenerAudioVolumeReverb");
+	FAudioDevice* AudioDevice = FindAudioDevice(FunctionName, WorldContextObject);
+	if (!AudioDevice)
+	{
+		return VolumeReverb;
+	}
+
+	// Same choice as au.Debug.SoundReverb: the highest priority volume across the world's listeners.
+	UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull);
+	bool bFoundListener = false;
+	for (const FListenerProxy& Listener : AudioDevice->ListenerProxies)
+	{
+		if (Listener.WorldID != World->GetUniqueID())
+		{
+			continue;
+		}
+
+		FReverbSettings ReverbSettings;
+		AAudioVolume* AudioVolume = World->GetAudioSettings(Listener.Transform.GetLocation(), &ReverbSettings, nullptr);
+		if (!bFoundListener || (AudioVolume && (!VolumeReverb.AudioVolume || AudioVolume->GetPriority() > VolumeReverb.Priority)))
+		{
+			VolumeReverb.AudioVolume = AudioVolume;
+			VolumeReverb.Priority = AudioVolume ? AudioVolume->GetPriority() : 0.0f;
+			VolumeReverb.ReverbSettings = ReverbSettings;
+		}
+		bFoundListener = true;
+	}
+
+	if (!bFoundListener)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("world '%s' has no listener"), *World->GetName()));
+		return VolumeReverb;
+	}
+
+	HideUnreadableAssets(VolumeReverb.ReverbSettings);
+	return VolumeReverb;
+}
+
+TArray<FAudioActiveSoundMix> UAudioRuntimeStateSubsystem::GetActiveSoundMixes(const UObject* WorldContextObject) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+	TArray<FAudioActiveSoundMix> ActiveSoundMixes;
+
+	FAudioDevice* AudioDevice = FindAudioDevice(TEXT("GetActiveSoundMixes"), WorldContextObject);
+	if (!AudioDevice)
+	{
+		return ActiveSoundMixes;
+	}
+
+	for (const TPair<USoundMix*, FSoundMixState>& Pair : AudioDevice->GetSoundMixModifiers())
+	{
+		FAudioActiveSoundMix& ActiveSoundMix = ActiveSoundMixes.AddDefaulted_GetRef();
+		ActiveSoundMix.SoundMix = Pair.Key;
+		ActiveSoundMix.bIsBaseSoundMix = Pair.Value.IsBaseSoundMix;
+		ActiveSoundMix.PushCount = static_cast<int32>(Pair.Value.ActiveRefCount);
+		ActiveSoundMix.PassivePushCount = static_cast<int32>(Pair.Value.PassiveRefCount);
+		ActiveSoundMix.FadeAmount = Pair.Value.InterpValue;
+	}
+
+	// UEFN hides engine and game content, so don't name mixes the user couldn't open.
+	ActiveSoundMixes.RemoveAll([](const FAudioActiveSoundMix& ActiveSoundMix)
+	{
+		return !UE::Audio::EditorScripting::CanReadAsset(ActiveSoundMix.SoundMix);
+	});
+
+	return ActiveSoundMixes;
+}
+
+FSoundClassProperties UAudioRuntimeStateSubsystem::GetSoundClassCurrentProperties(const UObject* WorldContextObject, USoundClass* SoundClass) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	const TCHAR* FunctionName = TEXT("GetSoundClassCurrentProperties");
+	if (!SoundClass)
+	{
+		RaiseError(FunctionName, TEXT("SoundClass must not be None"));
+		return GetDefaultProperties();
+	}
+
+	if (!CheckCanReadAsset(FunctionName, SoundClass))
+	{
+		return GetDefaultProperties();
+	}
+
+	FAudioDevice* AudioDevice = FindAudioDevice(FunctionName, WorldContextObject);
+	if (!AudioDevice)
+	{
+		return GetDefaultProperties();
+	}
+
+	const FSoundClassProperties* CurrentProperties = AudioDevice->GetSoundClassCurrentProperties(SoundClass);
+	if (!CurrentProperties)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("the audio device doesn't know '%s' yet; load or edit it first"), *ToDisplayPath(SoundClass)));
+		return GetDefaultProperties();
+	}
+
+	return *CurrentProperties;
+}
+
+FAudioSubmixEffectChain UAudioRuntimeStateSubsystem::GetSubmixEffectChain(const UObject* WorldContextObject, USoundSubmix* Submix) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	FAudioSubmixEffectChain SubmixEffectChain;
+
+	const TCHAR* FunctionName = TEXT("GetSubmixEffectChain");
+	if (!Submix)
+	{
+		RaiseError(FunctionName, TEXT("Submix must not be None"));
+		return SubmixEffectChain;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, Submix))
+	{
+		return SubmixEffectChain;
+	}
+
+	FAudioDevice* AudioDevice = FindAudioDevice(FunctionName, WorldContextObject);
+	if (!AudioDevice)
+	{
+		return SubmixEffectChain;
+	}
+
+	Audio::FMixerSubmixPtr MixerSubmix = static_cast<Audio::FMixerDevice*>(AudioDevice)->GetSubmixInstance(Submix).Pin();
+	if (!MixerSubmix.IsValid())
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("the audio device doesn't know '%s' yet; load or edit it first"), *ToDisplayPath(Submix)));
+		return SubmixEffectChain;
+	}
+
+	SubmixEffectChain.EffectChain.Append(MixerSubmix->GetCurrentEffectChainPresets(SubmixEffectChain.bIsOverrideActive));
+
+	// UEFN hides engine and game content, so don't name presets the user couldn't open.
+	SubmixEffectChain.EffectChain.RemoveAll([](const TObjectPtr<USoundEffectSubmixPreset>& Preset)
+	{
+		return !CanReadAsset(Preset);
+	});
+
+	return SubmixEffectChain;
+}
+
+FAudioFadingScale UAudioRuntimeStateSubsystem::GetGlobalPitchModulation(const UObject* WorldContextObject) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+	FAudioFadingScale PitchModulation;
+
+	FAudioDevice* AudioDevice = FindAudioDevice(TEXT("GetGlobalPitchModulation"), WorldContextObject);
+	if (!AudioDevice)
+	{
+		return PitchModulation;
+	}
+
+	const FDynamicParameter& PitchScale = AudioDevice->GetGlobalPitchScale();
+	PitchModulation.Value = PitchScale.GetValue();
+	PitchModulation.TargetValue = PitchScale.GetTargetValue();
+	return PitchModulation;
+}
+
+FAudioFadingScale UAudioRuntimeStateSubsystem::GetSoundClassDistanceScale(const UObject* WorldContextObject, USoundClass* SoundClass) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	FAudioFadingScale DistanceScale;
+
+	const TCHAR* FunctionName = TEXT("GetSoundClassDistanceScale");
+	if (!SoundClass)
+	{
+		RaiseError(FunctionName, TEXT("SoundClass must not be None"));
+		return DistanceScale;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, SoundClass))
+	{
+		return DistanceScale;
+	}
+
+	FAudioDevice* AudioDevice = FindAudioDevice(FunctionName, WorldContextObject);
+	if (!AudioDevice)
+	{
+		return DistanceScale;
+	}
+
+	const FSoundClassDynamicProperties* DynamicProperties = AudioDevice->GetSoundClassDynamicProperties(SoundClass);
+	if (!DynamicProperties)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("the audio device doesn't know '%s' yet; load or edit it first"), *ToDisplayPath(SoundClass)));
+		return DistanceScale;
+	}
+
+	DistanceScale.Value = DynamicProperties->AttenuationScaleParam.GetValue();
+	DistanceScale.TargetValue = DynamicProperties->AttenuationScaleParam.GetTargetValue();
+	return DistanceScale;
+}
+
+FAudioListenerFocusScales UAudioRuntimeStateSubsystem::GetGlobalListenerFocusParameters(const UObject* WorldContextObject) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+	FAudioListenerFocusScales FocusScales;
+
+	FAudioDevice* AudioDevice = FindAudioDevice(TEXT("GetGlobalListenerFocusParameters"), WorldContextObject);
+	if (!AudioDevice)
+	{
+		return FocusScales;
+	}
+
+	const FGlobalFocusSettings& FocusSettings = AudioDevice->GetGlobalFocusSettings();
+	FocusScales.FocusAzimuthScale = FocusSettings.FocusAzimuthScale;
+	FocusScales.NonFocusAzimuthScale = FocusSettings.NonFocusAzimuthScale;
+	FocusScales.FocusDistanceScale = FocusSettings.FocusDistanceScale;
+	FocusScales.NonFocusDistanceScale = FocusSettings.NonFocusDistanceScale;
+	FocusScales.FocusVolumeScale = FocusSettings.FocusVolumeScale;
+	FocusScales.NonFocusVolumeScale = FocusSettings.NonFocusVolumeScale;
+	FocusScales.FocusPriorityScale = FocusSettings.FocusPriorityScale;
+	FocusScales.NonFocusPriorityScale = FocusSettings.NonFocusPriorityScale;
+	return FocusScales;
+}
+
+bool UAudioRuntimeStateSubsystem::IsRealTimeAudioMuted() const
+{
+	const UEditorEngine* Editor = UE::Audio::AudioRuntimeStateSubsystem::Private::FindEditor(TEXT("IsRealTimeAudioMuted"));
+	return Editor ? Editor->IsRealTimeAudioMuted() : true;
+}
+
+void UAudioRuntimeStateSubsystem::SetRealTimeAudioMuted(bool bMuted)
+{
+	if (UEditorEngine* Editor = UE::Audio::AudioRuntimeStateSubsystem::Private::FindEditor(TEXT("SetRealTimeAudioMuted")))
+	{
+		Editor->MuteRealTimeAudio(bMuted);
+	}
+}
+
+float UAudioRuntimeStateSubsystem::GetRealTimeAudioVolume() const
+{
+	const UEditorEngine* Editor = UE::Audio::AudioRuntimeStateSubsystem::Private::FindEditor(TEXT("GetRealTimeAudioVolume"));
+	return Editor ? Editor->GetRealTimeAudioVolume() : 0.0f;
+}
+
+void UAudioRuntimeStateSubsystem::SetRealTimeAudioVolume(float Volume)
+{
+	using namespace UE::Audio::EditorScripting;
+
+	const TCHAR* FunctionName = TEXT("SetRealTimeAudioVolume");
+
+	// The toolbar control's slider only produces 0 to 1, and the editor multiplies every sound by this value.
+	if (!FMath::IsFinite(Volume) || Volume < 0.0f || Volume > 1.0f)
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("Volume must be between 0 and 1, got %f"), Volume));
+		return;
+	}
+
+	if (UEditorEngine* Editor = UE::Audio::AudioRuntimeStateSubsystem::Private::FindEditor(FunctionName))
+	{
+		Editor->SetRealTimeAudioVolume(Volume);
+	}
+}

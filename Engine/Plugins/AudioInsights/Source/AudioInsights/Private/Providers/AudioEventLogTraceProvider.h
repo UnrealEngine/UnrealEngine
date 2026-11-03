@@ -2,7 +2,9 @@
 #pragma once
 
 #include "AudioInsightsTraceProviderBase.h"
+#include "Containers/Array.h"
 #include "Messages/AudioEventLogTraceMessages.h"
+#include "Queries/AudioInsightsQueryTypes.h"
 
 namespace UE::Audio::Insights
 {
@@ -19,6 +21,9 @@ namespace UE::Audio::Insights
 		static FName GetName_Static();
 
 		virtual void ClearActiveAudioDeviceEntries() override;
+
+		// Events InFilter matches on the device it selects with InStartTime <= Time <= InEndTime, read from the cache in cache order.
+		TArray<FAudioInsightsAudioEvent> FindAudioEvents(const FAudioInsightsAudioEventFilter& InFilter, const double InStartTime, const double InEndTime) const;
 
 	protected:
 		virtual bool IsMessageProcessingPaused() const override;

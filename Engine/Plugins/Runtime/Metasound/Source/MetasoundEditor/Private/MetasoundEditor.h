@@ -474,6 +474,18 @@ namespace Metasound::Editor
 
 		void SetPreviewID(uint32 InPreviewID);
 
+		/** Points the editor's preview UI (meters, live values, input widgets) at the playing preview component. */
+		void AttachToPreview(UAudioComponent& PreviewComp);
+
+		/** Clears the play time and max render stats when a preview restarts while the playback timer is still running. */
+		void ResetRenderInfoOnRestart();
+
+		/** Keeps the render info updated while the preview plays, and detaches the preview UI when it stops. */
+		void StartPlaybackTimer();
+
+		/** Attaches the editor to previews of its MetaSound started elsewhere, such as the Content Browser or a script. */
+		void HandleSoundBasePreview(TObjectPtr<USoundBase> Sound);
+
 		void ExportNodesToText(FString& OutText) const;
 
 		void SyncAuditionState(bool bSetAuditionFocus = true);
@@ -651,6 +663,9 @@ namespace Metasound::Editor
 		};
 
 		TUniquePtr<FGraphConnectionManager> GraphConnectionManager;
+
+		/** Active while a preview plays; StartPlaybackTimer won't register a second. */
+		TWeakPtr<FActiveTimerHandle> PlaybackTimer;
 
 		/** Command list for this editor */
 		TSharedPtr<FUICommandList> GraphEditorCommands;

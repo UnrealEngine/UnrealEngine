@@ -6,6 +6,9 @@
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "MetasoundBuilderBase.h"
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundEditorNodeClassTypes.h"
+#include "MetasoundFrontendDocument.h"
+#include "Misc/Optional.h"
 #include "UObject/ScriptInterface.h"
 
 #include "MetasoundEditorSubsystem.generated.h"
@@ -18,6 +21,7 @@ class UMetaSoundBuilderBase;
 class UMetaSoundEditorBuilderListener;
 class UMetasoundEditorGraphMember;
 class UMetasoundEditorGraphMemberDefaultLiteral;
+class UMetasoundGeneratorHandle;
 
 struct FMetaSoundPageSettings;
 
@@ -113,6 +117,10 @@ public:
 	// referencing graphs open in editors)
 	UE_API void RegisterGraphWithFrontend(UObject& InMetaSound, bool bInForceViewSynchronization = false) const;
 
+	// Highest registered version of a class, loading and registering its asset first if needed.
+	// Unset when no class has that name, or only a deprecated one does.
+	UE_API TOptional<FMetasoundFrontendClass> FindOrRegisterHighestClass(const FMetasoundFrontendClassName& InClassName) const;
+
 	// Register toolbar extender that will be displayed in the MetaSound Asset Editor.
 	UE_API void RegisterToolbarExtender(TSharedRef<FExtender> InExtender);
 
@@ -128,7 +136,46 @@ public:
 	// will be applied to by default if a page name is not specified.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category = "Audio|MetaSound|Builder|Editor", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API void SetBuildPage(UMetaSoundBuilderBase* Builder, FName PageName, EMetaSoundBuilderResult& OutResult) const;
-	
+
+	/**
+	 * Registered node classes matching Pattern, best first, one group per node. Highest versions only;
+	 * no deprecated classes. No pins: describe the chosen class before wiring it.
+	 *
+	 * The session's first call completes late, once the asset scan settles; until then the result is
+	 * empty, so await it or check is_complete. Fails in restricted (preset-only) mode.
+	 *
+	 * Every term must match the class triple, display name, description, keywords or category.
+	 * Ranked by match strength, an exact name first; ties rank UE before Experimental. Asset
+	 * MetaSounds are listed loaded or not, and match by asset name.
+	 *
+	 * @param Pattern Whitespace-separated terms. Empty matches all.
+	 * @param Inputs Keep classes with these input types. Entries AND; "|" ORs within one, e.g.
+	 *               ["Audio", "Float|Int32"]. Exact, case-insensitive: "Float" misses "Float:Array".
+	 * @param Outputs Same, for outputs.
+	 * @param bIncludeNonAddable Include what cannot be added to a graph: Input / Output / Literal /
+	 *                           Variable / Template scaffolding, non-Referenceable MetaSounds.
+	 * @param MaxResults Groups to return. 0 or less returns all.
+	 * @param FirstResult Groups to skip.
+	 * @param MaxPerGroup Variants or suffixes to list per group, applied only where it at least
+	 *                    halves the list. 0 or less lists all.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Discovery")
+	UE_API UMetaSoundNodeClassSearchAsyncResult* FindNodeClasses(
+		const FString& Pattern,
+		const TArray<FString>& Inputs,
+		const TArray<FString>& Outputs,
+		bool bIncludeNonAddable = false,
+		int32 MaxResults = 20,
+		int32 FirstResult = 0,
+		int32 MaxPerGroup = 8) const;
+
+	/**
+	 * A registered class's default pins, without adding a node. Resolves the highest version. Raises
+	 * when no class has that name, and in restricted (preset-only) mode.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Discovery")
+	UE_API FMetaSoundNodeClassPins DescribeNodeClass(const FMetasoundFrontendClassName& ClassName) const;
+
 	// If the given PageID is implemented on the provided builder, sets the focused page of
 	// the provided builder to the associated page and sets the audition target page to
 	// the provided ID. If the given builder has an asset editor open, optionally opens or brings
@@ -147,6 +194,16 @@ public:
 
 	// Copy over sound wave settings such as attenuation, modulation, and sound class from the template sound wave to the MetaSound
 	UE_API void SetSoundWaveSettingsFromTemplate(USoundWave& NewMetasound, const USoundWave& TemplateSoundWave) const;
+
+	/**
+	 * Returns a generator handle for the MetaSound the editor preview voice is playing, for example to read its CPU
+	 * usage (GetCPUCoreUtilization) or watch its outputs. Returns None when nothing is previewing, the preview isn't a
+	 * MetaSound, or the MetaSound is in a folder the current user can't see. The handle follows the preview voice into
+	 * later previews, so get a new one for each preview and keep it while polling. ApplyParameterPack on the handle
+	 * doesn't check names or types the way AudioPreviewSubsystem's SetPreview*Parameter functions do.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|MetaSound|Preview")
+	UE_API UMetasoundGeneratorHandle* GetPreviewMetaSoundGeneratorHandle() const;
 
 	static UE_API UMetaSoundEditorSubsystem& GetChecked();
 	static UE_API const UMetaSoundEditorSubsystem& GetConstChecked();
