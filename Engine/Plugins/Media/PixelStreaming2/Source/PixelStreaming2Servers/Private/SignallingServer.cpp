@@ -4,6 +4,7 @@
 #include "ServerUtils.h"
 #include "Logging.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
 #include "WebSocketServerWrapper.h"
 
 namespace UE::PixelStreaming2Servers
@@ -25,6 +26,12 @@ namespace UE::PixelStreaming2Servers
 
 	void FSignallingServer::Stop()
 	{
+		// Players first: their message handlers reach into StreamersWS, so it must outlive them.
+		if (PlayersWS)
+		{
+			PlayersWS->Stop();
+			PlayersWS.Reset();
+		}
 		if (StreamersWS)
 		{
 			StreamersWS->Stop();
@@ -33,6 +40,12 @@ namespace UE::PixelStreaming2Servers
 		if (Probe)
 		{
 			Probe.Reset();
+		}
+
+		// Dropped with the server; the editor module owns the list and re-applies it to the next one.
+		{
+			FScopeLock Lock(&AllowedClientIPsCS);
+			AllowedClientIPs.Empty();
 		}
 	}
 
@@ -88,7 +101,66 @@ namespace UE::PixelStreaming2Servers
 		return false;
 	}
 
-	EWebsocketConnectionFilterResult FSignallingServer::FilterConnection(FString Origin, FString ClientIP)
+	// A dual-stack listener reports IPv4 peers in mapped form ("::ffff:1.2.3.4"), while callers register the plain
+	// address they saw on their own transport, so both sides are reduced to the plain form before comparing.
+	static FString NormalizeClientIP(const FString& InClientIP)
+	{
+		FString Normalized = InClientIP.TrimStartAndEnd();
+
+		const FString IPv4MappedPrefix = TEXT("::ffff:");
+		if (Normalized.StartsWith(IPv4MappedPrefix, ESearchCase::IgnoreCase))
+		{
+			Normalized.RightChopInline(IPv4MappedPrefix.Len());
+		}
+
+		return Normalized;
+	}
+
+	void FSignallingServer::AddAllowedClientIP(const FString& InClientIP)
+	{
+		const FString NormalizedIP = NormalizeClientIP(InClientIP);
+		if (NormalizedIP.IsEmpty())
+		{
+			return;
+		}
+
+		{
+			FScopeLock Lock(&AllowedClientIPsCS);
+			AllowedClientIPs.Add(NormalizedIP);
+		}
+
+		UE_LOGFMT(LogPixelStreaming2Servers, Log, "Allowing WebSocket connections from client IP '{0}' without an origin match.", NormalizedIP);
+	}
+
+	void FSignallingServer::RemoveAllowedClientIP(const FString& InClientIP)
+	{
+		const FString NormalizedIP = NormalizeClientIP(InClientIP);
+
+		bool bHadOverride = false;
+		{
+			FScopeLock Lock(&AllowedClientIPsCS);
+			bHadOverride = AllowedClientIPs.Remove(NormalizedIP) > 0;
+		}
+
+		if (bHadOverride)
+		{
+			UE_LOGFMT(LogPixelStreaming2Servers, Log, "Removed origin filtering override for client IP '{0}'.", NormalizedIP);
+		}
+	}
+
+	bool FSignallingServer::IsClientIPAllowed(const FString& InClientIP) const
+	{
+		const FString NormalizedIP = NormalizeClientIP(InClientIP);
+		if (NormalizedIP.IsEmpty())
+		{
+			return false;
+		}
+
+		FScopeLock Lock(&AllowedClientIPsCS);
+		return AllowedClientIPs.Contains(NormalizedIP);
+	}
+
+	EWebsocketConnectionFilterResult FSignallingServer::FilterConnection(FString Origin, FString ClientIP, bool bAllowClientIPBypass)
 	{
 		// If no allowed origins configured, accept all connections
 		if (AllowedOrigins.Num() == 0)
@@ -98,6 +170,13 @@ namespace UE::PixelStreaming2Servers
 
 		// Wildcard allows all origins we normalize to by adding":*" even if the user passes *
 		if (AllowedOrigins.Contains(TEXT("*:*")))
+		{
+			return EWebsocketConnectionFilterResult::ConnectionAccepted;
+		}
+
+		// Checked ahead of the origin patterns since a vouched-for peer sends whichever host address it dialled.
+		// Players only: the streamer endpoint can name streamers and disconnect players, so it keeps origin filtering.
+		if (bAllowClientIPBypass && IsClientIPAllowed(ClientIP))
 		{
 			return EWebsocketConnectionFilterResult::ConnectionAccepted;
 		}
@@ -161,7 +240,7 @@ namespace UE::PixelStreaming2Servers
 		if (AllowedOrigins.Num() > 0)
 		{
 			FWebSocketFilterConnectionCallback FilterCallback;
-			FilterCallback.BindRaw(this, &FSignallingServer::FilterConnection);
+			FilterCallback.BindRaw(this, &FSignallingServer::FilterConnection, false);
 			StreamersWS->SetFilterConnectionCallback(MoveTemp(FilterCallback));
 		}
 		StreamersWS->OnMessage.AddRaw(this, &FSignallingServer::OnStreamerMessage);
@@ -201,7 +280,7 @@ namespace UE::PixelStreaming2Servers
 		if (AllowedOrigins.Num() > 0)
 		{
 			FWebSocketFilterConnectionCallback FilterCallback;
-			FilterCallback.BindRaw(this, &FSignallingServer::FilterConnection);
+			FilterCallback.BindRaw(this, &FSignallingServer::FilterConnection, true);
 			PlayersWS->SetFilterConnectionCallback(MoveTemp(FilterCallback));
 		}
 		PlayersWS->EnableWebServer(GenerateDirectoriesToServe(), bServeHttps, Certificates);
@@ -408,14 +487,19 @@ namespace UE::PixelStreaming2Servers
 	{
 		UE_LOGF(LogPixelStreaming2Servers, Log, "Streamer websocket disconnected, id=%d", ConnectionId);
 
-		for (auto& ConnectionPair : PlayerSubscriptions)
+		// Gathered first because UnsubscribePlayer removes from the map, which would invalidate this iteration.
+		TArray<uint16> SubscribedPlayers;
+		for (const TPair<uint16, uint16>& ConnectionPair : PlayerSubscriptions)
 		{
-			const uint16 StreamerConnectionId = ConnectionPair.Key;
-			const uint16 PlayerConnectionId = ConnectionPair.Value;
-			if (StreamerConnectionId == ConnectionId)
+			if (ConnectionPair.Value == ConnectionId)
 			{
-				UnsubscribePlayer(PlayerConnectionId);
+				SubscribedPlayers.Add(ConnectionPair.Key);
 			}
+		}
+
+		for (const uint16 PlayerConnectionId : SubscribedPlayers)
+		{
+			UnsubscribePlayer(PlayerConnectionId);
 		}
 	}
 
