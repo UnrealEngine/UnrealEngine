@@ -85,6 +85,21 @@ namespace UE::TransformUtils
 			MARK_PROPERTY_DIRTY_UNSAFE(Component, LocalTransformRepIndex);
 		}
 	}
+
+	// A client's predicted code read or wrote Transform through the <predicts> entity extensions:
+	// the world's movement handler, installed only while a prediction system such as Cadence runs,
+	// starts tracking it so a rewind restores it.
+	// The handler keys on the object's identity and touches it only at a rewind through its own pointer,
+	// so the const read path's component is passed on as is.
+	static void StartTrackingPredictedTransform(const verse::transform_component* Transform, IReplicatedMovementHandler::EPredictedAccess Access)
+	{
+		UWorld* World = Transform != nullptr ? Transform->GetWorld() : nullptr;
+		IReplicatedMovementHandler* Handler = (World != nullptr && UE::Net::EntityReplicationUtil::IsClientWorld(World)) ? World->GetReplicatedMovementHandler() : nullptr;
+		if (Handler != nullptr)
+		{
+			Handler->TrackPredictedState(const_cast<verse::transform_component*>(Transform), Access);
+		}
+	}
 }
 
 namespace verse 
@@ -1185,7 +1200,9 @@ void transform_component::PostEditChangeChainProperty(FPropertyChangedChainEvent
 
 void SceneGraph::operator_U_2eGetGlobalTransform_U(TNonNullPtr<entity> Entity, FVTransform& OutGlobalTransform)
 {
-	OutGlobalTransform = VerseSpatialMath::CreateFromFTransform(UE::SceneGraphAPI::GetGlobalFTransform(Entity));
+	const verse::transform_component* Transform = UE::SceneGraphAPI::GetRelevantTransformComponent(Entity);
+	OutGlobalTransform = VerseSpatialMath::CreateFromFTransform(Transform != nullptr ? Transform->GetGlobalFTransform() : FTransform::Identity);
+	UE::TransformUtils::StartTrackingPredictedTransform(Transform, IReplicatedMovementHandler::EPredictedAccess::Read);
 }
 
 void SceneGraph::operator_U_2eGetLocalTransform_U(TNonNullPtr<entity> Entity, FVTransform& OutLocalTransform)
@@ -1207,6 +1224,7 @@ void SceneGraph::operator_U_2eSetGlobalTransform_U(TNonNullPtr<entity> Entity, F
 		return;
 	}
 	UE::SceneGraphAPI::SetGlobalFTransform(Entity, VerseSpatialMath::GetFTransform(NewGlobalTransform));
+	UE::TransformUtils::StartTrackingPredictedTransform(Entity->GetComponentByType<verse::transform_component>(), IReplicatedMovementHandler::EPredictedAccess::Write);
 }
 
 void SceneGraph::operator_U_2eSetLocalTransform_U(TNonNullPtr<entity> Entity, FVTransform const & NewLocalTransform)

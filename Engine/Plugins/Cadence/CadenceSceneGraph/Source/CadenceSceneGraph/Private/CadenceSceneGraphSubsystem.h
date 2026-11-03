@@ -11,6 +11,7 @@
 #include "Math/Vector.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Templates/Function.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/WeakObjectPtr.h"
 
 #include "CadenceSceneGraphSubsystem.generated.h"
@@ -25,7 +26,19 @@ enum class ECadenceReplayInput : uint8;
 struct FCadenceInputEntry;
 struct FTickFunction;
 
-/** Tracking provider for every SceneGraph entity a player possesses, on the server (so its transform is frame-stamped) and on clients (so it is captured, compared and rewound). Kinematic entities only: an entity whose body Chaos simulates is rewound by the physics resim. Polled, because a client learns of possession only through the replicated possessable Agent. */
+namespace verse
+{
+	class transform_component;
+}
+
+/**
+ * Tracking provider for every SceneGraph entity a player possesses,
+ * on the server (so its transform is frame-stamped) and on clients (so it is captured,
+ * compared and rewound), and on clients for every entity transform predicted Verse code reads
+ * or writes, with the transforms its global follows, parent or origin.
+ * Kinematic entities only: an entity whose body Chaos simulates is rewound by the physics resim.
+ * Polled, because a client learns of possession only through the replicated possessable Agent.
+ */
 UCLASS()
 class UCadenceSceneGraphSubsystem : public UTickableWorldSubsystem, public ICadenceTrackingProvider
 {
@@ -42,6 +55,7 @@ public:
 
 	//~ Begin ICadenceTrackingProvider interface
 	virtual void GatherTracked_GameThread(UWorld& World, TArray<FCadenceTrackedCandidate>& OutCandidates) override;
+	virtual void TrackPredictedState_GameThread(UObject& Object) override;
 	//~ End interface
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
@@ -68,6 +82,23 @@ private:
 
 	/** The cache this provider is registered with. */
 	TWeakObjectPtr<UCadenceStateCacheSubsystem> RegisteredWith;
+
+	/**
+	 * A transform component predicted Verse code read or wrote on this client,
+	 * offered for tracking while the accesses keep coming.
+	 * LastAccessFrame is the Cadence frame of the latest access, never lowered by a replayed one.
+	 */
+	struct FPredictedAccess
+	{
+		TWeakObjectPtr<verse::transform_component> Transform;
+		uint64 LastAccessFrame = 0;
+	};
+
+	/**
+	 * By component.
+	 * An entry ages out once its accesses stop, and the next sync untracks it.
+	 */
+	TMap<TObjectKey<verse::transform_component>, FPredictedAccess> PredictedAccesses;
 
 	/** The PrePhysics phase tick handed to Cadence's ordering, and the subsystem it was handed to. */
 	FTickFunction* OrderedPrePhysicsTick = nullptr;

@@ -1,0 +1,174 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "PredictsTransformProbe.h"
+
+#include "Cadence/CadenceSubsystem.h"
+#include "Engine/World.h"
+#include "Entity.h"
+#include "Math/UnrealMathUtility.h"
+#include "TransformEntityComponent.h"
+#include "WorldTickDriver.h"
+
+#include "Tests.predicts_transform_probe.gen.ipp"
+
+namespace UE::CadenceSceneGraphTests::Private
+{
+	const TCHAR* TargetName(EPredictedTransformTarget Target)
+	{
+		switch (Target)
+		{
+		case EPredictedTransformTarget::Read: return TEXT("Read");
+		case EPredictedTransformTarget::Write: return TEXT("Write");
+		case EPredictedTransformTarget::UnreplicatedWrite: return TEXT("UnreplicatedWrite");
+		case EPredictedTransformTarget::DescendantRead: return TEXT("DescendantRead");
+		case EPredictedTransformTarget::LateRead: return TEXT("LateRead");
+		case EPredictedTransformTarget::OriginRead: return TEXT("OriginRead");
+		case EPredictedTransformTarget::OneShotWrite: return TEXT("OneShotWrite");
+		default: return TEXT("SelfWrite");
+		}
+	}
+}
+
+namespace verse
+{
+
+int32 predicts_transform_probe::CountAccesses(EPredictedTransformTarget Target, bool bResimulating) const
+{
+	int32 Total = 0;
+	for (const FPredictedTransformAccess& Access : Accesses)
+	{
+		if (Access.Target == Target && Access.bResimulating == bResimulating)
+		{
+			++Total;
+		}
+	}
+	return Total;
+}
+
+FString predicts_transform_probe::Dump(int32 LastAccesses) const
+{
+	FString Out;
+	const int32 First = FMath::Max(0, Accesses.Num() - LastAccesses);
+	if (First > 0)
+	{
+		Out += FString::Printf(TEXT("... %d earlier\n"), First);
+	}
+	for (int32 Index = First; Index < Accesses.Num(); ++Index)
+	{
+		const FPredictedTransformAccess& Access = Accesses[Index];
+		Out += FString::Printf(TEXT("%llu %s %s %.1f dt=%.4f\n"), (unsigned long long)Access.Frame,
+			UE::CadenceSceneGraphTests::Private::TargetName(Access.Target),
+			Access.bResimulating ? TEXT("resim") : TEXT("forward"), Access.X, Access.DeltaTime);
+	}
+	return Out;
+}
+
+entity* predicts_transform_probe::FindChildAtY(double Y) const
+{
+	const entity* Owner = GetEntity();
+	if (Owner == nullptr)
+	{
+		return nullptr;
+	}
+	for (TNonNullPtr<entity> Child : Owner->GetEntities())
+	{
+		// The direct read: finding a target must not heal or signal anything the specs observe.
+		const transform_component* Transform = Child->GetComponentByType<transform_component>();
+		if (Transform != nullptr && FMath::IsNearlyEqual(Transform->GetLocalFTransformDirect().GetLocation().Y, Y))
+		{
+			return Child.Get();
+		}
+	}
+	return nullptr;
+}
+
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::AsTarget(entity* Entity)
+{
+	return Entity != nullptr ? TOptional<TNonNullPtr<entity>>(TNonNullPtr<entity>(Entity)) : TOptional<TNonNullPtr<entity>>();
+}
+
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::ReadTarget()
+{
+	return AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::ReadY));
+}
+
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::WriteTarget()
+{
+	return AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::WriteY));
+}
+
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::UnreplicatedWriteTarget()
+{
+	return AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::UnreplicatedWriteY));
+}
+
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::DescendantReadTarget()
+{
+	const entity* Parent = FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::DescendantParentY);
+	const TArray<TNonNullPtr<entity>> Children = Parent != nullptr ? Parent->GetEntities() : TArray<TNonNullPtr<entity>>();
+	return AsTarget(Children.IsEmpty() ? nullptr : Children[0].Get());
+}
+
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::LateReadTarget()
+{
+	uint64 Frame = 0;
+	bool bResimulating = false;
+	FrameAndResimulating(Frame, bResimulating);
+	const bool bExposed = bResimulating ? bLateReadTargetInReplays : bLateReadTargetInForwardRuns;
+	return bExposed ? AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::LateReadY)) : TOptional<TNonNullPtr<entity>>();
+}
+
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::OriginReadTarget()
+{
+	return AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::OriginReadY));
+}
+
+TOptional<TNonNullPtr<entity>> predicts_transform_probe::OneShotWriteTarget()
+{
+	return AsTarget(FindChildAtY(UE::CadenceSceneGraphTests::PredictedTransformTargets::OneShotWriteY));
+}
+
+void predicts_transform_probe::FrameAndResimulating(uint64& OutFrame, bool& bOutResimulating) const
+{
+	const UWorld* World = GetWorld();
+	const UCadenceSubsystem* Cadence = UCadenceSubsystem::GetActiveFor(World);
+	bOutResimulating = UE::WorldTickDriver::IsResimulatingFrame(World);
+	OutFrame = Cadence ? Cadence->GetCadenceFrameNumber() : UE::WorldTickDriver::GetSimulationFrame(World);
+}
+
+void predicts_transform_probe::BeginRun(double DeltaTime)
+{
+	if (OnRunBegin)
+	{
+		uint64 Frame = 0;
+		bool bResimulating = false;
+		FrameAndResimulating(Frame, bResimulating);
+		OnRunBegin(Frame, bResimulating);
+	}
+}
+
+void predicts_transform_probe::EndRun(double DeltaTime)
+{
+	if (OnRunEnd)
+	{
+		uint64 Frame = 0;
+		bool bResimulating = false;
+		FrameAndResimulating(Frame, bResimulating);
+		OnRunEnd(Frame, bResimulating);
+	}
+}
+
+void predicts_transform_probe::RecordAccess(int64 Target, double X, double DeltaTime)
+{
+	if (Target < 0 || Target > static_cast<int64>(EPredictedTransformTarget::OneShotWrite))
+	{
+		return;
+	}
+	FPredictedTransformAccess& Access = Accesses.AddDefaulted_GetRef();
+	Access.Target = static_cast<EPredictedTransformTarget>(Target);
+	FrameAndResimulating(Access.Frame, Access.bResimulating);
+	Access.X = X;
+	Access.DeltaTime = DeltaTime;
+}
+
+} // namespace verse

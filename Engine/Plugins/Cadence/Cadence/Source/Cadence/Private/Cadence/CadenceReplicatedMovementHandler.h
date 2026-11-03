@@ -68,6 +68,16 @@ public:
 		return StateCache != nullptr && StateCache->TryConsumeAuthoritativeState(Replicated, ServerFrame, Location, Rotation, LinearVelocity, AngularVelocity, bSleeping);
 	}
 
+	virtual void TrackPredictedState(UObject* Replicated, EPredictedAccess Access) override
+	{
+		UWorld* ResolvedWorld = World.Get();
+		UCadenceStateCacheSubsystem* StateCache = ResolvedWorld != nullptr ? UCadenceStateCacheSubsystem::GetActiveFor(ResolvedWorld) : nullptr;
+		if (StateCache != nullptr)
+		{
+			StateCache->TrackPredictedState(Replicated, Access);
+		}
+	}
+
 private:
 	TWeakObjectPtr<UWorld> World;
 };

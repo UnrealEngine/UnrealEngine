@@ -5,6 +5,8 @@
 #include "Cadence/CadenceStateCacheSubsystem.h"
 #include "Containers/Set.h"
 #include "Entity.h"
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
 #include "MeshEntityComponent.h"
 #include "Misc/NotNull.h"
 #include "PhysicsEngine/BodyInstance.h"
@@ -152,15 +154,34 @@ public:
 		return ECadenceStateFields::TransformOnly;
 	}
 
+	/**
+	 * Predicted Verse code wrote this transform during Frame, through the <predicts> entity setter:
+	 * while such a write lies within the ring the transform is the replay's to recompute, idle frames included.
+	 * A transform with no such write within the ring is played back.
+	 * A replayed write names an older frame and does not move the mark back.
+	 */
+	virtual void MarkWrittenByPrediction_GameThread(uint64 Frame) override
+	{
+		LastPredictedWriteFrame = (LastPredictedWriteFrame == TNumericLimits<uint64>::Max()) ? Frame : FMath::Max(LastPredictedWriteFrame, Frame);
+	}
+
+	virtual bool HasPredictedWriteSince_GameThread(uint64 Frame) const override
+	{
+		return LastPredictedWriteFrame != TNumericLimits<uint64>::Max() && LastPredictedWriteFrame >= Frame;
+	}
+
 	virtual int32 GetAttachmentDepth_GameThread() const override
 	{
 		int32 Depth = 0;
 		const verse::transform_component* TransformComponent = Transform.Get();
 		const verse::entity* Current = TransformComponent ? TransformComponent->GetEntity() : nullptr;
-		/** A corrupt hierarchy must not hang the rewind. */
+		/**
+		 * Parent or origin, whichever the global follows: that is what a rewind must restore first.
+		 * A corrupt hierarchy must not hang the rewind.
+		 */
 		while (Current != nullptr && Depth <= 64)
 		{
-			Current = Current->GetParentNative();
+			Current = verse::transform_component::GetOriginParentEntity(Current);
 			if (Current != nullptr)
 			{
 				++Depth;
@@ -307,4 +328,5 @@ private:
 
 	TWeakObjectPtr<verse::transform_component> Transform;
 	TWeakObjectPtr<verse::possessable_component> Possessable;
+	uint64 LastPredictedWriteFrame = TNumericLimits<uint64>::Max();
 };

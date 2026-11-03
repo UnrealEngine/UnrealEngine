@@ -16,6 +16,13 @@ class IReplicatedMovementHandler
 public:
 	virtual ~IReplicatedMovementHandler() = default;
 
+	/** How predicted code on a client touched a replicated object's movement state. */
+	enum class EPredictedAccess : uint8
+	{
+		Read,
+		Write
+	};
+
 	/** Simulation frame to stamp on Replicated's outgoing movement, or INDEX_NONE for no stamp. The wire sends no stamp as 0, so a frame of 0 also arrives unstamped. */
 	virtual int32 GetReplicatedServerFrame(const UObject* Replicated) const
 	{
@@ -33,5 +40,15 @@ public:
 		const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping, const bool* bSimulatingPhysics)
 	{
 		return false;
+	}
+
+	/**
+	 * Predicted code on a client read or wrote Replicated's movement state through an API only predicted code calls.
+	 * A handler that tracks predicted state starts tracking Replicated
+	 * so a rewind restores it, and a write marks the frame as the replay's to recompute.
+	 * Replicated is what the handler correlates by: an actor, or an entity's transform component.
+	 */
+	virtual void TrackPredictedState(UObject* Replicated, EPredictedAccess Access)
+	{
 	}
 };

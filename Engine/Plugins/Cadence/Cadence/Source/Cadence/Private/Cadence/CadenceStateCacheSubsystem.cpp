@@ -16,6 +16,7 @@
 #include "DrawDebugHelpers.h"
 #include "Misc/Optional.h"
 #include "Misc/ScopeExit.h"
+#include "Net/ReplicatedMovementHandler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CadenceStateCacheSubsystem)
 
@@ -30,6 +31,13 @@ namespace
 		1,
 		TEXT("Client: route received replicated state for Cadence-tracked objects into the Cadence state cache (compare +\n")
 		TEXT("resim), suppressing the stock correction. 0 = fall through to the stock replicated-movement apply."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<int32> CVarCadenceStateCacheTrackPredictedReads(
+		TEXT("cadence.StateCache.TrackPredictedReads"),
+		1,
+		TEXT("Client: a predicted read of an object's state registers it for tracking, with what its state depends on (IReplicatedMovementHandler::TrackPredictedState).\n")
+		TEXT("0 = only predicted writes register; a rewind then leaves what predicted code merely reads where it stands."),
 		ECVF_Default);
 
 	TAutoConsoleVariable<int32> CVarCadenceStateCacheDebugLog(
@@ -276,6 +284,12 @@ void UCadenceStateCacheSubsystem::AddSource(int32 SourceId, const TSharedRef<ICa
 	{
 		ObjectToSourceId.Add(TObjectKey<const UObject>(Object), SourceId);
 		TrackedObjectsById.Add(SourceId, Object);
+
+		uint64 WriteFrame = 0;
+		if (PredictedWritesBeforeRegistration.RemoveAndCopyValue(TObjectKey<const UObject>(Object), WriteFrame))
+		{
+			Source->MarkWrittenByPrediction_GameThread(WriteFrame);
+		}
 	}
 }
 
@@ -319,6 +333,49 @@ void UCadenceStateCacheSubsystem::RemoveTrackingProvider(ICadenceTrackingProvide
 	}
 }
 
+void UCadenceStateCacheSubsystem::TrackPredictedState(UObject* Object, IReplicatedMovementHandler::EPredictedAccess Access)
+{
+	check(IsInGameThread());
+	if (Object == nullptr)
+	{
+		return;
+	}
+
+	/**
+	 * A handler scanning many entities would track them all,
+	 * a ring each: the reads can be turned off, the writes always count.
+	 */
+	if (Access == IReplicatedMovementHandler::EPredictedAccess::Read && CVarCadenceStateCacheTrackPredictedReads.GetValueOnGameThread() == 0)
+	{
+		return;
+	}
+
+	if (Access == IReplicatedMovementHandler::EPredictedAccess::Write)
+	{
+		const uint64 Frame = UCadenceSubsystem::GetCadenceFrameNumber(GetWorld());
+		if (FRegisteredSource* Reg = FindSource(Object))
+		{
+			Reg->Source->MarkWrittenByPrediction_GameThread(Frame);
+		}
+		else
+		{
+			/**
+			 * The write that gets an object tracked lands before its source exists:
+			 * kept for the registration a provider's next gather brings.
+			 */
+			uint64& Parked = PredictedWritesBeforeRegistration.FindOrAdd(TObjectKey<const UObject>(Object), Frame);
+			Parked = FMath::Max(Parked, Frame);
+		}
+	}
+
+	/** Copied: a provider callout may add or remove providers. */
+	const TArray<ICadenceTrackingProvider*, TInlineAllocator<4>> Providers(TrackingProviders);
+	for (ICadenceTrackingProvider* Provider : Providers)
+	{
+		Provider->TrackPredictedState_GameThread(*Object);
+	}
+}
+
 void UCadenceStateCacheSubsystem::UntrackProviderObjects(const ICadenceTrackingProvider* Provider, const TCHAR* Reason)
 {
 	const bool bLog = CVarCadenceStateCacheDebugLog.GetValueOnGameThread() != 0;
@@ -351,6 +408,16 @@ void UCadenceStateCacheSubsystem::SyncTrackedObjects()
 
 	const bool bLog = CVarCadenceStateCacheDebugLog.GetValueOnGameThread() != 0;
 	UWorld* World = GetWorld();
+
+	/** A write to an object no provider offers stays pending no longer than the history it could have marked. */
+	const uint64 HeadFrame = UCadenceSubsystem::GetCadenceFrameNumber(World);
+	for (TMap<TObjectKey<const UObject>, uint64>::TIterator It = PredictedWritesBeforeRegistration.CreateIterator(); It; ++It)
+	{
+		if (HeadFrame > It.Value() + static_cast<uint64>(CadenceStateRingCapacity))
+		{
+			It.RemoveCurrent();
+		}
+	}
 
 	TSet<TObjectKey<const UObject>> Offered;
 	TArray<FCadenceTrackedCandidate> Candidates;
@@ -504,6 +571,38 @@ UCadenceStateCacheSubsystem::FStateFrameEntry* UCadenceStateCacheSubsystem::Find
 	}
 	FStateFrameEntry& Slot = Ring.Slots[Frame % Ring.Slots.Num()];
 	return (Slot.Frame == Frame) ? &Slot : nullptr;
+}
+
+const UCadenceStateCacheSubsystem::FStateFrameEntry* UCadenceStateCacheSubsystem::FindPlaybackSlot(FSourceRing& Ring, uint64 Frame)
+{
+	const FStateFrameEntry* Slot = FindSlot(Ring, Frame);
+	if (Slot == nullptr || Slot->bAuthoritative)
+	{
+		return Slot;
+	}
+
+	/**
+	 * Nothing in the replay produces this state:
+	 * the server's latest landed state at or before Frame stands for it, held across the frames it did not land in.
+	 */
+	const uint64 Depth = static_cast<uint64>(Ring.Slots.Num());
+	for (uint64 Back = 1; Back < Depth && Back <= Frame; ++Back)
+	{
+		const FStateFrameEntry* Earlier = FindSlot(Ring, Frame - Back);
+		if (Earlier != nullptr && Earlier->bAuthoritative)
+		{
+			return Earlier;
+		}
+	}
+	return Slot;
+}
+
+bool UCadenceStateCacheSubsystem::IsPlayedBack(const FRegisteredSource& Reg) const
+{
+	/** Any predicted write within the ring makes the source the replay's, the frames it did not write included. */
+	const uint64 Newest = Reg.Ring.NewestFrame;
+	const uint64 OldestFrame = (Newest == TNumericLimits<uint64>::Max()) ? 0 : GetOldestRestorableFrame(Newest);
+	return !Reg.Source->HasPredictedWriteSince_GameThread(OldestFrame);
 }
 
 void UCadenceStateCacheSubsystem::WriteSlot(FSourceRing& Ring, uint64 Frame, const FCadenceSourceState& State)
@@ -730,7 +829,6 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 		return false;
 	}
 
-	/** Cadence owns every tracked object; return true even when not resimulating (suppress stock path). Fallthrough if missing preconditions (no offset/cache). */
 	const bool bLog = CVarCadenceStateCacheDebugLog.GetValueOnGameThread() != 0;
 
 	/** No mapping yet (offset unassigned, or a frame before this client's history): stock handles it. */
@@ -777,9 +875,14 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 		|| (LinearVelocity != nullptr && EnumHasAnyFlags(ComparedFields, ECadenceStateFields::LinearVelocity) && LinVelErr > CVarCadenceStateLinVelThreshold.GetValueOnGameThread())
 		|| (AngularVelocity != nullptr && EnumHasAnyFlags(ComparedFields, ECadenceStateFields::AngularVelocity) && AngVelErrDeg > CVarCadenceStateAngVelThreshold.GetValueOnGameThread());
 
-	/** Broadcast once this function is done with Reg and TrackedObject, so a listener may change the registry. */
+	const bool bPlayedBack = IsPlayedBack(*Reg);
+
+	/**
+	 * Broadcast once this function is done with Reg and TrackedObject, so a listener may change the registry.
+	 * A played-back source reports no correction: there was no prediction to judge.
+	 */
 	TOptional<FCadenceCorrectionReport> Report;
-	if (UE::Cadence::Reports::IsEnabled())
+	if (UE::Cadence::Reports::IsEnabled() && !bPlayedBack)
 	{
 		Report.Emplace();
 		Report->World = GetWorld();
@@ -814,6 +917,19 @@ bool UCadenceStateCacheSubsystem::TryConsumeAuthoritativeState(const UObject* Ob
 	if (FStateFrameEntry* Written = FindSlot(Reg->Ring, LocalFrame))
 	{
 		Written->AuthoritativeStamp = ServerFrame;
+	}
+
+	/**
+	 * A source nothing in the replay writes, server driven
+	 * or driven by local code outside the replay, is no prediction to judge:
+	 * its slot keeps the server's state for the frames a replay plays back, and the stock path applies it at head.
+	 * Returning false leaves the received value in the object.
+	 * A Cadence state push, the owner's per-frame state or an entity keyframe, anchors the ring here
+	 * and applies nothing: it exists for a client-only mispredict, which a source nothing predicted wrote cannot hold.
+	 */
+	if (bPlayedBack)
+	{
+		return false;
 	}
 
 	/** Below threshold: nothing else, by rule. */
@@ -970,7 +1086,7 @@ uint64 UCadenceStateCacheSubsystem::GetOldestRestorableFrame(uint64 HeadFrame)
 	return (HeadFrame > Depth) ? (HeadFrame - Depth) : 0;
 }
 
-void UCadenceStateCacheSubsystem::RewindAllToFrame(uint64 RewindFrame, TArray<UObject*>& OutRestored, TArray<UObject*>& OutSkipped)
+void UCadenceStateCacheSubsystem::RewindAllToFrame(uint64 RewindFrame, TArray<UObject*>& OutRestored, TArray<UObject*>& OutSkipped, uint64 LiveSlotFrame)
 {
 	check(IsInGameThread());
 	OutRestored.Reset();
@@ -982,7 +1098,7 @@ void UCadenceStateCacheSubsystem::RewindAllToFrame(uint64 RewindFrame, TArray<UO
 	for (UObject* Object : OrderedObjects)
 	{
 		/** Looked up afresh per object and copied before any callout: a restore can run gameplay that edits the registry. */
-		const FRegisteredSource* Reg = FindSource(Object);
+		FRegisteredSource* Reg = FindSource(Object);
 		if (Reg == nullptr)
 		{
 			continue;
@@ -996,14 +1112,22 @@ void UCadenceStateCacheSubsystem::RewindAllToFrame(uint64 RewindFrame, TArray<UO
 			continue;
 		}
 
-		/** The slot is the server's state where one landed, else the object's own prediction; either keeps the world coherent. */
-		const FCadenceSourceState* StoredEntry = ReadEntry(Reg->Ring, RewindFrame);
+		/**
+		 * The slot is the server's state where one landed, else the object's own prediction.
+		 * A source nothing in the replay writes starts from the latest landed state at or before the rewind frame
+		 * and is played forward from it.
+		 * Any of them keeps the world coherent.
+		 */
+		const bool bPlayedBack = IsPlayedBack(*Reg);
+		/** The live slot is the stock path's: a played-back source keeps what the head frame left on it. */
+		const FStateFrameEntry* StoredEntry = (bPlayedBack && RewindFrame != LiveSlotFrame) ? FindPlaybackSlot(Reg->Ring, RewindFrame) : FindSlot(Reg->Ring, RewindFrame);
+		Reg->PlaybackLandedFrame = (bPlayedBack && StoredEntry != nullptr && StoredEntry->bAuthoritative) ? StoredEntry->Frame : TNumericLimits<uint64>::Max();
 		if (StoredEntry == nullptr)
 		{
 			OutSkipped.Add(Object);
 			continue;
 		}
-		const FCadenceSourceState Stored = *StoredEntry;
+		const FCadenceSourceState Stored = StoredEntry->State;
 
 		if (!Source->RestoreState_GameThread(Stored.Summary))
 		{
@@ -1270,6 +1394,14 @@ void UCadenceStateCacheSubsystem::SavePredictedOpaqueForAlignment(uint64 Frame, 
 		}
 		/** The rewind left an attached source where it was, so nothing of the slot goes back onto it. */
 		if (Reg->Source.IsValid() && Reg->Source->IsAttached_GameThread())
+		{
+			continue;
+		}
+		/**
+		 * A played-back source holds its landed history, which the step never writes:
+		 * the slot's own capture stays off it.
+		 */
+		if (Reg->Source.IsValid() && IsPlayedBack(*Reg))
 		{
 			continue;
 		}
@@ -1558,7 +1690,7 @@ void UCadenceStateCacheSubsystem::DecayVisualOffsets(float DeltaSeconds)
 	}
 }
 
-void UCadenceStateCacheSubsystem::RecaptureFrame(uint64 Frame, const TArray<UObject*>& Objects)
+void UCadenceStateCacheSubsystem::RecaptureFrame(uint64 Frame, const TArray<UObject*>& Objects, uint64 LiveSlotFrame)
 {
 	check(IsInGameThread());
 
@@ -1575,6 +1707,39 @@ void UCadenceStateCacheSubsystem::RecaptureFrame(uint64 Frame, const TArray<UObj
 		/** Held by value and the slot re-found after each callout: the source's code can edit the registry. */
 		const TSharedPtr<ICadenceStateSource> Source = Reg->Source;
 		const FStateFrameEntry* Slot = FindSlot(Sources.FindChecked(SourceId).Ring, Frame);
+
+		/**
+		 * A source nothing in the replay writes, server driven or driven by local code outside the replay:
+		 * play its landed history back and keep the ring as it is.
+		 * The replay visits frames in order, so the latest landed frame it passed stands until a later one lands.
+		 */
+		if (IsPlayedBack(*Reg))
+		{
+			FRegisteredSource& Current = Sources.FindChecked(SourceId);
+			/** The live slot is the stock path's: a played-back source keeps what the head frame left on it. */
+			const FStateFrameEntry* Landed = (Frame == LiveSlotFrame || (Slot != nullptr && Slot->bAuthoritative)) ? Slot
+				: ((Current.PlaybackLandedFrame != TNumericLimits<uint64>::Max()) ? FindSlot(Current.Ring, Current.PlaybackLandedFrame) : nullptr);
+			if (Landed != nullptr && Landed->bAuthoritative)
+			{
+				Current.PlaybackLandedFrame = Landed->Frame;
+			}
+			else
+			{
+				Landed = Slot;
+			}
+			if (Landed == nullptr)
+			{
+				continue;
+			}
+			const FCadenceSourceState Recorded = Landed->State;
+			Source->LoadOpaqueState_GameThread(Recorded.Opaque);
+			if (Source->RestoreState_GameThread(Recorded.Summary))
+			{
+				Source->OnRewound_GameThread();
+			}
+			continue;
+		}
+
 		if (Slot != nullptr && Slot->bOpaqueAuthoritative)
 		{
 			/** The server's opaque state replaces what the replay derived, so later frames continue from it. A summary the server did not correct is the replay's. */

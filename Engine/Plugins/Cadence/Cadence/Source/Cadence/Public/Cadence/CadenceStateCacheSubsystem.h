@@ -11,6 +11,7 @@
 #include "Math/Quat.h"
 #include "Math/Vector.h"
 #include "Misc/EnumClassFlags.h"
+#include "Net/ReplicatedMovementHandler.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
@@ -173,6 +174,30 @@ public:
 	{
 	}
 
+	/**
+	 * Predicted code the replay re-runs wrote this source's state during Frame
+	 * (UCadenceStateCacheSubsystem::TrackPredictedState); HasPredictedWriteSince_GameThread answers from it.
+	 */
+	virtual void MarkWrittenByPrediction_GameThread(uint64 Frame)
+	{
+	}
+
+	/**
+	 * Whether predicted code the replay re-runs wrote this source's state at or after Frame.
+	 * The state cache asks with the oldest frame the ring holds.
+	 * True, the default, makes the source the replay's to recompute from the rewind frame on,
+	 * the frames it does not write included.
+	 * Frames it does not write keep what the last write or the rewind left.
+	 * False makes the replay play a source nothing in it writes, server driven
+	 * or driven by local code outside the replay, back from its landed history frame by frame,
+	 * and leaves its landings to the stock apply at head.
+	 * Its opaque state is then restored from the same landed slot as its summary.
+	 */
+	virtual bool HasPredictedWriteSince_GameThread(uint64 Frame) const
+	{
+		return true;
+	}
+
 	/** The world pose of what this source draws, read before and after a correction to measure what the eye would see jump; false when it draws nothing. */
 	virtual bool GetVisualTransform_GameThread(FTransform& OutWorld) const
 	{
@@ -276,6 +301,14 @@ public:
 
 	/** Append every object this provider wants tracked right now; called on server and clients alike, so both sides should derive the same set. */
 	virtual void GatherTracked_GameThread(UWorld& World, TArray<FCadenceTrackedCandidate>& OutCandidates) = 0;
+
+	/**
+	 * A client's predicted code read or wrote Object's state.
+	 * A provider may offer Object from its next gather on.
+	 */
+	virtual void TrackPredictedState_GameThread(UObject& Object)
+	{
+	}
 };
 
 /** Per-world GT frame-indexed cache of tracked objects' predicted state, state-side counterpart to the input ledger (UCadenceInputSubsystem); per-source ring keyed by Cadence sim frame, captured once per fixed sub-tick (post World->Tick); on authoritative state compares the cached prediction at the matching frame and queues a GT resim on divergence; bodies Chaos simulates are not sources (the physics resim rewinds them); only while Cadence runs. */
@@ -303,6 +336,14 @@ public:
 	/** Remove a provider and untrack every object it supplied; GT. */
 	CADENCE_API void RemoveTrackingProvider(ICadenceTrackingProvider* Provider);
 
+	/**
+	 * Client: predicted code read or wrote Object's state (IReplicatedMovementHandler::TrackPredictedState).
+	 * A write marks the source as written by prediction at this frame,
+	 * held for an object with no source yet until one registers.
+	 * Every tracking provider hears of the access and may track Object from the next sync on; GT.
+	 */
+	CADENCE_API void TrackPredictedState(UObject* Object, IReplicatedMovementHandler::EPredictedAccess Access);
+
 	/** Diff every provider's candidates against what they tracked before: register new ones, unregister vanished ones; explicit RegisterSource registrations are never diffed away; once per outer frame before the sub-ticks; GT. */
 	CADENCE_API void SyncTrackedObjects();
 
@@ -322,7 +363,17 @@ public:
 	/** True if Object is a registered Cadence-tracked source's correlation object. */
 	CADENCE_API bool IsTracked(const UObject* Object) const;
 
-	/** Client receive for a tracked object with a cached slot at the matching local frame: the authoritative state always stomps that slot and marks it authoritative; only a divergence above threshold also queues a GT resim; returns TRUE so the caller keeps local state; FALSE when disabled, not tracked, unstamped or nothing cached, so the stock apply runs; Location/Rotation in the source's own space, null pointers for fields the channel does not carry, AngularVelocity in radians/s; GT. */
+	/**
+	 * Client receive for a tracked object with a cached slot at the matching local frame.
+	 * The authoritative state always stomps that slot and marks it authoritative.
+	 * Only a divergence above threshold also queues a GT resim.
+	 * Returns TRUE so the caller keeps local state.
+	 * FALSE when disabled, not tracked, unstamped or nothing cached, so the stock apply runs.
+	 * FALSE also for a source nothing in the replay writes (ICadenceStateSource::HasPredictedWriteSince_GameThread
+	 * false over the ring): the server's state is recorded for replays and the stock apply moves the object at head.
+	 * Location/Rotation in the source's own space,
+	 * null pointers for fields the channel does not carry, AngularVelocity in radians/s; GT.
+	 */
 	CADENCE_API bool TryConsumeAuthoritativeState(const UObject* Object, int32 ServerFrame, const FVector& Location, const FQuat& Rotation,
 		const FVector* LinearVelocity, const FVector* AngularVelocity, const bool* bSleeping);
 
@@ -407,8 +458,10 @@ public:
 #endif
 
 	/** Rewind ALL tracked objects to their ring slot at RewindFrame (server state where it landed, else the object's own prediction), so replay resumes from one globally consistent instant; an object with no cached entry is left alone and reported in OutSkipped; OutRestored is the set that travelled back, which the caller must replay, NOT the full tracked set.
-	 * OutRestored keeps the tracked order, parents before children, the order replay, re-capture and re-assert walk. */
-	CADENCE_API void RewindAllToFrame(uint64 RewindFrame, TArray<UObject*>& OutRestored, TArray<UObject*>& OutSkipped);
+	 * OutRestored keeps the tracked order, parents before children, the order replay, re-capture and re-assert walk.
+	 * At LiveSlotFrame, the slot the head frame left, a played-back source is restored from its own capture:
+	 * the head is the stock path's. */
+	CADENCE_API void RewindAllToFrame(uint64 RewindFrame, TArray<UObject*>& OutRestored, TArray<UObject*>& OutSkipped, uint64 LiveSlotFrame = TNumericLimits<uint64>::Max());
 
 	/** An input misprediction: queue a GT resim from LocalFrame for every source Driver drives that has a cached slot there, so the replay re-derives what followed from the corrected input; returns the count queued. */
 	CADENCE_API int32 QueueResimForDriver(const APlayerState* Driver, uint64 LocalFrame);
@@ -422,8 +475,17 @@ public:
 	/** Force-push each given tracked object's pose onto its bodies; returns the number of bodies pushed. */
 	CADENCE_API int32 PushPhysicsBodies(TConstArrayView<UObject*> Objects);
 
-	/** Re-capture given objects' state into rings at Frame, replacing the superseded prediction; an authoritative slot keeps the server's summary and the object is restored to it instead, so later frames continue from server state; takes the replayed set explicitly (an object the rewind could not restore must not have its slot overwritten from untouched head state). */
-	CADENCE_API void RecaptureFrame(uint64 Frame, const TArray<UObject*>& Objects);
+	/**
+	 * Re-capture given objects' state into rings at Frame, replacing the superseded prediction.
+	 * An authoritative slot keeps the server's summary
+	 * and the object is restored to it instead, so later frames continue from server state.
+	 * A source nothing in the replay writes is played back instead:
+	 * the object is restored to its landed history and the slot kept.
+	 * Takes the replayed set explicitly, so an object the rewind could not restore keeps its slot.
+	 * At LiveSlotFrame, the slot the head frame left, a played-back source is restored from its own capture:
+	 * the head is the stock path's.
+	 */
+	CADENCE_API void RecaptureFrame(uint64 Frame, const TArray<UObject*>& Objects, uint64 LiveSlotFrame = TNumericLimits<uint64>::Max());
 
 	/** Bring each given tracked object's overlap state up to date with its current pose (see ICadenceStateSource::RefreshOverlaps_GameThread). */
 	CADENCE_API void RefreshOverlaps(TConstArrayView<UObject*> Objects);
@@ -472,6 +534,13 @@ private:
 		/** Set while source skipped because actor became attached: exists so skip logs transitions once each not once per frame (registration refuses already-attached actor outright, this covers runtime attachment). */
 		bool bSkippedForAttachment = false;
 
+		/**
+		 * Playback of a source nothing in the replay writes:
+		 * the latest landed frame the running replay has passed, so the next frame's history needs no ring walk.
+		 * Unset outside a replay.
+		 */
+		uint64 PlaybackLandedFrame = TNumericLimits<uint64>::Max();
+
 		/** Render smoothing: the jump the last correction made as the eye would have seen it, shown as a render-only offset that fades with age. */
 		FVector VisualErrorTranslation = FVector::ZeroVector;
 		FQuat VisualErrorRotation = FQuat::Identity;
@@ -493,6 +562,19 @@ private:
 
 	/** Write whole predicted state (summary + opaque blob) into Frame's slot, clearing its authoritative mark, advance newest-frame marker, size ring on demand. */
 	static void WriteSlot(FSourceRing& Ring, uint64 Frame, const FCadenceSourceState& State);
+
+	/**
+	 * The slot a rewind restores a played-back source's Frame from: the slot itself when the server corrected it,
+	 * else the latest server-corrected slot at or before Frame within the ring, the slot's own capture when none landed.
+	 * Null when the ring has no slot for Frame.
+	 */
+	static const FStateFrameEntry* FindPlaybackSlot(FSourceRing& Ring, uint64 Frame);
+
+	/**
+	 * Whether a replay plays Reg's source back from its landed history instead of recomputing it:
+	 * no predicted write within the ring (ICadenceStateSource::HasPredictedWriteSince_GameThread).
+	 */
+	bool IsPlayedBack(const FRegisteredSource& Reg) const;
 
 	/** Stomp Frame's slot with an authoritative summary and mark it authoritative, PRESERVING the opaque blob: corrections carry only the transform, and erasing the blob would rewind to the corrected transform with DEFAULT internal state. */
 	static void WriteSlotSummaryOnly(FSourceRing& Ring, uint64 Frame, const FCadenceBodyState& Summary);
@@ -561,6 +643,13 @@ private:
 
 	TArray<ICadenceTrackingProvider*> TrackingProviders;
 	TMap<TObjectKey<const UObject>, FProviderTrackedObject> ProviderTrackedObjects;
+
+	/**
+	 * Predicted writes to objects with no source yet, by Cadence frame:
+	 * the write that gets an object tracked lands before a provider's next gather registers it,
+	 * and marks the source then.
+	 */
+	TMap<TObjectKey<const UObject>, uint64> PredictedWritesBeforeRegistration;
 
 	TWeakObjectPtr<UCadenceSubsystem> EngagementSource;
 	FDelegateHandle EngagementChangedHandle;

@@ -11,11 +11,14 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "HAL/IConsoleManager.h"
+#include "Math/UnrealMathUtility.h"
 #include "PhysicsReplicationEntityComponent.h"
 #include "UObject/UObjectHash.h"
 #include "VerseInputReplicatedDataComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CadenceSceneGraphSubsystem)
+
+DEFINE_LOG_CATEGORY_STATIC(LogCadenceSceneGraph, Log, All);
 
 namespace UE::CadenceSceneGraph::Private
 {
@@ -31,6 +34,19 @@ namespace UE::CadenceSceneGraph::Private
 		}
 		return Object != nullptr ? Object->GetTypedOuter<verse::entity>() : nullptr;
 	}
+
+	/**
+	 * Cadence frames a transform stays offered after predicted code last touched it, measured from the head:
+	 * longer than the state ring, so a transform a deep rewind re-reads is still tracked
+	 * when the replay reaches it, and short enough that a one-off read does not keep a ring forever.
+	 */
+	constexpr uint64 PredictedAccessKeepFrames = 300;
+	static_assert(PredictedAccessKeepFrames > static_cast<uint64>(UE::Cadence::HistoryFrames), "a predicted access must outlive the state ring");
+
+	static TAutoConsoleVariable<bool> CVarLogPredictedAccessTracking(
+		TEXT("cadence.SceneGraph.LogPredictedAccessTracking"),
+		false,
+		TEXT("Log, once per tracked-object sync, how many transforms predicted accesses offer for tracking and how many aged out."));
 }
 
 const APlayerState* UE::CadenceSceneGraph::ResolvePossessingPlayer(const verse::possessable_component* Possessable)
@@ -410,6 +426,62 @@ void UCadenceSceneGraphSubsystem::GatherTracked_GameThread(UWorld& World, TArray
 		for (UObject* Object : Objects)
 		{
 			UE::CadenceSceneGraph::AddPredictedStateCandidate(World, Object, Offered, OutCandidates);
+		}
+	}
+
+	/**
+	 * Transforms predicted Verse code read or wrote lately, with the transforms their globals follow:
+	 * tracked so a rewind restores them and a replayed frame plays a server-driven one back.
+	 * Dropped once the accesses stop.
+	 * The sync runs outside replays, so the frame here is the head.
+	 */
+	const uint64 HeadFrame = UCadenceSubsystem::GetCadenceFrameNumber(&World);
+	int32 AgedOut = 0;
+	for (TMap<TObjectKey<verse::transform_component>, FPredictedAccess>::TIterator It = PredictedAccesses.CreateIterator(); It; ++It)
+	{
+		verse::transform_component* Transform = It.Value().Transform.Get();
+		if (Transform == nullptr || HeadFrame > It.Value().LastAccessFrame + UE::CadenceSceneGraph::Private::PredictedAccessKeepFrames)
+		{
+			It.RemoveCurrent();
+			++AgedOut;
+			continue;
+		}
+		UE::CadenceSceneGraph::AddPredictedStateCandidate(World, Transform, Offered, OutCandidates);
+	}
+	if (UE::CadenceSceneGraph::Private::CVarLogPredictedAccessTracking.GetValueOnGameThread())
+	{
+		UE_LOGF(LogCadenceSceneGraph, Log, "[%ls] predicted accesses offer %d transform(s) for tracking at frame %llu, %d aged out", *GetNameSafe(&World), PredictedAccesses.Num(), (unsigned long long)HeadFrame, AgedOut);
+	}
+}
+
+void UCadenceSceneGraphSubsystem::TrackPredictedState_GameThread(UObject& Object)
+{
+	verse::transform_component* Transform = Cast<verse::transform_component>(&Object);
+	if (Transform == nullptr || Transform->GetWorld() != GetWorld())
+	{
+		return;
+	}
+
+	/**
+	 * The transform and every transform its global follows up the chain,
+	 * parent or origin: a rewind restores those first,
+	 * and a replayed frame plays a server-driven one back, so the dependent global heals right.
+	 * A replayed access names an older frame than the head, so a stamp only ever moves forward.
+	 * A transform noted at this frame or later noted its chain with it, so the walk ends there.
+	 * That also ends an origin loop, which nothing refuses at runtime.
+	 */
+	const uint64 Frame = UCadenceSubsystem::GetCadenceFrameNumber(GetWorld());
+	for (const verse::entity* Entity = Transform->GetEntity(); Entity != nullptr; Entity = verse::transform_component::GetOriginParentEntity(Entity))
+	{
+		if (verse::transform_component* Ancestor = Entity->GetComponentByType<verse::transform_component>())
+		{
+			FPredictedAccess& Access = PredictedAccesses.FindOrAdd(TObjectKey<verse::transform_component>(Ancestor));
+			if (Access.Transform.Get() == Ancestor && Access.LastAccessFrame >= Frame)
+			{
+				return;
+			}
+			Access.Transform = Ancestor;
+			Access.LastAccessFrame = Frame;
 		}
 	}
 }

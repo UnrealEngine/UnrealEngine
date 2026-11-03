@@ -1,0 +1,104 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Component.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "Misc/Optional.h"
+#include "Templates/Function.h"
+#include "Templates/NonNullPointer.h"
+
+#include "Tests.predicts_transform_probe.gen.h"
+
+// The entity a probe access went to: a child of the probe's entity, told apart by the Y it was created at
+// and never moves on, the probe's own entity, the late read target a spec exposes to chosen kinds of run only,
+// the origin read target whose global follows an origin entity,
+// or the one-shot write target written a single time, at one heartbeat count, by the specs that create it.
+enum class EPredictedTransformTarget : uint8 { Read, Write, UnreplicatedWrite, DescendantRead, SelfWrite, LateRead, OriginRead, OneShotWrite };
+
+namespace UE::CadenceSceneGraphTests::PredictedTransformTargets
+{
+	// The Y each target is created at.
+	// The descendant read target is the first child of the entity at DescendantParentY,
+	// and the entity at OriginReadY has the entity at OriginY as its origin.
+	constexpr double ReadY = 100.0;
+	constexpr double WriteY = 200.0;
+	constexpr double UnreplicatedWriteY = 300.0;
+	constexpr double DescendantParentY = 400.0;
+	constexpr double LateReadY = 500.0;
+	constexpr double OriginY = 600.0;
+	constexpr double OriginReadY = 700.0;
+	constexpr double OneShotWriteY = 800.0;
+
+	// How fast a predicted write moves its target along X, in units per second.
+	// One run moves this times the delta time it ran with.
+	constexpr double WriteSpeedX = 600.0;
+	// The X the one-shot write puts its target at.
+	constexpr double OneShotWriteX = 300.0;
+	// The heartbeat count of the handler run that makes the one-shot write
+	// (OneShotWriteHeartbeat in PredictsTransformProbe.native.verse).
+	constexpr int32 OneShotWriteHeartbeat = 90;
+}
+
+// One access of the probe's <predicts> handler: the target, whether its frame was a resimulation,
+// that world's Cadence frame, the global X it read or wrote, and the delta time the handler ran with,
+// a fraction of a frame when the variable frame's partial step ran it.
+struct FPredictedTransformAccess
+{
+	EPredictedTransformTarget Target = EPredictedTransformTarget::Read;
+	bool bResimulating = false;
+	uint64 Frame = 0;
+	double X = 0.0;
+	double DeltaTime = 0.0;
+};
+
+namespace verse
+{
+
+class predicts_transform_probe : public component
+{
+	PREDICTS_TRANSFORM_PROBE_BODY();
+
+public:
+	// Every access of this instance's handler, in order.
+	// The server's instance logs the server side, a client's instance its own.
+	TArray<FPredictedTransformAccess> Accesses;
+
+	// Run at the start and at the end of every run of the handler, around its accesses,
+	// with that world's Cadence frame and whether the frame is a resimulation:
+	// a spec's way to read the world at the instant a replayed frame first runs,
+	// and the state a forward run leaves behind.
+	TFunction<void(uint64 Frame, bool bResimulating)> OnRunBegin;
+	TFunction<void(uint64 Frame, bool bResimulating)> OnRunEnd;
+
+	// The late read target is handed to the handler only in the kinds of run switched on here,
+	// so a spec can make its first access a replayed one.
+	bool bLateReadTargetInReplays = false;
+	bool bLateReadTargetInForwardRuns = false;
+
+	int32 CountAccesses(EPredictedTransformTarget Target, bool bResimulating) const;
+
+	// The last LastAccesses accesses, one line each: "frame target forward|resim X".
+	FString Dump(int32 LastAccesses = 40) const;
+
+	// Verse API: each target among the children of this probe's entity, unset while it has none.
+	TOptional<TNonNullPtr<entity>> ReadTarget();
+	TOptional<TNonNullPtr<entity>> WriteTarget();
+	TOptional<TNonNullPtr<entity>> UnreplicatedWriteTarget();
+	TOptional<TNonNullPtr<entity>> DescendantReadTarget();
+	TOptional<TNonNullPtr<entity>> LateReadTarget();
+	TOptional<TNonNullPtr<entity>> OriginReadTarget();
+	TOptional<TNonNullPtr<entity>> OneShotWriteTarget();
+	void BeginRun(double DeltaTime);
+	void EndRun(double DeltaTime);
+	void RecordAccess(int64 Target, double X, double DeltaTime);
+
+private:
+	entity* FindChildAtY(double Y) const;
+	static TOptional<TNonNullPtr<entity>> AsTarget(entity* Entity);
+	// The frame is Cadence's own counter while it runs, the one a replay rewinds
+	// and re-advances (see predicts_tick_events_probe::Record).
+	void FrameAndResimulating(uint64& OutFrame, bool& bOutResimulating) const;
+};
+
+} // namespace verse

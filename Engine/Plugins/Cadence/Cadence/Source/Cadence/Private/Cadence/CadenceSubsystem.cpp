@@ -2680,7 +2680,7 @@ bool UCadenceSubsystem::BeginGameThreadReplay(UWorld* World, uint64 FirstReplayF
 
 	/** Replay set IS restored set (not full tracked set): an unrestored object replays from head state, records as corrected history. */
 	TArray<UObject*> SkippedObjects;
-	StateCache->RewindAllToFrame(RewindFrame, OutContext.ReplayObjects, SkippedObjects);
+	StateCache->RewindAllToFrame(RewindFrame, OutContext.ReplayObjects, SkippedObjects, CadenceFrameNumber + 1);
 
 	GatherReplayPlayers(World, StateCache, OutContext.ReplayObjects, bPhysicsRewound, OutContext.ReplayPlayers);
 
@@ -3289,7 +3289,7 @@ void UCadenceSubsystem::ReplayGameThreadFrame(const FCadenceGameThreadReplayCont
 	if (ReplayContext.StateCache != nullptr)
 	{
 		const UE::Cadence::VD::FScopedGameThreadStage RecaptureStage(TEXT("Recapture"));
-		ReplayContext.StateCache->RecaptureFrame(ReplayFrame + 1, ReplayContext.ReplayObjects);
+		ReplayContext.StateCache->RecaptureFrame(ReplayFrame + 1, ReplayContext.ReplayObjects, ReplayContext.LiveHeadFrame + 1);
 
 		/** A later slot holding server state was restored at the server's instant, as the rewind slot was: same alignment. */
 		if (ReplayContext.bVariableFrame && CVarAlignEveryAuthoritativeSlot.GetValueOnGameThread() != 0)
@@ -3533,7 +3533,7 @@ void UCadenceSubsystem::DriveGameThreadResim(UWorld* World)
 		FCadenceReplayScope HeadScope(*World, StateCache);
 		TArray<UObject*> Restored;
 		TArray<UObject*> Skipped;
-		StateCache->RewindAllToFrame(RewindFrame, Restored, Skipped);
+		StateCache->RewindAllToFrame(RewindFrame, Restored, Skipped, NextFrame);
 		{
 			/** The partial step's frame stays open through the skip decision, so it carries the outcome and the correction at the rewind slot. */
 			TOptional<UE::Cadence::VD::FScopedGameThreadFrame> PartialStepTrackFrame;
