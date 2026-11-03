@@ -62,6 +62,13 @@ public:
 		 * colors are transformed during the commit.
 		 */
 		bool bTransformVertexColorsSRGBToLinear = false;
+		
+		/**
+		 * Used to instruct the converter to convert any triangle grouping information
+		 * into proper polygons on the target, if supported. Intentionally left out
+		 * from the constructor. Only effective if bPolygroupsChanged is true.
+		 */
+		bool bWantPolygonTopology = false;
 	};
 
 	virtual void CommitDynamicMesh(const UE::Geometry::FDynamicMesh3& Mesh)

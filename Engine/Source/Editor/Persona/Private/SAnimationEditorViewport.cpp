@@ -980,6 +980,12 @@ void SAnimationEditorViewportTabBody::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::IsShowingMorphTargets));
 
+	CommandList.MapAction(
+		ViewportShowMenuCommands.ShowPolygonEdges,
+		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::OnShowPolygonEdges),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::IsShowingPolygonEdges));
+	
 	CommandList.MapAction( 
 		ViewportShowMenuCommands.ShowBoneNames,
 		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::OnShowBoneNames),
@@ -1524,6 +1530,21 @@ bool SAnimationEditorViewportTabBody::IsShowingMorphTargets() const
 {
 	UDebugSkelMeshComponent* PreviewComponent = GetPreviewScene()->GetPreviewMeshComponent();
 	return PreviewComponent != NULL && PreviewComponent->bDisableMorphTarget == false;
+}
+
+void SAnimationEditorViewportTabBody::OnShowPolygonEdges()
+{
+	ForEachDebugMesh([](UDebugSkelMeshComponent* InMesh)
+	{
+		InMesh->SetPreferTrianglesForWireframe(!InMesh->bPreferTrianglesForWireframe);
+	});
+	RefreshViewport();
+}
+
+bool SAnimationEditorViewportTabBody::IsShowingPolygonEdges() const
+{
+	UDebugSkelMeshComponent* PreviewComponent = GetPreviewScene()->GetPreviewMeshComponent();
+	return PreviewComponent && !PreviewComponent->bPreferTrianglesForWireframe;
 }
 
 bool SAnimationEditorViewportTabBody::IsShowingBoneNames() const

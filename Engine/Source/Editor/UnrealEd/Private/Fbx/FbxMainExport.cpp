@@ -1390,6 +1390,11 @@ bool FFbxExporter::FillFbxTextureProperty(const char *PropertyName, const FExpre
 */
 FbxSurfaceMaterial* FFbxExporter::ExportMaterial(UMaterialInterface* MaterialInterface, const int32& MaterialIndex, const FFbxMaterialBakingMeshData& BakingMeshData)
 {
+	return ExportNamedMaterial(NAME_None, MaterialInterface, MaterialIndex, BakingMeshData);
+}
+
+FbxSurfaceMaterial* FFbxExporter::ExportNamedMaterial(const FName MaterialName, UMaterialInterface* MaterialInterface, const int32& MaterialIndex, const FFbxMaterialBakingMeshData& BakingMeshData)
+{
 	FString ExportFolderPath = FPaths::GetPath(UExporter::CurrentFilename);
 
 	if (Scene == nullptr || MaterialInterface == nullptr || MaterialInterface->GetMaterial() == nullptr) return nullptr;
@@ -1422,7 +1427,7 @@ FbxSurfaceMaterial* FFbxExporter::ExportMaterial(UMaterialInterface* MaterialInt
 	bool bUseLambert = false;
 	bool bInterchangeOriginated = FFbxMaterialExportUtilities::GetInterchangeShadingModel(MaterialInterface, bUseLambert);
 
-	FString FbxMaterialName = MaterialInterface->GetName();
+	FString FbxMaterialName = MaterialName.IsNone() ? MaterialInterface->GetName() : MaterialName.ToString();
 	if (MaterialIndexToFbxMaterials && MaterialIndexToFbxMaterials->Num() > 0)
 	{
 		FbxMaterialName += FString(TEXT("_")) + FString::FromInt(MaterialIndex);

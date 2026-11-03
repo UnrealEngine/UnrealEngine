@@ -324,8 +324,11 @@ private:
 	
 	/** Show Morphtarget of SkeletalMesh **/
 	void OnShowMorphTargets();
-
 	bool IsShowingMorphTargets() const;
+	
+	/** Show polygon edges on the skeletal mesh */
+	void OnShowPolygonEdges();
+	bool IsShowingPolygonEdges() const;
 
 	/** Show Raw Animation on top of Compressed Animation **/
 	void OnShowRawAnimation();

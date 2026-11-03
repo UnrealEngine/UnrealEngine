@@ -35,7 +35,13 @@ namespace UnFbx
 		FFbxMaterialBakingMeshData(); //Used for ULandscapes
 		FFbxMaterialBakingMeshData(UModel* Model, ABrush* Actor = nullptr, int32 LODIndex = 0);
 		FFbxMaterialBakingMeshData(const UStaticMesh* StaticMesh, const UStaticMeshComponent* StaticMeshComponent = nullptr, int32 LODIndex = 0);
-		FFbxMaterialBakingMeshData(const USkeletalMesh* SkeletalMesh, const USkeletalMeshComponent* SkeletalMeshComponent = nullptr, int32 LODIndex = 0);
+		/*
+		* When bRetrieveMeshDescription is false, only the lightweight fields (SkeletalMesh, LODIndex) are
+		* populated and bHasMeshData stays false. The mesh description is consumed exclusively by
+		* EFbxMaterialBakeMode::UseMeshData; building it CPU-skins the mesh through a temporary registered
+		* component, which is expensive and requires a live render state that is not always available.
+		*/
+		FFbxMaterialBakingMeshData(const USkeletalMesh* SkeletalMesh, const USkeletalMeshComponent* SkeletalMeshComponent = nullptr, int32 LODIndex = 0, bool bRetrieveMeshDescription = true);
 
 		bool bHasMeshData = false;
 		FMeshDescription Description;

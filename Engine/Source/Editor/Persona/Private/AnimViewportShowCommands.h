@@ -87,6 +87,9 @@ public:
 	/** Show Morphtarget */
 	TSharedPtr< FUICommandInfo > ShowMorphTargets;
 
+	/** Show polygon edges on the mesh, rather than the triangulation edges */
+	TSharedPtr< FUICommandInfo> ShowPolygonEdges;
+	
 	/** Hide all bones */
 	TSharedPtr< FUICommandInfo > ShowBoneDrawNone;
 

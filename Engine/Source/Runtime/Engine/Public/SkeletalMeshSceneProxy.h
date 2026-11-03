@@ -215,6 +215,8 @@ protected:
 	uint8 bAllowDynamicMeshBounds:1;
 	uint8 bUseGpuLodSelection:1;
 #if WITH_EDITOR
+	uint8 bPreferTrianglesForWireframe:1;
+	
 	bool bHasSelectedInstances = false;
 #else
 	static const bool bHasSelectedInstances = false;
@@ -304,7 +306,16 @@ protected:
 	ENGINE_API void DebugDrawStaticShadowIndicators(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const;
 
 private:
-	ENGINE_API void CreateBaseMeshBatch(const FSceneView* View, const FSkeletalMeshLODRenderData& LODData, const int32 LODIndex, const int32 SectionIndex, const FSectionElementInfo& SectionElementInfo, FMeshBatch& Mesh, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const;
+	ENGINE_API void CreateBaseMeshBatch(
+		const FSceneView* View, 
+		const FSkeletalMeshLODRenderData& LODData, 
+		const int32 LODIndex, 
+		const int32 SectionIndex, 
+		const FSectionElementInfo& SectionElementInfo,
+		const bool bWantWireframe,
+		FMeshBatch& Mesh, 
+		ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default
+		) const;
 	
 	ENGINE_API void GetStaticMeshBatch(
 		const FSkeletalMeshLODRenderData& LODData,

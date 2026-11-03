@@ -516,6 +516,9 @@ namespace UE
 
 				bool bImportMorphTarget = true;
 				SkeletalMeshFactoryNode->GetCustomImportMorphTarget(bImportMorphTarget);
+				
+				bool bRetainPolygons = false;
+				SkeletalMeshFactoryNode->GetCustomRetainPolygons(bRetainPolygons);
 
 				TMap<const FMeshNodeContext*, TOptional<UE::Interchange::FMeshPayloadData>> LodMeshPayloadPerTranslatorPayloadKey;
 				LodMeshPayloadPerTranslatorPayloadKey.Reserve(MeshReferences.Num());
@@ -656,14 +659,23 @@ namespace UE
 					{
 						AppendSettings.PolygonGroupsDelegate = FAppendPolygonGroupsDelegate::CreateLambda([](const FMeshDescription& SourceMesh, FMeshDescription& TargetMesh, PolygonGroupMap& RemapPolygonGroup)
 							{
-								UE::Interchange::Private::MeshHelper::RemapPolygonGroups(SourceMesh, TargetMesh, RemapPolygonGroup);
+								MeshHelper::RemapPolygonGroups(SourceMesh, TargetMesh, RemapPolygonGroup);
 							});
 					}
+					
+					// Polygonize the payload mesh before appending.
+					FMeshDescription PolygonizedMesh;
+					const FMeshDescription* SourceMesh = &LodMeshPayload->MeshDescription;
+					
+					if (bRetainPolygons && MeshHelper::PolygonizeMesh(*SourceMesh, PolygonizedMesh))
+					{
+						SourceMesh = &PolygonizedMesh;
+					}
 
-					FStaticMeshOperations::AppendMeshDescription(LodMeshPayload->MeshDescription, DestinationMeshDescription, AppendSettings);
+					FStaticMeshOperations::AppendMeshDescription(*SourceMesh, DestinationMeshDescription, AppendSettings);
 					if (MeshNodeContext.MeshNode->IsSkinned() || !bIsRiggedMesh)
 					{
-						FSkeletalMeshOperations::AppendSkinWeight(LodMeshPayload->MeshDescription, DestinationMeshDescription, SkeletalMeshAppendSettings);
+						FSkeletalMeshOperations::AppendSkinWeight(*SourceMesh, DestinationMeshDescription, SkeletalMeshAppendSettings);
 					}
 					if (bImportMorphTarget)
 					{
