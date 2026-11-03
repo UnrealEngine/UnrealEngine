@@ -8,6 +8,7 @@ LandscapeDataAccess.h: Classes for the editor to access to Landscape data
 
 #include "CoreMinimal.h"
 #include "Engine/Texture2D.h"
+#include "Templates/PimplPtr.h"
 
 #define LANDSCAPE_VALIDATE_DATA_ACCESS 1
 #define LANDSCAPE_ZSCALE		(1.0f/128.0f)
@@ -159,10 +160,8 @@ namespace UE::Landscape::Private
 //
 // FLandscapeDataInterface
 //
-struct FLandscapeDataInterface
+struct UE_DEPRECATED(6.0, "FLandscapeDataInterface was only the mip storage of FLandscapeComponentDataInterface, which now keeps it privately. Use FLandscapeComponentDataInterface to read landscape texture data.") FLandscapeDataInterface
 {
-	friend struct FLandscapeComponentDataInterface;
-
 private:
 
 	struct FLockedMipDataInfo
@@ -221,13 +220,6 @@ public:
 	}
 
 private:
-	/**
-	 * Same as LockMip, but a source that can't be decoded is reset to default data (mid height, zero weights), which is what the lock then
-	 * returns. Defined in the .cpp: it reaches into the engine-internal UE::Landscape::Private helpers, which LockMip, inline in a public
-	 * header, must not.
-	 */
-	void* LockMipOrResetSource(UTexture2D* Texture, int32 MipLevel);
-
 	TMap<UTexture2D*, TArray<FLockedMipDataInfo> > LockedMipInfoMap;
 };
 	
@@ -369,8 +361,6 @@ protected:
 //
 struct FLandscapeComponentDataInterface : public FLandscapeComponentDataInterfaceBase
 {
-	friend struct FLandscapeDataInterface;
-
 	// tors
 	LANDSCAPE_API FLandscapeComponentDataInterface(ULandscapeComponent* InComponent, int32 InMipLevel = 0, bool InWorkOnEditingLayer = true);
 	LANDSCAPE_API ~FLandscapeComponentDataInterface();
@@ -488,7 +478,9 @@ struct FLandscapeComponentDataInterface : public FLandscapeComponentDataInterfac
 	}
 
 private:
-	FLandscapeDataInterface DataInterface;
+	/** The mips this interface has locked. GetRawHeightData points into them until the interface is destroyed. */
+	struct FLockedMips;
+	TPimplPtr<FLockedMips> LockedMips;
 	ULandscapeComponent* Component = nullptr;
 	bool bWorkOnEditingLayer = false;
 	FColor* HeightMipData = nullptr;
