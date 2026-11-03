@@ -1121,6 +1121,9 @@ void UTakeRecorderSubsystemImplementation::BindToNamingTokenEvents()
 #if WITH_EDITOR
 	if (GEngine && !GetNamingTokensData()->TakeRecorderNamingTokens.IsValid())
 	{
+		// UTakeRecorderNamingTokens lives in TakeRecorderNamingTokens, which this module only includes, so loading TakeRecorder doesn't load it.
+		// The editor loads every plugin module up front; hosts that load modules on demand (Unreal Console) need it loaded here or the lookup fails.
+		FModuleManager::Get().LoadModule(TEXT("TakeRecorderNamingTokens"));
 		GetNamingTokensData()->TakeRecorderNamingTokens = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>()->GetNamingTokens(ITakeRecorderNamingTokensModule::GetTakeRecorderNamespace());
 		if (ensure(GetNamingTokensData()->TakeRecorderNamingTokens.IsValid()))
 		{

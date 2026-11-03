@@ -513,6 +513,7 @@ namespace UnrealBuildTool
 		{
 			return UEBuildPlatform.IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".target")
 				|| UEBuildPlatform.IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".modules")
+				|| UEBuildPlatform.IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".uclasses")
 				|| UEBuildPlatform.IsBuildProductName(FileName, NamePrefixes, NameSuffixes, ".version");
 		}
 

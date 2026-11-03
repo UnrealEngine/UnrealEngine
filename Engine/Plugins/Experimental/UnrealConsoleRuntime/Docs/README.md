@@ -48,8 +48,12 @@ daemon's session token, and never retries a write. The skills beside this plugin
 
 ## Differences from UE6 in 5.9
 
-- Delayed compiled-in type registration (`bSupportDelayedCompiledInTypes`, UE6's monolithic boot speed-up) is off until
-  it is ported (CON-10): the standalone exe registers every linked module's types at start-up, as 5.8 does.
+- Delayed compiled-in type registration (`bSupportDelayedCompiledInTypes`, UE6's monolithic boot speed-up, CON-10) is on
+  in the standalone exe: a module's types register when it, or a module linking against it, loads. 5.9's UBT generates
+  the module link table only for a target with its own build environment (UnrealConsole's). It needs
+  `UnrealConsole.uclasses` beside the exe; without it (an export package doesn't copy it) every linked module's types
+  register at start-up, as 5.8 does. Turn it off with `-NoDelayedTypes`, `bSupportDelayedCompiledInTypes = false` in the
+  target, or `UE_WITH_DELAY_REGISTERED_MODULES=0`.
 - The standalone target builds without debug information unless UBT is asked for it (`-DebugInfo=Engine` gives UE6's
   default).
 - The daemon binds 127.0.0.1 only and needs the per-session token from its owner-only marker file in every request;

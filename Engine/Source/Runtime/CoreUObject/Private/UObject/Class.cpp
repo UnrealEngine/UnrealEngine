@@ -82,6 +82,7 @@
 #include "Misc/UObjectTestUtils.h"
 #include "UObject/UObjectConstructInternal.h"
 #include "UObject/RegisterCompiledInObjects.h"
+#include "UObject/UObjectPrivate.h"
 
 // This flag enables some expensive class tree validation that is meant to catch mutations of
 // the class tree outside of SetSuperStruct. It has been disabled because loading blueprints
@@ -5752,6 +5753,20 @@ void UClass::SetUpRuntimeReplicationData()
 void UClass::InternalCreateDefaultObjectWrapper() const
 {
 	UE_TRACK_REFERENCING_PACKAGE_SCOPED(this, PackageAccessTrackingOps::NAME_CreateDefaultObject);
+#if UE_WITH_DELAY_REGISTERED_MODULES
+	// A native class whose module's types are delayed was only allocated, by code reaching it before the module
+	// loaded (in a monolithic build, static registration code of a module that never starts can). Registered as an
+	// object first, which gives it its package. Native classes that no registration constructs are left as they are,
+	// since their module isn't delayed.
+	if (UE::CoreUObject::Private::IsDelayingCompiledInTypes() && HasAnyClassFlags(CLASS_Native) && !HasAnyClassFlags(CLASS_Constructed))
+	{
+		UObjectForceRegistration(const_cast<UClass*>(this));
+		if (UE::CoreUObject::Private::RegisterDelayedCompiledInTypes(GetOutermost()->GetFName()) && GetDefaultObject(false))
+		{
+			return;
+		}
+	}
+#endif
 	const_cast<UClass*>(this)->CreateDefaultObject();
 }
 
@@ -7190,6 +7205,16 @@ void UClass::AssembleReferenceTokenStreams()
 			// Assemble reference token stream for garbage collection/ RTGC.
 			if (!Class->HasAnyFlags(RF_ClassDefaultObject) && !Class->HasAnyClassFlags(CLASS_TokenStreamAssembled))
 			{
+#if UE_WITH_DELAY_REGISTERED_MODULES
+				// A native class of a module whose types are delayed is only allocated: it has no properties yet, and
+				// building its token stream now would trip the check in its later construction. It gets one when its
+				// module registers. Other native classes without CLASS_Constructed (intrinsic ones, or loaded ones that
+				// have a native counterpart) are built here as before.
+				if (UE::CoreUObject::Private::IsAllocatedClassOfDelayedModule(Class))
+				{
+					continue;
+				}
+#endif
 				Class->AssembleReferenceTokenStream();
 			}
 		}

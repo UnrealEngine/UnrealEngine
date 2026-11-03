@@ -31,14 +31,18 @@
  * every module the manifests describe, loaded or not, and the loaded ones are filtered out at
  * QUERY time: a module loaded when the index was built may be unloaded by the time it is asked
  * about, and an index that had skipped it could never answer for it. Game thread only.
+ *
+ * A monolithic build has one .uclasses beside the executable, listing every linked module. When the program
+ * delays compiled-in types (see SetDelayCompiledInTypesOfUnloadedModules and EnableForDelayedCompiledInTypes),
+ * their types register when their module loads, so the same answer applies: load the module to get the type.
+ * Otherwise every type is registered at startup and the index is empty.
  */
 namespace UE::UnrealConsole::NativeClassIndex
 {
 	/**
 	 * Fills OutModules with the not-currently-loaded modules that define class ClassName (the
 	 * UHT class name WITHOUT the U/A prefix, matched case-insensitively) and returns OutModules.Num().
-	 * Adds nothing, with no side effects, off the game thread and in monolithic builds (every linked
-	 * class registers at startup - nothing is resolvable by loading).
+	 * Adds nothing, with no side effects, off the game thread.
 	 */
 	int32 FindModulesForClass(const FString& ClassName, TArray<FName>& OutModules);
 
@@ -58,13 +62,24 @@ namespace UE::UnrealConsole::NativeClassIndex
 	 * Adds the UHT engine names of the classes, structs and enums whose ScriptName meta-data exposes them under
 	 * ScriptName (case-sensitive), deprecated aliases included, whether or not their module is loaded. Types
 	 * without ScriptName are exposed under their engine name and aren't listed. Returns OutEngineNames.Num().
-	 * Adds nothing off the game thread and in monolithic builds.
+	 * Adds nothing off the game thread.
 	 */
 	int32 FindEngineNamesForScriptName(const FString& ScriptName, TArray<FString>& OutEngineNames);
 
 	/**
 	 * Whether a class, struct or enum with this UHT engine name has ScriptName meta-data, so script layers expose it
-	 * only under its script names. False off the game thread and in monolithic builds.
+	 * only under its script names. False off the game thread.
 	 */
 	bool HasScriptName(const FString& EngineName);
+
+#if IS_MONOLITHIC
+	/**
+	 * Called before the program delays compiled-in types: returns whether the monolithic executable has a readable,
+	 * non-empty native-class manifest beside it, and if so lets the index answer from it. Without it a type whose
+	 * registration is delayed can't be found by name, so its registration shouldn't be delayed. The index stays empty
+	 * unless this returned true, since with every type registered at startup it has nothing to add. The manifest isn't
+	 * parsed here; one that doesn't parse leaves the index empty, with a warning.
+	 */
+	bool EnableForDelayedCompiledInTypes();
+#endif
 }

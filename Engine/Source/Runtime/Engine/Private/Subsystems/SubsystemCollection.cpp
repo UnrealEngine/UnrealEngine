@@ -257,9 +257,9 @@ void FSubsystemCollectionBase::Initialize(UObject* NewOuter)
 		{
 			GetDerivedClasses(BaseType, SubsystemClasses, true);
 
-			// FN 59589797 re-derived for 5.8's model (UE59: 5.8 has UDynamicSubsystem, not FN 56897590's per-module
+			// 59589797 re-derived for 5.8's model (UE59: 5.8 has UDynamicSubsystem, not 56897590's per-module
 			// lifetime): with SetRequireLoadedModuleForAllSubsystems, a non-dynamic subsystem (world, game instance,
-			// local player) is only created when its owning module has started. Unlike FN, one whose module starts later
+			// local player) is only created when its owning module has started. Unlike upstream, one whose module starts later
 			// is not added to existing collections. Off by default.
 			if (GRequireLoadedModuleForAllSubsystems)
 			{
@@ -484,14 +484,16 @@ void FSubsystemCollectionBase::AddAndInitializeSubsystems(TConstArrayView<UClass
 	{
 		// Only mark ourselves as populating now - some subsystems call GetSubsystem in their ShouldCreateSubsystem 
 		TGuardValue PopulatingGuard(Initialization, &LocalInitialization);
-		for (TPair<UClass*, UClass*> Pair : LocalInitialization.ClassMap)
+
+		// Use TIterator to allow re-entrant addition to classmap while iterating it
+		for (TMap<UClass*, UClass*>::TIterator Iter = LocalInitialization.ClassMap.CreateIterator(); Iter; ++Iter)
 		{
 			// Only initialize the requested classes, other keys are for finding via the inheritence hierarchy 
 			// with re-entrant calls to GetSubsystem
 			// Skip creation if we created the subsystem re-entrantly
-			if (Pair.Key == Pair.Value && !SubsystemMap.Contains(Pair.Key))
+			if (Iter->Key == Iter->Value && !SubsystemMap.Contains(Iter->Key))
 			{
-				AddAndInitializeValidatedSubsystem(Pair.Key);
+				AddAndInitializeValidatedSubsystem(Iter->Key);
 			}
 		}
 	}
