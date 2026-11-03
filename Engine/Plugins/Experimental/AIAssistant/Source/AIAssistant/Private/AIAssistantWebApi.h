@@ -167,6 +167,24 @@ namespace UE::AIAssistant
 		// Unregister host sign-in request callback.
 		void UnregisterOnHostSignInRequest(const FEventCallbackHandle& Registration);
 
+		using FOnPathLinkCallback = TFunction<void(FString)>;
+
+		// Register a callback for when the user opens a folder link in the chat. The
+		// callback receives the Content Browser folder path.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnFolderOpen(
+			FOnPathLinkCallback OnFolderOpen);
+
+		// Unregister folder-open callback.
+		void UnregisterOnFolderOpen(const FEventCallbackHandle& Registration);
+
+		// Register a callback for when the user opens a file link in the chat. The
+		// callback receives the absolute path on disk.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnFileOpen(
+			FOnPathLinkCallback OnFileOpen);
+
+		// Unregister file-open callback.
+		void UnregisterOnFileOpen(const FEventCallbackHandle& Registration);
+
 	protected:
 		// Format a function call of a member with result handling.
 		AIASSISTANT_API FString FormatFunctionCall(

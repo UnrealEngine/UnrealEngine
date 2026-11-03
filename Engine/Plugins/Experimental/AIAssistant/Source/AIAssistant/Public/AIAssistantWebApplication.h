@@ -321,6 +321,12 @@ namespace UE::AIAssistant
 		// Handle an asset-open request from the frontend.
 		AIASSISTANT_API void OnAssetOpen(const FString& AssetPath);
 
+		// Handle a folder-open request from the frontend.
+		AIASSISTANT_API void OnFolderOpen(const FString& FolderPath);
+
+		// Handle a file-open request from the frontend.
+		AIASSISTANT_API void OnFileOpen(const FString& FilePath);
+
 		// Handle stop generating notification from the frontend.
 		AIASSISTANT_API void OnStopGenerating(const FConversationId& ConversationId);
 
@@ -412,6 +418,10 @@ namespace UE::AIAssistant
 		// Identifies the latest host sign-in request registration. A page reset changes it, so a
 		// result that arrives from an earlier page, while the next page registers, is dropped.
 		uint32 HostSignInRequestRegistrationId = 0;
+		// Handle for folder-open callback registration.
+		TOptional<TTuple<FString, FString>> OnFolderOpenHandle;
+		// Handle for file-open callback registration.
+		TOptional<TTuple<FString, FString>> OnFileOpenHandle;
 		// The set of message IDs that have been processed previously.
 		TSet<FMessageId> ProcessedMessageIds;
 		// Set of tool call IDs that have been processed.

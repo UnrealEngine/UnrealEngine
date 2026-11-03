@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "IModelContextProtocolModule.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolSettings.h"
 #include "Serialization/JsonReader.h"
@@ -225,6 +226,50 @@ void FAIAssistantHostServicesTest::Define()
 			{
 				TestEqual(TEXT("Url"), Server->GetStringField(TEXT("url")), FString(TEXT("http://127.0.0.1:30012/running-mcp")));
 			}
+		});
+	});
+
+	Describe(TEXT("RevealFolder"), [this]
+	{
+		It(TEXT("rejects a folder that is not in the Content Browser"), [this]
+		{
+			AddExpectedMessagePlain(TEXT("Content Browser folder not found: /Game/AIAssistantTests/MissingFolder"), ELogVerbosity::Warning);
+			CreateEditorWebApplicationHostServices().RevealFolder(TEXT("/Game/AIAssistantTests/MissingFolder"));
+		});
+
+		It(TEXT("rejects a path that exceeds the FName length limit"), [this]
+		{
+			AddExpectedMessagePlain(TEXT("Content Browser folder not found"), ELogVerbosity::Warning);
+			CreateEditorWebApplicationHostServices().RevealFolder(TEXT("/Game/") + FString::ChrN(NAME_SIZE, TEXT('a')));
+		});
+	});
+
+	Describe(TEXT("RevealFile"), [this]
+	{
+		It(TEXT("rejects a relative path"), [this]
+		{
+			AddExpectedMessagePlain(TEXT("Can't show a relative path"), ELogVerbosity::Warning);
+			CreateEditorWebApplicationHostServices().RevealFile(TEXT("Saved/AIAssistantTests/Missing.txt"));
+		});
+
+		It(TEXT("rejects a path that leaves the project directory through a parent reference"), [this]
+		{
+			AddExpectedMessagePlain(TEXT("Can't show a path outside the project or Saved directory"), ELogVerbosity::Warning);
+			const FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+			CreateEditorWebApplicationHostServices().RevealFile(ProjectDir / TEXT("../Outside.txt"));
+		});
+
+		It(TEXT("rejects a network share path"), [this]
+		{
+			AddExpectedMessagePlain(TEXT("Can't show a path outside the project or Saved directory"), ELogVerbosity::Warning);
+			CreateEditorWebApplicationHostServices().RevealFile(TEXT("//server/share/Outside.txt"));
+		});
+
+		It(TEXT("rejects a missing file inside the Saved directory"), [this]
+		{
+			AddExpectedMessagePlain(TEXT("File not found"), ELogVerbosity::Warning);
+			const FString SavedDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir());
+			CreateEditorWebApplicationHostServices().RevealFile(SavedDir / TEXT("AIAssistantTests/Missing.txt"));
 		});
 	});
 }

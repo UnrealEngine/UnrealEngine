@@ -12,10 +12,13 @@
 #include "EditorScriptingHelpers.h"
 #include "Engine/World.h"
 #include "FileHelpers.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
 #include "IContentBrowserSingleton.h"
 #include "IModelContextProtocolModule.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/Paths.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolSettings.h"
@@ -118,6 +121,53 @@ namespace UE::AIAssistant
 			// Only the subobject is decoded, after the conversion, which rejects a path that contains a space.
 			ShowObjectPath(FSoftObjectPath(ObjectPath.GetAssetPath(), FPlatformHttp::UrlDecode(ObjectPath.GetSubPathString())));
 		}
+
+		void RevealFolder(const FString& FolderPath)
+		{
+			FString Path = FolderPath;
+			Path.RemoveFromEnd(TEXT("/"));
+			// Asset registry paths already have names. FNAME_Find avoids adding names for unknown paths from the page
+			// and returns None for an overlong path, where FNAME_Add asserts.
+			const FName PathName(*Path, FNAME_Find);
+			if (PathName.IsNone() || !IAssetRegistry::GetChecked().PathExists(PathName))
+			{
+				UE_LOGF(LogAIAssistant, Warning, "Content Browser folder not found: %ls", *FolderPath);
+				return;
+			}
+			IContentBrowserSingleton::Get().SyncBrowserToFolders({ Path });
+		}
+
+		void RevealFile(const FString& FilePath)
+		{
+			// Page scripts can call this directly, so validate paths here. Saved can be redirected outside ProjectDir.
+			if (FPaths::IsRelative(FilePath))
+			{
+				UE_LOGF(LogAIAssistant, Warning, "Can't show a relative path: %ls", *FilePath);
+				return;
+			}
+			FString Path = FPaths::ConvertRelativePathToFull(FilePath);
+			if (!FPaths::IsUnderDirectory(Path, FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()))
+				&& !FPaths::IsUnderDirectory(Path, FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir())))
+			{
+				UE_LOGF(LogAIAssistant, Warning, "Can't show a path outside the project or Saved directory: %ls", *Path);
+				return;
+			}
+			IFileManager& FileManager = IFileManager::Get();
+			const bool bIsFile = FileManager.FileExists(*Path);
+			if (!bIsFile && !FileManager.DirectoryExists(*Path))
+			{
+				UE_LOGF(LogAIAssistant, Warning, "File not found: %ls", *Path);
+				return;
+			}
+			// On Windows, ExploreFolder passes files in an unquoted "/select," argument. For paths containing commas,
+			// open the containing directory to avoid Explorer interpreting part of the path as another argument.
+			if (bIsFile && Path.Contains(TEXT(",")))
+			{
+				Path = FPaths::GetPath(Path);
+			}
+			FPaths::MakePlatformFilename(Path);
+			FPlatformProcess::ExploreFolder(*Path);
+		}
 	}
 
 	FWebHostServices CreateEditorWebApplicationHostServices()
@@ -162,6 +212,8 @@ namespace UE::AIAssistant
 		HostServices.RevealAsset = RevealAsset;
 		HostServices.HostSignIn = MakeShared<FEditorHostSignIn>();
 		HostServices.FindEditorMcpServers = FindEditorMcpServersRawJson;
+		HostServices.RevealFolder = RevealFolder;
+		HostServices.RevealFile = RevealFile;
 		return HostServices;
 	}
 
