@@ -28,6 +28,8 @@ namespace
 	// w177 (lazyclear), defined with the draw helpers below
 	void BeginLazyPass();
 	void EmitPendingClears();
+	// defined with the dispatches below
+	WGPUComputePassEncoder ComputePassForDispatch();
 }
 
 namespace UE::WebGPU
@@ -610,7 +612,8 @@ namespace
 		return true;
 	}
 
-	bool PrepareDispatch(WGPUComputePassEncoder Pass, bool bIndirect = false)
+	/** Pass: the dispatch's compute pass; a new one when the stage's gathered arrays are copied first (outside any pass) */
+	bool PrepareDispatch(WGPUComputePassEncoder& Pass, bool bIndirect = false)
 	{
 		FExecState& S = Exec();
 		FWebGPUShaderData* CS = WebGPUGetShaderData(S.ComputeShader.GetReference());
@@ -623,6 +626,15 @@ namespace
 		if (Group.bOverLimit)
 		{
 			return false;
+		}
+		if (Group.GatherCopies.Num())
+		{
+			EndComputePass();
+			for (const FStageGroup::FGatherCopy& Copy : Group.GatherCopies)
+			{
+				wgpuCommandEncoderCopyBufferToBuffer(S.Encoder, Copy.Source, Copy.SourceOffset, Copy.Destination, Copy.DestinationOffset, Copy.Size);
+			}
+			Pass = ComputePassForDispatch();
 		}
 		if (Tracing())
 		{

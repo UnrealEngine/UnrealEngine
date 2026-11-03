@@ -20,6 +20,17 @@ namespace UE::WebGPU
 		TArray<TPair<uint32, uint32>, TInlineAllocator<4>> Dynamic;   // w167: (binding, dynamic offset), in binding order
 		bool bNoCache = false;   // w167: binds an object whose handle can be reused within a frame (the back buffer)
 		bool bOverLimit = false; // the stage binds more storage buffers than the device allows: no layout, the draw or dispatch is skipped
+		/** A compute stage's gathered read-only arrays (EWebGPUBindingKind::StorageBufferGathered): the copies into its gather
+		 *  binding, which the dispatch records outside its compute pass before it sets the bind group */
+		struct FGatherCopy
+		{
+			WGPUBuffer Source = nullptr;
+			uint64 SourceOffset = 0;
+			WGPUBuffer Destination = nullptr;
+			uint64 DestinationOffset = 0;
+			uint64 Size = 0;
+		};
+		TArray<FGatherCopy, TInlineAllocator<8>> GatherCopies;
 	};
 
 	/**

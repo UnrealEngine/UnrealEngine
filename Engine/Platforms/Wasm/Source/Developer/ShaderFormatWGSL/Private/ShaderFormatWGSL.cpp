@@ -48,10 +48,12 @@ static const FName NAME_SF_WEBGPU_SM5(TEXT("SF_WEBGPU_SM5"));
 // fixes (global-scope duplicates only, phi-safe switch forwarders, stub containers reset); ...06: page-10, stub and
 // "minify rejected" lines keep no absolute paths (cached stubs carried <dawn>\src\tint\... into int-b8's ucas)
 // ...07: storage images without a format get one in both tiers, loop-carried values and vector atomics are retried, texture
-// atomics are named in the stub
-static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A000000007");
-// Change to recompile every SF_WEBGPU_SM5 shader (and only those); ...04: dual-source blending slots; ...05: as ES3_1's ...07
-static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A05");
+// atomics are named in the stub; ...08: compute shaders over the per-stage storage buffer limit read some read-only arrays
+// through one gathered binding
+static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A000000008");
+// Change to recompile every SF_WEBGPU_SM5 shader (and only those); ...04: dual-source blending slots; ...05: as ES3_1's ...07;
+// ...06: as ES3_1's ...08
+static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A06");
 
 namespace WGSL
 {
@@ -341,6 +343,246 @@ namespace WGSL
 			Out.Add(MoveTemp(Decl));
 		}
 		return Out;
+	}
+
+	/**
+	 * WebGPU binds at most maxStorageBuffersPerShaderStage storage buffers per stage, and the desktop adapters of the browsers
+	 * report 16 (the device asks for what the adapter has). Compute shaders can declare more: a Niagara simulation with a
+	 * skeletal mesh data interface binds 17-21, the hair strands interpolation 17-18. Such a shader reads some of its read-only
+	 * arrays through one gathered binding instead: before the dispatch the RHI copies the bound range of each of them into one
+	 * storage buffer, behind a header of (word offset, word count) pairs, one pair per gathered array, and the shader's loads
+	 * from those arrays become loads from that buffer (an index past the array's end reads zero, as WebGPU allows; an empty
+	 * array reads zero, never the next array's words). Candidates are read-only arrays of
+	 * 32-bit scalars or vectors that the shader only indexes or takes the length of; the least used go first, as they cost the
+	 * fewest extra loads. Returns the number of gathered arrays: 0 when the stage is within the limit, -1 when too few arrays
+	 * qualify (OutWhy says why; the text is unchanged).
+	 */
+	namespace Gather
+	{
+		bool IsIdentifierChar(TCHAR C)
+		{
+			return FChar::IsAlnum(C) || C == TEXT('_');
+		}
+
+		/** Whole-word occurrences of Name (not after an identifier character or a '.', not before an identifier character) */
+		int32 CountWord(const FString& Text, const FString& Name)
+		{
+			int32 Count = 0;
+			for (int32 At = Text.Find(Name, ESearchCase::CaseSensitive); At != INDEX_NONE; At = Text.Find(Name, ESearchCase::CaseSensitive, ESearchDir::FromStart, At + Name.Len()))
+			{
+				const bool bStart = At == 0 || (!IsIdentifierChar(Text[At - 1]) && Text[At - 1] != TEXT('.'));
+				const bool bEnd = At + Name.Len() >= Text.Len() || !IsIdentifierChar(Text[At + Name.Len()]);
+				Count += bStart && bEnd ? 1 : 0;
+			}
+			return Count;
+		}
+
+		/** Where an index access `Name.Field[` starts at At, as a value (not after `&` or `&(`, which take its address) */
+		bool IsValueAccess(const FString& Text, int32 At)
+		{
+			if (At > 0 && (IsIdentifierChar(Text[At - 1]) || Text[At - 1] == TEXT('.')))
+			{
+				return false;
+			}
+			int32 Before = At - 1;
+			while (Before >= 0 && Text[Before] == TEXT(' ')) { --Before; }
+			if (Before >= 0 && Text[Before] == TEXT('('))
+			{
+				--Before;
+				while (Before >= 0 && Text[Before] == TEXT(' ')) { --Before; }
+			}
+			return !(Before >= 0 && Text[Before] == TEXT('&'));
+		}
+
+		/** The element type of `struct S { Field : array<T>, }` when T is a 32-bit scalar or a vector of them: its words per element */
+		bool ArrayStruct(const FString& Wgsl, const FString& Struct, FString& OutField, FString& OutType, int32& OutWords, int32& OutComponents)
+		{
+			const FString Head = TEXT("struct ") + Struct + TEXT(" {");
+			int32 At = Wgsl.Find(Head, ESearchCase::CaseSensitive);
+			while (At != INDEX_NONE && At > 0 && IsIdentifierChar(Wgsl[At - 1]))
+			{
+				At = Wgsl.Find(Head, ESearchCase::CaseSensitive, ESearchDir::FromStart, At + Head.Len());
+			}
+			const int32 Close = At == INDEX_NONE ? INDEX_NONE : Wgsl.Find(TEXT("}"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At + Head.Len());
+			if (Close == INDEX_NONE)
+			{
+				return false;
+			}
+			FString Body = Wgsl.Mid(At + Head.Len(), Close - At - Head.Len()).TrimStartAndEnd();
+			Body.RemoveFromEnd(TEXT(","));
+			FString Field, Type;
+			if (Body.Contains(TEXT(",")) || Body.Contains(TEXT("@")) || !Body.Split(TEXT(":"), &Field, &Type))
+			{
+				return false;   // more than one member, or a member attribute (@size, @align, @stride)
+			}
+			Field.TrimStartAndEndInline();
+			Type.TrimStartAndEndInline();
+			if (!Type.StartsWith(TEXT("array<")) || !Type.EndsWith(TEXT(">")))
+			{
+				return false;
+			}
+			const FString Element = Type.Mid(6, Type.Len() - 7);
+			for (const TCHAR* Scalar : { TEXT("u32"), TEXT("i32"), TEXT("f32") })
+			{
+				if (Element == Scalar)
+				{
+					OutField = Field; OutType = Element; OutWords = 1; OutComponents = 1;
+					return true;
+				}
+				for (int32 N = 2; N <= 4; ++N)
+				{
+					if (Element == FString::Printf(TEXT("vec%d<%s>"), N, Scalar))
+					{
+						OutField = Field; OutType = Element; OutWords = N == 3 ? 4 : N; OutComponents = N;   // vec3 arrays have a 16-byte stride
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		struct FCandidate
+		{
+			int32 TableIndex = INDEX_NONE;
+			FDecl Decl;
+			FString Field;
+			FString Type;
+			int32 Words = 1;
+			int32 Components = 1;
+			int32 Uses = 0;
+		};
+	}
+
+	int32 GatherReadOnlyStorageBuffers(FString& Wgsl, TArray<FWebGPUShaderBinding>& Table, int32 MaxStorageBuffers, FString& OutWhy)
+	{
+		using namespace Gather;
+		int32 NumStorage = 0;
+		uint32 MaxBinding = 0;
+		for (const FWebGPUShaderBinding& Entry : Table)
+		{
+			NumStorage += Entry.Kind == EWebGPUBindingKind::StorageBuffer || Entry.Kind == EWebGPUBindingKind::StorageBufferRead ? 1 : 0;
+			MaxBinding = FMath::Max<uint32>(MaxBinding, Entry.Binding);
+		}
+		if (NumStorage <= MaxStorageBuffers || Table.Num() == 0)
+		{
+			return 0;
+		}
+		const int32 Needed = NumStorage - MaxStorageBuffers + 1;   // the gathered binding takes one slot
+		const uint32 Group = Table[0].Group;
+		TArray<FCandidate> Candidates;
+		for (const FDecl& Decl : ParseDeclarations(Wgsl))
+		{
+			const int32 Index = Table.IndexOfByPredicate([&Decl](const FWebGPUShaderBinding& B) { return B.Group == Decl.Group && B.Binding == Decl.Binding; });
+			if (Index == INDEX_NONE || Table[Index].Kind != EWebGPUBindingKind::StorageBufferRead || Decl.AddressSpace != TEXT("storage, read"))
+			{
+				continue;
+			}
+			FCandidate Candidate;
+			Candidate.TableIndex = Index;
+			Candidate.Decl = Decl;
+			if (!ArrayStruct(Wgsl, Decl.Type, Candidate.Field, Candidate.Type, Candidate.Words, Candidate.Components))
+			{
+				continue;
+			}
+			// every use of the variable is an indexed load or its length
+			const FString Access = Decl.Name + TEXT(".") + Candidate.Field + TEXT("[");
+			int32 Loads = 0;
+			for (int32 At = Wgsl.Find(Access, ESearchCase::CaseSensitive); At != INDEX_NONE; At = Wgsl.Find(Access, ESearchCase::CaseSensitive, ESearchDir::FromStart, At + Access.Len()))
+			{
+				Loads += IsValueAccess(Wgsl, At) ? 1 : 0;
+			}
+			int32 LengthCount = 0;
+			for (const FString& Form : { TEXT("arrayLength(&(") + Decl.Name + TEXT(".") + Candidate.Field + TEXT("))"), TEXT("arrayLength(&") + Decl.Name + TEXT(".") + Candidate.Field + TEXT(")") })
+			{
+				for (int32 At = Wgsl.Find(Form, ESearchCase::CaseSensitive); At != INDEX_NONE; At = Wgsl.Find(Form, ESearchCase::CaseSensitive, ESearchDir::FromStart, At + Form.Len()))
+				{
+					++LengthCount;
+				}
+			}
+			if (CountWord(Wgsl, Decl.Name) != 1 + Loads + LengthCount)
+			{
+				continue;   // also passed by pointer, or used whole
+			}
+			Candidate.Uses = Loads + LengthCount;
+			Candidates.Add(MoveTemp(Candidate));
+		}
+		if (Candidates.Num() < Needed || MaxBinding + 1 > 255)
+		{
+			OutWhy = FString::Printf(TEXT("%d storage buffers in one stage (WebGPU allows %d): %d read-only arrays can be gathered, %d are needed"),
+				NumStorage, MaxStorageBuffers, Candidates.Num(), Needed);
+			return -1;
+		}
+		Candidates.StableSort([](const FCandidate& A, const FCandidate& B) { return A.Uses < B.Uses; });
+		Candidates.SetNum(Needed);
+
+		const uint32 GatherBinding = MaxBinding + 1;
+		FString Helpers = FString::Printf(TEXT("\nstruct UEGatherWords {\n  d : array<u32>,\n}\n\n@group(%uu) @binding(%uu) var<storage, read> ue_gather : UEGatherWords;\n"), Group, GatherBinding);
+		for (int32 Slot = 0; Slot < Candidates.Num(); ++Slot)
+		{
+			const FCandidate& C = Candidates[Slot];
+			// the declaration goes; its struct may stay unused
+			const FString DeclLine = FString::Printf(TEXT("@group(%uu) @binding(%uu) var<storage, read> %s : %s;"), C.Decl.Group, C.Decl.Binding, *C.Decl.Name, *C.Decl.Type);
+			if (Wgsl.ReplaceInline(*DeclLine, TEXT(""), ESearchCase::CaseSensitive) != 1)
+			{
+				OutWhy = TEXT("internal error: a gathered declaration was not found as Tint writes it: ") + DeclLine;
+				return -1;
+			}
+			const FString Length = FString::Printf(TEXT("ue_gather_len_%d()"), Slot);
+			Wgsl.ReplaceInline(*(TEXT("arrayLength(&(") + C.Decl.Name + TEXT(".") + C.Field + TEXT("))")), *Length, ESearchCase::CaseSensitive);
+			Wgsl.ReplaceInline(*(TEXT("arrayLength(&") + C.Decl.Name + TEXT(".") + C.Field + TEXT(")")), *Length, ESearchCase::CaseSensitive);
+			const FString Access = C.Decl.Name + TEXT(".") + C.Field + TEXT("[");
+			const FString Load = FString::Printf(TEXT("ue_gather_ld_%d(u32("), Slot);
+			for (int32 At = Wgsl.Find(Access, ESearchCase::CaseSensitive); At != INDEX_NONE; At = Wgsl.Find(Access, ESearchCase::CaseSensitive, ESearchDir::FromStart, At))
+			{
+				if (!IsValueAccess(Wgsl, At))
+				{
+					At += Access.Len();
+					continue;
+				}
+				int32 Depth = 1, End = At + Access.Len();
+				for (; End < Wgsl.Len() && Depth > 0; ++End)
+				{
+					Depth += Wgsl[End] == TEXT('[') ? 1 : (Wgsl[End] == TEXT(']') ? -1 : 0);
+				}
+				if (Depth != 0)
+				{
+					OutWhy = TEXT("internal error: an unbalanced index of ") + C.Decl.Name;
+					return -1;
+				}
+				const FString Inner = Wgsl.Mid(At + Access.Len(), End - 1 - At - Access.Len());
+				const FString Replacement = Load + Inner + TEXT("))");
+				Wgsl = Wgsl.Left(At) + Replacement + Wgsl.Mid(End);
+				At += Load.Len();   // the inner expression may index another gathered array
+			}
+			// the load: header words 2 * Slot (offset) and 2 * Slot + 1 (count). The address is clamped into the array and the
+			// value selected to zero past its end, without a branch (the caller's uniformity stays as it was); an empty array
+			// (count 0) so reads zero instead of the first word of the next array
+			const bool bScalar = C.Components == 1;
+			const FString Scalar = C.Type.Right(4).Left(3);   // u32, i32 or f32 of vecN<T>
+			FString Words = TEXT("ue_gather.d[o]");
+			for (int32 Component = 1; Component < C.Components; ++Component)
+			{
+				Words += FString::Printf(TEXT(", ue_gather.d[(o + %du)]"), Component);
+			}
+			const FString Raw = bScalar ? Words : FString::Printf(TEXT("vec%d<u32>(%s)"), C.Components, *Words);
+			const FString Value = (bScalar ? C.Type == TEXT("u32") : Scalar == TEXT("u32")) ? Raw : FString::Printf(TEXT("bitcast<%s>(%s)"), *C.Type, *Raw);
+			Helpers += FString::Printf(TEXT("\nfn ue_gather_len_%d() -> u32 {\n  return (ue_gather.d[%du] / %du);\n}\n"), Slot, 2 * Slot + 1, C.Words);
+			Helpers += FString::Printf(TEXT("\nfn ue_gather_ld_%d(i : u32) -> %s {\n  let n = (ue_gather.d[%du] / %du);\n  let o = (ue_gather.d[%du] + (min(i, (max(n, 1u) - 1u)) * %du));\n  return select(%s(), %s, (i < n));\n}\n"),
+				Slot, *C.Type, 2 * Slot + 1, C.Words, 2 * Slot, C.Words, *C.Type, *Value);
+
+			FWebGPUShaderBinding& Entry = Table[C.TableIndex];
+			Entry.Kind = EWebGPUBindingKind::StorageBufferGathered;
+			Entry.UniformSize = uint32(Slot);
+		}
+		Wgsl += Helpers;
+		FWebGPUShaderBinding& Gathered = Table.AddDefaulted_GetRef();
+		Gathered.Group = uint8(Group);
+		Gathered.Binding = uint8(GatherBinding);
+		Gathered.Kind = EWebGPUBindingKind::StorageBufferGather;
+		Gathered.UniformSize = uint32(Candidates.Num());
+		OutWhy = FString::Printf(TEXT("%d storage buffers in one stage (WebGPU allows %d): %d read-only arrays read through one gathered binding"),
+			NumStorage, MaxStorageBuffers, Candidates.Num());
+		return Candidates.Num();
 	}
 
 	EPixelFormat StorageFormat(const FString& Texel)
@@ -2718,6 +2960,37 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 		}
 	}
 	Table = MoveTemp(Kept);
+
+	// More storage buffers than a stage may bind (WebGPU's per-stage limit, 16 on the browsers' desktop adapters): a compute
+	// shader reads some read-only arrays through one gathered binding, which the RHI fills before the dispatch. A draw stage
+	// cannot (the copies would split its render pass), nor a shader with too few such arrays: the RHI then skips the stage and
+	// says so, and the warning below names it in the cook log.
+	constexpr int32 MaxStageStorageBuffers = 16;
+	{
+		FString Gathered = Wgsl;
+		TArray<FWebGPUShaderBinding> GatheredTable = Table;
+		FString Why;
+		const int32 NumGathered = Frequency == SF_Compute ? WGSL::GatherReadOnlyStorageBuffers(Gathered, GatheredTable, MaxStageStorageBuffers, Why) : 0;
+		if (NumGathered > 0)
+		{
+			WGSL::FlattenDeepExpressions(Gathered);
+			FString Error;
+			if (WGSL::ValidateWgsl(Gathered, Error, WGSL::TintTimeoutFor(Input), Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
+			{
+				Wgsl = MoveTemp(Gathered);
+				Table = MoveTemp(GatheredTable);
+				Output.Errors.Add(FShaderCompilerError(*(TEXT("warning: WGSL: ") + Why)));
+			}
+			else
+			{
+				Output.Errors.Add(FShaderCompilerError(*(TEXT("warning: WGSL: gathering the read-only storage buffers broke the shader, so the RHI skips it on devices with 16 per stage: ") + Error.Left(400))));
+			}
+		}
+		else if (NumGathered < 0 || (Frequency != SF_Compute && Table.FilterByPredicate([](const FWebGPUShaderBinding& B) { return B.Kind == EWebGPUBindingKind::StorageBuffer || B.Kind == EWebGPUBindingKind::StorageBufferRead; }).Num() > MaxStageStorageBuffers))
+		{
+			Output.Errors.Add(FShaderCompilerError(*(TEXT("warning: WGSL: the RHI skips this stage on devices with 16 storage buffers per stage: ") + (Why.IsEmpty() ? FString(TEXT("a draw stage over the limit")) : Why))));
+		}
+	}
 
 	TArray<uint8> ResourceTableBytes;
 	{

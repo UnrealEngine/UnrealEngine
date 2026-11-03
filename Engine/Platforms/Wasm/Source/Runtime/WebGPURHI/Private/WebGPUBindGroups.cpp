@@ -726,6 +726,55 @@ namespace UE::WebGPU
 		return &Shader->SamplerPairs;
 	}
 
+	/**
+	 * The gathered binding of a compute stage (ShaderFormatWGSL's GatherReadOnlyStorageBuffers: more storage buffers than a
+	 * stage may bind): a range of the gather buffer per dispatch, taken from its start again in each submission. The header,
+	 * (word offset, word count) per gathered array, is a queue write, which lands before the submission that reads it; the
+	 * arrays are copies the dispatch records outside its compute pass (FStageGroup::GatherCopies).
+	 */
+	WGPUBuffer GGatherBuffer = nullptr;
+	uint64 GGatherSize = 0;
+	uint64 GGatherUsed = 0;
+	uint64 GGatherSerial = ~0ull;
+
+	bool GatherAllocate(uint64 Size, WGPUBuffer& OutBuffer, uint64& OutOffset)
+	{
+		if (GGatherSerial != SubmitSerial())
+		{
+			GGatherSerial = SubmitSerial();
+			GGatherUsed = 0;
+		}
+		const uint64 Aligned = Align(Size, uint64(256));   // minStorageBufferOffsetAlignment
+		if (Aligned > GWebGPU.Limits.maxBufferSize)
+		{
+			return false;   // one dispatch's arrays need more than any buffer of the device holds
+		}
+		if (!GGatherBuffer || GGatherUsed + Aligned > GGatherSize)
+		{
+			// a fresh buffer, from its start: twice the old one (at least 1 MB, at least this dispatch), capped at the device's
+			// largest buffer, which this dispatch fits
+			const uint64 Wanted = FMath::Max<uint64>(FMath::RoundUpToPowerOfTwo64(FMath::Max<uint64>(Aligned, GGatherSize * 2)), 1ull << 20);
+			const uint64 NewSize = FMath::Max<uint64>(FMath::Min<uint64>(Wanted, GWebGPU.Limits.maxBufferSize), Aligned);
+			if (GGatherBuffer)
+			{
+				// commands already recorded keep the old buffer alive (released, not destroyed)
+				ForgetBindGroupsUsing(GGatherBuffer);
+				wgpuBufferRelease(GGatherBuffer);
+			}
+			WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+			Desc.label = WebGPUString("UEGatheredStorage");
+			Desc.size = NewSize;
+			Desc.usage = WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst;
+			GGatherBuffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+			GGatherSize = NewSize;
+			GGatherUsed = 0;
+		}
+		OutBuffer = GGatherBuffer;
+		OutOffset = GGatherUsed;
+		GGatherUsed += Aligned;
+		return true;
+	}
+
 	void BuildStageGroup(FWebGPUShaderData* Shader, int32 Stage, WGPUShaderStage Visibility, FStageGroup& Out, TArray<WGPUBindGroupLayoutEntry>* OutLayoutEntries)
 	{
 		FExecState& S = Exec();
@@ -773,7 +822,7 @@ namespace UE::WebGPU
 		for (int32 Index = 0; Index < Shader->View.Bindings.Num(); ++Index)
 		{
 			const FWebGPUShaderBinding& Binding = Shader->View.Bindings[Index];
-			if (Binding.Kind == EWebGPUBindingKind::SampledTexture || Binding.Kind == EWebGPUBindingKind::StorageBufferRead)
+			if (Binding.Kind == EWebGPUBindingKind::SampledTexture || Binding.Kind == EWebGPUBindingKind::StorageBufferRead || Binding.Kind == EWebGPUBindingKind::StorageBufferGathered)
 			{
 				FResolved& R = Resolved[Index];
 				FRHIResource* Bound = StageResource(Shader, Bindings, ESlotKind::Texture, Binding.UEIndex, Bindings.Textures);
@@ -859,6 +908,10 @@ namespace UE::WebGPU
 		for (int32 Index = 0; Index < Shader->View.Bindings.Num(); ++Index)
 		{
 			const FWebGPUShaderBinding& Binding = Shader->View.Bindings[Index];
+			if (Binding.Kind == EWebGPUBindingKind::StorageBufferGathered)
+			{
+				continue;   // read through the gather binding below, not a binding of the layout
+			}
 			WGPUBindGroupLayoutEntry Layout = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
 			Layout.binding = Binding.Binding;
 			Layout.visibility = Visibility;
@@ -1071,6 +1124,67 @@ namespace UE::WebGPU
 				}
 				break;
 			}
+			case EWebGPUBindingKind::StorageBufferGather:
+			{
+				// ShaderFormatWGSL's GatherReadOnlyStorageBuffers: the header, (word offset, word count) per slot, then each
+				// gathered array's bound range at a 16-byte aligned offset, copied in before the dispatch
+				Layout.buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+				Out.bNoCache = true;   // a new range of the gather buffer per dispatch
+				if (OutLayoutEntries)
+				{
+					break;   // the prewarm: the layout only
+				}
+				const uint32 NumSlots = FMath::Max<uint32>(Binding.UniformSize, 1);
+				TArray<uint32, TInlineAllocator<16>> Header;
+				Header.SetNumZeroed(2 * NumSlots);
+				uint64 Cursor = Align(uint64(Header.Num()) * 4, uint64(16));
+				TArray<FStageGroup::FGatherCopy, TInlineAllocator<8>> Copies;
+				for (int32 Other = 0; Other < Shader->View.Bindings.Num(); ++Other)
+				{
+					const FWebGPUShaderBinding& Source = Shader->View.Bindings[Other];
+					if (Source.Kind != EWebGPUBindingKind::StorageBufferGathered || Source.UniformSize >= NumSlots)
+					{
+						continue;
+					}
+					const FResolved& R = Resolved[Other];
+					// an unbound or unaligned view reads as empty: count 0, and the shader's loads of an empty array return zero
+					const uint64 Size = R.Buffer && (R.Offset & 3) == 0 ? (R.Size & ~uint64(3)) : 0;
+					Header[2 * Source.UniformSize] = uint32(Cursor / 4);
+					Header[2 * Source.UniformSize + 1] = uint32(Size / 4);
+					if (Size)
+					{
+						Copies.Add({ R.Buffer, R.Offset, nullptr, Cursor, Size });
+					}
+					Cursor = Align(Cursor + Size, uint64(16));
+				}
+				WGPUBuffer GatherBuffer = nullptr;
+				uint64 GatherOffset = 0;
+				if (Cursor > GWebGPU.Limits.maxStorageBufferBindingSize || !GatherAllocate(Cursor, GatherBuffer, GatherOffset))
+				{
+					static TSet<FString> Logged;
+					const FString Name(Shader->EntryPoint);
+					if (!Logged.Contains(Name) && Logged.Num() < 64)
+					{
+						Logged.Add(Name);
+						UE_LOGF(LogWebGPU, Warning, "Skipping %hs: its gathered read-only buffers need %llu bytes, more than one storage binding holds", *Shader->EntryPoint, (unsigned long long)Cursor);
+					}
+					Out.bOverLimit = true;
+					return;
+				}
+				wgpuQueueWriteBuffer(GWebGPU.Queue, GatherBuffer, GatherOffset, Header.GetData(), size_t(Header.Num()) * 4);
+				for (FStageGroup::FGatherCopy& Copy : Copies)
+				{
+					Copy.Destination = GatherBuffer;
+					Copy.DestinationOffset += GatherOffset;
+				}
+				Out.GatherCopies.Append(Copies);
+				Entry.buffer = GatherBuffer;
+				Entry.offset = GatherOffset;
+				Entry.size = Cursor;
+				break;
+			}
+			case EWebGPUBindingKind::StorageBufferGathered:
+				break;   // skipped above
 			case EWebGPUBindingKind::StorageBufferRead:
 			case EWebGPUBindingKind::StorageBuffer:
 			{

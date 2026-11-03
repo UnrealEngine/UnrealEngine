@@ -31,6 +31,9 @@ enum class EWebGPUBindingKind : uint8
 	StorageBufferRead = 4,  // UEIndex: the SRV index
 	StorageBuffer = 5,      // UEIndex: the UAV index
 	StorageTexture = 6,     // UEIndex: the UAV index
+	// A compute stage with more storage buffers than WebGPU binds per stage (ShaderFormatWGSL's GatherReadOnlyStorageBuffers):
+	StorageBufferGathered = 7, // UEIndex: the SRV index; not in the layout: read through the stage's gather binding, UniformSize: its slot there
+	StorageBufferGather = 8,   // the gather binding (read-only storage): a header of (word offset, word count) per slot, then the arrays; UniformSize: the slot count
 };
 
 enum class EWebGPUTextureDim : uint8
@@ -64,7 +67,7 @@ struct FWebGPUShaderBinding
 	uint8 bStaticSlot = 0;        // UEIndex is a static uniform buffer slot
 	uint16 UEIndex = 0;
 	uint16 StorageFormat = 0;     // EPixelFormat of a storage texture (0 = deferred to bind time)
-	uint32 UniformSize = 0;       // bytes, for uniform buffers
+	uint32 UniformSize = 0;       // bytes, for uniform buffers; the slot or slot count for the gather kinds
 };
 static_assert(sizeof(FWebGPUShaderBinding) == 16);
 
