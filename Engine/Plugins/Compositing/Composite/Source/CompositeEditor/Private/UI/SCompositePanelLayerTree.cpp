@@ -26,6 +26,7 @@
 #include "CompositeEditorStyle.h"
 #include "MediaProfileMenus.h"
 #include "Layers/CompositeLayerBase.h"
+#include "Layers/CompositeLayerPlate.h"
 #include "SLevelViewport.h"
 #include "Styling/SlateIconFinder.h"
 #include "Styling/StyleColors.h"
@@ -49,6 +50,48 @@ namespace CompositePanelLayerTree
 	static const FName LayerTreeColumn_Name = "Name";
 	static const FName LayerTreeColumn_Type = "Type";
 	static const FName LayerTreeColumn_Operation = "Operation";
+
+	/** True if any of Plates is currently a layer of its composite actor, e.g. after an undo restored it. */
+	static bool IsAnyPlateRegistered(TConstArrayView<TWeakObjectPtr<UCompositeLayerPlate>> Plates)
+	{
+		for (const TWeakObjectPtr<UCompositeLayerPlate>& WeakPlate : Plates)
+		{
+			const UCompositeLayerPlate* Plate = WeakPlate.Get();
+			const ACompositeActor* CompositeActor = Plate ? Plate->GetTypedOuter<ACompositeActor>() : nullptr;
+			if (IsValid(CompositeActor) && CompositeActor->GetCompositeLayers().Contains(Plate))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** The last cut, shared by every panel instance like the clipboard itself, and kept when a panel closes. */
+	struct FPendingCut
+	{
+		/** Clipboard text written by the cut. Pasting it can move the cut plates' mesh ownership. */
+		FString ClipboardText;
+
+		/** Plates removed by the cut. Ownership cannot move while any of them is registered again (the cut was undone). */
+		TArray<TWeakObjectPtr<UCompositeLayerPlate>> CutPlates;
+
+		/** Plates that took ownership from the cut. A later paste copies unless these were removed (the paste was undone). */
+		TArray<TWeakObjectPtr<UCompositeLayerPlate>> PastedPlates;
+
+		void Reset()
+		{
+			ClipboardText.Reset();
+			CutPlates.Reset();
+			PastedPlates.Reset();
+		}
+	};
+
+	static FPendingCut& GetPendingCut()
+	{
+		static FPendingCut PendingCut;
+		return PendingCut;
+	}
 }
 
 /** Toolbar combo button that opens a radio menu of ECompositeMeshVisualizationMode entries. */
@@ -2564,7 +2607,10 @@ void SCompositePanelLayerTree::CopySelectedItems()
 	{
 		return;
 	}
-	
+
+	// A new copy supersedes any earlier cut, so its paste must not move mesh ownership.
+	CompositePanelLayerTree::GetPendingCut().Reset();
+
 	UnMarkAllObjects(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
 
 	FStringOutputDevice Archive;
@@ -2597,6 +2643,21 @@ bool SCompositePanelLayerTree::CanCopySelectedItems()
 void SCompositePanelLayerTree::CutSelectedItems()
 {
 	CopySelectedItems();
+
+	CompositePanelLayerTree::FPendingCut& PendingCut = CompositePanelLayerTree::GetPendingCut();
+	FPlatformApplicationMisc::ClipboardPaste(PendingCut.ClipboardText);
+	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
+	for (const FCompositeActorTreeItemPtr& SelectedItem : SelectedItems)
+	{
+		if (SelectedItem.IsValid() && SelectedItem->HasValidCompositeLayer())
+		{
+			if (UCompositeLayerPlate* Plate = Cast<UCompositeLayerPlate>(SelectedItem->GetCompositeLayer()))
+			{
+				PendingCut.CutPlates.Add(Plate);
+			}
+		}
+	}
+
 	DeleteSelectedItems();
 }
 
@@ -2661,7 +2722,14 @@ void SCompositePanelLayerTree::PasteSelectedItems()
 
 	FString ClipboardContent;
 	FPlatformApplicationMisc::ClipboardPaste(ClipboardContent);
-	
+
+	// A cut's meshes move to the first actor of one paste, while neither that cut nor an earlier
+	// paste of it is in effect; any other paste is a copy.
+	CompositePanelLayerTree::FPendingCut& PendingCut = CompositePanelLayerTree::GetPendingCut();
+	bool bTransferPlateMeshes = !PendingCut.ClipboardText.IsEmpty() && ClipboardContent == PendingCut.ClipboardText
+		&& !CompositePanelLayerTree::IsAnyPlateRegistered(PendingCut.CutPlates)
+		&& !CompositePanelLayerTree::IsAnyPlateRegistered(PendingCut.PastedPlates);
+
 	FCompositeLayerObjectTextFactory Factory;
 	Factory.ProcessBuffer(GetTransientPackage(), RF_Transactional, ClipboardContent);
 
@@ -2679,14 +2747,25 @@ void SCompositePanelLayerTree::PasteSelectedItems()
 
 		LayersToSelect.Add(CompositeActor, TArray<int32>());
 		
+		if (bTransferPlateMeshes)
+		{
+			PendingCut.PastedPlates.Reset();
+		}
+
 		for (UCompositeLayerBase* LayerToPaste : Factory.CompositeLayers)
 		{
-			if (UCompositeEditorLibrary::CopyLayer(*CompositeActor, *LayerToPaste, IndexToPasteAt))
+			if (UCompositeLayerBase* NewLayer = UCompositeEditorLibrary::CopyLayer(*CompositeActor, *LayerToPaste, IndexToPasteAt, bTransferPlateMeshes))
 			{
+				if (UCompositeLayerPlate* NewPlate = bTransferPlateMeshes ? Cast<UCompositeLayerPlate>(NewLayer) : nullptr)
+				{
+					PendingCut.PastedPlates.Add(NewPlate);
+				}
+
 				LayersToSelect[CompositeActor].Add(IndexToPasteAt);
 				++IndexToPasteAt;
 			}
 		}
+		bTransferPlateMeshes = false;
 
 		constexpr bool bRefreshTree = false;
 		RefreshCompositeActorLayers(CompositeActor, bRefreshTree);

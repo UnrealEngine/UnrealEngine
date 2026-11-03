@@ -507,7 +507,7 @@ UCompositeLayerBase* UCompositeEditorLibrary::DuplicateLayer(
 	return CopyLayer(*DestinationActor, *SourceLayer, Index);
 }
 
-UCompositeLayerBase* UCompositeEditorLibrary::CopyLayer(ACompositeActor& DestinationActor, UCompositeLayerBase& SourceLayer, int32 Index)
+UCompositeLayerBase* UCompositeEditorLibrary::CopyLayer(ACompositeActor& DestinationActor, UCompositeLayerBase& SourceLayer, int32 Index, bool bTransferPlateMeshes)
 {
 	DestinationActor.Modify();
 	UCompositeLayerBase* NewLayer = DuplicateObject<UCompositeLayerBase>(&SourceLayer, &DestinationActor);
@@ -516,9 +516,21 @@ UCompositeLayerBase* UCompositeEditorLibrary::CopyLayer(ACompositeActor& Destina
 		return nullptr;
 	}
 	NewLayer->SetFlags(RF_Transactional);
-	if (UCompositeLayerPlate* NewPlate = Cast<UCompositeLayerPlate>(NewLayer))
+	UCompositeLayerPlate* NewPlate = Cast<UCompositeLayerPlate>(NewLayer);
+	TArray<TSoftObjectPtr<AActor>> TransferredMeshes;
+	TArray<FCompositeMeshPrimitiveReference> TransferredPrimitives;
+	FCompositeSpawnableBindings TransferredBindings;
+	if (NewPlate)
 	{
-		// Clear copied ownership before registration. The setter would unregister the source plate's primitives.
+		if (bTransferPlateMeshes)
+		{
+			TransferredMeshes = MoveTemp(NewPlate->CompositeMeshes);
+			TransferredPrimitives = MoveTemp(NewPlate->CompositeMeshPrimitives);
+			TransferredBindings = MoveTemp(NewPlate->SpawnableBindings);
+		}
+
+		// Clear copied ownership before registration, which applies plate materials to every assigned mesh,
+		// and the setter would unregister the source plate's primitives.
 		NewPlate->CompositeMeshes.Reset();
 		NewPlate->CompositeMeshPrimitives.Reset();
 		NewPlate->SpawnableBindings = FCompositeSpawnableBindings();
@@ -542,6 +554,36 @@ UCompositeLayerBase* UCompositeEditorLibrary::CopyLayer(ACompositeActor& Destina
 		NewLayer->GetDisplayName(), MakeArrayView(NameSiblings), NewLayer));
 	DestinationActor.SetCompositeLayers(MoveTemp(Layers));
 	UE::CompositeEditor::Private::NotifyCompositeLayersChanged(DestinationActor, CompositeLayersProperty, EPropertyChangeType::ArrayAdd);
+
+	if (NewPlate && !TransferredMeshes.IsEmpty())
+	{
+		// Bindings are keyed by the original slots, so cache them before rejected slots are cleared.
+		NewPlate->SpawnableBindings = MoveTemp(TransferredBindings);
+		NewPlate->SpawnableBindings.CachePreEditState(TransferredMeshes);
+
+		// Reject meshes another plate of this actor owns before they are assigned, so nothing touches that
+		// owner's materials or primitive registration.
+		const TArray<UCompositeLayerBase*> DestinationLayers = DestinationActor.GetCompositeLayers();
+		for (TSoftObjectPtr<AActor>& Mesh : TransferredMeshes)
+		{
+			const bool bOwnedByOtherPlate = !Mesh.IsNull() && DestinationLayers.ContainsByPredicate(
+				[NewPlate, &Mesh](const UCompositeLayerBase* Layer)
+				{
+					const UCompositeLayerPlate* OtherPlate = Cast<UCompositeLayerPlate>(Layer);
+					return OtherPlate && OtherPlate != NewPlate && OtherPlate->CompositeMeshes.Contains(Mesh);
+				});
+			if (bOwnedByOtherPlate)
+			{
+				Mesh.Reset();
+			}
+		}
+
+		NewPlate->CompositeMeshes = MoveTemp(TransferredMeshes);
+		NewPlate->CompositeMeshPrimitives = MoveTemp(TransferredPrimitives);
+		NewPlate->RefreshCompositeMeshActors(TConstArrayView<TSoftObjectPtr<AActor>>());
+		NewPlate->SpawnableBindings.SyncOnPropertyChange(NewPlate->CompositeMeshes, NewPlate->GetWorld());
+	}
+
 	Composite::Analytics::RecordLayerAdded(*NewLayer);
 	return NewLayer;
 }
@@ -755,7 +797,11 @@ FGuid UCompositeEditorLibrary::BindCompositeObjectToOpenSequencer(ULevelSequence
 	else if (UCompositePassBase* Pass = Cast<UCompositePassBase>(Object))
 	{
 		UCompositeLayerBase* ParentLayer = Pass->GetTypedOuter<UCompositeLayerBase>();
-		ACompositeActor* Actor = IsValid(ParentLayer) ? ParentLayer->GetTypedOuter<ACompositeActor>() : nullptr;
+		if (!IsValid(ParentLayer))
+		{
+			return FGuid();
+		}
+		ACompositeActor* Actor = ParentLayer->GetTypedOuter<ACompositeActor>();
 		if (!IsValid(Actor) || !Actor->CompositeLayers.Contains(ParentLayer))
 		{
 			return FGuid();
