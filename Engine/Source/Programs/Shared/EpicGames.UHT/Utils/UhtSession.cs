@@ -756,12 +756,6 @@ namespace EpicGames.UHT.Utils
 		public bool NoDefaultExporters { get; set; } = false;
 
 		/// <summary>
-		/// If true, cache any error messages until the end of processing.  This is used by the testing
-		/// harness to generate more stable console output.
-		/// </summary>
-		public bool CacheMessages { get; set; } = false;
-
-		/// <summary>
 		/// Report on any header that didn't contain any types
 		/// </summary>
 		public bool ReportEmptyHeaders { get; set; } = false;
@@ -1185,16 +1179,13 @@ namespace EpicGames.UHT.Utils
 				return;
 			}
 
-			lock (_messagesLock)
+			lock (MessageLock)
 			{
 				_messages.Add(message);
 
 				// If we aren't caching messages and this is the first message,
 				// start a task to flush the messages.
-				if (!CacheMessages && _messageTask == null)
-				{
-					_messageTask = Task.Factory.StartNew(() => FlushMessages(), CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default);
-				}
+				_messageTask ??= Task.Factory.StartNew(() => FlushMessages(), CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default);
 			}
 
 			switch (message.MessageType)
@@ -1874,12 +1865,13 @@ namespace EpicGames.UHT.Utils
 		#endregion
 
 		#region IUHTMessageSource implementation
-		private readonly List<UhtMessage> _messages = [];
-
 		/// <summary>
-		/// Guards _messages
+		/// Locks the addition of messages into the message queue.  Aquire this lock to force messages generated while
+		/// the lock is aquired to be kept together.
 		/// </summary>
-		private readonly Lock _messagesLock = new();
+		public Lock MessageLock { get; } = new();
+
+		private readonly List<UhtMessage> _messages = [];
 		private Task? _messageTask = null;
 		#endregion
 
@@ -1893,24 +1885,16 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
-		/// Log all the collected messages to the log/console.  If messages aren't being
-		/// cached, then this just waits until the flush task has completed.  If messages
-		/// are being cached, they are sorted by file name and line number to ensure the 
-		/// output is stable.
+		/// Log all the remaining messages to the log/console.  This just waits for any pending flushes to happen.
 		/// </summary>
 		public void LogMessages()
 		{
 			Task? messageTask;
-			lock (_messagesLock)
+			lock (MessageLock)
 			{
 				messageTask = _messageTask;
 			}
 			messageTask?.Wait();
-
-			foreach (UhtMessage message in FetchOrderedMessages())
-			{
-				LogMessage(message);
-			}
 		}
 
 		/// <summary>
@@ -1921,7 +1905,7 @@ namespace EpicGames.UHT.Utils
 			while (true)
 			{
 				UhtMessage[]? messageArray;
-				lock (_messagesLock)
+				lock (MessageLock)
 				{
 					messageArray = [.. _messages];
 					_messages.Clear();
@@ -1977,21 +1961,6 @@ namespace EpicGames.UHT.Utils
 				new LogValue(LogValueType.LineNumber, lineNumber.ToString()),
 				new LogValue(LogValueType.Severity, severity),
 				new LogValue(LogValueType.Message, message));
-		}
-
-		/// <summary>
-		/// Return an ordered enumeration of all messages.
-		/// </summary>
-		/// <returns>Enumerator</returns>
-		private IOrderedEnumerable<UhtMessage> FetchOrderedMessages()
-		{
-			List<UhtMessage> messages = [];
-			lock (_messagesLock)
-			{
-				messages.AddRange(_messages);
-				_messages.Clear();
-			}
-			return messages.OrderBy(context => context.FilePath).ThenBy(context => context.LineNumber);
 		}
 
 		/// <summary>
