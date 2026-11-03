@@ -9,7 +9,7 @@
 
 FText UMovieSceneAnimMixerLayerExtensions::GetDisplayName(UMovieSceneAnimationMixerLayer* Layer)
 {
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, false))
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, false) || !Layer)
 	{
 		return FText::GetEmpty();
 	}
@@ -23,7 +23,7 @@ FText UMovieSceneAnimMixerLayerExtensions::GetDisplayName(UMovieSceneAnimationMi
 
 void UMovieSceneAnimMixerLayerExtensions::SetDisplayName(UMovieSceneAnimationMixerLayer* Layer, const FText& InName)
 {
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, true))
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, true) || !Layer)
 	{
 		return;
 	}
@@ -39,7 +39,7 @@ void UMovieSceneAnimMixerLayerExtensions::SetDisplayName(UMovieSceneAnimationMix
 
 int32 UMovieSceneAnimMixerLayerExtensions::GetLayerIndex(UMovieSceneAnimationMixerLayer* Layer)
 {
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, false))
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, false) || !Layer)
 	{
 		return INDEX_NONE;
 	}
@@ -49,7 +49,7 @@ int32 UMovieSceneAnimMixerLayerExtensions::GetLayerIndex(UMovieSceneAnimationMix
 
 TArray<UMovieSceneSection*> UMovieSceneAnimMixerLayerExtensions::GetSections(UMovieSceneAnimationMixerLayer* Layer)
 {
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, false))
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, false) || !Layer)
 	{
 		return TArray<UMovieSceneSection*>();
 	}
@@ -64,7 +64,7 @@ TArray<UMovieSceneSection*> UMovieSceneAnimMixerLayerExtensions::GetSections(UMo
 
 bool UMovieSceneAnimMixerLayerExtensions::IsEmpty(UMovieSceneAnimationMixerLayer* Layer)
 {
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, false))
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckLayerAccess(Layer, false) || !Layer)
 	{
 		return true;
 	}
