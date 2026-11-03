@@ -778,14 +778,25 @@ bool UGeometrySelectionManager::RayHitTest(
 	const FRay3d& WorldRay,
 	FInputRayHit& HitResultOut )
 {
+	return RayHitTest(FInputDeviceRay(WorldRay), HitResultOut);
+}
+
+
+bool UGeometrySelectionManager::RayHitTest(
+	const FInputDeviceRay& DeviceRay,
+	FInputRayHit& HitResultOut )
+{
 	HitResultOut = FInputRayHit();
 	if (ActiveTargetReferences.Num() == 0)
 	{
 		return false;
 	}
 
-	IGeometrySelector::FWorldRayQueryInfo RayQueryInfo;
-	RayQueryInfo.WorldRay = WorldRay;
+	IGeometrySelector::FInputDeviceRayQueryInfo RayQueryInfo;
+	RayQueryInfo.DeviceRay = DeviceRay;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	RayQueryInfo.WorldRay = DeviceRay.WorldRay;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	IToolsContextQueriesAPI* QueryAPI = this->ToolsContext->ToolManager->GetContextQueriesAPI();
 	QueryAPI->GetCurrentViewState(RayQueryInfo.CameraState);
 
@@ -865,6 +876,16 @@ void UGeometrySelectionManager::UpdateSelectionViaRaycast(
 	FGeometrySelectionUpdateResult& ResultOut
 )
 {
+	UpdateSelectionViaRaycast(FInputDeviceRay(WorldRay), UpdateConfig, ResultOut);
+}
+
+
+void UGeometrySelectionManager::UpdateSelectionViaRaycast(
+	const FInputDeviceRay& DeviceRay,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut
+)
+{
 	ResultOut.bSelectionModified = false;
 
 	if (ActiveTargetReferences.Num() == 0)
@@ -875,8 +896,11 @@ void UGeometrySelectionManager::UpdateSelectionViaRaycast(
 	// currently only going to support one object, not sure how to support more yet...
 	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
 
-	IGeometrySelector::FWorldRayQueryInfo RayQueryInfo;
-	RayQueryInfo.WorldRay = WorldRay;
+	IGeometrySelector::FInputDeviceRayQueryInfo RayQueryInfo;
+	RayQueryInfo.DeviceRay = DeviceRay;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	RayQueryInfo.WorldRay = DeviceRay.WorldRay;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	IToolsContextQueriesAPI* QueryAPI = this->ToolsContext->ToolManager->GetContextQueriesAPI();
 	QueryAPI->GetCurrentViewState(RayQueryInfo.CameraState);
 
@@ -990,13 +1014,23 @@ void UGeometrySelectionManager::AccumulateSelectionUpdate_Raycast(
 	const FRay3d& WorldRay,
 	FGeometrySelectionUpdateResult& ResultOut )
 {
+	AccumulateSelectionUpdate_Raycast(FInputDeviceRay(WorldRay), ResultOut);
+}
+
+void UGeometrySelectionManager::AccumulateSelectionUpdate_Raycast(
+	const FInputDeviceRay& DeviceRay,
+	FGeometrySelectionUpdateResult& ResultOut )
+{
 	if (!ensure(bInTrackedSelectionChange)) return;
 
 	// currently only going to support one object, not sure how to support more yet...
 	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
 
-	IGeometrySelector::FWorldRayQueryInfo RayQueryInfo;
-	RayQueryInfo.WorldRay = WorldRay;
+	IGeometrySelector::FInputDeviceRayQueryInfo RayQueryInfo;
+	RayQueryInfo.DeviceRay = DeviceRay;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	RayQueryInfo.WorldRay = DeviceRay.WorldRay;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	IToolsContextQueriesAPI* QueryAPI = this->ToolsContext->ToolManager->GetContextQueriesAPI();
 	QueryAPI->GetCurrentViewState(RayQueryInfo.CameraState);
 
@@ -1155,17 +1189,27 @@ bool UGeometrySelectionManager::HasSavedSelection()
 bool UGeometrySelectionManager::UpdateSelectionPreviewViaRaycast(
 	const FRay3d& WorldRay )
 {
+	return UpdateSelectionPreviewViaRaycast(FInputDeviceRay(WorldRay));
+}
+
+
+bool UGeometrySelectionManager::UpdateSelectionPreviewViaRaycast(
+	const FInputDeviceRay& DeviceRay )
+{
 	if (ActiveTargetReferences.Num() == 0)
 	{
 		return false;
 	}
-	
+
 	// currently only going to support one object, not sure how to support more yet...
 
 	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
 
-	IGeometrySelector::FWorldRayQueryInfo RayQueryInfo;
-	RayQueryInfo.WorldRay = WorldRay;
+	IGeometrySelector::FInputDeviceRayQueryInfo RayQueryInfo;
+	RayQueryInfo.DeviceRay = DeviceRay;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	RayQueryInfo.WorldRay = DeviceRay.WorldRay;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	IToolsContextQueriesAPI* QueryAPI = this->ToolsContext->ToolManager->GetContextQueriesAPI();
 	QueryAPI->GetCurrentViewState(RayQueryInfo.CameraState);
 
