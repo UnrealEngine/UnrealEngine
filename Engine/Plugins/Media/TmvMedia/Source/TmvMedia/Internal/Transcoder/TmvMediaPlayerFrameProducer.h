@@ -343,6 +343,9 @@ protected:
 	/** Current state of the frame producer. */
 	EState CurrentState = EState::Closed;
 
+	/** Why the source can't be read, reported as the job's error in place of the generic message when set. */
+	FText FailureReason;
+
 	/** Watch dog counter for states that can get stuck and time out. */
 	float WatchdogTimeRemaining = 0.0f;
 };
