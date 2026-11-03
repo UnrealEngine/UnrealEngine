@@ -5,11 +5,11 @@
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/GameInstance.h"
+#include "Engine/NetworkDelegates.h"
+#include "Engine/PendingNetGame.h"
 #include "Engine/World.h"
-#include "GameDelegates.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/App.h"
-#include "Templates/SharedPointer.h"
 #include "UObject/UObjectHash.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DownlinkBandwidthAllocatorSubsystem)
@@ -27,19 +27,21 @@ namespace BAGlobals
 		ECVF_Default);
 }
 
-UDownlinkBandwidthAllocatorSubsystem* UDownlinkBandwidthAllocatorSubsystem::Get(const UWorld* World)
-{
-	if (!GEngine || !World || World->GetNetMode() == NM_DedicatedServer)
-	{
-		return nullptr;
-	}
-
-	return GEngine->GetEngineSubsystem<UDownlinkBandwidthAllocatorSubsystem>();
-}
+TWeakObjectPtr<UDownlinkBandwidthAllocatorSubsystem> UDownlinkBandwidthAllocatorSubsystem::ActiveInstance;
+TArray<TWeakObjectPtr<UDownlinkBandwidthAllocatorSubsystem>> UDownlinkBandwidthAllocatorSubsystem::RegisteredInstances;
+FDelegateHandle UDownlinkBandwidthAllocatorSubsystem::InterfaceRegistrationHandle;
+bool UDownlinkBandwidthAllocatorSubsystem::bProcessStateInitialized = false;
 
 bool UDownlinkBandwidthAllocatorSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	if (!FApp::CanEverRender() || IsRunningDedicatedServer())
+	{
+		return false;
+	}
+
+	// PIE dedicated server GameInstances live in the editor process, so IsRunningDedicatedServer() does not catch them
+	const UGameInstance* GameInstance = Cast<UGameInstance>(Outer);
+	if (GameInstance && GameInstance->IsDedicatedServerInstance())
 	{
 		return false;
 	}
@@ -60,56 +62,48 @@ void UDownlinkBandwidthAllocatorSubsystem::Initialize(FSubsystemCollectionBase& 
 	Super::Initialize(Collection);
 	check(IsInGameThread());
 
-	if (GIsEditor)
+	RegisteredInstances.Add(this);
+	PendingNetGameConnectionCreatedHandle = FNetDelegates::OnPendingNetGameConnectionCreated.AddUObject(this, &ThisClass::HandlePendingNetGameConnectionCreated);
+
+	if (!ActiveInstance.IsValid())
 	{
-		#if WITH_EDITOR
-			PIEStartedHandle = FWorldDelegates::OnPIEStarted.AddUObject(this, &UDownlinkBandwidthAllocatorSubsystem::HandlePIEStarted);
-			EndPlayMapHandle = FGameDelegates::Get().GetEndPlayMapDelegate().AddUObject(this, &UDownlinkBandwidthAllocatorSubsystem::HandleEndPlayMap);
-		#endif // WITH_EDITOR
-	}
-	else
-	{
-		ActivateAllocator();
+		AcquireOwnership();
 	}
 }
-
-#if WITH_EDITOR
-void UDownlinkBandwidthAllocatorSubsystem::HandlePIEStarted(UGameInstance* GameInstance)
-{
-	// the DS and later PIE clients should not trigger additional activations
-	if (!GameInstance || GameInstance->IsDedicatedServerInstance() || bAllocatorActive)
-	{
-		return;
-	}
-
-	ActivateAllocator();
-}
-
-void UDownlinkBandwidthAllocatorSubsystem::HandleEndPlayMap()
-{
-	if (!bAllocatorActive)
-	{
-		return;
-	}
-
-	UE_LOGF(LogDownlinkBandwidthAllocator, Log, "PIE session ended, tearing down allocator");
-	DeactivateAllocator();
-}
-#endif // WITH_EDITOR
 
 void UDownlinkBandwidthAllocatorSubsystem::Deinitialize()
 {
-	if (bAllocatorActive)
-	{
-		DeactivateAllocator();
-	}
+	FNetDelegates::OnPendingNetGameConnectionCreated.Remove(PendingNetGameConnectionCreatedHandle);
+	PendingNetGameConnectionCreatedHandle.Reset();
 
-	if (GIsEditor)
+	RegisteredInstances.RemoveAll([this](const TWeakObjectPtr<ThisClass>& P) { return !P.IsValid() || P.Get() == this; });
+
+	if (bIsOwner)
 	{
-		#if WITH_EDITOR
-			FWorldDelegates::OnPIEStarted.Remove(PIEStartedHandle);
-			FGameDelegates::Get().GetEndPlayMapDelegate().Remove(EndPlayMapHandle);
-		#endif // WITH_EDITOR
+		ReleaseOwnership();
+
+		if (UDownlinkBandwidthAllocatorSubsystem* Successor = FindSuccessor(this))
+		{
+			UE_LOGF(LogDownlinkBandwidthAllocator, Log, "Handing off allocator ownership %ls -> %ls", *GetPathName(), *Successor->GetPathName());
+			Successor->AcquireOwnership();
+		}
+		else
+		{
+			// Last instance: full process teardown
+			UnbindInterfaceListener();
+			if (FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface())
+			{
+				BAInterface->NotifyBandwidthAllocatorHasInitialized(false);
+				BAInterface->ClearAllocatorBindings();
+			}
+			
+			if (FDownlinkBandwidthManager* BAManager = FDownlinkBandwidthManager::Get())
+			{
+				BAManager->Shutdown();
+			}
+
+			bProcessStateInitialized = false;
+		}
 	}
 
 	Super::Deinitialize();
@@ -155,6 +149,29 @@ void UDownlinkBandwidthAllocatorSubsystem::InitializeProcessState(FDownlinkBandw
 	BAInterface->PerformAllocatorSignupFromQueue();
 	BAInterface->NotifyBandwidthAllocatorHasInitialized(true);
 	bProcessStateInitialized = true;
+}
+
+UDownlinkBandwidthAllocatorSubsystem* UDownlinkBandwidthAllocatorSubsystem::FindSuccessor(const UDownlinkBandwidthAllocatorSubsystem* Excluding)
+{
+	for (TWeakObjectPtr<UDownlinkBandwidthAllocatorSubsystem>& RegisteredSubsystem : UDownlinkBandwidthAllocatorSubsystem::RegisteredInstances)
+	{
+		if (!RegisteredSubsystem.IsValid())
+		{
+			continue;
+		}
+
+		UDownlinkBandwidthAllocatorSubsystem* ValidSubsystem = RegisteredSubsystem.Get();
+		if (ValidSubsystem == Excluding)
+		{
+			continue;
+		}
+
+		// we want to return the first available instance that is not the excluded case
+		return ValidSubsystem;
+	}
+
+	// covers the case if we are looking for a successor and the current owner is the last
+	return nullptr;
 }
 
 void UDownlinkBandwidthAllocatorSubsystem::BindManagerFunctionalityForInitialization()
@@ -292,132 +309,64 @@ void UDownlinkBandwidthAllocatorSubsystem::UnbindInterfaceListener()
 	}
 }
 
-void UDownlinkBandwidthAllocatorSubsystem::ActivateAllocator()
+void UDownlinkBandwidthAllocatorSubsystem::AcquireOwnership()
 {
-	if (bAllocatorActive)
-	{
-		return;
-	}
-	bAllocatorActive = true;
+	ActiveInstance = this;
+	bIsOwner = true;
 
-	if (FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface())
-	{
-		CompleteActivation(BAInterface);
-		return;
-	}
-
-	if (!InterfaceRegistrationHandle.IsValid())
-	{
-		TWeakObjectPtr<UDownlinkBandwidthAllocatorSubsystem> WeakThis(this);
-		InterfaceRegistrationHandle = FDownlinkBandwidthAllocatorInterface::ListenForInterfaceCreation([WeakThis](const FName& FeatureName, IModularFeature* InFeature)
-			{
-				if (FeatureName != UE::BandwidthAllocatorInterface::BAModularFeatureInterfaceName)
-				{
-					return;
-				}
-
-				// Broadcast runs under the modular feature lock, possibly off the game thread, and cannot remove its own binding.
-				// Defer all work to the next core tick on the game thread.
-				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float) mutable
-					{
-						if (UDownlinkBandwidthAllocatorSubsystem* This = WeakThis.Get())
-						{
-							This->HandleInterfaceRegistered();
-						}
-						return false; // one-shot
-					}));
-			});
-	}
-}
-
-void UDownlinkBandwidthAllocatorSubsystem::HandleInterfaceRegistered()
-{
-	check(IsInGameThread());
-
-	// PIE may have ended, or an earlier tick may have completed activation
-	if (!bAllocatorActive || bProcessStateInitialized)
-	{
-		return;
-	}
-
-	// Query again instead of using the broadcast pointer, which may be stale by now
-	FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface();
-	if (!BAInterface)
-	{
-		return; // listener stays bound for the next registration
-	}
-
-	UnbindInterfaceListener();
-	CompleteActivation(BAInterface);
-}
-
-void UDownlinkBandwidthAllocatorSubsystem::CompleteActivation(FDownlinkBandwidthAllocatorInterface* BAInterface)
-{
-	InitializeProcessState(BAInterface);
 	if (!bProcessStateInitialized)
 	{
-		return; // InitializeProcessState ensured on a null interface
+		if (FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface())
+		{
+			InitializeProcessState(BAInterface);
+		}
+		else if (!InterfaceRegistrationHandle.IsValid())
+		{
+			// Listener resolves the *current* owner, so it survives a handoff before the interface exists
+			InterfaceRegistrationHandle = FDownlinkBandwidthAllocatorInterface::ListenForInterfaceCreation([](const FName& FeatureName, IModularFeature* InFeature)
+				{
+					if (FeatureName != UE::BandwidthAllocatorInterface::BAModularFeatureInterfaceName || bProcessStateInitialized) { return; }
+					if (UDownlinkBandwidthAllocatorSubsystem* Owner = ActiveInstance.Get())
+					{
+						Owner->InitializeProcessState(static_cast<FDownlinkBandwidthAllocatorInterface*>(InFeature));
+						Owner->AcquireOwnership(); // now runs the owner-level half
+
+						// Removing a delegate mid-broadcast destroys the executing instance, so defer the unbind to the next core tick
+						FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([ListenerHandle = InterfaceRegistrationHandle](float)
+							{
+								// Final teardown (or a later re-init) may already have removed or replaced the listener
+								if (InterfaceRegistrationHandle == ListenerHandle)
+								{
+									UnbindInterfaceListener();
+								}
+								return false; // one-shot
+							}));
+					}
+				});
+			return;
+		}
 	}
 
-	if (!PreTickHandle.IsValid())
+	if (bProcessStateInitialized && !PreTickHandle.IsValid())
 	{
 		if (FDownlinkBandwidthManager* BAManager = FDownlinkBandwidthManager::Get())
 		{
 			PreTickHandle = BAManager->BindToPreTick([this]() { Tick(); });
 		}
+		OnAllocatorInitialized();
 	}
-
-	OnAllocatorInitialized();
-
-	// make sure any pre-existing game instance are passed through
-	const TIndirectArray<FWorldContext>& WorldContextsList = GEngine->GetWorldContexts();
-	for (const FWorldContext& WorldContext : WorldContextsList)
-	{
-		if (WorldContext.WorldType == EWorldType::Game || WorldContext.WorldType == EWorldType::PIE)
-		{
-			HandleGameInstanceStarted(WorldContext.OwningGameInstance);
-		}
-	}
-
-	GameInstanceStartHandle = FWorldDelegates::OnStartGameInstance.AddUObject(this, &UDownlinkBandwidthAllocatorSubsystem::HandleGameInstanceStarted);
 }
 
-void UDownlinkBandwidthAllocatorSubsystem::HandleGameInstanceStarted(UGameInstance* GameInstance)
+void UDownlinkBandwidthAllocatorSubsystem::ReleaseOwnership()
 {
-	if (!GameInstance || GameInstance->IsDedicatedServerInstance())
-	{
-		return;
-	}
-
-	OnClientGameInstanceStarted(GameInstance);
-}
-
-void UDownlinkBandwidthAllocatorSubsystem::DeactivateAllocator()
-{
-	FWorldDelegates::OnStartGameInstance.Remove(GameInstanceStartHandle);
-
 	if (PreTickHandle.IsValid())
 	{
 		if (FDownlinkBandwidthManager* BAManager = FDownlinkBandwidthManager::Get()) { BAManager->UnbindFromPreTick(PreTickHandle); }
 		PreTickHandle.Reset();
 		OnAllocatorDeinitialized();
 	}
-
-	UnbindInterfaceListener();
-
-	if (FDownlinkBandwidthAllocatorInterface* BAInterface = FDownlinkBandwidthAllocatorInterface::GetInterface())
-	{
-		BAInterface->NotifyBandwidthAllocatorHasInitialized(false);
-		BAInterface->ClearAllocatorBindings();
-	}
-
-	if (FDownlinkBandwidthManager* BAManager = FDownlinkBandwidthManager::Get())
-	{
-		BAManager->Shutdown();
-	}
-
-	bProcessStateInitialized = false;
-	bAllocatorActive = false;
+	bIsOwner = false;
+	ActiveInstance.Reset();
 }
 
 void UDownlinkBandwidthAllocatorSubsystem::UpdateDynamicConfig(const FBandwidthAllocatorDynamicConfig& DynamicConfig, bool bAlsoUpdateDefinedConfig /*= false*/)
@@ -541,45 +490,18 @@ void UDownlinkBandwidthAllocatorSubsystem::SetReservedGameplayBandwidthCap()
 		return;
 	}
 
-	// collect first active local player
-	// This is performed on Tick specifically to cover the edge case with multiple clients in PIE
-	APlayerController* FirstLocalPC = nullptr;
-	const TIndirectArray<FWorldContext>& WorldContextsList = GEngine->GetWorldContexts();
-	for (const FWorldContext& WorldContext : WorldContextsList)
+	if (UWorld* CurrentWorld = GetWorld())
 	{
-		if (WorldContext.WorldType != EWorldType::Game && WorldContext.WorldType != EWorldType::PIE)
+		if (ULocalPlayer* LocalClient = CurrentWorld->GetFirstLocalPlayerFromController())
 		{
-			continue;
-		}
-
-		// GameInstance shouldn't be a problem but a sanitization check for the needed DS check after
-		// PIE can have a nullptr for World though, so that is needed
-		if (!WorldContext.OwningGameInstance || !WorldContext.World())
-		{
-			continue;
-		}
-
-		if (WorldContext.OwningGameInstance->IsDedicatedServerInstance())
-		{
-			continue;
-		}
-
-		if (ULocalPlayer* LocalClient = WorldContext.World()->GetFirstLocalPlayerFromController())
-		{
-			if (APlayerController* LocalPC = LocalClient->GetPlayerController(WorldContext.World()))
+			if (APlayerController* LocalPC = LocalClient->GetPlayerController(CurrentWorld))
 			{
-				FirstLocalPC = LocalPC;
-				break;
+				const int32 CurrentMaxRate = LocalPC->GetMaxInternetClientRateInKbps();
+				if (CurrentMaxRate != DBManager->ReservedGameplayBandwidthKbps)
+				{
+					DBManager->SetGameplayBandwidthCap(CurrentMaxRate);
+				}
 			}
-		}
-	}
-
-	if (FirstLocalPC)
-	{
-		const int32 CurrentMaxRate = FirstLocalPC->GetMaxInternetClientRateInKbps();
-		if (CurrentMaxRate != DBManager->ReservedGameplayBandwidthKbps)
-		{
-			DBManager->SetGameplayBandwidthCap(CurrentMaxRate);
 		}
 	}
 }
@@ -590,3 +512,24 @@ void UDownlinkBandwidthAllocatorSubsystem::Tick()
 	SetReservedGameplayBandwidthCap();
 }
 
+void UDownlinkBandwidthAllocatorSubsystem::HandlePendingNetGameConnectionCreated(UPendingNetGame* PendingNetGame)
+{
+	// The manager is shared by every game instance in the process, so only the owner resets it
+	if (!bIsOwner)
+	{
+		return;
+	}
+
+	// The delegate is global, so ignore connections that other game instances start in PIE
+	const FWorldContext* WorldContext = GEngine ? GEngine->GetWorldContextFromPendingNetGame(PendingNetGame) : nullptr;
+	if (WorldContext == nullptr || WorldContext->OwningGameInstance != GetGameInstance())
+	{
+		return;
+	}
+
+	if (FDownlinkBandwidthManager* DBManager = FDownlinkBandwidthManager::Get())
+	{
+		UE_LOGF(LogDownlinkBandwidthAllocator, Log, "Connecting to %ls, resetting per-server bandwidth state", *PendingNetGame->URL.ToString());
+		DBManager->ResetForNewServerConnection();
+	}
+}

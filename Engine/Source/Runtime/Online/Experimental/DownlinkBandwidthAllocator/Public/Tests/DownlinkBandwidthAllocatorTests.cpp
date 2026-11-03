@@ -7,6 +7,8 @@
 #include "DownlinkBandwidthAllocatorSubsystem.h"
 #include "DownlinkBandwidthManager.h"
 #include "DownlinkBandwidthManagerConfig.h"
+#include "Engine/GameInstance.h"
+#include "Subsystems/GameInstanceSubsystem.h"
 #include "Tests/DownlinkBandwidthAllocatorTestUtils.h"
 
 // Automation tests for the downlink bandwidth allocator, Engine side.
@@ -100,16 +102,19 @@ namespace DLBWTests
 	}
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWSubsystemCreatedOnEngine, "System.Engine.Online.DownlinkBandwidthAllocator.Subsystem.CreatedOnEngine", DLBWTests::DLBWTestFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDLBWSubsystemCreatedOnGameInstance, "System.Engine.Online.DownlinkBandwidthAllocator.Subsystem.CreatedOnGameInstance", DLBWTests::DLBWTestFlags)
 
-bool FDLBWSubsystemCreatedOnEngine::RunTest(const FString& Parameters)
+bool FDLBWSubsystemCreatedOnGameInstance::RunTest(const FString& Parameters)
 {
 	FBandwidthAllocatorSubsystemHarness Harness(*this);
+
+	UTEST_NOT_NULL("Harness built a game instance", Harness.GetGameInstance());
 
 	UDownlinkBandwidthAllocatorSubsystem* Subsystem = Harness.GetSubsystem();
 	UTEST_NOT_NULL("Harness built the allocator subsystem", Subsystem);
 
-	UTEST_TRUE("Subsystem belongs to the Engine", Subsystem->IsA(UEngineSubsystem::StaticClass()));
+	UTEST_TRUE("Subsystem belongs to the game instance collection's base type", Subsystem->IsA(UGameInstanceSubsystem::StaticClass()));
+	UTEST_EQUAL("Subsystem is outered to the harness game instance", Subsystem->GetGameInstance(), Harness.GetGameInstance());
 
 	return true;
 }

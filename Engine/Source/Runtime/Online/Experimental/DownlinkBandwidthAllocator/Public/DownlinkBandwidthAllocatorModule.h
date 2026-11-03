@@ -8,8 +8,8 @@ class FDownlinkBandwidthAllocatorInterface;
 
 
 // DownlinkBandwidthAllocator module
-// Hosts an engine-scoped owner of downlink bandwidth allocation policy.
-// All lifecycle work is operated through UDownlinkBandwidthAllocatorSubsystem,
+// Hosts a game-instance-scoped owner of downlink bandwidth allocation policy.
+// All lifecycle work lives in UDownlinkBandwidthAllocatorSubsystem::Initialize/Deinitialize,
 // so the module itself needs no startup behaviour.
 class FDownlinkBandwidthAllocatorModule : public IModuleInterface
 {
