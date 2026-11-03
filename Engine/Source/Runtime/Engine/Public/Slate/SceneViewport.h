@@ -390,6 +390,9 @@ private:
 	/** @return Returns true if the viewport needs permanent capture. */
 	ENGINE_API bool IsInPermanentCapture();
 
+	/** Keeps HDR luminance current when Slate invalidation skips Paint(). */
+	void RefreshHDRLuminance();
+
 private:
 	/** An intermediate reply state that is reset whenever an input event is generated */
 	FReply CurrentReplyState;

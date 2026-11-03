@@ -2313,10 +2313,42 @@ void FSceneViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 
 	}
 }
 
+void FSceneViewport::RefreshHDRLuminance()
+{
+	if (!bHDRViewport)
+	{
+		return;
+	}
+
+	const TSharedPtr<SWindow> Window = FindWindow();
+	if (!Window.IsValid() || !Window->GetNativeWindow().IsValid())
+	{
+		return;
+	}
+
+	FHDRMetaData HDRMetaData;
+	ComputeSceneViewportHDRMetaData(
+		HDRMetaData,
+		Window->GetPositionInScreen(),
+		Window->GetPositionInScreen() + Window->GetSizeInScreen(),
+		Window->GetNativeWindow()->GetOSWindowHandle(),
+		IsStereoRenderingAllowed());
+
+	// Keep HDR luminance until Paint() rebuilds the viewport for SDR.
+	if (HDRMetaData.bHDRSupported)
+	{
+		MinimumLuminanceInNits = HDRMetaData.MinimumLuminanceInNits;
+		MaximumLuminanceInNits = HDRMetaData.MaximumLuminanceInNits;
+		MaximumFullFrameLuminanceInNits = HDRMetaData.MaximumFullFrameLuminanceInNits;
+	}
+}
+
 void FSceneViewport::EnqueueBeginRenderFrame()
 {
 	check(IsInGameThread());
 	checkf(SizeX > 0 && SizeY > 0, TEXT("FSceneViewport::EnqueueBeginRenderFrame called before calling FSceneViewport::ResizeViewport, this is unsafe and will cause crashes."));
+
+	RefreshHDRLuminance();
 
 	const bool bStereoRenderingAvailable = GEngine->StereoRenderingDevice.IsValid() && IsStereoRenderingAllowed();
 	const bool bStereoRenderingEnabled = bStereoRenderingAvailable && GEngine->StereoRenderingDevice->IsStereoEnabled();
