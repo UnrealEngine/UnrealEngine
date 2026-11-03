@@ -5,10 +5,11 @@ description: Run Unreal Engine 5.9 headless for asset and editor-scripting work 
 
 # Unreal Console (UE 5.9)
 
-Unreal Console (UC) is a headless editor: no window, no GPU, no FEngineLoop. It boots in seconds instead of a minute,
+Unreal Console (UC) is a headless editor: no window, no FEngineLoop, and no GPU until you ask it to render. It boots in
+seconds instead of a minute,
 starts the modules an asset needs when it loads (on demand), and serves commandlets, Python, a line daemon and MCP.
-Use it for asset inspection and modification, editor Python, and commandlets. Use the full editor for anything that
-needs viewports, PIE, rendering or editor UI.
+Use it for asset inspection and modification, editor Python, and commandlets, and to render a level to an image on a
+machine with a GPU. Use the full editor for anything that needs viewports, PIE or editor UI.
 
 ## Pick a host
 
@@ -87,6 +88,23 @@ The asset skills, `asset-inspect` and `asset-modify` beside this one, give the r
 modules that are not started yet (UC starts the owning module on first use), so do not import or load modules by hand
 before you use a class.
 
+## Render a level to an image
+
+Rendering is off until a session asks for it, and only a long-lived session (`-daemon` or `-mcp`) renders: its idle loop
+compiles shaders, streams textures and renders queued captures between requests.
+
+1. Turn it on once: `cmd UnrealConsole.Rendering.Enable` on the daemon, or the host toolset's `EnableRendering` over MCP.
+   The answer names the RHI (`Rendering is up (D3D12, PCD3D_SM6).`). It takes about 10 s with warm shader caches, minutes
+   without; later calls return at once.
+2. Load the level from Python: `unreal.EditorLoadingAndSavingUtils.load_map("/Game/Maps/MyLevel")`. It gets a renderer
+   scene as it loads.
+3. Let the session idle until the log goes quiet. The level's materials compile their shaders in the background; a
+   capture taken first shows them with the default grid material.
+4. Capture from Python: spawn a `unreal.SceneCapture2D`, give its `capture_component2d` a render target
+   (`unreal.RenderingLibrary.create_render_target2d`), `capture_source` `SCS_FINAL_COLOR_LDR` and
+   `always_persist_rendering_state` True, call `capture_scene()` a few dozen times so auto exposure settles, then
+   `unreal.RenderingLibrary.export_render_target` into the project's `Saved` folder.
+
 ## Failure modes
 
 - **Path mangling.** Git Bash rewrites arguments that start with `/` (`/Engine/BasicShapes/Cube` arrives prefixed with
@@ -99,5 +117,7 @@ before you use a class.
   read the asset first to see whether the write happened.
 - **A crash** is exit code 3 with a stack on stderr; read the log (`<Project>/Saved/Logs`) with
   `Engine/Extras/AgentTools/ue_log_digest.py`.
-- **Rendering.** The host has no GPU device. Thumbnails come from the stored thumbnail (`dump-thumbnail`), not from a
-  render; anything that needs pixels needs the full editor.
+- **Rendering.** Off until `UnrealConsole.Rendering.Enable`. On a machine without a GPU it fails and stays off for the
+  process; thumbnails then come from the stored thumbnail (`dump-thumbnail`). A dark image means too few captures for
+  auto exposure; a grid-textured one, shaders still compiling. `-run=` and `-interactive` don't render: use `-daemon` or
+  `-mcp`.

@@ -74,7 +74,7 @@ public class UnrealConsoleRuntime : ModuleRules
 		PrivateDefinitions.Add("UC_WITH_PY_RESOLVER=" + (bHasPyResolver ? "1" : "0"));
 		bool bHasPyMakeBreakReport = System.IO.File.Exists(PythonHeader) && System.IO.File.ReadAllText(PythonHeader).Contains("ReportUnresolvedMakeBreakFunctions");
 		PrivateDefinitions.Add("UC_WITH_PY_MAKEBREAK_REPORT=" + (bHasPyMakeBreakReport ? "1" : "0"));
-		// Late shader registration (FN 59298940, 59712838; render lane, ue59-h-render-6): rendering on demand (CON-11)
+		// Late shader registration in RenderCore: rendering on demand
 		bool bHasLateShaderRegistration = System.IO.File.Exists(System.IO.Path.Combine(EngineDirectory, "Source", "Runtime", "RenderCore", "Private", "LateShaderRegistration.h"));
 		PrivateDefinitions.Add("UC_WITH_RENDERING=" + (bHasLateShaderRegistration ? "1" : "0"));
 

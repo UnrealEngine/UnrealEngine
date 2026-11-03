@@ -1,7 +1,8 @@
 # Unreal Console in UE 5.9
 
 Unreal Console is a headless Unreal Editor host for agents, tools and CI: asset inspection and modification, editor
-Python, commandlets, a line daemon and an MCP server, with no window, GPU or FEngineLoop. It is ported from UE6 Main
+Python, commandlets, a line daemon and an MCP server, with no window or FEngineLoop, and no GPU until a session asks to
+render. It is ported from UE6 Main
 (pin `//UE6/Main@59938331`); The port record is `Engine/Extras/UE59/ports/uc.md` and the engine edits it needs are in
 `Engine/Extras/UE59/ledger/uc.md`.
 
@@ -58,8 +59,13 @@ daemon's session token, and never retries a write. The skills beside this plugin
   default).
 - The daemon binds 127.0.0.1 only and needs the per-session token from its owner-only marker file in every request;
   output files of the daemon and the asset tools must stay under the project's `Saved` folder.
-- Rendering on demand (render-to-image) compiles in only with the late shader registration from the render work and is
-  not validated on a GPU yet.
+- Rendering on demand has an entry point: the `UnrealConsole.Rendering.Enable` console command (daemon `cmd`, Python
+  `execute_console_command`, MCP `ExecConsoleCommand`) or the host toolset's `EnableRendering` tool. It creates the RHI,
+  compiles the global shaders and gives worlds a renderer scene, so scene captures render the way a game view would. UE6
+  brings rendering up the same way but nothing there asks for it. It needs a GPU and RenderCore's late shader
+  registration, and a long-lived session (`-daemon`, `-mcp`), whose idle loop compiles shaders, streams textures and
+  renders queued captures between requests; `-run=` and `-interactive` don't tick it. The `unreal-console` skill has the
+  recipe.
 
 ## Tests
 

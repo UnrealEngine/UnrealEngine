@@ -4,7 +4,9 @@
 
 #include "../ForeignContentMount.h"
 #include "../UnrealConsole.h"
+#include "../UnrealConsoleRendering.h"
 #include "Commandlets/Commandlet.h"
+#include "DynamicRHI.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
@@ -13,6 +15,7 @@
 #include "Misc/EngineVersion.h"
 #include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
+#include "RHIStrings.h"
 #include "UObject/Class.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/UObjectArray.h"
@@ -250,6 +253,20 @@ FUCExecConsoleCommandResult UUnrealConsoleHostToolset::ExecConsoleCommand(const 
 	Result.bHandled = bHandled;
 	Result.Output = MoveTemp(Capture);
 	Result.bOk = true;
+	return Result;
+}
+
+FUCEnableRenderingResult UUnrealConsoleHostToolset::EnableRendering()
+{
+	FUCEnableRenderingResult Result;
+	const double Start = FPlatformTime::Seconds();
+	Result.bOk = UE::UnrealConsole::EnsureRendering(&Result.Error);
+	Result.DurationMs = (FPlatformTime::Seconds() - Start) * 1000.0;
+	if (Result.bOk)
+	{
+		Result.RHIName = GDynamicRHI->GetName();
+		Result.ShaderPlatform = LexToString(GMaxRHIShaderPlatform);
+	}
 	return Result;
 }
 

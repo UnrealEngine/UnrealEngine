@@ -20,25 +20,24 @@
 #endif
 
 // UE6's editor-provider interfaces (IEditorSelectionProvider and the rest, UE6 55522778/55615820): 5.8 has none, so the
-// minimal engine registers nothing (FN 59603420's EditorProviderRegistration/UnrealEdEditorProviders are not ported).
+// minimal engine registers nothing (UE6's EditorProviderRegistration/UnrealEdEditorProviders are not ported).
 #ifndef UC_WITH_EDITOR_PROVIDERS
 	#define UC_WITH_EDITOR_PROVIDERS 0
 #endif
 
-// IPythonScriptPlugin::OnResolveMissingUnrealName (FN 59569165): set by UnrealConsoleRuntime.Build.cs when the tree's
-// PythonScriptPlugin has it (PY-5 copies the plugin at the UE6 pin).
+// IPythonScriptPlugin::OnResolveMissingUnrealName: set by UnrealConsoleRuntime.Build.cs when the tree's
+// PythonScriptPlugin has it.
 #ifndef UC_WITH_PY_RESOLVER
 	#define UC_WITH_PY_RESOLVER 0
 #endif
 
-// Rendering on demand (FN 59712606) needs late shader registration in RenderCore (FN 59298940, 59712838; render lane,
-// CON-11): set by UnrealConsoleRuntime.Build.cs when RenderCore/Private/LateShaderRegistration.h exists. 0 = EnsureRendering
-// reports it unavailable.
+// Rendering on demand needs late shader registration in RenderCore: set by UnrealConsoleRuntime.Build.cs when
+// RenderCore/Private/LateShaderRegistration.h exists. 0 = EnsureRendering reports it unavailable.
 #ifndef UC_WITH_RENDERING
 	#define UC_WITH_RENDERING 0
 #endif
 
-// IPythonScriptPlugin::ReportUnresolvedMakeBreakFunctions (FN 59829199): set by UnrealConsoleRuntime.Build.cs from the tree.
+// IPythonScriptPlugin::ReportUnresolvedMakeBreakFunctions: set by UnrealConsoleRuntime.Build.cs from the tree.
 #ifndef UC_WITH_PY_MAKEBREAK_REPORT
 	#define UC_WITH_PY_MAKEBREAK_REPORT 0
 #endif
