@@ -69,6 +69,12 @@ struct FChannelCollectionUVLayoutOptions
 	/** Accept the VEUV output despite failed validation */
 	bool bVEUVAcceptOutputOnFailure = false;
 
+	/** Largest fraction of the section's UV area that VEUV may invert */
+	float VEUVInvertedAreaTolerance = 0.01f;
+
+	/** Largest fraction of the section's covered channel texels that VEUV may cover more than once. Skipped if negative. */
+	float VEUVMaxOverlap = 0.02f;
+
 	/** Accept the JOULE output despite failed validation */
 	bool bJOULEAcceptOutputOnFailure = false;
 
@@ -96,6 +102,9 @@ struct FSectionDomainMapping
 	float GetGutterTexelCount() const { return GutterTexelCount; }
 	float GetGutterUV() const { return GetGutterTexelCount() / (float) ImageResolution; }
 };
+
+/** @return Fraction of covered texel centers that more than one triangle covers, in a Resolution x Resolution texture */
+UE_API double ComputeUVOverlapFraction(TConstArrayView<FIntVector3> Triangles, TConstArrayView<FVector2f> UVs, int32 Resolution);
 
 struct FSectionChannels
 {

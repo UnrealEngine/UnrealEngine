@@ -125,6 +125,20 @@ TAutoConsoleVariable<bool> CVarMeshPartition_JOULEEnableFailureFallback(
 	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
 );
 
+static TAutoConsoleVariable<float> CVarMeshPartition_VEUVInvertedAreaTolerance(
+	TEXT("MeshPartition.Channels.VEUV.InvertedAreaTolerance"),
+	0.01f,
+	TEXT("Fraction of a section's UV area that may be inverted before the VEUV result is rejected."),
+	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
+);
+
+static TAutoConsoleVariable<float> CVarMeshPartition_VEUVMaxOverlap(
+	TEXT("MeshPartition.Channels.VEUV.MaxOverlap"),
+	0.02f,
+	TEXT("Fraction of a section's covered channel texels that VEUV's UV layout may cover more than once before the VEUV result is rejected. Skipped if negative."),
+	FConsoleVariableDelegate::CreateStatic(&RebuildAllSectionsOnCVarChange)
+);
+
 static TAutoConsoleVariable<int32> CVarMeshPartition_BorderFillMethod(
 	TEXT("MeshPartition.Channels.BorderFillMethod"),
 	1,
@@ -181,6 +195,8 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	AppendHash(Hasher, InOptions.Volumetric);
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	AppendHashPODType(Hasher, InOptions.bVEUVAcceptOutputOnFailure);
+	AppendHashPODType(Hasher, InOptions.VEUVInvertedAreaTolerance);
+	AppendHashPODType(Hasher, InOptions.VEUVMaxOverlap);
 	AppendHashPODType(Hasher, InOptions.bJOULEAcceptOutputOnFailure);
 	AppendHash(Hasher, InOptions.PlaneProjection);
 }
@@ -195,6 +211,8 @@ FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetDefaults
 		.UVLayoutMethod = GetUVLayoutMethodCVarOverride().Get(EChannelCollectionUVLayoutMethod::ReferenceBoxProject),
 	};
 	Options.bVEUVAcceptOutputOnFailure = !CVarMeshPartition_VEUVEnableFailureFallback.GetValueOnAnyThread();
+	Options.VEUVInvertedAreaTolerance = CVarMeshPartition_VEUVInvertedAreaTolerance.GetValueOnAnyThread();
+	Options.VEUVMaxOverlap = CVarMeshPartition_VEUVMaxOverlap.GetValueOnAnyThread();
 	Options.bJOULEAcceptOutputOnFailure = !CVarMeshPartition_JOULEEnableFailureFallback.GetValueOnAnyThread();
 	
 	return Options;

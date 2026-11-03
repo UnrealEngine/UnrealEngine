@@ -416,7 +416,8 @@ namespace MegaMeshChannelCollectionLocals
 		}
 	}
 
-	void CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(FSectionDomainMapping& InSectionDomainMapping, FMeshData& InOutSectionMesh, TArray<TArray<int32>>& OutIslandTriangles)
+	/** @param bMergeIslands Whether to merge box projection islands into neighbors, up to an angle limit */
+	void CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(FSectionDomainMapping& InSectionDomainMapping, FMeshData& InOutSectionMesh, const bool bMergeIslands, TArray<TArray<int32>>& OutIslandTriangles)
 	{
 		// Before packing UVs, compute from-scratch UV layouts if needed
 		{
@@ -436,7 +437,7 @@ namespace MegaMeshChannelCollectionLocals
 				int32 UseBaseIndex = 0;
 
 				CreateUVLayout_PerformThroughDynamicMesh(InOutSectionMesh, ToUnwrapTIDs,
-														 [InSectionDomainMapping](Geometry::FDynamicMesh3& Mesh)
+														 [InSectionDomainMapping, bMergeIslands](Geometry::FDynamicMesh3& Mesh)
 					{
 						{
 							// Create temp array of all triangle IDs, for use by UV layout methods below
@@ -449,7 +450,13 @@ namespace MegaMeshChannelCollectionLocals
 
 							// Quick initial UV layout method, TODO: revisit algorithm choice and scale
 							Geometry::FDynamicMeshUVEditor UVEditor(&Mesh, 0, true);
-							UVEditor.SetTriangleUVsFromBoxProjection(AllMeshTIDs, [](const FVector3d& V) { return V; }, Geometry::FFrame3d(), FVector3d(100, 100, 100));
+							Geometry::FDynamicMeshUVEditor::FBoxProjectionMergeSettings MergeSettings;
+							if (bMergeIslands)
+							{
+								MergeSettings.MinIslandTriCount = 1000;
+								MergeSettings.MaxMergeAngleDeg = 75.0;
+							}
+							UVEditor.SetTriangleUVsFromBoxProjection(AllMeshTIDs, [](const FVector3d& V) { return V; }, Geometry::FFrame3d(), FVector3d(100, 100, 100), MergeSettings);
 							PackUVOverlayPreservingScale(Mesh.Attributes()->GetUVLayer(0), InSectionDomainMapping);
 							UVEditor.ScaleUVAreaTo3DArea(AllMeshTIDs, true, .00001f);
 						}
@@ -1022,6 +1029,27 @@ namespace MegaMeshChannelCollectionLocals
 		OutSectionDomainMapping.SizeUV = 1.0;
 	}
 
+	/** @return Channel texture resolution for a section whose unit UV square spans SectionSize in world space */
+	int32 GetImageResolution(const FSectionDomainMapping& InSectionDomainMapping, double SectionSize)
+	{
+		const double NaturalImageResolution = SectionSize / InSectionDomainMapping.TexelSize3D;
+
+		// Ensure the lower image resolution is at least 1 so that downstream texture allocation
+		// receives a valid (>0) extent (e.g. a degenerate / sub-pixel mesh still gets a 1x1 texture).
+		const int32 EffectiveMinImageResolution = FMath::Max(1, InSectionDomainMapping.MinImageResolution);
+
+		// Clamp to [Min, Max] in floating-point space BEFORE the int32 cast so that +inf / values
+		// exceeding INT32_MAX (e.g. from huge meshes or tiny TexelSize) cannot overflow into a
+		// negative int32 and produce an invalid (negative-when-reinterpreted) RasterResolution.
+		const double IdealImageResolution = FMath::Clamp(
+			NaturalImageResolution,
+			(double)EffectiveMinImageResolution,
+			(double)InSectionDomainMapping.MaxImageResolution);
+
+		// Note: Intentionally not rounded to a power of two here; rounding is done only for texture allocation
+		return FMath::Min(InSectionDomainMapping.MaxImageResolution, FMath::CeilToInt32(IdealImageResolution));
+	}
+
 	// When bUVsAreNormalized is true the UVs are assumed to be in their final packed [0,1] space, so Section_AreaUV represents actual packing density and is used
 	// to size the texture (keeping RasterResolution and TexcoordMetrics consistent so world-texel-size matches the target). When false the UVs are in whatever
 	// arbitrary scale the UV layout method picked pre-pack, so only Section_Area3D is used (the downstream packer renormalises to [0,1]).
@@ -1062,29 +1090,12 @@ namespace MegaMeshChannelCollectionLocals
 			Section_AreaUV += TriangleAreaUV;
 		}
 
-		const double TexelSize_Unit = InOutSectionDomainMapping.TexelSize3D; // Size of one texel in position unit [u] assigned from definition
-
 		// SectionSize is the world-space side length of a unit UV square (also fed to TexcoordMetrics as Size3D).
 		// Post-pack with valid AreaUV: sqrt(Area3D / AreaUV) accounts for actual packing density, so RasterResolution and TexcoordMetrics stay consistent.
 		// Otherwise (pre-pack with arbitrary AreaUV, or degenerate AreaUV == 0): fall back to sqrt(Area3D), treating the section as if UVs filled [0,1]. The downstream packer renormalises in the pre-pack case; Size3D is not consumed there.
 		const double SectionSize = (bUVsAreNormalized && Section_AreaUV > 0) ? FMath::Sqrt(Section_Area3D / Section_AreaUV) : FMath::Sqrt(Section_Area3D);
 
-		const double NaturalImageResolution = SectionSize / TexelSize_Unit;
-
-		// Ensure the lower image resolution is at least 1 so that downstream texture allocation
-		// receives a valid (>0) extent (e.g. a degenerate / sub-pixel mesh still gets a 1x1 texture).
-		const int32 EffectiveMinImageResolution = FMath::Max(1, InOutSectionDomainMapping.MinImageResolution);
-
-		// Clamp to [Min, Max] in floating-point space BEFORE the int32 cast so that +inf / values
-		// exceeding INT32_MAX (e.g. from huge meshes or tiny TexelSize) cannot overflow into a
-		// negative int32 and produce an invalid (negative-when-reinterpreted) RasterResolution.
-		const double IdealImageResolution = FMath::Clamp(
-			NaturalImageResolution,
-			(double)EffectiveMinImageResolution,
-			(double)InOutSectionDomainMapping.MaxImageResolution);
-
-		// Note: Intentionally not rounded to a power of two here; rounding is done only for texture allocation
-		const int32 ImageResolution = FMath::Min(InOutSectionDomainMapping.MaxImageResolution, FMath::CeilToInt32(IdealImageResolution));
+		const int32 ImageResolution = GetImageResolution(InOutSectionDomainMapping, SectionSize);
 
 		InOutSectionDomainMapping.Size3D = SectionSize;
 		InOutSectionDomainMapping.SizeUV = SectionSize;
@@ -1199,7 +1210,8 @@ namespace MegaMeshChannelCollectionLocals
 	 * @return true on success, false on failure. On failure, InOutSectionMesh will be restored to the original input mesh.
 	 */
 	bool CreateUVLayout_SetTriangleUVsThroughVolumeEncoding(FSectionDomainMapping& InSectionDomainMapping, FMeshData& InOutSectionMesh, EChannelUVUnwrapQuality Quality,
-			const FVolumetricUVLayoutSettings& Volumetric, const bool bAcceptOutputOnFailure, const FTransform& WorldTransform)
+			const FVolumetricUVLayoutSettings& Volumetric, const bool bAcceptOutputOnFailure, const float InvertedAreaTolerance, const float MaxOverlap,
+			const FTransform& WorldTransform)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::CreateUVLayout_SetTriangleUVsThroughVolumeEncoding);
 
@@ -1253,13 +1265,26 @@ namespace MegaMeshChannelCollectionLocals
 
 		const VEUV::FResult Result = VEUV::FOptimizer::Compute(InputMesh, Config);
 
-		auto IsResultAcceptable = [](const VEUV::FResult& InResult) -> bool
+		auto GetSectionCenter = [&InputMesh, &WorldTransform]()
+		{
+			FBox3f InputBounds(ForceInit);
+			for (const FVector3f& Vertex : InputMesh.Vertices)
+			{
+				InputBounds += Vertex;
+			}
+			return WorldTransform.TransformPosition(FVector(InputBounds.GetCenter()));
+		};
+
+		auto IsResultAcceptable = [InvertedAreaToleranceFrac = InvertedAreaTolerance, MaxOverlap,
+			&InSectionDomainMapping, &GetSectionCenter](const VEUV::FResult& InResult) -> bool
 		{
 			// Treat any chart-level failure flag other than Inverted as failure
 			if (EnumHasAnyFlags(InResult.Status, ~VEUV::EChartStatus::Inverted))
 			{
+				const FVector SectionCenter = GetSectionCenter();
 				UE_LOGF(LogMegaMeshEditor, Warning,
-					"VEUV result rejected: chart-level failure flags%s%s%s (FailedChartCount=%d)",
+					"VEUV result rejected for the section centered at (%.0f, %.0f, %.0f): chart-level failure flags%s%s%s (FailedChartCount=%d)",
+					SectionCenter.X, SectionCenter.Y, SectionCenter.Z,
 					EnumHasAnyFlags(InResult.Status, VEUV::EChartStatus::Empty) ? " Empty" : "",
 					EnumHasAnyFlags(InResult.Status, VEUV::EChartStatus::NonFinite) ? " NonFinite" : "",
 					EnumHasAnyFlags(InResult.Status, VEUV::EChartStatus::PackingFailed) ? " PackingFailed" : "",
@@ -1270,21 +1295,44 @@ namespace MegaMeshChannelCollectionLocals
 			// Output faces missing UVs
 			if (InResult.Stats.UnassignedFaceCount > 0)
 			{
+				const FVector SectionCenter = GetSectionCenter();
 				UE_LOGF(LogMegaMeshEditor, Warning,
-					"VEUV result rejected: %d of %d output faces have no chart assignment",
-					InResult.Stats.UnassignedFaceCount, InResult.Stats.OutputFaces);
+					"VEUV result rejected for the section centered at (%.0f, %.0f, %.0f): %d of %d output faces have no chart assignment",
+					SectionCenter.X, SectionCenter.Y, SectionCenter.Z, InResult.Stats.UnassignedFaceCount, InResult.Stats.OutputFaces);
 				return false;
 			}
 
 			// Accept a small fraction of inverted triangles; only fail for larger folds
-			constexpr float InvertedAreaToleranceFrac = 0.01f;
 			if (InResult.Stats.InvertedUVArea > InResult.Stats.TotalUVArea * InvertedAreaToleranceFrac)
 			{
 				const double InvertedAreaPct = InResult.Stats.TotalUVArea > 0.0f ? 100.0 * InResult.Stats.InvertedUVArea / InResult.Stats.TotalUVArea : 0.0;
+				const FVector SectionCenter = GetSectionCenter();
 				UE_LOGF(LogMegaMeshEditor, Warning,
-					"VEUV result rejected: %.3f%% of UV area inverted (threshold %.3f%%)",
-					InvertedAreaPct, 100.0 * InvertedAreaToleranceFrac);
+					"VEUV result rejected for the section centered at (%.0f, %.0f, %.0f): %.3f%% of UV area inverted (threshold %.3f%%)",
+					SectionCenter.X, SectionCenter.Y, SectionCenter.Z, InvertedAreaPct, 100.0 * InvertedAreaToleranceFrac);
 				return false;
+			}
+
+			if (MaxOverlap >= 0.0f)
+			{
+				// Sample overlap on channel texel centers. Texture size matches CreateUVLayout_EvaluateUVDomainDimensions.
+				double AreaUV = 0.0;
+				for (const FIntVector3& Face : InResult.OutputMesh.Faces)
+				{
+					const FVector2d UV0(InResult.VertexUVs[Face.X]);
+					AreaUV += 0.5 * FMath::Abs(FVector2d::CrossProduct(FVector2d(InResult.VertexUVs[Face.Y]) - UV0, FVector2d(InResult.VertexUVs[Face.Z]) - UV0));
+				}
+				const double SectionSize = AreaUV > 0.0 ? FMath::Sqrt(InSectionDomainMapping.Area3D / AreaUV) : FMath::Sqrt(InSectionDomainMapping.Area3D);
+				const int32 Resolution = GetImageResolution(InSectionDomainMapping, SectionSize);
+				const double Overlap = ComputeUVOverlapFraction(InResult.OutputMesh.Faces, InResult.VertexUVs, Resolution);
+				if (Overlap > MaxOverlap)
+				{
+					const FVector SectionCenter = GetSectionCenter();
+					UE_LOGF(LogMegaMeshEditor, Warning,
+						"VEUV result rejected for the section centered at (%.0f, %.0f, %.0f): %.3f%% of covered texels covered more than once (threshold %.3f%%)",
+						SectionCenter.X, SectionCenter.Y, SectionCenter.Z, 100.0 * Overlap, 100.0 * MaxOverlap);
+					return false;
+				}
 			}
 
 			return true;
@@ -1702,6 +1750,111 @@ namespace MegaMeshChannelCollectionLocals
 	}
 } //Namespace MegaMeshChannelCollectionLocals
 
+double ComputeUVOverlapFraction(TConstArrayView<FIntVector3> Triangles, TConstArrayView<FVector2f> UVs, int32 InResolution)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::ComputeUVOverlapFraction);
+
+	const int32 Resolution = FMath::Max(1, InResolution);
+	// Triangles covering each texel center, capped at 2
+	TArray<uint8> TexelCoverCounts;
+	TexelCoverCounts.SetNumZeroed(Resolution * Resolution);
+	int64 NumCovered = 0;
+	int64 NumOverlapping = 0;
+
+	for (const FIntVector3& Triangle : Triangles)
+	{
+		FVector2d Corners[3] = {
+			FVector2d(UVs[Triangle.X]) * Resolution,
+			FVector2d(UVs[Triangle.Y]) * Resolution,
+			FVector2d(UVs[Triangle.Z]) * Resolution };
+		const double Area = FVector2d::CrossProduct(Corners[1] - Corners[0], Corners[2] - Corners[0]);
+		if (FMath::Abs(Area) < UE_DOUBLE_SMALL_NUMBER)
+		{
+			continue;
+		}
+		// Wind counter-clockwise
+		if (Area < 0.0)
+		{
+			Swap(Corners[1], Corners[2]);
+		}
+
+		// Consistent 2D point-in-triangle test, assigns a point on a shared edge / vertex to one triangle only
+		auto IsInside = [&Corners](const FVector2d& Point)
+		{
+			for (int32 EdgeIdx = 0; EdgeIdx < 3; ++EdgeIdx)
+			{
+				const FVector2d& Start = Corners[EdgeIdx];
+				const FVector2d& End = Corners[(EdgeIdx + 1) % 3];
+				const FVector2d Edge = End - Start;
+				// For consistency, compute edge test on lexicographically-ordered edge (and then negate if we swapped to get that order)
+				const bool bStartFirst = Start.X < End.X || (Start.X == End.X && Start.Y < End.Y);
+				const double Side = bStartFirst ? FVector2d::CrossProduct(Edge, Point - Start) : -FVector2d::CrossProduct(Start - End, Point - End);
+				// If exactly on the edge, assume multiple tris are on the point and use a tie-break rule -- the neighbor whose edge points down, or right if horizontal, claims the point
+				const bool bTakesTies = Edge.Y < 0.0 || (Edge.Y == 0.0 && Edge.X > 0.0);
+				if (Side < 0.0 || (Side == 0.0 && !bTakesTies))
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+
+		// Range of texels whose centers fall in the triangle's bounding box
+		const int32 MinX = FMath::Max(FMath::CeilToInt32(FMath::Min3(Corners[0].X, Corners[1].X, Corners[2].X) - 0.5), 0);
+		const int32 MaxX = FMath::Min(FMath::FloorToInt32(FMath::Max3(Corners[0].X, Corners[1].X, Corners[2].X) - 0.5), Resolution - 1);
+		const int32 MinY = FMath::Max(FMath::CeilToInt32(FMath::Min3(Corners[0].Y, Corners[1].Y, Corners[2].Y) - 0.5), 0);
+		const int32 MaxY = FMath::Min(FMath::FloorToInt32(FMath::Max3(Corners[0].Y, Corners[1].Y, Corners[2].Y) - 0.5), Resolution - 1);
+		for (int32 Y = MinY; Y <= MaxY; ++Y)
+		{
+			// Scan only where this row crosses the triangle, plus a texel of slack for rounding
+			const double CenterY = Y + 0.5;
+			double SpanMin = MinX - 1.0;
+			double SpanMax = MaxX + 1.0;
+			for (int32 EdgeIdx = 0; EdgeIdx < 3; ++EdgeIdx)
+			{
+				const FVector2d& Start = Corners[EdgeIdx];
+				const FVector2d Edge = Corners[(EdgeIdx + 1) % 3] - Start;
+				if (Edge.Y == 0.0)
+				{
+					continue;
+				}
+				// Upward edges bound the span on the right, downward edges on the left
+				const double CrossingX = Start.X + Edge.X * (CenterY - Start.Y) / Edge.Y;
+				if (Edge.Y > 0.0)
+				{
+					SpanMax = FMath::Min(SpanMax, CrossingX);
+				}
+				else
+				{
+					SpanMin = FMath::Max(SpanMin, CrossingX);
+				}
+			}
+			const int32 RowMinX = FMath::Max(MinX, FMath::CeilToInt32(FMath::Clamp(SpanMin, MinX - 1.0, MaxX + 1.0) - 0.5) - 1);
+			const int32 RowMaxX = FMath::Min(MaxX, FMath::FloorToInt32(FMath::Clamp(SpanMax, MinX - 1.0, MaxX + 1.0) - 0.5) + 1);
+			for (int32 X = RowMinX; X <= RowMaxX; ++X)
+			{
+				if (!IsInside(FVector2d(X + 0.5, CenterY)))
+				{
+					continue;
+				}
+
+				uint8& CoverCount = TexelCoverCounts[Y * Resolution + X];
+				if (CoverCount == 0)
+				{
+					++NumCovered;
+				}
+				else if (CoverCount == 1)
+				{
+					++NumOverlapping;
+				}
+				CoverCount = FMath::Min<uint8>(CoverCount + 1, 2);
+			}
+		}
+	}
+
+	return NumCovered > 0 ? (double)NumOverlapping / (double)NumCovered : 0.0;
+}
+
 void FChannelTextureRenderer::CreateSectionUVLayout(
 	FMeshData& InOutSectionMesh,
 	const FChannelCollectionUVLayoutOptions& GenerationOptions,
@@ -1748,21 +1901,22 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		else
 		{
 			bVolumetricSucceeded = MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughVolumeEncoding(
-				DomainMapping, InOutSectionMesh, GenerationOptions.UVQuality, GenerationOptions.Volumetric, GenerationOptions.bVEUVAcceptOutputOnFailure, OptionalWorldTransform);
+				DomainMapping, InOutSectionMesh, GenerationOptions.UVQuality, GenerationOptions.Volumetric, GenerationOptions.bVEUVAcceptOutputOnFailure,
+				GenerationOptions.VEUVInvertedAreaTolerance, GenerationOptions.VEUVMaxOverlap, OptionalWorldTransform);
 		}
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		if (!bVolumetricSucceeded)
 		{
 			// Failed? Fall back to the reference box projection
-			MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(DomainMapping, InOutSectionMesh, IslandTriangles);
+			MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(DomainMapping, InOutSectionMesh, /*bMergeIslands*/ true, IslandTriangles);
 			MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
 		}
 		break;
 	}
 
 	case EChannelCollectionUVLayoutMethod::ReferenceBoxProject:
-		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(DomainMapping, InOutSectionMesh, IslandTriangles);
+		MegaMeshChannelCollectionLocals::CreateUVLayout_SetTriangleUVsThroughDynamicMeshTools(DomainMapping, InOutSectionMesh, /*bMergeIslands*/ false, IslandTriangles);
 		MegaMeshChannelCollectionLocals::CreateUVLayout_PackIslandsNormalizeUVDomain(DomainMapping, InOutSectionMesh, IslandTriangles);
 		break;
 
