@@ -411,6 +411,26 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InDel
 
 	// 0. Preamble - check if we should be active in this world and do lazy initialization.
 
+	// The scheduler goes inert while runtime generation is disabled, so everything we produced has to be released on the way out.
+	if (!PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnable.GetValueOnGameThread())
+	{
+		if (bRuntimeGenerationWasEnabledLastFrame)
+		{
+			bRuntimeGenerationWasEnabledLastFrame = false;
+
+			SourcesToGenerate.Reset();
+			ChangeDetector.FlushCachedState();
+
+			CleanupDelayedRefreshSources();
+			TickCleanup(/*InGenSources=*/{}, InPCGWorldActor, /*InEndTime=*/TNumericLimits<double>::Max());
+			ResetPartitionActorPoolToSize(/*NewPoolSize=*/0);
+		}
+
+		return;
+	}
+
+	bRuntimeGenerationWasEnabledLastFrame = true;
+
 	if (!ShouldTick(InDeltaTime))
 	{
 		return;
@@ -508,11 +528,6 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InDel
 bool FPCGRuntimeGenScheduler::ShouldTick(double InDeltaTime)
 {
 	check(Context.World);
-
-	if (!PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnable.GetValueOnGameThread())
-	{
-		return false;
-	}
 
 	if (bSuspendedForReplayScrub)
 	{
