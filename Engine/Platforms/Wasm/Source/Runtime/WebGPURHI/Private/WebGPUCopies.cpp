@@ -235,7 +235,14 @@ void FWebGPUCommandContext::RHICopyBufferRegion(FRHIBuffer* DestBuffer, uint64 D
 		EnsureEncoder();
 		FWebGPUBuffer* From = static_cast<FWebGPUBuffer*>(Source.GetReference());
 		FWebGPUBuffer* To = static_cast<FWebGPUBuffer*>(Dest.GetReference());
+		// typed UAV writes of narrow formats not yet in the packed bytes (a pixel shader's) reach the copy
+		if (WebGPUHasTwinWrites())
+		{
+			WebGPUPackTwinWrites(Exec().Encoder);
+		}
 		wgpuCommandEncoderCopyBufferToBuffer(Exec().Encoder, From->Buffer, SrcOffset + From->ArenaOffset, To->Buffer, DstOffset + To->ArenaOffset, Align(NumBytes, uint64(4)));
+		// and a narrow typed view of the destination reads what was copied (WebGPUTypedBuffers.cpp)
+		WebGPURefillTwinInOrder(To, Exec().Encoder);
 	});
 }
 

@@ -703,18 +703,28 @@ public:
 void WebGPUDeferDestroy(WGPUBuffer Buffer);
 namespace UE::WebGPU
 {
-	/** ue59 web-6: the expanded twin a typed view of a sub-32-bit format binds (false: bind the packed buffer); executor */
+	/** ue59 web-6: the expanded twin a typed view of a sub-32-bit format binds (false: bind the packed buffer); executor. With
+	 *  InOrder (no pass open), a fill it needs is recorded there instead of in a submission of its own */
 	bool WebGPUExpandedTypedView(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes, uint64 SizeInBytes,
-		WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize);
+		WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize, WGPUCommandEncoder InOrder = nullptr);
 	void WebGPUReleaseExpanded(WGPUBuffer Expanded);
 	/** ue59 web-6: the CPU wrote Buffer (initial data, unlock, arena write): its twin refills at the next typed bind, and while
 	 *  it has one the stage memos are invalidated (a memo reuses a bind group without resolving its views) */
 	void WebGPUNoteBufferWrite(FWebGPUBuffer* Buffer);
 	/** ue59 web-11: writes Buffer through a staging copy recorded in Encoder (no pass open), in order with its other commands */
 	void WebGPUWriteBufferInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder, uint64 Offset, const void* Data, uint64 Size);
-	/** ue59 web-6 rc3: a typed UAV wrote Buffer's twin in this dispatch; WebGPUPackTwinWrites copies the twins back into the
-	 *  packed bytes (a vertex stream reads those) after the dispatch, in a compute pass of its own on Encoder */
-	void WebGPUNoteTwinWrite(FWebGPUBuffer* Buffer, EPixelFormat Format);
+	/** Buffer's packed bytes changed in Encoder (no pass open; an in-order write, a GPU copy): its twin, made from the typed
+	 *  view's format if it has none yet, refills there, in the same order */
+	void WebGPURefillTwinInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder);
+	/** RHIClearUAV on a typed view of a sub-32-bit format (the view's byte range): writes the clear value into the twin's
+	 *  elements and packs the words they cover, in Encoder (no pass open); false when the buffer has no twin (too large for a
+	 *  storage binding) */
+	bool WebGPUClearTypedTwin(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes, uint64 SizeInBytes, const uint32 (&Values)[4],
+		bool bFloat, WGPUCommandEncoder Encoder);
+	/** ue59 web-6 rc3: a typed UAV (the view's byte range) wrote Buffer's twin in this dispatch; WebGPUPackTwinWrites copies the
+	 *  view's elements of the twins back into the packed bytes (a vertex stream reads those) after the dispatch, in a compute
+	 *  pass of its own on Encoder */
+	void WebGPUNoteTwinWrite(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes = 0, uint64 SizeInBytes = ~uint64(0));
 	bool WebGPUHasTwinWrites();
 	void WebGPUPackTwinWrites(WGPUCommandEncoder Encoder);
 }

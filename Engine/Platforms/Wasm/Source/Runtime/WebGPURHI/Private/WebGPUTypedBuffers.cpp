@@ -6,8 +6,10 @@
 // the packed bytes as floats: garbage (the desktop tier's GPU skin cache made Third Person's character black).
 // Such a view binds the buffer's expanded twin instead: one 32-bit word per component, filled from the packed bytes by a
 // compute pass whenever the CPU wrote the buffer since the last fill. Typed UAVs of the same format write the twin, so
-// writers and readers through typed views agree (the skin cache's output tangents). Not covered: GPU copies into the packed
-// buffer and readbacks of a twin's writes (they see the packed bytes), non-zero clears of a twin.
+// writers and readers through typed views agree (the skin cache's output tangents). A GPU copy into the buffer refills the
+// twin in the copy's order; copies out of the buffer and readbacks first pack the twin writes not yet packed (a pixel
+// shader's); a clear through such a view writes the twin's elements and their packed bytes. A pack writes back only the
+// bytes of the view's elements: the words they share with other elements keep those elements' bytes.
 
 #include "WebGPUPrivate.h"
 #include "WebGPUBindGroups.h"
@@ -101,9 +103,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
 	// The reverse, after a dispatch wrote a twin through a typed UAV: the packed buffer gets the twin's values, so a reader of
 	// the packed bytes (a vertex stream: the skin cache's output tangents are the passthrough vertex factory's tangent stream)
-	// sees them. One invocation per packed word (formats with several elements per word) or per element (the others)
+	// sees them. One invocation per packed word (formats with several elements per word) or per element (the others), from
+	// first to count. mode 1 writes only the bytes of elements elemFirst to elemEnd (a view's range: the words it shares with
+	// other elements keep their bytes); mode 2 fills those bytes of words first to count with raw0/raw1 (a clear that keeps its
+	// bits as they are), without the twin
 	const char* PackWGSL = R"WGSL(
-struct Params { count: u32, kind: u32, comps: u32, dstWord: u32, rowElems: u32, elems: u32, pad1: u32, pad2: u32 }
+struct Params { count: u32, kind: u32, comps: u32, dstWord: u32, rowElems: u32, elems: u32, first: u32, mode: u32,
+	elemFirst: u32, elemEnd: u32, raw0: u32, raw1: u32, pad0: u32, pad1: u32, pad2: u32, pad3: u32 }
 @group(0) @binding(0) var<storage, read> src: array<u32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<u32>;
 @group(0) @binding(2) var<uniform> p: Params;
@@ -115,12 +121,37 @@ fn un8(x: f32) -> u32 { return u32(round(clamp(x, 0.0, 1.0) * 255.0)); }
 fn un16(x: f32) -> u32 { return u32(round(clamp(x, 0.0, 1.0) * 65535.0)); }
 fn sn16(x: f32) -> u32 { return bitcast<u32>(i32(round(clamp(x, -1.0, 1.0) * 32767.0))) & 0xffffu; }
 fn h(x: f32) -> u32 { return pack2x16float(vec2<f32>(x, 0.0)) & 0xffffu; }
-fn put(j: u32, v: u32) { dst[p.dstWord + j] = v; }
+fn elemBytes() -> u32 {
+	switch p.kind {
+		case 5u, 6u: { return 1u; }
+		case 7u, 8u, 11u, 12u, 20u: { return 2u; }
+		case 10u, 15u, 16u, 17u, 18u: { return 8u; }
+		default: { return 4u; }
+	}
+}
+fn mask(k: u32) -> u32 {
+	if (p.mode == 0u) { return 0xffffffffu; }
+	let eb = elemBytes();
+	if (eb >= 4u) { let e = (k * 4u) / eb; return select(0u, 0xffffffffu, e >= p.elemFirst && e < p.elemEnd); }
+	var m = 0u;
+	for (var b = 0u; b < 4u; b = b + eb) {
+		let e = (k * 4u + b) / eb;
+		if (e >= p.elemFirst && e < p.elemEnd) { m = m | (((1u << (eb * 8u)) - 1u) << (b * 8u)); }
+	}
+	return m;
+}
+fn put(j: u32, v: u32) {
+	let m = mask(j);
+	let i = p.dstWord + j;
+	if (m == 0xffffffffu) { dst[i] = v; return; }
+	if (m != 0u) { dst[i] = (dst[i] & ~m) | (v & m); }
+}
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-	let j = id.y * p.rowElems + id.x;
+	let j = p.first + id.y * p.rowElems + id.x;
 	if (j >= p.count) { return; }
+	if (p.mode == 2u) { put(j, select(p.raw0, p.raw1, (j & 1u) == 1u)); return; }
 	switch p.kind {
 		case 1u: { put(j, pack4x8unorm(v4(j))); }
 		case 2u: { put(j, pack4x8unorm(v4(j).zyxw)); }
@@ -248,10 +279,209 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 		}
 		wgpuBindGroupRelease(Group);
 	}
+
+	/** What one pack dispatch writes. First to End (End 0: to the buffer's end) are pack units: packed words for formats with
+	 *  several elements per word, else elements. Mode 0 writes every byte of them; 1 only the bytes of elements ElemFirst to
+	 *  ElemEnd; 2 fills those bytes with Raw (alternating for 8-byte elements) instead of packing the twin, and First and End
+	 *  are packed words */
+	struct FPackRange
+	{
+		uint32 First = 0;
+		uint32 End = 0;
+		uint32 Mode = 0;
+		uint32 ElemFirst = 0;
+		uint32 ElemEnd = 0;
+		uint32 Raw[2] = { 0, 0 };
+	};
+
+	/** The pack of elements FirstElem to EndElem only: the words they share with other elements keep those elements' bytes */
+	FPackRange ElementRange(EPixelFormat Format, uint64 FirstElem, uint64 EndElem)
+	{
+		const uint64 BlockBytes = GPixelFormats[Format].BlockBytes;
+		FPackRange Range;
+		Range.First = BlockBytes < 4 ? uint32(FirstElem * BlockBytes / 4) : uint32(FirstElem);
+		Range.End = BlockBytes < 4 ? uint32((EndElem * BlockBytes + 3) / 4) : uint32(EndElem);
+		Range.Mode = 1;
+		Range.ElemFirst = uint32(FirstElem);
+		Range.ElemEnd = uint32(EndElem);
+		return Range;
+	}
+
+	/** Packs Buffer's twin (of Format) into its packed bytes as Range says, in Pass. Returns the elements of the buffer */
+	uint32 DispatchPack(WGPUComputePassEncoder Pass, FWebGPUBuffer* Buffer, EPixelFormat Format, const FPackRange& Range = FPackRange())
+	{
+		FExpander& E = Expander();
+		const EPacked Kind = PackedKind(Format);
+		const uint32 BlockBytes = GPixelFormats[Format].BlockBytes;
+		const uint32 Comps = GPixelFormats[Format].NumComponents;
+		const uint32 Elems = uint32(uint64(Buffer->GetSize()) / BlockBytes);
+		const uint32 Words = uint32(Align(uint64(Buffer->GetSize()), 4) / 4);
+		// several elements per packed word (8-bit and single 16-bit formats): one invocation per word, else per element
+		const uint32 Units = (BlockBytes < 4 || Range.Mode == 2) ? Words : Elems;
+		const uint32 Count = FMath::Min(Range.End ? Range.End : ~0u, Units);
+		if (Count <= Range.First)
+		{
+			return Elems;
+		}
+		const uint64 Base = Buffer->bArena ? Buffer->ArenaOffset : 0;
+		const uint64 BoundStart = Base & ~uint64(255);
+		const uint32 RowElems = 64 * 65535;
+		WGPUBufferDescriptor ParamsDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
+		ParamsDesc.size = 64;
+		ParamsDesc.usage = WGPUBufferUsage_Uniform;
+		ParamsDesc.mappedAtCreation = true;
+		WGPUBuffer Params = wgpuDeviceCreateBuffer(GWebGPU.Device, &ParamsDesc);
+		const uint32 Values[16] = { Count, uint32(Kind), Comps, uint32((Base - BoundStart) / 4), RowElems, Elems, Range.First, Range.Mode,
+			Range.ElemFirst, Range.ElemEnd, Range.Raw[0], Range.Raw[1], 0, 0, 0, 0 };
+		FMemory::Memcpy(wgpuBufferGetMappedRange(Params, 0, 64), Values, sizeof(Values));
+		wgpuBufferUnmap(Params);
+		WGPUBindGroupEntry Entries[3] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
+		Entries[0].binding = 0; Entries[0].buffer = Buffer->Expanded; Entries[0].offset = 0; Entries[0].size = Buffer->ExpandedSize;
+		Entries[1].binding = 1; Entries[1].buffer = Buffer->Buffer; Entries[1].offset = BoundStart; Entries[1].size = Base - BoundStart + uint64(Words) * 4;
+		Entries[2].binding = 2; Entries[2].buffer = Params; Entries[2].offset = 0; Entries[2].size = 64;
+		WGPUBindGroupDescriptor GroupDesc = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+		GroupDesc.layout = E.PackLayout;
+		GroupDesc.entryCount = 3;
+		GroupDesc.entries = Entries;
+		WGPUBindGroup Group = wgpuDeviceCreateBindGroup(GWebGPU.Device, &GroupDesc);
+		wgpuComputePassEncoderSetBindGroup(Pass, 0, Group, 0, nullptr);
+		const uint32 Invocations = Count - Range.First;
+		wgpuComputePassEncoderDispatchWorkgroups(Pass, FMath::Min<uint32>((Invocations + 63) / 64, 65535), (Invocations + RowElems - 1) / RowElems, 1);
+		wgpuBindGroupRelease(Group);
+		wgpuBufferRelease(Params);   // the encoder keeps both until the pass ran
+		return Elems;
+	}
+
+	/** The twin's words (one per component, as the expand shader decodes them) for a clear value of a narrow format (D3D
+	 *  semantics, as RHITests checks them): a uint clear saturates to an unsigned format's range and clamps a signed one, and
+	 *  writes the low bits of a float or normalized format; a float clear converts (to half toward zero, scale and round to
+	 *  normalized, truncate and clamp to integers) */
+	enum class EType { Unorm, Snorm, Uint, Sint, Half };
+
+	/** The component type of a narrow format and its bits per component */
+	EType ComponentType(EPacked Kind, uint32& OutBits)
+	{
+		switch (Kind)
+		{
+		case EPacked::RGBA8Unorm: case EPacked::BGRA8Unorm: case EPacked::R8Unorm: case EPacked::RG8Unorm: OutBits = 8; return EType::Unorm;
+		case EPacked::RGBA8Snorm: OutBits = 8; return EType::Snorm;
+		case EPacked::RGBA8Uint: case EPacked::R8Uint: OutBits = 8; return EType::Uint;
+		case EPacked::R16Float: case EPacked::RG16Float: case EPacked::RGBA16Float: OutBits = 16; return EType::Half;
+		case EPacked::R16Uint: case EPacked::RG16Uint: case EPacked::RGBA16Uint: OutBits = 16; return EType::Uint;
+		case EPacked::R16Sint: case EPacked::RG16Sint: case EPacked::RGBA16Sint: OutBits = 16; return EType::Sint;
+		case EPacked::RGBA16Snorm: OutBits = 16; return EType::Snorm;
+		default: OutBits = 16; return EType::Unorm;   // RGBA16Unorm, RG16Unorm, R16Unorm
+		}
+	}
+
+	/** Clears whose packed bytes are written as they are, not re-encoded from the twin: a uint clear of a normalized or half
+	 *  format (each value's low bits, D3D), and any clear of a half format (the bits of the half it converts to: a re-encode
+	 *  of a subnormal half from the twin's float is not exact everywhere) */
+	bool ClearWritesRawBits(EPacked Kind, bool bFloat)
+	{
+		uint32 Bits = 0;
+		const EType Type = ComponentType(Kind, Bits);
+		return Type == EType::Half || (!bFloat && Type != EType::Uint && Type != EType::Sint);
+	}
+
+	/** The packed bytes of one element for a raw-bits clear: each component's low bits, in the format's memory order */
+	void RawClearElement(EPacked Kind, uint32 Comps, const uint32 (&Values)[4], uint8 (&Out)[8])
+	{
+		uint32 Bits = 0;
+		ComponentType(Kind, Bits);
+		const uint32 Mask = (1u << Bits) - 1;
+		FMemory::Memzero(Out, sizeof(Out));
+		for (uint32 C = 0; C < Comps && C < 4; ++C)
+		{
+			const uint32 Position = Kind == EPacked::BGRA8Unorm ? (C == 3 ? 3 : 2 - C) : C;   // B, G, R, A in memory
+			const uint32 Value = Values[C] & Mask;
+			for (uint32 Byte = 0; Byte < Bits / 8; ++Byte)
+			{
+				Out[Position * (Bits / 8) + Byte] = uint8(Value >> (8 * Byte));
+			}
+		}
+	}
+
+	/** A float as a half, rounded toward zero as D3D clears do (RHITests: 0.8499 is 0x3acc), subnormal halves included;
+	 *  beyond the half range the largest finite half, infinities stay infinite and NaNs stay (quiet) NaNs */
+	uint16 HalfTowardZero(float F)
+	{
+		const uint32 Bits = FMath::AsUInt(F);
+		const uint32 Sign = (Bits >> 16) & 0x8000;
+		const uint32 Exponent = (Bits >> 23) & 0xff;
+		const uint32 Mantissa = Bits & 0x7fffff;
+		if (Exponent == 0xff)
+		{
+			return uint16(Sign | 0x7c00 | (Mantissa ? 0x200 | (Mantissa >> 13) : 0));
+		}
+		const int32 HalfExponent = int32(Exponent) - 127 + 15;
+		if (HalfExponent >= 31)
+		{
+			return uint16(Sign | 0x7bff);
+		}
+		if (HalfExponent <= 0)
+		{
+			// subnormal half: the mantissa with its hidden bit, shifted down and truncated
+			return HalfExponent < -10 || Exponent == 0 ? uint16(Sign) : uint16(Sign | ((Mantissa | 0x800000) >> (14 - HalfExponent)));
+		}
+		return uint16(Sign | (uint32(HalfExponent) << 10) | (Mantissa >> 13));
+	}
+
+	void TwinClearWords(EPacked Kind, const uint32 (&Values)[4], bool bFloat, uint32 (&Out)[4])
+	{
+		uint32 Bits = 8;
+		const EType Type = ComponentType(Kind, Bits);
+		const uint32 Mask = (1u << Bits) - 1;
+		const int64 SignedMax = (int64(1) << (Bits - 1)) - 1;
+		for (int32 C = 0; C < 4; ++C)
+		{
+			const float F = FMath::AsFloat(Values[C]);
+			switch (Type)
+			{
+			case EType::Unorm:
+			{
+				const uint32 V = bFloat ? uint32(FMath::RoundToInt(FMath::Clamp(F, 0.0f, 1.0f) * float(Mask))) : (Values[C] & Mask);
+				Out[C] = FMath::AsUInt(float(V) / float(Mask));
+				break;
+			}
+			case EType::Snorm:
+			{
+				int64 V = 0;
+				if (bFloat)
+				{
+					V = FMath::RoundToInt(FMath::Clamp(F, -1.0f, 1.0f) * float(SignedMax));
+				}
+				else
+				{
+					const uint32 Low = Values[C] & Mask;
+					V = (Low & (1u << (Bits - 1))) ? int64(Low) - int64(Mask) - 1 : int64(Low);
+				}
+				Out[C] = FMath::AsUInt(FMath::Max(float(V) / float(SignedMax), -1.0f));
+				break;
+			}
+			case EType::Uint:
+				Out[C] = bFloat ? uint32(FMath::Clamp<int64>(FMath::TruncToInt64(FMath::Clamp(F, -1.0f, 4294967040.0f)), 0, Mask)) : FMath::Min(Values[C], Mask);
+				break;
+			case EType::Sint:
+			{
+				const int64 V = bFloat ? FMath::TruncToInt64(FMath::Clamp(F, -2147483648.0f, 2147483520.0f)) : int64(int32(Values[C]));
+				Out[C] = uint32(int32(FMath::Clamp<int64>(V, -SignedMax - 1, SignedMax)));
+				break;
+			}
+			case EType::Half:
+			{
+				FFloat16 Half;
+				Half.Encoded = bFloat ? HalfTowardZero(F) : uint16(Values[C]);
+				Out[C] = FMath::AsUInt(Half.GetFloat());
+				break;
+			}
+			}
+		}
+	}
 }
 
 bool WebGPUExpandedTypedView(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes, uint64 SizeInBytes,
-	WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize)
+	WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize, WGPUCommandEncoder InOrder)
 {
 	const EPacked Kind = PackedKind(Format);
 	if (Kind == EPacked::None || !Buffer || !Buffer->Buffer)
@@ -298,7 +528,7 @@ bool WebGPUExpandedTypedView(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 
 	}
 	if (Buffer->ExpandedGeneration != Buffer->WriteGeneration)
 	{
-		Expand(Buffer, Kind, Comps, BlockBytes);
+		Expand(Buffer, Kind, Comps, BlockBytes, InOrder);
 		Buffer->ExpandedGeneration = Buffer->WriteGeneration;
 	}
 	const uint64 Stride = uint64(Comps) * 4;
@@ -310,20 +540,25 @@ bool WebGPUExpandedTypedView(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 
 
 namespace
 {
-	struct FTwinWrite { TRefCountPtr<FWebGPUBuffer> Buffer; EPixelFormat Format; };
+	/** A typed UAV view that wrote a twin: its elements FirstElem to EndElem are what the pack writes back */
+	struct FTwinWrite { TRefCountPtr<FWebGPUBuffer> Buffer; EPixelFormat Format; uint64 FirstElem; uint64 EndElem; };
 	TArray<FTwinWrite> GTwinWrites;   // executor
 }
 
-void WebGPUNoteTwinWrite(FWebGPUBuffer* Buffer, EPixelFormat Format)
+void WebGPUNoteTwinWrite(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes, uint64 SizeInBytes)
 {
+	const uint64 BlockBytes = GPixelFormats[Format].BlockBytes;
+	const uint64 Elems = uint64(Buffer->GetSize()) / BlockBytes;
+	const uint64 FirstElem = FMath::Min(OffsetInBytes / BlockBytes, Elems);
+	const uint64 EndElem = FMath::Min(SizeInBytes == ~uint64(0) ? Elems : (OffsetInBytes + SizeInBytes) / BlockBytes, Elems);
 	for (const FTwinWrite& Write : GTwinWrites)
 	{
-		if (Write.Buffer.GetReference() == Buffer && Write.Format == Format)
+		if (Write.Buffer.GetReference() == Buffer && Write.Format == Format && Write.FirstElem == FirstElem && Write.EndElem == EndElem)
 		{
 			return;
 		}
 	}
-	GTwinWrites.Add({ TRefCountPtr<FWebGPUBuffer>(Buffer), Format });
+	GTwinWrites.Add({ TRefCountPtr<FWebGPUBuffer>(Buffer), Format, FirstElem, EndElem });
 }
 
 bool WebGPUHasTwinWrites()
@@ -346,55 +581,48 @@ void WebGPUPackTwinWrites(WGPUCommandEncoder Encoder)
 	for (const FTwinWrite& Write : GTwinWrites)
 	{
 		FWebGPUBuffer* Buffer = Write.Buffer.GetReference();
-		const EPacked Kind = PackedKind(Write.Format);
-		if (!Buffer->Expanded || Buffer->ExpandedFormat != uint8(Write.Format) || Kind == EPacked::None || !Buffer->Buffer)
+		if (!Buffer->Expanded || Buffer->ExpandedFormat != uint8(Write.Format) || PackedKind(Write.Format) == EPacked::None || !Buffer->Buffer)
 		{
 			continue;
 		}
-		const uint32 BlockBytes = GPixelFormats[Write.Format].BlockBytes;
-		const uint32 Comps = GPixelFormats[Write.Format].NumComponents;
-		const uint32 Elems = uint32(uint64(Buffer->GetSize()) / BlockBytes);
-		const uint32 Words = uint32(Align(uint64(Buffer->GetSize()), 4) / 4);
-		// several elements per packed word (8-bit and single 16-bit formats): one invocation per word, else per element
-		const uint32 Count = BlockBytes < 4 ? Words : Elems;
-		if (Count == 0)
-		{
-			continue;
-		}
-		const uint64 Base = Buffer->bArena ? Buffer->ArenaOffset : 0;
-		const uint64 BoundStart = Base & ~uint64(255);
-		const uint32 RowElems = 64 * 65535;
-		WGPUBufferDescriptor ParamsDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
-		ParamsDesc.size = 32;
-		ParamsDesc.usage = WGPUBufferUsage_Uniform;
-		ParamsDesc.mappedAtCreation = true;
-		WGPUBuffer Params = wgpuDeviceCreateBuffer(GWebGPU.Device, &ParamsDesc);
-		const uint32 Values[8] = { Count, uint32(Kind), Comps, uint32((Base - BoundStart) / 4), RowElems, Elems, 0, 0 };
-		FMemory::Memcpy(wgpuBufferGetMappedRange(Params, 0, 32), Values, sizeof(Values));
-		wgpuBufferUnmap(Params);
-		WGPUBindGroupEntry Entries[3] = { WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT, WGPU_BIND_GROUP_ENTRY_INIT };
-		Entries[0].binding = 0; Entries[0].buffer = Buffer->Expanded; Entries[0].offset = 0; Entries[0].size = Buffer->ExpandedSize;
-		Entries[1].binding = 1; Entries[1].buffer = Buffer->Buffer; Entries[1].offset = BoundStart; Entries[1].size = Base - BoundStart + uint64(Words) * 4;
-		Entries[2].binding = 2; Entries[2].buffer = Params; Entries[2].offset = 0; Entries[2].size = 32;
-		WGPUBindGroupDescriptor GroupDesc = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
-		GroupDesc.layout = E.PackLayout;
-		GroupDesc.entryCount = 3;
-		GroupDesc.entries = Entries;
-		WGPUBindGroup Group = wgpuDeviceCreateBindGroup(GWebGPU.Device, &GroupDesc);
-		wgpuComputePassEncoderSetBindGroup(Pass, 0, Group, 0, nullptr);
-		wgpuComputePassEncoderDispatchWorkgroups(Pass, FMath::Min<uint32>((Count + 63) / 64, 65535), (Count + RowElems - 1) / RowElems, 1);
-		wgpuBindGroupRelease(Group);
-		wgpuBufferRelease(Params);
+		// only the view's elements: the rest of the buffer keeps its bytes (a re-encode through the twin can change bit patterns
+		// with no exact twin value, such as a raw-cleared most negative SNORM or a half NaN payload)
+		DispatchPack(Pass, Buffer, Write.Format, ElementRange(Write.Format, Write.FirstElem, Write.EndElem));
 		static int32 Logged = 0;
 		if (Logged++ < 8)
 		{
-			UE_LOGF(LogWebGPU, Display, "Typed UAV writes of %ls on %ls packed back from the expanded copy (%u elements)",
-				GPixelFormats[Write.Format].Name, *Buffer->GetName().ToString(), Elems);
+			UE_LOGF(LogWebGPU, Display, "Typed UAV writes of %ls on %ls packed back from the expanded copy (elements %llu to %llu)",
+				GPixelFormats[Write.Format].Name, *Buffer->GetName().ToString(), (unsigned long long)Write.FirstElem, (unsigned long long)Write.EndElem);
 		}
 	}
 	wgpuComputePassEncoderEnd(Pass);
 	wgpuComputePassEncoderRelease(Pass);
 	GTwinWrites.Reset();
+}
+
+void WebGPURefillTwinInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder)
+{
+	if (!Buffer || !Buffer->Buffer || !Encoder)
+	{
+		return;
+	}
+	// a buffer with a narrow typed view gets its twin now, made and filled in Encoder's order: made at its first bind instead,
+	// it would be filled in a submission of its own that runs before this command buffer, from the bytes before this write,
+	// and keep them (the distance field brick uploads: an 8-bit view of a buffer re-locked every frame lost their first bricks)
+	if (!Buffer->Expanded && Buffer->TwinFormatHint)
+	{
+		WGPUBuffer Twin = nullptr;
+		uint64 TwinOffset = 0, TwinSize = 0;
+		WebGPUExpandedTypedView(Buffer, EPixelFormat(Buffer->TwinFormatHint), 0, Buffer->GetSize(), Twin, TwinOffset, TwinSize, Encoder);
+		return;
+	}
+	// the twin refills right after the write, in the same order (a refill at the next bind would run before it)
+	if (Buffer->Expanded)
+	{
+		const EPixelFormat Format = EPixelFormat(Buffer->ExpandedFormat);
+		Expand(Buffer, PackedKind(Format), GPixelFormats[Format].NumComponents, GPixelFormats[Format].BlockBytes, Encoder);
+		Buffer->ExpandedGeneration = Buffer->WriteGeneration;
+	}
 }
 
 void WebGPUWriteBufferInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder, uint64 Offset, const void* Data, uint64 Size)
@@ -420,22 +648,104 @@ void WebGPUWriteBufferInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder,
 	wgpuBufferUnmap(Staging);
 	wgpuCommandEncoderCopyBufferToBuffer(Encoder, Staging, 0, Buffer->Buffer, Start, Bytes);
 	wgpuBufferRelease(Staging);   // the encoder keeps it until the copy ran
-	// a buffer with a narrow typed view gets its twin now: made at its first bind instead, it would be filled in a submission
-	// of its own that runs before this command buffer, from the bytes before this copy, and keep them (the distance field
-	// brick uploads: an 8-bit view of a buffer re-locked every frame lost their first bricks)
-	if (!Buffer->Expanded && Buffer->TwinFormatHint)
+	WebGPURefillTwinInOrder(Buffer, Encoder);
+}
+
+bool WebGPUClearTypedTwin(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes, uint64 SizeInBytes, const uint32 (&Values)[4],
+	bool bFloat, WGPUCommandEncoder Encoder)
+{
+	const EPacked Kind = PackedKind(Format);
+	if (Kind == EPacked::None || !Buffer || !Buffer->Buffer || !Encoder)
 	{
-		WGPUBuffer Twin = nullptr;
-		uint64 TwinOffset = 0, TwinSize = 0;
-		WebGPUExpandedTypedView(Buffer, EPixelFormat(Buffer->TwinFormatHint), 0, Buffer->GetSize(), Twin, TwinOffset, TwinSize);
+		return false;
 	}
-	// the twin refills right after the copy, in the same order (a refill at the next bind would run before it)
-	if (Buffer->Expanded)
+	const uint32 BlockBytes = GPixelFormats[Format].BlockBytes;
+	const uint32 Comps = GPixelFormats[Format].NumComponents;
+	const uint64 Elems = uint64(Buffer->GetSize()) / BlockBytes;
+	const uint64 FirstElem = OffsetInBytes / BlockBytes;
+	const uint64 EndElem = FMath::Min(Elems, (OffsetInBytes + SizeInBytes) / BlockBytes);
+	if (EndElem <= FirstElem)
 	{
-		const EPixelFormat Format = EPixelFormat(Buffer->ExpandedFormat);
-		Expand(Buffer, PackedKind(Format), GPixelFormats[Format].NumComponents, GPixelFormats[Format].BlockBytes, Encoder);
-		Buffer->ExpandedGeneration = Buffer->WriteGeneration;
+		return true;
 	}
+	// the packed bytes first hold every write so far (twin writes not packed yet: a pixel shader's), then the twin is filled
+	// from them in this encoder's order: the packed words at the range's edges take their other elements from the twin
+	if (WebGPUHasTwinWrites())
+	{
+		WebGPUPackTwinWrites(Encoder);
+	}
+	const bool bWillExpand = !Buffer->Expanded || Buffer->ExpandedFormat != uint8(Format) || Buffer->ExpandedGeneration != Buffer->WriteGeneration;
+	WGPUBuffer Twin = nullptr;
+	uint64 TwinOffset = 0, TwinSize = 0;
+	if (!WebGPUExpandedTypedView(Buffer, Format, 0, Buffer->GetSize(), Twin, TwinOffset, TwinSize, Encoder))
+	{
+		return false;
+	}
+	if (!bWillExpand)
+	{
+		Expand(Buffer, Kind, Comps, BlockBytes, Encoder);   // GPU writes to the packed bytes leave no generation behind
+	}
+	// the view's elements of the twin get the clear value, as the expand shader would decode it from the packed bytes
+	uint32 Words[4] = {};
+	TwinClearWords(Kind, Values, bFloat, Words);
+	const uint64 Stride = uint64(Comps) * 4;
+	const uint64 Bytes = (EndElem - FirstElem) * Stride;
+	bool bZero = true;
+	for (uint32 C = 0; C < Comps; ++C) { bZero &= Words[C] == 0; }
+	if (bZero)
+	{
+		wgpuCommandEncoderClearBuffer(Encoder, Buffer->Expanded, FirstElem * Stride, Bytes);
+	}
+	else
+	{
+		WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+		Desc.size = Bytes;
+		Desc.usage = WGPUBufferUsage_CopySrc;
+		Desc.mappedAtCreation = true;
+		WGPUBuffer Source = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+		uint32* Mapped = static_cast<uint32*>(wgpuBufferGetMappedRange(Source, 0, size_t(Bytes)));
+		for (uint64 Word = 0; Mapped && Word < Bytes / 4; ++Word)
+		{
+			Mapped[Word] = Words[Word % Comps];
+		}
+		wgpuBufferUnmap(Source);
+		wgpuCommandEncoderCopyBufferToBuffer(Encoder, Source, 0, Buffer->Expanded, FirstElem * Stride, Bytes);
+		wgpuBufferRelease(Source);   // the encoder keeps it until the copy ran
+	}
+	// then the packed bytes of the range's elements; the words the range shares with other elements keep their bytes. A uint
+	// clear of a normalized or half format, and any clear of a half format, keep their bits: the pack shader fills the range
+	// with the element's bytes as they are (re-encoded from the twin, the most negative SNORM patterns 0x80 and 0x8000 would
+	// come back as 0x81 and 0x8001, and half NaN payloads and subnormals could change)
+	FPackRange Range = ElementRange(Format, FirstElem, EndElem);
+	if (ClearWritesRawBits(Kind, bFloat))
+	{
+		uint32 RawValues[4] = { Values[0], Values[1], Values[2], Values[3] };
+		uint32 Bits = 0;
+		for (uint32 C = 0; C < 4 && bFloat && ComponentType(Kind, Bits) == EType::Half; ++C)
+		{
+			RawValues[C] = HalfTowardZero(FMath::AsFloat(Values[C]));
+		}
+		uint8 Element[8];
+		RawClearElement(Kind, Comps, RawValues, Element);
+		uint8 Pattern[8];
+		for (uint32 Byte = 0; Byte < 8; ++Byte)
+		{
+			Pattern[Byte] = Element[Byte % BlockBytes];   // every element starts on a multiple of its size
+		}
+		FMemory::Memcpy(Range.Raw, Pattern, sizeof(Pattern));
+		Range.Mode = 2;
+		Range.First = uint32(FirstElem * BlockBytes / 4);
+		Range.End = uint32((EndElem * BlockBytes + 3) / 4);
+	}
+	FExpander& E = Expander();
+	WGPUComputePassDescriptor PassDesc = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+	PassDesc.label = WebGPUString("UE59TypedBufferClear");
+	WGPUComputePassEncoder Pass = wgpuCommandEncoderBeginComputePass(Encoder, &PassDesc);
+	wgpuComputePassEncoderSetPipeline(Pass, E.PackPipeline);
+	DispatchPack(Pass, Buffer, Format, Range);
+	wgpuComputePassEncoderEnd(Pass);
+	wgpuComputePassEncoderRelease(Pass);
+	return true;
 }
 
 void WebGPUNoteBufferWrite(FWebGPUBuffer* Buffer)

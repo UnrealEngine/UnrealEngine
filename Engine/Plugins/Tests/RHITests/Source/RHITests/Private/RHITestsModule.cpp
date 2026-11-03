@@ -69,6 +69,7 @@ static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 
 		RUN_TEST(FRHIBufferTests::Test_RHIClearUAVUint_StructuredBuffer(RHICmdList));
 		RUN_TEST(FRHIBufferTests::Test_RHIClearUAVFloat_StructuredBuffer(RHICmdList));
+		RUN_TEST(FRHIBufferTests::Test_RHICopyAndClear_NarrowTypedBuffer(RHICmdList));
 
 		// Texture2D/3D
 		RUN_TEST(FRHITextureTests::Test_RHIClearUAV_Texture2D(RHICmdList));
