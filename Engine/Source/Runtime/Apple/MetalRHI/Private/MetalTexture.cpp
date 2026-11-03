@@ -716,10 +716,19 @@ void FMetalSurface::Initialize(FRHICommandListBase& RHICmdList)
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	if (BindlessHandle.IsValid())
 	{
-		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-		check(BindlessDescriptorManager);
-		
-		BindlessDescriptorManager->UpdateDescriptor(RHICmdList, BindlessHandle, Texture.get(), EMetalDescriptorUpdateType::Immediate);
+		// Built on the RHI thread: the pool defrag may have relocated the texture since the render thread created it.
+		RHICmdList.EnqueueLambda([Surface = TRefCountPtr<FMetalSurface>(this)](FRHICommandListBase&)
+		{
+			FMetalBindlessDescriptorManager* BindlessDescriptorManager = Surface->Device.GetBindlessDescriptorManager();
+			check(BindlessDescriptorManager);
+
+			BindlessDescriptorManager->UpdateDescriptor(static_cast<FMetalRHICommandContext*>(nullptr), Surface->BindlessHandle, Surface->Texture.get(), EMetalDescriptorUpdateType::Immediate);
+		});
+
+		if (RHICmdList.IsTopOfPipe())
+		{
+			RHICmdList.RHIThreadFence(true);
+		}
 	}
 #endif
 }
