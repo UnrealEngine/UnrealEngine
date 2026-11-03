@@ -281,6 +281,9 @@ void UNiagaraStatelessEmitterDefault::InitModulesAndAttributes()
 	};
 
 	BuildVariables();
+
+	// Set NumShaderOutputVariables as it is not serialized for CDO / native simulations
+	NumShaderOutputVariables = NiagaraStateless::FSimulationShaderDefaultCS::NumOutputComponents;
 }
 
 const FShaderParametersMetadata* UNiagaraStatelessEmitterDefault::GetShaderParametersMetadata() const
