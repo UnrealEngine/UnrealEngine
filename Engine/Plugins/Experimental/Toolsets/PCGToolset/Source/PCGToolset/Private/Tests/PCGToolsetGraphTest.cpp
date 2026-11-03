@@ -10,6 +10,8 @@
 #include "PCGToolset.h"
 #include "Elements/PCGAttributeNoise.h"
 #include "Metadata/PCGMetadataCommon.h"
+#include "Serialization/ObjectReader.h"
+#include "Serialization/ObjectWriter.h"
 #include "StructUtils/PropertyBag.h"
 #include "Tests/PCGToolsetTestFixture.h"
 #include "UObject/SoftObjectPath.h"
@@ -148,6 +150,47 @@ void FPCGToolsetGraphSpec::Define()
 			}
 		});
 
+	});
+
+	Describe(TEXT("SetGraphParams serialization"), [this]()
+	{
+		It(TEXT("preserves the property bag type and values across serialization"), [this]()
+		{
+			UPCGGraph* Graph = PCGToolsetTest::MakeTransientGraph();
+
+			FPCGParamDefinition Actors;
+			Actors.Name = "Actor";
+			Actors.Type = EPCGMetadataTypes::SoftObjectPath;
+			Actors.ContainerType = EPropertyBagContainerType::Array;
+
+			FPCGParamDefinition ScalarControl;
+			ScalarControl.Name = "ScalarControl";
+			ScalarControl.Type = EPCGMetadataTypes::Double;
+			ScalarControl.DefaultValueJson = TEXT("1.0");
+
+			bool bSuccess = false;
+			ExceptionHandler->CaptureErrorsIn([Graph, &Actors, &ScalarControl, &bSuccess]()
+			{
+				bSuccess = UPCGToolset::SetGraphParams(Graph, {Actors, ScalarControl});
+			});
+			if (!TestTrue(TEXT("SetGraphParams succeeded"), bSuccess))
+			{
+				return;
+			}
+
+			FInstancedPropertyBag SourceBag = *Graph->GetUserParametersStruct();
+			TArray<uint8> Bytes;
+			FObjectWriter Writer(Bytes);
+			SourceBag.Serialize(Writer);
+
+			FObjectReader Reader(Bytes);
+			Reader.SetCustomVersions(Writer.GetCustomVersions());
+			FInstancedPropertyBag RestoredBag;
+			RestoredBag.Serialize(Reader);
+
+			TestTrue(TEXT("Property bag type survives serialization"), RestoredBag.GetPropertyBagStruct() == SourceBag.GetPropertyBagStruct());
+			TestTrue(TEXT("Parameter values survive serialization"), RestoredBag.Identical(&SourceBag, 0));
+		});
 	});
 
 	Describe(TEXT("RemoveGraphParams"), [this]()
