@@ -775,6 +775,66 @@ RENDERCORE_API ShaderPlatformMaskType GRayTracingPlatformMask;
 // This takes into account whether RT is globally enabled for the project and specifically enabled on a target platform.
 RENDERCORE_API ShaderPlatformMaskType GRayTracingShadersPlatformMask;
 
+// Specifies whether a platform uses the SimplifiedMaterial ray tracing mode, where only simplified material hit shader and payload are compiled out of all ray tracing pipeline shaders.
+RENDERCORE_API ShaderPlatformMaskType GRayTracingSimplifiedMaterialPlatformMask;
+
+#if WITH_EDITOR
+static TAutoConsoleVariable<int32> CVarRayTracingSimplifiedMaterialOverride(
+	TEXT("r.RayTracing.SimplifiedMaterialOverride"),
+	0,
+	TEXT("Editor only. Switches the editor shader platform between the Full and SimplifiedMaterial ray tracing modes for debugging.\n")
+	TEXT(" 0 - use the target platform RayTracingMode\n")
+	TEXT(" 1 - SimplifiedMaterial\n")
+	TEXT(" 2 - Full"));
+
+static int32 GRayTracingSimplifiedMaterialOverride = 0;
+
+static bool CanApplyRayTracingSimplifiedMaterialOverride()
+{
+	return GIsEditor && !IsRunningCommandlet();
+}
+
+static bool IsRayTracingSimplifiedMaterialOverride(int32 Override)
+{
+	return Override != 0 ? Override == 1 : GRayTracingSimplifiedMaterialPlatformMask[(int)GMaxRHIShaderPlatform];
+}
+#endif
+
+bool IsRayTracingSimplifiedMaterialPlatform(EShaderPlatform ShaderPlatform)
+{
+	if (!ShouldCompileRayTracingShadersForProject(ShaderPlatform, /*bSupportsSimplifiedMaterial*/ true))
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
+	if (ShaderPlatform == GMaxRHIShaderPlatform)
+	{
+		return IsRayTracingSimplifiedMaterialOverride(GRayTracingSimplifiedMaterialOverride);
+	}
+#endif
+	return GRayTracingSimplifiedMaterialPlatformMask[(int)ShaderPlatform];
+}
+
+#if WITH_EDITOR
+bool ApplyRayTracingSimplifiedMaterialOverride()
+{
+	const int32 Override = CVarRayTracingSimplifiedMaterialOverride.GetValueOnGameThread();
+	const bool bChanged = CanApplyRayTracingSimplifiedMaterialOverride()
+		&& ShouldCompileRayTracingShadersForProject(GMaxRHIShaderPlatform, /*bSupportsSimplifiedMaterial*/ true)
+		&& IsRayTracingSimplifiedMaterialOverride(Override) != IsRayTracingSimplifiedMaterialOverride(GRayTracingSimplifiedMaterialOverride);
+
+	if (bChanged)
+	{
+		// Ray tracing pipelines are sized from the mode, so no frame may still be rendering with the old shaders when it changes.
+		FlushRenderingCommands();
+		GRayTracingSimplifiedMaterialOverride = Override;
+	}
+
+	return bChanged;
+}
+#endif
+
 // Specifies whether ray tracing *is* enabled on the current running system (in current game or editor process).
 // This takes into account additional factors, such as concrete current GPU/OS/Driver capability, user-set game graphics options, etc.
 // Only safe to make run-time decisions, such as whether to build acceleration structures and render ray tracing effects.
@@ -814,6 +874,13 @@ RENDERCORE_API void RenderUtilsInit()
 	FReadOnlyCVARCache::Initialize();
 	FShaderPlatformConfig::Initialize();
 
+#if WITH_EDITOR
+	if (CanApplyRayTracingSimplifiedMaterialOverride())
+	{
+		GRayTracingSimplifiedMaterialOverride = CVarRayTracingSimplifiedMaterialOverride.GetValueOnGameThread();
+	}
+#endif
+
 	GForwardShadingPlatformMask.Fill(GUseForwardShading == 1);
 
 	static IConsoleVariable* DBufferVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DBuffer"));
@@ -832,6 +899,7 @@ RENDERCORE_API void RenderUtilsInit()
 	GNaniteFallbackMeshesPlatformMask.Fill(true);
 	GRayTracingPlatformMask.Fill(false);
 	GRayTracingShadersPlatformMask.Fill(false);
+	GRayTracingSimplifiedMaterialPlatformMask.Fill(false);
 
 #if WITH_EDITOR
 	ITargetPlatformManagerModule* TargetPlatformManager = GetTargetPlatformManager();
@@ -881,7 +949,9 @@ RENDERCORE_API void RenderUtilsInit()
 				TArray<FName> PlatformRayTracingShaderFormats;
 				TargetPlatformSettings->GetRayTracingShaderFormats(PlatformRayTracingShaderFormats);
 
-				const bool bRayTracingShadersEnabled = TargetPlatformSettings->GetRayTracingMode() == ERayTracingRuntimeMode::Full;
+				const ERayTracingRuntimeMode RayTracingRuntimeMode = TargetPlatformSettings->GetRayTracingMode();
+				const bool bRayTracingShadersEnabled = RayTracingRuntimeMode == ERayTracingRuntimeMode::Full || RayTracingRuntimeMode == ERayTracingRuntimeMode::SimplifiedMaterial;
+				const bool bRayTracingSimplifiedMaterial = RayTracingRuntimeMode == ERayTracingRuntimeMode::SimplifiedMaterial;
 
 				for (FName FormatName : PlatformRayTracingShaderFormats)
 				{
@@ -896,6 +966,7 @@ RENDERCORE_API void RenderUtilsInit()
 						uint32 ShaderPlatformIndex = static_cast<uint32>(ShaderPlatform);
 						GRayTracingPlatformMask[ShaderPlatformIndex] = true;
 						GRayTracingShadersPlatformMask[ShaderPlatformIndex] = bRayTracingShadersEnabled;
+						GRayTracingSimplifiedMaterialPlatformMask[ShaderPlatformIndex] = bRayTracingSimplifiedMaterial;
 					}
 				}
 			}
@@ -909,7 +980,8 @@ RENDERCORE_API void RenderUtilsInit()
 		GDBufferPlatformMask.Fill(MobileDBufferCVar && MobileDBufferCVar->GetInt());
 	}
 
-	// Static platform capability is applied by RHISupportsRayTracing*(ShaderPlatform) in the accessors in IsRayTracingEnabledForProject(...) and ShouldCompileRayTracingShadersForProject(...).
+	// Static platform capability is applied by RHISupportsRayTracing*(ShaderPlatform) in the accessors in IsRayTracingEnabledForProject(...)
+	// and ShouldCompileRayTracingShadersForProject(...).
 	if (RayTracingCVar && RayTracingCVar->GetInt())
 	{
 		// This can be overridden below based on project platform settings.
@@ -947,6 +1019,10 @@ RENDERCORE_API void RenderUtilsInit()
 				if (RayTracingModeString.Equals(TEXT("Inline"), ESearchCase::IgnoreCase))
 				{
 					GRayTracingShadersPlatformMask.Fill(false);
+				}
+				else if (RayTracingModeString.Equals(TEXT("SimplifiedMaterial"), ESearchCase::IgnoreCase))
+				{
+					GRayTracingSimplifiedMaterialPlatformMask.Fill(true);
 				}
 				else if (RayTracingModeString.Equals(TEXT("Full"), ESearchCase::IgnoreCase))
 				{
@@ -1836,12 +1912,13 @@ bool IsRayTracingEnabledForProject(EShaderPlatform ShaderPlatform)
 	return RHISupportsRayTracing(ShaderPlatform) && RHISupportsInlineRayTracing(ShaderPlatform) && GRayTracingPlatformMask[(int)ShaderPlatform];
 }
 
-bool ShouldCompileRayTracingShadersForProject(EShaderPlatform ShaderPlatform)
+bool ShouldCompileRayTracingShadersForProject(EShaderPlatform ShaderPlatform, bool bSupportsSimplifiedMaterial)
 {
 	return RHISupportsRayTracingShaders(ShaderPlatform)
 		&& GRayTracingShadersPlatformMask[(int)ShaderPlatform]
 		&& IsRayTracingEnabledForProject(ShaderPlatform)
-		&& IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6);
+		&& IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6)
+		&& (bSupportsSimplifiedMaterial || !IsRayTracingSimplifiedMaterialPlatform(ShaderPlatform));
 }
 
 bool ShouldCompileRayTracingCallableShadersForProject(EShaderPlatform ShaderPlatform)
@@ -1885,10 +1962,10 @@ bool IsRayTracingEnabled(EShaderPlatform ShaderPlatform)
 	return IsRayTracingEnabled() && IsRayTracingEnabledForProject(ShaderPlatform) && (IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6) || IsVulkanMobileSM5Platform(ShaderPlatform));
 }
 
-bool CanUseRayTracingShaders(EShaderPlatform ShaderPlatform)
+bool CanUseRayTracingShaders(EShaderPlatform ShaderPlatform, bool bSupportsSimplifiedMaterial)
 {
 	// Any kind of ray tracing requires also inline support
-	return GRHISupportsRayTracingShaders && GRHISupportsInlineRayTracing && ShouldCompileRayTracingShadersForProject(ShaderPlatform);
+	return GRHISupportsRayTracingShaders && GRHISupportsInlineRayTracing && ShouldCompileRayTracingShadersForProject(ShaderPlatform, bSupportsSimplifiedMaterial);
 }
 
 bool CanUseInlineRayTracing(EShaderPlatform ShaderPlatform)

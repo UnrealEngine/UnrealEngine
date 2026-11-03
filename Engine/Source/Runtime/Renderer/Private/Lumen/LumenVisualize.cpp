@@ -1003,7 +1003,8 @@ void VisualizeLumenScene(
 			case VISUALIZE_MODE_SURFACE_CACHE:
 				if (Lumen::UseHardwareRayTracing(*View.Family) && LumenWorldCache::IsEnabled(*View.Family))
 				{
-					LabelText = TEXT("Lumen World Cache, Pink - hash collision, Yellow - missing entry");
+					LabelText = FString::Printf(TEXT("Lumen World Cache, Pink - hash collision, Yellow - missing entry, SmpMat=%d"),
+						IsRayTracingSimplifiedMaterialPlatform(View.GetShaderPlatform()) ? 1 : 0);
 				}
 				else
 				{
