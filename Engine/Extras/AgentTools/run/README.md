@@ -21,4 +21,4 @@ python Engine\Extras\AgentTools\run\scoreboard.py --dir <folder> add <run dir>
 ```
 
 GPU RHIs (`--rhi d3d12|d3d11|es31|vulkan|webgpu`) render off-screen unless `--windowed`. On a shared machine they go through
-that machine's GPU gate (on the 5.9 ThreadRipper: `heavy_lock.py run ... --gpu`).
+that machine's GPU gate, if it has one.

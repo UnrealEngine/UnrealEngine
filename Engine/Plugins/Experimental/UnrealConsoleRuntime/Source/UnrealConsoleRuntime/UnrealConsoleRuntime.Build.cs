@@ -59,7 +59,7 @@ public class UnrealConsoleRuntime : ModuleRules
 			"SlateCore",
 		});
 
-		// UE59_COMPAT (lane uc, CON-4): UE6 split ToolsetCore and ToolsetRegistryEditor out of ToolsetRegistry; 5.9 has
+		// UE59_COMPAT (CON-4): UE6 split ToolsetCore and ToolsetRegistryEditor out of ToolsetRegistry; 5.9 has
 		// them once the AI stack lands at the UE6 pin (MCP-1, MCP-3). Until then UC builds against 5.8's single
 		// ToolsetRegistry module and 5.8's MCP server API (UnrealConsoleCompat.h, UC_WITH_TOOLSETCORE).
 		bool bHasToolsetCore = System.IO.Directory.Exists(System.IO.Path.Combine(EngineDirectory, "Source", "Runtime", "ToolsetCore"))
