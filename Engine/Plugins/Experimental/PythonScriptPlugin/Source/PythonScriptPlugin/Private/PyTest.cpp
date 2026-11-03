@@ -204,7 +204,6 @@ FInstancedStruct UPyTestObject::FuncTakingInstancedStruct(const FInstancedStruct
 	return InStruct;
 }
 
-#if 0 // UE59 compat: FVariant test functions (UE6 59381994; PY-32); matches PyTest.h's #if 0 (review R5 P30)
 FVariant UPyTestObject::FuncTakingVariant(const FVariant& InVariant) const
 {
 	return InVariant;
@@ -235,8 +234,6 @@ TArray<FVariant> UPyTestObject::GetVariantsWithNoPythonForm()
 		FVariant(FPyTestCustomVariantValue{ 3 }),
 	};
 }
-
-#endif // UE59 compat
 
 void UPyTestObject::FuncTakingPyTestStructDefault(const FPyTestStruct& InStruct)
 {
