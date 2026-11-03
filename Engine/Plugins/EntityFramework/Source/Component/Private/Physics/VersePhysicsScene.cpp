@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Physics/VersePhysicsScene.h"
 
+#include "Chaos/ImplicitObject.h"
 #include "Chaos/PhysicsObjectInterface.h"
 #include "Chaos/Sphere.h"
 #include "CollisionShape.h"
@@ -60,7 +61,7 @@ void DebugDrawLineTraceResults(const FVector3d& Start, const FVector3d& Delta, c
 #endif
 }
 
-void DebugDrawTraceResults(const Chaos::FImplicitObjectPtr& Shape, const FTransform3d& ShapeTransform, const FVector4d& TraceVector, const TArrayView<FHitResult>& Hits)
+void DebugDrawTraceResults(const Chaos::FImplicitObject* Shape, const FTransform3d& ShapeTransform, const FVector4d& TraceVector, const TArrayView<FHitResult>& Hits)
 {
 #if CHAOS_DEBUG_DRAW
 	if (!bPhysicsSceneDebugDrawTraces)
@@ -70,7 +71,7 @@ void DebugDrawTraceResults(const Chaos::FImplicitObjectPtr& Shape, const FTransf
 
 	DebugDrawLineTraceResults(ShapeTransform.GetTranslation(), TraceVector, Hits, FColor::Green);
 
-	if (Shape.IsValid())
+	if (Shape != nullptr)
 	{
 		for (const FHitResult& Hit : Hits)
 		{
@@ -80,7 +81,7 @@ void DebugDrawTraceResults(const Chaos::FImplicitObjectPtr& Shape, const FTransf
 #endif
 }
 
-void DebugDrawOverlapResults(const Chaos::FImplicitObjectPtr& Shape, const FTransform3d& ShapeTransform, const TArrayView<FOverlapResult>& Hits)
+void DebugDrawOverlapResults(const Chaos::FImplicitObject* Shape, const FTransform3d& ShapeTransform, const TArrayView<FOverlapResult>& Hits)
 {
 #if CHAOS_DEBUG_DRAW
 	if (!bPhysicsSceneDebugDrawOverlaps)
@@ -91,7 +92,7 @@ void DebugDrawOverlapResults(const Chaos::FImplicitObjectPtr& Shape, const FTran
 	FColor QueryShapeColor = (Hits.IsEmpty()) ? FColor::Black : FColor::Cyan;
 	FColor HitShapeColor = FColor::Red;
 
-	if (Shape.IsValid())
+	if (Shape != nullptr)
 	{
 		Chaos::DebugDraw::DrawShape(ShapeTransform, Shape, nullptr, QueryShapeColor, 0.0f);
 	}
@@ -107,6 +108,70 @@ void DebugDrawOverlapResults(const Chaos::FImplicitObjectPtr& Shape, const FTran
 		}
 	}
 #endif
+}
+
+namespace
+{
+	// Replaces each component of Scale that is nearly zero with a small number. This uses the same test and value as
+	// GetValidRigidBodyTransform in VerseRigidBody.cpp and ComputeScalingVectors in BodyInstance.cpp, so that the query
+	// scale is the same as the scale of the physics body.
+	FVector GetValidQueryScale(const FVector& Scale)
+	{
+		return FVector(
+			FMath::IsNearlyZero(Scale.X) ? UE_KINDA_SMALL_NUMBER : Scale.X,
+			FMath::IsNearlyZero(Scale.Y) ? UE_KINDA_SMALL_NUMBER : Scale.Y,
+			FMath::IsNearlyZero(Scale.Z) ? UE_KINDA_SMALL_NUMBER : Scale.Z);
+	}
+
+	// Returns the scale of InOwnerQueryTransform divided by the scale of InOwnerCurrentTransform, for each component
+	FVector GetRelativeQueryScale(const FTransform& InOwnerQueryTransform, const FTransform& InOwnerCurrentTransform)
+	{
+		return GetValidQueryScale(InOwnerQueryTransform.GetScale3D()) /
+			GetValidQueryScale(InOwnerCurrentTransform.GetScale3D());
+	}
+
+	// Creates the geometry of each shape in Shapes at Scale, in the same way as FBodyInstance::UpdateBodyScale. Shapes
+	// must be all the shapes of the physics body of BodyInstance. OutGeometry receives one entry for each shape. An
+	// entry is null if FBodyInstance::UpdateBodyScale cannot scale the type of its shape.
+	void CreateShapeGeometryAtScale(
+		const FBodyInstance& BodyInstance, const TArray<Chaos::FShapeInstanceProxy*>& Shapes, const FVector& Scale,
+		TArray<Chaos::FImplicitObjectPtr>& OutGeometry)
+	{
+		TArray<FPhysicsShapeHandle> ShapeHandles;
+		ShapeHandles.Reserve(Shapes.Num());
+		for (Chaos::FShapeInstanceProxy* Shape : Shapes)
+		{
+			ShapeHandles.Emplace(Shape, BodyInstance.GetPhysicsActor());
+		}
+		BodyInstance.CreateScaledShapeGeometry_AssumesLocked(ShapeHandles, Scale, OutGeometry);
+		check(OutGeometry.Num() == Shapes.Num());
+	}
+
+	// Returns Shape with Scale applied in the local space of the shape, in the same way as the shapes of a physics
+	// body are scaled. Negative components of Scale are treated as positive.
+	// - A sphere scales its radius by the smallest component of Scale.
+	// - A capsule (along Z) scales its radius by the larger of the X and Y components, and its half height by the Z
+	//   component. The half height includes the radius. The radius is limited to the half height.
+	FCollisionShape GetScaledCollisionShape(const FCollisionShape& Shape, const FVector& Scale)
+	{
+		const FVector AbsScale = Scale.GetAbs();
+		switch (Shape.ShapeType)
+		{
+		case ECollisionShape::Box:
+			return FCollisionShape::MakeBox(Shape.GetBox() * AbsScale);
+		case ECollisionShape::Sphere:
+			return FCollisionShape::MakeSphere(static_cast<float>(Shape.GetSphereRadius() * AbsScale.GetMin()));
+		case ECollisionShape::Capsule:
+		{
+			const float HalfHeight = static_cast<float>(Shape.GetCapsuleHalfHeight() * AbsScale.Z);
+			const float Radius = FMath::Min(
+				static_cast<float>(Shape.GetCapsuleRadius() * FMath::Max(AbsScale.X, AbsScale.Y)), HalfHeight);
+			return FCollisionShape::MakeCapsule(Radius, HalfHeight);
+		}
+		default:
+			return Shape;
+		}
+	}
 }
 
 void verse::AddIgnoreActorsToQueryParamsFromShapes(const TArrayView<Chaos::FShapeInstanceProxy*>& Shapes, FCollisionQueryParams& InOutParams)
@@ -418,7 +483,8 @@ namespace verse
 	}
 
 	void FVersePhysicsScene::OverlapRigidBodyInternal(
-		FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
+		FVerseRigidBody* InRigidBody, const FTransform3d& InOwnerQueryTransform,
+		const FTransform3d& InOwnerCurrentTransform,
 		const TFunctionRef<void(const FOverlapResult& Hit, int32 SourceShapeIndex)>& InResultVisitor) const
 	{
 		using namespace Chaos;
@@ -475,22 +541,39 @@ namespace verse
 		// (If you want that behaviour, sweep each object separately)
 		AddIgnoreActorsToQueryParamsFromShapes(Interface->GetAllThreadShapes(PhysicsObjects), QueryParams);
 
-		const FTransform ComponentToQuery = InQueryTransform;
-		FTransform WorldToComponent = InOwnerTransform;
-		WorldToComponent.SetScale3D(FVector::One());
-		WorldToComponent = WorldToComponent.Inverse();
+		// The transforms of the physics objects have no scale, because the current scale of the owner is in their
+		// geometry. So the scale of the owner is removed from CurrentWorldToOwner, and QueryOwnerToWorld has only the
+		// scale relative to the current scale. This scales the offset of each physics object from the owner.
+		FTransform QueryOwnerToWorld = InOwnerQueryTransform;
+		QueryOwnerToWorld.SetScale3D(GetRelativeQueryScale(InOwnerQueryTransform, InOwnerCurrentTransform));
+		FTransform CurrentWorldToOwner = InOwnerCurrentTransform;
+		CurrentWorldToOwner.SetScale3D(FVector::One());
+		CurrentWorldToOwner = CurrentWorldToOwner.Inverse();
 
 		int SourceDummyShapeIndex = -1;
 		TArray<FOverlapResult> Hits;
+
+		// The query scale is usually the same as the current scale. Then the current geometry of each shape already
+		// has the query scale. If the scales are different, each shape is rebuilt at the query scale.
+		const FVector QueryScale = InOwnerQueryTransform.GetScale3D();
+		const bool bRebuildShapes = !QueryScale.Equals(InOwnerCurrentTransform.GetScale3D(), UE_KINDA_SMALL_NUMBER);
+		TArray<Chaos::FImplicitObjectPtr> RebuiltGeometry;
 		for (Chaos::FPhysicsObjectHandle PhysicsObject : PhysicsObjects)
 		{
 			TArray<Chaos::FShapeInstanceProxy*> Shapes = Interface->GetAllThreadShapes({ &PhysicsObject, 1 });
 
-			const FTransform ObjectToWorld = Interface->GetTransform(PhysicsObject);
-			const FTransform ObjectToQuery = ComponentToQuery * WorldToComponent * ObjectToWorld;
+			const FTransform CurrentObjectToWorld = Interface->GetTransform(PhysicsObject);
+			const FTransform ObjectToOwner = CurrentObjectToWorld * CurrentWorldToOwner;
+			const FTransform QueryObjectToWorld = ObjectToOwner * QueryOwnerToWorld;
 
-			for (Chaos::FShapeInstanceProxy* Shape : Shapes)
+			if (bRebuildShapes)
 			{
+				CreateShapeGeometryAtScale(InRigidBody->GetBodyInstance(), Shapes, QueryScale, RebuiltGeometry);
+			}
+
+			for (int32 ShapeIndex = 0; ShapeIndex < Shapes.Num(); ++ShapeIndex)
+			{
+				Chaos::FShapeInstanceProxy* Shape = Shapes[ShapeIndex];
 				++SourceDummyShapeIndex;
 
 				if (!Shape->GetQueryEnabled())
@@ -505,10 +588,31 @@ namespace verse
 					continue;	//we skip complex shapes - should this respect ComplexAsSimple?
 				}
 
-				Hits.Reset();
-				FPhysicsInterface::GeomOverlapMulti(World, GeomCollection, ObjectToQuery.GetLocation(), ObjectToQuery.GetRotation(), Hits, TraceChannel, QueryParams, ResponseParams, ObjectParams);
+				// A rebuilt shape is null if FBodyInstance::UpdateBodyScale cannot scale its type. Then the query uses
+				// the current geometry.
+				const Chaos::FImplicitObject* RebuiltShapeGeometry =
+					bRebuildShapes ? RebuiltGeometry[ShapeIndex].GetReference() : nullptr;
 
-				DebugDrawOverlapResults(Interface->GetGeometry(PhysicsObjects[0]), ObjectToQuery, Hits);
+				Hits.Reset();
+				if (RebuiltShapeGeometry)
+				{
+					FPhysicsInterface::GeomOverlapMulti(
+						World, *RebuiltShapeGeometry,
+						QueryObjectToWorld.GetLocation(), QueryObjectToWorld.GetRotation(),
+						Hits, TraceChannel, QueryParams, ResponseParams, ObjectParams);
+				}
+				else
+				{
+					FPhysicsInterface::GeomOverlapMulti(
+						World, GeomCollection, QueryObjectToWorld.GetLocation(), QueryObjectToWorld.GetRotation(),
+						Hits, TraceChannel, QueryParams, ResponseParams, ObjectParams);
+				}
+
+				// The geometry of the shape is at the query scale, so the draw transform has no scale
+				const Chaos::FImplicitObject* DrawGeometry =
+					RebuiltShapeGeometry ? RebuiltShapeGeometry : Shape->GetGeometry();
+				const FTransform DrawTransform(QueryObjectToWorld.GetRotation(), QueryObjectToWorld.GetLocation());
+				DebugDrawOverlapResults(DrawGeometry, DrawTransform, Hits);
 
 				for (const FOverlapResult& Hit : Hits)
 				{
@@ -520,17 +624,18 @@ namespace verse
 	}
 
 	void FVersePhysicsScene::OverlapRigidBody(
-		FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
+		FVerseRigidBody* InRigidBody, const FTransform3d& InOwnerQueryTransform,
+		const FTransform3d& InOwnerCurrentTransform,
 		const FOverlapHitFunctorRef& InOutHitCollector) const
 	{
-		OverlapRigidBodyInternal(InRigidBody, InQueryTransform, InOwnerTransform,
-			[this, InRigidBody, &InQueryTransform, &InOutHitCollector](const FOverlapResult& Hit, int32 /*SourceShapeIndex*/)
+		OverlapRigidBodyInternal(InRigidBody, InOwnerQueryTransform, InOwnerCurrentTransform,
+			[this, InRigidBody, &InOwnerQueryTransform, &InOutHitCollector](const FOverlapResult& Hit, int32 /*SourceShapeIndex*/)
 			{
 				// TODO: This should be the child entity that owns the Shape.
 				// Currently we do not support welding so it will always be the rigid body entity.
 				// Null source mesh_part: the query geometry is a whole mesh_component. The owner is
 				// not cast to mesh_component, since a body may be owned by a non-mesh component.
-				for (overlap_hit& OverlapHit : FromFOverlapResult(Hit, InRigidBody->GetOwner(), nullptr, InQueryTransform, QueryConvertor, GetHitPlaceholders()))
+				for (overlap_hit& OverlapHit : FromFOverlapResult(Hit, InRigidBody->GetOwner(), nullptr, InOwnerQueryTransform, QueryConvertor, GetHitPlaceholders()))
 				{
 					if (OverlapHit.TargetComponent.IsInitialized())
 					{
@@ -541,12 +646,13 @@ namespace verse
 	}
 
 	void FVersePhysicsScene::EntityOverlapRigidBody(
-		FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
+		FVerseRigidBody* InRigidBody, const FTransform3d& InOwnerQueryTransform,
+		const FTransform3d& InOwnerCurrentTransform,
 		const FEntityHitFunctorRef& InOutEntityCollector)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FVersePhysicsScene::EntityOverlapRigidBody);
 
-		OverlapRigidBodyInternal(InRigidBody, InQueryTransform, InOwnerTransform,
+		OverlapRigidBodyInternal(InRigidBody, InOwnerQueryTransform, InOwnerCurrentTransform,
 			[this, &InOutEntityCollector](const FOverlapResult& Hit, int32 /*SourceShapeIndex*/)
 			{
 				// No hit is built here, so no placeholders are needed.
@@ -558,7 +664,8 @@ namespace verse
 	}
 
 	void FVersePhysicsScene::TraceRigidBody(
-		FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FVector3d& InQueryTraceDelta, const FTransform3d& InOwnerTransform,
+		FVerseRigidBody* InRigidBody, const FTransform3d& InOwnerQueryTransform, const FVector3d& InTraceDelta,
+		const FTransform3d& InOwnerCurrentTransform,
 		const FSweepHitFunctorRef& InOutHitCollector) const
 	{
 		if ((World == nullptr) || (InRigidBody == nullptr) || (InRigidBody->GetOwner() == nullptr))
@@ -610,22 +717,40 @@ namespace verse
 		// (If you want that behaviour, sweep each objects separately)
 		AddIgnoreActorsToQueryParamsFromShapes(Interface->GetAllThreadShapes(PhysicsObjects), QueryParams);
 
-		const FTransform ComponentToQuery = InQueryTransform;
-		FTransform WorldToComponent = InOwnerTransform;
-		WorldToComponent.SetScale3D(FVector::One());
-		WorldToComponent = WorldToComponent.Inverse();
+		// The transforms of the physics objects have no scale, because the current scale of the owner is in their
+		// geometry. So the scale of the owner is removed from CurrentWorldToOwner, and QueryOwnerToWorld has only the
+		// scale relative to the current scale. This scales the offset of each physics object from the owner.
+		FTransform QueryOwnerToWorld = InOwnerQueryTransform;
+		QueryOwnerToWorld.SetScale3D(GetRelativeQueryScale(InOwnerQueryTransform, InOwnerCurrentTransform));
+		FTransform CurrentWorldToOwner = InOwnerCurrentTransform;
+		CurrentWorldToOwner.SetScale3D(FVector::One());
+		CurrentWorldToOwner = CurrentWorldToOwner.Inverse();
 
 		TArray<FHitResult> AllHits;
 		TArray<FHitResult> Hits;
+
+		// The query scale is usually the same as the current scale. Then the current geometry of each shape already
+		// has the query scale. If the scales are different, each shape is rebuilt at the query scale.
+		const FVector QueryScale = InOwnerQueryTransform.GetScale3D();
+		const bool bRebuildShapes = !QueryScale.Equals(InOwnerCurrentTransform.GetScale3D(), UE_KINDA_SMALL_NUMBER);
+		TArray<Chaos::FImplicitObjectPtr> RebuiltGeometry;
 		for (Chaos::FPhysicsObjectHandle PhysicsObject : PhysicsObjects)
 		{
 			TArray<Chaos::FShapeInstanceProxy*> Shapes = Interface->GetAllThreadShapes({ &PhysicsObject, 1 });
 
-			const FTransform ObjectToWorld = Interface->GetTransform(PhysicsObject);
-			const FTransform ObjectToQuery = ComponentToQuery * WorldToComponent * ObjectToWorld;
+			const FTransform CurrentObjectToWorld = Interface->GetTransform(PhysicsObject);
+			const FTransform ObjectToOwner = CurrentObjectToWorld * CurrentWorldToOwner;
+			const FTransform QueryObjectToWorld = ObjectToOwner * QueryOwnerToWorld;
 
-			for (Chaos::FShapeInstanceProxy* Shape : Shapes)
+			if (bRebuildShapes)
 			{
+				CreateShapeGeometryAtScale(InRigidBody->GetBodyInstance(), Shapes, QueryScale, RebuiltGeometry);
+			}
+
+			for (int32 ShapeIndex = 0; ShapeIndex < Shapes.Num(); ++ShapeIndex)
+			{
+				Chaos::FShapeInstanceProxy* Shape = Shapes[ShapeIndex];
+
 				if (!Shape->GetQueryEnabled())
 				{
 					continue;
@@ -642,10 +767,29 @@ namespace verse
 					continue;
 				}
 
-				FPhysicsGeometryCollection GeomCollection = FPhysicsInterface::GetGeometryCollection(ShapeHandle);
-				FPhysicsInterface::GeomSweepMulti(World, GeomCollection, ObjectToQuery.GetRotation(), Hits, ObjectToQuery.GetLocation(), ObjectToQuery.GetLocation() + InQueryTraceDelta, TraceChannel, QueryParams, ResponseParams.CollisionResponse);
+				// A rebuilt shape is null if FBodyInstance::UpdateBodyScale cannot scale its type. Then the sweep uses
+				// the current geometry.
+				const Chaos::FImplicitObject* RebuiltShapeGeometry =
+					bRebuildShapes ? RebuiltGeometry[ShapeIndex].GetReference() : nullptr;
 
-				DebugDrawTraceResults(Interface->GetGeometry(PhysicsObjects[0]), ObjectToQuery, InQueryTraceDelta, Hits);
+				const FVector SweepStart = QueryObjectToWorld.GetLocation();
+				const FVector SweepEnd = SweepStart + InTraceDelta;
+				if (RebuiltShapeGeometry)
+				{
+					FPhysicsInterface::GeomSweepMulti(
+						World, *RebuiltShapeGeometry, QueryObjectToWorld.GetRotation(), Hits, SweepStart, SweepEnd,
+						TraceChannel, QueryParams, ResponseParams.CollisionResponse);
+				}
+				else
+				{
+					FPhysicsGeometryCollection GeomCollection = FPhysicsInterface::GetGeometryCollection(ShapeHandle);
+					FPhysicsInterface::GeomSweepMulti(World, GeomCollection, QueryObjectToWorld.GetRotation(), Hits,
+						SweepStart, SweepEnd, TraceChannel, QueryParams, ResponseParams.CollisionResponse);
+				}
+
+				const Chaos::FImplicitObject* DrawGeometry =
+					RebuiltShapeGeometry ? RebuiltShapeGeometry : Shape->GetGeometry();
+				DebugDrawTraceResults(DrawGeometry, QueryObjectToWorld, InTraceDelta, Hits);
 
 				AllHits.Append(MoveTemp(Hits));
 				Hits.Reset();
@@ -667,7 +811,7 @@ namespace verse
 			// Source mesh_part is deliberately null: the query geometry here is a whole
 			// mesh_component, not one of its mesh_parts.
 			// Owner passed as-is; see the note in OverlapRigidBody.
-			for (sweep_hit& SweepHit : FromFHitResult(Hit, InRigidBody->GetOwner(), nullptr, InQueryTransform, QueryConvertor, GetHitPlaceholders()))
+			for (sweep_hit& SweepHit : FromFHitResult(Hit, InRigidBody->GetOwner(), nullptr, InOwnerQueryTransform, QueryConvertor, GetHitPlaceholders()))
 			{
 				if (SweepHit.TargetComponent.IsInitialized())
 				{
@@ -695,8 +839,11 @@ namespace verse
 		ECollisionChannel QueryChannel = ECollisionChannel::ECC_Visibility;
 		FCollisionQueryParams QueryParams = FCollisionQueryParams();
 		FCollisionResponseParams QueryResponses = FCollisionResponseParams(ECR_Overlap);
-		FCollisionShape QueryShape = InShape->GetFCollisionShape();
 		FTransform3d QueryShapeTransform = InShape->GetLocalFTransform() * InShapeTransform;
+		// The scale of QueryShapeTransform includes the scale of InShapeTransform and the scale of the local transform
+		// of InShape
+		FCollisionShape QueryShape =
+			GetScaledCollisionShape(InShape->GetFCollisionShape(), QueryShapeTransform.GetScale3D());
 
 		TArray<FOverlapResult> Hits;
 
@@ -741,8 +888,11 @@ namespace verse
 		ECollisionChannel QueryChannel = ECollisionChannel::ECC_Visibility;
 		FCollisionQueryParams QueryParams = FCollisionQueryParams();
 		FCollisionResponseParams QueryResponses = FCollisionResponseParams(ECR_Overlap);
-		FCollisionShape QueryShape = InShape->GetFCollisionShape();
 		FTransform3d QueryShapeTransform = InShape->GetLocalFTransform() * InShapeTransform;
+		// The scale of QueryShapeTransform includes the scale of InShapeTransform and the scale of the local transform
+		// of InShape
+		FCollisionShape QueryShape =
+			GetScaledCollisionShape(InShape->GetFCollisionShape(), QueryShapeTransform.GetScale3D());
 
 		TArray<FHitResult> Hits;
 

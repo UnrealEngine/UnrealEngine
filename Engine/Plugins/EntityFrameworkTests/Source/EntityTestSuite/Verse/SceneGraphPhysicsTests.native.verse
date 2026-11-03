@@ -27,6 +27,14 @@ TestPhysicsHook<epic_internal> := module:
     # because the folder it sits in is uploaded and only the failures are worth reading.
     EndCVD<epic_internal><native>(TestcaseName:string, bPassed:logic):void
 
+    # FORT-944769: calls FVersePhysicsScene::EntityOverlapRigidBody for the physics body of the mesh_component of
+    # QueryEntity, and returns how many of the overlaps are with TargetEntity. Returns -1 if QueryEntity has no physics
+    # body. OwnerCurrentTransform is passed as the current transform of the owner, so a test can make the physics body
+    # look offset from its owner.
+    CountEntityOverlapRigidBodyHits<epic_internal><native>(
+        QueryEntity:entity, OwnerQueryTransform:transform, OwnerCurrentTransform:transform, TargetEntity:entity
+        )<transacts>:int
+
     # Recorded seconds RunTest reserves per testcase. Nothing here is measured yet, so this is one flat
     # assumption picked to clear the slowest testcase by a wide margin (Test_LUF asks for 40s).
     CVDTestcaseTimeoutSeconds:float = 120.0
@@ -147,6 +155,17 @@ TestPhysicsHook<epic_internal> := module:
         Test_SameFrameRemoveVisibleToOverlapQuery
         Test_SameFrameRemoveVisibleToSweepQuery
         Test_SameFrameAddedChildVisibleToOverlapQuery
+        Test_FindOverlapHits_UsesQueryScale
+        Test_FindOverlapHits_QueryScaleReplacesEntityScale
+        Test_FindSweepHits_UsesQueryScale
+        Test_OverlapRigidBody_KeepsBodyTransformRelativeToOwner
+        Test_FindOverlapHits_VolumeUsesQueryScale
+        Test_FindOverlapHits_CapsuleVolumeUsesQueryScale
+        Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight
+        Test_FindSweepHits_VolumeUsesQueryScale
+        Test_FindOverlapHits_NonUniformEntityScale
+        Test_EntityScaleChange_ScalesSphereBody
+        Test_EntityScaleChange_ScalesCubeBody
 
     # These names key the CVD recording, so they have to stay stable and match the spelling the automation spec uses.
     @available{MinUploadedAtFNVersion := 4100}
@@ -226,6 +245,17 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_SameFrameRemoveVisibleToOverlapQuery => "Test_SameFrameRemoveVisibleToOverlapQuery"
             physics_test.Test_SameFrameRemoveVisibleToSweepQuery => "Test_SameFrameRemoveVisibleToSweepQuery"
             physics_test.Test_SameFrameAddedChildVisibleToOverlapQuery => "Test_SameFrameAddedChildVisibleToOverlapQuery"
+            physics_test.Test_FindOverlapHits_UsesQueryScale => "Test_FindOverlapHits_UsesQueryScale"
+            physics_test.Test_FindOverlapHits_QueryScaleReplacesEntityScale => "Test_FindOverlapHits_QueryScaleReplacesEntityScale"
+            physics_test.Test_FindSweepHits_UsesQueryScale => "Test_FindSweepHits_UsesQueryScale"
+            physics_test.Test_OverlapRigidBody_KeepsBodyTransformRelativeToOwner => "Test_OverlapRigidBody_KeepsBodyTransformRelativeToOwner"
+            physics_test.Test_FindOverlapHits_VolumeUsesQueryScale => "Test_FindOverlapHits_VolumeUsesQueryScale"
+            physics_test.Test_FindOverlapHits_CapsuleVolumeUsesQueryScale => "Test_FindOverlapHits_CapsuleVolumeUsesQueryScale"
+            physics_test.Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight => "Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight"
+            physics_test.Test_FindSweepHits_VolumeUsesQueryScale => "Test_FindSweepHits_VolumeUsesQueryScale"
+            physics_test.Test_FindOverlapHits_NonUniformEntityScale => "Test_FindOverlapHits_NonUniformEntityScale"
+            physics_test.Test_EntityScaleChange_ScalesSphereBody => "Test_EntityScaleChange_ScalesSphereBody"
+            physics_test.Test_EntityScaleChange_ScalesCubeBody => "Test_EntityScaleChange_ScalesCubeBody"
         if:
             String := Mapping[In]
         then:
@@ -750,6 +780,28 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_SameFrameRemoveVisibleToSweepQuery()
                 physics_test.Test_SameFrameAddedChildVisibleToOverlapQuery =>
                     set Result = Test_SameFrameAddedChildVisibleToOverlapQuery()
+                physics_test.Test_FindOverlapHits_UsesQueryScale =>
+                    set Result = Test_FindOverlapHits_UsesQueryScale()
+                physics_test.Test_FindOverlapHits_QueryScaleReplacesEntityScale =>
+                    set Result = Test_FindOverlapHits_QueryScaleReplacesEntityScale()
+                physics_test.Test_FindSweepHits_UsesQueryScale =>
+                    set Result = Test_FindSweepHits_UsesQueryScale()
+                physics_test.Test_OverlapRigidBody_KeepsBodyTransformRelativeToOwner =>
+                    set Result = Test_OverlapRigidBody_KeepsBodyTransformRelativeToOwner()
+                physics_test.Test_FindOverlapHits_VolumeUsesQueryScale =>
+                    set Result = Test_FindOverlapHits_VolumeUsesQueryScale()
+                physics_test.Test_FindOverlapHits_CapsuleVolumeUsesQueryScale =>
+                    set Result = Test_FindOverlapHits_CapsuleVolumeUsesQueryScale()
+                physics_test.Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight =>
+                    set Result = Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight()
+                physics_test.Test_FindSweepHits_VolumeUsesQueryScale =>
+                    set Result = Test_FindSweepHits_VolumeUsesQueryScale()
+                physics_test.Test_FindOverlapHits_NonUniformEntityScale =>
+                    set Result = Test_FindOverlapHits_NonUniformEntityScale()
+                physics_test.Test_EntityScaleChange_ScalesSphereBody =>
+                    set Result = Test_EntityScaleChange_ScalesSphereBody()
+                physics_test.Test_EntityScaleChange_ScalesCubeBody =>
+                    set Result = Test_EntityScaleChange_ScalesCubeBody()
                 _ =>
                     Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
 
@@ -2195,6 +2247,324 @@ TestPhysicsHook<epic_internal> := module:
                 DynamicMesh.Entity.RemoveFromParent()
                 set DynamicHits = for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta), Hit.TargetComponent = DynamicMesh) {Hit}
                 if (DynamicHits.Length > 0) then return Fail("A placed dynamic sphere removed this frame is still hit")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # ----------------------------------------------------------------------
+        # FORT-944769: queries that place an entity at a transform must use the scale of that transform, and must keep
+        # each physics body at its transform relative to the entity. The Sphere asset has a 50 unit radius.
+        # ----------------------------------------------------------------------
+
+        # Spheres with centers 300 apart do not overlap at scale 1, but do when the query sphere has scale 10
+        @experimental
+        Test_FindOverlapHits_UsesQueryScale<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                QueryPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                TargetPos:vector3 = QueryPos + vector3{Left:=300.0}
+                QueryMesh := Init_Sphere(Sim, QueryPos)
+                TargetMesh := Init_Sphere(Sim, TargetPos)
+                QueryMesh.Body.SetGravityEnabled(false)
+                TargetMesh.Body.SetGravityEnabled(false)
+                # Let the bodies register
+                Sleep(0.0)
+                UnscaledTransform:transform = transform{Translation:=QueryPos}
+                UnscaledHits := for (Hit : QueryMesh.Entity.FindOverlapHits(UnscaledTransform), Hit.TargetComponent = TargetMesh) {Hit}
+                if (UnscaledHits.Length > 0) then return Fail("Setup: the spheres overlap at scale 1")
+                ScaledTransform:transform = transform{Translation:=QueryPos, Scale:=vector3{Left:=10.0, Up:=10.0, Forward:=10.0}}
+                ScaledHits := for (Hit : QueryMesh.Entity.FindOverlapHits(ScaledTransform), Hit.TargetComponent = TargetMesh) {Hit}
+                if (ScaledHits.Length = 0) then return Fail("FindOverlapHits ignored the scale of the query transform")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # The query sphere has scale 10, so a query at the scale of the entity overlaps a sphere 300 away. A query with
+        # scale 1 must not overlap it, because the scale of the query transform replaces the scale of the entity. The
+        # query sphere is 2000 away from the target, so the two bodies do not overlap and push each other apart.
+        @experimental
+        Test_FindOverlapHits_QueryScaleReplacesEntityScale<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                QueryPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                EntityPos:vector3 = QueryPos + vector3{Forward:=2000.0}
+                TargetPos:vector3 = QueryPos + vector3{Left:=300.0}
+                EntityScale:vector3 = vector3{Left:=10.0, Up:=10.0, Forward:=10.0}
+                QueryMesh := Init_Sphere(Sim, EntityPos, ?Scale:=EntityScale)
+                TargetMesh := Init_Sphere(Sim, TargetPos)
+                QueryMesh.Body.SetGravityEnabled(false)
+                TargetMesh.Body.SetGravityEnabled(false)
+                # Let the bodies register
+                Sleep(0.0)
+                EntityScaleTransform:transform = transform{Translation:=QueryPos, Scale:=EntityScale}
+                EntityScaleHits := for (Hit : QueryMesh.Entity.FindOverlapHits(EntityScaleTransform), Hit.TargetComponent = TargetMesh) {Hit}
+                if (EntityScaleHits.Length = 0) then return Fail("Setup: a query at the scale of the entity does not overlap the target")
+                UnscaledTransform:transform = transform{Translation:=QueryPos}
+                UnscaledHits := for (Hit : QueryMesh.Entity.FindOverlapHits(UnscaledTransform), Hit.TargetComponent = TargetMesh) {Hit}
+                if (UnscaledHits.Length > 0) then return Fail("FindOverlapHits used the scale of the entity, and not the scale of the query transform")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # The sweep travels 1200 up. The target is 300 to the side of the path and 1000 up, so a sweep at scale 1 misses
+        # it, and a sweep at scale 10 hits it. The target is too far away to overlap the query sphere at the start.
+        @experimental
+        Test_FindSweepHits_UsesQueryScale<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                QueryPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                TargetPos:vector3 = QueryPos + vector3{Left:=300.0, Up:=1000.0}
+                SweepDelta:vector3 = vector3{Up:=1200.0}
+                QueryMesh := Init_Sphere(Sim, QueryPos)
+                TargetMesh := Init_Sphere(Sim, TargetPos)
+                QueryMesh.Body.SetGravityEnabled(false)
+                TargetMesh.Body.SetGravityEnabled(false)
+                # Let the bodies register
+                Sleep(0.0)
+                UnscaledTransform:transform = transform{Translation:=QueryPos}
+                UnscaledHits := for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta, UnscaledTransform), Hit.TargetComponent = TargetMesh) {Hit}
+                if (UnscaledHits.Length > 0) then return Fail("Setup: a sweep at scale 1 hits the target")
+                ScaledTransform:transform = transform{Translation:=QueryPos, Scale:=vector3{Left:=10.0, Up:=10.0, Forward:=10.0}}
+                ScaledHits := for (Hit : QueryMesh.Entity.FindSweepHits(SweepDelta, ScaledTransform), Hit.TargetComponent = TargetMesh) {Hit}
+                if (ScaledHits.Length = 0) then return Fail("FindSweepHits ignored the scale of the start transform")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # One physics body always has the transform of its owner, so this test uses CountEntityOverlapRigidBodyHits to
+        # pass an owner transform that is 300 along Left from the body. The query turns the owner by 180 degrees about
+        # Up. The body must then be 300 along Left from the query position, where CorrectMesh is. If the calculation
+        # is in the wrong order, the body is 300 along -Left from the query position, where IncorrectMesh is.
+        @experimental
+        Test_OverlapRigidBody_KeepsBodyTransformRelativeToOwner<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                BodyPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                OwnerCurrentPos:vector3 = BodyPos + vector3{Left:=300.0}
+                OwnerQueryPos:vector3 = BodyPos + vector3{Forward:=1000.0}
+                CorrectPos:vector3 = OwnerQueryPos + vector3{Left:=300.0}
+                IncorrectPos:vector3 = OwnerQueryPos + vector3{Left:=-300.0}
+                QueryMesh := Init_Sphere(Sim, BodyPos)
+                CorrectMesh := Init_Sphere(Sim, CorrectPos)
+                IncorrectMesh := Init_Sphere(Sim, IncorrectPos)
+                QueryMesh.Body.SetGravityEnabled(false)
+                CorrectMesh.Body.SetGravityEnabled(false)
+                IncorrectMesh.Body.SetGravityEnabled(false)
+                # Let the bodies register
+                Sleep(0.0)
+
+                # Without an offset or a rotation, both orders of the calculation give the same result. This checks
+                # that the hook finds an overlap at all.
+                PlainHits := CountEntityOverlapRigidBodyHits(QueryMesh.Entity, transform{Translation:=CorrectPos}, transform{Translation:=BodyPos}, CorrectMesh.Entity)
+                if (PlainHits < 0) then return Fail("Setup: the query sphere has no physics body")
+                if (PlainHits = 0) then return Fail("Setup: a query at the position of CorrectMesh does not overlap it")
+
+                OwnerCurrentTransform:transform = transform{Translation:=OwnerCurrentPos}
+                OwnerQueryTransform:transform = transform:
+                    Translation := OwnerQueryPos
+                    Rotation := MakeRotationDegrees(vector3{Up:=1.0}, 180.0)
+                CorrectHits := CountEntityOverlapRigidBodyHits(QueryMesh.Entity, OwnerQueryTransform, OwnerCurrentTransform, CorrectMesh.Entity)
+                IncorrectHits := CountEntityOverlapRigidBodyHits(QueryMesh.Entity, OwnerQueryTransform, OwnerCurrentTransform, IncorrectMesh.Entity)
+                if (IncorrectHits > 0) then return Fail("The query placed the physics body on the wrong side of the owner, so the transform calculation is in the wrong order")
+                if (CorrectHits = 0) then return Fail("The query did not place the physics body at its transform relative to the owner")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # A collision_sphere has a 50 unit radius by default. At the query position it does not overlap a sphere 300
+        # away at scale 1, but does at scale 10.
+        @experimental
+        Test_FindOverlapHits_VolumeUsesQueryScale<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                QueryPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                TargetPos:vector3 = QueryPos + vector3{Left:=300.0}
+                TargetMesh := Init_Sphere(Sim, TargetPos)
+                TargetMesh.Body.SetGravityEnabled(false)
+                Volume:collision_sphere = collision_sphere{}
+                # Let the body register
+                Sleep(0.0)
+                AtTargetHits := for (Hit : Sim.FindOverlapHits(transform{Translation:=TargetPos}, Volume), Hit.TargetComponent = TargetMesh) {Hit}
+                if (AtTargetHits.Length = 0) then return Fail("Setup: the volume does not overlap the target at the position of the target")
+                UnscaledHits := for (Hit : Sim.FindOverlapHits(transform{Translation:=QueryPos}, Volume), Hit.TargetComponent = TargetMesh) {Hit}
+                if (UnscaledHits.Length > 0) then return Fail("Setup: the volume overlaps the target at scale 1")
+                ScaledTransform:transform = transform{Translation:=QueryPos, Scale:=vector3{Left:=10.0, Up:=10.0, Forward:=10.0}}
+                ScaledHits := for (Hit : Sim.FindOverlapHits(ScaledTransform, Volume), Hit.TargetComponent = TargetMesh) {Hit}
+                if (ScaledHits.Length = 0) then return Fail("FindOverlapHits ignored the scale of the query transform for a collision_volume")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # A collision_capsule along Up, with a 50 unit radius and a length of 400. A scale of 3 along Up makes it reach
+        # the sphere 450 up. The radius must not change, so the capsule must not reach the sphere 150 along Left.
+        @experimental
+        Test_FindOverlapHits_CapsuleVolumeUsesQueryScale<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                QueryPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                AxisTargetPos:vector3 = QueryPos + vector3{Up:=450.0}
+                SideTargetPos:vector3 = QueryPos + vector3{Left:=150.0}
+                AxisTargetMesh := Init_Sphere(Sim, AxisTargetPos)
+                SideTargetMesh := Init_Sphere(Sim, SideTargetPos)
+                AxisTargetMesh.Body.SetGravityEnabled(false)
+                SideTargetMesh.Body.SetGravityEnabled(false)
+                Volume:collision_capsule = collision_capsule{}
+                set Volume.Radius = 50.0
+                set Volume.Length = 400.0
+                # Let the bodies register
+                Sleep(0.0)
+                AtTargetHits := for (Hit : Sim.FindOverlapHits(transform{Translation:=AxisTargetPos}, Volume), Hit.TargetComponent = AxisTargetMesh) {Hit}
+                if (AtTargetHits.Length = 0) then return Fail("Setup: the capsule does not overlap the target at the position of the target")
+                UnscaledHits := for (Hit : Sim.FindOverlapHits(transform{Translation:=QueryPos}, Volume), Hit.TargetComponent = AxisTargetMesh) {Hit}
+                if (UnscaledHits.Length > 0) then return Fail("Setup: the capsule overlaps the target on its axis at scale 1")
+                ScaledTransform:transform = transform{Translation:=QueryPos, Scale:=vector3{Left:=1.0, Up:=3.0, Forward:=1.0}}
+                AxisHits := for (Hit : Sim.FindOverlapHits(ScaledTransform, Volume), Hit.TargetComponent = AxisTargetMesh) {Hit}
+                if (AxisHits.Length = 0) then return Fail("FindOverlapHits ignored the scale along the axis of a collision_capsule")
+                SideHits := for (Hit : Sim.FindOverlapHits(ScaledTransform, Volume), Hit.TargetComponent = SideTargetMesh) {Hit}
+                if (SideHits.Length > 0) then return Fail("FindOverlapHits scaled the radius of a collision_capsule by the scale along its axis")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # A collision_capsule along Up, with a 50 unit radius and a length of 400. A scale of 3 along Left and Forward
+        # makes the radius 150, so the capsule reaches the sphere 175 along Left. The half height includes the radius,
+        # and scales only by the scale along Up, so the capsule must not reach the sphere 325 up. A capsule in a
+        # physics body scales in the same way. The distances give the same results with and without the fix for
+        # FORT-1182267.
+        @experimental
+        Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                QueryPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                AxisTargetPos:vector3 = QueryPos + vector3{Up:=325.0}
+                SideTargetPos:vector3 = QueryPos + vector3{Left:=175.0}
+                AxisTargetMesh := Init_Sphere(Sim, AxisTargetPos)
+                SideTargetMesh := Init_Sphere(Sim, SideTargetPos)
+                AxisTargetMesh.Body.SetGravityEnabled(false)
+                SideTargetMesh.Body.SetGravityEnabled(false)
+                Volume:collision_capsule = collision_capsule{}
+                set Volume.Radius = 50.0
+                set Volume.Length = 400.0
+                # Let the bodies register
+                Sleep(0.0)
+                AtTargetHits := for (Hit : Sim.FindOverlapHits(transform{Translation:=AxisTargetPos}, Volume), Hit.TargetComponent = AxisTargetMesh) {Hit}
+                if (AtTargetHits.Length = 0) then return Fail("Setup: the capsule does not overlap the target at the position of the target")
+                UnscaledHits := for (Hit : Sim.FindOverlapHits(transform{Translation:=QueryPos}, Volume), Hit.TargetComponent = SideTargetMesh) {Hit}
+                if (UnscaledHits.Length > 0) then return Fail("Setup: the capsule overlaps the target at its side at scale 1")
+                ScaledTransform:transform = transform{Translation:=QueryPos, Scale:=vector3{Left:=3.0, Up:=1.0, Forward:=3.0}}
+                SideHits := for (Hit : Sim.FindOverlapHits(ScaledTransform, Volume), Hit.TargetComponent = SideTargetMesh) {Hit}
+                if (SideHits.Length = 0) then return Fail("FindOverlapHits ignored the scale of the radius of a collision_capsule")
+                AxisHits := for (Hit : Sim.FindOverlapHits(ScaledTransform, Volume), Hit.TargetComponent = AxisTargetMesh) {Hit}
+                if (AxisHits.Length > 0) then return Fail("FindOverlapHits changed the half height of a collision_capsule without a scale along its axis")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # The sweep travels 1200 up. The target is 300 to the side of the path and 1000 up, so a collision_sphere with a
+        # 50 unit radius misses it at scale 1, and hits it at scale 10.
+        @experimental
+        Test_FindSweepHits_VolumeUsesQueryScale<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                QueryPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                TargetPos:vector3 = QueryPos + vector3{Left:=300.0, Up:=1000.0}
+                SweepDelta:vector3 = vector3{Up:=1200.0}
+                TargetMesh := Init_Sphere(Sim, TargetPos)
+                TargetMesh.Body.SetGravityEnabled(false)
+                Volume:collision_sphere = collision_sphere{}
+                # Let the body register
+                Sleep(0.0)
+                OnPathStart:transform = transform{Translation:=TargetPos - vector3{Up:=600.0}}
+                OnPathHits := for (Hit : Sim.FindSweepHits(SweepDelta, OnPathStart, Volume), Hit.TargetComponent = TargetMesh) {Hit}
+                if (OnPathHits.Length = 0) then return Fail("Setup: a sweep of the volume through the target does not hit it")
+                UnscaledHits := for (Hit : Sim.FindSweepHits(SweepDelta, transform{Translation:=QueryPos}, Volume), Hit.TargetComponent = TargetMesh) {Hit}
+                if (UnscaledHits.Length > 0) then return Fail("Setup: a sweep of the volume at scale 1 hits the target")
+                ScaledTransform:transform = transform{Translation:=QueryPos, Scale:=vector3{Left:=10.0, Up:=10.0, Forward:=10.0}}
+                ScaledHits := for (Hit : Sim.FindSweepHits(SweepDelta, ScaledTransform, Volume), Hit.TargetComponent = TargetMesh) {Hit}
+                if (ScaledHits.Length = 0) then return Fail("FindSweepHits ignored the scale of the start transform for a collision_volume")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # The query sphere has a non-uniform scale (2 along Forward). A physics body with a sphere uses the smallest
+        # component of its scale for all its shapes, so the sphere still has a 50 unit radius. A query at the scale of
+        # the entity overlaps a sphere 90 away. A query with scale 1 must also use a 50 unit radius, and must overlap
+        # the same sphere. The query sphere is 2000 away from the target, so the two bodies do not overlap and push
+        # each other apart.
+        @experimental
+        Test_FindOverlapHits_NonUniformEntityScale<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                QueryPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                EntityPos:vector3 = QueryPos + vector3{Forward:=2000.0}
+                TargetPos:vector3 = QueryPos + vector3{Left:=90.0}
+                EntityScale:vector3 = vector3{Left:=1.0, Up:=1.0, Forward:=2.0}
+                QueryMesh := Init_Sphere(Sim, EntityPos, ?Scale:=EntityScale)
+                TargetMesh := Init_Sphere(Sim, TargetPos)
+                QueryMesh.Body.SetGravityEnabled(false)
+                TargetMesh.Body.SetGravityEnabled(false)
+                # Let the bodies register
+                Sleep(0.0)
+                EntityScaleTransform:transform = transform{Translation:=QueryPos, Scale:=EntityScale}
+                EntityScaleHits := for (Hit : QueryMesh.Entity.FindOverlapHits(EntityScaleTransform), Hit.TargetComponent = TargetMesh) {Hit}
+                if (EntityScaleHits.Length = 0) then return Fail("Setup: a query at the scale of the entity does not overlap the target")
+                UnscaledTransform:transform = transform{Translation:=QueryPos}
+                UnscaledHits := for (Hit : QueryMesh.Entity.FindOverlapHits(UnscaledTransform), Hit.TargetComponent = TargetMesh) {Hit}
+                if (UnscaledHits.Length = 0) then return Fail("FindOverlapHits with scale 1 used the wrong sphere radius for an entity with a non-uniform scale")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # The next tests change the scale of an entity after its physics body exists. This makes
+        # FBodyInstance::UpdateBodyScale rebuild the shapes of the body.
+
+        # A collision_sphere with a 50 unit radius, 200 from the center of the target sphere, does not overlap the
+        # target at scale 1. At scale 4 the target has a 200 unit radius, so the volume overlaps it.
+        @experimental
+        Test_EntityScaleChange_ScalesSphereBody<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                TargetPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                QueryPos:vector3 = TargetPos + vector3{Left:=200.0}
+                TargetMesh := Init_Sphere(Sim, TargetPos)
+                TargetMesh.Body.SetGravityEnabled(false)
+                Volume:collision_sphere = collision_sphere{}
+                # Let the body register
+                Sleep(0.0)
+                UnscaledHits := for (Hit : Sim.FindOverlapHits(transform{Translation:=QueryPos}, Volume), Hit.TargetComponent = TargetMesh) {Hit}
+                if (UnscaledHits.Length > 0) then return Fail("Setup: the volume overlaps the target at scale 1")
+                TargetMesh.Entity.SetLocalTransform(transform{Translation:=TargetPos, Scale:=vector3{Left:=4.0, Up:=4.0, Forward:=4.0}})
+                # Let the scale change reach the physics scene
+                Sleep(0.0)
+                ScaledHits := for (Hit : Sim.FindOverlapHits(transform{Translation:=QueryPos}, Volume), Hit.TargetComponent = TargetMesh) {Hit}
+                if (ScaledHits.Length = 0) then return Fail("The physics body of the sphere did not get the new scale of the entity")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # The Cube asset is 100 units across. The target cube gets a scale of 4 along Left only, so it extends 200
+        # along Left and stays 50 along Up. A collision_sphere with a 50 unit radius, 200 along Left from the center,
+        # must overlap the cube after the scale change. The same volume 200 along Up must not overlap the cube.
+        @experimental
+        Test_EntityScaleChange_ScalesCubeBody<epic_internal>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                TargetPos:vector3 = vector3{Left:=0.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                LeftQueryPos:vector3 = TargetPos + vector3{Left:=200.0}
+                UpQueryPos:vector3 = TargetPos + vector3{Up:=200.0}
+                TargetMesh := Init_Ground(Sim, ?Translation:=TargetPos, ?Scale:=vector3{Left:=1.0, Up:=1.0, Forward:=1.0})
+                Volume:collision_sphere = collision_sphere{}
+                # Let the body register
+                Sleep(0.0)
+                UnscaledHits := for (Hit : Sim.FindOverlapHits(transform{Translation:=LeftQueryPos}, Volume), Hit.TargetComponent = TargetMesh) {Hit}
+                if (UnscaledHits.Length > 0) then return Fail("Setup: the volume overlaps the target at scale 1")
+                TargetMesh.Entity.SetLocalTransform(transform{Translation:=TargetPos, Scale:=vector3{Left:=4.0, Up:=1.0, Forward:=1.0}})
+                # Let the scale change reach the physics scene
+                Sleep(0.0)
+                LeftHits := for (Hit : Sim.FindOverlapHits(transform{Translation:=LeftQueryPos}, Volume), Hit.TargetComponent = TargetMesh) {Hit}
+                if (LeftHits.Length = 0) then return Fail("The physics body of the cube did not get the new scale of the entity")
+                UpHits := for (Hit : Sim.FindOverlapHits(transform{Translation:=UpQueryPos}, Volume), Hit.TargetComponent = TargetMesh) {Hit}
+                if (UpHits.Length > 0) then return Fail("The physics body of the cube got a scale along Up, but the entity has a scale only along Left")
                 return Succeed()
             return Fail("Failed to find simulation entity")
 

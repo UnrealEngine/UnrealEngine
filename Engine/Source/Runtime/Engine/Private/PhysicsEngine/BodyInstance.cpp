@@ -2221,6 +2221,297 @@ bool FBodyInstance::GetRigidBodyState(FRigidBodyState& OutState)
 	return false;
 }
 
+// Creates the geometry for one shape of a body, for a body scale of InScale3D. The shape is rebuilt from the shape
+// element that it was created from. AdjustedScale3D and AdjustedScale3DAbs come from ComputeScalingVectors for
+// ScaleMode and InScale3D. Returns null if the shape cannot be rebuilt.
+static Chaos::FImplicitObjectPtr CreateScaledShapeGeometry(
+	const FPhysicsShapeHandle& ShapeHandle, const FTransform& RelativeTM, EScaleMode::Type ScaleMode,
+	const FVector& InScale3D, const FVector& AdjustedScale3D, const FVector& AdjustedScale3DAbs)
+{
+	using namespace Chaos;
+
+	Chaos::FImplicitObjectPtr Result;
+
+	const Chaos::FImplicitObject& ImplicitObject = ShapeHandle.GetGeometry();
+	
+	EImplicitObjectType OuterType = ImplicitObject.GetType();
+	EImplicitObjectType WrappedOrConcreteType = GetInnerType(OuterType);
+	
+	bool bIsTransformed = false;
+	bool bIsScaled = false;
+	bool bIsInstanced = false;
+
+	// Unwrap the shape in order:
+	// Transformed -> Scaled | Instanced -> Concrete
+
+	if(OuterType == ImplicitObjectType::Transformed)
+	{
+		bIsTransformed = true;
+
+		// Get GeomType that is transformed
+		WrappedOrConcreteType = static_cast<const TImplicitObjectTransformed<FReal, 3>&>(ImplicitObject).GetTransformedObject()->GetType();
+	}
+	else
+	{
+		// If we didn't find a wrapper (transformed) then our wrapped or concrete type is the outer type
+		WrappedOrConcreteType = OuterType;
+	}
+
+	// Strip out the scaled and instance wrappers leaving us with a definite concrete type
+	EImplicitObjectType ConcreteType = WrappedOrConcreteType;
+
+	if(IsScaled(ConcreteType))
+	{
+		bIsScaled = true;
+
+		ConcreteType ^= ImplicitObjectType::IsScaled;
+		ensure(!IsInstanced(ConcreteType));
+	}
+	else if(IsInstanced(ConcreteType))
+	{
+		bIsInstanced = true;
+
+		ConcreteType ^= ImplicitObjectType::IsInstanced;
+		ensure(!IsScaled(ConcreteType));
+	}
+
+	FKShapeElem* ShapeElem = FChaosUserData::Get<FKShapeElem>(FPhysicsInterface::GetUserData(ShapeHandle));
+
+	switch(ConcreteType)
+	{
+		case ImplicitObjectType::Sphere:
+		{
+			if (!ShapeElem || !CHAOS_ENSURE(!bIsInstanced && !bIsScaled))
+			{
+				// No support for Instanced, Scaled not supported as we bake the scale below
+				break;
+			}
+
+			FKSphereElem* SphereElem = ShapeElem->GetShapeCheck<FKSphereElem>();
+			ensure(ScaleMode == EScaleMode::LockedXYZ);
+
+			FReal Radius = FMath::Max<FReal>(SphereElem->Radius * AdjustedScale3DAbs.X, FCollisionShape::MinSphereRadius());
+			FVec3 Center = RelativeTM.TransformPosition(SphereElem->Center) * InScale3D;
+			Chaos::FImplicitObjectPtr NewSphere = MakeImplicitObjectPtr<Chaos::FSphere>(Center, Radius);
+
+			Result = MoveTemp(NewSphere);
+			break;
+		}
+		case ImplicitObjectType::Box:
+		{
+			if (!ShapeElem || !CHAOS_ENSURE(!bIsScaled && !bIsInstanced))
+			{
+				// No support for ScaledImplicit Box yet or Instanced, scale is baked below
+				break;
+			}
+
+			FKBoxElem* BoxElem = ShapeElem->GetShapeCheck<FKBoxElem>();
+
+			const TBox<FReal, 3> * BoxGeometry = static_cast<const TBox<FReal, 3>*>(&ImplicitObject);
+
+			FVec3 HalfExtents;
+			HalfExtents.X = FMath::Max<FReal>((0.5f * BoxElem->X * AdjustedScale3DAbs.X), FCollisionShape::MinBoxExtent());
+			HalfExtents.Y = FMath::Max<FReal>((0.5f * BoxElem->Y * AdjustedScale3DAbs.Y), FCollisionShape::MinBoxExtent());
+			HalfExtents.Z = FMath::Max<FReal>((0.5f * BoxElem->Z * AdjustedScale3DAbs.Z), FCollisionShape::MinBoxExtent());
+
+			FRigidTransform3 LocalTransform = BoxElem->GetTransform() * RelativeTM;
+			LocalTransform.ScaleTranslation(AdjustedScale3D);
+
+			// If not already transformed and has a rotation, must convert to transformed geometry.
+			if (bIsTransformed || (LocalTransform.GetRotation() == FQuat::Identity))
+			{
+				// Center at origin, transform holds translation
+				const FVec3 Min = -HalfExtents;
+				const FVec3 Max =  HalfExtents;
+
+				Chaos::FImplicitObjectPtr NewBox = MakeImplicitObjectPtr<TBox<FReal, 3>>(Min, Max);
+				Chaos::FImplicitObjectPtr NewTransformedBox = MakeImplicitObjectPtr<TImplicitObjectTransformed<FReal, 3>>(MoveTemp(NewBox), LocalTransform);
+				Result = MoveTemp(NewTransformedBox);
+			}
+			else
+			{
+				// Bake in transformed position
+				const FVec3 Min = LocalTransform.GetLocation() - HalfExtents;
+				const FVec3 Max = LocalTransform.GetLocation() + HalfExtents;
+
+				Chaos::FImplicitObjectPtr NewBox = MakeImplicitObjectPtr<TBox<FReal, 3>>(Min, Max);
+				Result = MoveTemp(NewBox);
+			}
+
+			break;
+		}
+		case ImplicitObjectType::Capsule:
+		{
+			if (!ShapeElem || !CHAOS_ENSURE(!bIsInstanced && !bIsScaled))
+			{
+				// No support for Instanced
+				break;
+			}
+
+			ensure(ScaleMode == EScaleMode::LockedXY || ScaleMode == EScaleMode::LockedXYZ);
+
+			FReal ScaleRadius = FMath::Max(AdjustedScale3DAbs.X, AdjustedScale3DAbs.Y);
+			FReal ScaleLength = AdjustedScale3DAbs.Z;
+
+			FReal Radius = 0.0f;
+			FReal HalfHeight = 0.0f;
+			FVec3 Center;
+			FVec3 Axis;
+
+			if (ShapeElem->GetShapeType() == EAggCollisionShape::TaperedCapsule)
+			{
+				// Handle the case where standard capsules are generated in place of tapered capsules, which are not fully supported.
+				FKTaperedCapsuleElem* TaperedCapsuleElem = ShapeElem->GetShapeCheck<FKTaperedCapsuleElem>();
+
+				const FReal MeanRadius = 0.5f * (TaperedCapsuleElem->Radius0 + TaperedCapsuleElem->Radius1);
+
+				const FReal InitialHeight = MeanRadius * 2.0f + TaperedCapsuleElem->Length;
+				Radius = FMath::Max(MeanRadius * ScaleRadius, (FReal)0.1);
+				HalfHeight = (TaperedCapsuleElem->Length * 0.5f + MeanRadius) * ScaleLength;
+
+				// TODO: For Transformed implicit, do not bake this in. Set Transform instead.
+				Center = RelativeTM.TransformPosition(TaperedCapsuleElem->Center) * InScale3D;
+				Axis = TaperedCapsuleElem->Rotation.RotateVector(Chaos::FVec3(0, 0, 1));
+			}
+			else
+			{
+				FKSphylElem* SphylElem = ShapeElem->GetShapeCheck<FKSphylElem>();
+
+				const FReal InitialHeight = SphylElem->Radius * 2.0f + SphylElem->Length;
+				Radius = FMath::Max(SphylElem->Radius * ScaleRadius, (FReal)0.1);
+				HalfHeight = (SphylElem->Length * 0.5f + SphylElem->Radius) * ScaleLength;
+
+				// TODO: For Transformed implicit, do not bake this in. Set Transform instead.
+				Center = RelativeTM.TransformPosition(SphylElem->Center) * InScale3D;
+				Axis = SphylElem->Rotation.RotateVector(Chaos::FVec3(0, 0, 1));
+			}
+
+			Radius = FMath::Min(Radius, HalfHeight);	//radius is capped by half length
+			Radius = FMath::Max(Radius, (FReal)FCollisionShape::MinCapsuleRadius());
+			FReal HalfLength = HalfHeight - Radius;
+			HalfLength = FMath::Max((FReal)FCollisionShape::MinCapsuleAxisHalfHeight(), HalfLength);
+
+			const FVec3 X1 = Center - HalfLength * Axis;
+			const FVec3 X2 = Center + HalfLength * Axis;
+
+			Chaos::FImplicitObjectPtr NewCapsule =  MakeImplicitObjectPtr<FCapsule>(X1, X2, Radius);
+			Result = MoveTemp(NewCapsule);
+
+			break;
+		}
+		case ImplicitObjectType::Convex:
+		{
+			if (!ShapeElem || !CHAOS_ENSURE(bIsInstanced || bIsScaled))
+			{
+				// Expecting instanced or scaled.
+				break;
+			}
+
+			FKConvexElem* ConvexElem = ShapeElem->GetShapeCheck<FKConvexElem>();
+			const Chaos::FConvexPtr& ConvexImplicit = ConvexElem->GetChaosConvexMesh();
+
+			Chaos::FImplicitObjectPtr NewConvex = nullptr;
+			if (AdjustedScale3D == FVector(1.0f, 1.0f, 1.0f))
+			{
+				NewConvex = MakeImplicitObjectPtr<TImplicitObjectInstanced<FConvex>>(ConvexImplicit);
+			}
+			else
+			{
+				NewConvex = MakeImplicitObjectPtr<TImplicitObjectScaled<FConvex>>(ConvexImplicit, AdjustedScale3D);
+			}
+
+			if(RelativeTM.GetRotation() != FQuat::Identity || RelativeTM.GetTranslation() != FVector::ZeroVector)
+			{
+				FTransform AdjustedTransform = RelativeTM;
+				AdjustedTransform.SetTranslation(RelativeTM.GetTranslation() * AdjustedScale3D);
+				NewConvex = MakeImplicitObjectPtr<TImplicitObjectTransformed<FReal, 3>>(MoveTemp(NewConvex), AdjustedTransform);
+			}
+			
+			Result = MoveTemp(NewConvex);
+
+			break;
+		}
+		case ImplicitObjectType::TriangleMesh:
+		{
+			if(!CHAOS_ENSURE(bIsScaled || bIsInstanced))
+			{
+				// Currently assuming all triangle meshes are scaled or instanced (if scale == 1).
+				break;
+			}
+
+			auto CreateTriGeomAuto = [](auto InObject, const FVec3& InScale) -> Chaos::FImplicitObjectPtr
+			{
+				if(InScale == Chaos::FVec3(1.0f, 1.0f, 1.0f))
+				{
+					return MakeImplicitObjectPtr<Chaos::TImplicitObjectInstanced<Chaos::FTriangleMeshImplicitObject>>(InObject);
+				}
+				else
+				{
+					return MakeImplicitObjectPtr<Chaos::TImplicitObjectScaled<Chaos::FTriangleMeshImplicitObject>>(MoveTemp(InObject), InScale);
+				}
+			};
+
+			const FImplicitObject* TrimeshContainer = &ImplicitObject;
+			if(bIsTransformed)
+			{
+				TrimeshContainer = static_cast<const TImplicitObjectTransformed<FReal, 3>*>(TrimeshContainer)->GetTransformedObject();
+			}
+
+			FTriangleMeshImplicitObjectPtr InnerTriangleMesh = nullptr;
+			if (bIsScaled)
+			{
+				const TImplicitObjectScaled<FTriangleMeshImplicitObject>* ScaledTriangleMesh = (static_cast<const TImplicitObjectScaled<FTriangleMeshImplicitObject>*>(TrimeshContainer));
+				InnerTriangleMesh = ScaledTriangleMesh->Object();
+
+				if(!InnerTriangleMesh)
+				{
+					// While a body setup will instantiate the triangle mesh as a shared geometry, other methods might not (e.g. retopologized landscape)
+					Result = MakeImplicitObjectPtr<Chaos::TImplicitObjectScaled<Chaos::FTriangleMeshImplicitObject>>(ScaledTriangleMesh->Object(), AdjustedScale3D);
+				}
+			}
+			else if (bIsInstanced)
+			{
+				const TImplicitObjectInstanced<FTriangleMeshImplicitObject>* InstancedTriangleMesh = (static_cast<const TImplicitObjectInstanced<FTriangleMeshImplicitObject>*>(TrimeshContainer));
+				InnerTriangleMesh = InstancedTriangleMesh->Object();
+			}
+			else
+			{
+				CHAOS_ENSURE(false);
+				break;
+			}
+
+			if(InnerTriangleMesh)
+			{
+				Chaos::FImplicitObjectPtr NewTrimesh = CreateTriGeomAuto(MoveTempIfPossible(InnerTriangleMesh), AdjustedScale3D);
+
+				// If we have a transform - wrap the trimesh
+				if(RelativeTM.GetRotation() != FQuat::Identity || RelativeTM.GetTranslation() != FVector::ZeroVector)
+				{
+					FTransform AdjustedTransform = RelativeTM;
+					AdjustedTransform.SetTranslation(RelativeTM.GetTranslation() * AdjustedScale3D);
+					NewTrimesh = MakeImplicitObjectPtr<TImplicitObjectTransformed<FReal, 3>>(MoveTemp(NewTrimesh), AdjustedTransform);
+				}
+
+				Result = MoveTemp(NewTrimesh);
+			}
+
+			break;
+		}
+		case ImplicitObjectType::HeightField:
+		{
+			// HeightField is only used by Landscape, which does different code path from other primitives
+			break;
+		}
+		default:
+		{
+			CHAOS_ENSURE(false);
+			UE_LOGF(LogPhysics, Warning, "UpdateBodyScale: Unimplemented ImplicitObject of type: %d skipped.", OuterType);
+		}
+	}// end switch
+
+	return Result;
+}
+
 bool FBodyInstance::UpdateBodyScale(const FVector& InScale3D, bool bForceUpdate)
 {
 	using namespace Chaos;
@@ -2270,294 +2561,14 @@ bool FBodyInstance::UpdateBodyScale(const FVector& InScale3D, bool bForceUpdate)
 
 		for (FPhysicsShapeHandle& ShapeHandle : Shapes)
 		{
-			const Chaos::FImplicitObject& ImplicitObject = ShapeHandle.GetGeometry();
-			
-			EImplicitObjectType OuterType = ImplicitObject.GetType();
-			EImplicitObjectType WrappedOrConcreteType = GetInnerType(OuterType);
-			
-			const FTransform& RelativeTM = GetRelativeBodyTransform(ShapeHandle);
-
-			bool bIsTransformed = false;
-			bool bIsScaled = false;
-			bool bIsInstanced = false;
-
-			// Unwrap the shape in order:
-			// Transformed -> Scaled | Instanced -> Concrete
-
-			if(OuterType == ImplicitObjectType::Transformed)
+			Chaos::FImplicitObjectPtr NewShapeGeometry = CreateScaledShapeGeometry(
+				ShapeHandle, GetRelativeBodyTransform(ShapeHandle), ScaleMode, InScale3D, AdjustedScale3D,
+				AdjustedScale3DAbs);
+			if (NewShapeGeometry.IsValid())
 			{
-				bIsTransformed = true;
-
-				// Get GeomType that is transformed
-				WrappedOrConcreteType = static_cast<const TImplicitObjectTransformed<FReal, 3>&>(ImplicitObject).GetTransformedObject()->GetType();
+				NewGeometry.Emplace(MoveTemp(NewShapeGeometry));
+				bSuccess = true;
 			}
-			else
-			{
-				// If we didn't find a wrapper (transformed) then our wrapped or concrete type is the outer type
-				WrappedOrConcreteType = OuterType;
-			}
-
-			// Strip out the scaled and instance wrappers leaving us with a definite concrete type
-			EImplicitObjectType ConcreteType = WrappedOrConcreteType;
-
-			if(IsScaled(ConcreteType))
-			{
-				bIsScaled = true;
-
-				ConcreteType ^= ImplicitObjectType::IsScaled;
-				ensure(!IsInstanced(ConcreteType));
-			}
-			else if(IsInstanced(ConcreteType))
-			{
-				bIsInstanced = true;
-
-				ConcreteType ^= ImplicitObjectType::IsInstanced;
-				ensure(!IsScaled(ConcreteType));
-			}
-
-			FKShapeElem* ShapeElem = FChaosUserData::Get<FKShapeElem>(FPhysicsInterface::GetUserData(ShapeHandle));
-
-			switch(ConcreteType)
-			{
-				case ImplicitObjectType::Sphere:
-				{
-					if (!ShapeElem || !CHAOS_ENSURE(!bIsInstanced && !bIsScaled))
-					{
-						// No support for Instanced, Scaled not supported as we bake the scale below
-						break;
-					}
-
-					FKSphereElem* SphereElem = ShapeElem->GetShapeCheck<FKSphereElem>();
-					ensure(ScaleMode == EScaleMode::LockedXYZ);
-
-					FReal Radius = FMath::Max<FReal>(SphereElem->Radius * AdjustedScale3DAbs.X, FCollisionShape::MinSphereRadius());
-					FVec3 Center = RelativeTM.TransformPosition(SphereElem->Center) * InScale3D;
-					Chaos::FImplicitObjectPtr NewSphere = MakeImplicitObjectPtr<Chaos::FSphere>(Center, Radius);
-
-					NewGeometry.Emplace(MoveTemp(NewSphere));
-					bSuccess = true;
-
-					break;
-				}
-				case ImplicitObjectType::Box:
-				{
-					if (!ShapeElem || !CHAOS_ENSURE(!bIsScaled && !bIsInstanced))
-					{
-						// No support for ScaledImplicit Box yet or Instanced, scale is baked below
-						break;
-					}
-
-					FKBoxElem* BoxElem = ShapeElem->GetShapeCheck<FKBoxElem>();
-
-					const TBox<FReal, 3> * BoxGeometry = static_cast<const TBox<FReal, 3>*>(&ImplicitObject);
-
-					FVec3 HalfExtents;
-					HalfExtents.X = FMath::Max<FReal>((0.5f * BoxElem->X * AdjustedScale3DAbs.X), FCollisionShape::MinBoxExtent());
-					HalfExtents.Y = FMath::Max<FReal>((0.5f * BoxElem->Y * AdjustedScale3DAbs.Y), FCollisionShape::MinBoxExtent());
-					HalfExtents.Z = FMath::Max<FReal>((0.5f * BoxElem->Z * AdjustedScale3DAbs.Z), FCollisionShape::MinBoxExtent());
-
-					FRigidTransform3 LocalTransform = BoxElem->GetTransform() * RelativeTM;
-					LocalTransform.ScaleTranslation(AdjustedScale3D);
-
-					// If not already transformed and has a rotation, must convert to transformed geometry.
-					if (bIsTransformed || (LocalTransform.GetRotation() == FQuat::Identity))
-					{
-						// Center at origin, transform holds translation
-						const FVec3 Min = -HalfExtents;
-						const FVec3 Max =  HalfExtents;
-
-						Chaos::FImplicitObjectPtr NewBox = MakeImplicitObjectPtr<TBox<FReal, 3>>(Min, Max);
-						Chaos::FImplicitObjectPtr NewTransformedBox = MakeImplicitObjectPtr<TImplicitObjectTransformed<FReal, 3>>(MoveTemp(NewBox), LocalTransform);
-						NewGeometry.Emplace(MoveTemp(NewTransformedBox));
-					}
-					else
-					{
-						// Bake in transformed position
-						const FVec3 Min = LocalTransform.GetLocation() - HalfExtents;
-						const FVec3 Max = LocalTransform.GetLocation() + HalfExtents;
-
-						Chaos::FImplicitObjectPtr NewBox = MakeImplicitObjectPtr<TBox<FReal, 3>>(Min, Max);
-						NewGeometry.Emplace(MoveTemp(NewBox));
-					}
-
-					bSuccess = true;
-
-					break;
-				}
-				case ImplicitObjectType::Capsule:
-				{
-					if (!ShapeElem || !CHAOS_ENSURE(!bIsInstanced && !bIsScaled))
-					{
-						// No support for Instanced
-						break;
-					}
-
-					ensure(ScaleMode == EScaleMode::LockedXY || ScaleMode == EScaleMode::LockedXYZ);
-
-					FReal ScaleRadius = FMath::Max(AdjustedScale3DAbs.X, AdjustedScale3DAbs.Y);
-					FReal ScaleLength = AdjustedScale3DAbs.Z;
-
-					FReal Radius = 0.0f;
-					FReal HalfHeight = 0.0f;
-					FVec3 Center;
-					FVec3 Axis;
-
-					if (ShapeElem->GetShapeType() == EAggCollisionShape::TaperedCapsule)
-					{
-						// Handle the case where standard capsules are generated in place of tapered capsules, which are not fully supported.
-						FKTaperedCapsuleElem* TaperedCapsuleElem = ShapeElem->GetShapeCheck<FKTaperedCapsuleElem>();
-
-						const FReal MeanRadius = 0.5f * (TaperedCapsuleElem->Radius0 + TaperedCapsuleElem->Radius1);
-
-						const FReal InitialHeight = MeanRadius * 2.0f + TaperedCapsuleElem->Length;
-						Radius = FMath::Max(MeanRadius * ScaleRadius, (FReal)0.1);
-						HalfHeight = (TaperedCapsuleElem->Length * 0.5f + MeanRadius) * ScaleLength;
-
-						// TODO: For Transformed implicit, do not bake this in. Set Transform instead.
-						Center = RelativeTM.TransformPosition(TaperedCapsuleElem->Center) * InScale3D;
-						Axis = TaperedCapsuleElem->Rotation.RotateVector(Chaos::FVec3(0, 0, 1));
-					}
-					else
-					{
-						FKSphylElem* SphylElem = ShapeElem->GetShapeCheck<FKSphylElem>();
-
-						const FReal InitialHeight = SphylElem->Radius * 2.0f + SphylElem->Length;
-						Radius = FMath::Max(SphylElem->Radius * ScaleRadius, (FReal)0.1);
-						HalfHeight = (SphylElem->Length * 0.5f + SphylElem->Radius) * ScaleLength;
-
-						// TODO: For Transformed implicit, do not bake this in. Set Transform instead.
-						Center = RelativeTM.TransformPosition(SphylElem->Center) * InScale3D;
-						Axis = SphylElem->Rotation.RotateVector(Chaos::FVec3(0, 0, 1));
-					}
-
-					Radius = FMath::Min(Radius, HalfHeight);	//radius is capped by half length
-					Radius = FMath::Max(Radius, (FReal)FCollisionShape::MinCapsuleRadius());
-					FReal HalfLength = HalfHeight - Radius;
-					HalfLength = FMath::Max((FReal)FCollisionShape::MinCapsuleAxisHalfHeight(), HalfLength);
-
-					const FVec3 X1 = Center - HalfLength * Axis;
-					const FVec3 X2 = Center + HalfLength * Axis;
-
-					Chaos::FImplicitObjectPtr NewCapsule =  MakeImplicitObjectPtr<FCapsule>(X1, X2, Radius);
-					NewGeometry.Emplace(MoveTemp(NewCapsule));
-
-					bSuccess = true;
-
-					break;
-				}
-				case ImplicitObjectType::Convex:
-				{
-					if (!ShapeElem || !CHAOS_ENSURE(bIsInstanced || bIsScaled))
-					{
-						// Expecting instanced or scaled.
-						break;
-					}
-
-					FKConvexElem* ConvexElem = ShapeElem->GetShapeCheck<FKConvexElem>();
-					const Chaos::FConvexPtr& ConvexImplicit = ConvexElem->GetChaosConvexMesh();
-
-					Chaos::FImplicitObjectPtr NewConvex = nullptr;
-					if (AdjustedScale3D == FVector(1.0f, 1.0f, 1.0f))
-					{
-						NewConvex = MakeImplicitObjectPtr<TImplicitObjectInstanced<FConvex>>(ConvexImplicit);
-					}
-					else
-					{
-						NewConvex = MakeImplicitObjectPtr<TImplicitObjectScaled<FConvex>>(ConvexImplicit, AdjustedScale3D);
-					}
-
-					if(RelativeTM.GetRotation() != FQuat::Identity || RelativeTM.GetTranslation() != FVector::ZeroVector)
-					{
-						FTransform AdjustedTransform = RelativeTM;
-						AdjustedTransform.SetTranslation(RelativeTM.GetTranslation() * AdjustedScale3D);
-						NewConvex = MakeImplicitObjectPtr<TImplicitObjectTransformed<FReal, 3>>(MoveTemp(NewConvex), AdjustedTransform);
-					}
-					
-					NewGeometry.Emplace(MoveTemp(NewConvex));
-
-					bSuccess = true;
-
-					break;
-				}
-				case ImplicitObjectType::TriangleMesh:
-				{
-					if(!CHAOS_ENSURE(bIsScaled || bIsInstanced))
-					{
-						// Currently assuming all triangle meshes are scaled or instanced (if scale == 1).
-						break;
-					}
-
-					auto CreateTriGeomAuto = [](auto InObject, TArray<Chaos::FImplicitObjectPtr>& OutGeoArray, const FVec3& InScale) -> Chaos::FImplicitObjectPtr
-					{
-						if(InScale == Chaos::FVec3(1.0f, 1.0f, 1.0f))
-						{
-							return MakeImplicitObjectPtr<Chaos::TImplicitObjectInstanced<Chaos::FTriangleMeshImplicitObject>>(InObject);
-						}
-						else
-						{
-							return MakeImplicitObjectPtr<Chaos::TImplicitObjectScaled<Chaos::FTriangleMeshImplicitObject>>(MoveTemp(InObject), InScale);
-						}
-					};
-
-					const FImplicitObject* TrimeshContainer = &ImplicitObject;
-					if(bIsTransformed)
-					{
-						TrimeshContainer = static_cast<const TImplicitObjectTransformed<FReal, 3>*>(TrimeshContainer)->GetTransformedObject();
-					}
-
-					FTriangleMeshImplicitObjectPtr InnerTriangleMesh = nullptr;
-					if (bIsScaled)
-					{
-						const TImplicitObjectScaled<FTriangleMeshImplicitObject>* ScaledTriangleMesh = (static_cast<const TImplicitObjectScaled<FTriangleMeshImplicitObject>*>(TrimeshContainer));
-						InnerTriangleMesh = ScaledTriangleMesh->Object();
-
-						if(!InnerTriangleMesh)
-						{
-							// While a body setup will instantiate the triangle mesh as a shared geometry, other methods might not (e.g. retopologized landscape)
-							NewGeometry.Emplace(MakeImplicitObjectPtr<Chaos::TImplicitObjectScaled<Chaos::FTriangleMeshImplicitObject>>(ScaledTriangleMesh->Object(), AdjustedScale3D));
-						}
-					}
-					else if (bIsInstanced)
-					{
-						const TImplicitObjectInstanced<FTriangleMeshImplicitObject>* InstancedTriangleMesh = (static_cast<const TImplicitObjectInstanced<FTriangleMeshImplicitObject>*>(TrimeshContainer));
-						InnerTriangleMesh = InstancedTriangleMesh->Object();
-					}
-					else
-					{
-						CHAOS_ENSURE(false);
-						break;
-					}
-
-					if(InnerTriangleMesh)
-					{
-						Chaos::FImplicitObjectPtr NewTrimesh = CreateTriGeomAuto(MoveTempIfPossible(InnerTriangleMesh), NewGeometry, AdjustedScale3D);
-
-						// If we have a transform - wrap the trimesh
-						if(RelativeTM.GetRotation() != FQuat::Identity || RelativeTM.GetTranslation() != FVector::ZeroVector)
-						{
-							FTransform AdjustedTransform = RelativeTM;
-							AdjustedTransform.SetTranslation(RelativeTM.GetTranslation() * AdjustedScale3D);
-							NewTrimesh = MakeImplicitObjectPtr<TImplicitObjectTransformed<FReal, 3>>(MoveTemp(NewTrimesh), AdjustedTransform);
-						}
-
-						NewGeometry.Emplace(MoveTemp(NewTrimesh));
-					}
-
-					bSuccess = true;
-
-					break;
-				}
-				case ImplicitObjectType::HeightField:
-				{
-					// HeightField is only used by Landscape, which does different code path from other primitives
-					break;
-				}
-				default:
-				{
-					CHAOS_ENSURE(false);
-					UE_LOGF(LogPhysics, Warning, "UpdateBodyScale: Unimplemented ImplicitObject of type: %d skipped.", OuterType);
-				}
-			}// end switch
 		}
 
 		// Many types not yet implemented for UpdateBodyScale. If any geometry is missing from array, we cannot update geometry without losing data.
@@ -2596,6 +2607,25 @@ bool FBodyInstance::UpdateBodyScale(const FVector& InScale3D, bool bForceUpdate)
 	}
 
 	return bSuccess;
+}
+
+void FBodyInstance::CreateScaledShapeGeometry_AssumesLocked(
+	const TArray<FPhysicsShapeHandle>& InShapes, const FVector& InScale3D,
+	TArray<Chaos::FImplicitObjectPtr>& OutGeometry) const
+{
+	const EScaleMode::Type ScaleMode = ComputeScaleMode(InShapes);
+
+	FVector AdjustedScale3D;
+	FVector AdjustedScale3DAbs;
+	ComputeScalingVectors(ScaleMode, InScale3D, AdjustedScale3D, AdjustedScale3DAbs);
+
+	OutGeometry.Reset(InShapes.Num());
+	for (const FPhysicsShapeHandle& ShapeHandle : InShapes)
+	{
+		OutGeometry.Emplace(CreateScaledShapeGeometry(
+			ShapeHandle, GetRelativeBodyTransform(ShapeHandle), ScaleMode, InScale3D, AdjustedScale3D,
+			AdjustedScale3DAbs));
+	}
 }
 
 void FBodyInstance::UpdateInstanceSimulatePhysics()

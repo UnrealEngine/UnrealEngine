@@ -48,25 +48,63 @@ namespace verse
 		// Called when the physics scene component is about to be removed from the world simulation
 		UE_API void OnRemovingFromScene();
 
+		// Finds the overlaps that InRigidBody would have if its owner were at InOwnerQueryTransform.
+		// - InOwnerQueryTransform is the world transform at which the query places the owner.
+		// - InOwnerCurrentTransform is the world transform of the owner now.
+		// The query treats each physics body as if its transform relative to the owner during the query is the same as
+		// now. The scale of InOwnerQueryTransform replaces the current scale of the owner. If the
+		// scales are different, each shape is rebuilt at the query scale with FBodyInstance::UpdateBodyScale rules.
+		// InOutHitCollector receives each overlap.
 		UE_API void OverlapRigidBody(
-			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
-			const FOverlapHitFunctorRef& InOutHitCollector) const;
+			FVerseRigidBody* InRigidBody, const FTransform3d& InOwnerQueryTransform,
+			const FTransform3d& InOwnerCurrentTransform, const FOverlapHitFunctorRef& InOutHitCollector) const;
 
-		// Same as OverlapRigidBody, but reports only the entity
+		// Finds the entities that InRigidBody would overlap if its owner were at InOwnerQueryTransform.
+		// - InOwnerQueryTransform is the world transform at which the query places the owner.
+		// - InOwnerCurrentTransform is the world transform of the owner now.
+		// The query treats each physics body as if its transform relative to the owner during the query is the same as
+		// now. The scale of InOwnerQueryTransform replaces the current scale of the owner. If the
+		// scales are different, each shape is rebuilt at the query scale with FBodyInstance::UpdateBodyScale rules.
+		// This is the same as OverlapRigidBody, but InOutEntityCollector receives only the entity of each overlap. An
+		// entity can be received more than once.
 		UE_API void EntityOverlapRigidBody(
-			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
-			const FEntityHitFunctorRef& InOutEntityCollector);
+			FVerseRigidBody* InRigidBody, const FTransform3d& InOwnerQueryTransform,
+			const FTransform3d& InOwnerCurrentTransform, const FEntityHitFunctorRef& InOutEntityCollector);
 
+		// Sweeps InRigidBody along InTraceDelta, starting as if its owner were at InOwnerQueryTransform.
+		// - InOwnerQueryTransform is the world transform at which the sweep starts the owner.
+		// - InTraceDelta is the displacement of the sweep, in world space.
+		// - InOwnerCurrentTransform is the world transform of the owner now.
+		// The sweep treats each physics body as if its transform relative to the owner during the sweep is the same as
+		// now. The scale of InOwnerQueryTransform replaces the current scale of the owner. If the
+		// scales are different, each shape is rebuilt at the query scale with FBodyInstance::UpdateBodyScale rules.
+		// InOutHitCollector receives the hits in order of distance.
 		UE_API void TraceRigidBody(
-			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FVector3d& InQueryTraceDelta, const FTransform3d& InOwnerTransform,
+			FVerseRigidBody* InRigidBody, const FTransform3d& InOwnerQueryTransform,
+			const FVector3d& InTraceDelta, const FTransform3d& InOwnerCurrentTransform,
 			const FSweepHitFunctorRef& InOutHitCollector) const;
 
+		// Finds the overlaps of InShape if it were at InShapeTransform.
+		// - InShapeTransform is the world transform of the shape. The local transform of InShape is applied first.
+		// The scale of InShapeTransform, and of the local transform of InShape, scales the shape. A sphere scales its
+		// radius by the smallest component of the scale. A capsule scales its radius by the larger of the X and Y
+		// components, and its half height (which includes the radius) by the Z component. The query uses the
+		// ECC_Visibility channel, with an overlap response to all channels.
+		// InOutHitCollector receives each overlap.
 		UE_API void OverlapShape(
-			const collision_volume* InQueryShape, const FTransform3d& InQueryTransform,
+			const collision_volume* InShape, const FTransform3d& InShapeTransform,
 			const FOverlapHitFunctorRef& InOutHitCollector) const;
 
+		// Sweeps InShape along InTraceDelta, starting as if it were at InShapeTransform.
+		// - InShapeTransform is the world transform of the shape. The local transform of InShape is applied first.
+		// - InTraceDelta is the displacement of the sweep, in world space.
+		// The scale of InShapeTransform, and of the local transform of InShape, scales the shape. A sphere scales its
+		// radius by the smallest component of the scale. A capsule scales its radius by the larger of the X and Y
+		// components, and its half height (which includes the radius) by the Z component. The sweep uses the
+		// ECC_Visibility channel, with an overlap response to all channels, so it does not stop at the first hit.
+		// InOutHitCollector receives the hits in order of distance.
 		UE_API void TraceShape(
-			const collision_volume* InQueryShape, const FTransform3d& InQueryTransform, const FVector3d& InQueryTraceDelta,
+			const collision_volume* InShape, const FTransform3d& InShapeTransform, const FVector3d& InTraceDelta,
 			const FSweepHitFunctorRef& InOutHitCollector) const;
 
 
@@ -113,10 +151,17 @@ namespace verse
 	private:
 		UE_API void OnPostPhysicsTick(FChaosScene* PhysicsScene);
 
+		// Finds the overlaps for OverlapRigidBody and EntityOverlapRigidBody, which have the same parameters.
+		// InResultVisitor receives each overlap, with the index of the query shape. The index counts the shapes of all
+		// the physics objects of InRigidBody.
 		UE_API void OverlapRigidBodyInternal(
-			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
+			FVerseRigidBody* InRigidBody, const FTransform3d& InOwnerQueryTransform,
+			const FTransform3d& InOwnerCurrentTransform,
 			const TFunctionRef<void(const FOverlapResult& Hit, int32 SourceShapeIndex)>& InResultVisitor) const;
 
+		// Traces a line from InTraceStart along InTraceDelta, in world space. The trace uses the ECC_Visibility
+		// channel, with an overlap response to all channels, so it does not stop at the first hit.
+		// InOutHitCollector receives the hits in order of distance.
 		UE_API void TraceLine(
 			const FVector3d InTraceStart, const FVector3d& InTraceDelta,
 			const FSweepHitFunctorRef& InOutHitCollector);

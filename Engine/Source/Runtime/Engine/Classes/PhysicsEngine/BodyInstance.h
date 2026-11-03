@@ -918,6 +918,21 @@ public:
 	 */
 	ENGINE_API bool UpdateBodyScale(const FVector& InScale3D, bool bForceUpdate = false);
 
+	/**
+	 * Creates the geometry that UpdateBodyScale would give the shapes of this body for a body scale of InScale3D. Each
+	 * shape is rebuilt from the shape element that it was created from, so the result does not depend on the current
+	 * scale of the body. The body is not changed. Must be called on the game thread.
+	 * @param	InShapes		The shapes to rebuild. Pass all the shapes of the body, because the scale mode
+	 *							depends on all of them (for example, one sphere makes the scale uniform for all
+	 *							shapes).
+	 * @param	InScale3D		The body scale to rebuild the shapes for.
+	 * @param	OutGeometry		Receives one entry for each shape in InShapes. An entry is null if its shape
+	 *							cannot be rebuilt.
+	 */
+	ENGINE_API void CreateScaledShapeGeometry_AssumesLocked(
+		const TArray<FPhysicsShapeHandle>& InShapes, const FVector& InScale3D,
+		TArray<Chaos::FImplicitObjectPtr>& OutGeometry) const;
+
 	/** Dynamically update the vertices of per-poly collision for this body. */
 	ENGINE_API void UpdateTriMeshVertices(const TArray<FVector> & NewPositions);
 

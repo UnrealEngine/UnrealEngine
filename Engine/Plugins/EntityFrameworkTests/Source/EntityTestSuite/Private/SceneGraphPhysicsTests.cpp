@@ -63,6 +63,7 @@
 #include "Physics/VerseRigidBody.h"
 #include "PhysicsSceneComponent.h"
 #include "ReplicationEntityComponent.h"
+#include "SpatialMath/Transform.h"
 #include "StaticMeshCompiler.h"
 #include "TransformEntityComponent.h"
 
@@ -672,6 +673,31 @@ namespace verse
 
 			ForgetRecording();
 #endif // WITH_CHAOS_VISUAL_DEBUGGER
+		}
+
+		int64 CountEntityOverlapRigidBodyHits(
+			TNonNullPtr<verse::entity> QueryEntity, ::FVTransform const& OwnerQueryTransform,
+			::FVTransform const& OwnerCurrentTransform, TNonNullPtr<verse::entity> TargetEntity)
+		{
+			mesh_component* QueryComponent = QueryEntity->GetComponentByType<mesh_component>();
+			FVerseRigidBody* RigidBody = QueryComponent ? QueryComponent->GetVerseRigidBody() : nullptr;
+			FVersePhysicsScene* PhysicsScene = RigidBody ? RigidBody->GetPhysicsScene() : nullptr;
+			if (!PhysicsScene || !RigidBody->HasPhysicsBody())
+			{
+				return -1;
+			}
+
+			int64 HitCount = 0;
+			PhysicsScene->EntityOverlapRigidBody(RigidBody, VerseSpatialMath::GetFTransform(OwnerQueryTransform),
+				VerseSpatialMath::GetFTransform(OwnerCurrentTransform),
+				[&HitCount, &TargetEntity](entity* OverlappingEntity)
+				{
+					if (OverlappingEntity == TargetEntity.Get())
+					{
+						++HitCount;
+					}
+				});
+			return HitCount;
 		}
 	}
 }
@@ -1664,6 +1690,94 @@ namespace FEntityTest
 						SERVER_SCOPE();
 
 						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SameFrameRemoveVisibleToSweepQuery, /*bDoCleanup=*/ false, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("FindOverlapHits_UsesQueryScale", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindOverlapHits_UsesQueryScale, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("FindOverlapHits_QueryScaleReplacesEntityScale", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindOverlapHits_QueryScaleReplacesEntityScale, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("FindSweepHits_UsesQueryScale", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindSweepHits_UsesQueryScale, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("OverlapRigidBody_KeepsBodyTransformRelativeToOwner", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_OverlapRigidBody_KeepsBodyTransformRelativeToOwner, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("FindOverlapHits_VolumeUsesQueryScale", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindOverlapHits_VolumeUsesQueryScale, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("FindOverlapHits_CapsuleVolumeUsesQueryScale", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindOverlapHits_CapsuleVolumeUsesQueryScale, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("FindSweepHits_VolumeUsesQueryScale", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindSweepHits_VolumeUsesQueryScale, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("FindOverlapHits_NonUniformEntityScale", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindOverlapHits_NonUniformEntityScale, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("EntityScaleChange_ScalesSphereBody", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_EntityScaleChange_ScalesSphereBody, true, TOptional<FVVector3>());
+						TEST_PHYS_TASK(Task, 4.0f);
+					});
+
+				It("EntityScaleChange_ScalesCubeBody", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_EntityScaleChange_ScalesCubeBody, true, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 4.0f);
 					});
 
