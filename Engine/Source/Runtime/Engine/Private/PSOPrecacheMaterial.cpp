@@ -15,6 +15,7 @@
 #include "VertexFactory.h"
 #include "SceneInterface.h"
 #include "ShaderCodeArchive.h"
+#include "ShaderPreloadMissStats.h"
 #include "ODSC/ODSCManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "ProfilingDebugging/MetadataTrace.h"
@@ -1034,7 +1035,12 @@ void FMaterialPSOPrecacheCollectionTask::DoTask(ENamedThreads::Type CurrentThrea
 
 	FTaskTagScope ParallelGTScope(ETaskTag::EParallelGameThread);
 
-	FPSOPrecacheRequestResultArray PrecacheResults = CollectPrecacheDataAndStartCompiles(PrecacheParams, RequestLifecycleID);
+	FPSOPrecacheRequestResultArray PrecacheResults;
+	{
+		// Collecting creates the RHI shaders, which may wait for their code to load; nothing on the frame waits for this task.
+		UE::ShaderLibrary::FAllowPreloadWaitScope AllowPreloadWaitScope;
+		PrecacheResults = CollectPrecacheDataAndStartCompiles(PrecacheParams, RequestLifecycleID);
+	}
 
 	// Won't touch the material interface anymore - PSO compile jobs take refs to all RHI resources while creating the task
 	MaterialInterface.Reset();

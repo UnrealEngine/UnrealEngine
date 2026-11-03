@@ -14,6 +14,7 @@
 #include "ShaderCodeLibrary.h"
 #include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "ShaderLibrary/ShaderLibraryInstance.h"
+#include "ShaderPreloadMissStatsPrivate.h"
 
 
 FShaderMapResource_SharedCode::FShaderMapResource_SharedCode(FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex, FIoChunkPinsHandle&& InChunkPins)
@@ -68,7 +69,16 @@ FRHIShader* FShaderMapResource_SharedCode::CreateRHIShaderOrCrash(int32 ShaderIn
 	}
 
 	const int32 LibraryShaderIndex = LibraryInstance->Library->GetShaderIndex(ShaderMapIndex, ShaderIndex);
+	UE::ShaderLibrary::Private::FShaderPreloadWaitRecord& LastWait = UE::ShaderLibrary::Private::GLastShaderPreloadWait;
+	// A named thread can run another shader creation while it waits inside this one, so keep the outer record.
+	const UE::ShaderLibrary::Private::FShaderPreloadWaitRecord OuterWait = LastWait;
+	LastWait = {};
 	TRefCountPtr<FRHIShader> CreatedShader = LibraryInstance->GetOrCreateShader(LibraryShaderIndex, bRequired);
+	if (UNLIKELY(LastWait.bWaited))
+	{
+		UE::ShaderLibrary::Private::RecordShaderPreloadMiss(GetShaderMapHash(), GetShaderHash(ShaderIndex), LastWait);
+	}
+	LastWait = OuterWait;
 	if (UNLIKELY(CreatedShader == nullptr))
 	{
 		if (bRequired)

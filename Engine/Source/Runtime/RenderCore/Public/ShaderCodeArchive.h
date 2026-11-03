@@ -660,6 +660,9 @@ protected:
 
 	bool WaitForPreload(int32 ShaderIndex);
 
+	/** PreloadShader, also telling whether this call started the read. */
+	bool PreloadShaderInternal(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents, bool& bOutStartedRead);
+
 	// Library directory
 	FString LibraryDir;
 
@@ -1088,7 +1091,7 @@ private:
 #if UE_SCA_DEBUG_PRELOADING
 		const FString& CallsiteInfo,
 #endif
-		FCoreDelegates::FAttachShaderReadRequestFunc* AttachShaderReadRequestFuncPtr = nullptr);
+		FCoreDelegates::FAttachShaderReadRequestFunc* AttachShaderReadRequestFuncPtr = nullptr, bool* bOutStartedRead = nullptr);
 
 	/** Preloads every group of a shader map, releasing all group references taken if any group fails. */
 	bool PreloadShaderMapGroups(int32 ShaderMapIndex, FGraphEventArray& OutCompletionEvents,

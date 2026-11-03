@@ -24,6 +24,7 @@
 #include "ShaderCodeLibrary.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
+#include "ShaderPreloadMissStatsPrivate.h"
 #include "ShaderRuntimeCommon.h"
 #include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "ShaderLibrary/ShaderCodeArchiveInternal.h"
@@ -1725,6 +1726,12 @@ struct FPreloadShaderTask
 
 bool FShaderCodeArchive::PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents)
 {
+	bool bStartedRead = false;
+	return PreloadShaderInternal(ShaderIndex, OutCompletionEvents, bStartedRead);
+}
+
+bool FShaderCodeArchive::PreloadShaderInternal(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents, bool& bOutStartedRead)
+{
 	LLM_SCOPE(ELLMTag::Shaders);
 
 	TGraphTask<FPreloadShaderTask>* Task = nullptr;
@@ -1734,6 +1741,7 @@ bool FShaderCodeArchive::PreloadShader(int32 ShaderIndex, FGraphEventArray& OutC
 		FShaderPreloadEntry& ShaderPreloadEntry = ShaderPreloads[ShaderIndex];
 		checkf(!ShaderPreloadEntry.bNeverToBePreloaded, TEXT("We are preloading a shader that shouldn't be preloaded in this run (e.g. raytracing shader on D3D11)."));
 		const uint32 ShaderNumRefs = ShaderPreloadEntry.NumRefs++;
+		bOutStartedRead = ShaderNumRefs == 0u;
 		if (ShaderNumRefs == 0u)
 		{
 			check(!ShaderPreloadEntry.PreloadEvent);
@@ -1938,9 +1946,11 @@ TRefCountPtr<FRHIShader> FShaderCodeArchive::CreateShader(int32 Index, bool bReq
 	FShaderPreloadEntry& ShaderPreloadEntry = ShaderPreloads[Index];
 	checkf(!ShaderPreloadEntry.bNeverToBePreloaded, TEXT("We are creating a shader that shouldn't be preloaded in this run (e.g. raytracing shader on D3D11)."));
 
+	// Cold: nobody preloaded the shader, so this call starts the read.
+	bool bCold = false;
 	{
 		FGraphEventArray Dummy;
-		PreloadShader(Index, Dummy);
+		PreloadShaderInternal(Index, Dummy, bCold);
 	}
 
 	{
@@ -1950,15 +1960,18 @@ TRefCountPtr<FRHIShader> FShaderCodeArchive::CreateShader(int32 Index, bool bReq
 		if (bNeededToWait)
 		{
 			const double WaitDuration = FPlatformTime::Seconds() - TimeStarted;
-			// only complain if we spent more than 1ms waiting
-			if (WaitDuration > GShaderCodeLibraryMaxShaderPreloadWaitTime)
+			UE::ShaderLibrary::Private::RecordShaderPreloadWait((float)(WaitDuration * 1000.0), bCold);
+			// only complain if we spent more than 1ms waiting, and only if the wait may have stalled a frame: waits in work nothing
+			// on the frame waits for (PSO precache collection tasks, Niagara compute PSO precaching while its scripts load on
+			// parallel loading tasks) only delay that work. See IsShaderPreloadWaitCritical.
+			if (WaitDuration > GShaderCodeLibraryMaxShaderPreloadWaitTime && UE::ShaderLibrary::Private::IsShaderPreloadWaitCritical())
 			{
 				const TArrayView<const FShaderHash> Hashes = SerializedShaders.GetShaderHashes();
 				const FShaderHash StalledShaderHash = Hashes.IsValidIndex(Index) ? Hashes[Index] : FShaderHash();
 
-				UE_LOGF(LogShaderLibrary, Warning, "Spent %.2f ms in a blocking wait for shader preload, Library '%ls' (Id=0x%08X), Hash: %ls, LibraryShaderIndex=%d, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d"
-					, WaitDuration * 1000.0, *GetName(), GetId(), *LexToString(StalledShaderHash), Index
-					, ShaderPreloadEntry.NumRefs, ShaderPreloadEntry.FramePreloadStarted, GFrameNumber);
+				UE_LOGF(LogShaderLibrary, Warning, "Spent %.2f ms in a blocking wait for shader preload (%ls), Library '%ls' (Id=0x%08X), Hash: %ls, LibraryShaderIndex=%d, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d, %ls"
+					, WaitDuration * 1000.0, bCold ? TEXT("cold") : TEXT("late"), *GetName(), GetId(), *LexToString(StalledShaderHash), Index
+					, ShaderPreloadEntry.NumRefs, ShaderPreloadEntry.FramePreloadStarted, GFrameNumber, *UE::ShaderLibrary::Private::GetShaderPreloadWaitContext());
 			}
 		}
 	}
@@ -2993,7 +3006,7 @@ bool FIoStoreShaderCodeArchive::PreloadShaderGroup(int32 ShaderGroupIndex, FGrap
 #if UE_SCA_DEBUG_PRELOADING
 	const FString& CallsiteInfo,
 #endif
-	FCoreDelegates::FAttachShaderReadRequestFunc* AttachShaderReadRequestFuncPtr)
+	FCoreDelegates::FAttachShaderReadRequestFunc* AttachShaderReadRequestFuncPtr, bool* bOutStartedRead)
 {
 	// should be called within LLMTag::Shaders scope
 	// Mirrors the kick and re-kick conditions below.
@@ -3053,9 +3066,13 @@ bool FIoStoreShaderCodeArchive::PreloadShaderGroup(int32 ShaderGroupIndex, FGrap
 	PreloadEntry.DebugInfo.Append(AppendInfo);
 #endif
 
-	auto KickOffIoRequest = [this, AttachShaderReadRequestFuncPtr, &PreloadEntry, ShaderGroupIndex]()
+	auto KickOffIoRequest = [this, AttachShaderReadRequestFuncPtr, &PreloadEntry, ShaderGroupIndex, bOutStartedRead]()
 		{
 			SetupPreloadEntryForLoading(ShaderGroupIndex, PreloadEntry);
+			if (bOutStartedRead)
+			{
+				*bOutStartedRead = true;
+			}
 
 			// only global shaders and retries of asset shaders are going to hit this path, regular asset shaders will be preloaded with the package
 			if (UNLIKELY(AttachShaderReadRequestFuncPtr == nullptr))
@@ -3613,11 +3630,13 @@ void FIoStoreShaderCodeArchive::VisitCreateShaderDesc(int32 ShaderIndex, bool bR
 #if UE_SCA_DEBUG_PRELOADING
 	FString Callsite = FString::Printf(TEXT("CreateShader %d"), ShaderIndex);
 #endif
-	if (!PreloadShaderGroup(GroupIndex, Dummy
+	// Cold: no read in flight (nobody preloaded the group, or its read failed), so this call issues it.
+	bool bCold = false;
+	if (!PreloadShaderGroup(GroupIndex, Dummy,
 #if UE_SCA_DEBUG_PRELOADING
-		, Callsite
+		Callsite,
 #endif
-	))
+		nullptr, &bCold))
 	{
 		UE_CLOGF(!bRequired, LogShaderLibrary, Warning,
 			"FIoStoreShaderCodeArchive::CreateShader is unable to preload the shader group for an optional shader. Library '%ls', shader hash '%ls' (freq=%lld), group %d IoChunkId '%ls'",
@@ -3686,15 +3705,16 @@ void FIoStoreShaderCodeArchive::VisitCreateShaderDesc(int32 ShaderIndex, bool bR
 			const double TimeStarted = FPlatformTime::Seconds();
 			FTaskGraphInterface::Get().WaitUntilTaskCompletes(Event);
 			const double WaitDuration = FPlatformTime::Seconds() - TimeStarted;
+			UE::ShaderLibrary::Private::RecordShaderPreloadWait((float)(WaitDuration * 1000.0), bCold);
 			
-			// only complain if we spent more than 1ms waiting
-			if (WaitDuration > GShaderCodeLibraryMaxShaderPreloadWaitTime)
+			// only complain if we spent more than 1ms waiting, and only if the wait may have stalled a frame (see FShaderCodeArchive::CreateShader)
+			if (WaitDuration > GShaderCodeLibraryMaxShaderPreloadWaitTime && UE::ShaderLibrary::Private::IsShaderPreloadWaitCritical())
 			{
 				const FShaderHash StalledShaderHash = Header.ShaderHashes.IsValidIndex(ShaderIndex) ? Header.ShaderHashes[ShaderIndex] : FShaderHash();
 
-				UE_LOGF(LogShaderLibrary, Warning, "Spent %.2f ms in a blocking wait for shader preload, Library '%ls' (Id=0x%08X), Hash: %ls, LibraryShaderIndex=%d, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d"
-					, WaitDuration * 1000.0, *GetName(), GetId(), *LexToString(StalledShaderHash), ShaderIndex
-					, PreloadEntryPtr->NumRefs, PreloadEntryPtr->FramePreloadStarted, GFrameNumber);
+				UE_LOGF(LogShaderLibrary, Warning, "Spent %.2f ms in a blocking wait for shader preload (%ls), Library '%ls' (Id=0x%08X), Hash: %ls, LibraryShaderIndex=%d, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d, %ls"
+					, WaitDuration * 1000.0, bCold ? TEXT("cold") : TEXT("late"), *GetName(), GetId(), *LexToString(StalledShaderHash), ShaderIndex
+					, PreloadEntryPtr->NumRefs, PreloadEntryPtr->FramePreloadStarted, GFrameNumber, *UE::ShaderLibrary::Private::GetShaderPreloadWaitContext());
 			}
 			CSV_CUSTOM_STAT(Shaders, PreloadShaderMiss, 1, ECsvCustomStatOp::Accumulate);
 			CSV_CUSTOM_STAT(Shaders, PreloadShaderWaitTime, WaitDuration * 1000.0f, ECsvCustomStatOp::Accumulate);
