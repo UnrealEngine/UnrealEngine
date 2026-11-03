@@ -154,8 +154,3 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGSpatialToolset::RunPCGInstantGraph(UPCG
 
 	return AsyncResult;
 }
-
-bool UPCGSpatialToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
-{
-	return Provider->IsRestricted();
-}
