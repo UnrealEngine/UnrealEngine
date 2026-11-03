@@ -43,8 +43,12 @@ namespace Electra
 
 	void FOutputHandlerVideo::StartOutput()
 	{
-		SendAllPendingSamples();
+		// ReturnOutputSample() decides under this lock whether to hold a sample back. Holding it while the held back
+		// samples are sent keeps a sample returned meanwhile from being held back with nothing left to send it, or from
+		// being sent ahead of them.
+		FScopeLock lock(&PendingOutputSamplesLock);
 		bSendOutput = true;
+		SendAllPendingSamples();
 	}
 
 	void FOutputHandlerVideo::StopOutput()
@@ -191,6 +195,7 @@ namespace Electra
 			InTextureSampleToReturn->GetReleaseDelegate().BindThreadSafeSP(AsShared(), &FOutputHandlerVideo::ReleaseSampleToPool, SampleID);
 
 			// When not sending output, send the first frame anyway to get displayed when scrubbing.
+			FScopeLock lock(&PendingOutputSamplesLock);
 			bool bHoldBack = !bSendOutput && bDidSendFirst;
 			if (!bHoldBack)
 			{
@@ -219,9 +224,7 @@ namespace Electra
 				FPendingSample ps;
 				ps.SampleInfo = si;
 				ps.Sample = MoveTemp(InTextureSampleToReturn);
-				PendingOutputSamplesLock.Lock();
 				PendingOutputSamples.Emplace(MoveTemp(ps));
-				PendingOutputSamplesLock.Unlock();
 			}
 		}
 	}
