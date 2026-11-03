@@ -393,6 +393,30 @@ const FString& FImgMediaLoader::GetImagePath(int32 FrameNumber) const
 }
 
 
+const FString& FImgMediaLoader::GetSourcePath() const
+{
+	if (bIsContainerFile)
+	{
+		return ContainerPath;
+	}
+
+	if (ImagePaths.IsEmpty())
+	{
+		static const FString EmptyString;
+		return EmptyString;
+	}
+
+	return ImagePaths[0];
+}
+
+
+FString FImgMediaLoader::GetSequenceFormat() const
+{
+	const TSharedPtr<IImgMediaReader, ESPMode::ThreadSafe> CurrentReader = Reader;
+	return CurrentReader.IsValid() ? CurrentReader->GetFormatName(SequenceFormatName, SequenceCompressionName) : SequenceFormatName;
+}
+
+
 void FImgMediaLoader::ResetFetchLogic()
 {
 	QueuedSampleFetch.LoopIndex = 0;
@@ -419,7 +443,15 @@ void FImgMediaLoader::SetIsPaused(bool bInIsPaused)
 #if WITH_EDITOR
 	if (bInIsPaused && !bWasPaused)
 	{
-		// Rolling-window measurements across a pause boundary are meaningless.
+		// Read times from before a pause say nothing about reading after it, so start them over.
+		//
+		// Take the lock first. This runs on the game thread, and the loader's worker threads use the same
+		// list: each finished frame adds its read time and then loops over the list to recompute the
+		// bandwidth (Bandwidth.Update in NotifyWorkComplete, under this lock). Emptying the list while a
+		// worker is in that loop changes it under the worker, which trips the "Array has changed during
+		// ranged-for iteration" ensure and leaves the figures wrong. With the lock, the two take turns.
+		// It is taken once per pause, not per frame.
+		FScopeLock Lock(&CriticalSection);
 		Bandwidth.EmptyCache();
 	}
 #endif
@@ -836,9 +868,9 @@ IQueuedWork* FImgMediaLoader::GetWork()
 
 	if (MinimumMipLevelToUpscale >= 0 && NumMipLevels <= 1)
 	{
-		UE_CALL_ONCE([ImagePath = GetImagePath(0)]
+		UE_CALL_ONCE([SourcePath = GetSourcePath()]
 			{
-				UE_LOGF(LogImgMedia, Display, "No upscaling for sequence without mips: %ls", *ImagePath);
+				UE_LOGF(LogImgMedia, Display, "No upscaling for sequence without mips: %ls", *SourcePath);
 			});
 	}
 
@@ -971,6 +1003,8 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 
 	if (bIsContainerFile)
 	{
+		ContainerPath = SequencePath;
+
 		// Container file: create the reader first, get frame count from the demuxer track info.
 		ContainerReader = FTmvImgMediaReader::CreateReader(AsShared(), SequencePath);
 		if (!ContainerReader.IsValid())
@@ -1113,6 +1147,8 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	MinimumMipLevelToUpscale = -1;
 
 	SequenceDim = FirstFrameInfo.Dim;
+	SequenceFormatName = FirstFrameInfo.FormatName;
+	SequenceCompressionName = FirstFrameInfo.CompressionName;
 
 	if (FrameRateOverride.IsValid() && (FrameRateOverride.Numerator > 0))
 	{

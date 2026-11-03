@@ -399,6 +399,21 @@ public:
 	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> RGBTexture, const FIntPoint& OutputDimensions, UE::Color::EEncoding Encoding, const FMatrix44f& CSTransform, MediaShaders::EToneMapMethod ToneMapMethod = MediaShaders::EToneMapMethod::None);
 };
 
+/** Copies/crops scalar media data into a single-channel floating-point target, without color processing. */
+class FScalarConvertPS : public FGlobalShader
+{
+	DECLARE_EXPORTED_SHADER_TYPE(FScalarConvertPS, Global, RENDERCORE_API);
+
+public:
+	FScalarConvertPS() { }
+
+	FScalarConvertPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{ }
+
+	RENDERCORE_API void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, TRefCountPtr<FRHITexture> ScalarTexture, const FIntPoint& OutputDimensions);
+};
+
 /**
  * Pixel convert to resize an YCoCg texture.
  *

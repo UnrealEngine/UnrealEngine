@@ -31,7 +31,10 @@ namespace UE::ImgMedia
 class FTmvImgMediaReader : public IImgMediaReader
 {
 public:
-	FTmvImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory);
+	/**
+	 * @param InCodecFormat FOURCC of the codec (container) or file extension (file sequence). Ex: "apv1".
+	 */
+	FTmvImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory, const FString& InCodecFormat);
 	virtual ~FTmvImgMediaReader() override;
 
 	/** Get the list of supported image file extensions for TMV decoders. */
@@ -71,6 +74,7 @@ public:
 	virtual bool ReadFrame(int32 InFrameId, const TMap<int32, FMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame) override;
 	virtual void CancelFrame(int32 InFrameNumber) override;
 	virtual void UncancelFrame(int32 InFrameNumber) override;
+	virtual FString GetDecoderName() const override;
 	virtual TSharedPtr<FImgMediaTextureSample, ESPMode::ThreadSafe> CreateSample() override;
 	//~ End IImgMediaReader
 
@@ -87,6 +91,9 @@ protected:
 
 	/** Decoder factory to create decoders on demand. */
 	TSharedRef<ITmvMediaDecoderFactory> DecoderFactory;
+
+	/** Format reported in the frame info, ex: "APV (TMV)". */
+	const FString FormatName;
 
 	/** Parser Pool for this image reader. We need a parser per worker thread. */
 	TSharedPtr<UE::ImgMedia::FTmvParserPool> ParserPool;
@@ -155,7 +162,7 @@ private:
 class FTmvFileSequenceImgMediaReader final : public FTmvImgMediaReader
 {
 public:
-	FTmvFileSequenceImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory);
+	FTmvFileSequenceImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory, const FString& InCodecFormat);
 
 protected:
 	//~ Begin FTmvImgMediaReader
@@ -173,6 +180,7 @@ public:
 	FTmvContainerImgMediaReader(
 		const TSharedRef<FImgMediaLoader>& InLoader,
 		const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory,
+		const FString& InCodecFormat,
 		const TSharedPtr<ITmvMediaDemuxer, ESPMode::ThreadSafe>& InDemuxer,
 		int32 InTrackIndex,
 		const FString& InContainerFilePath);

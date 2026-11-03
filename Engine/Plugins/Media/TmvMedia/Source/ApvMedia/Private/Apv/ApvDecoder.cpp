@@ -257,7 +257,7 @@ namespace UE::ApvMedia
 	}
 #endif
 	
-	FApvDecoderContext::FApvDecoderContext(int32 InNumDecodeThreads)
+	void InstallApvGlobalCallbacks()
 	{
 #if OAPV_HAS_MEMORY_API
 		ApvInstallMemoryHooks();
@@ -269,7 +269,10 @@ namespace UE::ApvMedia
 #if OAPV_HAS_CPU_TRACE_API && CPUPROFILERTRACE_ENABLED
 		ApvInstallCpuTraceHandlers();
 #endif
-		
+	}
+
+	FApvDecoderContext::FApvDecoderContext(int32 InNumDecodeThreads)
+	{
 		oapvd_cdesc_t DecoderDescriptor;
 		FMemory::Memzero(&DecoderDescriptor, sizeof(oapvd_cdesc_t));
 		DecoderDescriptor.threads = InNumDecodeThreads;

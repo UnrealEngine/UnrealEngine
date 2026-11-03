@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Apv/ApvCommon.h"
 #include "ApvMediaLog.h"
 #include "ApvMediaTmvDecoderFactory.h"
 #include "ApvMediaTmvEncoderFactory.h"
@@ -16,6 +17,9 @@ public:
 	//~ Begin IModuleInterface
 	virtual void StartupModule() override
 	{
+		// Before any encoder or decoder can exist: see InstallApvGlobalCallbacks.
+		UE::ApvMedia::InstallApvGlobalCallbacks();
+
 		DecoderFactory = MakeShared<FApvMediaTmvDecoderFactory>();
 		ITmvMediaModule::GetOrLoad().RegisterDecoderFactory(DecoderFactory);
 		EncoderFactory = MakeShared<FApvMediaTmvEncoderFactory>();

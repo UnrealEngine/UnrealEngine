@@ -42,10 +42,6 @@ struct FOpenExrWrapperTmvEncoderOptions : public FTmvMediaEncoderOptions
 	UPROPERTY(EditAnywhere, Category = Tiles, meta = (EditCondition = "bEnableTiling", ClampMin = "0.0"))
 	int32 TileSizeY = 256;
 
-	/** Number of worker thread to encode tiles (0 = automatically use the available number of cores). */
-	UPROPERTY(EditAnywhere, Category = "Advanced", meta = (ClampMin = "0.0"))
-	int32 NumThreads = 0;
-
 	/** 
 	* This option removes alpha channel.
 	* Since alpha channel adds 25% reading cost, it is suggested to have alpha channel removed if it is not used. 
