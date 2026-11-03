@@ -8,6 +8,7 @@
 #include "RenderGraphTimingViewExtender.h"
 
 class FTabManager;
+class IInsightsComponent;
 
 namespace UE
 {
@@ -27,6 +28,7 @@ public:
 private:
 	FRenderGraphTraceModule TraceModule;
 	FRenderGraphTimingViewExtender TimingViewExtender;
+	TSharedPtr<IInsightsComponent> TransientExport;
 	TWeakPtr<FTabManager> InsightsTabManager;
 };
 
