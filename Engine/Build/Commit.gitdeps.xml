@@ -106676,6 +106676,7 @@
     <File Name="Engine/Plugins/Tests/FbxAutomationTestBuilder/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Tests/FunctionalTestingEditor/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Tests/MaterialEditorTests/Content/Python/Tests/test_camera_depth_fade.py" Hash="4eadac7a1b096ca70f800a24eba488813718848f" />
+    <File Name="Engine/Plugins/Tests/MaterialEditorTests/Content/Python/Tests/test_comment_bubble.py" Hash="260cab876f3aebcf856a386eb526034271009c17" />
     <File Name="Engine/Plugins/Tests/MaterialEditorTests/Content/Python/Tests/test_connect_material_expressions.py" Hash="fb2d3ba902145b86a8baaf6b59caa95693465fc2" />
     <File Name="Engine/Plugins/Tests/MaterialEditorTests/Content/Python/Tests/test_dynamic_parameter.py" Hash="20b9b54b83110fff7a94a44dd759aa3923ec6565" />
     <File Name="Engine/Plugins/Tests/MaterialEditorTests/Content/Python/Tests/test_material_editing_library_missing_inputs.py" Hash="dd94d822a1ef761fe17c1b35ea267474f20f756d" />
@@ -149133,6 +149134,7 @@
     <Blob Hash="260a6e31631e9e3c24f2e460519e649ce6d33003" Size="35128" PackHash="95da975efe6677acbc964b0875f55e9f20ee6c96" PackOffset="599120" />
     <Blob Hash="260b8bcab5c8ce6e7882d590d8f8cfe2ae3af8be" Size="44734" PackHash="4763cb8e71510f3fe4c69182d44f1750d7fc7176" PackOffset="561793" />
     <Blob Hash="260c7be157b8094c13abc824f369613e4c478af0" Size="7011" PackHash="fac1bb7fd59f40bf15c28123d8d3bc17f63eb28a" PackOffset="1890898" />
+    <Blob Hash="260cab876f3aebcf856a386eb526034271009c17" Size="6794" PackHash="a36d7f3118539de496709f4292b439cc6ed209a2" PackOffset="8" />
     <Blob Hash="260cdec8a872ecf5d4efb7f9dc14ffacbb3bd010" Size="146" PackHash="2db6c4759939b93a188eafb43cc5fe8e3b423ab4" PackOffset="2012457" />
     <Blob Hash="260ed58fadaaae91b6173986d1ec93f68bdc17be" Size="9998" PackHash="21d23384a14d8f804c908a69da4c8b9da5d1f9b0" PackOffset="1956703" />
     <Blob Hash="260f08f38cdb190a05698cc020db2fdf10fb483d" Size="46384" PackHash="2b5e50ee8868e3d1931f086428b0243366ef774c" PackOffset="1369240" />
@@ -233061,6 +233063,7 @@
     <Pack Hash="a356ea52c66c8aa50207255369d14861625afeac" Size="327176" CompressedSize="145463" RemotePath="UnrealEngine-51688374" />
     <Pack Hash="a3598094e81e59393c34e4b456cd905889444c3c" Size="17511944" CompressedSize="6621497" RemotePath="UnrealEngine-52073559" />
     <Pack Hash="a365e91d4d1745c6e96ce327a82b34e84fae8648" Size="1329880" CompressedSize="196711" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="a36d7f3118539de496709f4292b439cc6ed209a2" Size="6802" CompressedSize="2256" RemotePath="UnrealEngine-60032176" />
     <Pack Hash="a37326b60c25f7f4c4bd014bc4926fbe957c6ea7" Size="5946" CompressedSize="2259" RemotePath="UnrealEngine-42450949" />
     <Pack Hash="a37ccdac4b8e8c96cbe78d3111d8eeaadb780c26" Size="2039884" CompressedSize="507478" RemotePath="UnrealEngine-42001694" />
     <Pack Hash="a37deca03a9c15bb1e6dadfe6dacd238c3645f6b" Size="31172" CompressedSize="3854" RemotePath="UnrealEngine-53968056" />

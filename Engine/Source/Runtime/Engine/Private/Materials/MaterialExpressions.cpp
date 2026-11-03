@@ -1729,10 +1729,13 @@ void UMaterialExpression::PostEditChangeProperty(FPropertyChangedEvent& Property
 
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterialExpression, Desc) && !IsA(UMaterialExpressionComment::StaticClass()))
 		{
+			// Match the Material Editor, which shows the bubble whenever a note is typed and hides it when cleared.
+			bCommentBubbleVisible = !Desc.IsEmpty();
 			if (GraphNode)
 			{
 				GraphNode->Modify();
 				GraphNode->NodeComment = Desc;
+				GraphNode->bCommentBubbleVisible = bCommentBubbleVisible;
 			}
 			// Don't need to update preview after changing description
 			bNeedToUpdatePreview = false;
