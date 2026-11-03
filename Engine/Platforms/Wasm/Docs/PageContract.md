@@ -1,0 +1,165 @@
+# The Wasm page contract
+
+How the page (`Engine/Platforms/Wasm/Build/Template`) and the engine talk to each other, for projects, harnesses and agents.
+Everything here also works in Shipping: nothing depends on the engine log.
+
+## Page settings (`<meta>` in `index.html`)
+
+UAT stages the template and fills `%UE_PROJECT%` (the folder of the game's `.js` and `.wasm`) and `%UE_TITLE%`. A project can
+change the other settings in its own copy of the template.
+
+| Meta | Default | Meaning |
+|---|---|---|
+| `ue-project` | `%UE_PROJECT%` | the project name; a page without one shows an error card |
+| `ue-args` | `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1` | UE switches every load gets (Chrome stops at about 76 Workers) |
+| `ue-max-dpr` | `1` | device pixels per CSS pixel for the render target |
+| `ue-start` | `auto` | `auto`: the cover lifts when the game is ready; `click`: it waits for a click (the gesture for sound and pointer lock) |
+| `ue-hint` | empty | key hint shown while playing, `Esc=Menu;Tab=Controls`; none by default |
+| `ue-gpucheck` | `0` | `1`: the first-visit GPU check picks a starting resolution (`-WebScreenPercentage=`) |
+| `ue-native-build` | absent | a link the compatibility message offers to players whose browser cannot run the game |
+| `ue-min-cpus`, `ue-min-memory-gb` | `4`, `8` | below these the player gets a warning (the game still starts) |
+| `ue-texture-formats` | `texture-compression-bc` | WebGPU features the cooked textures need; a GPU without them stops with a message |
+| `ue-mobile` | `warn` | phones and tablets: `warn`, `block` (stop before the download) or `allow` |
+| `ue-browser-advice` | empty | the line non-Chrome browsers read; empty: the built-in one; `none`: no line |
+| `ue-args-<browser>` | empty | arguments for one browser only (`firefox`, `chrome`, `safari`, `edge`) |
+| `ue-query-args` | `safe` (UAT: `all` in Debug/Development, `safe` in Test/Shipping) | what a link's `?args=` may pass (setting `QueryArgs`): `all`; `safe` (a `/Game/` map, `-culture=`, `-WebQualityPreset=`, `-WebScreenPercentage=`; the rest dropped with a `PAGE ARGS` line); `off` |
+| `ue-persist` | `load` | when to ask for persistent storage: `load`, `ready` (after `ue-ready`) or `never` |
+
+**The data cache (sw.js)** keeps one cache per page scope (`ue-data-v2:<path>`), skips storing a file that would not fit the
+origin's quota (the page then shows a one-line notice and the file comes from the network), and reports its state at
+`<scope>/__sw`. **Kill switch:** serve `wasm-cache.json` as `{"sw": "off"}` and every visitor's worker deletes its cache,
+unregisters, and the load runs uncached.
+
+**Isolation fallback** (POL-43): a host that cannot send COOP/COEP (a plain static host) sets `<meta name="ue-sw-isolation"
+content="1">` (setting `bInjectIsolationHeaders`). A non-isolated load then registers `sw.js?isolate=1`, which adds COOP, COEP
+and CORP to every same-origin response, and reloads once (remembered for the tab in `sessionStorage`); a load that is still
+not isolated shows the compatibility message. `webdoctor.py` says whether a host needs it.
+
+**Error reports** (POL-40, off by default): `ue-crash-url` (setting `CrashReportUrl`, https only) receives one JSON POST per
+page load when the game stops: kind, message, the last 60 engine lines, browser and GPU, the page path without its query, the
+binaries' sha1s; `credentials: 'omit'`. The lines carry no command line (`LogInit: Command Line`, `UE_RUN CONFIG` are
+replaced by `[command line removed]`); URL queries, `key=value` secrets and long token-like runs are masked. Wasm traps,
+Emscripten aborts and script errors are reported (kind `abort` or `page`) as well as the classified kinds. `ue-crash-consent` `ask` (default, `bCrashReportAsksFirst`): the error card offers
+"Send a report" and nothing leaves before the click; `always`: sent at once. Symbolizing the stack (POL-53) uses the
+`.js.symbols` in `Wasm-Debug`.
+
+**Error cards:** `device-lost` and `out-of-memory` have their own text; the page picks them from the engine's `ue-error`
+`{kind}` event, from the engine's lines (`WEBGPU ERROR device lost`, `Ran out of memory`) or from Emscripten's abort text.
+
+## Query parameters
+
+`?args=<UE command line>` (first token may be a map; flags here win over the staged `UECommandLine.txt` and the defaults;
+filtered by `ue-query-args`; split as a shell splits: double quotes group words and are removed, so `"-ExecCmds=a b"` and
+`-ExecCmds="a b"` are the same argument, which the engine's main quotes again for UE's parser; the same for `ue-args` and
+`UECommandLine.txt`),
+`?harness=1` (no cover, no hint), `?sw=0` (no service worker; removes a registered one), `?swranges=wait|net` (how the
+worker answers range reads before a file is in), `?blob=0` (load the game script by URL), `?gpucheck=1`, `?compat=1` (a
+compatibility report instead of the game), `?tier=desktop|mobile`, `?sp=NN`, `?tab=browser` (Tab moves the focus as usual),
+`?bench=<kind>` (loads a project-staged `wasm-bench.js`), `?debug=1` (POL-53: an overlay with frame rate and worst frame,
+cover state, load marks, wasm memory, the last engine lines and the service worker's `/__sw` state; Ctrl+Alt+D toggles it).
+Crash stacks: `Build/Tools/deploy/symbolize.py --symbols <archive>/Wasm-Debug/.../<Game>.js.symbols <report>`.
+
+## Engine to page: events (`window`)
+
+Sent by the WasmPage module (`FWasmPageBridge`, `Source/Runtime/WasmPage`).
+
+| Event | When | Detail | Old names (one release) |
+|---|---|---|---|
+| `ue-progress` | while packages stream in | `{fraction}` 0..1 | - |
+| `ue-first-frame` | the first frame presented after the startup level loaded | - | `ue-engine-ready` |
+| `ue-ready` | the game is ready (the cover lifts) | - | `ue-site-ready`, `ue-interactive` |
+| `ue-warmup` | a game or the prewarm reports pending work | `{pso, textures}` | - |
+| `ue-error` | the page failed (sent by the page itself) | `{kind, message}` | - |
+| `ue-open-url` | `FPlatformProcess::LaunchURL` and the browser blocked the new tab | `{url, blocked}`: the page shows the http(s) link for a click | - |
+| `ue-exit` | the engine is exiting (WasmPage at engine pre-exit; also Emscripten's exit) | `{code, done}` (0 normal, 3 critical error; `done`: the engine already printed `UE_RUN DONE`) | - |
+
+**The cover's states** (POL-6), forward only on every load path: `loading` > `engine` > `level` > `ready` > (`click` with
+`ue-start=click`) > `lifted`, or `failed` / `ended` from any state; each is a `PAGE COVER <state> <ms>` line and
+`body[data-cover]`. **The end card** (POL-8) shows on `ue-exit` code 0 with "Play again" and an optional `https` link
+(`<meta name="ue-end-link">`, `ue-end-link-text`); a non-zero code shows the error card.
+
+**The ready rule** (`web.ReadyRule 1`, the default): `web.ReadyFrames` (5) frames presented after the startup level loaded,
+with no package loading asynchronously and no hold. A game with more to do holds it:
+
+```cpp
+#include "WasmPageBridge.h"
+FWasmPageBridge::HoldReady(TEXT("Intro"));     // ... later:
+FWasmPageBridge::ReleaseReady(TEXT("Intro"));
+```
+
+or sets `web.ReadyRule 0` and calls `FWasmPageBridge::MarkReady()` itself.
+
+## Console lines
+
+| Line | Who | When |
+|---|---|---|
+| `UE_RUN BOOT <phase> <ms>` | page: `page`, `wasm_compiled`, `runtime_ready`; engine: `engine_preinit`, `engine_init`, `map_loaded`, `first_frame`, `ready` | ms since navigation start (the engine uses `-UERunTimeOrigin=`, which the page passes; `-WebTimeOrigin=` is read as an old name) |
+| `UE_RUN READY` | engine | with `ue-ready`; a page whose build prints lifts the cover on this line, not on the event |
+| `UE_RUN DONE 0` | engine | with `-UERunExitAfterReady=<s>`: that many seconds after ready, then the engine exits |
+| `UE_RUN ERROR <json>` | page | with `ue-error` |
+| `LOADTIME <name> <ms>`, `LOADSTEP <step> <state> <ms>`, `WORKER <n> <ms>`, `SW ...`, `PAGE ...` | page | diagnostics |
+
+Old names read by the page for one release: `LOADING_READY`, `FNAD_INTERACTIVE`; printed for one release: `FNAD_BOOT`.
+
+## Accessibility and language (POL-46, POL-47)
+
+- The progress line is a polite live region (`role=status`), the bar a `progressbar` with its value, the error card an
+  `alert`; the cover is a labelled dialog, `aria-busy` until ready. With `ue-start=click` the cover takes the keyboard focus
+  and Enter or Space starts the game. `prefers-reduced-motion: reduce` turns off the spinner, pulses and fades; buttons,
+  cover and canvas show a focus ring.
+- The engine's culture follows the browser by default: the page passes `-WebBrowserLang=<navigator.language>` unless the
+  link, the stage's `UECommandLine.txt` or `ue-args` name a `-culture=` (the engine cannot read `navigator.language` from its
+  pthreads). WasmPage applies it only when no culture is saved or configured (GameUserSettings, Game, Engine
+  `[Internationalization]`), so a player's own choice survives; a `UE_RUN CONFIG {"web_default_culture"...}` line says so.
+- Page strings: `wasm-strings.js` holds `window.ueStrings[<language>] = { '<English text>': '<translation>' }`; the page
+  tries the full tag (`fr-ca`) then its first part (`fr`), and English otherwise. A project ships its own copy through
+  `Build/Wasm/Template`. Not yet: the engine's non-Latin fallback fonts as a late chunk (needs a measured template).
+
+## Start settings from the page (POL-7)
+
+The page's GPU check (only with `ue-gpucheck` 1, or the tier pick of a two-tier stage) passes `-WebScreenPercentage=NN` and
+`-WebQualityPreset=Low|Medium|High|Epic|Cinematic`. WasmPage applies them once at engine init as game settings
+(`r.ScreenPercentage`, the `sg.*` groups), and only while the player has no saved scalability settings; it prints
+`UE_RUN CONFIG {"web_screen_percentage":..,"web_quality_preset":..,"applied":..,"reason":..}`.
+
+## Page hooks a game may use
+
+- `Module.ueWebPage = { lock(), wanted }`: the page calls `lock()` on clicks in the canvas; `wanted = false` says the game's
+  menu is open (the hint switches its first key to "Back to the game"). The page installs a default with pointer lock.
+- `Module.ueAudioContext`: the page resumes it on the first gesture.
+- `window.ueExtraArgs`: arguments a page script adds before the game starts (an intro shell).
+- **The intro-shell slot** (POL-5): `<meta name="ue-shell" content="shell/intro.js">` (setting `IntroShellScript`) loads a
+  project-staged script after the page scripts. It calls `ue.shell.register({ show(container), handoff(), hideLoader })`:
+  `show` gets the cover's `#shell` element (the default background and title hide; the bar and notices stay unless
+  `hideLoader`), and at ready the page awaits `handoff()` (at most 3 s) before lifting the cover. The loader waits for the
+  shell's script (at most 3 s) before it builds the command line, so `window.ueExtraArgs` set there always counts. One shell per page; `PAGE SHELL` lines log it.
+- **Project template override** (POL-4): files in `<Project>/Build/Wasm/Template/` replace the engine's template files of
+  the same name and may add new ones (the shell's script, images).
+- `window.uePage.gesture()`: what a player's click does, for scripted checks.
+
+## Setting up the SDK
+
+Wasm builds use emscripten 6.0.10 (emsdk). The editor (Platforms menu, Launch On) and UBT look for it in the same order:
+`WASM_EMSDK_ROOT`, then `EMSDK`, then `$(UE_SDKS_ROOT)/HostWin64/Wasm/6.0.10` (an AutoSDK folder holding `.emscripten`).
+To install one: clone emsdk, run `emsdk install 6.0.10` and `emsdk activate 6.0.10`, and set `WASM_EMSDK_ROOT` to that
+folder (restart the editor so it sees the variable).
+
+## Launch on Web (WEB-21, POL-49)
+
+The Wasm platform has one target device, **Local Browser**. Launch On and the Project Launcher run UAT's
+`BuildCookRun -run`, which serves the stage with the engine's web server (`Build/Tools/web/serve.py`, 127.0.0.1) and opens
+the page in this computer's default browser. Switches: `-WasmPort=<n>` (default 8900), `-WasmNoBrowser` (serve only; also
+under `-unattended`), `-WasmServeSeconds=<n>` (stop after n seconds, for scripted checks). Game arguments reach the page
+as `?args=`. Scripted from the editor: `Wasm.LaunchOn [Wasm@<device>] [-ServeSeconds=N] [-NoBrowser] [-Exit]` runs the same
+Launch On (the last two switches reach UAT as `UE59_WASM_SERVE_SECONDS` / `UE59_WASM_NO_BROWSER`) and logs
+`Wasm LAUNCH DONE <ok|failed|canceled> code=<n>`. `BuildCookRun ... -deploy` plans a deploy ([Deploy.md](Deploy.md)).
+
+## The data cache (sw.js)
+
+The page posts the `wasm-cache.json` it read to the worker (`{type: 'bind', files}`) before the prefetch. The worker answers
+that page, and its Workers (matched to the newest live page when they first ask), from that list, keeps the bindings in its
+cache across restarts, and prunes only files that neither the current list nor a live page's list names: a tab keeps its
+build across a deploy. A file is stored as complete only when its bytes hash to the list's sha1. A list that cannot be
+fetched falls back to the last good one (one retry per 10 s). A file over 1 GiB, and every file not yet cached after a store failed for lack of room, is read from the network as ranges and never stored (`SW UNCACHED`, `SW STORE_BROKEN`, logged once). A read whose Blob cannot be read goes to the network (`SW READ_FAILED`). `{"sw": "off"}` in `wasm-cache.json` turns the worker off
+(and the isolation fallback with it). A file split into `parts` needs the worker: without it the page stops with a message.
+With `ue-sw-isolation` 1 the worker adds COOP/COEP only to the game page's own navigation and same-origin Worker scripts.

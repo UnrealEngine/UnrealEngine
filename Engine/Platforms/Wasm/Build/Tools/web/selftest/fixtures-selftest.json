@@ -1,0 +1,25 @@
+{
+ "about": "selftest fixtures: stoptest (no exit switch, ended by the harness 3 s after READY); timeouttest (no stop rule, a 20 s timeout)",
+ "fixtures": {
+  "stoptest": {
+   "about": "no exit switch; stopped 3 s after READY",
+   "args": "-log {frame_log} {marker_log}",
+   "stop_after_ready": 3,
+   "timeout": 60,
+   "expect": {
+    "ready": true
+   },
+   "frames": false
+  },
+  "timeouttest": {
+   "about": "no exit switch and no stop rule: the run times out (124)",
+   "args": "-log",
+   "stop_after_ready": 0,
+   "timeout": 20,
+   "expect": {
+    "ready": true
+   },
+   "frames": false
+  }
+ }
+}

@@ -1,0 +1,4 @@
+# Dawn binaries are tracked (WEB-7, Engine/Platforms/Wasm/KIT.md); local spares and symbols are not.
+*-prev.exe
+*-old.exe
+*.pdb

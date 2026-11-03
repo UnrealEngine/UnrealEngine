@@ -1086,7 +1086,7 @@ inline bool RHISupportsSeparateMSAAAndResolveTextures(const FStaticShaderPlatfor
 }
 
 /**
- * UE59 REN-3: the HTML5 platform extension's WebGPU shader platforms, by DDPI name (their static slots, 32 and 37, are
+ * UE59 REN-3: the Wasm platform extension's WebGPU shader platforms, by DDPI name (their static slots, 41 and 42, are
  * defined by the extension, so engine code cannot name them). False on every other platform.
  */
 inline bool IsWebGPUSM5ShaderPlatform(const FStaticShaderPlatform Platform)

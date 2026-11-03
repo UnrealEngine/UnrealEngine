@@ -1,0 +1,957 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// w161 (Docs/Plans/browser-port.md P2.2, A.1, A.3, A.6): the module, the executor, device creation and capability globals.
+
+#include "WebGPUPrivate.h"
+#include "WebGPUPipelinePrewarm.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "HAL/RunnableThread.h"
+#include "HAL/PlatformProcess.h"
+#include "Modules/ModuleManager.h"
+#include "RenderResource.h"
+#include "RHIShaderPlatform.h"
+#include "GPUProfiler.h"
+#include "RHICoreStats.h"
+#include "WebGPUQueries.h"
+#include "Misc/ConfigUtilities.h"
+#include "RenderTimer.h"
+#include "Misc/ConfigCacheIni.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+
+#if PLATFORM_WASM
+#include <emscripten/proxying.h>
+#include <emscripten/threading.h>
+#include <emscripten/html5.h>
+#include <emscripten/eventloop.h>
+#include <emscripten/em_asm.h>
+#endif
+
+DEFINE_LOG_CATEGORY(LogWebGPU);
+
+// UE59 REN-3: the desktop tier is wanted when the project targets it ([/Script/WasmTargetPlatform.WasmTargetSettings]
+// bTargetDesktopTier, the key the cook reads) or with -WebGPUSM5; -WebGPUNoSM5 keeps the mobile tier. The device still
+// decides: without what SP_WEBGPU_SM5 needs the mobile tier runs (REN-9 adds the page's tier pick).
+static bool WebGPUWantsDesktopTier()
+{
+	static const bool bWant = []()
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("WebGPUSM5")))
+		{
+			return true;
+		}
+		if (FParse::Param(FCommandLine::Get(), TEXT("WebGPUNoSM5")))
+		{
+			return false;
+		}
+		bool bValue = false;
+#if PLATFORM_WASM
+		FConfigCacheIni* Config = GConfig;
+#else
+		// UE59 R5 (review R2 gpu-3 #6): a native Dawn run reads the Wasm config hierarchy, where the cook reads the key
+		// (Config/Wasm/WasmEngine.ini included), so native and web runs pick the same tier
+		FConfigCacheIni* Config = FConfigCacheIni::ForPlatform(FName(TEXT("Wasm")));
+		if (!Config)
+		{
+			Config = GConfig;
+		}
+#endif
+		if (Config)
+		{
+			Config->GetBool(TEXT("/Script/WasmTargetPlatform.WasmTargetSettings"), TEXT("bTargetDesktopTier"), bValue, GEngineIni);
+		}
+		return bValue;
+	}();
+	return bWant;
+}
+
+std::atomic<int32> GWebGPUErrorCount{0};
+// The large-game web port E2: what the executor is creating, named in the error it causes (Dawn reports validation errors during the call)
+const TCHAR* GWebGPUErrorContext = nullptr;
+FWebGPUExecutor GWebGPUExecutor;
+FWebGPUDeviceState GWebGPU;
+FWebGPUDynamicRHI* GWebGPURHI = nullptr;
+
+IMPLEMENT_MODULE(FWebGPUDynamicRHIModule, WebGPURHI);
+
+// ----------------------------------------------------------------------------------------------------------------------
+// Executor
+
+class FWebGPUExecutorRunnable final : public FRunnable
+{
+public:
+	virtual uint32 Run() override
+	{
+		FWebGPUExecutor& Executor = GWebGPUExecutor;
+		Executor.ExecutorThreadId = FPlatformTLS::GetCurrentThreadId();
+		while (!Executor.bStop.load())
+		{
+			const bool bAsync = Executor.PendingAsync.load() > 0;
+			Executor.WorkEvent->Wait(bAsync ? 1 : 50);
+			Executor.Drain();
+			if (Executor.Instance && Executor.PendingAsync.load() > 0)
+			{
+				wgpuInstanceProcessEvents(Executor.Instance);
+			}
+		}
+		Executor.Drain();
+		return 0;
+	}
+};
+
+void FWebGPUExecutor::Start()
+{
+	WorkEvent = FPlatformProcess::GetSynchEventFromPool(false);
+#if PLATFORM_WASM
+	// The browser main thread is the executor: work reaches it through Emscripten's proxying queue
+	ExecutorThreadId = 0;
+#else
+	Runnable = new FWebGPUExecutorRunnable();
+	Thread = FRunnableThread::Create(Runnable, TEXT("WebGPUExecutor"), 512 * 1024, TPri_AboveNormal);
+#endif
+}
+
+void FWebGPUExecutor::Stop()
+{
+	bStop.store(true);
+	WakeUp();
+	if (Thread)
+	{
+		Thread->WaitForCompletion();
+		delete Thread;
+		Thread = nullptr;
+	}
+	delete Runnable;
+	Runnable = nullptr;
+}
+
+bool FWebGPUExecutor::IsExecutorThread() const
+{
+#if PLATFORM_WASM
+	return emscripten_is_main_runtime_thread();
+#else
+	return FPlatformTLS::GetCurrentThreadId() == ExecutorThreadId;
+#endif
+}
+
+void FWebGPUExecutor::WakeUp()
+{
+#if PLATFORM_WASM
+	if (!bDrainScheduled.exchange(true))
+	{
+		// The proxied task only schedules the drain: Emscripten runs the system queue until it is empty, so a proxied task that
+		// cleared the flag and drained inline let every producer's wake-up add another one to the same JS task, which then never
+		// ended (w165: the page froze while frames kept presenting). The flag stays set until the scheduled drain starts.
+		emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+			[](void*)
+			{
+				emscripten_set_timeout([](void*)
+				{
+					GWebGPUExecutor.bDrainScheduled.store(false);
+					GWebGPUExecutor.Drain();
+				}, 0.0, nullptr);
+			}, nullptr);
+	}
+#else
+	if (WorkEvent)
+	{
+		WorkEvent->Trigger();
+	}
+#endif
+}
+
+// w167 (qarena)
+FWebGPUClosureLog::FChunk* FWebGPUClosureLog::NewChunk()
+{
+	FChunk* Chunk = Free.Num() ? Free.Pop(EAllowShrinking::No) : new FChunk;
+	Chunk->Committed.store(0, std::memory_order_relaxed);
+	Chunk->bSealed.store(false, std::memory_order_relaxed);
+	Chunk->Next = nullptr;
+	return Chunk;
+}
+
+void* FWebGPUClosureLog::Begin(uint32 ClosureBytes, void (*Run)(FRecord*))
+{
+	const uint32 Bytes = HeaderBytes + ((ClosureBytes + 15) & ~15u);
+	if (Bytes > ChunkBytes)
+	{
+		return nullptr;
+	}
+	while (Lock.test_and_set(std::memory_order_acquire)) {}
+	if (!Write)
+	{
+		Write = NewChunk();
+		First.store(Write, std::memory_order_release);
+	}
+	else if (WriteOffset + Bytes > ChunkBytes)
+	{
+		FChunk* Next = NewChunk();
+		Write->Next = Next;
+		Write->bSealed.store(true, std::memory_order_release);   // after Next and the chunk's last Committed
+		Write = Next;
+		WriteOffset = 0;
+	}
+	FRecord* Record = reinterpret_cast<FRecord*>(Write->Data + WriteOffset);
+	Record->Run = Run;
+	Record->Bytes = Bytes;
+	return reinterpret_cast<uint8*>(Record) + HeaderBytes;
+}
+
+void FWebGPUClosureLog::Commit()
+{
+	const FRecord* Record = reinterpret_cast<const FRecord*>(Write->Data + WriteOffset);
+	WriteOffset += Record->Bytes;
+	Write->Committed.store(WriteOffset, std::memory_order_release);
+	Lock.clear(std::memory_order_release);
+}
+
+bool FWebGPUClosureLog::RunNext()
+{
+	if (!Read)
+	{
+		Read = First.load(std::memory_order_acquire);
+		if (!Read)
+		{
+			return false;
+		}
+	}
+	for (;;)
+	{
+		if (ReadOffset < Read->Committed.load(std::memory_order_acquire))
+		{
+			FRecord* Record = reinterpret_cast<FRecord*>(Read->Data + ReadOffset);
+			ReadOffset += Record->Bytes;   // first, so a nested drain from inside the closure takes the next record
+			Record->Run(Record);
+			return true;
+		}
+		if (!Read->bSealed.load(std::memory_order_acquire))
+		{
+			return false;
+		}
+		if (ReadOffset < Read->Committed.load(std::memory_order_acquire))
+		{
+			continue;   // committed before the seal
+		}
+		FChunk* Done = Read;
+		Read = Done->Next;
+		ReadOffset = 0;
+		while (Lock.test_and_set(std::memory_order_acquire)) {}
+		Free.Add(Done);
+		Lock.clear(std::memory_order_release);
+	}
+}
+
+bool FWebGPUExecutor::UseClosureLog()
+{
+	static const bool bUse = []()
+	{
+		FString List;
+		return !FParse::Value(FCommandLine::Get(), TEXT("WebGPUSubmit="), List, false) || List == TEXT("all") || List.Contains(TEXT("qarena"));   // the whole list: a separator would stop at its first comma
+	}();
+	return bUse;
+}
+
+bool FWebGPUExecutor::RunNext()
+{
+	if (UseClosureLog() && Closures.RunNext())
+	{
+		return true;
+	}
+	TUniqueFunction<void()> Work;
+	if (Queue.Dequeue(Work))
+	{
+		Work();
+		return true;
+	}
+	return false;
+}
+
+void FWebGPUExecutor::EnqueueFunction(TUniqueFunction<void()>&& Work)
+{
+	if (IsExecutorThread())
+	{
+		Work();
+		return;
+	}
+	Queue.Enqueue(MoveTemp(Work));
+	WakeUp();
+}
+
+void FWebGPUExecutor::EnqueueAndWait(TUniqueFunction<void()>&& Work)
+{
+	if (IsExecutorThread())
+	{
+		Work();
+		return;
+	}
+	FEvent* Done = FPlatformProcess::GetSynchEventFromPool(true);
+	Enqueue([Work = MoveTemp(Work), Done]() mutable { Work(); Done->Trigger(); });
+	{
+		FWebGPUScopedWait Timed(EWebGPUWait::AndWait);
+		Done->Wait();
+	}
+	FPlatformProcess::ReturnSynchEventToPool(Done);
+}
+
+FWebGPUWaitStats GWebGPUWaitStats;
+
+// The large-game web port R2: the executor's busy time per frame, as GRHIThreadTime (that port's frame-stats code copies it into
+// the frame log's Executor column)
+void FWebGPUWaitStats::MarkFrame()
+{
+	if (DrainDepth > 0)
+	{
+		const double Now = FPlatformTime::Seconds();
+		AddExecutorBusy(uint64((Now - OuterDrainStart) * 1.0e6));
+		OuterDrainStart = Now;
+	}
+	const uint64 Total = ExecutorBusyTotalMicros.load(std::memory_order_relaxed);
+	// The executor is this RHI's submission thread: its busy time per frame goes where an RHI thread's would (stat unit's
+	// RHIT, the CSV profiler, the large-game web port's frame log); nothing else writes GRHIThreadTime without an RHI thread
+	const uint32 Cycles = uint32(double(Total - ExecutorBusyAtLastPresent) / 1.0e6 / FPlatformTime::GetSecondsPerCycle());
+	FPlatformAtomics::AtomicStore((int32*)&GRHIThreadTime, int32(Cycles));
+	ExecutorBusyAtLastPresent = Total;
+}
+
+// w163 (a62998584): the start-up diagnostics read the blocking waits
+FString WebGPUTakeWaitSummary()
+{
+	return GWebGPUWaitStats.TakeSummary();
+}
+
+FString FWebGPUWaitStats::TakeSummary()
+{
+	static const TCHAR* Names[] = { TEXT("andwait"), TEXT("gpuidle"), TEXT("bufferlock"), TEXT("staginglock"), TEXT("readsurface"), TEXT("inflight"),
+		TEXT("inflight_gpu"), TEXT("inflight_present") };
+	FString Out;
+	for (int32 Index = 0; Index < int32(EWebGPUWait::Num); ++Index)
+	{
+		const uint64 N = Count[Index].exchange(0), Us = Micros[Index].exchange(0);
+		Out += FString::Printf(TEXT("%s%s %llu/%.1f ms"), Out.IsEmpty() ? TEXT("") : TEXT(", "), Names[Index], N, double(Us) / 1000.0);
+	}
+	Out += FString::Printf(TEXT("; executor busy %.1f ms, yield wait %.1f ms; gpu lag %llu frames"), double(ExecutorBusyMicros.exchange(0)) / 1000.0,
+		double(ExecutorYieldMicros.exchange(0)) / 1000.0, GpuLag.load());
+	// The large-game web port R2: which side lags (web runtime-perf lane: 16-18 ms a frame in inflight with 1-3 ms of GPU work)
+	const uint64 Lags = LagFrames.exchange(0), Unpresented = LagUnpresented.exchange(0), Incomplete = LagIncomplete.exchange(0);
+	const uint64 Done = DoneCount.exchange(0), DoneSum = DoneSumMicros.exchange(0), DoneMax = DoneMaxMicros.exchange(0);
+	Out += FString::Printf(TEXT("; lag (mean frames) submitted-presented %.2f, presented-completed %.2f; present to work-done mean %.1f ms, max %.1f ms (%llu)"),
+		Lags ? double(Unpresented) / Lags : 0.0, Lags ? double(Incomplete) / Lags : 0.0, Done ? double(DoneSum) / 1000.0 / Done : 0.0, double(DoneMax) / 1000.0,
+		(unsigned long long)Done);
+	return Out;
+}
+
+void FWebGPUExecutor::Drain()
+{
+	const double DrainStart = FPlatformTime::Seconds();
+	// A1: every return from this drain adds its main-thread time to the executor-busy counter. the large-game web port R2: natively too (the
+	// executor thread waits outside Drain, so a drain's span is busy time), for native Dawn profiles. Only the outermost drain
+	// counts (a nested drain's time is inside it), and a frame end inside a drain takes the time so far (MarkFrame).
+	struct FBusy
+	{
+		explicit FBusy(double Start) { if (GWebGPUWaitStats.DrainDepth++ == 0) { GWebGPUWaitStats.OuterDrainStart = Start; } }
+		~FBusy()
+		{
+			if (--GWebGPUWaitStats.DrainDepth == 0)
+			{
+				GWebGPUWaitStats.AddExecutorBusy(uint64((FPlatformTime::Seconds() - GWebGPUWaitStats.OuterDrainStart) * 1.0e6));
+			}
+		}
+	} Busy(DrainStart);
+#if PLATFORM_WASM
+	static double YieldRequestedAt = 0.0;
+	uint32 ClosuresSinceCheck = 0;
+#endif
+	while (RunNext())
+	{
+#if PLATFORM_WASM
+		// The budget is read every 32 closures: on Wasm FPlatformTime::Seconds is a JS call (emscripten_get_now), 9% of a drain
+		// when read after each one (w167's V8 profile)
+		if (!bYieldAfterCurrent && (++ClosuresSinceCheck & 31) == 0 && FPlatformTime::Seconds() - DrainStart > 0.012)
+		{
+			// No present for 12 ms (the loading cover, a frame without a viewport draw) while the render thread keeps feeding:
+			// back to the event loop anyway, so the page stays live, async callbacks fire and the canvas composites; the rest
+			// of the queue runs from a zero-delay timeout
+			bDrainScheduled.store(true);
+			emscripten_set_timeout([](void*)
+			{
+				GWebGPUExecutor.bDrainScheduled.store(false);
+				GWebGPUExecutor.Drain();
+			}, 0.0, nullptr);
+			return;
+		}
+		if (bYieldAfterCurrent)
+		{
+			// A drain that ran on while the render thread kept feeding it never returned to the event loop: the canvas
+			// stayed black. Producers' wake-ups wait for the frame callback (bDrainScheduled stays set until it runs).
+			bYieldAfterCurrent = false;
+			bDrainScheduled.store(true);
+			YieldRequestedAt = FPlatformTime::Seconds();
+			emscripten_request_animation_frame([](double, void*) -> bool
+			{
+				GWebGPUWaitStats.ExecutorYieldMicros.fetch_add(uint64((FPlatformTime::Seconds() - YieldRequestedAt) * 1.0e6));
+				GWebGPUExecutor.bDrainScheduled.store(false);
+				GWebGPUExecutor.Drain();
+				return false;
+			}, nullptr);
+			return;
+		}
+#else
+		bYieldAfterCurrent = false;
+#endif
+	}
+}
+
+// ----------------------------------------------------------------------------------------------------------------------
+// Module
+
+static bool WebGPUCreateInstance()
+{
+	if (GWebGPUExecutor.Instance)
+	{
+		return true;
+	}
+	WGPUInstanceDescriptor Desc = WGPU_INSTANCE_DESCRIPTOR_INIT;
+	GWebGPUExecutor.Instance = wgpuCreateInstance(&Desc);
+	return GWebGPUExecutor.Instance != nullptr;
+}
+
+bool FWebGPUDynamicRHIModule::IsSupported()
+{
+#if PLATFORM_WASM
+	return true;
+#else
+	// The DLL is delay-loaded: check it is there before touching it
+	FString DllPath = FPaths::Combine(FPlatformProcess::GetModulesDirectory(), TEXT("webgpu_dawn.dll"));
+	void* Handle = FPlatformProcess::GetDllHandle(*DllPath);
+	if (!Handle)
+	{
+		Handle = FPlatformProcess::GetDllHandle(TEXT("webgpu_dawn.dll"));
+	}
+	return Handle != nullptr;
+#endif
+}
+
+bool FWebGPUDynamicRHIModule::IsSupported(ERHIFeatureLevel::Type RequestedFeatureLevel)
+{
+	return RequestedFeatureLevel == ERHIFeatureLevel::ES3_1 || RequestedFeatureLevel == ERHIFeatureLevel::Num ? IsSupported() : false;
+}
+
+FDynamicRHI* FWebGPUDynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
+{
+	GWebGPURHI = new FWebGPUDynamicRHI();
+	return GWebGPURHI;
+}
+
+// ----------------------------------------------------------------------------------------------------------------------
+// Device
+
+namespace
+{
+	struct FWebGPURequestState
+	{
+		FEvent* Done = nullptr;
+		bool bOk = false;
+		FString Message;
+	};
+
+	uint32 VendorIdFromString(const FString& Vendor)
+	{
+		const FString Lower = Vendor.ToLower();
+		if (Lower.Contains(TEXT("nvidia"))) { return 0x10DE; }
+		if (Lower.Contains(TEXT("amd")) || Lower.Contains(TEXT("ati"))) { return 0x1002; }
+		if (Lower.Contains(TEXT("intel"))) { return 0x8086; }
+		if (Lower.Contains(TEXT("apple"))) { return 0x106B; }
+		if (Lower.Contains(TEXT("qualcomm"))) { return 0x5143; }
+		if (Lower.Contains(TEXT("arm"))) { return 0x13B5; }
+		return 0;
+	}
+}
+
+FWebGPUDynamicRHI::FWebGPUDynamicRHI()
+{
+	GWebGPUExecutor.Start();
+}
+
+void FWebGPUDynamicRHI::RHIGetTextureMemoryStats(FTextureMemoryStats& OutStats)
+{
+	// The streamer budgets against TexturePoolSize: left at 0 it reported the pool over budget and kept every mip at its lowest
+	UE::RHICore::FillBaselineTextureMemoryStats(OutStats);
+	OutStats.LargestContiguousAllocation = OutStats.StreamingMemorySize;
+}
+
+void FWebGPUDynamicRHI::Init()
+{
+	FWebGPURequestState State;
+	State.Done = FPlatformProcess::GetSynchEventFromPool(true);
+	// The texture streaming pool: r.Streaming.PoolSize (WebGPU reports no video memory size)
+	static const auto CVarStreamingPoolSize = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Streaming.PoolSize"));
+	GTexturePoolSize = int64(FMath::Max(CVarStreamingPoolSize ? CVarStreamingPoolSize->GetValueOnAnyThread() : 0, 64)) * 1024 * 1024;
+
+	// Instance, adapter and device on the executor; the callbacks fire spontaneously (browser) or from ProcessEvents (native)
+	GWebGPUExecutor.BeginAsync();
+	GWebGPUExecutor.Enqueue([&State]()
+	{
+		if (!WebGPUCreateInstance())
+		{
+			State.Message = TEXT("wgpuCreateInstance failed");
+			State.Done->Trigger();
+			return;
+		}
+		WGPURequestAdapterOptions Options = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
+		Options.powerPreference = WGPUPowerPreference_HighPerformance;
+#if WITH_WEBGPU_DAWN_NATIVE
+		// w177 draft: Dawn's D3D12 backend offers subgroups only when it compiles with DXC (Chrome turns use_dxc on); it loads
+		// dxcompiler.dll and dxil.dll from webgpu_dawn.dll's folder
+		static const char* const SM5Toggles[] = { "use_dxc" };
+		WGPUDawnTogglesDescriptor Toggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
+		if (WebGPUWantsDesktopTier())
+		{
+			Toggles.enabledToggleCount = UE_ARRAY_COUNT(SM5Toggles);
+			Toggles.enabledToggles = SM5Toggles;
+			Options.nextInChain = &Toggles.chain;
+		}
+#endif
+		WGPURequestAdapterCallbackInfo AdapterCallback = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT;
+		AdapterCallback.mode = WGPUCallbackMode_AllowSpontaneous;
+		AdapterCallback.userdata1 = &State;
+		AdapterCallback.callback = [](WGPURequestAdapterStatus Status, WGPUAdapter Adapter, WGPUStringView Message, void* User1, void*)
+		{
+			FWebGPURequestState& Request = *static_cast<FWebGPURequestState*>(User1);
+			if (Status != WGPURequestAdapterStatus_Success || !Adapter)
+			{
+				Request.Message = FString::Printf(TEXT("no WebGPU adapter: %s"), *WebGPUToString(Message));
+				Request.Done->Trigger();
+				return;
+			}
+			GWebGPU.Adapter = Adapter;
+
+			WGPUAdapterInfo Info = WGPU_ADAPTER_INFO_INIT;
+			wgpuAdapterGetInfo(Adapter, &Info);
+			const FString Vendor = WebGPUToString(Info.vendor);
+			const FString Architecture = WebGPUToString(Info.architecture);
+			const FString Device = WebGPUToString(Info.device);
+			const FString Description = WebGPUToString(Info.description);
+			GWebGPU.AdapterName = !Device.IsEmpty() ? Device : (!Description.IsEmpty() ? Description : FString::Printf(TEXT("%s %s"), *Vendor, *Architecture));
+			GWebGPU.VendorId = Info.vendorID != 0 ? Info.vendorID : VendorIdFromString(Vendor);
+			GWebGPU.Backend = Info.backendType;
+#if PLATFORM_WASM
+			// ue59 web-4 (Excavator cfd6325ce): in the browser every adapter reports the WebGPU backend, so the implementation comes
+			// from the page: Firefox runs wgpu, which rejects sampling one aspect of a texture the pass writes the other aspect of
+			// ("conflicting usages RESOURCE and DEPTH_STENCIL_WRITE", Firefox 157); Chrome, Edge and native run Dawn
+			GWebGPU.bPerAspectUsage = EM_ASM_INT({ return navigator.userAgent.indexOf('Firefox') < 0 ? 1 : 0; }) != 0;
+#endif
+			UE_LOGF(LogWebGPU, Display, "WebGPU: texture usage tracked per aspect %ls (a stencil-only pass may sample its depth)", GWebGPU.bPerAspectUsage ? TEXT("yes") : TEXT("no: Firefox"));
+			GWebGPU.SubgroupMinSize = Info.subgroupMinSize;
+			GWebGPU.SubgroupMaxSize = Info.subgroupMaxSize;
+			wgpuAdapterInfoFreeMembers(Info);
+
+			WGPULimits AdapterLimits = WGPU_LIMITS_INIT;
+			wgpuAdapterGetLimits(Adapter, &AdapterLimits);
+
+			TArray<WGPUFeatureName> Features;
+			auto Want = [&Features, Adapter](WGPUFeatureName Feature)
+			{
+				if (wgpuAdapterHasFeature(Adapter, Feature))
+				{
+					Features.Add(Feature);
+					return true;
+				}
+				return false;
+			};
+			GWebGPU.bFloat32Filterable = Want(WGPUFeatureName_Float32Filterable);
+			// Chrome exposes the tier 1 unorm16 formats as unfilterable-float (UE samples SSProfiles through a filtering sampler):
+			// the browser keeps tier 1 for its other formats and stores unorm16 data as half floats (bUnorm16AsHalf)
+			const bool bTier1 = Want(WGPUFeatureName_TextureFormatsTier1);
+			GWebGPU.bTier1Formats = bTier1;
+#if WITH_WEBGPU_DAWN_NATIVE
+			GWebGPU.bUnorm16Formats = Want(WGPUFeatureName_Unorm16TextureFormats) || bTier1;
+#else
+			GWebGPU.bUnorm16Formats = false;
+#endif
+			GWebGPU.bBC = Want(WGPUFeatureName_TextureCompressionBC);
+			// The large-game web port E2: BC volume textures (large games have BC1 and BC3 3D textures) need the sliced-3D feature
+			GWebGPU.bBCSliced3D = GWebGPU.bBC && Want(WGPUFeatureName_TextureCompressionBCSliced3D);
+			GWebGPU.bDepth32Stencil8 = Want(WGPUFeatureName_Depth32FloatStencil8);
+			GWebGPU.bRG11B10Renderable = Want(WGPUFeatureName_RG11B10UfloatRenderable);
+			GWebGPU.bDepthClipControl = Want(WGPUFeatureName_DepthClipControl);
+			Want(WGPUFeatureName_IndirectFirstInstance);
+			GWebGPU.bBGRA8Storage = Want(WGPUFeatureName_BGRA8UnormStorage);
+			Want(WGPUFeatureName_TimestampQuery);   // w167: -WebGPUTimestamps (WebGPUQueries.cpp)
+			// w177 draft: the desktop tier's shaders use subgroups (wave operations) and clip distances
+			const bool bWantSM5 = WebGPUWantsDesktopTier();
+			if (bWantSM5)
+			{
+				// What the adapter offers, for the bring-up (feature enum values as webgpu.h numbers them)
+				WGPUSupportedFeatures Supported = WGPU_SUPPORTED_FEATURES_INIT;
+				wgpuAdapterGetFeatures(Adapter, &Supported);
+				FString List;
+				for (size_t Index = 0; Index < Supported.featureCount; ++Index)
+				{
+					List += FString::Printf(TEXT(" 0x%x"), uint32(Supported.features[Index]));
+				}
+				wgpuSupportedFeaturesFreeMembers(Supported);
+				FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPU adapter features (%d):%s\n"), int32(Supported.featureCount), *List));
+				UE_LOGF(LogWebGPU, Display, "-WebGPUSM5: adapter features%ls; subgroup sizes %u-%u", *List, GWebGPU.SubgroupMinSize, GWebGPU.SubgroupMaxSize);
+				GWebGPU.bSubgroups = Want(WGPUFeatureName_Subgroups);
+				GWebGPU.bClipDistances = Want(WGPUFeatureName_ClipDistances);
+				// read_write storage textures in the formats the deferred renderer's compute passes write (rgba16float, r32uint...)
+				GWebGPU.bTier2Formats = Want(WGPUFeatureName_TextureFormatsTier2);
+				// The desktop tier's shaders write @blend_src outputs (DataDrivenPlatformInfo.ini bSupportsDualSourceBlending): thin
+				// translucency's coloured transmittance and the diffuse-indirect composite
+				if (!Want(WGPUFeatureName_DualSourceBlending))
+				{
+					UE_LOGF(LogWebGPU, Error, "-WebGPUSM5: the adapter has no dual-source-blending; pipelines with @blend_src outputs will fail");
+				}
+			}
+
+			// Defaults, raised only where UE needs more and the adapter has it (A.3)
+			WGPULimits Required = WGPU_LIMITS_INIT;
+			Required.maxSampledTexturesPerShaderStage = AdapterLimits.maxSampledTexturesPerShaderStage;
+			Required.maxStorageBuffersPerShaderStage = AdapterLimits.maxStorageBuffersPerShaderStage;
+			Required.maxColorAttachments = AdapterLimits.maxColorAttachments;
+			Required.maxBufferSize = AdapterLimits.maxBufferSize;
+			Required.maxStorageBufferBindingSize = AdapterLimits.maxStorageBufferBindingSize;
+			Required.maxTextureDimension2D = AdapterLimits.maxTextureDimension2D;
+			Required.maxTextureDimension1D = AdapterLimits.maxTextureDimension1D;
+			Required.maxTextureArrayLayers = AdapterLimits.maxTextureArrayLayers;
+			Required.maxUniformBuffersPerShaderStage = AdapterLimits.maxUniformBuffersPerShaderStage;
+			Required.maxSamplersPerShaderStage = AdapterLimits.maxSamplersPerShaderStage;
+			Required.maxVertexAttributes = AdapterLimits.maxVertexAttributes;
+			Required.maxInterStageShaderVariables = AdapterLimits.maxInterStageShaderVariables;
+			Required.maxComputeWorkgroupStorageSize = AdapterLimits.maxComputeWorkgroupStorageSize;
+			Required.maxComputeInvocationsPerWorkgroup = AdapterLimits.maxComputeInvocationsPerWorkgroup;
+			Required.maxComputeWorkgroupSizeX = AdapterLimits.maxComputeWorkgroupSizeX;
+			Required.maxComputeWorkgroupSizeY = AdapterLimits.maxComputeWorkgroupSizeY;
+			Required.maxComputeWorkgroupSizeZ = AdapterLimits.maxComputeWorkgroupSizeZ;
+			Required.maxBindingsPerBindGroup = AdapterLimits.maxBindingsPerBindGroup;
+			// WEB-10 (the large-game web port 117c737): both tiers. The mobile deferred GBuffer (scene color + GBufferA-C) costs exactly WebGPU's
+			// default 32 bytes per sample and the extended GBuffer (r.Mobile.ExtendedGBuffer) 40; the desktop tier's GBuffer
+			// (several targets, some 64-bit) more. Without the request a pipeline above 32 fails validation.
+			Required.maxColorAttachmentBytesPerSample = AdapterLimits.maxColorAttachmentBytesPerSample;
+			if (bWantSM5)
+			{
+				// The deferred renderer's compute passes' storage textures
+				Required.maxStorageTexturesPerShaderStage = AdapterLimits.maxStorageTexturesPerShaderStage;
+			}
+			// w163 (EMA w163-47: with the CSM shader branch the mobile base pass's pixel shader binds a fifth uniform buffer, its
+			// loose parameters, ring-backed per draw; past the 4 dynamic offsets of a stage it took a fixed offset, so every
+			// base-pass draw made a new bind group: 9-10 to 72-73 a frame, executor +1.0-1.65 ms). Chrome offers 10, Firefox 15
+			Required.maxDynamicUniformBuffersPerPipelineLayout = FMath::Max<uint32>(AdapterLimits.maxDynamicUniformBuffersPerPipelineLayout, 8u);
+			GWebGPU.DynamicUniformsPerStage = int32(Required.maxDynamicUniformBuffersPerPipelineLayout / 2);
+
+			WGPUDeviceDescriptor DeviceDesc = WGPU_DEVICE_DESCRIPTOR_INIT;
+			DeviceDesc.label = WebGPUString("UnrealEngine");
+			DeviceDesc.requiredFeatureCount = Features.Num();
+			DeviceDesc.requiredFeatures = Features.GetData();
+			DeviceDesc.requiredLimits = &Required;
+#if WITH_WEBGPU_DAWN_NATIVE
+			// w177 draft: use_dxc for the device too (the adapter's toggles above decide which features it offers)
+			static const char* const SM5DeviceToggles[] = { "use_dxc" };
+			WGPUDawnTogglesDescriptor DeviceToggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
+			if (bWantSM5)
+			{
+				DeviceToggles.enabledToggleCount = UE_ARRAY_COUNT(SM5DeviceToggles);
+				DeviceToggles.enabledToggles = SM5DeviceToggles;
+				DeviceDesc.nextInChain = &DeviceToggles.chain;
+			}
+#endif
+			DeviceDesc.uncapturedErrorCallbackInfo.callback = [](WGPUDevice const*, WGPUErrorType Type, WGPUStringView Message, void*, void*)
+			{
+				const int32 Count = GWebGPUErrorCount.fetch_add(1) + 1;
+				const FString Text = WebGPUToString(Message);
+				// One console line per error for the harness (plan F.1)
+				FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPU ERROR %d type %d: %s"), Count, int32(Type), *Text.Replace(TEXT("\n"), TEXT(" "))));
+				UE_LOGF(LogWebGPU, Error, "WebGPU error %d (type %d): %ls%ls%ls", Count, int32(Type), *Text, GWebGPUErrorContext ? TEXT(" [creating ") : TEXT(""),
+					GWebGPUErrorContext ? GWebGPUErrorContext : TEXT(""));
+			};
+			DeviceDesc.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowSpontaneous;
+			DeviceDesc.deviceLostCallbackInfo.callback = [](WGPUDevice const*, WGPUDeviceLostReason Reason, WGPUStringView Message, void*, void*)
+			{
+				if (Reason != WGPUDeviceLostReason_Destroyed && Reason != WGPUDeviceLostReason_CallbackCancelled)
+				{
+					FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPU ERROR device lost (%d): %s"), int32(Reason), *WebGPUToString(Message)));
+					UE_LOGF(LogWebGPU, Fatal, "WebGPU device lost (%d): %ls", int32(Reason), *WebGPUToString(Message));
+				}
+			};
+
+			WGPURequestDeviceCallbackInfo DeviceCallback = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
+			DeviceCallback.mode = WGPUCallbackMode_AllowSpontaneous;
+			DeviceCallback.userdata1 = &Request;
+			DeviceCallback.callback = [](WGPURequestDeviceStatus Status, WGPUDevice Device, WGPUStringView Message, void* User1, void*)
+			{
+				FWebGPURequestState& Inner = *static_cast<FWebGPURequestState*>(User1);
+				if (Status == WGPURequestDeviceStatus_Success && Device)
+				{
+					GWebGPU.Device = Device;
+					GWebGPU.Queue = wgpuDeviceGetQueue(Device);
+					wgpuDeviceGetLimits(Device, &GWebGPU.Limits);
+					Inner.bOk = true;
+				}
+				else
+				{
+					Inner.Message = FString::Printf(TEXT("WebGPU device request failed: %s"), *WebGPUToString(Message));
+				}
+				Inner.Done->Trigger();
+			};
+			wgpuAdapterRequestDevice(Adapter, &DeviceDesc, DeviceCallback);
+		};
+		wgpuInstanceRequestAdapter(GWebGPUExecutor.Instance, &Options, AdapterCallback);
+	});
+	State.Done->Wait();
+	GWebGPUExecutor.EndAsync();
+	FPlatformProcess::ReturnSynchEventToPool(State.Done);
+	if (!State.bOk)
+	{
+		UE_LOGF(LogWebGPU, Fatal, "%ls", *State.Message);
+		return;
+	}
+
+	// Shader platform: looked up by name, so this module needs no generated enum header
+	EShaderPlatform ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(FName(TEXT("SP_WEBGPU_ES3_1")));
+	if (ShaderPlatform == SP_NumPlatforms)
+	{
+		UE_LOGF(LogWebGPU, Fatal, "The WEBGPU_ES3_1 shader platform is not registered (check Engine/Platforms/Wasm/Config/DataDrivenPlatformInfo.ini)");
+	}
+	GMaxRHIFeatureLevel = ERHIFeatureLevel::ES3_1;
+	GMaxRHIShaderPlatform = ShaderPlatform;
+	for (int32 Level = 0; Level < ERHIFeatureLevel::Num; ++Level)
+	{
+		GShaderPlatformForFeatureLevel[Level] = SP_NumPlatforms;
+	}
+	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1] = ShaderPlatform;
+
+	// w177 draft: the desktop tier, when asked for (REN-3: WebGPUWantsDesktopTier) and the device has it; otherwise the
+	// mobile tier as before
+	if (WebGPUWantsDesktopTier())
+	{
+		const EShaderPlatform SM5Platform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(FName(TEXT("SP_WEBGPU_SM5")));
+		FString Missing;
+		if (SM5Platform == SP_NumPlatforms) { Missing += TEXT(" SP_WEBGPU_SM5 not registered;"); }
+		// UE59 R5 (review R2 gpu-3 #7): a cooked build has the SM5 global shaders only when it was cooked with the desktop tier;
+		// without them the engine would stop at start (no global shader map), so the mobile tier runs
+		if (FPlatformProperties::RequiresCookedData() && !IFileManager::Get().FileExists(*(FPaths::EngineDir() / TEXT("GlobalShaderCache-SP_WEBGPU_SM5.bin"))))
+		{
+			Missing += TEXT(" no SP_WEBGPU_SM5 global shaders in this cooked build;");
+		}
+		// UE59 R5 (review R2 sm5-l43 #6): PF_FloatRGB is rg11b10ufloat on SM5 (scene colour, sky LUT, Lumen), renderable only
+		// with this feature
+		if (!GWebGPU.bRG11B10Renderable) { Missing += TEXT(" rg11b10ufloat-renderable;"); }
+		// UE59 REN-4: Lumen's radiosity, the translucency volume injection and velocity resolve read and write
+		// rgba32float/rgba16float storage textures, which WebGPU allows only with texture-formats-tier2
+		if (!GWebGPU.bTier2Formats) { Missing += TEXT(" texture-formats-tier2;"); }
+		// Subgroups are optional: SP_WEBGPU_SM5's wave operations are RuntimeDependent, so without them the renderer takes its
+		// permutations without wave ops (native Dawn built without DXC has none on D3D12; Chrome has them)
+		if (!GWebGPU.bClipDistances) { Missing += TEXT(" clip-distances;"); }
+		// Chrome's desktop adapters report 16 storage buffers and 8 storage textures per stage; the SM5 sweep's tier-1 shaders need them
+		if (GWebGPU.Limits.maxStorageBuffersPerShaderStage < 16) { Missing += FString::Printf(TEXT(" maxStorageBuffersPerShaderStage %u < 16;"), GWebGPU.Limits.maxStorageBuffersPerShaderStage); }
+		if (GWebGPU.Limits.maxStorageTexturesPerShaderStage < 8) { Missing += FString::Printf(TEXT(" maxStorageTexturesPerShaderStage %u < 8;"), GWebGPU.Limits.maxStorageTexturesPerShaderStage); }
+		if (GWebGPU.Limits.maxColorAttachmentBytesPerSample < 64) { Missing += FString::Printf(TEXT(" maxColorAttachmentBytesPerSample %u < 64;"), GWebGPU.Limits.maxColorAttachmentBytesPerSample); }
+		if (Missing.IsEmpty())
+		{
+			GWebGPU.bSM5 = true;
+			// w177: the tier's own settings, the [WebGPU.SM5] section of the engine ini (the game's Config/Wasm/WasmEngine.ini):
+			// what SP_WEBGPU_SM5 needs to run (no Nanite, no virtual shadow maps, software Lumen within WebGPU's bindings) at
+			// device-profile priority, so -WebGPUSM5 alone runs the tier; -dpcvars and the command line still override
+			{
+				// The command line wins: -dpcvars (DPCVars=, DPCVar=, ForceDPCVars=) is applied at device-profile init, before the
+				// RHI, at the same priority, so a cvar it names keeps its value (EMA's indirect arm: -dpcvars=r.Lumen.WebDirectDispatch=0
+				// was overridden by this section)
+				TSet<FString> FromCommandLine;
+				for (const TCHAR* Tag : { TEXT("DPCVars="), TEXT("DPCVar="), TEXT("ForceDPCVars=") })
+				{
+					FString List;
+					if (FParse::Value(FCommandLine::Get(), Tag, List, false))
+					{
+						TArray<FString> Pairs;
+						List.ParseIntoArray(Pairs, TEXT(","));
+						for (const FString& Pair : Pairs)
+						{
+							FString Name, Value;
+							FromCommandLine.Add((Pair.Split(TEXT("="), &Name, &Value) ? Name : Pair).TrimStartAndEnd());
+						}
+					}
+				}
+				TArray<FString> Lines;
+				if (GConfig && GConfig->GetSection(TEXT("WebGPU.SM5"), Lines, GEngineIni))
+				{
+					for (const FString& Line : Lines)
+					{
+						FString Name, Value;
+						if (!Line.Split(TEXT("="), &Name, &Value))
+						{
+							continue;
+						}
+						Name.TrimStartAndEndInline();
+						if (FromCommandLine.Contains(Name))
+						{
+							UE_LOGF(LogWebGPU, Display, "[WebGPU.SM5] %ls: kept the command line's value", *Name);
+							continue;
+						}
+						UE::ConfigUtilities::OnSetCVarFromIniEntry(*GEngineIni, *Name, *Value.TrimStartAndEnd(), ECVF_SetByDeviceProfile);
+					}
+				}
+			}
+			GMaxRHIFeatureLevel = ERHIFeatureLevel::SM5;
+			GMaxRHIShaderPlatform = SM5Platform;
+			GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM5] = SM5Platform;
+			GRHISupportsWaveOperations = GWebGPU.bSubgroups;
+			if (GWebGPU.bSubgroups)
+			{
+				GRHIMinimumWaveSize = FMath::Max<uint32>(GWebGPU.SubgroupMinSize, 4);
+				GRHIMaximumWaveSize = FMath::Max<uint32>(GWebGPU.SubgroupMaxSize, GRHIMinimumWaveSize);
+			}
+			UE_LOGF(LogWebGPU, Display, "-WebGPUSM5: the desktop tier (SP_WEBGPU_SM5) runs; wave operations %ls",
+				GWebGPU.bSubgroups ? *FString::Printf(TEXT("on (%d-%d lanes)"), GRHIMinimumWaveSize, GRHIMaximumWaveSize) : TEXT("off (no subgroups)"));
+		}
+		else
+		{
+			UE_LOGF(LogWebGPU, Warning, "-WebGPUSM5: the device lacks%ls so the mobile tier (SP_WEBGPU_ES3_1) runs", *Missing);
+		}
+	}
+	ShaderPlatform = GMaxRHIShaderPlatform;
+	UE_LOGF(LogWebGPU, Display, "WebGPU RHI on %ls (vendor 0x%04x, backend %d); shader platform %ls (%ls), mobile %d; float32-filterable %d, unorm16 %d",
+		*GWebGPU.AdapterName, GWebGPU.VendorId, int32(GWebGPU.Backend), *LexToString(ShaderPlatform),
+		*LegacyShaderPlatformToShaderFormat(ShaderPlatform).ToString(), IsMobilePlatform(ShaderPlatform) ? 1 : 0,
+		GWebGPU.bFloat32Filterable ? 1 : 0, GWebGPU.bUnorm16Formats ? 1 : 0);
+	// w177: the limits the device was granted (SM5's TSR and deferred passes need more than the defaults; Chrome's top tier caps them)
+	UE_LOGF(LogWebGPU, Display, "WebGPU device limits: per stage %u sampled, %u samplers, %u storage buffers, %u storage textures, %u uniform buffers; %u bind groups, %u bindings per group; %u color attachments, %u bytes per sample; workgroup storage %u, invocations %u; storage binding %llu",
+		GWebGPU.Limits.maxSampledTexturesPerShaderStage, GWebGPU.Limits.maxSamplersPerShaderStage, GWebGPU.Limits.maxStorageBuffersPerShaderStage,
+		GWebGPU.Limits.maxStorageTexturesPerShaderStage, GWebGPU.Limits.maxUniformBuffersPerShaderStage, GWebGPU.Limits.maxBindGroups,
+		GWebGPU.Limits.maxBindingsPerBindGroup, GWebGPU.Limits.maxColorAttachments, GWebGPU.Limits.maxColorAttachmentBytesPerSample,
+		GWebGPU.Limits.maxComputeWorkgroupStorageSize, GWebGPU.Limits.maxComputeInvocationsPerWorkgroup,
+		(unsigned long long)GWebGPU.Limits.maxStorageBufferBindingSize);
+
+	// Capabilities (A.6)
+	GRHIAdapterName = GWebGPU.AdapterName;
+	GRHIVendorId = GWebGPU.VendorId;
+	GRHISupportsRHIThread = false;
+	// Asks UE to keep deferred deletes a few frames longer, as for an RHI thread. In 5.8 it does not delay FRHIResource
+	// deletes (w167): the executor's own references keep objects alive (DeferRelease, WebGPUCommands.cpp), and that, not this,
+	// fixed the OldPacked & DeletingBit aborts
+	GRHINeedsExtraDeletionLatency = true;
+	GRHISupportsParallelRHIExecute = false;
+	GRHISupportsMultithreadedResources = true;
+	GRHISupportsAsyncTextureCreation = false;
+	GRHISupportsFirstInstance = true;
+	GRHISupportsDynamicResolution = true;
+	GSupportsShaderFramebufferFetch = false;
+	GSupportsDepthBoundsTest = false;
+	GSupportsTimestampRenderQueries = false;
+	// UE59 REN-4: no raster into volume slices: WebGPU has neither geometry shaders nor a vertex-shader layer output (DDPI
+	// bSupportsVertexShaderLayer=false), so FWriteToSlice* and the material FTranslucentLightingInjectPS are not compiled for
+	// either tier. With the engine default (true) the desktop tier's translucency lighting volume took the unbatched raster path
+	// for the directional light and aborted on the missing shader (PointerTable check). Its users (translucency
+	// lighting volume, indirect lighting cache, HDR UI composite) then take their no-volume paths.
+	GSupportsVolumeTextureRendering = false;
+	// The large-game web port R2: WebGPU occlusion results are only "some samples passed or not" on some backends (Dawn D3D12: binary queries)
+	GRHISupportsExactOcclusionQueries = false;
+	GRHISupportsTextureStreaming = true;
+	GRHISupportsMSAADepthSampleAccess = false;
+	GRHIRequiresRenderTargetForPixelShaderUAVs = true;
+	GSupportsRenderTargetFormat_PF_FloatRGBA = true;
+	GSupportsRenderTargetFormat_PF_G8 = true;
+	GMaxTextureDimensions = GWebGPU.Limits.maxTextureDimension2D;
+	GMaxTextureMipCount = FMath::Min<int32>(MAX_TEXTURE_MIP_COUNT, FPlatformMath::CeilLogTwo(GMaxTextureDimensions) + 1);
+	GMaxCubeTextureDimensions = GWebGPU.Limits.maxTextureDimension2D;
+	GMaxVolumeTextureDimensions = GWebGPU.Limits.maxTextureDimension3D;
+	GMaxTextureArrayLayers = GWebGPU.Limits.maxTextureArrayLayers;
+	GMaxComputeDispatchDimension = GWebGPU.Limits.maxComputeWorkgroupsPerDimension;
+	GMaxWorkGroupInvocations = GWebGPU.Limits.maxComputeInvocationsPerWorkgroup;
+	GRHIMaxDispatchThreadGroupsPerDimension.X = GWebGPU.Limits.maxComputeWorkgroupsPerDimension;
+	GRHIMaxDispatchThreadGroupsPerDimension.Y = GWebGPU.Limits.maxComputeWorkgroupsPerDimension;
+	GRHIMaxDispatchThreadGroupsPerDimension.Z = GWebGPU.Limits.maxComputeWorkgroupsPerDimension;
+	GRHIGlobals.NeedsShaderUnbinds = false;
+
+	WebGPUSetupPixelFormats();
+
+	Context = new FWebGPUCommandContext();
+
+	FRenderResource::InitPreRHIResources();
+	GIsRHIInitialized = true;
+
+	static constexpr UE::RHI::GPUProfiler::FQueue Queue(UE::RHI::GPUProfiler::FQueue::EType::Graphics, 0, 0);
+	UE::RHI::GPUProfiler::InitializeQueues(MakeConstArrayView(&Queue, 1));
+}
+
+void FWebGPUDynamicRHI::PostInit()
+{
+}
+
+void FWebGPUDynamicRHI::Shutdown()
+{
+	RHIBlockUntilGPUIdle();
+	GWebGPUExecutor.EnqueueAndWait([]()
+	{
+		UE::WebGPU::ReleaseOcclusionQueries();   // UE59 R5 (review R2 gpu-3 #10)
+		if (GWebGPU.Queue) { wgpuQueueRelease(GWebGPU.Queue); GWebGPU.Queue = nullptr; }
+		if (GWebGPU.Device) { wgpuDeviceRelease(GWebGPU.Device); GWebGPU.Device = nullptr; }
+		if (GWebGPU.Adapter) { wgpuAdapterRelease(GWebGPU.Adapter); GWebGPU.Adapter = nullptr; }
+	});
+	GWebGPUExecutor.Stop();
+	delete Context;
+	Context = nullptr;
+	GIsRHIInitialized = false;
+}
+
+IRHICommandContext* FWebGPUDynamicRHI::RHIGetDefaultContext()
+{
+	return Context;
+}
+
+FDynamicRHI::FRHIFinalizeContextsResult FWebGPUDynamicRHI::RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args)
+{
+	// One context, executed as recorded: finalizing submits what it recorded
+	if (Context)
+	{
+		Context->Flush();
+	}
+	return {};
+}
+
+void FWebGPUDynamicRHI::RHIBlockUntilGPUIdle()
+{
+	if (!GWebGPU.Queue)
+	{
+		return;
+	}
+	if (Context)
+	{
+		Context->Flush();
+	}
+	FEvent* Done = FPlatformProcess::GetSynchEventFromPool(true);
+	GWebGPUExecutor.BeginAsync();
+	GWebGPUExecutor.Enqueue([Done]()
+	{
+		WGPUQueueWorkDoneCallbackInfo Callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+		Callback.userdata1 = Done;
+		Callback.callback = [](WGPUQueueWorkDoneStatus, WGPUStringView, void* User1, void*) { static_cast<FEvent*>(User1)->Trigger(); };
+		wgpuQueueOnSubmittedWorkDone(GWebGPU.Queue, Callback);
+	});
+	{
+		FWebGPUScopedWait Timed(EWebGPUWait::GpuIdle);
+		Done->Wait();
+	}
+	GWebGPUExecutor.EndAsync();
+	FPlatformProcess::ReturnSynchEventToPool(Done);
+}
+
+void FWebGPUDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
+{
+	static constexpr UE::RHI::GPUProfiler::FQueue Queue(UE::RHI::GPUProfiler::FQueue::EType::Graphics, 0, 0);
+	UE::RHI::GPUProfiler::FEventStream EventStream(Queue);
+	EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(ERHIPipeline::Graphics, Args, FPlatformTime::Cycles64());
+	UE::RHI::GPUProfiler::ProcessEvents(MakeArrayView(&EventStream, 1));
+	// The large-game web port R2: the executor's frame boundary for webgpu.Stats.ExecutorMs (presents are none offscreen)
+	GWebGPUExecutor.Enqueue([]() { GWebGPUWaitStats.MarkFrame(); });
+	// The GPU frame time (stat unit's GPU, dynamic resolution): the queue emits no timestamps to the profiler, so the latest
+	// read-back frame's timestamp sum goes in directly, once per timed frame (w167's -WebGPUGPUTime; negative while off)
+	static double LastPushedMs = -1.0;
+	const double GPUFrameMs = UE::WebGPU::LastGPUFrameMs();
+	if (GPUFrameMs >= 0.0 && GPUFrameMs != LastPushedMs)
+	{
+		LastPushedMs = GPUFrameMs;
+		GRHIGPUFrameTimeHistory.PushFrameCycles(1.0e6, uint64(GPUFrameMs * 1000.0));
+	}
+}

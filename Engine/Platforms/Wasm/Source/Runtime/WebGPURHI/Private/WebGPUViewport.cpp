@@ -1,0 +1,382 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// web-lanes-0: viewports, the back buffer and present (lane A1). Split out unchanged.
+
+#include "WebGPUViewport.h"
+#include "RHICommandList.h"
+#include "Misc/CommandLine.h"
+#if PLATFORM_WASM
+#include <emscripten/em_asm.h>
+#endif
+#if PLATFORM_WINDOWS
+// GetModuleHandleW (the surface's HINSTANCE); the adaptive unity build no longer brings it from WebGPUCommands.cpp
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <windows.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
+using namespace UE::WebGPU;
+
+namespace
+{
+	/**
+	 * The large-game web port R2 (596f5eb, 895e382): the back buffer's format. Wasm with -WebGPUCanvasPreferred: the canvas's preferred format
+	 * (navigator.gpu.getPreferredCanvasFormat(); the first of emdawnwebgpu's surface formats): rgba8unorm on some systems
+	 * (Chrome on Linux and Android), where a bgra8unorm canvas costs the compositor a conversion (the large-game web port a measured run: frame p95
+	 * 40.1 -> 26.1 ms on g6 L4) and Chrome warns; the back buffer takes the same format, so the canvas copy cannot swap red
+	 * and blue (Excavator QA-0049). the large-game web port made it the default; 5.9 keeps it an arm until POL-30's paired look and frame run
+	 * (PLAN Q-25). Otherwise, and natively: bgra8unorm.
+	 */
+	EPixelFormat BackBufferPixelFormat()
+	{
+		static const EPixelFormat Format = []()
+		{
+			EPixelFormat Out = PF_B8G8R8A8;
+#if PLATFORM_WASM
+			if (FParse::Param(FCommandLine::Get(), TEXT("WebGPUCanvasPreferred")))
+			{
+				GWebGPUExecutor.EnqueueAndWait([&Out]()
+				{
+					WGPUSurfaceCapabilities Capabilities = WGPU_SURFACE_CAPABILITIES_INIT;
+					// emdawnwebgpu reads only the preferred format (the surface and adapter are not used)
+					if (wgpuSurfaceGetCapabilities(nullptr, GWebGPU.Adapter, &Capabilities) == WGPUStatus_Success && Capabilities.formatCount > 0)
+					{
+						Out = Capabilities.formats[0] == WGPUTextureFormat_RGBA8Unorm ? PF_R8G8B8A8 : PF_B8G8R8A8;
+						wgpuSurfaceCapabilitiesFreeMembers(Capabilities);
+					}
+				});
+			}
+#endif
+			UE_LOG(LogWebGPU, Display, TEXT("WebGPU back buffer format: %s"), GPixelFormats[Out].Name);
+			return Out;
+		}();
+		return Format;
+	}
+}
+
+// ----------------------------------------------------------------------------------------------------------------------
+// Viewports and present (A.8)
+
+FWebGPUViewport::~FWebGPUViewport()
+{
+	WGPUSurface Handle = Surface;
+	if (Handle)
+	{
+		GWebGPUExecutor.Enqueue([Handle]() { wgpuSurfaceRelease(Handle); });
+	}
+#if PLATFORM_WASM
+	if (Offscreen)
+	{
+		GWebGPUExecutor.Enqueue([Texture = Offscreen, View = OffscreenView]() { wgpuTextureViewRelease(View); wgpuTextureRelease(Texture); });
+	}
+#endif
+}
+
+void FWebGPUViewport::ConfigureSurface()
+{
+	if (!Surface)
+	{
+		WGPUSurfaceDescriptor Desc = WGPU_SURFACE_DESCRIPTOR_INIT;
+#if PLATFORM_WINDOWS
+		WGPUSurfaceSourceWindowsHWND Source = WGPU_SURFACE_SOURCE_WINDOWS_HWND_INIT;
+		Source.hinstance = GetModuleHandleW(nullptr);
+		Source.hwnd = WindowHandle;
+		Desc.nextInChain = &Source.chain;
+#elif PLATFORM_WASM
+		WGPUEmscriptenSurfaceSourceCanvasHTMLSelector Source = WGPU_EMSCRIPTEN_SURFACE_SOURCE_CANVAS_HTML_SELECTOR_INIT;
+		Source.selector = WebGPUString("#canvas");
+		Desc.nextInChain = &Source.chain;
+#endif
+		Surface = wgpuInstanceCreateSurface(GWebGPUExecutor.Instance, &Desc);
+#if PLATFORM_WASM
+		// The large-game web port R2: with -WebGPUCanvasPreferred on an rgba8unorm system the canvas takes the back buffer's format, so the
+		// offscreen copy into it stays a same-format copy
+		if (BackBufferPixelFormat() == PF_R8G8B8A8)
+		{
+			SurfaceFormat = WGPUTextureFormat_RGBA8Unorm;
+		}
+		else
+#endif
+		{
+		WGPUSurfaceCapabilities Capabilities = WGPU_SURFACE_CAPABILITIES_INIT;
+		if (wgpuSurfaceGetCapabilities(Surface, GWebGPU.Adapter, &Capabilities) == WGPUStatus_Success && Capabilities.formatCount > 0)
+		{
+			SurfaceFormat = Capabilities.formats[0];
+			// bgra8unorm whenever it is offered, in the browser too (QA-0049: with the preferred format, rgba8unorm on Linux, every frame
+			// showed red and blue swapped on Linux Chrome while Windows Chrome drew rgba8unorm right, 0 errors, so the swap is
+			// past the RHI). -WebGPUSurfaceRGBA takes rgba8unorm when offered, to test that path.
+			static const bool bForceRGBA = FParse::Param(FCommandLine::Get(), TEXT("WebGPUSurfaceRGBA"));
+			const WGPUTextureFormat Wanted = bForceRGBA ? WGPUTextureFormat_RGBA8Unorm : WGPUTextureFormat_BGRA8Unorm;
+			for (size_t Index = 0; Index < Capabilities.formatCount; ++Index)
+			{
+				if (Capabilities.formats[Index] == Wanted)
+				{
+					SurfaceFormat = Wanted;
+				}
+			}
+			UE_LOGF(LogWebGPU, Display, "WebGPU surface format %d (%d offered)", int32(SurfaceFormat), int32(Capabilities.formatCount));
+			wgpuSurfaceCapabilitiesFreeMembers(Capabilities);
+		}
+		}
+	}
+	WGPUSurfaceConfiguration Config = WGPU_SURFACE_CONFIGURATION_INIT;
+	Config.device = GWebGPU.Device;
+	Config.format = SurfaceFormat;
+	Config.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopyDst | WGPUTextureUsage_CopySrc;
+	Config.width = SizeX;
+	Config.height = SizeY;
+	Config.alphaMode = WGPUCompositeAlphaMode_Opaque;
+	Config.presentMode = WGPUPresentMode_Fifo;
+	wgpuSurfaceConfigure(Surface, &Config);
+	bConfigured = true;
+}
+
+#if PLATFORM_WASM
+WGPUTextureView FWebGPUViewport::AcquireOffscreenView()
+{
+	AcquireCurrentTexture();
+	return OffscreenView;
+}
+
+void FWebGPUViewport::PresentOffscreen()
+{
+	if (!Offscreen)
+	{
+		return;
+	}
+	if (!bConfigured)
+	{
+		ConfigureSurface();
+	}
+	WGPUSurfaceTexture SurfaceTexture = WGPU_SURFACE_TEXTURE_INIT;
+	wgpuSurfaceGetCurrentTexture(Surface, &SurfaceTexture);
+	if (!SurfaceTexture.texture || (SurfaceTexture.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal
+		&& SurfaceTexture.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal))
+	{
+		UE_LOG(LogWebGPU, Warning, TEXT("getCurrentTexture: status %d, texture %p"), int32(SurfaceTexture.status), SurfaceTexture.texture);
+	}
+	else if (wgpuTextureGetWidth(SurfaceTexture.texture) == OffscreenX && wgpuTextureGetHeight(SurfaceTexture.texture) == OffscreenY)
+	{
+		WGPUCommandEncoder Encoder = wgpuDeviceCreateCommandEncoder(GWebGPU.Device, nullptr);
+		WGPUTexelCopyTextureInfo From = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+		From.texture = Offscreen;
+		WGPUTexelCopyTextureInfo To = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+		To.texture = SurfaceTexture.texture;
+		const WGPUExtent3D Size = { OffscreenX, OffscreenY, 1 };
+		wgpuCommandEncoderCopyTextureToTexture(Encoder, &From, &To, &Size);
+		WGPUCommandBuffer Commands = wgpuCommandEncoderFinish(Encoder, nullptr);
+		wgpuQueueSubmit(GWebGPU.Queue, 1, &Commands);
+		wgpuCommandBufferRelease(Commands);
+		wgpuCommandEncoderRelease(Encoder);
+#if PLATFORM_WASM
+		// ue59 web-4 (Excavator 2664cd134, QA-0061: the cover lifted onto an empty canvas for 0.3-0.7 s): frame 1 presents before
+		// anything drew into the back buffer (no Offscreen yet, so no canvas texture), so the page's cover waits for this, the
+		// first frame copied to the canvas
+		static bool bFirstCanvasFrame = false;
+		if (!bFirstCanvasFrame)
+		{
+			bFirstCanvasFrame = true;
+			UE_LOG(LogWebGPU, Display, TEXT("FIRST_CANVAS_FRAME %ux%u"), OffscreenX, OffscreenY);
+			MAIN_THREAD_ASYNC_EM_ASM({ if (typeof window !== 'undefined') window.dispatchEvent(new Event('ue-first-canvas-frame')); });
+		}
+#endif
+	}
+	if (SurfaceTexture.texture)
+	{
+		wgpuTextureRelease(SurfaceTexture.texture);
+	}
+}
+#endif
+
+WGPUTexture FWebGPUViewport::AcquireCurrentTexture()
+{
+#if PLATFORM_WASM
+	if (!Offscreen || OffscreenX != SizeX || OffscreenY != SizeY)
+	{
+		if (OffscreenView)
+		{
+			wgpuTextureViewRelease(OffscreenView);
+		}
+		if (Offscreen)
+		{
+			wgpuTextureRelease(Offscreen);
+		}
+		WGPUTextureDescriptor Desc = WGPU_TEXTURE_DESCRIPTOR_INIT;
+		Desc.label = WebGPUString("BackBuffer");
+		Desc.size = { SizeX, SizeY, 1 };
+		Desc.format = SurfaceFormat;
+		Desc.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst | WGPUTextureUsage_TextureBinding;
+		Offscreen = wgpuDeviceCreateTexture(GWebGPU.Device, &Desc);
+		OffscreenView = wgpuTextureCreateView(Offscreen, nullptr);
+		OffscreenX = SizeX;
+		OffscreenY = SizeY;
+	}
+	return Offscreen;
+#else
+	if (!CurrentTexture)
+	{
+		if (!bConfigured)
+		{
+			ConfigureSurface();
+		}
+		WGPUSurfaceTexture SurfaceTexture = WGPU_SURFACE_TEXTURE_INIT;
+		wgpuSurfaceGetCurrentTexture(Surface, &SurfaceTexture);
+		CurrentTexture = SurfaceTexture.texture;
+		if (!CurrentTexture || (SurfaceTexture.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal
+			&& SurfaceTexture.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal))
+		{
+			UE_LOG(LogWebGPU, Warning, TEXT("getCurrentTexture: status %d, texture %p"), int32(SurfaceTexture.status), CurrentTexture);
+		}
+	}
+	return CurrentTexture;
+#endif
+}
+
+uint32 WebGPUBackBufferFormat()
+{
+	return uint32(BackBufferPixelFormat() == PF_R8G8B8A8 ? WGPUTextureFormat_RGBA8Unorm : WGPUTextureFormat_BGRA8Unorm);
+}
+
+FViewportRHIRef FWebGPUDynamicRHI::RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
+{
+	FWebGPUViewport* Viewport = new FWebGPUViewport();
+	Viewport->WindowHandle = WindowHandle;
+	Viewport->SizeX = SizeX;
+	Viewport->SizeY = SizeY;
+	const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("BackBuffer"), SizeX, SizeY, BackBufferPixelFormat())
+		.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::Presentable).SetClearValue(FClearValueBinding::Black).SetInitialState(ERHIAccess::Present);
+	Viewport->BackBuffer = new FWebGPUTexture(Desc);
+	Viewport->BackBuffer->bIsBackBuffer = true;
+	Viewport->BackBuffer->Viewport = Viewport;
+	GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUViewport>(Viewport)]() { Keep->ConfigureSurface(); });
+	return Viewport;
+}
+
+void FWebGPUDynamicRHI::RHIResizeViewport(FRHIViewport* ViewportRHI, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat)
+{
+	FWebGPUViewport* Viewport = static_cast<FWebGPUViewport*>(ViewportRHI);
+	GWebGPUExecutor.EnqueueAndWait([Viewport, SizeX, SizeY]()
+	{
+		Viewport->SizeX = SizeX;
+		Viewport->SizeY = SizeY;
+		Viewport->ConfigureSurface();
+	});
+	const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("BackBuffer"), SizeX, SizeY, BackBufferPixelFormat())
+		.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::Presentable).SetClearValue(FClearValueBinding::Black).SetInitialState(ERHIAccess::Present);
+	Viewport->BackBuffer = new FWebGPUTexture(Desc);
+	Viewport->BackBuffer->bIsBackBuffer = true;
+	Viewport->BackBuffer->Viewport = Viewport;
+}
+
+FTextureRHIRef FWebGPUDynamicRHI::RHIGetViewportBackBuffer(FRHIViewport* ViewportRHI)
+{
+	return TRefCountPtr<FRHITexture>(static_cast<FWebGPUViewport*>(ViewportRHI)->BackBuffer.GetReference());
+}
+
+void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgs& PresentArgs)
+{
+	FWebGPUViewport* Viewport = static_cast<FWebGPUViewport*>(ViewportRHI);
+	const uint64 Frame = Viewport->FramesSubmitted.fetch_add(1) + 1;
+	if (Frame <= 3 || Frame % 120 == 0)
+	{
+		UE_LOG(LogWebGPU, Display, TEXT("end drawing viewport: frame %llu submitted, %llu presented; waits since the last line: %s"), Frame,
+			Viewport->FramesPresented.load(), *GWebGPUWaitStats.TakeSummary());
+	}
+	// UE calls this on the render thread while the frame's last commands may still be recorded in RHICmdList, not yet
+	// executed into the context. The submit and the present run as a command of the list, after them: enqueued straight to the
+	// executor, the present could copy the back buffer to the canvas before them (Chrome, the SM5 tier without a script: the HUD
+	// pass came after the present, so the canvas never showed the HUD, and the next frame's tonemap cleared it).
+	// The back buffer is captured here: RHIResizeViewport replaces Viewport->BackBuffer on the calling thread (w167's review)
+	RHICmdList.EnqueueLambda(TEXT("WebGPU present"), [this, Keep = TRefCountPtr<FWebGPUViewport>(Viewport), BackBuffer = Viewport->BackBuffer, Frame](FRHICommandListBase&)
+	{
+		Context->Flush();
+		GWebGPUExecutor.Enqueue([Keep, BackBuffer, Frame]()
+		{
+			if (Frame <= 3 || Frame % 120 == 0)
+			{
+				UE_LOG(LogWebGPU, Display, TEXT("present frame %llu (%ux%u)"), Frame, Keep->SizeX, Keep->SizeY);
+			}
+#if PLATFORM_WASM
+			Keep->PresentOffscreen(); // the browser presents the canvas texture when this main-thread task returns
+#endif
+			if (Keep->CurrentTexture)
+			{
+				wgpuSurfacePresent(Keep->Surface);
+				if (BackBuffer && BackBuffer->DefaultView)
+				{
+					wgpuTextureViewRelease(BackBuffer->DefaultView);
+					BackBuffer->DefaultView = nullptr;
+				}
+				wgpuTextureRelease(Keep->CurrentTexture);
+				Keep->CurrentTexture = nullptr;
+			}
+			Keep->FramesPresented.store(Frame);
+			// A1: the frame is complete when the queue has done its work; the render thread paces on that, so the CPU cannot run
+			// ahead of the GPU while Dawn holds every queued frame's uploads and descriptor heaps (c3-2/c3-3's device losses)
+			GWebGPUExecutor.BeginAsync();
+			WGPUQueueWorkDoneCallbackInfo Callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+			Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+			struct FDone { TRefCountPtr<FWebGPUViewport> Viewport; uint64 Frame; double PresentedAt; };
+			Callback.userdata1 = new FDone{ Keep, Frame, FPlatformTime::Seconds() };
+			Callback.callback = [](WGPUQueueWorkDoneStatus, WGPUStringView, void* User1, void*)
+			{
+				FDone* Held = static_cast<FDone*>(User1);
+				const uint64 Done = Held->Frame;
+				std::atomic<uint64>& Completed = Held->Viewport->FramesCompleted;
+				uint64 Seen = Completed.load();
+				while (Seen < Done && !Completed.compare_exchange_weak(Seen, Done)) {}
+				// The large-game web port R2 (596f5eb): present to work-done latency
+				const uint64 Us = uint64((FPlatformTime::Seconds() - Held->PresentedAt) * 1.0e6);
+				GWebGPUWaitStats.DoneCount.fetch_add(1);
+				GWebGPUWaitStats.DoneSumMicros.fetch_add(Us);
+				uint64 Max = GWebGPUWaitStats.DoneMaxMicros.load();
+				while (Us > Max && !GWebGPUWaitStats.DoneMaxMicros.compare_exchange_weak(Max, Us)) {}
+				delete Held;
+				GWebGPUExecutor.EndAsync();
+			};
+			wgpuQueueOnSubmittedWorkDone(GWebGPU.Queue, Callback);
+			GWebGPUExecutor.YieldAfterCurrent();
+		});
+	});
+	// At most two frames in flight (A.8): presented and, unless -WebGPUNoGpuPacing (the old bound, for A/B runs), GPU-complete.
+	// The large-game web port R2 (the web runtime-perf lane, a measured run on g6 L4: Chrome on Linux fires onSubmittedWorkDone 50-67 ms after a
+	// present with 3 ms of GPU work, so the GPU bound held frames at 40 ms p95; without it frame p95 was 8.35 ms but the lag
+	// grew to 14 frames): the GPU-complete bound allows -WebGPUGpuPacingSlack=<n> frames past completion (Wasm 4, native 0,
+	// where work-done is prompt), so frames pace on presents and the GPU lag stays bounded. 4 won the perf lane's sweep
+	// (a measured run: p50 11.8, p95 31.6, p99 45.3 ms, 9.2 frames over 100 ms a minute; 6 was 12.9, 35.9, 47.7, 14.5)
+	static const bool bNoGpuPacing = FParse::Param(FCommandLine::Get(), TEXT("WebGPUNoGpuPacing"));
+	static const uint64 GpuSlack = []()
+	{
+		int32 Slack = PLATFORM_WASM ? 4 : 0;
+		FParse::Value(FCommandLine::Get(), TEXT("WebGPUGpuPacingSlack="), Slack);
+		UE_LOG(LogWebGPU, Display, TEXT("WebGPU frame pacing: %s"), bNoGpuPacing ? TEXT("presents only (-WebGPUNoGpuPacing)") : *FString::Printf(TEXT("presents, and GPU completion plus %d frames"), FMath::Max(Slack, 0)));
+		return uint64(FMath::Max(Slack, 0));
+	}();
+	auto Retired = [Viewport]()
+	{
+		const uint64 Presented = Viewport->FramesPresented.load();
+		return bNoGpuPacing ? Presented : FMath::Min(Presented, Viewport->FramesCompleted.load() + GpuSlack);
+	};
+	{
+		const uint64 Presented = Viewport->FramesPresented.load(), Completed = Viewport->FramesCompleted.load();
+		GWebGPUWaitStats.GpuLag.store(Presented > Completed ? Presented - Completed : 0);
+		const uint64 Submitted = Viewport->FramesSubmitted.load();
+		GWebGPUWaitStats.LagFrames.fetch_add(1);
+		GWebGPUWaitStats.LagUnpresented.fetch_add(Submitted > Presented ? Submitted - Presented : 0);
+		GWebGPUWaitStats.LagIncomplete.fetch_add(Presented > Completed ? Presented - Completed : 0);
+	}
+	if (Viewport->FramesSubmitted.load() > Retired() + 2)
+	{
+		FWebGPUScopedWait Timed(EWebGPUWait::FramesInFlight);
+		while (Viewport->FramesSubmitted.load() > Retired() + 2)
+		{
+			// The large-game web port R2: each sleep is charged to the bound that holds it: GPU-complete when it is the lower one, else presented
+			const double Start = FPlatformTime::Seconds();
+			const bool bGpuBound = !bNoGpuPacing && Viewport->FramesCompleted.load() + GpuSlack < Viewport->FramesPresented.load();
+			FPlatformProcess::SleepNoStats(0.0005f);
+			const EWebGPUWait Kind = bGpuBound ? EWebGPUWait::InFlightGpu : EWebGPUWait::InFlightPresent;
+			GWebGPUWaitStats.Micros[uint8(Kind)].fetch_add(uint64((FPlatformTime::Seconds() - Start) * 1.0e6));
+		}
+		GWebGPUWaitStats.Count[uint8(bNoGpuPacing || Viewport->FramesCompleted.load() + GpuSlack >= Viewport->FramesPresented.load()
+			? EWebGPUWait::InFlightPresent : EWebGPUWait::InFlightGpu)].fetch_add(1);
+	}
+}

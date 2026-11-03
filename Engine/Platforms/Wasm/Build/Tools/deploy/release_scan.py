@@ -1,0 +1,488 @@
+#!/usr/bin/env python3
+# Copyright Epic Games, Inc. All Rights Reserved.
+"""UE59 POL-45: release hygiene for a public Wasm stage. Scans the folder a host would serve and reports what must not go
+public: debug files (symbol maps, UAT's file manifests, build stamps), secret-shaped strings (private keys, cloud keys,
+JWT-shaped tokens), build-machine paths (drive and home-folder paths, absolute engine and project source paths, Dawn/Tint
+source paths from shader compiler errors, Perforce depot paths, the workspace root), user and host names, and a missing
+third-party notice. The deploy tool (POL-42) runs it before every upload; a finding stops the upload, a warning does not.
+
+Every file a host serves is scanned, cooked data (.pak/.ucas/.utoc) and the wasm included, as raw bytes (ASCII/UTF-8) and
+as UTF-16 text (TCHAR is char16_t on Wasm, so TEXT(__FILE__) and wide asserts are UTF-16LE; big-endian runs are labelled
+UTF-16BE). Compressed pak/IoStore blocks are not inflated: a stage cooked with compression is only scanned where it is raw.
+
+    python release_scan.py <stage folder> [--json report.json] [--deny-host <regex>]... [--deny-user <name>]...
+                           [--deny-root <path>]... [--allow <regex>]...
+    python release_scan.py --self-test
+
+Exit codes: 0 no findings, 1 findings, 2 usage. Stdlib only.
+"""
+import argparse
+import json
+import os
+import re
+import socket
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# Files that never belong in a public stage (UAT's POL-13 split moves them to "<stage>-Debug")
+DEBUG_FILES = [
+    (re.compile(r'\.js\.symbols$', re.I), 'symbol map (function names of the whole game)'),
+    (re.compile(r'\.(pdb|map|debug\.wasm|dwp)$', re.I), 'debug information'),
+    (re.compile(r'(^|/)Manifest_[^/]*\.txt$', re.I), "UAT's staged-file manifest (local paths)"),
+    (re.compile(r'(^|/)build-stamp\.json$', re.I), 'build stamp (names the build machine)'),
+    (re.compile(r'(^|/)Saved/', re.I), 'a Saved folder (logs, crash dumps)'),
+]
+
+# Strings that must not ship. (pattern, kind, severity)
+SECRETS = [
+    (rb'-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----', 'private key block', 'finding'),
+    (rb'AKIA[0-9A-Z]{16}', 'AWS access key id', 'finding'),
+    (rb'ASIA[0-9A-Z]{16}', 'AWS temporary key id', 'finding'),
+    (rb'AIza[0-9A-Za-z_\-]{35}', 'Google API key', 'finding'),
+    (rb'(?:ghp|gho|ghu|ghs|ghr)_[0-9A-Za-z]{36}', 'GitHub token', 'finding'),
+    (rb'xox[abprs]-[0-9A-Za-z\-]{10,}', 'Slack token', 'finding'),
+    (rb'eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}', 'JWT-shaped token', 'finding'),
+    (rb'-----BEGIN PUBLIC KEY-----', 'public key block (check it is meant to ship)', 'warning'),
+]
+
+def _ci(word):
+    """a case-insensitive literal as character classes (fast, unlike (?i) with a lookbehind at every byte)"""
+    return b''.join(b'[%s%s]' % (re.escape(c.upper()).encode(), re.escape(c.lower()).encode()) if c.isalpha()
+                    else re.escape(c).encode() for c in word)
+
+
+# Path pieces. An absolute root: a drive letter (C:\ or c:/, not UBA's Z:/UEVFS) or a POSIX root ("/x/" not preceded by a
+# word, a dot, a colon or a slash, so "../../Engine", "/Engine/Source/..." (a staged or virtual path), "https://..." and
+# "//depot" are not roots)
+_DRIVE = rb'(?<![A-Za-z0-9])(?![Zz]:[\\/]UEVFS)[A-Za-z]:[\\/]'
+_POSIX = rb'(?<![\w.:/\\])/[^\x00-\x20"\'<>|*?:\\/]{1,80}/'
+_DIRS = rb'(?:[^\x00-\x1f"\'<>|*?:\\/]{1,80}[\\/]){0,16}?'      # folders between the root and the marker
+_REST = rb'[^\x00-\x1f"\'<>|*?]{1,160}'                         # the rest of a path (a drive path may hold spaces)
+_REST_WORD = rb'[^\x00-\x20"\'<>|*?]{1,160}'                    # the rest of a path up to a space (compiler messages)
+_SEP = rb'[\\/]'
+_DAWN = rb'(?:' + _ci('dawn') + rb'|' + _ci('tint') + rb')'
+_SRC = rb'(?:' + _ci('source') + rb'|' + _ci('plugins') + rb')'
+
+# A build machine's paths, most specific first: a hit is reported once, under the first kind whose span covers it.
+# (pattern, kind, needle): the pattern runs only around the needle's hits (most patterns start with a lookbehind)
+PATHS = [
+    # Dawn/Tint sources: a shader compiler error (Tint's ICE quotes __FILE__) cooked into shader code (Excavator pakchunk)
+    (rb'(?:' + _DRIVE + rb'|' + _POSIX + rb')' + _DIRS + _DAWN + _SEP + _REST_WORD, 'Dawn/Tint source path', _SEP + _DAWN + _SEP),
+    (rb'(?<![\w.\\/])(?:' + _ci('third_party') + _SEP + rb')?(?:' + _ci('dawn') + _SEP + rb')?' + _ci('src') + _SEP + _DAWN + _SEP
+     + rb'[\w.\-\\/]{1,160}', 'Dawn/Tint source path', _SEP + _DAWN + _SEP),
+    # absolute paths into an engine's or a project's sources (TEXT(__FILE__), check(), ensure())
+    (rb'(?:' + _DRIVE + rb'|' + _POSIX + rb')' + _DIRS + _ci('engine') + _SEP + rb'(?:' + _ci('source') + rb'|' + _ci('platforms')
+     + rb'|' + _ci('plugins') + rb')' + _SEP + _REST, 'absolute engine source path', _SEP + _ci('engine') + _SEP),
+    (_DRIVE + _DIRS + _SRC + _SEP + _REST, 'absolute project source path', _SEP + _SRC + _SEP),
+    (rb'(?<![\w.:/\\])/(?:' + rb'|'.join(_ci(w) for w in ('home', 'users', 'mnt', 'opt', 'build', 'work', 'src', 'tmp', 'var'))
+     + rb')/' + _DIRS + _SRC + rb'/' + _REST, 'absolute project source path', rb'/' + _SRC + rb'/'),
+    # any drive path under a usual top folder (C:/Users/..., D:/Projects/...), a home folder
+    (_DRIVE + rb'(?:Users|Projects|Tools|UEVFS|Builds|Work|src|git|p4|Perforce)[\\/][^\x00-\x1f"\'<>|]{1,120}', 'build-machine path',
+     rb':[\\/]'),
+    (rb'/(?:home|Users)/[a-z][a-z0-9._\-]{1,31}/[^\x00-\x1f"\'<>| ]{1,120}', 'home-folder path', None),
+    # Perforce depot paths (//UE5/Release-5.8/..., //depot/...; "//Engine/..." is a soft object path, not a depot)
+    (rb'(?<![\w:/\\])//(?:depot|UE[3-9]|Fortnite|FortniteGame|Restricted|Partners|Internal)/[\w.\-/]{2,160}', 'Perforce depot path',
+     rb'//'),
+]
+# UBA's virtual build root (-VFS): names no machine, so a warning; a real drive path stays a finding
+UEVFS = (rb'Z:[\\/]UEVFS[\\/][^\x00-\x1f"\'<>|]{1,120}', 'virtual build path (UBA -VFS root)')
+# Paths in stock engine content that ship in every stage and name no machine of ours: warnings, not findings
+STOCK = [
+    (rb'^F:\\Perforce\\Releases\\4\.24\\Engine\\Content\\Slate\\Fonts\\', "stock engine content path (Epic's 4.24 font import)"),
+]
+
+# Every file is scanned except media that cannot carry a build path (review R5-PAGE-2: an allow list missed loose shader
+# libraries, .ushaderbytecode, and the loose .uasset/.uexp/.ubulk of an unpackaged Launch On stage)
+SKIP_EXT = re.compile(r'\.(png|jpe?g|gif|webp|avif|ico|bmp|ogg|opus|mp3|wav|mp4|webm)$', re.I)
+UTF16_RUN = re.compile(rb'(?:[\x20-\x7e]\x00){4,}')   # also sees UTF-16BE text, one byte later (labelled by alignment)
+CHUNK = 64 << 20
+OVERLAP = 8 << 10   # longer than any match (UTF-16 doubles it)
+MAX_EXAMPLES = 5
+
+
+def default_hosts():
+    names = set()
+    for n in (os.environ.get('COMPUTERNAME'), socket.gethostname()):
+        if n and len(n) >= 4:
+            names.add(re.escape(n.split('.')[0]))
+    return names
+
+
+def default_users():
+    """This machine's user name (a cook's paths and logs carry it)"""
+    names = set()
+    for n in (os.environ.get('USERNAME'), os.environ.get('USER')):
+        if n and len(n) >= 4 and n.lower() not in ('root', 'admin', 'user', 'system', 'runner', 'builder'):
+            names.add(n)
+    return sorted(names)
+
+
+def default_roots():
+    """The workspace roots: the engine tree this tool runs from, P4ROOT"""
+    roots = set()
+    tree = os.path.normpath(os.path.join(HERE, *(['..'] * 6)))   # <root>/Engine/Platforms/Wasm/Build/Tools/deploy
+    if os.path.isdir(os.path.join(tree, 'Engine')):
+        roots.add(tree)
+    if os.environ.get('P4ROOT'):
+        roots.add(os.path.normpath(os.environ['P4ROOT']))
+    return sorted(r for r in roots if len(r) > 3)
+
+
+def _root_regex(root):
+    """A root in either slash style and any case, and the needle for it (its last folder)"""
+    names = [p for p in re.split(r'[\\/]+', root.strip('\\/')) if p]
+    regex = (rb'(?<![A-Za-z0-9])' + rb'[\\/]{1,2}'.join(_ci(p) for p in names)
+             + rb'(?![A-Za-z0-9_.\-])(?:[\\/][^\x00-\x1f"\'<>|]{0,120})?')
+    return regex, _ci(names[-1])
+
+
+def _checks(deny_hosts, deny_users, deny_roots):
+    """[(regex, kind, severity, group, needle)]: hits of one group are reported once, under the first kind that covers
+    them; a check with a needle runs only around the needle's hits"""
+    checks = [(re.compile(p), kind, sev, None, None) for p, kind, sev in SECRETS]
+    checks += [(re.compile(UEVFS[0]), UEVFS[1], 'warning', None, None)]
+    checks += [(re.compile(p), kind, 'finding', 'path', needle and re.compile(needle)) for p, kind, needle in PATHS]
+    for r in deny_roots:
+        regex, needle = _root_regex(r)
+        checks.append((re.compile(regex), 'workspace root ' + r, 'finding', 'path', re.compile(needle)))
+    # host names are regexes (--deny-host); (?i) applies to the token only, the needle-free search stays fast enough
+    checks += [(re.compile(rb'(?<![A-Za-z0-9])(?i:' + h.encode() + rb')(?![A-Za-z0-9])'), 'host name ' + h, 'finding', None,
+                None) for h in deny_hosts]
+    checks += [(re.compile(rb'(?<![A-Za-z0-9])' + _ci(u) + rb'(?![A-Za-z0-9])'), 'user name ' + u, 'finding', None,
+                re.compile(_ci(u))) for u in deny_users]
+    return checks
+
+
+NEAR_BEFORE, NEAR_AFTER = 1600, 400   # a pattern's reach before its needle (root and folders) and after it
+
+
+def _spans(text, needle):
+    """merged (start, end) ranges of text around the needle's hits"""
+    out = []
+    for m in needle.finditer(text):
+        s, e = max(0, m.start() - NEAR_BEFORE), min(len(text), m.end() + NEAR_AFTER)
+        if out and s <= out[-1][1]:
+            out[-1] = (out[-1][0], e)
+        else:
+            out.append((s, e))
+    return out
+
+
+def _windows(path):
+    """(data, base, lo, hi): the file in chunks; a hit counts in the window that holds its start in [lo, hi)"""
+    size = os.path.getsize(path)
+    with open(path, 'rb') as f:
+        lo = 0
+        while lo < size or (lo == 0 and size == 0):
+            base = max(0, lo - OVERLAP)
+            f.seek(base)
+            hi = min(size, lo + CHUNK)
+            data = f.read(hi + OVERLAP - base)
+            yield data, base, lo, hi
+            if hi >= size:
+                break
+            lo = hi
+
+
+def _views(data, base, lo, hi):
+    """(encoding, text, position of text[i] in the file, step): the raw bytes and the UTF-16 runs"""
+    yield '', data, base, 1
+    for m in UTF16_RUN.finditer(data):
+        start = base + m.start()
+        if start + (m.end() - m.start()) <= lo - OVERLAP // 2 or start >= hi + OVERLAP // 2:
+            continue
+        # one zero byte before the run (not a terminator pair) is a big-endian string's first high byte; little-endian otherwise
+        be = m.start() > 0 and data[m.start() - 1] == 0 and (m.start() < 2 or data[m.start() - 2] != 0)
+        yield (' (UTF-16BE)' if be else ' (UTF-16LE)'), m.group(0)[0::2], start, 2
+
+
+def scan_file(path, checks, allow_re):
+    """{(kind, severity): [hit strings]} of one file"""
+    out = {}
+    for data, base, lo, hi in _windows(path):
+        for enc, text, at, step in _views(data, base, lo, hi):
+            taken = []   # spans (file positions) of the path group's hits in this view
+            for regex, kind, severity, group, needle in checks:
+                spans = _spans(text, needle) if needle else [(0, len(text))]
+                for m in (m for s, e in spans for m in regex.finditer(text, s, e)):
+                    pos = at + m.start() * step
+                    if not lo <= pos < hi and not (hi == lo == 0):
+                        continue
+                    hit = m.group(0)
+                    if any(a.search(hit) for a in allow_re):
+                        continue
+                    if group:
+                        end = at + m.end() * step
+                        if any(s < end and pos < e for s, e in taken):
+                            continue
+                        taken.append((pos, end))
+                    stock = next((why for p, why in STOCK if re.search(p, hit)), None)
+                    key = (stock + enc, 'warning') if stock else (kind + enc, severity)
+                    out.setdefault(key, []).append(hit)
+    return out
+
+
+def _scan_br(path, rel, checks, allow_re):
+    """Findings of a Brotli file whose uncompressed copy is not in the stage (decompressed to a temporary file)."""
+    try:
+        import brotli
+    except ImportError:
+        return [{'kind': 'compressed-only file not scanned (no brotli module)', 'file': rel, 'count': 1, 'examples': [],
+                 'severity': 'warning'}]
+    with open(path, 'rb') as f:
+        data = brotli.decompress(f.read())
+    fd, tmp = tempfile.mkstemp(suffix='.scan')
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
+        return [{'kind': kind, 'file': rel, 'count': len(hits), 'severity': severity,
+                 'examples': sorted(set(h.decode('latin-1')[:100] for h in hits))[:MAX_EXAMPLES]}
+                for (kind, severity), hits in scan_file(tmp, checks, allow_re).items()]
+    finally:
+        os.remove(tmp)
+
+
+def scan(stage, deny_hosts=(), allow=(), deny_users=None, deny_roots=None):
+    """Returns {'findings': [...], 'warnings': [...], 'files': n}. Each item: {kind, file, count, examples}.
+    deny_users / deny_roots default to this machine's user name and workspace roots (pass [] for none)."""
+    findings, warnings = [], []
+    allow_re = [re.compile(a.encode()) for a in allow]
+    checks = _checks(deny_hosts, default_users() if deny_users is None else deny_users,
+                     default_roots() if deny_roots is None else deny_roots)
+    files = 0
+    has_notice = False
+    for root, _dirs, names in os.walk(stage):
+        for name in sorted(names):
+            path = os.path.join(root, name)
+            rel = os.path.relpath(path, stage).replace('\\', '/')
+            if rel.endswith('.tail'):
+                continue   # container tails of files scanned themselves
+            if rel.endswith('.br'):
+                if os.path.exists(path[:-3]):
+                    continue   # the compressed copy of a file scanned itself
+                # served only compressed: scan what the browser gets (review R5-PAGE-2)
+                files += 1
+                if SKIP_EXT.search(rel[:-3]):
+                    continue
+                for item in _scan_br(path, rel, checks, allow_re):
+                    (findings if item.pop('severity') == 'finding' else warnings).append(item)
+                continue
+            files += 1
+            if re.search(r'(^|/)(NOTICES|THIRD[-_]PARTY[^/]*|LICENSES?)(\.txt|\.md)?$', rel, re.I):
+                has_notice = True
+            for pattern, why in DEBUG_FILES:
+                if pattern.search(rel):
+                    findings.append({'kind': 'debug file: ' + why, 'file': rel, 'count': 1, 'examples': []})
+                    break
+            if SKIP_EXT.search(rel):
+                continue
+            for (kind, severity), hits in scan_file(path, checks, allow_re).items():
+                item = {'kind': kind, 'file': rel, 'count': len(hits),
+                        'examples': sorted(set(h.decode('latin-1')[:100] for h in hits))[:MAX_EXAMPLES]}
+                (findings if severity == 'finding' else warnings).append(item)
+    if not has_notice:
+        warnings.append({'kind': 'no third-party notice (NOTICES.txt) in the stage', 'file': '', 'count': 1, 'examples': []})
+    return {'stage': os.path.abspath(stage), 'files': files, 'findings': findings, 'warnings': warnings}
+
+
+def report_text(r):
+    lines = [f"release scan of {r['stage']}: {r['files']} files, {len(r['findings'])} findings, {len(r['warnings'])} warnings"]
+    for tag, items in (('FINDING', r['findings']), ('warning', r['warnings'])):
+        for i in items:
+            ex = ('; e.g. ' + ' | '.join(i['examples'])) if i['examples'] else ''
+            lines.append(f"  {tag} {i['kind']}: {i['file']} ({i['count']}){ex}")
+    return '\n'.join(lines)
+
+
+def self_test():
+    ok = True
+
+    def expect(cond, what):
+        nonlocal ok
+        ok &= bool(cond)
+        print(('pass ' if cond else 'FAIL ') + what)
+
+    def u16(s, be=False):
+        return s.encode('utf-16-be' if be else 'utf-16-le') + b'\x00\x00'
+
+    def one(d, name, data, **kw):
+        """the scan of a stage holding NOTICES.txt and one planted file"""
+        os.makedirs(d)
+        open(os.path.join(d, 'NOTICES.txt'), 'w').write('third-party notices')
+        os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
+        with open(os.path.join(d, name), 'wb') as f:
+            f.write(data)
+        kw.setdefault('deny_hosts', ['BUILDHOST01'])
+        kw.setdefault('deny_users', ['jane.doe'])
+        kw.setdefault('deny_roots', [])
+        return scan(d, **kw)
+
+    def kinds(r, key='findings'):
+        return [i['kind'] for i in r[key]]
+
+    with tempfile.TemporaryDirectory() as d:
+        clean = os.path.join(d, 'clean')
+        os.makedirs(os.path.join(clean, 'Game', 'Binaries', 'Wasm'))
+        os.makedirs(os.path.join(clean, 'Game', 'Content', 'Paks'))
+        open(os.path.join(clean, 'index.html'), 'w').write('<html><title>Game</title></html>')
+        open(os.path.join(clean, 'NOTICES.txt'), 'w').write('third-party notices')
+        open(os.path.join(clean, 'Game', 'Binaries', 'Wasm', 'Game.js'), 'w').write(
+            'var a = "/Game/Maps/Start"; var u = "https://cdn.example.com/Engine/Source/x.js"; var r = "//cdn.example.com/a";')
+        # what a clean cook holds: virtual and relative paths, in UTF-8 and UTF-16
+        with open(os.path.join(clean, 'Game', 'Content', 'Paks', 'Game-Wasm.ucas'), 'wb') as f:
+            f.write(b'/Engine/Private/CapsuleShadowShaders.usf\x00../../../Engine/Source/Runtime/Core/Private/Misc.cpp\x00'
+                    + u16('../../../Engine/Plugins/Foo/Source/Foo/Private/Foo.cpp') + u16('/Script/Engine.Actor')
+                    + b'// stub Global/FCapsuleShadowingCS/3:/Engine/Private/CapsuleShadowShaders.usf|CapsuleShadowingCS: '
+                    b'warning: WGSL stub: WGSL: Tint failed (-1073740791): validate.cc:78 internal compiler error\n'
+                    # seen in the b8 stage: a UHT include path, a soft object path, a TPS record
+                    b'\x00/Engine\\Source\\Runtime\\CoreUObject\\Public\\UObject\\Class.h\x00'
+                    b'\xcf\x00//Engine/EngineMaterials/DefaultCalibrationColor\x00'
+                    b'<LicenseFolder>/Engine/Source/ThirdParty/Licenses/Noto_License.txt</LicenseFolder>')
+        r = scan(clean, deny_hosts=['BUILDHOST01'], deny_users=['jane.doe'], deny_roots=['E:\\Work\\Tree'])
+        expect(not r['findings'] and not r['warnings'],
+               'a clean stage (virtual and relative paths in UTF-8 and UTF-16, URLs, a scrubbed stub line) has no findings'
+               + ('' if not r['findings'] else ': ' + report_text(r)))
+
+        dirty = os.path.join(d, 'dirty')
+        os.makedirs(os.path.join(dirty, 'Game', 'Binaries', 'Wasm'))
+        open(os.path.join(dirty, 'index.html'), 'w').write('<html></html>')
+        fake_key = 'AKIA' + 'ABCDEFGHIJKLMNOP'
+        with open(os.path.join(dirty, 'Game', 'Binaries', 'Wasm', 'Game.wasm'), 'wb') as f:
+            f.write(b'\x00asm' + b'\x00' * 64 + b'D:/Projects/MyGame/Source/MyGame/Private/Thing.cpp\x00'
+                    + b'Z:/UEVFS/Root/Engine/Source/Runtime/Core/Private/Misc.cpp\x00'
+                    + fake_key.encode() + b'\x00built on BUILDHOST01\x00')
+        open(os.path.join(dirty, 'Game', 'Binaries', 'Wasm', 'Game.js.symbols'), 'w').write('0:main')
+        open(os.path.join(dirty, 'Manifest_DebugFiles_Wasm.txt'), 'w').write('x')
+        r = scan(dirty, deny_hosts=['BUILDHOST01'], deny_users=[], deny_roots=[])
+        found = ' '.join(kinds(r))
+        for want in ('AWS access key id', 'absolute project source path', 'host name BUILDHOST01', 'symbol map',
+                     "UAT's staged-file manifest"):
+            expect(want in found, 'planted ' + want + ' is found')
+        expect(any('virtual build path' in w for w in kinds(r, 'warnings'))
+               and 'UEVFS' not in ' '.join(' '.join(i['examples']) for i in r['findings']),
+               'a Z:/UEVFS path (UBA virtual root) is a warning, not a finding')
+        expect(any('NOTICES' in w for w in kinds(r, 'warnings')), 'a missing NOTICES.txt is a warning')
+
+        # 1. UTF-16 (TEXT(__FILE__) on Wasm, where TCHAR is char16_t): every path kind, user and host names, both byte orders
+        wasm = 'Game/Binaries/Wasm/Game.wasm'
+        cases = [
+            ('C:\\Users\\jane\\AppData\\Local\\Temp\\x.txt', 'build-machine path (UTF-16LE)', {}),
+            ('/home/jane/build/game.cpp', 'home-folder path (UTF-16LE)', {}),
+            ('D:/Projects/MyEngine/trees/x/Engine/Source/Runtime/Core/Public/Misc/AssertionMacros.h',
+             'absolute engine source path (UTF-16LE)', {}),
+            ('built by jane.doe', 'user name jane.doe (UTF-16LE)', {}),
+            ('host BUILDHOST01 ok', 'host name BUILDHOST01 (UTF-16LE)', {}),
+            ('//UE5/Release-5.8/Engine/Source/Runtime/Core/Private/Misc.cpp', 'Perforce depot path (UTF-16LE)', {}),
+            ('e:\\work\\tree\\Game\\Config\\DefaultGame.ini', 'workspace root E:\\Work\\Tree (UTF-16LE)',
+             {'deny_roots': ['E:\\Work\\Tree']}),
+        ]
+        for i, (text, want, kw) in enumerate(cases):
+            r = one(os.path.join(d, 'u16le-%d' % i), wasm, b'\x00asm' + b'\x01' * 7 + u16(text), **kw)
+            expect(want in kinds(r), 'UTF-16LE: %s is found as %s' % (text, want))
+        r = one(os.path.join(d, 'u16be'), 'Game/Content/Paks/Game-Wasm.ucas',
+                b'\x07\x07\x07' + u16('D:\\Tools\\UE_5.8\\Engine\\Source\\Runtime\\Core\\Private\\Misc.cpp', be=True))
+        expect('absolute engine source path (UTF-16BE)' in kinds(r), 'UTF-16BE: an engine source path in a .ucas is found')
+        r = one(os.path.join(d, 'u16vfs'), wasm, u16('Z:/UEVFS/Root/Engine/Source/Runtime/Core/Private/Misc.cpp'))
+        expect(not r['findings'] and any(w.startswith('virtual build path') and w.endswith('(UTF-16LE)') for w in kinds(r, 'warnings')),
+               'UTF-16LE: a Z:/UEVFS path is a warning, not a finding')
+
+        # 2. absolute engine and project source paths: both slash styles, any case, a drive or a POSIX root
+        cases = [
+            ('D:/Projects/MyEngine/trees/x/Engine/Source/Runtime/Core/Public/HAL/Platform.h', 'absolute engine source path'),
+            ('D:\\Tools\\UE_5.8_web\\Engine\\Source\\Runtime\\Engine\\Private\\Actor.cpp', 'absolute engine source path'),
+            ('f:\\build\\ue\\ENGINE\\PLATFORMS\\Wasm\\Source\\Runtime\\Wasm.cpp', 'absolute engine source path'),
+            ('G:/x/Engine/Plugins/Runtime/Foo/Source/Foo/Private/Foo.cpp', 'absolute engine source path'),
+            ('/mnt/agent/ws/Engine/Source/Runtime/Core/Private/Misc.cpp', 'absolute engine source path'),
+            ('E:\\Games\\Shooter\\Source\\Shooter\\Private\\Gun.cpp', 'absolute project source path'),
+            ('e:/games/shooter/plugins/Loot/Source/Loot/Loot.cpp', 'absolute project source path'),
+        ]
+        for i, (text, want) in enumerate(cases):
+            r = one(os.path.join(d, 'abs-%d' % i), 'Game/Content/Paks/Game-Wasm.pak', b'\x00' + text.encode() + b'\x00')
+            got = kinds(r)
+            expect(got == [want], '%s is found once, as %s%s' % (text, want, '' if got == [want] else ' (got %s)' % got))
+
+        # 3. Dawn/Tint source paths (a WGSL compile error cooked into shader code), in .pak, .ucas, .utoc and the wasm
+        tint = ('// stub Global/FPopulateCompositeDepthPS/0:/Engine/Private/PostProcessCompositePrimitives.usf|Main: warning: '
+                'WGSL stub: WGSL: Tint failed (-1073740791): D:\\Tools\\dawn\\src\\tint\\lang\\core\\ir\\validator\\'
+                'validate.cc:78 internal compiler error:\n')
+        for i, name in enumerate(('Game/Content/Paks/pakchunk0-Wasm.pak', 'Game/Content/Paks/Game-Wasm.ucas',
+                                  'Game/Content/Paks/Game-Wasm.utoc', wasm)):
+            r = one(os.path.join(d, 'tint-%d' % i), name, b'\x00\x01' + tint.encode())
+            expect(kinds(r) == ['Dawn/Tint source path'], 'a Tint ICE path in %s is found once, as a Dawn/Tint source path%s'
+                   % (name.rsplit('.', 1)[1], '' if kinds(r) == ['Dawn/Tint source path'] else ' (got %s)' % kinds(r)))
+        for i, text in enumerate(('/home/ci/dawn/src/tint/lang/wgsl/resolver/resolver.cc:4410 internal compiler error',
+                                  'third_party/dawn/src/tint/lang/spirv/reader/parser/parser.cc:120 error')):
+            r = one(os.path.join(d, 'tint-x%d' % i), 'Game/Content/Paks/Game-Wasm.ucas', text.encode())
+            expect('Dawn/Tint source path' in kinds(r), 'a Dawn/Tint path is found: ' + text.split(' ')[0])
+        r = one(os.path.join(d, 'tint-u16'), wasm, u16('C:/src/dawn/src/tint/utils/ice/ice.cc'))
+        expect('Dawn/Tint source path (UTF-16LE)' in kinds(r), 'a UTF-16LE Dawn/Tint path is found')
+
+        # stock engine content (DroidSansFallback's import path) is a warning
+        r = one(os.path.join(d, 'stock'), 'Game/Content/Paks/Game-Wasm.ucas',
+                b'\x03K\x00\x00\x00F:\\Perforce\\Releases\\4.24\\Engine\\Content\\Slate\\Fonts\\DroidSansFallback.ttf\x00')
+        expect(not r['findings'] and any(w.startswith('stock engine content path') for w in kinds(r, 'warnings')),
+               "the stock font's import path (an Epic machine's) is a warning, not a finding")
+
+        # chunked reading: a path across a chunk boundary is found once
+        global CHUNK
+        saved, CHUNK = CHUNK, 1 << 16
+        try:
+            pad = b'\x00' * ((1 << 16) - 20)
+            r = one(os.path.join(d, 'chunk'), 'Game/Content/Paks/Game-Wasm.ucas',
+                    pad + b'D:\\Tools\\dawn\\src\\tint\\api\\tint.cc\x00' + pad + pad + u16('C:/Users/jane/x.cpp'))
+            got = sorted((i['kind'], i['count']) for i in r['findings'])
+            want = [('Dawn/Tint source path', 1), ('build-machine path (UTF-16LE)', 1)]
+            expect(got == want, 'paths across chunk boundaries are found once each' + ('' if got == want else ' (got %s)' % got))
+        finally:
+            CHUNK = saved
+        # review R5-PAGE-2: loose shader libraries and loose cooked files are scanned; a stage served only as .br too
+        leak = b'\x00D:/Projects/Game/Engine/Source/Runtime/Core/Private/Misc.cpp\x00'
+        for name in ('Game/Content/ShaderArchive-Global-SF_WEBGPU_SM5-SF_WEBGPU_SM5.ushaderbytecode',
+                     'Game/Content/Maps/Start.uexp', 'Game/Content/Maps/Start.uasset'):
+            r = one(os.path.join(d, 'loose-' + name.rsplit('.', 1)[1]), name, leak)
+            expect(any('absolute engine source path' in k for k in kinds(r)), 'a loose %s is scanned' % name.rsplit('.', 1)[1])
+        r = one(os.path.join(d, 'image'), 'Game/Content/Splash.png', leak)
+        expect(not r['findings'], 'images are not scanned')
+        try:
+            import brotli
+            r = one(os.path.join(d, 'br-only'), 'Game/Binaries/Wasm/Game.wasm.br', brotli.compress(b'\x00asm' + leak))
+            expect(any('absolute engine source path' in k for k in kinds(r)), 'a file served only as .br is scanned decompressed')
+            r = one(os.path.join(d, 'br-pair'), 'Game/Binaries/Wasm/Game.wasm.br', brotli.compress(b'\x00asm' + leak))
+            open(os.path.join(d, 'br-pair', 'Game/Binaries/Wasm/Game.wasm'), 'wb').write(b'\x00asm')
+            expect(not scan(os.path.join(d, 'br-pair'), deny_hosts=[], deny_users=[], deny_roots=[])['findings'],
+                   'a .br beside its uncompressed file is not scanned twice')
+        except ImportError:
+            print('skip .br cases (no brotli module)')
+    print('all passed' if ok else 'FAILED')
+    return 0 if ok else 1
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    ap.add_argument('stage', nargs='?')
+    ap.add_argument('--json')
+    ap.add_argument('--deny-host', action='append', default=[], help='regex of an internal host or machine name (repeatable)')
+    ap.add_argument('--deny-user', action='append', default=[], help='a user name (repeatable; this machine\'s by default)')
+    ap.add_argument('--deny-root', action='append', default=[], help='a workspace root path (repeatable; this engine tree '
+                    'and P4ROOT by default)')
+    ap.add_argument('--allow', action='append', default=[], help='regex of a match to accept (repeatable)')
+    ap.add_argument('--self-test', action='store_true')
+    a = ap.parse_args()
+    if a.self_test:
+        return self_test()
+    if not a.stage or not os.path.isdir(a.stage):
+        ap.print_usage()
+        return 2
+    r = scan(a.stage, deny_hosts=sorted(default_hosts()) + a.deny_host, allow=a.allow,
+             deny_users=default_users() + a.deny_user, deny_roots=default_roots() + a.deny_root)
+    print(report_text(r))
+    if a.json:
+        with open(a.json, 'w', encoding='utf-8', newline='\n') as f:
+            json.dump(r, f, indent=1)
+    return 1 if r['findings'] else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

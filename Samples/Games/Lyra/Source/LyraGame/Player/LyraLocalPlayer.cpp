@@ -106,7 +106,7 @@ ULyraSettingsShared* ULyraLocalPlayer::GetSharedSettings() const
 		// On PC it's okay to use the sync load because it only checks the disk; the same holds in a browser, where saves live in
 		// the page's local file system and no platform login gates them
 		// This could use a platform tag to check for proper save support instead
-		bool bCanLoadBeforeLogin = PLATFORM_DESKTOP || PLATFORM_HTML5;
+		bool bCanLoadBeforeLogin = PLATFORM_DESKTOP || PLATFORM_WASM;
 		
 		if (bCanLoadBeforeLogin)
 		{

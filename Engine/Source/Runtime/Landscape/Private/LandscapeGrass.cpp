@@ -2291,13 +2291,13 @@ struct FAsyncGrassBuilder : public FGrassBuilderBase
 				LightmapBaseScale = MeshMapBuildData->LightMap->GetLightMap2D()->GetCoordinateScale();
 			}
 
-#if PLATFORM_HTML5
-			// UE 5.9 (render, K2 review): HTML5 cooks drop the shadow-map texture (FShadowMap2D::Serialize), and the coordinate
+#if PLATFORM_WASM
+			// UE 5.9 (render, K2 review): Wasm cooks drop the shadow-map texture (FShadowMap2D::Serialize), and the coordinate
 			// getters check it; without it the grass keeps the default scale and bias (no shadow map)
 			if (MeshMapBuildData->ShadowMap.IsValid() && MeshMapBuildData->ShadowMap->GetShadowMap2D()->IsValid())
 #else
 			if (MeshMapBuildData->ShadowMap.IsValid())
-#endif // PLATFORM_HTML5
+#endif // PLATFORM_WASM
 			{
 				ShadowmapBaseBias = MeshMapBuildData->ShadowMap->GetShadowMap2D()->GetCoordinateBias();
 				ShadowmapBaseScale = MeshMapBuildData->ShadowMap->GetShadowMap2D()->GetCoordinateScale();

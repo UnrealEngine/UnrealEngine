@@ -1,0 +1,667 @@
+"""Drive one page in Chrome (headed off-screen, or headless) and collect the run markers (UE 5.9 harness, INF-11/POL-50).
+
+Usage:
+  python run_page.py --url http://127.0.0.1:8800/index.html [--args "<UE command line>"] [--timeout 300] --out <run folder>
+                     [--headed] [--opfs <project>/saved/web/framelog.csv ...] [--stop-after-ready <s>] [--input "T:action;..."]
+
+Ported from the large-game web port's Tools/web/run_page.py (2026-10-31; The large-game web port's copy of Excavator 40b5f5ca Tools/Web/run_page.py).
+Waits for `UE_RUN DONE <code>` (or the legacy `HARNESS EXIT <code>`), `HARNESS ABORT <msg>`, a wasm trap, the
+--stop-after-ready / --stop-on end, or the timeout (markers: Engine/Extras/AgentTools/run/markers.py). Screenshots on
+`HARNESS SHOT <name>`, --input shot= steps and at the end. Headed Chrome opens off-screen (--window-position=-32000,-32000;
+--on-screen to see it). Writes console.log, browser.json (Chrome's version and the WebGPU adapter) and result.json v1
+(result_v1.py, which keeps the raw keys at the top level and reads <out>/context.json when webrun.py wrote one).
+Exit code: the result's exit_code (0 ok, 1 error, 3 crash or abort, 124 timeout).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import os
+import sys
+import threading
+import time
+import urllib.parse
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def _core() -> Path:
+    """The platform-neutral run core (markers.py, result_v1.py): Engine/Extras/AgentTools/run in the engine, ../run in an
+    EMA bundle, UE_RUN_CORE to override. Scripts may run under `python -I`, so the path is added by hand."""
+    engine = HERE.parents[4] if len(HERE.parents) > 4 else HERE
+    for candidate in (os.environ.get("UE_RUN_CORE"), HERE.parent / "run", engine / "Extras" / "AgentTools" / "run", HERE):
+        if candidate and (Path(candidate) / "markers.py").is_file():
+            return Path(candidate)
+    raise SystemExit("run_page: no markers.py (set UE_RUN_CORE to Engine/Extras/AgentTools/run)")
+
+
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(_core()))
+import markers as M  # noqa: E402
+
+# PROBE_CHROME names Chrome for a run off Windows (the EMA probes set it)
+CHROME = os.environ.get("PROBE_CHROME") or (r"C:\Program Files\Google\Chrome\Application\chrome.exe" if os.name == "nt"
+                                            else "/usr/bin/google-chrome")
+# w169 (B2 memory): one page-side memory sample. performance.memory is the main thread's JS heap; the wasm memory is the
+# module's buffer when the build exports HEAP8 (else the game's HEAP_PEAK line); measureUserAgentSpecificMemory (cross-origin isolated pages only; Chrome measures it at the next GC unless
+# --enable-blink-features=ForceEagerMeasureMemory) resolves later, so each sample starts one and reports the last result.
+MEM_JS = """() => {
+  const m = performance.memory || {};
+  const mod = window.Module || {};
+  // Read only data properties: an assertions build defines HEAP8 and others as getters that abort() the game when they are
+  // not exported (w175 smoke, 2026-10-27: 'HEAP8' was not exported ended the run)
+  const plain = (name) => { const d = Object.getOwnPropertyDescriptor(mod, name); return d && 'value' in d ? d.value : null; };
+  const heap = plain('HEAP8'), memory = plain('wasmMemory');
+  const buf = (heap && heap.buffer) || (memory && memory.buffer);
+  const out = {js_used: m.usedJSHeapSize ?? null, js_total: m.totalJSHeapSize ?? null, wasm: buf ? buf.byteLength : null,
+               ua: window.__harnessUaMemory || null};
+  if (window.crossOriginIsolated && performance.measureUserAgentSpecificMemory && !window.__harnessUaPending) {
+    window.__harnessUaPending = true;
+    performance.measureUserAgentSpecificMemory().then(r => {
+      // per agent: a shared wasm memory counts once in every agent that maps it (the main window and each pthread worker)
+      const parts = r.breakdown.filter(b => b.bytes >= 1048576).map(b => ({mb: Math.round(b.bytes / 1048576), types: b.types.join('+'),
+        scope: b.attribution.map(a => a.scope || '?').join('+')}));
+      window.__harnessUaMemory = {mb: Math.round(r.bytes / 1048576), parts, at: performance.now()};
+    }).catch(e => { window.__harnessUaMemory = {error: String(e)}; }).finally(() => { window.__harnessUaPending = false; });
+  }
+  return out;
+}"""
+MARKER = M.LIVE  # UE_RUN READY/DONE/ERROR/BOOT and the legacy and page lines the run loop acts on
+DONE_KINDS = ("UE_RUN DONE", "HARNESS EXIT")
+READY_KINDS = ("UE_RUN READY", "HARNESS READY", "LOADING_READY", "FNAD_INTERACTIVE")
+
+# w175: what result.json v1 names as the browser: the full version and the adapter this page gets (the game's own is the same
+# default adapter). Run before the game or after it ends: a running game blocks evaluate.
+BROWSER_INFO_JS = """async () => {
+  const out = {userAgent: navigator.userAgent, hardwareConcurrency: navigator.hardwareConcurrency};
+  try { out.uaData = await navigator.userAgentData.getHighEntropyValues(['fullVersionList', 'platform', 'platformVersion', 'architecture']); }
+  catch (e) { out.uaData = String(e); }
+  try {
+    const adapter = navigator.gpu ? await navigator.gpu.requestAdapter() : null;
+    const info = adapter ? (adapter.info || (adapter.requestAdapterInfo ? await adapter.requestAdapterInfo() : {})) : null;
+    out.adapter = info ? {vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description,
+                          isFallbackAdapter: adapter.isFallbackAdapter || info.isFallbackAdapter || false} : null;
+  } catch (e) { out.adapter = String(e); }
+  return out;
+}"""
+
+OPFS_LIST_JS = """async () => {
+  const out = [];
+  async function walk(dir, prefix) {
+    for await (const [name, handle] of dir.entries()) {
+      if (handle.kind === 'directory') { await walk(handle, prefix + name + '/'); }
+      else { out.push(prefix + name + ' ' + (await handle.getFile()).size); }
+    }
+  }
+  await walk(await navigator.storage.getDirectory(), '');
+  return out;
+}"""
+
+OPFS_IMAGES_JS = """async () => {
+  const out = {};
+  async function walk(dir, prefix) {
+    for await (const [name, handle] of dir.entries()) {
+      if (handle.kind === 'directory') { await walk(handle, prefix + name + '/'); }
+      else if (/[.](png|jpg)$/i.test(name)) {
+        const bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+        let text = '';
+        for (let i = 0; i < bytes.length; i += 32768) { text += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); }
+        out[prefix + name] = btoa(text);
+      }
+    }
+  }
+  await walk(await navigator.storage.getDirectory(), '');
+  return out;
+}"""
+
+OPFS_READ_JS = """async (paths) => {
+  const out = {};
+  const root = await navigator.storage.getDirectory();
+  for (const p of paths) {
+    try {
+      let dir = root; const parts = p.split('/').filter(Boolean); const name = parts.pop();
+      for (const part of parts) dir = await dir.getDirectoryHandle(part);
+      const file = await (await dir.getFileHandle(name)).getFile();
+      out[p] = await file.text();
+    } catch (e) { out[p] = null; }
+  }
+  return out;
+}"""
+
+# w175: binary files (base64) for --pull, such as w173's audio captures
+OPFS_PULL_JS = """async (paths) => {
+  const out = {};
+  const root = await navigator.storage.getDirectory();
+  for (const p of paths) {
+    try {
+      let dir = root; const parts = p.split('/').filter(Boolean); const name = parts.pop();
+      for (const part of parts) dir = await dir.getDirectoryHandle(part);
+      const bytes = new Uint8Array(await (await (await dir.getFileHandle(name)).getFile()).arrayBuffer());
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 32768) { text += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); }
+      out[p] = btoa(text);
+    } catch (e) { out[p] = null; }
+  }
+  return out;
+}"""
+
+# w164: a synthetic standard gamepad in slot 0 for --pad-id. --input's pad=b<n>:<value> sets button n, pad=a<n>:<value> axis n
+# (browser convention: right and down positive), pad=off disconnects it. navigator.getGamepads() then returns it like a real pad.
+# pad=cycle:<s> runs a 12 s cycle in the page until <s> seconds after the step, then disconnects the pad: left stick forward
+# 0-3 s, right stick right 4-7 s, right trigger 8-11 s, a View tap at 11.0-11.3 s. The cycle needs no timing against the game:
+# UE's log can reach the console tens of seconds late, so a step anchored on a log line may fire after the run (w164-3).
+FAKE_PAD_JS = """(id) => {
+  const pad = { id, index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 18 }, () => ({ pressed: false, touched: false, value: 0 })) };
+  const button = (index, value) => { pad.buttons[index] = { pressed: value > 0.5, touched: value > 0, value }; };
+  window.__harnessPad = {
+    set(kind, index, value) {
+      if (kind === 'off') { pad.connected = false; }
+      else if (kind === 'a') { pad.axes[index] = value; }
+      else if (kind === 'cycle') { cycle = { start: performance.now(), end: value }; }
+      else { button(index, value); }
+      pad.timestamp = performance.now();
+    }
+  };
+  // The cycle's state is worked out on each read: a page timer can run only every few seconds in the harness (w164-4).
+  let cycle = null;
+  const update = () => {
+    if (!cycle) return;
+    const t = (performance.now() - cycle.start) / 1000, phase = t % 12;
+    if (t > cycle.end) { pad.connected = false; cycle = null; return; }
+    pad.axes[1] = phase < 3 ? -1 : 0;
+    pad.axes[2] = phase >= 4 && phase < 7 ? 1 : 0;
+    button(7, phase >= 8 && phase < 11 ? 1 : 0);
+    button(8, phase >= 11 && phase < 11.3 ? 1 : 0);
+    pad.timestamp = performance.now();
+  };
+  navigator.getGamepads = () => { update(); return [pad.connected ? pad : null, null, null, null]; };
+}"""
+
+
+def kill_profile_processes(profile: Path) -> None:
+    """On a timeout, kill only Chrome processes whose command line holds this run's profile folder."""
+    if os.name != "nt":  # Linux (Tools/Web/ema): no PowerShell
+        subprocess.run(["pkill", "-f", str(profile)], check=False, capture_output=True)
+        return
+    needle = str(profile).replace("'", "''")
+    script = ("Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -like '*"
+              + needle + "*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }")
+    subprocess.run(["powershell", "-NoProfile", "-Command", script], check=False, capture_output=True)
+
+
+def build_url(url: str, ue_args: str | None, harness: bool) -> str:
+    parts = urllib.parse.urlsplit(url)
+    query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    if ue_args is not None:
+        query.append(("args", ue_args))
+    if harness:
+        query.append(("harness", "1"))
+    return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query, quote_via=urllib.parse.quote)))
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--url", required=True)
+    parser.add_argument("--args", dest="ue_args", default=None)
+    parser.add_argument("--timeout", type=float, default=300)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--opfs", nargs="*", default=[], help="OPFS paths to read back at the end")
+    parser.add_argument("--no-harness", action="store_true")
+    parser.add_argument("--headed", action="store_true")
+    parser.add_argument("--on-screen", action="store_true", help="headed Chrome on the desktop (default: off-screen at "
+                        "-32000,-32000, so nothing shows on the desktop)")
+    parser.add_argument("--stop-after-ready", type=float, default=0.0, help="end the run (as stopped, not failed) this many "
+                        "seconds after the first READY marker: the fixture's exit for builds without an exit switch")
+    parser.add_argument("--chrome", default=CHROME)
+    parser.add_argument("--cdp-trace", type=float, default=0, help="w163: a DevTools trace of the page (CPU samples of the page "
+                        "and its workers) for this many seconds from the navigation, into <out>/trace.json")
+    parser.add_argument("--trace-file", help="a DevTools trace of the whole browser from before the navigation to the end of "
+                        "the run, ended by the harness and streamed to this file before Chrome closes (E1, 2026-10-31: "
+                        "--trace-startup files were cut off by the close and unreadable)")
+    parser.add_argument("--trace-categories", default="-*,toplevel,gpu,gpu.service,blink,v8,devtools.timeline,"
+                        "disabled-by-default-devtools.timeline,disabled-by-default-v8.cpu_profiler")
+    parser.add_argument("--chrome-arg", action="append", default=[], help="w163: an extra Chrome switch (repeatable), e.g. "
+                        "--trace-startup=... for a CPU profile of the start-up")
+    parser.add_argument("--keep-profile", action="store_true", help="reuse <out>/profile (second-visit cache tests)")
+    parser.add_argument("--pull", action="append", default=[], metavar="OPFS=DEST",
+                        help="copy an OPFS file byte for byte to DEST (relative to --out unless absolute; repeatable; w175)")
+    parser.add_argument("--hardware-concurrency", type=int, default=0, help="report this navigator.hardwareConcurrency to the page "
+                        "(webrun.py --cpus: the CPU-limited proxy, with the process affinity)")
+    parser.add_argument("--video", action="store_true", help="record the page from navigation into <out>/video/*.webm "
+                        "(Playwright record_video_dir, 1920x1080; it costs frame time, so no timing from such runs)")
+    parser.add_argument("--settle-log", default="", help="after the run, keep the browser open until this server log "
+                        "(serve.py --log-json) is quiet, so the service worker finishes caching (cold load of a pair)")
+    parser.add_argument("--settle-s", type=float, default=5.0)
+    parser.add_argument("--settle-max", type=float, default=180.0)
+    parser.add_argument("--stop-on", default="", help="end the run (as stopped, not failed) --stop-delay s after the first "
+                        "console line matching this regex, for pages without UE_RUN DONE")
+    parser.add_argument("--stop-delay", type=float, default=2.0)
+    parser.add_argument("--input-anchor", default="", help="count --input times from the first console line containing this "
+                        "text (for example WEBTEST SLATE) instead of the page load; READY = the first READY marker of any spelling")
+    parser.add_argument("--pad-id", default="", help="add a synthetic standard gamepad with this Gamepad.id (w164), driven by "
+                        "--input pad= steps")
+    parser.add_argument("--mem-every", type=float, default=0.0, help="every this many seconds, log a HARNESS MEM line (JS heap, "
+                        "wasm memory, measureUserAgentSpecificMemory by type) to console.log and mem.jsonl (w169)")
+    parser.add_argument("--input", default="", help="timed input steps, 'T:action;...' with T in seconds after load and action "
+                        "key=<Key>, down=<Key>, up=<Key>, move=<x>,<y>, click=<x>,<y>, wheel=<dy>, shot=<name>, reload=hard|soft, or stop=1 (end the run after the shots before it) (P5.6), "
+                        "pad=b<n>:<value>, pad=a<n>:<value>, pad=cycle:<seconds> or pad=off with --pad-id")
+    args = parser.parse_args(argv)
+
+    from playwright.sync_api import sync_playwright
+
+    out = Path(args.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    profile = out / "profile"
+    if profile.exists() and not args.keep_profile:
+        shutil.rmtree(profile, ignore_errors=True)
+    console_lines: list[str] = []
+    markers: list[dict] = []
+    state = {"exit": None, "abort": None, "webgpu_errors": 0}
+    shots: list[str] = []
+    started = time.monotonic()
+    browser_info = {}
+    pulled: dict[str, str | None] = {}
+
+    # A hard limit the page cannot block: a frozen page can hang a Playwright call forever, and the run then holds its heavy
+    # lock slot (w161, 2026-10-26: 2.5 h past a 900 s timeout). At timeout + 60 s, kill this run's Chrome and exit 124 (timeout).
+    def write_raw(timed_out_now: bool, why: str) -> None:
+        """A raw result.json the caller can build v1 from even if this process dies next (review R5: the watchdog's exit
+        lost the result, and webrun reported 1 instead of 124)."""
+        try:
+            raw = {"url": url, "exit": state["exit"], "abort": state["abort"], "timed_out": timed_out_now,
+                   "stopped": bool(state.get("stopped")), "webgpu_errors": state["webgpu_errors"], "markers": markers,
+                   "timings": {"wall_s": round(time.monotonic() - started, 3)}, "note": why}
+            (out / "result.json").write_text(json.dumps(raw, indent=1), encoding="utf-8")
+        except Exception:
+            pass
+
+    def watchdog():
+        print(f"run_page: watchdog: no result {grace:.0f} s after start; killing this run's Chrome", flush=True)
+        try:
+            (out / "console.log").write_text("\n".join(console_lines) + "\n[harness] killed by the watchdog\n", encoding="utf-8")
+        except Exception:
+            pass
+        write_raw(True, "killed by the run_page watchdog")
+        kill_profile_processes(profile)
+        os._exit(M.EXIT_TIMEOUT)
+
+    grace = args.timeout + 60 + (240 if args.trace_file else 0)  # ending and copying a trace takes up to ~3 min
+    guard = threading.Timer(grace, watchdog)
+    guard.daemon = True
+    guard.start()
+    url = build_url(args.url, args.ue_args, not args.no_harness)
+
+    with sync_playwright() as pw:
+        context_launched = {"done": False}
+
+        def launch():
+            return pw.chromium.launch_persistent_context(
+                str(profile), executable_path=args.chrome, headless=not args.headed,
+                args=["--enable-unsafe-webgpu", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+                      "--disable-backgrounding-occluded-windows", "--autoplay-policy=no-user-gesture-required",
+                  # PROBE_CHROME_FEATURES joins the one --enable-features (a second copy of the switch would win over the
+                  # first); PROBE_CHROME_ARGS adds switches such as --use-angle=vulkan (Tools/Web/ema on Linux)
+                  "--enable-features=" + ",".join(filter(None, ["SharedArrayBuffer", os.environ.get("PROBE_CHROME_FEATURES", "")])),
+                  *os.environ.get("PROBE_CHROME_ARGS", "").split(), *args.chrome_arg,
+                  # Headless: name the new headless mode explicitly, as gpu_probe.py does. Without it the page got no WebGPU
+                  # adapter on EMA g6 (a measured run: WEB_COMPAT "keeps WebGPU off on Linux") while gpu_probe got the L4
+                  *([] if args.headed else ["--headless=new"]),
+                  *(["--window-position=-32000,-32000"] if args.headed and not args.on_screen else [])],
+                viewport={"width": 1920, "height": 1080},
+                **({"record_video_dir": str(out / "video"), "record_video_size": {"width": 1920, "height": 1080}}
+                   if args.video and not context_launched["done"] else {}))
+
+        context = launch()
+        context_launched["done"] = True  # a relaunch (OPFS read after a stop) records no video
+        page = context.pages[0] if context.pages else context.new_page()
+        pending_shots: list[str] = []
+        trace = {"cdp": None, "events": [], "done": False, "until": None}
+        if args.cdp_trace:
+            cdp = context.new_cdp_session(page)
+            cdp.on("Tracing.dataCollected", lambda params: trace["events"].extend(params.get("value", [])))
+            cdp.on("Tracing.tracingComplete", lambda params: trace.update(done=True))
+            cdp.send("Tracing.start", {"transferMode": "ReportEvents", "traceConfig": {"includedCategories": [
+                "v8", "v8.execute", "disabled-by-default-v8.cpu_profiler", "devtools.timeline", "blink.user_timing"]}})
+            trace["cdp"] = cdp
+            trace["until"] = time.monotonic() + args.cdp_trace
+        full = {"cdp": None, "stream": None, "done": False}  # --trace-file
+        if args.trace_file:
+            full_cdp = context.new_cdp_session(page)
+            full_cdp.on("Tracing.tracingComplete", lambda params: full.update(done=True, stream=params.get("stream")))
+            categories = args.trace_categories.split(",")
+            full_cdp.send("Tracing.start", {"transferMode": "ReturnAsStream", "streamFormat": "json", "traceConfig": {
+                "recordMode": "recordUntilFull", "traceBufferSizeInKb": 1024 * 1024,
+                "includedCategories": [c for c in categories if not c.startswith("-")],
+                "excludedCategories": [c[1:] for c in categories if c.startswith("-")]}})
+            full["cdp"] = full_cdp
+
+        def finish_trace():
+            """End --trace-file's trace and copy its stream to the file while Chrome still runs; Tracing is handled by the
+            browser process, so this works with a renderer the game keeps busy."""
+            if full["cdp"] is None:
+                return
+            cdp, full["cdp"] = full["cdp"], None
+            begin = time.monotonic()
+            try:
+                cdp.send("Tracing.end")
+                while not full["done"] and time.monotonic() - begin < 180:
+                    page.wait_for_timeout(200) if not page.is_closed() else time.sleep(0.2)
+                if not full["stream"]:
+                    console_lines.append("[harness] trace: no stream after Tracing.end (180 s)")
+                    return
+                size = 0
+                with open(args.trace_file, "wb") as handle:
+                    while True:
+                        chunk = cdp.send("IO.read", {"handle": full["stream"], "size": 8 << 20})
+                        data = chunk.get("data") or ""
+                        data = __import__("base64").b64decode(data) if chunk.get("base64Encoded") else data.encode("utf-8")
+                        handle.write(data)
+                        size += len(data)
+                        if chunk.get("eof"):
+                            break
+                cdp.send("IO.close", {"handle": full["stream"]})
+                console_lines.append(f"[harness] trace: {size / 1e6:.1f} MB to {args.trace_file} in "
+                                     f"{time.monotonic() - begin:.1f} s")
+            except Exception as error:
+                console_lines.append(f"[harness] trace failed: {str(error).splitlines()[0]}")
+
+        anchor = {"t": None}
+
+        def on_console(message):
+            text = message.text
+            stamp = time.monotonic() - started
+            if args.stop_on and state.get("stop_at") is None and re.search(args.stop_on, text):
+                state["stop_at"] = time.monotonic() + args.stop_delay
+            if args.input_anchor and args.input_anchor != "READY" and anchor["t"] is None and args.input_anchor in text:
+                anchor["t"] = time.monotonic()
+            console_lines.append(f"[{stamp:9.3f}] {message.type}: {text}")
+            for line in text.splitlines():
+                match = MARKER.search(line)
+                if not match:
+                    continue
+                kind, rest = match.group(1), match.group(2).strip()
+                markers.append({"t": round(stamp, 3), "kind": kind, "text": rest})
+                if kind in READY_KINDS and state.get("ready_at") is None:
+                    state["ready_at"] = time.monotonic()
+                    if args.input_anchor == "READY" and anchor["t"] is None:
+                        anchor["t"] = state["ready_at"]
+                    if args.stop_after_ready and state.get("stop_at") is None:
+                        state["stop_at"] = time.monotonic() + args.stop_after_ready
+                if kind in DONE_KINDS:
+                    try:
+                        state["exit"] = int(rest.split()[0])
+                    except (ValueError, IndexError):
+                        state["exit"] = 1
+                elif kind == "HARNESS ABORT":
+                    state["abort"] = rest
+                elif kind == "UE_RUN ERROR" and state["abort"] is None:
+                    # markers.py: a run-ending or run-failing error (e.g. the page could not load the game), so the
+                    # run ends now as an abort instead of waiting for the timeout
+                    state["abort"] = rest
+                elif kind == "WEBGPU ERROR":
+                    state["webgpu_errors"] += 1
+                elif kind == "HARNESS SHOT":
+                    pending_shots.append(rest.split()[0] if rest else f"shot{len(shots)}")
+
+        if args.hardware_concurrency:
+            page.add_init_script(f"Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', "
+                                 f"{{get: () => {int(args.hardware_concurrency)}}});")
+        if args.pad_id:
+            page.add_init_script(f"({FAKE_PAD_JS})({json.dumps(args.pad_id)})")
+        page.on("console", on_console)
+        def on_page_error(error):
+            console_lines.append(f"[pageerror] {error} {getattr(error, 'stack', '')}")
+            # A wasm trap in any thread (null function, unreachable, out of bounds) kills the game thread while the page
+            # and audio run on: end the run now instead of at the timeout (the large-game web port W3, 2026-10-30: a run sat 390 s)
+            # Playwright's str(error) is only the message ("null function"); the RuntimeError name is in the stack
+            text = f"{getattr(error, 'name', '')} {error} {getattr(error, 'stack', '') or ''}"
+            if state["abort"] is None and ("RuntimeError" in text or ".wasm:wasm-function[" in text):
+                state["abort"] = f"wasm trap: {str(error).splitlines()[0][:200]}"
+
+        page.on("pageerror", on_page_error)
+        timed_out = False
+        try:
+            page.goto(url, wait_until="load", timeout=60000)
+            deadline = started + args.timeout
+            loaded = time.monotonic()
+            steps = []
+            for item in filter(None, (part.strip() for part in args.input.split(";"))):
+                when, action = item.split(":", 1)
+                steps.append((float(when), action))
+            steps.sort(key=lambda step: step[0])
+            mem_next = loaded + args.mem_every if args.mem_every > 0 else None
+            while state["exit"] is None and state["abort"] is None:
+                origin = anchor["t"] if args.input_anchor else loaded
+                while steps and origin is not None and time.monotonic() - origin >= steps[0][0]:
+                    kind, _, value = steps.pop(0)[1].partition("=")
+                    if kind == "key":
+                        page.keyboard.press(value)
+                    elif kind == "down":
+                        page.keyboard.down(value)
+                    elif kind == "up":
+                        page.keyboard.up(value)
+                    elif kind in ("move", "click"):
+                        x, y = (float(v) for v in value.split(","))
+                        page.mouse.move(x, y) if kind == "move" else page.mouse.click(x, y)
+                    elif kind == "wheel":
+                        page.mouse.wheel(0, float(value))
+                    elif kind == "pad":
+                        control, _, level = value.partition(":")
+                        seen = page.evaluate("([k, i, v]) => { if (!window.__harnessPad) return 'no fake pad'; window.__harnessPad.set(k, i, v);"
+                                             " const p = navigator.getGamepads()[0]; return p ? 'axes ' + p.axes.join(',') + ' pressed '"
+                                             " + p.buttons.map((b, n) => b.value ? n + '=' + b.value : '').filter(Boolean).join(' ') : 'none'; }",
+                                             ["off", 0, 0] if control == "off" else ["cycle", 0, float(level)] if control == "cycle"
+                                             else [control[0], int(control[1:]), float(level)])
+                        value = f"{value} (getGamepads()[0]: {seen})"
+                    elif kind == "shot":
+                        pending_shots.append(value)
+                    elif kind == "stop":
+                        state["stopped"] = True
+                    elif kind == "reload":
+                        # reload=hard: a shift-reload (CDP Page.reload ignoreCache), so the new load is not controlled by the
+                        # active service worker (QA-0057's path); reload=soft: a plain reload. The run's READY and DONE start
+                        # again: a fixture then waits for the reloaded page's READY (result.json markers_s.after_reload)
+                        state.update(exit=None, ready_at=None, stop_at=None, reloads=state.get("reloads", 0) + 1)
+                        console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] HARNESS RELOAD {value or 'hard'}")
+                        if (value or "hard") == "hard":
+                            reload_cdp = context.new_cdp_session(page)
+                            reload_cdp.send("Page.reload", {"ignoreCache": True})
+                            reload_cdp.detach()
+                        else:
+                            page.reload(wait_until="commit", timeout=60000)
+                    console_lines.append(f"[{time.monotonic() - started:9.3f}] harness input: {kind} {value}")
+                while pending_shots:
+                    name = re.sub(r"[^A-Za-z0-9_.-]", "_", pending_shots.pop(0))
+                    try:
+                        page.screenshot(path=str(out / f"{name}.png"), timeout=60000)
+                        shots.append(name)
+                    except Exception as error:  # a page whose main thread is blocked cannot be captured
+                        console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] shot {name} failed: {error}".splitlines()[0])
+                if mem_next is not None and time.monotonic() >= mem_next:
+                    mem_next = time.monotonic() + args.mem_every
+                    try:
+                        sample = {"t": round(time.monotonic() - started, 3), **page.evaluate(MEM_JS)}
+                    except Exception as error:  # a crashed or navigating page
+                        sample = {"t": round(time.monotonic() - started, 3), "error": str(error).splitlines()[0]}
+                    console_lines.append(f"[{sample['t']:9.3f}] [harness] HARNESS MEM {json.dumps(sample)}")
+                    with (out / "mem.jsonl").open("a", encoding="utf-8") as f:
+                        f.write(json.dumps(sample) + "\n")
+                if state.get("stop_at") and time.monotonic() >= state["stop_at"]:
+                    state["stopped"] = True
+                if state.get("stopped") and not pending_shots:
+                    break
+                if time.monotonic() > deadline:
+                    timed_out = True
+                    break
+                if trace["cdp"] is not None and time.monotonic() > trace["until"]:
+                    trace["cdp"].send("Tracing.end")
+                    for _ in range(300):
+                        if trace["done"]:
+                            break
+                        page.wait_for_timeout(100)
+                    (out / "trace.json").write_text(json.dumps({"traceEvents": trace["events"]}), encoding="utf-8")
+                    console_lines.append(f"[harness] trace: {len(trace['events'])} events")
+                    trace["cdp"] = None
+                page.wait_for_timeout(100)
+            if args.settle_log and not timed_out:
+                # Keep the browser open until the server has sent nothing for --settle-s (at most --settle-max s), so the
+                # service worker finishes caching the late packs before a warm visit reuses this profile (T1a, a measured run:
+                # a cold visit cut short left the warm visit fetching 18-24 MB again)
+                log_path, quiet_since, settle_start = Path(args.settle_log), time.monotonic(), time.monotonic()
+                last_size = log_path.stat().st_size if log_path.is_file() else 0
+                while time.monotonic() - settle_start < args.settle_max:
+                    page.wait_for_timeout(500)
+                    size = log_path.stat().st_size if log_path.is_file() else 0
+                    if size != last_size:
+                        last_size, quiet_since = size, time.monotonic()
+                    elif time.monotonic() - quiet_since >= args.settle_s:
+                        break
+                console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] settled: no server traffic for "
+                                     f"{args.settle_s:g} s (waited {time.monotonic() - settle_start:.1f} s)")
+            try:
+                # a page the harness stopped is usually still busy and cannot be captured: do not wait long (w175)
+                page.screenshot(path=str(out / "final.png"), timeout=5000 if state.get("stopped") else 20000)
+                shots.append("final")
+            except Exception as error:  # a crashed page cannot be captured
+                console_lines.append(f"[harness] final screenshot failed: {error}")
+            harness = {}
+            if not timed_out:
+                finish_trace()  # before any kill or close below
+            else:
+                write_raw(True, "timed out; reading OPFS from a fresh browser")
+            # A stopped or timed-out page is usually still busy: page.evaluate has no timeout and would hang on it (review
+            # R5), so both read OPFS and the adapter from a fresh browser on the same profile
+            if state.get("stopped") or timed_out:
+                # w163: a running game (Shipping ignores -seconds) blocks its renderer, so evaluate (no timeout) and even a new
+                # page of the same origin hang: end this browser and read OPFS from a new one on the same profile
+                kill_profile_processes(profile)  # context.close() itself can hang on the blocked renderer
+                try:
+                    context.close()
+                except Exception:
+                    pass
+                try:
+                    context = launch()
+                    page = context.pages[0] if context.pages else context.new_page()
+                    try:
+                        response = page.goto(urllib.parse.urljoin(url, "wasm-manifest.json"), timeout=30000)
+                    except Exception:  # a 404 can fail the navigation itself (ERR_HTTP_RESPONSE_CODE_FAILURE)
+                        response = None
+                    if response is None or response.status >= 400:
+                        # No manifest (a page that is not a game stage, e.g. the bus shell): an error page has no WebGPU, so
+                        # the adapter would read as missing; reopen the page itself (it is not a game that would block)
+                        page.goto(urllib.parse.urljoin(url, "index.html"), timeout=30000)
+                except Exception as error:
+                    console_lines.append(f"[harness] fresh browser for OPFS failed: {error}")
+            if True:
+                # A relaunched profile may still be restoring or navigating its last tab ("Execution context was destroyed",
+                # the bus shell on g6): settle and retry, so the adapter (fanout's hardware check) is known
+                for attempt in range(4):
+                    try:
+                        page.wait_for_load_state("load", timeout=10000)
+                        browser_info = page.evaluate(BROWSER_INFO_JS)
+                        break
+                    except Exception as error:  # the page may be gone or still navigating
+                        browser_info = {"error": str(error).splitlines()[0]}
+                        page.wait_for_timeout(1000)
+            opfs = {}
+            if args.opfs:
+                try:
+                    opfs = page.evaluate(OPFS_READ_JS, args.opfs)
+                except Exception as error:
+                    console_lines.append(f"[harness] OPFS read failed: {error}")
+            try:
+                import base64
+                for name, data in (page.evaluate(OPFS_IMAGES_JS) or {}).items():
+                    target = out / "opfs" / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(base64.b64decode(data))
+            except Exception as error:  # the page may be gone
+                console_lines.append(f"[harness] OPFS images failed: {error}".splitlines()[0])
+            for item in args.pull:
+                source, _, dest = item.partition("=")
+                try:
+                    data = (page.evaluate(OPFS_PULL_JS, [source]) or {}).get(source)
+                except Exception as error:  # the page may be gone
+                    data, pull_error = None, str(error).splitlines()[0]
+                else:
+                    pull_error = "not in OPFS"
+                target = Path(dest or Path(source).name)
+                target = target if target.is_absolute() else out / target
+                if data is None:
+                    console_lines.append(f"[harness] pull {source} failed: {pull_error}")
+                    pulled[source] = None
+                    continue
+                import base64
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(base64.b64decode(data))
+                pulled[source] = str(target)
+            opfs_listing = []
+            try:
+                opfs_listing = page.evaluate(OPFS_LIST_JS)
+            except Exception as error:  # the page may be gone
+                opfs_listing = [f"listing failed: {error}"]
+            try:
+                if not state.get("stopped") and not timed_out:
+                    harness = page.evaluate("() => window.__harness ? JSON.parse(JSON.stringify(window.__harness)) : {}") or {}
+            except Exception:
+                pass
+        finally:
+            if not timed_out:
+                finish_trace()  # a run that ended early through an exception (the stop path ended it already)
+            try:
+                context.close()
+            except Exception:
+                pass
+            if timed_out:
+                kill_profile_processes(profile)
+
+    guard.cancel()  # webrun.py may call main() in its own process: a late watchdog would end it
+    (out / "browser.json").write_text(json.dumps(browser_info, indent=1), encoding="utf-8")
+    for path, text in (opfs or {}).items():
+        if text is not None:
+            target = out / "opfs" / path.strip("/")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+    (out / "console.log").write_text("\n".join(console_lines) + "\n", encoding="utf-8")
+    result = {
+        "url": url,
+        "exit": state["exit"],
+        "abort": state["abort"],
+        "timed_out": timed_out,
+        "stopped": bool(state.get("stopped")),
+        "ready_s": round(state["ready_at"] - started, 3) if state.get("ready_at") else None,
+        "reloads": state.get("reloads", 0),
+        "markers": markers,
+        "webgpu_errors": max(state["webgpu_errors"], int(harness.get("webgpuErrors", 0) or 0)),
+        "frames": harness.get("frames"),
+        "heap_peak_bytes": harness.get("heapPeak"),
+        "opfs_files": {path: (text is not None) for path, text in (opfs or {}).items()},
+        "opfs_listing": opfs_listing,
+        "timings": {"wall_s": round(time.monotonic() - started, 3), **(harness.get("timings") or {})},
+        "shots": shots,
+        "pulled": pulled,
+    }
+    try:  # v1 next to the raw keys; a failure here must not lose the run's raw result
+        import result_v1
+        result = result_v1.build(out, raw=result)
+    except Exception as error:
+        result["v1_error"] = f"{type(error).__name__}: {error}"
+    (out / "result.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+    print(json.dumps({k: result.get(k) for k in ("exit", "abort", "timed_out", "webgpu_errors", "pass", "exit_code", "reasons")}))
+    if "exit_code" in result:
+        return int(result["exit_code"])
+    if timed_out:
+        return M.EXIT_TIMEOUT
+    if state["abort"] is not None:
+        return M.EXIT_CRASH
+    return int(state["exit"] or 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

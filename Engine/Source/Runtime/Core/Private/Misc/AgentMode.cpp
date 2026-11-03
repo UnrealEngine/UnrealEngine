@@ -208,7 +208,7 @@ namespace UE::AgentMode
 			if (const TCHAR* Reason = FindMangledArgument(CommandLine, BadToken))
 			{
 				FPlatformMisc::LocalPrint(*FString::Printf(TEXT("UE_RUN ERROR {\"kind\": \"mangled_argument\", \"argument\": \"%s\", \"reason\": \"%s\"}\n"), *JsonText(BadToken), *JsonText(Reason)));
-				fprintf(stderr, "UE_RUN ERROR mangled argument %s: %s\n", TCHAR_TO_UTF8(*BadToken), TCHAR_TO_UTF8(Reason)); // %ls is wrong where TCHAR is char16_t (HTML5)
+				fprintf(stderr, "UE_RUN ERROR mangled argument %s: %s\n", TCHAR_TO_UTF8(*BadToken), TCHAR_TO_UTF8(Reason)); // %ls is wrong where TCHAR is char16_t (Wasm)
 				fflush(stderr);
 				FPlatformMisc::RequestExitWithStatus(true, 1, TEXT("AgentMode: mangled argument"));
 			}

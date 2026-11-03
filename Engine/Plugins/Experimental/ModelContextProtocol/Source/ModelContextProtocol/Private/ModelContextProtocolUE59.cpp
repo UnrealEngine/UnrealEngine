@@ -43,7 +43,7 @@
 // POSIX random source and file modes: Unix, Apple, Android and the web (emscripten's /dev/urandom); the Microsoft platforms use BCrypt
 #if PLATFORM_UNIX || PLATFORM_APPLE || PLATFORM_ANDROID
 #define UE59_MCP_POSIX_FILES 1
-#elif defined(PLATFORM_HTML5) && PLATFORM_HTML5
+#elif defined(PLATFORM_WASM) && PLATFORM_WASM
 #define UE59_MCP_POSIX_FILES 1
 #else
 #define UE59_MCP_POSIX_FILES 0

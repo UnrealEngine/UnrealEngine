@@ -54,8 +54,8 @@ gate scripts (TRIM-16).
 | Asset Manager `PackageChunkListFiles` (`ChunkId`, `File` per entry) | `AssetManagerSettings` in Project Settings; "PackageChunkListFiles: N packages to chunk C" in the cook log | TRIM-8 (in 5.9) |
 | "Disabled plugins win": `bDisabledPluginsOverrideDependencies` (UBT `-DisabledPluginsOverrideDependencies`); UBT's warning "Module 'X' of plugin 'Y' is built, but the target ignores that plugin as a dependency" | `TargetRules` property | TRIM-4 (in 5.9) |
 | Trim profiles: `ApplyTrimProfile("WebMinimal" \| "DesktopMinimal")` | `Engine/Config/TrimProfiles/*.json` | TRIM-5 (in 5.9) |
-| Size-report outputs: `bWriteSizeReport` (UBT `-WriteSizeReport`): Windows linker map; HTML5 `<Target>.wasm-ld.map` and `.js.symbols` | `TargetRules` property | TRIM-3 (in 5.9) |
-| HTML5 size options: `-Oz`/`-Os` for `OptimizeForSizeModules` with `.bHonorSizeOptimization` (`-HTML5SizeOpt`), `HTML5Platform.LinkOptimization` (`-HTML5LinkOpt=`), `.LTO` (`-HTML5LTO=`), `.bDuplicateFunctionElimination` (`-HTML5DFE`) | `HTML5TargetRules` fields | TRIM-10 (in 5.9) |
+| Size-report outputs: `bWriteSizeReport` (UBT `-WriteSizeReport`): Windows linker map; Wasm `<Target>.wasm-ld.map` and `.js.symbols` | `TargetRules` property | TRIM-3 (in 5.9) |
+| Wasm size options: `-Oz`/`-Os` for `OptimizeForSizeModules` with `.bHonorSizeOptimization` (`-WasmSizeOpt`), `WasmPlatform.LinkOptimization` (`-WasmLinkOpt=`), `.LTO` (`-WASMLTO=`), `.bDuplicateFunctionElimination` (`-WASMDFE`) | `WasmTargetRules` fields | TRIM-10 (in 5.9) |
 | UHT class deny and thunk strip lists | `TargetRules` properties for the list files | TRIM-6 |
 | Global shader request record and reach mask | `-RecordGlobalShaderRequests`, `r.Shaders.ProjectReachableGlobalPermutations` | TRIM-7 |
 | Engine feature switches (`UE_TRIM_*`) | the switch table in the code sub-skill's section 7 | TRIM-13 |

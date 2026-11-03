@@ -1,0 +1,164 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// w161 (Docs/Plans/browser-port.md P1.1): Wasm-specific target settings (TargetRules.WasmPlatform).
+
+using EpicGames.Core;
+
+namespace UnrealBuildTool
+{
+	/// <summary>
+	/// Wasm-specific target settings
+	/// </summary>
+	public class WasmTargetRules
+	{
+		/// <summary>
+		/// Build for wasm64 (Memory64, -m64) instead of wasm32. Decided at M1 (plan D3).
+		/// </summary>
+		[CommandLine("-Wasm64")]
+		public bool bWasm64 = true;
+
+		/// <summary>Initial wasm heap in MB</summary>
+		public int InitialMemoryMB = 1024;
+
+		/// <summary>Maximum wasm heap in MB</summary>
+		public int MaximumMemoryMB = 4096;
+
+		/// <summary>Main (game) thread stack in KB</summary>
+		public int StackSizeKB = 4096;
+
+		/// <summary>Default stack of other pthreads in KB</summary>
+		public int DefaultPthreadStackKB = 1024;
+
+		/// <summary>The pthread pool size expression (JavaScript, evaluated at start-up). w163: the game starts about 51 pthreads
+		/// (2x the task-graph workers, which Wasm creates up front, plus about 28 fixed threads); each one past the pool waits
+		/// serially for a new Worker to load. 2W+32 covers them: headed Chrome, cold 7.6 to 6.9 s, warm 6.6 to 6.1 s (3 pairs)</summary>
+		public string PthreadPoolSize = "2*Math.max(2,Math.min(navigator.hardwareConcurrency-4,12))+32";
+
+		/// <summary>Emscripten's allocator (-sMALLOC=): mimalloc, or dlmalloc (w169, EMA L4 Shipping: mimalloc grew wasm memory from
+		/// 1.07 to 2.89 GB during the load and kept it, dlmalloc stayed at 1 GiB at equal speed; emmalloc by default
+		/// (a three-cycle soak peaked at 1.19 GB against mimalloc's 3.48 GB)). Link only. Set from a target, or -WasmMalloc=dlmalloc on the UBT command line</summary>
+		[CommandLine("-WasmMalloc=")]
+		public string Malloc = "emmalloc";
+
+		/// <summary>Compile with WebAssembly SIMD (-msimd128)</summary>
+		public bool bSimd128 = true;
+
+		/// <summary>Emulate SSE through Emscripten's headers (-msse4.1, needs bSimd128): UE's SSE vector math
+		/// (WASM_SSE_EMULATION, PLATFORM_ENABLE_VECTORINTRINSICS); its scalar fallback lacks functions Chaos and VectorVM use</summary>
+		public bool bSseEmulation = true;
+
+		/// <summary>Link for Node as well as the browser, and exit the runtime when main returns (smoke programs)</summary>
+		public bool bNodeSmoke = false;
+
+		/// <summary>Write DWARF to a separate file (-gseparate-dwarf)</summary>
+		[CommandLine("-WasmSeparateDwarf")]
+		public bool bSeparateDwarf = false;
+
+		/// <summary>UE 5.9: keep the wasm name section (em++ --profiling-funcs), so a trap's or an abort's stack in the browser
+		/// and in Node names its functions in every configuration. Code is unchanged; the wasm grows by the names (WasmRuntimeTest
+		/// Development: a 3.47 MB name section in a 16.15 MB wasm, before Brotli). Default false; -WasmKeepNames on the UBT command line</summary>
+		[CommandLine("-WasmKeepNames")]
+		public bool bKeepNames = false;
+
+		/// <summary>UE 5.9: keep the build machine's source paths in __FILE__ and debug info. By default every configuration
+		/// maps the engine, project and emsdk folders to /Engine, /Project and /emsdk (-ffile-prefix-map), so no stage carries an
+		/// absolute path (the release scan); -WasmSeparateDwarf keeps them too outside Shipping and Test, so a debugger finds the sources. Default
+		/// false; -WasmKeepSourcePaths on the UBT command line</summary>
+		[CommandLine("-WasmKeepSourcePaths")]
+		public bool bKeepSourcePaths = false;
+
+		/// <summary>Keep the target's constinit UObject setting instead of forcing it off (UE 5.9 WEB-8, from the large-game web port: on UE6,
+		/// off cost 0.75 s to first frame natively; not yet measured on 5.8, so off stays the default until a 5.8 measurement).
+		/// Set from a target, or -WasmConstInitUObject on the UBT command line</summary>
+		[CommandLine("-WasmConstInitUObject")]
+		public bool bKeepConstInitUObject = false;
+
+		/// <summary>Keep automation tests (WITH_DEV_AUTOMATION_TESTS) in the build, for EngineTest's functional tests in the
+		/// browser (UE 5.9 enginetest). Off by default: the browser build has no automation tests otherwise. ResetTarget runs
+		/// before a target's constructor, so a target that sets this also clears bForceDisableAutomationTests itself</summary>
+		[CommandLine("-WasmAutomationTests")]
+		public bool bAutomationTests = false;
+
+		/// <summary>UE59 TRIM-10 (from the large-game web port 2a17bee): non-Shipping links merge identical functions (Binaryen
+		/// --duplicate-function-elimination), so a large game stays under the browser's 1,000,000-function limit at -O1. Opt-in
+		/// (default false: 5.8's link); -WASMDFE on the UBT command line</summary>
+		[CommandLine("-WASMDFE")]
+		public bool bDuplicateFunctionElimination = false;
+
+		/// <summary>UE59 TRIM-10 (R4 T2): compile modules at -Oz/-Os when their OptimizationLevel asks for size
+		/// (OptimizeForSizeModules, -OptimizationLevel=Size). Opt-in (default false: b3's -O3/-O2 everywhere); -WasmSizeOpt</summary>
+		[CommandLine("-WasmSizeOpt")]
+		public bool bHonorSizeOptimization = false;
+
+		/// <summary>UE59 TRIM-10 (from the large-game web port 9e05af1): em++'s optimization level at link, which sets Binaryen's wasm-opt passes. Empty
+		/// keeps the default (-O3 when the C++ configuration is Shipping, which Test also is; -O1 otherwise); -O1, -O2, -O3, -Os or
+		/// -Oz override it. -WasmLinkOpt=-Oz on the UBT command line</summary>
+		[CommandLine("-WasmLinkOpt=")]
+		public string LinkOptimization = "";
+
+		/// <summary>UE59 TRIM-10 (from the large-game web port 9e05af1): link-time optimization, empty for none (default), "thin" or "full". Links of a
+		/// large game take far longer; measure frame time before keeping it. -WASMLTO=thin on the UBT command line</summary>
+		[CommandLine("-WASMLTO=")]
+		public string LTO = "";
+
+		/// <summary>Extra compiler arguments (for size: -fc++-static-destructors=thread-local drops the exit-time destructor
+		/// registrations of globals; measure first)</summary>
+		public string ExtraCompileArgs = "";
+
+		/// <summary>Extra linker (em++) arguments</summary>
+		public string ExtraLinkArgs = "";
+	}
+
+	/// <summary>
+	/// Read-only wrapper for Wasm-specific target settings
+	/// </summary>
+	public class ReadOnlyWasmTargetRules
+	{
+		readonly WasmTargetRules Inner;
+
+		/// <summary>Constructor</summary>
+		public ReadOnlyWasmTargetRules(WasmTargetRules Inner)
+		{
+			this.Inner = Inner;
+		}
+
+#pragma warning disable CS1591
+		public bool bWasm64 => Inner.bWasm64;
+		public int InitialMemoryMB => Inner.InitialMemoryMB;
+		public int MaximumMemoryMB => Inner.MaximumMemoryMB;
+		public int StackSizeKB => Inner.StackSizeKB;
+		public int DefaultPthreadStackKB => Inner.DefaultPthreadStackKB;
+		public string PthreadPoolSize => Inner.PthreadPoolSize;
+		public string Malloc => Inner.Malloc;
+		public bool bSimd128 => Inner.bSimd128;
+		public bool bSseEmulation => Inner.bSseEmulation;
+		public bool bNodeSmoke => Inner.bNodeSmoke;
+		public bool bSeparateDwarf => Inner.bSeparateDwarf;
+		public bool bKeepNames => Inner.bKeepNames;
+		public bool bKeepSourcePaths => Inner.bKeepSourcePaths;
+		public bool bAutomationTests => Inner.bAutomationTests;
+		public bool bDuplicateFunctionElimination => Inner.bDuplicateFunctionElimination;
+		public bool bHonorSizeOptimization => Inner.bHonorSizeOptimization;
+		public string LinkOptimization => Inner.LinkOptimization;
+		public string LTO => Inner.LTO;
+		public string ExtraCompileArgs => Inner.ExtraCompileArgs;
+		public string ExtraLinkArgs => Inner.ExtraLinkArgs;
+#pragma warning restore CS1591
+	}
+
+	public abstract partial class TargetRules
+	{
+		/// <summary>
+		/// Wasm-specific target settings.
+		/// </summary>
+		[ConfigSubObject]
+		public WasmTargetRules WasmPlatform { get; init; } = new();
+	}
+
+	public partial class ReadOnlyTargetRules
+	{
+		/// <summary>
+		/// Wasm-specific target settings.
+		/// </summary>
+		public ReadOnlyWasmTargetRules WasmPlatform => new(Inner.WasmPlatform);
+	}
+}

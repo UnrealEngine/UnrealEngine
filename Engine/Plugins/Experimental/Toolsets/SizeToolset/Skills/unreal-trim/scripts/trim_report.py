@@ -279,8 +279,8 @@ def scan(stage, classes=True, compute_brotli=False, log=print, rebrotli=False, r
 
 def web_phases(stage, files):
     """Before play: page files + the loader's cache list entries without a late flag; late: the rest of the list."""
-    cache = os.path.join(stage, 'html5-cache.json')
-    man = os.path.join(stage, 'html5-manifest.json')
+    cache = os.path.join(stage, 'wasm-cache.json')
+    man = os.path.join(stage, 'wasm-manifest.json')
     if not os.path.exists(cache) and not os.path.exists(man):
         return None
     by = {f['path']: f for f in files}
@@ -728,7 +728,7 @@ def main():
         return ledger_add(a) if a.lcmd == 'add' else ledger_render(a)
     stage = os.path.abspath(a.stage)
     name = a.name or (os.path.basename(os.path.dirname(stage)) if os.path.basename(stage) in (
-        'HTML5', 'Windows', 'WindowsClient', 'Win64', 'Linux') else os.path.basename(stage))
+        'Wasm', 'Windows', 'WindowsClient', 'Win64', 'Linux') else os.path.basename(stage))
     sc = scan(stage, classes=not a.no_classes, compute_brotli=a.compute_brotli, rebrotli=a.rebrotli,
               raw_brotli=a.raw_brotli)
     rep = build_report(sc, name, a.top, a.paklists, a.epic)

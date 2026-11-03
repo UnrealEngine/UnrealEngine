@@ -281,7 +281,7 @@ public:
 
 		// w161 (web clone, browser-port.md 4.3; w172's Firefox find): the browser's mobile shader platform keeps groups of at
 		// most 256 bones. The 512 and 1024 permutations took 6.5 and 26 s each to compile in Firefox, and only a skeleton
-		// over 256 compact bones selects them; ComputeGroupParams clamps to match on HTML5. UE 5.9 (WEB-4): only on the WebGPU
+		// over 256 compact bones selects them; ComputeGroupParams clamps to match on Wasm. UE 5.9 (WEB-4): only on the WebGPU
 		// shader platforms, which are the only ones whose runtime clamps (Android and iOS keep the 512 and 1024 permutations;
 		// REN-7: the shared helper in DataDrivenShaderPlatformInfo.h)
 		if (IsWebGPUShaderPlatform(Parameters.Platform) && BonesPerGroup > 256)

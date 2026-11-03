@@ -1,0 +1,247 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// w161 (Docs/Plans/browser-port.md P1.2): process functions on Wasm.
+// Layout under WasmFS (mounted by WasmStartup.cpp before main runs UE): the staged build's root is "/", so the base
+// directory is /<Project>/Binaries/Wasm/ and RootDir resolves to "/". Saved data lives in /<Project>/Saved (OPFS).
+
+#include "WasmPlatformProcess.h"
+#include "Containers/StringConv.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PThreadRunnableThread.h"
+#include "Misc/CString.h"
+#include <emscripten/emscripten.h>
+#include <emscripten/threading.h>
+
+#ifndef UE_WASM_PROJECT_NAME
+	#define UE_WASM_PROJECT_NAME UnrealGame
+#endif
+
+namespace
+{
+	#define WASM_PROCESS_TEXT(x) TEXT(x)
+	const TCHAR* ProjectName()
+	{
+		return WASM_PROCESS_TEXT(UE_STRINGIZE(UE_WASM_PROJECT_NAME));
+	}
+
+	/** A pthread with no priority (browsers have none) and a 1 MiB default stack */
+	class FRunnableThreadWasm final : public FRunnableThreadPThread
+	{
+		virtual int GetDefaultStackSize() override
+		{
+			return 1024 * 1024;
+		}
+
+		virtual void SetThreadPriority(pthread_t InThread, EThreadPriority NewPriority) override
+		{
+		}
+
+		virtual int32 TranslateThreadPriority(EThreadPriority Priority) override
+		{
+			return 0;
+		}
+
+	public:
+		virtual ~FRunnableThreadWasm() override
+		{
+			// As FRunnableThreadUnix: clean up from the most derived class, so PostRun overrides still apply
+			FRunnableThreadPThread_DestructorBody();
+		}
+	};
+}
+
+const TCHAR* FWasmPlatformProcess::BaseDir()
+{
+	static TCHAR Result[512] = {};
+	if (Result[0] == 0)
+	{
+		FCString::Snprintf(Result, UE_ARRAY_COUNT(Result), TEXT("/%s/Binaries/Wasm/"), ProjectName());
+	}
+	return Result;
+}
+
+const TCHAR* FWasmPlatformProcess::UserDir()
+{
+	static TCHAR Result[512] = {};
+	if (Result[0] == 0)
+	{
+		FCString::Snprintf(Result, UE_ARRAY_COUNT(Result), TEXT("/%s/Saved/User/"), ProjectName());
+	}
+	return Result;
+}
+
+const TCHAR* FWasmPlatformProcess::UserSettingsDir()
+{
+	return UserDir();
+}
+
+const TCHAR* FWasmPlatformProcess::UserTempDir()
+{
+	return TEXT("/tmp/");
+}
+
+const TCHAR* FWasmPlatformProcess::UserHomeDir()
+{
+	return UserDir();
+}
+
+const TCHAR* FWasmPlatformProcess::ApplicationSettingsDir()
+{
+	static TCHAR Result[512] = {};
+	if (Result[0] == 0)
+	{
+		FCString::Snprintf(Result, UE_ARRAY_COUNT(Result), TEXT("/%s/Saved/Settings/"), ProjectName());
+	}
+	return Result;
+}
+
+const TCHAR* FWasmPlatformProcess::ComputerName()
+{
+	return TEXT("Browser");
+}
+
+const TCHAR* FWasmPlatformProcess::UserName(bool bOnlyAlphaNumeric)
+{
+	return TEXT("WebPlayer");
+}
+
+const TCHAR* FWasmPlatformProcess::ExecutablePath()
+{
+	static TCHAR Result[512] = {};
+	if (Result[0] == 0)
+	{
+		FCString::Snprintf(Result, UE_ARRAY_COUNT(Result), TEXT("%s%s.js"), BaseDir(), ProjectName());
+	}
+	return Result;
+}
+
+const TCHAR* FWasmPlatformProcess::ExecutableName(bool bRemoveExtension)
+{
+	static TCHAR WithExtension[256] = {};
+	if (WithExtension[0] == 0)
+	{
+		FCString::Snprintf(WithExtension, UE_ARRAY_COUNT(WithExtension), TEXT("%s.js"), ProjectName());
+	}
+	return bRemoveExtension ? ProjectName() : WithExtension;
+}
+
+bool FWasmPlatformProcess::ShouldSaveToUserDir()
+{
+	return false;
+}
+
+uint32 FWasmPlatformProcess::GetCurrentProcessId()
+{
+	return 1;
+}
+
+uint32 FWasmPlatformProcess::GetCurrentCoreNumber()
+{
+	return 0;
+}
+
+void FWasmPlatformProcess::SetThreadAffinityMask(uint64 AffinityMask)
+{
+}
+
+void FWasmPlatformProcess::SetThreadName(const TCHAR* ThreadName)
+{
+	// Names a worker in the browser's devtools
+	emscripten_set_thread_name(pthread_self(), TCHAR_TO_UTF8(ThreadName));
+}
+
+FRunnableThread* FWasmPlatformProcess::CreateRunnableThread()
+{
+	return new FRunnableThreadWasm();
+}
+
+bool FWasmPlatformProcess::IsApplicationRunning(const TCHAR* ProcName)
+{
+	return false;
+}
+
+bool FWasmPlatformProcess::IsProcRunning(FProcHandle& ProcessHandle)
+{
+	return false;
+}
+
+namespace
+{
+	// UE 5.9 (page's request, A7): open the URL in a new tab from the browser's main thread. A browser allows window.open only
+	// with the page's transient user activation (Chrome: about 5 s after a click or key press), which the game's click on a
+	// button gives, so the call is made synchronously on the main thread while that activation lasts. When the browser blocks
+	// the tab (window.open returns null), the page gets a `ue-open-url` event with { url, blocked: true } and shows its own
+	// link (the end card's fallback). Only http and https URLs open. Returns 1 opened, 2 blocked (event sent), 0 refused.
+	bool IsWebUrl(const FString& Url)
+	{
+		return Url.StartsWith(TEXT("https://"), ESearchCase::IgnoreCase) || Url.StartsWith(TEXT("http://"), ESearchCase::IgnoreCase);
+	}
+}
+
+void FWasmPlatformProcess::LaunchURL(const TCHAR* URL, const TCHAR* Parms, FString* Error)
+{
+	FString Url = URL ? FString(URL) : FString();
+	if (Parms && *Parms)
+	{
+		Url += Url.Contains(TEXT("?")) ? TEXT("&") : TEXT("?");
+		Url += Parms;
+	}
+	if (!IsWebUrl(Url))
+	{
+		if (Error)
+		{
+			*Error = TEXT("Only http and https URLs open in the browser build");
+		}
+		return;
+	}
+	const int Result = MAIN_THREAD_EM_ASM_INT({
+		var url = UTF8ToString($0);
+		var w = null;
+		try { w = window.open(url, '_blank'); } catch (e) { w = null; }
+		if (w) { try { w.opener = null; } catch (e) {} return 1; }
+		try { window.dispatchEvent(new CustomEvent('ue-open-url', { detail: { url: url, blocked: true } })); } catch (e) {}
+		return 2;
+	}, TCHAR_TO_UTF8(*Url));
+	if (Result != 1 && Error)
+	{
+		*Error = TEXT("The browser blocked the new tab; the page shows the link instead (ue-open-url)");
+	}
+}
+
+bool FWasmPlatformProcess::CanLaunchURL(const TCHAR* URL)
+{
+	return URL && IsWebUrl(FString(URL));
+}
+
+void* FWasmPlatformProcess::GetDllHandle(const TCHAR* Filename)
+{
+	return nullptr;
+}
+
+void FWasmPlatformProcess::FreeDllHandle(void* DllHandle)
+{
+}
+
+void* FWasmPlatformProcess::GetDllExport(void* DllHandle, const TCHAR* ProcName)
+{
+	return nullptr;
+}
+
+const TCHAR* FWasmPlatformProcess::GetModulePrefix()
+{
+	return TEXT("");
+}
+
+const TCHAR* FWasmPlatformProcess::GetModuleExtension()
+{
+	return TEXT("wasm");
+}
+
+const TCHAR* FWasmPlatformProcess::GetBinariesSubdirectory()
+{
+	return TEXT("Wasm");
+}
+
+bool FWasmPlatformProcess::SupportsMultithreading()
+{
+	return true;
+}

@@ -1,0 +1,756 @@
+// w163 (Docs/Plans/browser-port.md P8): the game's data cache. Serves the game's binaries and the files of
+// wasm-manifest.json from Cache Storage, keyed by each file's sha1, and answers the fetch backend's range reads from the
+// cached copy. A file not yet cached is fetched whole once (Brotli at transport where the host has it) and its reads wait
+// for that copy. A second visit fetches only the page, the manifests and this script.
+// wasm-cache.json (UAT, WasmPlatform.Automation.cs) lists the files: {url, size, sha1, br}.
+// UE59 POL-12: one cache per page scope (two games on one origin no longer prune each other's files); v1 was one name for
+// the whole origin and is removed when this worker activates
+const SW_VERSION = 2;
+const CACHE = 'ue-data-v2:' + new URL(self.registration.scope).pathname;
+const OLD_CACHES = ['ue-data-v1'];
+// wasm-cache.json replaced by {"sw": "off"} on the host turns the worker off for every visitor: it deletes this scope's
+// cache, unregisters, and the page loads uncached (the kill switch for a broken worker)
+let killed = false;
+// Storage: a fill that would not fit the origin's quota is not started; the file is read from the network (the page tells
+// the player once, 'storage-low')
+let storageLow = false;
+let manifestPromise = null;
+const pending = new Map();  // url -> promise of the cached Response
+const errors = [];
+const blobs = new Map();
+// w163 (EMA w163-40: the game's first pakchunk0.ucas read, bytes 0-1 MiB, waited 967 ms for the whole 49.7 MB download, and the
+// engine's init with it): a file still downloading -> what has arrived ({parts, loaded, done, wake}), so a range read is answered
+// as soon as its own bytes are in
+const arriving = new Map();
+const starting = new Map();  // url?v=sha1 -> a promise of its arriving entry, or null once there is none (cached, failed)    // url?v=sha1 -> the cached file's Blob (disk-backed; slices are cheap)
+
+self.addEventListener('install', () => self.skipWaiting());
+// w163 (start-up plan C1): the page asks for every game file at once, before the engine asks for any of them, so the
+// downloads overlap the wasm compile and the engine's start (the wasm and script first, then the containers)
+// w163 (with w169): containers of later pak chunks (pakchunk1 and up: audio, unused attachments) are not needed before
+// the site, so they stay out of the start-up prefetch; until the page says the site is up ('prefetch-late', at
+// LOADING_READY), the engine's reads of them go to the network as plain ranges instead of waiting for the whole file
+// w163 (EMA w163-32): only the later chunks' .ucas waits; their .pak and .utoc (a few KB) load with the start-up data, so the
+// engine's mount of late/ (after pakchunk0's, whose .ucas it waits for) reads them from the cache instead of the network
+// The optional containers (pakchunk<N>optional: for example textures' top mips) are late too
+const isLate = (url) => /\/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$/i.test(url);
+let lateReleased = false;
+self.addEventListener('message', (event) => {
+  const from = event.source && event.source.id;
+  if (event.data && event.data.type === 'bind' && from) event.waitUntil(bind(from, event.data.files));
+  if (event.data && event.data.type === 'prefetch') event.waitUntil(prefetch(from));
+  if (event.data && event.data.type === 'prefetch-late') { lateReleased = true; event.waitUntil(prefetchLate(from)); }
+  if (event.data && event.data.type === 'prefetch-tier') event.waitUntil(prefetchTier(from, event.data.tier));
+});
+// UE59 REN-11a follow-up (lane tiers, ue59-h-tiers-1: each loose library fetched twice, about 6.3 MB more on a first visit):
+// the desktop tier's files are staged loose, outside Content/Paks (WasmPlatform StageDesktopTierLoose), so prefetch() never
+// loads them and the engine's first range reads went to the network before a whole-file copy existed. When the page picks
+// the desktop tier it names it here, and those files start their whole-file loads before the engine reads them. A mobile
+// pick posts nothing, so mobile players still fetch none of them (as web-lanes 5a84ffa80 / 193bab86f did for their container)
+const isDesktopTierFile = (url) => /[-_.]S[FP]_WEBGPU_SM5(?:[-_.]|$)/i.test(url.split('/').pop()) && !/\/Content\/Paks\//.test(url);
+async function prefetchTier(clientId, tier) {
+  if (tier !== 'desktop') return;
+  const map = await manifestFor(clientId);
+  const files = [...map.entries()].filter(([url, entry]) => isDesktopTierFile(url) && cacheable(url, entry));
+  post({ type: 'log', text: `SW TIER desktop: ${files.length} loose files (${files.map(([url]) => url.split('/').pop()).join(', ')})` });
+  await Promise.all(files.map(async ([url, entry]) => { if (await fits(entry.size)) await fill(url, entry); }));
+}
+
+// Review P2: each page reads the build it booted with. The page posts the wasm-cache.json it read ('bind'); its requests,
+// and those of its Workers (a Worker client is matched to its page by the time it first asks: the most recently bound live
+// page), are answered from that list, so a deploy (a new list) or a worker restart never hands a running game the next
+// build's files. The bindings are kept in this scope's cache (a restarted worker reads them back), and prune() keeps every
+// file a live page's build still names
+const INTERNAL = new URL('__ue/', self.registration.scope).href;   // this worker's own entries in the cache
+const bound = new Map();         // window client id -> {map, at}
+const workerPage = new Map();    // worker client id -> window client id
+let bindingsRead = null;
+function readBindings() {
+  if (!bindingsRead) {
+    bindingsRead = (async () => {
+      try {
+        const cache = await caches.open(CACHE);
+        for (const request of await cache.keys()) {
+          if (!request.url.startsWith(INTERNAL + 'bind/')) continue;
+          const id = decodeURIComponent(request.url.slice((INTERNAL + 'bind/').length));
+          const saved = await (await cache.match(request)).json().catch(() => null);
+          if (saved && Array.isArray(saved.files) && !bound.has(id)) bound.set(id, { map: indexManifest(saved.files), at: saved.at || 0 });
+        }
+      } catch (e) { /* no bindings */ }
+    })();
+  }
+  return bindingsRead;
+}
+async function bind(id, files) {
+  if (!Array.isArray(files) || !files.length) return;
+  await readBindings();
+  const at = Date.now();
+  bound.set(id, { map: indexManifest(files), at });
+  try { await (await caches.open(CACHE)).put(INTERNAL + 'bind/' + encodeURIComponent(id), new Response(JSON.stringify({ files, at }))); } catch (e) { /* quota */ }
+}
+async function livePages() {
+  try { return new Set((await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).map((c) => c.id).filter(Boolean)); } catch (e) { return new Set(); }
+}
+// The list for a request from this client (a page or one of its Workers); the newest list when it is not bound
+async function manifestFor(clientId) {
+  await readBindings();
+  if (clientId && bound.has(clientId)) return bound.get(clientId).map;
+  if (clientId && workerPage.has(clientId) && bound.has(workerPage.get(clientId))) return bound.get(workerPage.get(clientId)).map;
+  if (clientId && bound.size) {
+    let client = null;
+    try { client = await self.clients.get(clientId); } catch (e) { client = null; }
+    if (client && client.type !== 'window') {
+      const live = await livePages();
+      const newest = [...bound.entries()].filter(([id]) => live.has(id)).sort((a, b) => b[1].at - a[1].at)[0];
+      if (newest) { workerPage.set(clientId, newest[0]); return newest[1].map; }
+    }
+  }
+  return manifest();
+}
+async function prefetchLate(clientId) {
+  const map = await manifestFor(clientId);
+  const late = [...map.entries()].filter(([url]) => isLate(url));
+  post({ type: 'log', text: `SW LATE released: ${late.length} files (${late.map(([url]) => url.split('/').pop()).join(', ')})` });
+  await Promise.all(late.filter(([url, entry]) => cacheable(url, entry)).map(([url, entry]) => fill(url, entry)));
+}
+async function prefetch(clientId) {
+  const map = await manifestFor(clientId);
+  const rank = (url) => url.endsWith('.wasm') ? 0 : url.endsWith('.js') ? 1 : url.endsWith('.pak') ? 2 : url.endsWith('.utoc') ? 3 : url.includes('/global.') ? 4 : 5;
+  const wanted = [...map.entries()]
+    .filter(([url]) => /\/Binaries\/Wasm\/[^/]+\.(js|wasm)$/.test(url) || /\/Content\/Paks\//.test(url))
+    .sort((a, b) => rank(a[0]) - rank(b[0]));
+  // w163: the game's script and wasm first, alone, so a slow link spends its bandwidth on what the engine needs to start
+  // (EMA fill-5/fill-8 at 50 Mbit: with every file at once the runtime came up 2.3 s later); the containers follow, and a
+  // read the engine makes meanwhile still starts its file's load at once (fill)
+  const code = wanted.filter(([url]) => /\.(js|wasm)$/.test(url));
+  const data = wanted.filter(([url]) => !/\.(js|wasm)$/.test(url) && !isLate(url));
+  // A visit that finds every boot file cached has no boot download to protect: the late containers load now
+  const store = await caches.open(CACHE);
+  let warm = true;
+  for (const [url, entry] of code.concat(data)) {
+    const key = url + '?v=' + entry.sha1;
+    if (!(await store.match(key + '&parts')) && !(await store.match(key))) { warm = false; break; }
+  }
+  // ... unless the late containers are all cached too (+0.5 s on a settled warm visit otherwise), when they need no fill at all
+  let lateMissing = false;
+  if (warm) {
+    for (const [url, entry] of [...map.entries()].filter(([url]) => isLate(url))) {
+      const key = url + '?v=' + entry.sha1;
+      if (!(await store.match(key + '&parts')) && !(await store.match(key))) { lateMissing = true; break; }
+    }
+  }
+  if (warm && lateMissing && !lateReleased) {
+    lateReleased = true;
+    post({ type: 'log', text: 'SW LATE at once (every boot file is cached, a late one is not)' });
+    prefetchLate(clientId);
+  }
+  await Promise.all(code.filter(([url, entry]) => cacheable(url, entry)).map(([url, entry]) => fill(url, entry)));
+  // Ahead of the containers themselves, and only for one not in the cache yet (EMA fill-66: every repeat visit fetched the
+  // tails again, about 0.94 MB, though the whole container was already stored)
+  const cache = await caches.open(CACHE);
+  for (const [url, entry] of data) {
+    if (entry.tail && !(await cachedResponse(cache, url + '?v=' + entry.sha1))) loadTail(url, entry);
+  }
+  await Promise.all(data.filter(([url, entry]) => cacheable(url, entry)).map(([url, entry]) => fill(url, entry)));
+  // The page releases the later chunks' containers when the game is ready (wasm-loader.js: 'ue-ready' or the ready line);
+  // only if it has not 20 s after the boot containers are in does the worker release them itself
+  setTimeout(() => {
+    if (lateReleased) return;
+    lateReleased = true;
+    post({ type: 'log', text: 'SW LATE 20 s after the boot containers (the page released nothing)' });
+    prefetchLate(clientId);
+  }, 20000);
+}
+
+// w163 (EMA w163-41: the mount's read of the container's end waited 918 ms for the sequential download): a container's last
+// MiBs, staged as "<file>.tail" (stage_post.py, wasm-cache.json "tail": {url, offset, sha1}), answer reads there before the
+// whole file is in
+// Range reads go to the network until their bytes (at 50 Mbit/s on one large game: interactive 53.7 -> 40.6 s)
+// arrive in the whole-file load; sw.js?ranges=wait (the page's ?swranges=wait) waits for them instead, as before
+const RANGES_TO_NETWORK = new URL(self.location.href).searchParams.get('ranges') !== 'wait';
+// UE59 POL-43: sw.js?isolate=1 (the page's <meta name="ue-sw-isolation" content="1">, setting InjectIsolationHeaders): for a
+// host that cannot send COOP/COEP (a plain static host, GitHub Pages), the worker adds them to every same-origin response it
+// passes on, so the page becomes cross-origin isolated after one reload (wasm threads need SharedArrayBuffer)
+const ISOLATE = new URL(self.location.href).searchParams.get('isolate') === '1';
+// Review P35: only what isolation needs: the game page's own navigation (the scope's index) and same-origin Worker scripts;
+// other pages in scope (a stage at a site's root), cross-origin and CORS responses are passed on as they are
+function isGamePage(url) {
+  const path = new URL(url).pathname;
+  const scope = new URL(self.registration.scope).pathname;
+  return path === scope || path === scope + 'index.html';
+}
+function isolated(response, request) {
+  if (!ISOLATE || !response || response.type === 'opaque' || response.type === 'cors' || response.status === 0) return response;
+  if (request) {
+    const sameOrigin = new URL(request.url).origin === new URL(self.registration.scope).origin;
+    const wanted = request.mode === 'navigate' ? isGamePage(request.url) : (request.destination === 'worker' || request.destination === 'sharedworker');
+    if (!sameOrigin || !wanted) return response;
+  }
+  const h = new Headers(response.headers);
+  h.set('Cross-Origin-Opener-Policy', 'same-origin');
+  h.set('Cross-Origin-Embedder-Policy', 'require-corp');
+  h.set('Cross-Origin-Resource-Policy', 'same-origin');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers: h });
+}
+const tails = new Map();  // url?v=sha1 -> promise of {offset, bytes} (null when the tail could not be loaded)
+function loadTail(url, entry) {
+  const key = url + '?v=' + entry.sha1;
+  if (!tails.has(key)) {
+    const tailUrl = new URL(entry.tail.url, self.registration.scope).href + '?v=' + entry.tail.sha1;
+    tails.set(key, fetch(tailUrl, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((buffer) => (buffer ? { offset: entry.tail.offset, bytes: new Uint8Array(buffer) } : null))
+      .catch(() => null));
+  }
+  return tails.get(key);
+}
+async function tailRead(entry, range, url) {
+  if (!entry.tail || !entry.size) return null;
+  const match = /^bytes=(\d+)-(\d*)$/.exec(range || '');
+  if (!match) return null;
+  const first = Number(match[1]);
+  const last = match[2] === '' ? entry.size - 1 : Math.min(Number(match[2]), entry.size - 1);
+  if (first < entry.tail.offset || first > last) return null;
+  const tail = await loadTail(url, entry);
+  if (!tail || tail.offset + tail.bytes.byteLength < last + 1) return null;
+  const bytes = tail.bytes.slice(first - tail.offset, last + 1 - tail.offset);
+  post({ type: 'log', text: `SW TAIL ${url.split('/').pop()} ${first}-${last}` });
+  return new Response(bytes, { status: 206, headers: headers(typeOf(url), {
+    'Content-Range': `bytes ${first}-${last}/${entry.size}`, 'Content-Length': String(last - first + 1) }) });
+}
+self.addEventListener('activate', (event) => event.waitUntil((async () => {
+  for (const name of OLD_CACHES) await caches.delete(name);
+  await self.clients.claim();
+})()));
+
+function indexManifest(entries) {
+  const map = new Map();
+  for (const e of entries) { if (e.url && e.sha1) map.set(new URL(e.url, self.registration.scope).href, e); }
+  return map;
+}
+
+// Review P6: a list that cannot be fetched (offline, a host error) falls back to the last good one kept in the cache, so
+// reads still come from Cache Storage, and the next fetch waits MANIFEST_RETRY_MS (no request storm)
+const MANIFEST_RETRY_MS = 10000;
+function manifest() {
+  if (!manifestPromise) {
+    manifestPromise = fetch(new URL('wasm-cache.json', self.registration.scope), { cache: 'no-cache' })
+      .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then((list) => (Array.isArray(list) ? keepList(list) : killSwitch(list))).then(indexManifest).then((map) => { prune(map); return map; })
+      .catch(async (e) => {
+        setTimeout(() => { manifestPromise = null; }, MANIFEST_RETRY_MS);
+        let list = [];
+        try { const last = await (await caches.open(CACHE)).match(INTERNAL + 'list'); list = last ? await last.json() : []; } catch (x) { list = []; }
+        post({ type: 'log', text: 'SW LIST_FAILED ' + e + (list.length ? ': using the last good list (' + list.length + ' files)' : ': no list kept') });
+        return indexManifest(Array.isArray(list) ? list : []);
+      });
+  }
+  return manifestPromise;
+}
+async function keepList(list) {
+  try { await (await caches.open(CACHE)).put(INTERNAL + 'list', new Response(JSON.stringify(list))); } catch (e) { /* quota */ }
+  return list;
+}
+
+async function killSwitch(list) {
+  if (list && list.sw === 'off' && !killed) {
+    killed = true;
+    post({ type: 'log', text: 'SW OFF: the host turned the data cache off (wasm-cache.json {"sw":"off"})' });
+    post({ type: 'sw-off' });
+    await caches.delete(CACHE);
+    await self.registration.unregister();
+  }
+  return [];
+}
+
+// UE59 POL-12: does a file of this size fit what the origin may still store? (no estimate: assume it does)
+// A15 (EngineTest, a 1.82 GB .ucas): a fill holds the whole file in the worker's memory and stores it piece by piece; Chrome's
+// Cache.put failed ("Unexpected internal error") and every read of the file failed after it. A file over MAX_CACHED_FILE_BYTES,
+// and every file not yet cached once a store failed for lack of room, is read from the network as ranges (never stored);
+// each case is logged once
+const MAX_CACHED_FILE_BYTES = 1024 * 1024 * 1024;
+let storeBroken = false;
+let notReadableFailures = 0;   // ue59 web-4 (review R5): one transient NotReadableError does not mark the store broken
+const uncachedLogged = new Set();
+function cacheable(url, entry) {
+  const why = entry.size > MAX_CACHED_FILE_BYTES ? 'over ' + (MAX_CACHED_FILE_BYTES >> 20) + ' MiB'
+    : storeBroken ? 'a store failed for lack of room' : null;
+  if (!why) return true;
+  if (!uncachedLogged.has(url)) {
+    uncachedLogged.add(url);
+    post({ type: 'log', text: `SW UNCACHED ${url.split('/').pop()} ${entry.size}: ${why}; read from the network` });
+  }
+  return false;
+}
+async function fits(bytes) {
+  if (storageLow) return false;
+  try {
+    const { quota, usage } = await self.navigator.storage.estimate();
+    if (quota && usage !== undefined && usage + bytes > quota * 0.95) {
+      storageLow = true;
+      post({ type: 'log', text: `SW STORAGE_LOW usage ${usage} + ${bytes} of quota ${quota}: reading from the network` });
+      post({ type: 'storage-low', usage, quota, bytes });
+      return false;
+    }
+  } catch (e) { /* no estimate in this browser */ }
+  return true;
+}
+
+// w170: a new deploy's list drops every cached file it no longer names (a removed file, an older version), so an update
+// leaves no stale data in Cache Storage
+// Review P2/P4: the files a live page's build still names are kept too (a tab on build N keeps build N's files after the
+// deploy of N+1); a closed page's binding goes with the prune
+async function prune(map) {
+  if (!map || !map.size) return;
+  await readBindings();
+  const live = await livePages();
+  const cache = await caches.open(CACHE);
+  const maps = [map];
+  for (const [id, b] of [...bound.entries()]) {
+    if (live.has(id)) { maps.push(b.map); continue; }
+    bound.delete(id);
+    try { await cache.delete(INTERNAL + 'bind/' + encodeURIComponent(id)); } catch (e) { /* gone */ }
+  }
+  const keep = new Set();
+  for (const m of maps) for (const e of m.values()) keep.add(new URL(e.url, self.registration.scope).href + '?v=' + e.sha1);
+  for (const request of await cache.keys()) {
+    if (request.url.startsWith(INTERNAL)) continue;
+    const key = baseKey(request.url);
+    if (!keep.has(key)) { await cache.delete(request); blobs.delete(key); }
+  }
+}
+
+// Review P5: a file is stored as authoritative (its index entry) only when its bytes hash to the list's sha1; a stale CDN
+// body or a padded one is read this once and fetched again next time. Skipped without WebCrypto or over 1 GiB
+async function sha1Matches(blob, sha1) {
+  if (!sha1 || !/^[0-9a-f]{40}$/i.test(sha1) || !self.crypto || !self.crypto.subtle || blob.size > (1 << 30)) return true;
+  const digest = new Uint8Array(await self.crypto.subtle.digest('SHA-1', await blob.arrayBuffer()));
+  return [...digest].map((b) => b.toString(16).padStart(2, '0')).join('') === sha1.toLowerCase();
+}
+
+// w170: a file over a host's per-file limit (Cloudflare Pages: 25 MiB) is listed with its parts (Tools/Web/stage_post.py);
+// fetch them in order as one body. Such a file needs this worker: without it (?sw=0) the fetch backend asks for the whole URL
+async function fetchWhole(key, entry) {
+  if (!entry.parts) return fetch(key, { cache: 'no-store' });
+  const scope = self.registration.scope;
+  const bodies = [];
+  for (const part of entry.parts) {
+    const response = await fetch(new URL(part.url, scope).href + '?v=' + part.sha1, { cache: 'no-store' });
+    if (!response.ok) return response;
+    bodies.push(response.body);
+  }
+  const stream = new ReadableStream({
+    async pull(controller) {
+      while (bodies.length) {
+        const reader = bodies[0].getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          controller.enqueue(value);
+        }
+        bodies.shift();
+      }
+      controller.close();
+    },
+  });
+  return new Response(stream, { status: 200 });
+}
+
+function headers(type, extra) {
+  const h = new Headers(extra || {});
+  h.set('Content-Type', type || 'application/octet-stream');
+  h.set('Cross-Origin-Embedder-Policy', 'require-corp');
+  h.set('Cross-Origin-Resource-Policy', 'same-origin');
+  if (ISOLATE) h.set('Cross-Origin-Opener-Policy', 'same-origin');
+  h.set('Accept-Ranges', 'bytes');
+  h.set('X-UE-Cache', '1');  // served by sw.js (diagnostics)
+  return h;
+}
+
+function typeOf(url) {
+  if (url.endsWith('.wasm')) return 'application/wasm';
+  if (url.endsWith('.js')) return 'text/javascript';
+  return 'application/octet-stream';
+}
+
+// Progress and diagnostics to the page (index.html's loading bar; its console shows SW lines)
+function post(message) {
+  self.clients.matchAll({ type: 'window' }).then((clients) => {
+    for (const client of clients) client.postMessage(message);
+  });
+}
+function report(url, loaded, cached) { post({ type: 'progress', url, loaded, cached }); }
+// A file whose whole-file load failed is read from the network for the rest of this worker's life (no retry loop)
+const failed = new Set();
+function problem(key, text) {
+  failed.add(key);
+  errors.push(key + ': ' + text);
+  post({ type: 'log', text: 'SW ERROR ' + key + ': ' + text });
+}
+
+// a cached file is stored as pieces <key>&part=<i> and an index <key>&parts ({parts, size}); an entry stored whole by
+// an older worker (<key>) is still read
+// Resumable fills: pieces are exactly CACHE_PART_BYTES (the last one shorter), so a fill cut off by the end of
+// a visit resumes at its first missing piece with a ranged GET
+const CACHE_PART_BYTES = 8 * 1024 * 1024;
+const baseKey = (url) => url.replace(/&(?:parts|part=\d+|bytes=\d+-\d+)$/, '');
+// The whole pieces 0..n-1 of a file that a previous visit stored before it ended (no index), in order
+async function storedPieces(cache, key) {
+  const pieces = [];
+  for (;;) {
+    const piece = await cache.match(key + '&part=' + pieces.length);
+    if (!piece) return pieces;
+    const blob = await piece.blob();
+    if (blob.size !== CACHE_PART_BYTES) return pieces;
+    pieces.push(blob);
+  }
+}
+async function cachedResponse(cache, key) {
+  const whole = await cache.match(key);
+  if (whole) return whole;
+  const index = await cache.match(key + '&parts');
+  if (!index) return null;
+  try {
+    const { parts, size } = await index.json();
+    const pieces = [];
+    for (let i = 0; i < parts; i++) {
+      const piece = await cache.match(key + '&part=' + i);
+      if (!piece) return null;
+      pieces.push(await piece.blob());   // disk-backed: no copy into memory
+    }
+    const blob = new Blob(pieces);
+    return size && blob.size !== size ? null : new Response(blob);
+  } catch (e) {
+    return null;
+  }
+}
+// (a "/<Project>//Content/Paks/..." URL showed next to the normal one) a listed file always goes to the network by its
+// collapsed URL (the fetch backend asks for <dir>//<name>), so a host and the browser cache see one URL per file
+const toNetwork = (url, range) => fetch(url, range ? { headers: { Range: range } } : {});
+
+// (a warm boot still read pakchunk1's mount ranges from the network) a range read of a file that is not in
+// the cache yet is stored as <key>&bytes=a-b, and a later range inside a stored one is answered from it
+const storedRanges = new Map();   // key -> promise of [[a, b], ...]
+function rangesOf(cache, key) {
+  if (!storedRanges.has(key)) {
+    storedRanges.set(key, cache.keys().then((requests) => requests.map((r) => /&bytes=(\d+)-(\d+)$/.exec(r.url))
+      .filter((m) => m && baseKey(m.input) === key).map((m) => [Number(m[1]), Number(m[2])])).catch(() => []));
+  }
+  return storedRanges.get(key);
+}
+async function rangeNetwork(cache, key, url, range, entry) {
+  const match = /^bytes=(\d+)-(\d*)$/.exec(range || '');
+  if (!match || !entry.size) return toNetwork(url, range);
+  const first = Number(match[1]);
+  const last = match[2] === '' ? entry.size - 1 : Math.min(Number(match[2]), entry.size - 1);
+  const held = (await rangesOf(cache, key)).find(([a, z]) => a <= first && last <= z);
+  if (held) {
+    const stored = await cache.match(key + '&bytes=' + held[0] + '-' + held[1]);
+    if (stored) {
+      const blob = await stored.blob();
+      post({ type: 'log', text: 'SW RANGE_CACHED ' + url.split('/').pop() + ' ' + range });
+      return new Response(blob.slice(first - held[0], last + 1 - held[0]), { status: 206, headers: headers(typeOf(url), {
+        'Content-Range': 'bytes ' + first + '-' + last + '/' + entry.size, 'Content-Length': String(last - first + 1) }) });
+    }
+  }
+  const response = await toNetwork(url, range);
+  const got = response.status === 206 ? /^bytes (\d+)-(\d+)\//.exec(response.headers.get('Content-Range') || '') : null;
+  if (got && isLate(url)) {   // only the late containers: a boot file is stored whole by its fill
+    const a = Number(got[1]);
+    const z = Number(got[2]);
+    response.clone().blob()
+      .then((body) => cache.put(key + '&bytes=' + a + '-' + z, new Response(body)))
+      .then(() => rangesOf(cache, key)).then((list) => list.push([a, z])).catch(() => {});
+  }
+  return response;
+}
+async function deleteCached(cache, key) {
+  for (const request of await cache.keys()) { if (baseKey(request.url) === key) await cache.delete(request); }
+}
+
+// Fetch the whole file once into the cache; resolves to the cached Response (or null on failure)
+function fill(url, entry) {
+  const key = url + '?v=' + entry.sha1;
+  if (pending.has(key)) return pending.get(key);
+  // web-lanes 56501c76c (fix46: a 6.2 MB .ucas body crossed the wire twice): a file whose load has ended is in memory before
+  // its Cache Storage write lands; a read that passed the handler's in-memory check while the load ran, and calls fill() after
+  // it ended, found no pending load and no stored copy and loaded the whole file again. The ended load's Blob answers it
+  const loaded = blobs.get(key);
+  if (loaded) return Promise.resolve(new Response(loaded, { headers: headers(typeOf(url), { 'Content-Length': String(loaded.size) }) }));
+  let started = null;
+  starting.set(key, new Promise((resolve) => { started = resolve; }));
+  const job = (async () => {
+    const cache = await caches.open(CACHE);
+    const hit = await cachedResponse(cache, key);
+    if (hit) { report(url, entry.size, true); return hit; }
+    // the pieces an earlier visit stored are kept, and only the rest is fetched (raw bytes, by range)
+    const fetchStarted = performance.now();
+    const kept = entry.parts || !entry.size ? [] : await storedPieces(cache, key);
+    const resumeAt = kept.length * CACHE_PART_BYTES;
+    const resuming = resumeAt > 0 && resumeAt < entry.size;
+    const response = resuming ? await fetch(url, { cache: 'no-store', headers: { Range: 'bytes=' + resumeAt + '-' } }) : await fetchWhole(key, entry);
+    if (!response.ok || (resuming && response.status !== 206)) { problem(key, 'HTTP ' + response.status); return null; }
+    if (resuming) post({ type: 'log', text: 'SW RESUME ' + url.split('/').pop() + ' at ' + resumeAt + ' (' + kept.length + ' pieces kept)' });
+    // w163: the body is read once, in pieces (the page's progress bar), into a Blob that answers reads as soon as the download
+    // ends, as before; the cache write streams from the other branch of a tee alongside, so it no longer re-reads that Blob.
+    // (EMA fill-61: reads answered only after the cache write put the runtime 0.34 s and pakchunk0's mount 0.53 s later.) When
+    // the write lands, reads move to the stored file's disk-backed Blob and the in-memory one can be collected
+    // (a warm visit downloaded 209.6 MB again: one cache.put of a large container had failed) the body is stored in CACHE_PART_BYTES pieces as
+    // it arrives (one cache.put of a large container failed with NetworkError), plus a small index entry; a visit finds
+    // the file only once every piece and the index are in (cachedResponse)
+    const puts = [];
+    let pieceIndex = resuming ? kept.length : 0;
+    let partChunks = [];
+    let partBytes = 0;
+    const flushPart = () => {
+      if (!partBytes) return;
+      const body = new Blob(partChunks);
+      puts.push(cache.put(key + '&part=' + pieceIndex, new Response(body)));
+      ++pieceIndex;
+      partChunks = [];
+      partBytes = 0;
+    };
+    const parts = [];
+    let loaded = 0;
+    for (const piece of resuming ? kept : []) {   // the kept pieces first: reads and the Blob see the file from byte 0
+      parts.push(new Uint8Array(await piece.arrayBuffer()));
+      loaded += piece.size;
+    }
+    let reported = 0;
+    const progress = { parts, loaded, done: false, wake: [], started: Date.now(), netBytes: 0 };
+    const notify = () => { const wake = progress.wake; progress.wake = []; for (const f of wake) f(); };
+    arriving.set(key, progress);
+    started(progress);
+    const reader = response.body.getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parts.push(value);
+        for (let at = 0; at < value.byteLength;) {   // exact piece boundaries
+          const take = Math.min(value.byteLength - at, CACHE_PART_BYTES - partBytes);
+          partChunks.push(value.subarray(at, at + take));
+          partBytes += take;
+          at += take;
+          if (partBytes === CACHE_PART_BYTES) flushPart();
+        }
+        loaded += value.byteLength;
+        progress.loaded = loaded;
+        notify();
+        if (loaded - reported >= (1 << 20)) { reported = loaded; report(url, loaded, false); }
+      }
+    } catch (e) {
+      // w170: say where a whole-file load broke (one cold load in 16 on the live host, not reproduced with net logs)
+      throw new Error(`${e} after ${loaded} of ${entry.br || entry.size} bytes (${response.headers.get('Content-Encoding') || 'identity'}, ` +
+        `${Math.round(performance.now() - fetchStarted)} ms in, ${pending.size} loads in flight)`);
+    } finally {
+      progress.done = true;
+      arriving.delete(key);
+      notify();
+    }
+    report(url, loaded, false);
+    flushPart();
+    const count = pieceIndex;
+    const blob = new Blob(parts);
+    parts.length = 0;
+    const writing = Promise.all(puts).then(async () => {
+      if (!(await sha1Matches(blob, entry.sha1))) throw new Error('sha1 differs from the list (' + entry.sha1 + ')');
+      await cache.put(key + '&parts', new Response(JSON.stringify({ parts: count, size: loaded })));
+    });
+    if (entry.size && blob.size !== entry.size) {
+      writing.catch(() => {}).finally(() => deleteCached(cache, key)).catch(() => {});
+      problem(key, `size ${blob.size}, the list says ${entry.size} (Content-Encoding ${response.headers.get('Content-Encoding')})`);
+      return null;
+    }
+    blobs.set(key, blob);
+    const stored = new Response(blob, { headers: headers(typeOf(url), { 'Content-Length': String(blob.size) }) });
+    writing.then(async () => {
+      post({ type: 'log', text: `SW STORED ${url} ${blob.size}` });
+      // Reads move to the stored file's disk-backed Blob only once it is there whole; any trouble keeps the in-memory one
+      try {
+        const disk = await cachedResponse(cache, key);
+        const diskBlob = disk ? await disk.blob() : null;
+        if (diskBlob && diskBlob.size === blob.size) blobs.set(key, diskBlob);
+      } catch (e) { post({ type: 'log', text: 'SW STORED_UNREADABLE ' + key + ': ' + e + ' (reads stay on the downloaded copy)' }); }
+      // review P4: older versions go through prune(), which keeps what the current list and every live page's build name
+      // (a fill of an older build finishing after a newer one no longer deletes the newer file)
+      prune(await manifest()).catch(() => {});
+    // a piece that could not be stored (quota, NotReadableError) leaves no index entry, so the next visit downloads the file
+    // again. (3 of 20 runs: an IoStore read error right after CACHE_PUT_FAILED): reads had moved to the stored
+    // copy's Blob, whose pieces this catch then deleted. Now reads stay on (or go back to) the downloaded copy, and a read that
+    // cannot be served from it goes to the network (slice)
+    }).catch((e) => {
+      errors.push(key + ': cache.put ' + e);
+      post({ type: 'log', text: 'SW CACHE_PUT_FAILED ' + key + ' ' + blob.size + ': ' + e });
+      if (/sha1 differs/.test(String(e))) { failed.add(key); blobs.delete(key); }   // later reads go to the network
+      else blobs.set(key, blob);
+      // no room (quota, or Chrome's "Unexpected internal error" on a large store): files not cached yet go to the network
+      const notReadable = /NotReadable/i.test(String(e)) && ++notReadableFailures >= 2;
+      if ((/quota|QuotaExceeded|internal error/i.test(String(e)) || notReadable) && !storeBroken) {
+        storeBroken = true;
+        post({ type: 'log', text: 'SW STORE_BROKEN after ' + String(e).slice(0, 120) + ': files not cached yet are read from the network' });
+      }
+      deleteCached(cache, key).catch(() => {});
+    });
+    return stored;
+  })().catch((e) => { problem(key, String(e)); return null; }).finally(() => { pending.delete(key); starting.delete(key); started(null); });
+  pending.set(key, job);
+  return job;
+}
+
+// w163: a range read of a file still arriving, answered once its last byte is in; null when the download ends first (the read
+// then takes the whole file's Blob)
+// a range goes to the network only while the whole-file load is more than RANGE_NET_MIN_S from
+// done at its current rate, and only up to RANGE_NET_MAX_BYTES of raw bytes per file (each such byte is fetched twice)
+const RANGE_NET_MIN_S = 0.5;
+const RANGE_NET_MAX_BYTES = Infinity;   // a 32 MiB cap cost 9.2 s at 50 Mbit (reads waited for the fill again)
+function worthNetwork(progress, entry, range) {
+  const match = /^bytes=(\d+)-(\d*)$/.exec(range || '');
+  if (!match || !entry.size) return false;
+  const last = match[2] === '' ? entry.size - 1 : Math.min(Number(match[2]), entry.size - 1);
+  const bytes = last - Number(match[1]) + 1;
+  if (progress.netBytes + bytes > RANGE_NET_MAX_BYTES) return false;
+  const seconds = (Date.now() - progress.started) / 1000;
+  const rate = seconds > 0.2 ? progress.loaded / seconds : 0;   // bytes per second of the fill (decoded)
+  if (rate > 0 && (last + 1 - progress.loaded) / rate < RANGE_NET_MIN_S) return false;
+  progress.netBytes += bytes;
+  return true;
+}
+
+// true when the bytes of this range are already in (no wait)
+function arrivedBy(progress, entry, range) {
+  const match = /^bytes=(\d+)-(\d*)$/.exec(range || '');
+  if (!match || !entry.size) return false;
+  const last = match[2] === '' ? entry.size - 1 : Math.min(Number(match[2]), entry.size - 1);
+  return progress.loaded > last;
+}
+
+async function partial(progress, entry, range, url) {
+  const match = /^bytes=(\d+)-(\d*)$/.exec(range || '');
+  if (!match || !entry.size) return null;
+  const first = Number(match[1]);
+  const last = match[2] === '' ? entry.size - 1 : Math.min(Number(match[2]), entry.size - 1);
+  if (first > last) return null;
+  while (progress.loaded <= last && !progress.done) await new Promise((f) => progress.wake.push(f));
+  if (progress.done) return null;
+  // Only the pieces the range covers (a Blob of everything arrived would copy up to the whole file per read)
+  const pieces = [];
+  let offset = 0;
+  for (const part of progress.parts) {
+    const end = offset + part.byteLength;
+    if (end > first && offset <= last) pieces.push(part.subarray(Math.max(0, first - offset), Math.min(part.byteLength, last + 1 - offset)));
+    if (end > last) break;
+    offset = end;
+  }
+  const bytes = new Blob(pieces);
+  return new Response(bytes, { status: 206, headers: headers(typeOf(url), {
+    'Content-Range': `bytes ${first}-${last}/${entry.size}`, 'Content-Length': String(last - first + 1) }) });
+}
+
+// A read is copied out of its Blob before it is answered (up to READ_CHECK_BYTES; the engine reads ranges of a few MiB), so a
+// Blob that can no longer be read (a stored copy whose pieces went away, a NotReadableError) is caught here: the file is
+// dropped from the cache and this read, and every later one, goes to the network instead of failing the engine's IoStore read
+const READ_CHECK_BYTES = 64 * 1024 * 1024;
+async function readable(key, blob, url, range) {
+  if (blob.size > READ_CHECK_BYTES) return blob;
+  try {
+    return await blob.arrayBuffer();
+  } catch (e) {
+    blobs.delete(key);
+    failed.add(key);
+    errors.push(key + ': read ' + e);
+    post({ type: 'log', text: 'SW READ_FAILED ' + key + ' ' + (range || 'whole') + ': ' + e + ' (from the network from now on)' });
+    caches.open(CACHE).then((c) => deleteCached(c, key)).catch(() => {});
+    return null;
+  }
+}
+async function slice(key, response, range, url) {
+  let blob = blobs.get(key);
+  if (!blob) {
+    try { blob = await response.blob(); } catch (e) { blob = null; }
+    if (!blob) { failed.add(key); return toNetwork(url, range); }
+    blobs.set(key, blob);
+  }
+  const match = /^bytes=(\d*)-(\d*)$/.exec(range || '');
+  if (!match) {
+    const whole = await readable(key, blob, url, range);
+    if (!whole) return toNetwork(url, range);
+    return new Response(whole, { status: 200, headers: headers(typeOf(url), { 'Content-Length': String(blob.size) }) });
+  }
+  let first = match[1] === '' ? Math.max(0, blob.size - Number(match[2])) : Number(match[1]);
+  let last = match[1] === '' || match[2] === '' ? blob.size - 1 : Math.min(Number(match[2]), blob.size - 1);
+  if (first > last || first >= blob.size) {
+    return new Response(null, { status: 416, headers: headers(typeOf(url), { 'Content-Range': `bytes */${blob.size}` }) });
+  }
+  const bytes = await readable(key, blob.slice(first, last + 1), url, range);
+  if (!bytes) return toNetwork(url, range);
+  return new Response(bytes, { status: 206, headers: headers(typeOf(url), {
+    'Content-Range': `bytes ${first}-${last}/${blob.size}`, 'Content-Length': String(last - first + 1) }) });
+}
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET' && request.method !== 'HEAD') return;
+  // the page's session stream (serve.py --exit-after-session) goes straight to the network: it never ends, so it must not be
+  // read or wrapped here
+  if (request.url.split('?')[0].endsWith('/__ue/session')) return;
+  if (request.url.endsWith('/__sw')) {
+    event.respondWith(manifest().then(async (m) => {
+      let storage = null;
+      try { storage = await self.navigator.storage.estimate(); } catch (e) { storage = null; }
+      return new Response(JSON.stringify({ version: SW_VERSION, cache: CACHE, killed, storageLow, lateReleased, storage, errors,
+        failed: [...failed], files: m.size, keys: [...m.keys()].slice(0, 30) }), { headers: { 'Content-Type': 'application/json' } });
+    }));
+    return;
+  }
+  if (request.mode === 'navigate') {   // a new page load reads the current file list
+    manifestPromise = null;
+    // the new list now, and with it a prune of what no open page's build names any more (review P2)
+    const listing = manifest().catch(() => {});
+    if (event.waitUntil) event.waitUntil(listing);
+    if (ISOLATE && isGamePage(request.url)) event.respondWith(fetch(request).then((r) => isolated(r, request)));
+    return;
+  }
+  // The fetch backend asks for <directory>//<name>: collapse repeated slashes in the path before the lookup
+  const url = request.url.split('?')[0].split('#')[0].replace(/([^:\/])\/{2,}/g, '$1/');
+  event.respondWith((async () => {
+    const entry = (await manifestFor(event.clientId)).get(url);
+    if (!entry) return fetch(request).then((r) => isolated(r, request));
+    // The fetch backend's size probe (HEAD, Range: bytes=0-) is answered from the list, so a host's precompressed
+    // .br can never report a compressed length
+    if (request.method === 'HEAD') {
+      return new Response(null, { status: 200, headers: headers(typeOf(url), { 'Content-Length': String(entry.size) }) });
+    }
+    const range = request.headers.get('Range');
+    const cache = await caches.open(CACHE);
+    const key = url + '?v=' + entry.sha1;
+    if (failed.has(key)) return toNetwork(url, range);
+    if (blobs.has(key)) return slice(key, null, range, url);
+    const hit = await cachedResponse(cache, key);
+    if (hit) { report(url, entry.size, true); return slice(key, hit, range, url); }
+    // w163: a late chunk's range read before the site goes to the network. web-lanes 8b76ad528 (fix46): a whole read does not:
+    // WasmFS's fetch backend reads a small file whole at its mount, and that plain GET went out on every load while this worker
+    // loaded the same bytes again after the site; a whole read joins the file's one load
+    if (isLate(url) && !lateReleased && !pending.has(key) && range) return rangeNetwork(cache, key, url, range, entry);
+    // Not cached yet: wait for the whole file. The game reads nearly all of each container before the site is ready
+    // (w163: 58.7 of 60.6 MB of the main .ucas), so one Brotli load of the whole file is about a third of the bytes of
+    // the reads
+    if (!cacheable(url, entry) || !(await fits(entry.size))) return toNetwork(url, range);
+    const filling = fill(url, entry);
+    const fromTail = await tailRead(entry, range, url);
+    if (fromTail) return fromTail;
+    const progress = arriving.get(key) || await starting.get(key);
+    if (progress && range && !entry.parts) {
+      // a range not yet arrived goes to the network at once instead of waiting
+      // for the whole-file load to reach it (engine_preinit waited 42 s at 50 Mbit); the whole file still fills behind it
+      if (RANGES_TO_NETWORK && !arrivedBy(progress, entry, range) && worthNetwork(progress, entry, range)) {
+        post({ type: 'log', text: 'SW RANGE_NET ' + url.split('/').pop() + ' ' + range });
+        return rangeNetwork(cache, key, url, range, entry);
+      }
+      const answer = await partial(progress, entry, range, url);
+      if (answer) return answer;
+    }
+    const filled = await filling;
+    return filled ? slice(key, filled, range, url) : toNetwork(url, range);
+  })());
+});

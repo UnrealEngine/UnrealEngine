@@ -1,0 +1,613 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// web-lanes-0: timestamp and occlusion queries (lane A2). Split out unchanged.
+// w167: GPU time per pass from pass timestamp writes (-WebGPUTimestamps=N, WebGPUQueries.h).
+
+#include "WebGPUQueries.h"
+#include "WebGPUBindGroups.h"
+#include "Misc/CommandLine.h"
+#include <atomic>
+
+using namespace UE::WebGPU;
+
+namespace
+{
+	constexpr uint32 MaxTimedPasses = 512;   // per submission; passes past it go untimed
+	constexpr int32 NumSets = 64;            // submissions in flight with their readback pending (about 5 a frame; w168: 16 ran out on
+	                                         // a desktop whose readbacks lag a few frames, and the untimed submissions read as GPU idle)
+
+	struct FTimestampSet
+	{
+		WGPUQuerySet QuerySet = nullptr;
+		WGPUBuffer Resolve = nullptr;   // QueryResolve | CopySrc
+		WGPUBuffer Read = nullptr;      // MapRead | CopyDst
+		TArray<FString> Names;          // per pass, in slot order
+		uint32 Frame = 0;               // the render frame of its submission
+		bool bBusy = false;             // recording, or its map is pending
+	};
+
+	struct FTimestamps
+	{
+		FTimestampSet Sets[NumSets];
+		int32 Current = -1;   // the set this submission records into
+		WGPUPassTimestampWrites Writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
+		// Accumulated since the last line
+		TMap<FString, double> PassMs;
+		TMap<uint32, double> FrameMs;   // per render frame read back
+		TSet<uint32> UntimedFrames;     // frames with a submission that found no free set: left out of gpu_ms
+		double TotalMs = 0.0;
+		uint64 Timed = 0, Untimed = 0;
+		bool bNoFreeSet = false;   // this submission had a pass and found every set busy
+		uint32 LastReportFrame = 0;
+		bool bStarted = false;
+		// w167 (-WebGPUGPUTime): the frame being summed; it is published once a later frame's readback arrives
+		uint32 SumFrame = 0;
+		double SumMs = 0.0;
+	};
+
+	std::atomic<double> GLastGPUFrameMs { -1.0 };
+
+	FTimestamps& TimestampState()
+	{
+		static FTimestamps Timestamps;
+		return Timestamps;
+	}
+
+	int32 TimestampInterval()
+	{
+		static const int32 N = []() { int32 Value = 0; FParse::Value(FCommandLine::Get(), TEXT("WebGPUTimestamps="), Value); return FMath::Max(Value, 0); }();
+		return N;
+	}
+
+	void ReportTimestamps()
+	{
+		FTimestamps& T = TimestampState();
+		if (TimestampInterval() <= 0)
+		{
+			return;   // -WebGPUGPUTime alone: no line
+		}
+		const uint32 Frame = GFrameNumberRenderThread;
+		if (!T.bStarted)
+		{
+			T.bStarted = true;
+			T.LastReportFrame = Frame;
+			return;
+		}
+		if (Frame < T.LastReportFrame || Frame - T.LastReportFrame > 1000000)
+		{
+			T.LastReportFrame = Frame;   // w167: the frame counter restarts (shutdown sets it to ~0)
+			return;
+		}
+		const uint32 Frames = Frame - T.LastReportFrame;
+		if (Frames < uint32(TimestampInterval()))
+		{
+			return;
+		}
+		T.LastReportFrame = Frame;
+		T.PassMs.ValueSort([](double A, double B) { return A > B; });
+		FString Top;
+		int32 Count = 0;
+		for (const TPair<FString, double>& Pair : T.PassMs)
+		{
+			if (Count++ == 16) { break; }
+			Top += FString::Printf(TEXT(" %s=%.2f"), *Pair.Key.Replace(TEXT(" "), TEXT("_")), Pair.Value / Frames);
+		}
+		// w167 (w168's catch): gpu_ms over the frames whose submissions were all timed, not over every frame of the interval
+		double TimedMs = 0.0;
+		int32 TimedFrames = 0;
+		for (auto It = T.FrameMs.CreateIterator(); It; ++It)
+		{
+			if (It.Key() >= T.SumFrame)
+			{
+				continue;   // still being read back: the next line counts it whole
+			}
+			if (!T.UntimedFrames.Contains(It.Key()))
+			{
+				TimedMs += It.Value();
+				++TimedFrames;
+			}
+			It.RemoveCurrent();
+		}
+		UE_LOGF(LogWebGPU, Display, "WEBGPU_GPU frame=%u frames=%u gpu_ms=%.2f timed_frames=%d passes=%d timed_submits=%llu untimed_submits=%llu top (per frame of the interval):%ls",
+			Frame, Frames, TimedFrames ? TimedMs / TimedFrames : 0.0, TimedFrames, T.PassMs.Num(), (unsigned long long)T.Timed, (unsigned long long)T.Untimed, *Top);
+		T.PassMs.Reset();
+		T.TotalMs = 0.0;
+		T.Timed = T.Untimed = 0;
+	}
+}
+
+bool UE::WebGPU::GPUFrameTimeRequested()
+{
+	static const bool bRequested = FParse::Param(FCommandLine::Get(), TEXT("WebGPUGPUTime"));
+	return bRequested;
+}
+
+double UE::WebGPU::LastGPUFrameMs()
+{
+	return GLastGPUFrameMs.load(std::memory_order_relaxed);
+}
+
+bool UE::WebGPU::TimestampLogRequested()
+{
+	return TimestampInterval() > 0;
+}
+
+bool UE::WebGPU::TimestampsRequested()
+{
+	return TimestampInterval() > 0 || GPUFrameTimeRequested();
+}
+
+bool UE::WebGPU::TimestampsEnabled()
+{
+	static const bool bEnabled = []()
+	{
+		if (!TimestampsRequested())
+		{
+			return false;
+		}
+		const bool bFeature = wgpuDeviceHasFeature(GWebGPU.Device, WGPUFeatureName_TimestampQuery) != 0;
+		UE_LOGF(LogWebGPU, Display, "WebGPU timestamps: %ls", bFeature ? TEXT("on") : TEXT("unavailable (the device has no timestamp-query feature)"));
+		return bFeature;
+	}();
+	return bEnabled;
+}
+
+const WGPUPassTimestampWrites* UE::WebGPU::NextPassTimestamps(const TCHAR* Name)
+{
+	if (!TimestampsEnabled())
+	{
+		return nullptr;
+	}
+	FTimestamps& T = TimestampState();
+	if (T.Current < 0)
+	{
+		for (int32 Index = 0; Index < NumSets; ++Index)
+		{
+			FTimestampSet& Set = T.Sets[Index];
+			if (Set.bBusy)
+			{
+				continue;
+			}
+			if (!Set.QuerySet)
+			{
+				WGPUQuerySetDescriptor Desc = WGPU_QUERY_SET_DESCRIPTOR_INIT;
+				Desc.type = WGPUQueryType_Timestamp;
+				Desc.count = MaxTimedPasses * 2;
+				Set.QuerySet = wgpuDeviceCreateQuerySet(GWebGPU.Device, &Desc);
+				WGPUBufferDescriptor BufferDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
+				BufferDesc.size = MaxTimedPasses * 2 * sizeof(uint64);
+				BufferDesc.usage = WGPUBufferUsage_QueryResolve | WGPUBufferUsage_CopySrc;
+				Set.Resolve = wgpuDeviceCreateBuffer(GWebGPU.Device, &BufferDesc);
+				BufferDesc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+				Set.Read = wgpuDeviceCreateBuffer(GWebGPU.Device, &BufferDesc);
+			}
+			Set.bBusy = true;
+			Set.Names.Reset();
+			T.Current = Index;
+			break;
+		}
+		if (T.Current < 0)
+		{
+			T.bNoFreeSet = true;
+			return nullptr;   // every set still waits on its readback
+		}
+	}
+	FTimestampSet& Set = T.Sets[T.Current];
+	if (uint32(Set.Names.Num()) >= MaxTimedPasses)
+	{
+		return nullptr;
+	}
+	const uint32 Slot = uint32(Set.Names.Num());
+	Set.Names.Add(TimestampInterval() <= 0 ? FString() : Name && *Name ? FString(Name) : FString(TEXT("unnamed")));   // w167: unnamed for -WebGPUGPUTime alone
+	T.Writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
+	T.Writes.querySet = Set.QuerySet;
+	T.Writes.beginningOfPassWriteIndex = Slot * 2;
+	T.Writes.endOfPassWriteIndex = Slot * 2 + 1;
+	return &T.Writes;
+}
+
+void UE::WebGPU::ResolveTimestamps(WGPUCommandEncoder Encoder)
+{
+	FTimestamps& T = TimestampState();
+	if (T.Current < 0 || !Encoder)
+	{
+		return;
+	}
+	FTimestampSet& Set = T.Sets[T.Current];
+	const uint32 Queries = uint32(Set.Names.Num()) * 2;
+	if (Queries)
+	{
+		wgpuCommandEncoderResolveQuerySet(Encoder, Set.QuerySet, 0, Queries, Set.Resolve, 0);
+		wgpuCommandEncoderCopyBufferToBuffer(Encoder, Set.Resolve, 0, Set.Read, 0, uint64(Queries) * sizeof(uint64));
+	}
+}
+
+void UE::WebGPU::OnTimestampsSubmitted()
+{
+	if (!TimestampsEnabled())
+	{
+		return;
+	}
+	FTimestamps& T = TimestampState();
+	if (T.Current < 0)
+	{
+		T.Untimed += T.bNoFreeSet ? 1 : 0;
+		if (T.bNoFreeSet)
+		{
+			T.UntimedFrames.Add(GFrameNumberRenderThread);
+		}
+		T.bNoFreeSet = false;
+		ReportTimestamps();
+		return;
+	}
+	const int32 Index = T.Current;
+	T.Current = -1;
+	FTimestampSet& Set = T.Sets[Index];
+	if (Set.Names.Num() == 0)
+	{
+		Set.bBusy = false;
+		ReportTimestamps();
+		return;
+	}
+	++T.Timed;
+	Set.Frame = GFrameNumberRenderThread;
+	GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while the map is pending
+	WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+	Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+	Callback.userdata1 = reinterpret_cast<void*>(intptr_t(Index));
+	Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView, void* User1, void*)
+	{
+		FTimestamps& T = TimestampState();
+		FTimestampSet& Set = T.Sets[int32(intptr_t(User1))];
+		const int32 Passes = Set.Names.Num();
+		if (Set.Frame != T.SumFrame)
+		{
+			// w167: readbacks arrive in submission order, so a later frame's first one closes the frame being summed
+			if (T.SumFrame != 0 && Set.Frame > T.SumFrame && !T.UntimedFrames.Contains(T.SumFrame))
+			{
+				GLastGPUFrameMs.store(T.SumMs, std::memory_order_relaxed);
+			}
+			T.SumFrame = Set.Frame;
+			T.SumMs = 0.0;
+			for (auto It = T.UntimedFrames.CreateIterator(); It; ++It)
+			{
+				if (*It < T.SumFrame && !T.FrameMs.Contains(*It))
+				{
+					It.RemoveCurrent();   // closed and reported (or never logged)
+				}
+			}
+		}
+		if (Status == WGPUMapAsyncStatus_Success)
+		{
+			const uint64* Ticks = static_cast<const uint64*>(wgpuBufferGetConstMappedRange(Set.Read, 0, size_t(Passes) * 2 * sizeof(uint64)));
+			for (int32 Pass = 0; Ticks && Pass < Passes; ++Pass)
+			{
+				const uint64 Begin = Ticks[Pass * 2], End = Ticks[Pass * 2 + 1];
+				const double Ms = End > Begin ? double(End - Begin) / 1.0e6 : 0.0;   // nanoseconds
+				if (TimestampInterval() > 0)
+				{
+					T.PassMs.FindOrAdd(Set.Names[Pass]) += Ms;
+				}
+				T.TotalMs += Ms;
+				T.SumMs += Ms;
+				if (TimestampInterval() > 0)
+				{
+					T.FrameMs.FindOrAdd(Set.Frame) += Ms;
+				}
+			}
+			wgpuBufferUnmap(Set.Read);
+		}
+		Set.bBusy = false;
+		GWebGPUExecutor.EndAsync();
+	};
+	wgpuBufferMapAsync(Set.Read, WGPUMapMode_Read, 0, size_t(Set.Names.Num()) * 2 * sizeof(uint64), Callback);
+	ReportTimestamps();
+}
+
+// ----------------------------------------------------------------------------------------------------------------------
+// The large-game web port R2: occlusion queries (WebGPUQueries.h)
+
+namespace
+{
+	constexpr uint32 MaxOcclusionQueries = 4096;   // per submission; queries past it read as visible
+	constexpr int32 NumOcclusionSets = 16;         // submissions in flight with their readback pending
+
+	struct FOcclusionSet
+	{
+		WGPUQuerySet QuerySet = nullptr;
+		WGPUBuffer Resolve = nullptr;   // QueryResolve | CopySrc
+		WGPUBuffer Read = nullptr;      // MapRead | CopyDst
+		struct FSlot { TRefCountPtr<FWebGPURenderQuery> Query; uint32 Generation; };
+		TArray<FSlot> Slots;            // by query index
+		bool bBusy = false;             // recording, or its map is pending
+		std::atomic<bool> bMapped{false};
+	};
+
+	struct FOcclusion
+	{
+		FOcclusionSet Sets[NumOcclusionSets];
+		int32 Current = -1;
+		bool bPassHasSet = false;                // the open render pass has the current set
+		FWebGPURenderQuery* Open = nullptr;      // the query begun in the open pass
+		uint64 Queries = 0, Unslotted = 0;       // since start
+	};
+
+	FOcclusion& OcclusionState()
+	{
+		static FOcclusion Occlusion;
+		return Occlusion;
+	}
+
+	std::atomic<bool> GOcclusionUsed{false};   // the engine made an occlusion query
+	/** UE59 R5 (review R2 gpu-3 #8): the generation check and the result store happen together, and a re-begin on the
+	 *  render thread cannot fall between them (native Dawn calls the map callback on its own thread) */
+	FCriticalSection GOcclusionResultLock;
+	std::atomic<uint64> GOcclusionNotReady{0}, GOcclusionRead{0};
+
+	/** Executor: a set whose readback finished drops its query references here, not in the map callback */
+	void RecycleOcclusionSet(FOcclusionSet& Set)
+	{
+		for (FOcclusionSet::FSlot& Slot : Set.Slots) { DeferRelease(Slot.Query); }
+		Set.Slots.Reset();
+		Set.bMapped.store(false);
+		Set.bBusy = false;
+	}
+}
+
+bool UE::WebGPU::OcclusionQueriesEnabled()
+{
+	// Opt-in (-WebGPUOcclusion) until the D3D12 device removal seen with it on one desktop GPU is understood;
+	// Wasm also sets r.AllowOcclusionQueries=False, and a large game's mobile profiles use occlusion feedback instead
+	static const bool bEnabled = FParse::Param(FCommandLine::Get(), TEXT("WebGPUOcclusion"));
+	return bEnabled;
+}
+
+WGPUQuerySet UE::WebGPU::NextPassOcclusionSet()
+{
+	FOcclusion& O = OcclusionState();
+	O.bPassHasSet = false;
+	if (!OcclusionQueriesEnabled() || !GOcclusionUsed.load(std::memory_order_relaxed))
+	{
+		return nullptr;
+	}
+	if (O.Current < 0)
+	{
+		for (int32 Index = 0; Index < NumOcclusionSets; ++Index)
+		{
+			FOcclusionSet& Set = O.Sets[Index];
+			if (Set.bBusy && Set.bMapped.load())
+			{
+				RecycleOcclusionSet(Set);
+			}
+			if (Set.bBusy)
+			{
+				continue;
+			}
+			if (!Set.QuerySet)
+			{
+				WGPUQuerySetDescriptor Desc = WGPU_QUERY_SET_DESCRIPTOR_INIT;
+				Desc.type = WGPUQueryType_Occlusion;
+				Desc.count = MaxOcclusionQueries;
+				Set.QuerySet = wgpuDeviceCreateQuerySet(GWebGPU.Device, &Desc);
+				WGPUBufferDescriptor BufferDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
+				BufferDesc.size = MaxOcclusionQueries * sizeof(uint64);
+				BufferDesc.usage = WGPUBufferUsage_QueryResolve | WGPUBufferUsage_CopySrc;
+				Set.Resolve = wgpuDeviceCreateBuffer(GWebGPU.Device, &BufferDesc);
+				BufferDesc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+				Set.Read = wgpuDeviceCreateBuffer(GWebGPU.Device, &BufferDesc);
+				// UE59 R5 (review R2 gpu-3 #9): a set that could not be made (out of memory, a lost device) is never used: a
+				// begin on a missing query set would invalidate the whole encoder
+				if (!Set.QuerySet || !Set.Resolve || !Set.Read)
+				{
+					if (Set.QuerySet) { wgpuQuerySetRelease(Set.QuerySet); Set.QuerySet = nullptr; }
+					if (Set.Resolve) { wgpuBufferRelease(Set.Resolve); Set.Resolve = nullptr; }
+					if (Set.Read) { wgpuBufferRelease(Set.Read); Set.Read = nullptr; }
+					static bool bLogged = false;
+					if (!bLogged) { bLogged = true; UE_LOGF(LogWebGPU, Warning, "WebGPU occlusion: could not create a query set; queries read as visible"); }
+					return nullptr;
+				}
+			}
+			Set.bBusy = true;
+			O.Current = Index;
+			break;
+		}
+		if (O.Current < 0)
+		{
+			return nullptr;   // every set still waits on its readback: this pass's queries read as visible
+		}
+	}
+	O.bPassHasSet = true;
+	return O.Sets[O.Current].QuerySet;
+}
+
+void UE::WebGPU::ReleaseOcclusionQueries()
+{
+	// UE59 R5 (review R2 gpu-3 #10): at RHI shutdown, before the device goes: the sets' GPU objects and the query references
+	FOcclusion& O = OcclusionState();
+	for (FOcclusionSet& Set : O.Sets)
+	{
+		Set.Slots.Reset();
+		if (Set.QuerySet) { wgpuQuerySetRelease(Set.QuerySet); Set.QuerySet = nullptr; }
+		if (Set.Resolve) { wgpuBufferRelease(Set.Resolve); Set.Resolve = nullptr; }
+		if (Set.Read) { wgpuBufferRelease(Set.Read); Set.Read = nullptr; }
+		Set.bBusy = false;
+		Set.bMapped.store(false);
+	}
+	O.Current = -1;
+	O.bPassHasSet = false;
+	O.Open = nullptr;
+}
+
+void UE::WebGPU::OnRenderPassEnded()
+{
+	FOcclusion& O = OcclusionState();
+	if (O.Open)
+	{
+		EndOcclusionQuery(O.Open);   // the engine ends its queries inside the pass; this keeps the encoder valid if not
+	}
+	O.bPassHasSet = false;
+}
+
+void UE::WebGPU::BeginOcclusionQuery(FWebGPURenderQuery* Query, uint32 Generation)
+{
+	BeginPendingLazyPass();   // 5.9: a lazy pass begins here, with its occlusion query set
+	FOcclusion& O = OcclusionState();
+	FExecState& S = Exec();
+	++O.Queries;
+	FOcclusionSet* Set = O.bPassHasSet && O.Current >= 0 ? &O.Sets[O.Current] : nullptr;
+	if (!S.Pass || !Set || O.Open || uint32(Set->Slots.Num()) >= MaxOcclusionQueries)
+	{
+		++O.Unslotted;
+		FScopeLock Scope(&GOcclusionResultLock);
+		if (Query->Generation.load() == Generation)
+		{
+			Query->Result.store(1);   // not measured: visible, as before
+			Query->bReady.store(true);
+		}
+		return;
+	}
+	const uint32 Index = uint32(Set->Slots.Num());
+	Set->Slots.Add({ Query, Generation });
+	O.Open = Query;
+	wgpuRenderPassEncoderBeginOcclusionQuery(S.Pass, Index);
+}
+
+void UE::WebGPU::EndOcclusionQuery(FWebGPURenderQuery* Query)
+{
+	FOcclusion& O = OcclusionState();
+	if (O.Open != Query || !Exec().Pass)
+	{
+		return;   // not begun in a pass (BeginOcclusionQuery already made it visible)
+	}
+	O.Open = nullptr;
+	wgpuRenderPassEncoderEndOcclusionQuery(Exec().Pass);
+}
+
+void UE::WebGPU::ResolveOcclusion(WGPUCommandEncoder Encoder)
+{
+	FOcclusion& O = OcclusionState();
+	if (O.Current < 0 || !Encoder)
+	{
+		return;
+	}
+	FOcclusionSet& Set = O.Sets[O.Current];
+	const uint32 Count = uint32(Set.Slots.Num());
+	if (Count)
+	{
+		wgpuCommandEncoderResolveQuerySet(Encoder, Set.QuerySet, 0, Count, Set.Resolve, 0);
+		wgpuCommandEncoderCopyBufferToBuffer(Encoder, Set.Resolve, 0, Set.Read, 0, uint64(Count) * sizeof(uint64));
+	}
+}
+
+void UE::WebGPU::OnOcclusionSubmitted()
+{
+	FOcclusion& O = OcclusionState();
+	if (O.Current < 0)
+	{
+		return;
+	}
+	const int32 Index = O.Current;
+	O.Current = -1;
+	O.bPassHasSet = false;
+	FOcclusionSet& Set = O.Sets[Index];
+	if (Set.Slots.Num() == 0)
+	{
+		Set.bBusy = false;
+		return;
+	}
+	GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while the map is pending
+	WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+	Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+	Callback.userdata1 = reinterpret_cast<void*>(intptr_t(Index));
+	Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView, void* User1, void*)
+	{
+		FOcclusionSet& Set = OcclusionState().Sets[int32(intptr_t(User1))];
+		const int32 Count = Set.Slots.Num();
+		const uint64* Samples = Status == WGPUMapAsyncStatus_Success
+			? static_cast<const uint64*>(wgpuBufferGetConstMappedRange(Set.Read, 0, size_t(Count) * sizeof(uint64))) : nullptr;
+		FScopeLock Scope(&GOcclusionResultLock);
+		for (int32 Slot = 0; Slot < Count; ++Slot)
+		{
+			FWebGPURenderQuery* Query = Set.Slots[Slot].Query.GetReference();
+			if (Query->Generation.load() == Set.Slots[Slot].Generation)   // a later begin of the same query wins
+			{
+				Query->Result.store(Samples ? Samples[Slot] : 1);
+				Query->bReady.store(true);
+			}
+		}
+		if (Status == WGPUMapAsyncStatus_Success)
+		{
+			wgpuBufferUnmap(Set.Read);
+		}
+		Set.bMapped.store(true);   // the executor recycles it (its references are released there)
+		GWebGPUExecutor.EndAsync();
+	};
+	wgpuBufferMapAsync(Set.Read, WGPUMapMode_Read, 0, size_t(Set.Slots.Num()) * sizeof(uint64), Callback);
+}
+
+void FWebGPUCommandContext::RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery)
+{
+	FWebGPURenderQuery* Query = static_cast<FWebGPURenderQuery*>(RenderQuery);
+	if (Query->Type != RQT_Occlusion || !OcclusionQueriesEnabled())
+	{
+		return;
+	}
+	// Render side: the result of an earlier begin is no longer this query's
+	uint32 Generation = 0;
+	{
+		FScopeLock Scope(&GOcclusionResultLock);
+		Generation = Query->Generation.fetch_add(1) + 1;
+		Query->bReady.store(false);
+	}
+	GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPURenderQuery>(Query), Generation]() mutable
+	{
+		BeginOcclusionQuery(Keep.GetReference(), Generation);
+		DeferRelease(Keep);
+	});
+}
+
+void FWebGPUCommandContext::RHIEndRenderQuery(FRHIRenderQuery* RenderQuery)
+{
+	FWebGPURenderQuery* Query = static_cast<FWebGPURenderQuery*>(RenderQuery);
+	if (Query->Type != RQT_Occlusion || !OcclusionQueriesEnabled())
+	{
+		return;
+	}
+	GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPURenderQuery>(Query)]() mutable
+	{
+		EndOcclusionQuery(Keep.GetReference());
+		DeferRelease(Keep);
+	});
+}
+
+FRenderQueryRHIRef FWebGPUDynamicRHI::RHICreateRenderQuery(ERenderQueryType QueryType)
+{
+	FWebGPURenderQuery* Query = new FWebGPURenderQuery();
+	Query->Type = QueryType;
+	if (QueryType == RQT_Occlusion)
+	{
+		GOcclusionUsed.store(true, std::memory_order_relaxed);
+	}
+	return Query;
+}
+
+bool FWebGPUDynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* RenderQueryRHI, uint64& OutResult, bool bWait, uint32 GPUIndex)
+{
+	FWebGPURenderQuery* Query = static_cast<FWebGPURenderQuery*>(RenderQueryRHI);
+	if (Query->Type != RQT_Occlusion)
+	{
+		// The engine's timestamp queries are not supported yet (P9); per-pass GPU time comes from -WebGPUTimestamps (w167)
+		OutResult = uint64(FPlatformTime::Cycles64());
+		return true;
+	}
+	// The large-game web port R2: never blocks, even with bWait (the browser main thread is the executor; the renderer asks for results a
+	// buffered frame or more after their begin, so most are back): not back yet is "no result", read as visible
+	if (!Query->bReady.load())
+	{
+		GOcclusionNotReady.fetch_add(1, std::memory_order_relaxed);
+		OutResult = 1;
+		return false;
+	}
+	GOcclusionRead.fetch_add(1, std::memory_order_relaxed);
+	OutResult = Query->Result.load();
+	return true;
+}

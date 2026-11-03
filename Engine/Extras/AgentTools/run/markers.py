@@ -20,7 +20,7 @@ Aliases kept for one release (PLAN.md 2.10, C-9), mapped onto the names above:
   -> BOOT page / runtime_ready when no BOOT line names them.
 Page-side lines the harness also counts: `HARNESS ABORT <text>`, `HARNESS SHOT <name>`, `WEBGPU ERROR <text>`,
 `WEBSMOKE PASS|FAIL`, `WEBGPUHELLO PASS|FAIL`, `RUNTIMETEST PASS|FAIL`
-(the HTML5 test programs).
+(the Wasm test programs).
 
 Exit codes (2.10): 0 ok, 1 error, 3 fatal or crash, 124 timeout, 125 no progress (dead), 126 hang, 130 killed.
 The harness tools add 2 for a setup error of their own (no stage, bad arguments), which never comes from a run.

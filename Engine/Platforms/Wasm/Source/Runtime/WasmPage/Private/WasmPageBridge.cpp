@@ -1,0 +1,439 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// UE59 WEB-9: the page bridge (WasmPageBridge.h). Events go to the page with MAIN_THREAD_ASYNC_EM_ASM: the game thread is a
+// pthread Worker, and the page's listeners live on the browser's main thread. Nothing here depends on logging, so Shipping
+// sends the same events.
+
+#include "WasmPageBridge.h"
+#include "HAL/IConsoleManager.h"
+#include "Engine/Engine.h"
+#include "GameFramework/GameUserSettings.h"
+#include "Internationalization/Internationalization.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Misc/Parse.h"
+#include "Modules/ModuleManager.h"
+#include "UObject/UObjectGlobals.h"
+
+#include <atomic>
+#include <stdio.h>
+
+#if PLATFORM_WASM
+#include <emscripten/em_asm.h>
+#include <emscripten/em_js.h>
+#include <emscripten/html5.h>
+#include <emscripten/proxying.h>
+#include <emscripten/threading.h>
+#endif
+
+IMPLEMENT_MODULE(FDefaultModuleImpl, WasmPage);
+
+#if PLATFORM_WASM && !UE_BUILD_SHIPPING
+// The page's command channel: window.ueExec(cmd) queues a console command on the browser main thread, which hands it to
+// the game thread through a buffer in wasm memory (UE::WasmPage::PollExec). Neither side waits for the other (a
+// synchronous proxy from the game thread to the main thread deadlocked the game). Commands typed into DevTools or sent by
+// the harness (page.evaluate) reach the engine without keyboard focus or pointer lock.
+namespace UE::WasmPage
+{
+	static constexpr int32 ExecBufferSize = 1024;
+	alignas(4) static char GExecBuffer[ExecBufferSize];
+	static std::atomic<int32> GExecFull{ 0 }; // 1: the main thread wrote a command into GExecBuffer, the game thread has not run it
+}
+
+/** Main thread: installs window.ueExec over the buffer and its flag (offsets into wasm memory) */
+EM_JS(void, WasmPage_InstallExec, (double BufferOffset, double FlagOffset, int Size), {
+	if (globalThis.ueExec) { return; }
+	var Queue = [];
+	var Drain = function() {
+		var Flag = new Int32Array(HEAP8.buffer, FlagOffset, 1);
+		if (Queue.length === 0 || Atomics.load(Flag, 0) !== 0) { return; }
+		var Command = Queue.shift();
+		var Bytes = new Uint8Array(HEAP8.buffer, BufferOffset, Size);
+		var Length = 0;
+		for (var Index = 0; Index < Command.length && Length < Size - 1; ++Index) {
+			var Code = Command.charCodeAt(Index);
+			Bytes[Length++] = Code < 128 ? Code : 63; // console commands are ASCII; anything else becomes '?'
+		}
+		Bytes[Length] = 0;
+		Atomics.store(Flag, 0, 1);
+	};
+	globalThis.ueExec = function(Command) { Queue.push(String(Command)); Drain(); return "queued: " + Command; };
+	setInterval(Drain, 50);
+	console.log("PAGE ueExec ready: window.ueExec(\"<console command>\")");
+});
+#endif
+
+namespace UE::WasmPage
+{
+	// UE59 POL-10: boot markers on the page's clock. wasm-harness.js passes -UERunTimeOrigin=<performance.timeOrigin, ms since
+	// the epoch> (the harness's -UERun* switch family; -WebTimeOrigin= is read as an old name); a marker's time is the epoch now
+	// minus that origin, so it lines up with the page's own UE_RUN BOOT lines (page, wasm_compiled, runtime_ready). Without the
+	// switch the times are ms since the engine's first marker. The markers are always printed (no -UERunHarness needed): printf
+	// reaches the page's console in every configuration (Shipping strips UE_LOG), and the web harness reads them there, so
+	// -UERunMarkerLog=/-UERunFrameLog=/-ResultFile= (file outputs of the native runner) do not apply on Wasm.
+	static double GTimeOriginMs = -1.0;
+	static double EpochNowMs()
+	{
+#if PLATFORM_WASM
+		return emscripten_date_now();
+#else
+		return FPlatformTime::Seconds() * 1000.0;
+#endif
+	}
+	// A marker taken before the engine has its command line (StartOfEnginePreInit runs before FCommandLine::Set, and
+	// FCommandLine::Get() is fatal then: A14's first EMA runs) waits here with its epoch time until the origin can be read
+	struct FPendingMarker
+	{
+		const char* Phase;
+		double EpochMs;
+	};
+	static FPendingMarker GPendingMarkers[4];
+	static int32 GPendingCount = 0;
+
+	static void PrintMarker(const char* Phase, double EpochMs)
+	{
+		printf("UE_RUN BOOT %s %lld\n", Phase, (long long)(EpochMs - GTimeOriginMs));
+		fflush(stdout);
+	}
+
+	static void BootMarker(const char* Phase)
+	{
+		const double Now = EpochNowMs();
+		if (GTimeOriginMs < 0.0)
+		{
+			if (!FCommandLine::IsInitialized())
+			{
+				if (GPendingCount < UE_ARRAY_COUNT(GPendingMarkers))
+				{
+					GPendingMarkers[GPendingCount++] = { Phase, Now };
+				}
+				return;
+			}
+			FString Origin;
+			const TCHAR* Cmd = FCommandLine::Get();
+			GTimeOriginMs = (FParse::Value(Cmd, TEXT("-UERunTimeOrigin="), Origin) || FParse::Value(Cmd, TEXT("-WebTimeOrigin="), Origin))
+				? FCString::Atod(*Origin) : (GPendingCount ? GPendingMarkers[0].EpochMs : Now);
+			for (int32 Index = 0; Index < GPendingCount; ++Index)
+			{
+				PrintMarker(GPendingMarkers[Index].Phase, GPendingMarkers[Index].EpochMs);
+			}
+			GPendingCount = 0;
+		}
+		PrintMarker(Phase, Now);
+	}
+
+	static FDelayedAutoRegisterHelper GPreInitMarker(EDelayedRegisterRunPhase::StartOfEnginePreInit, []() { BootMarker("engine_preinit"); });
+
+	static TAutoConsoleVariable<int32> CVarReadyRule(
+		TEXT("web.ReadyRule"), 1,
+		TEXT("How the page learns that the game is ready (the loading cover lifts).\n")
+		TEXT(" 0: only when the game calls FWasmPageBridge::MarkReady()\n")
+		TEXT(" 1: web.ReadyFrames frames after the startup level loaded, with no async package loading and no hold (default)"),
+		ECVF_Default);
+
+	static TAutoConsoleVariable<int32> CVarReadyFrames(
+		TEXT("web.ReadyFrames"), 5,
+		TEXT("Frames presented after the startup level loaded before the default ready rule says the game is ready (5: the cover\n")
+		TEXT("lifts on a settled picture, not on the first frame)."),
+		ECVF_Default);
+
+	struct FState
+	{
+		bool bReady = false;
+		bool bLevelLoaded = false;
+		bool bFirstFrameSent = false;
+		int32 FramesSinceLevel = 0;
+		int32 MostAsyncPackages = 0;
+		double LastProgress = -1.0;
+		double ReadyAtSeconds = 0.0;
+		bool bExitRequested = false;
+		TSet<FName> Holds;
+	};
+
+	// -UERunExitAfterReady=<seconds> (the harness's switch, Engine/Extras/AgentTools/run/fixtures.json): run that long after the
+	// ready signal, print "UE_RUN DONE 0" and ask the engine to exit (a scripted run ends by itself). Negative or absent: off
+	static double ExitAfterReadySeconds()
+	{
+		static double Value = -2.0;
+		if (Value < -1.5)
+		{
+			FString Text;
+			Value = FParse::Value(FCommandLine::Get(), TEXT("-UERunExitAfterReady="), Text) ? FCString::Atod(*Text) : -1.0;
+		}
+		return Value;
+	}
+
+	static FState& State()
+	{
+		static FState Instance;
+		return Instance;
+	}
+
+	static void OnPostLoadMap(UWorld* /*World*/)
+	{
+		FState& S = State();
+		if (!S.bLevelLoaded)
+		{
+			S.bLevelLoaded = true;
+			S.FramesSinceLevel = 0;
+			BootMarker("map_loaded");
+		}
+	}
+
+#if PLATFORM_WASM && !UE_BUILD_SHIPPING
+	/** Game thread, end of frame: runs the command window.ueExec handed over (one per frame; the page refills every 50 ms) */
+	static void PollExec()
+	{
+		if (!GEngine || GExecFull.load(std::memory_order_acquire) == 0)
+		{
+			return;
+		}
+		GExecBuffer[ExecBufferSize - 1] = 0;
+		const FString Command = UTF8_TO_TCHAR(GExecBuffer);
+		printf("WasmPage: exec %s\n", GExecBuffer);
+		fflush(stdout);
+		GExecFull.store(0, std::memory_order_release);
+		GEngine->DeferredCommands.Add(Command);
+	}
+#endif
+
+	static void OnEndFrame()
+	{
+#if PLATFORM_WASM && !UE_BUILD_SHIPPING
+		PollExec();
+#endif
+		FState& S = State();
+		if (S.bReady)
+		{
+			const double ExitAfter = ExitAfterReadySeconds();
+			if (ExitAfter >= 0.0 && !S.bExitRequested && FPlatformTime::Seconds() - S.ReadyAtSeconds >= ExitAfter)
+			{
+				S.bExitRequested = true;
+				printf("UE_RUN DONE 0\n");
+				fflush(stdout);
+				FPlatformMisc::RequestExit(false, TEXT("UERunExitAfterReady"));
+			}
+			return;
+		}
+
+		// Loading progress while packages stream in (the startup level's own load blocks the game thread, so the page eases
+		// over that stretch; wasm-play.js)
+		const int32 Pending = GetNumAsyncPackages();
+		S.MostAsyncPackages = FMath::Max(S.MostAsyncPackages, Pending);
+		if (S.MostAsyncPackages > 0)
+		{
+			const double Fraction = S.bLevelLoaded && Pending == 0 ? 1.0 : 1.0 - double(Pending) / double(S.MostAsyncPackages);
+			if (Fraction - S.LastProgress >= 0.01 || (Fraction >= 1.0 && S.LastProgress < 1.0))
+			{
+				S.LastProgress = Fraction;
+				FWasmPageBridge::DispatchProgress("ue-progress", Fraction);
+			}
+		}
+
+		if (!S.bLevelLoaded)
+		{
+			return;
+		}
+		++S.FramesSinceLevel;
+		if (!S.bFirstFrameSent)
+		{
+			S.bFirstFrameSent = true;
+			BootMarker("first_frame");
+			FWasmPageBridge::DispatchEvent("ue-first-frame");
+			FWasmPageBridge::DispatchEvent("ue-engine-ready");   // old name, for one release
+		}
+		if (CVarReadyRule.GetValueOnGameThread() == 1 && S.Holds.Num() == 0 && Pending == 0 && !IsAsyncLoading()
+			&& S.FramesSinceLevel >= FMath::Max(1, CVarReadyFrames.GetValueOnGameThread()))
+		{
+			FWasmPageBridge::MarkReady();
+		}
+	}
+
+	// UE59 POL-7: the page's first-visit GPU check passes a starting resolution and quality (wasm-compat.js startArgs):
+	// -WebScreenPercentage=NN and -WebQualityPreset=Low|Medium|High|Epic|Cinematic. They apply once, as game settings, and
+	// only while the player has no saved scalability settings (GameUserSettings [ScalabilityGroups]), so a choice made in a
+	// game's menu stands. The result is a UE_RUN CONFIG line
+	static void ApplyWebStartSettings()
+	{
+		const TCHAR* Cmd = FCommandLine::Get();
+		int32 ScreenPercentage = 0;
+		FString Preset;
+		const bool bHasSp = FParse::Value(Cmd, TEXT("-WebScreenPercentage="), ScreenPercentage) && ScreenPercentage >= 25 && ScreenPercentage <= 200;
+		const bool bHasPreset = FParse::Value(Cmd, TEXT("-WebQualityPreset="), Preset);
+		if (!bHasSp && !bHasPreset)
+		{
+			return;
+		}
+		const bool bSaved = GConfig && GConfig->DoesSectionExist(TEXT("ScalabilityGroups"), GGameUserSettingsIni);
+		int32 Level = -1;
+		const TCHAR* Names[] = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic"), TEXT("Cinematic") };
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Names); ++Index)
+		{
+			if (Preset.Equals(Names[Index], ESearchCase::IgnoreCase))
+			{
+				Level = Index;
+			}
+		}
+		// Review P34: through UGameUserSettings, so the game's own ApplySettings() keeps these levels (setting only the cvars,
+		// its first ApplySettings() restored the defaults it had loaded). Its resolution scale stops at 100 %
+		UGameUserSettings* UserSettings = (!bSaved && GEngine) ? GEngine->GetGameUserSettings() : nullptr;
+		if (UserSettings)
+		{
+			if (Level >= 0)
+			{
+				UserSettings->SetOverallScalabilityLevel(Level);
+			}
+			if (bHasSp)
+			{
+				UserSettings->SetResolutionScaleValueEx(static_cast<float>(ScreenPercentage));
+			}
+			UserSettings->ApplyNonResolutionSettings();
+		}
+		else if (!bSaved)
+		{
+			if (bHasSp)
+			{
+				if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
+				{
+					Var->Set(ScreenPercentage, ECVF_SetByGameSetting);
+				}
+			}
+			if (Level >= 0)
+			{
+				const TCHAR* Groups[] = { TEXT("sg.ViewDistanceQuality"), TEXT("sg.AntiAliasingQuality"), TEXT("sg.ShadowQuality"),
+					TEXT("sg.GlobalIlluminationQuality"), TEXT("sg.ReflectionQuality"), TEXT("sg.PostProcessQuality"), TEXT("sg.TextureQuality"),
+					TEXT("sg.EffectsQuality"), TEXT("sg.FoliageQuality"), TEXT("sg.ShadingQuality"), TEXT("sg.LandscapeQuality") };
+				for (const TCHAR* Group : Groups)
+				{
+					if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(Group))
+					{
+						Var->Set(Level, ECVF_SetByGameSetting);
+					}
+				}
+			}
+		}
+		printf("UE_RUN CONFIG {\"web_screen_percentage\":%d,\"web_quality_preset\":\"%s\",\"applied\":%s,\"reason\":\"%s\"}\n",
+			bHasSp ? ScreenPercentage : 0, TCHAR_TO_UTF8(*Preset), bSaved ? "false" : "true",
+			bSaved ? "saved scalability settings exist" : (bHasPreset && Level < 0 ? "unknown preset" : "first start"));
+		fflush(stdout);
+	}
+
+	// The startup level loads in GEngine->Start(), which FEngineLoop::Init runs before EndOfEngineInit (LaunchEngineLoop.cpp:
+	// OnPostEngineInit 4835, Start 4879, EndOfEngineInit 4968): registered there, the bridge never saw the level load and never
+	// sent ready (the page's 120 s fallback lifted the cover). The delegates go in as soon as the object system
+	// is up; the engine_init marker and the start settings run at OnPostEngineInit, before the startup level loads
+	// Review P32: the browser's language is a default, not an override: -WebBrowserLang=<tag> (wasm-loader.js, from
+	// navigator.language) applies only when neither -culture= nor a saved or configured culture (GameUserSettings, Game,
+	// Engine [Internationalization] Culture) names one; -culture= on the page would override the player's saved choice
+	static void ApplyDefaultCulture()
+	{
+		FString Culture;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("-WebBrowserLang="), Culture) || Culture.IsEmpty())
+		{
+			return;
+		}
+		// (the switch's name holds none of the engine's own keys: CULTURE=, LANGUAGE=, LOCALE=)
+		bool bNamed = false;
+		FString Named;
+		for (const TCHAR* Key : { TEXT("CULTURE="), TEXT("LANGUAGE="), TEXT("LOCALE=") })
+		{
+			bNamed = bNamed || (FParse::Value(FCommandLine::Get(), Key, Named) && !Named.IsEmpty());
+		}
+		for (const FString* Ini : { &GGameUserSettingsIni, &GGameIni, &GEngineIni })
+		{
+			for (const TCHAR* Key : { TEXT("Culture"), TEXT("Language"), TEXT("Locale") })
+			{
+				bNamed = bNamed || (GConfig && GConfig->GetString(TEXT("Internationalization"), Key, Named, *Ini) && !Named.IsEmpty());
+			}
+		}
+		const bool bApplied = !bNamed && FInternationalization::Get().SetCurrentCulture(Culture);
+		printf("UE_RUN CONFIG {\"web_default_culture\":\"%s\",\"applied\":%s}\n", TCHAR_TO_UTF8(*Culture.Left(32).Replace(TEXT("\""), TEXT(""))), bApplied ? "true" : "false");
+		fflush(stdout);
+	}
+
+	static FDelayedAutoRegisterHelper GRegister(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+	{
+		ApplyDefaultCulture();
+		FCoreDelegates::GetOnPostEngineInit().AddStatic([]()
+		{
+			BootMarker("engine_init");
+			ApplyWebStartSettings();
+#if PLATFORM_WASM && !UE_BUILD_SHIPPING
+			emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+				[](void*) { WasmPage_InstallExec(double(UPTRINT(GExecBuffer)), double(UPTRINT(&GExecFull)), ExecBufferSize); }, nullptr);
+#endif
+		});
+		FCoreUObjectDelegates::PostLoadMapWithWorld.AddStatic(&OnPostLoadMap);
+		FCoreDelegates::OnEndFrame.AddStatic(&OnEndFrame);
+		// UE59 POL-8: the page shows its end card when the engine exits (QuitGame, the console's exit, -UERunExitAfterReady);
+		// a critical error is code 3 (PLAN.md 2.10's exit codes), else 0
+		FCoreDelegates::OnEnginePreExit.AddStatic([]()
+		{
+			FWasmPageBridge::DispatchExit(GIsCriticalError ? 3 : 0);
+		});
+	});
+}
+
+void FWasmPageBridge::MarkReady()
+{
+	UE::WasmPage::FState& S = UE::WasmPage::State();
+	if (S.bReady)
+	{
+		return;
+	}
+	S.bReady = true;
+	S.ReadyAtSeconds = FPlatformTime::Seconds();
+	UE::WasmPage::BootMarker("ready");
+	// The console line first: a page whose build prints lifts its cover on the line (wasm-play.js), which comes after the
+	// frame's own output
+	printf("UE_RUN READY\n");
+	fflush(stdout);
+	DispatchEvent("ue-ready");
+	DispatchEvent("ue-site-ready");    // old names, for one release
+	DispatchEvent("ue-interactive");
+}
+
+bool FWasmPageBridge::IsReady()
+{
+	return UE::WasmPage::State().bReady;
+}
+
+void FWasmPageBridge::HoldReady(FName Reason)
+{
+	UE::WasmPage::State().Holds.Add(Reason);
+}
+
+void FWasmPageBridge::ReleaseReady(FName Reason)
+{
+	UE::WasmPage::State().Holds.Remove(Reason);
+}
+
+void FWasmPageBridge::DispatchEvent(const char* EventName)
+{
+#if PLATFORM_WASM
+	MAIN_THREAD_ASYNC_EM_ASM({
+		if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new CustomEvent(UTF8ToString($0)));
+	}, EventName);
+#endif
+}
+
+void FWasmPageBridge::DispatchExit(int32 Code)
+{
+#if PLATFORM_WASM
+	// done: the engine already printed "UE_RUN DONE" (-UERunExitAfterReady), so the page does not print it again
+	const int32 bDoneLogged = UE::WasmPage::State().bExitRequested ? 1 : 0;
+	MAIN_THREAD_ASYNC_EM_ASM({
+		if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new CustomEvent('ue-exit', { detail: { code: $0, done: !!$1 } }));
+	}, Code, bDoneLogged);
+#endif
+}
+
+void FWasmPageBridge::DispatchProgress(const char* EventName, double Fraction)
+{
+#if PLATFORM_WASM
+	MAIN_THREAD_ASYNC_EM_ASM({
+		if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new CustomEvent(UTF8ToString($0), { detail: { fraction: $1 } }));
+	}, EventName, Fraction);
+#endif
+}

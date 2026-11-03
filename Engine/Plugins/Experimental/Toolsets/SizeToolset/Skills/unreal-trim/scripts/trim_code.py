@@ -1,4 +1,4 @@
-"""Code size attribution for a wasm (HTML5) or a Windows exe/dll: bytes by module, plugin and section.
+"""Code size attribution for a wasm (Wasm) or a Windows exe/dll: bytes by module, plugin and section.
 
   trim_code.py relink --rsp <Target>.js.rsp --out <dir> [--emcc <emcc>] [--dry-run]
       Re-runs a wasm link from UBT's response file into <dir> with a linker map (-Wl,-Map) and a symbol map
@@ -44,9 +44,9 @@ def rsp_tokens(path):
 
 
 def find_emxx():
-    """em++ (UBT's link driver; emcc would not link libc++): HTML5_EMSDK_ROOT or EMSDK, then PATH (R4 T10)."""
+    """em++ (UBT's link driver; emcc would not link libc++): WASM_EMSDK_ROOT or EMSDK, then PATH (R4 T10)."""
     import shutil
-    for root in (os.environ.get('HTML5_EMSDK_ROOT'), os.environ.get('EMSDK')):
+    for root in (os.environ.get('WASM_EMSDK_ROOT'), os.environ.get('EMSDK')):
         if root:
             for name in ('em++.exe', 'em++.bat', 'em++'):
                 p = os.path.join(root, 'upstream', 'emscripten', name)

@@ -3,7 +3,7 @@
   python native_run.py run --exe fake_game.py --fixture boot --out <dir>       (or: python native_run.py selftest)
 
 Reads the harness switches (-UERunFrameLog=, -UERunMarkerLog=, -UERunExitAfterReady=) and its own: -FakeLegacy (the large-game web port's and
-Excavator's spellings), -FakeNoExit (no exit switch honoured: the harness must stop it), -FakeSmoke (an HTML5 test program's
+Excavator's spellings), -FakeNoExit (no exit switch honoured: the harness must stop it), -FakeSmoke (an Wasm test program's
 WEBSMOKE PASS), -FakeCrash (a callstack and exit 3 without UE_RUN DONE), -FakeDone=<code>, -FakeStub, -FakeDialog (a fatal
 line, then a hang), -FakeHang (no output, no CPU), -FakeBusy (no output, CPU), -FakeSpeed=<x> (engine seconds per wall second; default 200).
 """

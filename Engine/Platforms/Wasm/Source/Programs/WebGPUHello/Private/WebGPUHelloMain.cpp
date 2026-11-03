@@ -1,0 +1,764 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// w161 (Docs/Plans/browser-port.md P2.3): tests of the WebGPU RHI through UE's RHI command lists, each into a 256x256
+// offscreen target read back with ReadSurfaceData. Prints one line per test and WEBGPUHELLO PASS or WEBGPUHELLO FAIL <test>.
+// Natively: Dawn on D3D12. In the browser: emdawnwebgpu; with -present the T2 triangle also goes to the page's canvas.
+
+#include "CoreMinimal.h"
+#include "RequiredProgramMainCPPInclude.h"
+#include "DynamicRHI.h"
+#include "RHI.h"
+#include "RHICommandList.h"
+#include "RHIResourceUtils.h"
+#include "RHIStaticStates.h"
+#include "PipelineStateCache.h"
+#include "RenderResource.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "Modules/ModuleManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/DataDrivenPlatformInfoRegistry.h"
+#include "WebGPUShaderCode.h"
+#include "WebGPURHI.h"
+#if PLATFORM_WASM
+#include "WasmStartup.h"
+#endif
+
+DEFINE_LOG_CATEGORY_STATIC(LogWebGPUHello, Log, All);
+
+IMPLEMENT_APPLICATION(WebGPUHello, "WebGPUHello");
+
+namespace
+{
+	constexpr int32 TestSize = 256;
+	int32 GFailures = 0;
+	FString GFirstFailure;
+
+	void Report(const TCHAR* Name, bool bPassed, const FString& Detail)
+	{
+		const FString Line = FString::Printf(TEXT("WEBGPUHELLO %s %s %s"), bPassed ? TEXT("test-pass") : TEXT("test-fail"), Name, *Detail);
+		FPlatformMisc::LocalPrint(*Line);
+		UE_LOGF(LogWebGPUHello, Display, "%ls", *Line);
+		if (!bPassed && GFailures++ == 0)
+		{
+			GFirstFailure = Name;
+		}
+	}
+
+	bool Near(FColor A, FColor B, int32 Tolerance = 3)
+	{
+		return FMath::Abs(int32(A.R) - B.R) <= Tolerance && FMath::Abs(int32(A.G) - B.G) <= Tolerance && FMath::Abs(int32(A.B) - B.B) <= Tolerance && FMath::Abs(int32(A.A) - B.A) <= Tolerance;
+	}
+
+	FString ColorText(FColor C) { return FString::Printf(TEXT("(%d,%d,%d,%d)"), C.R, C.G, C.B, C.A); }
+
+	/** Writes a PPM next to the log (no image libraries in this program) */
+	void SaveImage(const TCHAR* Name, const TArray<FColor>& Pixels, int32 Width, int32 Height)
+	{
+		TArray<uint8> Bytes;
+		const FAnsiString Header = FAnsiString::Printf("P6\n%d %d\n255\n", Width, Height);
+		Bytes.Append(reinterpret_cast<const uint8*>(*Header), Header.Len());
+		for (const FColor& C : Pixels) { Bytes.Add(C.R); Bytes.Add(C.G); Bytes.Add(C.B); }
+		FFileHelper::SaveArrayToFile(Bytes, *FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("WebGPUHello"), FString(Name) + TEXT(".ppm")));
+	}
+
+	// ------------------------------------------------------------------------------------------------------------------
+	// Shaders (hand-written WGSL in the RHI's container format)
+
+	FWebGPUShaderBinding UniformBinding(uint8 Group, uint8 Binding, uint32 Bytes)
+	{
+		FWebGPUShaderBinding B; B.Group = Group; B.Binding = Binding; B.Kind = EWebGPUBindingKind::UniformBuffer; B.bPackedGlobals = 1; B.UniformSize = Bytes; return B;
+	}
+
+	FWebGPUShaderBinding TextureBinding(uint8 Group, uint8 Binding, uint16 Index)
+	{
+		FWebGPUShaderBinding B; B.Group = Group; B.Binding = Binding; B.Kind = EWebGPUBindingKind::SampledTexture; B.UEIndex = Index; return B;
+	}
+
+	FWebGPUShaderBinding SamplerBinding(uint8 Group, uint8 Binding, uint16 Index)
+	{
+		FWebGPUShaderBinding B; B.Group = Group; B.Binding = Binding; B.Kind = EWebGPUBindingKind::Sampler; B.UEIndex = Index; return B;
+	}
+
+	FWebGPUShaderBinding StorageBinding(uint8 Group, uint8 Binding, uint16 Index)
+	{
+		FWebGPUShaderBinding B; B.Group = Group; B.Binding = Binding; B.Kind = EWebGPUBindingKind::StorageBuffer; B.UEIndex = Index; return B;
+	}
+
+	// A read-only storage buffer bound through an SRV (T13's scatter source and instance data; from the large-game web port f1a357e)
+	FWebGPUShaderBinding StorageReadBinding(uint8 Group, uint8 Binding, uint16 Index)
+	{
+		FWebGPUShaderBinding B; B.Group = Group; B.Binding = Binding; B.Kind = EWebGPUBindingKind::StorageBufferRead; B.UEIndex = Index; return B;
+	}
+
+	template <typename TShaderRef>
+	TShaderRef MakeShader(EWebGPUShaderStage Stage, const char* Wgsl, TArray<FWebGPUShaderBinding> Bindings = {}, TArray<FWebGPUVertexInput> Inputs = {}, const char* Entry = "main")
+	{
+		TArray<uint8> Code = WebGPUWriteShaderCode(Stage, Bindings, Inputs, FAnsiStringView(Entry), FAnsiStringView(Wgsl));
+		// An empty optional-data trailer, as the shader compiler finalizes every shader (its size counts itself)
+		const int32 OptionalDataSize = sizeof(int32);
+		Code.Append(reinterpret_cast<const uint8*>(&OptionalDataSize), sizeof(OptionalDataSize));
+		const FRHICreateShaderDesc Desc(Code);
+		if constexpr (std::is_same_v<TShaderRef, FVertexShaderRHIRef>) { return RHICreateVertexShader(Desc); }
+		else if constexpr (std::is_same_v<TShaderRef, FPixelShaderRHIRef>) { return RHICreatePixelShader(Desc); }
+		else { return RHICreateComputeShader(Desc); }
+	}
+
+	// Positions in clip space from a vertex buffer (attribute 0, float2) and a color from the packed globals
+	const char* VSPositions = R"WGSL(
+struct Globals { Offset : vec4f, Color : vec4f };
+@group(0) @binding(0) var<uniform> G : Globals;
+struct Out { @builtin(position) Pos : vec4f, @location(0) Color : vec4f };
+@vertex fn main(@location(0) P : vec3f) -> Out {
+	var O : Out;
+	O.Pos = vec4f(P.xy * G.Offset.w + G.Offset.xy, P.z, 1.0);
+	O.Color = G.Color;
+	return O;
+})WGSL";
+
+	const char* PSColor = R"WGSL(
+@fragment fn main(@location(0) Color : vec4f) -> @location(0) vec4f { return Color; })WGSL";
+
+	// A full-target quad from the vertex index, with UVs, for texture sampling
+	const char* VSQuad = R"WGSL(
+struct Out { @builtin(position) Pos : vec4f, @location(0) Uv : vec2f };
+@vertex fn main(@builtin(vertex_index) Id : u32) -> Out {
+	var Corners = array<vec2f, 6>(vec2f(0,0), vec2f(1,0), vec2f(0,1), vec2f(0,1), vec2f(1,0), vec2f(1,1));
+	let C = Corners[Id];
+	var O : Out;
+	O.Pos = vec4f(C.x * 2.0 - 1.0, 1.0 - C.y * 2.0, 0.5, 1.0);
+	O.Uv = C;
+	return O;
+})WGSL";
+
+	const char* PSTexture = R"WGSL(
+@group(1) @binding(0) var T : texture_2d<f32>;
+@group(1) @binding(1) var S : sampler;
+@fragment fn main(@location(0) Uv : vec2f) -> @location(0) vec4f { return textureSample(T, S, Uv); })WGSL";
+
+	const char* CSFill = R"WGSL(
+@group(0) @binding(0) var<storage, read_write> Data : array<u32>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) Id : vec3u) {
+	if (Id.x < arrayLength(&Data)) { Data[Id.x] = Id.x * 3u + 7u; }
+})WGSL";
+
+	struct FShaders
+	{
+		FVertexShaderRHIRef Positions, Quad;
+		FPixelShaderRHIRef Color, Texture;
+		FComputeShaderRHIRef Fill;
+		FVertexDeclarationRHIRef Float3;
+	} GShaders;
+
+	void CreateShaders()
+	{
+		TArray<FWebGPUVertexInput> PositionInput;
+		PositionInput.Add({ 0, 0, 3, 0 });
+		GShaders.Positions = MakeShader<FVertexShaderRHIRef>(EWebGPUShaderStage::Vertex, VSPositions, { UniformBinding(0, 0, 32) }, PositionInput);
+		GShaders.Color = MakeShader<FPixelShaderRHIRef>(EWebGPUShaderStage::Pixel, PSColor);
+		GShaders.Quad = MakeShader<FVertexShaderRHIRef>(EWebGPUShaderStage::Vertex, VSQuad);
+		GShaders.Texture = MakeShader<FPixelShaderRHIRef>(EWebGPUShaderStage::Pixel, PSTexture, { TextureBinding(1, 0, 0), SamplerBinding(1, 1, 0) });
+		GShaders.Fill = MakeShader<FComputeShaderRHIRef>(EWebGPUShaderStage::Compute, CSFill, { StorageBinding(0, 0, 0) });
+		FVertexDeclarationElementList Elements;
+		Elements.Add(FVertexElement(0, 0, VET_Float3, 0, sizeof(FVector3f)));
+		GShaders.Float3 = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+	}
+
+	// ------------------------------------------------------------------------------------------------------------------
+	// Helpers
+
+	FTextureRHIRef MakeTarget(FRHICommandListImmediate& RHICmdList, const TCHAR* Name, EPixelFormat Format = PF_R8G8B8A8, FLinearColor Clear = FLinearColor::Black, int32 Samples = 1)
+	{
+		const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(Name, TestSize, TestSize, Format)
+			.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
+			.SetClearValue(FClearValueBinding(Clear)).SetNumSamples(Samples).SetInitialState(ERHIAccess::RTV);
+		return RHICmdList.CreateTexture(Desc);
+	}
+
+	FTextureRHIRef MakeDepth(FRHICommandListImmediate& RHICmdList)
+	{
+		const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("Depth"), TestSize, TestSize, PF_DepthStencil)
+			.SetFlags(ETextureCreateFlags::DepthStencilTargetable).SetClearValue(FClearValueBinding::DepthZero).SetInitialState(ERHIAccess::DSVWrite);
+		return RHICmdList.CreateTexture(Desc);
+	}
+
+	TArray<FColor> Read(FRHICommandListImmediate& RHICmdList, FRHITexture* Texture)
+	{
+		TArray<FColor> Pixels;
+		RHICmdList.ReadSurfaceData(Texture, FIntRect(0, 0, TestSize, TestSize), Pixels, FReadSurfaceDataFlags());
+		return Pixels;
+	}
+
+	FColor At(const TArray<FColor>& Pixels, int32 X, int32 Y) { return Pixels.IsValidIndex(Y * TestSize + X) ? Pixels[Y * TestSize + X] : FColor(1, 2, 3, 4); }
+
+	FBufferRHIRef MakeVertices(FRHICommandListImmediate& RHICmdList, TConstArrayView<FVector3f> Vertices)
+	{
+		return UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("Vertices"), Vertices);
+	}
+
+	void SetColorPipeline(FRHICommandListImmediate& RHICmdList, FRHITexture* Target, ERasterizerCullMode Cull = CM_None, bool bDepth = false, int32 Samples = 1)
+	{
+		FGraphicsPipelineStateInitializer Init;
+		RHICmdList.ApplyCachedRenderTargets(Init);
+		Init.BoundShaderState.VertexDeclarationRHI = GShaders.Float3;
+		Init.BoundShaderState.VertexShaderRHI = GShaders.Positions;
+		Init.BoundShaderState.PixelShaderRHI = GShaders.Color;
+		Init.BlendState = TStaticBlendState<>::GetRHI();
+		Init.RasterizerState = Cull == CM_CW ? TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI() : (Cull == CM_CCW ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_None>::GetRHI());
+		Init.DepthStencilState = bDepth ? TStaticDepthStencilState<true, CF_Greater>::GetRHI() : TStaticDepthStencilState<false, CF_Always>::GetRHI();
+		Init.PrimitiveType = PT_TriangleList;
+		SetGraphicsPipelineState(RHICmdList, Init, 0);
+	}
+
+	void SetGlobals(FRHICommandListImmediate& RHICmdList, FVector4f Offset, FLinearColor Color)
+	{
+		const float Data[8] = { Offset.X, Offset.Y, Offset.Z, Offset.W, Color.R, Color.G, Color.B, Color.A };
+		FRHIBatchedShaderParameters& Parameters = RHICmdList.GetScratchShaderParameters();
+		Parameters.SetShaderParameter(0, 0, sizeof(Data), Data);
+		RHICmdList.SetBatchedShaderParameters(GShaders.Positions.GetReference(), Parameters);
+	}
+
+	// ------------------------------------------------------------------------------------------------------------------
+	// Tests
+
+	void T1Clear(FRHICommandListImmediate& RHICmdList)
+	{
+		FTextureRHIRef Target = MakeTarget(RHICmdList, TEXT("T1"), PF_R8G8B8A8, FLinearColor(0.0f, 0.5f, 1.0f, 1.0f));
+		FRHIRenderPassInfo Pass(Target, ERenderTargetActions::Clear_Store);
+		RHICmdList.BeginRenderPass(Pass, TEXT("T1"));
+		RHICmdList.EndRenderPass();
+		const TArray<FColor> Pixels = Read(RHICmdList, Target);
+		const FColor C = At(Pixels, 10, 10);
+		Report(TEXT("T1-clear"), Near(C, FColor(0, 128, 255, 255), 2), ColorText(C));
+		SaveImage(TEXT("T1"), Pixels, TestSize, TestSize);
+	}
+
+	FTextureRHIRef GTriangleTarget;
+
+	void DrawTriangle(FRHICommandListImmediate& RHICmdList, FRHITexture* Target, ERenderTargetActions Actions = ERenderTargetActions::Clear_Store)
+	{
+		const FVector3f Vertices[3] = { FVector3f(-0.5f, -0.5f, 0.5f), FVector3f(0.0f, 0.5f, 0.5f), FVector3f(0.5f, -0.5f, 0.5f) };
+		FBufferRHIRef VB = MakeVertices(RHICmdList, Vertices);
+		FRHIRenderPassInfo Pass(Target, Actions);
+		RHICmdList.BeginRenderPass(Pass, TEXT("Triangle"));
+		SetColorPipeline(RHICmdList, Target);
+		SetGlobals(RHICmdList, FVector4f(0, 0, 0, 1), FLinearColor(1, 0, 0, 1));
+		RHICmdList.SetStreamSource(0, VB, 0);
+		RHICmdList.DrawPrimitive(0, 1, 1);
+		RHICmdList.EndRenderPass();
+	}
+
+	void T2Triangle(FRHICommandListImmediate& RHICmdList)
+	{
+		GTriangleTarget = MakeTarget(RHICmdList, TEXT("T2"), PF_R8G8B8A8, FLinearColor(0, 0, 0, 1));
+		DrawTriangle(RHICmdList, GTriangleTarget);
+		const TArray<FColor> Pixels = Read(RHICmdList, GTriangleTarget);
+		const FColor Center = At(Pixels, 128, 128), Corner = At(Pixels, 5, 5);
+		Report(TEXT("T2-triangle"), Near(Center, FColor(255, 0, 0, 255)) && Near(Corner, FColor(0, 0, 0, 255)), FString::Printf(TEXT("center %s corner %s"), *ColorText(Center), *ColorText(Corner)));
+		SaveImage(TEXT("T2"), Pixels, TestSize, TestSize);
+	}
+
+	void T3Winding(FRHICommandListImmediate& RHICmdList)
+	{
+		// Left: clockwise on screen. Right: counter-clockwise. CM_CW culls the clockwise one: D3D12 sets FrontCounterClockwise
+		// and maps CM_CW to D3D12_CULL_MODE_BACK, as the RHI does since Excavator's w161 P5.10 (the large-game web port E2: this test predated it)
+		const FVector3f Vertices[6] = {
+			FVector3f(-0.9f, -0.5f, 0.5f), FVector3f(-0.5f, 0.5f, 0.5f), FVector3f(-0.1f, -0.5f, 0.5f),
+			FVector3f(0.1f, -0.5f, 0.5f), FVector3f(0.9f, -0.5f, 0.5f), FVector3f(0.5f, 0.5f, 0.5f) };
+		FBufferRHIRef VB = MakeVertices(RHICmdList, Vertices);
+		FTextureRHIRef Target = MakeTarget(RHICmdList, TEXT("T3"));
+		FRHIRenderPassInfo Pass(Target, ERenderTargetActions::Clear_Store);
+		RHICmdList.BeginRenderPass(Pass, TEXT("T3"));
+		SetColorPipeline(RHICmdList, Target, CM_CW);
+		SetGlobals(RHICmdList, FVector4f(0, 0, 0, 1), FLinearColor(0, 1, 0, 1));
+		RHICmdList.SetStreamSource(0, VB, 0);
+		RHICmdList.DrawPrimitive(0, 2, 1);
+		RHICmdList.EndRenderPass();
+		const TArray<FColor> Pixels = Read(RHICmdList, Target);
+		const FColor Left = At(Pixels, 64, 140), Right = At(Pixels, 192, 140);
+		Report(TEXT("T3-winding"), Near(Left, FColor(0, 0, 0, 255)) && Near(Right, FColor(0, 255, 0, 255)), FString::Printf(TEXT("cw %s ccw %s"), *ColorText(Left), *ColorText(Right)));
+		SaveImage(TEXT("T3"), Pixels, TestSize, TestSize);
+	}
+
+	void T4Depth(FRHICommandListImmediate& RHICmdList)
+	{
+		// Reversed Z, compare greater: the near quad (z 0.75) wins over a far one (z 0.25) drawn before and after it;
+		// the second far draw fails its equal depth everywhere, so the far-only area keeps the first draw's red
+		auto Quad = [](float X0, float X1, float Z) { return TArray<FVector3f>{ FVector3f(X0, -0.5f, Z), FVector3f(X0, 0.5f, Z), FVector3f(X1, -0.5f, Z), FVector3f(X1, -0.5f, Z), FVector3f(X0, 0.5f, Z), FVector3f(X1, 0.5f, Z) }; };
+		TArray<FVector3f> Vertices = Quad(-0.8f, 0.4f, 0.25f);
+		Vertices.Append(Quad(-0.4f, 0.8f, 0.75f));
+		FBufferRHIRef VB = MakeVertices(RHICmdList, Vertices);
+		FTextureRHIRef Target = MakeTarget(RHICmdList, TEXT("T4"));
+		FTextureRHIRef Depth = MakeDepth(RHICmdList);
+		FRHIRenderPassInfo Pass(Target, ERenderTargetActions::Clear_Store, Depth, EDepthStencilTargetActions::ClearDepthStencil_StoreDepthStencil);
+		RHICmdList.BeginRenderPass(Pass, TEXT("T4"));
+		SetColorPipeline(RHICmdList, Target, CM_None, true);
+		RHICmdList.SetStreamSource(0, VB, 0);
+		SetGlobals(RHICmdList, FVector4f(0, 0, 0, 1), FLinearColor(1, 0, 0, 1));
+		RHICmdList.DrawPrimitive(0, 2, 1);
+		SetGlobals(RHICmdList, FVector4f(0, 0, 0, 1), FLinearColor(0, 1, 0, 1));
+		RHICmdList.DrawPrimitive(6, 2, 1);
+		SetGlobals(RHICmdList, FVector4f(0, 0, 0, 1), FLinearColor(0, 0, 1, 1));
+		RHICmdList.DrawPrimitive(0, 2, 1);
+		RHICmdList.EndRenderPass();
+		const TArray<FColor> Pixels = Read(RHICmdList, Target);
+		const FColor FarOnly = At(Pixels, 50, 128), Overlap = At(Pixels, 128, 128), NearOnly = At(Pixels, 210, 128);
+		Report(TEXT("T4-depth"), Near(FarOnly, FColor(255, 0, 0, 255)) && Near(Overlap, FColor(0, 255, 0, 255)) && Near(NearOnly, FColor(0, 255, 0, 255)),
+			FString::Printf(TEXT("far %s overlap %s near %s"), *ColorText(FarOnly), *ColorText(Overlap), *ColorText(NearOnly)));
+		SaveImage(TEXT("T4"), Pixels, TestSize, TestSize);
+	}
+
+	FTextureRHIRef MakeChecker(FRHICommandListImmediate& RHICmdList, int32 Cells)
+	{
+		const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("Checker"), Cells, Cells, PF_R8G8B8A8)
+			.SetFlags(ETextureCreateFlags::ShaderResource).SetInitialState(ERHIAccess::SRVMask).SetInitActionInitializer();
+		FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
+		FRHITextureSubresourceInitializer Mip = Initializer.GetTexture2DSubresource(0);
+		for (int32 Y = 0; Y < Cells; ++Y)
+		{
+			for (int32 X = 0; X < Cells; ++X)
+			{
+				const FColor C = ((X + Y) & 1) ? FColor(255, 255, 255, 255) : FColor(255, 0, 255, 255);
+				FMemory::Memcpy(static_cast<uint8*>(Mip.Data) + Y * Mip.Stride + X * 4, &C, 4);
+			}
+		}
+		return Initializer.Finalize();
+	}
+
+	void DrawTextured(FRHICommandListImmediate& RHICmdList, FRHITexture* Target, FRHITexture* Source, FRHISamplerState* Sampler)
+	{
+		FRHIRenderPassInfo Pass(Target, ERenderTargetActions::Clear_Store);
+		RHICmdList.BeginRenderPass(Pass, TEXT("Textured"));
+		FGraphicsPipelineStateInitializer Init;
+		RHICmdList.ApplyCachedRenderTargets(Init);
+		Init.BoundShaderState.VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(FVertexDeclarationElementList());
+		Init.BoundShaderState.VertexShaderRHI = GShaders.Quad;
+		Init.BoundShaderState.PixelShaderRHI = GShaders.Texture;
+		Init.BlendState = TStaticBlendState<>::GetRHI();
+		Init.RasterizerState = TStaticRasterizerState<>::GetRHI();
+		Init.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+		Init.PrimitiveType = PT_TriangleList;
+		SetGraphicsPipelineState(RHICmdList, Init, 0);
+		FRHIBatchedShaderParameters& Parameters = RHICmdList.GetScratchShaderParameters();
+		Parameters.SetShaderTexture(0, Source);
+		Parameters.SetShaderSampler(0, Sampler);
+		RHICmdList.SetBatchedShaderParameters(GShaders.Texture.GetReference(), Parameters);
+		RHICmdList.DrawPrimitive(0, 2, 1);
+		RHICmdList.EndRenderPass();
+	}
+
+	void T12DepthSample(FRHICommandListImmediate& RHICmdList)
+	{
+		// A depth buffer written by a draw (quad at z 0.75, cleared to 0), then sampled as a float texture: what the mobile
+		// renderer's fog, decals and the texture visualizer do with the scene depth
+		auto Quad = [](float X0, float X1, float Z) { return TArray<FVector3f>{ FVector3f(X0, -0.5f, Z), FVector3f(X0, 0.5f, Z), FVector3f(X1, -0.5f, Z), FVector3f(X1, -0.5f, Z), FVector3f(X0, 0.5f, Z), FVector3f(X1, 0.5f, Z) }; };
+		FBufferRHIRef VB = MakeVertices(RHICmdList, Quad(-0.5f, 0.5f, 0.75f));
+		FTextureRHIRef Target = MakeTarget(RHICmdList, TEXT("T12"));
+		const FRHITextureCreateDesc DepthDesc = FRHITextureCreateDesc::Create2D(TEXT("T12Depth"), TestSize, TestSize, PF_DepthStencil)
+			.SetFlags(ETextureCreateFlags::DepthStencilTargetable | ETextureCreateFlags::ShaderResource).SetClearValue(FClearValueBinding::DepthZero).SetInitialState(ERHIAccess::DSVWrite);
+		FTextureRHIRef Depth = RHICmdList.CreateTexture(DepthDesc);
+		FRHIRenderPassInfo Pass(Target, ERenderTargetActions::Clear_Store, Depth, EDepthStencilTargetActions::ClearDepthStencil_StoreDepthStencil);
+		RHICmdList.BeginRenderPass(Pass, TEXT("T12"));
+		SetColorPipeline(RHICmdList, Target, CM_None, true);
+		RHICmdList.SetStreamSource(0, VB, 0);
+		SetGlobals(RHICmdList, FVector4f(0, 0, 0, 1), FLinearColor(1, 1, 1, 1));
+		RHICmdList.DrawPrimitive(0, 2, 1);
+		RHICmdList.EndRenderPass();
+		RHICmdList.Transition(FRHITransitionInfo(Depth, ERHIAccess::DSVWrite, ERHIAccess::SRVGraphics));
+		FTextureRHIRef Shown = MakeTarget(RHICmdList, TEXT("T12Shown"));
+		DrawTextured(RHICmdList, Shown, Depth, TStaticSamplerState<SF_Point>::GetRHI());
+		const TArray<FColor> Pixels = Read(RHICmdList, Shown);
+		const FColor Center = At(Pixels, 128, 128), Corner = At(Pixels, 5, 5);
+		Report(TEXT("T12-depth-sample"), FMath::Abs(int32(Center.R) - 191) <= 3 && Corner.R == 0,
+			FString::Printf(TEXT("center %s corner %s"), *ColorText(Center), *ColorText(Corner)));
+		SaveImage(TEXT("T12"), Pixels, TestSize, TestSize);
+	}
+
+	void T5Texture(FRHICommandListImmediate& RHICmdList)
+	{
+		FTextureRHIRef Checker = MakeChecker(RHICmdList, 4);
+		FTextureRHIRef Target = MakeTarget(RHICmdList, TEXT("T5"));
+		DrawTextured(RHICmdList, Target, Checker, TStaticSamplerState<SF_Point>::GetRHI());
+		TArray<FColor> Pixels = Read(RHICmdList, Target);
+		const FColor Cell00 = At(Pixels, 32, 32), Cell10 = At(Pixels, 96, 32);
+		const bool bPoint = Near(Cell00, FColor(255, 0, 255, 255)) && Near(Cell10, FColor(255, 255, 255, 255));
+		SaveImage(TEXT("T5"), Pixels, TestSize, TestSize);
+		DrawTextured(RHICmdList, Target, Checker, TStaticSamplerState<SF_Bilinear>::GetRHI());
+		Pixels = Read(RHICmdList, Target);
+		const FColor Edge = At(Pixels, 64, 32); // between two cells: green blends to about half
+		const bool bLinear = Edge.G > 60 && Edge.G < 200;
+		Report(TEXT("T5-texture"), bPoint && bLinear, FString::Printf(TEXT("point %s %s linear edge %s"), *ColorText(Cell00), *ColorText(Cell10), *ColorText(Edge)));
+	}
+
+	void T6Uniforms(FRHICommandListImmediate& RHICmdList)
+	{
+		const FVector3f Vertices[6] = { FVector3f(-1, -1, 0.5f), FVector3f(-1, 1, 0.5f), FVector3f(1, -1, 0.5f), FVector3f(1, -1, 0.5f), FVector3f(-1, 1, 0.5f), FVector3f(1, 1, 0.5f) };
+		FBufferRHIRef VB = MakeVertices(RHICmdList, Vertices);
+		FTextureRHIRef Target = MakeTarget(RHICmdList, TEXT("T6"));
+		FRHIRenderPassInfo Pass(Target, ERenderTargetActions::Clear_Store);
+		RHICmdList.BeginRenderPass(Pass, TEXT("T6"));
+		SetColorPipeline(RHICmdList, Target);
+		RHICmdList.SetStreamSource(0, VB, 0);
+		const FLinearColor Colors[4] = { FLinearColor(1, 0, 0, 1), FLinearColor(0, 1, 0, 1), FLinearColor(0, 0, 1, 1), FLinearColor(1, 1, 0, 1) };
+		const FVector2f Offsets[4] = { FVector2f(-0.5f, 0.5f), FVector2f(0.5f, 0.5f), FVector2f(-0.5f, -0.5f), FVector2f(0.5f, -0.5f) };
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			SetGlobals(RHICmdList, FVector4f(Offsets[Index].X, Offsets[Index].Y, 0, 0.5f), Colors[Index]);
+			RHICmdList.DrawPrimitive(0, 2, 1);
+		}
+		RHICmdList.EndRenderPass();
+		const TArray<FColor> Pixels = Read(RHICmdList, Target);
+		const FColor TL = At(Pixels, 64, 64), TR = At(Pixels, 192, 64), BL = At(Pixels, 64, 192), BR = At(Pixels, 192, 192);
+		Report(TEXT("T6-uniforms"), Near(TL, FColor(255, 0, 0, 255)) && Near(TR, FColor(0, 255, 0, 255)) && Near(BL, FColor(0, 0, 255, 255)) && Near(BR, FColor(255, 255, 0, 255)),
+			FString::Printf(TEXT("%s %s %s %s"), *ColorText(TL), *ColorText(TR), *ColorText(BL), *ColorText(BR)));
+		SaveImage(TEXT("T6"), Pixels, TestSize, TestSize);
+	}
+
+	void T7Compute(FRHICommandListImmediate& RHICmdList)
+	{
+		constexpr uint32 Count = 1000;
+		const FRHIBufferCreateDesc Desc = FRHIBufferCreateDesc::CreateStructured<uint32>(TEXT("ComputeOut"), Count)
+			.AddUsage(BUF_UnorderedAccess | BUF_ShaderResource).SetInitialState(ERHIAccess::UAVCompute);
+		FBufferRHIRef Buffer = RHICmdList.CreateBuffer(Desc);
+		FUnorderedAccessViewRHIRef UAV = RHICmdList.CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateBufferUAV().SetTypeFromBuffer(Buffer));
+		SetComputePipelineState(RHICmdList, GShaders.Fill.GetReference());
+		FRHIBatchedShaderParameters& Parameters = RHICmdList.GetScratchShaderParameters();
+		Parameters.SetUAVParameter(0, UAV);
+		RHICmdList.SetBatchedShaderParameters(GShaders.Fill.GetReference(), Parameters);
+		RHICmdList.DispatchComputeShader(FMath::DivideAndRoundUp(Count, 64u), 1, 1);
+		const uint32* Data = static_cast<const uint32*>(RHICmdList.LockBuffer(Buffer, 0, Count * sizeof(uint32), RLM_ReadOnly));
+		bool bOk = Data != nullptr;
+		uint32 Bad = 0;
+		for (uint32 Index = 0; bOk && Index < Count; ++Index)
+		{
+			if (Data[Index] != Index * 3 + 7) { bOk = false; Bad = Index; }
+		}
+		const uint32 Last = Data ? Data[Count - 1] : 0;
+		RHICmdList.UnlockBuffer(Buffer);
+		Report(TEXT("T7-compute"), bOk, FString::Printf(TEXT("last=%u first_bad=%u"), Last, Bad));
+	}
+
+	void T8Copies(FRHICommandListImmediate& RHICmdList)
+	{
+		// RHICopyTexture of a region, then RHIUpdateTexture2D with a row pitch that is not 256-aligned
+		FTextureRHIRef Checker = MakeChecker(RHICmdList, 8);
+		const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("T8Copy"), 16, 16, PF_R8G8B8A8)
+			.SetFlags(ETextureCreateFlags::ShaderResource).SetInitialState(ERHIAccess::CopyDest);
+		FTextureRHIRef Dest = RHICmdList.CreateTexture(Desc);
+		FRHICopyTextureInfo Copy;
+		Copy.Size = FIntVector(4, 4, 1);
+		Copy.SourcePosition = FIntVector(1, 0, 0);
+		Copy.DestPosition = FIntVector(8, 8, 0);
+		RHICmdList.CopyTexture(Checker, Dest, Copy);
+		const uint32 Pitch = 3 * 4 + 5; // 17 bytes per row
+		TArray<uint8> Rows; Rows.SetNumZeroed(Pitch * 3);
+		for (int32 Y = 0; Y < 3; ++Y) { for (int32 X = 0; X < 3; ++X) { uint8* P = Rows.GetData() + Y * Pitch + X * 4; P[0] = 10; P[1] = 200; P[2] = 30; P[3] = 255; } }
+		RHICmdList.UpdateTexture2D(Dest, 0, FUpdateTextureRegion2D(0, 0, 0, 0, 3, 3), Pitch, Rows.GetData());
+		TArray<FColor> Pixels;
+		RHICmdList.ReadSurfaceData(Dest, FIntRect(0, 0, 16, 16), Pixels, FReadSurfaceDataFlags());
+		const FColor Copied = Pixels.IsValidIndex(8 * 16 + 8) ? Pixels[8 * 16 + 8] : FColor();
+		const FColor Updated = Pixels.IsValidIndex(2 * 16 + 2) ? Pixels[2 * 16 + 2] : FColor();
+		// Source texel (1,0) of the checker is white
+		Report(TEXT("T8-copies"), Near(Copied, FColor(255, 255, 255, 255)) && Near(Updated, FColor(10, 200, 30, 255)), FString::Printf(TEXT("copied %s updated %s"), *ColorText(Copied), *ColorText(Updated)));
+	}
+
+	void T9Msaa(FRHICommandListImmediate& RHICmdList)
+	{
+		FTextureRHIRef Msaa = MakeTarget(RHICmdList, TEXT("T9Msaa"), PF_R8G8B8A8, FLinearColor::Black, 4);
+		const FRHITextureCreateDesc ResolveDesc = FRHITextureCreateDesc::Create2D(TEXT("T9Resolve"), TestSize, TestSize, PF_R8G8B8A8)
+			.SetFlags(ETextureCreateFlags::ResolveTargetable | ETextureCreateFlags::ShaderResource).SetInitialState(ERHIAccess::ResolveDst);
+		FTextureRHIRef Resolve = RHICmdList.CreateTexture(ResolveDesc);
+		const FVector3f Vertices[3] = { FVector3f(-0.5f, -0.5f, 0.5f), FVector3f(0.0f, 0.5f, 0.5f), FVector3f(0.5f, -0.5f, 0.5f) };
+		FBufferRHIRef VB = MakeVertices(RHICmdList, Vertices);
+		FRHIRenderPassInfo Pass(Msaa, ERenderTargetActions::Clear_Resolve, Resolve);
+		RHICmdList.BeginRenderPass(Pass, TEXT("T9"));
+		SetColorPipeline(RHICmdList, Msaa);
+		SetGlobals(RHICmdList, FVector4f(0, 0, 0, 1), FLinearColor(1, 1, 1, 1));
+		RHICmdList.SetStreamSource(0, VB, 0);
+		RHICmdList.DrawPrimitive(0, 1, 1);
+		RHICmdList.EndRenderPass();
+		const TArray<FColor> Pixels = Read(RHICmdList, Resolve);
+		int32 Partial = 0;
+		for (const FColor& C : Pixels) { Partial += (C.R > 20 && C.R < 235) ? 1 : 0; }
+		const FColor Center = At(Pixels, 128, 128);
+		Report(TEXT("T9-msaa"), Near(Center, FColor(255, 255, 255, 255)) && Partial > 50, FString::Printf(TEXT("center %s edge pixels %d"), *ColorText(Center), Partial));
+		SaveImage(TEXT("T9"), Pixels, TestSize, TestSize);
+	}
+
+	void T10Draws(FRHICommandListImmediate& RHICmdList)
+	{
+		const FVector3f Vertices[6] = { FVector3f(-1, -1, 0.5f), FVector3f(-1, 1, 0.5f), FVector3f(1, -1, 0.5f), FVector3f(1, -1, 0.5f), FVector3f(-1, 1, 0.5f), FVector3f(1, 1, 0.5f) };
+		FBufferRHIRef VB = MakeVertices(RHICmdList, Vertices);
+		FTextureRHIRef Target = MakeTarget(RHICmdList, TEXT("T10"));
+		const double Start = FPlatformTime::Seconds();
+		FRHIRenderPassInfo Pass(Target, ERenderTargetActions::Clear_Store);
+		RHICmdList.BeginRenderPass(Pass, TEXT("T10"));
+		SetColorPipeline(RHICmdList, Target);
+		RHICmdList.SetStreamSource(0, VB, 0);
+		for (int32 Index = 0; Index < 1000; ++Index)
+		{
+			const int32 X = Index % 40, Y = Index / 40;
+			const float CellSize = 2.0f / 40.0f;
+			SetGlobals(RHICmdList, FVector4f(-1.0f + CellSize * (X + 0.5f), 1.0f - CellSize * (Y + 0.5f), 0, CellSize * 0.4f), FLinearColor(float(X) / 39.0f, float(Y) / 24.0f, 1, 1));
+			RHICmdList.DrawPrimitive(0, 2, 1);
+		}
+		RHICmdList.EndRenderPass();
+		const TArray<FColor> Pixels = Read(RHICmdList, Target);
+		const double Seconds = FPlatformTime::Seconds() - Start;
+		// Cell (0,0) is blue, cell (39,24) is white
+		const FColor First = At(Pixels, 3, 3), Last = At(Pixels, int32(TestSize * (39.5f / 40.0f)), int32(TestSize * (24.5f / 40.0f)));
+		Report(TEXT("T10-draws"), Near(First, FColor(0, 0, 255, 255), 4) && Near(Last, FColor(255, 255, 255, 255), 4), FString::Printf(TEXT("1000 draws %.1f ms first %s last %s"), Seconds * 1000.0, *ColorText(First), *ColorText(Last)));
+		SaveImage(TEXT("T10"), Pixels, TestSize, TestSize);
+	}
+
+	void T11BC1(FRHICommandListImmediate& RHICmdList)
+	{
+		if (!GPixelFormats[PF_DXT1].Supported)
+		{
+			Report(TEXT("T11-bc1"), true, TEXT("skipped: no texture-compression-bc"));
+			return;
+		}
+		// 8x8 BC1: four blocks, color0 red (565 0xF800), color1 blue (0x001F), all indices 0 -> red
+		const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("BC1"), 8, 8, PF_DXT1)
+			.SetFlags(ETextureCreateFlags::ShaderResource).SetInitialState(ERHIAccess::SRVMask).SetInitActionInitializer();
+		FRHITextureInitializer Initializer = RHICmdList.CreateTextureInitializer(Desc);
+		FRHITextureSubresourceInitializer Mip = Initializer.GetTexture2DSubresource(0);
+		const uint8 Block[8] = { 0x00, 0xF8, 0x1F, 0x00, 0, 0, 0, 0 };
+		for (int32 Index = 0; Index < 4; ++Index) { FMemory::Memcpy(static_cast<uint8*>(Mip.Data) + Index * 8, Block, 8); }
+		FTextureRHIRef BC1 = Initializer.Finalize();
+		FTextureRHIRef Target = MakeTarget(RHICmdList, TEXT("T11"));
+		DrawTextured(RHICmdList, Target, BC1, TStaticSamplerState<SF_Point>::GetRHI());
+		const TArray<FColor> Pixels = Read(RHICmdList, Target);
+		const FColor C = At(Pixels, 128, 128);
+		Report(TEXT("T11-bc1"), Near(C, FColor(255, 0, 0, 255), 4), ColorText(C));
+	}
+
+	// T13 (the large-game web port E2, PLAN.md M1's GPU Scene test): UE 6.0 makes GPU Scene mandatory. Its two patterns: a compute scatter
+	// upload (an upload buffer of (index, value) pairs written into the scene buffer by a compute shader) and an instanced
+	// draw whose vertex shader reads per-instance data from a read-only storage buffer by instance index.
+	const char* CSScatter = R"WGSL(
+struct Update { Index : u32, Pad0 : u32, Pad1 : u32, Pad2 : u32, Offset : vec4f, Color : vec4f };
+@group(0) @binding(0) var<storage, read> Updates : array<Update>;
+@group(0) @binding(1) var<storage, read_write> Scene : array<vec4f>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) Id : vec3u) {
+	if (Id.x < arrayLength(&Updates)) {
+		let U = Updates[Id.x];
+		Scene[U.Index * 2u] = U.Offset;
+		Scene[U.Index * 2u + 1u] = U.Color;
+	}
+})WGSL";
+
+	const char* VSInstanced = R"WGSL(
+@group(0) @binding(0) var<storage, read> Scene : array<vec4f>;
+struct Out { @builtin(position) Pos : vec4f, @location(0) Color : vec4f };
+@vertex fn main(@location(0) P : vec3f, @builtin(instance_index) Instance : u32) -> Out {
+	let Offset = Scene[Instance * 2u];
+	var O : Out;
+	O.Pos = vec4f(P.xy * Offset.w + Offset.xy, P.z, 1.0);
+	O.Color = Scene[Instance * 2u + 1u];
+	return O;
+})WGSL";
+
+	void T13GPUScene(FRHICommandListImmediate& RHICmdList)
+	{
+		FComputeShaderRHIRef Scatter = MakeShader<FComputeShaderRHIRef>(EWebGPUShaderStage::Compute, CSScatter, { StorageReadBinding(0, 0, 0), StorageBinding(0, 1, 0) });
+		TArray<FWebGPUVertexInput> PositionInput;
+		PositionInput.Add({ 0, 0, 3, 0 });
+		FVertexShaderRHIRef Instanced = MakeShader<FVertexShaderRHIRef>(EWebGPUShaderStage::Vertex, VSInstanced, { StorageReadBinding(0, 0, 0) }, PositionInput);
+
+		// The scene buffer: 4 instances of (offset, color), filled by the scatter from an upload buffer written in reverse order
+		constexpr uint32 Instances = 4;
+		const FRHIBufferCreateDesc SceneDesc = FRHIBufferCreateDesc::CreateStructured<FVector4f>(TEXT("T13Scene"), Instances * 2)
+			.AddUsage(BUF_UnorderedAccess | BUF_ShaderResource).SetInitialState(ERHIAccess::UAVCompute);
+		FBufferRHIRef Scene = RHICmdList.CreateBuffer(SceneDesc);
+		struct FUpdate { uint32 Index, Pad[3]; FVector4f Offset; FLinearColor Color; };
+		const FLinearColor Colors[4] = { FLinearColor(1, 0, 0, 1), FLinearColor(0, 1, 0, 1), FLinearColor(0, 0, 1, 1), FLinearColor(1, 1, 0, 1) };
+		const FVector2f Offsets[4] = { FVector2f(-0.5f, 0.5f), FVector2f(0.5f, 0.5f), FVector2f(-0.5f, -0.5f), FVector2f(0.5f, -0.5f) };
+		TArray<FUpdate> Updates;
+		for (int32 Index = Instances - 1; Index >= 0; --Index)
+		{
+			Updates.Add({ uint32(Index), { 0, 0, 0 }, FVector4f(Offsets[Index].X, Offsets[Index].Y, 0, 0.5f), Colors[Index] });
+		}
+		const FRHIBufferCreateDesc UploadDesc = FRHIBufferCreateDesc::CreateStructured<FUpdate>(TEXT("T13Upload"), Updates.Num())
+			.AddUsage(BUF_ShaderResource | BUF_Volatile).SetInitialState(ERHIAccess::SRVCompute);
+		FBufferRHIRef Upload = RHICmdList.CreateBuffer(UploadDesc);
+		void* Mapped = RHICmdList.LockBuffer(Upload, 0, Updates.Num() * sizeof(FUpdate), RLM_WriteOnly);
+		FMemory::Memcpy(Mapped, Updates.GetData(), Updates.Num() * sizeof(FUpdate));
+		RHICmdList.UnlockBuffer(Upload);
+
+		FShaderResourceViewRHIRef UploadSRV = RHICmdList.CreateShaderResourceView(Upload, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Upload));
+		FUnorderedAccessViewRHIRef SceneUAV = RHICmdList.CreateUnorderedAccessView(Scene, FRHIViewDesc::CreateBufferUAV().SetTypeFromBuffer(Scene));
+		SetComputePipelineState(RHICmdList, Scatter.GetReference());
+		FRHIBatchedShaderParameters& CSParameters = RHICmdList.GetScratchShaderParameters();
+		CSParameters.SetShaderResourceViewParameter(0, UploadSRV);
+		CSParameters.SetUAVParameter(0, SceneUAV);
+		RHICmdList.SetBatchedShaderParameters(Scatter.GetReference(), CSParameters);
+		RHICmdList.DispatchComputeShader(1, 1, 1);
+		RHICmdList.Transition(FRHITransitionInfo(Scene, ERHIAccess::UAVCompute, ERHIAccess::SRVGraphics));
+
+		// One instanced draw of the quad, placed and coloured by the vertex shader's storage reads
+		const FVector3f Vertices[6] = { FVector3f(-1, -1, 0.5f), FVector3f(-1, 1, 0.5f), FVector3f(1, -1, 0.5f), FVector3f(1, -1, 0.5f), FVector3f(-1, 1, 0.5f), FVector3f(1, 1, 0.5f) };
+		FBufferRHIRef VB = MakeVertices(RHICmdList, Vertices);
+		FShaderResourceViewRHIRef SceneSRV = RHICmdList.CreateShaderResourceView(Scene, FRHIViewDesc::CreateBufferSRV().SetTypeFromBuffer(Scene));
+		FTextureRHIRef Target = MakeTarget(RHICmdList, TEXT("T13"));
+		FRHIRenderPassInfo Pass(Target, ERenderTargetActions::Clear_Store);
+		RHICmdList.BeginRenderPass(Pass, TEXT("T13"));
+		FGraphicsPipelineStateInitializer Init;
+		RHICmdList.ApplyCachedRenderTargets(Init);
+		Init.BoundShaderState.VertexDeclarationRHI = GShaders.Float3;
+		Init.BoundShaderState.VertexShaderRHI = Instanced;
+		Init.BoundShaderState.PixelShaderRHI = GShaders.Color;
+		Init.BlendState = TStaticBlendState<>::GetRHI();
+		Init.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+		Init.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+		Init.PrimitiveType = PT_TriangleList;
+		SetGraphicsPipelineState(RHICmdList, Init, 0);
+		FRHIBatchedShaderParameters& VSParameters = RHICmdList.GetScratchShaderParameters();
+		VSParameters.SetShaderResourceViewParameter(0, SceneSRV);
+		RHICmdList.SetBatchedShaderParameters(Instanced.GetReference(), VSParameters);
+		RHICmdList.SetStreamSource(0, VB, 0);
+		RHICmdList.DrawPrimitive(0, 2, Instances);
+		RHICmdList.EndRenderPass();
+		const TArray<FColor> Pixels = Read(RHICmdList, Target);
+		const FColor TL = At(Pixels, 64, 64), TR = At(Pixels, 192, 64), BL = At(Pixels, 64, 192), BR = At(Pixels, 192, 192);
+		Report(TEXT("T13-gpuscene"), Near(TL, FColor(255, 0, 0, 255)) && Near(TR, FColor(0, 255, 0, 255)) && Near(BL, FColor(0, 0, 255, 255)) && Near(BR, FColor(255, 255, 0, 255)),
+			FString::Printf(TEXT("%s %s %s %s"), *ColorText(TL), *ColorText(TR), *ColorText(BL), *ColorText(BR)));
+		SaveImage(TEXT("T13"), Pixels, TestSize, TestSize);
+	}
+
+	// T14 (the large-game web port E2): a large game's mobile deferred GBuffer without framebuffer fetch: four colour targets in one pass (scene colour
+	// FloatRGBA, GBufferA A2B10G10R10, GBufferB and GBufferC RGBA8, C as sRGB), 32 bytes per sample in WebGPU's accounting
+	const char* PSGBuffer = R"WGSL(
+struct GBuffer { @location(0) SceneColor : vec4f, @location(1) A : vec4f, @location(2) B : vec4f, @location(3) C : vec4f };
+@fragment fn main(@location(0) Color : vec4f) -> GBuffer {
+	var O : GBuffer;
+	O.SceneColor = vec4f(2.0, 0.5, 0.25, 1.0);
+	O.A = vec4f(0.5, 0.5, 1.0, 0.0);
+	O.B = vec4f(0.0, 1.0, 0.0, 1.0);
+	O.C = Color;
+	return O;
+})WGSL";
+
+	void T14GBuffer(FRHICommandListImmediate& RHICmdList)
+	{
+		FPixelShaderRHIRef GBufferPS = MakeShader<FPixelShaderRHIRef>(EWebGPUShaderStage::Pixel, PSGBuffer);
+		FTextureRHIRef SceneColor = MakeTarget(RHICmdList, TEXT("T14SceneColor"), PF_FloatRGBA);
+		FTextureRHIRef GBufferA = MakeTarget(RHICmdList, TEXT("T14GBufferA"), PF_A2B10G10R10);
+		FTextureRHIRef GBufferB = MakeTarget(RHICmdList, TEXT("T14GBufferB"), PF_R8G8B8A8);
+		const FRHITextureCreateDesc CDesc = FRHITextureCreateDesc::Create2D(TEXT("T14GBufferC"), TestSize, TestSize, PF_R8G8B8A8)
+			.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource | ETextureCreateFlags::SRGB)
+			.SetClearValue(FClearValueBinding(FLinearColor::Black)).SetInitialState(ERHIAccess::RTV);
+		FTextureRHIRef GBufferC = RHICmdList.CreateTexture(CDesc);
+		FRHITexture* Targets[4] = { SceneColor, GBufferA, GBufferB, GBufferC };
+		FRHIRenderPassInfo Pass(4, Targets, ERenderTargetActions::Clear_Store);
+		const FVector3f Vertices[6] = { FVector3f(-1, -1, 0.5f), FVector3f(-1, 1, 0.5f), FVector3f(1, -1, 0.5f), FVector3f(1, -1, 0.5f), FVector3f(-1, 1, 0.5f), FVector3f(1, 1, 0.5f) };
+		FBufferRHIRef VB = MakeVertices(RHICmdList, Vertices);
+		RHICmdList.BeginRenderPass(Pass, TEXT("T14"));
+		FGraphicsPipelineStateInitializer Init;
+		RHICmdList.ApplyCachedRenderTargets(Init);
+		Init.BoundShaderState.VertexDeclarationRHI = GShaders.Float3;
+		Init.BoundShaderState.VertexShaderRHI = GShaders.Positions;
+		Init.BoundShaderState.PixelShaderRHI = GBufferPS;
+		Init.BlendState = TStaticBlendState<>::GetRHI();
+		Init.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
+		Init.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+		Init.PrimitiveType = PT_TriangleList;
+		SetGraphicsPipelineState(RHICmdList, Init, 0);
+		SetGlobals(RHICmdList, FVector4f(0, 0, 0, 1), FLinearColor(1, 0, 1, 1));
+		RHICmdList.SetStreamSource(0, VB, 0);
+		RHICmdList.DrawPrimitive(0, 2, 1);
+		RHICmdList.EndRenderPass();
+		const TArray<FColor> B = Read(RHICmdList, GBufferB);
+		const TArray<FColor> C = Read(RHICmdList, GBufferC);
+		const FColor BC = At(B, 128, 128), CC = At(C, 128, 128);
+		Report(TEXT("T14-gbuffer-mrt"), Near(BC, FColor(0, 255, 0, 255)) && Near(CC, FColor(255, 0, 255, 255)),
+			FString::Printf(TEXT("GBufferB %s GBufferC %s"), *ColorText(BC), *ColorText(CC)));
+	}
+
+	void PresentTriangle(FRHICommandListImmediate& RHICmdList)
+	{
+#if PLATFORM_WASM
+		FViewportRHIRef Viewport = RHICreateViewport(nullptr, 512, 512, false, PF_B8G8R8A8);
+		for (int32 Frame = 0; Frame < 3; ++Frame)
+		{
+			RHICmdList.BeginDrawingViewport(Viewport, nullptr);
+			FTextureRHIRef BackBuffer = RHIGetViewportBackBuffer(Viewport);
+			DrawTriangle(RHICmdList, BackBuffer);
+			RHICmdList.EndDrawingViewport(Viewport, true, false);
+		}
+		FPlatformMisc::LocalPrint(TEXT("HARNESS SHOT canvas-triangle"));
+		FPlatformProcess::Sleep(1.0f);
+#endif
+	}
+}
+
+INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
+{
+#if PLATFORM_WASM
+	FWasmStartup::MountFileSystems("WebGPUHello");
+#endif
+	FTaskTagScope Scope(ETaskTag::EGameThread);
+	if (int32 Ret = GEngineLoop.PreInit(ArgC, ArgV))
+	{
+		FPlatformMisc::LocalPrint(TEXT("WEBGPUHELLO FAIL preinit"));
+		return Ret;
+	}
+
+	// The large-game web port E2: each test draws once with a new pipeline, and the RHI skips draws whose pipeline is still compiling
+	// (r.WebGPU.AsyncPipelines): the tests create them synchronously
+	FCommandLine::Append(TEXT(" -WebGPUSyncPipelines"));
+	// The RHI without the engine (RHIInit's essentials)
+	FGenericDataDrivenShaderPlatformInfo::Initialize();
+	FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPUHELLO engine dir %s, %d data-driven ini files, WEBGPU_ES3_1 = %d"), *FPaths::EngineDir(),
+		FDataDrivenPlatformInfoRegistry::GetNumDataDrivenIniFiles(), int32(FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(FName(TEXT("SP_WEBGPU_ES3_1"))))));
+	FWebGPUDynamicRHIModule& Module = FModuleManager::LoadModuleChecked<FWebGPUDynamicRHIModule>(TEXT("WebGPURHI"));
+	if (!Module.IsSupported())
+	{
+		FPlatformMisc::LocalPrint(TEXT("WEBGPUHELLO FAIL rhi-not-supported"));
+		return 2;
+	}
+	GDynamicRHI = Module.CreateRHI(ERHIFeatureLevel::ES3_1);
+	GDynamicRHI->Init();
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+	RHICmdList.SetGPUMask(FRHIGPUMask::All());
+	TArray<uint32> PixelFormatByteWidth;
+	PixelFormatByteWidth.AddZeroed(PF_MAX);
+	for (int32 Index = 0; Index < PF_MAX; ++Index) { PixelFormatByteWidth[Index] = GPixelFormats[Index].BlockBytes; }
+	RHIPostInit(PixelFormatByteWidth);
+	// Binds the immediate list's graphics context and creates the global resources (as the engine loop does after RHIInit)
+	FRenderResource::InitPreRHIResources();
+	FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPUHELLO adapter %s"), *GRHIAdapterName));
+
+	CreateShaders();
+	T1Clear(RHICmdList);
+	T2Triangle(RHICmdList);
+	T3Winding(RHICmdList);
+	T4Depth(RHICmdList);
+	T5Texture(RHICmdList);
+	T6Uniforms(RHICmdList);
+	T7Compute(RHICmdList);
+	T8Copies(RHICmdList);
+	T9Msaa(RHICmdList);
+	T10Draws(RHICmdList);
+	T11BC1(RHICmdList);
+	T12DepthSample(RHICmdList);
+	T13GPUScene(RHICmdList);
+	T14GBuffer(RHICmdList);
+	if (FParse::Param(FCommandLine::Get(), TEXT("present")))
+	{
+		PresentTriangle(RHICmdList);
+	}
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+	const int32 Errors = GWebGPUErrorCount.load();
+	Report(TEXT("webgpu-errors"), Errors == 0, FString::Printf(TEXT("%d"), Errors));
+	const FString Result = GFailures == 0 ? FString(TEXT("WEBGPUHELLO PASS")) : FString::Printf(TEXT("WEBGPUHELLO FAIL %s"), *GFirstFailure);
+	FPlatformMisc::LocalPrint(*Result);
+	GLog->Flush();
+#if PLATFORM_WASM
+	FWasmStartup::ExitProcess(GFailures == 0 ? 0 : 1);
+#else
+	FPlatformMisc::RequestExitWithStatus(true, GFailures == 0 ? 0 : 1, TEXT("WebGPUHello done"));
+	return GFailures == 0 ? 0 : 1;
+#endif
+}

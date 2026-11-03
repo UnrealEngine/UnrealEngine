@@ -1,0 +1,15 @@
+# Networking on Wasm
+
+- **HTTP:** off by default (`bUseNullHttp=true` in `BaseWasmEngine.ini`): the null HTTP module answers every request with a
+  failure, so engine code that probes HTTP does not stall. An HTTP module over `fetch` is planned (WEB-25); until then a game
+  that needs a backend calls JavaScript from the page (the page hooks in [PageContract.md](PageContract.md)).
+- **Sockets, UDP, multiplayer:** browsers have no raw sockets. Online subsystems, Steam, EOS sockets and the engine's UDP net
+  driver do not run; a networked game needs a WebSocket or WebRTC net driver of its own.
+- **Voice:** libOpus has no Wasm build. A target that links Voice (through OnlineSubsystemUtils) fails the link on
+  undefined `opus_*` symbols: disable those plugins for the web target or provide stubs.
+- **Cross-origin rules:** the page is cross-origin isolated (COEP `require-corp`), so every file it loads from another origin
+  (a CDN, an analytics script, an image) must send `Cross-Origin-Resource-Policy: cross-origin` or CORS headers, or it is
+  blocked. Fetches to another origin need CORS. Embedding the game in another site needs that site isolated too and the
+  iframe's `allow="cross-origin-isolated"`.
+- **The page's own server traffic:** the engine reads containers with Range requests and the service worker caches whole
+  files; both need the host rules in [Deploy.md](Deploy.md).

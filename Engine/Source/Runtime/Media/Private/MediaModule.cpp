@@ -144,7 +144,7 @@ public:
 
 	virtual void TickPostEngine() override
 	{
-#if PLATFORM_HTML5
+#if PLATFORM_WASM
 		// UE 5.9 (WEB-4): the tickables the ticker thread runs elsewhere tick once a frame here (see StartupModule)
 		Ticker.TickOnGameThread();
 #endif
@@ -206,7 +206,7 @@ public:
 
 	virtual void StartupModule() override
 	{
-#if PLATFORM_HTML5
+#if PLATFORM_WASM
 		// UE 5.9 (WEB-4, after the large-game web port 5288768): no FMediaTicker thread on the web, where every thread is a Worker from a small
 		// pool (POL-20's budget); TickPostEngine ticks the tickables on the game thread, so media keeps working at frame rate
 		TickerThread = nullptr;

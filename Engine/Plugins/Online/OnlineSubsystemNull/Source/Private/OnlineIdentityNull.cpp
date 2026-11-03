@@ -12,7 +12,7 @@
 #define USER_ATTR_NULL_LOGINCOUNT TEXT("null:logincount")
 
 // UE59 GAP-37: an offline game target (GlobalDefinitions "UE59_OFFLINE_GAME=1") makes Null user ids without asking the
-// socket subsystem for a host name (an offline game opens no sockets; HTML5 has no socket subsystem). Default 0.
+// socket subsystem for a host name (an offline game opens no sockets; Wasm has no socket subsystem). Default 0.
 #ifndef UE59_OFFLINE_GAME
 #define UE59_OFFLINE_GAME 0
 #endif
