@@ -591,8 +591,10 @@ namespace RayTracing
 
 		TArray<FDynamicRayTracingInstancesContext*> DynamicRayTracingInstancesContexts;
 
-		// This task must complete before accessing DynamicRayTracingInstancesContext.
+		// This task and GatherDynamicRayTracingInstancesContextTasks must complete before accessing DynamicRayTracingInstancesContext.
 		UE::Tasks::FTask GatherDynamicRayTracingInstancesTask;
+		TArray<UE::Tasks::FTask, SceneRenderingAllocator> GatherDynamicRayTracingInstancesContextTasks;
+
 		UE::Tasks::FTaskEvent GatherDynamicRayTracingInstancesPrerequisites{ UE_SOURCE_LOCATION };
 		bool bGatherDynamicRayTracingInstancesPrerequisitesTriggered = false;
 
@@ -2169,15 +2171,15 @@ namespace RayTracing
 					{
 						FDynamicPrimitiveIndexQueue* Queue = TaskData.Allocator.Create<FDynamicPrimitiveIndexQueue>(MoveTemp(DynamicPrimitivesIndices));
 
+						TaskData.GatherDynamicRayTracingInstancesContextTasks.Reserve(TaskData.DynamicRayTracingInstancesContexts.Num());
+
 						for (FDynamicRayTracingInstancesContext* DynamicRayTracingInstancesContext : TaskData.DynamicRayTracingInstancesContexts)
 						{
-							UE::Tasks::FTask ContextTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [DynamicRayTracingInstancesContext, Queue]
+							TaskData.GatherDynamicRayTracingInstancesContextTasks.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, [DynamicRayTracingInstancesContext, Queue]
 								{
 									FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 									DynamicRayTracingInstancesContext->GatherDynamicRayTracingInstances(Queue);
-								});
-
-							UE::Tasks::AddNested(ContextTask);
+								}));
 						}
 					}
 					else
@@ -2275,6 +2277,9 @@ namespace RayTracing
 
 		{
 			TaskData.GatherDynamicRayTracingInstancesTask.Wait();
+			// Explicit wait on tasks instead of using nested tasks due to task retraction limitation
+			// (this way render thread can help drain the shared dynamic primitive queue)
+			UE::Tasks::Wait(TaskData.GatherDynamicRayTracingInstancesContextTasks);
 
 			for (FDynamicRayTracingInstancesContext* DynamicRayTracingInstancesContext : TaskData.DynamicRayTracingInstancesContexts)
 			{
