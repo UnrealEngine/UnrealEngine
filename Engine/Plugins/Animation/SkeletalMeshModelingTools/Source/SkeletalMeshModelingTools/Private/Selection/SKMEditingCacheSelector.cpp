@@ -9,7 +9,6 @@
 #include "GroupTopology.h"
 #include "Operations/GroupTopologyDeformer.h"
 #include "Selections/GeometrySelectionUtil.h"
-#include "Selection/ToolSelectionUtil.h"
 
 using namespace UE::Geometry;
 
@@ -618,33 +617,36 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 // Rendering overrides (remap editing IDs to preview IDs, then use base/preview mesh)
 // ============================================================================
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void FSkeletalMeshEditingCacheSelector::AccumulateSelectionElements(
-	const FGeometrySelection& Selection,
-	FGeometrySelectionElements& Elements,
-	bool bTransformToWorld,
-	EEnumerateSelectionMapping Flags)
+void FSkeletalMeshEditingCacheSelector::UpdateVisualizerSelection(
+	IGeometrySelectionVisualizer* InVisualizer, const FGeometrySelection& Selection)
 {
-	if (!ActiveSubmeshMapping)
+	if (ActiveSubmeshMapping == nullptr)
 	{
-		FBaseDynamicMeshSelector::AccumulateSelectionElements(Selection, Elements, bTransformToWorld, Flags);
+		FBaseDynamicMeshSelector::UpdateVisualizerSelection(InVisualizer, Selection);
 		return;
 	}
 
-	FGeometrySelection PreviewSelection = RemapSelectionToPreviewMesh(Selection, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
-
-	const FTransform UseWorldTransform = GetLocalToWorldTransform();
-	const FTransform* ApplyTransform = (bTransformToWorld && !UseWorldTransform.Equals(FTransform::Identity, 0.0)) ? &UseWorldTransform : nullptr;
-
-	ToolSelectionUtil::AccumulateSelectionElements(
-		Elements,
-		PreviewSelection,
-		TargetMesh->GetMeshRef(),
-		PreviewSelection.TopologyType == EGeometryTopologyType::Polygroup ? FBaseDynamicMeshSelector::GetGroupTopology() : nullptr,
-		ApplyTransform,
-		Flags);
+	FGeometrySelection PreviewSelection = RemapSelectionToPreviewMesh(
+		Selection, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology());
+	FBaseDynamicMeshSelector::UpdateVisualizerSelection(InVisualizer, PreviewSelection);
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void FSkeletalMeshEditingCacheSelector::UpdateVisualizerHover(
+	IGeometrySelectionVisualizer* InVisualizer, const FGeometrySelection& HoverPreview,
+	const FGeometrySelection& CurrentSelection)
+{
+	if (ActiveSubmeshMapping == nullptr)
+	{
+		FBaseDynamicMeshSelector::UpdateVisualizerHover(InVisualizer, HoverPreview, CurrentSelection);
+		return;
+	}
+
+	FGeometrySelection PreviewHover = RemapSelectionToPreviewMesh(
+		HoverPreview, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
+	FGeometrySelection PreviewCurrentSelection = RemapSelectionToPreviewMesh(
+		CurrentSelection, ActiveSubmeshMapping, FBaseDynamicMeshSelector::GetGroupTopology(), ERemapSelectionMode::SelectionOnly);
+	FBaseDynamicMeshSelector::UpdateVisualizerHover(InVisualizer, PreviewHover, PreviewCurrentSelection);
+}
 
 void FSkeletalMeshEditingCacheSelector::AccumulateSelectionBounds(
 	const FGeometrySelection& Selection,
