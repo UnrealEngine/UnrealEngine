@@ -108,10 +108,8 @@ private:
 
 	void SortSetHierarchy();
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<FUAFSet> SetHierarchy_DEPRECATED;
-#endif // WITH_EDITORONLY_DATA
 
 	UPROPERTY()
 	TArray<FUAFSet> Sets;
