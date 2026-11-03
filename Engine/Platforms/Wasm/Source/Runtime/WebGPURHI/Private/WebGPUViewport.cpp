@@ -122,6 +122,21 @@ void FWebGPUViewport::ConfigureSurface()
 	Config.device = GWebGPU.Device;
 	Config.format = SurfaceFormat;
 	Config.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopyDst | WGPUTextureUsage_CopySrc;
+#if !PLATFORM_WASM
+	// Natively the surface texture is the back buffer itself (the web build renders to an offscreen texture that has TextureBinding),
+	// so passes that sample the back buffer (e.g. Lyra's front end) need TextureBinding or every frame's bind group is invalid.
+	{
+		WGPUSurfaceCapabilities Capabilities = WGPU_SURFACE_CAPABILITIES_INIT;
+		if (wgpuSurfaceGetCapabilities(Surface, GWebGPU.Adapter, &Capabilities) == WGPUStatus_Success)
+		{
+			if (Capabilities.usages & WGPUTextureUsage_TextureBinding)
+			{
+				Config.usage |= WGPUTextureUsage_TextureBinding;
+			}
+			wgpuSurfaceCapabilitiesFreeMembers(Capabilities);
+		}
+	}
+#endif
 	Config.width = SizeX;
 	Config.height = SizeY;
 	Config.alphaMode = WGPUCompositeAlphaMode_Opaque;
