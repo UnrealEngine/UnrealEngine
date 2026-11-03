@@ -2356,6 +2356,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		FVector4f HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 		FVector4f HistoryUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FVector4f HistoryGatherUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+		FVector4f HistoryBufferSizeAndInvSize = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 		FRDGTextureRef SpecularAndSecondMomentHistory = nullptr;
 		FRDGTextureRef NumFramesAccumulatedHistory = nullptr;
 
@@ -2375,6 +2376,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 			HistoryScreenPositionScaleBias = ReflectionState->HistoryScreenPositionScaleBias;
 			HistoryUVMinMax = ReflectionState->HistoryUVMinMax;
 			HistoryGatherUVMinMax = ReflectionState->HistoryGatherUVMinMax;
+			HistoryBufferSizeAndInvSize = ReflectionState->HistoryBufferSizeAndInvSize;
 
 			if (ReflectionState->SpecularAndSecondMomentHistory
 				&& ReflectionState->NumFramesAccumulatedHistory
@@ -2409,6 +2411,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 			PassParameters->HistoryScreenPositionScaleBias = HistoryScreenPositionScaleBias;
 			PassParameters->HistoryUVMinMax = HistoryUVMinMax;
 			PassParameters->HistoryGatherUVMinMax = HistoryGatherUVMinMax;
+			PassParameters->HistoryBufferSizeAndInvSize = HistoryBufferSizeAndInvSize;
 			PassParameters->RWSpecularAndSecondMoment = GraphBuilder.CreateUAV(SpecularAndSecondMoment);
 			PassParameters->RWNumFramesAccumulated = GraphBuilder.CreateUAV(NumFramesAccumulated);
 			PassParameters->TemporalMaxFramesAccumulated = LumenReflections::GetMaxFramesAccumulated();
@@ -2489,6 +2492,12 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 				(View.ViewRect.Min.Y + 0.51f) * InvBufferSize.Y,
 				(View.ViewRect.Max.X - 0.51f) * InvBufferSize.X,
 				(View.ViewRect.Max.Y - 0.51f) * InvBufferSize.Y);
+
+			ReflectionState->HistoryBufferSizeAndInvSize = FVector4f(
+				SceneTextures.Config.Extent.X,
+				SceneTextures.Config.Extent.Y,
+				1.0f / SceneTextures.Config.Extent.X,
+				1.0f / SceneTextures.Config.Extent.Y);
 
 			if (SpecularAndSecondMoment && NumFramesAccumulated && bTemporal)
 			{
