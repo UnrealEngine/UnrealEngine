@@ -154,11 +154,10 @@ public:
 	/**
 	 * Returns a list of available native PCG node type names.
 	 *
-	 * @param bCommonOnly Whether to only return the commonly used Native nodes. Only use bCommonOnly = false if the user specifically asks for it.
 	 * @return Array of native node type names
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PCG|Nodes")
-	static TArray<FString> ListNativeNodes(const bool bCommonOnly = true);
+	static TArray<FString> ListNativeNodes();
 
 	/**
 	 * Lists the PCG graphs that can be used with the Subgraph native node. Only these graphs should be used with

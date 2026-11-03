@@ -354,38 +354,22 @@ void FPCGToolsetNodesSpec::Define()
 			TArray<FString> Nodes;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
-				Nodes = UPCGToolset::ListNativeNodes(/*bCommonOnly=*/true);
+				Nodes = UPCGToolset::ListNativeNodes();
 			});
 
 			const TMap<FName, UPCGSettings*>& Map =
 				PCGToolsetLibrary::Graph::GetNodeNameToSettingsMap();
+			TestEqual(TEXT("All-list size matches registry size"), Nodes.Num(), Map.Num());
 			for (const FString& Name : Nodes)
 			{
 				UPCGSettings* const* Found = Map.Find(FName(*Name));
-				if (TestNotNull(*FString::Printf(TEXT("'%s' present in node map"), *Name), Found))
+				TestNotNull(*FString::Printf(TEXT("'%s' present in node map"), *Name), Found);
+				if (Found == nullptr)
 				{
-					TestNotNull(*FString::Printf(TEXT("'%s' settings non-null"), *Name), *Found);
+					continue;
 				}
-			}
-		});
 
-		It(TEXT("with bCommonOnly=false returns the entire registry"), [this]()
-		{
-			TArray<FString> Common, All;
-			ExceptionHandler->CaptureErrorsIn([&]()
-			{
-				Common = UPCGToolset::ListNativeNodes(/*bCommonOnly=*/true);
-				All = UPCGToolset::ListNativeNodes(/*bCommonOnly=*/false);
-			});
-
-			const TMap<FName, UPCGSettings*>& Map =
-				PCGToolsetLibrary::Graph::GetNodeNameToSettingsMap();
-			TestEqual(TEXT("All-list size matches registry size"), All.Num(), Map.Num());
-			TestTrue(TEXT("All-list strictly larger than common-list"), All.Num() > Common.Num());
-			for (const FString& Name : Common)
-			{
-				TestTrue(*FString::Printf(TEXT("Common node '%s' also in full list"), *Name),
-					All.Contains(Name));
+				TestNotNull(*FString::Printf(TEXT("'%s' settings non-null"), *Name), *Found);
 			}
 		});
 	});
