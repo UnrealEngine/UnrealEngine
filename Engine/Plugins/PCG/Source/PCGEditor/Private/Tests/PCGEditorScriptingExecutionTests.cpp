@@ -405,6 +405,11 @@ void FPCGEditorScriptingExecutionSpec::Define()
 				return;
 			}
 
+			if (!TestTrue(TEXT("Runtime generation paused before first inspection"), Subsystem->PauseRuntimeGeneration()))
+			{
+				return;
+			}
+
 			FString DataView;
 			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
 			{
@@ -415,6 +420,10 @@ void FPCGEditorScriptingExecutionSpec::Define()
 			TestTrue(TEXT("Capture requested on runtime source"), RuntimeState.GetInspection().IsInspecting());
 			TestFalse(TEXT("Original component inspection is unchanged"), Component->GetExecutionState().GetInspection().IsInspecting());
 			TestTrue(TEXT("Status identifies runtime source"), DataView.Contains(RuntimeSource->GetPathName()));
+			TestTrue(TEXT("First inspection while paused reports unavailable"), DataView.Contains(TEXT("\"unavailable\"")));
+			TestTrue(TEXT("First inspection explains why capture is unavailable"), DataView.Contains(TEXT("Runtime generation is paused")));
+			Subsystem->ResumeRuntimeGeneration();
+			TestTrue(TEXT("First inspection leaves a refresh queued for resume"), Scheduler->IsGenerationPending(RuntimeSource));
 
 			IPCGGraphExecutionState::FGenerateParams GenerateParams;
 			GenerateParams.bEvenIfAlreadyGenerated = true;
@@ -459,6 +468,31 @@ void FPCGEditorScriptingExecutionSpec::Define()
 
 			TestTrue(TEXT("Deferred refresh reports pending instead of returning stale capture"), DataView.Contains(TEXT("\"pending\"")));
 			TestTrue(TEXT("Deferred refresh reports capture as its reason"), DataView.Contains(TEXT("\"capture\"")));
+
+			if (!TestTrue(TEXT("Runtime generation paused"), Subsystem->PauseRuntimeGeneration()))
+			{
+				return;
+			}
+
+			const uint64 CaptureGeneration = RuntimeState.GetInspection().GetExecutedStacksGeneration();
+			TestFalse(TEXT("Paused scheduler reports no pending generation"), Scheduler->IsGenerationPending(RuntimeSource));
+			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
+			{
+				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
+			});
+
+			TestTrue(TEXT("Paused refresh reports unavailable"), DataView.Contains(TEXT("\"unavailable\"")));
+			TestTrue(TEXT("Paused refresh explains why capture is unavailable"), DataView.Contains(TEXT("Runtime generation is paused")));
+			TestEqual(TEXT("Paused refresh does not return old points"), ExecutionTestHelpers::CountElementKeys(DataView), 0);
+			TestEqual(TEXT("Paused query preserves the existing capture"), RuntimeState.GetInspection().GetExecutedStacksGeneration(), CaptureGeneration);
+			Subsystem->ResumeRuntimeGeneration();
+
+			ExceptionHandler->CaptureErrorsIn([this, Component, &DataView]()
+			{
+				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, NoiseNode.Get());
+			});
+
+			TestTrue(TEXT("Resumed refresh reports pending until it executes"), DataView.Contains(TEXT("\"pending\"")));
 		});
 
 		It(TEXT("requires an execution source rather than an actor"), [this]()
