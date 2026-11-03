@@ -511,6 +511,16 @@ namespace UE::RunResult
 			FCStringAnsi::Strncpy(GCrashRecordPath, TCHAR_TO_UTF8(*FPaths::ConvertRelativePathToFull(Path)), UE_ARRAY_COUNT(GCrashRecordPath)); // R4 A6
 		}
 
+		void NoteLogDirectoryReady()
+		{
+			if (!GEnabled.load())
+			{
+				return;
+			}
+			const FState& S = State();
+			ArmCrashRecord(S.ResultPath.IsEmpty() ? DefaultResultPath() : S.ResultPath);
+		}
+
 		static void WriteFile(int32 ExitCode, const TCHAR* Reason, bool bAllowLocking)
 		{
 			FState& S = State();
@@ -560,16 +570,17 @@ namespace UE::RunResult
 			FState& S = State();
 			S.ResultPath = ResultPath;
 			// This runs inside FCommandLine::Set, before the command line counts as initialized, so nothing here may resolve
-			// a path through FPaths (ProjectLogDir reads the command line and fatals that early). An explicit -ResultFile= is
-			// armed as given; the default path gets the no-allocation crash record once the engine has started, when the
-			// project (and so the log folder) is final.
+			// a path through FPaths (ProjectLogDir reads the command line and fatals that early, and FPaths caches the saved
+			// folder on first use, before the project is known). An explicit -ResultFile= is armed as given; the default path
+			// is armed by NoteLogDirectoryReady (FEngineLoop, once the log folder is final), and at PostEngineInit for hosts
+			// that do not run FEngineLoop's AppInit.
 			if (!ResultPath.IsEmpty())
 			{
 				FCStringAnsi::Strncpy(GCrashRecordPath, TCHAR_TO_UTF8(*ResultPath), UE_ARRAY_COUNT(GCrashRecordPath)); // R4 A6
 			}
 			FCoreDelegates::GetOnPostEngineInit().AddStatic([]()
 			{
-				ArmCrashRecord(State().ResultPath.IsEmpty() ? DefaultResultPath() : State().ResultPath);
+				NoteLogDirectoryReady();
 			});
 			FParse::Value(CommandLine, TEXT("UERunMarkerLog="), S.MarkerLogPath);
 			S.CommandLine.Reset(); // R4 A9: never the raw line (FCommandLine::GetForLogging() is read when the file is written)
