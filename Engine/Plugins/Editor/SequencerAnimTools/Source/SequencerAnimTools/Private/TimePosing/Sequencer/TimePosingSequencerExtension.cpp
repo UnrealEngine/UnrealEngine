@@ -13,6 +13,7 @@
 #include "Misc/FrameRate.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneTimeHelpers.h"
+#include "ScopedTransaction.h"
 #include "TimePosing/CurveEditor/CurveEditorTimePosingToolExtension.h"
 #include "TimePosing/TimePosingData.h"
 #include "TimePosing/TimePosingSettings.h"
@@ -160,9 +161,47 @@ namespace UE::AIE::TimePosing
 
 	FTimePosingSequencerExtension* FTimePosingSequencerExtension::FindActive(const TSharedPtr<ISequencer>& InSequencer)
 	{
-		const TSharedPtr<::UE::Sequencer::FSequencerEditorViewModel> ViewModel = InSequencer.IsValid() ? InSequencer->GetViewModel() : nullptr;
-		FTimePosingSequencerExtension* Extension = ViewModel ? ViewModel->CastDynamic<FTimePosingSequencerExtension>() : nullptr;
+		FTimePosingSequencerExtension* Extension = Find(InSequencer);
 		return (Extension && Extension->IsActive()) ? Extension : nullptr;
+	}
+
+	FTimePosingSequencerExtension* FTimePosingSequencerExtension::Find(const TSharedPtr<ISequencer>& InSequencer)
+	{
+		const TSharedPtr<::UE::Sequencer::FSequencerEditorViewModel> ViewModel = InSequencer.IsValid() ? InSequencer->GetViewModel() : nullptr;
+		return ViewModel ? ViewModel->CastDynamic<FTimePosingSequencerExtension>() : nullptr;
+	}
+
+	bool FTimePosingSequencerExtension::SetAnchors(FFrameNumber InFarLeft, FFrameNumber InMiddleLeft, FFrameNumber InMiddleRight, FFrameNumber InFarRight)
+	{
+		UTimePosingData* Data = Tool->GetData();
+		if (!Data)
+		{
+			return false;
+		}
+
+		FScopedTransaction Transaction(NSLOCTEXT("TimePosingSequencerExtension", "SetTimePosingRange", "Set Time Posing Range"));
+		Data->Modify();
+		if (!Data->SetAnchors(InFarLeft, InMiddleLeft, InMiddleRight, InFarRight))
+		{
+			Transaction.Cancel();
+			return false;
+		}
+		return true;
+	}
+
+	bool FTimePosingSequencerExtension::FrameSelectedKeys()
+	{
+		UTimePosingData* Data = Tool->GetData();
+		const TOptional<TPair<FFrameNumber, FFrameNumber>> Range = Data ? ResolveSelectionKeyRange() : TOptional<TPair<FFrameNumber, FFrameNumber>>();
+		if (!Range.IsSet())
+		{
+			return false;
+		}
+
+		FScopedTransaction Transaction(NSLOCTEXT("TimePosingSequencerExtension", "FrameTimePosingRange", "Frame Time Posing Range On Selected Keys"));
+		Data->Modify();
+		ApplyKeyRange(Range->Key, Range->Value);
+		return true;
 	}
 
 	TSharedPtr<ISequencer> FTimePosingSequencerExtension::GetSequencer() const

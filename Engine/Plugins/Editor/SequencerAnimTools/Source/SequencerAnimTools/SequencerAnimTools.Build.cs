@@ -15,7 +15,8 @@ public class SequencerAnimTools: ModuleRules
                 "Slate",
                 "SlateCore",
 				"ControlRig",
-				"ControlRigEditor"
+				"ControlRigEditor",
+				"ToolsetCore"
 			}
 		);
 			
@@ -48,6 +49,7 @@ public class SequencerAnimTools: ModuleRules
                 "SequencerWidgets",
 				"LevelSequence",
 				"LevelSequenceEditor",
+				"SequencerScripting",
 			}
         );
 	}
