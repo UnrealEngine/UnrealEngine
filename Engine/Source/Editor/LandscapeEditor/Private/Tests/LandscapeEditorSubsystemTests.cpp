@@ -11,14 +11,29 @@
 #include "EditorModes.h"
 #include "EditorWorldUtils.h"
 #include "Engine/World.h"
+#include "HAL/FileManager.h"
 #include "Landscape.h"
+#include "LandscapeComponent.h"
 #include "LandscapeEdMode.h"
+#include "LandscapeEdit.h"
 #include "LandscapeEditLayer.h"
 #include "LandscapeEditorDetailCustomization_NewLandscape.h"
 #include "LandscapeEditorObject.h"
 #include "LandscapeEditorSubsystem.h"
+#include "LandscapeInfo.h"
+#include "LandscapeLayerInfoObject.h"
+#include "LandscapeProxy.h"
 #include "LandscapeSettings.h"
+#include "LandscapeTiledImage.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionLandscapeLayerWeight.h"
+#include "Math/Box.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "ScopedTransaction.h"
 #include "Tests/AutomationEditorCommon.h"
+#include "UObject/Package.h"
+#include "UObject/Script.h"
 
 // The tests call the experimental API directly.
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
@@ -39,6 +54,8 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 	{
 		ULandscapeEditorSubsystem* S = Subsystem;
 		const FName EditLayerName = TEXT("Layer");
+		const FName PaintLayerName = TEXT("Grass");
+		const FString FilePath = TestFilePath(TEXT("Default.png"));
 		return {
 			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, CreateEditLayer), [S](ALandscape* L) { S->CreateEditLayer(L, TEXT("New"), nullptr, INDEX_NONE); } },
 			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetEditLayerNames), [S](ALandscape* L) { S->GetEditLayerNames(L); } },
@@ -59,6 +76,28 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, SetEditLayerWeightmapAlpha), [S, EditLayerName](ALandscape* L) { S->SetEditLayerWeightmapAlpha(L, EditLayerName, 0.5f); } },
 			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, SetActiveEditLayer), [S, EditLayerName](ALandscape* L) { S->SetActiveEditLayer(L, EditLayerName); } },
 			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetActiveEditLayer), [S](ALandscape* L) { S->GetActiveEditLayer(L); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, DeleteLandscape), [S](ALandscape* L) { S->DeleteLandscape(L); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetLandscapeComponentCount), [S](ALandscape* L) { S->GetLandscapeComponentCount(L); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetLandscapeResolution), [S](ALandscape* L) { S->GetLandscapeResolution(L); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetTargetLayerNames), [S](ALandscape* L) { S->GetTargetLayerNames(L); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, AddTargetLayer), [S, PaintLayerName](ALandscape* L) { S->AddTargetLayer(L, PaintLayerName, nullptr); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, RemoveTargetLayer), [S, PaintLayerName](ALandscape* L) { S->RemoveTargetLayer(L, PaintLayerName); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetTargetLayerInfo), [S, PaintLayerName](ALandscape* L) { S->GetTargetLayerInfo(L, PaintLayerName); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, SetTargetLayerInfo), [S, PaintLayerName](ALandscape* L) { S->SetTargetLayerInfo(L, PaintLayerName, nullptr); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, ExportHeightmapToFile), [S, EditLayerName, FilePath](ALandscape* L) { S->ExportHeightmapToFile(L, EditLayerName, FilePath, true); } },
+			{ GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, ExportWeightmapToFile), [S, EditLayerName, PaintLayerName, FilePath](ALandscape* L) { S->ExportWeightmapToFile(L, EditLayerName, PaintLayerName, FilePath, true); } },
+		};
+	}
+
+	/** Every function that takes no landscape, for the reflection check. */
+	static TArray<const TCHAR*> GetAllNonLandscapeFunctionNames()
+	{
+		return {
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetLandscapes),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, CreateLandscape),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, RetrieveTargetLayerNamesFromMaterial),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, CreateTargetLayerInfo),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetTargetLayerInfoDefaultFolder),
 		};
 	}
 
@@ -102,6 +141,7 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 			Landscape = nullptr;
 			ScopedEditorWorld.Reset();
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			IFileManager::Get().DeleteDirectory(*FPaths::GetPath(TestFilePath(TEXT("Default.png"))), /*RequireExists = */false, /*Tree = */true);
 		};
 		GEditor->ResetTransaction(INVTEXT("LandscapeEditorSubsystem test"));
 		GLevelEditorModeTools().ActivateMode(FBuiltinEditorModes::EM_Default);
@@ -134,7 +174,10 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 			return Function;
 		};
 
-		FindPythonCallable(GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeEditorSubsystem, GetLandscapes));
+		for (const TCHAR* FunctionName : GetAllNonLandscapeFunctionNames())
+		{
+			FindPythonCallable(FunctionName);
+		}
 
 		for (const TCHAR* FunctionName : GetAllLandscapeFunctionNames())
 		{
@@ -799,6 +842,404 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		ASSERT_THAT(IsTrue(GetActiveEditLayer() == TEXT("Layer")));
 	}
 
+	TEST_METHOD(CreateLandscape_CreatesFlatLandscapeWithTargetLayersFromMaterial)
+	{
+		UMaterial* Material = CreateMaterialWithTargetLayers({ TEXT("Grass"), TEXT("Rock") });
+		ALandscape* Created = CreateLandscapeThroughSubsystem(FVector(1000.0, 2000.0, 300.0), FVector(100.0, 100.0, 50.0), FIntPoint(2, 3), 1, 7, Material);
+		ASSERT_THAT(IsNotNull(Created));
+
+		ASSERT_THAT(IsTrue(Created->GetEditLayersConst().Num() == 1 && Created->GetEditLayersConst()[0]->GetName() == TEXT("Layer"),
+			TEXT("A created landscape has the default edit layer.")));
+		ASSERT_THAT(IsTrue(GetTargetLayerNamesOf(Created) == TArray<FName>({ TEXT("Grass"), TEXT("Rock") })));
+		ASSERT_THAT(IsNull(Created->GetTargetLayers()[TEXT("Grass")].LayerInfoObj.Get(), TEXT("Target layers are created without layer info.")));
+		ASSERT_THAT(IsTrue(Created->GetLandscapeMaterial() == Material));
+		ASSERT_THAT(IsTrue(Created->GetActorRelativeScale3D().Equals(FVector(100.0, 100.0, 50.0))));
+
+		ASSERT_THAT(IsTrue(GetValue<FIntPoint>([this, Created] { return Subsystem->GetLandscapeResolution(Created); }) == FIntPoint(15, 22)));
+		const FBox Bounds = Created->GetLoadedBounds();
+		ASSERT_THAT(IsTrue(FVector2D(Bounds.GetCenter()).Equals(FVector2D(1000.0, 2000.0), 0.01), TEXT("Location is the centre of the landscape.")));
+		ASSERT_THAT(IsTrue(FVector2D(Bounds.GetSize()).Equals(FVector2D(1400.0, 2100.0), 0.01)));
+		ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(Created->GetActorLocation().Z, 300.0)));
+		ASSERT_THAT(IsTrue(GetValue<TArray<ALandscape*>>([this] { return Subsystem->GetLandscapes(); }).Contains(Created)));
+	}
+
+	TEST_METHOD(CreateLandscape_IsUndoable)
+	{
+		ALandscape* Created = CreateLandscapeThroughSubsystem(FVector::ZeroVector, FVector(100.0), FIntPoint(1, 1), 1, 7, nullptr);
+		ASSERT_THAT(IsNotNull(Created));
+		ASSERT_THAT(AreEqual(2, GetValue<TArray<ALandscape*>>([this] { return Subsystem->GetLandscapes(); }).Num()));
+
+		GEditor->UndoTransaction();
+		ASSERT_THAT(AreEqual(1, GetValue<TArray<ALandscape*>>([this] { return Subsystem->GetLandscapes(); }).Num(), TEXT("Undo removes the created landscape.")));
+	}
+
+	TEST_METHOD(CreateLandscape_RaisesForInvalidQuadsPerSection)
+	{
+		ExpectRaised([this] { Subsystem->CreateLandscape(FVector::ZeroVector, FRotator::ZeroRotator, FVector(100.0), FIntPoint(1, 1), 1, 10, nullptr, 2); },
+			TEXT("quads per section 10 is not valid"));
+		ASSERT_THAT(AreEqual(1, GetValue<TArray<ALandscape*>>([this] { return Subsystem->GetLandscapes(); }).Num()));
+	}
+
+	TEST_METHOD(CreateLandscape_RaisesForInvalidSectionsPerComponent)
+	{
+		ExpectRaised([this] { Subsystem->CreateLandscape(FVector::ZeroVector, FRotator::ZeroRotator, FVector(100.0), FIntPoint(1, 1), 3, 7, nullptr, 2); },
+			TEXT("sections per component 3 is not valid"));
+	}
+
+	TEST_METHOD(CreateLandscape_RaisesForComponentCountOutOfRange)
+	{
+		ExpectRaised([this] { Subsystem->CreateLandscape(FVector::ZeroVector, FRotator::ZeroRotator, FVector(100.0), FIntPoint(0, 1), 1, 7, nullptr, 2); },
+			TEXT("component count 0x1 is out of range"));
+		ExpectRaised([this] { Subsystem->CreateLandscape(FVector::ZeroVector, FRotator::ZeroRotator, FVector(100.0), FIntPoint(1, 1000), 1, 7, nullptr, 2); },
+			TEXT("component count 1x1000 is out of range"));
+	}
+
+	TEST_METHOD(CreateLandscape_RaisesForZeroScale)
+	{
+		ExpectRaised([this] { Subsystem->CreateLandscape(FVector::ZeroVector, FRotator::ZeroRotator, FVector(100.0, 100.0, 0.0), FIntPoint(1, 1), 1, 7, nullptr, 2); },
+			TEXT("must be non-zero on every axis"));
+	}
+
+	TEST_METHOD(DeleteLandscape_DestroysLandscape)
+	{
+		ExpectNotRaised([this] { Subsystem->DeleteLandscape(Landscape); });
+		ASSERT_THAT(IsFalse(IsValid(Landscape)));
+		ASSERT_THAT(AreEqual(0, GetValue<TArray<ALandscape*>>([this] { return Subsystem->GetLandscapes(); }).Num()));
+		Landscape = nullptr;
+	}
+
+	TEST_METHOD(DeleteLandscape_IsUndoable)
+	{
+		ExpectNotRaised([this] { Subsystem->DeleteLandscape(Landscape); });
+		Landscape = nullptr;
+
+		GEditor->UndoTransaction();
+		const TArray<ALandscape*> Landscapes = GetValue<TArray<ALandscape*>>([this] { return Subsystem->GetLandscapes(); });
+		ASSERT_THAT(AreEqual(1, Landscapes.Num(), TEXT("Undo restores the landscape.")));
+		Landscape = Landscapes[0];
+	}
+
+	TEST_METHOD(GetLandscapeLayout_DescribesTestLandscape)
+	{
+		// The fixture landscape is 2x2 components of 1 section with 7 quads, centred on the origin at scale 100.
+		ASSERT_THAT(IsTrue(GetValue<FIntPoint>([this] { return Subsystem->GetLandscapeComponentCount(Landscape); }) == FIntPoint(2, 2)));
+		ASSERT_THAT(IsTrue(GetValue<FIntPoint>([this] { return Subsystem->GetLandscapeResolution(Landscape); }) == FIntPoint(15, 15)));
+	}
+
+	TEST_METHOD(LandscapeGetLoadedBounds_IsReflectedForPython)
+	{
+		// The subsystem has no bounds getter: scripts read the world-space bounds of the loaded components from the actor.
+		const UFunction* Function = ALandscape::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(ALandscape, GetLoadedBounds));
+		ASSERT_THAT(IsNotNull(Function));
+		ASSERT_THAT(IsTrue(Function->HasMetaData(TEXT("PythonCallable")) && !Function->HasAnyFunctionFlags(FUNC_BlueprintCallable)));
+
+		const FBox Bounds = Landscape->GetLoadedBounds();
+		ASSERT_THAT(IsTrue(FVector2D(Bounds.Min).Equals(FVector2D(-700.0, -700.0), 0.01) && FVector2D(Bounds.Max).Equals(FVector2D(700.0, 700.0), 0.01),
+			FString::Printf(TEXT("Bounds were %s"), *Bounds.ToString())));
+
+		ASSERT_THAT(IsTrue(GetDefault<ALandscape>()->GetLoadedBounds().IsValid == 0, TEXT("A landscape without landscape info has no bounds and must not crash.")));
+	}
+
+	TEST_METHOD(LandscapeMaterialAttribute_IsUndoable)
+	{
+		// Python assigns landscape.landscape_material by invoking the property's BlueprintSetter through reflection, which the subsystem
+		// relies on instead of wrapping. The test takes the same route, so it needs no export of the setter.
+		UMaterial* Material = CreateMaterialWithTargetLayers({ TEXT("Grass") });
+		UMaterialInterface* const InitialMaterial = Landscape->LandscapeMaterial;
+		ASSERT_THAT(IsTrue(InitialMaterial != Material));
+
+		{
+			const FScopedTransaction Transaction(INVTEXT("Set landscape material"));
+			// AActor::ProcessEvent runs nothing in a world whose actors aren't initialised unless this guard is active; the Python glue sets it around every call.
+			FEditorScriptExecutionGuard ScriptGuard;
+			UFunction* Setter = Landscape->FindFunctionChecked(GET_FUNCTION_NAME_CHECKED(ALandscapeProxy, EditorSetLandscapeMaterial));
+			struct { UMaterialInterface* NewLandscapeMaterial; } Params{ Material };
+			Landscape->ProcessEvent(Setter, &Params);
+		}
+		ASSERT_THAT(IsTrue(Landscape->LandscapeMaterial == Material));
+
+		GEditor->UndoTransaction();
+		ASSERT_THAT(IsTrue(Landscape->LandscapeMaterial == InitialMaterial, TEXT("The engine setter must call Modify() so the attribute write is undoable.")));
+	}
+
+	TEST_METHOD(RetrieveTargetLayerNamesFromMaterial_ReturnsLayersTheMaterialSamples)
+	{
+		UMaterial* Material = CreateMaterialWithTargetLayers({ TEXT("Grass"), TEXT("Rock") });
+		ASSERT_THAT(IsTrue(GetValue<TArray<FName>>([this, Material] { return Subsystem->RetrieveTargetLayerNamesFromMaterial(Material); }) == TArray<FName>({ TEXT("Grass"), TEXT("Rock") })));
+	}
+
+	TEST_METHOD(RetrieveTargetLayerNamesFromMaterial_RaisesForNoneMaterial)
+	{
+		ExpectRaised([this] { Subsystem->RetrieveTargetLayerNamesFromMaterial(nullptr); }, TEXT("material is None"));
+	}
+
+	TEST_METHOD(AddTargetLayer_AddsTargetLayerWithoutLayerInfo)
+	{
+		const TArray<FName> InitialNames = GetTargetLayerNamesOf(Landscape);
+		AddTargetLayer(TEXT("Grass"), nullptr);
+
+		TArray<FName> Names;
+		ExpectNotRaised([this, &Names] { Names = Subsystem->GetTargetLayerNames(Landscape); });
+		ASSERT_THAT(AreEqual(InitialNames.Num() + 1, Names.Num()));
+		ASSERT_THAT(IsTrue(Names.Contains(TEXT("Grass"))));
+		ASSERT_THAT(IsNull(GetValue<ULandscapeLayerInfoObject*>([this] { return Subsystem->GetTargetLayerInfo(Landscape, TEXT("Grass")); })));
+		ASSERT_THAT(IsTrue(Landscape->GetLandscapeInfo()->GetLayerInfoIndex(FName(TEXT("Grass"))) != INDEX_NONE, TEXT("The landscape info lists the new target layer.")));
+	}
+
+	TEST_METHOD(AddTargetLayer_AddsTargetLayerWithLayerInfo)
+	{
+		ULandscapeLayerInfoObject* LayerInfo = CreateTransientLayerInfo(TEXT("Grass"));
+		AddTargetLayer(TEXT("Grass"), LayerInfo);
+		ASSERT_THAT(IsTrue(GetValue<ULandscapeLayerInfoObject*>([this] { return Subsystem->GetTargetLayerInfo(Landscape, TEXT("Grass")); }) == LayerInfo));
+		ASSERT_THAT(IsTrue(Landscape->GetLandscapeInfo()->GetLayerInfoByName(TEXT("Grass")) == LayerInfo));
+	}
+
+	TEST_METHOD(AddTargetLayer_IsUndoable)
+	{
+		AddTargetLayer(TEXT("Grass"), nullptr);
+		GEditor->UndoTransaction();
+		ASSERT_THAT(IsFalse(GetTargetLayerNamesOf(Landscape).Contains(TEXT("Grass"))));
+	}
+
+	TEST_METHOD(AddTargetLayer_RaisesForExistingName)
+	{
+		AddTargetLayer(TEXT("Grass"), nullptr);
+		ExpectRaised([this] { Subsystem->AddTargetLayer(Landscape, TEXT("Grass"), nullptr); }, TEXT("already has a target layer named 'Grass'"));
+	}
+
+	TEST_METHOD(AddTargetLayer_RaisesForLayerInfoOfAnotherLayer)
+	{
+		ULandscapeLayerInfoObject* RockLayerInfo = CreateTransientLayerInfo(TEXT("Rock"));
+		ExpectRaised([this, RockLayerInfo] { Subsystem->AddTargetLayer(Landscape, TEXT("Grass"), RockLayerInfo); }, TEXT("is for layer 'Rock', not 'Grass'"));
+		ASSERT_THAT(IsFalse(GetTargetLayerNamesOf(Landscape).Contains(TEXT("Grass"))));
+	}
+
+	TEST_METHOD(RemoveTargetLayer_RemovesTargetLayerAndIsUndoable)
+	{
+		AddTargetLayer(TEXT("Grass"), CreateTransientLayerInfo(TEXT("Grass")));
+		ExpectNotRaised([this] { Subsystem->RemoveTargetLayer(Landscape, TEXT("Grass")); });
+		ASSERT_THAT(IsFalse(GetTargetLayerNamesOf(Landscape).Contains(TEXT("Grass"))));
+		ASSERT_THAT(IsTrue(Landscape->GetLandscapeInfo()->GetLayerInfoIndex(FName(TEXT("Grass"))) == INDEX_NONE));
+
+		GEditor->UndoTransaction();
+		ASSERT_THAT(IsTrue(GetTargetLayerNamesOf(Landscape).Contains(TEXT("Grass")), TEXT("Undo restores the target layer.")));
+	}
+
+	TEST_METHOD(RemoveTargetLayer_RaisesForUnknownTargetLayer)
+	{
+		ExpectRaised([this] { Subsystem->RemoveTargetLayer(Landscape, TEXT("Missing")); }, TEXT("no target layer named 'Missing'"));
+	}
+
+	TEST_METHOD(RemoveTargetLayer_DeletesWeightDataFromEveryEditLayer)
+	{
+		ULandscapeLayerInfoObject* LayerInfo = CreateTransientLayerInfo(TEXT("Grass"));
+		AddTargetLayer(TEXT("Grass"), LayerInfo);
+		ExpectNotRaised([this] { Subsystem->CreateEditLayer(Landscape, TEXT("Second"), nullptr, INDEX_NONE); });
+		FillTargetLayerOnEveryEditLayer(LayerInfo);
+		ASSERT_THAT(AreEqual(2, CountEditLayersUsingLayerInfo(LayerInfo), TEXT("Both edit layers hold weight data before the removal.")));
+
+		ExpectNotRaised([this] { Subsystem->RemoveTargetLayer(Landscape, TEXT("Grass")); });
+		ASSERT_THAT(AreEqual(0, CountEditLayersUsingLayerInfo(LayerInfo), TEXT("No edit layer keeps weight data for the removed target layer.")));
+	}
+
+	TEST_METHOD(SetTargetLayerInfo_AssignsAndClearsLayerInfo)
+	{
+		AddTargetLayer(TEXT("Grass"), nullptr);
+		ULandscapeLayerInfoObject* LayerInfo = CreateTransientLayerInfo(TEXT("Grass"));
+
+		ExpectNotRaised([this, LayerInfo] { Subsystem->SetTargetLayerInfo(Landscape, TEXT("Grass"), LayerInfo); });
+		ASSERT_THAT(IsTrue(GetValue<ULandscapeLayerInfoObject*>([this] { return Subsystem->GetTargetLayerInfo(Landscape, TEXT("Grass")); }) == LayerInfo));
+		ASSERT_THAT(IsTrue(Landscape->GetLandscapeInfo()->GetLayerInfoByName(TEXT("Grass")) == LayerInfo));
+
+		ExpectNotRaised([this] { Subsystem->SetTargetLayerInfo(Landscape, TEXT("Grass"), nullptr); });
+		ASSERT_THAT(IsNull(GetValue<ULandscapeLayerInfoObject*>([this] { return Subsystem->GetTargetLayerInfo(Landscape, TEXT("Grass")); })));
+		ASSERT_THAT(IsTrue(GetTargetLayerNamesOf(Landscape).Contains(TEXT("Grass")), TEXT("Clearing the layer info keeps the target layer.")));
+	}
+
+	TEST_METHOD(SetTargetLayerInfo_IsUndoable)
+	{
+		AddTargetLayer(TEXT("Grass"), nullptr);
+		ULandscapeLayerInfoObject* LayerInfo = CreateTransientLayerInfo(TEXT("Grass"));
+		ExpectNotRaised([this, LayerInfo] { Subsystem->SetTargetLayerInfo(Landscape, TEXT("Grass"), LayerInfo); });
+
+		GEditor->UndoTransaction();
+		ASSERT_THAT(IsNull(Landscape->GetTargetLayers()[TEXT("Grass")].LayerInfoObj.Get()));
+	}
+
+	TEST_METHOD(SetTargetLayerInfo_RaisesForLayerInfoOfAnotherLayer)
+	{
+		ULandscapeLayerInfoObject* GrassLayerInfo = CreateTransientLayerInfo(TEXT("Grass"));
+		AddTargetLayer(TEXT("Grass"), GrassLayerInfo);
+		AddTargetLayer(TEXT("Rock"), nullptr);
+		ExpectRaised([this, GrassLayerInfo] { Subsystem->SetTargetLayerInfo(Landscape, TEXT("Rock"), GrassLayerInfo); }, TEXT("is for layer 'Grass', not 'Rock'"));
+		ASSERT_THAT(IsNull(Landscape->GetTargetLayers()[TEXT("Rock")].LayerInfoObj.Get()));
+		ExpectRaised([this] { Subsystem->SetTargetLayerInfo(Landscape, TEXT("Missing"), nullptr); }, TEXT("no target layer named 'Missing'"));
+	}
+
+	TEST_METHOD(LayerInfoFunctions_AreReflectedForPython)
+	{
+		// A target layer's settings live on its layer info asset, whose own getters and setters are the script surface for them.
+		// The setters that take an EPropertyChangeType are overloaded, so GET_FUNCTION_NAME_STRING_CHECKED can't name them.
+		const UClass* LayerInfoClass = ULandscapeLayerInfoObject::StaticClass();
+		for (const TCHAR* FunctionName : {
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetLayerName),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetBlendMethod), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetBlendMethod),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetBlendGroup), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetBlendGroup),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetPhysicalMaterial), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetPhysicalMaterial),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetHardness), TEXT("SetHardness"),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetLayerUsageDebugColor), TEXT("SetLayerUsageDebugColor"),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetMinimumCollisionRelevanceWeight), TEXT("SetMinimumCollisionRelevanceWeight"),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetSplineFalloffModulationTexture), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetSplineFalloffModulationTexture),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetSplineFalloffModulationColorMask), GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, SetSplineFalloffModulationColorMask),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetSplineFalloffModulationTiling), TEXT("SetSplineFalloffModulationTiling"),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetSplineFalloffModulationBias), TEXT("SetSplineFalloffModulationBias"),
+			GET_FUNCTION_NAME_STRING_CHECKED(ULandscapeLayerInfoObject, GetSplineFalloffModulationScale), TEXT("SetSplineFalloffModulationScale") })
+		{
+			const UFunction* Function = LayerInfoClass->FindFunctionByName(FunctionName);
+			if (Function == nullptr)
+			{
+				Assert.Fail(FString::Printf(TEXT("ULandscapeLayerInfoObject::%s is not a UFUNCTION."), FunctionName));
+			}
+			else if (!Function->HasMetaData(TEXT("PythonCallable")) || Function->HasAnyFunctionFlags(FUNC_BlueprintCallable))
+			{
+				Assert.Fail(FString::Printf(TEXT("ULandscapeLayerInfoObject::%s must be PythonCallable and not BlueprintCallable."), FunctionName));
+			}
+		}
+
+		// Landscapes match the asset to a target layer by its layer name, so scripts must not rename it.
+		ASSERT_THAT(IsNull(LayerInfoClass->FindFunctionByName(TEXT("SetLayerName"))));
+	}
+
+	TEST_METHOD(LayerInfoSetters_RecordUndoAndRefreshTheLandscape)
+	{
+		ULandscapeLayerInfoObject* LayerInfo = CreateTransientLayerInfo(TEXT("Grass"));
+		AddTargetLayer(TEXT("Grass"), LayerInfo);
+		const float InitialHardness = LayerInfo->GetHardness();
+		const ELandscapeTargetLayerBlendMethod InitialBlendMethod = LayerInfo->GetBlendMethod();
+		const FLinearColor InitialDebugColor = LayerInfo->GetLayerUsageDebugColor();
+		const ELandscapeTargetLayerBlendMethod NewBlendMethod = InitialBlendMethod == ELandscapeTargetLayerBlendMethod::None
+			? ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending : ELandscapeTargetLayerBlendMethod::None;
+
+		{
+			// The script-facing setters record into whatever transaction is open, as a Python script run through execute_python has.
+			const FScopedTransaction Transaction(INVTEXT("Set layer info settings"));
+			LayerInfo->SetHardness(0.75f);
+			LayerInfo->SetBlendMethod(NewBlendMethod);
+			LayerInfo->SetLayerUsageDebugColor(FLinearColor::Red);
+		}
+		ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(LayerInfo->GetHardness(), 0.75f)));
+		ASSERT_THAT(IsTrue(LayerInfo->GetBlendMethod() == NewBlendMethod));
+		ASSERT_THAT(IsTrue(LayerInfo->GetLayerUsageDebugColor().Equals(FLinearColor::Red)));
+		ASSERT_THAT(IsTrue(Landscape->GetLandscapeInfo()->GetLayerInfoByName(TEXT("Grass")) == LayerInfo, TEXT("The landscape still maps the target layer to the asset.")));
+
+		GEditor->UndoTransaction();
+		ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(LayerInfo->GetHardness(), InitialHardness)));
+		ASSERT_THAT(IsTrue(LayerInfo->GetBlendMethod() == InitialBlendMethod));
+		ASSERT_THAT(IsTrue(LayerInfo->GetLayerUsageDebugColor().Equals(InitialDebugColor)));
+	}
+
+	TEST_METHOD(CreateTargetLayerInfo_CreatesAssetInFolder)
+	{
+		ULandscapeLayerInfoObject* LayerInfo = nullptr;
+		ExpectNotRaised([this, &LayerInfo] { LayerInfo = Subsystem->CreateTargetLayerInfo(TEXT("Grass"), TestAssetFolder); });
+		ASSERT_THAT(IsNotNull(LayerInfo));
+		ON_SCOPE_EXIT
+		{
+			DiscardCreatedLayerInfo(LayerInfo);
+		};
+
+		ASSERT_THAT(IsTrue(LayerInfo->GetLayerName() == TEXT("Grass")));
+		ASSERT_THAT(IsTrue(LayerInfo->GetPackage()->GetName() == TestAssetFolder / TEXT("Grass_LayerInfo"), LayerInfo->GetPackage()->GetName()));
+		ASSERT_THAT(IsTrue(LayerInfo->HasAnyFlags(RF_Public | RF_Standalone)));
+
+		// The new asset can be assigned straight away.
+		AddTargetLayer(TEXT("Grass"), LayerInfo);
+		ASSERT_THAT(IsTrue(GetValue<ULandscapeLayerInfoObject*>([this] { return Subsystem->GetTargetLayerInfo(Landscape, TEXT("Grass")); }) == LayerInfo));
+	}
+
+	TEST_METHOD(CreateTargetLayerInfo_RaisesForExistingAsset)
+	{
+		ULandscapeLayerInfoObject* LayerInfo = nullptr;
+		ExpectNotRaised([this, &LayerInfo] { LayerInfo = Subsystem->CreateTargetLayerInfo(TEXT("Rock"), TestAssetFolder); });
+		ASSERT_THAT(IsNotNull(LayerInfo));
+		ON_SCOPE_EXIT
+		{
+			DiscardCreatedLayerInfo(LayerInfo);
+		};
+
+		ExpectRaised([this] { Subsystem->CreateTargetLayerInfo(TEXT("Rock"), TestAssetFolder); }, TEXT("already exists"));
+	}
+
+	TEST_METHOD(CreateTargetLayerInfo_RaisesForInvalidFolder)
+	{
+		ExpectRaised([this] { Subsystem->CreateTargetLayerInfo(TEXT("Grass"), TEXT("NotAContentFolder")); }, TEXT("is not a valid content folder"));
+		ExpectRaised([this] { Subsystem->CreateTargetLayerInfo(NAME_None, TestAssetFolder); }, TEXT("must not be None"));
+	}
+
+	TEST_METHOD(GetTargetLayerInfoDefaultFolder_IsAContentFolder)
+	{
+		const FString Folder = GetValue<FString>([this] { return Subsystem->GetTargetLayerInfoDefaultFolder(); });
+		ASSERT_THAT(IsFalse(Folder.IsEmpty()));
+		ASSERT_THAT(IsFalse(Folder.EndsWith(TEXT("/"))));
+		ASSERT_THAT(IsTrue(FPackageName::IsValidLongPackageName(Folder / TEXT("Grass_LayerInfo")), Folder));
+	}
+
+	TEST_METHOD(ExportHeightmapToFile_WritesEditLayerAndMergedHeights)
+	{
+		const FString EditLayerFile = TestFilePath(TEXT("Layer.png"));
+		ExpectNotRaised([this, &EditLayerFile] { Subsystem->ExportHeightmapToFile(Landscape, TEXT("Layer"), EditLayerFile, true); });
+		ASSERT_THAT(IsTrue(IFileManager::Get().FileExists(*EditLayerFile)));
+		FLandscapeTiledImage ExportedImage;
+		ASSERT_THAT(IsTrue(ExportedImage.Load<uint16>(*EditLayerFile).ResultCode != ELandscapeImportResult::Error));
+		ASSERT_THAT(IsTrue(ExportedImage.GetResolution() == FIntPoint(15, 15)));
+
+		ASSERT_THAT(IsTrue(WaitForLandscapeMerge(), TEXT("The landscape did not finish merging.")));
+		const FString MergedFile = TestFilePath(TEXT("Merged.r16"));
+		ExpectNotRaised([this, &MergedFile] { Subsystem->ExportHeightmapToFile(Landscape, NAME_None, MergedFile, true); });
+		ASSERT_THAT(IsTrue(IFileManager::Get().FileExists(*MergedFile)));
+		ASSERT_THAT(AreEqual(static_cast<int64>(15 * 15 * sizeof(uint16)), IFileManager::Get().FileSize(*MergedFile)));
+	}
+
+	TEST_METHOD(ExportHeightmapToFile_RaisesForUnknownExtension)
+	{
+		const FString File = TestFilePath(TEXT("Layer.txt"));
+		ExpectRaised([this, &File] { Subsystem->ExportHeightmapToFile(Landscape, TEXT("Layer"), File, true); }, TEXT("has no heightmap file format for extension '.txt'"));
+		ASSERT_THAT(IsFalse(IFileManager::Get().FileExists(*File)));
+	}
+
+	TEST_METHOD(ExportHeightmapToFile_RaisesForUnknownEditLayer)
+	{
+		ExpectRaised([this] { Subsystem->ExportHeightmapToFile(Landscape, TEXT("Missing"), TestFilePath(TEXT("Missing.png")), true); }, TEXT("no edit layer named 'Missing'"));
+	}
+
+	TEST_METHOD(ExportHeightmapToFile_RaisesForTiledExportWithoutWorldPartition)
+	{
+		ExpectRaised([this] { Subsystem->ExportHeightmapToFile(Landscape, TEXT("Layer"), TestFilePath(TEXT("Tiled.png")), false); }, TEXT("needs a World Partition landscape"));
+	}
+
+	TEST_METHOD(ExportHeightmapToFile_RaisesWhenTheFileCannotBeWritten)
+	{
+		// A folder in the file's place makes the file format's write fail; the formats report nothing themselves.
+		const FString File = TestFilePath(TEXT("Blocked.png"));
+		ASSERT_THAT(IsTrue(IFileManager::Get().MakeDirectory(*File, /*Tree = */true)));
+		ExpectRaised([this, &File] { Subsystem->ExportHeightmapToFile(Landscape, TEXT("Layer"), File, true); }, TEXT("could not be written"));
+	}
+
+	TEST_METHOD(ExportWeightmapToFile_WritesTargetLayerWeights)
+	{
+		AddTargetLayer(TEXT("Grass"), CreateTransientLayerInfo(TEXT("Grass")));
+		const FString File = TestFilePath(TEXT("Grass.png"));
+		ExpectNotRaised([this, &File] { Subsystem->ExportWeightmapToFile(Landscape, TEXT("Layer"), TEXT("Grass"), File, true); });
+		ASSERT_THAT(IsTrue(IFileManager::Get().FileExists(*File)));
+	}
+
+	TEST_METHOD(ExportWeightmapToFile_RaisesForTargetLayerWithoutLayerInfo)
+	{
+		AddTargetLayer(TEXT("Grass"), nullptr);
+		ExpectRaised([this] { Subsystem->ExportWeightmapToFile(Landscape, TEXT("Layer"), TEXT("Grass"), TestFilePath(TEXT("Grass.png")), true); },
+			TEXT("target layer 'Grass' has no layer info"));
+	}
+
 	/**
 	 * Runs Call with a script frame on the stack and checks it raised a script error containing ExpectedSubstring.
 	 * Returns whether it did, so a caller that can't continue after a failure can stop with ASSERT_THAT.
@@ -970,6 +1411,124 @@ TEST_CLASS_WITH_FLAGS(LandscapeEditorSubsystem, "Editor.Landscape.Scripting",
 		FEditorModeTools& EditorModeTools = GLevelEditorModeTools();
 		EditorModeTools.ActivateMode(FBuiltinEditorModes::EM_Default);
 		return EditorModeTools.GetActiveMode(FBuiltinEditorModes::EM_Landscape) == nullptr;
+	}
+
+	/** Content folder the layer-info tests create assets in. Nothing is saved, so the packages only ever exist in memory. */
+	const FString TestAssetFolder = TEXT("/Game/LandscapeEditorSubsystemTests");
+
+	/** Path of a scratch file under the automation transient folder; the folder is deleted after each test. */
+	FString TestFilePath(const TCHAR* Filename) const
+	{
+		return FPaths::AutomationTransientDir() / TEXT("LandscapeEditorSubsystem") / Filename;
+	}
+
+	/** Reads the target layer names from ALandscape directly, not through the subsystem, so assertions don't depend on the code under test. */
+	static TArray<FName> GetTargetLayerNamesOf(const ALandscape* InLandscape)
+	{
+		TArray<FName> Names;
+		InLandscape->GetTargetLayers().GenerateKeyArray(Names);
+		return Names;
+	}
+
+	/** A transient material whose only expressions sample the given landscape layers, so it declares exactly those target layers. */
+	static UMaterial* CreateMaterialWithTargetLayers(const TArray<FName>& PaintLayerNames)
+	{
+		UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+		for (const FName PaintLayerName : PaintLayerNames)
+		{
+			UMaterialExpressionLandscapeLayerWeight* Expression = NewObject<UMaterialExpressionLandscapeLayerWeight>(Material);
+			Expression->ParameterName = PaintLayerName;
+			Material->GetExpressionCollection().AddExpression(Expression);
+		}
+		Material->UpdateCachedExpressionData();
+		return Material;
+	}
+
+	/** A transient layer info for PaintLayerName; the subsystem's own CreateTargetLayerInfo creates real packages and has its own tests. */
+	static ULandscapeLayerInfoObject* CreateTransientLayerInfo(FName PaintLayerName)
+	{
+		ULandscapeLayerInfoObject* LayerInfo = NewObject<ULandscapeLayerInfoObject>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
+		LayerInfo->SetLayerName(PaintLayerName, /*bInModify = */false);
+		return LayerInfo;
+	}
+
+	/** Lets the garbage collector in AFTER_EACH reclaim an asset created by CreateTargetLayerInfo, so a later test can create the same one. */
+	static void DiscardCreatedLayerInfo(ULandscapeLayerInfoObject* LayerInfo)
+	{
+		if (LayerInfo == nullptr)
+		{
+			return;
+		}
+		UPackage* Package = LayerInfo->GetPackage();
+		LayerInfo->ClearFlags(RF_Public | RF_Standalone);
+		LayerInfo->MarkAsGarbage();
+		Package->ClearFlags(RF_Public | RF_Standalone);
+		Package->MarkAsGarbage();
+	}
+
+	/** Forces the edit-layer merge to finish, as the Import/Export tool does before exporting. Returns whether the landscape is up to date. */
+	bool WaitForLandscapeMerge() const
+	{
+		Landscape->GetLandscapeInfo()->ForceLayersFullUpdate();
+		if (!Landscape->IsUpToDate())
+		{
+			Landscape->ForceUpdateLayersContent();
+		}
+		return Landscape->IsUpToDate();
+	}
+
+	ALandscape* CreateLandscapeThroughSubsystem(FVector Location, FVector Scale, FIntPoint ComponentCount, int32 SectionsPerComponent, int32 QuadsPerSection, UMaterialInterface* Material)
+	{
+		ALandscape* Created = nullptr;
+		if (!ExpectNotRaised([this, Location, Scale, ComponentCount, SectionsPerComponent, QuadsPerSection, Material, &Created]
+			{
+				Created = Subsystem->CreateLandscape(Location, FRotator::ZeroRotator, Scale, ComponentCount, SectionsPerComponent, QuadsPerSection, Material, 2);
+			}))
+		{
+			return nullptr;
+		}
+		return Created;
+	}
+
+	bool AddTargetLayer(FName PaintLayerName, ULandscapeLayerInfoObject* LayerInfo)
+	{
+		return ExpectNotRaised([this, PaintLayerName, LayerInfo] { Subsystem->AddTargetLayer(Landscape, PaintLayerName, LayerInfo); });
+	}
+
+	/** Gives every component a full-weight allocation of LayerInfo on every edit layer, through the data interface the paint tools use. */
+	void FillTargetLayerOnEveryEditLayer(ULandscapeLayerInfoObject* LayerInfo)
+	{
+		ULandscapeInfo* LandscapeInfo = Landscape->GetLandscapeInfo();
+		Landscape->ForEachEditLayerConst([LandscapeInfo, LayerInfo](const ULandscapeEditLayerBase* EditLayer)
+		{
+			FLandscapeEditDataInterface LandscapeEdit(LandscapeInfo, EditLayer->GetGuid());
+			for (const TPair<FIntPoint, ULandscapeComponent*>& Component : LandscapeInfo->XYtoComponentMap)
+			{
+				Component.Value->FillLayer(LayerInfo, LandscapeEdit);
+			}
+			return true;
+		});
+	}
+
+	/** Number of edit layers in which at least one component still has a weightmap allocation for LayerInfo. */
+	int32 CountEditLayersUsingLayerInfo(const ULandscapeLayerInfoObject* LayerInfo)
+	{
+		const ULandscapeInfo* LandscapeInfo = Landscape->GetLandscapeInfo();
+		int32 Count = 0;
+		Landscape->ForEachEditLayerConst([LandscapeInfo, LayerInfo, &Count](const ULandscapeEditLayerBase* EditLayer)
+		{
+			for (const TPair<FIntPoint, ULandscapeComponent*>& Component : LandscapeInfo->XYtoComponentMap)
+			{
+				const TArray<FWeightmapLayerAllocationInfo>& Allocations = Component.Value->GetWeightmapLayerAllocations(EditLayer->GetGuid());
+				if (Allocations.ContainsByPredicate([LayerInfo](const FWeightmapLayerAllocationInfo& Allocation) { return Allocation.LayerInfo == LayerInfo; }))
+				{
+					++Count;
+					break;
+				}
+			}
+			return true;
+		});
+		return Count;
 	}
 
 	/** Creates a small 2x2-component landscape through the New Landscape panel, as a user would. Leaves Landscape mode open. */

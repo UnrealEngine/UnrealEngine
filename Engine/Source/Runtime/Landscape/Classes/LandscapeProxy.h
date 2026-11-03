@@ -919,14 +919,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional, SkipSerialization)
 	TObjectPtr<ULandscapeSubsystem> RegisteredToSubsystem;
 
-	/** Data set at creation time */
-	UPROPERTY(meta = (LandscapeInherited))
+	/** Data set at creation time. Read-only from Python (landscape.component_size_quads and so on); they are not editable and have no Blueprint exposure. */
+	UPROPERTY(meta = (LandscapeInherited, PythonReadOnly))
 	int32 ComponentSizeQuads;    // Total number of quads in each component
 
-	UPROPERTY(meta = (LandscapeInherited))
+	UPROPERTY(meta = (LandscapeInherited, PythonReadOnly))
 	int32 SubsectionSizeQuads;    // Number of quads for a subsection of a component. SubsectionSizeQuads+1 must be a power of two.
 
-	UPROPERTY(meta = (LandscapeInherited))
+	UPROPERTY(meta = (LandscapeInherited, PythonReadOnly))
 	int32 NumSubsections;    // Number of subsections in X and Y axis
 
 	/** Hints navigation system whether this landscape will ever be navigated on. true by default, but make sure to set it to false for faraway, background landscapes */

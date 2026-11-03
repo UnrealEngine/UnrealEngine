@@ -3506,7 +3506,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FBox ALandscape::GetLoadedBounds() const
 {
-	return GetLandscapeInfo()->GetLoadedBounds();
+	// Scripts can call this on an unregistered landscape or the class default object, which have no landscape info.
+	const ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
+	return LandscapeInfo ? LandscapeInfo->GetLoadedBounds() : FBox(ForceInit);
 }
 
 

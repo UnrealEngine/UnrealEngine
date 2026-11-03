@@ -329,6 +329,7 @@ public:
 	//~ End UObject Interface
 
 	/** Computes & returns bounds containing all currently loaded landscape proxies (if any) or this landscape's bounds otherwise */
+	UFUNCTION(meta = (PythonCallable))
 	LANDSCAPE_API FBox GetLoadedBounds() const;
 
 	LANDSCAPE_API bool IsUpToDate() const;
