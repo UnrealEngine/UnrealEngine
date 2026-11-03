@@ -88,19 +88,19 @@ public:
 
 
 	UE_API virtual bool RayHitTest(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		UE::Geometry::FGeometrySelectionHitQueryConfig QueryConfig,
 		FInputRayHit& HitResultOut) override;
 
 
 	UE_API virtual void UpdateSelectionViaRaycast(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut) override;
 
 	UE_API virtual void GetSelectionPreviewForRaycast(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& PreviewEditor) override;
 
 
@@ -245,13 +245,13 @@ protected:
 
 
 	UE_API virtual void UpdateSelectionViaRaycast_GroupEdges(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut);
 
 	UE_API virtual void UpdateSelectionViaRaycast_MeshTopology(
-		const FWorldRayQueryInfo& RayInfo,
+		const FInputDeviceRayQueryInfo& RayInfo,
 		FGeometrySelectionEditor& SelectionEditor,
 		const FGeometrySelectionUpdateConfig& UpdateConfig,
 		FGeometrySelectionUpdateResult& ResultOut);
