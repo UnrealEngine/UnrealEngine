@@ -192,7 +192,7 @@ void FMeshDiffusionIntegrator::Integrate_BackwardEuler(const EMatrixSolverType M
 void FMeshDiffusionIntegrator::GetPositions(TArray<FVector3d>& PositionBuffer) const
 {
 	// Allocate Position Buffer for random access writes
-	int32 MaxVtxId = VtxLinearization.ToId().Num();
+	int32 MaxVtxId = VtxLinearization.ToIndex().Num();
 	PositionBuffer.Empty(MaxVtxId);
 	PositionBuffer.AddUninitialized(MaxVtxId);
 
@@ -219,7 +219,7 @@ bool FMeshDiffusionIntegrator::CopyInternalPositions(const FSOAPositions& Positi
 
 	// 
 	const auto& ToVtxId = VtxLinearization.ToId();
-	const int32 MaxVtxId = ToVtxId.Num(); // NB: this is really max_used + 1 in the mesh.  See  FDynamicMesh3::MaxVertexID()
+	const int32 MaxVtxId = VtxLinearization.ToIndex().Num();
 	const int32 BoundaryVertexCount = VtxLinearization.NumBoundaryVerts();
 
 	if (MaxVtxId != LinearArray.Num())
@@ -241,7 +241,7 @@ bool FMeshDiffusionIntegrator::CopyInternalPositions(const FSOAPositions& Positi
 bool FMeshDiffusionIntegrator::CopyBoundaryPositions(TArray<FVector3d>& LinearArray) const
 {
 	const auto& ToVtxId = VtxLinearization.ToId();
-	const int32 MaxVtxId = ToVtxId.Num();
+	const int32 MaxVtxId = VtxLinearization.ToIndex().Num();
 
 	if (LinearArray.Num() != MaxVtxId)
 	{

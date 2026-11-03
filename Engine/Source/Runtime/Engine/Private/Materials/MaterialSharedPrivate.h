@@ -69,6 +69,9 @@ void RecordMaterialDependenciesForCook(UE::Cook::FCookEventContext CookContext,
 /** Record the cook dependencies that apply to every UMaterialInterface. */
 void HashMaterialStaticClassDependenciesForCook(FAppendToClassSchemaContext& Context);
 
+/** Warn that a material or material function dropped expressions on load because their class could not be found. */
+void LogDroppedMaterialExpressions(const UObject* Owner, int32 NumDropped);
+
 /**
  * A copy of the fields saved from an FMaterialResourceForCooking that includes only the data necessary for
  * calculating non-UObject-based material dependencies. This struct is marshalled to CompactBinary and stored in cook

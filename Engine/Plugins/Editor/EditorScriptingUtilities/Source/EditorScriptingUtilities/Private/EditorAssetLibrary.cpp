@@ -6,15 +6,25 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
+#include "EdGraphUtilities.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/PackageName.h"
+#include "AIGraph.h"                        // UAIGraph: AIGraph-derived destinations get subnode-aware paste
+#include "AIGraphNode.h"                    // UAIGraphNode::IsSubNode / AddSubNode / RemoveAllSubNodes
+#include "K2Node.h"
+#include "Kismet2/BlueprintEditorUtils.h"   // FindBlueprintForGraph, MarkBlueprintAs{Structurally}Modified
+#include "Misc/ScopeExit.h"                  // ON_SCOPE_EXIT (UAIGraph lock RAII)
+#include "ScopedTransaction.h"
 #include "Subsystems/EditorAssetSubsystem.h"
+#include "UObject/UObjectHash.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorAssetLibrary)
 
-#define LOCTEXT_NAMESPACE "Editoribrary"
+#define LOCTEXT_NAMESPACE "EditorAssetLibrary"
 
 namespace InternalEditorLevelLibrary
 {
@@ -597,6 +607,188 @@ void UEditorAssetLibrary::SyncBrowserToObjects(const TArray<FString>& AssetPaths
 			GEditor->SyncBrowserToObjects(Assets);
 		}
 	}
+}
+
+TArray<UEdGraphNode*> UEditorAssetLibrary::ImportNodesFromText(UEdGraph* DestinationGraph, const FString& TextToImport)
+{
+	check(IsInGameThread());
+
+	TArray<UEdGraphNode*> ImportedNodes;
+
+	if (!DestinationGraph)
+	{
+		UE_LOGF(LogEditorScripting, Error, "ImportNodesFromText. DestinationGraph is null");
+		return ImportedNodes;
+	}
+
+	if (!FEdGraphUtilities::CanImportNodesFromText(DestinationGraph, TextToImport))
+	{
+		UE_LOGF(LogEditorScripting, Warning, "ImportNodesFromText. Text is not importable into graph '%ls'", *DestinationGraph->GetName());
+		return ImportedNodes;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("ImportNodesFromText", "Import Nodes From Text"));
+	DestinationGraph->Modify();
+
+	TSet<UEdGraphNode*> ImportedSet;
+	FEdGraphUtilities::ImportNodesFromText(DestinationGraph, TextToImport, /*out*/ ImportedSet);
+
+	ImportedNodes.Reserve(ImportedSet.Num());
+	for (UEdGraphNode* Node : ImportedSet)
+	{
+		if (Node)
+		{
+			ImportedNodes.Add(Node);
+		}
+	}
+
+	if (ImportedNodes.IsEmpty())
+	{
+		Transaction.Cancel();
+		UE_LOGF(LogEditorScripting, Warning,
+			"ImportNodesFromText. Parsed text but produced 0 spawnable nodes for graph '%ls'",
+			*DestinationGraph->GetName());
+		return ImportedNodes;
+	}
+
+	for (UEdGraphNode* Node : ImportedNodes)
+	{
+		Node->CreateNewGuid();
+	}
+
+	// AIGraph-derived destinations (BehaviorTree, EQS, ConversationGraph) need a
+	// subnode-reparenting + finalization pass that mirrors FAIGraphEditor::PasteNodesHere.
+	// Without it, subnode-bearing pastes orphan the subnodes as peer top-level nodes.
+	if (UAIGraph* AIGraph = Cast<UAIGraph>(DestinationGraph))
+	{
+		AIGraph->LockUpdates();
+		ON_SCOPE_EXIT { AIGraph->UnlockUpdates(); };
+
+		// Pass 1: non-subnodes — clear stale subnodes, build ParentMap keyed by CopySubNodeIndex.
+		TMap<int32, UAIGraphNode*> ParentMap;
+		for (UEdGraphNode* Node : ImportedNodes)
+		{
+			if (UAIGraphNode* AINode = Cast<UAIGraphNode>(Node); AINode && !AINode->IsSubNode())
+			{
+				AINode->RemoveAllSubNodes();
+				ParentMap.Add(AINode->CopySubNodeIndex, AINode);
+			}
+		}
+
+		// Pass 2: subnodes — detach from graph, reparent via AddSubNode.
+		// Iterate in reverse so RemoveAt is safe on indices we've already processed.
+		for (int32 Idx = ImportedNodes.Num() - 1; Idx >= 0; --Idx)
+		{
+			UAIGraphNode* AINode = Cast<UAIGraphNode>(ImportedNodes[Idx]);
+			if (AINode && AINode->IsSubNode())
+			{
+				AINode->NodePosX = 0;
+				AINode->NodePosY = 0;
+				AINode->DestroyNode();
+
+				if (UAIGraphNode** ParentPtr = ParentMap.Find(AINode->CopySubNodeIndex))
+				{
+					AINode->ParentNode = *ParentPtr;
+					(*ParentPtr)->AddSubNode(AINode, DestinationGraph);
+				}
+				else
+				{
+					UE_LOGF(LogEditorScripting, Warning,
+						"ImportNodesFromText. Subnode '%ls' (CopySubNodeIndex=%d) had no matching parent in pasted set; dropping.",
+						*AINode->GetName(), AINode->CopySubNodeIndex);
+				}
+
+				// Returned-array hygiene: subnodes aren't graph nodes after reparenting.
+				ImportedNodes.RemoveAt(Idx);
+			}
+		}
+
+		AIGraph->UpdateClassData();
+		AIGraph->OnNodesPasted(TextToImport);
+		// UnlockUpdates() runs via ON_SCOPE_EXIT above; UpdateAsset() fires once at scope exit.
+
+		if (UObject* GraphOwner = DestinationGraph->GetOuter())
+		{
+			GraphOwner->PostEditChange();
+			GraphOwner->MarkPackageDirty();
+		}
+	}
+
+	DestinationGraph->NotifyGraphChanged();
+
+	if (UBlueprint* OwnerBlueprint = FBlueprintEditorUtils::FindBlueprintForGraph(DestinationGraph))
+	{
+		bool bStructural = false;
+		for (UEdGraphNode* Node : ImportedNodes)
+		{
+			if (UK2Node* K2 = Cast<UK2Node>(Node))
+			{
+				if (K2->NodeCausesStructuralBlueprintChange())
+				{
+					bStructural = true;
+					break;
+				}
+			}
+		}
+
+		if (bStructural)
+		{
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(OwnerBlueprint);
+		}
+		else
+		{
+			FBlueprintEditorUtils::MarkBlueprintAsModified(OwnerBlueprint);
+		}
+	}
+
+	UE_LOGF(LogEditorScripting, Display,
+		"ImportNodesFromText. %d node(s) landed in graph '%ls' (class=%ls)",
+		ImportedNodes.Num(),
+		*DestinationGraph->GetName(),
+		*DestinationGraph->GetClass()->GetName());
+
+	return ImportedNodes;
+}
+
+bool UEditorAssetLibrary::CanImportNodesFromText(const UEdGraph* DestinationGraph, const FString& TextToImport)
+{
+	check(IsInGameThread());
+
+	if (!DestinationGraph)
+	{
+		UE_LOGF(LogEditorScripting, Verbose, "CanImportNodesFromText. DestinationGraph is null");
+		return false;
+	}
+	return FEdGraphUtilities::CanImportNodesFromText(DestinationGraph, TextToImport);
+}
+
+TArray<UEdGraph*> UEditorAssetLibrary::GetGraphsForObject(UObject* Asset)
+{
+	check(IsInGameThread());
+
+	TArray<UEdGraph*> Result;
+	if (!Asset)
+	{
+		UE_LOGF(LogEditorScripting, Warning, "GetGraphsForObject. Asset is null");
+		return Result;
+	}
+
+	ForEachObjectWithOuter(Asset,
+		[&Result](UObject* InObject)
+		{
+			if (UEdGraph* Graph = Cast<UEdGraph>(InObject))
+			{
+				if (IsValid(Graph))
+				{
+					Result.Add(Graph);
+				}
+			}
+		},
+		EGetObjectsFlags::IncludeNestedObjects,
+		/*ExclusionFlags*/ RF_NoFlags,
+		/*ExclusionInternalFlags*/ EInternalObjectFlags::Garbage);
+
+	return Result;
 }
 
 #undef LOCTEXT_NAMESPACE

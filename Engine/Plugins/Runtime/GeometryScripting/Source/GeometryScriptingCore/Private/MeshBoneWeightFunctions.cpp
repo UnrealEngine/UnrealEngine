@@ -290,7 +290,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::GetVertexBoneWeigh
 			FBoneWeights BoneWeights;
 			SkinWeights.GetValue(VertexID, BoneWeights);
 			int32 Num = BoneWeights.Num();
-			BoneWeightsOut.SetNum(Num);
+			BoneWeightsOut.Reserve(Num);
 			for (int32 k = 0; k < Num; ++k)
 			{
 				FGeometryScriptBoneWeight NewBoneWeight;
@@ -426,7 +426,7 @@ void UGeometryScriptLibrary_MeshBoneWeightFunctions::BlendBoneWeights(
 	
 	FBoneWeights NewWeights = NewWeights.Blend(FBoneWeights::Create(RawWeightsA), FBoneWeights::Create(RawWeightsB), Alpha);
 	
-	Result.SetNum(NewWeights.Num());
+	Result.Reserve(NewWeights.Num());
 	for (FBoneWeight BoneWeight: NewWeights)
 	{
 		Result.Emplace(BoneWeight.GetBoneIndex(), BoneWeight.GetWeight());

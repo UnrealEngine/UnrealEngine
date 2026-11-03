@@ -5,6 +5,7 @@
 #include "AssetCompilingManager.h"
 #include "ContentStreaming.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Logging/LogMacros.h"
 #include "Misc/RunResult.h"
@@ -28,23 +29,23 @@ namespace UE::AgentMode
 		const double End = Start + FMath::Max(TimeoutSeconds, 0.0);
 		Report.AssetsCompiled = FAssetCompilingManager::Get().GetNumRemainingAssets();
 		Report.ShaderJobs = GShaderCompilingManager ? GShaderCompilingManager->GetNumRemainingJobs() : 0;
-		// shaders and assets feed each other (a mesh needs its material's shaders): loop until both are idle or time is up
+		// shaders and assets feed each other (a mesh needs its material's shaders): loop until both are idle or time is up.
+		// No FinishAllCompilation: it blocks until everything is done and ignores the limit. Each pass
+		// takes what finished and sends the hang watchdog a heartbeat, since this wait has its own limit.
 		while (FPlatformTime::Seconds() < End)
 		{
 			FAssetCompilingManager::Get().ProcessAsyncTasks(true);
-			if (GShaderCompilingManager && GShaderCompilingManager->GetNumRemainingJobs() > 0)
+			if (GShaderCompilingManager)
 			{
-				GShaderCompilingManager->FinishAllCompilation();
-			}
-			if (FAssetCompilingManager::Get().GetNumRemainingAssets() > 0)
-			{
-				FAssetCompilingManager::Get().FinishAllCompilation();
+				GShaderCompilingManager->ProcessAsyncResults(true, false);
 			}
 			const bool bShadersIdle = !GShaderCompilingManager || GShaderCompilingManager->GetNumRemainingJobs() == 0;
 			if (bShadersIdle && FAssetCompilingManager::Get().GetNumRemainingAssets() == 0)
 			{
 				break;
 			}
+			UE::RunResult::NoteGameThreadHeartBeat();
+			FPlatformProcess::SleepNoStats(0.01f);
 		}
 		const float StreamingLimit = float(FMath::Max(End - FPlatformTime::Seconds(), 0.0));
 		Report.StreamingRequestsLeft = IStreamingManager::Get().BlockTillAllRequestsFinished(StreamingLimit, false);

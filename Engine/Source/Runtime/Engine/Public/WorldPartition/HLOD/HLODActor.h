@@ -124,6 +124,16 @@ public:
 	ENGINE_API UPackage* GetHLODResourcesPackage() const;
 
 	ENGINE_API bool BuildHLOD(bool bForceBuild = false);
+
+	/** Returns whether this HLOD actor can be built: an actor of an editor world, with the source actors that an HLOD build gives it. Gives the reason when it can't. */
+	ENGINE_API bool CanBuildHLOD(FText& OutReason) const;
+
+	/**
+	 * Returns whether this HLOD actor is out of date and needs a build. Loads its source actors in a temporary world, so it can be slow.
+	 * Requires an HLOD actor of a world with source actors, which the HLOD actors created by an HLOD build have; unlike a build, any world type is fine.
+	 * Also returns false when the actor can't be built, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category = "World Partition", meta = (DevelopmentOnly))
 	ENGINE_API bool ShouldBuildHLOD() const;
 
 	ENGINE_API int64 GetStat(FName InStatName) const;

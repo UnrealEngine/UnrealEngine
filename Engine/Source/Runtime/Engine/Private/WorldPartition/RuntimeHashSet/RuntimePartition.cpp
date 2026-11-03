@@ -44,6 +44,17 @@ void URuntimePartition::PostEditChangeProperty(FPropertyChangedEvent& InProperty
 		LoadingRange = FMath::Max(LoadingRange, 0);
 	}
 
+	// The details panel also notifies the owning hash, but other edit paths such as scripts only notify this object.
+	// Transient properties (like the grid preview toggle) and interactive drags don't affect the HLOD partitions and must not dirty the hash.
+	const FProperty* ChangedProperty = InPropertyChangedEvent.Property;
+	if (ChangedProperty && !ChangedProperty->HasAnyPropertyFlags(CPF_Transient) && (InPropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive))
+	{
+		if (UWorldPartitionRuntimeHashSet* RuntimeHashSet = GetTypedOuter<UWorldPartitionRuntimeHashSet>())
+		{
+			RuntimeHashSet->OnRuntimePartitionChanged(this);
+		}
+	}
+
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 }
 

@@ -39,6 +39,7 @@
 #include "HAL/FileManager.h"
 #include "LevelEditorViewport.h"
 #include "ScopedTransaction.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "LocationVolume.h"
 #include "Engine/ExternalObjectAndActorDependencyGatherer.h"
 #include "Engine/LevelScriptBlueprint.h"
@@ -544,6 +545,23 @@ bool UWorldPartition::CanEditChange(const FProperty* InProperty) const
 	}
 
 	return true;
+}
+
+void UWorldPartition::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+
+	// Undo and redo only restore the flag, so the actor descs and always loaded actors must follow it as in SetEnableStreaming
+	if (IsInitialized() && TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo && TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(UWorldPartition, bEnableStreaming)))
+	{
+		OnEnableStreamingChanged();
+	}
+
+	// Undo and redo only restore the runtime hash pointer, so listeners must be told as in SetRuntimeHashClass
+	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo && TransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(UWorldPartition, RuntimeHash)))
+	{
+		WorldPartitionChangedEvent.Broadcast(GetWorld());
+	}
 }
 
 void UWorldPartition::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
@@ -1633,6 +1651,80 @@ void UWorldPartition::SetEnableStreaming(bool bInEnableStreaming)
 		bEnableStreaming = bInEnableStreaming;
 		OnEnableStreamingChanged();
 	}
+}
+
+bool UWorldPartition::CanChangeSetup(FText& OutReason) const
+{
+	const UWorld* OuterWorld = GetTypedOuter<UWorld>();
+
+	// The editor only changes the World Partition setup of an editor world, and not while playing
+	if (!OuterWorld || OuterWorld->WorldType != EWorldType::Editor)
+	{
+		OutReason = FText::Format(LOCTEXT("SetupChangeNotEditorWorld", "World '{0}' isn't an editor world; only an editor world's World Partition setup can be changed."), FText::FromString(GetNameSafe(OuterWorld)));
+		return false;
+	}
+
+	if (GEngine)
+	{
+		for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+		{
+			if (WorldContext.WorldType == EWorldType::PIE)
+			{
+				OutReason = LOCTEXT("SetupChangeDuringPIE", "World Partition setup can't be changed during Play In Editor.");
+				return false;
+			}
+		}
+	}
+
+	if (!IsInitialized())
+	{
+		OutReason = FText::Format(LOCTEXT("SetupChangeNotInitialized", "The World Partition of world '{0}' is not initialized."), FText::FromString(OuterWorld->GetName()));
+		return false;
+	}
+
+	return true;
+}
+
+bool UWorldPartition::CanEnableStreaming(FText& OutReason) const
+{
+	if (!SupportsStreaming())
+	{
+		OutReason = FText::Format(LOCTEXT("StreamingNotSupported", "The world settings of '{0}' don't support World Partition streaming."), FText::FromString(GetNameSafe(GetTypedOuter<UWorld>())));
+		return false;
+	}
+
+	return true;
+}
+
+void UWorldPartition::SetRuntimeHashClass(const UClass* InRuntimeHashClass)
+{
+	FText Reason;
+	if (CanSetRuntimeHashClass(InRuntimeHashClass, Reason) && (RuntimeHash->GetClass() != InRuntimeHashClass))
+	{
+		const FScopedTransaction Transaction(LOCTEXT("EditorWorldPartitionSetRuntimeHashClass", "Set WorldPartition Runtime Hash Class"));
+
+		SetFlags(RF_Transactional);
+		Modify();
+		RuntimeHash = UWorldPartitionRuntimeHash::ConvertWorldPartitionHash(RuntimeHash, InRuntimeHashClass);
+		WorldPartitionChangedEvent.Broadcast(GetWorld());
+	}
+}
+
+bool UWorldPartition::CanSetRuntimeHashClass(const UClass* InRuntimeHashClass, FText& OutReason) const
+{
+	if (!RuntimeHash)
+	{
+		OutReason = FText::Format(LOCTEXT("NoRuntimeHashToConvert", "The World Partition of world '{0}' has no runtime hash to convert."), FText::FromString(GetNameSafe(GetTypedOuter<UWorld>())));
+		return false;
+	}
+
+	if (!InRuntimeHashClass || !InRuntimeHashClass->IsChildOf<UWorldPartitionRuntimeHash>() || InRuntimeHashClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		OutReason = LOCTEXT("RuntimeHashClassNotConcrete", "The runtime hash class must be a non-abstract WorldPartitionRuntimeHash class.");
+		return false;
+	}
+
+	return true;
 }
 
 void UWorldPartition::OnEnableStreamingChanged()

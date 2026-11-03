@@ -267,10 +267,29 @@ namespace UE::AgentCapture
 		}
 	};
 
+	/** The name becomes a file name under Saved/Agent: keep [A-Za-z0-9_.-], so "..\..\Config\X" cannot leave that folder. */
+	static FString SafeFileName(const FString& Name)
+	{
+		FString Out;
+		for (TCHAR C : Name)
+		{
+			Out.AppendChar(FChar::IsAlnum(C) || C == TEXT('_') || C == TEXT('-') || C == TEXT('.') ? C : TEXT('_'));
+		}
+		while (Out.StartsWith(TEXT(".")))
+		{
+			Out.RightChopInline(1);
+		}
+		return Out.IsEmpty() ? FString(TEXT("capture")) : Out.Left(96);
+	}
+
 	static void Start(const FString& Name, bool bCapture, int32 SettleFrames, double PerfSeconds, bool bExit)
 	{
 		TSharedRef<FRun> Run = MakeShared<FRun>();
-		Run->Name = Name;
+		Run->Name = SafeFileName(Name);
+		if (Run->Name != Name)
+		{
+			UE_LOGF(LogAgentCapture, Warning, "Agent capture name '%ls' written as '%ls' (only letters, digits, _ . - under Saved/Agent)", *Name, *Run->Name);
+		}
 		Run->bCapture = bCapture;
 		Run->SettleFrames = FMath::Max(SettleFrames, 1);
 		Run->PerfSeconds = PerfSeconds;

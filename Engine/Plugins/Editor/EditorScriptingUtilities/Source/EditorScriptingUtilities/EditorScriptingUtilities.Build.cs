@@ -19,7 +19,10 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
+					"AIGraph",               // UAIGraph / UAIGraphNode (subnode-aware paste)
 					"AssetTools",
+					"BlueprintGraph",
+					"Kismet",                // FBlueprintEditorUtils (link)
 					"MainFrame",
 					"MeshDescription",
 					"RawMesh",

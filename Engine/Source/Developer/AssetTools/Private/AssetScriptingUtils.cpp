@@ -201,6 +201,13 @@ namespace AssetScriptingUtils
 			// UE59 (5.9 fix, review R5 P13): a path the registry does not know (in memory only, or still being scanned) gets
 			// the package-path checks visibility and writability make, instead of passing unchecked.
 			const FString PackageName = ObjectPath.GetLongPackageName();
+			// UE59 (review r5 P6-3): native classes (/Script/...) and transient packages are never content-browser
+			// folders; they pass as in 5.8, or an allow-list folder filter would refuse every class looked up by path.
+			if (PackageName.StartsWith(TEXT("/Script/")) || PackageName.StartsWith(TEXT("/Temp/"))
+				|| PackageName == TEXT("/Engine/Transient"))
+			{
+				return EAssetAccess::Allowed;
+			}
 			IAssetTools& MutableAssetTools = IAssetTools::Get();
 			if (!MutableAssetTools.GetFolderPermissionList()->PassesStartsWithFilter(FPackageName::GetLongPackagePath(PackageName)))
 			{

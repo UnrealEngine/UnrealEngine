@@ -55,7 +55,7 @@ FATAL = re.compile(r"Failed to initialize ShaderCodeLibrary|appError called|Fata
 FATAL_GRACE_S = 10
 STALL_S = 120  # default: no output and no CPU progress for this long is a dialog or a hang (fixture key stall_s)
 CPU_PROGRESS_S = 1.0  # CPU seconds of the process tree per 10 s sample that count as progress (psutil; else output only)
-STATIONS = {"MZ02AFGB": "TR", "M-SXRLI8RL80XEJ": "ST5", "MZ02MHB8": "old-uefn-pc"}
+STATIONS = {}  # host name -> short label for result files; fill locally if wanted
 HARNESS = "native_run v1 (UE 5.9 engine harness)"
 # --trace: Unreal Insights into <out>/trace.utrace. A trace slows the run, so its times are for attribution only
 TRACES = {"boot": "cpu,frame,bookmark,loadtime,assetloadtime,log", "frame": "default,gpu,frame,bookmark,task",

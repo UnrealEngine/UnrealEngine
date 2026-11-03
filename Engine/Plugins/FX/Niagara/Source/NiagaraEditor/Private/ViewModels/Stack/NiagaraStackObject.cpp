@@ -9,6 +9,7 @@
 #include "NiagaraMessageUtilities.h"
 #include "NiagaraEditorSettings.h"
 
+#include "Application/SlateApplicationBase.h"
 #include "Modules/ModuleManager.h"
 #include "IPropertyRowGenerator.h"
 #include "PropertyEditorModule.h"
@@ -234,7 +235,7 @@ void UNiagaraStackObject::RefreshChildrenInternal(const TArray<UNiagaraStackEntr
 		GatherIssueFromProperties((uint8*)Object, Object->GetClass(), true);
 	}
 
-	if (GetSystemViewModel()->GetIsForDataProcessingOnly() == false && PropertyRowGenerator.IsValid() == false)
+	if (GetSystemViewModel()->GetIsForDataProcessingOnly() == false && FSlateApplicationBase::IsInitialized() && PropertyRowGenerator.IsValid() == false)
 	{
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		FPropertyRowGeneratorArgs Args;
