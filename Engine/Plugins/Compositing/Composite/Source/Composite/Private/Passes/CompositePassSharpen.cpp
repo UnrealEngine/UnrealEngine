@@ -6,6 +6,7 @@
 #include "GlobalShader.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
+#include "PixelFormat.h"
 #include "PixelShaderUtils.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RHI.h"
@@ -72,7 +73,11 @@ namespace UE::Composite::Private
 
 		if (!Output.IsValid())
 		{
-			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, InputTexture.Texture->Desc, TEXT("CompositeSharpenOutput"));
+			// Do not narrow an FP32 input (including HDR values outside the FP16 range) to scene color.
+			const EPixelFormat InputFormat = InputTexture.Texture->Desc.Format;
+			const EPixelFormat OutputFormat = InputFormat == PF_A32B32G32R32F ? InputFormat : PF_Unknown;
+
+			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, InputTexture.Texture->Desc, TEXT("CompositeSharpenOutput"), OutputFormat);
 		}
 
 		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetShaderPlatform());

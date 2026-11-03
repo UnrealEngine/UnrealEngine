@@ -251,7 +251,7 @@ public:
 
 private:
 	/** Reconcile actor replacements while preserving per-actor primitive selections. Returns whether an actor was already in use. */
-	bool RefreshCompositeMeshActors(TConstArrayView<TSoftObjectPtr<AActor>> PreviousMeshes);
+	UE_API bool RefreshCompositeMeshActors(TConstArrayView<TSoftObjectPtr<AActor>> PreviousMeshes);
 
 	/** Append specifically-included primitives for InActor to OutPrimitiveComponents. Empty if none are specifically included. */
 	void AppendIncludedPrimitivesForActor(const TSoftObjectPtr<AActor>& InActor, TArray<UPrimitiveComponent*>& OutPrimitiveComponents) const;
