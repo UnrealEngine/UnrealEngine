@@ -20,6 +20,18 @@
 #define SUPPORT_CONTACT_SHADOWS 0
 #include "DeferredLightingCommon.ush"
 
+#if COMPILER_WGSL
+// WebGPU has neither geometry shaders nor a layer output: the pixel shaders read the slice index from WriteToSliceMainVS's
+// output (FWriteToSliceVertexOutput, TranslucentLightingShaders.usf)
+struct FWriteToSlicePixelInput
+{
+	FScreenVertexOutput Vertex;
+	nointerpolation uint LayerIndex : TEXCOORD1;
+};
+#else
+#define FWriteToSlicePixelInput FWriteToSliceGeometryOutput
+#endif
+
 uint VolumeCascadeIndex;
 float4 SimpleLightPositionAndRadius;
 float4 SimpleLightColorAndExponent;
@@ -89,7 +101,7 @@ float CalcSimpleLightAttenuation(float3 TranslatedWorldPosition)
 
 /** Pixel shader that calculates direct lighting for a simple light (unshadowed point light) for all the affected voxels of a volume texture. */
 void SimpleLightInjectMainPS(
-	FWriteToSliceGeometryOutput Input,
+	FWriteToSlicePixelInput Input,
 	out float4 OutColor0 : SV_Target0,
 	out float4 OutColor1 : SV_Target1
 	)
@@ -164,7 +176,7 @@ int VirtualShadowMapId;
 
 /** Pixel shader that calculates direct lighting for all the affected voxels of a volume texture. */
 void InjectMainPS(
-	FWriteToSliceGeometryOutput Input,
+	FWriteToSlicePixelInput Input,
 	out float4 OutColor0 : SV_Target0,
 	out float4 OutColor1 : SV_Target1
 	)
