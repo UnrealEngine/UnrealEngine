@@ -1567,7 +1567,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		if (TObjectType.MergeOnWrite(record))
 		{
 			TObjectType? resident = null;
-			if (await ReadRecordAsync(key, cancellationToken) is DataStorePartitionValue retained && !retained.IsDeleted())
+			if (await ReadRecordAsync(key, forMerge: true, cancellationToken) is DataStorePartitionValue retained && !retained.IsDeleted())
 			{
 				retained.AsObject(out TObjectType decoded);
 				resident = decoded;
@@ -1682,7 +1682,21 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 		{
 			return;
 		}
-		DataStorePartitionValue? selected = await ReadRecordAsync(key, cancellationToken);
+		DataStorePartitionValue? selected;
+		if (_store is BlockPartitionStore)
+		{
+			using BlockPartitionStore.ReadLease? read = CapturePagedRead(key);
+			// Fresh dependencies need no payload read, but replayed appends may still owe a callback.
+			if (read == null || (!ShouldRefresh(read.LastLogWriteTimeUtc) && pending?.AttemptedPayload == null && !HasFailedRefresh(key)))
+			{
+				return;
+			}
+			selected = await read.ReadAsync(false, cancellationToken);
+		}
+		else
+		{
+			selected = await ReadRecordAsync(key, cancellationToken);
+		}
 		if (!selected.HasValue || !IsVisible(selected.Value) || !selected.Value.IsFinalized)
 		{
 			return;

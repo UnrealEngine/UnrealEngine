@@ -76,7 +76,13 @@ internal sealed partial class BlockPartitionStore
 			_store.AfterReadCapture?.Invoke();
 			return new(_block!.Payload.AsSpan(_row.Offset, _row.Length).ToArray(), IsFinalized, LastLogWriteTimeUtc);
 		}
-		internal async ValueTask<DataStorePartitionValue> ReadAsync(bool foreground, CancellationToken token)
+		internal ValueTask<DataStorePartitionValue> ReadAsync(bool foreground, CancellationToken token)
+			=> ReadAsync(foreground, false, token);
+
+		internal ValueTask<DataStorePartitionValue> ReadForMergeAsync(CancellationToken token)
+			=> ReadAsync(false, true, token);
+
+		private async ValueTask<DataStorePartitionValue> ReadAsync(bool foreground, bool forMerge, CancellationToken token)
 		{
 			token.ThrowIfCancellationRequested();
 			if (_store == null || _block!.IsResident)
@@ -84,7 +90,9 @@ internal sealed partial class BlockPartitionStore
 				return ReadResident();
 			}
 			_store.AfterReadCapture?.Invoke();
-			byte[] payload = await _store._payloadStorage!.ReadAsync(_block.File!, _row.Offset, _row.Length, _payloadRow!.Value.Checksum, foreground, token);
+			byte[] payload = forMerge
+				? await _store._payloadStorage!.ReadWithoutCachePromotionAsync(_block.File!, _row.Offset, _row.Length, _payloadRow!.Value.Checksum, token)
+				: await _store._payloadStorage!.ReadAsync(_block.File!, _row.Offset, _row.Length, _payloadRow!.Value.Checksum, foreground, token);
 			return new(payload, IsFinalized, LastLogWriteTimeUtc);
 		}
 		internal ValueTask<bool> MatchesPayloadAsync(byte[] payload, CancellationToken token)
@@ -102,7 +110,7 @@ internal sealed partial class BlockPartitionStore
 				return ReadResident().GetFirstRow().AsSpan().SequenceEqual(payload);
 			}
 			_store.AfterReadCapture?.Invoke();
-			byte[] previous = await _store._payloadStorage!.ReadForComparisonAsync(_block.File!, _row.Offset, _row.Length, _payloadRow!.Value.Checksum, token);
+			byte[] previous = await _store._payloadStorage!.ReadWithoutCachePromotionAsync(_block.File!, _row.Offset, _row.Length, _payloadRow!.Value.Checksum, token);
 			// A matching checksum is only a filter; exact bytes decide whether the durable append is needed.
 			return previous.AsSpan().SequenceEqual(payload);
 		}

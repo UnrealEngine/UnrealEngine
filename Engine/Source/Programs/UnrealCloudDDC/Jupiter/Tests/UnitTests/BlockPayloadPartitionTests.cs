@@ -12,6 +12,7 @@ using Jupiter.DataStore;
 using Jupiter.Implementation;
 using Jupiter.Implementation.Blob;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -25,6 +26,163 @@ public class BlockPayloadPartitionTests
 {
 	private static DataStorePartitionKey Key => new(new byte[20]);
 	private static DataStoreRefRecord Record(byte value) => new(new BlobId(new byte[20]), new byte[] { value });
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task MergeReadsReuseCachedPayloadsWithoutWarmingColdRecordsAsync(bool warm)
+	{
+		await using Fixture fixture = new();
+		DataStoreRefRecord record = Record(1) with { Metadata = DataStoreMergeMetadata.CreateMutation(DateTime.UtcNow, isFinalized: true) };
+		await fixture.LoadAsync(false, record);
+		byte[] expected = DataStoreRefRecord.Serialize(record);
+		if (warm)
+		{
+			await fixture.Partition.FindRecordAsync(Key, false, true, true, default);
+		}
+		int reads = 0, admissions = 0;
+		fixture.Storage.BeforeRead = () => reads++;
+		fixture.Storage.BeforeReadAdmission = () => admissions++;
+		DataStoreRefRecord retry = record with { Metadata = record.Metadata with { IsFinalized = false } };
+		await fixture.Partition.InsertAsync(Key, retry, false, default);
+		Assert.AreEqual(0, fixture.Appends.Count, "Merging an earlier unfinalized retry must preserve finalization and suppress the duplicate append.");
+		if (warm)
+		{
+			Assert.AreEqual(0, reads);
+			Assert.AreEqual(0, admissions);
+		}
+		else
+		{
+			Assert.IsTrue(reads > 0);
+			Assert.IsTrue(admissions > 0);
+		}
+		Assert.AreEqual(warm ? expected.Length : 0L, fixture.Storage.Statistics.ResidentBytes);
+		PartitionReadResult result = await fixture.Partition.FindRecordAsync(Key, false, true, true, default);
+		Assert.IsTrue(result.Value!.Value.IsFinalized);
+		CollectionAssert.AreEqual(expected, result.Value.Value.GetFirstRow());
+	}
+
+	[TestMethod]
+	public async Task MergeReadsDoNotExtendCachedPayloadLifetimeAsync()
+	{
+		await using Fixture fixture = new();
+		TestClock clock = fixture.Clock;
+		DataStoreRefRecord record = Record(1) with { Metadata = DataStoreMergeMetadata.CreateMutation(DateTime.UtcNow, isFinalized: true) };
+		await fixture.LoadAsync(false, record);
+		await fixture.Partition.FindRecordAsync(Key, false, true, true, default);
+		clock.Advance(TimeSpan.FromHours(23));
+		int reads = 0;
+		fixture.Storage.BeforeRead = () => reads++;
+		await fixture.Partition.InsertAsync(Key, record, true, default);
+		Assert.AreEqual(0, reads);
+		clock.Advance(TimeSpan.FromHours(2));
+		fixture.Storage.Sweep();
+		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes, "Merge traffic must not extend the foreground cache's idle lifetime.");
+		await fixture.Partition.InsertAsync(Key, record, true, default);
+		Assert.IsTrue(reads > 0);
+		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes);
+		Assert.AreEqual(0, fixture.Appends.Count);
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task FreshDependencyRefreshSkipsPayloadReadAsync(bool paged)
+	{
+		await using Fixture fixture = new(paged: paged);
+		await fixture.LoadAsync(false);
+		int copies = 0, admissions = 0, notifications = 0;
+		fixture.Store.AfterReadCapture = () => copies++;
+		fixture.Storage.BeforeReadAdmission = () => admissions++;
+		fixture.OnWritten = _ =>
+		{
+			notifications++;
+			return Task.CompletedTask;
+		};
+		await fixture.Partition.EnsureRefreshAsync(Key, default);
+		Assert.AreEqual(0, copies, "Freshness can be checked before copying resident bytes or reading a payload file.");
+		Assert.AreEqual(0, admissions);
+		Assert.AreEqual(0, notifications);
+		Assert.AreEqual(0, fixture.Appends.Count);
+		using CancellationTokenSource canceled = new();
+		await canceled.CancelAsync();
+		await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => fixture.Partition.EnsureRefreshAsync(Key, canceled.Token));
+	}
+
+	[TestMethod]
+	public async Task FreshBlobDependencyRefreshSkipsResidentPayloadCopyAsync()
+	{
+		await using Fixture fixture = new();
+		using DataStoreTablePartition<DataStoreBlobRecord> blobs = new(fixture.Provider, new("test"), TableType.Blob, "00", compactPartitions: true);
+		await blobs.EnsureHydrationAsync(default);
+		DataStoreBlobRecord record = new(new BlobId(new byte[20]).AsIoHash(), 1, 1);
+		BlockPartitionStore store = Store(blobs);
+		store.Upsert(Key, new(DataStoreBlobRecord.Serialize(record), true, DateTime.UtcNow), deferMerge: true);
+		Assert.IsTrue(await store.DrainAsync());
+		int copies = 0;
+		store.AfterReadCapture = () => copies++;
+		await blobs.EnsureRefreshAsync(Key, default);
+		Assert.AreEqual(0, copies);
+		Assert.AreEqual(0, fixture.Appends.Count);
+	}
+
+	[TestMethod]
+	public async Task FailedRefreshCallbackRetriesAfterFreshPagedReplayAsync()
+	{
+		await using Fixture fixture = new();
+		DataStoreRefRecord record = Record(1) with { Metadata = DataStoreMergeMetadata.CreateMutation(DateTime.UtcNow.AddDays(-8), isFinalized: true) };
+		await fixture.LoadAsync(true, record);
+		int notifications = 0;
+		fixture.OnWritten = _ => ++notifications == 1 ? Task.FromException(new InvalidOperationException("callback failed")) : Task.CompletedTask;
+		await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => fixture.Partition.EnsureRefreshAsync(Key, default));
+		await fixture.ReplayAppendAsync();
+		int reads = 0;
+		fixture.Storage.BeforeRead = () => reads++;
+		await fixture.Partition.EnsureRefreshAsync(Key, default);
+		Assert.IsTrue(reads > 0, "A fresh replay timestamp must not hide an unfinished callback.");
+		Assert.AreEqual(2, notifications);
+		Assert.AreEqual(2, fixture.Appends.Count);
+		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes);
+		await fixture.Partition.EnsureRefreshAsync(Key, default);
+		Assert.AreEqual(2, notifications, "A successfully retried callback clears the outstanding failure.");
+	}
+
+	[TestMethod]
+	public async Task QueuedRefreshRetriesUnacknowledgedAppendAfterFreshPagedReplayAsync()
+	{
+		await using Fixture fixture = new(background: true);
+		await fixture.LoadAsync(true);
+		int notifications = 0;
+		fixture.OnWritten = _ =>
+		{
+			notifications++;
+			return Task.CompletedTask;
+		};
+		fixture.AfterAppend = () => fixture.Appends.Count == 1 ? Task.FromException(new InvalidOperationException("append acknowledgment lost")) : Task.CompletedTask;
+		TaskCompletionSource waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		fixture.Refreshes.DelayAsync = async (_, token) =>
+		{
+			waiting.TrySetResult();
+			await release.Task.WaitAsync(token);
+		};
+		await fixture.Refreshes.StartAsync(default);
+		try
+		{
+			await fixture.Partition.FindRecordAsync(Key, false, true, false, default);
+			await waiting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			await fixture.ReplayAppendAsync();
+		}
+		finally
+		{
+			release.TrySetResult();
+		}
+		await fixture.Refreshes.DrainAsync(default).WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.AreEqual(2, fixture.Appends.Count, "An attempted payload still requires retry after replay, even without a failed-callback marker.");
+		Assert.AreEqual(2, notifications);
+		CollectionAssert.AreEqual(fixture.Appends[0], fixture.Appends[1]);
+		Assert.AreEqual(0L, fixture.Storage.Statistics.ResidentBytes);
+	}
 
 	[TestMethod]
 	public async Task RecentValueAndTombstoneTakePrecedenceOverUnavailablePayloadAsync()
@@ -297,11 +455,20 @@ public class BlockPayloadPartitionTests
 	private static BlockPartitionStore Store<T>(DataStoreTablePartition<T> partition) where T : struct, IDataStoreTableObject<T>
 		=> (BlockPartitionStore)partition.GetType().GetField("_store", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(partition)!;
 
+	private sealed class TestClock : TimeProvider
+	{
+		private long _ticks;
+		public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+		public override long GetTimestamp() => _ticks;
+		internal void Advance(TimeSpan elapsed) => _ticks += elapsed.Ticks;
+	}
+
 	private sealed class Fixture : IAsyncDisposable
 	{
 		internal string Root { get; } = Path.Combine(Path.GetTempPath(), "jupiter-payload-partition-" + Guid.NewGuid().ToString("N"));
 		internal ServiceProvider Provider { get; }
 		internal DataStoreSettings Settings { get; }
+		internal TestClock Clock { get; } = new();
 		internal DataStoreTablePartition<DataStoreRefRecord> Partition { get; }
 		internal BlockPartitionStore Store => BlockPayloadPartitionTests.Store(Partition);
 		internal BlockPayloadStorage Storage => Provider.GetRequiredService<BlockPayloadStorage>();
@@ -309,6 +476,8 @@ public class BlockPayloadPartitionTests
 		internal List<byte[]> Appends { get; } = new();
 		internal List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> Entries { get; } = new();
 		internal byte[]? Recent { get; set; }
+		internal Func<DataStoreRefRecord, Task>? OnWritten { get; set; }
+		internal Func<Task>? AfterAppend { get; set; }
 
 		internal Fixture(bool background = false, bool paged = true, string keyspace = "test", long cacheBytes = 8L * 1024 * 1024 * 1024)
 		{
@@ -324,26 +493,37 @@ public class BlockPayloadPartitionTests
 			log.Setup(x => x.InsertAsync(It.IsAny<DataStorePartitionKey>(), It.IsAny<byte[]>(), It.IsAny<CancellationToken>())).Returns((DataStorePartitionKey _, byte[] payload, CancellationToken _) =>
 			{
 				Appends.Add(payload);
-				return Task.CompletedTask;
+				return AfterAppend?.Invoke() ?? Task.CompletedTask;
 			});
 			log.Setup(x => x.RunGarbageCollectionAsync(It.IsAny<CancellationToken>())).ReturnsAsync(1);
 			ServiceCollection services = new();
 			services.AddLogging();
 			services.AddSingleton(Mock.Of<IOptionsMonitor<DataStoreSettings>>(o => o.CurrentValue == Settings));
 			services.Configure<BufferedPayloadOptions>(o => o.FilesystemTempPayloadRoot = Root + "-temp");
-			services.AddSingleton<BlockPayloadStorage>();
+			services.AddSingleton(provider => new BlockPayloadStorage(provider.GetRequiredService<IOptionsMonitor<DataStoreSettings>>(),
+				provider.GetRequiredService<IOptionsMonitor<BufferedPayloadOptions>>(), provider.GetRequiredService<ILogger<BlockPayloadStorage>>()) { Clock = Clock });
 			services.AddSingleton<DataStoreRefreshService>();
 			services.AddSingleton(TracerProvider.Default.GetTracer("paging-tests"));
 			services.AddSingleton(Mock.Of<IDataStoreTableLogService>(l => l.GetLogFor(It.IsAny<KeyspaceId>(), It.IsAny<TableType>(), It.IsAny<string>()) == log.Object));
 			Provider = services.BuildServiceProvider();
-			Partition = new(Provider, new(keyspace), TableType.Ref, "bucket", compactPartitions: true);
+			Partition = new(Provider, new(keyspace), TableType.Ref, "bucket", compactPartitions: true, onObjectWritten: (_, _, record) => OnWritten?.Invoke(record) ?? Task.CompletedTask);
 		}
 
-		internal async Task LoadAsync(bool expired)
+		internal async Task LoadAsync(bool expired, DataStoreRefRecord? record = null)
 		{
 			await Partition.EnsureHydrationAsync(default);
-			Store.Upsert(Key, new(DataStoreRefRecord.Serialize(Record(1)), true, expired ? DateTime.UtcNow.AddDays(-8) : DateTime.UtcNow), deferMerge: true);
+			Store.Upsert(Key, new(DataStoreRefRecord.Serialize(record ?? Record(1)), true, expired ? DateTime.UtcNow.AddDays(-8) : DateTime.UtcNow), deferMerge: true);
 			Assert.IsTrue(await Store.DrainAsync());
+		}
+
+		internal async Task ReplayAppendAsync()
+		{
+			DataStoreSegmentId segment = DataStoreSegmentId.NewId();
+			Entries.Add((segment, Key, Appends[0]));
+			await Partition.IncrementallyHydrateAsync(segment, default);
+			Assert.IsTrue(await Store.DrainAsync());
+			using BlockPartitionStore.ReadLease read = Store.CaptureRead(Key)!;
+			Assert.IsTrue(read.LastLogWriteTimeUtc > DateTime.UtcNow.AddMinutes(-1));
 		}
 
 		private async IAsyncEnumerable<(DataStoreSegmentId, DataStorePartitionKey, byte[])> ReplayEntriesAsync()

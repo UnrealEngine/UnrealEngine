@@ -63,14 +63,17 @@ internal partial class DataStoreTablePartition<TObjectType>
 		return null;
 	}
 
-	private async ValueTask<DataStorePartitionValue?> ReadRecordAsync(DataStorePartitionKey key, CancellationToken token)
+	private ValueTask<DataStorePartitionValue?> ReadRecordAsync(DataStorePartitionKey key, CancellationToken token)
+		=> ReadRecordAsync(key, false, token);
+
+	private async ValueTask<DataStorePartitionValue?> ReadRecordAsync(DataStorePartitionKey key, bool forMerge, CancellationToken token)
 	{
 		if (_store is not BlockPartitionStore { UsesPayloadFiles: true })
 		{
 			return TryReadRecord(key, out DataStorePartitionValue value) ? value : null;
 		}
 		using BlockPartitionStore.ReadLease? read = CapturePagedRead(key);
-		return read != null ? await read.ReadAsync(false, token) : null;
+		return read != null ? await (forMerge ? read.ReadForMergeAsync(token) : read.ReadAsync(false, token)) : null;
 	}
 
 	internal async Task<PartitionReadResult> FindRecordAsync(DataStorePartitionKey key, bool consistentRead, bool throwOnIncompleteState, bool includePayload, CancellationToken token)

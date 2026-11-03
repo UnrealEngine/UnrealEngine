@@ -1353,7 +1353,7 @@ public class BlockPayloadPagingTests
 		fixture.Storage.BeforeReadAsync = _ => release.Task;
 		int reads = 0;
 		fixture.Storage.BeforeRead = () => reads++;
-		Task<byte[]> comparison = fixture.Storage.ReadForComparisonAsync(file, 0, payload.Length, checksum, default).AsTask();
+		Task<byte[]> comparison = fixture.Storage.ReadWithoutCachePromotionAsync(file, 0, payload.Length, checksum, default).AsTask();
 		Task<byte[]> foreground = fixture.Storage.ReadAsync(file, 0, payload.Length, checksum, true, default).AsTask();
 		release.TrySetResult();
 		byte[][] results = await Task.WhenAll(comparison, foreground).WaitAsync(TimeSpan.FromSeconds(10));

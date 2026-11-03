@@ -284,8 +284,8 @@ internal sealed class BlockPayloadStorage : BackgroundService
 	internal ValueTask<byte[]> ReadAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, bool foreground, CancellationToken token)
 		=> ReadAsync(file, offset, length, checksum, foreground, foreground, token);
 
-	// Comparisons may reuse validated cached bytes without filling the cache or extending idle residency.
-	internal ValueTask<byte[]> ReadForComparisonAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, CancellationToken token)
+	// Merges and comparisons may reuse validated cached bytes without filling the cache or extending idle residency.
+	internal ValueTask<byte[]> ReadWithoutCachePromotionAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, CancellationToken token)
 		=> ReadAsync(file, offset, length, checksum, true, false, token);
 
 	private ValueTask<byte[]> ReadAsync(PayloadFile file, int offset, int length, BlockPayloadChecksum checksum, bool useCache, bool populateCache, CancellationToken token)
