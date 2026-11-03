@@ -26,7 +26,13 @@ public:
 
 	enum
 	{
+#if PLATFORM_WASM
+		// Browsers return query results 4-6 frames after their submit (asynchronous readback, late completion callbacks):
+		// with 4, every query would be reused before its result arrived
+		MaxBufferedOcclusionFrames = 8
+#else
 		MaxBufferedOcclusionFrames = 4
+#endif
 	};
 
 	// get the system-wide number of frames of buffered occlusion queries.

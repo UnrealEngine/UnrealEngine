@@ -40,14 +40,12 @@ namespace UE::WebGPU
 	double LastGPUFrameMs();
 
 	/**
-	 * The large-game web port R2: occlusion queries on WebGPU occlusion query sets (they returned "visible" always), opt-in with -WebGPUOcclusion
-	 * (without it, the old always-visible path). A render pass gets this submission's set once the engine has made an
-	 * occlusion query; each
-	 * query takes a slot of it, the set is resolved before the submit and read back with an async map, and the result lands
-	 * in the query. RHIGetRenderQueryResult never blocks (the browser cannot): a result not back yet is "no result", which
-	 * the renderer treats as visible.
+	 * Occlusion queries on WebGPU occlusion query sets (r.AllowOcclusionQueries). A render pass gets this submission's set
+	 * once the engine has made an occlusion query; each query takes a slot of it, the set is resolved before the submit and
+	 * read back with an async map, and the result lands in the query. RHIGetRenderQueryResult never blocks (the browser
+	 * cannot): a result not back yet is "no result", which the renderer treats as visible. Browsers return the results 4-6
+	 * frames after the submit, so the renderer buffers up to 8 frames of queries on this platform.
 	 */
-	bool OcclusionQueriesEnabled();
 
 	/** Executor, at a render pass's begin: the occlusion query set for it, or nullptr */
 	WGPUQuerySet NextPassOcclusionSet();
@@ -66,4 +64,7 @@ namespace UE::WebGPU
 	void OnOcclusionSubmitted();
 	/** Executor, at RHI shutdown (before the device is released): the occlusion sets and their query references */
 	void ReleaseOcclusionQueries();
+
+	/** Executor, with the -WebGPUStats line: a WEBGPU_OCCLUSION line with this window's query counters, per frame */
+	void ReportOcclusion(uint32 Frame, uint32 Frames);
 }
