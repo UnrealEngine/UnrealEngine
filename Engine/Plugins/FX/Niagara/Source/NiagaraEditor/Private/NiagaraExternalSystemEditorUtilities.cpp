@@ -637,11 +637,14 @@ namespace
 
 	// The caller's leaf names the edit-condition variable, not any UNiagaraStackFunctionInput,
 	// so we scan inputs to find the host whose EditCondition matches. The engine has no reverse
-	// index (edit-condition-name → host). Single-leaf only; chain-nested paths fall through.
+	// index (edit-condition-name → host). Leading names address the input hosting the toggle,
+	// mirroring GetInput's walk; scoping the scan to that host is what keeps the leaf unambiguous,
+	// since the same edit-condition name recurs across sibling chains and each dynamic-input
+	// instance carries its own value.
 	// Silent on miss so the standard GetInput "Input not found" error still fires.
 	bool TryResolveInlineEditCondition(const FNiagaraExt_StackItemReference& Ref, FNiagaraExternalEditContext& Context, FInlineEditConditionInfo& OutInfo)
 	{
-		if (Ref.InputNameStack.Num() != 1)
+		if (Ref.InputNameStack.IsEmpty())
 		{
 			return false;
 		}
@@ -652,9 +655,20 @@ namespace
 			return false;
 		}
 
-		const FName LeafName = Ref.InputNameStack[0];
+		UNiagaraStackEntry* SearchRoot = Module;
+		for (int32 Index = 0; Index < Ref.InputNameStack.Num() - 1; ++Index)
+		{
+			UNiagaraStackFunctionInput* Host = FindInputByName(SearchRoot, Ref.InputNameStack[Index]);
+			if (Host == nullptr || Host->GetValueMode() != UNiagaraStackFunctionInput::EValueMode::Dynamic)
+			{
+				return false;
+			}
+			SearchRoot = Host;
+		}
+
+		const FName LeafName = Ref.InputNameStack.Last();
 		bool bFound = false;
-		ForEachFunctionInput(Module, [&](UNiagaraStackFunctionInput* Input)
+		ForEachFunctionInput(SearchRoot, [&](UNiagaraStackFunctionInput* Input)
 			{
 				FInlineEditConditionInfo Info;
 				if (TryGetInlineEditConditionInfo(Input, Info) && Info.Name == LeafName)

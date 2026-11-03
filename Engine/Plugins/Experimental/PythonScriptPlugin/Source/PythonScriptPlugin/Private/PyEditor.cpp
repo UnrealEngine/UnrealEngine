@@ -303,6 +303,22 @@ static PyObject* GetEditorSubsystem(FPyScopedEditorTransaction* InSelf, PyObject
 		}
 	}
 
+#if UE59_COMPAT
+	// UE59 (5.9-first, PY-9 / UE-403151): still None (5.8's result), but say why instead of failing later on a None.
+	// Editor subsystems are created when the editor starts; one whose module loads later (StaticMeshEditor under
+	// -run=pythonscript) or any of them without an editor (-game) has no instance.
+	if (!Class->HasAnyClassFlags(CLASS_Abstract))
+	{
+		const FString Reason = GEditor
+			? FString::Printf(TEXT("'%s' has no instance: its module loaded after the editor subsystems were created (typical under -run=pythonscript). Run the script with 'UnrealEditor-Cmd <project> -ExecutePythonScript=<script> -unattended -nullrhi' instead, where the full editor starts first."), *Class->GetName())
+			: FString::Printf(TEXT("'%s' has no instance: there is no editor (GEditor is null, e.g. under -game)."), *Class->GetName());
+		if (PyErr_WarnEx(PyExc_RuntimeWarning, TCHAR_TO_UTF8(*Reason), 1) < 0)
+		{
+			return nullptr;
+		}
+	}
+#endif
+
 	Py_RETURN_NONE;
 }
 

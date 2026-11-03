@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Editor/EditorEngine.h"
 #include "EditorSubsystem.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
@@ -12,6 +13,7 @@
 class AActor;
 class ABrush;
 class UActorFactory;
+class UBrushBuilder;
 class ULightComponent;
 
 /** delegate type for triggering when new actors are dropped on to the viewport via drag and drop */
@@ -322,6 +324,23 @@ public:
 	 * @param	InVolumeClass	Class of volume that selected brushes should be converted into
 	 */
 	UNREALED_API static void ConvertSelectedBrushesToVolumes(UClass* InVolumeClass);
+
+	/**
+	 * Rebuilds an existing brush without changing its transform, pivot or visibility.
+	 * Copies the builder into the actor if it is externally owned.
+	 * Creates an undo transaction or joins the caller's active transaction.
+	 * When editing the actor's current builder, record it for undo before changing its parameters.
+	 *
+	 * Requires an editor-world actor and no active PIE/SIE session.
+	 * @param BSPRebuild Defer for batching; a final Immediate call processes pending BSP,
+	 * respecting the editor's BSP auto-update setting.
+	 * @return True on success; raises a script exception on failure.
+	 */
+	//~ Native callers receive false on failure. Interactive tools use UEditorEngine::RebuildBrush for PIE/SIE support.
+	//~ Call Modify() on an actor-owned builder inside the caller's transaction before editing its parameters.
+	//~ Custom builders must leave the brush unchanged on failure, as standard editor builders do.
+	UFUNCTION(meta = (PythonCallable), Category = "Editor Scripting | Level Utility")
+	UNREALED_API bool RebuildBrush(ABrush* BrushActor, UBrushBuilder* BrushBuilder, EBrushBSPRebuild BSPRebuild = EBrushBSPRebuild::Immediate);
 
 	/**
 	 * Called to convert actors of one class type to another

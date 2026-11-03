@@ -282,8 +282,20 @@ public:
 
 	void RemoveBaseComponentOnFoliageTypeInstances(UFoliageType* FoliageType);
 
+	/**
+	 * Adds foliage instances of the given type at the given world transforms.
+	 * Components that already hold foliage rebuild their tree asynchronously, so the new instances can take a few frames to render and to be returned by overlap queries.
+	 */
 	UFUNCTION(BlueprintCallable, Category="Foliage", meta = (WorldContext = "WorldContextObject"))
 	static void AddInstances(UObject* WorldContextObject, UFoliageType* InFoliageType, const TArray<FTransform>& InTransforms);
+
+	/**
+	 * Same as AddInstances, but rebuilds the tree before returning, so the new instances render and are returned by overlap queries right away.
+	 * If the foliage mesh is still compiling, the tree is only rebuilt once the compilation completes.
+	 * Each call rebuilds the whole tree of the affected components, so pass all transforms in one call rather than calling this in a loop.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Foliage", meta = (WorldContext = "WorldContextObject"))
+	static void AddInstancesAndWait(UObject* WorldContextObject, UFoliageType* InFoliageType, const TArray<FTransform>& InTransforms);
 
 	UFUNCTION(BlueprintCallable, Category="Foliage", meta = (WorldContext = "WorldContextObject"))
 	static void RemoveAllInstances(UObject* WorldContextObject, UFoliageType* InFoliageType);
@@ -300,6 +312,7 @@ private:
 	void ClearSelection();
 	void MoveInstancesToNewComponent(UPrimitiveComponent* InOldComponent, UPrimitiveComponent* InNewComponent, TFunctionRef<TArray<int32>(const FFoliageInfo&)> GetInstancesToMoveFunc);
 	bool DeleteInstancesForProceduralFoliageComponentInternal(const FGuid& InProceduralGuid, bool bInRebuildTree, bool bInDeleteAll);
+	static void AddInstancesInternal(UObject* WorldContextObject, UFoliageType* InFoliageType, const TArray<FTransform>& InTransforms, bool bInWaitForTreeBuild);
 	
 	friend class UFoliageEditorSubsystem;
 	FOLIAGE_API bool MoveInstancesForMovedComponent(UActorComponent* InComponent);

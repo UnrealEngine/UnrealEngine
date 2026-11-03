@@ -28,6 +28,12 @@ public:
 		UWorld* World = nullptr;
 		FString ExtraArgs;
 		FText OperationDescription;
+
+		/** Runs without prompts or message boxes, for scripts: unsaved packages fail the run instead of being saved, and a failure is reported through OutFailureReason. */
+		bool bUnattended = false;
+
+		/** Receives why the run didn't complete, when set. */
+		FText* OutFailureReason = nullptr;
 	};
 
 	virtual bool RunBuilder(TSubclassOf<UWorldPartitionBuilder> BuilderClass, UWorld* InWorld);

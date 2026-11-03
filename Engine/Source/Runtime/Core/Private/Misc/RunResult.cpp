@@ -248,13 +248,25 @@ namespace UE::RunResult
 						WriteFile(Code, Why, true);
 						GFinalWrittenByWatchdog.store(true);
 						// R4 A4: the normal forced exit runs ApplicationWillTerminate and flushes GLog on this thread; with a hung game
-						// thread holding a lock that can block for good, so a second thread ends the process hard after 10 s
+						// thread holding a lock that can block for good, so a second thread ends the process hard once it has logged
+						// nothing for 10 s (a shutdown that still makes progress, such as a DDC flush or the result
+						// write, is not cut off half way), and at the latest 120 s after the watchdog fired
 						struct FHardExit final : public FRunnable
 						{
 							int32 Code = 0;
 							virtual uint32 Run() override
 							{
-								FPlatformProcess::SleepNoStats(10.0f);
+								const double Fired = FPlatformTime::Seconds();
+								for (;;)
+								{
+									FPlatformProcess::SleepNoStats(1.0f);
+									const double Now = FPlatformTime::Seconds();
+									const double Last = FMath::Max(Counter().LastLineSeconds.load(std::memory_order_relaxed), Fired);
+									if (Now - Last >= 10.0 || Now - Fired >= 120.0)
+									{
+										break;
+									}
+								}
 								fprintf(stderr, "UE_RUN ERROR {\"kind\": \"hard_exit\", \"exit_code\": %d}\n", Code);
 								fflush(stderr);
 								std::_Exit(Code);
@@ -467,15 +479,21 @@ namespace UE::RunResult
 			return Out;
 		}
 
+		static FString DefaultResultPath()
+		{
+			return FPaths::Combine(FPaths::ProjectLogDir(), FString::Printf(TEXT("%s-%u.result.json"),
+				FPlatformProcess::ExecutableName(true), FPlatformProcess::GetCurrentProcessId()));
+		}
+
+		static void ArmCrashRecord(const FString& Path)
+		{
+			FCStringAnsi::Strncpy(GCrashRecordPath, TCHAR_TO_UTF8(*FPaths::ConvertRelativePathToFull(Path)), UE_ARRAY_COUNT(GCrashRecordPath)); // R4 A6
+		}
+
 		static void WriteFile(int32 ExitCode, const TCHAR* Reason, bool bAllowLocking)
 		{
 			FState& S = State();
-			FString Path = S.ResultPath;
-			if (Path.IsEmpty())
-			{
-				Path = FPaths::Combine(FPaths::ProjectLogDir(), FString::Printf(TEXT("%s-%u.result.json"),
-					FPlatformProcess::ExecutableName(true), FPlatformProcess::GetCurrentProcessId()));
-			}
+			const FString Path = S.ResultPath.IsEmpty() ? DefaultResultPath() : S.ResultPath;
 			FString Json;
 			if (bAllowLocking && S.Lock.TryLock())
 			{
@@ -520,9 +538,15 @@ namespace UE::RunResult
 			}
 			FState& S = State();
 			S.ResultPath = ResultPath;
-			if (!ResultPath.IsEmpty())
+			// the default path gets the no-allocation crash record too; it is armed again once the engine has
+			// started, when the project (and so the log folder) is final
+			ArmCrashRecord(ResultPath.IsEmpty() ? DefaultResultPath() : ResultPath);
+			if (ResultPath.IsEmpty())
 			{
-				FCStringAnsi::Strncpy(GCrashRecordPath, TCHAR_TO_UTF8(*ResultPath), UE_ARRAY_COUNT(GCrashRecordPath)); // R4 A6
+				FCoreDelegates::GetOnPostEngineInit().AddStatic([]()
+				{
+					ArmCrashRecord(DefaultResultPath());
+				});
 			}
 			FParse::Value(CommandLine, TEXT("UERunMarkerLog="), S.MarkerLogPath);
 			S.CommandLine.Reset(); // R4 A9: never the raw line (FCommandLine::GetForLogging() is read when the file is written)
