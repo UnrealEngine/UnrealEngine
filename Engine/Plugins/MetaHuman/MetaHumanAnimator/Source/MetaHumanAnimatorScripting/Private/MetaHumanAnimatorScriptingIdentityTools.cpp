@@ -740,6 +740,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Add
 		Result->Fail(ResolveError);
 		return Result;
 	}
+	check(Identity);
 
 	Result->AttachIdentity(Identity);
 
@@ -1131,6 +1132,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Con
 		Result->Fail(ResolveError);
 		return Result;
 	}
+	check(Identity);
 
 	if (!Face->CanConform())
 	{
@@ -1172,6 +1174,7 @@ UMetaHumanIdentityRigAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Generate
 		Result->Fail(ResolveError);
 		return Result;
 	}
+	check(Identity);
 
 	if (Identity->IsAutoRiggingInProgress())
 	{
@@ -1228,6 +1231,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Fit
 		Result->Fail(ResolveError);
 		return Result;
 	}
+	check(Identity);
 
 	if (!Face->CanFitTeeth())
 	{
