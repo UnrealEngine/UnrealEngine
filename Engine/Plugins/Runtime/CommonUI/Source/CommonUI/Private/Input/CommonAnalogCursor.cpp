@@ -283,7 +283,10 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 						bHasValidCursorTarget = true;
 						
 						const FVector2D AbsoluteWidgetCenter = TargetGeometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5f, 0.5f));
-						SlateUser->SetCursorPosition(AbsoluteWidgetCenter);
+						// Use SetCursorPosition rather than SlateUser->SetCursorPosition directly so that
+						// bIgnoreNextMove is set on the input preprocessor, preventing the OS WM_MOUSEMOVE
+						// echo from flipping the input type to KBM (UE-355615).
+						ActionRouter.GetInputSubsystem().SetCursorPosition(AbsoluteWidgetCenter, false);
 
 						UE_LOGF(LogCommonUI, Verbose, "User[%d] moving cursor to target [%ls] @ (%d, %d)", GetOwnerUserIndex(), *FReflectionMetaData::GetWidgetDebugInfo(CursorTarget.Get()), (int32)AbsoluteWidgetCenter.X, (int32)AbsoluteWidgetCenter.Y);
 					}

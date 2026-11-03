@@ -1150,6 +1150,7 @@ void FSlateApplication::UsePlatformCursorForCursorUser(bool bUsePlatformCursor)
 			if (PlatformApplication && PlatformApplication->Cursor)
 			{
 				PlatformMouseMovementEvents = 0;
+				LastPlatformCursorPosition = UE::Slate::CastToVector2f(PlatformApplication->Cursor->GetPosition());
 				SlateUser->OverrideCursor(bUsePlatformCursor ? PlatformApplication->Cursor : MakeShared<FFauxSlateCursor>());
 				UE_LOGF(LogSlate, Log, "User[%d] UsePlatformCursorForCursorUser(%ls)", SlateUser->GetUserIndex(), bUsePlatformCursor ? TEXT("true") : TEXT("false"));
 			}
@@ -6404,7 +6405,7 @@ bool FSlateApplication::OnMouseMove()
 	const FVector2f CurrentCursorPosition = UE::Slate::CastToVector2f(PlatformApplication->Cursor->GetPosition());
 	if (LastPlatformCursorPosition != CurrentCursorPosition)
 	{
-		// Force the cursor user index to use the platform cursor since we've been notified that the platform 
+		// Force the cursor user index to use the platform cursor since we've been notified that the platform
 		// cursor position has changed. This is done intentionally after getting the positions in order to avoid
 		// false positives.
 
@@ -6414,14 +6415,28 @@ bool FSlateApplication::OnMouseMove()
 		// when this occurs, in the future the OS will send you a long delayed mouse movement.  I'm not exactly sure what's triggering it,
 		// it's not a movement from the application, I think it's something more subtle, like swapping true cursor visibility for using
 		// a None cursor, it could also be some combination.
-		// 
+		//
 		// In any event, we track the number of events, and if we get more than 3, then we start trying to swap back to the OS cursor.
 		// the 3 should give us any buffer needed for either a last frame mouse movement, or a weird condition like noted above.
-		PlatformMouseMovementEvents++;
-
-		if (PlatformMouseMovementEvents > 3)
+		//
+		// Only count events when using the FauxSlateCursor. When already on the platform cursor this counter
+		// is meaningless: cursor movements from programmatic snaps (CommonUI cursor-follows-focus,
+		// APlayerController::SetMouseLocation, etc.) go through the OS directly without touching Slate's
+		// cursor API, so they accumulate the counter indefinitely and cause every move to flip input to KBM.
+		const bool bIsUsingPlatformCursor = [this]()
 		{
-			UsePlatformCursorForCursorUser(true);
+			TSharedPtr<FSlateUser> CursorUser = GetUser(CursorUserIndex);
+			return CursorUser.IsValid() && CursorUser->GetCursor() == PlatformApplication->Cursor;
+		}();
+
+		if (!bIsUsingPlatformCursor)
+		{
+			PlatformMouseMovementEvents++;
+
+			if (PlatformMouseMovementEvents > 3)
+			{
+				UsePlatformCursorForCursorUser(true);
+			}
 		}
 
 		LastMouseMoveTime = GetCurrentTime();
@@ -6517,6 +6532,13 @@ bool FSlateApplication::ProcessMouseMoveEvent( const FPointerEvent& MouseEvent, 
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_ProcessMouseMove_RoutePointerMoveEvent);
 		bResult = RoutePointerMoveEvent(WidgetsUnderCursor, MouseEvent, bIsSynthetic);
+	}
+
+	// Sync the OS cursor position cache so that any WM_MOUSEMOVE echoed back from a programmatic
+	// cursor move (e.g. FAnalogCursor) is seen as zero-delta by OnMouseMove and dropped (UE-355615).
+	if (!bIsSynthetic && PlatformApplication && PlatformApplication->Cursor.IsValid())
+	{
+		LastPlatformCursorPosition = UE::Slate::CastToVector2f(PlatformApplication->Cursor->GetPosition());
 	}
 
 	return bResult;
