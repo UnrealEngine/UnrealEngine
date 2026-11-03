@@ -1181,6 +1181,7 @@ void FManifestDASHInternal::TransformIntoEpicEvent()
 		}
 		if (Params.Num())
 		{
+			OriginalPresentationDuration = GetDuration();
 			EpicEventType = bStaticStart ? EEpicEventType::Static : EEpicEventType::Dynamic;
 			// Get the event start time. This is either a Posix time in seconds since the Epoch (1/1/1970) or the special
 			// word 'now' optionally followed by a value to be added or subtracted from now.
