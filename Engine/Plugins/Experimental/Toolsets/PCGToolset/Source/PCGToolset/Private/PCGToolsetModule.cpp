@@ -8,6 +8,7 @@
 #include "PCGToolsetSkills.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ToolsetRegistry/AgentSkill.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
@@ -32,12 +33,10 @@ void FPCGToolsetModule::ShutdownModule()
 {
 	if (SelectorConverter.IsValid())
 	{
-		TValueOrError<TObjectPtr<UToolsetRegistrySubsystem>, FString> Subsystem = UToolsetRegistrySubsystem::Get();
-		if (Subsystem.HasValue())
+		if (UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get())
 		{
-			Subsystem.GetValue()->ToolsetRegistry.UnregisterConverter(SelectorConverter);
+			Registry->UnregisterConverter(SelectorConverter);
 		}
-
 		SelectorConverter.Reset();
 	}
 
