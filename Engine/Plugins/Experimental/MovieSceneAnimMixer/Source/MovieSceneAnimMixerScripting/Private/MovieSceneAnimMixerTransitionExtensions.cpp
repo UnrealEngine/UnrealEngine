@@ -61,7 +61,7 @@ namespace
 
 FText UMovieSceneAnimMixerTransitionExtensions::GetTransitionDisplayName(UMovieSceneAnimTransitionSectionBase* Transition)
 {
-	if (!CheckTransitionAccess(Transition, false))
+	if (!CheckTransitionAccess(Transition, false) || !Transition)
 	{
 		return FText::GetEmpty();
 	}
@@ -71,7 +71,7 @@ FText UMovieSceneAnimMixerTransitionExtensions::GetTransitionDisplayName(UMovieS
 
 bool UMovieSceneAnimMixerTransitionExtensions::IsTransitionValid(UMovieSceneAnimTransitionSectionBase* Transition)
 {
-	if (!CheckTransitionAccess(Transition, false))
+	if (!CheckTransitionAccess(Transition, false) || !Transition)
 	{
 		return false;
 	}
@@ -81,7 +81,7 @@ bool UMovieSceneAnimMixerTransitionExtensions::IsTransitionValid(UMovieSceneAnim
 
 UMovieSceneSection* UMovieSceneAnimMixerTransitionExtensions::GetFromSection(UMovieSceneAnimTransitionSectionBase* Transition)
 {
-	if (!CheckTransitionAccess(Transition, false))
+	if (!CheckTransitionAccess(Transition, false) || !Transition)
 	{
 		return nullptr;
 	}
@@ -95,7 +95,7 @@ UMovieSceneSection* UMovieSceneAnimMixerTransitionExtensions::GetFromSection(UMo
 
 UMovieSceneSection* UMovieSceneAnimMixerTransitionExtensions::GetToSection(UMovieSceneAnimTransitionSectionBase* Transition)
 {
-	if (!CheckTransitionAccess(Transition, false))
+	if (!CheckTransitionAccess(Transition, false) || !Transition)
 	{
 		return nullptr;
 	}
@@ -111,7 +111,7 @@ UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimMixerTransitionExtensions::
 	UMovieSceneAnimTransitionSectionBase* Transition,
 	TSubclassOf<UMovieSceneAnimTransitionSectionBase> NewTransitionClass)
 {
-	if (!CheckTransitionAccess(Transition, true, true))
+	if (!CheckTransitionAccess(Transition, true, true) || !Transition)
 	{
 		return nullptr;
 	}

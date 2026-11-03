@@ -649,7 +649,7 @@ FMovieSceneBoneMatchScriptingData UMovieSceneRootMotionDecorationExtensions::Get
 	using namespace UE::MovieScene;
 
 	FMovieSceneBoneMatchScriptingData Out;
-	if (!UE::MovieSceneAnimMixerScripting::Private::CheckDecorationObjectAccess(Settings, false))
+	if (!UE::MovieSceneAnimMixerScripting::Private::CheckDecorationObjectAccess(Settings, false) || !Settings)
 	{
 		return Out;
 	}
