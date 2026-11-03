@@ -755,7 +755,11 @@ FGuid UCompositeEditorLibrary::BindCompositeObjectToOpenSequencer(ULevelSequence
 	else if (UCompositePassBase* Pass = Cast<UCompositePassBase>(Object))
 	{
 		UCompositeLayerBase* ParentLayer = Pass->GetTypedOuter<UCompositeLayerBase>();
-		ACompositeActor* Actor = IsValid(ParentLayer) ? ParentLayer->GetTypedOuter<ACompositeActor>() : nullptr;
+		if (!IsValid(ParentLayer))
+		{
+			return FGuid();
+		}
+		ACompositeActor* Actor = ParentLayer->GetTypedOuter<ACompositeActor>();
 		if (!IsValid(Actor) || !Actor->CompositeLayers.Contains(ParentLayer))
 		{
 			return FGuid();
