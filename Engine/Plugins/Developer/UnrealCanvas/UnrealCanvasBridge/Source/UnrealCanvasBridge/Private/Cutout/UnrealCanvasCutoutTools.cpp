@@ -3,6 +3,7 @@
 #include "Cutout/UnrealCanvasCutoutTools.h"
 #include "Cutout/UnrealCanvasCutoutActor.h"
 #include "Cutout/UnrealCanvasCutoutTypes.h"
+#include "UnrealCanvasAssetProvenance.h"
 #include "UnrealCanvasExternalNames.h"
 #include "UnrealCanvasBridgeModule.h"
 
@@ -12,6 +13,7 @@
 #include "Engine/Texture2D.h"
 #include "IImageWrapperModule.h"
 #include "IImageWrapper.h"
+#include "ImageWrapperHelper.h"
 #include "Misc/Base64.h"
 #include "Modules/ModuleManager.h"
 #include "PixelFormat.h"
@@ -95,7 +97,7 @@ namespace
 	 *  reload the actor's reference comes back null. Writing the texture to disk
 	 *  as a .uasset means the level package can serialize the reference normally
 	 *  and the texture loads with the level. */
-	UTexture2D* CreatePersistedTextureFromBase64PNG(const FString& Base64In, FString& OutError)
+	UTexture2D* CreatePersistedTextureFromBase64PNG(const FString& Base64In, const FString& ProvenancePath, FString& OutError)
 	{
 		TArray<uint8> Bytes;
 		if (!FBase64::Decode(Base64In, Bytes) || Bytes.Num() == 0)
@@ -194,6 +196,10 @@ namespace
 		FAssetRegistryModule::AssetCreated(Tex);
 		Package->MarkPackageDirty();
 
+		// Built from decoded pixels, so no import gives it the manifest of the bytes the app sent. Saved below.
+		UE::UnrealCanvasBridge::Provenance::AttachFromManifest(
+			ProvenancePath, Bytes, ImageWrapperHelper::GetFormatExtension(Detected), { Tex });
+
 		// Save immediately so the asset survives editor restart even if the user
 		// closes without explicitly saving the level. We use the same
 		// UEditorLoadingAndSavingUtils::SavePackages path the import tool uses
@@ -280,6 +286,7 @@ TSharedPtr<FJsonObject> FUnrealCanvasSpawnCutoutFromPNGTool::GetInputJsonSchema(
 	Properties.Set(TEXT("rotation"),         RotationProp);
 	Properties.Set(TEXT("label"),            LabelProp);
 	Properties.Set(TEXT("intensity"),        IntensityProp);
+	Properties.Set(TEXT("provenance_path"),  UE::UnrealCanvasBridge::Provenance::MakeProvenancePathProperty(TEXT("png_bytes_base64")));
 	Schema.Set(TEXT("properties"), Properties);
 
 	FJsonDomBuilder::FArray Required;
@@ -325,6 +332,9 @@ FModelContextProtocolToolResult FUnrealCanvasSpawnCutoutFromPNGTool::Run(const T
 	double Intensity = 0.3;
 	const bool bHasIntensity = Params->TryGetNumberField(TEXT("intensity"), Intensity);
 
+	FString ProvenancePath;
+	Params->TryGetStringField(TEXT("provenance_path"), ProvenancePath);
+
 	UWorld* World = GetEditorWorld();
 	if (!World)
 	{
@@ -332,7 +342,7 @@ FModelContextProtocolToolResult FUnrealCanvasSpawnCutoutFromPNGTool::Run(const T
 	}
 
 	FString DecodeError;
-	UTexture2D* Tex = CreatePersistedTextureFromBase64PNG(PngB64, DecodeError);
+	UTexture2D* Tex = CreatePersistedTextureFromBase64PNG(PngB64, ProvenancePath, DecodeError);
 	if (!Tex)
 	{
 		return MakeErrorResult(DecodeError);
@@ -587,7 +597,7 @@ FModelContextProtocolToolResult FUnrealCanvasAddCutoutVariantTool::Run(const TSh
 	}
 
 	FString DecodeError;
-	UTexture2D* Tex = CreatePersistedTextureFromBase64PNG(PngB64, DecodeError);
+	UTexture2D* Tex = CreatePersistedTextureFromBase64PNG(PngB64, /*ProvenancePath*/ FString(), DecodeError);
 	if (!Tex)
 	{
 		return MakeErrorResult(DecodeError);

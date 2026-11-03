@@ -127,6 +127,19 @@
 		{
 			"Name": "DataValidation",
 			"Enabled": true
+		},
+		{
+			"Name": "AssetProvenance",
+			"Enabled": true
+		},
+		{
+			"Name": "ProvenanceC2PA",
+			"Enabled": true,
+			"PlatformAllowList": [
+				"Win64",
+				"Mac",
+				"Linux"
+			]
 		}
 	],
 	"PythonRequirements": [

@@ -96,6 +96,7 @@ public class UnrealCanvasBridge : ModuleRules
 			"Sockets",
 			"ToolMenus",
 			"LevelEditor",
+			"AssetProvenance", // attaches the provenance of the file a tool imports to the assets it makes
 			"AssetRegistry",
 			"AssetTools",
 			"ContentBrowser",
