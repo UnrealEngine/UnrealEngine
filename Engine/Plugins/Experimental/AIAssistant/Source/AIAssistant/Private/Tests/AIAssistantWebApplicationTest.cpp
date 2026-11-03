@@ -1070,7 +1070,7 @@ namespace UE::AIAssistant
 			JavaScriptDelegateBinder.BoundObjects.Find(UAIAssistantAgentProcessDelegate::Name);
 		UAIAssistantAgentProcessDelegate* PageObject =
 			Bound ? Cast<UAIAssistantAgentProcessDelegate>(Bound->Object.Get()) : nullptr;
-		if (!TestNotNull(TEXT("PageObject"), PageObject))
+		if (!TestNotNull(TEXT("PageObject"), PageObject) || !PageObject)
 		{
 			return false;
 		}
