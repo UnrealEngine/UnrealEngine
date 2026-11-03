@@ -18,6 +18,7 @@
 #include "Dom/JsonValue.h"
 #include "EdGraph/EdGraphNode.h"
 #include "Elements/PCGAttributeNoise.h"
+#include "Helpers/PCGGraphParametersHelpers.h"
 #include "Helpers/PCGSubgraphHelpers.h"
 #include "Metadata/PCGMetadataCommon.h"
 #include "Misc/AutomationTest.h"
@@ -84,6 +85,36 @@ namespace PCGEditorScriptingTest
 		FString AssetName;
 		TStrongObjectPtr<UPackage> Package;
 	};
+}
+
+namespace PCGEditorScriptingGraphOverridesTest
+{
+	const FName FirstParamName = TEXT("MyProperty");
+	const FName SecondParamName = TEXT("MyProperty2");
+	constexpr double ParentValue = 3.0;
+	constexpr double InstanceValue = 5.0;
+	constexpr double NewParentValue = 7.0;
+
+	UPCGGraph* MakeGraphWithParams()
+	{
+		UPCGGraph* Graph = PCGEditorScriptingTest::MakeTransientGraph();
+		Graph->UpdateUserParametersStruct([](FInstancedPropertyBag& UserParameters)
+		{
+			UserParameters.AddProperty(FirstParamName, EPropertyBagPropertyType::Double, nullptr);
+			UserParameters.AddProperty(SecondParamName, EPropertyBagPropertyType::Double, nullptr);
+		});
+
+		UPCGGraphParametersHelpers::SetDoubleParameter(Graph, FirstParamName, ParentValue);
+		UPCGGraphParametersHelpers::SetDoubleParameter(Graph, SecondParamName, ParentValue);
+		return Graph;
+	}
+
+	UPCGGraphInstance* MakeInstance(UPCGGraph* Graph)
+	{
+		UPCGGraphInstance* GraphInstance = NewObject<UPCGGraphInstance>(GetTransientPackage());
+		GraphInstance->SetGraph(Graph);
+		return GraphInstance;
+	}
 }
 
 BEGIN_DEFINE_SPEC(FPCGEditorScriptingGraphSpec, "Plugins.PCG.Editor.Scripting.Graph", PCGEditorScriptingTest::Flags)
@@ -282,6 +313,102 @@ void FPCGEditorScriptingGraphSpec::Define()
 			});
 
 			ExpectExceptionContains(TEXT("Graph not found"));
+		});
+	});
+
+	Describe(TEXT("GraphInstanceParamOverrides"), [this]()
+	{
+		using namespace PCGEditorScriptingGraphOverridesTest;
+
+		It(TEXT("marks overrides that hold against parent changes"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraph* Graph = MakeGraphWithParams();
+			UPCGGraphInstance* GraphInstance = MakeInstance(Graph);
+			TestTrue(TEXT("No override on a new instance"), Subsystem.GetOverriddenGraphInstanceParams(GraphInstance).IsEmpty());
+
+			Subsystem.SetGraphInstanceParamsOverridden(GraphInstance, {SecondParamName}, /*bOverridden=*/true);
+			TestEqual(TEXT("Only the marked parameter is listed"), Subsystem.GetOverriddenGraphInstanceParams(GraphInstance), TArray<FName>{SecondParamName});
+			TestEqual(TEXT("Marking keeps the instance value"), UPCGGraphParametersHelpers::GetDoubleParameter(GraphInstance, SecondParamName), ParentValue);
+
+			UPCGGraphParametersHelpers::SetDoubleParameter(Graph, FirstParamName, NewParentValue);
+			UPCGGraphParametersHelpers::SetDoubleParameter(Graph, SecondParamName, NewParentValue);
+			TestEqual(TEXT("Parameter that is not overridden follows the parent"), UPCGGraphParametersHelpers::GetDoubleParameter(GraphInstance, FirstParamName), NewParentValue);
+			TestEqual(TEXT("Overridden parameter ignores the parent change"), UPCGGraphParametersHelpers::GetDoubleParameter(GraphInstance, SecondParamName), ParentValue);
+		});
+
+		It(TEXT("clears overrides and restores the parent value"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraphInstance* GraphInstance = MakeInstance(MakeGraphWithParams());
+			UPCGGraphParametersHelpers::SetDoubleParameter(GraphInstance, FirstParamName, InstanceValue);
+			UPCGGraphParametersHelpers::SetDoubleParameter(GraphInstance, SecondParamName, InstanceValue);
+			TestEqual(TEXT("Setting instance values overrides them in bag order"), Subsystem.GetOverriddenGraphInstanceParams(GraphInstance), TArray<FName>{FirstParamName, SecondParamName});
+
+			Subsystem.SetGraphInstanceParamsOverridden(GraphInstance, {FirstParamName, SecondParamName}, /*bOverridden=*/false);
+			TestTrue(TEXT("Clearing leaves no override"), Subsystem.GetOverriddenGraphInstanceParams(GraphInstance).IsEmpty());
+			TestEqual(TEXT("Clearing restores the parent value"), UPCGGraphParametersHelpers::GetDoubleParameter(GraphInstance, FirstParamName), ParentValue);
+		});
+
+		It(TEXT("resets to the parent value and keeps the override"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraphInstance* GraphInstance = MakeInstance(MakeGraphWithParams());
+			UPCGGraphParametersHelpers::SetDoubleParameter(GraphInstance, FirstParamName, InstanceValue);
+
+			Subsystem.ResetGraphInstanceParamsToDefault(GraphInstance, {FirstParamName});
+			TestEqual(TEXT("Reset restores the parent value"), UPCGGraphParametersHelpers::GetDoubleParameter(GraphInstance, FirstParamName), ParentValue);
+			TestEqual(TEXT("Reset keeps the override"), Subsystem.GetOverriddenGraphInstanceParams(GraphInstance), TArray<FName>{FirstParamName});
+		});
+
+		It(TEXT("applies the found parameters and raises for the missing ones"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraphInstance* GraphInstance = MakeInstance(MakeGraphWithParams());
+			ExceptionHandler->CaptureErrorsIn([&Subsystem, GraphInstance]()
+			{
+				Subsystem.SetGraphInstanceParamsOverridden(GraphInstance, {FirstParamName, TEXT("Missing")}, /*bOverridden=*/true);
+			});
+
+			ExpectExceptionContains(TEXT("Missing"));
+			TestEqual(TEXT("Found parameter is overridden"), Subsystem.GetOverriddenGraphInstanceParams(GraphInstance), TArray<FName>{FirstParamName});
+		});
+
+		It(TEXT("raises for a missing parameter on reset"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraphInstance* GraphInstance = MakeInstance(MakeGraphWithParams());
+			ExceptionHandler->CaptureErrorsIn([&Subsystem, GraphInstance]()
+			{
+				Subsystem.ResetGraphInstanceParamsToDefault(GraphInstance, {TEXT("Missing")});
+			});
+
+			ExpectExceptionContains(TEXT("Missing"));
+		});
+
+		It(TEXT("raises for a graph instance without a graph on reset"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			UPCGGraphInstance* GraphInstance = MakeInstance(nullptr);
+			ExceptionHandler->CaptureErrorsIn([&Subsystem, GraphInstance]()
+			{
+				Subsystem.ResetGraphInstanceParamsToDefault(GraphInstance, {FirstParamName});
+			});
+
+			ExpectExceptionContains(TEXT("has no graph"));
+		});
+
+		It(TEXT("raises for a null graph instance"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			ExceptionHandler->CaptureErrorsIn([this, &Subsystem]()
+			{
+				Subsystem.SetGraphInstanceParamsOverridden(nullptr, {FirstParamName}, /*bOverridden=*/true);
+				Subsystem.ResetGraphInstanceParamsToDefault(nullptr, {FirstParamName});
+				TestTrue(TEXT("Null instance lists no override"), Subsystem.GetOverriddenGraphInstanceParams(nullptr).IsEmpty());
+			});
+
+			ExpectExceptionContains(TEXT("Graph instance not found"));
 		});
 	});
 

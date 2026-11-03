@@ -212,6 +212,18 @@ public:
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "PCG|GraphInstanceParams")
 	PCGEDITOR_API void ResetGraphInstanceParams(const APCGVolume* PCGVolume, const TArray<FName>& ParamNames);
 
+	/** Marks each parameter overridden on the graph instance, or clears the override and restores the parent value. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "PCG|GraphInstanceParams")
+	PCGEDITOR_API void SetGraphInstanceParamsOverridden(UPCGGraphInstance* GraphInstance, const TArray<FName>& ParamNames, bool bOverridden);
+
+	/** Copies the parent value into each overridden parameter and keeps its override. Parameters that are not overridden are unchanged. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "PCG|GraphInstanceParams")
+	PCGEDITOR_API void ResetGraphInstanceParamsToDefault(UPCGGraphInstance* GraphInstance, const TArray<FName>& ParamNames);
+
+	/** Returns the names of the overridden parameters in bag order. */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "PCG|GraphInstanceParams")
+	PCGEDITOR_API TArray<FName> GetOverriddenGraphInstanceParams(const UPCGGraphInstance* GraphInstance);
+
 	// Nodes ----------------------------------------------------------------------------------------------------------
 	/**
 	 * Returns a list of available native PCG node type names.

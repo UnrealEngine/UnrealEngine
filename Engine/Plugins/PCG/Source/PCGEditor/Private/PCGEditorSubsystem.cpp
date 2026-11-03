@@ -142,6 +142,25 @@ namespace PCGEditorScripting
 
 		return {};
 	}
+
+	/** Calls the callback with the bag property of each named parameter and returns the names that were not found. */
+	TArray<FString> ForEachGraphInstanceParam(const UPCGGraphInstance& GraphInstance, const TArray<FName>& ParamNames, TFunctionRef<void(const FProperty*)> Callback)
+	{
+		TArray<FString> NotFound;
+		for (const FName& ParamName : ParamNames)
+		{
+			if (const FPropertyBagPropertyDesc* Param = GraphInstance.ParametersOverrides.Parameters.FindPropertyDescByName(ParamName))
+			{
+				Callback(Param->CachedProperty);
+			}
+			else
+			{
+				NotFound.Add(ParamName.ToString());
+			}
+		}
+
+		return NotFound;
+	}
 }
 
 // Graph -----------------------------------------------------------------------------------------------------------
@@ -647,6 +666,78 @@ void UPCGEditorSubsystem::ResetGraphInstanceParams(const APCGVolume* PCGVolume, 
 		return;
 	}
 	return;
+}
+
+void UPCGEditorSubsystem::SetGraphInstanceParamsOverridden(UPCGGraphInstance* GraphInstance, const TArray<FName>& ParamNames, bool bOverridden)
+{
+	if (!GraphInstance)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Graph instance not found"));
+		return;
+	}
+
+	const TArray<FString> NotFound = PCGEditorScripting::ForEachGraphInstanceParam(*GraphInstance, ParamNames, [GraphInstance, bOverridden](const FProperty* Property)
+	{
+		GraphInstance->UpdatePropertyOverride(Property, bOverridden);
+	});
+
+	if (!NotFound.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetGraphInstanceParamsOverridden: the following parameters were not found: %s"), *FString::Join(NotFound, TEXT(", "))));
+	}
+}
+
+void UPCGEditorSubsystem::ResetGraphInstanceParamsToDefault(UPCGGraphInstance* GraphInstance, const TArray<FName>& ParamNames)
+{
+	if (!GraphInstance)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Graph instance not found"));
+		return;
+	}
+
+	// ResetPropertyToDefault reads the parent graph without a null check.
+	if (!GraphInstance->Graph)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Graph instance has no graph"));
+		return;
+	}
+
+	const TArray<FString> NotFound = PCGEditorScripting::ForEachGraphInstanceParam(*GraphInstance, ParamNames, [GraphInstance](const FProperty* Property)
+	{
+		GraphInstance->ResetPropertyToDefault(Property);
+	});
+
+	if (!NotFound.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("ResetGraphInstanceParamsToDefault: the following parameters were not found: %s"), *FString::Join(NotFound, TEXT(", "))));
+	}
+}
+
+TArray<FName> UPCGEditorSubsystem::GetOverriddenGraphInstanceParams(const UPCGGraphInstance* GraphInstance)
+{
+	TArray<FName> OverriddenNames;
+	if (!GraphInstance)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Error: Graph instance not found"));
+		return OverriddenNames;
+	}
+
+	const UPropertyBag* PropertyBagStruct = GraphInstance->ParametersOverrides.Parameters.GetPropertyBagStruct();
+	if (!PropertyBagStruct)
+	{
+		return OverriddenNames;
+	}
+
+	OverriddenNames.Reserve(GraphInstance->ParametersOverrides.PropertiesIDsOverridden.Num());
+	for (const FPropertyBagPropertyDesc& PropertyDesc : PropertyBagStruct->GetPropertyDescs())
+	{
+		if (GraphInstance->ParametersOverrides.PropertiesIDsOverridden.Contains(PropertyDesc.ID))
+		{
+			OverriddenNames.Add(PropertyDesc.Name);
+		}
+	}
+
+	return OverriddenNames;
 }
 
 // Node Search -----------------------------------------------------------------------------------------------------
