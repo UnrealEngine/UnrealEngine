@@ -123,6 +123,16 @@ static FAutoConsoleVariableRef CVarInjectFragmentControlFlowHint(
 	ECVF_ReadOnly
 );
 
+static bool GbPatchFragmentMaterialBufferDefine = false;
+static FAutoConsoleVariableRef CVarInjectFragmentMaterialBufferFix(
+	TEXT("android.OpenGL.InjectFragmentMaterialBufferFix"),
+	GbPatchFragmentMaterialBufferDefine,
+	TEXT("true  - Patches the Material buffer access macro to workaround a compiler issue happening with mediump buffers in some drivers.\n")
+	TEXT("false - fragment shaders are unchanged. (default)")
+	,
+	ECVF_ReadOnly
+);
+
 bool GOpenGLShaderHackLastCompileSuccess = false;
 #endif
 
@@ -660,6 +670,71 @@ namespace
 	}
 }
 
+namespace UE::Private
+{
+	// Bump this if you ever do a change to the following implementation,
+	// so affected shaders are recompiled and not binary cache sourced.
+	static constexpr uint8 PatchMaterialPreshaderDefineVersion = 2;
+	//
+	// Turns code like:
+	//
+	//   #define Material_PreshaderBuffer(Offset) (pc3_m[0 + int(Offset)])
+	//   uniform mediump vec4 pc3_m[82];
+	//
+	//  into:
+	//
+	//   uniform mediump vec4 pc3_m[82];
+	//   vec4 Material_PreshaderBuffer(int Offset) { return pc3_m[0 + Offset]; }
+	//
+	//  *only* if shader has a discard in it.
+	//
+	//  Note that it drops a mediump as driver's shader compiler fails to
+	//  process that with a conditional discard nearby.
+	//
+	static void PatchMaterialPreshaderDefine(TArray<ANSICHAR>& Dest)
+	{
+		bool bHasDiscard = FCStringAnsi::Strstr(Dest.GetData(), "discard;") != nullptr;
+		if (!bHasDiscard)
+		{
+			return;
+		}
+
+		static constexpr FAnsiStringView PreshaderDefinePrefix = "#define Material_PreshaderBuffer(Offset) (pc";
+		const ANSICHAR* Data = Dest.GetData();
+		const ANSICHAR* DefineStart = FCStringAnsi::Strstr(Data, PreshaderDefinePrefix.GetData());
+		if (!DefineStart)
+		{
+			return;
+		}
+
+		const ANSICHAR* DefineEnd = FCStringAnsi::Strchr(DefineStart, '\n');
+		if (!DefineEnd)
+		{
+			return;
+		}
+		const int32 DefineLength = DefineEnd - DefineStart + 1;
+
+		static constexpr FAnsiStringView ExpectedUniformPrefix = "uniform mediump vec4 pc";
+		const ANSICHAR* UniformLineStart = DefineEnd + 1;
+		if (FCStringAnsi::Strncmp(UniformLineStart, ExpectedUniformPrefix.GetData(), ExpectedUniformPrefix.Len()) != 0)
+		{
+			return;
+		}
+		const ANSICHAR* UniformLineEnd = FCStringAnsi::Strchr(UniformLineStart, '\n');
+		if (!UniformLineEnd)
+		{
+			return;
+		}
+		int32 Index = FCStringAnsi::Atoi(DefineStart + PreshaderDefinePrefix.Len());
+		const int32 InsertIndex = UniformLineEnd - Data + 1 - DefineLength;
+
+		Dest.RemoveAt(DefineStart - Data, DefineLength);
+		ANSICHAR Function[128];
+		int32 FunctionLen = FCStringAnsi::Snprintf(Function, sizeof(Function), "vec4 Material_PreshaderBuffer(int Offset) { return pc%d_m[0 + Offset]; }\n", Index);
+		Dest.Insert(Function, FunctionLen, InsertIndex);
+	}
+}
+
 // make some anon ns functions available to platform extensions
 void PE_AppendCString(TArray<ANSICHAR> & Dest, const ANSICHAR * Source)
 {
@@ -790,6 +865,7 @@ void OPENGLDRV_API GetCurrentOpenGLShaderDeviceCapabilities(FOpenGLShaderDeviceC
 		Capabilities.bRequiresReadOnlyBuffersWorkaround = false;
 		Capabilities.MaxVaryingVectors = FOpenGL::GetMaxVaryingVectors();
 		Capabilities.bRequiresPreciseQualifierWorkaround = false;
+		Capabilities.MaterialBufferPrecisionWorkaroundVersion = 0;
 	}
 
 #elif PLATFORM_ANDROID
@@ -800,6 +876,7 @@ void OPENGLDRV_API GetCurrentOpenGLShaderDeviceCapabilities(FOpenGLShaderDeviceC
 		Capabilities.bRequiresDisabledEarlyFragmentTests = FOpenGL::RequiresDisabledEarlyFragmentTests();
 		Capabilities.bRequiresPreciseQualifierWorkaround = FOpenGL::RequiresPreciseQualifierWorkaround();
 		Capabilities.bRequiresControlFlowOptimizerWorkaround = GbInjectFragmentControlFlowHint;
+		Capabilities.MaterialBufferPrecisionWorkaroundVersion = GbPatchFragmentMaterialBufferDefine ? UE::Private::PatchMaterialPreshaderDefineVersion : 0;
 #elif PLATFORM_IOS
 	Capabilities.TargetPlatform = EOpenGLShaderTargetPlatform::OGLSTP_iOS;
 #else
@@ -877,6 +954,11 @@ void OPENGLDRV_API GLSLToDeviceCompatibleGLSL(FAnsiCharArray& GlslCodeOriginal, 
 		if (Capabilities.bRequiresControlFlowOptimizerWorkaround)
 		{
 			ReplaceCString(GlslCodeOriginal, "void main()\n{\n", "void main()\n{\nif (gl_FragCoord.x < 0.0) return;\n");
+		}
+
+		if (Capabilities.MaterialBufferPrecisionWorkaroundVersion == UE::Private::PatchMaterialPreshaderDefineVersion)
+		{
+			UE::Private::PatchMaterialPreshaderDefine(GlslCodeOriginal);
 		}
 	}
 
