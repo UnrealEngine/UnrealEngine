@@ -154,5 +154,43 @@ public class UnrealCanvasBridge : ModuleRules
 		// SHA-256 of artifact bytes (UUnrealCanvasAssetConversionCache::ArtifactHashMatches).
 		// FPlatformMisc::GetSHA256Signature has no desktop implementation.
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
+
+		AddServerPayloadRuntimeDependencies();
+	}
+
+	/**
+	 * An installed build copies from a plugin's Binaries/ only what a build produced or a module lists here,
+	 * and no plugin Scripts/ at all. The installer reads the server payload from Binaries/ by these names,
+	 * which match ExternalNames in UnrealCanvasExternalNames.h and the zips the server's release pipeline publishes.
+	 */
+	private void AddServerPayloadRuntimeDependencies()
+	{
+		RuntimeDependencies.Add("$(PluginDir)/Binaries/unrealcanvas-bootstrap.py");
+		RuntimeDependencies.Add("$(PluginDir)/Scripts/...");
+
+		// UBT keeps a listed path that has no wildcard whether or not the file is there, and the installed
+		// build's copy then fails on it, so the manifest and zip are listed only once they are submitted.
+		string ServerZipName = null;
+		if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
+		{
+			ServerZipName = "unrealcanvas-server-windows-x64.zip";
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			ServerZipName = "unrealcanvas-server-macos-arm64.zip";
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Linux && Target.Architecture == UnrealArch.X64)
+		{
+			ServerZipName = "unrealcanvas-server-linux-x64.zip";
+		}
+
+		string BinariesDir = Path.Combine(PluginDirectory, "Binaries");
+		foreach (string FileName in new string[] { "merlin-release.json", ServerZipName })
+		{
+			if (FileName != null && File.Exists(Path.Combine(BinariesDir, FileName)))
+			{
+				RuntimeDependencies.Add("$(PluginDir)/Binaries/" + FileName);
+			}
+		}
 	}
 }
