@@ -663,6 +663,9 @@ FString FormatPackageId(FPackageId PackageId)
 #endif
 }
 
+// UE59 GAP-35: a standalone host keeps server-only exports (defined in Linker.cpp)
+bool UE59_StandaloneHostKeepsServerExports();
+
 // Check if an export should be loaded or not on the current platform/build
 // Returns true if the export should be skipped, false if it should be kept
 static bool AsyncLoading2_ShouldSkipLoadingExport(const EExportFilterFlags FilterFlags)
@@ -675,7 +678,7 @@ static bool AsyncLoading2_ShouldSkipLoadingExport(const EExportFilterFlags Filte
 	return !!(static_cast<uint32>(FilterFlags) & static_cast<uint32>(EExportFilterFlags::NotForClient));
 #else
 	static const bool bIsDedicatedServer = !GIsClient && GIsServer;
-	static const bool bIsClientOnly = GIsClient && !GIsServer;
+	static const bool bIsClientOnly = GIsClient && !GIsServer && !UE59_StandaloneHostKeepsServerExports(); // UE59 GAP-35
 
 	if (bIsDedicatedServer && static_cast<uint32>(FilterFlags) & static_cast<uint32>(EExportFilterFlags::NotForServer))
 	{

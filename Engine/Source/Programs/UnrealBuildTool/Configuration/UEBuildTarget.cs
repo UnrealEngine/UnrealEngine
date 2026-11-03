@@ -3494,6 +3494,12 @@ namespace UnrealBuildTool
 			// Add all the input files to the predicate store
 			Makefile.ExternalDependencies.Add(FileItem.GetItemByFileReference(TargetRulesFile));
 			Makefile.ExternalDependencies.Add(FileItem.GetItemByFileReference(Rules.TargetSourceFile));
+			// UE59 GAP-8: the files the target's rules read
+			foreach (string ExternalDependency in Rules.ExternalDependencies)
+			{
+				FileReference Location = FileReference.Combine(Rules.TargetSourceFile.Directory, ExternalDependency);
+				Makefile.ExternalDependencies.Add(FileItem.GetItemByFileReference(Location));
+			}
 			foreach (UEBuildModule Module in Modules.Values)
 			{
 				Makefile.ExternalDependencies.Add(FileItem.GetItemByFileReference(Module.RulesFile));
