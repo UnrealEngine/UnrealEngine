@@ -114,3 +114,10 @@ void UMovieGraphExecuteScriptNode::UpdateTelemetry(FMoviePipelineShotRenderTelem
 {
 	InTelemetry->bUsesScripting = true;
 }
+
+bool UMovieGraphExecuteScriptNode::SupportsEditorWorldRendering() const
+{
+	// Scripts are written against the gameplay world PIE provides (a game instance, player, and gameplay lifecycle), and
+	// they can change the editor world in ways the render cannot restore afterward.
+	return false;
+}

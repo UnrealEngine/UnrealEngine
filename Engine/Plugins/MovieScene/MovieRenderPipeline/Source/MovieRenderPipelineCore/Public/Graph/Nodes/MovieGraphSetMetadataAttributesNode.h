@@ -89,6 +89,10 @@ public:
 	
 	/**
 	* A container of metadata attributes to be added to the file.
+	*
+	* The collection is an instanced sub-object owned by this node and cannot be replaced from script (set_editor_property()
+	* on this property raises). Edit its attributes in place instead, eg in Python:
+	*	node.get_editor_property('metadata_attribute_collection').set_editor_property('metadata_attributes', attributes)
 	*/
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category="Metadata", meta=(DisplayName="Metadata Attribute Collection", EditCondition="bOverride_MetadataAttributeCollection"))
 	TObjectPtr<UMovieGraphMetadataAttributeCollection> MetadataAttributeCollection;

@@ -465,16 +465,35 @@ public:
 
 	/**
 	* Override copying 'InternalRenderTargetResource' to 'InputShaderResource'.
-	* The same behavior as for function bellow  is expected:
-	*     ResolveResources_RenderThread(RHICmdList, InSourceViewportProxy, InSrcResourceType, InDstResourceType);
+	* The same behavior is expected as from:
+	*     InViewportProxy->ResolveResources_RenderThread(RHICmdList, InSourceViewportProxy,
+	*         EDisplayClusterViewportResourceType::InternalRenderTargetResource,
+	*         EDisplayClusterViewportResourceType::InputShaderResource, InContextNum);
 	*
+	* When this function returns false, the default copy above is performed by the caller.
+	*
+	* @param RHICmdList            - RHI interface
 	* @param InViewportProxy       - This ViewportProxy will get the result
 	* @param InSourceViewportProxy - This ViewportProxy will provide the input resource
-	* 
+	* @param InContextNum          - the context to copy (INDEX_NONE to copy all contexts).
+	*
 	* @return - true, if copying is overridden.
 	*/
-	virtual bool ResolveInternalRenderTargetResource_RenderThread(FRHICommandListImmediate& RHICmdList, const IDisplayClusterViewportProxy* InViewportProxy, const IDisplayClusterViewportProxy* InSourceViewportProxy)
+	virtual bool ResolveInternalRenderTargetResource_RenderThread(
+		FRHICommandListImmediate& RHICmdList,
+		const IDisplayClusterViewportProxy* InViewportProxy,
+		const IDisplayClusterViewportProxy* InSourceViewportProxy,
+		const int32 InContextNum)
 	{
+		// Keep policies that only override the deprecated overload working.
+		// That overload always resolves all contexts, so it can only stand in for INDEX_NONE.
+		if (InContextNum == INDEX_NONE)
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			return ResolveInternalRenderTargetResource_RenderThread(RHICmdList, InViewportProxy, InSourceViewportProxy);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+
 		return false;
 	}
 
@@ -593,6 +612,29 @@ public:
 	*/
 	UE_DEPRECATED(5.6, "This function has been deprecated. Please use 'ShouldUseSourceTextureWithMips(IDisplayClusterViewport*).")
 	virtual bool ShouldUseSourceTextureWithMips() const
+	{
+		return false;
+	}
+
+	//////////// UE_DEPRECATED 6.0 ////////////
+
+	/**
+	* Override copying 'InternalRenderTargetResource' to 'InputShaderResource' for all contexts.
+	* The same behavior is expected as from:
+	*     InViewportProxy->ResolveResources_RenderThread(RHICmdList, InSourceViewportProxy,
+	*         EDisplayClusterViewportResourceType::InternalRenderTargetResource,
+	*         EDisplayClusterViewportResourceType::InputShaderResource);
+	*
+	* When this function returns false, the default copy above is performed by the caller.
+	*
+	* @param RHICmdList            - RHI interface
+	* @param InViewportProxy       - This ViewportProxy will get the result
+	* @param InSourceViewportProxy - This ViewportProxy will provide the input resource
+	*
+	* @return - true, if copying is overridden.
+	*/
+	UE_DEPRECATED(6.0, "Override the ResolveInternalRenderTargetResource_RenderThread() overload that takes an InContextNum argument instead.")
+	virtual bool ResolveInternalRenderTargetResource_RenderThread(FRHICommandListImmediate& RHICmdList, const IDisplayClusterViewportProxy* InViewportProxy, const IDisplayClusterViewportProxy* InSourceViewportProxy)
 	{
 		return false;
 	}

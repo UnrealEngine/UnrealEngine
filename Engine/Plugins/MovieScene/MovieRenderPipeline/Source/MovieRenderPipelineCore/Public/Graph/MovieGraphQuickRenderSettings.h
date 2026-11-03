@@ -24,6 +24,14 @@ enum class EMovieGraphQuickRenderButtonMode : uint8
 	QuickRender
 };
 
+/** The world used to render a Quick Render. Independent of camera and frame range selection. */
+UENUM(BlueprintType)
+enum class EMovieGraphQuickRenderExecutionMode : uint8
+{
+	PlayInEditor UMETA(DisplayName = "Play In Editor (PIE)"),
+	EditorWorld UMETA(DisplayName = "Editor World (no PIE)")
+};
+
 /** The available modes for Quick Render to be put into. */
 UENUM(BlueprintType)
 enum class EMovieGraphQuickRenderMode : uint8
@@ -141,7 +149,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Quick Render")
 	static UE_API void RefreshVariableAssignments(UMovieGraphQuickRenderModeSettings* InSettings);
 
-	/** Gets the Basic configuration used when the configuration type is Basic, or nullptr when using Graph configuration. */
+	/**
+	 * Gets the Basic configuration used when the configuration type is Basic (creating it if it does not exist yet), or nullptr when using Graph
+	 * configuration.
+	 */
 	UFUNCTION(BlueprintCallable, Category="Quick Render")
 	UE_API UMoviePipelineBasicConfig* GetBasicConfig();
 	UE_API const UMoviePipelineBasicConfig* GetBasicConfig() const;
@@ -167,6 +178,10 @@ public:
 	FOnMovieGraphQuickRenderGraphChanged OnGraphChangedDelegate;
 #endif
 	
+	/** Editor World renders the loaded editor world without gameplay, physics, or sequence events. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Quick Render", DisplayName = "Render Mode")
+	EMovieGraphQuickRenderExecutionMode ExecutionMode = EMovieGraphQuickRenderExecutionMode::PlayInEditor;
+
 	/** The graph preset that is used to configure the render if ConfigurationType is Graph. If not specified, the quick render default graph will be used. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Configuration", DisplayName="Movie Render Graph Config")
 	TSoftObjectPtr<UMovieGraphConfig> GraphPreset;

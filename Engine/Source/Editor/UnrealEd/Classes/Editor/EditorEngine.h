@@ -3343,6 +3343,9 @@ public:
 	/** Return whether the preview platform enabled via Settings->Preview Rendering Level is currently active/displaying. */
 	UNREALED_API bool IsPreviewPlatformActive() const;
 
+	/** Return whether a loaded target platform settings object exposes this shader format. Without one, the render platform masks for its previews are never initialized, so the preview cannot be used. */
+	static UNREALED_API bool HasTargetPlatformSettingsForShaderFormat(FName ShaderFormat);
+
 	UE_DEPRECATED(5.8, "Use TogglePreviewPlatform instead")
 	void ToggleFeatureLevelPreview() { TogglePreviewPlatform(); }
 	UE_DEPRECATED(5.8, "Use IsPreviewPlatformEnabled instead")

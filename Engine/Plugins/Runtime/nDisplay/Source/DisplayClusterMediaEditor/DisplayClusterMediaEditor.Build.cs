@@ -16,7 +16,6 @@ public class DisplayClusterMediaEditor : ModuleRules
 				"Engine",
 				"MediaIOCore",
 				"MediaIOEditor",
-				"SharedMemoryMedia",
 				"UnrealEd",
 			});
 	}

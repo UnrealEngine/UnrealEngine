@@ -27,6 +27,8 @@ public:
 		, CurrentPipelineIndex(0)
 		, JobsStarted(0)
 		, bIsRendering(false)
+		, bIsCanceling(false)
+		, bIsCancelingCurrentJob(false)
 	{
 	}
 
@@ -71,6 +73,13 @@ protected:
 
 	/** Are we in the process of canceling all execution of the queue? Will stop new jobs from being started. */
 	bool bIsCanceling;
+
+	/**
+	* Has the current job already been canceled? Cancellation reports an error, and an error listener may cancel again in response.
+	* Stays set until the next job starts. A cancel that arrives before ActiveMoviePipeline exists has nothing to shut down, so
+	* subclasses should check this once their startup completes and skip the job instead of rendering it.
+	*/
+	bool bIsCancelingCurrentJob;
 
 private:
 	/** Used to track total processing duration. */

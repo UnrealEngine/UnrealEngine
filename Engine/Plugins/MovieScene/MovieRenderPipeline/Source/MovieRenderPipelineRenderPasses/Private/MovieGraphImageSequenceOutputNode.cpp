@@ -6,6 +6,7 @@
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "Graph/Nodes/MovieGraphRenderLayerNode.h"
 #include "Graph/MovieGraphDataTypes.h"
+#include "Graph/MovieGraphImageOperators.h"
 #include "Graph/MovieGraphOCIOHelper.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/MovieGraphConfig.h"
@@ -399,6 +400,9 @@ void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipel
 
 		EImagePixelType PixelType = TileImageTask->PixelData->GetType();
 
+		const bool bStoresFloats = OutputFormat == EImageFormat::EXR;
+		UE::MovieGraph::AddImageOperations(*Payload, bStoresFloats, TileImageTask->PixelPreProcessors);
+
 		if (bQuantizeTo8Bit && TileImageTask->PixelData->GetBitDepth() > 8u)
 		{
 			TileImageTask->PixelPreProcessors.Emplace(UE::MoviePipeline::FAsyncImageQuantization(TileImageTask.Get(), bQuantizationEncodeSRGB));
@@ -526,6 +530,9 @@ void UMovieGraphImageSequenceOutputNode_EXR::UpdateTaskPerLayer(
 		bEnabledOCIO = true;
 	}
 #endif // WITH_OCIO
+
+	constexpr bool bEXRStoresFloats = true;
+	UE::MovieGraph::AddImageOperations(*Payload, bEXRStoresFloats, InOutImageTask.PixelPreprocessors.FindOrAdd(InLayerIndex));
 
 	if (InLayerIndex == 0)
 	{

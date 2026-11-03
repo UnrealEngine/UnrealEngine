@@ -37,6 +37,7 @@ void UMoviePipelineLinearExecutorBase::Execute_Implementation(UMoviePipelineQueu
 	Queue = InPipelineQueue;
 	InitializationTime = FDateTime::UtcNow();
 	JobsStarted = 0;
+	bIsCanceling = false;
 
 	UE_LOGF(LogMovieRenderPipeline, Log, "MoviePipelineLinearExecutorBase starting %d jobs.", InPipelineQueue->GetJobs().Num());
 
@@ -48,6 +49,7 @@ void UMoviePipelineLinearExecutorBase::StartPipelineByIndex(int32 InPipelineInde
 	check(InPipelineIndex >= 0 && InPipelineIndex < Queue->GetJobs().Num());
 	
 	CurrentPipelineIndex = InPipelineIndex;
+	bIsCancelingCurrentJob = false;
 
 	if (!Queue->GetJobs()[CurrentPipelineIndex]->IsEnabled())
 	{
@@ -136,16 +138,32 @@ float UMoviePipelineLinearExecutorBase::GetCompletionPercentageFromActivePipelin
 
 void UMoviePipelineLinearExecutorBase::CancelCurrentJob_Implementation()
 {
+	// Canceling reports an error, so an error listener that cancels in response would otherwise recurse.
+	if (bIsCancelingCurrentJob)
+	{
+		return;
+	}
+	bIsCancelingCurrentJob = true;
+
 	OnExecutorErroredImpl(nullptr, true, LOCTEXT("CancelingExecutorJob", "Executor canceling current job."));
 	if (ActiveMoviePipeline)
 	{
 		ActiveMoviePipeline->Shutdown(true);
-	}	
+	}
+	// Otherwise the job is still starting up; the flag stays set so the subclass can skip the job once startup completes.
 }
 
 void UMoviePipelineLinearExecutorBase::CancelAllJobs_Implementation()
 {
+	// See CancelCurrentJob_Implementation. The active job is shut down here too, so it doesn't need canceling again.
+	if (bIsCanceling)
+	{
+		return;
+	}
+
 	bIsCanceling = true;
+	bIsCancelingCurrentJob = true;
+
 	OnExecutorErroredImpl(nullptr, true, LOCTEXT("CancelingExecutorQueue", "Executor asked to cancel all jobs."));
 	if (ActiveMoviePipeline)
 	{

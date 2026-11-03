@@ -18,6 +18,7 @@
 #include "MovieGraphNode.generated.h"
 
 // Forward Declares
+class UMovieGraphConfig;
 class UMovieGraphInput;
 class UMovieGraphMember;
 class UMovieGraphOutput;
@@ -63,7 +64,7 @@ struct FMovieGraphPropertyInfo
 	EMovieGraphValueType ValueType = EMovieGraphValueType::None;
 
 	/** The associated value type object if the ValueType is an enum, struct, class, or object. */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
 	TObjectPtr<const UObject> ValueTypeObject;
 
 	/**
@@ -300,6 +301,13 @@ public:
 	virtual bool CanBeAddedByUser() const { return true; }
 
 	/**
+	 * Determines if this node can be copied from InSourceGraph into InTargetGraph (the two may be the same graph). Both the editor's
+	 * copy/paste and UMovieGraphConfig::DuplicateNodes() consult this, so overriding it keeps the two in agreement. If the node cannot
+	 * be copied, OutReason says why.
+	 */
+	virtual bool CanBeCopiedToGraph(const UMovieGraphConfig* InSourceGraph, const UMovieGraphConfig* InTargetGraph, FText& OutReason) const { return true; }
+
+	/**
 	 * Gets all overrideable properties that are defined on the node. This includes UPROPERTY-defined properties, as
 	 * well as dynamic properties. "Overrideable" means that the property has a corresponding property prefixed with
 	 * "bOverride_".
@@ -341,7 +349,7 @@ public:
 
 	/** Gets the GUID which uniquely identifies this node. */
 	const FGuid& GetGuid() const { return Guid; }
-	
+
 	/** Determines which types of branches the node can be created in. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	virtual EMovieGraphBranchRestriction GetBranchRestriction() const { return EMovieGraphBranchRestriction::Any; }
@@ -350,7 +358,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API virtual bool CanBeDisabled() const;
 
-	/** Set whether this node is currently disabled. */
+	/** Set whether this node is currently disabled. Doesn't check whether the graph's asset is in a folder that can be written to. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API void SetDisabled(const bool bNewDisableState);
 
@@ -361,6 +369,8 @@ public:
 	/**
 	 * Gets any validation errors that the node generated. Validation errors will halt the active render, if any. Called on the fully-evaluated
 	 * node post-evaluation. Returns true if there were any errors (added to OutValidationErrors), else false.
+	 *
+	 * Python scripting: if there are errors, returns the list of errors; otherwise, returns None.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	MOVIERENDERPIPELINECORE_API virtual bool GetNodeValidationErrors(const FName& InBranchName, const UMovieGraphEvaluatedConfig* InEvaluatedConfig, TArray<FText>& OutValidationErrors) const;
@@ -371,10 +381,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	int32 GetNodePosY() const { return NodePosY; }
 
+	/**
+	 * Sets the node's horizontal position in the graph.
+	 * 
+	 * Doesn't check whether the graph's asset is in a folder that can be written to.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetNodePosX(const int32 InNodePosX) { NodePosX = InNodePosX; }
+	MOVIERENDERPIPELINECORE_API void SetNodePosX(const int32 InNodePosX);
+
+	/**
+	 * Sets the node's vertical position in the graph.
+	 * 
+	 * Doesn't check whether the graph's asset is in a folder that can be written to.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetNodePosY(const int32 InNodePosY) { NodePosY = InNodePosY; }
+	MOVIERENDERPIPELINECORE_API void SetNodePosY(const int32 InNodePosY);
 
 	/** Gets the node's title color, as visible in the graph. */
 	MOVIERENDERPIPELINECORE_API virtual FLinearColor GetNodeTitleColor() const;
@@ -384,18 +405,42 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	FString GetNodeComment() const { return NodeComment; }
+
+	/**
+	 * Sets the text of the node's comment bubble in the graph.
+	 * 
+	 * Doesn't check whether the graph's asset is in a folder that can be written to.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetNodeComment(const FString& InNodeComment) { NodeComment = InNodeComment; }
+	MOVIERENDERPIPELINECORE_API void SetNodeComment(const FString& InNodeComment);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	bool IsCommentBubblePinned() const { return bIsCommentBubblePinned; }
+
+	/** Any non-zero value pins the comment bubble. From script, prefer SetCommentBubblePinned(), which takes a bool. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetIsCommentBubblePinned(const uint8 bIsPinned) { bIsCommentBubblePinned = bIsPinned; }
+	MOVIERENDERPIPELINECORE_API void SetIsCommentBubblePinned(const uint8 bIsPinned);
 
 	UFUNCTION(BlueprintPure, Category = "Movie Graph")
 	bool IsCommentBubbleVisible() const { return bIsCommentBubbleVisible; }
+
+	/** Any non-zero value shows the comment bubble. From script, prefer SetCommentBubbleVisible(), which takes a bool. */
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
-	void SetIsCommentBubbleVisible(uint8 bIsVisible) { bIsCommentBubbleVisible = bIsVisible; }
+	MOVIERENDERPIPELINECORE_API void SetIsCommentBubbleVisible(uint8 bIsVisible);
+
+	/**
+	 * Sets whether the node's comment bubble stays shown, even when zoomed out. Raises a script error, and changes nothing, if the graph's asset
+	 * is in a folder that can't be written to. Unlike this function, SetIsCommentBubblePinned() doesn't check the folder.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API void SetCommentBubblePinned(const bool bInIsPinned);
+
+	/**
+	 * Sets whether the node's comment bubble is shown. Raises a script error, and changes nothing, if the graph's asset is in a folder that
+	 * can't be written to. Unlike this function, SetIsCommentBubbleVisible() doesn't check the folder.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API void SetCommentBubbleVisible(const bool bInIsVisible);
 
 	/**
 	 * Gets the properties on this node that should be hidden by the base UMovieGraphNode customization. The FName in the pair is the property
@@ -410,10 +455,16 @@ public:
 	//~ Begin UObject Interface
 	MOVIERENDERPIPELINECORE_API virtual void PostLoad() override;
 	MOVIERENDERPIPELINECORE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+	MOVIERENDERPIPELINECORE_API virtual void PostEditImport() override;
 	//~ End UObject Interface
 
 public:
 	FOnMovieGraphNodeChanged OnNodeChangedDelegate;
+
+#if WITH_EDITOR
+	/** Broadcast when the node's position, comment, comment bubble state, or disabled state changes. */
+	FOnMovieGraphNodeChanged OnNodePresentationChangedDelegate;
+#endif
 
 	/**
 	 * Tags that can be used to identify this node within a pre/post render script. Tags can be unique in order to identify this specific node,
@@ -497,6 +548,10 @@ protected:
 	/** A GUID which uniquely identifies this node. */
 	UPROPERTY()
 	FGuid Guid;
+
+private:
+	/** Assigns a new GUID to the node. Copies must call this so they do not share the identity of their source. */
+	void CreateNewGuid();
 };
 
 /**
@@ -532,6 +587,12 @@ public:
 	 * The need for this should be exceedingly uncommon, so only use if absolutely necessary.
 	 */
 	virtual void PrepareForFlattening(const UMovieGraphSettingNode* InSourceNode) { }
+
+	/**
+	 * Whether this node can take part in a render of the editor world. That world has no game instance, player, or
+	 * game viewport, and gameplay does not run. Nodes that depend on any of those return false.
+	 */
+	virtual bool SupportsEditorWorldRendering() const { return true; }
 
 
 	/**

@@ -1,23 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovieRenderPipelineCoreModule.h"
+
 #include "Modules/ModuleInterface.h"
 #include "Misc/CommandLine.h"
 #include "Modules/ModuleManager.h"
 #include "MoviePipelineExecutor.h"
 #include "MoviePipeline.h"
+#include "MoviePipelineCommandLineUtils.h"
 #include "MoviePipelineInProcessExecutor.h"
 #include "LevelSequence.h"
-#include "MoviePipelinePrimaryConfig.h"
 #include "MovieRenderPipelineDataTypes.h"
 #include "MoviePipelineQueue.h"
-#include "Misc/PackageName.h"
 #include "Misc/FileHelper.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
 #include "MoviePipelinePythonHostExecutor.h"
-#include "MoviePipelineUtils.h"
-#include "MoviePipelineBlueprintLibrary.h"
 
 #if WITH_EDITOR
 //#include "Editor.h"
@@ -42,10 +40,14 @@ void FMovieRenderPipelineCoreModule::InitializeCommandLineMovieRender()
 
 	uint8 ReturnCode = ParseMovieRenderData(SequenceAssetValue, SettingsAssetValue, MoviePipelineLocalExecutorClassType, MoviePipelineClassType, 
 		/*Out*/ Queue, /*Out*/ ExecutorBase);
-	if (!ensureMsgf(ExecutorBase, TEXT("There was a failure parsing the command line and a movie render cannot be started. Check the log for more details.")))
+	if (!ExecutorBase)
 	{
-		// Take the failure return code from the detection of our command line arguments.
-		FPlatformMisc::RequestExitWithStatus(/*Force*/ false, /*ReturnCode*/ ReturnCode);
+		UE_LOGF(LogMovieRenderPipeline, Error, "There was a failure parsing the command line and a movie render cannot be started. Check the log for more details.");
+
+		// Take the failure return code from the detection of our command line arguments. This must be a forced exit, as a
+		// graceful exit discards the return code on Windows and Mac and the process would report success. Nothing has
+		// started rendering yet.
+		FPlatformMisc::RequestExitWithStatus(/*Force*/ true, /*ReturnCode*/ ReturnCode);
 		return;
 	}
 	else
@@ -101,7 +103,7 @@ UClass* GetLocalExecutorClass(const FString& MoviePipelineLocalExecutorClassType
 		else
 		{
 			// They explicitly specified an object, but that couldn't be loaded so it's an error.
-			UE_LOGF(LogMovieRenderPipeline, Fatal, "Failed to load specified Local Executor class. Executor Class: %ls", *MoviePipelineLocalExecutorClassType);
+			UE_LOGF(LogMovieRenderPipeline, Error, "Failed to load specified Local Executor class. Executor Class: %ls", *MoviePipelineLocalExecutorClassType);
 			UE_LOGF(LogMovieRenderPipeline, Warning, "%ls", *ExecutorClassFormatString);
 			return nullptr;
 		}
@@ -128,7 +130,7 @@ UClass* GetMoviePipelineClass(const FString& MoviePipelineClassType, const FStri
 		else
 		{
 			// They explicitly specified an object, but that couldn't be loaded so it's an error.
-			UE_LOGF(LogMovieRenderPipeline, Fatal, "Failed to load specified Movie Pipeline class. Pipeline Class: %ls", *MoviePipelineClassType);
+			UE_LOGF(LogMovieRenderPipeline, Error, "Failed to load specified Movie Pipeline class. Pipeline Class: %ls", *MoviePipelineClassType);
 			UE_LOGF(LogMovieRenderPipeline, Warning, "%ls", *ExecutorClassFormatString);
 			return nullptr;
 		}
@@ -200,14 +202,17 @@ bool FMovieRenderPipelineCoreModule::IsTryingToRenderMovieFromCommandLine(FStrin
 *
 *	Option 1: Simple Command Line Render.
 *		- Level Sequence (Required unless you pass an entire Queue asset, passed via -LevelSequence="/Game/...")
-*		- Preset or Queue to use (A preset is required if using a Level Sequence above, passed via -MoviePipelineConfig="/Game/...")
+*		- Preset, Movie Graph Config, or Queue to use (A preset or graph is required if using a Level Sequence above, passed via -MoviePipelineConfig="/Game/...")
 *		- Will render on current map
 *		ie: 
 *			"E:\SubwaySequencer\SubwaySequencer.uproject" subwaySequencer_P -game -LevelSequence="/Game/Sequencer/SubwaySequencer.SubwaySequencer"
-				-MoviePipelineConfig="/Game/Cinematics/MoviePipeline/Presets/SmallTestPreset.SmallTestPreset" -windowed -resx=1280 -resy=720 -log -notexturestreaming
+*				-MoviePipelineConfig="/Game/Cinematics/MoviePipeline/Presets/SmallTestPreset.SmallTestPreset" -windowed -resx=1280 -resy=720 -log -notexturestreaming
+*		or:
+*			ie: "E:\SubwaySequencer\SubwaySequencer.uproject" subwaySequencer_P -game -LevelSequence="/Game/Sequencer/SubwaySequencer.SubwaySequencer"
+*				-MoviePipelineConfig="/Game/Cinematics/MoviePipeline/Graphs/SmallTestGraph.SmallTestGraph" -windowed -resx=1280 -resy=720 -log -notexturestreaming
 *		or:
 *			ie: "E:\SubwaySequencer\SubwaySequencer.uproject" subwaySequencer_P -game -MoviePipelineConfig="/Game/Cinematics/MoviePipeline/Presets/BigTestQueue.BigTestQueue" 
-				-windowed -resx=1280 -resy=720 -log -notexturestreaming
+*				-windowed -resx=1280 -resy=720 -log -notexturestreaming
 *
 *	Option 2: Advanced Custom Executor. 
 *		- Executor Class (Required, pass via -MoviePipelineLocalExecutorClass=/Script/MovieRenderPipelineCore.MoviePipelinePythonHostExecutor)
@@ -230,7 +235,7 @@ uint8 FMovieRenderPipelineCoreModule::ParseMovieRenderData(const FString& InSequ
 	UClass* ExecutorClass = GetLocalExecutorClass(MoviePipelineLocalExecutorClassType, ExecutorClassFormatString);
 	UClass* PipelineClass = GetMoviePipelineClass(MoviePipelineClassType, PipelineClassFormatString);
 
-	if (!ensureMsgf(PipelineClass && ExecutorClass, TEXT("Attempted to render a movie pipeline but could not load executor or pipeline class, nor fall back to defaults.")))
+	if (!PipelineClass || !ExecutorClass)
 	{
 		return MoviePipelineErrorCodes::Critical;
 	}
@@ -246,7 +251,7 @@ uint8 FMovieRenderPipelineCoreModule::ParseMovieRenderData(const FString& InSequ
 
 		if (!TargetSequence)
 		{
-			UE_LOGF(LogMovieRenderPipeline, Fatal, "Failed to find Movie Pipeline sequence asset to render. Please note that the /Content/ part of the on-disk structure is omitted. Looked for: %ls", *InSequenceAssetPath);
+			UE_LOGF(LogMovieRenderPipeline, Error, "Failed to find Movie Pipeline sequence asset to render. Please note that the /Content/ part of the on-disk structure is omitted. Looked for: %ls", *InSequenceAssetPath);
 			UE_LOGF(LogMovieRenderPipeline, Warning, "%ls", *SequenceAssetFormatString);
 			return MoviePipelineErrorCodes::NoAsset;
 		}
@@ -255,43 +260,11 @@ uint8 FMovieRenderPipelineCoreModule::ParseMovieRenderData(const FString& InSequ
 	// Now look for the configuration file to see how to render it.
 	if (InConfigAssetPath.Len() > 0)
 	{
-		if (InConfigAssetPath.EndsWith(FPackageName::GetTextAssetPackageExtension()))
+		const uint8 ConfigReturnCode = MoviePipeline::CommandLine::CreateQueueFromConfigArgument(InConfigAssetPath, InSequenceAssetPath, OutQueue);
+		if (ConfigReturnCode != MoviePipelineErrorCodes::Success)
 		{
-			OutQueue = UMoviePipelineBlueprintLibrary::LoadManifestFileFromString(InConfigAssetPath);
-
-			if (!OutQueue)
-			{
-				UE_LOGF(LogMovieRenderPipeline, Fatal, "Could not parse text asset package.");
-				return MoviePipelineErrorCodes::NoConfig;
-			}
-		}
-		else
-		{
-			// Convert it to a soft object path and use that load to ensure it follows redirectors, etc.
-			FSoftObjectPath AssetPath = FSoftObjectPath(InConfigAssetPath);
-			if (UMoviePipelineQueue* AssetAsQueue = Cast<UMoviePipelineQueue>(AssetPath.TryLoad()))
-			{
-				OutQueue = AssetAsQueue;
-			}
-			else if (UMoviePipelinePrimaryConfig* AssetAsConfig = Cast<UMoviePipelinePrimaryConfig>(AssetPath.TryLoad()))
-			{
-				OutQueue = NewObject<UMoviePipelineQueue>();
-				UMoviePipelineExecutorJob* NewJob = OutQueue->AllocateNewJob(UMoviePipelineExecutorJob::StaticClass()); // Only the default job type is supported right now.
-				NewJob->Sequence = FSoftObjectPath(InSequenceAssetPath);
-				NewJob->SetConfiguration(AssetAsConfig);
-				UWorld* CurrentWorld = MoviePipeline::FindCurrentWorld();
-				if (CurrentWorld)
-				{
-					NewJob->Map = FSoftObjectPath(CurrentWorld);
-				}
-			}
-		}
-
-		if (!OutQueue)
-		{
-			UE_LOGF(LogMovieRenderPipeline, Fatal, "Failed to find Pipeline Configuration asset to render. Please note that the /Content/ part of the on-disk structure should be omitted. Looked for: %ls", *InConfigAssetPath);
 			UE_LOGF(LogMovieRenderPipeline, Warning, "%ls", *ConfigAssetFormatString);
-			return MoviePipelineErrorCodes::NoConfig;
+			return ConfigReturnCode;
 		}
 	}
 
@@ -318,7 +291,7 @@ uint8 FMovieRenderPipelineCoreModule::ParseMovieRenderData(const FString& InSequ
 
 		if (!ExecutorClass)
 		{
-			UE_LOGF(LogMovieRenderPipeline, Fatal, "No class set in Python Host Executor. This does nothing without setting a class via \"unreal.get_default_object(unreal.MoviePipelinePythonHostExecutor).executor_class = self.get_class()\", or passing \"-ExecutorPythonClass=/Engine/PythonTypes.MoviePipelineExampleRuntimeExecutor\" on the command line!");
+			UE_LOGF(LogMovieRenderPipeline, Error, "No class set in Python Host Executor. This does nothing without setting a class via \"unreal.get_default_object(unreal.MoviePipelinePythonHostExecutor).executor_class = self.get_class()\", or passing \"-ExecutorPythonClass=/Engine/PythonTypes.MoviePipelineExampleRuntimeExecutor\" on the command line!");
 			return MoviePipelineErrorCodes::Critical;
 		}
 	}

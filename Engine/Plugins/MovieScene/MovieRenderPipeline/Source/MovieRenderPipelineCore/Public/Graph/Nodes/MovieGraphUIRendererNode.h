@@ -30,6 +30,7 @@ public:
 #endif
 
 	UE_API virtual void UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const override;
+	UE_API virtual bool SupportsEditorWorldRendering() const override;
 
 public:
 	UE_DEPRECATED(5.7, "RendererName usage is deprecated, please use GetRendererName() instead.")

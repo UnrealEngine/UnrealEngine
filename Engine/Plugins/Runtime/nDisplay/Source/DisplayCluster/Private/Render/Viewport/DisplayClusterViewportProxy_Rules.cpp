@@ -165,7 +165,7 @@ bool FDisplayClusterViewportProxy::ShouldApplyWarpBlend_RenderThread() const
 		return false;
 	}
 
-	if (!ConfigurationProxy->GetRenderFrameSettings().bAllowWarpBlend)
+	if (!ConfigurationProxy->GetRenderFrameSettings().IsWarpBlendEnabled())
 	{
 		return false;
 	}
@@ -293,6 +293,12 @@ bool FDisplayClusterViewportProxy::IsInputRenderTargetResourceExists() const
 	if (EnumHasAnyFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard))
 	{
 		// Use external UVLightCard Resource
+		return true;
+	}
+
+	if (IsResourcesOverriden_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetResource))
+	{
+		// RTT overriden by SetResourcesOverride_RenderThread();
 		return true;
 	}
 

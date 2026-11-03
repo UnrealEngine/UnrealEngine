@@ -17,6 +17,10 @@
 #include "GraphEditorActions.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Styling/CoreStyle.h"
+#include "Templates/UnrealTemplate.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieEdGraphNode)
 
@@ -27,16 +31,70 @@ void UMoviePipelineEdGraphNodeBase::Construct(UMovieGraphNode* InRuntimeNode)
 	check(InRuntimeNode);
 	RuntimeNode = InRuntimeNode;
 	RuntimeNode->GraphNode = this;
-	
-	NodePosX = InRuntimeNode->GetNodePosX();
-	NodePosY = InRuntimeNode->GetNodePosY();
-	
-	NodeComment = InRuntimeNode->GetNodeComment();
-	bCommentBubblePinned = InRuntimeNode->IsCommentBubblePinned();
-	bCommentBubbleVisible = InRuntimeNode->IsCommentBubbleVisible();
-	
+
+	CopyPresentationFromRuntimeNode();
 	RegisterDelegates();
-	SetEnabledState(InRuntimeNode->IsDisabled() ? ENodeEnabledState::Disabled : ENodeEnabledState::Enabled);
+}
+
+void UMoviePipelineEdGraphNodeBase::SyncPresentationFromRuntimeNode(const bool bInMarkDirty)
+{
+	if (!RuntimeNode || IsPresentationInSyncWithRuntimeNode())
+	{
+		return;
+	}
+
+	if (bInMarkDirty)
+	{
+		Modify();
+	}
+
+	CopyPresentationFromRuntimeNode();
+
+	// Rebuilds the node's widget (which caches comment bubble state) if the graph is open in the editor
+	if (UEdGraph* Graph = GetGraph())
+	{
+		Graph->NotifyNodeChanged(this);
+	}
+}
+
+void UMoviePipelineEdGraphNodeBase::OnRuntimeNodePresentationChanged(const UMovieGraphNode* InChangedNode)
+{
+	// An editor node replaced by UMoviePipelineEdGraph::InitFromRuntimeGraph() stays bound until it's destroyed, but is no longer the runtime
+	// node's editor node, so it shouldn't be synced
+	if (!bIsUpdatingRuntimeNode && (InChangedNode == GetRuntimeNode()) && (RuntimeNode->GraphNode == this))
+	{
+		constexpr bool bMarkDirty = true;
+		SyncPresentationFromRuntimeNode(bMarkDirty);
+	}
+}
+
+bool UMoviePipelineEdGraphNodeBase::IsPresentationInSyncWithRuntimeNode() const
+{
+	if (!RuntimeNode)
+	{
+		return false;
+	}
+
+	const ENodeEnabledState RuntimeEnabledState = RuntimeNode->IsDisabled() ? ENodeEnabledState::Disabled : ENodeEnabledState::Enabled;
+
+	return (NodePosX == RuntimeNode->GetNodePosX())
+		&& (NodePosY == RuntimeNode->GetNodePosY())
+		&& NodeComment.Equals(RuntimeNode->GetNodeComment(), ESearchCase::CaseSensitive)
+		&& (bCommentBubblePinned == RuntimeNode->IsCommentBubblePinned())
+		&& (bCommentBubbleVisible == RuntimeNode->IsCommentBubbleVisible())
+		&& (GetDesiredEnabledState() == RuntimeEnabledState);
+}
+
+void UMoviePipelineEdGraphNodeBase::CopyPresentationFromRuntimeNode()
+{
+	NodePosX = RuntimeNode->GetNodePosX();
+	NodePosY = RuntimeNode->GetNodePosY();
+
+	NodeComment = RuntimeNode->GetNodeComment();
+	bCommentBubblePinned = RuntimeNode->IsCommentBubblePinned();
+	bCommentBubbleVisible = RuntimeNode->IsCommentBubbleVisible();
+
+	SetEnabledState(RuntimeNode->IsDisabled() ? ENodeEnabledState::Disabled : ENodeEnabledState::Enabled);
 }
 
 void UMoviePipelineEdGraphNodeBase::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
@@ -200,30 +258,30 @@ EMovieGraphValueType UMoviePipelineEdGraphNodeBase::GetValueTypeFromPinType(cons
 	return EMovieGraphValueType::None;
 }
 
-void UMoviePipelineEdGraphNodeBase::UpdatePosition() const
+void UMoviePipelineEdGraphNodeBase::UpdatePosition()
 {
 	if (RuntimeNode)
 	{
-		RuntimeNode->Modify();
+		TGuardValue<bool> UpdatingRuntimeNodeGuard(bIsUpdatingRuntimeNode, true);
 		RuntimeNode->SetNodePosX(NodePosX);
 		RuntimeNode->SetNodePosY(NodePosY);
 	}
 }
 
-void UMoviePipelineEdGraphNodeBase::UpdateCommentBubblePinned() const
+void UMoviePipelineEdGraphNodeBase::UpdateCommentBubblePinned()
 {
 	if (RuntimeNode)
 	{
-		RuntimeNode->Modify();
+		TGuardValue<bool> UpdatingRuntimeNodeGuard(bIsUpdatingRuntimeNode, true);
 		RuntimeNode->SetIsCommentBubblePinned(bCommentBubblePinned);
 	}
 }
 
-void UMoviePipelineEdGraphNodeBase::UpdateEnableState() const
+void UMoviePipelineEdGraphNodeBase::UpdateEnableState()
 {
 	if (RuntimeNode)
 	{
-		RuntimeNode->Modify();
+		TGuardValue<bool> UpdatingRuntimeNodeGuard(bIsUpdatingRuntimeNode, true);
 		RuntimeNode->SetDisabled(GetDesiredEnabledState() == ENodeEnabledState::Disabled);
 	}
 }
@@ -232,7 +290,12 @@ void UMoviePipelineEdGraphNodeBase::RegisterDelegates()
 {
 	if (RuntimeNode)
 	{
+		// Removed first so calling this more than once (eg, PostLoad() and then PostPaste()) doesn't bind twice
+		RuntimeNode->OnNodeChangedDelegate.RemoveAll(this);
+		RuntimeNode->OnNodePresentationChangedDelegate.RemoveAll(this);
+
 		RuntimeNode->OnNodeChangedDelegate.AddUObject(this, &UMoviePipelineEdGraphNodeBase::OnRuntimeNodeChanged);
+		RuntimeNode->OnNodePresentationChangedDelegate.AddUObject(this, &UMoviePipelineEdGraphNodeBase::OnRuntimeNodePresentationChanged);
 	}
 }
 
@@ -623,8 +686,9 @@ void UMoviePipelineEdGraphNodeBase::OnUpdateCommentText(const FString& NewCommen
 {
 	Super::OnUpdateCommentText(NewComment);
 
-	if (RuntimeNode && (RuntimeNode->GetNodeComment() != NewComment))
+	if (RuntimeNode)
 	{
+		TGuardValue<bool> UpdatingRuntimeNodeGuard(bIsUpdatingRuntimeNode, true);
 		RuntimeNode->SetNodeComment(NewComment);
 	}
 }
@@ -633,8 +697,9 @@ void UMoviePipelineEdGraphNodeBase::OnCommentBubbleToggled(bool bInCommentBubble
 {
 	Super::OnCommentBubbleToggled(bInCommentBubbleVisible);
 
-	if (RuntimeNode && (RuntimeNode->IsCommentBubbleVisible() != bInCommentBubbleVisible))
+	if (RuntimeNode)
 	{
+		TGuardValue<bool> UpdatingRuntimeNodeGuard(bIsUpdatingRuntimeNode, true);
 		RuntimeNode->SetIsCommentBubbleVisible(bInCommentBubbleVisible);
 	}
 }
@@ -779,6 +844,56 @@ void UMoviePipelineEdGraphNodeBase::PrepareForCopying()
 	OriginGraph = RuntimeGraph->GetPathName();
 }
 
+bool UMoviePipelineEdGraphNodeBase::CanPasteHere(const UEdGraph* TargetGraph) const
+{
+	if (!Super::CanPasteHere(TargetGraph))
+	{
+		return false;
+	}
+
+	const UMoviePipelineEdGraph* MovieEdGraph = Cast<UMoviePipelineEdGraph>(TargetGraph);
+	const UMovieGraphConfig* DestinationGraph = MovieEdGraph ? MovieEdGraph->GetPipelineGraph() : nullptr;
+	if (!DestinationGraph)
+	{
+		return false;
+	}
+
+	bool bCanPaste = false;
+	FText CannotPasteReason;
+	if (!RuntimeNode)
+	{
+		// The clipboard names a runtime node class that isn't loaded here. Pasting would leave an editor node with nothing in the runtime graph.
+		CannotPasteReason = LOCTEXT("CannotPasteNodeWithoutRuntimeNode", "A node could not be pasted because its type is not available. Is it from a plugin that's not currently loaded?");
+	}
+	else
+	{
+		// OriginGraph was recorded by PrepareForCopying(). The runtime node decides whether the copy is allowed so that the editor and
+		// UMovieGraphConfig::DuplicateNodes() enforce the same rules.
+		const UMovieGraphConfig* SourceGraph = Cast<UMovieGraphConfig>(OriginGraph.ResolveObject());
+		bCanPaste = RuntimeNode->CanBeCopiedToGraph(SourceGraph, DestinationGraph, CannotPasteReason);
+	}
+
+	if (!bCanPaste)
+	{
+		if (!CannotPasteReason.IsEmpty())
+		{
+			FNotificationInfo Info(CannotPasteReason);
+			Info.ExpireDuration = 3.0f;
+			Info.bUseLargeFont = false;
+			Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
+			const TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+			if (Notification.IsValid())
+			{
+				Notification->SetCompletionState(SNotificationItem::CS_None);
+			}
+		}
+
+		return false;
+	}
+
+	return true;
+}
+
 void UMoviePipelineEdGraphNodeBase::PostCopy()
 {
 	if (RuntimeNode)
@@ -808,8 +923,10 @@ void UMoviePipelineEdGraphNodeBase::PostPaste()
 		// we just rebuild the runtime edge connections based on the editor graph connectivity. 
 		RebuildRuntimeEdgesFromPins();
 
-		// Ensure we're listening to the delegate for this pasted node, because we may have skipped ::Construct
-		RuntimeNode->OnNodeChangedDelegate.AddUObject(this, &UMoviePipelineEdGraphNodeBase::OnRuntimeNodeChanged);
+		// Ensure we're listening to the delegates for this pasted node, because we may have skipped ::Construct
+		RegisterDelegates();
+
+		TGuardValue<bool> UpdatingRuntimeNodeGuard(bIsUpdatingRuntimeNode, true);
 		RuntimeNode->SetNodePosX(NodePosX);
 		RuntimeNode->SetNodePosY(NodePosY);
 	}

@@ -566,8 +566,11 @@ bool FDisplayClusterViewportConfiguration::ImplUpdateConfiguration(
 		ConfigurationViewportManager.UpdateClusterNodeViewports(InClusterNodeId);
 	}
 
-	ConfigurationICVFX.Update();
+	// Update non-ICVFX projection policies parameters.
 	ConfigurationProjectionPolicy.Update();
+
+	// Update ICVFX viewports
+	ConfigurationICVFX.Update();
 	ConfigurationICVFX.PostUpdate();
 
 	ImplUpdateConfigurationVisibility();
