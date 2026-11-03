@@ -34,6 +34,16 @@ namespace UE::FileSystemToolset::Tests::Text
 	static constexpr int32 LargeTextFixtureBytes = 1024 * 1024;
 	const auto TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::CriticalPriority;
 
+	struct FCancelAfterCompleteTailProbe
+	{
+		const UE::FileSystemToolset::Private::FTextReadStatistics& Statistics;
+
+		bool operator()() const
+		{
+			return Statistics.CompleteTailProbes > 0;
+		}
+	};
+
 	static bool WaitForAsyncCompletion(FAutomationTestBase& Test, UAsyncFunctionResult* Result)
 	{
 		if (!Test.TestNotNull(TEXT("Async result"), Result))
@@ -902,7 +912,11 @@ void FFileSystemToolsetTextSpec::Define()
 			FFileSystemTextReadResult Page;
 			FString Error;
 			UE::FileSystemToolset::Private::FTextReadStatistics Statistics;
-			TestFalse(TEXT("Tail probe cancels"), UE::FileSystemToolset::Private::TryReadTextFileRange(FilePath, 1, 1000, FString(), [&Statistics]() { return Statistics.CompleteTailProbes > 0; }, Page, Error, 1024, &Statistics));
+			const UE::FileSystemToolset::Tests::Text::FCancelAfterCompleteTailProbe IsCancellationRequested{ Statistics };
+			TestFalse(TEXT("No cancellation before the first EOF probe"), IsCancellationRequested());
+			TestFalse(TEXT("Tail probe cancels"), UE::FileSystemToolset::Private::TryReadTextFileRange(FilePath, 1, 1000, FString(), IsCancellationRequested, Page, Error, 1024, &Statistics));
+			TestEqual(TEXT("Cancellation starts at the first EOF probe"), Statistics.CompleteTailProbes, 1);
+			TestTrue(TEXT("Predicate observes the updated probe count"), IsCancellationRequested());
 			TestTrue(TEXT("Cancellation is reported"), Error.Contains(TEXT("canceled")));
 			TestTrue(TEXT("Cancellation returns no partial success"), Page.Contents.IsEmpty() && Page.NextCursor.IsEmpty());
 		});
