@@ -1,13 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "CoreGlobals.h"
 #include "Editor.h"
+#include "PCGAssetExporter.h"
 #include "PCGComponent.h"
 #include "PCGComponentBase.h"
+#include "PCGData.h"
+#include "PCGDataAsset.h"
 #include "PCGEditorScriptingTypes.h"
 #include "PCGEditorSubsystem.h"
 #include "PCGGraph.h"
 #include "PCGGraphExecutionInspection.h"
 #include "PCGNode.h"
+#include "PCGParamData.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
 #include "PCGVolume.h"
@@ -23,12 +28,16 @@
 #include "Graph/PCGStackContext.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
 #include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
 #include "RuntimeGen/PCGRuntimeGenScheduler.h"
 #include "Subsystems/PCGSubsystem.h"
+#include "Templates/UnrealTemplate.h"
 #include "Tests/PCGEditorScriptingTestFixture.h"
+#include "Tests/TestAssetSandbox.h"
 #include "UObject/Class.h"
 #include "UObject/GCObject.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
@@ -406,6 +415,88 @@ void FPCGEditorScriptingExecutionSpec::Define()
 
 			TestTrue(TEXT("World destruction completes the result"), Result->bIsComplete);
 			TestFalse(TEXT("Reports failure"), Result->Error.IsEmpty());
+		});
+	});
+
+	Describe(TEXT("SaveDataAsAsset"), [this]()
+	{
+		It(TEXT("exports collection items with their tags and pins and saves unchanged data on request"), [this]()
+		{
+			// Match Python's unattended save path instead of cancelling a checkout dialog in the automation runner.
+			TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+			FTestAssetSandbox Sandbox(TEXT("PCGSaveData"));
+			FPCGAssetExporterParameters Parameters;
+			Parameters.bSaveOnExportEnded = false;
+			Parameters.AssetPath = Sandbox.Folder();
+			Parameters.AssetName = TEXT("SavedData");
+
+			const TStrongObjectPtr<UPCGDataAsset> SourceAsset(NewObject<UPCGDataAsset>());
+			FPCGDataCollection Data;
+			for (FName Pin : {FName("First"), FName("Second")})
+			{
+				FPCGTaggedData& Item = Data.TaggedData.Emplace_GetRef();
+				Item.Data = NewObject<UPCGParamData>();
+				Item.Pin = Pin;
+				Item.Tags.Add(Pin.ToString());
+			}
+
+			UPCGParamData* AssetOwnedData = NewObject<UPCGParamData>(SourceAsset.Get());
+			Data.TaggedData[1].Data = AssetOwnedData;
+			SourceAsset->Data.TaggedData.Add(Data.TaggedData[1]);
+
+			UPCGDataAsset* Asset = PCGEditorScriptingTest::GetSubsystem().SaveDataAsAsset(Data, Parameters);
+			TestNotNull(TEXT("Exported asset"), Asset);
+			if (Asset == nullptr)
+			{
+				return;
+			}
+
+			TestFalse(TEXT("Initial export stays in memory"), FPackageName::DoesPackageExist(Asset->GetPackage()->GetName()));
+			TestTrue(TEXT("Unattended export preserves the caller's dialog setting"), Parameters.bOpenSaveDialog);
+			TestEqual(TEXT("All collection items exported"), Asset->Data.TaggedData.Num(), Data.TaggedData.Num());
+			if (Asset->Data.TaggedData.Num() != Data.TaggedData.Num())
+			{
+				return;
+			}
+
+			for (int32 Index = 0; Index < Data.TaggedData.Num(); ++Index)
+			{
+				const FPCGTaggedData& Exported = Asset->Data.TaggedData[Index];
+				const FPCGTaggedData& Original = Data.TaggedData[Index];
+				TestEqual(TEXT("Pin preserved"), Exported.Pin, Original.Pin);
+				TestTrue(TEXT("Tags preserved"), Exported.Tags.Includes(Original.Tags) && Original.Tags.Includes(Exported.Tags));
+				TestNotNull(TEXT("Exported data"), Exported.Data.Get());
+				if (Exported.Data == nullptr)
+				{
+					continue;
+				}
+
+				TestTrue(TEXT("Data duplicated for the asset"), Exported.Data != Original.Data);
+				TestEqual(TEXT("Exported data owned by asset"), Exported.Data->GetOuter(), static_cast<UObject*>(Asset));
+			}
+
+			TestTrue(TEXT("Source collection unchanged"), Data.TaggedData[1].Data == AssetOwnedData);
+			TestEqual(TEXT("Source data ownership preserved"), AssetOwnedData->GetOuter(), static_cast<UObject*>(SourceAsset.Get()));
+
+			const UPCGData* SavedData = Asset->Data.TaggedData[0].Data;
+			Parameters.bSaveOnExportEnded = true;
+			UPCGDataAsset* RepeatedAsset = PCGEditorScriptingTest::GetSubsystem().SaveDataAsAsset(Data, Parameters);
+			TestEqual(TEXT("Unchanged export returns the existing asset"), RepeatedAsset, Asset);
+			TestTrue(TEXT("Unchanged export preserves the saved data object"), Asset->Data.TaggedData[0].Data == SavedData);
+			TestTrue(TEXT("Unchanged export saves the package to disk"), FPackageName::DoesPackageExist(Asset->GetPackage()->GetName()));
+			TestFalse(TEXT("Unchanged export leaves the package clean"), Asset->GetPackage()->IsDirty());
+		});
+
+		It(TEXT("does not create an asset for an empty collection"), [this]()
+		{
+			FTestAssetSandbox Sandbox(TEXT("PCGSaveEmptyData"));
+			FPCGAssetExporterParameters Parameters;
+			Parameters.bOpenSaveDialog = false;
+			Parameters.AssetPath = Sandbox.Folder();
+			Parameters.AssetName = TEXT("EmptyData");
+
+			TestNull(TEXT("No asset exported"), PCGEditorScriptingTest::GetSubsystem().SaveDataAsAsset(FPCGDataCollection(), Parameters));
+			TestFalse(TEXT("No package saved"), FPackageName::DoesPackageExist(Parameters.AssetPath / Parameters.AssetName));
 		});
 	});
 

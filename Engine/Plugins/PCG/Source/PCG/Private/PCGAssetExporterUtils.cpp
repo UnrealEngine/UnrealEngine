@@ -214,7 +214,10 @@ UPackage* UPCGAssetExporterUtils::CreateAsset(const UClass* AssetClass, const FP
 	{
 		// Set GIsRunningUnattendedScript to 'true' if it isn't already set while running commandlets
 		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, GIsRunningUnattendedScript || IsRunningCommandlet());
-		FEditorFileUtils::PromptForCheckoutAndSave({ Package }, /*bCheckDirty=*/false, /*bPromptToSave=*/false);
+		if (FEditorFileUtils::PromptForCheckoutAndSave({ Package }, /*bCheckDirty=*/false, /*bPromptToSave=*/false) != FEditorFileUtils::PR_Success)
+		{
+			return nullptr;
+		}
 	}
 
 	return Package;

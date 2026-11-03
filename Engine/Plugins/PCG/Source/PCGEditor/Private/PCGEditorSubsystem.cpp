@@ -7,9 +7,11 @@
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
+#include "PCGAssetExporterUtils.h"
 #include "PCGComponent.h"
 #include "PCGComponentBase.h"
 #include "PCGData.h"
+#include "PCGDataAsset.h"
 #include "PCGDefaultActorExecutionSource.h"
 #include "PCGEditorScriptingLibrary.h"
 #include "PCGEditorUtils.h"
@@ -39,6 +41,7 @@
 #include "Data/DataView/PCGDataView.h"
 #include "Data/DataView/PCGDataViewData.h"
 #include "Data/DataView/PCGDataViewNativeJsonConverters.h"
+#include "Elements/IO/PCGSaveAssetElement.h"
 
 #include "AssetToolsModule.h"
 #include "CoreGlobals.h"
@@ -1292,6 +1295,56 @@ FString UPCGEditorSubsystem::GetExecutionSources(UObject* ExecutionSource)
 	}
 
 	return Json::ToJsonString(Sources);
+}
+
+UPCGDataAsset* UPCGEditorSubsystem::SaveDataAsAsset(const FPCGDataCollection& Data, const FPCGAssetExporterParameters& Parameters)
+{
+	if (!IsInGameThread())
+	{
+		UKismetSystemLibrary::RaiseScriptError("SaveDataAsAsset must be called on the game thread.");
+		return nullptr;
+	}
+
+	if (Data.TaggedData.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	FPCGAssetExporterParameters ExportParameters = Parameters;
+	if (IsRunningCommandlet() || FApp::IsUnattended() || GIsRunningUnattendedScript || !FApp::CanEverRender())
+	{
+		ExportParameters.bOpenSaveDialog = false;
+	}
+
+	const TStrongObjectPtr<UPCGDataCollectionExporter> Exporter(NewObject<UPCGDataCollectionExporter>());
+	Exporter->Data = Data;
+
+	// The exporter only duplicates transient data into the destination asset.
+	for (FPCGTaggedData& TaggedData : Exporter->Data.TaggedData)
+	{
+		if (TaggedData.Data && TaggedData.Data->GetOuter() != GetTransientPackage())
+		{
+			TaggedData.Data = TaggedData.Data->DuplicateData(nullptr);
+		}
+	}
+
+	UPackage* Package = UPCGAssetExporterUtils::CreateAsset(
+		Exporter->GetAssetType(),
+		ExportParameters,
+		[&Exporter](const FString& PackagePath, UObject* Object)
+		{
+			UPCGDataAsset* Asset = CastChecked<UPCGDataAsset>(Object);
+			if (!Exporter->ShouldSave(Asset))
+			{
+				// Unchanged data still needs to honor the requested disk save.
+				return true;
+			}
+
+			return Exporter->Export(PackagePath, Asset);
+		},
+		nullptr);
+
+	return Package ? Cast<UPCGDataAsset>(Package->FindAssetInPackage()) : nullptr;
 }
 
 FString UPCGEditorSubsystem::GetNodeDataView(

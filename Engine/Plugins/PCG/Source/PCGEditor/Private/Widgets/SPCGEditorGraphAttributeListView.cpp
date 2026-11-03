@@ -2,7 +2,7 @@
 
 #include "SPCGEditorGraphAttributeListView.h"
 
-#include "PCGAssetExporterUtils.h"
+#include "PCGAssetExporter.h"
 #include "PCGComponent.h"
 #include "PCGData.h"
 #include "PCGDataVisualization.h"
@@ -12,7 +12,6 @@
 #include "PCGSubsystem.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Data/PCGTextureData.h"
-#include "Elements/IO/PCGSaveAssetElement.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessor.h"
@@ -23,6 +22,7 @@
 #include "PCGEditorGraph.h"
 #include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
+#include "PCGEditorSubsystem.h"
 #include "PCGEditorUtils.h"
 #include "SPCGMetadataAttributeGenericViewer.h"
 #include "DataVisualizations/PCGDataVisualizationHelpers.h"
@@ -30,6 +30,7 @@
 #include "Nodes/PCGEditorGraphNodeBase.h"
 #include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
 
+#include "Editor.h"
 #include "Engine/StreamableManager.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -1734,11 +1735,11 @@ void SPCGEditorGraphAttributeListView::SaveData(bool bUsePinComboIndex, bool bUs
 		return;
 	}
 
-	UPCGDataCollectionExporter* Exporter = NewObject<UPCGDataCollectionExporter>();
-	Exporter->Data = *SaveData.Data;
-
 	FPCGAssetExporterParameters Parameters;
-	UPCGAssetExporterUtils::CreateAsset(Exporter, Parameters);
+	if (UPCGEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UPCGEditorSubsystem>() : nullptr)
+	{
+		Subsystem->SaveDataAsAsset(*SaveData.Data, Parameters);
+	}
 }
 
 bool SPCGEditorGraphAttributeListView::CanSaveData(bool bUsePinComboIndex, bool bUseDataComboIndex) const
