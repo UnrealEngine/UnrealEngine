@@ -1423,14 +1423,11 @@ public:
 
 #if RHI_RAYTRACING 
 	FRayTracingShaderBindingDataOneFrameArray VisibleRayTracingShaderBindings;
-	FDynamicRayTracingMeshCommandStorage DynamicRayTracingMeshCommandStorage;
 	TSet<FRDGBuffer*> DynamicRayTracingRDGBuffers;
 
 	FRayTracingCullingParameters RayTracingCullingParameters;
 
-	TArray<UE::Tasks::FTask> AddDynamicRayTracingMeshBatchTaskList;
 	TArray<FRayTracingShaderBindingDataOneFrameArray*, SceneRenderingAllocator> DynamicRayTracingShaderBindingsPerTask;
-	TArray<FDynamicRayTracingMeshCommandStorage*, SceneRenderingAllocator> DynamicRayTracingMeshCommandStoragePerTask;
 #endif // RHI_RAYTRACING
 
 	// Used by mobile renderer to determine whether static meshes will be rendered with CSM shaders or not.

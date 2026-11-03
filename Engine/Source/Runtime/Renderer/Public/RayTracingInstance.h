@@ -57,11 +57,6 @@ struct FRayTracingInstance
 	/** Whether the instance is thin geometry (e.g., Hair strands)*/
 	bool bThinGeometry = false;
 
-	/** Mark InstanceMaskAndFlags dirty to be automatically updated in the renderer module (dirty by default).
-	* If caching is used, clean the dirty state by setting it to false so no duplicate update will be performed in the renderer module.
-	*/
-	bool bInstanceMaskAndFlagsDirty = true;
-
 	/** 
 	* Transforms count. When NumTransforms == 1 we create a single instance. 
 	* When it's more than one we create multiple identical instances with different transforms. 

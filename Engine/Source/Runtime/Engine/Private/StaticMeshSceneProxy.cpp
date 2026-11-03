@@ -2220,9 +2220,6 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		{
 			// scene proxies live for the duration of Render(), so referencing it with an array view here is safe
 			RayTracingInstance.MaterialsView = MakeArrayView(CachedRayTracingMaterials);
-
-			// Skip computing the mask and flags in the renderer since we are using cached values.
-			RayTracingInstance.bInstanceMaskAndFlagsDirty = false;
 		}
 
 		if (bEvaluateWPO && (*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex].VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())

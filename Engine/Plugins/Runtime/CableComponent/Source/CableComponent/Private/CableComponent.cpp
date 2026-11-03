@@ -554,9 +554,6 @@ public:
 		else
 		{
 			RayTracingInstance.MaterialsView = MakeArrayView(CachedRayTracingMaterials);
-
-			// Skip computing the mask and flags in the renderer since we are using cached values.
-			RayTracingInstance.bInstanceMaskAndFlagsDirty = false;
 		}
 
 		RayTracingInstance.Geometry = &Geometry;
