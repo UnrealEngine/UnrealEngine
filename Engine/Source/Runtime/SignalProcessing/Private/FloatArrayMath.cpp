@@ -248,13 +248,12 @@ namespace Audio
 			{
 				VectorRegister4Float VectorSum = VectorZero();
 
-				const float Exponent = 2.0f;
-				VectorRegister4Float ExponentVector = VectorLoadFloat1(&Exponent);
-
 				for (int32 i = 0; i < NumToSimd; i += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER)
 				{
-					VectorRegister4Float Input = VectorPow(VectorLoad(&Buffer[i]), ExponentVector);
-					VectorSum = VectorAdd(VectorSum, Input);
+					// Square with a multiply, not VectorPow(x, 2): the SSE VectorPow is exp(log(x) * y), which is NaN for x <= 0,
+					// so a buffer holding a zero or negative sample summed to NaN on every target without the ISPC path
+					const VectorRegister4Float Input = VectorLoad(&Buffer[i]);
+					VectorSum = VectorMultiplyAdd(Input, Input, VectorSum);
 				}
 
 				float PartionedSums[4];
