@@ -609,6 +609,11 @@ UBaseDynamicMeshComponent* UMeshVertexAttributePaintToolBase::GetSculptMeshCompo
 	return PreviewMesh ? Cast<UBaseDynamicMeshComponent>(PreviewMesh->GetRootComponent()) : nullptr;
 }
 
+float FMeshVertexAttributePaintToolBrushProperties::GetBrushModeValueMax() const
+{
+	return BrushMode == EMeshVertexAttributePaintToolEditOperation::Multiply ? 2.0f : 1.0f;
+}
+
 void UMeshVertexAttributePaintToolBase::SetupBrushEditBehaviorSetup(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior)
 {
 	// Map the horizontal behavior to change the brush size 
@@ -635,7 +640,7 @@ void UMeshVertexAttributePaintToolBase::SetupBrushEditBehaviorSetup(ULocalTwoAxi
 
 	OutBehavior.VerticalProperty.SetValueFunc = [this](float NewValue)
 		{
-			ToolProperties->BrushProperties.AttributeValue = FMath::Min(1.0f, FMath::Max(NewValue, 0.f));
+			ToolProperties->BrushProperties.AttributeValue = FMath::Clamp(NewValue, 0.0f, ToolProperties->BrushProperties.GetBrushModeValueMax());
 #if WITH_EDITOR
 			FPropertyChangedEvent PropertyChangedEvent(FMeshVertexAttributePaintToolBrushProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMeshVertexAttributePaintToolBrushProperties, AttributeValue)));
 			ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
@@ -1571,7 +1576,7 @@ void UMeshVertexAttributePaintToolBase::LoadBrushConfig(EMeshVertexAttributePain
 	if (BrushMode == EMeshVertexAttributePaintToolEditOperation::Multiply ||
 		BrushMode == EMeshVertexAttributePaintToolEditOperation::Add)
 	{
-		UseValue = FMath::Clamp(UseValue, 0.0f, 1.0f);
+		UseValue = FMath::Clamp(UseValue, 0.0f, ToolProperties->BrushProperties.GetBrushModeValueMax());
 	}
 	ToolProperties->BrushProperties.AttributeValue = UseValue;
 
@@ -1669,7 +1674,9 @@ void UMeshVertexAttributePaintToolBase::OnBeginStroke(const FRay& WorldRay)
 				UseValue = 1.0f - UseValue;
 				break;
 			case EMeshVertexAttributePaintToolEditOperation::Multiply:
-				UseValue = 1.0f + UseValue;
+				// The Value slider already spans the full [0,2] multiplier range, so Ctrl is
+				// repurposed as an eraser: multiplying by 0 drives the attribute to zero.
+				UseValue = 0.0f;
 				break;
 			case EMeshVertexAttributePaintToolEditOperation::Invert:
 			case EMeshVertexAttributePaintToolEditOperation::Relax:

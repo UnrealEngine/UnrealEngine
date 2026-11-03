@@ -27,6 +27,7 @@
 #include "PreviewProfileController.h"
 #include "BaseGizmos/BrushStampIndicator.h"
 #include "BaseGizmos/VolumetricBrushStampIndicator.h"
+#include "BaseBehaviors/TwoAxisPropertyEditBehavior.h"
 
 #include "InteractiveGizmoManager.h"
 #include "InteractiveToolManager.h"
@@ -623,9 +624,9 @@ USkinWeightsPaintToolProperties::USkinWeightsPaintToolProperties()
 	BrushConfigs.Add(EWeightEditOperation::Multiply, &BrushConfigMultiply);
 	BrushConfigs.Add(EWeightEditOperation::Relax, &BrushConfigRelax);
 
-	// Multiply's slider value is the literal multiplier (1.0 = identity); default to a
-	// gentle shrink so the brush has a visible effect out of the box.
-	BrushConfigMultiply.Strength = 0.9f;
+	// Multiply's slider value is the literal multiplier (1.0 = identity); default just
+	// above identity so the brush has a visible (amplifying) effect out of the box.
+	BrushConfigMultiply.Strength = 1.1f;
 
 	LoadConfig();
 
@@ -689,16 +690,16 @@ void USkinWeightsPaintToolProperties::RestoreProperties(UInteractiveTool* Restor
 		SaveConfig();
 	}
 
-	// Clamp restored per-mode Strength values to the slider's [0,1] range. Older configs
+	// Clamp restored per-mode Strength values to each mode's slider range. Older configs
 	// could hold values outside this range (e.g. BrushConfigRelax.Strength = 5 from the
 	// pre-fix 0-10 slider) and would otherwise leave the slider stuck at its new max
-	// until the user touched it.
+	// until the user touched it. Multiply allows up to 2 (amplification); the rest stay [0,1].
 	if (CustomVersion < ESkinWeightsPaintToolPropertiesCustomVersion::SkinWeightPaintToolClampStrengthToUnit)
 	{
 		BrushConfigAdd.Strength = FMath::Clamp(BrushConfigAdd.Strength, 0.f, 1.f);
 		BrushConfigReplace.Strength = FMath::Clamp(BrushConfigReplace.Strength, 0.f, 1.f);
 		BrushConfigRelax.Strength = FMath::Clamp(BrushConfigRelax.Strength, 0.f, 1.f);
-		BrushConfigMultiply.Strength = FMath::Clamp(BrushConfigMultiply.Strength, 0.f, 1.f);
+		BrushConfigMultiply.Strength = FMath::Clamp(BrushConfigMultiply.Strength, 0.f, 2.f);
 
 		CustomVersion = ESkinWeightsPaintToolPropertiesCustomVersion::SkinWeightPaintToolClampStrengthToUnit;
 		SaveProperties(RestoreToTool, CacheIdentifier);
@@ -1368,6 +1369,11 @@ FName USkinWeightsPaintToolProperties::GetDesiredSkinWeightProfileForTool() cons
 FSkinWeightBrushConfig& USkinWeightsPaintToolProperties::GetBrushConfig()
 {
 	return *BrushConfigs[BrushMode];
+}
+
+float USkinWeightsPaintToolProperties::GetBrushModeValueMax() const
+{
+	return BrushMode == EWeightEditOperation::Multiply ? 2.0f : 1.0f;
 }
 
 void FMultiBoneWeightEdits::MergeSingleEdit(
@@ -2432,6 +2438,18 @@ void USkinWeightsPaintTool::Setup()
 	BrushStampIndicator->SecondaryLineThickness = 1.0f;
 	BrushStampIndicator->SecondaryLineColor = FLinearColor::Yellow;
 	RecalculateBrushRadius();
+
+	if (BrushEditBehavior.IsValid())
+	{
+		BrushEditBehavior->VerticalProperty.SetValueFunc = [this](float NewValue)
+		{
+			WeightToolProperties->BrushStrength = FMath::Clamp(NewValue, 0.0f, WeightToolProperties->GetBrushModeValueMax());
+#if WITH_EDITOR
+			FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UBrushBaseProperties, BrushStrength)));
+			WeightToolProperties->PostEditChangeProperty(PropertyChangedEvent);
+#endif
+		};
+	}
 
 	// default to the root bone as current bone
 	PendingCurrentBone = CurrentBone = RefSkeleton.IsValidIndex(0)? RefSkeleton.GetBoneName(0) : NAME_None;
@@ -3501,9 +3519,9 @@ float USkinWeightsPaintTool::CalculateBrushStrengthToUse(EWeightEditOperation Ed
 		}
 	case EWeightEditOperation::Multiply:
 		{
-			// Ctrl shifts the multiplier from 'x' (raw attenuate, slider in [0,1])
-			// to '1 + x' (amplify, effective range [1,2]).
-			UseStrength = bInvertStroke ? (1.0f + UseStrength) : UseStrength;
+			// The slider already spans the full [0,2] multiplier range, so Ctrl is repurposed
+			// as an eraser: multiplying by 0 drives the bone's weight to zero on the stamp.
+			UseStrength = bInvertStroke ? 0.0f : UseStrength;
 			break;
 		}
 	case EWeightEditOperation::Relax:
