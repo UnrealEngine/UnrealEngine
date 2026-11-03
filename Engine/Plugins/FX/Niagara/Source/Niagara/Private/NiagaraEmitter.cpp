@@ -534,7 +534,16 @@ void UNiagaraEmitter::Serialize(FArchive& Ar)
 	
 #endif
 	Super::Serialize(Ar);
-	
+
+#if STATS
+	if (Ar.IsLoading() && Ar.IsTransacting())
+	{
+		for (FVersionedNiagaraEmitterData& Data : VersionData)
+		{
+			Data.StatDatabase.Init();
+		}
+	}
+#endif
 
 	Ar.UsingCustomVersion(FNiagaraCustomVersion::GUID);
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);

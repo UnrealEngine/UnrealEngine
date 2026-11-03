@@ -3058,6 +3058,12 @@ void FNiagaraSystemViewModel::EmitterHandleNameChanged()
 
 void FNiagaraSystemViewModel::EmitterPropertyChanged()
 {
+	// Mid-transaction graph pin links are unresolved, so defer the reset to the next tick.
+	if (GIsTransacting)
+	{
+		RequestResetSystem();
+		return;
+	}
 	ResetSystem(ETimeResetMode::AllowResetTime, EMultiResetMode::AllowResetAllInstances, EReinitMode::ReinitializeSystem);
 }
 
