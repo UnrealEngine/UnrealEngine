@@ -389,14 +389,14 @@ UClass* FField::GetOwnerClass() const
 UStruct* FField::GetOwnerStruct() const
 {
 	UObject* Obj = GetOwnerUObject();
-	do
+	while (Obj)
 	{
 		if (UStruct* Result = Cast<UStruct>(Obj))
 		{
 			return Result;
 		}
 		Obj = Obj->GetOuter();
-	} while (Obj);
+	}
 
 	return nullptr;
 }
