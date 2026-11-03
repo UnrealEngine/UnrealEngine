@@ -2922,6 +2922,11 @@ bool USkeletalMesh::CommitMeshDescription(
 	}
 
 	FSkeletalMeshSourceModel& SourceModel = GetSourceModel(InLODIndex);
+	if (!ensure(SourceModel.IsInitialized()))
+	{
+		return false;
+	}
+
 	const bool bUseHashAsGuid = !InParams.bForceUpdate;
 	SourceModel.CommitMeshDescription(bUseHashAsGuid);
 
@@ -3141,14 +3146,14 @@ bool USkeletalMesh::CommitMeshDescription(
 		}
 	}
 
-	if (ensure(GetImportedModel()->LODModels.IsValidIndex(InLODIndex)))
+	const FMeshDescriptionBulkData* BulkData = SourceModel.GetMeshDescriptionBulkData();
+	if (BulkData && ensure(GetImportedModel()->LODModels.IsValidIndex(InLODIndex)))
 	{
-		const FMeshDescriptionBulkData& BulkData = SourceModel.MeshDescriptionBulkData->GetBulkData();
 		FSkeletalMeshLODModel& LODModel = GetImportedModel()->LODModels[InLODIndex];
-		
-		LODModel.RawSkeletalMeshBulkDataID = BulkData.GetUnversionedIdString();
-		LODModel.bIsBuildDataAvailable = !BulkData.IsEmpty();
-		LODModel.bIsRawSkeletalMeshBulkDataEmpty = BulkData.IsEmpty();
+
+		LODModel.RawSkeletalMeshBulkDataID = BulkData->GetUnversionedIdString();
+		LODModel.bIsBuildDataAvailable = !BulkData->IsEmpty();
+		LODModel.bIsRawSkeletalMeshBulkDataEmpty = BulkData->IsEmpty();
 	}
 	
 
@@ -3803,7 +3808,11 @@ void USkeletalMesh::PostLoadRecoverConvertLODModelsToMeshDescription()
 			const FSkeletalMeshLODModel& LODModel = GetImportedModel()->LODModels[LODIndex];
 			FMeshDescription MeshDescription;
 			LODModel.GetMeshDescription(this, LODIndex, MeshDescription);
-			CreateMeshDescription(LODIndex, MoveTemp(MeshDescription));
+			if (CreateMeshDescription(LODIndex, MoveTemp(MeshDescription)) == nullptr)
+			{
+				// Nothing was recovered, so leave settings alone rather than clearing them for a mesh that still has to be regenerated.
+				continue;
+			}
 			CommitMeshDescription(LODIndex);
 			
 			// Ensure normals aren't automatically computed when we rebuild.
@@ -3951,6 +3960,22 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 
 	if (!GetOutermost()->bIsCookedForEditor)
 	{
+		// SetNumSourceModels only initializes the entries it adds, so a source model that was serialized without its bulk data sub-object
+		// stays uninitialized forever and faults the first time anything asks it for a mesh description.
+		// Repair those here, while we are still on the game thread and before the async build worker gets hold of the mesh.
+		const int32 NumSourceModels = GetNumSourceModels();
+		for (int32 SourceModelIndex = 0; SourceModelIndex < NumSourceModels; ++SourceModelIndex)
+		{
+			FSkeletalMeshSourceModel& SourceModel = GetSourceModel(SourceModelIndex);
+			if (!SourceModel.IsInitialized())
+			{
+				UE_ASSET_LOG(LogSkeletalMesh, Warning, this,
+					TEXT("Source model for LOD %d has no mesh description bulk data; reinitializing it. "
+					"The imported geometry for this LOD may have been lost."), SourceModelIndex);
+				SourceModel.Initialize(this);
+			}
+		}
+		
 		// If LODInfo is missing - create array of correct size.
 		while (GetLODNum() < GetImportedModel()->LODModels.Num())
 		{
