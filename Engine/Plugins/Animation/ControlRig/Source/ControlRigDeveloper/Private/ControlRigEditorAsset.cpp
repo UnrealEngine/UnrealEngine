@@ -1679,7 +1679,8 @@ void IControlRigEditorAssetInterface::HandlePackageDone()
 	const bool bStoreWasInitialized = EnumHasAnyFlags(GetHierarchySettings().PromiseStore.GetFlags(), ERigPromiseStoreFlags::CRP_Initialized);
 
 	const bool bNeedsPromiseUpgrade = 
-		!IsRunningCookCommandlet() &&
+		GIsEditor &&
+		!IsRunningCommandlet() &&
 		!bStoreWasInitialized &&
 		UE::ControlRig::Promises::ArePromisesEnabled();
 
