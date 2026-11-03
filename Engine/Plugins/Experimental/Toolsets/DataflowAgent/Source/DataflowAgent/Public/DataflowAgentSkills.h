@@ -16,7 +16,7 @@ class UDataflowGraphEditingSkill : public UAgentSkill
 public:
 	UDataflowGraphEditingSkill()
 	{
-		Description = TEXT("Skill for generating and editing Dataflow graphs (simulation / deformation nodes)");
+		Description = TEXT("Creating or editing a Dataflow graph, or creating a Dataflow-hosting asset from a template (cloth, geometry collection, flesh, groom).");
 	}
 
 protected:

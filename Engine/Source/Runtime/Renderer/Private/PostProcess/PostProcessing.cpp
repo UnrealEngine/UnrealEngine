@@ -1884,14 +1884,34 @@ void AddPostProcessingPasses(
 	{
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeSkyAtmosphere, OverrideOutput);
-		SceneColor = AddSkyAtmosphereDebugPasses(GraphBuilder, Scene, *View.Family, View, SceneColor);
+
+		FScreenPassTexture DebugColorOutput = AddSkyAtmosphereDebugPasses(GraphBuilder, Scene, *View.Family, View, SceneColor);
+		if (OverrideOutput.IsValid())
+		{
+			AddDrawTexturePass(GraphBuilder, View, DebugColorOutput, OverrideOutput);
+			SceneColor = OverrideOutput;
+		}
+		else
+		{
+			SceneColor = DebugColorOutput;
+		}
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeSkyLightIlluminanceMeter))
 	{
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeSkyLightIlluminanceMeter, OverrideOutput);
-		SceneColor = ProcessAndRenderIlluminanceMeter(GraphBuilder, View, SceneColor);
+
+		FScreenPassTexture DebugColorOutput = ProcessAndRenderIlluminanceMeter(GraphBuilder, View, SceneColor);
+		if (OverrideOutput.IsValid())
+		{
+			AddDrawTexturePass(GraphBuilder, View, DebugColorOutput, OverrideOutput);
+			SceneColor = OverrideOutput;
+		}
+		else
+		{
+			SceneColor = DebugColorOutput;
+		}
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeLightFunctionAtlas))
@@ -3767,7 +3787,17 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	{
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeSkyLightIlluminanceMeter, OverrideOutput);
-		SceneColor = ProcessAndRenderIlluminanceMeter(GraphBuilder, View, SceneColor);
+
+		FScreenPassTexture DebugColorOutput = ProcessAndRenderIlluminanceMeter(GraphBuilder, View, SceneColor);
+		if (OverrideOutput.IsValid())
+		{
+			AddDrawTexturePass(GraphBuilder, View, DebugColorOutput, OverrideOutput);
+			SceneColor = OverrideOutput;
+		}
+		else
+		{
+			SceneColor = DebugColorOutput;
+		}
 	}
 #endif
 

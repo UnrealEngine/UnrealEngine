@@ -247,8 +247,7 @@ UEdGraphNode* FMaterialGraphSchemaAction_NewNamedRerouteUsage::PerformAction(cla
 	if (NewExpression)
 	{
 		auto* Usage = CastChecked<UMaterialExpressionNamedRerouteUsage>(NewExpression);
-		Usage->Declaration = Declaration;
-		Usage->DeclarationGuid = Declaration->VariableGuid;
+		Usage->SetDeclaration(Declaration);
 		NewExpression->GraphNode->AutowireNewNode(FromPin);
 		return NewExpression->GraphNode;
 	}

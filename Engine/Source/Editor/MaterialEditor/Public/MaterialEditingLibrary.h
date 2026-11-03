@@ -15,6 +15,8 @@
 
 class UMaterialExpressionComment;
 class UMaterialExpressionMaterialFunctionCall;
+class UMaterialExpressionNamedRerouteDeclaration;
+class UMaterialExpressionNamedRerouteUsage;
 class UMaterialFunction;
 class UMaterialInstance;
 class FMaterialUpdateContext;
@@ -335,6 +337,8 @@ public:
 
 	/**
 	 *	Trigger a recompile of a material. Must be performed after making changes to the graph to have changes reflected.
+	 *	Blocks until the material's shader map finishes compiling, so that errors raised by the shader compiler are
+	 *	reported alongside translation errors.
 	 *  @return Any compiler error messages produced during compilation. Empty if compilation succeeded.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
@@ -434,6 +438,20 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API void GetMaterialExpressionNodePosition(UMaterialExpression* MaterialExpression, int32& NodePosX, int32& NodePosY);
 
+	/**
+	 * Position of the material's output (root) node in the graph. Raises if Material is null.
+	 * In Python the outputs come back as the tuple (x, y).
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API void GetMaterialRootNodePosition(UMaterial* Material, int32& OutX, int32& OutY);
+
+	/**
+	 * Moves the material's output (root) node, and marks the material's package dirty. If a Material Editor is open
+	 * on the material, its graph shows the node at the new position too. Raises if Material is null.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API void SetMaterialRootNodePosition(UMaterial* Material, int32 X, int32 Y);
+
 	/** Get the list of textures used by a material */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing", meta = (DeprecatedFunction, DeprecationMessage = "Use GetMaterialUsedTextures instead since it works with Material Instances."))
 	static UE_API TArray<UTexture*> GetUsedTextures(UMaterial* Material);
@@ -502,7 +520,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API float GetMaterialInstanceScalarParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
 
-	/** Set the scalar (float) parameter value for a Material Instance */
+	/**
+	 * Set the scalar (float) parameter value for a Material Instance. Parameter existence is not validated.
+	 * @return true for a non-null instance, including unchanged values; false for a null instance.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API bool SetMaterialInstanceScalarParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, float Value, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
 
@@ -511,7 +532,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API UTexture* GetMaterialInstanceTextureParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
 
-	/** Set the texture parameter value for a Material Instance */
+	/**
+	 * Set the texture parameter value for a Material Instance. Parameter existence is not validated.
+	 * @return true for a non-null instance, including unchanged values; false for a null instance.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API bool SetMaterialInstanceTextureParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, UTexture* Value, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
 
@@ -520,7 +544,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API URuntimeVirtualTexture* GetMaterialInstanceRuntimeVirtualTextureParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
 
-	/** Set the texture parameter value for a Material Instance */
+	/**
+	 * Set the runtime virtual texture parameter value for a Material Instance. Parameter existence is not validated.
+	 * @return true for a non-null instance, including unchanged values; false for a null instance.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API bool SetMaterialInstanceRuntimeVirtualTextureParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, URuntimeVirtualTexture* Value, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
 
@@ -529,7 +556,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API USparseVolumeTexture* GetMaterialInstanceSparseVolumeTextureParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
 
-	/** Set the texture parameter value for a Material Instance */
+	/**
+	 * Set the sparse volume texture parameter value for a Material Instance. Parameter existence is not validated.
+	 * @return true for a non-null instance, including unchanged values; false for a null instance.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API bool SetMaterialInstanceSparseVolumeTextureParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, USparseVolumeTexture* Value, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
 
@@ -545,7 +575,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API FLinearColor GetMaterialInstanceVectorParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
 
-	/** Set the vector parameter value for a Material Instance */
+	/**
+	 * Set the vector parameter value for a Material Instance. Parameter existence is not validated.
+	 * @return true for a non-null instance, including unchanged values; false for a null instance.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API bool SetMaterialInstanceVectorParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, FLinearColor Value, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
 
@@ -553,7 +586,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API bool GetMaterialInstanceStaticSwitchParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter);
 
-	/** Set the static switch parameter value for a Material Instance */
+	/**
+	 * Set the static switch parameter value for a Material Instance. Parameter existence is not validated.
+	 * @return true for a non-null instance, including unchanged values; false for a null instance.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API bool SetMaterialInstanceStaticSwitchParameterValue(UMaterialInstanceConstant* Instance, FName ParameterName, bool Value, EMaterialParameterAssociation Association = EMaterialParameterAssociation::GlobalParameter, bool bUpdateMaterialInstance = true);
 
@@ -825,6 +861,66 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	static UE_API TArray<FMaterialFunctionOutputInfo> GetMaterialFunctionOutputs(UMaterialFunctionInterface* Function);
+
+	/**
+	 * Adds a Named Reroute Declaration node to a Material or MaterialFunction. Wire a value into it with
+	 * ConnectMaterialExpressions, then read that value anywhere in the asset through usages made with
+	 * CreateNamedRerouteUsage. If another declaration in the asset already has Name, the new one gets a numbered name,
+	 * as in the editor; read the final name with get_editor_property("name").
+	 * Raises if the asset is neither a Material nor a MaterialFunction, or if Name is None.
+	 *
+	 * Like AddCommentBox, this edits the asset itself, not the copy an open Material Editor works on. The same applies
+	 * to CreateNamedRerouteUsage and SetNamedRerouteDeclaration.
+	 *
+	 * @param	MaterialOrFunction	Material or MaterialFunction asset to add the node to
+	 * @param	Name				Name shown on the declaration and on its usages
+	 * @param	NodeColor			Color of the declaration and of its usages
+	 * @param	NodePosX			Graph-space X of the new node
+	 * @param	NodePosY			Graph-space Y of the new node
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API UMaterialExpressionNamedRerouteDeclaration* CreateNamedRerouteDeclaration(UObject* MaterialOrFunction, FName Name, FLinearColor NodeColor, int32 NodePosX = 0, int32 NodePosY = 0);
+
+	/**
+	 * Sets the name and color of a Named Reroute Declaration. Its usages show the new name and color, since they read
+	 * both from the declaration. If another declaration in the asset already has Name, this one gets a numbered name,
+	 * as in the editor. The material is not recompiled, because neither the name nor the color affects its shaders;
+	 * set_editor_property on either one recompiles it.
+	 * Raises if Declaration is null, has been deleted, or is not in a Material or MaterialFunction, or if Name is None.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API void UpdateNamedRerouteDeclaration(UMaterialExpressionNamedRerouteDeclaration* Declaration, FName Name, FLinearColor NodeColor);
+
+	/**
+	 * Adds a Named Reroute Usage node that outputs the value wired into Declaration, in the same asset and graph as the
+	 * declaration. A usage made with CreateMaterialExpression has no declaration and fails to compile until it is bound
+	 * with SetNamedRerouteDeclaration.
+	 * Raises if Declaration is null, has been deleted, or is not in a Material or MaterialFunction.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API UMaterialExpressionNamedRerouteUsage* CreateNamedRerouteUsage(UMaterialExpressionNamedRerouteDeclaration* Declaration, int32 NodePosX = 0, int32 NodePosY = 0);
+
+	/**
+	 * Makes Usage read from Declaration instead of the declaration it had, if any. Other usages are not affected.
+	 * Raises if either node is null, has been deleted, or is not in a Material or MaterialFunction, or if the two are in
+	 * different assets.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API void SetNamedRerouteDeclaration(UMaterialExpressionNamedRerouteUsage* Usage, UMaterialExpressionNamedRerouteDeclaration* Declaration);
+
+	/**
+	 * Returns the declaration a Named Reroute Usage reads from, or None if it has none or its declaration has been
+	 * deleted. Raises if Usage is null, has been deleted, or is not in a Material or MaterialFunction.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API UMaterialExpressionNamedRerouteDeclaration* GetNamedRerouteDeclaration(UMaterialExpressionNamedRerouteUsage* Usage);
+
+	/**
+	 * Returns every Named Reroute Usage that reads from Declaration, in any graph of its asset.
+	 * Raises if Declaration is null, has been deleted, or is not in a Material or MaterialFunction.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API TArray<UMaterialExpressionNamedRerouteUsage*> GetNamedRerouteUsages(UMaterialExpressionNamedRerouteDeclaration* Declaration);
 
 private:
 	static void RecompileMaterialInternal(const TArray<UMaterial*>& Material, const FOnItemComplete* OnItemComplete);
