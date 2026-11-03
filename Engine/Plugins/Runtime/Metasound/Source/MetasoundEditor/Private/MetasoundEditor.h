@@ -176,6 +176,11 @@ namespace Metasound::Editor
 		virtual void Play() override;
 		virtual void Stop() override;
 
+		/** Plays from StartTime seconds in. Returns false when nothing started, as when the graph has errors. */
+		bool Play(float StartTime);
+
+		bool HasGraphErrors() const { return HighestMessageSeverity == EMessageSeverity::Error; }
+
 		/** Returns whether or not template visibility settings should be ignored (for debugging/development) */
 		static bool IgnoreDocTemplateVisibilitySettings();
 
