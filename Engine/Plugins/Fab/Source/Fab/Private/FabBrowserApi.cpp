@@ -1,39 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FabBrowserApi.h"
-#include "FabActiveWorkflowRegistry.h"
+#include "FabAssetInstaller.h"
 #include "FabAuthentication.h"
 #include "FabBrowser.h"
+#include "FabModule.h"
 #include "FabSettings.h"
 #include "FabLog.h"
 #include "FabWebLog.h"
-#include "FabWorkflowFactoryRegistry.h"
 
+#include "Async/Async.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Interfaces/IPluginManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Internationalization/Culture.h"
 #include "Misc/EngineVersion.h"
-#include "Workflows/GenericImportWorkflow.h"
-#include "Workflows/PackImportWorkflow.h"
-#include "Workflows/QuixelImportWorkflow.h"
 #include "Workflows/GenericDragDropWorkflow.h"
-#include "Workflows/MetaHumanImportWorkflow.h"
-#include "Workflows/PluginInstallWorkflow.h"
 #include "Workflows/QuixelDragDropWorkflow.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FabBrowserApi)
-
-namespace
-{
-	void StartWorkflow(const TSharedRef<IFabWorkflow>& InWorkflow)
-	{
-		if (FFabActiveWorkflowRegistry::TryAddWorkflow(InWorkflow))
-		{
-			InWorkflow->Execute();
-		}
-	}
-}
 
 void UFabBrowserApi::BeginDestroy()
 {
@@ -90,101 +75,17 @@ void UFabBrowserApi::ExecuteOnLogEventCallback(const FString& JSONPayload) const
 
 void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
 {
-	FAB_LOG("Add listing to project - %s", *AssetMetadata.AssetId);
-	FAB_LOG("Listing type - %s", *AssetMetadata.AssetType);
-
-	if (AssetMetadata.AssetType == "unreal-engine")
-	{
-		const FString BaseUrls = FString::Join(AssetMetadata.DistributionPointBaseUrls, TEXT(","));
-		FAB_LOG("Base Url %s", *BaseUrls);
-
-		FString FinalDownloadUrl = DownloadUrl;
-		if (DownloadUrl.StartsWith(TEXT("\\\\")))
-		{
-			FinalDownloadUrl = DownloadUrl.Replace(TEXT("\\\\"), TEXT("file://"));
-		}
-
-		const TSharedRef<FPackImportWorkflow> PackImportWorkflow = MakeShared<FPackImportWorkflow>(
-			AssetMetadata.AssetId, AssetMetadata.AssetName, FinalDownloadUrl, BaseUrls);
-		if (FFabActiveWorkflowRegistry::TryAddWorkflow(PackImportWorkflow))
-		{
-			AsyncTask(ENamedThreads::Type::GameThread, [PackImportWorkflow]()
-			{
-				PackImportWorkflow->Execute();
-			});
-		}
-
-		return;
-	}
-
-	if (AssetMetadata.IsQuixel)
-	{
-		const TSharedRef<FQuixelImportWorkflow> QuixelImportWorkflow = MakeShared<FQuixelImportWorkflow>(
-			AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl);
-		StartWorkflow(QuixelImportWorkflow);
-		return;
-	}
-
-	if (AssetMetadata.AssetType == "gltf" || AssetMetadata.AssetType == "glb" || AssetMetadata.AssetType == "fbx")
-	{
-		const TSharedRef<FGenericImportWorkflow> InterchangeImportWorkflow = MakeShared<FGenericImportWorkflow>(
-			AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl);
-		StartWorkflow(InterchangeImportWorkflow);
-		return;
-	}
-
-	if (AssetMetadata.AssetType == "metahuman")
-	{
-		const TSharedRef<FMetaHumanImportWorkflow> MetaHumanImportWorkflow = MakeShared<FMetaHumanImportWorkflow>(
-			AssetMetadata.AssetId, AssetMetadata.AssetName, DownloadUrl);
-		StartWorkflow(MetaHumanImportWorkflow);
-		return;
-	}
-
-	if (const TSharedPtr<IFabWorkflowFactory> ImportWorkflowFactory = FFabWorkflowFactoryRegistry::GetFactory(AssetMetadata.AssetType))
-	{
-		const TSharedPtr<IFabWorkflow> ImportWorkflow = ImportWorkflowFactory->Create(AssetMetadata, DownloadUrl);
-		if (!ImportWorkflow.IsValid())
-		{
-			FAB_LOG_ERROR("Workflow factory returned no workflow for asset type %s", *AssetMetadata.AssetType);
-			return;
-		}
-
-		StartWorkflow(ImportWorkflow.ToSharedRef());
-		return;
-	}
-
-	FAB_LOG_ERROR("Asset type not handled %s", *AssetMetadata.AssetType);
+	IFabModule::Get().InstallAsset(DownloadUrl, AssetMetadata);
 }
 
 void UFabBrowserApi::InstallToProject(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
 {
-	FAB_LOG("Install plugin to project - %s", *AssetMetadata.AssetId);
-
-	FString FinalDownloadUrl = DownloadUrl;
-	if (DownloadUrl.StartsWith(TEXT("\\\\")))
-	{
-		FinalDownloadUrl = DownloadUrl.Replace(TEXT("\\\\"), TEXT("file://"));
-	}
-
-	const FString BaseUrls = FString::Join(AssetMetadata.DistributionPointBaseUrls, TEXT(","));
-	const TSharedRef<FPluginInstallWorkflow> PluginInstallWorkflow = MakeShared<FPluginInstallWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, FinalDownloadUrl, BaseUrls, false);
-	StartWorkflow(PluginInstallWorkflow);
+	IFabModule::Get().InstallPlugin(DownloadUrl, AssetMetadata, /*bInstallToEngine*/ false);
 }
 
 void UFabBrowserApi::InstallToEngine(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
 {
-	FAB_LOG("Install plugin to engine - %s", *AssetMetadata.AssetId);
-
-	FString FinalDownloadUrl = DownloadUrl;
-	if (DownloadUrl.StartsWith(TEXT("\\\\")))
-	{
-		FinalDownloadUrl = DownloadUrl.Replace(TEXT("\\\\"), TEXT("file://"));
-	}
-
-	const FString BaseUrls = FString::Join(AssetMetadata.DistributionPointBaseUrls, TEXT(","));
-	const TSharedRef<FPluginInstallWorkflow> PluginInstallWorkflow = MakeShared<FPluginInstallWorkflow>(AssetMetadata.AssetId, AssetMetadata.AssetName, FinalDownloadUrl, BaseUrls, true);
-	StartWorkflow(PluginInstallWorkflow);
+	IFabModule::Get().InstallPlugin(DownloadUrl, AssetMetadata, /*bInstallToEngine*/ true);
 }
 
 void UFabBrowserApi::DragStart(const FFabAssetMetadata& AssetMetadata)
@@ -199,13 +100,13 @@ void UFabBrowserApi::DragStart(const FFabAssetMetadata& AssetMetadata)
 			AssetMetadata.AssetName,
 			AssetMetadata.ListingType
 		);
-		StartWorkflow(QuixelDragDropWorkflow);
+		FabAssetInstaller::StartWorkflow(QuixelDragDropWorkflow);
 	}
 	else
 	{
 		const TSharedRef<FGenericDragDropWorkflow> DragDropWorkflow = MakeShared<FGenericDragDropWorkflow>(
 			AssetMetadata.AssetId, AssetMetadata.AssetName);
-		StartWorkflow(DragDropWorkflow);
+		FabAssetInstaller::StartWorkflow(DragDropWorkflow);
 	}
 }
 
@@ -217,7 +118,8 @@ void UFabBrowserApi::OnDragInfoSuccess(const FString& DownloadUrl, const FFabAss
 		return;
 	}
 
-	OnSignedUrlGenerated().Broadcast(DownloadUrl, AssetMetadata);
+	// An empty url, as a refused one becomes, cancels the drag workflow waiting on it.
+	OnSignedUrlGenerated().Broadcast(FabAssetInstaller::NormalizeDownloadUrl(DownloadUrl), AssetMetadata);
 }
 
 void UFabBrowserApi::OnDragInfoFailure(const FString& AssetId)
@@ -404,14 +306,10 @@ void UFabBrowserApi::LogVerbose(const FString& Payload)
 
 FString UFabBrowserApi::GetAuthToken()
 {
-	const UFabSettings* FabSettings = GetDefault<UFabSettings>();
-	if (!FabSettings->CustomAuthToken.IsEmpty())
-	{
-		FAB_LOG("Returning custom auth token: %s", *FabSettings->CustomAuthToken);
-		return FabSettings->CustomAuthToken;
-	}
-
-	return FabAuthentication::GetAuthToken();
+	// Shared with the native API clients rather than kept as a second copy of the same rule. The
+	// two drifting apart is exactly the failure this is prone to: the web app would honour
+	// CustomAuthToken while a native request against the same local Fab did not.
+	return FabAuthentication::GetApiAuthToken();
 }
 
 FString UFabBrowserApi::GetRefreshToken()

@@ -59,6 +59,18 @@ bool FFabActiveWorkflowRegistry::TryAddWorkflow(const TSharedRef<IFabWorkflow>& 
 	return true;
 }
 
+bool FFabActiveWorkflowRegistry::IsInFlight(const FString& AssetId)
+{
+	FScopeLock Lock(&RegistryLock);
+
+	return Workflows.ContainsByPredicate(
+		[&AssetId](const TSharedRef<IFabWorkflow>& Workflow)
+		{
+			return Workflow->AssetId == AssetId;
+		}
+	);
+}
+
 void FFabActiveWorkflowRegistry::Shutdown()
 {
 	TArray<TSharedRef<IFabWorkflow>> Released;
