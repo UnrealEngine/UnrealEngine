@@ -36,6 +36,39 @@ void FMediaIOCoreSamples::EnableTimedDataChannels(ITimedDataInput* Input, EMedia
 	CaptionSamples.EnableChannel(Input, EnumHasAnyFlags(SampleTypes, EMediaIOSampleType::Caption));
 }
 
+bool FMediaIOCoreSamples::IsTimedDataChannelEnabled(EMediaIOSampleType SampleTypes) const
+{
+	return (EnumHasAnyFlags(SampleTypes, EMediaIOSampleType::Video) && VideoSamples.IsChannelEnabled())
+		|| (EnumHasAnyFlags(SampleTypes, EMediaIOSampleType::Audio) && AudioSamples.IsChannelEnabled())
+		|| (EnumHasAnyFlags(SampleTypes, EMediaIOSampleType::Metadata) && MetadataSamples.IsChannelEnabled())
+		|| (EnumHasAnyFlags(SampleTypes, EMediaIOSampleType::Subtitles) && SubtitleSamples.IsChannelEnabled())
+		|| (EnumHasAnyFlags(SampleTypes, EMediaIOSampleType::Caption) && CaptionSamples.IsChannelEnabled());
+}
+
+void FMediaIOCoreSamples::FlushSampleTypes(EMediaIOSampleType SampleTypes)
+{
+	if (EnumHasAnyFlags(SampleTypes, EMediaIOSampleType::Video))
+	{
+		VideoSamples.FlushSamples();
+	}
+	if (EnumHasAnyFlags(SampleTypes, EMediaIOSampleType::Audio))
+	{
+		AudioSamples.FlushSamples();
+	}
+	if (EnumHasAnyFlags(SampleTypes, EMediaIOSampleType::Metadata))
+	{
+		MetadataSamples.FlushSamples();
+	}
+	if (EnumHasAnyFlags(SampleTypes, EMediaIOSampleType::Subtitles))
+	{
+		SubtitleSamples.FlushSamples();
+	}
+	if (EnumHasAnyFlags(SampleTypes, EMediaIOSampleType::Caption))
+	{
+		CaptionSamples.FlushSamples();
+	}
+}
+
 void FMediaIOCoreSamples::InitializeVideoBuffer(const FMediaIOSamplingSettings& InSettings)
 {
 	VideoSamples.UpdateSettings(InSettings);

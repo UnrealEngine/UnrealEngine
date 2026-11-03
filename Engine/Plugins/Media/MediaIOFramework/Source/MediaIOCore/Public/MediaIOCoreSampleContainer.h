@@ -52,6 +52,8 @@ public:
 	/** Update this sample container settings */
 	void UpdateSettings(const FMediaIOSamplingSettings& InSettings)
 	{
+		// Samples can be added on another thread, which reads the buffer size.
+		FScopeLock Lock(&CriticalSection);
 		EvaluationSettings = InSettings;
 		ResetBufferStats();
 	}
@@ -151,6 +153,11 @@ public:
 				Input->RemoveChannel(this);
 			}
 		}
+	}
+
+	bool IsChannelEnabled() const
+	{
+		return bIsChannelEnabled;
 	}
 
 public:

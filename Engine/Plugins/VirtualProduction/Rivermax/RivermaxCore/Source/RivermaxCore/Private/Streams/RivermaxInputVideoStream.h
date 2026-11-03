@@ -126,7 +126,6 @@ namespace UE::RivermaxCore::Private
 	protected:
 		//~ Begin FRivermaxInStream interface
 		virtual void OnPreInitialize(IRivermaxCoreModule& RivermaxModule) override;
-		virtual void OnPreThreadStop() override;
 		virtual void OnPostThreadStop() override;
 		virtual FString GetThreadName() const override;
 		virtual bool GetGPUDirectSupported() const override;

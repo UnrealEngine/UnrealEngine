@@ -127,8 +127,7 @@ void FNDIMediaModule::StartupModule()
 		return;
 	}
 
-	DeviceProvider = MakeShared<FNDIDeviceProvider>();
-	IMediaIOCoreModule::Get().RegisterDeviceProvider(DeviceProvider.Get());
+	RegisterDeviceProvider();
 }
 
 void FNDIMediaModule::ShutdownModule()
@@ -147,15 +146,37 @@ void FNDIMediaModule::ShutdownModule()
 		MediaModule->UnregisterPlayerFactory(*this);
 	}
 
-	if (DeviceProvider.IsValid() && IMediaIOCoreModule::IsAvailable())
+	UnregisterDeviceProvider();
+
+	StreamReceiverManager.Reset();
+
+	NDILib.Reset();
+}
+
+void FNDIMediaModule::RegisterDeviceProvider()
+{
+	if (DeviceProvider.IsValid())
+	{
+		return;
+	}
+
+	DeviceProvider = MakeShared<FNDIDeviceProvider>();
+	IMediaIOCoreModule::Get().RegisterDeviceProvider(DeviceProvider.Get());
+}
+
+void FNDIMediaModule::UnregisterDeviceProvider()
+{
+	if (!DeviceProvider.IsValid())
+	{
+		return;
+	}
+
+	if (IMediaIOCoreModule::IsAvailable())
 	{
 		IMediaIOCoreModule::Get().UnregisterDeviceProvider(DeviceProvider.Get());
 	}
-	DeviceProvider.Reset();
 
-	StreamReceiverManager.Reset();
-	
-	NDILib.Reset();
+	DeviceProvider.Reset();
 }
 
 TSharedPtr<FNDISourceFinder> FNDIMediaModule::GetFindInstance()
@@ -352,6 +373,11 @@ void FNDIMediaModule::OnRuntimeLibrarySettingsChanged(const UNDIMediaSettings* I
 		{
 			NDILib = NewNDILib;
 			UpdateLibraryFullPath(GetMutableDefault<UNDIMediaSettings>(), NDILib);
+
+			// The library can become available after startup, so the provider is registered here as
+			// well. Without it the factory advertises full playability while GetDeviceProvider()
+			// stays null, leaving source enumeration empty for the rest of the session.
+			RegisterDeviceProvider();
 		}
 		else if (NDILib && NDILib->IsLoaded())
 		{
@@ -361,6 +387,11 @@ void FNDIMediaModule::OnRuntimeLibrarySettingsChanged(const UNDIMediaSettings* I
 		{
 			UE_LOGF(LogNDIMedia, Warning, "No NDI runtime library could be loaded.");
 			UpdateLibraryFullPath(GetMutableDefault<UNDIMediaSettings>(), NDILib);
+
+			// Defensive: a loaded library is never swapped out for one that fails, since that takes
+			// the branch above and keeps the working library. Nothing can be enumerated without a
+			// library, so do not leave a provider registered either way.
+			UnregisterDeviceProvider();
 		}
 	}
 	else

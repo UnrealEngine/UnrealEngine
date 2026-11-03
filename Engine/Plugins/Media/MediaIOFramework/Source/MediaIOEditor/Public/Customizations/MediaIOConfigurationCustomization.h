@@ -5,6 +5,7 @@
 #include "Customizations/MediaIOCustomizationBase.h"
 #include "Input/Reply.h"
 #include "MediaIOCoreDefinitions.h"
+#include "Misc/Optional.h"
 
 #define UE_API MEDIAIOEDITOR_API
 
@@ -36,6 +37,12 @@ private:
 	TWeakPtr<SWidget> PermutationSelector;
 	FMediaIOConfiguration SelectedConfiguration;
 	bool bAutoDetectFormat = false;
+
+	/** The saved device when it isn't listed. Its entry in the selector has UnlistedDeviceIdentifier, and Apply saves this device. */
+	TOptional<FMediaIODevice> UnlistedDevice;
+
+	/** The identifier of the unlisted saved device's entry in the selector, which no listed device has. */
+	int32 UnlistedDeviceIdentifier = INDEX_NONE;
 	/** List of customized objects. */
 	TArray<TWeakObjectPtr<UObject>> Objects;
 };

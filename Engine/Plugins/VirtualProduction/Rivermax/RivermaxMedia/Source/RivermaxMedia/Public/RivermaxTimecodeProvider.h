@@ -9,6 +9,11 @@
 
 class UEngine;
 
+namespace UE::RivermaxCore
+{
+	class IRivermaxManager;
+}
+
 
 /**
  * Timecode provider based on time returned by Rivermax GetTime API
@@ -67,6 +72,12 @@ public:
 	int32 DaylightSavingTimeHourOffset = 0;
 
 private:
+
+	/** Called when Rivermax manager has completed its initialization, which can happen after the engine initializes the timecode provider. */
+	void OnRivermaxManagerInitialized();
+
+	/** Validates Rivermax library, devices and clock and updates State accordingly. */
+	bool InitializeFromManager(UE::RivermaxCore::IRivermaxManager& Manager);
 
 	/** The current SynchronizationState of the TimecodeProvider*/
 	ETimecodeProviderSynchronizationState State = ETimecodeProviderSynchronizationState::Closed;

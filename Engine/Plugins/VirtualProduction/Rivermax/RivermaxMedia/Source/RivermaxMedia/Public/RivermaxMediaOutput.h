@@ -36,7 +36,7 @@ enum class ERivermaxFrameLockingMode : uint8
 	/** If no frame available, continue */
 	FreeRun,
 
-	/** Blocks RHI thread prior to capture the current frame if no space is available. */
+	/** Blocks the RHI thread after submitting the current frame's conversion if no space is available. */
 	BlockOnReservation,
 };
 

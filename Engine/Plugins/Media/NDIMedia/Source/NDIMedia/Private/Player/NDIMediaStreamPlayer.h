@@ -3,6 +3,8 @@
 #pragma once
 
 #include "HAL/CriticalSection.h"
+#include "HAL/Event.h"
+#include "HAL/Thread.h"
 #include "MediaIOCoreDefinitions.h"
 #include "MediaIOCorePlayerBase.h"
 #include "NDIMediaAPI.h"
@@ -16,6 +18,7 @@ class FNDIMediaBinarySamplePool;
 class FNDIMediaRuntimeLibrary;
 class FNDIMediaTextureSample;
 class FNDIMediaTextureSamplePool;
+class FNDIReceivedVideoFrame;
 class FNDIStreamReceiver;
 
 /**
@@ -46,6 +49,12 @@ public:
 	 */
 	bool PickedSampleHasCustomConverter_RenderThread(FMediaIOCoreTextureSampleBase& InProxySample);
 
+	/** Returns the receiver this player is using, or null while closed. Game thread only. */
+	TSharedPtr<FNDIStreamReceiver> GetReceiver() const
+	{
+		return Receiver;
+	}
+
 protected:
 	//~ Begin FMediaIOCorePlayerBase
 	virtual bool IsHardwareReady() const override;
@@ -64,6 +73,7 @@ protected:
 
 public:
 	//~ Begin ITimedDataInput
+	virtual void SetEvaluationType(ETimedDataInputEvaluationType InEvaluation) override;
 #if WITH_EDITOR
 	virtual const FSlateBrush* GetDisplayIcon() const override;
 #endif
@@ -75,7 +85,7 @@ private:
 #endif
 
 	/** Callback handler for video frame reception. */
-	void HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTime);
+	void HandleVideoFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTime, const TSharedPtr<FNDIReceivedVideoFrame>& InReceivedFrame);
 
 	/** Callback handler for audio frame reception. */
 	void HandleAudioFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_audio_frame_v2_t& InAudioFrame, const FTimespan& InTime);
@@ -83,13 +93,48 @@ private:
 	/** Callback handler for metadata reception. */
 	void HandleMetaDataReceived(FNDIStreamReceiver* InReceiver, FString InData, bool bInAttachedToVideoFrame);
 
-	void VerifyFrameDropCount();
+	/** Callback handler for metadata frames, which are not attached to a video frame. */
+	void HandleMetadataFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_metadata_frame_t& InMetadataFrame, const FTimespan& InTime);
+
+	/** Publishes NDI metadata, a UTF-8 XML string, as a metadata sample. */
+	void AddNdiMetadataSample(const char* InData, const FTimespan& InTime, const FTimecode& InTimecode, const FFrameRate& InFrameRate);
+
+	/**
+	 * Makes a sample of a progressive frame or a field, and queues it now or, if InReleaseSeconds is set, holds it back as
+	 * DeferredField. If InReceivedFrame is set, the sample shows its buffers instead of a copy. Returns the sample, or null
+	 * if the frame could not be made.
+	 */
+	TSharedPtr<FNDIMediaTextureSample> AddVideoFrame(const NDIlib_video_frame_v2_t& InVideoFrame, const FTimespan& InTime, const FTimecode& InTimecode, const TSharedPtr<FNDIReceivedVideoFrame>& InReceivedFrame, double InReleaseSeconds = 0.0);
+
+	/** Queues the held back field now, or once its time has come and the first field has been shown. Called by TickFetch if not now. */
+	void ReleaseDeferredField(bool bInNow);
+
+	/**
+	 * Returns InTime, or just after the last video sample's time if that is later, with platform time evaluation. Samples
+	 * are picked on the order of their times, which frames fetched closer together than they were sent would break, as
+	 * the second field of an interleaved frame is stamped after its arrival.
+	 */
+	FTimespan OrderVideoSampleTime(FTimespan InTime);
 
 	/**
 	 * Queues a frame, or what the deinterlace mode makes of a field: itself, nothing, or a frame made with the other field.
 	 * InNdiTimecode is the source's timecode of the frame, which tells whether two fields belong to the same frame.
 	 */
 	void AddVideoSampleOrField(const TSharedRef<FNDIMediaTextureSample>& InSample, const FFrameRate& InFrameRate, int64 InNdiTimecode);
+
+	void VerifyFrameDropCount();
+
+	/** Receives from Receiver on CaptureThread instead of in TickFetch, if enabled. Game thread only. */
+	void StartCaptureThread();
+
+	/** Stops receiving on CaptureThread and waits for the frame it is handling. Game thread only. */
+	void StopCaptureThread();
+
+	/** Caches the OCIO render resources of OCIOSettings, which samples made on other threads take. Game thread only. */
+	void UpdateOCIOResources();
+
+	/** Gives InSample the OCIO settings, with render resources cached on the game thread if made on another thread. */
+	void SetSampleColorConversion(FNDIMediaTextureSample& InSample);
 
 	/** Update the color settings resulting from Ndi setting + media source overrides. */
 	void UpdateNdiColorSettings();
@@ -153,11 +198,36 @@ private:
 	TSharedPtr<FNDIMediaTextureSample> PendingFirstField;
 	int64 PendingFirstFieldNdiTimecode = 0;
 
-	/** Protects PendingFirstField, as video frames may be received on another thread than the one opening or closing the player. */
+	/**
+	 * The second field of an interleaved frame shown by Bob, held back until FPlatformTime::Seconds() reaches
+	 * DeferredFieldReleaseSeconds and the first field, DeferredFirstField, has been shown: picked by Just-In-Time Rendering,
+	 * or without it, fetched in a tick, which bDeferredFieldTicked tells.
+	 */
+	TSharedPtr<FNDIMediaTextureSample> DeferredField;
+	TSharedPtr<FNDIMediaTextureSample> DeferredFirstField;
+	double DeferredFieldReleaseSeconds = 0.0;
+	bool bDeferredFieldTicked = false;
+
+	/** Whether TickFetch is receiving frames itself. Game thread only. */
+	bool bFetchingInTickFetch = false;
+
+	/**
+	 * Protects PendingFirstField and DeferredField, and orders sample publication, as video frames may be received on
+	 * another thread than the one ticking or closing the player. Recursive.
+	 */
 	FCriticalSection PendingFieldSyncContext;
 
-	/** Whether the last video frame received was a field, half the height of the frames the player outputs. */
-	std::atomic<bool> bReceivingFields = false;
+	/** Time of the last video sample made, with platform time evaluation. */
+	FTimespan LastVideoSampleTime = FTimespan::MinValue();
+
+	/** Fields extracted from interleaved frames, reused between frames. */
+	TArray<uint8> InterleavedFieldBuffer;
+
+	/** EvaluationType, for the frame handlers, which can run on the capture thread while the game thread changes it. */
+	std::atomic<EMediaIOSampleEvaluationType> FrameEvaluationType = EMediaIOSampleEvaluationType::PlatformTime;
+
+	/** Size of the frames the player outputs, from the last video frame received: twice the height of a field. */
+	std::atomic<FIntPoint> ReceivedFrameDim = FIntPoint::ZeroValue;
 
 	/** The sample picked for Just-In-Time Rendering in render thread frame PickedSampleFrame, for the proxy sample at PickedSampleProxy (compared, never dereferenced). Render thread only. */
 	TSharedPtr<FMediaIOCoreTextureSampleBase> PickedSample;
@@ -171,10 +241,10 @@ private:
 	EMediaState NDIPlayerState = EMediaState::Closed;
 
 	/** Number of channels from the last audio frame received. */
-	uint32 NDIThreadAudioChannels = 0;
+	std::atomic<uint32> NDIThreadAudioChannels = 0;
 
 	/** Sample rate from the last audio frame received. */
-	uint32 NDIThreadAudioSampleRate = 0;
+	std::atomic<uint32> NDIThreadAudioSampleRate = 0;
 
 	/** Container for local stream color settings. */
 	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> NdiColorSettings;
@@ -185,10 +255,21 @@ private:
 	/** Current stream receiver */
 	TSharedPtr<FNDIStreamReceiver> Receiver;
 
+	/** Receives video, audio and metadata from Receiver while the player is open, unless the game thread does. */
+	FThread CaptureThread;
+
+	/** Triggered to stop CaptureThread. */
+	FEventRef CaptureStopEvent{EEventMode::ManualReset};
+
+	/** The render resources of OCIOSettings, cached on the game thread, and its lock. */
+	TSharedPtr<struct FOpenColorIORenderPassResources> OCIOResources;
+	FCriticalSection OCIOResourcesSyncContext;
+
 	/** Handles for the receiver delegates */ 
 	FDelegateHandle VideoReceivedHandle;
 	FDelegateHandle AudioReceivedHandle;
 	FDelegateHandle MetadataReceivedHandle;
+	FDelegateHandle MetadataFrameReceivedHandle;
 	FDelegateHandle ConnectedHandle;
 	FDelegateHandle DisconnectedHandle;
 

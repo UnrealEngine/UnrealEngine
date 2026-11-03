@@ -10,7 +10,7 @@
 #include "TextureTransferBase.h"
 #endif
 
-#if DVP_SUPPORTED_PLATFORM || PLATFORM_LINUX
+#if DVP_SUPPORTED_PLATFORM || (PLATFORM_LINUX && !UE_SERVER)
 #define VULKAN_PLATFORM 1
 #else
 #define VULKAN_PLATFORM 0

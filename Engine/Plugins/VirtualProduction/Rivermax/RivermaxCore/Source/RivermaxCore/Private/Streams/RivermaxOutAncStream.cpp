@@ -10,6 +10,7 @@
 #include "IRivermaxBoundaryMonitor.h"
 #include "IRivermaxManager.h"
 #include "Misc/ByteSwap.h"
+#include "Misc/ScopeLock.h"
 #include "RivermaxFrameAllocator.h"
 #include "RivermaxFrameManager.h"
 #include "RivermaxLog.h"
@@ -196,20 +197,32 @@ namespace UE::RivermaxCore::Private
 
 	FRivermaxOutputStreamAnc::FRivermaxOutputStreamAnc(const TArray<char>& SDPDescription)
 		: FRivermaxOutStream(SDPDescription)
-		, FrameInfoToSend(MakeShared<FRivermaxOutputInfoAnc>())
 	{
 		StreamType = ERivermaxStreamType::ST2110_40;
 	}
 
 	bool FRivermaxOutputStreamAnc::PushFrame(TSharedPtr<IRivermaxOutputInfo> InFrameInfo)
 	{
+		if (!bIsActive)
+		{
+			return false;
+		}
+
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxOutputStreamAnc::PushVideoFrame);
 
-		// Clear reserved frame if there is one. If not, try to get free frame.
-		// ReservedFrame should always be valid when block on reservation mode is used.
-		// At the moment we always have reserved frame for ANC
-		check(ReservedFrames.RemoveAndCopyValue(InFrameInfo->FrameIdentifier, NextFrameToSend));
-		FrameInfoToSend = StaticCastSharedPtr<FRivermaxOutputInfoAnc>(InFrameInfo);
+		{
+			FScopeLock Lock(&ReservedFramesCS);
+			TSharedPtr<FRivermaxOutputFrame> ReservedFrame;
+			if (!ReservedFrames.RemoveAndCopyValue(InFrameInfo->FrameIdentifier, ReservedFrame))
+			{
+				UE_LOGF(LogRivermax, Warning, "ANC PushFrame received no reserved frame; dropping ANC frame.");
+				return false;
+			}
+
+			NextFrameToSend = MoveTemp(ReservedFrame);
+			FrameInfoToSend = StaticCastSharedPtr<FRivermaxOutputInfoAnc>(InFrameInfo);
+		}
+
 		FrameReadyToSendSignal->Trigger();
 		return true;
 	}
@@ -263,8 +276,8 @@ namespace UE::RivermaxCore::Private
 
 	bool FRivermaxOutputStreamAnc::IsFrameAvailableToSend()
 	{
-		// This should also depend on Video stream.
-		return true;
+		FScopeLock Lock(&ReservedFramesCS);
+		return NextFrameToSend.IsValid();
 	}
 
 	bool FRivermaxOutputStreamAnc::CopyFrameData(const TSharedPtr<FRivermaxOutputFrame>& SourceFrame, uint8* DestinationBase)
@@ -274,6 +287,15 @@ namespace UE::RivermaxCore::Private
 		const uint32 MediaFrameNumber = Utils::TimestampToFrameNumber(CurrentFrame->MediaTimestamp, GetFrameRate());
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutAncSendingFrameTraceEvents[MediaFrameNumber % 10]);
 
+		// Stop() rather than just return false: SendFrame() ignores the result and only bIsActive skips the commit.
+		if (!CurrentFrameInfoToSend.IsValid())
+		{
+			UE_LOGF(LogRivermax, Error, "ANC frame has no payload to send. Shutting down.");
+			Listener->OnStreamError();
+			Stop();
+			return false;
+		}
+
 		TSharedPtr<FRivermaxAncOutputOptions> StreamOptions = StaticCastSharedPtr<FRivermaxAncOutputOptions>(Options.StreamOptions[(uint8)StreamType]);
 
 		// Alternative to rmx_output_media_set_packet_layout. Required for dynamically sized packets.
@@ -282,7 +304,7 @@ namespace UE::RivermaxCore::Private
 		// This size will be filled with the actual sizes of the packets.
 		uint16* PayloadSizes = rmx_output_media_get_chunk_packet_sizes(&StreamData.ChunkHandle, StreamMemory.DataBlockID);
 
-		FillChunk(StreamOptions, StreamMemory, reinterpret_cast<uint8*>(CurrentFrame->FrameStartPtr), PayloadSizes, FrameInfoToSend->UDWs, StreamData, CurrentFrame);
+		FillChunk(StreamOptions, StreamMemory, reinterpret_cast<uint8*>(CurrentFrame->FrameStartPtr), PayloadSizes, CurrentFrameInfoToSend->UDWs, StreamData, CurrentFrame);
 
 		OnFrameReadyToBeSent();
 
@@ -303,12 +325,19 @@ namespace UE::RivermaxCore::Private
 
 	bool FRivermaxOutputStreamAnc::ReserveFrame(uint64 FrameCounter) const
 	{
+		// PushFrame() stops consuming reservations once inactive, so stop adding them too.
+		if (!bIsActive)
+		{
+			return false;
+		}
+
 		// There is only one reserved frame at the time per stream.
 		TSharedPtr<FRivermaxOutputFrame> ReservedFrame = MakeShared<FRivermaxOutputFrame>();
 
 		if (ReservedFrame.IsValid())
 		{
 			ReservedFrame->SetFrameCounter(FrameCounter);
+			FScopeLock Lock(&ReservedFramesCS);
 			ReservedFrames.Add(FrameCounter, ReservedFrame);
 		}
 
@@ -319,12 +348,27 @@ namespace UE::RivermaxCore::Private
 	{
 		if (bWait)
 		{
-			while (!NextFrameToSend.IsValid() && bIsActive)
+			while (bIsActive)
 			{
+				{
+					FScopeLock Lock(&ReservedFramesCS);
+					if (NextFrameToSend.IsValid())
+					{
+						break;
+					}
+				}
 				FrameReadyToSendSignal->Wait();
 			}
 		}
-		return NextFrameToSend;
+
+		// Consume frame and payload together so neither is re-sent on a later interval.
+		FScopeLock Lock(&ReservedFramesCS);
+		if (NextFrameToSend.IsValid())
+		{
+			CurrentFrameInfoToSend = MoveTemp(FrameInfoToSend);
+		}
+
+		return MoveTemp(NextFrameToSend);
 	}
 
 	void FRivermaxOutputStreamAnc::LogStreamDescriptionOnCreation() const
