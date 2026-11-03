@@ -239,7 +239,7 @@ void FMovieSceneAnimMixerTargetSpec::Define()
 		{
 			Section = Section ? Section : Cast<UMovieSceneAnimBusSection>(Candidate);
 		}
-		if (!TestTrue(TEXT("Reader reads Side"), ReaderAdd->Error.IsEmpty()) || !TestNotNull(TEXT("Reader's bus section"), Section))
+		if (!TestTrue(TEXT("Reader reads Side"), ReaderAdd->Error.IsEmpty()) || !TestNotNull(TEXT("Reader's bus section"), Section) || !Section)
 		{
 			return;
 		}

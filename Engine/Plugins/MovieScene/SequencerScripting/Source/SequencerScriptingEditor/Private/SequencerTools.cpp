@@ -99,7 +99,7 @@ namespace SequencerToolsPrivate
 	bool IsBindingInSequence(const ULevelSequence* Sequence, const FMovieSceneBindingProxy& Binding)
 	{
 		const UMovieScene* MovieScene = IsValid(Sequence) ? Sequence->GetMovieScene() : nullptr;
-		if (Binding.Sequence != Sequence || !Binding.BindingID.IsValid() || !IsValid(MovieScene) || !MovieScene->FindBinding(Binding.BindingID))
+		if (Binding.Sequence != Sequence || !Binding.BindingID.IsValid() || !MovieScene || !IsValid(MovieScene) || !MovieScene->FindBinding(Binding.BindingID))
 		{
 			UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The binding does not belong to the level sequence"));
 			return false;
