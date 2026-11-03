@@ -223,7 +223,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 			// Primary rays are clipped against opaque scene depth so they won't hit opaque as long as they are not bent
 			Context.InstanceMask = IsPrimaryRay(SecondaryPathIndex) && !IsRayBent(SecondaryPathIndex, PrimaryPathThroughput) ?
 				RAY_TRACING_MASK_TRANSLUCENT :
-				RAY_TRACING_MASK_OPAQUE | RAY_TRACING_MASK_TRANSLUCENT | (HAS_FIRST_PERSON_GBUFFER_BIT ? RAY_TRACING_MASK_OPAQUE_FP_WORLD_SPACE : 0);
+				(IsPrimaryRay(SecondaryPathIndex) ? RAY_TRACING_MASK_OPAQUE : RAY_TRACING_MASK_OPAQUE_REFLECTION) | RAY_TRACING_MASK_TRANSLUCENT | (HAS_FIRST_PERSON_GBUFFER_BIT ? RAY_TRACING_MASK_OPAQUE_FP_WORLD_SPACE : 0);
 
 			FPackedMaterialClosestHitPayload Payload = (FPackedMaterialClosestHitPayload)0;
 			Payload.SetLumenPayload();

@@ -555,11 +555,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Lighting, AdvancedDisplay)
 	uint8 bEmissiveLightSource:1;
 
-	/** Controls whether the primitive should influence indirect lighting. */
+	/** Controls whether the primitive is visible to indirect lighting (including reflection) rays. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Lighting, AdvancedDisplay, Interp)
 	uint8 bAffectDynamicIndirectLighting:1;
 
-	/** Controls whether the primitive should affect indirect lighting when hidden. This flag is only used if bAffectDynamicIndirectLighting is true. */
+	/** Controls whether the primitive is visible to indirect lighting (including reflection) rays when hidden. This flag is only used if bAffectDynamicIndirectLighting is true. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Lighting, meta=(EditCondition="bAffectDynamicIndirectLighting", DisplayName = "Affect Indirect Lighting While Hidden"), Interp)
 	uint8 bAffectIndirectLightingWhileHidden:1;
 

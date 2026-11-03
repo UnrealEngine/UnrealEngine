@@ -19,7 +19,7 @@ RAY_TRACING_ENTRY_RAYGEN(RayTracingDebugHitStatsRGS)
 
 	FRayDesc Ray = CreatePrimaryRay(RenderTargetUV);
 
-	const uint InstanceInclusionMask = (OpaqueOnly ? RAY_TRACING_MASK_OPAQUE : RAY_TRACING_MASK_ALL);
+	const uint InstanceInclusionMask = (OpaqueOnly ? (RAY_TRACING_MASK_OPAQUE | RAY_TRACING_MASK_OPAQUE_GI) : RAY_TRACING_MASK_ALL);
 	
 	uint RayFlags = RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_FORCE_NON_OPAQUE;
 
