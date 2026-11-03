@@ -2,6 +2,7 @@
 
 #include "Windows/WindowsPlatformProcess.h"
 
+#include "BuildSettings.h"
 #include "Containers/Set.h"
 #include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
@@ -1635,14 +1636,15 @@ const TCHAR* FWindowsPlatformProcess::BaseDir()
 			GBaseDirectory[StringLength] = TCHAR('\0');
 
 			FString CollapseResult(GBaseDirectory);
-#ifdef UE_RELATIVE_BASE_DIR
-			// this may have been defined at compile time because we are in Restricted, but then we have been staged as a program, and then remapped out of Restricted
-			// so if we are already in a Binaries/Win64 directory
-			if (IFileManager::Get().DirectoryExists(*FPaths::Combine(CollapseResult, UE_RELATIVE_BASE_DIR)))
+			if (const TCHAR* RelativeBaseDir = BuildSettings::GetRelativeBaseDirectory())
 			{
-				CollapseResult = FPaths::Combine(CollapseResult, UE_RELATIVE_BASE_DIR);
+				// this may have been defined at compile time because we are in Restricted, but then we have been staged as a program, and then remapped out of Restricted
+				// so if we are already in a Binaries/Win64 directory
+				if (IFileManager::Get().DirectoryExists(*FPaths::Combine(CollapseResult, RelativeBaseDir)))
+				{
+					CollapseResult = FPaths::Combine(CollapseResult, RelativeBaseDir);
+				}
 			}
-#endif
 			FPaths::CollapseRelativeDirectories(CollapseResult);
 			FCString::Strcpy(GBaseDirectory, *CollapseResult);
 		}

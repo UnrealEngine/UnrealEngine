@@ -140,6 +140,24 @@ namespace BuildSettings
 		#endif
 	}
 
+	const TCHAR* GetRelativeBaseDirectory()
+	{
+		#ifdef UE_RELATIVE_BASE_DIR
+		return TEXT(UE_RELATIVE_BASE_DIR);
+		#else
+		return nullptr;
+		#endif
+	}
+
+	const TCHAR* GetCmdRelativeBaseDirectory()
+	{
+		#ifdef UE_CMDLET_RELATIVE_BASE_DIR
+		return TEXT(UE_CMDLET_RELATIVE_BASE_DIR);
+		#else
+		return nullptr;
+		#endif
+	}
+
 	const TCHAR* GetLiveCodingEngineDir()
 	{
 		#ifdef UE_LIVE_CODING_ENGINE_DIR

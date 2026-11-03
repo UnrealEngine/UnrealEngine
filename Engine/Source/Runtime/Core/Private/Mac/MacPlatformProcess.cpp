@@ -7,6 +7,7 @@
 #include "Mac/MacPlatformProcess.h"
 #include "Mac/MacPlatform.h"
 #include "Apple/ApplePlatformRunnableThread.h"
+#include "BuildSettings.h"
 #include "Containers/UnrealString.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
@@ -1221,8 +1222,7 @@ const TCHAR* FMacPlatformProcess::BaseDir()
 					BasePath = [BasePath stringByDeletingLastPathComponent];
 				}
 			}
-#ifdef UE_RELATIVE_BASE_DIR
-			else
+			else if (const TCHAR* RelativeBaseDir = BuildSettings::GetRelativeBaseDirectory())
 			{
 				// Get executable path
 				NSString* ExecutablePath = [[NSBundle mainBundle] executablePath];
@@ -1230,16 +1230,16 @@ const TCHAR* FMacPlatformProcess::BaseDir()
 				// When building an extra console app i.e. a commandlet, the Mac executable can  be placed in a distinct folder, usually 3 directories up compared to the packaged app
 				if ([[ExecutablePath lowercaseString] hasSuffix : @"-cmd"] )
 				{
-#ifdef UE_CMDLET_RELATIVE_BASE_DIR
-					BasePath = [BasePath stringByAppendingPathComponent : @UE_CMDLET_RELATIVE_BASE_DIR];
-#endif
+					if (const TCHAR* CmdRelativeBaseDir = BuildSettings::GetCmdRelativeBaseDirectory())
+					{
+						BasePath = [BasePath stringByAppendingPathComponent : FString(CmdRelativeBaseDir).GetNSString()];
+					}
 				}
 				else
 				{
-					BasePath = [BasePath stringByAppendingPathComponent : @UE_RELATIVE_BASE_DIR];
+					BasePath = [BasePath stringByAppendingPathComponent : FString(RelativeBaseDir).GetNSString()];
 				}
 			}
-#endif
 
 			FCString::Strncpy(Result, *FString(BasePath), MAC_MAX_PATH);
 			FCString::StrncatTruncateDest(Result, MAC_MAX_PATH, TEXT("/"));

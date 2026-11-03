@@ -150,6 +150,20 @@ namespace BuildSettings
 	BUILDSETTINGS_API const TCHAR* GetEngineDirectory();
 
 	/**
+	 * Returns the path from the directory of the running target executable to Engine/Binaries/<Platform>.
+	 *
+	 * Null if the executable is in Engine/Binaries/<Platform> or outside of the engine directory.
+	 */
+	BUILDSETTINGS_API const TCHAR* GetRelativeBaseDirectory();
+
+	/**
+	 * Returns the path from the directory of the console app (-Cmd) to Engine/Binaries/<Platform>.
+	 *
+	 * Null for targets that do not build a separate console app.
+	 */
+	BUILDSETTINGS_API const TCHAR* GetCmdRelativeBaseDirectory();
+
+	/**
 	 * Returns the live coding engine dir. Only set in monolithic builds (live coding engine dir is calculated differently in modular builds)
 	 */
 	BUILDSETTINGS_API const TCHAR* GetLiveCodingEngineDir();

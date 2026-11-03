@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Linux/LinuxPlatformProcess.h"
+#include "BuildSettings.h"
 #include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
@@ -73,19 +74,20 @@ const TCHAR* FLinuxPlatformProcess::BaseDir()
 			FCString::StrncatTruncateDest(CachedResult, UE_ARRAY_COUNT(CachedResult), TEXT("/"));
 		}
 
-#ifdef UE_RELATIVE_BASE_DIR
-		FString CollapseResult(CachedResult);
-
-		// this may have been defined at compile time because we are in Restricted, but then we have been staged as a program, and then remapped out of Restricted
-		// so if we are already in a Binaries/Linux directory
-		if (IFileManager::Get().DirectoryExists(*FPaths::Combine(CollapseResult, UE_RELATIVE_BASE_DIR)))
+		if (const TCHAR* RelativeBaseDir = BuildSettings::GetRelativeBaseDirectory())
 		{
-			CollapseResult /= UE_RELATIVE_BASE_DIR;
-		}
+			FString CollapseResult(CachedResult);
 
-		FPaths::CollapseRelativeDirectories(CollapseResult);
-		FCString::Strncpy(CachedResult, *CollapseResult, UNIX_MAX_PATH);
-#endif
+			// this may have been defined at compile time because we are in Restricted, but then we have been staged as a program, and then remapped out of Restricted
+			// so if we are already in a Binaries/Linux directory
+			if (IFileManager::Get().DirectoryExists(*FPaths::Combine(CollapseResult, RelativeBaseDir)))
+			{
+				CollapseResult /= RelativeBaseDir;
+			}
+
+			FPaths::CollapseRelativeDirectories(CollapseResult);
+			FCString::Strncpy(CachedResult, *CollapseResult, UNIX_MAX_PATH);
+		}
 
 		bHaveResult = true;
 	}
