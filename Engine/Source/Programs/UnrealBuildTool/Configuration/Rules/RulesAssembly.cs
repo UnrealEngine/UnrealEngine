@@ -881,6 +881,12 @@ namespace UnrealBuildTool
 			if (isTestTarget)
 			{
 				rules = TestTargetRules.Create(rules, targetInfo);
+
+				// Create returns a new rules object that the platform has not validated
+				if (validateTarget)
+				{
+					UEBuildPlatform.GetBuildPlatform(rules.Platform).ValidateTarget(rules);
+				}
 			}
 
 			return rules;
