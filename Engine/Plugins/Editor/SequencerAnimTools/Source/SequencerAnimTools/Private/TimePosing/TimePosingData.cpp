@@ -163,6 +163,33 @@ UE::AIE::TimePosing::EAnchor UTimePosingData::MoveAnchor(UE::AIE::TimePosing::EA
 	return InAnchor;
 }
 
+bool UTimePosingData::SetAnchors(FFrameNumber InFarLeft, FFrameNumber InMiddleLeft, FFrameNumber InMiddleRight, FFrameNumber InFarRight)
+{
+	using namespace UE::AIE::TimePosing::Private;
+
+	if (InFarLeft >= InMiddleLeft || InMiddleLeft > InMiddleRight || InMiddleRight >= InFarRight)
+	{
+		return false;
+	}
+
+	// Snaps to the display frame grid and keeps each far anchor at least one grid step outside its middle anchor.
+	const int64 Gap = FMath::Max(TicksPerDisplayFrame, 1);
+	const int32 NewMiddleLeft = SnapTicks(InMiddleLeft.Value, TicksPerDisplayFrame);
+	const int32 NewMiddleRight = SnapTicks(InMiddleRight.Value, TicksPerDisplayFrame);
+	const int64 NewFarLeft = FMath::Min<int64>(SnapTicks(InFarLeft.Value, TicksPerDisplayFrame), NewMiddleLeft - Gap);
+	const int64 NewFarRight = FMath::Max<int64>(SnapTicks(InFarRight.Value, TicksPerDisplayFrame), NewMiddleRight + Gap);
+	if (NewFarLeft < MIN_int32 || NewFarRight > MAX_int32)
+	{
+		return false;
+	}
+
+	FarLeft = FFrameNumber(static_cast<int32>(NewFarLeft));
+	MiddleLeft = FFrameNumber(NewMiddleLeft);
+	MiddleRight = FFrameNumber(NewMiddleRight);
+	FarRight = FFrameNumber(static_cast<int32>(NewFarRight));
+	return true;
+}
+
 FFrameNumber UTimePosingData::GetAnchorTime(UE::AIE::TimePosing::EAnchor InAnchor) const
 {
 	using namespace UE::AIE::TimePosing;

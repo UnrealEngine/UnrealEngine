@@ -62,6 +62,22 @@ namespace UE::AIE::TimePosing
 		/** @return InSequencer's Time Posing extension when Time Posing is active on it, else nullptr. */
 		static FTimePosingSequencerExtension* FindActive(const TSharedPtr<ISequencer>& InSequencer);
 
+		/** @return InSequencer's Time Posing extension, active or not, or nullptr. */
+		static FTimePosingSequencerExtension* Find(const TSharedPtr<ISequencer>& InSequencer);
+
+		/**
+		 * Set the four anchors (focused local ticks) in one undoable step through UTimePosingData::SetAnchors.
+		 * Returns false and changes nothing when the tool has no data yet or the anchors are out of order.
+		 * Link Around Range re-lays the anchors out every tick, so callers set the link mode first.
+		 */
+		bool SetAnchors(FFrameNumber InFarLeft, FFrameNumber InMiddleLeft, FFrameNumber InMiddleRight, FFrameNumber InFarRight);
+
+		/**
+		 * Frame the middle band on the selected keys in one undoable step, as Keep Range Fixed does on activation:
+		 * the curve editor's selection while its panel is open, else Sequencer's. Returns false when no keys are selected.
+		 */
+		bool FrameSelectedKeys();
+
 		/**
 		 * Flip the active state. A call that actually turns the tool on re-seeds the anchors through
 		 * ApplyActivationSeed; a call matching the current state returns early and does NOT re-seed,

@@ -2,6 +2,7 @@
 
 #include "SequencerAnimToolsModule.h"
 #include "SequencerAnimEditPivotTool.h"
+#include "SequencerAnimToolsEditorLibrary.h"
 
 #include "EditorModeManager.h"
 #include "ILevelEditor.h"
@@ -91,6 +92,7 @@ void FSequencerAnimToolsModule::StartupModule()
 	FEditPivotCommands::Register();
 	FMotionTrailCommands::Register();
 
+	EditorLibraryToolsetRegistration.Emplace(USequencerAnimToolsEditorLibrary::StaticClass());
 
 
 
@@ -141,6 +143,7 @@ void FSequencerAnimToolsModule::ShutdownModule()
 	*/
 	FEditPivotCommands::Unregister();
 	FMotionTrailCommands::Unregister();
+	EditorLibraryToolsetRegistration.Reset();
 
 
 
