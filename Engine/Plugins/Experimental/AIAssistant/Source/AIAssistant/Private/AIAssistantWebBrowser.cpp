@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AIAssistantWebBrowser.h"
-#include "UE59AIAssistantCompat.h" // UE59 compat (MCP-27)
 
 #include "AIAssistantConversationNotifications.h"
 #include "AIAssistantCurrentConfig.h"
@@ -191,14 +190,14 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 					{
 						UE_LOGF(
 							LogAIAssistant, Display,
-							"Kept the assistant panel on its own site rather than load %ls", *Url);
+							"Kept the assistant panel on its own pages rather than load %ls", *Url);
 						LoadUrl(Url, EOpenBrowserMode::System);
 					}
 					else
 					{
 						UE_LOGF(
 							LogAIAssistant, Warning,
-							"Refused to load %ls in the assistant panel, which allows only the site of main_url %ls",
+							"Refused to load %ls in the assistant panel, which allows only pages under main_url %ls",
 							*Url, *BridgeConfig->MainUrl);
 					}
 					return true; // ..means block navigation in THIS browser
@@ -568,16 +567,12 @@ bool SAIAssistantWebBrowser::WithWebApplication(
 	const bool bIsExiting = CurrentConfig.IsValid() && CurrentConfig->IsExiting();
 	if (bIsExiting || !MaybeWebApplication.IsValid())
 	{
-#if UE59_COMPAT
-		// UE59 compat: fail softly. A headless agent editor (-nullrhi) has no web application, and asserting here took
-		// the editor down (b5 gate, EndToEnd under -nullrhi).
+		// UE 5.9: fail softly rather than check(). A headless agent editor (-nullrhi) has no web application, and
+		// asserting here took the editor down (b5 gate, EndToEnd under -nullrhi). //UE6/Main still asserts.
 		if (bCheckUsingWebApplicationIsCalled && !bIsExiting)
 		{
 			UE_LOGF(LogAIAssistant, Warning, "The AI Assistant web application is not available (no web browser in this process); the call was not made.");
 		}
-#else
-		check(!bCheckUsingWebApplicationIsCalled || bIsExiting);
-#endif
 		return false;
 	}
 	UsingWebApplication(MaybeWebApplication.ToSharedRef());

@@ -1482,6 +1482,24 @@ bool FIOSPlatformMisc::IsAllowedRemoteNotifications()
 #endif
 }
 
+void FIOSPlatformMisc::SetBadgeCount(int32 Count)
+{
+	if (@available(iOS 17.0, tvOS 17.0, visionOS 1.0, *))
+	{
+		UNUserNotificationCenter *Center = [UNUserNotificationCenter currentNotificationCenter];
+		[Center setBadgeCount:Count withCompletionHandler:^(NSError * _Nullable error) {
+			if (error)
+			{
+				UE_LOGF(LogIOS, Log, "Failed to update badge count: %ls", *FString([error localizedDescription]));
+			}
+		}];
+	}
+	else
+	{
+		UE_LOGF(LogIOS, Log, "SetBadgeCount is unavailable for this OS/Version.");
+	}
+}
+
 void FIOSPlatformMisc::UnregisterForRemoteNotifications()
 {
 

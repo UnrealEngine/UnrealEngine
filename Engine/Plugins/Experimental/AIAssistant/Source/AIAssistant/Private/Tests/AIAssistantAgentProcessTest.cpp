@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UE59AIAssistantCompat.h" // UE59 compat (MCP-27)
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "HAL/PlatformProcess.h"
@@ -76,7 +75,6 @@ END_DEFINE_SPEC(FAIAssistantAgentProcessTest)
 
 void FAIAssistantAgentProcessTest::Define()
 {
-#if !UE59_COMPAT // UE59 compat: LaunchAgentProcess cannot start agents on 5.8 (no UE6 FInteractiveProcess API)
 	Describe(TEXT("LaunchAgentProcess"), [this]() -> void
 	{
 		It(TEXT("Keeps standard error out of the output"), [this]() -> void
@@ -243,7 +241,6 @@ void FAIAssistantAgentProcessTest::Define()
 	});
 
 #if PLATFORM_WINDOWS
-#endif
 	Describe(TEXT("BuildQuotedCommandLine"), [this]() -> void
 	{
 		It(TEXT("Splits back into the same arguments under the Windows parser"), [this]() -> void

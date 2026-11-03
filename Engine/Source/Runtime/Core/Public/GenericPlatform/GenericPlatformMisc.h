@@ -1896,6 +1896,11 @@ public:
 	static CORE_API void UnregisterForRemoteNotifications();
 
 	/**
+    * Requests badge count update on the user's device.
+    */
+	static CORE_API void SetBadgeCount(int32 Count);
+
+	/**
 	* Register an audio focus change listener
 	*/
 	static CORE_API FDelegateHandle RegisterAudioFocusChangedEventListener(const FOnAudioFocusChangedDelegate Callback);

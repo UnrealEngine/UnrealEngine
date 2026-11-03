@@ -10,6 +10,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "GlobalStatusBarExtension.h"
 #include "Internationalization/Text.h"
+#include "Misc/Attribute.h"
 #include "WidgetDrawerConfig.h"
 #include "Styling/SlateColor.h"
 #include "Templates/Function.h"
@@ -24,9 +25,6 @@ class SWindow;
 class SWidget;
 class SDockTab;
 struct FSlateBrush;
-
-template<typename ObjectType> 
-class TAttribute;
 
 struct FStatusBarMessageHandle
 {
@@ -149,7 +147,34 @@ public:
 	UE_EXPERIMENTAL(5.9, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
 	typedef TPair<FName, FText> FTabIdAndButtonLabel;
 
-	/** 
+	/**
+	 * Describes one tab summon button on a status bar: a label, an optional widget drawn before
+	 * it, a background tint, and where the drawer chevron goes.
+	 *
+	 * Build a new IconWidget for each status bar, since a widget can live in only one. The
+	 * button resizes with the widget and moves the status bar widgets to its left, so keep the
+	 * widget's size fixed while it is visible. It may collapse to drop out of the button.
+	 * Status bars outlive unregistration and poll attributes every frame, so bind any attribute
+	 * inside the widget weakly.
+	 */
+	struct UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.") FPanelDrawerSummonButton
+	{
+		/** Id of the tab the button summons into the panel drawer. */
+		FName TabId;
+		/** Label displayed on the button. */
+		FText Label;
+		/** Widget drawn before the label, such as an icon with badges. Null for a label-only button. */
+		TSharedPtr<SWidget> IconWidget;
+		/** Tint applied to the button's background. White leaves it as styled. */
+		TAttribute<FSlateColor> ButtonColorAndOpacity = FSlateColor(FLinearColor::White);
+		/**
+		 * Draws the drawer chevron after the label instead of before it, so a leading IconWidget
+		 * is the first thing on the button. Only applies when the button is the sole summon button.
+		 */
+		bool bChevronAfterLabel = false;
+	};
+
+	/**
 	 * Creates a new status bar widget under an app-level StatusBarName. An app may own several bars
 	 * under the same name (e.g. its main window plus torn-off floating windows); each call adds another.
 	 *
@@ -166,6 +191,10 @@ public:
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE_EXPERIMENTAL(5.9, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
 	UE_API TSharedRef<SWidget> MakeStatusBarWidget(FName StatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Slate::FStatusBarPanelDrawerArgs&& InPanelDrawer, TArray<FTabIdAndButtonLabel>&& InSummonableTabs, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions = UE::Editor::Toolbars::ECreateStatusBarOptions::Default);
+
+	/** As above, with summon buttons that may carry an icon widget and a tint (UE6 59331564). */
+	UE_EXPERIMENTAL(5.9, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+	UE_API TSharedRef<SWidget> MakeStatusBarWidget(FName StatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Slate::FStatusBarPanelDrawerArgs&& InPanelDrawer, TArray<FPanelDrawerSummonButton>&& InSummonButtons, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions = UE::Editor::Toolbars::ECreateStatusBarOptions::Default);
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	/**
@@ -264,11 +293,38 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FRegisterPanelDrawerSummonDelegate, TArray<FTabIdAndButtonLabel>& /*OutTabIdsAndLabels*/, const TSharedRef<SDockTab>& /*InParentTab*/);
 
 	UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FRegisterPanelDrawerSummonButtonsDelegate, TArray<FPanelDrawerSummonButton>& /*OutSummonButtons*/, const TSharedRef<SDockTab>& /*InParentTab*/);
+
+	/**
+	 * Registers a callback that adds label-only summon buttons to newly created status bars.
+	 * Prefer the FPanelDrawerSummonButton overload; these buttons are listed before its.
+	 *
+	 * @param InRegistrationCallback Invoked for each status bar created afterwards; append to
+	 *     the array rather than assigning it.
+	 * @return A handle to pass to UnregisterPanelDrawerSummon.
+	 */
+	UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
 	UE_API FDelegateHandle RegisterPanelDrawerSummon(FRegisterPanelDrawerSummonDelegate::FDelegate&& InRegistrationCallback);
+
+	/**
+	 * Registers a callback that adds summon buttons to newly created status bars.
+	 *
+	 * @param InRegistrationCallback Invoked for each status bar created afterwards; append to
+	 *     the array rather than assigning it.
+	 * @return A handle to pass to UnregisterPanelDrawerSummon.
+	 */
+	UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+	UE_API FDelegateHandle RegisterPanelDrawerSummon(FRegisterPanelDrawerSummonButtonsDelegate::FDelegate&& InRegistrationCallback);
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
+	/**
+	 * Unregisters a callback registered through either RegisterPanelDrawerSummon overload.
+	 * Existing status bars keep their buttons and keep polling their attributes.
+	 *
+	 * @param RegistrationHandle The handle returned by RegisterPanelDrawerSummon.
+	 */
 	UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
-	UE_API void UnregisterPanelDrawerSummon(FDelegateHandle ResgistrationHandle);
+	UE_API void UnregisterPanelDrawerSummon(FDelegateHandle RegistrationHandle);
 
 private:
 	/**
@@ -371,6 +427,7 @@ private:
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	FRegisterPanelDrawerSummonDelegate RegisteredPanelDrawerSummons;
+	FRegisterPanelDrawerSummonButtonsDelegate RegisteredPanelDrawerSummonButtons;
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 };
 
