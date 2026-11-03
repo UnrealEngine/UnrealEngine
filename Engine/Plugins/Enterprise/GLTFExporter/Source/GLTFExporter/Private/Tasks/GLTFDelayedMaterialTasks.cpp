@@ -78,7 +78,7 @@ void FGLTFDelayedMaterialTask::Process()
 		return;
 	}
 
-	JsonMaterial->Name = GetMaterialName();
+	JsonMaterial->Name = Material->GetName();
 	JsonMaterial->DoubleSided = Material->IsTwoSided();
 	ConvertAlphaMode(JsonMaterial->AlphaMode);
 
@@ -111,10 +111,13 @@ void FGLTFDelayedMaterialTask::Process()
 		return;
 	}
 
+	// Past this point the material may be baked, and baking can be mesh specific, so the name needs to be
+	// disambiguated per mesh to stay consistent with the baked texture names. All paths that return before
+	// here export the material as-is and must keep the plain material name.
+	JsonMaterial->Name = GetMaterialName();
+
 #if WITH_EDITOR
 	{
-		const bool bIsSubstrate = Substrate::IsSubstrateEnabled();
-
 		if (JsonMaterial->ShadingModel == EGLTFJsonShadingModel::Transmission)
 		{
 			const FMaterialPropertyEx BaseColorProperty = MP_BaseColor;
@@ -130,16 +133,7 @@ void FGLTFDelayedMaterialTask::Process()
 			// TODO: check if a property is active before trying to get it (i.e. Material->IsPropertyActive)
 			if (JsonMaterial->AlphaMode == EGLTFJsonAlphaMode::Opaque)
 			{
-				if (bIsSubstrate)
-				{
-					// Substrate materials route shading through a Front Material / BSDF graph, leaving the legacy MP_BaseColor pin unconnected.
-
-					if (!TryGetBakedMaterialProperty(JsonMaterial->PBRMetallicRoughness.BaseColorTexture, JsonMaterial->PBRMetallicRoughness.BaseColorFactor, BaseColorProperty, TEXT("BaseColor")))
-					{
-						Builder.LogWarning(FString::Printf(TEXT("Failed to export %s for material %s"), *BaseColorProperty.ToString(), *Material->GetName()));
-					}
-				}
-				else if (!TryGetConstantColor(JsonMaterial->PBRMetallicRoughness.BaseColorFactor, BaseColorProperty))
+				if (!TryGetConstantColor(JsonMaterial->PBRMetallicRoughness.BaseColorFactor, BaseColorProperty))
 				{
 					if (!TryGetSourceTexture(JsonMaterial->PBRMetallicRoughness.BaseColorTexture, BaseColorProperty, DefaultColorInputMasks))
 					{
@@ -619,13 +613,17 @@ void FGLTFDelayedMaterialTask::ConvertAlphaMode(EGLTFJsonAlphaMode& OutAlphaMode
 
 #if WITH_EDITOR
 
+bool FGLTFDelayedMaterialTask::IsMaterialUsingSubstrate() const
+{
+	const bool bIsSubstrate = Substrate::IsSubstrateEnabled();
+	const bool bHasFrontMaterialConnected = Material->GetMaterial()->HasSubstrateFrontMaterialConnected();
+	return bIsSubstrate && bHasFrontMaterialConnected;
+}
+
 bool FGLTFDelayedMaterialTask::TryGetBaseColorAndOpacity(FGLTFJsonPBRMetallicRoughness& OutPBRParams, const FMaterialPropertyEx& BaseColorProperty, const FMaterialPropertyEx& OpacityProperty)
 {
-	// On Substrate the legacy base-color / opacity pins are unconnected, so we fall through to the bake path.
-	const bool bIsSubstrate = Substrate::IsSubstrateEnabled();
-
-	const bool bIsBaseColorConstant = !bIsSubstrate && TryGetConstantColor(OutPBRParams.BaseColorFactor, BaseColorProperty);
-	const bool bIsOpacityConstant = !bIsSubstrate && TryGetConstantScalar(OutPBRParams.BaseColorFactor.A, OpacityProperty);
+	const bool bIsBaseColorConstant = TryGetConstantColor(OutPBRParams.BaseColorFactor, BaseColorProperty);
+	const bool bIsOpacityConstant = TryGetConstantScalar(OutPBRParams.BaseColorFactor.A, OpacityProperty);
 
 	if (bIsBaseColorConstant && bIsOpacityConstant)
 	{
@@ -745,9 +743,8 @@ bool FGLTFDelayedMaterialTask::TryGetBaseColorAndOpacity(FGLTFJsonPBRMetallicRou
 
 bool FGLTFDelayedMaterialTask::TryGetMetallicAndRoughness(FGLTFJsonPBRMetallicRoughness& OutPBRParams, const FMaterialPropertyEx& MetallicProperty, const FMaterialPropertyEx& RoughnessProperty)
 {
-	const bool bIsSubstrate = Substrate::IsSubstrateEnabled();
-	const bool bIsMetallicConstant = !bIsSubstrate && TryGetConstantScalar(OutPBRParams.MetallicFactor, MetallicProperty);
-	const bool bIsRoughnessConstant = !bIsSubstrate && TryGetConstantScalar(OutPBRParams.RoughnessFactor, RoughnessProperty);
+	const bool bIsMetallicConstant = TryGetConstantScalar(OutPBRParams.MetallicFactor, MetallicProperty);
+	const bool bIsRoughnessConstant = TryGetConstantScalar(OutPBRParams.RoughnessFactor, RoughnessProperty);
 
 	if (bIsMetallicConstant && bIsRoughnessConstant)
 	{
@@ -984,11 +981,8 @@ bool FGLTFDelayedMaterialTask::TryGetClearCoatRoughness(FGLTFJsonClearCoatExtens
 
 bool FGLTFDelayedMaterialTask::TryGetEmissive(FGLTFJsonMaterial& OutMaterial, const FMaterialPropertyEx& EmissiveProperty)
 {
-	const bool bIsSubstrate = Substrate::IsSubstrateEnabled();
-
 	FLinearColor ConstantColor;
-
-	if (!bIsSubstrate && TryGetConstantColor(ConstantColor, MP_EmissiveColor))
+	if (TryGetConstantColor(ConstantColor, MP_EmissiveColor))
 	{
 		const float EmissiveStrength = ConstantColor.GetMax();
 		if (EmissiveStrength > 1.0)
@@ -999,7 +993,7 @@ bool FGLTFDelayedMaterialTask::TryGetEmissive(FGLTFJsonMaterial& OutMaterial, co
 
 		OutMaterial.EmissiveFactor = FGLTFCoreUtilities::ConvertColor3(ConstantColor);
 	}
-	else if (!bIsSubstrate && TryGetSourceTexture(OutMaterial.EmissiveTexture, EmissiveProperty, DefaultColorInputMasks))
+	else if (TryGetSourceTexture(OutMaterial.EmissiveTexture, EmissiveProperty, DefaultColorInputMasks))
 	{
 		// TODO: what if texture is HDR and one or more pixel components exceeds 1.0? Should we process it and add emissive strength?
 		OutMaterial.EmissiveFactor = FGLTFJsonColor3::White; // make sure texture is not multiplied with black
@@ -1197,13 +1191,10 @@ bool FGLTFDelayedMaterialTask::TryGetFuzzColorAndCloth(FGLTFJsonMaterial& OutMat
 
 bool FGLTFDelayedMaterialTask::TryGetTransmissionBaseColorAndOpacity(FGLTFJsonMaterial& OutMaterial, const FMaterialPropertyEx& BaseColorProperty, const FMaterialPropertyEx& OpacityProperty)
 {
-	// On Substrate the legacy base-color / opacity pins are unconnected, so we force the non-constant bake
-	const bool bIsSubstrate = Substrate::IsSubstrateEnabled();
-
-	const bool bIsBaseColorConstant = !bIsSubstrate && TryGetConstantColor(OutMaterial.PBRMetallicRoughness.BaseColorFactor, BaseColorProperty);
+	const bool bIsBaseColorConstant = TryGetConstantColor(OutMaterial.PBRMetallicRoughness.BaseColorFactor, BaseColorProperty);
 
 	float Opacity = 0.0f;
-	const bool bIsOpacityConstant = !bIsSubstrate && TryGetConstantScalar(Opacity, OpacityProperty);
+	const bool bIsOpacityConstant = TryGetConstantScalar(Opacity, OpacityProperty);
 
 	if (bIsBaseColorConstant)
 	{
@@ -1309,6 +1300,11 @@ bool FGLTFDelayedMaterialTask::TryGetConstantColor(FGLTFJsonColor4& OutValue, co
 
 bool FGLTFDelayedMaterialTask::TryGetConstantColor(FLinearColor& OutValue, const FMaterialPropertyEx& Property) const
 {
+	if (IsMaterialUsingSubstrate())
+	{
+		return false;
+	}
+
 	const bool bUseMaterialAttributes = Material->GetMaterial()->bUseMaterialAttributes;
 	if (bUseMaterialAttributes)
 	{
@@ -1416,6 +1412,11 @@ bool FGLTFDelayedMaterialTask::TryGetConstantColor(FLinearColor& OutValue, const
 
 bool FGLTFDelayedMaterialTask::TryGetConstantScalar(float& OutValue, const FMaterialPropertyEx& Property) const
 {
+	if (IsMaterialUsingSubstrate())
+	{
+		return false;
+	}
+
 	const bool bUseMaterialAttributes = Material->GetMaterial()->bUseMaterialAttributes;
 	if (bUseMaterialAttributes)
 	{
@@ -1534,6 +1535,11 @@ bool FGLTFDelayedMaterialTask::TryGetSourceTexture(FGLTFJsonTextureInfo& OutTexI
 
 bool FGLTFDelayedMaterialTask::TryGetSourceTexture(const UTexture2D*& OutTexture, int32& OutTexCoord, FGLTFJsonTextureTransform& OutTransform, const FMaterialPropertyEx& Property, const TArray<FLinearColor>& AllowedMasks) const
 {
+	if (IsMaterialUsingSubstrate())
+	{
+		return false;
+	}
+
 	if (Builder.ExportOptions->TextureImageFormat == EGLTFTextureImageFormat::None)
 	{
 		return false;
@@ -2125,11 +2131,10 @@ void FGLTFDelayedMaterialTask::CombinePixels(const TArray<FColor>& FirstPixels, 
 
 bool FGLTFDelayedMaterialTask::HandleGLTFImported(const EMaterialShadingModel& UEMaterialShadingModel)
 {
-	if (!Builder.ExportOptions->bExportUnlitMaterials)
-	{
-		return false;
-	}
-
+	// NOTE: shading model export options (bExportUnlitMaterials and friends) are applied below via
+	// ApplyExportOptionsToShadingModel, which handles each shading model individually. They must not
+	// gate the round-trip itself, otherwise disabling a single shading model forces every glTF imported
+	// material to be baked instead.
 	FGLTFImportMaterialMatchMakingHelper GLTFImportedProcesser(Builder, Material, *JsonMaterial);
 
 	if (!GLTFImportedProcesser.bIsGLTFImportedMaterial)

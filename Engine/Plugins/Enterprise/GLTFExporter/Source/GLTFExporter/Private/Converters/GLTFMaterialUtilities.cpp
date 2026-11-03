@@ -540,6 +540,49 @@ bool FGLTFMaterialUtilities::NeedsMeshData(const TArray<const UMaterialInterface
 	return false;
 }
 
+bool FGLTFMaterialUtilities::IsGLTFImportedMaterial(const UMaterialInterface* Material)
+{
+#if GLTF_EXPORT_ENABLE
+	if (Material == nullptr)
+	{
+		return false;
+	}
+
+	using namespace UE::Interchange::GLTFMaterials;
+
+	const UMaterial* TopMostParentMaterial = Material->GetMaterial();
+
+	//NOTE: the path maps are hoisted into statics because the Get*PathsToShadingModels helpers rebuild them
+	//on every call, and this runs once per exported mesh primitive (see FGLTFMaterialConverter::Sanitize).
+
+	//Material instances are matched on their top-most parent, which is one of the importer's stock materials
+	if (Material->IsA(UMaterialInstance::StaticClass()))
+	{
+		static const TMap<FString, EShadingModel> MaterialPathsToShadingModels = GetMaterialPathsToShadingModels();
+
+		return MaterialPathsToShadingModels.Contains(TopMostParentMaterial->GetPathName());
+	}
+
+#if WITH_EDITOR
+	//Anything else is matched on a call to one of the importer's material body functions
+	static const TMap<FString, EShadingModel> MaterialFunctionPathsToShadingModels = GetMaterialFunctionPathsToShadingModels();
+
+	for (const TObjectPtr<UMaterialExpression>& MaterialExpression : TopMostParentMaterial->GetExpressions())
+	{
+		const UMaterialExpressionMaterialFunctionCall* FunctionCallExpression = Cast<UMaterialExpressionMaterialFunctionCall>(MaterialExpression);
+		if (FunctionCallExpression != nullptr &&
+			FunctionCallExpression->MaterialFunction != nullptr &&
+			MaterialFunctionPathsToShadingModels.Contains(FunctionCallExpression->MaterialFunction->GetPathName()))
+		{
+			return true;
+		}
+	}
+#endif
+#endif
+
+	return false;
+}
+
 EMaterialShadingModel FGLTFMaterialUtilities::GetShadingModel(const UMaterialInterface* Material, FString& OutMessage)
 {
 	const FMaterialShadingModelField Possibilities = Material->GetShadingModels();
