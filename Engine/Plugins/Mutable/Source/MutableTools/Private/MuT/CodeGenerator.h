@@ -11,8 +11,6 @@
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
-#include "MuR/RefCounted.h"
-#include "MuR/System.h"
 #include "MuT/AST.h"
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/CodeGenerator_FirstPass.h"
@@ -46,6 +44,8 @@
 
 namespace UE::Mutable::Private
 {
+	class NodeScalarSkeletalMeshBreak;
+	class NodeScalarSkeletalMeshObjectBreak;
 	class NodeMaterialSkeletalMeshBreak;
 	class NodeSkeletalMeshClampLODs;
 	class NodeSkeletalMeshClipWithPrimitive;
@@ -1242,6 +1242,8 @@ namespace UE::Mutable::Private
 		void GenerateScalar_Table(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarTable>&);
 		void GenerateScalar_MaterialBreak(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarMaterialBreak>&);
 		void GenerateScalar_External(FScalarGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeScalarExternal>&);
+    	void GenerateScalar_BreakSkeletalMesh(FScalarGenerationResult&, const FGenericGenerationOptions&, const NodeScalarSkeletalMeshBreak*);
+    	void GenerateScalar_BreakSkeletalMeshObject(FScalarGenerationResult&, const FGenericGenerationOptions&, const NodeScalarSkeletalMeshObjectBreak*);
 		Ptr<ASTOp> GenerateMissingScalarCode(const TCHAR* strWhere, float value, const void* errorContext);
 
 		//-----------------------------------------------------------------------------------------
@@ -1317,7 +1319,7 @@ namespace UE::Mutable::Private
     	void GeneratePrimitive_Switch(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveSwitch>&);
     	void GeneratePrimitive_Conditional(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveConditional>&);
 
-		//-----------------------------------------------------------------------------------------
+        //-----------------------------------------------------------------------------------------
 
 		struct FLayoutBlockDesc
 		{

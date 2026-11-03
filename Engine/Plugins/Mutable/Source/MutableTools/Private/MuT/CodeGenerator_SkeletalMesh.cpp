@@ -144,7 +144,9 @@ namespace UE::Mutable::Private
     		}
     	}
     	
-    	if (!bHasSurfaces)
+    	// Requesting no LODs is valid when only the mesh-level data (overlay material, max draw distance) is required,
+    	// for example by the Skeletal Mesh Break operations. Such requests do not depend on any surface being found.
+    	if (!bHasSurfaces && Options.NumLODs > 0)
     	{
     		return;
     	}

@@ -189,8 +189,8 @@ namespace UE::Mutable::Private
 
 		return Stack.Pop().Get<bool>();
 	}
-
-
+	
+	
 	void CodeRunnerBegin::PrefetchPassthroughObject(PASSTHROUGH_ID Id)
 	{
 		if (Id == PASSTHROUGH_ID_INVALID)
@@ -1418,7 +1418,7 @@ namespace UE::Mutable::Private
 					if (Item.bEvaluate)
 					{
 						const float Result = Params->GetFloatValue(Args.variable);
-
+					
 						StoreFloat(Item, Result);
 					}
 					else
@@ -1532,6 +1532,28 @@ namespace UE::Mutable::Private
 					break;
 				}
 				
+			case EOpType::SC_SKELETALMESH_BREAK:
+				{
+					check(!Item.bEvaluate);
+					
+					const FOperation::ScalarSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::ScalarSkeletalMeshBreakArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
+
+					StoreNone(Item);
+					break;
+				}
+
+			case EOpType::SC_SKELETALMESHOBJECT_BREAK:
+				{
+					check(!Item.bEvaluate);
+					
+					const FOperation::ScalarSkeletalMeshObjectBreakArgs Args = Program.GetOpArgs<FOperation::ScalarSkeletalMeshObjectBreakArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.SkeletalMeshObject, Item));
+
+					StoreNone(Item);
+					break;
+				}
+
 			case EOpType::ED_CONSTANT:
 				{
 					check(Item.bEvaluate);

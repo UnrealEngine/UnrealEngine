@@ -119,6 +119,8 @@ namespace UE::Mutable::Private
 			ScalarVariation,
 			ScalarTable,
 			ScalarExternal,
+			ScalarSkeletalMeshBreak,
+			ScalarSkeletalMeshObjectBreak,
 
 			String,
 			StringConstant,

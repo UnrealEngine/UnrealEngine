@@ -681,20 +681,94 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 	else if (const UCONodeSkeletalMeshObjectBreak* TypedSkeletalMeshObjectBreakNode = Cast<UCONodeSkeletalMeshObjectBreak>(Node))
 	{
-		const UCONodeSkeletalMeshObjectBreakPinData& OverrideMaterialPinData = TypedSkeletalMeshObjectBreakNode->GetPinData<UCONodeSkeletalMeshObjectBreakPinData>(*Pin);
-		const FName TargetSlotName = OverrideMaterialPinData.TargetMaterialSlotName;
-
-		if (!TargetSlotName.IsNone())
+		if (const UEdGraphPin* ConnectedMeshPin = FollowInputPin(*TypedSkeletalMeshObjectBreakNode->InputPassthroughMesh.Get()))
 		{
-			if (const UEdGraphPin* ConnectedMeshPin = FollowInputPin(*TypedSkeletalMeshObjectBreakNode->InputPassthroughMesh.Get()))
+			if (TypedSkeletalMeshObjectBreakNode->OverlayMaterialPin == FEdGraphPinReference(Pin))
 			{
-				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialSkeletalMeshObjectBreak> MaterialFromSlotNode = new UE::Mutable::Private::NodeMaterialSkeletalMeshObjectBreak();
-				MaterialFromSlotNode->SkeletalMeshObject = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObject(ConnectedMeshPin, GenerationContext, {});
-				MaterialFromSlotNode->SlotName = TargetSlotName;
+				// Overlay Material
 
-				Result = MaterialFromSlotNode;
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialSkeletalMeshObjectBreak> OverlayMaterialFromMeshNode = new UE::Mutable::Private::NodeMaterialSkeletalMeshObjectBreak();
+				OverlayMaterialFromMeshNode->SkeletalMeshObject = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObject(ConnectedMeshPin, GenerationContext, {});
+				OverlayMaterialFromMeshNode->SlotName = NAME_None;
 
-				// Log unsuported textures error if needed
+				Result = OverlayMaterialFromMeshNode;
+			}
+			else
+			{
+				// Material slot
+
+				const UCONodeSkeletalMeshObjectBreakPinData& OverrideMaterialPinData = TypedSkeletalMeshObjectBreakNode->GetPinData<UCONodeSkeletalMeshObjectBreakPinData>(*Pin);
+				const FName TargetSlotName = OverrideMaterialPinData.TargetMaterialSlotName;
+
+				if (!TargetSlotName.IsNone())
+				{
+						UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialSkeletalMeshObjectBreak> MaterialFromSlotNode = new UE::Mutable::Private::NodeMaterialSkeletalMeshObjectBreak();
+						MaterialFromSlotNode->SkeletalMeshObject = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObject(ConnectedMeshPin, GenerationContext, {});
+						MaterialFromSlotNode->SlotName = TargetSlotName;
+
+						Result = MaterialFromSlotNode;
+				}
+			}
+
+			if (Result)
+			{
+				// Log unsupported textures error if needed
+				const FMaterialBreakParameter CurrentBreakParameter = GenerationContext.GetCurrentMaterialBreakParameter();
+				if (!CurrentBreakParameter.ParameterType.IsNone() && 
+					CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture)
+				{
+					FText Msg = FText::Format(LOCTEXT("NodeSKMBreak_UnsupportedOperation", "Breaking the Skeletal Mesh Material parameter [{0}] into a Mutable Texture is currently unsupported. Use it as a passthrough texture."),
+						FText::FromName(CurrentBreakParameter.ParameterKey.ParameterName));
+					GenerationContext.Log(Msg, Node, EMessageSeverity::Error);
+
+					Result = nullptr;
+				}
+			}
+		}
+		else
+		{
+			GenerationContext.Log(LOCTEXT("MaterialBreakPinError", "Material Break Nodes must be linked to an input Material Node."), Node);
+		}
+	}
+	
+	else if (const UCONodeSkeletalMeshBreak_V2* TypedSkeletalMeshBreakNode = Cast<UCONodeSkeletalMeshBreak_V2>(Node))
+	{
+		if (const UEdGraphPin* ConnectedMeshPin = FollowInputPin(*TypedSkeletalMeshBreakNode->InputPassthroughMesh.Get()))
+		{
+			if (TypedSkeletalMeshBreakNode->OverlayMaterialPin == FEdGraphPinReference(Pin))
+			{
+				// Overlay Material
+				
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialSkeletalMeshBreak> OverlayMaterialFromMeshNode = new UE::Mutable::Private::NodeMaterialSkeletalMeshBreak();
+				FSourceSkeletalMeshOptions Options;
+				Options.NumLODs = 0; // Mesh-level data, no LODs required.
+				OverlayMaterialFromMeshNode->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(ConnectedMeshPin, GenerationContext, Options);
+				OverlayMaterialFromMeshNode->SlotName = NAME_None;
+				
+				Result = OverlayMaterialFromMeshNode;
+			}
+			else
+			{
+				// Material slot
+				
+				const UCONodeSkeletalMeshBreakPinData_V2& OverrideMaterialPinData = TypedSkeletalMeshBreakNode->GetPinData<UCONodeSkeletalMeshBreakPinData_V2>(*Pin);
+				const FName TargetSlotName = OverrideMaterialPinData.TargetMaterialSlotName;
+
+				if (!TargetSlotName.IsNone())
+				{
+						UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialSkeletalMeshBreak> MaterialFromSlotNode = new UE::Mutable::Private::NodeMaterialSkeletalMeshBreak();
+						FSourceSkeletalMeshOptions Options;
+						Options.NumLODs = UINT8_MAX;
+						MaterialFromSlotNode->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(ConnectedMeshPin, GenerationContext, Options);
+						MaterialFromSlotNode->SlotName = TargetSlotName;
+
+						Result = MaterialFromSlotNode;
+				}
+			}
+
+			if (Result)
+			{
+				// Log unsupported textures error if needed
 				const FMaterialBreakParameter CurrentBreakParameter = GenerationContext.GetCurrentMaterialBreakParameter();
 				if (!CurrentBreakParameter.ParameterType.IsNone() && CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture)
 				{
@@ -706,36 +780,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				}
 			}
 		}
-	}
-	
-	else if (const UCONodeSkeletalMeshBreak_V2* TypedSkeletalMeshBreakNode = Cast<UCONodeSkeletalMeshBreak_V2>(Node))
-	{
-		const UCONodeSkeletalMeshBreakPinData_V2& OverrideMaterialPinData = TypedSkeletalMeshBreakNode->GetPinData<UCONodeSkeletalMeshBreakPinData_V2>(*Pin);
-		const FName TargetSlotName = OverrideMaterialPinData.TargetMaterialSlotName;
-
-		if (!TargetSlotName.IsNone())
+		else
 		{
-			if (const UEdGraphPin* ConnectedMeshPin = FollowInputPin(*TypedSkeletalMeshBreakNode->InputPassthroughMesh.Get()))
-			{
-				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialSkeletalMeshBreak> MaterialFromSlotNode = new UE::Mutable::Private::NodeMaterialSkeletalMeshBreak();
-				FSourceSkeletalMeshOptions Options;
-				Options.NumLODs = UINT8_MAX;
-				MaterialFromSlotNode->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(ConnectedMeshPin, GenerationContext, Options);
-				MaterialFromSlotNode->SlotName = TargetSlotName;
-
-				Result = MaterialFromSlotNode;
-
-				// Log unsuported textures error if needed
-				const FMaterialBreakParameter CurrentBreakParameter = GenerationContext.GetCurrentMaterialBreakParameter();
-				if (!CurrentBreakParameter.ParameterType.IsNone() && CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture)
-				{
-					FText Msg = FText::Format(LOCTEXT("NodeSKMBreak_UnsupportedOperation", "Breaking the Skeletal Mesh Material parameter [{0}] into a Mutable Texture is currently unsupported. Use it as a passthrough texture."),
-						FText::FromName(CurrentBreakParameter.ParameterKey.ParameterName));
-					GenerationContext.Log(Msg, Node, EMessageSeverity::Error);
-
-					Result = nullptr;
-				}
-			}
+			GenerationContext.Log(LOCTEXT("MaterialBreakPinError", "Material Break Nodes must be linked to an input Material Node."), Node);
 		}
 	}
 

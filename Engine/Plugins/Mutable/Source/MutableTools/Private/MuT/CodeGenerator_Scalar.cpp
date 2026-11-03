@@ -1,16 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ASTOpScalarSkeletalMeshBreak.h"
+#include "ASTOpScalarSkeletalMeshObjectBreak.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
-#include "MuR/Image.h"
-#include "MuR/MutableMath.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
-#include "MuR/Parameters.h"
-#include "MuR/Platform.h"
 #include "MuR/Ptr.h"
-#include "MuR/RefCounted.h"
-#include "MuR/Types.h"
 #include "MuT/AST.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpParameter.h"
@@ -34,6 +30,8 @@
 #include "MuT/NodeScalarParameter.h"
 #include "MuT/NodeScalarSwitch.h"
 #include "MuT/NodeScalarConditional.h"
+#include "MuT/NodeScalarSkeletalMeshBreak.h"
+#include "MuT/NodeScalarSkeletalMeshObjectBreak.h"
 #include "MuT/NodeScalarTable.h"
 #include "MuT/NodeScalarVariation.h"
 #include "MuT/Table.h"
@@ -111,6 +109,16 @@ namespace UE::Mutable::Private
 		{
 			const NodeScalarMaterialBreak* Table = static_cast<const NodeScalarMaterialBreak*>(Untyped.get());
 			GenerateScalar_MaterialBreak(result, Options, Table);
+		}
+		else if (Untyped->GetType() == NodeScalarSkeletalMeshBreak::GetStaticType())
+		{
+			const NodeScalarSkeletalMeshBreak* Node = static_cast<const NodeScalarSkeletalMeshBreak*>(Untyped.get());
+			GenerateScalar_BreakSkeletalMesh(result, Options, Node);
+		}
+		else if (Untyped->GetType() == NodeScalarSkeletalMeshObjectBreak::GetStaticType())
+		{
+			const NodeScalarSkeletalMeshObjectBreak* Node = static_cast<const NodeScalarSkeletalMeshObjectBreak*>(Untyped.get());
+			GenerateScalar_BreakSkeletalMeshObject(result, Options, Node);
 		}
 		else if (Untyped->GetType() == NodeScalarExternal::GetStaticType())
 		{
@@ -489,6 +497,51 @@ namespace UE::Mutable::Private
 		WaitTask(ExtensionResult);
 
 		Result.op = ExtensionResult.GetResult().Op;
+	}
+
+
+	void CodeGenerator::GenerateScalar_BreakSkeletalMesh(FScalarGenerationResult& OutResult, const FGenericGenerationOptions& InOptions,
+		const NodeScalarSkeletalMeshBreak* InNode)
+	{
+		if (!InNode)
+		{
+			OutResult = FScalarGenerationResult();
+			return;
+		}
+		
+		Ptr<ASTOpScalarSkeletalMeshBreak> MaterialOp = new ASTOpScalarSkeletalMeshBreak();
+		
+		// The max draw distance is mesh-level data, no LODs are required.
+		FSkeletalMeshGenerationOptions SkeletalMeshOptions{InOptions, nullptr};
+		SkeletalMeshOptions.NumLODs = 0;		// No LOD data is required
+		
+		FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
+		GenerateSkeletalMesh(SkeletalMeshGenerationResult, SkeletalMeshOptions, InNode->SkeletalMesh);
+		MaterialOp->SkeletalMesh = SkeletalMeshGenerationResult.SkeletalMeshOp;
+
+		OutResult.op = MaterialOp;
+	}
+
+
+	void CodeGenerator::GenerateScalar_BreakSkeletalMeshObject(FScalarGenerationResult& OutResult, const FGenericGenerationOptions& InOptions,
+		const NodeScalarSkeletalMeshObjectBreak* InNode)
+	{
+		if (!InNode)
+		{
+			OutResult = FScalarGenerationResult();
+			return;
+		}
+
+		Ptr<ASTOpScalarSkeletalMeshObjectBreak> ScalarOp = new ASTOpScalarSkeletalMeshObjectBreak();
+
+		FSkeletalMeshGenerationOptions SkeletalMeshOptions{InOptions, nullptr};
+		SkeletalMeshOptions.NumLODs = 0;		// No LOD data is required
+		
+		FSkeletalMeshObjectGenerationResult SkeletalMeshGenerationResult;
+		GenerateSkeletalMeshObject(SkeletalMeshGenerationResult, SkeletalMeshOptions, InNode->SkeletalMeshObject);
+		ScalarOp->SkeletalMeshObject = SkeletalMeshGenerationResult.SkeletalMeshOp;
+
+		OutResult.op = ScalarOp;
 	}
 
 

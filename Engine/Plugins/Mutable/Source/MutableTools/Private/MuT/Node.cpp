@@ -161,6 +161,8 @@
 #include "MuT/NodeAnimClassSwitch.h"
 #include "MuT/NodeAnimClassConditional.h"
 #include "MuT/NodeAnimClassVariation.h"
+#include "MuT/NodeScalarSkeletalMeshBreak.h"
+#include "MuT/NodeScalarSkeletalMeshObjectBreak.h"
 #include "MuT/NodeSkeletalMeshClampLODs.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshReshape.h"
@@ -204,6 +206,8 @@ namespace UE::Mutable::Private
 	FNodeType NodeScalarTable::StaticType = FNodeType(Node::EType::ScalarTable, NodeScalar::GetStaticType());
 	FNodeType NodeScalarCurve::StaticType = FNodeType(Node::EType::ScalarCurve, NodeScalar::GetStaticType());
 	FNodeType NodeScalarExternal::StaticType = FNodeType(Node::EType::ScalarExternal, NodeScalar::GetStaticType());
+	FNodeType NodeScalarSkeletalMeshBreak::StaticType = FNodeType(Node::EType::ScalarSkeletalMeshBreak, NodeScalar::GetStaticType());
+	FNodeType NodeScalarSkeletalMeshObjectBreak::StaticType = FNodeType(Node::EType::ScalarSkeletalMeshObjectBreak, NodeScalar::GetStaticType());
 
 	FNodeType NodeSurface::StaticType = FNodeType(Node::EType::Surface, Node::GetStaticType());
 	FNodeType NodeSurfaceNew::StaticType = FNodeType(Node::EType::SurfaceNew, NodeSurface::GetStaticType());

@@ -314,6 +314,8 @@ struct FCustomizableObjectCustomVersion
 
 		ModifierTargetTagsPinName, // The modifiers tags input is named "Target Tags", as on new nodes, not "Required Tags". A previous fixup was modified which made some COs skip that fix.
 
+		SkeletalMeshBreakOverlayMaterialPin,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

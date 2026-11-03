@@ -46,6 +46,7 @@
 #include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshReshape.h"
 #include "MuT/NodeMeshSkeletalMeshObjectBreak.h"
+#include "MuT/NodeScalarSkeletalMeshObjectBreak.h"
 #include "MuT/NodeMeshTable.h"
 #include "MuT/NodeMeshTransform.h"
 #include "MuT/NodeMeshTransformInMesh.h"
@@ -92,6 +93,7 @@
 #include "MuT/NodeMaterialConvert.h"
 #include "MuT/NodeMaterialObjectParameter.h"
 #include "MuT/NodeMaterialObjectReference.h"
+#include "MuT/NodeScalarSkeletalMeshBreak.h"
 #include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 #include "Widgets/MutableExpanderArrow.h"
 
@@ -205,6 +207,8 @@ static const char* MutableNodeNames[] =
 	"ScalarVariation",
 	"ScalarTable",
 	"ScalarExternal",
+	"ScalarSkeletalMeshBreak",
+	"ScalarSkeletalMeshObjectBreak",
 
 	"String",
 	"StringConstant",
@@ -745,6 +749,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(NodeSkeletalMeshObjectBreak->SkeletalMeshObject.get(), TEXT("SKELETAL MESH OBJECT"));
 	}
 	
+	else if (ParentNodeType == UE::Mutable::Private::NodeScalarSkeletalMeshObjectBreak::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeScalarSkeletalMeshObjectBreak* Node = StaticCast<UE::Mutable::Private::NodeScalarSkeletalMeshObjectBreak*>(ParentNode);
+		AddChildFunc(Node->SkeletalMeshObject.get(), TEXT("SKELETAL MESH OBJECT"));
+	}
+	
 	else if (ParentNodeType == UE::Mutable::Private::NodeSkeletalMeshConditional::GetStaticType())
 	{
 		const UE::Mutable::Private::NodeSkeletalMeshConditional* NodeSkeletalMeshConditional = StaticCast<UE::Mutable::Private::NodeSkeletalMeshConditional*>(ParentNode);
@@ -976,7 +986,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	else if (ParentNodeType == UE::Mutable::Private::NodeScalarEnumParameter::GetStaticType())
 	{
 		// Nothing to show
-	}
+		}
 
 	else if (ParentNodeType == UE::Mutable::Private::NodeMeshFragment::GetStaticType())
 	{
@@ -1031,7 +1041,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	else if (ParentNodeType == UE::Mutable::Private::NodeMatrixParameter::GetStaticType())
 	{
 		// Nothing to show
-	}
+		}
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeMatrixConstant::GetStaticType())
 	{
@@ -1191,6 +1201,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 	else if (ParentNodeType == UE::Mutable::Private::NodeMaterialSkeletalMeshBreak::GetStaticType())
 	{
 		const UE::Mutable::Private::NodeMaterialSkeletalMeshBreak* Node = StaticCast<UE::Mutable::Private::NodeMaterialSkeletalMeshBreak*>(ParentNode);
+		AddChildFunc(Node->SkeletalMesh.get(), TEXT("SKELETAL MESH"));
+	}
+	
+	else if (ParentNodeType == UE::Mutable::Private::NodeScalarSkeletalMeshBreak::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeScalarSkeletalMeshBreak* Node = StaticCast<UE::Mutable::Private::NodeScalarSkeletalMeshBreak*>(ParentNode);
 		AddChildFunc(Node->SkeletalMesh.get(), TEXT("SKELETAL MESH"));
 	}
 	

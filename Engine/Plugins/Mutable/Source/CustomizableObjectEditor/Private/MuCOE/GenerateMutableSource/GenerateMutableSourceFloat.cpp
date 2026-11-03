@@ -3,13 +3,13 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
 
 #include "GenerateMutableSourceExternal.h"
+#include "GenerateMutableSourceSkeletalMesh.h"
+#include "GenerateMutableSourceSkeletalMeshObject.h"
 #include "Curves/CurveFloat.h"
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveVector.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
-#include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceImage.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
@@ -32,11 +32,15 @@
 #include "MuT/NodeScalarConditional.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceBool.h"
 #include "MuCOE/Nodes/CONodeConditional.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshBreak_V2.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshObjectBreak.h"
 #include "MuT/NodeScalarTable.h"
 #include "MuT/NodeScalarVariation.h"
 #include "MuT/NodeScalarArithmeticOperation.h"
 #include "MuT/NodeScalarExternal.h"
 #include "MuT/NodeScalarMaterialBreak.h"
+#include "MuT/NodeScalarSkeletalMeshBreak.h"
+#include "MuT/NodeScalarSkeletalMeshObjectBreak.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -528,6 +532,46 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 		else
 		{
 			GenerationContext.Log(LOCTEXT("MaterialBreakPinError", "Material Break Nodes must be linked to an input Material Node."), Node);
+		}
+	}
+
+	else if (const UCONodeSkeletalMeshBreak_V2* TypedSkeletalMeshBreakNode = Cast<UCONodeSkeletalMeshBreak_V2>(Node))
+	{
+		check(Pin == TypedSkeletalMeshBreakNode->OverlayMaterialMaxDrawDistancePin.Get());
+		
+		if (const UEdGraphPin* ConnectedMeshPin = FollowInputPin(*TypedSkeletalMeshBreakNode->InputPassthroughMesh.Get()))
+		{
+			// Overlay Material Max draw distance
+				
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarSkeletalMeshBreak> OverlayMaterialFromMeshNode = new UE::Mutable::Private::NodeScalarSkeletalMeshBreak();
+			FSourceSkeletalMeshOptions Options;
+			Options.NumLODs = 0; // Mesh-level data, no LODs required.
+			OverlayMaterialFromMeshNode->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(ConnectedMeshPin, GenerationContext, Options);
+				
+			Result = OverlayMaterialFromMeshNode;
+		}
+		else
+		{
+			GenerationContext.Log(LOCTEXT("SkeletalMeshBreakPinError", "Skeletal Mesh Break Nodes must be linked to an input Skeletal Mesh Node."), Node);
+		}
+	}
+
+	else if (const UCONodeSkeletalMeshObjectBreak* TypedSkeletalMeshObjectBreakNode = Cast<UCONodeSkeletalMeshObjectBreak>(Node))
+	{
+		check(Pin == TypedSkeletalMeshObjectBreakNode->OverlayMaterialMaxDrawDistancePin.Get());
+
+		if (const UEdGraphPin* ConnectedMeshPin = FollowInputPin(*TypedSkeletalMeshObjectBreakNode->InputPassthroughMesh.Get()))
+		{
+			// Overlay Material Max draw distance
+
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarSkeletalMeshObjectBreak> OverlayMaterialMaxDrawDistanceNode = new UE::Mutable::Private::NodeScalarSkeletalMeshObjectBreak();
+			OverlayMaterialMaxDrawDistanceNode->SkeletalMeshObject = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObject(ConnectedMeshPin, GenerationContext, {});
+
+			Result = OverlayMaterialMaxDrawDistanceNode;
+		}
+		else
+		{
+			GenerationContext.Log(LOCTEXT("SkeletalMeshObjectBreakPinError", "Skeletal Mesh Object Break Nodes must be linked to an input Skeletal Mesh Object Node."), Node);
 		}
 	}
 

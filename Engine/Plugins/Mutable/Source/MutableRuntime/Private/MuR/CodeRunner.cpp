@@ -188,7 +188,7 @@ namespace UE::Mutable::Private
 
     CodeRunner::CodeRunner(
 		const TSharedRef<FLiveInstance>& InLiveInstance,
-    	FPrivateToken PrivateToken,
+    	FPrivateToken PrivateToken, 
 		const FSettings& InSettings,
 		const TSharedRef<FSystem>& InSystem,
 		EExecutionStrategy InExecutionStrategy,
@@ -205,8 +205,8 @@ namespace UE::Mutable::Private
 		, ExternalResourceProvider(InLiveInstance->ExternalResourceProvider)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Create)
-	}
-
+		}
+	
 	const FProgramCache& CodeRunner::GetMemory() const
     {
 		return *LiveInstance->Cache;
@@ -317,7 +317,7 @@ namespace UE::Mutable::Private
 		return UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UObject>>();
 	}
 
-	
+
 	TSoftObjectPtr<UObject> CodeRunner::GetSoftObject(uint32 Id)
 	{
 		if (ExternalResourceProvider)
@@ -4387,7 +4387,7 @@ namespace UE::Mutable::Private
 		}
 
 		case EOpType::IM_PARAMETER_FROM_MATERIAL:
-        {
+		{
 			FOperation::MaterialBreakImageParameterArgs Args = Program.GetOpArgs<FOperation::MaterialBreakImageParameterArgs>(Item.At);
 			switch (Item.Stage)
 			{
@@ -4404,7 +4404,7 @@ namespace UE::Mutable::Private
 			default:
 				check(false);
 			}
-        		
+
 			break;
 		}
 
@@ -5222,6 +5222,13 @@ namespace UE::Mutable::Private
 				bool bSuccess = GetMemory().GetMaterialIfSet(FCacheAddress(Args.Material, Item), Material);
 				check(bSuccess);
 
+				if (!Material)
+				{
+					GetLogger().LogError(TEXT("Null material found in Break Material node."));
+					GetMemory().SetAborted(FCacheAddress(Item));
+					break;
+				}
+
 				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
 				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
 				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
@@ -5758,6 +5765,13 @@ namespace UE::Mutable::Private
 			case 1:
 			{
 				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+				if (!Material)
+				{
+					GetLogger().LogError(TEXT("Null material found in Break Material node."));
+					GetMemory().SetAborted(FCacheAddress(Item));
+					break;
+				}
+
 				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
 				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
 				const float* Value = Material->ScalarParameters.Find(ParameterKey);
@@ -5795,6 +5809,83 @@ namespace UE::Mutable::Private
 
 				break;
 			}
+
+			default:
+				unimplemented();
+			}
+
+			break;
+		}
+
+		case EOpType::SC_SKELETALMESH_BREAK:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SC_SKELETALMESH_BREAK);
+
+			FOperation::ScalarSkeletalMeshBreakArgs Args = Program.GetOpArgs<FOperation::ScalarSkeletalMeshBreakArgs >(Item.At);
+		
+			const uint16 Options = SkeletalMeshOptionsPack(true, MAX_uint8, 0, 0, 0); // Do not schedule geometry.
+
+			switch (Item.Stage)
+			{
+			case 0:
+				{
+					// Request the preparation of the skeletal mesh before doing any work
+					AddOp(FScheduledOp( Item.At, Item, 1),
+						FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+					break;
+				}
+			case 1:
+				{
+					if (const TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options)))
+					{
+						StoreScalar(Item, SkeletalMesh->OverlayMaterialMaxDrawDistance);
+					}
+					else
+					{
+						StoreScalar(Item, 0);
+					}
+					
+					break;
+				}
+
+			default:
+				unimplemented();
+			}
+
+			break;
+		}
+
+		case EOpType::SC_SKELETALMESHOBJECT_BREAK:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SC_SKELETALMESHOBJECT_BREAK);
+
+			FOperation::ScalarSkeletalMeshObjectBreakArgs Args = Program.GetOpArgs<FOperation::ScalarSkeletalMeshObjectBreakArgs>(Item.At);
+
+			switch (Item.Stage)
+			{
+			case 0:
+				{
+					// Request the preparation of the skeletal mesh before doing any work
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.SkeletalMeshObject, Item));
+					break;
+				}
+			case 1:
+				{
+					TStrongObjectPtr<UObject> LoadedObject = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
+
+					if (const USkeletalMesh* EngineSkeletalMesh = Cast<USkeletalMesh>(LoadedObject.Get()))
+					{
+						StoreScalar(Item, EngineSkeletalMesh->GetOverlayMaterialMaxDrawDistance());
+					}
+					else
+					{
+						UE_LOGF(LogMutableCore, Error, "Found invalid SkeletalMesh in operation Scalar SkeletalMeshObjectBreak. Overlay material max draw distance not set.");
+						StoreScalar(Item, 0);
+					}
+
+					break;
+				}
 
 			default:
 				unimplemented();
@@ -6094,6 +6185,13 @@ namespace UE::Mutable::Private
 			case 1:
 			{
 				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+				if (!Material)
+				{
+					GetLogger().LogError(TEXT("Null material found in Break Material node."));
+					GetMemory().SetAborted(FCacheAddress(Item));
+					break;
+				}
+
 				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
 				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };
 				const FVector4f* Value = Material->ColorParameters.Find(ParameterKey);
@@ -6486,18 +6584,26 @@ namespace UE::Mutable::Private
 			case 1:
 				{
 					TStrongObjectPtr<UObject> LoadedObject = LoadStrongObject(FCacheAddress(Args.SkeletalMeshObject, Item));
-					
+
 					USkeletalMesh* EngineSkeletalMesh = Cast<USkeletalMesh>(LoadedObject.Get());
 					if (!EngineSkeletalMesh)
 					{
 						UE_LOGF(LogMutableCore, Error, "Found invalid SkeletalMesh in operation Material SkeletalMeshObjectBreak. Material not set.");
 					}
-					
+
 					TObjectPtr<UMaterialInterface> FoundMaterialInterface = nullptr;
 					if (EngineSkeletalMesh)
 					{
-						// From the Skeletal mesh get the material in the override slot with the provided name.
 						const FName& SlotName = Program.ConstantNames[Args.SlotName];
+
+						// Get me the overlay material if no Slot name is provided
+						if (SlotName == NAME_None)
+						{
+							FoundMaterialInterface = EngineSkeletalMesh->GetOverlayMaterial();
+						}
+						else
+						{
+						// From the Skeletal mesh get the material in the override slot with the provided name.
 						FSkeletalMaterial* FoundSlotNameMaterial = EngineSkeletalMesh->GetMaterials().FindByPredicate(
 						[SlotName](const FSkeletalMaterial& Material)
 						{
@@ -6508,6 +6614,7 @@ namespace UE::Mutable::Private
 						{
 							FoundMaterialInterface = FoundSlotNameMaterial->MaterialInterface;
 						}
+					}
 					}
 
 					TManagedPtr<FMaterial> MutableMaterial = MakeManaged<FMaterial>();
@@ -6544,11 +6651,43 @@ namespace UE::Mutable::Private
 				}
 			case 1:
 				{
+					if (const TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options)))
+					{
 					const FName& SlotName = Program.ConstantNames[Args.SlotName];
 			
-					const TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
-					if (SkeletalMesh)
+						auto GenerateAndStoreFMaterial = [&](const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& LazyMaterial)-> void
 					{
+							const FCacheAddress& MaterialAddress = LazyMaterial.Get<FCacheAddress>();
+							if (!MaterialAddress.At)
+							{
+								// Same as the rest of the material ops, no material is an empty material, never a null one.
+								StoreMaterial(Item, MakeManaged<FMaterial>());
+								return;
+							}
+
+							const int32 HeapDataIndex = HeapData.Emplace();
+							HeapData[HeapDataIndex].CacheAddress = MaterialAddress;
+
+							AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), FScheduledOp(MaterialAddress));
+						};
+						
+						// Get me the overlay material if no Slot name is provided
+						if (SlotName == NAME_None)
+						{
+							const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& LazyOverlayMaterial = SkeletalMesh->OverlayMaterial;
+							if (LazyOverlayMaterial.IsType<TManagedPtr<const FMaterial>>())
+							{
+								StoreMaterial(Item, LazyOverlayMaterial.Get<TManagedPtr<const FMaterial>>());
+							}
+							else
+							{
+								GenerateAndStoreFMaterial(LazyOverlayMaterial);
+							}
+						}
+						else
+						{
+							// Get the material from a given material slot
+							
 						const int32 Index = SkeletalMesh->MaterialSlotNames.Find(SlotName);
 						if (Index != INDEX_NONE)
 						{
@@ -6559,22 +6698,18 @@ namespace UE::Mutable::Private
 							}
 							else
 							{
-								const FCacheAddress& MaterialAddress = LazyMaterial.Get<FCacheAddress>();
-								
-								const int32 HeapDataIndex = HeapData.Emplace();
-								HeapData[HeapDataIndex].CacheAddress = MaterialAddress;
-
-								AddOp(FScheduledOp(Item.At, Item, 2, HeapDataIndex), FScheduledOp(MaterialAddress));
+									GenerateAndStoreFMaterial(LazyMaterial);
 							}
 						}
 						else
 						{
-							StoreMaterial(Item, nullptr);
+								StoreMaterial(Item, MakeManaged<FMaterial>());
+							}
 						}
 					}
 					else
 					{
-						StoreMaterial(Item, nullptr);
+						StoreMaterial(Item, MakeManaged<FMaterial>());
 					}
 					
 					break;
@@ -7114,15 +7249,15 @@ namespace UE::Mutable::Private
 					break;
 
 				case 1:
-				{
-					TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.Object, Item));
+					{
+						TStrongObjectPtr<UObject> Object = LoadStrongObject(FCacheAddress(Args.Object, Item));
 
-					TManagedPtr<FAnimClass> Result = MakeManaged<FAnimClass>();
+						TManagedPtr<FAnimClass> Result = MakeManaged<FAnimClass>();
 					Result->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UClass>>(TStrongObjectPtr<UClass>(Cast<UClass>(Object.Get())));
 
-					StoreAnimClass(Item, Result);
-					break;
-				}
+						StoreAnimClass(Item, Result);
+						break;
+					}
 
 				default:
 					unimplemented();
@@ -7318,8 +7453,8 @@ namespace UE::Mutable::Private
 						
 						if (Args.OverlayMaterialMaxDrawDistance)
 						{
-							FScheduledOp OverlayMaterialMaxDrawDistanceOp(Args.OverlayMaterialMaxDrawDistance, Item);
-							Deps.Add(OverlayMaterialMaxDrawDistanceOp);
+							// The scalar must not inherit the skeletal mesh execution options.
+							Deps.Add(FScheduledOp::FromOpAndOptions(Args.OverlayMaterialMaxDrawDistance, Item, 0));
 						}
 						
 						AddOp(FScheduledOp(Item.At, Item, 1), Deps);
@@ -7331,12 +7466,14 @@ namespace UE::Mutable::Private
 						TManagedPtr<FSkeletalMesh> Result = MakeManaged<FSkeletalMesh>();
 							
 						Result->OverlayMaterial = TVariant<FCacheAddress, TManagedPtr<const FMaterial>>();
-						FCacheAddress CachedOverlayMaterialOp(Args.OverlayMaterial, Item);
+						// Same as the material slots: the material must not inherit the skeletal mesh execution options.
+						//const FCacheAddress CachedOverlayMaterialOp(Args.OverlayMaterial, Item.ExecutionIndex, 0, static_cast<FScheduledOp::EType>(Item.Type));
+						const FCacheAddress CachedOverlayMaterialOp(Args.OverlayMaterial, 0, static_cast<FScheduledOp::EType>(Item.Type));
 						Result->OverlayMaterial.Set<FCacheAddress>(CachedOverlayMaterialOp);
 
 						if (Args.OverlayMaterialMaxDrawDistance)
 						{
-							Result->OverlayMaterialMaxDrawDistance = LoadScalar(FCacheAddress(Args.OverlayMaterialMaxDrawDistance, Item));
+							Result->OverlayMaterialMaxDrawDistance = LoadScalar(FScheduledOp::FromOpAndOptions(Args.OverlayMaterialMaxDrawDistance, Item, 0));
 						}
 						
 						Result->LODs.SetNum(NumLODs);
@@ -8372,12 +8509,16 @@ namespace UE::Mutable::Private
 
 			if (bInitialGeneration)
 			{
+				// A request with no LODs only wants the mesh-level data (overlay material, max draw distance...), which the
+				// clamp does not affect. Forward it instead of storing an empty mesh.
+				const bool bMeshLevelDataOnly = NumLODs == 0;
+
 				// Do not clamp FirstLODAvailable or FirstResidentLOD to NumLODs. Store empty mesh if the values are outside the requested range.
 				FirstLODAvailable = FMath::Max(FirstLODAvailable, Args.MinLODIndex);
 				FirstLODResident = FMath::Max(FirstLODResident, FirstLODAvailable);
 				NumLODs = static_cast<uint8>(FMath::Min<int32>(NumLODs, Args.MaxLODIndex + 1));
 
-				bIsValidRange = FirstLODAvailable < NumLODs;
+				bIsValidRange = bMeshLevelDataOnly || FirstLODAvailable < NumLODs;
 			}
 			else
 			{
@@ -8716,7 +8857,7 @@ namespace UE::Mutable::Private
 				// The descriptor comes from the resolved engine texture, so the object has to be fully loaded.
 				FScheduledOp FullObjectOp(Args.Object, Item);
 				FullObjectOp.Type = static_cast<uint16>(FScheduledOp::EType::Full);
-					
+
 				AddOp(FScheduledOp(Item.At, Item, 1), FullObjectOp);
 				break;
 			}
@@ -9769,6 +9910,12 @@ namespace UE::Mutable::Private
 				CacheMaterialOp.Type =  static_cast<uint16>(FScheduledOp::EType::Full);
 
 				TManagedPtr<const FMaterial> Material = LoadMaterial(CacheMaterialOp);
+				if (!Material)
+				{
+					// Same as a parameter not found.
+					StoreImageDesc(Item, FExtendedImageDesc{});
+					break;
+				}
 
 				int32 HeapDataIndex = HeapData.Emplace();	
 				FScheduledOpData& OpHeapData = HeapData[HeapDataIndex];

@@ -114,6 +114,12 @@ namespace UE::Mutable::Private
         /** Get a scalar value from a curve */
         SC_CURVE,
 		
+    	/** Get a scalar from a given skeletal mesh */
+		SC_SKELETALMESH_BREAK,
+
+    	/** Get a scalar from a given skeletal mesh object */
+		SC_SKELETALMESHOBJECT_BREAK,
+    	
     	/** External operation */
 		SC_EXTERNAL,
 
@@ -974,6 +980,16 @@ namespace UE::Mutable::Private
     	{
     		CONSTANT_NAME SlotName;
     		ADDRESS SkeletalMesh;
+    	};
+    	
+    	struct ScalarSkeletalMeshBreakArgs
+    	{
+    		ADDRESS SkeletalMesh;
+    	};
+
+    	struct ScalarSkeletalMeshObjectBreakArgs
+    	{
+    		ADDRESS SkeletalMeshObject;
     	};
     	
     	struct MeshSkeletalMeshBreakArgs

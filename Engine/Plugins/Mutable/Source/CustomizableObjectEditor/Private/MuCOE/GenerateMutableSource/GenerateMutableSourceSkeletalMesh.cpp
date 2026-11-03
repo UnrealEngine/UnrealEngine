@@ -52,6 +52,10 @@ namespace UE::Mutable::Private
 {
 	Ptr<NodeSkeletalMeshNew> GenerateMutableSourceSkeletalMeshNew(const UCONodeSkeletalMeshMake_V2& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
+		// Restore the caller's LOD context on exit: this node can be generated inside another mesh's LOD loop (e.g. through a Skeletal Mesh Break).
+		TGuardValue<uint8> CurrentLODGuard(GenerationContext.CurrentLOD, GenerationContext.CurrentLOD);
+		TGuardValue<uint8> FromLODGuard(GenerationContext.FromLOD, GenerationContext.FromLOD);
+
 		Ptr<NodeSkeletalMeshNew> SkeletalMeshNode = new NodeSkeletalMeshNew();
 
 		// Overlay Material
@@ -109,10 +113,6 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		// Clear the context state for LODs
-		GenerationContext.CurrentLOD = 0;
-		GenerationContext.FromLOD = 0;
-		
 		return SkeletalMeshNode;
 	}
 

@@ -461,7 +461,10 @@ namespace UE::Mutable::Private
 		MaterialOp->SlotName = InNode->SlotName;
 		
 		FSkeletalMeshGenerationOptions SkeletalMeshOptions{InOptions.GenericOptions, nullptr};
-		SkeletalMeshOptions.NumLODs = UINT8_MAX; // TODO GMT For now are generating all LODs. In reality we are only interested in the Material Slots.
+		
+		// Material slots are gathered from the LODs, so all of them are required. The overlay material (no SlotName) is
+		// mesh-level data and requires no LODs.
+		SkeletalMeshOptions.NumLODs = InNode->SlotName.IsNone() ? 0 : UINT8_MAX;
 		
 		FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
 		GenerateSkeletalMesh(SkeletalMeshGenerationResult, SkeletalMeshOptions, InNode->SkeletalMesh);

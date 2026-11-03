@@ -133,6 +133,20 @@ namespace UE::Mutable::Private
             break;
         }
 
+        case EOpType::SC_SKELETALMESH_BREAK:
+        {
+        	const FOperation::ScalarSkeletalMeshBreakArgs Args = program.GetOpArgs<FOperation::ScalarSkeletalMeshBreakArgs>(at);
+        	f(Args.SkeletalMesh);
+        	break;
+        }
+
+        case EOpType::SC_SKELETALMESHOBJECT_BREAK:
+        {
+        	const FOperation::ScalarSkeletalMeshObjectBreakArgs Args = program.GetOpArgs<FOperation::ScalarSkeletalMeshObjectBreakArgs>(at);
+        	f(Args.SkeletalMeshObject);
+        	break;
+        }
+
         case EOpType::NU_CONDITIONAL:
         case EOpType::SC_CONDITIONAL:
         case EOpType::CO_CONDITIONAL:
