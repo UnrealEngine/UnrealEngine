@@ -1,0 +1,95 @@
+# Deploying an Wasm stage to a static host
+
+A packaged Wasm stage is a static site: no server code runs. Any host that can send a few response headers, answer byte
+ranges and serve HTTPS can run it. This page is the plan for a plain static host (nginx, Apache, IIS or a bucket with a CDN),
+then what the tools do for you. The tools only plan: **nothing in the engine uploads**. Publishing is your step, with your
+credentials, after you read the plan.
+
+## 1. What the host must do
+
+| Need | Why | How to check |
+|---|---|---|
+| **HTTPS** (or `http://localhost`) | WebGPU, service workers and `SharedArrayBuffer` need a secure context | open the page; `window.isSecureContext` |
+| `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` on `index.html` (and `sw.js`) | the game runs on wasm threads, which need `SharedArrayBuffer`, which needs a cross-origin isolated page | `crossOriginIsolated` is `true` in the console; `webdoctor.py` |
+| `Cross-Origin-Resource-Policy: same-origin` (or `cross-origin` for a CDN on another origin) on every file | under COEP every subresource must opt in | `webdoctor.py` |
+| `Content-Type`: `application/wasm` for `.wasm`, `text/javascript` for `.js`, `application/json` for `.json`, `application/octet-stream` for `.ucas`, `.utoc`, `.pak` | streaming wasm compile needs the wasm type; the browser refuses scripts with a wrong type under `nosniff` | `curl -I` |
+| **Byte ranges answered 206** with the raw bytes (`Content-Range`, no `Content-Encoding`) | the engine reads containers in ranges (IoStore); a compressed range breaks its reads | `curl -r 0-99 -I <url>/<Project>/Content/Paks/<container>.ucas` |
+| **No on-the-fly compression** of the containers, the wasm or the scripts | the host would compress ranges, and recompress big files on every request | the response to a Range request has no `Content-Encoding` |
+| `Cache-Control: no-cache` on every URL | the service worker versions every file by its sha1 (`wasm-cache.json`), so URLs are stable and must revalidate; `immutable` would pin old files | `curl -I` |
+| Optional: the `.br` siblings for whole-file GETs | UAT writes `<file>.br` (Brotli) beside the big files; serving it with `Content-Encoding: br` and `Vary: Accept-Encoding` to a GET without `Range` that accepts `br` cuts the download about threefold | `curl -H "Accept-Encoding: br" -I <url>/<Project>/Binaries/Wasm/<Game>.wasm` shows `content-encoding: br` |
+| Files up to the largest in the stage (often 100-300 MB for the wasm or a container) | some hosts cap a file (Cloudflare Pages: 25 MiB) | the deploy plan checks each host's limits |
+
+The engine's copies of these rules, ready to use:
+
+| Host | File (in `Engine/Platforms/Wasm/Build/Tools/deploy/templates/`) |
+|---|---|
+| nginx | `nginx.conf` (server block; `brotli_static` with ngx_brotli for the `.br` files) |
+| Apache | `.htaccess` (mod_headers, mod_mime, mod_rewrite for the `.br` files) |
+| IIS | `web.config` |
+| Netlify | `netlify.toml` |
+| Cloudflare Pages, S3 + CloudFront response headers policy | `_headers` (also staged at the stage root) |
+| Cloudflare R2 behind a Worker | `worker.js` (whole-file GETs get the `.br` object, Range reads the raw object) |
+
+**A host that cannot send headers** (GitHub Pages, some portals): set **Inject isolation headers** in Project Settings >
+Platforms > Wasm (`bInjectIsolationHeaders`, meta `ue-sw-isolation`). The service worker then adds COOP, COEP and CORP to the
+game's own responses and the page reloads once. Ranges and MIME types still have to be right.
+
+## 2. The service worker and updates
+
+- `sw.js` caches every file listed in `wasm-cache.json` by its sha1 (Cache Storage, one cache per page scope). A new deploy
+  writes a new `wasm-cache.json`; the next page load fetches only the files whose sha1 changed.
+- A tab that is still open on the old build keeps reading its own files: the worker prunes only files no live page lists.
+  So **keep the previous deploy's files online** until such tabs are gone (the plan's `--keep`, default one earlier prefix).
+- **Kill switch:** serve `wasm-cache.json` as `{"sw": "off"}` and every visitor's worker deletes its cache and steps aside.
+- The worker's scope is the stage folder: two games on one host live in two folders and keep separate caches.
+
+## 3. Deploy by prefix: atomic switch, rollback
+
+Upload each build to a new folder (a **prefix**, for example the engine and game commits or a date), never over the live one.
+Then switch the site to it in one step: a symlink (`/srv/game/current -> /srv/game/<prefix>`), the CDN's origin path, or the
+Worker's `DEPLOY` variable. Visitors get either the whole old build or the whole new one. **Rollback** is the same switch back
+to the previous prefix. Delete prefixes older than the ones you keep.
+
+## 4. The plan, from UAT or by hand
+
+```bat
+:: package and plan in one command (UAT's Deploy step runs deploy.py; nothing is uploaded)
+RunUAT.bat BuildCookRun -project=<P>.uproject -platform=Wasm -clientconfig=Shipping -build -cook -stage -pak -iostore ^
+  -package -archive -archivedirectory=<out> -deploy -WasmHost=static -WasmDeployPrefix=<id> [-WasmDeployPrevious=<live id>]
+:: the same plan for any staged folder
+python Engine\Platforms\Wasm\Build\Tools\deploy\deploy.py --stage <out>\Wasm --host static --prefix <id> --previous <live id> --out <plan folder>
+```
+
+`-WasmHost=` takes `static`, `pages`, `r2worker`, `s3cf`, `netlify` or `zip`; `-WasmDeployOut=` changes the plan folder
+(default `<Project>/Saved/Wasm/Deploy/<prefix>`). The plan (`deploy-plan.txt`, `deploy-plan.json` and the host's snippet):
+
+1. **Release scan** (`release_scan.py`) of every public file: build-machine paths, user names, host names, keys and tokens,
+   absolute source paths, debug files. Any finding blocks the plan (UAT fails). Package with `-clientconfig=Shipping` for a
+   public build: Development builds carry source paths and are blocked on purpose.
+2. **Objects:** every public file under `<prefix>/` with its content type and cache rule, the `.br` objects where the host
+   serves them; symbols, UAT manifests and build stamps never go up (they are in `<out>\Wasm-Debug`).
+3. **Host limits:** bytes per file and file count.
+4. **Switch, rollback, cleanup** steps for this host.
+5. **The host configuration snippet**, copied next to the plan.
+
+## 5. Check before and after
+
+```bat
+:: before: the stage itself (manifests, sha1s, .br siblings, no debug files, the release scan)
+python Engine\Platforms\Wasm\Build\Tools\deploy\check_stage.py <out>\Wasm
+:: after: the live host, read-only GET/HEAD (headers, types, 206 ranges without Content-Encoding, .br, isolation)
+python Engine\Platforms\Wasm\Build\Tools\deploy\webdoctor.py https://game.example.com/<prefix>/
+:: and a real boot in Chrome against the URL
+python Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --url https://game.example.com/<prefix>/index.html --fixture boot --out <dir>
+```
+
+## 6. Host notes
+
+- **nginx / Apache / IIS:** the `static` profile; no file limit. Turn off gzip/deflate for the game's files.
+- **Cloudflare Pages:** 25 MiB per file and 20,000 files; Range requests get 200 with the whole body, so the page relies on its
+  service worker; Pages compresses at the edge (no `.br` objects). Large stages fit better on R2 behind `worker.js`.
+- **S3 + CloudFront:** a response headers policy carries the `_headers` rules; CloudFront compresses only 1 KB-10 MB files;
+  the origin path selects the prefix.
+- **Portals that take a zip** (`zip`): the portal must send COOP/COEP, or set the isolation fallback above.
+- **Embedding in another site:** the embedding page must be cross-origin isolated too, and the iframe needs
+  `allow="cross-origin-isolated"`.

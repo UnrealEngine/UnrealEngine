@@ -1,0 +1,722 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// w161 (Docs/Plans/browser-port.md Appendix A): WebGPU RHI internals.
+//
+// Threading (A.1): every wgpu* call runs on one executor thread: natively a dedicated thread, in the browser the main thread
+// (WebGPU objects belong to the JavaScript realm that created them). RHI objects are created on any thread with empty handles
+// that the executor fills when it runs their creation work; work runs in FIFO order, so a handle is set before any later work
+// uses it. Context commands are queued as closures that keep their resources alive (first version: one closure per command;
+// P9 replaces them with recorded POD streams).
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "RHI.h"
+#include "RHIResources.h"
+#include "RHIContext.h"
+#include "DynamicRHI.h"
+#include "Containers/Queue.h"
+#include <atomic>
+#include <type_traits>
+#include "HAL/Event.h"
+#include "HAL/Runnable.h"
+#include "WebGPUShaderCode.h"
+#include "WebGPURHI.h"
+
+THIRD_PARTY_INCLUDES_START
+#include <webgpu/webgpu.h>
+THIRD_PARTY_INCLUDES_END
+
+DECLARE_LOG_CATEGORY_EXTERN(LogWebGPU, Log, All);
+
+inline WGPUStringView WebGPUString(const ANSICHAR* Text)
+{
+	return WGPUStringView{ Text, Text ? strlen(Text) : 0 };
+}
+
+inline FString WebGPUToString(WGPUStringView View)
+{
+	if (!View.data)
+	{
+		return FString();
+	}
+	const size_t Length = View.length == WGPU_STRLEN ? strlen(View.data) : View.length;
+	return FString(int32(Length), View.data);
+}
+
+// ----------------------------------------------------------------------------------------------------------------------
+// Executor
+
+/**
+ * w167 (qarena, fill-35's profile): the executor's closures, stored in place in chunks: a closure was two heap allocations
+ * (TUniqueFunction has no inline storage on this platform, and the queue's node) and two frees on the main thread, the largest
+ * single submission cost on both threads. Producers (any thread) append under a short lock; the executor runs and destroys each
+ * record where it lies, and returns a chunk to the free list once it has passed it.
+ */
+class FWebGPUClosureLog
+{
+public:
+	static constexpr uint32 ChunkBytes = 256 * 1024;
+
+	struct FRecord
+	{
+		void (*Run)(FRecord*);   // runs the closure after the header, then destroys it
+		uint32 Bytes;            // header and closure, 16-byte aligned
+	};
+
+	/** Any thread: room for a closure of this size (the lock is held until Commit); nullptr when it cannot fit a chunk */
+	void* Begin(uint32 ClosureBytes, void (*Run)(FRecord*));
+	void Commit();
+
+	/** Executor: runs the next closure; false when none is committed */
+	bool RunNext();
+
+	static constexpr uint32 HeaderBytes = (sizeof(FRecord) + 15) & ~15u;
+
+private:
+	struct FChunk
+	{
+		std::atomic<uint32> Committed { 0 };   // bytes of whole records, published by the producer
+		std::atomic<bool> bSealed { false };   // the producer moved on to Next (set after Next and the last Committed)
+		FChunk* Next = nullptr;
+		alignas(16) uint8 Data[ChunkBytes];
+	};
+	FChunk* NewChunk();
+
+	std::atomic_flag Lock = ATOMIC_FLAG_INIT;
+	FChunk* Write = nullptr;   // producers, under the lock
+	uint32 WriteOffset = 0;
+	FChunk* Read = nullptr;    // executor
+	uint32 ReadOffset = 0;
+	TArray<FChunk*> Free;      // under the lock
+	std::atomic<FChunk*> First { nullptr };   // the first chunk, for the executor's first read
+};
+
+class FWebGPUExecutor
+{
+public:
+	void Start();
+	void Stop();
+
+	/** Queues work for the executor (never blocks); w167: a closure is stored in place in the closure log (qarena) */
+	template <typename TWork>
+	void Enqueue(TWork&& Work)
+	{
+		if (IsExecutorThread())
+		{
+			Work();
+			return;
+		}
+		using TClosure = std::decay_t<TWork>;
+		if (UseClosureLog() && (alignof(TClosure) > 16 || sizeof(TClosure) + FWebGPUClosureLog::HeaderBytes > FWebGPUClosureLog::ChunkBytes))
+		{
+			// too large or too aligned for a chunk: in the log as a heap-allocated function, so the order stays FIFO
+			Enqueue(TUniqueFunction<void()>(Forward<TWork>(Work)));
+			return;
+		}
+		if (UseClosureLog())
+		{
+			if (void* Memory = Closures.Begin(uint32(sizeof(TClosure)), [](FWebGPUClosureLog::FRecord* Record)
+				{
+					TClosure* Closure = reinterpret_cast<TClosure*>(reinterpret_cast<uint8*>(Record) + FWebGPUClosureLog::HeaderBytes);
+					(*Closure)();
+					Closure->~TClosure();
+				}))
+			{
+				new (Memory) TClosure(Forward<TWork>(Work));
+				Closures.Commit();
+				WakeUp();
+				return;
+			}
+		}
+		EnqueueFunction(TUniqueFunction<void()>(Forward<TWork>(Work)));
+	}
+
+	/** The heap-allocated path (-WebGPUSubmit without qarena, and closures too large for a chunk) */
+	void EnqueueFunction(TUniqueFunction<void()>&& Work);
+
+	/** Queues work and waits until it ran (not on the executor) */
+	void EnqueueAndWait(TUniqueFunction<void()>&& Work);
+
+	/** Marks async WebGPU work outstanding (native: the executor polls ProcessEvents while any is) */
+	void BeginAsync() { PendingAsync.fetch_add(1); WakeUp(); }
+	void EndAsync() { PendingAsync.fetch_sub(1); }
+
+	bool IsExecutorThread() const;
+
+	/** Runs queued work; native: the thread's loop, Wasm: the main thread's proxied drain */
+	void Drain();
+
+	/** Wasm: ends the current drain after this work item, so the browser composites the canvas (it presents the current
+	 *  texture only when the main thread's task returns); the rest of the queue runs on the next animation frame */
+	void YieldAfterCurrent() { bYieldAfterCurrent = true; }
+
+	WGPUInstance Instance = nullptr;
+
+private:
+	void WakeUp();
+
+	static bool UseClosureLog();
+	bool RunNext();
+
+	TQueue<TUniqueFunction<void()>, EQueueMode::Mpsc> Queue;
+	FWebGPUClosureLog Closures;
+	std::atomic<int32> PendingAsync{0};
+	std::atomic<bool> bStop{false};
+	std::atomic<bool> bDrainScheduled{false};
+	bool bYieldAfterCurrent = false;
+	FEvent* WorkEvent = nullptr;
+	class FRunnableThread* Thread = nullptr;
+	class FRunnable* Runnable = nullptr;
+	uint32 ExecutorThreadId = 0;
+	friend class FWebGPUExecutorRunnable;
+};
+
+extern FWebGPUExecutor GWebGPUExecutor;
+
+/** Where render-side threads block on the executor or the GPU (w161 M7: rendered S2 lost real time in waits outside UE) */
+// The large-game web port R2: InFlightGpu and InFlightPresent split FramesInFlight by the bound that held it (GPU-complete or presented)
+enum class EWebGPUWait : uint8 { AndWait, GpuIdle, BufferLock, StagingLock, ReadSurface, FramesInFlight, InFlightGpu, InFlightPresent, Num };
+struct FWebGPUWaitStats
+{
+	std::atomic<uint64> Count[uint8(EWebGPUWait::Num)] = {};
+	std::atomic<uint64> Micros[uint8(EWebGPUWait::Num)] = {};
+	/** A1: main-thread time in executor drains, and from a post-present yield to its animation frame */
+	std::atomic<uint64> ExecutorBusyMicros{0}, ExecutorYieldMicros{0};
+	/** A1: presented minus GPU-completed frames at the last end of drawing */
+	std::atomic<uint64> GpuLag{0};
+	/** The large-game web port R2: per end of drawing, submitted minus presented and presented minus completed (sums and count); per frame, the
+	 *  time from its present to its queue work-done callback (sum, max, count) */
+	std::atomic<uint64> LagFrames{0}, LagUnpresented{0}, LagIncomplete{0};
+	std::atomic<uint64> DoneCount{0}, DoneSumMicros{0}, DoneMaxMicros{0};
+	/** The large-game web port R2: executor drain time since start (never reset), and its value at the last frame end */
+	std::atomic<uint64> ExecutorBusyTotalMicros{0};
+	uint64 ExecutorBusyAtLastPresent = 0;   // executor
+	double OuterDrainStart = 0.0;           // executor: the outermost open drain's start (or the last frame end inside it)
+	int32 DrainDepth = 0;                   // executor: Wasm drains can nest (a closure that waits drains the queue)
+	void AddExecutorBusy(uint64 BusyMicros)
+	{
+		ExecutorBusyMicros.fetch_add(BusyMicros, std::memory_order_relaxed);
+		ExecutorBusyTotalMicros.fetch_add(BusyMicros, std::memory_order_relaxed);
+	}
+	/** Executor, at each RHI frame end (also offscreen, which presents nothing): busy time since the last into GRHIThreadTime */
+	void MarkFrame();
+	/** "andwait 12/3.4 ms, gpuidle 0/0 ms, ..." since the last call, then reset */
+	FString TakeSummary();
+};
+extern FWebGPUWaitStats GWebGPUWaitStats;
+struct FWebGPUScopedWait
+{
+	EWebGPUWait Kind;
+	double Start;
+	explicit FWebGPUScopedWait(EWebGPUWait InKind) : Kind(InKind), Start(FPlatformTime::Seconds()) {}
+	~FWebGPUScopedWait()
+	{
+		GWebGPUWaitStats.Count[uint8(Kind)].fetch_add(1);
+		GWebGPUWaitStats.Micros[uint8(Kind)].fetch_add(uint64((FPlatformTime::Seconds() - Start) * 1.0e6));
+	}
+};
+
+/** Executor-only device state */
+struct FWebGPUDeviceState
+{
+	WGPUAdapter Adapter = nullptr;
+	WGPUDevice Device = nullptr;
+	WGPUQueue Queue = nullptr;
+	WGPULimits Limits = {};
+	bool bBC = false;
+	bool bBCSliced3D = false;   // The large-game web port E2: BC formats in 3D textures
+	bool bDepth32Stencil8 = false;
+	bool bRG11B10Renderable = false;
+	bool bFloat32Filterable = false;
+	bool bUnorm16Formats = false;   // r16/rg16/rgba16 unorm and snorm (texture-formats-tier1, or Dawn's unorm16 feature)
+	bool bDepthClipControl = false;
+	bool bTier1Formats = false;   // texture-formats-tier1: storage for rg11b10ufloat, rg16float, r8/rg8/r16/rg16 (Firefox 158 lacks it)
+	bool bBGRA8Storage = false;   // w163: bgra8unorm-storage, so PF_B8G8R8A8 reports typed UAV stores (the proctex bake's noise masks)
+	// w177 draft: the desktop tier (SP_WEBGPU_SM5), asked for with -WebGPUSM5 and used only when the device has what it needs
+	bool bSM5 = false;
+	// ue59 web-4: the implementation tracks texture usage per aspect (Dawn: Chrome, Edge, native), so a pass that writes only
+	// stencil may sample its depth aspect; false for Firefox's wgpu, which keeps QA-0052's whole-texture rule
+	bool bPerAspectUsage = true;
+	bool bSubgroups = false;
+	bool bClipDistances = false;
+	bool bTier2Formats = false;   // texture-formats-tier2: read-write storage in the tier-1 formats and rgba16float/rgba8...
+	uint32 SubgroupMinSize = 0;
+	uint32 SubgroupMaxSize = 0;
+	/** w163: uniform bindings of one stage that take dynamic offsets (WebGPUBindGroups.cpp), half the device's
+	 *  maxDynamicUniformBuffersPerPipelineLayout: 4 at WebGPU's default of 8, 5 in Chrome (10), 7 in Firefox (15) */
+	int32 DynamicUniformsPerStage = 4;
+	FString AdapterName;
+	uint32 VendorId = 0;
+	WGPUBackendType Backend = WGPUBackendType_Undefined;
+};
+
+extern FWebGPUDeviceState GWebGPU;
+
+// ----------------------------------------------------------------------------------------------------------------------
+// Formats (Appendix B)
+
+struct FWebGPUFormatInfo
+{
+	WGPUTextureFormat Format = WGPUTextureFormat_Undefined;
+	WGPUTextureFormat SrgbFormat = WGPUTextureFormat_Undefined;
+	EWebGPUSampleType SampleType = EWebGPUSampleType::Float;
+	bool bRenderable = false;
+	bool bDepth = false;
+	bool bStencil = false;
+	bool bCompressed = false;
+	bool bUnorm16AsHalf = false;
+	/** w172: 16-bit unorm data stored as 32-bit floats (PF_G16R16 without unorm16 formats but with float32-filterable: the
+	 *  velocity target, whose half-float storage put zero velocity 0.6 px off at 1280 px and made TAA drop its history) */
+	bool bUnorm16AsFloat = false;
+	bool bSnorm16AsHalf = false;   // ue59 web-4: 16-bit snorm data stored as 16-bit float (no unorm16 formats): uploads convert
+	bool bA8AsRGBA = false;        // PF_A8 stored as RGBA8 with the value in alpha: uploads expand (WebGPUFormats.cpp)   // a 16-bit unorm UE format stored as 16-bit float: uploads convert (WebGPUFormats.cpp)
+};
+
+const FWebGPUFormatInfo& WebGPUGetFormat(EPixelFormat Format);
+void WebGPUSetupPixelFormats();
+WGPUVertexFormat WebGPUVertexFormat(EVertexElementType Type);
+/** The storage-capable stand-in for a format without texture-formats-tier1 (WebGPUResources.cpp) */
+WGPUTextureFormat WebGPUCoreStorageFormat(WGPUTextureFormat Format);
+WGPUCompareFunction WebGPUCompare(ECompareFunction Function);
+WGPUBlendFactor WebGPUBlendFactor(EBlendFactor Factor);
+WGPUBlendOperation WebGPUBlendOp(EBlendOperation Op);
+WGPUStencilOperation WebGPUStencilOp(EStencilOp Op);
+WGPUAddressMode WebGPUAddressMode(ESamplerAddressMode Mode);
+
+// ----------------------------------------------------------------------------------------------------------------------
+// Resources
+
+class FWebGPUBuffer : public FRHIBuffer
+{
+public:
+	FWebGPUBuffer(const FRHIBufferCreateDesc& Desc) : FRHIBuffer(Desc) {}
+	virtual ~FWebGPUBuffer() override;
+
+	WGPUBuffer Buffer = nullptr;   // executor
+	uint64 AllocatedSize = 0;
+	/** w169: the bytes counted in the RHI memory stats (rhi.DumpMemory, stat RHI); moves with RHIReplaceResources */
+	uint64 StatsSize = 0;
+	/** w169: this buffer created Buffer and destroys it when done; false after RHIReplaceResources gave it to another */
+	bool bOwnsHandle = true;
+	/** w167 (vbarena): a range of the volatile arena (Buffer is the arena's, from ArenaOffset); set at creation, render thread */
+	bool bArena = false;
+	uint64 ArenaOffset = 0;   // executor
+	/** Write-locked memory, uploaded on unlock */
+	TArray<uint8> LockMemory;
+	uint32 LockOffset = 0;
+	uint32 LockSize = 0;
+	EResourceLockMode LockMode = RLM_WriteOnly;
+	/** ue59 web-6 (WebGPUTypedBuffers.cpp): the twin typed views of a sub-32-bit format bind (a 32-bit word per component),
+	 *  refilled from Buffer when the CPU wrote Buffer since (WriteGeneration); executor */
+	WGPUBuffer Expanded = nullptr;
+	uint64 ExpandedSize = 0;
+	uint8 ExpandedFormat = 0;
+	uint32 WriteGeneration = 1;
+	uint32 ExpandedGeneration = 0;
+	/** the narrow format of a typed view made of this buffer (set when the view is created): an in-order write makes the twin */
+	uint8 TwinFormatHint = 0;
+
+	void TakeOwnershipFrom(FWebGPUBuffer& Other) { TakeOwnership(Other); }
+	void ReleaseOwnershipOfDesc() { ReleaseOwnership(); }   // ue59 web-9 (W11): RHIReplaceResources with a null source
+};
+
+class FWebGPUTexture : public FRHITexture
+{
+public:
+	FWebGPUTexture(const FRHITextureCreateDesc& Desc) : FRHITexture(Desc) {}
+	virtual ~FWebGPUTexture() override;
+
+	virtual void* GetTextureBaseRHI() override { return this; }
+
+	/** w167: a CPUReadback texture's copy, mapped as soon as its copy is submitted (RHIMapStagingSurface waits only for that) */
+	TArray<uint8> ReadbackBytes;
+	std::atomic<uint32> ReadbackIssued { 0 }, ReadbackReady { 0 };
+
+	WGPUTexture Texture = nullptr;      // executor
+	WGPUTextureView DefaultView = nullptr;
+	WGPUTextureFormat Format = WGPUTextureFormat_Undefined;
+	/** w177 draft: the format of its storage (UAV) views: Format, except for an sRGB texture with UAVs, which is made in the
+	 *  linear format with the sRGB one as a view format (WebGPU has no sRGB storage; D3D does the same with a typeless resource) */
+	WGPUTextureFormat StorageFormat = WGPUTextureFormat_Undefined;
+	WGPUTextureUsage Usage = WGPUTextureUsage_None;   // w177: the texture's usage (an sRGB view of a storage texture drops StorageBinding)
+	EWebGPUSampleType SampleType = EWebGPUSampleType::Float;
+	/** Back buffers resolve to the surface's current texture at replay */
+	bool bIsBackBuffer = false;
+	class FWebGPUViewport* Viewport = nullptr;
+	/** w169: the bytes counted in the RHI memory stats */
+	uint64 StatsSize = 0;
+
+	WGPUTextureView GetView(uint32 MipIndex, uint32 NumMips, uint32 ArraySlice, uint32 NumSlices, WGPUTextureViewDimension Dimension, WGPUTextureAspect Aspect = WGPUTextureAspect_All, bool bStorage = false);
+	WGPUTexture GetTexture();
+
+private:
+	TMap<uint64, WGPUTextureView> Views;
+};
+
+class FWebGPUSamplerState : public FRHISamplerState
+{
+public:
+	FSamplerStateInitializerRHI Initializer;
+	WGPUSampler Sampler = nullptr;            // executor
+	WGPUSampler NonFilteringSampler = nullptr; // for unfilterable textures (A.5)
+	virtual ~FWebGPUSamplerState() override;
+	WGPUSampler GetSampler(bool bFiltering);
+};
+
+class FWebGPURasterizerState : public FRHIRasterizerState
+{
+public:
+	FRasterizerStateInitializerRHI Initializer;
+	uint32 Hash = 0; // the content hash the pipeline key uses: callers may create an equal state anew each frame
+	virtual bool GetInitializer(FRasterizerStateInitializerRHI& Init) override { Init = Initializer; return true; }
+};
+
+class FWebGPUDepthStencilState : public FRHIDepthStencilState
+{
+public:
+	FDepthStencilStateInitializerRHI Initializer;
+	uint32 Hash = 0; // the content hash the pipeline key uses: callers may create an equal state anew each frame
+	virtual bool GetInitializer(FDepthStencilStateInitializerRHI& Init) override { Init = Initializer; return true; }
+};
+
+class FWebGPUBlendState : public FRHIBlendState
+{
+public:
+	FBlendStateInitializerRHI Initializer;
+	uint32 Hash = 0; // the content hash the pipeline key uses: callers may create an equal state anew each frame
+	virtual bool GetInitializer(FBlendStateInitializerRHI& Init) override { Init = Initializer; return true; }
+};
+
+class FWebGPUVertexDeclaration : public FRHIVertexDeclaration
+{
+public:
+	FVertexDeclarationElementList Elements;
+	uint32 Hash = 0; // the content hash the pipeline key uses: callers may create an equal state anew each frame
+	virtual bool GetInitializer(FVertexDeclarationElementList& Init) override { Init = Elements; return true; }
+};
+
+struct FWebGPUShaderData
+{
+	TArray<uint8> Code;
+	FWebGPUShaderCodeView View;
+	WGPUShaderModule Module = nullptr; // executor
+	TMap<uint32, WGPUShaderModule> Variants; // executor: storage-format variants (WebGPUCommands.cpp ModuleFor)
+	FAnsiString EntryPoint;
+	FRHIShader* RHIShader = nullptr; // the owning shader (its resource table and static slots)
+	// w167 (-WebGPUSubmit srt): the resource table's bindings, decoded once (executor; WebGPUBindGroups.cpp)
+	TArray<uint64> ResourceSlots;
+	bool bResourceSlotsBuilt = false;
+	// w172 (QA-0035): (sampler binding << 8) | texture binding for each texture a sampler samples, read from the WGSL at the first
+	// draw that binds an unfilterable texture (WebGPUBindGroups.cpp SamplerPairs); PairsState 0 unread, 1 read, -1 unreadable
+	TArray<uint16> SamplerPairs;
+	int8 PairsState = 0;
+	bool Init(TConstArrayView<uint8> InCode, const TCHAR* StageName);
+	void ReleaseModule();
+	/** Executor: the WGSL module, created at its first use by a pipeline or dispatch (w163: creating one for every RHI shader
+	 *  made the browser parse and validate every global shader at start-up, 26 s for one on Firefox; -WebGPUEagerShaderModules
+	 *  creates them at the shader's creation as before) */
+	WGPUShaderModule ModuleNow();
+	/** The shader has WGSL to make modules from (ModuleNow or a storage-format variant); no module is created by asking */
+	bool HasCode() const { return View.Code.Len() > 0; }
+	/** w163: a module's label (its entry point, so a Dawn trace names it) and, with -WebGPUPipelineTimes, one line per module
+	 *  created: which, how big, when (EMA fill-58: 33 creates landed in the first frames; which ones?) */
+	WGPUShaderModule CreateModule(FAnsiStringView Wgsl, const TCHAR* Kind);
+	bool bModuleTried = false;   // executor
+};
+
+class FWebGPUVertexShader : public FRHIVertexShader, public FWebGPUShaderData { public: virtual ~FWebGPUVertexShader() override { ReleaseModule(); } };
+class FWebGPUPixelShader : public FRHIPixelShader, public FWebGPUShaderData { public: virtual ~FWebGPUPixelShader() override { ReleaseModule(); } };
+class FWebGPUComputeShader : public FRHIComputeShader, public FWebGPUShaderData { public: virtual ~FWebGPUComputeShader() override { ReleaseModule(); } };
+
+FWebGPUShaderData* WebGPUGetShaderData(FRHIShader* Shader);
+
+/** A CPU-readable copy of a buffer range (RHICopyToStagingBuffer, then RHILockStagingBuffer): map-read memory, executor-owned */
+class FWebGPUStagingBuffer : public FRHIStagingBuffer
+{
+public:
+	virtual ~FWebGPUStagingBuffer() override;
+	virtual void* Lock(uint32 Offset, uint32 NumBytes) override;
+	virtual void Unlock() override { bIsLocked = false; }
+	virtual uint64 GetGPUSizeBytes() const override { return Size; }
+
+	WGPUBuffer Buffer = nullptr; // executor
+	uint64 Size = 0;             // executor
+	TArray<uint8> Contents;      // what the last finished map read back
+	/** The map starts as soon as the copy is submitted, so a lock after UE's fence finds the data (w161: locks that started the
+	 *  map themselves cost a main-thread round trip each, about 38 ms of render-thread wait per frame in the site) */
+	std::atomic<uint32> IssuedGeneration{0}; // copies recorded (render thread)
+	std::atomic<uint32> ReadyGeneration{0};  // copies whose data is in Contents (main thread, the map callback)
+	bool bMapPending = false;                // executor
+};
+
+class FWebGPUUniformBuffer : public FRHIUniformBuffer
+{
+public:
+	FWebGPUUniformBuffer(const FRHIUniformBufferLayout* InLayout) : FRHIUniformBuffer(InLayout) {}
+	virtual ~FWebGPUUniformBuffer() override;
+	WGPUBuffer Buffer = nullptr; // executor
+	uint32 Size = 0;
+	TArray<uint8> Shadow;        // executor: the constants as last filled
+	/** A uniform view (ERHIUniformBufferFlags::UniformView): the buffer range this SRV names is the uniform buffer */
+	TRefCountPtr<FRHIShaderResourceView> UniformViewSRV;
+	// w167 (-WebGPUSubmit ubring): a single-frame or single-draw buffer's constants sit in the uniform ring at Offset of
+	// Buffer, which the ring owns (executor)
+	uint64 Offset = 0;
+	bool bSingleFrame = false;
+	bool bRingBacked = false;
+	uint64 LastBoundSerial = ~0ull;   // w167 (ubinplace): the last context submission whose draws bind Buffer (executor)
+	/** Copies the constants into a new buffer or ring slot (in place only under ubinplace, WebGPUResources.cpp) and records the layout's resources */
+	void Fill(const void* Contents);
+};
+
+class FWebGPUViewport : public FRHIViewport
+{
+public:
+	virtual ~FWebGPUViewport() override;
+	virtual void* GetNativeWindow(void** AddParam = nullptr) const override { return WindowHandle; }
+
+	void* WindowHandle = nullptr;
+	uint32 SizeX = 0;
+	uint32 SizeY = 0;
+	WGPUSurface Surface = nullptr;       // executor
+	WGPUTextureFormat SurfaceFormat = WGPUTextureFormat_BGRA8Unorm;
+	WGPUTexture CurrentTexture = nullptr; // executor, for the frame being recorded
+	TRefCountPtr<FWebGPUTexture> BackBuffer;
+	bool bConfigured = false;
+	std::atomic<uint64> FramesSubmitted{0};
+	std::atomic<uint64> FramesPresented{0};
+	/** A1: the last frame whose GPU work is done (queue work-done after its present); the render thread paces on it */
+	std::atomic<uint64> FramesCompleted{0};
+	void ConfigureSurface();
+	WGPUTexture AcquireCurrentTexture();
+#if PLATFORM_WASM
+	// The browser expires the canvas texture whenever it composites, which can fall inside a frame the render thread is
+	// still recording. Frames draw into this texture instead; the present task copies it to the canvas in one task.
+	WGPUTexture Offscreen = nullptr;       // executor
+	WGPUTextureView OffscreenView = nullptr;
+	uint32 OffscreenX = 0;
+	uint32 OffscreenY = 0;
+	WGPUTextureView AcquireOffscreenView();
+	void PresentOffscreen();
+#endif
+};
+
+class FWebGPUGPUFence : public FRHIGPUFence
+{
+public:
+	FWebGPUGPUFence(FName Name) : FRHIGPUFence(Name) {}
+	virtual void Clear() override { bSignaled = false; }
+	virtual bool Poll() const override { return bSignaled.load(); }
+	virtual void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const override;
+	std::atomic<bool> bSignaled{false};
+};
+
+class FWebGPURenderQuery : public FRHIRenderQuery
+{
+public:
+	ERenderQueryType Type = RQT_Undefined;
+	/** The large-game web port R2: occlusion: the samples that passed (Dawn: binary), valid while bReady; Generation counts its begins */
+	std::atomic<uint64> Result{1};
+	std::atomic<bool> bReady{true};
+	std::atomic<uint32> Generation{0};
+};
+
+// ----------------------------------------------------------------------------------------------------------------------
+// The upload/uniform ring (A.7): queue writes are ordered with submits, so a per-submission ring can restart after each submit
+
+class FWebGPURing
+{
+public:
+	/** Executor: copies Data into the ring; returns the buffer and offset (256-byte aligned) */
+	void Allocate(const void* Data, uint32 Size, WGPUBuffer& OutBuffer, uint64& OutOffset);
+	void Reset() { Offset = 0; ChunkIndex = 0; }
+private:
+	static constexpr uint64 ChunkSize = 4 * 1024 * 1024;
+	TArray<WGPUBuffer> Chunks;
+	int32 ChunkIndex = 0;
+	uint64 Offset = 0;
+};
+
+// ----------------------------------------------------------------------------------------------------------------------
+// The RHI
+
+class FWebGPUCommandContext;
+
+class FWebGPUDynamicRHI : public FDynamicRHIPSOFallback
+{
+public:
+	FWebGPUDynamicRHI();
+
+	virtual void Init() override;
+	virtual void PostInit() override;
+	virtual void Shutdown() override;
+	virtual const TCHAR* GetName() override { return TEXT("WebGPU"); }
+	virtual ERHIInterfaceType GetInterfaceType() const override { return ERHIInterfaceType::Null; }
+
+	virtual FSamplerStateRHIRef RHICreateSamplerState(const FSamplerStateInitializerRHI& Initializer) final override;
+	virtual FRasterizerStateRHIRef RHICreateRasterizerState(const FRasterizerStateInitializerRHI& Initializer) final override;
+	virtual FDepthStencilStateRHIRef RHICreateDepthStencilState(const FDepthStencilStateInitializerRHI& Initializer) final override;
+	virtual FBlendStateRHIRef RHICreateBlendState(const FBlendStateInitializerRHI& Initializer) final override;
+	virtual FVertexDeclarationRHIRef RHICreateVertexDeclaration(const FVertexDeclarationElementList& Elements) final override;
+	virtual FPixelShaderRHIRef RHICreatePixelShader(const FRHICreateShaderDesc& Desc) final override;
+	virtual FVertexShaderRHIRef RHICreateVertexShader(const FRHICreateShaderDesc& Desc) final override;
+	virtual FGeometryShaderRHIRef RHICreateGeometryShader(const FRHICreateShaderDesc& Desc) final override { return nullptr; }
+	virtual FComputeShaderRHIRef RHICreateComputeShader(const FRHICreateShaderDesc& Desc) final override;
+	virtual FBoundShaderStateRHIRef RHICreateBoundShaderState(FRHIVertexDeclaration*, FRHIVertexShader*, FRHIPixelShader*, FRHIGeometryShader*) final override { return new FRHIBoundShaderState(); }
+
+	virtual FUniformBufferRHIRef RHICreateUniformBuffer(const void* Contents, const FRHIUniformBufferLayout* Layout, EUniformBufferUsage Usage, EUniformBufferValidation Validation) final override;
+	virtual void RHIUpdateUniformBuffer(FRHICommandListBase& RHICmdList, FRHIUniformBuffer* UniformBufferRHI, const void* Contents) final override;
+
+	[[nodiscard]] virtual FRHIBufferInitializer RHICreateBufferInitializer(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& CreateDesc) final override;
+	virtual void* LockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, uint32 Offset, uint32 Size, EResourceLockMode LockMode) final override;
+	virtual void UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer) final override;
+	virtual void RHIReplaceResources(FRHICommandListBase& RHICmdList, TArray<FRHIResourceReplaceInfo>&& ReplaceInfos) final override;
+
+	virtual FRHICalcTextureSizeResult RHICalcTexturePlatformSize(FRHITextureDesc const& Desc, uint32 FirstMipIndex) final override;
+	virtual void RHIGetTextureMemoryStats(FTextureMemoryStats& OutStats) final override;
+	/** WebGPU's minStorageBufferOffsetAlignment: UE's dynamic read buffers place their views on it */
+	virtual uint64 RHIGetMinimumAlignmentForBufferBackedSRV(EPixelFormat Format) final override { return 256; }
+	virtual bool RHIGetTextureMemoryVisualizeData(FColor*, int32, int32, int32, int32) final override { return false; }
+	[[nodiscard]] virtual FRHITextureInitializer RHICreateTextureInitializer(FRHICommandListBase& RHICmdList, const FRHITextureCreateDesc& CreateDesc) final override;
+	virtual FTextureRHIRef RHIAsyncCreateTexture2D(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, ERHIAccess InResourceState, void** InitialMipData, uint32 NumInitialMips, const TCHAR* DebugName, FGraphEventRef& OutCompletionEvent) final override;
+	virtual FShaderResourceViewRHIRef RHICreateShaderResourceView(FRHICommandListBase& RHICmdList, FRHIViewableResource* Resource, FRHIViewDesc const& ViewDesc) final override;
+	virtual FUnorderedAccessViewRHIRef RHICreateUnorderedAccessView(FRHICommandListBase& RHICmdList, FRHIViewableResource* Resource, FRHIViewDesc const& ViewDesc) final override;
+	virtual uint32 RHIComputeMemorySize(FRHITexture* TextureRHI) final override;
+	virtual FRHILockTextureResult RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) final override;
+	virtual void RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) final override;
+	virtual void RHIUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHITexture* Texture, uint32 MipIndex, const FUpdateTextureRegion2D& UpdateRegion, uint32 SourcePitch, const uint8* SourceData) final override;
+	virtual void RHIUpdateTexture3D(FRHICommandListBase& RHICmdList, FRHITexture* Texture, uint32 MipIndex, const FUpdateTextureRegion3D& UpdateRegion, uint32 SourceRowPitch, uint32 SourceDepthPitch, const uint8* SourceData) final override;
+	virtual void RHIBindDebugLabelName(FRHICommandListBase& RHICmdList, FRHITexture* Texture, const TCHAR* Name) final override {}
+	virtual void RHIReadSurfaceData(FRHITexture* Texture, FIntRect Rect, TArray<FColor>& OutData, FReadSurfaceDataFlags InFlags) final override;
+	virtual void RHIReadSurfaceFloatData(FRHITexture* Texture, FIntRect Rect, TArray<FFloat16Color>& OutData, ECubeFace CubeFace, int32 ArrayIndex, int32 MipIndex) final override;
+	virtual void RHIRead3DSurfaceFloatData(FRHITexture* Texture, FIntRect Rect, FIntPoint ZMinMax, TArray<FFloat16Color>& OutData) final override {}
+	virtual FGPUFenceRHIRef RHICreateGPUFence(const FName& Name) final override;
+	virtual FStagingBufferRHIRef RHICreateStagingBuffer() final override { return new FWebGPUStagingBuffer(); }
+	virtual void* RHILockStagingBuffer(FRHIStagingBuffer* StagingBuffer, FRHIGPUFence* Fence, uint32 Offset, uint32 SizeRHI) final override;
+	virtual void RHIUnlockStagingBuffer(FRHIStagingBuffer* StagingBuffer) final override { StagingBuffer->Unlock(); }
+	virtual void RHIMapStagingSurface(FRHITexture* Texture, FRHIGPUFence* Fence, void*& OutData, int32& OutWidth, int32& OutHeight, uint32 GPUIndex) final override;
+	virtual void RHIUnmapStagingSurface(FRHITexture* Texture, uint32 GPUIndex) final override;
+
+	virtual FRenderQueryRHIRef RHICreateRenderQuery(ERenderQueryType QueryType) final override;
+	virtual bool RHIGetRenderQueryResult(FRHIRenderQuery* RenderQuery, uint64& OutResult, bool bWait, uint32 GPUIndex = INDEX_NONE) final override;
+
+	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgs& PresentArgs) final override;
+	virtual FTextureRHIRef RHIGetViewportBackBuffer(FRHIViewport* Viewport) final override;
+	virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) final override;
+	virtual void RHIAliasTextureResources(FTextureRHIRef& DestTexture, FTextureRHIRef& SrcTexture) final override {}
+	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) final override;
+	virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) final override;
+	virtual void RHITick(float DeltaTime) final override {}
+	virtual void RHIBlockUntilGPUIdle() final override;
+	virtual bool RHIGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate) final override { return false; }
+	virtual void RHIGetSupportedResolution(uint32& Width, uint32& Height) final override {}
+	virtual void* RHIGetNativeDevice() final override { return GWebGPU.Device; }
+#if ENABLE_LOW_LEVEL_MEM_TRACKER || UE_MEMORY_TRACE_ENABLED
+	virtual void RHIUpdateAllocationTags(FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer) final override {}
+#endif
+	virtual class IRHICommandContext* RHIGetDefaultContext() final override;
+	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline) final override { return nullptr; }
+	virtual FRHIFinalizeContextsResult RHIFinalizeContexts(FRHIFinalizeContextsArgs&& Args) final override;
+	virtual void RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args) final override {}
+
+	FWebGPUCommandContext* Context = nullptr;
+
+	/** Texture lock memory, by texture, mip and array slice (uploaded on unlock) */
+	TMap<TTuple<FRHITexture*, uint32, uint32>, TArray<uint8>> TextureLocks;
+	/** Mapped staging surfaces, freed on unmap */
+	TMap<FRHITexture*, TArray<uint8>> StagingMaps;
+	FCriticalSection LocksSection;
+
+	/** Executor: reads a texture region into RGBA8/BGRA8 or float16 rows; blocks the calling thread until mapped */
+	void ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect, uint32 MipIndex, uint32 ArraySlice, TArray<uint8>& OutBytes, uint32& OutBytesPerPixel);
+};
+
+extern FWebGPUDynamicRHI* GWebGPURHI;
+
+/** The large-game web port E2: what the executor is creating, named in the WebGPU error it causes (WebGPUDevice.cpp) */
+extern const TCHAR* GWebGPUErrorContext;
+
+// ----------------------------------------------------------------------------------------------------------------------
+// The command context: records closures for the executor
+
+class FWebGPUCommandContext : public IRHICommandContext
+{
+public:
+	FWebGPUCommandContext();
+
+	// IRHIComputeContext
+	virtual void RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState) override;
+	virtual void RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ) override;
+	virtual void RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) override;
+	virtual void RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions) override {}
+	virtual void RHIEndTransitions(TArrayView<const FRHITransition*> Transitions) override {}
+	virtual void RHIClearUAVFloat(FRHIUnorderedAccessView* UnorderedAccessViewRHI, const FVector4f& Values) override;
+	virtual void RHIClearUAVUint(FRHIUnorderedAccessView* UnorderedAccessViewRHI, const FUintVector4& Values) override;
+	virtual void RHISetShaderParameters(FRHIComputeShader* Shader, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters) override;
+	virtual void RHISetStaticUniformBuffers(const FUniformBufferStaticBindings& InUniformBuffers) override;
+	virtual void RHISetStaticUniformBuffer(FUniformBufferStaticSlot Slot, FRHIUniformBuffer* UniformBuffer) override;
+	// UE 5.9's IRHICommandContext has no RHISetUniformBufferDynamicOffset (the 5.9 renderer never sets one), so this is not an override
+	void RHISetUniformBufferDynamicOffset(FUniformBufferStaticSlot Slot, uint32 Offset);
+#if WITH_RHI_BREADCRUMBS
+	virtual void RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb) override;
+	virtual void RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb) override;
+#endif
+
+	// IRHICommandContext
+	virtual void RHISetMultipleViewports(uint32 Count, const FViewportBounds* Data) override;
+	virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) override;
+	virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) override;
+	virtual void RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset) override;
+	virtual void RHISetViewport(float MinX, float MinY, float MinZ, float MaxX, float MaxY, float MaxZ) override;
+	virtual void RHISetScissorRect(bool bEnable, uint32 MinX, uint32 MinY, uint32 MaxX, uint32 MaxY) override;
+	virtual void RHISetGraphicsPipelineState(FRHIGraphicsPipelineState* GraphicsState, uint32 StencilRef, bool bApplyAdditionalState) override;
+#if PLATFORM_USE_FALLBACK_PSO
+	virtual void RHISetGraphicsPipelineState(const FGraphicsPipelineStateInitializer& PsoInit, uint32 StencilRef, bool bApplyAdditionalState) override;
+#endif
+	virtual void RHISetShaderParameters(FRHIGraphicsShader* Shader, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters) override;
+	virtual void RHISetStencilRef(uint32 StencilRef) override;
+	virtual void RHISetBlendFactor(const FLinearColor& BlendFactor) override;
+	virtual void RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumPrimitives, uint32 NumInstances) override;
+	virtual void RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) override;
+	virtual void RHIDrawIndexedPrimitive(FRHIBuffer* IndexBuffer, int32 BaseVertexIndex, uint32 FirstInstance, uint32 NumVertices, uint32 StartIndex, uint32 NumPrimitives, uint32 NumInstances) override;
+	virtual void RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBuffer, FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) override;
+	virtual void RHIMultiDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBuffer, FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset, FRHIBuffer* CountBuffer, uint32 CountBufferOffset, uint32 MaxDrawArguments) override;
+	virtual void RHISetDepthBounds(float MinDepth, float MaxDepth) override {}
+	virtual void RHISetShadingRate(EVRSShadingRate ShadingRate, EVRSRateCombiner Combiner) override {}
+	virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName) override;
+	virtual void RHIEndRenderPass() override;
+	virtual void RHICopyTexture(FRHITexture* SourceTexture, FRHITexture* DestTexture, const FRHICopyTextureInfo& CopyInfo) override;
+	virtual void RHICopyBufferRegion(FRHIBuffer* DestBuffer, uint64 DstOffset, FRHIBuffer* SourceBuffer, uint64 SrcOffset, uint64 NumBytes) override;
+	virtual void RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRHIStagingBuffer* DestinationStagingBuffer, uint32 Offset, uint32 NumBytes) override;
+	virtual void RHIWriteGPUFence(FRHIGPUFence* Fence) override;
+
+	/** Executor side: ends any pass, finishes and submits the encoder */
+	void SubmitPending();
+	/** Queue the submit of everything recorded so far */
+	void Flush();
+};
+
+// w169 (browser-lanes.md B2): GPU memory is freed when a texture or buffer is destroyed; a release alone drops the browser's
+// handle, which frees the memory only at a later JavaScript garbage collection (GPU process memory climbed to 3-4 GB at the
+// site load against about 0.26 GB of live RHI resources). The executor queues the handle and destroys it right after the
+// next queue submit, which carries every command recorded before the release (webgpu.DestroyOnRelease, default 1).
+void WebGPUDeferDestroy(WGPUBuffer Buffer);
+namespace UE::WebGPU
+{
+	/** ue59 web-6: the expanded twin a typed view of a sub-32-bit format binds (false: bind the packed buffer); executor */
+	bool WebGPUExpandedTypedView(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes, uint64 SizeInBytes,
+		WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize);
+	void WebGPUReleaseExpanded(WGPUBuffer Expanded);
+	/** ue59 web-6: the CPU wrote Buffer (initial data, unlock, arena write): its twin refills at the next typed bind, and while
+	 *  it has one the stage memos are invalidated (a memo reuses a bind group without resolving its views) */
+	void WebGPUNoteBufferWrite(FWebGPUBuffer* Buffer);
+	/** ue59 web-11: writes Buffer through a staging copy recorded in Encoder (no pass open), in order with its other commands */
+	void WebGPUWriteBufferInOrder(FWebGPUBuffer* Buffer, WGPUCommandEncoder Encoder, uint64 Offset, const void* Data, uint64 Size);
+	/** ue59 web-6 rc3: a typed UAV wrote Buffer's twin in this dispatch; WebGPUPackTwinWrites copies the twins back into the
+	 *  packed bytes (a vertex stream reads those) after the dispatch, in a compute pass of its own on Encoder */
+	void WebGPUNoteTwinWrite(FWebGPUBuffer* Buffer, EPixelFormat Format);
+	bool WebGPUHasTwinWrites();
+	void WebGPUPackTwinWrites(WGPUCommandEncoder Encoder);
+}
+void WebGPUDeferDestroy(WGPUTexture Texture);
+void WebGPUFlushDeferredDestroys();

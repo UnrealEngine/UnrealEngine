@@ -1,0 +1,2945 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// w161 (Docs/Plans/browser-port.md P4.2, Appendix A.4): the SF_WEBGPU_ES3_1 shader format.
+//
+// Compile path: UE's preprocessing and parameter parser -> DXC (ShaderConductor) to SPIR-V for Vulkan 1.1 -> SPIRV-Reflect:
+// descriptor set = stage group (vertex 0, pixel 1, compute 0), bindings numbered by kind (uniform buffers with the packed
+// globals first, then sampled textures and read-only storage buffers, samplers, storage buffers and storage textures) ->
+// UE's parameter map and resource table -> strip the reflection extensions -> Tint (tint.exe, SPIR-V to WGSL) -> the WGSL
+// declarations give each binding's WebGPU type (texture dimension and sample type, comparison samplers, storage formats) ->
+// the container of WebGPUShaderCode.h.
+
+#include "CoreMinimal.h"
+#include "Modules/ModuleInterface.h"
+#include "Modules/ModuleManager.h"
+#include "Interfaces/IShaderFormat.h"
+#include "Interfaces/IShaderFormatModule.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/SecureHash.h"
+#include "ShaderCore.h"
+#include "ShaderCompilerCore.h"
+#include "ShaderCompilerCommon.h"
+#include "ShaderParameterParser.h"
+#include "ShaderPreprocessTypes.h"
+#include "ShaderConductorContext.h"
+#include "SpirvReflectCommon.h"
+#include "DXCWrapper.h"
+#include "Serialization/MemoryWriter.h"
+#include "WebGPUShaderCode.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
+
+DEFINE_LOG_CATEGORY_STATIC(LogWGSLShaderCompiler, Log, All);
+
+static const FName NAME_SF_WEBGPU_ES3_1(TEXT("SF_WEBGPU_ES3_1"));
+// w177 draft (Docs/Validation/web-desktop-w177): the desktop tier, SP_WEBGPU_SM5, through the same compile path. Every error
+// of an SF_WEBGPU_SM5 shader ends in a stub, and WEBGPU_SWEEP_DIR makes each compile write a sweep record.
+static const FName NAME_SF_WEBGPU_SM5(TEXT("SF_WEBGPU_SM5"));
+
+// Change to recompile every SF_WEBGPU_ES3_1 shader
+// UE59 WEB-11: 5.9's own base value (Excavator is ...5D7F, the large-game web port ...5D8x), so 5.9 DDC entries never mix with theirs;
+// bumped for the barrier-scope fix (88ffc43), the constant-operand retry (fc3e1a8) and the switch forwarders (5dbb67f),
+// which change WGSL output; ...04: identical overloads after the typed-buffer rewrite are dropped (REN-4); ...05: R5 review
+// fixes (global-scope duplicates only, phi-safe switch forwarders, stub containers reset); ...06: page-10, stub and
+// "minify rejected" lines keep no absolute paths (cached stubs carried <dawn>\src\tint\... into int-b8's ucas)
+// ...07: storage images without a format get one in both tiers, loop-carried values and vector atomics are retried, texture
+// atomics are named in the stub
+static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A000000007");
+// Change to recompile every SF_WEBGPU_SM5 shader (and only those); ...04: dual-source blending slots; ...05: as ES3_1's ...07
+static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A05");
+
+namespace WGSL
+{
+	EWebGPUShaderStage StageOf(EShaderFrequency Frequency)
+	{
+		switch (Frequency)
+		{
+		case SF_Pixel: return EWebGPUShaderStage::Pixel;
+		case SF_Compute: return EWebGPUShaderStage::Compute;
+		default: return EWebGPUShaderStage::Vertex;
+		}
+	}
+
+	uint32 GroupOf(EShaderFrequency Frequency)
+	{
+		return Frequency == SF_Pixel ? 1u : 0u;
+	}
+
+	/** tint.exe: an override, then the engine binaries, the platform's binaries, the Dawn build's output next to the headers */
+	FString FindTint()
+	{
+		const FString Override = FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_TINT"));
+		if (!Override.IsEmpty() && FPaths::FileExists(Override))
+		{
+			return Override;
+		}
+		const FString Candidates[] =
+		{
+			// Staged next to the engine binaries by the WebGPU module's runtime dependencies
+			FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/Win64/tint.exe")),
+			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Binaries/ThirdParty/WebGPU/Win64/tint.exe")),
+			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Source/ThirdParty/WebGPU/lib/Win64/tint.exe")),
+		};
+		for (const FString& Candidate : Candidates)
+		{
+			if (FPaths::FileExists(Candidate))
+			{
+				return FPaths::ConvertRelativePathToFull(Candidate);
+			}
+		}
+		return FString();
+	}
+
+	/** An empty module of the stage with the shader's entry point: no bindings, no inputs; pixels come out magenta */
+	FString StubSource(EShaderFrequency Frequency, const FString& EntryPoint)
+	{
+		switch (Frequency)
+		{
+		case SF_Vertex:
+			return FString::Printf(TEXT("@vertex fn %s() -> @builtin(position) vec4f { return vec4f(0.0, 0.0, 0.0, 1.0); }\n"), *EntryPoint);
+		case SF_Pixel:
+			return FString::Printf(TEXT("@fragment fn %s() -> @location(0) vec4f { return vec4f(1.0, 0.0, 1.0, 1.0); }\n"), *EntryPoint);
+		default:
+			return FString::Printf(TEXT("@compute @workgroup_size(1) fn %s() {}\n"), *EntryPoint);
+		}
+	}
+
+	/**
+	 * UE59 REN-4: drops a global-scope function definition that is identical (text, whitespace ignored) to an earlier one.
+	 * RewriteTypedBuffers turns overloads that differ only by Buffer<T> / StructuredBuffer<T> into the same definition
+	 * (ShaderPrintCommon.ush's ClearCounters and ReadSymbol), which DXC rejects as a redefinition. R5 (review R2): only a head
+	 * at brace depth 0 (never inside a function, namespace or struct) that parses as `<type> <name>(<parameters>)` and is not a
+	 * control-flow keyword counts; the template<...> or [attribute] lines right above a dropped definition go with it.
+	 * Returns how many were dropped.
+	 */
+	int32 DropDuplicateFunctions(FString& Source)
+	{
+		auto Squash = [](const FString& Text)
+		{
+			FString Out;
+			Out.Reserve(Text.Len());
+			for (TCHAR C : Text)
+			{
+				if (!FChar::IsWhitespace(C))
+				{
+					Out.AppendChar(C);
+				}
+			}
+			return Out;
+		};
+		auto IsIdent = [](TCHAR C) { return FChar::IsAlnum(C) || C == TEXT('_'); };
+		// `<type tokens> <name> ( ... )`: the text before '(' ends in an identifier preceded by at least one type token, and that
+		// name is not a keyword that takes a parenthesis
+		auto IsFunctionHead = [&IsIdent](const FString& Head)
+		{
+			if (Head.Len() < 4 || !(FChar::IsAlpha(Head[0]) || Head[0] == TEXT('_')) || !Head.EndsWith(TEXT(")")))
+			{
+				return false;
+			}
+			const int32 Paren = Head.Find(TEXT("("));
+			if (Paren <= 0)
+			{
+				return false;
+			}
+			FString Before = Head.Left(Paren).TrimEnd();
+			int32 NameStart = Before.Len();
+			while (NameStart > 0 && IsIdent(Before[NameStart - 1]))
+			{
+				--NameStart;
+			}
+			const FString Name = Before.Mid(NameStart);
+			const FString Type = Before.Left(NameStart).TrimStartAndEnd();
+			static const TCHAR* const Keywords[] = { TEXT("if"), TEXT("for"), TEXT("while"), TEXT("switch"), TEXT("return"), TEXT("else"),
+				TEXT("do"), TEXT("struct"), TEXT("class"), TEXT("namespace"), TEXT("cbuffer"), TEXT("define"), TEXT("sizeof") };
+			FString FirstToken = Type;
+			int32 Space = INDEX_NONE;
+			if (FirstToken.FindChar(TEXT(' '), Space))
+			{
+				FirstToken.LeftInline(Space);
+			}
+			for (const TCHAR* Keyword : Keywords)
+			{
+				if (Name == Keyword || FirstToken == Keyword)
+				{
+					return false;
+				}
+			}
+			return !Name.IsEmpty() && !Type.IsEmpty() && !FChar::IsDigit(Name[0]) && !Type.Contains(TEXT("=")) && !Type.Contains(TEXT(";"));
+		};
+		TSet<FString> Seen;
+		TArray<TPair<int32, int32>> Drop;
+		int32 Depth = 0;   // braces open at the start of the line being read
+		int32 Line = 0, PrevLine = INDEX_NONE;
+		while (Line < Source.Len())
+		{
+			int32 End = Source.Find(TEXT("\n"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Line);
+			if (End == INDEX_NONE)
+			{
+				End = Source.Len();
+			}
+			const FString Head = Source.Mid(Line, End - Line).TrimEnd();
+			int32 Next = End + 1;
+			bool bConsumed = false;
+			if (Depth == 0 && IsFunctionHead(Head))
+			{
+				int32 Brace = Next;
+				while (Brace < Source.Len() && FChar::IsWhitespace(Source[Brace]))
+				{
+					++Brace;
+				}
+				if (Brace < Source.Len() && Source[Brace] == TEXT('{'))
+				{
+					int32 BlockDepth = 0, Close = Brace;
+					for (; Close < Source.Len(); ++Close)
+					{
+						BlockDepth += Source[Close] == TEXT('{') ? 1 : (Source[Close] == TEXT('}') ? -1 : 0);
+						if (BlockDepth == 0)
+						{
+							break;
+						}
+					}
+					if (Close < Source.Len())
+					{
+						const FString Key = Squash(Source.Mid(Line, Close + 1 - Line));
+						bool bAlready = false;
+						Seen.Add(Key, &bAlready);
+						if (bAlready)
+						{
+							int32 From = Line;
+							if (PrevLine != INDEX_NONE)
+							{
+								const FString Prev = Source.Mid(PrevLine, Line - PrevLine).TrimStartAndEnd();
+								if (Prev.StartsWith(TEXT("template")) || Prev.StartsWith(TEXT("[")))
+								{
+									From = PrevLine;
+								}
+							}
+							Drop.Add({ From, Close + 1 });
+						}
+						Next = Close + 1;
+						bConsumed = true;
+					}
+				}
+			}
+			if (!bConsumed)
+			{
+				for (TCHAR C : Head)
+				{
+					Depth += C == TEXT('{') ? 1 : (C == TEXT('}') ? -1 : 0);
+				}
+				Depth = FMath::Max(Depth, 0);
+			}
+			PrevLine = Line;
+			Line = Next;
+		}
+		for (int32 Index = Drop.Num() - 1; Index >= 0; --Index)
+		{
+			Source.RemoveAt(Drop[Index].Key, Drop[Index].Value - Drop[Index].Key);
+		}
+		return Drop.Num();
+	}
+
+	/** Buffer<T> -> StructuredBuffer<T>, RWBuffer<T> -> RWStructuredBuffer<T>: whole words followed by '<', with any spaces
+	    between (UE's macros write `RWBuffer        <uint>`); true when any changed */
+	bool RewriteTypedBuffers(FString& Source)
+	{
+		auto IsIdent = [](TCHAR C) { return FChar::IsAlnum(C) || C == TEXT('_'); };
+		FString Out;
+		Out.Reserve(Source.Len() + 1024);
+		bool bChanged = false;
+		int32 Cursor = 0;
+		for (int32 At = Source.Find(TEXT("Buffer"), ESearchCase::CaseSensitive); At != INDEX_NONE; At = Source.Find(TEXT("Buffer"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At + 6))
+		{
+			int32 Start = At;
+			if (At >= 2 && Source[At - 2] == TEXT('R') && Source[At - 1] == TEXT('W'))
+			{
+				Start = At - 2;
+			}
+			if (Start > 0 && IsIdent(Source[Start - 1]))
+			{
+				continue;
+			}
+			int32 After = At + 6;
+			while (After < Source.Len() && (Source[After] == TEXT(' ') || Source[After] == TEXT('\t')))
+			{
+				++After;
+			}
+			if (After >= Source.Len() || Source[After] != TEXT('<'))
+			{
+				continue;
+			}
+			Out.Append(Source.Mid(Cursor, Start - Cursor));
+			Out.Append(Start < At ? TEXT("RWStructuredBuffer") : TEXT("StructuredBuffer"));
+			Cursor = At + 6;
+			bChanged = true;
+		}
+		if (bChanged)
+		{
+			Out.Append(Source.Mid(Cursor));
+			Source = MoveTemp(Out);
+		}
+		return bChanged;
+	}
+
+	/** One `@group(g) @binding(b) var<...> Name : Type;` declaration of Tint's output */
+	struct FDecl
+	{
+		uint32 Group = 0;
+		uint32 Binding = 0;
+		FString AddressSpace; // "uniform", "storage, read", "storage, read_write" or empty for handles
+		FString Name;
+		FString Type;
+	};
+
+	TArray<FDecl> ParseDeclarations(const FString& Wgsl)
+	{
+		TArray<FDecl> Out;
+		TArray<FString> Lines;
+		Wgsl.ParseIntoArrayLines(Lines);
+		for (FString Line : Lines)
+		{
+			Line.TrimStartAndEndInline();
+			if (!Line.StartsWith(TEXT("@group(")))
+			{
+				continue;
+			}
+			FDecl Decl;
+			int32 Cursor = 7;
+			Decl.Group = FCString::Atoi(*Line + Cursor);
+			const int32 BindingAt = Line.Find(TEXT("@binding("));
+			if (BindingAt == INDEX_NONE)
+			{
+				continue;
+			}
+			Decl.Binding = FCString::Atoi(*Line + BindingAt + 9);
+			const int32 VarAt = Line.Find(TEXT(" var"), ESearchCase::CaseSensitive, ESearchDir::FromStart, BindingAt);
+			if (VarAt == INDEX_NONE)
+			{
+				continue;
+			}
+			Cursor = VarAt + 4;
+			if (Line[Cursor] == TEXT('<'))
+			{
+				const int32 Close = Line.Find(TEXT(">"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Cursor);
+				Decl.AddressSpace = Line.Mid(Cursor + 1, Close - Cursor - 1).TrimStartAndEnd();
+				Cursor = Close + 1;
+			}
+			const int32 Colon = Line.Find(TEXT(":"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Cursor);
+			if (Colon == INDEX_NONE)
+			{
+				continue;
+			}
+			Decl.Name = Line.Mid(Cursor, Colon - Cursor).TrimStartAndEnd();
+			Decl.Type = Line.Mid(Colon + 1).TrimStartAndEnd();
+			Decl.Type.RemoveFromEnd(TEXT(";"));
+			Decl.Type.TrimEndInline();
+			Out.Add(MoveTemp(Decl));
+		}
+		return Out;
+	}
+
+	EPixelFormat StorageFormat(const FString& Texel)
+	{
+		struct FEntry { const TCHAR* Name; EPixelFormat Format; };
+		static const FEntry Entries[] =
+		{
+			{ TEXT("rgba8unorm"), PF_R8G8B8A8 }, { TEXT("rgba8snorm"), PF_R8G8B8A8_SNORM }, { TEXT("rgba8uint"), PF_R8G8B8A8_UINT },
+			{ TEXT("rgba16float"), PF_FloatRGBA }, { TEXT("rgba16uint"), PF_R16G16B16A16_UINT }, { TEXT("rgba16sint"), PF_R16G16B16A16_SINT },
+			{ TEXT("rgba32float"), PF_A32B32G32R32F }, { TEXT("rgba32uint"), PF_R32G32B32A32_UINT },
+			{ TEXT("r32float"), PF_R32_FLOAT }, { TEXT("r32uint"), PF_R32_UINT }, { TEXT("r32sint"), PF_R32_SINT },
+			{ TEXT("rg32float"), PF_G32R32F }, { TEXT("rg32uint"), PF_R32G32_UINT },
+			{ TEXT("bgra8unorm"), PF_B8G8R8A8 },
+		};
+		for (const FEntry& Entry : Entries)
+		{
+			if (Texel == Entry.Name)
+			{
+				return Entry.Format;
+			}
+		}
+		return PF_Unknown;
+	}
+
+	/** Fills the WebGPU-side type of a binding from its WGSL declaration */
+	bool DescribeFromWgsl(const FDecl& Decl, FWebGPUShaderBinding& Binding, FString& OutError)
+	{
+		const FString& T = Decl.Type;
+		if (Decl.AddressSpace == TEXT("uniform"))
+		{
+			Binding.Kind = EWebGPUBindingKind::UniformBuffer;
+			return true;
+		}
+		if (Decl.AddressSpace.StartsWith(TEXT("storage")))
+		{
+			Binding.Kind = Decl.AddressSpace.Contains(TEXT("read_write")) ? EWebGPUBindingKind::StorageBuffer : EWebGPUBindingKind::StorageBufferRead;
+			return true;
+		}
+		if (T == TEXT("sampler"))
+		{
+			Binding.Kind = EWebGPUBindingKind::Sampler;
+			return true;
+		}
+		if (T == TEXT("sampler_comparison"))
+		{
+			Binding.Kind = EWebGPUBindingKind::ComparisonSampler;
+			return true;
+		}
+		auto Dimension = [](const FString& Name) -> EWebGPUTextureDim
+		{
+			if (Name.Contains(TEXT("cube_array"))) { return EWebGPUTextureDim::CubeArray; }
+			if (Name.Contains(TEXT("cube"))) { return EWebGPUTextureDim::Cube; }
+			if (Name.Contains(TEXT("2d_array"))) { return EWebGPUTextureDim::D2Array; }
+			if (Name.Contains(TEXT("3d"))) { return EWebGPUTextureDim::D3; }
+			if (Name.Contains(TEXT("1d"))) { return EWebGPUTextureDim::D1; }
+			return EWebGPUTextureDim::D2;
+		};
+		if (T.StartsWith(TEXT("texture_storage_")))
+		{
+			Binding.Kind = EWebGPUBindingKind::StorageTexture;
+			const int32 Open = T.Find(TEXT("<"));
+			Binding.Dimension = Dimension(T.Left(Open));
+			FString Texel = T.Mid(Open + 1);
+			const FString Access = Texel.Mid(Texel.Find(TEXT(",")) + 1).Replace(TEXT(">"), TEXT("")).TrimStartAndEnd();
+			Binding.bMultisampled = Access == TEXT("read_write") ? 2 : (Access == TEXT("read") ? 1 : 0);
+			Texel = Texel.Left(Texel.Find(TEXT(","))).TrimStartAndEnd();
+			Binding.StorageFormat = uint16(StorageFormat(Texel));
+			return true;
+		}
+		if (T.StartsWith(TEXT("texture_depth_")))
+		{
+			Binding.Kind = EWebGPUBindingKind::SampledTexture;
+			Binding.SampleType = EWebGPUSampleType::Depth;
+			Binding.bMultisampled = T.Contains(TEXT("multisampled")) ? 1 : 0;
+			Binding.Dimension = Dimension(T);
+			return true;
+		}
+		if (T.StartsWith(TEXT("texture_")))
+		{
+			Binding.Kind = EWebGPUBindingKind::SampledTexture;
+			Binding.bMultisampled = T.Contains(TEXT("multisampled")) ? 1 : 0;
+			const int32 Open = T.Find(TEXT("<"));
+			Binding.Dimension = Dimension(Open == INDEX_NONE ? T : T.Left(Open));
+			const FString Sampled = Open == INDEX_NONE ? FString() : T.Mid(Open + 1).LeftChop(1).TrimStartAndEnd();
+			Binding.SampleType = Sampled == TEXT("i32") ? EWebGPUSampleType::Sint : (Sampled == TEXT("u32") ? EWebGPUSampleType::Uint : EWebGPUSampleType::Float);
+			return true;
+		}
+		OutError = FString::Printf(TEXT("unsupported WGSL binding type '%s' at @group(%u) @binding(%u)"), *T, Decl.Group, Decl.Binding);
+		return false;
+	}
+
+	void VertexInputOf(const SpvReflectInterfaceVariable& Attribute, FWebGPUVertexInput& Out)
+	{
+		Out.Location = uint8(Attribute.location);
+		Out.NumComponents = uint8(FMath::Clamp<uint32>(Attribute.numeric.vector.component_count, 1, 4));
+		const SpvReflectTypeFlags Flags = Attribute.type_description ? Attribute.type_description->type_flags : 0;
+		if (Flags & SPV_REFLECT_TYPE_FLAG_FLOAT)
+		{
+			Out.ComponentType = 0;
+		}
+		else
+		{
+			Out.ComponentType = Attribute.numeric.scalar.signedness ? 1 : 2;
+		}
+	}
+
+	/**
+	 * WGSL has no infinite or NaN constants (Tint asserts on one): 32-bit float constants that are not finite become the largest
+	 * finite value of their sign (NaN becomes 0). UE writes infinity as asfloat(0x7F800000) for "no limit" sentinels, where the
+	 * largest float behaves the same.
+	 */
+	void ClampNonFiniteConstants(TArray<uint32>& Spirv)
+	{
+		TSet<uint32> Float32Types;
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Count == 0)
+			{
+				break;
+			}
+			if (Opcode == 22 /* OpTypeFloat */ && Count >= 3 && Spirv[Word + 2] == 32)
+			{
+				Float32Types.Add(Spirv[Word + 1]);
+			}
+			else if ((Opcode == 43 /* OpConstant */ || Opcode == 50 /* OpSpecConstant */) && Count == 4 && Float32Types.Contains(Spirv[Word + 1]))
+			{
+				uint32& Bits = Spirv[Word + 3];
+				if ((Bits & 0x7F800000u) == 0x7F800000u)
+				{
+					Bits = (Bits & 0x007FFFFFu) ? 0u : ((Bits & 0x80000000u) | 0x7F7FFFFFu);
+				}
+			}
+			Word += Count;
+		}
+	}
+
+	/**
+	 * DXC declares ImageGatherExtended when an image offset is not a literal at the front end (TemporalAA.usf passes a
+	 * function's int2 PixelOffset to SampleLevel), and keeps the capability after inlining has made every offset a
+	 * ConstOffset. Tint rejects the capability itself. An Offset operand that names a constant becomes a ConstOffset; when no
+	 * Offset or ConstOffsets operand is left, the capability goes. Returns true when the module changed.
+	 */
+	bool DropImageGatherExtended(TArray<uint32>& Spirv)
+	{
+		constexpr uint32 CapabilityImageGatherExtended = 25;
+		constexpr uint32 OperandConstOffset = 0x8, OperandOffset = 0x10, OperandConstOffsets = 0x20;
+		// The image operands mask's word in each image instruction (OpImageSampleImplicitLod 87 .. OpImageWrite 99)
+		auto MaskWord = [](uint32 Opcode) -> int32
+		{
+			switch (Opcode)
+			{
+			case 87: case 88: case 91: case 92: case 95: case 98: return 5;
+			case 89: case 90: case 93: case 94: case 96: case 97: return 6;
+			case 99: return 4;
+			default: return 0;
+			}
+		};
+		// The operand words that precede Offset: Bias, Lod (one each), Grad (two), ConstOffset (one)
+		auto OffsetOperandWord = [](uint32 Mask) -> int32
+		{
+			return int32((Mask & 0x1) != 0) + int32((Mask & 0x2) != 0) + 2 * int32((Mask & 0x4) != 0) + int32((Mask & OperandConstOffset) != 0);
+		};
+		int32 CapabilityAt = INDEX_NONE;
+		TSet<uint32> Constants;
+		bool bNeeded = false, bChanged = false;
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Count == 0 || Word + int32(Count) > Spirv.Num())
+			{
+				return false;
+			}
+			if (Opcode == 17 /* OpCapability */ && Spirv[Word + 1] == CapabilityImageGatherExtended)
+			{
+				CapabilityAt = Word;
+			}
+			else if ((Opcode == 43 /* OpConstant */ || Opcode == 44 /* OpConstantComposite */ || Opcode == 46 /* OpConstantNull */) && Count >= 3)
+			{
+				Constants.Add(Spirv[Word + 2]);
+			}
+			else if (Opcode >= 305 && Opcode <= 320)
+			{
+				// OpImageSparse*: not scanned for offsets, so the capability stays (Tint rejects sparse images anyway)
+				bNeeded = true;
+			}
+			else if (const int32 At = MaskWord(Opcode); At && int32(Count) > At)
+			{
+				uint32& Mask = Spirv[Word + At];
+				const int32 OffsetAt = At + 1 + OffsetOperandWord(Mask);
+				if ((Mask & OperandOffset) && !(Mask & OperandConstOffset) && OffsetAt < int32(Count) && Constants.Contains(Spirv[Word + OffsetAt]))
+				{
+					// ConstOffset is the bit below Offset, so the operand keeps its position
+					Mask = (Mask & ~OperandOffset) | OperandConstOffset;
+					bChanged = true;
+				}
+				bNeeded |= (Mask & (OperandOffset | OperandConstOffsets)) != 0;
+			}
+			Word += Count;
+		}
+		if (CapabilityAt == INDEX_NONE || bNeeded)
+		{
+			return bChanged;
+		}
+		Spirv.RemoveAt(CapabilityAt, Spirv[CapabilityAt] >> 16);
+		return true;
+	}
+
+	/**
+	 * w177: DXC leaves a storage image with no format it can infer (a RWTexture of float3, or a view the shader only writes)
+	 * as Unknown and declares StorageImageWriteWithoutFormat / StorageImageReadWithoutFormat; Tint rejects both (1,298
+	 * SF_WEBGPU_SM5 shaders in the sweep, Lumen's screen probes, TSR, the sky LUTs). WGSL needs a texel format, but the RHI
+	 * rewrites each texture_storage_ declaration to the bound texture's format when it creates the pipeline
+	 * (WebGPUBindGroups.cpp), so the module's format is a placeholder of the image's sampled type (float, int or uint).
+	 * SPIR-V allows no two identical image types, so each Unknown image takes the first format of its type (rgba32, rgba16,
+	 * r32, rg32, rgba8) that no other image type of the module has. The capabilities go once no Unknown storage image is
+	 * left. Returns true when the module changed.
+	 */
+	bool GiveStorageImagesAFormat(TArray<uint32>& Spirv)
+	{
+		constexpr uint32 CapabilityReadWithoutFormat = 55, CapabilityWriteWithoutFormat = 56;
+		constexpr uint32 FormatUnknown = 0;
+		// SPIR-V ImageFormat candidates by sampled type: Rgba32f Rgba16f R32f Rg32f Rgba8 Rgba8Snorm; Rgba32i Rgba16i R32i
+		// Rg32i Rgba8i; Rgba32ui Rgba16ui R32ui Rg32ui Rgba8ui
+		static const TArray<uint32> FloatFormats = { 1, 2, 3, 6, 4, 5 }, IntFormats = { 21, 22, 24, 25, 23 }, UintFormats = { 30, 31, 33, 35, 32 };
+		TMap<uint32, const TArray<uint32>*> ScalarFormats; // OpTypeFloat / OpTypeInt result id -> its candidates
+		TArray<int32> Capabilities, Images;
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Count == 0 || Word + int32(Count) > Spirv.Num())
+			{
+				return false;
+			}
+			if (Opcode == 17 /* OpCapability */ && (Spirv[Word + 1] == CapabilityReadWithoutFormat || Spirv[Word + 1] == CapabilityWriteWithoutFormat))
+			{
+				Capabilities.Add(Word);
+			}
+			else if (Opcode == 22 /* OpTypeFloat */ && Count >= 3)
+			{
+				ScalarFormats.Add(Spirv[Word + 1], &FloatFormats);
+			}
+			else if (Opcode == 21 /* OpTypeInt */ && Count >= 4)
+			{
+				ScalarFormats.Add(Spirv[Word + 1], Spirv[Word + 3] ? &IntFormats : &UintFormats);
+			}
+			else if (Opcode == 25 /* OpTypeImage */ && Count >= 9)
+			{
+				Images.Add(Word);
+			}
+			Word += Count;
+		}
+		// An image type's operands without its result id: two declarations with the same signature are a duplicate
+		auto Signature = [&Spirv](int32 Word) { return TArray<uint32>(&Spirv[Word + 2], int32(Spirv[Word] >> 16) - 2); };
+		auto IsUnknownStorage = [&Spirv](int32 Word) { return Spirv[Word + 7] == 2 /* storage */ && Spirv[Word + 8] == FormatUnknown; };
+		TArray<TArray<uint32>> Used;
+		for (const int32 Word : Images)
+		{
+			if (!IsUnknownStorage(Word))
+			{
+				Used.Add(Signature(Word));
+			}
+		}
+		bool bChanged = false, bUnknownLeft = false;
+		for (const int32 Word : Images)
+		{
+			if (!IsUnknownStorage(Word))
+			{
+				continue;
+			}
+			const TArray<uint32>* const* Candidates = ScalarFormats.Find(Spirv[Word + 2]);
+			bool bFound = false;
+			for (const uint32 Format : Candidates ? **Candidates : TArray<uint32>())
+			{
+				Spirv[Word + 8] = Format;
+				if (!Used.Contains(Signature(Word)))
+				{
+					Used.Add(Signature(Word));
+					bFound = true;
+					break;
+				}
+			}
+			if (bFound)
+			{
+				bChanged = true;
+			}
+			else
+			{
+				Spirv[Word + 8] = FormatUnknown;
+				bUnknownLeft = true;
+			}
+		}
+		if (bUnknownLeft)
+		{
+			return bChanged;
+		}
+		for (int32 Index = Capabilities.Num() - 1; Index >= 0; --Index)
+		{
+			Spirv.RemoveAt(Capabilities[Index], Spirv[Capabilities[Index]] >> 16);
+			bChanged = true;
+		}
+		return bChanged;
+	}
+
+	/** Function-body opcodes that have no result type and id (every other function instruction has its type in word 1 and its
+	 *  id in word 2): line info, stores and copies, control flow and merges, barriers, atomic store, image write, primitives,
+	 *  interlocks, demote and terminate */
+	bool HasNoTypedResult(uint32 Opcode)
+	{
+		switch (Opcode)
+		{
+		case 0: case 8: case 56: case 62: case 63: case 64: case 99: case 218: case 219: case 220: case 221: case 224: case 225:
+		case 228: case 246: case 247: case 248: case 249: case 250: case 251: case 252: case 253: case 254: case 255: case 256:
+		case 257: case 317: case 4416: case 5364: case 5365: case 5380: case 5630:
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	/** The words of one instruction: its opcode and word count first */
+	void AppendInstruction(TArray<uint32>& Out, uint32 Opcode, std::initializer_list<uint32> Operands)
+	{
+		Out.Add((uint32(Operands.size() + 1) << 16) | Opcode);
+		Out.Append(Operands);
+	}
+
+	/**
+	 * Tint's SPIR-V reader loses a value that a loop body defines inside a nested construct when the back edge carries it to
+	 * the loop header (an OpPhi of the header whose value from the continue construct is defined elsewhere in the body): the
+	 * exit_loop and the next_iteration then name the loop's own result, an internal compiler error ("exit_loop: %N is not in
+	 * scope"; GPU feedback compaction's BuildFeedbackHashTableCS, whose linear-probing loop returns the bucket it stopped at).
+	 * On that failure the module is compiled again with each such value carried through a function variable: stored right
+	 * after its definition, loaded at the start of the back-edge block. The same values, one store and one load more. Returns
+	 * the values carried.
+	 */
+	int32 CarryLoopValuesThroughVariables(TArray<uint32>& Spirv)
+	{
+		struct FDef { int32 Word; uint32 Type; uint32 Block; bool bPhi; };
+		struct FBlock { int32 Label; int32 AfterPhis; int32 Function; };
+		TMap<uint32, uint32> FunctionPointer; // type -> OpTypePointer Function
+		TMap<uint32, FDef> Defs;              // function-body result -> its definition
+		TMap<uint32, FBlock> Blocks;          // label -> its block
+		TArray<int32> EntryInsert;            // per function: where its entry block's variables end
+		TArray<TPair<uint32, int32>> Headers; // loop header label, word of the OpLoopMerge
+		int32 FirstFunction = INDEX_NONE, Function = -1;
+		uint32 Block = 0;
+		bool bEntry = false;
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Count == 0 || Word + int32(Count) > Spirv.Num())
+			{
+				return 0;
+			}
+			if (Opcode == 54 /* OpFunction */)
+			{
+				FirstFunction = FirstFunction == INDEX_NONE ? Word : FirstFunction;
+				++Function;
+				EntryInsert.Add(INDEX_NONE);
+				bEntry = true;
+				Block = 0;
+			}
+			else if (Function < 0)
+			{
+				if (Opcode == 32 /* OpTypePointer */ && Count == 4 && Spirv[Word + 2] == 7 /* Function */)
+				{
+					FunctionPointer.Add(Spirv[Word + 3], Spirv[Word + 1]);
+				}
+			}
+			else if (Opcode == 248 /* OpLabel */ && Count >= 2)
+			{
+				if (Block != 0)
+				{
+					bEntry = false;
+				}
+				Block = Spirv[Word + 1];
+				Blocks.Add(Block, { Word, Word + int32(Count), Function });
+				if (bEntry)
+				{
+					EntryInsert[Function] = Word + int32(Count);
+				}
+			}
+			else if (Block != 0)
+			{
+				FBlock& Current = Blocks[Block];
+				if (Opcode == 245 /* OpPhi */ && Current.AfterPhis == Word)
+				{
+					Current.AfterPhis = Word + int32(Count);
+				}
+				if (Opcode == 59 /* OpVariable */ && bEntry && EntryInsert[Function] == Word)
+				{
+					EntryInsert[Function] = Word + int32(Count);
+				}
+				if (Opcode == 246 /* OpLoopMerge */)
+				{
+					Headers.Add({ Block, Word });
+				}
+				if (!HasNoTypedResult(Opcode) && Count >= 3)
+				{
+					if (Defs.Contains(Spirv[Word + 2]))
+					{
+						return 0; // not a module this pass reads correctly
+					}
+					Defs.Add(Spirv[Word + 2], { Word, Spirv[Word + 1], Block, Opcode == 245 });
+				}
+			}
+			Word += Count;
+		}
+		if (FirstFunction == INDEX_NONE || Headers.Num() == 0)
+		{
+			return 0;
+		}
+
+		uint32 Bound = Spirv[3];
+		TArray<uint32> Globals;
+		TMap<int32, TArray<uint32>> InsertBefore; // word -> instructions placed before it
+		TMap<uint32, uint32> Carried;             // value -> its variable
+		TMap<TPair<uint32, uint32>, uint32> Loaded; // (value, block) -> the value loaded there
+		int32 Count = 0;
+		for (const TPair<uint32, int32>& Header : Headers)
+		{
+			const FBlock& HeaderBlock = Blocks[Header.Key];
+			for (int32 Word = HeaderBlock.Label + int32(Spirv[HeaderBlock.Label] >> 16); Word < HeaderBlock.AfterPhis; Word += int32(Spirv[Word] >> 16))
+			{
+				const int32 Words = int32(Spirv[Word] >> 16);
+				for (int32 Pair = 3; Pair + 1 < Words; Pair += 2)
+				{
+					const uint32 Value = Spirv[Word + Pair], Pred = Spirv[Word + Pair + 1];
+					const FDef* Def = Defs.Find(Value);
+					const FBlock* PredBlock = Blocks.Find(Pred);
+					// The back edge comes from a block laid out after the header; the value is defined in the body, neither in
+					// the header nor in the back-edge block itself
+					if (!Def || !PredBlock || PredBlock->Label <= HeaderBlock.Label || PredBlock->Function != HeaderBlock.Function
+						|| Def->Block == Pred || Def->Block == Header.Key || Blocks[Def->Block].Label <= HeaderBlock.Label)
+					{
+						continue;
+					}
+					uint32* Variable = Carried.Find(Value);
+					if (!Variable)
+					{
+						uint32 Pointer = 0;
+						if (const uint32* Found = FunctionPointer.Find(Def->Type))
+						{
+							Pointer = *Found;
+						}
+						else
+						{
+							Pointer = Bound++;
+							FunctionPointer.Add(Def->Type, Pointer);
+							AppendInstruction(Globals, 32 /* OpTypePointer */, { Pointer, 7u, Def->Type });
+						}
+						const uint32 NewVariable = Bound++;
+						AppendInstruction(InsertBefore.FindOrAdd(EntryInsert[HeaderBlock.Function]), 59 /* OpVariable */, { Pointer, NewVariable, 7u });
+						const int32 StoreAt = Def->bPhi ? Blocks[Def->Block].AfterPhis : Def->Word + int32(Spirv[Def->Word] >> 16);
+						AppendInstruction(InsertBefore.FindOrAdd(StoreAt), 62 /* OpStore */, { NewVariable, Value });
+						Variable = &Carried.Add(Value, NewVariable);
+					}
+					uint32& Load = Loaded.FindOrAdd({ Value, Pred });
+					if (Load == 0)
+					{
+						Load = Bound++;
+						AppendInstruction(InsertBefore.FindOrAdd(PredBlock->AfterPhis), 61 /* OpLoad */, { Def->Type, Load, *Variable });
+					}
+					Spirv[Word + Pair] = Load;
+					++Count;
+				}
+			}
+		}
+		if (Count == 0)
+		{
+			return 0;
+		}
+		TArray<uint32> Out;
+		Out.Reserve(Spirv.Num() + Globals.Num() + 64 * Count);
+		Out.Append(Spirv.GetData(), FirstFunction);
+		Out.Append(Globals);
+		for (int32 Word = FirstFunction; Word < Spirv.Num(); Word += int32(Spirv[Word] >> 16))
+		{
+			if (const TArray<uint32>* Before = InsertBefore.Find(Word))
+			{
+				Out.Append(*Before);
+			}
+			Out.Append(&Spirv[Word], int32(Spirv[Word] >> 16));
+		}
+		Spirv = MoveTemp(Out);
+		Spirv[3] = Bound;
+		return Count;
+	}
+
+	/** Whether operand word Operand of the function-body instruction at Word is a literal, not an id: line info, extended
+	 *  instruction numbers, memory access and image operand masks, composite and shuffle indices, switch case values, merge
+	 *  controls, storage classes, function controls, group operations. Operands of other opcodes count as ids, which only
+	 *  makes a caller that rejects unknown uses more cautious. */
+	bool IsLiteralOperand(const TArray<uint32>& Spirv, int32 Word, uint32 Operand)
+	{
+		const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+		switch (Opcode)
+		{
+		case 8: // OpLine
+			return Operand >= 2;
+		case 12: // OpExtInst: type, result, set, instruction
+			return Operand == 4;
+		case 54: // OpFunction: type, result, control, function type
+			return Operand == 3;
+		case 59: // OpVariable: type, result, storage class, initializer
+			return Operand == 3;
+		case 61: // OpLoad: type, result, pointer, memory access...
+			return Operand >= 4;
+		case 62: case 63: // OpStore, OpCopyMemory: pointer, object/source, memory access...
+			return Operand >= 3;
+		case 79: // OpVectorShuffle: type, result, vector 1, vector 2, components...
+			return Operand >= 5;
+		case 81: // OpCompositeExtract: type, result, composite, indexes...
+			return Operand >= 4;
+		case 82: // OpCompositeInsert: type, result, object, composite, indexes...
+			return Operand >= 5;
+		case 87: case 88: case 91: case 92: case 95: case 98: // Sample(Proj)Implicit/ExplicitLod, Fetch, Read: mask after the coordinate
+			return Operand == 5;
+		case 89: case 90: case 93: case 94: case 96: case 97: // the Dref samples, Gather, DrefGather: mask after the reference or component
+			return Operand == 6;
+		case 99: // OpImageWrite: image, coordinate, texel, mask
+			return Operand == 4;
+		case 246: // OpLoopMerge: merge, continue, control...
+			return Operand >= 3;
+		case 247: // OpSelectionMerge: merge, control
+			return Operand == 2;
+		case 251: // OpSwitch: selector, default, (literal, label)...
+			return Operand >= 3 && (Operand - 3) % 2 == 0;
+		default:
+			// OpGroupNonUniform reductions and ballot bit counts: type, result, scope, operation, ...
+			return ((Opcode >= 349 && Opcode <= 366) || Opcode == 342) && Operand == 4 && Count > 4;
+		}
+	}
+
+	/**
+	 * An atomic on one component of a structured buffer of vectors (InterlockedAdd(Buffer[0].x, ...): GPU feedback
+	 * compaction's CompactFeedbackHashTableCS counts its output in the first uint2) has no WGSL form: WGSL atomics are scalar
+	 * atomic<u32>/atomic<i32> types, and Tint's SPIR-V reader stops with an internal compiler error ("Switch() matched no
+	 * cases", vector_element_pointer.cc). On that failure the module is compiled again with every buffer of that vector type
+	 * as a buffer of its 32-bit components: Buffer[i].c becomes Buffer[i * N + c], a vector load or store becomes N scalar
+	 * ones, OpArrayLength is divided by N. The bytes the shader reads and writes are the same; the WebGPU binding is the same
+	 * byte range. Returns the buffers rewritten, 0 when the module has a use this pass does not handle (left unchanged).
+	 */
+	int32 ScalarizeAtomicVectorBuffers(TArray<uint32>& Spirv)
+	{
+		TSet<uint32> Int32Types;
+		TMap<uint32, TPair<uint32, uint32>> Vectors;      // 32-bit integer vector -> (component type, component count)
+		TMap<uint32, uint32> RuntimeArrays;               // runtime array -> its element
+		TMap<uint32, int32> StrideWord;                   // runtime array -> the word of its ArrayStride literal
+		TMap<uint32, uint32> StructArray;                 // single-member struct -> its runtime array member
+		TMap<uint32, TPair<uint32, uint32>> Pointers;     // pointer -> (storage class, pointee)
+		TMap<TPair<uint32, uint32>, uint32> PointerOf;    // (storage class, pointee) -> pointer
+		TMap<uint32, uint32> Variables;                   // Uniform or StorageBuffer variable -> its pointer type
+		TMap<uint32, uint32> TypeOf;                      // result -> its type
+		TMap<TPair<uint32, uint32>, uint32> IntConstants; // (type, value) -> constant
+		TMap<uint32, int32> AccessChains;                 // access chain result -> its word
+		TArray<uint32> AtomicPointers;
+		int32 FirstFunction = INDEX_NONE;
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Count == 0 || Word + int32(Count) > Spirv.Num())
+			{
+				return 0;
+			}
+			if (Opcode == 54 /* OpFunction */ && FirstFunction == INDEX_NONE)
+			{
+				FirstFunction = Word;
+			}
+			if (FirstFunction == INDEX_NONE)
+			{
+				switch (Opcode)
+				{
+				case 71: // OpDecorate %id ArrayStride n
+					if (Count == 4 && Spirv[Word + 2] == 6)
+					{
+						StrideWord.Add(Spirv[Word + 1], Word + 3);
+					}
+					break;
+				case 21: // OpTypeInt
+					if (Count == 4 && Spirv[Word + 2] == 32)
+					{
+						Int32Types.Add(Spirv[Word + 1]);
+					}
+					break;
+				case 23: // OpTypeVector
+					if (Count == 4 && Int32Types.Contains(Spirv[Word + 2]))
+					{
+						Vectors.Add(Spirv[Word + 1], { Spirv[Word + 2], Spirv[Word + 3] });
+					}
+					break;
+				case 29: // OpTypeRuntimeArray
+					if (Count == 3)
+					{
+						RuntimeArrays.Add(Spirv[Word + 1], Spirv[Word + 2]);
+					}
+					break;
+				case 30: // OpTypeStruct
+					if (Count == 3 && RuntimeArrays.Contains(Spirv[Word + 2]))
+					{
+						StructArray.Add(Spirv[Word + 1], Spirv[Word + 2]);
+					}
+					break;
+				case 32: // OpTypePointer
+					if (Count == 4)
+					{
+						Pointers.Add(Spirv[Word + 1], { Spirv[Word + 2], Spirv[Word + 3] });
+						PointerOf.Add({ Spirv[Word + 2], Spirv[Word + 3] }, Spirv[Word + 1]);
+					}
+					break;
+				case 43: // OpConstant
+					if (Count == 4 && Int32Types.Contains(Spirv[Word + 1]))
+					{
+						IntConstants.Add({ Spirv[Word + 1], Spirv[Word + 3] }, Spirv[Word + 2]);
+					}
+					break;
+				case 59: // OpVariable
+					if (Count >= 4 && (Spirv[Word + 3] == 2 /* Uniform */ || Spirv[Word + 3] == 12 /* StorageBuffer */))
+					{
+						Variables.Add(Spirv[Word + 2], Spirv[Word + 1]);
+					}
+					break;
+				default:
+					break;
+				}
+			}
+			else if (Opcode == 65 || Opcode == 66) // OpAccessChain, OpInBoundsAccessChain
+			{
+				AccessChains.Add(Spirv[Word + 2], Word);
+			}
+			else if (Opcode == 228 /* OpAtomicStore */ && Count >= 2)
+			{
+				AtomicPointers.Add(Spirv[Word + 1]);
+			}
+			else if (Opcode >= 227 && Opcode <= 242 && Count >= 4) // OpAtomicLoad .. OpAtomicXor: the pointer in word 3
+			{
+				AtomicPointers.Add(Spirv[Word + 3]);
+			}
+			if (FirstFunction == INDEX_NONE ? (Opcode >= 41 && Opcode <= 52) || Opcode == 59 || Opcode == 1 : !HasNoTypedResult(Opcode) && Count >= 3)
+			{
+				TypeOf.Add(Spirv[Word + 2], Spirv[Word + 1]);
+			}
+			Word += Count;
+		}
+		if (FirstFunction == INDEX_NONE || AtomicPointers.Num() == 0)
+		{
+			return 0;
+		}
+
+		// The vector element arrays of the buffers an atomic addresses one component of (a three-index access chain)
+		auto ArrayOfVariable = [&](uint32 Variable) -> uint32
+		{
+			const uint32* Pointer = Variables.Find(Variable);
+			const TPair<uint32, uint32>* Pointee = Pointer ? Pointers.Find(*Pointer) : nullptr;
+			const uint32* Array = Pointee ? StructArray.Find(Pointee->Value) : nullptr;
+			return Array ? *Array : 0u;
+		};
+		auto Scalarizable = [&](uint32 Array) -> bool
+		{
+			const TPair<uint32, uint32>* Vector = Vectors.Find(RuntimeArrays.FindRef(Array));
+			const int32* Stride = StrideWord.Find(Array);
+			return Vector && Stride && Vector->Value >= 2 && Vector->Value <= 4 && Spirv[*Stride] == 4 * Vector->Value;
+		};
+		TSet<uint32> Arrays;
+		for (const uint32 Pointer : AtomicPointers)
+		{
+			const int32* Chain = AccessChains.Find(Pointer);
+			if (Chain && (Spirv[*Chain] >> 16) == 7)
+			{
+				const uint32 Array = ArrayOfVariable(Spirv[*Chain + 3]);
+				if (Array && Scalarizable(Array))
+				{
+					Arrays.Add(Array);
+				}
+			}
+		}
+		if (Arrays.Num() == 0)
+		{
+			return 0;
+		}
+		TMap<uint32, uint32> Affected; // variable -> its storage class
+		for (const TPair<uint32, uint32>& Variable : Variables)
+		{
+			if (Arrays.Contains(ArrayOfVariable(Variable.Key)))
+			{
+				Affected.Add(Variable.Key, Pointers[Variable.Value].Key);
+			}
+		}
+
+		// Every use of an affected variable must be an access chain to an element or a component, or OpArrayLength; every use
+		// of an element pointer must be a whole-vector load or store
+		TSet<uint32> ElementPointers;
+		for (int32 Word = FirstFunction; Word < Spirv.Num(); Word += int32(Spirv[Word] >> 16))
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if ((Opcode == 65 || Opcode == 66) && Affected.Contains(Spirv[Word + 3]))
+			{
+				if (Count == 6)
+				{
+					ElementPointers.Add(Spirv[Word + 2]);
+				}
+				else if (Count != 7)
+				{
+					return 0;
+				}
+			}
+		}
+		for (int32 Word = FirstFunction; Word < Spirv.Num(); Word += int32(Spirv[Word] >> 16))
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			for (uint32 Operand = 1; Operand < Count; ++Operand)
+			{
+				if (IsLiteralOperand(Spirv, Word, Operand))
+				{
+					continue;
+				}
+				const uint32 Id = Spirv[Word + Operand];
+				const bool bVariable = Affected.Contains(Id), bElement = ElementPointers.Contains(Id);
+				if (!bVariable && !bElement)
+				{
+					continue;
+				}
+				const bool bChainBase = (Opcode == 65 || Opcode == 66) && Operand == 3;
+				const bool bDefinition = (Opcode == 65 || Opcode == 66) && Operand == 2;
+				const bool bAllowed = bVariable ? (bChainBase || (Opcode == 68 /* OpArrayLength */ && Operand == 3))
+					: (bDefinition || (Opcode == 61 /* OpLoad */ && Operand == 3) || (Opcode == 62 /* OpStore */ && Operand == 1));
+				if (!bAllowed)
+				{
+					return 0;
+				}
+			}
+		}
+
+		uint32 Bound = Spirv[3];
+		TArray<uint32> Globals;
+		auto Constant = [&](uint32 Type, uint32 Value) -> uint32
+		{
+			uint32& Id = IntConstants.FindOrAdd({ Type, Value });
+			if (Id == 0)
+			{
+				Id = Bound++;
+				AppendInstruction(Globals, 43 /* OpConstant */, { Type, Id, Value });
+			}
+			return Id;
+		};
+		auto Pointer = [&](uint32 StorageClass, uint32 Type) -> uint32
+		{
+			uint32& Id = PointerOf.FindOrAdd({ StorageClass, Type });
+			if (Id == 0)
+			{
+				Id = Bound++;
+				AppendInstruction(Globals, 32 /* OpTypePointer */, { Id, StorageClass, Type });
+			}
+			return Id;
+		};
+		// An integer constant's (type, value), or null for an id that is not one
+		auto ConstantOf = [&](uint32 Id) -> const TPair<uint32, uint32>*
+		{
+			for (const TPair<TPair<uint32, uint32>, uint32>& Pair : IntConstants)
+			{
+				if (Pair.Value == Id)
+				{
+					return &Pair.Key;
+				}
+			}
+			return nullptr;
+		};
+		struct FElement { uint32 Variable, First, Index, Vector; };
+		TMap<uint32, FElement> Elements;
+		TArray<uint32> Body;
+		Body.Reserve(Spirv.Num() - FirstFunction + 256);
+		// Index * N (+ Component): the element's first component, in the type of the element index
+		auto ComponentIndex = [&](uint32 Index, uint32 Components, uint32 Component) -> uint32
+		{
+			const uint32 IndexType = TypeOf.FindRef(Index);
+			const uint32 Scaled = Bound++;
+			AppendInstruction(Body, 132 /* OpIMul */, { IndexType, Scaled, Index, Constant(IndexType, Components) });
+			if (Component == 0)
+			{
+				return Scaled;
+			}
+			// OpIAdd takes operands of its result type: a component of another integer type is converted first (a constant is
+			// made again in the index type, anything else is bitcast; both are 32-bit)
+			uint32 Addend = Component;
+			if (const TPair<uint32, uint32>* Known = ConstantOf(Component))
+			{
+				if (Known->Value == 0)
+				{
+					return Scaled;
+				}
+				const uint32 Value = Known->Value;
+				Addend = Known->Key == IndexType ? Component : Constant(IndexType, Value);
+			}
+			else if (TypeOf.FindRef(Component) != IndexType)
+			{
+				Addend = Bound++;
+				AppendInstruction(Body, 124 /* OpBitcast */, { IndexType, Addend, Component });
+			}
+			const uint32 Sum = Bound++;
+			AppendInstruction(Body, 128 /* OpIAdd */, { IndexType, Sum, Scaled, Addend });
+			return Sum;
+		};
+		for (int32 Word = FirstFunction; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			const uint32* StorageClass = (Opcode == 65 || Opcode == 66 || Opcode == 68) ? Affected.Find(Spirv[Word + 3]) : nullptr;
+			if (StorageClass && Opcode != 68 && Count == 7)
+			{
+				// Buffer[i].c: Buffer[i * N + c]
+				const uint32 Array = ArrayOfVariable(Spirv[Word + 3]);
+				const uint32 N = Vectors[RuntimeArrays[Array]].Value;
+				if (TypeOf.FindRef(Spirv[Word + 5]) == 0)
+				{
+					return 0;
+				}
+				const uint32 Index = ComponentIndex(Spirv[Word + 5], N, Spirv[Word + 6]);
+				AppendInstruction(Body, Opcode, { Spirv[Word + 1], Spirv[Word + 2], Spirv[Word + 3], Spirv[Word + 4], Index });
+			}
+			else if (StorageClass && Opcode != 68)
+			{
+				// Buffer[i] (a whole vector): its loads and stores below
+				if (TypeOf.FindRef(Spirv[Word + 5]) == 0)
+				{
+					return 0;
+				}
+				Elements.Add(Spirv[Word + 2], { Spirv[Word + 3], Spirv[Word + 4], Spirv[Word + 5], RuntimeArrays[ArrayOfVariable(Spirv[Word + 3])] });
+			}
+			else if (StorageClass)
+			{
+				// OpArrayLength counts components now
+				const uint32 N = Vectors[RuntimeArrays[ArrayOfVariable(Spirv[Word + 3])]].Value;
+				const uint32 Components = Bound++;
+				AppendInstruction(Body, 68, { Spirv[Word + 1], Components, Spirv[Word + 3], Spirv[Word + 4] });
+				AppendInstruction(Body, 134 /* OpUDiv */, { Spirv[Word + 1], Spirv[Word + 2], Components, Constant(Spirv[Word + 1], N) });
+			}
+			else if ((Opcode == 61 && Elements.Contains(Spirv[Word + 3])) || (Opcode == 62 && Elements.Contains(Spirv[Word + 1])))
+			{
+				const FElement& Element = Elements[Spirv[Word + (Opcode == 61 ? 3 : 1)]];
+				const TPair<uint32, uint32> Vector = Vectors[Element.Vector];
+				const uint32 ScalarPointer = Pointer(Affected[Element.Variable], Vector.Key);
+				const uint32 First = ComponentIndex(Element.Index, Vector.Value, 0);
+				const uint32 IndexType = TypeOf.FindRef(Element.Index);
+				TArray<uint32> Components;
+				for (uint32 Component = 0; Component < Vector.Value; ++Component)
+				{
+					uint32 At = First;
+					if (Component > 0)
+					{
+						At = Bound++;
+						AppendInstruction(Body, 128 /* OpIAdd */, { IndexType, At, First, Constant(IndexType, Component) });
+					}
+					const uint32 ComponentPointer = Bound++;
+					AppendInstruction(Body, 65 /* OpAccessChain */, { ScalarPointer, ComponentPointer, Element.Variable, Element.First, At });
+					if (Opcode == 61)
+					{
+						const uint32 Value = Bound++;
+						AppendInstruction(Body, 61, { Vector.Key, Value, ComponentPointer });
+						Components.Add(Value);
+					}
+					else
+					{
+						const uint32 Value = Bound++;
+						AppendInstruction(Body, 81 /* OpCompositeExtract */, { Vector.Key, Value, Spirv[Word + 2], Component });
+						AppendInstruction(Body, 62, { ComponentPointer, Value });
+					}
+				}
+				if (Opcode == 61)
+				{
+					Body.Add(((3u + uint32(Components.Num())) << 16) | 80u /* OpCompositeConstruct */);
+					Body.Append({ Spirv[Word + 1], Spirv[Word + 2] });
+					Body.Append(Components);
+				}
+			}
+			else
+			{
+				Body.Append(&Spirv[Word], Count);
+			}
+			Word += Count;
+		}
+		// The arrays: elements of the component type, four bytes apart
+		for (const uint32 Array : Arrays)
+		{
+			for (int32 Word = 5; Word < FirstFunction; Word += int32(Spirv[Word] >> 16))
+			{
+				if ((Spirv[Word] & 0xFFFF) == 29 && Spirv[Word + 1] == Array)
+				{
+					Spirv[Word + 2] = Vectors[Spirv[Word + 2]].Key;
+				}
+			}
+			Spirv[StrideWord[Array]] = 4;
+		}
+		Spirv.SetNum(FirstFunction);
+		Spirv.Append(Globals);
+		Spirv.Append(Body);
+		Spirv[3] = Bound;
+		return Arrays.Num();
+	}
+
+	/** Whether the module takes a pointer to a texel (OpTypePointer of storage class Image: an Interlocked* call on a RWTexture).
+	 *  WGSL has no texture atomics, and Tint's SPIR-V reader stops at the type ("unhandled SPIR-V storage class: Image"). */
+	bool UsesTextureAtomics(const TArray<uint32>& Spirv)
+	{
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Count == 0 || Word + int32(Count) > Spirv.Num() || Opcode == 54 /* OpFunction */)
+			{
+				return false;
+			}
+			if (Opcode == 32 /* OpTypePointer */ && Count == 4 && Spirv[Word + 2] == 11 /* Image */)
+			{
+				return true;
+			}
+			Word += Count;
+		}
+		return false;
+	}
+
+	/**
+	 * The large-game web port E3 (88ffc43): DXC writes DeviceMemoryBarrierWithGroupSync and AllMemoryBarrierWithGroupSync as OpControlBarrier with a
+	 * Device memory scope; Tint rejects that ("control barrier requires workgroup memory scope", Niagara's fused ribbon
+	 * generation). WGSL's barriers all have workgroup scope, so the memory scope becomes the execution scope (Workgroup) and the
+	 * semantics stay: Tint then emits workgroupBarrier, storageBarrier and textureBarrier per semantics bit. Cross-workgroup
+	 * visibility at the barrier, which WGSL cannot express, is the difference. Returns true when the module changed.
+	 */
+	bool NarrowBarrierMemoryScope(TArray<uint32>& Spirv)
+	{
+		constexpr uint32 ScopeDevice = 1, ScopeWorkgroup = 2;
+		TMap<uint32, uint32> Constants;
+		bool bChanged = false;
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Count == 0 || Word + int32(Count) > Spirv.Num())
+			{
+				return bChanged;
+			}
+			if (Opcode == 43 /* OpConstant */ && Count == 4)
+			{
+				Constants.Add(Spirv[Word + 2], Spirv[Word + 3]);
+			}
+			else if (Opcode == 224 /* OpControlBarrier: execution, memory, semantics */ && Count == 4)
+			{
+				const uint32* Execution = Constants.Find(Spirv[Word + 1]);
+				const uint32* Memory = Constants.Find(Spirv[Word + 2]);
+				if (Execution && Memory && *Execution == ScopeWorkgroup && *Memory == ScopeDevice)
+				{
+					Spirv[Word + 2] = Spirv[Word + 1];
+					bChanged = true;
+				}
+			}
+			Word += Count;
+		}
+		return bChanged;
+	}
+
+	/**
+	 * The large-game web port E3 (fc3e1a8): Tint evaluates constant expressions while it converts SPIR-V and rejects what WGSL forbids at compile time
+	 * (`1.0 / 0.0` not representable, smoothstep with equal constant edges, normalize of a zero vector), where HLSL gives
+	 * inf or NaN at run time: material graphs produce these (base pass, depth, velocity and Slate material shaders). On
+	 * that failure the module is compiled again with every constant operand of float arithmetic and of GLSL.std.450 calls
+	 * read from a private variable initialised to the constant, which Tint cannot fold. Returns the operands hidden.
+	 */
+	int32 HideConstantOperands(TArray<uint32>& Spirv)
+	{
+		if (Spirv.Num() < 5)
+		{
+			return 0;
+		}
+		// Operand words (from the opcode word) that may be constants: FNegate, FAdd, FSub, FMul, FDiv, FRem, FMod,
+		// VectorTimesScalar, Dot; OpExtInst of GLSL.std.450 from word 5
+		auto ArithmeticOperands = [](uint32 Opcode, uint32& OutFirst, uint32& OutLast) -> bool
+		{
+			switch (Opcode)
+			{
+			case 127: OutFirst = 3; OutLast = 3; return true;
+			case 129: case 131: case 133: case 136: case 140: case 141: case 142: case 148: OutFirst = 3; OutLast = 4; return true;
+			default: return false;
+			}
+		};
+		TSet<uint32> FloatTypes;
+		TMap<uint32, uint32> ConstantType; // constant id -> its float scalar or vector type
+		TMap<uint32, uint32> PrivatePointer; // type -> OpTypePointer Private
+		uint32 Glsl = 0;
+		int32 FirstFunction = INDEX_NONE;
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Count == 0 || Word + int32(Count) > Spirv.Num())
+			{
+				return 0;
+			}
+			if (Opcode == 11 /* OpExtInstImport */ && Count >= 3 && FCStringAnsi::Strncmp(reinterpret_cast<const ANSICHAR*>(&Spirv[Word + 2]), "GLSL.std.450", 12) == 0)
+			{
+				Glsl = Spirv[Word + 1];
+			}
+			else if (Opcode == 22 /* OpTypeFloat */)
+			{
+				FloatTypes.Add(Spirv[Word + 1]);
+			}
+			else if (Opcode == 23 /* OpTypeVector */ && Count >= 4 && FloatTypes.Contains(Spirv[Word + 2]))
+			{
+				FloatTypes.Add(Spirv[Word + 1]);
+			}
+			else if ((Opcode == 43 || Opcode == 44 || Opcode == 46) /* OpConstant, OpConstantComposite, OpConstantNull */ && Count >= 3 && FloatTypes.Contains(Spirv[Word + 1]))
+			{
+				ConstantType.Add(Spirv[Word + 2], Spirv[Word + 1]);
+			}
+			else if (Opcode == 32 /* OpTypePointer */ && Count == 4 && Spirv[Word + 2] == 6 /* Private */)
+			{
+				PrivatePointer.Add(Spirv[Word + 3], Spirv[Word + 1]);
+			}
+			else if (Opcode == 54 /* OpFunction */ && FirstFunction == INDEX_NONE)
+			{
+				FirstFunction = Word;
+			}
+			Word += Count;
+		}
+		if (FirstFunction == INDEX_NONE || ConstantType.Num() == 0)
+		{
+			return 0;
+		}
+		uint32 Bound = Spirv[3];
+		TArray<uint32> Globals; // new pointer types and variables, placed before the first function
+		TMap<uint32, uint32> Variables; // constant -> private variable
+		auto VariableFor = [&](uint32 Constant) -> uint32
+		{
+			if (const uint32* Existing = Variables.Find(Constant))
+			{
+				return *Existing;
+			}
+			const uint32 Type = ConstantType[Constant];
+			uint32 Pointer = 0;
+			if (const uint32* Found = PrivatePointer.Find(Type))
+			{
+				Pointer = *Found;
+			}
+			else
+			{
+				Pointer = Bound++;
+				PrivatePointer.Add(Type, Pointer);
+				Globals.Append({ (4u << 16) | 32u, Pointer, 6u, Type });
+			}
+			const uint32 Variable = Bound++;
+			Globals.Append({ (5u << 16) | 59u, Pointer, Variable, 6u, Constant });
+			Variables.Add(Constant, Variable);
+			return Variable;
+		};
+		TArray<uint32> Body;
+		Body.Reserve(Spirv.Num() - FirstFunction + 1024);
+		int32 Hidden = 0;
+		for (int32 Word = FirstFunction; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			uint32 First = 0, Last = 0;
+			bool bCandidate = ArithmeticOperands(Opcode, First, Last);
+			if (Opcode == 12 /* OpExtInst */ && Count >= 5 && Glsl != 0 && Spirv[Word + 3] == Glsl)
+			{
+				First = 5;
+				Last = Count - 1;
+				bCandidate = true;
+			}
+			const int32 Start = Body.Num();
+			Body.Append(&Spirv[Word], Count);
+			if (bCandidate)
+			{
+				TArray<uint32> Loads;
+				for (uint32 Operand = First; Operand <= Last && Operand < Count; ++Operand)
+				{
+					const uint32 Id = Body[Start + Operand];
+					if (ConstantType.Contains(Id))
+					{
+						const uint32 Loaded = Bound++;
+						Loads.Append({ (4u << 16) | 61u /* OpLoad */, ConstantType[Id], Loaded, VariableFor(Id) });
+						Body[Start + Operand] = Loaded;
+						++Hidden;
+					}
+				}
+				if (Loads.Num())
+				{
+					Body.Insert(Loads, Start);
+				}
+			}
+			Word += Count;
+		}
+		if (Hidden == 0)
+		{
+			return 0;
+		}
+		Spirv.SetNum(FirstFunction);
+		Spirv.Append(Globals);
+		Spirv.Append(Body);
+		Spirv[3] = Bound;
+		return Hidden;
+	}
+
+	/**
+	 * The large-game web port E3 (5dbb67f): for grouped case labels (`case 1: case 10: case 11:` in ShadingModels.ush's IntegrateBxDF) DXC sometimes gives
+	 * each label its own empty block that only branches to the next label's block; Tint's SPIR-V reader rejects that as a
+	 * switch fallthrough (140 mobile light-function shaders, LF_AthenaClouds among them). A case target that is just
+	 * OpLabel + OpBranch to another target of the same switch is retargeted to where that chain ends; the empty blocks become
+	 * unreachable, which Tint accepts. Returns true when the module changed.
+	 */
+	bool CollapseSwitchForwarders(TArray<uint32>& Spirv)
+	{
+		TMap<uint32, uint32> Forward; // label of a block that only branches -> its successor
+		TSet<uint32> PhiBlocks;        // UE59 R5: blocks whose first instruction is an OpPhi (never a new case target)
+		uint32 Current = 0;
+		int32 LabelAt = INDEX_NONE;
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Count == 0 || Word + int32(Count) > Spirv.Num())
+			{
+				return false;
+			}
+			if (Opcode == 248 /* OpLabel */ && Count == 2)
+			{
+				Current = Spirv[Word + 1];
+				LabelAt = Word;
+			}
+			else if (Opcode == 249 /* OpBranch */ && Count == 2 && LabelAt != INDEX_NONE && LabelAt + 2 == Word)
+			{
+				Forward.Add(Current, Spirv[Word + 1]);
+			}
+			else if (Opcode == 245 /* OpPhi */ && LabelAt != INDEX_NONE && LabelAt + 2 == Word)
+			{
+				PhiBlocks.Add(Current);
+			}
+			Word += Count;
+		}
+		bool bChanged = false;
+		uint32 Merge = 0;
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Opcode == 247 /* OpSelectionMerge */ && Count >= 2)
+			{
+				Merge = Spirv[Word + 1];
+			}
+			else if (Opcode == 251 /* OpSwitch: selector, default, (literal, label)* */ && Count >= 3)
+			{
+				TSet<uint32> Targets;
+				Targets.Add(Spirv[Word + 2]);
+				for (uint32 Operand = 4; Operand < Count; Operand += 2)
+				{
+					Targets.Add(Spirv[Word + Operand]);
+				}
+				// A default that is the merge block is not a case body: a case retargeted to the merge crashes Tint (0xC0000005,
+				// AnimSequenceTransformProvider's EvalConcatenateScatterCS)
+				Targets.Remove(Merge);
+				auto Retarget = [&](uint32& Label)
+				{
+					uint32 Target = Label;
+					for (int32 Steps = 0; Steps < 64; ++Steps)
+					{
+						const uint32* Next = Forward.Find(Target);
+						if (!Next || !Targets.Contains(*Next) || *Next == Label || PhiBlocks.Contains(*Next))   // UE59 R5: keep phis valid
+						{
+							break;
+						}
+						Target = *Next;
+					}
+					bChanged |= Target != Label;
+					Label = Target;
+				};
+				Retarget(Spirv[Word + 2]);
+				for (uint32 Operand = 4; Operand < Count; Operand += 2)
+				{
+					Retarget(Spirv[Word + Operand]);
+				}
+			}
+			Word += Count;
+		}
+		return bChanged;
+	}
+
+	int32 ParenDepth(const FString& Line)
+	{
+		int32 Depth = 0, Max = 0;
+		for (TCHAR C : Line)
+		{
+			if (C == TEXT('('))
+			{
+				Max = FMath::Max(Max, ++Depth);
+			}
+			else if (C == TEXT(')'))
+			{
+				--Depth;
+			}
+		}
+		return Max;
+	}
+
+	/** Replaces the first parenthesized expression group that opens at nesting Target (not a call's argument list and
+	 *  without a top-level comma) with a new name; OutLet declares it */
+	bool HoistGroupAt(FString& Line, int32 Target, int32& Counter, FString& OutLet)
+	{
+		int32 Depth = 0;
+		for (int32 Open = 0; Open < Line.Len(); ++Open)
+		{
+			if (Line[Open] == TEXT(')'))
+			{
+				--Depth;
+				continue;
+			}
+			if (Line[Open] != TEXT('(') || ++Depth != Target)
+			{
+				continue;
+			}
+			int32 Before = Open - 1;
+			while (Before >= 0 && Line[Before] == TEXT(' '))
+			{
+				--Before;
+			}
+			const bool bCall = Before >= 0 && (FChar::IsAlnum(Line[Before]) || Line[Before] == TEXT('_') || Line[Before] == TEXT('>'));
+			int32 Close = Open, Inner = 0;
+			bool bTopComma = false;
+			for (; Close < Line.Len(); ++Close)
+			{
+				const TCHAR C = Line[Close];
+				if (C == TEXT('(') || C == TEXT('['))
+				{
+					++Inner;
+				}
+				else if (C == TEXT(')') || C == TEXT(']'))
+				{
+					if (--Inner == 0)
+					{
+						break;
+					}
+				}
+				else if (C == TEXT(',') && Inner == 1)
+				{
+					bTopComma = true;
+				}
+			}
+			if (Close >= Line.Len())
+			{
+				return false;
+			}
+			const FString Expression = Line.Mid(Open + 1, Close - Open - 1);
+			if (!bCall && !bTopComma && !Expression.TrimStartAndEnd().IsEmpty())
+			{
+				const FString Name = FString::Printf(TEXT("ue_nest_%d"), Counter++);
+				OutLet = FString::Printf(TEXT("let %s = %s;"), *Name, *Expression);
+				Line = Line.Left(Open) + Name + Line.Mid(Close + 1);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void FlattenStatement(FString Statement, int32 MaxDepth, int32& Counter, TArray<FString>& Out)
+	{
+		for (int32 Depth = ParenDepth(Statement); Depth > MaxDepth; Depth = ParenDepth(Statement))
+		{
+			FString Let;
+			bool bHoisted = false;
+			for (int32 Target = MaxDepth / 2; Target <= Depth && !bHoisted; ++Target)
+			{
+				bHoisted = HoistGroupAt(Statement, Target, Counter, Let);
+			}
+			if (!bHoisted)
+			{
+				break;
+			}
+			FlattenStatement(Let, MaxDepth, Counter, Out);
+		}
+		Out.Add(MoveTemp(Statement));
+	}
+
+	/**
+	 * Chrome's WGSL parser stops at a fixed recursion depth ("maximum parser recursive depth reached"); the desktop Tint that
+	 * wrote the WGSL has no such limit. Tint folds single-use values into one expression, so an unrolled sum (the eye
+	 * adaptation histogram) nests a hundred parentheses deep. Statements nested deeper than MaxDepth get their inner groups
+	 * hoisted into lets just before them. Evaluation order within a statement does not change what a pure expression yields;
+	 * statements with short-circuit operators are left alone.
+	 */
+	/**
+	 * w172: WGSL text minify (lane C2; Tools/Web/wgsl_minify.py is the prototype). Dawn creates a shader module synchronously
+	 * on the GPU process's main thread at about 0.14 ms per KB of WGSL (Tools/Web/wgsl_module_bench.py, the 5080), ahead of
+	 * the pipeline compiles: 185 modules held a cold start 1.09 s (w171-61d). Rewrites that keep the meaning: indentation and
+	 * blank lines go (a declaration stays on its line, which the RHI's storage-format rewrite reads); a float literal takes the
+	 * shortest decimal that reads back as the same f32. Tint's pad members are left alone: packing them into vec4 arrays cost
+	 * Tint's SPIR-V generation 2.7 ms a module more on the L4 (EMA w172-modbench: GenerateCS sets 581 ms as cooked, 688 packed,
+	 * 563 unpacked). The caller validates the result with Tint and keeps Tint's own text when it fails.
+	 */
+	FString ShortestFloat(const FString& Text)
+	{
+		const float Value = float(FCString::Atod(*Text));
+		uint32 Bits = 0;
+		FMemory::Memcpy(&Bits, &Value, 4);
+		for (int32 Digits = 1; Digits <= 9; ++Digits)
+		{
+			ANSICHAR Buffer[64];
+			FCStringAnsi::Snprintf(Buffer, UE_ARRAY_COUNT(Buffer), "%.*g", Digits, double(Value));
+			const double Back = FCStringAnsi::Atod(Buffer);
+			const float BackF = float(Back);
+			uint32 BackBits = 0;
+			FMemory::Memcpy(&BackBits, &BackF, 4);
+			// WGSL reads the decimal exactly: a shorter text above the largest f32 is an error even though it rounds to it
+			if (BackBits == Bits && FMath::Abs(Back) <= 3.4028234663852886e38)
+			{
+				FString Out(ANSI_TO_TCHAR(Buffer));
+				if (!Out.Contains(TEXT(".")) && !Out.Contains(TEXT("e")))
+				{
+					Out += TEXT(".0");
+				}
+				return Out + TEXT("f");
+			}
+		}
+		return Text + TEXT("f");
+	}
+
+	FString ShortenFloats(const FString& In)
+	{
+		FString Out;
+		Out.Reserve(In.Len());
+		const int32 N = In.Len();
+		auto IsWord = [](TCHAR C) { return FChar::IsAlnum(C) || C == TEXT('_'); };
+		int32 i = 0;
+		while (i < N)
+		{
+			const TCHAR C = In[i];
+			if (FChar::IsDigit(C))
+			{
+				// a literal d+.d+[e[+-]d+]f (an identifier is copied whole below, so this starts no identifier)
+				int32 j = i;
+				while (j < N && FChar::IsDigit(In[j])) ++j;
+				if (j + 1 < N && In[j] == TEXT('.') && FChar::IsDigit(In[j + 1]))
+				{
+					int32 k = j + 1;
+					while (k < N && FChar::IsDigit(In[k])) ++k;
+					if (k < N && In[k] == TEXT('e'))
+					{
+						int32 e = k + 1;
+						if (e < N && (In[e] == TEXT('-') || In[e] == TEXT('+'))) ++e;
+						if (e < N && FChar::IsDigit(In[e]))
+						{
+							while (e < N && FChar::IsDigit(In[e])) ++e;
+							k = e;
+						}
+					}
+					if (k < N && In[k] == TEXT('f') && (k + 1 >= N || !IsWord(In[k + 1])))
+					{
+						Out += ShortestFloat(In.Mid(i, k - i));
+						i = k + 1;
+						continue;
+					}
+					Out += In.Mid(i, k - i);
+					i = k;
+					continue;
+				}
+				Out += In.Mid(i, j - i);
+				i = j;
+				continue;
+			}
+			if (IsWord(C))
+			{
+				int32 j = i;
+				while (j < N && IsWord(In[j])) ++j;
+				Out += In.Mid(i, j - i);
+				i = j;
+				continue;
+			}
+			Out.AppendChar(C);
+			++i;
+		}
+		return Out;
+	}
+
+	FString Minify(const FString& Wgsl)
+	{
+		TArray<FString> Lines;
+		Wgsl.ParseIntoArray(Lines, TEXT("\n"), true);
+		TArray<FString> Trimmed;
+		Trimmed.Reserve(Lines.Num());
+		for (FString& Line : Lines)
+		{
+			Line.TrimStartAndEndInline();
+			if (!Line.IsEmpty())
+			{
+				Trimmed.Add(MoveTemp(Line));
+			}
+		}
+		// (Tint's pad members stay as they are: packed into vec4 arrays they cost Tint's SPIR-V generation 2.7 ms a module more
+		// on the L4, EMA w172-modbench, though the text shrinks)
+		return ShortenFloats(FString::Join(Trimmed, TEXT("\n")) + TEXT("\n"));
+	}
+
+	bool MinifyEnabled()
+	{
+		return FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_WGSL_MINIFY")) != TEXT("0");
+	}
+
+	bool FlattenDeepExpressions(FString& Wgsl, int32 MaxDepth = 24)
+	{
+		TArray<FString> Lines;
+		Wgsl.ParseIntoArray(Lines, TEXT("\n"), false);
+		TArray<FString> Out;
+		Out.Reserve(Lines.Num());
+		int32 Counter = 0;
+		bool bChanged = false;
+		for (FString& Line : Lines)
+		{
+			const FString Trimmed = Line.TrimStartAndEnd();
+			const bool bStatement = Line.StartsWith(TEXT(" ")) && Trimmed.EndsWith(TEXT(";")) && !Trimmed.StartsWith(TEXT("for"))
+				&& !Line.Contains(TEXT("&&")) && !Line.Contains(TEXT("||"));
+			if (!bStatement || ParenDepth(Line) <= MaxDepth)
+			{
+				Out.Add(MoveTemp(Line));
+				continue;
+			}
+			const FString Indent = Line.Left(Line.Len() - Line.TrimStart().Len());
+			TArray<FString> Statements;
+			FlattenStatement(Trimmed, MaxDepth, Counter, Statements);
+			for (const FString& Statement : Statements)
+			{
+				Out.Add(Indent + Statement);
+			}
+			bChanged = true;
+		}
+		if (bChanged)
+		{
+			Wgsl = FString::Join(Out, TEXT("\n"));
+		}
+		return bChanged;
+	}
+
+	/** Runs tint.exe; with a timeout (w177: the SM5 sweep, where 32 workers once stalled for hours) a run that takes longer is
+	 *  killed and fails with "Tint timed out", its stdout and stderr read together. Without one, as before: ExecProcess. */
+	bool ExecTint(const FString& Tint, const FString& Args, int32& ReturnCode, FString& StdOut, FString& StdErr, double TimeoutSeconds)
+	{
+#if PLATFORM_WINDOWS
+		// The large-game web port E3 (c2ed21d): a tint.exe that cannot start (0xC0000142, an exhausted commit limit) or that crashes raised a Windows
+		// hard-error box per process; -unattended does not reach the OS. Children inherit the error mode, so the worker sets it
+		// once before it starts Tint: failures come back as exit codes.
+		static const bool bQuiet = []() { ::SetErrorMode(::GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX); return true; }();
+		(void)bQuiet;
+#endif
+		if (TimeoutSeconds <= 0.0)
+		{
+			return FPlatformProcess::ExecProcess(*Tint, *Args, &ReturnCode, &StdOut, &StdErr);
+		}
+		void* ReadPipe = nullptr;
+		void* WritePipe = nullptr;
+		if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
+		{
+			return false;
+		}
+		FProcHandle Proc = FPlatformProcess::CreateProc(*Tint, *Args, false, true, true, nullptr, 0, nullptr, WritePipe, nullptr);
+		if (!Proc.IsValid())
+		{
+			FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+			return false;
+		}
+		const double Start = FPlatformTime::Seconds();
+		bool bTimedOut = false;
+		while (FPlatformProcess::IsProcRunning(Proc))
+		{
+			StdOut += FPlatformProcess::ReadPipe(ReadPipe);
+			if (FPlatformTime::Seconds() - Start > TimeoutSeconds)
+			{
+				FPlatformProcess::TerminateProc(Proc, true);
+				bTimedOut = true;
+				break;
+			}
+			FPlatformProcess::Sleep(0.002f);
+		}
+		StdOut += FPlatformProcess::ReadPipe(ReadPipe);
+		if (!bTimedOut && !FPlatformProcess::GetProcReturnCode(Proc, &ReturnCode))
+		{
+			ReturnCode = -1;
+		}
+		FPlatformProcess::CloseProc(Proc);
+		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+		if (bTimedOut)
+		{
+			ReturnCode = -2;
+			StdOut = FString::Printf(TEXT("Tint timed out after %.0f s. %s"), TimeoutSeconds, *StdOut.Left(400));
+		}
+		return true;
+	}
+
+	/** Tint's time limit for an SF_WEBGPU_SM5 shader (WEBGPU_TINT_TIMEOUT seconds, default 120; 0 = none) and none for ES3_1 */
+	double TintTimeoutFor(const FShaderCompilerInput& Input)
+	{
+		if (Input.ShaderFormat != NAME_SF_WEBGPU_SM5)
+		{
+			return 0.0;
+		}
+		const FString Value = FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_TINT_TIMEOUT"));
+		return Value.IsEmpty() ? 120.0 : FCString::Atod(*Value);
+	}
+
+	/** UE59 page-10: compiler text that goes into a cooked module (a stub's first line, "// minify rejected") keeps no
+	 *  absolute path: Tint's internal compiler errors quote its own sources (<dawn>\src\tint\...), its parse errors the
+	 *  temp file under the user's folder, and the int-b8 Shipping stage shipped six of them. A drive path (C:\ or C:/, spaces
+	 *  allowed between backslashed folders) or a POSIX path under a machine folder (/home/, /Users/, /tmp/, ...) keeps its file
+	 *  name; virtual shader paths (/Engine/Private/...) and the line numbers stay. The log and Output.Errors keep the full text. */
+	FString ScrubPaths(const FString& In)
+	{
+		static const TCHAR* const PosixRoots[] = { TEXT("home/"), TEXT("Users/"), TEXT("tmp/"), TEXT("mnt/"), TEXT("opt/"),
+			TEXT("var/"), TEXT("private/"), TEXT("build/"), TEXT("Volumes/"), TEXT("root/"), TEXT("usr/"), TEXT("src/"), TEXT("work/") };
+		auto IsSep = [](TCHAR C) { return C == TEXT('\\') || C == TEXT('/'); };
+		auto Ends = [](TCHAR C) { return FChar::IsWhitespace(C) || C == TEXT('"') || C == TEXT('\'') || C == TEXT(':') || C == TEXT('(') || C == TEXT(')') || C == TEXT('|') || C == TEXT('<') || C == TEXT('>'); };
+		FString Out;
+		Out.Reserve(In.Len());
+		const int32 Len = In.Len();
+		for (int32 I = 0; I < Len;)
+		{
+			const TCHAR Prev = I > 0 ? In[I - 1] : TEXT(' ');
+			const bool bDrive = !FChar::IsAlnum(Prev) && I + 2 < Len && FChar::IsAlpha(In[I]) && In[I + 1] == TEXT(':') && IsSep(In[I + 2]);
+			bool bPosix = false;
+			if (!bDrive && In[I] == TEXT('/') && (FChar::IsWhitespace(Prev) || Prev == TEXT('"') || Prev == TEXT('\'') || Prev == TEXT('(') || I == 0))
+			{
+				for (const TCHAR* Root : PosixRoots)
+				{
+					bPosix |= FCString::Strnicmp(*In + I + 1, Root, FCString::Strlen(Root)) == 0;
+				}
+			}
+			if (!bDrive && !bPosix)
+			{
+				Out.AppendChar(In[I++]);
+				continue;
+			}
+			int32 End = I + (bDrive ? 3 : 1);
+			int32 Name = End;
+			while (End < Len)
+			{
+				if (IsSep(In[End]))
+				{
+					Name = End + 1;
+				}
+				else if (Ends(In[End]))
+				{
+					// "C:\Program Files\x\y.cc": a space followed by a word that holds a backslash is still the path
+					int32 Next = End + 1;
+					while (bDrive && In[End] == TEXT(' ') && Next < Len && !Ends(In[Next]) && In[Next] != TEXT('\\'))
+					{
+						++Next;
+					}
+					if (!(bDrive && In[End] == TEXT(' ') && Next < Len && In[Next] == TEXT('\\')))
+					{
+						break;
+					}
+				}
+				++End;
+			}
+			if (End > Name)
+			{
+				Out.Append(*In + Name, End - Name);
+			}
+			I = End;
+		}
+		return Out;
+	}
+
+	FString FindTintSM5();
+	int32 TintHasSubgroupFlag(const FString& Tint);
+
+	/** Parses and validates WGSL text with Tint (a WGSL round trip). UE59 web-8 (BugHawk #9, polish R-6): SF_WEBGPU_SM5 text with
+	 *  the desktop tier's Tint and its --allow-non-uniform-subgroups, as RunTint made it; the mobile Tint rejected the desktop
+	 *  tier's non-uniform wave operations, so its flattened and minified modules were dropped */
+	bool ValidateWgsl(const FString& Wgsl, FString& OutError, double TimeoutSeconds = 0.0, bool bSM5 = false)
+	{
+		const FString Tint = bSM5 ? FindTintSM5() : FindTint();
+		const TCHAR* Subgroups = bSM5 && TintHasSubgroupFlag(Tint) > 0 ? TEXT(" --allow-non-uniform-subgroups true") : TEXT("");
+		const FString TempDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPlatformProcess::UserTempDir(), TEXT("UnrealWGSL")));
+		IFileManager::Get().MakeDirectory(*TempDir, true);
+		const FString Base = FPaths::CreateTempFilename(*TempDir, TEXT("wgslcheck"), TEXT(""));
+		const FString InPath = Base + TEXT(".wgsl");
+		const FString OutPath = Base + TEXT("-out.wgsl");
+		if (Tint.IsEmpty() || !FFileHelper::SaveStringToFile(Wgsl, *InPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		{
+			OutError = TEXT("cannot run Tint");
+			return false;
+		}
+		int32 ReturnCode = -1;
+		FString StdOut, StdErr;
+		const bool bLaunched = ExecTint(Tint, FString::Printf(TEXT("\"%s\" --format wgsl%s -o \"%s\""), *InPath, Subgroups, *OutPath),
+			ReturnCode, StdOut, StdErr, TimeoutSeconds);
+		IFileManager::Get().Delete(*InPath, false, false, true);
+		IFileManager::Get().Delete(*OutPath, false, false, true);
+		OutError = StdOut + StdErr;
+		return bLaunched && ReturnCode == 0;
+	}
+
+	/** w177 sweep: <WEBGPU_SWEEP_DIR>/<format>-<pid>.now names the shader and the step this worker is in (dxc, tint,
+	 *  tint-flatten, validate, done), so a stalled sweep shows which shader and which tool hung */
+	void SweepStage(const FShaderCompilerInput& Input, const TCHAR* Stage)
+	{
+		static const FString Dir = FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_SWEEP_DIR"));
+		if (Dir.IsEmpty())
+		{
+			return;
+		}
+		const FString Path = FPaths::Combine(Dir, FString::Printf(TEXT("%s-%u.now"), *Input.ShaderFormat.ToString(), FPlatformProcess::GetCurrentProcessId()));
+		FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s %s %s|%s|%s\n"), *FDateTime::UtcNow().ToIso8601(), Stage, *Input.DebugGroupName,
+			*Input.GenerateShaderName(), *Input.VirtualSourceFilePath), *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	}
+
+	/** w177 sweep: what one compile produced, for its record */
+	struct FSweepInfo
+	{
+		FString Why;   // the stub's class, empty for a translated shader
+		FString Wgsl;  // the translated module
+	};
+
+	FString JsonEscape(const FString& In)
+	{
+		FString Out;
+		Out.Reserve(In.Len() + 8);
+		for (const TCHAR C : In)
+		{
+			switch (C)
+			{
+			case TEXT('"'): Out += TEXT("\\\""); break;
+			case TEXT('\\'): Out += TEXT("\\\\"); break;
+			case TEXT('\n'): Out += TEXT("\\n"); break;
+			case TEXT('\r'): break;
+			case TEXT('\t'): Out += TEXT(" "); break;
+			default: if (C >= 32) { Out.AppendChar(C); } break;
+			}
+		}
+		return Out;
+	}
+
+	/** w177 sweep: one JSON line per compile in <WEBGPU_SWEEP_DIR>/<format>-<pid>.jsonl: the shader, stub or not and why, its
+	 *  first error, its WGSL bindings by kind, and a Tint WGSL round trip of the module (the resolver's checks, uniformity
+	 *  included, which the SPIR-V-to-WGSL pass does not run). Each translated module is kept as wgsl/<md5>.wgsl. */
+	void WriteSweepRecord(const FShaderCompilerInput& Input, const FShaderCompilerOutput& Output, const FSweepInfo& Info)
+	{
+		static const FString Dir = FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_SWEEP_DIR"));
+		if (Dir.IsEmpty())
+		{
+			return;
+		}
+		int32 NumUB = 0, NumTex = 0, NumSampler = 0, NumStorageRead = 0, NumStorage = 0, NumStorageTex = 0;
+		for (const FDecl& Decl : ParseDeclarations(Info.Wgsl))
+		{
+			if (Decl.AddressSpace == TEXT("uniform")) { ++NumUB; }
+			else if (Decl.AddressSpace.StartsWith(TEXT("storage")))
+			{
+				(Decl.AddressSpace.Contains(TEXT("read_write")) ? NumStorage : NumStorageRead)++;
+			}
+			else if (Decl.Type.StartsWith(TEXT("texture_storage"))) { ++NumStorageTex; }
+			else if (Decl.Type.StartsWith(TEXT("sampler"))) { ++NumSampler; }
+			else if (Decl.Type.StartsWith(TEXT("texture"))) { ++NumTex; }
+		}
+		FString TintError;
+		bool bTintOk = false;
+		FString Md5;
+		if (!Info.Wgsl.IsEmpty())
+		{
+			SweepStage(Input, TEXT("validate"));
+			bTintOk = ValidateWgsl(Info.Wgsl, TintError, FMath::Max(TintTimeoutFor(Input), 120.0), Input.ShaderFormat == NAME_SF_WEBGPU_SM5);
+			const FTCHARToUTF8 Utf8(*Info.Wgsl);
+			FMD5 Hash;
+			Hash.Update(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
+			uint8 Digest[16];
+			Hash.Final(Digest);
+			Md5 = BytesToHex(Digest, 16);
+			const FString WgslPath = FPaths::Combine(Dir, TEXT("wgsl"), Md5 + TEXT(".wgsl"));
+			if (!IFileManager::Get().FileExists(*WgslPath))
+			{
+				FFileHelper::SaveStringToFile(Info.Wgsl, *WgslPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+			}
+		}
+		// A stub's first error is its first "WGSL stub" line (the preprocessor's warnings come before it); otherwise the first
+		// line that is not the format's own note
+		FString FirstError;
+		for (const FShaderCompilerError& Error : Output.Errors)
+		{
+			if (Info.Why.IsEmpty() ? !Error.StrippedErrorMessage.StartsWith(TEXT("warning: WGSL: ")) : Error.StrippedErrorMessage.StartsWith(TEXT("warning: WGSL stub (")))
+			{
+				FirstError = Error.StrippedErrorMessage.Left(600);
+				break;
+			}
+		}
+		const FString Line = FString::Printf(TEXT("{\"format\":\"%s\",\"group\":\"%s\",\"name\":\"%s\",\"source\":\"%s\",\"entry\":\"%s\",\"freq\":%d,\"ok\":%s,\"stub\":%s,\"why\":\"%s\",")
+			TEXT("\"error\":\"%s\",\"wgsl_bytes\":%d,\"md5\":\"%s\",\"ub\":%d,\"tex\":%d,\"smp\":%d,\"sb_ro\":%d,\"sb_rw\":%d,\"stex\":%d,")
+			TEXT("\"tint\":%s,\"tint_error\":\"%s\"}\n"),
+			*Input.ShaderFormat.ToString(), *JsonEscape(Input.DebugGroupName), *JsonEscape(Input.GenerateShaderName()), *JsonEscape(Input.VirtualSourceFilePath), *JsonEscape(Input.EntryPointName), int32(Input.Target.Frequency),
+			Output.bSucceeded ? TEXT("true") : TEXT("false"), Info.Why.IsEmpty() ? TEXT("false") : TEXT("true"), *JsonEscape(Info.Why),
+			*JsonEscape(FirstError), FTCHARToUTF8(*Info.Wgsl).Length(), *Md5, NumUB, NumTex, NumSampler, NumStorageRead, NumStorage, NumStorageTex,
+			Info.Wgsl.IsEmpty() ? TEXT("null") : (bTintOk ? TEXT("true") : TEXT("false")), *JsonEscape(TintError.Left(600)));
+		static FCriticalSection Lock;
+		FScopeLock Scope(&Lock);
+		const FString Path = FPaths::Combine(Dir, FString::Printf(TEXT("%s-%u.jsonl"), *Input.ShaderFormat.ToString(), FPlatformProcess::GetCurrentProcessId()));
+		FFileHelper::SaveStringToFile(Line, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+		SweepStage(Input, TEXT("done"));
+	}
+
+	/**
+	 * UE59 REN-4: the desktop tier's Tint, the one with --allow-non-uniform-subgroups (Tint patch 3): WEBGPU_TINT_SM5,
+	 * then the kit's tint-sm5.exe beside tint.exe (REN-5), then the mobile tier's Tint.
+	 */
+	FString FindTintSM5()
+	{
+		const FString Override = FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_TINT_SM5"));
+		if (!Override.IsEmpty() && FPaths::FileExists(Override))
+		{
+			return Override;
+		}
+		const FString Tint = FindTint();
+		const FString Beside = Tint.IsEmpty() ? FString() : FPaths::Combine(FPaths::GetPath(Tint), TEXT("tint-sm5.exe"));
+		return !Beside.IsEmpty() && FPaths::FileExists(Beside) ? Beside : Tint;
+	}
+
+	/** UE59 R5 (review R2 gpu-3 #1): set on this thread when RunTint could not probe its Tint; the compile then fails without a
+	 *  stub, so nothing reaches the DDC under the normal key and the job is retried */
+	thread_local bool GTintProbeFailed = false;
+
+	/** UE59 REN-4: whether a Tint takes --allow-non-uniform-subgroups (it lists the option in --help): 1 yes, 0 no, -1 the probe
+	 *  failed (no launch, a timeout or no usage text: a commit-limit 0xC0000142, for one). Only answers are cached; a failed probe
+	 *  is retried by the next compile. The probe runs outside the lock (other compile threads do not wait on a 30 s launch) and
+	 *  reads stdout and stderr. */
+	int32 TintHasSubgroupFlag(const FString& Tint)
+	{
+		static FCriticalSection Lock;
+		static TMap<FString, bool> Known;
+		{
+			FScopeLock Scope(&Lock);
+			if (const bool* Found = Known.Find(Tint))
+			{
+				return *Found ? 1 : 0;
+			}
+		}
+		for (int32 Attempt = 0; Attempt < 3; ++Attempt)
+		{
+			int32 ReturnCode = -1;
+			FString StdOut, StdErr;
+			const bool bLaunched = FPlatformProcess::ExecProcess(*Tint, TEXT("--help"), &ReturnCode, &StdOut, &StdErr);
+			const FString Text = StdOut + StdErr;
+			// A Tint that ran prints its usage (it names --format); anything else is not an answer
+			if (!bLaunched || !Text.Contains(TEXT("--format")))
+			{
+				FPlatformProcess::Sleep(0.5f);
+				continue;
+			}
+			const bool bHas = Text.Contains(TEXT("allow-non-uniform-subgroups"));
+			if (!bHas)
+			{
+				UE_LOG(LogWGSLShaderCompiler, Warning, TEXT("WGSL: %s has no --allow-non-uniform-subgroups: SF_WEBGPU_SM5 compiles without it (wave operations in divergent flow become stubs); set WEBGPU_TINT_SM5 or place tint-sm5.exe beside tint.exe"), *Tint);
+			}
+			FScopeLock Scope(&Lock);
+			Known.Add(Tint, bHas);
+			return bHas ? 1 : 0;
+		}
+		return -1;
+	}
+
+	bool RunTint(const FShaderCompilerInput& Input, const TArray<uint32>& Spirv, FString& OutWgsl, FShaderCompilerOutput& Output)
+	{
+		const bool bSM5 = Input.ShaderFormat == NAME_SF_WEBGPU_SM5;
+		const FString Tint = bSM5 ? FindTintSM5() : FindTint();
+		GTintProbeFailed = false;
+		if (Tint.IsEmpty())
+		{
+			Output.Errors.Add(FShaderCompilerError(TEXT("WGSL: tint.exe not found (set WEBGPU_TINT, or build Dawn: Tools/Web/build_dawn.ps1)")));
+			return false;
+		}
+		const FString TempDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPlatformProcess::UserTempDir(), TEXT("UnrealWGSL")));
+		IFileManager::Get().MakeDirectory(*TempDir, true);
+		const FString Base = FPaths::CreateTempFilename(*TempDir, TEXT("wgsl"), TEXT(""));
+		const FString SpvPath = Base + TEXT(".spv");
+		const FString WgslPath = Base + TEXT(".wgsl");
+		TArrayView<const uint8> Bytes(reinterpret_cast<const uint8*>(Spirv.GetData()), Spirv.Num() * sizeof(uint32));
+		if (!FFileHelper::SaveArrayToFile(Bytes, *SpvPath))
+		{
+			Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("WGSL: cannot write %s"), *SpvPath)));
+			return false;
+		}
+		// Derivatives in non-uniform control flow are legal in HLSL; WGSL rejects them unless the module says otherwise
+		// w177: and wave operations, which HLSL runs on the active lanes in divergent flow (Lumen's screen probes, VSM): for
+		// SF_WEBGPU_SM5 only, through Tint's --allow-non-uniform-subgroups (Excavator's Tint flag); ES3_1 output is unchanged
+		// UE59 REN-4: only when this Tint has the option (a rev-b Tint would reject it and stub every SM5 shader)
+		const int32 SubgroupFlag = bSM5 ? TintHasSubgroupFlag(Tint) : 0;
+		if (SubgroupFlag < 0)
+		{
+			GTintProbeFailed = true;
+			Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("WGSL: could not run %s --help (3 attempts): the SF_WEBGPU_SM5 compile fails so that it is retried"), *Tint)));
+			IFileManager::Get().Delete(*SpvPath, false, false, true);
+			return false;
+		}
+		const TCHAR* Subgroups = SubgroupFlag > 0 ? TEXT(" --allow-non-uniform-subgroups true") : TEXT("");
+		const FString Args = FString::Printf(TEXT("\"%s\" --format wgsl --allow-non-uniform-derivatives true%s -o \"%s\""), *SpvPath, Subgroups, *WgslPath);
+		int32 ReturnCode = -1;
+		FString StdOut, StdErr;
+		const bool bLaunched = ExecTint(Tint, Args, ReturnCode, StdOut, StdErr, TintTimeoutFor(Input));
+		const bool bOk = bLaunched && ReturnCode == 0 && FFileHelper::LoadFileToString(OutWgsl, *WgslPath);
+		if (!bOk)
+		{
+			Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("WGSL: Tint failed (%d): %s%s"), ReturnCode, *StdOut, *StdErr)));
+		}
+		if (Input.DumpDebugInfoEnabled())
+		{
+			IFileManager::Get().Copy(*FPaths::Combine(Input.DumpDebugInfoPath, TEXT("Output.spv")), *SpvPath);
+			if (bOk)
+			{
+				FFileHelper::SaveStringToFile(OutWgsl, *FPaths::Combine(Input.DumpDebugInfoPath, TEXT("Output.wgsl")));
+			}
+		}
+		IFileManager::Get().Delete(*SpvPath, false, false, true);
+		IFileManager::Get().Delete(*WgslPath, false, false, true);
+		return bOk;
+	}
+}
+
+void ModifyWGSLCompilerInput(FShaderCompilerInput& Input)
+{
+	Input.Environment.SetDefine(TEXT("COMPILER_HLSLCC"), 1);
+	Input.Environment.SetDefine(TEXT("COMPILER_WGSL"), 1);
+	Input.Environment.SetDefine(TEXT("WEBGPU_PROFILE"), 1);
+	if (Input.ShaderFormat == NAME_SF_WEBGPU_SM5)
+	{
+		// The desktop renderer's profile (Platform.ush: FEATURE_LEVEL_SM5); stencil reads as WebGPU's r8uint stencil view
+		Input.Environment.SetDefine(TEXT("SM5_PROFILE"), 1);
+		Input.Environment.SetDefine(TEXT("WEBGPU_PROFILE_SM5"), 1);
+		Input.Environment.SetDefine(TEXT("STENCIL_COMPONENT_SWIZZLE"), TEXT(".x"));
+		// Dual-source outputs as [[vk::location(0), vk::index(N)]] (Platform.ush DUAL_SOURCE_BLENDING_SLOT): DXC writes the SPIR-V
+		// Index decoration and Tint turns it into @location(0) @blend_src(N) with `enable dual_source_blending;`
+		Input.Environment.SetDefine(TEXT("COMPILER_SUPPORTS_DUAL_SOURCE_BLENDING_SLOT_DECORATION"), 1);
+	}
+	else
+	{
+		Input.Environment.SetDefine(TEXT("ES3_1_PROFILE"), 1);
+	}
+	Input.Environment.SetDefine(TEXT("OVERRIDE_PLATFORMCOMMON_USH"), 1);
+	Input.Environment.SetDefine(TEXT("row_major"), TEXT(""));
+	Input.Environment.SetDefine(TEXT("COMPILER_SUPPORTS_ATTRIBUTES"), 1);
+	Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_ROV"), 0);
+	if (Input.Environment.FullPrecisionInPS || (Input.SharedEnvironment.IsValid() && Input.SharedEnvironment->FullPrecisionInPS))
+	{
+		Input.Environment.SetDefine(TEXT("FORCE_FLOATS"), 1);
+	}
+}
+
+/** Replaces a failed compile with an empty stub of its stage; the errors from FirstError0 on become warnings naming the class */
+static void FinishWGSLStub(const FShaderCompilerInput& Input, FShaderCompilerOutput& Output, EShaderFrequency Frequency, int32 FirstError0, const TCHAR* Why)
+{
+	for (int32 Index = FirstError0; Index < Output.Errors.Num(); ++Index)
+	{
+		Output.Errors[Index].StrippedErrorMessage = FString::Printf(TEXT("warning: WGSL stub (%s): %s"), Why, *Output.Errors[Index].StrippedErrorMessage);
+	}
+	// The first line names the shader and the first error, for the RHI's log (and the sweep)
+	// UE59 page-10: no absolute path goes into the cooked module (WGSL::ScrubPaths)
+	FString FirstError = WGSL::ScrubPaths(Output.Errors.IsValidIndex(FirstError0) ? Output.Errors[FirstError0].StrippedErrorMessage : FString(Why));
+	FirstError.ReplaceInline(TEXT("\r"), TEXT(" "));
+	FirstError.ReplaceInline(TEXT("\n"), TEXT(" "));
+	const FString Wgsl = FString::Printf(TEXT("// stub %s: %s\n"), *Input.GenerateShaderName(), *FirstError.Left(300)) + WGSL::StubSource(Frequency, Input.EntryPointName);
+	if (Input.DumpDebugInfoEnabled())
+	{
+		// The large-game web port E3 (8b52ff0): the debug dump names each stub (Stub.wgsl beside the .usf), so a sweep of r.DumpShaderDebugInfo lists
+		// them by shader; the log's warnings carry no shader name
+		FFileHelper::SaveStringToFile(Wgsl, *FPaths::Combine(Input.DumpDebugInfoPath, TEXT("Stub.wgsl")));
+	}
+	const FTCHARToUTF8 WgslUtf8(*Wgsl);
+	const FTCHARToUTF8 EntryUtf8(*Input.EntryPointName);
+	TArray<uint8> Container = WebGPUWriteShaderCode(WGSL::StageOf(Frequency), {}, {},
+		FAnsiStringView(EntryUtf8.Get(), EntryUtf8.Length()), FAnsiStringView(WgslUtf8.Get(), WgslUtf8.Length()));
+	Container[offsetof(FWebGPUShaderHeader, Pad)] = 1;
+	Output.ParameterMap = FShaderParameterMap();
+	// UE59 (review R2, sm5-l43 #2): the SM5 fallback can run after the real container, its optional data and the validation
+	// block were written (a failure in ValidateShaderParameterTypes): start from an empty code, so the stub is the only one
+	Output.ShaderCode = FShaderCode();
+	Output.ShaderCode.GetWriteAccess().Append(Container);
+	Output.ShaderCode.AddOptionalData(FShaderCodePackedResourceCounts{});
+	Output.Target = Input.Target;
+	Output.bSucceeded = true;
+	Output.SerializeShaderCodeValidation();
+}
+
+/** The compile path from preprocessed source; returns the WGSL bytes of a translated shader (0 for an error or a stub) */
+static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString Source, FShaderCompilerOutput& Output, WGSL::FSweepInfo& Sweep)
+{
+	const EShaderFrequency Frequency = static_cast<EShaderFrequency>(Input.Target.Frequency);
+	if (Frequency != SF_Vertex && Frequency != SF_Pixel && Frequency != SF_Compute)
+	{
+		Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("WGSL: unsupported shader frequency %d"), int32(Frequency))));
+		return 0;
+	}
+
+	FShaderParameterParser::FPlatformConfiguration ParserConfig;
+	FShaderParameterParser Parser(ParserConfig);
+	if (!Parser.ParseAndModify(Input, Output.Errors, Source))
+	{
+		return 0;
+	}
+	// WebGPU has no typed buffers: Buffer<T> and RWBuffer<T> become structured buffers of T (storage buffers). Exact for the
+	// 32-bit-per-component views UE uses with them (R32_FLOAT, R32_UINT, R32G32B32A32...); the RHI binds the view's byte
+	// range. A narrower view format (R16F, RGBA8) would read wrong data: the RHI warns once per view format.
+	const bool bTypedBuffers = WGSL::RewriteTypedBuffers(Source);
+	if (bTypedBuffers)
+	{
+		WGSL::DropDuplicateFunctions(Source);   // UE59 REN-4: overloads the rewrite made identical
+	}
+	// WGSL has no early-fragment-tests mode (Tint rejects the SPIR-V execution mode): the attribute is only a hint
+	const bool bEarlyDepth = Source.ReplaceInline(TEXT("[earlydepthstencil]"), TEXT(""), ESearchCase::CaseSensitive) > 0;
+	if (Parser.DidModifyShader() || bTypedBuffers || bEarlyDepth)
+	{
+		Output.ModifiedShaderSource = Source;
+	}
+
+	// A shader WebGPU cannot run as written (P4.6 classes 1-3: a construct Tint cannot translate, a typed-buffer overload
+	// the rewrite above collides, a desktop-only permutation): unless WEBGPU_NO_STUB_SHADERS is set, it compiles to an empty
+	// stub of its stage, so that the global shader map (fatal on any error) and the materials still load. Its errors become
+	// warnings naming the shader; the header marks the stub and the RHI logs each one it creates. The sweep lists them.
+	const bool bAllowStubs = FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_NO_STUB_SHADERS")).IsEmpty();
+	auto FinishAsStub = [&Input, &Output, &Sweep, Frequency](int32 FirstError0, const TCHAR* Why)
+	{
+		Sweep.Why = Why;
+		FinishWGSLStub(Input, Output, Frequency, FirstError0, Why);
+	};
+
+	// HLSL to SPIR-V
+	CrossCompiler::FShaderConductorContext Compiler;
+	const FShaderSource::FStringType Ansi(Source);
+	TArray<FString> ExtraDxcArgs;
+	ExtraDxcArgs.Add(TEXT("-fspv-use-legacy-buffer-matrix-order"));
+	if (!Compiler.LoadSource(Ansi, Input.VirtualSourceFilePath, Input.EntryPointName, Frequency, nullptr, &ExtraDxcArgs))
+	{
+		Compiler.FlushErrors(Output.Errors);
+		return 0;
+	}
+	CrossCompiler::FShaderConductorOptions Options(Input.Environment.CompilerFlags);
+	Options.TargetEnvironment = CrossCompiler::FShaderConductorOptions::ETargetEnvironment::Vulkan_1_1;
+	Options.bDisableScalarBlockLayout = true;
+	Options.bEnable16bitTypes = false;
+	Options.bForceStorageImageFormat = true;
+	TArray<uint32> Spirv;
+	WGSL::SweepStage(Input, TEXT("dxc"));
+	if (!Compiler.CompileHlslToSpirv(Options, Spirv))
+	{
+		const int32 FirstError = Output.Errors.Num();
+		Compiler.FlushErrors(Output.Errors);
+		if (bAllowStubs)
+		{
+			FinishAsStub(FirstError, TEXT("DXC failed on the WebGPU variant"));
+		}
+		return 0;
+	}
+
+	// Reflection: assign the WebGPU bindings and fill UE's parameter map
+	spv_reflect::ShaderModule Reflection(Spirv.Num() * sizeof(uint32), Spirv.GetData(), SPV_REFLECT_MODULE_FLAG_SAMPLER_IMAGE_USAGE);
+	if (Reflection.GetResult() != SPV_REFLECT_RESULT_SUCCESS)
+	{
+		Output.Errors.Add(FShaderCompilerError(TEXT("WGSL: SPIRV-Reflect failed")));
+		return 0;
+	}
+	FSpirvReflectBindings Bindings;
+	Bindings.GatherInputAttributes(Reflection);
+	Bindings.GatherOutputAttributes(Reflection);
+	Bindings.GatherDescriptorBindings(Reflection);
+	if (Frequency == SF_Vertex)
+	{
+		Bindings.AssignInputAttributeLocationsBySemanticIndex(Reflection, CrossCompiler::FShaderConductorContext::GetIdentifierTable().InputAttribute);
+	}
+	if (Bindings.TBufferSRVs.Num() || Bindings.TBufferUAVs.Num())
+	{
+		const SpvReflectDescriptorBinding* First = Bindings.TBufferSRVs.Num() ? Bindings.TBufferSRVs[0] : Bindings.TBufferUAVs[0];
+		Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("WGSL: typed buffers (Buffer<>/RWBuffer<>) have no WebGPU equivalent: %hs"), First->name)));
+		if (bAllowStubs)
+		{
+			FinishAsStub(Output.Errors.Num() - 1, TEXT("typed buffer"));
+		}
+		return 0;
+	}
+	if (Bindings.InputAttachments.Num() || Bindings.AccelerationStructures.Num())
+	{
+		Output.Errors.Add(FShaderCompilerError(TEXT("WGSL: subpass inputs and acceleration structures are not supported")));
+		if (bAllowStubs)
+		{
+			FinishAsStub(Output.Errors.Num() - 1, TEXT("subpass input or acceleration structure"));
+		}
+		return 0;
+	}
+
+	const uint32 Group = WGSL::GroupOf(Frequency);
+	const FString GlobalsName(CrossCompiler::FShaderConductorContext::GetIdentifierTable().GlobalsUniformBuffer);
+	TArray<FWebGPUShaderBinding> Table;
+	TBitArray<> UsedUniformBufferSlots;
+	UsedUniformBufferSlots.Init(false, 32);
+	uint32 NextBinding = 0;
+	auto Assign = [&](const SpvReflectDescriptorBinding* Binding, EWebGPUBindingKind Kind, uint16 UEIndex) -> FWebGPUShaderBinding&
+	{
+		const uint32 Number = NextBinding++;
+		Reflection.ChangeDescriptorBindingNumbers(Binding, Number, Group);
+		FWebGPUShaderBinding& Entry = Table.AddDefaulted_GetRef();
+		Entry.Group = uint8(Group);
+		Entry.Binding = uint8(Number);
+		Entry.Kind = Kind;
+		Entry.UEIndex = UEIndex;
+		return Entry;
+	};
+
+	// Uniform buffers: the packed globals first (UE buffer index 0), then the others in order
+	int32 NumCBs = 0;
+	uint32 PackedGlobalsSize = 0;
+	for (const SpvReflectDescriptorBinding* Binding : Bindings.UniformBuffers)
+	{
+		if (GlobalsName != Binding->name)
+		{
+			continue;
+		}
+		for (uint32 MemberIndex = 0; MemberIndex < Binding->block.member_count; ++MemberIndex)
+		{
+			const SpvReflectBlockVariable& Member = Binding->block.members[MemberIndex];
+			HandleReflectedGlobalConstantBufferMember(Input, Parser, FString(Member.name), 0, Member.absolute_offset, Member.size, Output);
+			PackedGlobalsSize = FMath::Max<uint32>(PackedGlobalsSize, Member.absolute_offset + Member.size);
+		}
+		FWebGPUShaderBinding& Entry = Assign(Binding, EWebGPUBindingKind::UniformBuffer, 0);
+		Entry.bPackedGlobals = 1;
+		Entry.UniformSize = Align(FMath::Max<uint32>(PackedGlobalsSize, Binding->block.padded_size), 16u);
+		UsedUniformBufferSlots[0] = true;
+		NumCBs = 1;
+	}
+	for (const SpvReflectDescriptorBinding* Binding : Bindings.UniformBuffers)
+	{
+		if (GlobalsName == Binding->name)
+		{
+			continue;
+		}
+		const FString Name(Binding->name);
+		const int32 Slot = NumCBs++;
+		HandleReflectedUniformBuffer(Input, Name, Slot, Output);
+		AddShaderValidationUBSize(uint16(Slot), Binding->block.padded_size, Output);
+		const EUniformBufferMemberReflectionReason Reason = ShouldReflectUniformBufferMembers(Input, Name);
+		if (Reason != EUniformBufferMemberReflectionReason::None)
+		{
+			for (uint32 MemberIndex = 0; MemberIndex < Binding->block.member_count; ++MemberIndex)
+			{
+				const SpvReflectBlockVariable& Member = Binding->block.members[MemberIndex];
+				if ((Member.flags & SPV_REFLECT_VARIABLE_FLAGS_UNUSED) == 0)
+				{
+					HandleReflectedUniformBufferConstantBufferMember(Input, Reason, Name, Slot, FString(Member.name), Member.absolute_offset, Member.size, Output);
+				}
+			}
+		}
+		UsedUniformBufferSlots[Slot] = true;
+		FWebGPUShaderBinding& Entry = Assign(Binding, EWebGPUBindingKind::UniformBuffer, uint16(Slot));
+		Entry.UniformSize = Align(Binding->block.padded_size, 16u);
+	}
+
+	// Shader resources (sampled textures and read-only storage buffers share UE's SRV indices)
+	int32 NumSRVs = 0;
+	for (const SpvReflectDescriptorBinding* Binding : Bindings.TextureSRVs)
+	{
+		HandleReflectedShaderResource(FString(Binding->name), NumSRVs, Output);
+		Assign(Binding, EWebGPUBindingKind::SampledTexture, uint16(NumSRVs++));
+	}
+	for (const SpvReflectDescriptorBinding* Binding : Bindings.SBufferSRVs)
+	{
+		HandleReflectedShaderResource(FString(Binding->name), NumSRVs, Output);
+		Assign(Binding, EWebGPUBindingKind::StorageBufferRead, uint16(NumSRVs++));
+	}
+	// WebGPU allows 16 samplers per stage (maxSamplersPerShaderStage; Chrome's adapters report no more). A material with many
+	// own-sampler textures plus the pass's samplers can declare more: the extra material samplers read through a kept one
+	// (a shared wrap sampler where the stage has one), their loads rewritten in the SPIR-V below and the variables dropped.
+	constexpr int32 MaxStageSamplers = 16;
+	TMap<uint32, uint32> SamplerAlias; // SPIR-V variable id -> the kept variable it reads through
+	{
+		TArray<const SpvReflectDescriptorBinding*> Kept(Bindings.Samplers);
+		auto IsMaterialSampler = [](const SpvReflectDescriptorBinding* B)
+		{
+			const FAnsiStringView Name(B->name ? B->name : "");
+			return Name.StartsWith("Material_") && Name.EndsWith("Sampler") && !Name.Contains("WorldGroupSettings");
+		};
+		for (int32 Index = Kept.Num() - 1; Index >= 0 && Kept.Num() > MaxStageSamplers; --Index)
+		{
+			if (IsMaterialSampler(Kept[Index]))
+			{
+				Kept.RemoveAt(Index);
+			}
+		}
+		if (Kept.Num() < Bindings.Samplers.Num() && Kept.Num() <= MaxStageSamplers)
+		{
+			// The target: a shared wrap sampler, else the first kept material sampler, else the first kept one
+			const SpvReflectDescriptorBinding* Target = nullptr;
+			for (const SpvReflectDescriptorBinding* B : Kept)
+			{
+				const FAnsiStringView Name(B->name ? B->name : "");
+				if (!Target && (Name.Contains("Wrap_WorldGroupSettings") || Name.Contains("SharedBilinearWrapped") || Name.Contains("BilinearWraped")))
+				{
+					Target = B;
+				}
+			}
+			for (const SpvReflectDescriptorBinding* B : Kept)
+			{
+				if (!Target && IsMaterialSampler(B)) { Target = B; }
+			}
+			Target = Target ? Target : Kept[0];
+			for (const SpvReflectDescriptorBinding* B : Bindings.Samplers)
+			{
+				if (!Kept.Contains(B))
+				{
+					SamplerAlias.Add(B->spirv_id, Target->spirv_id);
+				}
+			}
+			Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("warning: WGSL: %d samplers in one stage (WebGPU allows %d): %d material samplers read through '%s'"),
+				Bindings.Samplers.Num(), MaxStageSamplers, SamplerAlias.Num(), ANSI_TO_TCHAR(Target->name))));
+		}
+	}
+	int32 NumSamplers = 0;
+	for (const SpvReflectDescriptorBinding* Binding : Bindings.Samplers)
+	{
+		if (SamplerAlias.Contains(Binding->spirv_id))
+		{
+			// Out of the binding table: a binding number no entry uses, until the variable is dropped below
+			Reflection.ChangeDescriptorBindingNumbers(Binding, 250, Group);
+			continue;
+		}
+		HandleReflectedShaderSampler(FString(Binding->name), NumSamplers, Output);
+		Assign(Binding, EWebGPUBindingKind::Sampler, uint16(NumSamplers++));
+	}
+	int32 NumUAVs = 0;
+	for (const SpvReflectDescriptorBinding* Binding : Bindings.SBufferUAVs)
+	{
+		HandleReflectedShaderUAV(FString(Binding->name), NumUAVs, Output);
+		Assign(Binding, EWebGPUBindingKind::StorageBuffer, uint16(NumUAVs++));
+	}
+	for (const SpvReflectDescriptorBinding* Binding : Bindings.TextureUAVs)
+	{
+		HandleReflectedShaderUAV(FString(Binding->name), NumUAVs, Output);
+		Assign(Binding, EWebGPUBindingKind::StorageTexture, uint16(NumUAVs++));
+	}
+	Output.NumTextureSamplers = NumSamplers;
+	if (NextBinding > 255)
+	{
+		Output.Errors.Add(FShaderCompilerError(TEXT("WGSL: too many bindings in one stage")));
+		return 0;
+	}
+
+	// The resource table: resources inside uniform buffers move from the parameter map into it
+	FShaderCompilerResourceTable CompilerSRT;
+	if (!BuildResourceTableMapping(Input.Environment.ResourceTableMap, Input.Environment.UniformBufferMap, UsedUniformBufferSlots, Output.ParameterMap, CompilerSRT))
+	{
+		Output.Errors.Add(FShaderCompilerError(TEXT("WGSL: internal error in BuildResourceTableMapping")));
+		return 0;
+	}
+	FShaderResourceTable ResourceTable;
+	UE::ShaderCompilerCommon::BuildShaderResourceTable(CompilerSRT, ResourceTable);
+	CullGlobalUniformBuffers(Input.Environment.UniformBufferMap, Output.ParameterMap);
+
+	// Vertex inputs and workgroup size
+	TArray<FWebGPUVertexInput> VertexInputs;
+	if (Frequency == SF_Vertex)
+	{
+		for (const SpvReflectInterfaceVariable* Attribute : Bindings.InputAttributes)
+		{
+			if ((Attribute->decoration_flags & SPV_REFLECT_DECORATION_BUILT_IN) != 0)
+			{
+				continue;
+			}
+			WGSL::VertexInputOf(*Attribute, VertexInputs.AddDefaulted_GetRef());
+		}
+	}
+	uint32 WorkgroupSize[3] = { 1, 1, 1 };
+	if (Frequency == SF_Compute && Reflection.GetEntryPointCount() > 0)
+	{
+		const SpvReflectEntryPoint* EntryPoint = &Reflection.GetShaderModule().entry_points[0];
+		WorkgroupSize[0] = FMath::Max<uint32>(EntryPoint->local_size.x, 1);
+		WorkgroupSize[1] = FMath::Max<uint32>(EntryPoint->local_size.y, 1);
+		WorkgroupSize[2] = FMath::Max<uint32>(EntryPoint->local_size.z, 1);
+	}
+
+	// The patched module, without the HLSL reflection extensions Tint rejects
+	Spirv = TArray<uint32>(Reflection.GetCode(), Reflection.GetCodeSize() / sizeof(uint32));
+	{
+		const ANSICHAR* StripArgs[] = { "--strip-reflect" };
+		if (!Compiler.OptimizeSpirv(Spirv, StripArgs, UE_ARRAY_COUNT(StripArgs)))
+		{
+			Compiler.FlushErrors(Output.Errors);
+			Output.Errors.Add(FShaderCompilerError(TEXT("WGSL: failed to strip the reflection instructions")));
+			return 0;
+		}
+	}
+
+	if (SamplerAlias.Num() > 0)
+	{
+		// OpLoad (61): [opcode, result type, result id, pointer, ...]: loads of an aliased sampler read the kept one
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16;
+			if ((Spirv[Word] & 0xFFFFu) == 61u && Count >= 4)
+			{
+				if (const uint32* Alias = SamplerAlias.Find(Spirv[Word + 3]))
+				{
+					Spirv[Word + 3] = *Alias;
+				}
+			}
+			Word += FMath::Max<uint32>(Count, 1u);
+		}
+		const ANSICHAR* DeadArgs[] = { "--eliminate-dead-variables" };
+		if (!Compiler.OptimizeSpirv(Spirv, DeadArgs, UE_ARRAY_COUNT(DeadArgs)))
+		{
+			Compiler.FlushErrors(Output.Errors);
+			Output.Errors.Add(FShaderCompilerError(TEXT("WGSL: failed to drop the aliased samplers")));
+			return 0;
+		}
+	}
+
+	WGSL::CollapseSwitchForwarders(Spirv);   // The large-game web port 5dbb67f
+	WGSL::DropImageGatherExtended(Spirv);
+	WGSL::NarrowBarrierMemoryScope(Spirv);   // The large-game web port 88ffc43
+	WGSL::ClampNonFiniteConstants(Spirv);
+	// Both tiers: without it every storage image DXC left without a format is a stub (Substrate's specular profiles)
+	WGSL::GiveStorageImagesAFormat(Spirv);
+	if (WGSL::UsesTextureAtomics(Spirv))
+	{
+		Output.Errors.Add(FShaderCompilerError(TEXT("WGSL: texture atomics (Interlocked* on a RWTexture) have no WGSL equivalent: use a buffer, or a COMPILER_WGSL path without them")));
+		if (bAllowStubs)
+		{
+			FinishAsStub(Output.Errors.Num() - 1, TEXT("texture atomics"));
+		}
+		return 0;
+	}
+	FString Wgsl;
+	const int32 ErrorsBeforeTint = Output.Errors.Num();
+	WGSL::SweepStage(Input, TEXT("tint"));
+	bool bTranslated = WGSL::RunTint(Input, Spirv, Wgsl, Output);
+	if (!bTranslated && Output.Errors.Num() > ErrorsBeforeTint && Output.Errors.Last().StrippedErrorMessage.Contains(TEXT("Failed to convert IR to Program")))
+	{
+		// The large-game web port fc3e1a8: constant evaluation errors (see HideConstantOperands): once more with the constants out of Tint's reach
+		TArray<uint32> Hidden = Spirv;
+		if (WGSL::HideConstantOperands(Hidden) > 0)
+		{
+			FShaderCompilerOutput Retry;
+			if (WGSL::RunTint(Input, Hidden, Wgsl, Retry))
+			{
+				Output.Errors.SetNum(ErrorsBeforeTint);
+				Output.Errors.Add(FShaderCompilerError(TEXT("warning: WGSL: constant operands read from private variables (Tint rejected a constant expression)")));
+				bTranslated = true;
+			}
+		}
+	}
+	if (!bTranslated && !WGSL::GTintProbeFailed && Output.Errors.Num() > ErrorsBeforeTint)
+	{
+		// Internal compiler errors of Tint's SPIR-V reader that a rewrite of the module avoids (CarryLoopValuesThroughVariables,
+		// ScalarizeAtomicVectorBuffers): once more with each rewrite the latest error asks for, each at most once
+		TArray<uint32> Rewritten = Spirv;
+		TArray<const TCHAR*> Notes;
+		FString LastError = Output.Errors.Last().StrippedErrorMessage;
+		bool bCarried = false, bScalarized = false;
+		while (!bTranslated)
+		{
+			if (!bCarried && LastError.Contains(TEXT("is not in scope")) && WGSL::CarryLoopValuesThroughVariables(Rewritten) > 0)
+			{
+				bCarried = true;
+				Notes.Add(TEXT("warning: WGSL: loop-carried values passed through function variables (Tint lost a value the loop body defines)"));
+			}
+			else if (!bScalarized && LastError.Contains(TEXT("vector_element_pointer")) && WGSL::ScalarizeAtomicVectorBuffers(Rewritten) > 0)
+			{
+				bScalarized = true;
+				Notes.Add(TEXT("warning: WGSL: buffers of vectors with component atomics read as buffers of their components"));
+			}
+			else
+			{
+				break;
+			}
+			FShaderCompilerOutput Retry;
+			if (WGSL::RunTint(Input, Rewritten, Wgsl, Retry))
+			{
+				Output.Errors.SetNum(ErrorsBeforeTint);
+				for (const TCHAR* Note : Notes)
+				{
+					Output.Errors.Add(FShaderCompilerError(Note));
+				}
+				bTranslated = true;
+			}
+			else
+			{
+				LastError = Retry.Errors.Num() ? Retry.Errors.Last().StrippedErrorMessage : FString();
+			}
+		}
+	}
+	if (!bTranslated)
+	{
+		if (bAllowStubs && !WGSL::GTintProbeFailed)   // UE59 R5: a failed Tint probe is an error to retry, never a stub
+		{
+			FinishAsStub(ErrorsBeforeTint, TEXT("Tint cannot translate this shader"));
+		}
+		return 0;
+	}
+	{
+		FString Flat = Wgsl;
+		if (WGSL::FlattenDeepExpressions(Flat))
+		{
+			FString Error;
+			WGSL::SweepStage(Input, TEXT("tint-flatten"));
+			if (WGSL::ValidateWgsl(Flat, Error, WGSL::TintTimeoutFor(Input), Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
+			{
+				Wgsl = MoveTemp(Flat);
+			}
+			else
+			{
+				Output.Errors.Add(FShaderCompilerError(*(TEXT("WGSL: flattening the nested expressions broke the shader: ") + Error.Left(400))));
+				if (bAllowStubs)
+				{
+					FinishAsStub(ErrorsBeforeTint, TEXT("expressions nest deeper than the browser parses"));
+				}
+				return 0;
+			}
+		}
+	}
+
+	// WebGPU types from the WGSL declarations (Tint keeps the group and binding numbers)
+	TSet<int32> Declared;
+	for (const WGSL::FDecl& Decl : WGSL::ParseDeclarations(Wgsl))
+	{
+		const int32 Index = Table.IndexOfByPredicate([&Decl](const FWebGPUShaderBinding& B) { return B.Group == Decl.Group && B.Binding == Decl.Binding; });
+		if (Index == INDEX_NONE)
+		{
+			Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("WGSL: @group(%u) @binding(%u) has no reflected binding"), Decl.Group, Decl.Binding)));
+			return 0;
+		}
+		FWebGPUShaderBinding& Entry = Table[Index];
+		const EWebGPUBindingKind Reflected = Entry.Kind;
+		FString Error;
+		if (!WGSL::DescribeFromWgsl(Decl, Entry, Error))
+		{
+			Output.Errors.Add(FShaderCompilerError(*(TEXT("WGSL: ") + Error)));
+			return 0;
+		}
+		// Storage buffers keep UE's view type (the RHI looks SRVs and UAVs up separately); the declaration's access follows
+		// it, which is valid either way: an SRV is never written, and a UAV the shader only reads may be declared read_write
+		if (Reflected == EWebGPUBindingKind::StorageBuffer || Reflected == EWebGPUBindingKind::StorageBufferRead)
+		{
+			if (Entry.Kind != EWebGPUBindingKind::StorageBuffer && Entry.Kind != EWebGPUBindingKind::StorageBufferRead)
+			{
+				Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("WGSL: @binding(%u) reflected as a storage buffer but declared as '%s'"), Decl.Binding, *Decl.Type)));
+				return 0;
+			}
+			if (Entry.Kind != Reflected)
+			{
+				const FString From = FString::Printf(TEXT("var<%s>"), *Decl.AddressSpace);
+				const FString To = Reflected == EWebGPUBindingKind::StorageBuffer ? TEXT("var<storage, read_write>") : TEXT("var<storage, read>");
+				const FString Prefix = FString::Printf(TEXT("@group(%uu) @binding(%uu) "), Decl.Group, Decl.Binding);
+				Wgsl.ReplaceInline(*(Prefix + From), *(Prefix + To), ESearchCase::CaseSensitive);
+				Entry.Kind = Reflected;
+			}
+		}
+		else if (Entry.Kind == EWebGPUBindingKind::StorageTexture && Entry.bMultisampled == 2 && !Wgsl.Contains(TEXT("textureLoad(") + Decl.Name))
+		{
+			// DXC leaves write-only images undecorated, so Tint declares them read_write, which WebGPU allows for r32 formats only:
+			// a texture the shader never loads from is declared write-only
+			const FString Prefix = FString::Printf(TEXT("@group(%uu) @binding(%uu) var %s : "), Decl.Group, Decl.Binding, *Decl.Name);
+			const FString From = Prefix + Decl.Type;
+			FString To = Prefix + Decl.Type;
+			To.ReplaceInline(TEXT(", read_write>"), TEXT(", write>"), ESearchCase::CaseSensitive);
+			Wgsl.ReplaceInline(*From, *To, ESearchCase::CaseSensitive);
+			Entry.bMultisampled = 0;
+		}
+		else
+		{
+			const bool bCompatible = Reflected == Entry.Kind || (Reflected == EWebGPUBindingKind::Sampler && Entry.Kind == EWebGPUBindingKind::ComparisonSampler);
+			if (!bCompatible)
+			{
+				Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("WGSL: @binding(%u) reflected as kind %d but declared as '%s'"), Decl.Binding, int32(Reflected), *Decl.Type)));
+				return 0;
+			}
+		}
+		Declared.Add(Index);
+	}
+	// Bindings Tint removed (unused after its own passes) leave the table: the bind group layout must match the module
+	TArray<FWebGPUShaderBinding> Kept;
+	for (int32 Index = 0; Index < Table.Num(); ++Index)
+	{
+		if (Declared.Contains(Index))
+		{
+			Kept.Add(Table[Index]);
+		}
+	}
+	Table = MoveTemp(Kept);
+
+	TArray<uint8> ResourceTableBytes;
+	{
+		FMemoryWriter Ar(ResourceTableBytes);
+		Ar << ResourceTable;
+	}
+	// w172: the minified text, when Tint accepts it (WEBGPU_WGSL_MINIFY=0 keeps Tint's text for debugging)
+	if (WGSL::MinifyEnabled())
+	{
+		FString Small = WGSL::Minify(Wgsl);
+		FString MinifyError;
+		if (WGSL::ValidateWgsl(Small, MinifyError, 0.0, Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
+		{
+			Wgsl = MoveTemp(Small);
+		}
+		else
+		{
+			// the module records the fallback in its first line, so a sweep of the cook finds it (a worker's log may never reach
+			// the cooker's): Tools/Web/wgsl_cook_sweep.py --extract, then grep "// minify rejected"
+			// UE59 page-10: Tint's error names its temp input under the user's folder; the cooked line keeps no absolute path
+			Wgsl = FString::Printf(TEXT("// minify rejected: %s\n"), *WGSL::ScrubPaths(MinifyError).Left(200).Replace(TEXT("\n"), TEXT(" "))) + Wgsl;
+			UE_LOG(LogTemp, Warning, TEXT("WGSL minify of %s rejected by Tint (the unminified text is kept): %s"), *Input.GenerateShaderName(), *MinifyError.Left(300));
+		}
+	}
+	if (Input.DumpDebugInfoEnabled())
+	{
+		// The large-game web port E3 (5dbb67f): the text the container holds (flattened and minified); Output.wgsl is Tint's text before both
+		FFileHelper::SaveStringToFile(Wgsl, *FPaths::Combine(Input.DumpDebugInfoPath, TEXT("Final.wgsl")));
+	}
+	const FTCHARToUTF8 WgslUtf8(*Wgsl);
+	const FTCHARToUTF8 EntryUtf8(*Input.EntryPointName);
+	const TArray<uint8> Container = WebGPUWriteShaderCode(WGSL::StageOf(Frequency), Table, VertexInputs,
+		FAnsiStringView(EntryUtf8.Get(), EntryUtf8.Length()), FAnsiStringView(WgslUtf8.Get(), WgslUtf8.Length()), WorkgroupSize, ResourceTableBytes);
+	Output.ShaderCode.GetWriteAccess().Append(Container);
+	if (Frequency == SF_Pixel)
+	{
+		// FWebGPUShaderHeader::Pad[1]: the color targets the pixel shader writes (WebGPU rejects a written-to target without one)
+		uint8 TargetMask = 0;
+		for (const SpvReflectInterfaceVariable* Attribute : Bindings.OutputAttributes)
+		{
+			if (Attribute->semantic && FCStringAnsi::Strnicmp(Attribute->semantic, "SV_Target", 9) == 0)
+			{
+				const int32 Target = FCStringAnsi::Atoi(Attribute->semantic + 9);
+				const int32 Count = FMath::Max<int32>(1, Attribute->array.dims_count ? int32(Attribute->array.dims[0]) : 1);
+				for (int32 Index = Target; Index < Target + Count && Index < 8; ++Index)
+				{
+					TargetMask |= uint8(1u << Index);
+				}
+			}
+		}
+		Output.ShaderCode.GetWriteAccess()[offsetof(FWebGPUShaderHeader, Pad) + 1] = TargetMask;
+		Output.ShaderCode.GetWriteAccess()[offsetof(FWebGPUShaderHeader, Pad) + 2] = 1;   // Pad[1] is valid
+	}
+
+	FShaderCodePackedResourceCounts Counts = {};
+	Counts.NumSamplers = uint8(NumSamplers);
+	Counts.NumSRVs = uint8(NumSRVs);
+	Counts.NumCBs = uint8(NumCBs);
+	Counts.NumUAVs = uint8(NumUAVs);
+	Output.ShaderCode.AddOptionalData(Counts);
+	if (Input.Environment.CompilerFlags.Contains(CFLAG_ExtraShaderData))
+	{
+		Output.ShaderCode.AddOptionalData(FShaderCodeName::Key, TCHAR_TO_UTF8(*Input.GenerateShaderName()));
+	}
+
+	Output.Target = Input.Target;
+	Output.bSucceeded = true;
+	Output.SerializeShaderCodeValidation();
+	Parser.ValidateShaderParameterTypes(Input, true, Output);
+	Compiler.FlushErrors(Output.Errors);
+	Sweep.Wgsl = Wgsl;
+	return WgslUtf8.Length();
+}
+
+/** WGSL bytes above which a shader with [unroll] loops is compiled again with them kept as loops (WEBGPU_LOOP_THRESHOLD; 0 = off).
+ *  The variable is read in each process and hashed into the format version: set it only for local shader compiles, since a
+ *  remote worker without it reports another version and refuses the job. */
+static int32 LoopThresholdBytes()
+{
+	const FString Value = FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_LOOP_THRESHOLD"));
+	return Value.IsEmpty() ? 256 * 1024 : FCString::Atoi(*Value);
+}
+
+void CompileWGSLShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FShaderCompilerOutput& Output)
+{
+	const FString Source(PreprocessOutput.GetSourceViewWide());
+	// The caller has already added the preprocessor's warnings: the looped variant keeps them
+	const TArray<FShaderCompilerError> PriorErrors = Output.Errors;
+	WGSL::FSweepInfo Sweep;
+	WGSL::SweepStage(Input, TEXT("parse"));
+	const int32 Bytes = CompileWGSLShaderFrom(Input, Source, Output, Sweep);
+	ON_SCOPE_EXIT
+	{
+		// w177 draft: an SF_WEBGPU_SM5 shader never fails the global shader map (the sweep compiles all of them); the errors that
+		// have no stub class above (bindings, reflection, the WGSL declarations, a stage WebGPU lacks) end in one too
+		if (Input.ShaderFormat == NAME_SF_WEBGPU_SM5 && !Output.bSucceeded && !WGSL::GTintProbeFailed
+			&& FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_NO_STUB_SHADERS")).IsEmpty())
+		{
+			Sweep.Why = TEXT("other error");
+			Sweep.Wgsl.Reset();
+			FinishWGSLStub(Input, Output, static_cast<EShaderFrequency>(Input.Target.Frequency), PriorErrors.Num(), *Sweep.Why);
+		}
+		WGSL::WriteSweepRecord(Input, Output, Sweep);
+	};
+	// Nested [unroll] loops (the sky dome's procedural noise) unroll to megabytes of WGSL, and Chrome compiles such a pipeline
+	// for seconds (11.6 s for 1.46 MB, w172). Over the threshold the shader compiles again with its loops kept; the looped
+	// variant replaces it when it translates and is smaller. Loops whose index must be constant (offsets, resource arrays)
+	// make that variant fail, so those shaders keep the unrolled code.
+	const int32 Threshold = LoopThresholdBytes();
+	if (Threshold > 0 && Bytes > Threshold && Source.Contains(TEXT("[unroll]"), ESearchCase::IgnoreCase))
+	{
+		FString Looped = Source;
+		Looped.ReplaceInline(TEXT("[unroll]"), TEXT("[loop]"), ESearchCase::IgnoreCase);
+		FShaderCompilerOutput LoopedOutput;
+		LoopedOutput.Errors = PriorErrors;
+		WGSL::FSweepInfo LoopedSweep;
+		const int32 LoopedBytes = CompileWGSLShaderFrom(Input, Looped, LoopedOutput, LoopedSweep);
+		if (LoopedOutput.bSucceeded && LoopedBytes > 0 && LoopedBytes < Bytes)
+		{
+			if (LoopedOutput.ModifiedShaderSource.IsEmpty())
+			{
+				// Debug dumps show the source that was compiled
+				LoopedOutput.ModifiedShaderSource = Looped;
+			}
+			LoopedOutput.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("warning: WGSL: %d bytes unrolled, %d with its loops kept: the looped variant is used"), Bytes, LoopedBytes)));
+			Output = MoveTemp(LoopedOutput);
+			Sweep = MoveTemp(LoopedSweep);
+		}
+	}
+}
+
+class FShaderFormatWGSL : public UE::ShaderCompilerCommon::FBaseShaderFormat
+{
+public:
+	explicit FShaderFormatWGSL(uint32 InShaderConductorVersionHash) : ShaderConductorVersionHash(InShaderConductorVersionHash) {}
+
+	virtual uint32 GetVersion(FName Format) const override
+	{
+		check(Format == NAME_SF_WEBGPU_ES3_1 || Format == NAME_SF_WEBGPU_SM5);
+		// The loop threshold changes the code, so it is part of the version (and of the shaders' derived-data keys)
+		const uint32 Version = HashCombine(HashCombine(HashCombine(GetTypeHash(UE_SHADER_WGSL_VER), GetTypeHash(ShaderConductorVersionHash)), GetTypeHash(LoopThresholdBytes())),
+			GetTypeHash(WGSL::MinifyEnabled()));
+		if (Format != NAME_SF_WEBGPU_SM5)
+		{
+			return Version;
+		}
+		// w177 draft: SM5 is keyed apart: its own version, the sweep directory (a sweep never reads shaders compiled without one
+		// from the DDC), and its Tint (a new Tint recompiles every SM5 shader; ES3_1 keeps its keys). UE59 REN-4: by the Tint's
+		// content (MD5), not its size and time, so a copied tint.exe with the same bytes keeps the keys
+		static const uint32 TintStamp = []()
+		{
+			const FString Tint = WGSL::FindTintSM5();
+			if (Tint.IsEmpty())
+			{
+				return 0u;
+			}
+			const FMD5Hash Hash = FMD5Hash::HashFile(*Tint);
+			return Hash.IsValid() ? GetTypeHash(LexToString(Hash)) : 0u;
+		}();
+		// the format's name, not its FName: an FName's hash is its name-table index, which differs between the editor and each
+		// shader compile worker (the workers refused every job: "Mismatched shader version")
+		uint32 SM5Version = HashCombine(HashCombine(Version, GetTypeHash(Format.ToString())), GetTypeHash(UE_SHADER_WGSL_SM5_VER));
+		SM5Version = HashCombine(SM5Version, TintStamp);
+		return HashCombine(SM5Version, GetTypeHash(FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_SWEEP_DIR"))));
+	}
+	virtual void GetSupportedFormats(TArray<FName>& OutFormats) const override
+	{
+		OutFormats.Add(NAME_SF_WEBGPU_ES3_1);
+		OutFormats.Add(NAME_SF_WEBGPU_SM5);
+	}
+	virtual void ModifyShaderCompilerInput(FShaderCompilerInput& Input) const override
+	{
+		ModifyWGSLCompilerInput(Input);
+	}
+	virtual void CompilePreprocessedShader(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FShaderCompilerOutput& Output) const override
+	{
+		CompileWGSLShader(Input, PreprocessOutput, Output);
+	}
+	virtual const TCHAR* GetPlatformIncludeDirectory() const override
+	{
+		// "/Platform/Wasm/Public/PlatformCommon.ush" (Engine/Platforms/Wasm/Shaders, mapped at module start-up)
+		return TEXT("Wasm");
+	}
+
+private:
+	uint32 ShaderConductorVersionHash;
+};
+
+class FShaderFormatWGSLModule : public IShaderFormatModule, public FShaderConductorModuleWrapper
+{
+public:
+	virtual ~FShaderFormatWGSLModule() override
+	{
+		delete Singleton;
+		Singleton = nullptr;
+	}
+
+	virtual void StartupModule() override
+	{
+		const FString Directory = FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Shaders"));
+		if (IsInGameThread() && AllowShaderCompiling() && FPaths::DirectoryExists(Directory) && !AllShaderSourceDirectoryMappings().Contains(TEXT("/Platform/Wasm")))
+		{
+			AddShaderSourceDirectoryMapping(TEXT("/Platform/Wasm"), Directory);
+		}
+	}
+
+	virtual IShaderFormat* GetShaderFormat() override
+	{
+		if (!Singleton)
+		{
+			Singleton = new FShaderFormatWGSL(FShaderConductorModuleWrapper::GetModuleVersionHash());
+		}
+		return Singleton;
+	}
+
+	virtual void ShutdownModule() override
+	{
+		CrossCompiler::FShaderConductorContext::Shutdown();
+	}
+
+private:
+	IShaderFormat* Singleton = nullptr;
+};
+
+IMPLEMENT_MODULE(FShaderFormatWGSLModule, ShaderFormatWGSL);

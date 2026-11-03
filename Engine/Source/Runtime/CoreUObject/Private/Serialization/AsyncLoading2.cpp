@@ -12894,7 +12894,7 @@ void FAsyncLoadingThread2::FlushLoadingFromLoadingThread(FAsyncLoadingThreadStat
 		{
 			WarnAboutPotentialSyncLoadStall(SyncLoadContext);
 		}
-#if defined(PLATFORM_HTML5) && PLATFORM_HTML5
+#if defined(PLATFORM_WASM) && PLATFORM_WASM
 		// UE59 WEB-4 (the large-game web port fd1abbb): with nothing to do this loop spins until the I/O arrives, taking a core from the page's
 		// browser workers and calling the clock (the large-game web port's 8-CPU trace: 36 % of _emscripten_get_now's calls). Wait 0.1 ms between
 		// idle passes instead.

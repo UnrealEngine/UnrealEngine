@@ -65,8 +65,8 @@
 #if !defined(PLATFORM_MICROSOFT)
 	#define PLATFORM_MICROSOFT 0
 #endif
-#if !defined(PLATFORM_HTML5)
-	#define PLATFORM_HTML5 0
+#if !defined(PLATFORM_WASM)
+	#define PLATFORM_WASM 0
 #endif
 #if !defined(PLATFORM_WASM32)
 	#define PLATFORM_WASM32 0

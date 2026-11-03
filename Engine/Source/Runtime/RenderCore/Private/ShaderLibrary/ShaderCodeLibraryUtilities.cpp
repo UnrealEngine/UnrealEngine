@@ -213,8 +213,8 @@ namespace UE::ShaderLibrary::Private
 
 	bool ShouldLookForLooseCookedChunks()
 	{
-#if PLATFORM_HTML5
-		// UE59 REN-11a: a web stage keeps each renderer tier's shader libraries outside the containers (HTML5 UAT), so a
+#if PLATFORM_WASM
+		// UE59 REN-11a: a web stage keeps each renderer tier's shader libraries outside the containers (Wasm UAT), so a
 		// player of one tier never downloads the other's; a library the containers do not hold is opened as a loose file
 		// (FShaderLibraryInstance::Create tries the IoStore library first)
 		return true;

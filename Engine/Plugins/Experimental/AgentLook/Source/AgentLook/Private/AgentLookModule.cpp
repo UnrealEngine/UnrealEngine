@@ -17,7 +17,7 @@
 // screenshot to <Saved>/Screenshots/<name>.png; "page": the line `HARNESS SHOT <name>`, which the web harness's run_page.py
 // answers with a page screenshot; "both"), held hold_frames, then the next view. Markers (PLAN.md 2.10):
 // `UE_RUN LOOK_SHOT <name> <file>` per view, `UE_RUN LOOK_DONE <count>` at the end, and with "exit" (or -LookExit)
-// `UE_RUN DONE 0` before the process exits. Default capture: "page" on HTML5 (no readback needed), "engine" elsewhere.
+// `UE_RUN DONE 0` before the process exits. Default capture: "page" on Wasm (no readback needed), "engine" elsewhere.
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -150,7 +150,7 @@ namespace UE::AgentLook
 		}
 		if (Plan.Capture.IsEmpty())
 		{
-			Plan.Capture = PLATFORM_HTML5 ? TEXT("page") : TEXT("engine");
+			Plan.Capture = PLATFORM_WASM ? TEXT("page") : TEXT("engine");
 		}
 		return Plan.Views.Num() > 0;
 	}
@@ -381,7 +381,7 @@ public:
 			FParse::Value(FCommandLine::Get(), TEXT("-LookSettle="), Plan.SettleFrames);
 			if (Plan.Capture.IsEmpty())
 			{
-				Plan.Capture = PLATFORM_HTML5 ? TEXT("page") : TEXT("engine");
+				Plan.Capture = PLATFORM_WASM ? TEXT("page") : TEXT("engine");
 			}
 			Start(MoveTemp(Plan), TEXT("-LookActors"));
 		}

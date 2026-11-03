@@ -13,7 +13,7 @@ UAnimCurveCompressionSettings::UAnimCurveCompressionSettings(const FObjectInitia
 
 UAnimCurveCompressionCodec* UAnimCurveCompressionSettings::GetCodec(const FString& Path)
 {
-#if PLATFORM_HTML5
+#if PLATFORM_WASM
 	// UE 5.9 lane traps: the codec is null when its class is not in the build (a cooked ACL settings asset in a game
 	// without ACLPlugin); the caller then logs "Failed to find curve compression codec" instead of reading through null
 	if (Codec == nullptr)

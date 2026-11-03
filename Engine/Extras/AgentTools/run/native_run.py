@@ -7,7 +7,7 @@ Usage:
   python native_run.py fixtures [--fixtures <file>]
   python native_run.py upgrade <run dir> ...
   python native_run.py selftest [--out <dir>]          (fake_game.py through every path; no engine)
-  python native_run.py run --exe <stage>/<Program>.js --fixture smoke --out <dir>   (an HTML5 test program in Node; UE_NODE)
+  python native_run.py run --exe <stage>/<Program>.js --fixture smoke --out <dir>   (an Wasm test program in Node; UE_NODE)
 
 Ported from the large-game web port's Tools/native/native_run.py (2026-10-31), with the large-game web port's game fixtures and switches replaced by the
 engine's generic fixtures (fixtures.json) and markers (markers.py). `run` starts the exe with the fixture's switches (frame log
@@ -17,7 +17,7 @@ line that is not followed by an exit, after STALL_S without output (a dialog or 
 READY. It writes context.json and result.json v1 (result_v1.py); its last line is the brief.
 
 RHIs: null (-nullrhi, the default: headless, no GPU gate), d3d12 (-d3d12 -sm6), d3d11, es31 (D3D11 at ES3.1, the mobile-tier
-look reference), vulkan, webgpu (the web renderer on Dawn: -PlatformRHI=HTML5, needs the desktop-tier RHI in the build).
+look reference), vulkan, webgpu (the web renderer on Dawn: -PlatformRHI=Wasm, needs the desktop-tier RHI in the build).
 GPU RHIs render off-screen (-RenderOffscreen) unless --windowed, and need a free GPU.
 Exit code: the result's exit_code (0 ok, 1 error, 3 crash, 124 timeout, 126 hang); 2 on a setup error of this tool.
 """
@@ -47,7 +47,7 @@ import markers as M  # noqa: E402
 import result_v1  # noqa: E402
 
 RHIS = {"null": "-nullrhi", "d3d12": "-d3d12 -sm6", "d3d11": "-d3d11", "es31": "-d3d11 -FeatureLevelES31",
-        "vulkan": "-vulkan", "webgpu": "-PlatformRHI=HTML5"}
+        "vulkan": "-vulkan", "webgpu": "-PlatformRHI=Wasm"}
 BASE_ARGS = "-stdout -FullStdOutLogOutput -unattended -nopause -nosplash -NoVerifyGC"
 # Lines after which the process cannot get anywhere: it gets FATAL_GRACE_S to exit on its own, then it is stopped (the large-game web port W1
 # b2: after the ShaderCodeLibrary error the game sat on a message box despite -unattended until the 300 s timeout)
@@ -181,7 +181,7 @@ def one_run(exe: Path, fixture_name: str, out: Path, rhi: str, extra: str, timeo
     stall_s = float(fixture.get("stall_s") or STALL_S)
     with open(out / "console.log", "w", encoding="utf-8") as console:
         console.write(f"[{0:9.3f}] [native] launch {exe} {ue_args}\n")
-        # fake_game.py: the self-test; <Program>.js: an HTML5 test program built with bNodeSmoke, run in Node (UE_NODE names
+        # fake_game.py: the self-test; <Program>.js: an Wasm test program built with bNodeSmoke, run in Node (UE_NODE names
         # node.exe, e.g. the emsdk's)
         program = ([sys.executable, str(exe)] if exe.suffix == ".py" else
                    [os.environ.get("UE_NODE") or "node", str(exe)] if exe.suffix in (".js", ".mjs") else [str(exe)])

@@ -1,0 +1,388 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "WasmApplication.h"
+#include "Features/IModularFeatures.h"
+#include "GenericPlatform/GenericWindowDefinition.h"
+#include "GenericPlatform/GenericApplicationMessageHandler.h"
+#include "HAL/IConsoleManager.h"
+#include "IInputDevice.h"
+#include "IInputDeviceModule.h"
+#include "Logging/LogMacros.h"
+#include <emscripten/emscripten.h>
+#include <emscripten/html5.h>
+#include <emscripten/proxying.h>
+#include <emscripten/threading.h>
+
+DEFINE_LOG_CATEGORY_STATIC(LogWasmInput, Log, All);
+
+static TAutoConsoleVariable<int32> CVarWasmInputLog(TEXT("Wasm.InputLog"), 0,
+	TEXT("1: log every keyboard, mouse and wheel event the Wasm application hands to Slate (P5.6 verification)"));
+
+/** Canvas pixels per CSS pixel: event coordinates are CSS pixels, the canvas is sized in device pixels (index.html) */
+EM_JS(double, WasmApplication_CanvasScale, (), {
+	var Canvas = (typeof Module !== "undefined" && Module["canvas"]) ? Module["canvas"] : null;
+	return (Canvas && Canvas.clientWidth > 0) ? Canvas.width / Canvas.clientWidth : 1.0;
+});
+
+/**
+ * Main thread: whether the game wants the mouse captured (Slate's high-precision mode). Sets the page hook's wanted flag
+ * (index.html: its lock() and the canvas click take pointer lock only while wanted; wasm-play.js reads it for its menu),
+ * takes pointer lock now when enabling (works within a click's user activation; otherwise the next click takes it) and
+ * releases it when disabling, so a menu's cursor follows the pointer again.
+ */
+EM_JS(void, WasmApplication_SetPointerCapture, (int Enable), {
+	if (typeof Module === "undefined") { return; }
+	// Kept for a page hook installed later (index.html installs its default one on the first canvas click)
+	Module["ueWebPageWanted"] = !!Enable;
+	var Page = Module["ueWebPage"];
+	if (Page) { Page.wanted = !!Enable; }
+	if (Enable) {
+		if (Page && Page.lock) { Page.lock(); }
+	} else if (document.pointerLockElement) {
+		document.exitPointerLock();
+	}
+});
+
+namespace
+{
+	FWasmApplication* GApplication = nullptr;
+	float GCanvasScale = 1.0f;
+
+	/** The single printable character of a DOM KeyboardEvent.key ("a", "A", "1", " "), or 0 for named keys ("Enter") */
+	uint32 PrintableCharacter(const char* Key)
+	{
+		const uint8* Bytes = reinterpret_cast<const uint8*>(Key);
+		uint32 CodePoint = 0;
+		int32 Length = 0;
+		if (Bytes[0] < 0x80) { CodePoint = Bytes[0]; Length = 1; }
+		else if ((Bytes[0] & 0xE0) == 0xC0) { CodePoint = Bytes[0] & 0x1F; Length = 2; }
+		else if ((Bytes[0] & 0xF0) == 0xE0) { CodePoint = Bytes[0] & 0x0F; Length = 3; }
+		else if ((Bytes[0] & 0xF8) == 0xF0) { CodePoint = Bytes[0] & 0x07; Length = 4; }
+		for (int32 Index = 1; Index < Length; ++Index)
+		{
+			if ((Bytes[Index] & 0xC0) != 0x80) { return 0; }
+			CodePoint = (CodePoint << 6) | (Bytes[Index] & 0x3F);
+		}
+		return (Length > 0 && Bytes[Length] == 0 && CodePoint >= 0x20 && CodePoint != 0x7F) ? CodePoint : 0;
+	}
+
+	/** DOM key codes do not tell left from right for Shift, Control and Alt: the event's location does (Windows' VK_L* codes) */
+	int32 SidedKeyCode(const EmscriptenKeyboardEvent* Event)
+	{
+		const bool bRight = Event->location == DOM_KEY_LOCATION_RIGHT;
+		switch (Event->keyCode)
+		{
+		case 16: return bRight ? 161 : 160;
+		case 17: return bRight ? 163 : 162;
+		case 18: return bRight ? 165 : 164;
+		default: return int32(Event->keyCode);
+		}
+	}
+
+	bool OnKey(int EventType, const EmscriptenKeyboardEvent* Event, void*)
+	{
+		if (!GApplication)
+		{
+			return false;
+		}
+		using EType = FWasmApplication::FEvent::EType;
+		FWasmApplication::FEvent Out;
+		Out.Type = EventType == EMSCRIPTEN_EVENT_KEYDOWN ? EType::KeyDown : EType::KeyUp;
+		Out.Code = SidedKeyCode(Event);
+		Out.Character = PrintableCharacter(Event->key);
+		Out.bRepeat = Event->repeat != 0;
+		GApplication->Pending.Add(Out);
+		if (EventType == EMSCRIPTEN_EVENT_KEYDOWN && Out.Character != 0 && !Event->ctrlKey && !Event->metaKey)
+		{
+			Out.Type = EType::KeyChar;
+			GApplication->Pending.Add(Out);
+		}
+		return true;
+	}
+
+	// UE 5.9: a mouse move's movementX/Y is measured from wherever the browser last saw the
+	// pointer, so the first move after start-up, after the pointer enters the canvas and after a pointer-lock change carried
+	// hundreds of pixels of mouse look (the Third Person camera started pitched fully up or down). Those moves keep their
+	// position and drop their raw delta, as Windows resets its raw-input baseline. Callbacks all run on the game thread
+	bool bResetRawMouseBaseline = true;
+
+	/** Keys held when the window loses focus (Alt from Alt+Tab, a tab switch) get no key up from the browser */
+	bool OnBlur(int, const EmscriptenFocusEvent*, void*)
+	{
+		if (GApplication)
+		{
+			FWasmApplication::FEvent Out;
+			Out.Type = FWasmApplication::FEvent::EType::ReleaseKeys;
+			GApplication->Pending.Add(Out);
+		}
+		return false;
+	}
+
+	bool OnMouseEnter(int, const EmscriptenMouseEvent*, void*)
+	{
+		bResetRawMouseBaseline = true;
+		return false;
+	}
+
+	bool OnPointerLockChange(int, const EmscriptenPointerlockChangeEvent*, void*)
+	{
+		bResetRawMouseBaseline = true;
+		return false;
+	}
+
+	bool OnMouse(int EventType, const EmscriptenMouseEvent* Event, void*)
+	{
+		if (!GApplication)
+		{
+			return false;
+		}
+		using EType = FWasmApplication::FEvent::EType;
+		FWasmApplication::FEvent Out;
+		Out.Type = EventType == EMSCRIPTEN_EVENT_MOUSEDOWN ? EType::MouseDown : (EventType == EMSCRIPTEN_EVENT_MOUSEUP ? EType::MouseUp : EType::MouseMove);
+		Out.Code = Event->button;
+		Out.X = float(Event->targetX) * GCanvasScale;
+		Out.Y = float(Event->targetY) * GCanvasScale;
+		Out.DX = float(Event->movementX) * GCanvasScale;
+		Out.DY = float(Event->movementY) * GCanvasScale;
+		if (Out.Type == EType::MouseMove && bResetRawMouseBaseline)
+		{
+			bResetRawMouseBaseline = false;
+			Out.DX = 0.0f;
+			Out.DY = 0.0f;
+		}
+		GApplication->Pending.Add(Out);
+		return true;
+	}
+
+	bool OnWheel(int EventType, const EmscriptenWheelEvent* Event, void*)
+	{
+		if (!GApplication)
+		{
+			return false;
+		}
+		FWasmApplication::FEvent Out;
+		Out.Type = FWasmApplication::FEvent::EType::Wheel;
+		Out.X = float(Event->mouse.targetX) * GCanvasScale;
+		Out.Y = float(Event->mouse.targetY) * GCanvasScale;
+		// One notch: 100 pixels (DOM_DELTA_PIXEL in Chrome), 3 lines or one page; up is positive in UE
+		const double Notches = Event->deltaMode == DOM_DELTA_PIXEL ? Event->deltaY / 100.0 : (Event->deltaMode == DOM_DELTA_LINE ? Event->deltaY / 3.0 : Event->deltaY);
+		Out.DY = float(-Notches);
+		GApplication->Pending.Add(Out);
+		return true;
+	}
+
+	EMouseButtons::Type MouseButton(int32 DomButton)
+	{
+		switch (DomButton)
+		{
+		case 0: return EMouseButtons::Left;
+		case 1: return EMouseButtons::Middle;
+		case 2: return EMouseButtons::Right;
+		case 3: return EMouseButtons::Thumb01;
+		case 4: return EMouseButtons::Thumb02;
+		default: return EMouseButtons::Invalid;
+		}
+	}
+}
+
+void FWasmWindow::Initialize(const TSharedRef<FGenericWindowDefinition>& InDefinition, bool bShowImmediately)
+{
+	Definition = InDefinition;
+	Width = FMath::Max(1, FMath::RoundToInt(InDefinition->WidthDesiredOnScreen));
+	Height = FMath::Max(1, FMath::RoundToInt(InDefinition->HeightDesiredOnScreen));
+	bIsVisible = bShowImmediately;
+}
+
+void FWasmWindow::ReshapeWindow(int32 X, int32 Y, int32 InWidth, int32 InHeight)
+{
+	Width = FMath::Max(1, InWidth);
+	Height = FMath::Max(1, InHeight);
+}
+
+bool FWasmWindow::GetFullScreenInfo(int32& X, int32& Y, int32& OutWidth, int32& OutHeight) const
+{
+	X = 0;
+	Y = 0;
+	OutWidth = Width;
+	OutHeight = Height;
+	return true;
+}
+
+FWasmApplication::FWasmApplication()
+	: GenericApplication(MakeShareable(new FWasmCursor()))
+{
+	GApplication = this;
+	double Scale = 1.0;
+	emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+		[](void* Out) { *static_cast<double*>(Out) = WasmApplication_CanvasScale(); }, &Scale);
+	GCanvasScale = float(Scale);
+	// The calling thread (the game thread) receives the callbacks; the main thread proxies each event to it
+	const pthread_t GameThread = EM_CALLBACK_THREAD_CONTEXT_CALLING_THREAD;
+	const int32 Results[] = {
+		emscripten_set_keydown_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, OnKey, GameThread),
+		emscripten_set_keyup_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, OnKey, GameThread),
+		emscripten_set_mousedown_callback_on_thread("#canvas", nullptr, true, OnMouse, GameThread),
+		emscripten_set_mouseup_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, OnMouse, GameThread),
+		emscripten_set_mousemove_callback_on_thread("#canvas", nullptr, true, OnMouse, GameThread),
+		emscripten_set_wheel_callback_on_thread("#canvas", nullptr, true, OnWheel, GameThread),
+		emscripten_set_mouseenter_callback_on_thread("#canvas", nullptr, true, OnMouseEnter, GameThread),
+		emscripten_set_pointerlockchange_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, nullptr, true, OnPointerLockChange, GameThread),
+		emscripten_set_blur_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, OnBlur, GameThread) };
+	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: callback registration results %d %d %d %d %d %d %d %d %d (0 = success)"),
+		Results[0], Results[1], Results[2], Results[3], Results[4], Results[5], Results[6], Results[7], Results[8]);
+	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: keyboard, mouse and wheel callbacks on the game thread (canvas scale %.2f)"), GCanvasScale);
+}
+
+void FWasmApplication::SetHighPrecisionMouseMode(const bool Enable, const TSharedPtr<FGenericWindow>& InWindow)
+{
+	if (Enable == bHighPrecisionMouse)
+	{
+		return;
+	}
+	bHighPrecisionMouse = Enable;
+	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: mouse capture %s"), Enable ? TEXT("on (pointer lock)") : TEXT("off (cursor)"));
+	// Async: the main thread runs it within the input event's user activation, which requestPointerLock needs
+	emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+		[](void* Arg) { WasmApplication_SetPointerCapture(int(UPTRINT(Arg))); }, reinterpret_cast<void*>(UPTRINT(Enable ? 1 : 0)));
+}
+
+TSharedRef<FGenericWindow> FWasmApplication::MakeWindow()
+{
+	return MakeShareable(new FWasmWindow());
+}
+
+void FWasmApplication::InitializeWindow(const TSharedRef<FGenericWindow>& InWindow, const TSharedRef<FGenericWindowDefinition>& InDefinition,
+	const TSharedPtr<FGenericWindow>& InParent, const bool bShowImmediately)
+{
+	const TSharedRef<FWasmWindow> Window = StaticCastSharedRef<FWasmWindow>(InWindow);
+	Window->Initialize(InDefinition, bShowImmediately);
+	Windows.Add(Window);
+}
+
+TSharedPtr<FGenericWindow> FWasmApplication::GetWindowUnderCursor()
+{
+	return Windows.Num() > 0 ? TSharedPtr<FGenericWindow>(Windows.Last()) : TSharedPtr<FGenericWindow>();
+}
+
+FModifierKeysState FWasmApplication::GetModifierKeys() const
+{
+	return FModifierKeysState(KeysDown.Contains(160), KeysDown.Contains(161), KeysDown.Contains(162), KeysDown.Contains(163),
+		KeysDown.Contains(164), KeysDown.Contains(165), false, false, false);
+}
+
+void FWasmApplication::PumpMessages(const float TimeDelta)
+{
+	// Runs the event callbacks the main thread proxied to this thread since the last pump
+	emscripten_current_thread_process_queued_calls();
+	static bool bFirstPump = true;
+	if (bFirstPump)
+	{
+		bFirstPump = false;
+		UE_LOG(LogWasmInput, Display, TEXT("Wasm application: first message pump"));
+	}
+	if (Pending.Num() == 0)
+	{
+		return;
+	}
+	TArray<FEvent> Events = MoveTemp(Pending);
+	Pending.Reset();
+	// The first events always (a boot log shows input arrived), every event with Wasm.InputLog 1
+	static int32 Logged = 0;
+	const bool bLogAll = CVarWasmInputLog.GetValueOnGameThread() != 0;
+	const TSharedPtr<FGenericWindow> Window = GetWindowUnderCursor();
+	for (const FEvent& Event : Events)
+	{
+		switch (Event.Type)
+		{
+		case FEvent::EType::KeyDown:
+			KeysDown.Add(Event.Code);
+			MessageHandler->OnKeyDown(Event.Code, Event.Character, Event.bRepeat);
+			break;
+		case FEvent::EType::KeyUp:
+			KeysDown.Remove(Event.Code);
+			MessageHandler->OnKeyUp(Event.Code, Event.Character, false);
+			break;
+		case FEvent::EType::KeyChar:
+			MessageHandler->OnKeyChar(TCHAR(Event.Character), Event.bRepeat);
+			break;
+		case FEvent::EType::MouseDown:
+			Cursor->SetPosition(FMath::RoundToInt(Event.X), FMath::RoundToInt(Event.Y));
+			MessageHandler->OnMouseDown(Window, MouseButton(Event.Code), FVector2D(Event.X, Event.Y));
+			break;
+		case FEvent::EType::MouseUp:
+			Cursor->SetPosition(FMath::RoundToInt(Event.X), FMath::RoundToInt(Event.Y));
+			MessageHandler->OnMouseUp(MouseButton(Event.Code), FVector2D(Event.X, Event.Y));
+			break;
+		case FEvent::EType::MouseMove:
+			Cursor->SetPosition(FMath::RoundToInt(Event.X), FMath::RoundToInt(Event.Y));
+			if (Event.DX != 0.0f || Event.DY != 0.0f)
+			{
+				MessageHandler->OnRawMouseMove(FMath::RoundToInt(Event.DX), FMath::RoundToInt(Event.DY));
+			}
+			MessageHandler->OnMouseMove();
+			break;
+		case FEvent::EType::Wheel:
+			MessageHandler->OnMouseWheel(Event.DY, FVector2D(Event.X, Event.Y));
+			break;
+		case FEvent::EType::ReleaseKeys:
+		{
+			const TSet<int32> Held = MoveTemp(KeysDown);
+			KeysDown.Reset();
+			for (const int32 Code : Held)
+			{
+				MessageHandler->OnKeyUp(Code, 0, false);
+			}
+			break;
+		}
+		}
+		if (bLogAll || Logged++ < 12)
+		{
+			static const TCHAR* Names[] = { TEXT("key down"), TEXT("key up"), TEXT("key char"), TEXT("mouse down"), TEXT("mouse up"), TEXT("mouse move"), TEXT("wheel"), TEXT("release keys") };
+			UE_LOG(LogWasmInput, Display, TEXT("Wasm input: %s code %d char %u at (%.0f, %.0f) delta (%.1f, %.1f)"),
+				Names[int32(Event.Type)], Event.Code, Event.Character, Event.X, Event.Y, Event.DX, Event.DY);
+		}
+	}
+}
+
+void FWasmApplication::SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
+{
+	GenericApplication::SetMessageHandler(InMessageHandler);
+	for (const TSharedPtr<IInputDevice>& Device : ExternalInputDevices)
+	{
+		Device->SetMessageHandler(InMessageHandler);
+	}
+}
+
+void FWasmApplication::PollGameDeviceState(const float TimeDelta)
+{
+	if (!bHasLoadedInputPlugins)
+	{
+		bHasLoadedInputPlugins = true;
+		for (IInputDeviceModule* Module : IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>(IInputDeviceModule::GetModularFeatureName()))
+		{
+			TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
+			if (Device.IsValid())
+			{
+				ExternalInputDevices.Add(MoveTemp(Device));
+			}
+		}
+		UE_LOG(LogWasmInput, Display, TEXT("Wasm application: %d external input devices"), ExternalInputDevices.Num());
+	}
+	for (const TSharedPtr<IInputDevice>& Device : ExternalInputDevices)
+	{
+		Device->Tick(TimeDelta);
+		Device->SendControllerEvents();
+	}
+}
+
+bool FWasmApplication::IsGamepadAttached() const
+{
+	for (const TSharedPtr<IInputDevice>& Device : ExternalInputDevices)
+	{
+		if (Device->IsGamepadAttached())
+		{
+			return true;
+		}
+	}
+	return false;
+}

@@ -128,7 +128,7 @@ RADEXPFUNC void RADEXPLINK BinkImmediateCloseSoundSystem( S32 onoff );  // 1 = c
 
 bool BinkInitialize() 
 {
-#if PLATFORM_HTML5
+#if PLATFORM_WASM
 	// UE 5.9 (WEB-4, R5): no Bink SDK on the web (WEB-16 links stubs that abort): every caller (StartupModule,
 	// UBinkMediaPlayer::Open and InitializePlayer, UBinkFunctionLibrary) sees "not initialised"
 	return false;
@@ -148,7 +148,7 @@ bool BinkInitialize()
 	BinkHLInit(4, 48000, (U32)numSpeakers);
 	bink_initialized = true;
 	return true;
-#endif // PLATFORM_HTML5
+#endif // PLATFORM_WASM
 }
 
 FString BinkUE4CookOnTheFlyPath(FString path, const TCHAR *filename) 
@@ -170,7 +170,7 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 			return;
 		}
 
-#if PLATFORM_HTML5
+#if PLATFORM_WASM
 		// UE 5.9 (WEB-4, the large-game web port 316a1d8): no Bink SDK on the web (WEB-16 links stubs that abort when called); the module stays
 		// for its UCLASSes and settings, and no movie streamer is registered
 #else
@@ -198,7 +198,7 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 			FEditorDelegates::EndPIE.AddRaw(this, &FBinkMediaPlayerModule::HandleEditorTogglePIE);
 		}
 #endif
-#endif // PLATFORM_HTML5
+#endif // PLATFORM_WASM
 		GetMutableDefault<UBinkMoviePlayerSettings>()->LoadConfig();
 	}
 

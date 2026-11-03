@@ -1466,7 +1466,7 @@ const TCHAR* GetSelectedDynamicRHIModuleName(bool bCleanup)
 {
 	check(FApp::CanEverRender());
 
-	// UE 5.9 (WEB-4, the large-game web port 759eb6b): an imported RHI (-PlatformRHI=<platform>, e.g. HTML5's WebGPU RHI on Dawn) has no ES31_*
+	// UE 5.9 (WEB-4, the large-game web port 759eb6b): an imported RHI (-PlatformRHI=<platform>, e.g. Wasm's WebGPU RHI on Dawn) has no ES31_*
 	// alias module, so its own module name stands at ES3_1 (DLSS's NGXVulkanRHIPreInit asks at start-up and hit check(false)).
 	// GetOverrideRHI() is null unless -PlatformRHI names an imported RHI, and always null without ALLOW_OTHER_PLATFORM_CONFIG
 	const bool bImportedRHI = GetOverrideRHI() != nullptr;

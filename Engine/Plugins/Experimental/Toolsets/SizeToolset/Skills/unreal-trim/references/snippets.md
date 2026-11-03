@@ -87,13 +87,13 @@ public class MyGameTarget : TargetRules
 //     bWriteSizeReport = true;  // or UBT -WriteSizeReport
 ```
 
-For the web target (5.9's HTML5 platform, `HTML5Platform.*` in the Target.cs): no static destructors
-(`HTML5Platform.ExtraCompileArgs = "-fc++-static-destructors=thread-local";`), a cold list for `-Oz` (`OptimizeForSizeModules`
-with `HTML5Platform.bHonorSizeOptimization = true;` or UBT `-HTML5SizeOpt`: the HTML5 toolchain then compiles listed modules
-at -Oz, `SizeAndSpeed` at -Os), the link level (`HTML5Platform.LinkOptimization`
-or UBT `-HTML5LinkOpt=-Oz`; default -O3 for Shipping and Test, -O1 otherwise), duplicate-function elimination on
-non-Shipping links (`HTML5Platform.bDuplicateFunctionElimination = true;` or `-HTML5DFE`) when the function count nears the
-browser's limit, LTO only with a performance gate (`HTML5Platform.LTO = "thin"`), keep logging if the harness reads the log.
+For the web target (5.9's Wasm platform, `WasmPlatform.*` in the Target.cs): no static destructors
+(`WasmPlatform.ExtraCompileArgs = "-fc++-static-destructors=thread-local";`), a cold list for `-Oz` (`OptimizeForSizeModules`
+with `WasmPlatform.bHonorSizeOptimization = true;` or UBT `-WasmSizeOpt`: the Wasm toolchain then compiles listed modules
+at -Oz, `SizeAndSpeed` at -Os), the link level (`WasmPlatform.LinkOptimization`
+or UBT `-WasmLinkOpt=-Oz`; default -O3 for Shipping and Test, -O1 otherwise), duplicate-function elimination on
+non-Shipping links (`WasmPlatform.bDuplicateFunctionElimination = true;` or `-WASMDFE`) when the function count nears the
+browser's limit, LTO only with a performance gate (`WasmPlatform.LTO = "thin"`), keep logging if the harness reads the log.
 
 ## 2. Cut a Build.cs edge for the game only
 
@@ -216,7 +216,7 @@ FinalRDOLambda=30
 ## 7. The cooking platform's device profile (textures, animation, effects, material quality)
 
 ```ini
-[HTML5 DeviceProfile]
+[Wasm DeviceProfile]
 ; one entry per group after a ClearArray (a second entry for a group breaks the index-by-group fill)
 !TextureLODGroups=ClearArray
 +TextureLODGroups=(Group=TEXTUREGROUP_World, MaxLODSize=512, OptionalMaxLODSize=512, LODBias=0, MinMagFilter=aniso, MipFilter=linear)

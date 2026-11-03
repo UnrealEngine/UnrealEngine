@@ -1,0 +1,327 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// web-lanes-0: staging buffers, fences and surface reads (lane A1). Split out unchanged.
+
+#include "WebGPUReadback.h"
+#include "RHICommandList.h"
+#include "RHITextureUtils.h"
+#include "WebGPUStats.h"
+
+#include "Math/PackedVector.h"
+using namespace UE::WebGPU;
+
+void FWebGPUCommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRHIStagingBuffer* DestinationStagingBuffer, uint32 Offset, uint32 NumBytes)
+{
+	const uint32 Generation = static_cast<FWebGPUStagingBuffer*>(DestinationStagingBuffer)->IssuedGeneration.fetch_add(1) + 1;
+	GWebGPUExecutor.Enqueue([this, Source = TRefCountPtr<FRHIBuffer>(SourceBuffer), Staging = TRefCountPtr<FRHIStagingBuffer>(DestinationStagingBuffer), Offset, NumBytes, Generation]()
+	{
+		FWebGPUStagingBuffer* Dest = static_cast<FWebGPUStagingBuffer*>(Staging.GetReference());
+		const uint64 Bytes = Align(uint64(NumBytes), uint64(4));
+		if (!Dest->Buffer || Dest->Size < Bytes || Dest->bMapPending)
+		{
+			// A buffer still mapping cannot take a copy: a new one; the pending map's callback releases the old
+			if (Dest->Buffer && !Dest->bMapPending)
+			{
+				wgpuBufferRelease(Dest->Buffer);
+			}
+			Dest->bMapPending = false;
+			WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+			Desc.size = Bytes;
+			Desc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+			Dest->Buffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+			Dest->Size = Bytes;
+		}
+		EndPassIfOpen();
+		EnsureEncoder();
+		// Copies need 4-byte aligned offsets: UE's staging readbacks start at 0 or at element boundaries
+		wgpuCommandEncoderCopyBufferToBuffer(Exec().Encoder, static_cast<FWebGPUBuffer*>(Source.GetReference())->Buffer, Offset & ~3u, Dest->Buffer, 0, Bytes);
+		FSubmitStats::Add(EStat::StagingCopies);   // w167: each one submits and maps at once
+		// Submit now and map at once: the data is in Contents by the time UE's fence for this copy reports ready
+		SubmitPending();
+		struct FMapRequest { TRefCountPtr<FRHIStagingBuffer> Keep; WGPUBuffer Buffer; uint64 Size; uint32 Generation; };
+		FMapRequest* Request = new FMapRequest{ Staging, Dest->Buffer, Dest->Size, Generation };
+		Dest->bMapPending = true;
+		GWebGPUExecutor.BeginAsync(); // native Dawn: the executor polls ProcessEvents while this map is pending
+		WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+		Callback.userdata1 = Request;
+		Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView, void* User1, void*)
+		{
+			FMapRequest* Map = static_cast<FMapRequest*>(User1);
+			FWebGPUStagingBuffer* Owner = static_cast<FWebGPUStagingBuffer*>(Map->Keep.GetReference());
+			if (Status == WGPUMapAsyncStatus_Success)
+			{
+				Owner->Contents.SetNumUninitialized(int32(Map->Size));
+				const uint8* Mapped = static_cast<const uint8*>(wgpuBufferGetConstMappedRange(Map->Buffer, 0, WGPU_WHOLE_MAP_SIZE));
+				FMemory::Memcpy(Owner->Contents.GetData(), Mapped, Owner->Contents.Num());
+				wgpuBufferUnmap(Map->Buffer);
+			}
+			if (Owner->Buffer == Map->Buffer)
+			{
+				Owner->bMapPending = false;
+			}
+			else
+			{
+				wgpuBufferRelease(Map->Buffer); // replaced while it mapped
+			}
+			uint32 Ready = Owner->ReadyGeneration.load();
+			while (Ready < Map->Generation && !Owner->ReadyGeneration.compare_exchange_weak(Ready, Map->Generation)) {}
+			delete Map;
+			GWebGPUExecutor.EndAsync();
+		};
+		wgpuBufferMapAsync(Dest->Buffer, WGPUMapMode_Read, 0, Dest->Size, Callback);
+	});
+}
+
+void FWebGPUCommandContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
+{
+	// Signalled when the queue has finished everything submitted up to this point (the recorded commands are submitted here)
+	FWebGPUGPUFence* Fence = static_cast<FWebGPUGPUFence*>(FenceRHI);
+	Fence->bSignaled = false;
+	GWebGPUExecutor.Enqueue([this, Keep = TRefCountPtr<FRHIGPUFence>(FenceRHI)]()
+	{
+		SubmitPending();
+		WGPUQueueWorkDoneCallbackInfo Callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+		Callback.userdata1 = new TRefCountPtr<FRHIGPUFence>(Keep);
+		Callback.callback = [](WGPUQueueWorkDoneStatus, WGPUStringView, void* User1, void*)
+		{
+			TRefCountPtr<FRHIGPUFence>* Held = static_cast<TRefCountPtr<FRHIGPUFence>*>(User1);
+			static_cast<FWebGPUGPUFence*>(Held->GetReference())->bSignaled = true;
+			delete Held;
+		};
+		wgpuQueueOnSubmittedWorkDone(GWebGPU.Queue, Callback);
+	});
+}
+
+FWebGPUStagingBuffer::~FWebGPUStagingBuffer()
+{
+	if (WGPUBuffer Handle = Buffer)
+	{
+		GWebGPUExecutor.Enqueue([Handle]() { wgpuBufferRelease(Handle); });
+	}
+}
+
+void* FWebGPUStagingBuffer::Lock(uint32 Offset, uint32 NumBytes)
+{
+	return static_cast<FWebGPUDynamicRHI*>(GDynamicRHI)->RHILockStagingBuffer(this, nullptr, Offset, NumBytes);
+}
+
+void* FWebGPUDynamicRHI::RHILockStagingBuffer(FRHIStagingBuffer* StagingBufferRHI, FRHIGPUFence* Fence, uint32 Offset, uint32 SizeRHI)
+{
+	// The copy's map started when the copy was submitted (RHICopyToStagingBuffer): wait only for what has not landed yet
+	FWebGPUStagingBuffer* Staging = static_cast<FWebGPUStagingBuffer*>(StagingBufferRHI);
+	const uint32 Wanted = Staging->IssuedGeneration.load();
+	if (Staging->ReadyGeneration.load() < Wanted)
+	{
+		Context->Flush();
+		FWebGPUScopedWait Timed(EWebGPUWait::StagingLock);
+		const double Deadline = FPlatformTime::Seconds() + 10.0;
+		while (Staging->ReadyGeneration.load() < Wanted && FPlatformTime::Seconds() < Deadline)
+		{
+			FPlatformProcess::SleepNoStats(0.0002f);
+		}
+	}
+	if (Staging->Contents.Num() < int32(Offset + SizeRHI))
+	{
+		Staging->Contents.SetNumZeroed(int32(Offset + SizeRHI));
+	}
+	return Staging->Contents.GetData() + Offset;
+}
+
+// ----------------------------------------------------------------------------------------------------------------------
+// Readback (A.7): copy to a MAP_READ buffer with 256-byte rows, map, copy out on the callback, wake the caller
+
+void FWebGPUDynamicRHI::ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect, uint32 MipIndex, uint32 ArraySlice, TArray<uint8>& OutBytes, uint32& OutBytesPerPixel)
+{
+	Context->Flush();
+	const FPixelFormatInfo& Info = GPixelFormats[Texture->GetDesc().Format];
+	OutBytesPerPixel = Info.BlockBytes;
+	const uint32 Width = Rect.Width(), Height = Rect.Height();
+	const uint32 Columns = FMath::DivideAndRoundUp<uint32>(Width, Info.BlockSizeX);
+	const uint32 Rows = FMath::DivideAndRoundUp<uint32>(Height, Info.BlockSizeY);
+	const uint32 TightPitch = Columns * Info.BlockBytes;
+	const uint32 Pitch = Align(TightPitch, 256u);
+	OutBytes.SetNumZeroed(int32(TightPitch * Rows));
+	FEvent* Done = FPlatformProcess::GetSynchEventFromPool(true);
+	uint8* Out = OutBytes.GetData();
+	GWebGPUExecutor.BeginAsync();
+	GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUTexture>(Texture), Rect, MipIndex, ArraySlice, Width, Height, Rows, TightPitch, Pitch, Out, Done]()
+	{
+		WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+		Desc.size = uint64(Pitch) * Rows;
+		Desc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+		WGPUBuffer Staging = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+		WGPUCommandEncoder Encoder = wgpuDeviceCreateCommandEncoder(GWebGPU.Device, nullptr);
+		WGPUTexelCopyTextureInfo Source = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+		Source.texture = Keep->GetTexture();
+		Source.mipLevel = MipIndex;
+		Source.origin = { uint32(Rect.Min.X), uint32(Rect.Min.Y), ArraySlice };
+		WGPUTexelCopyBufferInfo Destination = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+		Destination.buffer = Staging;
+		Destination.layout.bytesPerRow = Pitch;
+		Destination.layout.rowsPerImage = Rows;
+		const FPixelFormatInfo& Format = GPixelFormats[Keep->GetDesc().Format];
+		WGPUExtent3D Extent = { uint32(Align(Width, Format.BlockSizeX)), uint32(Align(Height, Format.BlockSizeY)), 1 };
+		wgpuCommandEncoderCopyTextureToBuffer(Encoder, &Source, &Destination, &Extent);
+		WGPUCommandBuffer Commands = wgpuCommandEncoderFinish(Encoder, nullptr);
+		wgpuQueueSubmit(GWebGPU.Queue, 1, &Commands);
+		wgpuCommandBufferRelease(Commands);
+		wgpuCommandEncoderRelease(Encoder);
+		struct FMapRequest { WGPUBuffer Staging; uint8* Out; uint32 Rows; uint32 TightPitch; uint32 Pitch; FEvent* Done; };
+		FMapRequest* Request = new FMapRequest{ Staging, Out, Rows, TightPitch, Pitch, Done };
+		WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+		Callback.userdata1 = Request;
+		Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView Message, void* User1, void*)
+		{
+			FMapRequest* Map = static_cast<FMapRequest*>(User1);
+			if (Status == WGPUMapAsyncStatus_Success)
+			{
+				const uint8* Mapped = static_cast<const uint8*>(wgpuBufferGetConstMappedRange(Map->Staging, 0, WGPU_WHOLE_MAP_SIZE));
+				for (uint32 Row = 0; Row < Map->Rows; ++Row)
+				{
+					FMemory::Memcpy(Map->Out + uint64(Row) * Map->TightPitch, Mapped + uint64(Row) * Map->Pitch, Map->TightPitch);
+				}
+				wgpuBufferUnmap(Map->Staging);
+			}
+			else
+			{
+				UE_LOGF(LogWebGPU, Error, "Readback map failed (%d): %ls", int32(Status), *WebGPUToString(Message));
+			}
+			wgpuBufferRelease(Map->Staging);
+			Map->Done->Trigger();
+			delete Map;
+		};
+		wgpuBufferMapAsync(Staging, WGPUMapMode_Read, 0, uint64(Pitch) * Rows, Callback);
+	});
+	{
+		FWebGPUScopedWait Timed(EWebGPUWait::ReadSurface);
+		Done->Wait();
+	}
+	GWebGPUExecutor.EndAsync();
+	FPlatformProcess::ReturnSynchEventToPool(Done);
+}
+
+void FWebGPUDynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI, FIntRect Rect, TArray<FColor>& OutData, FReadSurfaceDataFlags InFlags)
+{
+	FWebGPUTexture* Texture = static_cast<FWebGPUTexture*>(TextureRHI);
+	TArray<uint8> Bytes;
+	uint32 BytesPerPixel = 0;
+	ReadTextureRegion(Texture, Rect, InFlags.GetMip(), InFlags.GetArrayIndex(), Bytes, BytesPerPixel);
+	const int32 Count = Rect.Width() * Rect.Height();
+	OutData.SetNumUninitialized(Count);
+	const EPixelFormat Format = Texture->GetDesc().Format;
+	const bool bBackBufferBGRA = Texture->bIsBackBuffer && Texture->Viewport && Texture->Viewport->SurfaceFormat == WGPUTextureFormat_BGRA8Unorm;
+	// The back buffer is PF_B8G8R8A8 to UE whatever the surface's format; an rgba8unorm surface (the browser's
+	// preferred format on Linux) reads back in RGBA order
+	const bool bBackBufferRGBA = Texture->bIsBackBuffer && Texture->Viewport && Texture->Viewport->SurfaceFormat == WGPUTextureFormat_RGBA8Unorm;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const uint8* Pixel = Bytes.GetData() + uint64(Index) * BytesPerPixel;
+		FColor& Color = OutData[Index];
+		if ((Format == PF_B8G8R8A8 && !bBackBufferRGBA) || bBackBufferBGRA)
+		{
+			Color = FColor(Pixel[2], Pixel[1], Pixel[0], Pixel[3]);
+		}
+		else if (Format == PF_R8G8B8A8)
+		{
+			Color = FColor(Pixel[0], Pixel[1], Pixel[2], Pixel[3]);
+		}
+		else if (Format == PF_FloatRGBA)
+		{
+			const FFloat16Color* Half = reinterpret_cast<const FFloat16Color*>(Pixel);
+			Color = FLinearColor(Half->R.GetFloat(), Half->G.GetFloat(), Half->B.GetFloat(), Half->A.GetFloat()).ToFColor(false);
+		}
+		else if (Format == PF_A2B10G10R10)
+		{
+			// ue59 web-10 (wtest W4): the mobile tier's scene colour (rgb10a2unorm: R in the low 10 bits) was copied byte by byte,
+			// so every mobile EngineTest screenshot showed contour rings (G = 4R mod 256)
+			uint32 Packed;
+			FMemory::Memcpy(&Packed, Pixel, sizeof(Packed));
+			auto To8 = [](uint32 Value) { return uint8((Value * 255 + 511) / 1023); };
+			Color = FColor(To8(Packed & 1023), To8((Packed >> 10) & 1023), To8((Packed >> 20) & 1023), uint8((Packed >> 30) * 85));
+		}
+		else if (Format == PF_FloatR11G11B10 || (Format == PF_FloatRGB && GWebGPU.bSM5))
+		{
+			// ue59 web-10: rg11b10ufloat (PF_FloatRGB is stored as it on the desktop tier, WebGPUFormats.cpp)
+			FFloat3Packed Packed;
+			FMemory::Memcpy(&Packed, Pixel, sizeof(uint32));
+			Color = Packed.ToLinearColor().ToFColor(false);
+		}
+		else if (BytesPerPixel == 1)
+		{
+			Color = FColor(Pixel[0], Pixel[0], Pixel[0], 255);
+		}
+		else
+		{
+			Color = FColor(Pixel[0], BytesPerPixel > 1 ? Pixel[1] : 0, BytesPerPixel > 2 ? Pixel[2] : 0, BytesPerPixel > 3 ? Pixel[3] : 255);
+		}
+	}
+}
+
+void FWebGPUDynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRect Rect, TArray<FFloat16Color>& OutData, ECubeFace CubeFace, int32 ArrayIndex, int32 MipIndex)
+{
+	FWebGPUTexture* Texture = static_cast<FWebGPUTexture*>(TextureRHI);
+	TArray<uint8> Bytes;
+	uint32 BytesPerPixel = 0;
+	ReadTextureRegion(Texture, Rect, MipIndex, uint32(ArrayIndex * (Texture->GetDesc().IsTextureCube() ? 6 : 1) + CubeFace), Bytes, BytesPerPixel);
+	const int32 Count = Rect.Width() * Rect.Height();
+	OutData.SetNumZeroed(Count);
+	if (BytesPerPixel == sizeof(FFloat16Color))
+	{
+		FMemory::Memcpy(OutData.GetData(), Bytes.GetData(), Count * sizeof(FFloat16Color));
+	}
+}
+
+// ----------------------------------------------------------------------------------------------------------------------
+// Fences and staging surfaces
+
+void FWebGPUGPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
+{
+	while (!Poll())
+	{
+		GWebGPURHI->RHIBlockUntilGPUIdle();
+	}
+}
+
+FGPUFenceRHIRef FWebGPUDynamicRHI::RHICreateGPUFence(const FName& Name)
+{
+	return new FWebGPUGPUFence(Name);
+}
+
+void FWebGPUDynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFence* Fence, void*& OutData, int32& OutWidth, int32& OutHeight, uint32 GPUIndex)
+{
+	FWebGPUTexture* Texture = static_cast<FWebGPUTexture*>(TextureRHI);
+	TArray<uint8> Bytes;
+	uint32 BytesPerPixel = 0;
+	if (const uint32 Wanted = Texture->ReadbackIssued.load())
+	{
+		// w167: its copy was mapped when submitted (RHICopyTexture); wait only for what has not landed yet
+		if (Texture->ReadbackReady.load() < Wanted)
+		{
+			Context->Flush();
+			FWebGPUScopedWait Timed(EWebGPUWait::StagingLock);
+			const double Deadline = FPlatformTime::Seconds() + 10.0;
+			while (Texture->ReadbackReady.load() < Wanted && FPlatformTime::Seconds() < Deadline)
+			{
+				FPlatformProcess::SleepNoStats(0.0002f);
+			}
+		}
+		Bytes = Texture->ReadbackBytes;
+	}
+	else
+	{
+		ReadTextureRegion(Texture, FIntRect(0, 0, Texture->GetDesc().Extent.X, Texture->GetDesc().Extent.Y), 0, 0, Bytes, BytesPerPixel);
+	}
+	OutWidth = Texture->GetDesc().Extent.X;
+	OutHeight = Texture->GetDesc().Extent.Y;
+	FScopeLock Lock(&LocksSection);
+	TArray<uint8>& Stored = StagingMaps.Add(TextureRHI, MoveTemp(Bytes));
+	OutData = Stored.GetData();
+}
+
+void FWebGPUDynamicRHI::RHIUnmapStagingSurface(FRHITexture* TextureRHI, uint32 GPUIndex)
+{
+	FScopeLock Lock(&LocksSection);
+	StagingMaps.Remove(TextureRHI);
+}

@@ -1,0 +1,377 @@
+// The loader: the manifest, the data cache, the command line, the game script. A classic script: its top-level names are shared
+// with the page's other scripts, which index.html loads in order (wasm-harness, wasm-compat, wasm-play, wasm-loader).
+
+// The service worker's URL: ?swranges=wait|net and the isolation fallback (POL-43) as its own query
+function swUrl() {
+  const p = new URLSearchParams();
+  if (query.get('swranges')) p.set('ranges', query.get('swranges'));
+  if (pageMeta('ue-sw-isolation') === '1') p.set('isolate', '1');
+  const q = p.toString();
+  return q ? 'sw.js?' + q : 'sw.js';
+}
+
+// Every Worker the game creates, with its time since navigation, as WORKER lines. Emscripten's pthread pool is created before
+// main; a thread past it waits for a new Worker to load (serial at start-up)
+(() => {
+  const Native = window.Worker;
+  if (!Native) return;
+  let count = 0;
+  window.Worker = function (url, options) {
+    count += 1;
+    console.log('WORKER ' + count + ' ' + Math.round(performance.now()) + (timings.runtime !== undefined ? ' after-runtime' : ''));
+    return new Native(url, options);
+  };
+  window.Worker.prototype = Native.prototype;
+})();
+console.log('LOADTIME origin ' + Math.round(performance.timeOrigin));
+
+// Review P3: what a link's ?args= may pass (<meta name="ue-query-args">, setting QueryArgs; UAT writes all in Development,
+// safe in Test and Shipping). safe: a map under /Game/ and the page's own switches; the rest are dropped with a PAGE ARGS line
+const SAFE_QUERY_ARGS = [/^\/Game\/[A-Za-z0-9_\/.-]+$/, /^-culture=[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/i,
+  /^-WebQualityPreset=(?:Low|Medium|High|Epic|Cinematic)$/i, /^-WebScreenPercentage=\d{2,3}$/i];
+function linkArgs(args) {
+  const mode = pageMeta('ue-query-args', 'safe');
+  if (mode === 'all' || !args.length) return args;
+  const kept = mode === 'off' ? [] : args.filter((a) => SAFE_QUERY_ARGS.some((re) => re.test(a)));
+  if (kept.length !== args.length) console.log('PAGE ARGS dropped ' + (args.length - kept.length) + ' of ' + args.length + ' link arguments (ue-query-args ' + mode + ')');
+  return kept;
+}
+// A15 (EngineTest): arguments split as a shell splits them: whitespace outside double quotes separates, and the quotes are
+// removed (`"-ExecCmds=a b"` and `-ExecCmds="a b"` both give the one argument -ExecCmds=a b). The engine's main
+// (LaunchWasm.cpp) quotes an argument's value again when it holds a space, so UE's parser reads the whole value; a token
+// that kept its quotes reached UE as `"-ExecCmds=a` and ran only the first command
+function splitArgs(text) {
+  const out = [];
+  let current = '';
+  let quoted = false;
+  let started = false;
+  for (const ch of String(text || '')) {
+    if (ch === '"') { quoted = !quoted; started = true; continue; }
+    if (!quoted && /\s/.test(ch)) { if (started) out.push(current); current = ''; started = false; continue; }
+    current += ch;
+    started = true;
+  }
+  if (started) out.push(current);
+  return out;
+}
+// The host's kill switch for the data cache: wasm-cache.json is {"sw": "off"}
+async function swKilled() {
+  try { const list = await (await fetch('wasm-cache.json', { cache: 'no-cache' })).json(); return !!(list && !Array.isArray(list) && list.sw === 'off'); } catch (e) { return false; }
+}
+
+(async () => {
+  mark('page');
+  // UE59 POL-43: a host without header control (ue-sw-isolation 1): the service worker adds the isolation headers, then the
+  // page reloads once under it. A second load that is still not isolated goes on to the compat check's message
+  if (pageMeta('ue-sw-isolation') === '1' && !window.crossOriginIsolated && 'serviceWorker' in navigator && query.get('sw') !== '0') {
+    let tried = false;
+    try { tried = sessionStorage.getItem('ue.isolation.reload') === '1'; } catch (e) { tried = true; }
+    // review P29: a host that turned the worker off ({"sw":"off"}) gets no register-and-reload loop
+    if (!tried && await swKilled()) { tried = true; console.log('PAGE ISOLATION skipped: the data cache is off for this site'); }
+    if (!tried) {
+      try {
+        const registration = await navigator.serviceWorker.register(swUrl());
+        // review P28: wait for the isolating worker itself (an older worker without isolate=1 makes 'ready' resolve at once,
+        // and the reload would not be isolated)
+        await new Promise((resolve) => {
+          const isolating = () => registration.active && /[?&]isolate=1(?:&|$)/.test(registration.active.scriptURL) && registration.active.state === 'activated';
+          if (isolating()) { resolve(); return; }
+          const poll = setInterval(() => { if (isolating()) { clearInterval(poll); resolve(); } }, 50);
+          setTimeout(() => { clearInterval(poll); resolve(); }, 5000);
+        });
+        sessionStorage.setItem('ue.isolation.reload', '1');
+        console.log('PAGE ISOLATION reload under the service worker');
+        location.reload();
+        return;
+      } catch (e) { console.log('PAGE ISOLATION fallback failed: ' + e); }
+    }
+  }
+  try { sessionStorage.removeItem('ue.isolation.reload'); } catch (e) { /* private window */ }
+  // Stop at a browser that cannot run the game; the GPU adapter is asked for while the manifest loads
+  ueSteps.set('browser', 'active');
+  const unsupported = window.ueCompat ? window.ueCompat.check() : null;
+  if (unsupported || window.ueCompatOnly) {
+    if (unsupported) { ueSteps.set('browser', 'warn', 'not supported'); fail(unsupported); }
+    return;
+  }
+  // The steps on the loading screen (wasm-play.js), each with what it found
+  const who = window.ueCompat && window.ueCompat.browser ? window.ueCompat.browser() : { name: 'browser', version: '' };
+  const advice = window.ueCompat && window.ueCompat.advice ? window.ueCompat.advice() : null;
+  ueSteps.set('browser', advice ? 'warn' : 'done', (who.name + ' ' + who.version).trim() + ', WebGPU on');
+  if (advice) notice(advice);
+  ueSteps.set('gpu', 'active');
+  ueSteps.set('settings', 'active');
+  const gpuProbe = window.ueCompat && window.ueCompat.probe ? window.ueCompat.probe() : Promise.resolve({ message: null });
+  gpuProbe.then((gpu) => {
+    const a = gpu.adapter;
+    const name = a ? [a.vendor, a.architecture, a.device || a.description].filter(Boolean).join(' ') : '';
+    ueSteps.set('gpu', gpu.message ? 'warn' : 'done', gpu.message ? 'none usable' : (name || 'the browser does not name it') + (a && a.integrated ? ', integrated' : ''));
+  });
+  // The start arguments the compat check picks (the renderer tier when the stage has two, and with the GPU check on, the
+  // starting resolution); the check runs while the files download
+  const startArgs = window.ueCompat && window.ueCompat.startArgs ? window.ueCompat.startArgs() : Promise.resolve([]);
+  startArgs.then(() => {
+    const p = window.ueCompat && window.ueCompat.pick ? window.ueCompat.pick() : { source: 'none' };
+    const renderer = (p.tier === 'desktop' ? 'desktop renderer' : 'mobile renderer') + (p.preset ? ', ' + p.preset : '');
+    const sp = p.screen_percentage ? ', ' + p.screen_percentage + ' % resolution' : '';
+    const detail = p.source === 'measured' && p.bench && p.bench.ms
+      ? `took ${p.bench.total_ms < 1000 ? p.bench.total_ms + ' ms' : (p.bench.total_ms / 1000).toFixed(1) + ' s'}, ${p.bench.ms} ms per test draw: ${renderer}${sp}`
+      : p.source === 'stored' ? `from this browser's last check: ${renderer}${sp}`
+        : p.source === 'forced' ? `set by the link${sp}` : p.tier ? renderer : 'the defaults';
+    ueSteps.set('settings', 'done', detail);
+  }, () => ueSteps.set('settings', 'warn', 'the defaults'));
+  // The later pak chunks' containers (sw.js isLate) load whole once the game is ready; sw.js releases them itself 20 s after
+  // the boot containers are in when the page has not
+  let latePosted = false;
+  const postLate = () => {
+    if (latePosted || !navigator.serviceWorker || !cached) return;   // an uncached load reads the late chunks directly
+    // a page the worker does not control yet posts once it does
+    if (!navigator.serviceWorker.controller) {
+      console.log('LOADTIME late_waiting ' + Math.round(performance.now()));
+      navigator.serviceWorker.addEventListener('controllerchange', postLate, { once: true });
+      return;
+    }
+    latePosted = true;
+    console.log('LOADTIME late_posted ' + Math.round(performance.now()));
+    navigator.serviceWorker.controller.postMessage({ type: 'prefetch-late' });
+  };
+  // The engine's ready event (wasm-play.js lists the names); a Shipping log prints no ready line
+  for (const name of ['ue-ready', 'ue-site-ready', 'ue-interactive']) {
+    window.addEventListener(name, () => { console.log('LOADTIME site_ready ' + Math.round(performance.now())); postLate(); });
+  }
+  // The page's own defaults first (index.html <meta name=ue-args>), e.g. the thread caps Chrome's Worker limit needs
+  const defaults = splitArgs(pageMeta('ue-args'));
+  // UE59 POL-3: arguments for one browser only (<meta name="ue-args-firefox">, -chrome, -safari, -edge), e.g. a cheaper auto
+  // exposure where pipelines compile one at a time: "-ini:Engine:[ConsoleVariables]:r.EyeAdaptation.MethodOverride=2"
+  const browserName = (window.ueCompat && window.ueCompat.browser ? window.ueCompat.browser().name : '').toLowerCase();
+  if (browserName) defaults.push(...splitArgs(pageMeta('ue-args-' + browserName)));
+  const project = pageMeta('ue-project');
+  if (!project || project.includes('%')) {
+    fail('This page names no project (<meta name="ue-project">): stage it with UAT (BuildCookRun -platform=Wasm), which fills it in.');
+    return;
+  }
+  const status = $('status');
+  const canvas = $('canvas');
+  // The render target at most ue-max-dpr device pixels per CSS pixel (default 1)
+  const dpr = Math.min(window.devicePixelRatio || 1, Number(pageMeta('ue-max-dpr')) || 1);
+  canvas.width = Math.round(canvas.clientWidth * dpr);
+  canvas.height = Math.round(canvas.clientHeight * dpr);
+  let manifest = [];
+  let files = [];
+  try {
+    manifest = await (await fetch('wasm-manifest.json', { cache: 'no-cache' })).json();
+    mark('manifest');
+  } catch (e) {
+    console.log('HARNESS ABORT no wasm-manifest.json: ' + e);
+    fail('The game files are missing (wasm-manifest.json): ' + e);
+    return;
+  }
+  let swOff = false;
+  try {
+    files = await (await fetch('wasm-cache.json', { cache: 'no-cache' })).json();
+  } catch (e) {
+    // a stage packaged before wasm-cache.json existed
+  }
+  if (!Array.isArray(files)) { swOff = !!(files && files.sw === 'off'); files = []; }   // {"sw": "off"}: the host's kill switch
+  // Review P7: a file split into parts (a host's per-file limit) loads only through the data cache: without it the game would
+  // stop on a missing file deep in the load
+  const splitFiles = files.filter((f) => Array.isArray(f.parts) && f.parts.length);
+  // The data cache (sw.js): Brotli whole-file loads and a second visit from Cache Storage. On by default; ?sw=0 runs without it
+  // and removes a registered one
+  let cached = false;
+  if ('serviceWorker' in navigator) {
+    if (query.get('sw') === '0' || swOff) {
+      // review P14: a page the worker still controls would keep reading through it: reload once it is gone
+      const controlled = !!navigator.serviceWorker.controller;
+      for (const registration of await navigator.serviceWorker.getRegistrations()) await registration.unregister();
+      let reloaded = false;
+      try { reloaded = sessionStorage.getItem('ue.sw.unregistered') === '1'; } catch (e) { reloaded = true; }
+      if (controlled && !reloaded) {
+        try { sessionStorage.setItem('ue.sw.unregistered', '1'); } catch (e) { /* private window */ }
+        location.reload();
+        return;
+      }
+    } else {
+      try {
+        // ?swranges=wait registers the worker that waits for the whole-file load instead of reading ranges from the network
+        const registration = await navigator.serviceWorker.register(swUrl());
+        // QA-0057 (a reload of a page whose worker was already active, and a hard reload, which the worker never controls,
+        // waited here for ever at "Starting..."): a first install waits for the worker's claim (up to 15 s); an already active
+        // worker that does not control the page gets a second for it, then this load runs uncached (the fetch backend reads the
+        // network directly)
+        if (!navigator.serviceWorker.controller) {
+          await new Promise(resolve => {
+            navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true });
+            setTimeout(resolve, registration.active ? 1000 : 15000);
+          });
+        }
+        if (navigator.serviceWorker.controller) {
+          cached = true;
+          mark('sw');
+          // Review P2: first the list this page read, so the worker serves this page (and its Workers) that build's files
+          // even after a deploy or a worker restart; then every game file's whole-file load (sw.js prefetch)
+          navigator.serviceWorker.controller.postMessage({ type: 'bind', files });
+          navigator.serviceWorker.controller.postMessage({ type: 'prefetch' });
+          // the desktop tier's loose files (shader libraries) load as soon as the page has picked that tier (sw.js prefetchTier)
+          const controller = navigator.serviceWorker.controller;
+          startArgs.then((args) => { if ((args || []).includes('-WebGPUSM5')) controller.postMessage({ type: 'prefetch-tier', tier: 'desktop' }); }, () => {});
+        } else {
+          console.log('service worker not controlling this load (a hard reload): uncached');
+        }
+      } catch (e) {
+        console.log('service worker unavailable: ' + e);
+      }
+    }
+  }
+  try { sessionStorage.removeItem('ue.sw.unregistered'); } catch (e) { /* private window */ }
+  if (!cached && splitFiles.length) {
+    fail('This site splits large game files into parts, which only the page\'s data cache (service worker) can join, and it is not running'
+      + (query.get('sw') === '0' ? ' (?sw=0 turned it off)' : '') + '. Reload the page; if this repeats, the site needs to send the files whole. First: ' + splitFiles[0].url);
+    return;
+  }
+  // Progress: sw.js reports each whole-file load; the total is the game's binaries and containers, counted as they travel: a
+  // file's Brotli size ("br" in wasm-cache.json, 0 for one served as it is), so the page counts wire bytes, not unpacked
+  // bytes. sw.js reports unpacked bytes, scaled here by each file's ratio. The later pak chunks' containers (sw.js isLate) load
+  // after the game is ready, in the background, so the step and the bar count the start-up bytes only
+  const late = (url) => /\/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$/i.test(url);
+  window.ueStageFiles = files.filter((f) => /\/Binaries\/Wasm\//.test(f.url)).map((f) => ({ url: f.url, sha1: f.sha1 }));   // POL-40
+  const needed = files.filter(f => (/\/Binaries\/Wasm\/[^/]+\.(js|wasm)$/.test(f.url) || /\/Content\/Paks\//.test(f.url)) && !late(f.url));
+  const wire = f => f.br || f.size;
+  const total = needed.reduce((sum, f) => sum + wire(f), 0);
+  const byUrl = new Map(needed.map(f => [new URL(f.url, location.href).href, f]));
+  const loaded = new Map();
+  let downloaded = false;
+  ueSteps.set('download', 'active', total ? megabytes(total) + ' MB' : '');
+  if (cached) {
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      const data = event.data || {};
+      if (data.type === 'log') { console.log(data.text); return; }
+      // UE59 POL-12: the worker could not keep the files (storage full) or was turned off by the host
+      if (data.type === 'storage-low') { notice(T('This browser has no room to keep the game, so it downloads again on the next visit.')); return; }
+      if (data.type === 'sw-off') { console.log('PAGE SW_OFF: the data cache is off for this site; this load runs uncached'); return; }
+      if (data.type !== 'progress') return;
+      const f = byUrl.get(data.url);
+      if (!f) return;
+      loaded.set(data.url, f.size ? Math.min(data.loaded, f.size) * wire(f) / f.size : 0);
+      const sum = [...loaded.values()].reduce((a, b) => a + b, 0);
+      if (!total || downloaded) return;
+      progress(`Downloading ${megabytes(sum)} of ${megabytes(total)} MB` + (data.cached ? ' (from this browser)' : ''), 0.05 + 0.7 * sum / total);
+      downloaded = sum >= 0.999 * total;
+      ueSteps.set('download', downloaded ? 'done' : 'active', `${megabytes(sum)} of ${megabytes(total)} MB` + (data.cached ? ', from this browser' : ''));
+    });
+  }
+  progress(cached ? 'Downloading...' : 'Downloading the game...', 0.02);
+  // Frames capped at the display's rate, measured by index.html with requestAnimationFrame (t.MaxFPS; a non-Shipping -ini
+  // override, so Shipping needs the RHI's own present pacing: POL-18)
+  if (window.ueDisplayHzReady) await Promise.race([window.ueDisplayHzReady, new Promise((r) => setTimeout(r, 1000))]);
+  if (window.ueDisplayHz) defaults.push('-ini:Engine:[ConsoleVariables]:t.MaxFPS=' + window.ueDisplayHz);
+  // The stage's UECommandLine.txt (UAT writes it: the map and the project's arguments), as a native game reads it. The query's
+  // arguments go first: UE takes a map only from the first token and reads a flag's first occurrence, so ?args=/Game/Maps/X
+  // opens that map and a query flag overrides a staged one or a default. -project= is a native path, left out
+  const staged = await fetch('UECommandLine.txt', { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
+  const stagedArgs = splitArgs(staged).filter((a) => !/^-project=/i.test(a));
+  const queryArgs = linkArgs(splitArgs(query.get('args') || ''));
+  const isMap = (a) => a && !a.startsWith('-');
+  const map = isMap(queryArgs[0]) ? queryArgs.shift() : isMap(stagedArgs[0]) ? stagedArgs.shift() : null;
+  if (isMap(stagedArgs[0])) stagedArgs.shift();
+  if (staged) console.log('LOADTIME staged_cmdline ' + Math.round(performance.now()) + ' ' + staged.trim());
+  // window.ueExtraArgs: arguments a page script adds before the game starts (an intro shell, a bench)
+  // UE59 POL-47: the browser's language for the engine (navigator.language is not readable from the engine's pthreads), unless
+  // the link or the stage names a culture. Review P32: as a default the engine applies only when the player has no saved
+  // culture (WasmPage: -WebBrowserLang); -culture= would override the player's choice on every visit
+  if (![...queryArgs, ...stagedArgs, ...defaults].some((a) => /^-culture=/i.test(a)) && /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/.test(navigator.language || '')) defaults.push('-WebBrowserLang=' + navigator.language);
+  // POL-5 / review P31: an intro shell sets window.ueExtraArgs; wait for its script (at most 3 s) so a cached load does not
+  // build the command line before it ran
+  if (window.ueShellReady) await Promise.race([window.ueShellReady, new Promise((r) => setTimeout(r, 3000))]);
+  const args = (map ? [map] : []).concat(queryArgs, stagedArgs, window.ueExtraArgs || [], defaults,
+    // -ForceRes: the display metrics report r.SetRes' 1280x720, so without it the engine picked a smaller window (888x500);
+    // the canvas is already at most ue-max-dpr device pixels per CSS pixel
+    ['-resx=' + canvas.width, '-resy=' + canvas.height, '-windowed', '-ForceRes'],
+    // the harness's own arguments (wasm-harness.js: the page's time origin for the engine's boot markers)
+    (window.__harness && window.__harness.ueArgs) || []);
+  window.Module = {
+    arguments: args,
+    canvas: canvas,
+    wasmManifest: manifest.map(e => ({ path: e.path, url: e.url, size: e.size, late: e.late })),   // late: the small-chunk fetch backend
+    locateFile: (file) => project + '/Binaries/Wasm/' + file,
+    print: t => {
+      mark('first_print');
+      rememberLine(t);   // POL-40: the last engine lines for an error report
+      if (!logPrinting) logPrinting = true;   // QA-0058: this build's log reaches the page, so the cover waits for the ready line
+      const failure = classifyLine(t);
+      if (failure) failKind(failure, t);
+      // The ready line (wasm-play.js): 'UE_RUN READY' from the engine's page bridge; the older names for one release
+      if (t.includes('UE_RUN READY') || t.includes('LOADING_READY') || t.includes('FNAD_INTERACTIVE'))
+      {
+        mark('ready_line');
+        gameReady();
+        // the game is up: the later pak chunks' containers load now (sw.js 'prefetch-late')
+        postLate();
+      }
+      console.log(t);
+    },
+    printErr: t => { rememberLine(t); const failure = classifyLine(t); if (failure) failKind(failure, t); console.error(t); },
+    onAbort: m => { console.log('HARNESS ABORT ' + m); fail(String(m || 'aborted')); },
+    // UE59 POL-8: Emscripten's exit (the engine called exit after RequestExit) ends the game like 'ue-exit'
+    onExit: code => gameEnded(Number(code) || 0),
+    setStatus: t => { status.textContent = t; },
+    // The files are in and the runtime is up; the engine now starts and loads the startup level under the cover (siteStarted,
+    // wasm-play.js). No page fallback for the late chunks here: sw.js releases them 20 s after the boot containers
+    onRuntimeInitialized: () => {
+      mark('runtime');
+      if (!cached) ueSteps.set('download', 'done', total ? megabytes(total) + ' MB' : '');   // no worker, no byte counts
+      ueSteps.set('engine', 'done', ueSteps.took('engine'));
+      progress('Loading the level...', 0.8);
+      siteStarted(/firefox/i.test(navigator.userAgent) ? 12 : 4);
+    },
+  };
+  window.addEventListener('error', (event) => { if (event.message && /Aborted|RuntimeError/.test(event.message)) fail(event.message); });
+  const gpu = await gpuProbe;
+  if (gpu.message) {
+    fail(gpu.message);
+    return;
+  }
+  for (const warning of window.ueCompat && window.ueCompat.warnings ? window.ueCompat.warnings(gpu.adapter) : []) console.log('WEB_COMPAT warning: ' + warning);
+  const script = document.createElement('script');
+  // The game's script: <Game>.js (Development) or <Game>-Wasm-<Config>.js, as wasm-cache.json lists it
+  // (review P13: by name, not the first .js there, which could be a worklet or worker script). <Game> is the game
+  // target's name (ue-game, e.g. LyraGame for project Lyra); a page staged without it uses the project's name
+  const gameMeta = pageMeta('ue-game');
+  const game = gameMeta && !gameMeta.startsWith('%') ? gameMeta : project;
+  const scriptName = new RegExp('^' + game.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:-Wasm-[A-Za-z]+)?\\.js$');
+  const listed = files.find(f => f.url.startsWith(project + '/Binaries/Wasm/') && scriptName.test(f.url.split('/').pop()));
+  const scriptUrl = listed ? listed.url : project + '/Binaries/Wasm/' + game + '.js';
+  // Fetch the game script once and hand the same Blob URL to every pthread Worker (Module.mainScriptUrlOrBlob): the pool
+  // otherwise refetches it per Worker (56 x 273 KB on one game). ?blob=0 loads it by URL
+  script.src = scriptUrl;
+  if (query.get('blob') !== '0') {
+    try {
+      const response = await fetch(scriptUrl);
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const text = await response.text();
+      // A script linked without mainScriptUrlOrBlob in INCOMING_MODULE_JS_API does not read it, and its ASSERTIONS build aborts
+      // when the property is set (ignoredModuleProp("mainScriptUrlOrBlob")): use the Blob only for a script that reads it
+      const readsBlob = /Module\[["']mainScriptUrlOrBlob["']\]|Module\.mainScriptUrlOrBlob\b/.test(text)
+        && !/ignoredModuleProp\(["']mainScriptUrlOrBlob["']\)/.test(text);
+      if (readsBlob) {
+        script.src = window.Module.mainScriptUrlOrBlob = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+      }
+    } catch (e) {
+      console.log('game script Blob unavailable, loading by URL: ' + e);
+    }
+  }
+  script.onload = async () => {
+    mark('script');
+    ueSteps.set('engine', 'active');
+    coverTo('engine');
+    progress('Starting the engine...', 0.76);
+    // review P8: a throw in the GPU check (or a bench script) starts the game with the defaults instead of stopping silently
+    let picked = [];
+    try { picked = await startArgs; } catch (e) { console.log('WEB_COMPAT start arguments failed, using the defaults: ' + e); }
+    window.Module.arguments.push(...picked);
+    if (window.ueBench && window.ueBench.args) window.Module.arguments.push(...window.ueBench.args);   // a staged wasm-bench.js
+    try { createUEModule(window.Module).catch(e => fail(String(e))); } catch (e) { fail(String(e)); }
+  };
+  script.onerror = () => fail('The game script could not be loaded: ' + script.src);
+  document.body.appendChild(script);
+})();

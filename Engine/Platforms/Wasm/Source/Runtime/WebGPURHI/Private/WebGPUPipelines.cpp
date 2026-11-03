@@ -1,0 +1,1216 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// web-lanes-0: the pipeline cache (lane B1). Split out of WebGPUCommands.cpp unchanged, with the cache moved out of the
+// executor state into this file.
+
+#include "WebGPUPipelines.h"
+#include "WebGPUPipelinePrewarm.h"
+#include "WebGPUStats.h"
+#include "Misc/Crc.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ScopeLock.h"
+#include <atomic>
+
+using namespace UE::WebGPU;
+
+/** w163: render pipelines a draw is waiting for (skipped while they compile), and all such skipped draws (the loading cover
+ *  waits for the first; the game reports the second after the lift: no pop-in) */
+extern std::atomic<int32> GWantedRenderPipelines;
+extern std::atomic<int32> GDrawsSkippedPending;
+
+namespace
+{
+	/** The `@location(N)` attributes of a parameter or member list and each one's `@interpolate(...)` (empty: perspective) */
+	void CollectInterpolation(const FString& Text, TMap<int32, FString>& Out)
+	{
+		for (int32 At = Text.Find(TEXT("@location(")); At != INDEX_NONE; At = Text.Find(TEXT("@location("), ESearchCase::CaseSensitive, ESearchDir::FromStart, At + 10))
+		{
+			const int32 Location = FCString::Atoi(*Text + At + 10);
+			const int32 Colon = Text.Find(TEXT(":"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At);
+			const FString Attributes = Text.Mid(At, Colon == INDEX_NONE ? 64 : Colon - At);
+			const int32 Interp = Attributes.Find(TEXT("@interpolate("));
+			Out.Add(Location, Interp == INDEX_NONE ? FString() : Attributes.Mid(Interp, Attributes.Find(TEXT(")"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Interp) - Interp + 1));
+		}
+	}
+
+	/** The body of `struct Name { ... }` in WGSL text, empty when there is none */
+	FString StructBody(const FString& Wgsl, const FString& Name, int32* OutStart = nullptr, int32* OutEnd = nullptr)
+	{
+		const int32 At = Wgsl.Find(FString::Printf(TEXT("struct %s {"), *Name), ESearchCase::CaseSensitive);
+		if (At == INDEX_NONE)
+		{
+			return FString();
+		}
+		const int32 Open = Wgsl.Find(TEXT("{"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At);
+		const int32 Close = Wgsl.Find(TEXT("\n}"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Open);
+		if (OutStart) { *OutStart = Open + 1; }
+		if (OutEnd) { *OutEnd = Close; }
+		return Close == INDEX_NONE ? FString() : Wgsl.Mid(Open + 1, Close - Open - 1);
+	}
+
+	/** The parameter list of `fn Entry(...)` and the text after it up to the body's `{` */
+	bool EntrySignature(const FString& Wgsl, const FAnsiString& Entry, FString& OutParams, FString& OutReturn)
+	{
+		const int32 At = Wgsl.Find(FString::Printf(TEXT("fn %hs("), *Entry), ESearchCase::CaseSensitive);
+		if (At == INDEX_NONE)
+		{
+			return false;
+		}
+		const int32 Open = Wgsl.Find(TEXT("("), ESearchCase::CaseSensitive, ESearchDir::FromStart, At);
+		int32 Depth = 0, Close = INDEX_NONE;
+		for (int32 Index = Open; Index < Wgsl.Len(); ++Index)
+		{
+			Depth += Wgsl[Index] == TEXT('(') ? 1 : (Wgsl[Index] == TEXT(')') ? -1 : 0);
+			if (Depth == 0) { Close = Index; break; }
+		}
+		const int32 Body = Close == INDEX_NONE ? INDEX_NONE : Wgsl.Find(TEXT("{"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Close);
+		if (Body == INDEX_NONE)
+		{
+			return false;
+		}
+		OutParams = Wgsl.Mid(Open + 1, Close - Open - 1);
+		OutReturn = Wgsl.Mid(Close + 1, Body - Close - 1);
+		return true;
+	}
+
+	/**
+	 * w177 (the desktop tier on WebGPU): D3D lets the pixel shader's inputs decide each varying's interpolation (UE's vertex
+	 * shaders often write `noperspective` outputs that the pixel shader reads without it), while WebGPU rejects a pipeline
+	 * whose vertex output and fragment input differ ("interpolation type (Linear) ... different from ... (Perspective)"; the
+	 * deferred lights' pipelines failed). The vertex module, with each output's @interpolate made the pixel shader's for that
+	 * location; cached per pixel shader interpolation set.
+	 */
+	WGPUShaderModule VertexModuleMatching(FWebGPUShaderData* VS, FWebGPUShaderData* PS)
+	{
+		WGPUShaderModule Base = VS->ModuleNow();
+		if (!PS || !Base)
+		{
+			return Base;
+		}
+		const FString Fragment(PS->View.Code);
+		FString Params, Return;
+		if (!EntrySignature(Fragment, PS->EntryPoint, Params, Return))
+		{
+			return Base;
+		}
+		TMap<int32, FString> Wanted;
+		CollectInterpolation(Params, Wanted);
+		// Inputs in a struct parameter (`v : SomeIn`): its members
+		for (int32 At = Params.Find(TEXT(":")); At != INDEX_NONE; At = Params.Find(TEXT(":"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At + 1))
+		{
+			FString Type = Params.Mid(At + 1).TrimStart();
+			int32 End = 0;
+			while (End < Type.Len() && (FChar::IsAlnum(Type[End]) || Type[End] == TEXT('_'))) { ++End; }
+			Type.LeftInline(End);
+			if (!Type.IsEmpty())
+			{
+				CollectInterpolation(StructBody(Fragment, Type), Wanted);
+			}
+		}
+		if (Wanted.Num() == 0)
+		{
+			return Base;
+		}
+		FString Vertex(VS->View.Code);
+		FString VSParams, VSReturn;
+		if (!EntrySignature(Vertex, VS->EntryPoint, VSParams, VSReturn))
+		{
+			return Base;
+		}
+		FString OutType = VSReturn.Replace(TEXT("->"), TEXT("")).TrimStartAndEnd();
+		int32 Start = INDEX_NONE, End = INDEX_NONE;
+		const FString Body = StructBody(Vertex, OutType, &Start, &End);
+		if (Body.IsEmpty())
+		{
+			return Base;
+		}
+		TMap<int32, FString> Have;
+		CollectInterpolation(Body, Have);
+		uint32 Key = 0x1A7E5;
+		bool bDiffers = false;
+		for (const TPair<int32, FString>& Pair : Wanted)
+		{
+			const FString* Current = Have.Find(Pair.Key);
+			bDiffers |= Current && *Current != Pair.Value;
+			Key = HashCombine(Key, HashCombine(uint32(Pair.Key), GetTypeHash(Pair.Value)));
+		}
+		if (!bDiffers)
+		{
+			return Base;
+		}
+		if (WGPUShaderModule* Found = VS->Variants.Find(Key))
+		{
+			return *Found;
+		}
+		TArray<FString> Lines;
+		Body.ParseIntoArrayLines(Lines, false);
+		for (FString& Line : Lines)
+		{
+			const int32 At = Line.Find(TEXT("@location("));
+			if (At == INDEX_NONE)
+			{
+				continue;
+			}
+			const FString* Target = Wanted.Find(FCString::Atoi(*Line + At + 10));
+			if (!Target)
+			{
+				continue;
+			}
+			const int32 Interp = Line.Find(TEXT("@interpolate("));
+			if (Interp != INDEX_NONE)
+			{
+				const int32 Close = Line.Find(TEXT(")"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Interp);
+				Line = Line.Left(Interp) + Line.Mid(Close + 1);
+			}
+			const int32 AfterLocation = Line.Find(TEXT(")"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At) + 1;
+			Line = Line.Left(AfterLocation) + (Target->IsEmpty() ? FString() : TEXT(" ") + *Target) + Line.Mid(AfterLocation);
+		}
+		const FString Patched = Vertex.Left(Start) + TEXT("\n") + FString::Join(Lines, TEXT("\n")) + Vertex.Mid(End);
+		const FTCHARToUTF8 Utf8(*Patched);
+		WGPUShaderSourceWGSL Code = WGPU_SHADER_SOURCE_WGSL_INIT;
+		Code.code = WGPUStringView{ Utf8.Get(), size_t(Utf8.Length()) };
+		WGPUShaderModuleDescriptor ModuleDesc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+		ModuleDesc.nextInChain = &Code.chain;
+		WGPUShaderModule Module = wgpuDeviceCreateShaderModule(GWebGPU.Device, &ModuleDesc);
+		VS->Variants.Add(Key, Module);
+		return Module;
+	}
+
+	/** w163 (Docs/Plans/browser-port.md P9): render pipelines compile with createRenderPipelineAsync, and a draw whose
+	 *  pipeline is still compiling is skipped (no bind groups, no wait), so a first use costs no frame time. The browser
+	 *  compiles a sync pipeline at the next submit, which made the loading cover's 1.7-5 s frames. */
+	TAutoConsoleVariable<int32> CVarAsyncPipelines(
+		TEXT("r.WebGPU.AsyncPipelines"), 1,
+		TEXT("1: create render pipelines asynchronously and skip their draws until they are ready (0: create at the first draw;")
+		TEXT(" -WebGPUSyncPipelines sets 0, the route for Shipping, which ignores cvar overrides). Default 1: the EMA A/B")
+		TEXT(" (w163, L4) cut the cold load's worst frame from 4.7-5.3 s to 1.2-1.3 s"),
+		ECVF_Default);
+
+	/** w163: compute pipelines a prewarm is still compiling (read only; the loading cover counts them). A dispatch that
+	 *  comes first makes its pipeline synchronously */
+	int32 GPendingComputePipelines = 0;
+	/** The count itself: raised when a prewarm is queued (the game thread), so a bake that checks right after the queueing
+	 *  sees it before the executor ran the request (EMA w163-15b: the bake was queued 0.19 s after the prewarm, before the
+	 *  executor counted it); the cvar mirrors it */
+	std::atomic<int32> GComputeInFlight{0};
+	void ComputeInFlight(int32 Delta) { GPendingComputePipelines = GComputeInFlight.fetch_add(Delta) + Delta; }
+	FAutoConsoleVariableRef CVarPendingComputePipelines(
+		TEXT("r.WebGPU.PendingComputePipelines"), GPendingComputePipelines,
+		TEXT("Compute pipelines being compiled asynchronously by a prewarm (WebGPUPrewarmComputePipeline)"),
+		ECVF_ReadOnly);
+
+	/** Render pipelines still compiling; the loading cover waits for 0 (r.WebGPU.PendingPipelines, read only) */
+	int32 GPendingPipelines = 0;
+	FAutoConsoleVariableRef CVarPendingPipelines(
+		TEXT("r.WebGPU.PendingPipelines"), GPendingPipelines,
+		TEXT("Render pipelines being compiled asynchronously (r.WebGPU.AsyncPipelines)"),
+		ECVF_ReadOnly);
+
+	/** w163: render pipeline creation statistics, logged each time the async queue drains ("WebGPU pipelines: ...") */
+	struct FPipelineStats
+	{
+		int32 Created = 0;          // render pipelines created, sync and async
+		int32 BatchDone = 0;        // async completions since the last log
+		double BatchFirstS = -1.0;  // the batch's first request
+		double BatchSumMs = 0.0, BatchMaxMs = 0.0;
+		TMap<uint32, double> StartS; // pending key -> request time
+		// -WebGPUPipelineLog: what makes pipelines distinct (shader pairs, layout signatures, pass formats, states)
+		TSet<uint64> ShaderPairs, SignaturePairs, PassFormats, States;
+	};
+	FPipelineStats& PipelineStats()
+	{
+		static FPipelineStats Stats;
+		return Stats;
+	}
+
+	/** The render and compute pipelines, by key */
+	TMap<uint32, FCachedPipeline>& Pipelines()
+	{
+		static TMap<uint32, FCachedPipeline> Cache;
+		return Cache;
+	}
+
+	/** w163 (Docs/Plans/web-startup-w163.md C3): a shader's content hash for the key, so a prewarmed pipeline and the draw
+	 *  that later needs it meet (two RHI shaders with one hash are the same WGSL) */
+	uint32 ShaderKeyOf(FRHIShader* Shader)
+	{
+		if (!Shader) { return 0u; }
+		const auto Hash = Shader->GetHash();
+		return FCrc::MemCrc32(&Hash, sizeof(Hash));
+	}
+
+	/** A layout entry as 12 integers (the record's "layouts" and FWebGPUPrewarmDesc::LayoutWords) and back */
+	constexpr int32 LayoutEntryWords = 12;
+	void AppendLayoutWords(const WGPUBindGroupLayoutEntry& E, FString& Out)
+	{
+		Out += FString::Printf(TEXT("%u,%u,%u,%u,%llu,%u,%u,%u,%u,%u,%u,%u"), E.binding, uint32(E.visibility), uint32(E.buffer.type),
+			E.buffer.hasDynamicOffset ? 1u : 0u, (unsigned long long)E.buffer.minBindingSize, uint32(E.sampler.type), uint32(E.texture.sampleType),
+			uint32(E.texture.viewDimension), E.texture.multisampled ? 1u : 0u, uint32(E.storageTexture.access), uint32(E.storageTexture.format),
+			uint32(E.storageTexture.viewDimension));
+	}
+	TArray<WGPUBindGroupLayoutEntry> LayoutFromWords(const TArray<uint32>& Words)
+	{
+		TArray<WGPUBindGroupLayoutEntry> Entries;
+		for (int32 At = 0; At + LayoutEntryWords <= Words.Num(); At += LayoutEntryWords)
+		{
+			WGPUBindGroupLayoutEntry E = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+			E.binding = Words[At];
+			E.visibility = WGPUShaderStage(Words[At + 1]);
+			E.buffer.type = WGPUBufferBindingType(Words[At + 2]);
+			E.buffer.hasDynamicOffset = Words[At + 3] != 0;
+			E.buffer.minBindingSize = Words[At + 4];
+			E.sampler.type = WGPUSamplerBindingType(Words[At + 5]);
+			E.texture.sampleType = WGPUTextureSampleType(Words[At + 6]);
+			E.texture.viewDimension = WGPUTextureViewDimension(Words[At + 7]);
+			E.texture.multisampled = Words[At + 8] != 0;
+			E.storageTexture.access = WGPUStorageTextureAccess(Words[At + 9]);
+			// A warm list recorded with texture-formats-tier1 names formats a device without it cannot store to (w174: Firefox
+			// rejected the rg11b10ufloat layout of compute 348cd734): the stand-in the textures are made as
+			E.storageTexture.format = WGPUTextureFormat(Words[At + 10]);
+			if (!GWebGPU.bTier1Formats && E.storageTexture.format != WGPUTextureFormat_Undefined)
+			{
+				E.storageTexture.format = WebGPUCoreStorageFormat(E.storageTexture.format);
+			}
+			E.storageTexture.viewDimension = WGPUTextureViewDimension(Words[At + 11]);
+			Entries.Add(E);
+		}
+		return Entries;
+	}
+
+	/** The -WebGPUSubmit levers make uniform bindings dynamic or static, so the layouts differ by lever set (w167): a
+	 *  record names its set, and the game's driver replays only lines made under the current one */
+	const FString& LeverSet()
+	{
+		// w167: the layout set, not the raw list. Only bgcache changes the layouts (uniform bindings take dynamic offsets);
+		// the default set keeps the empty key the staged records carry. The raw list was read up to its first comma (EMA), so
+		// any explicit list keyed as "ring" and found no records: the prewarm was off in every explicit-list arm
+		static const FString Levers = SubmitLevers().bBindGroupCache ? FString() : FString(TEXT("nobgcache"));
+		return Levers;
+	}
+
+	/** -WebGPUPipelineRecord: one line per new render pipeline, taken by the game (WebGPUTakeRecordedPipelines) */
+	struct FPipelineRecord
+	{
+		FCriticalSection Lock;
+		TArray<FString> Lines;
+	};
+	FPipelineRecord& PipelineRecord()
+	{
+		static FPipelineRecord Record;
+		return Record;
+	}
+	bool Recording()
+	{
+		static const bool bRecord = FParse::Param(FCommandLine::Get(), TEXT("WebGPUPipelineRecord"));
+		return bRecord;
+	}
+
+	FString HashText(FRHIShader* Shader)
+	{
+		if (!Shader) { return FString(); }
+		const auto Hash = Shader->GetHash();
+		return BytesToHex(reinterpret_cast<const uint8*>(&Hash), sizeof(Hash));
+	}
+
+	/** The pipeline's full description as one JSON line: what the game needs to recreate it (WebGPUPipelinePrewarm.h) */
+	/** UE59 R5: set by WebGPUPrewarmRenderPipeline around its FindOrCreateRenderPipeline call (executor only) */
+	bool GInRenderPrewarm = false;
+
+	FString RecordLine(uint32 Key, const FGraphicsPipelineStateInitializer& Init, const FStageGroup (&Groups)[2])
+	{
+		FExecState& S = Exec();
+		FString Line = FString::Printf(TEXT("{\"key\":%u,\"vs\":\"%s\",\"ps\":\"%s\",\"prim\":%d,\"sig\":[%u,%u],\"depth\":%d,\"samples\":%u,\"colors\":["),
+			Key, *HashText(Init.BoundShaderState.VertexShaderRHI), *HashText(Init.BoundShaderState.PixelShaderRHI), int32(Init.PrimitiveType),
+			Groups[0].Signature, Groups[1].Signature, int32(S.DepthFormat), S.SampleCount);
+		for (int32 Index = 0; Index < S.ColorFormats.Num(); ++Index)
+		{
+			Line += FString::Printf(TEXT("%s%d"), Index ? TEXT(",") : TEXT(""), int32(S.ColorFormats[Index]));
+		}
+		Line += TEXT("],\"elements\":[");
+		if (FWebGPUVertexDeclaration* Declaration = static_cast<FWebGPUVertexDeclaration*>(Init.BoundShaderState.VertexDeclarationRHI))
+		{
+			for (int32 Index = 0; Index < Declaration->Elements.Num(); ++Index)
+			{
+				const FVertexElement& E = Declaration->Elements[Index];
+				Line += FString::Printf(TEXT("%s[%d,%d,%d,%d,%d,%d]"), Index ? TEXT(",") : TEXT(""), int32(E.StreamIndex), int32(E.Offset), int32(E.Type),
+					int32(E.AttributeIndex), int32(E.Stride), E.bUseInstanceIndex ? 1 : 0);
+			}
+		}
+		Line += TEXT("]");
+		if (FWebGPUBlendState* Blend = static_cast<FWebGPUBlendState*>(Init.BlendState))
+		{
+			const FBlendStateInitializerRHI& B = Blend->Initializer;
+			Line += FString::Printf(TEXT(",\"blend\":[%d,%d"), B.bUseIndependentRenderTargetBlendStates ? 1 : 0, B.bUseAlphaToCoverage ? 1 : 0);
+			for (int32 Index = 0; Index < MaxSimultaneousRenderTargets; ++Index)
+			{
+				const FBlendStateInitializerRHI::FRenderTarget& T = B.RenderTargets[Index];
+				Line += FString::Printf(TEXT(",%d,%d,%d,%d,%d,%d,%d"), int32(T.ColorBlendOp), int32(T.ColorSrcBlend), int32(T.ColorDestBlend), int32(T.AlphaBlendOp),
+					int32(T.AlphaSrcBlend), int32(T.AlphaDestBlend), int32(T.ColorWriteMask));
+			}
+			Line += TEXT("]");
+		}
+		if (FWebGPURasterizerState* Raster = static_cast<FWebGPURasterizerState*>(Init.RasterizerState))
+		{
+			const FRasterizerStateInitializerRHI& R = Raster->Initializer;
+			Line += FString::Printf(TEXT(",\"raster\":[%d,%d,%d,%d,%.9g,%.9g]"), int32(R.FillMode), int32(R.CullMode), int32(R.DepthClipMode), R.bAllowMSAA ? 1 : 0,
+				R.DepthBias, R.SlopeScaleDepthBias);
+		}
+		if (FWebGPUDepthStencilState* Depth = static_cast<FWebGPUDepthStencilState*>(Init.DepthStencilState))
+		{
+			const FDepthStencilStateInitializerRHI& D = Depth->Initializer;
+			Line += FString::Printf(TEXT(",\"ds\":[%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]"), D.bEnableDepthWrite ? 1 : 0, int32(D.DepthTest),
+				D.bEnableFrontFaceStencil ? 1 : 0, int32(D.FrontFaceStencilTest), int32(D.FrontFaceStencilFailStencilOp), int32(D.FrontFaceDepthFailStencilOp),
+				int32(D.FrontFacePassStencilOp), D.bEnableBackFaceStencil ? 1 : 0, int32(D.BackFaceStencilTest), int32(D.BackFaceStencilFailStencilOp),
+				int32(D.BackFaceDepthFailStencilOp), int32(D.BackFacePassStencilOp), int32(D.StencilReadMask), int32(D.StencilWriteMask));
+		}
+		// Both stages' layouts as created (dynamic flags included), for a prewarm whose unbound layout differs
+		Line += TEXT(",\"layouts\":[");
+		for (int32 Stage = 0; Stage < 2; ++Stage)
+		{
+			Line += Stage ? TEXT(",[") : TEXT("[");
+			if (const TArray<WGPUBindGroupLayoutEntry>* Entries = LayoutEntriesFor(Groups[Stage].Signature))
+			{
+				for (int32 Index = 0; Index < Entries->Num(); ++Index)
+				{
+					if (Index) { Line += TEXT(","); }
+					AppendLayoutWords((*Entries)[Index], Line);
+				}
+			}
+			Line += TEXT("]");
+		}
+		// UE59 R5 (review R2 sm5-l43 #1): each stage's storage texture formats, which pick the module variant
+		Line += TEXT("],\"storage\":[");
+		for (int32 Stage = 0; Stage < 2; ++Stage)
+		{
+			Line += Stage ? TEXT(",[") : TEXT("[");
+			for (int32 Index = 0; Index < Groups[Stage].StorageFormats.Num(); ++Index)
+			{
+				Line += FString::Printf(TEXT("%s%u,%u"), Index ? TEXT(",") : TEXT(""), Groups[Stage].StorageFormats[Index].Key, uint32(Groups[Stage].StorageFormats[Index].Value));
+			}
+			Line += TEXT("]");
+		}
+		Line += FString::Printf(TEXT("],\"levers\":\"%s\",\"t\":%.3f}"), *LeverSet(), FPlatformTime::Seconds() - GStartTime);
+		return Line;
+	}
+
+	/** A compute pipeline's description as one JSON line (WebGPUPrewarmComputePipeline) */
+	FString RecordComputeLine(uint32 Key, FWebGPUShaderData* CS, const FStageGroup& Group)
+	{
+		FString Line = FString::Printf(TEXT("{\"key\":%u,\"cs\":\"%s\",\"sig\":%u,\"layout\":["), Key, *HashText(CS->RHIShader), Group.Signature);
+		if (const TArray<WGPUBindGroupLayoutEntry>* Entries = LayoutEntriesFor(Group.Signature))
+		{
+			for (int32 Index = 0; Index < Entries->Num(); ++Index)
+			{
+				if (Index) { Line += TEXT(","); }
+				AppendLayoutWords((*Entries)[Index], Line);
+			}
+		}
+		Line += TEXT("],\"storage\":[");
+		for (int32 Index = 0; Index < Group.StorageFormats.Num(); ++Index)
+		{
+			Line += FString::Printf(TEXT("%s%u,%u"), Index ? TEXT(",") : TEXT(""), Group.StorageFormats[Index].Key, uint32(Group.StorageFormats[Index].Value));
+		}
+		// The entry point, so a list can be checked against the shaders expected (the proctex bake's GenerateCS and others)
+		Line += FString::Printf(TEXT("],\"entry\":\"%hs\",\"levers\":\"%s\",\"t\":%.3f}"), *CS->EntryPoint, *LeverSet(), FPlatformTime::Seconds() - GStartTime);
+		return Line;
+	}
+
+	/** Compute prewarm statistics */
+	std::atomic<int32> GComputeQueued{0};
+	std::atomic<int32> GComputeCreated{0};
+	std::atomic<int32> GComputeReady{0};
+	std::atomic<int32> GComputeLate{0};      // a dispatch arrived first and made the pipeline synchronously
+	std::atomic<int32> GComputeSkipped{0};   // no shader module
+
+	uint32 ComputeKey(FWebGPUShaderData* CS, const FStageGroup& Group)
+	{
+		const uint32 ShaderKey = ShaderKeyOf(CS->RHIShader);
+		const uint32 Key = FCrc::MemCrc32(&ShaderKey, sizeof(ShaderKey), 0x5EED);
+		return FCrc::MemCrc32(&Group.Signature, sizeof(uint32), Key);
+	}
+
+	/** The compute pipeline for a group whose layout is made: synchronous or async (the callback fills Entry->Compute) */
+	WGPUComputePipelineDescriptor ComputeDesc(FWebGPUShaderData* CS, const FStageGroup& Group, WGPUBindGroupLayout (&Layouts)[2], WGPUPipelineLayout& OutLayout)
+	{
+		WGPUPipelineLayoutDescriptor LayoutDesc = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+		LayoutDesc.bindGroupLayoutCount = 1;
+		LayoutDesc.bindGroupLayouts = Layouts;
+		OutLayout = wgpuDeviceCreatePipelineLayout(GWebGPU.Device, &LayoutDesc);
+		WGPUComputePipelineDescriptor Desc = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+		Desc.layout = OutLayout;
+		Desc.compute.module = ModuleFor(CS, Group);
+		Desc.compute.entryPoint = WGPUStringView{ *CS->EntryPoint, size_t(CS->EntryPoint.Len()) };
+		return Desc;
+	}
+
+	/** w163: -WebGPUPipelineTimes, one line per async pipeline when its callback arrives: what it is (render: the vertex and
+	 *  pixel entry points; compute: the entry point), when it was asked for and how long it took (EMA w163-23b: whole launches
+	 *  where every warm-cache pipeline took 3x longer) */
+	bool PipelineTimes()
+	{
+		static const bool bTimes = FParse::Param(FCommandLine::Get(), TEXT("WebGPUPipelineTimes"));
+		return bTimes;
+	}
+	struct FTimedRequest { double StartS = 0.0; FAnsiString What; };
+	TMap<uint32, FTimedRequest>& TimedRequests()   // executor
+	{
+		static TMap<uint32, FTimedRequest> Requests;
+		return Requests;
+	}
+	void TimeRequest(uint32 Key, const char* Kind, const FAnsiString& First, const FAnsiString& Second)
+	{
+		if (!PipelineTimes()) { return; }
+		FTimedRequest& R = TimedRequests().Add(Key);
+		R.StartS = FPlatformTime::Seconds();
+		R.What = FAnsiString(Kind) + " " + First + (Second.Len() ? FAnsiString("/") + Second : FAnsiString());
+	}
+	void TimeCallback(uint32 Key, bool bOk)
+	{
+		if (!PipelineTimes()) { return; }
+		FTimedRequest R;
+		if (!TimedRequests().RemoveAndCopyValue(Key, R)) { return; }
+		UE_LOGF(LogWebGPU, Display, "WebGPU pipeline time: %hs key %08x asked at %.3f s, %.1f ms%hs", *R.What, Key, R.StartS - GStartTime,
+			(FPlatformTime::Seconds() - R.StartS) * 1000.0, bOk ? "" : " (failed)");
+	}
+
+	/** Prewarm statistics (WebGPUPrewarmStats) */
+	std::atomic<int32> GPrewarmQueued{0};
+	std::atomic<int32> GPrewarmCreated{0};
+	std::atomic<int32> GPrewarmSkipped{0};
+	std::atomic<int32> GPrewarmNoModule{0};
+	std::atomic<int32> GPrewarmVertexMismatch{0};
+	std::atomic<int32> GPrewarmPixelMismatch{0};
+	std::atomic<int32> GPrewarmRebuiltLayouts{0};
+
+	WGPUPrimitiveTopology Topology(EPrimitiveType Type)
+	{
+		switch (Type)
+		{
+		case PT_TriangleStrip: return WGPUPrimitiveTopology_TriangleStrip;
+		case PT_LineList: return WGPUPrimitiveTopology_LineList;
+		case PT_PointList: return WGPUPrimitiveTopology_PointList;
+		default: return WGPUPrimitiveTopology_TriangleList;
+		}
+	}
+}
+
+namespace UE::WebGPU
+{
+	bool GPassMustDraw = false;   // WebGPUPipelines.h
+
+	FCachedPipeline* FindOrCreateRenderPipeline(const FGraphicsPipelineStateInitializer& Init, FWebGPUShaderData* VS, FWebGPUShaderData* PS, const FStageGroup (&Groups)[2],
+		WGPUIndexFormat StripIndexFormat)
+	{
+		FExecState& S = Exec();
+		// The large-game web port R2 (W3's c2-28-wasm: "strip primitive topology but a strip index format of Undefined", 19 pipelines unusable
+		// for their indexed draws): a strip pipeline drawn indexed names the index format, which is part of its key
+		if (Init.PrimitiveType != PT_TriangleStrip)
+		{
+			StripIndexFormat = WGPUIndexFormat_Undefined;
+		}
+		// Pipeline key: the initializer's shaders and states, the pass formats and the layout signatures (A.5). States are
+		// keyed by content, not by object: some callers create an equal state each frame (w163-5: 522 of a cold load's 608
+		// pipelines came from one draw whose state objects changed every frame or two)
+		const uint32 StateHashes[4] = {
+			Init.BoundShaderState.VertexDeclarationRHI ? static_cast<FWebGPUVertexDeclaration*>(Init.BoundShaderState.VertexDeclarationRHI)->Hash : 0u,
+			Init.BlendState ? static_cast<FWebGPUBlendState*>(Init.BlendState)->Hash : 0u,
+			Init.RasterizerState ? static_cast<FWebGPURasterizerState*>(Init.RasterizerState)->Hash : 0u,
+			Init.DepthStencilState ? static_cast<FWebGPUDepthStencilState*>(Init.DepthStencilState)->Hash : 0u };
+		// w167 (pipekey, fill-35: the key's CRCs were ~45 ms of a 10 s main-thread window): the key inputs of the last draw by
+		// content (the shaders' hashes, not their objects, whose addresses can be reused), and its key when they match
+		struct FKeyInputs
+		{
+			FShaderHash Shaders[2];
+			uint32 States[4];
+			uint32 PrimitiveType, ColorCount, ColorFormats[8], DepthFormat, SampleCount, Signatures[2], StripIndexFormat;
+		};
+		FKeyInputs Inputs;
+		FMemory::Memzero(Inputs);
+		if (Init.BoundShaderState.VertexShaderRHI) { Inputs.Shaders[0] = Init.BoundShaderState.VertexShaderRHI->GetHash(); }
+		if (Init.BoundShaderState.PixelShaderRHI) { Inputs.Shaders[1] = Init.BoundShaderState.PixelShaderRHI->GetHash(); }
+		FMemory::Memcpy(Inputs.States, StateHashes, sizeof(StateHashes));
+		Inputs.PrimitiveType = uint32(Init.PrimitiveType);
+		Inputs.ColorCount = uint32(FMath::Min(S.ColorFormats.Num(), 8));
+		for (uint32 Index = 0; Index < Inputs.ColorCount; ++Index) { Inputs.ColorFormats[Index] = uint32(S.ColorFormats[Index]); }
+		Inputs.DepthFormat = uint32(S.DepthFormat);
+		Inputs.SampleCount = uint32(S.SampleCount);
+		Inputs.Signatures[0] = Groups[0].Signature;
+		Inputs.Signatures[1] = Groups[1].Signature;
+		Inputs.StripIndexFormat = uint32(StripIndexFormat);
+		static FKeyInputs LastInputs;
+		static uint32 LastKey = 0;
+		static bool bLastValid = false;
+		uint32 Key = 0;
+		if (SubmitLevers().bPipelineKeyMemo && bLastValid && S.ColorFormats.Num() <= 8 && FMemory::Memcmp(&Inputs, &LastInputs, sizeof(Inputs)) == 0)
+		{
+			Key = LastKey;
+		}
+		else
+		{
+			// w163 (C3): the shaders by content hash, not by RHI object, so a prewarmed pipeline is found by its draw
+			const uint32 ShaderKeys[2] = { ShaderKeyOf(Init.BoundShaderState.VertexShaderRHI), ShaderKeyOf(Init.BoundShaderState.PixelShaderRHI) };
+			Key = FCrc::MemCrc32(ShaderKeys, sizeof(ShaderKeys));
+			Key = FCrc::MemCrc32(StateHashes, sizeof(StateHashes), Key);
+			Key = FCrc::MemCrc32(&Init.PrimitiveType, sizeof(Init.PrimitiveType), Key);
+			Key = FCrc::MemCrc32(S.ColorFormats.GetData(), S.ColorFormats.Num() * sizeof(WGPUTextureFormat), Key);
+			Key = FCrc::MemCrc32(&S.DepthFormat, sizeof(S.DepthFormat), Key);
+			Key = FCrc::MemCrc32(&S.SampleCount, sizeof(S.SampleCount), Key);
+			Key = FCrc::MemCrc32(&Groups[0].Signature, sizeof(uint32), Key);
+			Key = FCrc::MemCrc32(&Groups[1].Signature, sizeof(uint32), Key);
+			if (StripIndexFormat != WGPUIndexFormat_Undefined)
+			{
+				Key = FCrc::MemCrc32(&StripIndexFormat, sizeof(StripIndexFormat), Key);   // other pipelines keep their keys (warm lists)
+			}
+			LastInputs = Inputs;
+			LastKey = Key;
+			bLastValid = true;
+		}
+
+		FCachedPipeline* Cached = Pipelines().Find(Key);
+		// A frame that is kept (an automation screenshot, a sky or reflection capture) must not lose a draw to a pipeline still
+		// compiling: such draws make their pipeline synchronously, replacing a pending asynchronous one (whose late result the
+		// callback releases)
+		const bool bMustDraw = (GPassMustDraw || GIsAutomationTesting) && !GInRenderPrewarm;
+		if (Cached && Cached->bPending && bMustDraw)
+		{
+			if (Cached->bWanted)
+			{
+				Cached->bWanted = false;
+				GWantedRenderPipelines.fetch_sub(1);
+			}
+			Pipelines().Remove(Key);
+			Cached = nullptr;
+		}
+		if (!Cached)
+		{
+			FCachedPipeline NewPipeline;
+			NewPipeline.bPrewarm = GInRenderPrewarm;
+			NewPipeline.Layouts[0] = Groups[0].Layout ? Groups[0].Layout : EmptyLayout();
+			NewPipeline.Layouts[1] = Groups[1].Layout ? Groups[1].Layout : EmptyLayout();
+			WGPUPipelineLayoutDescriptor LayoutDesc = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+			LayoutDesc.bindGroupLayoutCount = 2;
+			LayoutDesc.bindGroupLayouts = NewPipeline.Layouts;
+			WGPUPipelineLayout PipelineLayout = wgpuDeviceCreatePipelineLayout(GWebGPU.Device, &LayoutDesc);
+
+			// Vertex buffers from the declaration, only the attributes the shader reads
+			FWebGPUVertexDeclaration* Declaration = static_cast<FWebGPUVertexDeclaration*>(Init.BoundShaderState.VertexDeclarationRHI);
+			TArray<WGPUVertexBufferLayout, TInlineAllocator<MaxStreams>> Buffers;
+			TArray<TArray<WGPUVertexAttribute, TInlineAllocator<8>>, TInlineAllocator<MaxStreams>> Attributes;
+			Attributes.SetNum(MaxStreams + 1);
+			TArray<uint32, TInlineAllocator<MaxStreams>> Strides; Strides.SetNumZeroed(MaxStreams);
+			TArray<bool, TInlineAllocator<MaxStreams>> Instanced; Instanced.SetNumZeroed(MaxStreams);
+			TSet<uint8> Provided;
+			if (Declaration)
+			{
+				for (const FVertexElement& Element : Declaration->Elements)
+				{
+					bool bUsed = false;
+					for (const FWebGPUVertexInput& Input : VS->View.VertexInputs)
+					{
+						bUsed |= Input.Location == Element.AttributeIndex;
+					}
+					if (!bUsed || Element.StreamIndex >= MaxStreams)
+					{
+						continue;
+					}
+					WGPUVertexAttribute Attribute = WGPU_VERTEX_ATTRIBUTE_INIT;
+					Attribute.format = WebGPUVertexFormat(EVertexElementType(Element.Type));
+					Attribute.offset = Element.Offset;
+					Attribute.shaderLocation = Element.AttributeIndex;
+					Attributes[Element.StreamIndex].Add(Attribute);
+					Strides[Element.StreamIndex] = Element.Stride;
+					Instanced[Element.StreamIndex] = Element.bUseInstanceIndex != 0;
+					Provided.Add(Element.AttributeIndex);
+				}
+			}
+			for (int32 Stream = 0; Stream < MaxStreams; ++Stream)
+			{
+				WGPUVertexBufferLayout BufferLayout = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+				BufferLayout.arrayStride = Attributes[Stream].Num() ? Strides[Stream] : 0;
+				BufferLayout.stepMode = Attributes[Stream].Num() ? (Instanced[Stream] ? WGPUVertexStepMode_Instance : WGPUVertexStepMode_Vertex) : WGPUVertexStepMode_Undefined;
+				BufferLayout.attributeCount = Attributes[Stream].Num();
+				BufferLayout.attributes = Attributes[Stream].GetData();
+				Buffers.Add(BufferLayout);
+			}
+			// Inputs with no element read a zero buffer (WebGPU requires every input), in the slot after the last stream
+			int32 LastUsed = -1;
+			for (int32 Stream = 0; Stream < MaxStreams; ++Stream)
+			{
+				if (Attributes[Stream].Num())
+				{
+					LastUsed = Stream;
+					NewPipeline.UsedStreamMask |= 1u << Stream;
+				}
+			}
+			for (const FWebGPUVertexInput& Input : VS->View.VertexInputs)
+			{
+				if (!Provided.Contains(Input.Location))
+				{
+					WGPUVertexAttribute Attribute = WGPU_VERTEX_ATTRIBUTE_INIT;
+					Attribute.format = Input.ComponentType == 1 ? WGPUVertexFormat_Sint32x4 : (Input.ComponentType == 2 ? WGPUVertexFormat_Uint32x4 : WGPUVertexFormat_Float32x4);
+					Attribute.offset = 0;
+					Attribute.shaderLocation = Input.Location;
+					Attributes[MaxStreams].Add(Attribute);
+				}
+			}
+			int32 NumBuffers = LastUsed + 1;
+			if (Attributes[MaxStreams].Num())
+			{
+				Buffers.SetNum(LastUsed + 1);
+				WGPUVertexBufferLayout ZeroLayout = WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+				ZeroLayout.arrayStride = 0;
+				ZeroLayout.stepMode = WGPUVertexStepMode_Instance;
+				ZeroLayout.attributeCount = Attributes[MaxStreams].Num();
+				ZeroLayout.attributes = Attributes[MaxStreams].GetData();
+				Buffers.Add(ZeroLayout);
+				NumBuffers = Buffers.Num();
+				NewPipeline.bNeedsZeroStream = true;
+			}
+
+			FWebGPURasterizerState* Raster = static_cast<FWebGPURasterizerState*>(Init.RasterizerState);
+			FWebGPUDepthStencilState* Depth = static_cast<FWebGPUDepthStencilState*>(Init.DepthStencilState);
+			FWebGPUBlendState* Blend = static_cast<FWebGPUBlendState*>(Init.BlendState);
+
+			WGPURenderPipelineDescriptor Desc = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+			Desc.layout = PipelineLayout;
+			// WEB-11 (the large-game web port fc3e1a8's case: a noperspective screen vertex shader with a perspective pixel shader on the mobile tier,
+			// E2's AthenaTestBed): both tiers take the pixel shader's interpolation, as D3D linkage does; The large-game web port's text replacement
+			// (linear dropped in every module) is not taken. A pair that already matches keeps the base module.
+			Desc.vertex.module = VertexModuleMatching(VS, PS);
+			Desc.vertex.entryPoint = WGPUStringView{ *VS->EntryPoint, size_t(VS->EntryPoint.Len()) };
+			Desc.vertex.bufferCount = NumBuffers;
+			Desc.vertex.buffers = Buffers.GetData();
+			Desc.primitive.topology = Topology(Init.PrimitiveType);
+			Desc.primitive.stripIndexFormat = StripIndexFormat;   // The large-game web port R2
+			Desc.primitive.frontFace = WGPUFrontFace_CCW; // as D3D12 (FrontCounterClockwise): WebGPU's NDC has y up, no flip
+			Desc.primitive.cullMode = WGPUCullMode_None;
+			if (Raster)
+			{
+				Desc.primitive.cullMode = Raster->Initializer.CullMode == CM_CW ? WGPUCullMode_Back : (Raster->Initializer.CullMode == CM_CCW ? WGPUCullMode_Front : WGPUCullMode_None);
+				Desc.primitive.unclippedDepth = GWebGPU.bDepthClipControl && Raster->Initializer.DepthClipMode == ERasterizerDepthClipMode::DepthClamp;
+			}
+
+			WGPUDepthStencilState DepthStencil = WGPU_DEPTH_STENCIL_STATE_INIT;
+			if (S.DepthFormat != WGPUTextureFormat_Undefined)
+			{
+				DepthStencil.format = S.DepthFormat;
+				if (Depth)
+				{
+					const FDepthStencilStateInitializerRHI& D = Depth->Initializer;
+					DepthStencil.depthWriteEnabled = D.bEnableDepthWrite ? WGPUOptionalBool_True : WGPUOptionalBool_False;
+					DepthStencil.depthCompare = WebGPUCompare(D.DepthTest);
+					const bool bStencilFormat = S.DepthFormat == WGPUTextureFormat_Depth24PlusStencil8 || S.DepthFormat == WGPUTextureFormat_Depth32FloatStencil8;
+					if (bStencilFormat && (D.bEnableFrontFaceStencil || D.bEnableBackFaceStencil))
+					{
+						DepthStencil.stencilFront = { WebGPUCompare(D.FrontFaceStencilTest), WebGPUStencilOp(D.FrontFaceStencilFailStencilOp), WebGPUStencilOp(D.FrontFaceDepthFailStencilOp), WebGPUStencilOp(D.FrontFacePassStencilOp) };
+						if (D.bEnableBackFaceStencil)
+						{
+							DepthStencil.stencilBack = { WebGPUCompare(D.BackFaceStencilTest), WebGPUStencilOp(D.BackFaceStencilFailStencilOp), WebGPUStencilOp(D.BackFaceDepthFailStencilOp), WebGPUStencilOp(D.BackFacePassStencilOp) };
+						}
+						else
+						{
+							DepthStencil.stencilBack = DepthStencil.stencilFront;
+						}
+						DepthStencil.stencilReadMask = D.StencilReadMask;
+						DepthStencil.stencilWriteMask = D.StencilWriteMask;
+					}
+				}
+				else
+				{
+					DepthStencil.depthWriteEnabled = WGPUOptionalBool_False;
+					DepthStencil.depthCompare = WGPUCompareFunction_Always;
+				}
+				if (Raster)
+				{
+					DepthStencil.depthBias = int32(Raster->Initializer.DepthBias * float(1 << 24));
+					DepthStencil.depthBiasSlopeScale = Raster->Initializer.SlopeScaleDepthBias;
+				}
+				Desc.depthStencil = &DepthStencil;
+			}
+			Desc.multisample.count = S.SampleCount;
+
+			TArray<WGPUColorTargetState, TInlineAllocator<8>> Targets;
+			TArray<WGPUBlendState, TInlineAllocator<8>> BlendStates;
+			BlendStates.SetNum(S.ColorFormats.Num());
+			for (int32 Index = 0; Index < S.ColorFormats.Num(); ++Index)
+			{
+				WGPUColorTargetState Target = WGPU_COLOR_TARGET_STATE_INIT;
+				Target.format = S.ColorFormats[Index];
+				Target.writeMask = WGPUColorWriteMask_All;
+				if (Blend)
+				{
+					const FBlendStateInitializerRHI& B = Blend->Initializer;
+					const FBlendStateInitializerRHI::FRenderTarget& RT = B.RenderTargets[B.bUseIndependentRenderTargetBlendStates ? Index : 0];
+					Target.writeMask = WGPUColorWriteMask((RT.ColorWriteMask & CW_RED ? WGPUColorWriteMask_Red : 0) | (RT.ColorWriteMask & CW_GREEN ? WGPUColorWriteMask_Green : 0)
+						| (RT.ColorWriteMask & CW_BLUE ? WGPUColorWriteMask_Blue : 0) | (RT.ColorWriteMask & CW_ALPHA ? WGPUColorWriteMask_Alpha : 0));
+					const bool bOpaque = RT.ColorBlendOp == BO_Add && RT.ColorSrcBlend == BF_One && RT.ColorDestBlend == BF_Zero
+						&& RT.AlphaBlendOp == BO_Add && RT.AlphaSrcBlend == BF_One && RT.AlphaDestBlend == BF_Zero;
+					if (!bOpaque)
+					{
+						WGPUBlendState& State = BlendStates[Index];
+						State.color = { WebGPUBlendOp(RT.ColorBlendOp), WebGPUBlendFactor(RT.ColorSrcBlend), WebGPUBlendFactor(RT.ColorDestBlend) };
+						State.alpha = { WebGPUBlendOp(RT.AlphaBlendOp), WebGPUBlendFactor(RT.AlphaSrcBlend), WebGPUBlendFactor(RT.AlphaDestBlend) };
+						// WebGPU requires factors One for min/max
+						if (RT.ColorBlendOp == BO_Min || RT.ColorBlendOp == BO_Max) { State.color.srcFactor = State.color.dstFactor = WGPUBlendFactor_One; }
+						if (RT.AlphaBlendOp == BO_Min || RT.AlphaBlendOp == BO_Max) { State.alpha.srcFactor = State.alpha.dstFactor = WGPUBlendFactor_One; }
+						Target.blend = &State;
+					}
+				}
+				// A target the pixel shader writes no output for must not be written (ShaderFormatWGSL records the outputs)
+				if (PS && PS->View.Header && PS->View.Header->Pad[2] == 1 && !(PS->View.Header->Pad[1] & (1u << Index)))
+				{
+					Target.writeMask = WGPUColorWriteMask_None;
+					Target.blend = nullptr;
+				}
+				Targets.Add(Target);
+			}
+			WGPUFragmentState Fragment = WGPU_FRAGMENT_STATE_INIT;
+			if (PS && PS->ModuleNow())
+			{
+				// QA-0040: the variant for the bound storage formats, as compute pipelines take it: a pixel shader's
+				// storage texture declared with DXC's guess (r32uint, r32float) against an R8Uint or R8Unorm one failed the pipeline
+				// ("The layout's binding format ... doesn't match the shader's binding format")
+				Fragment.module = ModuleFor(PS, Groups[1]);
+				Fragment.entryPoint = WGPUStringView{ *PS->EntryPoint, size_t(PS->EntryPoint.Len()) };
+				Fragment.targetCount = Targets.Num();
+				Fragment.targets = Targets.GetData();
+				Desc.fragment = &Fragment;
+			}
+			else if (Targets.Num() > 0)
+			{
+				// A depth-only draw inside a pass with color targets (UE's mobile depth prepass in the base pass): WebGPU wants the
+				// pipeline's targets to match the pass, so an empty fragment stage that writes none of them
+				static WGPUShaderModule NullFragment = nullptr;
+				if (!NullFragment)
+				{
+					const char* Code = "@fragment fn main() {}";
+					WGPUShaderSourceWGSL Source = WGPU_SHADER_SOURCE_WGSL_INIT;
+					Source.code = WGPUStringView{ Code, strlen(Code) };
+					WGPUShaderModuleDescriptor ModuleDesc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+					ModuleDesc.nextInChain = &Source.chain;
+					NullFragment = wgpuDeviceCreateShaderModule(GWebGPU.Device, &ModuleDesc);
+				}
+				for (WGPUColorTargetState& Target : Targets)
+				{
+					Target.writeMask = WGPUColorWriteMask_None;
+					Target.blend = nullptr;
+				}
+				Fragment.module = NullFragment;
+				Fragment.entryPoint = WGPUStringView{ "main", 4 };
+				Fragment.targetCount = Targets.Num();
+				Fragment.targets = Targets.GetData();
+				Desc.fragment = &Fragment;
+			}
+			static const bool bSyncPipelines = FParse::Param(FCommandLine::Get(), TEXT("WebGPUSyncPipelines"));
+			if (!bSyncPipelines && !bMustDraw && CVarAsyncPipelines.GetValueOnAnyThread() != 0)
+			{
+				// The callback runs on the executor: Wasm, the main thread's event loop between drains; native, the
+				// executor's ProcessEvents while an async operation is outstanding
+				NewPipeline.bPending = true;
+				++GPendingPipelines;
+				{
+					FPipelineStats& Stats = PipelineStats();
+					const double NowS = FPlatformTime::Seconds();
+					Stats.StartS.Add(Key, NowS);
+					TimeRequest(Key, "render", VS->EntryPoint, PS ? PS->EntryPoint : FAnsiString());
+					if (Stats.BatchFirstS < 0.0) { Stats.BatchFirstS = NowS; }
+				}
+				GWebGPUExecutor.BeginAsync();
+				WGPUCreateRenderPipelineAsyncCallbackInfo Callback = WGPU_CREATE_RENDER_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+		#if PLATFORM_WASM
+				Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+		#else
+				Callback.mode = WGPUCallbackMode_AllowProcessEvents;
+		#endif
+				Callback.userdata1 = reinterpret_cast<void*>(uintptr_t(Key));
+				Callback.callback = [](WGPUCreatePipelineAsyncStatus Status, WGPURenderPipeline Pipeline, WGPUStringView Message, void* User1, void*)
+				{
+					--GPendingPipelines;
+					GWebGPUExecutor.EndAsync();
+					{
+						FPipelineStats& Stats = PipelineStats();
+						const double NowS = FPlatformTime::Seconds();
+						double StartedS = NowS;
+						Stats.StartS.RemoveAndCopyValue(uint32(uintptr_t(User1)), StartedS);
+						TimeCallback(uint32(uintptr_t(User1)), Status == WGPUCreatePipelineAsyncStatus_Success);
+						const double Ms = (NowS - StartedS) * 1000.0;
+						if (Recording())
+						{
+							// w163: each pipeline's request-to-callback time, so a prewarm can start the slowest first
+							FString Line = FString::Printf(TEXT("{\"compiled\":%u,\"ms\":%.1f}"), uint32(uintptr_t(User1)), Ms);
+							FScopeLock Lock(&PipelineRecord().Lock);
+							PipelineRecord().Lines.Add(MoveTemp(Line));
+						}
+						++Stats.BatchDone;
+						Stats.BatchSumMs += Ms;
+						Stats.BatchMaxMs = FMath::Max(Stats.BatchMaxMs, Ms);
+						if (GPendingPipelines == 0)
+						{
+							UE_LOGF(LogWebGPU, Display, "WebGPU pipelines: %d created; async batch of %d drained in %.0f ms (request to callback: mean %.1f ms, max %.1f ms)",
+								Stats.Created, Stats.BatchDone, (NowS - Stats.BatchFirstS) * 1000.0, Stats.BatchSumMs / FMath::Max(1, Stats.BatchDone), Stats.BatchMaxMs);
+							Stats.BatchDone = 0; Stats.BatchFirstS = -1.0; Stats.BatchSumMs = 0.0; Stats.BatchMaxMs = 0.0;
+						}
+					}
+					FCachedPipeline* Entry = Pipelines().Find(uint32(uintptr_t(User1)));
+					if (Status != WGPUCreatePipelineAsyncStatus_Success)
+					{
+						UE_LOGF(LogWebGPU, Warning, "async render pipeline %08x failed: %.*hs", uint32(uintptr_t(User1)), int32(Message.length), Message.data);
+					}
+					if (Entry && Entry->bPending && Entry->bWanted)
+					{
+						Entry->bWanted = false;
+						GWantedRenderPipelines.fetch_sub(1);
+					}
+					if (Entry && Entry->bPending && Status == WGPUCreatePipelineAsyncStatus_Success)
+					{
+						Entry->Render = Pipeline;
+						Entry->bPending = false;
+						return;
+					}
+					if (Entry && Entry->bPending && Entry->bPrewarm)
+					{
+						// UE59 R5 (review R2 sm5-l43 #1): a prewarmed pipeline that failed (a list from another build, a storage format
+						// the record lacks) leaves the cache, so the draw that needs it builds its own with its real bindings
+						Pipelines().Remove(uint32(uintptr_t(User1)));
+						Entry = nullptr;
+					}
+					if (Entry && Entry->bPending)
+					{
+						Entry->bPending = false;   // failed: its draws stay skipped, as a failed sync pipeline's would fail
+					}
+					if (Pipeline)
+					{
+						wgpuRenderPipelineRelease(Pipeline);   // the cache entry is gone or already filled
+					}
+				};
+				wgpuDeviceCreateRenderPipelineAsync(GWebGPU.Device, &Desc, Callback);
+			}
+			else
+			{
+				// The large-game web port E2: a pipeline Dawn rejects names its shaders in the error line
+				auto ShaderName = [](FWebGPUShaderData* Shader) -> FString
+				{
+					if (!Shader) { return TEXT("none"); }
+					return Shader->RHIShader ? FString::Printf(TEXT("%s %s"), Shader->RHIShader->GetShaderName(), *Shader->RHIShader->GetHash().ToString().Left(16))
+						: FString(ANSI_TO_TCHAR(*Shader->EntryPoint));
+				};
+				const FString Context = FString::Printf(TEXT("render pipeline: VS %s, PS %s]"), *ShaderName(VS), *ShaderName(PS));
+				GWebGPUErrorContext = *Context;
+				NewPipeline.Render = wgpuDeviceCreateRenderPipeline(GWebGPU.Device, &Desc);
+				GWebGPUErrorContext = nullptr;
+			}
+			wgpuPipelineLayoutRelease(PipelineLayout);
+			Cached = &Pipelines().Add(Key, NewPipeline);
+			if (Recording())
+			{
+				FString Line = RecordLine(Key, Init, Groups);
+				FScopeLock Lock(&PipelineRecord().Lock);
+				PipelineRecord().Lines.Add(MoveTemp(Line));
+			}
+			if (++PipelineStats().Created % 50 == 0 && !Cached->bPending)
+			{
+				UE_LOGF(LogWebGPU, Display, "WebGPU pipelines: %d created (synchronously)", PipelineStats().Created);
+			}
+			static const bool bPipelineLog = FParse::Param(FCommandLine::Get(), TEXT("WebGPUPipelineLog"));
+			if (bPipelineLog)
+			{
+				// One line per new pipeline: the shaders (hash prefixes), both layout signatures, the pass formats and the
+				// state objects, then the distinct counts of each, so a burst of pipelines can be traced to what varies
+				FPipelineStats& Stats = PipelineStats();
+				auto HashOf = [](FWebGPUShaderData* Shader) -> uint32
+				{
+					if (!Shader || !Shader->RHIShader) { return 0u; }
+					const auto Hash = Shader->RHIShader->GetHash();   // FSHAHash or a 64-bit hash, depending on the RHI build
+					return FCrc::MemCrc32(&Hash, sizeof(Hash));
+				};
+				const uint32 VSHash = HashOf(VS), PSHash = HashOf(PS);
+				const uint32 Formats = FCrc::MemCrc32(S.ColorFormats.GetData(), S.ColorFormats.Num() * sizeof(WGPUTextureFormat),
+					FCrc::MemCrc32(&S.DepthFormat, sizeof(S.DepthFormat), S.SampleCount));
+				uint32 StateKey = FCrc::MemCrc32(StateHashes, sizeof(StateHashes));
+				StateKey = FCrc::MemCrc32(&Init.PrimitiveType, sizeof(Init.PrimitiveType), StateKey);
+				Stats.ShaderPairs.Add((uint64(VSHash) << 32) | PSHash);
+				Stats.SignaturePairs.Add((uint64(Groups[0].Signature) << 32) | Groups[1].Signature);
+				Stats.PassFormats.Add(Formats);
+				Stats.States.Add(StateKey);
+				UE_LOGF(LogWebGPU, Display, "WebGPU pipeline %d at %.2f s: VS %08x PS %08x sig %08x/%08x formats %08x (%d colour, first %d, depth %d, x%u) state %08x; distinct: %d shader pairs, %d signature pairs, %d pass formats, %d states",
+					Stats.Created, FPlatformTime::Seconds() - GStartTime, VSHash, PSHash, Groups[0].Signature, Groups[1].Signature, Formats,
+					S.ColorFormats.Num(), S.ColorFormats.Num() ? int32(S.ColorFormats[0]) : -1, int32(S.DepthFormat), S.SampleCount, StateKey,
+					Stats.ShaderPairs.Num(), Stats.SignaturePairs.Num(), Stats.PassFormats.Num(), Stats.States.Num());
+			}
+		}
+		return Cached;
+	}
+
+	FCachedPipeline* FindOrCreateComputePipeline(FWebGPUShaderData* CS, const FStageGroup& Group)
+	{
+		// w163 (w167's review): by the shader's content hash, as render pipelines; a module address can be reused after a GC
+		const uint32 Key = ComputeKey(CS, Group);
+		FCachedPipeline* Cached = Pipelines().Find(Key);
+		if (Cached && Cached->bPending && !Cached->Compute)
+		{
+			// A prewarm still compiling: a dispatch cannot be skipped, so the pipeline is made now (the async result is dropped)
+			WGPUPipelineLayout PipelineLayout = nullptr;
+			const WGPUComputePipelineDescriptor Desc = ComputeDesc(CS, Group, Cached->Layouts, PipelineLayout);
+			Cached->Compute = wgpuDeviceCreateComputePipeline(GWebGPU.Device, &Desc);
+			wgpuPipelineLayoutRelease(PipelineLayout);
+			++GComputeLate;
+			static int32 Logged = 0;
+			if (Logged++ < 8)
+			{
+				UE_LOGF(LogWebGPU, Display, "WebGPU compute prewarm late: CS %hs dispatched before its pipeline compiled (made synchronously)", *CS->EntryPoint);
+			}
+		}
+		if (!Cached)
+		{
+			FCachedPipeline NewPipeline;
+			NewPipeline.Layouts[0] = Group.Layout ? Group.Layout : EmptyLayout();
+			WGPUPipelineLayout PipelineLayout = nullptr;
+			const WGPUComputePipelineDescriptor Desc = ComputeDesc(CS, Group, NewPipeline.Layouts, PipelineLayout);
+			NewPipeline.Compute = wgpuDeviceCreateComputePipeline(GWebGPU.Device, &Desc);
+			wgpuPipelineLayoutRelease(PipelineLayout);
+			Cached = &Pipelines().Add(Key, NewPipeline);
+			if (Recording())
+			{
+				FString Line = RecordComputeLine(Key, CS, Group);
+				FScopeLock Lock(&PipelineRecord().Lock);
+				PipelineRecord().Lines.Add(MoveTemp(Line));
+			}
+		}
+		return Cached;
+	}
+}
+
+// w163 (Docs/Plans/web-startup-w163.md C3): the prewarm and record entry points the game's Wasm driver calls
+// (ExcavatorDemolition, Web/DemolitionPipelinePrewarm.cpp)
+void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
+{
+	++GPrewarmQueued;
+	// The executor owns the pipeline cache and the pass state: the prewarm runs there with the recorded pass formats and no
+	// bindings, and keeps the shaders and state objects alive until it ran
+	GWebGPUExecutor.Enqueue([Desc,
+		VS = TRefCountPtr<FRHIVertexShader>(Desc.Init.BoundShaderState.VertexShaderRHI),
+		PS = TRefCountPtr<FRHIPixelShader>(Desc.Init.BoundShaderState.PixelShaderRHI),
+		Decl = TRefCountPtr<FRHIVertexDeclaration>(Desc.Init.BoundShaderState.VertexDeclarationRHI),
+		Blend = TRefCountPtr<FRHIBlendState>(Desc.Init.BlendState),
+		Raster = TRefCountPtr<FRHIRasterizerState>(Desc.Init.RasterizerState),
+		Depth = TRefCountPtr<FRHIDepthStencilState>(Desc.Init.DepthStencilState)]()
+	{
+		FExecState& S = Exec();
+		FWebGPUShaderData* VSData = WebGPUGetShaderData(VS.GetReference());
+		FWebGPUShaderData* PSData = WebGPUGetShaderData(PS.GetReference());
+		if (!VSData || !VSData->ModuleNow())
+		{
+			++GPrewarmSkipped;
+			++GPrewarmNoModule;
+			return;
+		}
+		// The layouts as BuildStageGroup makes them with nothing bound; a draw that binds depth or storage textures has a
+		// different signature, so its prewarm is skipped (counted) rather than built with a wrong layout
+		BumpBindings();   // w167 (stageskip)
+		FStageBindings Saved[2] = { MoveTemp(S.Stages[0]), MoveTemp(S.Stages[1]) };
+		S.Stages[0] = FStageBindings();
+		S.Stages[1] = FStageBindings();
+		FStageGroup Groups[2];
+		// w177: signatures only; a layout is made below for the stage group that is used (an unbound one can hold a storage
+		// texture without a format, which the browser rejects: three pageerrors a load from the SM5 list's lines of one pixel
+		// shader, whose storage bindings 4-6 are r32uint and r8uint when bound)
+		TArray<WGPUBindGroupLayoutEntry> UnboundEntries[2];
+		BuildStageGroup(VSData, 0, WGPUShaderStage_Vertex, Groups[0], &UnboundEntries[0]);
+		BuildStageGroup(PSData, 1, WGPUShaderStage_Fragment, Groups[1], &UnboundEntries[1]);
+		S.Stages[0] = MoveTemp(Saved[0]);
+		S.Stages[1] = MoveTemp(Saved[1]);
+		if (Groups[0].bOverLimit || Groups[1].bOverLimit)
+		{
+			++GPrewarmSkipped;   // over the device's storage buffer limit: its draws are skipped too
+			return;
+		}
+		// w177 (w163's review): the layouts made here are labelled with their shader's entry point, as BuildStageGroup's are
+		auto StageEntryPoint = [&](int32 Stage) { const FWebGPUShaderData* Data = Stage ? PSData : VSData; return Data ? FAnsiStringView(Data->EntryPoint) : FAnsiStringView(); };
+		// A stage whose unbound layout differs: the recorded layout, registered under its signature for the later draw
+		for (int32 Stage = 0; Stage < 2; ++Stage)
+		{
+			if (Groups[Stage].Signature != Desc.Signatures[Stage] && (Desc.LayoutWords[Stage].Num() || Desc.Signatures[Stage] == 0))
+			{
+				const TArray<WGPUBindGroupLayoutEntry> Entries = LayoutFromWords(Desc.LayoutWords[Stage]);
+				Groups[Stage].Layout = LayoutFromEntries(Desc.Signatures[Stage], Entries, StageEntryPoint(Stage));
+				Groups[Stage].Signature = Desc.Signatures[Stage];
+				++GPrewarmRebuiltLayouts;
+			}
+			else if (!Groups[Stage].Layout && Groups[Stage].Signature == Desc.Signatures[Stage])
+			{
+				Groups[Stage].Layout = LayoutFromEntries(Groups[Stage].Signature, UnboundEntries[Stage], StageEntryPoint(Stage));   // the unbound layout is the one recorded
+			}
+		}
+		if (Groups[0].Signature != Desc.Signatures[0] || Groups[1].Signature != Desc.Signatures[1])
+		{
+			++GPrewarmSkipped;
+			const bool bVertex = Groups[0].Signature != Desc.Signatures[0];
+			const bool bPixel = Groups[1].Signature != Desc.Signatures[1];
+			if (bVertex) { ++GPrewarmVertexMismatch; }
+			if (bPixel) { ++GPrewarmPixelMismatch; }
+			// The first few, with the shaders' entry points: which stage's bound resources change the layout
+			static int32 Logged = 0;
+			if (Logged++ < 12)
+			{
+				UE_LOGF(LogWebGPU, Display, "WebGPU prewarm skipped: layout signature %08x/%08x unbound, %08x/%08x recorded (VS %hs, PS %hs)",
+					Groups[0].Signature, Groups[1].Signature, Desc.Signatures[0], Desc.Signatures[1], *VSData->EntryPoint, PSData ? *PSData->EntryPoint : "-");
+			}
+			return;
+		}
+		const TArray<WGPUTextureFormat, TInlineAllocator<8>> SavedColors = S.ColorFormats;
+		const WGPUTextureFormat SavedDepth = S.DepthFormat;
+		const uint32 SavedSamples = S.SampleCount;
+		S.ColorFormats.Reset();
+		for (uint32 Format : Desc.ColorFormats) { S.ColorFormats.Add(WGPUTextureFormat(Format)); }
+		S.DepthFormat = WGPUTextureFormat(Desc.DepthFormat);
+		S.SampleCount = Desc.SampleCount;
+		// UE59 R5 (review R2 sm5-l43 #1): the recorded storage formats pick the module variants, as the draw's bindings will
+		for (int32 Stage = 0; Stage < 2; ++Stage)
+		{
+			for (const TPair<uint32, uint32>& Pair : Desc.StorageFormats[Stage])
+			{
+				Groups[Stage].StorageFormats.Add({ Pair.Key, GWebGPU.bTier1Formats ? WGPUTextureFormat(Pair.Value) : WebGPUCoreStorageFormat(WGPUTextureFormat(Pair.Value)) });
+			}
+		}
+		const int32 Before = PipelineStats().Created;
+		GInRenderPrewarm = true;
+		FCachedPipeline* Made = FindOrCreateRenderPipeline(Desc.Init, VSData, PSData, Groups);
+		GInRenderPrewarm = false;
+		if (PipelineStats().Created != Before) { ++GPrewarmCreated; }
+		if (Made && Made->bPrewarm && !Made->bPending && !Made->Render)
+		{
+			// a synchronous creation that failed: not kept under the draw's key either
+			for (auto It = Pipelines().CreateIterator(); It; ++It)
+			{
+				if (&It.Value() == Made)
+				{
+					It.RemoveCurrent();
+					break;
+				}
+			}
+		}
+		S.ColorFormats = SavedColors;
+		S.DepthFormat = SavedDepth;
+		S.SampleCount = SavedSamples;
+	});
+}
+
+void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
+{
+	++GComputeQueued;
+	ComputeInFlight(1);
+	GWebGPUExecutor.Enqueue([Desc]()
+	{
+		FWebGPUShaderData* CS = WebGPUGetShaderData(Desc.Shader.GetReference());
+		if (!CS || !CS->HasCode())
+		{
+			++GComputeSkipped;
+			ComputeInFlight(-1);
+			return;
+		}
+		// The group as the dispatch builds it: the recorded layout under its signature, and the bound storage formats (they
+		// pick the module variant)
+		FStageGroup Group;
+		Group.Signature = Desc.Signature;
+		Group.Layout = LayoutFromEntries(Desc.Signature, LayoutFromWords(Desc.LayoutWords), FAnsiStringView(CS->EntryPoint));
+		for (const TPair<uint32, uint32>& Pair : Desc.StorageFormats) { Group.StorageFormats.Add({ Pair.Key, GWebGPU.bTier1Formats ? WGPUTextureFormat(Pair.Value) : WebGPUCoreStorageFormat(WGPUTextureFormat(Pair.Value)) }); }
+		const uint32 Key = ComputeKey(CS, Group);
+		if (Pipelines().Contains(Key))
+		{
+			ComputeInFlight(-1);
+			return;
+		}
+		FCachedPipeline NewPipeline;
+		NewPipeline.Layouts[0] = Group.Layout ? Group.Layout : EmptyLayout();
+		NewPipeline.bPending = true;
+		WGPUPipelineLayout PipelineLayout = nullptr;
+		const WGPUComputePipelineDescriptor PipelineDesc = ComputeDesc(CS, Group, NewPipeline.Layouts, PipelineLayout);
+		Pipelines().Add(Key, NewPipeline);
+		++GComputeCreated;
+		GWebGPUExecutor.BeginAsync();
+		WGPUCreateComputePipelineAsyncCallbackInfo Callback = WGPU_CREATE_COMPUTE_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+#if PLATFORM_WASM
+		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+#else
+		Callback.mode = WGPUCallbackMode_AllowProcessEvents;
+#endif
+		Callback.userdata1 = reinterpret_cast<void*>(uintptr_t(Key));
+		Callback.callback = [](WGPUCreatePipelineAsyncStatus Status, WGPUComputePipeline Pipeline, WGPUStringView Message, void* User1, void*)
+		{
+			ComputeInFlight(-1);
+			GWebGPUExecutor.EndAsync();
+			const uint32 Key = uint32(uintptr_t(User1));
+			TimeCallback(Key, Status == WGPUCreatePipelineAsyncStatus_Success);
+			if (Status != WGPUCreatePipelineAsyncStatus_Success)
+			{
+				UE_LOGF(LogWebGPU, Warning, "async compute pipeline %08x failed: %.*hs", Key, int32(Message.length), Message.data);
+			}
+			FCachedPipeline* Entry = Pipelines().Find(Key);
+			if (Entry && Entry->bPending)
+			{
+				Entry->bPending = false;
+				if (!Entry->Compute && Status == WGPUCreatePipelineAsyncStatus_Success)
+				{
+					Entry->Compute = Pipeline;
+					Pipeline = nullptr;
+					++GComputeReady;
+				}
+				else if (!Entry->Compute)
+				{
+					Pipelines().Remove(Key);   // failed: the next dispatch makes it synchronously, as without a prewarm
+				}
+			}
+			if (Pipeline)
+			{
+				wgpuComputePipelineRelease(Pipeline);   // a late dispatch made it already
+			}
+			if (GComputeInFlight.load() == 0)
+			{
+				UE_LOGF(LogWebGPU, Display, "WebGPU compute prewarm drained at %.2f s: %d queued, %d created, %d ready before their dispatch, %d late, %d skipped",
+					FPlatformTime::Seconds() - GStartTime, GComputeQueued.load(), GComputeCreated.load(), GComputeReady.load(), GComputeLate.load(), GComputeSkipped.load());
+			}
+		};
+		TimeRequest(Key, "compute", CS->EntryPoint, FAnsiString());
+		wgpuDeviceCreateComputePipelineAsync(GWebGPU.Device, &PipelineDesc, Callback);
+		wgpuPipelineLayoutRelease(PipelineLayout);
+	});
+}
+
+std::atomic<int32> GWantedRenderPipelines{0};
+std::atomic<int32> GDrawsSkippedPending{0};
+
+int32 WebGPUWantedRenderPipelines()
+{
+	return GWantedRenderPipelines.load();
+}
+
+int32 WebGPUDrawsSkippedPending()
+{
+	return GDrawsSkippedPending.load();
+}
+
+int32 WebGPUPendingRenderPipelines()
+{
+	return FPlatformAtomics::AtomicRead(&GPendingPipelines);
+}
+
+int32 WebGPUPendingComputePipelines()
+{
+	return GComputeInFlight.load();
+}
+
+void WebGPUTakeRecordedPipelines(TArray<FString>& OutLines)
+{
+	FScopeLock Lock(&PipelineRecord().Lock);
+	OutLines.Append(MoveTemp(PipelineRecord().Lines));
+	PipelineRecord().Lines.Reset();
+}
+
+void WebGPUPrewarmStats(int32& OutQueued, int32& OutCreated, int32& OutSkipped)
+{
+	OutQueued = GPrewarmQueued.load();
+	OutCreated = GPrewarmCreated.load();
+	OutSkipped = GPrewarmSkipped.load();
+	UE_LOGF(LogWebGPU, Display, "WebGPU prewarm: %d queued, %d created, %d skipped (%d without a vertex module, %d vertex and %d pixel layouts differing from the record); %d layouts made from the record",
+		GPrewarmQueued.load(), GPrewarmCreated.load(), GPrewarmSkipped.load(), GPrewarmNoModule.load(), GPrewarmVertexMismatch.load(), GPrewarmPixelMismatch.load(),
+		GPrewarmRebuiltLayouts.load());
+}

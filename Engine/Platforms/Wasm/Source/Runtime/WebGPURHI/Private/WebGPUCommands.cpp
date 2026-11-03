@@ -1,0 +1,2037 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// w161 (Docs/Plans/browser-port.md A.4, A.5, A.8, A.9): the command context. Each RHI command becomes a closure for the
+// executor, which keeps one command encoder per submission, opens and closes passes, and builds pipelines and bind groups
+// from the state at each draw or dispatch.
+
+#include "WebGPUPipelines.h"
+#include <atomic>
+extern std::atomic<int32> GWantedRenderPipelines;   // WebGPUPipelines.cpp (w163)
+extern std::atomic<int32> GDrawsSkippedPending;
+#include "WebGPUStats.h"
+#include "WebGPUQueries.h"
+#include "WebGPUDebugDump.h"
+#include "RHICommandList.h"
+#include "RHIStaticStates.h"
+#include "PipelineStateCache.h"
+#include "Misc/Crc.h"
+#include "Misc/CommandLine.h"
+#include "Math/PackedVector.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <windows.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
+namespace
+{
+	// w177 (lazyclear), defined with the draw helpers below
+	void BeginLazyPass();
+	void EmitPendingClears();
+}
+
+namespace UE::WebGPU
+{
+	FExecState& Exec()
+	{
+		static FExecState State;
+		return State;
+	}
+
+	void EnsureEncoder()
+	{
+		FExecState& S = Exec();
+		if (!S.Encoder)
+		{
+			S.Encoder = wgpuDeviceCreateCommandEncoder(GWebGPU.Device, nullptr);
+		}
+	}
+
+	// w167 (merge): the open pass's end, asked for and held back while the next command may continue it
+	bool GPassEndPending = false;
+	uint64 GOpenPassKey = 0;
+	bool bOpenPassContinuable = false;   // every attachment of the open pass stores and none resolves
+
+	// w177 (lazyclear): a render pass begins at its first draw. One that ends without a draw only clears (UE's clear passes,
+	// RDG's first use of a target): its clears wait for the next pass that loads the same view and become that pass's load op,
+	// and what no pass takes is cleared before the next drawing pass or any other command. Each pass is a usage scope Dawn
+	// validates, and the SM5 frame has many clear-only passes.
+	struct FLazyPass
+	{
+		bool bActive = false;
+		TArray<WGPURenderPassColorAttachment, TInlineAllocator<8>> Colors;
+		WGPURenderPassDepthStencilAttachment Depth = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+		bool bDepth = false;
+		bool bDepthHasStencil = false;
+		FString Name;
+		TArray<TRefCountPtr<FRHIResource>, TInlineAllocator<9>> Textures;   // the views stay valid until the pass is encoded
+		// QA-0052: the depth target the pass writes (held in Textures), the open pass's S.PassDepthWritten once it begins
+		FRHITexture* DepthWritten = nullptr;
+		FRHITexture* StencilWritten = nullptr;   // S.PassStencilWritten, the same way
+	};
+	FLazyPass GLazyPass;
+
+	// w177: -WebGPUTraceFrame's lines name the RDG event path (the RHI breadcrumbs) they run under
+	TArray<FString> GBreadcrumbs;   // executor
+
+	FString BreadcrumbPath()
+	{
+		return GBreadcrumbs.Num() ? FString::Join(GBreadcrumbs, TEXT("/")) : FString(TEXT("-"));
+	}
+
+	/** A draw-less pass's clears, as that pass's attachments; one a later pass takes leaves the group */
+	struct FPendingClears
+	{
+		TArray<WGPURenderPassColorAttachment, TInlineAllocator<8>> Colors;
+		WGPURenderPassDepthStencilAttachment Depth = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+		bool bClearDepth = false;
+		bool bClearStencil = false;
+	};
+	TArray<FPendingClears> GPendingClears;
+
+	void EndOpenPass();
+
+	void EndPassIfHeld()
+	{
+		if (GPassEndPending)
+		{
+			EndPassIfOpen();
+		}
+	}
+
+	// w177 (cpmerge): consecutive dispatches share one compute pass (each dispatch is still its own usage scope); any other
+	// command ends it, since every encoder user calls EndPassIfOpen first
+	WGPUComputePassEncoder GComputePass = nullptr;
+
+	void EndComputePass()
+	{
+		if (GComputePass)
+		{
+			wgpuComputePassEncoderEnd(GComputePass);
+			wgpuComputePassEncoderRelease(GComputePass);
+			GComputePass = nullptr;
+		}
+	}
+
+	/** what a dispatch ends: the render pass and the pending clears, not an open compute pass */
+	void EndRenderWork()
+	{
+		if (GLazyPass.bActive)
+		{
+			BeginLazyPass();   // a command that runs outside a pass ends it (UE ends its passes first; kept for safety)
+		}
+		EndOpenPass();
+		EmitPendingClears();
+	}
+
+	void EndPassIfOpen()
+	{
+		EndComputePass();
+		EndRenderWork();
+	}
+
+	void EndOpenPass()
+	{
+		FExecState& S = Exec();
+		GPassEndPending = false;
+		if (S.Pass)
+		{
+			OnRenderPassEnded();   // occlusion
+			FSubmitStats::EndScope();   // w167: the render pass's usage scope
+			FSubmitStats::EndIndirectPass();
+			wgpuRenderPassEncoderEnd(S.Pass);
+			wgpuRenderPassEncoderRelease(S.Pass);
+			S.Pass = nullptr;
+			S.BoundPipeline = nullptr;
+			// ue59 web-9 (polish R-2, review W10): a stage memo built under this pass's depth stand-ins must not outlive it
+			if (S.PassDepthWritten || S.PassStencilWritten) { BumpBindings(); }
+			S.PassDepthWritten = nullptr;
+			S.PassStencilWritten = nullptr;
+			RecordWindowDumps(S.Encoder);   // w167: a traced draw's windows as its pass left them (-WebGPUTraceDump)
+		}
+	}
+
+	FWebGPUTexture* AsTexture(FRHIResource* Resource)
+	{
+		if (!Resource)
+		{
+			return nullptr;
+		}
+		switch (Resource->GetType())
+		{
+		case RRT_Texture: case RRT_TextureReference: // the 2D/2DArray/3D/Cube types are deprecated and unused: every texture is RRT_Texture
+			return static_cast<FWebGPUTexture*>(static_cast<FRHITexture*>(Resource)->GetTextureBaseRHI());
+		default:
+			return nullptr;
+		}
+	}
+
+	/** -WebGPUTraceFrame=N: logs the passes, draws, dispatches and their bindings of render frames N and N+1 (debugging) */
+	bool Tracing()
+	{
+		// w177: several windows, comma-separated (-WebGPUTraceFrame=2000,3300: a steady frame and a collapse frame in one run)
+		static const TArray<int32> TraceFrames = []()
+		{
+			TArray<int32> Frames;
+			FString List;
+			if (FParse::Value(FCommandLine::Get(), TEXT("WebGPUTraceFrame="), List, false))
+			{
+				TArray<FString> Parts;
+				List.ParseIntoArray(Parts, TEXT(","));
+				for (const FString& Part : Parts) { Frames.Add(FCString::Atoi(*Part)); }
+			}
+			return Frames;
+		}();
+		// w167: a window of render-thread frames: the executor runs up to a few frames behind, so a two-frame window traced few
+		// of the draws it named
+		for (int32 TraceFrame : TraceFrames)
+		{
+			if (TraceFrame >= 0 && int32(GFrameNumberRenderThread) >= TraceFrame && int32(GFrameNumberRenderThread) <= TraceFrame + 4)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	FString TraceName(FRHIResource* Resource)
+	{
+		if (!Resource)
+		{
+			return TEXT("<none>");
+		}
+		if (Resource->GetType() == RRT_ShaderResourceView)
+		{
+			FRHIShaderResourceView* View = static_cast<FRHIShaderResourceView*>(Resource);
+			return View->IsBuffer() ? FString::Printf(TEXT("srv-buffer(%s)"), *View->GetBuffer()->GetName().ToString())
+				: FString::Printf(TEXT("srv(%s)"), *View->GetTexture()->GetName().ToString());
+		}
+		if (FRHITexture* Texture = Resource->GetType() >= RRT_Texture && Resource->GetType() <= RRT_TextureReference ? static_cast<FRHITexture*>(Resource) : nullptr)
+		{
+			if (Resource->GetType() == RRT_TextureReference)
+			{
+				FWebGPUTexture* Web = static_cast<FWebGPUTexture*>(Texture->GetTextureBaseRHI());
+				FRHITexture* Referenced = Web;
+				return FString::Printf(TEXT("ref -> %s (%s, %d mips, %dx%d)"), Referenced ? *Referenced->GetName().ToString() : TEXT("null"),
+					Referenced ? GPixelFormats[Referenced->GetDesc().Format].Name : TEXT("-"), Referenced ? int32(Referenced->GetDesc().NumMips) : 0,
+					Referenced ? Referenced->GetDesc().Extent.X : 0, Referenced ? Referenced->GetDesc().Extent.Y : 0) + (Web && !Web->Texture && !Web->bIsBackBuffer ? TEXT(" NO GPU TEXTURE") : TEXT(""));
+			}
+			return Texture->GetName().ToString();
+		}
+		return FString::Printf(TEXT("type %d"), int32(Resource->GetType()));
+	}
+
+	WGPUTextureViewDimension ViewDimension(EWebGPUTextureDim Dim)
+	{
+		switch (Dim)
+		{
+		case EWebGPUTextureDim::D1: return WGPUTextureViewDimension_1D;
+		case EWebGPUTextureDim::D2Array: return WGPUTextureViewDimension_2DArray;
+		case EWebGPUTextureDim::Cube: return WGPUTextureViewDimension_Cube;
+		case EWebGPUTextureDim::CubeArray: return WGPUTextureViewDimension_CubeArray;
+		case EWebGPUTextureDim::D3: return WGPUTextureViewDimension_3D;
+		default: return WGPUTextureViewDimension_2D;
+		}
+	}
+}
+
+using namespace UE::WebGPU;
+
+namespace
+{
+	uint32 VertexCount(EPrimitiveType Type, uint32 NumPrimitives)
+	{
+		switch (Type)
+		{
+		case PT_TriangleStrip: return NumPrimitives + 2;
+		case PT_LineList: return NumPrimitives * 2;
+		case PT_PointList: return NumPrimitives;
+		default: return NumPrimitives * 3;
+		}
+	}
+
+	/**
+	 * w167: what the open render pass has bound, so sets that change nothing are skipped (-WebGPUSubmit state). WebGPU keeps
+	 * vertex buffers, the index buffer and bind groups across setPipeline; a new pass starts with nothing bound.
+	 */
+	struct FBoundState
+	{
+		WGPUBindGroup Groups[2] = {};
+		TArray<uint32, TInlineAllocator<8>> Offsets[2];
+		struct FVertex { WGPUBuffer Buffer = nullptr; uint64 Offset = 0; } Vertex[MaxStreams + 1];
+		WGPUBuffer Index = nullptr;
+		WGPUIndexFormat IndexFormat = WGPUIndexFormat_Undefined;
+		uint64 IndexOffset = 0;
+
+		void Reset() { *this = FBoundState(); }
+	};
+	FBoundState GBound;
+}
+
+namespace
+{
+	// w167: the executor's releases go over in batches (one queue node and one array per batch, not a node per reference:
+	// with emmalloc each allocation costs, w161's batch 6)
+	using FReleaseBatch = TArray<TRefCountPtr<FRHIResource>>;
+	TQueue<FReleaseBatch*, EQueueMode::Mpsc> GDeferredReleases;
+	FReleaseBatch GPendingReleases;   // executor
+
+	void FlushDeferredReleases()
+	{
+		if (GPendingReleases.Num())
+		{
+			FReleaseBatch* Batch = new FReleaseBatch(MoveTemp(GPendingReleases));
+			GDeferredReleases.Enqueue(Batch);
+			GPendingReleases.Reset(1024);
+		}
+	}
+}
+
+void UE::WebGPU::DeferReleaseResource(TRefCountPtr<FRHIResource>&& Resource)
+{
+	if (GPendingReleases.Max() == 0)
+	{
+		GPendingReleases.Reserve(1024);
+	}
+	GPendingReleases.Add(MoveTemp(Resource));
+	if (GPendingReleases.Num() >= 4096)
+	{
+		FlushDeferredReleases();
+	}
+}
+
+namespace
+{
+	uint64 GSubmitSerial = 0;
+}
+
+uint64 UE::WebGPU::SubmitSerial()
+{
+	return GSubmitSerial;
+}
+
+void UE::WebGPU::ReleaseDeferred()
+{
+	// The context's calls are serialized (one translate at a time): one consumer
+	FReleaseBatch* Batch = nullptr;
+	while (GDeferredReleases.Dequeue(Batch))
+	{
+		delete Batch;
+	}
+}
+
+void UE::WebGPU::ForgetBoundHandle(const void* Handle)
+{
+	for (FBoundState::FVertex& Vertex : GBound.Vertex)
+	{
+		if (Vertex.Buffer == Handle) { Vertex = FBoundState::FVertex(); }
+	}
+	if (GBound.Index == Handle) { GBound.Index = nullptr; }
+}
+
+namespace
+{
+
+	void SetRenderBindGroup(uint32 GroupIndex, WGPUBindGroup BindGroup, const TArray<uint32, TInlineAllocator<8>>& Offsets)
+	{
+		FExecState& S = Exec();
+		if (SubmitLevers().bStateFilter && GBound.Groups[GroupIndex] == BindGroup && GBound.Offsets[GroupIndex] == Offsets)
+		{
+			FSubmitStats::Add(EStat::BindGroupSetsSkipped);
+			return;
+		}
+		wgpuRenderPassEncoderSetBindGroup(S.Pass, GroupIndex, BindGroup, Offsets.Num(), Offsets.GetData());
+		FSubmitStats::Add(EStat::BindGroupSets);
+		GBound.Groups[GroupIndex] = BindGroup;
+		GBound.Offsets[GroupIndex] = Offsets;
+	}
+
+	/** w167 (counters on): the buffers and views a group binds, for the per-submission distinct-resource count */
+	void NoteGroupResources(const FStageGroup& Group)
+	{
+		if (!FSubmitStats::Enabled())
+		{
+			return;
+		}
+		for (const WGPUBindGroupEntry& Entry : Group.Entries)
+		{
+			FSubmitStats::NoteResource(Entry.buffer);
+			FSubmitStats::NoteResource(Entry.textureView);
+		}
+	}
+
+	void SetVertexBuffer(int32 Slot, WGPUBuffer Buffer, uint64 Offset, uint64 Size)
+	{
+		FSubmitStats::NoteResource(Buffer);
+		FExecState& S = Exec();
+		if (SubmitLevers().bStateFilter && Size == WGPU_WHOLE_SIZE && GBound.Vertex[Slot].Buffer == Buffer && GBound.Vertex[Slot].Offset == Offset)
+		{
+			FSubmitStats::Add(EStat::VertexBufferSetsSkipped);
+			return;
+		}
+		wgpuRenderPassEncoderSetVertexBuffer(S.Pass, Slot, Buffer, Offset, Size);
+		FSubmitStats::Add(EStat::VertexBufferSets);
+		GBound.Vertex[Slot] = { Size == WGPU_WHOLE_SIZE ? Buffer : nullptr, Offset };
+	}
+
+	void SetIndexBuffer(FWebGPUBuffer* Buffer)
+	{
+		FExecState& S = Exec();
+		const WGPUIndexFormat Format = Buffer->GetStride() == 2 ? WGPUIndexFormat_Uint16 : WGPUIndexFormat_Uint32;
+		FSubmitStats::NoteResource(Buffer->Buffer);
+		if (SubmitLevers().bStateFilter && GBound.Index == Buffer->Buffer && GBound.IndexFormat == Format && GBound.IndexOffset == Buffer->ArenaOffset)
+		{
+			FSubmitStats::Add(EStat::IndexBufferSetsSkipped);
+			return;
+		}
+		wgpuRenderPassEncoderSetIndexBuffer(S.Pass, Buffer->Buffer, Format, Buffer->ArenaOffset, WGPU_WHOLE_SIZE);
+		FSubmitStats::Add(EStat::IndexBufferSets);
+		GBound.Index = Buffer->Buffer;
+		GBound.IndexFormat = Format;
+		GBound.IndexOffset = Buffer->ArenaOffset;
+	}
+
+	/**
+	 * The large-game web port R2 (the fidelity lane's missing water: no WebGPU error, nothing drawn): a draw dropped for good, not just while its
+	 * pipeline compiles, logs WEBGPU_DRAW_DROPPED once per reason and shader pair, naming both shaders by name and hash (the
+	 * hash finds them in the cook's shader list and in E3's stub lists)
+	 */
+	void NoteDroppedDraw(const TCHAR* Reason, const FGraphicsPipelineStateInitializer& Init)
+	{
+		auto Name = [](const FRHIShader* Shader) { return Shader ? FString::Printf(TEXT("%s %s"), Shader->GetShaderName(), *Shader->GetHash().ToString().Left(16)) : FString(TEXT("-")); };
+		const FRHIShader* VS = Init.BoundShaderState.VertexShaderRHI;
+		const FRHIShader* PS = Init.BoundShaderState.PixelShaderRHI;
+		static TSet<uint32> Logged;
+		const uint32 Key = HashCombineFast(HashCombineFast(FCrc::StrCrc32(Reason), VS ? GetTypeHash(VS->GetHash()) : 0u), PS ? GetTypeHash(PS->GetHash()) : 0u);
+		if (!Logged.Contains(Key))
+		{
+			Logged.Add(Key);
+			UE_LOGF(LogWebGPU, Warning, "WEBGPU_DRAW_DROPPED %ls: VS %ls, PS %ls (logged once; every draw with these shaders is skipped)", Reason, *Name(VS), *Name(PS));
+		}
+	}
+
+	/** Executor: sets the pipeline and bind groups for a draw; false when something is missing. the large-game web port R2 (4bca379): an indexed
+	 *  draw passes its index buffer, whose format a strip pipeline needs */
+	bool PrepareDraw(bool bIndirect = false, FRHIBuffer* IndexBuffer = nullptr)
+	{
+		FExecState& S = Exec();
+		if (GLazyPass.bActive)
+		{
+			BeginLazyPass();
+		}
+		if (!S.Pass || !S.bHasGraphicsInit)
+		{
+			return false;
+		}
+		const FGraphicsPipelineStateInitializer& Init = S.GraphicsInit;
+		FWebGPUShaderData* VS = WebGPUGetShaderData(Init.BoundShaderState.VertexShaderRHI);
+		FWebGPUShaderData* PS = WebGPUGetShaderData(Init.BoundShaderState.PixelShaderRHI);
+		if (Tracing())
+		{
+			// The large-game web port R2 (fad6d9c): the RHI shaders' names and hashes too (the entry points are all "Main"; the hash finds a material's
+			// shader in the cook's shader list)
+			auto Name = [](const FRHIShader* Shader) { return Shader ? FString::Printf(TEXT("%s %s"), Shader->GetShaderName(), *Shader->GetHash().ToString().Left(16)) : FString(TEXT("-")); };
+			UE_LOGF(LogWebGPU, Display, "TRACE   draw%ls VS %hs (%ls) PS %hs (%ls) @ %ls", bIndirect ? TEXT(" indirect") : TEXT(""),
+				VS ? *VS->EntryPoint : "-", *Name(Init.BoundShaderState.VertexShaderRHI), PS ? *PS->EntryPoint : "-",
+				*Name(Init.BoundShaderState.PixelShaderRHI), *BreadcrumbPath());
+			TraceDrawBegin();
+		}
+		if (!VS || !VS->ModuleNow())
+		{
+			NoteDroppedDraw(!VS ? TEXT("no vertex shader data") : TEXT("vertex shader has no WGSL module"), Init);
+			return false;
+		}
+		if (Init.BoundShaderState.PixelShaderRHI && (!PS || !PS->ModuleNow()))
+		{
+			NoteDroppedDraw(!PS ? TEXT("no pixel shader data") : TEXT("pixel shader has no WGSL module"), Init);   // logged only; the draw goes on as before
+		}
+		FStageGroup Groups[2];
+		WGPUBindGroup Memoized[2] = {};
+		bool bBuilt[2] = { true, true };
+		{
+			FScopedStatMicros Timed(EStat::GroupMicros);
+			FWebGPUShaderData* StageShaders[2] = { VS, PS };
+			const WGPUShaderStage Visibility[2] = { WGPUShaderStage_Vertex, WGPUShaderStage_Fragment };
+			for (int32 Stage = 0; Stage < 2; ++Stage)
+			{
+				// w167 (stageskip): the last draw's group when nothing it read has changed
+				if (StageShaders[Stage] && TryStageMemo(StageShaders[Stage], Stage, Groups[Stage], Memoized[Stage]))
+				{
+					bBuilt[Stage] = false;
+					static const bool bCheck = FParse::Param(FCommandLine::Get(), TEXT("WebGPUStageCheck"));
+					if (bCheck)
+					{
+						FStageGroup Check;
+						BuildStageGroup(StageShaders[Stage], Stage, Visibility[Stage], Check);
+						bool bSame = Check.Signature == Groups[Stage].Signature && Check.Entries.Num() == Groups[Stage].Entries.Num() && Check.Dynamic.Num() == Groups[Stage].Dynamic.Num();
+						for (int32 Index = 0; bSame && Index < Check.Dynamic.Num(); ++Index)
+						{
+							bSame = Check.Dynamic[Index].Key == Groups[Stage].Dynamic[Index].Key;   // offsets: the globals took a new ring slot
+						}
+						for (int32 Index = 0; bSame && Index < Check.Entries.Num(); ++Index)
+						{
+							const WGPUBindGroupEntry& X = Check.Entries[Index];
+							const WGPUBindGroupEntry& Y = Groups[Stage].Entries[Index];
+							bSame = X.binding == Y.binding && X.buffer == Y.buffer && X.offset == Y.offset && X.size == Y.size && X.sampler == Y.sampler && X.textureView == Y.textureView;
+						}
+						static int32 Logged = 0;
+						if (!bSame && Logged++ < 20)
+						{
+							UE_LOGF(LogWebGPU, Warning, "WEBGPU_STAGECHECK mismatch stage %d shader %hs (memo signature %08x entries %d dynamic %d, built %08x / %d / %d)", Stage,
+								*StageShaders[Stage]->EntryPoint, Groups[Stage].Signature, Groups[Stage].Entries.Num(), Groups[Stage].Dynamic.Num(), Check.Signature, Check.Entries.Num(), Check.Dynamic.Num());
+						}
+					}
+				}
+				else
+				{
+					BuildStageGroup(StageShaders[Stage], Stage, Visibility[Stage], Groups[Stage]);
+					if (Groups[Stage].bOverLimit)
+					{
+						return false;
+					}
+				}
+			}
+		}
+		if (FSubmitStats::Enabled())
+		{
+			// w167 (measurement for a stage-skip lever): how often a stage's group equals the last draw's for the same shader
+			static FWebGPUShaderData* LastShader[2] = {};
+			static FStageGroup LastGroup[2];
+			FWebGPUShaderData* Shaders[2] = { VS, PS };
+			for (int32 Stage = 0; Stage < 2; ++Stage)
+			{
+				if (!Shaders[Stage])
+				{
+					continue;
+				}
+				FSubmitStats::Add(EStat::StageBuilt);
+				const FStageGroup& A = Groups[Stage];
+				const FStageGroup& B = LastGroup[Stage];
+				bool bEntries = LastShader[Stage] == Shaders[Stage] && A.Signature == B.Signature && A.Entries.Num() == B.Entries.Num();
+				for (int32 Index = 0; bEntries && Index < A.Entries.Num(); ++Index)
+				{
+					const WGPUBindGroupEntry& X = A.Entries[Index];
+					const WGPUBindGroupEntry& Y = B.Entries[Index];
+					bEntries = X.binding == Y.binding && X.buffer == Y.buffer && X.offset == Y.offset && X.size == Y.size && X.sampler == Y.sampler && X.textureView == Y.textureView;
+				}
+				if (bEntries)
+				{
+					FSubmitStats::Add(A.Dynamic == B.Dynamic ? EStat::StageSame : EStat::StageSameButOffsets);
+				}
+				LastShader[Stage] = Shaders[Stage];
+				LastGroup[Stage] = A;
+			}
+		}
+		if (Tracing())
+		{
+			TraceDrawEnd(VS ? *VS->EntryPoint : "-", PS ? *PS->EntryPoint : "-");
+		}
+		const WGPUIndexFormat StripIndexFormat = IndexBuffer ? (IndexBuffer->GetStride() == 2 ? WGPUIndexFormat_Uint16 : WGPUIndexFormat_Uint32) : WGPUIndexFormat_Undefined;
+		FCachedPipeline* Cached = FindOrCreateRenderPipeline(Init, VS, PS, Groups, StripIndexFormat);
+
+		if (Cached->bPending || !Cached->Render)
+		{
+			if (!Cached->bPending)
+			{
+				NoteDroppedDraw(TEXT("render pipeline creation failed"), Init);
+			}
+			FSubmitStats::Add(EStat::DrawsSkipped);
+			if (Cached->bPending)
+			{
+				GDrawsSkippedPending.fetch_add(1);
+				if (!Cached->bWanted)
+				{
+					Cached->bWanted = true;
+					GWantedRenderPipelines.fetch_add(1);
+				}
+			}
+			return false;   // w163: still compiling (r.WebGPU.AsyncPipelines): skip the draw, create no bind groups
+		}
+
+		if (S.BoundPipeline != Cached->Render)
+		{
+			wgpuRenderPassEncoderSetPipeline(S.Pass, Cached->Render);
+			wgpuRenderPassEncoderSetStencilReference(S.Pass, S.StencilRef);
+			const WGPUColor Constant = { S.BlendFactor.R, S.BlendFactor.G, S.BlendFactor.B, S.BlendFactor.A };
+			wgpuRenderPassEncoderSetBlendConstant(S.Pass, &Constant);
+			S.BoundPipeline = Cached->Render;
+			FSubmitStats::Add(EStat::PipelineSets);
+		}
+		TArray<uint32, TInlineAllocator<8>> Offsets;
+		for (int32 GroupIndex = 0; GroupIndex < 2; ++GroupIndex)
+		{
+			NoteGroupResources(Groups[GroupIndex]);
+			DynamicOffsets(Groups[GroupIndex], Offsets);
+			WGPUBindGroup BindGroup = Memoized[GroupIndex];
+			if (bBuilt[GroupIndex])
+			{
+				BindGroup = MakeBindGroup(Groups[GroupIndex]);
+				RecordStageMemo(GroupIndex == 0 ? VS : PS, GroupIndex, Groups[GroupIndex], BindGroup);
+			}
+			SetRenderBindGroup(GroupIndex, BindGroup, Offsets);
+		}
+
+		int32 LastStream = -1;
+		for (int32 Stream = 0; Stream < MaxStreams; ++Stream)
+		{
+			// Stream slots keep whatever an earlier draw set; binding a slot this pipeline does not read would add a vertex usage
+			// of that buffer to the pass, and WebGPU rejects the pass when the same buffer is also written as storage in it
+			if (S.Streams[Stream].Buffer && (Cached->UsedStreamMask & (1u << Stream)) != 0)
+			{
+				FWebGPUBuffer* Buffer = static_cast<FWebGPUBuffer*>(S.Streams[Stream].Buffer.GetReference());
+				SetVertexBuffer(Stream, Buffer->Buffer, S.Streams[Stream].Offset + Buffer->ArenaOffset, WGPU_WHOLE_SIZE);
+				LastStream = Stream;
+			}
+		}
+		if (Cached->bNeedsZeroStream)
+		{
+			if (!S.ZeroBuffer)
+			{
+				WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+				Desc.size = 64;
+				Desc.usage = WGPUBufferUsage_Vertex;
+				S.ZeroBuffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+			}
+			// The zero stream sits right after the last declared stream
+			int32 LastDeclared = -1;
+			if (FWebGPUVertexDeclaration* Declaration = static_cast<FWebGPUVertexDeclaration*>(Init.BoundShaderState.VertexDeclarationRHI))
+			{
+				for (const FVertexElement& Element : Declaration->Elements)
+				{
+					for (const FWebGPUVertexInput& Input : VS->View.VertexInputs)
+					{
+						if (Input.Location == Element.AttributeIndex) { LastDeclared = FMath::Max<int32>(LastDeclared, Element.StreamIndex); }
+					}
+				}
+			}
+			SetVertexBuffer(LastDeclared + 1, S.ZeroBuffer, 0, 64);
+		}
+		(void)LastStream;
+		return true;
+	}
+
+	bool PrepareDispatch(WGPUComputePassEncoder Pass, bool bIndirect = false)
+	{
+		FExecState& S = Exec();
+		FWebGPUShaderData* CS = WebGPUGetShaderData(S.ComputeShader.GetReference());
+		if (!CS || !CS->HasCode())
+		{
+			return false;
+		}
+		FStageGroup Group;
+		BuildStageGroup(CS, 2, WGPUShaderStage_Compute, Group);
+		if (Group.bOverLimit)
+		{
+			return false;
+		}
+		if (Tracing())
+		{
+			UE_LOGF(LogWebGPU, Display, "TRACE   dispatch%ls CS %hs entries %d @ %ls", bIndirect ? TEXT(" indirect") : TEXT(""), *CS->EntryPoint, Group.Entries.Num(), *BreadcrumbPath());
+		}
+		FCachedPipeline* Cached = FindOrCreateComputePipeline(CS, Group);
+		FSubmitStats::BeginScope();   // w167: a dispatch is its own usage scope
+		NoteGroupResources(Group);
+		FSubmitStats::EndScope();
+		wgpuComputePassEncoderSetPipeline(Pass, Cached->Compute);
+		TArray<uint32, TInlineAllocator<8>> Offsets;
+		DynamicOffsets(Group, Offsets);
+		wgpuComputePassEncoderSetBindGroup(Pass, 0, MakeBindGroup(Group), Offsets.Num(), Offsets.GetData());
+		FSubmitStats::Add(EStat::Dispatches);
+		return true;
+	}
+
+	void ApplyViewportAndScissor()
+	{
+		FExecState& S = Exec();
+		if (!S.Pass)
+		{
+			return;
+		}
+		if (S.bViewportSet)
+		{
+			const float X = FMath::Clamp(S.Viewport[0], 0.0f, float(S.PassWidth));
+			const float Y = FMath::Clamp(S.Viewport[1], 0.0f, float(S.PassHeight));
+			const float W = FMath::Clamp(S.Viewport[3] - S.Viewport[0], 0.0f, float(S.PassWidth) - X);
+			const float H = FMath::Clamp(S.Viewport[4] - S.Viewport[1], 0.0f, float(S.PassHeight) - Y);
+			wgpuRenderPassEncoderSetViewport(S.Pass, X, Y, W, H, FMath::Clamp(S.Viewport[2], 0.0f, 1.0f), FMath::Clamp(S.Viewport[5], 0.0f, 1.0f));
+		}
+		if (S.bScissor)
+		{
+			const uint32 X = FMath::Min(S.Scissor[0], S.PassWidth), Y = FMath::Min(S.Scissor[1], S.PassHeight);
+			const uint32 W = FMath::Min(S.Scissor[2], S.PassWidth) - X, H = FMath::Min(S.Scissor[3], S.PassHeight) - Y;
+			wgpuRenderPassEncoderSetScissorRect(S.Pass, X, Y, W, H);
+		}
+		else
+		{
+			wgpuRenderPassEncoderSetScissorRect(S.Pass, 0, 0, S.PassWidth, S.PassHeight);
+		}
+	}
+
+	/** w177 (lazyclear): a pending clear of a view this pass attaches becomes its load op (or yields to its own clear) */
+	void TakePendingClears(TArrayView<WGPURenderPassColorAttachment> Colors, WGPURenderPassDepthStencilAttachment* Depth, bool bHasStencil)
+	{
+		for (FPendingClears& Group : GPendingClears)
+		{
+			for (int32 Index = Group.Colors.Num() - 1; Index >= 0; --Index)
+			{
+				for (WGPURenderPassColorAttachment& Attachment : Colors)
+				{
+					if (Attachment.view == Group.Colors[Index].view)
+					{
+						if (Attachment.loadOp == WGPULoadOp_Load)
+						{
+							Attachment.loadOp = WGPULoadOp_Clear;
+							Attachment.clearValue = Group.Colors[Index].clearValue;
+						}
+						FSubmitStats::Add(EStat::ClearsFolded);
+						Group.Colors.RemoveAt(Index);
+						break;
+					}
+				}
+			}
+			if (Depth && (Group.bClearDepth || Group.bClearStencil) && Depth->view == Group.Depth.view)
+			{
+				// a read-only aspect cannot clear: that clear stays pending and runs before this pass
+				if (Group.bClearDepth && !Depth->depthReadOnly)
+				{
+					if (Depth->depthLoadOp == WGPULoadOp_Load)
+					{
+						Depth->depthLoadOp = WGPULoadOp_Clear;
+						Depth->depthClearValue = Group.Depth.depthClearValue;
+					}
+					Group.bClearDepth = false;
+					Group.Depth.depthReadOnly = true;
+					Group.Depth.depthLoadOp = WGPULoadOp_Undefined;
+					Group.Depth.depthStoreOp = WGPUStoreOp_Undefined;
+					FSubmitStats::Add(EStat::ClearsFolded);
+				}
+				if (Group.bClearStencil && bHasStencil && !Depth->stencilReadOnly)
+				{
+					if (Depth->stencilLoadOp == WGPULoadOp_Load)
+					{
+						Depth->stencilLoadOp = WGPULoadOp_Clear;
+						Depth->stencilClearValue = Group.Depth.stencilClearValue;
+					}
+					Group.bClearStencil = false;
+					Group.Depth.stencilReadOnly = true;
+					Group.Depth.stencilLoadOp = WGPULoadOp_Undefined;
+					Group.Depth.stencilStoreOp = WGPUStoreOp_Undefined;
+					FSubmitStats::Add(EStat::ClearsFolded);
+				}
+			}
+		}
+	}
+
+	/** w177 (lazyclear): the clears no pass took, each group as one pass */
+	void EmitPendingClears()
+	{
+		if (GPendingClears.Num() == 0)
+		{
+			return;
+		}
+		FExecState& S = Exec();
+		EndComputePass();
+		EnsureEncoder();
+		for (const FPendingClears& Group : GPendingClears)
+		{
+			const bool bDepth = Group.bClearDepth || Group.bClearStencil;
+			if (Group.Colors.Num() == 0 && !bDepth)
+			{
+				continue;
+			}
+			WGPURenderPassDescriptor PassDesc = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+			PassDesc.colorAttachmentCount = Group.Colors.Num();
+			PassDesc.colorAttachments = Group.Colors.GetData();
+			PassDesc.depthStencilAttachment = bDepth ? &Group.Depth : nullptr;
+			WGPURenderPassEncoder Pass = wgpuCommandEncoderBeginRenderPass(S.Encoder, &PassDesc);
+			wgpuRenderPassEncoderEnd(Pass);
+			wgpuRenderPassEncoderRelease(Pass);
+			FSubmitStats::Add(EStat::Passes);
+			FSubmitStats::Add(EStat::ClearPasses);
+		}
+		GPendingClears.Reset();
+	}
+
+	/** w177 (lazyclear): the pass's first draw (or a command that ends it) begins it, with the pending clears it takes */
+	void BeginLazyPass()
+	{
+		FExecState& S = Exec();
+		FLazyPass& Lazy = GLazyPass;
+		Lazy.bActive = false;
+		TakePendingClears(Lazy.Colors, Lazy.bDepth ? &Lazy.Depth : nullptr, Lazy.bDepthHasStencil);
+		EmitPendingClears();
+		EndComputePass();
+		EnsureEncoder();
+		WGPURenderPassDescriptor PassDesc = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+		PassDesc.colorAttachmentCount = Lazy.Colors.Num();
+		PassDesc.colorAttachments = Lazy.Colors.GetData();
+		PassDesc.depthStencilAttachment = Lazy.bDepth ? &Lazy.Depth : nullptr;
+		PassDesc.timestampWrites = NextPassTimestamps(*Lazy.Name);
+		// The large-game web port 9fc25de: the pass carries the frame's occlusion query set
+		PassDesc.occlusionQuerySet = NextPassOcclusionSet();
+		TracePassBegin(Lazy.Name);
+		S.Pass = wgpuCommandEncoderBeginRenderPass(S.Encoder, &PassDesc);
+		if (FSubmitStats::Enabled())
+		{
+			FSubmitStats::BeginScope();   // w167: the render pass's usage scope, its attachments and every draw's bindings
+			for (const WGPURenderPassColorAttachment& Color : Lazy.Colors) { FSubmitStats::NoteResource(Color.view); FSubmitStats::NoteResource(Color.resolveTarget); }
+			if (Lazy.bDepth) { FSubmitStats::NoteResource(Lazy.Depth.view); }
+		}
+		GBound.Reset();
+		FSubmitStats::Add(EStat::Passes);
+		S.BoundPipeline = nullptr;
+		// QA-0052 (w172): set once this pass is open; EndOpenPass, which ended the previous pass and the pending clears' passes
+		// above, cleared it. The first draw's bind groups are built after this (PrepareDraw)
+		if (S.PassDepthWritten != Lazy.DepthWritten || S.PassStencilWritten != Lazy.StencilWritten) { BumpBindings(); }   // R-2
+		S.PassDepthWritten = Lazy.DepthWritten;
+		S.PassStencilWritten = Lazy.StencilWritten;
+		Lazy.DepthWritten = nullptr;
+		Lazy.StencilWritten = nullptr;
+		wgpuRenderPassEncoderSetViewport(S.Pass, 0, 0, float(S.PassWidth), float(S.PassHeight), 0.0f, 1.0f);
+		ApplyViewportAndScissor();   // what was set between the pass's begin and its first draw
+		for (TRefCountPtr<FRHIResource>& Texture : Lazy.Textures) { S.FrameResources.Add(MoveTemp(Texture)); }
+		Lazy.Textures.Reset();
+		Lazy.Colors.Reset();
+	}
+
+	/** w177 (lazyclear): a pass ended without a draw: its clears wait; a load, or a clear it discards, does nothing */
+	void EndLazyPassWithoutDraws()
+	{
+		FExecState& S = Exec();
+		FLazyPass& Lazy = GLazyPass;
+		Lazy.bActive = false;
+		Lazy.DepthWritten = nullptr;   // no draw sampled anything in it
+		Lazy.StencilWritten = nullptr;
+		FPendingClears Group;
+		auto DropColor = [](WGPUTextureView View)
+		{
+			for (FPendingClears& Older : GPendingClears) { Older.Colors.RemoveAll([View](const WGPURenderPassColorAttachment& A) { return A.view == View; }); }
+		};
+		for (const WGPURenderPassColorAttachment& Attachment : Lazy.Colors)
+		{
+			if (Attachment.loadOp == WGPULoadOp_Clear && Attachment.storeOp == WGPUStoreOp_Store)
+			{
+				DropColor(Attachment.view);   // this clear replaces an earlier one of the view
+				Group.Colors.Add(Attachment);
+			}
+		}
+		if (Lazy.bDepth)
+		{
+			const WGPURenderPassDepthStencilAttachment& Depth = Lazy.Depth;
+			Group.bClearDepth = !Depth.depthReadOnly && Depth.depthLoadOp == WGPULoadOp_Clear && Depth.depthStoreOp == WGPUStoreOp_Store;
+			Group.bClearStencil = Lazy.bDepthHasStencil && !Depth.stencilReadOnly && Depth.stencilLoadOp == WGPULoadOp_Clear && Depth.stencilStoreOp == WGPUStoreOp_Store;
+			if (Group.bClearDepth || Group.bClearStencil)
+			{
+				Group.Depth = Depth;
+				if (!Group.bClearDepth)
+				{
+					Group.Depth.depthReadOnly = true;
+					Group.Depth.depthLoadOp = WGPULoadOp_Undefined;
+					Group.Depth.depthStoreOp = WGPUStoreOp_Undefined;
+				}
+				if (Lazy.bDepthHasStencil && !Group.bClearStencil)
+				{
+					Group.Depth.stencilReadOnly = true;
+					Group.Depth.stencilLoadOp = WGPULoadOp_Undefined;
+					Group.Depth.stencilStoreOp = WGPUStoreOp_Undefined;
+				}
+				for (FPendingClears& Older : GPendingClears)
+				{
+					if ((Older.bClearDepth || Older.bClearStencil) && Older.Depth.view == Depth.view)
+					{
+						// an aspect this pass clears replaces the earlier clear; one it does not clear stays with the earlier group
+						if (Group.bClearDepth && Older.bClearDepth)
+						{
+							Older.bClearDepth = false;
+							Older.Depth.depthReadOnly = true;
+							Older.Depth.depthLoadOp = WGPULoadOp_Undefined;
+							Older.Depth.depthStoreOp = WGPUStoreOp_Undefined;
+						}
+						if (Group.bClearStencil && Older.bClearStencil)
+						{
+							Older.bClearStencil = false;
+							Older.Depth.stencilReadOnly = true;
+							Older.Depth.stencilLoadOp = WGPULoadOp_Undefined;
+							Older.Depth.stencilStoreOp = WGPUStoreOp_Undefined;
+						}
+					}
+				}
+			}
+		}
+		FSubmitStats::Add(EStat::PassesDrawless);
+		if (Tracing())
+		{
+			UE_LOGF(LogWebGPU, Display, "TRACE pass without draws (%ls): %d colour clears%ls pending", *Lazy.Name, Group.Colors.Num(),
+				Group.bClearDepth || Group.bClearStencil ? TEXT(" and a depth clear") : TEXT(""));
+		}
+		if (Group.Colors.Num() > 0 || Group.bClearDepth || Group.bClearStencil)
+		{
+			GPendingClears.Add(MoveTemp(Group));
+		}
+		for (TRefCountPtr<FRHIResource>& Texture : Lazy.Textures) { S.FrameResources.Add(MoveTemp(Texture)); }   // released after the submit, by then flushed
+		Lazy.Textures.Reset();
+		Lazy.Colors.Reset();
+	}
+}
+
+// ----------------------------------------------------------------------------------------------------------------------
+// The ring (A.7)
+
+void FWebGPURing::Allocate(const void* Data, uint32 Size, WGPUBuffer& OutBuffer, uint64& OutOffset)
+{
+	const uint64 Aligned = Align(uint64(Size), uint64(256));
+	if (Offset + Aligned > ChunkSize)
+	{
+		++ChunkIndex;
+		Offset = 0;
+	}
+	while (ChunkIndex >= Chunks.Num())
+	{
+		WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+		Desc.size = ChunkSize;
+		Desc.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst | WGPUBufferUsage_Storage;
+		Chunks.Add(wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc));
+	}
+	OutBuffer = Chunks[ChunkIndex];
+	OutOffset = Offset;
+	const uint32 WriteSize = Align(Size, 4u);
+	if (WriteSize == Size)
+	{
+		wgpuQueueWriteBuffer(GWebGPU.Queue, OutBuffer, Offset, Data, Size);
+	}
+	else
+	{
+		TArray<uint8> Padded; Padded.SetNumZeroed(WriteSize);
+		FMemory::Memcpy(Padded.GetData(), Data, Size);
+		wgpuQueueWriteBuffer(GWebGPU.Queue, OutBuffer, Offset, Padded.GetData(), WriteSize);
+	}
+	Offset += Aligned;
+}
+
+// ----------------------------------------------------------------------------------------------------------------------
+// The context
+
+FWebGPUCommandContext::FWebGPUCommandContext()
+{
+}
+
+void FWebGPUCommandContext::SubmitPending()
+{
+	FExecState& S = Exec();
+	EndPassIfOpen();
+	// w167: the ring's batched uploads are queue writes, ordered before the submit that reads them
+	RingFlushAndReset();
+	if (S.Encoder)
+	{
+		ResolveTimestamps(S.Encoder);
+		ResolveOcclusion(S.Encoder);   // The large-game web port R2
+		RecordBufferDumps(S.Encoder);
+		WGPUCommandBuffer Commands = wgpuCommandEncoderFinish(S.Encoder, nullptr);
+		wgpuQueueSubmit(GWebGPU.Queue, 1, &Commands);
+		++GSubmitSerial;
+		FSubmitStats::OnSubmitted();
+		OnTimestampsSubmitted();
+		OnOcclusionSubmitted();   // The large-game web port R2
+		StartBufferDumps();
+		wgpuCommandBufferRelease(Commands);
+		wgpuCommandEncoderRelease(S.Encoder);
+		S.Encoder = nullptr;
+	}
+	// w169: what was released before this submit is no longer referenced by unsubmitted commands
+	WebGPUFlushDeferredDestroys();
+	// Bind groups and per-frame references live until their commands were submitted
+	for (WGPUBindGroup BindGroup : S.FrameBindGroups)
+	{
+		wgpuBindGroupRelease(BindGroup);
+	}
+	S.FrameBindGroups.Reset();
+	for (TRefCountPtr<FRHIResource>& Resource : S.FrameResources) { DeferRelease(Resource); }
+	S.FrameResources.Reset();
+	FlushDeferredReleases();
+	FSubmitStats::MaybeReport();
+}
+
+void FWebGPUCommandContext::Flush()
+{
+	GWebGPUExecutor.Enqueue([this]() { SubmitPending(); });
+}
+
+void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName)
+{
+	struct FColor { TRefCountPtr<FWebGPUTexture> Target, Resolve; uint32 Mip; int32 Slice; ERenderTargetActions Action; };
+	TArray<FColor, TInlineAllocator<8>> Colors;
+	for (int32 Index = 0; Index < MaxSimultaneousRenderTargets; ++Index)
+	{
+		const FRHIRenderPassInfo::FColorEntry& Entry = InInfo.ColorRenderTargets[Index];
+		if (!Entry.RenderTarget)
+		{
+			break;
+		}
+		Colors.Add({ static_cast<FWebGPUTexture*>(Entry.RenderTarget->GetTextureBaseRHI()), Entry.ResolveTarget ? static_cast<FWebGPUTexture*>(Entry.ResolveTarget->GetTextureBaseRHI()) : nullptr,
+			Entry.MipIndex, Entry.ArraySlice, Entry.Action });
+	}
+	TRefCountPtr<FWebGPUTexture> Depth = InInfo.DepthStencilRenderTarget.DepthStencilTarget ? static_cast<FWebGPUTexture*>(InInfo.DepthStencilRenderTarget.DepthStencilTarget->GetTextureBaseRHI()) : nullptr;
+	const EDepthStencilTargetActions DepthAction = InInfo.DepthStencilRenderTarget.Action;
+	const FExclusiveDepthStencil Exclusive = InInfo.DepthStencilRenderTarget.ExclusiveDepthStencil;
+	ReleaseDeferred();
+	static const bool bTraceRequested = FCString::Strifind(FCommandLine::Get(), TEXT("WebGPUTraceDump=")) != nullptr;
+	FString PassName = (TimestampLogRequested() || bTraceRequested) && InName ? FString(InName) : FString();   // w167: names the pass's GPU time and trace dumps
+	// A raster pass without attachments (UE's UAV-only passes, Lumen's and distance fields' object scatter) is a D3D
+	// pattern; WebGPU wants at least one attachment, so such a pass draws into a dummy R8 target of its ResolveRect's size
+	FIntPoint EmptyPassSize(0, 0);
+	if (Colors.Num() == 0 && !Depth)
+	{
+		EmptyPassSize = FIntPoint(InInfo.ResolveRect.X2, InInfo.ResolveRect.Y2);
+		if (EmptyPassSize.X <= 0 || EmptyPassSize.Y <= 0)
+		{
+			static bool bWarned = false;
+			// UE59 R5 (review R2 sm5-l43 #4): 4096 covers 1440p and 4K views (at 2048 their UAV writes past x/y 2048 were dropped by
+			// the clamped viewport); the dummy is one R8 texture, discarded after the pass
+			UE_CLOG(!bWarned, LogWebGPU, Warning, TEXT("Render pass '%s' has no attachments and no ResolveRect: its dummy target is at least 4096x4096"), InName ? InName : TEXT("-"));
+			bWarned = true;
+			EmptyPassSize = FIntPoint(4096, 4096);
+		}
+	}
+	GWebGPUExecutor.Enqueue([Colors = MoveTemp(Colors), Depth, DepthAction, Exclusive, PassName = MoveTemp(PassName), EmptyPassSize]()
+	{
+		FExecState& S = Exec();
+		TArray<WGPURenderPassColorAttachment, TInlineAllocator<8>> Attachments;
+		S.ColorFormats.Reset();
+		S.SampleCount = 1;
+		GPassMustDraw = false;
+		for (const FColor& Color : Colors)
+		{
+			WGPURenderPassColorAttachment Attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+			const FRHITextureDesc& Desc = Color.Target->GetDesc();
+			GPassMustDraw |= Desc.IsTextureCube();   // a sky or reflection capture: its draws are never skipped
+			const uint32 Slice = Color.Slice >= 0 ? uint32(Color.Slice) : 0;
+			Attachment.view = Color.Target->GetView(Color.Mip, 1, Slice, 1, WGPUTextureViewDimension_2D);
+			if (Desc.IsTexture3D())
+			{
+				Attachment.depthSlice = Slice;   // a volume target: its view is 3D (GetView), the pass draws into one slice
+			}
+			FSubmitStats::NoteResource(Attachment.view);
+			if (Color.Resolve)
+			{
+				Attachment.resolveTarget = Color.Resolve->GetView(Color.Mip, 1, Slice, 1, WGPUTextureViewDimension_2D);
+			}
+			const ERenderTargetLoadAction Load = GetLoadAction(Color.Action);
+			Attachment.loadOp = Load == ERenderTargetLoadAction::ELoad ? WGPULoadOp_Load : WGPULoadOp_Clear;
+			Attachment.storeOp = GetStoreAction(Color.Action) == ERenderTargetStoreAction::ENoAction ? WGPUStoreOp_Discard : WGPUStoreOp_Store;
+			const FLinearColor Clear = Load == ERenderTargetLoadAction::EClear && Desc.ClearValue.ColorBinding == EClearBinding::EColorBound ? Desc.ClearValue.GetClearColor() : FLinearColor::Transparent;
+			Attachment.clearValue = { Clear.R, Clear.G, Clear.B, Clear.A };
+			Attachments.Add(Attachment);
+			S.ColorFormats.Add(Color.Target->bIsBackBuffer ? Color.Target->Viewport->SurfaceFormat : Color.Target->Format);
+			S.SampleCount = Desc.NumSamples;
+			S.PassWidth = FMath::Max(Desc.Extent.X >> Color.Mip, 1);
+			S.PassHeight = FMath::Max(Desc.Extent.Y >> Color.Mip, 1);
+		}
+		WGPURenderPassDepthStencilAttachment DepthAttachment = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+		S.DepthFormat = WGPUTextureFormat_Undefined;
+		FRHITexture* DepthWritten = nullptr;   // S.PassDepthWritten once the pass is open (EndPassIfOpen below clears it)
+		FRHITexture* StencilWritten = nullptr;   // S.PassStencilWritten, the same way
+		if (Depth)
+		{
+			const FRHITextureDesc& Desc = Depth->GetDesc();
+			const FWebGPUFormatInfo& Format = WebGPUGetFormat(Desc.Format);
+			DepthAttachment.view = Depth->GetView(0, 1, 0, 1, WGPUTextureViewDimension_2D);
+			FSubmitStats::NoteResource(DepthAttachment.view);
+			float ClearDepth = 0.0f;
+			uint32 ClearStencil = 0;
+			if (Desc.ClearValue.ColorBinding == EClearBinding::EDepthStencilBound)
+			{
+				Desc.ClearValue.GetDepthStencil(ClearDepth, ClearStencil);
+			}
+			// The browser rejects the descriptor default (NaN) even when the value is unused
+			DepthAttachment.depthClearValue = ClearDepth;
+			const ERenderTargetActions DepthActions = GetDepthActions(DepthAction);
+			const bool bDepthWrite = Exclusive.IsDepthWrite();
+			if (bDepthWrite || GetLoadAction(DepthActions) == ERenderTargetLoadAction::EClear)
+			{
+				DepthAttachment.depthLoadOp = GetLoadAction(DepthActions) == ERenderTargetLoadAction::ELoad ? WGPULoadOp_Load : WGPULoadOp_Clear;
+				DepthAttachment.depthStoreOp = GetStoreAction(DepthActions) == ERenderTargetStoreAction::ENoAction ? WGPUStoreOp_Discard : WGPUStoreOp_Store;
+				DepthAttachment.depthClearValue = ClearDepth;
+			}
+			else
+			{
+				DepthAttachment.depthReadOnly = true;
+			}
+			if (Format.bStencil)
+			{
+				const ERenderTargetActions StencilActions = GetStencilActions(DepthAction);
+				if (Exclusive.IsStencilWrite() || GetLoadAction(StencilActions) == ERenderTargetLoadAction::EClear)
+				{
+					DepthAttachment.stencilLoadOp = GetLoadAction(StencilActions) == ERenderTargetLoadAction::ELoad ? WGPULoadOp_Load : WGPULoadOp_Clear;
+					DepthAttachment.stencilStoreOp = GetStoreAction(StencilActions) == ERenderTargetStoreAction::ENoAction ? WGPUStoreOp_Discard : WGPUStoreOp_Store;
+					DepthAttachment.stencilClearValue = ClearStencil;
+				}
+				else
+				{
+					DepthAttachment.stencilReadOnly = true;
+				}
+			}
+			S.DepthFormat = Depth->Format;
+			// QA-0052: per aspect; WebGPU checks a sampled depth-stencil view against the attachment aspect by aspect
+			DepthWritten = !DepthAttachment.depthReadOnly ? Depth.GetReference() : nullptr;
+			StencilWritten = (Format.bStencil && !DepthAttachment.stencilReadOnly) ? Depth.GetReference() : nullptr;
+			if (Colors.Num() == 0)
+			{
+				S.PassWidth = Desc.Extent.X;
+				S.PassHeight = Desc.Extent.Y;
+				S.SampleCount = Desc.NumSamples;
+			}
+		}
+		if (Attachments.Num() == 0 && !Depth)
+		{
+			// UE59 R5 (review R2 sm5-l43 #3): one grow-only dummy (the largest size asked for so far), not one per size kept for
+			// good (dynamic resolution and resizes grew GPU memory without bound). A larger dummy than the pass asked for is
+			// harmless: its viewport and scissor come from the pass, and nothing is stored
+			static WGPUTexture DummyTexture = nullptr;   // executor-only
+			static WGPUTextureView DummyView = nullptr;
+			static FIntPoint DummySize(0, 0);
+			if (!DummyView || EmptyPassSize.X > DummySize.X || EmptyPassSize.Y > DummySize.Y)
+			{
+				const FIntPoint NewSize(FMath::Max(EmptyPassSize.X, DummySize.X), FMath::Max(EmptyPassSize.Y, DummySize.Y));
+				if (DummyView) { wgpuTextureViewRelease(DummyView); DummyView = nullptr; }   // the encoders that use it keep it alive
+				if (DummyTexture) { wgpuTextureRelease(DummyTexture); DummyTexture = nullptr; }
+				WGPUTextureDescriptor Desc = WGPU_TEXTURE_DESCRIPTOR_INIT;
+				Desc.label = WebGPUString("EmptyPassTarget");
+				Desc.size = { uint32(NewSize.X), uint32(NewSize.Y), 1 };
+				Desc.format = WGPUTextureFormat_R8Unorm;
+				Desc.usage = WGPUTextureUsage_RenderAttachment;
+				DummyTexture = wgpuDeviceCreateTexture(GWebGPU.Device, &Desc);
+				DummyView = wgpuTextureCreateView(DummyTexture, nullptr);
+				DummySize = NewSize;
+			}
+			WGPURenderPassColorAttachment Attachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+			Attachment.view = DummyView;
+			Attachment.loadOp = WGPULoadOp_Clear;
+			Attachment.storeOp = WGPUStoreOp_Discard;
+			Attachment.clearValue = { 0.0, 0.0, 0.0, 0.0 };
+			Attachments.Add(Attachment);
+			S.ColorFormats.Add(WGPUTextureFormat_R8Unorm);
+			S.SampleCount = 1;
+			S.PassWidth = uint32(DummySize.X);   // UE59 R5: the dummy's size (at least what the pass asked for)
+			S.PassHeight = uint32(DummySize.Y);
+		}
+		// w167 (merge): a pass that only loads what the open pass (ended by the last command) has bound continues it
+		uint64 Key = 0x9E3779B97F4A7C15ull;
+		bool bMergeable = SubmitLevers().bMergePasses && Attachments.Num() > 0;
+		bool bContinuable = true;   // this pass, once open, could take a later one: it stores everything and resolves nothing
+		for (const WGPURenderPassColorAttachment& Attachment : Attachments)
+		{
+			Key = HashCombineFast(Key, uint64(uintptr_t(Attachment.view)));
+			Key = HashCombineFast(Key, uint64(uintptr_t(Attachment.resolveTarget)));
+			bMergeable &= Attachment.loadOp == WGPULoadOp_Load && Attachment.resolveTarget == nullptr;
+			bContinuable &= Attachment.storeOp == WGPUStoreOp_Store && Attachment.resolveTarget == nullptr;
+		}
+		if (Depth)
+		{
+			Key = HashCombineFast(Key, uint64(uintptr_t(DepthAttachment.view)) ^ (uint64(DepthAttachment.depthReadOnly) << 1) ^ (uint64(DepthAttachment.stencilReadOnly) << 2));
+			bMergeable &= DepthAttachment.depthReadOnly || DepthAttachment.depthLoadOp == WGPULoadOp_Load;
+			bMergeable &= DepthAttachment.stencilReadOnly || DepthAttachment.stencilLoadOp != WGPULoadOp_Clear;
+			bContinuable &= DepthAttachment.depthReadOnly || DepthAttachment.depthStoreOp == WGPUStoreOp_Store;
+			bContinuable &= DepthAttachment.stencilReadOnly || DepthAttachment.stencilStoreOp != WGPUStoreOp_Discard;
+		}
+		Key = HashCombineFast(Key, uint64(S.SampleCount) | (uint64(Attachments.Num()) << 8) | (uint64(Depth != nullptr) << 16));
+		if (bMergeable && GPassEndPending && bOpenPassContinuable && S.Pass && Key == GOpenPassKey)
+		{
+			GPassEndPending = false;
+			FSubmitStats::Add(EStat::PassesMerged);
+			if (Tracing())
+			{
+				UE_LOGF(LogWebGPU, Display, "TRACE pass merged into the open pass (%ls)", *PassName);
+			}
+			S.bViewportSet = false;
+			S.bScissor = false;
+			if (S.PassDepthWritten != DepthWritten || S.PassStencilWritten != StencilWritten) { BumpBindings(); }   // R-2
+			S.PassDepthWritten = DepthWritten;
+			S.PassStencilWritten = StencilWritten;
+			wgpuRenderPassEncoderSetViewport(S.Pass, 0, 0, float(S.PassWidth), float(S.PassHeight), 0.0f, 1.0f);
+			wgpuRenderPassEncoderSetScissorRect(S.Pass, 0, 0, S.PassWidth, S.PassHeight);
+			return;
+		}
+		EndComputePass();
+		EndOpenPass();   // pending clears wait: this pass may take them
+		GOpenPassKey = Key;
+		bOpenPassContinuable = bContinuable;
+		FLazyPass& Lazy = GLazyPass;
+		Lazy.DepthWritten = DepthWritten;   // QA-0052: S.PassDepthWritten once the pass begins (BeginLazyPass)
+		Lazy.StencilWritten = StencilWritten;
+		Lazy.Colors = Attachments;
+		Lazy.bDepth = Depth != nullptr;
+		Lazy.Depth = DepthAttachment;
+		Lazy.bDepthHasStencil = Depth && WebGPUGetFormat(Depth->GetDesc().Format).bStencil;
+		Lazy.Name = PassName;
+		bool bResolves = false;
+		for (const FColor& Color : Colors)
+		{
+			Lazy.Textures.Add(Color.Target.GetReference());
+			bResolves |= Color.Resolve.IsValid();
+		}
+		if (Depth)
+		{
+			Lazy.Textures.Add(Depth.GetReference());
+		}
+		if (Tracing())
+		{
+			FString Names;
+			for (const FColor& Color : Colors)
+			{
+				Names += FString::Printf(TEXT(" %s(%dx%d fmt %d %s)"), *Color.Target->GetName().ToString(), S.PassWidth, S.PassHeight, int32(Color.Target->Format),
+					GetLoadAction(Color.Action) == ERenderTargetLoadAction::ELoad ? TEXT("load") : TEXT("clear"));
+			}
+			UE_LOGF(LogWebGPU, Display, "TRACE pass colors%ls depth %ls @ %ls", *Names, Depth ? *Depth->GetName().ToString() : TEXT("-"), *BreadcrumbPath());
+		}
+		S.BoundPipeline = nullptr;
+		S.bViewportSet = false;
+		S.bScissor = false;
+		Lazy.bActive = true;
+		if (!SubmitLevers().bLazyClears || bResolves)
+		{
+			BeginLazyPass();   // begun now: a resolve happens at the pass's end, draws or not
+		}
+	});
+}
+
+void FWebGPUCommandContext::RHIEndRenderPass()
+{
+	ReleaseDeferred();
+	GWebGPUExecutor.Enqueue([]()
+	{
+		if (GLazyPass.bActive)
+		{
+			EndLazyPassWithoutDraws();
+			return;
+		}
+		if (SubmitLevers().bMergePasses && Exec().Pass)
+		{
+			GPassEndPending = true;   // w167 (merge): ended by the next command unless a matching pass continues it
+			return;
+		}
+		EndPassIfOpen();
+	});
+}
+
+namespace
+{
+	/**
+	 * w167: references to what a pipeline initializer names by raw pointer (shaders, vertex declaration, states). The
+	 * executor runs up to a few frames behind the render thread, whose deferred deletes do not wait for it: after a garbage
+	 * collection freed a shader map, queued draws read freed shaders ("OldPacked & DeletingBit" on the main thread).
+	 */
+	struct FPipelineRefs
+	{
+		TArray<TRefCountPtr<FRHIResource>, TInlineAllocator<8>> Held;
+
+		explicit FPipelineRefs(const FGraphicsPipelineStateInitializer& Init)
+		{
+			for (FRHIResource* Resource : { static_cast<FRHIResource*>(Init.BoundShaderState.VertexShaderRHI), static_cast<FRHIResource*>(Init.BoundShaderState.PixelShaderRHI),
+				static_cast<FRHIResource*>(Init.BoundShaderState.VertexDeclarationRHI), static_cast<FRHIResource*>(Init.BlendState),
+				static_cast<FRHIResource*>(Init.RasterizerState), static_cast<FRHIResource*>(Init.DepthStencilState) })
+			{
+				if (Resource) { Held.Add(Resource); }
+			}
+		}
+	};
+	/** Executor: the references of the pipeline initializer in use (Exec().GraphicsInit) */
+	TOptional<FPipelineRefs> GPipelineRefs;
+}
+
+void FWebGPUCommandContext::RHISetGraphicsPipelineState(FRHIGraphicsPipelineState* GraphicsState, uint32 StencilRef, bool bApplyAdditionalState)
+{
+	FRHIGraphicsPipelineStateFallBack* Fallback = static_cast<FRHIGraphicsPipelineStateFallBack*>(GraphicsState);
+	FSubmitStats::Add(EStat::Commands);
+	GWebGPUExecutor.Enqueue([PSO = TRefCountPtr<FRHIGraphicsPipelineState>(GraphicsState), Init = Fallback->Initializer, Refs = FPipelineRefs(Fallback->Initializer), StencilRef]() mutable
+	{
+		FExecState& S = Exec();
+		if (GPipelineRefs.IsSet()) { for (TRefCountPtr<FRHIResource>& Held : GPipelineRefs->Held) { DeferRelease(Held); } }
+		GPipelineRefs.Emplace(MoveTemp(Refs));
+		DeferRelease(S.GraphicsPSO);
+		S.GraphicsPSO = MoveTemp(PSO);
+		S.GraphicsInit = Init;
+		S.bHasGraphicsInit = true;
+		S.StencilRef = StencilRef;
+		if (S.Pass)
+		{
+			wgpuRenderPassEncoderSetStencilReference(S.Pass, StencilRef);
+		}
+	});
+}
+
+#if PLATFORM_USE_FALLBACK_PSO
+void FWebGPUCommandContext::RHISetGraphicsPipelineState(const FGraphicsPipelineStateInitializer& PsoInit, uint32 StencilRef, bool bApplyAdditionalState)
+{
+	GWebGPUExecutor.Enqueue([Init = PsoInit, Refs = FPipelineRefs(PsoInit), StencilRef]() mutable
+	{
+		FExecState& S = Exec();
+		if (GPipelineRefs.IsSet()) { for (TRefCountPtr<FRHIResource>& Held : GPipelineRefs->Held) { DeferRelease(Held); } }
+		GPipelineRefs.Emplace(MoveTemp(Refs));
+		S.GraphicsInit = Init;
+		S.bHasGraphicsInit = true;
+		S.StencilRef = StencilRef;
+	});
+}
+#endif
+
+void FWebGPUCommandContext::RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState)
+{
+	FRHIComputePipelineStateFallback* Fallback = static_cast<FRHIComputePipelineStateFallback*>(ComputePipelineState);
+	GWebGPUExecutor.Enqueue([Shader = TRefCountPtr<FRHIComputeShader>(Fallback ? Fallback->GetComputeShader() : nullptr)]() mutable { DeferRelease(Exec().ComputeShader); Exec().ComputeShader = MoveTemp(Shader); });
+}
+
+namespace
+{
+	/**
+	 * w167 (fold): stream sources and shader parameters wait on the render side and travel inside the next draw's or
+	 * dispatch's closure, which applies them first; they only matter to draws and dispatches, and each command was its own
+	 * closure and queue node (about eight a draw; emmalloc makes every allocation count, w161's batch 6)
+	 */
+	struct FParamResource { FRHIShaderParameterResource::EType Type; uint16 Index; TRefCountPtr<FRHIResource> Resource; };
+	struct FPendingParams
+	{
+		int32 Stage = 0;
+		TArray<uint8, TInlineAllocator<128>> Data;
+		TArray<FRHIShaderParameter, TInlineAllocator<8>> Parameters;
+		TArray<FParamResource, TInlineAllocator<8>> Resources;
+	};
+	struct FPendingStream { uint32 Index; TRefCountPtr<FRHIBuffer> Buffer; uint32 Offset; };
+
+	/** Executor: one shader-parameter call into the stage's bindings */
+	void ApplyParams(FPendingParams& Params)
+	{
+		FStageBindings& Bindings = Exec().Stages[Params.Stage];
+		for (const FRHIShaderParameter& Parameter : Params.Parameters)
+		{
+			if (Parameter.BufferIndex != 0)
+			{
+				continue; // loose parameters live in the packed globals (buffer 0)
+			}
+			const int32 End = int32(Parameter.BaseIndex) + Parameter.ByteSize;
+			if (Bindings.Globals.Num() < End)
+			{
+				Bindings.Globals.SetNumZeroed(Align(End, 16));
+			}
+			FMemory::Memcpy(Bindings.Globals.GetData() + Parameter.BaseIndex, Params.Data.GetData() + Parameter.ByteOffset, Parameter.ByteSize);
+		}
+		for (FParamResource& Resource : Params.Resources)
+		{
+			switch (Resource.Type)
+			{
+			case FRHIShaderParameterResource::EType::Texture:
+			case FRHIShaderParameterResource::EType::ResourceView:
+				SetBinding(Bindings.Textures, Resource.Index, Resource.Resource);
+				break;
+			case FRHIShaderParameterResource::EType::UnorderedAccessView:
+				SetBinding(Bindings.UAVs, Resource.Index, static_cast<FRHIUnorderedAccessView*>(Resource.Resource.GetReference()));
+				break;
+			case FRHIShaderParameterResource::EType::Sampler:
+				SetBinding(Bindings.Samplers, Resource.Index, static_cast<FRHISamplerState*>(Resource.Resource.GetReference()));
+				break;
+			case FRHIShaderParameterResource::EType::UniformBuffer:
+				SetBinding(Bindings.UniformBuffers, Resource.Index, static_cast<FRHIUniformBuffer*>(Resource.Resource.GetReference()));
+				break;
+			default:
+				break;
+			}
+		}
+		for (FParamResource& Resource : Params.Resources) { DeferRelease(Resource.Resource); }
+	}
+
+	/** Executor: one stream source into the stream state */
+	void ApplyStream(FPendingStream& Stream)
+	{
+		if (Stream.Index < uint32(MaxStreams))
+		{
+			DeferRelease(Exec().Streams[Stream.Index].Buffer);
+			Exec().Streams[Stream.Index] = { MoveTemp(Stream.Buffer), Stream.Offset };
+		}
+		DeferRelease(Stream.Buffer);
+	}
+
+	/** Render side: what the next draw or dispatch applies, in call order */
+	struct FPendingState
+	{
+		TArray<FPendingStream, TInlineAllocator<8>> Streams;
+		TArray<FPendingParams, TInlineAllocator<2>> Params;
+
+		void Apply()
+		{
+			for (FPendingStream& Stream : Streams) { ApplyStream(Stream); }
+			for (FPendingParams& Call : Params) { ApplyParams(Call); }
+		}
+	};
+	FPendingState GPending;   // render side (the context's calls are serialized)
+
+	FPendingState TakePending()
+	{
+		FPendingState Out = MoveTemp(GPending);
+		GPending = FPendingState();
+		return Out;
+	}
+}
+
+static void RecordShaderParameters(int32 Stage, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters)
+{
+	FSubmitStats::Add(EStat::Commands);
+	FSubmitStats::Add(EStat::ShaderParameterCalls);
+	FPendingParams Params;
+	Params.Stage = Stage;
+	Params.Data.Append(InParametersData.GetData(), InParametersData.Num());
+	Params.Parameters.Append(InParameters.GetData(), InParameters.Num());
+	for (const FRHIShaderParameterResource& Parameter : InResourceParameters)
+	{
+		Params.Resources.Add({ Parameter.Type, Parameter.Index, Parameter.Resource });
+	}
+	if (SubmitLevers().bFoldState)
+	{
+		GPending.Params.Add(MoveTemp(Params));
+		return;
+	}
+	GWebGPUExecutor.Enqueue([Params = MoveTemp(Params)]() mutable { ApplyParams(Params); });
+}
+
+void FWebGPUCommandContext::RHISetShaderParameters(FRHIGraphicsShader* Shader, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters)
+{
+	RecordShaderParameters(StageIndex(Shader->GetFrequency()), InParametersData, InParameters, InResourceParameters);
+}
+
+void FWebGPUCommandContext::RHISetShaderParameters(FRHIComputeShader* Shader, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters)
+{
+	RecordShaderParameters(2, InParametersData, InParameters, InResourceParameters);
+}
+
+void FWebGPUCommandContext::RHISetStaticUniformBuffers(const FUniformBufferStaticBindings& InUniformBuffers)
+{
+	TArray<TPair<int32, TRefCountPtr<FRHIUniformBuffer>>> Slots;
+	for (int32 Index = 0; Index < InUniformBuffers.GetUniformBufferCount(); ++Index)
+	{
+		Slots.Add({ int32(InUniformBuffers.GetSlot(Index)), InUniformBuffers.GetUniformBuffer(Index) });
+	}
+	GWebGPUExecutor.Enqueue([Slots = MoveTemp(Slots)]() mutable
+	{
+		FExecState& S = Exec();
+		BumpBindings();   // w167 (stageskip)
+		// w167: a new set replaces the whole table, as in D3D12 and Vulkan (the end of a static-binding scope sets an empty one):
+		// a slot left from an earlier pass (another view's View UB) would win over the buffer a later draw binds there
+		for (TRefCountPtr<FRHIUniformBuffer>& Old : S.StaticUniformBuffers)
+		{
+			DeferRelease(Old);
+		}
+		FMemory::Memzero(S.StaticUniformBufferOffsets.GetData(), S.StaticUniformBufferOffsets.Num() * sizeof(uint32));
+		for (auto& Slot : Slots)
+		{
+			if (S.StaticUniformBuffers.Num() <= Slot.Key) { S.StaticUniformBuffers.SetNum(Slot.Key + 1); S.StaticUniformBufferOffsets.SetNumZeroed(Slot.Key + 1); }
+			DeferRelease(S.StaticUniformBuffers[Slot.Key]);
+			S.StaticUniformBuffers[Slot.Key] = MoveTemp(Slot.Value);
+			S.StaticUniformBufferOffsets[Slot.Key] = 0;
+		}
+	});
+}
+
+void FWebGPUCommandContext::RHISetStaticUniformBuffer(FUniformBufferStaticSlot Slot, FRHIUniformBuffer* UniformBuffer)
+{
+	GWebGPUExecutor.Enqueue([Slot = int32(Slot), UB = TRefCountPtr<FRHIUniformBuffer>(UniformBuffer)]() mutable
+	{
+		FExecState& S = Exec();
+		BumpBindings();   // w167 (stageskip)
+		if (S.StaticUniformBuffers.Num() <= Slot) { S.StaticUniformBuffers.SetNum(Slot + 1); S.StaticUniformBufferOffsets.SetNumZeroed(Slot + 1); }
+		DeferRelease(S.StaticUniformBuffers[Slot]);
+		S.StaticUniformBuffers[Slot] = MoveTemp(UB);
+		S.StaticUniformBufferOffsets[Slot] = 0;
+	});
+}
+
+void FWebGPUCommandContext::RHISetUniformBufferDynamicOffset(FUniformBufferStaticSlot Slot, uint32 Offset)
+{
+	// Mobile GPU Scene steps BatchedPrimitive through its buffer per draw (256-byte multiples: BATCHED_*_DATA_STRIDE)
+	GWebGPUExecutor.Enqueue([Slot = int32(Slot), Offset]()
+	{
+		FExecState& S = Exec();
+		if (S.StaticUniformBufferOffsets.Num() <= Slot) { S.StaticUniformBufferOffsets.SetNumZeroed(Slot + 1); }
+		S.StaticUniformBufferOffsets[Slot] = Offset;
+	});
+}
+
+namespace
+{
+	/**
+	 * w167 diagnosis of the "OldPacked & DeletingBit" abort (EMA: the index buffer of a queued draw was already deleted when
+	 * the draw's closure released it): logs a buffer that reaches the RHI with no references or marked for delete, which the
+	 * closure's reference then resurrects while UE's delete pass may be freeing it
+	 */
+	void CheckLive(FRHIBuffer* Buffer, const TCHAR* Use)
+	{
+		// Only with -WebGPUStats: unreferenced volatile buffers are normal (UE releases them right after recording), harmless since
+		// the executor hands its references back (DeferRelease)
+		if (FSubmitStats::Enabled() && Buffer && !Buffer->IsValid())
+		{
+			// Once per buffer (the context's calls are serialized), at most 200
+			static TSet<const FRHIBuffer*> Logged;
+			if (Logged.Num() < 200 && !Logged.Contains(Buffer))
+			{
+				Logged.Add(Buffer);
+				UE_LOGF(LogWebGPU, Display, "WEBGPU_DEAD_REF %ls %ls %p: %u references, marked for delete or unreferenced (frame %u)", Use, *Buffer->GetName().ToString(),
+					Buffer, Buffer->GetRefCount(), GFrameNumberRenderThread);
+			}
+		}
+	}
+}
+
+void FWebGPUCommandContext::RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset)
+{
+	FSubmitStats::Add(EStat::Commands);
+	CheckLive(VertexBuffer, TEXT("stream source"));
+	FPendingStream Stream{ StreamIndex, VertexBuffer, Offset };
+	if (SubmitLevers().bFoldState)
+	{
+		GPending.Streams.Add(MoveTemp(Stream));
+		return;
+	}
+	GWebGPUExecutor.Enqueue([Stream = MoveTemp(Stream)]() mutable { ApplyStream(Stream); });
+}
+
+void FWebGPUCommandContext::RHISetViewport(float MinX, float MinY, float MinZ, float MaxX, float MaxY, float MaxZ)
+{
+	GWebGPUExecutor.Enqueue([MinX, MinY, MinZ, MaxX, MaxY, MaxZ]()
+	{
+		FExecState& S = Exec();
+		S.bViewportSet = true;
+		S.Viewport[0] = MinX; S.Viewport[1] = MinY; S.Viewport[2] = MinZ; S.Viewport[3] = MaxX; S.Viewport[4] = MaxY; S.Viewport[5] = MaxZ;
+		ApplyViewportAndScissor();
+	});
+}
+
+void FWebGPUCommandContext::RHISetMultipleViewports(uint32 Count, const FViewportBounds* Data)
+{
+	if (Count > 0)
+	{
+		RHISetViewport(Data[0].TopLeftX, Data[0].TopLeftY, Data[0].MinDepth, Data[0].TopLeftX + Data[0].Width, Data[0].TopLeftY + Data[0].Height, Data[0].MaxDepth);
+	}
+}
+
+void FWebGPUCommandContext::RHISetScissorRect(bool bEnable, uint32 MinX, uint32 MinY, uint32 MaxX, uint32 MaxY)
+{
+	GWebGPUExecutor.Enqueue([bEnable, MinX, MinY, MaxX, MaxY]()
+	{
+		FExecState& S = Exec();
+		S.bScissor = bEnable;
+		S.Scissor[0] = MinX; S.Scissor[1] = MinY; S.Scissor[2] = MaxX; S.Scissor[3] = MaxY;
+		ApplyViewportAndScissor();
+	});
+}
+
+void FWebGPUCommandContext::RHISetStencilRef(uint32 StencilRef)
+{
+	GWebGPUExecutor.Enqueue([StencilRef]()
+	{
+		FExecState& S = Exec();
+		S.StencilRef = StencilRef;
+		if (S.Pass) { wgpuRenderPassEncoderSetStencilReference(S.Pass, StencilRef); }
+	});
+}
+
+void FWebGPUCommandContext::RHISetBlendFactor(const FLinearColor& BlendFactor)
+{
+	GWebGPUExecutor.Enqueue([BlendFactor]()
+	{
+		FExecState& S = Exec();
+		S.BlendFactor = BlendFactor;
+		if (S.Pass)
+		{
+			const WGPUColor Constant = { BlendFactor.R, BlendFactor.G, BlendFactor.B, BlendFactor.A };
+			wgpuRenderPassEncoderSetBlendConstant(S.Pass, &Constant);
+		}
+	});
+}
+
+void FWebGPUCommandContext::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 NumPrimitives, uint32 NumInstances)
+{
+	FSubmitStats::Add(EStat::Commands);
+	GWebGPUExecutor.Enqueue([BaseVertexIndex, NumPrimitives, NumInstances, Pending = TakePending()]() mutable
+	{
+		Pending.Apply();   // w167 (fold)
+		FScopedStatMicros Timed(EStat::DrawMicros);
+		FExecState& S = Exec();
+		if (PrepareDraw())
+		{
+			FSubmitStats::Add(EStat::Draws);
+			wgpuRenderPassEncoderDraw(S.Pass, VertexCount(S.GraphicsInit.PrimitiveType, NumPrimitives), FMath::Max(NumInstances, 1u), BaseVertexIndex, 0);
+		}
+	});
+}
+
+void FWebGPUCommandContext::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset)
+{
+	FSubmitStats::Add(EStat::Commands);
+	GWebGPUExecutor.Enqueue([Args = TRefCountPtr<FRHIBuffer>(ArgumentBuffer), ArgumentOffset, Pending = TakePending()]() mutable
+	{
+		Pending.Apply();   // w167 (fold)
+		FScopedStatMicros Timed(EStat::DrawMicros);
+		FExecState& S = Exec();
+		if (PrepareDraw(true))
+		{
+			FSubmitStats::Add(EStat::DrawsIndirect);
+			FSubmitStats::Add(EStat::Draws);
+			FSubmitStats::NoteIndirectDraw(static_cast<FWebGPUBuffer*>(Args.GetReference())->Buffer);
+			wgpuRenderPassEncoderDrawIndirect(S.Pass, static_cast<FWebGPUBuffer*>(Args.GetReference())->Buffer, ArgumentOffset);
+		}
+		DeferRelease(Args);
+	});
+}
+
+void FWebGPUCommandContext::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBuffer, int32 BaseVertexIndex, uint32 FirstInstance, uint32 NumVertices, uint32 StartIndex, uint32 NumPrimitives, uint32 NumInstances)
+{
+	FSubmitStats::Add(EStat::Commands);
+	CheckLive(IndexBuffer, TEXT("index buffer"));
+	GWebGPUExecutor.Enqueue([Index = TRefCountPtr<FRHIBuffer>(IndexBuffer), BaseVertexIndex, FirstInstance, StartIndex, NumPrimitives, NumInstances, Pending = TakePending()]() mutable
+	{
+		Pending.Apply();   // w167 (fold)
+		FScopedStatMicros Timed(EStat::DrawMicros);
+		FExecState& S = Exec();
+		if (PrepareDraw(false, Index.GetReference()))
+		{
+			FSubmitStats::Add(EStat::Draws);
+			FWebGPUBuffer* Buffer = static_cast<FWebGPUBuffer*>(Index.GetReference());
+			SetIndexBuffer(Buffer);
+			if (Tracing())
+			{
+				UE_LOGF(LogWebGPU, Display, "TRACE   drawindexed first instance %u instances %u base vertex %d start index %u primitives %u", FirstInstance, NumInstances, BaseVertexIndex, StartIndex, NumPrimitives);
+			}
+			wgpuRenderPassEncoderDrawIndexed(S.Pass, VertexCount(S.GraphicsInit.PrimitiveType, NumPrimitives), FMath::Max(NumInstances, 1u), StartIndex, BaseVertexIndex, FirstInstance);
+		}
+		DeferRelease(Index);
+	});
+}
+
+void FWebGPUCommandContext::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBuffer, FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset)
+{
+	FSubmitStats::Add(EStat::Commands);
+	GWebGPUExecutor.Enqueue([Index = TRefCountPtr<FRHIBuffer>(IndexBuffer), Args = TRefCountPtr<FRHIBuffer>(ArgumentBuffer), ArgumentOffset, Pending = TakePending()]() mutable
+	{
+		Pending.Apply();   // w167 (fold)
+		FScopedStatMicros Timed(EStat::DrawMicros);
+		FExecState& S = Exec();
+		FWebGPUBuffer* ArgsBuffer = static_cast<FWebGPUBuffer*>(Args.GetReference());
+		if (Tracing())
+		{
+			UE_LOGF(LogWebGPU, Display, "TRACE   drawindexedindirect args %ls %p offset %u", *ArgsBuffer->GetName().ToString(), ArgsBuffer->Buffer, ArgumentOffset);
+			TraceIndirectArgs(ArgsBuffer->Buffer, ArgsBuffer->GetName().ToString(), ArgumentOffset);
+		}
+		if (PrepareDraw(true, Index.GetReference()))
+		{
+			FSubmitStats::Add(EStat::DrawsIndirect);
+			FSubmitStats::Add(EStat::Draws);
+			FWebGPUBuffer* Buffer = static_cast<FWebGPUBuffer*>(Index.GetReference());
+			SetIndexBuffer(Buffer);
+			FSubmitStats::NoteIndirectDraw(static_cast<FWebGPUBuffer*>(Args.GetReference())->Buffer);
+			wgpuRenderPassEncoderDrawIndexedIndirect(S.Pass, static_cast<FWebGPUBuffer*>(Args.GetReference())->Buffer, ArgumentOffset);
+		}
+		if (Tracing())
+		{
+			TraceIndirectArgs(nullptr, FString(), 0);   // a draw PrepareDraw dropped leaves nothing for the next one
+		}
+		DeferRelease(Index);
+		DeferRelease(Args);
+	});
+}
+
+void FWebGPUCommandContext::RHIMultiDrawIndexedPrimitiveIndirect(FRHIBuffer* IndexBuffer, FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset, FRHIBuffer* CountBuffer, uint32 CountBufferOffset, uint32 MaxDrawArguments)
+{
+	// No count buffer in WebGPU: draw every argument slot (the engine's mobile path does not use this)
+	for (uint32 Index = 0; Index < MaxDrawArguments; ++Index)
+	{
+		RHIDrawIndexedPrimitiveIndirect(IndexBuffer, ArgumentBuffer, ArgumentOffset + Index * 20);
+	}
+}
+
+#if WITH_RHI_BREADCRUMBS
+// w177: the RDG event path for -WebGPUTraceFrame's lines (pushed on the executor, in order with the commands)
+static bool TraceBreadcrumbs()
+{
+	static const bool bTrace = FCString::Strifind(FCommandLine::Get(), TEXT("WebGPUTraceFrame=")) != nullptr;
+	return bTrace;
+}
+
+void FWebGPUCommandContext::RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
+{
+	if (TraceBreadcrumbs())
+	{
+		FRHIBreadcrumbNode::FBuffer Buffer;
+		GWebGPUExecutor.Enqueue([Name = FString(Breadcrumb->GetTCHAR(Buffer))]() { GBreadcrumbs.Add(Name); });
+	}
+}
+
+void FWebGPUCommandContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
+{
+	if (TraceBreadcrumbs())
+	{
+		GWebGPUExecutor.Enqueue([]() { if (GBreadcrumbs.Num()) { GBreadcrumbs.Pop(); } });
+	}
+}
+#endif
+
+namespace
+{
+	/** w177 (cpmerge): off with -WebGPUSubmit without it, and when GPU times are logged per pass */
+	bool MergeComputePasses()
+	{
+		return SubmitLevers().bMergeComputePasses && !TimestampLogRequested();
+	}
+
+	/** the compute pass a dispatch records into: the open one, or a new one */
+	WGPUComputePassEncoder ComputePassForDispatch()
+	{
+		FExecState& S = Exec();
+		EndRenderWork();
+		if (GComputePass && MergeComputePasses())
+		{
+			FSubmitStats::Add(EStat::DispatchesMerged);
+			return GComputePass;
+		}
+		EndComputePass();
+		EnsureEncoder();
+		WGPUComputePassDescriptor ComputeDesc = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+		// w167: named by the compute shader (its debug name, else "compute"; w168 ranks the compute passes)
+		FWebGPUShaderData* TimedShader = TimestampsEnabled() && TimestampLogRequested() ? WebGPUGetShaderData(S.ComputeShader.GetReference()) : nullptr;
+		const FString TimedName = !TimedShader ? FString(TEXT("compute")) : (FCString::Strcmp(S.ComputeShader->GetShaderName(), TEXT("<unknown>")) != 0
+			? FString(S.ComputeShader->GetShaderName()) : FString(TimedShader->EntryPoint));   // the debug name is only in some builds
+		ComputeDesc.timestampWrites = NextPassTimestamps(*TimedName);
+		GComputePass = wgpuCommandEncoderBeginComputePass(S.Encoder, &ComputeDesc);
+		FSubmitStats::Add(EStat::ComputePasses);
+		return GComputePass;
+	}
+
+	void AfterDispatch()
+	{
+		// ue59 web-6 rc3: typed UAV writes of sub-32-bit formats went to twins; the packed buffers get them back right after the
+		// dispatch, before anything reads the packed bytes (the skin cache's tangents as the passthrough factory's vertex stream)
+		if (WebGPUHasTwinWrites())
+		{
+			EndComputePass();
+			WebGPUPackTwinWrites(Exec().Encoder);
+			return;
+		}
+		if (!MergeComputePasses())
+		{
+			EndComputePass();
+		}
+	}
+}
+
+void FWebGPUCommandContext::RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ)
+{
+	GWebGPUExecutor.Enqueue([ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ, Pending = TakePending()]() mutable
+	{
+		Pending.Apply();   // w167 (fold)
+		WGPUComputePassEncoder Pass = ComputePassForDispatch();
+		if (PrepareDispatch(Pass))
+		{
+			wgpuComputePassEncoderDispatchWorkgroups(Pass, ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
+		}
+		AfterDispatch();
+	});
+}
+
+void FWebGPUCommandContext::RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset)
+{
+	GWebGPUExecutor.Enqueue([Args = TRefCountPtr<FRHIBuffer>(ArgumentBuffer), ArgumentOffset, Pending = TakePending()]() mutable
+	{
+		Pending.Apply();   // w167 (fold)
+		WGPUComputePassEncoder Pass = ComputePassForDispatch();
+		if (PrepareDispatch(Pass, true))
+		{
+			FSubmitStats::Add(EStat::DispatchesIndirect);
+			if (Tracing() && uint64(ArgumentOffset) + 16 <= Args->GetSize())
+			{
+				// w177: the group counts the GPU wrote, as the submission left them (WEBGPU_DUMP "dispatchargs ...@submitend")
+				DumpBufferWindow(static_cast<FWebGPUBuffer*>(Args.GetReference())->Buffer, TEXT("dispatchargs ") + BreadcrumbPath(), ArgumentOffset, 16);
+			}
+			wgpuComputePassEncoderDispatchWorkgroupsIndirect(Pass, static_cast<FWebGPUBuffer*>(Args.GetReference())->Buffer, ArgumentOffset);
+		}
+		AfterDispatch();
+		DeferRelease(Args);
+	});
+}
+
+namespace
+{
+	/**
+	 * w167: clears a buffer UAV's own range (the view's offset and size; it cleared the whole buffer) to a repeating 32-bit
+	 * pattern. Zero is a clearBuffer; anything else copies from a temporary buffer filled at creation, so the clear stays in
+	 * order with the encoder's other commands (a queue write would land before all of them). Non-zero clears were skipped
+	 * before (logged at Verbose only), leaving whatever the buffer held.
+	 */
+	void ClearBufferUAV(FRHIUnorderedAccessView* UAV, const uint32 (&Pattern)[4], int32 PatternWords)
+	{
+		FWebGPUBuffer* Buffer = static_cast<FWebGPUBuffer*>(UAV->GetBuffer());
+		const FRHIViewDesc::FBufferUAV::FViewInfo Info = UAV->GetDesc().Buffer.UAV.GetViewInfo(Buffer);
+		const uint64 Start = uint64(Info.OffsetInBytes) & ~uint64(3);
+		const uint64 End = FMath::Min<uint64>(Align(uint64(Info.OffsetInBytes) + uint64(Info.SizeInBytes), 4), Buffer->AllocatedSize);
+		if (!Buffer->Buffer || End <= Start)
+		{
+			return;
+		}
+		EndPassIfOpen();
+		EnsureEncoder();
+		FExecState& S = Exec();
+		bool bZero = true;
+		for (int32 Word = 0; Word < PatternWords; ++Word) { bZero &= Pattern[Word] == 0; }
+		if (bZero)
+		{
+			wgpuCommandEncoderClearBuffer(S.Encoder, Buffer->Buffer, Start, End - Start);
+			// ue59 web-6: and the expanded twin a typed view of a sub-32-bit format writes and reads (WebGPUTypedBuffers.cpp)
+			WGPUBuffer Twin = nullptr; uint64 TwinOffset = 0, TwinSize = 0;
+			if (Info.BufferType == FRHIViewDesc::EBufferType::Typed && Info.Format != PF_Unknown
+				&& GPixelFormats[Info.Format].BlockBytes != 4 * GPixelFormats[Info.Format].NumComponents
+				&& WebGPUExpandedTypedView(Buffer, Info.Format, Info.OffsetInBytes, Info.SizeInBytes, Twin, TwinOffset, TwinSize))
+			{
+				wgpuCommandEncoderClearBuffer(S.Encoder, Twin, TwinOffset, Align(TwinSize, 4));
+			}
+			return;
+		}
+		WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+		Desc.size = End - Start;
+		Desc.usage = WGPUBufferUsage_CopySrc;
+		Desc.mappedAtCreation = true;
+		WGPUBuffer Source = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+		uint32* Words = static_cast<uint32*>(wgpuBufferGetMappedRange(Source, 0, size_t(Desc.size)));
+		const uint64 NumWords = Desc.size / 4;
+		for (uint64 Word = 0; Words && Word < NumWords; ++Word)
+		{
+			Words[Word] = Pattern[Word % uint64(PatternWords)];   // the pattern starts at the view
+		}
+		wgpuBufferUnmap(Source);
+		wgpuCommandEncoderCopyBufferToBuffer(S.Encoder, Source, 0, Buffer->Buffer, Start, Desc.size);
+		wgpuBufferRelease(Source);   // the encoder keeps it until the copy ran
+	}
+
+	/** The pattern of a clear value for the view's format: one word per 32-bit component; 16- and 8-bit formats unsupported */
+	int32 ClearPattern(FRHIUnorderedAccessView* UAV, const uint32 (&Values)[4], uint32 (&Out)[4])
+	{
+		const FRHIViewDesc::FBufferUAV::FViewInfo Info = UAV->GetDesc().Buffer.UAV.GetViewInfo(static_cast<FRHIBuffer*>(UAV->GetBuffer()));
+		int32 Words = 1;
+		if (Info.BufferType == FRHIViewDesc::EBufferType::Typed && Info.Format != PF_Unknown)
+		{
+			const FPixelFormatInfo& Format = GPixelFormats[Info.Format];
+			if (Format.BlockBytes != 4 * Format.NumComponents)
+			{
+				return 0;
+			}
+			Words = FMath::Clamp<int32>(Format.NumComponents, 1, 4);
+		}
+		for (int32 Word = 0; Word < 4; ++Word) { Out[Word] = Values[Word]; }
+		return Words;
+	}
+
+	/**
+	 * w177: one texel of a clear value in a WebGPU texture format (bFloat: the values are float bits, else integers). Returns
+	 * the texel's bytes, 0 for a format this does not encode.
+	 */
+	int32 ClearTexel(WGPUTextureFormat Format, const uint32 (&V)[4], bool bFloat, uint8 (&Out)[16])
+	{
+		// UE59 R5 (review R2 sm5-l43 #8): RHIClearUAVFloat/RHIClearUAVUint semantics (as D3D): a float clear of an integer
+		// format converts each float to the integer (truncated, then cut to the format's bits); a uint clear of a float, unorm
+		// or packed format writes each integer's low bits as they are
+		auto F = [&V](int32 I) { return FMath::AsFloat(V[I]); };
+		auto Int = [&V, bFloat](int32 I) -> uint32 { return bFloat ? uint32(FMath::TruncToInt64(FMath::Clamp(FMath::AsFloat(V[I]), -2147483648.0f, 4294967040.0f))) : V[I]; };
+		auto Unorm8 = [&V, &F, bFloat](int32 I) { return bFloat ? uint8(FMath::Clamp(FMath::RoundToInt(F(I) * 255.0f), 0, 255)) : uint8(V[I]); };
+		auto Half = [&V, &F, bFloat](int32 I) { return bFloat ? FFloat16(F(I)).Encoded : uint16(V[I]); };
+		auto Put32 = [&Out](int32 At, uint32 Value) { FMemory::Memcpy(Out + At, &Value, 4); };
+		auto Put16 = [&Out](int32 At, uint16 Value) { FMemory::Memcpy(Out + At, &Value, 2); };
+		switch (Format)
+		{
+		case WGPUTextureFormat_R32Float: Put32(0, V[0]); return 4;   // float bits for a float clear, the integer's bits for a uint one
+		case WGPUTextureFormat_R32Uint: case WGPUTextureFormat_R32Sint: Put32(0, Int(0)); return 4;
+		case WGPUTextureFormat_RG32Float: Put32(0, V[0]); Put32(4, V[1]); return 8;
+		case WGPUTextureFormat_RG32Uint: case WGPUTextureFormat_RG32Sint: Put32(0, Int(0)); Put32(4, Int(1)); return 8;
+		case WGPUTextureFormat_RGBA32Float: for (int32 I = 0; I < 4; ++I) { Put32(I * 4, V[I]); } return 16;
+		case WGPUTextureFormat_RGBA32Uint: case WGPUTextureFormat_RGBA32Sint: for (int32 I = 0; I < 4; ++I) { Put32(I * 4, Int(I)); } return 16;
+		case WGPUTextureFormat_R16Float: Put16(0, Half(0)); return 2;
+		case WGPUTextureFormat_RG16Float: Put16(0, Half(0)); Put16(2, Half(1)); return 4;
+		case WGPUTextureFormat_RGBA16Float: for (int32 I = 0; I < 4; ++I) { Put16(I * 2, Half(I)); } return 8;
+		case WGPUTextureFormat_R16Uint: case WGPUTextureFormat_R16Sint: Put16(0, uint16(Int(0))); return 2;
+		case WGPUTextureFormat_RG16Uint: case WGPUTextureFormat_RG16Sint: Put16(0, uint16(Int(0))); Put16(2, uint16(Int(1))); return 4;
+		case WGPUTextureFormat_RGBA16Uint: case WGPUTextureFormat_RGBA16Sint: for (int32 I = 0; I < 4; ++I) { Put16(I * 2, uint16(Int(I))); } return 8;
+		case WGPUTextureFormat_R8Unorm: Out[0] = Unorm8(0); return 1;
+		case WGPUTextureFormat_RG8Unorm: Out[0] = Unorm8(0); Out[1] = Unorm8(1); return 2;
+		case WGPUTextureFormat_RGBA8Unorm: for (int32 I = 0; I < 4; ++I) { Out[I] = Unorm8(I); } return 4;
+		case WGPUTextureFormat_BGRA8Unorm: Out[0] = Unorm8(2); Out[1] = Unorm8(1); Out[2] = Unorm8(0); Out[3] = Unorm8(3); return 4;
+		case WGPUTextureFormat_R8Uint: Out[0] = uint8(Int(0)); return 1;
+		case WGPUTextureFormat_RGBA8Uint: for (int32 I = 0; I < 4; ++I) { Out[I] = uint8(Int(I)); } return 4;
+		case WGPUTextureFormat_RG11B10Ufloat:
+			Put32(0, bFloat ? FFloat3Packed(FLinearColor(F(0), F(1), F(2))).v : ((V[0] & 0x7FFu) | ((V[1] & 0x7FFu) << 11) | ((V[2] & 0x3FFu) << 22)));
+			return 4;
+		case WGPUTextureFormat_RGB10A2Unorm:
+		{
+			auto Unorm = [&F](int32 I, int32 Max) { return uint32(FMath::Clamp(FMath::RoundToInt(F(I) * float(Max)), 0, Max)); };
+			Put32(0, bFloat ? (Unorm(0, 1023) | (Unorm(1, 1023) << 10) | (Unorm(2, 1023) << 20) | (Unorm(3, 3) << 30))
+				: ((V[0] & 0x3FFu) | ((V[1] & 0x3FFu) << 10) | ((V[2] & 0x3FFu) << 20) | ((V[3] & 0x3u) << 30)));
+			return 4;
+		}
+		default:
+			return 0;
+		}
+	}
+
+	/** w177: a texture UAV's mip (its slices, or its depth for a 3D texture) set to the clear value with a buffer-to-texture copy */
+	bool ClearTextureUAV(FRHIUnorderedAccessView* UAVRHI, const uint32 (&Values)[4], bool bFloat)
+	{
+		FWebGPUTexture* Texture = static_cast<FWebGPUTexture*>(UAVRHI->GetTexture()->GetTextureBaseRHI());
+		const FRHITextureDesc& Desc = Texture->GetDesc();
+		const FRHIViewDesc::FTextureUAV::FViewInfo Info = UAVRHI->GetDesc().Texture.UAV.GetViewInfo(Texture);
+		WGPUTexture Object = Texture->GetTexture();
+		const WGPUTextureFormat Format = Texture->StorageFormat != WGPUTextureFormat_Undefined ? Texture->StorageFormat : Texture->Format;
+		uint8 Texel[16] = {};
+		const int32 TexelBytes = Object ? ClearTexel(Format, Values, bFloat, Texel) : 0;
+		if (TexelBytes == 0)
+		{
+			return false;
+		}
+		const uint32 Width = FMath::Max<uint32>(uint32(Desc.Extent.X) >> Info.MipLevel, 1u);
+		const uint32 Height = FMath::Max<uint32>(uint32(Desc.Extent.Y) >> Info.MipLevel, 1u);
+		// UE59 R5 (review R2 sm5-l43 #5): ArrayRange counts whole cubes only for a cube or cube-array view; a 2DArray view of a
+		// cube texture counts faces already
+		const bool bCubeView = Info.Dimension == FRHIViewDesc::EDimension::TextureCube || Info.Dimension == FRHIViewDesc::EDimension::TextureCubeArray;
+		const uint32 Depth = Desc.IsTexture3D() ? FMath::Max<uint32>(uint32(Desc.Depth) >> Info.MipLevel, 1u)
+			: uint32(Info.ArrayRange.Num) * (bCubeView ? 6u : 1u);
+		const uint32 FirstLayer = Desc.IsTexture3D() ? 0u : uint32(Info.ArrayRange.First) * (bCubeView ? 6u : 1u);
+		const uint32 RowPitch = Align(Width * uint32(TexelBytes), 256u);
+		bool bZero = true;
+		for (int32 I = 0; I < TexelBytes; ++I) { bZero &= Texel[I] == 0; }
+		// UE59 R5 (review R2 sm5-l43 #9): the copy goes in chunks of rows of at most 32 MiB (and the device's buffer limit), not
+		// one staging buffer of the whole mip range; a zero clear's buffer is not mapped at all (WebGPU zero-fills buffers)
+		const uint64 MaxChunk = FMath::Min<uint64>(32ull << 20, GWebGPU.Limits.maxBufferSize ? GWebGPU.Limits.maxBufferSize : (256ull << 20));
+		const uint32 RowsPerChunk = uint32(FMath::Clamp<uint64>(MaxChunk / RowPitch, 1ull, uint64(Height)));
+		EndPassIfOpen();
+		EnsureEncoder();
+		WGPUBuffer ZeroSource = nullptr;
+		for (uint32 Layer = 0; Layer < Depth; ++Layer)
+		{
+			for (uint32 Row = 0; Row < Height; Row += RowsPerChunk)
+			{
+				const uint32 Rows = FMath::Min(RowsPerChunk, Height - Row);
+				WGPUBuffer Source = ZeroSource;
+				if (!Source)
+				{
+					WGPUBufferDescriptor BufferDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
+					BufferDesc.size = uint64(RowPitch) * RowsPerChunk;
+					BufferDesc.usage = WGPUBufferUsage_CopySrc;
+					BufferDesc.mappedAtCreation = !bZero;
+					Source = wgpuDeviceCreateBuffer(GWebGPU.Device, &BufferDesc);
+					if (!Source)
+					{
+						return false;
+					}
+					if (!bZero)
+					{
+						if (uint8* Bytes = static_cast<uint8*>(wgpuBufferGetMappedRange(Source, 0, size_t(BufferDesc.size))))
+						{
+							for (uint32 Line = 0; Line < RowsPerChunk; ++Line)
+							{
+								uint8* At = Bytes + uint64(Line) * RowPitch;
+								for (uint32 X = 0; X < Width; ++X) { FMemory::Memcpy(At + X * TexelBytes, Texel, TexelBytes); }
+							}
+						}
+						wgpuBufferUnmap(Source);
+					}
+					ZeroSource = Source;   // every chunk copies the same rows of texels: one buffer serves them all
+				}
+				WGPUTexelCopyBufferInfo From = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+				From.buffer = Source;
+				From.layout.bytesPerRow = RowPitch;
+				From.layout.rowsPerImage = Rows;
+				WGPUTexelCopyTextureInfo To = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+				To.texture = Object;
+				To.mipLevel = Info.MipLevel;
+				To.origin = { 0, Row, FirstLayer + Layer };
+				const WGPUExtent3D Extent = { Width, Rows, 1 };
+				wgpuCommandEncoderCopyBufferToTexture(Exec().Encoder, &From, &To, &Extent);
+			}
+		}
+		if (ZeroSource)
+		{
+			wgpuBufferRelease(ZeroSource);   // the encoder keeps it until the copies ran
+		}
+		return true;
+	}
+
+	void ClearUAV(FRHIUnorderedAccessView* UAVRHI, const uint32 (&Values)[4], const TCHAR* Kind)
+	{
+		if (!UAVRHI->IsBuffer() && UAVRHI->GetTexture()
+			&& (GWebGPU.bSM5 || EnumHasAnyFlags(GPixelFormats[UAVRHI->GetTexture()->GetFormat()].Capabilities, EPixelFormatCapabilities::TypedUAVStore)))
+		{
+			// w177: the desktop tier clears texture UAVs (the global distance field's page tables, DFAO history, Lumen); the
+			// mobile tier clears the storage textures it reports (GPU particles' grids and render targets)
+			const bool bFloat = FCString::Strcmp(Kind, TEXT("Float")) == 0;
+			GWebGPUExecutor.Enqueue([UAV = TRefCountPtr<FRHIUnorderedAccessView>(UAVRHI), P0 = Values[0], P1 = Values[1], P2 = Values[2], P3 = Values[3], bFloat]() mutable
+			{
+				const uint32 P[4] = { P0, P1, P2, P3 };
+				if (!ClearTextureUAV(UAV, P, bFloat))
+				{
+					static TSet<FName> Warned;
+					const FName Name = UAV->GetTexture()->GetName();
+					if (!Warned.Contains(Name))
+					{
+						Warned.Add(Name);
+						UE_LOGF(LogWebGPU, Warning, "RHIClearUAV on a texture (%ls) of a format the clear does not encode: left as it was", *Name.ToString());
+					}
+				}
+				DeferRelease(UAV);
+			});
+			return;
+		}
+		if (!UAVRHI->IsBuffer())
+		{
+			static TSet<FName> Warned;
+			const FName Name = UAVRHI->GetTexture() ? UAVRHI->GetTexture()->GetName() : NAME_None;
+			if (!Warned.Contains(Name))
+			{
+				Warned.Add(Name);
+				UE_LOGF(LogWebGPU, Warning, "RHIClearUAV%ls on a texture (%ls) is not implemented: left as it was", Kind, *Name.ToString());
+			}
+			return;
+		}
+		uint32 Pattern[4];
+		const int32 Words = ClearPattern(UAVRHI, Values, Pattern);
+		if (Words == 0)
+		{
+			static TSet<FName> Warned;
+			const FName Name = UAVRHI->GetBuffer()->GetName();
+			if (!Warned.Contains(Name))
+			{
+				Warned.Add(Name);
+				UE_LOGF(LogWebGPU, Warning, "RHIClearUAV%ls on a buffer view of a 16- or 8-bit format (%ls) is not implemented: left as it was", Kind, *Name.ToString());
+			}
+			return;
+		}
+		GWebGPUExecutor.Enqueue([UAV = TRefCountPtr<FRHIUnorderedAccessView>(UAVRHI), P0 = Pattern[0], P1 = Pattern[1], P2 = Pattern[2], P3 = Pattern[3], Words]() mutable
+		{
+			const uint32 P[4] = { P0, P1, P2, P3 };
+			ClearBufferUAV(UAV, P, Words);
+			DeferRelease(UAV);
+		});
+	}
+}
+
+void FWebGPUCommandContext::RHIClearUAVFloat(FRHIUnorderedAccessView* UnorderedAccessViewRHI, const FVector4f& Values)
+{
+	const uint32 Bits[4] = { FMath::AsUInt(Values.X), FMath::AsUInt(Values.Y), FMath::AsUInt(Values.Z), FMath::AsUInt(Values.W) };
+	ClearUAV(UnorderedAccessViewRHI, Bits, TEXT("Float"));
+}
+
+void FWebGPUCommandContext::RHIClearUAVUint(FRHIUnorderedAccessView* UnorderedAccessViewRHI, const FUintVector4& Values)
+{
+	const uint32 Words[4] = { Values.X, Values.Y, Values.Z, Values.W };
+	ClearUAV(UnorderedAccessViewRHI, Words, TEXT("Uint"));
+}
+
+// The large-game web port 9fc25de on w177's lazy passes: an occlusion query needs the pass begun (the engine begins a query before the
+// draw it measures, and a lazy pass begins at its first draw)
+void UE::WebGPU::BeginPendingLazyPass()
+{
+	if (GLazyPass.bActive)
+	{
+		BeginLazyPass();
+	}
+}

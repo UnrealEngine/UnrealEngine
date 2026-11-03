@@ -1,0 +1,35 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// w161 (Docs/Plans/browser-port.md P1.5, D9): the file systems the Wasm build runs on, mounted at the top of main().
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "Containers/ContainersFwd.h"
+
+struct FWasmStartup
+{
+	/**
+	 * Mounts WasmFS backends (must run off the browser main thread, which PROXY_TO_PTHREAD gives main()):
+	 * - /<Project>/Saved: OPFS behind the case-insensitive backend (browser only; memory in Node),
+	 * - one fetch-backed read-only file per entry of the page's manifest (Module.wasmManifest: [{path, url}]),
+	 *   read with HTTP range requests in chunks cached in JavaScript memory,
+	 * - everything else: the memory backend (WasmFS's default root).
+	 * Returns false (and prints why) when a mount fails.
+	 */
+	static CORE_API bool MountFileSystems(const ANSICHAR* ProjectName);
+
+	/**
+	 * Ends the process from main() without running static destructors: they would run on the browser main thread (exit
+	 * happens there), where UE's thread checks fail. Prints the harness marker `HARNESS EXIT <code>` first.
+	 */
+	[[noreturn]] static CORE_API void ExitProcess(int32 ExitCode);
+
+	/** True when running under Node (the Core smoke tests), false in a browser */
+	static CORE_API bool IsNode();
+
+	/**
+	 * w190: the absolute URL of a fetch-backed file of the manifest, by its path (case-insensitive); false for any other file.
+	 * The IoStore reader fetches container ranges itself (GenericPlatformIoDispatcher.cpp)
+	 */
+	static CORE_API bool GetFetchUrl(const TCHAR* Path, FString& OutUrl);
+};

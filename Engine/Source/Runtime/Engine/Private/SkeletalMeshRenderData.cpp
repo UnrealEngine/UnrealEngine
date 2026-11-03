@@ -789,7 +789,7 @@ void FSkeletalMeshRenderData::Serialize(FArchive& Ar, USkinnedAsset* Owner)
 		if (Ar.IsSaving())
 		{
 			if (Ar.CookingTarget()->GetPlatformInfo().PlatformGroupName == TEXT("Desktop")
-				&& Ar.CookingTarget()->IniPlatformName() != TEXT("HTML5")	// UE 5.9 (WEB-4, the large-game web port 7f3e4ab): HTML5 is in the Desktop group but PLATFORM_DESKTOP is 0 there, so its runtime never reads MinMobileLODIdx
+				&& Ar.CookingTarget()->IniPlatformName() != TEXT("Wasm")	// UE 5.9 (WEB-4, the large-game web port 7f3e4ab): Wasm is in the Desktop group but PLATFORM_DESKTOP is 0 there, so its runtime never reads MinMobileLODIdx
 				&& GStripSkeletalMeshLodsDuringCooking != 0
 				&& GSkeletalMeshKeepMobileMinLODSettingOnDesktop != 0)
 			{

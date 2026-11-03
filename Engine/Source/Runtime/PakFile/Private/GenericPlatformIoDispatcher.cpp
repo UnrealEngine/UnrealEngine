@@ -47,14 +47,14 @@ void FGenericFileIoStoreEventQueue::ServiceWait()
 	ServiceEvent->Wait();
 }
 
-#if PLATFORM_HTML5
+#if PLATFORM_WASM
 // w190 (w186 start-up plan S5.1, the shader preload waits): the containers are WasmFS fetch-backed files. WasmFS holds a file's
 // lock through a whole read, its fetch included, and the reader thread reads one block at a time, so every 1 MiB chunk the fetch
 // backend had not fetched yet cost one serial round trip through sw.js (EMA w189-replay: 47-74 "blocking wait for shader preload"
 // lines of 6-7 ms on a cold load, each a shader group read alone). A container the page's manifest names is read here with HTTP
 // range fetches from a worker of its own (its event loop runs the promises): up to -WebIoRangeReads=<n> (16) reads in flight,
 // contiguous ones in one fetch. A read that fails is read from the file as before; -NoWebIoRangeReads: every read from the file
-#include "HTML5Startup.h"
+#include "WasmStartup.h"
 #include "CoreGlobals.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -69,7 +69,7 @@ void FGenericFileIoStoreEventQueue::ServiceWait()
 // destinations in order, its result (1 read, -1 failed) to Results, and the last one to settle sets *State to 1 and wakes the
 // waiter. Addresses are passed as doubles, so the same code runs on wasm32 and wasm64. A Generation that moved on (the waiter
 // gave up) leaves the destinations alone
-EM_JS(void, HTML5IoStore_FetchRanges, (double Ranges, int NumRanges, double Dests, double Results, double State, double Generation, int Expected), {
+EM_JS(void, WasmIoStore_FetchRanges, (double Ranges, int NumRanges, double Dests, double Results, double State, double Generation, int Expected), {
 	var Memory = function() { return (typeof wasmMemory !== "undefined") ? wasmMemory.buffer : HEAPU8.buffer; };
 	var Spec = new Float64Array(Memory(), Ranges, NumRanges * 5).slice();
 	var Left = NumRanges;
@@ -110,7 +110,7 @@ EM_JS(void, HTML5IoStore_FetchRanges, (double Ranges, int NumRanges, double Dest
 	for (var Index = 0; Index < NumRanges; ++Index) Start(Index);
 });
 
-namespace UE::HTML5IoStore
+namespace UE::WasmIoStore
 {
 	/** One fetch: [Offset, Offset + Size) of the URL at Url (a UTF-8 string), scattered to NumDests destinations from FirstDest */
 	struct FRange { double Url; double Offset; double Size; double FirstDest; double NumDests; };
@@ -141,12 +141,12 @@ namespace UE::HTML5IoStore
 	{
 		static const bool bEnabled = []()
 		{
-			if (FHTML5Startup::IsNode() || FParse::Param(FCommandLine::Get(), TEXT("NoWebIoRangeReads"))) return false;
+			if (FWasmStartup::IsNode() || FParse::Param(FCommandLine::Get(), TEXT("NoWebIoRangeReads"))) return false;
 			FParse::Value(FCommandLine::Get(), TEXT("WebIoRangeReads="), GMaxInFlight);
 			if (GMaxInFlight < 2) return false;
 			if (pthread_create(&GReader, nullptr, &ReaderMain, nullptr) != 0)
 			{
-				UE_LOGF(LogIoDispatcher, Warning, "HTML5 range reads off: the reader worker did not start");
+				UE_LOGF(LogIoDispatcher, Warning, "Wasm range reads off: the reader worker did not start");
 				return false;
 			}
 			// (a worker the pool lacks is made by the browser main thread, asynchronously)
@@ -155,12 +155,12 @@ namespace UE::HTML5IoStore
 			{
 				if (FPlatformTime::Seconds() - StartS > 10.0)
 				{
-					UE_LOGF(LogIoDispatcher, Warning, "HTML5 range reads off: the reader worker had not started after 10 s");
+					UE_LOGF(LogIoDispatcher, Warning, "Wasm range reads off: the reader worker had not started after 10 s");
 					return false;
 				}
 				FPlatformProcess::SleepNoStats(0.001f);
 			}
-			UE_LOGF(LogIoDispatcher, Display, "HTML5 range reads: up to %d in flight (-WebIoRangeReads=<n>, -NoWebIoRangeReads)", GMaxInFlight);
+			UE_LOGF(LogIoDispatcher, Display, "Wasm range reads: up to %d in flight (-WebIoRangeReads=<n>, -NoWebIoRangeReads)", GMaxInFlight);
 			return true;
 		}();
 		return bEnabled && !GDisabled;
@@ -169,7 +169,7 @@ namespace UE::HTML5IoStore
 	void RunOnReader(void* Arg)
 	{
 		FBatch& Batch = *static_cast<FBatch*>(Arg);
-		HTML5IoStore_FetchRanges(double(UPTRINT(Batch.Ranges.GetData())), Batch.Ranges.Num(), double(UPTRINT(Batch.Dests.GetData())),
+		WasmIoStore_FetchRanges(double(UPTRINT(Batch.Ranges.GetData())), Batch.Ranges.Num(), double(UPTRINT(Batch.Dests.GetData())),
 			double(UPTRINT(Batch.Results.GetData())), double(UPTRINT(&Batch.State)), double(UPTRINT(&GGeneration)), GGeneration.load());
 	}
 
@@ -192,7 +192,7 @@ namespace UE::HTML5IoStore
 				// Late answers find the generation moved on and leave the buffers alone
 				GGeneration.fetch_add(1);
 				GDisabled = true;
-				UE_LOGF(LogIoDispatcher, Error, "HTML5 range reads: %d fetches unanswered after 20 s; read from the files from now on", Batch.Ranges.Num());
+				UE_LOGF(LogIoDispatcher, Error, "Wasm range reads: %d fetches unanswered after 20 s; read from the files from now on", Batch.Ranges.Num());
 				Batch.Results.Init(-1, Batch.Ranges.Num());
 				return false;
 			}
@@ -238,14 +238,14 @@ bool FGenericFileIoStoreImpl::OpenContainer(const TCHAR* ContainerFilePath, uint
 	}
 	ContainerFileHandle = reinterpret_cast<UPTRINT>(FileHandle);
 	ContainerFileSize = uint64(FileSize);
-#if PLATFORM_HTML5
+#if PLATFORM_WASM
 	FString Url;
-	if (UE::HTML5IoStore::IsEnabled() && FHTML5Startup::GetFetchUrl(*Ipf->ConvertToAbsolutePathForExternalAppForRead(ContainerFilePath), Url))
+	if (UE::WasmIoStore::IsEnabled() && FWasmStartup::GetFetchUrl(*Ipf->ConvertToAbsolutePathForExternalAppForRead(ContainerFilePath), Url))
 	{
 		FScopeLock _(&RangeUrlsCritical);
 		RangeUrls.Add(ContainerFileHandle, MoveTemp(Url));
 	}
-	UE_LOGF(LogIoDispatcher, Display, "HTML5 container %ls: %s", ContainerFilePath, RangeUrls.Contains(ContainerFileHandle) ? "range reads" : "file reads");
+	UE_LOGF(LogIoDispatcher, Display, "Wasm container %ls: %s", ContainerFilePath, RangeUrls.Contains(ContainerFileHandle) ? "range reads" : "file reads");
 #endif
 	return true;
 }
@@ -253,7 +253,7 @@ bool FGenericFileIoStoreImpl::OpenContainer(const TCHAR* ContainerFilePath, uint
 void FGenericFileIoStoreImpl::CloseContainer(uint64 ContainerFileHandle)
 {
 	check(ContainerFileHandle);
-#if PLATFORM_HTML5
+#if PLATFORM_WASM
 	{
 		FScopeLock _(&RangeUrlsCritical);
 		RangeUrls.Remove(ContainerFileHandle);
@@ -263,7 +263,7 @@ void FGenericFileIoStoreImpl::CloseContainer(uint64 ContainerFileHandle)
 	delete FileHandle;
 }
 
-#if PLATFORM_HTML5
+#if PLATFORM_WASM
 void FGenericFileIoStoreImpl::ReadFromFile(FFileIoStoreReadRequest* Request)
 {
 	IFileHandle* FileHandle = reinterpret_cast<IFileHandle*>(static_cast<UPTRINT>(Request->ContainerFilePartition->FileHandle));
@@ -291,9 +291,9 @@ void FGenericFileIoStoreImpl::ReadFromFile(FFileIoStoreReadRequest* Request)
 	}
 	// A read that waited on a fetch (the fetch backend's 1 MiB chunks): offset, size and time, for the start-up A/B
 	const double Ms = (FPlatformTime::Seconds() - StartS) * 1000.0;
-	if (Ms >= 2.0 && UE::HTML5IoStore::GLoggedReads.fetch_add(1) < UE::HTML5IoStore::MaxLoggedReads)
+	if (Ms >= 2.0 && UE::WasmIoStore::GLoggedReads.fetch_add(1) < UE::WasmIoStore::MaxLoggedReads)
 	{
-		UE_LOGF(LogIoDispatcher, Display, "HTML5_IO_READ file %.2f ms: %ls offset %llu (MiB %llu) %llu bytes, priority %d, at %.3f s",
+		UE_LOGF(LogIoDispatcher, Display, "WASM_IO_READ file %.2f ms: %ls offset %llu (MiB %llu) %llu bytes, priority %d, at %.3f s",
 			Ms, *FPaths::GetCleanFilename(Request->ContainerFilePartition->FilePath), Request->Offset, Request->Offset >> 20, Request->Size,
 			Request->Priority, FPlatformTime::Seconds() - GStartTime);
 	}
@@ -301,7 +301,7 @@ void FGenericFileIoStoreImpl::ReadFromFile(FFileIoStoreReadRequest* Request)
 
 bool FGenericFileIoStoreImpl::StartRangeReads(FFileIoStoreRequestQueue& RequestQueue, FFileIoStoreReadRequest* FirstRequest)
 {
-	using namespace UE::HTML5IoStore;
+	using namespace UE::WasmIoStore;
 	struct FRead { FFileIoStoreReadRequest* Request; FString Url; };   // (a copy: a container mounted meanwhile may move the map)
 	TArray<FRead, TInlineAllocator<64>> Reads;
 	TArray<FFileIoStoreReadRequest*, TInlineAllocator<64>> Done;
@@ -424,7 +424,7 @@ bool FGenericFileIoStoreImpl::StartRangeReads(FFileIoStoreRequestQueue& RequestQ
 			{
 				Bytes += Dest.Size;
 			}
-			UE_LOGF(LogIoDispatcher, Display, "HTML5_IO_READ ranges %.2f ms: %d reads in %d fetches (%d failed), %.2f MB, first %ls offset %llu (MiB %llu), at %.3f s",
+			UE_LOGF(LogIoDispatcher, Display, "WASM_IO_READ ranges %.2f ms: %d reads in %d fetches (%d failed), %.2f MB, first %ls offset %llu (MiB %llu), at %.3f s",
 				Ms, Fetched.Num(), Batch.Ranges.Num(), FailedRanges, Bytes / 1e6, *FPaths::GetCleanFilename(Fetched[0]->ContainerFilePartition->FilePath),
 				Fetched[0]->Offset, Fetched[0]->Offset >> 20, FPlatformTime::Seconds() - GStartTime);
 		}
@@ -490,8 +490,8 @@ bool FGenericFileIoStoreImpl::StartRequests(FFileIoStoreRequestQueue& RequestQue
 		return true;
 	}
 
-#if PLATFORM_HTML5
-	if (UE::HTML5IoStore::IsEnabled() && StartRangeReads(RequestQueue, NextRequest))
+#if PLATFORM_WASM
+	if (UE::WasmIoStore::IsEnabled() && StartRangeReads(RequestQueue, NextRequest))
 	{
 		return true;
 	}

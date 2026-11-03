@@ -1,0 +1,34 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// web-lanes-0: the pipeline cache (lane B1): the key, the cache, async creation, statistics and the pipeline log, behind
+// two calls the draw and dispatch paths make.
+
+#pragma once
+
+#include "WebGPUBindGroups.h"
+
+namespace UE::WebGPU
+{
+	struct FCachedPipeline
+	{
+		WGPURenderPipeline Render = nullptr;
+		WGPUComputePipeline Compute = nullptr;
+		WGPUBindGroupLayout Layouts[2] = { nullptr, nullptr };
+		bool bNeedsZeroStream = false;
+		uint32 UsedStreamMask = 0;   // the vertex streams the pipeline's layout reads: a draw binds only these
+		bool bPending = false;   // w163: an async render pipeline still compiling (its draws are skipped)
+		bool bWanted = false;    // w163: a draw was skipped while it compiled (WebGPUWantedRenderPipelines counts these)
+		bool bPrewarm = false;   // UE59 R5: made by the prewarm (a failure leaves the cache instead of blocking the draw)
+	};
+
+	/** The render pipeline for the context's graphics state and pass, from the cache or created now (async: Cached->bPending
+	 *  until it compiles; the caller skips the draw meanwhile) */
+	FCachedPipeline* FindOrCreateRenderPipeline(const FGraphicsPipelineStateInitializer& Init, FWebGPUShaderData* VS, FWebGPUShaderData* PS, const FStageGroup (&Groups)[2],
+		WGPUIndexFormat StripIndexFormat = WGPUIndexFormat_Undefined);   // The large-game web port R2: an indexed draw's index format (strip topology needs it)
+
+	/** Executor: the open render pass's draws must not be skipped (it draws into a cube texture: the one-time sky and reflection
+	 *  captures keep what they render), so their pipelines are made synchronously; automation tests are treated the same way */
+	extern bool GPassMustDraw;
+
+	/** The compute pipeline for a shader and its bind group layout */
+	FCachedPipeline* FindOrCreateComputePipeline(FWebGPUShaderData* CS, const FStageGroup& Group);
+}

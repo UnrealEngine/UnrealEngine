@@ -127,8 +127,8 @@ Every trap below cost a real project hours or shipped a broken build. Each line:
 57. Shells: Git Bash rewrites `/Game/...` arguments into Windows paths (`MSYS_NO_PATHCONV=1`), heredocs collapse backslashes,
     `sed -i` and PowerShell pipes change line endings and add BOMs. Edit with an editor or byte-exact scripts.
 58. Shipping writes no log: validate on a Development stage of the same cook.
-59. A stock template does not link for HTML5 in 5.9 until libOpus has an HTML5 build: Voice, linked by OnlineSubsystemUtils
-    and OnlineSubsystemNull, needs it. The baseline row disables those two plugins for HTML5 only (`DisablePlugins` and
+59. A stock template does not link for Wasm in 5.9 until libOpus has an Wasm build: Voice, linked by OnlineSubsystemUtils
+    and OnlineSubsystemNull, needs it. The baseline row disables those two plugins for Wasm only (`DisablePlugins` and
     `bDisabledPluginsOverrideDependencies` in the game target); say so in the ledger, since the "stock" number is then not stock.
 60. A template copied by hand is not what New Project makes: the shared content packs named in `Config/TemplateDefs.ini`
     (`SharedContentPacks`, e.g. Characters, Input, LevelPrototyping) go into `Content/<MountName>`, or the maps cook with

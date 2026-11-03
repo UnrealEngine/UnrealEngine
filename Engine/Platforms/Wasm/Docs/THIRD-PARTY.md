@@ -1,0 +1,45 @@
+# Wasm platform: third-party components
+
+What the Wasm (web) platform adds to UE 5.9 that is not Epic code, under which licence, where it lives and what ships to
+players. The kit's per-file list with sha1s is `Engine/Platforms/Wasm/KIT.md`; this file is the licence view of it plus the
+pieces that are not kit files (code that emscripten links into every web build).
+
+**Status: records for Epic's third-party review.** The `.tps` files of this platform leave `RedistributeTo` empty until that
+review has run; the engine components below are covered by their existing engine records.
+
+## Components
+
+| Component | Version / source | Where in the tree | Licence | Ships in | TPS record |
+|---|---|---|---|---|---|
+| Dawn (`webgpu_dawn.dll`, `webgpu_dawn.lib`) | dawn.googlesource.com chromium/8059 (`42d0e90fe355`) | `Source/ThirdParty/WebGPU/lib/Win64/` | BSD-3-Clause ("The Dawn & Tint Authors") | Win64 editor and tools (native Dawn RHI); not in web builds | `Source/ThirdParty/WebGPU/WebGPU.tps` |
+| Tint (`tint.exe`) | Dawn chromium/8059 with Epic patches `Build/ThirdPartySource/dawn-tint-0001-*.patch` and `dawn-tint-0002-*.patch` | `Source/ThirdParty/WebGPU/lib/Win64/tint.exe` | BSD-3-Clause (Dawn & Tint); the patches are Epic-authored modifications under the same licence | Win64 editor (SPIR-V to WGSL for ShaderFormatWGSL, mobile tier); not in web builds | `Source/ThirdParty/WebGPU/WebGPU.tps` |
+| Tint for the desktop tier (`tint-sm5.exe`) | Dawn chromium/8059 with patches 0001, 0002 and `dawn-tint-0003-allow-non-uniform-subgroups.patch` (`--allow-non-uniform-subgroups`) | `Source/ThirdParty/WebGPU/lib/Win64/tint-sm5.exe` | BSD-3-Clause (Dawn & Tint); the patches are Epic-authored modifications under the same licence | Win64 editor (SPIR-V to WGSL for the desktop tier, SM5); not in web builds | `Source/ThirdParty/WebGPU/WebGPU.tps` |
+| webgpu.h headers | Dawn chromium/8059 (webgpu-native headers) | `Source/ThirdParty/WebGPU/include/Win64/` | BSD-3-Clause | compile time only | `Source/ThirdParty/WebGPU/WebGPU.tps` |
+| emdawnwebgpu (Emscripten port package: `webgpu.cpp`, `library_webgpu*.js`, `webgpu-externs.js`, headers, `emdawnwebgpu.port.py`) and its kit archives `wasm32/` and `wasm64/libemdawnwebgpu.a` | Dawn chromium/8059 emdawnwebgpu package; `emdawnwebgpu.port.py` carries a marked UE 5.9 change (links the kit archive) | `Build/ThirdParty/emdawnwebgpu/` | BSD-3-Clause (`webgpu_cpp/LICENSE`); `webgpu/src/` is a fork of Emscripten's WebGPU bindings, MIT / University of Illinois NCSA dual (`webgpu/src/LICENSE`) | **every web build** (compiled and linked into the wasm and JS) | `Build/ThirdParty/emdawnwebgpu.tps` |
+| Emscripten runtime and system libraries (JS runtime, musl libc, libc++/libc++abi, compiler-rt, dlmalloc/mimalloc, wasmfs) | emscripten 6.0.10 (`d6c521a7f054`), from the emsdk named in `Config/Wasm_SDK.json` | not in the tree (the emsdk) | emscripten MIT / UIUC; musl MIT; LLVM libc++/compiler-rt Apache-2.0 with LLVM exception | **every web build** | `Build/Emscripten.tps` |
+| Emscripten port zlib | emscripten 6.0.10 `zlib` port | linked by `zlib_Wasm.Build.cs` / libPNG | zlib licence | web builds that use zlib | `Build/Emscripten.tps` (ports row) |
+| libOpus 1.1 (`wasm32/` and `wasm64/liblibOpus.a`) | the engine's `Engine/Source/ThirdParty/libOpus/opus-1.1` sources, rebuilt for the web by `Build/BuildThirdParty.py libOpus` (the float source list of the engine's Opus CMake build); no source changes | `Build/ThirdParty/libOpus/`, `Source/ThirdParty/libOpus/libOpus_Wasm.Build.cs` | BSD-3-Clause (Opus) | web builds that link Voice | already covered: `Engine/Source/ThirdParty/libOpus/LibOpus.tps` |
+| FreeType 2.14.1, libPNG 1.6.44, BLAKE3 1.3.1 | engine sources, rebuilt for the web by `Build/BuildThirdParty.py` | `Build/ThirdParty/{FreeType2,libPNG,BLAKE3}/` | as the engine's own records | web builds | already covered: `Engine/Source/ThirdParty/FreeType2/Freetype2.tps`, `libPNG/LibPNG_v1.6.44.tps`, `BLAKE3/Blake3.tps` |
+| Bink Audio, RAD Audio decoders | engine sources (RAD Game Tools, part of Epic), rebuilt for the web | `Build/ThirdParty/BinkAudio/` | Epic proprietary (Unreal Engine EULA) | web builds | engine records |
+| Oodle Data 2.9.16 for the web (`wasm32/` and `wasm64/libOodleData.a`) | the engine's Oodle source (`Engine/Source/Runtime/OodleDataCompression/Sdks/2.9.16/src`), rebuilt for the web by `Build/BuildThirdParty.py OodleData`, with Epic's SIMD128 decoder overlay `Build/ThirdPartySource/OodleData/2.9.16` (`wasm.diff` lists the changes) and `kde_profile_stub.cpp` | `Build/ThirdParty/OodleData/`, `Build/ThirdPartySource/OodleData/` | Epic proprietary (Oodle is RAD Game Tools, part of Epic; Unreal Engine EULA); the overlay is Epic's modification of that source | web builds that decode Oodle-compressed paks and IoStore containers | engine records (Oodle ships with the engine; no third-party TPS) |
+| Oodle stub and Oodle Network stub | Epic code (`Build/ThirdPartySource/OodleStub`, `Build/ThirdPartySource/OodleNetStub`) | `Build/ThirdParty/OodleStub/`, `Build/ThirdParty/OodleNetStub/` | Epic proprietary (Unreal Engine EULA) | web builds | none needed (Epic code) |
+
+## Provenance rules (what may come into this platform)
+
+- Ports of Epic engine code into `Engine/Platforms/Wasm` record their source changelist and method.
+- **Game code is never copied**: nothing from a game project's sources, its runtime plugins or its link-stub groups.
+- **`Engine/Platforms/Wasm`** and anything under `Engine/Restricted` are never copied into the Wasm platform.
+- **Earlier Wasm forks** were read only through their public docs (Unreal Engine EULA); no code was copied from them.
+- New third-party code needs a row here and a `.tps` beside it before it is committed; the check below fails otherwise.
+
+## Licences
+
+All third-party licences above are permissive (BSD-3-Clause, MIT, UIUC, Apache-2.0 with LLVM exception, zlib, FTL); none is
+copyleft for the pieces that ship (FreeType is used under the FTL, as the engine does). Epic components (Oodle, Bink Audio,
+RAD Audio) are under the Unreal Engine EULA like the rest of the engine. A web build that ships to players must carry the
+notices of the components marked **every web build**, plus those of the optional ones it links.
+
+## Check
+
+The licence check lists every file in `kit-manifest.sha1` and fails when one has no licence row in KIT.md or its folder has
+no TPS record listed here.

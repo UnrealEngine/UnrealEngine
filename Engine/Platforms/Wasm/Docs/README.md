@@ -1,0 +1,112 @@
+# Wasm (WebAssembly + WebGPU) in UE 5.9
+
+The Wasm platform builds a project into a web page: a `.wasm` game (emscripten, wasm64 with threads), a WebGPU renderer with
+two tiers, and a page that loads, caches and starts it. This folder is the user guide; the pages below go deeper.
+
+| Page | What it covers |
+|---|---|
+| [README.md](README.md) | install, build, cook, package, run, deploy, debug: the whole path in one page |
+| [Shipping.md](Shipping.md) | Development vs Shipping, what gets staged, the debug folder, download size |
+| [Deploy.md](Deploy.md) | putting a stage on a static host: headers, Brotli, COOP/COEP, the service worker, `-deploy` |
+| [Debugging.md](Debugging.md) | logs, markers, symbols, WebGPU traces, the harness |
+| [Performance.md](Performance.md) | frame pacing, threads, the two renderer tiers, start-up time |
+| [SupportMatrix.md](SupportMatrix.md) | browsers, GPUs, operating systems, phones |
+| [Networking.md](Networking.md) | HTTP, sockets, multiplayer, cross-origin rules |
+| [Troubleshooting.md](Troubleshooting.md) | every trap the web ports (Excavator, the large-game web port, 5.9) hit, by symptom |
+| [PageContract.md](PageContract.md) | the page's settings, query parameters, events, console lines and hooks |
+| [THIRD-PARTY.md](THIRD-PARTY.md) | third-party code in the web kit and its licences |
+
+Agents: the `web-deploy` skill (`Engine/Platforms/Wasm/Skills/web-deploy/SKILL.md`) is this guide as steps, with scripts.
+Download size has its own skill: `Engine/Plugins/Experimental/Toolsets/SizeToolset/Skills/unreal-trim/SKILL.md`.
+
+## 1. Install
+
+- **Engine:** a UE 5.9 source build with `Engine/Platforms/Wasm` (Windows host).
+- **emscripten 6.0.10** (`Config/Wasm_SDK.json`; no other version is accepted). UBT and the editor look in this order:
+  `WASM_EMSDK_ROOT`, `EMSDK`, then `$(UE_SDKS_ROOT)/HostWin64/Wasm/6.0.10`. To install: clone emsdk, `emsdk install 6.0.10`,
+  `emsdk activate 6.0.10`, set `WASM_EMSDK_ROOT` to that folder, restart the editor (it reads the variable at start).
+- **A browser with WebGPU:** desktop Chrome or Edge (see [SupportMatrix.md](SupportMatrix.md)).
+- **Python 3** for the tools under `Build/Tools` (the engine's own `Engine/Binaries/ThirdParty/Python3/Win64/python.exe` works;
+  the harness also needs Playwright, `Build/Tools/web/requirements.txt`).
+
+## 2. Make a project that runs on the web
+
+Any project can target Wasm; Blueprint-only projects build the engine's `UnrealGame` for it. In the editor:
+**Project Settings > Platforms > Wasm** holds every web option (section `/Script/WasmTargetPlatform.WasmTargetSettings` in
+`Config/DefaultEngine.ini`): page title, start mode, key hint, branding, compatibility rules, the desktop renderer tier,
+Brotli quality, container compression. UAT writes them into the staged page.
+
+Headless (scripts, agents), a new project from a stock Blueprint template, made the way the New Project dialog does it
+(template files, its shared content packs, the new-project settings: Substrate and Lumen on):
+
+```bat
+python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPersonBP --out D:\Work\MyWebGame --web-ready [--desktop-tier]
+```
+
+`--web-ready` denies `OnlineSubsystemUtils` and `OnlineSubsystemNull` on Wasm (Voice needs libOpus, which has no Wasm build
+yet; without it the link fails on `opus_*`).
+
+**Renderer tiers.** Every Wasm build has the mobile tier (`SP_WEBGPU_ES3_1`: the mobile renderer, works on every WebGPU GPU).
+Set **Target desktop tier** (`bTargetDesktopTier=True`) to also cook the desktop tier (`SP_WEBGPU_SM5`: the deferred renderer
+with GPU Scene, software Lumen, distance fields and TSR; no Nanite, no ray tracing, no 64-bit image atomics). One cook serves both; the page
+picks per GPU (fast GPUs with subgroups, clip distances and texture-formats-tier2 get the desktop tier) and
+`?tier=desktop` or `?tier=mobile` overrides it ([Performance.md](Performance.md)).
+
+**Target defaults (no Target.cs edits needed).** The platform turns off, for every Wasm target, what a browser tab cannot use:
+ICU, CEF, ISPC, Live Coding, AutoRTFM, perf counters, the rewind debugger, trace's secure connection, the Chaos
+Visual Debugger, Asio SSL and IoStore on demand (`UEBuildWasm.cs`). The ones after Live Coding are defaults: a game's
+Target.cs can turn one back on inside `if (Platform.ToString() == "Wasm")`. Server code (`bWithServerCode`) stays on, as on
+other platforms: `WITH_SERVER_CODE` also gates standalone authority code (game mode rules, damage, bots, session hosting); a
+game that runs none of it can set `bWithServerCode = false` for Wasm to save code size. These stay the game's choice: navmesh
+(`bCompileRecast`; Top Down uses it), the gameplay debugger, `bUseLoggingInShipping` (the web harness reads the log of a
+Shipping run only with it) and `UE_ALLOW_MAP_OVERRIDE_IN_SHIPPING=1` (lets the page's `?args=` pick the map in Shipping).
+A cook keeps the stationary lights' shadow maps on both tiers, and mesh distance fields for a desktop-tier project only.
+
+## 3. Build, cook, package
+
+From the editor: **Platforms > Wasm > Package Project**. From a shell:
+
+```bat
+Engine\Build\BatchFiles\RunUAT.bat BuildCookRun -project=<P>.uproject -platform=Wasm -clientconfig=Development ^
+  -build -cook -stage -pak -iostore -package -archive -archivedirectory=<out> -unattended -utf8output
+```
+
+The staged folder (`<out>\Wasm`, or `<Project>\Saved\StagedBuilds\Wasm`) is the whole site: `index.html`, the page scripts,
+`sw.js`, `<Project>/Binaries/Wasm/<Game>.{js,wasm}`, the containers in `<Project>/Content/Paks`, `.br` siblings,
+`wasm-manifest.json` and `wasm-cache.json`. Files that must never go public (symbol map, UAT manifests) are moved to
+`<out>\Wasm-Debug` ([Shipping.md](Shipping.md)). A code project builds `<Project> Wasm <Config>` with UBT first; a link
+takes a few minutes and a large amount of memory.
+
+## 4. Run locally
+
+- **Editor:** pick **Local Browser** (or Chrome, Edge, Firefox when installed) in the Launch drop-down. The editor builds,
+  cooks, stages, starts the engine's web server (`Build/Tools/web/serve.py`: cross-origin isolation, byte ranges, `.br`) on
+  `http://127.0.0.1:8900` and opens the page. A named browser runs with its own profile under `<Project>/Saved/Wasm/BrowserProfile`.
+- **Scripted, from the editor:** the console command `Wasm.LaunchOn [Wasm@<device>] [-ServeSeconds=N] [-NoBrowser] [-Exit]`
+  runs the same Launch On and logs `Wasm LAUNCH DONE <ok|failed> code=<n>`; with `-Exit` the editor quits with that code.
+- **UAT:** add `-run` to BuildCookRun (switches `-WasmPort=`, `-WasmBrowser=`, `-WasmNoBrowser`, `-WasmServeSeconds=`,
+  `-WasmNet=300mbit|50mbit|10mbit|<mbit>:<ms>` to shape the network).
+- **Any staged folder:** `python Engine\Platforms\Wasm\Build\Tools\web\serve.py --root <stage>\Wasm --port 8900`, then open
+  `http://127.0.0.1:8900/index.html`. Game arguments go in `?args=` (Development pages accept all; Shipping only a safe list).
+
+`file://` never works: the game needs a cross-origin isolated page (COOP + COEP headers) for its threads.
+
+## 5. Deploy
+
+`BuildCookRun ... -stage -deploy -WasmHost=static -WasmDeployPrefix=<id>` writes a deploy plan (it never uploads): the
+release scan of the stage, every object with its content type and cache rule, the host's limits, the switch and rollback
+steps and the host's configuration snippet. Hosts: `static` (nginx, Apache, IIS), `pages` (Cloudflare Pages), `r2worker`,
+`s3cf` (S3 + CloudFront), `netlify`, `zip`. Full plan for a plain static host: [Deploy.md](Deploy.md).
+
+## 6. Debug and measure
+
+The page and the engine print `UE_RUN BOOT <phase> <ms>`, `UE_RUN READY` and `UE_RUN DONE <code>` in the browser console
+([PageContract.md](PageContract.md)). `Build/Tools/web/webrun.py run --stage <stage>\Wasm --fixture boot --out <dir>` loads a
+stage in Chrome and writes `result.json`. Symbols, WebGPU traces and the other switches: [Debugging.md](Debugging.md).
+
+## 7. Make the download small
+
+Containers are staged Oodle Kraken compressed by default (the web decodes Oodle; `bCompressContainers=False` stages them raw,
+with Brotli on the wire);
+the page caches every file in the service worker. To cut what a project downloads, follow the trim skill
+(`Engine/Plugins/Experimental/Toolsets/SizeToolset/Skills/unreal-trim/SKILL.md`).
