@@ -56,7 +56,7 @@ UHLODBuilderMeshMergeSettings::UHLODBuilderMeshMergeSettings(const FObjectInitia
 void UHLODBuilderMeshMergeSettings::ComputeHLODHash(FHLODHashBuilder& InHashBuilder) const
 {
 	// Base mesh merge key, changing this will force a rebuild of all HLODs from this builder
-	FString HLODBaseKey = TEXT("F906DCC49BCB4102A821B20D64C6E93B");
+	FString HLODBaseKey = TEXT("F28CE5F5E3494F61B32F67F330B1D20B");
 	InHashBuilder.HashField(HLODBaseKey, TEXT("MeshMergeBaseKey"));
 
 	InHashBuilder.HashField(MeshMergeSettings, TEXT("MeshMergeSettingsHash"));
