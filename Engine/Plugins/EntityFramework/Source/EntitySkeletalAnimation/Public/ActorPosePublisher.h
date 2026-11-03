@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Delegates/IDelegateInstance.h"
 #include "Module/SystemReference.h"
 #include "Module/UAFWeakSystemReference.h"
 #include "Templates/NonNullPointer.h"
@@ -43,8 +42,7 @@ public:
 	// Returns null while creation is not possible yet (the target's skinned implementation appears only once its
 	// mesh asset resolves) or if system creation fails. Owners retry every frame until creation succeeds. Bones
 	// only until the UAF value runtime carries curves/attributes, and the source pose is read a frame late on any
-	// tick group that evaluates after PrePhysics. The target renders at the source component's world transform, since
-	// the pose is relative to it; the target entity's own transform is left untouched.
+	// tick group that evaluates after PrePhysics.
 	UE_EXPERIMENTAL(5.8, "FActorPosePublisher is a temporary single-consumer seam. It may change or be removed without deprecation.")
 	[[nodiscard]] static UE_API TUniquePtr<FActorPosePublisher> TryCreate(TNonNullPtr<USkeletalMeshComponent> InSourceMesh, TNonNullPtr<verse::mesh_component> InTargetMesh);
 
@@ -106,9 +104,6 @@ private:
 	TWeakObjectPtr<verse::mesh_component> SourceSceneGraphMesh;
 
 	TWeakObjectPtr<verse::mesh_component> TargetMesh;
-
-	// Keeps the target's render transform on the actor source's component transform. Set only by the actor path.
-	FDelegateHandle SourceTransformUpdatedHandle;
 
 	// The publisher system and the root input variable context its host must own one level above it.
 	UE::UAF::FSystemReference System;
