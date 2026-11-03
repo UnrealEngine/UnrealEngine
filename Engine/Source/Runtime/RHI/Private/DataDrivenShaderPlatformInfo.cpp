@@ -368,6 +368,12 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 
 		FDataDrivenPlatformInfoRegistry::LoadDataDrivenIniFile(Index, IniFile, PlatformName);
 
+#if DDPI_HAS_EXTENDED_PLATFORMINFO_DATA
+		const bool bIsEnabled = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(PlatformName).bEnabledForUse;
+#else
+		const bool bIsEnabled = true;
+#endif
+
 		// now walk over the file, looking for ShaderPlatformInfo sections
 		for (const TPair<FString, FConfigSection>& Section : AsConst(IniFile))
 		{
@@ -380,11 +386,6 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 				const EShaderPlatform ShaderPlatform = ParseShaderPlatform(*SectionName.Mid(15));
 				if (ShaderPlatform == SP_NumPlatforms)
 				{
-#if DDPI_HAS_EXTENDED_PLATFORMINFO_DATA
-					const bool bIsEnabled = FDataDrivenPlatformInfoRegistry::GetPlatformInfo(PlatformName).bEnabledForUse;
-#else
-					const bool bIsEnabled = true;
-#endif
 					UE_CLOGF(bIsEnabled, LogRHI, Warning, "Found an unknown shader platform %ls in a DataDriven ini file", *SectionName.Mid(15));
 					continue;
 				}
@@ -447,20 +448,33 @@ void FGenericDataDrivenShaderPlatformInfo::Initialize()
 				const FString& SectionName = Section.Key;
 				const FConfigSection& SectionSettings = Section.Value;
 
-				// get enum value for the string name
-				const EShaderPlatform ShaderPlatform = EShaderPlatform(CustomShaderPlatform++);
-				FGenericDataDrivenShaderPlatformInfo& Info = Infos[ShaderPlatform];
-
+				EShaderPlatform ParentShaderPlatform = SP_NumPlatforms;
 				const FString ParentShaderPlatformName = GetSectionString(SectionSettings, "ParentShaderPlatform");
 				if (!ParentShaderPlatformName.IsEmpty())
 				{
-					const EShaderPlatform ParentShaderPlatform = ParseShaderPlatform(*ParentShaderPlatformName);
-					
-					if (IsValid(ParentShaderPlatform))
+					ParentShaderPlatform = ParseShaderPlatform(*ParentShaderPlatformName);
+
+					// Targets without developer tools don't know console shader platforms, so skip previews built on them.
+					// Previews without a parent are never skipped.
+					if (ParentShaderPlatform >= SP_NumPlatforms || !IsValid(ParentShaderPlatform))
 					{
-						const FGenericDataDrivenShaderPlatformInfo& ParentInfo = Infos[ParentShaderPlatform];
-						Info = ParentInfo;
+						UE_CLOGF(bIsEnabled, LogRHI, Warning, "Skipping preview shader platform %ls, its parent shader platform %ls is unknown", *SectionName.Mid(22), *ParentShaderPlatformName);
+						continue;
 					}
+				}
+
+				const EShaderPlatform ShaderPlatform = EShaderPlatform(CustomShaderPlatform++);
+				FGenericDataDrivenShaderPlatformInfo& Info = Infos[ShaderPlatform];
+
+				if (ParentShaderPlatform != SP_NumPlatforms)
+				{
+					Info = Infos[ParentShaderPlatform];
+				}
+
+				// Standalone previews use the config platform that defines them.
+				if (Info.PlatformName.IsNone())
+				{
+					Info.PlatformName = FName(*PlatformName);
 				}
 
 				Info.Name = *SectionName.Mid(22);
