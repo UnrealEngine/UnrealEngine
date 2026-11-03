@@ -80,6 +80,12 @@ public:
 	/** Get the class this node creates. */
 	UE_API virtual class UClass* GetObjectClass() const override;
 
+	/**
+	 * Re-register the apply/fill delegates on this node. The duplicate the reimport strategy compares against is made
+	 * by DuplicateWithObject, and a delegate copied from the source node would still target the source node.
+	 */
+	UE_API virtual void CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object) override;
+
 public:
 	/** Get the unique ID of the skeleton factory node. Return false if the attribute is not set. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimSequence")
@@ -89,6 +95,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimSequence")
 	UE_API bool SetCustomSkeletonFactoryNodeUid(const FString& AttributeValue);
 
+	/** Get the default looping behavior of the animation. Return false if the attribute is not set. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimSequence")
+	UE_API bool GetCustomLoop(bool& AttributeValue) const;
+
+	/**
+	 * Set the default looping behavior of the animation. Applied to UAnimSequence::bLoop through the apply delegate,
+	 * so that a reimport routes it through the node's reimport strategy rather than overwriting an editor edit.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | AnimSequence")
+	UE_API bool SetCustomLoop(const bool& AttributeValue, bool bAddApplyDelegate = true);
 
 	/**********************************************************************************************
 	 * Import bone tracks API begin
@@ -418,6 +434,8 @@ public:
 private:
 	const UE::Interchange::FAttributeKey Macro_CustomSkeletonFactoryNodeUidKey = UE::Interchange::FAttributeKey(TEXT("SkeletonFactoryNodeUid"));
 
+	const UE::Interchange::FAttributeKey Macro_CustomLoopKey = UE::Interchange::FAttributeKey(TEXT("Loop"));
+
 	const UE::Interchange::FAttributeKey Macro_CustomImportBoneTracksKey = UE::Interchange::FAttributeKey(TEXT("ImportBoneTracks"));
 	const UE::Interchange::FAttributeKey Macro_CustomImportBoneTracksSampleRateKey = UE::Interchange::FAttributeKey(TEXT("ImportBoneTracksSampleRate"));
 	const UE::Interchange::FAttributeKey Macro_CustomImportBoneTracksRangeStartKey = UE::Interchange::FAttributeKey(TEXT("ImportBoneTracksRangeStart"));
@@ -445,6 +463,9 @@ private:
 
 	UE::Interchange::TMapAttributeHelper<FString, FString>	MorphTargetNodePayloadKeyUidMap;
 	UE::Interchange::TMapAttributeHelper<FString, uint8>	MorphTargetNodePayloadKeyTypeMap;
+
+	//The attribute is named Loop to match the pipeline option; the UAnimSequence property it drives is bLoop.
+	IMPLEMENT_NODE_ATTRIBUTE_DELEGATE_BY_PROPERTYNAME(Loop, bool, UAnimSequence, TEXT("bLoop"));
 };
 
 #undef UE_API

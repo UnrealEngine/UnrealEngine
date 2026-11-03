@@ -71,6 +71,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (ImportDialogAssetTypeEnable))
 	bool bImportAnimations = true;
 
+	/** If enabled, import a one-frame animation holding the authored pose of each skeleton whose bind pose differs from its scene (node-default) pose. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (EditCondition = "bImportAnimations && bImportBoneTracks", DisplayName = "Import Scene Pose"))
+	bool bImportScenePose = false;
+
+	/**
+	 * The default looping behavior of the imported animations. This sets UAnimSequence::bLoop, which asset players
+	 * can override. Skeletal-mesh actors and Verse entities that are given one of these animations on a scene import
+	 * loop it; the Verse side reads it off the asset, so this is the only way to make an entity loop.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (EditCondition = "bImportAnimations", DisplayName = "Loop"))
+	bool bLoop = false;
+
 	/** Import bone transform tracks. If false, this will discard any bone transform tracks.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animations", meta = (EditCondition = "bImportAnimations"))
 	bool bImportBoneTracks = true;
@@ -190,6 +202,22 @@ private:
 	UE_API void CreateLevelSequenceFactoryNode(UInterchangeAnimationTrackSetNode& Node);
 
 	UE_API void CreateAnimSequenceFactoryNode(UInterchangeSkeletalAnimationTrackNode& Node, const FString& SkeletonFactoryNodeUid = TEXT(""), bool bIsFirstOccurance = true);
+
+	/**
+	 * The rate bone tracks will be baked at: this pipeline's options first, then the source file's own frame rate, and
+	 * only then the track's own. A track that needs a frame-aligned time range therefore has to ask this rather than
+	 * assume the rate it carries is the one that will be used.
+	 */
+	UE_API double ResolveBoneAnimationSampleRate(const UInterchangeSkeletalAnimationTrackNode* Node) const;
+
+	/**
+	 * Gives a synthesized scene- or morph-pose clip the shortest single-frame range CreateAnimSequenceFactoryNode accepts.
+	 *
+	 * Not simply 1/30: that is a fractional frame for any source whose rate is not a multiple of 30, and a range off the
+	 * frame border is rejected outright unless the user has picked a FrameAlignment. Nor simply one frame at the resolved
+	 * rate, because the length is floored at MINIMUM_ANIMATION_LENGTH, which reintroduces the misalignment above 30 fps.
+	 */
+	UE_API void SetPoseClipAnimationRange(UInterchangeSkeletalAnimationTrackNode& Node) const;
 
 	// Set as a property to carry this value over during a duplicate
 	UPROPERTY()

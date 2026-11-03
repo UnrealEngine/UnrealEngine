@@ -12,6 +12,7 @@
 #include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeAnimSequenceFactoryNode.h"
 #include "InterchangeHelper.h"
+#include "InterchangeMeshBaseNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineHelper.h"
 #include "InterchangePipelineLog.h"
@@ -28,13 +29,12 @@
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeSourceNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
+#include "InterchangePipelineHelper.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeGenericAnimationPipeline)
 
 namespace UE::Interchange::Private
 {
-	const FString ConvertedFromRigidAnimationPrefixIdentifier = TEXT("\\SkeletalAnimation\\ConvertedFromRigidAnimation\\");
-
 	bool IsTranslatedDataContainOnlyJointAnimation(const UInterchangeBaseNodeContainer* InBaseNodeContainer, bool bConvertStaticsWithMorphTargetsToSkeletals, bool bConvertStaticsInBoneHierarchyToSkeletals)
 	{
 		//Its valid to call GetMeshesInformationFromTranslatedData with a null container
@@ -188,6 +188,12 @@ bool UInterchangeGenericAnimationPipeline::CanEditChange(const FProperty* InProp
 	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UInterchangeGenericAnimationPipeline, FrameImportRange))
 	{
 		return ParentVal && bImportAnimations && bImportBoneTracks && AnimationRange == EInterchangeAnimationRange::SetRange;
+	}
+	//The scene pose is the authored pose of a mesh, so it has nothing to describe when no mesh is being imported. Handled
+	//here rather than as an EditCondition because the option it depends on lives on another pipeline's settings object.
+	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UInterchangeGenericAnimationPipeline, bImportScenePose))
+	{
+		return ParentVal && !(CommonSkeletalMeshesAndAnimationsProperties.IsValid() && CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations);
 	}
 	return ParentVal;
 }
@@ -382,12 +388,10 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 		for (UInterchangeSceneNode* SceneNode : SceneNodesWithMorphTargetCurveWeights)
 		{
 			UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationNode = NewObject< UInterchangeSkeletalAnimationTrackNode >(BaseNodeContainer);
-			FString SkeletalAnimationNodeUid = UE::Interchange::Private::ConvertedFromRigidAnimationPrefixIdentifier + SceneNode->GetUniqueID();
+			FString SkeletalAnimationNodeUid = UE::Interchange::PipelineHelper::MorphPoseAnimationPrefixIdentifier + SceneNode->GetUniqueID();
 			BaseNodeContainer->SetupNode(SkeletalAnimationNode, SkeletalAnimationNodeUid, SceneNode->GetDisplayLabel(), EInterchangeNodeContainerType::TranslatedAsset);
 
-			SkeletalAnimationNode->SetCustomAnimationSampleRate(30.f);
-			SkeletalAnimationNode->SetCustomAnimationStartTime(0);
-			SkeletalAnimationNode->SetCustomAnimationStopTime(1.f / 30.f); //we want a single frame
+			SetPoseClipAnimationRange(*SkeletalAnimationNode);
 
 			SkeletalAnimationNode->SetCustomSkeletonNodeUid(SceneNode->GetUniqueID());
 
@@ -494,7 +498,7 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 			}
 
 			UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationNode = NewObject< UInterchangeSkeletalAnimationTrackNode >(BaseNodeContainer);
-			FString SkeletalAnimationNodeUid = UE::Interchange::Private::ConvertedFromRigidAnimationPrefixIdentifier + TrackSetNode->GetUniqueID();
+			FString SkeletalAnimationNodeUid = UE::Interchange::PipelineHelper::ConvertedFromRigidAnimationPrefixIdentifier + TrackSetNode->GetUniqueID();
 			BaseNodeContainer->SetupNode(SkeletalAnimationNode, SkeletalAnimationNodeUid, TrackSetNode->GetDisplayLabel(), EInterchangeNodeContainerType::TranslatedAsset);
 
 			bool bCustomSkeletonNodeUidSet = false;
@@ -600,6 +604,86 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 	for (const UInterchangeSourceData* SourceData : InSourceDatas)
 	{
 		SourceDatas.Add(SourceData);
+	}
+
+	//Synthesize one scene (node-default) pose clip per skeleton whose bind pose differs from it. Creating the clip is all
+	//this does: nothing is pointed at it here, because who plays which animation is the assigning pipeline's decision.
+	//
+	//A scene pose is bone transform data, so bImportBoneTracks gates it as it does the option's own EditCondition:
+	//without it the factory skips pose baking and the clip would import empty. bImportAnimations already returned above.
+	//
+	//Deliberately after the rigid-conversion branch above: that branch treats any skeleton carrying a skeletal animation
+	//track as claimed and suppresses rigid conversion for it, so a pose clip created earlier would silently cancel the
+	//rigid AnimSequence of an animated static mesh sharing that skeleton.
+	//
+	//Not for an animation-only import: no mesh is brought in there for the pose to be about, and the factory's skeleton
+	//compatibility check reads the payload keys a pose clip deliberately has none of, so it could not be built anyway.
+	if (bImportScenePose && bImportBoneTracks && !CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations)
+	{
+		//Node creation happens after this iteration to avoid mutating the container while iterating it.
+		TArray<UInterchangeSceneNode*> CandidateSceneNodes;
+		BaseNodeContainer->IterateNodesOfType<UInterchangeSceneNode>([&CandidateSceneNodes](const FString& NodeUid, UInterchangeSceneNode* SceneNode)
+			{
+				if (SceneNode)
+				{
+					CandidateSceneNodes.Add(SceneNode);
+				}
+			});
+
+		//A joint whose bind pose differs from its scene (node-default) pose means a mesh would not sit in its authored pose
+		//without a clip. We skip the reference-skeleton term of the factory's equivalent test because that needs the built USkeleton.
+		auto AnyJointBindDiffersFromRest = [this](const FString& SkeletonRootUid) -> bool
+			{
+				return BaseNodeContainer->BreakableIterateNodeChildren(SkeletonRootUid, [](const UInterchangeBaseNode* Node) -> bool
+					{
+						if (const UInterchangeBoneNode* BoneNode = Cast<UInterchangeBoneNode>(Node))
+						{
+							FTransform BindPoseLocalTransform;
+							FTransform LocalTransform;
+							if (BoneNode->GetBindPoseLocalTransform(BindPoseLocalTransform)
+								&& BoneNode->GetCustomLocalTransform(LocalTransform)
+								&& !BindPoseLocalTransform.Equals(LocalTransform))
+							{
+								return true;
+							}
+						}
+						return false;
+					});
+			};
+
+		for (UInterchangeSceneNode* SceneNode : CandidateSceneNodes)
+		{
+			FString MeshUid;
+			if (!SceneNode->GetCustomAssetInstanceUid(MeshUid))
+			{
+				continue;
+			}
+			const UInterchangeMeshBaseNode* MeshNode = Cast<UInterchangeMeshBaseNode>(BaseNodeContainer->GetNode(MeshUid));
+			if (!MeshNode)
+			{
+				continue;
+			}
+			FString SkeletonDependencyUid;
+			if (!MeshNode->GetSkeletonDependencyUid(SkeletonDependencyUid) || SkeletonDependencyUid.IsEmpty())
+			{
+				continue;
+			}
+			if (BaseNodeContainer->GetNode(UE::Interchange::PipelineHelper::ScenePoseAnimationPrefixIdentifier + SkeletonDependencyUid))
+			{
+				//Another instance of this skeleton already produced the clip; they would produce the same one.
+				continue;
+			}
+
+			//Synthesize a single-frame, payload-less pose clip, but only where the bind pose actually differs from
+			//the node-default pose (a payload-less track drives the factory's non-animated fallback, which bakes that pose).
+			if (AnyJointBindDiffersFromRest(SkeletonDependencyUid))
+			{
+				UInterchangeSkeletalAnimationTrackNode* ScenePoseTrackNode = NewObject<UInterchangeSkeletalAnimationTrackNode>(BaseNodeContainer);
+				BaseNodeContainer->SetupNode(ScenePoseTrackNode, UE::Interchange::PipelineHelper::ScenePoseAnimationPrefixIdentifier + SkeletonDependencyUid, SceneNode->GetDisplayLabel(), EInterchangeNodeContainerType::TranslatedAsset);
+				SetPoseClipAnimationRange(*ScenePoseTrackNode);
+				ScenePoseTrackNode->SetCustomSkeletonNodeUid(SkeletonDependencyUid);
+			}
+		}
 	}
 
 	TArray<UInterchangeSkeletalAnimationTrackNode*> TrackNodes;
@@ -723,6 +807,43 @@ void UInterchangeGenericAnimationPipeline::CreateLevelSequenceFactoryNode(UInter
 	TranslatedNode.AddTargetNodeUid(FactoryNode->GetUniqueID());
 }
 
+double UInterchangeGenericAnimationPipeline::ResolveBoneAnimationSampleRate(const UInterchangeSkeletalAnimationTrackNode* TrackNode) const
+{
+	double SampleRate = 30.;
+
+	if (!bUse30HzToBakeBoneAnimation)
+	{
+		int32 Numerator, Denominator;
+		const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(BaseNodeContainer);
+
+		if (CustomBoneAnimationSampleRate > 0)
+		{
+			SampleRate = static_cast<double>(CustomBoneAnimationSampleRate);
+		}
+		else if (SourceNode && SourceNode->GetCustomSourceFrameRateNumerator(Numerator) && SourceNode->GetCustomSourceFrameRateDenominator(Denominator) && Denominator > 0 && Numerator > 0)
+		{
+			SampleRate = static_cast<double>(Numerator) / static_cast<double>(Denominator);
+		}
+		else if (TrackNode)
+		{
+			TrackNode->GetCustomAnimationSampleRate(SampleRate);
+		}
+	}
+
+	return SampleRate;
+}
+
+void UInterchangeGenericAnimationPipeline::SetPoseClipAnimationRange(UInterchangeSkeletalAnimationTrackNode& TrackNode) const
+{
+	const double SampleRate = ResolveBoneAnimationSampleRate(nullptr);
+	const FFrameRate FrameRate = UE::Interchange::Animation::ConvertSampleRateToFrameRate(SampleRate);
+	const int32 FrameCount = FMath::Max(1, FMath::CeilToInt(MINIMUM_ANIMATION_LENGTH * SampleRate));
+
+	TrackNode.SetCustomAnimationSampleRate(SampleRate);
+	TrackNode.SetCustomAnimationStartTime(0);
+	TrackNode.SetCustomAnimationStopTime(FrameRate.AsSeconds(FFrameNumber(FrameCount)));
+}
+
 void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterchangeSkeletalAnimationTrackNode& TrackNode, const FString& SkeletonFactoryNodeUid, bool bIsFirstOccurance)
 {
 	const bool bImportOnlyAnimation = CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations;
@@ -732,7 +853,9 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 
 	SkeletonFactoryNode = Cast<const UInterchangeSkeletonFactoryNode>(BaseNodeContainer->GetFactoryNode(SkeletonFactoryNodeUid));
 
-	const bool bRigidAnimationConverted = TrackNode.GetUniqueID().StartsWith(UE::Interchange::Private::ConvertedFromRigidAnimationPrefixIdentifier);
+	//Both rigid-converted and morph-pose tracks are built from plain scene nodes that carry no joint specialization.
+	const bool bRigidAnimationConverted = TrackNode.GetUniqueID().StartsWith(UE::Interchange::PipelineHelper::ConvertedFromRigidAnimationPrefixIdentifier)
+		|| TrackNode.GetUniqueID().StartsWith(UE::Interchange::PipelineHelper::MorphPoseAnimationPrefixIdentifier);
 
 	//If we import anim only and we do not have meshes and skeleton. We need to create a skeleton factory node
 	//base on the specified skeleton
@@ -800,25 +923,8 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 
 	if (bImportBoneTracks)
 	{
-		int32 Numerator, Denominator;
-		const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(BaseNodeContainer);
-
 		//Get the sample rate from the options and the data
-		if (!bUse30HzToBakeBoneAnimation)
-		{
-			if (CustomBoneAnimationSampleRate > 0)
-			{
-				SampleRate = static_cast<double>(CustomBoneAnimationSampleRate);
-			}
-			else if (SourceNode && SourceNode->GetCustomSourceFrameRateNumerator(Numerator) && SourceNode->GetCustomSourceFrameRateDenominator(Denominator) && Denominator > 0 && Numerator > 0)
-			{
-				SampleRate = static_cast<double>(Numerator) / static_cast<double>(Denominator);
-			}
-			else
-			{
-				TrackNode.GetCustomAnimationSampleRate(SampleRate);
-			}
-		}
+		SampleRate = ResolveBoneAnimationSampleRate(&TrackNode);
 
 		//Get the animation start and stop time (range) from the options and the data
 		//Some format don't fill the animation range data we fall back on the trackNode
@@ -947,6 +1053,11 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 	}
 
 	AnimSequenceFactoryNode->SetCustomImportBoneTracks(bImportBoneTracks);
+
+	//Looping is a property of the asset itself, so it is stamped here for every imported animation. Auto-play is not:
+	//it is per actor, and the level pipeline's assign pass puts it on the mesh actor factory node.
+	AnimSequenceFactoryNode->SetCustomLoop(bLoop);
+
 	AnimSequenceFactoryNode->SetCustomImportBoneTracksSampleRate(SampleRate);
 	if (bTimeRangeIsValid)
 	{

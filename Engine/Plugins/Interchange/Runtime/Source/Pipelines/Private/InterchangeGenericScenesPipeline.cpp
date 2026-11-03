@@ -3,6 +3,7 @@
 #include "InterchangeGenericScenesPipeline.h"
 
 #include "InterchangeActorFactoryNode.h"
+#include "InterchangeAnimSequenceFactoryNode.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeAssetUserData.h"
 #include "InterchangeCameraFactoryNode.h"
@@ -17,6 +18,8 @@
 #include "InterchangeImportReset.h"
 #include "InterchangeLevelFactoryNode.h"
 #include "InterchangeLevelInstanceActorFactoryNode.h"
+#include "InterchangeLevelSequenceActorFactoryNode.h"
+#include "InterchangeLevelSequenceFactoryNode.h"
 #include "InterchangeLightFactoryNode.h"
 #include "InterchangeLightNode.h"
 #include "InterchangeManager.h"
@@ -309,6 +312,12 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 	/* Find all scene node that are active joint. Non active joint should be convert to actor if they are in a static mesh hierarchy */
 	CacheActiveJointUids();
 
+	//Index the animation tracks so the per-node SetUpActorFactoryNode pass can assign one to each skeletal-mesh actor.
+	if (bAssignAnimationsToSkeletalMeshActors)
+	{
+		AnimationAssignment = UE::Interchange::PipelineHelper::FAnimationAssignmentResolver(*BaseNodeContainer);
+	}
+
 	for (const UInterchangeSceneNode* SceneNode : SceneNodes)
 	{
 		ExecuteSceneNodePreImport(GlobalOffsetTransform, SceneNode);
@@ -329,6 +338,70 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 			ExecuteSceneVariantSetNodePreImport(*SceneVariantSetNode);
 		}
 	}
+
+	CreateLevelSequenceActorFactoryNodes();
+}
+
+void UInterchangeGenericLevelPipeline::CreateLevelSequenceActorFactoryNodes()
+{
+#if WITH_EDITORONLY_DATA
+	if (!bCreateLevelSequenceActors || !BaseNodeContainer)
+	{
+		return;
+	}
+
+	//The animation pipeline runs before this level pipeline and has already created one UInterchangeLevelSequenceFactoryNode
+	//per animated track set. Place a Level Sequence actor referencing each of those sequences.
+	//Gather the sequence factory nodes first: creating the actor nodes below adds to the container, which would
+	//invalidate an in-flight iteration over it.
+	TArray<UInterchangeLevelSequenceFactoryNode*> SequenceFactoryNodes;
+	BaseNodeContainer->IterateNodesOfType<UInterchangeLevelSequenceFactoryNode>(
+		[&SequenceFactoryNodes](const FString& NodeUid, UInterchangeLevelSequenceFactoryNode* SequenceFactoryNode)
+		{
+			if (SequenceFactoryNode)
+			{
+				SequenceFactoryNodes.Add(SequenceFactoryNode);
+			}
+		});
+
+	for (const UInterchangeLevelSequenceFactoryNode* SequenceFactoryNode : SequenceFactoryNodes)
+	{
+		const FString NodeUid = SequenceFactoryNode->GetUniqueID();
+		const FString ActorNodeUid = TEXT("\\LevelSequenceActor") + NodeUid;
+		if (BaseNodeContainer->IsNodeUidValid(ActorNodeUid))
+		{
+			continue;
+		}
+
+		UInterchangeLevelSequenceActorFactoryNode* ActorNode = NewObject<UInterchangeLevelSequenceActorFactoryNode>(BaseNodeContainer, NAME_None);
+		BaseNodeContainer->SetupNode(ActorNode, ActorNodeUid, SequenceFactoryNode->GetDisplayLabel(), EInterchangeNodeContainerType::FactoryData);
+
+		ActorNode->SetCustomLevelSequenceFactoryNodeUid(NodeUid);
+		ActorNode->SetCustomAutoPlay(bAutoPlayLevelSequences);
+
+		//The sequence asset must exist before the actor can reference it.
+		ActorNode->AddFactoryDependencyUid(NodeUid);
+
+		//Level wiring only when a level asset is being created (LevelInstance/PackedActor modes); for the default
+		//CreateLevelActors mode LevelFactoryNode is null and the actor spawns into the current editor world.
+		if (LevelFactoryNode)
+		{
+			ActorNode->AddFactoryDependencyUid(LevelFactoryNode->GetUniqueID());
+			ActorNode->SetCustomLevelUid(LevelFactoryNode->GetUniqueID());
+			LevelFactoryNode->AddCustomActorFactoryNodeUid(ActorNodeUid);
+			//The level instance actor must be created after the actors on the referenced level.
+			if (LevelInstanceActorFactoryNode)
+			{
+				LevelInstanceActorFactoryNode->AddFactoryDependencyUid(ActorNode->GetUniqueID());
+			}
+		}
+
+		if (SceneImportFactoryNode)
+		{
+			SceneImportFactoryNode->AddFactoryDependencyUid(ActorNodeUid);
+		}
+	}
+#endif
 }
 
 void UInterchangeGenericLevelPipeline::PopulateSceneNodesPreImport(TArray<UInterchangeSceneNode*>& SceneNodes,
@@ -711,10 +784,42 @@ void UInterchangeGenericLevelPipeline::SetUpActorFactoryNode(UInterchangeActorFa
 
 			UE::Interchange::MeshesUtilities::ApplySlotMaterialDependencies(*MeshActorFactoryNode, SlotMaterialDependencies, *BaseNodeContainer, nullptr);
 
-			FString AnimationAssetUidToPlay;
-			if (SceneNode->GetCustomAnimationAssetUidToPlay(AnimationAssetUidToPlay))
+			// Resolve the asset factory node this scene node instances through the container registry, instead of
+			// reconstructing the factory UID. Resolved here rather than at its point of use below because the
+			// animation block needs it too: it identifies which skeleton occurrence this actor's mesh was built
+			// against, and so which of the animation's per-skeleton AnimSequence factory nodes belongs to it.
+			UInterchangeFactoryBaseNode* AssetFactoryNode = nullptr;
+			const FString AssetFactoryNodeUid = BaseNodeContainer->GetAssociatedFactoryNodeUid(SceneNode->GetUniqueID());
+			if (!AssetFactoryNodeUid.IsEmpty())
 			{
-				MeshActorFactoryNode->SetCustomAnimationAssetUidToPlay(AnimationAssetUidToPlay);
+				AssetFactoryNode = BaseNodeContainer->GetFactoryNode(AssetFactoryNodeUid);
+			}
+
+			bool bAnimationAssigned = false;
+			const FString AnimationAssetUidToPlay = AnimationAssignment.Resolve(*SceneNode, *TranslatedAssetNode, &bAnimationAssigned);
+
+			if (!AnimationAssetUidToPlay.IsEmpty())
+			{
+				//AnimationAssetUidToPlay is a *translated* skeletal-animation-track uid. Resolve it to the AnimSequence
+				//factory node here and store that uid instead, so the factory node never carries a translated uid and
+				//the consumer does not have to rebuild the factory uid itself.
+				if (const UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode = UE::Interchange::PipelineHelper::FindAnimSequenceFactoryNodeForMesh(*BaseNodeContainer, AnimationAssetUidToPlay, AssetFactoryNode))
+				{
+					const FString AnimSequenceFactoryNodeUid = AnimSequenceFactoryNode->GetUniqueID();
+					MeshActorFactoryNode->SetCustomAnimationAssetUidToPlay(AnimSequenceFactoryNodeUid);
+
+					//The consumer loads the UAnimSequence through that factory node's ReferenceObject, so declare the
+					//ordering instead of relying on the PreCompletion barrier to make it accidentally true.
+					//The AnimSequence already depends on the skeletal mesh and the skeleton, so this stays acyclic.
+					MeshActorFactoryNode->AddFactoryDependencyUid(AnimSequenceFactoryNodeUid);
+
+					//Only for an animation we assigned: one the translator bound itself keeps its paused, pre-existing
+					//play state.
+					if (bAnimationAssigned)
+					{
+						MeshActorFactoryNode->SetCustomAutoPlayAnimation(bAutoPlayAssignedAnimations);
+					}
+				}
 			}
 
 			FTransform GeometricTransform;
@@ -723,15 +828,6 @@ void UInterchangeGenericLevelPipeline::SetUpActorFactoryNode(UInterchangeActorFa
 				MeshActorFactoryNode->SetCustomGeometricTransform(GeometricTransform);
 			}
 			
-			// Resolve the asset factory node this scene node instances through the container registry, instead of
-			// reconstructing the factory UID.
-			UInterchangeFactoryBaseNode* AssetFactoryNode = nullptr;
-			const FString AssetFactoryNodeUid = BaseNodeContainer->GetAssociatedFactoryNodeUid(SceneNode->GetUniqueID());
-			if (!AssetFactoryNodeUid.IsEmpty())
-			{
-				AssetFactoryNode = BaseNodeContainer->GetFactoryNode(AssetFactoryNodeUid);
-			}
-
 			if (AssetFactoryNode)
 			{
 				MeshActorFactoryNode->AddFactoryDependencyUid(AssetFactoryNode->GetUniqueID());

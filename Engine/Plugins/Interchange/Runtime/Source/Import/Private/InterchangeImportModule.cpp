@@ -40,6 +40,7 @@
 #include "Scene/InterchangeHeterogeneousVolumeActorFactory.h"
 #include "Scene/InterchangeLevelFactory.h"
 #include "Scene/InterchangeLevelInstanceActorFactory.h"
+#include "Scene/InterchangeLevelSequenceActorFactory.h"
 #include "Scene/InterchangeLightActorFactory.h"
 #include "Scene/InterchangeSceneImportAssetFactory.h"
 #include "Scene/InterchangeSceneVariantSetsFactory.h"
@@ -160,6 +161,7 @@ void FInterchangeImportModule::StartupModule()
 		InterchangeManager.RegisterFactory(UInterchangeStaticMeshActorFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeDecalActorFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeSkeletalMeshActorFactory::StaticClass());
+		InterchangeManager.RegisterFactory(UInterchangeLevelSequenceActorFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeGeometryCacheActorFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeSceneVariantSetsFactory::StaticClass());
 		InterchangeManager.RegisterFactory(UInterchangeLightActorFactory::StaticClass());

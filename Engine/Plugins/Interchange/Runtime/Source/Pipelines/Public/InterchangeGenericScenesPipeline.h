@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "InterchangePipelineBase.h"
+#include "InterchangePipelineHelper.h"
 #include "InterchangeSourceData.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "UObject/Object.h"
@@ -70,6 +71,33 @@ public:
 	/* If enabled, HierarchicalInstancedStaticMeshComponents will be generated on import instead of InstancedStaticMeshComponents. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (SubCategory = "Component properties", DisplayName = "Use Hierarchical ISM Components"))
 	bool bUseHierarchicalISMComponents = false;
+
+	/* If enabled, place a Level Sequence actor in the level for each Level Sequence built from the scene's animation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (DisplayName = "Create Level Sequence Actors"))
+	bool bCreateLevelSequenceActors = false;
+
+	/* If enabled, Level Sequence actors created during a scene import play and loop indefinitely at runtime. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (EditCondition = "bCreateLevelSequenceActors", DisplayName = "Auto Play Level Sequences"))
+	bool bAutoPlayLevelSequences = true;
+
+	/**
+	 * If enabled, assign an animation onto each skeletal-mesh actor during a scene import.
+	 *
+	 * This only fills a gap; it never replaces an animation that was already provided. Precedence is
+	 * morph pose -> real animation -> scene pose -> nothing:
+	 *
+	 * - Anything already on the scene node is final. That is either an animation the translator bound itself, or the
+	 *   morph pose UInterchangeGenericAnimationPipeline assigns for a mesh instance with non-zero morph-target curve
+	 *   weights.
+	 * - Otherwise the lexically-first translator-authored animation targeting the actor's skeleton.
+	 * - Otherwise the skeleton's scene pose, if "Import Scene Pose" produced one.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (DisplayName = "Assign Animations to Skeletal Mesh Actors"))
+	bool bAssignAnimationsToSkeletalMeshActors = false;
+
+	/* If enabled, animations assigned to skeletal-mesh actors during a scene import start playing at runtime. Whether they loop follows the animation pipeline's Loop option. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (EditCondition = "bAssignAnimationsToSkeletalMeshActors", DisplayName = "Auto Play Assigned Animations"))
+	bool bAutoPlayAssignedAnimations = true;
 
 	/** BEGIN UInterchangePipelineBase overrides */
 	UE_API virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
@@ -169,8 +197,14 @@ protected:
 	UE_API void CacheActiveJointUids();
 	TSet<FString> Cached_ActiveJointUids;
 
+	/** Left default-constructed - meaning "assign nothing" - unless bAssignAnimationsToSkeletalMeshActors. */
+	UE::Interchange::PipelineHelper::FAnimationAssignmentResolver AnimationAssignment;
+
 private:
 	void CreateActorFactoryNode(const FTransform& GlobalOffsetTransform, const UInterchangeSceneNode* SceneNode);
+
+	/** Create a Level Sequence actor factory node for each Level Sequence factory node the animation pipeline built. */
+	void CreateLevelSequenceActorFactoryNodes();
 };
 
 

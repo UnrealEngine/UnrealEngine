@@ -113,21 +113,29 @@ void UInterchangeSkeletalMeshActorFactory::SetupObject_GameThread(const FSetupOb
 
 							UE::Interchange::ActorHelper::ApplySlotMaterialDependencies(*Arguments.NodeContainer, *MeshActorFactoryNode, *SkeletalMeshComponent, Cast<UInterchangeMeshActorFactoryNode>(PreviousFactoryNode));
 
+							//On a factory node this attribute holds the AnimSequence factory node uid, already resolved by
+							//the level pipeline. (The identically named UInterchangeSceneNode attribute holds the
+							//translated animation-track uid; that is where the conversion happens.)
 							FString AnimationAssetUidToPlay;
 							if (MeshActorFactoryNode->GetCustomAnimationAssetUidToPlay(AnimationAssetUidToPlay))
 							{
-								const FString AnimSequenceFactoryNodeUid = TEXT("\\AnimSequence") + AnimationAssetUidToPlay;
-								if (const UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode = Cast<UInterchangeAnimSequenceFactoryNode>(Arguments.NodeContainer->GetFactoryNode(AnimSequenceFactoryNodeUid)))
+								if (const UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode = Cast<UInterchangeAnimSequenceFactoryNode>(Arguments.NodeContainer->GetFactoryNode(AnimationAssetUidToPlay)))
 								{
 									FSoftObjectPath AnimSequenceObject;
 									if (AnimSequenceFactoryNode->GetCustomReferenceObject(AnimSequenceObject))
 									{
 										if (UAnimSequence* AnimSequence = Cast<UAnimSequence>(AnimSequenceObject.TryLoad()))
 										{
+											bool bAutoPlay = false;
+											MeshActorFactoryNode->GetCustomAutoPlayAnimation(bAutoPlay);
+
+											bool bLoop = false;
+											AnimSequenceFactoryNode->GetCustomLoop(bLoop);
+
 											SkeletalMeshComponent->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 											SkeletalMeshComponent->AnimationData.AnimToPlay = AnimSequence;
-											SkeletalMeshComponent->AnimationData.bSavedLooping = false;
-											SkeletalMeshComponent->AnimationData.bSavedPlaying = false;
+											SkeletalMeshComponent->AnimationData.bSavedLooping = bLoop;
+											SkeletalMeshComponent->AnimationData.bSavedPlaying = bAutoPlay;
 											SkeletalMeshComponent->SetAnimation(AnimSequence);
 
 										}

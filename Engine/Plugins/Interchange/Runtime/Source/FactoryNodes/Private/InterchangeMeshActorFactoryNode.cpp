@@ -52,6 +52,15 @@ bool UInterchangeMeshActorFactoryNode::GetCustomAnimationAssetUidToPlay(FString&
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AnimationAssetUidToPlay, FString);
 }
 
+bool UInterchangeMeshActorFactoryNode::SetCustomAutoPlayAnimation(const bool& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(AutoPlayAnimation, bool);
+}
+bool UInterchangeMeshActorFactoryNode::GetCustomAutoPlayAnimation(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AutoPlayAnimation, bool);
+}
+
 bool UInterchangeMeshActorFactoryNode::GetCustomGeometricTransform(FTransform& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(GeometricTransform, FTransform);

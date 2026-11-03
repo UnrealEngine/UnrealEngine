@@ -68,6 +68,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
 	UE_API bool GetCustomAnimationAssetUidToPlay(FString& AttributeValue) const;
 
+	/**
+	 * Set whether this actor starts playing its AnimationAssetUidToPlay at runtime. (This is only relevant for
+	 * SkeletalMeshActors.) Kept on the actor's own node rather than on the AnimSequence factory node, because every actor
+	 * playing that animation against the same skeleton shares the AnimSequence factory node.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
+	UE_API bool SetCustomAutoPlayAnimation(const bool& AttributeValue);
+	/** Get whether this actor starts playing its AnimationAssetUidToPlay at runtime. Return false if the attribute is not set, in which case the animation is assigned paused. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
+	UE_API bool GetCustomAutoPlayAnimation(bool& AttributeValue) const;
+
 	/** Get the geometric offset. Any mesh attached to this scene node will be offset using this transform. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | StaticMesh")
 	UE_API bool GetCustomGeometricTransform(FTransform& AttributeValue) const;
@@ -97,6 +108,9 @@ private:
 
 	//A scene node can reference an animation asset on top of base asset:
 	const UE::Interchange::FAttributeKey Macro_CustomAnimationAssetUidToPlayKey = UE::Interchange::FAttributeKey(TEXT("AnimationAssetUidToPlay"));
+
+	//Whether the actor starts playing that animation at runtime:
+	const UE::Interchange::FAttributeKey Macro_CustomAutoPlayAnimationKey = UE::Interchange::FAttributeKey(TEXT("AutoPlayAnimation"));
 
 	//A scene node can have a transform apply to the mesh it reference.
 	const UE::Interchange::FAttributeKey Macro_CustomGeometricTransformKey = UE::Interchange::FAttributeKey(TEXT("GeometricTransform"));

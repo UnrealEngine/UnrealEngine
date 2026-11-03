@@ -322,6 +322,17 @@ UClass* UInterchangeAnimSequenceFactoryNode::GetObjectClass() const
 	return UAnimSequence::StaticClass();
 }
 
+void UInterchangeAnimSequenceFactoryNode::CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object)
+{
+	Super::CopyWithObject(SourceNode, Object);
+
+	if (const UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode = Cast<UInterchangeAnimSequenceFactoryNode>(SourceNode))
+	{
+		UClass* Class = GetObjectClass();
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(AnimSequenceFactoryNode, UInterchangeAnimSequenceFactoryNode, Loop, bool, Class)
+	}
+}
+
 bool UInterchangeAnimSequenceFactoryNode::GetCustomSkeletonFactoryNodeUid(FString& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(SkeletonFactoryNodeUid, FString);
@@ -330,6 +341,16 @@ bool UInterchangeAnimSequenceFactoryNode::GetCustomSkeletonFactoryNodeUid(FStrin
 bool UInterchangeAnimSequenceFactoryNode::SetCustomSkeletonFactoryNodeUid(const FString& AttributeValue)
 {
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(SkeletonFactoryNodeUid, FString);
+}
+
+bool UInterchangeAnimSequenceFactoryNode::GetCustomLoop(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(Loop, bool);
+}
+
+bool UInterchangeAnimSequenceFactoryNode::SetCustomLoop(const bool& AttributeValue, bool bAddApplyDelegate /*= true*/)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_WITH_CUSTOM_DELEGATE(UInterchangeAnimSequenceFactoryNode, Loop, bool);
 }
 
 bool UInterchangeAnimSequenceFactoryNode::GetCustomImportBoneTracks(bool& AttributeValue) const
