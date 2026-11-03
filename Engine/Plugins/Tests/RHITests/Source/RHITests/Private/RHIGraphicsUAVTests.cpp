@@ -30,6 +30,12 @@ class FTestGraphicsUAVWriteVS : public FGlobalShader
 	{
 		RWVertexShaderOutput.Bind(Initializer.ParameterMap, TEXT("RWVertexShaderOutput"), SPF_Mandatory);
 	}
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		// WebGPU has no storage writes in vertex shaders: the output UAV is compiled out and the mandatory bind would fail.
+		// The test skips itself there at run time (GRHIGlobals.SupportsVertexShaderUAVs).
+		return !IsWebGPUShaderPlatform(Parameters.Platform);
+	}
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 	}
