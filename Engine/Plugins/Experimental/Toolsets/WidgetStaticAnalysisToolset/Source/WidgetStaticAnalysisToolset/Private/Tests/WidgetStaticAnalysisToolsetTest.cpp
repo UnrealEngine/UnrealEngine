@@ -128,6 +128,19 @@ void FWidgetStaticAnalysisToolsetTest::Define()
 		});
 	});
 
+	Describe("Python exposure", [this]()
+	{
+		It("every tool is PythonCallable, since the Python generator skips AICallable-only functions", [this]()
+		{
+			for (const TCHAR* Name : { TEXT("DescribeWidget"), TEXT("GetWidgetTreeDepth"), TEXT("TraceWidgetPropertyOverrides"),
+				TEXT("GetWidgetConnectionMap"), TEXT("GetViewModelConnectionMap") })
+			{
+				const UFunction* Function = UWidgetStaticAnalysisToolset::StaticClass()->FindFunctionByName(Name);
+				TestTrue(FString::Printf(TEXT("%s is PythonCallable"), Name), Function && Function->HasMetaData(TEXT("PythonCallable")));
+			}
+		});
+	});
+
 	Describe("Error paths: null required arguments", [this]()
 	{
 		It("TraceWidgetPropertyOverrides(nullptr) returns a default-constructed result", [this]()

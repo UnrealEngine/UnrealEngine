@@ -343,7 +343,7 @@ public:
 	 * @param bIncludeFullDescription  When true, populates Description (verbose per-property text); defaults to false.
 	 * @param bIncludeComposedColors   When true, populates each entry's ComposedColors; defaults to false.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetStaticAnalysis|Description")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "WidgetStaticAnalysis|Description")
 	static FWidgetDescriptionResult DescribeWidget(
 		const UWidgetBlueprint* WidgetBlueprint,
 		const UWidget* StartWidget = nullptr,
@@ -358,7 +358,7 @@ public:
 	 *
 	 * @return Depth as int32; -1 on error or when the tree has no root widget.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetStaticAnalysis|Description")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "WidgetStaticAnalysis|Description")
 	static int32 GetWidgetTreeDepth(
 		const UWidgetBlueprint* WidgetBlueprint,
 		const UWidget* StartWidget = nullptr);
@@ -376,7 +376,7 @@ public:
 	 *                            with at least one write or archetype override.
 	 * @param WidgetNameFilter    Exact match against a widget name. Empty traces every widget.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetStaticAnalysis|PropertyTracer")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "WidgetStaticAnalysis|PropertyTracer")
 	static FWidgetPropertyOverrideResult TraceWidgetPropertyOverrides(
 		const UWidgetBlueprint* WidgetBlueprint,
 		const FString& PropertyNameFilter = TEXT(""),
@@ -392,7 +392,7 @@ public:
 	 * @param ScopeFilter      Case-insensitive substring match against the row's Kind name (e.g.
 	 *                         "VM", "Event", "Delegate", "Legacy"). Empty matches every kind.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetStaticAnalysis|ConnectionMap")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "WidgetStaticAnalysis|ConnectionMap")
 	static FWidgetConnectionMapResult GetWidgetConnectionMap(
 		const UWidgetBlueprint* WidgetBlueprint,
 		const FString& ScopeFilter = TEXT(""));
@@ -407,7 +407,7 @@ public:
 	 * @param ViewModelClass  The ViewModel class to search for.
 	 * @param ScopeFilter     Same substring-match semantics as GetWidgetConnectionMap's ScopeFilter.
 	 */
-	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "WidgetStaticAnalysis|ConnectionMap")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read", PythonCallable), Category = "WidgetStaticAnalysis|ConnectionMap")
 	static FViewModelConnectionMapResult GetViewModelConnectionMap(
 		TSubclassOf<UMVVMViewModelBase> ViewModelClass,
 		const FString& ScopeFilter = TEXT(""));
