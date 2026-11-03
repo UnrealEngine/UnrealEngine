@@ -7,6 +7,7 @@
 #include "JsonObjectConverter.h"
 #include "Misc/Paths.h"
 #include "StageCriticalEventHandler.h"
+#include "StageMessages.h"
 #include "StageMonitorModule.h"
 #include "StageMonitorSession.h"
 #include "UObject/StructOnScope.h"
@@ -104,6 +105,14 @@ UScriptStruct* FStageMonitorSessionManager::FindStructFromName_AnyThread(FName T
 
 	const bool bExactClass = true;
 	UScriptStruct* Struct = FindFirstObjectSafe<UScriptStruct>(*TypeName.ToString(), bExactClass ? EFindFirstObjectOptions::ExactClass : EFindFirstObjectOptions::None);
+
+	//Type name comes from the session file, which can't be trusted. Only accept stage messages so arbitrary structs can't be deserialized.
+	if (Struct && !Struct->IsChildOf(FStageProviderMessage::StaticStruct()))
+	{
+		UE_LOGF(LogStageMonitor, Warning, "Type '%ls' is not a stage provider message", *TypeName.ToString());
+		return nullptr;
+	}
+
 	if (Struct)
 	{
 		TypeCache.FindOrAdd(TypeName) = Struct;
