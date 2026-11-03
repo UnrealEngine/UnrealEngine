@@ -1525,7 +1525,7 @@ void FStaticMeshLODResources::UpdateVertexMemoryStats() const
 #endif
 }
 
-void FStaticMeshLODResources::InitResources(UStaticMesh* Parent, int32 LODIndex)
+void FStaticMeshLODResources::InitResources(UStaticMesh* Parent, int32 LODIndex, FStaticMeshRenderData* RenderData)
 {
 	const FName OwnerName = UStaticMesh::GetLODPathName(Parent, LODIndex);
 
@@ -1579,12 +1579,24 @@ void FStaticMeshLODResources::InitResources(UStaticMesh* Parent, int32 LODIndex)
 	if (IsRayTracingAllowed() && RayTracingGeometry != nullptr)
 	{
 		ENQUEUE_RENDER_COMMAND(InitStaticMeshRayTracingGeometry)(
-			[this, DebugName = (Parent ? Parent->GetFName() : NAME_None), OwnerName](FRHICommandListImmediate& RHICmdList)
+			[this, LODIndex, RenderData, DebugName = (Parent ? Parent->GetFName() : NAME_None), OwnerName](FRHICommandListImmediate& RHICmdList)
 			{
-				FRayTracingGeometryInitializer Initializer;
-				SetupRayTracingGeometryInitializer(Initializer, DebugName, OwnerName);
+				{
+					FRayTracingGeometryInitializer Initializer;
+					SetupRayTracingGeometryInitializer(Initializer, DebugName, OwnerName);
 
-				RayTracingGeometry->SetInitializer(Initializer);
+					if (LODIndex < RenderData->CurrentFirstLODIdx)
+					{
+						Initializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
+					}
+
+					RayTracingGeometry->SetInitializer(Initializer);
+				}
+
+				RayTracingGeometry->GroupHandle = RenderData->RayTracingGeometryGroupHandle;
+				RayTracingGeometry->LODIndex = LODIndex;
+
+				RayTracingGeometry->InitResource(RHICmdList);
 			}
 		);
 	}
@@ -1788,7 +1800,7 @@ FStaticMeshRayTracingProxyLOD::~FStaticMeshRayTracingProxyLOD()
 	}
 }
 
-void FStaticMeshRayTracingProxyLOD::InitResources(UStaticMesh* Parent, int32 LODIndex)
+void FStaticMeshRayTracingProxyLOD::InitResources(UStaticMesh* Parent, int32 LODIndex, FStaticMeshRenderData* RenderData)
 {
 	const FName OwnerName = UStaticMesh::GetLODPathName(Parent, LODIndex);
 
@@ -1807,6 +1819,13 @@ void FStaticMeshRayTracingProxyLOD::InitResources(UStaticMesh* Parent, int32 LOD
 	}
 
 #if RHI_RAYTRACING
+	const bool bHasStreamableData = StreamableData.GetBulkDataSize() > 0 && GetRequestSize() > 0;
+	if (bHasStreamableData)
+	{
+		checkf(bOwnsRayTracingGeometry, TEXT("Unexpected StreamableData on '%s' (StreamableData is only expected when ray tracing proxy owns the geometry)."), *GetPathNameSafe(Parent));
+		checkf(!bBuffersInlined, TEXT("RayTracing LOD with streamable data shouldn't have buffers inlined"));
+	}
+
 	if (IsRayTracingAllowed() && RayTracingGeometry != nullptr && bOwnsRayTracingGeometry)
 	{
 		if (RayTracingGeometry->RawDataHeader.IsValid() && !bOfflineBVHMetadataApplied)
@@ -1823,12 +1842,29 @@ void FStaticMeshRayTracingProxyLOD::InitResources(UStaticMesh* Parent, int32 LOD
 		}
 
 		ENQUEUE_RENDER_COMMAND(InitStaticMeshRayTracingGeometry)(
-			[this, DebugName = (Parent ? Parent->GetFName() : NAME_None), OwnerName](FRHICommandListImmediate& RHICmdList)
+			[this, LODIndex, RenderData, bHasStreamableData, DebugName = (Parent ? Parent->GetFName() : NAME_None), OwnerName](FRHICommandListImmediate& RHICmdList)
 			{
-				FRayTracingGeometryInitializer Initializer;
-				SetupRayTracingGeometryInitializer(Initializer, DebugName, OwnerName);
+				{
+					FRayTracingGeometryInitializer Initializer;
+					SetupRayTracingGeometryInitializer(Initializer, DebugName, OwnerName);
 
-				RayTracingGeometry->SetInitializer(Initializer);
+					if (bHasStreamableData || LODIndex < RenderData->CurrentFirstLODIdx)
+					{
+						Initializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
+					}
+
+					RayTracingGeometry->SetInitializer(Initializer);
+				}
+
+				RayTracingGeometry->GroupHandle = RenderData->RayTracingGeometryGroupHandle;
+				RayTracingGeometry->LODIndex = LODIndex;
+
+				RayTracingGeometry->InitResource(RHICmdList);
+
+				if (bHasStreamableData)
+				{
+					((FRayTracingGeometryManager*)GRayTracingGeometryManager)->SetRayTracingGeometryStreamingData(RayTracingGeometry, *this);
+				}
 			}
 		);
 	}
@@ -2255,15 +2291,19 @@ FStaticMeshRayTracingProxy::~FStaticMeshRayTracingProxy()
 	}
 }
 
-void FStaticMeshRayTracingProxy::InitResources(UStaticMesh* Owner)
+void FStaticMeshRayTracingProxy::InitResources(UStaticMesh* Owner, FStaticMeshRenderData* RenderData)
 {
 	for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
 	{
-		LODs[LODIndex].InitResources(Owner, LODIndex);
-
-		if (!bUsingRenderingLODs)
+		// Skip LODs that have their render data stripped
+		if (LODs[LODIndex].VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() > 0)
 		{
-			(*LODVertexFactories)[LODIndex].InitResources(*LODs[LODIndex].VertexBuffers, LODIndex, Owner);
+			LODs[LODIndex].InitResources(Owner, LODIndex, RenderData);
+
+			if (!bUsingRenderingLODs)
+			{
+				(*LODVertexFactories)[LODIndex].InitResources(*LODs[LODIndex].VertexBuffers, LODIndex, Owner);
+			}
 		}
 	}
 }
@@ -2272,11 +2312,14 @@ void FStaticMeshRayTracingProxy::ReleaseResources()
 {
 	for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
 	{
-		LODs[LODIndex].ReleaseResources();
-
-		if (!bUsingRenderingLODs)
+		if (LODs[LODIndex].VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() > 0)
 		{
-			(*LODVertexFactories)[LODIndex].ReleaseResources();
+			LODs[LODIndex].ReleaseResources();
+
+			if (!bUsingRenderingLODs)
+			{
+				(*LODVertexFactories)[LODIndex].ReleaseResources();
+			}
 		}
 	}
 }
@@ -2830,12 +2873,33 @@ void FStaticMeshRenderData::InitResources(ERHIFeatureLevel::Type InFeatureLevel,
 
 	checkf(FApp::CanEverRender() || !FPlatformProperties::RequiresCookedData(), TEXT("RenderData should not initialize resources in headless cooked runs"));
 
+#if RHI_RAYTRACING
+	// RayTracingGeometryGroup has to be registered ahead of the per-LOD resource init below.
+	if (IsRayTracingAllowed() && RayTracingProxy != nullptr)
+	{
+		checkf(Owner->bSupportRayTracing, TEXT("Unexpected RayTracingProxy on '%s' (support ray tracing is disabled on this UStaticMesh)."), *GetPathNameSafe(Owner));
+
+		ENQUEUE_RENDER_COMMAND(RegisterStaticMeshRayTracingGeometryGroup)(
+			[this](FRHICommandListImmediate&)
+			{
+				const FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RayTracingProxy->LODs;
+
+				check(!RayTracingProxy->bUsingRenderingLODs || RayTracingLODs.Num() == LODResources.Num());
+
+				if (RayTracingGeometryGroupHandle.IsNull()) // workaround for FStaticMeshRenderData::InitResources(...) being called on already initialized RenderData due to bug with PostEditUndo + async build (UE-365996)
+				{
+					RayTracingGeometryGroupHandle = GRayTracingGeometryManager->RegisterRayTracingGeometryGroup(RayTracingLODs.Num(), RayTracingProxy->bUsingRenderingLODs ? CurrentFirstLODIdx : 0);
+				}
+			});
+	}
+#endif // RHI_RAYTRACING
+
 	for (int32 LODIndex = 0; LODIndex < LODResources.Num(); ++LODIndex)
 	{
 		// Skip LODs that have their render data stripped
 		if (LODResources[LODIndex].VertexBuffers.StaticMeshVertexBuffer.GetNumVertices() > 0)
 		{
-			LODResources[LODIndex].InitResources(Owner, LODIndex);
+			LODResources[LODIndex].InitResources(Owner, LODIndex, this);
 			LODVertexFactories[LODIndex].InitResources(LODResources[LODIndex].VertexBuffers, LODIndex, Owner);
 		}
 	}
@@ -2845,66 +2909,8 @@ void FStaticMeshRenderData::InitResources(ERHIFeatureLevel::Type InFeatureLevel,
 
 	if (RayTracingProxy != nullptr)
 	{
-		RayTracingProxy->InitResources(Owner);
+		RayTracingProxy->InitResources(Owner, this);
 	}
-
-#if RHI_RAYTRACING
-	if (IsRayTracingAllowed() && RayTracingProxy != nullptr) // TODO: Could move most of this to FStaticMeshLODResources::InitResources
-	{
-		checkf(Owner->bSupportRayTracing, TEXT("Unexpected RayTracingProxy on '%s' (support ray tracing is disabled on this UStaticMesh)."), *GetPathNameSafe(Owner));
-
-		ENQUEUE_RENDER_COMMAND(InitStaticMeshRayTracingGeometry)(
-			[this, Owner](FRHICommandListImmediate& RHICmdList)
-			{
-				FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RayTracingProxy->LODs;
-
-				check(!RayTracingProxy->bUsingRenderingLODs || RayTracingLODs.Num() == LODResources.Num());
-
-				if (RayTracingGeometryGroupHandle.IsNull()) // workaround for FStaticMeshRenderData::InitResources(...) being called on already initialized RenderData due to bug with PostEditUndo + async build (UE-365996)
-				{
-					RayTracingGeometryGroupHandle = GRayTracingGeometryManager->RegisterRayTracingGeometryGroup(RayTracingLODs.Num(), RayTracingProxy->bUsingRenderingLODs ? CurrentFirstLODIdx : 0);
-				}
-
-				for (int32 LODIndex = 0; LODIndex < RayTracingLODs.Num(); ++LODIndex)
-				{
-					FStaticMeshRayTracingProxyLOD& RayTracingLOD = RayTracingLODs[LODIndex];
-
-					// Skip LODs that have their render data stripped
-					if (RayTracingLOD.VertexBuffers->StaticMeshVertexBuffer.GetNumVertices() > 0)
-					{
-						RayTracingLOD.RayTracingGeometry->GroupHandle = RayTracingGeometryGroupHandle;
-
-						const bool bHasStreamableData = RayTracingLOD.StreamableData.GetBulkDataSize() > 0 && RayTracingLOD.GetRequestSize() > 0;
-
-						if (bHasStreamableData)
-						{
-							checkf(RayTracingLOD.bOwnsRayTracingGeometry, TEXT("Unexpected StreamableData on '%s' (StreamableData is only expected when ray tracing proxy owns the geometry)."), *GetPathNameSafe(Owner));
-							checkf(!RayTracingLOD.bBuffersInlined, TEXT("RayTracing LOD with streamable data shouldn't have buffers inlined"));
-						}
-
-						if (bHasStreamableData || LODIndex < CurrentFirstLODIdx)
-						{
-							PRAGMA_DISABLE_DEPRECATION_WARNINGS
-							// TODO: Shouldn't directly modify FRayTracingGeometry initializer
-							RayTracingLOD.RayTracingGeometry->Initializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
-							PRAGMA_ENABLE_DEPRECATION_WARNINGS
-						}
-
-						RayTracingLOD.RayTracingGeometry->LODIndex = LODIndex;
-						RayTracingLOD.RayTracingGeometry->InitResource(RHICmdList);
-
-						if (bHasStreamableData)
-						{
-							((FRayTracingGeometryManager*)GRayTracingGeometryManager)->SetRayTracingGeometryStreamingData(
-								RayTracingLOD.RayTracingGeometry,
-								RayTracingLOD);
-						}
-					}
-				}
-			}
-		);
-	}
-#endif // RHI_RAYTRACING
 
 	ENQUEUE_RENDER_COMMAND(CmdSetStaticMeshReadyForStreaming)(
 		[this, Owner](FRHICommandListImmediate&)
