@@ -1222,6 +1222,39 @@ static FContainerTargetSpec* FindIADShaderRedirectBase(TConstArrayView<TUniquePt
 	return nullptr;
 }
 
+// Name of the resident base for an on-demand container without a redirect hint: its own name without the marker suffix, e.g. pakchunk100 for pakchunk100fatiad
+// or pakchunkFoo for pakchunkFooiad. Empty when the name has no marker suffix. The chunk id is seeded from the assigner so named pakchunks parse too.
+static FString GetResidentBaseName(const FContainerTargetSpec& OnDemandContainer)
+{
+	const FString ContainerName = OnDemandContainer.Name.ToString();
+	int32 ChunkId = GetContainerChunkId(OnDemandContainer);
+	FString ChunkIdSuffix;
+	if (!FShaderLibraryNameInfo::ParsePakChunkId(ContainerName, ChunkId, ChunkIdSuffix) || ChunkIdSuffix.IsEmpty())
+	{
+		return FString();
+	}
+	int32 DashIndex = INDEX_NONE;
+	const FString Token = ContainerName.FindChar(TEXT('-'), DashIndex) ? ContainerName.Left(DashIndex) : ContainerName;
+	return Token.LeftChop(ChunkIdSuffix.Len());
+}
+
+// Resolves a container name (redirect hint or derived base name) to a non-external container. Returns nullptr when the name is empty, unknown or external.
+static FContainerTargetSpec* FindResidentContainerByName(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets, const FString& ContainerName)
+{
+	if (ContainerName.IsEmpty())
+	{
+		return nullptr;
+	}
+	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
+	{
+		if (DoesContainerNameMatchSpec(ContainerTarget->Name.ToString(), ContainerName))
+		{
+			return IsExternalContainer(*ContainerTarget) ? nullptr : ContainerTarget.Get();
+		}
+	}
+	return nullptr;
+}
+
 // Redirect destination for an IAD container: its hinted base, else DefaultDestination (the global redirect container).
 static FContainerTargetSpec* FindIADShaderRedirectDestinationForContainer(TConstArrayView<TUniquePtr<FContainerTargetSpec>> ContainerTargets,
 	const FContainerTargetSpec& IADContainer, FContainerTargetSpec* DefaultDestination)
@@ -1990,13 +2023,10 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 			}
 		}
 
-		// Split IAD pairs: the base takes the shadermaps its resident children share with the IAD container.
+		// On-demand containers: shadermaps shared with resident containers outside their dependency chain go to the common ancestor.
 		BuildIADSplitPromotions(ContainerTargets);
-		if (!IADSplitPromotions.IsEmpty())
-		{
-			// The IAD containers now depend on their bases, so re-sort to assign each base first.
-			TargetFileIterator.SortByChunkDependency(ContainerTargetToChunkDependencies);
-		}
+		// Every on-demand container with a base now depends on it, whether or not anything was promoted, so re-sort to assign each base and ancestor first.
+		TargetFileIterator.SortByChunkDependency(ContainerTargetToChunkDependencies);
 
 		// Now assign shader archives to their final target files
 		{
@@ -2543,66 +2573,152 @@ void FIoStoreShaderLibraryProcessor::BuildIADSplitPromotions(TConstArrayView<TUn
 		return;
 	}
 
+	// Resident containers that take part: they have chunk dependencies, are not external and keep their own shader assignment
+	auto IsResidentParticipant = [this](const FContainerTargetSpec* ContainerTarget, const FContainerChunkDependency*& OutDependency) -> bool
+	{
+		OutDependency = ContainerTargetToChunkDependencies.Find(ContainerTarget);
+		return OutDependency && OutDependency->ChunkId != INDEX_NONE && !OutDependency->bIsExternalContainer && !ContainersRedirectedFromAssignment.Contains(ContainerTarget);
+	};
+
+	// Resident container per chunk id, to turn a common ancestor chunk back into its container, and the resident containers referencing each shadermap
+	TMap<int32, const FContainerTargetSpec*> ChunkIdToResidentContainer;
+	TMap<FShaderHash, TArray<const FContainerTargetSpec*, TInlineAllocator<4>>> ResidentOwners;
+	for (const TUniquePtr<FContainerTargetSpec>& ContainerTarget : ContainerTargets)
+	{
+		const FContainerChunkDependency* Dependency = nullptr;
+		if (!IsResidentParticipant(ContainerTarget.Get(), Dependency))
+		{
+			continue;
+		}
+		if (!ChunkIdToResidentContainer.Contains(Dependency->ChunkId))
+		{
+			ChunkIdToResidentContainer.Add(Dependency->ChunkId, ContainerTarget.Get());
+		}
+		for (const FCookedPackage* CookedPackage : ContainerTarget->Packages)
+		{
+			if (const FShaderMapAssetAssociations::FAssociatedAssetData* AssetData = ShaderMapAssetAssociations.FindAsset(CookedPackage->PackageName))
+			{
+				for (const FShaderHash& ShaderMapHash : AssetData->ShaderMaps)
+				{
+					ResidentOwners.FindOrAdd(ShaderMapHash).AddUnique(ContainerTarget.Get());
+				}
+			}
+		}
+	}
+
 	for (const TUniquePtr<FContainerTargetSpec>& IADContainer : ContainerTargets)
 	{
-		if (!IsIADContainer(*IADContainer) || IADContainer->IADShaderRedirectContainer.IsEmpty() || ContainersRedirectedFromAssignment.Contains(IADContainer.Get()))
+		if (!IsIADContainer(*IADContainer) || ContainersRedirectedFromAssignment.Contains(IADContainer.Get()))
 		{
 			continue;
 		}
 
-		FContainerTargetSpec* Base = FindIADShaderRedirectBase(ContainerTargets, *IADContainer);
+		// A split twin names its base through the redirect hint. Any other on-demand container uses the resident container whose name is its own without the marker suffix.
+		const FString BaseName = IADContainer->IADShaderRedirectContainer.IsEmpty() ? GetResidentBaseName(*IADContainer) : IADContainer->IADShaderRedirectContainer;
+		const FContainerTargetSpec* Base = FindResidentContainerByName(ContainerTargets, BaseName);
 		const FContainerChunkDependency* BaseDependency = Base ? ContainerTargetToChunkDependencies.Find(Base) : nullptr;
 		FContainerChunkDependency* IADDependency = ContainerTargetToChunkDependencies.Find(IADContainer.Get());
 		if (!BaseDependency || BaseDependency->ChunkId == INDEX_NONE || !IADDependency)
 		{
-			UE_LOGF(LogIoStore, Warning, "IAD split: no resident base '%ls' with a chunk id for '%ls'; all of its shadermaps stay on demand and children of the base cannot deduplicate against them.",
-				*IADContainer->IADShaderRedirectContainer, *IADContainer->Name.ToString());
+			UE_LOGF(LogIoStore, Warning, "IAD split: no resident base '%ls' with a chunk id for '%ls'; its shadermaps stay on demand, nothing is deduplicated against a base, and shadermaps it shares with resident containers have no installed home.",
+				*BaseName, *IADContainer->Name.ToString());
 			continue;
 		}
 
-		FIADSplitPromotion& Promotion = IADSplitPromotions.FindOrAdd(Base);
+		// The on-demand container requires its base installed, so the base and its ancestors are all parents for dedup
+		IADDependency->ChunkDependencies.Add(BaseDependency->ChunkId);
+		IADDependency->ChunkDependencies.Append(BaseDependency->ChunkDependencies);
+
 		TSet<FShaderHash> IADShaderMaps;
 		for (const FCookedPackage* CookedPackage : IADContainer->Packages)
 		{
-			Promotion.IADPackages.Add(CookedPackage->PackageName);
 			if (const FShaderMapAssetAssociations::FAssociatedAssetData* AssetData = ShaderMapAssetAssociations.FindAsset(CookedPackage->PackageName))
 			{
 				IADShaderMaps.Append(AssetData->ShaderMaps);
 			}
 		}
 
-		// A resident container that lists the base among its parents dedups against it, so anything it shares with the IAD container must live in the base
-		TSet<FShaderHash> SharedShaderMaps;
-		int32 NumChildren = 0;
-		for (const TUniquePtr<FContainerTargetSpec>& Child : ContainerTargets)
+		// A shadermap also referenced by a resident container outside the on-demand container's dependency chain has no home that is guaranteed mounted when that
+		// container unmounts while the on-demand chunks are not installed. Assign it to the lowest common ancestor of the on-demand container and every such sharer:
+		// the ancestor is mounted whenever any of them is in use, and all of them deduplicate against it. A sharer that is itself an ancestor already provides that home.
+		TMap<const FContainerTargetSpec*, int32> NumPerDestination;
+		int32 NumShared = 0;
+		int32 NumWithoutDestination = 0;
+		for (const FShaderHash& ShaderMapHash : IADShaderMaps)
 		{
-			const FContainerChunkDependency* ChildDependency = (Child.Get() != Base && Child.Get() != IADContainer.Get()) ? ContainerTargetToChunkDependencies.Find(Child.Get()) : nullptr;
-			if (!ChildDependency || ChildDependency->bIsExternalContainer || !ChildDependency->ChunkDependencies.Contains(BaseDependency->ChunkId))
+			const TArray<const FContainerTargetSpec*, TInlineAllocator<4>>* Owners = ResidentOwners.Find(ShaderMapHash);
+			if (!Owners)
 			{
 				continue;
 			}
-			++NumChildren;
-			for (const FCookedPackage* CookedPackage : Child->Packages)
+			bool bAncestorOwner = false;
+			TSet<int32> CommonAncestors;
+			bool bAnySharer = false;
+			for (const FContainerTargetSpec* Owner : *Owners)
 			{
-				if (const FShaderMapAssetAssociations::FAssociatedAssetData* AssetData = ShaderMapAssetAssociations.FindAsset(CookedPackage->PackageName))
+				const FContainerChunkDependency* OwnerDependency = nullptr;
+				IsResidentParticipant(Owner, OwnerDependency);
+				if (IADDependency->ChunkDependencies.Contains(OwnerDependency->ChunkId))
 				{
-					for (const FShaderHash& ShaderMapHash : AssetData->ShaderMaps)
-					{
-						if (IADShaderMaps.Contains(ShaderMapHash))
-						{
-							SharedShaderMaps.Add(ShaderMapHash);
-						}
-					}
+					bAncestorOwner = true;
+					break;
+				}
+				CommonAncestors = bAnySharer ? CommonAncestors.Intersect(OwnerDependency->ChunkDependencies) : IADDependency->ChunkDependencies.Intersect(OwnerDependency->ChunkDependencies);
+				bAnySharer = true;
+			}
+			if (bAncestorOwner || !bAnySharer)
+			{
+				continue;
+			}
+			++NumShared;
+
+			// Lowest common ancestor: the common chunk with the most ancestors of its own. Unrelated candidates at equal depth pick the lower chunk id for determinism.
+			const FContainerTargetSpec* Destination = nullptr;
+			int32 DestinationChunkId = INDEX_NONE;
+			int32 DestinationDepth = -1;
+			for (int32 ChunkId : CommonAncestors)
+			{
+				const FContainerTargetSpec* Candidate = ChunkIdToResidentContainer.FindRef(ChunkId);
+				const FContainerChunkDependency* CandidateDependency = Candidate ? ContainerTargetToChunkDependencies.Find(Candidate) : nullptr;
+				if (!CandidateDependency)
+				{
+					continue;
+				}
+				const int32 Depth = CandidateDependency->ChunkDependencies.Num();
+				if (Depth > DestinationDepth || (Depth == DestinationDepth && ChunkId < DestinationChunkId))
+				{
+					Destination = Candidate;
+					DestinationChunkId = ChunkId;
+					DestinationDepth = Depth;
 				}
 			}
+			if (!Destination)
+			{
+				++NumWithoutDestination;
+				continue;
+			}
+			IADSplitPromotions.FindOrAdd(Destination).ShaderMaps.Add(ShaderMapHash);
+			++NumPerDestination.FindOrAdd(Destination);
 		}
 
-		// The IAD container drops whatever the base and its ancestors hold: it requires the base installed, so they are all parents for dedup
-		IADDependency->ChunkDependencies.Add(BaseDependency->ChunkId);
-		IADDependency->ChunkDependencies.Append(BaseDependency->ChunkDependencies);
-		Promotion.ShaderMaps.Append(SharedShaderMaps);
-		UE_LOGF(LogIoStore, Display, "IAD split: '%ls' shares %d of %d shadermaps with %d resident children of '%ls'; those are assigned to the base and the rest stay on demand.",
-			*IADContainer->Name.ToString(), SharedShaderMaps.Num(), IADShaderMaps.Num(), NumChildren, *Base->Name.ToString());
+		// Each destination needs the on-demand packages in its filter input so the promoted shadermaps pass the package filter
+		FString DestinationSummary;
+		for (const TPair<const FContainerTargetSpec*, int32>& Pair : NumPerDestination)
+		{
+			FIADSplitPromotion& Promotion = IADSplitPromotions.FindChecked(Pair.Key);
+			for (const FCookedPackage* CookedPackage : IADContainer->Packages)
+			{
+				Promotion.IADPackages.Add(CookedPackage->PackageName);
+			}
+			DestinationSummary += FString::Printf(TEXT("%s'%s' (%d)"), DestinationSummary.IsEmpty() ? TEXT("") : TEXT(", "), *Pair.Key->Name.ToString(), Pair.Value);
+		}
+		if (NumWithoutDestination > 0)
+		{
+			UE_LOGF(LogIoStore, Warning, "IAD split: %d of %d shadermaps in '%ls' are shared with resident containers but have no resident common ancestor; they stay on demand only.",
+				NumWithoutDestination, IADShaderMaps.Num(), *IADContainer->Name.ToString());
+		}
+		UE_LOGF(LogIoStore, Display, "IAD split: '%ls' (base '%ls') shares %d of %d shadermaps with resident containers outside its dependency chain; those are assigned to their common ancestors %ls and the rest stay on demand.",
+			*IADContainer->Name.ToString(), *Base->Name.ToString(), NumShared, IADShaderMaps.Num(), NumPerDestination.IsEmpty() ? TEXT("(none)") : *DestinationSummary);
 	}
 }
 
