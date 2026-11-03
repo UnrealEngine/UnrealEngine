@@ -354,6 +354,15 @@ public:
 			fps_d = (uint32)ElectraDecodersUtil::GetVariantValueSafeI64(InAdditionalOptions, TEXT("max_fps_d"), 0);
 		}
 
+		// Drivers can report a tiny frame as supported and then lose the device when the decoder heap is created
+		// (seen with a 32x64 H.264 stream). Such streams are left to the other decoders.
+		constexpr int32 MinFrameSize = 64;
+		if (Width > 0 && Height > 0 && (Width < MinFrameSize || Height < MinFrameSize))
+		{
+			UE_LOGF(LogD3D12VideoDecodersElectra, Log, "Decoding of %d*%d is left to other decoders: frames under %d pixels on a side are not decoded here", (int)Width, (int)Height, MinFrameSize);
+			return nullptr;
+		}
+
 		const FCodecFormatHelper::FCodecInfo* Codec = nullptr;
 		D3D12_VIDEO_DECODE_CONFIGURATION DecodeConfiguration {};
 		DecodeConfiguration.BitstreamEncryption = D3D12_BITSTREAM_ENCRYPTION_TYPE_NONE;
