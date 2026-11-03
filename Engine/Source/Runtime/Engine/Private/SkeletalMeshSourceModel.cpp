@@ -136,6 +136,14 @@ TOptional<FGuid> FSkeletalMeshSourceModel::GetVertexColorGuid() const
 ///// EDITOR ONLY FUNCTIONS
 
 #if WITH_EDITOR
+bool FSkeletalMeshSourceModel::IsInitialized() const
+{
+	FScopeLock Lock(&MeshDescriptionBulkDataMutex);
+
+	return MeshDescriptionBulkData != nullptr;
+}
+
+
 bool FSkeletalMeshSourceModel::HasMeshDescription() const
 {
 	FScopeLock Lock(&MeshDescriptionBulkDataMutex);
