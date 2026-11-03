@@ -161,6 +161,7 @@ void FPCGEditorDefaultMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabMa
 	{
 		PCGEditor->PushTabFactories(TabFactories);
 		PCGEditor->PushTabFactories(ExtraTabFactories);
+		PCGEditor->RegisterGraphDocumentReadOnlyBehavior(InTabManager.ToSharedRef());
 	}
 }
 
