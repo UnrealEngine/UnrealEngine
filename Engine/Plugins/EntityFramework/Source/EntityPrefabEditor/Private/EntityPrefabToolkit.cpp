@@ -101,6 +101,7 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Widgets/SInvalidationPanel.h"
 #include "Widgets/Layout/SGridPanel.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "Containers/VersePath.h"
@@ -2795,11 +2796,12 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 				SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 				[
-					SNew(SVerticalBox)
+					// Scoped grant lists can grow past the tab's height
+					SNew(SScrollBox)
 
 					// Generic Settings Header at the top of Dock Tab
-					+ SVerticalBox::Slot()
-					.AutoHeight()
+					+ SScrollBox::Slot()
+					.AutoSize()
 					[
 						SNew(SBorder)
 						.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryTop"))
@@ -2812,8 +2814,8 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 					]
 
 					// Table of Class Settings properties styled similarly to a standard IDetailsViewCustomization panel
-					+ SVerticalBox::Slot()
-					.AutoHeight()
+					+ SScrollBox::Slot()
+					.AutoSize()
 					[
 						SNew(SBorder)
 						.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
