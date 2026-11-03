@@ -199,8 +199,8 @@ private:
 	/** Called to create the filter menu */
 	void RegisterFilterMenu();
 
-	/** Function to copy selected bone name to the clipboard */
-	void OnCopyBoneNames();
+	/** Copies the selected bones to the clipboard as FBoneReference array text */
+	void OnCopyBoneReferences();
 
 	/** Function to reset the transforms of selected bones */
 	void OnResetBoneTransforms(const bool bSelectedOnly = true);

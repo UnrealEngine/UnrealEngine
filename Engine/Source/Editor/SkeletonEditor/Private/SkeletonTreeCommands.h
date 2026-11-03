@@ -93,8 +93,8 @@ public:
 	/** Hide all sockets */
 	TSharedPtr< FUICommandInfo > HideSockets;
 
-	/** Copy bone names */
-	TSharedPtr< FUICommandInfo > CopyBoneNames;
+	/** Copy selected bone references */
+	TSharedPtr< FUICommandInfo > CopyBoneReferences;
 
 	/** Reset selected bones transforms */
 	TSharedPtr< FUICommandInfo > ResetBoneTransforms;

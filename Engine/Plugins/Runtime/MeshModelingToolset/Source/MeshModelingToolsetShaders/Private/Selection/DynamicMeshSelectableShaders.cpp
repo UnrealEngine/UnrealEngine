@@ -152,6 +152,79 @@ FRHIVertexDeclaration* GetDynamicMeshSelectableLineOverlayVertexDeclaration()
 	return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 }
 
+FRHIVertexDeclaration* GetDynamicMeshSelectableLinePositionsVertexDeclaration()
+{
+	const uint16 PositionStride = (uint16)(sizeof(FVector3f) * FDynamicMeshSelectableLineOverlayVS::NumVerticesPerLine);
+	constexpr bool bUseInstanceIndex = true;
+	FVertexDeclarationElementList Elements;
+	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, PositionStride, bUseInstanceIndex));
+	Elements.Add(FVertexElement(0, (uint8)sizeof(FVector3f), VET_Float3, 1, PositionStride, bUseInstanceIndex));
+
+	return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+}
+
+FRHIVertexDeclaration* GetDynamicMeshSelectableTriangleCornersVertexDeclaration()
+{
+	const uint16 CornerStride = (uint16)(sizeof(FVector3f) * FDynamicMeshSelectableTriangleOverlayVS::NumVerticesPerTriangle);
+	constexpr bool bUseInstanceIndex = true;
+	FVertexDeclarationElementList Elements;
+	Elements.Add(FVertexElement(0, 0, VET_Float3, 0, CornerStride, bUseInstanceIndex));
+	Elements.Add(FVertexElement(0, (uint8)sizeof(FVector3f), VET_Float3, 1, CornerStride, bUseInstanceIndex));
+	Elements.Add(FVertexElement(0, (uint8)(sizeof(FVector3f) * 2), VET_Float3, 2, CornerStride, bUseInstanceIndex));
+
+	return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+}
+
+FRHIVertexDeclaration* GetDynamicMeshSelectionRegionFanVertexDeclaration()
+{
+	constexpr bool bUseInstanceIndex = false;
+	FVertexDeclarationElementList Elements;
+	Elements.Add(FVertexElement(0, 0, VET_Float2, 0, (uint16)sizeof(FVector2f), bUseInstanceIndex));
+
+	return PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+}
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectionRegionFanVS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectionRegionMask.usf",
+	"RegionFanVS", SF_Vertex);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectionRegionFanPS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectionRegionMask.usf",
+	"RegionFanPS", SF_Pixel);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectionRegionCoverPS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectionRegionMask.usf",
+	"RegionCoverPS", SF_Pixel);
+
+bool FDynamicMeshSelectionRegionFanVS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+bool FDynamicMeshSelectionRegionFanPS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+bool FDynamicMeshSelectionRegionCoverPS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+void FDynamicMeshSelectionRegionCoverPS::ModifyCompilationEnvironment(
+	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
+
+	OutEnvironment.SetRenderTargetOutputFormat(0, PF_R8_UINT);
+}
+
 IMPLEMENT_GLOBAL_SHADER(
 	FDynamicMeshSelectionTriangleVisibilityVS,
 	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectionTriangleVisibility.usf",
@@ -163,9 +236,34 @@ IMPLEMENT_GLOBAL_SHADER(
 	"TriangleVisibilityPS", SF_Pixel);
 
 IMPLEMENT_GLOBAL_SHADER(
-	FDynamicMeshSelectableVertexVisibilityCS,
-	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableVisibility.usf",
-	"SelectableVertexVisibilityCS", SF_Compute);
+	FDynamicMeshSelectableVertexRegionTestCS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableRegionTest.usf",
+	"SelectableVertexRegionTestCS", SF_Compute);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectableEdgeRegionTestVS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableRegionTest.usf",
+	"SelectableEdgeRegionTestVS", SF_Vertex);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectableEdgeRegionTestPS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableRegionTest.usf",
+	"SelectableEdgeRegionTestPS", SF_Pixel);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectableFaceRegionTestTriangleVS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableRegionTest.usf",
+	"SelectableFaceRegionTestTriangleVS", SF_Vertex);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectableFaceRegionTestTriangleCenterVS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableRegionTest.usf",
+	"SelectableFaceRegionTestTriangleCenterVS", SF_Vertex);
+
+IMPLEMENT_GLOBAL_SHADER(
+	FDynamicMeshSelectableFaceRegionTestPS,
+	"/Plugin/MeshModelingToolset/Private/ModelingComponents/Selection/DynamicMeshSelectableRegionTest.usf",
+	"SelectableFaceRegionTestPS", SF_Pixel);
 
 bool FDynamicMeshSelectionTriangleVisibilityVS::ShouldCompilePermutation(
 	const FGlobalShaderPermutationParameters& InParameters)
@@ -179,18 +277,48 @@ bool FDynamicMeshSelectionTriangleVisibilityPS::ShouldCompilePermutation(
 	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
-bool FDynamicMeshSelectableVertexVisibilityCS::ShouldCompilePermutation(
+bool FDynamicMeshSelectableVertexRegionTestCS::ShouldCompilePermutation(
 	const FGlobalShaderPermutationParameters& InParameters)
 {
 	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
-void FDynamicMeshSelectableVertexVisibilityCS::ModifyCompilationEnvironment(
+void FDynamicMeshSelectableVertexRegionTestCS::ModifyCompilationEnvironment(
 	const FGlobalShaderPermutationParameters& InParameters, FShaderCompilerEnvironment& OutEnvironment)
 {
 	FGlobalShader::ModifyCompilationEnvironment(InParameters, OutEnvironment);
 
 	OutEnvironment.SetDefine(TEXT("THREAD_GROUP_SIZE"), ThreadGroupSize);
+}
+
+bool FDynamicMeshSelectableEdgeRegionTestVS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+bool FDynamicMeshSelectableEdgeRegionTestPS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+bool FDynamicMeshSelectableFaceRegionTestTriangleVS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+bool FDynamicMeshSelectableFaceRegionTestTriangleCenterVS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
+}
+
+bool FDynamicMeshSelectableFaceRegionTestPS::ShouldCompilePermutation(
+	const FGlobalShaderPermutationParameters& InParameters)
+{
+	return MeshModelingToolsetShadersLocals::ShouldCompileSelectableShader(InParameters);
 }
 
 FRHIVertexDeclaration* GetDynamicMeshSelectionTriangleVertexDeclaration()

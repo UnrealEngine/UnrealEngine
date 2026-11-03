@@ -6,6 +6,8 @@ static const uint TriangleIndexMask = 0x7FFFFFFFu;
 static const uint BackFaceFlag = 0x80000000u;
 static const uint NoTriangle = TriangleIndexMask;
 
+static const float4 CulledClipPosition = float4(0.0f, 0.0f, -1.0f, 1.0f);
+
 uint UnpackTriangleIndex(uint InPacked)
 {
 	return InPacked & TriangleIndexMask;

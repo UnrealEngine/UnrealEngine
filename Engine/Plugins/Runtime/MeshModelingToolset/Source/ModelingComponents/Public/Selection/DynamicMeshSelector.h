@@ -22,6 +22,7 @@ PREDECLARE_GEOMETRY(class FGroupTopology);
 PREDECLARE_GEOMETRY(class FColliderMesh);
 PREDECLARE_GEOMETRY(class FSegmentTree3);
 PREDECLARE_GEOMETRY(class FDynamicMeshSelectables);
+PREDECLARE_GEOMETRY(class FDynamicMeshSelectionVisibilityBufferCache);
 
 /**
  * FBaseDynamicMeshSelector is an implementation of IGeometrySelector for a UDynamicMesh.
@@ -257,6 +258,10 @@ private:
 	TPimplPtr<UE::Geometry::FDynamicMeshSelectables> Selectables;
 	FDelegateHandle SelectablesChangedHandle;
 	UE::Geometry::FDynamicMeshSelectables& GetSelectables();
+
+	TSharedPtr<UE::Geometry::FDynamicMeshSelectionVisibilityBufferCache, ESPMode::ThreadSafe> VisibilityBufferCache;
+	TSharedRef<UE::Geometry::FDynamicMeshSelectionVisibilityBufferCache, ESPMode::ThreadSafe> GetVisibilityBufferCache();
+	void ResetVisibilityBufferCache();
 };
 
 
