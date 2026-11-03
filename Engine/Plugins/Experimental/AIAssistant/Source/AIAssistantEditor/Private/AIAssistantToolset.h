@@ -63,12 +63,25 @@ public:
 	/// The program a Custom agent runs, as a full path or a name found on PATH. Pass credentials
 	/// through the agent's environment or its own config, because the assistant can read this
 	/// field and the arguments, and the editor logs them when it starts the agent.
-	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant|External Agent")
+	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant|External Agent",
+		Meta=(EditCondition="ExternalAgent == EAIAssistantExternalAgent::Custom", EditConditionHides))
 	FString CustomAgentCommand;
 
 	/// The arguments a Custom agent runs with. The editor leaves out empty entries.
-	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant|External Agent")
+	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant|External Agent",
+		Meta=(EditCondition="ExternalAgent == EAIAssistantExternalAgent::Custom", EditConditionHides))
 	TArray<FString> CustomAgentArguments;
+
+	/// What the assistant panel runs with these settings, or why it runs no agent.
+	UPROPERTY(Transient, VisibleAnywhere, Category="Epic Developer Assistant|External Agent", Meta=(MultiLine=true))
+	FString ExternalAgentStatus;
+
+	void RefreshExternalAgentStatus();
+
+	virtual void PostInitProperties() override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 
 	virtual void OverrideConfigSection(FString& InOutSectionName) override { InOutSectionName = TEXT("/Script/AIAssistant.AIAssistantContextUser"); }
 };

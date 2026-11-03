@@ -29,6 +29,10 @@ namespace UE::AIAssistant
 		TArray<FString> Arguments;
 	};
 
+	// Returns the path of the configuration file when it names an agent, which overrides the
+	// editor's settings. Otherwise returns an empty string.
+	AIASSISTANT_API FString FindAgentConfigFile();
+
 	// Central location for the plugin's static configuration.
 	//
 	// At the moment, FWebApplication currently independently manages subscriptions to
