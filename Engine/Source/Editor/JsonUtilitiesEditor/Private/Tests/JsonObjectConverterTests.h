@@ -246,7 +246,6 @@ struct FJsonObjectConverterPropertyBag
 	FInstancedPropertyBag Bag;
 };
 
-#if 0 // UE59 compat: FVariant is not a reflected struct in 5.9 (UE6 59381994; PY-32)
 /** An FVariant member, which converts to and from a plain JSON value. */
 USTRUCT()
 struct FJsonObjectConverterVariant
@@ -270,7 +269,6 @@ public:
 		return InVariant;
 	}
 };
-#endif // UE59 compat
 
 /**
  * Fixture for CheckFlags / SkipFlags filtering tests. Each field carries a different
