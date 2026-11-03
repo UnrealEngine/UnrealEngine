@@ -518,9 +518,7 @@ void FJsonObjectConverterSpec::Define()
 			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
 			Json->SetObjectField(TEXT("instance"), Instance);
 
-			// UE59 compat (R5 P9): re-typing a held struct is opt-in (StrictImport) in 5.9.
-			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterInstancedStructHolder::StaticStruct(), &Target,
-				0, 0, false, nullptr, nullptr, nullptr, EJsonObjectImportFlags::StrictImport));
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterInstancedStructHolder::StaticStruct(), &Target));
 			if (!TestTrue("Holds the named type", Target.Instance.GetScriptStruct() == FJsonObjectConverterOtherInstancedPayload::StaticStruct()))
 			{
 				return;
@@ -528,33 +526,6 @@ void FJsonObjectConverterSpec::Define()
 			const FJsonObjectConverterOtherInstancedPayload& Swapped = Target.Instance.Get<FJsonObjectConverterOtherInstancedPayload>();
 			TestEqual("Field from the JSON", Swapped.Label, FString(TEXT("swapped")));
 			TestEqual("Field the JSON leaves out keeps the new type's default", Swapped.Count, 7);
-		});
-
-		It("Without StrictImport a _structType naming another type leaves a held struct and its data, as in 5.8", [this]()
-		{
-			FJsonObjectConverterInstancedStructHolder Target;
-			Target.Instance.InitializeAs<FJsonObjectConverterInstancedPayload>();
-			Target.Instance.GetMutable<FJsonObjectConverterInstancedPayload>().Value = 5;
-
-			TSharedRef<FJsonObject> Instance = MakeShared<FJsonObject>();
-			Instance->SetStringField(TEXT("_structType"), FJsonObjectConverterOtherInstancedPayload::StaticStruct()->GetPathName());
-			Instance->SetStringField(TEXT("tag"), TEXT("applied"));
-			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
-			Json->SetObjectField(TEXT("instance"), Instance);
-
-			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterInstancedStructHolder::StaticStruct(), &Target));
-			if (!TestTrue("Keeps the held type", Target.Instance.GetScriptStruct() == FJsonObjectConverterInstancedPayload::StaticStruct()))
-			{
-				return;
-			}
-			const FJsonObjectConverterInstancedPayload& Payload = Target.Instance.Get<FJsonObjectConverterInstancedPayload>();
-			TestEqual("Field from the JSON applied to the held type", Payload.Tag, FString(TEXT("applied")));
-			TestEqual("Held data kept", Payload.Value, 5);
-
-			// An unknown type is ignored for a held struct too (5.8 read _structType only for an empty instance).
-			Instance->SetStringField(TEXT("_structType"), TEXT("/Script/NoSuchModule.NoSuchStruct"));
-			TestTrue("Unknown type ignored", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterInstancedStructHolder::StaticStruct(), &Target));
-			TestTrue("Still the held type", Target.Instance.GetScriptStruct() == FJsonObjectConverterInstancedPayload::StaticStruct());
 		});
 
 		It("Import naming the held _structType keeps the fields the JSON leaves out", [this]()
@@ -589,7 +560,7 @@ void FJsonObjectConverterSpec::Define()
 			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
 			FText FailReason;
 			TestFalse("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterTypedInstancedStructHolder::StaticStruct(), &Target,
-				0, 0, false, &FailReason, nullptr, nullptr, EJsonObjectImportFlags::StrictImport)); // UE59 compat (R5 P9)
+				0, 0, false, &FailReason));
 			TestTrue(FString::Printf(TEXT("Reason names the base: %s"), *FailReason.ToString()),
 				FailReason.ToString().Contains(FJsonObjectConverterInstancedBase::StaticStruct()->GetAuthoredName()));
 			TestTrue("Held struct unchanged", Target.Typed.GetScriptStruct() == FJsonObjectConverterInstancedDerived::StaticStruct());
@@ -607,9 +578,8 @@ void FJsonObjectConverterSpec::Define()
 			Json->SetObjectField(TEXT("typed"), Derived);
 			Json->SetArrayField(TEXT("typedArray"), { MakeShared<FJsonValueObject>(Derived) });
 
-			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterTypedInstancedStructHolder::StaticStruct(), &Target,
-				0, 0, false, nullptr, nullptr, nullptr, EJsonObjectImportFlags::StrictImport)); // UE59 compat (R5 P9)
-			TestTrue("Holds the derived type",Target.Typed.GetScriptStruct() == FJsonObjectConverterInstancedDerived::StaticStruct());
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterTypedInstancedStructHolder::StaticStruct(), &Target));
+			TestTrue("Holds the derived type", Target.Typed.GetScriptStruct() == FJsonObjectConverterInstancedDerived::StaticStruct());
 			TestEqual("Derived field", Target.Typed.Get<FJsonObjectConverterInstancedDerived>().Extra, FString(TEXT("more")));
 			TestTrue("Element holds the derived type", Target.TypedArray.Num() == 1
 				&& Target.TypedArray[0].GetScriptStruct() == FJsonObjectConverterInstancedDerived::StaticStruct());
@@ -621,8 +591,7 @@ void FJsonObjectConverterSpec::Define()
 			AddExpectedError(TEXT("is not a"), EAutomationExpectedErrorFlags::Contains, 0);
 			AddExpectedError(TEXT("Unable to import"), EAutomationExpectedErrorFlags::Contains, 0);
 			TestFalse("An element outside the base fails", FJsonObjectConverter::JsonObjectToUStruct(ElementJson,
-				FJsonObjectConverterTypedInstancedStructHolder::StaticStruct(), &Target,
-				0, 0, false, nullptr, nullptr, nullptr, EJsonObjectImportFlags::StrictImport)); // UE59 compat (R5 P9)
+				FJsonObjectConverterTypedInstancedStructHolder::StaticStruct(), &Target));
 		});
 	});
 
@@ -1552,16 +1521,13 @@ void FJsonObjectConverterSpec::Define()
 	{
 		// Imports {"<Field>": "<Text>"} into Target. Returns the converter's result and reports how many
 		// TypeMismatch diagnostics it collected and the fail reason it set.
-		// UE59 compat (R5 P6/P7): UE6's strict parse is opt-in in 5.9, so these cases pass StrictImport; the
-		// "without StrictImport" cases below check 5.8's lenient results.
-		auto ImportString = [](const TCHAR* Field, const TCHAR* Text, FJsonObjectConverterStrictScalars& Target, int32& OutMismatches, FText& OutFailReason,
-			EJsonObjectImportFlags ImportFlags = EJsonObjectImportFlags::StrictImport)
+		auto ImportString = [](const TCHAR* Field, const TCHAR* Text, FJsonObjectConverterStrictScalars& Target, int32& OutMismatches, FText& OutFailReason)
 		{
 			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
 			Json->SetStringField(Field, Text);
 			TArray<FJsonImportDiagnostic> Diagnostics;
 			const bool bImported = FJsonObjectConverter::JsonObjectToUStruct(
-				Json, FJsonObjectConverterStrictScalars::StaticStruct(), &Target, 0, 0, false, &OutFailReason, nullptr, &Diagnostics, ImportFlags);
+				Json, FJsonObjectConverterStrictScalars::StaticStruct(), &Target, 0, 0, false, &OutFailReason, nullptr, &Diagnostics);
 			OutMismatches = 0;
 			for (const FJsonImportDiagnostic& Diagnostic : Diagnostics)
 			{
@@ -1691,48 +1657,6 @@ void FJsonObjectConverterSpec::Define()
 				TestTrue(FString::Printf(TEXT("\"%s\" leaves the value"), Text), Target.TestBool);
 				TestEqual(FString::Printf(TEXT("\"%s\" one mismatch"), Text), Mismatches, 1);
 				TestFalse(FString::Printf(TEXT("\"%s\" fail reason set"), Text), FailReason.IsEmpty());
-			}
-		});
-
-		// UE59 compat (R5 P6/P7): without StrictImport the import gives 5.8's results (FCString::Atoi64, FString::ToBool)
-		// and reports the text UE6 would refuse as one TypeMismatch.
-		It("Without StrictImport imports integer text as 5.8 did, with a mismatch for text that is not a whole number", [this, ImportString]()
-		{
-			struct FCase { const TCHAR* Text; int32 Expected; int32 Mismatches; };
-			const FCase Cases[] = { { TEXT("12"), 12, 0 }, { TEXT(" 7 "), 7, 0 }, { TEXT("12.0"), 12, 1 }, { TEXT("5 apples"), 5, 1 },
-				{ TEXT(""), 0, 1 }, { TEXT("lots"), 0, 1 } };
-			for (const FCase& Case : Cases)
-			{
-				FJsonObjectConverterStrictScalars Target;
-				Target.TestInt32 = 99;
-				int32 Mismatches = 0;
-				FText FailReason;
-				TestTrue(FString::Printf(TEXT("\"%s\" accepted"), Case.Text), ImportString(TEXT("testInt32"), Case.Text, Target, Mismatches, FailReason, EJsonObjectImportFlags::None));
-				TestEqual(FString::Printf(TEXT("\"%s\" value"), Case.Text), Target.TestInt32, Case.Expected);
-				TestEqual(FString::Printf(TEXT("\"%s\" mismatches"), Case.Text), Mismatches, Case.Mismatches);
-				TestTrue(FString::Printf(TEXT("\"%s\" no fail reason"), Case.Text), FailReason.IsEmpty());
-			}
-			FJsonObjectConverterStrictScalars Target;
-			int32 Mismatches = 0;
-			FText FailReason;
-			TestTrue("\"300\" into uint8 accepted", ImportString(TEXT("testUInt8"), TEXT("300"), Target, Mismatches, FailReason, EJsonObjectImportFlags::None));
-			TestEqual("\"300\" truncates as in 5.8", (int32)Target.TestUInt8, 300 & 0xFF);
-		});
-
-		It("Without StrictImport imports bool text as 5.8 did, with a mismatch for text that is not a bool word", [this, ImportString]()
-		{
-			struct FCase { const TCHAR* Text; bool bExpected; int32 Mismatches; };
-			const FCase Cases[] = { { TEXT("true"), true, 0 }, { TEXT("Yes"), true, 0 }, { TEXT("no"), false, 0 }, { TEXT("0"), false, 0 },
-				{ TEXT("maybe"), false, 1 }, { TEXT(""), false, 1 }, { TEXT("yes please"), false, 1 } };
-			for (const FCase& Case : Cases)
-			{
-				FJsonObjectConverterStrictScalars Target;
-				Target.TestBool = !Case.bExpected;
-				int32 Mismatches = 0;
-				FText FailReason;
-				TestTrue(FString::Printf(TEXT("\"%s\" accepted"), Case.Text), ImportString(TEXT("testBool"), Case.Text, Target, Mismatches, FailReason, EJsonObjectImportFlags::None));
-				TestEqual(FString::Printf(TEXT("\"%s\" value"), Case.Text), Target.TestBool, Case.bExpected);
-				TestEqual(FString::Printf(TEXT("\"%s\" mismatches"), Case.Text), Mismatches, Case.Mismatches);
 			}
 		});
 	});
@@ -2179,9 +2103,8 @@ void FJsonObjectConverterSpec::Define()
 			FText FailReason;
 			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
 			Json->SetNumberField(TEXT("x"), 2.0);
-			// UE59 compat (R5 P8): the every-member rule for bStrictMode is opt-in (StrictImport) in 5.9.
 			TestFalse("Rejected", FJsonObjectConverter::JsonObjectToUStruct(
-				Json, TBaseStructure<FVector>::Get(), &Vector, 0, 0, true, &FailReason, nullptr, nullptr, EJsonObjectImportFlags::StrictImport));
+				Json, TBaseStructure<FVector>::Get(), &Vector, 0, 0, true, &FailReason));
 			TestTrue("Names the missing member", FailReason.ToString().Contains(TEXT("Missing JSON value named")));
 		});
 
@@ -2191,32 +2114,7 @@ void FJsonObjectConverterSpec::Define()
 			FVector Vector(7.0, 8.0, 9.0);
 			FText FailReason;
 			TestFalse("Rejected", FJsonObjectConverter::JsonObjectToUStruct(
-				MakeShared<FJsonObject>(), TBaseStructure<FVector>::Get(), &Vector, 0, 0, true, &FailReason, nullptr, nullptr, EJsonObjectImportFlags::StrictImport));
-		});
-
-		It("Without StrictImport keeps 5.8's checks: an empty object and trailing members after the last key pass", [this]()
-		{
-			FVector Vector(7.0, 8.0, 9.0);
-			TestTrue("Empty object accepted", FJsonObjectConverter::JsonObjectToUStruct(
-				MakeShared<FJsonObject>(), TBaseStructure<FVector>::Get(), &Vector, 0, 0, true));
-			TestEqual("Empty object leaves the value", Vector, FVector(7.0, 8.0, 9.0));
-
-			// X is the first member and the only key: 5.8 stopped once it was matched, with or without diagnostics.
-			const TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
-			Json->SetNumberField(TEXT("x"), 2.0);
-			TestTrue("Trailing members unchecked", FJsonObjectConverter::JsonObjectToUStruct(
-				Json, TBaseStructure<FVector>::Get(), &Vector, 0, 0, true));
-			TArray<FJsonImportDiagnostic> Diagnostics;
-			TestTrue("Trailing members unchecked when collecting diagnostics", FJsonObjectConverter::JsonObjectToUStruct(
-				Json, TBaseStructure<FVector>::Get(), &Vector, 0, 0, true, nullptr, nullptr, &Diagnostics));
-			TestEqual("Imported", Vector, FVector(2.0, 8.0, 9.0));
-
-			// A member before an unmatched key is still required, as in 5.8.
-			AddExpectedError(TEXT("Missing JSON value named"), EAutomationExpectedErrorFlags::Contains, 0);
-			const TSharedRef<FJsonObject> OnlyZ = MakeShared<FJsonObject>();
-			OnlyZ->SetNumberField(TEXT("z"), 3.0);
-			TestFalse("Missing member before a later key rejected", FJsonObjectConverter::JsonObjectToUStruct(
-				OnlyZ, TBaseStructure<FVector>::Get(), &Vector, 0, 0, true));
+				MakeShared<FJsonObject>(), TBaseStructure<FVector>::Get(), &Vector, 0, 0, true, &FailReason));
 		});
 
 		It("Accepts an object with every member", [this]()
@@ -2231,7 +2129,6 @@ void FJsonObjectConverterSpec::Define()
 		});
 	});
 
-#if 0 // UE59 compat: FVariant is not a reflected struct in 5.9 (UE6 59381994; PY-32)
 	Describe("FVariant", [this]()
 	{
 		// Exports a variant member and returns its JSON value
@@ -2430,7 +2327,6 @@ void FJsonObjectConverterSpec::Define()
 			TestFalse("Array with a fraction", Import(MakeShared<FJsonValueArray>(Fractions), Value));
 		});
 	});
-#endif // UE59 compat
 }
 
 #endif

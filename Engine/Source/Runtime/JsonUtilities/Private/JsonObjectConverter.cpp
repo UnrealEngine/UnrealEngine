@@ -63,7 +63,7 @@ namespace
 	 * The struct a _structType written to an instanced struct property must derive from. With metadata, the struct a
 	 * TInstancedStruct<T> property is restricted to, from the BaseStruct metadata UHT emits on it, or on the container
 	 * holding it for an element; null for an unrestricted FInstancedStruct. Without metadata the property's base is
-	 * unknown: null (UE59 compat; UE6 used the type the instance holds).
+	 * unknown, so the type the instance holds stands in for it, as that type is within the base; null when it holds none.
 	 */
 	const UScriptStruct* FindInstancedStructBaseStruct(const FProperty* Property, const FInstancedStruct& InstancedStruct)
 	{
@@ -78,9 +78,7 @@ namespace
 		}
 		return nullptr;
 #else
-		// UE59 compat (R5 P10): UE6 used the held type as the base, so a switch to a sibling type failed only where
-		// there is no metadata (cooked builds, programs). No metadata now means no restriction.
-		return nullptr;
+		return InstancedStruct.GetScriptStruct();
 #endif // WITH_METADATA
 	}
 
@@ -852,43 +850,6 @@ namespace
 		return false;
 	}
 
-	// UE59 (5.9 compat, review R5 P6): reached when ImportIntegerFromString refused the text. Without
-	// EJsonObjectImportFlags::StrictImport the import keeps 5.8's FCString::Atoi64 result (any text is accepted) and
-	// reports the text as a TypeMismatch; with it, returns false so the caller fails as UE6 does.
-	bool UE59ImportIntegerFromStringLeniently(const FString& Text, FNumericProperty* NumericProperty, void* OutValue,
-		const EJsonObjectImportFlags ImportFlags, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode)
-	{
-		if (EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::StrictImport))
-		{
-			return false;
-		}
-		UE_LOGF(LogJson, Verbose, "JsonValueToUProperty - Integer property %ls imported \"%ls\" as in 5.8 (Atoi64); StrictImport would refuse it",
-			*NumericProperty->GetAuthoredName(), *Text);
-		EmitTypeMismatch(OutDiagnostics, PathNode, NumericProperty, EJson::String);
-		NumericProperty->SetIntPropertyValue(OutValue, FCString::Atoi64(*Text));
-		return true;
-	}
-
-	// UE59 (5.9 compat, review R5 P7): with EJsonObjectImportFlags::StrictImport, UE6's ImportBoolFromString. Without
-	// it, 5.8's result for every string (FString::ToBool on the text as given, so anything it does not read as true
-	// is false), with a TypeMismatch for text UE6 would refuse.
-	bool UE59ImportBoolFromString(const FString& Text, FBoolProperty* BoolProperty, void* OutValue,
-		const EJsonObjectImportFlags ImportFlags, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode)
-	{
-		if (EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::StrictImport))
-		{
-			return ImportBoolFromString(Text, BoolProperty, OutValue);
-		}
-		if (!ImportBoolFromString(Text, BoolProperty, OutValue))
-		{
-			UE_LOGF(LogJson, Verbose, "JsonValueToUProperty - Bool property %ls imported \"%ls\" as in 5.8 (ToBool); StrictImport would refuse it",
-				*BoolProperty->GetAuthoredName(), *Text);
-			EmitTypeMismatch(OutDiagnostics, PathNode, BoolProperty, EJson::String);
-		}
-		BoolProperty->SetPropertyValue(OutValue, Text.ToBool());
-		return true;
-	}
-
 	bool JsonValueToFPropertyWithContainer(const TSharedPtr<FJsonValue>& JsonValue, FProperty* Property, void* OutValue, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, const EJsonObjectImportFlags ImportFlags, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode);
 	bool JsonAttributesToUStructWithContainer(const TMap<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& JsonAttributes, const UStruct* StructDefinition, void* OutStruct, const UStruct* ContainerStruct, void* Container, int64 CheckFlags, int64 SkipFlags, const bool bStrictMode, const EJsonObjectImportFlags ImportFlags, FText* OutFailReason, const FJsonObjectConverter::CustomImportCallback* ImportCb, TArray<FJsonImportDiagnostic>* OutDiagnostics, const FImportPathNode* PathNode);
 
@@ -980,8 +941,7 @@ namespace
 				if (JsonValue->Type == EJson::String)
 				{
 					const FString StrValue = JsonValue->AsString();
-					if (!ImportIntegerFromString(StrValue, NumericProperty, OutValue)
-						&& !UE59ImportIntegerFromStringLeniently(StrValue, NumericProperty, OutValue, ImportFlags, OutDiagnostics, PathNode)) // UE59 compat (R5 P6)
+					if (!ImportIntegerFromString(StrValue, NumericProperty, OutValue))
 					{
 						UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import integer from string value %ls for property %ls", *StrValue, *Property->GetAuthoredName());
 						if (OutFailReason)
@@ -1024,8 +984,7 @@ namespace
 			{
 				// A string's TryGetBool never fails: Validate we received a recognizable boolean string
 				const FString StrValue = JsonValue->AsString();
-				// UE59 compat (R5 P7): UE6 calls ImportBoolFromString here; the wrapper keeps 5.8's FString::ToBool unless StrictImport.
-				if (!UE59ImportBoolFromString(StrValue, BoolProperty, OutValue, ImportFlags, OutDiagnostics, PathNode))
+				if (!ImportBoolFromString(StrValue, BoolProperty, OutValue))
 				{
 					UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import bool from string value %ls for property %ls", *StrValue, *Property->GetAuthoredName());
 					if (OutFailReason)
@@ -1312,10 +1271,7 @@ namespace
 					{
 						FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(OutValue);
 						FString StructTypePath;
-						// UE59 compat (R5 P9): 5.8 read _structType only for an empty instance; a valid one keeps its
-						// type and data. UE6's re-typing of a held struct is opt-in through StrictImport.
-						const bool bUE59StrictImport = EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::StrictImport);
-						if ((bUE59StrictImport || !InstancedStruct->IsValid()) && Obj->TryGetStringField(TEXT("_structType"), StructTypePath))
+						if (Obj->TryGetStringField(TEXT("_structType"), StructTypePath))
 						{
 							UScriptStruct* FoundStruct = FindObject<UScriptStruct>(nullptr, *StructTypePath);
 							if (FoundStruct == nullptr)
@@ -1332,7 +1288,7 @@ namespace
 								return false;
 							}
 							if (const UScriptStruct* BaseStruct = FindInstancedStructBaseStruct(Property, *InstancedStruct);
-								bUE59StrictImport && BaseStruct && !FoundStruct->IsChildOf(BaseStruct)) // UE59 compat (R5 P9): 5.8 had no base check
+								BaseStruct && !FoundStruct->IsChildOf(BaseStruct))
 							{
 								UE_LOGF(LogJson, Error, "JsonValueToUProperty - _structType '%ls' is not a %ls, which property %ls holds",
 									*StructTypePath, *BaseStruct->GetAuthoredName(), *Property->GetAuthoredName());
@@ -1789,9 +1745,7 @@ namespace
 
 		// Every member must be present in strict mode, and, with StrictForImmutableStructs, in an immutable struct (FVector, ...).
 		const UScriptStruct* ImmutableCheckStruct = Cast<UScriptStruct>(StructDefinition);
-		// UE59 compat (R5 P8): bStrictMode alone keeps 5.8's checks: an empty object imports, and members after the
-		// last matched key go unchecked. UE6's every-member rule for bStrictMode is opt-in through StrictImport.
-		const bool bRequireEveryMember = (bStrictMode && EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::StrictImport)) ||
+		const bool bRequireEveryMember = bStrictMode ||
 			(EnumHasAnyFlags(ImportFlags, EJsonObjectImportFlags::StrictForImmutableStructs) &&
 				ImmutableCheckStruct && (ImmutableCheckStruct->StructFlags & STRUCT_Immutable));
 
@@ -1825,9 +1779,7 @@ namespace
 
 			if (!JsonValue)
 			{
-				// UE59 compat (R5 P8): 5.8's bStrictMode failed on a missing member only while JSON keys were unmatched
-				// (it stopped looking once all were); collecting diagnostics keeps the loop going, so test that here.
-				if (bRequireEveryMember || (bStrictMode && NumUnclaimedProperties > 0))
+				if (bRequireEveryMember)
 				{
 					UE_LOGF(LogJson, Error, "JsonObjectToUStruct - Missing JSON value named %ls", *PropertyName);
 					if (OutFailReason)

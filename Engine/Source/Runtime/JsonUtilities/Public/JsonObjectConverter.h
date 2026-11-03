@@ -65,17 +65,6 @@ enum class EJsonObjectImportFlags
 	 * keep a missing member from, so a partial one is almost always a mistake. Other structs stay lenient.
 	 */
 	StrictForImmutableStructs = 1 << 0,
-
-	/**
-	 * UE59 (5.9 compat, review R5 P6-P9; not in UE6): UE6's stricter import, opt-in so 5.8 callers keep 5.8's results.
-	 * With it: a string imported into an integer or bool property must parse completely ("12", "true", "no", ...) or
-	 * the import fails; bStrictMode requires every member of every struct, also for an empty object and after every
-	 * key was matched; and a _structType naming another type re-types an FInstancedStruct that already holds a value
-	 * (an unknown type, or one outside the property's BaseStruct, fails). Without it (5.8): FCString::Atoi64 and
-	 * FString::ToBool, with a TypeMismatch diagnostic where UE6 would fail; bStrictMode's early exits; _structType is
-	 * read only for an empty instance.
-	 */
-	StrictImport = 1 << 1,
 };
 
 ENUM_CLASS_FLAGS(EJsonObjectImportFlags)
