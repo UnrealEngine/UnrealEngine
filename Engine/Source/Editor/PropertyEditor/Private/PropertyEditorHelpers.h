@@ -387,3 +387,22 @@ namespace PropertyEditorHelpers
 	FText GetNumElementsText(const FText& InContainerText, const FPropertyEditor& InPropertyEditor);
 }
 
+namespace UE::Editor::PropertyEditor::Private
+{
+	/**
+	 * Determines whether an object referenced by the given owner is instanced with it, i.e. not external to the owner's instancing scope.
+	 * Under dynamic subobject instancing, this includes objects that are not outered to the owner (e.g. those default-initialized by a Verse class).
+	 * @param InObject	The referenced object to check
+	 * @param InOwner	The object that references InObject
+	 * @return true if InObject is owned by InOwner or is internal to its instancing scope (see UE::GetReferenceValueType)
+	 */
+	bool IsInstancedSubobject(const UObject* InObject, const UObject* InOwner);
+
+	/**
+	 * Determines whether a value set on the given property node (e.g. reset to default or paste) should instance the objects it references.
+	 * @param InPropertyNode	The property node whose value is being set
+	 * @return true if the property is an explicitly instanced reference, or the node is edit-inline and either the TEDS UI override is disabled or every
+	 *         dynamically instanced value is owned by its holder
+	 */
+	bool ShouldInstancePropertyNode(const FPropertyNode& InPropertyNode);
+}

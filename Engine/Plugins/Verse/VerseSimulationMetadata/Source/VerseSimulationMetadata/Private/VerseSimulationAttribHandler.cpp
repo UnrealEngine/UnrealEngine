@@ -285,6 +285,12 @@ namespace
 							ObjectProperty->SetMetaData(TEXT("AllowEditInlineCustomization"), TEXT("true"));
 						}
 					}
+					else
+					{
+						// Types that inherit from a native (non-Verse) class without EditInlineNew should always be edited as references,       
+  						// including when dynamic instancing is enabled (i.e. where SupportsDynamicInstance isn't used to filter them out).
+						ObjectProperty->SetMetaData(TEXT("NoEditInline"), TEXT("true"));
+					}
 					break;
 				}
 			}

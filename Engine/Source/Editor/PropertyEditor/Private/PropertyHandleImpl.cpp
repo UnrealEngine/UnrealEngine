@@ -1196,9 +1196,7 @@ void FPropertyValueImpl::ResetToDefault()
 		EPropertyValueSetFlags::Type PropertyValueSetFlags = EPropertyValueSetFlags::ResetToDefault;
 	
 		// Ensure that we only instance the default value when required.
-		const FProperty* Property = PropertyNodePin->GetProperty();
-		if ((Property && Property->HasAnyPropertyFlags(CPF_InstancedReference))
-			|| (PropertyNodePin->HasNodeFlags(EPropertyNodeFlags::EditInlineNew)))
+		if (UE::Editor::PropertyEditor::Private::ShouldInstancePropertyNode(*PropertyNodePin))
 		{
 			PropertyValueSetFlags |= EPropertyValueSetFlags::InstanceObjects;
 		}
@@ -4716,8 +4714,7 @@ FPropertyAccess::Result FPropertyHandleObject::SetValueFromFormattedString(const
 			
 			// Only instance new objects if required/directed
 			if ((Flags & EPropertyValueSetFlags::InstanceObjects) != 0
-				&& !NodeProperty->HasAnyPropertyFlags(CPF_InstancedReference)
-				&& !PropertyNodePin->HasNodeFlags(EPropertyNodeFlags::EditInlineNew))
+				&& !UE::Editor::PropertyEditor::Private::ShouldInstancePropertyNode(*PropertyNodePin))
 			{
 				Flags &= ~EPropertyValueSetFlags::InstanceObjects;
 			}

@@ -109,12 +109,15 @@ void FItemPropertyNode::InitBeforeNodeFlags()
 	const FProperty* MyProperty = Property.Get();
 	const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(MyProperty);
 
-	if (ObjectProperty)
+	// Dynamic instancing in the property editor is the per-value counterpart of EditInline: an instanced value is expanded inline, while
+	// any other value is shown as a reference. A property marked NoEditInline must never be expanded, so don't allow dynamic instancing for it.
+	static const FName Name_NoEditInline("NoEditInline");
+	if (ObjectProperty && !ObjectProperty->HasMetaData(Name_NoEditInline))
 	{
 		if (Verse::CVarUseDynamicSubobjectInstancing->GetBool())
 		{
 			// A property declared inside a struct doesn't have an owner class
-			// However, dynamic subobject instancing is decided by the class of the object that owns the value (see: UStruct::InstanceSubobjectTemplates, IsDynamicInstanced)
+			// However, dynamic subobject instancing is decided by the class of the object that holds the value (see: UStruct::InstanceSubobjectTemplates, IsDynamicInstanced)
 			// Resolve the nearest object node before falling back to the declared owner.
 			const FObjectPropertyNode* ParentObjectNode = FindObjectItemParent();
 			const UClass* OwnerClass = ParentObjectNode ? ParentObjectNode->GetObjectBaseClass() : nullptr;
@@ -567,7 +570,7 @@ bool FItemPropertyNode::IsDynamicInstanced() const
 		UObject* Obj = ObjectProperty->GetObjectPropertyValue(ObjectAddresses.GetAddress(i));
 		if(Outer != nullptr && Obj != nullptr)
 		{
-			if (!Obj->IsInOuter(Outer))
+			if (!UE::Editor::PropertyEditor::Private::IsInstancedSubobject(Obj, Outer))
 			{
 				return false;
 			}

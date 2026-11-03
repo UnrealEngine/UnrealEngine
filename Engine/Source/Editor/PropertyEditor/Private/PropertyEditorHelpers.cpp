@@ -6,6 +6,9 @@
 #include "Widgets/SDeferredToolTip.h"
 #include "IDocumentation.h"
 
+#include "HAL/IConsoleManager.h"
+#include "ObjectPropertyNode.h"
+#include "UObject/ReferenceValueType.h"
 #include "PropertyHandleImpl.h"
 #include "PropertyNode.h"
 #include "PropertyEditorEditorHooks.h"
@@ -57,6 +60,69 @@ namespace UE::Editor::PropertyEditor
 				PropertyEditorModule->NotifyCustomizationModuleChanged();
 			}
 		}));
+}
+
+namespace UE::Editor::PropertyEditor::Private
+{
+	bool IsInstancedSubobject(const UObject* InObject, const UObject* InOwner)
+	{
+		if (!InObject || !InOwner)
+		{
+			return false;
+		}
+
+		return UE::GetReferenceValueType(InOwner, InObject) != UE::EReferenceValueType::External;
+	}
+
+	bool ShouldInstancePropertyNode(const FPropertyNode& InPropertyNode)
+	{
+		// Explicitly instanced references are always instanced.
+		const FProperty* Property = InPropertyNode.GetProperty();
+		if (Property && Property->HasAnyPropertyFlags(CPF_InstancedReference))
+		{
+			return true;
+		}
+
+		// Values that are not edited inline are references, so they are never instanced.
+		if (!InPropertyNode.HasNodeFlags(EPropertyNodeFlags::EditInlineNew))
+		{
+			return false;
+		}
+
+		// Classic EditInline values (e.g. EditInline metadata) are always instanced.
+		if (!InPropertyNode.HasNodeFlags(EPropertyNodeFlags::DynamicInstance))
+		{
+			return true;
+		}
+
+		// Without the TEDS UI override, properties that support dynamic instancing are EditInline regardless of their value (see
+		// FItemPropertyNode::InitExpansionFlags), so they are instanced the same way as classic EditInline values.
+		IConsoleVariable* TedsUiOverrideCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.UI.PropertyEditorOverride"));
+		if (!TedsUiOverrideCVar || !TedsUiOverrideCVar->GetBool())
+		{
+			return true;
+		}
+
+		// A dynamically instanced value is only instanced on a value set if it is owned by the object that holds it (the holder is in its outer chain).
+		const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
+		const FObjectPropertyNode* ObjectNode = InPropertyNode.FindObjectItemParent();
+		if (!ObjectProperty || !ObjectNode)
+		{
+			return false;
+		}
+
+		for (int32 Index = 0; Index < ObjectNode->GetNumObjects(); ++Index)
+		{
+			const UObject* Owner = ObjectNode->GetUObject(Index);
+			const uint8* ValueAddress = Owner ? InPropertyNode.GetValueAddressFromObject(Owner) : nullptr;
+			const UObject* Value = ValueAddress ? ObjectProperty->GetObjectPropertyValue(ValueAddress) : nullptr;
+			if (!Value || UE::GetReferenceValueType(Owner, Value) != UE::EReferenceValueType::Owned)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 }
 
 void SPropertyNameWidget::Construct( const FArguments& InArgs, TSharedPtr<FPropertyEditor> InPropertyEditor )
