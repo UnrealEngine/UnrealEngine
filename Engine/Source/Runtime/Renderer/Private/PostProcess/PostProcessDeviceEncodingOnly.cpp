@@ -75,7 +75,7 @@ FDeviceEncodingOnlyOutputDeviceParameters GetDeviceEncodingOnlyOutputDeviceParam
 
 	FVector InvDisplayGammaValue;
 	InvDisplayGammaValue.X = 1.0f / Family.RenderTarget->GetDisplayGamma();
-	InvDisplayGammaValue.Y = 2.2f / Family.RenderTarget->GetDisplayGamma();
+	InvDisplayGammaValue.Y = bIsHDR ? 1.0f : 2.2f / Family.RenderTarget->GetDisplayGamma();
 	InvDisplayGammaValue.Z = 1.0f / FMath::Max(Gamma, 1.0f);
 
 	FDeviceEncodingOnlyOutputDeviceParameters Parameters;

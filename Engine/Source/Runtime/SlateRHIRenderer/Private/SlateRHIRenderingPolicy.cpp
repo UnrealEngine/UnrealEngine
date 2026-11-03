@@ -1620,7 +1620,9 @@ void AddSlateDrawElementsPass(
 	const FScreenPassTexture ElementsTexture(Inputs.ElementsTexture);
 
 	const float EngineGamma  = GEngine ? GEngine->GetDisplayGamma() : 2.2f;
-	const float DisplayGamma = Inputs.bAllowGammaCorrection && !Inputs.bElementsTextureIsHDRDisplay ? EngineGamma : 1.0f;
+	// SlateElementPixelShader.usf applies gamma as 2.2 / DisplayGamma; 2.2 makes the adjustment neutral.
+	const float SDRDisplayGamma = Inputs.bElementsTextureIsHDRComposite ? 2.2f : EngineGamma;
+	const float DisplayGamma = Inputs.bAllowGammaCorrection && !Inputs.bElementsTextureIsHDRDisplay ? SDRDisplayGamma : 1.0f;
 
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
 

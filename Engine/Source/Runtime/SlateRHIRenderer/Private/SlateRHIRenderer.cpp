@@ -1224,6 +1224,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 		}
 
 		DrawElementsInputs.bElementsTextureIsHDRDisplay = false;
+		DrawElementsInputs.bElementsTextureIsHDRComposite = true;
 	}
 
 	DrawElementsInputs.ElementsTexture = ElementsTexture;

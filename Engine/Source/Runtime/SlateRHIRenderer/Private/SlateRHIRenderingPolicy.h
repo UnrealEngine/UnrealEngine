@@ -76,6 +76,8 @@ struct FSlateDrawElementsPassInputs
 	float ViewportScaleUI = 1.0f;
 	bool bWireframe = false;
 	bool bElementsTextureIsHDRDisplay = false;
+	/** The elements texture is composited into HDR output. */
+	bool bElementsTextureIsHDRComposite = false;
 	bool bAllowGammaCorrection = true;
 	bool bAllowColorDeficiencyCorrection = true;
 };

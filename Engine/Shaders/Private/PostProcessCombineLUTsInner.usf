@@ -112,6 +112,9 @@ float4 MethodLUTsCommon(float3 LUTEncodedColor)
 		float3 GradedColorAP1 = ExtendedLogToLin(LUTEncodedColor) - ExtendedLogToLin(0);
 		float3 GradedColor = mul( (float3x3)WorkingColorSpace.FromAP1, GradedColorAP1 );
 		OutputGamutColor = ComputeOutputACES(GradedColor, GetLimitingRgbToXYZ(), GetLimitingXYZToRgb(), AP1_2_Output);
+
+		// Normalize to 100-nit white before applying display gamma; HDR uses exponent 1.
+		OutputGamutColor = pow(max(0., OutputGamutColor) / LinearToNitsScale, InverseGamma.y) * LinearToNitsScale;
 	}
 	else // TonemappingMethod == TONEMAPPING_METHOD_Filmic
 	{

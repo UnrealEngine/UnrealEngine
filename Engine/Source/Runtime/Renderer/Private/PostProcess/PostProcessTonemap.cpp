@@ -336,9 +336,15 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 
 	const EDisplayColorGamut OutputGamut = bSDRSceneInHDROutput ? EDisplayColorGamut::sRGB_D65 : Family.RenderTarget->GetDisplayColorGamut();
 
+	const bool bOutputDeviceIsHDR =
+		OutputDeviceValue == EDisplayOutputFormat::HDR_ST2084 ||
+		OutputDeviceValue == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084_DEPRECATED ||
+		OutputDeviceValue == EDisplayOutputFormat::HDR_scRGB ||
+		OutputDeviceValue == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB_DEPRECATED;
+
 	FVector3f InvDisplayGammaValue;
 	InvDisplayGammaValue.X = 1.0f / Family.RenderTarget->GetDisplayGamma();
-	InvDisplayGammaValue.Y = (OutputDeviceValue == EDisplayOutputFormat::HDR_LinearWithToneCurve) ? 1.f : (2.2f / Family.RenderTarget->GetDisplayGamma());
+	InvDisplayGammaValue.Y = (bOutputDeviceIsHDR || OutputDeviceValue == EDisplayOutputFormat::HDR_LinearWithToneCurve) ? 1.f : (2.2f / Family.RenderTarget->GetDisplayGamma());
 	InvDisplayGammaValue.Z = 1.0f / FMath::Max(Gamma, 1.0f);
 
 	FTonemapperOutputDeviceParameters Parameters;
@@ -346,11 +352,7 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 	Parameters.OutputDevice = static_cast<uint32>(OutputDeviceValue);
 	Parameters.OutputGamut = static_cast<uint32>(OutputGamut);
 	Parameters.OutputMaxLuminance = bSDRSceneInHDROutput ? UE_BT1886_WHITE_NITS : GetOutputMaxLuminance(Family, bIsHDR);
-	Parameters.bOutputDeviceIsHDR =
-		(OutputDeviceValue == EDisplayOutputFormat::HDR_ST2084 ||
-		 OutputDeviceValue == EDisplayOutputFormat::HDR_ACES_2000nit_ST2084_DEPRECATED ||
-		 OutputDeviceValue == EDisplayOutputFormat::HDR_scRGB ||
-		 OutputDeviceValue == EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB_DEPRECATED) ? 1 : 0;
+	Parameters.bOutputDeviceIsHDR = bOutputDeviceIsHDR ? 1 : 0;
 	return Parameters;
 }
 
