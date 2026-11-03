@@ -384,6 +384,7 @@ public:
 
 	struct
 	{
+		UE_DEPRECATED(5.9, "PreFlush is broadcast as an evaluation starts, where evaluating again is not supported. Evaluate from an update's flushed callback (FMovieSceneEntitySystemRunner::QueueUpdate) instead, which runs where the runner allows it.")
 		FMovieSceneEntitySystemLinkerEvent          PreFlush;
 		FMovieSceneEntitySystemLinkerPostSpawnEvent PostSpawnEvent;
 		FMovieSceneEntitySystemLinkerEvent          TagGarbage;
