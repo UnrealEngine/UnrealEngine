@@ -56,6 +56,10 @@ TestUtils<public> := module:
     # Returns the Verse paths of all classes in the current test script, filtered by compatibility with a desired subtype
     GetVersePathsOfEditableClasses<native><public>(subtype_of:type):[]string
 
+    # Returns the number of properties declared on a class itself, not inherited from its superclass.
+    # Tells you which Verse fields were given storage in the class.
+    GetOwnPropertyCount<native><public>(class_type:type):int
+
     } #verse_vm_todo
 
     # A native class with a native getter / setter field.

@@ -1575,10 +1575,10 @@ void FSolClassGenerator::PopulateDataMembersFromInterfaces(
 		{
 			PopulateDataMembersFromInterfaces(BindingData, SemanticClass, ImmediateOverrides, PropertyGenerator, InheritedInterfaces, SuperInterface);
 		}
-		for (uLang::TSRef<uLang::CDataDefinition> DataMember : Interface->GetDefinitionsOfKind<uLang::CDataDefinition>())
+		for (const uLang::CDataDefinition* DataMember : Interface->GetDefinitionsOfKind<uLang::CDataDefinition>())
 		{
 			// don't generate a property for data members that have getters/setters
-			if (DataMember->_OptionalAccessors)
+			if (IsAccessorBackedInterfaceDataMember(*DataMember))
 			{
 				continue;
 			}
@@ -1736,6 +1736,38 @@ bool FSolClassGenerator::PopulateClassMembers(const uLang::CClass* SemanticClass
 	return true;
 }
 
+// Digests drop <getter>/<setter>, so _OptionalAccessors is empty for an interface seen through its digest.
+// Fall back to the accessors the interface's UVerseClass recorded in VarAccessors when its package was compiled.
+bool FSolClassGenerator::IsAccessorBackedInterfaceDataMember(const uLang::CDataDefinition& DataMember) const
+{
+	if (DataMember._OptionalAccessors)
+	{
+		return true;
+	}
+
+	const uLang::CClass* Interface = DataMember._EnclosingScope.AsClass(uLang::EClassKind::Interface);
+	if (Interface == nullptr)
+	{
+		return false;
+	}
+
+	const FSolarisScopeBindingData* InterfaceBindingData = FindBindingDataForScope(Interface);
+	if (InterfaceBindingData == nullptr)
+	{
+		return false;
+	}
+
+	const UVerseClass* InterfaceClass = Cast<UVerseClass>(InterfaceBindingData->UEObject);
+	if (InterfaceClass == nullptr)
+	{
+		return false;
+	}
+
+	// Same key ProcessOptionalAccessors stores the accessors under.
+	const FName PropertyName = Verse::Names::VersePropToUEFName(DataMember.AsNameStringView(), GetCrcNameString(DataMember.GetBaseOverriddenDefinition()));
+	return InterfaceClass->VarAccessors.Contains(PropertyName);
+}
+
 void FSolClassGenerator::ProcessOptionalAccessors(FSolarisScopeBindingData* ScopeBindingData, const uLang::CDataDefinition* DataMember)
 {
 	auto&& FindUFunction = [this](const uLang::CFunction& Func) -> UFunction* {
@@ -1772,6 +1804,13 @@ bool FSolClassGenerator::PopulateDataMemberInitializer(FSolarisScopeBindingData*
 	{
 		ProcessOptionalAccessors(ScopeBindingData, DataMember);
 		// proxy vars are either "initialized" with "= external{}" or aren't initialized at all
+		return true;
+	}
+
+	// Proxy var from an interface seen through its digest, so it has no property either. Its accessors stay on the
+	// interface, which UVerseClass::FindAccessors searches.
+	if (IsAccessorBackedInterfaceDataMember(*DataMember))
+	{
 		return true;
 	}
 

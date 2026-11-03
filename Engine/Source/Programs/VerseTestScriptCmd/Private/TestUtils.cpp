@@ -7,6 +7,7 @@
 #include "ISolarisIde.h"
 #include "ISolarisModule.h"
 #include "ISolarisRuntime.h"
+#include "UObject/UnrealType.h"
 #include "VerseTestScriptCmd.TestUtils.autortfm_some_class.gen.ipp"
 #include "VerseTestScriptCmd.TestUtils.gen.ipp"
 #include "VerseTestScriptCmd.TestUtils.native_class.gen.ipp"
@@ -201,6 +202,17 @@ TArray<string> TestUtils::GetVersePathsOfEditableClasses(verse::type SubTypeOf)
     }
 #endif
     return VersePaths;
+}
+
+int64 TestUtils::GetOwnPropertyCount(const verse::type ClassType)
+{
+    const UClass* Class = ClassType.AsUEClassCheckedUnsafeDoNotUse();
+    int64 PropertyCount = 0;
+    for (TFieldIterator<FProperty> PropertyIt(Class, EFieldIterationFlags::IncludeDeprecated); PropertyIt; ++PropertyIt)
+    {
+        ++PropertyCount;
+    }
+    return PropertyCount;
 }
 #endif // WITH_VERSE_BPVM
 

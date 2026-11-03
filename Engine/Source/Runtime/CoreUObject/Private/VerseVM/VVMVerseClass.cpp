@@ -230,6 +230,23 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		Environment->TryBindVniType(&Class->GetPackage(), this);
 #endif
+
+#if !UE_BUILD_SHIPPING
+		// Binding replaces the class size with the size of the C++ class, so a property the native side
+		// does not know about keeps the offset Super::Link gave it and can now sit past the end of the
+		// allocation. Nothing else catches that: FInteropUtils::BindDataProperty range checks the
+		// properties it binds, but never sees this one. Creating the CDO then writes through it and
+		// corrupts the heap, far from the cause.
+		const int32 BoundPropertiesSize = GetPropertiesSize();
+		for (const FProperty* Property = PropertyLink; Property != nullptr; Property = Property->PropertyLinkNext)
+		{
+			ensureAlwaysMsgf(Property->GetOffset_ForInternal() + Property->GetSize() <= BoundPropertiesSize,
+				TEXT("Verse class %s is native bound to a C++ class of %d bytes, but property %s ends at %d. ")
+				TEXT("The C++ class is missing a member for it, or it should not have been given a property at all."),
+				*GetName(), BoundPropertiesSize, *Property->GetName(),
+				Property->GetOffset_ForInternal() + Property->GetSize());
+		}
+#endif
 	}
 
 	// For BPVM, we need to set function pointers if not UHT verse native type or we are loading.

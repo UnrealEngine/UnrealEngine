@@ -170,6 +170,7 @@ private:
 	UPackage* FindOrCreateUPackage(const uLang::CAstPackage* Package);
 	void CreateDataProperty(FSolarisScopeBindingData* BindingData, const uLang::CDefinition* Definition, FSolPropertyGenerator& PropertyGenerator, const uLang::CDataDefinition* DataDefinition, bool bIsVirtual = false);
 	void PopulateDataMembersFromInterfaces(FSolarisScopeBindingData* BindingData, const uLang::CClass* SemanticClass, const uLang::TArray<const uLang::CDataDefinition*>& ImmediateOverrides, FSolPropertyGenerator& PropertyGenerator, uLang::TArray<uLang::CClass*>& InheritedInterfaces, uLang::CClass* Interface);
+	bool IsAccessorBackedInterfaceDataMember(const uLang::CDataDefinition& DataMember) const;
 	bool PopulateClassMembers(const uLang::CClass* SemanticClass, const uint32_t PackageRevision);
 	bool PopulateDataMembersFromInterfaceInitializer(FSolarisScopeBindingData* ScopeBindingData, const uLang::CAstPackage* Package, const uLang::CClass* SemanticClass, const uLang::TArray<const uLang::CDataDefinition*>& ImmediateOverrides, uLang::TArray<uLang::CClass*>& InheritedInterfaces, uLang::CClass* Interface);
 	bool PopulateInterfaceDataMemberInitializers(const uLang::CClass* SemanticInterface);
