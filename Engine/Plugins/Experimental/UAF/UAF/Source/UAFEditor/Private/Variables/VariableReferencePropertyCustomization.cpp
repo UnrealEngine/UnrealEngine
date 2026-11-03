@@ -187,19 +187,7 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 			return EFilterVariableResult::Include;
 		}
 
-		for (TWeakObjectPtr<const UUAFRigVMAsset> WeakFilterAsset : FilterAssets)
-		{
-			if (const UUAFRigVMAsset* FilterAsset = WeakFilterAsset.Get())
-			{
-				FSoftObjectPath FilterAssetPath(FilterAsset);
-				if (InVariableReference.GetSoftObjectPath() == FilterAssetPath)
-				{
-					return EFilterVariableResult::Include;
-				}
-			}
-		}
-
-		return EFilterVariableResult::Exclude;
+		return IsVariableOwnedByAssets(InVariableReference, FilterAssets) ? EFilterVariableResult::Include : EFilterVariableResult::Exclude;
 	});
 
 	InHeaderRow
