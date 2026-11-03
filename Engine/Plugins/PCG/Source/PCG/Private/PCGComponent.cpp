@@ -41,6 +41,7 @@
 #include "Engine/Level.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Kismet/GameplayStatics.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComponent)
@@ -2198,6 +2199,11 @@ void UPCGComponent::OnRegister()
 
 TStructOnScope<FActorComponentInstanceData> UPCGComponent::GetComponentInstanceData() const
 {
+#if WITH_EDITOR
+	// Cache copies must survive undo of the transaction that captures them.
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+#endif
+
 	TStructOnScope<FActorComponentInstanceData> InstanceData = MakeStructOnScope<FActorComponentInstanceData, FPCGComponentInstanceData>(this);
 	return InstanceData;
 }
@@ -2571,6 +2577,25 @@ void UPCGComponent::PostEditUndo()
 	{
 		ChangeTransientState(CurrentEditingMode);
 		LastEditingModePriorToUndo = CurrentEditingMode;
+	}
+
+	if (IsValid(GraphInstance))
+	{
+		if (IsValid(this))
+		{
+			// An instance-added component can be restored without its graph instance participating in the transaction.
+			GraphInstance->SetupCallbacks();
+			if (!GraphInstance->OnGraphChangedDelegate.IsBoundToObject(this))
+			{
+				GraphInstance->OnGraphChangedDelegate.AddUObject(this, &UPCGComponent::OnGraphChanged);
+			}
+		}
+		else
+		{
+			// Undoing creation or redoing deletion does not call OnComponentDestroyed.
+			GraphInstance->OnGraphChangedDelegate.RemoveAll(this);
+			GraphInstance->TeardownCallbacks();
+		}
 	}
 
 	UpdateTrackingCache();
