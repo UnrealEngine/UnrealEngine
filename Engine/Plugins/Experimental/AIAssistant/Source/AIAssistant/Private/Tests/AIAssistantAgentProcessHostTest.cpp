@@ -75,13 +75,17 @@ BEGIN_DEFINE_SPEC(FAIAssistantAgentProcessHostTest,
 		explicit FHarness(
 			const FString& McpServersRawJson = FString(),
 			bool bConfigureAgent = true,
-			TOptional<FString> InEditorMcpServers = {}) :
+			TOptional<FString> InEditorMcpServers = {},
+			TArray<FString> AgentArguments = {},
+			const FString& AgentCommand = ConfiguredCommand) :
 			EditorMcpServers(MoveTemp(InEditorMcpServers))
 		{
 			FConfig Config;
 			if (bConfigureAgent)
 			{
-				Config.Agent.Emplace().Command = ConfiguredCommand;
+				FAgentConfig& Agent = Config.Agent.Emplace();
+				Agent.Command = AgentCommand;
+				Agent.Arguments = MoveTemp(AgentArguments);
 			}
 			Config.McpServersRawJson = McpServersRawJson;
 
@@ -156,6 +160,14 @@ BEGIN_DEFINE_SPEC(FAIAssistantAgentProcessHostTest,
 		{
 			return Events().FilterByPredicate(
 				[&Kind](const FAgentProcessEvent& Event) -> bool { return Event.Kind == Kind; });
+		}
+
+		// The key the host sends with an environment reply, or unset when there is no reply.
+		TOptional<FString> AgentKey()
+		{
+			Environment(TEXT("7"));
+			const TArray<FAgentProcessEvent> Replies = EventsOfKind(TEXT("environment"));
+			return Replies.Num() == 1 ? Replies[0].AgentKey : TOptional<FString>();
 		}
 
 		// Declare dependencies before Host so they remain alive during its destructor.
@@ -252,6 +264,74 @@ void FAIAssistantAgentProcessHostTest::Define()
 					TEXT("\"mcpServers\":") + ConfiguredMcpServers));
 			// The editor branch logs its descriptor, so configured servers must never reach it.
 			TestEqual(TEXT("NumFinderCalls"), Harness.NumFindEditorMcpServersCalls, 0);
+		});
+
+		It(TEXT("Names the configured agent by a key that holds no part of its command line"),
+			[this]() -> void
+		{
+			FHarness Harness{
+				ConfiguredMcpServers, /*bConfigureAgent=*/true, /*InEditorMcpServers=*/{},
+				{TEXT("--agent-argument")}};
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			const FString Key = Harness.AgentKey().Get(FString());
+			if (!TestEqual(TEXT("NumReplies"), Harness.Executor.ExecutedJavaScriptText.Num(), 1))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("KeyLength"), Key.Len(), 40);
+			const FString& Reply = Harness.Executor.ExecutedJavaScriptText[0];
+			// The page reads this key, and reading it back through the same struct would hide a
+			// rename.
+			TestTrue(TEXT("NamesAgentKey"), Reply.Contains(TEXT("\"agentKey\":\"") + Key));
+			TestFalse(TEXT("CarriesCommand"), Reply.Contains(ConfiguredCommand));
+			TestFalse(TEXT("CarriesArgument"), Reply.Contains(TEXT("--agent-argument")));
+		});
+
+		It(TEXT("Keeps the agent key while the agent stays and changes it with the command line"),
+			[this]() -> void
+		{
+			auto KeyFor = [this](const FString& Command, TArray<FString> Arguments) -> FString
+			{
+				FHarness Harness{
+					ConfiguredMcpServers, /*bConfigureAgent=*/true, /*InEditorMcpServers=*/{},
+					MoveTemp(Arguments), Command};
+				if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+				{
+					return FString();
+				}
+				const TOptional<FString> Key = Harness.AgentKey();
+				TestTrue(TEXT("HasAgentKey"), Key.IsSet());
+				return Key.Get(FString());
+			};
+			const FString Key = KeyFor(ConfiguredCommand, {TEXT("a"), TEXT("b")});
+
+			TestEqual(TEXT("SameAgent"), KeyFor(ConfiguredCommand, {TEXT("a"), TEXT("b")}), Key);
+			TestNotEqual(
+				TEXT("OtherCommand"), KeyFor(TEXT("other-agent"), {TEXT("a"), TEXT("b")}), Key);
+			TestNotEqual(
+				TEXT("OtherArguments"), KeyFor(ConfiguredCommand, {TEXT("a"), TEXT("c")}), Key);
+			TestNotEqual(TEXT("ArgumentsJoined"), KeyFor(ConfiguredCommand, {TEXT("a b")}), Key);
+		});
+
+		It(TEXT("Sends no agent key when no agent is configured"), [this]() -> void
+		{
+			FHarness Harness{ConfiguredMcpServers, /*bConfigureAgent=*/false};
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			TestFalse(TEXT("HasAgentKey"), Harness.AgentKey().IsSet());
+			if (!TestEqual(TEXT("NumReplies"), Harness.Executor.ExecutedJavaScriptText.Num(), 1))
+			{
+				return;
+			}
+			TestFalse(
+				TEXT("NamesAgentKey"),
+				Harness.Executor.ExecutedJavaScriptText[0].Contains(TEXT("agentKey")));
 		});
 
 		It(TEXT("Answers with no MCP server when configuration lists none on purpose"),
