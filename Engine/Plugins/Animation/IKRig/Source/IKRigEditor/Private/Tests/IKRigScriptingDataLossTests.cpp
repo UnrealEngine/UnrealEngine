@@ -480,8 +480,8 @@ bool FIKRigBatchRetargetOverrideSetTest::RunTest(const FString& Parameters)
 	Fixture.Controller->SetRetargetOpEnabled(OpIndex, false);
 
 	// a set that overrides something else about the op, and a set that has the enabling set as its parent
-	const FName OtherSet = Fixture.Controller->AddNewRetargetOverrideSet(TEXT("LimitTheLOD"));
-	TestTrue(TEXT("The Max LOD override was added"), Fixture.Controller->AddPropertyOverrideToOp(OtherSet, OpName, TEXT("MaxLOD")));
+	const FName OtherSet = Fixture.Controller->AddNewRetargetOverrideSet(TEXT("ChangeTheScaleCopy"));
+	TestTrue(TEXT("The Copy Scale override was added"), Fixture.Controller->AddPropertyOverrideToOp(OtherSet, OpName, TEXT("bCopyScale")));
 	const FName ChildSet = Fixture.Controller->AddNewRetargetOverrideSet(TEXT("ChildOfTheEnablingSet"));
 	TestTrue(TEXT("The child set was parented to the enabling set"), Fixture.Controller->SetParentOverrideSet(ChildSet, EnablingSet));
 
@@ -545,12 +545,12 @@ bool FIKRigBatchRetargetOverrideReadyTest::RunTest(const FString& Parameters)
 	Fixture.Controller->SetRetargetOpEnabled(PinOpIndex, false);
 	const FName PinOpName = Fixture.Controller->GetOpName(PinOpIndex);
 
-	// a set that overrides the IK Rig of the chains op, which can change what it needs to run, and a set that only overrides the Max LOD of the
+	// a set that overrides the IK Rig of the chains op, which can change what it needs to run, and a set that only overrides the Copy Scale of the
 	// disabled pin bone op, which cannot make either of them run
 	const FName IKRigSet = Fixture.Controller->AddNewRetargetOverrideSet(TEXT("UseAnotherIKRig"));
 	TestTrue(TEXT("The IK Rig override was added"), Fixture.Controller->AddPropertyOverrideToOp(IKRigSet, ChainsOpName, TEXT("IKRigAsset")));
-	const FName PinSet = Fixture.Controller->AddNewRetargetOverrideSet(TEXT("LimitThePinBoneLOD"));
-	TestTrue(TEXT("The Max LOD override was added"), Fixture.Controller->AddPropertyOverrideToOp(PinSet, PinOpName, TEXT("MaxLOD")));
+	const FName PinSet = Fixture.Controller->AddNewRetargetOverrideSet(TEXT("ChangeThePinBoneScaleCopy"));
+	TestTrue(TEXT("The Copy Scale override was added"), Fixture.Controller->AddPropertyOverrideToOp(PinSet, PinOpName, TEXT("bCopyScale")));
 
 	// the set holds no animation (a skeleton is not one), so a run that is not refused stops before it duplicates anything, so the test cannot
 	// write assets, and what matters is which check stops it
@@ -572,7 +572,7 @@ bool FIKRigBatchRetargetOverrideReadyTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Ops that cannot run with no override set return nothing"), NumResults, 0);
 	TestTrue(TEXT("Ops that cannot run with no override set are refused"), Raised.Contains(TEXT("RunBatchRetarget")) && Raised.Contains(TEXT("none of its enabled ops can run")));
 
-	// a set that only touches the other op does not help the chains op, and the Max LOD does not enable the pin bone op
+	// a set that only touches the other op does not help the chains op, and the Copy Scale does not enable the pin bone op
 	Raised = RunBatch({ PinSet });
 	TestTrue(TEXT("A set that overrides neither op in a way that helps is still refused"), Raised.Contains(TEXT("RunBatchRetarget")) && Raised.Contains(TEXT("none of its enabled ops can run")));
 
