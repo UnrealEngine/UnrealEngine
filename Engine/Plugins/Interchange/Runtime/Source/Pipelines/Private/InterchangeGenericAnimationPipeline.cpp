@@ -934,7 +934,9 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 
 		BaseNodeContainer->IterateNodeChildren(RootJointUid, [&AnimSequenceFactoryNode, &CustomAttributeNamesToImport](const UInterchangeBaseNode* Node)
 			{
-				if (const UInterchangeBoneNode* JointNode = Cast<UInterchangeBoneNode>(Node))
+				//Accept any skeleton scene node (UInterchangeTransformNode), not just UInterchangeBoneNode: 
+				// rigid-mesh animation produces an AnimSequence whose skeleton node keeps its SceneNode specialization.
+				if (const UInterchangeTransformNode* JointNode = Cast<UInterchangeTransformNode>(Node))
 				{
 					using namespace UE::Interchange;
 
