@@ -29,8 +29,7 @@
 
 TArray<double> UCurveEditorGaussianFilter::CalculateKernel(int32 InKernelWidth)
 {
-	// Only the details panel applies KernelWidth's ClampMin/ClampMax; below 3 there is no kernel, or a zero sigma
-	const int32 KernelWidth = ((FMath::Clamp(InKernelWidth, 3, 9999) / 2) * 2) + 1; //make sure it's odd
+	const int32 KernelWidth = ((InKernelWidth / 2) * 2) + 1; //make sure it's odd
 	double Sigma = ((double)(KernelWidth) - 1.0) / 6.0; //99% is 6sigma
 	TArray<double> Kernel;
 	Kernel.SetNum(KernelWidth);
@@ -67,9 +66,7 @@ double UCurveEditorGaussianFilter::ApplyKernel(int32 PositionIndex,const TArray<
 
 		++KernelIndex;
 	}
-	// A narrow kernel samples too little of the curve to sum to one (width 3 sums to about 1.22), so always normalize to
-	// keep a flat curve flat
-	if (TotalWeight > 0.0)
+	if (TotalWeight < 0.9999 && TotalWeight > 0.0)
 	{
 		Sum *= (1.0 / TotalWeight);
 	}

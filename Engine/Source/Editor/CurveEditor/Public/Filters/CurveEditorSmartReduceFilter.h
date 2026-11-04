@@ -63,7 +63,6 @@ public:
 		const bool bNeedToTestExisting, FKeyHandleSet& OutHandleSet);
 protected:
 	void ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor, const TMap<FCurveModelID, FKeyHandleSet>& InKeysToOperateOn, TMap<FCurveModelID, FKeyHandleSet>& OutKeysToSelect) override;
-	virtual bool CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor) override;
 
 public:
 
