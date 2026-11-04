@@ -26,7 +26,7 @@ class CSymbol;
 class CSymbolTable : public CSharedMix
 {
 public:
-    /// @param NumHashBuckets How many hash buckets are used for lookup by text (use 0 to disable text lookup)
+    /// @param NumHashBuckets How many hash buckets are used for lookup by text initially, doubled as symbols are added (use 0 to disable text lookup)
     /// @param IdChunkShift   2^IdChunkShift pointers are stored in a chunk for lookup by id (use 0 to disable id lookup)
     UE_API CSymbolTable(uint32_t NumHashBuckets = 1024, uint32_t IdChunkShift = 10);
 
@@ -58,7 +58,7 @@ private:
     /// The string is stored in the memory following this data structure
     struct SEntry
     {
-        SEntry*     _HashNext;         ///< Next entry with the same hash
+        SEntry*     _HashNext;         ///< Next entry in the same hash bucket
         SymbolId    _Id;               ///< The ID of this symbol
         uint32_t    _ByteLength : 31;  ///< Length of text string in bytes
         uint32_t    _bIsGenerated : 1; ///< Whether the symbol is generated.
@@ -75,8 +75,8 @@ private:
         }
     };
 
-    UE_API uint32_t       GetBucketIndex(const CUTF8StringView& Text) const;
-    UE_API const SEntry * AddInternal(const CUTF8StringView& Text, uint32_t BucketIndex, bool bIsGenerated);
+    UE_API const SEntry * AddInternal(const CUTF8StringView& Text, uint32_t Hash, bool bIsGenerated);
+    UE_API void           GrowHashBuckets();
     UE_API const SEntry * FindOrAddInternal(const CUTF8StringView& Text, bool bIsGenerated);
 
     // No copying allowed

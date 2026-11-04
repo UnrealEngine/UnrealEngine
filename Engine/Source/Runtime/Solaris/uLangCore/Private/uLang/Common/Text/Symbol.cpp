@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "uLang/Common/Text/Symbol.h"
-#include "uLang/Common/Misc/CRC.h"
+#include "Hash/xxhash.h"
 #include <cstddef>
 
 namespace uLang
@@ -33,12 +33,31 @@ CSymbolTable::~CSymbolTable()
     }
 }
 
-uint32_t CSymbolTable::GetBucketIndex(const CUTF8StringView & Text) const
+static uint32_t HashText(const CUTF8StringView & Text)
 {
-    return CCRC16::Generate(Text._Begin, Text._End) & (_HashBuckets.Num() - 1);
+    return uint32_t(FXxHash64::HashBuffer(Text._Begin, uint64_t(Text.ByteLen())).Hash);
 }
 
-const CSymbolTable::SEntry * CSymbolTable::AddInternal(const CUTF8StringView & Text, uint32_t BucketIndex, bool bIsGenerated)
+void CSymbolTable::GrowHashBuckets()
+{
+    const uint32_t NewNumBuckets = uint32_t(_HashBuckets.Num()) * 2;
+    TArray<SEntry*> NewHashBuckets;
+    NewHashBuckets.AddZeroed(NewNumBuckets);
+    for (SEntry* Entry : _HashBuckets)
+    {
+        while (Entry)
+        {
+            SEntry* Next = Entry->_HashNext;
+            SEntry*& HeadEntry = NewHashBuckets[HashText(Entry->AsStringView()) & (NewNumBuckets - 1)];
+            Entry->_HashNext = HeadEntry;
+            HeadEntry = Entry;
+            Entry = Next;
+        }
+    }
+    _HashBuckets = Move(NewHashBuckets);
+}
+
+const CSymbolTable::SEntry * CSymbolTable::AddInternal(const CUTF8StringView & Text, uint32_t Hash, bool bIsGenerated)
 {
     // Allocate a new entry
     const uint32_t ByteLength = Text.ByteLen();
@@ -57,12 +76,16 @@ const CSymbolTable::SEntry * CSymbolTable::AddInternal(const CUTF8StringView & T
     memcpy(NewEntry->_Data, Text._Begin, ByteLength);
     NewEntry->_Data[ByteLength] = 0; // Add null terminator
 
-    // Add to hash bucket
+    // Add to hash bucket, keeping at most one entry per bucket on average
     if (_HashBuckets.Num())
     {
-        SEntry *& HeadEntry = _HashBuckets[BucketIndex];
+        SEntry *& HeadEntry = _HashBuckets[Hash & (_HashBuckets.Num() - 1)];
         NewEntry->_HashNext = HeadEntry;
         HeadEntry = NewEntry;
+        if (NewId > uint32_t(_HashBuckets.Num()))
+        {
+            GrowHashBuckets();
+        }
     }
 
     // Also add to id lookup table
@@ -94,13 +117,13 @@ const CSymbolTable::SEntry * CSymbolTable::FindOrAddInternal(const CUTF8StringVi
     }
 
     // Otherwise look it up in the table
-    uint32_t BucketIndex = GetBucketIndex(Text);
-    for (SEntry * Entry = _HashBuckets[BucketIndex]; Entry; Entry = Entry->_HashNext)
+    const uint32_t Hash = HashText(Text);
+    for (SEntry * Entry = _HashBuckets[Hash & (_HashBuckets.Num() - 1)]; Entry; Entry = Entry->_HashNext)
     {
         if (Entry->AsStringView() == Text && !!Entry->_bIsGenerated == bIsGenerated) return Entry;
     }
 
-    return AddInternal(Text, BucketIndex, bIsGenerated);
+    return AddInternal(Text, Hash, bIsGenerated);
 }
 
 TOptional<CSymbol> CSymbolTable::Find(const CUTF8StringView & Text, bool bIsGenerated) const
@@ -112,8 +135,8 @@ TOptional<CSymbol> CSymbolTable::Find(const CUTF8StringView & Text, bool bIsGene
     }
 
     // Otherwise look it up in the table
-    uint32_t BucketIndex = GetBucketIndex(Text);
-    for (SEntry * Entry = _HashBuckets[BucketIndex]; Entry; Entry = Entry->_HashNext)
+    const uint32_t Hash = HashText(Text);
+    for (SEntry * Entry = _HashBuckets[Hash & (_HashBuckets.Num() - 1)]; Entry; Entry = Entry->_HashNext)
     {
         if (Entry->AsStringView() == Text && !!Entry->_bIsGenerated == bIsGenerated) return CSymbol(Entry);
     }
