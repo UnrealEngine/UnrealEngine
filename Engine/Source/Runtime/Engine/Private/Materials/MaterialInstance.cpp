@@ -296,6 +296,121 @@ namespace MaterialInstance_Private
 }
 #endif
 
+namespace UE::MaterialLOD
+{
+	/** Substitution happens at scene proxy creation, so any of these recreates all render state. */
+	static bool GMaterialLODEnabled = false;
+	static FAutoConsoleVariableRef CVarMaterialLODEnabled(
+		TEXT("r.MaterialLOD.Enabled"),
+		GMaterialLODEnabled,
+		TEXT("When set, meshes render with their material's UMaterialInstance::LODMaterial once below\n")
+		TEXT("r.MaterialLOD.ScreenSize on screen. Off by default and opted into per platform."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+		{
+			FGlobalComponentRecreateRenderStateContext RecreateComponentsRenderState;
+		}),
+		ECVF_RenderThreadSafe);
+
+#if !UE_BUILD_SHIPPING
+	static int32 GMaterialLODDebugMode = (int32)EMaterialLODDebugMode::None;
+	static FAutoConsoleVariableRef CVarMaterialLODDebugMode(
+		TEXT("r.MaterialLOD.DebugMode"),
+		GMaterialLODDebugMode,
+		TEXT("Replaces the screen size substitution with a debug one. Ignored unless r.MaterialLOD.Enabled is set.\n")
+		TEXT("Changing this recreates all render state, but does not recolour stand-ins already realised from the\n")
+		TEXT("building table, so mode 3 has to be set before the level loads.\n")
+		TEXT("0: off (default)\n")
+		TEXT("1: render the LODs r.MaterialLOD.DebugLODIndex selects with the default (grey) material\n")
+		TEXT("2: render the LODs r.MaterialLOD.DebugLODIndex selects with the material's UMaterialInstance::LODMaterial\n")
+		TEXT("3: as 2, but generated building stand-ins render flat red, to show which surfaces have one"),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+		{
+			FGlobalComponentRecreateRenderStateContext RecreateComponentsRenderState;
+		}),
+		ECVF_RenderThreadSafe);
+
+	static int32 GMaterialLODDebugLODIndex = -1;
+	static FAutoConsoleVariableRef CVarMaterialLODDebugLODIndex(
+		TEXT("r.MaterialLOD.DebugLODIndex"),
+		GMaterialLODDebugLODIndex,
+		TEXT("Which LODs r.MaterialLOD.DebugMode applies to.\n")
+		TEXT("-1: the last LOD only (default)\n")
+		TEXT(">=0: that LOD index and every deeper LOD"),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+		{
+			FGlobalComponentRecreateRenderStateContext RecreateComponentsRenderState;
+		}),
+		ECVF_RenderThreadSafe);
+#endif
+
+	static float GMaterialLODScreenSize = 0.023f;
+	static FAutoConsoleVariableRef CVarMaterialLODScreenSize(
+		TEXT("r.MaterialLOD.ScreenSize"),
+		GMaterialLODScreenSize,
+		TEXT("Screen size below which meshes render with their material's LODMaterial, in the same units as mesh LOD\n")
+		TEXT("screen sizes (projected bounds diameter relative to the screen). 0.023 is roughly 25 pixels at 1080p."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+		{
+			FGlobalComponentRecreateRenderStateContext RecreateComponentsRenderState;
+		}),
+		ECVF_RenderThreadSafe);
+
+	bool IsEnabled()
+	{
+		return GMaterialLODEnabled;
+	}
+
+#if !UE_BUILD_SHIPPING
+	EMaterialLODDebugMode GetDebugMode()
+	{
+		if (!GMaterialLODEnabled)
+		{
+			return EMaterialLODDebugMode::None;
+		}
+
+		// Clamped rather than cast, so every value names an enumerator.
+		return (EMaterialLODDebugMode)FMath::Clamp(GMaterialLODDebugMode,
+			(int32)EMaterialLODDebugMode::None, (int32)EMaterialLODDebugMode::ForceLODMaterialDebugColor);
+	}
+
+	int32 GetDebugLODIndex()
+	{
+		return GMaterialLODDebugLODIndex;
+	}
+#endif
+
+	float GetScreenSize()
+	{
+		return GMaterialLODScreenSize;
+	}
+
+	UMaterialInterface* GetLODMaterial(UMaterialInterface* Material)
+	{
+		if (!GMaterialLODEnabled)
+		{
+			return nullptr;
+		}
+
+		constexpr int32 MaxParentDepth = 8;
+		int32 Depth = 0;
+		for (UMaterialInstance* Instance = Cast<UMaterialInstance>(Material);
+			Instance != nullptr && Depth < MaxParentDepth;
+			Instance = Cast<UMaterialInstance>(Instance->Parent), ++Depth)
+		{
+			// A stand-in never gets a stand-in of its own, at any level of the chain.
+			if (Instance->bIsLODMaterial)
+			{
+				return nullptr;
+			}
+			if (Instance->LODMaterial)
+			{
+				return Instance->LODMaterial;
+			}
+		}
+		return nullptr;
+	}
+}
+
 DECLARE_CYCLE_STAT(TEXT("MaterialInstance CopyMatInstParams"), STAT_MaterialInstance_CopyMatInstParams, STATGROUP_Shaders);
 DECLARE_CYCLE_STAT(TEXT("MaterialInstance Serialize"), STAT_MaterialInstance_Serialize, STATGROUP_Shaders);
 DECLARE_CYCLE_STAT(TEXT("MaterialInstance CopyUniformParamsInternal"), STAT_MaterialInstance_CopyUniformParamsInternal, STATGROUP_Shaders);

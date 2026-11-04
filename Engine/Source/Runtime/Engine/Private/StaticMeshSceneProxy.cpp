@@ -18,6 +18,7 @@
 #include "Engine/MapBuildDataRegistry.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "Materials/MaterialInstance.h"
 #include "MaterialShared.h"
 #include "Engine/MaterialOverlayHelper.h"
 #include "Engine/StaticMesh.h"
@@ -183,6 +184,50 @@ static TAutoConsoleVariable<float> CVarRayTracingStaticMeshesWPOCullingRadius(
 	12000.0f, // 120 m
 	TEXT("Do not evaluate world position offset for static meshes outside of this radius in ray tracing effects (default = 12000 (120m))"));
 
+namespace
+{
+	/** True when LODMaterials are substituted below r.MaterialLOD.ScreenSize, rather than off or forced by a debug mode. */
+	bool IsMaterialLODBelowScreenSize()
+	{
+		return UE::MaterialLOD::IsEnabled() && UE::MaterialLOD::GetDebugMode() == EMaterialLODDebugMode::None;
+	}
+
+	/** Applies r.MaterialLOD.DebugMode, which substitutes by LOD index rather than by screen size. */
+	IMaterial* ResolveMaterialForMeshLOD(
+		IMaterial* Material,
+		int32 MeshLODIndex,
+		int32 LODCount)
+	{
+#if !UE_BUILD_SHIPPING
+		const EMaterialLODDebugMode DebugMode = UE::MaterialLOD::GetDebugMode();
+		if (DebugMode == EMaterialLODDebugMode::None || !Material)
+		{
+			return Material;
+		}
+
+		const int32 FirstAffectedLOD = UE::MaterialLOD::GetDebugLODIndex();
+		const bool bLODMatches = (FirstAffectedLOD < 0)
+			? (MeshLODIndex == LODCount - 1)
+			: (MeshLODIndex >= FirstAffectedLOD);
+		if (!bLODMatches)
+		{
+			return Material;
+		}
+
+		if (DebugMode == EMaterialLODDebugMode::ForceDefaultMaterial)
+		{
+			return UMaterial::GetDefaultMaterial(MD_Surface);
+		}
+
+		if (UMaterialInterface* LODMaterial = UE::MaterialLOD::GetLODMaterial(Material->GetSourceAsset()))
+		{
+			return LODMaterial;
+		}
+#endif
+
+		return Material;
+	}
+}
 
 bool ShouldStaticMeshEvaluateWPOInRayTracing(FVector ViewCenter, const FBoxSphereBounds& Bounds)
 {
@@ -1407,6 +1452,26 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 				const FStaticMeshLODResources& LODModel = RenderData->LODResources[LODIndex];
 				float ScreenSize = GetScreenSize(LODIndex);
 
+				// A LOD that straddles the screen size threshold is submitted twice: the regular batches above the
+				// threshold, and material LOD batches as a virtual LOD (index NumLODs + LODIndex) below it, so LOD
+				// selection swaps the material at the threshold.
+				float MaterialLODScreenSize = 0.0f;
+				if (IsMaterialLODBelowScreenSize())
+				{
+					for (const FLODInfo::FSectionInfo& SectionInfo : LODs[LODIndex].Sections)
+					{
+						if (SectionInfo.LODMaterial)
+						{
+							// Scaled, because it is emitted as a batch Min/MaxScreenSize next to values that have
+							// been through GetScreenSize(), which applies this same factor. The factor is virtual
+							// and instanced static meshes override it, so leaving it raw puts the split at the
+							// wrong distance on exactly the geometry that batches buildings together.
+							MaterialLODScreenSize = UE::MaterialLOD::GetScreenSize() * GetLodScreenSizeScale();
+							break;
+						}
+					}
+				}
+
 				bool bUseUnifiedMeshForShadow = false;
 				bool bUseUnifiedMeshForDepth = false;
 
@@ -1523,7 +1588,30 @@ void FStaticMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* PD
 								MeshBatch.CastShadow &= !bUseUnifiedMeshForShadow;
 								MeshBatch.bUseAsOccluder &= !bUseUnifiedMeshForDepth;
 								MeshBatch.bUseForDepthPass &= !bUseUnifiedMeshForDepth;
+								if (MaterialLODScreenSize > 0.0f)
+								{
+									// The material LOD batch below takes over under the threshold (GPU per-instance LOD selection).
+									MeshBatch.Elements[0].MinScreenSize = MaterialLODScreenSize;
+								}
 								PDI->DrawMesh(MeshBatch, ScreenSize);
+							}
+
+							if (MaterialLODScreenSize > 0.0f)
+							{
+								// Same geometry, cheaper material, submitted as a virtual LOD.
+								FMeshBatch MaterialLODMeshBatch(BaseMeshBatch);
+								if (Section.LODMaterial)
+								{
+									MaterialLODMeshBatch.MaterialRenderProxy = Section.LODMaterial->GetRenderProxy();
+								}
+								MaterialLODMeshBatch.LODIndex = (int8)(NumLODs + LODIndex);
+								MaterialLODMeshBatch.Elements[0].MaxScreenSize = MaterialLODScreenSize;
+								MaterialLODMeshBatch.CastShadow &= !bUseUnifiedMeshForShadow;
+								MaterialLODMeshBatch.bUseAsOccluder &= !bUseUnifiedMeshForDepth;
+								MaterialLODMeshBatch.bUseForDepthPass &= !bUseUnifiedMeshForDepth;
+								MaterialLODMeshBatch.MeshIdInPrimitive += LODModel.Sections.Num() * 2;
+
+								PDI->DrawMesh(MaterialLODMeshBatch, MaterialLODScreenSize);
 							}
 
 							// negative cull distance disables overlay rendering
@@ -2641,7 +2729,7 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 		FSectionInfo SectionInfo;
 
 		// Determine the material applied to this element of the LOD.
-		SectionInfo.Material = InProxyDesc.GetMaterial(Section.MaterialIndex);
+		SectionInfo.Material = ResolveMaterialForMeshLOD(InProxyDesc.GetMaterial(Section.MaterialIndex), LODIndex, MeshRenderData->LODResources.Num());
 		SectionInfo.OverlayMaterial = FMaterialOverlayHelper::GetOverlayMaterial(ProxyMaterialSlotsOverlayMaterial, Section.MaterialIndex);
 		SectionInfo.MaterialIndex = Section.MaterialIndex;
 
@@ -2670,6 +2758,48 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 			if (SectionInfo.OverlayMaterial)
 			{
 				SectionInfo.OverlayMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
+			}
+		}
+
+		// Classify this LOD against the screen size threshold: a LOD only ever used below it renders entirely with
+		// the LOD material, leaving geometry LOD selection untouched; the LOD that straddles the threshold is split
+		// in DrawStaticElements.
+		if (IsMaterialLODBelowScreenSize())
+		{
+			UMaterialInterface* LODMaterial = UE::MaterialLOD::GetLODMaterial(SectionInfo.Material->GetSourceAsset());
+
+			// The same checks the section material went through above, because the stand-in is swapped in after
+			// they ran. Without this a stand-in whose base lacks static mesh usage - or static lighting usage on a
+			// lightmapped mesh - is drawn with no matching vertex factory permutation and no fallback.
+			if (LODMaterial
+				&& (!LODMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_StaticMesh)
+					|| (bHasSurfaceStaticLighting && !LODMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_StaticLighting))))
+			{
+				LODMaterial = nullptr;
+			}
+
+			if (LODMaterial)
+			{
+				const int32 LODCount = MeshRenderData->LODResources.Num();
+				const float MaterialLODScreenSize = UE::MaterialLOD::GetScreenSize();
+				const float ThisLODScreenSize = MeshRenderData->ScreenSize[LODIndex].GetValue();
+				const float NextLODScreenSize = (LODIndex + 1 < LODCount) ? MeshRenderData->ScreenSize[LODIndex + 1].GetValue() : 0.0f;
+				// The first renderable LOD also covers all screen sizes above its own (e.g. cooked MinLOD stripping).
+				const bool bFirstRenderableLOD = (LODIndex == InClampedMinLOD);
+
+				if (MaterialLODScreenSize <= NextLODScreenSize)
+				{
+					// Threshold below this LOD's whole range: always the regular material.
+				}
+				else if (!bFirstRenderableLOD && MaterialLODScreenSize >= ThisLODScreenSize)
+				{
+					SectionInfo.Material = LODMaterial;
+					SectionAsset = LODMaterial;
+				}
+				else
+				{
+					SectionInfo.LODMaterial = LODMaterial;
+				}
 			}
 		}
 

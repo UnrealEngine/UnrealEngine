@@ -750,6 +750,13 @@ class UMaterialInstance : public UMaterialInterface
 	UPROPERTY(EditAnywhere, Category = MaterialInstance)
 	FMaterialOverrideNanite NaniteOverrideMaterial;
 
+	/** Cheaper stand-in to render with when the mesh is small on screen (see r.MaterialLOD.ScreenSize). */
+	UPROPERTY(EditAnywhere, Category = LODSettings)
+	TObjectPtr<class UMaterialInstance> LODMaterial;
+	/** True when this instance IS a stand-in, so a stand-in is never substituted for a stand-in. */
+	UPROPERTY(EditAnywhere, Category = LODSettings)
+	bool bIsLODMaterial = false;
+
 #if WITH_EDITORONLY_DATA
 	ENGINE_API const FStaticParameterSetEditorOnlyData& GetEditorOnlyStaticParameters() const;
 #endif // WITH_EDITORONLY_DATA

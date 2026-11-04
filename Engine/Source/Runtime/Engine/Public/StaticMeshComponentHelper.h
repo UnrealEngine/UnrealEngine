@@ -287,6 +287,14 @@ void FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(const T& Component, 
 		ComponentParams.MaterialInterface = MaterialAsset;
 		ComponentParams.VertexFactoryDataList = VFsPerMaterial.VertexFactoryDataList;
 		ComponentParams.PSOPrecacheParams = PrecachePSOParams;
+
+		if (UMaterialInterface* LODMaterial = UE::MaterialLOD::GetLODMaterial(MaterialAsset))
+		{
+			FMaterialInterfacePSOPrecacheParams& LODParams = OutParams[OutParams.AddDefaulted()];
+			LODParams.MaterialInterface = LODMaterial;
+			LODParams.VertexFactoryDataList = VFsPerMaterial.VertexFactoryDataList;
+			LODParams.PSOPrecacheParams = PrecachePSOParams;
+		}
 	}
 
 	//Add all overlay materials

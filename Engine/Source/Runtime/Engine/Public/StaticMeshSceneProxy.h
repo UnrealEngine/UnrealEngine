@@ -240,6 +240,14 @@ protected:
 			
 			/** The overlay material with which to render a second time this section. */
 			IMaterial* OverlayMaterial = nullptr;
+
+			/**
+			 * The cheaper material for the extra batch submitted below r.MaterialLOD.ScreenSize, set only on the LOD
+			 * whose screen-size range crosses the threshold. That LOD is submitted twice and the GPU culls by screen
+			 * size per view and per instance, so both materials have to be resident. A LOD sitting entirely below the
+			 * threshold has a static answer and is folded into Material instead, leaving this null.
+			 */
+			IMaterial* LODMaterial = nullptr;
 		};
 
 		/** Per-section information. */

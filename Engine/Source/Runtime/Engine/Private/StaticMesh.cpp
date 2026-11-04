@@ -108,6 +108,7 @@
 #include "Streaming/StaticMeshUpdate.h"
 #include "Streaming/TextureStreamingHelpers.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "Materials/MaterialInstance.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMesh)
 
@@ -10944,6 +10945,18 @@ void UStaticMesh::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, TF
 		for (TConstSetBitIterator<TInlineAllocator<2>> It(UsedMaterialIndices); It; ++It)
 		{
 			OutMaterials.Add(OverrideMaterial(It.GetIndex()));
+		}
+	}
+
+	// Each slot material's stand-in counts as used: it is what streaming and PSO precaching have to know about
+	// once the mesh draws with it. AddUnique because slots can share a stand-in, and a stand-in can be a slot
+	// material in its own right - the list built above holds each material once and this keeps it that way.
+	const int32 NumSlotMaterials = OutMaterials.Num();
+	for (int32 MaterialIndex = 0; MaterialIndex < NumSlotMaterials; ++MaterialIndex)
+	{
+		if (UMaterialInterface* LODMaterial = UE::MaterialLOD::GetLODMaterial(OutMaterials[MaterialIndex]))
+		{
+			OutMaterials.AddUnique(LODMaterial);
 		}
 	}
 }

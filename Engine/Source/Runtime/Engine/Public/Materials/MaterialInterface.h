@@ -74,6 +74,45 @@ struct FStreamingRenderAssetPrimitiveInfo;
 
 typedef TArray<FMaterialResource*> FMaterialResourceDeferredDeletionArray;
 
+/** Set through r.MaterialLOD.DebugMode, which replaces the screen size substitution while it is not None. */
+enum class EMaterialLODDebugMode : int32
+{
+	/** The LODMaterial is substituted once the mesh is below r.MaterialLOD.ScreenSize on screen. */
+	None = 0,
+	/** Render the LODs selected by r.MaterialLOD.DebugLODIndex with the default material. */
+	ForceDefaultMaterial = 1,
+	/** Render the LODs selected by r.MaterialLOD.DebugLODIndex with the material's LODMaterial. */
+	ForceLODMaterial = 2,
+	/** As ForceLODMaterial, but generated building stand-ins render flat red, to show which surfaces have one. */
+	ForceLODMaterialDebugColor = 3,
+};
+
+/** Declared here rather than on UMaterialInstance so the render and PSO paths can reach it without that header. */
+namespace UE::MaterialLOD
+{
+	/** r.MaterialLOD.Enabled */
+	ENGINE_API bool IsEnabled();
+
+	/** r.MaterialLOD.DebugMode, or None while r.MaterialLOD.Enabled is off. Compiled out of shipping builds. */
+#if UE_BUILD_SHIPPING
+	inline EMaterialLODDebugMode GetDebugMode()
+	{
+		return EMaterialLODDebugMode::None;
+	}
+#else
+	ENGINE_API EMaterialLODDebugMode GetDebugMode();
+
+	/** r.MaterialLOD.DebugLODIndex: -1 selects the last LOD only, otherwise that index and every deeper LOD. */
+	ENGINE_API int32 GetDebugLODIndex();
+#endif
+
+	/** r.MaterialLOD.ScreenSize, in the same units as mesh LOD screen sizes. */
+	ENGINE_API float GetScreenSize();
+
+	/** The cheaper material to render Material with when it is small on screen, or null if it has none. */
+	ENGINE_API UMaterialInterface* GetLODMaterial(UMaterialInterface* Material);
+}
+
 /** Enumeration of material usage types. */
 UENUM(BlueprintType)
 enum EMaterialUsage : int
