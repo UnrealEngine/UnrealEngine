@@ -98,7 +98,7 @@ namespace PCGNavigationMeshSamplerTest
 				.SetTransactional(false);
 
 			const FName WorldName = MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), TEXT("PCGNavigationMeshSamplerTestWorld"));
-			World = UWorld::CreateWorld(EWorldType::Editor, /*bInformEngineOfWorld=*/false, WorldName, GetTransientPackage(), /*bAddToRoot=*/true, ERHIFeatureLevel::Num, &InitializationValues);
+			World = UWorld::CreateWorld(EWorldType::Editor, /*bInformEngineOfWorld=*/false, WorldName, GetTransientPackage(), /*bAddToRoot=*/true, SP_NumPlatforms, &InitializationValues);
 
 			// InitWorld only creates the navigation system; initialize it for the editor like UEditorEngine::NewMap does.
 			FNavigationSystem::AddNavigationSystemToWorld(*World, FNavigationSystemRunMode::EditorMode);
