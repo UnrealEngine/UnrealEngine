@@ -94,8 +94,20 @@ namespace UnrealBuildTool
 					_logger.LogWarning("UbaCloud loopback: could not start {Agent}", info.FileName);
 					break;
 				}
-				process.OutputDataReceived += (_, e) => { if (e.Data != null) { _logger.LogDebug("UbaCloud loopback{Index}: {Line}", index, UbaCloudRedactor.Redact(e.Data)); } };
-				process.ErrorDataReceived += (_, e) => { if (e.Data != null) { _logger.LogDebug("UbaCloud loopback{Index}: {Line}", index, UbaCloudRedactor.Redact(e.Data)); } };
+				process.OutputDataReceived += (_, e) =>
+				{
+					if (e.Data != null)
+					{
+						_logger.LogDebug("UbaCloud loopback{Index}: {Line}", index, UbaCloudRedactor.Redact(e.Data));
+					}
+				};
+				process.ErrorDataReceived += (_, e) =>
+				{
+					if (e.Data != null)
+					{
+						_logger.LogDebug("UbaCloud loopback{Index}: {Line}", index, UbaCloudRedactor.Redact(e.Data));
+					}
+				};
 				process.BeginOutputReadLine();
 				process.BeginErrorReadLine();
 				string id = $"loopback{index}-pid{process.Id}";

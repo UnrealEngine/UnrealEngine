@@ -184,7 +184,9 @@ namespace UnrealBuildTool
 		{
 			(byte[] archive, string innerSha) = PackArchive(agentDir, imagesDir);
 			string outerSha = AwsSigV4.Sha256Hex(archive);
-			string bucket = $"uba-cloud-bake-{_config.InstallId}-{Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant()}".ToLowerInvariant();
+#pragma warning disable CA1308 // S3 bucket names must be lowercase
+			string bucket = $"uba-cloud-bake-{_config.InstallId}-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4))}".ToLowerInvariant();
+#pragma warning restore CA1308
 			bucket = bucket.Length > 63 ? bucket[..63] : bucket;
 			const string Key = "bake.tgz";
 			string? builder = null;

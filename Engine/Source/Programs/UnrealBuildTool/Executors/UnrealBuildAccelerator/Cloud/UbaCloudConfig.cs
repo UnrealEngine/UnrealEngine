@@ -2,7 +2,6 @@
 
 using System;
 using EpicGames.Core;
-using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -105,31 +104,106 @@ namespace UnrealBuildTool
 		public static UbaCloudConfig Load(ConfigHierarchy ini, string section, CommandLineArguments? arguments = null)
 		{
 			UbaCloudConfig config = new() { Section = section };
-			if (ini.TryGetValue(section, "Provider", out string? provider) && !String.IsNullOrEmpty(provider)) { config.Provider = provider; }
-			if (ini.TryGetValue(section, "Enabled", out bool enabled)) { config.Enabled = enabled; }
-			if (ini.TryGetValue(section, "Region", out string? region) && !String.IsNullOrEmpty(region)) { config.Region = region; }
-			if (ini.TryGetValue(section, "Profile", out string? profile) && profile != null) { config.Profile = profile; }
-			if (ini.TryGetValue(section, "InstallId", out string? installId) && !String.IsNullOrEmpty(installId)) { config.InstallId = installId; }
-			if (ini.TryGetValue(section, "Endpoint", out string? endpoint) && endpoint != null) { config.Endpoint = endpoint; }
-			if (ini.TryGetValue(section, "LaunchTemplate", out string? template) && template != null) { config.LaunchTemplate = template; }
-			if (ini.TryGetValue(section, "GcpProject", out string? gcpProject) && gcpProject != null) { config.GcpProject = gcpProject; }
-			if (ini.TryGetValue(section, "Zone", out string? zone) && zone != null) { config.Zone = zone; }
-			if (ini.TryGetValue(section, "MachineType", out string? machineType) && !String.IsNullOrEmpty(machineType)) { config.MachineType = machineType; }
-			if (ini.TryGetValue(section, "AzureSubscription", out string? azureSubscription) && azureSubscription != null) { config.AzureSubscription = azureSubscription; }
-			if (ini.TryGetValue(section, "AzureResourceGroup", out string? azureGroup) && azureGroup != null) { config.AzureResourceGroup = azureGroup; }
-			if (ini.TryGetValue(section, "VmSizes", out string? vmSizes) && !String.IsNullOrWhiteSpace(vmSizes)) { config.VmSizes = vmSizes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries); }
-			if (ini.TryGetValue(section, "InstanceTypes", out string? types) && !String.IsNullOrWhiteSpace(types)) { config.InstanceTypes = types.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries); }
-			if (ini.TryGetValue(section, "MaxCores", out int maxCores)) { config.MaxCores = maxCores; }
-			if (ini.TryGetValue(section, "MaxHelpers", out int maxHelpers)) { config.MaxHelpers = maxHelpers; }
-			if (ini.TryGetValue(section, "CoresPerHelper", out int coresPerHelper)) { config.CoresPerHelper = coresPerHelper; }
-			if (ini.TryGetValue(section, "MaxSessionMinutes", out int maxMinutes)) { config.MaxSessionMinutes = maxMinutes; }
-			if (ini.TryGetValue(section, "MonthlyBudgetUsd", out double budget)) { config.MonthlyBudgetUsd = budget; }
-			if (ini.TryGetValue(section, "PricePerCoreHourUsd", out double price)) { config.PricePerCoreHourUsd = price; }
-			if (ini.TryGetValue(section, "AllowOnDemand", out bool onDemand)) { config.AllowOnDemand = onDemand; }
-			if (ini.TryGetValue(section, "HelperPort", out int port)) { config.HelperPort = port; }
-			if (ini.TryGetValue(section, "MaxIdleSeconds", out int idle)) { config.MaxIdleSeconds = idle; }
-			if (ini.TryGetValue(section, "LoopbackHelpers", out int loopbackHelpers)) { config.LoopbackHelpers = loopbackHelpers; }
-			if (ini.TryGetValue(section, "LoopbackCores", out int loopbackCores)) { config.LoopbackCores = loopbackCores; }
+			if (ini.TryGetValue(section, "Provider", out string? provider) && !String.IsNullOrEmpty(provider))
+			{
+				config.Provider = provider;
+			}
+			if (ini.TryGetValue(section, "Enabled", out bool enabled))
+			{
+				config.Enabled = enabled;
+			}
+			if (ini.TryGetValue(section, "Region", out string? region) && !String.IsNullOrEmpty(region))
+			{
+				config.Region = region;
+			}
+			if (ini.TryGetValue(section, "Profile", out string? profile) && profile != null)
+			{
+				config.Profile = profile;
+			}
+			if (ini.TryGetValue(section, "InstallId", out string? installId) && !String.IsNullOrEmpty(installId))
+			{
+				config.InstallId = installId;
+			}
+			if (ini.TryGetValue(section, "Endpoint", out string? endpoint) && endpoint != null)
+			{
+				config.Endpoint = endpoint;
+			}
+			if (ini.TryGetValue(section, "LaunchTemplate", out string? template) && template != null)
+			{
+				config.LaunchTemplate = template;
+			}
+			if (ini.TryGetValue(section, "GcpProject", out string? gcpProject) && gcpProject != null)
+			{
+				config.GcpProject = gcpProject;
+			}
+			if (ini.TryGetValue(section, "Zone", out string? zone) && zone != null)
+			{
+				config.Zone = zone;
+			}
+			if (ini.TryGetValue(section, "MachineType", out string? machineType) && !String.IsNullOrEmpty(machineType))
+			{
+				config.MachineType = machineType;
+			}
+			if (ini.TryGetValue(section, "AzureSubscription", out string? azureSubscription) && azureSubscription != null)
+			{
+				config.AzureSubscription = azureSubscription;
+			}
+			if (ini.TryGetValue(section, "AzureResourceGroup", out string? azureGroup) && azureGroup != null)
+			{
+				config.AzureResourceGroup = azureGroup;
+			}
+			if (ini.TryGetValue(section, "VmSizes", out string? vmSizes) && !String.IsNullOrWhiteSpace(vmSizes))
+			{
+				config.VmSizes = vmSizes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+			}
+			if (ini.TryGetValue(section, "InstanceTypes", out string? types) && !String.IsNullOrWhiteSpace(types))
+			{
+				config.InstanceTypes = types.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+			}
+			if (ini.TryGetValue(section, "MaxCores", out int maxCores))
+			{
+				config.MaxCores = maxCores;
+			}
+			if (ini.TryGetValue(section, "MaxHelpers", out int maxHelpers))
+			{
+				config.MaxHelpers = maxHelpers;
+			}
+			if (ini.TryGetValue(section, "CoresPerHelper", out int coresPerHelper))
+			{
+				config.CoresPerHelper = coresPerHelper;
+			}
+			if (ini.TryGetValue(section, "MaxSessionMinutes", out int maxMinutes))
+			{
+				config.MaxSessionMinutes = maxMinutes;
+			}
+			if (ini.TryGetValue(section, "MonthlyBudgetUsd", out double budget))
+			{
+				config.MonthlyBudgetUsd = budget;
+			}
+			if (ini.TryGetValue(section, "PricePerCoreHourUsd", out double price))
+			{
+				config.PricePerCoreHourUsd = price;
+			}
+			if (ini.TryGetValue(section, "AllowOnDemand", out bool onDemand))
+			{
+				config.AllowOnDemand = onDemand;
+			}
+			if (ini.TryGetValue(section, "HelperPort", out int port))
+			{
+				config.HelperPort = port;
+			}
+			if (ini.TryGetValue(section, "MaxIdleSeconds", out int idle))
+			{
+				config.MaxIdleSeconds = idle;
+			}
+			if (ini.TryGetValue(section, "LoopbackHelpers", out int loopbackHelpers))
+			{
+				config.LoopbackHelpers = loopbackHelpers;
+			}
+			if (ini.TryGetValue(section, "LoopbackCores", out int loopbackCores))
+			{
+				config.LoopbackCores = loopbackCores;
+			}
 			if (arguments != null)
 			{
 				config.Provider = arguments.GetStringOrDefault("-UBACloudProvider=", config.Provider) ?? config.Provider;
@@ -140,9 +214,15 @@ namespace UnrealBuildTool
 				// a smaller helper for one build: a new sandbox account's default Spot vCPU quota often has no room for a
 				// 32-vCPU helper (comma-separated lists, as in the ini; on AWS the type must be in the IAM policy's allowlist)
 				string? argTypes = arguments.GetStringOrDefault("-UBACloudInstanceTypes=", null);
-				if (!String.IsNullOrWhiteSpace(argTypes)) { config.InstanceTypes = argTypes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries); }
+				if (!String.IsNullOrWhiteSpace(argTypes))
+				{
+					config.InstanceTypes = argTypes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+				}
 				string? argSizes = arguments.GetStringOrDefault("-UBACloudVmSizes=", null);
-				if (!String.IsNullOrWhiteSpace(argSizes)) { config.VmSizes = argSizes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries); }
+				if (!String.IsNullOrWhiteSpace(argSizes))
+				{
+					config.VmSizes = argSizes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+				}
 				config.MachineType = arguments.GetStringOrDefault("-UBACloudMachineType=", config.MachineType) ?? config.MachineType;
 				config.CoresPerHelper = arguments.GetIntegerOrDefault("-UBACloudCoresPerHelper=", config.CoresPerHelper);
 				// tests against an API fake (UBA-11): endpoint, template and port on the command line; never a credential

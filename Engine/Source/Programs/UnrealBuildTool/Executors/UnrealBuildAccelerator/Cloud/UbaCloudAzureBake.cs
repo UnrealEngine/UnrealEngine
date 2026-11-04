@@ -137,7 +137,7 @@ namespace UnrealBuildTool
 		{
 			(byte[] archive, string innerSha) = UbaCloudAwsBake.PackArchive(agentDir, imagesDir);
 			string outerSha = AwsSigV4.Sha256Hex(archive);
-			string suffix = Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
+			string suffix = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
 			string account = new string($"ubabake{Install}".Where(Char.IsAsciiLetterOrDigit).ToArray());
 			account = (account.Length > 16 ? account[..16] : account) + suffix; // 3-24 lowercase letters and digits
 			string builder = $"uba-bake-{Install}-{suffix}";

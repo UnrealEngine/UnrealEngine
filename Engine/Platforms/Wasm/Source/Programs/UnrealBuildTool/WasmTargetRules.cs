@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 // w161 (Docs/Plans/browser-port.md P1.1): Wasm-specific target settings (TargetRules.WasmPlatform).
 
 using EpicGames.Core;
