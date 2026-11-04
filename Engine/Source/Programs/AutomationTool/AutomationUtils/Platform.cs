@@ -360,7 +360,7 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Writes "<PackageFile name>-Files.txt" next to a package, listing the path of every file it contains, sorted.
+		/// Writes "{PackageFileName}-Files.txt" next to a package, listing the path of every file it contains, sorted.
 		/// </summary>
 		public static void WritePackageFileList(string PackageFile, IEnumerable<string> PackagedFiles)
 		{
