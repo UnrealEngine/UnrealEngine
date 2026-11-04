@@ -870,6 +870,120 @@ void FAIAssistantWebApiTest::Define()
 		});
 	}
 
+	Describe(TEXT("RegisterOnAssetInfoRequest"), [this]
+	{
+		It(TEXT("registers the callback without invoking it"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Future = WebApi->RegisterOnAssetInfoRequest(
+				[&CallCount](TArray<FString> AssetPaths)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAssetInfoRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false);
+			TestEqual(TEXT("RegisterOnAssetInfoRequest_NoCalls"), CallCount, 0);
+		});
+
+		It(TEXT("delivers the requested paths when the callback is invoked"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			TArray<FString> ActualPaths;
+			auto Result = WebApi->RegisterOnAssetInfoRequest(
+				[&ActualPaths](TArray<FString> AssetPaths)
+				{
+					ActualPaths = MoveTemp(AssetPaths);
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAssetInfoRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				HandlerId, TEXT(R"js({"fullPaths":["/Game/A.A","/Game/B"]})js"), false);
+			TestEqual(
+				TEXT("RegisterOnAssetInfoRequest_Paths"),
+				ActualPaths,
+				TArray<FString>{ TEXT("/Game/A.A"), TEXT("/Game/B") });
+		});
+
+		It(TEXT("stops delivering after UnregisterOnAssetInfoRequest"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnAssetInfoRequest(
+				[&CallCount](TArray<FString> AssetPaths)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAssetInfoRequest"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			auto& Registration = Result.Get().GetValue();
+			auto& CallbackHandle = Registration.Get<1>();
+
+			WebApi->InvokeCallback(
+				HandlerId, TEXT(R"js({"fullPaths":["/Game/A.A"]})js"), false);
+
+			WebApi->UnregisterOnAssetInfoRequest(Registration);
+			if (!WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("unregisterOnAssetInfoRequest"),
+				*FString::Printf(TEXT("%s"), *CallbackHandle)).IsValid())
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				HandlerId, TEXT(R"js({"fullPaths":["/Game/B.B"]})js"), false);
+			TestEqual(TEXT("UnregisterOnAssetInfoRequest_CallCount"), CallCount, 1);
+		});
+	});
+
+	Describe(TEXT("SetAssetInfo"), [this]
+	{
+		// The expected JSON is spelled out, as for ConsumeDragAndDropPayload, so this pins the key
+		// names the frontend reads (AssetInfo in interfaces/eda_api.ts).
+		It(TEXT("calls setAssetInfo with each asset's path, type, and thumbnail"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FAssetInfoPayload Payload;
+			FAssistantAssetInfo& Info = Payload.Assets.AddDefaulted_GetRef();
+			Info.FullPath = TEXT("/Game/Materials/MyMaterial");
+			Info.AssetType = TEXT("Material");
+			Info.Thumbnail = TEXT("data:image/png;base64,AAAA");
+
+			WebApi->SetAssetInfo(Payload);
+			TestTrue(TEXT("Expected setAssetInfo call"),
+				WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("setAssetInfo"),
+					TEXT(R"json({"assets":[{"fullPath":"/Game/Materials/MyMaterial",)json")
+					TEXT(R"json("assetType":"Material",)json")
+					TEXT(R"json("thumbnail":"data:image/png;base64,AAAA"}]})json")).IsValid());
+		});
+	});
 	Describe(TEXT("SetHostSignInState"), [this]
 	{
 		// The expected JSON is spelled out so this pins the key names the frontend reads.

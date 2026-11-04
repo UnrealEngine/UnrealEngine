@@ -1214,6 +1214,31 @@ namespace UE::AIAssistant
 		}
 	}
 
+	void FWebApplication::OnAssetInfoRequest(const TArray<FString>& AssetPaths)
+	{
+		if (!HostServices.GetAssetInfo)
+		{
+			return;
+		}
+		FAssetInfoPayload Payload;
+		for (const FString& AssetPath : AssetPaths)
+		{
+			if (TOptional<FAssistantAssetInfo> Info = HostServices.GetAssetInfo(AssetPath))
+			{
+				Payload.Assets.Add(MoveTemp(*Info));
+			}
+		}
+		if (Payload.Assets.IsEmpty())
+		{
+			return;
+		}
+		(void)WithWebApi(
+			[&Payload](FWebApi& WebApi)
+			{
+				WebApi.SetAssetInfo(Payload);
+			});
+	}
+
 	void FWebApplication::OnStopGenerating(const FConversationId& ConversationId)
 	{
 		{
@@ -1422,7 +1447,8 @@ namespace UE::AIAssistant
 	void FWebApplication::RegisterForConversationUpdates()
 	{
 		if (OnConversationUpdateHandle.IsSet() && OnNotificationCountsHandle.IsSet() && OnPendingFileDecisionHandle.IsSet() && (!HostServices.RevealAsset || OnAssetOpenHandle.IsSet())
-			&& (!HostServices.RevealFolder || OnFolderOpenHandle.IsSet()) && (!HostServices.RevealFile || OnFileOpenHandle.IsSet()))
+			&& (!HostServices.RevealFolder || OnFolderOpenHandle.IsSet()) && (!HostServices.RevealFile || OnFileOpenHandle.IsSet())
+			&& (!HostServices.GetAssetInfo || OnAssetInfoRequestHandle.IsSet()))
 		{
 			return;
 		}
@@ -1643,6 +1669,28 @@ namespace UE::AIAssistant
 							This->OnFileOpenHandle.Emplace(HandleOrError.GetValue());
 						});
 				}
+
+				if (This->HostServices.GetAssetInfo && !This->OnAssetInfoRequestHandle.IsSet())
+				{
+					WebApi.RegisterOnAssetInfoRequest(
+						[WeakThis](TArray<FString> AssetPaths)
+						{
+							auto This = WeakThis.Pin();
+							if (!This) return;
+							This->OnAssetInfoRequest(AssetPaths);
+						}).Next([WeakThis](auto HandleOrError)
+						{
+							auto This = WeakThis.Pin();
+							if (!This) return;
+							// Older frontends have no asset details, so their chips keep the plain icon.
+							if (HandleOrError.HasError())
+							{
+								UE_LOGF(LogAIAssistant, Log, "registerOnAssetInfoRequest unavailable; asset chips show no thumbnails: %ls", *HandleOrError.GetError());
+								return;
+							}
+							This->OnAssetInfoRequestHandle.Emplace(HandleOrError.GetValue());
+						});
+				}
 			});
 	}
 
@@ -1820,6 +1868,10 @@ namespace UE::AIAssistant
 			{
 				MaybeWebApi->UnregisterOnFileOpen(*OnFileOpenHandle);
 			}
+			if (OnAssetInfoRequestHandle.IsSet())
+			{
+				MaybeWebApi->UnregisterOnAssetInfoRequest(*OnAssetInfoRequestHandle);
+			}
 		}
 		OnConversationUpdateHandle.Reset();
 		OnNotificationCountsHandle.Reset();
@@ -1830,6 +1882,7 @@ namespace UE::AIAssistant
 		++HostSignInRequestRegistrationId;
 		OnFolderOpenHandle.Reset();
 		OnFileOpenHandle.Reset();
+		OnAssetInfoRequestHandle.Reset();
 	}
 
 	void FWebApplication::ResetPageState()

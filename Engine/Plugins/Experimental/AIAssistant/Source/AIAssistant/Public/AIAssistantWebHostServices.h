@@ -44,6 +44,7 @@ namespace UE::AIAssistant
 		TFunction<void(const FString&)> RevealFolder;
 		// Shows a file or folder on disk in the platform file browser. An unset function disables file links.
 		TFunction<void(const FString&)> RevealFile;
+		TFunction<TOptional<FAssistantAssetInfo>(const FString&)> GetAssetInfo;
 		TFunction<TFuture<TValueOrError<FString, FString>>(const FString&, const FString&, UE::ToolsetRegistry::FToolCallContext)> ExecuteTool;
 		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> ToolsetRegistry;
 		// Agent environment name to report to the backend. When empty, the name follows the

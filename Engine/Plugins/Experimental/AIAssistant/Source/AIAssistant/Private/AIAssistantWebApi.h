@@ -185,6 +185,19 @@ namespace UE::AIAssistant
 		// Unregister file-open callback.
 		void UnregisterOnFileOpen(const FEventCallbackHandle& Registration);
 
+		using FOnAssetInfoRequestCallback = TFunction<void(TArray<FString>)>;
+
+		// Register a callback for when the frontend asks for the details of assets it shows as chips.
+		// The host answers with SetAssetInfo.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnAssetInfoRequest(
+			FOnAssetInfoRequestCallback OnAssetInfoRequest);
+
+		// Unregister asset-details callback.
+		void UnregisterOnAssetInfoRequest(const FEventCallbackHandle& Registration);
+
+		// Hand asset details to the frontend, answering its request for them.
+		void SetAssetInfo(const FAssetInfoPayload& Payload);
+
 	protected:
 		// Format a function call of a member with result handling.
 		AIASSISTANT_API FString FormatFunctionCall(

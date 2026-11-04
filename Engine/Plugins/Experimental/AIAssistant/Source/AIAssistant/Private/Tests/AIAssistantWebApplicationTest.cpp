@@ -261,6 +261,11 @@ namespace UE::AIAssistant
 			return GetAgentEnvironment(bUseUefnMode);
 		}
 
+		void OnAssetInfoRequestForTest(const TArray<FString>& AssetPaths)
+		{
+			OnAssetInfoRequest(AssetPaths);
+		}
+
 		static TFunction<TSharedPtr<FWebApi>()> CreateWebApiFactoryForTest(IWebJavaScriptExecutor& JavaScriptExecutor, IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder, FSimpleMulticastDelegate& UnbindDelegate)
 		{
 			return CreateWebApiFactory(JavaScriptExecutor, JavaScriptDelegateBinder, UnbindDelegate);
@@ -4413,6 +4418,100 @@ void FAIAssistantWebApplicationTestDispatchAssetsDropped::Define()
 			WebApi->TestExpectAsyncFunctionCall(
 				*this, nullptr, TEXT("consumeDragAndDropPayload"),
 				TEXT(R"json({"assets":[]})json")).IsValid());
+	});
+}
+
+BEGIN_DEFINE_SPEC(
+	FAIAssistantWebApplicationTestOnAssetInfoRequest,
+	"AIAssistant.Assistant.WebApplication.OnAssetInfoRequest",
+	AIAssistantTest::Flags)
+END_DEFINE_SPEC(FAIAssistantWebApplicationTestOnAssetInfoRequest)
+
+void FAIAssistantWebApplicationTestOnAssetInfoRequest::Define()
+{
+	It(TEXT("asks the host about each path and sends the details of the assets that exist"), [this]
+	{
+		TArray<FString> AskedPaths;
+		FWebHostServices HostServices;
+		HostServices.GetAssetInfo = [&AskedPaths](const FString& AssetPath) -> TOptional<FAssistantAssetInfo>
+		{
+			AskedPaths.Add(AssetPath);
+			if (AssetPath != TEXT("/Game/Materials/MyMaterial"))
+			{
+				return {};
+			}
+			FAssistantAssetInfo Info;
+			Info.FullPath = AssetPath;
+			Info.AssetType = TEXT("Material");
+			Info.Thumbnail = TEXT("data:image/png;base64,AAAA");
+			return Info;
+		};
+		FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+		if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+		{
+			return;
+		}
+
+		WebApplicationWithTracker.WebApplication->OnAssetInfoRequestForTest(
+			{ TEXT("/Game/Materials/MyMaterial"), TEXT("/Game/Missing") });
+
+		(void)TestEqual(
+			TEXT("AskedPaths"), AskedPaths,
+			TArray<FString>{ TEXT("/Game/Materials/MyMaterial"), TEXT("/Game/Missing") });
+		auto WebApi = WebApplicationWithTracker.GetWebApi();
+		if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+		{
+			return;
+		}
+		(void)TestTrue(
+			TEXT("Expected setAssetInfo call"),
+			WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("setAssetInfo"),
+				TEXT(R"json({"assets":[{"fullPath":"/Game/Materials/MyMaterial",)json")
+				TEXT(R"json("assetType":"Material",)json")
+				TEXT(R"json("thumbnail":"data:image/png;base64,AAAA"}]})json")).IsValid());
+	});
+
+	It(TEXT("sends nothing when none of the paths names an asset"), [this]
+	{
+		FWebHostServices HostServices;
+		HostServices.GetAssetInfo = [](const FString&) { return TOptional<FAssistantAssetInfo>(); };
+		FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+		if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+		{
+			return;
+		}
+
+		WebApplicationWithTracker.WebApplication->OnAssetInfoRequestForTest({ TEXT("/Game/Missing") });
+
+		auto WebApi = WebApplicationWithTracker.GetWebApi();
+		if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+		{
+			return;
+		}
+		(void)TestEqual(
+			TEXT("NoSetAssetInfo"),
+			WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("setAssetInfo")).Num(), 0);
+	});
+
+	It(TEXT("ignores the request when the host can't describe assets"), [this]
+	{
+		FWebApplicationWithTracker WebApplicationWithTracker(*this);
+		if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+		{
+			return;
+		}
+
+		WebApplicationWithTracker.WebApplication->OnAssetInfoRequestForTest({ TEXT("/Game/Materials/MyMaterial") });
+
+		auto WebApi = WebApplicationWithTracker.GetWebApi();
+		if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+		{
+			return;
+		}
+		(void)TestEqual(
+			TEXT("NoSetAssetInfo"),
+			WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("setAssetInfo")).Num(), 0);
 	});
 }
 

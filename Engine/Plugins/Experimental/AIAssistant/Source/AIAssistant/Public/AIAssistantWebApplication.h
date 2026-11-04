@@ -327,6 +327,9 @@ namespace UE::AIAssistant
 		// Handle a file-open request from the frontend.
 		AIASSISTANT_API void OnFileOpen(const FString& FilePath);
 
+		// Handle a request from the frontend for the details of assets it shows as chips.
+		AIASSISTANT_API void OnAssetInfoRequest(const TArray<FString>& AssetPaths);
+
 		// Handle stop generating notification from the frontend.
 		AIASSISTANT_API void OnStopGenerating(const FConversationId& ConversationId);
 
@@ -422,6 +425,8 @@ namespace UE::AIAssistant
 		TOptional<TTuple<FString, FString>> OnFolderOpenHandle;
 		// Handle for file-open callback registration.
 		TOptional<TTuple<FString, FString>> OnFileOpenHandle;
+		// Handle for asset-details callback registration.
+		TOptional<TTuple<FString, FString>> OnAssetInfoRequestHandle;
 		// The set of message IDs that have been processed previously.
 		TSet<FMessageId> ProcessedMessageIds;
 		// Set of tool call IDs that have been processed.

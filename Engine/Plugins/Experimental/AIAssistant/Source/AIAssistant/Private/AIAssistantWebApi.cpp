@@ -40,6 +40,17 @@ namespace UE::AIAssistant
 			BEGIN_JSON_SERIALIZER
 			END_JSON_SERIALIZER
 		};
+
+		// Assets the frontend asked the editor to describe.
+		struct FOnAssetInfoRequestOptions : public FJsonSerializable
+		{
+			// Paths as written in the chips' unreal-asset: links.
+			TArray<FString> FullPaths;
+
+			BEGIN_JSON_SERIALIZER
+				JSON_SERIALIZE_ARRAY("fullPaths", FullPaths);
+			END_JSON_SERIALIZER
+		};
 	}
 
 	void FMessageContent::Serialize(FJsonSerializerBase& Serializer, bool bFlatObject)
@@ -352,6 +363,28 @@ try {
 	void FWebApi::UnregisterOnFileOpen(const FEventCallbackHandle& Handle)
 	{
 		UnregisterEventCallback(TEXT("unregisterOnFileOpen"), Handle);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnAssetInfoRequest(FOnAssetInfoRequestCallback OnAssetInfoRequest)
+	{
+		return RegisterEventCallback<FOnAssetInfoRequestOptions>(
+			TEXT("registerOnAssetInfoRequest"),
+			[OnAssetInfoRequest = MoveTemp(OnAssetInfoRequest)](const FOnAssetInfoRequestOptions& Request) {
+				OnAssetInfoRequest(Request.FullPaths);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnAssetInfoRequest(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnAssetInfoRequest"), Handle);
+	}
+
+	void FWebApi::SetAssetInfo(const FAssetInfoPayload& Payload)
+	{
+		(void)ExecuteFunctionWithJsonArgument(
+			*WebApiObjectName, TEXT("setAssetInfo"), Payload);
 	}
 
 	void FWebApi::UnregisterEventCallback(
