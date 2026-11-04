@@ -29,6 +29,8 @@ namespace UE::WebGPU
 
 	/** Executor, after the context's submit: maps the readback buffer; logs the line every N frames */
 	void OnTimestampsSubmitted();
+	/** Executor: render frame Frame was presented; timestamp sets submitted after it belong to Frame + 1 */
+	void OnFramePresented(uint64 Frame);
 
 	/**
 	 * -WebGPUGPUTime keeps the pass timestamps on without the WEBGPU_GPU line, and
