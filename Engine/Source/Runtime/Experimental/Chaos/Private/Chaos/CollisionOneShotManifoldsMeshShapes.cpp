@@ -24,6 +24,7 @@
 #include "Chaos/Triangle.h"
 #include "Chaos/Utilities.h"
 #include "ChaosStats.h"
+#include "Templates/UniquePtr.h"
 
 namespace Chaos
 {
@@ -90,8 +91,8 @@ namespace Chaos
 				FThreadGenerator Slots[4];
 			};
 
-			// Never freed: one set per worker thread for the process (like the midphase leaf cache).
-			static thread_local FThreadGenerators* GThreadGenerators = nullptr;
+			// One set per thread that has used reuse, owned by that thread: freed when the thread exits.
+			static thread_local TUniquePtr<FThreadGenerators> GThreadGenerators;
 		}
 
 		// The generator one manifold uses: the thread's reused one (Chaos_Collision_ReuseMeshContactGenerator), else its own.
@@ -105,7 +106,7 @@ namespace Chaos
 				{
 					if (GThreadGenerators == nullptr)
 					{
-						GThreadGenerators = new FThreadGenerators();
+						GThreadGenerators = MakeUnique<FThreadGenerators>();
 					}
 					FThreadGenerator* Slot = nullptr;
 					for (FThreadGenerator& Candidate : GThreadGenerators->Slots)
