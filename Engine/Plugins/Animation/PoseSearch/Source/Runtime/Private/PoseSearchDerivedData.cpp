@@ -9,6 +9,7 @@
 #include "Animation/BlendSpace.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Cooker/CookDependency.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "Editor.h"
@@ -20,6 +21,8 @@
 #include "Misc/FileHelper.h"
 #endif //ENABLE_ANIM_DEBUG
 #include "Misc/Optional.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageName.h"
 #include "PoseSearch/PoseSearchAnimNotifies.h"
 #include "PoseSearch/PoseSearchAssetIndexer.h"
 #include "PoseSearch/PoseSearchAssetSampler.h"
@@ -35,6 +38,7 @@
 #include "Serialization/BulkDataRegistry.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/NoExportTypes.h"
+#include "UObject/Package.h"
 #include "UObject/PackageReload.h"
 
 #define LOCTEXT_NAMESPACE "PoseSearchDerivedData"
@@ -1780,6 +1784,7 @@ struct FPoseSearchDatabaseAsyncCacheTask
 	bool IsValid() const;
 	const FIoHash& GetDerivedDataKey() const { return DerivedDataKey; }
 	const UPoseSearchDatabase* GetDatabase() const { return Database.Get(); }
+	const TSet<TWeakObjectPtr<const UObject>>& GetDatabaseDependencies() const { return DatabaseDependencies; }
 
 	~FPoseSearchDatabaseAsyncCacheTask();
 	EState GetState() const { return EState(ThreadSafeState.GetValue()); }
@@ -1794,6 +1799,7 @@ private:
 	FPoseSearchDatabaseAsyncCacheTask& operator=(const FPoseSearchDatabaseAsyncCacheTask& Other) = delete;
 	FPoseSearchDatabaseAsyncCacheTask& operator=(FPoseSearchDatabaseAsyncCacheTask&& Other) = delete;
 
+	void RequestSearchIndex(UE::DerivedData::ECachePolicy Policy);
 	void OnGetComplete(UE::DerivedData::FCacheGetResponse&& Response);
 	void SetState(EState State) { ThreadSafeState.Set(int32(State)); }
 	void ResetSearchIndex();
@@ -1811,6 +1817,8 @@ private:
 		
 	FThreadSafeCounter ThreadSafeState = int32(EState::Notstarted);
 	TOptional<EAsyncBuildIndexResult> PendingCompletionResult;
+	// Set by OnGetComplete on a cache hit, and consumed by Wait on the game thread after Owner.Wait()
+	bool bValidateCachedSearchIndex = false;
 	bool bResidencyCleared = true;
 };
 
@@ -1929,14 +1937,8 @@ void FPoseSearchDatabaseAsyncCacheTask::StartNewRequestIfNeeded(bool bPerformCon
 				
 				UE_LOGF(LogPoseSearch, Log, "%ls - %ls BeginCache", *LexToString(DerivedDataKey), *GetDatabaseAndOuterName(Database.Get()));
 
-				const FCacheKey CacheKey{ Bucket, DerivedDataKey };
-				const FCacheGetRequest CacheRequest = { { Database->GetPathName() }, CacheKey, ECachePolicy::Default };
-
 				Owner = FRequestOwner(EPriority::Normal);
-				GetCache().Get(MakeArrayView(&CacheRequest, 1), Owner, [this](FCacheGetResponse&& Response)
-					{
-						OnGetComplete(MoveTemp(Response));
-					});
+				RequestSearchIndex(ECachePolicy::Default);
 			}
 			else
 			{
@@ -1948,6 +1950,20 @@ void FPoseSearchDatabaseAsyncCacheTask::StartNewRequestIfNeeded(bool bPerformCon
 			bResidencyCleared = false;
 		}
 	}
+}
+
+void FPoseSearchDatabaseAsyncCacheTask::RequestSearchIndex(UE::DerivedData::ECachePolicy Policy)
+{
+	using namespace UE::DerivedData;
+
+	bValidateCachedSearchIndex = false;
+
+	const FCacheKey CacheKey{ Bucket, DerivedDataKey };
+	const FCacheGetRequest CacheRequest = { { Database->GetPathName() }, CacheKey, Policy };
+	GetCache().Get(MakeArrayView(&CacheRequest, 1), Owner, [this](FCacheGetResponse&& Response)
+		{
+			OnGetComplete(MoveTemp(Response));
+		});
 }
 
 // it cancels and waits for the task to be done and set the state to PreCancelled, so no other new requests can start until the task gets cancelled
@@ -1981,6 +1997,7 @@ void FPoseSearchDatabaseAsyncCacheTask::Cancel()
 	Owner.Cancel();
 
 	ResetSearchIndex();
+	bValidateCachedSearchIndex = false;
 
 	DerivedDataKey = FIoHash::Zero;
 	SetState(EState::Cancelled);
@@ -2026,6 +2043,28 @@ void FPoseSearchDatabaseAsyncCacheTask::Wait(FCriticalSection& OuterMutex)
 	FScopeLock Lock(&OuterMutex);
 	Owner.Wait();
 
+	if (bValidateCachedSearchIndex)
+	{
+		bValidateCachedSearchIndex = false;
+
+		const UE::DerivedData::FCacheKey CacheKey{ Bucket, DerivedDataKey };
+		if (ValidateSearchInfoAgainstDatabase(SearchIndex, Database.Get(), CacheKey))
+		{
+			UE_LOGF(LogPoseSearch, Log, "%ls - %ls BuildIndex From Cache", *LexToString(DerivedDataKey), *GetDatabaseAndOuterName(Database.Get()));
+		}
+		else
+		{
+			ResetSearchIndex();
+			if (Database.IsValid())
+			{
+				// Without a query the request misses, so OnGetComplete rebuilds the index and stores it over the corrupted one.
+				// Blocking keeps the Wait contract of leaving the task Ended or Failed; corrupted cache entries are rare.
+				RequestSearchIndex(UE::DerivedData::ECachePolicy::Store);
+				Owner.Wait();
+			}
+		}
+	}
+
 	const bool bFailedIndexing = SearchIndex.IsEmpty() || !Database.IsValid() || !Database->Schema;
 	if (!bFailedIndexing)
 	{
@@ -2066,8 +2105,12 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 
 	const FCacheKey& FullIndexKey = Response.Record.GetKey();
 
+	bool bForceBuildIndex = false;
+#if ENABLE_ANIM_DEBUG
+	bForceBuildIndex = GVarMotionMatchTestForceIndexing;
+#endif // ENABLE_ANIM_DEBUG
+
 	// The database is part of the derived data cache and up to date, skip re-building it.
-	bool bCacheCorrupted = false;
 	if (Response.Status == EStatus::Ok)
 	{
 		COOK_STAT(auto Timer = UsageStats.TimeAsyncWait());
@@ -2080,36 +2123,26 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 		Reader << SearchIndex;
 
 		// cache can be corrupted in case the version of the derived data cache has not being updated while
-		// developing channels that changes their cardinality without impacting any asset properties
-		// so to account for this, we just reindex the database and update the associated DDC 
-		if (ValidateSearchInfoAgainstDatabase(SearchIndex, Database.Get(), FullIndexKey))
-		{
-			UE_LOGF(LogPoseSearch, Log, "%ls - %ls BuildIndex From Cache", *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(Database.Get()));
-		}
-		else
-		{
-			bCacheCorrupted = true;
-		}
+		// developing channels that changes their cardinality without impacting any asset properties, so Wait
+		// validates it and reindexes the database if needed. Validating reads the database and the chooser tables
+		// owning its animation assets, which the game thread can be saving, modifying or garbage collecting while
+		// this callback runs, so it can't be done here.
+		bValidateCachedSearchIndex = !bForceBuildIndex;
 
 		COOK_STAT(Timer.AddHit(RawData.GetSize()));
 	}
-	
+
 	if (Response.Status == EStatus::Canceled)
 	{
 		ResetSearchIndex();
 		UE_LOGF(LogPoseSearch, Log, "%ls - %ls BuildIndex Cancelled", *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(Database.Get()));
 	}
-	
-	bool bForceBuildIndex = false;
-#if ENABLE_ANIM_DEBUG
-	bForceBuildIndex = GVarMotionMatchTestForceIndexing;
-#endif // ENABLE_ANIM_DEBUG
 
-	if (Response.Status == EStatus::Error || bCacheCorrupted || bForceBuildIndex)
+	if (Response.Status == EStatus::Error || bForceBuildIndex)
 	{
 		bool bCompareSearchIndex = false;
 #if ENABLE_ANIM_DEBUG
-		bCompareSearchIndex = Response.Status != EStatus::Error && !bCacheCorrupted && bForceBuildIndex;
+		bCompareSearchIndex = Response.Status != EStatus::Error && bForceBuildIndex;
 		if (bCompareSearchIndex)
 		{
 			SearchIndexCompare = SearchIndex;
@@ -3107,6 +3140,18 @@ EAsyncBuildIndexResult FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildInd
 
 EAsyncBuildIndexResult FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(const UPoseSearchDatabase* Database, ERequestAsyncBuildFlag Flag)
 {
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
+	// Keying reuses the partial key hashes cached by whichever database was keyed first, so the reads made here depend
+	// on request order. UPoseSearchDatabase::OnCookEvent declares the search index inputs instead. Searches request
+	// this every update outside any tracking scope, where there is nothing to disable.
+	TOptional<PackageAccessTracking_Private::FPackageAccessRefScope> DisableAccessTracking;
+	if (PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadAccumulatedData())
+	{
+		DisableAccessTracking.Emplace(PackageAccessTracking_Private::FPackageAccessRefScope::CookResultProjectionType,
+			UE::Cook::ResultProjection::None);
+	}
+#endif
+
 	if (GVarMotionMatchReindexAllReferencedDatabases)
 	{
 		FDatabaseSet DatabaseSet;
@@ -3123,6 +3168,66 @@ EAsyncBuildIndexResult FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildInd
 	}
 
 	return RequestAsyncBuildIndexInternal(Database, Flag);
+}
+
+void FAsyncPoseSearchDatabasesManagement::GetSearchIndexInputPackages(const UPoseSearchDatabase* Database, TSet<FName>& OutPackageNames)
+{
+	check(IsInGameThread());
+
+	if (!IsValid(Database))
+	{
+		return;
+	}
+
+	bool bIsComplete = true;
+	{
+		// The callers declare the returned packages; the reads of this walk depend on which objects already have cached
+		// partial key hashes.
+		UE_COOK_DISABLE_PACKAGE_ACCESS_TRACKING_SCOPED();
+
+		FScopeLock Lock(&Mutex);
+		FAsyncPoseSearchDatabasesManagement& This = FAsyncPoseSearchDatabasesManagement::Get();
+
+		// A keyed task holds the exact objects its derived data key was composed from.
+		TArray<const UObject*> Dependencies;
+		const TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>* Task = This.Tasks.FindByPredicate([Database](const TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>& TaskPtr)
+			{
+				return TaskPtr->GetDatabase() == Database;
+			});
+		if (Task && !(*Task)->GetDerivedDataKey().IsZero())
+		{
+			for (const TWeakObjectPtr<const UObject>& Dependency : (*Task)->GetDatabaseDependencies())
+			{
+				Dependencies.Add(Dependency.Get());
+			}
+			bIsComplete = !Dependencies.Contains(nullptr);
+		}
+		else
+		{
+			// This runs while saving, where post loading other objects is not safe.
+			const FKeyBuilder KeyBuilder(Database, true, false, &This.PartialKeyHashes, !GVarMotionMatchUseRawAnimationData);
+			bIsComplete = !KeyBuilder.AnyAssetNotFullyLoaded();
+			Dependencies = KeyBuilder.GetDependencies().Array();
+		}
+
+		const UPackage* DatabasePackage = Database->GetPackage();
+		const UPackage* TransientPackage = GetTransientPackage();
+		for (const UObject* Dependency : Dependencies)
+		{
+			const UPackage* DependencyPackage = Dependency ? Dependency->GetPackage() : nullptr;
+			if (DependencyPackage && DependencyPackage != DatabasePackage && DependencyPackage != TransientPackage)
+			{
+				const FName DependencyPackageName = DependencyPackage->GetFName();
+				if (!FPackageName::IsScriptPackage(WriteToString<256>(DependencyPackageName)))
+				{
+					OutPackageNames.Add(DependencyPackageName);
+				}
+			}
+		}
+	}
+
+	// Logged outside the disabled scope so incremental cooks record and replay it.
+	UE_CLOGF(!bIsComplete, LogPoseSearch, Warning, "GetSearchIndexInputPackages - %ls has search index inputs that are not loaded; its cook dependencies are incomplete, so changes to them may not recook it", *GetDatabaseAndOuterName(Database));
 }
 
 void FAsyncPoseSearchDatabasesManagement::Clear()

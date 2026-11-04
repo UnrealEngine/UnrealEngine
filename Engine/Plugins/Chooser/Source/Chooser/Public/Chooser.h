@@ -26,6 +26,9 @@ public:
 	CHOOSER_API virtual void PostLoad() override;
 	CHOOSER_API virtual void Compile(bool bForce = false) override;
 	CHOOSER_API virtual void Serialize(FArchive& Ar) override;
+#if WITH_EDITOR
+	CHOOSER_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+#endif
 
 #if WITH_EDITORONLY_DATA
 	CHOOSER_API virtual void CompileAll(bool bForce = false);
@@ -193,6 +196,9 @@ public:
 	static constexpr int CurrentVersion = 4;
 
 private:
+	bool HasDisabledData() const;
+	bool AreCookedResultsCurrent() const;
+
 	bool bIsCookedPackage = false;
 
 public:

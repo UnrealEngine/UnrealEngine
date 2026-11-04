@@ -10,6 +10,10 @@
 #include "IChooserParameterGameplayTag.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
+#if WITH_EDITOR
+#include "UObject/ObjectSaveContext.h"
+#endif
+
 #if WITH_EDITORONLY_DATA
 #include "UObject/UObjectIterator.h"
 #endif
@@ -143,6 +147,14 @@ void UChooserTable::PostLoad()
 		}
 		Version = 4;
 	}
+
+	if (!IsCookedData())
+	{
+		// CookedResults takes the case of its FName/FString/soft path values from ResultsStructs: rebuilding it as a
+		// copy makes the case-insensitive struct comparison in PopulateCookedData imply identical serialized output.
+		CookedResults.Reset();
+		PopulateCookedData(false);
+	}
 #endif
 
 	Compile();
@@ -264,7 +276,16 @@ void UChooserTable::Serialize(FArchive& Ar)
 #if WITH_EDITORONLY_DATA
 	if (Ar.IsSaving())
 	{
-		PopulateCookedData(Ar.IsCooking());
+		if (!Ar.IsCooking())
+		{
+			PopulateCookedData(false);
+		}
+		else if (HasDisabledData() || !AreCookedResultsCurrent())
+		{
+			// Cook PreSave already stripped this table on the game thread, so a change found here writes the live
+			// object on a save worker while other threads may be reading it.
+			PopulateCookedData(true);
+		}
 	}
 #endif
 	
@@ -319,14 +340,63 @@ void UChooserTable::Serialize(FArchive& Ar)
 #endif
 }
 
+#if WITH_EDITOR
+void UChooserTable::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+
+	// Strip here, on the game thread before the save drain. Cook Serialize can run on a save worker while other threads
+	// read this table (pose search indexing, other saves), so Serialize must find nothing left to change.
+	if (ObjectSaveContext.IsCooking())
+	{
+		PopulateCookedData(true);
+	}
+	else if (!ObjectSaveContext.IsProceduralSave())
+	{
+		// User edits can change only the case of a result value, which the struct comparison ignores, so rebuild
+		// CookedResults to take the case from ResultsStructs.
+		CookedResults.Reset();
+		PopulateCookedData(false);
+	}
+}
+#endif
+
 #if WITH_EDITORONLY_DATA
+namespace UE::Chooser::Private
+{
+	static bool IsColumnStrippedForCook(const FInstancedStruct& ColumnStruct)
+	{
+		return !ColumnStruct.IsValid() || ColumnStruct.Get<FChooserColumnBase>().bDisabled;
+	}
+}
+
+bool UChooserTable::HasDisabledData() const
+{
+	return !DisabledRows.IsEmpty()
+		|| ColumnsStructs.ContainsByPredicate(&UE::Chooser::Private::IsColumnStrippedForCook);
+}
+
+bool UChooserTable::AreCookedResultsCurrent() const
+{
+	int32 CookedIndex = 0;
+	for (int32 ResultIndex = 0; ResultIndex < ResultsStructs.Num(); ++ResultIndex)
+	{
+		if (!IsRowDisabled(ResultIndex))
+		{
+			if (!CookedResults.IsValidIndex(CookedIndex) || CookedResults[CookedIndex] != ResultsStructs[ResultIndex])
+			{
+				return false;
+			}
+			++CookedIndex;
+		}
+	}
+	return CookedIndex == CookedResults.Num();
+}
+
 void UChooserTable::RemoveDisabledData()
 {
 	// remove disabled or invalid columns
-	ColumnsStructs.RemoveAll([](const FInstancedStruct& ColumnStruct)
-	{
-		return !ColumnStruct.IsValid() || ColumnStruct.Get<FChooserColumnBase>().bDisabled;
-	});
+	ColumnsStructs.RemoveAll(&UE::Chooser::Private::IsColumnStrippedForCook);
 	
 	// remove disabled rows and corresponding row data from columns
 	TArray<int> RowsToDelete;
@@ -353,14 +423,23 @@ void UChooserTable::RemoveDisabledData()
 
 void UChooserTable::PopulateCookedData(bool bCooking)
 {
+	// Writes only when the data changes (struct equality; PostLoad and user saves keep CookedResults' case in sync).
+	// This also runs from Serialize for every saving archive (cook save workers, derived data key builders), which can
+	// overlap other threads reading this table.
 	if (bCooking)
 	{
-		RemoveDisabledData();
+		if (HasDisabledData())
+		{
+			RemoveDisabledData();
+		}
 
 		// copy stripped results struct into CookedResults array
-		CookedResults = ResultsStructs;
+		if (!AreCookedResultsCurrent())
+		{
+			CookedResults = ResultsStructs;
+		}
 	}
-	else
+	else if (!AreCookedResultsCurrent())
 	{
 		// Build CookedResults array from stripped results struct.
 		// When we aren't cooking, this is used to make sure the actually cooked rows show up as non-editor-only in tools and packaging code.

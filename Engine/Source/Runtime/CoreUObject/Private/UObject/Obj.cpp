@@ -79,6 +79,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/LowLevelMemStats.h"
 #include "Misc/ScopeRWLock.h"
+#include "Cooker/CookDependency.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Misc/PackageAccessTrackingIsolation.h"
 #include "Misc/PackageAccessTrackingOps.h"
@@ -2380,6 +2381,17 @@ static void GetAssetRegistryTagFromProperty(const void* BaseMemoryLocation, cons
 static void GetAssetRegistryTagsFromSearchableProperties(const UObject* Object, FAssetRegistryTagsContext Context)
 {
 	check(nullptr != Object);
+
+#if WITH_EDITOR && UE_WITH_PACKAGE_ACCESS_TRACKING
+	// Exporting soft references resolves resident targets only to pick up renames; residency depends on load order,
+	// so it is not a cook input. The soft references are recorded from the saved package's soft package references.
+	TOptional<PackageAccessTracking_Private::FPackageAccessRefScope> DisableAccessTracking;
+	if (PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadAccumulatedData())
+	{
+		DisableAccessTracking.Emplace(PackageAccessTracking_Private::FPackageAccessRefScope::CookResultProjectionType,
+			UE::Cook::ResultProjection::None);
+	}
+#endif
 
 	for (TFieldIterator<FProperty> FieldIt( Object->GetClass() ); FieldIt; ++FieldIt)
 	{
