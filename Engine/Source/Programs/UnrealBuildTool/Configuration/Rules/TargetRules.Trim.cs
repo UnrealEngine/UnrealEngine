@@ -27,16 +27,18 @@ namespace UnrealBuildTool
 		public bool bDisabledPluginsOverrideDependencies { get; set; } = false;
 
 		/// <summary>
-		/// UE 5.9: console variable and command objects (FAutoConsoleObject and the TAutoConsoleVariable, FAutoConsoleVariable,
-		/// FAutoConsoleVariableRef and FAutoConsoleCommand classes built on it) get trivial destructors in this target, so they do
-		/// not unregister themselves when destroyed. A static console object then needs no exit-time destructor, which removes one
-		/// destructor stub and atexit registration per static console object from the binary. Only for monolithic targets whose
-		/// console objects live until the process exits: one destroyed earlier (a class member, or one owned through a
-		/// TUniquePtr) stays registered and points at freed memory. The Core module rules define
-		/// UE_TRIVIALLY_DESTRUCTIBLE_CONSOLE_OBJECTS=1 for it and refuse it for a modular target. Default false.
+		/// UE 5.9: objects with static storage duration get no exit-time destructors in this target (Clang's
+		/// -fc++-static-destructors=thread-local; thread_local objects keep theirs). Every static object with a non-trivial
+		/// destructor otherwise costs a destructor stub and an atexit registration, several tens of thousands in a game (each
+		/// static console variable or command among them). Objects that are not static, such as a console command owned by a
+		/// class member or a TUniquePtr, are destroyed as before, so they still unregister when their owner goes away. Only for
+		/// a monolithic executable, whose code never unloads (not a modular target, nor one compiled as a DLL), and only with Clang
+		/// (clang-cl on Windows): UBT refuses it otherwise.
+		/// Default false.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
-		public bool bTriviallyDestructibleConsoleObjects { get; set; } = false;
+		[CommandLine("-NoStaticDestructors")]
+		public bool bNoStaticDestructors { get; set; } = false;
 
 		/// <summary>
 		/// UE 5.9: write what the trim skill's code attribution needs next to the binary: on Windows the linker map
@@ -372,7 +374,7 @@ namespace UnrealBuildTool
 	{
 #pragma warning disable CS1591
 		public bool bDisabledPluginsOverrideDependencies => Inner.bDisabledPluginsOverrideDependencies;
-		public bool bTriviallyDestructibleConsoleObjects => Inner.bTriviallyDestructibleConsoleObjects;
+		public bool bNoStaticDestructors => Inner.bNoStaticDestructors;
 		public bool bWriteSizeReport => Inner.bWriteSizeReport;
 		public string? UnityOptimizeForSizeListFile => Inner.UnityOptimizeForSizeListFile;
 		public bool bExcludeEngineTestModules => Inner.bExcludeEngineTestModules;
