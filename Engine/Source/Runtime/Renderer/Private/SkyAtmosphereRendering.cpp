@@ -1319,10 +1319,19 @@ void InitSkyAtmosphereForScene(FRHICommandListImmediate& RHICmdList, FRDGBuilder
 
 		bool bCachedLUTsResourcesAreTheSame = true;
 
+		// Cooked LUTs (USkyAtmosphereComponent::SetCookedLUTs) stand in for both computed ones
+		const FTexture* CookedTransmittanceLut = nullptr;
+		const FTexture* CookedMultiScatteredLuminanceLut = nullptr;
+		const bool bCookedLUTs = SkyInfo.GetSkyAtmosphereSceneProxy().GetCookedLUTs(CookedTransmittanceLut, CookedMultiScatteredLuminanceLut);
+
 		//
 		// Initialise per scene/atmosphere resources
 		//
-		if (CVarSkyAtmosphereTransmittanceLUT.GetValueOnAnyThread() > 0)
+		if (bCookedLUTs)
+		{
+			SkyInfo.GetTransmittanceLutTexture() = CreateRenderTarget(CookedTransmittanceLut->TextureRHI, TEXT("SkyAtmosphere.CookedTransmittanceLut"));
+		}
+		else if (CVarSkyAtmosphereTransmittanceLUT.GetValueOnAnyThread() > 0)
 		{
 			const bool TranstmittanceLUTUseSmallFormat = CVarSkyAtmosphereTransmittanceLUTUseSmallFormat.GetValueOnRenderThread() > 0;
 
@@ -1338,10 +1347,17 @@ void InitSkyAtmosphereForScene(FRHICommandListImmediate& RHICmdList, FRDGBuilder
 		}
 
 		TRefCountPtr<IPooledRenderTarget>& MultiScatteredLuminanceLutTexture = SkyInfo.GetMultiScatteredLuminanceLutTexture();
-		Desc = FPooledRenderTargetDesc::Create2DDesc(
-			FIntPoint(MultiScatteredLuminanceLutWidth, MultiScatteredLuminanceLutHeight),
-			TextureLUTFormat, FClearValueBinding::None, TexCreate_None, TexCreate_ShaderResource | TexCreate_UAV, false);
-		bCachedLUTsResourcesAreTheSame = GRenderTargetPool.FindFreeElement(RHICmdList, Desc, MultiScatteredLuminanceLutTexture, TEXT("SkyAtmosphere.MultiScatteredLuminanceLut")) && bCachedLUTsResourcesAreTheSame;
+		if (bCookedLUTs)
+		{
+			MultiScatteredLuminanceLutTexture = CreateRenderTarget(CookedMultiScatteredLuminanceLut->TextureRHI, TEXT("SkyAtmosphere.CookedMultiScatteredLuminanceLut"));
+		}
+		else
+		{
+			Desc = FPooledRenderTargetDesc::Create2DDesc(
+				FIntPoint(MultiScatteredLuminanceLutWidth, MultiScatteredLuminanceLutHeight),
+				TextureLUTFormat, FClearValueBinding::None, TexCreate_None, TexCreate_ShaderResource | TexCreate_UAV, false);
+			bCachedLUTsResourcesAreTheSame = GRenderTargetPool.FindFreeElement(RHICmdList, Desc, MultiScatteredLuminanceLutTexture, TEXT("SkyAtmosphere.MultiScatteredLuminanceLut")) && bCachedLUTsResourcesAreTheSame;
+		}
 
 		// If the resources have changed, we must recache them.
 		if (!bCachedLUTsResourcesAreTheSame)
@@ -1507,7 +1523,10 @@ void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, 
 
 	FRDGTextureRef TransmittanceLut = GraphBuilder.RegisterExternalTexture(SkyInfo.GetTransmittanceLutTexture());
 	FRDGTextureRef MultiScatteredLuminanceLut = GraphBuilder.RegisterExternalTexture(SkyInfo.GetMultiScatteredLuminanceLutTexture());
-	FRDGTextureUAVRef MultiScatteredLuminanceLutUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(MultiScatteredLuminanceLut, 0));
+	// With cooked LUTs (SetCookedLUTs) both are only sampled: no UAV, no transmittance or multi-scattering pass
+	const FTexture* CookedTransmittanceLut = nullptr;
+	const FTexture* CookedMultiScatteredLuminanceLut = nullptr;
+	const bool bCookedLUTs = SkyAtmosphereSceneProxy.GetCookedLUTs(CookedTransmittanceLut, CookedMultiScatteredLuminanceLut);
 
 	ERDGPassFlags PassFlag = CVarSkyAtmosphereAsyncCompute.GetValueOnAnyThread() ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 
@@ -1515,9 +1534,9 @@ void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, 
 	const FAtmosphereSetup& AtmosphereSetup = SkyAtmosphereSceneProxy.GetAtmosphereSetup();
 	const uint32 IncomingTransmittanceAndMultiScatteringLUTsVersion = AtmosphereSetup.GetTransmittanceAndMultiScatteringLUTsVersion();
 	uint32 CachedTransmittanceAndMultiScatteringLUTsVersion = Scene->GetCachedTransmittanceAndMultiScatteringLUTsVersion();
-	if (CachedTransmittanceAndMultiScatteringLUTsVersion==0 
+	if (!bCookedLUTs && (CachedTransmittanceAndMultiScatteringLUTsVersion==0 
 		|| IncomingTransmittanceAndMultiScatteringLUTsVersion != CachedTransmittanceAndMultiScatteringLUTsVersion
-		|| CVarSkyAtmosphereStateVersioning.GetValueOnAnyThread() == false)
+		|| CVarSkyAtmosphereStateVersioning.GetValueOnAnyThread() == false))
 	{
 		bEvaluateTransmittanceAndMultiScatteringLUTs = true;
 		Scene->SetCachedTransmittanceAndMultiScatteringLUTsVersion(IncomingTransmittanceAndMultiScatteringLUTsVersion);
@@ -1556,7 +1575,7 @@ void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, 
 		PassParameters->TransmittanceLutTexture = TransmittanceLut;
 		PassParameters->UniformSphereSamplesBuffer = GUniformSphereSamplesBuffer.UniformSphereSamplesBuffer.SRV;
 		PassParameters->UniformSphereSamplesBufferSampleCount = GUniformSphereSamplesBuffer.GetSamplesCount();
-		PassParameters->MultiScatteredLuminanceLutUAV = MultiScatteredLuminanceLutUAV;
+		PassParameters->MultiScatteredLuminanceLutUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(MultiScatteredLuminanceLut, 0));
 
 		FIntVector TextureSize = MultiScatteredLuminanceLut->Desc.GetSize();
 		TextureSize.Z = 1;
