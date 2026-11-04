@@ -74,16 +74,17 @@ void AmbientLightingVolumeWorldCullingVisualisePS(
 			const float3 VoxelMin = lerp(ALVTranslatedWorldCullingAABBMin, ALVTranslatedWorldCullingAABBMax, float3(VoxelCoord) * ALVWorldCullingDataResolutionInv);
 			const float3 VoxelMax = lerp(ALVTranslatedWorldCullingAABBMin, ALVTranslatedWorldCullingAABBMax, (float3(VoxelCoord) + 1.0f) * ALVWorldCullingDataResolutionInv);
 
-			// AmbientLightingVolumeWorldCullingCS keeps the first volumes in instance order whose culling sphere intersects the voxel,
+			// AmbientLightingVolumeWorldCullingCS keeps the first volumes in instance order whose culling AABB intersects the voxel,
 			// up to the voxel capacity. Replaying its test over all instances finds the volumes it dropped from this voxel.
 			uint IntersectingCount = 0;
 			bool bDroppedVolumeCoversPixel = false;
 			LOOP
 			for (uint ALVIndex = 0; ALVIndex < ALVInstcount; ++ALVIndex)
 			{
-				// Same result as the voxel plane test in AmbientLightingVolumeWorldCullingCS.
-				const float4 Sphere = AmbientLightingVolumeCullingDataBuffer[ALVIndex];
-				if (all(VoxelMin - Sphere.xyz <= Sphere.w) && all(Sphere.xyz - VoxelMax <= Sphere.w))
+				// Same test as AmbientLightingVolumeWorldCullingCS.
+				const float3 ALVMin = AmbientLightingVolumeCullingDataBuffer[ALVIndex * ALV_CULLING_FLOAT4_PER_INSTANCE + 0].xyz;
+				const float3 ALVMax = AmbientLightingVolumeCullingDataBuffer[ALVIndex * ALV_CULLING_FLOAT4_PER_INSTANCE + 1].xyz;
+				if (all(ALVMin <= VoxelMax) && all(ALVMax >= VoxelMin))
 				{
 					if (IntersectingCount >= uint(DebugALVCount))
 					{

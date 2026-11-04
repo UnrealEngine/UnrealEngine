@@ -203,8 +203,7 @@ void FAmbientLightingVolumeSceneProxy::SetTransform(const FMatrix& InTransform)
 	InverseTransform = LocalToRelativeWorld.Inverse();
 	ScaleVector = LocalToRelativeWorld.GetScaleVector();
 
-	// The ALV has no InfluenceRadius property, so derive a bounding radius from scale, matching the
-	// ambient-lighting-volume cull radius (FAmbientLightingVolumeGPUInstanceData::GetMaximumScale): a
-	// sphere uses its largest axis, a box uses the diagonal over its half-extents.
+	// The ALV has no InfluenceRadius property, so derive a bounding radius from scale.
+	// A sphere uses its largest axis, a box uses the diagonal over its half-extents.
 	InfluenceRadius = (Shape == EReflectionCaptureShape::Sphere) ? ScaleVector.GetMax() : ScaleVector.Size();
 }

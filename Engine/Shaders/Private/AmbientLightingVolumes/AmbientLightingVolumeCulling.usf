@@ -29,15 +29,6 @@ void AmbientLightingVolumeWorldCullingCS(uint3 DispatchThreadId : SV_DispatchThr
 	const float3 VoxelMin = lerp(ALVTranslatedWorldCullingAABBMin, ALVTranslatedWorldCullingAABBMax, MinVoxelLerp);
 	const float3 VoxelMax = lerp(ALVTranslatedWorldCullingAABBMin, ALVTranslatedWorldCullingAABBMax, MaxVoxelLerp);
 
-	// Culling against the 6 axis aligned voxel planes, with normals pointing outward (xyz = normal, w = distance from origin along the normal).
-	float4 VoxelPlanes[6];
-	VoxelPlanes[0] = float4(-1, 0, 0,-VoxelMin.x);
-	VoxelPlanes[1] = float4( 1, 0, 0, VoxelMax.x);
-	VoxelPlanes[2] = float4( 0,-1, 0,-VoxelMin.y);
-	VoxelPlanes[3] = float4( 0, 1, 0, VoxelMax.y);
-	VoxelPlanes[4] = float4( 0, 0,-1,-VoxelMin.z);
-	VoxelPlanes[5] = float4( 0, 0, 1, VoxelMax.z);
-
 	uint ALVCount = 0;
 #if PROJECT_AMBIENTLIGHTINGVOLUME_SINGLE_VOLUME_PER_VOXEL
 	uint KeptInstanceIndexPlusOne = 0;
@@ -54,20 +45,9 @@ void AmbientLightingVolumeWorldCullingCS(uint3 DispatchThreadId : SV_DispatchThr
 			break;
 		}
 
-		float4 Sphere = AmbientLightingVolumeCullingDataBuffer[ALVIndex];
-
-		bool bCompletelyOutside = false;
-		UNROLL
-		for (uint i = 0; i < 6; ++i)
-		{
-			if (dot(VoxelPlanes[i].xyz, Sphere.xyz) - VoxelPlanes[i].w > Sphere.w)
-			{
-				bCompletelyOutside = true;
-				break;
-			}
-		}
-
-		if (!bCompletelyOutside)
+		const float3 ALVMin = AmbientLightingVolumeCullingDataBuffer[ALVIndex * ALV_CULLING_FLOAT4_PER_INSTANCE + 0].xyz;
+		const float3 ALVMax = AmbientLightingVolumeCullingDataBuffer[ALVIndex * ALV_CULLING_FLOAT4_PER_INSTANCE + 1].xyz;
+		if (all(ALVMin <= VoxelMax) && all(ALVMax >= VoxelMin))
 		{
 #if PROJECT_AMBIENTLIGHTINGVOLUME_SINGLE_VOLUME_PER_VOXEL
 			KeptInstanceIndexPlusOne = 1 + ALVIndex;

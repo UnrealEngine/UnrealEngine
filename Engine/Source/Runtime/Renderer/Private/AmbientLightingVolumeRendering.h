@@ -58,8 +58,6 @@ public:
 
 	FVector3f	SpecularTint;
 	uint32		Padding1;
-
-	float GetMaximumScale() const;
 };
 
 class FAmbientLightingVolumeSortKey

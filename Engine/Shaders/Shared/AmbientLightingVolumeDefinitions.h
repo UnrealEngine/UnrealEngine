@@ -15,3 +15,6 @@
 
 // Total uint4 count of the per view instance constant buffer array (384 uint4 = 6144 bytes).
 #define ALV_INSTANCE_DATA_UINT4_COUNT	(ALV_MAX_INSTANCE_COUNT * ALV_UINT4_PER_INSTANCE)
+
+// Number of float4 used to store the culling data of a single instance, holding the min then the max of its translated world space AABB.
+#define ALV_CULLING_FLOAT4_PER_INSTANCE	2

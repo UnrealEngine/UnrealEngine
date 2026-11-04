@@ -893,26 +893,6 @@ static void AddAmbientLightingVolumePriorityLegendPass(FRDGBuilder& GraphBuilder
 	GPU instance buffer creation + culling dispatch
 =============================================================================*/
 
-float FAmbientLightingVolumeGPUInstanceData::GetMaximumScale() const
-{
-	// Each row is a unit axis divided by the half extent along it.
-	const FVector3f Scales(
-		1.0f / FVector3f(TranslatedWorldToUnitVolume[0]).Size(),
-		1.0f / FVector3f(TranslatedWorldToUnitVolume[1]).Size(),
-		1.0f / FVector3f(TranslatedWorldToUnitVolume[2]).Size());
-
-	const uint32 VolumeShape = Flags & 0x1;
-
-	if (VolumeShape == uint32(UAmbientLightingVolumeComponentShape::Sphere))
-	{
-		// Bounding sphere over the ellipsoid.
-		return FMath::Max3(Scales.X, Scales.Y, Scales.Z);
-	}
-
-	// Box as AABB so bounding sphere of radius matching the diagonal.
-	return FMath::Sqrt(Scales.X * Scales.X + Scales.Y * Scales.Y + Scales.Z * Scales.Z);
-}
-
 static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRDGBuilder& GraphBuilder, TBitArray<>* OutDebugSubmittedMask)
 {
 	const uint32 InstanceCount = (uint32)Scene->AmbientLightingVolumes.Num();
@@ -965,18 +945,35 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		}
 
 		const FVector3f VolumeTranslatedWorldPosition(View.ViewMatrices.GetPreViewTranslation() + Proxy->VolumeTransform.GetTranslation());
+		const bool bIsSphere = uint32(Proxy->VolumeShape) == uint32(UAmbientLightingVolumeComponentShape::Sphere);
 
 		// We compute a tight min/max box extent of the volume for world space voxel culling and view frustum culling.
 		FVector BoxCenter = Proxy->VolumeTransform.GetTranslation();
 		FMatrix VolumeTransformMatrix = Proxy->VolumeTransform.ToMatrixWithScale();
-		const FVector BoxVertex000 = VolumeTransformMatrix.TransformVector(FVector(-1.0, -1.0, -1.0));
-		const FVector BoxVertex001 = VolumeTransformMatrix.TransformVector(FVector(-1.0, -1.0,  1.0));
-		const FVector BoxVertex011 = VolumeTransformMatrix.TransformVector(FVector(-1.0,  1.0,  1.0));
-		const FVector BoxVertex010 = VolumeTransformMatrix.TransformVector(FVector(-1.0,  1.0, -1.0));
+		FBox3d WorldAABB;
+		if (bIsSphere)
+		{
+			// The ellipsoid's exact half extent along a world axis is the length of the vector made of that world axis' component from each scaled local axis.
+			const FVector ScaledAxisX = VolumeTransformMatrix.GetScaledAxis(EAxis::X);
+			const FVector ScaledAxisY = VolumeTransformMatrix.GetScaledAxis(EAxis::Y);
+			const FVector ScaledAxisZ = VolumeTransformMatrix.GetScaledAxis(EAxis::Z);
+			const FVector SphereExtent(
+				FVector(ScaledAxisX.X, ScaledAxisY.X, ScaledAxisZ.X).Size(),
+				FVector(ScaledAxisX.Y, ScaledAxisY.Y, ScaledAxisZ.Y).Size(),
+				FVector(ScaledAxisX.Z, ScaledAxisY.Z, ScaledAxisZ.Z).Size());
+			WorldAABB = FBox3d::BuildAABB(BoxCenter, SphereExtent);
+		}
+		else
+		{
+			const FVector BoxVertex000 = VolumeTransformMatrix.TransformVector(FVector(-1.0, -1.0, -1.0));
+			const FVector BoxVertex001 = VolumeTransformMatrix.TransformVector(FVector(-1.0, -1.0,  1.0));
+			const FVector BoxVertex011 = VolumeTransformMatrix.TransformVector(FVector(-1.0,  1.0,  1.0));
+			const FVector BoxVertex010 = VolumeTransformMatrix.TransformVector(FVector(-1.0,  1.0, -1.0));
 
-		FVector Points[8] = { -BoxVertex000, BoxVertex000, -BoxVertex001, BoxVertex001, -BoxVertex011, BoxVertex011, -BoxVertex010, BoxVertex010 };
-		FBox3d WorldAABB(Points, 8);
-		WorldAABB = WorldAABB.MoveTo(BoxCenter);
+			FVector Points[8] = { -BoxVertex000, BoxVertex000, -BoxVertex001, BoxVertex001, -BoxVertex011, BoxVertex011, -BoxVertex010, BoxVertex010 };
+			WorldAABB = FBox3d(Points, 8);
+			WorldAABB = WorldAABB.MoveTo(BoxCenter);
+		}
 
 		// When lumen is not used, we can ignore volumes that are out of the view frustum.
 		if (!bLumenIsUsed)
@@ -993,7 +990,6 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 		const FVector3f Scales = FVector3f(Proxy->VolumeTransform.GetScale3D().GetAbs()).ComponentMax(FVector3f(0.0001f));
 		const FVector3f InvScales = FVector3f(1.0f) / Scales;
 		const float SoftTransitionDistance = Proxy->SoftTransitionDistance;
-		const bool bIsSphere = uint32(Proxy->VolumeShape) == uint32(UAmbientLightingVolumeComponentShape::Sphere);
 
 		auto MakeUnitVolumeRow = [&VolumeTranslatedWorldPosition](const FVector3f& UnitAxis, float InvScale)
 		{
@@ -1060,24 +1056,23 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 
 	FBox3d TranslatedWorldAABB(EForceInit::ForceInit);
 
-	// 2. Build the final GPU data in sorted order: packed instances go to the constant buffer array, bounding spheres to the culling buffer.
+	// 2. Build the final GPU data in sorted order: packed instances go to the constant buffer array, AABBs to the culling buffer.
 	FAmbientLightingVolumeGPUInstanceData* InstanceData = (FAmbientLightingVolumeGPUInstanceData*)GraphBuilder.Alloc(sizeof(FAmbientLightingVolumeGPUInstanceData) * FinalCount, 16);
-	FVector4f* TranslatedWorldCullingData = (FVector4f*)GraphBuilder.Alloc(sizeof(FVector4f) * FinalCount, 16);
+	FVector4f* TranslatedWorldCullingData = (FVector4f*)GraphBuilder.Alloc(sizeof(FVector4f) * FinalCount * ALV_CULLING_FLOAT4_PER_INSTANCE, 16);
 	for (uint32 i = 0; i < FinalCount; ++i)
 	{
 		const FAmbientLightingVolumeSortKey SortedKey = SortKeys[i];
 		const int32 CompactedIndex = int32(SortedKey.AmbientLightVolume.Index);
 		InstanceData[i] = UnsortedInstanceData[CompactedIndex];
 
-		// Culling data is a bounding sphere (center in translated world space, radius = maximum axis scale).
-		const FVector3f& TranslatedWorldCenter = UnsortedCenterTranslatedWorldPos[CompactedIndex];
-		const float SphereRadius = InstanceData[i].GetMaximumScale();
-		TranslatedWorldCullingData[i] = FVector4f(TranslatedWorldCenter, SphereRadius);
-
 		// Only extend the world voxel culling AABB if that volume needs to be accounted for.
 		const FBox3d WorldAABB = UnsortedWorldAABB[CompactedIndex];
 		FBox3d VolumeTranslatedWorldAABB = WorldAABB.MoveTo(WorldAABB.GetCenter() + View.ViewMatrices.GetPreViewTranslation());
 		TranslatedWorldAABB += VolumeTranslatedWorldAABB;
+
+		// Culling data is the volume's translated world space AABB.
+		TranslatedWorldCullingData[i * ALV_CULLING_FLOAT4_PER_INSTANCE + 0] = FVector4f(FVector3f(VolumeTranslatedWorldAABB.Min), 0.0f);
+		TranslatedWorldCullingData[i * ALV_CULLING_FLOAT4_PER_INSTANCE + 1] = FVector4f(FVector3f(VolumeTranslatedWorldAABB.Max), 0.0f);
 
 #if UE_ENABLE_DEBUG_DRAWING
 		if (OutDebugSubmittedMask)
@@ -1100,8 +1095,8 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 
 	View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBuffer = CreateVertexBuffer(
 		GraphBuilder, TEXT("AmbientLightingVolume.GPUInstanceCullingDataBuffer"),
-		FRDGBufferDesc::CreateBufferDesc(sizeof(FVector4f), FinalCount),
-		TranslatedWorldCullingData, FinalCount * sizeof(FVector4f), ERDGInitialDataFlags::NoCopy);
+		FRDGBufferDesc::CreateBufferDesc(sizeof(FVector4f), FinalCount * ALV_CULLING_FLOAT4_PER_INSTANCE),
+		TranslatedWorldCullingData, FinalCount * ALV_CULLING_FLOAT4_PER_INSTANCE * sizeof(FVector4f), ERDGInitialDataFlags::NoCopy);
 	View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBufferSRV = GraphBuilder.CreateSRV(View.AmbientLightingVolumeViewData.GPUInstanceCullingDataBuffer, PF_A32B32G32R32F);
 
 	EPixelFormat CullingDataFormat = PF_R8_UINT;
