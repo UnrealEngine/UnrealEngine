@@ -307,6 +307,13 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 					bUseHandlerForUsingExternalObjects = true;
 				}
 
+				// Children added to a replaced array are tagged as adds in their external packages, so the array's own tag
+				// is the only carrier of the Replace operation at this point of the load
+				if (PropertyTag && PropertyTag->OverrideOperation == EOverriddenPropertyOperation::Replace)
+				{
+					ContainerOverrides.ObjectsOperation = EOverriddenPropertyOperation::Replace;
+				}
+
 				// Invoke the external object handler to obtain the overrides for this property and the 'usingExternalObjects' state if we get it from there
 				check(Context->SerializedObject);
 				if ((bTaggedUsingExternalsObjects || bUseHandlerForUsingExternalObjects))
