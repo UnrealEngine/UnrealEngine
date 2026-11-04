@@ -28,6 +28,7 @@ namespace
 {
 	// w177 (lazyclear), defined with the draw helpers below
 	void BeginLazyPass();
+	bool ResumeEndedPass();
 	void EmitPendingClears();
 	// defined with the dispatches below
 	WGPUComputePassEncoder ComputePassForDispatch();
@@ -73,6 +74,25 @@ namespace UE::WebGPU
 		FRHITexture* StencilWritten = nullptr;   // S.PassStencilWritten, the same way
 	};
 	FLazyPass GLazyPass;
+
+	// A command that cannot run inside a render pass (a buffer upload kept in order with the passes, a copy, a UAV clear) ends
+	// the open pass even when it comes between two draws of one RHI render pass, e.g. the primitive-id upload of a dynamic mesh
+	// pass, recorded inside the pass. WebGPU cannot reopen an ended pass, so the next draw of the same RHI pass begins a new one
+	// on the same attachments, loading what the first one stored. Without this such draws found no pass and were dropped (the
+	// volumetric cloud tracing and cloud shadow passes drew nothing, and their render target composed as opaque black).
+	struct FResumePass
+	{
+		bool bValid = false;   // set when a pass begins, cleared when another RHI render pass replaces it
+		bool bInRhiPass = false;   // between RHIBeginRenderPass and RHIEndRenderPass (a merged pass continues the same one)
+		TArray<WGPURenderPassColorAttachment, TInlineAllocator<8>> Colors;
+		WGPURenderPassDepthStencilAttachment Depth = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
+		bool bDepth = false;
+		bool bDepthHasStencil = false;
+		FString Name;
+		FRHITexture* DepthWritten = nullptr;
+		FRHITexture* StencilWritten = nullptr;
+	};
+	FResumePass GResumePass;
 
 	// A render pass into every slice of a volume texture (a 3D render target bound without a slice). WebGPU has no layer
 	// output, and a colour attachment of a 3D view writes one depth slice, so each non-indexed draw in the pass runs once per
@@ -442,8 +462,15 @@ namespace
 		{
 			BeginLazyPass();
 		}
+		else if (!S.Pass)
+		{
+			ResumeEndedPass();
+		}
 		if (!S.Pass || !S.bHasGraphicsInit)
 		{
+			static bool bLogged = false;
+			UE_CLOG(!bLogged && !S.Pass, LogWebGPU, Warning, TEXT("WEBGPU_DRAW_DROPPED: a draw outside any render pass (logged once)"));
+			bLogged |= !S.Pass;
 			return false;
 		}
 		const FGraphicsPipelineStateInitializer& Init = S.GraphicsInit;
@@ -804,6 +831,30 @@ namespace
 		FExecState& S = Exec();
 		FLazyPass& Lazy = GLazyPass;
 		Lazy.bActive = false;
+		GResumePass.bValid = !GVolumePass.bActive;
+		if (GResumePass.bValid)
+		{
+			FResumePass& Resume = GResumePass;
+			Resume.Colors = Lazy.Colors;
+			for (WGPURenderPassColorAttachment& Color : Resume.Colors)
+			{
+				Color.loadOp = WGPULoadOp_Load;
+			}
+			Resume.Depth = Lazy.Depth;
+			if (Lazy.bDepth && !Resume.Depth.depthReadOnly)
+			{
+				Resume.Depth.depthLoadOp = WGPULoadOp_Load;
+			}
+			if (Lazy.bDepth && Lazy.bDepthHasStencil && !Resume.Depth.stencilReadOnly)
+			{
+				Resume.Depth.stencilLoadOp = WGPULoadOp_Load;
+			}
+			Resume.bDepth = Lazy.bDepth;
+			Resume.bDepthHasStencil = Lazy.bDepthHasStencil;
+			Resume.Name = Lazy.Name;
+			Resume.DepthWritten = Lazy.DepthWritten;
+			Resume.StencilWritten = Lazy.StencilWritten;
+		}
 		TakePendingClears(Lazy.Colors, Lazy.bDepth ? &Lazy.Depth : nullptr, Lazy.bDepthHasStencil);
 		EmitPendingClears();
 		EndComputePass();
@@ -841,6 +892,31 @@ namespace
 		for (TRefCountPtr<FRHIResource>& Texture : Lazy.Textures) { S.FrameResources.Add(MoveTemp(Texture)); }
 		Lazy.Textures.Reset();
 		Lazy.Colors.Reset();
+	}
+
+	/** A draw (or query) of an RHI render pass whose WebGPU pass a mid-pass command ended: a new pass on the same attachments */
+	bool ResumeEndedPass()
+	{
+		FExecState& S = Exec();
+		if (S.Pass || GLazyPass.bActive || !GResumePass.bValid || !GResumePass.bInRhiPass)
+		{
+			return false;
+		}
+		const FResumePass& Resume = GResumePass;
+		FLazyPass& Lazy = GLazyPass;
+		Lazy.Colors = Resume.Colors;
+		Lazy.Depth = Resume.Depth;
+		Lazy.bDepth = Resume.bDepth;
+		Lazy.bDepthHasStencil = Resume.bDepthHasStencil;
+		Lazy.Name = Resume.Name;
+		Lazy.DepthWritten = Resume.DepthWritten;
+		Lazy.StencilWritten = Resume.StencilWritten;
+		if (Tracing())
+		{
+			UE_LOGF(LogWebGPU, Display, "TRACE pass resumed after a command that ended it (%ls)", *Resume.Name);
+		}
+		BeginLazyPass();
+		return S.Pass != nullptr;
 	}
 
 	/** w177 (lazyclear): a pass ended without a draw: its clears wait; a load, or a clear it discards, does nothing */
@@ -1171,6 +1247,7 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		S.SampleCount = 1;
 		GPassMustDraw = false;
 		GVolumePass.bActive = false;
+		GResumePass.bInRhiPass = true;
 		TArray<int32, TInlineAllocator<8>> VolumeColors;   // attachments into every slice of a volume (FVolumePass)
 		uint32 VolumeSlices = 0;
 		for (const FColor& Color : Colors)
@@ -1336,6 +1413,7 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 			wgpuRenderPassEncoderSetScissorRect(S.Pass, 0, 0, S.PassWidth, S.PassHeight);
 			return;
 		}
+		GResumePass.bValid = false;   // not merged: this pass's own attachments, recorded when it begins
 		EndComputePass();
 		EndOpenPass();   // pending clears wait: this pass may take them
 		GOpenPassKey = Key;
@@ -1407,6 +1485,7 @@ void FWebGPUCommandContext::RHIEndRenderPass()
 	GWebGPUExecutor.Enqueue([]()
 	{
 		GVolumePass.bActive = false;
+		GResumePass.bInRhiPass = false;
 		if (GLazyPass.bActive)
 		{
 			EndLazyPassWithoutDraws();
@@ -2287,5 +2366,9 @@ void UE::WebGPU::BeginPendingLazyPass()
 	if (GLazyPass.bActive)
 	{
 		BeginLazyPass();
+	}
+	else
+	{
+		ResumeEndedPass();
 	}
 }
