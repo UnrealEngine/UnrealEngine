@@ -559,6 +559,12 @@ namespace UnrealBuildTool
 			// If the module is precompiled, read the object files from the manifest
 			if (Rules.bUsePrecompiled && Target.LinkType == TargetLinkType.Monolithic)
 			{
+				// A module that skips compilation (ModuleRules.bSkipCompilation) links no code, so its precompiled objects are not needed
+				if (Rules.bSkipCompilation)
+				{
+					return LinkInputFiles;
+				}
+
 				if (!FileReference.Exists(PrecompiledManifestLocation))
 				{
 					Logger.LogError("Missing precompiled manifest for '{Name}', '{Manifest}. This module can not be referenced in a monolithic precompiled build, remove this reference or migrate to a fully compiled source build.", Name, PrecompiledManifestLocation);
@@ -655,6 +661,12 @@ namespace UnrealBuildTool
 			}
 
 			Graph.AddHeaderFiles(InputFiles.AllHeaderFiles.ToArray());
+
+			// A module that skips compilation (ModuleRules.bSkipCompilation) compiles nothing, neither its sources nor its UHT output
+			if (Rules.bSkipCompilation)
+			{
+				return LinkInputFiles;
+			}
 
 			// We are building with IWYU and thismodule does not support it, early out
 			if (Target.bIWYU && Rules.IWYUSupport == IWYUSupport.None)
@@ -2980,10 +2992,13 @@ namespace UnrealBuildTool
 			IReadOnlySet<string> ExcludedNames = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
 			InputFileCollection InputFiles = new InputFileCollection();
 
+			// Directories the module rules leave out of this target (ModuleRules.SkipSourceDirectories)
+			HashSet<DirectoryReference>? SkipDirectories = GetSkipSourceDirectories();
+
 			SourceDirectories = new HashSet<DirectoryReference>();
 			foreach (DirectoryItem Dir in ModuleDirectories)
 			{
-				FindInputFilesFromDirectoryRecursiveTests(Dir, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
+				FindInputFilesFromDirectoryRecursiveTests(Dir, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger, SkipDirectories);
 			}
 
 			return InputFiles;
@@ -3003,13 +3018,25 @@ namespace UnrealBuildTool
 
 			InputFileCollection InputFiles = new InputFileCollection();
 
+			// Directories the module rules leave out of this target (ModuleRules.SkipSourceDirectories)
+			HashSet<DirectoryReference>? SkipDirectories = GetSkipSourceDirectories();
+
 			SourceDirectories = new HashSet<DirectoryReference>();
 			foreach (DirectoryItem Dir in ModuleDirectories)
 			{
-				FindInputFilesFromDirectoryRecursive(Dir, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger, IncludeTestFiles);
+				FindInputFilesFromDirectoryRecursive(Dir, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger, IncludeTestFiles, SkipDirectories);
 			}
 
 			return InputFiles;
+		}
+
+		/// <summary>
+		/// Gets the directories the module rules leave out of this target (ModuleRules.SkipSourceDirectories)
+		/// </summary>
+		/// <returns>The skipped directories, or null when the module skips none</returns>
+		internal HashSet<DirectoryReference>? GetSkipSourceDirectories()
+		{
+			return Rules.SkipSourceDirectories.Count > 0 ? new HashSet<DirectoryReference>(Rules.SkipSourceDirectories.Select(x => DirectoryReference.Combine(ModuleDirectory, x))) : null;
 		}
 
 		/// <summary>
@@ -3021,7 +3048,8 @@ namespace UnrealBuildTool
 		/// <param name="DirectoryToSourceFiles">Map from directory to source files inside it</param>
 		/// <param name="InputFiles">Collection of source files, categorized by type</param>
 		/// <param name="Logger">Logger for output</param>
-		public void FindInputFilesFromDirectoryRecursiveTests(DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludedNames, HashSet<DirectoryReference> SourceDirectories, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, InputFileCollection InputFiles, ILogger Logger)
+		/// <param name="SkipDirectories">Directories whose files are listed for the makefile's checks but never built (null: none)</param>
+		public void FindInputFilesFromDirectoryRecursiveTests(DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludedNames, HashSet<DirectoryReference> SourceDirectories, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, InputFileCollection InputFiles, ILogger Logger, IReadOnlySet<DirectoryReference>? SkipDirectories = null)
 		{
 			bool bIgnoreFileFound;
 			FileItem[] SourceFiles = FindInputFilesFromDirectory(BaseDirectory, InputFiles, out bIgnoreFileFound, Logger);
@@ -3033,6 +3061,13 @@ namespace UnrealBuildTool
 
 			foreach (DirectoryItem SubDirectory in BaseDirectory.EnumerateDirectories())
 			{
+				if (SkipDirectories != null && SkipDirectories.Contains(SubDirectory.Location))
+				{
+					// A skipped tree's files are recorded for the makefile's new-file checks only (so it stays valid); none is built
+					FindInputFilesFromDirectoryRecursive(SubDirectory, ExcludedNames, new HashSet<DirectoryReference>(), DirectoryToSourceFiles, new InputFileCollection(), Logger, true);
+					continue;
+				}
+
 				if (ExcludedNames.Contains(SubDirectory.Name))
 				{
 					continue;
@@ -3047,12 +3082,12 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						FindInputFilesFromDirectoryRecursiveTests(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
+						FindInputFilesFromDirectoryRecursiveTests(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger, SkipDirectories);
 					}
 				}
 				else
 				{
-					FindInputFilesFromDirectoryRecursiveTests(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
+					FindInputFilesFromDirectoryRecursiveTests(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger, SkipDirectories);
 				}
 			}
 
@@ -3082,7 +3117,8 @@ namespace UnrealBuildTool
 		/// <param name="InputFiles">Collection of source files, categorized by type</param>
 		/// <param name="Logger">Logger for output</param>
 		/// <param name="IncludeTestFiles">Whether the "Tests" folder is included or not.</param>
-		static void FindInputFilesFromDirectoryRecursive(DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludedNames, HashSet<DirectoryReference> SourceDirectories, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, InputFileCollection InputFiles, ILogger Logger, bool IncludeTestFiles = false)
+		/// <param name="SkipDirectories">Directories whose files are listed for the makefile's checks but never built (null: none)</param>
+		static void FindInputFilesFromDirectoryRecursive(DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludedNames, HashSet<DirectoryReference> SourceDirectories, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, InputFileCollection InputFiles, ILogger Logger, bool IncludeTestFiles = false, IReadOnlySet<DirectoryReference>? SkipDirectories = null)
 		{
 			bool bIgnoreFileFound;
 			FileItem[] SourceFiles = FindInputFilesFromDirectory(BaseDirectory, InputFiles, out bIgnoreFileFound, Logger);
@@ -3100,9 +3136,14 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				if (!ExcludedNames.Contains(SubDirectory.Name))
+				if (SkipDirectories != null && SkipDirectories.Contains(SubDirectory.Location))
 				{
-					FindInputFilesFromDirectoryRecursive(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger, true);
+					// A skipped tree's files are recorded for the makefile's new-file checks only (so it stays valid); none is built
+					FindInputFilesFromDirectoryRecursive(SubDirectory, ExcludedNames, new HashSet<DirectoryReference>(), DirectoryToSourceFiles, new InputFileCollection(), Logger, true);
+				}
+				else if (!ExcludedNames.Contains(SubDirectory.Name))
+				{
+					FindInputFilesFromDirectoryRecursive(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger, true, SkipDirectories);
 				}
 			}
 

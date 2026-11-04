@@ -456,7 +456,8 @@ namespace UnrealBuildTool
 		/// <param name="ExcludeFolders">Array of folders to exclude</param>
 		/// <param name="Headers">Receives the list of headers that was found</param>
 		/// <param name="bShouldExcludeTestsFolder">Whether to exclude the Tests/ folder from the module's generated files</param>
-		static void FindHeadersTest(DirectoryItem ModuleBaseDirectory, DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludeFolders, List<FileItem> Headers, bool bShouldExcludeTestsFolder = false)
+		/// <param name="SkipDirectories">Directories left out entirely (null: none)</param>
+		static void FindHeadersTest(DirectoryItem ModuleBaseDirectory, DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludeFolders, List<FileItem> Headers, bool bShouldExcludeTestsFolder = false, IReadOnlySet<DirectoryReference>? SkipDirectories = null)
 		{
 			if (BaseDirectory.TryGetFile(".ubtignore", out FileItem? OutIgnoreFile))
 			{
@@ -477,9 +478,9 @@ namespace UnrealBuildTool
 
 			foreach (DirectoryItem SubDirectory in BaseDirectory.EnumerateDirectories())
 			{
-				if (!ExcludeFolders.Contains(SubDirectory.Name))
+				if (!ExcludeFolders.Contains(SubDirectory.Name) && (SkipDirectories == null || !SkipDirectories.Contains(SubDirectory.Location)))
 				{
-					FindHeadersTest(ModuleBaseDirectory, SubDirectory, ExcludeFolders, Headers, bShouldExcludeTestsFolder);
+					FindHeadersTest(ModuleBaseDirectory, SubDirectory, ExcludeFolders, Headers, bShouldExcludeTestsFolder, SkipDirectories);
 				}
 			}
 		}
@@ -490,7 +491,8 @@ namespace UnrealBuildTool
 		/// <param name="BaseDirectory">Base directory to search</param>
 		/// <param name="ExcludeFolders">Array of folders to exclude</param>
 		/// <param name="Headers">Receives the list of headers that was found</param>
-		static void FindHeaders(DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludeFolders, List<FileItem> Headers)
+		/// <param name="SkipDirectories">Directories left out entirely (null: none)</param>
+		static void FindHeaders(DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludeFolders, List<FileItem> Headers, IReadOnlySet<DirectoryReference>? SkipDirectories = null)
 		{
 			if (BaseDirectory.TryGetFile(".ubtignore", out FileItem? OutIgnoreFile))
 			{
@@ -502,9 +504,9 @@ namespace UnrealBuildTool
 
 			foreach (DirectoryItem SubDirectory in BaseDirectory.EnumerateDirectories())
 			{
-				if (!ExcludeFolders.Contains(SubDirectory.Name))
+				if (!ExcludeFolders.Contains(SubDirectory.Name) && (SkipDirectories == null || !SkipDirectories.Contains(SubDirectory.Location)))
 				{
-					FindHeaders(SubDirectory, ExcludeFolders, Headers);
+					FindHeaders(SubDirectory, ExcludeFolders, Headers, SkipDirectories);
 				}
 			}
 		}
@@ -607,14 +609,17 @@ namespace UnrealBuildTool
 					};
 					ModuleInfoArray[Idx] = Info;
 
+					// Directories the module rules leave out of this target (ModuleRules.SkipSourceDirectories) get no UHT pass either
+					HashSet<DirectoryReference>? SkipDirectories = Module.GetSkipSourceDirectories();
+
 					if (Module.Rules.Target.IsTestTarget)
 					{
 						Info.bShouldExcludeTestsFolder = Module.Rules.Target.SelectedTestModuleNames.Count > 0 && !Module.Rules.Target.SelectedTestModuleNames.Contains(Module.Name);
-						Queue.Enqueue(() => SetupUObjectModuleTest(Info, ExcludedFolders, MetadataCache, Queue));
+						Queue.Enqueue(() => SetupUObjectModuleTest(Info, ExcludedFolders, MetadataCache, Queue, SkipDirectories));
 					}
 					else
 					{
-						Queue.Enqueue(() => SetupUObjectModule(Info, ExcludedFolders, MetadataCache, Queue, Module.Rules.bForceIncludeTestsFolder));
+						Queue.Enqueue(() => SetupUObjectModule(Info, ExcludedFolders, MetadataCache, Queue, Module.Rules.bForceIncludeTestsFolder, SkipDirectories));
 					}
 				}
 				Queue.Drain();
@@ -663,6 +668,19 @@ namespace UnrealBuildTool
 					];
 					UObjectModuleHeaders.Add(new UHTModuleHeaderInfo(ModuleDirectoryItem, ReflectedHeaderFiles, Module.Rules.bUsePrecompiled));
 				}
+
+				// The reflected headers of the directories this target skips (ModuleRules.SkipSourceDirectories) are listed for the
+				// makefile's markup check only (UHT never sees them), so a skipped directory does not invalidate the makefile each run
+				foreach (string SkipDirectory in Module.Rules.SkipSourceDirectories)
+				{
+					DirectoryItem SkipDirectoryItem = DirectoryItem.GetItemByDirectoryReference(DirectoryReference.Combine(Module.ModuleDirectory, SkipDirectory));
+					if (SkipDirectoryItem.Exists)
+					{
+						List<FileItem> SkippedHeaders = [];
+						FindHeaders(SkipDirectoryItem, UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames(), SkippedHeaders);
+						UObjectModuleHeaders.Add(new UHTModuleHeaderInfo(SkipDirectoryItem, [.. SkippedHeaders.Where(x => MetadataCache.ContainsReflectionMarkup(x))], false));
+					}
+				}
 			}
 
 			// Set Module.bHasUObjects for any IncludePathModules not already processed.
@@ -680,16 +698,18 @@ namespace UnrealBuildTool
 				{
 					Queue.Enqueue(() =>
 					{
+						// Skipped directories (ModuleRules.SkipSourceDirectories) are left out here as in the main pass, so bHasUObjects agrees
+						HashSet<DirectoryReference>? SkipDirectories = Module.GetSkipSourceDirectories();
 						foreach (DirectoryItem ModuleDirectoryItem in Module.ModuleDirectories)
 						{
 							List<FileItem> HeaderFiles = [];
 							if (Module.Rules.Target.IsTestTarget)
 							{
-								FindHeadersTest(DirectoryItem.GetItemByDirectoryReference(Module.ModuleDirectory), ModuleDirectoryItem, ExcludedFolders, HeaderFiles, Module.Rules.Target.SelectedTestModuleNames.Count > 0 && !Module.Rules.Target.SelectedTestModuleNames.Contains(Module.Name));
+								FindHeadersTest(DirectoryItem.GetItemByDirectoryReference(Module.ModuleDirectory), ModuleDirectoryItem, ExcludedFolders, HeaderFiles, Module.Rules.Target.SelectedTestModuleNames.Count > 0 && !Module.Rules.Target.SelectedTestModuleNames.Contains(Module.Name), SkipDirectories);
 							}
 							else
 							{
-								FindHeaders(ModuleDirectoryItem, ExcludedFolders, HeaderFiles);
+								FindHeaders(ModuleDirectoryItem, ExcludedFolders, HeaderFiles, SkipDirectories);
 							}
 
 							if (HeaderFiles.Any(x => MetadataCache.ContainsReflectionMarkup(x)))
@@ -788,12 +808,12 @@ namespace UnrealBuildTool
 			}
 		}
 
-		static void SetupUObjectModuleTest(UHTModuleInfo ModuleInfo, IReadOnlySet<string> ExcludedFolders, SourceFileMetadataCache MetadataCache, ParallelQueue Queue)
+		static void SetupUObjectModuleTest(UHTModuleInfo ModuleInfo, IReadOnlySet<string> ExcludedFolders, SourceFileMetadataCache MetadataCache, ParallelQueue Queue, IReadOnlySet<DirectoryReference>? SkipDirectories = null)
 		{
 			foreach (DirectoryItem ModuleDirectory in ModuleInfo.ModuleDirectories)
 			{
 				List<FileItem> HeaderFiles = [];
-				FindHeadersTest(ModuleInfo.ModuleDirectories[0], ModuleDirectory, ExcludedFolders, HeaderFiles, ModuleInfo.bShouldExcludeTestsFolder);
+				FindHeadersTest(ModuleInfo.ModuleDirectories[0], ModuleDirectory, ExcludedFolders, HeaderFiles, ModuleInfo.bShouldExcludeTestsFolder, SkipDirectories);
 
 				foreach (FileItem HeaderFile in HeaderFiles)
 				{
@@ -802,12 +822,12 @@ namespace UnrealBuildTool
 			}
 		}
 
-		static void SetupUObjectModule(UHTModuleInfo ModuleInfo, IReadOnlySet<string> ExcludedFolders, SourceFileMetadataCache MetadataCache, ParallelQueue Queue, bool IncludeTestsFolder = false)
+		static void SetupUObjectModule(UHTModuleInfo ModuleInfo, IReadOnlySet<string> ExcludedFolders, SourceFileMetadataCache MetadataCache, ParallelQueue Queue, bool IncludeTestsFolder = false, IReadOnlySet<DirectoryReference>? SkipDirectories = null)
 		{
 			foreach (DirectoryItem ModuleDirectory in ModuleInfo.ModuleDirectories)
 			{
 				List<FileItem> HeaderFiles = [];
-				FindHeaders(ModuleDirectory, ExcludedFolders, HeaderFiles);
+				FindHeaders(ModuleDirectory, ExcludedFolders, HeaderFiles, SkipDirectories);
 
 				foreach (FileItem HeaderFile in HeaderFiles)
 				{
