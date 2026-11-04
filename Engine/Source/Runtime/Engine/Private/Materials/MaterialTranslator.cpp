@@ -428,11 +428,21 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 	return true;
 }
 
-void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen)
+void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen, EShaderPlatform Platform)
 {
 	KeyGen.AppendDebugText(TEXT("_MIRVer_"));
 	KeyGen.Append(GMaterialIRTranslationDDCVersion);
 	KeyGen.AppendSeparator();
+
+	// The web shader platforms translate texture samples differently (shader mip bias, see MIR::FEmitter::TextureSample); a
+	// change to that translation takes a new value here, which re-keys those platforms' MIR material shader maps only.
+	if (IsWebGPUShaderPlatform(Platform))
+	{
+		static const FGuid WebMaterialIRTranslationVersion(0x6C2F81D7, 0x4E9B4A35, 0x9D07E2B8, 0xA3154F6C);
+		KeyGen.AppendDebugText(TEXT("_WebMIRVer_"));
+		KeyGen.Append(WebMaterialIRTranslationVersion);
+		KeyGen.AppendSeparator();
+	}
 }
 
 #endif // WITH_EDITOR

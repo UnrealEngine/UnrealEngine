@@ -5,6 +5,7 @@
 
 #include "Containers/ContainersFwd.h"  // TArray, FString
 #include "RHIFeatureLevel.h"           // ERHIFeatureLevel
+#include "RHIShaderPlatform.h"         // EShaderPlatform
 #include "SceneTypes.h"                // EMaterialQualityLevel, TRefCountPtr
 #include "UObject/ObjectPtr.h"         // TObjectPtr
 
@@ -58,7 +59,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment);
 
 // Appends the material IR translation version to the shader key generation so that changing the MIR version triggerrs
-// shader recompilation.
-void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen);
+// shader recompilation. Platform adds the versions of platform-specific translation (the web shader platforms' mip bias).
+void AppendMaterialIRTranslationVersion(FShaderKeyGenerator& KeyGen, EShaderPlatform Platform);
 
 #endif // WITH_EDITOR
