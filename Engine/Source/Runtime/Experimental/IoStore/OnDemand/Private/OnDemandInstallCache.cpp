@@ -5363,6 +5363,11 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 				// Purge should be safe becuse it will only remove unreffed blocks.
 				// Defrag may move reffed chunks.
 
+				// Release our read handle so the purge or defrag can delete the block without waiting on it.
+				// The next iteration reopens the block.
+				FileHandle.Reset();
+				LastDefragBlock = FCasBlockId::Invalid;
+
 				bool bDidJitDefrag = false;
 				OutResult = PurgeInternal(CasType, PendingSize, &bDidJitDefrag);
 				if (!OutResult.HasError())
