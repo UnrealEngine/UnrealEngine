@@ -155,7 +155,14 @@ async function prefetchLate(clientId) {
   const map = await manifestFor(clientId);
   const late = [...map.entries()].filter(([url]) => isLate(url));
   post({ type: 'log', text: `SW LATE released: ${late.length} files (${late.map(([url]) => url.split('/').pop()).join(', ')})` });
-  await Promise.all(late.filter(([url, entry]) => cacheable(url, entry)).map(([url, entry]) => fill(url, entry)));
+  // The later chunks' containers (the gameplay maps) load first, and pakchunk99's .pak (text and fonts a visit rarely reads;
+  // 62 MB of Brotli on Lyra) after them: sharing the link with it, a first visit's travel to a map soon after ready waited for
+  // that map's container (a read of a container still loading waits until its sequential load reaches the offset): Lyra's
+  // front end to L_Expanse at 50 Mbit/s took 5.1 s (desktop) and 3.3 s (mobile) longer
+  const textPak = ([url]) => /\/pakchunk99-[^/]*$/i.test(url);
+  const wanted = late.filter(([url, entry]) => cacheable(url, entry));
+  await Promise.all(wanted.filter((file) => !textPak(file)).map(([url, entry]) => fill(url, entry)));
+  await Promise.all(wanted.filter(textPak).map(([url, entry]) => fill(url, entry)));
 }
 async function prefetch(clientId) {
   const map = await manifestFor(clientId);
