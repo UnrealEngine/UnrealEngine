@@ -821,6 +821,14 @@ FTextureRHIRef FWebGPUDynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 S
 	}
 	TRefCountPtr<FWebGPUTexture> Texture = new FWebGPUTexture(Desc);
 	FWebGPUTexture* Raw = Texture.GetReference();
+	Texture->StatsSize = UE::RHITextureUtils::CalculateTextureSize(Desc);
+	UE::RHICore::UpdateGlobalTextureStats(Desc, Texture->StatsSize, false, true);
+#if !UE_BUILD_SHIPPING
+	{
+		FScopeLock Lock(&GLiveResourcesLock);
+		GLiveTextures.Add(Raw);
+	}
+#endif
 	TArray<TArray<uint8>> Mips;
 	const FPixelFormatInfo& Info = GPixelFormats[Format];
 	for (uint32 Mip = 0; Mip < NumInitialMips; ++Mip)
@@ -829,8 +837,9 @@ FTextureRHIRef FWebGPUDynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 S
 		const uint64 Bytes = uint64(FMath::DivideAndRoundUp<uint32>(Width, Info.BlockSizeX)) * FMath::DivideAndRoundUp<uint32>(Height, Info.BlockSizeY) * Info.BlockBytes;
 		Mips.Emplace(static_cast<const uint8*>(InitialMipData[Mip]), int32(Bytes));
 	}
-	GWebGPUExecutor.Enqueue([Raw, Keep = Texture, Mips = MoveTemp(Mips)]()
+	GWebGPUExecutor.Enqueue([Raw, Keep = Texture, Mips = MoveTemp(Mips)]() mutable
 	{
+		ON_SCOPE_EXIT { DeferRelease(Keep); };
 		CreateTextureObject(Raw);
 		const FPixelFormatInfo& Format = GPixelFormats[Raw->GetDesc().Format];
 		for (int32 Mip = 0; Mip < Mips.Num(); ++Mip)

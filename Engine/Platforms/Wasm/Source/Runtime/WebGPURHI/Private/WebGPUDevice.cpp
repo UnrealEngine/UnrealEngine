@@ -873,7 +873,14 @@ void FWebGPUDynamicRHI::Init()
 	GRHINeedsExtraDeletionLatency = true;
 	GRHISupportsParallelRHIExecute = false;
 	GRHISupportsMultithreadedResources = true;
-	GRHISupportsAsyncTextureCreation = false;
+	// Streaming creates textures on task threads (RHIAsyncCreateTexture2D): the create and its mips go on the executor's
+	// queue, so a stream-in needs one render-thread step (copy the resident mips, swap the texture) instead of three.
+	// -WebGPUAsyncTextureCreation=0 keeps the reallocate paths, for A/B runs
+	{
+		int32 AsyncTextureCreation = 1;
+		FParse::Value(FCommandLine::Get(), TEXT("WebGPUAsyncTextureCreation="), AsyncTextureCreation);
+		GRHISupportsAsyncTextureCreation = AsyncTextureCreation != 0;
+	}
 	GRHISupportsFirstInstance = true;
 	GRHISupportsDynamicResolution = true;
 	GSupportsShaderFramebufferFetch = false;
