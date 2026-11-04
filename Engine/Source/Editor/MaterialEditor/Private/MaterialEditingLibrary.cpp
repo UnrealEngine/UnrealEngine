@@ -885,6 +885,16 @@ UMaterialExpression* UMaterialEditingLibrary::DuplicateMaterialExpression(UMater
 
 		NewExpression = DuplicateObject(Expression, ExpressionOuter);
 
+		// Calls match a function's pins by Id, so a copy that kept the original's Id would be wired as the original.
+		if (UMaterialExpressionFunctionInput* FunctionInput = Cast<UMaterialExpressionFunctionInput>(NewExpression))
+		{
+			FunctionInput->ConditionallyGenerateId(true);
+		}
+		else if (UMaterialExpressionFunctionOutput* FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(NewExpression))
+		{
+			FunctionOutput->ConditionallyGenerateId(true);
+		}
+
 		if (Material)
 		{
 			Material->GetExpressionCollection().AddExpression(NewExpression);

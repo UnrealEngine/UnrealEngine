@@ -245,6 +245,7 @@ public:
 	/** 
 	 *	Duplicates the provided material expression adding it to the same material / material function, and copying parameters.
 	 *  Note: Does not duplicate transient properties (Ex: GraphNode).
+	 *  A duplicated function input or output is a new pin with its own Id, so calls to the function treat it as a separate pin.
 	 *
 	 *	@param	Material			Material asset to add an expression to
 	 *	@param	MaterialFunction	Specified if adding an expression to a MaterialFunction, used as Outer for new expression object
