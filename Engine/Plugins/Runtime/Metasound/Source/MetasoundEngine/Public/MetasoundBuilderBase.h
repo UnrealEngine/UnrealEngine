@@ -573,8 +573,8 @@ public:
 	// Copies a transient MetaSound with the provided builder options, copying the underlying MetaSound
 	// managed by this builder and registering it with the MetaSound Node Registry as a unique name.
 	// If 'Force Unique Class Name' is true, registers MetaSound as a new class in the registry, potentially
-	// invalidating existing references in other MetaSounds. Not permissible to overwrite MetaSound asset,
-	// only transient MetaSound (see EditorSubsystem for overwriting assets at edit time).
+	// invalidating existing references in other MetaSounds. Raises on an asset; edit those through
+	// MetaSoundEditorSubsystem.FindOrBeginBuilding.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (DisplayName = "Build And Overwrite MetaSound", AdvancedDisplay = "1"))
 	UE_API void BuildAndOverwriteMetaSound(UPARAM(DisplayName = "Existing MetaSound") TScriptInterface<IMetaSoundDocumentInterface> ExistingMetaSound, bool bForceUniqueClassName = false);
 
@@ -628,6 +628,9 @@ public:
 	UE_API void Initialize(TScriptInterface<IMetaSoundDocumentInterface>& DocInterface);
 	
 protected:
+	// Marks an asset document modified (dirty + undo). Skipped while configuring a template, which also runs on load and undo.
+	UE_API void ModifyDocumentAsset();
+
 	virtual void BuildAndOverwriteMetaSoundInternal(TScriptInterface<IMetaSoundDocumentInterface> ExistingMetaSound, bool bForceUniqueClassName) const PURE_VIRTUAL(UMetaSoundBuilderBase::BuildAndOverwriteMetaSoundInternal, ;);
 	UE_API virtual void InitDelegates(Metasound::Frontend::FDocumentModifyDelegates& OutDocumentDelegates);
 
