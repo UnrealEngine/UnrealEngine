@@ -85,7 +85,10 @@ uint PackCulledLightsGridHeader0(uint NumVisibleLights, uint NumVisibleMegaLight
 
 uint PackCulledLightsGridHeader1(uint CulledLightDataStart, bool bHasRectLight, bool bHasTexturedLight)
 {
-	return (bHasTexturedLight ? 0x80000000 : 0) | (bHasRectLight ? 0x40000000 : 0) | (CulledLightDataStart & 0x3FFFFFFF);
+	// Unsigned literals on purpose: with int literals the selects are typed int and become select(0i, i32(-2147483648), ...) in WGSL,
+	// which a WGSL-to-Metal backend can write as a bare -2147483648 (a 64-bit long in Metal), so the select is ambiguous and the
+	// light grid injection shader fails to compile. The packed bits are unchanged.
+	return (bHasTexturedLight ? 0x80000000u : 0u) | (bHasRectLight ? 0x40000000u : 0u) | (CulledLightDataStart & 0x3FFFFFFFu);
 }
 
 void UnpackCulledLightsGridHeader0(uint PackedData0, out uint NumVisibleLights, out uint NumVisibleMegaLights)
