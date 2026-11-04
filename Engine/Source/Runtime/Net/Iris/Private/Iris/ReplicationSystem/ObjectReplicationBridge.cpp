@@ -1364,17 +1364,30 @@ void UObjectReplicationBridge::AddDependentObject(FNetRefHandle ParentHandle, FN
 	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
 	FNetRefHandleManager& LocalNetRefHandleManager = ReplicationSystemInternal->GetNetRefHandleManager();
 
-	if (LocalNetRefHandleManager.AddDependentObject(ParentHandle, DependentHandle, SchedulingHint))
+	switch (LocalNetRefHandleManager.AddDependentObject(ParentHandle, DependentHandle, SchedulingHint))
 	{
-		FReplicationFiltering& Filtering = ReplicationSystemInternal->GetFiltering();
-		const FInternalNetRefIndex DependentInternalIndex = LocalNetRefHandleManager.GetInternalIndex(DependentHandle);
-		Filtering.NotifyAddedDependentObject(DependentInternalIndex);
+		case EAddDependentObjectResult::Added:
+		{
+			FReplicationFiltering& Filtering = ReplicationSystemInternal->GetFiltering();
+			const FInternalNetRefIndex DependentInternalIndex = LocalNetRefHandleManager.GetInternalIndex(DependentHandle);
+			Filtering.NotifyAddedDependentObject(DependentInternalIndex);
 
-		UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, "AddDependentObject Added dependent object %ls to parent %ls", *PrintObjectFromNetRefHandle(DependentHandle), *PrintObjectFromNetRefHandle(ParentHandle));
-	}
-	else
-	{
-		UE_LOG_OBJECTREPLICATIONBRIDGE(Warning , "AddDependentObject Failed to add dependent object %ls to parent %ls", *PrintObjectFromNetRefHandle(DependentHandle), *PrintObjectFromNetRefHandle(ParentHandle));
+			UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, "AddDependentObject Added dependent object %ls to parent %ls", *PrintObjectFromNetRefHandle(DependentHandle), *PrintObjectFromNetRefHandle(ParentHandle));
+			break;
+		}
+
+		case EAddDependentObjectResult::AlreadyDependent:
+		{
+			UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, "AddDependentObject Dependent object %ls is already a dependent of parent %ls", *PrintObjectFromNetRefHandle(DependentHandle), *PrintObjectFromNetRefHandle(ParentHandle));
+			break;
+		}
+
+		case EAddDependentObjectResult::Failed:
+		default:
+		{
+			UE_LOG_OBJECTREPLICATIONBRIDGE(Warning, "AddDependentObject Failed to add dependent object %ls to parent %ls", *PrintObjectFromNetRefHandle(DependentHandle), *PrintObjectFromNetRefHandle(ParentHandle));
+			break;
+		}
 	}
 }
 

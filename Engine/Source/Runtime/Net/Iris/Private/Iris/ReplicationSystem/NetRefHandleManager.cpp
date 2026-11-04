@@ -1004,13 +1004,13 @@ FInternalNetRefIndex FNetRefHandleManager::GetRootObjectInternalIndexOfSubObject
 	return ReplicatedObjectData[SubObjectIndex].SubObjectRootIndex;
 }
 
-bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNetRefHandle DependentObjectRefHandle, EDependentObjectSchedulingHint SchedulingHint)
+EAddDependentObjectResult FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNetRefHandle DependentObjectRefHandle, EDependentObjectSchedulingHint SchedulingHint)
 {
 	if (ParentRefHandle == DependentObjectRefHandle)
 	{
 		UE_LOGF(LogIris, Error, "FNetRefHandleManager::AddDependentObject: ParentObject %ls cannot be dependent on itself. Please fix calling code.", *PrintObjectFromNetRefHandle(ParentRefHandle));
 		ensureMsgf(ParentRefHandle != DependentObjectRefHandle, TEXT("ParentObject %s cannot be dependent on itself."), *PrintObjectFromNetRefHandle(ParentRefHandle));
-		return false;
+		return EAddDependentObjectResult::Failed;
 	}
 
 	// validate objects
@@ -1022,7 +1022,7 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 
 	if (!(bIsValidOwner && bIsValidDependentObject))
 	{
-		return false;
+		return EAddDependentObjectResult::Failed;
 	}
 
 	FReplicatedObjectData& DependentObjectData = GetReplicatedObjectDataNoCheck(DependentObjectInternalIndex);
@@ -1035,7 +1035,7 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 		ensure(!DependentObjectData.IsSubObject() && !ParentObjectData.IsSubObject());
 		ensure(!SubObjectInternalIndices.GetBit(DependentObjectInternalIndex));
 		ensure(!SubObjectInternalIndices.GetBit(ParentInternalIndex));
-		return false;
+		return EAddDependentObjectResult::Failed;
 	}
 
 	// DebugObjects cannot have dependent objects or be a dependent object (for now)
@@ -1044,7 +1044,7 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 		UE_LOGF(LogIris, Warning, "FNetRefHandleManager::AddDependentObject: DebugObjects cannot have or be dependent objects. Parent: %ls child: %ls.", *PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
 		ensure(!DependentObjectData.IsDebugObject());
 		ensure(!ParentObjectData.IsDebugObject());
-		return false;
+		return EAddDependentObjectResult::Failed;
 	}
 
 	FNetDependencyData::FDependentObjectInfoArray& ParentDependentObjectsArray = SubObjects.GetOrCreateDependentObjectInfoArray(ParentInternalIndex);
@@ -1060,10 +1060,17 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 				*PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
 
 			// If they were already dependent there is no side-effect, unless the scheduler hint would have been changed by the new call.
-			UE_LOGF(LogIris, Warning, "FNetRefHandleManager::AddDependentObject: Parent: %ls already has child: %ls as a dependent", *PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
-			ensureMsgf(DependentInfo->SchedulingHint == SchedulingHint, TEXT("FNetRefHandleManager::AddDependentObject: Conflicting scheduling hint between Child: %s and Parent: %s. Requested %s but was already set to %s"),
+			if (DependentInfo->SchedulingHint == SchedulingHint)
+			{
+				UE_LOGF(LogIris, Verbose, "FNetRefHandleManager::AddDependentObject: Parent: %ls already has child: %ls as a dependent", *PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle));
+				return EAddDependentObjectResult::AlreadyDependent;
+			}
+
+			UE_LOGF(LogIris, Warning, "FNetRefHandleManager::AddDependentObject: Parent: %ls already has child: %ls as a dependent with scheduling hint %ls. Ignoring requested hint %ls.",
+				*PrintObjectFromNetRefHandle(ParentRefHandle), *PrintObjectFromNetRefHandle(DependentObjectRefHandle), LexToString(DependentInfo->SchedulingHint), LexToString(SchedulingHint));
+			ensureMsgf(false, TEXT("FNetRefHandleManager::AddDependentObject: Conflicting scheduling hint between Child: %s and Parent: %s. Requested %s but was already set to %s"),
 				*PrintObjectFromNetRefHandle(DependentObjectRefHandle), *PrintObjectFromNetRefHandle(ParentRefHandle), LexToString(SchedulingHint), LexToString(DependentInfo->SchedulingHint));
-			return false;
+			return EAddDependentObjectResult::Failed;
 		}
 	}
 
@@ -1075,7 +1082,7 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 	{
 		UE_LOGF(LogIris, Warning, "FNetRefHandleManager::AddDependentObject: Child: %ls has an implicit or direct dependency on Parent: %ls. Denying circular dependency.", *PrintObjectFromNetRefHandle(DependentObjectRefHandle), *PrintObjectFromNetRefHandle(ParentRefHandle));
 		ensureMsgf(false, TEXT("FNetRefHandleManager::AddDependentObject: Child: %s has an implicit or direct dependency on Parent: %s. Denying circular dependency."), *PrintObjectFromNetRefHandle(DependentObjectRefHandle), *PrintObjectFromNetRefHandle(ParentRefHandle));
-		return false;
+		return EAddDependentObjectResult::Failed;
 	}
 
 	// Add dependent to parent's dependent object list
@@ -1093,7 +1100,7 @@ bool FNetRefHandleManager::AddDependentObject(FNetRefHandle ParentRefHandle, FNe
 	ObjectsWithDependentObjectsInternalIndices.SetBit(ParentInternalIndex);
 	DependentObjectInternalIndices.SetBit(DependentObjectInternalIndex);
 
-	return true;
+	return EAddDependentObjectResult::Added;
 }
 
 void FNetRefHandleManager::RemoveDependentObject(FNetRefHandle DependentHandle)

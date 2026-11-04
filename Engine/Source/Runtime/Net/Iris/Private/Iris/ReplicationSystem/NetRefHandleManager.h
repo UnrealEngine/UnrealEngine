@@ -68,6 +68,13 @@ enum class ERemoveDependentObjectFlags : uint32
 };
 ENUM_CLASS_FLAGS(ERemoveDependentObjectFlags);
 
+enum class EAddDependentObjectResult : uint8
+{
+	Added,
+	AlreadyDependent,
+	Failed,
+};
+
 // Internal class to manage NetHandles and their internal data
 class FNetRefHandleManager
 {
@@ -333,7 +340,7 @@ public:
 	const FNetBitArrayView GetDependentObjectInternalIndices() const { return MakeNetBitArrayView(DependentObjectInternalIndices); }
 	const FNetBitArrayView GetObjectsWithDependentObjectsInternalIndices() const { return MakeNetBitArrayView(ObjectsWithDependentObjectsInternalIndices); }
 	
-	bool AddDependentObject(FNetRefHandle ParentHandle, FNetRefHandle DependentHandle, EDependentObjectSchedulingHint SchedulingHint);
+	EAddDependentObjectResult AddDependentObject(FNetRefHandle ParentHandle, FNetRefHandle DependentHandle, EDependentObjectSchedulingHint SchedulingHint);
 	void RemoveDependentObject(FNetRefHandle ParentHandle, FNetRefHandle DependentHandle);
 
 	// Creation dependency API

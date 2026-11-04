@@ -156,6 +156,29 @@ UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectDrop
 	UE_NET_ASSERT_EQ(ServerDependentObject->IntA, ClientDependentObject->IntA);
 }
 
+// Re-adding an existing dependency with the same scheduling hint changes nothing, and one removal clears it.
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestAddingExistingDependentObjectAgainIsNoOp)
+{
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+	FNetRefHandleManager& NetRefHandleManager = Server->ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject();
+	UTestReplicatedIrisObject* ServerDependentObject = Server->CreateObject();
+
+	Bridge->AddDependentObject(ServerObject->NetRefHandle, ServerDependentObject->NetRefHandle);
+
+	const EAddDependentObjectResult Result = NetRefHandleManager.AddDependentObject(ServerObject->NetRefHandle, ServerDependentObject->NetRefHandle, EDependentObjectSchedulingHint::Default);
+	UE_NET_ASSERT_EQ(unsigned(Result), unsigned(EAddDependentObjectResult::AlreadyDependent));
+
+	Bridge->AddDependentObject(ServerObject->NetRefHandle, ServerDependentObject->NetRefHandle);
+
+	const FInternalNetRefIndex DependentInternalIndex = NetRefHandleManager.GetInternalIndex(ServerDependentObject->NetRefHandle);
+	UE_NET_ASSERT_EQ(NetRefHandleManager.GetDependentObjectParents(DependentInternalIndex).Num(), 1);
+
+	Bridge->RemoveDependentObject(ServerObject->NetRefHandle, ServerDependentObject->NetRefHandle);
+	UE_NET_ASSERT_TRUE(NetRefHandleManager.GetDependentObjectParents(DependentInternalIndex).IsEmpty());
+}
+
 // Dependent objects
 UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestDependentObjectWithZeroPrioOnlyReplicatesWithParent)
 {
