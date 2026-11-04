@@ -40,7 +40,7 @@
 #if !PLATFORM_DESKTOP && (PLATFORM_APPLE || PLATFORM_ANDROID)
 #include <unistd.h>
 #endif
-#if !PLATFORM_DESKTOP && !PLATFORM_APPLE && !PLATFORM_ANDROID && __has_include(<csignal>) // not every console C library has it
+#if !PLATFORM_DESKTOP && !PLATFORM_APPLE && !PLATFORM_ANDROID && PLATFORM_HAS_CSTDLIB_SIGNAL && __has_include(<csignal>)
 #include <csignal>
 #define UE_RUNRESULT_DEFAULT_SIGABRT 1
 #else
