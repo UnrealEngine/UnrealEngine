@@ -193,8 +193,10 @@ private:
 	void ResetClickedElements();
 	void TrackClickedElement(const TArray<uint64>& InPickedElements);
 	void OnDoubleClicked(const FInputDeviceRay& InClickPos);
-	void SelectIslandAt(const FInputDeviceRay& InClickPos);
-	void SelectLoopAt(const FInputDeviceRay& InClickPos);
+	/** Apply the island of the element under the cursor to the selection with InChangeType */
+	void SelectIslandAt(const FInputDeviceRay& InClickPos, UE::Geometry::EGeometrySelectionChangeType InChangeType);
+	/** @return false if the last two clicked elements are not both selected or no loop runs through them */
+	bool SelectLoop();
 
 	void ApplySettings(const FDynamicMeshElementSelectionSettings& InSettings);
 	void ApplySavedSettings();
@@ -249,6 +251,7 @@ private:
 	FViewCameraState HoverCameraState;
 	TOptional<FDragState> DragState;
 
+	// Last two distinct elements selected by clicks, which a loop selection runs between
 	TOptional<uint64> LastClickedElement;
 	TOptional<uint64> PreviousClickedElement;
 };

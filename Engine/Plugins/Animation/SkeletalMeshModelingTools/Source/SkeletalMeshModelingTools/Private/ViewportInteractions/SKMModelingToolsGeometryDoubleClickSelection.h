@@ -7,7 +7,6 @@
 #include "SKMModelingToolsGeometryDoubleClickSelection.generated.h"
 
 class UGeometrySelectionManager;
-class USkeletalMeshEditingCache;
 
 UCLASS(MinimalAPI, Transient)
 class USkeletalMeshModelingToolsGeometryDoubleClickBehavior : public UViewportClickBehavior
@@ -31,16 +30,10 @@ public:
 	virtual void BuildBehaviors() override;
 	virtual void OnClickUp(const FInputDeviceRay& InClickPos) override;
 
-	void BindSelection(
-		UGeometrySelectionManager* InSelectionManager,
-		TFunction<USkeletalMeshEditingCache*()> InGetEditingCache);
+	void BindSelectionManager(UGeometrySelectionManager* InSelectionManager);
 
 	virtual TArray<FEditorModeID> GetUnsupportedModes() const override { return {}; }
 
 protected:
-	void SelectIsland(const FInputDeviceRay& InClickPos);
-	void SelectLoop(const FInputDeviceRay& InClickPos);
-
 	TWeakObjectPtr<UGeometrySelectionManager> SelectionManager;
-	TFunction<USkeletalMeshEditingCache*()> GetEditingCache;
 };
