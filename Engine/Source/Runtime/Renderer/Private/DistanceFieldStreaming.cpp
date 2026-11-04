@@ -704,7 +704,7 @@ static TAutoConsoleVariable<FString> CVarDistanceFieldUploadHashFile(
 	TEXT("r.DistanceFields.PackedMips.UploadHashFile"),
 	TEXT(""),
 	TEXT("A check: when set to a file path, every mesh distance field mip uploaded to the atlas is hashed (its raw indirection table and bricks, after any unpacking; xxHash64) and the file is rewritten, at most once a second, with one line per asset name and mip in name order: name, mip index, then every distinct (bytes, hash) uploaded under that name, sorted (assets that share an object name, such as two engine Spheres, share a line whatever their upload order). A cook with r.DistanceFields.PackedMips 1 and one without must write the same file; r.DistanceFields.Debug.ForceNumMips 3 uploads every mip of every asset. Empty (default): off."),
-	ECVF_RenderThreadSafe);
+	ECVF_Default);
 
 namespace DistanceFieldUploadHashes
 {
@@ -712,6 +712,26 @@ namespace DistanceFieldUploadHashes
 	static TMap<FString, TSet<FString>> Entries;
 	static bool bDirty = false;
 	static double LastWriteSeconds = 0.0;
+
+	// A string console variable cannot be ECVF_RenderThreadSafe: the game thread reads it in a console variable sink and
+	// hands changes to the render thread, which reads only RenderThreadPath.
+	static FString GameThreadPath;
+	static FString RenderThreadPath;
+
+	static void OnConsoleVariablesChanged()
+	{
+		const FString Path = CVarDistanceFieldUploadHashFile.GetValueOnGameThread();
+		if (Path != GameThreadPath)
+		{
+			GameThreadPath = Path;
+			ENQUEUE_RENDER_COMMAND(DistanceFieldUploadHashFile)([Path](FRHICommandListImmediate&)
+			{
+				RenderThreadPath = Path;
+			});
+		}
+	}
+
+	static FAutoConsoleVariableSink ConsoleVariableSink(FConsoleCommandDelegate::CreateStatic(&OnConsoleVariablesChanged));
 
 	static void Record(const FName& AssetName, int32 MipIndex, const uint8* Data, uint32 Size)
 	{
@@ -725,9 +745,8 @@ namespace DistanceFieldUploadHashes
 	}
 
 	// Render thread, once a frame: rewrites the file when entries changed and a second has passed.
-	static void FlushIfDue()
+	static void FlushIfDue(const FString& Path)
 	{
-		const FString Path = CVarDistanceFieldUploadHashFile.GetValueOnRenderThread();
 		if (Path.IsEmpty())
 		{
 			return;
@@ -1732,7 +1751,8 @@ void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
 	check(GraphBuilder.RHICmdList.GetGPUMask() == FRHIGPUMask::All());
 
 	// The packed-mip upload hash check's file (r.DistanceFields.PackedMips.UploadHashFile)
-	DistanceFieldUploadHashes::FlushIfDue();
+	const FString UploadHashFile = DistanceFieldUploadHashes::RenderThreadPath;
+	DistanceFieldUploadHashes::FlushIfDue(UploadHashFile);
 
 	TArray<FDistanceFieldAssetMipId> AssetDataUploads;
 
@@ -1862,7 +1882,7 @@ void FDistanceFieldSceneData::UpdateDistanceFieldAtlas(
 	{
 		FDistanceFieldAsyncUpdateParameters& UpdateParameters = *GraphBuilder.AllocObject<FDistanceFieldAsyncUpdateParameters>(BrickUploadCoordinatesBuffer, BrickUploadDataBuffer, IndirectionUploadIndicesBuffer, IndirectionUploadDataBuffer);
 		UpdateParameters.DistanceFieldSceneData = this;
-		UpdateParameters.bHashUploads = !CVarDistanceFieldUploadHashFile.GetValueOnRenderThread().IsEmpty();
+		UpdateParameters.bHashUploads = !UploadHashFile.IsEmpty();
 
 		FDistanceFieldIndirectionAtlasUpload& IndirectionAtlasUpload = UpdateParameters.IndirectionAtlasUpload;
 		FDistanceFieldAtlasUpload& AtlasUpload = UpdateParameters.AtlasUpload;
