@@ -55,7 +55,9 @@ filtered by `ue-query-args`; split as a shell splits: double quotes group words 
 `?harness=1` (no cover, no hint), `?sw=0` (no service worker; removes a registered one), `?swranges=wait|net` (how the
 worker answers range reads before a file is in), `?blob=0` (load the game script by URL), `?gpucheck=1`, `?compat=1` (a
 compatibility report instead of the game), `?tier=desktop|mobile`, `?sp=NN`, `?tab=browser` (Tab moves the focus as usual),
-`?bench=<kind>` (loads a project-staged `wasm-bench.js`), `?debug=1` (an overlay with frame rate and worst frame,
+`?bench=<kind>` (loads a project-staged `wasm-bench.js`), `?prewarm=0` (the page makes no GPU device of its own: see
+the `ue-webgpu-device` event), `?prewarm=device` (the device without the prewarm pack), `?prewarm=capture` (records the
+engine's GPU creation calls for `Build/Tools/web/prewarm_pack.py`; `?prewarm_capture_s=` seconds after ready, default 8), `?debug=1` (an overlay with frame rate and worst frame,
 cover state, load marks, wasm memory, the last engine lines and the service worker's `/__sw` state; Ctrl+Alt+D toggles it).
 Crash stacks: `Build/Tools/deploy/symbolize.py --symbols <archive>/Wasm-Debug/.../<Game>.js.symbols <report>`.
 
@@ -69,6 +71,7 @@ Sent by the WasmPage module (`FWasmPageBridge`, `Source/Runtime/WasmPage`).
 | `ue-first-frame` | the first frame presented after the startup level loaded | - | `ue-engine-ready` |
 | `ue-ready` | the game is ready (the cover lifts) | - | `ue-site-ready`, `ue-interactive` |
 | `ue-warmup` | a game or the prewarm reports pending work | `{pso, textures}` | - |
+| `ue-webgpu-device` | the WebGPU RHI initialises and the page left a device in `Module.preinitializedWebGPUDevice` (`wasm-prewarm.js` makes it during the download) | `{page, why}`: `page` true when the RHI took it (it has every feature and limit the RHI asks for); otherwise why not, and the page releases it | - |
 | `ue-error` | the page failed (sent by the page itself) | `{kind, message}` | - |
 | `ue-open-url` | `FPlatformProcess::LaunchURL` and the browser blocked the new tab | `{url, blocked}`: the page shows the http(s) link for a click | - |
 | `ue-exit` | the engine is exiting (WasmPage at engine pre-exit; also Emscripten's exit) | `{code, done}` (0 normal, 3 critical error; `done`: the engine already printed `UE_RUN DONE`) | - |

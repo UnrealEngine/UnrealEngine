@@ -27,9 +27,49 @@
 #include <emscripten/html5.h>
 #include <emscripten/eventloop.h>
 #include <emscripten/em_asm.h>
+#include <emscripten/em_js.h>
 #endif
 
 DEFINE_LOG_CATEGORY(LogWebGPU);
+
+#if PLATFORM_WASM
+// The page's device (Build/Template/wasm-prewarm.js, Module.preinitializedWebGPUDevice): whether there is one
+EM_JS(int, WebGPUHasPageDevice, (), {
+	return Module['preinitializedWebGPUDevice'] ? 1 : 0;
+});
+
+// A device the browser made for the page has no C callbacks: its uncaptured errors and its loss are printed in the form the
+// RHI's own device callbacks use ("WEBGPU ERROR ...", read by the test harness), and a loss stops the game as it does there
+EM_JS(void, WebGPUWatchPageDevice, (), {
+	var Device = Module['preinitializedWebGPUDevice'];
+	var Count = 0;
+	Device.addEventListener('uncapturederror', function(Event) {
+		var Err = Event.error;
+		var Type = (typeof GPUValidationError !== 'undefined' && Err instanceof GPUValidationError) ? 2
+			: (typeof GPUOutOfMemoryError !== 'undefined' && Err instanceof GPUOutOfMemoryError) ? 3
+			: (typeof GPUInternalError !== 'undefined' && Err instanceof GPUInternalError) ? 4 : 5;
+		Count++;
+		console.error('WEBGPU ERROR ' + Count + ' type ' + Type + ': ' + String(Err && Err.message).split(String.fromCharCode(10)).join(' '));
+	});
+	Device.lost.then(function(Info) {
+		if (Info.reason === 'destroyed') {
+			return;
+		}
+		console.error('WEBGPU ERROR device lost (' + Info.reason + '): ' + Info.message);
+		if (typeof abort === 'function') {
+			abort('WebGPU device lost (' + Info.reason + '): ' + Info.message);
+		}
+	});
+});
+
+// Tells the page whether the RHI took its device ({page, why}); the page releases a device that was not taken. EM_JS passes a
+// pointer as a BigInt on wasm64, so it is made a Number for UTF8ToString
+EM_JS(void, WebGPUAnswerPageDevice, (int bTaken, const char* Why), {
+	if (typeof window !== 'undefined' && window.dispatchEvent) {
+		window.dispatchEvent(new CustomEvent('ue-webgpu-device', { detail: { page: !!bTaken, why: Why ? UTF8ToString(Number(Why)) : "" } }));
+	}
+});
+#endif
 
 // UE59 REN-3: the desktop tier is wanted when the project targets it ([/Script/WasmTargetPlatform.WasmTargetSettings]
 // bTargetDesktopTier, the key the cook reads) or with -WebGPUSM5; -WebGPUNoSM5 keeps the mobile tier. The device still
@@ -500,6 +540,118 @@ namespace
 		if (Lower.Contains(TEXT("arm"))) { return 0x13B5; }
 		return 0;
 	}
+
+#if PLATFORM_WASM
+	/**
+	 * The device the page created while the game downloaded (Build/Template/wasm-prewarm.js leaves it in
+	 * Module.preinitializedWebGPUDevice), so the browser's GPU process can start on the device and the game's shaders before
+	 * the engine runs. Taken only when it has every feature and limit the RHI asks for on this adapter (Features, Required),
+	 * so the renderer gets the same device either way; otherwise each gap is logged, the page is told, and the RHI requests
+	 * its own device. -WebGPUNoPageDevice leaves it unused.
+	 */
+	WGPUDevice TakePageDevice(const TArray<WGPUFeatureName>& Features, const WGPULimits& Required)
+	{
+		if (!WebGPUHasPageDevice())
+		{
+			return nullptr;
+		}
+		FString Gaps;
+		WGPUDevice Device = nullptr;
+		if (FParse::Param(FCommandLine::Get(), TEXT("WebGPUNoPageDevice")))
+		{
+			Gaps = TEXT(" -WebGPUNoPageDevice;");
+		}
+		else if (!(Device = emscripten_webgpu_get_device()))
+		{
+			Gaps = TEXT(" it could not be imported;");
+		}
+		FString Extra;
+		if (Device)
+		{
+			for (const WGPUFeatureName Feature : Features)
+			{
+				if (!wgpuDeviceHasFeature(Device, Feature))
+				{
+					Gaps += FString::Printf(TEXT(" feature 0x%x;"), uint32(Feature));
+				}
+			}
+			WGPUSupportedFeatures Supported = WGPU_SUPPORTED_FEATURES_INIT;
+			wgpuDeviceGetFeatures(Device, &Supported);
+			for (size_t Index = 0; Index < Supported.featureCount; ++Index)
+			{
+				if (!Features.Contains(Supported.features[Index]))
+				{
+					Extra += FString::Printf(TEXT(" 0x%x"), uint32(Supported.features[Index]));
+				}
+			}
+			wgpuSupportedFeaturesFreeMembers(Supported);
+
+			WGPULimits Have = WGPU_LIMITS_INIT;
+			if (wgpuDeviceGetLimits(Device, &Have) != WGPUStatus_Success)
+			{
+				Gaps += TEXT(" no limits;");
+			}
+			else
+			{
+				// Every limit of the struct, so a limit the RHI starts asking for later is checked too: an unset one holds the
+				// undefined value (all bits set); max limits must reach Required, min limits (alignments) must not exceed it
+#define UE_WEBGPU_CHECK_LIMIT(Field, bMin) \
+				if (Required.Field != decltype(Required.Field)(~0ull) && (bMin ? Have.Field > Required.Field : Have.Field < Required.Field)) \
+				{ \
+					Gaps += FString::Printf(TEXT(" %s %llu (wanted %llu);"), ANSI_TO_TCHAR(#Field), (unsigned long long)Have.Field, (unsigned long long)Required.Field); \
+				}
+				UE_WEBGPU_CHECK_LIMIT(maxTextureDimension1D, false)
+				UE_WEBGPU_CHECK_LIMIT(maxTextureDimension2D, false)
+				UE_WEBGPU_CHECK_LIMIT(maxTextureDimension3D, false)
+				UE_WEBGPU_CHECK_LIMIT(maxTextureArrayLayers, false)
+				UE_WEBGPU_CHECK_LIMIT(maxBindGroups, false)
+				UE_WEBGPU_CHECK_LIMIT(maxBindGroupsPlusVertexBuffers, false)
+				UE_WEBGPU_CHECK_LIMIT(maxBindingsPerBindGroup, false)
+				UE_WEBGPU_CHECK_LIMIT(maxDynamicUniformBuffersPerPipelineLayout, false)
+				UE_WEBGPU_CHECK_LIMIT(maxDynamicStorageBuffersPerPipelineLayout, false)
+				UE_WEBGPU_CHECK_LIMIT(maxSampledTexturesPerShaderStage, false)
+				UE_WEBGPU_CHECK_LIMIT(maxSamplersPerShaderStage, false)
+				UE_WEBGPU_CHECK_LIMIT(maxStorageBuffersPerShaderStage, false)
+				UE_WEBGPU_CHECK_LIMIT(maxStorageTexturesPerShaderStage, false)
+				UE_WEBGPU_CHECK_LIMIT(maxUniformBuffersPerShaderStage, false)
+				UE_WEBGPU_CHECK_LIMIT(maxUniformBufferBindingSize, false)
+				UE_WEBGPU_CHECK_LIMIT(maxStorageBufferBindingSize, false)
+				UE_WEBGPU_CHECK_LIMIT(minUniformBufferOffsetAlignment, true)
+				UE_WEBGPU_CHECK_LIMIT(minStorageBufferOffsetAlignment, true)
+				UE_WEBGPU_CHECK_LIMIT(maxVertexBuffers, false)
+				UE_WEBGPU_CHECK_LIMIT(maxBufferSize, false)
+				UE_WEBGPU_CHECK_LIMIT(maxVertexAttributes, false)
+				UE_WEBGPU_CHECK_LIMIT(maxVertexBufferArrayStride, false)
+				UE_WEBGPU_CHECK_LIMIT(maxInterStageShaderVariables, false)
+				UE_WEBGPU_CHECK_LIMIT(maxColorAttachments, false)
+				UE_WEBGPU_CHECK_LIMIT(maxColorAttachmentBytesPerSample, false)
+				UE_WEBGPU_CHECK_LIMIT(maxComputeWorkgroupStorageSize, false)
+				UE_WEBGPU_CHECK_LIMIT(maxComputeInvocationsPerWorkgroup, false)
+				UE_WEBGPU_CHECK_LIMIT(maxComputeWorkgroupSizeX, false)
+				UE_WEBGPU_CHECK_LIMIT(maxComputeWorkgroupSizeY, false)
+				UE_WEBGPU_CHECK_LIMIT(maxComputeWorkgroupSizeZ, false)
+				UE_WEBGPU_CHECK_LIMIT(maxComputeWorkgroupsPerDimension, false)
+				UE_WEBGPU_CHECK_LIMIT(maxImmediateSize, false)
+#undef UE_WEBGPU_CHECK_LIMIT
+			}
+		}
+		if (!Gaps.IsEmpty())
+		{
+			UE_LOGF(LogWebGPU, Display, "WebGPU: the page's device is not used, the RHI requests its own:%ls", *Gaps);
+			WebGPUAnswerPageDevice(0, TCHAR_TO_UTF8(*Gaps.TrimStartAndEnd()));
+			if (Device)
+			{
+				wgpuDeviceRelease(Device);
+			}
+			return nullptr;
+		}
+		WebGPUWatchPageDevice();
+		WebGPUAnswerPageDevice(1, "");
+		UE_LOGF(LogWebGPU, Display, "WebGPU: device from the page (Module.preinitializedWebGPUDevice); %d features as the RHI asks%ls%ls",
+			Features.Num(), Extra.IsEmpty() ? TEXT("") : TEXT(", and more than it asks:"), *Extra);
+		return Device;
+	}
+#endif
 }
 
 FWebGPUDynamicRHI::FWebGPUDynamicRHI()
@@ -735,6 +887,18 @@ void FWebGPUDynamicRHI::Init()
 				}
 				Inner.Done->Trigger();
 			};
+#if PLATFORM_WASM
+			// The device the page made during the download, when it is the device this request would make
+			if (WGPUDevice PageDevice = TakePageDevice(Features, Required))
+			{
+				GWebGPU.Device = PageDevice;
+				GWebGPU.Queue = wgpuDeviceGetQueue(PageDevice);
+				wgpuDeviceGetLimits(PageDevice, &GWebGPU.Limits);
+				Request.bOk = true;
+				Request.Done->Trigger();
+				return;
+			}
+#endif
 			wgpuAdapterRequestDevice(Adapter, &DeviceDesc, DeviceCallback);
 		};
 		wgpuInstanceRequestAdapter(GWebGPUExecutor.Instance, &Options, AdapterCallback);

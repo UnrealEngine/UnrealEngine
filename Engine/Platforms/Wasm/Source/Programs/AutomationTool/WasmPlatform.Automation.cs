@@ -191,6 +191,14 @@ public class WasmPlatform : Platform
 			SC.StageFile(StagedFileType.NonUFS, File, new StagedFileReference($"{Params.ShortProjectName}/Content/{File.GetFileName()}"));
 			Logger.LogInformation("Wasm: pipeline prewarm list {Name} ({Lines} pipelines) staged", File.GetFileName(), System.IO.File.ReadLines(File.FullName).Count(x => x.Length > 0));
 		}
+		// The page's prewarm packs (Build/Tools/web/prewarm_pack.py, WebGPUPrewarm-<shader format>.json): Build/Template/wasm-prewarm.js
+		// fetches the running tier's pack while the game downloads and creates its shader modules and pipelines on the GPU device
+		// the engine then takes. A pack names the build it was captured on, and the page ignores a pack from another build
+		foreach (FileReference File in DirectoryReference.EnumerateFiles(Lists, "WebGPUPrewarm-*.json"))
+		{
+			SC.StageFile(StagedFileType.NonUFS, File, new StagedFileReference($"{Params.ShortProjectName}/Content/{File.GetFileName()}"));
+			Logger.LogInformation("Wasm: page prewarm pack {Name} ({KiB} KiB) staged", File.GetFileName(), new FileInfo(File.FullName).Length / 1024);
+		}
 	}
 
 	/// <summary>The desktop tier's own files: its shader libraries and shader type info (-SF_WEBGPU_SM5-), its global shader
