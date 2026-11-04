@@ -499,6 +499,160 @@ namespace
 		}
 	}
 
+	/**
+	 * Pipelines whose creation fails validation. WebGPU returns an object even then, an invalid one: set in a pass, it invalidates
+	 * the command buffer it is recorded in, so every pass of that submission is dropped ("[Invalid ComputePipeline] is invalid due
+	 * to a previous error" at SetPipeline, then "[Invalid CommandBuffer]" at Queue.Submit), and a cached one does so every frame.
+	 * A device below a limit a shader needs (storage buffers per stage, workgroup storage, invocations per workgroup) or without a
+	 * storage format a shader writes does this. Each synchronous creation runs in a validation error scope; a failed pipeline,
+	 * synchronous or asynchronous, marks its cache entry (logged once), and its draws and dispatches are skipped from then on, so
+	 * later command buffers stay valid. Only the frames recorded before the scope's answer arrives can still carry it.
+	 */
+	TAutoConsoleVariable<int32> CVarSkipFailedPipelines(
+		TEXT("r.WebGPU.SkipFailedPipelines"), 1,
+		TEXT("1: a pipeline whose creation failed validation is marked and its draws and dispatches are skipped (logged once:")
+		TEXT(" WEBGPU pipeline failed). 0: failed pipelines are bound as before, and each command buffer they are set in fails.")
+		TEXT(" -WebGPUSkipFailedPipelines=0 sets 0 from the command line (Shipping keeps the command line)."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<FString> CVarTestFailPipeline(
+		TEXT("r.WebGPU.TestFailPipeline"), TEXT(""),
+		TEXT("Test: the compute pipelines of this entry point are created with an entry point their module lacks, so their creation")
+		TEXT(" fails validation (the failed-pipeline path). -WebGPUTestFailPipeline=<entry point> sets it from the command line, in")
+		TEXT(" effect before the first pipeline is created, also in Shipping."),
+		ECVF_Default);
+
+	/** The test switches are read from the command line too: -dpcvars and ini overrides are compiled out of Shipping, and a cvar
+	 *  set by a console command after start-up comes after the prewarm has made the pipelines */
+	FString TestFailEntry()
+	{
+		static const FString FromCommandLine = []() { FString Value; FParse::Value(FCommandLine::Get(), TEXT("WebGPUTestFailPipeline="), Value); return Value; }();
+		const FString Name = CVarTestFailPipeline.GetValueOnAnyThread();
+		return Name.IsEmpty() ? FromCommandLine : Name;
+	}
+
+	bool SkipFailedPipelines()
+	{
+		static const bool bOffFromCommandLine = []() { int32 Value = 1; FParse::Value(FCommandLine::Get(), TEXT("WebGPUSkipFailedPipelines="), Value); return Value == 0; }();
+		return !bOffFromCommandLine && CVarSkipFailedPipelines.GetValueOnAnyThread() != 0;
+	}
+
+	/** At the first compute pipeline creation: one line when a test setting is in effect (LocalPrint too, the page console) */
+	void LogPipelineTestSettingsOnce()
+	{
+		static bool bLogged = false;
+		if (bLogged)
+		{
+			return;
+		}
+		bLogged = true;
+		const FString Entry = TestFailEntry();
+		if (!Entry.IsEmpty() || !SkipFailedPipelines())
+		{
+			const FString Line = FString::Printf(TEXT("WEBGPU test: failing pipelines with entry %s%s"), Entry.IsEmpty() ? TEXT("(none)") : *Entry,
+				SkipFailedPipelines() ? TEXT("") : TEXT("; failed pipelines bound (r.WebGPU.SkipFailedPipelines 0)"));
+			UE_LOGF(LogWebGPU, Display, "%ls", *Line);
+			FPlatformMisc::LocalPrint(*(Line + TEXT("\n")));
+		}
+	}
+
+	/** r.WebGPU.TestFailPipeline: a compute pipeline of that entry point names an entry point its module lacks */
+	void TestFail(const FWebGPUShaderData* CS, WGPUComputePipelineDescriptor& Desc)
+	{
+		LogPipelineTestSettingsOnce();
+		const FString Name = TestFailEntry();
+		if (!Name.IsEmpty() && CS && FString(ANSI_TO_TCHAR(*CS->EntryPoint)) == Name)
+		{
+			Desc.compute.entryPoint = WGPUStringView{ "TestFailPipelineMissingEntryPoint", WGPU_STRLEN };
+		}
+	}
+
+	enum class EPipelineKind : uint8 { Render, Compute };
+
+	/** Executor: the pipeline of Key failed validation. Marked (r.WebGPU.SkipFailedPipelines), logged once */
+	void MarkFailed(uint32 Key, EPipelineKind Kind, const FString& What, WGPUStringView Message)
+	{
+		FCachedPipeline* Cached = Pipelines().Find(Key);
+		if (!Cached)
+		{
+			return;
+		}
+		const FString Text = WebGPUToString(Message).Replace(TEXT("\n"), TEXT(" "));
+		if (Kind == EPipelineKind::Render && Cached->bPrewarm)
+		{
+			// A prewarmed render pipeline (a record from another build, a storage format the record lacks) leaves the cache, as an
+			// asynchronous prewarm failure does, so the draw that needs it builds its own with its real bindings
+			UE_LOGF(LogWebGPU, Warning, "WebGPU prewarmed render pipeline %08x (%ls) failed validation: %ls; it left the cache", Key, *What, *Text);
+			if (Cached->Render)
+			{
+				if (Exec().BoundPipeline == Cached->Render)
+				{
+					Exec().BoundPipeline = nullptr;
+				}
+				wgpuRenderPipelineRelease(Cached->Render);
+			}
+			Pipelines().Remove(Key);
+			return;
+		}
+		if (Cached->bFailed)
+		{
+			return;
+		}
+		Cached->bFailed = SkipFailedPipelines();
+		static TSet<uint32> Logged;
+		if (Logged.Contains(Key))
+		{
+			return;
+		}
+		Logged.Add(Key);
+		const bool bCompute = Kind == EPipelineKind::Compute;
+		const FString Line = FString::Printf(TEXT("WEBGPU pipeline failed: %s %08x (%s): %s; its %s %s"), bCompute ? TEXT("compute") : TEXT("render"), Key,
+			What.IsEmpty() ? TEXT("-") : *What, *Text, bCompute ? TEXT("dispatches") : TEXT("draws"),
+			Cached->bFailed ? TEXT("are skipped") : TEXT("still bind it (r.WebGPU.SkipFailedPipelines 0)"));
+		UE_LOGF(LogWebGPU, Warning, "%ls", *Line);
+		FPlatformMisc::LocalPrint(*(Line + TEXT("\n")));   // Shipping: the page console
+	}
+
+	struct FCreationScope
+	{
+		uint32 Key;
+		EPipelineKind Kind;
+		FString What;
+	};
+
+	/** Pops the validation error scope a synchronous creation ran in: an error marks the cache entry of Key */
+	void PopCreationScope(uint32 Key, EPipelineKind Kind, const FString& What)
+	{
+		GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while the pop is outstanding
+		WGPUPopErrorScopeCallbackInfo Info = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
+#if PLATFORM_WASM
+		Info.mode = WGPUCallbackMode_AllowSpontaneous;
+#else
+		Info.mode = WGPUCallbackMode_AllowProcessEvents;
+#endif
+		Info.userdata1 = new FCreationScope{ Key, Kind, What };
+		Info.callback = [](WGPUPopErrorScopeStatus Status, WGPUErrorType Type, WGPUStringView Message, void* User1, void*)
+		{
+			const TUniquePtr<FCreationScope> Scope(static_cast<FCreationScope*>(User1));
+			GWebGPUExecutor.EndAsync();
+			if (Status == WGPUPopErrorScopeStatus_Success && Type != WGPUErrorType_NoError)
+			{
+				MarkFailed(Scope->Key, Scope->Kind, Scope->What, Message);
+			}
+		};
+		wgpuDevicePopErrorScope(GWebGPU.Device, Info);
+	}
+
+	/** A synchronous compute pipeline creation, in a validation error scope */
+	WGPUComputePipeline CreateComputeChecked(uint32 Key, const FWebGPUShaderData* CS, WGPUComputePipelineDescriptor Desc)
+	{
+		TestFail(CS, Desc);
+		wgpuDevicePushErrorScope(GWebGPU.Device, WGPUErrorFilter_Validation);
+		WGPUComputePipeline Pipeline = wgpuDeviceCreateComputePipeline(GWebGPU.Device, &Desc);
+		PopCreationScope(Key, EPipelineKind::Compute, CS ? FString(ANSI_TO_TCHAR(*CS->EntryPoint)) : FString());
+		return Pipeline;
+	}
+
 	/** Prewarm pipelines compiling at once. With no cap the browser's GPU main thread parses every module of the list in one
 	 *  burst at engine init, and the page's frames stop while it does (Lyra's L_Expanse, desktop tier, first visit on an
 	 *  NVIDIA L4 with Chrome 157: 390 modules, 3.7 s without a frame). With 16 in flight the same start reached READY 2.8 s
@@ -1009,7 +1163,10 @@ namespace UE::WebGPU
 				};
 				const FString Context = FString::Printf(TEXT("render pipeline: VS %s, PS %s]"), *ShaderName(VS), *ShaderName(PS));
 				GWebGPUErrorContext = *Context;
+				// In a validation error scope: a pipeline that fails is marked and its draws are skipped (MarkFailed)
+				wgpuDevicePushErrorScope(GWebGPU.Device, WGPUErrorFilter_Validation);
 				NewPipeline.Render = wgpuDeviceCreateRenderPipeline(GWebGPU.Device, &Desc);
+				PopCreationScope(Key, EPipelineKind::Render, FString::Printf(TEXT("VS %s, PS %s"), *ShaderName(VS), *ShaderName(PS)));
 				GWebGPUErrorContext = nullptr;
 			}
 			wgpuPipelineLayoutRelease(PipelineLayout);
@@ -1064,7 +1221,7 @@ namespace UE::WebGPU
 			// A prewarm still compiling: a dispatch cannot be skipped, so the pipeline is made now (the async result is dropped)
 			WGPUPipelineLayout PipelineLayout = nullptr;
 			const WGPUComputePipelineDescriptor Desc = ComputeDesc(CS, Group, Cached->Layouts, PipelineLayout);
-			Cached->Compute = wgpuDeviceCreateComputePipeline(GWebGPU.Device, &Desc);
+			Cached->Compute = CreateComputeChecked(Key, CS, Desc);
 			wgpuPipelineLayoutRelease(PipelineLayout);
 			++GComputeLate;
 			static int32 Logged = 0;
@@ -1079,7 +1236,7 @@ namespace UE::WebGPU
 			NewPipeline.Layouts[0] = Group.Layout ? Group.Layout : EmptyLayout();
 			WGPUPipelineLayout PipelineLayout = nullptr;
 			const WGPUComputePipelineDescriptor Desc = ComputeDesc(CS, Group, NewPipeline.Layouts, PipelineLayout);
-			NewPipeline.Compute = wgpuDeviceCreateComputePipeline(GWebGPU.Device, &Desc);
+			NewPipeline.Compute = CreateComputeChecked(Key, CS, Desc);
 			wgpuPipelineLayoutRelease(PipelineLayout);
 			Cached = &Pipelines().Add(Key, NewPipeline);
 			if (Recording())
@@ -1284,8 +1441,10 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 		Callback.mode = WGPUCallbackMode_AllowProcessEvents;
 #endif
 		Callback.userdata1 = reinterpret_cast<void*>(uintptr_t(Key));
-		Callback.callback = [](WGPUCreatePipelineAsyncStatus Status, WGPUComputePipeline Pipeline, WGPUStringView Message, void* User1, void*)
+		Callback.userdata2 = new FString(ANSI_TO_TCHAR(*CS->EntryPoint));   // for the failed-pipeline line
+		Callback.callback = [](WGPUCreatePipelineAsyncStatus Status, WGPUComputePipeline Pipeline, WGPUStringView Message, void* User1, void* User2)
 		{
+			const TUniquePtr<FString> EntryPoint(static_cast<FString*>(User2));
 			// Its slot goes to the next waiting prewarm once this callback has filled the cache entry
 			ON_SCOPE_EXIT { PrewarmCalledBack(); };
 			ComputeInFlight(-1);
@@ -1306,6 +1465,12 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 					Pipeline = nullptr;
 					++GComputeReady;
 				}
+				else if (!Entry->Compute && Status == WGPUCreatePipelineAsyncStatus_ValidationError && SkipFailedPipelines())
+				{
+					// Failed validation: kept and marked, its dispatches skipped. The prewarm's group is the dispatch's (the key holds
+					// the layout signature), so a synchronous retry at the dispatch would make the same invalid pipeline
+					MarkFailed(Key, EPipelineKind::Compute, *EntryPoint, Message);
+				}
 				else if (!Entry->Compute)
 				{
 					Pipelines().Remove(Key);   // failed: the next dispatch makes it synchronously, as without a prewarm
@@ -1322,7 +1487,9 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 			}
 		};
 		TimeRequest(Key, "compute", CS->EntryPoint, FAnsiString());
-		wgpuDeviceCreateComputePipelineAsync(GWebGPU.Device, &PipelineDesc, Callback);
+		WGPUComputePipelineDescriptor Tested = PipelineDesc;
+		TestFail(CS, Tested);   // r.WebGPU.TestFailPipeline: prewarmed pipelines too
+		wgpuDeviceCreateComputePipelineAsync(GWebGPU.Device, &Tested, Callback);
 		wgpuPipelineLayoutRelease(PipelineLayout);
 	};
 	// r.WebGPU.PrewarmMaxInFlight: it starts now, or when a slot frees (before any waiting render prewarm)
