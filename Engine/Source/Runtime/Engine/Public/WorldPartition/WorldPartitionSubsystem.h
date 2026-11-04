@@ -14,6 +14,7 @@
 #include "Math/Box.h"
 #include "Misc/Guid.h"
 #include "Templates/SubclassOf.h"
+#include "WorldPartition/ErrorHandling/WorldPartitionCheckMessage.h"
 #include "WorldPartitionSubsystem.generated.h"
 
 class AWorldPartitionMiniMap;
@@ -349,6 +350,25 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "MiniMap")
 	static ENGINE_API bool BuildMiniMap(UWorld* World);
+
+	/**
+	 * Returns the World Partition problems of the world of this subsystem: those the World Partition validation of Map Check reports, including unsaved actors and edits,
+	 * then those the Repair Errors button of the Scene Outliner repairs (see RepairErrors). Content bundle checks aren't included.
+	 * Actors reported as needing a resave are fixed by loading, saving and unloading them: LoadActors of WorldPartitionBlueprintLibrary, SavePackages of EditorLoadingAndSavingUtils with bOnlyDirty false, then UnloadActors.
+	 * Works on opened levels and on levels loaded as assets, not on game worlds such as the Play In Editor world; the world must be partitioned and its World Partition initialized.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Validation", meta = (DevelopmentOnly))
+	ENGINE_API TArray<FWorldPartitionCheckMessage> CheckForErrors() const;
+
+	/**
+	 * Repairs the problems CheckForErrors reports as NotUsingExternalActors, WorldDataLayersNotSaved and InvalidActorFile, as the Repair Errors button of the Scene Outliner does:
+	 * saves the world and its data layers when they were never saved, deletes the invalid actor files (in source control too), and moves the actors saved in the level file into their own files, without saving them.
+	 * Can't be undone, and clears the undo history when actors are moved. Saves without the checkout dialog of the button, as EditorLoadingAndSavingUtils.SavePackages does.
+	 * The world must be a partitioned editor world, outside Play In Editor. Does nothing when there is nothing to repair.
+	 * Returns false when refused, or when CheckForErrors still reports one of these problems or an invalid actor file still exists after the repair, after reporting why (Python raises a RuntimeError instead).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Validation", meta = (DevelopmentOnly))
+	ENGINE_API bool RepairErrors();
 
 	// When enabled, returns a linear loading range scaling ramp to boost initial PIE availability, at the cost of popping. When disabled, the values are 1.f
 	const FDynamicLoadingRangeScales& GetDynamicLoadingRangeScales() const { return LoadingRangeScales; }

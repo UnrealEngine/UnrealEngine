@@ -97,6 +97,7 @@ public:
 	virtual bool IsHLODInEditorAllowed(UWorld* InWorld, FText* OutDisallowedReason) const override;
 
 	virtual bool HasErrors(UWorld* World) const override;
+	virtual TArray<FWorldPartitionCheckMessage> GetErrors(UWorld* World) const override;
 	virtual void RepairErrors(UWorld* World) override;
 
 	/**
