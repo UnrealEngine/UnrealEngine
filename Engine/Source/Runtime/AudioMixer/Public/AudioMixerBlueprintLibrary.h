@@ -131,7 +131,7 @@ struct FSwapAudioOutputResult
 
 	FSwapAudioOutputResult() = default;
 
-	/** ID of the currently set device.  This is the device at the time of the call, NOT the resulting deviceId */
+	/** ID of the device in use when the result was reported, or empty if there was no audio device. On Success, this is the requested device. */
 	UPROPERTY(BlueprintReadOnly, Category = "Audio")
 	FString CurrentDeviceId;
 
@@ -414,8 +414,10 @@ public:
 
 	/**
 	* Hotswaps to the requested audio output device
-	* @param NewDeviceId - the device Id to swap to
-	* @param OnCompletedDeviceSwap - the event to fire when the audio endpoint devices have been retrieved
+	* @param NewDeviceId - the device Id to swap to, or empty for the system default device
+	* @param OnCompletedDeviceSwap - the event to fire once the swap has finished, or with Failure if the device isn't an
+	*	active output device, the audio backend refused the swap, or the device hadn't changed after 10 seconds (the swap
+	*	may still finish later)
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Audio", meta = (WorldContext = "WorldContextObject"))
 	static AUDIOMIXER_API void SwapAudioOutputDevice(const UObject* WorldContextObject, const FString& NewDeviceId, const FOnCompletedDeviceSwap& OnCompletedDeviceSwap);

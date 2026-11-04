@@ -9,13 +9,16 @@
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
 #include "AudioMixerDevice.h"
+#include "AudioMixerOutputDevicePrivate.h"
 #include "AudioMixerSubmix.h"
 #include "ContentStreaming.h"
+#include "Containers/Ticker.h"
 #include "CoreMinimal.h"
 #include "DSP/ConstantQ.h"
 #include "DSP/FloatArrayMath.h"
 #include "DSP/SpectrumAnalyzer.h"
 #include "Engine/World.h"
+#include "HAL/PlatformTime.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Quartz/AudioMixerClockHandle.h"
 #include "Quartz/QuartzClockHandleErrors.h"
@@ -65,6 +68,150 @@ namespace UE::Audio::MixerBlueprintLibraryPrivate
 			return false;
 		}
 		return true;
+	}
+}
+
+namespace UE::Audio::OutputDevicePrivate
+{
+	void MarkCurrentOutputDevice(TArray<FAudioOutputDeviceInfo>& InOutDevices, const FString& CurrentDeviceId)
+	{
+		for (FAudioOutputDeviceInfo& Device : InOutDevices)
+		{
+			Device.bIsCurrentDevice = (Device.DeviceId == CurrentDeviceId);
+		}
+	}
+
+	bool IsOnRequestedOutputDevice(const TArray<FString>& AcceptedDeviceIds, const ::Audio::FAudioPlatformDeviceInfo& CurrentDevice)
+	{
+		if (AcceptedDeviceIds.IsEmpty())
+		{
+			return CurrentDevice.bIsSystemDefault;
+		}
+		return AcceptedDeviceIds.Contains(CurrentDevice.DeviceId);
+	}
+
+	// Audio thread only. Unset when the platform's device cache doesn't know the id: backends with a cache accept such
+	// a swap, close the current device and fall back to the null renderer, so it must never be requested.
+	static TOptional<TArray<FString>> ResolveAcceptedDeviceIds(::Audio::IAudioMixerPlatformInterface& MixerPlatform, const FString& RequestedDeviceId)
+	{
+		::Audio::IAudioPlatformDeviceInfoCache* DeviceInfoCache = MixerPlatform.GetDeviceInfoCache();
+		if (!DeviceInfoCache)
+		{
+			return RequestedDeviceId.IsEmpty() ? TArray<FString>() : TArray<FString>({ RequestedDeviceId });
+		}
+
+		if (RequestedDeviceId.IsEmpty())
+		{
+			// The current device's bIsSystemDefault is a snapshot from when it opened, so ask the cache instead.
+			TOptional<::Audio::FAudioPlatformDeviceInfo> DefaultDevice = DeviceInfoCache->FindDefaultOutputDevice();
+			return DefaultDevice.IsSet() ? TArray<FString>({ DefaultDevice->DeviceId }) : TArray<FString>();
+		}
+
+		const FName RequestedDeviceName(*RequestedDeviceId);
+		if (DeviceInfoCache->IsAggregateHardwareDeviceId(RequestedDeviceName))
+		{
+			// While an aggregate is open, the platform reports its first logical device as the current one.
+			TArray<FString> AcceptedDeviceIds;
+			for (const ::Audio::FAudioPlatformDeviceInfo& LogicalDevice : DeviceInfoCache->GetLogicalAggregateDevices(RequestedDeviceName, ::Audio::EDeviceEndpointType::Render))
+			{
+				AcceptedDeviceIds.Add(LogicalDevice.DeviceId);
+			}
+			return AcceptedDeviceIds.IsEmpty() ? TOptional<TArray<FString>>() : TOptional<TArray<FString>>(MoveTemp(AcceptedDeviceIds));
+		}
+
+		if (!DeviceInfoCache->FindActiveOutputDevice(RequestedDeviceName).IsSet())
+		{
+			return {};
+		}
+		return TArray<FString>({ RequestedDeviceId });
+	}
+
+	// Long enough for a slow device to open. A swap still in flight at the timeout, or replaced by a swap the
+	// platform started itself, reports Failure.
+	static constexpr double DeviceSwapTimeoutSeconds = 10.0;
+	static constexpr float DeviceSwapPollIntervalSeconds = 0.05f;
+
+	struct FPendingDeviceSwap
+	{
+		::Audio::FDeviceId AudioDeviceId = INDEX_NONE;
+		FString RequestedDeviceId;
+		TArray<FString> AcceptedDeviceIds;
+		FOnCompletedDeviceSwap OnCompletedDeviceSwap;
+		double TimeoutTime = 0.0;
+
+		// Game thread only.
+		bool bCheckInFlight = false;
+		bool bFinished = false;
+	};
+
+	static FSwapAudioOutputResult MakeDeviceSwapResult(const FString& RequestedDeviceId, const FString& CurrentDeviceId, ESwapAudioOutputDeviceResultState Result)
+	{
+		FSwapAudioOutputResult SwapResult;
+		SwapResult.CurrentDeviceId = CurrentDeviceId;
+		SwapResult.RequestedDeviceId = RequestedDeviceId;
+		SwapResult.Result = Result;
+		return SwapResult;
+	}
+
+	// Audio thread only.
+	static void ReportDeviceSwapResult(const FOnCompletedDeviceSwap& OnCompletedDeviceSwap, const FString& RequestedDeviceId, const FString& CurrentDeviceId, ESwapAudioOutputDeviceResultState Result)
+	{
+		FAudioThread::RunCommandOnGameThread([OnCompletedDeviceSwap, SwapResult = MakeDeviceSwapResult(RequestedDeviceId, CurrentDeviceId, Result)]()
+		{
+			OnCompletedDeviceSwap.ExecuteIfBound(SwapResult);
+		});
+	}
+
+	// Device swaps finish later on the audio render side, and the platform's current device can only be read on the
+	// audio thread, so each check hops there and back. The platform doesn't expose whether a swap is still running, so
+	// a request for the device already in use (or an aggregate's first logical device) can report Success while that
+	// device is being reopened.
+	static void WaitForDeviceSwap(const TSharedRef<FPendingDeviceSwap>& PendingSwap)
+	{
+		FTSTicker::GetCoreTicker().AddTicker(TEXT("SwapAudioOutputDevice"), DeviceSwapPollIntervalSeconds, [PendingSwap](float)
+		{
+			if (!PendingSwap->bFinished && !PendingSwap->bCheckInFlight)
+			{
+				PendingSwap->bCheckInFlight = true;
+				const bool bTimedOut = FPlatformTime::Seconds() >= PendingSwap->TimeoutTime;
+				FAudioThread::RunCommandOnAudioThread([PendingSwap, bTimedOut]()
+				{
+					TOptional<FString> CurrentDeviceId;
+					bool bIsComplete = false;
+
+					FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+					if (FAudioDevice* AudioDevice = DeviceManager ? DeviceManager->GetAudioDeviceRaw(PendingSwap->AudioDeviceId) : nullptr)
+					{
+						if (::Audio::IAudioMixerPlatformInterface* MixerPlatform = static_cast<::Audio::FMixerDevice*>(AudioDevice)->GetAudioMixerPlatform())
+						{
+							const ::Audio::FAudioPlatformDeviceInfo CurrentDevice = MixerPlatform->GetPlatformDeviceInfo();
+							CurrentDeviceId = CurrentDevice.DeviceId;
+							bIsComplete = IsOnRequestedOutputDevice(PendingSwap->AcceptedDeviceIds, CurrentDevice);
+						}
+					}
+
+					FAudioThread::RunCommandOnGameThread([PendingSwap, CurrentDeviceId = MoveTemp(CurrentDeviceId), bIsComplete, bTimedOut]()
+					{
+						PendingSwap->bCheckInFlight = false;
+						if (!CurrentDeviceId.IsSet())
+						{
+							UE_LOGF(LogAudioMixer, Warning, "SwapAudioOutputDevice: the audio device went away before the swap to '%ls' finished.", *PendingSwap->RequestedDeviceId);
+							PendingSwap->bFinished = true;
+							PendingSwap->OnCompletedDeviceSwap.ExecuteIfBound(MakeDeviceSwapResult(PendingSwap->RequestedDeviceId, FString(), ESwapAudioOutputDeviceResultState::Failure));
+						}
+						else if (bIsComplete || bTimedOut)
+						{
+							UE_CLOGF(!bIsComplete, LogAudioMixer, Warning, "SwapAudioOutputDevice: still on '%ls' %.0f s after requesting '%ls'.",
+								**CurrentDeviceId, DeviceSwapTimeoutSeconds, *PendingSwap->RequestedDeviceId);
+							PendingSwap->bFinished = true;
+							PendingSwap->OnCompletedDeviceSwap.ExecuteIfBound(MakeDeviceSwapResult(PendingSwap->RequestedDeviceId, CurrentDeviceId.GetValue(),
+								bIsComplete ? ESwapAudioOutputDeviceResultState::Success : ESwapAudioOutputDeviceResultState::Failure));
+						}
+					});
+				});
+			}
+			return !PendingSwap->bFinished;
+		});
 	}
 }
 
@@ -1000,19 +1147,16 @@ void UAudioMixerBlueprintLibrary::GetAvailableAudioOutputDevices(const UObject* 
 				uint32 NumOutputDevices = 0;
 				MixerPlatform->GetNumOutputDevices(NumOutputDevices);
 				OutputDeviceInfos.Reserve(NumOutputDevices);
-				FAudioOutputDeviceInfo CurrentOutputDevice = MixerPlatform->GetPlatformDeviceInfo();
 
 				for (uint32 i = 0; i < NumOutputDevices; ++i)
 				{
 					Audio::FAudioPlatformDeviceInfo DeviceInfo;
 					MixerPlatform->GetOutputDeviceInfo(i, DeviceInfo);
-
-					FAudioOutputDeviceInfo NewInfo(DeviceInfo);
-					NewInfo.bIsCurrentDevice = (NewInfo.DeviceId == CurrentOutputDevice.DeviceId);
-
-					OutputDeviceInfos.Emplace(MoveTemp(NewInfo));
+					OutputDeviceInfos.Emplace(DeviceInfo);
 				}
 			}
+
+			UE::Audio::OutputDevicePrivate::MarkCurrentOutputDevice(OutputDeviceInfos, MixerPlatform->GetPlatformDeviceInfo().DeviceId);
 		}
 	}
 
@@ -1079,29 +1223,44 @@ void UAudioMixerBlueprintLibrary::SwapAudioOutputDevice(const UObject* WorldCont
 		return;
 	}
 
-	//Verifies its safe to access the audio mixer device interface
+	using namespace UE::Audio::OutputDevicePrivate;
+
 	Audio::FMixerDevice* AudioMixerDevice = Audio::FMixerDevice::GetFromWorldContext(WorldContextObject);
-	if (AudioMixerDevice)
+	Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice ? AudioMixerDevice->GetAudioMixerPlatform() : nullptr;
+	if (!MixerPlatform)
 	{
-		Audio::IAudioMixerPlatformInterface* MixerPlatform = AudioMixerDevice->GetAudioMixerPlatform();
-
-		//Send message to swap device
-		if (MixerPlatform)
-		{
-			bool result = MixerPlatform->RequestDeviceSwap(NewDeviceId, /*force*/ false, TEXT("UAudioMixerBlueprintLibrary::SwapAudioOutputDevice"));
-			FAudioOutputDeviceInfo CurrentOutputDevice = MixerPlatform->GetPlatformDeviceInfo();
-
-			//Send data through delegate on game thread
-			FSwapAudioOutputResult SwapResult;
-			SwapResult.CurrentDeviceId = CurrentOutputDevice.DeviceId;
-			SwapResult.RequestedDeviceId = NewDeviceId;
-			SwapResult.Result = result ? ESwapAudioOutputDeviceResultState::Success : ESwapAudioOutputDeviceResultState::Failure;
-			FAudioThread::RunCommandOnGameThread([OnCompletedDeviceSwap, SwapResult]()
-			{
-				OnCompletedDeviceSwap.ExecuteIfBound(SwapResult);
-			});
-		}
+		UE_LOGF(LogAudioMixer, Warning, "SwapAudioOutputDevice: no audio mixer device for the world context, can't swap to '%ls'.", *NewDeviceId);
+		ReportDeviceSwapResult(OnCompletedDeviceSwap, NewDeviceId, FString(), ESwapAudioOutputDeviceResultState::Failure);
+		return;
 	}
+
+	const FString PreviousDeviceId = MixerPlatform->GetPlatformDeviceInfo().DeviceId;
+	TOptional<TArray<FString>> AcceptedDeviceIds = ResolveAcceptedDeviceIds(*MixerPlatform, NewDeviceId);
+	if (!AcceptedDeviceIds.IsSet())
+	{
+		UE_LOGF(LogAudioMixer, Warning, "SwapAudioOutputDevice: '%ls' isn't an active output device.", *NewDeviceId);
+		ReportDeviceSwapResult(OnCompletedDeviceSwap, NewDeviceId, PreviousDeviceId, ESwapAudioOutputDeviceResultState::Failure);
+		return;
+	}
+
+	if (!MixerPlatform->RequestDeviceSwap(NewDeviceId, /*force*/ false, TEXT("UAudioMixerBlueprintLibrary::SwapAudioOutputDevice")))
+	{
+		UE_LOGF(LogAudioMixer, Warning, "SwapAudioOutputDevice: the %ls audio backend refused the swap to '%ls' (unsupported, not initialized, or another swap is running).",
+			*MixerPlatform->GetPlatformApi(), *NewDeviceId);
+		ReportDeviceSwapResult(OnCompletedDeviceSwap, NewDeviceId, PreviousDeviceId, ESwapAudioOutputDeviceResultState::Failure);
+		return;
+	}
+
+	TSharedRef<FPendingDeviceSwap> PendingSwap = MakeShared<FPendingDeviceSwap>();
+	PendingSwap->AudioDeviceId = AudioMixerDevice->DeviceID;
+	PendingSwap->RequestedDeviceId = NewDeviceId;
+	PendingSwap->AcceptedDeviceIds = MoveTemp(*AcceptedDeviceIds);
+	PendingSwap->OnCompletedDeviceSwap = OnCompletedDeviceSwap;
+	PendingSwap->TimeoutTime = FPlatformTime::Seconds() + DeviceSwapTimeoutSeconds;
+	FAudioThread::RunCommandOnGameThread([PendingSwap]()
+	{
+		WaitForDeviceSwap(PendingSwap);
+	});
 }
 
 void UAudioMixerBlueprintLibrary::PlayQuantized(
