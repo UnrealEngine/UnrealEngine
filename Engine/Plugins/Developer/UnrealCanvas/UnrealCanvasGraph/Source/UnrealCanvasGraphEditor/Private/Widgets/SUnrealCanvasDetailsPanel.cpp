@@ -582,7 +582,7 @@ TSharedRef<SWidget> SUnrealCanvasDetailsPanel::BuildModelSection()
 		if (!ModelId.IsEmpty() && !Schema)
 		{
 			Box->AddSlot().AutoHeight().Padding(0.f, 2.f)
-				[UnrealCanvasPanelRows::LabelValue(LOCTEXT("ModelUnknownLabel", ""),
+				[UnrealCanvasPanelRows::LabelValue(FText::GetEmpty(),
 					FText::Format(LOCTEXT("ModelUnknown2", "'{0}' is not in this server's registry"),
 						FText::FromString(ModelId)),
 					TEXT("UnrealCanvas.Details.ModelUnknown"), TOptional<FSlateColor>(WarningColor))];
