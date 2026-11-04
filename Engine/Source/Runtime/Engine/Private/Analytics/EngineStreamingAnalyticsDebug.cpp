@@ -77,6 +77,8 @@ namespace UE::Analytics::Streaming
 		switch (Slot)
 		{
 		case EStreamingQualitySlot::RenderTextureAssets: return TEXT("RenderTextureAssets");
+		case EStreamingQualitySlot::RenderStaticMeshAssets: return TEXT("RenderStaticMeshAssets");
+		case EStreamingQualitySlot::RenderSkeletalMeshAssets: return TEXT("RenderSkeletalMeshAssets");
 		default: return TEXT("Unknown");
 		}
 	}

@@ -1108,13 +1108,27 @@ void FRenderAssetStreamingMipCalcTask::DoWork()
 #endif // STATS
 }
 
-static void TallyMissingMips(FRenderAssetStreamingStats& Stats, const FStreamingRenderAsset& StreamingRenderAsset)
+/** Tallies one asset against its own wanted and budgeted mip/LOD. Shared by every asset type so their accounting can't drift. */
+static void TallyResidency(FRenderAssetStreamingStats::FResidencyTally& Tally, const FStreamingRenderAsset& StreamingRenderAsset, int32 GlobalMipBias)
 {
+	const int32 Wanted = StreamingRenderAsset.WantedMips;
+	if (Wanted > 0)
+	{
+		++Tally.NumWanted;
+		const int32 Diff = StreamingRenderAsset.ResidentMips - Wanted;
+		Tally.NumAtWanted += static_cast<int32>(Diff >= 0);
+		Tally.NumWithinOne += static_cast<int32>(Diff >= -1);
+		Tally.NumWithinTwo += static_cast<int32>(Diff >= -2);
+		// A max-resolution drop clamps VisibleWantedMips to the budget, so it only shows in BudgetMipBias.
+		const bool bMaxResDropped = StreamingRenderAsset.BudgetMipBias > GlobalMipBias;
+		Tally.NumBudgetLimited += static_cast<int32>(bMaxResDropped || StreamingRenderAsset.BudgetedMips < StreamingRenderAsset.VisibleWantedMips);
+	}
+
 	const int32 NumMissingMips = StreamingRenderAsset.BudgetedMips - StreamingRenderAsset.ResidentMips;
 	if (NumMissingMips > 0)
 	{
-		Stats.NumMissingMips += NumMissingMips;
-		++Stats.NumTexturesMissingMips[FMath::Min(NumMissingMips, FRenderAssetStreamingStats::MaxMissingMipsBucket) - 1];
+		Tally.NumMissingMips += NumMissingMips;
+		++Tally.NumAssetsMissingMips[FMath::Min(NumMissingMips, FRenderAssetStreamingStats::MaxMissingMipsBucket) - 1];
 	}
 }
 
@@ -1124,6 +1138,7 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 	FRenderAssetStreamingStats& Stats = StreamingManager.GatheredStats;
 	FRenderAssetStreamingSettings& Settings = StreamingManager.Settings;
 	TArray<FStreamingRenderAsset>& StreamingRenderAssets = StreamingManager.AsyncUnsafeStreamingRenderAssets;
+	const int32 GlobalMipBias = Settings.GlobalMipBias;
 
 	Stats.RenderAssetPool = PoolSize;
 	// Stats.StreamingPool = MemoryBudget;
@@ -1183,12 +1198,9 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 	Stats.UsedVirtualTexturePool = 0;
 
 	Stats.NumTextures = 0;
-	Stats.NumTexturesWanted = 0;
-	Stats.NumTexturesAtWantedMip = 0;
-	Stats.NumTexturesWithinOneMip = 0;
-	Stats.NumTexturesWithinTwoMip = 0;
-	Stats.NumMissingMips = 0;
-	FMemory::Memzero(Stats.NumTexturesMissingMips);
+	Stats.TextureResidency = {};
+	Stats.StaticMeshResidency = {};
+	Stats.SkeletalMeshResidency = {};
 
 	for (const FStreamingRenderAsset& StreamingRenderAsset : StreamingRenderAssets)
 	{
@@ -1230,16 +1242,7 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 		if (StreamingRenderAsset.IsTexture())
 		{
 			++Stats.NumTextures;
-			const int32 Wanted = StreamingRenderAsset.WantedMips;
-			if (Wanted > 0)
-			{
-				++Stats.NumTexturesWanted;
-				const int32 Diff = StreamingRenderAsset.ResidentMips - Wanted;
-				Stats.NumTexturesAtWantedMip += static_cast<int32>(Diff >= 0);
-				Stats.NumTexturesWithinOneMip += static_cast<int32>(Diff >= -1);
-				Stats.NumTexturesWithinTwoMip += static_cast<int32>(Diff >= -2);
-			}
-			TallyMissingMips(Stats, StreamingRenderAsset);
+			TallyResidency(Stats.TextureResidency, StreamingRenderAsset, GlobalMipBias);
 		}
 
 		// How much the streamer would use if there was no limit.
@@ -1308,6 +1311,7 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 			const int64 EvictedSize = TotalSize - ResidentSize;
 
 			++Stats.NumStreamedMeshes;
+			TallyResidency(StreamingRenderAsset.RenderAssetType == EStreamableRenderAssetType::SkeletalMesh ? Stats.SkeletalMeshResidency : Stats.StaticMeshResidency, StreamingRenderAsset, GlobalMipBias);
 			TotalNumStreamedLODs += NumStreamedLODs;
 			TotalNumResidentLODs += NumResidentLODs;
 			TotalNumEvictedLODs += NumEvictedLODs;
@@ -1332,6 +1336,7 @@ void FRenderAssetStreamingMipCalcTask::UpdateStats_Async()
 void FRenderAssetStreamingMipCalcTask::UpdateCSVOnlyStats_Async()
 {
 	const TArray<FStreamingRenderAsset>& StreamingRenderAssets = StreamingManager.AsyncUnsafeStreamingRenderAssets;
+	const int32 GlobalMipBias = StreamingManager.Settings.GlobalMipBias;
 
 	FRenderAssetStreamingStats& Stats = StreamingManager.GatheredStats;
 
@@ -1359,12 +1364,9 @@ void FRenderAssetStreamingMipCalcTask::UpdateCSVOnlyStats_Async()
 	int32 TotalNumEvictedLODs = 0;
 
 	Stats.NumTextures = 0;
-	Stats.NumTexturesWanted = 0;
-	Stats.NumTexturesAtWantedMip = 0;
-	Stats.NumTexturesWithinOneMip = 0;
-	Stats.NumTexturesWithinTwoMip = 0;
-	Stats.NumMissingMips = 0;
-	FMemory::Memzero(Stats.NumTexturesMissingMips);
+	Stats.TextureResidency = {};
+	Stats.StaticMeshResidency = {};
+	Stats.SkeletalMeshResidency = {};
 
 	for (const FStreamingRenderAsset& StreamingRenderAsset : StreamingRenderAssets)
 	{
@@ -1395,16 +1397,7 @@ void FRenderAssetStreamingMipCalcTask::UpdateCSVOnlyStats_Async()
 		if (StreamingRenderAsset.IsTexture())
 		{
 			++Stats.NumTextures;
-			const int32 Wanted = StreamingRenderAsset.WantedMips;
-			if (Wanted > 0)
-			{
-				++Stats.NumTexturesWanted;
-				const int32 Diff = StreamingRenderAsset.ResidentMips - Wanted;
-				Stats.NumTexturesAtWantedMip += static_cast<int32>(Diff >= 0);
-				Stats.NumTexturesWithinOneMip += static_cast<int32>(Diff >= -1);
-				Stats.NumTexturesWithinTwoMip += static_cast<int32>(Diff >= -2);
-			}
-			TallyMissingMips(Stats, StreamingRenderAsset);
+			TallyResidency(Stats.TextureResidency, StreamingRenderAsset, GlobalMipBias);
 		}
 
 		if (StreamingRenderAsset.IsMesh())
@@ -1417,6 +1410,7 @@ void FRenderAssetStreamingMipCalcTask::UpdateCSVOnlyStats_Async()
 			const int64 EvictedSize = TotalSize - ResidentSize;
 
 			++Stats.NumStreamedMeshes;
+			TallyResidency(StreamingRenderAsset.RenderAssetType == EStreamableRenderAssetType::SkeletalMesh ? Stats.SkeletalMeshResidency : Stats.StaticMeshResidency, StreamingRenderAsset, GlobalMipBias);
 			TotalNumStreamedLODs += NumStreamedLODs;
 			TotalNumResidentLODs += NumResidentLODs;
 			TotalNumEvictedLODs += NumEvictedLODs;

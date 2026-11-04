@@ -61,17 +61,26 @@ struct UE_EXPERIMENTAL(6.0, "Render asset streaming stats are experimental and t
 	int64 RequiredVirtualTexturePool;	// Estimated memory in bytes the streamer would use if there was no limit
 	int64 UsedVirtualTexturePool;		// Estimated memory in bytes the streamer actually use
 
-	// Residency tally. All four count non-virtual textures with WantedMips > 0, measured against each
-	// texture's own WantedMips (its desired mip for the current scene), so they are cumulative:
-	// AtWantedMip <= WithinOneMip <= WithinTwoMip <= NumTexturesWanted.
-	int32 NumTexturesWanted;			// Textures the streamer is asking for (WantedMips > 0) - the denominator
-	int32 NumTexturesAtWantedMip;		// ResidentMips >= WantedMips      (at desired)
-	int32 NumTexturesWithinOneMip;		// ResidentMips >= WantedMips - 1  (within 1 mip of desired)
-	int32 NumTexturesWithinTwoMip;		// ResidentMips >= WantedMips - 2  (within 2 mips of desired)
-
-	// Missing-mip tally, measured against BudgetedMips rather than WantedMips: WantedMips can be a partial
-	// (visible-only) target, while BudgetedMips is the mip the streamer intends to have resident.
 	static constexpr int32 MaxMissingMipsBucket = 5;
-	int32 NumMissingMips;								// Sum over textures of BudgetedMips - ResidentMips
-	int32 NumTexturesMissingMips[MaxMissingMipsBucket];	// [N-1] = textures missing N mips; the last bucket is N or more
+
+	// Residency tally, shared by every render asset type (mips for textures, LODs for meshes).
+	struct FResidencyTally
+	{
+		// Counts assets with WantedMips > 0, measured against each asset's own WantedMips (its desired mip for the
+		// current scene), so they are cumulative: NumAtWanted <= NumWithinOne <= NumWithinTwo <= NumWanted.
+		int32 NumWanted;			// Assets the streamer is asking for (WantedMips > 0) - the denominator
+		int32 NumAtWanted;			// ResidentMips >= WantedMips      (at desired)
+		int32 NumWithinOne;			// ResidentMips >= WantedMips - 1  (within 1 mip of desired)
+		int32 NumWithinTwo;			// ResidentMips >= WantedMips - 2  (within 2 mips of desired)
+		int32 NumBudgetLimited;		// BudgetedMips < VisibleWantedMips: target trimmed by the budget, not IO
+
+		// Missing-mip tally over all assets, measured against BudgetedMips rather than WantedMips: WantedMips can be a
+		// partial (visible-only) target, while BudgetedMips is the mip the streamer intends to have resident.
+		int32 NumMissingMips;								// Sum of BudgetedMips - ResidentMips
+		int32 NumAssetsMissingMips[MaxMissingMipsBucket];	// [N-1] = assets missing N mips; the last bucket is N or more
+	};
+
+	FResidencyTally TextureResidency;			// Non-virtual textures
+	FResidencyTally StaticMeshResidency;		// LOD-streamed static meshes
+	FResidencyTally SkeletalMeshResidency;		// LOD-streamed skeletal meshes
 };

@@ -1975,8 +1975,8 @@ void FRenderAssetStreamingManager::OutputTraceMetrics(const UE::Trace::FMetricsC
 	Context.OutputMetric("TextureStreaming.PendingStreamInBytes", DisplayedStats.PendingRequests, EMetricUnit::Bytes);
 	Context.OutputMetric("TextureStreaming.NonStreamedTextureBytes", DisplayedStats.NonStreamingMips, EMetricUnit::Bytes);
 	Context.OutputMetric("TextureStreaming.NumStreamedTextures", DisplayedStats.NumTextures, EMetricUnit::Count);
-	Context.OutputMetric("TextureStreaming.NumWantedTextures", DisplayedStats.NumTexturesWanted, EMetricUnit::Count);
-	Context.OutputMetric("TextureStreaming.NumTexturesAtWantedMips", DisplayedStats.NumTexturesAtWantedMip, EMetricUnit::Count);
+	Context.OutputMetric("TextureStreaming.NumWantedTextures", DisplayedStats.TextureResidency.NumWanted, EMetricUnit::Count);
+	Context.OutputMetric("TextureStreaming.NumTexturesAtWantedMips", DisplayedStats.TextureResidency.NumAtWanted, EMetricUnit::Count);
 	Context.OutputMetric("TextureStreaming.StreamedMeshBytes", DisplayedStats.StreamedMeshMem, EMetricUnit::Bytes);
 	Context.OutputMetric("TextureStreaming.ResidentMeshBytes", DisplayedStats.ResidentMeshMem, EMetricUnit::Bytes);
 	Context.OutputMetric("TextureStreaming.EvictedMeshBytes", DisplayedStats.EvictedMeshMem, EMetricUnit::Bytes);
@@ -2079,13 +2079,46 @@ void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, boo
 	float DesiredDataLoadedPct = StreamingPoolStat == 0.0f ? 0.0f : 100.0f * (float)DisplayedStats.WantedMips / StreamingPoolStat;
 	CSV_CUSTOM_STAT(TextureStreaming, DesiredDataLoadedPercent, DesiredDataLoadedPct, ECsvCustomStatOp::Set);
 
-	CSV_CUSTOM_STAT(TextureStreaming, MissingMips, DisplayedStats.NumMissingMips, ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing1Mip, DisplayedStats.NumTexturesMissingMips[0], ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing2Mips, DisplayedStats.NumTexturesMissingMips[1], ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing3Mips, DisplayedStats.NumTexturesMissingMips[2], ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing4Mips, DisplayedStats.NumTexturesMissingMips[3], ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing5PlusMips, DisplayedStats.NumTexturesMissingMips[4], ECsvCustomStatOp::Set);
-	static_assert(FRenderAssetStreamingStats::MaxMissingMipsBucket == 5, "Update the TexturesMissing CSV stats to match the bucket count.");
+	const FRenderAssetStreamingStats::FResidencyTally& TextureResidency = DisplayedStats.TextureResidency;
+	const FRenderAssetStreamingStats::FResidencyTally& StaticMeshResidency = DisplayedStats.StaticMeshResidency;
+	const FRenderAssetStreamingStats::FResidencyTally& SkeletalMeshResidency = DisplayedStats.SkeletalMeshResidency;
+	const auto WantingPct = [](const FRenderAssetStreamingStats::FResidencyTally& Tally)
+	{
+		return Tally.NumWanted > 0 ? 100.0f * static_cast<float>(Tally.NumWanted - Tally.NumAtWanted) / static_cast<float>(Tally.NumWanted) : 0.0f;
+	};
+	static_assert(FRenderAssetStreamingStats::MaxMissingMipsBucket == 5, "Update the Missing CSV stats to match the bucket count.");
+
+	CSV_CUSTOM_STAT(TextureStreaming, TexturesWanted, TextureResidency.NumWanted, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, TextureWantingPct, WantingPct(TextureResidency), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, MissingMips, TextureResidency.NumMissingMips, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing1Mip, TextureResidency.NumAssetsMissingMips[0], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing2Mips, TextureResidency.NumAssetsMissingMips[1], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing3Mips, TextureResidency.NumAssetsMissingMips[2], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing4Mips, TextureResidency.NumAssetsMissingMips[3], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, TexturesMissing5PlusMips, TextureResidency.NumAssetsMissingMips[4], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, TexturesBudgetLimited, TextureResidency.NumBudgetLimited, ECsvCustomStatOp::Set);
+
+	CSV_CUSTOM_STAT(TextureStreaming, NumStreamedMeshes, DisplayedStats.NumStreamedMeshes, ECsvCustomStatOp::Set);
+
+	CSV_CUSTOM_STAT(TextureStreaming, StaticMeshesWanted, StaticMeshResidency.NumWanted, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, StaticMeshWantingPct, WantingPct(StaticMeshResidency), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, StaticMeshMissingLODs, StaticMeshResidency.NumMissingMips, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, StaticMeshesMissing1LOD, StaticMeshResidency.NumAssetsMissingMips[0], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, StaticMeshesMissing2LODs, StaticMeshResidency.NumAssetsMissingMips[1], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, StaticMeshesMissing3LODs, StaticMeshResidency.NumAssetsMissingMips[2], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, StaticMeshesMissing4LODs, StaticMeshResidency.NumAssetsMissingMips[3], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, StaticMeshesMissing5PlusLODs, StaticMeshResidency.NumAssetsMissingMips[4], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, StaticMeshesBudgetLimited, StaticMeshResidency.NumBudgetLimited, ECsvCustomStatOp::Set);
+
+	CSV_CUSTOM_STAT(TextureStreaming, SkeletalMeshesWanted, SkeletalMeshResidency.NumWanted, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, SkeletalMeshWantingPct, WantingPct(SkeletalMeshResidency), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, SkeletalMeshMissingLODs, SkeletalMeshResidency.NumMissingMips, ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, SkeletalMeshesMissing1LOD, SkeletalMeshResidency.NumAssetsMissingMips[0], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, SkeletalMeshesMissing2LODs, SkeletalMeshResidency.NumAssetsMissingMips[1], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, SkeletalMeshesMissing3LODs, SkeletalMeshResidency.NumAssetsMissingMips[2], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, SkeletalMeshesMissing4LODs, SkeletalMeshResidency.NumAssetsMissingMips[3], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, SkeletalMeshesMissing5PlusLODs, SkeletalMeshResidency.NumAssetsMissingMips[4], ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(TextureStreaming, SkeletalMeshesBudgetLimited, SkeletalMeshResidency.NumBudgetLimited, ECsvCustomStatOp::Set);
 
 	RenderAssetInstanceAsyncWork->EnsureCompletion();
 

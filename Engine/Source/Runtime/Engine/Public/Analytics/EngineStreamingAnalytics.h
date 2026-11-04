@@ -15,6 +15,8 @@ namespace UE::Analytics::Streaming
 	enum class EStreamingQualitySlot : uint8
 	{
 		RenderTextureAssets = 0, // streaming textures, from FRenderAssetStreamingManager
+		RenderStaticMeshAssets,		// LOD-streamed static meshes, from FRenderAssetStreamingManager
+		RenderSkeletalMeshAssets,	// LOD-streamed skeletal meshes, from FRenderAssetStreamingManager
 		Num
 	};
 
@@ -108,13 +110,18 @@ namespace UE::Analytics::Streaming
 		bool bEnabled = false;			// Analytics.Streaming.Enabled != 0 - the single gate for the whole sampler
 		float StableThreshold = 0.05f;	// Analytics.Streaming.StableThreshold
 		float BadThreshold = 0.05f;		// Analytics.Streaming.BadThreshold
-		int32 StableMinTracked = 2000;	// Analytics.Streaming.StableMinTracked
+		int32 StableMinTracked = 2000;	// Analytics.Streaming[.StaticMesh|.SkeletalMesh].StableMinTracked, per slot
 		float StableHoldSeconds = 2.0f; // Analytics.Streaming.StableHoldSeconds
 
-		/** 
+		/**
 		 * Snapshot the current policy. Any thread.
 		 */
 		static ENGINE_API FStreamingQualitySamplerConfig Get();
+
+		/**
+		 * Snapshot the current policy for a slot. Any thread.
+		 */
+		static ENGINE_API FStreamingQualitySamplerConfig Get(EStreamingQualitySlot Slot);
 	};
 
 	/**
@@ -142,6 +149,11 @@ namespace UE::Analytics::Streaming
 	 * Residency is left alone.
 	 */
 	ENGINE_API void ResetStreamingQualityStats(EStreamingQualitySlot Slot);
+
+	/**
+	 * Flags every slot for reset; see ResetStreamingQualityStats.
+	 */
+	ENGINE_API void ResetAllStreamingQualityStats();
 
 	/**
 	 * Binds the residency fold to FRenderAssetStreamingDelegates::OnStreamingStatsGathered. Call from the game thread.

@@ -80,6 +80,18 @@ namespace UE::Analytics::Streaming
 		TEXT("empty scene can't be mistaken for reaching quality."),
 		ECVF_Default);
 
+	static TAutoConsoleVariable<int32> CVarStreamingAnalyticsStaticMeshStableMinTracked(
+		TEXT("Analytics.Streaming.StaticMesh.StableMinTracked"),
+		200,
+		TEXT("Working-set floor for the static mesh slot; mesh working sets are far smaller than texture ones."),
+		ECVF_Default);
+
+	static TAutoConsoleVariable<int32> CVarStreamingAnalyticsSkeletalMeshStableMinTracked(
+		TEXT("Analytics.Streaming.SkeletalMesh.StableMinTracked"),
+		200,
+		TEXT("Working-set floor for the skeletal mesh slot; mesh working sets are far smaller than texture ones."),
+		ECVF_Default);
+
 	static TAutoConsoleVariable<float> CVarStreamingAnalyticsStableHoldSeconds(
 		TEXT("Analytics.Streaming.StableHoldSeconds"),
 		2.0f,
@@ -288,17 +300,23 @@ namespace UE::Analytics::Streaming
 
 	/**
 	 * Game thread, once per streaming update cycle (issued from UpdateResourceStreaming as per OnRenderAssetStreamingStatsGathered registration).
-	 * Maps the render asset streamer's texture counters onto the residency counts.
+	 * Maps the render asset streamer's residency tallies onto each slot, the same way for every slot.
 	 */
 	static void OnRenderAssetStreamingStatsGathered(const FRenderAssetStreamingStats& Stats)
 	{
-		FStreamingResidencyStats Residency;
-		Residency.NumTracked = Stats.NumTexturesWanted;
-		Residency.NumAtWanted = Stats.NumTexturesAtWantedMip;
-		Residency.NumWithin1 = Stats.NumTexturesWithinOneMip;
-		Residency.NumWithin2 = Stats.NumTexturesWithinTwoMip;
+		const auto ToResidency = [](const FRenderAssetStreamingStats::FResidencyTally& Tally)
+		{
+			FStreamingResidencyStats Residency;
+			Residency.NumTracked = Tally.NumWanted;
+			Residency.NumAtWanted = Tally.NumAtWanted;
+			Residency.NumWithin1 = Tally.NumWithinOne;
+			Residency.NumWithin2 = Tally.NumWithinTwo;
+			return Residency;
+		};
 
-		PublishStreamingQualityTally(EStreamingQualitySlot::RenderTextureAssets, Residency);
+		PublishStreamingQualityTally(EStreamingQualitySlot::RenderTextureAssets, ToResidency(Stats.TextureResidency));
+		PublishStreamingQualityTally(EStreamingQualitySlot::RenderStaticMeshAssets, ToResidency(Stats.StaticMeshResidency));
+		PublishStreamingQualityTally(EStreamingQualitySlot::RenderSkeletalMeshAssets, ToResidency(Stats.SkeletalMeshResidency));
 	}
 
 	// -----------------------------------------------------------------------------------------------------------
@@ -307,16 +325,31 @@ namespace UE::Analytics::Streaming
 
 	FStreamingQualitySamplerConfig FStreamingQualitySamplerConfig::Get()
 	{
+		return Get(EStreamingQualitySlot::RenderTextureAssets);
+	}
+
+	FStreamingQualitySamplerConfig FStreamingQualitySamplerConfig::Get(EStreamingQualitySlot Slot)
+	{
 		FStreamingQualitySamplerConfig Config;
 		Config.bEnabled = CVarStreamingAnalyticsEnabled.GetValueOnAnyThread() != 0;
 		Config.StableThreshold = CVarStreamingAnalyticsStableThreshold.GetValueOnAnyThread();
 		Config.BadThreshold = CVarStreamingAnalyticsBadThreshold.GetValueOnAnyThread();
-		Config.StableMinTracked = CVarStreamingAnalyticsStableMinTracked.GetValueOnAnyThread();
+		switch (Slot)
+		{
+		case EStreamingQualitySlot::RenderStaticMeshAssets:
+			Config.StableMinTracked = CVarStreamingAnalyticsStaticMeshStableMinTracked.GetValueOnAnyThread();
+			break;
+		case EStreamingQualitySlot::RenderSkeletalMeshAssets:
+			Config.StableMinTracked = CVarStreamingAnalyticsSkeletalMeshStableMinTracked.GetValueOnAnyThread();
+			break;
+		default:
+			Config.StableMinTracked = CVarStreamingAnalyticsStableMinTracked.GetValueOnAnyThread();
+			break;
+		}
 		Config.StableHoldSeconds = CVarStreamingAnalyticsStableHoldSeconds.GetValueOnAnyThread();
 
 		return Config;
 	}
-
 	void PublishStreamingQualityTally(EStreamingQualitySlot Slot, const FStreamingResidencyStats& Residency)
 	{
 		// GSlots has no synchronization - see the storage note above.
@@ -339,7 +372,7 @@ namespace UE::Analytics::Streaming
 		}
 
 		// One read of the enable cvar, reused by the config snapshot below.
-		const FStreamingQualitySamplerConfig Config = FStreamingQualitySamplerConfig::Get();
+		const FStreamingQualitySamplerConfig Config = FStreamingQualitySamplerConfig::Get(Slot);
 		if (!Config.bEnabled)
 		{
 			return;
@@ -367,6 +400,14 @@ namespace UE::Analytics::Streaming
 		}
 	}
 
+	void ResetAllStreamingQualityStats()
+	{
+		for (int32 SlotIndex = 0; SlotIndex < GNumStreamingQualitySlots; ++SlotIndex)
+		{
+			ResetStreamingQualityStats(static_cast<EStreamingQualitySlot>(SlotIndex));
+		}
+	}
+
 	void RegisterStreamingQualityStatsHook()
 	{
 		check(IsInGameThread());
@@ -391,11 +432,8 @@ namespace UE::Analytics::Streaming
 		{
 			FRenderAssetStreamingDelegates::OnStreamingStatsGathered.Remove(GStreamingAnalyticsHookHandle);
 			GStreamingAnalyticsHookHandle.Reset();
-			
-			for (int32 SlotIndex = 0; SlotIndex < GNumStreamingQualitySlots; ++SlotIndex)
-			{
-				ResetStreamingQualityStats(static_cast<EStreamingQualitySlot>(SlotIndex));
-			}
+
+			ResetAllStreamingQualityStats();
 		}
 	}
 } // namespace UE::Analytics::Streaming

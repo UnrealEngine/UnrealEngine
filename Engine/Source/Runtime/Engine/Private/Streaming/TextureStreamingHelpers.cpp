@@ -491,10 +491,10 @@ void FRenderAssetStreamingStats::Apply()
 	INC_DWORD_STAT_BY(STAT_Streaming06_VirtualTextureCount, NumVirtualTextures);
 
 	SET_DWORD_STAT(STAT_Streaming07_TextureCount, NumTextures);
-	SET_DWORD_STAT(STAT_Streaming08_TexturesWanted, NumTexturesWanted);
-	SET_DWORD_STAT(STAT_Streaming09_TexturesAtWantedMip, NumTexturesAtWantedMip);
-	SET_DWORD_STAT(STAT_Streaming10_TexturesWithinOneMip, NumTexturesWithinOneMip);
-	SET_DWORD_STAT(STAT_Streaming11_TexturesWithinTwoMip, NumTexturesWithinTwoMip);
+	SET_DWORD_STAT(STAT_Streaming08_TexturesWanted, TextureResidency.NumWanted);
+	SET_DWORD_STAT(STAT_Streaming09_TexturesAtWantedMip, TextureResidency.NumAtWanted);
+	SET_DWORD_STAT(STAT_Streaming10_TexturesWithinOneMip, TextureResidency.NumWithinOne);
+	SET_DWORD_STAT(STAT_Streaming11_TexturesWithinTwoMip, TextureResidency.NumWithinTwo);
 
 	/** Streaming Overview stats */
 
