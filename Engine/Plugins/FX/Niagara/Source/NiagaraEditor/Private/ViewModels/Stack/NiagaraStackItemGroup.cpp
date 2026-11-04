@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/Stack/NiagaraStackItemGroup.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackItem.h"
 #include "ViewModels/Stack/NiagaraStackErrorItem.h"
 #include "ViewModels/Stack/NiagaraStackEntry.h"
@@ -15,6 +18,8 @@
 
 void UNiagaraStackItemGroup::Initialize(FRequiredEntryData InRequiredEntryData, FText InDisplayName, FText InToolTip, INiagaraStackItemGroupAddUtilities* InAddUtilities)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackItemGroup::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, InDisplayName.ToString());
 	GroupDisplayName = InDisplayName;
 	GroupToolTip = InToolTip;
@@ -85,6 +90,8 @@ void UNiagaraStackItemGroup::SetDisplayName(FText InDisplayName)
 
 void UNiagaraStackItemGroup::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackItemGroup::RefreshChildrenInternal, NiagaraChannel);
+
 	if (GroupFooter == nullptr)
 	{
 		GroupFooter = NewObject<UNiagaraStackItemGroupFooter>(this);
@@ -142,6 +149,8 @@ bool UNiagaraStackItemGroup::FilterChildrenWithIssues(const UNiagaraStackEntry& 
 
 void UNiagaraStackItemGroupFooter::Initialize(FRequiredEntryData InRequiredEntryData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackItemGroupFooter::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, FString());
 }
 

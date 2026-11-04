@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/Stack/NiagaraStackModuleItemLinkedInputCollection.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackModuleItemOutput.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraNodeParameterMapGet.h"
@@ -22,6 +25,8 @@ UNiagaraStackModuleItemLinkedInputCollection::UNiagaraStackModuleItemLinkedInput
 
 void UNiagaraStackModuleItemLinkedInputCollection::Initialize(FRequiredEntryData InRequiredEntryData, UNiagaraNodeFunctionCall& InFunctionCallNode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackModuleItemLinkedInputCollection::Initialize, NiagaraChannel);
+
 	checkf(FunctionCallNode == nullptr, TEXT("Can not set the node more than once."));
 	FString LinkedInputCollectionStackEditorDataKey = FString::Printf(TEXT("%s-LinkedInputs"), *InFunctionCallNode.NodeGuid.ToString(EGuidFormats::DigitsWithHyphens));
 	Super::Initialize(InRequiredEntryData, LinkedInputCollectionStackEditorDataKey);
@@ -61,6 +66,8 @@ bool UNiagaraStackModuleItemLinkedInputCollection::GetShouldShowInStack() const
 
 void UNiagaraStackModuleItemLinkedInputCollection::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackModuleItemLinkedInputCollection::RefreshChildrenInternal, NiagaraChannel);
+
 	FGuid CurrentOwningGraphChangeId;
 	FGuid CurrentFunctionGraphChangeId;
 	GetCurrentChangeIds(CurrentOwningGraphChangeId, CurrentFunctionGraphChangeId);

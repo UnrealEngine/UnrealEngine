@@ -341,6 +341,9 @@ namespace FNiagaraEditorUtilities
 
 	NIAGARAEDITOR_API FName GetUniqueObjectName(UObject* Outer, UClass* ObjectClass, const FString& CandidateName);
 
+	/** An emitter name the editor accepts: BaseName if allowed, otherwise a suffixed or default name that fits in an FName. */
+	NIAGARAEDITOR_API FName MakeAllowedEmitterName(FName BaseName);
+
 	template<typename T>
 	FName GetUniqueObjectName(UObject* Outer, const FString& CandidateName)
 	{

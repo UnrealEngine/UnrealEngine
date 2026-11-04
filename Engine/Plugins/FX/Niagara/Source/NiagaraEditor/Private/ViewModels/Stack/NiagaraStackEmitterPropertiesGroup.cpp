@@ -2,6 +2,10 @@
 
 #include "ViewModels/Stack/NiagaraStackEmitterPropertiesGroup.h"
 
+#include "AssetOperations/NiagaraSimulationStageAssetOperations.h"
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
@@ -105,30 +109,17 @@ void FNiagaraStackEmitterStageAddUtilities::ExecuteAddAction(TSharedRef<INiagara
 		Emitter->AddEventHandler(EventScriptProperties, VersionedEmitter.Version);
 		FNiagaraStackGraphUtilities::ResetGraphForOutput(*Graph, ENiagaraScriptUsage::ParticleEventScript, EventScriptProperties.Script->GetUsageId());
 		AddedEventHandlerId = EventScriptProperties.Script->GetUsageId();
+
+		// Set the emitter here so that the internal state of the view model is updated.
+		// TODO: Move the logic for managing additional scripts into the emitter view model or script view model.
+		TWeakPtr<FNiagaraEmitterInstance, ESPMode::ThreadSafe> Simulation = EmitterViewModel->GetSimulation();
+		EmitterViewModel->Reset();
+		EmitterViewModel->Initialize(VersionedEmitter, Simulation);
 	}
 	else if (AddEmitterStageAction->AddMode == EStageAddMode::SimulationStage && AddEmitterStageAction->SimulationStageClass != nullptr)
 	{
-		FScopedTransaction ScopedTransaction(LOCTEXT("AddNewSimulationStagesTransaction", "Add new simulation stage"));
-
-		Emitter->Modify();
-		AddedSimulationStage = NewObject<UNiagaraSimulationStageBase>(Emitter, AddEmitterStageAction->SimulationStageClass, NAME_None, RF_Transactional);
-		AddedSimulationStage->Script = NewObject<UNiagaraScript>(AddedSimulationStage, MakeUniqueObjectName(AddedSimulationStage, UNiagaraScript::StaticClass(), "SimulationStage"), EObjectFlags::RF_Transactional);
-		AddedSimulationStage->Script->SetUsage(ENiagaraScriptUsage::ParticleSimulationStageScript);
-		AddedSimulationStage->Script->SetUsageId(AddedSimulationStage->GetMergeId());
-		AddedSimulationStage->Script->SetLatestSource(Source);
-		Emitter->AddSimulationStage(AddedSimulationStage, VersionedEmitter.Version);
-		if (TargetIndex != INDEX_NONE)
-		{
-			Emitter->MoveSimulationStageToIndex(AddedSimulationStage, TargetIndex, VersionedEmitter.Version);
-		}
-		FNiagaraStackGraphUtilities::ResetGraphForOutput(*Graph, ENiagaraScriptUsage::ParticleSimulationStageScript, AddedSimulationStage->Script->GetUsageId());
+		AddedSimulationStage = UE::Niagara::AssetOperations::AddSimulationStage(VersionedEmitter, AddEmitterStageAction->SimulationStageClass, TargetIndex);
 	}
-
-	// Set the emitter here so that the internal state of the view model is updated.
-	// TODO: Move the logic for managing additional scripts into the emitter view model or script view model.
-	TWeakPtr<FNiagaraEmitterInstance, ESPMode::ThreadSafe> Simulation = EmitterViewModel->GetSimulation();
-	EmitterViewModel->Reset();
-	EmitterViewModel->Initialize(VersionedEmitter, Simulation);
 
 	OnItemAdded.ExecuteIfBound(AddedEventHandlerId, AddedSimulationStage);
 }
@@ -140,6 +131,8 @@ UNiagaraStackEmitterPropertiesGroup::UNiagaraStackEmitterPropertiesGroup()
 
 void UNiagaraStackEmitterPropertiesGroup::Initialize(FRequiredEntryData InRequiredEntryData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEmitterPropertiesGroup::Initialize, NiagaraChannel);
+
 	FText DisplayName = LOCTEXT("EmitterPropertiesGroupName", "Properties");
 	FText Tooltip = LOCTEXT("EmitterPropertiesTooltip", "Properties which are set per Emitter.");
 	AddUtilities = MakeShared<FNiagaraStackEmitterStageAddUtilities>(InRequiredEntryData.EmitterViewModel.ToSharedRef(),
@@ -190,6 +183,8 @@ const FSlateBrush* UNiagaraStackEmitterPropertiesGroup::GetSecondaryIconBrush() 
 
 void UNiagaraStackEmitterPropertiesGroup::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackEmitterPropertiesGroup::RefreshChildrenInternal, NiagaraChannel);
+
 	if (PropertiesItem == nullptr)
 	{
 		PropertiesItem = NewObject<UNiagaraStackEmitterPropertiesItem>(this);
