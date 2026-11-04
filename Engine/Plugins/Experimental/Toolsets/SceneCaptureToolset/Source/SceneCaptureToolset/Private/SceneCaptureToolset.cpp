@@ -46,7 +46,6 @@
 #include "SceneInterface.h"
 #include "SceneView.h"
 #include "SceneViewExtension.h"
-#include "SceneViewStateReference.h"
 #include "ShaderCore.h"
 #include "ShowFlags.h"
 #include "Slate/SceneViewport.h"
@@ -925,8 +924,7 @@ namespace
 		const FResolvedMode&    Mode,
 		float                   ScreenPercentage,
 		FTextureRenderTargetResource& RenderTargetResource,
-		const FIntPoint&        Dims,
-		FSceneViewStateInterface* ViewState)
+		const FIntPoint&        Dims)
 	{
 		const FIntRect ViewRect(0, 0, Dims.X, Dims.Y);
 		const bool bPerspective = (Camera.ProjectionMode == ECameraProjectionMode::Perspective);
@@ -992,21 +990,12 @@ namespace
 		FSceneViewInitOptions ViewInitOptions;
 		ViewInitOptions.SetViewRectangle(ViewRect);
 		ViewInitOptions.ViewFamily        = &ViewFamily;
-		ViewInitOptions.SceneViewStateInterface = ViewState;
 		ViewInitOptions.ViewOrigin        = Matrices.ViewOrigin;
 		ViewInitOptions.ViewRotationMatrix = Matrices.ViewRotationMatrix;
 		ViewInitOptions.ProjectionMatrix   = Matrices.ProjectionMatrix;
 		ViewInitOptions.BackgroundColor    = FLinearColor::Black;
 
 		FSceneView* NewView = new FSceneView(ViewInitOptions);
-		// Each snapshot meters immediately and never reuses another capture's history.
-		NewView->bCameraCut = true;
-		// Use spatial AA and upscaling because snapshots have no temporal history.
-		if (IsTemporalAccumulationBasedMethod(NewView->AntiAliasingMethod))
-		{
-			NewView->AntiAliasingMethod = AAM_FXAA;
-			NewView->PrimaryScreenPercentageMethod = EPrimaryScreenPercentageMethod::SpatialUpscale;
-		}
 		ViewFamily.Views.Add(NewView);
 
 		// Direct FSceneView construction does not blend world post-process volumes.
@@ -1447,10 +1436,7 @@ TArray<FColor> USceneCaptureToolset::CaptureModePixels(
 	{
 		OutWarnings.Add(TEXT("VisualizationSubMode was ignored because this mode has no registry sub-modes."));
 	}
-	// Exposure metering requires view state. Keep it through readback, with no history shared between calls.
-	FSceneViewStateReference ViewState;
-	ViewState.Allocate(World->Scene->GetShaderPlatform());
-	RenderViewFamilyOffscreen(World, Camera, Resolved, ClampedSP, *Resource, Dims, ViewState.GetReference());
+	RenderViewFamilyOffscreen(World, Camera, Resolved, ClampedSP, *Resource, Dims);
 
 	TArray<FColor> Pixels;
 	if (!Resource->ReadPixels(Pixels))
