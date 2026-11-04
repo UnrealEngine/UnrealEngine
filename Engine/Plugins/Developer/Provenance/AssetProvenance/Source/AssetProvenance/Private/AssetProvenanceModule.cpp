@@ -4,16 +4,22 @@
 
 #include "LogAssetProvenance.h"
 #include "Provenance/Data/ProvenanceStandardRef.h"
+#include "Provenance/Utils/GenerativeAIAssetTagUtils.h"
+#include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/Object.h"
 
 namespace UE::AssetProvenance
 {
 void FAssetProvenanceModule::StartupModule()
 {
 	ProvenanceAccess = MakeUnique<FUnrealAssetProvenanceManager>();
+	GenerativeAIAssetTagHandle = UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.AddStatic(&GenerativeAIAssetTagUtils::AddAssetRegistryTag);
 }
 
 void FAssetProvenanceModule::ShutdownModule()
 {
+	UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.Remove(GenerativeAIAssetTagHandle);
+	GenerativeAIAssetTagHandle.Reset();
 	ProvenanceAccess.Reset();
 }
 

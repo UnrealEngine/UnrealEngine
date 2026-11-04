@@ -16,6 +16,7 @@
 #include "Provenance/Interface/Write/IManifestBuilder.h"
 #include "Provenance/ProvenanceUserDataUtils.h"
 #include "Provenance/Utils/ErrorCodeUtils.h"
+#include "Provenance/Utils/GenerativeAIAssetTagUtils.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Templates/Casts.h"
@@ -113,6 +114,7 @@ bool SaveProvenanceToAsset(
 	UProvenanceAssetUserData& UserData = ProvenanceUserDataUtils::FindOrAddProvenanceUserData(*UserDataOwner);
 	FProvenanceDataPayload& StoredPayload = UserData.ProvenanceDataByStandard.FindOrAdd(InStandardIdentifier);
 	StoredPayload.Bytes = MoveTemp(Payload);
+	GenerativeAIAssetTagUtils::RecordOn(StoredPayload, InProvenance);
 
 	InAsset.MarkPackageDirty();
 
@@ -150,6 +152,16 @@ TValueOrError<FSignAndEmbedReport, FSignUnrealAssetError> SignProvenanceIntoAsse
 	// outstanding still comes back as NothingToSign.
 	RecordAssetPath(InAsset, InProvenance);
 
+	// Before signing too, because the save the embedder makes is what writes the asset registry tag, and it sees only a
+	// placeholder payload. A standard with nothing stored on the asset yet gets it from its next write.
+	UProvenanceAssetUserData* const UserData = ProvenanceUserDataUtils::FindProvenanceUserData(InAsset);
+	FProvenanceDataPayload* const StoredPayload = UserData ? UserData->ProvenanceDataByStandard.Find(InStandardIdentifier) : nullptr;
+	const bool bPreviouslyRecordedGenerativeAI = StoredPayload && StoredPayload->bRecordsGenerativeAI;
+	if (StoredPayload)
+	{
+		GenerativeAIAssetTagUtils::RecordOn(*StoredPayload, InProvenance);
+	}
+
 	// Nothing is recorded about what the asset looks like. A manifest says what the tool doing the work chose to say, and
 	// a thumbnail is a choice like any other - so it is IUnrealAssetEditScope::RecordThumbnail's to make, and an
 	// asset signed without one shows as a blank tile rather than being filled in from here.
@@ -157,6 +169,13 @@ TValueOrError<FSignAndEmbedReport, FSignUnrealAssetError> SignProvenanceIntoAsse
 	const TValueOrError<FSignAndEmbedReport, FSignAndEmbedError> Signed = InProvenance.SignAndEmbedCustom(Embedder, InSensitiveData, InOptions);
 	if (Signed.HasError())
 	{
+		// The embedder puts the previous bytes back, so the flag describing them goes back too. Looked up again because the
+		// embedder may have changed the map since.
+		if (FProvenanceDataPayload* const RestoredPayload = UserData ? UserData->ProvenanceDataByStandard.Find(InStandardIdentifier) : nullptr)
+		{
+			RestoredPayload->bRecordsGenerativeAI = bPreviouslyRecordedGenerativeAI;
+		}
+
 		// Signing only sees a refused commit as a patch that did not land, which it reports as an I/O error.
 		const ESignUnrealAssetErrorCode ErrorCode = Embedder.WasCommitRefused()
 			? ESignUnrealAssetErrorCode::SensitiveDataStoreFailed
