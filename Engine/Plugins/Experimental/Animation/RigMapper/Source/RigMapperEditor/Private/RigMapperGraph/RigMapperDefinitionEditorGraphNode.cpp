@@ -463,7 +463,17 @@ void URigMapperDefinitionEditorGraphNode_WeightedSum::ApplyToDefinition(URigMapp
 	Feature.Inputs.Empty();
 	for (const FRigMapperWsInput& Input : WeightedInputs)
 	{
-		if (!Input.Name.IsEmpty())
+		if (Input.Name.IsEmpty())
+		{
+			continue;
+		}
+		// The map is keyed by driver name, so a driver linked to two pins must sum its weights to evaluate
+		// like the graph shows; Add would keep only the last pin's weight.
+		if (double* ExistingWeight = Feature.Inputs.Find(Input.Name))
+		{
+			*ExistingWeight += Input.Weight;
+		}
+		else
 		{
 			Feature.Inputs.Add(Input.Name, Input.Weight);
 		}

@@ -7,6 +7,7 @@
 #include "RigMapperProcessor.h"
 #include "Misc/Paths.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/Package.h"
 #include "Animation/AnimSequence.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -963,6 +964,303 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperLinkedDefinitionsMathOpBakeTest, "RigMapper.RigMapperLinkedDefinitionsMathOpBake", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperLinkedDefinitionsMathOpBakeTest::RunTest(const FString& InParameters)
+{
+	auto MakeMathFeature = [](const FString& Name, ERigMapperMathOperation Operation, const TArray<FRigMapperMathInput>& Inputs)
+		{
+			FRigMapperMathFeature Feature(Name);
+			Feature.Operation = Operation;
+			Feature.Inputs = Inputs;
+			return Feature;
+		};
+
+	// Layer 0 uses order-sensitive operations other than the default Min, including a math op that reads another math op.
+	URigMapperDefinition* Layer0 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	Layer0->Inputs = { TEXT("x"), TEXT("y") };
+	Layer0->Features.MathOps.Add(MakeMathFeature(TEXT("math:max"), ERigMapperMathOperation::Max,
+		{ FRigMapperMathInput(TEXT("x"), 0.0), FRigMapperMathInput(TEXT("y"), 0.0) }));
+	Layer0->Features.MathOps.Add(MakeMathFeature(TEXT("math:div"), ERigMapperMathOperation::Divide,
+		{ FRigMapperMathInput(TEXT("x"), 0.0), FRigMapperMathInput(TEXT("y"), 0.0) }));
+	Layer0->Features.MathOps.Add(MakeMathFeature(TEXT("math:clamp"), ERigMapperMathOperation::Clamp,
+		{ FRigMapperMathInput(TEXT("math:max"), 0.0), FRigMapperMathInput(TEXT(""), 0.0), FRigMapperMathInput(TEXT(""), 0.5) }));
+	Layer0->Outputs = { { TEXT("m"), TEXT("math:max") }, { TEXT("d"), TEXT("math:div") }, { TEXT("c"), TEXT("math:clamp") } };
+
+	// Layer 1 feeds layer-0 math outputs into another math op, plus pass-through outputs.
+	URigMapperDefinition* Layer1 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	Layer1->Inputs = { TEXT("m"), TEXT("d"), TEXT("c") };
+	Layer1->Features.MathOps.Add(MakeMathFeature(TEXT("math:lerp"), ERigMapperMathOperation::Lerp,
+		{ FRigMapperMathInput(TEXT("m"), 0.0), FRigMapperMathInput(TEXT("d"), 0.0), FRigMapperMathInput(TEXT(""), 0.25) }));
+	Layer1->Outputs = { { TEXT("outLerp"), TEXT("math:lerp") }, { TEXT("outClamp"), TEXT("c") }, { TEXT("outDiv"), TEXT("d") } };
+
+	URigMapperLinkedDefinitions* LinkedDefinitions = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	LinkedDefinitions->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	LinkedDefinitions->SourceDefinitions = { Layer0, Layer1 };
+
+	FRigMapperValidationContext BakeContext;
+	if (!TestTrue(TEXT("Linked definitions with math ops bake"), LinkedDefinitions->BakeDefinitions(&BakeContext)))
+	{
+		BakeContext.LogAll();
+		return false;
+	}
+	TestEqual(TEXT("Baked output count"), LinkedDefinitions->BakedDefinition->Outputs.Num(), 3);
+	TestEqual(TEXT("Baked math op count"), LinkedDefinitions->BakedDefinition->Features.MathOps.Num(), 4);
+
+	TArray<TSharedPtr<FacialRigMapping::FRigMapper>> ChainedMappers;
+	TArray<FRigMapperIndexMap> ChainedIndexMaps;
+	TArray<TSharedPtr<FacialRigMapping::FRigMapper>> BakedMappers;
+	TArray<FRigMapperIndexMap> BakedIndexMaps;
+	if (!TestTrue(TEXT("Chained definitions initialize"), InitializeRigMapping({ Layer0, Layer1 }, ChainedMappers, ChainedIndexMaps)) ||
+		!TestTrue(TEXT("Baked definition initializes"), InitializeRigMapping({ LinkedDefinitions->BakedDefinition }, BakedMappers, BakedIndexMaps)))
+	{
+		return false;
+	}
+
+	const TArray<TMap<FString, double>> InputSets = {
+		{ { TEXT("x"), 0.2 }, { TEXT("y"), 0.8 } },
+		{ { TEXT("x"), 0.9 }, { TEXT("y"), 0.3 } },
+		{ { TEXT("x"), -0.4 }, { TEXT("y"), 0.5 } },
+	};
+	for (const TMap<FString, double>& InputSet : InputSets)
+	{
+		TMap<FString, double> ChainedOutputs;
+		TMap<FString, double> BakedOutputs;
+		EvaluateRigMapping(InputSet, ChainedIndexMaps, ChainedMappers, ChainedOutputs);
+		EvaluateRigMapping(InputSet, BakedIndexMaps, BakedMappers, BakedOutputs);
+
+		for (const TPair<FString, double>& ChainedOutput : ChainedOutputs)
+		{
+			const double* BakedValue = BakedOutputs.Find(ChainedOutput.Key);
+			const FString What = FString::Printf(TEXT("Baked %s for x=%g y=%g"), *ChainedOutput.Key, InputSet[TEXT("x")], InputSet[TEXT("y")]);
+			if (TestNotNull(*What, BakedValue))
+			{
+				TestEqual(*What, *BakedValue, ChainedOutput.Value, UE_DOUBLE_KINDA_SMALL_NUMBER);
+			}
+		}
+	}
+
+	// A chain whose only output is a constants-only math op reads no input, but the baked definition still needs one.
+	{
+		URigMapperDefinition* ConstLayer0 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		// The extra inputs are named like the default baked feature name, which the bake must avoid.
+		ConstLayer0->Inputs = { TEXT("x"), TEXT("math:const:0"), TEXT("math:const:1") };
+		ConstLayer0->Features.MathOps.Add(MakeMathFeature(TEXT("math:const"), ERigMapperMathOperation::Sum,
+			{ FRigMapperMathInput(TEXT(""), 0.25), FRigMapperMathInput(TEXT(""), 0.5) }));
+		ConstLayer0->Outputs = { { TEXT("k"), TEXT("math:const") } };
+		URigMapperDefinition* ConstLayer1 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		ConstLayer1->Inputs = { TEXT("k") };
+		ConstLayer1->Outputs = { { TEXT("outConst"), TEXT("k") } };
+
+		URigMapperLinkedDefinitions* ConstLinked = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		ConstLinked->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		ConstLinked->SourceDefinitions = { ConstLayer0, ConstLayer1 };
+		FRigMapperValidationContext ConstContext;
+		if (!TestTrue(TEXT("A constants-only math chain bakes to a valid definition"), ConstLinked->BakeDefinitions(&ConstContext)))
+		{
+			ConstContext.LogAll();
+			return false;
+		}
+		TestTrue(TEXT("The constants-only bake keeps the chain's inputs"), ConstLinked->BakedDefinition->Inputs == ConstLayer0->Inputs);
+		if (TestEqual(TEXT("The constants-only bake keeps one baked math op"), ConstLinked->BakedDefinition->Features.MathOps.Num(), 1))
+		{
+			TestFalse(TEXT("The baked feature name avoids the inputs named like it"),
+				ConstLayer0->Inputs.Contains(ConstLinked->BakedDefinition->Features.MathOps[0].Name));
+		}
+
+		TArray<TSharedPtr<FacialRigMapping::FRigMapper>> ConstMappers;
+		TArray<FRigMapperIndexMap> ConstIndexMaps;
+		if (TestTrue(TEXT("The constants-only bake initializes"), InitializeRigMapping({ ConstLinked->BakedDefinition }, ConstMappers, ConstIndexMaps)))
+		{
+			TMap<FString, double> ConstOutputs;
+			EvaluateRigMapping({ { TEXT("x"), 0.9 } }, ConstIndexMaps, ConstMappers, ConstOutputs);
+			const double* ConstValue = ConstOutputs.Find(TEXT("outConst"));
+			if (TestNotNull(TEXT("The constants-only bake evaluates its output"), ConstValue))
+			{
+				TestEqual(TEXT("The constants-only bake keeps the constant result"), *ConstValue, 0.75, UE_DOUBLE_KINDA_SMALL_NUMBER);
+			}
+		}
+	}
+
+	// Multiply and Divide stop reading operands once their result is zero, so an operand that no lower layer
+	// provides must not drop an output whose constant leading operands already reach zero.
+	{
+		URigMapperDefinition* ZeroLayer0 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		ZeroLayer0->Inputs = { TEXT("x") };
+		ZeroLayer0->Outputs = { { TEXT("kx"), TEXT("x") } };
+		URigMapperDefinition* ZeroLayer1 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		ZeroLayer1->Inputs = { TEXT("kx"), TEXT("unprovided") };
+		ZeroLayer1->Features.MathOps.Add(MakeMathFeature(TEXT("math:zeroMul"), ERigMapperMathOperation::Multiply,
+			{ FRigMapperMathInput(TEXT(""), 0.0), FRigMapperMathInput(TEXT("unprovided"), 0.0) }));
+		ZeroLayer1->Features.MathOps.Add(MakeMathFeature(TEXT("math:zeroDiv"), ERigMapperMathOperation::Divide,
+			{ FRigMapperMathInput(TEXT(""), 2.0), FRigMapperMathInput(TEXT(""), 0.0), FRigMapperMathInput(TEXT("unprovided"), 0.0) }));
+		ZeroLayer1->Outputs = { { TEXT("outMul"), TEXT("math:zeroMul") }, { TEXT("outDiv"), TEXT("math:zeroDiv") }, { TEXT("outX"), TEXT("kx") } };
+
+		URigMapperLinkedDefinitions* ZeroLinked = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		ZeroLinked->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		ZeroLinked->SourceDefinitions = { ZeroLayer0, ZeroLayer1 };
+		FRigMapperValidationContext ZeroContext;
+		if (!TestTrue(TEXT("A chain with never-read unprovided operands bakes"), ZeroLinked->BakeDefinitions(&ZeroContext)))
+		{
+			ZeroContext.LogAll();
+			return false;
+		}
+		TestTrue(TEXT("The bake keeps a Multiply output whose zero constant hides an unprovided operand"),
+			ZeroLinked->BakedDefinition->Outputs.Contains(TEXT("outMul")));
+		TestTrue(TEXT("The bake keeps a Divide output whose zero divisor hides an unprovided operand"),
+			ZeroLinked->BakedDefinition->Outputs.Contains(TEXT("outDiv")));
+
+		TArray<TSharedPtr<FacialRigMapping::FRigMapper>> ZeroMappers;
+		TArray<FRigMapperIndexMap> ZeroIndexMaps;
+		if (TestTrue(TEXT("The short-circuit bake initializes"), InitializeRigMapping({ ZeroLinked->BakedDefinition }, ZeroMappers, ZeroIndexMaps)))
+		{
+			TMap<FString, double> ZeroOutputs;
+			EvaluateRigMapping({ { TEXT("x"), 0.6 } }, ZeroIndexMaps, ZeroMappers, ZeroOutputs);
+			for (const TCHAR* OutputName : { TEXT("outMul"), TEXT("outDiv") })
+			{
+				const double* ZeroValue = ZeroOutputs.Find(OutputName);
+				if (TestNotNull(FString::Printf(TEXT("The short-circuit bake evaluates %s"), OutputName), ZeroValue))
+				{
+					TestEqual(FString::Printf(TEXT("The short-circuit bake keeps %s at zero"), OutputName), *ZeroValue, 0.0, UE_DOUBLE_KINDA_SMALL_NUMBER);
+				}
+			}
+		}
+	}
+
+	// Two weighted-sum drivers that resolve to the same baked math op must sum their weights.
+	{
+		URigMapperDefinition* SharedLayer0 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		SharedLayer0->Inputs = { TEXT("x"), TEXT("y") };
+		SharedLayer0->Features.MathOps.Add(MakeMathFeature(TEXT("math:max"), ERigMapperMathOperation::Max,
+			{ FRigMapperMathInput(TEXT("x"), 0.0), FRigMapperMathInput(TEXT("y"), 0.0) }));
+		SharedLayer0->Outputs = { { TEXT("a"), TEXT("math:max") }, { TEXT("b"), TEXT("math:max") } };
+		URigMapperDefinition* SharedLayer1 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		SharedLayer1->Inputs = { TEXT("a"), TEXT("b") };
+		FRigMapperWsFeature SharedSum(TEXT("ws:shared"));
+		SharedSum.Inputs.Add(TEXT("a"), 0.25);
+		SharedSum.Inputs.Add(TEXT("b"), 0.5);
+		SharedLayer1->Features.WeightedSums.Add(SharedSum);
+		SharedLayer1->Outputs = { { TEXT("outShared"), TEXT("ws:shared") } };
+
+		URigMapperLinkedDefinitions* SharedLinked = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		SharedLinked->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		SharedLinked->SourceDefinitions = { SharedLayer0, SharedLayer1 };
+		FRigMapperValidationContext SharedContext;
+		if (!TestTrue(TEXT("A weighted sum with two drivers sharing a math op bakes"), SharedLinked->BakeDefinitions(&SharedContext)))
+		{
+			SharedContext.LogAll();
+			return false;
+		}
+
+		TArray<TSharedPtr<FacialRigMapping::FRigMapper>> SharedMappers;
+		TArray<FRigMapperIndexMap> SharedIndexMaps;
+		if (TestTrue(TEXT("The shared-driver bake initializes"), InitializeRigMapping({ SharedLinked->BakedDefinition }, SharedMappers, SharedIndexMaps)))
+		{
+			TMap<FString, double> SharedOutputs;
+			EvaluateRigMapping({ { TEXT("x"), 0.2 }, { TEXT("y"), 0.8 } }, SharedIndexMaps, SharedMappers, SharedOutputs);
+			const double* SharedValue = SharedOutputs.Find(TEXT("outShared"));
+			if (TestNotNull(TEXT("The shared-driver bake evaluates its output"), SharedValue))
+			{
+				TestEqual(TEXT("The shared-driver bake sums both weights"), *SharedValue, 0.75 * 0.8, UE_DOUBLE_KINDA_SMALL_NUMBER);
+			}
+		}
+	}
+
+	// A math op reading an input named like its default baked name must not bake into a feature that reads itself.
+	{
+		URigMapperDefinition* NamedLayer0 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		NamedLayer0->Inputs = { TEXT("x"), TEXT("math:sum:0") };
+		NamedLayer0->Features.MathOps.Add(MakeMathFeature(TEXT("math:sum"), ERigMapperMathOperation::Sum,
+			{ FRigMapperMathInput(TEXT("x"), 0.0), FRigMapperMathInput(TEXT("math:sum:0"), 0.0) }));
+		NamedLayer0->Outputs = { { TEXT("s"), TEXT("math:sum") } };
+		URigMapperDefinition* NamedLayer1 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		NamedLayer1->Inputs = { TEXT("s") };
+		NamedLayer1->Outputs = { { TEXT("outSum"), TEXT("s") } };
+
+		URigMapperLinkedDefinitions* NamedLinked = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		NamedLinked->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		NamedLinked->SourceDefinitions = { NamedLayer0, NamedLayer1 };
+		FRigMapperValidationContext NamedContext;
+		if (!TestTrue(TEXT("A math op reading an input named like its baked name bakes"), NamedLinked->BakeDefinitions(&NamedContext)))
+		{
+			NamedContext.LogAll();
+			return false;
+		}
+		TestTrue(TEXT("The bake keeps the input named like the baked feature"), NamedLinked->BakedDefinition->Inputs.Contains(TEXT("math:sum:0")));
+
+		TArray<TSharedPtr<FacialRigMapping::FRigMapper>> NamedMappers;
+		TArray<FRigMapperIndexMap> NamedIndexMaps;
+		if (TestTrue(TEXT("The renamed bake initializes"), InitializeRigMapping({ NamedLinked->BakedDefinition }, NamedMappers, NamedIndexMaps)))
+		{
+			TMap<FString, double> NamedOutputs;
+			EvaluateRigMapping({ { TEXT("x"), 0.2 }, { TEXT("math:sum:0"), 0.3 } }, NamedIndexMaps, NamedMappers, NamedOutputs);
+			const double* NamedValue = NamedOutputs.Find(TEXT("outSum"));
+			if (TestNotNull(TEXT("The renamed bake evaluates its output"), NamedValue))
+			{
+				TestEqual(TEXT("The renamed bake sums both inputs"), *NamedValue, 0.5, UE_DOUBLE_KINDA_SMALL_NUMBER);
+			}
+		}
+	}
+
+	// Baked weighted sums keep their range, and a bounded nested sum clamps before its weight is applied.
+	{
+		FRigMapperFeatureRange UnitRange;
+		UnitRange.bHasLowerBound = true;
+		UnitRange.LowerBound = 0.0;
+		UnitRange.bHasUpperBound = true;
+		UnitRange.UpperBound = 1.0;
+
+		URigMapperDefinition* RangeLayer0 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		RangeLayer0->Inputs = { TEXT("x"), TEXT("y") };
+		FRigMapperWsFeature InnerSum(TEXT("ws:inner"));
+		InnerSum.Inputs.Add(TEXT("x"), 1.0);
+		InnerSum.Inputs.Add(TEXT("y"), 1.0);
+		InnerSum.Range = UnitRange;
+		RangeLayer0->Features.WeightedSums.Add(InnerSum);
+		RangeLayer0->Outputs = { { TEXT("a"), TEXT("ws:inner") }, { TEXT("p"), TEXT("x") } };
+
+		URigMapperDefinition* RangeLayer1 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		RangeLayer1->Inputs = { TEXT("a"), TEXT("p") };
+		FRigMapperWsFeature OuterSum(TEXT("ws:outer"));
+		OuterSum.Inputs.Add(TEXT("a"), 2.0);
+		RangeLayer1->Features.WeightedSums.Add(OuterSum);
+		FRigMapperWsFeature CappedSum(TEXT("ws:capped"));
+		CappedSum.Inputs.Add(TEXT("p"), 2.0);
+		CappedSum.Range = UnitRange;
+		RangeLayer1->Features.WeightedSums.Add(CappedSum);
+		RangeLayer1->Outputs = { { TEXT("outNested"), TEXT("ws:outer") }, { TEXT("outCapped"), TEXT("ws:capped") } };
+
+		URigMapperLinkedDefinitions* RangeLinked = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		RangeLinked->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		RangeLinked->SourceDefinitions = { RangeLayer0, RangeLayer1 };
+		FRigMapperValidationContext RangeContext;
+		if (!TestTrue(TEXT("Bounded weighted sums bake"), RangeLinked->BakeDefinitions(&RangeContext)))
+		{
+			RangeContext.LogAll();
+			return false;
+		}
+
+		TArray<TSharedPtr<FacialRigMapping::FRigMapper>> RangeMappers;
+		TArray<FRigMapperIndexMap> RangeIndexMaps;
+		if (TestTrue(TEXT("The bounded bake initializes"), InitializeRigMapping({ RangeLinked->BakedDefinition }, RangeMappers, RangeIndexMaps)))
+		{
+			TMap<FString, double> RangeOutputs;
+			EvaluateRigMapping({ { TEXT("x"), 0.8 }, { TEXT("y"), 0.6 } }, RangeIndexMaps, RangeMappers, RangeOutputs);
+			const double* NestedValue = RangeOutputs.Find(TEXT("outNested"));
+			if (TestNotNull(TEXT("The bounded bake evaluates the nested output"), NestedValue))
+			{
+				TestEqual(TEXT("The nested sum clamps before its weight"), *NestedValue, 2.0, UE_DOUBLE_KINDA_SMALL_NUMBER);
+			}
+			const double* CappedValue = RangeOutputs.Find(TEXT("outCapped"));
+			if (TestNotNull(TEXT("The bounded bake evaluates the capped output"), CappedValue))
+			{
+				TestEqual(TEXT("The baked sum keeps its range"), *CappedValue, 1.0, UE_DOUBLE_KINDA_SMALL_NUMBER);
+			}
+		}
+	}
+	return true;
+}
+
 TArray<TMap<FString, double>> GetTestSequenceCurves(UAnimSequence* InTestAnimSequence, FString InControlSubStr)
 {
 	const FAnimationCurveData& CurveData = InTestAnimSequence->GetDataModel()->GetCurveData();
@@ -1891,6 +2189,176 @@ bool FRigMapperProcessorRegressionTest::RunTest(const FString& InParameters)
 		Processor.EvaluateFrame(SdkInputNames, SdkInputValues, OutputValues);
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperDependencyCycleTest, "RigMapper.RigMapperDependencyCycle", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperDependencyCycleTest::RunTest(const FString& InParameters)
+{
+	auto MakeDefinition = [](const FRigMapperFeatureDefinitions& InFeatures, const FString& InOutputSource)
+	{
+		URigMapperDefinition* Definition = NewObject<URigMapperDefinition>(GetTransientPackage(), NAME_None, RF_Transient);
+		Definition->Inputs = { TEXT("In") };
+		Definition->Features = InFeatures;
+		Definition->Outputs.Add(TEXT("Out"), InOutputSource);
+		return Definition;
+	};
+
+	auto HasCycleError = [](const FRigMapperValidationContext& InContext)
+	{
+		return InContext.Messages.ContainsByPredicate([](const FRigMapperValidationMessage& InMessage)
+		{
+			return InMessage.Severity == ERigMapperValidationSeverity::Error && InMessage.Message.Contains(TEXT("dependency cycle"));
+		});
+	};
+
+	// Evaluation recursed through feature links without a guard, so any of these overflowed the stack.
+	{
+		FRigMapperFeatureDefinitions Features;
+		FRigMapperWsFeature Self(TEXT("Self"));
+		Self.Inputs.Add(TEXT("In"), 1.0);
+		Self.Inputs.Add(TEXT("Self"), 1.0);
+		Features.WeightedSums.Add(Self);
+
+		TArray<FString> Cycle;
+		TestTrue(TEXT("Self-reference is a cycle"), Features.FindDependencyCycle(Cycle));
+		TestEqual(TEXT("Self-reference cycle path"), FString::Join(Cycle, TEXT(" -> ")), FString(TEXT("Self -> Self")));
+	}
+	{
+		// Two-node loop across feature types, closed through a differently cased name: the evaluator
+		// resolves names as FNames, so 'wsloop' is the same node as 'WsLoop'.
+		FRigMapperFeatureDefinitions Features;
+		FRigMapperWsFeature Ws(TEXT("WsLoop"));
+		Ws.Inputs.Add(TEXT("In"), 1.0);
+		Ws.Inputs.Add(TEXT("MulLoop"), 1.0);
+		Features.WeightedSums.Add(Ws);
+		FRigMapperMultiplyFeature Mul(TEXT("MulLoop"));
+		Mul.Inputs = { TEXT("In"), TEXT("wsloop") };
+		Features.Multiply.Add(Mul);
+
+		TArray<FString> Cycle;
+		TestTrue(TEXT("Two-node loop is a cycle"), Features.FindDependencyCycle(Cycle));
+		TestEqual(TEXT("Two-node cycle closes on its start"), Cycle.Num(), 3);
+
+		URigMapperDefinition* Definition = MakeDefinition(Features, TEXT("WsLoop"));
+		FRigMapperValidationContext Context;
+		TestFalse(TEXT("Cyclic definition is invalid"), Definition->IsDefinitionValid(&Context, false, true));
+		TestTrue(TEXT("Validation names the cycle"), HasCycleError(Context));
+
+		AddExpectedErrorPlain(TEXT("features form a dependency cycle"), EAutomationExpectedErrorFlags::Contains, 1);
+		FacialRigMapping::FRigMapper Mapper;
+		TestFalse(TEXT("Runtime refuses to load a cyclic definition"), Mapper.LoadDefinition(Definition));
+	}
+	{
+		// A diamond shares a dependency without looping and must stay valid.
+		FRigMapperFeatureDefinitions Features;
+		FRigMapperSdkFeature Left(TEXT("Left"));
+		Left.Input = TEXT("In");
+		Left.Keys = { FRigMapperSdkKey(0.0, 0.0), FRigMapperSdkKey(1.0, 1.0) };
+		Features.SDKs.Add(Left);
+		FRigMapperSdkFeature Right(TEXT("Right"));
+		Right.Input = TEXT("In");
+		Right.Keys = { FRigMapperSdkKey(0.0, 0.0), FRigMapperSdkKey(1.0, 2.0) };
+		Features.SDKs.Add(Right);
+		FRigMapperWsFeature Join(TEXT("Join"));
+		Join.Inputs.Add(TEXT("Left"), 0.5);
+		Join.Inputs.Add(TEXT("Right"), 0.5);
+		Features.WeightedSums.Add(Join);
+
+		TArray<FString> Cycle;
+		TestFalse(TEXT("Diamond is not a cycle"), Features.FindDependencyCycle(Cycle));
+		TestTrue(TEXT("No cycle path for a diamond"), Cycle.IsEmpty());
+
+		URigMapperDefinition* Definition = MakeDefinition(Features, TEXT("Join"));
+		FRigMapperValidationContext Context;
+		TestTrue(TEXT("Diamond definition is valid"), Definition->IsDefinitionValid(&Context, false, true));
+		FacialRigMapping::FRigMapper Mapper;
+		TestTrue(TEXT("Diamond definition loads"), Mapper.LoadDefinition(Definition));
+	}
+	{
+		// Clamp evaluates only its first three operands, so a link in an ignored fourth operand cannot loop.
+		FRigMapperFeatureDefinitions Features;
+		FRigMapperMathFeature Clamp(TEXT("Clamp"));
+		Clamp.Operation = ERigMapperMathOperation::Clamp;
+		Clamp.Inputs = { FRigMapperMathInput(TEXT("In"), 0.0), FRigMapperMathInput(TEXT(""), 0.0),
+			FRigMapperMathInput(TEXT(""), 1.0), FRigMapperMathInput(TEXT("Sum"), 0.0) };
+		Features.MathOps.Add(Clamp);
+		FRigMapperWsFeature Sum(TEXT("Sum"));
+		Sum.Inputs.Add(TEXT("Clamp"), 1.0);
+		Features.WeightedSums.Add(Sum);
+
+		TArray<FString> Cycle;
+		TestFalse(TEXT("A link in an ignored MathOp operand is not a cycle"), Features.FindDependencyCycle(Cycle));
+
+		URigMapperDefinition* Definition = MakeDefinition(Features, TEXT("Sum"));
+		FRigMapperValidationContext Context;
+		TestTrue(TEXT("Definition with an ignored cyclic operand is valid"), Definition->IsDefinitionValid(&Context, false, true));
+		TestFalse(TEXT("Validation reports no cycle for an ignored operand"), HasCycleError(Context));
+		FacialRigMapping::FRigMapper Mapper;
+		TestTrue(TEXT("Definition with an ignored cyclic operand loads"), Mapper.LoadDefinition(Definition));
+
+		// The same link in an evaluated operand is still a cycle.
+		Features.MathOps[0].Inputs[1].NodeName = TEXT("Sum");
+		TestTrue(TEXT("A link in an evaluated MathOp operand is a cycle"), Features.FindDependencyCycle(Cycle));
+	}
+	{
+		// Multiply stops once its running result is zero, so a link after a zero constant cannot loop.
+		FRigMapperFeatureDefinitions Features;
+		FRigMapperMathFeature Multiply(TEXT("Multiply"));
+		Multiply.Operation = ERigMapperMathOperation::Multiply;
+		Multiply.Inputs = { FRigMapperMathInput(TEXT(""), 0.0), FRigMapperMathInput(TEXT("Sum"), 0.0) };
+		Features.MathOps.Add(Multiply);
+		FRigMapperWsFeature Sum(TEXT("Sum"));
+		Sum.Inputs.Add(TEXT("In"), 1.0);
+		Sum.Inputs.Add(TEXT("Multiply"), 1.0);
+		Features.WeightedSums.Add(Sum);
+
+		TArray<FString> Cycle;
+		TestFalse(TEXT("A link behind a zero Multiply prefix is not a cycle"), Features.FindDependencyCycle(Cycle));
+
+		URigMapperDefinition* Definition = MakeDefinition(Features, TEXT("Sum"));
+		FRigMapperValidationContext Context;
+		TestTrue(TEXT("Definition with a link behind a zero Multiply prefix is valid"), Definition->IsDefinitionValid(&Context, false, true));
+		FacialRigMapping::FRigMapper Mapper;
+		TestTrue(TEXT("Definition with a link behind a zero Multiply prefix loads"), Mapper.LoadDefinition(Definition));
+
+		// A nonzero prefix reads the link, so it is a cycle again.
+		Features.MathOps[0].Inputs[0].ConstantValue = 1.0;
+		TestTrue(TEXT("A link behind a nonzero Multiply prefix is a cycle"), Features.FindDependencyCycle(Cycle));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperWeightedSumDuplicateInputTest, "RigMapper.RigMapperWeightedSumDuplicateInput", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperWeightedSumDuplicateInputTest::RunTest(const FString& InParameters)
+{
+	// The inputs map is keyed by driver name, so a driver listed twice used to keep only its last weight.
+	// Two links from one driver must evaluate as their summed weight.
+	const FString Json = TEXT(R"({
+		"inputs": ["In"],
+		"features": {
+			"Sum": { "type": "weighted_sum", "input_features": ["In", "In"], "params": { "weights": [0.25, 0.5] } }
+		},
+		"outputs": { "Out": "Sum" }
+	})");
+
+	URigMapperDefinition* Definition = NewObject<URigMapperDefinition>(GetTransientPackage(), NAME_None, RF_Transient);
+	AddExpectedMessagePlain(TEXT("lists input In more than once"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	if (!TestTrue(TEXT("Definition with a repeated weighted-sum driver loads"), Definition->LoadFromJsonString(Json)))
+	{
+		return false;
+	}
+	if (!TestEqual(TEXT("One weighted sum"), Definition->Features.WeightedSums.Num(), 1))
+	{
+		return false;
+	}
+	const double* Weight = Definition->Features.WeightedSums[0].Inputs.Find(TEXT("In"));
+	if (TestNotNull(TEXT("Repeated driver is kept"), Weight))
+	{
+		TestEqual(TEXT("Repeated driver weights are summed"), *Weight, 0.75);
+	}
 	return true;
 }
 

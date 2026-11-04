@@ -17,6 +17,7 @@ public class RigMapperEditor : ModuleRules
 				"GraphEditor",
 				"Engine",
 				"RigMapper",
+				"ToolsetCore",
 				// PUBLIC, not private: Public/CrossRig/RigMapperPreviewScene.h includes AdvancedPreviewScene.h and
 				// derives FRigMapperPreviewScene from FAdvancedPreviewScene. A private dependency's include paths
 				// are not re-exported, so leaving this private breaks any module that depends on RigMapperEditor

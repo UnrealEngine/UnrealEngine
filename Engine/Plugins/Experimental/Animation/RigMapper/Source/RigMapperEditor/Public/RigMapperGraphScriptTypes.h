@@ -100,6 +100,73 @@ struct FRigMapperScriptGraphEditResult
 	FString AffectedNodeName;
 };
 
+/** State of an open definition editor's live preview. Preview controls never dirty the definition or enter undo. */
+USTRUCT(MinimalAPI, BlueprintType)
+struct FRigMapperScriptPreviewInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	bool bSucceeded = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	FString Status;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	FString SourceMeshPath;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	FString TargetMeshPath;
+
+	/** Animation the source rig plays, or empty. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	FString AnimationPath;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	bool bPlaying = false;
+
+	/** Playback position in seconds. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	double Position = 0.0;
+
+	/** Animation length in seconds; 0 without an animation. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	double Length = 0.0;
+
+	/** Isolate: drives the selected graph nodes at a fixed value instead of playing the animation. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	bool bIsolateEnabled = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	TArray<FString> IsolatedInputNames;
+
+	/** What isolate is driving; empty while it is off. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	FString IsolateSummary;
+
+	/** Why the preview cannot show a meaningful mapping (missing mesh or animation, no matching curves), or empty. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	FString SetupWarning;
+
+	/** Most recent evaluation: definition inputs found among the source curves. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	int32 MatchedInputCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	int32 DefinitionInputCount = 0;
+
+	/** Most recent evaluation: output curves written to the target. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	int32 WrittenOutputCount = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	bool bEvaluationFailed = false;
+
+	/** The Preview tab's status line for the most recent evaluation. */
+	UPROPERTY(BlueprintReadOnly, Category = "RigMapperGraph")
+	FString StatsSummary;
+};
+
 /** Graph selection/focus result. On failure the live selection is unchanged. */
 USTRUCT(MinimalAPI, BlueprintType)
 struct FRigMapperScriptSelectionResult

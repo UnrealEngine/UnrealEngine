@@ -4,7 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "ToolMenuContext.h"
+#include "Misc/Optional.h"
 #include "Modules/ModuleInterface.h"
+#include "ToolsetCore/ToolsetRegistration.h"
 
 struct FGraphPanelNodeFactory;
 class URigMapperDefinition;
@@ -64,4 +66,10 @@ private:
 	TSharedPtr<FRigMapperDefinitionAssetTypeActions> RigMapperDefinitionAssetTypeActions;
 	TSharedPtr<FRigMapperLinkedDefinitionsAssetTypeActions> RigMapperLinkedDefinitionsAssetTypeActions;
 	TSharedPtr<FGraphPanelNodeFactory> RigMapperDefinitionGraphEditorNodeFactory;
+
+	// AI toolsets; each registers whenever a toolset registry is loaded.
+	TOptional<UE::Toolset::FToolsetRegistration> AssetServiceToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> DefinitionServiceToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> GraphServiceToolsetRegistration;
+	TOptional<UE::Toolset::FToolsetRegistration> AuthoringSubsystemToolsetRegistration;
 };

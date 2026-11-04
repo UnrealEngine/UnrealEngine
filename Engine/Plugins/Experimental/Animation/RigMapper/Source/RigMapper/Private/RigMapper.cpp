@@ -27,6 +27,16 @@ namespace FacialRigMapping
 	{
 		Reset();
 
+		// Unvalidated definitions still reach this point, and node evaluation recurses through linked
+		// nodes, so a dependency cycle would overflow the stack on the first evaluation.
+		TArray<FString> Cycle;
+		if (Definition->Features.FindDependencyCycle(Cycle))
+		{
+			UE_LOGF(LogRigMapper, Error, "Cannot load definition %ls: features form a dependency cycle: %ls",
+				*Definition->GetName(), *FString::Join(Cycle, TEXT(" -> ")))
+			return false;
+		}
+
 		const int32 NumNodes = Definition->Inputs.Num()
 			+ Definition->Features.Multiply.Num()
 			+ Definition->Features.WeightedSums.Num()

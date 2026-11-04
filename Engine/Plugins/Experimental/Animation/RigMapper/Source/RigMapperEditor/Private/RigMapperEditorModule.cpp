@@ -2,7 +2,11 @@
 
 #include "RigMapperEditorModule.h"
 
+#include "RigMapperAssetService.h"
+#include "RigMapperAuthoringSubsystem.h"
 #include "RigMapperDefinition.h"
+#include "RigMapperDefinitionService.h"
+#include "RigMapperGraphService.h"
 #include "RigMapperDefinitionAssetTypeActions.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphSchema.h"
 #include "RigMapperLinkedDefinitionsAssetTypeActions.h"
@@ -114,6 +118,11 @@ const FName FRigMapperEditorModule::CrossRigLauncherTabId("RigMapperCrossRigLaun
 
 void FRigMapperEditorModule::StartupModule()
 {
+	AssetServiceToolsetRegistration.Emplace(URigMapperAssetService::StaticClass());
+	DefinitionServiceToolsetRegistration.Emplace(URigMapperDefinitionService::StaticClass());
+	GraphServiceToolsetRegistration.Emplace(URigMapperGraphService::StaticClass());
+	AuthoringSubsystemToolsetRegistration.Emplace(URigMapperAuthoringSubsystem::StaticClass());
+
 	RegisterSlateStyle();
 	
 	if (FModuleManager::Get().IsModuleLoaded("AssetTools"))
@@ -149,6 +158,11 @@ void FRigMapperEditorModule::StartupModule()
 
 void FRigMapperEditorModule::ShutdownModule()
 {
+	AuthoringSubsystemToolsetRegistration.Reset();
+	GraphServiceToolsetRegistration.Reset();
+	DefinitionServiceToolsetRegistration.Reset();
+	AssetServiceToolsetRegistration.Reset();
+
 	FCoreUObjectDelegates::OnObjectPreSave.Remove(UE::RigMapper::EditorModule::Private::GDefinitionPreSaveHandle);
 	UE::RigMapper::EditorModule::Private::GDefinitionPreSaveHandle.Reset();
 
@@ -160,8 +174,18 @@ void FRigMapperEditorModule::ShutdownModule()
 	
 	if (FModuleManager::Get().IsModuleLoaded("AssetTools"))
 	{
-		FAssetToolsModule::GetModule().Get().UnregisterAssetTypeActions(RigMapperDefinitionAssetTypeActions.ToSharedRef());
+		IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
+		if (RigMapperDefinitionAssetTypeActions.IsValid())
+		{
+			AssetTools.UnregisterAssetTypeActions(RigMapperDefinitionAssetTypeActions.ToSharedRef());
+		}
+		if (RigMapperLinkedDefinitionsAssetTypeActions.IsValid())
+		{
+			AssetTools.UnregisterAssetTypeActions(RigMapperLinkedDefinitionsAssetTypeActions.ToSharedRef());
+		}
 	}
+	RigMapperDefinitionAssetTypeActions.Reset();
+	RigMapperLinkedDefinitionsAssetTypeActions.Reset();
 
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.UnregisterLogListing(MessageLogIdentifier);

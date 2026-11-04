@@ -3,9 +3,11 @@
 #pragma once
 
 #include "Containers/Map.h"
+#include "CrossRig/RigMapperSemanticMatcher.h"
 #include "EditorSubsystem.h"
 #include "RigMapperAuthoringScriptTypes.h"
 #include "Templates/SharedPointer.h"
+#include "ToolsetCore/ToolsetProvider.h"
 #include "UObject/ObjectKey.h"
 
 #include "RigMapperAuthoringSubsystem.generated.h"
@@ -16,8 +18,8 @@ class FRigMapperPoseAuthoringViewModel;
 class URigMapperDefinition;
 
 /**
- * Shared Pose Pairs authoring for the definition editor and Python
- * (unreal.get_editor_subsystem(unreal.RigMapperAuthoringSubsystem)).
+ * Shared Pose Pairs authoring for the definition editor, Python
+ * (unreal.get_editor_subsystem(unreal.RigMapperAuthoringSubsystem)) and AI assistants.
  *
  * There is one session per definition, shared with the Pose Pairs tab, so edits made here appear
  * there and the other way around. A session works without the editor open; it uses the definition's
@@ -28,7 +30,8 @@ class URigMapperDefinition;
  * ReviewProposal, CommitProposal, then save the
  * definition asset normally. To work alongside a user in the Pose Pairs tab, pre-fill its Rig Setup
  * pages with SetRigDraft (the user completes the pickers by hand) and start with ConfigureRigsFromDrafts. Commit changes the graph and, without an editor, applies it to the definition;
- * it never saves the asset. Session edits are not undoable; only graph commits participate in editor undo.
+ * it never saves the asset. Session edits are not undoable. Two definition edits are: graph commits, and
+ * the definition's preview meshes, which follow the rig meshes chosen here and dirty the definition.
  *
  * Failed calls raise a script error and return bSucceeded=false with a Status explaining why. Reads
  * never open sessions. Writes require OpenSession first. Destructive calls require explicit discard consent.
@@ -36,7 +39,7 @@ class URigMapperDefinition;
  * a session that changed since (-1 skips the check).
  */
 UCLASS(MinimalAPI)
-class URigMapperAuthoringSubsystem : public UEditorSubsystem
+class URigMapperAuthoringSubsystem : public UEditorSubsystem, public IToolsetProvider
 {
 	GENERATED_BODY()
 
@@ -45,6 +48,15 @@ public:
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
 	//~ End USubsystem Interface
+
+	//~ Begin IToolsetProvider Interface
+	virtual bool UsesInstanceDispatch() const override
+	{
+		// Sessions live on the editor-owned subsystem, so tools must run on it rather than on the CDO.
+		return true;
+	}
+	UE_API virtual UObject* ResolveToolDispatchTarget() const override;
+	//~ End IToolsetProvider Interface
 
 	/** The definition's session, created on first use. Shared by the Pose Pairs tab and scripts. */
 	UE_API TSharedPtr<FRigMapperPoseAuthoringViewModel> GetOrCreateSession(URigMapperDefinition* InDefinition);
@@ -57,7 +69,7 @@ public:
 	 *
 	 * @param Definition The RigMapper definition being authored.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo GetSession(URigMapperDefinition* Definition);
 
 	/**
@@ -65,11 +77,11 @@ public:
 	 *
 	 * @param Definition The RigMapper definition being authored.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo OpenSession(URigMapperDefinition* Definition);
 
 	/** Every live open Pose Pairs session; dead entries are skipped without shutting them down. */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RigMapperAuthoring")
 	UE_API TArray<FRigMapperScriptSessionInfo> ListSessions();
 
 	/**
@@ -79,7 +91,7 @@ public:
 	 *
 	 * @param Settings Rig settings with at least Mesh and Provider set.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptRigSetup ResolveRigSetup(const FRigMapperScriptRigSettings& Settings);
 
 	/**
@@ -90,7 +102,7 @@ public:
 	 * @param NameFilter Case-insensitive; a pattern with * or ? matches whole names, anything else matches a substring. Empty matches all.
 	 * @param bIncludedOnly Only channels selected for the next example (not the union of recorded examples).
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RigMapperAuthoring")
 	UE_API TArray<FRigMapperScriptChannelInfo> ListChannels(URigMapperDefinition* Definition, bool bSource,
 		const FString& NameFilter = TEXT(""), bool bIncludedOnly = false);
 
@@ -105,7 +117,7 @@ public:
 	 * @param Target Target rig (the desired result).
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo ConfigureRigs(URigMapperDefinition* Definition, const FRigMapperScriptRigSettings& Source,
 		const FRigMapperScriptRigSettings& Target, int64 ExpectedRevision = -1, bool bDiscardExisting = false);
 
@@ -122,7 +134,7 @@ public:
 	 * @param bSetProvider Apply Settings.Provider. When false the draft keeps its provider and provider-specific fields.
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo SetRigDraft(URigMapperDefinition* Definition, bool bSource,
 		const FRigMapperScriptRigSettings& Settings, bool bSetProvider = false, int64 ExpectedRevision = -1);
 
@@ -134,7 +146,7 @@ public:
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 * @param bDiscardExisting Opt in to discarding existing authoring state (not undoable).
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo ConfigureRigsFromDrafts(URigMapperDefinition* Definition, int64 ExpectedRevision = -1,
 		bool bDiscardExisting = false);
 
@@ -147,9 +159,22 @@ public:
 	 * @param SourceNames Exact source channel names (see ListChannels).
 	 * @param MinConfidence Lowest score to report, in [0,1]; 0 uses the matcher default.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RigMapperAuthoring")
 	UE_API TArray<FRigMapperScriptChannelMatch> SuggestChannelMatches(URigMapperDefinition* Definition,
 		const TArray<FString>& SourceNames, double MinConfidence = 0.0);
+
+	/**
+	 * SuggestChannelMatches with every matcher setting: extra aliases and noise tokens for unfamiliar rig
+	 * vocabularies, the confidence threshold, runner-up count, side penalty and opposed-direction rejection.
+	 * Mirrored sides are never proposed.
+	 *
+	 * @param Definition The definition whose configured session to read.
+	 * @param SourceNames Exact source channel names (see ListChannels).
+	 * @param Config Matcher settings; MinConfidence and UnmatchedSidePenalty must be in [0,1], MaxAlternativesPerTarget >= 0.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Read"), Category = "RigMapperAuthoring")
+	UE_API TArray<FRigMapperScriptChannelMatch> SuggestChannelMatchesWithConfig(URigMapperDefinition* Definition,
+		const TArray<FString>& SourceNames, const FRigMapperSemanticMatcherConfig& Config);
 
 	/**
 	 * Pose one rig: set several channels at once and evaluate the rig once. Every value is checked
@@ -161,7 +186,7 @@ public:
 	 * @param Values Exact channel names (see ListChannels) and absolute values.
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo SetChannelValues(URigMapperDefinition* Definition, bool bSource,
 		const TArray<FRigMapperScriptChannelValue>& Values, int64 ExpectedRevision = -1);
 
@@ -176,7 +201,7 @@ public:
 	 * @param bIncluded True to include, false to exclude.
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo SetChannelsIncluded(URigMapperDefinition* Definition, bool bSource,
 		const TArray<FString>& Names, bool bIncluded, int64 ExpectedRevision = -1);
 
@@ -188,8 +213,74 @@ public:
 	 * @param Rule Rule to apply.
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo SetRule(URigMapperDefinition* Definition, ERigMapperScriptRule Rule, int64 ExpectedRevision = -1);
+
+	/**
+	 * Set manual blend (mixer) weights on source channels, read back as ListChannels(bSource=true).MixerWeight.
+	 * Used by the CombinedExpression rule; values are weights, not pose values. Every entry is checked first
+	 * (existing source channel, finite weight, no duplicate name); if any is rejected, nothing changes.
+	 *
+	 * @param Definition The definition being authored.
+	 * @param Weights Exact source channel names and weights.
+	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
+	UE_API FRigMapperScriptSessionInfo SetMixerWeights(URigMapperDefinition* Definition,
+		const TArray<FRigMapperScriptChannelValue>& Weights, int64 ExpectedRevision = -1);
+
+	/**
+	 * Set the mapping name used for the graph nodes a commit generates; read back as GetSession.MappingLabel.
+	 *
+	 * @param Definition The definition being authored.
+	 * @param Label Non-empty name; surrounding whitespace is trimmed.
+	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
+	UE_API FRigMapperScriptSessionInfo SetMappingLabel(URigMapperDefinition* Definition, const FString& Label, int64 ExpectedRevision = -1);
+
+	/**
+	 * Sample an Animation Frame rig at a new time without reconfiguring. Examples are kept; channel selections
+	 * and mixer weights carry over by name. Replaces curve edits layered on a frozen frame and unfreezes it.
+	 *
+	 * @param Definition The definition being authored.
+	 * @param bSource True for the source rig, false for the target rig.
+	 * @param TimeSeconds Finite sample time; clamped to the animation.
+	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
+	UE_API FRigMapperScriptSessionInfo SampleAnimationFrame(URigMapperDefinition* Definition, bool bSource, double TimeSeconds,
+		int64 ExpectedRevision = -1);
+
+	/**
+	 * Freeze an Animation Frame rig's current frame so its channels can be edited (SetChannelValues, ResetPose).
+	 * Examples are kept.
+	 *
+	 * @param Definition The definition being authored.
+	 * @param bSource True for the source rig, false for the target rig.
+	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
+	UE_API FRigMapperScriptSessionInfo FreezeAnimationFrame(URigMapperDefinition* Definition, bool bSource, int64 ExpectedRevision = -1);
+
+	/**
+	 * Make the current source and target poses the neutral that examples are measured from. Only before
+	 * the first example (StartNewMappingGroup clears them). GetSession.bHasCustomNeutral reports the result.
+	 *
+	 * @param Definition The definition being authored.
+	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
+	UE_API FRigMapperScriptSessionInfo SetCurrentPoseAsNeutral(URigMapperDefinition* Definition, int64 ExpectedRevision = -1);
+
+	/**
+	 * Return both neutrals to the rigs' rest poses. Only before the first example. Live poses are unchanged.
+	 *
+	 * @param Definition The definition being authored.
+	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
+	UE_API FRigMapperScriptSessionInfo RevertNeutralToRest(URigMapperDefinition* Definition, int64 ExpectedRevision = -1);
 
 	/**
 	 * Return a rig's live pose to its neutral values. Examples and the graph are not affected.
@@ -199,7 +290,7 @@ public:
 	 * @param bIncludedOnly Reset only included channels.
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo ResetPose(URigMapperDefinition* Definition, bool bSource, bool bIncludedOnly = false,
 		int64 ExpectedRevision = -1);
 
@@ -212,7 +303,7 @@ public:
 	 * @param Label Unique, case-sensitive example name; empty generates the first available "Example N" label.
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo AddExample(URigMapperDefinition* Definition, const FString& Label = TEXT(""), int64 ExpectedRevision = -1);
 
 	/**
@@ -223,7 +314,7 @@ public:
 	 * @param Label Exact, case-sensitive name from GetSession.ExampleLabels.
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo UpdateExample(URigMapperDefinition* Definition, const FString& Label, int64 ExpectedRevision = -1);
 
 	/**
@@ -235,9 +326,19 @@ public:
 	 * @param NewLabel New unique example name.
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo RenameExample(URigMapperDefinition* Definition, const FString& Label,
 		const FString& NewLabel, int64 ExpectedRevision = -1);
+
+	/**
+	 * Remove one example and its replay. Other examples, live poses and selections are unchanged.
+	 *
+	 * @param Definition The definition being authored.
+	 * @param Label Exact, case-sensitive name from GetSession.ExampleLabels.
+	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
+	UE_API FRigMapperScriptSessionInfo RemoveExample(URigMapperDefinition* Definition, const FString& Label, int64 ExpectedRevision = -1);
 
 	/**
 	 * Clear both draft channel selections for a new example. Keep live poses and recorded examples.
@@ -247,7 +348,7 @@ public:
 	 * @param Definition The definition being authored.
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo StartNewExample(URigMapperDefinition* Definition, int64 ExpectedRevision = -1);
 
 	/**
@@ -259,7 +360,7 @@ public:
 	 * @param Label Exact, case-sensitive name from GetSession.ExampleLabels.
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo RecallExample(URigMapperDefinition* Definition, const FString& Label, int64 ExpectedRevision = -1);
 
 	/**
@@ -271,7 +372,7 @@ public:
 	 * @param Definition The definition being authored.
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo StartNewMappingGroup(URigMapperDefinition* Definition, int64 ExpectedRevision = -1,
 		bool bDiscardExisting = false);
 
@@ -282,7 +383,7 @@ public:
 	 * @param Definition The definition being authored.
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo ReviewProposal(URigMapperDefinition* Definition, int64 ExpectedRevision = -1);
 
 	/**
@@ -293,7 +394,7 @@ public:
 	 * @param bReplaceExistingOutputs Replace mappings that already drive the same outputs instead of rejecting.
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo CommitProposal(URigMapperDefinition* Definition, bool bReplaceExistingOutputs = false,
 		int64 ExpectedRevision = -1);
 
@@ -303,7 +404,7 @@ public:
 	 * @param Definition The definition being authored.
 	 * @param Filename Destination .json path.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Execute"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo SaveSession(URigMapperDefinition* Definition, const FString& Filename);
 
 	/**
@@ -314,7 +415,7 @@ public:
 	 * @param Filename Session .json path.
 	 * @param ExpectedRevision Revision last read, or -1 to skip the check.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"), Category = "RigMapperAuthoring")
 	UE_API FRigMapperScriptSessionInfo LoadSession(URigMapperDefinition* Definition, const FString& Filename, int64 ExpectedRevision = -1,
 		bool bDiscardExisting = false);
 
@@ -325,7 +426,7 @@ public:
 	 * @param Definition The definition whose session to end.
 	 * @param bDiscardExisting Opt in to discarding dirty authoring state. Closing is not undoable.
 	 */
-	UFUNCTION(meta = (PythonCallable), Category = "RigMapperAuthoring")
+	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Execute"), Category = "RigMapperAuthoring")
 	UE_API bool CloseSession(URigMapperDefinition* Definition, bool bDiscardExisting = false);
 
 private:
@@ -344,6 +445,11 @@ private:
 	/** Shared tail of write calls: raises the session's status as a script error when the call failed. */
 	FRigMapperScriptSessionInfo FinishWrite(URigMapperDefinition* InDefinition, const FRigMapperPoseAuthoringViewModel& InSession,
 		bool bSucceeded) const;
+	/** Fails a write with InError without changing the session; raises the script error. */
+	FRigMapperScriptSessionInfo FailWrite(URigMapperDefinition* InDefinition, const FRigMapperPoseAuthoringViewModel& InSession,
+		const FString& InError) const;
+	/** Index of the example with this exact, case-sensitive label, or INDEX_NONE. */
+	static int32 FindExampleIndex(const FRigMapperPoseAuthoringViewModel& InSession, const FString& InLabel);
 
 	using FSessionMap = TMap<TObjectKey<URigMapperDefinition>, TSharedPtr<FRigMapperPoseAuthoringViewModel>>;
 	FSessionMap Sessions;

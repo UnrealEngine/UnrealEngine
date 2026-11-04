@@ -9,6 +9,7 @@
 #include "CrossRig/RigMapperAuthoringSetupResolver.h"
 #include "CrossRig/RigMapperPoseAuthoringViewModel.h"
 #include "CrossRig/RigMapperPoseMappingService.h"
+#include "CrossRig/RigMapperSemanticMatcher.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
 #include "EdGraph/EdGraphPin.h"
@@ -21,6 +22,8 @@
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
+
+#include <limits>
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperAuthoringSubsystemSessionTest,
 	"RigMapper.CrossRig.Authoring.Subsystem.Sessions",
@@ -498,6 +501,106 @@ bool FRigMapperAuthoringSubsystemCommitTransactionTest::RunTest(const FString& P
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperAuthoringSubsystemToolParityTest,
+	"RigMapper.CrossRig.Authoring.Subsystem.ToolParity",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperAuthoringSubsystemToolParityTest::RunTest(const FString& Parameters)
+{
+	URigMapperAuthoringSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<URigMapperAuthoringSubsystem>() : nullptr;
+	if (!TestNotNull(TEXT("Authoring subsystem exists in the editor"), Subsystem))
+	{
+		return false;
+	}
+	URigMapperDefinition* Definition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	ON_SCOPE_EXIT
+	{
+		Subsystem->CloseSession(Definition, true);
+	};
+	TestFalse(TEXT("Mapping name edits need an open session"), Subsystem->SetMappingLabel(Definition, TEXT("Brows")).bSucceeded);
+	const FRigMapperScriptSessionInfo Opened = Subsystem->OpenSession(Definition);
+	TestFalse(TEXT("A new session reports no custom neutral"), Opened.bHasCustomNeutral);
+	TestFalse(TEXT("A new session reports no frozen source frame"), Opened.bSourceFrameFrozen);
+	TestFalse(TEXT("A new session reports no frozen target frame"), Opened.bTargetFrameFrozen);
+
+	// Mapping name: stale revisions and empty names are rejected; a valid name is reported by GetSession.
+	TestTrue(TEXT("A stale SetMappingLabel revision is rejected"),
+		Subsystem->SetMappingLabel(Definition, TEXT("Brows"), Opened.Revision + 5).Status.Contains(TEXT("changed since revision")));
+	const FRigMapperScriptSessionInfo EmptyName = Subsystem->SetMappingLabel(Definition, TEXT("   "));
+	TestFalse(TEXT("An empty mapping name is rejected"), EmptyName.bSucceeded);
+	TestEqual(TEXT("A rejected name keeps the revision"), EmptyName.Revision, Opened.Revision);
+	const FRigMapperScriptSessionInfo Named = Subsystem->SetMappingLabel(Definition, TEXT("  Brows  "), Opened.Revision);
+	TestTrue(TEXT("A valid mapping name is accepted"), Named.bSucceeded);
+	TestEqual(TEXT("The mapping name is trimmed and reported"), Named.MappingLabel, FString(TEXT("Brows")));
+	TestTrue(TEXT("Naming the mapping marks the session dirty"), Named.bDirty);
+
+	// Verbs that need live rigs explain what is missing instead of failing silently.
+	TArray<FRigMapperScriptChannelValue> Weights;
+	FRigMapperScriptChannelValue& Weight = Weights.AddDefaulted_GetRef();
+	Weight.Name = TEXT("jaw");
+	Weight.Value = 2.0;
+	TestTrue(TEXT("Mixer weights without rigs ask for ConfigureRigs"),
+		Subsystem->SetMixerWeights(Definition, Weights).Status.Contains(TEXT("ConfigureRigs")));
+	TestFalse(TEXT("Sampling without rigs reports failure"), Subsystem->SampleAnimationFrame(Definition, true, 0.5).bSucceeded);
+	TestFalse(TEXT("Freezing without rigs reports failure"), Subsystem->FreezeAnimationFrame(Definition, true).bSucceeded);
+	TestFalse(TEXT("Set Neutral without rigs reports failure"), Subsystem->SetCurrentPoseAsNeutral(Definition).bSucceeded);
+	TestFalse(TEXT("Revert Neutral without rigs reports failure"), Subsystem->RevertNeutralToRest(Definition).bSucceeded);
+	TestEqual(TEXT("Rejected rig verbs leave the revision unchanged"), Subsystem->GetSession(Definition).Revision, Named.Revision);
+
+	// The full matcher config is validated before use because script callers bypass the editor's clamps.
+	// The subsystem only returns an empty list, which the missing rigs would also cause, so check the
+	// validation itself for every clamped field.
+	TestTrue(TEXT("The default matcher config is valid"), FRigMapperSemanticMatcherConfig().IsValid());
+	{
+		FRigMapperSemanticMatcherConfig Config;
+		Config.MinConfidence = 1.5;
+		TestFalse(TEXT("MinConfidence above 1 is invalid"), Config.IsValid());
+		Config.MinConfidence = std::numeric_limits<double>::quiet_NaN();
+		TestFalse(TEXT("A NaN MinConfidence is invalid"), Config.IsValid());
+	}
+	{
+		FRigMapperSemanticMatcherConfig Config;
+		Config.UnmatchedSidePenalty = -0.1;
+		TestFalse(TEXT("A negative UnmatchedSidePenalty is invalid"), Config.IsValid());
+		Config.UnmatchedSidePenalty = 2.0;
+		TestFalse(TEXT("UnmatchedSidePenalty above 1 is invalid"), Config.IsValid());
+	}
+	{
+		FRigMapperSemanticMatcherConfig Config;
+		Config.MaxAlternativesPerTarget = -1;
+		TestFalse(TEXT("Negative MaxAlternativesPerTarget is invalid"), Config.IsValid());
+	}
+	FRigMapperSemanticMatcherConfig BadConfig;
+	BadConfig.UnmatchedSidePenalty = 2.0;
+	TestEqual(TEXT("An out-of-range matcher config returns nothing"),
+		Subsystem->SuggestChannelMatchesWithConfig(Definition, { TEXT("jaw_open") }, BadConfig).Num(), 0);
+	TestEqual(TEXT("A valid matcher config before configure returns nothing"),
+		Subsystem->SuggestChannelMatchesWithConfig(Definition, { TEXT("jaw_open") }, FRigMapperSemanticMatcherConfig()).Num(), 0);
+
+	// Remove Example deletes the fitting evidence and its paired full-pose replay by exact name.
+	const TSharedPtr<FRigMapperPoseAuthoringViewModel> Session = Subsystem->GetOrCreateSession(Definition);
+	FRigMapperPoseAuthoringSession& Fixture = const_cast<FRigMapperPoseAuthoringSession&>(Session->GetSession());
+	Fixture.Examples.AddDefaulted_GetRef().Label = TEXT("Keep");
+	Fixture.Examples.AddDefaulted_GetRef().Label = TEXT("Drop");
+	Fixture.ExampleReplays.AddDefaulted_GetRef().Label = TEXT("Keep");
+	Fixture.ExampleReplays.AddDefaulted_GetRef().Label = TEXT("Drop");
+	const int64 BeforeRemove = Subsystem->GetSession(Definition).Revision;
+	TestTrue(TEXT("A stale RemoveExample revision is rejected"),
+		Subsystem->RemoveExample(Definition, TEXT("Drop"), BeforeRemove + 1).Status.Contains(TEXT("changed since revision")));
+	TestTrue(TEXT("RemoveExample looks up an exact case-sensitive label"),
+		Subsystem->RemoveExample(Definition, TEXT("drop")).Status.Contains(TEXT("No example has the exact name")));
+	TestEqual(TEXT("Rejected removals keep both examples"), Fixture.Examples.Num(), 2);
+	const FRigMapperScriptSessionInfo Removed = Subsystem->RemoveExample(Definition, TEXT("Drop"), BeforeRemove);
+	TestTrue(TEXT("RemoveExample succeeds for an exact label"), Removed.bSucceeded);
+	TestTrue(TEXT("RemoveExample advances the revision"), Removed.Revision > BeforeRemove);
+	TestTrue(TEXT("Only the named example remains"), Removed.ExampleLabels == TArray<FString>({ TEXT("Keep") }));
+	if (TestEqual(TEXT("The paired replay is removed with its example"), Fixture.ExampleReplays.Num(), 1))
+	{
+		TestEqual(TEXT("The other example's replay is kept"), Fixture.ExampleReplays[0].Label, FString(TEXT("Keep")));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperAuthoringSubsystemPythonTest,
 	"RigMapper.CrossRig.Authoring.Subsystem.PythonExposure",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -521,13 +624,21 @@ bool FRigMapperAuthoringSubsystemPythonTest::RunTest(const FString& Parameters)
 		TEXT("SetRigDraft"),
 		TEXT("ConfigureRigsFromDrafts"),
 		TEXT("SuggestChannelMatches"),
+		TEXT("SuggestChannelMatchesWithConfig"),
 		TEXT("SetChannelValues"),
 		TEXT("SetChannelsIncluded"),
 		TEXT("SetRule"),
 		TEXT("ResetPose"),
+		TEXT("SetMixerWeights"),
+		TEXT("SetMappingLabel"),
+		TEXT("SampleAnimationFrame"),
+		TEXT("FreezeAnimationFrame"),
+		TEXT("SetCurrentPoseAsNeutral"),
+		TEXT("RevertNeutralToRest"),
 		TEXT("AddExample"),
 		TEXT("UpdateExample"),
 		TEXT("RenameExample"),
+		TEXT("RemoveExample"),
 		TEXT("StartNewExample"),
 		TEXT("RecallExample"),
 		TEXT("StartNewMappingGroup"),

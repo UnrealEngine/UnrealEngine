@@ -94,6 +94,14 @@ struct FRigMapperSemanticMatcherConfig
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation|Rig Mapper|Cross Rig")
 	bool bIncludeNonDrivableElements = false;
+
+	/** True when every tunable is within its UI clamp range; script callers bypass those clamps. */
+	bool IsValid() const
+	{
+		return FMath::IsFinite(MinConfidence) && MinConfidence >= 0.0 && MinConfidence <= 1.0
+			&& FMath::IsFinite(UnmatchedSidePenalty) && UnmatchedSidePenalty >= 0.0 && UnmatchedSidePenalty <= 1.0
+			&& MaxAlternativesPerTarget >= 0;
+	}
 };
 
 /**

@@ -810,4 +810,69 @@ FRigMapperGraphEditService::FResult FRigMapperGraphEditService::SetMathOp(
 	return Ok(MathNode, TEXT("Updated MathOp."));
 }
 
+FRigMapperGraphEditService::FResult FRigMapperGraphEditService::LayoutNodes(URigMapperDefinition* InDefinition)
+{
+	FResult Failure;
+	URigMapperDefinitionEditorGraph* Graph = PrepareWrite(InDefinition, Failure);
+	if (!Graph)
+	{
+		return Failure;
+	}
+	FScopedTransaction Transaction(LOCTEXT("LayoutNodes", "Arrange RigMapper Nodes"));
+	Graph->Modify();
+	for (UEdGraphNode* Node : Graph->Nodes)
+	{
+		if (Node)
+		{
+			Node->Modify();
+		}
+	}
+	// Positions only: no MarkDefinitionOutOfSync or structure broadcast, which would invalidate
+	// proposals and previews over a change the definition cannot see.
+	Graph->LayoutNodes();
+	Graph->NotifyGraphChanged();
+	return Ok(nullptr, TEXT("Arranged the graph."));
+}
+
+FRigMapperGraphEditService::FResult FRigMapperGraphEditService::AddComment(URigMapperDefinition* InDefinition, const FString& InText,
+	const TArray<FString>& InEncloseNames, double InX, double InY)
+{
+	if (InEncloseNames.IsEmpty() && !UE::RigMapper::GraphEdit::Private::IsValidNodePosition(InX, InY))
+	{
+		return Fail(TEXT("Node positions must be finite and within +/-16777216."));
+	}
+	FResult Failure;
+	URigMapperDefinitionEditorGraph* Graph = PrepareWrite(InDefinition, Failure);
+	if (!Graph)
+	{
+		return Failure;
+	}
+	TArray<UEdGraphNode*> Enclosed;
+	for (const FString& Name : InEncloseNames)
+	{
+		FString Error;
+		URigMapperDefinitionEditorGraphNode* Node = FindNodeExact(*Graph, Name, Error);
+		if (!Node)
+		{
+			return Fail(Error);
+		}
+		Enclosed.AddUnique(Node);
+	}
+	// The schema helper opens its own transaction; this outer one keeps the text change in the same undo step.
+	FScopedTransaction Transaction(LOCTEXT("AddComment", "Add RigMapper Comment"));
+	const FVector2f Location(static_cast<float>(InX), static_cast<float>(InY));
+	URigMapperCommentNode* Comment = URigMapperDefinitionEditorGraphSchema::CreateCommentNode(Graph, Location, Enclosed, false);
+	check(Comment);
+	if (!InText.IsEmpty())
+	{
+		Comment->Modify();
+		Comment->OnRenameNode(InText);
+	}
+	Graph->NotifyGraphChanged();
+	FResult Result = Ok(nullptr, TEXT("Added comment."));
+	Result.NodeGuid = Comment->NodeGuid;
+	Result.NodeName = Comment->NodeComment;
+	return Result;
+}
+
 #undef LOCTEXT_NAMESPACE
