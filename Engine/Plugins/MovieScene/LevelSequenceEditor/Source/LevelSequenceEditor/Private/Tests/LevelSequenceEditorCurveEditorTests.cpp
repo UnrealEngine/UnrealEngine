@@ -17,13 +17,17 @@
 #include "Misc/FrameRate.h"
 #include "Misc/Guid.h"
 #include "MovieScene.h"
+#include "MovieSceneSection.h"
 #include "RichCurveEditorModel.h"
 #include "SCurveEditorPanel.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+#include "Tracks/MovieSceneFloatTrack.h"
+#include "Tree/CurveEditorTree.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 namespace UE::LevelSequenceEditor::Tests
 {
@@ -72,6 +76,28 @@ struct FOpenCurveEditorSequence
 	TStrongObjectPtr<UPackage> Package;
 	TStrongObjectPtr<ULevelSequence> Sequence;
 	TStrongObjectPtr<USequencerCurveEditorObject> CurveEditorObject;
+};
+
+/** A curve whose owning object is not its section and whose section comes from GetOwningObjectOrOuter, as on time warp curves. */
+class FSectionOuterCurveModel final : public FRichCurveEditorModelRaw
+{
+public:
+	FSectionOuterCurveModel(FRichCurve* InRichCurve, UObject* InOwner, UMovieSceneSection* InSection)
+		: FRichCurveEditorModelRaw(InRichCurve, InOwner)
+		, Section(InSection)
+	{
+	}
+
+	using FRichCurveEditorModelRaw::GetOwningObjectOrOuter;
+
+	virtual UObject* GetOwningObjectOrOuter(UClass* Class) const override
+	{
+		UMovieSceneSection* const SectionObject = Section.Get();
+		return SectionObject && SectionObject->IsA(Class) ? SectionObject : FRichCurveEditorModelRaw::GetOwningObjectOrOuter(Class);
+	}
+
+private:
+	TWeakObjectPtr<UMovieSceneSection> Section;
 };
 
 } // namespace UE::LevelSequenceEditor::Tests
@@ -193,6 +219,92 @@ bool FLevelSequenceEditorCurveEditorFramingTest::RunTest(const FString& Paramete
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorCurveEditorTreeTest,
+	"Sequencer.LevelSequenceEditor.CurveEditor.Tree",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLevelSequenceEditorCurveEditorTreeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::LevelSequenceEditor::Tests;
+
+	// FFrame::KismetExecutionMessage also logs the (empty) script call stack when called from native code.
+	AddExpectedErrorPlain(TEXT("Script call stack"), EAutomationExpectedErrorFlags::Contains, -1);
+
+	const FOpenCurveEditorSequence Fixture;
+	USequencerCurveEditorObject* const CurveEditorObject = Fixture.CurveEditorObject.Get();
+	if (!TestNotNull(TEXT("Sequence opens with a Curve Editor"), CurveEditorObject))
+	{
+		return false;
+	}
+
+	CurveEditorObject->CloseCurveEditor();
+	const FSequencerChannelProxy NoChannel;
+	AddExpectedErrorPlain(TEXT("ExpandAllNodes requires the Curve Editor to be open"), EAutomationExpectedErrorFlags::Contains, 1);
+	CurveEditorObject->ExpandAllNodes();
+	AddExpectedErrorPlain(TEXT("CollapseAllNodes requires the Curve Editor to be open"), EAutomationExpectedErrorFlags::Contains, 1);
+	CurveEditorObject->CollapseAllNodes();
+	AddExpectedErrorPlain(TEXT("SortAllNodes requires the Curve Editor to be open"), EAutomationExpectedErrorFlags::Contains, 1);
+	CurveEditorObject->SortAllNodes();
+	AddExpectedErrorPlain(TEXT("PinCurve requires the Curve Editor to be open"), EAutomationExpectedErrorFlags::Contains, 1);
+	CurveEditorObject->PinCurve(NoChannel, true);
+
+	CurveEditorObject->OpenCurveEditor();
+	if (!TestTrue(TEXT("Curve Editor opens"), CurveEditorObject->IsCurveEditorOpen()))
+	{
+		return false;
+	}
+
+	// The tree view expands and collapses its rows when the tree broadcasts these
+	const TSharedPtr<FCurveEditor> CurveEditor = CurveEditorObject->GetCurveEditor();
+	FCurveEditorTree* const Tree = CurveEditor->GetTree();
+	int32 ExpandCount = 0;
+	int32 CollapseCount = 0;
+	const FDelegateHandle ExpandHandle = Tree->GetOnExpandAllNodes().AddLambda([&ExpandCount]() { ++ExpandCount; });
+	const FDelegateHandle CollapseHandle = Tree->GetOnCollapseAllNodes().AddLambda([&CollapseCount]() { ++CollapseCount; });
+	CurveEditorObject->ExpandAllNodes();
+	CurveEditorObject->CollapseAllNodes();
+	CurveEditorObject->SortAllNodes();
+	Tree->GetOnExpandAllNodes().Remove(ExpandHandle);
+	Tree->GetOnCollapseAllNodes().Remove(CollapseHandle);
+	TestEqual(TEXT("ExpandAllNodes expands the tree"), ExpandCount, 1);
+	TestEqual(TEXT("CollapseAllNodes collapses the tree"), CollapseCount, 1);
+
+	AddExpectedErrorPlain(TEXT("PinCurve found no Curve Editor tree item for channel"), EAutomationExpectedErrorFlags::Contains, 1);
+	CurveEditorObject->PinCurve(NoChannel, true);
+	TestFalse(TEXT("A channel with no curve is not pinned"), CurveEditorObject->IsCurvePinned(NoChannel));
+	TestEqual(TEXT("Nothing is pinned at first"), CurveEditorObject->GetPinnedChannels().Num(), 0);
+
+	// A pinned curve that does not come from a Sequencer section is not a channel
+	FRichCurve RichCurve;
+	RichCurve.AddKey(0.5f, 1.f);
+	const FCurveModelID CurveID = CurveEditor->AddCurve(MakeUnique<FRichCurveEditorModelRaw>(&RichCurve, Fixture.Sequence.Get()));
+	CurveEditor->PinCurve(CurveID);
+	TestEqual(TEXT("A pinned curve without a section lists no channel"), CurveEditorObject->GetPinnedChannels().Num(), 0);
+	CurveEditor->UnpinCurve(CurveID);
+	CurveEditor->RemoveCurve(CurveID);
+
+	// A time warp curve's owning object is its getter, outered to the sequence rather than its section
+	UMovieScene* const MovieScene = Fixture.Sequence->GetMovieScene();
+	UMovieSceneFloatTrack* const FloatTrack = MovieScene->AddTrack<UMovieSceneFloatTrack>();
+	UMovieSceneSection* const Section = FloatTrack->CreateNewSection();
+	FloatTrack->AddSection(*Section);
+	TUniquePtr<FSectionOuterCurveModel> SectionOuterModel = MakeUnique<FSectionOuterCurveModel>(&RichCurve, Fixture.Sequence.Get(), Section);
+	SectionOuterModel->SetChannelName(TEXT("TimeWarp"));
+	const FCurveModelID SectionOuterCurveID = CurveEditor->AddCurve(MoveTemp(SectionOuterModel));
+	CurveEditor->PinCurve(SectionOuterCurveID);
+	const TArray<FSequencerChannelProxy> PinnedChannels = CurveEditorObject->GetPinnedChannels();
+	if (TestEqual(TEXT("A pinned curve with an outer section lists one channel"), PinnedChannels.Num(), 1))
+	{
+		TestTrue(TEXT("The listed channel is the curve's section and name"), PinnedChannels[0].Section == Section && PinnedChannels[0].ChannelName == FName(TEXT("TimeWarp")));
+		TestTrue(TEXT("IsCurvePinned agrees with GetPinnedChannels"), CurveEditorObject->IsCurvePinned(PinnedChannels[0]));
+	}
+	CurveEditor->UnpinCurve(SectionOuterCurveID);
+	CurveEditor->RemoveCurve(SectionOuterCurveID);
+	MovieScene->RemoveTrack(*FloatTrack);
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorCurveEditorNoSequencerTest,
 	"Sequencer.LevelSequenceEditor.CurveEditor.NoSequencer",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -224,6 +336,19 @@ bool FLevelSequenceEditorCurveEditorNoSequencerTest::RunTest(const FString& Para
 	CurveEditorObject->FrameAll();
 	AddExpectedErrorPlain(TEXT("FrameSelection requires an active Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
 	CurveEditorObject->FrameSelection();
+	const FSequencerChannelProxy NoChannel;
+	AddExpectedErrorPlain(TEXT("PinCurve requires an active Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
+	CurveEditorObject->PinCurve(NoChannel, true);
+	AddExpectedErrorPlain(TEXT("IsCurvePinned requires an active Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
+	CurveEditorObject->IsCurvePinned(NoChannel);
+	AddExpectedErrorPlain(TEXT("GetPinnedChannels requires an active Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
+	CurveEditorObject->GetPinnedChannels();
+	AddExpectedErrorPlain(TEXT("ExpandAllNodes requires an active Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
+	CurveEditorObject->ExpandAllNodes();
+	AddExpectedErrorPlain(TEXT("CollapseAllNodes requires an active Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
+	CurveEditorObject->CollapseAllNodes();
+	AddExpectedErrorPlain(TEXT("SortAllNodes requires an active Sequencer"), EAutomationExpectedErrorFlags::Contains, 1);
+	CurveEditorObject->SortAllNodes();
 
 	return true;
 }
