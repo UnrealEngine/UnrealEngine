@@ -2,9 +2,7 @@
 
 Unreal Console is a headless Unreal Editor host for agents, tools and CI: asset inspection and modification, editor
 Python, commandlets, a line daemon and an MCP server, with no window or FEngineLoop, and no GPU until a session asks to
-render. It is ported from UE6 Main
-(pin `//UE6/Main@59938331`); The port record is `Engine/Extras/UE59/ports/uc.md` and the engine edits it needs are in
-`Engine/Extras/UE59/ledger/uc.md`.
+render. It is ported from UE6 Main.
 
 ## Hosts
 

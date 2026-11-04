@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE 5.9 additions to the MCP server (not in //UE6/Main; listed in Engine/Extras/UE59/ports/mcp.md): the parts other
+// UE 5.9 additions to the MCP server (not in UE6): the parts other
 // modules of the plugin use (client configuration writers, the editor module's restart tool, the job library).
 
 #pragma once
@@ -9,11 +9,11 @@
 
 namespace UE::ModelContextProtocol::UE59
 {
-	/** Whether a client of this process's running server on Port must send "Authorization: Bearer <token>" (MCP-14). False
+	/** Whether a client of this process's running server on Port must send "Authorization: Bearer <token>". False
 	 *  when this process serves nothing on Port. */
 	MODELCONTEXTPROTOCOL_API bool IsTokenRequiredForClients(uint32 Port);
 
-	// ---- MCP-10: partial output and progress of a job ----
+	// ---- partial output and progress of a job ----
 
 	/** The job whose tool call is being started on this thread right now (empty outside start_job). A tool that answers
 	 *  later reads it while it starts and keeps it, so its output reaches the job. */

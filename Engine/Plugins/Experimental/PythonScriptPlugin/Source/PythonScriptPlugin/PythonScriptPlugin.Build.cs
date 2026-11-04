@@ -7,7 +7,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public PythonScriptPlugin(ReadOnlyTargetRules Target) : base(Target)
 		{
-			// UE59 compat: selects the 5.9 side of the plugin's compat hunks (UE59_COMPAT; ports/python.md)
+			// UE59 compat: selects the 5.9 side of the plugin's compat hunks (UE59_COMPAT)
 			PrivateDefinitions.Add("UE59_COMPAT=1");
 
 			PublicDependencyModuleNames.AddRange(

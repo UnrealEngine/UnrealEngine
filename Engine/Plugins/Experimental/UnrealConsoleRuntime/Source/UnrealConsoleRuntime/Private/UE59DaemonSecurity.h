@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// UE 5.9 (review U6/U7/U8/U9): access control and input limits for the Unreal Console daemon and the
-// file-writing tools. 5.9-only file (listed in Engine/Extras/UE59/ports/uc.md); UE6 has no equivalent yet.
+// UE 5.9: access control and input limits for the Unreal Console daemon and the
+// file-writing tools. 5.9-only file; UE6 has no equivalent yet.
 
 #pragma once
 
