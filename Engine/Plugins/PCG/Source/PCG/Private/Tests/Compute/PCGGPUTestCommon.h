@@ -50,6 +50,7 @@ namespace PCGGPUTestCommon
 		UPCGCustomHLSLSettings* HLSLSettings = nullptr;
 		UPCGNode* HLSLNode = Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
 		HLSLSettings->SetKernelType(EPCGKernelType::AttributeSetProcessor);
+		HLSLNode->UpdateAfterSettingsChangeDuringCreation();
 
 		Graph->AddEdge(CreateNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, PCGPinConstants::DefaultInputLabel);
 		Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, TargetNode, PinName);
