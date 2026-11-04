@@ -5,7 +5,7 @@
 =============================================================================*/
 
 #include "MaterialShared.h"
-#include "Misc/RunResult.h" // UE59 AIX-19
+#include "Misc/RunResult.h" // UE 5.9
 #include "MaterialSharedPrivate.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Stats/StatsMisc.h"
@@ -3130,7 +3130,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 	UE_CLOGF(!ShaderMapId.IsValid(), LogMaterial, Warning, "Invalid shader map ID caching shaders for '%ls', will use default material.", *GetFriendlyName());
 	if (!ShaderMapId.IsValid())
 	{
-		UE::RunResult::NoteFallback(TEXT("default_material"), GetFriendlyName(), TEXT("invalid shader map id")); // UE59 AIX-19
+		UE::RunResult::NoteFallback(TEXT("default_material"), GetFriendlyName(), TEXT("invalid shader map id")); // UE 5.9
 	}
 #if WITH_EDITOR
 	DebugGroupName = GetUniqueAssetName(ShaderMapId) / LexToString(GetQualityLevel());
@@ -3315,7 +3315,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 			else
 			{
 				UE_LOGF(LogMaterial, Log, "Can't compile %ls with cooked content, will use default material instead", *GetFriendlyName());
-				UE::RunResult::NoteFallback(TEXT("default_material"), GetFriendlyName(), TEXT("no cooked shader map")); // UE59 AIX-19
+				UE::RunResult::NoteFallback(TEXT("default_material"), GetFriendlyName(), TEXT("no cooked shader map")); // UE 5.9
 			}
 
 			// Reset the shader map so the default material will be used.
@@ -3371,9 +3371,9 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 				// If it failed to compile the material, reset the shader map so the material isn't used.
 				SetGameThreadShaderMap(nullptr);
 #if WITH_EDITOR
-				UE::RunResult::NoteFallback(TEXT("default_material"), GetFriendlyName(), CompileErrors.Num() ? FStringView(CompileErrors[0]) : FStringView(TEXT("compile failed"))); // UE59 AIX-19
+				UE::RunResult::NoteFallback(TEXT("default_material"), GetFriendlyName(), CompileErrors.Num() ? FStringView(CompileErrors[0]) : FStringView(TEXT("compile failed"))); // UE 5.9
 #else
-				UE::RunResult::NoteFallback(TEXT("default_material"), GetFriendlyName(), TEXT("compile failed")); // UE59 AIX-19 (CompileErrors is editor-only)
+				UE::RunResult::NoteFallback(TEXT("default_material"), GetFriendlyName(), TEXT("compile failed")); // UE 5.9 (CompileErrors is editor-only)
 #endif
 
 #if WITH_EDITOR

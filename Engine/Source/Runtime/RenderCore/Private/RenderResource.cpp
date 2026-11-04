@@ -492,7 +492,7 @@ void FTextureWithSRV::ReleaseRHI()
 FTextureReference::FTextureReference()
 	: TextureReferenceRHI(NULL)
 {
-	// UE 5.9 (CON-11, FN 59366232): the reference falls back to the global black texture, a Pre resource, and texture
+	// UE 5.9: the reference falls back to the global black texture, a Pre resource, and texture
 	// resources created before RHI initialization pick up their owner's reference in their own InitRHI, so it must
 	// initialize between the two. Only with late shader registration (UnrealConsole's opt-in): 5.8's order otherwise.
 	if (GAllowLateShaderRegistration)

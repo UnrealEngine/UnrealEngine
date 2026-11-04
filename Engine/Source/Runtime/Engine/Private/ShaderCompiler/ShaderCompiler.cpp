@@ -6173,7 +6173,7 @@ namespace UE::LateShaderRegistration::Private
 			return;
 		}
 
-		// UE 5.9 (CON-11): 5.8's DDC API, as CompileGlobalShaderMap uses it in 5.8 (no cache-policy hook, no separate
+		// UE 5.9: 5.8's DDC API, as CompileGlobalShaderMap uses it in 5.8 (no cache-policy hook, no separate
 		// symbol fetches)
 		TArray<FShaderCacheLoadContext> Loads;
 		Loads.SetNum(Requests.Num());

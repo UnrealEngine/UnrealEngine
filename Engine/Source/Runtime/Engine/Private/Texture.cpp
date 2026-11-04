@@ -328,7 +328,7 @@ void UTexture::ReleaseResource()
 	}
 }
 
-// UE 5.9 (CON-11, FN 59366232): texture resources created before RHI initialization (UnrealConsole, with late shader
+// UE 5.9: texture resources created before RHI initialization (UnrealConsole, with late shader
 // registration) pick up their owner's texture reference in InitRHI. A side table, so FTextureResource keeps 5.8's layout.
 namespace UE59PendingTextureReference
 {
@@ -479,7 +479,7 @@ void UTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
 			{
 				PrivateResourceRenderThread = NewResource;
 				NewResource->SetTextureReference(TextureReference.TextureReferenceRHI);
-				if (GAllowLateShaderRegistration && !TextureReference.TextureReferenceRHI.IsValid())	// UE 5.9 (CON-11): opt-in only
+				if (GAllowLateShaderRegistration && !TextureReference.TextureReferenceRHI.IsValid())	// UE 5.9: opt-in only
 				{
 					NewResource->SetPendingTextureReference(&TextureReference);
 				}

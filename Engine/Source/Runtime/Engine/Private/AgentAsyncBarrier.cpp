@@ -60,7 +60,7 @@ namespace UE::AgentMode
 
 static FAutoConsoleCommand GAgentWaitForAsyncWork(
 	TEXT("Agent.WaitForAsyncWork"),
-	TEXT("UE59 AIX-13: finish asset compilation, shader compilation and streaming requests before the next step. Optional argument: time limit in seconds (default 300)."),
+	TEXT("UE 5.9: finish asset compilation, shader compilation and streaming requests before the next step. Optional argument: time limit in seconds (default 300)."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
 		const double Timeout = Args.Num() > 0 ? FCString::Atod(*Args[0]) : 300.0;

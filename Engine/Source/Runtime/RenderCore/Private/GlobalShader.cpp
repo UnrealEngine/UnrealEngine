@@ -1085,7 +1085,7 @@ void FGlobalShaderMap::AddSection(FGlobalShaderMapSection* InSection)
 	const FGlobalShaderMapContent* Content = InSection->GetContent();
 	const FHashedName& HashedFilename = Content->HashedSourceFilename;
 
-	// UE 5.9 (CON-11, R5): 5.8's behaviour unless late shader registration is on (UnrealConsole): there a replaced section
+	// UE 5.9: 5.8's behaviour unless late shader registration is on (UnrealConsole): there a replaced section
 	// stays alive with the map, since shaders already handed out may point into it
 	if (!GAllowLateShaderRegistration)
 	{

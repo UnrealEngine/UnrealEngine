@@ -253,7 +253,7 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 			return false;
 		}
 
-		// UE59 REN-4 (EMA ue59-ema-25): on WebGPU the 2x1 downsample outputs exist only for MegaLights, which the WebGPU shader
+		// UE 5.9: on WebGPU the 2x1 downsample outputs exist only for MegaLights, which the WebGPU shader
 		// platforms never compile; with both downsample levels the shader holds 9 storage textures (WebGPU allows 8 per stage)
 		if (IsWebGPUShaderPlatform(Parameters.Platform) && !MegaLights::ShouldCompileShaders(Parameters.Platform)
 			&& (PermutationVector.Get<FStochasticSampleOffset>() == StochasticLighting::EStochasticSampleOffset::Both

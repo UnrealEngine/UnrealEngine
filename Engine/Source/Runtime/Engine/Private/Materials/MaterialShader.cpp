@@ -3263,7 +3263,7 @@ private:
 
 		if (!Entry && !GAllowLateShaderRegistration)
 		{
-			// UE 5.9 (CON-11, R5): 5.8's order unless late shader registration is on: build the layout inside the write lock,
+			// UE 5.9: 5.8's order unless late shader registration is on: build the layout inside the write lock,
 			// so CreateLayout never runs concurrently with itself and never waits on another thread's build
 			FWriteScopeLock Locker(LayoutLock);
 			Entry = FindEntry(ParameterHash);

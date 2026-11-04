@@ -412,7 +412,7 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 
 	// Optionally force the resolution by passing -ForceRes
 	const bool bForceRes = bGameWindowSettingsOverrideEnabled && FParse::Param(FCommandLine::Get(), TEXT("ForceRes"));
-	// UE59 GAP-26: an offscreen window (-RenderOffScreen) is limited by no desktop; its null application reports a small work
+	// UE 5.9: an offscreen window (-RenderOffScreen) is limited by no desktop; its null application reports a small work
 	// area, which clamped -ResX/-ResY (888x500 instead of the size asked for). Only a missing size still falls back.
 	const bool bOffScreen = FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen"));
 
