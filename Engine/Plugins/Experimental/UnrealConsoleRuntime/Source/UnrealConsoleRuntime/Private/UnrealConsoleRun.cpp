@@ -388,7 +388,7 @@ namespace
 					return Result;
 				}
 				Result.AssetPath = AssetPath;
-				// UE59 (R3 U8): the file goes under the project's Saved folder, as the MCP DumpThumbnail does
+				// UE 5.9: the file goes under the project's Saved folder, as the MCP DumpThumbnail does
 				{
 					FString SafeOutPath;
 					if (!UE::UnrealConsole::Security::ResolveOutputPathUnderSaved(OutPath, SafeOutPath, &Result.Error))
@@ -1423,7 +1423,7 @@ int FUnrealConsole::RunDaemon(const FString& StartupCmdLine)
 	FModuleManager::Get().LoadModule(TEXT("Sockets"));
 	FModuleManager::Get().LoadModule(TEXT("Networking"));
 
-	// UE59 (R3 U6): loopback only, no address reuse (another process cannot bind the same port alongside), and every
+	// UE 5.9: loopback only, no address reuse (another process cannot bind the same port alongside), and every
 	// request carries a per-session token that only this user can read from the marker file.
 	const FString SessionToken = UE::UnrealConsole::Security::GenerateSessionToken();
 	if (SessionToken.IsEmpty())
@@ -1549,7 +1549,7 @@ int FUnrealConsole::RunDaemon(const FString& StartupCmdLine)
 		}
 		ConsecutiveAcceptFailures = 0;
 
-		// UE59 (R3 U9): the whole request within 5 s and at most 1 MiB, so an idle or flooding client can't stall the
+		// UE 5.9: the whole request within 5 s and at most 1 MiB, so an idle or flooding client can't stall the
 		// ticker or grow memory; then the session token (U6).
 		FString Line;
 		if (!UE::UnrealConsole::Security::ReadLineWithDeadline(Client, Line, /*DeadlineSeconds*/ 5.0, /*MaxBytes*/ 1024 * 1024))

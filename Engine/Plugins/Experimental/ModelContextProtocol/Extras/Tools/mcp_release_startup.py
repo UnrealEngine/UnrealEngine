@@ -1,5 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""Editor start-up helper for mcp_release_check.py (UE 5.9, MCP-26 checks of MCP-10/11/14).
+"""Editor start-up helper for mcp_release_check.py (UE 5.9).
 
 Passed to the editor as a Python start-up script. Reads two environment variables:
   UE59_MCP_STOP_FILE   when this file appears, the editor quits cleanly (nothing has to kill a process tree)

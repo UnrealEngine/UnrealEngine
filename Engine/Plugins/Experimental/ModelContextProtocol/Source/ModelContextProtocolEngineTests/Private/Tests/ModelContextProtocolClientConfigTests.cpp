@@ -2,8 +2,8 @@
 
 #include "ModelContextProtocolClientConfig.h"
 #include "ModelContextProtocol.h"
-#include "ModelContextProtocolSettings.h" // UE59 (MCP-14)
-#include "ModelContextProtocolUE59Access.h" // UE59 (MCP-14)
+#include "ModelContextProtocolSettings.h" // UE 5.9
+#include "ModelContextProtocolUE59Access.h" // UE 5.9
 
 #include "Containers/Array.h"
 #include "Containers/StringConv.h"
@@ -26,7 +26,7 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolClientConfigTests, "AIAssistant.ModelCont
 	FString TestDirectory;
 	TArray<FString> RegisteredServerConfigurationNames;
 
-	// UE59 (MCP-14): the default entry becomes the stdio bridge when the port is this process's running server and that server
+	// UE 5.9: the default entry becomes the stdio bridge when the port is this process's running server and that server
 	// requires a token, so the URL-entry tests use a port the running server does not serve (UE6 uses 8000, the default port).
 	uint32 TestPort = 0;
 	FString TestUrl;
@@ -62,7 +62,7 @@ void FModelContextProtocolClientConfigTests::Define()
 		TestDirectory = FPaths::Combine(FPaths::RootDir(), TEXT(".sandbox"), TEXT("MCPClientConfigTests"), FGuid::NewGuid().ToString(EGuidFormats::Digits));
 		IFileManager::Get().MakeDirectory(*TestDirectory, true);
 
-		// UE59 (MCP-14)
+		// UE 5.9
 		TestPort = 18000;
 		while (UE::ModelContextProtocol::UE59::IsTokenRequiredForClients(TestPort))
 		{
@@ -119,7 +119,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestTrue("Should have type field", (*Entry)->TryGetStringField(TEXT("type"), Type));
 			TestEqual("Type should be http", Type, TEXT("http"));
 			TestTrue("Should have url field", (*Entry)->TryGetStringField(TEXT("url"), Url));
-			TestEqual("URL should match", Url, TestUrl); // UE59 (MCP-14)
+			TestEqual("URL should match", Url, TestUrl); // UE 5.9
 		});
 
 		It("should write Cursor .cursor/mcp.json with correct format", [this]()
@@ -171,7 +171,7 @@ void FModelContextProtocolClientConfigTests::Define()
 
 			FString HttpUrl;
 			TestTrue("Should have httpUrl field", (*Entry)->TryGetStringField(TEXT("httpUrl"), HttpUrl));
-			TestEqual("httpUrl should match", HttpUrl, TestUrl); // UE59 (MCP-14)
+			TestEqual("httpUrl should match", HttpUrl, TestUrl); // UE 5.9
 			TestFalse("Should NOT have url field", (*Entry)->HasField(TEXT("url")));
 		});
 
@@ -184,7 +184,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			if (!TestTrue("Should read file", FFileHelper::LoadFileToString(Content, *FilePath))) { return; }
 
 			TestTrue("Should contain mcp_servers section", Content.Contains(TEXT("[mcp_servers.\"unreal-mcp\"]")));
-			TestTrue("Should contain url", Content.Contains(FString::Printf(TEXT("url = \"%s\""), *TestUrl))); // UE59 (MCP-14)
+			TestTrue("Should contain url", Content.Contains(FString::Printf(TEXT("url = \"%s\""), *TestUrl))); // UE 5.9
 		});
 
 		It("should refuse to overwrite existing Codex config", [this]()
@@ -197,7 +197,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			TestFalse("Should refuse to overwrite", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Codex, 9000, TEXT("/mcp"), TestDirectory));
 			FString Content;
 			TestTrue("Must read the original TOML", FFileHelper::LoadFileToString(Content, *UE::ModelContextProtocol::ClientConfiguration::GetFilePath(EModelContextProtocolClient::Codex, TestDirectory)));
-			TestTrue("Must retain the original port", Content.Contains(TestUrl)); // UE59 (MCP-14)
+			TestTrue("Must retain the original port", Content.Contains(TestUrl)); // UE 5.9
 		});
 
 		It("should preserve existing entries when updating JSON config", [this]()
@@ -460,7 +460,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			}
 		});
 	});
-	// UE59 (MCP-14): not in //UE6/Main. When this process's running server requires a token, the default entry for its
+	// UE 5.9: not in UE6. When this process's running server requires a token, the default entry for its
 	// port launches the stdio bridge and no URL or token is written.
 	Describe("UE59 bridge entry", [this]()
 	{

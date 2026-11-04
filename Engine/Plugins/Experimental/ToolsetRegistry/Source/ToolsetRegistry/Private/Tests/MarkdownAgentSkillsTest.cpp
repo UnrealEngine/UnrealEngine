@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE 5.9 (MCP-20): tests for the Markdown agent skill loader. 5.9-only file.
+// UE 5.9: tests for the Markdown agent skill loader. 5.9-only file.
 
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"

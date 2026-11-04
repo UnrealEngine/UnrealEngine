@@ -1,5 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""Live agent smoke for UE 5.9 MCP (MCP-26 gate step; MCP-4 acceptance with real agent clients). Stdlib only. Windows.
+"""Live agent smoke for UE 5.9 MCP (acceptance with real agent clients). Stdlib only. Windows.
 
 Starts one headless editor on the lane's MCP port with the client configuration generated into <out>/cfg, then:
   1. inventories every registered toolset (list_toolsets + describe_toolsets) and calls one read tool without required
@@ -29,7 +29,7 @@ TRUTH_SCRIPT = ("import unreal\nprint('UE59TRUTH ' + __import__('json').dumps({'
 
 
 class Editor(rc.Editor):
-    """rc.Editor on the lane port (run_editor.ps1 passes it) instead of -NoMcpPort and auto."""
+    """rc.Editor on the fixed port (the launcher passes it) instead of -NoMcpPort and auto."""
 
     def __init__(self, a, name, extra, gen_config=False):
         self.name, self.stop = name, os.path.join(a.out, name + ".stop")
@@ -193,13 +193,13 @@ def main():
         pid = ed.pid()
         t0 = time.time()
         rec = rc.wait_record(pid, timeout=1200)
-        if not rc.check("MCP-4", "editor serves MCP on the lane port", rec, rec):
+        if not rc.check("agents", "editor serves MCP on the fixed port", rec, rec):
             return 1
         result["record"] = rec
         result["boot_to_record_s"] = round(time.time() - t0, 1)
         c, tok = rc.ready_client(rec)
         c.__class__ = PatientHttp
-        rc.check("MCP-14", "auto-start requires the token (401 without it)",
+        rc.check("security", "auto-start requires the token (401 without it)",
                  rc.Http(rec["mcpUrl"]).post("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
                                                              "clientInfo": {"name": "x", "version": "1"}})[0] == 401, None)
         names, raw = toolset_names(c)
@@ -213,9 +213,9 @@ def main():
             print("  %-70s %-20s %s" % (n, st, tool or ""), flush=True)
         result["toolsets"] = rows
         result["plugins"] = plugin_map(a.plugin_root, names, toolset_plugins)
-        rc.check("MCP-6", "every registered toolset describes its tools", all(r["status"] != "no-tools" for r in rows),
+        rc.check("toolsets", "every registered toolset describes its tools", all(r["status"] != "no-tools" for r in rows),
                  [r["toolset"] for r in rows if r["status"] == "no-tools"])
-        rc.check("MCP-6", "no probed toolset fails", all(r["status"] != "failed" for r in rows),
+        rc.check("toolsets", "no probed toolset fails", all(r["status"] != "failed" for r in rows),
                  [r["toolset"] for r in rows if r["status"] == "failed"])
         # ground truth from the editor itself
         py = next((n for n in names if "python_scripting" in n.lower()), None)
@@ -226,7 +226,7 @@ def main():
             m = re.search(r"UE59TRUTH (\{.*?\})", t.replace("\\\"", "\""))
             truth = json.loads(m.group(1)) if m else {}
         result["truth"] = truth
-        rc.check("MCP-10", "execute_python answers (ground truth for the agents)", bool(truth), truth)
+        rc.check("jobs", "execute_python answers (ground truth for the agents)", bool(truth), truth)
         # the generated configuration, as written
         mcpj = os.path.join(cfg_root, ".mcp.json")
         for _ in range(60):
@@ -236,7 +236,7 @@ def main():
         cfg = json.load(open(mcpj, encoding="utf-8-sig")) if os.path.isfile(mcpj) else {}
         server, entry = next(iter((cfg.get("mcpServers") or {}).items()), (None, {}))
         result["generated_entry"] = {server: entry}
-        rc.check("MCP-14", "generated .mcp.json holds no token", bool(cfg) and not (tok and tok in json.dumps(cfg)), mcpj)
+        rc.check("security", "generated .mcp.json holds no token", bool(cfg) and not (tok and tok in json.dumps(cfg)), mcpj)
         prompt = PROMPT.format(server=server)
         agents = {}
         if a.claude and server:
@@ -252,7 +252,7 @@ def main():
             agents["claude"] = {"exit": code, "seconds": round(dt, 1), "answer": ans, "result_text": text[-600:],
                                 "num_turns": j and j.get("num_turns"), "cost_usd": j and j.get("total_cost_usd"),
                                 "version": subprocess.run([a.claude, "--version"], capture_output=True, text=True).stdout.strip()}
-            judge("MCP-4", "Claude Code", ans, truth, len(names))
+            judge("agents", "Claude Code", ans, truth, len(names))
         if a.codex and server:
             last = os.path.join(a.out, "codex.last.txt")
             argv = [a.codex, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "-C", cfg_root, "--json",
@@ -270,7 +270,7 @@ def main():
             agents["codex"] = {"exit": code, "seconds": round(dt, 1), "answer": ans, "result_text": text[-600:],
                                "mcp_tool_call_events": calls,
                                "version": subprocess.run([a.codex, "--version"], capture_output=True, text=True).stdout.strip()}
-            judge("MCP-4", "Codex", ans, truth, len(names))
+            judge("agents", "Codex", ans, truth, len(names))
         result["agents"] = agents
     finally:
         finish(a, ed, result)
@@ -279,7 +279,7 @@ def main():
 
 def finish(a, ed, result):
     ok = ed.quit()
-    rc.check("MCP-11", "editor quits cleanly through the stop file", ok, None)
+    rc.check("instances", "editor quits cleanly through the stop file", ok, None)
     result["checks"] = rc.CHECKS
     json.dump(result, open(os.path.join(a.out, "agent-smoke.json"), "w", encoding="utf-8"), indent=1)
     with open(os.path.join(a.out, "checks.txt"), "w", encoding="utf-8") as f:

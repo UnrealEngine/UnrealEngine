@@ -34,7 +34,7 @@
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #if __has_include("Misc/AgentInstanceFile.h")
-#include "Misc/AgentInstanceFile.h" // AIX-17 (aix lane): Core keeps <pid>.json for agent-mode processes
+#include "Misc/AgentInstanceFile.h" // (aix lane): Core keeps <pid>.json for agent-mode processes
 #define UE59_MCP_HAS_AGENT_INSTANCE 1
 #else
 #define UE59_MCP_HAS_AGENT_INSTANCE 0
@@ -119,7 +119,7 @@ namespace UE::ModelContextProtocol::UE59
 				return true;
 			}
 			const FString BindAddress = ReadBindAddress(Port);
-			// UE59 (mcp-7): probe the listener's own address and also the wildcard and loopback addresses. Windows lets
+			// UE 5.9: probe the listener's own address and also the wildcard and loopback addresses. Windows lets
 			// 127.0.0.1:P bind while another process holds 0.0.0.0:P (the release audit found two editors sharing a port that
 			// way), so a port counts as free only when nothing holds it on any of them.
 			for (int32 Kind = 0; Kind < 3; ++Kind)
@@ -427,7 +427,7 @@ namespace UE::ModelContextProtocol::UE59
 		TArray<FString> Paths = { MachinePath, ProjectPath };
 		Private::bCoreOwnsMachineRecord = false;
 #if UE59_MCP_HAS_AGENT_INSTANCE
-		// In agent mode Core owns <pid>.json (AIX-17): add the MCP port and URL to it instead of rewriting it.
+		// In agent mode Core owns <pid>.json: add the MCP port and URL to it instead of rewriting it.
 		if (UE::AgentInstance::IsEnabled())
 		{
 			UE::AgentInstance::SetPort(TEXT("mcp"), Port);

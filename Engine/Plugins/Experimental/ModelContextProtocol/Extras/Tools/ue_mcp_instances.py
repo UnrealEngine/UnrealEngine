@@ -1,4 +1,4 @@
-"""Find the Unreal processes that serve MCP on this machine (UE 5.9, MCP-11; stdlib only).
+"""Find the Unreal processes that serve MCP on this machine (UE 5.9; stdlib only).
 
 Every editor, game or commandlet whose MCP server is listening writes an instance record
 (%LOCALAPPDATA%/UnrealEngine/Instances/<pid>.json, and <Project>/Saved/ModelContextProtocol/instance.json) and removes it
@@ -63,13 +63,13 @@ def records(project=None):
         except (OSError, ValueError):
             continue
         if not alive(rec.get("pid", 0)):
-            if "mcpUrl" in rec:  # only the MCP plugin's own records; Core's (AIX-17) are Core's to clean
+            if "mcpUrl" in rec:  # only the MCP plugin's own records; Core's are Core's to clean
                 try:
                     os.remove(path)  # stale: the process is gone
                 except OSError:
                     pass
             continue
-        # Core's agent-mode records (AIX-17) use "mcp_url" and ports.mcp; the MCP plugin's own use "mcpUrl".
+        # Core's agent-mode records use "mcp_url" and ports.mcp; the MCP plugin's own use "mcpUrl".
         port = (rec.get("ports") or {}).get("mcp") or 0
         url = (rec.get("mcpUrl") or rec.get("mcp_url")) if port > 0 else None
         if not url:

@@ -1,4 +1,4 @@
-"""MCP live smoke for UE 5.9 (MCP-26 core; stdlib only).
+"""MCP live smoke for UE 5.9 (stdlib only).
 
   python mcp_smoke.py [--url http://127.0.0.1:8114/mcp | --project <name>] [--token-file <path>] [--jobs] [--expect-401]
                       [--read-only-check <toolset>.<write tool>] [--out result.json]

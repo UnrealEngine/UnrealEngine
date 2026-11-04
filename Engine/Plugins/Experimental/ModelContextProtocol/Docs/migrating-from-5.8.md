@@ -1,7 +1,7 @@
 # Migrating MCP clients, scripts and skills from UE 5.8 to UE 5.9
 
 UE 5.9 carries the Unreal MCP stack of `//UE6/Main@59938331` (ToolsetRegistry, ModelContextProtocol, Toolsets). This page
-lists what changed for anything written against 5.8's MCP (MCP-25). It is 5.9-only (not in UE6).
+lists what changed for anything written against 5.8's MCP. It is 5.9-only (not in UE6).
 
 ## Settings
 
@@ -48,6 +48,6 @@ Tool names inside a toolset follow the C++ function names (PascalCase), for exam
 
 ## In UE 5.9's first batches
 
-Until MCP-6 lands the UE6 Toolsets folder (batch b5), 5.9 builds without 5.8's AllToolsets, AutomationTestToolset,
+Until the UE6 Toolsets folder lands, 5.9 builds without 5.8's AllToolsets, AutomationTestToolset,
 EditorToolset, NiagaraToolsets, PCGToolset and SemanticSearchToolset (they used 5.8's `UToolCallAsyncResult`, which the UE6
 registry replaced with `AsyncFunctionResult`).

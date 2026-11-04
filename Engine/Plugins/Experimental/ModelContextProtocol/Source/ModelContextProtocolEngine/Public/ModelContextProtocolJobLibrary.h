@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE 5.9 (MCP-10): lets a tool report partial output and progress to the MCP job that runs it. 5.9-only file (not in
+// UE 5.9: lets a tool report partial output and progress to the MCP job that runs it. 5.9-only file (not in
 // //UE6/Main). Python reaches it as unreal.ModelContextProtocolJobLibrary; toolset_registry.report_output and
 // toolset_registry.report_progress wrap it.
 

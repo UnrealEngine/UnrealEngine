@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE 5.9 (MCP-11): restart_editor, a top-level MCP tool that restarts this editor with the same command line (plus
+// UE 5.9: restart_editor, a top-level MCP tool that restarts this editor with the same command line (plus
 // optional extra arguments). 5.9-only file (not in //UE6/Main). Clients reconnect through the instance registry (the
 // stdio bridge ue_mcp_bridge.py does it for them and keeps their session).
 

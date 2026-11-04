@@ -47,7 +47,7 @@ daemon's session token, and never retries a write. The skills beside this plugin
 
 ## Differences from UE6 in 5.9
 
-- Delayed compiled-in type registration (`bSupportDelayedCompiledInTypes`, UE6's monolithic boot speed-up, CON-10) is on
+- Delayed compiled-in type registration (`bSupportDelayedCompiledInTypes`, UE6's monolithic boot speed-up) is on
   in the standalone exe: a module's types register when it, or a module linking against it, loads. 5.9's UBT generates
   the module link table only for a target with its own build environment (UnrealConsole's). It needs
   `UnrealConsole.uclasses` beside the exe; without it (an export package doesn't copy it) every linked module's types
