@@ -17,6 +17,12 @@ enum class EPCGMeshAttribute : uint8
 
 	/** Coverage mask. Writes 1 on every channel so the mask is readable from any RT format (R8, R16F, RGBA, ...). */
 	Mask = 1,
+
+	/** RGB = local-space vertex normal (smooth shading normal, as authored); alpha = 1 marks "covered". */
+	VertexNormal = 2,
+
+	/** RGB = local-space face normal of the triangle (faceted, true surface orientation); alpha = 1 marks "covered". */
+	GeometricNormal = 3,
 };
 
 /** Settings shared by mesh-attribute bake nodes. */

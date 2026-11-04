@@ -5,21 +5,33 @@
 
 #include "/Engine/Public/Platform.ush"
 
+// Only normal attributes fetch the tangent stream and interpolate the vertex normal. Must match the vertex declaration built in PCGUnwrapMesh.cpp.
+#define PCG_UNWRAP_NEEDS_NORMAL (PCG_MESH_ATTRIBUTE == PCG_MESH_ATTRIBUTE_VERTEXNORMAL || PCG_MESH_ATTRIBUTE == PCG_MESH_ATTRIBUTE_GEOMETRICNORMAL)
+
 float3 PositionOffset;
 
 struct FUnwrapInterpolants
 {
 	float3 LocalPosition : TEXCOORD0;
+#if PCG_UNWRAP_NEEDS_NORMAL
+	float3 VertexNormal  : TEXCOORD1;
+#endif
 };
 
 void MainVS(
 	float3 InPosition : ATTRIBUTE0,
 	float2 InUV       : ATTRIBUTE1,
+#if PCG_UNWRAP_NEEDS_NORMAL
+	float4 InTangentZ : ATTRIBUTE2,
+#endif
 	out FUnwrapInterpolants OutInterps,
 	out float4 OutPosition : SV_POSITION)
 {
 	// Offset in full precision before interpolation and the render target write, which may be 16-bit.
 	OutInterps.LocalPosition = InPosition - PositionOffset;
+#if PCG_UNWRAP_NEEDS_NORMAL
+	OutInterps.VertexNormal = InTangentZ.xyz;
+#endif
 	// UV (0..1) to clip space. The "flip" on Y converts between the UV convention (v=0 at top) and clip-space convention (y=+1 at top).
 	OutPosition = float4(InUV.x * 2.0f - 1.0f, 1.0f - InUV.y * 2.0f, 0.0f, 1.0f);
 }
@@ -34,7 +46,20 @@ void MainPS(
 #elif PCG_MESH_ATTRIBUTE == PCG_MESH_ATTRIBUTE_MASK
 	// Coverage mask. Writes 1 on every channel so the mask is readable from any RT format (R8, R16F, RGBA, ...).
 	OutColor = float4(1.0f, 1.0f, 1.0f, 1.0f);
+#elif PCG_MESH_ATTRIBUTE == PCG_MESH_ATTRIBUTE_VERTEXNORMAL
+	// Interpolation shortens the normal between vertices that disagree, so renormalize.
+	OutColor = float4(Interps.VertexNormal * rsqrt(max(dot(Interps.VertexNormal, Interps.VertexNormal), 1e-12f)), 1.0f);
+#elif PCG_MESH_ATTRIBUTE == PCG_MESH_ATTRIBUTE_GEOMETRICNORMAL
+	// The derivatives are taken along UV axes, so the cross product's sign flips on mirrored UV islands. Orient it into the vertex normal's hemisphere to get a consistent outward normal.
+	const float3 VertexNormal = Interps.VertexNormal * rsqrt(max(dot(Interps.VertexNormal, Interps.VertexNormal), 1e-12f));
+	const float3 FaceCross = cross(ddx(Interps.LocalPosition), ddy(Interps.LocalPosition));
+	// Triangles with UV area but near-zero 3D area have no usable face direction. Fall back to the vertex normal.
+	float3 GeometricNormal = dot(FaceCross, FaceCross) > 1e-12f ? normalize(FaceCross) : VertexNormal;
+	GeometricNormal = dot(GeometricNormal, VertexNormal) < 0.0f ? -GeometricNormal : GeometricNormal;
+	OutColor = float4(GeometricNormal, 1.0f);
 #else
 	#error "Unhandled PCG_MESH_ATTRIBUTE value"
 #endif
 }
+
+#undef PCG_UNWRAP_NEEDS_NORMAL

@@ -17,6 +17,9 @@ namespace PCGDilate
 		DECLARE_GLOBAL_SHADER(FPCGDilatePS);
 		SHADER_USE_PARAMETER_STRUCT(FPCGDilatePS, FGlobalShader);
 
+		class FRenormalizeRGB : SHADER_PERMUTATION_BOOL("PCG_DILATE_RENORMALIZE_RGB");
+		using FPermutationDomain = TShaderPermutationDomain<FRenormalizeRGB>;
+
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 			SHADER_PARAMETER(FIntPoint, ResolutionMinusOne)
@@ -29,7 +32,7 @@ IMPLEMENT_GLOBAL_SHADER(PCGDilate::FPCGDilatePS, "/PCGComputeShaders/PCGDilate.u
 
 namespace PCGDilate
 {
-	bool AddDilatePass(FRDGBuilder& GraphBuilder, FRDGTextureRef OutputTexture, int32 Iterations)
+	bool AddDilatePass(FRDGBuilder& GraphBuilder, FRDGTextureRef OutputTexture, int32 Iterations, bool bRenormalizeRGB)
 	{
 		if (Iterations <= 0)
 		{
@@ -49,7 +52,9 @@ namespace PCGDilate
 		FRDGTextureRef Scratch = GraphBuilder.CreateTexture(ScratchDesc, TEXT("PCGDilate.Scratch"));
 
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIShaderPlatform);
-		TShaderMapRef<FPCGDilatePS> PixelShader(ShaderMap);
+		FPCGDilatePS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FPCGDilatePS::FRenormalizeRGB>(bRenormalizeRGB);
+		TShaderMapRef<FPCGDilatePS> PixelShader(ShaderMap, PermutationVector);
 
 		const FIntPoint ResolutionMinusOne(FMath::Max(0, OutputDesc.Extent.X - 1), FMath::Max(0, OutputDesc.Extent.Y - 1));
 		const FIntRect Viewport(0, 0, OutputDesc.Extent.X, OutputDesc.Extent.Y);

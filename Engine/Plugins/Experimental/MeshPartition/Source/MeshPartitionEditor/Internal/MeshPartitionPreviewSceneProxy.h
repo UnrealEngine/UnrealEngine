@@ -49,11 +49,13 @@ public:
 
 	FBufferRHIRef GetPositionVertexBufferRHI() const { return PositionVertexBuffer.VertexBufferRHI; }
 	FBufferRHIRef GetTexCoordVertexBufferRHI() const { return StaticMeshVertexBuffer.TexCoordVertexBuffer.VertexBufferRHI; }
+	FBufferRHIRef GetTangentVertexBufferRHI() const { return StaticMeshVertexBuffer.TangentsVertexBuffer.VertexBufferRHI; }
 	FBufferRHIRef GetIndexBufferRHI() const { return IndexBuffer.IndexBufferRHI; }
 	uint32 GetNumVertices() const { return PositionVertexBuffer.GetNumVertices(); }
 	uint32 GetNumTriangles() const { return uint32(IndexBuffer.Indices.Num() / 3); }
 	uint32 GetNumTexCoords() const { return StaticMeshVertexBuffer.GetNumTexCoords(); }
 	bool GetUseFullPrecisionUVs() const { return StaticMeshVertexBuffer.GetUseFullPrecisionUVs(); }
+	bool GetUseHighPrecisionTangentBasis() const { return StaticMeshVertexBuffer.GetUseHighPrecisionTangentBasis(); }
 
 private:
 	FLocalVertexFactory VertexFactory;

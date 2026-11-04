@@ -337,6 +337,7 @@ namespace PCGBakeMeshTerrainSectionMesh
 			}
 
 			const int32 PaddingIterations = (BakeParams.Attribute == EPCGMeshAttribute::Mask) ? 0 : BakeParams.Padding;
+			const bool bRenormalizePadding = PCGUnwrapMesh::IsDirectionAttribute(UnwrapParams.Attribute);
 			const EPixelFormat PixelFormat = GetPixelFormatFromRenderTargetFormat(PCGComputeHelpers::GetCompatibleRenderTargetFormat(BakeParams.Format.GetValue()));
 
 			Context->bIsPaused = true;
@@ -350,6 +351,7 @@ namespace PCGBakeMeshTerrainSectionMesh
 				, UnwrapParams
 				, LODRef = MoveTemp(LODRef)
 				, PaddingIterations
+				, bRenormalizePadding
 				, PixelFormat
 #if WITH_EDITOR
 				, PreviewSceneProxy
@@ -387,8 +389,10 @@ namespace PCGBakeMeshTerrainSectionMesh
 					{
 						UnwrapParams.PositionBufferRHI = PreviewSceneProxy->GetPositionVertexBufferRHI();
 						UnwrapParams.TexCoordBufferRHI = PreviewSceneProxy->GetTexCoordVertexBufferRHI();
+						UnwrapParams.TangentBufferRHI = PreviewSceneProxy->GetTangentVertexBufferRHI();
 						UnwrapParams.IndexBufferRHI = PreviewSceneProxy->GetIndexBufferRHI();
 						UnwrapParams.bFullPrecisionUVs = PreviewSceneProxy->GetUseFullPrecisionUVs();
+						UnwrapParams.bHighPrecisionTangents = PreviewSceneProxy->GetUseHighPrecisionTangentBasis();
 						UnwrapParams.NumVerts = PreviewSceneProxy->GetNumVertices();
 						UnwrapParams.NumTris = PreviewSceneProxy->GetNumTriangles();
 						UnwrapParams.NumTexCoords = PreviewSceneProxy->GetNumTexCoords();
@@ -434,7 +438,7 @@ namespace PCGBakeMeshTerrainSectionMesh
 						if (bUnwrapAdded)
 						{
 							RDG_EVENT_SCOPE(GraphBuilder, "Dilate");
-							PCGDilate::AddDilatePass(GraphBuilder, RDGOutput, PaddingIterations);
+							PCGDilate::AddDilatePass(GraphBuilder, RDGOutput, PaddingIterations, bRenormalizePadding);
 
 							LocalContext->BakeContext.OutputTextureHandle = GraphBuilder.ConvertToExternalTexture(RDGOutput);
 							GraphBuilder.SetTextureAccessFinal(RDGOutput, ERHIAccess::SRVMask);

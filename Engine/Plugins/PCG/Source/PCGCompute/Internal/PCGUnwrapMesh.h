@@ -21,6 +21,12 @@ namespace PCGUnwrapMesh
 		/** Coverage mask. Writes 1 on every channel so the mask is readable from any RT format (R8, R16F, RGBA, ...). */
 		Mask = 1,
 
+		/** RGB = interpolated, renormalized local-space vertex normal (smooth shading normal); alpha = 1 marks "covered". */
+		VertexNormal = 2,
+
+		/** RGB = local-space face normal of the rasterized triangle (faceted), oriented to the vertex normal's hemisphere; alpha = 1 marks "covered". */
+		GeometricNormal = 3,
+
 		Num,
 	};
 
@@ -29,12 +35,14 @@ namespace PCGUnwrapMesh
 	{
 		FBufferRHIRef PositionBufferRHI;
 		FBufferRHIRef TexCoordBufferRHI;
+		FBufferRHIRef TangentBufferRHI;
 		FBufferRHIRef IndexBufferRHI;
 		uint32 NumVerts = 0;
 		uint32 NumTris = 0;
 		uint32 NumTexCoords = 1;
 		uint32 UVChannelIndex = 0;
 		bool bFullPrecisionUVs = true;
+		bool bHighPrecisionTangents = false;
 		EMeshAttribute Attribute = EMeshAttribute::LocalPosition;
 		FIntPoint Resolution = FIntPoint::ZeroValue;
 
@@ -46,6 +54,9 @@ namespace PCGUnwrapMesh
 
 	/** Check params are valid for rendering and log errors if not. */
 	PCGCOMPUTE_API bool ValidateParams(const FUnwrapParams& Params);
+
+	/** True if the attribute is a unit direction, so any post-process that blends texels (e.g. dilation padding) must renormalize. */
+	PCGCOMPUTE_API bool IsDirectionAttribute(EMeshAttribute Attribute);
 
 	/**
 	 * Adds an RDG raster pass that draws the input mesh into OutputTexture, with triangles placed in UV space

@@ -47,7 +47,13 @@ void MainPS(
 		if (Weight > 0.0)
 		{
 			Result = Sum / Weight;
-	
+
+#if PCG_DILATE_RENORMALIZE_RGB
+			// Averaging unit directions shortens them. Opposing neighbors can cancel to zero, which is left as-is rather than normalized to NaN.
+			const float LengthSq = dot(Result.rgb, Result.rgb);
+			Result.rgb = LengthSq > 1e-12 ? Result.rgb * rsqrt(LengthSq) : Result.rgb;
+#endif
+
 			// Alpha is set to 1 explicitly so the validity bit propagates regardless of how the kernel evolves.
 			Result.a = 1.0;
 		}

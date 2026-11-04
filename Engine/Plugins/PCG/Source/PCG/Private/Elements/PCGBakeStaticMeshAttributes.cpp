@@ -22,8 +22,10 @@
 
 #define LOCTEXT_NAMESPACE "PCGBakeStaticMeshAttributes"
 
-static_assert(static_cast<uint8>(EPCGMeshAttribute::LocalPosition) == static_cast<uint8>(PCGUnwrapMesh::EMeshAttribute::LocalPosition));
-static_assert(static_cast<uint8>(EPCGMeshAttribute::Mask)          == static_cast<uint8>(PCGUnwrapMesh::EMeshAttribute::Mask));
+static_assert(static_cast<uint8>(EPCGMeshAttribute::LocalPosition)   == static_cast<uint8>(PCGUnwrapMesh::EMeshAttribute::LocalPosition));
+static_assert(static_cast<uint8>(EPCGMeshAttribute::Mask)            == static_cast<uint8>(PCGUnwrapMesh::EMeshAttribute::Mask));
+static_assert(static_cast<uint8>(EPCGMeshAttribute::VertexNormal)    == static_cast<uint8>(PCGUnwrapMesh::EMeshAttribute::VertexNormal));
+static_assert(static_cast<uint8>(EPCGMeshAttribute::GeometricNormal) == static_cast<uint8>(PCGUnwrapMesh::EMeshAttribute::GeometricNormal));
 
 #if WITH_EDITOR
 FText UPCGBakeStaticMeshAttributesSettings::GetDefaultNodeTitle() const
@@ -244,11 +246,12 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 
 		// The coverage mask must remain crisp so it can be used as a sample-acceptance signal, other attributes can apply padding.
 		const int32 PaddingIterations = (Settings->BakeParams.Attribute == EPCGMeshAttribute::Mask) ? 0 : Settings->BakeParams.Padding;
+		const bool bRenormalizePadding = PCGUnwrapMesh::IsDirectionAttribute(UnwrapParams.Attribute);
 
 		Context->bIsPaused = true;
 
 		ENQUEUE_RENDER_COMMAND(PCGBakeStaticMeshAttributes)(
-			[ContextHandle = Context->GetOrCreateHandle(), UnwrapParams, LODRef = MoveTemp(LODRef), PaddingIterations](FRHICommandListImmediate& RHICmdList) mutable
+			[ContextHandle = Context->GetOrCreateHandle(), UnwrapParams, LODRef = MoveTemp(LODRef), PaddingIterations, bRenormalizePadding](FRHICommandListImmediate& RHICmdList) mutable
 			{
 				FPCGContext::FSharedContext<FPCGBakeStaticMeshAttributesContext> SharedContext(ContextHandle);
 				FPCGBakeStaticMeshAttributesContext* LocalContext = SharedContext.Get();
@@ -282,7 +285,7 @@ bool FPCGBakeStaticMeshAttributesElement::ExecuteInternal(FPCGContext* InContext
 				FRDGTextureRef RDGOutput = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TargetRHI, TEXT("PCGBakeMeshAttr.Output")));
 				if (PCGUnwrapMesh::AddUnwrapMeshPass(GraphBuilder, RDGOutput, UnwrapParams))
 				{
-					PCGDilate::AddDilatePass(GraphBuilder, RDGOutput, PaddingIterations);
+					PCGDilate::AddDilatePass(GraphBuilder, RDGOutput, PaddingIterations, bRenormalizePadding);
 				}
 				else
 				{
