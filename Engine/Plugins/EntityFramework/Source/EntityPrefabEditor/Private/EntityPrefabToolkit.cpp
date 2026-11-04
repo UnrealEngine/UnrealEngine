@@ -3240,6 +3240,7 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 	}
 
 	bool bAnyComponentSelected = false;
+	bool bSelectionChanged = false;
 
 	if (bSelectionDirty)
 	{
@@ -3333,6 +3334,7 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 
 		UpdateGizmoPivotLocation(NewSelection, NewComponentSelection);
 
+		bSelectionChanged = (NewSelection != PreviousFrameSelection) || (NewComponentSelection != PreviousFrameComponentSelection);
 		PreviousFrameSelection = MoveTemp(NewSelection);
 		PreviousFrameComponentSelection = MoveTemp(NewComponentSelection);
 
@@ -3364,7 +3366,16 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 		{
 			// No components are selected, so clear any component-type-compatibility warning that no longer applies
 			bComponentSelectionValid = true;
-			SubobjectEditor->SelectDefaultSubobject();
+
+			// A new selection selects the entity root. An unchanged one (e.g. after adding a component) keeps the component selected in the tree.
+			if (bSelectionChanged)
+			{
+				SubobjectEditor->SelectRoot();
+			}
+			else
+			{
+				SubobjectEditor->SelectDefaultSubobject();
+			}
 		}
 
 		UpdateGizmoPivotLocation(QuerySelectedEntities(), QuerySelectedComponents());

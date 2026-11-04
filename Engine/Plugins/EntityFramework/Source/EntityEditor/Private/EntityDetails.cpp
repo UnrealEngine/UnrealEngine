@@ -48,7 +48,6 @@
 #include "SVerseTemplateDialog.h"
 #include "TagComponent.h"
 #include "TagRegistrationHandler.h"
-#include "TransformEntityComponent.h"
 #include "SubobjectEditorExtensionContext.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
@@ -109,12 +108,37 @@
 
 namespace EntityDetailsLocals
 {
-	static bool bSelectTransformComponentByDefault = false;
-	static FAutoConsoleVariableRef CVarSelectTransformComponentByDefault(
-		TEXT("SceneGraph.SelectTransformComponentByDefault"),
-		bSelectTransformComponentByDefault,
-		TEXT("When selecting a new entity, assuming no matching component exists on this entity, whether to select the transform component.")
-	);
+	// Returns the component rows a tree item shows. Empty for entity and removed-component items.
+	TArray<UE::Editor::DataStorage::RowHandle, TInlineAllocator<1>> GetRepresentedComponentRows(
+		const UE::Editor::DataStorage::ICoreProvider& DataStorage, const FSubobjectData& SubobjectData)
+	{
+		const FSubobjectDataSubsystemContextData_TedsRow* TedsRowContext =
+			SubobjectData.GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
+		if (!TedsRowContext || !UE::SceneGraphEditorUtil::RepresentsSceneGraphComponent(DataStorage, *TedsRowContext) ||
+			UE::SceneGraphEditorUtil::IsRemovedComponentRow(SubobjectData))
+		{
+			return {};
+		}
+		return UE::SceneGraphEditorUtil::GetRepresentedItems(DataStorage, *TedsRowContext);
+	}
+
+	// Returns the entity rows shown at the root of the tree.
+	TArray<UE::Editor::DataStorage::RowHandle> GetRepresentedEntityRows(
+		const UE::Editor::DataStorage::ICoreProvider& DataStorage, const SSubobjectEditor& SubobjectEditor)
+	{
+		TArray<UE::Editor::DataStorage::RowHandle> EntityRows;
+		for (const FSubobjectEditorTreeNodePtrType& Node : SubobjectEditor.GetRootNodes())
+		{
+			const FSubobjectData* SubobjectData = Node ? Node->GetDataSource() : nullptr;
+			const FSubobjectDataSubsystemContextData_TedsRow* TedsRowContext =
+				SubobjectData ? SubobjectData->GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>() : nullptr;
+			if (TedsRowContext && UE::SceneGraphEditorUtil::RepresentsSceneGraphEntity(DataStorage, *TedsRowContext))
+			{
+				EntityRows.Append(UE::SceneGraphEditorUtil::GetRepresentedItems(DataStorage, *TedsRowContext));
+			}
+		}
+		return EntityRows;
+	}
 
 	// Someday this helper will hopefully not be necessary, as the reset-to-default behavior
 	//  will be done as part of clearing overrides inside FOverridableManager. 
@@ -584,41 +608,26 @@ namespace UE::EntityDetails
 		return NumRemoved != 0;
 	}
 
+	// Keeps the selected components selected when the tree rebuilds for the same entities (e.g. after adding a component). Any change to the entity
+	// selection falls back to the root.
 	void FEntityDetailsSCSEditorUICustomization::PrePotentialTargetChange(SSubobjectEditor& SubobjectEditor)
 	{
-		CachedSelectedComponentKeyTypes.Reset();
+		CachedSelectedComponentRows.Reset();
+		CachedEntityRows.Reset();
 
 		using namespace UE::Editor::DataStorage;
-		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		if (!DataStorage)
 		{
 			return;
 		}
 
+		CachedEntityRows = EntityDetailsLocals::GetRepresentedEntityRows(*DataStorage, SubobjectEditor);
 		for (const FSubobjectDataHandle& SelectedHandle : SubobjectEditor.GetSelectedHandles())
 		{
-			FSubobjectData* SubobjectData = SelectedHandle.GetData();
-			if (!SubobjectData)
+			if (const FSubobjectData* SubobjectData = SelectedHandle.GetData())
 			{
-				continue;
-			}
-			
-			const FSubobjectDataSubsystemContextData_TedsRow* TedsRowsContext = SubobjectData->GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
-			if (!TedsRowsContext)
-			{
-				continue;
-			}
-
-			const TSubclassOf<verse::component> ComponentClass = UE::SceneGraphEditorUtil::GetRepresentedClass(*DataStorage, *TedsRowsContext);
-			if (!ComponentClass.Get())
-			{
-				continue;
-			}
-
-			UClass* ComponentKeyType = verse::component::GetComponentKeyType(*ComponentClass).Get();
-			if (ComponentKeyType)
-			{
-				CachedSelectedComponentKeyTypes.Add(ComponentKeyType);
+				CachedSelectedComponentRows.Append(EntityDetailsLocals::GetRepresentedComponentRows(*DataStorage, *SubobjectData));
 			}
 		}
 	}
@@ -626,137 +635,56 @@ namespace UE::EntityDetails
 	bool FEntityDetailsSCSEditorUICustomization::SelectDefaultSubobject(SSubobjectEditor& SubobjectEditor)
 	{
 		using namespace UE::Editor::DataStorage;
-		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-		if (!DataStorage)
+		const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage || CachedSelectedComponentRows.IsEmpty())
 		{
 			return false;
 		}
 
-		// Make sure we're dealing only with scene graph items
-		for (const FSubobjectEditorTreeNodePtrType& Node : SubobjectEditor.GetRootNodes())
+		const TArray<RowHandle> EntityRows = EntityDetailsLocals::GetRepresentedEntityRows(*DataStorage, SubobjectEditor);
+		auto IsCachedEntity = [this](RowHandle EntityRow) -> bool
 		{
-			FSubobjectData* SubobjectData = Node->GetDataSource();
-			if (!ensure(SubobjectData))
+			return CachedEntityRows.Contains(EntityRow);
+		};
+		// Different entities are shown, so let the base select the root.
+		if (EntityRows.Num() != CachedEntityRows.Num() || !Algo::AllOf(EntityRows, IsCachedEntity))
+		{
+			return false;
+		}
+
+		TArray<FSubobjectEditorTreeNodePtrType> MatchingNodes;
+		TArray<FSubobjectEditorTreeNodePtrType> NodesToVisit = SubobjectEditor.GetRootNodes();
+		while (!NodesToVisit.IsEmpty())
+		{
+			FSubobjectEditorTreeNodePtrType Node = NodesToVisit.Pop(EAllowShrinking::No);
+			const FSubobjectData* SubobjectData = Node ? Node->GetDataSource() : nullptr;
+			if (!SubobjectData)
 			{
 				continue;
 			}
-			const FSubobjectDataSubsystemContextData_TedsRow* ContextData = SubobjectData->GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>();
-			if (!ContextData || !UE::SceneGraphEditorUtil::RepresentsSceneGraphItem(*DataStorage, *ContextData))
+
+			for (RowHandle ComponentRow : EntityDetailsLocals::GetRepresentedComponentRows(*DataStorage, *SubobjectData))
 			{
-				return false;
+				if (CachedSelectedComponentRows.Contains(ComponentRow))
+				{
+					MatchingNodes.Add(Node);
+					break;
+				}
 			}
+			NodesToVisit.Append(Node->GetChildren());
 		}
 
-		/**
-		 * Goes through all subobject editor nodes and calls ActionToPerform on them. Traversal
-		 *  is ended early if ActionToPerform returns false.
-		 * @param ActionToPerform Lambda of the form
-		 *  [](FSubobjectEditorTreeNodePtrType Node, const FSubobjectDataSubsystemContextData_TedsRow& ContextData) -> bool
-		 *  Returns true if traversal should continue.
-		 */
-		auto TraverseSubobjectNodes = [&SubobjectEditor](auto& ActionToPerform)
+		if (MatchingNodes.IsEmpty())
 		{
-			// Recursive helper, returns true if we should continue
-			auto TraverseTreeDFS = [](FSubobjectEditorTreeNodePtrType Node, auto& ActionToPerform, auto& SelfFunction) -> bool
-			{
-				if (!Node)
-				{
-					return true;
-				}
-
-				FSubobjectData* SubobjectData = Node->GetDataSource();
-				const FSubobjectDataSubsystemContextData_TedsRow* ContextData = SubobjectData ?
-					SubobjectData->GetContextData().GetPtr<FSubobjectDataSubsystemContextData_TedsRow>()
-					: nullptr;
-				if (!ContextData)
-				{
-					return true;
-				}
-
-				if (!ActionToPerform(Node, *ContextData))
-				{
-					return false;
-				}
-
-				for (FSubobjectEditorTreeNodePtrType Child : Node->GetChildren())
-				{
-					if (!SelfFunction(Child, ActionToPerform, SelfFunction))
-					{
-						return false;
-					}
-				}
-				return true;
-			};
-			
-			for (const FSubobjectEditorTreeNodePtrType& Node : SubobjectEditor.GetRootNodes())
-			{
-				if (!TraverseTreeDFS(Node, ActionToPerform, TraverseTreeDFS))
-				{
-					return;
-				}
-			}
-		};
-		
-		TArray<FSubobjectEditorTreeNodePtrType> MatchingNodes;
-		auto GatherNodeIfMatching = [DataStorage, this, &MatchingNodes](FSubobjectEditorTreeNodePtrType Node, const FSubobjectDataSubsystemContextData_TedsRow& ContextData) -> bool
-		{
-			// Skip removed-component ghost rows. A ghost shares its key type with the live component that replaced it, so
-			// matching by key type would select both the ghost and the live row for the one selected entity
-			const FSubobjectData* SubobjectData = Node.IsValid() ? Node->GetDataSource() : nullptr;
-			if (SubobjectData && UE::SceneGraphEditorUtil::IsRemovedComponentRow(*SubobjectData))
-			{
-				return true;
-			}
-
-			const TSubclassOf<verse::component> ComponentClass = UE::SceneGraphEditorUtil::GetRepresentedClass(*DataStorage, ContextData);
-			if (!ComponentClass.Get())
-			{
-				return true;
-			}
-			UClass* ComponentKeyType = verse::component::GetComponentKeyType(*ComponentClass).Get();
-			if (ComponentKeyType && CachedSelectedComponentKeyTypes.ContainsByPredicate(
-				[ComponentKeyType](const TWeakObjectPtr<UClass>& KeyType) { return KeyType.Get() == ComponentKeyType; }))
-			{
-				MatchingNodes.Add(Node);
-			}
-			return true;
-		};
-		if (!CachedSelectedComponentKeyTypes.IsEmpty())
-		{
-			TraverseSubobjectNodes(GatherNodeIfMatching);
+			return false;
 		}
 
-		if (!MatchingNodes.IsEmpty())
+		SubobjectEditor.ClearSelection();
+		for (const FSubobjectEditorTreeNodePtrType& Node : MatchingNodes)
 		{
-			SubobjectEditor.ClearSelection();
-			// As long as we don't try to select the same node twice, Ctrl down is equivalent to adding
-			//  to the selection.
-			constexpr bool bIsCtrlDown = true;
-			for (FSubobjectEditorTreeNodePtrType& Node : MatchingNodes)
-			{
-				SubobjectEditor.SelectNode(Node, bIsCtrlDown);
-			}
-			return true;
+			SubobjectEditor.SelectNode(Node, /*bIsCntrlDown=*/ true);
 		}
-
-		// If we got here, we didn't have matching nodes. Try to select the transform component
-		bool bSelectionModified = false;
-		if (EntityDetailsLocals::bSelectTransformComponentByDefault)
-		{
-			auto SelectTransformComponent = [DataStorage, &SubobjectEditor, &bSelectionModified](FSubobjectEditorTreeNodePtrType Node, const FSubobjectDataSubsystemContextData_TedsRow& ContextData)
-			{
-				if (UE::SceneGraphEditorUtil::GetRepresentedClass(*DataStorage, ContextData) == verse::transform_component::StaticClass())
-				{
-					SubobjectEditor.SelectNode(Node, /*bIsCtrlDown*/ false);
-					bSelectionModified = true;
-					return false; // Don't continue
-				}
-				return true;
-			};
-			TraverseSubobjectNodes(SelectTransformComponent);
-		}
-		
-		return bSelectionModified;	
+		return true;
 	}
 
 	FEntityDetailsSCSEditorUICustomization::FEntityDetailsSCSEditorUICustomization() = default;

@@ -106,10 +106,9 @@ namespace UE::EntityDetails
 	private:
 		static TSharedPtr<FEntityDetailsSCSEditorUICustomization> Instance;
 
-		//~ This information (used to inform SelectDefaultSubobject using information gathered from 
-		//~  PrePotentialTargetChange) could be alternatively stored in TEDS, but until there is a
-		//~  need to do so, it is simpler to own it in the customization
-		TArray<TWeakObjectPtr<UClass>> CachedSelectedComponentKeyTypes;
+		//~ Entities shown and components selected before the subobject tree rebuilds, so the components stay selected when the same entities refresh
+		TArray<UE::Editor::DataStorage::RowHandle> CachedEntityRows;
+		TArray<UE::Editor::DataStorage::RowHandle> CachedSelectedComponentRows;
 
 		//~ Subobject editors this customization services; refreshed on TEDS observer events
 		mutable TArray<TWeakPtr<SSubobjectEditor>> TrackedEditors;
