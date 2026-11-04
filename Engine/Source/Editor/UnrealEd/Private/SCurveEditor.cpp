@@ -1883,7 +1883,9 @@ TSharedRef<SWidget> SCurveEditor::MakeShortcutsContent() const
 	int32 Row = 0;
 	auto AddHeading = [&Grid, &Row, &HeadingFont](const FText& InHeading)
 	{
-		Grid->AddSlot(0, Row++).ColumnSpan(2).Padding(FMargin(0.0f, Row > 1 ? 8.0f : 0.0f, 0.0f, 2.0f))
+		// A gap above every heading but the first
+		const float TopPadding = Row > 0 ? 8.0f : 0.0f;
+		Grid->AddSlot(0, Row++).ColumnSpan(2).Padding(FMargin(0.0f, TopPadding, 0.0f, 2.0f))
 		[
 			SNew(STextBlock).Text(InHeading).Font(HeadingFont)
 		];
