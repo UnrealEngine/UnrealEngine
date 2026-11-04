@@ -6038,7 +6038,7 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 	}
 
 	if (TargetPlatform->GetPlatformInfo().PlatformGroupName == TEXT("Desktop")
-		&& TargetPlatform->IniPlatformName() != TEXT("Wasm")	// UE 5.9 (WEB-4, the large-game web port 7f3e4ab): Wasm is in the Desktop group but PLATFORM_DESKTOP is 0 there, so its runtime never reads MinMobileLODIdx
+		&& TargetPlatform->IniPlatformName() != TEXT("Wasm")	// UE 5.9 (the large-game web port): Wasm is in the Desktop group but PLATFORM_DESKTOP is 0 there, so its runtime never reads MinMobileLODIdx
 		&& GStripSkeletalMeshLodsDuringCooking != 0
 		&& GSkeletalMeshKeepMobileMinLODSettingOnDesktop != 0)
 	{

@@ -80,7 +80,7 @@ void FPrimaryAssetTypeInfo::FillRuntimeData(bool& bIsValid, bool& bBaseClassWasL
 	}
 
 #if !WITH_EDITOR
-	// UE 5.9 (GAP-32): a native base class whose module this game was built without (the editor's GameFeatures plugin writes
+	// UE 5.9: a native base class whose module this game was built without (the editor's GameFeatures plugin writes
 	// the GameFeatureData rule into the project's DefaultGame.ini, and a game without the plugin then ensured at every start).
 	// The type is skipped, as before; a warning instead of the ensure.
 	if (!AssetBaseClassLoaded && AssetBaseClass.ToSoftObjectPath().GetLongPackageName().StartsWith(TEXT("/Script/")))

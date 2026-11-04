@@ -6,7 +6,7 @@
 #include "Containers/UnrealString.h"
 
 /**
- * UE59 AIX-13: a "wait for async work" barrier for tests and agents. Before a step that reads the result of loading (a
+ * UE 5.9: a "wait for async work" barrier for tests and agents. Before a step that reads the result of loading (a
  * screenshot, a measurement, a property check), finish what the engine still does in the background: asset compilation
  * (static and skeletal meshes, textures, ...), shader compilation and texture/mesh streaming requests. Game thread only.
  * Console: `Agent.WaitForAsyncWork [timeout seconds]` (default 300). Logs what it waited for and how long.

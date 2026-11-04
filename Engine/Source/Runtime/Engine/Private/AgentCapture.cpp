@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// UE59 AIX-10 and AIX-11: look and perf capture from the command line, for agents.
+// UE 5.9: look and perf capture from the command line, for agents.
 //
-//   -AgentCapture=<name>          after the map loads: freeze world time (time dilation), finish async work (AIX-13's barrier),
+//   -AgentCapture=<name>          after the map loads: freeze world time (time dilation), finish async work (the async barrier, Agent.WaitForAsync),
 //                                 wait -AgentCaptureFrames=<n> (default 30) stable frames, then write
 //                                 <Project>/Saved/Agent/<name>.png and <name>.json (back buffer and view size, RHI, feature
 //                                 level, scalability, vsync and frame limiter, anti-aliasing, camera, map, game mode, build).
@@ -315,7 +315,7 @@ static FDelayedAutoRegisterHelper GAgentCaptureFromCommandLine(EDelayedRegisterR
 
 static FAutoConsoleCommand GAgentCaptureCommand(
 	TEXT("Agent.Capture"),
-	TEXT("UE59 AIX-10: Agent.Capture <name> [settle frames]: freeze world time, finish async work, wait, then write Saved/Agent/<name>.png and <name>.json."),
+	TEXT("UE 5.9: Agent.Capture <name> [settle frames]: freeze world time, finish async work, wait, then write Saved/Agent/<name>.png and <name>.json."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
 		UE::AgentCapture::Start(Args.Num() > 0 ? Args[0] : FString(TEXT("capture")), true, Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 30, 0.0, false);
@@ -323,7 +323,7 @@ static FAutoConsoleCommand GAgentCaptureCommand(
 
 static FAutoConsoleCommand GAgentPerfCommand(
 	TEXT("Agent.PerfCapture"),
-	TEXT("UE59 AIX-11: Agent.PerfCapture <seconds> [name]: record frame, game, render and GPU times into Saved/Agent/<name>.perf.json."),
+	TEXT("UE 5.9: Agent.PerfCapture <seconds> [name]: record frame, game, render and GPU times into Saved/Agent/<name>.perf.json."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
 		const double Seconds = Args.Num() > 0 ? FCString::Atod(*Args[0]) : 10.0;
