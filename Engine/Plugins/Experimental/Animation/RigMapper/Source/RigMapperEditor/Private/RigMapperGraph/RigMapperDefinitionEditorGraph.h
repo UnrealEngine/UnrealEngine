@@ -11,7 +11,6 @@
 enum class ERigMapperFeatureType : uint8;
 class URigMapperDefinitionEditorGraphNode;
 class URigMapperDefinition;
-class UEdGraphNode_Comment;
 
 DECLARE_MULTICAST_DELEGATE(FOnGraphStructureUpdated);
 DECLARE_MULTICAST_DELEGATE(FOnDefinitionDirtyStateChanged);
@@ -134,13 +133,7 @@ private:
 	/** Advances the nontransactional sync baseline only when both current representations already agree. */
 	bool TryReconcileMatchingDefinition();
 	UE_API void ConstructNodes();
-	/** Removes every node built from the definition; graph-only comment boxes are kept. */
-	UE_API void RemoveDefinitionNodes();
-	/**
-	 * Definition nodes each comment encloses: the nodes recorded by the last RebuildGraph when there are any,
-	 * otherwise those whose center lies inside the comment box.
-	 */
-	TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>> CollectCommentContents() const;
+	UE_API void RemoveAllNodes();
 	UE_API URigMapperDefinitionEditorGraphNode* ConstructGraphNode(const FString& NodeName, const ERigMapperFeatureType NodeType);
 	UE_API URigMapperDefinitionEditorGraphNode* ConstructGraphNodesRec(URigMapperDefinition* Definition, const FString& InNodeName, bool bIsOutputNode);
 	UE_API URigMapperDefinitionEditorGraphNode* ConstructOutputNode(URigMapperDefinition* Definition, const FString& NodeName);
@@ -161,10 +154,6 @@ private:
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> NullOutputNodes;
 
 	bool bRefreshLayout = false;
-
-	using FRebuiltNodeKey = TPair<ERigMapperFeatureType, FString>;
-	/** Nodes (by type and name) each comment enclosed before RebuildGraph recreated them; consumed by the next layout. */
-	mutable TMap<TWeakObjectPtr<UEdGraphNode_Comment>, TArray<FRebuiltNodeKey>> RebuiltCommentContents;
 
 	/**
 	 * True while the graph holds changes ApplyToDefinition has not yet written to the asset definition.

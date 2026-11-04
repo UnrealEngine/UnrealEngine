@@ -195,35 +195,35 @@ bool FRigMapperDefinitionInspectionTest::RunTest(const FString& Parameters)
 	Package->SetDirtyFlag(false);
 
 	// Without a graph every verb reads the definition without creating one or dirtying the package.
-	FRigMapperScriptNodeList WithoutGraph = URigMapperDefinitionService::ListNodes(Definition, FString());
+	FRigMapperScriptNodeList WithoutGraph = FRigMapperDefinitionService::ListNodes(Definition, FString());
 	TestTrue(TEXT("Listing nodes succeeds"), WithoutGraph.bSucceeded);
 	TestFalse(TEXT("Listing nodes did not create a graph"), WithoutGraph.bFromEditorGraph);
 	TestEqual(TEXT("All definition entries are listed"), WithoutGraph.Nodes.Num(), 3);
 	TestNull(TEXT("No editor graph was created"), UE::RigMapper::EditorGraph::FindInitializedGraph(Definition));
 	TestFalse(TEXT("Inspection did not dirty the package"), Package->IsDirty());
 
-	const FRigMapperScriptNodeList Filtered = URigMapperDefinitionService::ListNodes(Definition, TEXT("*Blend*"));
+	const FRigMapperScriptNodeList Filtered = FRigMapperDefinitionService::ListNodes(Definition, TEXT("*Blend*"));
 	TestEqual(TEXT("Wildcard filtering matches the feature and its output"), Filtered.Nodes.Num(), 2);
 
-	FRigMapperScriptDocumentInfo Document = URigMapperDefinitionService::GetDocument(Definition);
+	FRigMapperScriptDocumentInfo Document = FRigMapperDefinitionService::GetDocument(Definition);
 	TestTrue(TEXT("Document inspection succeeds"), Document.bSucceeded);
 	TestFalse(TEXT("No editor graph is reported"), Document.bHasEditorGraph);
 	TestFalse(TEXT("No unapplied changes are reported"), Document.bHasUnappliedGraphChanges);
 
-	FRigMapperScriptValidationReport ValidReport = URigMapperDefinitionService::ValidateDefinition(Definition);
+	FRigMapperScriptValidationReport ValidReport = FRigMapperDefinitionService::ValidateDefinition(Definition);
 	TestTrue(TEXT("Validation succeeds"), ValidReport.bSucceeded);
 	TestFalse(TEXT("Validation did not use an editor graph"), ValidReport.bFromEditorGraph);
 	TestFalse(TEXT("Validation did not dirty the package"), Package->IsDirty());
 	TestTrue(TEXT("Validation produced a valid result"), ValidReport.bValid);
 
 	TestFalse(TEXT("DescribeDefinition without a graph describes the saved definition"),
-		URigMapperDefinitionService::DescribeDefinition(Definition).Contains(TEXT("error")));
+		FRigMapperDefinitionService::DescribeDefinition(Definition).Contains(TEXT("error")));
 
 	// With a graph holding unapplied work, inspection reads the unsaved graph.
 	URigMapperDefinitionEditorGraph* Graph = UE::RigMapper::EditorGraph::GetOrCreateInitializedGraph(Definition);
 	URigMapperDefinitionEditorGraphNode* Unapplied = Graph->CreateGraphNode(ERigMapperFeatureType::Input,
 		nullptr, FVector2f::ZeroVector, false, TEXT("UnsavedInput"));
-	const FRigMapperScriptNodeList WithGraph = URigMapperDefinitionService::ListNodes(Definition, FString());
+	const FRigMapperScriptNodeList WithGraph = FRigMapperDefinitionService::ListNodes(Definition, FString());
 	TestTrue(TEXT("Listing nodes uses the editor graph"), WithGraph.bFromEditorGraph);
 	TestEqual(TEXT("The unapplied node is listed"), WithGraph.Nodes.Num(), 4);
 	const FRigMapperScriptNodeInfo* UnsavedInfo = WithGraph.Nodes.FindByPredicate([](const FRigMapperScriptNodeInfo& Node)
@@ -235,15 +235,15 @@ bool FRigMapperDefinitionInspectionTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Graph nodes report their Guid"), UnsavedInfo->NodeGuid == Unapplied->NodeGuid);
 	}
 
-	const FRigMapperScriptDocumentInfo DirtyDocument = URigMapperDefinitionService::GetDocument(Definition);
+	const FRigMapperScriptDocumentInfo DirtyDocument = FRigMapperDefinitionService::GetDocument(Definition);
 	TestTrue(TEXT("Unapplied graph changes are reported"), DirtyDocument.bHasUnappliedGraphChanges);
 	TestFalse(TEXT("No sync conflict without an external definition change"), DirtyDocument.bInSyncConflict);
 	TestEqual(TEXT("The graph generation Guid is reported"), DirtyDocument.GraphGuid, Graph->GraphGuid);
 
-	const FRigMapperScriptValidationReport GraphReport = URigMapperDefinitionService::ValidateDefinition(Definition);
+	const FRigMapperScriptValidationReport GraphReport = FRigMapperDefinitionService::ValidateDefinition(Definition);
 	TestTrue(TEXT("Validation reads the unsaved graph"), GraphReport.bFromEditorGraph);
 	TestTrue(TEXT("DescribeDefinition reads the unsaved graph"),
-		URigMapperDefinitionService::DescribeDefinition(Definition).Contains(TEXT("UnsavedInput")));
+		FRigMapperDefinitionService::DescribeDefinition(Definition).Contains(TEXT("UnsavedInput")));
 	return true;
 }
 

@@ -116,10 +116,6 @@ struct FRigMapperScriptChannelInfo
 	/** False for an Animation Frame rig that has not been frozen. */
 	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
 	bool bEditable = true;
-
-	/** Source channels only: manual blend weight used by the CombinedExpression rule (see SetMixerWeights). */
-	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
-	double MixerWeight = 1.0;
 };
 
 /** A value to set on one channel. */
@@ -185,22 +181,6 @@ struct FRigMapperScriptSessionInfo
 
 	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
 	FString ProposalSummary;
-
-	/** Mapping name used for generated graph nodes (see SetMappingLabel). */
-	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
-	FString MappingLabel;
-
-	/** True when the neutral pair differs from the rigs' rest poses (see SetCurrentPoseAsNeutral). */
-	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
-	bool bHasCustomNeutral = false;
-
-	/** True when the configured source Animation Frame is frozen, so its channels are editable. */
-	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
-	bool bSourceFrameFrozen = false;
-
-	/** True when the configured target Animation Frame is frozen, so its channels are editable. */
-	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")
-	bool bTargetFrameFrozen = false;
 
 	/** Configured source rig (empty until ConfigureRigs / ConfigureRigsFromDrafts). */
 	UPROPERTY(BlueprintReadOnly, Category = "RigMapperAuthoring")

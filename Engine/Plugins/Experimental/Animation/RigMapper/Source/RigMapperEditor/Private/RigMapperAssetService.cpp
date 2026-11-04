@@ -20,9 +20,6 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
-#include "UObject/SoftObjectPath.h"
-#include "UObject/UObjectGlobals.h"
-#include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 
 
@@ -48,7 +45,7 @@ namespace UE::RigMapper::AssetService::Private
 			Result.AssetPath = InDefinition->GetPathName();
 			Result.bEditorOpen = UE::RigMapper::EditorGraph::IsDefinitionEditorOpen(InDefinition);
 			Result.bPackageDirty = InDefinition->GetOutermost()->IsDirty();
-			Result.Document = URigMapperDefinitionService::GetDocument(InDefinition);
+			Result.Document = FRigMapperDefinitionService::GetDocument(InDefinition);
 		}
 		return Result;
 	}
@@ -255,58 +252,10 @@ namespace UE::RigMapper::AssetService::Private
 				OutNames.AddUnique(Owner ? Owner->GetPathName() : UserData->GetPathName());
 			}
 		}
-
-		// The asset registry only knows saved dependencies, so a reference added by an unsaved edit (for
-		// example a RigMapper anim node in a modified Anim Blueprint) is found by scanning dirty packages.
-		const UPackage* DefinitionPackage = InDefinition->GetOutermost();
-		const FTopLevelAssetPath DefinitionAssetPath(InDefinition);
-		for (TObjectIterator<UPackage> It; It; ++It)
-		{
-			UPackage* Package = *It;
-			if (!Package || !Package->IsDirty() || Package == DefinitionPackage || Package == GetTransientPackage()
-				|| Package->HasAnyPackageFlags(PKG_CompiledIn))
-			{
-				continue;
-			}
-			// The typed scans above already report these by object path.
-			const FString ScannedPackageName = Package->GetName();
-			const bool bAlreadyReported = OutNames.ContainsByPredicate([&ScannedPackageName](const FString& InName)
-			{
-				return InName == ScannedPackageName || InName.StartsWith(ScannedPackageName + TEXT("."));
-			});
-			if (bAlreadyReported)
-			{
-				continue;
-			}
-			bool bReferencesDefinition = false;
-			// FReferenceFinder only collects strong references; soft references are serialized paths, so an
-			// unsaved TSoftObjectPtr/FSoftObjectPath is found by visiting the object's soft paths instead.
-			// The visitor only reads: it never resolves object pointers or writes the paths back.
-			FSoftObjectPathFixupArchive SoftReferenceVisitor([&DefinitionAssetPath, &bReferencesDefinition](FSoftObjectPath& InPath)
-			{
-				bReferencesDefinition |= InPath.GetAssetPath() == DefinitionAssetPath;
-			});
-			ForEachObjectWithPackage(Package, [InDefinition, &bReferencesDefinition, &SoftReferenceVisitor](UObject* Object)
-			{
-				TArray<UObject*> ObjectReferences;
-				FReferenceFinder Finder(ObjectReferences, nullptr, /*bInRequireDirectOuter=*/false, /*bInShouldIgnoreArchetype=*/true);
-				Finder.FindReferences(Object);
-				bReferencesDefinition = ObjectReferences.Contains(InDefinition);
-				if (!bReferencesDefinition)
-				{
-					Object->Serialize(SoftReferenceVisitor);
-				}
-				return !bReferencesDefinition;
-			});
-			if (bReferencesDefinition)
-			{
-				OutNames.Add(ScannedPackageName);
-			}
-		}
 	}
 }
 
-FRigMapperScriptAssetInfo URigMapperAssetService::CreateDefinition(const FString& AssetPath, bool bOpenEditor, bool bOpenPosePairs)
+FRigMapperScriptAssetInfo FRigMapperAssetService::CreateDefinition(const FString& AssetPath, bool bOpenEditor, bool bOpenPosePairs)
 {
 	bOpenEditor |= bOpenPosePairs;
 	using namespace UE::RigMapper::AssetService::Private;
@@ -357,7 +306,7 @@ FRigMapperScriptAssetInfo URigMapperAssetService::CreateDefinition(const FString
 	return MakeInfo(Definition, TEXT("Created a new RigMapper definition. It is unsaved until SaveDefinition."));
 }
 
-FRigMapperScriptAssetInfo URigMapperAssetService::OpenPosePairs(URigMapperDefinition* Definition)
+FRigMapperScriptAssetInfo FRigMapperAssetService::OpenPosePairs(URigMapperDefinition* Definition)
 {
 	using namespace UE::RigMapper::AssetService::Private;
 	if (!Definition)
@@ -378,7 +327,7 @@ FRigMapperScriptAssetInfo URigMapperAssetService::OpenPosePairs(URigMapperDefini
 	return MakeInfo(Definition, TEXT("Opened the Pose Pairs tab. Its session is shared with RigMapperAuthoringSubsystem."));
 }
 
-TArray<FRigMapperScriptSelectedAsset> URigMapperAssetService::GetContentBrowserSelection()
+TArray<FRigMapperScriptSelectedAsset> FRigMapperAssetService::GetContentBrowserSelection()
 {
 	TArray<FRigMapperScriptSelectedAsset> Selected;
 	FContentBrowserModule* ContentBrowser = FModuleManager::GetModulePtr<FContentBrowserModule>(TEXT("ContentBrowser"));
@@ -401,7 +350,7 @@ TArray<FRigMapperScriptSelectedAsset> URigMapperAssetService::GetContentBrowserS
 	return Selected;
 }
 
-FRigMapperScriptAssetInfo URigMapperAssetService::OpenDefinition(URigMapperDefinition* Definition)
+FRigMapperScriptAssetInfo FRigMapperAssetService::OpenDefinition(URigMapperDefinition* Definition)
 {
 	using namespace UE::RigMapper::AssetService::Private;
 	if (!Definition)
@@ -416,7 +365,7 @@ FRigMapperScriptAssetInfo URigMapperAssetService::OpenDefinition(URigMapperDefin
 	return MakeInfo(Definition, TEXT("Opened the definition editor."));
 }
 
-FRigMapperScriptAssetInfo URigMapperAssetService::OpenDefinitionAtPath(const FString& AssetPath)
+FRigMapperScriptAssetInfo FRigMapperAssetService::OpenDefinitionAtPath(const FString& AssetPath)
 {
 	using namespace UE::RigMapper::AssetService::Private;
 	FString Path = AssetPath;
@@ -447,7 +396,7 @@ FRigMapperScriptAssetInfo URigMapperAssetService::OpenDefinitionAtPath(const FSt
 	return OpenDefinition(Definition);
 }
 
-FRigMapperScriptAssetInfo URigMapperAssetService::CloseDefinition(URigMapperDefinition* Definition, bool bDiscardUnapplied)
+FRigMapperScriptAssetInfo FRigMapperAssetService::CloseDefinition(URigMapperDefinition* Definition, bool bDiscardUnapplied)
 {
 	using namespace UE::RigMapper::AssetService::Private;
 	if (!Definition)
@@ -484,7 +433,7 @@ FRigMapperScriptAssetInfo URigMapperAssetService::CloseDefinition(URigMapperDefi
 		: TEXT("Closed the definition editor. Unapplied graph edits were applied in memory; call SaveDefinition to persist."));
 }
 
-FRigMapperScriptAssetInfo URigMapperAssetService::SaveDefinition(URigMapperDefinition* Definition)
+FRigMapperScriptAssetInfo FRigMapperAssetService::SaveDefinition(URigMapperDefinition* Definition)
 {
 	using namespace UE::RigMapper::AssetService::Private;
 	if (!Definition)
@@ -527,7 +476,7 @@ FRigMapperScriptAssetInfo URigMapperAssetService::SaveDefinition(URigMapperDefin
 	return MakeInfo(Definition, TEXT("Saved the definition package."));
 }
 
-FRigMapperScriptAssetInfo URigMapperAssetService::DuplicateDefinition(URigMapperDefinition* Definition, const FString& NewAssetPath)
+FRigMapperScriptAssetInfo FRigMapperAssetService::DuplicateDefinition(URigMapperDefinition* Definition, const FString& NewAssetPath)
 {
 	using namespace UE::RigMapper::AssetService::Private;
 	if (!Definition)
@@ -574,7 +523,7 @@ FRigMapperScriptAssetInfo URigMapperAssetService::DuplicateDefinition(URigMapper
 	return MakeInfo(Copy, TEXT("Duplicated the definition. The copy is unsaved until SaveDefinition."));
 }
 
-FRigMapperScriptAssetInfo URigMapperAssetService::DeleteDefinition(URigMapperDefinition* Definition, bool bForce, bool bDiscardUnapplied)
+FRigMapperScriptAssetInfo FRigMapperAssetService::DeleteDefinition(URigMapperDefinition* Definition, bool bForce, bool bDiscardUnapplied)
 {
 	using namespace UE::RigMapper::AssetService::Private;
 	if (!Definition)

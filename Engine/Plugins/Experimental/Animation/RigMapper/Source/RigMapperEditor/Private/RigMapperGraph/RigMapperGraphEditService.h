@@ -49,18 +49,6 @@ public:
 	static FResult SetSdkKeys(URigMapperDefinition* InDefinition, const FString& InName, const TArray<FRigMapperSdkKey>& InKeys);
 	static FResult SetMathOp(URigMapperDefinition* InDefinition, const FString& InName,
 		ERigMapperMathOperation InOperation, const TArray<FRigMapperScriptMathOperand>& InOperands);
-	/** Auto-arrange every node. Visual only: the definition mapping is unchanged and stays in sync. */
-	static FResult LayoutNodes(URigMapperDefinition* InDefinition);
-	/**
-	 * Add a comment box. With InEncloseNames it is sized around those nodes; otherwise it is placed at
-	 * (InX, InY) with the default size. Visual only, like LayoutNodes.
-	 */
-	static FResult AddComment(URigMapperDefinition* InDefinition, const FString& InText,
-		const TArray<FString>& InEncloseNames, double InX, double InY);
-
-	/** True when linking InFrom's output into InTo would make InFrom depend on itself. Shared with the graph schema. */
-	static bool WouldCreateCycle(const URigMapperDefinitionEditorGraphNode& InFrom,
-		const URigMapperDefinitionEditorGraphNode& InTo);
 
 private:
 	static FResult Fail(const FString& InError);
@@ -74,5 +62,7 @@ private:
 	/** Connection destinations: feature or output; an input of the same name resolves to the output. */
 	static URigMapperDefinitionEditorGraphNode* FindDestinationNode(URigMapperDefinitionEditorGraph& InGraph,
 		const FString& InName, FString& OutError);
+	static bool WouldCreateCycle(const URigMapperDefinitionEditorGraphNode& InFrom,
+		const URigMapperDefinitionEditorGraphNode& InTo);
 	static void Notify(URigMapperDefinitionEditorGraph& InGraph);
 };

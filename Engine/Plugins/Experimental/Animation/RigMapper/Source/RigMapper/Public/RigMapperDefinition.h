@@ -221,12 +221,6 @@ public:
 		}
 	}
 
-	/**
-	 * Number of leading operands the evaluator can read. Operands past the operation's maximum are never read, and
-	 * Multiply and Divide stop once their running result is nearly zero, which constant leading operands can fix.
-	 */
-	UE_API int32 GetEvaluatedInputCount() const;
-
 	static int32 GetMaxInputCount(ERigMapperMathOperation Op)
 	{
 		switch (Op)
@@ -460,15 +454,6 @@ public:
 	
 	UE_API bool IsValid(const TArray<FString>& InputNames, bool bWarn = false, FRigMapperValidationContext* OutContext = nullptr) const;
 
-	/**
-	 * Finds a feature that depends on itself, directly or through other features. Evaluation and baking
-	 * recurse through feature inputs, so a cycle would overflow the stack. Names compare case-insensitively,
-	 * matching how the evaluator resolves them.
-	 * @param OutCycle	The features along the first cycle found, starting and ending with the same name.
-	 * @return True if a cycle was found.
-	 */
-	UE_API bool FindDependencyCycle(TArray<FString>& OutCycle) const;
-
 	UE_API void Empty();
 	
 	UE_API FRigMapperFeature* Find(const FString& FeatureName, ERigMapperFeatureType& OutFeatureType);
@@ -643,8 +628,6 @@ public:
 	UE_API bool AreLinkedDefinitionsValid(FRigMapperValidationContext* OutContext) const;
 
 	UE_API bool GetBakedInputRec(const FString& InputName, const int32 DefinitionIndex, FRigMapperFeature::FBakedInput& OutBakedInput, bool& bOutMissingIsNotNullOutput, FRigMapperValidationContext* OutContext);
-	/** Name of the baked copy of a source feature, kept distinct from the baked definition's raw input names. */
-	UE_API FString MakeBakedFeatureName(const FString& FeatureName, int32 DefinitionIndex) const;
 	UE_API void LogAll(const FRigMapperValidationContext& InContext) const;
 
 private:

@@ -707,25 +707,6 @@ bool FRigMapperPoseAuthoringAssetDeformationTest::RunTest(const FString& Paramet
 			Graph->RecomputeDefinitionOutOfSync();
 			TestFalse(TEXT("Restoring the definition clears the conflict"), Graph->HasSyncConflictWithDefinition());
 		}
-		const bool bStaleFixture = TestFalse(TEXT("The stale-graph fixture starts from a clean graph"), Graph->IsDefinitionOutOfSync());
-		if (bStaleFixture)
-		{
-			// A script or JSON edit changes the definition while the graph has no unapplied edits and no editor
-			// rebuilds it. Committing into that stale graph used to write it back over the external change.
-			Definition->Inputs.Add(TEXT("ExternalCleanInput"));
-			{
-				FPrivateUndoBuffer Undo;
-				TestFalse(TEXT("Commit refuses a graph that was stale against the definition"), Session.CommitProposal(false));
-			}
-			TestTrue(TEXT("The refusal asks for a fresh review"), Session.GetStatus().Contains(TEXT("Review")));
-			TestTrue(TEXT("The refused commit brought the graph up to date"), Graph->FindFeatureNodeByName(TEXT("ExternalCleanInput")) != nullptr);
-			if (!TestTrue(TEXT("Review again after the graph caught up"), Session.BuildProposal())
-				|| !TestTrue(TEXT("Compare again after the graph caught up"), Session.CompareProposal(true)))
-			{
-				AddError(Session.GetStatus());
-				return false;
-			}
-		}
 		{
 			FPrivateUndoBuffer Undo;
 			TestTrue(TEXT("Commit adds graph nodes"), Session.CommitProposal(false));
@@ -735,10 +716,6 @@ bool FRigMapperPoseAuthoringAssetDeformationTest::RunTest(const FString& Paramet
 		URigMapperDefinition* Compiled = NewObject<URigMapperDefinition>();
 		Graph->ApplyToDefinition(Compiled);
 		TestTrue(TEXT("Graph contains authored output"), Compiled->Outputs.Contains(TargetName));
-		if (bStaleFixture)
-		{
-			TestTrue(TEXT("Commit kept the external definition change"), Compiled->Inputs.Contains(TEXT("ExternalCleanInput")));
-		}
 	}
 	// Simulate a legacy loaded manual rule that became ineligible after evidence was replaced.
 	FRigMapperPoseAuthoringSession& ManualRuleFixture = const_cast<FRigMapperPoseAuthoringSession&>(Session.GetSession());

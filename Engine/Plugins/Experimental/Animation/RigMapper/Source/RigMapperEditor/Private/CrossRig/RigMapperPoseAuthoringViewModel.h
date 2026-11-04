@@ -103,8 +103,7 @@ public:
 	bool SetChannelValues(bool bSource, const TArray<TPair<FString, double>>& InValues);
 	void SetChannelIncluded(bool bSource, const FString& InName, bool bIncluded);
 	bool SetMixerWeight(const FString& InName, double InWeight);
-	/** Trims the label; rejects an empty result. */
-	bool SetLabel(const FString& InLabel);
+	void SetLabel(const FString& InLabel);
 	void SetRule(ERigMapperAuthoringRule InRule);
 	bool ResetPose(bool bSource, bool bIncludedOnly);
 	bool SetCurrentPoseAsNeutral();

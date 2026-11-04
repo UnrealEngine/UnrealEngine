@@ -693,21 +693,21 @@ bool FRigMapperPoseAuthoringViewModel::SetMixerWeight(const FString& InName, dou
 	return SetError(TEXT("The source channel no longer exists."));
 }
 
-bool FRigMapperPoseAuthoringViewModel::SetLabel(const FString& InLabel)
+void FRigMapperPoseAuthoringViewModel::SetLabel(const FString& InLabel)
 {
 	// The session codec rejects empty names at save time; rejecting here keeps the failure next
 	// to the field that caused it instead of surfacing later as an unexplained save error.
 	const FString Trimmed = InLabel.TrimStartAndEnd();
 	if (Trimmed.IsEmpty())
 	{
-		return SetError(TEXT("Mapping name must not be empty."));
+		SetError(TEXT("Mapping name must not be empty."));
+		return;
 	}
 	if (!Session.Label.Equals(Trimmed, ESearchCase::CaseSensitive))
 	{
 		Session.Label = Trimmed;
 		MarkEdited(true);
 	}
-	return true;
 }
 
 void FRigMapperPoseAuthoringViewModel::SetRule(ERigMapperAuthoringRule InRule)
@@ -1596,10 +1596,6 @@ bool FRigMapperPoseAuthoringViewModel::CommitProposal(bool bReplaceExistingOutpu
 	{
 		return SetError(TEXT("The definition changed outside the graph while the graph has unapplied edits. Resolve that conflict before committing."));
 	}
-	// A clean graph can still be stale: script and JSON edits write the definition directly, and without an
-	// open editor nothing rebuilds the graph. Committing into it would write the stale graph back over the
-	// external change, so catch up first. A rebuild changes the graph hash, which forces a fresh review.
-	Graph->SyncGraphFromDefinition();
 	if (ProposalGraphHash != ComputeGraphHash())
 	{
 		InvalidateProposal();

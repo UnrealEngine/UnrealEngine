@@ -166,7 +166,7 @@ namespace UE::RigMapper::DefinitionService::Private
 	}
 }
 
-FString URigMapperDefinitionService::DescribeDefinition(URigMapperDefinition* Definition)
+FString FRigMapperDefinitionService::DescribeDefinition(URigMapperDefinition* Definition)
 {
 	if (!Definition)
 	{
@@ -176,7 +176,7 @@ FString URigMapperDefinitionService::DescribeDefinition(URigMapperDefinition* De
 	return FRigMapperGraphPatchService::DescribeDefinition(Definition);
 }
 
-FRigMapperScriptDocumentInfo URigMapperDefinitionService::GetDocument(URigMapperDefinition* Definition)
+FRigMapperScriptDocumentInfo FRigMapperDefinitionService::GetDocument(URigMapperDefinition* Definition)
 {
 	FRigMapperScriptDocumentInfo Info;
 	Info.Definition = Definition;
@@ -209,7 +209,7 @@ FRigMapperScriptDocumentInfo URigMapperDefinitionService::GetDocument(URigMapper
 	return Info;
 }
 
-FRigMapperScriptNodeList URigMapperDefinitionService::ListNodes(URigMapperDefinition* Definition, const FString& NameFilter,
+FRigMapperScriptNodeList FRigMapperDefinitionService::ListNodes(URigMapperDefinition* Definition, const FString& NameFilter,
 	int32 Offset, int32 Limit)
 {
 	using namespace UE::RigMapper::DefinitionService::Private;
@@ -254,7 +254,7 @@ FRigMapperScriptNodeList URigMapperDefinitionService::ListNodes(URigMapperDefini
 	return Result;
 }
 
-FRigMapperScriptValidationReport URigMapperDefinitionService::ValidateDefinition(URigMapperDefinition* Definition)
+FRigMapperScriptValidationReport FRigMapperDefinitionService::ValidateDefinition(URigMapperDefinition* Definition)
 {
 	FRigMapperScriptValidationReport Report;
 	if (!Definition)
@@ -284,7 +284,7 @@ FRigMapperScriptValidationReport URigMapperDefinitionService::ValidateDefinition
 	return Report;
 }
 
-FRigMapperScriptEvaluateResult URigMapperDefinitionService::EvaluateDefinition(URigMapperDefinition* Definition,
+FRigMapperScriptEvaluateResult FRigMapperDefinitionService::EvaluateDefinition(URigMapperDefinition* Definition,
 	const TArray<FRigMapperScriptSample>& Inputs)
 {
 	FRigMapperScriptEvaluateResult Result;
@@ -362,7 +362,7 @@ FRigMapperScriptEvaluateResult URigMapperDefinitionService::EvaluateDefinition(U
 	return Result;
 }
 
-FRigMapperScriptAssetList URigMapperDefinitionService::ListDefinitions(const FString& PathFilter)
+FRigMapperScriptAssetList FRigMapperDefinitionService::ListDefinitions(const FString& PathFilter)
 {
 	FRigMapperScriptAssetList Result;
 	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();

@@ -10,7 +10,6 @@
 #include "SGraphNode.h"
 #include "SGraphPanel.h"
 #include "EdGraph/EdGraphPin.h"
-#include "EdGraphNode_Comment.h"
 #include "Algo/StableSort.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigMapperDefinitionEditorGraph)
@@ -199,29 +198,10 @@ void URigMapperDefinitionEditorGraph::RebuildGraph()
 {
 	// Construction links pins through the same code paths as user edits; without the guard they would
 	// mark the rebuilt graph as holding unapplied changes when it exactly matches the definition.
-	// Comments survive the rebuild but the nodes they enclose are recreated elsewhere, so remember each
-	// comment's contents by node identity until the next layout can refit it.
-	TMap<TWeakObjectPtr<UEdGraphNode_Comment>, TArray<FRebuiltNodeKey>> CommentKeys;
-	for (const TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>& CommentContent : CollectCommentContents())
-	{
-		TArray<FRebuiltNodeKey>& Keys = CommentKeys.Add(CommentContent.Key);
-		for (const UEdGraphNode* Node : CommentContent.Value)
-		{
-			const URigMapperDefinitionEditorGraphNode* RigMapperNode = CastChecked<URigMapperDefinitionEditorGraphNode>(Node);
-			Keys.Emplace(RigMapperNode->GetNodeType(), RigMapperNode->NodeName);
-		}
-	}
-	RebuiltCommentContents = MoveTemp(CommentKeys);
-
 	bIsRebuildingGraph = true;
-	RemoveDefinitionNodes();
+	RemoveAllNodes();
 	ConstructNodes();
 	bIsRebuildingGraph = false;
-	// Fit now as well, in case no layout runs before the graph is shown or read.
-	for (const TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>& CommentContent : CollectCommentContents())
-	{
-		URigMapperDefinitionEditorGraphSchema::FitCommentAroundNodes(CommentContent.Key, CommentContent.Value);
-	}
 	SetDefinitionOutOfSync(false);
 	if (WeakDefinition.IsValid())
 	{
@@ -1057,11 +1037,6 @@ void URigMapperDefinitionEditorGraph::LayoutNodes() const
 		}
 	}
 
-	// Comments are sized around nodes only when created, so record what each one encloses now and
-	// refit it after the nodes move; otherwise the boxes stay put while their contents are rearranged.
-	const TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>> CommentContents = CollectCommentContents();
-	RebuiltCommentContents.Reset();
-
 	double InputsMaxWidth = 0;
 
 	const int32 InputMarginX = 50;
@@ -1133,73 +1108,18 @@ void URigMapperDefinitionEditorGraph::LayoutNodes() const
 	LayoutOrphanNodes(MultiplyNodes);
 	LayoutOrphanNodes(InputNodes);
 	LayoutOrphanNodes(NullOutputNodes, MaxPosX + OutputMarginX);
-
-	for (const TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>& CommentContent : CommentContents)
-	{
-		URigMapperDefinitionEditorGraphSchema::FitCommentAroundNodes(CommentContent.Key, CommentContent.Value);
-	}
 }
 
-TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>> URigMapperDefinitionEditorGraph::CollectCommentContents() const
+void URigMapperDefinitionEditorGraph::RemoveAllNodes()
 {
-	TArray<TPair<UEdGraphNode_Comment*, TArray<UEdGraphNode*>>> CommentContents;
-	for (UEdGraphNode* Node : Nodes)
-	{
-		UEdGraphNode_Comment* CommentNode = Cast<UEdGraphNode_Comment>(Node);
-		if (!CommentNode)
-		{
-			continue;
-		}
-		const TArray<FRebuiltNodeKey>* RebuiltKeys = RebuiltCommentContents.Find(CommentNode);
-		const FSlateRect CommentRect(CommentNode->NodePosX, CommentNode->NodePosY,
-			CommentNode->NodePosX + CommentNode->NodeWidth, CommentNode->NodePosY + CommentNode->NodeHeight);
-		TArray<UEdGraphNode*> EnclosedNodes;
-		for (UEdGraphNode* OtherNode : Nodes)
-		{
-			const URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(OtherNode);
-			if (!RigMapperNode)
-			{
-				continue;
-			}
-			bool bEnclosed = false;
-			if (RebuiltKeys)
-			{
-				// Positions after a rebuild say nothing about the comment, so match the recorded nodes by identity.
-				bEnclosed = RebuiltKeys->ContainsByPredicate([RigMapperNode](const FRebuiltNodeKey& Key)
-				{
-					return Key.Key == RigMapperNode->GetNodeType() && Key.Value.Equals(RigMapperNode->NodeName, ESearchCase::CaseSensitive);
-				});
-			}
-			else
-			{
-				const FVector2D NodeCenter = FVector2D(RigMapperNode->NodePosX, RigMapperNode->NodePosY) + RigMapperNode->GetDimensions() * 0.5;
-				bEnclosed = CommentRect.ContainsPoint(FVector2f(NodeCenter));
-			}
-			if (bEnclosed)
-			{
-				EnclosedNodes.Add(OtherNode);
-			}
-		}
-		if (!EnclosedNodes.IsEmpty())
-		{
-			CommentContents.Emplace(CommentNode, MoveTemp(EnclosedNodes));
-		}
-	}
-	return CommentContents;
-}
-
-void URigMapperDefinitionEditorGraph::RemoveDefinitionNodes()
-{
-	// Comment boxes exist only in the graph, so ConstructNodes cannot recreate them from the definition.
 	TArray<UEdGraphNode*> NodesToRemove = Nodes;
-	NodesToRemove.RemoveAll([](const UEdGraphNode* Node) { return Node && Node->IsA<UEdGraphNode_Comment>(); });
 	
 	for (int32 NodeIndex = 0; NodeIndex < NodesToRemove.Num(); ++NodeIndex)
 	{
 		RemoveNode(NodesToRemove[NodeIndex]);
 	}
 
-	Nodes.RemoveAll([](const UEdGraphNode* Node) { return !Node || !Node->IsA<UEdGraphNode_Comment>(); });
+	Nodes.Reset();
 	InputNodes.Reset();
 	SDKNodes.Reset();
 	WSNodes.Reset();
