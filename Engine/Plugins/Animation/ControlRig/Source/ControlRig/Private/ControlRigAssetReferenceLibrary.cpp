@@ -2,6 +2,7 @@
 
 #include "ControlRigAssetReferenceLibrary.h"
 #include "ControlRig.h"
+#include "ControlRigRuntimeAsset.h"
 
 bool UControlRigAssetReferenceLibrary::IsControlRigStrongReferenceValid(const FControlRigAssetStrongReference& InRef)
 {
@@ -43,6 +44,21 @@ FControlRigAssetSoftReference UControlRigAssetReferenceLibrary::GetSoftReference
 FControlRigAssetStrongReference UControlRigAssetReferenceLibrary::Conv_ClassToControlRigStrongReference(TSubclassOf<UControlRig> InClass)
 {
 	return FControlRigAssetStrongReference(InClass);
+}
+
+FControlRigAssetStrongReference UControlRigAssetReferenceLibrary::Conv_RuntimeAssetToControlRigStrongReference(UControlRigRuntimeAsset* InAsset)
+{
+	return FControlRigAssetStrongReference(TObjectPtr<UControlRigRuntimeAsset>(InAsset));
+}
+
+FControlRigAssetSoftReference UControlRigAssetReferenceLibrary::Conv_SoftRuntimeAssetToControlRigSoftReference(TSoftObjectPtr<UControlRigRuntimeAsset> InAsset)
+{
+	return FControlRigAssetSoftReference(InAsset);
+}
+
+FControlRigAssetSoftReference UControlRigAssetReferenceLibrary::Conv_SoftClassToControlRigSoftReference(TSoftClassPtr<UControlRig> InClass)
+{
+	return FControlRigAssetSoftReference(InClass);
 }
 
 bool UControlRigAssetReferenceLibrary::EqualEqual_ControlRigAssetSoftReference(const FControlRigAssetSoftReference& A, const FControlRigAssetSoftReference& B)

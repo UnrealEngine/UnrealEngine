@@ -43,6 +43,7 @@ public:
 	FTopLevelAssetPath ControlRigBlueprintClassPath;
 #endif
 	FTopLevelAssetPath ControlRigBlueprintGeneratedClassPath;
+	FTopLevelAssetPath ControlRigRuntimeAssetPath;
 };
 
 } // end namespace
