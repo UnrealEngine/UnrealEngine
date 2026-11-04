@@ -1162,13 +1162,16 @@ namespace UE::WebGPU
 					const FResolved& R = Resolved[Other];
 					// an unbound or unaligned view reads as empty: count 0, and the shader's loads of an empty array return zero
 					const uint64 Size = R.Buffer && (R.Offset & 3) == 0 ? (R.Size & ~uint64(3)) : 0;
-					Header[2 * Source.UniformSize] = uint32(Cursor / 4);
+					// Slots bound to the same range (Niagara binds many to one shared default buffer) read one copy of it
+					const FStageGroup::FGatherCopy* Same = Size ? Copies.FindByPredicate([&R, Size](const FStageGroup::FGatherCopy& Copy)
+						{ return Copy.Source == R.Buffer && Copy.SourceOffset == R.Offset && Copy.Size == Size; }) : nullptr;
+					Header[2 * Source.UniformSize] = uint32((Same ? Same->DestinationOffset : Cursor) / 4);
 					Header[2 * Source.UniformSize + 1] = uint32(Size / 4);
-					if (Size)
+					if (Size && !Same)
 					{
 						Copies.Add({ R.Buffer, R.Offset, nullptr, Cursor, Size });
+						Cursor = Align(Cursor + Size, uint64(16));
 					}
-					Cursor = Align(Cursor + Size, uint64(16));
 				}
 				WGPUBuffer GatherBuffer = nullptr;
 				uint64 GatherOffset = 0;

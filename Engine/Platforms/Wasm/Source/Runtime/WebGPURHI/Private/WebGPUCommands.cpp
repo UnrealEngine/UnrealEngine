@@ -633,8 +633,11 @@ namespace
 		return true;
 	}
 
-	/** Pass: the dispatch's compute pass; a new one when the stage's gathered arrays are copied first (outside any pass) */
-	bool PrepareDispatch(WGPUComputePassEncoder& Pass, bool bIndirect = false)
+	/**
+	 * OutPass: the dispatch's compute pass, begun after the stage's gathered arrays are copied in (copies run outside any pass),
+	 * so a gathered dispatch never begins a pass only to end it empty. Set only when this returns true.
+	 */
+	bool PrepareDispatch(WGPUComputePassEncoder& OutPass, bool bIndirect = false)
 	{
 		FExecState& S = Exec();
 		FWebGPUShaderData* CS = WebGPUGetShaderData(S.ComputeShader.GetReference());
@@ -642,6 +645,8 @@ namespace
 		{
 			return false;
 		}
+		EndRenderWork();
+		EnsureEncoder();
 		FStageGroup Group;
 		BuildStageGroup(CS, 2, WGPUShaderStage_Compute, Group);
 		if (Group.bOverLimit)
@@ -654,9 +659,12 @@ namespace
 			for (const FStageGroup::FGatherCopy& Copy : Group.GatherCopies)
 			{
 				wgpuCommandEncoderCopyBufferToBuffer(S.Encoder, Copy.Source, Copy.SourceOffset, Copy.Destination, Copy.DestinationOffset, Copy.Size);
+				FSubmitStats::Add(EStat::GatherBytes, Copy.Size);
 			}
-			Pass = ComputePassForDispatch();
+			FSubmitStats::Add(EStat::GatherCopies, Group.GatherCopies.Num());
 		}
+		WGPUComputePassEncoder Pass = ComputePassForDispatch();
+		OutPass = Pass;
 		if (Tracing())
 		{
 			UE_LOGF(LogWebGPU, Display, "TRACE   dispatch%ls CS %hs entries %d @ %ls", bIndirect ? TEXT(" indirect") : TEXT(""), *CS->EntryPoint, Group.Entries.Num(), *BreadcrumbPath());
@@ -1924,7 +1932,7 @@ void FWebGPUCommandContext::RHIDispatchComputeShader(uint32 ThreadGroupCountX, u
 	GWebGPUExecutor.Enqueue([ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ, Pending = TakePending()]() mutable
 	{
 		Pending.Apply();   // w167 (fold)
-		WGPUComputePassEncoder Pass = ComputePassForDispatch();
+		WGPUComputePassEncoder Pass = nullptr;
 		if (PrepareDispatch(Pass))
 		{
 			wgpuComputePassEncoderDispatchWorkgroups(Pass, ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
@@ -1938,7 +1946,7 @@ void FWebGPUCommandContext::RHIDispatchIndirectComputeShader(FRHIBuffer* Argumen
 	GWebGPUExecutor.Enqueue([Args = TRefCountPtr<FRHIBuffer>(ArgumentBuffer), ArgumentOffset, Pending = TakePending()]() mutable
 	{
 		Pending.Apply();   // w167 (fold)
-		WGPUComputePassEncoder Pass = ComputePassForDispatch();
+		WGPUComputePassEncoder Pass = nullptr;
 		if (PrepareDispatch(Pass, true))
 		{
 			FSubmitStats::Add(EStat::DispatchesIndirect);
