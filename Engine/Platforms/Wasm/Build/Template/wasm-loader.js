@@ -283,9 +283,12 @@ async function swKilled() {
   if (window.ueDisplayHz) defaults.push('-ini:Engine:[ConsoleVariables]:t.MaxFPS=' + window.ueDisplayHz);
   // The stage's UECommandLine.txt (UAT writes it: the map and the project's arguments), as a native game reads it. The query's
   // arguments go first: UE takes a map only from the first token and reads a flag's first occurrence, so ?args=/Game/Maps/X
-  // opens that map and a query flag overrides a staged one or a default. -project= is a native path, left out
+  // opens that map and a query flag overrides a staged one or a default. -project= is left out for a game built for its
+  // project; a Blueprint-only project runs the engine's UnrealGame, which has no project of its own and reads it from
+  // -project= (the staged ../../../<Project>/<Project>.uproject, a path in the page's file system)
   const staged = await fetch('UECommandLine.txt', { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
-  const stagedArgs = splitArgs(staged).filter((a) => !/^-project=/i.test(a));
+  const engineGame = pageMeta('ue-game') === 'UnrealGame';
+  const stagedArgs = splitArgs(staged).filter((a) => engineGame || !/^-project=/i.test(a));
   const queryArgs = linkArgs(splitArgs(query.get('args') || ''));
   const isMap = (a) => a && !a.startsWith('-');
   const map = isMap(queryArgs[0]) ? queryArgs.shift() : isMap(stagedArgs[0]) ? stagedArgs.shift() : null;

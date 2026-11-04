@@ -32,6 +32,13 @@ struct FWasmPlatformProcess : public FGenericPlatformProcess
 	{
 	}
 
+	/**
+	 * The project the game runs, for main() before the file systems mount: the name the binary was built for, or, for the
+	 * engine's UnrealGame (a Blueprint-only project), the project that -project=<path>.uproject names. The directories
+	 * below (base, Saved, user) follow it.
+	 */
+	static CORE_API const ANSICHAR* ResolveProjectName(int32 ArgC, ANSICHAR* ArgV[]);
+
 	static CORE_API const TCHAR* BaseDir();
 	static CORE_API const TCHAR* UserDir();
 	static CORE_API const TCHAR* UserSettingsDir();

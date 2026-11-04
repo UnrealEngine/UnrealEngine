@@ -20,7 +20,8 @@ int main(int ArgC, char* ArgV[])
 	emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
 		[](void*) { FTaskTagScope::SetTagNone(); }, nullptr);
 
-	FWasmStartup::MountFileSystems(UE_STRINGIZE(UE_WASM_PROJECT_NAME));
+	// The project this binary was built for; the engine's UnrealGame (a Blueprint-only project) takes it from -project=
+	FWasmStartup::MountFileSystems(FWasmPlatformProcess::ResolveProjectName(ArgC, ArgV));
 
 	// The command line from argv (the page passes ?args= as arguments), quoting arguments with spaces
 	FString CommandLine;

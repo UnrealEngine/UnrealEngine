@@ -106,20 +106,39 @@ public class WasmPlatform : Platform
 
 	public override void GetFilesToDeployOrStage(ProjectParams Params, DeploymentContext SC)
 	{
-		// The game's .js and .wasm (and .symbols) are the receipt's build products
+		// The game's .js and .wasm (and .symbols) are the receipt's build products. A Blueprint-only project runs the engine's
+		// UnrealGame, whose receipt is in Engine/Binaries/Wasm: its files are staged in <Project>/Binaries/Wasm instead, where the
+		// page loads the game from and where the game's base directory is (the game takes the project's name from -project=)
+		bool bEngineGame = !SC.IsCodeBasedProject;
+		StagedFileReference InProject(FileReference File) => new StagedFileReference($"{SC.ShortProjectName}/Binaries/Wasm/{File.GetFileName()}");
 		foreach (StageTarget Target in SC.StageTargets)
 		{
-			SC.StageBuildProductsFromReceipt(Target.Receipt, Target.RequireFilesExist, Params.bTreatNonShippingBinariesAsDebugFiles);
+			if (!bEngineGame)
+			{
+				SC.StageBuildProductsFromReceipt(Target.Receipt, Target.RequireFilesExist, Params.bTreatNonShippingBinariesAsDebugFiles);
+			}
 			// The receipt lists only the .js: em++ writes the .wasm (and the Shipping .symbols map) beside it
 			foreach (BuildProduct Product in Target.Receipt.BuildProducts.Where(x => x.Path.HasExtension(".js")))
 			{
+				if (bEngineGame)
+				{
+					SC.StageFile(StagedFileType.NonUFS, Product.Path, InProject(Product.Path));
+				}
 				foreach (string Extension in new[] { ".wasm", ".js.symbols" })
 				{
 					FileReference Sibling = Product.Path.ChangeExtension(Extension);
 					if (FileReference.Exists(Sibling))
 					{
 						// The symbol map is a debug file: staged for symbolizing, never in the download set
-						SC.StageFile(Extension == ".js.symbols" ? StagedFileType.DebugNonUFS : StagedFileType.NonUFS, Sibling);
+						StagedFileType Type = Extension == ".js.symbols" ? StagedFileType.DebugNonUFS : StagedFileType.NonUFS;
+						if (bEngineGame)
+						{
+							SC.StageFile(Type, Sibling, InProject(Sibling));
+						}
+						else
+						{
+							SC.StageFile(Type, Sibling);
+						}
 					}
 				}
 			}
