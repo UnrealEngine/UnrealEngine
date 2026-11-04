@@ -8,9 +8,8 @@
 #include "VVMSocketUtil.h"
 #include "VVMTlsSocket.h"
 
-#include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
-#include "Experimental/Async/ConditionVariable.h"
+#include "HAL/Runnable.h"
 
 #include "Dom/JsonValue.h"
 
@@ -21,6 +20,8 @@
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMUniqueString.h"
+
+#include <atomic>
 
 namespace Verse::SocketDebugger
 {
@@ -49,34 +50,29 @@ struct FThread
 	const FNativeFrame* NativeFrame;
 };
 
-struct FClient final
+struct FClient final : FRunnable
 {
-	// Debug adapters must connect with TLS if `TlsContext` is not `nullptr`.
-	FClient(FUniqueSocket ServerSocket, TSharedPtr<FTlsContext> TlsContext)
+	// Debug adapters must connect with TLS if `TlsContext` is non-null.
+	FClient(
+		FUniqueSocket ServerSocket,
+		TSharedPtr<FTlsContext> TlsContext,
+		UE::FMutex& StopMutex,
+		UE::FConditionVariable& StopConditionVariable)
 		: ServerSocket{::MoveTemp(ServerSocket)}
 		, TlsContext{::MoveTemp(TlsContext)}
+		, StopMutex{StopMutex}
+		, StopConditionVariable{StopConditionVariable}
+		, State{EState::Disconnect}
 	{
 	}
 
-	// Accepts and serves debug adapters until `Close`d.  Run on the receive thread.
-	void RunRecv();
+	uint32 Run() override;
 
-	// Sends `PendingSends` until `Close`d.  Run on the send thread, so that no other thread blocks on the network.
-	void RunSend();
+	bool SendStoppedEvent(FAccessContext, const FOp&, VFrame&, VTask&, uint32 HitBreakpointId);
 
-	// Called by the interpreter at each op while attached.  Stops it until resumed, if it should stop there.
-	void Notify(FRunningContext, const FOp&, VFrame&, VTask&);
+	bool SendStoppedEvent(FAccessContext, const FOp&, VFrame&, VTask&, const FString& Reason);
 
-	// Waits until a debug adapter has attached and configured its first breakpoints.
-	void WaitForAttach();
-
-	// Records each line of `Procedure`'s code, and verifies breakpoints there.  May be called from any thread, so
-	// doesn't allocate cells or send.
-	void AddLocations(VProcedure&);
-
-	// Forgets the locations of procedures that are no longer live, and unverifies breakpoints left without any.  Called
-	// during census.
-	void ConductCensus();
+	TOptional<FHitBreakpoint> FindBreakpoint(VUniqueString& FilePath, const FLocation&);
 
 	enum class EState
 	{
@@ -88,14 +84,21 @@ struct FClient final
 		Disconnect
 	};
 
+	EState GetState() const
+	{
+		return State;
+	}
+
 	// Whether a debug adapter has connected and configured its first breakpoints, without having since been detached.
-	// Changes before contexts are marked as having a debugger or not.
-	bool IsAttached();
+	// Changes before contexts are marked as having a debugger or not, and before notifying `StopConditionVariable`.
+	// Becomes false only while holding `StopMutex`.
+	bool IsAttached() const
+	{
+		return State != EState::Disconnect;
+	}
 
 	int32 AllocateValue(FAccessContext, VValue);
-
 	int32 AllocateCell(FAccessContext, VCell&);
-
 	int32 AllocateObject(FAccessContext, UObject*);
 
 	template <typename TVisitor>
@@ -106,7 +109,7 @@ struct FClient final
 	void Destroy();
 
 private:
-	// Waits for a debug adapter to connect and configure its first breakpoints.  `false` if `Close`d.
+	// Waits for a debug adapter to connect and configure its first breakpoints.  False once `Close`d.
 	bool Connect(FIOContext);
 
 	bool Configure(FIOContext, ISocket&);
@@ -117,46 +120,23 @@ private:
 	// Forgets the debug adapter, resuming the interpreter if it is stopped.
 	void Detach();
 
-	void SendResponse(const FString& Type, uint32 Seq, uint32 RequestSeq, TSharedPtr<FJsonObject> Body = nullptr);
+	bool SendResponse(const FString& Type, uint32 Seq, uint32 RequestSeq, TSharedPtr<FJsonObject> Body = nullptr);
 
-	void SendErrorResponse(const FString& Type, uint32 Seq, uint32 RequestSeq, const FString& Message);
+	bool SendErrorResponse(const FString& Type, uint32 Seq, uint32 RequestSeq, const FString& Message);
 
-	void SetBreakpointsResponse(FRunningContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
+	bool SetBreakpointsResponse(FRunningContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
 
-	// Records that `Procedure` has code at `Location` in `FilePath`, and verifies breakpoints there.  Called while
-	// holding `Mutex`.
-	void AddLocation(VFilePath& FilePath, const FLocation&, VProcedure&);
+	bool ContinueResponse(uint32 Seq, uint32 RequestSeq, EState NewState, const FString& NewStateName);
 
-	// Whether live code is at the location in the source that breakpoints are set in.  Called while holding `Mutex`.
-	bool HasCodeAt(FAccessContext, VSourcePath& SourcePath, const FLocation&);
+	bool PauseResponse(uint32 Seq, uint32 RequestSeq);
 
-	// The id of a breakpoint at the location in the file path, if any.  Called while holding `Mutex`.
-	TOptional<FHitBreakpoint> FindBreakpoint(VFilePath& FilePath, const FLocation&);
+	bool ThreadsResponse(FRunningContext, uint32 Seq, uint32 RequestSeq);
 
-	// Records the location of the interpreter, returning false if it was already there.  Called while holding `Mutex`.
-	bool SetPrevLocation(VFrame&, const FLocation&);
-
-	bool IsCallerOf(FRunningContext, const VFrame& Caller, const FOp&, VFrame&, VTask&);
-
-	// Sends a stopped event and waits until resumed, including by `Detach`.  Called while holding `Mutex`, which
-	// waiting releases.
-	void Stop(FAccessContext, const FOp&, VFrame&, VTask&, const FLocation&, const TCHAR* Reason, TOptional<FHitBreakpoint> = {});
-
-	// Sends an event or response, by adding it to `PendingSends` for `RunSend`, which sends them in order.  May be called
-	// from any thread, including the collector's, since it doesn't block.
-	void SendJson(TSharedRef<FJsonObject>);
-
-	void SendBreakpointChangedEvent(const FBreakpoint&);
-
-	void ContinueResponse(uint32 Seq, uint32 RequestSeq, EState NewState, const FString& NewStateName);
-
-	void PauseResponse(uint32 Seq, uint32 RequestSeq);
-
-	void ThreadsResponse(FRunningContext, uint32 Seq, uint32 RequestSeq);
+	int32 FillThreads(FAccessContext, const FOp&, VFrame&, VTask&);
 
 	TArray<TSharedPtr<FJsonValue>> GetThreads();
 
-	void StackTraceResponse(FRunningContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
+	bool StackTraceResponse(FRunningContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
 
 	TArray<TSharedPtr<FJsonValue>> ToStackFrames(
 		FRunningContext,
@@ -173,9 +153,16 @@ private:
 		const FNativeFrame*,
 		TArray<TSharedPtr<FJsonValue>>& Result);
 
-	void ScopesResponse(FAccessContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
+	bool ScopesResponse(FAccessContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
 
-	void VariablesResponse(FRunningContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
+	bool VariablesResponse(FRunningContext, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request);
+
+	int32 AllocateThread(
+		FAccessContext,
+		const FOp&,
+		VFrame&,
+		VTask&,
+		const FNativeFrame*);
 
 	bool TryGetThread(
 		int32 ThreadId,
@@ -194,8 +181,9 @@ private:
 
 	bool TryGetVariablesReference(const FJsonObject& Object, FStringView FieldName, int32& Result);
 
-	// Called while holding `Mutex`.
 	void ClearVariablesReferences();
+
+	bool SendJsonObject(const TSharedRef<FJsonObject>&);
 
 	TUniquePtr<ISocket> MakeSocket(FUniqueSocket Socket);
 
@@ -203,65 +191,51 @@ private:
 
 	TSharedPtr<FTlsContext> TlsContext;
 
-	// Only written by the receive thread, which therefore reads it without `SendMutex`.  Shared, so that `RunSend` can
-	// finish sending to it after `Detach` forgets it.
-	TSharedPtr<ISocket> ClientSocket;
+	// Sending to `ClientSocket` is guarded with a lock, though `ISocket`
+	// allows concurrent `Send`s.  `send`s of the header (size) and body must
+	// not have interleaved `send`s.  Note that `recv`s need not be similarly
+	// guarded, as `recv`s only occur on the debugger client thread.  Also
+	// guards `bClosed`.
+	FCriticalSection ClientSocketCriticalSection;
+	TUniquePtr<ISocket> ClientSocket;
 
-	// Set by `Close`, after which `Connect` stops accepting and `RunSend` returns.
+	// Set by `Close`, after which `Connect` stops accepting.
 	bool bClosed{false};
 
-	// Guards the debugger's state, everything below up to `SendMutex`.  Taken before `SendMutex`, and never held while
-	// allocating cells or blocking, other than by `Stop` and `WaitForAttach`, whose waits release it.
-	UE::FMutex Mutex;
+	UE::FMutex& StopMutex;
+	UE::FConditionVariable& StopConditionVariable;
 
-	UE::FConditionVariable StopConditionVariable;
-
-	UE::FConditionVariable AttachConditionVariable;
-
-	EState State{EState::Disconnect};
-
-	uint32 NextBreakpointId{0};
-
+	FCriticalSection BreakpointsCriticalSection;
+	uint64 NumBreakpoints{0};
 	FBreakpoints Breakpoints;
 
-	// The procedures with code at each location, in any file path.  Weak, so read through `RunWeakReadBarrier`, other
-	// than during census, which removes the dead.
-	TMap<FLocation, TArray<VProcedure*>> Locations;
+	std::atomic<EState> State;
 
-	// Threads referenced while the interpreter is stopped, and cleared when it resumes.
+	FCriticalSection VariablesReferencesCriticalSection;
+	// `VTask`s referenced while the interpreter is suspended and cleared when
+	// the interpreter resumes.
 	TArray<FThread> Threads;
-
-	// `FFrame`s referenced while the interpreter is stopped, and cleared when it resumes.
+	// `FFrame`s referenced while the interpreter is suspended and cleared when
+	// the interpreter resumes.
 	TArray<Debugger::FFrame> Frames;
-
-	// `VCell`s and `UObject`s referenced while the interpreter is stopped, and cleared when it resumes.
+	// `VCell`s and `UObject`s referenced while the interpreter is suspended and cleared when
+	// the interpreter resumes.
 	TArray<TWriteBarrier<VValue>> Values;
-
-	// Where the interpreter last was, and last stopped, for stepping.  Reset by `Detach`.  The frames are weak, so that
-	// they don't keep old code alive, which is fine since they're only compared by identity.  Census clears them once
-	// dead, before their addresses can be reused.
-	VFrame* PrevFrame{nullptr};
-	FLocation PrevLocation{0};
-	VFrame* PrevStoppedFrame{nullptr};
-	FLocation PrevStoppedLocation{0};
-
-	// Guards `PendingSends`, `ClientSocket` and `bClosed`.  Taken last, and never held while blocking.
-	// `SendConditionVariable` is notified when a send is added or `bClosed` is set.
-	UE::FMutex SendMutex;
-	UE::FConditionVariable SendConditionVariable;
-
-	// Events and responses for `RunSend` to send.
-	TArray<TSharedRef<FJsonObject>> PendingSends;
 };
 
 template <typename TVisitor>
 inline void Visit(TVisitor& Visitor, FClient& Value)
 {
-	UE::TUniqueLock Lock{Value.Mutex};
-	Visitor.Visit(Value.Breakpoints, TEXT("Breakpoints"));
-	Visitor.Visit(Value.Threads, TEXT("Threads"));
-	Visitor.Visit(Value.Frames, TEXT("Frames"));
-	Visitor.Visit(Value.Values, TEXT("Values"));
+	{
+		UE::TUniqueLock Lock{Value.BreakpointsCriticalSection};
+		Visitor.Visit(Value.Breakpoints, TEXT("Breakpoints"));
+	}
+	{
+		UE::TUniqueLock Lock{Value.VariablesReferencesCriticalSection};
+		Visitor.Visit(Value.Threads, TEXT("Threads"));
+		Visitor.Visit(Value.Frames, TEXT("Frames"));
+		Visitor.Visit(Value.Values, TEXT("Values"));
+	}
 }
 } // namespace Verse::SocketDebugger
 

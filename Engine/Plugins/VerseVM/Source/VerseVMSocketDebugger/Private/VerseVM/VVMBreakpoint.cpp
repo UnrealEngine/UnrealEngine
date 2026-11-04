@@ -3,6 +3,11 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VVMBreakpoint.h"
+#include "VVMStringUtil.h"
+
+#include "Misc/Paths.h"
+
+#include "HAL/FileManager.h"
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -19,21 +24,44 @@ VUniqueString& ToUniqueString(TContext&& Context, const FString& Arg)
 	return VUniqueString::New(::Forward<TContext>(Context), FUtf8StringView{StringCast<UTF8CHAR>(*Arg).Get()});
 }
 
-SocketDebugger::VSourcePath* TryGetSourcePath(FRunningContext Context, const FJsonObject& Object)
+VUniqueString* TryGetSourcePath(FRunningContext Context, const FJsonObject& Object)
 {
 	const TSharedPtr<FJsonObject>* SourceObject;
 	if (!Object.TryGetObjectField(TEXT("source"), SourceObject))
 	{
 		return {};
 	}
-	FString SourcePath;
-	if (!(*SourceObject)->TryGetStringField(TEXT("path"), SourcePath))
+	FString FilePath;
+	if (!(*SourceObject)->TryGetStringField(TEXT("path"), FilePath))
 	{
 		return {};
 	}
+	FString SourcePath = SocketDebugger::GetSourcePath(FilePath);
 	return &ToUniqueString(Context, SourcePath);
 }
 } // namespace
+
+FString SocketDebugger::GetSourcePath(const FString& FilePath)
+{
+	FString Result = FPaths::FindCorrectCase(FilePath);
+	FPaths::NormalizeFilename(Result);
+	return Result;
+}
+
+FString SocketDebugger::GetSourcePath(VUniqueString& FilePath)
+{
+	return GetSourcePath(ToString(FilePath));
+}
+
+VUniqueString& SocketDebugger::GetSourcePath(FAllocationContext Context, const FString& FilePath)
+{
+	return ToUniqueString(Context, GetSourcePath(FilePath));
+}
+
+VUniqueString& SocketDebugger::GetSourcePath(FAllocationContext Context, VUniqueString& FilePath)
+{
+	return GetSourcePath(Context, ToString(FilePath));
+}
 
 TOptional<SocketDebugger::FBreakpoints> SocketDebugger::ToFirstBreakpoints(FRunningContext Context, const FJsonValue& Value)
 {
@@ -42,7 +70,7 @@ TOptional<SocketDebugger::FBreakpoints> SocketDebugger::ToFirstBreakpoints(FRunn
 	{
 		return {};
 	}
-	TMap<TWriteBarrier<VSourcePath>, TArray<FBreakpoint>> BySource;
+	FBreakpoints FirstBreakpoints;
 	for (const TSharedPtr<FJsonValue>& Element : *Array)
 	{
 		const TSharedPtr<FJsonObject>* Object;
@@ -50,7 +78,7 @@ TOptional<SocketDebugger::FBreakpoints> SocketDebugger::ToFirstBreakpoints(FRunn
 		{
 			continue;
 		}
-		VSourcePath* SourcePath = TryGetSourcePath(Context, **Object);
+		VUniqueString* SourcePath = TryGetSourcePath(Context, **Object);
 		if (!SourcePath)
 		{
 			continue;
@@ -67,49 +95,9 @@ TOptional<SocketDebugger::FBreakpoints> SocketDebugger::ToFirstBreakpoints(FRunn
 		{
 			continue;
 		}
-		BySource.FindOrAdd(TWriteBarrier{Context, *SourcePath}).Emplace(Id, FLocation{Line});
-	}
-	FBreakpoints FirstBreakpoints;
-	for (auto& [SourcePath, SourcePathBreakpoints] : BySource)
-	{
-		FirstBreakpoints.Set(SourcePath, ::MoveTemp(SourcePathBreakpoints));
+		FirstBreakpoints.FindOrAdd(TWriteBarrier{Context, *SourcePath}).Emplace(Id, FLocation{Line});
 	}
 	return FirstBreakpoints;
-}
-
-void SocketDebugger::FBreakpoints::Set(const TWriteBarrier<VSourcePath>& SourcePath, TArray<FBreakpoint> Breakpoints)
-{
-	VSourcePath* Key = SourcePath.Get();
-	if (auto I = Find(*Key))
-	{
-		for (const FBreakpoint& Breakpoint : *I)
-		{
-			if (auto J = ByLocation.Find(Breakpoint.Location))
-			{
-				J->RemoveAll([Key](const TPair<VSourcePath*, int32>& Arg) { return Arg.Key == Key; });
-				if (J->IsEmpty())
-				{
-					ByLocation.Remove(Breakpoint.Location);
-				}
-			}
-		}
-	}
-	for (auto First = Breakpoints.GetData(), Last = First + Breakpoints.Num(), I = First; I != Last; ++I)
-	{
-		ByLocation.FindOrAdd(I->Location).Emplace(Key, I - First);
-	}
-	BySource.FindOrAdd(SourcePath) = ::MoveTemp(Breakpoints);
-}
-
-void SocketDebugger::FBreakpoints::Reset()
-{
-	BySource.Reset();
-	ByLocation.Reset();
-}
-
-TArray<SocketDebugger::FBreakpoint>* SocketDebugger::FBreakpoints::Find(VSourcePath& SourcePath)
-{
-	return BySource.FindByHash(GetTypeHash(SourcePath), &SourcePath);
 }
 
 TOptional<SocketDebugger::FBreakpoint> SocketDebugger::ToBreakpoint(const FJsonValue& Value)
@@ -127,11 +115,11 @@ TOptional<SocketDebugger::FBreakpoint> SocketDebugger::ToBreakpoint(const FJsonV
 	return FBreakpoint{0, FLocation{Line}};
 }
 
-TOptional<TPair<TWriteBarrier<SocketDebugger::VSourcePath>, TArray<SocketDebugger::FBreakpoint>>> SocketDebugger::ToBreakpoints(
+TOptional<TTuple<TWriteBarrier<VUniqueString>, SocketDebugger::FSourcePathBreakpoints>> SocketDebugger::ToBreakpoints(
 	FRunningContext Context,
 	const FJsonObject& Object)
 {
-	VSourcePath* SourcePath = TryGetSourcePath(Context, Object);
+	VUniqueString* SourcePath = TryGetSourcePath(Context, Object);
 	if (!SourcePath)
 	{
 		return {};
@@ -151,16 +139,17 @@ TOptional<TPair<TWriteBarrier<SocketDebugger::VSourcePath>, TArray<SocketDebugge
 		}
 		Breakpoints.Emplace(::MoveTemp(*Breakpoint));
 	}
-	return TPair<TWriteBarrier<VSourcePath>, TArray<FBreakpoint>>{
+	return TTuple<TWriteBarrier<VUniqueString>, FSourcePathBreakpoints>{
 		TWriteBarrier{Context, *SourcePath},
-		::MoveTemp(Breakpoints)};
+		::MoveTemp(Breakpoints)
+    };
 }
 
 TSharedRef<FJsonObject> SocketDebugger::ToJsonObject(const FBreakpoint& Breakpoint)
 {
 	TSharedRef<FJsonObject> Result = ::MakeShared<FJsonObject>();
 	Result->SetNumberField(TEXT("id"), Breakpoint.Id);
-	Result->SetBoolField(TEXT("verified"), Breakpoint.bVerified);
+	Result->SetBoolField(TEXT("verified"), true);
 	Result->SetNumberField(TEXT("line"), Breakpoint.Location.Line);
 	return Result;
 }

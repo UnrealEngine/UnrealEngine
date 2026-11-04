@@ -8,7 +8,6 @@
 #include "VerseVM/VVMBytecodeAnalysis.h"
 #include "VerseVM/VVMBytecodePrinting.h"
 #include "VerseVM/VVMCVars.h"
-#include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMValue.h"
@@ -161,8 +160,6 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 		FString PrintedProcedure = PrintProcedure(Context, Procedure);
 		UE_LOGF(LogVerseVM, Display, "Disassembly:\n%ls", *PrintedProcedure);
 	}
-
-	Debugger::AddProcedure(Procedure);
 
 	return Procedure;
 }

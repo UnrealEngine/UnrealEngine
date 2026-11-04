@@ -416,11 +416,11 @@ FTlsSocket::FTlsSocket(TSharedRef<FTlsContext> Context, FUniqueSocket Socket, FU
 
 FTlsSocket::~FTlsSocket() = default;
 
-void FTlsSocket::Shutdown()
+void FTlsSocket::Close()
 {
-	// As with `FSocket`, shutting down the socket unblocks a `Recv` or `Send` in progress on it.  `Ssl` is left alone,
-	// since other threads may still be using it.
-	(void)Socket->Shutdown(ESocketShutdownMode::ReadWrite);
+	// As with `FSocket`, closing the socket unblocks a `Recv` waiting on it.  `Ssl` is left alone, since
+	// other threads may still be using it.
+	(void)Socket->Close();
 }
 } // namespace Verse::SocketDebugger
 
