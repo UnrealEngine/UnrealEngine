@@ -29,6 +29,13 @@ namespace UE::WebGPU
 	 *  captures keep what they render), so their pipelines are made synchronously; automation tests are treated the same way */
 	extern bool GPassMustDraw;
 
+	/** Executor: open kept-work scopes (GRHIKeptWorkScopeHook, RHI.h: a scene capture rendered once); their draws must not be
+	 *  skipped either */
+	extern int32 GKeptWorkDepth;
+
+	/** GRHIKeptWorkScopeHook while this RHI runs: counts the scope on the executor, in the order of the context's commands */
+	void KeptWorkScopeHook(bool bBegin);
+
 	/** The compute pipeline for a shader and its bind group layout */
 	FCachedPipeline* FindOrCreateComputePipeline(FWebGPUShaderData* CS, const FStageGroup& Group);
 }
