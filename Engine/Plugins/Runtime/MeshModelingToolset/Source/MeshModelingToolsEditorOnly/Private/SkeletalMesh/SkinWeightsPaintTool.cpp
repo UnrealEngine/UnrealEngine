@@ -24,7 +24,6 @@
 #include "Editor/Persona/Public/PersonaModule.h"
 #include "EditorViewportClient.h"
 #include "Preferences/PersonaOptions.h"
-#include "PreviewProfileController.h"
 #include "BaseGizmos/BrushStampIndicator.h"
 #include "BaseGizmos/VolumetricBrushStampIndicator.h"
 // Needed to dereference the protected BrushEditBehavior (B + drag hotkey) in Setup().
@@ -2450,11 +2449,6 @@ void USkinWeightsPaintTool::Setup()
 	// trigger last used mode
 	ToggleEditingMode();
 
-	// modify viewport render settings to optimize for painting weights
-	FPreviewProfileController PreviewProfileController;
-	PreviewProfileToRestore = PreviewProfileController.GetActiveProfile();
-	PreviewProfileController.SetActiveProfile(UDefaultEditorProfiles::EditingProfileName.ToString());
-
 	// inform user of tool keys
 	// TODO talk with UX team about viewport overlay to show hotkeys
 	GetToolManager()->DisplayMessage(
@@ -3765,10 +3759,6 @@ void USkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)
 		MeshElementsDisplay->Disconnect();
 		MeshElementsDisplay = nullptr;
 	}
-	
-	// restore viewport show flags and preview settings
-	FPreviewProfileController PreviewProfileController;
-	PreviewProfileController.SetActiveProfile(PreviewProfileToRestore);
 
 	if (EditorContext.IsValid())
 	{

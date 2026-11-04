@@ -2,10 +2,7 @@
 
 #pragma once
 
-#include "Math/Ray.h"
-#include "Math/Vector.h"
-#include "Misc/Optional.h"
-#include "Templates/Function.h"
+#include "CoreTypes.h"
 
 #define UE_API MODELINGCOMPONENTS_API
 
@@ -16,22 +13,18 @@ namespace UE::Geometry
 	struct FGeometrySelection;
 
 	/**
-	 * Add the loop through InClickedElement to InOutSelection, whose element and topology types define the loop kind.
-	 * Vertices and edges follow edge loops and faces follow face loops. Triangle selections follow the group edges of InTopology.
-	 * With an InAnchorElement on the same loop, only the shortest run between the anchor and the clicked element is added.
-	 * Otherwise the whole loop is added, and vertex and face loops run along the group edge nearest InRay.
+	 * Add the loop from InAnchorElement to InClickedElement to InOutSelection, which must be a polygroup selection.
+	 * Corners and group edges follow edge loops and groups follow face loops, by the element type of InOutSelection.
+	 * The shortest run between the two elements is added, or the whole loop if they are neighbors on it.
 	 * @param InTopology polygroup topology of InMesh that the selection IDs refer to
-	 * @param InGetVertexPosition position of a mesh vertex, in the same space as InRay
-	 * @return false if no loop runs through InClickedElement
+	 * @return false if InOutSelection is not a polygroup selection, the elements are the same, or no loop runs through both
 	 */
 	UE_EXPERIMENTAL(5.9, "Element loop selection is experimental while the API is under active development.")
 	UE_API bool AddElementLoopToSelection(
 		const FDynamicMesh3& InMesh,
 		const FGroupTopology& InTopology,
+		uint64 InAnchorElement,
 		uint64 InClickedElement,
-		const TOptional<uint64>& InAnchorElement,
-		const FRay3d& InRay,
-		TFunctionRef<FVector3d(int32 InVertexID)> InGetVertexPosition,
 		FGeometrySelection& InOutSelection);
 }
 

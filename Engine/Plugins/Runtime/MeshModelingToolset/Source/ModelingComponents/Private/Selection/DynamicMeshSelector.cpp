@@ -13,6 +13,7 @@
 #include "GroupTopology.h"
 #include "Spatial/SegmentTree3.h"
 #include "Selection/DynamicMeshPolygroupTransformer.h"
+#include "Selection/DynamicMeshElementLoopSelection.h"
 #include "Selection/DynamicMeshSelectables.h"
 #include "Selection/DynamicMeshSelectionVisibilityBufferCache.h"
 #include "Selection/DynamicMeshSelectionVisualizer.h"
@@ -596,6 +597,36 @@ void FBaseDynamicMeshSelector::UpdateSelectionViaPolyLassoMarquee(
 }
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+void FBaseDynamicMeshSelector::UpdateSelectionViaLoop(
+	uint64 FromElement,
+	uint64 ToElement,
+	FGeometrySelectionEditor& SelectionEditor,
+	FGeometrySelectionUpdateResult& ResultOut)
+{
+	ResultOut.bSelectionModified = false;
+	ResultOut.bSelectionMissed = true;
+
+	const FGroupTopology* Topology = GetGroupTopology();
+	if ((IsLockable() && IsLocked()) || Topology == nullptr)
+	{
+		return;
+	}
+
+	// Start from the current selection so the loop skips elements selected under another ID
+	FGeometrySelection LoopSelection = SelectionEditor.GetSelection();
+	bool bFoundLoop = false;
+	GetDynamicMesh()->ProcessMesh([Topology, FromElement, ToElement, &LoopSelection, &bFoundLoop](const FDynamicMesh3& InMesh)
+	{
+		bFoundLoop = AddElementLoopToSelection(InMesh, *Topology, FromElement, ToElement, LoopSelection);
+	});
+
+	if (bFoundLoop)
+	{
+		ResultOut.bSelectionModified = SelectionEditor.Select(LoopSelection.Selection, ResultOut.SelectionDelta);
+		ResultOut.bSelectionMissed = false;
+	}
+}
+
 void FBaseDynamicMeshSelector::UpdateSoftSelection(
 	FGeometrySelection& Selection,
 	const FUpdateSoftSelectionConfig& InSoftSelectionConfig

@@ -129,6 +129,15 @@ public:
 		FGeometrySelectionUpdateResult& ResultOut) override;
 
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.9, "Loop selection is experimental while the API is under active development.")
+	UE_API virtual void UpdateSelectionViaLoop(
+		uint64 FromElement,
+		uint64 ToElement,
+		FGeometrySelectionEditor& SelectionEditor,
+		FGeometrySelectionUpdateResult& ResultOut) override;
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE_EXPERIMENTAL(5.8, "Soft Selection is experimental while the API is under active development.")
 	UE_API virtual void UpdateSoftSelection(FGeometrySelection& Selection, const FUpdateSoftSelectionConfig& InSoftSelectionConfig) override;
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS

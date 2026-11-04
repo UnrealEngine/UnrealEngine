@@ -272,6 +272,28 @@ public:
 		FGeometrySelectionUpdateResult& ResultOut
 	);
 
+	/**
+	 * Use the given input device ray to pick an element, and update the active element selection with all elements connected to it based on UpdateConfig.
+	 * The picked element does not need to be selected, and the pick does not cycle through overlapping elements.
+	 * @param ResultOut information on any element selection modifications is returned here
+	 */
+	UE_EXPERIMENTAL(5.9, "Island selection is experimental while the API is under active development.")
+	UE_API virtual void UpdateSelectionViaIslandRaycast(
+		const FInputDeviceRay& DeviceRay,
+		const FGeometrySelectionUpdateConfig& UpdateConfig,
+		FGeometrySelectionUpdateResult& ResultOut
+	);
+
+	/**
+	 * Add the loop between the last two distinct elements selected by UpdateSelectionViaRaycast clicks to the active element selection.
+	 * Does nothing if either element is unknown or no longer selected.
+	 * @param ResultOut information on any element selection modifications is returned here
+	 */
+	UE_EXPERIMENTAL(5.9, "Loop selection is experimental while the API is under active development.")
+	UE_API virtual void UpdateSelectionViaLoop(
+		FGeometrySelectionUpdateResult& ResultOut
+	);
+
 
 	/**
 	 * Use the given ConvexVolume to update the active element selection based on UpdateConfig.
@@ -743,6 +765,13 @@ private:
 	TOptional<IGeometrySelector::FRectangleMarqueeQueryInfo> ActiveRectangleMarqueePreview;
 	TOptional<IGeometrySelector::FPolyLassoMarqueeQueryInfo> ActivePolyLassoMarqueePreview;
 	FGeometrySelectionUpdateConfig ActiveMarqueePreviewUpdateConfig;
+
+	// Last two distinct elements selected by raycast clicks. The last one is unknown after a click that hit an already selected element.
+	TOptional<uint64> LastClickedElement;
+	TOptional<uint64> PreviousClickedElement;
+	bool bLastClickedElementUnknown = false;
+	void TrackClickedElement(const FGeometrySelectionTarget& InTarget, const FGeometrySelectionUpdateConfig& InUpdateConfig, const FGeometrySelectionUpdateResult& InResult);
+	void ResetClickedElements();
 
 	UE_API void CreateVisualizerForTarget();
 	UE_API void DestroyActiveVisualizer();
