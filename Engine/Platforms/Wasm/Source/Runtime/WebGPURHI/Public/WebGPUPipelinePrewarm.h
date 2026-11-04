@@ -83,8 +83,8 @@ WEBGPURHI_API int32 WebGPUDrawsSkippedPending();
  *  resets them. For the game's start-up diagnostics (the cold gap before the loading movie finishes) */
 #define WEBGPU_HAS_WAIT_SUMMARY 1
 WEBGPURHI_API FString WebGPUTakeWaitSummary();
-/** The large-game web port R2 (0a3ae5d): the WGPUTextureFormat of the back buffer (bgra8unorm, or with -WebGPUCanvasPreferred the browser's
- *  preferred canvas format: rgba8unorm on Linux Chrome), so a warm list recorded with one format maps its back-buffer
+/** The WGPUTextureFormat of the back buffer (the browser's preferred canvas format, rgba8unorm on Linux Chrome; bgra8unorm with
+ *  -WebGPUCanvasBGRA and natively), so a warm list recorded with one format maps its back-buffer
  *  pipelines to the running one */
 #define WEBGPU_HAS_BACKBUFFER_FORMAT 1
 WEBGPURHI_API uint32 WebGPUBackBufferFormat();
