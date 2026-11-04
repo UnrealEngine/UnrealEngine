@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""UE59 WEB-22a: make a new Blueprint project from a stock template without the editor, the way the New Project dialog does
+"""Make a new Blueprint project from a stock template without the editor, the way the New Project dialog does
 (GameProjectUtils::CreateProject for a template, Desktop / Maximum quality), so a template can be built, cooked and staged for
 the web by scripts and agents:
 

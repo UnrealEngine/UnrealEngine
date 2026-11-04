@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""UE59 POL-42: plan a deploy of an Wasm stage to a static host. PLAN ONLY: this tool never uploads, never reads credentials
+"""Plan a deploy of a Wasm stage to a static host. PLAN ONLY: this tool never uploads, never reads credentials
 and never calls a host's API. It writes what a deploy would do, so a person (or a later, reviewed upload step run with the
 owner's explicit OK) can carry it out:
 

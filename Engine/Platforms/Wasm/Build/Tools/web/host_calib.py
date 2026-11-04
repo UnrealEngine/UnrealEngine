@@ -1,8 +1,8 @@
-"""A short host calibration for EMA web jobs: how fast is this host at what start-up does? (UE 5.9 harness; from the large-game web port's Tools/web)
+"""A short host calibration for cloud web jobs: how fast is this host at what start-up does? (the engine's run harness)
 
   python host_calib.py --out host_speed.json [--seconds 15]
 
-8-CPU EMA hosts fall into speed tiers that the container cannot see (a measured run: 14 s against 26-32 s per host under
+8-CPU cloud hosts fall into speed tiers that the container cannot see (a measured run: 14 s against 26-32 s per host under
 -nullrhi, same GPU, Chrome, kernel, RAM and clocks): likely the physical host's memory bandwidth or L3 contention. Two
 timed loops, single-threaded like the engine's start-up path: a 256 MiB memory copy (bandwidth) and a byte-code loop
 (scalar CPU). host_speed is their combined time in seconds for fixed work: lower is faster, comparable across hosts of one

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""UE59 POL-53: name the wasm frames of an Wasm stack trace. Emscripten's <game>.js.symbols (staged into
+"""Name the wasm frames of a Wasm stack trace. Emscripten's <game>.js.symbols (staged into
 <archive>/Wasm-Debug by UAT) maps function indices to names ("123:FEngineLoop::Tick()"); a browser stack names frames as
-wasm-function[123], $func123, or <url>.wasm:wasm-function[123]:0x1a2b. Works on a crash report (POL-40's JSON: its message
+wasm-function[123], $func123, or <url>.wasm:wasm-function[123]:0x1a2b. Works on a crash report (the page's error report JSON: its message
 and lines) or any text.
 
     python symbolize.py --symbols <Game>.js.symbols <stack.txt | report.json | ->   (- reads stdin)
@@ -67,7 +67,7 @@ def self_test():
         rep = json.loads(symbolize_input(json.dumps({'kind': 'abort', 'message': 'RuntimeError at wasm-function[123]', 'lines': ['x $func7']}), table))
         hit = 'FEngineLoop::Tick()' in rep['message'] and 'Fatal' in rep['lines'][0]
         ok &= hit
-        print(('pass' if hit else 'FAIL') + ' a POL-40 report JSON is named in its message and lines')
+        print(('pass' if hit else 'FAIL') + ' an error report JSON is named in its message and lines')
     print('all passed' if ok else 'FAILED')
     return 0 if ok else 1
 

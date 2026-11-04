@@ -1,4 +1,4 @@
-"""The look compare core (UE 5.9, REN-22; one core for REN-22, TRIM-16, AIX-10 and MCP-18, PLAN.md C-10).
+"""The look compare core: one image comparison for every look check (web against native, size cuts, agent captures).
 
   python compare.py --ref <dir> --test <dir> [--ref2 <dir> ...] [--floors <floors.json>] --out <dir> [--width 960]
                     [--shots a,b] [--sheet] [--tag NAME]
@@ -6,14 +6,14 @@
   python compare.py selftest [--out <dir>]
 
 Each <dir> holds <shot>.png (or .jpg/.bmp); shots match by file stem. Images are resized to --width (keeping the reference's
-aspect) before measuring, so runs at different resolutions compare. Ported from the large-game web port's Tools/look/compare.py (CIEDE2000, SSIM,
-3x3 regions, the A/A rule; itself from Excavator's Tools/Art/look_match.py) with Excavator's sm5_compare metrics added.
+aspect) before measuring, so runs at different resolutions compare. Metrics: CIEDE2000, SSIM,
+3x3 regions, the A/A rule, and the SM5-against-D3D12 metrics below.
 
 Per shot and region ("frame" and the 3x3 grid tl tc tr / ml mc mr / bl bc br):
   de_mean, de_p95   CIEDE2000 (sRGB D65 -> CIELAB; about 1 is a just-noticeable difference, over 5 a different colour)
   ssim_y            mean SSIM of luma (Rec. 709 on gamma-encoded values), Gaussian sigma 1.5 (Wang et al.)
   d_luma            test - reference mean luma (0-255)
-  mad               mean |dRGB| over channels (0-255; Excavator's SM5-vs-D3D12 yardstick: <= 1 is "within 1/255")
+  mad               mean |dRGB| over channels (0-255; the SM5-vs-D3D12 yardstick: <= 1 is "within 1/255")
   over16            share of pixels with any channel off by more than 16
   bright_ratio      test/reference mean luma of the reference's brightest quarter (lights, sky: auto exposure shows here)
 

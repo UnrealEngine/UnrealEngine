@@ -1,4 +1,4 @@
-// UE59 POL-42: a Cloudflare Worker in front of an R2 bucket that holds one Wasm stage per deploy prefix (deploy.py --host
+// A Cloudflare Worker in front of an R2 bucket that holds one Wasm stage per deploy prefix (deploy.py --host
 // r2worker). Bindings: BUCKET (R2); env.DEPLOY: the live prefix (<prefix>/<stage path>); the switch to a new deploy and the
 // rollback both change only DEPLOY, so visitors never mix two builds. Optional env.DEFAULT_ARGS: the ?args= a visitor's page
 // gets when the link names none.

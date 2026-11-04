@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE 5.9 WEB-16: the Oodle Network SDK has no WebAssembly build, but the OodleNetwork plugin is enabled by default, so every
+// The Oodle Network SDK has no WebAssembly build, but the OodleNetwork plugin is enabled by default, so every
 // stock game (UnrealGame, the templates) builds its OodleNetworkHandlerComponent for Wasm. These stubs satisfy the link and
 // fail safely: each call prints "LogWasm: Error: Oodle Network stub called: <function>" once and returns failure (no
 // compression; a packet the stub cannot decode is dropped). The handler is only active when a project lists it in its

@@ -1,4 +1,4 @@
-"""Stdlib client for Unreal Console (UE 5.9, CON-12): start a host, wait for it, talk to its daemon or its MCP server.
+"""Stdlib client for Unreal Console: start a host, wait for it, talk to its daemon or its MCP server.
 
   python uc_client.py start  --project <P.uproject> [--host auto|standalone|editor] [--mode daemon|mcp|both]
                              [--mcp-port N] [--engine <Engine dir>] [--seconds 300] [-- <extra host args>]

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""UE59 POL-13: check a packaged Wasm stage (UAT BuildCookRun -platform=Wasm ... -package) before anyone serves or deploys it:
+"""Check a packaged Wasm stage (UAT BuildCookRun -platform=Wasm ... -package) before anyone serves or deploys it:
   - every wasm-manifest.json and wasm-cache.json entry exists with its size and sha1
   - later and optional pak chunks' containers carry "late": true, others do not
   - every .br sits beside its file, is smaller and not older; wasm-cache.json's "br" matches the .br size

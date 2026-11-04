@@ -3,18 +3,16 @@
 Usage: python serve.py --root <staged Wasm folder> [--port 8800] [--bind 127.0.0.1] [--immutable] [--log-json <file>]
                        [--net none|300mbit|50mbit|10mbit|<Mbit>/<ms>|<Mbit>:<ms>] [--tls-cert <pem> --tls-key <pem>]
 
---tls-cert/--tls-key (POL-43) serve HTTPS with a certificate the user supplies, for LAN and phone tests: a page opened from
+--tls-cert/--tls-key serve HTTPS with a certificate the user supplies, for LAN and phone tests: a page opened from
 another device needs a secure context (cross-origin isolation, SharedArrayBuffer and WebGPU are secure-context only), and
 http://<LAN address> is not one. The tool never makes or fetches a certificate; bind a LAN address with --bind.
 
-UE 5.9 engine harness (Engine/Platforms/Wasm/Build/Tools/web, INF-11/POL-50): the large-game web port's Tools/web/serve.py of 2026-10-31
-(sha1 in Engine/Extras/UE59/ports/harness.md)
-(itself Excavator 40b5f5ca Tools/Web/serve.py), unchanged in behaviour. Network profiles: Q-28 (300 Mbit/s 20 ms default,
-50 Mbit/s 40 ms secondary, 10 Mbit/s 80 ms for the instant-shell item only).
+Part of the engine's run harness (Engine/Platforms/Wasm/Build/Tools/web). Network profiles: 300 Mbit/s 20 ms default,
+50 Mbit/s 40 ms secondary, 10 Mbit/s 80 ms for a slow link.
 
 Every response carries COOP/COEP/CORP (SharedArrayBuffer needs a cross-origin isolated page). `Range: bytes=a-b` gets a 206
 with Content-Range (WasmFS's fetch backend reads containers in chunks). `<file>.br` is served with Content-Encoding: br to a
-request without a Range when the client accepts it (w163: the page's service worker loads containers whole); range reads
+request without a Range when the client accepts it; range reads
 always get the raw bytes.
 
 --net shapes what the server sends: one bandwidth shared by every connection and one
@@ -59,7 +57,7 @@ MIME = {
 NO_CACHE_NAMES = {"index.html", "wasm-manifest.json"}
 _RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 # The named profiles: (Mbit/s, round trip ms). 50mbit is the plan's reference profile (B1); 10mbit a slow connection.
-# 300mbit: Daniel's timing target (2026-10-31: the US average connection), 20 ms round trip
+# 300mbit: the timing target (about the US average connection), 20 ms round trip
 NET_PROFILES = {"none": None, "300mbit": (300.0, 20.0), "50mbit": (50.0, 40.0), "10mbit": (10.0, 80.0)}
 
 
@@ -305,8 +303,8 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 class StageServer(ThreadingHTTPServer):
-    """Port reuse per platform (review R5): on Windows SO_REUSEADDR lets a second server bind a busy port while the old one
-    keeps answering, so it stays off and SO_EXCLUSIVEADDRUSE is set; on Linux (EMA hosts) SO_REUSEADDR stays on, so the
+    """Port reuse per platform: on Windows SO_REUSEADDR lets a second server bind a busy port while the old one
+    keeps answering, so it stays off and SO_EXCLUSIVEADDRUSE is set; on Linux SO_REUSEADDR stays on, so the
     warm load of a pair can bind the cold load's port while its connections sit in TIME_WAIT."""
     allow_reuse_address = os.name != "nt"
 
@@ -379,7 +377,7 @@ def main(argv=None) -> int:
     parser.add_argument("--bind", default="127.0.0.1")
     parser.add_argument("--immutable", action="store_true")
     parser.add_argument("--log-json", default=None, help="append one JSON line per response (time, path, range, bytes sent)")
-    parser.add_argument("--tls-cert", default=None, help="PEM certificate (chain) for HTTPS (with --tls-key; POL-43)")
+    parser.add_argument("--tls-cert", default=None, help="PEM certificate (chain) for HTTPS (with --tls-key)")
     parser.add_argument("--tls-key", default=None, help="PEM private key of --tls-cert")
     parser.add_argument("--net", default=None, help="shape the responses: none, 300mbit (300 Mbit/s, 20 ms), 50mbit (50 Mbit/s, 40 ms), "
                         "10mbit (10 Mbit/s, 80 ms) or <Mbit>/<round trip ms> (also <Mbit>:<round trip ms>)")

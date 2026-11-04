@@ -1,4 +1,4 @@
-"""Top CPU scopes of an Unreal trace, as text an agent can read (UE 5.9 AIX-12).
+"""Top CPU scopes of an Unreal trace, as text an agent can read.
 
   python ue_trace_top.py <file.utrace> [--top 25] [--from <s>] [--to <s>] [--by exclusive|inclusive] [--json]
          [--trace-query <TraceQuery.exe>]

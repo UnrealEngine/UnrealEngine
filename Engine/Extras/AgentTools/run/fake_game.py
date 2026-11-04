@@ -2,8 +2,8 @@
 
   python native_run.py run --exe fake_game.py --fixture boot --out <dir>       (or: python native_run.py selftest)
 
-Reads the harness switches (-UERunFrameLog=, -UERunMarkerLog=, -UERunExitAfterReady=) and its own: -FakeLegacy (the large-game web port's and
-Excavator's spellings), -FakeNoExit (no exit switch honoured: the harness must stop it), -FakeSmoke (an Wasm test program's
+Reads the harness switches (-UERunFrameLog=, -UERunMarkerLog=, -UERunExitAfterReady=) and its own: -FakeLegacy (the older
+marker spellings), -FakeNoExit (no exit switch honoured: the harness must stop it), -FakeSmoke (an Wasm test program's
 WEBSMOKE PASS), -FakeCrash (a callstack and exit 3 without UE_RUN DONE), -FakeDone=<code>, -FakeStub, -FakeDialog (a fatal
 line, then a hang), -FakeHang (no output, no CPU), -FakeBusy (no output, CPU), -FakeSpeed=<x> (engine seconds per wall second; default 200).
 """
@@ -62,7 +62,7 @@ def tick(seconds, phase):
 
 
 def boot(phase):
-    emit(f"FNAD_BOOT {phase} {round(game_ms)}" if legacy else f"UE_RUN BOOT {phase} {round(game_ms)}")
+    emit(f"UE_BOOT {phase} {round(game_ms)}" if legacy else f"UE_RUN BOOT {phase} {round(game_ms)}")
 
 
 print("LogInit: Display: Running engine for game: UE59WebTest", flush=True)
@@ -70,7 +70,7 @@ for phase, cost in (("engine_preinit", 0.8), ("engine_init", 1.5), ("map_loaded"
     game_ms += cost * 1000
     boot(phase)
 config = {"build_config": "Development", "platform": "Win64", "rhi": "fake", "map": "/Game/Web/Web_Empty", "switches": {}, "cvars": {}}
-emit(("FNAD_CONFIG " if legacy else "UE_RUN CONFIG ") + json.dumps(config), timed=False)
+emit("UE_RUN CONFIG " + json.dumps(config), timed=False)
 tick(0.5, "loading")
 boot("first_frame")
 if flag("FakeHang"):
@@ -92,7 +92,7 @@ if flag("FakeSmoke"):
     print("WEBSMOKE PASS self-test", flush=True)
     emit("UE_RUN DONE 0")
     sys.exit(0)
-emit(f"FNAD_INTERACTIVE {round(game_ms)}" if legacy else f"UE_RUN READY {round(game_ms)}")
+emit(f"HARNESS READY {round(game_ms)}" if legacy else f"UE_RUN READY {round(game_ms)}")
 if flag("FakeStub"):
     emit("UE_RUN STUB FFake::Stubbed")
 after = value("UERunExitAfterReady")

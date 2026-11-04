@@ -1,4 +1,4 @@
-"""Unreal Engine 5.9 instance registry for agents (AIX-17).
+"""Unreal Engine 5.9 instance registry for agents.
 
   python ue_instances.py list [--project <.uproject or name>] [--json] [--keep-stale]
   python ue_instances.py connect [--project <p>] [--kind editor|game|commandlet|program]   prints one instance's MCP URL

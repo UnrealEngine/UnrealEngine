@@ -42,7 +42,7 @@ the exit line. `--baseline` drops problems the good run had too: what remains is
 - **Exit 0, nothing happened:** the command never reached the engine (a shell rewrote an argument, a `.bat` ran through
   `cmd //c`), or the map or commandlet name was wrong. Check the logged command line (`LogInit: Command Line:`).
 - **124/125/126:** the run watchdog fired; the game thread's stack (all threads for 126) is in the log on the lines that start
-  `AIX-4 watchdog` (the watchdog's name).
+  the game-thread watchdog's name.
 - **"Failed to load"/"Missing import"** after a cook: content references something that was not cooked or a plugin that is not
   enabled in the packaged build.
 - **Shader compile errors:** search `LogShaderCompilers: Error`; the job name and the shader file and line follow.

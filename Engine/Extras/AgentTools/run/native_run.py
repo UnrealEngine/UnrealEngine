@@ -1,4 +1,4 @@
-"""One native UE run (game, client, program or commandlet) to result.json v1 (UE 5.9 harness, INF-11; markers.py).
+"""One native UE run (game, client, program or commandlet) to result.json v1.
 
 Usage:
   python native_run.py run --exe <Binaries/Win64/<Target>.exe> --fixture <fixture> --out <dir> [--fixtures <project file>]
@@ -49,14 +49,14 @@ import result_v1  # noqa: E402
 RHIS = {"null": "-nullrhi", "d3d12": "-d3d12 -sm6", "d3d11": "-d3d11", "es31": "-d3d11 -FeatureLevelES31",
         "vulkan": "-vulkan", "webgpu": "-PlatformRHI=Wasm"}
 BASE_ARGS = "-stdout -FullStdOutLogOutput -unattended -nopause -nosplash -NoVerifyGC"
-# Lines after which the process cannot get anywhere: it gets FATAL_GRACE_S to exit on its own, then it is stopped (the large-game web port W1
-# b2: after the ShaderCodeLibrary error the game sat on a message box despite -unattended until the 300 s timeout)
+# Lines after which the process cannot get anywhere: it gets FATAL_GRACE_S to exit on its own, then it is stopped (the large-game web port
+# once: after the ShaderCodeLibrary error the game sat on a message box despite -unattended until the 300 s timeout)
 FATAL = re.compile(r"Failed to initialize ShaderCodeLibrary|appError called|Fatal error:|Assertion failed:")
 FATAL_GRACE_S = 10
 STALL_S = 120  # default: no output and no CPU progress for this long is a dialog or a hang (fixture key stall_s)
 CPU_PROGRESS_S = 1.0  # CPU seconds of the process tree per 10 s sample that count as progress (psutil; else output only)
 STATIONS = {}  # host name -> short label for result files; fill locally if wanted
-HARNESS = "native_run v1 (UE 5.9 engine harness)"
+HARNESS = "native_run v1 (engine run harness)"
 # --trace: Unreal Insights into <out>/trace.utrace. A trace slows the run, so its times are for attribution only
 TRACES = {"boot": "cpu,frame,bookmark,loadtime,assetloadtime,log", "frame": "default,gpu,frame,bookmark,task",
           "memory": "memory,memalloc,callstack,module,bookmark"}
@@ -203,7 +203,7 @@ def one_run(exe: Path, fixture_name: str, out: Path, rhi: str, extra: str, timeo
         cpu = {"total": 0.0, "at": time.monotonic()}
 
         def cpu_progress(now: float) -> None:
-            """A quiet process that still burns CPU (a long soak, a shader compile) is not stalled (review R5)."""
+            """A quiet process that still burns CPU (a long soak, a shader compile) is not stalled."""
             if tree is None or now - cpu["at"] < 10:
                 return
             try:
@@ -281,7 +281,7 @@ def one_run(exe: Path, fixture_name: str, out: Path, rhi: str, extra: str, timeo
         raw["minidump"] = str(max(dumps, key=lambda d: d.stat().st_mtime))
     result = result_v1.build(out, raw=raw, context=context, fixture=fixture_name)
     if raw.get("no_done_marker"):
-        result["warnings"].append("the process exited 0 without UE_RUN DONE (AIX-3 not in this build?)")
+        result["warnings"].append("the process exited 0 without UE_RUN DONE (a build without the run markers?)")
     if trace and (out / "trace.utrace").is_file():
         result["trace"] = {"file": "trace.utrace", "bytes": (out / "trace.utrace").stat().st_size}
     (out / "result.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
@@ -328,7 +328,7 @@ SELFTEST = [  # name, fake_game switches, fixture, expected (pass, exit_code), a
     ("done1", "-FakeDone=1", "boot", (False, 1), "UE_RUN DONE 1"),
     ("stub", "-FakeStub", "boot", (False, 1), "stub hits"),
     ("fatal", "-FakeDialog", "boot", (False, 3), "abort"),
-    # review R5: a quiet process with no CPU is a hang (126); a quiet one that burns CPU is not, and runs to its timeout
+    # A quiet process with no CPU is a hang (126); a quiet one that burns CPU is not, and runs to its timeout
     ("hang", "-FakeHang", "boot", (False, 126), "stalled"),
     ("busy", "-FakeBusy", "boot", (False, 124), "timed out"),
 ]
@@ -377,7 +377,7 @@ def main(argv=None) -> int:
     p.add_argument("--res", default="1920x1080")
     p.add_argument("--windowed", action="store_true", help="GPU RHIs: a visible window (default -RenderOffscreen)")
     p.add_argument("--mem-every", type=float, default=5)
-    p.add_argument("--mcp-port", type=int, default=0, help="pass -ModelContextProtocolPort=<port> (a lane's own port)")
+    p.add_argument("--mcp-port", type=int, default=0, help="pass -ModelContextProtocolPort=<port> (the editor's own port)")
     p.add_argument("--trace", default="", help="Unreal Insights: boot, frame, memory or a channel list (<out>/trace.utrace)")
     p.add_argument("--fail-on-missing-content", type=int, nargs="?", const=0, default=None, metavar="N")
     p.add_argument("--allow-missing", default="", metavar="REGEX")

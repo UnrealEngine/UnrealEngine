@@ -19,7 +19,7 @@ Package a public build with `-clientconfig=Shipping`. Development stages are blo
   `<Project>/Build/Wasm/Template/` overrides any of them file by file;
 - `<Project>/Binaries/Wasm/<Game>.js` and `.wasm`;
 - the containers (`.utoc`/`.ucas`, `.pak`) under `<Project>/Content/Paks`, Oodle Kraken by default (the web decodes Oodle;
-  Daniel's Q-67 pick, 2026-11-02); `bCompressContainers=False` stages them raw, with Brotli carrying them on the wire;
+  the default); `bCompressContainers=False` stages them raw, with Brotli carrying them on the wire;
 - `<file>.br` Brotli siblings of the big files (quality from `BrotliQualityRelease` / `BrotliQualityDevelopment`);
 - `wasm-manifest.json` (every file with size and sha1) and `wasm-cache.json` (what the service worker caches);
 - `UECommandLine.txt`, `wasm-tiers.json` when the desktop tier is cooked.

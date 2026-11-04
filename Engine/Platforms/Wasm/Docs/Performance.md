@@ -14,8 +14,8 @@ ones; a game menu's choice stands afterwards.
 
 ## Frame pacing
 
-The RHI keeps the CPU at most a few frames ahead of the GPU (`-WebGPUGpuPacingSlack=<n>`, default 4). On EMA L4 hosts pacing
-roughly doubled frame rate on both tiers against no slack (gpu lane, 2026-11-01). Measure with `t.MaxFPS=0` and `r.VSync=0`
+The RHI keeps the CPU at most a few frames ahead of the GPU (`-WebGPUGpuPacingSlack=<n>`, default 4). On cloud NVIDIA L4 hosts pacing
+roughly doubled frame rate on both tiers against no slack (measured 2026-11-01). Measure with `t.MaxFPS=0` and `r.VSync=0`
 (`-dpcvars=`), and only compare runs made in one session on one machine: browsers and hosts drift.
 
 ## Threads

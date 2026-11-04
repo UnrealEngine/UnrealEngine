@@ -1,11 +1,11 @@
-// w174 (Docs/Plans/browser-lanes.md D2): the capability check. Lane D2. A classic script: its top-level names are shared
+// The capability check. A classic script: its top-level names are shared
 // with the page's other scripts, which index.html loads in order (wasm-harness, wasm-compat, wasm-play, wasm-loader).
 //
 // The build is wasm64 with threads and SIMD (WasmToolChain.cs: -m64 -pthread -msimd128, a 1 GB heap growing to 4 GB) and
 // draws with WebGPU; textures are cooked to the desktop BC formats only (WasmTargetPlatformControls.h), so an adapter
 // without texture-compression-bc cannot show them. check() runs the synchronous tests before the loader fetches anything;
 // probe() asks for the GPU adapter and reports its name, features and limits; report() gathers both for the bench and
-// ?compat=1 pages. Safari has no Memory64, so it cannot run this build (browser-port.md D3).
+// ?compat=1 pages. Safari has no Memory64, so it cannot run this build.
 
 window.ueCompat = (() => {
   // Tiny modules for WebAssembly.validate: shared 64-bit memory (memory flags 0x07: max, shared, i64) and one v128 function
@@ -36,11 +36,11 @@ window.ueCompat = (() => {
     return { name, version: Number(version) || version, os, mobile, ua };
   }
 
-  // Linux and the Steam Deck (Daniel, 2026-10-29, QA-0006 option A: "Message plus native Deck build"): the flags that give stock
+  // Linux and the Steam Deck: a message with the flags that give stock
   // Chrome a WebGPU adapter there, and the native build, which runs on Linux and the Deck through Proton without them. A page
   // that hosts a download names it with <meta name="ue-native-build" content="<url>">
   const nativeBuild = document.querySelector('meta[name=ue-native-build]')?.content || '';
-  // UE59 POL-3: the compatibility policy is the project's (index.html <meta>; POL-48 fills them from project settings):
+  // The compatibility policy is the project's (index.html <meta>, filled from project settings):
   // ue-min-cpus and ue-min-memory-gb (below them: a warning), ue-texture-formats (WebGPU features the cooked textures need;
   // missing: the game cannot start), ue-mobile (warn | block | allow), ue-browser-advice (the line non-Chrome browsers read;
   // "none" for no line)
@@ -94,7 +94,7 @@ window.ueCompat = (() => {
   }
 
   // Chrome on Windows compiles WGSL through D3D12 with DXC, or with FXC when DXC is unavailable, and pipelines then compile about
-  // 6x slower (w172: the sky 87 s against 4.6-6.8 s). The page cannot ask which; Chrome offers subgroups and shader-f16 on D3D12
+  // 6x slower. The page cannot ask which; Chrome offers subgroups and shader-f16 on D3D12
   // only with DXC, so their presence says DXC and their absence says FXC, most likely
   function shaderCompiler(adapter) {
     if (browser().os !== 'Windows' || !/Chrome|Chromium|Edge/.test(browser().name)) return 'n/a';
@@ -129,7 +129,7 @@ window.ueCompat = (() => {
       }
       if (!adapter) {
         const page = browser().name === 'Firefox' ? 'about:support' : browser().name === 'Edge' ? 'edge://gpu' : 'chrome://gpu';
-        // Stock Chrome on Linux gives no adapter, NVIDIA included (EMA w174-stock, Chrome 156 on an L4): Vulkan alone, ANGLE on
+        // Stock Chrome on Linux gives no adapter, NVIDIA included: Vulkan alone, ANGLE on
         // Vulkan alone and --enable-unsafe-webgpu with Vulkan all fail; Vulkan with ANGLE on Vulkan plays S2. Project runs pass
         // those switches, so only a stock browser shows this. Tested as switches on NVIDIA, not through the flags page or on AMD
         if (browser().os === 'Linux' && /Chrome|Chromium|Edge/.test(browser().name)) {
@@ -181,7 +181,7 @@ window.ueCompat = (() => {
     return list;
   }
 
-  // The GPU timing check (w174): a fixed fragment load (a full-screen pass, 48 iterations of noise and fused multiply-adds per
+  // The GPU timing check: a fixed fragment load (a full-screen pass, 48 iterations of noise and fused multiply-adds per
   // pixel) drawn into a 1920x1080 target, timed with timestamp queries when the adapter offers them (Chrome rounds them to
   // 0.1 ms without its unsafe flag: the measured span is several ms) and else by the wall time to onSubmittedWorkDone. It runs
   // on a device of its own while the game downloads, and is destroyed before the game asks for its device. ms is the median
@@ -217,8 +217,8 @@ window.ueCompat = (() => {
         const resolve = timed ? device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }) : null;
         const read = timed ? device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }) : null;
         const samples = [];
-        // No long warm-up: on EMA the L4 and L40S were at boost during the check (2,040 and 2,520 MHz) and a 400 ms warm-up only
-        // pushed the L4 into its power limit, about 10 % slower (w174-gb); round 0 below warms the pipeline
+        // No long warm-up: data-center GPUs were at boost clocks during the check and a 400 ms warm-up only pushed one into
+        // its power limit, about 10 % slower; round 0 below warms the pipeline
         const warmStart = performance.now();
         for (let round = 0; round < rounds + 1; round++) {
           const encoder = device.createCommandEncoder();
@@ -254,14 +254,14 @@ window.ueCompat = (() => {
     return benched;
   }
 
-  // The starting screen percentage from the GPU timing check. Calibration (Docs/Validation/web-qa-w174/resolution.md): on the
-  // TR's RTX 5080 the S2 collapse costs 1.48 ms of GPU at 72.9 % of 1920x1080 (Chrome, WEBGPU_GPU, every submission timed) and the
+  // The starting screen percentage from the GPU timing check. Calibration: on an
+  // RTX 5080 a heavy physics test scene costs 1.48 ms of GPU at 72.9 % of 1920x1080 (Chrome, WEBGPU_GPU, every submission timed) and the
   // check reads 0.164 ms, so the scene costs about 9x the check's ms at 72.9 %, scaling with pixels. The pick is the largest
   // step whose predicted collapse cost stays within 6 ms, about a third of a 60 Hz frame (the rest is headroom for spikes, TAA
-  // history and the CPU-bound frame overlapping). 8 ms first: the L4's 0.350 ms on lanes-16 then picked 115 (w161), above what
-  // the 5080's numbers support for a card a third of its speed; 6 ms gives the L4 100 until an S2 A/B at 100 and 115 on the L4
-  // decides. EMA: L4 0.35-0.39 ms (100 %), L40S 0.11 ms (133 %). The check runs at boost clocks, the game often at idle ones
-  // (w168), so this picks a resolution, not a frame time; dynamic resolution corrects it while playing
+  // history and the CPU-bound frame overlapping). An 8 ms budget picked 115 on an NVIDIA L4 (0.350 ms), above what the
+  // 5080's numbers support for a card a third of its speed; 6 ms gives the L4 100. Measured: L4 0.35-0.39 ms (100 %),
+  // L40S 0.11 ms (133 %). The check runs at boost clocks, the game often at idle ones, so this picks a resolution, not a
+  // frame time; dynamic resolution corrects it while playing
   const sceneFactor = 9.0, budgetMs = 6, baseSp = 72.9;
   const resolutionSteps = [72.9, 85, 100, 115, 133];
   function pickScreenPercentage(bench) {
@@ -272,26 +272,25 @@ window.ueCompat = (() => {
     return pick;
   }
 
-  // w183 (Daniel, 2026-10-30: "Incorporate being able to switch to the high end on the desktop tier and pick it automatically based
-  // on the GPU class you find"): the renderer and preset from the adapter's features and the same GPU check. The desktop tier
-  // (SP_WEBGPU_SM5, w177: deferred lighting, Lumen GI, distance fields, TSR) needs subgroups, clip-distances and
+  // The renderer and preset from the adapter's features and the same GPU check. The desktop tier
+  // needs subgroups, clip-distances and
   // texture-formats-tier2, and a stage cooked for it: wasm-tiers.json at the stage root lists
   // "shaderPlatforms": ["ES3_1", "SM5"] (or "sm5": true); a stage without the file is mobile only, so this is a no-op there. One
-  // -WebGPUSM5 cook serves both tiers (w177). The RHI checks its limits again and stays on ES3_1 if they fall short. Medium is the
-  // only validated desktop level (w177, 2026-10-30: GI High still issues ~20 indirect dispatches a frame). Slower GPUs than the
+  // -WebGPUSM5 cook serves both tiers. The RHI checks its limits again and stays on ES3_1 if they fall short. Medium is the
+  // only validated desktop level. Slower GPUs than the
   // threshold below stay on the mobile renderer, whose first start is Low. Firefox has no subgroups, so it stays mobile.
   // ?tier=desktop|mobile and a game menu's choice (localStorage ue.<project>.renderer, written by the game) override the pick
-  // web-lanes f5fe3029d (w177, 2026-10-31): shader-f16 is not needed. The WGSL shader format compiles every shader without 16-bit
-  // types (ShaderFormatWGSL.cpp bEnable16bitTypes = false) and the RHI never requests it; EMA's Linux Chrome L4 and L40S offer no
+  // shader-f16 is not needed. The WGSL shader format compiles every shader without 16-bit
+  // types (ShaderFormatWGSL.cpp bEnable16bitTypes = false) and the RHI never requests it; Linux Chrome on an L4 or L40S offers no
   // shader-f16 and ran the SM5 tier with 0 WebGPU errors
   const desktopFeatures = ['subgroups', 'clip-distances', 'texture-formats-tier2'];
-  // the check's ms per draw (w177): L40S 0.109 (cloud, 3 runs), L4 0.327-0.329 (cloud) and 0.354-0.403 (Windows Chrome). Desktop
+  // the check's ms per draw: L40S 0.109 (cloud, 3 runs), L4 0.327-0.329 (cloud) and 0.354-0.403 (Windows Chrome). Desktop
   // Medium at 0.42 or less, just above the L4's slowest reading; slower GPUs stay mobile. No High bucket: only Medium is validated
   const desktopTiers = [{ ms: 0.42, preset: 'Medium' }];
-  // w183 (a fast desktop GPU defaulted to low graphics settings): the mobile
+  // The mobile
   // renderer's first start by GPU class too. A GPU whose check reads 0.2 ms per draw or less (RTX 5080 0.164, L40S 0.110) starts
-  // at High (lanes39's ES3_1 shadow check: the 5080 held 16.7 ms through the S2 collapse at every preset); slower ones keep Low.
-  // A game applies it on the first start of a tier only, so a menu choice stands (POL-7 adds the engine's consumer)
+  // at High (an RTX 5080 held 16.7 ms through a heavy physics scene at every preset on ES3_1); slower ones keep Low.
+  // A game applies it on the first start of a tier only, so a menu choice stands
   const mobileTiers = [{ ms: 0.2, preset: 'High' }];
   let stageTiers = null;
   function tiers() {
@@ -319,8 +318,8 @@ window.ueCompat = (() => {
   }
 
   // The start arguments from the GPU check (the loader appends them before the game starts): -WebScreenPercentage=NN, applied
-  // once, on the first start (POL-7: the engine's consumer), and the tier's -WebGPUSM5 and -WebQualityPreset=.
-  // UE59 WEB-9: the check (a second WebGPU device, 0.5-3 s) runs only where its result is read: for the tier pick when the
+  // once, on the first start, and the tier's -WebGPUSM5 and -WebQualityPreset=.
+  // The check (a second WebGPU device, 0.5-3 s) runs only where its result is read: for the tier pick when the
   // stage has two tiers (wasm-tiers.json), and for the starting resolution only with <meta name="ue-gpucheck" content="1">
   // or ?gpucheck=1 (the 6 ms budget below was fitted to one game's scene). The check runs on a first visit only, started with the adapter probe so it overlaps the downloads;
   // the pick is kept in localStorage and passed again on later visits (the game ignores the resolution once its settings
@@ -353,7 +352,7 @@ window.ueCompat = (() => {
         if (forced) { picked = { source: 'forced', screen_percentage: forced }; return ['-WebScreenPercentage=' + forced].concat(harnessTierArgs()); }
         return harnessTierArgs();
       }
-      // Review P9: ?sp=NN and ?bench= set the resolution only; the tier is still picked (a desktop machine keeps the desktop
+      // ?sp=NN and ?bench= set the resolution only; the tier is still picked (a desktop machine keeps the desktop
       // renderer, and the bench measures the tier a player gets). The bench runs fresh each time (no stored value)
       const stage = await tiers();
       const sm5 = stage && (stage.sm5 === true || (Array.isArray(stage.shaderPlatforms) && stage.shaderPlatforms.includes('SM5')));
@@ -388,7 +387,7 @@ window.ueCompat = (() => {
   function pick() { return picked; }
 
   // Every browser but Chrome gets a line that says to try Chrome (no other browser is named); Firefox also hears why (it
-  // compiles one WebGPU pipeline at a time). The game's name is the page title. POL-3 makes the text a project setting
+  // compiles one WebGPU pipeline at a time). The game's name is the page title. The text is a project setting
   function advice() {
     const name = browser().name;
     if (name === 'Chrome' || policy.browserAdvice === 'none') return null;
@@ -443,7 +442,7 @@ if (query.get('compat') === '1') {
   window.ueCompatOnly = true;
   window.addEventListener('DOMContentLoaded', async () => {
     const r = await window.ueCompat.report();
-    // Review P10: every interpolated value is escaped (the title, the reason and warnings carry project settings; the adapter
+    // Every interpolated value is escaped (the title, the reason and warnings carry project settings; the adapter
     // strings come from the browser)
     const h = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const rows = Object.entries(r.tests).map(([k, v]) => `<tr><td>${v ? 'pass' : 'FAIL'}</td><td>${h(k)}</td></tr>`).join('');
@@ -465,5 +464,5 @@ if (query.get('compat') === '1') {
   });
 }
 
-// Harness runs (?harness=1: run_page.py, EMA): the report once in the console, so every run records its browser and adapter
+// Harness runs (?harness=1: run_page.py): the report once in the console, so every run records its browser and adapter
 if (query.get('harness') === '1') window.ueCompat.report().then(r => console.log('WEB_COMPAT ' + JSON.stringify(r)));
