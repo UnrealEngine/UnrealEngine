@@ -80,9 +80,9 @@ public:
 	struct FEvent
 	{
 		/** ReleaseKeys: the window lost focus; every key still down gets its key up (the browser never sends those) */
-		enum class EType : uint8 { KeyDown, KeyUp, KeyChar, MouseDown, MouseUp, MouseMove, Wheel, ReleaseKeys };
+		enum class EType : uint8 { KeyDown, KeyUp, KeyChar, MouseDown, MouseUp, MouseMove, Wheel, ReleaseKeys, TouchStart, TouchMove, TouchEnd, Resize };
 		EType Type = EType::KeyDown;
-		int32 Code = 0;       // keys: the DOM key code (sided for Shift, Control and Alt); mouse: the DOM button
+		int32 Code = 0;       // keys: the DOM key code (sided for Shift, Control and Alt); mouse: the DOM button; touch: UE's touch index
 		uint32 Character = 0; // KeyDown, KeyUp, KeyChar: the printable character, or 0
 		bool bRepeat = false;
 		float X = 0.0f, Y = 0.0f;   // canvas pixels
@@ -92,6 +92,9 @@ public:
 	TSet<int32> KeysDown;
 
 private:
+	/** The browser window resized (a rotation): sizes the canvas to its CSS size and tells Slate the window's new size */
+	void HandleResize(const TSharedPtr<FGenericWindow>& Window);
+
 	TArray<TSharedRef<FWasmWindow>> Windows;
 	TArray<TSharedPtr<class IInputDevice>> ExternalInputDevices;
 	bool bHasLoadedInputPlugins = false;

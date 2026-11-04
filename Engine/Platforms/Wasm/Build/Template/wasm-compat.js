@@ -11,6 +11,8 @@ window.ueCompat = (() => {
   // Tiny modules for WebAssembly.validate: shared 64-bit memory (memory flags 0x07: max, shared, i64) and one v128 function
   const memory64Threads = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 4, 1, 7, 1, 1]);
   const memory64 = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1]);
+  // Shared 32-bit memory (flags 0x03), for a build whose Memory64 was lowered at link (staging adds ue-memory64=lowered)
+  const memory32Threads = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 4, 1, 3, 1, 1]);
   const simd = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 22, 1, 20, 0, 253, 12,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11]);
   const validates = (bytes) => { try { return WebAssembly.validate(bytes); } catch (e) { return false; } };
@@ -61,6 +63,7 @@ window.ueCompat = (() => {
   function tests() {
     const b = browser();
     const isolated = !!window.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined';
+    const lowered = setting('ue-memory64', '') === 'lowered';
     const browserHint = b.name === 'Safari' || b.os === 'iOS'
       ? 'Safari cannot run this build yet: it has no 64-bit WebAssembly memory (Memory64). Try it in Chrome on a desktop.'
       : b.name === 'Firefox'
@@ -70,8 +73,8 @@ window.ueCompat = (() => {
       { id: 'secure_context', pass: !!window.isSecureContext,
         message: 'Open the game over https or from localhost: browsers turn off WebGPU and shared memory on plain http pages.' },
       { id: 'webassembly', pass: typeof WebAssembly === 'object', message: 'This browser has no WebAssembly. ' + browserHint },
-      { id: 'memory64', pass: validates(memory64), message: 'This browser has no 64-bit WebAssembly memory (Memory64). ' + browserHint },
-      { id: 'threads', pass: validates(memory64Threads), message: 'This browser cannot share 64-bit WebAssembly memory between threads. ' + browserHint },
+      { id: 'memory64', pass: lowered || validates(memory64), message: 'This browser has no 64-bit WebAssembly memory (Memory64). ' + browserHint },
+      { id: 'threads', pass: validates(lowered ? memory32Threads : memory64Threads), message: 'This browser cannot share WebAssembly memory between threads. ' + browserHint },
       { id: 'simd', pass: validates(simd), message: 'This browser has no WebAssembly SIMD. ' + browserHint },
       { id: 'cross_origin_isolated', pass: isolated,
         message: 'The page is not cross-origin isolated, so the game cannot start its threads. The server must send the '

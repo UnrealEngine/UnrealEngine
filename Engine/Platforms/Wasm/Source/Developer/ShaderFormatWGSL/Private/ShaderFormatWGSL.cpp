@@ -52,12 +52,13 @@ static const FName NAME_SF_WEBGPU_SM5(TEXT("SF_WEBGPU_SM5"));
 // through one gathered binding; ...09: a Tint that cannot run fails the compile instead of making a stub, and stubs keep the
 // shader's parameter map, resource table and resource counts; ...0A: the version includes this tier's Tint (by content),
 // so a new Tint recompiles these shaders; ...0B: fragment inputs' interpolation decorations are normalized (none on
-// built-ins, Flat on integers)
-static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A00000000B");
+// built-ins, Flat on integers); ...0C: no -2147483648 literal outside a private variable's initialiser (the iOS browser's Metal
+// translation)
+static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A00000000C");
 // Change to recompile every SF_WEBGPU_SM5 shader (and only those); ...04: dual-source blending slots; ...05: as ES3_1's ...07;
 // ...06: as ES3_1's ...08; ...07: as ES3_1's ...09;
-// ...08: PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS follows CFLAG_WaveOperations (wave helpers on)
-static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A08");
+// ...08: PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS follows CFLAG_WaveOperations (wave helpers on); ...09: as ES3_1's ...0C
+static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A09");
 
 namespace WGSL
 {
@@ -2136,6 +2137,65 @@ namespace WGSL
 		return FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_WGSL_MINIFY")) != TEXT("0");
 	}
 
+	/**
+	 * Safari writes an i32 literal into Metal as it is, and in Metal -2147483648 is minus a long, so select(0, -2147483648, c)
+	 * has no single overload and the module fails to compile there (the light grid's injection shader). Returns true when it changed the text
+	 */
+	bool AvoidIntMinLiteral(FString& Wgsl)
+	{
+		// Safari folds constant expressions back into the literal, so the value comes from a private variable: the literal
+		// stays only in its initialiser, which Metal accepts. The caller validates the result and keeps the original if Tint rejects it
+		static const FString IntMin = TEXT("-2147483648");
+		static const FString Var = TEXT("ue_int_min");
+		bool bChanged = false;
+		int32 From = 0;
+		for (int32 At = Wgsl.Find(IntMin, ESearchCase::CaseSensitive, ESearchDir::FromStart, From); At != INDEX_NONE;
+			At = Wgsl.Find(IntMin, ESearchCase::CaseSensitive, ESearchDir::FromStart, From))
+		{
+			const int32 End = At + IntMin.Len();
+			const bool bDigitBefore = At > 0 && FChar::IsAlnum(Wgsl[At - 1]);
+			const bool bSuffix = End < Wgsl.Len() && Wgsl[End] == TEXT('i');
+			const int32 After = End + (bSuffix ? 1 : 0);
+			const bool bDigitAfter = After < Wgsl.Len() && (FChar::IsAlnum(Wgsl[After]) || Wgsl[After] == TEXT('.'));
+			if (bDigitBefore || bDigitAfter)
+			{
+				From = End;
+				continue;
+			}
+			Wgsl = Wgsl.Left(At) + Var + Wgsl.Mid(After);
+			From = At + Var.Len();
+			bChanged = true;
+		}
+		if (!bChanged)
+		{
+			return false;
+		}
+		// The declaration goes after the leading directives (enable, requires, diagnostic), which WGSL wants first
+		int32 Insert = 0;
+		for (;;)
+		{
+			int32 Probe = Insert;
+			while (Probe < Wgsl.Len() && FChar::IsWhitespace(Wgsl[Probe])) { ++Probe; }
+			if (Wgsl.Mid(Probe, 2) == TEXT("//"))
+			{
+				const int32 Eol = Wgsl.Find(TEXT("\n"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Probe);
+				Insert = Eol == INDEX_NONE ? Wgsl.Len() : Eol + 1;
+				continue;
+			}
+			const FString Rest = Wgsl.Mid(Probe, 11);
+			if (Rest.StartsWith(TEXT("enable ")) || Rest.StartsWith(TEXT("requires ")) || Rest.StartsWith(TEXT("diagnostic")))
+			{
+				const int32 Semi = Wgsl.Find(TEXT(";"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Probe);
+				if (Semi == INDEX_NONE) { break; }
+				Insert = Semi + 1;
+				continue;
+			}
+			break;
+		}
+		Wgsl = Wgsl.Left(Insert) + TEXT("\nvar<private> ") + Var + TEXT(" : i32 = (-2147483647i - 1i);\n") + Wgsl.Mid(Insert);
+		return true;
+	}
+
 	bool FlattenDeepExpressions(FString& Wgsl, int32 MaxDepth = 24)
 	{
 		TArray<FString> Lines;
@@ -3416,6 +3476,26 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 			// Tint's error names its temp input under the user's folder; the cooked line keeps no absolute path
 			Wgsl = FString::Printf(TEXT("// minify rejected: %s\n"), *WGSL::ScrubPaths(MinifyError).Left(200).Replace(TEXT("\n"), TEXT(" "))) + Wgsl;
 			UE_LOG(LogTemp, Warning, TEXT("WGSL minify of %s rejected by Tint (the unminified text is kept): %s"), *Input.GenerateShaderName(), *MinifyError.Left(300));
+		}
+	}
+	{
+		FString NoIntMin = Wgsl;
+		if (WGSL::AvoidIntMinLiteral(NoIntMin))
+		{
+			FString IntMinError;
+			if (WGSL::ValidateWgsl(NoIntMin, IntMinError, 0.0, Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
+			{
+				Wgsl = MoveTemp(NoIntMin);
+			}
+			else if (WGSL::GTintUnavailable)
+			{
+				Output.Errors.Add(FShaderCompilerError(*IntMinError));   // as the minify above: not a result to cache
+				return 0;
+			}
+			else
+			{
+				UE_LOG(LogTemp, Warning, TEXT("WGSL: %s keeps its -2147483648 literal (Safari cannot compile it): %s"), *Input.GenerateShaderName(), *IntMinError.Left(300));
+			}
 		}
 	}
 	if (Input.DumpDebugInfoEnabled())

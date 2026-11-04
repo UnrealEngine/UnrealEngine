@@ -2,7 +2,7 @@
 
 #include "DSP/Encoders/OpusEncoder.h"
 
-#if PLATFORM_SUPPORTS_OPUS_CODEC 
+#if PLATFORM_SUPPORTS_OPUS_ENCODE
 
 THIRD_PARTY_INCLUDES_START
 #include "opus.h"

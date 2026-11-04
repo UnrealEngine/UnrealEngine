@@ -202,6 +202,11 @@ async function swKilled() {
   // exposure where pipelines compile one at a time: "-ini:Engine:[ConsoleVariables]:r.EyeAdaptation.MethodOverride=2"
   const browserName = (window.ueCompat && window.ueCompat.browser ? window.ueCompat.browser().name : '').toLowerCase();
   if (browserName) defaults.push(...splitArgs(pageMeta('ue-args-' + browserName)));
+  // iOS (iPadOS asks for desktop pages as a Mac with touch): WebKit copies the module's data and table into every pthread and the
+  // tab's memory limit allows few, so the engine runs single-threaded; the WebAudio feeder needs a thread, so no sound.
+  // ?threads=1 keeps threading there
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (ios && query.get('threads') !== '1') defaults.push('-nothreading', '-nosound');
   const project = pageMeta('ue-project');
   if (!project || project.includes('%')) {
     fail('This page names no project (<meta name="ue-project">): stage it with UAT (BuildCookRun -platform=Wasm), which fills it in.');

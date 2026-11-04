@@ -24,6 +24,17 @@ EM_JS(double, WasmApplication_CanvasScale, (), {
 	return (Canvas && Canvas.clientWidth > 0) ? Canvas.width / Canvas.clientWidth : 1.0;
 });
 
+/** Main thread: sizes the canvas to its CSS size at Scale device pixels per CSS pixel (a rotation, a window resize), packed as width | height << 16 */
+EM_JS(int, WasmApplication_ResizeCanvas, (double Scale), {
+	var Canvas = (typeof Module !== "undefined" && Module["canvas"]) ? Module["canvas"] : null;
+	if (!Canvas || Canvas.clientWidth <= 0 || Canvas.clientHeight <= 0) { return 0; }
+	var Width = Math.max(1, Math.round(Canvas.clientWidth * Scale));
+	var Height = Math.max(1, Math.round(Canvas.clientHeight * Scale));
+	if (Canvas.width !== Width) { Canvas.width = Width; }
+	if (Canvas.height !== Height) { Canvas.height = Height; }
+	return (Width & 0xFFFF) | ((Height & 0xFFFF) << 16);
+});
+
 /**
  * Main thread: whether the game wants the mouse captured (Slate's high-precision mode). Sets the page hook's wanted flag
  * (index.html: its lock() and the canvas click take pointer lock only while wanted; wasm-play.js reads it for its menu),
@@ -171,6 +182,78 @@ namespace
 		return true;
 	}
 
+	/** DOM touch identifiers (any integer) to UE touch indices 0-9 (ETouchIndex::Touch1-10), held until the touch ends */
+	constexpr int32 MaxTouches = 10;
+	int32 TouchIds[MaxTouches];
+	bool bTouchIdsInitialized = false;
+
+	int32 TouchIndex(int32 DomId, bool bAllocate)
+	{
+		if (!bTouchIdsInitialized)
+		{
+			bTouchIdsInitialized = true;
+			for (int32& Id : TouchIds) { Id = INDEX_NONE; }
+		}
+		for (int32 Index = 0; Index < MaxTouches; ++Index)
+		{
+			if (TouchIds[Index] == DomId) { return Index; }
+		}
+		if (bAllocate)
+		{
+			for (int32 Index = 0; Index < MaxTouches; ++Index)
+			{
+				if (TouchIds[Index] == INDEX_NONE) { TouchIds[Index] = DomId; return Index; }
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	bool OnTouch(int EventType, const EmscriptenTouchEvent* Event, void*)
+	{
+		if (!GApplication)
+		{
+			return false;
+		}
+		using EType = FWasmApplication::FEvent::EType;
+		const EType Type = EventType == EMSCRIPTEN_EVENT_TOUCHSTART ? EType::TouchStart : (EventType == EMSCRIPTEN_EVENT_TOUCHMOVE ? EType::TouchMove : EType::TouchEnd);
+		for (int32 Index = 0; Index < Event->numTouches; ++Index)
+		{
+			const EmscriptenTouchPoint& Point = Event->touches[Index];
+			if (!Point.isChanged)
+			{
+				continue;
+			}
+			const int32 UETouch = TouchIndex(Point.identifier, Type == EType::TouchStart);
+			if (UETouch == INDEX_NONE)
+			{
+				continue;
+			}
+			if (Type == EType::TouchEnd)
+			{
+				TouchIds[UETouch] = INDEX_NONE;
+			}
+			FWasmApplication::FEvent Out;
+			Out.Type = Type;
+			Out.Code = UETouch;
+			Out.X = float(Point.targetX) * GCanvasScale;
+			Out.Y = float(Point.targetY) * GCanvasScale;
+			GApplication->Pending.Add(Out);
+		}
+		// Handled: the browser does not scroll or zoom the page, or send the emulated mouse events
+		return true;
+	}
+
+	bool OnResize(int, const EmscriptenUiEvent*, void*)
+	{
+		if (GApplication)
+		{
+			FWasmApplication::FEvent Out;
+			Out.Type = FWasmApplication::FEvent::EType::Resize;
+			GApplication->Pending.Add(Out);
+		}
+		return false;
+	}
+
 	EMouseButtons::Type MouseButton(int32 DomButton)
 	{
 		switch (DomButton)
@@ -227,9 +310,14 @@ FWasmApplication::FWasmApplication()
 		emscripten_set_wheel_callback_on_thread("#canvas", nullptr, true, OnWheel, GameThread),
 		emscripten_set_mouseenter_callback_on_thread("#canvas", nullptr, true, OnMouseEnter, GameThread),
 		emscripten_set_pointerlockchange_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, nullptr, true, OnPointerLockChange, GameThread),
-		emscripten_set_blur_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, OnBlur, GameThread) };
-	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: callback registration results %d %d %d %d %d %d %d %d %d (0 = success)"),
-		Results[0], Results[1], Results[2], Results[3], Results[4], Results[5], Results[6], Results[7], Results[8]);
+		emscripten_set_blur_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, OnBlur, GameThread),
+		emscripten_set_touchstart_callback_on_thread("#canvas", nullptr, true, OnTouch, GameThread),
+		emscripten_set_touchmove_callback_on_thread("#canvas", nullptr, true, OnTouch, GameThread),
+		emscripten_set_touchend_callback_on_thread("#canvas", nullptr, true, OnTouch, GameThread),
+		emscripten_set_touchcancel_callback_on_thread("#canvas", nullptr, true, OnTouch, GameThread),
+		emscripten_set_resize_callback_on_thread(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, true, OnResize, GameThread) };
+	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: callback registration results %d %d %d %d %d %d %d %d %d, touch %d %d %d %d, resize %d (0 = success)"),
+		Results[0], Results[1], Results[2], Results[3], Results[4], Results[5], Results[6], Results[7], Results[8], Results[9], Results[10], Results[11], Results[12], Results[13]);
 	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: keyboard, mouse and wheel callbacks on the game thread (canvas scale %.2f)"), GCanvasScale);
 }
 
@@ -324,6 +412,18 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 		case FEvent::EType::Wheel:
 			MessageHandler->OnMouseWheel(Event.DY, FVector2D(Event.X, Event.Y));
 			break;
+		case FEvent::EType::TouchStart:
+			MessageHandler->OnTouchStarted(Window, FVector2D(Event.X, Event.Y), 1.0f, Event.Code, FPlatformMisc::GetPlatformUserForUserIndex(0), IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
+			break;
+		case FEvent::EType::TouchMove:
+			MessageHandler->OnTouchMoved(FVector2D(Event.X, Event.Y), 1.0f, Event.Code, FPlatformMisc::GetPlatformUserForUserIndex(0), IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
+			break;
+		case FEvent::EType::TouchEnd:
+			MessageHandler->OnTouchEnded(FVector2D(Event.X, Event.Y), Event.Code, FPlatformMisc::GetPlatformUserForUserIndex(0), IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
+			break;
+		case FEvent::EType::Resize:
+			HandleResize(Window);
+			break;
 		case FEvent::EType::ReleaseKeys:
 		{
 			const TSet<int32> Held = MoveTemp(KeysDown);
@@ -337,11 +437,38 @@ void FWasmApplication::PumpMessages(const float TimeDelta)
 		}
 		if (bLogAll || Logged++ < 12)
 		{
-			static const TCHAR* Names[] = { TEXT("key down"), TEXT("key up"), TEXT("key char"), TEXT("mouse down"), TEXT("mouse up"), TEXT("mouse move"), TEXT("wheel"), TEXT("release keys") };
+			static const TCHAR* Names[] = { TEXT("key down"), TEXT("key up"), TEXT("key char"), TEXT("mouse down"), TEXT("mouse up"), TEXT("mouse move"), TEXT("wheel"), TEXT("release keys"), TEXT("touch start"), TEXT("touch move"), TEXT("touch end"), TEXT("resize") };
 			UE_LOG(LogWasmInput, Display, TEXT("Wasm input: %s code %d char %u at (%.0f, %.0f) delta (%.1f, %.1f)"),
 				Names[int32(Event.Type)], Event.Code, Event.Character, Event.X, Event.Y, Event.DX, Event.DY);
 		}
 	}
+}
+
+void FWasmApplication::HandleResize(const TSharedPtr<FGenericWindow>& Window)
+{
+	int Packed = 0;
+	const double Scale = GCanvasScale;
+	struct FArgs { double Scale; int* Packed; } Args{ Scale, &Packed };
+	emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+		[](void* Arg) { FArgs& A = *static_cast<FArgs*>(Arg); *A.Packed = WasmApplication_ResizeCanvas(A.Scale); }, &Args);
+	const int32 Width = Packed & 0xFFFF;
+	const int32 Height = (Packed >> 16) & 0xFFFF;
+	if (Width <= 0 || Height <= 0 || !Window.IsValid())
+	{
+		return;
+	}
+	const TSharedPtr<FWasmWindow> WasmWindow = StaticCastSharedPtr<FWasmWindow>(Window);
+	if (WasmWindow->Width == Width && WasmWindow->Height == Height)
+	{
+		return;
+	}
+	UE_LOG(LogWasmInput, Display, TEXT("Wasm application: canvas resized to %dx%d"), Width, Height);
+	WasmWindow->ReshapeWindow(0, 0, Width, Height);
+	FDisplayMetrics Metrics;
+	FDisplayMetrics::RebuildDisplayMetrics(Metrics);
+	BroadcastDisplayMetricsChanged(Metrics);
+	MessageHandler->OnSizeChanged(Window.ToSharedRef(), Width, Height, false);
+	MessageHandler->OnResizingWindow(Window.ToSharedRef());
 }
 
 void FWasmApplication::SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
