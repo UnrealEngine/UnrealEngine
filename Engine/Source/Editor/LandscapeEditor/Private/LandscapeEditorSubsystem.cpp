@@ -14,6 +14,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Landscape.h"
 #include "LandscapeConfigHelper.h"
+#include "LandscapeDataAccess.h"
 #include "LandscapeEdMode.h"
 #include "LandscapeEdit.h"
 #include "LandscapeEditLayer.h"
@@ -21,15 +22,20 @@
 #include "LandscapeEditorObject.h"
 #include "LandscapeEditorPrivate.h"
 #include "LandscapeEditTypes.h"
+#include "LandscapeFileFormatInterface.h"
+#include "LandscapeImageFileCache.h"
+#include "LandscapeImportHelper.h"
 #include "LandscapeInfo.h"
 #include "LandscapeLayerInfoObject.h"
 #include "LandscapeProxy.h"
 #include "LandscapeSettings.h"
 #include "LandscapeSubsystem.h"
+#include "LandscapeTiledImage.h"
 #include "LandscapeUtils.h"
 #include "Logging/LogMacros.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/Interval.h"
+#include "Misc/App.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -284,6 +290,15 @@ namespace UE::Landscape::EditorSubsystem::Private
 		return false;
 	}
 
+	/**
+	 * Returns the inclusive vertex extent of the whole landscape, or raises and returns false when nothing is loaded or a streaming proxy is
+	 * unloaded: a whole-landscape read or write must not silently cover the loaded part only.
+	 */
+	bool GetCompleteExtentOrRaise(const ULandscapeInfo* LandscapeInfo, const TCHAR* Action, FIntRect& OutExtent)
+	{
+		return !RaiseErrorIfLandscapeHasUnloadedComponents(LandscapeInfo, Action) && GetLoadedExtentOrRaise(LandscapeInfo, OutExtent);
+	}
+
 	/** Raises and returns true when the landscape file formats, which report nothing themselves, left no file behind. */
 	bool RaiseErrorIfFileWasNotWritten(const FString& FilePath)
 	{
@@ -436,17 +451,32 @@ namespace UE::Landscape::EditorSubsystem::Private
 		return false;
 	}
 
-	/** Returns the guid the data interface should read for EditLayerName (empty for the merged result), or raises and returns false. */
-	bool FindExportLayerGuidOrRaise(const ALandscape* Landscape, FName EditLayerName, FGuid& OutLayerGuid)
+	/**
+	 * Before a read of the merged result (empty EditLayerName), runs the pending merge, or raises and returns false where there is none.
+	 * A script never lets the landscape tick between a write and a read, so the merge has to be forced here. Does nothing for a named layer.
+	 */
+	bool FlushMergedResultOrRaise(ALandscape* Landscape, FName EditLayerName)
+	{
+		if (!EditLayerName.IsNone())
+		{
+			return true;
+		}
+		// Without rendering the edit layers never merge.
+		if (!FApp::CanEverRender())
+		{
+			RaiseError(FString::Printf(TEXT("landscape '%s' has no merged result without rendering (commandlet or -NullRHI). Read an edit layer by name."),
+				*Landscape->GetActorNameOrLabel()));
+			return false;
+		}
+		Landscape->ForceUpdateLayersContent();
+		return true;
+	}
+
+	/** Returns the guid the data interface should read for EditLayerName (invalid for the merged result), or raises and returns false. */
+	bool FindReadLayerGuidOrRaise(ALandscape* Landscape, FName EditLayerName, FGuid& OutLayerGuid)
 	{
 		if (EditLayerName.IsNone())
 		{
-			if (!Landscape->IsUpToDate())
-			{
-				RaiseError(FString::Printf(TEXT("landscape '%s' is still updating its merged result. Retry a few frames later, or export an edit layer by name."),
-					*Landscape->GetActorNameOrLabel()));
-				return false;
-			}
 			OutLayerGuid.Invalidate();
 			return true;
 		}
@@ -459,7 +489,7 @@ namespace UE::Landscape::EditorSubsystem::Private
 
 		if (!EditLayer->NeedsPersistentTextures())
 		{
-			RaiseError(FString::Printf(TEXT("edit layer '%s' of type %s has no stored data to export; it is computed. Export the merged result with EditLayerName=None instead."),
+			RaiseError(FString::Printf(TEXT("edit layer '%s' of type %s has no stored data; it is computed. Read the merged result with an empty EditLayerName instead."),
 				*EditLayerName.ToString(), *EditLayer->GetClass()->GetName()));
 			return false;
 		}
@@ -468,8 +498,72 @@ namespace UE::Landscape::EditorSubsystem::Private
 		return true;
 	}
 
-	/** Raises and returns true unless FilePath has an extension a registered landscape file format exports and its folder exists or could be created. */
-	bool RaiseErrorIfExportFileIsInvalid(const FString& FilePath, bool bHeightmap)
+	/** Returns the edit layer the data setters may write, or raises and returns null: it must be a layer the editing tools can paint and not be locked. */
+	const ULandscapeEditLayerBase* FindWritableEditLayerOrRaise(const ALandscape* Landscape, FName EditLayerName)
+	{
+		const ULandscapeEditLayerBase* EditLayer = FindEditLayerOrRaise(Landscape, EditLayerName);
+		if (EditLayer == nullptr)
+		{
+			return nullptr;
+		}
+
+		if (!EditLayer->SupportsEditingTools())
+		{
+			RaiseError(FString::Printf(TEXT("edit layer '%s' of type %s is computed and can't be written. Write to a standard edit layer."),
+				*EditLayerName.ToString(), *EditLayer->GetClass()->GetName()));
+			return nullptr;
+		}
+
+		return RaiseErrorIfEditLayerIsLocked(EditLayer) ? nullptr : EditLayer;
+	}
+
+	/** Raises and returns true unless stored heights map to world-space heights along the actor's Z axis alone, i.e. the landscape is upright with a non-zero Z scale. */
+	bool RaiseErrorIfWorldHeightsDoNotMap(const ALandscape* Landscape)
+	{
+		const FRotator Rotation = Landscape->GetActorRotation();
+		if (!FMath::IsNearlyZero(Rotation.Pitch) || !FMath::IsNearlyZero(Rotation.Roll))
+		{
+			RaiseError(FString::Printf(TEXT("landscape '%s' is tilted (pitch %g, roll %g). Heights in world space need an upright landscape."),
+				*Landscape->GetActorNameOrLabel(), Rotation.Pitch, Rotation.Roll));
+			return true;
+		}
+
+		if (FMath::IsNearlyZero(Landscape->GetActorScale3D().Z))
+		{
+			RaiseError(FString::Printf(TEXT("landscape '%s' has a zero Z scale, so it has no height range."), *Landscape->GetActorNameOrLabel()));
+			return true;
+		}
+		return false;
+	}
+
+	/** Raises and returns true unless the array holds one value per vertex of the extent. */
+	bool RaiseErrorIfDataSizeIsWrong(int32 NumValues, const FIntRect& Extent, const TCHAR* What)
+	{
+		const FIntPoint Resolution(Extent.Width() + 1, Extent.Height() + 1);
+		if (NumValues != Resolution.X * Resolution.Y)
+		{
+			RaiseError(FString::Printf(TEXT("%s has %d values but the loaded components are %dx%d vertices and need %d. Call GetLandscapeResolution()."),
+				What, NumValues, Resolution.X, Resolution.Y, Resolution.X * Resolution.Y));
+			return true;
+		}
+		return false;
+	}
+
+	/** Raises and returns true when a value is NaN, which the clamp in the conversion would otherwise store as the maximum. */
+	template <typename T>
+	bool RaiseErrorIfDataHasNaN(const TArray<T>& Values, const TCHAR* What)
+	{
+		const int32 Index = Values.IndexOfByPredicate([](T Value) { return FMath::IsNaN(Value); });
+		if (Index != INDEX_NONE)
+		{
+			RaiseError(FString::Printf(TEXT("%s has NaN at index %d."), What, Index));
+			return true;
+		}
+		return false;
+	}
+
+	/** Raises and returns true unless FilePath is non-empty and has an extension a registered landscape file format handles. */
+	bool RaiseErrorIfFileHasNoFormat(const FString& FilePath, bool bHeightmap)
 	{
 		if (FilePath.IsEmpty())
 		{
@@ -486,6 +580,16 @@ namespace UE::Landscape::EditorSubsystem::Private
 		{
 			RaiseError(FString::Printf(TEXT("'%s' has no %s file format for extension '%s'. Use %s."),
 				*FilePath, bHeightmap ? TEXT("heightmap") : TEXT("weightmap"), *Extension, bHeightmap ? TEXT(".png, .r16 or .raw") : TEXT(".png, .r8 or .raw")));
+			return true;
+		}
+		return false;
+	}
+
+	/** Raises and returns true unless FilePath can be exported to: a known format, in a folder that exists or could be created. */
+	bool RaiseErrorIfExportFileIsInvalid(const FString& FilePath, bool bHeightmap)
+	{
+		if (RaiseErrorIfFileHasNoFormat(FilePath, bHeightmap))
+		{
 			return true;
 		}
 
@@ -536,6 +640,89 @@ namespace UE::Landscape::EditorSubsystem::Private
 			}
 			return true;
 		});
+	}
+
+	/** Raises and returns true unless FilePath can be imported: a known format and, for a plain name rather than a <x>/<y> tile pattern, an existing file. */
+	bool RaiseErrorIfImportFileIsInvalid(const FString& FilePath, bool bHeightmap)
+	{
+		if (RaiseErrorIfFileHasNoFormat(FilePath, bHeightmap))
+		{
+			return true;
+		}
+
+		if (!FilePath.Contains(TEXT("<")) && !IFileManager::Get().FileExists(*FilePath))
+		{
+			RaiseError(FString::Printf(TEXT("'%s' does not exist."), *FilePath));
+			return true;
+		}
+		return false;
+	}
+
+	/** Loads a file or tile set as the loaded extent's resolution, resampling when allowed, or raises and returns false. */
+	template <typename T>
+	bool LoadImportFileOrRaise(const FString& FilePath, const FIntRect& Extent, bool bResample, bool bFlipY, TArray<T>& OutData)
+	{
+		// The image cache drops a rewritten file only when the directory watcher ticks, so a script that exports, imports and exports
+		// again to one path within a frame would import the first file. The Import/Export tool clears it after a region import too.
+		FModuleManager::GetModuleChecked<ILandscapeEditorModule>("LandscapeEditor").GetImageFileCache().Clear();
+
+		FLandscapeTiledImage TiledImage;
+		const FLandscapeFileInfo FileInfo = TiledImage.Load<T>(*FilePath);
+		if (FileInfo.ResultCode == ELandscapeImportResult::Error)
+		{
+			const TCHAR* TileSetHint = FilePath.Contains(TEXT("<"))
+				? TEXT(" (a tile set is named with <x> and <y> in place of the tile numbers, e.g. tiles_x<x>_y<y>.png)")
+				: TEXT("");
+			RaiseError(FString::Printf(TEXT("'%s' could not be read: %s%s"), *FilePath, *FileInfo.ErrorMessage.ToString(), TileSetHint));
+			return false;
+		}
+		if (FileInfo.ResultCode == ELandscapeImportResult::Warning)
+		{
+			// E.g. an 8-bit heightmap or a colour image: the format imports it anyway, as the Import/Export tool does after showing this.
+			UE_LOGF(LogLandscapeTools, Warning, "LandscapeEditorSubsystem: '%ls' %ls", *FilePath, *FileInfo.ErrorMessage.ToString());
+		}
+
+		const FIntPoint FileResolution = TiledImage.GetResolution();
+		const FIntPoint Resolution(Extent.Width() + 1, Extent.Height() + 1);
+		if (FileResolution != Resolution && !bResample)
+		{
+			RaiseError(FString::Printf(TEXT("'%s' is %dx%d but the loaded components are %dx%d vertices. Set bResample to resample it to fit."),
+				*FilePath, FileResolution.X, FileResolution.Y, Resolution.X, Resolution.Y));
+			return false;
+		}
+
+		TArray<T> FileData;
+		TiledImage.Read<T>(FileData, bFlipY);
+		if (FileResolution == Resolution)
+		{
+			OutData = MoveTemp(FileData);
+		}
+		else
+		{
+			FLandscapeImportHelper::TransformImportData<T>(FileData, OutData, FLandscapeImportResolution(FileResolution.X, FileResolution.Y),
+				FLandscapeImportResolution(Resolution.X, Resolution.Y), ELandscapeImportTransformType::Resample);
+		}
+		return true;
+	}
+
+	/** Writes stored heights over Extent to the edit layer in one transaction. Same sequence as the Import/Export tool: the scope's callback requests the merge once the accessor has flushed. */
+	void WriteStoredHeights(ALandscape* Landscape, ULandscapeInfo* LandscapeInfo, const FGuid& EditLayerGuid, const FIntRect& Extent, const TArray<uint16>& StoredHeights,
+		const FText& TransactionText)
+	{
+		const FScopedSetLandscapeEditingLayer Scope(Landscape, EditLayerGuid, [Landscape] { Landscape->RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_Heightmap_All); });
+		const FScopedTransaction Transaction(TransactionText);
+		FHeightmapAccessor<false> HeightmapAccessor(LandscapeInfo);
+		HeightmapAccessor.SetData(Extent.Min.X, Extent.Min.Y, Extent.Max.X, Extent.Max.Y, StoredHeights.GetData());
+	}
+
+	/** Writes stored weights of one target layer over Extent to the edit layer in one transaction; the other target layers keep their stored weights. */
+	void WriteStoredWeights(ALandscape* Landscape, ULandscapeInfo* LandscapeInfo, const FGuid& EditLayerGuid, ULandscapeLayerInfoObject* LayerInfo, const FIntRect& Extent,
+		const TArray<uint8>& StoredWeights, const FText& TransactionText)
+	{
+		const FScopedSetLandscapeEditingLayer Scope(Landscape, EditLayerGuid, [Landscape] { Landscape->RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_Weightmap_All); });
+		const FScopedTransaction Transaction(TransactionText);
+		TAlphamapAccessor<false> AlphamapAccessor(LandscapeInfo, LayerInfo);
+		AlphamapAccessor.SetData(Extent.Min.X, Extent.Min.Y, Extent.Max.X, Extent.Max.Y, StoredWeights.GetData(), ELandscapeLayerPaintingRestriction::None);
 	}
 }
 
@@ -1286,7 +1473,7 @@ void ULandscapeEditorSubsystem::ExportHeightmapToFile(ALandscape* Landscape, FNa
 
 	ULandscapeInfo* LandscapeInfo = FindLandscapeInfoOrRaise(Landscape);
 	FGuid LayerGuid;
-	if (LandscapeInfo == nullptr || !FindExportLayerGuidOrRaise(Landscape, EditLayerName, LayerGuid)
+	if (LandscapeInfo == nullptr || !FindReadLayerGuidOrRaise(Landscape, EditLayerName, LayerGuid) || !FlushMergedResultOrRaise(Landscape, EditLayerName)
 		|| RaiseErrorIfExportFileIsInvalid(FilePath, /*bHeightmap = */true) || RaiseErrorIfTiledExportIsUnsupported(bSingleFile))
 	{
 		return;
@@ -1311,7 +1498,7 @@ void ULandscapeEditorSubsystem::ExportWeightmapToFile(ALandscape* Landscape, FNa
 	}
 
 	FGuid LayerGuid;
-	if (!FindExportLayerGuidOrRaise(Landscape, EditLayerName, LayerGuid)
+	if (!FindReadLayerGuidOrRaise(Landscape, EditLayerName, LayerGuid) || !FlushMergedResultOrRaise(Landscape, EditLayerName)
 		|| RaiseErrorIfExportFileIsInvalid(FilePath, /*bHeightmap = */false) || RaiseErrorIfTiledExportIsUnsupported(bSingleFile))
 	{
 		return;
@@ -1322,6 +1509,151 @@ void ULandscapeEditorSubsystem::ExportWeightmapToFile(ALandscape* Landscape, FNa
 	{
 		LandscapeInfo->ExportLayer(LayerInfo, Filename, ExportRegion);
 	});
+}
+
+TArray<double> ULandscapeEditorSubsystem::GetHeightmapData(ALandscape* Landscape, FName EditLayerName) const
+{
+	using namespace UE::Landscape::EditorSubsystem::Private;
+
+	TArray<double> Heights;
+	ULandscapeInfo* LandscapeInfo = FindLandscapeInfoOrRaise(Landscape);
+	FGuid LayerGuid;
+	FIntRect Extent;
+	if (LandscapeInfo == nullptr || !FindReadLayerGuidOrRaise(Landscape, EditLayerName, LayerGuid) || !FlushMergedResultOrRaise(Landscape, EditLayerName)
+		|| RaiseErrorIfWorldHeightsDoNotMap(Landscape) || !GetCompleteExtentOrRaise(LandscapeInfo, TEXT("reading its heights"), Extent))
+	{
+		return Heights;
+	}
+
+	TArray<uint16> StoredHeights;
+	StoredHeights.AddZeroed((Extent.Width() + 1) * (Extent.Height() + 1));
+	// An invalid LayerGuid reads the merged result: a component falls back to its final textures for an unknown layer.
+	FLandscapeEditDataInterface LandscapeEdit(LandscapeInfo, LayerGuid);
+	// The interface calls Modify() on every texture it touches, which would dirty the packages for a read.
+	LandscapeEdit.SetShouldDirtyPackage(false);
+	LandscapeEdit.GetHeightDataFast(Extent.Min.X, Extent.Min.Y, Extent.Max.X, Extent.Max.Y, StoredHeights.GetData(), /*Stride = */0);
+
+	const double ActorZ = Landscape->GetActorLocation().Z;
+	const double ScaleZ = Landscape->GetActorScale3D().Z;
+	Heights.Reserve(StoredHeights.Num());
+	for (const uint16 StoredHeight : StoredHeights)
+	{
+		Heights.Add(ActorZ + LandscapeDataAccess::GetLocalHeight(StoredHeight) * ScaleZ);
+	}
+	return Heights;
+}
+
+void ULandscapeEditorSubsystem::SetHeightmapData(ALandscape* Landscape, FName EditLayerName, const TArray<double>& Heights)
+{
+	using namespace UE::Landscape::EditorSubsystem::Private;
+
+	ULandscapeInfo* LandscapeInfo = FindLandscapeInfoOrRaise(Landscape);
+	const ULandscapeEditLayerBase* EditLayer = LandscapeInfo ? FindWritableEditLayerOrRaise(Landscape, EditLayerName) : nullptr;
+	FIntRect Extent;
+	if (EditLayer == nullptr || RaiseErrorIfWorldHeightsDoNotMap(Landscape) || !GetCompleteExtentOrRaise(LandscapeInfo, TEXT("writing its heights"), Extent)
+		|| RaiseErrorIfDataSizeIsWrong(Heights.Num(), Extent, TEXT("Heights")) || RaiseErrorIfDataHasNaN(Heights, TEXT("Heights")))
+	{
+		return;
+	}
+
+	const double ActorZ = Landscape->GetActorLocation().Z;
+	const double ScaleZ = Landscape->GetActorScale3D().Z;
+	TArray<uint16> StoredHeights;
+	StoredHeights.Reserve(Heights.Num());
+	for (const double Height : Heights)
+	{
+		StoredHeights.Add(LandscapeDataAccess::GetTexHeight(static_cast<float>((Height - ActorZ) / ScaleZ)));
+	}
+
+	WriteStoredHeights(Landscape, LandscapeInfo, EditLayer->GetGuid(), Extent, StoredHeights, LOCTEXT("SetHeightmapData", "Set Heightmap Data"));
+}
+
+TArray<float> ULandscapeEditorSubsystem::GetWeightmapData(ALandscape* Landscape, FName EditLayerName, FName PaintLayerName) const
+{
+	using namespace UE::Landscape::EditorSubsystem::Private;
+
+	TArray<float> Weights;
+	ULandscapeInfo* LandscapeInfo = FindLandscapeInfoOrRaise(Landscape);
+	ULandscapeLayerInfoObject* LayerInfo = LandscapeInfo ? FindTargetLayerInfoOrRaise(Landscape, PaintLayerName) : nullptr;
+	FGuid LayerGuid;
+	FIntRect Extent;
+	if (LayerInfo == nullptr || !FindReadLayerGuidOrRaise(Landscape, EditLayerName, LayerGuid) || !FlushMergedResultOrRaise(Landscape, EditLayerName)
+		|| !GetCompleteExtentOrRaise(LandscapeInfo, TEXT("reading its weights"), Extent))
+	{
+		return Weights;
+	}
+
+	TArray<uint8> StoredWeights;
+	StoredWeights.AddZeroed((Extent.Width() + 1) * (Extent.Height() + 1));
+	FLandscapeEditDataInterface LandscapeEdit(LandscapeInfo, LayerGuid);
+	LandscapeEdit.SetShouldDirtyPackage(false);
+	LandscapeEdit.GetWeightDataFast(LayerInfo, Extent.Min.X, Extent.Min.Y, Extent.Max.X, Extent.Max.Y, StoredWeights.GetData(), /*Stride = */0);
+
+	Weights.Reserve(StoredWeights.Num());
+	for (const uint8 StoredWeight : StoredWeights)
+	{
+		Weights.Add(StoredWeight / 255.0f);
+	}
+	return Weights;
+}
+
+void ULandscapeEditorSubsystem::SetWeightmapData(ALandscape* Landscape, FName EditLayerName, FName PaintLayerName, const TArray<float>& Weights)
+{
+	using namespace UE::Landscape::EditorSubsystem::Private;
+
+	ULandscapeInfo* LandscapeInfo = FindLandscapeInfoOrRaise(Landscape);
+	ULandscapeLayerInfoObject* LayerInfo = LandscapeInfo ? FindTargetLayerInfoOrRaise(Landscape, PaintLayerName) : nullptr;
+	const ULandscapeEditLayerBase* EditLayer = LayerInfo ? FindWritableEditLayerOrRaise(Landscape, EditLayerName) : nullptr;
+	FIntRect Extent;
+	if (EditLayer == nullptr || !GetCompleteExtentOrRaise(LandscapeInfo, TEXT("writing its weights"), Extent) || RaiseErrorIfDataSizeIsWrong(Weights.Num(), Extent, TEXT("Weights"))
+		|| RaiseErrorIfDataHasNaN(Weights, TEXT("Weights")))
+	{
+		return;
+	}
+
+	TArray<uint8> StoredWeights;
+	StoredWeights.Reserve(Weights.Num());
+	for (const float Weight : Weights)
+	{
+		StoredWeights.Add(static_cast<uint8>(FMath::RoundToInt(FMath::Clamp(Weight, 0.0f, 1.0f) * 255.0f)));
+	}
+
+	WriteStoredWeights(Landscape, LandscapeInfo, EditLayer->GetGuid(), LayerInfo, Extent, StoredWeights, LOCTEXT("SetWeightmapData", "Set Weightmap Data"));
+}
+
+void ULandscapeEditorSubsystem::ImportHeightmapFromFile(ALandscape* Landscape, FName EditLayerName, const FString& FilePath, bool bResample, bool bFlipY)
+{
+	using namespace UE::Landscape::EditorSubsystem::Private;
+
+	ULandscapeInfo* LandscapeInfo = FindLandscapeInfoOrRaise(Landscape);
+	const ULandscapeEditLayerBase* EditLayer = LandscapeInfo ? FindWritableEditLayerOrRaise(Landscape, EditLayerName) : nullptr;
+	FIntRect Extent;
+	TArray<uint16> StoredHeights;
+	if (EditLayer == nullptr || RaiseErrorIfImportFileIsInvalid(FilePath, /*bHeightmap = */true) || !GetCompleteExtentOrRaise(LandscapeInfo, TEXT("importing its heights"), Extent)
+		|| !LoadImportFileOrRaise<uint16>(FilePath, Extent, bResample, bFlipY, StoredHeights))
+	{
+		return;
+	}
+
+	WriteStoredHeights(Landscape, LandscapeInfo, EditLayer->GetGuid(), Extent, StoredHeights, LOCTEXT("ImportHeightmapFromFile", "Import Heightmap"));
+}
+
+void ULandscapeEditorSubsystem::ImportWeightmapFromFile(ALandscape* Landscape, FName EditLayerName, FName PaintLayerName, const FString& FilePath, bool bResample, bool bFlipY)
+{
+	using namespace UE::Landscape::EditorSubsystem::Private;
+
+	ULandscapeInfo* LandscapeInfo = FindLandscapeInfoOrRaise(Landscape);
+	ULandscapeLayerInfoObject* LayerInfo = LandscapeInfo ? FindTargetLayerInfoOrRaise(Landscape, PaintLayerName) : nullptr;
+	const ULandscapeEditLayerBase* EditLayer = LayerInfo ? FindWritableEditLayerOrRaise(Landscape, EditLayerName) : nullptr;
+	FIntRect Extent;
+	TArray<uint8> StoredWeights;
+	if (EditLayer == nullptr || RaiseErrorIfImportFileIsInvalid(FilePath, /*bHeightmap = */false) || !GetCompleteExtentOrRaise(LandscapeInfo, TEXT("importing its weights"), Extent)
+		|| !LoadImportFileOrRaise<uint8>(FilePath, Extent, bResample, bFlipY, StoredWeights))
+	{
+		return;
+	}
+
+	WriteStoredWeights(Landscape, LandscapeInfo, EditLayer->GetGuid(), LayerInfo, Extent, StoredWeights, LOCTEXT("ImportWeightmapFromFile", "Import Weightmap"));
 }
 
 #undef LOCTEXT_NAMESPACE
