@@ -2,6 +2,7 @@
 
 #include "DrawDebugLibrary.h"
 
+#include "Containers/StaticArray.h"
 #include "Animation/TrajectoryTypes.h"
 #include "PrimitiveDrawInterface.h"
 #include "SkeletalDebugRendering.h"
@@ -1748,6 +1749,136 @@ void UDrawDebugLibrary::DrawDebugCheckMark(const FDebugDrawer& Drawer, const FVe
 		}, LineStyle, bDepthTest);
 }
 
+namespace
+{
+	// Centered outline in centimeters, with its longitudinal axis along +X and the big toe on +Y.
+	// The closing edge is implicit.
+	const FVector2D FootOutline[] = {
+		FVector2D(13.7379, 3.4180),
+		FVector2D(13.8394, 3.9891),
+		FVector2D(13.8140, 4.5389),
+		FVector2D(13.6714, 5.0512),
+		FVector2D(13.4211, 5.5100),
+		FVector2D(13.0725, 5.8992),
+		FVector2D(12.6352, 6.2026),
+		FVector2D(12.1183, 6.4041),
+		FVector2D(11.5317, 6.4876),
+		FVector2D(10.7179, 6.3830),
+		FVector2D(9.9502, 6.0988),
+		FVector2D(8.6990, 5.4746),
+		FVector2D(8.1848, 5.8020),
+		FVector2D(7.6355, 6.0390),
+		FVector2D(7.0564, 6.1831),
+		FVector2D(6.4527, 6.2318),
+		FVector2D(5.8294, 6.1827),
+		FVector2D(5.1920, 6.0332),
+		FVector2D(4.5455, 5.7808),
+		FVector2D(3.8951, 5.4229),
+		FVector2D(2.1578, 4.4903),
+		FVector2D(0.5329, 3.8636),
+		FVector2D(-0.2749, 3.6808),
+		FVector2D(-1.0996, 3.5935),
+		FVector2D(-1.9564, 3.6081),
+		FVector2D(-2.8603, 3.7308),
+		FVector2D(-4.5924, 4.1868),
+		FVector2D(-6.2186, 4.7288),
+		FVector2D(-7.8662, 5.1869),
+		FVector2D(-8.7377, 5.3315),
+		FVector2D(-9.6622, 5.3917),
+		FVector2D(-10.8695, 5.3249),
+		FVector2D(-11.9688, 5.0901),
+		FVector2D(-12.9452, 4.6956),
+		FVector2D(-13.7839, 4.1496),
+		FVector2D(-14.4698, 3.4606),
+		FVector2D(-14.9881, 2.6369),
+		FVector2D(-15.3240, 1.6867),
+		FVector2D(-15.4625, 0.6185),
+		FVector2D(-15.3823, -0.4751),
+		FVector2D(-15.0844, -1.4629),
+		FVector2D(-14.5882, -2.3349),
+		FVector2D(-13.9134, -3.0810),
+		FVector2D(-13.0798, -3.6915),
+		FVector2D(-12.1068, -4.1561),
+		FVector2D(-11.0140, -4.4650),
+		FVector2D(-9.8212, -4.6082),
+		FVector2D(-7.8910, -4.6217),
+		FVector2D(-6.0799, -4.5425),
+		FVector2D(-4.2883, -4.4907),
+		FVector2D(-2.4170, -4.5869),
+		FVector2D(-1.1791, -4.7932),
+		FVector2D(0.0000, -5.0867),
+		FVector2D(2.2226, -5.8057),
+		FVector2D(4.3339, -6.4838),
+		FVector2D(5.3738, -6.7261),
+		FVector2D(6.4170, -6.8608),
+		FVector2D(6.7956, -7.2797),
+		FVector2D(7.3157, -7.5201),
+		FVector2D(7.9083, -7.5471),
+		FVector2D(8.5036, -7.3254),
+		FVector2D(8.9505, -6.9015),
+		FVector2D(9.1514, -6.3951),
+		FVector2D(9.1181, -5.8813),
+		FVector2D(8.8622, -5.4356),
+		FVector2D(9.5382, -5.6637),
+		FVector2D(10.1942, -5.6331),
+		FVector2D(10.7643, -5.3467),
+		FVector2D(11.1826, -4.8070),
+		FVector2D(11.3523, -4.1760),
+		FVector2D(11.2580, -3.5838),
+		FVector2D(10.9542, -3.0976),
+		FVector2D(10.4948, -2.7848),
+		FVector2D(11.3166, -2.9267),
+		FVector2D(12.0392, -2.7887),
+		FVector2D(12.6103, -2.3929),
+		FVector2D(12.9777, -1.7610),
+		FVector2D(13.0485, -1.0355),
+		FVector2D(12.8072, -0.3989),
+		FVector2D(12.3165, 0.0673),
+		FVector2D(11.6401, 0.2813),
+		FVector2D(12.4824, 0.2998),
+		FVector2D(13.1691, 0.5904),
+		FVector2D(13.6275, 1.0851),
+		FVector2D(13.7486, 1.3877),
+		FVector2D(13.7854, 1.7157),
+		FVector2D(13.6138, 2.2838),
+		FVector2D(13.2010, 2.6342),
+		FVector2D(13.1175, 2.6539),
+		FVector2D(13.1518, 2.6607),
+		FVector2D(13.5077, 2.9483),
+	};
+
+}
+
+TConstArrayView<FVector2D> UDrawDebugLibrary::GetDebugFootOutline()
+{
+	return FootOutline;
+}
+
+void UDrawDebugLibrary::DrawDebugFoot(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Scale, const bool bMirror)
+{
+
+	// Mirroring flips the outline across the +X axis so the big toe moves to the other side.
+	const double YSign = bMirror ? -1.0 : 1.0;
+	constexpr int32 NumPoints = UE_ARRAY_COUNT(FootOutline);
+
+	// Build the closed loop into a fixed size stack array. A closed loop has one segment per point, so
+	// the segment count equals the point count.
+	TStaticArray<TPair<FVector, FVector>, NumPoints> Segments;
+	const FVector FirstPoint = Location + Rotation.RotateVector(FVector(FootOutline[0].X, FootOutline[0].Y * YSign, 0.0) * Scale);
+	FVector PreviousPoint = FirstPoint;
+	for (int32 PointIndex = 1; PointIndex < NumPoints; ++PointIndex)
+	{
+		const FVector NextPoint = Location + Rotation.RotateVector(FVector(FootOutline[PointIndex].X, FootOutline[PointIndex].Y * YSign, 0.0) * Scale);
+		Segments[PointIndex - 1] = { PreviousPoint, NextPoint };
+		PreviousPoint = NextPoint;
+	}
+
+	// Close the loop back to the first outline point.
+	Segments[NumPoints - 1] = { PreviousPoint, FirstPoint };
+
+	DrawDebugLinesPairsArrayView(Drawer, Segments, LineStyle, bDepthTest);
+}
+
 void UDrawDebugLibrary::DrawDebugCheckBox(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float HalfLength, const bool bChecked, const float TickRatio)
 {
 	DrawDebugSquare(Drawer, Location, Rotation, LineStyle, bDepthTest, HalfLength);
@@ -2947,9 +3078,12 @@ void UDrawDebugLibrary::DrawDebugSkeletonFromSkinnedMeshComponent(
 			const FName ParentName = SkinnedMeshComponent->GetParentBone(BoneName);
 			if (ParentName != NAME_None)
 			{
-				const FVector ParentLocation = SkinnedMeshComponent->GetBoneLocation(ParentName, EBoneSpaces::WorldSpace);
+				if (Settings.bDrawRootLinks || SkinnedMeshComponent->GetParentBone(ParentName) != NAME_None)
+				{
+					const FVector ParentLocation = SkinnedMeshComponent->GetBoneLocation(ParentName, EBoneSpaces::WorldSpace);
 
-				LineSegments.Add({ BoneLocation, ParentLocation });
+					LineSegments.Add({ BoneLocation, ParentLocation });
+				}
 			}
 			else if (Settings.bDrawRoot && !(RootTransform.GetLocation() - BoneLocation).IsNearlyZero())
 			{
@@ -2971,9 +3105,12 @@ void UDrawDebugLibrary::DrawDebugSkeletonFromSkinnedMeshComponent(
 			const FName ParentName = SkinnedMeshComponent->GetParentBone(BoneName);
 			if (ParentName != NAME_None)
 			{
-				const FTransform ParentTransform = SkinnedMeshComponent->GetBoneTransform(ParentName, ERelativeTransformSpace::RTS_World);
+				if (Settings.bDrawRootLinks || SkinnedMeshComponent->GetParentBone(ParentName) != NAME_None)
+				{
+					const FTransform ParentTransform = SkinnedMeshComponent->GetBoneTransform(ParentName, ERelativeTransformSpace::RTS_World);
 
-				DrawDebugBoneLink(Drawer, BoneTransform.GetLocation(), ParentTransform.GetLocation(), ParentTransform.GetRotation().Rotator(), Color, bDepthTest, Settings.BoneRadius);
+					DrawDebugBoneLink(Drawer, BoneTransform.GetLocation(), ParentTransform.GetLocation(), ParentTransform.GetRotation().Rotator(), Color, bDepthTest, Settings.BoneRadius);
+				}
 			}
 			else if (Settings.bDrawRoot && !(RootTransform.GetLocation() - BoneTransform.GetLocation()).IsNearlyZero())
 			{
@@ -3011,7 +3148,10 @@ void UDrawDebugLibrary::DrawDebugSkeletonArrayView(
 
 			if (ParentIdx != INDEX_NONE)
 			{
-				LineSegments.Add({ BoneLocations[BoneIdx], BoneLocations[ParentIdx] });
+				if (Settings.bDrawRootLinks || BoneParents[ParentIdx] != INDEX_NONE)
+				{
+					LineSegments.Add({ BoneLocations[BoneIdx], BoneLocations[ParentIdx] });
+				}
 			}
 			else if (Settings.bDrawRoot && !(RootLocation - BoneLocations[BoneIdx]).IsNearlyZero())
 			{
@@ -3032,7 +3172,10 @@ void UDrawDebugLibrary::DrawDebugSkeletonArrayView(
 
 			if (ParentIdx != INDEX_NONE)
 			{
-				DrawDebugBoneLink(Drawer, BoneLocations[BoneIdx], BoneLocations[ParentIdx], (FRotator)BoneRotations[ParentIdx].Rotator(), Color, bDepthTest, Settings.BoneRadius);
+				if (Settings.bDrawRootLinks || BoneParents[ParentIdx] != INDEX_NONE)
+				{
+					DrawDebugBoneLink(Drawer, BoneLocations[BoneIdx], BoneLocations[ParentIdx], (FRotator)BoneRotations[ParentIdx].Rotator(), Color, bDepthTest, Settings.BoneRadius);
+				}
 			}
 			else if (Settings.bDrawRoot && !(RootLocation - BoneLocations[BoneIdx]).IsNearlyZero())
 			{

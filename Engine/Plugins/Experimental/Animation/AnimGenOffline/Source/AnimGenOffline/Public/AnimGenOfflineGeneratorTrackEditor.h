@@ -1,0 +1,101 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "AnimGenOfflineGeneratorSection.h"
+#include "AnimGenOfflineProgressSmoothing.h"
+#include "MovieSceneTrack.h"
+#include "Internationalization/Text.h"
+#include "ISequencer.h"
+#include "ISequencerSection.h"
+#include "ISequencerTrackEditor.h"
+#include "MovieSceneTrackEditor.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+class UAnimGenOfflineGeneratorTrack;
+
+namespace UE::AnimGenOffline
+{
+	class FAnimGenOfflineGeneratorTrackEditor
+		: public FMovieSceneTrackEditor
+	{
+	public:
+		explicit FAnimGenOfflineGeneratorTrackEditor(TSharedRef<ISequencer> InSequencer);
+
+		virtual ~FAnimGenOfflineGeneratorTrackEditor() override = default;
+
+		static TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> OwningSequencer);
+
+		//~ Begin ISequencerTrackEditor overrides.
+		virtual void OnInitialize() override;
+		virtual void OnRelease() override;
+		virtual void Tick(float DeltaTime) override;
+		virtual void BuildObjectBindingColumnWidgets(TFunctionRef<TSharedRef<SHorizontalBox>()> GetEditBox,
+			const UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel>& ObjectBinding,
+			const UE::Sequencer::FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
+		virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
+		virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track,
+		                                                           FGuid ObjectBinding) override;
+		virtual TSharedPtr<SWidget> BuildOutlinerEditColumnWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
+		virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
+		virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
+		virtual bool GetDefaultExpansionState(UMovieSceneTrack* InTrack) const override;
+		//~ End ISequencerTrackEditor overrides.
+
+	private:
+		void OnAddTrack(FGuid BindingGuid = FGuid()) const;
+
+		// By value because the bindings ride along as a delegate payload, which cannot be a reference.
+		void OnAddTrack(TArray<FGuid> ObjectBindings) const;
+		static UAnimGenOfflineGeneratorSection* AddNewSection(const UMovieScene* MovieScene, UMovieSceneTrack* Track);
+
+		TArray<TWeakObjectPtr<UAnimGenOfflineGeneratorTrack>> TrajectorySources;
+	};
+
+
+	class FAnimGenOfflineGeneratorSectionEditor
+		: public ISequencerSection
+		  , public TSharedFromThis<FAnimGenOfflineGeneratorSectionEditor>
+	{
+		friend class FAnimGenOfflineGeneratorTrackEditor;
+
+	public:
+		explicit FAnimGenOfflineGeneratorSectionEditor(UMovieSceneSection& InSection, TWeakPtr<ISequencer> InSequencer = nullptr);
+		virtual ~FAnimGenOfflineGeneratorSectionEditor() override;
+
+		//~ Begin ISequencerSection overrides.
+		virtual UMovieSceneSection* GetSectionObject() override;
+		virtual FText GetSectionTitle() const override;
+		virtual FText GetSectionToolTip() const override;
+		virtual float GetSectionHeight(const UE::Sequencer::FViewDensityInfo& ViewDensity) const override;
+		virtual FMargin GetContentPadding() const override;
+		virtual int32 OnPaintSection(FSequencerSectionPainter& Painter) const override;
+		virtual TSharedPtr<UE::Sequencer::FChannelModel> ConstructChannelModel(
+			FName InChannelName, const FMovieSceneChannelHandle& InChannelHandle) const override;
+		virtual void CustomizePropertiesDetailsView(TSharedRef<IDetailsView> DetailsView,
+		                                            const FSequencerSectionPropertyDetailsViewCustomizationParams& InParams) const override;
+		virtual void BuildSectionContextMenu(FMenuBuilder& MenuBuilder, const FGuid& ObjectBinding) override;
+		//~ End ISequencerSection overrides.
+
+	private:
+		void OnSectionPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent);
+		void InitGenerator() const;
+
+	private:
+		// Weak because the section UObject can be deleted or collected while Sequencer still holds
+		// this section interface. Every access must handle a stale pointer.
+		TWeakObjectPtr<UAnimGenOfflineGeneratorSection> WeakSection;
+		TWeakPtr<ISequencer> WeakSequencer;
+		FDelegateHandle PostPropertyChangedHandle;
+
+		// Worker progress arrives once per diffusion step. Mutable because smoothing advances during const paints.
+		mutable FAnimGenOfflineProgressSmoothing ProgressSmoothing;
+		mutable FText CachedSectionTitle;
+		mutable FTextSnapshot DisplayNameSnapshot;
+		mutable FTextSnapshot DescriptionSnapshot;
+		mutable FTextSnapshot GenerationPhaseSnapshot;
+		mutable TWeakObjectPtr<const UAnimGenOfflinePoseGenerator> TitlePoseGenerator;
+		mutable uint8 TitleMovementSource = MAX_uint8;
+		mutable bool bTitleSupportsMovementSource = false;
+	};
+} // namespace UE::AnimGenOffline

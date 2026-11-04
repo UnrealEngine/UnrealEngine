@@ -1,0 +1,69 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "Containers/Array.h"
+#include "Delegates/Delegate.h"
+#include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+class ISequencer;
+class UAnimSequence;
+class UAnimGenOfflineGeneratorSection;
+class FTransactionObjectEvent;
+
+namespace UE::AnimGenOffline
+{
+	struct FAnimGenOfflineAnimationGCPolicy
+	{
+		bool bEnabled = true;
+		int32 MaxRetiredCount = 8;
+		int64 MaxRetiredBytes = 64 * 1024 * 1024;
+		double MaxAgeSeconds = 30.0;
+		double MinIntervalSeconds = 30.0;
+		double MinIdleSeconds = 2.0;
+
+		bool ShouldCollect(int32 NumRetired, int64 RetiredBytes, double OldestAgeSeconds,
+			double SinceCollectionSeconds, double IdleSeconds, bool bSafeToCollect) const;
+	};
+
+	// Rebuilds derived animation caches after undo and collects retired caches only at safe idle points.
+	class FAnimGenOfflineAnimationCacheManager
+	{
+	public:
+		FAnimGenOfflineAnimationCacheManager();
+		~FAnimGenOfflineAnimationCacheManager();
+
+		void RegisterSequencer(TWeakPtr<ISequencer> Sequencer);
+		void UnregisterSequencer(TWeakPtr<ISequencer> Sequencer);
+		void Tick();
+		bool IsRestorePending(const UAnimGenOfflineGeneratorSection* Section) const;
+		int32 GetNumRetiredAnimations() const;
+
+	private:
+		struct FRetiredAnimation
+		{
+			TWeakObjectPtr<UAnimSequence> Animation;
+			int64 EstimatedBytes = 0;
+			double RetiredSeconds = 0.0;
+		};
+
+		void OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& Event);
+		void OnAnimationRetired(UAnimSequence* Animation);
+		void RestoreOneAnimation();
+		void CollectRetiredAnimations();
+		bool CanModifyCaches() const;
+		bool AreSequencersStopped() const;
+
+		TArray<TWeakPtr<ISequencer>> Sequencers;
+		TArray<TWeakObjectPtr<UAnimGenOfflineGeneratorSection>> PendingRestores;
+		TArray<FRetiredAnimation> RetiredAnimations;
+		FDelegateHandle ObjectTransactedHandle;
+		FDelegateHandle AnimationRetiredHandle;
+		double LastCollectionSeconds = -1.e30;
+		double LastRetiredSeconds = 0.0;
+		bool bTicking = false;
+	};
+}

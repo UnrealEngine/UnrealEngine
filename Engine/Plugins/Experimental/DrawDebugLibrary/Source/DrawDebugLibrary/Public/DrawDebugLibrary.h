@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
+
 #include "Modules/ModuleManager.h"
 #include "EngineDefines.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
@@ -395,6 +397,10 @@ struct FDrawDebugSkeletonSettings
 	/** Color of the root bone when drawn */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library", meta = (EditCondition = "bDrawRoot", HideEditConditionToggle))
 	FLinearColor RootBoneColor = FLinearColor::Red;
+
+	/** If to draw the links from bones whose parent is a top-level root bone. Disable to hide the long link a skeleton with a floor level root bone draws down to the origin */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Draw Debug Library")
+	bool bDrawRootLinks = true;
 };
 
 /** Settings for debug drawing strings */
@@ -1072,6 +1078,13 @@ public: // Basic Shapes
 	/** Debug Draw a check mark on the XY axis */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle"))
 	static UE_API void DrawDebugCheckMark(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(), const bool bDepthTest = true, const float Radius = 10.0f);
+
+	/** Local footprint vertices in centimeters, with static lifetime. The closing edge is implicit. */
+	static UE_API TConstArrayView<FVector2D> GetDebugFootOutline();
+
+	/** Debug Draw a foot outline on the XY axis. The outline is in centimeters so Scale 1.0 is life sized. Local +X is the toe direction and +Y the foot's left. bMirror flips it across +X for the other foot. */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle"))
+	static UE_API void DrawDebugFoot(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(), const bool bDepthTest = true, const float Scale = 1.0f, const bool bMirror = false);
 
 	/** Debug Draw a checkbox on the XY axis */
 	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle"))
