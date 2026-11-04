@@ -80,7 +80,7 @@ namespace Audio
 			return new FOggVorbisEncoder(QualityInfo, 4096);
 		}
 #endif
-#if PLATFORM_SUPPORTS_OPUS_CODEC 
+#if PLATFORM_SUPPORTS_OPUS_ENCODE
 		if (Extension.Equals(OpusExtension))
 		{
 			return new FOpusEncoder(QualityInfo, 4096);

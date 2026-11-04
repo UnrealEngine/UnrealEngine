@@ -503,6 +503,11 @@ namespace UnrealBuildTool
 			if (Rules.bWasm64)
 			{
 				Arguments.Add("-m64");
+				// Binaryen's memory64/table64 lowering; em++ applies -s settings after -m64, so this wins
+				if (Rules.bLowerMemory64)
+				{
+					Arguments.Add("-sMEMORY64=2");
+				}
 			}
 			// -WasmLinkOpt= picks em++'s link level (Binaryen's wasm-opt passes, LTO's code
 			// generation level); empty keeps -O3 for Shipping (and Test) and -O1 otherwise

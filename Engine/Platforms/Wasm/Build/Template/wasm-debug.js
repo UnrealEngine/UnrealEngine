@@ -21,9 +21,12 @@
   const refreshSw = async () => {
     try { sw = JSON.stringify(await (await fetch('__sw', { cache: 'no-store' })).json()).slice(0, 400); } catch (e) { sw = 'no worker (' + e + ')'; }
   };
+  // An ASSERTIONS build puts an aborting getter on Module for each unexported runtime symbol, so read data properties only
+  const own = (m, name) => { const d = m && Object.getOwnPropertyDescriptor(m, name); return d && 'value' in d ? d.value : undefined; };
   const memory = () => {
     const m = window.Module;
-    const bytes = m && (m.HEAPU8 ? m.HEAPU8.length : (m.wasmMemory && m.wasmMemory.buffer ? m.wasmMemory.buffer.byteLength : 0));
+    const heap = own(m, 'HEAPU8'), wasmMemory = own(m, 'wasmMemory');
+    const bytes = heap ? heap.length : (wasmMemory && wasmMemory.buffer ? wasmMemory.buffer.byteLength : 0);
     return bytes ? (bytes / 1048576).toFixed(0) + ' MiB' : 'n/a';
   };
   const render = () => {

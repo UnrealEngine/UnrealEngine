@@ -17,10 +17,17 @@ namespace UnrealBuildTool
 		[CommandLine("-Wasm64")]
 		public bool bWasm64 = true;
 
+		/// <summary>Experimental: keep the wasm64 code but lower it to 32-bit memory at link (-sMEMORY64=2), for browsers
+		/// without Memory64 such as Safari. The heap is capped at 4 GB. -WasmLowerMemory64 on the UBT command line</summary>
+		[CommandLine("-WasmLowerMemory64")]
+		public bool bLowerMemory64 = false;
+
 		/// <summary>Initial wasm heap in MB</summary>
+		[CommandLine("-WasmInitialMemoryMB=")]
 		public int InitialMemoryMB = 1024;
 
 		/// <summary>Maximum wasm heap in MB</summary>
+		[CommandLine("-WasmMaximumMemoryMB=")]
 		public int MaximumMemoryMB = 4096;
 
 		/// <summary>Main (game) thread stack in KB</summary>
@@ -31,8 +38,11 @@ namespace UnrealBuildTool
 
 		/// <summary>The pthread pool size expression (JavaScript, evaluated at start-up). A large game starts about 51 pthreads
 		/// (2x the task-graph workers, which Wasm creates up front, plus about 28 fixed threads); each one past the pool waits
-		/// serially for a new Worker to load. 2W+32 covers them: headed Chrome, cold 7.6 to 6.9 s, warm 6.6 to 6.1 s (3 pairs)</summary>
-		public string PthreadPoolSize = "2*Math.max(2,Math.min(navigator.hardwareConcurrency-4,12))+32";
+		/// serially for a new Worker to load. 2W+32 covers them: headed Chrome, cold 7.6 to 6.9 s, warm 6.6 to 6.1 s (3 pairs).
+		/// iOS gets 3 (the engine's pthread and WasmFS's two fetch threads): the pool loads before main, every Worker holds its own
+		/// copy of the module's data and table there, and the page runs the engine with -nothreading (wasm-loader.js)</summary>
+		[CommandLine("-WasmPthreadPoolSize=")]
+		public string PthreadPoolSize = "(/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1))?3:2*Math.max(2,Math.min(navigator.hardwareConcurrency-4,12))+32";
 
 		/// <summary>Emscripten's allocator (-sMALLOC=): mimalloc, or dlmalloc (mimalloc grew wasm memory from
 		/// 1.07 to 2.89 GB during the load and kept it, dlmalloc stayed at 1 GiB at equal speed; emmalloc by default
@@ -118,6 +128,7 @@ namespace UnrealBuildTool
 
 #pragma warning disable CS1591
 		public bool bWasm64 => Inner.bWasm64;
+		public bool bLowerMemory64 => Inner.bLowerMemory64;
 		public int InitialMemoryMB => Inner.InitialMemoryMB;
 		public int MaximumMemoryMB => Inner.MaximumMemoryMB;
 		public int StackSizeKB => Inner.StackSizeKB;

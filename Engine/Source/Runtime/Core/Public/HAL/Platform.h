@@ -588,6 +588,11 @@
 	#define PLATFORM_SUPPORTS_OPUS_CODEC						1
 #endif
 
+// The Opus file encoder wraps packets in Ogg, so it also needs libogg
+#ifndef PLATFORM_SUPPORTS_OPUS_ENCODE
+	#define PLATFORM_SUPPORTS_OPUS_ENCODE						PLATFORM_SUPPORTS_OPUS_CODEC
+#endif
+
 #ifndef PLATFORM_SUPPORTS_VORBIS_CODEC
 	#define PLATFORM_SUPPORTS_VORBIS_CODEC						1
 #endif
