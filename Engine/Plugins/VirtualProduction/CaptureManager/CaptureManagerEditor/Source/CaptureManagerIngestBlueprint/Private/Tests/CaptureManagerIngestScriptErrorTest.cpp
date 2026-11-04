@@ -56,7 +56,7 @@ using namespace UE::CaptureManager::IngestScriptErrorTest;
 static constexpr EAutomationTestFlags IngestScriptErrorTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerScanForTakesScriptErrorTest,
-	"CaptureManager.Ingest.ScriptErrors.ScanForTakesRejectsMissingDirectory", IngestScriptErrorTestFlags)
+	"CaptureManager.Scripting.Ingest.ScriptErrors.ScanForTakesRejectsMissingDirectory", IngestScriptErrorTestFlags)
 bool FCaptureManagerScanForTakesScriptErrorTest::RunTest(const FString& Parameters)
 {
 	// The script exception is also logged as a LogScript warning.
@@ -92,7 +92,7 @@ bool FCaptureManagerScanForTakesScriptErrorTest::RunTest(const FString& Paramete
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerIngestCalibrationFileScriptErrorTest,
-	"CaptureManager.Ingest.ScriptErrors.IngestCalibrationFileRaisesOnFailure", IngestScriptErrorTestFlags)
+	"CaptureManager.Scripting.Ingest.ScriptErrors.IngestCalibrationFileRaisesOnFailure", IngestScriptErrorTestFlags)
 bool FCaptureManagerIngestCalibrationFileScriptErrorTest::RunTest(const FString& Parameters)
 {
 	AddExpectedMessage(TEXT("[IngestFailed]"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1, /*IsRegex*/ false);

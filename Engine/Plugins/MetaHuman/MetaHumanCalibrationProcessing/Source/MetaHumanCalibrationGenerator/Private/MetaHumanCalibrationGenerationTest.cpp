@@ -115,7 +115,7 @@ static FString MakeTestDir(const TCHAR* InName)
 // ============================================================
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_GenerateNullCapture,
-	"MetaHuman.Calibration.Generator.GenerateCalibration.NullCapture", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.GenerateCalibration.NullCapture", TestFlags)
 
 bool FCalibrationGeneration_GenerateNullCapture::RunTest(const FString& Parameters)
 {
@@ -132,7 +132,7 @@ bool FCalibrationGeneration_GenerateNullCapture::RunTest(const FString& Paramete
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_GenerateMonoCapture,
-	"MetaHuman.Calibration.Generator.GenerateCalibration.MonoCapture", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.GenerateCalibration.MonoCapture", TestFlags)
 
 bool FCalibrationGeneration_GenerateMonoCapture::RunTest(const FString& Parameters)
 {
@@ -145,7 +145,7 @@ bool FCalibrationGeneration_GenerateMonoCapture::RunTest(const FString& Paramete
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_ProposeNullCapture,
-	"MetaHuman.Calibration.AutoFrameSelector.ProposeCalibrationFrames.NullCapture", TestFlags)
+	"MetaHuman.Calibration.Scripting.AutoFrameSelector.ProposeCalibrationFrames.NullCapture", TestFlags)
 
 bool FCalibrationGeneration_ProposeNullCapture::RunTest(const FString& Parameters)
 {
@@ -162,7 +162,7 @@ bool FCalibrationGeneration_ProposeNullCapture::RunTest(const FString& Parameter
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_ProposeIgnoresGenerateOnlyOptions,
-	"MetaHuman.Calibration.AutoFrameSelector.ProposeCalibrationFrames.IgnoresGenerateOnlyOptions", TestFlags)
+	"MetaHuman.Calibration.Scripting.AutoFrameSelector.ProposeCalibrationFrames.IgnoresGenerateOnlyOptions", TestFlags)
 
 bool FCalibrationGeneration_ProposeIgnoresGenerateOnlyOptions::RunTest(const FString& Parameters)
 {
@@ -202,7 +202,7 @@ bool FCalibrationGeneration_ProposeIgnoresGenerateOnlyOptions::RunTest(const FSt
 // ============================================================
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_ValidateBoard,
-	"MetaHuman.Calibration.Generator.Params.Validate.Board", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.Params.Validate.Board", TestFlags)
 
 bool FCalibrationGeneration_ValidateBoard::RunTest(const FString& Parameters)
 {
@@ -233,7 +233,7 @@ bool FCalibrationGeneration_ValidateBoard::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_ValidateOptions,
-	"MetaHuman.Calibration.Generator.Params.Validate.Options", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.Params.Validate.Options", TestFlags)
 
 bool FCalibrationGeneration_ValidateOptions::RunTest(const FString& Parameters)
 {
@@ -314,7 +314,7 @@ bool FCalibrationGeneration_ValidateOptions::RunTest(const FString& Parameters)
 // ============================================================
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_ValidateCaptureDifferentResolutions,
-	"MetaHuman.Calibration.Generator.Params.Validate.CaptureDifferentResolutions", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.Params.Validate.CaptureDifferentResolutions", TestFlags)
 
 bool FCalibrationGeneration_ValidateCaptureDifferentResolutions::RunTest(const FString& Parameters)
 {
@@ -343,7 +343,7 @@ bool FCalibrationGeneration_ValidateCaptureDifferentResolutions::RunTest(const F
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_ValidateCaptureFrameRange,
-	"MetaHuman.Calibration.Generator.Params.Validate.CaptureFrameRange", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.Params.Validate.CaptureFrameRange", TestFlags)
 
 bool FCalibrationGeneration_ValidateCaptureFrameRange::RunTest(const FString& Parameters)
 {
@@ -377,7 +377,7 @@ bool FCalibrationGeneration_ValidateCaptureFrameRange::RunTest(const FString& Pa
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_ValidateCaptureZeroFrameRate,
-	"MetaHuman.Calibration.Generator.Params.Validate.CaptureZeroFrameRate", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.Params.Validate.CaptureZeroFrameRate", TestFlags)
 
 bool FCalibrationGeneration_ValidateCaptureZeroFrameRate::RunTest(const FString& Parameters)
 {
@@ -408,7 +408,7 @@ bool FCalibrationGeneration_ValidateCaptureZeroFrameRate::RunTest(const FString&
 // ============================================================
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_ClassifyGeneratorError,
-	"MetaHuman.Calibration.Generator.Params.ClassifyGeneratorError", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.Params.ClassifyGeneratorError", TestFlags)
 
 bool FCalibrationGeneration_ClassifyGeneratorError::RunTest(const FString& Parameters)
 {
@@ -442,7 +442,7 @@ bool FCalibrationGeneration_ClassifyGeneratorError::RunTest(const FString& Param
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_PixelizeRegion,
-	"MetaHuman.Calibration.Generator.Params.PixelizeRegion", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.Params.PixelizeRegion", TestFlags)
 
 bool FCalibrationGeneration_PixelizeRegion::RunTest(const FString& Parameters)
 {
@@ -465,7 +465,7 @@ bool FCalibrationGeneration_PixelizeRegion::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_BuildGeneratorObjects,
-	"MetaHuman.Calibration.Generator.Params.BuildGeneratorObjects", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.Params.BuildGeneratorObjects", TestFlags)
 
 bool FCalibrationGeneration_BuildGeneratorObjects::RunTest(const FString& Parameters)
 {
@@ -525,7 +525,7 @@ bool FCalibrationGeneration_BuildGeneratorObjects::RunTest(const FString& Parame
 // ============================================================
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_ResultCancel,
-	"MetaHuman.Calibration.Generator.AsyncResult.Cancel", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.AsyncResult.Cancel", TestFlags)
 
 bool FCalibrationGeneration_ResultCancel::RunTest(const FString& Parameters)
 {
@@ -539,7 +539,7 @@ bool FCalibrationGeneration_ResultCancel::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_ResultProgress,
-	"MetaHuman.Calibration.Generator.AsyncResult.Progress", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.AsyncResult.Progress", TestFlags)
 
 bool FCalibrationGeneration_ResultProgress::RunTest(const FString& Parameters)
 {
@@ -575,7 +575,7 @@ bool FCalibrationGeneration_ResultProgress::RunTest(const FString& Parameters)
 // ============================================================
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_SelectorRunTypedErrors,
-	"MetaHuman.Calibration.AutoFrameSelector.Run.TypedErrors", TestFlags)
+	"MetaHuman.Calibration.Scripting.AutoFrameSelector.Run.TypedErrors", TestFlags)
 
 bool FCalibrationGeneration_SelectorRunTypedErrors::RunTest(const FString& Parameters)
 {
@@ -601,7 +601,7 @@ bool FCalibrationGeneration_SelectorRunTypedErrors::RunTest(const FString& Param
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_SelectorRunEditorWrapper,
-	"MetaHuman.Calibration.AutoFrameSelector.Run.EditorWrapper", TestFlags)
+	"MetaHuman.Calibration.Scripting.AutoFrameSelector.Run.EditorWrapper", TestFlags)
 
 bool FCalibrationGeneration_SelectorRunEditorWrapper::RunTest(const FString& Parameters)
 {
@@ -615,7 +615,7 @@ bool FCalibrationGeneration_SelectorRunEditorWrapper::RunTest(const FString& Par
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_GeneratorProcessCanceled,
-	"MetaHuman.Calibration.Generator.Process.CanceledBeforeStart", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.Process.CanceledBeforeStart", TestFlags)
 
 bool FCalibrationGeneration_GeneratorProcessCanceled::RunTest(const FString& Parameters)
 {
@@ -799,7 +799,7 @@ namespace DetectBoard
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_DetectBoardRejects,
-	"MetaHuman.Calibration.Generator.DetectCalibrationBoard.Rejects", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.DetectCalibrationBoard.Rejects", TestFlags)
 
 bool FCalibrationGeneration_DetectBoardRejects::RunTest(const FString& Parameters)
 {
@@ -854,7 +854,7 @@ bool FCalibrationGeneration_DetectBoardRejects::RunTest(const FString& Parameter
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_DetectBoardFrames,
-	"MetaHuman.Calibration.Generator.DetectCalibrationBoard.Frames", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.DetectCalibrationBoard.Frames", TestFlags)
 
 bool FCalibrationGeneration_DetectBoardFrames::RunTest(const FString& Parameters)
 {
@@ -963,7 +963,7 @@ bool FCalibrationGeneration_DetectBoardFrames::RunTest(const FString& Parameters
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_DetectBoardUnreadableFrame,
-	"MetaHuman.Calibration.Generator.DetectCalibrationBoard.UnreadableFrame", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.DetectCalibrationBoard.UnreadableFrame", TestFlags)
 
 bool FCalibrationGeneration_DetectBoardUnreadableFrame::RunTest(const FString& Parameters)
 {
@@ -999,7 +999,7 @@ bool FCalibrationGeneration_DetectBoardUnreadableFrame::RunTest(const FString& P
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_PatternDetectorDiagnosis,
-	"MetaHuman.Calibration.Generator.PatternDetector.Diagnosis", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.PatternDetector.Diagnosis", TestFlags)
 
 bool FCalibrationGeneration_PatternDetectorDiagnosis::RunTest(const FString& Parameters)
 {
@@ -1118,7 +1118,7 @@ static FString MakeBoardConfigTestDir()
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_BoardConfigFileRoundTrip,
-	"MetaHuman.Calibration.Generator.BoardConfigFile.RoundTrip", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.BoardConfigFile.RoundTrip", TestFlags)
 
 bool FCalibrationGeneration_BoardConfigFileRoundTrip::RunTest(const FString& Parameters)
 {
@@ -1188,7 +1188,7 @@ bool FCalibrationGeneration_BoardConfigFileRoundTrip::RunTest(const FString& Par
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_BoardConfigFileRejects,
-	"MetaHuman.Calibration.Generator.BoardConfigFile.Rejects", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.BoardConfigFile.Rejects", TestFlags)
 
 bool FCalibrationGeneration_BoardConfigFileRejects::RunTest(const FString& Parameters)
 {
@@ -1257,7 +1257,7 @@ bool FCalibrationGeneration_BoardConfigFileRejects::RunTest(const FString& Param
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_SaveSettings,
-	"MetaHuman.Calibration.Generator.Settings.SaveSettings", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.Settings.SaveSettings", TestFlags)
 
 bool FCalibrationGeneration_SaveSettings::RunTest(const FString& Parameters)
 {
@@ -1333,7 +1333,7 @@ bool FCalibrationGeneration_SaveSettings::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_SettingsSnapshot,
-	"MetaHuman.Calibration.Generator.Settings.TestSnapshotKeepsUnsavedEdits", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.Settings.TestSnapshotKeepsUnsavedEdits", TestFlags)
 
 bool FCalibrationGeneration_SettingsSnapshot::RunTest(const FString& Parameters)
 {
@@ -1363,7 +1363,7 @@ bool FCalibrationGeneration_SettingsSnapshot::RunTest(const FString& Parameters)
 // ============================================================
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCalibrationGeneration_ApiContract,
-	"MetaHuman.Calibration.Generator.ApiContract", TestFlags)
+	"MetaHuman.Calibration.Scripting.Generator.ApiContract", TestFlags)
 
 bool FCalibrationGeneration_ApiContract::RunTest(const FString& Parameters)
 {

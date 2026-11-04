@@ -36,7 +36,7 @@ using namespace UE::CaptureManager::DeviceOperationsTest;
 static constexpr EAutomationTestFlags DeviceOperationsTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerDeviceListTakesRejectsInvalidEndpointTest,
-	"CaptureManager.Device.Operations.ListDeviceTakesRejectsInvalidEndpoint", DeviceOperationsTestFlags)
+	"CaptureManager.Scripting.Device.Operations.ListDeviceTakesRejectsInvalidEndpoint", DeviceOperationsTestFlags)
 bool FCaptureManagerDeviceListTakesRejectsInvalidEndpointTest::RunTest(const FString& Parameters)
 {
 	FCaptureManagerDeviceEndpoint Empty;
@@ -55,7 +55,7 @@ bool FCaptureManagerDeviceListTakesRejectsInvalidEndpointTest::RunTest(const FSt
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerDeviceDownloadRejectsInvalidRequestTest,
-	"CaptureManager.Device.Operations.DownloadDeviceTakesRejectsInvalidRequest", DeviceOperationsTestFlags)
+	"CaptureManager.Scripting.Device.Operations.DownloadDeviceTakesRejectsInvalidRequest", DeviceOperationsTestFlags)
 bool FCaptureManagerDeviceDownloadRejectsInvalidRequestTest::RunTest(const FString& Parameters)
 {
 	{
@@ -87,7 +87,7 @@ bool FCaptureManagerDeviceDownloadRejectsInvalidRequestTest::RunTest(const FStri
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerDeviceResultCancelAndProgressTest,
-	"CaptureManager.Device.Operations.ResultCancelAndProgress", DeviceOperationsTestFlags)
+	"CaptureManager.Scripting.Device.Operations.ResultCancelAndProgress", DeviceOperationsTestFlags)
 bool FCaptureManagerDeviceResultCancelAndProgressTest::RunTest(const FString& Parameters)
 {
 	UCaptureManagerDeviceDownloadAsyncResult* Result = NewObject<UCaptureManagerDeviceDownloadAsyncResult>();

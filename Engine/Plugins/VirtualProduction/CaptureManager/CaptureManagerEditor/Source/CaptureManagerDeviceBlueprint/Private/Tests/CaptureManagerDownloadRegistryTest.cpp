@@ -12,7 +12,7 @@ using ECancelResult = FDownloadRegistry::ECancelResult;
 static constexpr EAutomationTestFlags DownloadRegistryTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerDownloadRegistryCancelUnknownTest,
-	"CaptureManager.Device.DownloadRegistry.CancelUnregisteredTakeIsNotFound", DownloadRegistryTestFlags)
+	"CaptureManager.Scripting.Device.DownloadRegistry.CancelUnregisteredTakeIsNotFound", DownloadRegistryTestFlags)
 bool FCaptureManagerDownloadRegistryCancelUnknownTest::RunTest(const FString& Parameters)
 {
 	FDownloadRegistry Registry;
@@ -24,7 +24,7 @@ bool FCaptureManagerDownloadRegistryCancelUnknownTest::RunTest(const FString& Pa
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerDownloadRegistryCancelBeforeStartTest,
-	"CaptureManager.Device.DownloadRegistry.CancelBeforeStartIsLatched", DownloadRegistryTestFlags)
+	"CaptureManager.Scripting.Device.DownloadRegistry.CancelBeforeStartIsLatched", DownloadRegistryTestFlags)
 bool FCaptureManagerDownloadRegistryCancelBeforeStartTest::RunTest(const FString& Parameters)
 {
 	FDownloadRegistry Registry;
@@ -41,7 +41,7 @@ bool FCaptureManagerDownloadRegistryCancelBeforeStartTest::RunTest(const FString
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerDownloadRegistryCancelDuringStartTest,
-	"CaptureManager.Device.DownloadRegistry.CancelDuringStartIsAppliedByDownloader", DownloadRegistryTestFlags)
+	"CaptureManager.Scripting.Device.DownloadRegistry.CancelDuringStartIsAppliedByDownloader", DownloadRegistryTestFlags)
 bool FCaptureManagerDownloadRegistryCancelDuringStartTest::RunTest(const FString& Parameters)
 {
 	FDownloadRegistry Registry;
@@ -59,7 +59,7 @@ bool FCaptureManagerDownloadRegistryCancelDuringStartTest::RunTest(const FString
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerDownloadRegistryCancelAfterPublishTest,
-	"CaptureManager.Device.DownloadRegistry.CancelAfterPublishIsAppliedByCancellerOnce", DownloadRegistryTestFlags)
+	"CaptureManager.Scripting.Device.DownloadRegistry.CancelAfterPublishIsAppliedByCancellerOnce", DownloadRegistryTestFlags)
 bool FCaptureManagerDownloadRegistryCancelAfterPublishTest::RunTest(const FString& Parameters)
 {
 	FDownloadRegistry Registry;
@@ -75,7 +75,7 @@ bool FCaptureManagerDownloadRegistryCancelAfterPublishTest::RunTest(const FStrin
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerDownloadRegistryReregisterTest,
-	"CaptureManager.Device.DownloadRegistry.ReregisterStartsClean", DownloadRegistryTestFlags)
+	"CaptureManager.Scripting.Device.DownloadRegistry.ReregisterStartsClean", DownloadRegistryTestFlags)
 bool FCaptureManagerDownloadRegistryReregisterTest::RunTest(const FString& Parameters)
 {
 	FDownloadRegistry Registry;

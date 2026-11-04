@@ -102,7 +102,7 @@ static UMetaHumanGenerateDepthAsyncResult* Generate(UFootageCaptureData* InCaptu
 // ============================================================
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_NullCapture,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.NullCapture", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.NullCapture", TestFlags)
 
 bool FDepthGeneration_NullCapture::RunTest(const FString& Parameters)
 {
@@ -120,7 +120,7 @@ bool FDepthGeneration_NullCapture::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_MonoCapture,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.MonoCapture", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.MonoCapture", TestFlags)
 
 bool FDepthGeneration_MonoCapture::RunTest(const FString& Parameters)
 {
@@ -135,7 +135,7 @@ bool FDepthGeneration_MonoCapture::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_InvalidDistanceRange,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.InvalidDistanceRange", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.InvalidDistanceRange", TestFlags)
 
 bool FDepthGeneration_InvalidDistanceRange::RunTest(const FString& Parameters)
 {
@@ -163,7 +163,7 @@ bool FDepthGeneration_InvalidDistanceRange::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_InvalidOutputPaths,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.InvalidOutputPaths", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.InvalidOutputPaths", TestFlags)
 
 bool FDepthGeneration_InvalidOutputPaths::RunTest(const FString& Parameters)
 {
@@ -210,7 +210,7 @@ bool FDepthGeneration_InvalidOutputPaths::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_CalibrationMissing,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.CalibrationMissing", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.CalibrationMissing", TestFlags)
 
 bool FDepthGeneration_CalibrationMissing::RunTest(const FString& Parameters)
 {
@@ -222,7 +222,7 @@ bool FDepthGeneration_CalibrationMissing::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_CalibrationNotStereo,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.CalibrationNotStereo", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.CalibrationNotStereo", TestFlags)
 
 bool FDepthGeneration_CalibrationNotStereo::RunTest(const FString& Parameters)
 {
@@ -238,7 +238,7 @@ bool FDepthGeneration_CalibrationNotStereo::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_CalibrationFallback,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.CalibrationFallback", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.CalibrationFallback", TestFlags)
 
 bool FDepthGeneration_CalibrationFallback::RunTest(const FString& Parameters)
 {
@@ -261,7 +261,7 @@ bool FDepthGeneration_CalibrationFallback::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_DepthAlreadyExists,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.DepthAlreadyExists", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.DepthAlreadyExists", TestFlags)
 
 bool FDepthGeneration_DepthAlreadyExists::RunTest(const FString& Parameters)
 {
@@ -280,7 +280,7 @@ bool FDepthGeneration_DepthAlreadyExists::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_DefaultPaths,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.DefaultPaths", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.DefaultPaths", TestFlags)
 
 bool FDepthGeneration_DefaultPaths::RunTest(const FString& Parameters)
 {
@@ -319,7 +319,7 @@ bool FDepthGeneration_DefaultPaths::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_InvalidAssetFolder,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.InvalidAssetFolder", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.InvalidAssetFolder", TestFlags)
 
 bool FDepthGeneration_InvalidAssetFolder::RunTest(const FString& Parameters)
 {
@@ -362,7 +362,7 @@ bool FDepthGeneration_InvalidAssetFolder::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_GenerationInProgress,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.GenerationInProgress", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.GenerationInProgress", TestFlags)
 
 bool FDepthGeneration_GenerationInProgress::RunTest(const FString& Parameters)
 {
@@ -394,7 +394,7 @@ bool FDepthGeneration_GenerationInProgress::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_ServiceValidation,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.ServiceValidation", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.ServiceValidation", TestFlags)
 
 bool FDepthGeneration_ServiceValidation::RunTest(const FString& Parameters)
 {
@@ -423,7 +423,7 @@ bool FDepthGeneration_ServiceValidation::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_NullSecondImageSequence,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.NullSecondImageSequence", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.NullSecondImageSequence", TestFlags)
 
 bool FDepthGeneration_NullSecondImageSequence::RunTest(const FString& Parameters)
 {
@@ -437,7 +437,7 @@ bool FDepthGeneration_NullSecondImageSequence::RunTest(const FString& Parameters
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_InvalidPassedCalibration,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.InvalidPassedCalibration", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.InvalidPassedCalibration", TestFlags)
 
 bool FDepthGeneration_InvalidPassedCalibration::RunTest(const FString& Parameters)
 {
@@ -457,7 +457,7 @@ bool FDepthGeneration_InvalidPassedCalibration::RunTest(const FString& Parameter
 // ============================================================
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_ResultCancelAndProgress,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.ResultCancelAndProgress", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.ResultCancelAndProgress", TestFlags)
 
 bool FDepthGeneration_ResultCancelAndProgress::RunTest(const FString& Parameters)
 {
@@ -485,7 +485,7 @@ bool FDepthGeneration_ResultCancelAndProgress::RunTest(const FString& Parameters
 // ============================================================
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_ClassifyError,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.ClassifyError", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.ClassifyError", TestFlags)
 
 bool FDepthGeneration_ClassifyError::RunTest(const FString& Parameters)
 {
@@ -516,7 +516,7 @@ bool FDepthGeneration_ClassifyError::RunTest(const FString& Parameters)
 // ============================================================
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDepthGeneration_ApiContract,
-	"MetaHuman.Capture.DepthGenerator.GenerateFootageDepth.ApiContract", TestFlags)
+	"MetaHuman.Capture.DepthGenerator.Scripting.GenerateFootageDepth.ApiContract", TestFlags)
 
 bool FDepthGeneration_ApiContract::RunTest(const FString& Parameters)
 {

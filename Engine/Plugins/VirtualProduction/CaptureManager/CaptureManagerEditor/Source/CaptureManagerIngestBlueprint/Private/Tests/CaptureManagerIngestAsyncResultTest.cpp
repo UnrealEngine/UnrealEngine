@@ -76,7 +76,7 @@ using namespace UE::CaptureManager::IngestAsyncResultTest;
 static constexpr EAutomationTestFlags IngestAsyncResultTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerIngestAsyncResultFailureSettlesOnceTest,
-	"CaptureManager.Ingest.AsyncResult.FailureSettlesOnce", IngestAsyncResultTestFlags)
+	"CaptureManager.Scripting.Ingest.AsyncResult.FailureSettlesOnce", IngestAsyncResultTestFlags)
 bool FCaptureManagerIngestAsyncResultFailureSettlesOnceTest::RunTest(const FString& Parameters)
 {
 	FStartedResult Started;
@@ -95,7 +95,7 @@ bool FCaptureManagerIngestAsyncResultFailureSettlesOnceTest::RunTest(const FStri
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerIngestAsyncResultSuccessSettlesOnceTest,
-	"CaptureManager.Ingest.AsyncResult.SuccessSettlesOnce", IngestAsyncResultTestFlags)
+	"CaptureManager.Scripting.Ingest.AsyncResult.SuccessSettlesOnce", IngestAsyncResultTestFlags)
 bool FCaptureManagerIngestAsyncResultSuccessSettlesOnceTest::RunTest(const FString& Parameters)
 {
 	FStartedResult Started(ECaptureManagerIngestType::TakeArchive);
@@ -117,7 +117,7 @@ bool FCaptureManagerIngestAsyncResultSuccessSettlesOnceTest::RunTest(const FStri
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerIngestAsyncResultProgressTest,
-	"CaptureManager.Ingest.AsyncResult.ProgressMonotonicAndSafeAfterCollection", IngestAsyncResultTestFlags)
+	"CaptureManager.Scripting.Ingest.AsyncResult.ProgressMonotonicAndSafeAfterCollection", IngestAsyncResultTestFlags)
 bool FCaptureManagerIngestAsyncResultProgressTest::RunTest(const FString& Parameters)
 {
 	FCaptureManagerIngestConversionProgress Progress;
@@ -144,7 +144,7 @@ bool FCaptureManagerIngestAsyncResultProgressTest::RunTest(const FString& Parame
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerIngestAsyncResultEarlyCancelTest,
-	"CaptureManager.Ingest.AsyncResult.Cancel.LatchedUntilIngestIdThenDispatchedOnce", IngestAsyncResultTestFlags)
+	"CaptureManager.Scripting.Ingest.AsyncResult.Cancel.LatchedUntilIngestIdThenDispatchedOnce", IngestAsyncResultTestFlags)
 bool FCaptureManagerIngestAsyncResultEarlyCancelTest::RunTest(const FString& Parameters)
 {
 	FStartedResult Started;
@@ -184,7 +184,7 @@ bool FCaptureManagerIngestAsyncResultEarlyCancelTest::RunTest(const FString& Par
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerIngestAsyncResultUndispatchedCancelTest,
-	"CaptureManager.Ingest.AsyncResult.Cancel.UndispatchedRequestKeepsFailureReason", IngestAsyncResultTestFlags)
+	"CaptureManager.Scripting.Ingest.AsyncResult.Cancel.UndispatchedRequestKeepsFailureReason", IngestAsyncResultTestFlags)
 bool FCaptureManagerIngestAsyncResultUndispatchedCancelTest::RunTest(const FString& Parameters)
 {
 	FStartedResult Started;
@@ -200,7 +200,7 @@ bool FCaptureManagerIngestAsyncResultUndispatchedCancelTest::RunTest(const FStri
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerIngestAsyncResultTokenCancelTest,
-	"CaptureManager.Ingest.AsyncResult.Cancel.TokenInstalledAfterStartIsObserved", IngestAsyncResultTestFlags)
+	"CaptureManager.Scripting.Ingest.AsyncResult.Cancel.TokenInstalledAfterStartIsObserved", IngestAsyncResultTestFlags)
 bool FCaptureManagerIngestAsyncResultTokenCancelTest::RunTest(const FString& Parameters)
 {
 	FStartedResult Started;
@@ -224,7 +224,7 @@ bool FCaptureManagerIngestAsyncResultTokenCancelTest::RunTest(const FString& Par
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerIngestAsyncResultSyncCancelCompletionTest,
-	"CaptureManager.Ingest.AsyncResult.Cancel.DispatcherSettlesSynchronouslyWithGarbageCollection", IngestAsyncResultTestFlags)
+	"CaptureManager.Scripting.Ingest.AsyncResult.Cancel.DispatcherSettlesSynchronouslyWithGarbageCollection", IngestAsyncResultTestFlags)
 bool FCaptureManagerIngestAsyncResultSyncCancelCompletionTest::RunTest(const FString& Parameters)
 {
 	FStartedResult Started;
@@ -263,7 +263,7 @@ bool FCaptureManagerIngestAsyncResultSyncCancelCompletionTest::RunTest(const FSt
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerIngestAsyncResultTickerRemovedOnSettleTest,
-	"CaptureManager.Ingest.AsyncResult.Cancel.TickerRemovedOnSettlement", IngestAsyncResultTestFlags)
+	"CaptureManager.Scripting.Ingest.AsyncResult.Cancel.TickerRemovedOnSettlement", IngestAsyncResultTestFlags)
 bool FCaptureManagerIngestAsyncResultTickerRemovedOnSettleTest::RunTest(const FString& Parameters)
 {
 	FStartedResult Started;
