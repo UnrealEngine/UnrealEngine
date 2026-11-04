@@ -402,7 +402,8 @@ void Main(
 	half MaterialAO = GetMaterialAmbientOcclusion(PixelMaterialInputs);
 #if APPLY_AO
 	{
-		half GatheredAmbientOcclusion = ScreenSpaceShadowMaskSample.a;
+		// Mobile SSAO renders into its own texture (white when it did not run); the screen-space shadow mask holds only shadows
+		half GatheredAmbientOcclusion = Texture2DSample(MobileBasePass.AmbientOcclusionTexture, MobileBasePass.AmbientOcclusionSampler, BufferUV).r;
 		#if ALLOW_STATIC_LIGHTING
 			GatheredAmbientOcclusion = lerp(1.0, GatheredAmbientOcclusion, MobileBasePass.AmbientOcclusionStaticFraction);
 		#endif
