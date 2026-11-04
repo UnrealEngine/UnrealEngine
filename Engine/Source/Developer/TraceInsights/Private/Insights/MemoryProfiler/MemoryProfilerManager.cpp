@@ -328,9 +328,10 @@ bool FMemoryProfilerManager::Tick(float DeltaTime)
 
 			FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 			MessageLogModule.RegisterLogListing(GetLogListingName(), LOCTEXT("MemoryInsights", "Memory Insights"));
-			MessageLogModule.EnableMessageLogDisplay(true);
 
 #if !WITH_EDITOR
+			MessageLogModule.EnableMessageLogDisplay(true);
+
 			if (FGlobalTabmanager::Get()->HasTabSpawner(MajorTabId))
 			{
 				UE_LOGF(LogMemoryProfiler, Log, "Opening the \"Memory Insights\" tab...");
