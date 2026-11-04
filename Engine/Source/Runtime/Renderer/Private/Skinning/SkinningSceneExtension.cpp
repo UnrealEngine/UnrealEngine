@@ -1297,7 +1297,7 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 		const FSkeletalMeshObject* MeshObject = Proxy->GetMeshObject();
 		if (MeshObject && MeshObject->SkinningSceneExtensionPrivateData.HasSceneDeformationInputs())
 		{
-			SceneData->DeformationInputs = MakeUnique<FSkinningDeformationInputs>();
+			SceneData->DeformationInputs = MakeUnique<FSkinningDeformationInputs>(SceneData->Scene.GetShaderPlatform());
 		}
 	}
 

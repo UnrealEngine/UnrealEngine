@@ -4,14 +4,18 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/AllOf.h"
+#include "Animation/MorphTarget.h"
 #include "Misc/AutomationTest.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "RHIGPUReadback.h"
 #include "Rendering/MorphTargetVertexInfoBuffers.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Skinning/SkinningCacheStorage.h"
 #include "Skinning/SkinningDeformationInputs.h"
+#include "UObject/Package.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningDeformationInputsHistoryTest,
 	"System.Renderer.SkinningDeformationInputs.RangeHistory",
@@ -23,31 +27,48 @@ bool FSkinningDeformationInputsHistoryTest::RunTest(const FString& Parameters)
 
 	const bool bWritesContent = true;
 	const bool bKeepsContent = false;
-	FRangeHistory History;
 
-	AdvanceRangeHistory(History, 10, bWritesContent);
-	TestTrue(TEXT("The first write has content without previous"), History.bHasContent && !History.bHasPrevious);
-	TestEqual(TEXT("The first write keeps the current half"), History.CurrentHalf, uint8(0));
-	TestEqual(TEXT("The first write records its frame"), History.UpdatedFrameNumber, 10u);
+	{
+		constexpr uint32 NumHalves = 2;
+		FRangeHistory History;
 
-	AdvanceRangeHistory(History, 11, bWritesContent);
-	TestTrue(TEXT("A consecutive write flips to the other half with previous"), History.CurrentHalf == 1 && History.bHasPrevious);
-	TestEqual(TEXT("A consecutive write records its frame"), History.UpdatedFrameNumber, 11u);
+		AdvanceRangeHistory(History, NumHalves, 10, bWritesContent);
+		TestTrue(TEXT("The first write has content without previous"), History.bHasContent && !History.bHasPrevious);
+		TestEqual(TEXT("The first write keeps the current half"), History.CurrentHalf, uint8(0));
+		TestEqual(TEXT("The first write records its frame"), History.UpdatedFrameNumber, 10u);
 
-	AdvanceRangeHistory(History, 12, bKeepsContent);
-	TestTrue(TEXT("An update without new content keeps the halves"), History.CurrentHalf == 1 && History.bHasPrevious);
-	TestEqual(TEXT("An update without new content keeps the updated frame"), History.UpdatedFrameNumber, 11u);
+		AdvanceRangeHistory(History, NumHalves, 11, bWritesContent);
+		TestTrue(TEXT("A consecutive write flips to the other half with previous"), History.CurrentHalf == 1 && History.bHasPrevious);
+		TestEqual(TEXT("A consecutive write records its frame"), History.UpdatedFrameNumber, 11u);
 
-	AdvanceRangeHistory(History, 13, bWritesContent);
-	TestTrue(TEXT("A write after an unchanged update flips with previous"), History.CurrentHalf == 0 && History.bHasPrevious);
+		AdvanceRangeHistory(History, NumHalves, 12, bKeepsContent);
+		TestTrue(TEXT("An update without new content keeps the halves"), History.CurrentHalf == 1 && History.bHasPrevious);
+		TestEqual(TEXT("An update without new content keeps the updated frame"), History.UpdatedFrameNumber, 11u);
 
-	AdvanceRangeHistory(History, 20, bWritesContent);
-	TestTrue(TEXT("A write after a frame gap restarts the history in the current half"), History.CurrentHalf == 0 && !History.bHasPrevious);
-	TestEqual(TEXT("A write after a frame gap records its frame"), History.UpdatedFrameNumber, 20u);
+		AdvanceRangeHistory(History, NumHalves, 13, bWritesContent);
+		TestTrue(TEXT("A write after an unchanged update flips with previous"), History.CurrentHalf == 0 && History.bHasPrevious);
 
-	AdvanceRangeHistory(History, 30, bKeepsContent);
-	AdvanceRangeHistory(History, 31, bWritesContent);
-	TestTrue(TEXT("Updates without content bridge a gap for the next write"), History.CurrentHalf == 1 && History.bHasPrevious);
+		AdvanceRangeHistory(History, NumHalves, 20, bWritesContent);
+		TestTrue(TEXT("A write after a frame gap restarts the history in the current half"), History.CurrentHalf == 0 && !History.bHasPrevious);
+		TestEqual(TEXT("A write after a frame gap records its frame"), History.UpdatedFrameNumber, 20u);
+
+		AdvanceRangeHistory(History, NumHalves, 30, bKeepsContent);
+		AdvanceRangeHistory(History, NumHalves, 31, bWritesContent);
+		TestTrue(TEXT("Updates without content bridge a gap for the next write"), History.CurrentHalf == 1 && History.bHasPrevious);
+	}
+
+	{
+		constexpr uint32 NumHalves = 1;
+		FRangeHistory History;
+
+		AdvanceRangeHistory(History, NumHalves, 10, bWritesContent);
+		AdvanceRangeHistory(History, NumHalves, 11, bWritesContent);
+		TestTrue(TEXT("A single half range never flips or has previous content"), History.bHasContent && History.CurrentHalf == 0 && !History.bHasPrevious);
+		TestEqual(TEXT("A single half range records its frame"), History.UpdatedFrameNumber, 11u);
+
+		AdvanceRangeHistory(History, NumHalves, 12, bKeepsContent);
+		TestTrue(TEXT("A single half range keeps its content without new content"), History.bHasContent && History.CurrentHalf == 0 && !History.bHasPrevious);
+	}
 
 	return true;
 }
@@ -129,6 +150,111 @@ bool FSkinningDeformationInputsMorphScaleTest::RunTest(const FString& Parameters
 		const FMorphContribution Contributions[] = { { .MorphBuffers = &Sparse, .Weights = Weights } };
 		const FMorphScale Scale = ComputeMorphScale(Contributions);
 		TestEqual(TEXT("Morphs on disjoint vertices don't cancel each other's bounds"), Scale.Scale.X * 30.0f / ScaleToInt24, 1.0f, 1e-6f);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSkinningDeformationInputsBlendMorphTargetDeltasTest,
+	"System.Renderer.SkinningDeformationInputs.BlendMorphTargetDeltas",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FSkinningDeformationInputsBlendMorphTargetDeltasTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::DeformationInputs;
+
+	constexpr int32 LODIndex = 1;
+	constexpr uint32 NumVertices = 4;
+	constexpr uint32 NumFloats = NumVertices * SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS;
+
+	const auto CreateMorphTarget = [LODIndex](TConstArrayView<FMorphTargetDelta> Deltas)
+	{
+		UMorphTarget* MorphTarget = NewObject<UMorphTarget>(GetTransientPackage());
+		TArray<FMorphTargetLODModel>& LODModels = MorphTarget->GetMorphLODModels();
+		LODModels.SetNum(LODIndex + 1);
+		LODModels[LODIndex].Vertices = TArray<FMorphTargetDelta>(Deltas);
+		LODModels[LODIndex].NumVertices = Deltas.Num();
+		return MorphTarget;
+	};
+
+	const auto MakeDelta = [](uint32 SourceIndex, const FVector3f& Position, const FVector3f& TangentZ)
+	{
+		FMorphTargetDelta Delta;
+		Delta.PositionDelta = Position;
+		Delta.TangentZDelta = TangentZ;
+		Delta.SourceIdx = SourceIndex;
+		return Delta;
+	};
+
+	const FMorphTargetDelta FirstDeltas[] =
+	{
+		MakeDelta(0, FVector3f(1.0f, 2.0f, 3.0f), FVector3f(0.1f, 0.2f, 0.3f)),
+		MakeDelta(2, FVector3f(-1.0f, 0.0f, 1.0f), FVector3f(0.5f, 0.0f, 0.0f)),
+		MakeDelta(NumVertices, FVector3f(100.0f), FVector3f(100.0f)),
+	};
+	const FMorphTargetDelta SecondDeltas[] =
+	{
+		MakeDelta(0, FVector3f(10.0f, 0.0f, 0.0f), FVector3f(0.0f, 0.0f, 1.0f)),
+		MakeDelta(3, FVector3f(0.0f, 4.0f, 0.0f), FVector3f(0.0f, 1.0f, 0.0f)),
+	};
+	const FMorphTargetDelta UnweightedDeltas[] =
+	{
+		MakeDelta(1, FVector3f(50.0f), FVector3f(50.0f)),
+	};
+
+	UMorphTarget* First = CreateMorphTarget(FirstDeltas);
+	UMorphTarget* Second = CreateMorphTarget(SecondDeltas);
+	UMorphTarget* Unweighted = CreateMorphTarget(UnweightedDeltas);
+
+	TMap<const UMorphTarget*, int32> ActiveMorphTargets;
+	ActiveMorphTargets.Add(First, 0);
+	ActiveMorphTargets.Add(Second, 1);
+	ActiveMorphTargets.Add(Unweighted, 2);
+	const float Weights[] = { 0.5f, -2.0f, 0.0f };
+
+	FSkelMeshRenderSection Sections[2];
+	FSkelMeshRenderSection& FirstSection = Sections[0];
+	FirstSection.BaseVertexIndex = 0;
+	FirstSection.NumVertices = 2;
+	FirstSection.bRecomputeTangent = false;
+
+	FSkelMeshRenderSection& SecondSection = Sections[1];
+	SecondSection.BaseVertexIndex = 2;
+	SecondSection.NumVertices = 2;
+	SecondSection.bRecomputeTangent = true;
+
+	const float FirstTangentScale = FMorphTargetVertexInfoBuffers::NeedsTangents(FirstSection.bRecomputeTangent) ? 1.0f : 0.0f;
+	const float SecondTangentScale = FMorphTargetVertexInfoBuffers::NeedsTangents(SecondSection.bRecomputeTangent) ? 1.0f : 0.0f;
+
+	TArray<float> Deltas;
+	Deltas.Init(123.0f, NumFloats);
+	BlendMorphTargetDeltas(ActiveMorphTargets, Weights, LODIndex, Sections, Deltas);
+
+	const float Expected[NumFloats] =
+	{
+		0.5f - 20.0f, 1.0f, 1.5f, 0.05f * FirstTangentScale, 0.1f * FirstTangentScale, (0.15f - 2.0f) * FirstTangentScale,
+		0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+		-0.5f, 0.0f, 0.5f, 0.25f * SecondTangentScale, 0.0f, 0.0f,
+		0.0f, -8.0f, 0.0f, 0.0f, -2.0f * SecondTangentScale, 0.0f,
+	};
+
+	for (uint32 FloatIndex = 0; FloatIndex < NumFloats; ++FloatIndex)
+	{
+		TestEqual(*FString::Printf(TEXT("Blended delta float %u (weighted sum, unweighted and out of range deltas skipped, earlier content cleared)"), FloatIndex), Deltas[FloatIndex], Expected[FloatIndex], 1e-5f);
+	}
+
+	{
+		const TMap<const UMorphTarget*, int32> NoMorphTargets;
+		BlendMorphTargetDeltas(NoMorphTargets, Weights, LODIndex, Sections, Deltas);
+
+		const bool bIsCleared = Algo::AllOf(Deltas, [](float Delta) { return Delta == 0.0f; });
+		TestTrue(TEXT("Without active morph targets every delta is zero"), bIsCleared);
+	}
+
+	{
+		const float ShortWeights[] = { 1.0f };
+		BlendMorphTargetDeltas(ActiveMorphTargets, ShortWeights, LODIndex, Sections, Deltas);
+		TestEqual(TEXT("Morph targets without a weight are skipped"), Deltas[0], 1.0f, 1e-5f);
 	}
 
 	return true;

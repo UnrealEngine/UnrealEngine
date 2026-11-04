@@ -87,14 +87,14 @@ struct FMorphAccumulateHeader
 };
 SKINNING_CACHE_STATIC_ASSERT(sizeof(FMorphAccumulateHeader) == 16, "FMorphAccumulateHeader must match its HLSL layout");
 
-struct FClothScatterHeader
+struct FUploadScatterHeader
 {
 	uint DestinationOffset;
 	uint SourceOffset;
 	uint NumFloats;
 	uint FirstGroup;
 };
-SKINNING_CACHE_STATIC_ASSERT(sizeof(FClothScatterHeader) == 16, "FClothScatterHeader must match its HLSL layout");
+SKINNING_CACHE_STATIC_ASSERT(sizeof(FUploadScatterHeader) == 16, "FUploadScatterHeader must match its HLSL layout");
 
 inline uint PackSkinningCacheClothSections(uint FirstSection, uint NumSections)
 {

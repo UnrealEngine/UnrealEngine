@@ -280,14 +280,6 @@ namespace UE::SkinningCache
 			&& IsEnabled(ShaderPlatform);
 	}
 
-	static bool CanServeDeformationInputs(ERHIFeatureLevel::Type FeatureLevel)
-	{
-		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-		return IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM5)
-			&& IsDeformationInputsActive()
-			&& UseGPUMorphTargets(FeatureLevel);
-	}
-
 	static bool CanServeSkeletalMesh(
 		const FSkinnedMeshSceneProxyDesc& MeshDesc,
 		const FSkeletalMeshRenderData& RenderData,
@@ -303,7 +295,7 @@ namespace UE::SkinningCache
 			return false;
 		}
 
-		const bool bServesDeformationInputs = !bRequiresDeformationInputs || CanServeDeformationInputs(FeatureLevel);
+		const bool bServesDeformationInputs = !bRequiresDeformationInputs || IsDeformationInputsActive();
 
 		for (int32 LODIndex = 0; LODIndex < RenderData.LODRenderData.Num(); ++LODIndex)
 		{
@@ -373,7 +365,7 @@ namespace UE::SkinningCache
 		ERHIFeatureLevel::Type FeatureLevel,
 		ESkinningCacheEligibility Eligibility)
 	{
-		if (!CanServeDeformationInputs(FeatureLevel))
+		if (!IsDeformationInputsActive())
 		{
 			return false;
 		}

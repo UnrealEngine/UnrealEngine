@@ -297,6 +297,7 @@ public:
 		};
 
 		TConstArrayView<float> MorphTargetWeights;
+		const FMorphTargetWeightMap* ActiveMorphTargets = nullptr;
 		TArray<FExternalMorphs, TInlineAllocator<2>> ExternalMorphs;
 		const TMap<int32, FClothSimulData>* ClothSimulData = nullptr;
 
@@ -306,6 +307,7 @@ public:
 		int32 LODIndex = INDEX_NONE;
 
 		bool bHasChangedMorphTargets = false;
+		bool bShouldBlendMorphsOnCPU = false;
 	};
 
 	virtual void GetDeformationInputs(FDeformationInputs& OutInputs) const {}

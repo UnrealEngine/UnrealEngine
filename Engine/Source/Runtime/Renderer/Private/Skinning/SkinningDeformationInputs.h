@@ -16,7 +16,9 @@ class FMorphTargetVertexInfoBuffers;
 class FRHIGPUBufferReadback;
 class FSkeletalMeshObject;
 class FSkeletalMeshRenderData;
+class UMorphTarget;
 struct FExternalMorphSet;
+struct FSkelMeshRenderSection;
 
 namespace UE::DeformationInputs
 {
@@ -36,6 +38,17 @@ namespace UE::DeformationInputs
 
 	FMorphScale ComputeMorphScale(TConstArrayView<FMorphContribution> Contributions);
 
+	/**
+	 * Writes the weighted sum of the active morph targets' deltas of LODIndex to OutDeltas, SKINNING_CACHE_NUM_MORPH_DELTA_FLOATS per vertex.
+	 * Sections that recompute their tangents get no tangent Z deltas.
+	 */
+	void BlendMorphTargetDeltas(
+		const TMap<const UMorphTarget*, int32>& ActiveMorphTargets,
+		TConstArrayView<float> Weights,
+		int32 LODIndex,
+		TConstArrayView<FSkelMeshRenderSection> Sections,
+		TArrayView<float> OutDeltas);
+
 	/** Morph deltas in floats from the start of the view; previous equals current without history. */
 	struct FMorphDeltaOffsets
 	{
@@ -43,7 +56,7 @@ namespace UE::DeformationInputs
 		uint32 Previous = SKINNING_CACHE_NO_MORPH_DELTAS;
 	};
 
-	/** History of a double-buffered range: an update writes the other half unless the history restarts. */
+	/** History of a range: with two halves, an update writes the other half unless the history restarts; one half has no previous content. */
 	struct FRangeHistory
 	{
 		uint32 UpdatedFrameNumber = 0;
@@ -53,20 +66,21 @@ namespace UE::DeformationInputs
 		bool bHasContent = false;
 	};
 
-	/** Advances History for an update at FrameNumber; bWritesContent when the range gets new content this update. */
-	void AdvanceRangeHistory(FRangeHistory& History, uint32 FrameNumber, bool bWritesContent);
+	/** Advances the History of a range with NumHalves halves for an update at FrameNumber; bWritesContent when the range gets new content this update. */
+	void AdvanceRangeHistory(FRangeHistory& History, uint32 NumHalves, uint32 FrameNumber, bool bWritesContent);
 
 	struct FUpdatePacket;
 }
 
 /**
  * Morph deltas (and cloth poses) of the skinned meshes the skinning scene extension owns the deformation inputs of. Both the inline vertex
- * factory and the skinning cache read them from one storage, two halves per range (current and previous).
+ * factory and the skinning cache read them from one storage. Ranges have two halves (current and previous),
+ * except ray tracing morph deltas and morph deltas on mobile platforms.
  */
 class FSkinningDeformationInputs
 {
 public:
-	FSkinningDeformationInputs();
+	explicit FSkinningDeformationInputs(EShaderPlatform ShaderPlatform);
 	~FSkinningDeformationInputs();
 
 	void RemovePrimitive(int32 PrimitiveIndex);
@@ -174,6 +188,8 @@ private:
 	FShaderResourceViewRHIRef ClothPoseView;
 	uint64 ReportedUsedBytes = 0;
 	uint64 ReportedCommittedBytes = 0;
+
+	const uint32 NumRasterMorphHalves;
 
 #if !UE_BUILD_SHIPPING
 	struct FReadbackRequest

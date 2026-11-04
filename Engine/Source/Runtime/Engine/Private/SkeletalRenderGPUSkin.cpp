@@ -2235,26 +2235,33 @@ void FSkeletalMeshObjectGPUSkin::GetDeformationInputs(FDeformationInputs& OutInp
 	OutInputs.FrameNumber = DynamicData->BoneTransformFrameNumber;
 	OutInputs.bHasChangedMorphTargets = bMorphNeedsUpdate || (GForceUpdateMorphTargets != 0);
 	OutInputs.MorphTargetWeights = {};
+	OutInputs.ActiveMorphTargets = nullptr;
 	OutInputs.ExternalMorphs.Reset();
+	OutInputs.bShouldBlendMorphsOnCPU = !UseGPUMorphTargets(FeatureLevel);
 
 	if (GEnableMorphTargets)
 	{
 		if (DynamicData->NumWeightedActiveMorphTargets > 0)
 		{
 			OutInputs.MorphTargetWeights = DynamicData->MorphTargetWeights;
+			OutInputs.ActiveMorphTargets = &DynamicData->ActiveMorphTargets;
 		}
 
-		for (const TPair<int32, TSharedPtr<FExternalMorphSet>>& MorphSet : DynamicData->ExternalMorphSets)
+		// External morph sets only have GPU morph data.
+		if (!OutInputs.bShouldBlendMorphsOnCPU)
 		{
-			const FExternalMorphSetWeights* WeightData = DynamicData->ExternalMorphWeightData.MorphSets.Find(MorphSet.Key);
-			check(WeightData);
-
-			OutInputs.ExternalMorphs.Emplace(FDeformationInputs::FExternalMorphs
+			for (const TPair<int32, TSharedPtr<FExternalMorphSet>>& MorphSet : DynamicData->ExternalMorphSets)
 			{
-				  .MorphSet     = MorphSet.Value
-				, .Weights      = WeightData->Weights
-				, .bIsActive    = IsExternalMorphSetActive(MorphSet.Key, *MorphSet.Value)
-			});
+				const FExternalMorphSetWeights* WeightData = DynamicData->ExternalMorphWeightData.MorphSets.Find(MorphSet.Key);
+				check(WeightData);
+
+				OutInputs.ExternalMorphs.Emplace(FDeformationInputs::FExternalMorphs
+				{
+					  .MorphSet     = MorphSet.Value
+					, .Weights      = WeightData->Weights
+					, .bIsActive    = IsExternalMorphSetActive(MorphSet.Key, *MorphSet.Value)
+				});
+			}
 		}
 	}
 
