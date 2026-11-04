@@ -22,6 +22,9 @@
 #include "IAssetTools.h"
 #include "IContentBrowserDataModule.h"
 #include "InterchangeManager.h"
+#include "InterchangeResult.h"
+#include "InterchangeResultsContainer.h"
+#include "InterchangeTranslatorBase.h"
 #include "Kismet/KismetStringLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/NamePermissionList.h"
@@ -109,14 +112,120 @@ namespace UE::ToolsetRegistry
 		return true;
 	}
 
+	bool RequireInterchangeSupports(
+		const FString& SourceFile, EInterchangeTranslatorAssetType AssetType, const TCHAR* AssetTypeName)
+	{
+		const FString Ext = FPaths::GetExtension(SourceFile).ToLower();
+		TSet<FString> Allowed;
+		for (const FString& Entry : UInterchangeManager::GetInterchangeManager().GetSupportedAssetTypeFormats(AssetType))
+		{
+			int32 SemicolonIndex = INDEX_NONE;
+			const FString FormatExt = Entry.FindChar(';', SemicolonIndex) ? Entry.Left(SemicolonIndex) : Entry;
+			Allowed.Add(FormatExt.ToLower());
+		}
+		if (!Allowed.Contains(Ext))
+		{
+			TArray<FString> SortedAllowed = Allowed.Array();
+			SortedAllowed.Sort();
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Interchange does not support importing \".%s\" files as %s. Allowed: %s."),
+				*Ext, AssetTypeName, *FString::Join(SortedAllowed, TEXT(", "))));
+			return false;
+		}
+		return true;
+	}
+
+	bool CheckImportDestination(
+		const FString& FolderPath, const FString& AssetName, bool bReplaceExisting, const UClass* ReplaceableClass)
+	{
+		UEditorAssetSubsystem* EditorAssetSubsystem = GetEditorAssetSubsystem();
+		if (!EditorAssetSubsystem)
+		{
+			return true;
+		}
+
+		const FString DestinationAssetPath = UToolsetLibrary::ResolveAssetPath(FolderPath) / AssetName;
+		if (EditorAssetSubsystem->DoesDirectoryExist(DestinationAssetPath))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s at %s already exists as a folder."), *AssetName, *FolderPath));
+			return false;
+		}
+		if (!EditorAssetSubsystem->DoesAssetExist(DestinationAssetPath))
+		{
+			return true;
+		}
+		if (!bReplaceExisting)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("%s at %s already exists. Pass bReplaceExisting=true to overwrite it."),
+				*AssetName, *FolderPath));
+			return false;
+		}
+		if (ReplaceableClass)
+		{
+			const FAssetData Existing = EditorAssetSubsystem->FindAssetData(DestinationAssetPath);
+			const UClass* ExistingClass = Existing.GetClass();
+			if (!ExistingClass || !ExistingClass->IsChildOf(ReplaceableClass))
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+					TEXT("%s at %s is a %s, not a %s, so this import cannot replace it."),
+					*AssetName, *FolderPath, *Existing.AssetClassPath.GetAssetName().ToString(),
+					*ReplaceableClass->GetName()));
+				return false;
+			}
+		}
+		return true;
+	}
+
+	FString SaveImportedAssets(const TArray<UObject*>& Imported)
+	{
+		UEditorAssetSubsystem* EditorAssetSubsystem = GetEditorAssetSubsystem();
+		TArray<FString> Failed;
+		for (UObject* Object : Imported)
+		{
+			if (Object && !(EditorAssetSubsystem && EditorAssetSubsystem->SaveLoadedAsset(Object, /*bOnlyIfIsDirty=*/false)))
+			{
+				Failed.Add(Object->GetPathName());
+			}
+		}
+		if (Failed.IsEmpty())
+		{
+			return FString();
+		}
+		return FString::Printf(
+			TEXT("Imported, but failed to save: %s. The assets are still in memory; retry with AssetToolset.SaveAsset."),
+			*FString::Join(Failed, TEXT(", ")));
+	}
+
 	namespace
 	{
+		// Joins the errors, and optionally warnings, Interchange reported for an import, so a failure
+		// says why (e.g. a class clash, or an existing asset it declined to overwrite).
+		FString DescribeInterchangeProblems(const UE::Interchange::FImportResult& Done, bool bIncludeWarnings)
+		{
+			TArray<FString> Messages;
+			if (const UInterchangeResultsContainer* Results = Done.GetResults())
+			{
+				for (const UInterchangeResult* Entry : Results->GetResults())
+				{
+					if (Entry && (Entry->GetResultType() == EInterchangeResultType::Error
+						|| (bIncludeWarnings && Entry->GetResultType() == EInterchangeResultType::Warning)))
+					{
+						Messages.AddUnique(Entry->GetText().ToString());
+					}
+				}
+			}
+			return FString::Join(Messages, TEXT(" "));
+		}
+
 		// The legacy factory-based import path (no async entry point) - only called from
 		// ImportAsset's Factory-pinned branch below, which converts its RaiseScriptError calls
 		// into the returned UAsyncImportResult's Error via FToolCallExceptionHandler.
 		TArray<UObject*> ImportAssetSynchronously(
 			const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-			UFactory* Factory, UObject* Options)
+			UFactory* Factory, UObject* Options, bool bReplaceExisting, bool bSave,
+			const UClass* ReplaceableClass, bool bCheckDestination)
 		{
 			if (!IFileManager::Get().FileExists(*SourceFile))
 			{
@@ -132,17 +241,9 @@ namespace UE::ToolsetRegistry
 				return {};
 			}
 
-			// Resolved once so the exists-check below and the actual import destination agree.
 			const FString ResolvedFolderPath = UToolsetLibrary::ResolveAssetPath(FolderPath);
-			const FString DestinationAssetPath = ResolvedFolderPath / AssetName;
-			UEditorAssetSubsystem* EditorAssetSubsystem = GEditor ? GEditor->GetEditorSubsystem<UEditorAssetSubsystem>() : nullptr;
-			const bool bDestinationExists = EditorAssetSubsystem &&
-				(EditorAssetSubsystem->DoesDirectoryExist(DestinationAssetPath) ||
-					EditorAssetSubsystem->DoesAssetExist(DestinationAssetPath));
-			if (bDestinationExists)
+			if (bCheckDestination && !CheckImportDestination(FolderPath, AssetName, bReplaceExisting, ReplaceableClass))
 			{
-				UKismetSystemLibrary::RaiseScriptError(
-					FString::Printf(TEXT("ImportAsset: %s at %s already exists."), *AssetName, *FolderPath));
 				return {};
 			}
 
@@ -150,8 +251,9 @@ namespace UE::ToolsetRegistry
 			Task->Filename = SourceFile;
 			Task->DestinationPath = ResolvedFolderPath;
 			Task->DestinationName = AssetName;
-			Task->bReplaceExisting = false;
+			Task->bReplaceExisting = bReplaceExisting;
 			Task->bAutomated = true;
+			// Saved below through SaveImportedAssets instead, so both import paths save the same way.
 			Task->bSave = false;
 			if (Factory)
 			{
@@ -179,13 +281,29 @@ namespace UE::ToolsetRegistry
 			{
 				Result.Add(StaticLoadObject(UObject::StaticClass(), nullptr, *ImportedObjectPath));
 			}
+
+			// A factory can hand back an asset whose derived data is still building on another thread
+			// (e.g. a SoundWave's streamed audio cache). Finish it, as the Interchange path does, so both
+			// paths return complete assets.
+			FAssetCompilingManager::Get().FinishCompilationForObjects(Result);
+
+			if (bSave)
+			{
+				const FString SaveError = SaveImportedAssets(Result);
+				if (!SaveError.IsEmpty())
+				{
+					UKismetSystemLibrary::RaiseScriptError(SaveError);
+					return {};
+				}
+			}
 			return Result;
 		}
 	} // anonymous namespace
 
 	UAsyncImportResult* ImportAsset(
 		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-		UFactory* Factory, UObject* Options)
+		UFactory* Factory, UObject* Options, bool bReplaceExisting, bool bSave, UClass* ReplaceableClass,
+		bool bCheckDestination)
 	{
 		using namespace UE::AsyncFunctionResult;
 
@@ -197,10 +315,12 @@ namespace UE::ToolsetRegistry
 			// synchronously and complete the result immediately.
 			FToolCallExceptionHandler ExceptionHandler;
 			TArray<UObject*> Imported;
-			ExceptionHandler.CaptureErrorsIn([&]()
-			{
-				Imported = ImportAssetSynchronously(FolderPath, AssetName, SourceFile, Factory, Options);
-			});
+			ExceptionHandler.CaptureErrorsIn(
+				[&FolderPath, &AssetName, &SourceFile, Factory, Options, bReplaceExisting, bSave, ReplaceableClass, bCheckDestination, &Imported]()
+				{
+					Imported = ImportAssetSynchronously(
+						FolderPath, AssetName, SourceFile, Factory, Options, bReplaceExisting, bSave, ReplaceableClass, bCheckDestination);
+				});
 			const FString Exception = ExceptionHandler.GetException();
 			if (Exception.IsEmpty())
 			{
@@ -216,7 +336,7 @@ namespace UE::ToolsetRegistry
 		bool bValid = true;
 		FString ResolvedFolderPath;
 		FToolCallExceptionHandler ValidationHandler;
-		ValidationHandler.CaptureErrorsIn([&]()
+		ValidationHandler.CaptureErrorsIn([&FolderPath, &AssetName, &SourceFile, bReplaceExisting, ReplaceableClass, bCheckDestination, &bValid, &ResolvedFolderPath]()
 		{
 			if (!IFileManager::Get().FileExists(*SourceFile))
 			{
@@ -231,21 +351,8 @@ namespace UE::ToolsetRegistry
 				return;
 			}
 
-			// Resolved once so the exists-check below and the actual import destination agree.
 			ResolvedFolderPath = UToolsetLibrary::ResolveAssetPath(FolderPath);
-
-			const FString DestinationAssetPath = ResolvedFolderPath / AssetName;
-			UEditorAssetSubsystem* EditorAssetSubsystem =
-				GEditor ? GEditor->GetEditorSubsystem<UEditorAssetSubsystem>() : nullptr;
-			const bool bDestinationExists = EditorAssetSubsystem &&
-				(EditorAssetSubsystem->DoesDirectoryExist(DestinationAssetPath) ||
-					EditorAssetSubsystem->DoesAssetExist(DestinationAssetPath));
-			if (bDestinationExists)
-			{
-				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-					TEXT("ImportAsset: %s at %s already exists."), *AssetName, *FolderPath));
-				bValid = false;
-			}
+			bValid = !bCheckDestination || CheckImportDestination(FolderPath, AssetName, bReplaceExisting, ReplaceableClass);
 		});
 		if (!bValid)
 		{
@@ -256,7 +363,7 @@ namespace UE::ToolsetRegistry
 			UInterchangeManager::GetInterchangeManager().CreateSourceData(SourceFile);
 		FImportAssetParameters Params;
 		Params.bIsAutomated = true;
-		Params.bReplaceExisting = false;
+		Params.bReplaceExisting = bReplaceExisting;
 		Params.DestinationName = AssetName;
 		if (const UInterchangePipelineStackOverride* PipelineOverride =
 				Cast<UInterchangePipelineStackOverride>(Options))
@@ -272,22 +379,43 @@ namespace UE::ToolsetRegistry
 		// once this function returns, until the caller's own handling of the returned pointer
 		// (e.g. the tool-call dispatcher) takes over - which only happens after OnDone fires.
 		const TStrongObjectPtr<UAsyncImportResult> StrongResult(Result);
-		ImportResult->OnDone([StrongResult](UE::Interchange::FImportResult& Done)
+		ImportResult->OnDone([StrongResult, bSave](UE::Interchange::FImportResult& Done)
 		{
 			const TArray<UObject*>& Imported = Done.GetImportedObjects();
 			if (Imported.IsEmpty())
 			{
-				StrongResult->SetError(TEXT(
-					"Import produced no assets. The file format may not be supported or the file may be invalid."));
+				// With nothing imported, warnings (e.g. an existing asset Interchange declined to
+				// overwrite) may be the only explanation.
+				const FString Reasons = DescribeInterchangeProblems(Done, /*bIncludeWarnings=*/true);
+				StrongResult->SetError(Reasons.IsEmpty()
+					? FString(TEXT("Import produced no assets. The file format may not be supported or the file may be invalid."))
+					: FString::Printf(TEXT("Import produced no assets: %s"), *Reasons));
+				return;
 			}
-			else
+			// An error means part of the file failed to import even though other assets succeeded.
+			const FString Errors = DescribeInterchangeProblems(Done, /*bIncludeWarnings=*/false);
+			if (!Errors.IsEmpty())
 			{
-				// Interchange hands off assets before derived-data compilation (e.g. texture
-				// mip/platform-data build) finishes; without this, callers can observe a Texture2D
-				// with GetSizeX()/GetSizeY() still at zero.
-				FAssetCompilingManager::Get().FinishCompilationForObjects(Imported);
-				StrongResult->SetValue(Imported);
+				StrongResult->SetError(FString::Printf(
+					TEXT("Import failed for part of the file: %s %d other assets were imported but not saved."),
+					*Errors, Imported.Num()));
+				return;
 			}
+
+			// Interchange hands off assets before derived-data compilation (e.g. texture
+			// mip/platform-data build) finishes; without this, callers can observe a Texture2D
+			// with GetSizeX()/GetSizeY() still at zero.
+			FAssetCompilingManager::Get().FinishCompilationForObjects(Imported);
+			if (bSave)
+			{
+				const FString SaveError = SaveImportedAssets(Imported);
+				if (!SaveError.IsEmpty())
+				{
+					StrongResult->SetError(SaveError);
+					return;
+				}
+			}
+			StrongResult->SetValue(Imported);
 		});
 		return Result;
 	}

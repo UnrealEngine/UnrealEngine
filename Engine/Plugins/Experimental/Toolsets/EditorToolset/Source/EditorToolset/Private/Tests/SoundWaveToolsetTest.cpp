@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HAL/FileManager.h"
+#include "ImportTestHelpers.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "UObject/Package.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "SoundWaveToolset.h"
@@ -139,6 +142,7 @@ END_DEFINE_SPEC(FSoundWaveToolsetSpec)
 void FSoundWaveToolsetSpec::Define()
 {
 	using namespace SoundWaveToolsetTest;
+	using namespace UE::EditorToolset::Testing;
 
 	BeforeAll([this]()
 	{
@@ -200,6 +204,101 @@ void FSoundWaveToolsetSpec::Define()
 				TestNull(TEXT("No SoundWave produced"), SoundWave);
 				TestFalse(TEXT("Corrupt audio raises"), Result->Error.IsEmpty());
 			});
+		});
+
+		// SoundWave imports go through the synchronous factory path, so each result below is
+		// already complete when ImportFile returns.
+		It(TEXT("fails on an existing name unless bReplaceExisting is set, and replaces in place"), [this]()
+		{
+			const FString WavPath = WriteTestWavFile();
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("SoundWaveToolsetSpecReplace"));
+
+			UAsyncImportResult* First = USoundWaveToolset::ImportFile(Sandbox->Folder(), AssetName, WavPath);
+			USoundWave* Original = Sandbox->Resolve(First->Value);
+			if (!TestNotNull(TEXT("First import succeeds"), Original))
+			{
+				return;
+			}
+
+			UAsyncImportResult* Blocked = USoundWaveToolset::ImportFile(Sandbox->Folder(), AssetName, WavPath);
+			TestTrue(TEXT("Second import without the flag fails"), Blocked->Error.Contains(TEXT("already exists")));
+			TestTrue(TEXT("Error names the flag"), Blocked->Error.Contains(TEXT("bReplaceExisting")));
+
+			UAsyncImportResult* Replaced = USoundWaveToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WavPath, /*bReplaceExisting=*/true);
+			TestTrue(TEXT("Import with the flag succeeds"), Replaced->Error.IsEmpty());
+			TestTrue(TEXT("Same object, so references stay valid"), Sandbox->Resolve(Replaced->Value) == Original);
+		});
+
+		It(TEXT("refuses to replace an existing asset of another class"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("SoundWaveToolsetSpecClash"));
+			UObject* Blocker = CreateBlockingBlueprint(Sandbox->Folder(), AssetName);
+			if (!TestNotNull(TEXT("Blocking Blueprint created"), Blocker))
+			{
+				return;
+			}
+
+			UAsyncImportResult* Result = USoundWaveToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteTestWavFile(), /*bReplaceExisting=*/true);
+			TestTrue(TEXT("Class clash raises"), Result->Error.Contains(TEXT("cannot replace")));
+			TestTrue(TEXT("Blueprint is untouched"), IsValid(Blocker));
+		});
+
+		It(TEXT("refuses to import over a folder of the same name"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("SoundWaveToolsetSpecFolder"));
+			if (!TestTrue(TEXT("Blocking folder created"), CreateBlockingFolder(Sandbox->Folder(), AssetName)))
+			{
+				return;
+			}
+
+			UAsyncImportResult* Result = USoundWaveToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteTestWavFile(), /*bReplaceExisting=*/true);
+			TestTrue(TEXT("Folder clash raises"), Result->Error.Contains(TEXT("already exists as a folder")));
+		});
+
+		It(TEXT("reports a failed save and leaves the import in memory"), [this]()
+		{
+			AddExpectedSaveFailureErrors(*this);
+			const FString WavPath = WriteTestWavFile();
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("SoundWaveToolsetSpecSaveFails"));
+			UAsyncImportResult* First = USoundWaveToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WavPath, /*bReplaceExisting=*/false, /*bSave=*/true);
+			USoundWave* Wave = Sandbox->Resolve(First->Value);
+			if (!TestNotNull(TEXT("First import succeeds"), Wave) || !TestTrue(TEXT("Package file made read-only"), SetPackageFileReadOnly(Wave, true)))
+			{
+				return;
+			}
+
+			UAsyncImportResult* Second = USoundWaveToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WavPath, /*bReplaceExisting=*/true, /*bSave=*/true);
+			SetPackageFileReadOnly(Wave, false);
+			TestTrue(TEXT("Save failure raises"), Second->Error.Contains(TEXT("failed to save")));
+			TestTrue(TEXT("Import is left unsaved in memory"), Wave->GetPackage()->IsDirty());
+		});
+
+		It(TEXT("leaves the asset unsaved by default and saves it when bSave is set"), [this]()
+		{
+			const FString WavPath = WriteTestWavFile();
+
+			UAsyncImportResult* Unsaved = USoundWaveToolset::ImportFile(
+				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("SoundWaveToolsetSpecUnsaved")), WavPath);
+			USoundWave* UnsavedWave = Sandbox->Resolve(Unsaved->Value);
+			if (TestNotNull(TEXT("Unsaved import succeeds"), UnsavedWave))
+			{
+				TestTrue(TEXT("Left dirty"), UnsavedWave->GetPackage()->IsDirty());
+			}
+
+			UAsyncImportResult* Saved = USoundWaveToolset::ImportFile(
+				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("SoundWaveToolsetSpecSaved")), WavPath,
+				/*bReplaceExisting=*/false, /*bSave=*/true);
+			USoundWave* SavedWave = Sandbox->Resolve(Saved->Value);
+			if (TestNotNull(TEXT("Saved import succeeds"), SavedWave))
+			{
+				TestFalse(TEXT("Not dirty"), SavedWave->GetPackage()->IsDirty());
+				TestTrue(TEXT("On disk"), FPackageName::DoesPackageExist(SavedWave->GetPackage()->GetName()));
+			}
 		});
 	});
 

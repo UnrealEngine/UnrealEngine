@@ -3,10 +3,14 @@
 #include "StringTableToolset.h"
 
 #include "DiffTestHelpers.h"
+#include "ImportTestHelpers.h"
 #include "Internationalization/StringTable.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Subsystems/EditorAssetSubsystem.h"
+#include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "UObject/Package.h"
@@ -26,6 +30,11 @@ namespace StringTableToolsetTest
 			return Table;
 		}
 	};
+
+	FString WriteCsvFile(const FString& Content)
+	{
+		return UE::EditorToolset::Testing::WriteTempFile(TEXT("StringTableToolsetSpec-"), TEXT(".csv"), Content);
+	}
 }
 
 BEGIN_DEFINE_SPEC(FStringTableToolsetSpec, "AIAssistant.Toolsets.EditorToolset.StringTableToolset",
@@ -228,6 +237,182 @@ void FStringTableToolsetSpec::Define()
 				UStringTableToolset::ImportFile(Sandbox->Folder(), TEXT("NotStrings"), Path);
 			});
 			TestTrue(TEXT("Unsupported extension raises"), Error.Contains(TEXT(".csv")));
+		});
+
+		It(TEXT("fails on an existing name unless bReplaceExisting is set, and replaces in place"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Replace"));
+			const TArray<UObject*> First = UStringTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("Key,SourceString\nOld,Before\n")));
+			UStringTable* Original = First.IsEmpty() ? nullptr : Cast<UStringTable>(First[0]);
+			if (!TestNotNull(TEXT("First import succeeds"), Original))
+			{
+				return;
+			}
+
+			const FString NewCsv = WriteCsvFile(TEXT("Key,SourceString\nNew,After\n"));
+			const FString Error = CaptureError([this, &AssetName, &NewCsv]()
+			{
+				UStringTableToolset::ImportFile(Sandbox->Folder(), AssetName, NewCsv);
+			});
+			TestTrue(TEXT("Second import without the flag fails"), Error.Contains(TEXT("already exists")));
+			TestTrue(TEXT("Error names the flag"), Error.Contains(TEXT("bReplaceExisting")));
+
+			const TArray<UObject*> Replaced = UStringTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, NewCsv, /*bReplaceExisting=*/true);
+			if (TestEqual(TEXT("One asset produced"), Replaced.Num(), 1))
+			{
+				TestTrue(TEXT("Same object, so references stay valid"), Replaced[0] == Original);
+				TestEqual(TEXT("Keys come from the new file"), UStringTableToolset::ListKeys(Original), TArray<FString>{TEXT("New")});
+			}
+		});
+
+		It(TEXT("keeps an existing table's entries when the replacement file is invalid"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("BadReplace"));
+			const TArray<UObject*> First = UStringTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("Key,SourceString\nKept,Value\n")));
+			UStringTable* Original = First.IsEmpty() ? nullptr : Cast<UStringTable>(First[0]);
+			if (!TestNotNull(TEXT("First import succeeds"), Original))
+			{
+				return;
+			}
+
+			const FString BadCsv = WriteCsvFile(TEXT("NotKey,NotSourceString\nA,B\n"));
+			const FString Error = CaptureError([this, &AssetName, &BadCsv]()
+			{
+				UStringTableToolset::ImportFile(Sandbox->Folder(), AssetName, BadCsv, /*bReplaceExisting=*/true);
+			});
+			TestTrue(TEXT("Bad file raises"), Error.Contains(TEXT("Cannot import")));
+			TestEqual(TEXT("Existing entries are untouched"), UStringTableToolset::ListKeys(Original), TArray<FString>{TEXT("Kept")});
+		});
+
+		It(TEXT("keeps an existing table's entries when the replacement file has a valid header but no usable rows"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("NoRowsReplace"));
+			const TArray<UObject*> First = UStringTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("Key,SourceString\nKept,Value\n")));
+			UStringTable* Original = First.IsEmpty() ? nullptr : Cast<UStringTable>(First[0]);
+			if (!TestNotNull(TEXT("First import succeeds"), Original))
+			{
+				return;
+			}
+
+			// The only data row lacks a SourceString cell, so the import would skip it.
+			const FString NoRowsCsv = WriteCsvFile(TEXT("Key,SourceString\nfoo\n"));
+			const FString Error = CaptureError([this, &AssetName, &NoRowsCsv]()
+			{
+				UStringTableToolset::ImportFile(Sandbox->Folder(), AssetName, NoRowsCsv, /*bReplaceExisting=*/true);
+			});
+			TestTrue(TEXT("File with no usable rows raises"), Error.Contains(TEXT("Cannot import")));
+			TestEqual(TEXT("Existing entries are untouched"), UStringTableToolset::ListKeys(Original), TArray<FString>{TEXT("Kept")});
+		});
+
+		It(TEXT("refuses to replace an existing asset of another class"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Clash"));
+			UObject* Blocker = CreateBlockingBlueprint(Sandbox->Folder(), AssetName);
+			if (!TestNotNull(TEXT("Blocking Blueprint created"), Blocker))
+			{
+				return;
+			}
+
+			const FString Csv = WriteCsvFile(TEXT("Key,SourceString\nRow,Value\n"));
+			const FString Error = CaptureError([this, &AssetName, &Csv]()
+			{
+				UStringTableToolset::ImportFile(Sandbox->Folder(), AssetName, Csv, /*bReplaceExisting=*/true);
+			});
+			TestTrue(TEXT("Class clash raises"), Error.Contains(TEXT("cannot replace")));
+			TestTrue(TEXT("Blueprint is untouched"), IsValid(Blocker));
+		});
+
+		It(TEXT("leaves the asset unsaved by default and saves it when bSave is set"), [this]()
+		{
+			const FString Csv = WriteCsvFile(TEXT("Key,SourceString\nRow,Value\n"));
+
+			const TArray<UObject*> Unsaved = UStringTableToolset::ImportFile(
+				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Unsaved")), Csv);
+			if (TestEqual(TEXT("Unsaved import succeeds"), Unsaved.Num(), 1))
+			{
+				TestTrue(TEXT("Left dirty"), Unsaved[0]->GetPackage()->IsDirty());
+			}
+
+			const TArray<UObject*> Saved = UStringTableToolset::ImportFile(
+				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Saved")), Csv,
+				/*bReplaceExisting=*/false, /*bSave=*/true);
+			if (TestEqual(TEXT("Saved import succeeds"), Saved.Num(), 1))
+			{
+				UPackage* Package = Saved[0]->GetPackage();
+				TestFalse(TEXT("Not dirty"), Package->IsDirty());
+				TestTrue(TEXT("On disk"), FPackageName::DoesPackageExist(Package->GetName()));
+			}
+		});
+
+		It(TEXT("reports a failed save and leaves the import in memory"), [this]()
+		{
+			AddExpectedSaveFailureErrors(*this);
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("SaveFails"));
+			const FString Csv = WriteCsvFile(TEXT("Key,SourceString\nRow,Value\n"));
+			const TArray<UObject*> First = UStringTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, Csv, /*bReplaceExisting=*/false, /*bSave=*/true);
+			if (!TestEqual(TEXT("First import produces one asset"), First.Num(), 1))
+			{
+				return;
+			}
+			UObject* Table = First[0];
+			if (!TestTrue(TEXT("Package file made read-only"), SetPackageFileReadOnly(Table, true)))
+			{
+				return;
+			}
+
+			const FString Error = CaptureError([this, &AssetName, &Csv]()
+			{
+				UStringTableToolset::ImportFile(Sandbox->Folder(), AssetName, Csv, /*bReplaceExisting=*/true, /*bSave=*/true);
+			});
+			SetPackageFileReadOnly(Table, false);
+			TestTrue(TEXT("Save failure raises"), Error.Contains(TEXT("failed to save")));
+			TestTrue(TEXT("Import is left unsaved in memory"), Table->GetPackage()->IsDirty());
+		});
+
+		It(TEXT("refuses to import over a folder of the same name"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Folder"));
+			if (!TestTrue(TEXT("Blocking folder created"), CreateBlockingFolder(Sandbox->Folder(), AssetName)))
+			{
+				return;
+			}
+
+			const FString Csv = WriteCsvFile(TEXT("Key,SourceString\nRow,Value\n"));
+			const FString Error = CaptureError([this, &AssetName, &Csv]()
+			{
+				UStringTableToolset::ImportFile(Sandbox->Folder(), AssetName, Csv, /*bReplaceExisting=*/true);
+			});
+			TestTrue(TEXT("Folder clash raises"), Error.Contains(TEXT("already exists as a folder")));
+			TestFalse(TEXT("No asset created beside the folder"),
+				UE::ToolsetRegistry::GetEditorAssetSubsystem()->DoesAssetExist(Sandbox->Folder() / AssetName));
+		});
+
+		It(TEXT("raises for a source file that does not exist"), [this]()
+		{
+			const FString Error = CaptureError([this]()
+			{
+				UStringTableToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Missing")),
+					FPaths::ProjectIntermediateDir() / TEXT("StringTableToolsetSpecDoesNotExist.csv"));
+			});
+			TestTrue(TEXT("Missing source raises"), Error.Contains(TEXT("not found")));
+		});
+
+		It(TEXT("creates no table for an invalid file"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Invalid"));
+			const FString BadCsv = WriteCsvFile(TEXT("NotKey,NotSourceString\nA,B\n"));
+			const FString Error = CaptureError([this, &AssetName, &BadCsv]()
+			{
+				UStringTableToolset::ImportFile(Sandbox->Folder(), AssetName, BadCsv);
+			});
+			TestTrue(TEXT("Invalid file raises"), Error.Contains(TEXT("Cannot import")));
+			TestFalse(TEXT("No table is created"),
+				UE::ToolsetRegistry::GetEditorAssetSubsystem()->DoesAssetExist(Sandbox->Folder() / AssetName));
 		});
 	});
 

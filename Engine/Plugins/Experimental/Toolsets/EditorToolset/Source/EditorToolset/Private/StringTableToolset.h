@@ -28,11 +28,16 @@ public:
 	 * @param FolderPath The content-browser folder to create the asset in.
 	 * @param AssetName The name of the new asset.
 	 * @param SourceFile The absolute path to the source file on disk.
+	 * @param bReplaceExisting Overwrite an existing StringTable of the same name instead of failing.
+	 *        Its entries are replaced in place, so references to it stay valid. A file with no
+	 *        usable entries fails the import and leaves the existing table untouched.
+	 * @param bSave Save the imported asset; otherwise it is left unsaved.
 	 * @return The assets produced by the import (a single StringTable).
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "StringTableToolset")
 	static TArray<UObject*> ImportFile(
-		const FString& FolderPath, const FString& AssetName, const FString& SourceFile);
+		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
+		bool bReplaceExisting = false, bool bSave = false);
 
 	/**
 	 * Creates a new StringTable asset.

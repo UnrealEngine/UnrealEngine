@@ -1,12 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Animation/Skeleton.h"
+#include "AssetExportTask.h"
 #include "Editor.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
+#include "Engine/StaticMesh.h"
+#include "Exporters/Exporter.h"
+#include "ImportTestHelpers.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "ReferenceSkeleton.h"
@@ -16,6 +21,7 @@
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -27,6 +33,19 @@ namespace SkeletalMeshToolsetTest
 	USkeletalMesh* LoadDefaultMesh()
 	{
 		return Cast<USkeletalMesh>(StaticLoadObject(USkeletalMesh::StaticClass(), nullptr, DefaultMeshPath));
+	}
+
+	// Returns the SkeletalMesh among a completed import's assets, or null.
+	USkeletalMesh* FindSkeletalMesh(const UAsyncImportResult* Result)
+	{
+		for (const TObjectPtr<UObject>& Object : Result->Value)
+		{
+			if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(Object))
+			{
+				return Mesh;
+			}
+		}
+		return nullptr;
 	}
 
 	// Writes a minimal, invalid Wavefront OBJ (a lone vertex, no faces or skinning data) to disk
@@ -152,6 +171,53 @@ BEGIN_DEFINE_SPEC(FSkeletalMeshToolsetSpec, "AIAssistant.Toolsets.EditorToolset.
 			}));
 	}
 
+	// Waits for an import from any ImportFile call to complete, then runs Body with the completed
+	// result. Body may start and wait on further imports.
+	void WaitForImportThen(UAsyncImportResult* Result, TFunction<void(UAsyncImportResult* Result)> Body)
+	{
+		TStrongObjectPtr<UAsyncImportResult> StrongResult(Result);
+		AddCommand(new FFunctionLatentCommand(
+			[StrongResult, Body]() mutable -> bool
+			{
+				if (!StrongResult->bIsComplete)
+				{
+					return false;
+				}
+				Body(StrongResult.Get());
+				return true;
+			}));
+	}
+
+	// Returns an FBX of the engine's default skeletal mesh, exported on first use. Exporting one
+	// at runtime gives the import tests a real skinned mesh without a checked-in binary fixture.
+	const FString& GetFbxPath()
+	{
+		if (FbxPath.IsEmpty())
+		{
+			UAssetExportTask* Task = NewObject<UAssetExportTask>();
+			Task->Object = SkeletalMeshToolsetTest::LoadDefaultMesh();
+			Task->Filename = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("SkeletalMeshToolsetSpec-"), TEXT(".fbx"));
+			Task->bAutomated = true;
+			Task->bPrompt = false;
+			Task->bReplaceIdentical = true;
+			if (UExporter::RunAssetExportTask(Task))
+			{
+				FbxPath = Task->Filename;
+			}
+		}
+		return FbxPath;
+	}
+
+	// Imports GetFbxPath() into the sandbox folder as AssetName with the given flags.
+	UAsyncImportResult* ImportFbx(const FString& AssetName, bool bReplaceExisting, bool bSave)
+	{
+		return USkeletalMeshToolset::ImportFile(Sandbox->Folder(), AssetName, GetFbxPath(), /*Skeleton=*/nullptr,
+			/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bImportAnimations=*/false,
+			/*bCreatePhysicsAsset=*/false, bReplaceExisting, bSave);
+	}
+
+	FString FbxPath;
+
 	// One sandbox for the whole run, so mesh deletion batches at AfterAll instead of costing a
 	// UTransBuffer::Reset per test.
 	TUniquePtr<SkeletalMeshToolsetTest::FSkeletalMeshAssetSandbox> Sandbox;
@@ -181,6 +247,174 @@ void FSkeletalMeshToolsetSpec::Define()
 			{
 				TestTrue(TEXT("Invalid content raises"), !Result->Error.IsEmpty());
 			});
+		});
+
+		It(TEXT("produces a SkeletalMesh from an FBX"), [this]()
+		{
+			WaitForImportThen(ImportFbx(FTestAssetSandbox::UniqueName(TEXT("Imported")), /*bReplaceExisting=*/false, /*bSave=*/false),
+				[this](UAsyncImportResult* Result)
+				{
+					TestTrue(TEXT("No error"), Result->Error.IsEmpty());
+					TestNotNull(TEXT("Is a SkeletalMesh"), FindSkeletalMesh(Result));
+				});
+		});
+
+		It(TEXT("rejects file extensions Interchange cannot import as meshes"), [this]()
+		{
+			WaitForImportThen(USkeletalMeshToolset::ImportFile(
+				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Bad")),
+				UE::EditorToolset::Testing::WriteTempFile(TEXT("SkeletalMeshToolsetSpecBad-"), TEXT(".txt"), TEXT("hello"))),
+				[this](UAsyncImportResult* Result)
+				{
+					TestTrue(TEXT("Unsupported extension raises"), Result->Error.Contains(TEXT("does not support")));
+				});
+		});
+
+		It(TEXT("raises for a source file that does not exist"), [this]()
+		{
+			WaitForImportThen(USkeletalMeshToolset::ImportFile(
+				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Missing")),
+				FPaths::ProjectIntermediateDir() / TEXT("SkeletalMeshToolsetSpecDoesNotExist.fbx")),
+				[this](UAsyncImportResult* Result)
+				{
+					TestTrue(TEXT("Missing source raises"), Result->Error.Contains(TEXT("not found")));
+				});
+		});
+
+		It(TEXT("fails on an existing name unless bReplaceExisting is set, and replaces in place"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Replace"));
+			WaitForImportThen(ImportFbx(AssetName, /*bReplaceExisting=*/false, /*bSave=*/false),
+				[this, AssetName](UAsyncImportResult* First)
+				{
+					USkeletalMesh* Original = FindSkeletalMesh(First);
+					if (!TestNotNull(TEXT("First import succeeds"), Original))
+					{
+						return;
+					}
+
+					WaitForImportThen(ImportFbx(AssetName, /*bReplaceExisting=*/false, /*bSave=*/false),
+						[this, AssetName, Original](UAsyncImportResult* Blocked)
+						{
+							TestTrue(TEXT("Second import without the flag fails"), Blocked->Error.Contains(TEXT("already exists")));
+							TestTrue(TEXT("Error names the flag"), Blocked->Error.Contains(TEXT("bReplaceExisting")));
+
+							WaitForImportThen(ImportFbx(AssetName, /*bReplaceExisting=*/true, /*bSave=*/false),
+								[this, Original](UAsyncImportResult* Replaced)
+								{
+									TestTrue(TEXT("Import with the flag succeeds"), Replaced->Error.IsEmpty());
+									TestTrue(TEXT("Same object, so references stay valid"), FindSkeletalMesh(Replaced) == Original);
+								});
+						});
+				});
+		});
+
+		It(TEXT("refuses to replace an existing asset of another class"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Clash"));
+			UObject* Blocker = UE::EditorToolset::Testing::CreateBlockingBlueprint(Sandbox->Folder(), AssetName);
+			if (!TestNotNull(TEXT("Blocking Blueprint created"), Blocker))
+			{
+				return;
+			}
+
+			WaitForImportThen(ImportFbx(AssetName, /*bReplaceExisting=*/true, /*bSave=*/false),
+				[this, Blocker](UAsyncImportResult* Result)
+				{
+					TestTrue(TEXT("Class clash raises"), Result->Error.Contains(TEXT("cannot replace")));
+					TestTrue(TEXT("Blueprint is untouched"), IsValid(Blocker));
+				});
+		});
+
+		It(TEXT("refuses to replace a StaticMesh"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Static"));
+			UObject* StaticMesh = UE::ToolsetRegistry::GetEditorAssetSubsystem()->DuplicateAsset(
+				TEXT("/Engine/BasicShapes/Cube"), Sandbox->Folder() / AssetName);
+			if (!TestNotNull(TEXT("StaticMesh created"), StaticMesh))
+			{
+				return;
+			}
+
+			WaitForImportThen(ImportFbx(AssetName, /*bReplaceExisting=*/true, /*bSave=*/false),
+				[this, StaticMesh](UAsyncImportResult* Result)
+				{
+					TestTrue(TEXT("Class clash raises"), Result->Error.Contains(TEXT("cannot replace")));
+					TestTrue(TEXT("StaticMesh is untouched"), IsValid(StaticMesh) && StaticMesh->IsA<UStaticMesh>());
+				});
+		});
+
+		It(TEXT("refuses to import over a folder of the same name"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Folder"));
+			if (!TestTrue(TEXT("Blocking folder created"), UE::EditorToolset::Testing::CreateBlockingFolder(Sandbox->Folder(), AssetName)))
+			{
+				return;
+			}
+
+			WaitForImportThen(ImportFbx(AssetName, /*bReplaceExisting=*/true, /*bSave=*/false),
+				[this](UAsyncImportResult* Result)
+				{
+					TestTrue(TEXT("Folder clash raises"), Result->Error.Contains(TEXT("already exists as a folder")));
+				});
+		});
+
+		It(TEXT("leaves the asset unsaved by default and saves it when bSave is set"), [this]()
+		{
+			WaitForImportThen(ImportFbx(FTestAssetSandbox::UniqueName(TEXT("Unsaved")), /*bReplaceExisting=*/false, /*bSave=*/false),
+				[this](UAsyncImportResult* Result)
+				{
+					USkeletalMesh* Unsaved = FindSkeletalMesh(Result);
+					if (TestNotNull(TEXT("Unsaved import succeeds"), Unsaved))
+					{
+						TestTrue(TEXT("Left dirty"), Unsaved->GetPackage()->IsDirty());
+					}
+				});
+
+			WaitForImportThen(ImportFbx(FTestAssetSandbox::UniqueName(TEXT("Saved")), /*bReplaceExisting=*/false, /*bSave=*/true),
+				[this](UAsyncImportResult* Result)
+				{
+					USkeletalMesh* Saved = FindSkeletalMesh(Result);
+					if (!TestNotNull(TEXT("Saved import succeeds"), Saved))
+					{
+						return;
+					}
+					// The import also creates the mesh's Skeleton, in its own package, which must be saved too.
+					USkeleton* Skeleton = Saved->GetSkeleton();
+					if (TestNotNull(TEXT("Has a Skeleton"), Skeleton))
+					{
+						TestTrue(TEXT("Skeleton is among the imported assets"), Result->Value.Contains(Skeleton));
+					}
+					for (const TObjectPtr<UObject>& Object : Result->Value)
+					{
+						TestFalse(FString::Printf(TEXT("%s is not dirty"), *Object->GetName()), Object->GetPackage()->IsDirty());
+						TestTrue(FString::Printf(TEXT("%s is on disk"), *Object->GetName()),
+							FPackageName::DoesPackageExist(Object->GetPackage()->GetName()));
+					}
+				});
+		});
+
+		It(TEXT("reports a failed save and leaves the import in memory"), [this]()
+		{
+			UE::EditorToolset::Testing::AddExpectedSaveFailureErrors(*this);
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("SaveFails"));
+			WaitForImportThen(ImportFbx(AssetName, /*bReplaceExisting=*/false, /*bSave=*/true),
+				[this, AssetName](UAsyncImportResult* First)
+				{
+					USkeletalMesh* Mesh = FindSkeletalMesh(First);
+					if (!TestNotNull(TEXT("First import succeeds"), Mesh) || !TestTrue(TEXT("Package file made read-only"), UE::EditorToolset::Testing::SetPackageFileReadOnly(Mesh, true)))
+					{
+						return;
+					}
+
+					WaitForImportThen(ImportFbx(AssetName, /*bReplaceExisting=*/true, /*bSave=*/true),
+						[this, Mesh](UAsyncImportResult* Second)
+						{
+							UE::EditorToolset::Testing::SetPackageFileReadOnly(Mesh, false);
+							TestTrue(TEXT("Save failure raises"), Second->Error.Contains(TEXT("failed to save")));
+							TestTrue(TEXT("Import is left unsaved in memory"), Mesh->GetPackage()->IsDirty());
+						});
+				});
 		});
 	});
 

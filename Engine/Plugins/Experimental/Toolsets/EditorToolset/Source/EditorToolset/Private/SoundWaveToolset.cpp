@@ -23,16 +23,18 @@ TArray<FName> USoundWaveToolset::GetToolsToHide_Implementation(const TScriptInte
 	return {};
 }
 
-UAsyncImportResult* USoundWaveToolset::ImportFile(const FString& FolderPath, const FString& AssetName, const FString& SourceFile)
+UAsyncImportResult* USoundWaveToolset::ImportFile(
+	const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
+	bool bReplaceExisting, bool bSave)
 {
-	// This engine has no Interchange translator for audio, so unlike TextureToolset/
-	// StaticMeshToolset's glTF path, the factory must be pinned for the actual import too, not
-	// just validation -- mirrors StaticMeshToolset::ImportFile's FBX/OBJ branch, which pins
-	// UFbxFactory for the same reason. ImportAsset resolves this synchronously and completes the
-	// result immediately, since the legacy factory-based path has no async entry point; its own
-	// internal RequireFactorySupports check covers extension validation.
+	// This engine has no Interchange translator for audio, so unlike the texture and mesh
+	// imports, the factory must be pinned for the actual import too, not just validation.
+	// ImportAsset resolves this synchronously and completes the result immediately, since the
+	// legacy factory-based path has no async entry point; its own internal
+	// RequireFactorySupports check covers extension validation.
 	USoundFactory* Factory = NewObject<USoundFactory>();
-	return UE::ToolsetRegistry::ImportAsset(FolderPath, AssetName, SourceFile, Factory);
+	return UE::ToolsetRegistry::ImportAsset(FolderPath, AssetName, SourceFile, Factory, /*Options=*/nullptr,
+		bReplaceExisting, bSave, USoundWave::StaticClass());
 }
 
 void USoundWaveToolset::ExportWav(USoundWave* SoundWave, const FString& FilePath)

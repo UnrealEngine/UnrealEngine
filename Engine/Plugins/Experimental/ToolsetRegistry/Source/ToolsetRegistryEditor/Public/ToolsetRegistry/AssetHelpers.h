@@ -11,6 +11,7 @@
 
 class UEditorAssetSubsystem;
 class UFactory;
+enum class EInterchangeTranslatorAssetType : uint8;
 struct FSoftObjectPath;
 
 #define UE_API TOOLSETREGISTRYEDITOR_API
@@ -71,11 +72,21 @@ namespace UE::ToolsetRegistry
 	 * @param Options Optional factory-specific options object (e.g. UFbxImportUI). When Factory
 	 *        is null and this is a UInterchangePipelineStackOverride, its pipelines are applied
 	 *        to the import too.
-	 * @return A pending result that completes with every asset the import produced, or an error.
+	 * @param bReplaceExisting Overwrite an existing asset at the destination instead of failing.
+	 * @param bSave Save the imported assets through the normal editor save path, so save validators run.
+	 * @param ReplaceableClass If set, only an existing asset of this class may be replaced.
+	 * @param bCheckDestination Check FolderPath/AssetName for a conflicting folder or asset before
+	 *        importing. Pass false when the importer chooses where assets land (e.g. an
+	 *        Interchange pipeline that places them in per-file or per-type subfolders),
+	 *        leaving conflicts to the importer as an editor import does.
+	 * @return A pending result that completes with every asset the import produced, or an error
+	 *         if the importer reported any error, even when it produced some assets. Warnings are ignored.
 	 */
 	UE_API UAsyncImportResult* ImportAsset(
 		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-		UFactory* Factory = nullptr, UObject* Options = nullptr);
+		UFactory* Factory = nullptr, UObject* Options = nullptr,
+		bool bReplaceExisting = false, bool bSave = false, UClass* ReplaceableClass = nullptr,
+		bool bCheckDestination = true);
 
 	/*
 	 * Returns whether SourceFile's extension is one Factory declares in its Formats list.
@@ -87,6 +98,44 @@ namespace UE::ToolsetRegistry
 	 * @return True if supported.
 	 */
 	UE_API bool RequireFactorySupports(const FString& SourceFile, const UFactory* Factory);
+
+	/*
+	 * Returns whether Interchange can import SourceFile's extension as AssetType.
+	 *
+	 * Raises if not supported.
+	 *
+	 * @param SourceFile The absolute path to the file on disk to check.
+	 * @param AssetType The kind of asset the file must be able to produce.
+	 * @param AssetTypeName How the error names AssetType, e.g. "meshes".
+	 * @return True if supported.
+	 */
+	UE_API bool RequireInterchangeSupports(
+		const FString& SourceFile, EInterchangeTranslatorAssetType AssetType, const TCHAR* AssetTypeName);
+
+	/*
+	 * Returns whether an import may write FolderPath/AssetName. A folder there always blocks it;
+	 * an asset there blocks it unless bReplaceExisting is set and the asset is a ReplaceableClass
+	 * (when given).
+	 *
+	 * Raises if blocked.
+	 *
+	 * @param FolderPath The content-browser folder the import writes to.
+	 * @param AssetName The name of the asset the import writes.
+	 * @param bReplaceExisting Whether the import may overwrite an existing asset.
+	 * @param ReplaceableClass If set, only an existing asset of this class may be replaced.
+	 * @return True if the import may proceed.
+	 */
+	UE_API bool CheckImportDestination(
+		const FString& FolderPath, const FString& AssetName, bool bReplaceExisting, const UClass* ReplaceableClass);
+
+	/*
+	 * Saves imported assets through the editor's normal save path, as AssetToolset.SaveAsset does,
+	 * so save-time validators see them.
+	 *
+	 * @param Imported The assets to save.
+	 * @return An error naming the assets that failed to save, or empty when all saved.
+	 */
+	UE_API FString SaveImportedAssets(const TArray<UObject*>& Imported);
 
 	/** Returns the editor's asset subsystem. */
 	UE_API UEditorAssetSubsystem* GetEditorAssetSubsystem();

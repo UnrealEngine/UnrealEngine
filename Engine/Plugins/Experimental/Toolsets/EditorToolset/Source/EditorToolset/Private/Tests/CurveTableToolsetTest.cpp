@@ -5,10 +5,13 @@
 #include "Curves/SimpleCurve.h"
 #include "Engine/CurveTable.h"
 #include "Factories/CSVImportFactory.h"
+#include "ImportTestHelpers.h"
 #include "Kismet/DataTableFunctionLibrary.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Subsystems/EditorAssetSubsystem.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -25,6 +28,11 @@ namespace CurveTableToolsetTest
 		Key.Time = Time;
 		Key.Value = Value;
 		return Key;
+	}
+
+	FString WriteCsvFile(const FString& Content)
+	{
+		return UE::EditorToolset::Testing::WriteTempFile(TEXT("CurveTableToolsetSpec-"), TEXT(".csv"), Content);
 	}
 
 	class FCurveTableAssetSandbox : public FTestAssetSandbox
@@ -96,6 +104,7 @@ END_DEFINE_SPEC(FCurveTableToolsetSpec)
 void FCurveTableToolsetSpec::Define()
 {
 	using namespace CurveTableToolsetTest;
+	using namespace UE::EditorToolset::Testing;
 
 	BeforeAll([this]()
 	{
@@ -350,6 +359,142 @@ void FCurveTableToolsetSpec::Define()
 			{
 				TestFalse(TEXT("Error is set"), Result->Error.IsEmpty());
 			});
+		});
+
+		// CurveTable imports pin a factory, so each result below is already complete when
+		// ImportFile returns.
+		It(TEXT("fails on an existing name unless bReplaceExisting is set, and replaces in place"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Replace"));
+			UAsyncImportResult* First = UCurveTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("---,0.0\nOld,1.0\n")), RCIM_Linear);
+			UCurveTable* Original = First->Value.IsEmpty() ? nullptr : Cast<UCurveTable>(First->Value[0].Get());
+			if (!TestNotNull(TEXT("First import succeeds"), Original))
+			{
+				return;
+			}
+
+			const FString NewCsv = WriteCsvFile(TEXT("---,0.0\nNew,2.0\n"));
+			UAsyncImportResult* Blocked = UCurveTableToolset::ImportFile(Sandbox->Folder(), AssetName, NewCsv, RCIM_Linear);
+			TestTrue(TEXT("Second import without the flag fails"), Blocked->Error.Contains(TEXT("already exists")));
+			TestTrue(TEXT("Error names the flag"), Blocked->Error.Contains(TEXT("bReplaceExisting")));
+
+			UAsyncImportResult* Replaced = UCurveTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, NewCsv, RCIM_Linear, /*bReplaceExisting=*/true);
+			TestTrue(TEXT("Import with the flag succeeds"), Replaced->Error.IsEmpty());
+			if (TestEqual(TEXT("One asset produced"), Replaced->Value.Num(), 1))
+			{
+				TestTrue(TEXT("Same object, so references stay valid"), Replaced->Value[0].Get() == Original);
+				TestEqual(TEXT("Rows come from the new file"), UCurveTableToolset::ListRows(Original), TArray<FString>{TEXT("New")});
+			}
+		});
+
+		It(TEXT("keeps an existing table's rows when the replacement file is invalid"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("BadReplace"));
+			UAsyncImportResult* First = UCurveTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("---,0.0\nKept,1.0\n")), RCIM_Linear);
+			UCurveTable* Original = First->Value.IsEmpty() ? nullptr : Cast<UCurveTable>(First->Value[0].Get());
+			if (!TestNotNull(TEXT("First import succeeds"), Original))
+			{
+				return;
+			}
+
+			UAsyncImportResult* Replaced = UCurveTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("")), RCIM_Linear, /*bReplaceExisting=*/true);
+			TestTrue(TEXT("Invalid file fails"), Replaced->Error.Contains(TEXT("Cannot import")));
+			TestEqual(TEXT("Existing rows are untouched"), UCurveTableToolset::ListRows(Original), TArray<FString>{TEXT("Kept")});
+		});
+
+		It(TEXT("creates no table for an invalid file"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Invalid"));
+			UAsyncImportResult* Result = UCurveTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("")), RCIM_Linear);
+			TestTrue(TEXT("Invalid file fails"), Result->Error.Contains(TEXT("Cannot import")));
+			TestFalse(TEXT("No table is created"),
+				UE::ToolsetRegistry::GetEditorAssetSubsystem()->DoesAssetExist(Sandbox->Folder() / AssetName));
+		});
+
+		It(TEXT("refuses to replace an existing asset of another class"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Clash"));
+			if (!TestNotNull(TEXT("Blocking Blueprint created"), CreateBlockingBlueprint(Sandbox->Folder(), AssetName)))
+			{
+				return;
+			}
+
+			UAsyncImportResult* Result = UCurveTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("---,0.0\nRow,1.0\n")), RCIM_Linear, /*bReplaceExisting=*/true);
+			TestTrue(TEXT("Class clash raises"), Result->Error.Contains(TEXT("cannot replace")));
+		});
+
+		It(TEXT("leaves the asset unsaved by default and saves it when bSave is set"), [this]()
+		{
+			const FString Csv = WriteCsvFile(TEXT("---,0.0\nRow,1.0\n"));
+
+			UAsyncImportResult* Unsaved = UCurveTableToolset::ImportFile(
+				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Unsaved")), Csv, RCIM_Linear);
+			if (TestEqual(TEXT("Unsaved import succeeds"), Unsaved->Value.Num(), 1))
+			{
+				TestTrue(TEXT("Left dirty"), Unsaved->Value[0]->GetPackage()->IsDirty());
+			}
+
+			UAsyncImportResult* Saved = UCurveTableToolset::ImportFile(
+				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Saved")), Csv, RCIM_Linear,
+				/*bReplaceExisting=*/false, /*bSave=*/true);
+			if (TestEqual(TEXT("Saved import succeeds"), Saved->Value.Num(), 1))
+			{
+				UPackage* Package = Saved->Value[0]->GetPackage();
+				TestFalse(TEXT("Not dirty"), Package->IsDirty());
+				TestTrue(TEXT("On disk"), FPackageName::DoesPackageExist(Package->GetName()));
+			}
+		});
+
+		It(TEXT("reports a failed save and leaves the import in memory"), [this]()
+		{
+			AddExpectedSaveFailureErrors(*this);
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("SaveFails"));
+			const FString Csv = WriteCsvFile(TEXT("---,0.0\nRow,1.0\n"));
+			UAsyncImportResult* First = UCurveTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, Csv, RCIM_Linear, /*bReplaceExisting=*/false, /*bSave=*/true);
+			if (!TestEqual(TEXT("First import produces one asset"), First->Value.Num(), 1))
+			{
+				return;
+			}
+			UObject* Table = First->Value[0].Get();
+			if (!TestTrue(TEXT("Package file made read-only"), SetPackageFileReadOnly(Table, true)))
+			{
+				return;
+			}
+
+			UAsyncImportResult* Second = UCurveTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, Csv, RCIM_Linear, /*bReplaceExisting=*/true, /*bSave=*/true);
+			SetPackageFileReadOnly(Table, false);
+			TestTrue(TEXT("Save failure raises"), Second->Error.Contains(TEXT("failed to save")));
+			TestTrue(TEXT("Import is left unsaved in memory"), Table->GetPackage()->IsDirty());
+		});
+
+		It(TEXT("refuses to import over a folder of the same name"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Folder"));
+			if (!TestTrue(TEXT("Blocking folder created"), CreateBlockingFolder(Sandbox->Folder(), AssetName)))
+			{
+				return;
+			}
+
+			UAsyncImportResult* Result = UCurveTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("---,0.0\nRow,1.0\n")), RCIM_Linear, /*bReplaceExisting=*/true);
+			TestTrue(TEXT("Folder clash raises"), Result->Error.Contains(TEXT("already exists as a folder")));
+		});
+
+		It(TEXT("carries an error for a source file that does not exist"), [this]()
+		{
+			ImportFileThen(FPaths::ProjectIntermediateDir() / TEXT("CurveTableToolsetSpecDoesNotExist.csv"), RCIM_Linear,
+				[this](UAsyncImportResult* Result)
+				{
+					TestTrue(TEXT("Missing source raises"), Result->Error.Contains(TEXT("not found")));
+				});
 		});
 	});
 
