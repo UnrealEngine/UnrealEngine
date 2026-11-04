@@ -453,6 +453,10 @@ private:
 	 *  already failed this session, or there is nothing to fetch. */
 	void MaybeStartAutoInstall();
 
+	/** Install the build this plugin's Binaries/ carries, unless an install is running or it was
+	 *  already tried this session. True when the install started. */
+	bool MaybeStartPerforceAutoInstall();
+
 	/** Fetch Build's manifest, then hand it to the installer. */
 	void StartRemoteInstall(const UE::UnrealCanvasBridge::FUnrealCanvasRemoteBuild& Build, bool bPinWhenInstalled, bool bAutomatic);
 
