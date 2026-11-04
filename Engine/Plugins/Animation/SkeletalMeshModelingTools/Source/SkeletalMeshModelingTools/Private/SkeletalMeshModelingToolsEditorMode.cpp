@@ -1468,14 +1468,11 @@ void USkeletalMeshModelingToolsEditorMode::OnBuildViewportInteractions(UViewport
 	{
 		TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> WeakThis(this);
 		GeometryDoubleClickSelection->BindSelection(SelectionManager,
-			[WeakThis]() -> UPrimitiveComponent*
+			[WeakThis]() -> USkeletalMeshEditingCache*
 			{
 				if (USkeletalMeshModelingToolsEditorMode* Mode = WeakThis.Get())
 				{
-					if (USkeletalMeshEditingCache* Cache = Mode->GetCurrentEditingCache())
-					{
-						return Cache->GetEditingMeshComponent();
-					}
+					return Mode->GetCurrentEditingCache();
 				}
 				return nullptr;
 			});

@@ -198,11 +198,6 @@ FModelingToolsEditorModeToolkit::~FModelingToolsEditorModeToolkit()
 			GetToolkitHost()->RemoveViewportOverlayWidget(GizmoNumericalUIOverlayWidget.ToSharedRef());
 			GizmoNumericalUIOverlayWidget.Reset();
 		}
-		if (ElementSelectionOverlayWidget.IsValid())
-		{
-			GetToolkitHost()->RemoveViewportOverlayWidget(ElementSelectionOverlayWidget.ToSharedRef());
-			ElementSelectionOverlayWidget.Reset();
-		}
 	}
 	UModelingToolsEditorModeSettings* Settings = GetMutableDefault<UModelingToolsEditorModeSettings>();
 	Settings->OnModified.Remove(AssetSettingsModifiedHandle);
@@ -666,7 +661,6 @@ void FModelingToolsEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitT
 		.DefaultLeftPadding(15.0f)
 		.DefaultVerticalPadding(50.0f)
 		.bPositionRelativeToBottom(false);
-	GetToolkitHost()->AddViewportOverlayWidget(ElementSelectionOverlayWidget.ToSharedRef());
 
 	CurrentPresetPath = FSoftObjectPath(); // Default to the default collection by leaving this null.
 
@@ -2369,6 +2363,7 @@ void FModelingToolsEditorModeToolkit::OnToolStarted(UInteractiveToolManager* Man
 
 
 	GetToolkitHost()->AddViewportOverlayWidget(ToolShutdownViewportOverlayWidget.ToSharedRef());
+	GetToolkitHost()->AddViewportOverlayWidget(ElementSelectionOverlayWidget.ToSharedRef());
 
 	// disable LOD level picker once Tool is active
 	AssetLODMode->SetEnabled(false);
@@ -2393,6 +2388,7 @@ void FModelingToolsEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Manag
 	if (IsHosted())
 	{
 		GetToolkitHost()->RemoveViewportOverlayWidget(ToolShutdownViewportOverlayWidget.ToSharedRef());
+		GetToolkitHost()->RemoveViewportOverlayWidget(ElementSelectionOverlayWidget.ToSharedRef());
 	}
 
 	ModeDetailsView->SetObject(nullptr);

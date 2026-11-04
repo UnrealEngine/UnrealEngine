@@ -187,12 +187,14 @@ private:
 	UE::Geometry::FGeometrySelectionHitQueryConfig MakeHitQueryConfig(const UE::Geometry::FGeometrySelection& InSelection) const;
 	UE::Geometry::EGeometrySelectionChangeType GetModifierChangeType() const;
 	FViewCameraState GetCurrentCameraState() const;
-	TOptional<TArray<uint64>> PickElements(const FInputDeviceRay& InClickPos, UE::Geometry::EGeometrySelectionChangeType InChangeType);
+	/** @param bInCycleOverlapping pick the next of several overlapping elements when the only selected element is under the cursor */
+	TOptional<TArray<uint64>> PickElements(const FInputDeviceRay& InClickPos, UE::Geometry::EGeometrySelectionChangeType InChangeType, bool bInCycleOverlapping);
 	void AddPathElements(const FInputDeviceRay& InDevicePos);
 	void ResetClickedElements();
 	void TrackClickedElement(const TArray<uint64>& InPickedElements);
-	FInputRayHit IsHitByLoopDoubleClick(const FInputDeviceRay& InClickPos);
-	void OnLoopDoubleClicked(const FInputDeviceRay& InClickPos);
+	void OnDoubleClicked(const FInputDeviceRay& InClickPos);
+	void SelectIslandAt(const FInputDeviceRay& InClickPos);
+	void SelectLoopAt(const FInputDeviceRay& InClickPos);
 
 	void ApplySettings(const FDynamicMeshElementSelectionSettings& InSettings);
 	void ApplySavedSettings();
@@ -216,7 +218,7 @@ private:
 	TObjectPtr<UMouseHoverBehavior> HoverBehavior;
 
 	UPROPERTY()
-	TObjectPtr<ULocalDoubleClickInputBehavior> LoopDoubleClickBehavior;
+	TObjectPtr<ULocalDoubleClickInputBehavior> DoubleClickBehavior;
 
 	UPROPERTY()
 	TObjectPtr<UDynamicMeshSelectionVisualizer> Visualizer;
