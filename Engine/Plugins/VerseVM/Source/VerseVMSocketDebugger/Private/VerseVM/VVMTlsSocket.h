@@ -93,7 +93,7 @@ public:
 
 	bool Send(const uint8* Data, int32 Num, int32& BytesSent) override;
 
-	void Close() override;
+	void Shutdown() override;
 
 private:
 	FTlsSocket(TSharedRef<FTlsContext> Context, FUniqueSocket Socket, FUniqueSsl Ssl);

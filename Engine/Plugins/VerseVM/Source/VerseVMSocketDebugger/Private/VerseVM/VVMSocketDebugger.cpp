@@ -2,20 +2,14 @@
 
 #include "VerseVM/VVMSocketDebugger.h"
 
-#include "VVMBreakpoint.h"
 #include "VVMClient.h"
 #include "VVMServer.h"
 #include "VVMSocketDebuggerLog.h"
 #include "VVMTlsSocket.h"
 
-#include "Async/Mutex.h"
-#include "Async/UniqueLock.h"
-
-#include "Experimental/Async/ConditionVariable.h"
-
 #include "HAL/IConsoleManager.h"
+#include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
-#include "HAL/ThreadHeartBeat.h"
 
 #include "Misc/Fork.h"
 
@@ -25,43 +19,35 @@
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMContextImplInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
-#include "VerseVM/VVMBytecode.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMDebugger.h"
-#include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMGlobalHeapPtr.h"
-#include "VerseVM/VVMUniqueString.h"
 
 namespace Verse::SocketDebugger
 {
 namespace
 {
-static void Wait(UE::FConditionVariable& ConditionVariable, UE::FMutex& Mutex)
-{
-	FSlowHeartBeatScope SlowHeartBeatScope;
-	FDisableHitchDetectorScope DisableHitchDetecterScope;
-	ConditionVariable.Wait(Mutex);
-}
-
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 struct AUTORTFM_DISABLE VSocketDebugger final : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(, VCell);
 	static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	// With `bWaitForAttach`, returns only once a debug adapter has attached and configured its first breakpoints.
-	VSocketDebugger(FAllocationContext Context, FUniqueSocket ServerSocket, TSharedPtr<FTlsContext> TlsContext, bool bWaitForAttach)
+	VSocketDebugger(FAllocationContext Context, FUniqueSocket ServerSocket, TSharedPtr<FTlsContext> TlsContext)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
-		, StopMutex{UE::AcquireLock}
-		, Client{::MoveTemp(ServerSocket), ::MoveTemp(TlsContext), StopMutex, StopConditionVariable}
-		, Thread{FForkProcessHelper::CreateForkableThread(&Client, TEXT("Verse VM Debugger Client"))}
+		, Client{::MoveTemp(ServerSocket), ::MoveTemp(TlsContext)}
 		, Debugger{this}
 	{
+	}
+
+	void Start(bool bWaitForAttach)
+	{
+		SendThread.Reset(FForkProcessHelper::CreateForkableThread(&Send, TEXT("Verse VM Debugger Send")));
+		RecvThread.Reset(FForkProcessHelper::CreateForkableThread(&Recv, TEXT("Verse VM Debugger Recv")));
 		if (bWaitForAttach)
 		{
-			Wait(StopConditionVariable, StopMutex);
+			Client.WaitForAttach();
 		}
-		StopMutex.Unlock();
 	}
 
 	VSocketDebugger(const VSocketDebugger&) = delete;
@@ -72,239 +58,68 @@ struct AUTORTFM_DISABLE VSocketDebugger final : VCell
 
 	VSocketDebugger& operator=(VSocketDebugger&&) = delete;
 
-	~VSocketDebugger()
-	{
-		if (Thread)
-		{
-			Thread->Kill(true);
-		}
-	}
-
 	Verse::FDebugger& AsDebugger()
 	{
 		return Debugger;
 	}
 
-	void Notify(FRunningContext Context, const FOp& PC, VFrame& Frame, VTask& Task)
+	void ConductCensusImpl()
 	{
-		switch (Client.GetState())
-		{
-			case FClient::EState::Continue:
-				StopIfBreakpoint(Context, PC, Frame, Task);
-				break;
-			case FClient::EState::Pause:
-				Stop(Context, PC, Frame, Task);
-				break;
-			case FClient::EState::Next:
-				StopIfNext(Context, PC, Frame, Task);
-				break;
-			case FClient::EState::StepIn:
-				StopIfStepIn(Context, PC, Frame, Task);
-				break;
-			case FClient::EState::StepOut:
-				StopIfStepOut(Context, PC, Frame, Task);
-				break;
-			case FClient::EState::Disconnect:
-				break;
-		}
+		Client.ConductCensus();
 	}
 
+	// Stops the threads.  Must be called before the cell dies, since they refer to it.
 	void Destroy()
 	{
-		// `Close` the `Client` before waiting for the thread to die.  If the
-		// client is left waiting on the socket, the thread will not die until
-		// data arrives.
+		// `Close` the `Client` before waiting for the threads to die.  Otherwise they may wait on the socket or for
+		// messages forever.
 		Client.Close();
-		if (Thread)
-		{
-			Thread->Kill(true);
-			Thread = nullptr;
-		}
+		RecvThread->Kill(true);
+		RecvThread = nullptr;
+		SendThread->Kill(true);
+		SendThread = nullptr;
 		Client.Destroy();
 	}
 
 private:
-	void StopIfBreakpoint(FRunningContext Context, const FOp& PC, VFrame& Frame, VTask& Task)
-	{
-		VProcedure& Procedure = *Frame.Procedure;
-		const TWriteBarrier<VUniqueString>& FilePath = Procedure.FilePath;
-		if (FilePath->Num() == 0)
-		{
-			return;
-		}
-		const FLocation* Location = Procedure.GetLocation(PC);
-		if (!Location)
-		{
-			return;
-		}
-		if (!SetPrevLocation(Context, Frame, *Location))
-		{
-			return;
-		}
-		if (TOptional<FHitBreakpoint> HitBreakpoint = Client.FindBreakpoint(*FilePath, *Location))
-		{
-			SetPrevStoppedLocation(Context, Frame, *Location);
-			Stop(Context, PC, Frame, Task, *HitBreakpoint);
-		}
-	}
-
-	void Stop(FRunningContext Context, const FOp& PC, VFrame& Frame, VTask& Task)
-	{
-		VProcedure& Procedure = *Frame.Procedure;
-		const TWriteBarrier<VUniqueString>& FilePath = Procedure.FilePath;
-		if (FilePath->Num() == 0)
-		{
-			return;
-		}
-		const FLocation* Location = Procedure.GetLocation(PC);
-		if (!Location)
-		{
-			return;
-		}
-		SetPrevLocation(Context, Frame, *Location);
-		SetPrevStoppedLocation(Context, Frame, *Location);
-		Stop(Context, PC, Frame, Task, "pause");
-	}
-
-	void StopIfNext(FRunningContext Context, const FOp& PC, VFrame& Frame, VTask& Task)
-	{
-		VProcedure& Procedure = *Frame.Procedure;
-		const TWriteBarrier<VUniqueString>& FilePath = Procedure.FilePath;
-		if (FilePath->Num() == 0)
-		{
-			return;
-		}
-		const FLocation* Location = Procedure.GetLocation(PC);
-		if (!Location)
-		{
-			return;
-		}
-		if (!SetPrevLocation(Context, Frame, *Location))
-		{
-			return;
-		}
-		if (TOptional<FHitBreakpoint> HitBreakpoint = Client.FindBreakpoint(*FilePath, *Location))
-		{
-			SetPrevStoppedLocation(Context, Frame, *Location);
-			Stop(Context, PC, Frame, Task, *HitBreakpoint);
-		}
-		else if (
-			!PrevStoppedFrame || (PrevStoppedFrame.Get() == &Frame && PrevStoppedLocation != *Location) || (PrevStoppedFrame.Get() != &Frame && !IsCallerOf(Context, *PrevStoppedFrame, PC, Frame, Task)))
-		{
-			SetPrevStoppedLocation(Context, Frame, *Location);
-			Stop(Context, PC, Frame, Task, "next");
-		}
-	}
-
-	void StopIfStepIn(FRunningContext Context, const FOp& PC, VFrame& Frame, VTask& Task)
-	{
-		VProcedure& Procedure = *Frame.Procedure;
-		const TWriteBarrier<VUniqueString>& FilePath = Procedure.FilePath;
-		if (FilePath->Num() == 0)
-		{
-			return;
-		}
-		const FLocation* Location = Procedure.GetLocation(PC);
-		if (!Location)
-		{
-			return;
-		}
-		if (!SetPrevLocation(Context, Frame, *Location))
-		{
-			return;
-		}
-		SetPrevStoppedLocation(Context, Frame, *Location);
-		Stop(Context, PC, Frame, Task, "stepIn");
-	}
-
-	void StopIfStepOut(FRunningContext Context, const FOp& PC, VFrame& Frame, VTask& Task)
-	{
-		VProcedure& Procedure = *Frame.Procedure;
-		const TWriteBarrier<VUniqueString>& FilePath = Procedure.FilePath;
-		if (FilePath->Num() == 0)
-		{
-			return;
-		}
-		const FLocation* Location = Procedure.GetLocation(PC);
-		if (!Location)
-		{
-			return;
-		}
-		if (!SetPrevLocation(Context, Frame, *Location))
-		{
-			return;
-		}
-		if (TOptional<FHitBreakpoint> HitBreakpoint = Client.FindBreakpoint(*FilePath, *Location))
-		{
-			SetPrevStoppedLocation(Context, Frame, *Location);
-			Stop(Context, PC, Frame, Task, *HitBreakpoint);
-		}
-		else if (
-			!PrevStoppedFrame || (PrevStoppedFrame.Get() != &Frame && !IsCallerOf(Context, *PrevStoppedFrame, PC, Frame, Task)))
-		{
-			SetPrevStoppedLocation(Context, Frame, *Location);
-			Stop(Context, PC, Frame, Task, "stepOut");
-		}
-	}
-
-	template <typename TReason>
-	void Stop(FRunningContext Context, const FOp& PC, VFrame& Frame, VTask& Task, TReason&& Reason)
-	{
-		UE::TUniqueLock Lock{StopMutex};
-		// The debug adapter may have been detached since deciding to stop, in which case nothing would resume.
-		if (!Client.IsAttached())
-		{
-			return;
-		}
-		(void)Client.SendStoppedEvent(Context, PC, Frame, Task, ::Forward<TReason>(Reason));
-		Wait(StopConditionVariable, StopMutex);
-	}
-
-	bool IsCallerOf(FRunningContext Context, const VFrame& Caller, const FOp& PC, VFrame& Frame, VTask& Task)
-	{
-		bool bCaller = false;
-		Context.NativeFrame()->WalkCallstackFrames(
-			&PC,
-			&Frame,
-			&Task,
-			[&](const FOp*, VFrame* I) {
-				bCaller = I != &Frame && I == &Caller;
-				return bCaller;
-			},
-			[](const FNativeFrame*) { return false; });
-		return bCaller;
-	}
-
-	bool SetPrevLocation(FAccessContext Context, VFrame& Frame, const FLocation& Location)
-	{
-		if (PrevFrame && PrevFrame.Get() == &Frame && PrevLocation == Location)
-		{
-			return false;
-		}
-		PrevFrame.Set(Context, Frame);
-		PrevLocation = Location;
-		return true;
-	}
-
-	void SetPrevStoppedLocation(FAccessContext Context, VFrame& Frame, const FLocation& Location)
-	{
-		PrevStoppedFrame.Set(Context, Frame);
-		PrevStoppedLocation = Location;
-	}
-
-	// Mutex and condition variable used to halt execution when necessary.
-	UE::FMutex StopMutex;
-	UE::FConditionVariable StopConditionVariable;
-
 	FClient Client;
 
-	TUniquePtr<FRunnableThread> Thread;
+	struct FRecv final : FRunnable
+	{
+		explicit FRecv(FClient& Client)
+			: Client{Client}
+		{
+		}
 
-	TWriteBarrier<VFrame> PrevFrame;
-	FLocation PrevLocation{0};
+		uint32 Run() override
+		{
+			Client.RunRecv();
+			return 0;
+		}
 
-	TWriteBarrier<VFrame> PrevStoppedFrame;
-	FLocation PrevStoppedLocation{0};
+		FClient& Client;
+	};
+
+	struct FSend final : FRunnable
+	{
+		explicit FSend(FClient& Client)
+			: Client{Client}
+		{
+		}
+
+		uint32 Run() override
+		{
+			Client.RunSend();
+			return 0;
+		}
+
+		FClient& Client;
+	};
+
+	FRecv Recv{Client};
+	FSend Send{Client};
+	TUniquePtr<FRunnableThread> RecvThread;
+	TUniquePtr<FRunnableThread> SendThread;
 
 	struct FDebugger : Verse::FDebugger
 	{
@@ -315,7 +130,12 @@ private:
 
 		void Notify(FRunningContext Context, const FOp& PC, VFrame& Frame, VTask& Task) override
 		{
-			Outer->Notify(Context, PC, Frame, Task);
+			Outer->Client.Notify(Context, PC, Frame, Task);
+		}
+
+		void AddLocations(VProcedure& Procedure) override
+		{
+			Outer->Client.AddLocations(Procedure);
 		}
 
 		bool IsAttached() override
@@ -336,8 +156,6 @@ template <typename TVisitor>
 void VSocketDebugger::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Client, TEXT("Client"));
-	Visitor.Visit(PrevFrame, TEXT("PrevFrame"));
-	Visitor.Visit(PrevStoppedFrame, TEXT("PrevStoppedFrame"));
 }
 
 TGlobalHeapPtr<VSocketDebugger> Debugger;
@@ -365,12 +183,12 @@ bool SetListening(
 	OutPort = ServerSocket->GetPortNo();
 #if WITH_VERSE_VM
 	FAllocationContext Context{FRunningContextPromise{}};
-	Debugger.Set(Context, new (Context.Allocate(FHeap::DestructorSpace, sizeof(VSocketDebugger))) VSocketDebugger{
+	Debugger.Set(Context, new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VSocketDebugger))) VSocketDebugger{
 							  Context,
 							  ::MoveTemp(ServerSocket),
-							  ::MoveTemp(TlsContext),
-							  false});
+							  ::MoveTemp(TlsContext)});
 	SetDebugger(&Debugger->AsDebugger());
+	Debugger->Start(false);
 #endif
 	return true;
 }
@@ -398,12 +216,12 @@ bool SetAttached(int32 Port, TSharedPtr<FTlsContext> TlsContext)
 	}
 #if WITH_VERSE_VM
 	FAllocationContext Context{FRunningContextPromise{}};
-	Debugger.Set(Context, new (Context.Allocate(FHeap::DestructorSpace, sizeof(VSocketDebugger))) VSocketDebugger{
+	Debugger.Set(Context, new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VSocketDebugger))) VSocketDebugger{
 							  Context,
 							  ::MoveTemp(ServerSocket),
-							  ::MoveTemp(TlsContext),
-							  true});
+							  ::MoveTemp(TlsContext)});
 	SetDebugger(&Debugger->AsDebugger());
+	Debugger->Start(true);
 #endif
 	return true;
 }

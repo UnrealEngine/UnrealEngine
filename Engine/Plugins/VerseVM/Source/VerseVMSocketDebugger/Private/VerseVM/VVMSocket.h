@@ -15,8 +15,9 @@ struct ISocket
 
 	virtual bool Send(const uint8* Data, int32 Num, int32& BytesSent) = 0;
 
-	// Unblocks a `Recv` or `Send` in progress on another thread.
-	virtual void Close() = 0;
+	// Unblocks a `Recv` or `Send` in progress on another thread, after which both fail.  Unlike closing, the socket
+	// isn't released, so its handle can't be reused by another socket while this one is still in use.
+	virtual void Shutdown() = 0;
 };
 
 struct FSocket final : ISocket
@@ -36,9 +37,9 @@ struct FSocket final : ISocket
 		return Socket->Send(Data, Num, BytesSent);
 	}
 
-	void Close() override
+	void Shutdown() override
 	{
-		(void)Socket->Close();
+		(void)Socket->Shutdown(ESocketShutdownMode::ReadWrite);
 	}
 
 private:
