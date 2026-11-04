@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 // w161 (Docs/Plans/browser-port.md P1.1, Appendix D): compile with the emsdk's clang (target wasm32-unknown-emscripten, the
 // flags `em++ --cflags -pthread` prints, computed once per UBT run), archive with llvm-ar, link with em++. The structure of
 // Platform/Linux/LinuxToolChain.cs, much reduced: one monolithic binary, no shared libraries, no symbol tools.
@@ -25,7 +26,7 @@ namespace UnrealBuildTool
 		static FileReference WasmFsFetchLibrary => FileReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Link", "wasmfs_fetch.js");
 
 		static List<string>? CachedEmscriptenCFlags;
-		static readonly object CFlagsLock = new();
+		static readonly System.Threading.Lock CFlagsLock = new();
 
 		public WasmToolChain(ReadOnlyTargetRules InTarget, WasmPlatformSDK InSDK, ILogger InLogger)
 			: base(GetToolChainOptions(InTarget), InLogger)
@@ -136,7 +137,7 @@ namespace UnrealBuildTool
 				string Output = Utils.RunLocalProcessAndReturnStdOut(GetEmxx().FullName, "--cflags -pthread" + (Target.WasmPlatform.bWasm64 ? " -m64" : ""), Logger);
 				List<string> Flags = [];
 				// Only the flags line (it names the target); any other output is diagnostics
-				string FlagsLine = Output.Split('\n').FirstOrDefault(x => x.Contains("-target")) ?? Output;
+				string FlagsLine = Output.Split('\n').FirstOrDefault(x => x.Contains("-target", StringComparison.Ordinal)) ?? Output;
 				foreach (string Token in SplitShellWords(FlagsLine))
 				{
 					// A flag's separate argument (-target wasm64-unknown-emscripten, -isystem <dir>, ...) is not a flag itself
@@ -168,19 +169,50 @@ namespace UnrealBuildTool
 			{
 				if (bInSingle)
 				{
-					if (C == '\'') { bInSingle = false; } else { Word.Append(C); }
+					if (C == '\'')
+					{
+						bInSingle = false;
+					}
+					else
+					{
+						Word.Append(C);
+					}
 				}
 				else if (bInDouble)
 				{
-					if (C == '"') { bInDouble = false; } else { Word.Append(C); }
+					if (C == '"')
+					{
+						bInDouble = false;
+					}
+					else
+					{
+						Word.Append(C);
+					}
 				}
-				else if (C == '\'') { bInSingle = true; bHasWord = true; }
-				else if (C == '"') { bInDouble = true; bHasWord = true; }
+				else if (C == '\'')
+				{
+					bInSingle = true;
+					bHasWord = true;
+				}
+				else if (C == '"')
+				{
+					bInDouble = true;
+					bHasWord = true;
+				}
 				else if (Char.IsWhiteSpace(C))
 				{
-					if (bHasWord) { yield return Word.ToString(); Word.Clear(); bHasWord = false; }
+					if (bHasWord)
+					{
+						yield return Word.ToString();
+						Word.Clear();
+						bHasWord = false;
+					}
 				}
-				else { Word.Append(C); bHasWord = true; }
+				else
+				{
+					Word.Append(C);
+					bHasWord = true;
+				}
 			}
 			if (bHasWord)
 			{

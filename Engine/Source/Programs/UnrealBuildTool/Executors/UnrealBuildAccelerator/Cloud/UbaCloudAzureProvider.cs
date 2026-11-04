@@ -415,7 +415,9 @@ namespace UnrealBuildTool
 		public string SessionId => _sessionId;
 
 		/// <summary>Tag- and name-safe install id (lowercase letters, digits, dashes).</summary>
+#pragma warning disable CA1308 // Azure resource names must be lowercase
 		public static string NameValue(string value) => new string(value.ToLowerInvariant().Select(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-' ? c : '-').ToArray());
+#pragma warning restore CA1308
 
 		/// <summary>The Azure location: Region, or eastus when Region keeps the AWS default.</summary>
 		public static string Location(UbaCloudConfig config) => String.IsNullOrEmpty(config.Region) || config.Region == "us-east-1" ? "eastus" : config.Region;

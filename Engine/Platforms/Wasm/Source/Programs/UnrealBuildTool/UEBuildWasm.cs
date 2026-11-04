@@ -1,13 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 // w161 (the Excavator browser port, Docs/Plans/browser-port.md P1.1): the Wasm platform, WebAssembly through Emscripten.
 // Modelled on Platform/Linux/UEBuildLinux.cs. Wasm registers no platform groups: it is not Unix, Desktop or PosixOS, which
 // would pull Linux code (UnixCommonStartup, AudioMixerSDL) into the build.
 
 using System;
-using System.Collections.Generic;
-using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {

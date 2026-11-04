@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -84,7 +83,11 @@ namespace UnrealBuildTool
 			config.Endpoint = Endpoint ?? config.Endpoint;
 			IUbaCloudCredentialStore store = UbaCloudCredentials.DefaultStore();
 			using CancellationTokenSource cts = new();
-			Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+			Console.CancelKeyPress += (_, e) =>
+			{
+				e.Cancel = true;
+				cts.Cancel();
+			};
 
 			if (bForgetKey)
 			{
@@ -204,7 +207,11 @@ namespace UnrealBuildTool
 			config.Zone = Zone ?? config.Zone;
 			IUbaCloudCredentialStore store = UbaCloudCredentials.DefaultStore();
 			using CancellationTokenSource cts = new();
-			Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+			Console.CancelKeyPress += (_, e) =>
+			{
+				e.Cancel = true;
+				cts.Cancel();
+			};
 
 			if (bForgetKey)
 			{
@@ -220,7 +227,7 @@ namespace UnrealBuildTool
 					logger.LogError("UbaCloud: -StoreKey -Provider=Gcp needs -KeyFile=<service-account key JSON> (prefer `gcloud auth application-default login`: no key at all)");
 					return 2;
 				}
-				UbaCloudSecret json = new(FileReference.ReadAllText(KeyFile));
+				UbaCloudSecret json = new(await FileReference.ReadAllTextAsync(KeyFile, cts.Token));
 				string? email = UbaCloudGcpAuth.ClientEmail(json.Reveal());
 				if (email == null || !json.Reveal().Contains("\"private_key\"", StringComparison.Ordinal))
 				{
@@ -354,7 +361,11 @@ namespace UnrealBuildTool
 			config.AzureResourceGroup = ResourceGroup ?? config.AzureResourceGroup;
 			IUbaCloudCredentialStore store = UbaCloudCredentials.DefaultStore();
 			using CancellationTokenSource cts = new();
-			Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+			Console.CancelKeyPress += (_, e) =>
+			{
+				e.Cancel = true;
+				cts.Cancel();
+			};
 
 			if (bForgetKey)
 			{
@@ -374,7 +385,7 @@ namespace UnrealBuildTool
 						logger.LogError("UbaCloud: {File} does not exist", KeyFile);
 						return 2;
 					}
-					principal = UbaCloudAzureAuth.ParseServicePrincipalJson(FileReference.ReadAllText(KeyFile), config.AzureSubscription);
+					principal = UbaCloudAzureAuth.ParseServicePrincipalJson(await FileReference.ReadAllTextAsync(KeyFile, cts.Token), config.AzureSubscription);
 					if (principal == null)
 					{
 						logger.LogError("UbaCloud: {File} is not a service principal JSON (appId, password, tenant: the output of `az ad sp create-for-rbac`)", KeyFile);

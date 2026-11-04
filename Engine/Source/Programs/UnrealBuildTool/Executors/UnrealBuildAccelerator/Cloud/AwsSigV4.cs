@@ -19,7 +19,7 @@ namespace UnrealBuildTool
 	static class AwsSigV4
 	{
 		/// <summary>Lowercase hex SHA-256 of the bytes.</summary>
-		public static string Sha256Hex(byte[] data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+		public static string Sha256Hex(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
 
 		static byte[] Hmac(byte[] key, string data) => HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(data));
 
@@ -77,7 +77,7 @@ namespace UnrealBuildTool
 			key = Hmac(key, region);
 			key = Hmac(key, service);
 			key = Hmac(key, "aws4_request");
-			string signature = Convert.ToHexString(Hmac(key, stringToSign)).ToLowerInvariant();
+			string signature = Convert.ToHexStringLower(Hmac(key, stringToSign));
 			return ($"AWS4-HMAC-SHA256 Credential={accessKeyId}/{scope}, SignedHeaders={signedHeaders}, Signature={signature}", amzDate, payloadHash);
 		}
 
@@ -112,7 +112,7 @@ namespace UnrealBuildTool
 			string canonicalRequest = $"{method}\n{CanonicalPath(path)}\n{query}\n{canonicalHeaders}\n{signedHeaders}\n{payloadHash}";
 			string scope = $"{date}/{region}/{service}/aws4_request";
 			string stringToSign = $"AWS4-HMAC-SHA256\n{amzDate}\n{scope}\n{Sha256Hex(Encoding.UTF8.GetBytes(canonicalRequest))}";
-			string signature = Convert.ToHexString(Hmac(SigningKey(credentials.SecretAccessKey, date, region, service), stringToSign)).ToLowerInvariant();
+			string signature = Convert.ToHexStringLower(Hmac(SigningKey(credentials.SecretAccessKey, date, region, service), stringToSign));
 			Dictionary<string, string> result = new(StringComparer.OrdinalIgnoreCase)
 			{
 				["x-amz-date"] = amzDate,
@@ -151,7 +151,7 @@ namespace UnrealBuildTool
 			string canonicalQuery = String.Join("&", query.Select(q => $"{UriEncode(q.Key)}={UriEncode(q.Value)}"));
 			string canonicalRequest = $"GET\n{CanonicalPath(path)}\n{canonicalQuery}\nhost:{host}\n\nhost\nUNSIGNED-PAYLOAD";
 			string stringToSign = $"AWS4-HMAC-SHA256\n{amzDate}\n{scope}\n{Sha256Hex(Encoding.UTF8.GetBytes(canonicalRequest))}";
-			string signature = Convert.ToHexString(Hmac(SigningKey(credentials.SecretAccessKey, date, region, service), stringToSign)).ToLowerInvariant();
+			string signature = Convert.ToHexStringLower(Hmac(SigningKey(credentials.SecretAccessKey, date, region, service), stringToSign));
 			string url = $"{scheme}://{host}{CanonicalPath(path)}?{canonicalQuery}&X-Amz-Signature={signature}";
 			UbaCloudRedactor.Register(url); // a presigned URL grants access: never log it
 			return url;

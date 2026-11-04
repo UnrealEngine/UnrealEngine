@@ -2,13 +2,11 @@
 
 using System;
 using System.IO;
-using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -34,6 +32,9 @@ namespace UnrealBuildTool
 
 		static readonly Regex s_crypto = new("^crypto ([0-9a-f]{32})$", RegexOptions.CultureInvariant);
 
+		/// <summary>Serializes the protocol lines written to stdout by the scheduler and the mode.</summary>
+		static readonly Lock s_outputLock = new();
+
 		sealed class HostScheduler : IUbaAgentCoordinatorScheduler
 		{
 			readonly TextWriter _out;
@@ -49,7 +50,7 @@ namespace UnrealBuildTool
 			}
 			public bool AddClient(string ip, int port, string crypto = "")
 			{
-				lock (_out)
+				lock (s_outputLock)
 				{
 					_out.WriteLine($"helper {ip} {port}");
 					_out.Flush();
@@ -65,7 +66,7 @@ namespace UnrealBuildTool
 			TextWriter output = new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true, NewLine = "\n" };
 			void Say(string line)
 			{
-				lock (output)
+				lock (s_outputLock)
 				{
 					output.WriteLine(UbaCloudRedactor.Redact(line));
 				}
