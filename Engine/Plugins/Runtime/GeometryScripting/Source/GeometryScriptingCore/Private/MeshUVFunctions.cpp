@@ -949,6 +949,9 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::RepackMeshUVs(
 	{
 		if (RepackOptions.bOptimizeIslandRotation)
 		{
+			// Islands touching at one vertex share its element; split so each island rotates only its own
+			UVOverlay->SplitBowties();
+
 			FMeshConnectedComponents UVComponents(&EditMesh);
 			UVComponents.FindConnectedTriangles([&](int32 Triangle0, int32 Triangle1) {
 				return UVOverlay->AreTrianglesConnected(Triangle0, Triangle1);

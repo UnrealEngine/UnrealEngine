@@ -368,6 +368,8 @@ void TDynamicMeshOverlay<RealType, ElementSize>::SplitBowties(bool bParallel)
 				}
 			}
 		);
+		// Sort so new element IDs follow vertex order, as in the serial path
+		BowtieVerts.Sort();
 		for (int32 VertexID : BowtieVerts)
 		{
 			SplitBowtiesAtVertex(VertexID);
