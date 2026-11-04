@@ -276,8 +276,11 @@ void ComputePairConstraints(
 
 		FRelativeBodyTransform SourceTfmA;
 		FRelativeBodyTransform SourceTfmB;
-		ComputeBodyTransform(SourceTfmA, NodeDataA.SourceOffsetTfm, SourceBoneTfmA, FQuat::Identity, SourceScale);
-		ComputeBodyTransform(SourceTfmB, NodeDataB.SourceOffsetTfm, SourceBoneTfmB, FQuat::Identity, SourceScale);
+		// Per-node source bone scale is only applied to body transforms (InvSourceScale/thresholds stay on the global SourceScale)
+		const double SourceBodyScaleA = SourceScale * NodeDataA.SourceBoneScale;
+		const double SourceBodyScaleB = SourceScale * NodeDataB.SourceBoneScale;
+		ComputeBodyTransform(SourceTfmA, NodeDataA.SourceOffsetTfm, SourceBoneTfmA, FQuat::Identity, SourceBodyScaleA);
+		ComputeBodyTransform(SourceTfmB, NodeDataB.SourceOffsetTfm, SourceBoneTfmB, FQuat::Identity, SourceBodyScaleB);
 
 		FVector SourceVertCompPosA = ApplyBodyTransform(SourceTfmA, SourceVertA);
 		FVector SourceVertCompPosB = ApplyBodyTransform(SourceTfmB, SourceVertB);

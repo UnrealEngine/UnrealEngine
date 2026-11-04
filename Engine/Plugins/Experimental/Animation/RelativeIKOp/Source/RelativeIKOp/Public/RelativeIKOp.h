@@ -379,6 +379,11 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "1"))
 	double BlendPinsToSource = 0.0;
 	
+	// TODO: This should properly be fixed by stopping stripping of source scale in IKR
+	// Alpha for applying source-scales in pins inside solver
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "1"))
+	double ApplySourcePinScaleInSolve = 0.0;
+	
 	// Quadratic smooth-min parameter in cm
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0.1", ClampMax = "20"))
 	double SmoothMinK = 5.0;

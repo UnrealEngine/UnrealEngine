@@ -1250,6 +1250,8 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 				const FRelativePinBoneData& PinBone = PinBoneData[PinIdx];
 				// Pull source/attach scale factor
 				NodeFrameData[NodeIdx].BaseAttachScale = (PinBone.ScaleMode == EPinBoneScaleMode::CopySourceScale) ? SourcePinScales[PinIdx] : PinBone.AttachScale;
+				// Blend in the (IKR-stripped) source pin scale; exactly 1.0 at alpha 0
+				NodeFrameData[NodeIdx].SourceBoneScale = FMath::Lerp(1.0, SourcePinScales[PinIdx], Settings.ApplySourcePinScaleInSolve);
 				// Set reverse mapping for frame
 				PinNodeFrameIndex[PinIdx] = NodeIdx;
 			}
@@ -1854,8 +1856,11 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 							const FVector LocalLowestPoint(NodeFloor.LocalLowestPoint);
 							FRelativeBodyTransform SourcePropTfm;
 							FRelativeBodyTransform TargetPropTfm;
-							ComputeBodyTransform(SourcePropTfm, NodeFrameData[TargetNodeIdx].SourceOffsetTfm, SourceBoneTfm, FQuat::Identity, SourceScale);
-							ComputeBodyTransform(TargetPropTfm, NodeFrameData[TargetNodeIdx].TargetOffsetTfm, ApplyBoneTfm, NodeFrameData[TargetNodeIdx].TargetDeltaRot);
+							// Match the solver's body transforms: source pin scale on the source, target pin scale (dropped from ApplyBoneTfm) on the target; both 1.0 at alpha 0
+							const double SourcePropBodyScale = SourceScale * NodeFrameData[TargetNodeIdx].SourceBoneScale;
+							const double TargetPropBodyScale = FMath::Lerp(1.0, CollisionProxyTfm.GetScale3D().X, Settings.ApplySourcePinScaleInSolve);
+							ComputeBodyTransform(SourcePropTfm, NodeFrameData[TargetNodeIdx].SourceOffsetTfm, SourceBoneTfm, FQuat::Identity, SourcePropBodyScale);
+							ComputeBodyTransform(TargetPropTfm, NodeFrameData[TargetNodeIdx].TargetOffsetTfm, ApplyBoneTfm, NodeFrameData[TargetNodeIdx].TargetDeltaRot, TargetPropBodyScale);
 							FVector SourceWorldLowestPoint = ApplyBodyTransform(SourcePropTfm, LocalLowestPoint);
 							FVector TargetWorldLowestPoint = ApplyBodyTransform(TargetPropTfm, LocalLowestPoint);
 							
@@ -2068,6 +2073,10 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 		const FTransform SourceBoneTfmA_Prev = FTransform(NodeDeltaData[NodeIdxA].PrevSourceRotation, NodeDeltaData[NodeIdxA].PrevSourceLocation);
 		const FTransform SourceBoneTfmB_Prev = FTransform(NodeDeltaData[NodeIdxB].PrevSourceRotation, NodeDeltaData[NodeIdxB].PrevSourceLocation);
 		
+		// Per-node source bone scale for the body-transform round trip only (must match ComputePairConstraints)
+		const double SourceBodyScaleA = SourceScale * NodeFrameData[NodeIdxA].SourceBoneScale;
+		const double SourceBodyScaleB = SourceScale * NodeFrameData[NodeIdxB].SourceBoneScale;
+		
 		TConstArrayView<FRelativeBodyVolumeShape> VolumesA = GetSourceRuntimeVolumes(NodeIdxA);
 		TConstArrayView<FRelativeBodyVolumeShape> VolumesB = GetSourceRuntimeVolumes(NodeIdxB);
 		
@@ -2091,8 +2100,8 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 			// round-trip, same SourceScale, that ComputePairConstraints will use to expand these points back to world.
 			FRelativeBodyTransform BodyTfmA;
 			FRelativeBodyTransform BodyTfmB;
-			ComputeBodyTransform(BodyTfmA, NodeFrameData[NodeIdxA].SourceOffsetTfm, SourceBoneTfmA, FQuat::Identity, SourceScale);
-			ComputeBodyTransform(BodyTfmB, NodeFrameData[NodeIdxB].SourceOffsetTfm, SourceBoneTfmB, FQuat::Identity, SourceScale);
+			ComputeBodyTransform(BodyTfmA, NodeFrameData[NodeIdxA].SourceOffsetTfm, SourceBoneTfmA, FQuat::Identity, SourceBodyScaleA);
+			ComputeBodyTransform(BodyTfmB, NodeFrameData[NodeIdxB].SourceOffsetTfm, SourceBoneTfmB, FQuat::Identity, SourceBodyScaleB);
 
 			PairData.LocalPairPts[2*ActiveEdgeIdx+0] = FVector3f(InverseBodyTransform(BodyTfmA, SurfaceA));
 			PairData.LocalPairPts[2*ActiveEdgeIdx+1] = FVector3f(InverseBodyTransform(BodyTfmB, PlanePt));
@@ -2126,8 +2135,8 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 		// Convert world-space surface points into body-local space — same ComputeBodyTransform/InverseBodyTransform
 		// round-trip, same SourceScale, that ComputePairConstraints will use to expand these points back to world.
 		FRelativeBodyTransform BodyTfmA, BodyTfmB;
-		ComputeBodyTransform(BodyTfmA, NodeFrameData[NodeIdxA].SourceOffsetTfm, SourceBoneTfmA, FQuat::Identity, SourceScale);
-		ComputeBodyTransform(BodyTfmB, NodeFrameData[NodeIdxB].SourceOffsetTfm, SourceBoneTfmB, FQuat::Identity, SourceScale);
+		ComputeBodyTransform(BodyTfmA, NodeFrameData[NodeIdxA].SourceOffsetTfm, SourceBoneTfmA, FQuat::Identity, SourceBodyScaleA);
+		ComputeBodyTransform(BodyTfmB, NodeFrameData[NodeIdxB].SourceOffsetTfm, SourceBoneTfmB, FQuat::Identity, SourceBodyScaleB);
 		
 		FVector LocalPointA = InverseBodyTransform(BodyTfmA, SurfaceA);
 		FVector LocalPointB = InverseBodyTransform(BodyTfmB, SurfaceB);
@@ -2136,8 +2145,8 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 		if (Settings.bApplyAdaptiveRuntimeConstraintSmoothing)
 		{
 			FRelativeBodyTransform BodyTfmA_Prev, BodyTfmB_Prev;
-			ComputeBodyTransform(BodyTfmA_Prev, NodeFrameData[NodeIdxA].SourceOffsetTfm, SourceBoneTfmA_Prev, FQuat::Identity, SourceScale);
-			ComputeBodyTransform(BodyTfmB_Prev, NodeFrameData[NodeIdxB].SourceOffsetTfm, SourceBoneTfmB_Prev, FQuat::Identity, SourceScale);
+			ComputeBodyTransform(BodyTfmA_Prev, NodeFrameData[NodeIdxA].SourceOffsetTfm, SourceBoneTfmA_Prev, FQuat::Identity, SourceBodyScaleA);
+			ComputeBodyTransform(BodyTfmB_Prev, NodeFrameData[NodeIdxB].SourceOffsetTfm, SourceBoneTfmB_Prev, FQuat::Identity, SourceBodyScaleB);
 			
 			const double InvSourceScale = (Settings.bIgnoreSourceScale) ? 1.0 / SourceScale : 1.0;
 			

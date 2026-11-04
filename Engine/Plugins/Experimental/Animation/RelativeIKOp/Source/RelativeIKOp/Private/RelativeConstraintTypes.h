@@ -250,6 +250,10 @@ struct FNodeTargetFrameData
 	// Base scale (setting) for attach bones
 	double BaseAttachScale = 1.0;
 	
+	// TODO: Remove when we stop stripping source scale
+	// Source bone scale
+	double SourceBoneScale = 1.0;
+	
 	// Weight (always 1 for bake, can change for runtime)
 	double Weight = 1.0;
 
