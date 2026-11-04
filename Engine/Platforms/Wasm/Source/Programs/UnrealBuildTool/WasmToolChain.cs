@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 // Compile with the emsdk's clang (target wasm32-unknown-emscripten, the
 // flags `em++ --cflags -pthread` prints, computed once per UBT run), archive with llvm-ar, link with em++. The structure of
 // Platform/Linux/LinuxToolChain.cs, much reduced: one monolithic binary, no shared libraries, no symbol tools.

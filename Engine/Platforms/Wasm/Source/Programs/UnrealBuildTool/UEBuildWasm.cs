@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 // The Wasm platform, WebAssembly through Emscripten.
 // Modelled on Platform/Linux/UEBuildLinux.cs. Wasm registers no platform groups: it is not Unix, Desktop or PosixOS, which
 // would pull Linux code (UnixCommonStartup, AudioMixerSDL) into the build.

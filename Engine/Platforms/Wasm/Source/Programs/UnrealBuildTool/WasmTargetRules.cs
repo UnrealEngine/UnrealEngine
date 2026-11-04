@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 // Wasm-specific target settings (TargetRules.WasmPlatform).
 
 using EpicGames.Core;
