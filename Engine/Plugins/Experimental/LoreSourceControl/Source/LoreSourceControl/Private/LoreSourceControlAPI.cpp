@@ -557,9 +557,9 @@ bool IsCompatibleVersion(const FString& InCompatibilityVersion)
 	LoreSourceControlTasks::ExecuteOnGameThreadAndWait(UE_SOURCE_LOCATION,
 		[&InCompatibilityVersion, &bIsCompatible]()
 		{
-			if (FLoreSourceControlModule::Get().IsVersionCompatible().IsBound())
+			if (FLoreSourceControlModule::Get().OnVersionCompatible().IsBound())
 			{
-				bIsCompatible = FLoreSourceControlModule::Get().IsVersionCompatible().Execute(InCompatibilityVersion);
+				bIsCompatible = FLoreSourceControlModule::Get().OnVersionCompatible().Execute(InCompatibilityVersion);
 			}
 		}
 	);

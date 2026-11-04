@@ -453,9 +453,9 @@ FLoreConfigurationSettingChangedEvent& FLoreSourceControlModule::OnConfiguration
 	return ConfigurationSettingChangedDelegate;
 }
 
-FLoreIsVersionCompatible& FLoreSourceControlModule::IsVersionCompatible()
+FLoreVersionCompatible& FLoreSourceControlModule::OnVersionCompatible()
 {
-	return IsVersionCompatibleDelegate;
+	return VersionCompatibleDelegate;
 }
 
 FLoreMergeFile& FLoreSourceControlModule::OnMergeFile()

@@ -75,12 +75,12 @@ static bool IsCompatible(const FString& InCompatibilityVersion)
 		return true;
 	}
 
-	if (!FLoreSourceControlModule::Get().IsVersionCompatible().IsBound())
+	if (!FLoreSourceControlModule::Get().OnVersionCompatible().IsBound())
 	{
 		return true;
 	}
 
-	return FLoreSourceControlModule::Get().IsVersionCompatible().Execute(InCompatibilityVersion);
+	return FLoreSourceControlModule::Get().OnVersionCompatible().Execute(InCompatibilityVersion);
 }
 
 /** Returns whether the given branch is remotely archived */
