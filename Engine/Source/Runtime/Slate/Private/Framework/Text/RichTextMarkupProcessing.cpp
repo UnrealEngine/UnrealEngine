@@ -255,7 +255,7 @@ void FDefaultRichTextMarkupParser::Process(TArray<FTextLineParseResults>& Result
 	ParseLineRanges(Input, LineRanges, Results);
 	HandleEscapeSequences(Input, Results, Output);
 #else
-	// UE59 GAP-38 (the large-game web port f846a38): without ICU (the web build, Shipping builds with bCompileICU=false) there is no
+	// UE 5.9 (the large-game web port): without ICU (the web build, Shipping builds with bCompileICU=false) there is no
 	// FRegexMatcher. The same markup is parsed by hand
 	// (elements <Name Key="Value">Content</> and <Name Key="Value"/>, the escapes &quot; &lt; &gt; &amp;), giving the same
 	// runs as the regex path, so rich text blocks keep their text and styles instead of a warning line.

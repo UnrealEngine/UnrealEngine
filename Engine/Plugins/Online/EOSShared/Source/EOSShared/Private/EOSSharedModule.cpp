@@ -16,7 +16,7 @@
 
 #define CONFIG_SECTION_NAME TEXT("EOSSDK")
 
-// UE59 GAP-37: an offline game target (GlobalDefinitions "UE59_OFFLINE_GAME=1") never loads the EOS SDK, as -NoEOS does
+// UE 5.9: an offline game target (GlobalDefinitions "UE59_OFFLINE_GAME=1") never loads the EOS SDK, as -NoEOS does
 // at all; its editor keeps EOS. Default 0: 5.8's behaviour.
 #ifndef UE59_OFFLINE_GAME
 #define UE59_OFFLINE_GAME 0
@@ -27,7 +27,7 @@ IMPLEMENT_MODULE(FEOSSharedModule, EOSShared);
 void FEOSSharedModule::StartupModule()
 {
 #if WITH_EOS_SDK
-	const bool bNoEOS = (UE59_OFFLINE_GAME && !WITH_EDITOR) || FParse::Param(FCommandLine::Get(), TEXT("NoEOS")); // UE59 GAP-37
+	const bool bNoEOS = (UE59_OFFLINE_GAME && !WITH_EDITOR) || FParse::Param(FCommandLine::Get(), TEXT("NoEOS")); // UE 5.9
 	const bool bAlreadyRegistered = IModularFeatures::Get().IsModularFeatureAvailable(IEOSSDKManager::GetModularFeatureName());
 	if (bNoEOS || bAlreadyRegistered)
 	{

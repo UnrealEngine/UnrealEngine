@@ -8,7 +8,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/LazySingleton.h"
 
-// UE59 GAP-37: an offline game target (GlobalDefinitions "UE59_OFFLINE_GAME=1") creates only the Null online services in
+// UE 5.9: an offline game target (GlobalDefinitions "UE59_OFFLINE_GAME=1") creates only the Null online services in
 // its game builds; Epic, EOS and other services would start without a backend and log errors, and
 // callers already handle a missing service. Default 0: 5.8's behaviour.
 #ifndef UE59_OFFLINE_GAME
@@ -199,7 +199,7 @@ TSharedPtr<IOnlineServices> FOnlineServicesRegistry::CreateServices(EOnlineServi
 	TSharedPtr<IOnlineServices> Services;
 
 #if UE59_OFFLINE_GAME && !WITH_EDITOR
-	// UE59 GAP-37
+	// UE 5.9
 	if (OnlineServices != EOnlineServices::Null)
 	{
 		UE_LOGF(LogOnlineServices, Verbose, "[service_creation_skipped] offline game: OnlineServices=[%ls], InstanceName=[%ls]", LexToString(OnlineServices), *InstanceName.ToString());

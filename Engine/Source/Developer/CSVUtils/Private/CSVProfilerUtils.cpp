@@ -483,7 +483,7 @@ bool SerializeBin(FArchive& Ar, FCsvProfilerCapture& OutCapture, TArray<FText>* 
 	int32 EventCount, ValueCount, SampleCount;
 	Ar << EventCount << ValueCount << SampleCount;
 
-	// UE 5.9 (MCP-7 review T7): the counts come from the file; refuse negative or impossible ones before sizing buffers
+	// UE 5.9: the counts come from the file; refuse negative or impossible ones before sizing buffers
 	const int64 BytesLeft = Ar.TotalSize() >= 0 ? Ar.TotalSize() - Ar.Tell() : MAX_int64;
 	if (Ar.IsError() || EventCount < 0 || ValueCount < 0 || SampleCount < 0
 		|| int64(EventCount) > BytesLeft || int64(SampleCount) > BytesLeft || int64(ValueCount) * int64(sizeof(float)) > int64(MAX_int32))
@@ -533,7 +533,7 @@ bool SerializeBin(FArchive& Ar, FCsvProfilerCapture& OutCapture, TArray<FText>* 
 			int32 CompressedBufferLength;
 			Ar << CompressedBufferLength;
 
-			// UE 5.9 (MCP-7 review T7): the length comes from the file
+			// UE 5.9: the length comes from the file
 			if (Ar.IsError() || CompressedBufferLength < 0
 				|| (Ar.TotalSize() >= 0 && int64(CompressedBufferLength) > Ar.TotalSize() - Ar.Tell()))
 			{
@@ -590,7 +590,7 @@ bool SerializeBin(FArchive& Ar, FCsvProfilerCapture& OutCapture, TArray<FText>* 
 
 	// Read the event data
 	TArray<FCsvProfilerEvent> Events;
-	Events.Reserve(EventCount); // UE 5.9 (review T9): was SampleCount
+	Events.Reserve(EventCount); // UE 5.9: was SampleCount
 	for (int i = 0; i < EventCount; i++)
 	{
 		int32 Frame;

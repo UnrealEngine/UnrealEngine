@@ -26,7 +26,7 @@
 #include "HAL/IConsoleManager.h"
 #endif
 
-// UE59 GAP-37: a game with no backend sets GlobalDefinitions "UE59_OFFLINE_GAME=1" in its Target.cs: HTTP is off in its
+// UE 5.9: a game with no backend sets GlobalDefinitions "UE59_OFFLINE_GAME=1" in its Target.cs: HTTP is off in its
 // game builds only (the [HTTP] bEnableHttp=false ini key would also reach its editor and the cooker).
 // -AllowHttp (not in Shipping) turns it back on for a local server. Default 0: 5.8's behaviour.
 #ifndef UE59_OFFLINE_GAME
@@ -73,7 +73,7 @@ void FHttpModule::UpdateConfigs()
 	GConfig->GetInt(TEXT("HTTP"), TEXT("HttpMaxConnectionsPerServer"), HttpMaxConnectionsPerServer, GEngineIni);
 	GConfig->GetBool(TEXT("HTTP"), TEXT("bEnableHttp"), bEnableHttp, GEngineIni);
 #if UE59_OFFLINE_GAME && !WITH_EDITOR
-	bEnableHttp = !UE_BUILD_SHIPPING && FParse::Param(FCommandLine::Get(), TEXT("AllowHttp")); // UE59 GAP-37
+	bEnableHttp = !UE_BUILD_SHIPPING && FParse::Param(FCommandLine::Get(), TEXT("AllowHttp")); // UE 5.9
 #endif
 	GConfig->GetBool(TEXT("HTTP"), TEXT("bUseNullHttp"), bUseNullHttp, GEngineIni);
 	GConfig->GetFloat(TEXT("HTTP"), TEXT("HttpDelayTime"), HttpDelayTime, GEngineIni);

@@ -55,7 +55,7 @@ public:
 	HTTPSERVER_API TSharedPtr<IHttpRouter> GetHttpRouter(uint32 Port, bool bFailOnBindFailure = false);
 
 	/**
-	 * UE59 (MCP-14): pins the bind address of the listener on Port over [HTTPServer.Listeners] in the ini (for example
+	 * UE 5.9: pins the bind address of the listener on Port over [HTTPServer.Listeners] in the ini (for example
 	 * "127.0.0.1" for a server that must stay loopback-only whatever DefaultBindAddress says). Applies to listeners
 	 * created afterwards. An empty address removes the pin. Game thread only.
 	 */

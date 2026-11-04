@@ -25,7 +25,7 @@ namespace FHttpServerConfigCache
 	static TArray<FString> CacheListenerConfigs;
 	static const FString IniSectionNameHTTPServerConnections("HTTPServer.Connections");
 	static const FString IniSectionNameHTTPServerListeners("HTTPServer.Listeners");
-	static TMap<uint32, FString> RuntimeBindAddresses; // UE59 (MCP-14); game thread
+	static TMap<uint32, FString> RuntimeBindAddresses; // UE 5.9; game thread
 }
 
 void FHttpServerConfig::SetRuntimeBindAddress(uint32 Port, const FString& BindAddress)
@@ -115,13 +115,13 @@ const FHttpServerListenerConfig FHttpServerConfig::GetListenerConfig(uint32 Port
 			break;
 		}
 	}
-	// UE59 (MCP-14): a module that must stay on loopback (the MCP server) pins its port's bind address at run time.
+	// UE 5.9: a module that must stay on loopback (the MCP server) pins its port's bind address at run time.
 	if (const FString* RuntimeBindAddress = RuntimeBindAddresses.Find(Port))
 	{
 		Config.BindAddress = *RuntimeBindAddress;
 #if PLATFORM_WINDOWS
 		// SO_REUSEADDR on Windows lets a second process bind the same port; on POSIX it only allows a bind beside
-		// TIME_WAIT connections, which a quick restart on a fixed port needs (review K1 M7-3), so POSIX keeps the ini value.
+		// TIME_WAIT connections, which a quick restart on a fixed port needs, so POSIX keeps the ini value.
 		Config.bReuseAddressAndPort = false;
 #endif
 	}

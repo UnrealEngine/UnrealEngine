@@ -6668,7 +6668,7 @@ void FEngineLoop::AppInitUpToSetupOutputDevices()
 		// Init logging to disk
 		FPlatformOutputDevices::SetupOutputDevices();
 	}
-	// UE59 AIX-3: the log folder is final now, so the run result's crash record can point at its default path
+	// UE 5.9: the log folder is final now, so the run result's crash record can point at its default path
 	UE::RunResult::Private::NoteLogDirectoryReady();
 }
 

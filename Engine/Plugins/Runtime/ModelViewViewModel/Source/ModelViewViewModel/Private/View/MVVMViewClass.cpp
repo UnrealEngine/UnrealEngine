@@ -67,7 +67,7 @@ UObject* FMVVMViewClass_Source::GetOrCreateInstance(const UMVVMViewClass* InView
 	check(InView);
 	check(InUserWidget);
 
-	// UE59 GAP-39: a viewmodel class that was cut from the build or not cooked leaves the source's class null;
+	// UE 5.9: a viewmodel class that was cut from the build or not cooked leaves the source's class null;
 	// the source stays empty instead of crashing later in a cast or IsA
 	if (GetSourceClass() == nullptr && !IsUserWidget())
 	{
@@ -283,7 +283,7 @@ FMVVMViewClass_Source::FContextSourceInfo FMVVMViewClass_Source::GetContextSourc
 			{
 				const int32 FoundIndex = View->GetViewClass()->GetSources().IndexOfByPredicate([this](const FMVVMViewClass_Source& Other)
 					{
-						// UE59 GAP-39: a parent's source whose class was cut has no class to match
+						// UE 5.9: a parent's source whose class was cut has no class to match
 						return Other.IsViewModel() && Other.GetSourceClass() && Other.GetSourceClass()->IsChildOf(ExpectedSourceType) &&
 							(GetName().IsNone() ? Other.GetName().IsNone() : GetName() == Other.GetName());
 					});
@@ -892,7 +892,7 @@ void UMVVMViewClass::LoadBindingLibrary()
 		const TArrayView<const FMVVMViewClass_FieldId> SourceFieldIds = Source.GetFieldIds();
 		if (SourceFieldIds.Num() > 0)
 		{
-			// UE59 GAP-39: skip a source whose class was cut from the build or not cooked instead of a fatal cast
+			// UE 5.9: skip a source whose class was cut from the build or not cooked instead of a fatal cast
 			// (a trimmed build); its bindings stay unresolved and the source is left empty by GetOrCreateInstance
 			if (Source.GetSourceClass() == nullptr)
 			{
