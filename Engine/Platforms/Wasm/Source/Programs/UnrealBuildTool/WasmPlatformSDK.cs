@@ -157,6 +157,28 @@ namespace UnrealBuildTool
 			return null;
 		}
 
+		/// <summary>
+		/// The Python for em++ and embuilder: the emsdk's own, else the engine's unless EMSDK_PYTHON is set (emscripten needs Python
+		/// 3.10 or later, which python3 from PATH may not be). Null leaves EMSDK_PYTHON as it is.
+		/// </summary>
+		public static FileReference? GetPythonExe()
+		{
+			DirectoryReference? Bundled = GetBundledToolDir("python");
+			if (Bundled != null)
+			{
+				// Windows emsdk Python is <ver>/python.exe; Mac and Linux are <ver>/bin/python3
+				FileReference BundledExe = FileReference.Combine(Bundled, "bin", "python3");
+				return FileReference.Exists(BundledExe) ? BundledExe : FileReference.Combine(Bundled, OperatingSystem.IsWindows() ? "python.exe" : "python");
+			}
+			if (!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EMSDK_PYTHON")))
+			{
+				return null;
+			}
+			DirectoryReference EnginePython = DirectoryReference.Combine(Unreal.EngineDirectory, "Binaries", "ThirdParty", "Python3", OperatingSystem.IsWindows() ? "Win64" : (OperatingSystem.IsMacOS() ? "Mac" : "Linux"));
+			FileReference EngineExe = OperatingSystem.IsWindows() ? FileReference.Combine(EnginePython, "python.exe") : FileReference.Combine(EnginePython, "bin", "python3");
+			return FileReference.Exists(EngineExe) ? EngineExe : null;
+		}
+
 		protected override string? GetInstalledSDKVersion()
 		{
 			FileReference VersionFile = FileReference.Combine(GetEmscriptenDir(), "emscripten-version.txt");
@@ -206,6 +228,28 @@ namespace UnrealBuildTool
 
 		/// <summary>The setup hook only writes OutputEnvVars.txt; it needs no elevation</summary>
 		protected override bool DoesHookRequireAdmin(SDKHookType Hook) => false;
+
+		/// <summary>
+		/// The setup hook runs embuilder, which takes its Python from the EMSDK_PYTHON the hook inherits from this process
+		/// </summary>
+		protected override bool RunAutoSDKHooks(string PlatformSDKRoot, string SdkVersionString, string AutoSDKLevel, SDKHookType Hook, bool bHookCanBeNonExistent = true)
+		{
+			FileReference? PythonExe = Hook == SDKHookType.Install ? GetPythonExe() : null;
+			if (PythonExe == null)
+			{
+				return base.RunAutoSDKHooks(PlatformSDKRoot, SdkVersionString, AutoSDKLevel, Hook, bHookCanBeNonExistent);
+			}
+			string? PreviousPython = Environment.GetEnvironmentVariable("EMSDK_PYTHON");
+			Environment.SetEnvironmentVariable("EMSDK_PYTHON", PythonExe.FullName);
+			try
+			{
+				return base.RunAutoSDKHooks(PlatformSDKRoot, SdkVersionString, AutoSDKLevel, Hook, bHookCanBeNonExistent);
+			}
+			finally
+			{
+				Environment.SetEnvironmentVariable("EMSDK_PYTHON", PreviousPython);
+			}
+		}
 
 		protected override SDKStatus HasRequiredManualSDKInternal()
 		{
