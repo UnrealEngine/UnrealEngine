@@ -40,6 +40,36 @@ namespace UE::WebGPU
 	double LastGPUFrameMs();
 
 	/**
+	 * The engine's timestamp queries (RQT_AbsoluteTime; GSupportsTimestampRenderQueries is set on the desktop tier when the
+	 * device has the timestamp-query feature, WebGPUDevice.cpp). WebGPU writes timestamps only at pass boundaries: a query ended outside a render pass is an
+	 * empty compute pass that writes its beginning timestamp, and one ended inside a render pass takes the timestamp written
+	 * right after that pass. Each submission's timestamps are resolved before the submit and read back with an async map, as
+	 * for the occlusion queries; the values (nanoseconds) land in the queries in microseconds, the engine's unit.
+	 */
+	bool EngineTimestampsSupported();
+
+	/** Executor: writes the query's timestamp at this point of the command stream (Generation is the query's end it belongs to) */
+	void EndTimestampQuery(FWebGPURenderQuery* Query, uint32 Generation);
+
+	/** Executor (WebGPUCommands.cpp): whether the engine's render pass is open, begun or still lazy */
+	bool InsideRenderPass();
+
+	/** Executor, right after a render pass ended (WebGPUCommands.cpp): writes the timestamps of the queries ended inside it */
+	void OnRenderPassClosed(WGPUCommandEncoder Encoder);
+
+	/** Executor, at the engine's render pass end: whether a timestamp query was ended inside the pass (its timestamp waits) */
+	bool TimestampsPendingInPass();
+
+	/** Executor, at RHI shutdown (before the device is released): the timestamp sets and their query references */
+	void ReleaseTimestampQueries();
+
+	/**
+	 * Executor, at a render pass's begin: whether the engine is measuring with timestamp queries (one ended in this
+	 * submission or still being read back). Such a pass draws everything, also while its pipelines compile.
+	 */
+	bool TimestampMeasurementOpen();
+
+	/**
 	 * Occlusion queries on WebGPU occlusion query sets (r.AllowOcclusionQueries). A render pass gets this submission's set
 	 * once the engine has made an occlusion query; each query takes a slot of it, the set is resolved before the submit and
 	 * read back with an async map, and the result lands in the query. RHIGetRenderQueryResult never blocks (the browser

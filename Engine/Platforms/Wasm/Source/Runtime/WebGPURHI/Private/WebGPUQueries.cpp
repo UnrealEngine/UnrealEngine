@@ -5,6 +5,7 @@
 #include "WebGPUQueries.h"
 #include "WebGPUBindGroups.h"
 #include "Misc/CommandLine.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/IConsoleManager.h"
 #include <atomic>
 
@@ -121,6 +122,361 @@ namespace
 	}
 }
 
+// ----------------------------------------------------------------------------------------------------------------------
+// The engine's timestamp queries (RQT_AbsoluteTime, WebGPUQueries.h)
+
+namespace
+{
+	// Timestamp points per submission (queries past them have no result). Each point's empty compute pass writes two slots,
+	// its beginning and its end: the browsers' bindings pass an unset write index on as a number, which validation rejects
+	constexpr uint32 MaxEngineTimestamps = 256;
+	constexpr uint32 SlotsPerTimestamp = 2;
+	// Submissions in flight with their readback pending. The engine ends all of a measurement's queries before it reads any
+	// (the GPU benchmark: about 500, and this RHI submits at every command list), so the pool is large; a set's GPU objects
+	// are made on its first use (4 KB each)
+	constexpr int32 NumEngineTimestampSets = 1024;
+
+	struct FEngineTimestampSlot
+	{
+		TRefCountPtr<FWebGPURenderQuery> Query;
+		uint32 Generation = 0;
+		uint32 Index = 0;   // the timestamp it reads (queries ended in the same render pass share one)
+	};
+
+	struct FEngineTimestampSet
+	{
+		WGPUQuerySet QuerySet = nullptr;
+		WGPUBuffer Resolve = nullptr;   // QueryResolve | CopySrc
+		WGPUBuffer Read = nullptr;      // MapRead | CopyDst
+		TArray<FEngineTimestampSlot> Slots;
+		uint32 Written = 0;             // query slots written into the set (two per timestamp point)
+		bool bBusy = false;             // recording, or its map is pending
+		std::atomic<bool> bMapped{false};
+	};
+
+	struct FEngineTimestamps
+	{
+		FEngineTimestampSet Sets[NumEngineTimestampSets];
+		int32 Current = -1;
+		TArray<FEngineTimestampSlot> Pending;   // ended inside the open render pass: written right after it
+	};
+
+	FEngineTimestamps& EngineTimestampState()
+	{
+		static FEngineTimestamps State;
+		return State;
+	}
+
+	/** The result store and the generation check happen together (native Dawn calls the map callback on its own thread) */
+	FCriticalSection GEngineTimestampLock;
+
+	/** The latest point read back, in microseconds (map callbacks, which run one at a time in submission order) */
+	uint64 GLastTimestampMicros = 0;
+
+	/** A waiting read timed out: later reads do not wait until a readback arrives (each would wait its full time) */
+	std::atomic<bool> GTimestampReadbackStalled{false};
+
+	/** Sets whose readback is pending */
+	std::atomic<int32> GEngineTimestampMapsPending{0};
+
+	/** The last timestamp result RHIGetRenderQueryResult returned, in microseconds (its value when a query has none) */
+	std::atomic<uint64> GLastTimestampReadMicros{0};
+
+	/**
+	 * The engine's measurement: timestamp queries ended and not read yet, with when they were ended (render thread; the
+	 * executor reads them). A measured interval runs from its first query's end to the engine's read, across any number of
+	 * submissions. A query the engine never reads (released unread) leaves the set after UnreadExpirySeconds.
+	 */
+	constexpr double UnreadExpirySeconds = 10.0;
+	FCriticalSection GUnreadLock;
+	TMap<const FWebGPURenderQuery*, double> GUnreadQueries;
+	std::atomic<int32> GUnreadCount{0};
+
+	void NoteTimestampEnded(const FWebGPURenderQuery* Query)
+	{
+		FScopeLock Scope(&GUnreadLock);
+		GUnreadQueries.Add(Query, FPlatformTime::Seconds());
+		GUnreadCount.store(GUnreadQueries.Num());
+	}
+
+	void NoteTimestampRead(const FWebGPURenderQuery* Query)
+	{
+		if (GUnreadCount.load() == 0)
+		{
+			return;
+		}
+		FScopeLock Scope(&GUnreadLock);
+		GUnreadQueries.Remove(Query);
+		GUnreadCount.store(GUnreadQueries.Num());
+	}
+
+	bool AnyTimestampUnread()
+	{
+		if (GUnreadCount.load() == 0)
+		{
+			return false;
+		}
+		FScopeLock Scope(&GUnreadLock);
+		const double Now = FPlatformTime::Seconds();
+		for (auto It = GUnreadQueries.CreateIterator(); It; ++It)
+		{
+			if (Now - It.Value() > UnreadExpirySeconds)
+			{
+				It.RemoveCurrent();
+			}
+		}
+		GUnreadCount.store(GUnreadQueries.Num());
+		return GUnreadQueries.Num() > 0;
+	}
+
+	/** A query whose timestamp could not be written: ready, with no result (RHIGetRenderQueryResult returns false) */
+	void SetNoTimestamp(FEngineTimestampSlot& Slot)
+	{
+		{
+			FScopeLock Scope(&GEngineTimestampLock);
+			if (Slot.Query->Generation.load() == Slot.Generation)
+			{
+				Slot.Query->Result.store(0);
+				Slot.Query->bReady.store(true);
+			}
+		}
+		DeferRelease(Slot.Query);
+	}
+
+	/** Executor: a set whose readback finished drops its query references here, not in the map callback */
+	void RecycleEngineTimestampSet(FEngineTimestampSet& Set)
+	{
+		for (FEngineTimestampSlot& Slot : Set.Slots) { DeferRelease(Slot.Query); }
+		Set.Slots.Reset();
+		Set.Written = 0;
+		Set.bMapped.store(false);
+		Set.bBusy = false;
+	}
+
+	/** Executor: this submission's set, or nullptr when every set still waits on its readback or one cannot be made */
+	FEngineTimestampSet* CurrentEngineTimestampSet()
+	{
+		FEngineTimestamps& E = EngineTimestampState();
+		if (E.Current >= 0)
+		{
+			return &E.Sets[E.Current];
+		}
+		for (int32 Index = 0; Index < NumEngineTimestampSets; ++Index)
+		{
+			FEngineTimestampSet& Set = E.Sets[Index];
+			if (Set.bBusy && Set.bMapped.load())
+			{
+				RecycleEngineTimestampSet(Set);
+			}
+			if (Set.bBusy)
+			{
+				continue;
+			}
+			if (!Set.QuerySet)
+			{
+				WGPUQuerySetDescriptor Desc = WGPU_QUERY_SET_DESCRIPTOR_INIT;
+				Desc.type = WGPUQueryType_Timestamp;
+				Desc.count = MaxEngineTimestamps * SlotsPerTimestamp;
+				Set.QuerySet = wgpuDeviceCreateQuerySet(GWebGPU.Device, &Desc);
+				WGPUBufferDescriptor BufferDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
+				BufferDesc.size = MaxEngineTimestamps * SlotsPerTimestamp * sizeof(uint64);
+				BufferDesc.usage = WGPUBufferUsage_QueryResolve | WGPUBufferUsage_CopySrc;
+				Set.Resolve = wgpuDeviceCreateBuffer(GWebGPU.Device, &BufferDesc);
+				BufferDesc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+				Set.Read = wgpuDeviceCreateBuffer(GWebGPU.Device, &BufferDesc);
+				if (!Set.QuerySet || !Set.Resolve || !Set.Read)
+				{
+					if (Set.QuerySet) { wgpuQuerySetRelease(Set.QuerySet); Set.QuerySet = nullptr; }
+					if (Set.Resolve) { wgpuBufferRelease(Set.Resolve); Set.Resolve = nullptr; }
+					if (Set.Read) { wgpuBufferRelease(Set.Read); Set.Read = nullptr; }
+					static bool bLogged = false;
+					if (!bLogged) { bLogged = true; UE_LOGF(LogWebGPU, Warning, "WebGPU timestamp queries: could not create a query set; those queries have no result"); }
+					return nullptr;
+				}
+			}
+			Set.bBusy = true;
+			E.Current = Index;
+			return &Set;
+		}
+		return nullptr;
+	}
+
+	/** Executor, outside any pass: one empty compute pass writes the timestamp the queries read */
+	void WriteEngineTimestamp(WGPUCommandEncoder Encoder, TArray<FEngineTimestampSlot>& Queries)
+	{
+		if (Queries.Num() == 0)
+		{
+			return;
+		}
+		FEngineTimestampSet* Set = Encoder ? CurrentEngineTimestampSet() : nullptr;
+		if (!Set || Set->Written + SlotsPerTimestamp > MaxEngineTimestamps * SlotsPerTimestamp)
+		{
+			static bool bLogged = false;
+			if (!bLogged && Encoder)
+			{
+				bLogged = true;
+				UE_LOGF(LogWebGPU, Warning, "WebGPU timestamp queries: %ls; those queries have no result (logged once)",
+					Set ? TEXT("a submission ended more queries than a set holds") : TEXT("every set still waits on its readback"));
+			}
+			for (FEngineTimestampSlot& Slot : Queries) { SetNoTimestamp(Slot); }
+			Queries.Reset();
+			return;
+		}
+		WGPUPassTimestampWrites Writes = WGPU_PASS_TIMESTAMP_WRITES_INIT;
+		Writes.querySet = Set->QuerySet;
+		Writes.beginningOfPassWriteIndex = Set->Written;       // the queries read this one
+		Writes.endOfPassWriteIndex = Set->Written + 1;
+		WGPUComputePassDescriptor Desc = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+		Desc.timestampWrites = &Writes;
+		WGPUComputePassEncoder Pass = wgpuCommandEncoderBeginComputePass(Encoder, &Desc);
+		wgpuComputePassEncoderEnd(Pass);
+		wgpuComputePassEncoderRelease(Pass);
+		for (FEngineTimestampSlot& Slot : Queries)
+		{
+			Slot.Index = Set->Written;
+			Set->Slots.Add(MoveTemp(Slot));
+		}
+		Set->Written += SlotsPerTimestamp;
+		Queries.Reset();
+	}
+
+	/** Executor, before the context's encoder finishes (no pass is open): resolves this submission's timestamps */
+	void ResolveEngineTimestamps(WGPUCommandEncoder Encoder)
+	{
+		FEngineTimestamps& E = EngineTimestampState();
+		WriteEngineTimestamp(Encoder, E.Pending);   // ended in a render pass the submit closed
+		if (E.Current < 0 || !Encoder)
+		{
+			return;
+		}
+		FEngineTimestampSet& Set = E.Sets[E.Current];
+		if (Set.Written)
+		{
+			wgpuCommandEncoderResolveQuerySet(Encoder, Set.QuerySet, 0, Set.Written, Set.Resolve, 0);
+			wgpuCommandEncoderCopyBufferToBuffer(Encoder, Set.Resolve, 0, Set.Read, 0, uint64(Set.Written) * sizeof(uint64));
+		}
+	}
+
+	/** Executor, after the context's submit: maps the set; its callback stores the queries' results */
+	void OnEngineTimestampsSubmitted()
+	{
+		FEngineTimestamps& E = EngineTimestampState();
+		if (E.Current < 0)
+		{
+			return;
+		}
+		const int32 Index = E.Current;
+		E.Current = -1;
+		FEngineTimestampSet& Set = E.Sets[Index];
+		if (Set.Written == 0)
+		{
+			RecycleEngineTimestampSet(Set);
+			return;
+		}
+		GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while the map is pending
+		WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
+		Callback.userdata1 = reinterpret_cast<void*>(intptr_t(Index));
+		Callback.callback = [](WGPUMapAsyncStatus Status, WGPUStringView, void* User1, void*)
+		{
+			FEngineTimestampSet& Set = EngineTimestampState().Sets[int32(intptr_t(User1))];
+			const uint64* Ticks = Status == WGPUMapAsyncStatus_Success
+				? static_cast<const uint64*>(wgpuBufferGetConstMappedRange(Set.Read, 0, size_t(Set.Written) * sizeof(uint64))) : nullptr;
+			// Each point's time in the engine's microseconds (WebGPU timestamps are nanoseconds), or 0, "no result". Readbacks
+			// arrive in submission order, so a point must be later than every point before it: a browser that quantizes or
+			// clamps its timestamps can return 0 or a value that does not advance, and a difference that is not positive is
+			// no measurement (the engine divides by it)
+			TArray<uint64, TInlineAllocator<64>> PointMicros;
+			PointMicros.SetNumZeroed(Set.Written / SlotsPerTimestamp);
+			for (int32 Point = 0; Ticks && Point < PointMicros.Num(); ++Point)
+			{
+				const uint64 Micros = Ticks[Point * SlotsPerTimestamp] / 1000;
+				if (Micros > GLastTimestampMicros)
+				{
+					PointMicros[Point] = Micros;
+					GLastTimestampMicros = Micros;
+				}
+			}
+			{
+				FScopeLock Scope(&GEngineTimestampLock);
+				for (FEngineTimestampSlot& Slot : Set.Slots)
+				{
+					if (Slot.Query->Generation.load() == Slot.Generation)   // a later end of the same query wins
+					{
+						Slot.Query->Result.store(PointMicros[Slot.Index / SlotsPerTimestamp]);
+						Slot.Query->bReady.store(true);
+					}
+				}
+			}
+			GTimestampReadbackStalled.store(false);
+			if (Status == WGPUMapAsyncStatus_Success)
+			{
+				wgpuBufferUnmap(Set.Read);
+			}
+			Set.bMapped.store(true);   // the executor recycles it (its references are released there)
+			GEngineTimestampMapsPending.fetch_sub(1);
+			GWebGPUExecutor.EndAsync();
+		};
+		GEngineTimestampMapsPending.fetch_add(1);
+		wgpuBufferMapAsync(Set.Read, WGPUMapMode_Read, 0, size_t(Set.Written) * sizeof(uint64), Callback);
+	}
+}
+
+bool UE::WebGPU::EngineTimestampsSupported()
+{
+	return GSupportsTimestampRenderQueries;   // the device has the timestamp-query feature (WebGPUDevice.cpp)
+}
+
+void UE::WebGPU::EndTimestampQuery(FWebGPURenderQuery* Query, uint32 Generation)
+{
+	FEngineTimestamps& E = EngineTimestampState();
+	E.Pending.Add({ Query, Generation, 0 });
+	if (InsideRenderPass())
+	{
+		return;   // WebGPU has no timestamp inside a pass: OnRenderPassClosed writes it right after the pass
+	}
+	EndPassIfOpen();   // an ended pass held open for merging, the pending clears and an open compute pass come before it
+	EnsureEncoder();
+	WriteEngineTimestamp(Exec().Encoder, E.Pending);
+}
+
+void UE::WebGPU::OnRenderPassClosed(WGPUCommandEncoder Encoder)
+{
+	WriteEngineTimestamp(Encoder, EngineTimestampState().Pending);
+}
+
+bool UE::WebGPU::TimestampsPendingInPass()
+{
+	return EngineTimestampState().Pending.Num() > 0;
+}
+
+bool UE::WebGPU::TimestampMeasurementOpen()
+{
+	// from a query's end until the engine reads it, across submissions; also queries ended in this submission and readbacks
+	// still pending
+	const FEngineTimestamps& E = EngineTimestampState();
+	return E.Pending.Num() > 0 || (E.Current >= 0 && E.Sets[E.Current].Written > 0) || GEngineTimestampMapsPending.load() > 0
+		|| AnyTimestampUnread();
+}
+
+void UE::WebGPU::ReleaseTimestampQueries()
+{
+	FEngineTimestamps& E = EngineTimestampState();
+	E.Pending.Reset();
+	for (FEngineTimestampSet& Set : E.Sets)
+	{
+		Set.Slots.Reset();
+		if (Set.QuerySet) { wgpuQuerySetRelease(Set.QuerySet); Set.QuerySet = nullptr; }
+		if (Set.Resolve) { wgpuBufferRelease(Set.Resolve); Set.Resolve = nullptr; }
+		if (Set.Read) { wgpuBufferRelease(Set.Read); Set.Read = nullptr; }
+		Set.Written = 0;
+		Set.bBusy = false;
+		Set.bMapped.store(false);
+	}
+	E.Current = -1;
+	GEngineTimestampMapsPending.store(0);
+}
+
 bool UE::WebGPU::GPUFrameTimeRequested()
 {
 	static const bool bRequested = FParse::Param(FCommandLine::Get(), TEXT("WebGPUGPUTime"));
@@ -229,6 +585,7 @@ const WGPUPassTimestampWrites* UE::WebGPU::NextPassTimestamps(const TCHAR* Name)
 
 void UE::WebGPU::ResolveTimestamps(WGPUCommandEncoder Encoder)
 {
+	ResolveEngineTimestamps(Encoder);   // the engine's timestamp queries
 	FTimestamps& T = TimestampState();
 	if (T.Current < 0 || !Encoder)
 	{
@@ -245,6 +602,7 @@ void UE::WebGPU::ResolveTimestamps(WGPUCommandEncoder Encoder)
 
 void UE::WebGPU::OnTimestampsSubmitted()
 {
+	OnEngineTimestampsSubmitted();   // the engine's timestamp queries
 	FTimestamps& T = TimestampState();
 	// A set this submission started recording is finished (mapped and released) even if timing was turned off meanwhile
 	if (T.Current < 0 && !TimestampsEnabled())
@@ -614,6 +972,23 @@ void FWebGPUCommandContext::RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery)
 void FWebGPUCommandContext::RHIEndRenderQuery(FRHIRenderQuery* RenderQuery)
 {
 	FWebGPURenderQuery* Query = static_cast<FWebGPURenderQuery*>(RenderQuery);
+	if (Query->Type == RQT_AbsoluteTime && EngineTimestampsSupported())
+	{
+		// Render side: each end is a new timestamp; the result of an earlier one is no longer this query's
+		uint32 Generation = 0;
+		{
+			FScopeLock Scope(&GEngineTimestampLock);
+			Generation = Query->Generation.fetch_add(1) + 1;
+			Query->bReady.store(false);
+		}
+		NoteTimestampEnded(Query);   // the passes after it draw everything until the engine reads it
+		GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPURenderQuery>(Query), Generation]() mutable
+		{
+			EndTimestampQuery(Keep.GetReference(), Generation);
+			DeferRelease(Keep);
+		});
+		return;
+	}
 	if (Query->Type != RQT_Occlusion)
 	{
 		return;
@@ -639,10 +1014,55 @@ FRenderQueryRHIRef FWebGPUDynamicRHI::RHICreateRenderQuery(ERenderQueryType Quer
 bool FWebGPUDynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* RenderQueryRHI, uint64& OutResult, bool bWait, uint32 GPUIndex)
 {
 	FWebGPURenderQuery* Query = static_cast<FWebGPURenderQuery*>(RenderQueryRHI);
+	if (Query->Type == RQT_AbsoluteTime && EngineTimestampsSupported())
+	{
+		// Without a result OutResult is still defined: the last result read, so a caller that ignores the return value and
+		// subtracts the previous result (the GPU benchmark) sees no time pass rather than an indeterminate or wrapped value
+		if (Query->Generation.load() == 0)
+		{
+			OutResult = GLastTimestampReadMicros.load();
+			return false;   // never ended
+		}
+		// With bWait, off the executor (the browser main thread there): submit what was recorded and wait for the readback,
+		// which the executor delivers while this thread waits (the engine waits like this for its benchmarks)
+		// After one wait timed out, later ones do not wait until a readback arrives: a caller reading many queries would
+		// otherwise wait the full time for each
+		if (!Query->bReady.load() && bWait && !GWebGPUExecutor.IsExecutorThread() && !GTimestampReadbackStalled.load())
+		{
+			if (Context)
+			{
+				Context->Flush();
+			}
+			const double Deadline = FPlatformTime::Seconds() + 2.0;
+			while (!Query->bReady.load() && FPlatformTime::Seconds() < Deadline)
+			{
+				FPlatformProcess::SleepNoStats(0.0001f);
+			}
+			if (!Query->bReady.load())
+			{
+				GTimestampReadbackStalled.store(true);
+				UE_LOGF(LogWebGPU, Warning, "WebGPU timestamp queries: no readback within 2 s; reads do not wait until one arrives");
+			}
+		}
+		const uint64 Result = Query->bReady.load() ? Query->Result.load() : 0;
+		if (Query->bReady.load())
+		{
+			NoteTimestampRead(Query);   // read, with or without a result: this query's measurement is over
+		}
+		if (Result == 0)   // not back yet, or no result (the timestamp could not be written, or did not advance)
+		{
+			OutResult = GLastTimestampReadMicros.load();
+			return false;
+		}
+		GLastTimestampReadMicros.store(Result);
+		OutResult = Result;
+		return true;
+	}
 	if (Query->Type != RQT_Occlusion)
 	{
-		// The engine's timestamp queries are not supported yet (P9); per-pass GPU time comes from -WebGPUTimestamps
-		OutResult = uint64(FPlatformTime::Cycles64());
+		// Without the device's timestamp-query feature (GSupportsTimestampRenderQueries is false): CPU time, in the
+		// microseconds of the engine's timestamp queries
+		OutResult = uint64(FPlatformTime::Seconds() * 1.0e6);
 		return true;
 	}
 	// Never blocks, even with bWait (the browser main thread is the executor; the renderer asks for results its buffered frames
