@@ -394,6 +394,15 @@ public:
 	/** The opaque state cached for Object at LocalFrame, predicted or authoritative, or false when there is none. GT. */
 	CADENCE_API bool ReadOpaqueState(const UObject* Object, uint64 LocalFrame, TArray<uint8>& OutBytes) const;
 
+	/** The summary and opaque state cached for Object at LocalFrame, predicted or authoritative, or false when the slot holds nothing at that frame. GT. */
+	CADENCE_API bool ReadCapturedState(const UObject* Object, uint64 LocalFrame, FCadenceSourceState& OutState) const;
+
+	/**
+	 * Lets Object's source revise what it captured, newest slot first, the live slot included, until Revise returns false.
+	 * A summary or opaque state the server landed stays the server's. The slot is looked up again after each call. GT.
+	 */
+	CADENCE_API void ReviseCapturedStates(const UObject* Object, TFunctionRef<bool(uint64 Frame, FCadenceSourceState& State)> Revise);
+
 	/** Render smoothing: read what every drawing source shows before a correction, so the jump the correction makes can be faded out of view instead of snapping. */
 	CADENCE_API void BeginVisualCorrection();
 

@@ -1,0 +1,590 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CadenceEntityStateSource.h"
+
+#include "CadencePredictsTickSubsystem.h"
+#include "Cadence/CadenceSubsystem.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+
+static bool GEnableExternalPoseCache = true;
+static FAutoConsoleVariableRef CVarEnableExternalPoseCache(TEXT("cadence.ExternalPoseCache"), GEnableExternalPoseCache,
+	TEXT("A pawn root its CMC moves on the owning client records, per frame, the poses its <predicts> phases read and the CMC move they belong to: ")
+	TEXT("a resim poses it per phase as it read, and a CMC correction shifts the recorded poses onto the corrected moves."),
+	ECVF_Default);
+
+namespace
+{
+	constexpr uint8 MovementSlotVersion = 1;
+
+	enum EMovementSlotFlags : uint8
+	{
+		MovementSlotHasMoveKey = 1 << 0,
+		MovementSlotDiscontinuous = 1 << 1,
+	};
+
+	// Mapping selects the first slot at or past the server instant; contiguous stamped history normally brackets it with the preceding slot. Stop if history cannot bracket it.
+	constexpr int32 MaxPartialStepSlotsBack = 8;
+
+	void WriteOptionalKey(FArchive& Ar, const TOptional<double>& Key)
+	{
+		uint8 bHasKey = Key.IsSet() ? 1 : 0;
+		Ar << bHasKey;
+		if (bHasKey)
+		{
+			double Value = *Key;
+			Ar << Value;
+		}
+	}
+
+	TOptional<double> ReadOptionalKey(FArchive& Ar)
+	{
+		uint8 bHasKey = 0;
+		Ar << bHasKey;
+		if (bHasKey == 0)
+		{
+			return {};
+		}
+		double Value = 0.0;
+		Ar << Value;
+		return Value;
+	}
+
+	// Identity, the common case, costs one byte.
+	void WriteDependent(FArchive& Ar, const FTransform& Dependent)
+	{
+		uint8 bHasDependent = Dependent.Equals(FTransform::Identity) ? 0 : 1;
+		Ar << bHasDependent;
+		if (bHasDependent)
+		{
+			FVector Location = Dependent.GetLocation();
+			FQuat Rotation = Dependent.GetRotation();
+			FVector Scale = Dependent.GetScale3D();
+			Ar << Location << Rotation << Scale;
+		}
+	}
+
+	FTransform ReadDependent(FArchive& Ar)
+	{
+		uint8 bHasDependent = 0;
+		Ar << bHasDependent;
+		if (bHasDependent == 0)
+		{
+			return FTransform::Identity;
+		}
+		FVector Location;
+		FQuat Rotation;
+		FVector Scale;
+		Ar << Location << Rotation << Scale;
+		return FTransform(Rotation, Location, Scale);
+	}
+
+	// Applies a world-space shift to a pose that was relative to Dependent when sampled.
+	void ShiftLocalPose(const FTransform& Dependent, const FVector& Translation, const FQuat& Rotation, FVector& Location, FQuat& LocalRotation)
+	{
+		FTransform Global = FTransform(LocalRotation, Location) * Dependent;
+		Global.SetLocation(Global.GetLocation() + Translation);
+		Global.SetRotation((Rotation * Global.GetRotation()).GetNormalized());
+		const FTransform Local = Global.GetRelativeTransform(Dependent);
+		Location = Local.GetLocation();
+		LocalRotation = Local.GetRotation();
+	}
+
+}
+
+void FCadenceEntityTransformStateSource::FMovementSlot::Write(TArray<uint8>& OutBytes) const
+{
+	OutBytes.Reset();
+	FMemoryWriter Writer(OutBytes);
+
+	uint8 Version = MovementSlotVersion;
+	Writer << Version;
+
+	uint8 Flags = static_cast<uint8>((MoveKey.IsSet() ? MovementSlotHasMoveKey : 0) | (bDiscontinuous ? MovementSlotDiscontinuous : 0));
+	Writer << Flags;
+	if (MoveKey.IsSet())
+	{
+		double Key = *MoveKey;
+		Writer << Key;
+	}
+
+	FVector Location = PredictedLocation;
+	FQuat Rotation = PredictedRotation;
+	Writer << Location << Rotation;
+	WriteDependent(Writer, Dependent);
+
+	uint8 NumPhasePoses = static_cast<uint8>(FMath::Min(PhasePoses.Num(), 255));
+	Writer << NumPhasePoses;
+	for (int32 Index = 0; Index < NumPhasePoses; ++Index)
+	{
+		const FMovementPose& Pose = PhasePoses[Index];
+		uint8 Phase = static_cast<uint8>(Pose.Phase);
+		FVector PoseLocation = Pose.Location;
+		FQuat PoseRotation = Pose.Rotation;
+		Writer << Phase << PoseLocation << PoseRotation;
+		WriteDependent(Writer, Pose.Dependent);
+		WriteOptionalKey(Writer, Pose.MoveKey);
+	}
+}
+
+bool FCadenceEntityTransformStateSource::FMovementSlot::Read(TConstArrayView<uint8> Bytes)
+{
+	*this = FMovementSlot();
+	if (Bytes.IsEmpty())
+	{
+		return false;
+	}
+
+	FMemoryReaderView Reader(Bytes);
+	uint8 Version = 0;
+	Reader << Version;
+	if (Version != MovementSlotVersion)
+	{
+		return false;
+	}
+
+	uint8 Flags = 0;
+	Reader << Flags;
+	if (Flags & MovementSlotHasMoveKey)
+	{
+		double Key = 0.0;
+		Reader << Key;
+		MoveKey = Key;
+	}
+	bDiscontinuous = (Flags & MovementSlotDiscontinuous) != 0;
+
+	Reader << PredictedLocation << PredictedRotation;
+	Dependent = ReadDependent(Reader);
+
+	uint8 NumPhasePoses = 0;
+	Reader << NumPhasePoses;
+	PhasePoses.Reserve(NumPhasePoses);
+	for (int32 Index = 0; Index < NumPhasePoses && !Reader.IsError(); ++Index)
+	{
+		FMovementPose& Pose = PhasePoses.AddDefaulted_GetRef();
+		uint8 Phase = 0;
+		Reader << Phase << Pose.Location << Pose.Rotation;
+		Pose.Phase = static_cast<ETickingGroup>(Phase);
+		Pose.Dependent = ReadDependent(Reader);
+		Pose.MoveKey = ReadOptionalKey(Reader);
+	}
+
+	if (Reader.IsError())
+	{
+		*this = FMovementSlot();
+		return false;
+	}
+	return true;
+}
+
+FCadenceEntityTransformStateSource::FCadenceEntityTransformStateSource(verse::transform_component* InTransform, verse::possessable_component* InPossessable)
+	: Transform(InTransform)
+	, Possessable(InPossessable)
+{
+	ResolveMovement();
+}
+
+FCadenceEntityTransformStateSource::~FCadenceEntityTransformStateSource()
+{
+	if (UCadencePredictsTickSubsystem* PredictsTick = Movement ? Movement->PredictsTick.Get() : nullptr)
+	{
+		PredictsTick->OnPhaseHandlersBegin().Remove(Movement->PhaseHandlersBeginHandle);
+		PredictsTick->OnPhaseHandlersEnd().Remove(Movement->PhaseHandlersEndHandle);
+	}
+}
+
+void FCadenceEntityTransformStateSource::ResolveMovement() const
+{
+	const verse::transform_component* TransformComponent = Transform.Get();
+	const UWorld* World = TransformComponent ? TransformComponent->GetWorld() : nullptr;
+	if (Movement || World == nullptr || !World->IsNetMode(NM_Client))
+	{
+		return;
+	}
+
+	const verse::entity* Entity = TransformComponent->GetEntity();
+	TUniquePtr<FCadenceCharacterMovementPredictor> Predictor = Entity ? FCadenceCharacterMovementPredictor::Create(*Entity) : nullptr;
+	if (!Predictor)
+	{
+		return;
+	}
+
+	Movement = MakeUnique<FMovementTracking>();
+	Movement->Predictor = MoveTemp(Predictor);
+	Movement->Predictor->OnCorrectionApplied.BindRaw(this, &FCadenceEntityTransformStateSource::HandleCorrectionApplied);
+	if (UCadencePredictsTickSubsystem* PredictsTick = World->GetSubsystem<UCadencePredictsTickSubsystem>())
+	{
+		Movement->PredictsTick = PredictsTick;
+		Movement->PhaseHandlersBeginHandle = PredictsTick->OnPhaseHandlersBegin().AddRaw(this, &FCadenceEntityTransformStateSource::HandlePhaseHandlersBegin);
+		Movement->PhaseHandlersEndHandle = PredictsTick->OnPhaseHandlersEnd().AddRaw(this, &FCadenceEntityTransformStateSource::HandlePhaseHandlersEnd);
+	}
+}
+
+bool FCadenceEntityTransformStateSource::IsRecordingMovement() const
+{
+	const verse::transform_component* TransformComponent = Transform.Get();
+	return GEnableExternalPoseCache && Movement && TransformComponent && !TransformComponent->AllowsPredictsWrites() && Movement->Predictor->IsPredicting();
+}
+
+void FCadenceEntityTransformStateSource::SaveOpaqueState_GameThread(TArray<uint8>& OutBytes) const
+{
+	ResolveMovement();
+
+	const verse::transform_component* TransformComponent = Transform.Get();
+	if (TransformComponent == nullptr || !IsRecordingMovement())
+	{
+		if (Movement)
+		{
+			Movement->PendingPhasePoses.Reset();
+			Movement->LastCapturedLocation.Reset();
+			Movement->LastCapturedFrame = TNumericLimits<uint64>::Max();
+		}
+		return;
+	}
+
+	FMovementSlot Slot;
+	Slot.MoveKey = Movement->Predictor->GetMoveKey();
+	const FTransform Predicted = Movement->Predictor->GetPredictedPose();
+	Slot.PredictedLocation = Predicted.GetLocation();
+	Slot.PredictedRotation = Predicted.GetRotation();
+	Slot.Dependent = TransformComponent->GetDependentTransform();
+
+	const UWorld* World = TransformComponent->GetWorld();
+	const uint64 Frame = UCadenceSubsystem::GetCadenceFrameNumber(World);
+	if (Movement->LastCapturedLocation.IsSet())
+	{
+		Slot.bDiscontinuous = FVector::Distance(Slot.PredictedLocation, *Movement->LastCapturedLocation) > Movement->Predictor->GetMaxTravel(World->GetDeltaSeconds());
+	}
+	Movement->LastCapturedLocation = Slot.PredictedLocation;
+	Movement->LastCapturedFrame = Frame + 1;
+
+	if (Movement->PendingFrame == Frame)
+	{
+		Slot.PhasePoses = MoveTemp(Movement->PendingPhasePoses);
+	}
+	Movement->PendingPhasePoses.Reset();
+
+	Slot.Write(OutBytes);
+}
+
+void FCadenceEntityTransformStateSource::HandlePhaseHandlersBegin(ETickingGroup Phase) const
+{
+	const verse::transform_component* TransformComponent = Transform.Get();
+	const UWorld* World = TransformComponent ? TransformComponent->GetWorld() : nullptr;
+	const UCadenceSubsystem* Cadence = World ? World->GetSubsystem<UCadenceSubsystem>() : nullptr;
+	if (Cadence == nullptr || !IsRecordingMovement())
+	{
+		return;
+	}
+
+	if (Cadence->IsPartialStepActive())
+	{
+		// The step's handlers read the pose at the server's instant; HandlePhaseHandlersEnd puts the pose the phase found back.
+		if (!Movement->PartialStepEntryPose.IsSet())
+		{
+			const FTransform Local = TransformComponent->GetLocalFTransform();
+			FMovementPose& Entry = Movement->PartialStepEntryPose.Emplace();
+			Entry.Location = Local.GetLocation();
+			Entry.Rotation = Local.GetRotation();
+		}
+		if (!PosePartialStep())
+		{
+			Movement->PartialStepEntryPose.Reset();
+		}
+	}
+	else if (UCadenceSubsystem::IsResimulatingFrame(World))
+	{
+		PoseReplayedPhase(Phase);
+	}
+	else
+	{
+		const uint64 Frame = Cadence->GetCadenceFrameNumber();
+		if (Movement->PendingFrame != Frame)
+		{
+			Movement->PendingPhasePoses.Reset();
+			Movement->PendingFrame = Frame;
+		}
+
+		const FTransform Local = TransformComponent->GetLocalFTransform();
+		FMovementPose Pose;
+		Pose.Phase = Phase;
+		Pose.Location = Local.GetLocation();
+		Pose.Rotation = Local.GetRotation();
+		Pose.Dependent = TransformComponent->GetDependentTransform();
+		Pose.MoveKey = Movement->Predictor->GetMoveKey();
+
+		// The move has to match too, since a correction can shift the poses of two moves differently.
+		const FMovementPose* Previous = Movement->PendingPhasePoses.IsEmpty() ? nullptr : &Movement->PendingPhasePoses.Last();
+		if (Previous == nullptr || !Previous->Location.Equals(Pose.Location) || !Previous->Rotation.Equals(Pose.Rotation) || !Previous->Dependent.Equals(Pose.Dependent)
+			|| Previous->MoveKey != Pose.MoveKey)
+		{
+			Movement->PendingPhasePoses.Add(Pose);
+		}
+	}
+}
+
+// Keyed to the saved pose alone: whatever gates changed while the handlers ran, a pose that was moved for the step goes back.
+void FCadenceEntityTransformStateSource::HandlePhaseHandlersEnd(ETickingGroup Phase) const
+{
+	if (Movement && Movement->PartialStepEntryPose.IsSet())
+	{
+		SetLocalPose(Movement->PartialStepEntryPose->Location, Movement->PartialStepEntryPose->Rotation);
+		Movement->PartialStepEntryPose.Reset();
+	}
+}
+
+// Frame F's phase poses sit in slot F + 1, the slot its capture wrote. A phase with no pose of its own keeps the latest earlier one; the frame's start came from slot F.
+void FCadenceEntityTransformStateSource::PoseReplayedPhase(ETickingGroup Phase) const
+{
+	const verse::transform_component* TransformComponent = Transform.Get();
+	const UWorld* World = TransformComponent->GetWorld();
+	const uint64 Frame = UCadenceSubsystem::GetCadenceFrameNumber(World);
+	if (!Movement->ReplayedFrame.IsSet() || *Movement->ReplayedFrame != Frame)
+	{
+		TArray<uint8> Bytes;
+		const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World);
+		if (StateCache == nullptr || !StateCache->ReadOpaqueState(TransformComponent, Frame + 1, Bytes))
+		{
+			Bytes.Reset();
+		}
+		Movement->ReplayedSlot.Read(Bytes);
+		Movement->ReplayedFrame = Frame;
+	}
+
+	const FMovementPose* Pose = nullptr;
+	for (const FMovementPose& Candidate : Movement->ReplayedSlot.PhasePoses)
+	{
+		if (Candidate.Phase > Phase)
+		{
+			break;
+		}
+		Pose = &Candidate;
+	}
+	if (Pose)
+	{
+		SetLocalPose(Pose->Location, Pose->Rotation);
+	}
+}
+
+// The step runs from the server's instant to the slot it aligns, with the world delta as its length; the transform takes the pose between the slots bracketing that instant. False when no slot brackets it.
+bool FCadenceEntityTransformStateSource::PosePartialStep() const
+{
+	const verse::transform_component* TransformComponent = Transform.Get();
+	const UWorld* World = TransformComponent->GetWorld();
+	const UCadenceSubsystem* Cadence = World->GetSubsystem<UCadenceSubsystem>();
+	const UCadenceStateCacheSubsystem* StateCache = UCadenceStateCacheSubsystem::GetActiveFor(World);
+	const double StepSeconds = UCadenceSubsystem::GetPhysicsStepSeconds(World);
+	const int64 EndStamp = Cadence->GetReplayedFrameStamp();
+	if (StateCache == nullptr || StepSeconds <= 0.0 || EndStamp == INDEX_NONE)
+	{
+		return false;
+	}
+
+	const uint64 SlotFrame = Cadence->GetCadenceFrameNumber() + 1;
+	const FCadenceFrameMeta* EndMeta = StateCache->FindFrameMeta(SlotFrame);
+	const FCadenceFrameMeta* FrameMeta = StateCache->FindFrameMeta(SlotFrame - 1);
+	if ((EndMeta == nullptr || EndMeta->ServerStamp == INDEX_NONE) && (FrameMeta == nullptr || FrameMeta->ServerStamp == INDEX_NONE))
+	{
+		return false;
+	}
+
+	// The partial delta ends at the raw physics clock, not the packed stamp; the live slot's end is its start plus the measured clock advance.
+	const double EndSteps = (EndMeta != nullptr && EndMeta->ServerStamp != INDEX_NONE)
+		? static_cast<double>(EndMeta->ServerStamp) + EndMeta->CarrySeconds / StepSeconds
+		: static_cast<double>(FrameMeta->ServerStamp) + (FrameMeta->CarrySeconds + FrameMeta->FrameDt) / StepSeconds;
+	const double StartSteps = EndSteps - static_cast<double>(World->GetDeltaSeconds()) / StepSeconds;
+
+	FCadenceSourceState After;
+	if (!StateCache->ReadCapturedState(TransformComponent, SlotFrame, After))
+	{
+		return false;
+	}
+	double AfterSteps = EndSteps;
+
+	FCadenceSourceState Before;
+	double BeforeSteps = 0.0;
+	bool bBracketed = false;
+	for (int32 Back = 1; Back <= MaxPartialStepSlotsBack && static_cast<uint64>(Back) <= SlotFrame; ++Back)
+	{
+		const uint64 Frame = SlotFrame - Back;
+		const FCadenceFrameMeta* Meta = StateCache->FindFrameMeta(Frame);
+		FCadenceSourceState State;
+		if (Meta == nullptr || Meta->ServerStamp == INDEX_NONE || !StateCache->ReadCapturedState(TransformComponent, Frame, State))
+		{
+			break;
+		}
+
+		const double Steps = static_cast<double>(Meta->ServerStamp) + Meta->CarrySeconds / StepSeconds;
+		if (Steps <= StartSteps)
+		{
+			Before = MoveTemp(State);
+			BeforeSteps = Steps;
+			bBracketed = true;
+			break;
+		}
+		After = MoveTemp(State);
+		AfterSteps = Steps;
+	}
+	if (!bBracketed)
+	{
+		UE_LOGF(LogCadenceExternalPose, Verbose, "%ls has no captured pose before the partial step's instant %.3f (slot %llu).", *GetDebugName(), StartSteps,
+			static_cast<unsigned long long>(SlotFrame));
+		return false;
+	}
+
+	FMovementSlot AfterSlot;
+	AfterSlot.Read(After.Opaque);
+	if (AfterSlot.bDiscontinuous || AfterSteps <= BeforeSteps)
+	{
+		return SetLocalPose(Before.Summary.X, Before.Summary.R);
+	}
+	const double Alpha = FMath::Clamp((StartSteps - BeforeSteps) / (AfterSteps - BeforeSteps), 0.0, 1.0);
+	return SetLocalPose(FMath::Lerp(Before.Summary.X, After.Summary.X, Alpha), FQuat::Slerp(Before.Summary.R, After.Summary.R, Alpha).GetNormalized());
+}
+
+// Each corrected move's end is compared with the CMC pose the slot ending that move recorded; the recorded poses from the acknowledged move onward take the shift of their move, interpolated between moves and clamped past the ends, each through the dependent transform it was sampled against.
+void FCadenceEntityTransformStateSource::HandleCorrectionApplied(const FCadenceCharacterMovementPredictor::FCorrection& Correction) const
+{
+	verse::transform_component* TransformComponent = Transform.Get();
+	UCadenceStateCacheSubsystem* StateCache = TransformComponent ? UCadenceStateCacheSubsystem::GetActiveFor(TransformComponent->GetWorld()) : nullptr;
+	if (StateCache == nullptr)
+	{
+		return;
+	}
+	Movement->ReplayedFrame.Reset();
+
+	struct FMoveShift
+	{
+		double Key = 0.0;
+		FVector Translation = FVector::ZeroVector;
+		FQuat Rotation = FQuat::Identity;
+	};
+	TArray<FMoveShift, TInlineAllocator<16>> MoveShifts;
+
+	auto IsCorrected = [&Correction](const TOptional<double>& MoveKey)
+	{
+		return MoveKey.IsSet() && *MoveKey >= Correction.AckedMoveKey;
+	};
+
+	// Newest first, down to the first slot that ends a move older than the correction.
+	StateCache->ReviseCapturedStates(TransformComponent, [&Correction, &MoveShifts, &IsCorrected](uint64 Frame, FCadenceSourceState& State)
+		{
+			FMovementSlot Slot;
+			if (!Slot.Read(State.Opaque) || !Slot.MoveKey.IsSet())
+			{
+				return true;
+			}
+			if (!IsCorrected(Slot.MoveKey))
+			{
+				return false;
+			}
+			for (const FCadenceCharacterMovementPredictor::FMove& Move : Correction.Moves)
+			{
+				const bool bShiftKnown = MoveShifts.ContainsByPredicate([&Move](const FMoveShift& Shift)
+					{
+						return Shift.Key == Move.Key;
+					});
+				if (Move.Key == *Slot.MoveKey && !bShiftKnown)
+				{
+					MoveShifts.Add({ Move.Key, Move.Location - Slot.PredictedLocation, (Move.Rotation * Slot.PredictedRotation.Inverse()).GetNormalized() });
+				}
+			}
+			return true;
+		});
+	if (MoveShifts.IsEmpty())
+	{
+		return;
+	}
+	MoveShifts.Sort([](const FMoveShift& A, const FMoveShift& B)
+		{
+			return A.Key < B.Key;
+		});
+
+	auto ShiftFor = [&MoveShifts](double MoveKey, FVector& OutTranslation, FQuat& OutRotation)
+	{
+		const FMoveShift* Before = &MoveShifts[0];
+		const FMoveShift* After = &MoveShifts.Last();
+		for (const FMoveShift& MoveShift : MoveShifts)
+		{
+			if (MoveShift.Key <= MoveKey)
+			{
+				Before = &MoveShift;
+			}
+			if (MoveShift.Key >= MoveKey)
+			{
+				After = &MoveShift;
+				break;
+			}
+		}
+
+		OutTranslation = Before->Translation;
+		OutRotation = Before->Rotation;
+		if (After->Key > Before->Key)
+		{
+			const double Alpha = (MoveKey - Before->Key) / (After->Key - Before->Key);
+			OutTranslation = FMath::Lerp(Before->Translation, After->Translation, Alpha);
+			OutRotation = FQuat::Slerp(Before->Rotation, After->Rotation, Alpha).GetNormalized();
+		}
+	};
+
+	int32 ShiftedPoses = 0;
+	double MaxShift = 0.0;
+	auto ShiftPose = [&ShiftFor, &ShiftedPoses, &MaxShift](const FTransform& Dependent, double MoveKey, FVector& Location, FQuat& Rotation)
+	{
+		FVector Translation;
+		FQuat RotationShift;
+		ShiftFor(MoveKey, Translation, RotationShift);
+		ShiftLocalPose(Dependent, Translation, RotationShift, Location, Rotation);
+		++ShiftedPoses;
+		MaxShift = FMath::Max(MaxShift, Translation.Size());
+	};
+
+	for (FMovementPose& Pose : Movement->PendingPhasePoses)
+	{
+		if (IsCorrected(Pose.MoveKey))
+		{
+			ShiftPose(Pose.Dependent, *Pose.MoveKey, Pose.Location, Pose.Rotation);
+		}
+	}
+
+	FMovementTracking& Tracking = *Movement;
+	StateCache->ReviseCapturedStates(TransformComponent, [&IsCorrected, &ShiftFor, &ShiftPose, &Tracking](uint64 Frame, FCadenceSourceState& State)
+		{
+			FMovementSlot Slot;
+			if (!Slot.Read(State.Opaque) || !Slot.MoveKey.IsSet())
+			{
+				return true;
+			}
+			if (!IsCorrected(Slot.MoveKey))
+			{
+				return false;
+			}
+
+			ShiftPose(Slot.Dependent, *Slot.MoveKey, State.Summary.X, State.Summary.R);
+
+			FVector Translation;
+			FQuat RotationShift;
+			ShiftFor(*Slot.MoveKey, Translation, RotationShift);
+			Slot.PredictedLocation += Translation;
+			Slot.PredictedRotation = (RotationShift * Slot.PredictedRotation).GetNormalized();
+			if (Frame == Tracking.LastCapturedFrame)
+			{
+				Tracking.LastCapturedLocation = Slot.PredictedLocation;
+			}
+
+			for (FMovementPose& Pose : Slot.PhasePoses)
+			{
+				if (IsCorrected(Pose.MoveKey))
+				{
+					ShiftPose(Pose.Dependent, *Pose.MoveKey, Pose.Location, Pose.Rotation);
+				}
+			}
+			Slot.Write(State.Opaque);
+			return true;
+		});
+
+	UE_LOGF(LogCadenceExternalPose, Verbose, "%ls's movement applied a correction at move %.4f: moves=%d shifted=%d maxShiftCm=%.3f",
+		*GetDebugName(), Correction.AckedMoveKey, MoveShifts.Num(), ShiftedPoses, MaxShift);
+}

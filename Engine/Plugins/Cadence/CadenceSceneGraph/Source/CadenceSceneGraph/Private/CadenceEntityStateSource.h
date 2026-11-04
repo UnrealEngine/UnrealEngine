@@ -3,7 +3,10 @@
 #pragma once
 
 #include "Cadence/CadenceStateCacheSubsystem.h"
+#include "CadenceCharacterMovementPredictor.h"
 #include "Containers/Set.h"
+#include "Delegates/IDelegateInstance.h"
+#include "Engine/EngineBaseTypes.h"
 #include "Entity.h"
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
@@ -12,10 +15,12 @@
 #include "PhysicsEngine/BodyInstance.h"
 #include "PossessableComponent.h"
 #include "RigidBodyComponent.h"
+#include "Templates/UniquePtr.h"
 #include "TransformEntityComponent.h"
 #include "UObject/WeakObjectPtr.h"
 
 class APlayerState;
+class UCadencePredictsTickSubsystem;
 
 namespace UE::CadenceSceneGraph
 {
@@ -106,15 +111,21 @@ namespace UE::CadenceSceneGraph
 	}
 }
 
-/** ICadenceStateSource over a SceneGraph entity's transform_component. Caches the LOCAL transform, the space transform_component replicates in, so neither the compare nor a restore needs parent maths; transform only, velocity is not part of an entity's state. */
+/**
+ * ICadenceStateSource over a SceneGraph entity's transform_component. Caches the LOCAL transform, the space transform_component replicates in, so neither the compare nor a restore needs parent maths; transform only, velocity is not part of an entity's state.
+ *
+ * A pawn root a CMC moves on the owning client is played back from its own captures (no <predicts> write ever marks it, see
+ * transform_component::AllowsPredictsWrites). Beyond the summary, each slot of such a transform records the poses the frame's <predicts>
+ * phases read, the CMC move they belong to and where the CMC was: a replayed frame poses the transform per phase as it read in the forward
+ * frame, a partial step interpolates between slots, and a CMC correction shifts the recorded history onto the corrected moves.
+ */
 class FCadenceEntityTransformStateSource : public ICadenceStateSource
 {
 public:
-	FCadenceEntityTransformStateSource(verse::transform_component* InTransform, verse::possessable_component* InPossessable)
-		: Transform(InTransform)
-		, Possessable(InPossessable)
-	{
-	}
+	FCadenceEntityTransformStateSource(verse::transform_component* InTransform, verse::possessable_component* InPossessable);
+	virtual ~FCadenceEntityTransformStateSource() override;
+
+	virtual void SaveOpaqueState_GameThread(TArray<uint8>& OutBytes) const override;
 
 	virtual bool ReadState_GameThread(FCadenceBodyState& OutState) const override
 	{
@@ -135,16 +146,7 @@ public:
 	/** Keeps the current scale: only translation and rotation are cached and compared. */
 	virtual bool RestoreState_GameThread(const FCadenceBodyState& State) override
 	{
-		verse::transform_component* TransformComponent = Transform.Get();
-		if (TransformComponent == nullptr)
-		{
-			return false;
-		}
-		FTransform Local = TransformComponent->GetLocalFTransform();
-		Local.SetLocation(State.X);
-		Local.SetRotation(State.R);
-		TransformComponent->SetLocalFTransform(Local);
-		return true;
+		return SetLocalPose(State.X, State.R);
 	}
 
 	virtual bool IsValid_GameThread() const override
@@ -318,6 +320,78 @@ public:
 	}
 
 private:
+	bool SetLocalPose(const FVector& Location, const FQuat& Rotation) const
+	{
+		verse::transform_component* TransformComponent = Transform.Get();
+		if (TransformComponent == nullptr)
+		{
+			return false;
+		}
+		FTransform Local = TransformComponent->GetLocalFTransform();
+		Local.SetLocation(Location);
+		Local.SetRotation(Rotation);
+		TransformComponent->SetLocalFTransform(Local);
+		return true;
+	}
+
+	// A local pose the transform had, with the transform it was relative to when sampled (transform_component's dependent transform) and the CMC move it belonged to.
+	struct FMovementPose
+	{
+		ETickingGroup Phase = TG_PrePhysics;
+		FVector Location = FVector::ZeroVector;
+		FQuat Rotation = FQuat::Identity;
+		FTransform Dependent = FTransform::Identity;
+		TOptional<double> MoveKey;
+	};
+
+	// What a slot's opaque state holds for a CMC-moved transform: the move and CMC pose the slot ends, what its summary is relative to, and the phase poses of the frame that produced it.
+	struct FMovementSlot
+	{
+		TOptional<double> MoveKey;
+		FVector PredictedLocation = FVector::ZeroVector;
+		FQuat PredictedRotation = FQuat::Identity;
+		FTransform Dependent = FTransform::Identity;
+
+		// Farther from the previous slot than the CMC can travel in a frame, so nothing interpolates into it.
+		bool bDiscontinuous = false;
+
+		// In phase order. A phase that read the same pose from the same move as the phase before it gets no entry.
+		TArray<FMovementPose, TInlineAllocator<2>> PhasePoses;
+
+		void Write(TArray<uint8>& OutBytes) const;
+		bool Read(TConstArrayView<uint8> Bytes);
+	};
+
+	// Allocated once the entity resolves to a pawn root a CMC moves on this client: the movement, the frame being recorded and the slot a resim is replaying.
+	struct FMovementTracking
+	{
+		TUniquePtr<FCadenceCharacterMovementPredictor> Predictor;
+		TWeakObjectPtr<UCadencePredictsTickSubsystem> PredictsTick;
+		FDelegateHandle PhaseHandlersBeginHandle;
+		FDelegateHandle PhaseHandlersEndHandle;
+
+		// The local pose a partial step's phase found the transform in, put back when the phase's handlers are done: the step aligns server state, and the transform holds none.
+		TOptional<FMovementPose> PartialStepEntryPose;
+
+		TArray<FMovementPose, TInlineAllocator<2>> PendingPhasePoses;
+		uint64 PendingFrame = TNumericLimits<uint64>::Max();
+
+		// The CMC location the last capture recorded and the slot it went to, the baseline the next capture's discontinuity is judged from; a correction that revises that slot revises the baseline with it.
+		TOptional<FVector> LastCapturedLocation;
+		uint64 LastCapturedFrame = TNumericLimits<uint64>::Max();
+
+		TOptional<uint64> ReplayedFrame;
+		FMovementSlot ReplayedSlot;
+	};
+
+	void ResolveMovement() const;
+	bool IsRecordingMovement() const;
+	void HandlePhaseHandlersBegin(ETickingGroup Phase) const;
+	void HandlePhaseHandlersEnd(ETickingGroup Phase) const;
+	void PoseReplayedPhase(ETickingGroup Phase) const;
+	bool PosePartialStep() const;
+	void HandleCorrectionApplied(const FCadenceCharacterMovementPredictor::FCorrection& Correction) const;
+
 	/** The entity's own mesh body only: child entities with bodies are not tracked through this source. */
 	FBodyInstance* FindBodyInScene(verse::mesh_component*& OutMesh) const
 	{
@@ -338,4 +412,7 @@ private:
 	TWeakObjectPtr<verse::transform_component> Transform;
 	TWeakObjectPtr<verse::possessable_component> Possessable;
 	uint64 LastPredictedWriteFrame = TNumericLimits<uint64>::Max();
+
+	// CMC-only recording state, allocated when the root actor association resolves; a client capture looks again while it hasn't.
+	mutable TUniquePtr<FMovementTracking> Movement;
 };

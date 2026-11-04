@@ -24,6 +24,12 @@ static FAutoConsoleVariableRef CVarEqualityToleranceActorToEntity(TEXT("ActorEnt
 bool CVar_AllowEntityToActorOnClient = false;
 static FAutoConsoleVariableRef CVarAllowEntityToActorOnClient(TEXT("ActorEntity.TransformBridge.AllowEntityToActorOnClient"), CVar_AllowEntityToActorOnClient, TEXT(""), ECVF_Default);
 
+static bool CVar_PreservePendingEntityWrites = true;
+static FAutoConsoleVariableRef CVarPreservePendingEntityWrites(TEXT("ActorEntity.TransformBridge.PreservePendingEntityWrites"), CVar_PreservePendingEntityWrites,
+	TEXT("Where the entity->actor push is bound (authority by default), actor movement doesn't overwrite an entity transform write the push hasn't applied yet, ")
+	TEXT("and a push that moves an externally driven transform farther than its velocity and bounds explain lands as a teleport."),
+	ECVF_Default);
+
 void FTransformComponentBridge::Initialize(TNotNull<UObject*> InObject, TNotNull<verse::entity*> InEntity)
 {
 	FActorEntityBridge::Initialize(InObject, InEntity);
@@ -76,6 +82,7 @@ void FTransformComponentBridge::Bind()
 			FUpdateDependencies Deps;
 			Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
 			UpdateTransformConnector = UWorldExecutionSubsystem::GetPrePhysicsTransformUpdatedOrGlobal(SceneComponent->GetWorld()).RegisterFunction(TEXT("TransformBridgeComponent.UpdateTransformConnector"), MoveTemp(UpdateTransformFn), Deps);
+			SyncedEntitySignalSerial = GetEntitySignalSerial();
 		}
 	}
 }
@@ -106,11 +113,27 @@ void FTransformComponentBridge::OnEntityComponentTransformChanged()
 
 	if (TransformComponent.IsValid() && SceneComponent.IsValid())
 	{
+		// Read before the push, so an entity write made by something reacting to the actor's move still counts as pending.
+		SyncedEntitySignalSerial = GetEntitySignalSerial();
+
 		FTransform NewTransform = TransformComponent->GetGlobalFTransform();
 		NewTransform.AddToTranslation(-TransformOffset);
 		if (!SceneComponent->GetComponentTransform().Equals(NewTransform, CVar_EqualityTolerance_EntityToActor))
 		{
-			SceneComponent->SetWorldTransform(NewTransform);
+			// A jump farther than the component's own movement can carry it in a frame is applied as a teleport.
+			AActor* Actor = SceneComponent->GetOwner();
+			const UWorld* World = SceneComponent->GetWorld();
+			const bool bCanTeleport = CVar_PreservePendingEntityWrites && Actor && World && !TransformComponent->AllowsPredictsWrites();
+			const double ExplainedDistance = bCanTeleport ? SceneComponent->GetComponentVelocity().Size() * World->GetDeltaSeconds() + SceneComponent->Bounds.SphereRadius : 0.0;
+			if (bCanTeleport && FVector::Distance(SceneComponent->GetComponentLocation(), NewTransform.GetLocation()) > ExplainedDistance)
+			{
+				SceneComponent->SetWorldTransform(NewTransform, false, nullptr, ETeleportType::TeleportPhysics);
+				Actor->TeleportSucceeded(false);
+			}
+			else
+			{
+				SceneComponent->SetWorldTransform(NewTransform);
+			}
 		}
 	}
 }
@@ -125,7 +148,18 @@ void FTransformComponentBridge::OnActorComponentTransformChanged(USceneComponent
 		NewTransform.AddToTranslation(TransformOffset);
 		if (!TransformComponent->GetGlobalFTransform().Equals(NewTransform, CVar_EqualityTolerance_ActorToEntity))
 		{
+			// The entity write wins, and the push it signaled applies it to the actor.
+			if (CVar_PreservePendingEntityWrites && HasPendingEntityWrite())
+			{
+				return;
+			}
+
 			TransformComponent->SetGlobalFTransform(NewTransform);
+		}
+
+		if (UpdateTransformConnector.IsConnected())
+		{
+			SyncedEntitySignalSerial = GetEntitySignalSerial();
 		}
 	}
 }
@@ -167,6 +201,16 @@ void FTransformComponentBridge::RefreshTransformOffset()
 	}
 
 	TransformOffset = FVector(0.0, 0.0, -HalfHeight);
+}
+
+bool FTransformComponentBridge::HasPendingEntityWrite() const
+{
+	return UpdateTransformConnector.IsConnected() && GetEntitySignalSerial() != SyncedEntitySignalSerial;
+}
+
+uint64 FTransformComponentBridge::GetEntitySignalSerial() const
+{
+	return FExecutionManager::Get().GetSignalSerial(TransformComponent->GetTransformChangedConnector());
 }
 
 Etransform_bridge_origin FTransformComponentBridge::FindTransformOrigin(const AActor& Actor) const

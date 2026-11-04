@@ -116,6 +116,11 @@ namespace UE::TransformUtils
 	}
 }
 
+static bool GBlockPredictsWritesToDrivenTransforms = true;
+static FAutoConsoleVariableRef CVarBlockPredictsWritesToDrivenTransforms(TEXT("SceneGraph.BlockPredictsWritesToDrivenTransforms"), GBlockPredictsWritesToDrivenTransforms,
+	TEXT("Client <predicts> code can't set a transform that something outside Scene Graph drives, such as a pawn root moved by its movement component."),
+	ECVF_Default);
+
 namespace verse 
 {
 
@@ -570,7 +575,10 @@ FTransform transform_component::GetGlobalFTransformDirect() const
 
 void transform_component::SetGlobalTransform(FVTransform const& NewGlobalTransform)
 {
-	SetGlobalFTransform(VerseSpatialMath::GetFTransform(NewGlobalTransform));
+	if (CanSetTransform())
+	{
+		SetGlobalFTransform(VerseSpatialMath::GetFTransform(NewGlobalTransform));
+	}
 }
 
 void transform_component::SetLocalFTransform(const FTransform& NewLocalTransform)
@@ -593,7 +601,20 @@ void transform_component::SetLocalFTransform(const FTransform& NewLocalTransform
 
 void transform_component::SetLocalTransform(FVTransform const& NewLocalTransform)
 {
-	SetLocalFTransform(VerseSpatialMath::GetFTransform(NewLocalTransform));
+	if (CanSetTransform())
+	{
+		SetLocalFTransform(VerseSpatialMath::GetFTransform(NewLocalTransform));
+	}
+}
+
+bool transform_component::CanSetTransform() const
+{
+	if (AllowsPredictsWrites() || !GBlockPredictsWritesToDrivenTransforms || !VersePredicts().IsRunningInClientPredictsContext())
+	{
+		return true;
+	}
+	UE_LOGF(LogEntity, Warning, "<predicts> code can't set the transform of %ls, which something outside Scene Graph drives.", *GetNameSafe(GetEntity()));
+	return false;
 }
 
 void transform_component::StampReplicatedServerFrame()
@@ -1238,8 +1259,18 @@ void SceneGraph::operator_U_2eSetGlobalTransform_U(TNonNullPtr<entity> Entity, F
 		VersePredicts().ClientAbortCurrentPredictsContext();
 		return;
 	}
+	// A refused write isn't reported as a predicted write.
+	if (const transform_component* Transform = Entity->GetComponentByType<transform_component>())
+	{
+		if (!Transform->CanSetTransform())
+		{
+			return;
+		}
+	}
 	UE::SceneGraphAPI::SetGlobalFTransform(Entity, VerseSpatialMath::GetFTransform(NewGlobalTransform));
-	UE::TransformUtils::StartTrackingPredictedTransform(Entity->GetComponentByType<verse::transform_component>(), IReplicatedMovementHandler::EPredictedAccess::Write);
+
+	// Look the component up again, since the API adds one to an entity that has none.
+	UE::TransformUtils::StartTrackingPredictedTransform(Entity->GetComponentByType<transform_component>(), IReplicatedMovementHandler::EPredictedAccess::Write);
 }
 
 void SceneGraph::operator_U_2eSetLocalTransform_U(TNonNullPtr<entity> Entity, FVTransform const & NewLocalTransform)
@@ -1277,7 +1308,10 @@ void UE::SceneGraphAPI::SetGlobalFTransform(TNotNull<verse::entity*> Entity, con
 {
 	if (verse::transform_component* TransComp = Entity->GetComponentByType<verse::transform_component>())
 	{
-		SetGlobalTransformOnComponent(TransComp, NewGlobalTransform, TransformedElements, bInteractive);
+		if (TransComp->CanSetTransform())
+		{
+			SetGlobalTransformOnComponent(TransComp, NewGlobalTransform, TransformedElements, bInteractive);
+		}
 	}
 	else if (verse::entity* Parent = Entity->GetParentNative())
 	{
@@ -1305,7 +1339,10 @@ void UE::SceneGraphAPI::SetLocalFTransform(TNotNull<verse::entity*> Entity, cons
 {
 	if (verse::transform_component* TransComp = Entity->GetComponentByType<verse::transform_component>())
 	{
-		SetLocalTransformOnComponent(TransComp, NewLocalTransform, TransformedElements, bInteractive);
+		if (TransComp->CanSetTransform())
+		{
+			SetLocalTransformOnComponent(TransComp, NewLocalTransform, TransformedElements, bInteractive);
+		}
 	}
 	else
 	{

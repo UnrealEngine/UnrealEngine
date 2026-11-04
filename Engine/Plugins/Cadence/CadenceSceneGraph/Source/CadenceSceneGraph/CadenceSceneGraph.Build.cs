@@ -11,6 +11,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"ActorEntity",
 					"Core",
 					"CoreUObject",
 					"Engine",

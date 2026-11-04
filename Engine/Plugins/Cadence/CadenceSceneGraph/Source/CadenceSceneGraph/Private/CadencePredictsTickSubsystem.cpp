@@ -162,7 +162,7 @@ void UCadencePredictsTickSubsystem::RunDeliveredFunctions(float DeltaTime, ETick
 	const float ForwardDelta = Cadence->GetForwardFrameDeltaSeconds();
 	const FVerseValue Argument(static_cast<double>(ForwardDelta > 0.0f ? ForwardDelta : DeltaTime));
 	TOptional<UCadenceSubsystem::FInputDispatchCaptureScope> Capture;
-	Listenable->ForEachPredictsHandler([this, World, &Argument, bPartialStep, Cadence, &Capture](UObject* Self, FVersePredictsFunction* ClientFunction)
+	Listenable->ForEachPredictsHandler([this, World, Group, &Argument, bPartialStep, Cadence, &Capture](UObject* Self, FVersePredictsFunction* ClientFunction)
 	{
 		if (ClientFunction == nullptr || (bPartialStep && !Cadence->GetPartialStepObjects().Contains(PredictedStateOwnerOf(Self))))
 		{
@@ -170,10 +170,15 @@ void UCadencePredictsTickSubsystem::RunDeliveredFunctions(float DeltaTime, ETick
 		}
 		if (!Capture.IsSet())
 		{
+			PhaseHandlersBegin.Broadcast(Group);
 			Capture.Emplace(World);
 		}
 		ClientFunction->Invoke(Argument);
 	});
+	if (Capture.IsSet())
+	{
+		PhaseHandlersEnd.Broadcast(Group);
+	}
 }
 
 void UCadencePredictsTickSubsystem::GetReplayedHandlerObjects(TArray<UObject*>& OutObjects) const

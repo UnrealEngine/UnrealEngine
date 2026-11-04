@@ -18,6 +18,12 @@ class UCadenceSubsystem;
  */
 DECLARE_DELEGATE_RetVal_OneParam(UObject*, FCadencePredictedStateOwner, UObject* /*HandlerObject*/);
 
+// Client: a phase's <predicts> handlers are about to run, in a forward frame, a resimulated frame or a partial step. Not raised when no handler runs.
+DECLARE_MULTICAST_DELEGATE_OneParam(FCadencePredictsPhaseHandlersBegin, ETickingGroup /*Phase*/);
+
+// Client: the phase's handlers have run. Raised once after each FCadencePredictsPhaseHandlersBegin.
+DECLARE_MULTICAST_DELEGATE_OneParam(FCadencePredictsPhaseHandlersEnd, ETickingGroup /*Phase*/);
+
 /**
  * The one owner of predicted ticking for the TickEvents phases.
  * On the server the execution phases run the <predicts> subscriptions as they run any subscription.
@@ -56,6 +62,16 @@ public:
 	/** Installs the mapping a partial step filters by: it invokes only the handlers whose tracked object it restored. */
 	void SetPredictedStateOwnerResolver(FCadencePredictedStateOwner Resolver);
 
+	FCadencePredictsPhaseHandlersBegin& OnPhaseHandlersBegin()
+	{
+		return PhaseHandlersBegin;
+	}
+
+	FCadencePredictsPhaseHandlersEnd& OnPhaseHandlersEnd()
+	{
+		return PhaseHandlersEnd;
+	}
+
 private:
 	/** The phases' keys: the engine's tick groups. */
 	static constexpr int32 NumPhaseKeys = TG_MAX;
@@ -86,4 +102,7 @@ private:
 
 	/** How a handler's object maps to the object the state cache tracks it by, unbound until the object model installs one. */
 	FCadencePredictedStateOwner PredictedStateOwnerResolver;
+
+	FCadencePredictsPhaseHandlersBegin PhaseHandlersBegin;
+	FCadencePredictsPhaseHandlersEnd PhaseHandlersEnd;
 };

@@ -1911,6 +1911,67 @@ bool UCadenceStateCacheSubsystem::ReadOpaqueState(const UObject* Object, uint64 
 	return true;
 }
 
+bool UCadenceStateCacheSubsystem::ReadCapturedState(const UObject* Object, uint64 LocalFrame, FCadenceSourceState& OutState) const
+{
+	check(IsInGameThread());
+
+	const FRegisteredSource* Reg = Sources.Find(FindSourceIdForObject(Object));
+	const FCadenceSourceState* Entry = Reg ? ReadEntry(Reg->Ring, LocalFrame) : nullptr;
+	if (Entry == nullptr)
+	{
+		return false;
+	}
+	OutState = *Entry;
+	return true;
+}
+
+void UCadenceStateCacheSubsystem::ReviseCapturedStates(const UObject* Object, TFunctionRef<bool(uint64 Frame, FCadenceSourceState& State)> Revise)
+{
+	check(IsInGameThread());
+
+	const int32 SourceId = FindSourceIdForObject(Object);
+	const FRegisteredSource* Reg = Sources.Find(SourceId);
+	if (Reg == nullptr || Reg->Ring.NewestFrame == TNumericLimits<uint64>::Max())
+	{
+		return;
+	}
+
+	/** Frame by frame from the newest, so a callout that registers or drops a source can't leave a stale slot pointer behind. */
+	const uint64 NewestFrame = Reg->Ring.NewestFrame;
+	const uint64 OldestFrame = GetOldestRestorableFrame(NewestFrame);
+	for (uint64 Frame = NewestFrame; Frame >= OldestFrame && Frame <= NewestFrame; --Frame)
+	{
+		FSourceRing* Ring = FindRing(SourceId);
+		FStateFrameEntry* Slot = Ring ? FindSlot(*Ring, Frame) : nullptr;
+		if (Slot == nullptr)
+		{
+			continue;
+		}
+
+		FCadenceSourceState Revised = Slot->State;
+		const bool bContinue = Revise(Frame, Revised);
+
+		Ring = FindRing(SourceId);
+		Slot = Ring ? FindSlot(*Ring, Frame) : nullptr;
+		if (Slot == nullptr)
+		{
+			return;
+		}
+		if (!Slot->bAuthoritative)
+		{
+			Slot->State.Summary = Revised.Summary;
+		}
+		if (!Slot->bOpaqueAuthoritative)
+		{
+			Slot->State.Opaque = MoveTemp(Revised.Opaque);
+		}
+		if (!bContinue || Frame == 0)
+		{
+			return;
+		}
+	}
+}
+
 void UCadenceStateCacheSubsystem::BeginVisualCorrection()
 {
 	check(IsInGameThread());

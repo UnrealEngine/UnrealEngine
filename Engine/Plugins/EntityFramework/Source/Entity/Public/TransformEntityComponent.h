@@ -135,7 +135,7 @@ public:
 	ENTITY_API virtual void GetEntityPackageStructuredMetadata(FPackageStructuredMetadataContext& Context) const override;
 #endif // WITH_EDITORONLY_DATA
 
-	FTransform GetDependentTransform() const;
+	ENTITY_API FTransform GetDependentTransform() const;
 
 	/** 
 	 * Used to stop replicating the LocalTransform. Useful if the transform is driven by a separate local system on the client.
@@ -145,6 +145,13 @@ public:
 
 	/** Re-enable the replication of the LocalTransform if it was previously disabled. */
 	ENTITY_API void EnableTransformReplication();
+
+	// Cleared on a transform that something outside Scene Graph drives, such as a pawn root moved by its movement component.
+	void SetAllowPredictsWrites(bool bAllow) { bAllowPredictsWrites = bAllow; }
+	bool AllowsPredictsWrites() const { return bAllowPredictsWrites; }
+
+	// Whether the current context may set this transform through Verse or the Scene Graph API. Logs a warning when it may not.
+	ENTITY_API bool CanSetTransform() const;
 
 	/** Server: set the owning entity's Iris server frame stamp to the movement handler frame of the current LocalTransform. Called on every LocalTransform write and when the entity starts replicating. */
 	void StampReplicatedServerFrame();
@@ -230,6 +237,8 @@ private:
 	bool bReevaluatingTransform:1 = false;
 	/** When enabled changes to the local transform variable will no longer be replicated. Clients will instead receive the last netupdated value when they discover the component. */
 	bool bDisableTransformReplication:1 = false;
+
+	bool bAllowPredictsWrites:1 = true;
 
 	FTransform LastDependentTransform = FTransform::Identity;
 };

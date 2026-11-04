@@ -4,6 +4,7 @@
 #include "ActorEntityComponent.h"
 #include "Bridges/LandscapeComponentBridge.h"
 #include "Bridges/ParticleSystemComponentBridge.h"
+#include "Bridges/PawnMovementBridge.h"
 #include "Bridges/PhysicsComponentBridge.h"
 #include "Bridges/PhysicsQueryConvertor.h"
 #include "Bridges/PossessableComponentBridge.h"
@@ -72,6 +73,7 @@ void UActorEntitySubsystem::PostInitialize()
 	RegisterEntityBridgeForObject<FStaticMeshComponentBridge>(this, UStaticMeshComponent::StaticClass());
 	RegisterEntityBridgeForObject<FTransformComponentBridge>(this, AActor::StaticClass());
 	//RegisterEntityBridgeForObject<FTransformComponentBridge>(this, USceneComponent::StaticClass());
+	RegisterEntityBridgeForObject<FPawnMovementBridge>(this, APawn::StaticClass());
 	RegisterEntityBridgeForObject<FTagComponentBridge>(this, AActor::StaticClass());
 	RegisterEntityBridgeForObject<FPossessableComponentBridge>(this, APawn::StaticClass(), /*bRegisterOnClients=*/false);
 	RegisterEntityBridgeForObject<FLandscapeComponentBridge>(this, ULandscapeHeightfieldCollisionComponent::StaticClass());
