@@ -8,6 +8,7 @@
 #include "Misc/Crc.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeExit.h"
 #include <atomic>
 
 using namespace UE::WebGPU;
@@ -491,6 +492,88 @@ namespace
 		default: return WGPUPrimitiveTopology_TriangleList;
 		}
 	}
+
+	/** Prewarm pipelines compiling at once. With no cap the browser's GPU main thread parses every module of the list in one
+	 *  burst at engine init, and the page's frames stop while it does (Lyra's L_Expanse, desktop tier, first visit on an
+	 *  NVIDIA L4 with Chrome 157: 390 modules, 3.7 s without a frame). With 16 in flight the same start reached READY 2.8 s
+	 *  sooner, its longest frame was 1.6 s and its render pipelines were ready 0.2 s after the request instead of 2.0 s
+	 *  (median); 8 in flight left modules and skipped draws for after READY, 32 was close to 16 */
+	TAutoConsoleVariable<int32> CVarPrewarmMaxInFlight(
+		TEXT("r.WebGPU.PrewarmMaxInFlight"), 16,
+		TEXT("Prewarm pipelines (WebGPUPrewarmRenderPipeline, WebGPUPrewarmComputePipeline) compiling at once; the others wait,")
+		TEXT(" compute ones first, and start as earlier ones finish. Draw-time pipelines are neither counted nor held. 0: no cap"),
+		ECVF_Default);
+
+	/** The waiting prewarms in list order, [0] compute and [1] render (executor only) */
+	TArray<TUniqueFunction<void()>> GPrewarmBacklog[2];
+	int32 GPrewarmBacklogNext[2] = { 0, 0 };
+	bool GPrewarmPumping = false;
+	bool GPrewarmHeld = false;   // a prewarm has waited for a slot since the backlog was last empty
+	/** Prewarm pipelines created asynchronously whose callback has not run (written on the executor only) */
+	std::atomic<int32> GPrewarmInFlight{0};
+	std::atomic<int32> GPrewarmInFlightPeak{0};
+
+	/** Starts waiting prewarms while the cap allows; render ones only once every compute one has started (a dispatch cannot
+	 *  be skipped: one that comes before its pipeline makes it synchronously). Executor; a prewarm it starts that re-enters
+	 *  returns at once */
+	void PumpPrewarms()
+	{
+		if (GPrewarmPumping)
+		{
+			return;
+		}
+		GPrewarmPumping = true;
+		const int32 Cap = CVarPrewarmMaxInFlight.GetValueOnAnyThread();
+		bool bAllStarted = true;
+		for (int32 Kind = 0; Kind < 2 && bAllStarted; ++Kind)
+		{
+			TArray<TUniqueFunction<void()>>& Backlog = GPrewarmBacklog[Kind];
+			int32& Next = GPrewarmBacklogNext[Kind];
+			while (Next < Backlog.Num() && (Cap <= 0 || GPrewarmInFlight.load() < Cap))
+			{
+				TUniqueFunction<void()> Work = MoveTemp(Backlog[Next++]);
+				Work();
+			}
+			if (Next < Backlog.Num())
+			{
+				bAllStarted = false;
+				GPrewarmHeld = true;
+			}
+			else
+			{
+				Backlog.Reset();
+				Next = 0;
+			}
+		}
+		if (bAllStarted && GPrewarmHeld)
+		{
+			GPrewarmHeld = false;
+			UE_LOGF(LogWebGPU, Display, "WebGPU prewarm: the last waiting pipeline started at %.2f s (r.WebGPU.PrewarmMaxInFlight %d, at most %d in flight)",
+				FPlatformTime::Seconds() - GStartTime, Cap, GPrewarmInFlightPeak.load());
+		}
+		GPrewarmPumping = false;
+	}
+
+	/** A recorded prewarm (executor): started now, or when a slot frees */
+	void QueuePrewarm(int32 Kind, TUniqueFunction<void()>&& Work)
+	{
+		GPrewarmBacklog[Kind].Add(MoveTemp(Work));
+		PumpPrewarms();
+	}
+
+	/** A prewarm pipeline went to the browser asynchronously (executor) */
+	void PrewarmStarted()
+	{
+		const int32 Now = GPrewarmInFlight.fetch_add(1) + 1;
+		GPrewarmInFlightPeak.store(FMath::Max(GPrewarmInFlightPeak.load(), Now));
+	}
+
+	/** Its callback ran (executor): the slot goes to the next waiting prewarm */
+	void PrewarmCalledBack()
+	{
+		GPrewarmInFlight.fetch_sub(1);
+		PumpPrewarms();
+	}
 }
 
 namespace UE::WebGPU
@@ -807,6 +890,11 @@ namespace UE::WebGPU
 				// executor's ProcessEvents while an async operation is outstanding
 				NewPipeline.bPending = true;
 				++GPendingPipelines;
+				const bool bPrewarmSlot = GInRenderPrewarm;   // r.WebGPU.PrewarmMaxInFlight
+				if (bPrewarmSlot)
+				{
+					PrewarmStarted();
+				}
 				{
 					FPipelineStats& Stats = PipelineStats();
 					const double NowS = FPlatformTime::Seconds();
@@ -822,8 +910,11 @@ namespace UE::WebGPU
 				Callback.mode = WGPUCallbackMode_AllowProcessEvents;
 		#endif
 				Callback.userdata1 = reinterpret_cast<void*>(uintptr_t(Key));
-				Callback.callback = [](WGPUCreatePipelineAsyncStatus Status, WGPURenderPipeline Pipeline, WGPUStringView Message, void* User1, void*)
+				Callback.userdata2 = bPrewarmSlot ? reinterpret_cast<void*>(uintptr_t(1)) : nullptr;
+				Callback.callback = [](WGPUCreatePipelineAsyncStatus Status, WGPURenderPipeline Pipeline, WGPUStringView Message, void* User1, void* User2)
 				{
+					// A prewarm's slot goes to the next waiting prewarm once this callback has filled the cache entry
+					ON_SCOPE_EXIT { if (User2) { PrewarmCalledBack(); } };
 					--GPendingPipelines;
 					GWebGPUExecutor.EndAsync();
 					{
@@ -986,7 +1077,7 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 	++GPrewarmQueued;
 	// The executor owns the pipeline cache and the pass state: the prewarm runs there with the recorded pass formats and no
 	// bindings, and keeps the shaders and state objects alive until it ran
-	GWebGPUExecutor.Enqueue([Desc,
+	auto Work = [Desc,
 		VS = TRefCountPtr<FRHIVertexShader>(Desc.Init.BoundShaderState.VertexShaderRHI),
 		PS = TRefCountPtr<FRHIPixelShader>(Desc.Init.BoundShaderState.PixelShaderRHI),
 		Decl = TRefCountPtr<FRHIVertexDeclaration>(Desc.Init.BoundShaderState.VertexDeclarationRHI),
@@ -1091,14 +1182,16 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 		S.ColorFormats = SavedColors;
 		S.DepthFormat = SavedDepth;
 		S.SampleCount = SavedSamples;
-	});
+	};
+	// r.WebGPU.PrewarmMaxInFlight: it starts now, or when a slot frees and no compute prewarm is waiting
+	GWebGPUExecutor.Enqueue([Work = MoveTemp(Work)]() mutable { QueuePrewarm(1, MoveTemp(Work)); });
 }
 
 void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 {
 	++GComputeQueued;
 	ComputeInFlight(1);
-	GWebGPUExecutor.Enqueue([Desc]()
+	auto Work = [Desc]()
 	{
 		FWebGPUShaderData* CS = WebGPUGetShaderData(Desc.Shader.GetReference());
 		if (!CS || !CS->HasCode())
@@ -1126,6 +1219,7 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 		const WGPUComputePipelineDescriptor PipelineDesc = ComputeDesc(CS, Group, NewPipeline.Layouts, PipelineLayout);
 		Pipelines().Add(Key, NewPipeline);
 		++GComputeCreated;
+		PrewarmStarted();   // r.WebGPU.PrewarmMaxInFlight
 		GWebGPUExecutor.BeginAsync();
 		WGPUCreateComputePipelineAsyncCallbackInfo Callback = WGPU_CREATE_COMPUTE_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
 #if PLATFORM_WASM
@@ -1136,6 +1230,8 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 		Callback.userdata1 = reinterpret_cast<void*>(uintptr_t(Key));
 		Callback.callback = [](WGPUCreatePipelineAsyncStatus Status, WGPUComputePipeline Pipeline, WGPUStringView Message, void* User1, void*)
 		{
+			// Its slot goes to the next waiting prewarm once this callback has filled the cache entry
+			ON_SCOPE_EXIT { PrewarmCalledBack(); };
 			ComputeInFlight(-1);
 			GWebGPUExecutor.EndAsync();
 			const uint32 Key = uint32(uintptr_t(User1));
@@ -1172,7 +1268,9 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 		TimeRequest(Key, "compute", CS->EntryPoint, FAnsiString());
 		wgpuDeviceCreateComputePipelineAsync(GWebGPU.Device, &PipelineDesc, Callback);
 		wgpuPipelineLayoutRelease(PipelineLayout);
-	});
+	};
+	// r.WebGPU.PrewarmMaxInFlight: it starts now, or when a slot frees (before any waiting render prewarm)
+	GWebGPUExecutor.Enqueue([Work = MoveTemp(Work)]() mutable { QueuePrewarm(0, MoveTemp(Work)); });
 }
 
 std::atomic<int32> GWantedRenderPipelines{0};
@@ -1210,7 +1308,7 @@ void WebGPUPrewarmStats(int32& OutQueued, int32& OutCreated, int32& OutSkipped)
 	OutQueued = GPrewarmQueued.load();
 	OutCreated = GPrewarmCreated.load();
 	OutSkipped = GPrewarmSkipped.load();
-	UE_LOGF(LogWebGPU, Display, "WebGPU prewarm: %d queued, %d created, %d skipped (%d without a vertex module, %d vertex and %d pixel layouts differing from the record); %d layouts made from the record",
+	UE_LOGF(LogWebGPU, Display, "WebGPU prewarm: %d queued, %d created, %d skipped (%d without a vertex module, %d vertex and %d pixel layouts differing from the record); %d layouts made from the record; at most %d in flight (r.WebGPU.PrewarmMaxInFlight %d)",
 		GPrewarmQueued.load(), GPrewarmCreated.load(), GPrewarmSkipped.load(), GPrewarmNoModule.load(), GPrewarmVertexMismatch.load(), GPrewarmPixelMismatch.load(),
-		GPrewarmRebuiltLayouts.load());
+		GPrewarmRebuiltLayouts.load(), GPrewarmInFlightPeak.load(), CVarPrewarmMaxInFlight.GetValueOnAnyThread());
 }
