@@ -1472,6 +1472,21 @@ namespace UnrealBuildTool
 		public bool? bRequiresImplementModule { get; set; }
 
 		/// <summary>
+		/// The module's headers stay visible to its dependents and to UHT (its generated headers are written, so code that includes
+		/// them compiles), but none of its source or generated code is compiled or linked into this target, and the binary does not
+		/// require its IMPLEMENT_MODULE. Lets a target leave out the code of a module that other modules only include headers of.
+		/// Every remaining reference to the module's code is an unresolved symbol at link time, so a missed use cannot ship silently.
+		/// </summary>
+		public bool bSkipCompilation = false;
+
+		/// <summary>
+		/// Directories, relative to the module directory, whose sources and headers this target neither compiles nor gives to UHT
+		/// (for example a plugin's integration with a module the target does not link). Their files are still listed for the
+		/// makefile's up-to-date checks, so the makefile stays valid.
+		/// </summary>
+		public List<string> SkipSourceDirectories = [];
+
+		/// <summary>
 		/// Module can provide ExtraRootPath. This will be part of the rootpaths table and is needed if module is using paths outside normal environment
 		/// Id should be the same for all extra roots with the same path otherwise we can end up with cache misses that could be cache hits
 		/// Make sure path is as long as possible. I.e, don't use "Program Files" as root path but rather "Program Files/MyProgram"

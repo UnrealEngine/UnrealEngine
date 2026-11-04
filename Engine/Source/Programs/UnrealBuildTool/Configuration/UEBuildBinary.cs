@@ -805,7 +805,7 @@ namespace UnrealBuildTool
 				}
 
 				// Force a reference to initialize module for this binary
-				if (Module.Rules.bRequiresImplementModule ?? true)
+				if ((Module.Rules.bRequiresImplementModule ?? true) && !Module.Rules.bSkipCompilation) // a module that skips compilation links no code
 				{
 					BinaryLinkEnvironment.IncludeFunctions.Add($"IMPLEMENT_MODULE_{Module.Name}");
 				}
