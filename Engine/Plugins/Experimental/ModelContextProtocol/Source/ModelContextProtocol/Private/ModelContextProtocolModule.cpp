@@ -6,7 +6,6 @@
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolSettings.h"
-#include "ModelContextProtocolUE59.h" // UE59 (MCP-14)
 
 #include "AnalyticsEventAttribute.h"
 #include "CoreGlobals.h"
@@ -285,10 +284,7 @@ void FModelContextProtocolModule::AutoStartServer()
 		return;
 	}
 
-	// UE59 (MCP-14): a server started by the editor default (not asked for) requires the bearer token.
-	UE::ModelContextProtocol::UE59::SetAutoStarting(true);
 	StartServer(UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
-	UE::ModelContextProtocol::UE59::SetAutoStarting(false);
 }
 
 void FModelContextProtocolModule::ShutdownModule()
