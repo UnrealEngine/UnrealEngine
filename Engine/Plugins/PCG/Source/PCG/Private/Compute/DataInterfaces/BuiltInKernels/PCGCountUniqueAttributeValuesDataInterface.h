@@ -15,6 +15,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGAttributeAnalysisCommonShaderParameters,)
 	SHADER_PARAMETER(int32, AttributeToCountId)
 	SHADER_PARAMETER(int32, OutputValueAttributeId)
 	SHADER_PARAMETER(int32, OutputCountAttributeId)
+	SHADER_PARAMETER(int32, OutputFirstOccurrenceAttributeId)
 	SHADER_PARAMETER(uint32, EmitPerDataCounts)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -24,6 +25,7 @@ struct FPCGAttributeAnalysisCommonDispatchData
 	int32 AttributeToCountId = INDEX_NONE;
 	int32 OutputValueAttributeId = INDEX_NONE;
 	int32 OutputCountAttributeId = INDEX_NONE;
+	int32 OutputFirstOccurrenceAttributeId = INDEX_NONE;
 	bool bEmitPerDataCounts = true;
 };
 
@@ -31,7 +33,7 @@ namespace PCGAttributeAnalysis
 {
 	/**
 	 * Copy the common dispatch data into a flat shader parameter struct.
-	 * Works for any TParameters that names these four fields directly (kept flat so both subclass param structs match).
+	 * Works for any TParameters that names these fields directly (kept flat so both subclass param structs match).
 	 */
 	template<typename TParameters>
 	void WriteCommonDispatchParameters(TParameters& Params, const FPCGAttributeAnalysisCommonDispatchData& Data)
@@ -39,13 +41,14 @@ namespace PCGAttributeAnalysis
 		Params.AttributeToCountId = Data.AttributeToCountId;
 		Params.OutputValueAttributeId = Data.OutputValueAttributeId;
 		Params.OutputCountAttributeId = Data.OutputCountAttributeId;
+		Params.OutputFirstOccurrenceAttributeId = Data.OutputFirstOccurrenceAttributeId;
 		Params.EmitPerDataCounts = Data.bEmitPerDataCounts ? 1u : 0u;
 	}
 }
 
 /**
  * Data Interface to marshal Count Unique Values kernel data to GPU.
- * Acts as the canonical base for attribute-analysis DIs: provides the four shared scalar UPROPERTYs, the shared HLSL getter
+ * Acts as the canonical base for attribute-analysis DIs: provides the shared scalar UPROPERTYs, the shared HLSL getter
  * emission, and the shared shader-function-prefix hook. Kernel-specific subclasses (e.g. SMSpawner Analysis) override the
  * prefix and append extras to GetSupportedInputs/GetHLSL.
  */
@@ -72,6 +75,10 @@ public:
 	bool GetOutputRawBuffer() const { return bOutputRawBuffer; }
 	void SetOutputRawBuffer(bool bInOutputRawBuffer) { bOutputRawBuffer = bInOutputRawBuffer; }
 
+	/** Whether the count summary includes inverted first-element indices for ordering partitions. */
+	bool ShouldComputeFirstOccurrence() const { return bComputeFirstOccurrence; }
+	void SetComputeFirstOccurrence(bool bInComputeFirstOccurrence) { bComputeFirstOccurrence = bInComputeFirstOccurrence; }
+
 protected:
 	/** Kernel-specific shader function prefix (e.g. "CountUniqueValues", "MeshSpawnerAnalysis"). */
 	virtual const TCHAR* GetShaderFunctionPrefix() const { return TEXT("CountUniqueValues"); }
@@ -85,6 +92,9 @@ protected:
 
 	UPROPERTY()
 	bool bOutputRawBuffer = false;
+
+	UPROPERTY()
+	bool bComputeFirstOccurrence = false;
 };
 
 UCLASS()
@@ -109,9 +119,11 @@ public:
 	int32 AttributeToCountId = INDEX_NONE;
 	int32 OutputValueAttributeId = INDEX_NONE;
 	int32 OutputCountAttributeId = INDEX_NONE;
+	int32 OutputFirstOccurrenceAttributeId = INDEX_NONE;
 
 	bool bEmitPerDataCounts = true;
 	bool bOutputRawBuffer = false;
+	bool bComputeFirstOccurrence = false;
 };
 
 /**

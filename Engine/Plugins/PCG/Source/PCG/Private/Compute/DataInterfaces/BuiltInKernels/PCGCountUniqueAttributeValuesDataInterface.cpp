@@ -32,6 +32,10 @@ void UPCGCountUniqueAttributeValuesDataInterface::GetSupportedInputs(TArray<FSha
 		.AddReturnType(EShaderFundamentalType::Int);
 
 	OutFunctions.AddDefaulted_GetRef()
+		.SetName(Prefix + TEXT("_GetOutputFirstOccurrenceAttributeId"))
+		.AddReturnType(EShaderFundamentalType::Int);
+
+	OutFunctions.AddDefaulted_GetRef()
 		.SetName(Prefix + TEXT("_GetEmitPerDataCounts"))
 		.AddReturnType(EShaderFundamentalType::Bool);
 }
@@ -53,6 +57,7 @@ void UPCGCountUniqueAttributeValuesDataInterface::GetHLSL(FString& OutHLSL, FStr
 		"int {DataInterfaceName}_AttributeToCountId;\n"
 		"int {DataInterfaceName}_OutputValueAttributeId;\n"
 		"int {DataInterfaceName}_OutputCountAttributeId;\n"
+		"int {DataInterfaceName}_OutputFirstOccurrenceAttributeId;\n"
 		"uint {DataInterfaceName}_EmitPerDataCounts;\n"
 		"\n"
 		"int {Prefix}_GetAttributeToCountId_{DataInterfaceName}()\n"
@@ -68,6 +73,11 @@ void UPCGCountUniqueAttributeValuesDataInterface::GetHLSL(FString& OutHLSL, FStr
 		"int {Prefix}_GetOutputCountAttributeId_{DataInterfaceName}()\n"
 		"{\n"
 		"	return {DataInterfaceName}_OutputCountAttributeId;\n"
+		"}\n"
+		"\n"
+		"int {Prefix}_GetOutputFirstOccurrenceAttributeId_{DataInterfaceName}()\n"
+		"{\n"
+		"	return {DataInterfaceName}_OutputFirstOccurrenceAttributeId;\n"
 		"}\n"
 		"\n"
 		"bool {Prefix}_GetEmitPerDataCounts_{DataInterfaceName}()\n"
@@ -93,6 +103,7 @@ void UPCGCountUniqueAttributeValuesDataProvider::Initialize(const UComputeDataIn
 	AttributeToCountName = DataInterface->GetAttributeToCountName();
 	bEmitPerDataCounts = DataInterface->GetEmitPerDataCounts();
 	bOutputRawBuffer = DataInterface->GetOutputRawBuffer();
+	bComputeFirstOccurrence = DataInterface->ShouldComputeFirstOccurrence();
 }
 
 bool UPCGCountUniqueAttributeValuesDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -111,6 +122,12 @@ bool UPCGCountUniqueAttributeValuesDataProvider::PrepareForExecute_GameThread(UP
 		check(OutputValueAttributeId != -1);
 		OutputCountAttributeId = InBinding->GetAttributeId(PCGAttributeAnalysisKernelConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int);
 		check(OutputCountAttributeId != -1);
+
+		if (bComputeFirstOccurrence)
+		{
+			OutputFirstOccurrenceAttributeId = InBinding->GetAttributeId(PCGAttributeAnalysisKernelConstants::FirstOccurrenceAttributeName, EPCGKernelAttributeType::Int);
+			check(OutputFirstOccurrenceAttributeId != INDEX_NONE);
+		}
 	}
 
 	AttributeToCountId = InBinding->GetAttributeId(AttributeToCountName, EPCGKernelAttributeType::StringKey);
@@ -129,6 +146,7 @@ FComputeDataProviderRenderProxy* UPCGCountUniqueAttributeValuesDataProvider::Get
 		.AttributeToCountId = AttributeToCountId,
 		.OutputValueAttributeId = OutputValueAttributeId,
 		.OutputCountAttributeId = OutputCountAttributeId,
+		.OutputFirstOccurrenceAttributeId = OutputFirstOccurrenceAttributeId,
 		.bEmitPerDataCounts = bEmitPerDataCounts,
 	};
 
@@ -141,8 +159,10 @@ void UPCGCountUniqueAttributeValuesDataProvider::Reset()
 	AttributeToCountId = INDEX_NONE;
 	OutputValueAttributeId = INDEX_NONE;
 	OutputCountAttributeId = INDEX_NONE;
+	OutputFirstOccurrenceAttributeId = INDEX_NONE;
 	bEmitPerDataCounts = true;
 	bOutputRawBuffer = false;
+	bComputeFirstOccurrence = false;
 
 	Super::Reset();
 }

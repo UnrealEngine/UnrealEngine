@@ -127,13 +127,14 @@ namespace PCGMetadataPartitionGPUTestHelpers
         FAutomationTestBase* Test,
         UPCGNode* PrePartitionGatherNode,
         FName PartitionAttributeName,
-        FPCGDataCollection& OutCollection)
+        FPCGDataCollection& OutCollection,
+        bool bExecuteOnGPU = true)
     {
         UPCGMetadataPartitionSettings* MPSettings = nullptr;
         UPCGNode* PartitionNode = Runner.Graph->AddNodeOfType<UPCGMetadataPartitionSettings>(MPSettings);
         MPSettings->PartitionAttributeSelectors[0].SetAttributeName(PartitionAttributeName);
         MPSettings->bDoNotPartition = false;
-        MPSettings->SetExecuteOnGPU(true);
+        MPSettings->SetExecuteOnGPU(bExecuteOnGPU);
 
         UPCGGatherSettings* OutputGatherSettings = nullptr;
         UPCGNode* OutputGatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(OutputGatherSettings);
@@ -462,6 +463,184 @@ bool FPCGMetadataPartitionGPU_TwoMeshesRandomSelectionTest::RunTest(const FStrin
         ExpectedValueTotals.Emplace(Pair.Key, Pair.Value);
     }
     return ValidatePartitionOutput(this, OutNodeData[0], PredictedCounts.Num(), ExpectedValueTotals, FName(TEXT("MeshPath")));
+}
+
+IMPLEMENT_CUSTOM_COMPLEX_AUTOMATION_TEST(FPCGMetadataPartitionGPUEncounterOrderTest, FPCGTestBaseClass,
+	"Plugins.PCG.Compute.MetadataPartition.EncounterOrder", PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+void FPCGMetadataPartitionGPUEncounterOrderTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
+{
+	for (const TCHAR* Case : { TEXT("MultipleInputs"), TEXT("RemovedFirstOccurrences"), TEXT("AcrossThreadGroups"), TEXT("AllRemoved") })
+	{
+		OutBeautifiedNames.Add(Case);
+		OutTestCommands.Add(Case);
+	}
+}
+
+bool FPCGMetadataPartitionGPUEncounterOrderTest::RunTest(const FString& Parameters)
+{
+	// The candidate table includes an unused value, and its order deliberately differs from the generated point order.
+	const TArray<FString> Candidates = { TEXT("Unused"), TEXT("Alpha"), TEXT("Beta"), TEXT("Gamma"), TEXT("") };
+	TArray<TArray<int32>> Groups;
+	if (Parameters == TEXT("MultipleInputs"))
+	{
+		Groups = { { 3, 2, 3, 1, 4, 2 }, { 2, 4, 1, 3, 2 }, { 1, 1 }, { 4, 4 } };
+	}
+	else if (Parameters == TEXT("RemovedFirstOccurrences"))
+	{
+		// A negative index removes that candidate's point on the GPU before partitioning.
+		Groups = { { -1, 3, -2, 4, 2, 1, 3 }, { -3, -1 }, { -2, 1, 2, 4, 3 } };
+	}
+	else if (Parameters == TEXT("AcrossThreadGroups"))
+	{
+		TArray<int32>& Group = Groups.AddDefaulted_GetRef();
+		for (int32 Index = 0; Index < 1025; ++Index)
+		{
+			Group.Add(Index < 130 ? 3 : (Index < 260 ? 2 : (Index % 2 == 0 ? 1 : 4)));
+		}
+	}
+	else
+	{
+		Groups = { { -1, -2, -3 }, { -4 } };
+	}
+
+	struct FExpectedPartition
+	{
+		int32 CandidateIndex;
+		TArray<int32> PointSeeds;
+	};
+
+	TArray<FExpectedPartition> ExpectedPartitions;
+	for (int32 GroupIndex = 0; GroupIndex < Groups.Num(); ++GroupIndex)
+	{
+		TMap<int32, int32> ValueToPartition;
+		for (int32 PointIndex = 0; PointIndex < Groups[GroupIndex].Num(); ++PointIndex)
+		{
+			const int32 CandidateIndex = Groups[GroupIndex][PointIndex];
+			if (CandidateIndex < 0)
+			{
+				continue;
+			}
+
+			int32* PartitionIndex = ValueToPartition.Find(CandidateIndex);
+			if (PartitionIndex == nullptr)
+			{
+				PartitionIndex = &ValueToPartition.Add(CandidateIndex, ExpectedPartitions.Num());
+				ExpectedPartitions.Add({ CandidateIndex, {} });
+			}
+
+			ExpectedPartitions[*PartitionIndex].PointSeeds.Add(GroupIndex * 4096 + PointIndex);
+		}
+	}
+
+	// Assign all datasets in one GPU buffer so the partition path can consume them without per-point readbacks.
+	for (bool bExecuteOnGPU : { false, true })
+	{
+		FPCGGPUGraphTestRunner Runner;
+		UPCGGatherSettings* CandidateGatherSettings = nullptr;
+		UPCGNode* CandidateGather = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(CandidateGatherSettings);
+		for (const FString& Candidate : Candidates)
+		{
+			UPCGNode* CandidateNode = PCGTestsCommon::AddCreateAttributeSetNode(Runner.Graph, FName("Category"), Candidate);
+			Runner.Graph->AddEdge(CandidateNode, PCGPinConstants::DefaultOutputLabel, CandidateGather, PCGPinConstants::DefaultInputLabel);
+		}
+
+		UPCGGatherSettings* InputGatherSettings = nullptr;
+		UPCGNode* InputGather = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(InputGatherSettings);
+		FString AssignmentSource = TEXT("int Value = -1;\nswitch (In_DataIndex)\n{\n");
+		for (int32 GroupIndex = 0; GroupIndex < Groups.Num(); ++GroupIndex)
+		{
+			TArray<FTransform> Transforms;
+			Transforms.Init(FTransform::Identity, Groups[GroupIndex].Num());
+			UPCGNode* PointsNode = PCGTestsCommon::AddCreatePointsNode(Runner.Graph, Transforms);
+			Runner.Graph->AddEdge(PointsNode, PCGPinConstants::DefaultOutputLabel, InputGather, PCGPinConstants::DefaultInputLabel);
+
+			TArray<FString> CandidateIndices;
+			for (int32 CandidateIndex : Groups[GroupIndex])
+			{
+				CandidateIndices.Add(FString::FromInt(CandidateIndex));
+			}
+
+			AssignmentSource += FString::Printf(TEXT("case %d:\n{\nconst int Values[%d] = { %s };\nValue = Values[ElementIndex];\nbreak;\n}\n"),
+				GroupIndex, Groups[GroupIndex].Num(), *FString::Join(CandidateIndices, TEXT(", ")));
+		}
+
+		AssignmentSource += TEXT("}\nif (Value < 0) { Out_RemovePoint(Out_DataIndex, ElementIndex); return; }\n")
+			TEXT("Out_SetStringKey(Out_DataIndex, ElementIndex, 'Category', Candidates_GetStringKey(Value, 0, 'Category'));\n")
+			TEXT("Out_SetSeed(Out_DataIndex, ElementIndex, In_DataIndex * 4096 + ElementIndex);\n");
+
+		UPCGCustomHLSLSettings* AssignmentSettings = nullptr;
+		UPCGNode* AssignmentNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(AssignmentSettings);
+		AssignmentSettings->SetKernelType(EPCGKernelType::PointProcessor);
+		AssignmentSettings->InputPins.Emplace(FName("Candidates"), EPCGDataType::Param);
+		AssignmentSettings->SetSourceText(AssignmentSource);
+		Runner.Graph->AddEdge(InputGather, PCGPinConstants::DefaultOutputLabel, AssignmentNode, PCGPinConstants::DefaultInputLabel);
+		Runner.Graph->AddEdge(CandidateGather, PCGPinConstants::DefaultOutputLabel, AssignmentNode, FName("Candidates"));
+
+		FPCGDataCollection Output;
+		if (!PCGMetadataPartitionGPUTestHelpers::RunPartition(Runner, this, AssignmentNode, FName("Category"), Output, bExecuteOnGPU))
+		{
+			return false;
+		}
+
+		const FString ExecutionMode = bExecuteOnGPU ? TEXT("GPU") : TEXT("CPU");
+		if (!TestEqual(*FString::Printf(TEXT("%s partition count"), *ExecutionMode), Output.TaggedData.Num(), ExpectedPartitions.Num()))
+		{
+			for (const FPCGTaggedData& TaggedData : Output.TaggedData)
+			{
+				const UPCGBasePointData* Points = Cast<UPCGBasePointData>(TaggedData.Data);
+				if (Points == nullptr)
+				{
+					AddInfo(TEXT("Output is not point data"));
+					continue;
+				}
+
+				AddInfo(FString::Printf(TEXT("Output points: %d"), Points->GetNumPoints()));
+			}
+
+			return false;
+		}
+
+		for (int32 PartitionIndex = 0; PartitionIndex < ExpectedPartitions.Num(); ++PartitionIndex)
+		{
+			const UPCGBasePointData* Points = Cast<UPCGBasePointData>(Output.TaggedData[PartitionIndex].Data);
+			TestNotNull(TEXT("Partition is point data"), Points);
+			if (Points == nullptr)
+			{
+				return false;
+			}
+
+			const UPCGMetadata* Metadata = Points->ConstMetadata();
+			TestNotNull(TEXT("Partition has metadata"), Metadata);
+			if (Metadata == nullptr)
+			{
+				return false;
+			}
+
+			const FPCGMetadataAttribute<FString>* Attribute = Metadata->GetConstTypedAttribute<FString>(FName("Category"));
+			TestNotNull(TEXT("Partition has Category"), Attribute);
+			if (Attribute == nullptr)
+			{
+				return false;
+			}
+
+			const FExpectedPartition& Expected = ExpectedPartitions[PartitionIndex];
+			TArray<int32> PointSeeds;
+			const TConstPCGValueRange<int64> MetadataEntries = Points->GetConstMetadataEntryValueRange();
+			for (int32 PointIndex = 0; PointIndex < Points->GetNumPoints(); ++PointIndex)
+			{
+				TestEqual(*FString::Printf(TEXT("%s partition %d value"), *ExecutionMode, PartitionIndex),
+					Attribute->GetValueFromItemKey(MetadataEntries[PointIndex]), Candidates[Expected.CandidateIndex]);
+				PointSeeds.Add(Points->GetSeed(PointIndex));
+			}
+
+			PointSeeds.Sort();
+			TestTrue(*FString::Printf(TEXT("%s partition %d contains exactly the expected points"), *ExecutionMode, PartitionIndex),
+				PointSeeds == Expected.PointSeeds);
+		}
+	}
+
+	return !HasAnyErrors();
 }
 
 #endif // WITH_EDITOR

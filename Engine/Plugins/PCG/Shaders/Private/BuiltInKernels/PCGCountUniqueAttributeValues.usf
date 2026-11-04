@@ -3,6 +3,7 @@
 // Counts how many times each unique value of an attribute is encountered in the input data elements.
 
 #define PCG_OUTPUT_TO_RAW_BUFFER {RawDataOutputEnabled}
+#define PCG_COMPUTE_FIRST_OCCURRENCE {FirstOccurrenceEnabled}
 
 // Input: Input elements with attribute.
 // Output (PCG_OUTPUT_TO_RAW_BUFFER): Uint array consisting of (string key value, value instance count) pairs. Number of pairs is the number of unique values (known CPU-side).
@@ -80,8 +81,14 @@ void PCGCountUniqueAttributeValuesCS(uint3 GroupId : SV_GroupID, uint GroupIndex
 
 		// Increment count of this attribute.
 		Out_AtomicAddInt(Out_DataIndex, AttributeValue, OutputCountAttributeId, 1);
+#if PCG_COMPUTE_FIRST_OCCURRENCE
+		// Inversion lets unsigned max find the earliest surviving point using the existing zero-initialization.
+		const int FirstOccurrenceAttributeId = CountUniqueValues_GetOutputFirstOccurrenceAttributeId();
+		Out_AtomicMaxUint(Out_DataIndex, AttributeValue, FirstOccurrenceAttributeId, ~In_ElementIndex);
+#endif
 #endif
 	}
 }
 
 #undef PCG_OUTPUT_TO_RAW_BUFFER
+#undef PCG_COMPUTE_FIRST_OCCURRENCE

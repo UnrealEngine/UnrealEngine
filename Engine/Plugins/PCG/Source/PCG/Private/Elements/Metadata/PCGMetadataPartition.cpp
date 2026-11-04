@@ -77,6 +77,8 @@ void UPCGMetadataPartitionSettings::CreateKernels(FPCGGPUCompilationContext& InO
 	UPCGCountUniqueAttributeValuesKernel* CountKernel = PCGKernelHelpers::CreateKernel<UPCGCountUniqueAttributeValuesKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 	CountKernel->SetAttributeName(PartitionAttributeSelectors[0].GetAttributeName());
 	CountKernel->SetEmitPerDataCounts(true);
+	// Match CPU partition order by first encounter in the input; string-table key order does not preserve that order.
+	CountKernel->SetComputeFirstOccurrence(true);
 	CountKernel->SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource::StringKeyValues);
 
 	// Wire count kernel to copy partition kernel.

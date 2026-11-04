@@ -133,19 +133,31 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 		const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGAttributeAnalysisKernelConstants::ValueCountAttributeName) : nullptr;
 
 		TArray<uint32> AttributeValueToCount;
+		TArray<uint32> FirstElementIndicesInverted;
+		TArray<int32> OrderedValues;
+		const FPCGMetadataAttribute<int32>* FirstOccurrenceAttribute = AnalysisMetadata ? AnalysisMetadata->GetConstTypedAttribute<int32>(PCGAttributeAnalysisKernelConstants::FirstOccurrenceAttributeName) : nullptr;
 
-		if (AnalysisCountAttributeBase && AnalysisCountAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id)
+		if (AnalysisCountAttributeBase && AnalysisCountAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id && FirstOccurrenceAttribute)
 		{
 			const FPCGMetadataAttribute<int32>* CountAttribute = static_cast<const FPCGMetadataAttribute<int32>*>(AnalysisCountAttributeBase);
 
 			const int32 NumElements = AnalysisMetadata->GetItemCountForChild();
 
 			AttributeValueToCount.Reserve(NumElements);
+			FirstElementIndicesInverted.Reserve(NumElements);
 
 			// TODO: Range based get would scale better.
 			for (int64 MetadataKey = 0; MetadataKey < NumElements; ++MetadataKey)
 			{
-				AttributeValueToCount.Add(CountAttribute->GetValue(MetadataKey));
+				const int32 Count = CountAttribute->GetValueFromItemKey(MetadataKey);
+				AttributeValueToCount.Add(Count);
+
+				FirstElementIndicesInverted.Add(static_cast<uint32>(FirstOccurrenceAttribute->GetValueFromItemKey(MetadataKey)));
+
+				if (Count > 0)
+				{
+					OrderedValues.Add(static_cast<int32>(MetadataKey));
+				}
 			}
 		}
 		else
@@ -162,24 +174,25 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 
 		const int32 PartitionAttributeId = InBinding->GetAttributeId(MPSettings->PartitionAttributeSelectors[0].GetAttributeName(), EPCGKernelAttributeType::StringKey);
 
-		// @todo_pcg: Partitions are emitted in string-table key order (the iteration order of Value below), not the order
-		// in which values are first encountered in the input, so the output order can diverge from the CPU MetadataPartition.
-		for (int32 Value = 0; Value < AttributeValueToCount.Num(); ++Value)
+		// The GPU stores inverted indices so larger values identify earlier surviving points.
+		OrderedValues.Sort([&FirstElementIndicesInverted](int32 Left, int32 Right)
 		{
-			if (AttributeValueToCount[Value] > 0)
-			{
-				FPCGDataDesc& DataDesc = OutDataDesc->GetDataDescriptionsMutable().Emplace_GetRef(EPCGDataType::Point, AttributeValueToCount[Value]);
-				DataDesc.GetAttributeDescriptionsMutable().Append(InputPinDesc->GetDataDescriptions()[DataIndex].GetAttributeDescriptions());
-				DataDesc.AllocateProperties(InputPinDesc->GetDataDescriptions()[DataIndex].GetAllocatedProperties());
+			return FirstElementIndicesInverted[Left] > FirstElementIndicesInverted[Right];
+		});
 
-				for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.GetAttributeDescriptionsMutable())
+		for (int32 Value : OrderedValues)
+		{
+			FPCGDataDesc& DataDesc = OutDataDesc->GetDataDescriptionsMutable().Emplace_GetRef(EPCGDataType::Point, AttributeValueToCount[Value]);
+			DataDesc.GetAttributeDescriptionsMutable().Append(InputPinDesc->GetDataDescriptions()[DataIndex].GetAttributeDescriptions());
+			DataDesc.AllocateProperties(InputPinDesc->GetDataDescriptions()[DataIndex].GetAllocatedProperties());
+
+			for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.GetAttributeDescriptionsMutable())
+			{
+				if (AttributeDesc.GetAttributeId() == PartitionAttributeId)
 				{
-					if (AttributeDesc.GetAttributeId() == PartitionAttributeId)
-					{
-						// By definition each data emitted by the partition node will have a single value for this attribute.
-						AttributeDesc.SetStringKeys(MakeConstArrayView(&Value, 1));
-						break;
-					}
+					// By definition each data emitted by the partition node will have a single value for this attribute.
+					AttributeDesc.SetStringKeys(MakeConstArrayView(&Value, 1));
+					break;
 				}
 			}
 		}
@@ -196,8 +209,9 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 
 int UPCGMetadataPartitionKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) const
 {
-	const TSharedPtr<const FPCGDataCollectionDesc> OutputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultOutputLabel, /*bIsInput=*/false);
-	return ensure(OutputPinDesc) ? OutputPinDesc->ComputeTotalElementCount() : 0;
+	// Removed input points still occupy thread indices even though they contribute no output elements.
+	const TSharedPtr<const FPCGDataCollectionDesc> InputPinDesc = InBinding->GetCachedKernelPinDataDesc(this, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
+	return ensure(InputPinDesc) ? InputPinDesc->ComputeTotalElementCount() : 0;
 }
 
 #if WITH_EDITOR

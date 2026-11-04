@@ -11,12 +11,14 @@
 void UPCGCountUniqueAttributeValuesKernel::CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const
 {
 	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
+	check(!bComputeFirstOccurrence || (bEmitPerDataCounts && !bOutputRawBuffer));
 
 	TObjectPtr<UPCGCountUniqueAttributeValuesDataInterface> KernelDI = InOutContext.NewObject_AnyThread<UPCGCountUniqueAttributeValuesDataInterface>(InObjectOuter);
 	KernelDI->SetProducerKernel(this);
 	KernelDI->SetAttributeToCountName(AttributeName);
 	KernelDI->SetEmitPerDataCounts(bEmitPerDataCounts);
 	KernelDI->SetOutputRawBuffer(bOutputRawBuffer);
+	KernelDI->SetComputeFirstOccurrence(bComputeFirstOccurrence);
 
 	OutDataInterfaces.Add(KernelDI);
 }

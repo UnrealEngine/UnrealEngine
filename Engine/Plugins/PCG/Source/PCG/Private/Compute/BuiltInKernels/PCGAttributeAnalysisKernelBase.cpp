@@ -198,6 +198,11 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGAttributeAnalysisKernelBase::Comput
 				CountDataDesc = FPCGDataDesc(EPCGDataType::Param, NumCounters);
 				CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGAttributeAnalysisKernelConstants::ValueAttributeName, EPCGKernelAttributeType::Int), InBinding);
 				CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGAttributeAnalysisKernelConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int), InBinding);
+
+				if (bComputeFirstOccurrence)
+				{
+					CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGAttributeAnalysisKernelConstants::FirstOccurrenceAttributeName, EPCGKernelAttributeType::Int), InBinding);
+				}
 			}
 
 			// Raw buffer output not supported for multiple data currently.
@@ -240,6 +245,11 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGAttributeAnalysisKernelBase::Comput
 				FPCGDataDesc& CountDataDesc = OutDataDescs.Emplace_GetRef(EPCGDataType::Param, 1);
 				CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGAttributeAnalysisKernelConstants::ValueAttributeName, EPCGKernelAttributeType::Int), InBinding);
 				CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGAttributeAnalysisKernelConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int), InBinding);
+
+				if (bComputeFirstOccurrence)
+				{
+					CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGAttributeAnalysisKernelConstants::FirstOccurrenceAttributeName, EPCGKernelAttributeType::Int), InBinding);
+				}
 			}
 		}
 
@@ -281,6 +291,7 @@ FString UPCGAttributeAnalysisKernelBase::GetCookedSource(FPCGGPUCompilationConte
 	TMap<FString, FStringFormatArg> TemplateArgs =
 	{
 		{ TEXT("RawDataOutputEnabled"), bOutputRawBuffer ? 1 : 0 },
+		{ TEXT("FirstOccurrenceEnabled"), bComputeFirstOccurrence ? 1 : 0 },
 	};
 
 	SourceFile = FString::Format(*SourceFile, TemplateArgs);
@@ -296,6 +307,11 @@ void UPCGAttributeAnalysisKernelBase::GetKernelAttributeKeys(TArray<FPCGKernelAt
 	{
 		OutKeys.AddUnique(FPCGKernelAttributeKey(PCGAttributeAnalysisKernelConstants::ValueAttributeName, EPCGKernelAttributeType::Int));
 		OutKeys.AddUnique(FPCGKernelAttributeKey(PCGAttributeAnalysisKernelConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int));
+
+		if (bComputeFirstOccurrence)
+		{
+			OutKeys.AddUnique(FPCGKernelAttributeKey(PCGAttributeAnalysisKernelConstants::FirstOccurrenceAttributeName, EPCGKernelAttributeType::Int));
+		}
 	}
 }
 

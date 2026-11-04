@@ -168,8 +168,9 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		const UPCGMetadata* AnalysisMetadata = AnalysisResultsData ? AnalysisResultsData->ConstMetadata() : nullptr;
 
 		const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGAttributeAnalysisKernelConstants::ValueCountAttributeName) : nullptr;
+		const FPCGMetadataAttribute<int32>* FirstOccurrenceAttribute = AnalysisMetadata ? AnalysisMetadata->GetConstTypedAttribute<int32>(PCGAttributeAnalysisKernelConstants::FirstOccurrenceAttributeName) : nullptr;
 
-		if (AnalysisCountAttributeBase && AnalysisCountAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id)
+		if (AnalysisCountAttributeBase && AnalysisCountAttributeBase->GetTypeId() == PCG::Private::MetadataTypes<int32>::Id && FirstOccurrenceAttribute)
 		{
 			const FPCGMetadataAttribute<int32>* CountAttribute = static_cast<const FPCGMetadataAttribute<int32>*>(AnalysisCountAttributeBase);
 
@@ -178,17 +179,23 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 			// TODO: Range based get would scale better.
 			for (int64 MetadataKey = 0; MetadataKey < NumPartitionsInAnalysisData; ++MetadataKey)
 			{
-				if (CountAttribute->GetValue(MetadataKey) > 0)
+				if (CountAttribute->GetValueFromItemKey(MetadataKey) > 0)
 				{
 					// The count kernel emits a count for each attribute value index, and the value attribute in the analysis data is just the identity map,
 					// so we don't bother reading the value attribute.
 					const int32 AttributeValue = static_cast<int32>(MetadataKey);
 
-					UniqueStringKeyValuesPerInputData[InputDataIndex].AddUnique(AttributeValue);
+					UniqueStringKeyValuesPerInputData[InputDataIndex].Add(AttributeValue);
 
 					MaxAttributeValuePerInputData[InputDataIndex] = FMath::Max(MaxAttributeValuePerInputData[InputDataIndex], AttributeValue);
 				}
 			}
+
+			// Descending inverted indices give first-encounter order, so GPU routing matches the output partition descriptions.
+			UniqueStringKeyValuesPerInputData[InputDataIndex].Sort([FirstOccurrenceAttribute](int32 Left, int32 Right)
+			{
+				return static_cast<uint32>(FirstOccurrenceAttribute->GetValueFromItemKey(Left)) > static_cast<uint32>(FirstOccurrenceAttribute->GetValueFromItemKey(Right));
+			});
 		}
 		else
 		{
@@ -262,21 +269,6 @@ FPCGMetaDataPartitionProviderProxy::FPCGMetaDataPartitionProviderProxy(int32 InP
 
 bool FPCGMetaDataPartitionProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	for (const TArray<int32>& UniqueStringKeyValues : UniqueStringKeyValuesPerInputData)
-	{
-		if (UniqueStringKeyValues.IsEmpty())
-		{
-			UE_LOGF(LogPCG, Warning, "Metadata Partition will not execute, proxy invalid due to missing UniqueStringKeyValues.");
-			return false;
-		}
-	}
-
-	if (NumPartitions <= 0)
-	{
-		UE_LOGF(LogPCG, Warning, "Metadata Partition will not execute, no partitions to generate.");
-		return false;
-	}
-
 	if (PartitionAttributeId < 0)
 	{
 		UE_LOGF(LogPCG, Warning, "Metadata Partition will not execute, partition attribute ID not set.");
@@ -295,7 +287,7 @@ void FPCGMetaDataPartitionProviderProxy::AllocateResources(FRDGBuilder& GraphBui
 		const int32 NumIndicesToAllocate = FMath::Max(1, NumInputData * NumPartitions);
 
 		TArray<int32, TInlineAllocator<32>> Indices;
-		Indices.SetNumZeroed(NumIndicesToAllocate);
+		Indices.Init(INDEX_NONE, NumIndicesToAllocate);
 
 		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(int32), NumIndicesToAllocate);
 		Desc.Usage |= BUF_SourceCopy;
@@ -307,12 +299,9 @@ void FPCGMetaDataPartitionProviderProxy::AllocateResources(FRDGBuilder& GraphBui
 
 		for (int InputDataIndex = 0; InputDataIndex < NumInputData; ++InputDataIndex)
 		{
-			for (int ValueIndex = 0; ValueIndex < NumPartitions; ++ValueIndex)
+			for (int32 Value : UniqueStringKeyValuesPerInputData[InputDataIndex])
 			{
-				const int PartitionIndex = UniqueStringKeyValuesPerInputData[InputDataIndex].IndexOfByKey(ValueIndex);
-				// Each possible attribute value that is present in the input data should go to one output data.
-				const int OutputIndex = (PartitionIndex == -1) ? -1 : (OutputDataIndex++);
-				Indices[InputDataIndex * NumPartitions + ValueIndex] = OutputIndex;
+				Indices[InputDataIndex * NumPartitions + Value] = OutputDataIndex++;
 			}
 		}
 

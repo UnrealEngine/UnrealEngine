@@ -10,6 +10,8 @@ namespace PCGAttributeAnalysisKernelConstants
 {
 	const FName ValueAttributeName = TEXT("UniqueValue");
 	const FName ValueCountAttributeName = TEXT("UniqueValueCount");
+	// Bitwise-inverted first input index, reduced with unsigned max against zero-initialized storage.
+	const FName FirstOccurrenceAttributeName = TEXT("UniqueValueFirstElementIndexInverted");
 	const FName UniqueValueTablePinLabel = TEXT("UniqueValueTable");
 }
 
@@ -50,6 +52,9 @@ public:
 	/** Whether to output a raw array of (string key value, instance count) values from analysis instead of constructing an attribute set. */
 	void SetOutputRawBuffer(bool bInOutputRawBuffer) { bOutputRawBuffer = bInOutputRawBuffer; }
 
+	/** Collect first occurrence alongside per-data counts. Only supported by CountUniqueAttributeValues with attribute-set output. */
+	void SetComputeFirstOccurrence(bool bInComputeFirstOccurrence) { bComputeFirstOccurrence = bInComputeFirstOccurrence; }
+
 	EPCGMaxNumUniqueValuesSource GetMaxNumUniqueValuesSource() const { return MaxNumUniqueValuesSource; }
 	void SetMaxNumUniqueValuesSource(EPCGMaxNumUniqueValuesSource InSource) { MaxNumUniqueValuesSource = InSource; }
 
@@ -85,6 +90,9 @@ protected:
 
 	UPROPERTY()
 	bool bOutputRawBuffer = false;
+
+	UPROPERTY()
+	bool bComputeFirstOccurrence = false;
 
 	UPROPERTY()
 	EPCGMaxNumUniqueValuesSource MaxNumUniqueValuesSource = EPCGMaxNumUniqueValuesSource::Invalid;
