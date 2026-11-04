@@ -155,6 +155,7 @@ void UModelContextProtocolSettings::PostEditChangeProperty(FPropertyChangedEvent
 	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UModelContextProtocolSettings, AdditionalAllowedOrigins))
 	{
 		EnforceValidAdditionalAllowedOrigins(AdditionalAllowedOrigins);
+		UE::ModelContextProtocol::UE59::OnAdditionalAllowedOriginsEdited(); // UE59 (MCP-14)
 	}
 }
 #endif

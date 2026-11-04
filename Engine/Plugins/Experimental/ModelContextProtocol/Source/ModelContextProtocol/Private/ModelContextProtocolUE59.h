@@ -54,19 +54,27 @@ namespace UE::ModelContextProtocol::UE59
 
 	/** -ModelContextProtocolToken=off|auto|required, else [ModelContextProtocol.UE59] TokenMode in Engine ini, else Auto.
 	 *  An unknown value logs an error and counts as Required (fail closed). */
-	ETokenMode GetTokenMode();
+	MODELCONTEXTPROTOCOL_API ETokenMode GetTokenMode();
 
-	/** Whether requests must carry "Authorization: Bearer <token>": Required; or Auto and the server was started by the
-	 *  editor default (bAutoStartServer, not -ModelContextProtocolStartServer), has extra allowed origins, or listens
-	 *  beyond loopback.
-	 *  Decided once when the server starts. */
+	/** The token rule. Off: never. Required: always. Auto (the default): only when the server listens beyond loopback
+	 *  (BindAddress is not localhost, 127.x or ::1) or extra allowed origins are configured. On loopback Auto matches UE6,
+	 *  which has no token: any local process, and any browser page served from a loopback origin, can call the tools.
+	 *  TokenMode=required closes that. */
+	MODELCONTEXTPROTOCOL_API bool DecideTokenRequired(ETokenMode Mode, const FString& BindAddress, int32 NumAdditionalAllowedOrigins);
+
+	/** Parses a token mode value (off, auto or required, any case; empty is Auto; anything else is Required). */
+	MODELCONTEXTPROTOCOL_API ETokenMode ParseTokenMode(const FString& Value);
+
+	/** Whether requests must carry "Authorization: Bearer <token>": DecideTokenRequired for the token mode, the bind
+	 *  address of Port and the configured extra origins. Decided once when the server starts. */
 	bool IsTokenRequired(uint32 Port);
 
 	/** The decision IsTokenRequired fixed for the running server (false when no server runs). */
 	bool IsCurrentServerTokenRequired();
 
-	/** Set by the module around its auto-start (the editor default), so that start requires the token (Auto mode). */
-	void SetAutoStarting(bool bInAutoStarting);
+	/** Called when AdditionalAllowedOrigins is edited in the settings: a running server that needs no token (Auto on
+	 *  loopback) requires it from then on when the list now has entries, and rewrites its instance record. */
+	void OnAdditionalAllowedOriginsEdited();
 
 	/** The token: 32 bytes from the platform's secure random source, hex-encoded, shared by the editors of one project
 	 *  through a file only the user can read (created exclusively, then re-read). */

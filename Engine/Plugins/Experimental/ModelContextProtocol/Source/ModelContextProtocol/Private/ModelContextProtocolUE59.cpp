@@ -68,8 +68,8 @@ namespace UE::ModelContextProtocol::UE59
 
 		// Decided when the server starts (WriteInstanceRecord), so every request sees the decision that was logged.
 		TOptional<bool> TokenRequiredDecision;
-		bool bAutoStarting = false;
 		uint32 TokenRequiredPort = 0;
+		FString RecordedUrlPath;
 
 		FCriticalSection AutoPortLock;
 		TOptional<uint32> AutoPortCache;
@@ -251,33 +251,37 @@ namespace UE::ModelContextProtocol::UE59
 			return Diff == 0;
 		}
 
-		bool ComputeTokenRequired(uint32 Port)
+		int32 CountAdditionalAllowedOrigins()
 		{
-			switch (GetTokenMode())
-			{
-			case ETokenMode::Off:
-				return false;
-			case ETokenMode::Required:
-				return true;
-			default:
-				break;
-			}
-			// Auto. A server the editor started by its default (bAutoStartServer, UE6 59026124) always needs the token, even on
-			// loopback: every local process could otherwise drive the editor. A server asked for (-ModelContextProtocolStartServer,
-			// the console command, the settings button, code and tests) keeps UE6's loopback parity.
-			const bool bExplicitStart = !bAutoStarting || FParse::Param(FCommandLine::Get(), TEXT("ModelContextProtocolStartServer"));
 			int32 ValidOrigins = 0;
 			for (const FString& Origin : GetAdditionalAllowedOrigins())
 			{
 				ValidOrigins += Origin.TrimStartAndEnd().IsEmpty() ? 0 : 1;
 			}
-			return !bExplicitStart || ValidOrigins > 0 || !IsLoopbackBindAddress(ReadBindAddress(Port));
+			return ValidOrigins;
+		}
+
+		bool ComputeTokenRequired(uint32 Port)
+		{
+			return DecideTokenRequired(GetTokenMode(), ReadBindAddress(Port), CountAdditionalAllowedOrigins());
 		}
 	}
 
-	void SetAutoStarting(bool bInAutoStarting)
+	bool DecideTokenRequired(ETokenMode Mode, const FString& BindAddress, int32 NumAdditionalAllowedOrigins)
 	{
-		Private::bAutoStarting = bInAutoStarting;
+		switch (Mode)
+		{
+		case ETokenMode::Off:
+			return false;
+		case ETokenMode::Required:
+			return true;
+		default:
+			break;
+		}
+		// Auto. No token on loopback, as in UE6, whether the editor started the server by default (bAutoStartServer) or it
+		// was asked for. Listening beyond loopback, or admitting extra origins, lets callers on other machines reach the
+		// tools, so those need the token.
+		return NumAdditionalAllowedOrigins > 0 || !Private::IsLoopbackBindAddress(BindAddress.TrimStartAndEnd());
 	}
 
 	void PinListenerBindAddress(uint32 Port)
@@ -383,6 +387,16 @@ namespace UE::ModelContextProtocol::UE59
 		// Fix the token decision for this run of the server.
 		Private::TokenRequiredDecision = Private::ComputeTokenRequired(Port);
 		Private::TokenRequiredPort = Port;
+		Private::RecordedUrlPath = UrlPath;
+		if (!Private::TokenRequiredDecision.GetValue() && GetTokenMode() == ETokenMode::Auto)
+		{
+			static bool bLoggedLoopbackRisk = false;
+			if (!bLoggedLoopbackRisk)
+			{
+				bLoggedLoopbackRisk = true;
+				UE_LOGF(LogModelContextProtocol, Display, "MCP server on port %u needs no token (TokenMode=auto on loopback): any local process, and any browser page served from localhost, 127.0.0.1 or [::1], can call the editor's tools. To require the token, set [ModelContextProtocol.UE59] TokenMode=required in Engine ini or pass -ModelContextProtocolToken=required.", Port);
+			}
+		}
 
 		const TSharedRef<FJsonObject> Record = MakeShared<FJsonObject>();
 		Record->SetNumberField(TEXT("pid"), FPlatformProcess::GetCurrentProcessId());
@@ -480,7 +494,12 @@ namespace UE::ModelContextProtocol::UE59
 		{
 			GConfig->GetString(TEXT("ModelContextProtocol.UE59"), TEXT("TokenMode"), Value, GEngineIni);
 		}
-		Value.TrimStartAndEndInline();
+		return ParseTokenMode(Value);
+	}
+
+	ETokenMode ParseTokenMode(const FString& InValue)
+	{
+		const FString Value = InValue.TrimStartAndEnd();
 		if (Value.IsEmpty() || Value.Equals(TEXT("auto"), ESearchCase::IgnoreCase))
 		{
 			return ETokenMode::Auto;
@@ -509,6 +528,22 @@ namespace UE::ModelContextProtocol::UE59
 			return Private::TokenRequiredDecision.GetValue();
 		}
 		return Private::ComputeTokenRequired(Port);
+	}
+
+	void OnAdditionalAllowedOriginsEdited()
+	{
+		// The running server decided "no token" at start (Auto on loopback). Extra origins added in the settings since then
+		// admit callers from other machines: from now on that server requires the token, and its instance record says so.
+		if (!Private::TokenRequiredDecision.IsSet() || Private::TokenRequiredDecision.GetValue() || GetTokenMode() != ETokenMode::Auto
+			|| Private::CountAdditionalAllowedOrigins() == 0)
+		{
+			return;
+		}
+		const uint32 Port = Private::TokenRequiredPort;
+		WriteInstanceRecord(Port, Private::RecordedUrlPath);
+		Private::TokenRequiredDecision = true;
+		GetOrCreateToken();
+		UE_LOGF(LogModelContextProtocol, Warning, "AdditionalAllowedOrigins now has entries: the MCP server on port %u requires the bearer token from now on; the token is in '%ls'.", Port, *GetTokenFilePath());
 	}
 
 	bool IsCurrentServerTokenRequired()

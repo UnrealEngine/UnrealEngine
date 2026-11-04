@@ -5,12 +5,16 @@
   not start the server unless `-ModelContextProtocolStartServer` is passed. Games never auto-start.
 - **Bind address.** Loopback only (UE 5.9 pins the MCP listener to 127.0.0.1 even when `[HTTPServer.Listeners]
   DefaultBindAddress` is `any` for Remote Control; `-ModelContextProtocolAllowRemote` opts out and then the token is
-  required). Do not widen `AdditionalAllowedOrigins` unless you know why: it widens the DNS-rebinding surface and is not
+  required unless `TokenMode=off`). Do not widen `AdditionalAllowedOrigins` unless you know why: it widens the DNS-rebinding surface and is not
   authentication.
-- **Token (UE 5.9).** The server the editor starts by default (no `-ModelContextProtocolStartServer`) needs
-  `Authorization: Bearer <token>`; the token is in the file the instance record names (`tokenFile`, one per project, only
-  the user can read it). `-ModelContextProtocolToken=off|auto|required` or `[ModelContextProtocol.UE59] TokenMode` change
-  it; an explicit `-ModelContextProtocolStartServer` on loopback keeps UE6's no-token behaviour unless `required`.
+- **Token (UE 5.9).** `-ModelContextProtocolToken=off|auto|required` or `[ModelContextProtocol.UE59] TokenMode` in Engine
+  ini. The default, `auto`, matches UE6 on loopback: no token, whether the editor started the server by default or it was
+  asked for. **Risk:** any process on the machine (of any user), and any browser page served from `localhost`, `127.0.0.1`
+  or `[::1]` (the Origin allow-list refuses other sites), can then call every tool the editor offers. **Mitigation:**
+  `TokenMode=required` (or `-ModelContextProtocolToken=required`). `auto` requires the token when the server listens beyond
+  loopback (`-ModelContextProtocolAllowRemote`) or `AdditionalAllowedOrigins` has entries; `required` requires it always.
+  With a token, requests need `Authorization: Bearer <token>`; the token is in the file the instance record names
+  (`tokenFile`, one per project, only the user can read it).
   `-ModelContextProtocolReadOnly` runs only read tools (write tools are hidden and refused). Cooked Development/Test
   games are read-only unless started with `-ModelContextProtocolAllowWrite`; Shipping compiles no MCP module.
 - **Client configuration.** `ModelContextProtocol.GenerateClientConfig <ClaudeCode|Codex|Cursor|Gemini|VSCode|All>` writes the
