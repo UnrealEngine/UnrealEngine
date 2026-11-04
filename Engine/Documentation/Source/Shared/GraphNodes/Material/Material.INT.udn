@@ -172,6 +172,16 @@ Engine/Rendering/Materials/ExpressionReference/Constant#twosidedsign
 [/VAR]
 [/EXCERPT:UMaterialExpressionTwoSidedSign]
 
+[EXCERPT:UMaterialExpressionDeterminantSign]
+The DeterminantSign expression outputs the sign of the determinant of the primitive's local to world transform: -1 if the transform is mirrored, +1 otherwise.
+
+A transform is mirrored when an odd number of its scale axes are negative. For example, a scale of (-1, 1, 1) or (-1, -1, -1) outputs -1, while (-1, -1, 1) outputs +1 (mathematically equivalent to a 180 degree rotation).
+
+The value comes from the primitive (component) transform only. Per-instance transforms of instanced static meshes and foliage, and bone transforms of skeletal meshes, are not taken into account.
+
+This is useful for effects that depend on the handedness of the mesh's local space, such as correcting tangent space or local axis based effects on mirrored meshes.
+[/EXCERPT:UMaterialExpressionDeterminantSign]
+
 [EXCERPT:UMaterialExpressionVertexColor]
 The VertexColor expression is the access point for the material to the outputs of color modules affecting sprite particles emitters. 
 

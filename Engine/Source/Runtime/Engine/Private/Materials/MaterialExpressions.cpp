@@ -117,6 +117,7 @@
 #include "Materials/MaterialExpressionDepthOfFieldFunction.h"
 #include "Materials/MaterialExpressionDeriveNormalZ.h"
 #include "Materials/MaterialExpressionDesaturation.h"
+#include "Materials/MaterialExpressionDeterminantSign.h"
 #include "Materials/MaterialExpressionDistance.h"
 #include "Materials/MaterialExpressionDistanceCullFade.h"
 #include "Materials/MaterialExpressionDistanceFieldsRenderingSwitch.h"
@@ -20816,6 +20817,23 @@ void UMaterialExpressionDistance::GetCaption(TArray<FString>& OutCaptions) const
 void UMaterialExpressionTwoSidedSign::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("TwoSidedSign"));
+}
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
+void UMaterialExpressionDeterminantSign::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("DeterminantSign"));
+}
+
+void UMaterialExpressionDeterminantSign::GetExpressionToolTip(TArray<FString>& OutToolTip)
+{
+	ConvertToMultilineToolTip(GetCreationDescription().ToString(), 40, OutToolTip);
+}
+
+FText UMaterialExpressionDeterminantSign::GetCreationDescription() const
+{
+	return LOCTEXT("DeterminantSignCreationDesc", "Returns -1 if the primitive's transform is mirrored (negatively scaled on an odd number of axes), +1 otherwise.");
 }
 #endif // WITH_EDITOR
 

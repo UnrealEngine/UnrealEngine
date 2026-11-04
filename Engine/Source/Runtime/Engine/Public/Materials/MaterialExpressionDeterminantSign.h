@@ -1,0 +1,33 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UObject/ObjectMacros.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
+#include "MaterialExpressionDeterminantSign.generated.h"
+
+/**
+ * Returns -1 if the primitive's local to world transform is mirrored (an odd number of negatively scaled axes), +1 otherwise.
+ * Based on the primitive (component) transform only; per-instance transforms of instanced meshes are not taken into account.
+ */
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
+class UMaterialExpressionDeterminantSign : public UMaterialExpressionExternalCodeBase
+{
+	GENERATED_BODY()
+
+public:
+
+	//~ Begin UMaterialExpression Interface
+#if WITH_EDITOR
+	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	virtual void GetExpressionToolTip(TArray<FString>& OutToolTip) override;
+	virtual FText GetCreationDescription() const override;
+	virtual FText GetKeywords() const override {return FText::FromString(TEXT("Primitive Data PrimitiveData"));}
+#endif
+	//~ End UMaterialExpression Interface
+};
+
+
+
