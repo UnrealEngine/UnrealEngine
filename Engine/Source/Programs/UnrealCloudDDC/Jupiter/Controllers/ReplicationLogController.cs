@@ -213,6 +213,97 @@ namespace Jupiter.Controllers
 			}
 		}
 
+		/// <summary>Discover keyspace/prefix pairs, selecting one namespace's Refs or its entire CID/Blob storage pool.</summary>
+		[HttpGet("datastore/{type}/prefixes")]
+		[ProducesDefaultResponseType]
+		[ProducesResponseType(type: typeof(ProblemDetails), 400)]
+		public async Task<IActionResult> GetDataStorePrefixesAsync([Required] TableType type, [FromQuery(Name = "namespace")] string? namespaceFilter, CancellationToken cancellationToken)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessForGlobalOperationsAsync(User, new[] { JupiterAclAction.ReadTransactionLog });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+			if (!Enum.IsDefined(type))
+			{
+				return BadRequest("Invalid DataStore table type.");
+			}
+			if (type == TableType.ImportReceipt)
+			{
+				return NotFound();
+			}
+
+			KeyspaceId? selected = null;
+			if (Request.Query.ContainsKey("namespace"))
+			{
+				if (Request.Query["namespace"].Count != 1 || string.IsNullOrWhiteSpace(namespaceFilter))
+				{
+					return BadRequest("Specify a concrete namespace or *.");
+				}
+				if (namespaceFilter != "*")
+				{
+					if (!DataStoreReplicationPartition.IsValidPathComponent(namespaceFilter))
+					{
+						return BadRequest("Invalid namespace filter.");
+					}
+					try
+					{
+						NamespaceId ns = new(namespaceFilter);
+						NamespacePolicy policy = _provider.GetRequiredService<INamespacePolicyResolver>().GetPoliciesForNs(ns);
+						selected = type == TableType.Ref ? KeyspaceId.FromNamespace(ns) : KeyspaceId.FromStoragePool(policy.StoragePool);
+					}
+					catch (ArgumentException)
+					{
+						return BadRequest("Invalid namespace filter.");
+					}
+					catch (NamespaceNotFoundException)
+					{
+						return NotFound("No policy applies to the selected namespace.");
+					}
+				}
+			}
+
+			HashSet<DataStoreReplicationPartition> partitions = new();
+			await foreach ((KeyspaceId keyspace, string prefix) in _dataStoreObjectStore.EnumerateReplicationPrefixesAsync(type, selected, cancellationToken))
+			{
+				if (DataStoreReplicationPartition.IsValidPathComponent(keyspace.ToString()) && DataStoreReplicationPartition.IsValidPathComponent(prefix))
+				{
+					partitions.Add(new(keyspace, prefix));
+				}
+			}
+			return Ok(new DataStoreReplicationPartitions(partitions.ToList()));
+		}
+
+		/// <summary>Enumerate one concrete partition. Namespace selection belongs to discovery only.</summary>
+		[HttpGet("datastore/{type}/{keyspace}/{prefix}/segments")]
+		[ProducesDefaultResponseType]
+		[ProducesResponseType(type: typeof(ProblemDetails), 400)]
+		public async Task<IActionResult> GetDataStorePartitionSegmentsAsync([Required] TableType type, [Required] KeyspaceId keyspace, [Required] string prefix, CancellationToken cancellationToken)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessForGlobalOperationsAsync(User, new[] { JupiterAclAction.ReadTransactionLog });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+			if (!Enum.IsDefined(type) || !DataStoreReplicationPartition.IsValidPathComponent(keyspace.ToString()) || !DataStoreReplicationPartition.IsValidPathComponent(prefix))
+			{
+				return BadRequest("Invalid DataStore partition.");
+			}
+			if (type == TableType.ImportReceipt)
+			{
+				return NotFound();
+			}
+			List<DataStoreSegmentReplicationLogEvent> events = new();
+			await foreach (DataStoreFile file in _dataStoreObjectStore.EnumerateFilesAsync(keyspace, $"Objects/{type}/{keyspace}/{prefix}/", cancellationToken))
+			{
+				if (file.Path.EndsWith(".bulk", StringComparison.OrdinalIgnoreCase) && DataStoreSegmentId.TryParse(file.Path[..^5], out DataStoreSegmentId segment))
+				{
+					events.Add(new(keyspace, type, prefix, segment, file.Size));
+				}
+			}
+			return Ok(new DataStoreSegmentReplicationLogEvents(events));
+		}
+
 		/// <summary>
 		/// List all data store log segments currently present in this region's object store for a given table type.
 		/// Used by the DataStore replicator in another region to discover which segments to fetch.
@@ -235,6 +326,10 @@ namespace Jupiter.Controllers
 				return accessResult;
 			}
 
+			if (!Enum.IsDefined(type))
+			{
+				return BadRequest("Invalid DataStore table type.");
+			}
 			if (type == TableType.ImportReceipt)
 			{
 				return NotFound();
@@ -292,11 +387,19 @@ namespace Jupiter.Controllers
 				return accessResult;
 			}
 
+			if (!Enum.IsDefined(type))
+			{
+				return BadRequest("Invalid DataStore table type.");
+			}
 			if (type == TableType.ImportReceipt)
 			{
 				return NotFound();
 			}
 
+			if (!DataStoreReplicationPartition.IsValidPathComponent(keyspace.ToString()) || !DataStoreReplicationPartition.IsValidPathComponent(prefix))
+			{
+				return BadRequest("Invalid DataStore partition.");
+			}
 			string remotePath = $"Objects/{type}/{keyspace}/{prefix}/{segmentId}.bulk";
 			FileInfo tempFile = new FileInfo(Path.Combine(Path.GetTempPath(), $"datastore-segment-{Guid.NewGuid()}.bulk"));
 
@@ -426,6 +529,14 @@ namespace Jupiter.Controllers
 		public DataStoreSegmentId SegmentId { get; set; }
 		public long Size { get; set; }
 	}
+
+	public record DataStoreReplicationPartition(KeyspaceId Keyspace, string Prefix)
+	{
+		public static bool IsValidPathComponent(string? value) => !string.IsNullOrEmpty(value) && value is not "." and not ".." &&
+			value.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-');
+	}
+
+	public record DataStoreReplicationPartitions(List<DataStoreReplicationPartition> Partitions);
 
 	public class DataStoreSegmentReplicationLogEvents
 	{

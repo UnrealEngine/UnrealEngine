@@ -43,7 +43,8 @@ namespace Jupiter
 	public class ReplicatorSettings
 	{
 		/// <summary>
-		/// The namespace which this replicator is replicating, will be used both on the source and destination side 
+		/// The concrete namespace to replicate on both source and destination; wildcard configuration is not supported.
+		/// If replicating DataStore then the namespace is converted into a keyspace (and thus a entire storagepool if replicating such a table)
 		/// </summary>
 		[Required]
 		public string NamespaceToReplicate { get; set; } = "";

@@ -257,6 +257,9 @@ public interface IDataStoreObjectStore
 {
 	Task PutFileAsync(KeyspaceId keyspace, FileInfo localPath, string remotePath, CancellationToken cancellationToken);
 	IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> EnumeratePrefixesAsync(TableType typeName, CancellationToken cancellationToken);
+	/// <summary>Discovers replication partitions, optionally restricted to one concrete keyspace, without listing their segments.</summary>
+	IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> EnumerateReplicationPrefixesAsync(TableType typeName, KeyspaceId? keyspace, CancellationToken cancellationToken)
+		=> throw new NotSupportedException("This object store does not support replication partition discovery.");
 	/// <summary>Downloads a file, returning false only if its remote key does not exist.</summary>
 	/// <remarks>Missing storage containers and other storage failures must throw.</remarks>
 	Task<bool> GetFileAsync(KeyspaceId keyspace, string remotePath, FileInfo localFile, CancellationToken token);

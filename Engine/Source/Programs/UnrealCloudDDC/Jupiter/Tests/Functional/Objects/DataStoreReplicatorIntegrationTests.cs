@@ -124,7 +124,7 @@ namespace Jupiter.FunctionalTests.Replication
 			}
 		}
 
-		private static IEnumerable<KeyValuePair<string, string?>> GetSettings(string root)
+		private IEnumerable<KeyValuePair<string, string?>> GetSettings(string root)
 		{
 			return new[]
 			{
@@ -137,6 +137,8 @@ namespace Jupiter.FunctionalTests.Replication
 				new KeyValuePair<string, string?>("DataStore:Enabled", bool.FalseString),
 				new KeyValuePair<string, string?>("S3:BucketName", $"tests-{TestNamespace}"),
 				new KeyValuePair<string, string?>("S3:SiteBucketsPerStoragePool:default:test", $"tests-{TestNamespace}"),
+				new KeyValuePair<string, string?>($"S3:SiteBucketsPerStoragePool:{_keyspace}:test", $"tests-{TestNamespace}"),
+				new KeyValuePair<string, string?>($"Namespaces:Policies:{_keyspace}:StoragePool", _keyspace.ToString()),
 				new KeyValuePair<string, string?>("DataStore:RefMergeWritesEnabled", bool.TrueString),
 				new KeyValuePair<string, string?>("DataStore:DehydrationEnabled", bool.TrueString),
 				new KeyValuePair<string, string?>("DataStore:BlockPartitions:Enabled", bool.TrueString),
@@ -360,6 +362,31 @@ namespace Jupiter.FunctionalTests.Replication
 		}
 
 		[TestMethod]
+		public async Task SourceApiDiscoversListsAndDownloadsRealPoolPartitionAsync()
+		{
+			DataStoreTable<DataStoreCidRecord> table = Server!.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreCidRecord>();
+			await table.InsertAsync(_keyspace, "discovery", Key(0), new DataStoreCidRecord(BlobId.FromBlob(new byte[] { 4 })), true, default);
+			await Server.Services.GetRequiredService<IDataStoreTableLogService>().GetLogFor(_keyspace, TableType.Cid, "discovery").FlushAsync();
+			using HttpClient client = Server.CreateClient();
+			JsonSerializerOptions options = new() { PropertyNameCaseInsensitive = true };
+			BaseStartup.ConfigureJsonOptions(options);
+			using HttpResponseMessage discoveryResponse = await client.GetAsync(new Uri($"api/v1/replication-log/datastore/Cid/prefixes?namespace={_keyspace}", UriKind.Relative));
+			discoveryResponse.EnsureSuccessStatusCode();
+			DataStoreReplicationPartitions? discovery = JsonSerializer.Deserialize<DataStoreReplicationPartitions>(await discoveryResponse.Content.ReadAsStringAsync(), options);
+			Assert.IsNotNull(discovery);
+			CollectionAssert.AreEqual(new[] { new DataStoreReplicationPartition(_keyspace, "discovery") }, discovery.Partitions);
+			using HttpResponseMessage inventoryResponse = await client.GetAsync(new Uri($"api/v1/replication-log/datastore/Cid/{_keyspace}/discovery/segments", UriKind.Relative));
+			inventoryResponse.EnsureSuccessStatusCode();
+			DataStoreSegmentReplicationLogEvents? inventory = JsonSerializer.Deserialize<DataStoreSegmentReplicationLogEvents>(await inventoryResponse.Content.ReadAsStringAsync(), options);
+			Assert.IsNotNull(inventory);
+			Assert.HasCount(1, inventory.Events);
+			DataStoreSegmentReplicationLogEvent segment = inventory.Events[0];
+			using HttpResponseMessage download = await client.GetAsync(new Uri($"api/v1/replication-log/datastore/Cid/{_keyspace}/discovery/{segment.SegmentId}", UriKind.Relative));
+			download.EnsureSuccessStatusCode();
+			Assert.AreEqual(segment.Size, (await download.Content.ReadAsByteArrayAsync()).LongLength);
+		}
+
+		[TestMethod]
 		public async Task ReplicateSegmentToRealObjectStoreAsync()
 		{
 			KeyspaceId keyspace = _keyspace;
@@ -389,7 +416,9 @@ namespace Jupiter.FunctionalTests.Replication
 			});
 
 			Mock<HttpMessageHandler> handler = new Mock<HttpMessageHandler>();
-			handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{type}/segments").ReturnsResponse(JsonSerializer.Serialize(listResponse), "application/json");
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{type}/prefixes?namespace={replicatorSettings.NamespaceToReplicate}")
+				.ReturnsResponse(JsonSerializer.Serialize(new DataStoreReplicationPartitions(new List<DataStoreReplicationPartition> { new(keyspace, Prefix) })), "application/json");
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{type}/{keyspace}/{Prefix}/segments").ReturnsResponse(JsonSerializer.Serialize(listResponse), "application/json");
 			handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{type}/{keyspace}/{Prefix}/{segmentId}").ReturnsResponse(segmentBytes, "application/octet-stream").Verifiable();
 
 			IHttpClientFactory httpClientFactory = handler.CreateClientFactory();

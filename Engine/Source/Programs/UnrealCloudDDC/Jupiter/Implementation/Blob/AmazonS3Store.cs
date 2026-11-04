@@ -388,6 +388,86 @@ namespace Jupiter.Implementation
 			await GetBackend(keyspaceId).WriteAsync(remotePath, s, cancellationToken);
 		}
 
+		public async IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> EnumerateReplicationPrefixesAsync(TableType typeName, KeyspaceId? keyspace, [EnumeratorCancellation] CancellationToken cancellationToken)
+		{
+			if (keyspace.HasValue)
+			{
+				string bucket = GetBackend(keyspace.Value).GetBucketName();
+				await foreach (string prefix in ListReplicationDirectoriesAsync(bucket, $"Objects/{typeName}/{keyspace.Value}/", false, cancellationToken))
+				{
+					yield return (keyspace.Value, prefix);
+				}
+				yield break;
+			}
+
+			HashSet<(KeyspaceId, string)> seen = new();
+			foreach (string bucket in GetBucketsPerStoragePoolForCurrentSite().Select(pair => pair.Value).Distinct(StringComparer.Ordinal))
+			{
+				await foreach (string candidate in ListReplicationDirectoriesAsync(bucket, $"Objects/{typeName}/", true, cancellationToken))
+				{
+					KeyspaceId selected;
+					try
+					{
+						selected = new KeyspaceId(candidate);
+						if (GetBackend(selected).GetBucketName() != bucket)
+						{
+							continue;
+						}
+					}
+					catch (NamespaceNotFoundException)
+					{
+						continue;
+					}
+					catch (ArgumentException)
+					{
+						continue;
+					}
+
+					await foreach (string prefix in ListReplicationDirectoriesAsync(bucket, $"Objects/{typeName}/{selected}/", false, cancellationToken))
+					{
+						if (seen.Add((selected, prefix)))
+						{
+							yield return (selected, prefix);
+						}
+					}
+				}
+			}
+		}
+
+		private async IAsyncEnumerable<string> ListReplicationDirectoriesAsync(string bucket, string root, bool ignoreMissingBucket, [EnumeratorCancellation] CancellationToken cancellationToken)
+		{
+			ListObjectsV2Request request = new() { BucketName = bucket, Prefix = root, Delimiter = "/" };
+			HashSet<string> seen = new(StringComparer.Ordinal);
+			ListObjectsV2Response response;
+			do
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				try
+				{
+					response = await _amazonS3.ListObjectsV2Async(request, cancellationToken);
+				}
+				catch (AmazonS3Exception exception) when (ignoreMissingBucket && exception.ErrorCode == "NoSuchBucket")
+				{
+					yield break;
+				}
+				// Some compatible backends ignore Delimiter and return full keys. Keep that fallback scoped to root.
+				foreach (string path in (response.CommonPrefixes ?? new List<string>()).Concat((response.S3Objects ?? new List<S3Object>()).Select(obj => obj.Key)))
+				{
+					if (!path.StartsWith(root, StringComparison.Ordinal))
+					{
+						continue;
+					}
+					string relative = path.Substring(root.Length);
+					int slash = relative.IndexOf('/', StringComparison.Ordinal);
+					if (slash > 0 && seen.Add(relative.Substring(0, slash)))
+					{
+						yield return relative.Substring(0, slash);
+					}
+				}
+				request.ContinuationToken = response.NextContinuationToken;
+			} while (response.IsTruncated);
+		}
+
 		public async IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> EnumeratePrefixesAsync(TableType typeName, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
 			string typeRoot = $"Objects/{typeName.ToString()}/";

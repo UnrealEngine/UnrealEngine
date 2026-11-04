@@ -117,7 +117,9 @@ namespace Jupiter.FunctionalTests.Replication
 			});
 
 			Mock<HttpMessageHandler> handler = new Mock<HttpMessageHandler>();
-			handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{type}/segments").ReturnsResponse(JsonSerializer.Serialize(listResponse), "application/json");
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{type}/prefixes?namespace={replicatorSettings.NamespaceToReplicate}")
+				.ReturnsResponse(JsonSerializer.Serialize(new DataStoreReplicationPartitions(new List<DataStoreReplicationPartition> { new(keyspace, Prefix) })), "application/json");
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{type}/{keyspace}/{Prefix}/segments").ReturnsResponse(JsonSerializer.Serialize(listResponse), "application/json");
 			handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{type}/{keyspace}/{Prefix}/{segmentId}").ReturnsResponse(segmentBytes, "application/octet-stream").Verifiable();
 
 			IHttpClientFactory httpClientFactory = handler.CreateClientFactory();
@@ -175,7 +177,9 @@ namespace Jupiter.FunctionalTests.Replication
 			});
 
 			Mock<HttpMessageHandler> handler = new Mock<HttpMessageHandler>();
-			handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{type}/segments").ReturnsResponse(JsonSerializer.Serialize(listResponse), "application/json");
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{type}/prefixes?namespace={replicatorSettings.NamespaceToReplicate}")
+				.ReturnsResponse(JsonSerializer.Serialize(new DataStoreReplicationPartitions(new List<DataStoreReplicationPartition> { new(keyspace, Prefix) })), "application/json");
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{type}/{keyspace}/{Prefix}/segments").ReturnsResponse(JsonSerializer.Serialize(listResponse), "application/json");
 			handler.SetupRequest($"http://localhost/api/v1/replication-log/datastore/{type}/{keyspace}/{Prefix}/{segmentId}").ReturnsResponse(segmentBytes, "application/octet-stream");
 
 			IHttpClientFactory httpClientFactory = handler.CreateClientFactory();

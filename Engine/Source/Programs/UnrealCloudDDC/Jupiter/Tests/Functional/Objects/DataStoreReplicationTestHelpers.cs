@@ -94,6 +94,18 @@ namespace Jupiter.FunctionalTests.Replication
 			await Task.CompletedTask;
 		}
 
+		public async IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> EnumerateReplicationPrefixesAsync(TableType typeName, KeyspaceId? selectedKeyspace, [EnumeratorCancellation] CancellationToken cancellationToken)
+		{
+			await foreach ((KeyspaceId keyspace, string prefix) in EnumeratePrefixesAsync(typeName, cancellationToken))
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				if (!selectedKeyspace.HasValue || keyspace == selectedKeyspace.Value)
+				{
+					yield return (keyspace, prefix);
+				}
+			}
+		}
+
 		public Task DeleteFilesAsync(KeyspaceId keyspace, string remotePath, CancellationToken cancellationToken)
 		{
 			foreach (string key in _files.Keys.Where(k => k.StartsWith(remotePath, StringComparison.OrdinalIgnoreCase)).ToList())

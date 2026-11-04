@@ -328,11 +328,15 @@ Keep consistency-check features that depend on unsupported enumeration or relati
 
 DataStore metadata and payload blobs have separate replication paths. Within a region, instances share Redis and segment storage. Across regions, use a separate regional Redis service and explicitly configure transfers between the regional object stores.
 
-`Version: DataStore` copies retained metadata segments from the source's internal API into the destination's object store and publishes a local segment notification. It currently processes Ref and Cid; it deliberately skips the Blob table even when Blob is listed in `DataStoreTableTypes`. Payload replication populates the local blob index when bytes arrive. Continue to configure a `Version: Blobs` replicator for each payload namespace. It replaces legacy Refs replication. Keep on-demand replication disabled for every namespace serving DDC data.
+`Version: DataStore` downloads retained metadata segments from the source's internal API and merges records into ordinary destination regional logs, recording local completion receipts for fully imported source segments. It currently processes Ref and Cid; it deliberately skips the Blob table even when Blob is listed in `DataStoreTableTypes`. Payload replication populates the local blob index when bytes arrive. Continue to configure a `Version: Blobs` replicator for each payload namespace. It replaces legacy Refs replication. Keep on-demand replication disabled for every namespace serving DDC data.
 
-The DataStore replicator enumerates all source segments for each selected table type and compares segment IDs with the destination. It does not use the Refs snapshot bootstrap. Its saved `LastBucket` is an observational high-water mark, not an incremental transfer filter. `SkipSnapshot` and `PageSize` do not provide Refs-style behavior here.
+The DataStore replicator discovers keyspace/prefix pairs for each selected table type, then enumerates and imports partitions with bounded parallelism (`MaxParallelReplications`). Segments within each partition are sorted by the typed segment ID and imported sequentially. Successful full-segment receipts skip completed work on later sweeps; failed listings, missing downloads, and failed imports are retried by repeating discovery. It does not use the Refs snapshot bootstrap. Its saved `LastBucket` is an observational high-water mark, not an incremental transfer filter. `SkipSnapshot` and `PageSize` do not provide Refs-style behavior here.
 
-**Its transfer scope is currently all discovered keyspaces of the selected table types.** `NamespaceToReplicate` identifies the replicator's state/control scope; it does not filter the segment enumeration. Use one DataStore replicator per source/destination relationship and table-type selection, rather than duplicating it per namespace. Both deployments must be configured to resolve the transferred namespaces and storage pools.
+`NamespaceToReplicate` must be a concrete namespace. Ref discovery selects exactly that namespace's keyspace. CID discovery selects the entire source storage pool, including mappings used by other namespaces sharing that pool. The worker rejects discovered keyspaces that differ from the destination namespace's Ref keyspace or normalized CID pool; it does not remap across pools. Shared CID pool transfers can reuse complete-segment receipts from the same source. Payload bytes continue through a separate Blobs replicator.
+
+Deploy source API support before upgrading workers. The updated worker requires the discovery and partition endpoints and does not fall back to the legacy regional inventory. Discovery alone accepts `?namespace=*` or an omitted filter for eligible keyspaces in the configured current-site S3 buckets, using the same bucket mappings as regional enumeration; wildcard replicator configuration is unsupported. Empty or malformed filters are rejected. A concrete namespace without an applicable policy returns 404.
+
+Memory holds the discovery list and each active partition's complete inventory for sorting. Concurrency is bounded, but metadata bytes are not; one very large partition can still require a large response and allocation. This protocol breaks up the serial regional HTTP inventory without eliminating per-partition S3 LIST costs. Measure discovery size/latency, the largest partition inventory, and time to first import before introducing pagination or byte limits.
 
 For example, this **application configuration** on region B pulls metadata and one namespace's payloads from region A:
 
@@ -359,8 +363,12 @@ The metadata endpoints are internal-only:
 
 | Method | Path | Authorization |
 |---|---|---|
+| GET | `/api/v1/replication-log/datastore/{type}/prefixes?namespace=ue.ddc` | Global `ReadTransactionLog` |
+| GET | `/api/v1/replication-log/datastore/{type}/{keyspace}/{prefix}/segments` | Global `ReadTransactionLog` |
 | GET | `/api/v1/replication-log/datastore/{type}/segments` | Global `ReadTransactionLog` |
 | GET | `/api/v1/replication-log/datastore/{type}/{keyspace}/{prefix}/{segmentId}` | Global `ReadTransactionLog` |
+
+Namespace filtering selects discovery results; it is not an authorization boundary. Partition enumeration and downloads remain generic and take no namespace filter. ImportReceipt is unavailable. The legacy regional inventory remains available for existing clients.
 
 These endpoints use the legacy global authorization handler, which reads `Auth.Acls` directly. A namespace-scoped `Auth.Policies` grant alone is insufficient. Add a narrowly identified replication principal on the source:
 

@@ -152,6 +152,237 @@ public class S3DataStoreStoragePoolTests
 		fixture.Client.VerifyNoOtherCalls();
 	}
 
+	[TestMethod]
+	[DataRow(TableType.Ref, "ue.ddc", "pool", "Objects/Ref/ue.ddc/")]
+	[DataRow(TableType.Cid, "pool", "pool", "Objects/Cid/pool/")]
+	[DataRow(TableType.Cid, "default", "", "Objects/Cid/default/")]
+	public async Task ScopedDiscoveryListsOnlySelectedKeyspaceAsync(TableType type, string keyspace, string pool, string root)
+	{
+		using StorageFixture fixture = new();
+		fixture.Settings.SiteBucketsPerStoragePool[pool] = new() { ["site"] = "shared-bucket" };
+		fixture.Policies.Setup(policies => policies.GetPoliciesForNs(new NamespaceId("ue.ddc"))).Returns(new NamespacePolicy { StoragePool = pool });
+		fixture.Client.Setup(client => client.ListObjectsV2Async(It.Is<ListObjectsV2Request>(request => request.BucketName == "shared-bucket" && request.Prefix == root && request.Delimiter == "/"), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new ListObjectsV2Response { CommonPrefixes = new() { root + "ab/", root + "ab/", root + "cd/" } });
+		List<(KeyspaceId, string)> partitions = new();
+		await foreach ((KeyspaceId selected, string prefix) in fixture.Store.EnumerateReplicationPrefixesAsync(type, new KeyspaceId(keyspace), default))
+		{
+			partitions.Add((selected, prefix));
+		}
+		CollectionAssert.AreEquivalent(new[] { (new KeyspaceId(keyspace), "ab"), (new KeyspaceId(keyspace), "cd") }, partitions);
+		fixture.Client.VerifyAll();
+		fixture.Client.VerifyNoOtherCalls();
+	}
+
+	[TestMethod]
+	public async Task DiscoveryFallbackStaysScopedAndDeduplicatesPagesAsync()
+	{
+		using StorageFixture fixture = new();
+		const string Root = "Objects/Cid/default/";
+		fixture.Client.Setup(client => client.ListObjectsV2Async(It.Is<ListObjectsV2Request>(request => request.BucketName == "base-bucket" && request.Prefix == Root && request.Delimiter == "/" && request.ContinuationToken == null), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new ListObjectsV2Response { S3Objects = new() { new() { Key = Root + "ab/first.bulk" } }, IsTruncated = true, NextContinuationToken = "next" });
+		fixture.Client.Setup(client => client.ListObjectsV2Async(It.Is<ListObjectsV2Request>(request => request.BucketName == "base-bucket" && request.Prefix == Root && request.Delimiter == "/" && request.ContinuationToken == "next"), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new ListObjectsV2Response { S3Objects = new() { new() { Key = Root + "ab/second.bulk" }, new() { Key = Root + "cd/third.bulk" }, new() { Key = "Objects/Cid/other/ef/file.bulk" } } });
+		List<string> prefixes = new();
+		await foreach ((KeyspaceId keyspace, string prefix) in fixture.Store.EnumerateReplicationPrefixesAsync(TableType.Cid, s_defaultKeyspace, default))
+		{
+			Assert.AreEqual(s_defaultKeyspace, keyspace);
+			prefixes.Add(prefix);
+		}
+		CollectionAssert.AreEqual(new[] { "ab", "cd" }, prefixes);
+	}
+
+	[TestMethod]
+	[DataRow("NoSuchBucket")]
+	[DataRow("AccessDenied")]
+	public async Task ScopedDiscoveryDoesNotHideBackendFailuresAsync(string error)
+	{
+		using StorageFixture fixture = new();
+		fixture.Client.Setup(client => client.ListObjectsV2Async(It.IsAny<ListObjectsV2Request>(), It.IsAny<CancellationToken>()))
+			.ThrowsAsync(new AmazonS3Exception(error) { ErrorCode = error });
+		await Assert.ThrowsExactlyAsync<AmazonS3Exception>(async () =>
+		{
+			await foreach ((KeyspaceId _, string _) in fixture.Store.EnumerateReplicationPrefixesAsync(TableType.Cid, s_defaultKeyspace, default))
+			{
+				Assert.Fail();
+			}
+		});
+	}
+
+	[TestMethod]
+	public async Task DiscoveryHonorsCancellationBeforeListingAsync()
+	{
+		using StorageFixture fixture = new();
+		using CancellationTokenSource cancellation = new();
+		await cancellation.CancelAsync();
+		await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+		{
+			await foreach ((KeyspaceId _, string _) in fixture.Store.EnumerateReplicationPrefixesAsync(TableType.Cid, s_defaultKeyspace, cancellation.Token))
+			{
+				Assert.Fail();
+			}
+		});
+		fixture.Client.VerifyNoOtherCalls();
+	}
+
+	[TestMethod]
+	[DataRow(TableType.Ref, false)]
+	[DataRow(TableType.Cid, false)]
+	[DataRow(TableType.Ref, true)]
+	[DataRow(TableType.Cid, true)]
+	public async Task WildcardDiscoveryUsesCurrentSiteBucketsAndDeduplicatesPoolsAsync(TableType type, bool sharedBucket)
+	{
+		using StorageFixture fixture = new();
+		string namespaceBucket = sharedBucket ? "base-bucket" : "namespace-bucket";
+		fixture.Settings.SiteBucketsPerStoragePool[""] = new() { ["site"] = namespaceBucket };
+		fixture.Settings.SiteBucketsPerStoragePool["default"] = new() { ["site"] = "base-bucket" };
+		fixture.Settings.SiteBucketsPerStoragePool["remote"] = new() { ["other-site"] = "other-site-bucket" };
+		fixture.Settings.StoragePoolBucketOverride["unmapped"] = "unconfigured-bucket";
+		fixture.Policies.Setup(policies => policies.GetPoliciesForNs(It.IsAny<NamespaceId>())).Returns(new NamespacePolicy());
+		NamespaceId unknown = new("unknown");
+		fixture.Policies.Setup(policies => policies.GetPoliciesForNs(unknown)).Throws(new NamespaceNotFoundException(unknown));
+		List<string> listedBuckets = new();
+		// Ref namespaces use the empty-pool mapping; the default pool keyspace uses its explicit mapping.
+		fixture.Client.Setup(client => client.ListObjectsV2Async(It.IsAny<ListObjectsV2Request>(), It.IsAny<CancellationToken>()))
+			.ReturnsAsync((ListObjectsV2Request request, CancellationToken _) =>
+			{
+				Assert.AreEqual("/", request.Delimiter);
+				if (request.Prefix == $"Objects/{type}/")
+				{
+					listedBuckets.Add(request.BucketName);
+					return new ListObjectsV2Response { CommonPrefixes = type == TableType.Ref ? new() { request.Prefix + "ue.ddc/", request.Prefix + "ue.ddc.other/" } : new() { request.Prefix + "default/", request.Prefix + "unknown/" } };
+				}
+				return new ListObjectsV2Response { CommonPrefixes = new() { request.Prefix + "ab/", request.Prefix + "ab/" } };
+			});
+		List<(KeyspaceId, string)> partitions = new();
+		await foreach ((KeyspaceId keyspace, string prefix) in fixture.Store.EnumerateReplicationPrefixesAsync(type, null, default))
+		{
+			partitions.Add((keyspace, prefix));
+		}
+		Assert.HasCount(type == TableType.Ref ? 2 : 1, partitions);
+		Assert.IsTrue(partitions.TrueForAll(partition => partition.Item2 == "ab"));
+		CollectionAssert.AreEquivalent(sharedBucket ? new[] { "base-bucket" } : new[] { "namespace-bucket", "base-bucket" }, listedBuckets);
+	}
+
+	[TestMethod]
+	[DataRow(TableType.Ref)]
+	[DataRow(TableType.Cid)]
+	[DataRow(TableType.Blob)]
+	public async Task WildcardDiscoveryUsesNormalKeyspaceResolutionForEveryTableAsync(TableType type)
+	{
+		using StorageFixture fixture = new();
+		fixture.Settings.SiteBucketsPerStoragePool["default"] = new() { ["site"] = "base-bucket" };
+		fixture.Settings.SiteBucketsPerStoragePool["mapped"] = new() { ["site"] = "base-bucket" };
+		fixture.Settings.SiteBucketsPerStoragePool["misplaced"] = new() { ["site"] = "other-bucket" };
+		NamespaceId logical = new("logical");
+		NamespaceId unresolved = new("unresolved");
+		fixture.Policies.Setup(policies => policies.GetPoliciesForNs(logical)).Returns(new NamespacePolicy());
+		fixture.Policies.Setup(policies => policies.GetPoliciesForNs(unresolved)).Throws(new NamespaceNotFoundException(unresolved));
+		string root = $"Objects/{type}/";
+		fixture.Client.Setup(client => client.ListObjectsV2Async(It.Is<ListObjectsV2Request>(request => request.BucketName == "base-bucket" && request.Prefix == root && request.Delimiter == "/"), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new ListObjectsV2Response { CommonPrefixes = new() { root + "mapped/", root + "logical/", root + "unresolved/", root + "misplaced/" } });
+		fixture.Client.Setup(client => client.ListObjectsV2Async(It.Is<ListObjectsV2Request>(request => request.BucketName == "other-bucket" && request.Prefix == root && request.Delimiter == "/"), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new ListObjectsV2Response());
+		foreach (string keyspace in new[] { "mapped", "logical" })
+		{
+			fixture.Client.Setup(client => client.ListObjectsV2Async(It.Is<ListObjectsV2Request>(request => request.BucketName == "base-bucket" && request.Prefix == root + keyspace + "/" && request.Delimiter == "/"), It.IsAny<CancellationToken>()))
+				.ReturnsAsync(new ListObjectsV2Response { CommonPrefixes = new() { root + keyspace + "/ab/" } });
+		}
+		List<(KeyspaceId, string)> partitions = new();
+		await foreach ((KeyspaceId keyspace, string prefix) in fixture.Store.EnumerateReplicationPrefixesAsync(type, null, default))
+		{
+			partitions.Add((keyspace, prefix));
+		}
+		CollectionAssert.AreEquivalent(new[] { (new KeyspaceId("mapped"), "ab"), (new KeyspaceId("logical"), "ab") }, partitions);
+		fixture.Policies.Verify(policies => policies.GetPoliciesForNs(new NamespaceId("mapped")), Times.Never);
+		fixture.Policies.Verify(policies => policies.GetPoliciesForNs(logical), Times.Once);
+		fixture.Client.VerifyAll();
+		fixture.Client.VerifyNoOtherCalls();
+	}
+
+	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task WildcardDiscoveryRequiresCurrentSiteBucketMappingsAsync(bool otherSiteConfigured)
+	{
+		using StorageFixture fixture = new();
+		fixture.Settings.StoragePoolBucketOverride["pool"] = "unconfigured-bucket";
+		if (otherSiteConfigured)
+		{
+			fixture.Settings.SiteBucketsPerStoragePool["pool"] = new() { ["other-site"] = "other-site-bucket" };
+		}
+		await Assert.ThrowsExactlyAsync<Exception>(async () =>
+		{
+			await foreach ((KeyspaceId _, string _) in fixture.Store.EnumerateReplicationPrefixesAsync(TableType.Cid, null, default))
+			{
+				Assert.Fail("No bucket is configured for the current site.");
+			}
+		});
+		fixture.Client.VerifyNoOtherCalls();
+		fixture.Policies.VerifyNoOtherCalls();
+	}
+
+	[TestMethod]
+	public async Task PoolKeyspaceWithoutRegionalMappingRetainsNamespaceResolutionAsync()
+	{
+		using StorageFixture fixture = new();
+		fixture.Settings.StoragePoolBucketOverride["pool"] = "pool-bucket";
+		// Existing DataStore file operations resolve this keyspace through its namespace policy.
+		fixture.Policies.Setup(policies => policies.GetPoliciesForNs(new NamespaceId("pool"))).Returns(new NamespacePolicy());
+		KeyspaceId keyspace = KeyspaceId.FromStoragePool("pool");
+		await fixture.VerifyListingAsync(keyspace, "base-bucket");
+		const string Root = "Objects/Cid/pool/";
+		fixture.Client.Setup(client => client.ListObjectsV2Async(It.Is<ListObjectsV2Request>(request => request.BucketName == "base-bucket" && request.Prefix == Root && request.Delimiter == "/"), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new ListObjectsV2Response { CommonPrefixes = new() { Root + "ab/" } });
+		List<(KeyspaceId, string)> partitions = new();
+		await foreach ((KeyspaceId selected, string prefix) in fixture.Store.EnumerateReplicationPrefixesAsync(TableType.Cid, keyspace, default))
+		{
+			partitions.Add((selected, prefix));
+		}
+		CollectionAssert.AreEqual(new[] { (keyspace, "ab") }, partitions);
+		fixture.Client.VerifyAll();
+		fixture.Client.VerifyNoOtherCalls();
+	}
+
+	[TestMethod]
+	[DataRow(TableType.Ref)]
+	[DataRow(TableType.Cid)]
+	public async Task WildcardDiscoveryUsesConfiguredInternalNamespaceBucketAsync(TableType type)
+	{
+		using StorageFixture fixture = new();
+		NamespaceId internalNamespace = INamespacePolicyResolver.JupiterInternalNamespace;
+		NamespaceId pool = new("internal-pool");
+		fixture.Settings.SiteBucketsPerStoragePool[pool.ToString()] = new() { ["site"] = "base-bucket-internal-pool" };
+		fixture.Policies.Setup(policies => policies.GetPoliciesForNs(internalNamespace)).Returns(new NamespacePolicy { StoragePool = pool.ToString() });
+		fixture.Policies.Setup(policies => policies.GetPoliciesForNs(pool)).Throws(new NamespaceNotFoundException(pool));
+		string root = $"Objects/{type}/";
+		string keyspace = type == TableType.Ref ? internalNamespace.ToString() : pool.ToString();
+		fixture.Client.Setup(client => client.ListObjectsV2Async(It.Is<ListObjectsV2Request>(request => request.BucketName == "base-bucket-internal-pool" && request.Prefix == root && request.Delimiter == "/"), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new ListObjectsV2Response { CommonPrefixes = new() { root + keyspace + "/" } });
+		fixture.Client.Setup(client => client.ListObjectsV2Async(It.Is<ListObjectsV2Request>(request => request.BucketName == "base-bucket-internal-pool" && request.Prefix == root + keyspace + "/" && request.Delimiter == "/"), It.IsAny<CancellationToken>()))
+			.ReturnsAsync(new ListObjectsV2Response { CommonPrefixes = new() { root + keyspace + "/ab/" } });
+		List<(KeyspaceId, string)> partitions = new();
+		await foreach ((KeyspaceId selected, string prefix) in fixture.Store.EnumerateReplicationPrefixesAsync(type, null, default))
+		{
+			partitions.Add((selected, prefix));
+		}
+		CollectionAssert.AreEqual(new[] { (new KeyspaceId(keyspace), "ab") }, partitions);
+		fixture.Policies.Verify(policies => policies.GetPoliciesForNs(pool), Times.Never);
+		fixture.Client.VerifyAll();
+		fixture.Client.VerifyNoOtherCalls();
+	}
+
+	[TestMethod]
+	public async Task NamespaceWhoseNameIsAlsoPoolRetainsExplicitPolicyAsync()
+	{
+		using StorageFixture fixture = new();
+		NamespaceId ns = new("pool");
+		NamespacePolicy policy = new() { StoragePool = "other" };
+		fixture.Policies.Setup(policies => policies.GetPoliciesForNs(ns)).Returns(policy);
+		fixture.Settings.StoragePoolBucketOverride["pool"] = "ignored-bucket";
+		fixture.Settings.StoragePoolBucketOverride["other"] = "expected-bucket";
+		await fixture.VerifyListingAsync(KeyspaceId.FromNamespace(ns), "expected-bucket");
+	}
+
 	private sealed class StorageFixture : IDisposable
 	{
 		private readonly string _root = Directory.CreateTempSubdirectory("s3-datastore-pool-tests-").FullName;

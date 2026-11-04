@@ -22,7 +22,8 @@ namespace Jupiter.Implementation
 	/// Replicates Data Store log segments from a remote region into this region.
 	///
 	/// Data Store segments are written per region into an object store (e.g. S3). This replicator polls the source
-	/// region's ReplicationLogController for its complete inventory. Each record type merges into ordinary regional logs
+	/// region's ReplicationLogController for namespace-selected partitions and enumerates them in bounded parallel tasks.
+	/// Each record type merges into ordinary regional logs
 	/// using local physical-source-segment receipts. Native source metadata survives onward forwarding through local
 	/// flushes. Enable replication only after merge-aware Ref writes are enabled in every region.
 	/// </summary>
@@ -42,6 +43,7 @@ namespace Jupiter.Implementation
 		private int _replicationRunning;
 		private readonly DataStoreMergeImporter _mergeImporter;
 		private readonly string _source;
+		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private CancellationTokenSource _replicationTokenSource = new CancellationTokenSource();
 		private bool _disposed = false;
 
@@ -50,7 +52,7 @@ namespace Jupiter.Implementation
 
 		private static readonly JsonSerializerOptions DefaultSerializerSettings = ConfigureJsonOptions();
 
-		public DataStoreReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IHttpClientFactory httpClientFactory, ReplicatorStateStore stateStore, IServiceCredentials serviceCredentials, ILogger<DataStoreReplicator> logger, Meter meter, DataStoreMergeImporter mergeImporter)
+		public DataStoreReplicator(ReplicatorSettings replicatorSettings, ClusterSettings clusterSettings, IHttpClientFactory httpClientFactory, ReplicatorStateStore stateStore, IServiceCredentials serviceCredentials, ILogger<DataStoreReplicator> logger, Meter meter, DataStoreMergeImporter mergeImporter, INamespacePolicyResolver namespacePolicyResolver)
 		{
 			_name = replicatorSettings.ReplicatorName;
 			_namespace = new NamespaceId(replicatorSettings.NamespaceToReplicate);
@@ -59,6 +61,7 @@ namespace Jupiter.Implementation
 			_serviceCredentials = serviceCredentials;
 			_logger = logger;
 			_mergeImporter = mergeImporter;
+			_namespacePolicyResolver = namespacePolicyResolver;
 
 			if (replicatorSettings.DataStoreTableTypes != null && replicatorSettings.DataStoreTableTypes.Length > 0)
 			{
@@ -208,38 +211,62 @@ namespace Jupiter.Implementation
 		private async Task<(int, long)> ReplicateTableTypeAsync(TableType type, CancellationToken replicationToken)
 		{
 			LogReplicationHeartbeat();
-
-			DataStoreSegmentReplicationLogEvents remoteSegments = await GetRemoteSegmentsAsync(type, replicationToken);
-			if (remoteSegments.Events.Any(segment => segment.Type != type))
+			DataStoreReplicationPartitions discovery = await DiscoverRemotePartitionsAsync(type, replicationToken);
+			if (discovery.Partitions == null)
 			{
-				throw new InvalidDataException("DataStore inventory contains an unexpected table type.");
+				throw new InvalidDataException("DataStore discovery did not return partitions.");
 			}
-			return await MergeTableAsync(remoteSegments, replicationToken);
-		}
+			KeyspaceId expected = type == TableType.Ref ? KeyspaceId.FromNamespace(_namespace) :
+				KeyspaceId.FromStoragePool(_namespacePolicyResolver.GetPoliciesForNs(_namespace).StoragePool);
+			HashSet<DataStoreReplicationPartition> partitions = new();
+			foreach (DataStoreReplicationPartition partition in discovery.Partitions)
+			{
+				if (partition == null || partition.Keyspace != expected || !DataStoreReplicationPartition.IsValidPathComponent(partition.Keyspace.ToString()) || !DataStoreReplicationPartition.IsValidPathComponent(partition.Prefix))
+				{
+					throw new InvalidDataException($"DataStore discovery returned an invalid partition or incompatible {type} keyspace; expected {expected}.");
+				}
+				partitions.Add(partition);
+			}
 
-		private async Task<(int, long)> MergeTableAsync(DataStoreSegmentReplicationLogEvents inventory, CancellationToken token)
-		{
 			int completed = 0;
-			long newest = inventory.Events.Count == 0 ? 0 : inventory.Events.Max(segment => segment.SegmentId.AsTimeOffset().ToUnixTimeSeconds());
-			await Parallel.ForEachAsync(inventory.Events.GroupBy(segment => (segment.Keyspace, segment.Prefix)),
-				new ParallelOptions { MaxDegreeOfParallelism = _replicatorSettings.MaxParallelReplications, CancellationToken = token },
+			long newest = 0;
+			await Parallel.ForEachAsync(partitions,
+				new ParallelOptions { MaxDegreeOfParallelism = _replicatorSettings.MaxParallelReplications, CancellationToken = replicationToken },
 				async (partition, cancellationToken) =>
 				{
-					foreach (DataStoreSegmentReplicationLogEvent segment in partition.OrderBy(segment => segment.SegmentId))
+					try
 					{
-						try
+						DataStoreSegmentReplicationLogEvents inventory = await GetRemoteReplicationLogEventsAsync(type, partition, cancellationToken);
+						if (inventory.Events == null || inventory.Events.Any(segment => segment == null || segment.Type != type || segment.Keyspace != partition.Keyspace || segment.Prefix != partition.Prefix))
 						{
-							LogReplicationHeartbeat();
-							if (await _mergeImporter.ImportAsync(_source, segment,
-								(file, downloadToken) => DownloadSegmentToFileAsync(segment, file, downloadToken), cancellationToken))
+							throw new InvalidDataException("DataStore inventory contains a segment outside the requested partition.");
+						}
+						foreach (DataStoreSegmentReplicationLogEvent segment in inventory.Events.OrderBy(segment => segment.SegmentId))
+						{
+							long observed = segment.SegmentId.AsTimeOffset().ToUnixTimeSeconds();
+							long previous;
+							do
 							{
-								Interlocked.Increment(ref completed);
+								previous = Interlocked.Read(ref newest);
+							} while (observed > previous && Interlocked.CompareExchange(ref newest, observed, previous) != previous);
+							try
+							{
+								LogReplicationHeartbeat();
+								if (await _mergeImporter.ImportAsync(_source, segment,
+									(file, downloadToken) => DownloadSegmentToFileAsync(segment, file, downloadToken), cancellationToken))
+								{
+									Interlocked.Increment(ref completed);
+								}
+							}
+							catch (Exception exception) when (exception is not OperationCanceledException)
+							{
+								_logger.LogError(exception, "{Name} failed to merge segment {Segment} for {Keyspace}/{Prefix}; the next discovery will retry it", _name, segment.SegmentId, segment.Keyspace, segment.Prefix);
 							}
 						}
-						catch (Exception exception) when (exception is not OperationCanceledException)
-						{
-							_logger.LogError(exception, "{Name} failed to merge segment {Segment} for {Keyspace}/{Prefix}; the next inventory will retry it", _name, segment.SegmentId, segment.Keyspace, segment.Prefix);
-						}
+					}
+					catch (Exception exception) when (exception is not OperationCanceledException)
+					{
+						_logger.LogError(exception, "{Name} failed to enumerate partition {Keyspace}/{Prefix}; the next discovery will retry it", _name, partition.Keyspace, partition.Prefix);
 					}
 				});
 			return (completed, newest);
@@ -314,56 +341,62 @@ namespace Jupiter.Implementation
 			return false;
 		}
 
-		private async Task<DataStoreSegmentReplicationLogEvents> GetRemoteSegmentsAsync(TableType type, CancellationToken cancellationToken)
+		private async Task<DataStoreReplicationPartitions> DiscoverRemotePartitionsAsync(TableType type, CancellationToken cancellationToken)
 		{
-			Uri uri = new Uri($"/api/v1/replication-log/datastore/{type}/segments", UriKind.Relative);
-			// ResponseHeadersRead ends HttpClient's timeout at the headers; retain it through JSON parsing.
+			Uri uri = new($"/api/v1/replication-log/datastore/{type}/prefixes?namespace={Uri.EscapeDataString(_namespace.ToString())}", UriKind.Relative);
+			// ResponseHeadersRead ends HttpClient's timeout at the headers; retain it through JSON parsing and retries.
 			using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 			timeout.CancelAfter(_httpClient.Timeout);
-			CancellationToken requestToken = timeout.Token;
-
-			HttpResponseMessage? response = null;
-			Exception? lastException = null;
 			const int RetryAttempts = 3;
-			for (int i = 0; i < RetryAttempts; i++)
+			for (int attempt = 0; ; attempt++)
 			{
-				using HttpRequestMessage request = await BuildHttpRequestAsync(HttpMethod.Get, uri);
 				try
 				{
-					response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestToken);
-					break;
+					using HttpRequestMessage request = await BuildHttpRequestAsync(HttpMethod.Get, uri);
+					using HttpResponseMessage response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+					response.EnsureSuccessStatusCode();
+					await using Stream body = await response.Content.ReadAsStreamAsync(timeout.Token);
+					return await JsonSerializer.DeserializeAsync<DataStoreReplicationPartitions>(body, DefaultSerializerSettings, timeout.Token)
+						?? throw new InvalidDataException($"Failed to deserialize DataStore partition discovery from {uri}.");
 				}
-				catch (HttpRequestException e)
+				catch (HttpRequestException exception) when (attempt + 1 < RetryAttempts && (exception.StatusCode == HttpStatusCode.TooManyRequests || exception.InnerException is IOException))
 				{
-					response = null;
-					if (e.StatusCode == HttpStatusCode.TooManyRequests)
-					{
-						continue;
-					}
-					if (e.InnerException is not IOException)
-					{
-						throw;
-					}
-
-					lastException = e;
+					// Bounded transport retries retain the same total request deadline.
+				}
+				catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+				{
+					throw new TimeoutException($"Timed out reading DataStore partition discovery from {uri}.", exception);
 				}
 			}
+		}
 
-			if (response == null)
+		private async Task<DataStoreSegmentReplicationLogEvents> GetRemoteReplicationLogEventsAsync(TableType type, DataStoreReplicationPartition partition, CancellationToken cancellationToken)
+		{
+			Uri uri = new($"/api/v1/replication-log/datastore/{type}/{partition.Keyspace}/{partition.Prefix}/segments", UriKind.Relative);
+			// ResponseHeadersRead ends HttpClient's timeout at the headers; retain it through JSON parsing and retries.
+			using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			timeout.CancelAfter(_httpClient.Timeout);
+			const int RetryAttempts = 3;
+			for (int attempt = 0; ; attempt++)
 			{
-				throw new Exception("Data store segment list response never set", lastException);
+				try
+				{
+					using HttpRequestMessage request = await BuildHttpRequestAsync(HttpMethod.Get, uri);
+					using HttpResponseMessage response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+					response.EnsureSuccessStatusCode();
+					await using Stream body = await response.Content.ReadAsStreamAsync(timeout.Token);
+					return await JsonSerializer.DeserializeAsync<DataStoreSegmentReplicationLogEvents>(body, DefaultSerializerSettings, timeout.Token)
+						?? throw new InvalidDataException($"Failed to deserialize DataStore replication log events from {uri}.");
+				}
+				catch (HttpRequestException exception) when (attempt + 1 < RetryAttempts && (exception.StatusCode == HttpStatusCode.TooManyRequests || exception.InnerException is IOException))
+				{
+					// Bounded transport retries retain the same total request deadline.
+				}
+				catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+				{
+					throw new TimeoutException($"Timed out reading DataStore replication log events from {uri}.", exception);
+				}
 			}
-
-			using HttpResponseMessage completedResponse = response;
-			completedResponse.EnsureSuccessStatusCode();
-			await using Stream body = await completedResponse.Content.ReadAsStreamAsync(requestToken);
-			DataStoreSegmentReplicationLogEvents? result = await JsonSerializer.DeserializeAsync<DataStoreSegmentReplicationLogEvents>(body, DefaultSerializerSettings, requestToken);
-			if (result?.Events == null)
-			{
-				throw new InvalidDataException($"Failed to deserialize data store segment list for {type}.");
-			}
-
-			return result;
 		}
 
 		private async Task<HttpRequestMessage> BuildHttpRequestAsync(HttpMethod httpMethod, Uri uri)

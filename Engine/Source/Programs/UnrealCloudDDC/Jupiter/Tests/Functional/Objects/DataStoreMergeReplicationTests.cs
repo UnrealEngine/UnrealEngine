@@ -54,6 +54,8 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 			["CacheRef:Enabled"] = "false",
 			["Jupiter:CurrentSite"] = site,
 			[$"Namespaces:Policies:{Keyspace}:AllowOverwritesOfRefs"] = "true",
+			[$"Namespaces:Policies:{Keyspace}:StoragePool"] = Keyspace.ToString(),
+			["Namespaces:Policies:shared-other:StoragePool"] = Keyspace.ToString(),
 			["DataStore:Enabled"] = "false",
 			["DataStore:RefMergeWritesEnabled"] = "true",
 			["DataStore:DehydrationEnabled"] = "true",
@@ -108,12 +110,12 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 		return stream.ToArray();
 	}
 
-	private static DataStoreReplicator Replicator(IHost host, IHttpClientFactory clients, string source = "source", int parallelism = 2, TableType type = TableType.Ref)
+	private static DataStoreReplicator Replicator(IHost host, IHttpClientFactory clients, string source = "source", int parallelism = 2, TableType type = TableType.Ref, string? ns = null)
 		=> ActivatorUtilities.CreateInstance<DataStoreReplicator>(host.Services, new ReplicatorSettings
 		{
 			Version = ReplicatorVersion.DataStore,
 			SourceSite = source, MaxParallelReplications = parallelism,
-			ReplicatorName = Guid.NewGuid().ToString("N"), NamespaceToReplicate = "datastore",
+			ReplicatorName = Guid.NewGuid().ToString("N"), NamespaceToReplicate = ns ?? Keyspace.ToString(),
 			DataStoreTableTypes = new[] { type.ToString(), "Blob", "ImportReceipt" },
 		}, new ClusterSettings
 		{
@@ -435,7 +437,7 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 		using DataStoreReplicator importer = Replicator(host, new ClientFactory(() => new HttpClient(source, false) { Timeout = TimeSpan.FromSeconds(1) }));
 		try
 		{
-			await Assert.ThrowsAsync<OperationCanceledException>(() => importer.TriggerNewReplicationsAsync().WaitAsync(TimeSpan.FromSeconds(10)));
+			Assert.IsFalse(await importer.TriggerNewReplicationsAsync().WaitAsync(TimeSpan.FromSeconds(10)), "A partition timeout is retried on the next sweep.");
 		}
 		finally
 		{
@@ -506,6 +508,221 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 		Assert.AreEqual(7, source.Downloads.Values.Sum());
 	}
 
+	[TestMethod]
+	public async Task SlowPartitionListingDoesNotBlockIndependentImportAsync()
+	{
+		IHost host = await CreateHostAsync(new());
+		using InventoryHandler source = new();
+		DataStoreSegmentReplicationLogEvent held = source.Add(Segment(Record(1)), "held");
+		DataStoreSegmentReplicationLogEvent free = source.Add(Segment(Record(2)), "bucket");
+		TaskCompletionSource listingStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource releaseListing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		source.BeforeInventory = async (prefix, cancellationToken) =>
+		{
+			if (prefix == "held")
+			{
+				listingStarted.TrySetResult();
+				await releaseListing.Task.WaitAsync(cancellationToken);
+			}
+		};
+		using DataStoreReplicator importer = Replicator(host, new ClientFactory(() => new HttpClient(source, false)));
+		Task<bool> run = importer.TriggerNewReplicationsAsync();
+		try
+		{
+			await listingStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			await source.FirstDownload.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(10));
+			while (await host.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreRefRecord>().ReadWithoutRefreshAsync(Keyspace, "bucket", Key, deadline.Token) == null)
+			{
+				await Task.Delay(10, deadline.Token);
+			}
+			Assert.IsFalse(run.IsCompleted);
+			Assert.IsTrue(source.Downloads.ContainsKey(free.SegmentId.ToString()));
+			Assert.IsFalse(source.Downloads.ContainsKey(held.SegmentId.ToString()));
+		}
+		finally
+		{
+			releaseListing.TrySetResult();
+			await run.WaitAsync(TimeSpan.FromSeconds(10));
+		}
+		Assert.IsTrue(await run);
+	}
+
+	[TestMethod]
+	public async Task EnumerationAndImportShareConcurrencyLimitAsync()
+	{
+		IHost host = await CreateHostAsync(new());
+		using InventoryHandler source = new();
+		for (int index = 0; index < 6; index++)
+		{
+			source.Add(DataStoreSegmentTestData.CreateEmptySegmentBytes(), "bucket" + index);
+		}
+		TaskCompletionSource twoListings = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		source.BeforeInventory = async (_, cancellationToken) =>
+		{
+			if (source.Inventories.Count == 2)
+			{
+				twoListings.TrySetResult();
+			}
+			await release.Task.WaitAsync(cancellationToken);
+		};
+		source.Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		using DataStoreReplicator importer = Replicator(host, new ClientFactory(() => new HttpClient(source, false)));
+		Task<bool> run = importer.TriggerNewReplicationsAsync();
+		try
+		{
+			await twoListings.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.HasCount(2, source.Inventories);
+			release.TrySetResult();
+			await source.TwoDownloads.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.HasCount(2, source.Inventories, "New listings must wait until an active partition completes its imports.");
+		}
+		finally
+		{
+			release.TrySetResult();
+			source.Gate.TrySetResult();
+			await run.WaitAsync(TimeSpan.FromSeconds(10));
+		}
+		Assert.IsTrue(await run);
+		Assert.AreEqual(2, source.Peak);
+	}
+
+	[TestMethod]
+	public async Task FailedListingRetriesAndDiscoversNewPartitionsAsync()
+	{
+		IHost host = await CreateHostAsync(new());
+		using InventoryHandler source = new();
+		DataStoreSegmentReplicationLogEvent failed = source.Add(DataStoreSegmentTestData.CreateEmptySegmentBytes(), "failed");
+		source.Add(DataStoreSegmentTestData.CreateEmptySegmentBytes());
+		source.BeforeInventory = (prefix, _) => prefix == "failed" ? Task.FromException(new HttpRequestException("backend unavailable")) : Task.CompletedTask;
+		using DataStoreReplicator importer = Replicator(host, new ClientFactory(() => new HttpClient(source, false)));
+		Assert.IsTrue(await importer.TriggerNewReplicationsAsync());
+		Assert.IsFalse(source.Downloads.ContainsKey(failed.SegmentId.ToString()));
+		source.BeforeInventory = null;
+		source.Add(DataStoreSegmentTestData.CreateEmptySegmentBytes(), "new");
+		Assert.IsTrue(await importer.TriggerNewReplicationsAsync());
+		Assert.HasCount(3, source.Downloads);
+		Assert.IsFalse(await importer.TriggerNewReplicationsAsync());
+		Assert.IsTrue(source.Downloads.Values.All(count => count == 1));
+	}
+
+	[TestMethod]
+	[DataRow(TableType.Ref)]
+	[DataRow(TableType.Cid)]
+	public async Task IncompatibleDiscoveryIsRejectedBeforeAnyInventoryAsync(TableType type)
+	{
+		IHost host = await CreateHostAsync(new());
+		using InventoryHandler source = new();
+		source.Add(DataStoreSegmentTestData.CreateEmptySegmentBytes(), type: type);
+		source.TransformDiscovery = partitions => new() { partitions[0], new(new KeyspaceId("unrelated"), "bucket") };
+		using DataStoreReplicator importer = Replicator(host, new ClientFactory(() => new HttpClient(source, false)), type: type);
+		await Assert.ThrowsExactlyAsync<InvalidDataException>(() => importer.TriggerNewReplicationsAsync());
+		Assert.HasCount(0, source.Inventories);
+		Assert.HasCount(0, source.Downloads);
+	}
+
+	[TestMethod]
+	public async Task OldSourceFailsWithoutRegionalInventoryFallbackAsync()
+	{
+		IHost host = await CreateHostAsync(new());
+		using InventoryHandler source = new() { DiscoveryStatus = HttpStatusCode.NotFound };
+		source.Add(DataStoreSegmentTestData.CreateEmptySegmentBytes());
+		using DataStoreReplicator importer = Replicator(host, new ClientFactory(() => new HttpClient(source, false)));
+		await Assert.ThrowsExactlyAsync<HttpRequestException>(() => importer.TriggerNewReplicationsAsync());
+		Assert.HasCount(0, source.Inventories);
+		Assert.HasCount(0, source.Downloads);
+	}
+
+	[TestMethod]
+	public async Task PartitionIdentityIsCheckedBeforeDownloadAndRetriesAsync()
+	{
+		IHost host = await CreateHostAsync(new());
+		using InventoryHandler source = new();
+		source.Add(DataStoreSegmentTestData.CreateEmptySegmentBytes());
+		source.TransformInventory = events => new() { new(new KeyspaceId("unrelated"), TableType.Ref, events[0].Prefix, events[0].SegmentId, events[0].Size) };
+		using DataStoreReplicator importer = Replicator(host, new ClientFactory(() => new HttpClient(source, false)));
+		Assert.IsFalse(await importer.TriggerNewReplicationsAsync());
+		Assert.HasCount(0, source.Downloads);
+		source.TransformInventory = null;
+		Assert.IsTrue(await importer.TriggerNewReplicationsAsync());
+	}
+
+	[TestMethod]
+	public async Task DuplicateDiscoveryPreservesTypedSegmentOrderAsync()
+	{
+		IHost host = await CreateHostAsync(new());
+		using InventoryHandler source = new();
+		for (int index = 0; index < 4; index++)
+		{
+			source.Add(DataStoreSegmentTestData.CreateEmptySegmentBytes());
+		}
+		source.Events.Reverse();
+		source.TransformDiscovery = partitions => new() { partitions[0], partitions[0] };
+		using DataStoreReplicator importer = Replicator(host, new ClientFactory(() => new HttpClient(source, false)));
+		Assert.IsTrue(await importer.TriggerNewReplicationsAsync());
+		CollectionAssert.AreEqual(source.Events.OrderBy(segment => segment.SegmentId).Select(segment => segment.SegmentId.ToString()).ToArray(), source.DownloadOrder.ToArray());
+		Assert.HasCount(1, source.Inventories);
+	}
+
+	[TestMethod]
+	[DataRow(TableType.Ref)]
+	[DataRow(TableType.Cid)]
+	public async Task OrderedConflictsKeepFirstImportedMappingAsync(TableType type)
+	{
+		IHost host = await CreateHostAsync(new());
+		using InventoryHandler source = new();
+		BlobId first = BlobId.FromBlob(new byte[] { 1 });
+		BlobId second = BlobId.FromBlob(new byte[] { 2 });
+		foreach (BlobId hash in new[] { first, second })
+		{
+			byte[] bytes = type == TableType.Ref ? Segment(new DataStoreRefRecord(hash, new byte[] { 1 })) :
+				DataStoreSegmentTestData.CreateRecordSegmentBytes(Key, DataStoreCidRecord.Serialize(new DataStoreCidRecord(hash)));
+			source.Add(bytes, type: type);
+		}
+		source.Events.Reverse();
+		using DataStoreReplicator importer = Replicator(host, new ClientFactory(() => new HttpClient(source, false)), type: type);
+		Assert.IsTrue(await importer.TriggerNewReplicationsAsync());
+		if (type == TableType.Ref)
+		{
+			Assert.AreEqual(first.AsIoHash(), (await ReadAsync(host)).BlobHash);
+		}
+		else
+		{
+			DataStorePartitionValue value = (await host.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreCidRecord>().ReadWithoutRefreshAsync(Keyspace, "bucket", Key, default))!.Value;
+			value.AsObject(out DataStoreCidRecord record);
+			Assert.AreEqual(first.AsIoHash(), record.Blob);
+		}
+	}
+
+	[TestMethod]
+	public async Task NamespaceDiscoverySkipsOtherRefsAndReusesWholePoolCidReceiptsAsync()
+	{
+		InMemoryDataStoreObjectStore sourceObjects = new();
+		IHost source = await CreateHostAsync(sourceObjects);
+		IHost destination = await CreateHostAsync(new());
+		DataStoreSegmentId refSegment = DataStoreSegmentId.NewId();
+		DataStoreSegmentId cidSegment = DataStoreSegmentId.NewId();
+		string selectedRef = $"Objects/Ref/{Keyspace}/bucket/{refSegment}.bulk";
+		string unrelatedRef = $"Objects/Ref/shared-other/bucket/{refSegment}.bulk";
+		string sharedCid = $"Objects/Cid/{Keyspace}/bucket/{cidSegment}.bulk";
+		sourceObjects.Seed(selectedRef, Segment(Record(1)));
+		sourceObjects.Seed(unrelatedRef, Segment(Record(2)));
+		sourceObjects.Seed(sharedCid, DataStoreSegmentTestData.CreateRecordSegmentBytes(Key, DataStoreCidRecord.Serialize(new DataStoreCidRecord(BlobId.FromBlob(new byte[] { 3 })))));
+		ClientFactory clients = new(() => source.GetTestServer().CreateClient());
+		foreach (TableType type in new[] { TableType.Ref, TableType.Cid })
+		{
+			using DataStoreReplicator importer = Replicator(destination, clients, type: type);
+			Assert.IsTrue(await importer.TriggerNewReplicationsAsync());
+		}
+		CollectionAssert.AreEquivalent(new[] { selectedRef, sharedCid }, sourceObjects.FetchedPaths.ToArray());
+		DataStoreTable<DataStoreRefRecord> refs = destination.Services.GetRequiredService<IDataStoreTableService>().GetTableByType<DataStoreRefRecord>();
+		Assert.HasCount(0, refs.GetPrefixesForNamespaceAsync(new KeyspaceId("shared-other"), default).ToArray());
+		using DataStoreReplicator sharedPoolImporter = Replicator(destination, clients, type: TableType.Cid, ns: "shared-other");
+		Assert.IsFalse(await sharedPoolImporter.TriggerNewReplicationsAsync(), "Another namespace sharing the source pool reuses the full-segment receipt.");
+		Assert.HasCount(2, sourceObjects.FetchedPaths);
+	}
+
 	private sealed class ClientFactory : IHttpClientFactory
 	{
 		private readonly Func<HttpClient> _create;
@@ -520,6 +737,13 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 		public int Peak => Volatile.Read(ref _peak);
 		public Func<byte[], HttpContent>? CreateContent { get; set; }
 		public Func<HttpContent>? CreateInventoryContent { get; set; }
+		public Func<string, CancellationToken, Task>? BeforeInventory { get; set; }
+		public Func<List<DataStoreReplicationPartition>, List<DataStoreReplicationPartition>>? TransformDiscovery { get; set; }
+		public Func<List<DataStoreSegmentReplicationLogEvent>, List<DataStoreSegmentReplicationLogEvent>>? TransformInventory { get; set; }
+		public HttpStatusCode DiscoveryStatus { get; set; } = HttpStatusCode.OK;
+		public ConcurrentQueue<string> DownloadOrder { get; } = new();
+		public ConcurrentBag<string> Inventories { get; } = new();
+		public TaskCompletionSource FirstDownload { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		public Dictionary<string, byte[]> Bytes { get; } = new();
 		public ConcurrentDictionary<string, int> Downloads { get; } = new();
 		public List<DataStoreSegmentReplicationLogEvent> Events { get; } = new();
@@ -535,17 +759,32 @@ public class DataStoreMergeReplicationTests : FunctionalTestBase
 		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 		{
 			string path = request.RequestUri!.AbsolutePath;
+			if (path.EndsWith("/prefixes", StringComparison.Ordinal))
+			{
+				Assert.AreEqual($"?namespace={Keyspace}", request.RequestUri.Query);
+				List<DataStoreReplicationPartition> partitions = Events.Select(segment => new DataStoreReplicationPartition(segment.Keyspace, segment.Prefix)).Distinct().ToList();
+				return new(DiscoveryStatus) { Content = new StringContent(JsonSerializer.Serialize(new DataStoreReplicationPartitions(TransformDiscovery?.Invoke(partitions) ?? partitions)), Encoding.UTF8, "application/json") };
+			}
 			if (path.EndsWith("/segments", StringComparison.Ordinal))
 			{
 				Assert.IsTrue(path.Contains($"/{Events[0].Type}/", StringComparison.Ordinal));
+				string prefix = path.Split('/')[^2];
+				Inventories.Add(prefix);
+				if (BeforeInventory is { } beforeInventory)
+				{
+					await beforeInventory(prefix, cancellationToken);
+				}
 				if (CreateInventoryContent is { } createInventory)
 				{
 					return new(HttpStatusCode.OK) { Content = createInventory() };
 				}
-				return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new DataStoreSegmentReplicationLogEvents(Events)), Encoding.UTF8, "application/json") };
+				List<DataStoreSegmentReplicationLogEvent> events = Events.Where(segment => path == $"/api/v1/replication-log/datastore/{segment.Type}/{segment.Keyspace}/{segment.Prefix}/segments").ToList();
+				return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new DataStoreSegmentReplicationLogEvents(TransformInventory?.Invoke(events) ?? events)), Encoding.UTF8, "application/json") };
 			}
 			string segment = path.Split('/')[^1];
 			Downloads.AddOrUpdate(segment, 1, (_, count) => count + 1);
+			DownloadOrder.Enqueue(segment);
+			FirstDownload.TrySetResult();
 			int active = Interlocked.Increment(ref _active);
 			int observed;
 			do
