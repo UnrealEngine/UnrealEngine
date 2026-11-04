@@ -6,6 +6,9 @@ function swUrl() {
   const p = new URLSearchParams();
   if (query.get('swranges')) p.set('ranges', query.get('swranges'));
   if (pageMeta('ue-sw-isolation') === '1') p.set('isolate', '1');
+  if (pageMeta('ue-sw-late-fill') === 'early') p.set('late', 'early');
+  if (pageMeta('ue-sw-waves') === '1') p.set('waves', '1');
+
   const q = p.toString();
   return q ? 'sw.js?' + q : 'sw.js';
 }
@@ -146,14 +149,16 @@ async function swKilled() {
   ueSteps.set('browser', 'active');
   const unsupported = window.ueCompat ? window.ueCompat.check() : null;
   if (unsupported || window.ueCompatOnly) {
-    if (unsupported) { ueSteps.set('browser', 'warn', 'not supported'); fail(unsupported); }
+    if (unsupported) { ueSteps.set('browser', 'warn', 'not supported'); fail(unsupported, 'browser'); }
     return;
   }
   // The steps on the loading screen (wasm-play.js), each with what it found
   const who = window.ueCompat && window.ueCompat.browser ? window.ueCompat.browser() : { name: 'browser', version: '' };
   const advice = window.ueCompat && window.ueCompat.advice ? window.ueCompat.advice() : null;
   ueSteps.set('browser', advice ? 'warn' : 'done', (who.name + ' ' + who.version).trim() + ', WebGPU on');
-  if (advice) notice(advice);
+  // The advice line on the key hint's plate (index.html #notice.advice), and again on the playing page for 10 s (the toast),
+  // where a player who missed the loading screen reads it
+  if (advice) { notice(advice); $('notice').classList.add('advice'); if (!harness) toast(advice); }
   ueSteps.set('gpu', 'active');
   ueSteps.set('settings', 'active');
   const gpuProbe = window.ueCompat && window.ueCompat.probe ? window.ueCompat.probe() : Promise.resolve({ message: null });
@@ -207,6 +212,31 @@ async function swKilled() {
   // ?threads=1 keeps threading there
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   if (ios && query.get('threads') !== '1') defaults.push('-nothreading', '-nosound');
+  // Cache priming: a game that can start from a pre-baked file instead of building that data on its first start (a cache it
+  // writes later, data that takes many pipelines to make) names it here. On a priming load the page passes the game its switches
+  // (<meta name="ue-prime-args">) and asks the data cache to load the file with the start-up files (<meta name="ue-prime-file">,
+  // its URL as wasm-cache.json lists it), so the engine's read does not wait for it. <meta name="ue-prime-when">: first (the
+  // default: a browser that has not reached the game's ready state on this page before), serial (a browser that builds its
+  // pipelines one at a time, where building is slowest) or always. Nothing happens while both are empty
+  const primeArgs = splitArgs(pageMeta('ue-prime-args'));
+  const primeFile = pageMeta('ue-prime-file').trim();
+  const primedKey = 'ue.' + (pageMeta('ue-project') || 'game') + '.primed';
+  let primeWhy = '';
+  if (primeArgs.length || primeFile) {
+    const when = pageMeta('ue-prime-when', 'first');
+    let seen = false;
+    try { seen = localStorage.getItem(primedKey) === '1'; } catch (e) { seen = false; }
+    const who = window.ueCompat && window.ueCompat.browser ? window.ueCompat.browser() : { name: '', os: '' };
+    const serial = who.name === 'Firefox' || who.name === 'Safari' || who.os === 'iOS';
+    primeWhy = when === 'always' ? 'always' : when === 'serial' ? (serial ? 'a browser that builds pipelines one at a time' : '') : (!seen ? 'a first visit' : '');
+    if (primeWhy) {
+      defaults.push(...primeArgs);
+      console.log('PAGE PRIME ' + primeWhy + ': ' + (primeArgs.join(' ') || 'no arguments') + (primeFile ? ', ' + primeFile : ''));
+    }
+  }
+  // the next load is no first visit once this one reached the game's ready state (the engine's ready event or line)
+  const markPrimed = () => { if (primeArgs.length || primeFile) { try { localStorage.setItem(primedKey, '1'); } catch (e) { /* private window */ } } };
+  window.addEventListener('ue-ready', markPrimed, { once: true });
   const project = pageMeta('ue-project');
   if (!project || project.includes('%')) {
     fail('This page names no project (<meta name="ue-project">): stage it with UAT (BuildCookRun -platform=Wasm), which fills it in.');
@@ -279,6 +309,8 @@ async function swKilled() {
           // even after a deploy or a worker restart; then every game file's whole-file load (sw.js prefetch)
           navigator.serviceWorker.controller.postMessage({ type: 'bind', files });
           navigator.serviceWorker.controller.postMessage({ type: 'prefetch' });
+          // a priming load's pre-baked file loads with the start-up files (above: ue-prime-file)
+          if (primeWhy && primeFile) navigator.serviceWorker.controller.postMessage({ type: 'prefetch-file', url: primeFile });
           // the desktop tier's loose files that the engine reads at start (global shaders and the pipeline list, about 44 MB on
           // Lyra) load once the page has picked that tier and the game's wasm is compiled (sw.js prefetchTier); the rest load
           // when the engine reads them. Loaded alongside the wasm download, Chrome failed the wasm read
@@ -426,9 +458,13 @@ async function swKilled() {
       if (failure) failKind(failure, t);
       // The ready line (wasm-play.js): 'UE_RUN READY' from the engine's page bridge; the older names for one release
       if (t.includes('UE_RUN HOLD') || t.includes('UE_RUN SETTLED')) pipelineHold.line(t);   // the pipeline hold (wasm-play.js)
+      // the game's own ready signal (wasm-play.js readySignal, <meta name="ue-ready" content="game">)
+      if (t.includes('UE_RUN GAME_READY_EXPECTED')) readySignal.expect();
+      else if (t.includes('UE_RUN GAME_READY')) readySignal.signal();
       if (t.includes('UE_RUN READY') || t.includes('LOADING_READY'))
       {
         mark('ready_line');
+        markPrimed();
         gameReady();
         // the game is up: the later pak chunks' containers load now (sw.js 'prefetch-late')
         postLate();
@@ -453,7 +489,8 @@ async function swKilled() {
   window.addEventListener('error', (event) => { if (event.message && /Aborted|RuntimeError/.test(event.message)) fail(event.message); });
   const gpu = await gpuProbe;
   if (gpu.message) {
-    fail(gpu.message);
+    fail(gpu.message, window.ueBench ? undefined : 'gpu');   // (a bench page's own message is no GPU stop)
+
     return;
   }
   for (const warning of window.ueCompat && window.ueCompat.warnings ? window.ueCompat.warnings(gpu.adapter) : []) console.log('WEB_COMPAT warning: ' + warning);
