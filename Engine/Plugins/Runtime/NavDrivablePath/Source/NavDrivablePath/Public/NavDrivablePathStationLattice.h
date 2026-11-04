@@ -1,0 +1,1213 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Algo/Reverse.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "CoreTypes.h"
+#include "Math/NumericLimits.h"
+#include "Math/UnrealMathUtility.h"
+#include "Math/Vector2D.h"
+#include "Misc/AssertionMacros.h"
+#include "Misc/Optional.h"
+#include "NavDrivablePathArcPath.h"
+#include "NavDrivablePathDubins.h"
+#include "NavDrivablePathPlanarGeometry.h"
+#include "NavDrivablePathTypes.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
+#define UE_API NAVDRIVABLEPATH_API
+
+namespace UE::NavDrivablePath
+{
+	/** Holds a cross-section of free space normal to the route at one arc length, probed left and right. */
+	struct FStation
+	{
+		double ArcLength = 0.;
+		/** Points along the route there; at a route vertex, along the bisector of its two legs. */
+		double HeadingInRadians = 0.;
+		FStationCrossSection CrossSection;
+		/** Unit normal of the wall that ended the probe on that side; unset when the probe ran out of range or left through a vertex. */
+		TOptional<FVector2D> LeftWallNormal;
+		TOptional<FVector2D> RightWallNormal;
+
+		double GetWidth() const
+		{
+			return FVector2D::Distance(CrossSection.Left, CrossSection.Right);
+		}
+	};
+
+	/** A state the path may pass through. A station junction slides along its station's inset cross-section. */
+	struct FJunction
+	{
+		FJunction() = default;
+
+		/** Builds a junction of station InStation at InSlideParameter along the inset cross-section InSlideStart-InSlideEnd, facing InHeading. */
+		FJunction(const int32 InStation, const FVector2D& InSlideStart, const FVector2D& InSlideEnd, const double InSlideParameter
+			, const double InHeading)
+			: Location(FMath::Lerp(InSlideStart, InSlideEnd, InSlideParameter), InHeading)
+			, SlideStart(InSlideStart)
+			, SlideEnd(InSlideEnd)
+			, SlideParameter(InSlideParameter)
+			, Station(InStation)
+		{
+		}
+
+		FDirectedLocation2D Location;
+		FVector2D SlideStart = FVector2D::ZeroVector;
+		FVector2D SlideEnd = FVector2D::ZeroVector;
+		/** Position along SlideStart-SlideEnd; refinement moves it. */
+		double SlideParameter = 0.;
+		/** Indexes FStationLattice::GetStations; INDEX_NONE for the start and the goal. */
+		int32 Station = INDEX_NONE;
+		/** Marks a bound the getters have not computed yet; they test for a negative value. */
+		static constexpr double UncachedLowerBound = -1.;
+		/**
+		 * Admissible estimates of the path length left to the goal and spent from the start, each the larger of the Dubins
+		 * and the lattice bounds, cached by the planner.
+		 */
+		mutable double CostToGoalLowerBound = UncachedLowerBound;
+		mutable double CostFromStartLowerBound = UncachedLowerBound;
+	};
+
+	/** Holds the path a search found: junction copies in driving order and the word between each consecutive pair. */
+	struct FJunctionChain
+	{
+		TArray<FJunction> Junctions;
+		TArray<FArcPath> Words;
+
+		UE_API double GetLength() const;
+	};
+
+	/** Arc lengths and segment directions of a route polyline, which must outlive this. */
+	struct FRouteGeometry
+	{
+		UE_API explicit FRouteGeometry(TConstArrayView<FVector2D> InRoute);
+
+		double GetLength() const
+		{
+			return ArcLengths.Last();
+		}
+
+		/** Turn at an interior vertex, positive when the heading increases (a right turn in world space); zero when a leg is degenerate. */
+		UE_API double GetSignedTurn(int32 Vertex) const;
+
+		TConstArrayView<FVector2D> Route;
+		/** Arc length at each vertex. */
+		TArray<double> ArcLengths;
+		/** Unit direction of each segment; zero for a degenerate one. */
+		TArray<FVector2D> Directions;
+	};
+
+	/**
+	 * Holds the stations of one route, their sampled junctions, and the edge rule between them. Junction 0 is the start, junction 1 the
+	 * goal, then each station's junctions in station order. Build and search it on one thread: the bound each junction caches assumes it.
+	 */
+	struct FStationLattice
+	{
+		static constexpr int32 StartIndex = 0;
+		static constexpr int32 GoalIndex = 1;
+
+		/** The junctions across one junction's edges in one direction: a contiguous junction range, then the route end when it is one. */
+		struct FNeighbors
+		{
+			int32 FirstJunction = 0;
+			int32 NumJunctions = 0;
+			/** Names the goal among successors or the start among predecessors; INDEX_NONE when that end is out of reach. */
+			int32 EndJunction = INDEX_NONE;
+
+			int32 Num() const
+			{
+				return NumJunctions + (EndJunction != INDEX_NONE ? 1 : 0);
+			}
+
+			/** Neighbor Index, the route end last. */
+			int32 GetJunction(const int32 Index) const
+			{
+				return Index < NumJunctions ? FirstJunction + Index : EndJunction;
+			}
+		};
+
+		/** InParams must outlive the lattice. */
+		UE_API explicit FStationLattice(const FNavDrivablePathPlanParams& InParams);
+
+		/**
+		 * Stations every Spacing of arc length plus one at every interior vertex turning by at least CornerAngleInRadians; sites closer
+		 * than a quarter spacing merge, a vertex site winning. Each station gets its arc length, heading and route location, its sides
+		 * left at the route location for the caller to probe. Empty, with a warning, when Spacing would place over MaxStationSitesPerRoute sites.
+		 */
+		static UE_API void PlaceStationSites(const FRouteGeometry& Route, double Spacing, double CornerAngleInRadians, TArray<FStation>& OutStations);
+
+		/** Any path that keeps a turning radius of at least Radius is as long as the chord at least, and as Radius times the heading change. */
+		static UE_API double PathLengthLowerBound(const FDirectedLocation2D& From, const FDirectedLocation2D& To, double Radius);
+
+		/** Clears everything and adds the start and goal junctions. InRouteLength decides when the goal is within reach. */
+		UE_API void Reset(const FDirectedLocation2D& Start, const FDirectedLocation2D& Goal, double InRouteLength);
+
+		/**
+		 * Appends the station and its junctions: PositionsPerStation positions over the inset cross-section times HeadingsPerStation
+		 * headings, plus one heading parallel to each wall (bWallHeadings) unless already sampled. Append in increasing arc length.
+		 */
+		UE_API void AddStation(const FStation& Station);
+
+		TConstArrayView<FStation> GetStations() const
+		{
+			return Stations;
+		}
+
+		/** Start, goal, then every station's junctions in station order. */
+		TConstArrayView<FJunction> GetJunctions() const
+		{
+			return Junctions;
+		}
+
+		/** Distance between sampled positions, as a fraction of the inset cross-section; half the segment for a lone position. */
+		double GetPositionStep() const
+		{
+			return PositionStep;
+		}
+
+		/** Angle between sampled headings; the whole spread for a lone heading. */
+		double GetHeadingStep() const
+		{
+			return HeadingStep;
+		}
+
+		/**
+		 * Successors of a junction: every junction of the stations ahead within EdgeReachInRadii of arc length, at least the next one and
+		 * at most MaxStationsAhead, then the goal once the stations ran out or the route's end lies within reach; none for the goal.
+		 */
+		UE_API FNeighbors GetSuccessors(int32 JunctionIndex) const;
+
+		/** The junctions whose successors include the junction, the start last; none for the start. Valid once BuildStationTables ran. */
+		UE_API FNeighbors GetPredecessors(int32 JunctionIndex) const;
+
+		/**
+		 * Builds what the search reads besides the junctions: the predecessor ranges and, per station, the chained cross-section lower
+		 * bounds to the goal and from the start. Call once after the last AddStation.
+		 */
+		UE_API void BuildStationTables();
+
+		/**
+		 * Length no chain from the junction to the goal goes below, chained over cross-section distances in successor order; consistent
+		 * across edges. 0 for the goal, and 0 with a warning before BuildStationTables ran.
+		 */
+		UE_API double GetCrossSectionLowerBoundToGoal(int32 JunctionIndex) const;
+
+		/**
+		 * Mirrors GetCrossSectionLowerBoundToGoal: the length no chain from the start to the junction goes below. 0 for the start, and 0
+		 * with a warning before BuildStationTables ran.
+		 */
+		UE_API double GetCrossSectionLowerBoundFromStart(int32 JunctionIndex) const;
+
+	private:
+		/** A contiguous station range across one station's edges in one direction, and whether the route end on that side is in reach. */
+		struct FNeighborStations
+		{
+			int32 First = 0;
+			int32 Num = 0;
+			bool bIncludesEnd = false;
+		};
+
+		struct FJunctionRange
+		{
+			int32 First = 0;
+			int32 Num = 0;
+		};
+
+		/**
+		 * Applies the successor rule to a station (INDEX_NONE for the start): the stations ahead within EdgeReachInRadii of arc length, at
+		 * least the next one and at most MaxStationsAhead; the goal follows once the stations ran out or the route's end lies within reach.
+		 */
+		FNeighborStations GetSuccessorStations(int32 StationIndex) const;
+
+		/** The stations whose successors include StationIndex, INDEX_NONE for the goal, read from the table BuildStationTables filled. */
+		FNeighborStations GetPredecessorStations(int32 StationIndex) const;
+
+		/**
+		 * The least of BoundToEnd and, over the stations in Neighbors, DistanceToNeighbor of that station's cross-section plus
+		 * NeighborBounds of it: one step of a chained bound, in either direction.
+		 */
+		template <typename DistanceToNeighborType>
+		double ChainedLowerBound(const FNeighborStations& Neighbors
+			, double BoundToEnd
+			, TConstArrayView<double> NeighborBounds
+			, const DistanceToNeighborType& DistanceToNeighbor) const;
+
+		/** Inverts the successor rule into StationPredecessors and GoalPredecessors. */
+		void BuildPredecessorStations();
+
+		/** Sweeps toward the goal, each station pulling its bound from its successors; the goal is the base. */
+		void BuildCrossSectionLowerBoundsToGoal();
+
+		/** Sweeps from the start, each station pulling its bound from its predecessors; the start is the base. */
+		void BuildCrossSectionLowerBoundsFromStart();
+
+		const FNavDrivablePathPlanParams& Params;
+		double RouteLength = 0.;
+		/** Set by the constructor from PositionsPerStation. */
+		double PositionStep = 0.;
+		double HeadingStep = 0.;
+		TArray<FStation> Stations;
+		TArray<FJunction> Junctions;
+		/** Junction range of each station; FJunction::Station indexes Stations, so AddStation and Reset are the only writers. */
+		TArray<FJunctionRange> StationJunctions;
+		/** The predecessor stations of each station, filled by BuildStationTables; empty before it ran. */
+		TArray<FNeighborStations> StationPredecessors;
+		/** The predecessor stations of the goal, filled by BuildStationTables. */
+		FNeighborStations GoalPredecessors;
+		/** Per station, the chained cross-section bound to the goal, filled by BuildStationTables; empty before it ran. */
+		TArray<double> StationCrossSectionLowerBoundsToGoal;
+		/** Per station, the chained cross-section bound from the start, filled by BuildStationTables; empty before it ran. */
+		TArray<double> StationCrossSectionLowerBoundsFromStart;
+	};
+
+	/** Names the gate TStationLatticePlanner::Plan failed at, or Planned. */
+	enum class EStationLatticePlanResult : uint8
+	{
+		Planned,
+		/** Returned when the corner check rejects a route corner before any solve; GetBlockedLocation names the vertex. */
+		CornerRejected,
+		/** Returned when the route is too short, the search ran out or spent its budget, or the chain could not be built. */
+		NoChain,
+	};
+
+	/**
+	 * Planner over the station lattice of a route inside a free space, the conformal lattice of McNaughton, Urmson, Dolan and Lee (2011)
+	 * with Dubins words as edges. FreeSpaceType provides Probe, IsArcPathInside and GetSlopeCorrectedRadius as FPolygonFreeSpace declares
+	 * them, queried from this thread only. The free space, the params and the stats must outlive the planner.
+	 */
+	template <typename FreeSpaceType>
+	class TStationLatticePlanner final
+	{
+	public:
+		TStationLatticePlanner(const FreeSpaceType& InFreeSpace
+			, const FNavDrivablePathPlanParams& InParams
+			, FNavDrivablePathPlanStats& InStats)
+			: FreeSpace(InFreeSpace)
+			, Params(InParams)
+			, Stats(InStats)
+			, Radius(InParams.MinTurnRadius)
+			, HeuristicScale(FMath::Max(1., static_cast<double>(InParams.HeuristicScale)))
+			, Lattice(InParams)
+		{
+		}
+
+		/**
+		 * Plans from Start to Goal along Route, which needs MinRoutePointCount distinct points; calls Stats.ResetAttemptCounters first.
+		 * Returns CornerRejected when the corner check rejects a route corner before any solve, NoChain when the search found none. On
+		 * failure GetBlockedLocation names the rejected route vertex or the station next to where the search ran out; it stays unset when
+		 * the solve budget ended the search or the route has no station.
+		 */
+		EStationLatticePlanResult Plan(TConstArrayView<FVector2D> Route
+			, const FDirectedLocation2D& Start
+			, const FDirectedLocation2D& Goal
+			, FJunctionChain& OutChain);
+
+		const FStationLattice& GetLattice() const
+		{
+			return Lattice;
+		}
+
+		const TOptional<FVector2D>& GetBlockedLocation() const
+		{
+			return BlockedLocation;
+		}
+
+	private:
+		/** What an open-list entry's edge contributes to its cost: the chord-and-heading bound, the shortest word's length, or the fitting word's. */
+		enum class EEdgeCost : uint8
+		{
+			LowerBound,
+			ShortestWord,
+			FittingWord,
+		};
+
+		/** One open-list entry of a search front: one way of reaching Junction from Parent, with the cost the front knows so far. */
+		struct FOpenEntry
+		{
+			/** Keys the heap: GetEstimatedTotalCost at the last push. */
+			double EstimatedTotalCost = 0.;
+			/** Path length from the front's origin to Junction through Parent; a lower bound until EdgeCost is FittingWord. */
+			double CostFromOrigin = 0.;
+			int32 Junction = INDEX_NONE;
+			int32 Parent = INDEX_NONE;
+			/** Indexes the front's word sets; INDEX_NONE until the pop at the bound built it. */
+			int32 WordSet = INDEX_NONE;
+			EEdgeCost EdgeCost = EEdgeCost::LowerBound;
+		};
+
+		/** Heap order of an open list: the lower estimate pops first. */
+		struct FLowerEstimate
+		{
+			bool operator()(const FOpenEntry& A, const FOpenEntry& B) const
+			{
+				return A.EstimatedTotalCost < B.EstimatedTotalCost;
+			}
+		};
+
+		/** ClosedCost of a junction no entry closed yet. */
+		static constexpr double UnclosedCost = TNumericLimits<double>::Max();
+
+		/** Word sets a front reserves up front, about 300 bytes each; a search that pops more edges at their bound grows the array. */
+		static constexpr int32 MaxReservedWordSets = 512;
+
+		/**
+		 * One of the two fronts of SearchLattice: the search from one end of the route, with its open list, the cost each junction closed
+		 * at, its parents toward the origin, and the word sets its entries built. The origin starts closed at no cost.
+		 */
+		struct FSearchFront
+		{
+			/**
+			 * InOrigin is FStationLattice::StartIndex or GoalIndex; the front walks away from it. ReservedEntries sizes the open
+			 * list and the word sets, which grow past it.
+			 */
+			FSearchFront(const int32 NumJunctions, const int32 InOrigin, const int32 ReservedEntries)
+				: Origin(InOrigin)
+				, bBackward(InOrigin == FStationLattice::GoalIndex)
+			{
+				ClosedCost.Init(UnclosedCost, NumJunctions);
+				Parents.Init(INDEX_NONE, NumJunctions);
+				Open.Reserve(ReservedEntries);
+				WordSets.Reserve(FMath::Min(ReservedEntries, MaxReservedWordSets));
+				ClosedCost[Origin] = 0.;
+			}
+
+			/** The lattice edge Entry stands for, in driving order: Parent -> Junction on the forward front, Junction -> Parent backward. */
+			void GetEdge(const FOpenEntry& Entry, int32& OutFrom, int32& OutTo) const
+			{
+				OutFrom = bBackward ? Entry.Junction : Entry.Parent;
+				OutTo = bBackward ? Entry.Parent : Entry.Junction;
+			}
+
+			/** The junctions the front walks on from Junction: successors forward, predecessors backward. */
+			FStationLattice::FNeighbors GetNeighbors(const FStationLattice& InLattice, const int32 Junction) const
+			{
+				return bBackward ? InLattice.GetPredecessors(Junction) : InLattice.GetSuccessors(Junction);
+			}
+
+			bool HasClosed(const int32 Junction) const
+			{
+				return ClosedCost[Junction] < UnclosedCost;
+			}
+
+			const int32 Origin;
+			/** The front from the goal, which walks predecessors. */
+			const bool bBackward;
+			TArray<FOpenEntry> Open;
+			/** UnclosedCost until the junction closed; then the exact length of the front's chain to it. */
+			TArray<double> ClosedCost;
+			TArray<int32> Parents;
+			/** An entry keeps its word set between its pops, one per edge popped at its bound, so no set is built twice. */
+			TArray<Dubins::FWordSet> WordSets;
+			/** Solves this front spent, which decides which front advances next. */
+			int32 NumSolves = 0;
+			/** Set once the front expanded a junction other than its origin, so an edge at that end fits. */
+			bool bExpandedBeyondOrigin = false;
+		};
+
+		/** The lattice edge From -> To, in driving order, where the two fronts' closed chains meet, and the full chain's length. */
+		struct FMeetingEdge
+		{
+			int32 From = INDEX_NONE;
+			int32 To = INDEX_NONE;
+			double Cost = TNumericLimits<double>::Max();
+
+			/** False until a meeting was recorded. */
+			bool IsSet() const
+			{
+				return Cost < TNumericLimits<double>::Max();
+			}
+		};
+
+		/**
+		 * The first route corner none of the sampled arcs through its vertex can turn, a pre-check at the base radius: consecutive
+		 * same-direction turns within one radius form one corner of their summed angle. A corner it accepts may still fail the lattice.
+		 */
+		bool FindFirstTightCorner(const FRouteGeometry& Route, FVector2D& OutCorner) const;
+
+		/**
+		 * Returns true when every sampled arc through the corner formed by route vertices First to Last, turning by SignedTurn in
+		 * total, lacks room on one of its legs; a corner under CornerAngleInDegrees is never tight.
+		 */
+		bool IsCornerTooTight(const FRouteGeometry& Route, int32 First, int32 Last, double SignedTurn) const;
+
+		/**
+		 * True when the arc end on leg LegIndex, Radius sin |SignedAngle| from CornerVertex, has less than Radius (1 - cos |SignedAngle|)
+		 * of free space on the outside of the turn; a positive angle turns right. An end past the leg's far vertex is not judged.
+		 */
+		bool IsLegBlocked(const FRouteGeometry& Route, int32 LegIndex, int32 CornerVertex, double SignedAngle) const;
+
+		/** Probes both sides of the station, ProbeRangeInRadii far, and records where the probes ended and the walls that ended them. */
+		void ProbeStation(FStation& InOutStation) const;
+
+		/**
+		 * The larger of the obstacle-free Dubins length to the goal and the lattice's chained cross-section bound, cached on
+		 * the junction; 0 for the goal. Admissible: a fitting word at any slope-corrected radius is longer than either.
+		 */
+		double GetCostToGoalLowerBound(int32 JunctionIndex) const;
+
+		/** Mirrors GetCostToGoalLowerBound from the start: the backward front's full bound; 0 for the start. */
+		double GetCostFromStartLowerBound(int32 JunctionIndex) const;
+
+		/**
+		 * Best-first search over the lattice from both ends at once, keyed by GetEstimatedTotalCost; the fronts meet over an edge whose far
+		 * junction the other front closed. False when a front's open list empties first; OutBlockedStation is then GetBlockedStation of it.
+		 */
+		bool SearchLattice(TArray<int32>& OutJunctionIndices, int32& OutBlockedStation) const;
+
+		/**
+		 * Returns the bound Front keys Entry with: the forward front's GetCostToGoalLowerBound; the backward front's GetCostFromStartLowerBound
+		 * once the entry's words are solved, else the lattice's chained bound, or the full one when an earlier entry into the junction built it.
+		 */
+		double GetLowerBoundToFarEnd(const FSearchFront& Front, const FOpenEntry& Entry) const;
+
+		/**
+		 * Returns the heap key of Entry on Front: its cost from the origin plus HeuristicScale times GetLowerBoundToFarEnd, or plus
+		 * OtherFront's exact cost when that front closed the junction, which makes the key the full chain's length.
+		 */
+		double GetEstimatedTotalCost(const FSearchFront& Front, const FSearchFront& OtherFront, const FOpenEntry& Entry) const;
+
+		/** Keys Entry with GetEstimatedTotalCost and pushes it on Front. */
+		void Push(FSearchFront& Front, const FSearchFront& OtherFront, FOpenEntry Entry) const;
+
+		/**
+		 * One pop of Front: the entry is dropped when its junction closed or its word does not fit, pushed again when the next EEdgeCost stage
+		 * raised its key, recorded in InOutBest when OtherFront closed its junction, and otherwise closed and expanded. Past the solve budget
+		 * only entries that already hold their fitting word get through, so the list drains.
+		 */
+		void AdvanceFront(FSearchFront& Front, const FSearchFront& OtherFront, FMeetingEdge& InOutBest) const;
+
+		/** Pushes an entry for every neighbor of Junction, closed on Front at Cost, that Front has not closed; counts the expansion. */
+		void Expand(FSearchFront& Front, const FSearchFront& OtherFront, int32 Junction, double Cost) const;
+
+		/**
+		 * Returns the station the emptied front names as blocked: the one past the farthest it closed, in its direction, clamped to the
+		 * stations; the first or last station when it closed none, and INDEX_NONE without stations.
+		 */
+		int32 GetBlockedStation(const FSearchFront& EmptiedFront) const;
+
+		/** Search, shortcut and refinement solves of this attempt stay under MaxSolves. */
+		bool HasSolveBudget() const
+		{
+			return Stats.NumSolves + Stats.NumShortcutSolves + Stats.NumRefineSolves < Params.MaxSolves;
+		}
+
+		/**
+		 * One Dubins solve at Radius, solved again at the slope-corrected radius of the result when that is larger, and
+		 * rejected when the second word needs a larger radius still. Counts each solve in InOutCounter.
+		 */
+		bool SolveWord(const FDirectedLocation2D& From, const FDirectedLocation2D& To, int32& InOutCounter, FArcPath& OutWord) const;
+
+		/** SolveWord with the words at Radius already solved, for a caller that read their lengths before the containment tests. */
+		bool SolveWord(const Dubins::FWordSet& WordsAtRadius, int32& InOutCounter, FArcPath& OutWord) const;
+
+		/**
+		 * Copies the junctions and solves the word between each consecutive pair again. Fails only if a word the search accepted no longer solves.
+		 */
+		bool BuildChain(TConstArrayView<int32> JunctionIndices, FJunctionChain& OutChain) const;
+
+		/** Replaces runs of words by one shorter word the free space accepts, greedily from the start, longest run first, while the budget lasts. */
+		void ShortcutJunctions(FJunctionChain& InOutChain) const;
+
+		/**
+		 * Coordinate descent on each interior junction over its whole slide segment, at half the lattice's sampling step, halving every iteration.
+		 */
+		void RefineJunctions(FJunctionChain& InOutChain) const;
+
+		const FreeSpaceType& FreeSpace;
+		const FNavDrivablePathPlanParams& Params;
+		FNavDrivablePathPlanStats& Stats;
+		const double Radius;
+		/** The setting clamped to 1, since the setting's own clamp guards only the editor; below 1 the ordering is no faster. */
+		const double HeuristicScale;
+		FStationLattice Lattice;
+		TOptional<FVector2D> BlockedLocation;
+	};
+
+	template <typename FreeSpaceType>
+	EStationLatticePlanResult TStationLatticePlanner<FreeSpaceType>::Plan(const TConstArrayView<FVector2D> Route
+		, const FDirectedLocation2D& Start
+		, const FDirectedLocation2D& Goal
+		, FJunctionChain& OutChain)
+	{
+		Stats.ResetAttemptCounters();
+		BlockedLocation.Reset();
+		OutChain.Junctions.Reset();
+		OutChain.Words.Reset();
+		if (Route.Num() < MinRoutePointCount || Radius <= 0.)
+		{
+			return EStationLatticePlanResult::NoChain;
+		}
+
+		const FRouteGeometry RouteGeometry(Route);
+		Lattice.Reset(Start, Goal, RouteGeometry.GetLength());
+		FVector2D Corner;
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::CornerCheck);
+			if (FindFirstTightCorner(RouteGeometry, Corner))
+			{
+				BlockedLocation = Corner;
+				return EStationLatticePlanResult::CornerRejected;
+			}
+		}
+
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::PlaceStations);
+			// A long route gets its stations farther apart, so their count stays within MaxStations.
+			const double Spacing = FMath::Max(Params.StationSpacingInRadii * Radius, RouteGeometry.GetLength() / FMath::Max(1, Params.MaxStations));
+			TArray<FStation> Stations;
+			FStationLattice::PlaceStationSites(RouteGeometry
+				, Spacing
+				, FMath::DegreesToRadians(static_cast<double>(Params.CornerAngleInDegrees))
+				, Stations);
+			for (FStation& Station : Stations)
+			{
+				ProbeStation(Station);
+				Lattice.AddStation(Station);
+			}
+
+			Lattice.BuildStationTables();
+		}
+
+		Stats.NumStations = Lattice.GetStations().Num();
+		Stats.NumJunctions = Lattice.GetJunctions().Num();
+
+		TArray<int32> JunctionIndices;
+		int32 BlockedStation = INDEX_NONE;
+		bool bFoundChain = false;
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::LatticeSearch);
+			bFoundChain = SearchLattice(JunctionIndices, BlockedStation);
+		}
+
+		if (!bFoundChain)
+		{
+			// The search names no block when a spent budget ended it short of one.
+			if (HasSolveBudget() && BlockedStation != INDEX_NONE)
+			{
+				BlockedLocation = Lattice.GetStations()[BlockedStation].CrossSection.RouteLocation;
+			}
+
+			return EStationLatticePlanResult::NoChain;
+		}
+
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::BuildChain);
+			if (!BuildChain(JunctionIndices, OutChain))
+			{
+				return EStationLatticePlanResult::NoChain;
+			}
+		}
+
+		if (Params.bEnableShortcutPass)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::Shortcut);
+			ShortcutJunctions(OutChain);
+		}
+
+		if (Params.NumRefineIterations > 0)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::Refine);
+			RefineJunctions(OutChain);
+		}
+
+		return EStationLatticePlanResult::Planned;
+	}
+
+	template <typename FreeSpaceType>
+	double TStationLatticePlanner<FreeSpaceType>::GetCostToGoalLowerBound(const int32 JunctionIndex) const
+	{
+		if (JunctionIndex == FStationLattice::GoalIndex)
+		{
+			return 0.;
+		}
+
+		const FJunction& Junction = Lattice.GetJunctions()[JunctionIndex];
+		if (Junction.CostToGoalLowerBound < 0.)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::Heuristic);
+			const FDirectedLocation2D& Goal = Lattice.GetJunctions()[FStationLattice::GoalIndex].Location;
+			const Dubins::FWordSet Words(Junction.Location, Goal, Radius);
+			const double DubinsBound = Words.NumWords() > 0 ? Words.GetLength(0) : FVector2D::Distance(Junction.Location.Location, Goal.Location);
+			Junction.CostToGoalLowerBound = FMath::Max(DubinsBound, Lattice.GetCrossSectionLowerBoundToGoal(JunctionIndex));
+		}
+
+		return Junction.CostToGoalLowerBound;
+	}
+
+	template <typename FreeSpaceType>
+	double TStationLatticePlanner<FreeSpaceType>::GetCostFromStartLowerBound(const int32 JunctionIndex) const
+	{
+		if (JunctionIndex == FStationLattice::StartIndex)
+		{
+			return 0.;
+		}
+
+		const FJunction& Junction = Lattice.GetJunctions()[JunctionIndex];
+		if (Junction.CostFromStartLowerBound < 0.)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::Heuristic);
+			const FDirectedLocation2D& Start = Lattice.GetJunctions()[FStationLattice::StartIndex].Location;
+			const Dubins::FWordSet Words(Start, Junction.Location, Radius);
+			const double DubinsBound = Words.NumWords() > 0 ? Words.GetLength(0) : FVector2D::Distance(Start.Location, Junction.Location.Location);
+			Junction.CostFromStartLowerBound = FMath::Max(DubinsBound, Lattice.GetCrossSectionLowerBoundFromStart(JunctionIndex));
+		}
+
+		return Junction.CostFromStartLowerBound;
+	}
+
+	template <typename FreeSpaceType>
+	bool TStationLatticePlanner<FreeSpaceType>::SearchLattice(TArray<int32>& OutJunctionIndices, int32& OutBlockedStation) const
+	{
+		const int32 NumJunctions = Lattice.GetJunctions().Num();
+		constexpr double OriginCost = 0.;
+		// A front with nothing left reports a top below every key, so the other front's top alone decides the stop rule.
+		constexpr double EmptyTop = -TNumericLimits<double>::Max();
+		// The backward front's opening run pushes about the goal's predecessors; the forward front may walk the whole lattice.
+		FSearchFront Forward(NumJunctions, FStationLattice::StartIndex, NumJunctions);
+		FSearchFront Backward(NumJunctions, FStationLattice::GoalIndex, Lattice.GetPredecessors(FStationLattice::GoalIndex).Num());
+		Expand(Forward, Backward, Forward.Origin, OriginCost);
+		Expand(Backward, Forward, Backward.Origin, OriginCost);
+		FMeetingEdge Best;
+		OutBlockedStation = INDEX_NONE;
+		// The backward front's opening run proves an edge into the goal fits before the forward front spends anything: it advances
+		// alone until it expands a junction beyond the goal, meets the forward front, or empties, which fails a goal blocked within its
+		// own junction's edges.
+		while (!Backward.Open.IsEmpty() && !Backward.bExpandedBeyondOrigin && !Best.IsSet())
+		{
+			AdvanceFront(Backward, Forward, Best);
+		}
+
+		while (true)
+		{
+			const bool bForwardEmpty = Forward.Open.IsEmpty();
+			const bool bBackwardEmpty = Backward.Open.IsEmpty();
+			// A front that empties before any meeting, with budget to solve, closed everything its end reaches and solved every edge
+			// out of that set, so no chain exists. Past the budget the lists drain unsolved, so an empty front proves nothing and the
+			// other front runs on: its fitting words still meet without a solve. After a meeting, the other front may still hold a cheaper one.
+			const bool bBothEmpty = bForwardEmpty && bBackwardEmpty;
+			const bool bOneEmptyBeforeAnyMeeting = (bForwardEmpty || bBackwardEmpty) && !Best.IsSet() && HasSolveBudget();
+			if (bBothEmpty || bOneEmptyBeforeAnyMeeting)
+			{
+				break;
+			}
+
+			// At scale 1 every key is a lower bound on the chains through its entry, so a meeting no key undercuts is the shortest; a
+			// larger scale inflates the keys and stops sooner, within the scale.
+			const double ForwardTop = bForwardEmpty ? EmptyTop : Forward.Open.HeapTop().EstimatedTotalCost;
+			const double BackwardTop = bBackwardEmpty ? EmptyTop : Backward.Open.HeapTop().EstimatedTotalCost;
+			if (Best.Cost <= FMath::Max(ForwardTop, BackwardTop))
+			{
+				break;
+			}
+
+			// The forward front advances alone until it spent ForwardSolvesBeforeFrontsTakeTurns, so a plan it can finish costs what it
+			// alone costs; then the fronts take turns, the one with fewer solves next, so a block near either end empties that front after
+			// about one layer of edges.
+			const bool bFrontsTakeTurns = Forward.NumSolves >= Params.ForwardSolvesBeforeFrontsTakeTurns;
+			const bool bForwardTurn = bBackwardEmpty || !bFrontsTakeTurns || Forward.NumSolves <= Backward.NumSolves;
+			if (!bForwardEmpty && bForwardTurn)
+			{
+				AdvanceFront(Forward, Backward, Best);
+			}
+			else
+			{
+				AdvanceFront(Backward, Forward, Best);
+			}
+		}
+
+		if (!Best.IsSet())
+		{
+			OutBlockedStation = GetBlockedStation(Forward.Open.IsEmpty() ? Forward : Backward);
+			return false;
+		}
+
+		// Forward parents lead from the edge back to the start; backward parents lead from it on to the goal.
+		OutJunctionIndices.Reset();
+		for (int32 JunctionIndex = Best.From; JunctionIndex != INDEX_NONE; JunctionIndex = Forward.Parents[JunctionIndex])
+		{
+			OutJunctionIndices.Add(JunctionIndex);
+		}
+
+		Algo::Reverse(OutJunctionIndices);
+		for (int32 JunctionIndex = Best.To; JunctionIndex != INDEX_NONE; JunctionIndex = Backward.Parents[JunctionIndex])
+		{
+			OutJunctionIndices.Add(JunctionIndex);
+		}
+
+		return true;
+	}
+
+	template <typename FreeSpaceType>
+	double TStationLatticePlanner<FreeSpaceType>::GetLowerBoundToFarEnd(const FSearchFront& Front, const FOpenEntry& Entry) const
+	{
+		if (!Front.bBackward)
+		{
+			return GetCostToGoalLowerBound(Entry.Junction);
+		}
+
+		if (Entry.EdgeCost != EEdgeCost::LowerBound)
+		{
+			return GetCostFromStartLowerBound(Entry.Junction);
+		}
+
+		const double FullBound = Lattice.GetJunctions()[Entry.Junction].CostFromStartLowerBound;
+		return FullBound >= 0. ? FullBound : Lattice.GetCrossSectionLowerBoundFromStart(Entry.Junction);
+	}
+
+	template <typename FreeSpaceType>
+	double TStationLatticePlanner<FreeSpaceType>::GetEstimatedTotalCost(const FSearchFront& Front
+		, const FSearchFront& OtherFront
+		, const FOpenEntry& Entry) const
+	{
+		const double OtherCost = OtherFront.ClosedCost[Entry.Junction];
+		if (OtherCost < UnclosedCost)
+		{
+			return Entry.CostFromOrigin + OtherCost;
+		}
+
+		return Entry.CostFromOrigin + HeuristicScale * GetLowerBoundToFarEnd(Front, Entry);
+	}
+
+	template <typename FreeSpaceType>
+	void TStationLatticePlanner<FreeSpaceType>::Push(FSearchFront& Front, const FSearchFront& OtherFront, FOpenEntry Entry) const
+	{
+		Entry.EstimatedTotalCost = GetEstimatedTotalCost(Front, OtherFront, Entry);
+		Front.Open.HeapPush(Entry, FLowerEstimate());
+	}
+
+	template <typename FreeSpaceType>
+	void TStationLatticePlanner<FreeSpaceType>::AdvanceFront(FSearchFront& Front, const FSearchFront& OtherFront, FMeetingEdge& InOutBest) const
+	{
+		// An estimate the next stage raises by no more than this keeps its place in the open list.
+		constexpr double CostGrowthEpsilon = 1e-9;
+		const TConstArrayView<FJunction> Junctions = Lattice.GetJunctions();
+		FOpenEntry Entry;
+		Front.Open.HeapPop(Entry, FLowerEstimate(), EAllowShrinking::No);
+		++Stats.NumOpenListPops;
+		if (Front.HasClosed(Entry.Junction))
+		{
+			return;
+		}
+
+		if (Entry.EdgeCost != EEdgeCost::FittingWord)
+		{
+			if (!HasSolveBudget())
+			{
+				return;
+			}
+
+			// The parent closed before it generated this entry, so its cost is exact.
+			const double ParentCost = Front.ClosedCost[Entry.Parent];
+			int32 WordFrom = INDEX_NONE;
+			int32 WordTo = INDEX_NONE;
+			Front.GetEdge(Entry, WordFrom, WordTo);
+			if (Entry.EdgeCost == EEdgeCost::LowerBound)
+			{
+				++Stats.NumEdgeWordSets;
+				Entry.WordSet = Front.WordSets.Emplace(Junctions[WordFrom].Location, Junctions[WordTo].Location, Radius);
+				const Dubins::FWordSet& Words = Front.WordSets[Entry.WordSet];
+				if (Words.NumWords() == 0)
+				{
+					return;
+				}
+
+				Entry.EdgeCost = EEdgeCost::ShortestWord;
+				Entry.CostFromOrigin = FMath::Max(Entry.CostFromOrigin, ParentCost + Words.GetLength(0));
+				// The key may rise with the shortest word and, on the backward front, with the full bound its first pop asks for.
+				const double Estimate = GetEstimatedTotalCost(Front, OtherFront, Entry);
+				if (Estimate > Entry.EstimatedTotalCost + CostGrowthEpsilon)
+				{
+					Entry.EstimatedTotalCost = Estimate;
+					Front.Open.HeapPush(Entry, FLowerEstimate());
+					return;
+				}
+			}
+
+			FArcPath Word;
+			const int32 SolvesBefore = Stats.NumSolves;
+			const bool bFits = SolveWord(Front.WordSets[Entry.WordSet], Stats.NumSolves, Word);
+			Front.NumSolves += Stats.NumSolves - SolvesBefore;
+			if (!bFits)
+			{
+				return;
+			}
+
+			Entry.EdgeCost = EEdgeCost::FittingWord;
+			const double FittingWordCost = ParentCost + Word.GetLength();
+			if (FittingWordCost > Entry.CostFromOrigin + CostGrowthEpsilon)
+			{
+				Entry.CostFromOrigin = FittingWordCost;
+				Push(Front, OtherFront, Entry);
+				return;
+			}
+		}
+
+		// Since the other front closed the junction, the chains meet over this edge and it needs no closing here.
+		const double OtherCost = OtherFront.ClosedCost[Entry.Junction];
+		if (OtherCost < UnclosedCost)
+		{
+			const double ChainCost = Entry.CostFromOrigin + OtherCost;
+			if (ChainCost < InOutBest.Cost)
+			{
+				Front.GetEdge(Entry, InOutBest.From, InOutBest.To);
+				InOutBest.Cost = ChainCost;
+			}
+
+			return;
+		}
+
+		Front.ClosedCost[Entry.Junction] = Entry.CostFromOrigin;
+		Front.Parents[Entry.Junction] = Entry.Parent;
+		Expand(Front, OtherFront, Entry.Junction, Entry.CostFromOrigin);
+	}
+
+	template <typename FreeSpaceType>
+	void TStationLatticePlanner<FreeSpaceType>::Expand(FSearchFront& Front
+		, const FSearchFront& OtherFront
+		, const int32 Junction
+		, const double Cost) const
+	{
+		++Stats.NumExpansions;
+		if (Junction != Front.Origin)
+		{
+			Front.bExpandedBeyondOrigin = true;
+		}
+
+		const TConstArrayView<FJunction> Junctions = Lattice.GetJunctions();
+		const FStationLattice::FNeighbors Neighbors = Front.GetNeighbors(Lattice, Junction);
+		for (int32 Index = 0; Index < Neighbors.Num(); ++Index)
+		{
+			FOpenEntry Next;
+			Next.Junction = Neighbors.GetJunction(Index);
+			if (Front.HasClosed(Next.Junction))
+			{
+				continue;
+			}
+
+			Next.Parent = Junction;
+			Next.CostFromOrigin = Cost
+				+ FStationLattice::PathLengthLowerBound(Junctions[Junction].Location, Junctions[Next.Junction].Location, Radius);
+			Push(Front, OtherFront, Next);
+		}
+	}
+
+	template <typename FreeSpaceType>
+	int32 TStationLatticePlanner<FreeSpaceType>::GetBlockedStation(const FSearchFront& EmptiedFront) const
+	{
+		const int32 NumStations = Lattice.GetStations().Num();
+		if (NumStations == 0)
+		{
+			return INDEX_NONE;
+		}
+
+		// Plan reads this only with budget left, when the list drained with every fitting word solved: the closed set is the front's reach.
+		const TConstArrayView<FJunction> Junctions = Lattice.GetJunctions();
+		int32 Reached = INDEX_NONE;
+		for (int32 JunctionIndex = 0; JunctionIndex < Junctions.Num(); ++JunctionIndex)
+		{
+			const int32 Station = Junctions[JunctionIndex].Station;
+			if (Station == INDEX_NONE || !EmptiedFront.HasClosed(JunctionIndex))
+			{
+				continue;
+			}
+
+			if (Reached == INDEX_NONE || (EmptiedFront.bBackward ? Station < Reached : Station > Reached))
+			{
+				Reached = Station;
+			}
+		}
+
+		if (EmptiedFront.bBackward)
+		{
+			return Reached == INDEX_NONE ? NumStations - 1 : FMath::Max(0, Reached - 1);
+		}
+
+		return Reached == INDEX_NONE ? 0 : FMath::Min(NumStations - 1, Reached + 1);
+	}
+
+	template <typename FreeSpaceType>
+	bool TStationLatticePlanner<FreeSpaceType>::FindFirstTightCorner(const FRouteGeometry& Route, FVector2D& OutCorner) const
+	{
+		// Turns below this are the noise of collinear vertices and neither start nor split a group.
+		constexpr double NegligibleTurn = 1e-6;
+		int32 GroupFirst = INDEX_NONE;
+		int32 GroupLast = INDEX_NONE;
+		double GroupTurn = 0.;
+		for (int32 Vertex = 1; Vertex + 1 < Route.Route.Num(); ++Vertex)
+		{
+			const double SignedTurn = Route.GetSignedTurn(Vertex);
+			if (FMath::Abs(SignedTurn) < NegligibleTurn)
+			{
+				continue;
+			}
+
+			if (GroupFirst != INDEX_NONE)
+			{
+				const bool bTurnsTheOtherWay = (SignedTurn > 0.) != (GroupTurn > 0.);
+				const bool bGroupSpansOverOneRadius = Route.ArcLengths[Vertex] - Route.ArcLengths[GroupFirst] > Radius;
+				if (bTurnsTheOtherWay || bGroupSpansOverOneRadius)
+				{
+					if (IsCornerTooTight(Route, GroupFirst, GroupLast, GroupTurn))
+					{
+						OutCorner = Route.Route[GroupFirst];
+						return true;
+					}
+
+					GroupFirst = INDEX_NONE;
+				}
+			}
+
+			if (GroupFirst == INDEX_NONE)
+			{
+				GroupFirst = Vertex;
+				GroupTurn = 0.;
+			}
+
+			GroupLast = Vertex;
+			GroupTurn += SignedTurn;
+		}
+
+		if (GroupFirst != INDEX_NONE && IsCornerTooTight(Route, GroupFirst, GroupLast, GroupTurn))
+		{
+			OutCorner = Route.Route[GroupFirst];
+			return true;
+		}
+
+		return false;
+	}
+
+	template <typename FreeSpaceType>
+	bool TStationLatticePlanner<FreeSpaceType>::IsCornerTooTight(const FRouteGeometry& Route
+		, const int32 First
+		, const int32 Last
+		, const double SignedTurn) const
+	{
+		// Denser sampling accepted two more corners of the preset-map benchmark, both of which the lattice then failed to plan, so five
+		// splits stand until a map shows a corridor the lattice plans after this check rejected it.
+		constexpr int32 NumSplits = 5;
+		const double Turn = FMath::Min(FMath::Abs(SignedTurn), UE_DOUBLE_PI);
+		if (Turn < FMath::DegreesToRadians(static_cast<double>(Params.CornerAngleInDegrees)))
+		{
+			return false;
+		}
+
+		// The corner's legs are the segment into its first vertex and the segment out of its last one. An arc whose tangent at the vertex
+		// is rotated by Split from the incoming leg needs Radius (1 - cos Split) of room outward from that leg at Radius sin Split before the
+		// vertex, and the same of Turn - Split on the outgoing leg; the corner is too tight when every sampled split lacks it.
+		const double Sign = SignedTurn > 0. ? 1. : -1.;
+		for (int32 SplitIndex = 0; SplitIndex < NumSplits; ++SplitIndex)
+		{
+			const double Split = Turn * SplitIndex / (NumSplits - 1);
+			if (!IsLegBlocked(Route, First - 1, First, Sign * Split) && !IsLegBlocked(Route, Last, Last, Sign * (Turn - Split)))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	template <typename FreeSpaceType>
+	bool TStationLatticePlanner<FreeSpaceType>::IsLegBlocked(const FRouteGeometry& Route
+		, const int32 LegIndex
+		, const int32 CornerVertex
+		, const double SignedAngle) const
+	{
+		const double Angle = FMath::Abs(SignedAngle);
+		const double Reach = Radius * FMath::Sin(Angle);
+		const double Room = Radius * (1. - FMath::Cos(Angle));
+		const double LegLength = Route.ArcLengths[LegIndex + 1] - Route.ArcLengths[LegIndex];
+		if (Room <= Params.ContainmentTolerance || Reach > LegLength)
+		{
+			return false;
+		}
+
+		const FVector2D& LegDirection = Route.Directions[LegIndex];
+		const bool bCornerAtLegEnd = CornerVertex == LegIndex + 1;
+		const FVector2D ArcEnd = bCornerAtLegEnd ? Route.Route[LegIndex + 1] - LegDirection * Reach : Route.Route[LegIndex] + LegDirection * Reach;
+		// A right turn increases the heading (FDirectedLocation2D), so its outside is the leg rotated by -90 degrees.
+		const FVector2D Outward = SignedAngle > 0. ? FVector2D(LegDirection.Y, -LegDirection.X) : FVector2D(-LegDirection.Y, LegDirection.X);
+		return FreeSpace.Probe(ArcEnd, Outward, Room).Distance < Room - Params.ContainmentTolerance;
+	}
+
+	template <typename FreeSpaceType>
+	void TStationLatticePlanner<FreeSpaceType>::ProbeStation(FStation& InOutStation) const
+	{
+		const double ProbeRange = Params.ProbeRangeInRadii * Radius;
+		const FVector2D LeftDirection = Planar::LeftOfHeading(InOutStation.HeadingInRadians);
+		const FVector2D& Center = InOutStation.CrossSection.RouteLocation;
+		const FProbeResult Left = FreeSpace.Probe(Center, LeftDirection, ProbeRange);
+		const FProbeResult Right = FreeSpace.Probe(Center, -LeftDirection, ProbeRange);
+		InOutStation.CrossSection.Left = Center + LeftDirection * Left.Distance;
+		InOutStation.CrossSection.Right = Center - LeftDirection * Right.Distance;
+		InOutStation.LeftWallNormal = Left.WallNormal;
+		InOutStation.RightWallNormal = Right.WallNormal;
+	}
+
+	template <typename FreeSpaceType>
+	bool TStationLatticePlanner<FreeSpaceType>::SolveWord(const FDirectedLocation2D& From
+		, const FDirectedLocation2D& To
+		, int32& InOutCounter
+		, FArcPath& OutWord) const
+	{
+		return SolveWord(Dubins::FWordSet(From, To, Radius), InOutCounter, OutWord);
+	}
+
+	template <typename FreeSpaceType>
+	bool TStationLatticePlanner<FreeSpaceType>::SolveWord(const Dubins::FWordSet& WordsAtRadius, int32& InOutCounter, FArcPath& OutWord) const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::SolveWord);
+		checkSlow(WordsAtRadius.GetRadius() == Radius);
+		constexpr double RadiusGrowth = 1. + NegligibleRadiusGrowth;
+		++InOutCounter;
+		if (!Dubins::FindFirstWordInside(WordsAtRadius, FreeSpace, OutWord))
+		{
+			return false;
+		}
+
+		const double SlopeRadius = FreeSpace.GetSlopeCorrectedRadius(OutWord, Radius);
+		if (SlopeRadius <= Radius * RadiusGrowth)
+		{
+			return true;
+		}
+
+		// The second word sweeps a different box; a steeper polygon under it would need a third radius, so it is rejected instead.
+		++InOutCounter;
+		if (!Dubins::SolveShortestPathInside(WordsAtRadius.GetFrom(), WordsAtRadius.GetTo(), SlopeRadius, FreeSpace, OutWord))
+		{
+			return false;
+		}
+
+		return FreeSpace.GetSlopeCorrectedRadius(OutWord, Radius) <= SlopeRadius * RadiusGrowth;
+	}
+
+	template <typename FreeSpaceType>
+	bool TStationLatticePlanner<FreeSpaceType>::BuildChain(const TConstArrayView<int32> JunctionIndices, FJunctionChain& OutChain) const
+	{
+		OutChain.Junctions.Reset(JunctionIndices.Num());
+		OutChain.Words.Reset(JunctionIndices.Num() - 1);
+		for (const int32 JunctionIndex : JunctionIndices)
+		{
+			OutChain.Junctions.Add(Lattice.GetJunctions()[JunctionIndex]);
+		}
+
+		for (int32 Index = 0; Index + 1 < OutChain.Junctions.Num(); ++Index)
+		{
+			FArcPath& Word = OutChain.Words.AddDefaulted_GetRef();
+			if (!SolveWord(OutChain.Junctions[Index].Location, OutChain.Junctions[Index + 1].Location, Stats.NumSolves, Word))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	template <typename FreeSpaceType>
+	void TStationLatticePlanner<FreeSpaceType>::ShortcutJunctions(FJunctionChain& InOutChain) const
+	{
+		// A shortcut must shorten the chain by more than this to be taken.
+		constexpr double ImprovementEpsilon = 1e-9;
+		// First also advances after a replacement: the pairs past the replaced run already failed against a longer run, and
+		// junction locations never move here, so solving them again cannot succeed.
+		for (int32 First = 0; First < InOutChain.Junctions.Num() - 2 && HasSolveBudget(); ++First)
+		{
+			for (int32 Last = InOutChain.Junctions.Num() - 1; Last >= First + 2 && HasSolveBudget(); --Last)
+			{
+				double RunLength = 0.;
+				for (int32 WordIndex = First; WordIndex < Last; ++WordIndex)
+				{
+					RunLength += InOutChain.Words[WordIndex].GetLength();
+				}
+
+				FArcPath Word;
+				if (!SolveWord(InOutChain.Junctions[First].Location, InOutChain.Junctions[Last].Location, Stats.NumShortcutSolves, Word)
+					|| Word.GetLength() >= RunLength - ImprovementEpsilon)
+				{
+					continue;
+				}
+
+				const int32 NumRemoved = Last - First - 1;
+				InOutChain.Junctions.RemoveAt(First + 1, NumRemoved);
+				InOutChain.Words.RemoveAt(First + 1, NumRemoved);
+				InOutChain.Words[First] = Word;
+				break;
+			}
+		}
+	}
+
+	template <typename FreeSpaceType>
+	void TStationLatticePlanner<FreeSpaceType>::RefineJunctions(FJunctionChain& InOutChain) const
+	{
+		// A move must shorten the two adjacent words by more than this to be taken.
+		constexpr double ImprovementEpsilon = 1e-9;
+		// Each pass halves the step, starting at half the lattice's spacing.
+		constexpr double StepFactorPerPass = 0.5;
+		double SlideStep = StepFactorPerPass * Lattice.GetPositionStep();
+		double HeadingStep = StepFactorPerPass * Lattice.GetHeadingStep();
+		const int32 Moves[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } };
+
+		for (int32 Iteration = 0; Iteration < Params.NumRefineIterations; ++Iteration)
+		{
+			for (int32 Index = 1; Index < InOutChain.Junctions.Num() - 1 && HasSolveBudget(); ++Index)
+			{
+				const FJunction& Current = InOutChain.Junctions[Index];
+				double BestLength = InOutChain.Words[Index - 1].GetLength() + InOutChain.Words[Index].GetLength();
+				bool bFoundBetter = false;
+				FJunction BestJunction;
+				FArcPath BestBefore;
+				FArcPath BestAfter;
+				for (const int32* const Move : Moves)
+				{
+					const double SlideParameter = Current.SlideParameter + Move[0] * SlideStep;
+					if (SlideParameter < 0. || SlideParameter > 1.)
+					{
+						continue;
+					}
+
+					FJunction Candidate = Current;
+					Candidate.SlideParameter = SlideParameter;
+					Candidate.Location = FDirectedLocation2D(FMath::Lerp(Current.SlideStart, Current.SlideEnd, SlideParameter)
+						, Current.Location.GetHeadingInRadians() + Move[1] * HeadingStep);
+
+					FArcPath Before;
+					if (!SolveWord(InOutChain.Junctions[Index - 1].Location, Candidate.Location, Stats.NumRefineSolves, Before))
+					{
+						continue;
+					}
+
+					FArcPath After;
+					if (!SolveWord(Candidate.Location, InOutChain.Junctions[Index + 1].Location, Stats.NumRefineSolves, After))
+					{
+						continue;
+					}
+
+					const double Length = Before.GetLength() + After.GetLength();
+					if (Length < BestLength - ImprovementEpsilon)
+					{
+						BestLength = Length;
+						BestJunction = Candidate;
+						BestBefore = Before;
+						BestAfter = After;
+						bFoundBetter = true;
+					}
+				}
+
+				if (bFoundBetter)
+				{
+					InOutChain.Junctions[Index] = BestJunction;
+					InOutChain.Words[Index - 1] = BestBefore;
+					InOutChain.Words[Index] = BestAfter;
+				}
+			}
+
+			SlideStep *= StepFactorPerPass;
+			HeadingStep *= StepFactorPerPass;
+		}
+	}
+}
+
+#undef UE_API
