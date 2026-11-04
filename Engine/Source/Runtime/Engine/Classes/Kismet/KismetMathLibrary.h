@@ -3154,6 +3154,10 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Luminance (LinearColor)", ScriptMethod = "GetLuminance"), Category = "Math|Color")
 	static UE_INL_API float LinearColor_GetLuminance(FLinearColor InColor);
 
+	/** Returns black or white, whichever has the higher contrast ratio against the supplied color. */
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "Contrasting Color (LinearColor)", ScriptMethod = "GetContrastingColor"), Category = "Math|Color")
+	static UE_INL_API FLinearColor LinearColor_GetContrastingColor(FLinearColor InColor);
+
 	/**
 	 * Returns the maximum color channel value in this color structure
 	 *
