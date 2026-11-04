@@ -5,6 +5,7 @@
 #include "GaussianSplatCommon.h"
 #include "GaussianSplatFormats.h"
 
+#include "Interfaces/Interface_AssetUserData.h"
 #include "RenderCommandFence.h"
 #include "StructUtils/SharedStruct.h"
 #include "UObject/PerPlatformProperties.h"
@@ -16,6 +17,7 @@
 struct FGaussianSplatBuilder;
 class FGaussianSplatRenderResource;
 class UAssetImportData;
+class UAssetUserData;
 
 namespace GaussianSplat
 {
@@ -23,7 +25,7 @@ namespace GaussianSplat
 }
 
 UCLASS(BlueprintType, MinimalAPI, meta = (Valkyrie_DevelopmentStatus = "Experimental", UEFN_DevelopmentStatus = "Experimental"))
-class UGaussianSplat : public UObject
+class UGaussianSplat : public UObject, public IInterface_AssetUserData
 {
 	GENERATED_BODY()
 
@@ -49,6 +51,13 @@ public:
 	virtual bool IsReadyForFinishDestroy() override;
 	virtual void FinishDestroy() override;
 	// End: UObject Impl
+
+	//~ Begin IInterface_AssetUserData Interface
+	virtual void AddAssetUserData(UAssetUserData* InUserData) override;
+	virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	virtual UAssetUserData* GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass) override;
+	virtual const TArray<UAssetUserData*>* GetAssetUserDataArray() const override;
+	//~ End IInterface_AssetUserData Interface
 
 #if WITH_EDITORONLY_DATA
 	UE_API uint64 GetRawMemoryUsage() const;
@@ -136,6 +145,10 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "LOD", meta = (DisplayName = "Min LOD"))
 	FPerPlatformInt MinLOD = 0;
+
+	/** Array of user data stored with the asset */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category = "User Data")
+	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
 
 	UPROPERTY(EditAnywhere, Category = "Splat Data", meta = (DisplayName = "Max SH Degree", ClampMin = "0", ClampMax = "3"))
 	FPerPlatformInt MaxSHDegree = 3;

@@ -10,11 +10,13 @@
 #include "GaussianSplatRenderResource.h"
 
 #include "EditorFramework/AssetImportData.h"
+#include "Engine/AssetUserData.h"
 #include "Hash/Blake3.h"
 #include "Misc/AxisDisplayInfo.h"
 #include "ProfilingDebugging/ResourceSize.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "Templates/SubclassOf.h"
 #include "UObject/Package.h"
 
 #if WITH_EDITORONLY_DATA
@@ -255,6 +257,48 @@ void UGaussianSplat::FinishDestroy()
 {
 	Resource = nullptr;
 	Super::FinishDestroy();
+}
+
+void UGaussianSplat::AddAssetUserData(UAssetUserData* InUserData)
+{
+	if (InUserData)
+	{
+		if (UAssetUserData* ExistingData = GetAssetUserDataOfClass(InUserData->GetClass()))
+		{
+			AssetUserData.Remove(ExistingData);
+		}
+		AssetUserData.Add(InUserData);
+	}
+}
+
+void UGaussianSplat::RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
+{
+	for (int32 DataIndex = 0; DataIndex < AssetUserData.Num(); ++DataIndex)
+	{
+		const UAssetUserData* Datum = AssetUserData[DataIndex];
+		if (Datum && Datum->IsA(InUserDataClass))
+		{
+			AssetUserData.RemoveAt(DataIndex);
+			return;
+		}
+	}
+}
+
+UAssetUserData* UGaussianSplat::GetAssetUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass)
+{
+	for (UAssetUserData* Datum : AssetUserData)
+	{
+		if (Datum && Datum->IsA(InUserDataClass))
+		{
+			return Datum;
+		}
+	}
+	return nullptr;
+}
+
+const TArray<UAssetUserData*>* UGaussianSplat::GetAssetUserDataArray() const
+{
+	return &ToRawPtrTArrayUnsafe(AssetUserData);
 }
 
 #if WITH_EDITORONLY_DATA
