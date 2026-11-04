@@ -1302,10 +1302,17 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 
 				OplogEntryDesc.BeginObject();
 				OplogEntryDesc << "id" << ToObjectId(File.Info.ChunkId);
-				// ZenServer treats the hash stored in "data" as mutually exlusive with the string stored in "serverpath".
-				// We must write data as a zero hash (or exclude it entirely) if we want to be able to get the serverpath from ZenServer later.
-				// This is relevant to incremental cooks which will obtain the filesystem manifest contents from ZenServer.
-				OplogEntryDesc << "data" << FIoHash::Zero;
+				// A zero hash makes this a loose file that zenserver reads from disk through "serverpath", the form the incremental
+				// cook's manifest reader expects. A zenserver on another machine cannot read this disk, so it gets the content
+				// reference and serves and exports the file from its own store.
+				if (IsLocalConnection)
+				{
+					OplogEntryDesc << "data" << FIoHash::Zero;
+				}
+				else
+				{
+					OplogEntryDesc << "data" << FileDataAttachment;
+				}
 				OplogEntryDesc << "serverpath" << File.ZenManifestServerPath;
 				OplogEntryDesc << "clientpath" << File.ZenManifestClientPath;
 				OplogEntryDesc.EndObject();
