@@ -2,6 +2,7 @@
 
 #include "CoreGlobals.h"
 #include "Editor.h"
+#include "ISourceControlModule.h"
 #include "PCGAssetExporter.h"
 #include "PCGComponent.h"
 #include "PCGComponentBase.h"
@@ -633,6 +634,10 @@ void FPCGEditorScriptingExecutionSpec::Define()
 		{
 			// Match Python's unattended save path instead of cancelling a checkout dialog in the automation runner.
 			TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+			// The sandbox lives under Saved/Automation, which revision control ignores, so marking the saved package for add fails.
+			FScopedDisableSourceControl DisableSourceControl;
+			// The directory watcher can report the saved file after the sandbox has deleted its package.
+			AddExpectedErrorPlain(TEXT("package was marked as deleted in editor, but has been modified on disk"), EAutomationExpectedErrorFlags::Contains, -1);
 			FTestAssetSandbox Sandbox(TEXT("PCGSaveData"));
 			FPCGAssetExporterParameters Parameters;
 			Parameters.bSaveOnExportEnded = false;
@@ -905,7 +910,6 @@ void FPCGEditorScriptingExecutionSpec::Define()
 			FString MissingSourceData;
 			FString ActorData;
 			FString ActorSources;
-			AddExpectedErrorPlain(TEXT("ExecutionSource must implement PCGGraphExecutionSource"), EAutomationExpectedErrorFlags::Contains, 3);
 			ExceptionHandler->CaptureErrorsIn([this, &MissingSourceData, &ActorData, &ActorSources]()
 			{
 				MissingSourceData = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(nullptr, NoiseNode.Get());
@@ -913,6 +917,9 @@ void FPCGEditorScriptingExecutionSpec::Define()
 				ActorSources = PCGEditorScriptingTest::GetSubsystem().GetExecutionSources(Volume.Get());
 			});
 
+			TArray<FString> Exceptions;
+			ExceptionHandler->GetException().ParseIntoArrayLines(Exceptions);
+			TestEqual(TEXT("Each call raises"), Exceptions.Num(), 3);
 			ExpectExceptionContains(TEXT("ExecutionSource must implement PCGGraphExecutionSource"));
 			TestTrue(TEXT("Missing source returns no data"), MissingSourceData.IsEmpty());
 			TestTrue(TEXT("Actor returns no data"), ActorData.IsEmpty());
@@ -1154,7 +1161,6 @@ void FPCGEditorScriptingExecutionSpec::Define()
 			}
 
 			FString DataView;
-			AddExpectedErrorPlain(TEXT("Node does not belong"));
 			ExceptionHandler->CaptureErrorsIn([this, Component, &OtherGraph, &DataView]()
 			{
 				DataView = PCGEditorScriptingTest::GetSubsystem().GetNodeDataView(Component, OtherGraph->GetInputNode());

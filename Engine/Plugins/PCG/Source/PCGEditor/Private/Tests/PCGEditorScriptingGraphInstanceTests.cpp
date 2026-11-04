@@ -543,7 +543,6 @@ void FPCGEditorScriptingGraphInstanceSpec::Define()
 			{
 				return;
 			}
-			AddExpectedErrorPlain(TEXT("the following parameters were not found"));
 			GraphInstanceTestHelpers::AddFloatUserParam(Graph.Get(), FName(TEXT("Density")));
 			Volume->PCGComponent->SetGraphLocal(Graph.Get());
 
@@ -553,7 +552,7 @@ void FPCGEditorScriptingGraphInstanceSpec::Define()
 					{FName(TEXT("Density")), FName(TEXT("Ghost"))});
 			});
 
-			ExpectExceptionContains(TEXT("Ghost"));
+			ExpectExceptionContains(TEXT("the following parameters were not found: Ghost"));
 		});
 	});
 }

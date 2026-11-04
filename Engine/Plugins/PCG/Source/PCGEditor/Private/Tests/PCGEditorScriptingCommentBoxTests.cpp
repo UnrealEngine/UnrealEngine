@@ -91,8 +91,6 @@ void FPCGEditorScriptingCommentBoxSpec::Define()
 
 		It(TEXT("rejects a non-existent comment id"), [this]()
 		{
-			AddExpectedErrorPlain(TEXT("No Comment with the given id"));
-
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
 				PCGEditorScriptingTest::GetSubsystem().UpdateCommentBox(Graph.Get(),
@@ -130,8 +128,6 @@ void FPCGEditorScriptingCommentBoxSpec::Define()
 
 		It(TEXT("rejects a non-existent comment id"), [this]()
 		{
-			AddExpectedErrorPlain(TEXT("No Comment with the given id"));
-
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
 				PCGEditorScriptingTest::GetSubsystem().RemoveCommentBox(Graph.Get(),
