@@ -26,8 +26,11 @@
 
 namespace UE::GC
 {
-#if UE_WITH_GC_BARRIER
-	/** true if incremental reachability analysis is in progress (global for faster access in low level structs and functions otherwise use IsIncrementalReachabilityAnalisysPending()) */
+#if UE_WITH_GC_BARRIER || USING_CODE_ANALYSIS
+	/**
+     * true if incremental reachability analysis is in progress (global for faster access in low level structs and functions otherwise use IsIncrementalReachabilityAnalisysPending())
+	 * Declared as a variable rather than a constant while code analysis is running, prevent lots of '<constant> && <expr>' warnings
+	 */
 	extern COREUOBJECT_API TSAN_ATOMIC(bool) GIsIncrementalReachabilityPending;
 #else
 	inline constexpr bool GIsIncrementalReachabilityPending = false;
