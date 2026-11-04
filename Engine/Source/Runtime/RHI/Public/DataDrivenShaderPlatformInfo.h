@@ -114,6 +114,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsDescriptorRange : 1;
 	uint32 StaticShaderBindingLayoutSupport : int32(ERHIStaticShaderBindingLayoutSupport::NumBits);
 	uint32 bSupportsVolumeTextureAtomics : 1;
+	uint32 bSupportsTextureAtomics : 1; // 32-bit Interlocked* operations on a RWTexture2D<uint>
 	uint32 bSupportsROV : 1;
 	uint32 bSupportsOIT : 1;
 	uint32 bSupportsRealTypes : int32(ERHIFeatureSupport::NumBits);
@@ -792,6 +793,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	static inline const bool GetSupportsVolumeTextureAtomics(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].bSupportsVolumeTextureAtomics;
+	}
+
+	static inline const bool GetSupportsTextureAtomics(const FStaticShaderPlatform Platform)
+	{
+		return Infos[Platform].bSupportsTextureAtomics;
 	}
 
 	static inline const bool GetSupportsPipelineShaders(const FStaticShaderPlatform Platform)

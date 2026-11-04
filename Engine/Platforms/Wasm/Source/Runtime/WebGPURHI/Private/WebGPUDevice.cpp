@@ -823,6 +823,13 @@ void FWebGPUDynamicRHI::Init()
 			GWebGPU.bRG11B10Renderable = Want(WGPUFeatureName_RG11B10UfloatRenderable);
 			GWebGPU.bDepthClipControl = Want(WGPUFeatureName_DepthClipControl);
 			Want(WGPUFeatureName_IndirectFirstInstance);
+			// SV_PrimitiveID (WGSL primitive_index) is an optional feature: the quad complexity debug views need it and are not
+			// offered without it (AllowDebugViewShaderMode). -WebGPUNoPrimitiveIndex runs as on an adapter without it.
+			GRHIGlobals.SupportsPixelShaderPrimitiveID = !FParse::Param(FCommandLine::Get(), TEXT("WebGPUNoPrimitiveIndex")) && Want(WGPUFeatureName_PrimitiveIndex);
+			if (!GRHIGlobals.SupportsPixelShaderPrimitiveID)
+			{
+				UE_LOGF(LogWebGPU, Log, "WebGPU: no primitive-index; the quad complexity debug views are off");
+			}
 			GWebGPU.bBGRA8Storage = Want(WGPUFeatureName_BGRA8UnormStorage);
 			Want(WGPUFeatureName_TimestampQuery);   // w167: -WebGPUTimestamps (WebGPUQueries.cpp)
 			// w177 draft: the desktop tier's shaders use subgroups (wave operations) and clip distances

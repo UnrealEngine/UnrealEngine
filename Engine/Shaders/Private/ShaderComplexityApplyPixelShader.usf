@@ -14,6 +14,20 @@ SamplerState InputSampler;
 
 #if READ_QUAD_OVERDRAW
 
+#if QUAD_OVERDRAW_BUFFER
+
+// Platforms without 32-bit texture atomics: the same layout in a structured buffer, row by row
+StructuredBuffer<uint> QuadOverdrawBuffer;
+uint QuadOverdrawBufferWidth;
+
+uint LoadQuadComplexity(float2 QuadID)
+{
+	const uint2 Coord = uint2(QuadID) + uint2(QuadOverdrawBufferWidth / 2, 0);
+	return QuadOverdrawBuffer[Coord.y * QuadOverdrawBufferWidth + Coord.x];
+}
+
+#else
+
 Texture2D<uint> QuadOverdrawTexture;
 
 uint2 QuadOverdrawOffset()
@@ -22,6 +36,13 @@ uint2 QuadOverdrawOffset()
 	QuadOverdrawTexture.GetDimensions(0, QuadBufferSize.x, QuadBufferSize.y, QuadBufferSize.z);
 	return uint2(QuadBufferSize.x / 2, 0);
 }
+
+uint LoadQuadComplexity(float2 QuadID)
+{
+	return QuadOverdrawTexture.Load(int3(QuadID.xy + QuadOverdrawOffset(), 0));
+}
+
+#endif // QUAD_OVERDRAW_BUFFER
 
 #endif // READ_QUAD_OVERDRAW
 
@@ -157,7 +178,7 @@ void Main(
 	if (DebugViewShaderMode == DVSM_QuadComplexity || DebugViewShaderMode == DVSM_ShaderComplexityContainedQuadOverhead || DebugViewShaderMode == DVSM_ShaderComplexityBleedingQuadOverhead)
 	{
 		float2 QuadID = UsedQuadTextureSize * Output_ViewportSizeInverse * SvPosition.xy;
-		SceneColor.r += ComplexityToFloat(QuadOverdrawTexture.Load(int3(QuadID.xy + QuadOverdrawOffset(), 0)));
+		SceneColor.r += ComplexityToFloat(LoadQuadComplexity(QuadID));
 	}
 #endif // READ_QUAD_OVERDRAW
 
@@ -200,7 +221,7 @@ void Main(
 	if (DebugViewShaderMode == DVSM_QuadComplexity || DebugViewShaderMode == DVSM_ShaderComplexityContainedQuadOverhead || DebugViewShaderMode == DVSM_ShaderComplexityBleedingQuadOverhead)
 	{
 		float2 QuadID = UsedQuadTextureSize * Input_ViewportSizeInverse * InputViewportCenter.xy;
-		SceneColor.r += ComplexityToFloat(QuadOverdrawTexture.Load(int3(QuadID.xy + QuadOverdrawOffset(), 0)));
+		SceneColor.r += ComplexityToFloat(LoadQuadComplexity(QuadID));
 	}
 #endif
 	CenterViewportHDRColor.r *= ComplexityScale;

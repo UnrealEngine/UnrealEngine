@@ -149,6 +149,9 @@ struct FRHIGlobals
 	// true if the RHI supports Vertex Shader UAV
 	bool SupportsVertexShaderUAVs = false;
 
+	// true if pixel shaders can read SV_PrimitiveID (an optional feature on some RHIs, e.g. primitive-index on the web)
+	bool SupportsPixelShaderPrimitiveID = true;
+
 	/** true if PF_G8 render targets are supported */
 	TRHIGlobal<bool> SupportsRenderTargetFormat_PF_G8 = true;
 

@@ -20,6 +20,7 @@
 #include "RenderingThread.h"
 #include "ShaderCompiler.h"
 #include "RenderUtils.h"
+#include "RHIGlobals.h"
 
 #define LOCTEXT_NAMESPACE "LogDebugViewMode"
 
@@ -112,9 +113,7 @@ bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform
 	// Quad modes don't compile/work on Metal < SM6 or Playstation. 
 	const bool bSupportQuadComplexityModes =
 		!FDataDrivenShaderPlatformInfo::GetIsLanguageSony(Platform) && 
-		(!FDataDrivenShaderPlatformInfo::GetIsLanguageMetal(Platform) || IsMetalSM6Platform(Platform)) &&
-		// The web platform has no texture atomics, which the quad overdraw buffer needs (QuadOverdraw.ush)
-		!IsWebGPUShaderPlatform(Platform);
+		(!FDataDrivenShaderPlatformInfo::GetIsLanguageMetal(Platform) || IsMetalSM6Platform(Platform));
 	
 	switch (ShaderMode)
 	{
@@ -153,10 +152,22 @@ bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform
 	}
 }
 
+bool DebugViewModeUsesQuadOverdrawBuffer(EShaderPlatform Platform)
+{
+	return !FDataDrivenShaderPlatformInfo::GetSupportsTextureAtomics(Platform);
+}
+
 bool AllowDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel)
 {
 	// Only allow debug modes which are supported.
 	if (!SupportDebugViewShaderMode(ShaderMode, Platform))
+	{
+		return false;
+	}
+
+	// The quad complexity modes read SV_PrimitiveID, which some devices do not have (a web adapter without primitive-index)
+	if ((ShaderMode == DVSM_QuadComplexity || ShaderMode == DVSM_ShaderComplexityContainedQuadOverhead || ShaderMode == DVSM_ShaderComplexityBleedingQuadOverhead)
+		&& !GRHIGlobals.SupportsPixelShaderPrimitiveID)
 	{
 		return false;
 	}
