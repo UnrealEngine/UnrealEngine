@@ -324,6 +324,8 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 	bCanPumpFrames = false;
 	bPumpFrames = false;
 	bMediaEndReached = false;
+	bAskedAgainAfterEnd = false;
+	AskedAgainAfterSampleTime = FTimespan::MinValue();
 	FailureReason = FText::GetEmpty();
 	LastMovedSampleTime = FTimespan::MinValue();
 	PumpedSampleTimesInFlight.Reset();
@@ -713,8 +715,34 @@ void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParent
 	const FTimespan RenderedSampleTime = ProducerResource->GetLastRenderedSampleTime();
 
 	// Past its end the player delivers nothing more; once what it delivered is rendered, there is no next frame to wait for.
-	if (bMediaEndReached && RenderedSampleTime != FTimespan::MinValue() && RenderedSampleTime >= DeliveredSamplesSink->GetLastDelivered().Time)
+	const UE::TmvMedia::Private::FDeliveredSample LastDelivered = DeliveredSamplesSink->GetLastDelivered();
+	if (bMediaEndReached && RenderedSampleTime != FTimespan::MinValue() && RenderedSampleTime >= LastDelivered.Time)
 	{
+		// The player plays on its own clock between the frames a job reads, so a job reading one frame per tick can see it
+		// reach its end before it delivered its last frame. While a whole frame still fits before the end of the playback
+		// range, the frame after the last one delivered is asked for again with a seek, once: a frame still missing then is
+		// not there (a longer sound track sets the range). Nothing blocks on it, as a fetch blocked on a frame past the last
+		// one waits for the facade's timeout.
+		const FTimespan FrameDuration = LastDelivered.Duration > FTimespan::Zero() ? LastDelivered.Duration : MediaFrameDuration;
+		const FTimespan NextFrame = LastDelivered.Time + FrameDuration;
+		const FTimespan Tolerance = FMath::Max(FrameDuration * 0.1, FTimespan(2));
+		if (!bAskedAgainAfterEnd && FrameDuration > FTimespan::Zero() && !MediaPlaybackRange.IsEmpty()
+			&& NextFrame + FrameDuration <= MediaPlaybackRange.GetUpperBoundValue() + Tolerance && MediaPlayer->SupportsSeeking())
+		{
+			bAskedAgainAfterEnd = true;
+			MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>::Empty());
+			if (MediaPlayer->Seek(NextFrame))
+			{
+				UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: the player ended at %ls, a frame short of the playback range end %ls: asking again for the frame at %ls.",
+					*ToString(LastDelivered.Time), *ToString(MediaPlaybackRange.GetUpperBoundValue()), *ToString(NextFrame));
+				AskedAgainAfterSampleTime = LastDelivered.Time;
+				bMediaEndReached = false;
+				WatchdogTimeRemaining = 5.0f;
+				MediaPlayer->Play();
+				return;
+			}
+		}
+
 		UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Media ended at %ls, before the playback range [%ls, %ls].",
 			*ToString(RenderedSampleTime), *ToString(MediaPlaybackRange.GetLowerBound()), *ToString(MediaPlaybackRange.GetUpperBound()));
 		CompleteMedia();
@@ -725,6 +753,13 @@ void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParent
 	{
 		UE_LOGF(LogTmvMedia, Error, "Transcode Frame Producer: Timed out waiting for media to render the next frame.");
 		CurrentState = EState::TimedOut;
+		return;
+	}
+
+	// Until the frame asked for again arrives, or the player ends again, nothing moves on: moving on would block on that frame,
+	// which may not be there. The media clock's tick still delivers it.
+	if (bAskedAgainAfterEnd && LastDelivered.Time <= AskedAgainAfterSampleTime)
+	{
 		return;
 	}
 
@@ -825,9 +860,13 @@ void UTmvMediaPlayerFrameProducer::PumpFrames(UTmvMediaTranscodeJob* InParentJob
 		WatchdogTimeRemaining = 5.0f;
 	}
 
-	while (CurrentState == EState::Playing && FPlatformTime::Seconds() < Deadline
+	// At least one frame a tick: the budget is read every tick while the pump stays on, and a budget of 0 reads one frame per
+	// tick, as the media clock does.
+	bool bFirstFrame = true;
+	while (CurrentState == EState::Playing && (bFirstFrame || FPlatformTime::Seconds() < Deadline)
 		&& ProducerResource->GetSubmittedCount() + PumpedSampleTimesInFlight.Num() < MaxProcessingFrames)
 	{
+		bFirstFrame = false;
 		// The media clock's tick may have fetched the block range's frame already; if not, fetch it, which waits for the
 		// player to deliver it.
 		UE::TmvMedia::Private::FDeliveredSample Delivered = DeliveredSamplesSink->GetLastDelivered();
