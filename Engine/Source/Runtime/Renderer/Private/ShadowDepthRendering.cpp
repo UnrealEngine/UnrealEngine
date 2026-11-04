@@ -136,6 +136,12 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// The cube shadow copy that draws with this shader runs only where the platform has geometry shaders or a vertex
+		// shader layer output (the shadow cache does not cache cube shadows otherwise). The web has neither.
+		if (IsWebGPUShaderPlatform(Parameters.Platform) && !RHISupportsGeometryShaders(Parameters.Platform) && !RHISupportsVertexShaderLayer(Parameters.Platform))
+		{
+			return false;
+		}
 		if (IsMobilePlatform(Parameters.Platform))
 		{
 			return bUsingVertexLayers;
