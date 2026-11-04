@@ -15,8 +15,8 @@
   loopback (`-ModelContextProtocolAllowRemote`) or `AdditionalAllowedOrigins` has entries; `required` requires it always.
   With a token, requests need `Authorization: Bearer <token>`; the token is in the file the instance record names
   (`tokenFile`, one per project, only the user can read it).
-  `-ModelContextProtocolReadOnly` runs only read tools (write tools are hidden and refused). Cooked Development/Test
-  games are read-only unless started with `-ModelContextProtocolAllowWrite`; Shipping compiles no MCP module.
+  `-ModelContextProtocolReadOnly` runs only read tools (write tools are hidden and refused), in the editor and in
+  cooked games alike. As in UE6, the runtime modules build in every configuration, Shipping included.
 - **Client configuration.** `ModelContextProtocol.GenerateClientConfig <ClaudeCode|Codex|Cursor|Gemini|VSCode|All>` writes the
   client files. Source builds write them at the engine root; when the project lives elsewhere, start the editor with
   `-ModelContextProtocolConfigRoot=<project folder>` (UE 5.9) so they land in the project tree. When the server needs the

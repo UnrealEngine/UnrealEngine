@@ -86,8 +86,7 @@ namespace UE::ModelContextProtocol::UE59
 	/** Returns false and answers 401 when the request lacks the token while one is required. */
 	bool AuthorizeRequest(uint32 Port, const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 
-	/** -ModelContextProtocolReadOnly (and, by default, cooked games without -ModelContextProtocolAllowWrite): only tools
-	 *  whose annotations say readOnlyHint=true may run. */
+	/** -ModelContextProtocolReadOnly: only tools whose annotations say readOnlyHint=true may run. */
 	bool IsReadOnlyMode();
 
 	/** In read-only mode, removes the entries of a toolset schema's "tools" array whose annotations.accessMode is not "read". */
