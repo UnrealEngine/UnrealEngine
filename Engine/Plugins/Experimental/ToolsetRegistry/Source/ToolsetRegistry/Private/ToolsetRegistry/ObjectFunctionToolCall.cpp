@@ -8,6 +8,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "JsonObjectConverter.h"
+#include "Misc/CoreMisc.h"
 #include "Misc/Optional.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
@@ -658,6 +659,19 @@ namespace UE::ToolsetRegistry
 		FFrame StackFrame(LiveInstance, LiveFunction, FrameMemory, nullptr,
 			LiveFunction->ChildProperties);
 
+		// Script errors engine code reports without a frame travel on FScriptExceptionHandler, which only
+		// its top handler hears, so the tool call hooks it for the synchronous part of the call, like the
+		// Python call site does. Scoped here so the pop stays in order with handlers pushed around us.
+		TOptional<FScopedScriptExceptionHandler> ScriptMessageHandler;
+		if (ExceptionHandler)
+		{
+			ScriptMessageHandler.Emplace(
+				[ExceptionHandler](ELogVerbosity::Type Verbosity, const TCHAR* Message, const TCHAR* StackMessage)
+				{
+					ExceptionHandler->HandleScriptMessage(Verbosity, Message, StackMessage);
+				});
+		}
+
 		// Convert JSON params into the function's frame memory. FrameMemory is null for
 		// zero-parameter functions; with nothing to convert we shortcut to success.
 		// A parameter is a fresh slot with no existing value to keep the missing members of a partial
@@ -774,6 +788,7 @@ namespace UE::ToolsetRegistry
 		}
 
 		// The synchronous invocation is done; any async phase (a returned UAsyncFunctionResult) starts next.
+		ScriptMessageHandler.Reset();
 		if (ExceptionHandler)
 		{
 			ExceptionHandler->StopCapturing();

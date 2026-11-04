@@ -37,42 +37,43 @@ public:
 	static UClass* GetClass(UObject* Instance);
 
 	/**
-	 * Returns the properties on an object: names by default, or a JSON Schema with types and
-	 * descriptions when bGenerateSchema is set.
-	 *
-	 * Names nest in braces. A struct whose children were not expanded shows as "Name {...}". A
-	 * container's bracket reports its occupancy: "[0..2]" for array indices, ["Alpha", "Beta"]
-	 * for map keys, a bare count for a set (which is not indexable), "[]" when empty, and "[?]"
-	 * when no instance reached that position. Narrow a range or a key list to one entry before
-	 * passing it to GetProperties or SetProperties; a set's count, "[]" and "[?]" carry no legal
-	 * subscript.
-	 *
-	 * Occupancy is only reported where an instance reaches the property, so listing below a
-	 * container reports "[?]" rather than one element's counts standing in for the rest.
-	 * Subscript that container in Root to get real occupancy under it.
+	 * Returns the property names on an object as dotted paths relative to Root, one element per property MaxDepth reaches,
+	 * parents before children, without types or descriptions (GetPropertySchema has those). A struct cut by MaxDepth ends
+	 * in " {...}". A container's bracket reports its live occupancy: "[0..2]" for array indices, ["Alpha", "Beta"] for map
+	 * keys, a bare count for a set (never indexable), "[]" when empty, and "[?]" below an unsubscripted container, where no
+	 * instance reaches. Narrow a range or key list to one entry before passing a path to GetProperties or SetProperties.
 	 *
 	 * An object reference is a leaf: to list the object it points at, such as a component, pass that object as Instance.
 	 *
 	 * @param Instance The object to query.
-	 * @param Root Dotted path to list from. Empty lists the object itself. A container segment
-	 *        may carry a subscript to select one element, which requires an instance to address
-	 *        it in; without one it lists the element type, describing everything below it by
-	 *        type alone.
+	 * @param Root Dotted path to list from. Empty lists the object itself. Subscript a container segment to list one element
+	 *        with its real occupancy; without a subscript it lists the element type, so everything below reports "[?]".
 	 * @param NameFilter Regular expression searched, ignoring case, in a property's name and its Keywords metadata. A match
-	 *        lists whole, with non-matching ancestors kept only as its path. Only properties MaxDepth reaches are searched,
-	 *        so pass MaxDepth 0 to search every level. Names listing only. Empty applies no filter.
-	 * @param MaxDepth Levels below Root to expand. Zero or less expands every level. Defaults to
-	 *        one here so an agent cannot dump a whole object tree by accident.
-	 * @param bGenerateSchema Return a JSON Schema with each property's type and description
-	 *        instead of names. Much larger, so prefer the names listing to find a property and
-	 *        set this only when the types are needed. A schema describes types rather than an
-	 *        instance, so Root cannot carry a subscript in this mode.
-	 * @return The property names, one line per direct child of the root, empty when nothing matches NameFilter; or a
-	 *         JSON Schema string when bGenerateSchema is set.
+	 *        lists with its subtree, a non-matching ancestor survives only as the prefix of its path. Only properties
+	 *        MaxDepth reaches are searched, so pass MaxDepth 0 to search every level. Empty applies no filter.
+	 * @param MaxDepth Levels below Root to expand. Zero or less expands every level. Defaults to one here so an agent cannot
+	 *        dump a whole object tree by accident.
+	 * @return The paths, empty when nothing matches NameFilter.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ObjectToolset")
-	static FString ListProperties(UObject* Instance, const FString& Root = TEXT(""), const FString& NameFilter = TEXT(""),
-		int32 MaxDepth = 1, bool bGenerateSchema = false);
+	static TArray<FString> ListProperties(UObject* Instance, const FString& Root = TEXT(""), const FString& NameFilter = TEXT(""),
+		int32 MaxDepth = 1);
+
+	/**
+	 * Returns a JSON Schema of the properties on an object, with each property's type and description. Much larger
+	 * than ListProperties, so find the property there and come here only when its type is needed.
+	 *
+	 * A schema describes types rather than an instance, so Root cannot carry a subscript.
+	 *
+	 * @param Instance The object to query.
+	 * @param Root Dotted path to describe from. Empty describes the object itself. A container segment describes its
+	 *        element type.
+	 * @param MaxDepth Levels below Root to describe. Zero or less describes every level. Defaults to one here so an
+	 *        agent cannot dump a whole schema by accident.
+	 * @return The JSON Schema "properties" object describing Root's children.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ObjectToolset")
+	static FString GetPropertySchema(UObject* Instance, const FString& Root = TEXT(""), int32 MaxDepth = 1);
 
 	/**
 	 * Returns the values of one or more properties on an object.
@@ -95,7 +96,8 @@ public:
 	 *        that already has a value, its fields can be set directly with no extra wrapping. To
 	 *        point it at a different existing object or a new instance of another class instead,
 	 *        wrap the fields as {"refPath": ..., <fields>} naming that object's path or a class.
-	 *        Set refPath to null and omit properties to clear it.
+	 *        Set refPath to null and omit properties to clear it. A number or text outside the bounds
+	 *        its own schema advertises (minimum, maximum, maxLength) is refused.
 	 * @return True if the property was set. False otherwise.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ObjectToolset")

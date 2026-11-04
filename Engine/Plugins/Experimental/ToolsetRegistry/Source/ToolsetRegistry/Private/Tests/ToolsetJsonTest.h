@@ -347,6 +347,34 @@ public:
 #endif
 };
 
+/** Fixture for the declared-bounds check of SetObjectProperties: ClampMin/ClampMax on numbers, MaxLength on text. */
+UCLASS(MinimalAPI)
+class UToolsetBoundsTestObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(ClampMin="0", ClampMax="10"))
+	int32 BoundedInt = 5;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(ClampMin="0.5"))
+	float MinOnlyFloat = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(ClampMax="100"))
+	double MaxOnlyDouble = 1.0;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(ClampMax="0.1"))
+	float DecimalMaxFloat = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(MaxLength="8"))
+	FString BoundedString;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest", meta=(MaxLength="8"))
+	FText BoundedText;
+
+	UPROPERTY(EditAnywhere, Category="ToolsetTest")
+	int32 UnboundedInt = 0;
+};
+
 /** Instanced sub-object that SetObjectProperties edits through its owner's property. Records its own change notifications. */
 UCLASS(MinimalAPI, EditInlineNew)
 class UToolsetInstancedTestObject : public UObject
