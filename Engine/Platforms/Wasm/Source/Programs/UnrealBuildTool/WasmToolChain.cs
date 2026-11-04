@@ -382,9 +382,12 @@ namespace UnrealBuildTool
 			LinkAction.CommandDescription = "Link";
 			LinkAction.CommandVersion = Info.ClangVersionString;
 			LinkAction.bCanExecuteRemotely = false;
-			// Local only (em++ is a Python driver that spawns clang, wasm-ld, Binaryen and node), but inside UBA: with
-			// bStoreObjFilesCompressed UBA stores the .o files compressed, and only a process UBA runs can read them
-			LinkAction.bCanExecuteInUBA = true;
+			// Local only (em++ is a Python driver that spawns clang, wasm-ld, Binaryen and node), and outside UBA's detoured
+			// file system: em++ rewrites the linked .wasm in place (wasm-ld writes it, then the Binaryen passes read and rewrite
+			// the same path), and under UBA a later pass read a truncated file for a large output ("Section extends beyond end
+			// of input"). The one exception is bStoreObjFilesCompressed (Target.bAllowUbaCompression): UBA then stores the .o
+			// files compressed, only a process UBA runs can read them, and the link has to run inside UBA.
+			LinkAction.bCanExecuteInUBA = Target.bAllowUbaCompression;
 			LinkAction.Weight = 4.0f;
 
 			FileItem OutputFile = FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath);
