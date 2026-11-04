@@ -75,7 +75,6 @@ void FPCGEditorScriptingNodesSpec::Define()
 
 		It(TEXT("rejects an unknown native type"), [this]()
 		{
-			AddExpectedErrorPlain(TEXT("does not exist"));
 			UPCGNode* Node = nullptr;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{
@@ -144,8 +143,6 @@ void FPCGEditorScriptingNodesSpec::Define()
 
 		It(TEXT("rejects malformed JsonParams"), [this]()
 		{
-			AddExpectedErrorPlain(TEXT("is not a JSON object"));
-			AddExpectedErrorPlain(TEXT("Could not set params on node"));
 			UPCGSettings* IgnoredDefaults = nullptr;
 			UPCGNode* Node = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredDefaults);
 			TestNotNull(TEXT("Seed node"), Node);
@@ -159,7 +156,8 @@ void FPCGEditorScriptingNodesSpec::Define()
 				PCGEditorScriptingTest::GetSubsystem().UpdateNode(Node, TEXT("{not json"), TEXT(""));
 			});
 
-			ExpectException();
+			TestTrue(TEXT("Reports the parse failure"), ExceptionHandler->GetException().Contains(TEXT("is not a JSON object")));
+			ExpectExceptionContains(TEXT("Could not set params on node"));
 		});
 
 		It(TEXT("rejects valid JSON that names a non-existent setting"), [this]()
@@ -167,8 +165,6 @@ void FPCGEditorScriptingNodesSpec::Define()
 			/* Two errors fire: SetObjectProperties raises naming the unknown key, then
 			 * UpdateNode wraps with its own "Could not set params on node" message.
 			 */
-			AddExpectedErrorPlain(TEXT("could not be set"));
-			AddExpectedErrorPlain(TEXT("Could not set params on node"));
 			UPCGSettings* IgnoredDefaults = nullptr;
 			UPCGNode* Node = Graph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredDefaults);
 			TestNotNull(TEXT("Seed node"), Node);
@@ -183,6 +179,9 @@ void FPCGEditorScriptingNodesSpec::Define()
 					TEXT("{\"NotARealSetting\": 42}"), TEXT(""));
 			});
 
+			const FString Exception = ExceptionHandler->GetException();
+			TestTrue(TEXT("Reports the rejected setting"), Exception.Contains(TEXT("could not be set")));
+			TestTrue(TEXT("Reports the node update failure"), Exception.Contains(TEXT("Could not set params on node")));
 			ExpectExceptionContains(TEXT("NotARealSetting"));
 		});
 	});
@@ -276,7 +275,6 @@ void FPCGEditorScriptingNodesSpec::Define()
 
 		It(TEXT("rejects a node from a different graph"), [this]()
 		{
-			AddExpectedErrorPlain(TEXT("should belong to the Graph"));
 			UPCGGraph* OtherGraph = PCGEditorScriptingTest::MakeTransientGraph();
 			UPCGSettings* IgnoredDefaults = nullptr;
 			UPCGNode* Foreign = OtherGraph->AddNodeOfType(UPCGAttributeNoiseSettings::StaticClass(), IgnoredDefaults);
@@ -347,7 +345,6 @@ void FPCGEditorScriptingNodesSpec::Define()
 
 		It(TEXT("rejects connecting nodes that live on different graphs"), [this]()
 		{
-			AddExpectedErrorPlain(TEXT("should belong to the same graph"));
 			UPCGGraph* OtherGraph = PCGEditorScriptingTest::MakeTransientGraph();
 			UPCGSettings* IgnoredA = nullptr;
 			UPCGSettings* IgnoredB = nullptr;
@@ -420,7 +417,6 @@ void FPCGEditorScriptingNodesSpec::Define()
 
 		It(TEXT("rejects an unknown node type"), [this]()
 		{
-			AddExpectedErrorPlain(TEXT("not in available nodes"));
 			FPCGNativeNodeSchema Schema;
 			ExceptionHandler->CaptureErrorsIn([&]()
 			{

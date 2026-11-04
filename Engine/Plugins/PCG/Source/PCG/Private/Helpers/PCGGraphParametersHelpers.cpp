@@ -49,7 +49,8 @@ namespace PCGGraphParametersHelpersPrivate
 
 		ThrowBlueprintException(ErrorMessage);
 
-		if (FPlatformMisc::IsDebuggerPresent())
+		// Automation tests exercise these errors on purpose.
+		if (FPlatformMisc::IsDebuggerPresent() && !GIsAutomationTesting)
 		{
 			ensureMsgf(false, TEXT("%s"), *ErrorMessage.ToString());
 		}
