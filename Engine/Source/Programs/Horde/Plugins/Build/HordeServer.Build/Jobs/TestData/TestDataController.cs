@@ -1028,22 +1028,10 @@ namespace HordeServer.Jobs.TestData
 			string userName = (await _userCollection.GetCachedUserAsync(userId, cancellationToken))?.Name ?? userId.ToString();
 			IAuditLogChannel<TestId> logger = _testDataService.GetTestAuditLogger(testId);
 
-			if (options.Team != prevAudit?.Team)
-			{
-				logger.LogInformation("Team changed to {Team} by {UserName}", options.Team ?? "none", userName);
-			}
-			if (options.Intent != prevAudit?.Intent)
-			{
-				logger.LogInformation("Intent changed to {Intent} by {UserName}", options.Intent ?? "none", userName);
-			}
-			if (options.Harness != prevAudit?.Harness)
-			{
-				logger.LogInformation("Harness changed to {Harness} by {UserName}", options.Harness ?? "none", userName);
-			}
-			if (options.Profile != prevAudit?.Profile)
-			{
-				logger.LogInformation("Profile changed to {Profile} by {UserName}", options.Profile ?? "none", userName);
-			}
+			LogOverrideChange(logger, "Team", options.Team, prevAudit?.Team, userName);
+			LogOverrideChange(logger, "Intent", options.Intent, prevAudit?.Intent, userName);
+			LogOverrideChange(logger, "Harness", options.Harness, prevAudit?.Harness, userName);
+			LogOverrideChange(logger, "Profile", options.Profile, prevAudit?.Profile, userName);
 			if (options.EnableSchedule != prevAudit?.EnableSchedule)
 			{
 				logger.LogInformation("Enable Schedule changed to {EnableSchedule} by {UserName}", options.EnableSchedule, userName);
@@ -1103,6 +1091,29 @@ namespace HordeServer.Jobs.TestData
 			if (options.Notes != prevAudit?.Notes)
 			{
 				logger.LogInformation("Notes changed by {UserName} to:\n{Notes}", userName, options.Notes ?? "<none>");
+			}
+		}
+
+		// "" is an enforced un-assign, null defers to the ingested value
+		private static void LogOverrideChange(IAuditLogChannel<TestId> logger, string field, string? value, string? prevValue, string userName)
+		{
+			string? newText = value?.Trim();
+			string? prevText = prevValue?.Trim();
+			if (newText == prevText)
+			{
+				return;
+			}
+			if (newText == null)
+			{
+				logger.LogInformation("{Field} reset by {UserName}", field, userName);
+			}
+			else if (newText.Length == 0)
+			{
+				logger.LogInformation("{Field} un-assigned by {UserName}", field, userName);
+			}
+			else
+			{
+				logger.LogInformation("{Field} changed to {Value} by {UserName}", field, newText, userName);
 			}
 		}
 
