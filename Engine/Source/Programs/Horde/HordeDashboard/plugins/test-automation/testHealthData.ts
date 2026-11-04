@@ -280,6 +280,10 @@ export class TestHealthItem {
         }
 
         this.transientCopy = undefined;
+        // mirror the server until the refetch, like postAudits
+        if (copy.team !== undefined) this.nameRef.team = copy.team;
+        if (copy.harness !== undefined) this.nameRef.harness = copy.harness;
+        if (copy.profile !== undefined) this.nameRef.profile = copy.profile;
         if (metaChanged) {
             await this.handler.refetchCurrentStreamTests();
         }

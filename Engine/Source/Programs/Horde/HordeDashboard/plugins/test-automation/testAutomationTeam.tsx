@@ -14,6 +14,8 @@ import { TestDataHandler, TestNameRef } from "./testData";
 import { TestNameHoverCard } from "./testNameHoverCard";
 import { teamColorBorder, withAlpha } from "./testMetaBadges";
 import { matchedTags, parseSearch, rankSearch } from "./testSearch";
+import { indexStreamTests, otherStreamsHints } from "./testCatalog";
+import { projectStore } from "horde/backend/ProjectStore";
 
 export const ellipsis = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const;
 
@@ -145,17 +147,25 @@ const userTagStyle = { backgroundColor: booleanColors.get(false), padding: '2px 
 
 const byTestName = (a: TestNameRef, b: TestNameRef) => a.name.localeCompare(b.name);
 
-// live: ran in the selected period, meta: what sets same-name tests apart
-type TestInfo = { live: boolean, meta?: string };
+// live: ran in the selected period, meta: what sets same-name tests apart, hint: why the test is dimmed
+type TestInfo = { live: boolean, meta?: string, hint?: string };
 
-const testDisplayInfo = (handler: TestDataHandler): (ref: TestNameRef) => TestInfo => {
+// tests of every visible stream plus the display info, built once per cache key
+type TestCatalog = { tests: TestNameRef[], info: (ref: TestNameRef) => TestInfo, elsewhere: (ref: TestNameRef) => string | undefined };
+const buildTestCatalog = (handler: TestDataHandler): TestCatalog => {
+    const { tests, streamsOf } = indexStreamTests(handler.testStreams.values());
+    const nameOf = (id: string) => projectStore.streamById(id)?.fullname ?? id;
+    const elsewhere = otherStreamsHints(streamsOf, handler.stream, nameOf);
+    const hintOf = (ref: TestNameRef, live: boolean) => elsewhere(ref) ?? (live ? undefined : "No run in the selected period");
     const status = handler.selectedStatusStream;
-    if (!status) return () => ({ live: false });
+    if (!status) return { tests, elsewhere, info: ref => ({ live: false, hint: hintOf(ref, false) }) };
     const metaMask = new SameNameMetaMask();
     status.tests.forEach((metaStatus, test) => metaMask.add(test, Array.from(metaStatus.sessions.keys())));
-    return ref => {
-        const metaStatus = status.tests.get(ref);
-        return { live: !!metaStatus, meta: metaMask.describe(ref, metaStatus?.sessions.keys().find(m => !!m)) };
+    return {
+        tests, elsewhere, info: ref => {
+            const metaStatus = status.tests.get(ref);
+            return { live: !!metaStatus, meta: metaMask.describe(ref, metaStatus?.sessions.keys().find(m => !!m)), hint: hintOf(ref, !!metaStatus) };
+        }
     };
 };
 
@@ -165,24 +175,26 @@ const keySuffix = (ref: TestNameRef) => /\(([^()]+)\)\s*$/.exec(ref.key)?.[1];
 // same as the Summary and Health lists
 const renderTestName = (ref: TestNameRef, info: TestInfo, dim?: boolean, struck?: boolean, noTitle?: boolean) => {
     const suffix = info.meta ?? keySuffix(ref);
-    return <Text style={{ ...ellipsis, maxWidth: 260, opacity: dim ? 0.6 : 1, textDecoration: struck ? 'line-through' : undefined, color: info.live ? undefined : getHordeTheme().palette.neutralTertiary }} title={noTitle ? undefined : `${ref.key}${info.live ? "" : ", no run in the selected period"}`}>
+    return <Text style={{ ...ellipsis, maxWidth: 260, opacity: dim ? 0.6 : 1, textDecoration: struck ? 'line-through' : undefined, color: info.live ? undefined : getHordeTheme().palette.neutralTertiary }} title={noTitle ? undefined : info.hint ? `${ref.key}\n${info.hint}` : ref.key}>
         {ref.name}{!!suffix && <span style={{ fontSize: 11 }}> - {suffix}</span>}
     </Text>;
 };
 
 // Enter or click picks, the popup stays open for the next one
-const TestSearchCallout: React.FC<{ handler: TestDataHandler, exclude: Set<string>, displayInfo: (ref: TestNameRef) => TestInfo, target: React.RefObject<HTMLDivElement | null>, onPick: (ref: TestNameRef) => void, onDismiss: () => void }> = observer(({ handler, exclude, displayInfo, target, onPick, onDismiss }) => {
-    handler.subscribeToFilter();
+const TestSearchCallout: React.FC<{
+    tests: TestNameRef[], exclude: Set<string>, elsewhere: (ref: TestNameRef) => string | undefined, displayInfo: (ref: TestNameRef) => TestInfo,
+    target: React.RefObject<HTMLDivElement | null>, onPick: (ref: TestNameRef) => void, onDismiss: () => void
+}> = observer(({ tests, exclude, elsewhere, displayInfo, target, onPick, onDismiss }) => {
     testTeamHandler.subscribeToIndexUpdate();
 
     const [search, setSearch] = useState("");
     const theme = getHordeTheme();
 
     const query = parseSearch(search);
-    const scored = query ? handler.currentStreamTests.flatMap(ref => {
+    const scored = query ? tests.flatMap(ref => {
         const rank = exclude.has(ref.id) ? undefined : rankSearch(ref, query);
-        return rank === undefined ? [] : [{ ref, rank, tags: matchedTags(ref, query).map(t => `#${t}`) }];
-    }).sort((a, b) => a.rank - b.rank || byTestName(a.ref, b.ref)).slice(0, 20) : [];
+        return rank === undefined ? [] : [{ ref, rank, here: !elsewhere(ref), tags: matchedTags(ref, query).map(t => `#${t}`) }];
+    }).sort((a, b) => a.rank - b.rank || Number(b.here) - Number(a.here) || byTestName(a.ref, b.ref)).slice(0, 20) : [];
     const teamText = (ref: TestNameRef) => ref.team ? (testTeamHandler.resolve(ref.team)?.name ?? ref.team) : undefined;
     const rows: NavRow[] = scored.map(({ ref, tags }) => {
         const current = teamText(ref);
@@ -212,16 +224,17 @@ const TeamTests: React.FC<{ item: TestTeamItem, canEdit: boolean, committing: bo
     // rebuilt when the stream data settles, a mid-query build is redone
     const infoKey = `${handler?.filterUpdated}`;
     const loading = handler?.queryLoading ?? false;
-    const infoCache = useRef<{ key: string, partial: boolean, info: (ref: TestNameRef) => TestInfo }>();
+    const infoCache = useRef<{ key: string, partial: boolean, catalog: TestCatalog }>();
     const cached = infoCache.current;
-    if (handler && (!cached || (!loading && (cached.key !== infoKey || cached.partial)))) infoCache.current = { key: infoKey, partial: loading, info: testDisplayInfo(handler) };
-    const displayInfo = infoCache.current?.info;
+    if (handler && (!cached || (!loading && (cached.key !== infoKey || cached.partial)))) infoCache.current = { key: infoKey, partial: loading, catalog: buildTestCatalog(handler) };
+    const catalog = infoCache.current?.catalog;
 
-    if (!handler || !handler.stream || !displayInfo) return null;
+    if (!handler || !handler.stream || !catalog) return null;
+    const displayInfo = catalog.info;
 
     const staged = item.stagedTests;
     // staged edits are dimmed, leaves also struck through
-    const members = handler.currentStreamTests.filter(ref => item.isMember(ref) || staged.has(ref)).sort(byTestName);
+    const members = catalog.tests.filter(ref => item.isMember(ref) || staged.has(ref)).sort(byTestName);
     const exclude = new Set(members.map(ref => ref.id));
 
     const renderTag = (ref: TestNameRef) => {
@@ -230,7 +243,7 @@ const TeamTests: React.FC<{ item: TestTeamItem, canEdit: boolean, committing: bo
         const leaving = edit === false;
         const error = item.testErrors.get(ref);
         const info = displayInfo(ref);
-        return <TestNameHoverCard key={`test-${ref.id}`} test={ref} handler={handler} hint={info.live ? undefined : "No run in the selected period"}><Stack style={userTagStyle} horizontal verticalAlign="center">
+        return <TestNameHoverCard key={`test-${ref.id}`} test={ref} handler={handler} hint={info.hint}><Stack style={userTagStyle} horizontal verticalAlign="center">
             {renderTestName(ref, info, edit !== undefined, leaving, true)}
             {!!error && !committing && <FontIcon iconName="ErrorBadge" title={`${error} Commit again to retry.`} style={{ fontSize: 13, paddingLeft: 6, color: failureColor }} />}
             {committing && edit !== undefined
@@ -257,7 +270,7 @@ const TeamTests: React.FC<{ item: TestTeamItem, canEdit: boolean, committing: bo
             </div>
             {/* outside the scroll box, the layer placeholder span must not land in it */}
             {searchOpen && canEdit &&
-                <TestSearchCallout handler={handler} exclude={exclude} displayInfo={displayInfo} target={addRef} onPick={ref => item.stageTest(ref, true)} onDismiss={() => setSearchOpen(false)} />
+                <TestSearchCallout tests={catalog.tests} exclude={exclude} elsewhere={catalog.elsewhere} displayInfo={displayInfo} target={addRef} onPick={ref => item.stageTest(ref, true)} onDismiss={() => setSearchOpen(false)} />
             }
         </div>
     </Stack>;

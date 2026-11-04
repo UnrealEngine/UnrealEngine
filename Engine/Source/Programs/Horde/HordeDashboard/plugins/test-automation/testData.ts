@@ -2506,11 +2506,6 @@ export class TestDataHandler {
         }
     }
 
-    /// current stream's tests, empty without a stream
-    get currentStreamTests(): TestNameRef[] {
-        return (this.filterState.stream ? this.testStreams.get(this.filterState.stream)?.tests : undefined) ?? [];
-    }
-
     /// clone of the latest audit, or a default one with the schedule enabled
     startAuditFrom(test: TestNameRef): TestAudit {
         return this.testAudits.get(test)?.getLatest()?.clone() ?? new TestAudit(test.id, "", new Date(Date.now()), true);
@@ -2557,19 +2552,18 @@ export class TestDataHandler {
 
     async refetchCurrentStreamTests() {
         const streamRef = this.filterState.stream ? this.testStreams.get(this.filterState.stream) : undefined;
-        if (!streamRef) {
-            return;
-        }
-
-        for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
-            try {
-                await fetcherVersion.refetchStreamTests(streamRef);
-            } catch (reason) {
-                console.debug(`Failed to refetch tests from version ${fetcherVersion.version}: ${reason}`);
-                // the refs may have been patched locally
-                streamRef.refreshTestMeta();
+        if (streamRef) {
+            for (const fetcherVersion of TestDataVersionRegistrar.manifest) {
+                try {
+                    await fetcherVersion.refetchStreamTests(streamRef);
+                } catch (reason) {
+                    console.debug(`Failed to refetch tests from version ${fetcherVersion.version}: ${reason}`);
+                }
             }
         }
+
+        // refs are shared across streams, so every index follows the refetch and the local patches
+        this.testStreams.forEach(stream => stream.refreshTestMeta());
         this.setFilterUpdated();
     }
 
