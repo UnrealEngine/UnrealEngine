@@ -12,6 +12,7 @@
 #include "Widgets/SWindow.h"
 #include "Widgets/SWeakWidget.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "HAL/PlatformApplicationMisc.h"
 
 #if PLATFORM_MICROSOFT
 // Needed to be able to use RECT
@@ -575,6 +576,37 @@ void FSlateUser::CancelDragDrop()
 	}
 }
 
+/**
+ * Sets a tooltip window's DPI scale to that of the monitor under the point it is placed from.
+ *
+ * Left to the platform, the window takes the DPI of the monitor the OS attributes it to, which on Windows is the one overlapping most of its native rect.
+ * The pooled tooltip window keeps a native size larger than its content (bSizeWillChangeOften, see SWindow::MakeToolTipWindow),
+ * so while its content is clamped against the right or bottom edge of a monitor's work area, the native rect overhangs the next monitor.
+ * When that neighbour has a higher DPI, attribution and placement have no fixed point: the higher DPI widens the tooltip, the clamp pulls the window back,
+ * the lower DPI returns, and the tooltip jitters every frame.
+ * The point must not depend on the tooltip's size, or the same loop comes back through Slate: pass the target the tooltip is fitted from, not the fitted location.
+ * The work area is chosen from that target, but fitting a tooltip larger than the work area moves its top-left corner off it (ComputePopupFitInRect).
+ *
+ * Windows only: it is the only platform that changes a window's DPI after creation (WM_DPICHANGED), so elsewhere there is no loop to break.
+ * Mac windows report their screen's scale, and Linux windows keep the DPI they were created with, whose lookup by point is unreliable on Wayland,
+ * where top-level origins are forced to (0,0).
+ */
+static void SetTooltipDPIScaleFromPlacement(SWindow& TooltipWindow, const FVector2f& PlacementPoint)
+{
+#if PLATFORM_WINDOWS
+	if (!TooltipWindow.IsManualManageDPIChanges())
+	{
+		TooltipWindow.SetManualManageDPIChanges(true);
+	}
+
+	const float PlacementDPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(PlacementPoint.X, PlacementPoint.Y);
+	if (TooltipWindow.GetDPIScaleFactor() != PlacementDPIScale)
+	{
+		TooltipWindow.SetDPIScaleFactor(PlacementDPIScale);
+	}
+#endif
+}
+
 void FSlateUser::ShowTooltip(const TSharedRef<IToolTip>& InTooltip, const UE::Slate::FDeprecateVector2DParameter& InLocation, TSharedPtr<SWindow> OwnerWindow)
 {
 	CloseTooltip();
@@ -587,6 +619,9 @@ void FSlateUser::ShowTooltip(const TSharedRef<IToolTip>& InTooltip, const UE::Sl
 	TooltipWindow->SetContent(
 		SNew(SWeakWidget)
 		.PossiblyNullContent(InTooltip->AsWidget()));
+
+	// The window is pooled, so it may still carry the DPI of wherever it was last shown.
+	SetTooltipDPIScaleFromPlacement(*TooltipWindow, InLocation);
 
 	// Make sure the desired size is valid
 	FSlateApplication& SlateApp = FSlateApplication::Get();
@@ -1531,6 +1566,7 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 	// - it's a non-interactive tooltip, do this every frame so that it moves with the cursor,
 	//   unless the tooltip window is still rendering interactive content.
 	// - if it's interactive, only do this if the tooltip hasn't been positioned yet.
+	bool bPlacedThisFrame = false;
 	if (ActiveTooltip)
 	{
 		if ((!ActiveTooltip->IsInteractive() && !bStillAtInteractiveSize) || !ActiveTooltipInfo.HasBeenPositioned)
@@ -1539,6 +1575,7 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 			DesiredLocation = GetPreviousCursorPosition() + SlateDefs::TooltipOffsetFromMouse;
 			ActiveTooltipInfo.WasInteractive = false;
 			ActiveTooltipInfo.HasBeenPositioned = true;
+			bPlacedThisFrame = true;
 
 			// Allow interactive tooltips to adjust the window location
 			if (ActiveTooltip->IsInteractive() && !NewTooltipVisualizer.IsValid())
@@ -1549,6 +1586,10 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 			}
 		}
 	}
+
+	// Where the tooltip's DPI scale is taken from: the target it is fitted from, moved like the tooltip by the force field below,
+	// and never derived from the tooltip's size (see SetTooltipDPIScaleFromPlacement).
+	FVector2f DPIScalePoint = DesiredLocation;
 
 	// Move the desired position back from the edges of the screen if needed.
 	FVector2f TooltipSize(ForceInitToZero);
@@ -1614,14 +1655,25 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 				// Move right
 				DesiredLocation.X += TooltipShift.X;
 				ActiveTooltipInfo.OffsetDirection = ETooltipOffsetDirection::Right;
+				DPIScalePoint.X = ForceFieldRect->Right + SlateDefs::TooltipOffsetFromForceField.X;
 			}
 			else
 			{
 				// Move down
 				DesiredLocation.Y += TooltipShift.Y;
 				ActiveTooltipInfo.OffsetDirection = ETooltipOffsetDirection::Down;
+
+				// Whether the tooltip goes below or above the force field depends on its size, so neither edge it lands on can be used.
+				DPIScalePoint.Y = ForceFieldRect->GetCenter2f().Y;
 			}
 		}
+	}
+
+	// Rescales the tooltip when the point it is placed from moves onto a monitor of another DPI.
+	// A tooltip that was not placed this frame keeps its scale: its target is then last frame's fitted location, which depends on its size.
+	if (bPlacedThisFrame && TooltipWindowPtr.IsValid())
+	{
+		SetTooltipDPIScaleFromPlacement(*TooltipWindowPtr.Pin(), DPIScalePoint);
 	}
 
 	// Update the desired location so that interactive tooltips can continue to target it in future frames even after the mouse moves away
