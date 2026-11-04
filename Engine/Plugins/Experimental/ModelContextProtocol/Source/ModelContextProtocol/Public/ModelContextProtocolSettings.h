@@ -77,7 +77,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="MCP Server|Protocol")
 	UE::ModelContextProtocol::EProtocolVersion MaximumProtocolVersion = UE::ModelContextProtocol::DefaultMaximumProtocolVersion;
 
-	/** If true, tools/list returns only list_toolsets, describe_toolsets, and call_tool. The LLM discovers toolset tools on demand and dispatches them through call_tool without ever registering them as native MCP tools. If false, every toolset tool is registered natively at startup. */
+	/** If true, tools/list returns only list_toolsets, describe_toolsets, describe_tools, and call_tool. The LLM discovers toolset tools on demand and dispatches them through call_tool without ever registering them as native MCP tools. If false, every toolset tool is registered natively at startup. */
 	UPROPERTY(Config, EditAnywhere, Category="MCP Server|Tools")
 	bool bEnableToolSearch = UE::ModelContextProtocol::DefaultToolSearchEnabled;
 

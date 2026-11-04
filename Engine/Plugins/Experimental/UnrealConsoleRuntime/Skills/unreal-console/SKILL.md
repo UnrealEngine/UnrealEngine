@@ -69,7 +69,7 @@ arrive within 5 s.
 
 ## Drive MCP
 
-The same three meta-tools as the editor (`list_toolsets`, `describe_toolsets`, `call_tool`); see the `unreal-mcp` skill.
+The same meta-tools as the editor (`list_toolsets`, `describe_toolsets`, `describe_tools`, `call_tool`); see the `unreal-mcp` skill.
 UC adds two toolsets: the host toolset (`RunCommandlet`, `RunPython`, `ExecConsoleCommand`, `ListCommandlets`,
 `GetProcessInfo`, `CollectGarbage`, `MountPlugin`, `Shutdown`) and the asset toolset (`GetAssets`, `GetAssetByObjectPath`,
 `GetDependencies`, `GetReferencers`, `ScanPaths`, `DumpThumbnail`, `DuplicateAsset`, `SetProperty`, `SaveAsset`,

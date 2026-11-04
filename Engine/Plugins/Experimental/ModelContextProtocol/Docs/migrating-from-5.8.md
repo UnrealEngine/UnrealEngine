@@ -16,10 +16,12 @@ lists what changed for anything written against 5.8's MCP. It is 5.9-only (not i
 ## Protocol
 
 - Protocol versions 2024-11-05 to 2026-07-28 (5.8: up to 2025-11-25). `MaximumProtocolVersion` caps the newest.
-- Default is tool search: `tools/list` returns `list_toolsets`, `describe_toolsets`, `call_tool` and 5.9's job tools
-  (`start_job`, `get_job`, `wait_job`, `cancel_job`, `list_jobs`). Toolset tools are called through `call_tool`
-  (`toolset_name`, `tool_name`, `arguments`). 5.8 also had tool search (`describe_toolset`, singular, is now
+- Default is tool search: `tools/list` returns `list_toolsets`, `describe_toolsets`, `describe_tools`, `call_tool` and
+  5.9's job tools (`start_job`, `get_job`, `wait_job`, `cancel_job`, `list_jobs`). Toolset tools are called through
+  `call_tool` (`toolset_name`, `tool_name`, `arguments`). 5.8 also had tool search (`describe_toolset`, singular, is now
   `describe_toolsets` with a list).
+- `describe_toolsets` leaves out input and output schemas unless `include_schemas` is true; `describe_tools` returns the
+  complete schemas of the tools you name.
 - Streaming responses use `Transfer-Encoding: chunked` (5.8 closed the connection after the last SSE event).
 - Request headers are no longer split at commas; duplicate or ambiguous `Origin` is refused.
 - `initialize` carries `_meta["com.epicgames.unrealengine/instance"]` (process id, engine, project).

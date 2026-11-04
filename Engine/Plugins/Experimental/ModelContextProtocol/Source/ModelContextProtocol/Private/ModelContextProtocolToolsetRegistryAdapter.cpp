@@ -11,6 +11,7 @@
 #include "ModelContextProtocolUtils.h"
 
 #include "Async/Async.h"
+#include "Containers/Set.h"
 #include "Containers/SharedString.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -39,7 +40,7 @@ namespace UE::ModelContextProtocol::Private
 		return UE::ToolsetRegistry::FToolsetRegistry::Get();
 	}
 
-	// Whether this server offers `Toolset` to its clients at all. Some toolsets answer only for the host that dispatched the call, reached through the id of the call that invoked them; our clients dispatch calls of their own carrying no such id, so every tool in one of those could only refuse. Those are left out of registration, of `list_toolsets`, and of `describe_toolsets`, rather than offered as tools that cannot work.
+	// Whether this server offers `Toolset` to its clients at all. Some toolsets answer only for the host that dispatched the call, reached through the id of the call that invoked them; our clients dispatch calls of their own carrying no such id, so every tool in one of those could only refuse. Those are left out of registration, of `list_toolsets`, of `describe_toolsets`, and of `describe_tools`, rather than offered as tools that cannot work.
 	bool IsOfferedToClients(const UE::ToolsetRegistry::FToolset& Toolset)
 	{
 		return Toolset.AnswersUnattributedCalls();
@@ -383,6 +384,35 @@ namespace UE::ModelContextProtocol::Private
 		Envelope.JsonObject->SetArrayField(TEXT("content"), MoveTemp(ContentArray));
 		return Envelope;
 	}
+
+	TSharedRef<FJsonObject> CopyToolDescriptor(const TSharedPtr<FJsonObject>& SourceTool, const FString& ToolsetName, bool bIncludeSchemas)
+	{
+		const TSharedRef<FJsonObject> ToolObject = MakeShared<FJsonObject>();
+		ToolObject->Values = SourceTool->Values;
+		if (!bIncludeSchemas)
+		{
+			ToolObject->RemoveField(TEXT("inputSchema"));
+			ToolObject->RemoveField(TEXT("outputSchema"));
+			return ToolObject;
+		}
+		const TSharedPtr<FJsonValue> Output = SourceTool->TryGetField(TEXT("outputSchema"));
+		if (!Output.IsValid())
+		{
+			return ToolObject;
+		}
+		const TSharedPtr<FJsonObject>* OutputSchema = nullptr;
+		const TSharedPtr<FJsonObject> ProjectedSchema = Output->TryGetObject(OutputSchema) && OutputSchema ? UE::ModelContextProtocol::Private::MakeMcpOutputSchema(*OutputSchema) : nullptr;
+		if (ProjectedSchema.IsValid())
+		{
+			ToolObject->SetObjectField(TEXT("outputSchema"), ProjectedSchema);
+		}
+		else
+		{
+			ToolObject->RemoveField(TEXT("outputSchema"));
+			UE_LOGF(LogModelContextProtocol, Warning, "Toolset '%ls' has an invalid output schema or exceeds the schema copy limits; omitting the output schema", *UE::ModelContextProtocol::EscapeControlCharactersForLog(ToolsetName));
+		}
+		return ToolObject;
+	}
 }
 
 FToolsetRegistryToolAdapter::FToolsetRegistryToolAdapter(const FString& InToolName, const FString& InDescription, TSharedPtr<FJsonObject> InInputSchema, TSharedPtr<FJsonObject> InOutputSchema, TSharedPtr<FJsonObject> InAnnotations, bool bPublishOutputSchema)
@@ -674,9 +704,14 @@ void FToolsetRegistryToolAdapterManager::RegisterTools()
 			return GetToolsetCatalogText();
 		})));
 
-		RegisterMetaTool(MakeShared<FDescribeToolsetsTool>(FDescribeToolsetDelegate([this](const FString& ToolsetName)
+		RegisterMetaTool(MakeShared<FDescribeToolsetsTool>(FDescribeToolsetsDelegate([this](const TArray<FString>& ToolsetNames, bool bIncludeSchemas)
 		{
-			return GetToolsetSchemaText(ToolsetName);
+			return GetToolsetSchemas(ToolsetNames, bIncludeSchemas);
+		})));
+
+		RegisterMetaTool(MakeShared<FDescribeToolsTool>(FDescribeToolsDelegate([this](const TArray<FString>& ToolNames)
+		{
+			return GetToolDescriptors(ToolNames);
 		})));
 
 		RegisterMetaTool(MakeShared<FCallTool>(FResolveToolsetToolDelegate([this](const FString& ToolsetName, const FString& ToolName)
@@ -789,8 +824,7 @@ FString FToolsetRegistryToolAdapterManager::GetToolsetCatalogText() const
 	return Result;
 }
 
-TValueOrError<FString, FString> FToolsetRegistryToolAdapterManager::GetToolsetSchemaText(
-	const FString& ToolsetName) const
+TValueOrError<TSharedPtr<FJsonObject>, FString> FToolsetRegistryToolAdapterManager::GetToolsetSchema(const FString& ToolsetName) const
 {
 	UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry();
 	if (!ToolsetRegistry)
@@ -817,42 +851,157 @@ TValueOrError<FString, FString> FToolsetRegistryToolAdapterManager::GetToolsetSc
 			*ToolsetName, *FString::Join(Names, TEXT(", "))));
 	}
 
-	const TSharedPtr<FJsonObject> SourceToolsetSchema = Toolset->GetJsonSchema().GetJsonObject();
-	if (!SourceToolsetSchema.IsValid())
+	const TSharedPtr<FJsonObject> Schema = Toolset->GetJsonSchema().GetJsonObject();
+	if (!Schema.IsValid())
 	{
 		return MakeError(FString::Printf(TEXT("Toolset '%s' has no schema."), *ToolsetName));
 	}
-	const TSharedPtr<FJsonObject> ToolsetSchema = MakeShared<FJsonObject>();
-	ToolsetSchema->Values = SourceToolsetSchema->Values;
-	const TArray<TSharedPtr<FJsonValue>>* SourceTools = nullptr;
-	if (SourceToolsetSchema->TryGetArrayField(TEXT("tools"), SourceTools) && SourceTools)
+	return MakeValue(Schema);
+}
+
+FDescribeResults FToolsetRegistryToolAdapterManager::GetToolsetSchemas(const TArray<FString>& ToolsetNames, bool bIncludeSchemas) const
+{
+	FDescribeResults Results;
+	for (const FString& ToolsetName : ToolsetNames)
 	{
-		TArray<TSharedPtr<FJsonValue>> Tools = *SourceTools;
-		for (TSharedPtr<FJsonValue>& Tool : Tools)
+		if (Results.Contains(ToolsetName))
 		{
-			const TSharedPtr<FJsonObject>* SourceTool = nullptr;
-			if (!Tool.IsValid() || !Tool->TryGetObject(SourceTool) || !SourceTool || !SourceTool->IsValid()) { continue; }
-			const TSharedPtr<FJsonValue> Output = (*SourceTool)->TryGetField(TEXT("outputSchema"));
-			if (!Output.IsValid()) { continue; }
-			const TSharedRef<FJsonObject> ToolObject = MakeShared<FJsonObject>();
-			ToolObject->Values = (*SourceTool)->Values;
-			const TSharedPtr<FJsonObject>* OutputSchema = nullptr;
-			const TSharedPtr<FJsonObject> ProjectedSchema = Output->TryGetObject(OutputSchema) && OutputSchema ? UE::ModelContextProtocol::Private::MakeMcpOutputSchema(*OutputSchema) : nullptr;
-			if (ProjectedSchema.IsValid())
-			{
-				ToolObject->SetObjectField(TEXT("outputSchema"), ProjectedSchema);
-			}
-			else
-			{
-				ToolObject->RemoveField(TEXT("outputSchema"));
-				UE_LOGF(LogModelContextProtocol, Warning, "Toolset '%ls' has an invalid output schema or exceeds the schema copy limits; omitting the output schema", *UE::ModelContextProtocol::EscapeControlCharactersForLog(ToolsetName));
-			}
-			Tool = MakeShared<FJsonValueObject>(ToolObject);
+			continue;
 		}
-		// UE 5.9: read-only mode leaves the tools it would refuse out of the schema.
-		UE::ModelContextProtocol::UE59::RemoveNonReadOnlyTools(Tools);
-		ToolsetSchema->SetArrayField(TEXT("tools"), MoveTemp(Tools));
+		TValueOrError<TSharedPtr<FJsonObject>, FString> Result = GetToolsetSchema(ToolsetName);
+		if (Result.HasError())
+		{
+			Results.Add(ToolsetName, MakeError(Result.GetError()));
+			continue;
+		}
+		const TSharedPtr<FJsonObject> SourceToolsetSchema = Result.GetValue();
+		const TSharedPtr<FJsonObject> ToolsetSchema = MakeShared<FJsonObject>();
+		ToolsetSchema->Values = SourceToolsetSchema->Values;
+		const TArray<TSharedPtr<FJsonValue>>* SourceTools = nullptr;
+		if (SourceToolsetSchema->TryGetArrayField(TEXT("tools"), SourceTools) && SourceTools)
+		{
+			TArray<TSharedPtr<FJsonValue>> Tools = *SourceTools;
+			// UE 5.9: read-only mode leaves the tools it would refuse out of the schema.
+			UE::ModelContextProtocol::UE59::RemoveNonReadOnlyTools(Tools);
+			for (TSharedPtr<FJsonValue>& Tool : Tools)
+			{
+				const TSharedPtr<FJsonObject>* SourceTool = nullptr;
+				if (!Tool.IsValid() || !Tool->TryGetObject(SourceTool) || !SourceTool || !SourceTool->IsValid())
+				{
+					continue;
+				}
+				Tool = MakeShared<FJsonValueObject>(UE::ModelContextProtocol::Private::CopyToolDescriptor(*SourceTool, ToolsetName, bIncludeSchemas));
+			}
+			ToolsetSchema->SetArrayField(TEXT("tools"), MoveTemp(Tools));
+		}
+		Results.Add(ToolsetName, MakeValue(ToolsetSchema));
 	}
-	if (!UE::ModelContextProtocol::Private::IsJsonObjectSerializable(ToolsetSchema)) { return MakeError(FString::Printf(TEXT("Toolset '%s' has an invalid schema or exceeds the serialization work limit."), *ToolsetName)); }
-	return MakeValue(UE::ToolsetRegistry::FToolsetJsonSchema(ToolsetSchema.ToSharedRef()).ToJsonString());
+	return Results;
+}
+
+FDescribeResults FToolsetRegistryToolAdapterManager::GetToolDescriptors(const TArray<FString>& ToolNames) const
+{
+	FDescribeResults Results;
+	TMap<FString, TSet<FString>> ToolNamesByToolset;
+	UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ModelContextProtocol::Private::GetToolsetRegistry();
+	IModelContextProtocolModule* Module = IModelContextProtocolModule::Get();
+	for (const FString& ToolName : ToolNames)
+	{
+		const FString ToolsetName = UE::ModelContextProtocol::Analytics::ParseToolsetName(ToolName);
+		if (!ToolsetName.IsEmpty() && ToolsetRegistry && ToolsetRegistry->Find(ToolsetName).IsValid())
+		{
+			ToolNamesByToolset.FindOrAdd(ToolsetName).Add(ToolName);
+			continue;
+		}
+		if (Results.Contains(ToolName))
+		{
+			continue;
+		}
+		const TSharedPtr<IModelContextProtocolTool> Tool = Module ? Module->FindTool(ToolName) : nullptr;
+		if (Tool.IsValid())
+		{
+			// UE 5.9: read-only mode describes only the tools it would run.
+			if (const TOptional<FString> Refusal = UE::ModelContextProtocol::UE59::GetReadOnlyRefusal(*Tool))
+			{
+				Results.Add(ToolName, MakeError(Refusal.GetValue()));
+				continue;
+			}
+			const TSharedPtr<FJsonObject> Descriptor = MakeShared<FJsonObject>();
+			Descriptor->SetStringField(TEXT("name"), Tool->GetName());
+			const FString Description = Tool->GetDescription();
+			if (!Description.IsEmpty())
+			{
+				Descriptor->SetStringField(TEXT("description"), Description);
+			}
+			Descriptor->SetObjectField(TEXT("inputSchema"), Tool->GetInputJsonSchema());
+			if (const TSharedPtr<FJsonObject> OutputSchema = Tool->GetOutputJsonSchema())
+			{
+				Descriptor->SetObjectField(TEXT("outputSchema"), OutputSchema);
+			}
+			if (const TSharedPtr<FJsonObject> Annotations = Tool->GetAnnotations())
+			{
+				Descriptor->SetObjectField(TEXT("annotations"), Annotations);
+			}
+			Results.Add(ToolName, MakeValue(Descriptor));
+		}
+		else
+		{
+			Results.Add(ToolName, MakeError(FString::Printf(TEXT("Tool '%s' not found."), *ToolName)));
+		}
+	}
+	for (const auto& [ToolsetName, RequestedNames] : ToolNamesByToolset)
+	{
+		TValueOrError<TSharedPtr<FJsonObject>, FString> Result = GetToolsetSchema(ToolsetName);
+		if (Result.HasError())
+		{
+			for (const FString& ToolName : RequestedNames)
+			{
+				Results.Add(ToolName, MakeError(FString::Printf(TEXT("Tool '%s' not found."), *ToolName)));
+			}
+			continue;
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Tools = nullptr;
+		if (Result.GetValue()->TryGetArrayField(TEXT("tools"), Tools) && Tools)
+		{
+			for (const TSharedPtr<FJsonValue>& Tool : *Tools)
+			{
+				const TSharedPtr<FJsonObject>* SourceTool = nullptr;
+				FString Name;
+				if (!Tool.IsValid() || !Tool->TryGetObject(SourceTool) || !SourceTool || !SourceTool->IsValid() || !(*SourceTool)->TryGetStringField(TEXT("name"), Name))
+				{
+					continue;
+				}
+				const FString QualifiedName = Name.Contains(TEXT(".")) ? Name : ToolsetName + TEXT(".") + Name;
+				const FString* RequestedName = RequestedNames.Find(QualifiedName);
+				if (!RequestedName || Results.Contains(*RequestedName))
+				{
+					continue;
+				}
+				const TSharedPtr<FJsonObject> Descriptor = UE::ModelContextProtocol::Private::CopyToolDescriptor(*SourceTool, ToolsetName, true);
+				Descriptor->SetStringField(TEXT("name"), QualifiedName);
+				const TSharedPtr<FJsonObject>* Annotations = nullptr;
+				if (Descriptor->TryGetObjectField(TEXT("annotations"), Annotations) && Annotations)
+				{
+					Descriptor->SetObjectField(TEXT("annotations"), UE::ModelContextProtocol::Private::AddReadOnlyHint(*Annotations));
+				}
+				// UE 5.9: read-only mode describes only the tools it would run.
+				const TSharedPtr<FJsonObject>* DescriptorAnnotations = nullptr;
+				Descriptor->TryGetObjectField(TEXT("annotations"), DescriptorAnnotations);
+				if (const TOptional<FString> Refusal = UE::ModelContextProtocol::UE59::GetReadOnlyRefusal(*RequestedName, DescriptorAnnotations ? *DescriptorAnnotations : TSharedPtr<FJsonObject>()))
+				{
+					Results.Add(*RequestedName, MakeError(Refusal.GetValue()));
+					continue;
+				}
+				Results.Add(*RequestedName, MakeValue(Descriptor));
+			}
+		}
+		for (const FString& ToolName : RequestedNames)
+		{
+			if (!Results.Contains(ToolName))
+			{
+				Results.Add(ToolName, MakeError(FString::Printf(TEXT("Tool '%s' not found."), *ToolName)));
+			}
+		}
+	}
+	return Results;
 }
