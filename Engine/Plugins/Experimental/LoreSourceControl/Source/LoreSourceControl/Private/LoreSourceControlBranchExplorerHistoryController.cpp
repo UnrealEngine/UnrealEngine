@@ -147,7 +147,7 @@ void FLoreSourceControlBranchExplorerHistoryController::FetchHistory(const FStri
 	Operation->SetPaginationLimit(PageSize);
 	if (bInNextPage)
 	{
-		Operation->SetPaginationOffset(static_cast<int32>(Context.History.Last()->Number));
+		Operation->SetPaginationRevisionOffset(Context.History.Last()->Id);
 	}
 	else if (BranchData.IsValid())
 	{

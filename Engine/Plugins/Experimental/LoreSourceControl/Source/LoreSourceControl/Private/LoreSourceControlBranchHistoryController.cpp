@@ -1390,7 +1390,7 @@ private:
 				{
 					if (!Snapshots.IsEmpty())
 					{
-						Operation->SetPaginationOffset((int32)Snapshots.Last()->Sequence);
+						Operation->SetPaginationRevisionOffset(Snapshots.Last()->Id);
 					}
 				}
 				Operation->SetPaginationLimit(PAGE_SIZE);

@@ -4106,8 +4106,11 @@ bool FLoreGetSubmittedChangelistsWorker::ExecuteRepository(const FRepositoryInpu
 
 	FString Branch = Operation->GetBranch().IsEmpty() ? LoreSourceControlCached::GetLocalBranchId(InContext.RepositoryRoot) : Operation->GetBranch();
 
-	int32 Offset = 0;
-	Operation->ShouldUsePaginationOffset(Offset);
+	FString RevisionOffset;
+	Operation->ShouldUsePaginationRevisionOffset(RevisionOffset);
+
+	int32 PaginationOffset = 0;
+	Operation->ShouldUsePaginationOffset(PaginationOffset);
 
 	int32 PaginationLimit = 0;
 	Operation->ShouldUsePaginationLimit(PaginationLimit);
@@ -4125,10 +4128,13 @@ bool FLoreGetSubmittedChangelistsWorker::ExecuteRepository(const FRepositoryInpu
 	const FString BranchHeadIdLocal = Description.IsValid() ? Description->HeadLocal : LoreSourceControlCached::GetBranchHeadIdLocal(InContext.RepositoryRoot, Branch);
 	const FString BranchHeadIdRemote = Description.IsValid() ? Description->HeadRemote : LoreSourceControlCached::GetBranchHeadIdRemote(InContext.RepositoryRoot, Branch);
 
-	FString PaginationOffset;
-	if (Offset > 0)
+	if (RevisionOffset.Len() > 0)
 	{
-		PaginationOffset = FString::Printf(TEXT("%s@%d"), *Branch, Offset);
+		Branch.Empty();
+	}
+	else if (PaginationOffset > 0)
+	{
+		RevisionOffset = FString::Printf(TEXT("%s@%d"), *Branch, PaginationOffset);
 		Branch.Empty();
 	}
 
@@ -4157,7 +4163,7 @@ bool FLoreGetSubmittedChangelistsWorker::ExecuteRepository(const FRepositoryInpu
 			Revisions.Empty();
 
 			const TArray<FString> Parameters = { TEXT("--remote") };
-			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunRevisionHistory(InContext.RepositoryRoot, Branch, PaginationOffset, PaginationLimit, Date, Parameters, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Revisions);
+			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunRevisionHistory(InContext.RepositoryRoot, Branch, RevisionOffset, PaginationLimit, Date, Parameters, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Revisions);
 		}
 	}
 	else
@@ -4177,7 +4183,7 @@ bool FLoreGetSubmittedChangelistsWorker::ExecuteRepository(const FRepositoryInpu
 			Revisions.Empty();
 
 			const TArray<FString> Parameters = { TEXT("--local") };
-			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunRevisionHistory(InContext.RepositoryRoot, Branch, PaginationOffset, PaginationLimit, Date, Parameters, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Revisions);
+			OutContext.bCommandSuccessful = LoreSourceControlAPI::RunRevisionHistory(InContext.RepositoryRoot, Branch, RevisionOffset, PaginationLimit, Date, Parameters, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Revisions);
 		}
 	}
 

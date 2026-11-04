@@ -1231,6 +1231,11 @@ public:
 		}
 	}
 
+	void SetPaginationRevisionOffset(FString InRevision)
+	{
+		PaginationRevisionOffset = MoveTemp(InRevision);
+	}
+
 	bool ShouldFilterByDateFrom(FDateTime& OutDateFrom) const
 	{
 		if (DateFrom != FDateTime::MinValue())
@@ -1268,9 +1273,19 @@ public:
 
 	bool ShouldUsePaginationOffset(int32& OutPaginationOffset) const
 	{
-		if (PaginationOffset != -1)
+		if (PaginationRevisionOffset.IsEmpty() && PaginationOffset != -1)
 		{
 			OutPaginationOffset = PaginationOffset;
+			return true;
+		}
+		return false;
+	}
+
+	bool ShouldUsePaginationRevisionOffset(FString& OutPaginationRevisionOffset) const
+	{
+		if (!PaginationRevisionOffset.IsEmpty())
+		{
+			OutPaginationRevisionOffset = PaginationRevisionOffset;
 			return true;
 		}
 		return false;
@@ -1314,6 +1329,7 @@ private:
 
 	int32 PaginationLimit = -1;
 	int32 PaginationOffset = -1;
+	FString PaginationRevisionOffset;
 
 	TArray<FSourceControlChangelistRef> Changelists;
 };
