@@ -51,15 +51,15 @@ UBA Cloud makes UBT send compile work to spot VMs in the **user's** AWS, GCP or 
 
 ## The first run in a new account
 
-`_UE59/tools/uba-cloud/sandbox_smoke.py <aws|gcp|azure> --install <id> ...` (without `--yes` it only prints the plan and
-caps): setup with the bake, one forced-remote build with one 8-vCPU helper, teardown, and a check that nothing is left and
-no secret is in the logs. The user runs it after signing in; `--print-policy` prints the least-privilege policy with their
-ids filled in.
+A sandbox smoke run, first as a plan with its caps, then for real:
+setup with the bake, one forced-remote build with one 8-vCPU helper, teardown, and a check that nothing is left and
+no secret is in the logs. The user runs it after signing in. The least-privilege
+policies are in Images (iam-policy-aws.json, gcp-role-uba-cloud.yaml, azure-role-uba-cloud.json).
 
 ## Testing without the user's account
 
 - `-UBACloudProvider=Loopback -UBACloudLoopbackHelpers=2` on a build: the helpers are local agents (no cloud, no cost).
-- `fake_ec2.py`, `fake_gce.py` and `fake_arm.py` (stdlib, local): `-Endpoint=http://127.0.0.1:<port>/` on the
+- Local API fakes for EC2, Compute Engine and Resource Manager (not shipped with the engine): `-Endpoint=http://127.0.0.1:<port>/` on the
   `-Mode=UbaCloud` verbs and `-UBACloudEndpoint=http://127.0.0.1:<port>/` on builds, on every call, plus `-EgressIp=` on
   setup. Clearly fake test credentials go in the environment of that UBT call only (Cloud.md section 8); this is the one
   exception to rule 1, and only for values that are not keys of any account.
