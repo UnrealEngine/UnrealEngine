@@ -35,7 +35,9 @@
 // Example:
 //   UE_APPEND_VA_ARG_COUNT(SOME_MACRO_)          => SOME_MACRO_0
 //   UE_APPEND_VA_ARG_COUNT(SOME_MACRO_, a, b, c) => SOME_MACRO_3
-#if !defined(_MSVC_TRADITIONAL) || !_MSVC_TRADITIONAL
+// Clang 23 is mostly _MSVC_TRADITIONAL=1 except for this case so check for __clang__ to be defined.
+// Previous versions of Clang didn't define _MSVC_TRADITIONAL, so they still enter the same path.
+#if defined(__clang__) || !defined(_MSVC_TRADITIONAL) || !_MSVC_TRADITIONAL
 	#define UE_APPEND_VA_ARG_COUNT(Prefix, ...) UE_PRIVATE_APPEND_VA_ARG_COUNT(Prefix, ##__VA_ARGS__, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0)
 #else
 	#define UE_APPEND_VA_ARG_COUNT(Prefix, ...) UE_PRIVATE_APPEND_VA_ARG_COUNT_INVOKE(UE_PRIVATE_APPEND_VA_ARG_COUNT, (Prefix, ##__VA_ARGS__, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0))
