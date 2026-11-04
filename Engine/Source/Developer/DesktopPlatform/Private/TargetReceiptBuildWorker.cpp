@@ -58,6 +58,9 @@ class FTargetReceiptBuildWorkerBuilder
 	// A receipt that has this property has not been rewritten since the package with this hash was created.
 	inline static const FStringView WorkerPackagePropertyName = TEXTVIEW("DerivedDataBuildWorkerPackage");
 
+	inline static const FStringView WorkerPackageExtension = TEXTVIEW("worker");
+	inline static const FStringView WorkerDescriptorExtension = TEXTVIEW("worker-descriptor");
+
 public:
 	[[nodiscard]] inline explicit FTargetReceiptBuildWorkerBuilder(FStringView InTargetReceiptPath, const FTargetReceiptBuildWorkerParams& InParams)
 		: TargetReceiptPath(InTargetReceiptPath)
@@ -133,17 +136,20 @@ TOptional<UE::DerivedData::FBuildWorker> FTargetReceiptBuildWorkerBuilder::Build
 	// The package beside the receipt is the only one that the receipt is stamped with.
 	const bool bIsDefaultWorkerPackagePath = Params.WorkerPackagePath.IsEmpty();
 	const FString WorkerPackagePath = bIsDefaultWorkerPackagePath
-		? FPathViews::ChangeExtension(ActiveTargetReceiptPath, TEXTVIEW("worker"))
+		? FPathViews::ChangeExtension(ActiveTargetReceiptPath, WorkerPackageExtension)
 		: FPaths::ConvertRelativePathToFull(FString(Params.WorkerPackagePath));
 
 	if (!FileManager.FileExists(*ActiveTargetReceiptPath))
 	{
-		if (TOptional<UE::DerivedData::FBuildWorker> Worker = Registry.LoadWorker(WorkerPackagePath))
+		const FString ExistingPackagePath = bIsDefaultWorkerPackagePath && !FileManager.FileExists(*WorkerPackagePath)
+			? FPathViews::ChangeExtension(ActiveTargetReceiptPath, WorkerDescriptorExtension)
+			: WorkerPackagePath;
+		if (TOptional<UE::DerivedData::FBuildWorker> Worker = Registry.LoadWorker(ExistingPackagePath))
 		{
 			UE_LOGFMT(LogTargetReceiptBuildWorker, Verbose,
 				"Target receipt does not exist at '{ActiveTargetReceipt}'. "
 				"Using existing build worker package at '{Path}' for '{TargetReceipt}'.",
-				ActiveTargetReceiptPath, WorkerPackagePath, TargetReceiptPath);
+				ActiveTargetReceiptPath, ExistingPackagePath, TargetReceiptPath);
 			return Worker;
 		}
 		return {};
@@ -391,9 +397,26 @@ bool FTargetReceiptBuildWorkerBuilder::TryFindTargetReceipt(FStringBuilderBase& 
 			FDateTime EngineWorkerPackageModTime;
 			FDateTime ProjectWorkerPackageModTime;
 			FileManager.GetTimeStampPair(
-				*FPathViews::ChangeExtension(EngineReceiptPath, TEXTVIEW("worker")),
-				*FPathViews::ChangeExtension(ProjectReceiptPath, TEXTVIEW("worker")),
+				*FPathViews::ChangeExtension(EngineReceiptPath, WorkerPackageExtension),
+				*FPathViews::ChangeExtension(ProjectReceiptPath, WorkerPackageExtension),
 				EngineWorkerPackageModTime, ProjectWorkerPackageModTime);
+			if (EngineWorkerPackageModTime == FDateTime::MinValue() || ProjectWorkerPackageModTime == FDateTime::MinValue())
+			{
+				FDateTime EngineWorkerDescriptorModTime;
+				FDateTime ProjectWorkerDescriptorModTime;
+				FileManager.GetTimeStampPair(
+					*FPathViews::ChangeExtension(EngineReceiptPath, WorkerDescriptorExtension),
+					*FPathViews::ChangeExtension(ProjectReceiptPath, WorkerDescriptorExtension),
+					EngineWorkerDescriptorModTime, ProjectWorkerDescriptorModTime);
+				if (EngineWorkerPackageModTime == FDateTime::MinValue())
+				{
+					EngineWorkerPackageModTime = EngineWorkerDescriptorModTime;
+				}
+				if (ProjectWorkerPackageModTime == FDateTime::MinValue())
+				{
+					ProjectWorkerPackageModTime = ProjectWorkerDescriptorModTime;
+				}
+			}
 			OutActiveTargetReceiptPath = ProjectWorkerPackageModTime > EngineWorkerPackageModTime ? ProjectReceiptPath : EngineReceiptPath;
 		}
 		else

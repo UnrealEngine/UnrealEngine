@@ -13,6 +13,7 @@
 #include "Misc/Optional.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
+#include "Misc/PathViews.h"
 #include "TargetReceiptBuildWorker.h"
 
 namespace UE::DerivedData::Tool
@@ -21,13 +22,14 @@ namespace UE::DerivedData::Tool
 int32 PackageWorker(const TCHAR* Tokens, const TCHAR* Options);
 int32 ExtractWorker(const TCHAR* Tokens, const TCHAR* Options);
 int32 DisplayWorker(const TCHAR* Tokens, const TCHAR* Options);
+int32 DistillWorker(const TCHAR* Tokens, const TCHAR* Options);
 
 inline static FCommand MakeWorkerPackageCommand()
 {
 	return FCommand(TEXT("Package"))
 		.SetDescription(
 			"Package a build worker from a target receipt.\n\n"
-			"Default worker path is Saved/BuildWorkers/<Program>-<Platform>.worker.")
+			"Default worker path is beside the target recept with the extension .worker.")
 		.SetUsage("-Target=<Program.target> [-Worker=<Program.worker>]")
 		.AddSwitch("Target=<Program.target>", "Target receipt of the program to package.")
 		.AddSwitch("Worker=<Program.worker>", "Package in which to store the build worker.")
@@ -64,6 +66,20 @@ inline static FCommand MakeWorkerDisplayCommand()
 		.OnExecute(DisplayWorker);
 }
 
+inline static FCommand MakeWorkerDistillCommand()
+{
+	return FCommand(TEXT("Distill"))
+		.SetDescription(
+			"Distill a build worker into a descriptor that references its files without containing them.\n\n"
+			"Default descriptor path is beside the worker package with the extension .worker-descriptor.")
+		.SetUsage("-Worker=<Program.worker> *OR* -Target=<Program.target> [-Output=<Program.worker-descriptor>]")
+		.AddSwitch("Worker=<Program.worker>", "Package containing the build worker to distill.")
+		.AddSwitch("Target=<Program.target>", "Target receipt of the program to package and distill.")
+		.AddSwitch("Output=<Program.worker-descriptor>", "Path to save the build worker descriptor to.")
+		.AddSwitch("ListFiles", "List the files referenced by the build worker descriptor.")
+		.OnExecute(DistillWorker);
+}
+
 FCommand MakeWorkerCommand()
 {
 	return FCommand(TEXT("Worker"))
@@ -71,6 +87,7 @@ FCommand MakeWorkerCommand()
 		.AddCommand(MakeWorkerPackageCommand())
 		.AddCommand(MakeWorkerExtractCommand())
 		.AddCommand(MakeWorkerDisplayCommand())
+		.AddCommand(MakeWorkerDistillCommand())
 		;
 }
 
@@ -94,6 +111,15 @@ bool ParseOption(const TCHAR* Options, const ANSICHAR* Name, const FParseOptionP
 	UE_CLOGFMT(Count < Params.MinCount, LogDerivedDataTool, Error, "Less than {Count} '-{Name}' is not supported.", Params.MinCount, Name);
 	UE_CLOGFMT(Count > Params.MaxCount, LogDerivedDataTool, Error, "More than {Count} '-{Name}' is not supported.", Params.MaxCount, Name);
 	return Count >= Params.MinCount && Count <= Params.MaxCount;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+static constexpr FStringView WorkerDescriptorExtension = TEXTVIEW("worker-descriptor");
+
+static bool IsWorkerDescriptor(const FBuildWorker& Worker)
+{
+	return FPathViews::GetExtension(Worker.GetPackagePath()).Equals(WorkerDescriptorExtension, ESearchCase::IgnoreCase);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -155,7 +181,8 @@ void DisplayWorker(const FBuildWorker& Worker, bool bListFiles)
 
 	UE_LOGFMT(LogDerivedDataTool, Display, "");
 	UE_CLOGFMT(!Worker.GetPackagePath().IsEmpty(),
-		LogDerivedDataTool, Display, "Build Worker Package: {PackagePath}", Worker.GetPackagePath());
+		LogDerivedDataTool, Display, "Build Worker {Type}: {PackagePath}",
+		IsWorkerDescriptor(Worker) ? ANSITEXTVIEW("Descriptor") : ANSITEXTVIEW("Package"), Worker.GetPackagePath());
 	UE_LOGFMT(LogDerivedDataTool, Display, "Build Worker Name: {WorkerName}", Worker.GetName());
 	UE_LOGFMT(LogDerivedDataTool, Display, "Build Worker Host: {HostPlatform}", Worker.GetHostPlatform());
 	UE_LOGFMT(LogDerivedDataTool, Display, "Build Worker Path: {WorkerPath}", Worker.GetPath());
@@ -298,6 +325,13 @@ int32 ExtractWorker(const TCHAR* Tokens, const TCHAR* Options)
 		return 1;
 	}
 
+	if (IsWorkerDescriptor(*Worker))
+	{
+		UE_LOGFMT(LogDerivedDataTool, Error,
+			"Failed to extract build worker because '{PackagePath}' is a descriptor that does not contain its files.", Worker->GetPackagePath());
+		return 1;
+	}
+
 	if (Worker->Extract(OutputPath))
 	{
 		UE_LOGFMT(LogDerivedDataTool, Display, "Extracted build worker to '{OutputPath}'.", OutputPath);
@@ -358,6 +392,72 @@ int32 DisplayWorker(const TCHAR* Tokens, const TCHAR* Options)
 	}
 
 	return 0;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+int32 DistillWorker(const TCHAR* Tokens, const TCHAR* Options)
+{
+	FString WorkerPath;
+	FString TargetPath;
+	FString OutputPath;
+	if (!ParseOption(Options, "Worker", {.MaxCount = 1}, [&WorkerPath](FStringView Value) { WorkerPath = Value; }) ||
+		!ParseOption(Options, "Target", {.MaxCount = 1}, [&TargetPath](FStringView Value) { TargetPath = Value; }) ||
+		!ParseOption(Options, "Output", {.MaxCount = 1}, [&OutputPath](FStringView Value) { OutputPath = Value; }))
+	{
+		return 1;
+	}
+
+	if (WorkerPath.IsEmpty() == TargetPath.IsEmpty())
+	{
+		UE_LOGFMT(LogDerivedDataTool, Error, "Exactly one of '-Worker' and '-Target' is required.");
+		return 1;
+	}
+
+	const bool bListFiles = FParse::Param(Options, TEXT("-ListFiles"));
+
+	TOptional<FBuildWorker> Worker;
+	if (!WorkerPath.IsEmpty())
+	{
+		Worker = FBuildWorker::Load(WorkerPath);
+		if (!Worker)
+		{
+			if (!IFileManager::Get().FileExists(*WorkerPath))
+			{
+				UE_LOGFMT(LogDerivedDataTool, Error, "Failed to load build worker package from '{WorkerPath}' because the file does not exist.", WorkerPath);
+			}
+			else
+			{
+				UE_LOGFMT(LogDerivedDataTool, Error, "Failed to load build worker package from '{WorkerPath}'. See log for details.", WorkerPath);
+			}
+			return 1;
+		}
+	}
+	else
+	{
+		Worker = CreateBuildWorkerFromTargetReceipt(TargetPath, GetBuild().GetWorkerRegistry());
+		if (!Worker)
+		{
+			UE_LOGFMT(LogDerivedDataTool, Error, "Failed to package build worker from target receipt '{TargetPath}'. See log for details.", TargetPath);
+			return 1;
+		}
+	}
+
+	if (OutputPath.IsEmpty())
+	{
+		OutputPath = FPathViews::ChangeExtension(Worker->GetPackagePath(), WorkerDescriptorExtension);
+	}
+
+	if (TOptional<FBuildWorker> Descriptor = Worker->SaveDescriptor(OutputPath))
+	{
+		DisplayWorker(*Descriptor, bListFiles);
+		return 0;
+	}
+	else
+	{
+		UE_LOGFMT(LogDerivedDataTool, Error, "Failed to save build worker descriptor to '{OutputPath}'. See log for details.", OutputPath);
+		return 1;
+	}
 }
 
 } // UE::DerivedData::Tool

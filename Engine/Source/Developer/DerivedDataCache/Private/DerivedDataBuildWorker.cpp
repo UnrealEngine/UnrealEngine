@@ -162,6 +162,67 @@ void FBuildWorkerPackageResolver::Resolve(TConstArrayView<FIoHash> RawHashes, IR
 	OnResolved({ResolvedData, Status});
 }
 
+constexpr static uint32 BuildWorkerPackageAttachmentAlignment = 64;
+
+static bool SaveBuildWorkerPackage(
+	const FBuildWorkerPackageHeader& Header,
+	const FCbObject& WorkerObject,
+	TConstArrayView<FCompressedBuffer> Attachments,
+	FStringView PackagePath,
+	FUtf8StringView WorkerName)
+{
+	uint8 AttachmentPadding[BuildWorkerPackageAttachmentAlignment]{};
+	const auto SerializeAttachmentPadding = [&AttachmentPadding](FArchive& Ar)
+	{
+		const int64 Offset = Ar.Tell();
+		if (const int64 Size = Align(Offset, BuildWorkerPackageAttachmentAlignment) - Offset)
+		{
+			Ar.Serialize(AttachmentPadding, Size);
+		}
+	};
+
+	const uint32 HeaderSize = sizeof(FBuildWorkerPackageHeader) + sizeof(FBuildWorkerPackageAttachment) * Header.AttachmentCount;
+	check(Header.AttachmentCount == (uint32)Attachments.Num());
+
+	IFileManager& FileManager = IFileManager::Get();
+	TStringBuilder<256> FinalPackagePath(InPlace, PackagePath);
+	TStringBuilder<256> TempPackagePath(InPlace, PackagePath, TEXTVIEW("."), FGuid::NewGuid(), TEXTVIEW(".tmp"));
+	{
+		TUniquePtr<FArchive> PackageAr(FileManager.CreateFileWriter(*TempPackagePath, FILEWRITE_Silent));
+		if (!PackageAr)
+		{
+			UE_LOGFMT(LogDerivedDataBuild, Warning, "Failed to create build worker package for '{Name}' at '{Path}'.", WorkerName, TempPackagePath);
+			return false;
+		}
+		PackageAr->Serialize(const_cast<FBuildWorkerPackageHeader*>(&Header), HeaderSize);
+		WorkerObject.CopyTo(*PackageAr);
+		for (int32 AttachmentIndex = 0, AttachmentCount = Attachments.Num(); AttachmentIndex < AttachmentCount; ++AttachmentIndex)
+		{
+			const FCompressedBuffer& Attachment = Attachments[AttachmentIndex];
+			const FBuildWorkerPackageAttachment& AttachmentHeader = Header.Attachments[AttachmentIndex];
+			SerializeAttachmentPadding(*PackageAr);
+			check((uint64)PackageAr->Tell() == Header.AttachmentOffset + AttachmentHeader.CompressedOffset);
+			Attachment.Save(*PackageAr);
+		}
+		if (!PackageAr->Close())
+		{
+			UE_LOGFMT(LogDerivedDataBuild, Warning, "Failed to write build worker package for '{Name}' at '{Path}'.", WorkerName, TempPackagePath);
+			FileManager.Delete(*TempPackagePath, /*bRequireExists*/ false, /*bEvenReadOnly*/ false, /*bQuiet*/ true);
+			return false;
+		}
+	}
+
+	if (!FileManager.Move(*FinalPackagePath, *TempPackagePath, /*bReplace*/ true))
+	{
+		UE_LOGFMT(LogDerivedDataBuild, Warning, "Failed to move build worker package for '{Name}' from '{TempPath}' to '{Path}'.",
+			WorkerName, TempPackagePath, FinalPackagePath);
+		FileManager.Delete(*TempPackagePath, /*bRequireExists*/ false, /*bEvenReadOnly*/ false, /*bQuiet*/ true);
+		return false;
+	}
+
+	return true;
+}
+
 } // UE::DerivedData::Private
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -325,6 +386,25 @@ bool FBuildWorker::Extract(FStringView OutputPathView) const
 		"Failed to rename '{TempPath}' to '{Path}' for build worker {WorkerName}.", ScratchPath, OutputPath, GetName());
 
 	return bExists;
+}
+
+TOptional<FBuildWorker> FBuildWorker::SaveDescriptor(FStringView PackagePath) const
+{
+	using namespace UE::DerivedData::Private;
+
+	const uint32 HeaderSize = sizeof(FBuildWorkerPackageHeader);
+	FBuildWorkerPackageHeader* Header = new(FMemory::Malloc(HeaderSize, alignof(FBuildWorkerPackageHeader))) FBuildWorkerPackageHeader;
+	Header->WorkerSize = (uint32)Object.GetSize();
+	Header->WorkerHash = Key.Hash;
+	Header->AttachmentOffset = Align(HeaderSize + Header->WorkerSize, BuildWorkerPackageAttachmentAlignment);
+	Header->HeaderHash = Header->CalculateHash();
+
+	FBuildWorker Descriptor = Load(Object, MakeUnique<FBuildWorkerPackageResolver>(Header, PackagePath));
+	if (!SaveBuildWorkerPackage(*Header, Object, {}, PackagePath, GetName()))
+	{
+		return {};
+	}
+	return Descriptor;
 }
 
 FStringView FBuildWorker::GetPackagePath() const
@@ -507,8 +587,6 @@ private:
 
 TOptional<FBuildWorker> FBuildWorkerBuilderInternal::Build(FStringView PackagePath)
 {
-	constexpr static uint32 AttachmentAlignment = 64;
-
 	TArray<FCompressedBuffer> Attachments;
 
 	// Create the worker object and gather attachments.
@@ -622,7 +700,7 @@ TOptional<FBuildWorker> FBuildWorkerBuilderInternal::Build(FStringView PackagePa
 		AttachmentHeader.SetRawSize(Attachment.GetRawSize());
 		AttachmentHeader.SetCompressedSize(CompressedSize);
 		AttachmentHeader.CompressedOffset = CompressedOffset;
-		CompressedOffset = Align(CompressedOffset + CompressedSize, AttachmentAlignment);
+		CompressedOffset = Align(CompressedOffset + CompressedSize, BuildWorkerPackageAttachmentAlignment);
 	}
 
 	// Create the worker and its contained worker object.
@@ -630,54 +708,12 @@ TOptional<FBuildWorker> FBuildWorkerBuilderInternal::Build(FStringView PackagePa
 
 	Header->WorkerSize = (uint32)WorkerObject.GetSize();
 	Header->WorkerHash = Worker.GetKey().Hash;
-	Header->AttachmentOffset = Align(HeaderSize + Header->WorkerSize, AttachmentAlignment);
+	Header->AttachmentOffset = Align(HeaderSize + Header->WorkerSize, BuildWorkerPackageAttachmentAlignment);
 
 	Header->HeaderHash = Header->CalculateHash();
 
-	// Save the worker package to disk.
-	uint8 AttachmentPadding[AttachmentAlignment]{};
-	const auto SerializeAttachmentPadding = [&AttachmentPadding](FArchive& Ar)
+	if (!SaveBuildWorkerPackage(*Header, WorkerObject, Attachments, PackagePath, WorkerName))
 	{
-		const int64 Offset = Ar.Tell();
-		if (const int64 Size = Align(Offset, AttachmentAlignment) - Offset)
-		{
-			Ar.Serialize(AttachmentPadding, Size);
-		}
-	};
-
-	IFileManager& FileManager = IFileManager::Get();
-	TStringBuilder<256> FinalPackagePath(InPlace, PackagePath);
-	TStringBuilder<256> TempPackagePath(InPlace, PackagePath, TEXTVIEW("."), FGuid::NewGuid(), TEXTVIEW(".tmp"));
-	{
-		TUniquePtr<FArchive> PackageAr(FileManager.CreateFileWriter(*TempPackagePath, FILEWRITE_Silent));
-		if (!PackageAr)
-		{
-			UE_LOGFMT(LogDerivedDataBuild, Warning, "Failed to create build worker package for '{Name}' at '{Path}'.", WorkerName, TempPackagePath);
-			return {};
-		}
-		PackageAr->Serialize(Header, HeaderSize);
-		WorkerObject.CopyTo(*PackageAr);
-		for (int32 AttachmentIndex = 0, AttachmentCount = Attachments.Num(); AttachmentIndex < AttachmentCount; ++AttachmentIndex)
-		{
-			const FCompressedBuffer& Attachment = Attachments[AttachmentIndex];
-			const FBuildWorkerPackageAttachment& AttachmentHeader = Header->Attachments[AttachmentIndex];
-			SerializeAttachmentPadding(*PackageAr);
-			check((uint64)PackageAr->Tell() == Header->AttachmentOffset + AttachmentHeader.CompressedOffset);
-			Attachment.Save(*PackageAr);
-		}
-		if (!PackageAr->Close())
-		{
-			UE_LOGFMT(LogDerivedDataBuild, Warning, "Failed to write build worker package for '{Name}' at '{Path}'.", WorkerName, TempPackagePath);
-			FileManager.Delete(*TempPackagePath, /*bRequireExists*/ false, /*bEvenReadOnly*/ false, /*bQuiet*/ true);
-			return {};
-		}
-	}
-
-	if (!FileManager.Move(*FinalPackagePath, *TempPackagePath, /*bReplace*/ true))
-	{
-		UE_LOGFMT(LogDerivedDataBuild, Warning, "Failed to move build worker package for '{Name}' from '{TempPath}' to '{Path}'.",
-			WorkerName, TempPackagePath, FinalPackagePath);
-		FileManager.Delete(*TempPackagePath, /*bRequireExists*/ false, /*bEvenReadOnly*/ false, /*bQuiet*/ true);
 		return {};
 	}
 

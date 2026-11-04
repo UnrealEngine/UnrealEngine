@@ -132,10 +132,13 @@ public:
 		return Object;
 	}
 
+	/** Saves a descriptor of the build worker to a package, replacing any existing package at the path. */
+	[[nodiscard]] UE_API TOptional<FBuildWorker> SaveDescriptor(FStringView PackagePath) const;
+
 	/** Path to the package that this worker was loaded from. Empty when not loaded from a package. */
 	[[nodiscard]] UE_API FStringView GetPackagePath() const;
 
-	/** Loads a build worker from a package created by FBuildWorkerBuilder::Build. */
+	/** Loads a build worker from a package created by FBuildWorkerBuilder::Build or FBuildWorker::SaveDescriptor. */
 	[[nodiscard]] UE_API static TOptional<FBuildWorker> Load(FStringView PackagePath);
 
 	/**

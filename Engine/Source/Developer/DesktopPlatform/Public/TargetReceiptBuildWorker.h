@@ -34,6 +34,10 @@ struct FTargetReceiptBuildWorkerParams
 /**
  * Creates a build worker package from the target receipt.
  *
+ * When the target receipt does not exist, attempts to load an existing package.
+ * When an existing package does not exist and no package path was provided,
+ * attempts to load an existing worker descriptor beside the target receipt path.
+ *
  * @param TargetReceiptPath   Path to load the target receipt from.
  * @param Registry   Registry provided to avoid DesktopPlatform requiring a link dependency on DerivedDataCache.
  * @param Params   Optional parameters to configure build worker package creation.
