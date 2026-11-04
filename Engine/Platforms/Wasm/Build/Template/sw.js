@@ -41,7 +41,28 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'prefetch') event.waitUntil(prefetch(from));
   if (event.data && event.data.type === 'prefetch-late') { lateReleased = true; event.waitUntil(prefetchLate(from)); }
   if (event.data && event.data.type === 'prefetch-tier') event.waitUntil(prefetchTier(from, event.data.tier));
+  // A hard reload (Ctrl+F5, Ctrl+Shift+R) loads the page without this worker, and its every request (the game's ~280 MB
+  // of Lyra) went to the network with the files already in Cache Storage. The page asks the active worker to take it over:
+  // clients.claim() controls an uncontrolled page in scope, and the files are still checked against wasm-cache.json's sha1s,
+  // which the page and this worker fetch with no-cache, so a hard reload still picks up a new build. ?sw=0 bypasses the cache
+  if (event.data && event.data.type === 'claim') event.waitUntil(claimUnlessBypassed(event.source));
 });
+// clients.claim() takes every uncontrolled page in scope, not only the one that asked: with a ?sw=0 page open it would end
+// that page's bypass, so then nothing is claimed and the asking page loads uncached (as a hard reload did before).
+// matchAll() returns the whole origin's pages, so only those in this worker's scope count (another stage's ?sw=0 page doesn't)
+async function claimUnlessBypassed(source) {
+  let pages = [];
+  try { pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }); } catch (e) { pages = []; }
+  const scope = self.registration.scope;
+  const bypassed = (page) => {
+    try { return page.url.startsWith(scope) && new URL(page.url).searchParams.get('sw') === '0'; } catch (e) { return false; }
+  };
+  if (pages.some(bypassed)) {
+    if (source) source.postMessage({ type: 'log', text: 'SW CLAIM skipped: a ?sw=0 page is open in this scope' });
+    return;
+  }
+  await self.clients.claim();
+}
 // UE59 REN-11a follow-up (lane tiers, ue59-h-tiers-1: each loose library fetched twice, about 6.3 MB more on a first visit):
 // the desktop tier's files are staged loose, outside Content/Paks (WasmPlatform StageDesktopTierLoose), so prefetch() never
 // loads them and the engine's first range reads went to the network before a whole-file copy existed. When the page picks

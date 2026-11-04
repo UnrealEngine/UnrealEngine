@@ -267,8 +267,8 @@ public class WasmPlatform : Platform
 
 	/// <summary>An archived package plays from a double click: the page needs a web server (a file:// page cannot load the game),
 	/// so the archive gets the engine's serve.py and a Play_(Game).bat / play-(game).sh beside the page folder. They serve the
-	/// page on a free local port, open it in the default browser and stop once its tab has been closed (serve.py
-	/// --exit-after-session). They need Python 3; nothing goes into the page folder itself, which is what a host serves</summary>
+	/// page on the game's own local port (a stable origin keeps the browser's cached copy), open it in the default browser and
+	/// stop once its tab has been closed (serve.py --exit-after-session). They need Python 3; nothing goes into the page folder itself, which is what a host serves</summary>
 	static void WriteLaunchers(ProjectParams Params, DeploymentContext SC, DirectoryReference ArchiveRoot)
 	{
 		FileReference Serve = FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Tools", "web", "serve.py");
@@ -281,12 +281,22 @@ public class WasmPlatform : Platform
 		FileReference.Copy(Serve, FileReference.Combine(ArchiveRoot, "serve.py"), true);
 		string Game = Params.ShortProjectName;
 		string PageFolder = SC.FinalCookPlatform;
-		string ServeArgs = $"--root \"{PageFolder}\" --port 0 --open \"index.html?ue-session=1\" --exit-after-session 10";
+		// The game's own port, the same on every launch: the page's data cache (sw.js, Cache Storage) belongs to the origin, port
+		// included, and with a free port each time (--port 0) every launch downloaded the whole game again. 8910-8989 from the
+		// game's name (FNV-1a; 8900 is -run's), and the next 9 when it is busy (serve.py --port-tries), so two games rarely share
+		// an origin (they would each prune the other's cached files)
+		uint Hash = 2166136261;
+		foreach (char C in Game.ToLowerInvariant())
+		{
+			Hash = unchecked((Hash ^ C) * 16777619u);
+		}
+		int LauncherPort = 8910 + (int)(Hash % 80);
+		string ServeArgs = $"--root \"{PageFolder}\" --port {LauncherPort} --port-tries 10 --open \"index.html?ue-session=1\" --exit-after-session 10";
 
 		string Bat = String.Join("\r\n", new[]
 		{
 			"@echo off",
-			$"rem Plays {Game} in the default browser: serves the {PageFolder} folder next to this file on a free local port and opens",
+			$"rem Plays {Game} in the default browser: serves the {PageFolder} folder next to this file on local port {LauncherPort} and opens",
 			"rem the page. The server stops about 10 seconds after the game's tab is closed. Needs Python 3 (py or python on PATH).",
 			"setlocal",
 			"cd /d \"%~dp0\"",
@@ -311,7 +321,7 @@ public class WasmPlatform : Platform
 		string Sh = String.Join("\n", new[]
 		{
 			"#!/bin/sh",
-			$"# Plays {Game} in the default browser: serves the {PageFolder} folder next to this file on a free local port and opens",
+			$"# Plays {Game} in the default browser: serves the {PageFolder} folder next to this file on local port {LauncherPort} and opens",
 			"# the page. The server stops about 10 seconds after the game's tab is closed. Needs Python 3. Run it with",
 			$"# 'sh play-{Game.ToLowerInvariant()}.sh' (an archive made on Windows cannot mark it executable).",
 			"cd \"$(dirname \"$0\")\" || exit 1",
