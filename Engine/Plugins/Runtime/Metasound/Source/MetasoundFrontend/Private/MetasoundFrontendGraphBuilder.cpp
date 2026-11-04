@@ -1191,16 +1191,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					VertexInterface = GraphBuilderPrivate::CreateVertexInterfaceFromClassInterface(*InterfaceOverridePtr);
 
-					// The conversion is structural only, so carry over each input's default as the graph builder does.
-					for (const FMetasoundFrontendClassInput& ClassInput : InterfaceOverridePtr->Inputs)
-					{
-						const FMetasoundFrontendLiteral* Default = ClassInput.FindConstDefault(Metasound::Frontend::DefaultPageID);
-						FInputDataVertex* InputVertex = VertexInterface.GetInputInterface().Find(ClassInput.Name);
-						if (Default && Default->IsValid() && InputVertex)
-						{
-							InputVertex->SetDefaultLiteral(Default->ToLiteral(ClassInput.TypeName));
-						}
-					}
+					// The conversion is structural only, so overlay defaults as the graph builder does. The node has no
+					// literals of its own, so each input takes its class default.
+					const FTopLevelAssetPath AssetPath;
+					const FGuid PageOrder[] = { DefaultPageID };
+					const GraphBuilderPrivate::FBuildContext BuildContext{ AssetPath, IDataTypeRegistry::Get(), nullptr, PageOrder };
+					const FMetasoundFrontendNode FrontendNode(FrontendClass, InConfiguration);
+					GraphBuilderPrivate::OverlayLiteralDefaults(VertexInterface, BuildContext, FrontendNode, *InterfaceOverridePtr);
 				}
 				else
 				{
