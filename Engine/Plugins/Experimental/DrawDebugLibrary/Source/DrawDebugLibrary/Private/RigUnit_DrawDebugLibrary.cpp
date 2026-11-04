@@ -194,6 +194,11 @@ FRigUnit_DrawDebugRegularPolygon_Execute()
 	UDrawDebugLibrary::DrawDebugRegularPolygon(Drawer, Location, Rotation, LineStyle, bDepthTest, Radius, Sides);
 }
 
+FRigUnit_DrawDebugFoot_Execute()
+{
+	UDrawDebugLibrary::DrawDebugFoot(Drawer, Location, Rotation, LineStyle, bDepthTest, Scale, bMirror);
+}
+
 FRigUnit_DrawDebugCheckMark_Execute()
 {
 	UDrawDebugLibrary::DrawDebugCheckMark(Drawer, Location, Rotation, LineStyle, bDepthTest, Radius);
