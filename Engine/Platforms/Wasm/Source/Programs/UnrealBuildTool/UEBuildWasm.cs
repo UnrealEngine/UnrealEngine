@@ -232,7 +232,7 @@ namespace UnrealBuildTool
 	static class WasmEditorModules
 	{
 		/// The hosts whose editors and tools cook and launch for the web; keep in step with DataDrivenPlatformInfo.ini
-		public static bool IsWebHost(UnrealTargetPlatform Platform) => Platform == UnrealTargetPlatform.Win64 || Platform == UnrealTargetPlatform.Mac;
+		public static bool IsWebHost(UnrealTargetPlatform Platform) => Platform == UnrealTargetPlatform.Win64 || Platform == UnrealTargetPlatform.Mac || Platform == UnrealTargetPlatform.Linux;
 
 		// The target platform (P5.7) hints ShaderFormatWGSL
 		public static readonly string[] TargetPlatformModules = { "WasmTargetPlatform", "WasmTargetPlatformSettings", "WasmTargetPlatformControls" };

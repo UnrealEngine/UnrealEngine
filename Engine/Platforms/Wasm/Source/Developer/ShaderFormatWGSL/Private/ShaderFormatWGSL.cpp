@@ -93,10 +93,12 @@ namespace WGSL
 		const FString Name = TintExecutable(TEXT("tint"));
 		return {
 			// Staged next to the engine binaries by the runtime dependencies (the WebGPU module's on Windows, the shader
-			// format's on Mac)
+			// format's on Mac and Linux)
 			FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), Host, Name),
 #if PLATFORM_MAC
 			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Source/ThirdParty/Tint/chromium-8059/bin/Mac/arm64/Release"), Name),
+#elif PLATFORM_LINUX
+			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Source/ThirdParty/Tint/chromium-8059/bin/Linux/x86_64/Release"), Name),
 #else
 			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Binaries/ThirdParty/WebGPU"), Host, Name),
 			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Source/ThirdParty/WebGPU/lib"), Host, Name),
