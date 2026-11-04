@@ -601,6 +601,14 @@ extern RHI_API void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken);
 DECLARE_DELEGATE_OneParam(FRHIPanicEvent, const FName&);
 extern RHI_API FRHIPanicEvent& RHIGetPanicDelegate();
 
+/**
+ * Set by an RHI that may skip draws whose pipeline is still compiling (the WebGPU RHI compiles render pipelines asynchronously);
+ * null otherwise. Called in command order (on the RHI thread, or the render thread in bypass) with true when work whose
+ * result is kept begins (a scene capture rendered once) and false when it ends; the RHI draws everything inside such a scope.
+ * Callers enqueue the call with FRHICommandListBase::EnqueueLambda.
+ */
+extern RHI_API void (*GRHIKeptWorkScopeHook)(bool bBegin);
+
 // Return what the expected number of samplers will be supported by a feature level
 // Note that since the Feature Level is pretty orthogonal to the RHI/HW, this is not going to be perfect
 // If should only be used for a guess at the limit, the real limit will not be known until runtime
