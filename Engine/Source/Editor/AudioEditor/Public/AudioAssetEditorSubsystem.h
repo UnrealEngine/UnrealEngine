@@ -19,6 +19,20 @@ class USoundBase;
 class USoundSubmixBase;
 class USoundWave;
 
+/** The comment bubble on a Submix's node in the Submix graph editor. */
+USTRUCT(meta = (PythonType))
+struct FAudioSubmixComment
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Text;
+
+	/** Whether the bubble shows. Hiding it keeps the text. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bVisible = false;
+};
+
 /**
  * Scriptable editing of mix routing assets and audio project settings, and queries of how sounds attenuate. Edits apply the
  * same rules as their own editors.
@@ -50,6 +64,17 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
 	UE_API void SetSubmixEndpointType(UEndpointSubmix* Submix, FName EndpointType);
+
+	/** Returns the comment bubble on Submix's node in the Submix graph editor. */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
+	UE_API FAudioSubmixComment GetSubmixComment(USoundSubmixBase* Submix) const;
+
+	/**
+	 * Sets the comment bubble on Submix's node in the Submix graph editor and whether it shows, updating an open editor.
+	 * Empty text removes the comment and hides the bubble.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
+	UE_API void SetSubmixComment(USoundSubmixBase* Submix, const FString& Text, bool bVisible = true);
 
 	/**
 	 * Saves the audio project settings (unreal.AudioSettings) to the project's DefaultEngine.ini, checking it out first.

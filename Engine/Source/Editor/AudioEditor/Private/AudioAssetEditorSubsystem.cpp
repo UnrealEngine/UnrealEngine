@@ -6,6 +6,7 @@
 #include "AssetToolsModule.h"
 #include "AudioDevice.h"
 #include "AudioEditorScriptingUtils.h"
+#include "Editor.h"
 #include "EditorReimportHandler.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Factories/SoundFactory.h"
@@ -22,6 +23,10 @@
 #include "Sound/SoundNodeWaveParam.h"
 #include "Sound/SoundSubmix.h"
 #include "Sound/SoundWave.h"
+#include "SoundSubmixGraph/SoundSubmixGraph.h"
+#include "SoundSubmixGraph/SoundSubmixGraphNode.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
@@ -256,6 +261,116 @@ void UAudioAssetEditorSubsystem::SetSubmixEndpointType(UEndpointSubmix* Submix, 
 	Submix->EndpointType = *AvailableType;
 	FPropertyChangedEvent ChangedEvent(EndpointTypeProperty, EPropertyChangeType::ValueSet);
 	Submix->PostEditChangeProperty(ChangedEvent);
+}
+
+namespace UE::Audio::AudioAssetEditorSubsystem::Private
+{
+	USoundSubmixBase* FindRoot(USoundSubmixBase* Submix)
+	{
+		USoundSubmixBase* Root = Submix;
+		while (const USoundSubmixWithParentBase* WithParent = Cast<USoundSubmixWithParentBase>(Root))
+		{
+			if (!WithParent->ParentSubmix)
+			{
+				break;
+			}
+			Root = WithParent->ParentSubmix;
+		}
+		return Root;
+	}
+
+	// Each open Submix editor builds one graph, on the root of the tree it was opened on. A graph can also show a submix
+	// from another tree, such as a root dropped into it, so look through every open editor's graph rather than the
+	// submix's own root. Graphs outlive their editors, so only open editors count.
+	TArray<USoundSubmixGraphNode*> FindOpenGraphNodes(USoundSubmixBase* Submix)
+	{
+		TArray<USoundSubmixGraphNode*> GraphNodes;
+		UAssetEditorSubsystem* AssetEditors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!AssetEditors)
+		{
+			return GraphNodes;
+		}
+
+		for (UObject* EditedAsset : AssetEditors->GetAllEditedAssets())
+		{
+			USoundSubmixBase* EditedSubmix = Cast<USoundSubmixBase>(EditedAsset);
+			const USoundSubmixGraph* Graph = EditedSubmix ? Cast<USoundSubmixGraph>(FindRoot(EditedSubmix)->SoundSubmixGraph) : nullptr;
+			if (USoundSubmixGraphNode* GraphNode = Graph ? Graph->FindExistingNode(Submix) : nullptr)
+			{
+				GraphNodes.AddUnique(GraphNode);
+			}
+		}
+		return GraphNodes;
+	}
+}
+
+FAudioSubmixComment UAudioAssetEditorSubsystem::GetSubmixComment(USoundSubmixBase* Submix) const
+{
+	using namespace UE::Audio::EditorScripting;
+
+	FAudioSubmixComment Comment;
+
+	const TCHAR* FunctionName = TEXT("GetSubmixComment");
+	if (!Submix)
+	{
+		RaiseError(FunctionName, TEXT("Submix must not be None"));
+		return Comment;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, Submix))
+	{
+		return Comment;
+	}
+
+	Comment.Text = Submix->Comment;
+	Comment.bVisible = Submix->bCommentBubbleVisible;
+	return Comment;
+}
+
+void UAudioAssetEditorSubsystem::SetSubmixComment(USoundSubmixBase* Submix, const FString& Text, bool bVisible)
+{
+	using namespace UE::Audio::AudioAssetEditorSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	const TCHAR* FunctionName = TEXT("SetSubmixComment");
+	if (!Submix)
+	{
+		RaiseError(FunctionName, TEXT("Submix must not be None"));
+		return;
+	}
+
+	if (!CheckCanWriteAsset(FunctionName, Submix))
+	{
+		return;
+	}
+
+	const bool bShowBubble = bVisible && !Text.IsEmpty();
+	if (Submix->Comment.Equals(Text, ESearchCase::CaseSensitive) && Submix->bCommentBubbleVisible == bShowBubble)
+	{
+		return;
+	}
+
+	// Graph-only: the comment doesn't reach audio, so there's no change notification to send.
+	const FScopedTransaction Transaction(LOCTEXT("SetSubmixComment", "Comment Submix"));
+	Submix->Modify();
+	Submix->Comment = Text;
+	Submix->bCommentBubbleVisible = bShowBubble;
+
+	// A graph copies the comment only when it builds a node, so update open editors' nodes as well. A graph lives in its
+	// root's package, and the editor doesn't count graph edits as changes to save, so neither does this.
+	for (USoundSubmixGraphNode* GraphNode : FindOpenGraphNodes(Submix))
+	{
+		UPackage* GraphPackage = GraphNode->GetPackage();
+		const bool bWasDirty = GraphPackage->IsDirty();
+		GraphNode->Modify();
+		GraphNode->NodeComment = Text;
+		GraphNode->bCommentBubbleVisible = bShowBubble;
+		GraphNode->GetGraph()->NotifyGraphChanged();
+		if (!bWasDirty)
+		{
+			GraphPackage->SetDirtyFlag(false);
+		}
+	}
 }
 
 void UAudioAssetEditorSubsystem::SaveAudioSettings()

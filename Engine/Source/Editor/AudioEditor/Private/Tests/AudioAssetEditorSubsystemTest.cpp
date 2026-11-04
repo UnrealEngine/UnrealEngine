@@ -10,6 +10,7 @@
 #include "AudioAssetEditorSubsystem.h"
 #include "AudioEditorScriptingUtils.h"
 #include "Blueprint/ScriptExceptionCapture.h"
+#include "Containers/Ticker.h"
 #include "Editor.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Framework/Docking/TabManager.h"
@@ -29,6 +30,9 @@
 #include "Sound/SoundClass.h"
 #include "Sound/SoundSubmix.h"
 #include "Sound/SoundWave.h"
+#include "SoundSubmixGraph/SoundSubmixGraph.h"
+#include "SoundSubmixGraph/SoundSubmixGraphNode.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/UnrealType.h"
 
 namespace AudioAssetEditorSubsystemSpecPrivate
@@ -734,6 +738,173 @@ void FAudioAssetEditorSubsystemSpec::Define()
 				Folders->UnregisterOwner(Owner);
 			};
 			ExpectImportRaise(WriteWaveFile(ReplacementFrames), NewWaveName(), Template, TEXT("is not accessible"));
+		});
+	});
+
+	Describe(TEXT("Submix comments"), [this]()
+	{
+		auto SetComment = [this](USoundSubmixBase* Submix, const FString& Text, bool bVisible)
+		{
+			const FString Raised = CaptureErrors([this, Submix, &Text, bVisible]() { Subsystem->SetSubmixComment(Submix, Text, bVisible); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+		};
+
+		auto GetComment = [this](USoundSubmixBase* Submix)
+		{
+			FAudioSubmixComment Comment;
+			const FString Raised = CaptureErrors([this, Submix, &Comment]() { Comment = Subsystem->GetSubmixComment(Submix); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			return Comment;
+		};
+
+		It(TEXT("sets and reads back a comment"), [this, SetComment, GetComment]()
+		{
+			USoundSubmix* Submix = NewSoundSubmix();
+			SetComment(Submix, TEXT("Music bus"), true);
+
+			const FAudioSubmixComment Comment = GetComment(Submix);
+			TestEqual(TEXT("Text"), Comment.Text, FString(TEXT("Music bus")));
+			TestTrue(TEXT("Visible"), Comment.bVisible);
+		});
+
+		It(TEXT("hides the bubble but keeps the text"), [this, SetComment, GetComment]()
+		{
+			USoundSubmix* Submix = NewSoundSubmix();
+			SetComment(Submix, TEXT("Music bus"), false);
+
+			const FAudioSubmixComment Comment = GetComment(Submix);
+			TestEqual(TEXT("Text"), Comment.Text, FString(TEXT("Music bus")));
+			TestFalse(TEXT("Visible"), Comment.bVisible);
+		});
+
+		It(TEXT("removes the comment for empty text"), [this, SetComment, GetComment]()
+		{
+			USoundSubmix* Submix = NewSoundSubmix();
+			SetComment(Submix, TEXT("Music bus"), true);
+			SetComment(Submix, FString(), true);
+
+			const FAudioSubmixComment Comment = GetComment(Submix);
+			TestEqual(TEXT("Text"), Comment.Text, FString());
+			TestFalse(TEXT("Visible"), Comment.bVisible);
+		});
+
+		It(TEXT("can be undone in one step"), [this, SetComment]()
+		{
+			USoundSubmix* Submix = NewSoundSubmix();
+			SetComment(Submix, TEXT("Music bus"), true);
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestEqual(TEXT("Text after undo"), Submix->Comment, FString());
+			TestFalse(TEXT("Visible after undo"), Submix->bCommentBubbleVisible);
+		});
+
+		// Waits a tick after closing so the toolkit is gone before AfterEach deletes the submixes, as the Submix editor spec does.
+		LatentIt(TEXT("updates the node in an open Submix editor"), [this, SetComment](const FDoneDelegate& Done)
+		{
+			USoundSubmix* Root = NewSoundSubmix();
+			USoundSubmix* Child = NewSoundSubmix();
+			SetParent(Child, Root);
+			UAssetEditorSubsystem* AssetEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			if (!TestTrue(TEXT("Submix editor opened"), AssetEditors->OpenEditorForAsset(Root)))
+			{
+				Done.Execute();
+				return;
+			}
+
+			// Each spec submix has its own package, so commenting the child shouldn't dirty the root.
+			Root->GetPackage()->SetDirtyFlag(false);
+			SetComment(Child, TEXT("Music bus"), true);
+			TestFalse(TEXT("Root package dirty"), Root->GetPackage()->IsDirty());
+			TestTrue(TEXT("Child package dirty"), Child->GetPackage()->IsDirty());
+
+			const USoundSubmixGraph* Graph = Cast<USoundSubmixGraph>(Root->SoundSubmixGraph);
+			const USoundSubmixGraphNode* Node = Graph ? Graph->FindExistingNode(Child) : nullptr;
+			TestNotNull(TEXT("Child's node"), Node);
+			if (Node)
+			{
+				TestEqual(TEXT("Node comment"), Node->NodeComment, FString(TEXT("Music bus")));
+				TestTrue(TEXT("Node bubble visible"), Node->bCommentBubbleVisible);
+			}
+
+			AssetEditors->CloseAllEditorsForAsset(Root);
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Root, Done](float)
+			{
+				// The closed editor's graph still holds a node for every submix it showed.
+				Root->SoundSubmixGraph = nullptr;
+				Done.Execute();
+				return false;
+			}));
+		});
+
+		// A graph can show a submix from another tree, as when a root is dropped into it.
+		LatentIt(TEXT("updates a node shown in another tree's open Submix editor"), [this, SetComment](const FDoneDelegate& Done)
+		{
+			USoundSubmix* Root = NewSoundSubmix();
+			USoundSubmix* Other = NewSoundSubmix();
+			UAssetEditorSubsystem* AssetEditors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			if (!TestTrue(TEXT("Submix editor opened"), AssetEditors->OpenEditorForAsset(Root)))
+			{
+				Done.Execute();
+				return;
+			}
+
+			USoundSubmixGraph* Graph = Cast<USoundSubmixGraph>(Root->SoundSubmixGraph);
+			if (TestNotNull(TEXT("Open graph"), Graph))
+			{
+				Graph->AddNewSoundSubmix(nullptr, Other, 0, 0, false /* bSelectNewNode */);
+				SetComment(Other, TEXT("Music bus"), true);
+
+				const USoundSubmixGraphNode* Node = Graph->FindExistingNode(Other);
+				TestNotNull(TEXT("Other's node"), Node);
+				if (Node)
+				{
+					TestEqual(TEXT("Node comment"), Node->NodeComment, FString(TEXT("Music bus")));
+				}
+			}
+
+			AssetEditors->CloseAllEditorsForAsset(Root);
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Root, Done](float)
+			{
+				Root->SoundSubmixGraph = nullptr;
+				Done.Execute();
+				return false;
+			}));
+		});
+
+		It(TEXT("rejects a null submix"), [this]()
+		{
+			const FString Raised = CaptureErrors([this]() { Subsystem->SetSubmixComment(nullptr, TEXT("Music bus"), true); });
+			TestTrue(FString::Printf(TEXT("'%s' says why"), *Raised), Raised.Contains(TEXT("SetSubmixComment: Submix must not be None")));
+		});
+
+		It(TEXT("rejects a read-only submix"), [this]()
+		{
+			USoundSubmix* Submix = NewSoundSubmix();
+			const FName Owner(TEXT("AudioAssetEditorSubsystemSpec"));
+			TSharedRef<FPathPermissionList>& WritableFolders = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().GetWritableFolderPermissionList();
+			WritableFolders->AddDenyListItem(Owner, TEXT("/Game/AudioAssetEditorSubsystemSpec"));
+			ON_SCOPE_EXIT
+			{
+				WritableFolders->UnregisterOwner(Owner);
+			};
+
+			const FString Raised = CaptureErrors([this, Submix]() { Subsystem->SetSubmixComment(Submix, TEXT("Music bus"), true); });
+			TestTrue(FString::Printf(TEXT("'%s' says why"), *Raised), Raised.Contains(TEXT("is read-only")));
+			TestEqual(TEXT("Comment"), Submix->Comment, FString());
+		});
+
+		It(TEXT("rejects reading a submix the user cannot see"), [this]()
+		{
+			USoundSubmix* Submix = NewSoundSubmix();
+			const FName Owner(TEXT("AudioAssetEditorSubsystemSpec"));
+			TSharedRef<FPathPermissionList>& Folders = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().GetFolderPermissionList();
+			Folders->AddDenyListItem(Owner, TEXT("/Game/AudioAssetEditorSubsystemSpec"));
+			ON_SCOPE_EXIT
+			{
+				Folders->UnregisterOwner(Owner);
+			};
+
+			const FString Raised = CaptureErrors([this, Submix]() { Subsystem->GetSubmixComment(Submix); });
+			TestTrue(FString::Printf(TEXT("'%s' says why"), *Raised), Raised.Contains(TEXT("is not accessible")));
 		});
 	});
 
