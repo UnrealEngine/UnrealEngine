@@ -10,6 +10,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "ToolMenus.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "CoreGlobals.h"
+#include "Misc/App.h"
 #include "Misc/MessageDialog.h"
 #include "DataValidationCommandlet.h"
 #include "EditorValidatorBase.h"
@@ -299,7 +301,14 @@ void FDataValidationModule::Menu_ValidateData()
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	if (AssetRegistryModule.Get().IsLoadingAssets())
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("AssetsStillScanningError", "Cannot run data validation while still discovering assets."));
+		if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+		{
+			UE_LOGF(LogContentValidation, Error, "Cannot run data validation while still discovering assets.");
+		}
+		else
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("AssetsStillScanningError", "Cannot run data validation while still discovering assets."));
+		}
 		return;
 	}
 
@@ -309,7 +318,14 @@ void FDataValidationModule::Menu_ValidateData()
 	// display an error if the task failed
 	if (!bSuccess)
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("DataValidationError", "An error was encountered during data validation. See the log for details."));
+		if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+		{
+			UE_LOGF(LogContentValidation, Error, "An error was encountered during data validation. See the log for details.");
+		}
+		else
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("DataValidationError", "An error was encountered during data validation. See the log for details."));
+		}
 		return;
 	}
 }

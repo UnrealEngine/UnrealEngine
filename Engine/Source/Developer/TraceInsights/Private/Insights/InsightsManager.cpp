@@ -122,7 +122,10 @@ void FInsightsManager::Initialize(IUnrealInsightsModule& InsightsModule)
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing(GetLogListingName(), LOCTEXT("UnrealInsights", "Unreal Insights"));
 	MessageLogModule.RegisterLogListing(AnalysisLogListingName, LOCTEXT("TraceAnalysis", "Trace Analysis"));
+#if !WITH_EDITOR
+	// In the editor, the main frame decides whether the message log can be displayed (eg, not in commandlets or unattended sessions)
 	MessageLogModule.EnableMessageLogDisplay(true);
+#endif
 
 	RegisterTraceControlTab();
 
