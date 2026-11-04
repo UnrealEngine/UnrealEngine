@@ -61,6 +61,9 @@ game that runs none of it can set `bWithServerCode = false` for Wasm to save cod
 (`bCompileRecast`; Top Down uses it), the gameplay debugger, `bUseLoggingInShipping` (the web harness reads the log of a
 Shipping run only with it) and `UE_ALLOW_MAP_OVERRIDE_IN_SHIPPING=1` (lets the page's `?args=` pick the map in Shipping).
 A cook keeps the stationary lights' shadow maps on both tiers, and mesh distance fields for a desktop-tier project only.
+Without ICU nothing reads the ICU data, so the `[WasmICUData]` rule in `Config/BaseWasmPakFileRules.ini` keeps
+`Engine/Content/Internationalization` out of the paks (about 8 MB of Brotli download with the `All` preset); a project that
+builds ICU for Wasm sets `bDisabled=true` in that section of its `Config/DefaultPakFileRules.ini`.
 
 ## 3. Build, cook, package
 
