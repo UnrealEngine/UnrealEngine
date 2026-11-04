@@ -637,8 +637,11 @@ void UObjectReplicationBridge::RemoveDestructionInfo(UE::Net::FInternalNetRefInd
 	{
 		DestroyedStaticObjectToDestructionInfoHandleMap.Remove(RemovedDestructionInfo.StaticRef.GetRefHandle());
 
-		FWorldLocations& WorldLocations = GetReplicationSystem()->GetReplicationSystemInternal()->GetWorldLocations();
+		FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
+		FWorldLocations& WorldLocations = ReplicationSystemInternal->GetWorldLocations();
 
+		// The internal index is reused once freed, so leaving group memberships behind would hand them to the next object.
+		ReplicationSystemInternal->RemoveFromAllGroups(InternalObjectIndex);
 		NetRefHandleManager->DestroyNetObjectByIndex(InternalObjectIndex);
 		WorldLocations.RemoveObjectInfoCache(InternalObjectIndex);
 	}

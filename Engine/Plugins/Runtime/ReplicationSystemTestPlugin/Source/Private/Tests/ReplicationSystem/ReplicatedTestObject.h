@@ -755,6 +755,10 @@ public:
 
 	UReplicatedTestObjectFactory* GetTestObjectFactory() const { return TestObjectFactory; }
 
+	UE::Net::FNetObjectFactoryId GetTestObjectFactoryId() const { return ReplicatedObjectFactoryId; }
+
+	using UReplicationBridge::CreateContainerGroup;
+
 	void SetExternalWorldLocationUpdateFunctor(TFunction<void(FNetRefHandle NetHandle, const UObject* ReplicatedObject, FVector& OutLocation, float& OutCullDistance)> LocUpdateFunctor);
 
 	void SetExternalPreUpdateFunctor(TFunction<void(TArrayView<UObject*>, const UObjectReplicationBridge*)> PreUpdateFunctor);
