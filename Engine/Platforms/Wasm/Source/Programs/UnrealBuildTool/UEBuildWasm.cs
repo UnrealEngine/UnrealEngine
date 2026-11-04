@@ -72,7 +72,6 @@ namespace UnrealBuildTool
 			Target.bEnableTraceSecureConnection = false;        // TLS trace needs OpenSSL sockets; the relay can serve wss:// instead
 			Target.bCompileChaosVisualDebuggerSupport = false;  // WITH_CHAOS_VISUAL_DEBUGGER=0 below; this keeps UBT's view the same
 			Target.bCompileAsioSSLSupport = false;              // no raw sockets for Asio in the browser
-			Target.bCompileIoStoreOnDemand = false;             // [HTTP] bUseNullHttp=true: no HTTP backend for on-demand chunks
 			ValidateTarget(Target);
 		}
 

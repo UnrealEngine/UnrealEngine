@@ -21,6 +21,10 @@
 
 #include <atomic>
 
+#if defined(IAS_HTTP_FETCH) && IAS_HTTP_FETCH
+// The platform implements the client over the browser's fetch(): no sockets (Engine/Platforms/<Platform>/.../CoreHttp)
+#include "CoreHttp/FetchClient.inl"
+#else
 #include "Misc.inl"
 #include "Socket.inl"
 #include "Peer.inl"
@@ -30,3 +34,4 @@
 #include "Loop.inl"
 #include "Api.inl"
 #include "Test.inl"
+#endif
