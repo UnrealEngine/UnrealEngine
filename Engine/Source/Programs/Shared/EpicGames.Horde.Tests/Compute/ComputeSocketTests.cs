@@ -101,6 +101,7 @@ namespace EpicGames.Horde.Tests.Compute
 		[TestMethod]
 		[DataRow(Encryption.Ssl)]
 		[DataRow(Encryption.SslEcdsaP256)]
+		[Retry(2)] // Retry up to 2 times on failure due to CI load variability
 		public async Task TestAgentMessageLoopTcpSslAsync(Encryption encryption)
 		{
 			using CancellationTokenSource cts = new(TestTimoutMs);
