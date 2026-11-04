@@ -17,10 +17,12 @@ namespace UnrealBuildTool
 		[CommandLine("-Wasm64")]
 		public bool bWasm64 = true;
 
-		/// <summary>Experimental: keep the wasm64 code but lower it to 32-bit memory at link (-sMEMORY64=2), for browsers
-		/// without Memory64 such as Safari. The heap is capped at 4 GB. -WasmLowerMemory64 on the UBT command line</summary>
-		[CommandLine("-WasmLowerMemory64")]
-		public bool bLowerMemory64 = false;
+		/// <summary>Keep the wasm64 code but lower it to 32-bit memory at link (-sMEMORY64=2), so browsers without Memory64
+		/// (Safari, iOS) run the build. The heap is capped at 4 GB. On by default; -NoWasmLowerMemory64 on the UBT command line
+		/// links real Memory64 (Chrome and Firefox only)</summary>
+		[CommandLine("-WasmLowerMemory64", Value = "true")]
+		[CommandLine("-NoWasmLowerMemory64", Value = "false")]
+		public bool bLowerMemory64 = true;
 
 		/// <summary>Initial wasm heap in MB</summary>
 		[CommandLine("-WasmInitialMemoryMB=")]
