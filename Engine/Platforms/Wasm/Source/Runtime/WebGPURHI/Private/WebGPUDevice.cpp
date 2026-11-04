@@ -603,6 +603,12 @@ void FWebGPUDynamicRHI::Init()
 				{
 					UE_LOGF(LogWebGPU, Error, "-WebGPUSM5: the adapter has no dual-source-blending; pipelines with @blend_src outputs will fail");
 				}
+				// Blending into 32-bit float targets: hair strands accumulate their view transmittance (r32float) and hair count
+				// (rg32float) additively
+				if (!Want(WGPUFeatureName_Float32Blendable))
+				{
+					UE_LOGF(LogWebGPU, Error, "-WebGPUSM5: the adapter has no float32-blendable; pipelines blending into 32-bit float targets will fail");
+				}
 			}
 
 			// Defaults, raised only where UE needs more and the adapter has it (A.3)

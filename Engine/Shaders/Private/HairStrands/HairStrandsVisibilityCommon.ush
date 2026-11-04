@@ -184,6 +184,18 @@ uint GetInvalidHairControlPointId()
 	return 0xFFFFFFFF;
 }
 
+// Texel of the MSAA visibility ID texture (control point ID and material ID). The web platform cannot multisample 32-bit
+// integer formats, so the ID is stored in two 16-bit channels there (GetHairVisibilityIdFormat in HairStrandsVisibility.cpp)
+#if COMPILER_WGSL
+#define FHairVisIdTexel uint2
+FHairVisIdTexel EncodeHairVisIdTexel(uint In) { return uint2(In & 0xFFFF, In >> 16); }
+uint DecodeHairVisIdTexel(FHairVisIdTexel In) { return (In.x & 0xFFFF) | (In.y << 16); }
+#else
+#define FHairVisIdTexel uint
+FHairVisIdTexel EncodeHairVisIdTexel(uint In) { return In; }
+uint DecodeHairVisIdTexel(FHairVisIdTexel In) { return In; }
+#endif
+
 void PatchPackedHairVisCoverage(inout FPackedHairVis Out, uint Coverage8bit)
 {
 	Out.Depth_Coverage8bit = (Out.Depth_Coverage8bit & (0x00FFFFFFu << 8)) | (Coverage8bit & 0xFFu);
