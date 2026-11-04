@@ -1303,7 +1303,7 @@ public:
 			if (bInvalid == false)
 			{
 				Triangles.Add(ti);
-				Centers.Add(TMeshQueries<TriangleMeshType>::GetTriCentroid(*Mesh, ti));
+				Centers.Add(centroid);
 			} // otherwise skip this Tri
 		}
 		checkSlow(Triangles.Num() == Centers.Num());
@@ -1333,7 +1333,7 @@ public:
 			if (bInvalid == false)
 			{
 				Triangles.Add(ti);
-				Centers.Add(TMeshQueries<TriangleMeshType>::GetTriCentroid(*Mesh, ti));
+				Centers.Add(centroid);
 			} // otherwise skip this Tri
 		}
 		checkSlow(Triangles.Num() == Centers.Num());
@@ -1351,10 +1351,10 @@ public:
 			//(bSorted) ? split_tri_set_sorted(Triangles, Centers, 0, NumTriangles, 0, TopDownLeafMaxTriCount, Tris, Nodes, out rootBox) :
 			SplitTriSetMidpoint(Triangles, Centers, 0, NumTriangles, 0, TopDownLeafMaxTriCount, Tris, Nodes, rootBox);
 
-		BoxToIndex = Tris.BoxToIndex;
-		BoxCenters = Tris.BoxCenters;
-		BoxExtents = Tris.BoxExtents;
-		IndexList = Tris.IndexList;
+		BoxToIndex = MoveTemp(Tris.BoxToIndex);
+		BoxCenters = MoveTemp(Tris.BoxCenters);
+		BoxExtents = MoveTemp(Tris.BoxExtents);
+		IndexList = MoveTemp(Tris.IndexList);
 		TrianglesEnd = Tris.IIndicesCur;
 		int iIndexShift = TrianglesEnd;
 		int iBoxShift = Tris.IBoxCur;
