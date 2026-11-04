@@ -841,8 +841,7 @@ void FSetProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotN
 	if (DefaultData)
 	{
 		// We might have to consider overrides.
-		const FOverriddenPropertyNode* OverrideNode = nullptr;
-		EOverriddenPropertyOperation OverrideOperation = DefaultData ? FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(InOwner, nullptr, &OverrideNode) : EOverriddenPropertyOperation::None;
+		EOverriddenPropertyOperation OverrideOperation = FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(InOwner);
 		
 		FScriptSetHelper DefaultSetHelper(this, DefaultData);
 		for (FScriptSetHelper::FIterator It(SetHelper); It; ++It)

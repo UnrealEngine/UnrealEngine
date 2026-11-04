@@ -1432,13 +1432,13 @@ void FArrayProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNo
 		int32 InnerElementSize = Inner->GetElementSize();
 		void* TempElement = FMemory_Alloca(InnerElementSize);
 
-		// We might have to consider overrides.
-		const FOverriddenPropertyNode* OverrideNode = nullptr;
-		EOverriddenPropertyOperation OverrideOperation = DefaultData ? FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(InOwner, nullptr, &OverrideNode) : EOverriddenPropertyOperation::None;
-		
 		int32 DefaultElementIndex = 0;
 		for (int32 ElementIndex = 0; ElementIndex < ArrayHelper.Num(); ElementIndex++)
 		{
+			// We might have to consider overrides. Query it every iteration as instancing might turn the override node stale.
+			const FOverriddenPropertyNode* OverrideNode = nullptr;
+			EOverriddenPropertyOperation OverrideOperation = DefaultData ? FOverridableSerializationLogic::GetCurrentOverriddenPropertyOperation(InOwner, nullptr, &OverrideNode) : EOverriddenPropertyOperation::None;
+
 			uint8* Value = ArrayHelper.GetRawPtr(ElementIndex);
 			uint8* DefaultValue = nullptr;
 			if (DefaultData && OverrideOperation != EOverriddenPropertyOperation::Replace)
