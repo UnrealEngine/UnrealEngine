@@ -9,7 +9,11 @@
 #include "IPropertyTypeCustomization.h"
 #include "Input/Reply.h"
 #include "Math/Vector2D.h"
+#include "Layout/Margin.h"
 #include "Templates/SharedPointer.h"
+
+#include "PropertyHandle.h"
+#include "UObject/Object.h"
 
 class FDetailWidgetRow;
 class IDetailChildrenBuilder;
@@ -76,6 +80,9 @@ private:
 	 */
 	float GetTimelineLength() const;
 
+	/** Padding around the curve editor: a gap above and below while it is collapsed, so stacked curve previews stay visually separate */
+	FMargin GetCurvePreviewPadding() const;
+
 	/**
 	 * Set View Min and Max Inputs for the Curve Editor
 	 */
@@ -110,6 +117,9 @@ private:
 	 * Called when user double clicks on the curve preview to open a full size editor
 	 */
 	FReply OnCurvePreviewDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent );
+
+	/** Opens the curve in the pop-out editor (or the asset editor for an external curve) */
+	void OpenCurveEditorWindow();
 
 	/**
 	 * Copies data from one Rich Curve to another
@@ -152,3 +162,62 @@ private:
 	/** Whether the current curve change is part of an active drag interaction. */
 	bool bIsCurveChangeInteractive = false;
 };
+
+namespace UE::CurveCustomization
+{
+	/**
+	 * The id a curve property's editor remembers its collapsed state under for the session. Objects shown through transient
+	 * wrappers (e.g. graph node details) are recreated with new names whenever the details refresh, so for those use the
+	 * wrapper's class and outer instead, which stay the same (curves on two nodes of the same type then share their state).
+	 */
+	inline FString GetCollapsedStateId(const UObject* InOwner, const TSharedRef<IPropertyHandle>& InPropertyHandle)
+	{
+		if (!InOwner)
+		{
+			return FString();
+		}
+
+		const FString OwnerId = InOwner->HasAnyFlags(RF_Transient)
+			? FString::Printf(TEXT("%s@%s"), *InOwner->GetClass()->GetPathName(), *GetPathNameSafe(InOwner->GetOuter()))
+			: InOwner->GetPathName();
+		return OwnerId + TEXT("|") + InPropertyHandle->GeneratePathToProperty();
+	}
+
+	/** Curves sharing a parent property (e.g. the curves in one struct) are collapsed/expanded together by shift+click and the arrow's menu */
+	inline FString GetCollapseGroupId(const UObject* InOwner, const TSharedRef<IPropertyHandle>& InPropertyHandle)
+	{
+		const TSharedPtr<IPropertyHandle> ParentHandle = InPropertyHandle->GetParentHandle();
+		return ParentHandle.IsValid() ? GetCollapsedStateId(InOwner, ParentHandle.ToSharedRef()) : GetCollapsedStateId(InOwner, InPropertyHandle).LeftChop(InPropertyHandle->GeneratePathToProperty().Len());
+	}
+
+	/** The property rows of the curves in each collapse group, so the group's rows can be expanded together (showing their External Curve rows) */
+	inline TMap<FString, TArray<TWeakPtr<IPropertyHandle>>>& GetCollapseGroupRows()
+	{
+		static TMap<FString, TArray<TWeakPtr<IPropertyHandle>>> GroupRows;
+		return GroupRows;
+	}
+
+	inline void RegisterCollapseGroupRow(const FString& InGroupId, const TSharedRef<IPropertyHandle>& InPropertyHandle)
+	{
+		if (!InGroupId.IsEmpty())
+		{
+			TArray<TWeakPtr<IPropertyHandle>>& Rows = GetCollapseGroupRows().FindOrAdd(InGroupId);
+			Rows.RemoveAll([](const TWeakPtr<IPropertyHandle>& Row) { return !Row.IsValid(); });
+			Rows.AddUnique(InPropertyHandle);
+		}
+	}
+
+	inline void SetCollapseGroupRowsExpanded(const FString& InGroupId, bool bInExpanded)
+	{
+		if (const TArray<TWeakPtr<IPropertyHandle>>* Rows = GetCollapseGroupRows().Find(InGroupId))
+		{
+			for (const TWeakPtr<IPropertyHandle>& Row : TArray<TWeakPtr<IPropertyHandle>>(*Rows))
+			{
+				if (const TSharedPtr<IPropertyHandle> Handle = Row.Pin(); Handle.IsValid() && Handle->IsExpanded() != bInExpanded)
+				{
+					Handle->SetExpanded(bInExpanded);
+				}
+			}
+		}
+	}
+}

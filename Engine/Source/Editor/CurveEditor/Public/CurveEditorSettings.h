@@ -30,6 +30,14 @@ enum class ECurveEditorPanningMouseButton : uint8
 	RightOrAltMiddle      UMETA(DisplayName = "Right or Alt-Middle")
 };
 
+/** What the middle mouse button does in the inline curve editors (details panels, graph node pins, timelines, pop-outs) */
+UENUM()
+enum class EInlineCurveEditorMiddleMouseAction : uint8
+{
+	Pan			UMETA(DisplayName = "Pan View"),
+	Unassigned	UMETA(DisplayName = "Unassigned")
+};
+
 /** Defines visibility states for the tangents in the curve editor. */
 UENUM()
 enum class ECurveEditorTangentVisibility : uint8
@@ -329,6 +337,14 @@ protected:
 	/** When you select a single curve, whether to draw a dotted line for the minimum and maximum key in the selected key range. */
 	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
 	bool bShowValueIndicators = true;
+
+public:
+	/**
+	 * What dragging with the middle mouse button does in the small inline curve editors, such as curve properties in the
+	 * details panel, curve pins on graph nodes and Blueprint timelines. (Right mouse button always pans them.)
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Inline Curve Editors", meta = (DisplayName = "Middle Mouse Button"))
+	EInlineCurveEditorMiddleMouseAction InlineMiddleMouseAction = EInlineCurveEditorMiddleMouseAction::Pan;
 
 private:
 	FOnCustomColorsChanged OnCustomColorsChangedEvent;

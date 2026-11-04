@@ -19,15 +19,41 @@ void SRigVMGraphPinCurveFloat::Construct(const FArguments& InArgs, UEdGraphPin* 
 	SGraphPin::Construct(SGraphPin::FArguments(), InGraphPinObj);
 }
 
+SRigVMGraphPinCurveFloat::~SRigVMGraphPinCurveFloat()
+{
+	// We are the curve owner; make sure the curve editor (and any pop-out editing through it) stops using us
+	if (CurveEditor.IsValid() && CurveEditor->GetCurveOwner() == this)
+	{
+		CurveEditor->SetCurveOwner(nullptr, false);
+	}
+}
+
 TSharedRef<SWidget>	SRigVMGraphPinCurveFloat::GetDefaultValueWidget()
 {
 	URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(GraphPinObj->GetOwningNode()->GetGraph());
+
+	// Pins are recreated when the graph is rebuilt (e.g. on compile); a stable id lets the new pin re-attach to an open pop-out editor
+	FString PopOutId;
+	FString CollapseGroupId;
+	if (URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(GraphPinObj->GetOwningNode()))
+	{
+		if (URigVMPin* ModelPin = RigNode->GetModelPinFromPinPath(GraphPinObj->GetName()))
+		{
+			PopOutId = FString::Printf(TEXT("RigVMPin:%s|%s"), *GetPathNameSafe(ModelPin->GetGraph()), *ModelPin->GetPinPath());
+			// Shift+click on a curve's collapse arrow collapses/expands all of the curve pins on the node
+			CollapseGroupId = FString::Printf(TEXT("RigVMNode:%s"), *GetPathNameSafe(ModelPin->GetNode()));
+		}
+	}
 
 	// 360 is the minimum width required to display keys' values 
 	TSharedRef<SWidget> Widget = SNew(SBox)
 		.MinDesiredWidth(360.f)
 		.MaxDesiredWidth(400.f)
-		.MinDesiredHeight(175.f)
+		.MinDesiredHeight_Lambda([this]()
+		{
+			// The collapsed curve editor is a small preview
+			return CurveEditor.IsValid() && CurveEditor->IsCollapsed() ? FOptionalSize() : FOptionalSize(175.f);
+		})
 		.MaxDesiredHeight(300.f)
 		[
 			SAssignNew(CurveEditor, SCurveEditor)
@@ -39,6 +65,8 @@ TSharedRef<SWidget>	SRigVMGraphPinCurveFloat::GetDefaultValueWidget()
 			.TimelineLength(1.f)
 			.DesiredSize(FVector2D(360, 200))
 			.HideUI(true)
+			.PopOutId(PopOutId)
+			.CollapseGroupId(CollapseGroupId)
 		];
 
 	CurveEditor->SetCurveOwner(this);

@@ -235,6 +235,11 @@ bool SColorGradientEditor::ShouldHideStops() const
 	return (bRequestHideStops.Get() && !IsEditingEnabled.Get());
 }
 
+float SColorGradientEditor::GetStopHandleWidth()
+{
+	return FColorGradientEditorGeometrySolver::HandleWidth;
+}
+
 void SColorGradientEditor::Construct( const FArguments& InArgs )
 {
 	IsEditingEnabled = InArgs._IsEditingEnabled;

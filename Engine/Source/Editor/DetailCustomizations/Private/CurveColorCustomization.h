@@ -9,6 +9,7 @@
 #include "Input/Reply.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
+#include "Layout/Margin.h"
 #include "Templates/SharedPointer.h"
 
 class FDetailWidgetRow;
@@ -75,6 +76,9 @@ private:
 	 */
 	float GetTimelineLength() const;
 
+	/** Padding around the curve editor: a gap above and below while it is collapsed, so stacked curve previews stay visually separate */
+	FMargin GetCurvePreviewPadding() const;
+
 	/**
 	 * Set View Min and Max Inputs for the Curve Editor
 	 */
@@ -109,6 +113,9 @@ private:
 	 * Called when user double clicks on the curve preview to open a full size editor
 	 */
 	FReply OnCurvePreviewDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent );
+
+	/** Opens the curve in the pop-out editor (or the asset editor for an external curve) */
+	void OpenCurveEditorWindow();
 
 	/**
 	 * Copies data from one Rich Curve to another

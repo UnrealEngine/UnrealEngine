@@ -50,6 +50,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
@@ -122,6 +123,9 @@ void FCurveStructCustomization::CustomizeHeader( TSharedRef<IPropertyHandle> InS
 			Owner = OuterObjects[0];
 		}
 
+		const FString CollapseGroupId = UE::CurveCustomization::GetCollapseGroupId(Owner, InStructPropertyHandle);
+		UE::CurveCustomization::RegisterCollapseGroupRow(CollapseGroupId, InStructPropertyHandle);
+
 		HeaderRow
 			.NameContent()
 			[
@@ -131,19 +135,29 @@ void FCurveStructCustomization::CustomizeHeader( TSharedRef<IPropertyHandle> InS
 			.HAlign(HAlign_Fill)
 			.MinDesiredWidth(200)
 			[
-				SNew(SBorder)
-				.VAlign(VAlign_Fill)
-				.OnMouseDoubleClick(this, &FCurveStructCustomization::OnCurvePreviewDoubleClick)
+				SNew(SBox)
+				.Padding(this, &FCurveStructCustomization::GetCurvePreviewPadding)
 				[
-					SAssignNew(CurveWidget, SCurveEditor)
-					.ViewMinInput(this, &FCurveStructCustomization::GetViewMinInput)
-					.ViewMaxInput(this, &FCurveStructCustomization::GetViewMaxInput)
-					.TimelineLength(this, &FCurveStructCustomization::GetTimelineLength)
-					.OnSetInputViewRange(this, &FCurveStructCustomization::SetInputViewRange)
-					.XAxisName(XAxisString)
-					.YAxisName(YAxisString)
-					.HideUI(false)
-					.DesiredSize(FVector2D(300, 150))
+					SNew(SBorder)
+					.VAlign(VAlign_Fill)
+					.OnMouseDoubleClick(this, &FCurveStructCustomization::OnCurvePreviewDoubleClick)
+					[
+						SAssignNew(CurveWidget, SCurveEditor)
+						.ViewMinInput(this, &FCurveStructCustomization::GetViewMinInput)
+						.ViewMaxInput(this, &FCurveStructCustomization::GetViewMaxInput)
+						.TimelineLength(this, &FCurveStructCustomization::GetTimelineLength)
+						.OnSetInputViewRange(this, &FCurveStructCustomization::SetInputViewRange)
+						.XAxisName(XAxisString)
+						.YAxisName(YAxisString)
+						.HideUI(false)
+						.DesiredSize(FVector2D(300, 150))
+						.OnExpand(FSimpleDelegate::CreateSP(this, &FCurveStructCustomization::OpenCurveEditorWindow))
+						.PopOutId(Owner ? FString::Printf(TEXT("%s|%s"), *Owner->GetPathName(), *InStructPropertyHandle->GeneratePathToProperty()) : FString())
+						// Shift+click and the right-click menu on the collapse arrow act on all of the curves in the same struct
+						.CollapseGroupId(CollapseGroupId)
+						.OnSetGroupRowsExpanded_Lambda([CollapseGroupId](bool bExpanded) { UE::CurveCustomization::SetCollapseGroupRowsExpanded(CollapseGroupId, bExpanded); })
+						.CollapsedStateId(UE::CurveCustomization::GetCollapsedStateId(Owner, InStructPropertyHandle))
+					]
 				]
 			];
 
@@ -221,6 +235,7 @@ void FCurveStructCustomization::CustomizeChildren( TSharedRef<IPropertyHandle> I
 					Child->CreatePropertyNameWidget()
 				]
 				.ValueContent()
+				.HAlign(HAlign_Fill)
 				[
 					SNew(SVerticalBox)
 					+SVerticalBox::Slot()
@@ -228,7 +243,7 @@ void FCurveStructCustomization::CustomizeChildren( TSharedRef<IPropertyHandle> I
 					[
 						SNew(SHorizontalBox)
 						+SHorizontalBox::Slot()
-						.AutoWidth()
+						.FillWidth(1.0f)
 						[
 							Child->CreatePropertyValueWidget()
 						]
@@ -406,6 +421,11 @@ void FCurveStructCustomization::PostUndo(bool bSuccess)
 	}
 }
 
+FMargin FCurveStructCustomization::GetCurvePreviewPadding() const
+{
+	return FMargin(0.0f, CurveWidget.IsValid() && CurveWidget->IsCollapsed() ? 3.0f : 0.0f);
+}
+
 float FCurveStructCustomization::GetTimelineLength() const
 {
 	return 0.f;
@@ -526,48 +546,22 @@ FReply FCurveStructCustomization::OnCurvePreviewDoubleClick( const FGeometry& In
 {
 	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
-		if (RuntimeCurve->ExternalCurve)
-		{
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(RuntimeCurve->ExternalCurve);
-		}
-		else
-		{
-			DestroyPopOutWindow();
-
-			// Determine the position of the window so that it will spawn near the mouse, but not go off the screen.
-			const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
-			FSlateRect Anchor(CursorPos.X, CursorPos.Y, CursorPos.X, CursorPos.Y);
-
-			FVector2f AdjustedSummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition( Anchor, FCurveStructCustomization::DEFAULT_WINDOW_SIZE, true, FVector2f::ZeroVector, Orient_Horizontal );
-
-			TSharedPtr<SWindow> Window = SNew(SWindow)
-				.Title( FText::Format( LOCTEXT("WindowHeader", "{0} - Internal Curve Editor"), StructPropertyHandle->GetPropertyDisplayName()) )
-				.ClientSize( FCurveStructCustomization::DEFAULT_WINDOW_SIZE )
-				.ScreenPosition(AdjustedSummonLocation)
-				.AutoCenter(EAutoCenter::None)
-				.SupportsMaximize(false)
-				.SupportsMinimize(false)
-				.SizingRule( ESizingRule::FixedSize );
-
-			// init the mini curve editor widget
-			TSharedRef<SMiniCurveEditor> MiniCurveEditor =
-				SNew(SMiniCurveEditor)
-				.CurveOwner(this)
-				.OwnerObject(Owner)
-				.ParentWindow(Window);
-
-			Window->SetContent( MiniCurveEditor );
-
-			// Find the window of the parent widget
-			FWidgetPath WidgetPath;
-			FSlateApplication::Get().GeneratePathToWidgetChecked( CurveWidget.ToSharedRef(), WidgetPath );
-			Window = FSlateApplication::Get().AddWindowAsNativeChild( Window.ToSharedRef(), WidgetPath.GetWindow() );
-
-			//hold on to the window created for external use...
-			CurveEditorWindow = Window;
-		}
+		OpenCurveEditorWindow();
 	}
 	return FReply::Handled();
+}
+
+void FCurveStructCustomization::OpenCurveEditorWindow()
+{
+	if (RuntimeCurve && RuntimeCurve->ExternalCurve)
+	{
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(RuntimeCurve->ExternalCurve);
+	}
+	else if (CurveWidget.IsValid())
+	{
+		// The shared pop-out stays open while this details row is rebuilt
+		CurveWidget->OpenPopOutEditor();
+	}
 }
 
 void FCurveStructCustomization::CopyCurveData( const FRichCurve* SrcCurve, FRichCurve* DestCurve )

@@ -20,10 +20,12 @@
 #include "Widgets/Layout/SBox.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Notifications/SErrorText.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 #include "Factories/Factory.h"
 #include "Factories/CurveFactory.h"
 #include "Editor.h"
@@ -33,6 +35,15 @@
 #include "ScopedTransaction.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Widgets/Input/SNumericEntryBox.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "Widgets/Layout/SGridPanel.h"
+#include "SGridLineSpacingList.h"
+#include "Widgets/SFrameRatePicker.h"
+#include "CommonFrameRates.h"
+#include "Widgets/Layout/SSeparator.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/SWindow.h"
+#include "MiniCurveEditor.h"
 #include "Widgets/Input/STextEntryPopup.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -45,12 +56,117 @@ DEFINE_LOG_CATEGORY(LogSCurveEditor);
 
 const static FVector2D	CONST_KeySize		= FVector2D(11,11);
 const static FVector2D	CONST_TangentSize	= FVector2D(7,7);
+// Tangent handle size in the full editor style, as in the newer curve editor
+const static FVector2D	CONST_FullTangentSize	= FVector2D(9,9);
 const static FVector2D	CONST_CurveSize		= FVector2D(12,12);
 
-const static float		CONST_FitMargin		= 0.05f;
+// Framing margin as a fraction of the framed range. Keys are kept off the edges by CONST_CurveInset instead.
+const static float		CONST_FitMargin		= 0.0f;
 const static float		CONST_MinViewRange	= 0.01f;
 const static float		CONST_DefaultZoomRange	= 1.0f;
 const static float      CONST_KeyTangentOffset = 60.0f;
+
+// Pixel inset between the edges of the view range and the edges of the curve area
+const static float		CONST_CurveInset		= 12.0f;
+// Gutters outside the curve area for the grid numbers
+const static float		CONST_ValueGutterWidth	= 40.0f;
+const static float		CONST_InputGutterHeight	= 16.0f;
+// Height of the collapsed preview, and the width of its expand arrow. The preview is inset vertically so that collapsed curves
+// stacked in a list (e.g. an array, or a struct of curves) have a visible gap between them.
+const static float		CONST_CollapsedHeight		= 30.0f;
+const static float		CONST_CollapsedVerticalPadding = 3.0f;
+const static float		CONST_CollapsedArrowWidth	= 20.0f;
+// Space between the shrinkable part of the header and the help icon
+const static float		CONST_HeaderHelpPadding		= 4.0f;
+// Border around the gradient editor (for color curves), laid over the bottom of the curve area
+const static float		CONST_GradientBorderPadding	= 1.0f;
+// The curve area is opaque so it looks the same in every host, whatever is behind it (the full editor style uses
+// FStyleColors::Panel, as in the newer curve editor). The valid timeline range (0 to TimelineLength) is drawn slightly lighter.
+const static FLinearColor	CONST_CurveAreaColor	= FLinearColor(0.012f, 0.012f, 0.012f, 1.0f);
+const static FLinearColor	CONST_TimelineAreaTint	= FLinearColor(1.0f, 1.0f, 1.0f, 0.03f);
+
+namespace UE::CurveEditor::Private
+{
+	struct FCollapsedState
+	{
+		bool bCollapsed = true;
+	};
+
+	/** Collapsed state by CollapsedStateKey, so it survives the host UI being rebuilt (e.g. on compile) for the rest of the session */
+	static TMap<FString, FCollapsedState>& GetCollapsedStates()
+	{
+		static TMap<FString, FCollapsedState> CollapsedStates;
+		return CollapsedStates;
+	}
+
+	/**
+	 * Scroll latching for the mouse wheel. Curve editors usually sit inside something that scrolls (details panels, graphs,
+	 * timelines), and without this, a scroll that moves a curve editor under the mouse turns into zooming it. A wheel gesture
+	 * stays with whatever it started on: a curve editor only zooms if the previous wheel event zoomed it too, or if the wheel
+	 * has been idle for a moment (so moving onto a curve and scrolling zooms straight away).
+	 */
+	class FWheelScrollLatch : public IInputProcessor
+	{
+	public:
+		static FWheelScrollLatch& Get()
+		{
+			static TSharedPtr<FWheelScrollLatch> Instance;
+			if (!Instance.IsValid())
+			{
+				Instance = MakeShared<FWheelScrollLatch>();
+				if (FSlateApplication::IsInitialized())
+				{
+					FSlateApplication::Get().RegisterInputPreProcessor(Instance);
+				}
+			}
+			return *Instance;
+		}
+
+		/** Whether this wheel event should zoom the editor, rather than continue the gesture for something else */
+		bool ShouldZoom(const SCurveEditor* InEditor) const
+		{
+			return PreviousOwner == InEditor || CurrentTime - PreviousTime > LatchSeconds;
+		}
+
+		/** The editor zoomed for the current wheel event, so the rest of the gesture is its */
+		void Claim(const SCurveEditor* InEditor)
+		{
+			CurrentOwner = InEditor;
+		}
+
+		//~ IInputProcessor
+		virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
+
+		virtual bool HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& InWheelEvent, const FPointerEvent* InGestureEvent) override
+		{
+			// Called before the event is routed to widgets
+			PreviousTime = CurrentTime;
+			PreviousOwner = CurrentOwner;
+			CurrentTime = FPlatformTime::Seconds();
+			CurrentOwner = nullptr;
+			return false;
+		}
+
+		virtual const TCHAR* GetDebugName() const override { return TEXT("CurveEditorWheelScrollLatch"); }
+
+	private:
+		/** How long the wheel must be idle before a new gesture can start on a different widget */
+		static constexpr double LatchSeconds = 0.3;
+
+		double PreviousTime = -1.0e9;
+		double CurrentTime = -1.0e9;
+		/** Only compared, never dereferenced */
+		const SCurveEditor* PreviousOwner = nullptr;
+		const SCurveEditor* CurrentOwner = nullptr;
+	};
+
+	/** Live curve editors by CollapseGroupId, for collapsing or expanding a group together */
+	static TMap<FString, TArray<TWeakPtr<SCurveEditor>>>& GetCollapseGroups()
+	{
+		static TMap<FString, TArray<TWeakPtr<SCurveEditor>>> CollapseGroups;
+		return CollapseGroups;
+	}
+}
 
 
 //////////////////////////////////////////////////////////////////////////
@@ -106,6 +222,25 @@ void SCurveEditor::Construct(const FArguments& InArgs)
 	bAlwaysHideGradientEditor = InArgs._AlwaysHideGradientEditor;
 	bShowZoomButtons = InArgs._ShowZoomButtons;
 	bShowCurveSelector = InArgs._ShowCurveSelector;
+	bShowExpandButton = InArgs._ShowExpandButton;
+	OnExpand = InArgs._OnExpand;
+	PopOutId = InArgs._PopOutId;
+	bAllowCollapse = InArgs._AllowCollapse;
+	OnCollapsedChanged = InArgs._OnCollapsedChanged;
+	bStartCollapsed = InArgs._StartCollapsed;
+	bFullEditorStyle = InArgs._FullEditorStyle;
+	DefaultOutputSnap = OutputSnap.Get();
+	// Make sure the wheel latch sees wheel events before any reach us
+	UE::CurveEditor::Private::FWheelScrollLatch::Get();
+	CollapseGroupId = InArgs._CollapseGroupId;
+	OnSetGroupRowsExpanded = InArgs._OnSetGroupRowsExpanded;
+	if (!CollapseGroupId.IsEmpty())
+	{
+		UE::CurveEditor::Private::GetCollapseGroups().FindOrAdd(CollapseGroupId).Add(SharedThis(this));
+	}
+	CollapsedStateKey = InArgs._CollapsedStateId.IsEmpty() ? PopOutId : InArgs._CollapsedStateId;
+	bCollapsed = bAllowCollapse && bStartCollapsed;
+	RestoreCollapsedState();
 	bDrawInputGridNumbers = InArgs._ShowInputGridNumbers;
 	bDrawOutputGridNumbers = InArgs._ShowOutputGridNumbers;
 	bAreCurvesVisible = InArgs._AreCurvesVisible;
@@ -307,166 +442,67 @@ void SCurveEditor::Construct(const FArguments& InArgs)
 
 	ChildSlot
 	[
-		SNew( SVerticalBox )
-		+ SVerticalBox::Slot()
-		.FillHeight(1.0f)
+		SNew(SOverlay)
+
+		// Collapsed: just an expand arrow; the curve preview is painted next to it in OnPaint
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
 		[
-			SNew(SHorizontalBox)
-			.Visibility( this, &SCurveEditor::GetCurveAreaVisibility )
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(FMargin(30, 12, 0, 0))
+			SNew(SBox)
+			.WidthOverride(CONST_CollapsedArrowWidth)
+			.Visibility_Lambda([this]() { return bCollapsed ? EVisibility::Visible : EVisibility::Collapsed; })
 			[
-				CurveSelector
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(SBorder)
-				.VAlign(VAlign_Top)
-				.HAlign(HAlign_Left)
-				.BorderImage( FAppStyle::GetBrush("NoBorder") )
-				.DesiredSizeScale(FVector2D(256.0f,32.0f))
-				.Padding(FMargin(2, 12, 0, 0))
-				[
-					SNew(SHorizontalBox)
-
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					[
-						SNew(SButton)
-						.ToolTipText(LOCTEXT("ZoomToFitHorizontal", "Zoom To Fit Horizontal"))
-						.Visibility(this, &SCurveEditor::GetZoomButtonVisibility)
-						.OnClicked(this, &SCurveEditor::ZoomToFitHorizontalClicked)
-						.ContentPadding(1)
-						[
-							SNew(SImage) 
-							.Image( FAppStyle::GetBrush("CurveEd.FitHorizontal") ) 
-							.ColorAndOpacity( FSlateColor::UseForeground() ) 
-						]
-					]
-						
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					[
-						SNew(SButton)
-						.ToolTipText(LOCTEXT("ZoomToFitVertical", "Zoom To Fit Vertical"))
-						.Visibility(this, &SCurveEditor::GetZoomButtonVisibility)
-						.OnClicked(this, &SCurveEditor::ZoomToFitVerticalClicked)
-						.ContentPadding(1)
-						[
-							SNew(SImage) 
-							.Image( FAppStyle::GetBrush("CurveEd.FitVertical") ) 
-							.ColorAndOpacity( FSlateColor::UseForeground() ) 
-						]
-					]
-
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.Padding(6.0f, 0.0, 3.0f, 0.0f)
-						.VAlign(VAlign_Center)
-						[
-							SNew(STextBlock)
-							.Visibility(this, &SCurveEditor::GetEditVisibility)
-							.Text(this, &SCurveEditor::GetInputAxisName)
-							.ShadowOffset(FVector2D(1,1))
-						]
-						+ SHorizontalBox::Slot()
-						.VAlign(VAlign_Center)
-						.AutoWidth()
-						[
-							SNew(SNumericEntryBox<float>)
-							.IsEnabled(this, &SCurveEditor::GetInputEditEnabled)
-							.Value(this, &SCurveEditor::OnGetTime)
-							.UndeterminedString(LOCTEXT("MultipleValues", "Multiple Values"))
-							.OnValueCommitted(this, &SCurveEditor::OnTimeComitted)
-							.OnValueChanged(this, &SCurveEditor::OnTimeChanged)
-							.OnBeginSliderMovement(this, &SCurveEditor::OnBeginSliderMovement, LOCTEXT("SetTime", "Set New Time"))
-							.OnEndSliderMovement(this, &SCurveEditor::OnEndSliderMovement)
-							.AllowSpin(true)
-							.MinValue(TOptional<float>())
-							.MaxValue(TOptional<float>())
-							.MaxSliderValue(TOptional<float>())
-							.MinSliderValue(TOptional<float>())
-							.Delta(this, &SCurveEditor::GetInputNumericEntryBoxDelta)
-							.MinDesiredValueWidth(60.0f)
-							.Visibility(this, &SCurveEditor::GetTimeEditVisibility)
-								
-						]
-						+ SHorizontalBox::Slot()
-						.Padding(3.0f, 0.0f)
-						.VAlign(VAlign_Center)
-						.AutoWidth()
-						[
-							SNew(SNumericEntryBox<int32>)
-							.IsEnabled(this, &SCurveEditor::GetInputEditEnabled)
-							.Value(this, &SCurveEditor::OnGetTimeInFrames)
-							.UndeterminedString(LOCTEXT("MultipleValues", "Multiple Values"))
-							.OnValueCommitted(this, &SCurveEditor::OnTimeInFramesComitted)
-							.OnValueChanged(this, &SCurveEditor::OnTimeInFramesChanged)
-							.OnBeginSliderMovement(this, &SCurveEditor::OnBeginSliderMovement, LOCTEXT("SetFrame", "Set New Frame"))
-							.OnEndSliderMovement(this, &SCurveEditor::OnEndSliderMovement)
-							.LabelVAlign(VAlign_Center)
-							.AllowSpin(true)
-							.MinValue(TOptional<int32>())
-							.MaxValue(TOptional<int32>())
-							.MaxSliderValue(TOptional<int32>())
-							.MinSliderValue(TOptional<int32>())
-							.Delta(1)
-							.MinDesiredValueWidth(60.0f)
-							.Visibility(this, &SCurveEditor::GetFrameEditVisibility)
-						]
-					]
-					+ SHorizontalBox::Slot()
-					.Padding(3.0f, 0.0f)
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Visibility(this, &SCurveEditor::GetEditVisibility)
-						.Text(OutputAxisName)
-						.ShadowOffset(FVector2D(1, 1))
-					]
-					+ SHorizontalBox::Slot()
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					[
-						SNew(SNumericEntryBox<float>)
-						.Visibility(this, &SCurveEditor::GetEditVisibility)
-						.Value(this, &SCurveEditor::OnGetValue)
-						.UndeterminedString(LOCTEXT("MultipleValues", "Multiple Values"))
-						.OnValueCommitted(this, &SCurveEditor::OnValueComitted)
-						.OnValueChanged(this, &SCurveEditor::OnValueChanged)
-						.OnBeginSliderMovement(this, &SCurveEditor::OnBeginSliderMovement, LOCTEXT("SetValue", "Set New Value"))
-						.OnEndSliderMovement(this, &SCurveEditor::OnEndSliderMovement)
-						.AllowSpin(true)
-						.MinValue(TOptional<float>())
-						.MaxValue(TOptional<float>())
-						.MaxSliderValue(TOptional<float>())
-						.MinSliderValue(TOptional<float>())
-						.Delta(this, &SCurveEditor::GetOutputNumericEntryBoxDelta)
-						.MinDesiredValueWidth(60.0f)
-					]
-				]
+				MakeCollapseArrow("TreeArrow_Collapsed", LOCTEXT("ExpandCurveEditorTooltip", "Expand the curve editor\nShift+click: expand all the curves here\nRight-click: more options"))
 			]
 		]
-		+ SVerticalBox::Slot()
-		.VAlign(VAlign_Bottom)
-		.FillHeight(.75f)
+
+		// Expanded: the full editor
+		+ SOverlay::Slot()
 		[
-			SNew( SBorder )
-			.Visibility( this, &SCurveEditor::GetColorGradientVisibility )
-			.BorderImage( FAppStyle::GetBrush("ToolPanel.GroupBorder") )
-			.BorderBackgroundColor( FLinearColor( .8f, .8f, .8f, .60f ) )
-			.Padding(1.0f)
+			SNew( SVerticalBox )
+			.Visibility_Lambda([this]() { return bCollapsed ? EVisibility::Collapsed : EVisibility::Visible; })
+			+ SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				SAssignNew( GradientViewer, SColorGradientEditor )
-				.ViewMinInput( ViewMinInput )
-				.ViewMaxInput( ViewMaxInput )
-				.IsEditingEnabled( this, &SCurveEditor::IsEditingEnabled )
+				SAssignNew(HeaderWidget, SBox)
+				[
+					CreateHeader()
+				]
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SNew(SOverlay)
+				// The curves themselves are painted in OnPaint into this area; the curve selector floats over its top left
+				+ SOverlay::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Top)
+				.Padding(FMargin(CONST_ValueGutterWidth + 6.0f, 6.0f, 0.0f, 0.0f))
+				[
+					SNew(SBox)
+					.Visibility( this, &SCurveEditor::GetCurveAreaVisibility )
+					[
+						CurveSelector
+					]
+				]
+				// Color curves: the gradient editor, over the bottom of the curve area and sharing its time axis
+				+ SOverlay::Slot()
+				.VAlign(VAlign_Bottom)
+				.Padding(TAttribute<FMargin>::CreateSP(this, &SCurveEditor::GetGradientEditorPadding))
+				[
+					SNew( SBorder )
+					.Visibility( this, &SCurveEditor::GetColorGradientVisibility )
+					.BorderImage( FAppStyle::GetBrush("ToolPanel.GroupBorder") )
+					.BorderBackgroundColor( FLinearColor( .8f, .8f, .8f, .60f ) )
+					.Padding(CONST_GradientBorderPadding)
+					[
+						SAssignNew( GradientViewer, SColorGradientEditor )
+						.ViewMinInput( this, &SCurveEditor::GetGradientViewMinInput )
+						.ViewMaxInput( this, &SCurveEditor::GetGradientViewMaxInput )
+						.IsEditingEnabled( this, &SCurveEditor::IsEditingEnabled )
+					]
+				]
 			]
 		]
 	];
@@ -565,6 +601,350 @@ FText SCurveEditor::GetInputAxisName() const
 	return ShowTimeInFrames() ? InputFrameAxisName : InputAxisName;
 }
 
+//////////////////////////////////////////////////////////////////////////
+// Pop-out editor
+
+/**
+ * Curve owner used by the pop-out editor window. It owns copies of the curves so the window can outlive the widget
+ * (and curve owner) that opened it - e.g. a graph pin or details row that gets rebuilt when an asset recompiles.
+ * Edits are forwarded to the currently attached source owner. Hosts that pass the same PopOutId re-attach when they
+ * are recreated; while no source is attached the pop-out is read only.
+ */
+class FCurveEditorPopOutProxy : public FCurveOwnerInterface, public TSharedFromThis<FCurveEditorPopOutProxy>
+{
+public:
+	explicit FCurveEditorPopOutProxy(FCurveOwnerInterface* InSource, bool bInSourceCanEdit)
+	{
+		for (const FRichCurveEditInfo& Info : InSource->GetCurves())
+		{
+			FRichCurve& Curve = Curves.AddDefaulted_GetRef();
+			Curve = *static_cast<const FRichCurve*>(Info.CurveToEdit);
+			CurveNames.Add(Info.CurveName);
+			CurveColors.Add(InSource->GetCurveColor(Info));
+		}
+		bIsLinearColorCurve = InSource->IsLinearColorCurve();
+		Attach(InSource, bInSourceCanEdit);
+	}
+
+	void Attach(FCurveOwnerInterface* InSource, bool bInSourceCanEdit)
+	{
+		Source = InSource;
+		bSourceCanEdit = bInSourceCanEdit;
+		SyncFromSource();
+	}
+
+	void Detach(FCurveOwnerInterface* InSource)
+	{
+		if (Source == InSource)
+		{
+			Source = nullptr;
+		}
+	}
+
+	/** The pop-out window showing this proxy */
+	TWeakPtr<SWindow> Window;
+
+	/** Called when a sync replaced a curve's keys rather than updating them in place, so key handles held for it (e.g. a selection) are stale */
+	FSimpleDelegate OnKeysReplaced;
+
+	bool IsAttached() const { return Source != nullptr; }
+	bool CanEdit() const { return Source != nullptr && bSourceCanEdit; }
+
+	/** Pulls changes made through the source (inline edits, undo, recompiles) into our copies */
+	void SyncFromSource()
+	{
+		if (!Source)
+		{
+			return;
+		}
+
+		TArray<FRichCurveEditInfo> SourceCurves = Source->GetCurves();
+		if (SourceCurves.Num() != Curves.Num())
+		{
+			// A different shape of owner - can't map curves, so stop editing it
+			Source = nullptr;
+			return;
+		}
+
+		bool bReplacedKeys = false;
+		for (int32 Index = 0; Index < Curves.Num(); ++Index)
+		{
+			const FRichCurve& SourceCurve = *static_cast<const FRichCurve*>(SourceCurves[Index].CurveToEdit);
+			bReplacedKeys |= CopyCurvePreservingHandles(SourceCurve, Curves[Index]);
+		}
+
+		if (bReplacedKeys)
+		{
+			OnKeysReplaced.ExecuteIfBound();
+		}
+	}
+
+	//~ FCurveOwnerInterface
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual TArray<FRichCurveEditInfoConst> GetCurves() const override
+	{
+		TArray<FRichCurveEditInfoConst> Infos;
+		for (int32 Index = 0; Index < Curves.Num(); ++Index)
+		{
+			Infos.Add(FRichCurveEditInfoConst(&Curves[Index], CurveNames[Index]));
+		}
+		return Infos;
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	virtual void GetCurves(TAdderReserverRef<FRichCurveEditInfoConst> OutCurves) const override
+	{
+		for (int32 Index = 0; Index < Curves.Num(); ++Index)
+		{
+			OutCurves.Add(FRichCurveEditInfoConst(&Curves[Index], CurveNames[Index]));
+		}
+	}
+
+	virtual TArray<FRichCurveEditInfo> GetCurves() override
+	{
+		TArray<FRichCurveEditInfo> Infos;
+		for (int32 Index = 0; Index < Curves.Num(); ++Index)
+		{
+			Infos.Add(FRichCurveEditInfo(&Curves[Index], CurveNames[Index]));
+		}
+		return Infos;
+	}
+
+	// Edits only reach the source while it is editable. The editor's commands (e.g. the Curve menu's extrapolation entries)
+	// don't all check whether editing is enabled, so a read-only pop-out can still change our copies; the next sync reverts them.
+	virtual void ModifyOwner() override
+	{
+		if (Source && bSourceCanEdit)
+		{
+			Source->ModifyOwner();
+		}
+	}
+
+	virtual TArray<const UObject*> GetOwners() const override
+	{
+		return Source ? Source->GetOwners() : TArray<const UObject*>();
+	}
+
+	virtual void MakeTransactional() override
+	{
+		if (Source)
+		{
+			Source->MakeTransactional();
+		}
+	}
+
+	virtual void OnCurveChanged(const TArray<FRichCurveEditInfo>& ChangedCurveEditInfos) override
+	{
+		if (!Source || !bSourceCanEdit)
+		{
+			return;
+		}
+
+		TArray<FRichCurveEditInfo> SourceCurves = Source->GetCurves();
+		if (SourceCurves.Num() != Curves.Num())
+		{
+			return;
+		}
+
+		// Some edits (e.g. setting interpolation) report an empty list, meaning "something changed": push every curve
+		TArray<FRichCurveEditInfo> ChangedSourceCurves;
+		for (int32 Index = 0; Index < Curves.Num(); ++Index)
+		{
+			const bool bChanged = ChangedCurveEditInfos.IsEmpty()
+				|| ChangedCurveEditInfos.ContainsByPredicate([this, Index](const FRichCurveEditInfo& Info) { return Info.CurveToEdit == &Curves[Index]; });
+			if (bChanged)
+			{
+				*static_cast<FRichCurve*>(SourceCurves[Index].CurveToEdit) = Curves[Index];
+				ChangedSourceCurves.Add(SourceCurves[Index]);
+			}
+		}
+
+		// Pass on an empty list as-is, since owners may treat it differently from a full list
+		Source->OnCurveChanged(ChangedCurveEditInfos.IsEmpty() ? TArray<FRichCurveEditInfo>() : ChangedSourceCurves);
+	}
+
+	virtual void SetOnCurveChangedIsInteractive(bool bInteractive) override
+	{
+		if (Source)
+		{
+			Source->SetOnCurveChangedIsInteractive(bInteractive);
+		}
+	}
+
+	virtual bool IsValidCurve(FRichCurveEditInfo CurveInfo) override
+	{
+		return IndexOfCurve(CurveInfo.CurveToEdit) != INDEX_NONE;
+	}
+
+	virtual FLinearColor GetCurveColor(FRichCurveEditInfo CurveInfo) const override
+	{
+		const int32 Index = IndexOfCurve(CurveInfo.CurveToEdit);
+		return CurveColors.IsValidIndex(Index) ? CurveColors[Index] : FCurveOwnerInterface::GetCurveColor(CurveInfo);
+	}
+
+	// Color curves: the gradient editor and its color keys go through these. Forward to the source while attached (a curve
+	// asset applies its hue/saturation adjustments, which we can't reproduce); while detached, evaluate our own copies.
+	virtual bool IsLinearColorCurve() const override
+	{
+		return bIsLinearColorCurve;
+	}
+
+	virtual FLinearColor GetLinearColorValue(float InTime) const override
+	{
+		return Source ? Source->GetLinearColorValue(InTime) : EvalLocalColor(InTime);
+	}
+
+	virtual FLinearColor GetClampedLinearColorValue(float InTime) const override
+	{
+		return Source ? Source->GetClampedLinearColorValue(InTime) : EvalLocalColor(InTime).GetClamped();
+	}
+
+	virtual bool HasAnyAlphaKeys() const override
+	{
+		return Source ? Source->HasAnyAlphaKeys() : (Curves.IsValidIndex(3) && Curves[3].GetNumKeys() > 0);
+	}
+
+private:
+	int32 IndexOfCurve(const FRealCurve* InCurve) const
+	{
+		for (int32 Index = 0; Index < Curves.Num(); ++Index)
+		{
+			if (&Curves[Index] == InCurve)
+			{
+				return Index;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	/** RGBA from our copies, as FRuntimeCurveLinearColor evaluates them: alpha is 1 when the alpha curve has no keys */
+	FLinearColor EvalLocalColor(float InTime) const
+	{
+		if (!bIsLinearColorCurve || Curves.Num() < 4)
+		{
+			return FLinearColor::Black;
+		}
+		return FLinearColor(Curves[0].Eval(InTime), Curves[1].Eval(InTime), Curves[2].Eval(InTime), Curves[3].GetNumKeys() > 0 ? Curves[3].Eval(InTime) : 1.0f);
+	}
+
+	/**
+	 * Copies InSource into InOutDest. Sources such as graph pins re-create their curve (and its key handles) whenever
+	 * they re-read their value, so when the key count matches the keys are copied in place to keep the pop-out's
+	 * key selection valid. Returns true if the key count differed and the keys (and their handles) were replaced instead.
+	 */
+	static bool CopyCurvePreservingHandles(const FRichCurve& InSource, FRichCurve& InOutDest)
+	{
+		const TArray<FRichCurveKey>& SourceKeys = InSource.GetConstRefOfKeys();
+		if (SourceKeys.Num() != InOutDest.GetNumKeys())
+		{
+			InOutDest = InSource;
+			return true;
+		}
+
+		int32 KeyIndex = 0;
+		for (auto It = InOutDest.GetKeyHandleIterator(); It; ++It, ++KeyIndex)
+		{
+			FRichCurveKey& DestKey = InOutDest.GetKey(*It);
+			if (!(DestKey == SourceKeys[KeyIndex]))
+			{
+				DestKey = SourceKeys[KeyIndex];
+			}
+		}
+		InOutDest.PreInfinityExtrap = InSource.PreInfinityExtrap;
+		InOutDest.PostInfinityExtrap = InSource.PostInfinityExtrap;
+		InOutDest.SetDefaultValue(InSource.GetDefaultValue());
+		return false;
+	}
+
+	TArray<FRichCurve> Curves;
+	TArray<FName> CurveNames;
+	TArray<FLinearColor> CurveColors;
+	FCurveOwnerInterface* Source = nullptr;
+	bool bSourceCanEdit = true;
+	bool bIsLinearColorCurve = false;
+};
+
+namespace UE::CurveEditor::Private
+{
+	/** Open pop-outs by host-provided id, so recreated hosts can re-attach to them */
+	static TMap<FString, TWeakPtr<FCurveEditorPopOutProxy>>& GetPopOutRegistry()
+	{
+		static TMap<FString, TWeakPtr<FCurveEditorPopOutProxy>> Registry;
+		return Registry;
+	}
+}
+
+/** Content of the pop-out window: an SCurveEditor on the proxy, kept in sync with the proxy's source */
+class SCurveEditorPopOut : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SCurveEditorPopOut) {}
+		SLATE_ARGUMENT(TOptional<FString>, XAxisName)
+		SLATE_ARGUMENT(TOptional<FString>, YAxisName)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, const TSharedRef<FCurveEditorPopOutProxy>& InProxy)
+	{
+		Proxy = InProxy;
+
+		ChildSlot
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+			.Padding(0.0f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0f)
+				[
+					SAssignNew(Editor, SCurveEditor)
+					.ViewMinInput(0.0f)
+					.ViewMaxInput(1.0f)
+					.TimelineLength(0.0f)
+					.XAxisName(InArgs._XAxisName)
+					.YAxisName(InArgs._YAxisName)
+					.HideUI(false)
+					.AlwaysDisplayColorCurves(true)
+					.ShowExpandButton(false)
+					.AllowCollapse(false)
+					.FullEditorStyle(true)
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(6.0f, 4.0f)
+				[
+					SNew(STextBlock)
+					.Visibility_Lambda([this]() { return Proxy->IsAttached() ? EVisibility::Collapsed : EVisibility::Visible; })
+					.Text(LOCTEXT("PopOutDetached", "The curve's source is not currently available, so this window is read only. It will become editable again if the source is reopened."))
+					.AutoWrapText(true)
+				]
+			]
+		];
+
+		bCanEdit = Proxy->CanEdit();
+		Editor->SetCurveOwner(Proxy.Get(), bCanEdit);
+
+		// A sync that replaces keys (the host added or removed one) invalidates the handles in the editor's selection
+		Proxy->OnKeysReplaced.BindSP(Editor.ToSharedRef(), &SCurveEditor::ValidateSelection);
+	}
+
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
+	{
+		Proxy->SyncFromSource();
+
+		if (bCanEdit != Proxy->CanEdit())
+		{
+			bCanEdit = Proxy->CanEdit();
+			Editor->SetCurveOwner(Proxy.Get(), bCanEdit);
+		}
+	}
+
+private:
+	TSharedPtr<FCurveEditorPopOutProxy> Proxy;
+	TSharedPtr<SCurveEditor> Editor;
+	bool bCanEdit = false;
+};
+
 SCurveEditor::~SCurveEditor()
 {
 	if (GEditor != NULL)
@@ -573,6 +953,1358 @@ SCurveEditor::~SCurveEditor()
 	}
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+
+	// The pop-out stays open, but our curve owner may not outlive us
+	DetachPopOut();
+
+	// Our entry in the group has already expired, as have those of any other destroyed members
+	if (!CollapseGroupId.IsEmpty())
+	{
+		TMap<FString, TArray<TWeakPtr<SCurveEditor>>>& Groups = UE::CurveEditor::Private::GetCollapseGroups();
+		if (TArray<TWeakPtr<SCurveEditor>>* Group = Groups.Find(CollapseGroupId))
+		{
+			Group->RemoveAll([](const TWeakPtr<SCurveEditor>& Member) { return !Member.IsValid(); });
+			if (Group->IsEmpty())
+			{
+				Groups.Remove(CollapseGroupId);
+			}
+		}
+	}
+}
+
+void SCurveEditor::DetachPopOut()
+{
+	if (TSharedPtr<FCurveEditorPopOutProxy> Proxy = AttachedPopOut.Pin())
+	{
+		Proxy->Detach(CurveOwner);
+	}
+	AttachedPopOut.Reset();
+}
+
+void SCurveEditor::AttachToExistingPopOut()
+{
+	if (!PopOutId.IsEmpty() && CurveOwner)
+	{
+		if (TSharedPtr<FCurveEditorPopOutProxy> Proxy = UE::CurveEditor::Private::GetPopOutRegistry().FindRef(PopOutId).Pin())
+		{
+			Proxy->Attach(CurveOwner, bCanEditTrack);
+			AttachedPopOut = Proxy;
+		}
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+// Header
+
+TSharedRef<SWidget> SCurveEditor::MakeHeaderButton(TSharedRef<SWidget> InContent, const FText& InToolTip, FOnClicked InOnClicked)
+{
+	return SNew(SButton)
+		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+		.ToolTipText(InToolTip)
+		.OnClicked(InOnClicked)
+		.ContentPadding(FMargin(3.0f, 2.0f))
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			InContent
+		];
+}
+
+TSharedRef<SWidget> SCurveEditor::MakeHeaderIcon(const FName& InIconName)
+{
+	// 16px tall, keeping the icon's aspect ratio (e.g. the narrow vertical ellipsis)
+	const FSlateBrush* Brush = FAppStyle::GetBrush(InIconName);
+	const FVector2f ImageSize = Brush ? FVector2f(Brush->GetImageSize()) : FVector2f(16.0f, 16.0f);
+	const float Width = ImageSize.Y > 0.0f ? 16.0f * ImageSize.X / ImageSize.Y : 16.0f;
+
+	return SNew(SImage)
+		.Image(Brush)
+		.DesiredSizeOverride(FVector2D(Width, 16.0f))
+		.ColorAndOpacity(FSlateColor::UseForeground());
+}
+
+TSharedRef<SWidget> SCurveEditor::AddHeaderItem(TSharedRef<SWidget> InContent, EHeaderShrinkStage InStage, float InMinWidth, const FMargin& InPadding,
+	int32 InHideOrder, const FText& InMenuLabel, FName InMenuIcon, FSimpleDelegate InMenuAction)
+{
+	const int32 Index = HeaderItems.Num();
+	FHeaderItem& Item = HeaderItems.AddDefaulted_GetRef();
+	Item.Stage = InStage;
+	Item.MinWidth = InMinWidth;
+	Item.Padding = InPadding.GetTotalSpaceAlong<Orient_Horizontal>();
+	Item.Content = InContent;
+	Item.HideOrder = InHideOrder;
+	Item.MenuLabel = InMenuLabel;
+	Item.MenuIcon = InMenuIcon;
+	Item.MenuAction = InMenuAction;
+
+	return SNew(SBox)
+		.WidthOverride(TAttribute<FOptionalSize>::CreateSP(this, &SCurveEditor::GetHeaderItemWidth, Index))
+		.Visibility(TAttribute<EVisibility>::CreateSP(this, &SCurveEditor::GetHeaderItemVisibility, Index))
+		.Padding(InPadding)
+		.VAlign(VAlign_Center)
+		.Clipping(EWidgetClipping::ClipToBounds)
+		[
+			InContent
+		];
+}
+
+void SCurveEditor::EnsureHeaderLayout() const
+{
+	if (HeaderLayoutFrame != GFrameCounter)
+	{
+		HeaderLayoutFrame = GFrameCounter;
+		ComputeHeaderLayout();
+	}
+}
+
+FOptionalSize SCurveEditor::GetHeaderItemWidth(int32 InIndex) const
+{
+	EnsureHeaderLayout();
+	return HeaderItemWidths.IsValidIndex(InIndex) ? FOptionalSize(HeaderItemWidths[InIndex]) : FOptionalSize();
+}
+
+EVisibility SCurveEditor::GetHeaderItemVisibility(int32 InIndex) const
+{
+	EnsureHeaderLayout();
+	return HeaderItemHidden.IsValidIndex(InIndex) && HeaderItemHidden[InIndex] ? EVisibility::Collapsed : EVisibility::Visible;
+}
+
+void SCurveEditor::ComputeHeaderLayout() const
+{
+	HeaderItemWidths.SetNum(HeaderItems.Num());
+	HeaderItemHidden.Init(false, HeaderItems.Num());
+
+	float TotalDesired = 0.0f;
+	TArray<float, TInlineAllocator<16>> Desired;
+	for (const FHeaderItem& Item : HeaderItems)
+	{
+		const bool bVisible = Item.Content.IsValid() && Item.Content->GetVisibility() != EVisibility::Collapsed;
+		const float Width = bVisible ? Item.Content->GetDesiredSize().X + Item.Padding : 0.0f;
+		Desired.Add(Width);
+		TotalDesired += Width;
+	}
+
+	for (int32 Index = 0; Index < HeaderItems.Num(); ++Index)
+	{
+		HeaderItemWidths[Index] = Desired[Index];
+	}
+
+	// Space available for the shrinkable items, from last frame's layout. Before the first layout, use desired sizes.
+	const float ShrinkAreaWidth = HeaderShrinkArea.IsValid() ? HeaderShrinkArea->GetTickSpaceGeometry().GetLocalSize().X : 0.0f;
+	if (ShrinkAreaWidth <= 0.0f || !HeaderHelpIcon.IsValid() || !HeaderOverflowButton.IsValid())
+	{
+		bHeaderHelpVisible = true;
+		bHeaderOverflowVisible = false;
+		return;
+	}
+
+	// Last frame's shrink area width didn't include whatever the help icon and overflow button took, so add that back
+	// A collapsed widget keeps its last desired size, but may not have one yet; only then assume an icon's width. This must be the
+	// real width when there is one: over-estimating it makes the layout alternate between showing and hiding each frame.
+	const float HelpDesired = HeaderHelpIcon->GetDesiredSize().X;
+	const float OverflowDesired = HeaderOverflowButton->GetDesiredSize().X;
+	const float HelpSpace = (HelpDesired > 0.0f ? HelpDesired : 16.0f) + CONST_HeaderHelpPadding;
+	const float OverflowSpace = (OverflowDesired > 0.0f ? OverflowDesired : 8.0f) + CONST_HeaderHelpPadding;
+	const float FlexibleSpace = ShrinkAreaWidth + (bHeaderHelpVisible ? HelpSpace : 0.0f) + (bHeaderOverflowVisible ? OverflowSpace : 0.0f);
+
+	// Everything fits at full size, including the help icon
+	if (TotalDesired + HelpSpace <= FlexibleSpace)
+	{
+		bHeaderHelpVisible = true;
+		bHeaderOverflowVisible = false;
+		return;
+	}
+
+	// Otherwise the help icon is the first thing to go, into the overflow menu (whose button then takes its place)
+	bHeaderHelpVisible = false;
+	bHeaderOverflowVisible = true;
+	float Deficit = TotalDesired - (FlexibleSpace - OverflowSpace);
+
+	// Then the fields shrink, down to their minimum width
+	if (Deficit > 0.0f)
+	{
+		float Shrinkable = 0.0f;
+		for (int32 Index = 0; Index < HeaderItems.Num(); ++Index)
+		{
+			if (HeaderItems[Index].Stage == EHeaderShrinkStage::Field)
+			{
+				Shrinkable += FMath::Max(Desired[Index] - HeaderItems[Index].MinWidth, 0.0f);
+			}
+		}
+
+		if (Shrinkable > 0.0f)
+		{
+			const float Fraction = FMath::Min(Deficit / Shrinkable, 1.0f);
+			for (int32 Index = 0; Index < HeaderItems.Num(); ++Index)
+			{
+				if (HeaderItems[Index].Stage == EHeaderShrinkStage::Field)
+				{
+					HeaderItemWidths[Index] = Desired[Index] - Fraction * FMath::Max(Desired[Index] - HeaderItems[Index].MinWidth, 0.0f);
+				}
+			}
+			Deficit -= Fraction * Shrinkable;
+		}
+	}
+
+	// Then the buttons hide into the overflow menu, in their hide order, until everything fits
+	if (Deficit > 0.0f)
+	{
+		TArray<int32, TInlineAllocator<16>> HideableItems;
+		for (int32 Index = 0; Index < HeaderItems.Num(); ++Index)
+		{
+			if (HeaderItems[Index].HideOrder != INDEX_NONE && Desired[Index] > 0.0f)
+			{
+				HideableItems.Add(Index);
+			}
+		}
+		HideableItems.Sort([this](int32 A, int32 B) { return HeaderItems[A].HideOrder < HeaderItems[B].HideOrder; });
+
+		for (int32 Index : HideableItems)
+		{
+			if (Deficit <= 0.0f)
+			{
+				break;
+			}
+			HeaderItemHidden[Index] = true;
+			Deficit -= HeaderItemWidths[Index];
+			HeaderItemWidths[Index] = 0.0f;
+		}
+	}
+}
+
+TSharedRef<SWidget> SCurveEditor::MakeHeaderOverflowMenu()
+{
+	EnsureHeaderLayout();
+
+	FMenuBuilder MenuBuilder(true, Commands);
+	for (int32 Index = 0; Index < HeaderItems.Num(); ++Index)
+	{
+		const FHeaderItem& Item = HeaderItems[Index];
+		if (!HeaderItemHidden.IsValidIndex(Index) || !HeaderItemHidden[Index])
+		{
+			continue;
+		}
+
+		if (Item.MenuCommand.IsValid())
+		{
+			MenuBuilder.AddMenuEntry(Item.MenuCommand);
+		}
+		else if (Item.MenuSubMenu.IsBound())
+		{
+			MenuBuilder.AddSubMenu(Item.MenuLabel, FText::GetEmpty(), Item.MenuSubMenu, false,
+				Item.MenuIcon.IsNone() ? FSlateIcon() : FSlateIcon(FAppStyle::GetAppStyleSetName(), Item.MenuIcon));
+		}
+		else if (Item.MenuAction.IsBound())
+		{
+			MenuBuilder.AddMenuEntry(Item.MenuLabel, FText::GetEmpty(),
+				Item.MenuIcon.IsNone() ? FSlateIcon() : FSlateIcon(FAppStyle::GetAppStyleSetName(), Item.MenuIcon),
+				FUIAction(FExecuteAction::CreateLambda([Action = Item.MenuAction]() { Action.ExecuteIfBound(); })));
+		}
+	}
+
+	if (!bHeaderHelpVisible)
+	{
+		MenuBuilder.AddSubMenu(LOCTEXT("KeyboardShortcutsMenu", "Keyboard Shortcuts"), LOCTEXT("KeyboardShortcutsMenuTooltip", "Keyboard and mouse shortcuts for the curve editor"),
+			FNewMenuDelegate::CreateLambda([WeakThis = TWeakPtr<SCurveEditor>(SharedThis(this))](FMenuBuilder& SubMenuBuilder)
+			{
+				if (const TSharedPtr<SCurveEditor> This = WeakThis.Pin())
+				{
+					SubMenuBuilder.AddWidget(This->MakeShortcutsContent(), FText::GetEmpty(), true);
+				}
+			}),
+			false, FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Help"));
+	}
+
+	return MenuBuilder.MakeWidget();
+}
+
+FText SCurveEditor::GetCommandToolTip(const TSharedPtr<FUICommandInfo>& InCommand) const
+{
+	const TSharedRef<const FInputChord> ActiveChord = InCommand->GetFirstValidChord();
+	return ActiveChord->IsValidChord()
+		? FText::Format(LOCTEXT("CommandToolTipWithChord", "{0} ({1})"), InCommand->GetDescription(), ActiveChord->GetInputText())
+		: InCommand->GetDescription();
+}
+
+TSharedRef<SWidget> SCurveEditor::MakeCommandButton(const TSharedPtr<FUICommandInfo>& InCommand, bool bInToggle)
+{
+	const TSharedRef<const FUICommandInfo> Command = InCommand.ToSharedRef();
+	TSharedRef<SWidget> Icon = SNew(SImage)
+		.Image(InCommand->GetIcon().GetIcon())
+		.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
+		.ColorAndOpacity(FSlateColor::UseForeground());
+
+	if (bInToggle)
+	{
+		return SNew(SCheckBox)
+			.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+			.Padding(FMargin(3.0f, 2.0f))
+			.ToolTipText(GetCommandToolTip(InCommand))
+			.IsChecked_Lambda([this, Command]() { return Commands->GetCheckState(Command); })
+			.OnCheckStateChanged_Lambda([this, Command](ECheckBoxState) { Commands->ExecuteAction(Command); })
+			[
+				Icon
+			];
+	}
+
+	return SNew(SButton)
+		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+		.ToolTipText(GetCommandToolTip(InCommand))
+		.ContentPadding(FMargin(3.0f, 2.0f))
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		.IsEnabled_Lambda([this, Command]() { return Commands->CanExecuteAction(Command); })
+		.OnClicked_Lambda([this, Command]() { Commands->ExecuteAction(Command); return FReply::Handled(); })
+		[
+			Icon
+		];
+}
+
+TSharedRef<SWidget> SCurveEditor::MakeHeaderCombo(TAttribute<const FSlateBrush*> InIcon, TAttribute<FText> InLabel, const FText& InToolTip, FNewMenuDelegate InMenuContent)
+{
+	const bool bHasLabel = InLabel.IsSet() || InLabel.IsBound();
+	return SNew(SComboButton)
+		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+		.ContentPadding(FMargin(3.0f, 2.0f))
+		.ToolTipText(InToolTip)
+		.OnGetMenuContent_Lambda([this, InMenuContent]()
+		{
+			FMenuBuilder MenuBuilder(true, Commands);
+			InMenuContent.ExecuteIfBound(MenuBuilder);
+			return MenuBuilder.MakeWidget();
+		})
+		.ButtonContent()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SImage)
+				.Image(InIcon)
+				.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+			[
+				SNew(STextBlock)
+				.Visibility(bHasLabel ? EVisibility::Visible : EVisibility::Collapsed)
+				.Text(InLabel)
+			]
+		];
+}
+
+void SCurveEditor::FillViewMenu(FMenuBuilder& MenuBuilder)
+{
+	const FCurveEditorCommands& CurveCommands = FCurveEditorCommands::Get();
+
+	MenuBuilder.BeginSection("TangentVisibility", LOCTEXT("ViewMenuTangentVisibility", "Tangent Visibility"));
+	MenuBuilder.AddMenuEntry(CurveCommands.SetAllTangentsVisibility);
+	MenuBuilder.AddMenuEntry(CurveCommands.SetSelectedKeysTangentVisibility);
+	MenuBuilder.AddMenuEntry(CurveCommands.SetUserTangentsVisibility);
+	MenuBuilder.AddMenuEntry(CurveCommands.SetNoTangentsVisibility);
+	MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection("ViewOptions", LOCTEXT("ViewMenuOptions", "Options"));
+	MenuBuilder.AddMenuEntry(CurveCommands.ToggleAutoFrameCurveEditor);
+	MenuBuilder.AddMenuEntry(CurveCommands.ToggleShowCurveEditorCurveToolTips);
+	MenuBuilder.EndSection();
+}
+
+void SCurveEditor::FillTangentMenu(FMenuBuilder& MenuBuilder)
+{
+	const FCurveEditorCommands& CurveCommands = FCurveEditorCommands::Get();
+	MenuBuilder.AddMenuEntry(CurveCommands.InterpolationCubicAuto);
+	MenuBuilder.AddMenuEntry(CurveCommands.InterpolationCubicSmartAuto);
+	MenuBuilder.AddMenuEntry(CurveCommands.InterpolationCubicUser);
+	MenuBuilder.AddMenuEntry(CurveCommands.InterpolationCubicBreak);
+	MenuBuilder.AddMenuEntry(CurveCommands.InterpolationLinear);
+	MenuBuilder.AddMenuEntry(CurveCommands.InterpolationConstant);
+}
+
+void SCurveEditor::FillCurveMenu(FMenuBuilder& MenuBuilder)
+{
+	// Laid out like the newer curve editor's Curves menu
+	const FCurveEditorCommands& CurveCommands = FCurveEditorCommands::Get();
+
+	MenuBuilder.BeginSection("PreInfinity", LOCTEXT("CurveMenuPreInfinityHeader", "Pre-Infinity"));
+	MenuBuilder.AddMenuEntry(CurveCommands.SetPreInfinityExtrapConstant);
+	MenuBuilder.AddMenuEntry(CurveCommands.SetPreInfinityExtrapCycle);
+	MenuBuilder.AddMenuEntry(CurveCommands.SetPreInfinityExtrapCycleWithOffset);
+	MenuBuilder.AddMenuEntry(CurveCommands.SetPreInfinityExtrapLinear);
+	MenuBuilder.AddMenuEntry(CurveCommands.SetPreInfinityExtrapOscillate);
+	MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection("PostInfinity", LOCTEXT("CurveMenuPostInfinityHeader", "Post-Infinity"));
+	MenuBuilder.AddMenuEntry(CurveCommands.SetPostInfinityExtrapConstant);
+	MenuBuilder.AddMenuEntry(CurveCommands.SetPostInfinityExtrapCycle);
+	MenuBuilder.AddMenuEntry(CurveCommands.SetPostInfinityExtrapCycleWithOffset);
+	MenuBuilder.AddMenuEntry(CurveCommands.SetPostInfinityExtrapLinear);
+	MenuBuilder.AddMenuEntry(CurveCommands.SetPostInfinityExtrapOscillate);
+	MenuBuilder.EndSection();
+
+	// This editor also supports baking and reducing (the newer curve editor has these as filters instead)
+	MenuBuilder.BeginSection("BakeReduce", LOCTEXT("CurveMenuBakeReduceHeader", "Bake and Reduce"));
+	MenuBuilder.AddMenuEntry(CurveCommands.BakeCurve);
+	MenuBuilder.AddMenuEntry(CurveCommands.ReduceCurve);
+	MenuBuilder.EndSection();
+}
+
+TSharedRef<SWidget> SCurveEditor::MakeTimeSnapMenu()
+{
+	// The same time snapping choices as the newer curve editor, as intervals of common frame rates
+	return SNew(SFrameRatePicker)
+		.Value_Lambda([this]()
+		{
+			const float Snap = InputSnap.Get();
+			return Snap > 0.0f ? FFrameRate(FMath::Max(FMath::RoundToInt(1.0f / Snap), 1), 1) : FFrameRate(10, 1);
+		})
+		.OnValueChanged_Lambda([this](FFrameRate InFrameRate)
+		{
+			// Hosts that bind the snap step control it themselves
+			if (!InputSnap.IsBound())
+			{
+				InputSnap = float(InFrameRate.AsInterval());
+			}
+		})
+		.PresetValues({
+			FCommonFrameRateInfo{ FCommonFrameRates::FPS_12(),  LOCTEXT("Snap_Input_Twelve", "82ms (1/12s)"), LOCTEXT("Snap_Input_Description_Twelve", "Snap time values to one twelfth of a second (ie: 12fps)") },
+			FCommonFrameRateInfo{ FCommonFrameRates::FPS_15(),  LOCTEXT("Snap_Input_Fifteen", "66ms (1/15s)"), LOCTEXT("Snap_Input_Description_Fifteen", "Snap time values to one fifteenth of a second (ie: 15fps)") },
+			FCommonFrameRateInfo{ FCommonFrameRates::FPS_24(),  LOCTEXT("Snap_Input_TwentyFour", "42ms (1/24s)"), LOCTEXT("Snap_Input_Description_TwentyFour", "Snap time values to one twenty-fourth of a second (ie: 24fps)") },
+			FCommonFrameRateInfo{ FCommonFrameRates::FPS_25(),  LOCTEXT("Snap_Input_TwentyFive", "40ms (1/25s)"), LOCTEXT("Snap_Input_Description_TwentyFive", "Snap time values to one twenty-fifth of a second (ie: 25fps)") },
+			FCommonFrameRateInfo{ FCommonFrameRates::FPS_30(),  LOCTEXT("Snap_Input_Thirty", "33ms (1/30s)"), LOCTEXT("Snap_Input_Description_Thirty", "Snap time values to one thirtieth of a second (ie: 30fps)") },
+			FCommonFrameRateInfo{ FCommonFrameRates::FPS_48(),  LOCTEXT("Snap_Input_FourtyEight", "21ms (1/48s)"), LOCTEXT("Snap_Input_Description_FourtyEight", "Snap time values to one fourth-eight of a second (ie: 48fps)") },
+			FCommonFrameRateInfo{ FCommonFrameRates::FPS_50(),  LOCTEXT("Snap_Input_Fifty", "20ms (1/50s)"), LOCTEXT("Snap_Input_Description_Fifty", "Snap time values to one fiftieth of a second (ie: 50fps)") },
+			FCommonFrameRateInfo{ FCommonFrameRates::FPS_60(),  LOCTEXT("Snap_Input_Sixty", "16ms (1/60s)"), LOCTEXT("Snap_Input_Description_Sixty", "Snap time values to one sixtieth of a second (ie: 60fps)") },
+			FCommonFrameRateInfo{ FCommonFrameRates::FPS_100(), LOCTEXT("Snap_Input_OneHundred", "10ms (1/100s)"), LOCTEXT("Snap_Input_Description_OneHundred", "Snap time values to one one-hundredth of a second (ie: 100fps)") },
+			FCommonFrameRateInfo{ FCommonFrameRates::FPS_120(), LOCTEXT("Snap_Input_OneHundredTwenty", "8ms (1/120s)"), LOCTEXT("Snap_Input_Description_OneHundredTwenty", "Snap time values to one one-hundred-twentieth of a second (ie: 120fps)") },
+			FCommonFrameRateInfo{ FCommonFrameRates::FPS_240(), LOCTEXT("Snap_Input_TwoHundredFourty", "4ms (1/240s)"), LOCTEXT("Snap_Input_Description_TwoHundredFourty", "Snap time values to one two-hundred-fourtieth of a second (ie: 240fps)") }
+		});
+}
+
+TSharedRef<SWidget> SCurveEditor::MakeValueSnapMenu()
+{
+	// The same choices as the newer curve editor's grid snapping menu, applied to the value snapping step
+	TArray<SGridLineSpacingList::FNamedValue> SnapAmounts;
+	SnapAmounts.Add(SGridLineSpacingList::FNamedValue(0.1f, LOCTEXT("ValueSnap_OneTenth", "0.1"), LOCTEXT("ValueSnapDescription_OneTenth", "Snap values to 1/10th")));
+	SnapAmounts.Add(SGridLineSpacingList::FNamedValue(0.5f, LOCTEXT("ValueSnap_OneHalf", "0.5"), LOCTEXT("ValueSnapDescription_OneHalf", "Snap values to 1/2")));
+	SnapAmounts.Add(SGridLineSpacingList::FNamedValue(1.0f, LOCTEXT("ValueSnap_One", "1"), LOCTEXT("ValueSnapDescription_One", "Snap values to 1")));
+	SnapAmounts.Add(SGridLineSpacingList::FNamedValue(2.0f, LOCTEXT("ValueSnap_Two", "2"), LOCTEXT("ValueSnapDescription_Two", "Snap values to 2")));
+	SnapAmounts.Add(SGridLineSpacingList::FNamedValue(5.0f, LOCTEXT("ValueSnap_Five", "5"), LOCTEXT("ValueSnapDescription_Five", "Snap values to 5")));
+	SnapAmounts.Add(SGridLineSpacingList::FNamedValue(10.0f, LOCTEXT("ValueSnap_Ten", "10"), LOCTEXT("ValueSnapDescription_Ten", "Snap values to 10")));
+	SnapAmounts.Add(SGridLineSpacingList::FNamedValue(50.0f, LOCTEXT("ValueSnap_Fifty", "50"), LOCTEXT("ValueSnapDescription_Fifty", "Snap values to 50")));
+	SnapAmounts.Add(SGridLineSpacingList::FNamedValue(100.0f, LOCTEXT("ValueSnap_OneHundred", "100"), LOCTEXT("ValueSnapDescription_OneHundred", "Snap values to 100")));
+	SnapAmounts.Add(SGridLineSpacingList::FNamedValue(TOptional<float>(), LOCTEXT("ValueSnap_Automatic", "Automatic"), LOCTEXT("ValueSnapDescription_Automatic", "Use the default value snapping step")));
+
+	return SNew(SGridLineSpacingList)
+		.DropDownValues(SnapAmounts)
+		.MinDesiredValueWidth(60)
+		.Value_Lambda([this]() -> TOptional<float>
+		{
+			const float Snap = OutputSnap.Get();
+			return FMath::IsNearlyEqual(Snap, DefaultOutputSnap) ? TOptional<float>() : TOptional<float>(Snap);
+		})
+		.OnValueChanged_Lambda([this](TOptional<float> InNewSnap)
+		{
+			// Hosts that bind the snap step control it themselves
+			if (!OutputSnap.IsBound())
+			{
+				OutputSnap = InNewSnap.IsSet() ? InNewSnap.GetValue() : DefaultOutputSnap;
+			}
+		})
+		.HeaderText(LOCTEXT("ValueSnapMenuHeader", "Value Snapping"));
+}
+
+TSharedPtr<FUICommandInfo> SCurveEditor::GetSelectedKeysInterpolationCommand(bool& bOutMixed) const
+{
+	const FCurveEditorCommands& CurveCommands = FCurveEditorCommands::Get();
+	const bool bHasRichCurves = HasRichCurves();
+
+	auto CommandForKey = [&](const FSelectedCurveKey& InKey) -> TSharedPtr<FUICommandInfo>
+	{
+		switch (InKey.Curve->GetKeyInterpMode(InKey.KeyHandle))
+		{
+		case RCIM_Constant:
+			return CurveCommands.InterpolationConstant;
+		case RCIM_Linear:
+			return CurveCommands.InterpolationLinear;
+		case RCIM_Cubic:
+			if (bHasRichCurves)
+			{
+				switch (static_cast<FRichCurve*>(InKey.Curve)->GetKeyTangentMode(InKey.KeyHandle))
+				{
+				case RCTM_SmartAuto:
+					return CurveCommands.InterpolationCubicSmartAuto;
+				case RCTM_User:
+					return CurveCommands.InterpolationCubicUser;
+				case RCTM_Break:
+					return CurveCommands.InterpolationCubicBreak;
+				default:
+					break;
+				}
+			}
+			return CurveCommands.InterpolationCubicAuto;
+		default:
+			return nullptr;
+		}
+	};
+
+	bOutMixed = false;
+	TSharedPtr<FUICommandInfo> Result;
+	for (const FSelectedCurveKey& Key : SelectedKeys)
+	{
+		if (!Key.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<FUICommandInfo> KeyCommand = CommandForKey(Key);
+		if (Result.IsValid() && KeyCommand != Result)
+		{
+			bOutMixed = true;
+			return nullptr;
+		}
+		Result = KeyCommand;
+	}
+	return Result;
+}
+
+TSharedRef<SWidget> SCurveEditor::CreateHeader()
+{
+	const FText MultipleValuesText = LOCTEXT("MultipleValues", "Multiple Values");
+	const FMargin ButtonPadding(0.0f);
+	const float ButtonMinWidth = 8.0f;
+
+	// Fields never shrink below what's needed to show a short value such as "1.5" (using the numeric entry box's font and padding)
+	float FieldMinWidth = 36.0f;
+	{
+		const FSlateFontInfo FieldFont = FAppStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox").TextStyle.Font;
+		const FSpinBoxStyle& FieldStyle = FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("NumericEntrySpinBox");
+		if (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetRenderer())
+		{
+			const float TextWidth = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(TEXT("-1.5"), FieldFont).X;
+			FieldMinWidth = TextWidth + FieldStyle.TextPadding.GetTotalSpaceAlong<Orient_Horizontal>() + 4.0f;
+		}
+	}
+
+	HeaderItems.Reset();
+
+	auto HasSelection = [this]() { return SelectedKeys.Num() > 0; };
+
+	// With spinning enabled, SNumericEntryBox's box is drawn by its spin box, which it hides while the value is undetermined
+	// (leaving bare "Multiple Values" text). Draw the box ourselves in that case, and for the empty field with no selection.
+	auto MakeFieldBox = [HasSelection](TAttribute<FText> InToolTip, TFunction<bool()> InIsValueUnset, TSharedRef<SWidget> InField)
+	{
+		const FEditableTextBoxStyle* BoxStyle = &FAppStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox");
+		return SNew(SBorder)
+			.Padding(0.0f)
+			.ToolTipText(InToolTip)
+			.BorderImage_Lambda([HasSelection, InIsValueUnset, BoxStyle]() -> const FSlateBrush*
+			{
+				if (!HasSelection())
+				{
+					return &BoxStyle->BackgroundImageReadOnly;
+				}
+				return InIsValueUnset() ? &BoxStyle->BackgroundImageNormal : FAppStyle::GetNoBrush();
+			})
+			[
+				InField
+			];
+	};
+
+	// SNumericEntryBox puts a tooltip with the current value on its inner spin box and text, which wins over any tooltip set
+	// on the box itself. Format that tooltip as just the axis name (with no {0}), so the fields only ever show their name.
+	auto MakeNameToolTipFormat = [](TAttribute<FText> InName)
+	{
+		return TAttribute<TOptional<FTextFormat>>::CreateLambda([InName]()
+		{
+			return TOptional<FTextFormat>(FTextFormat::FromString(InName.Get().ToString().Replace(TEXT("`"), TEXT("``")).Replace(TEXT("{"), TEXT("`{"))));
+		});
+	};
+
+	// Shown in place of a field when no keys are selected: an empty, disabled box
+	auto MakeEmptyField = [HasSelection, MakeNameToolTipFormat](TAttribute<FText> InToolTip)
+	{
+		return SNew(SNumericEntryBox<float>)
+			.ToolTipText(InToolTip)
+			.ToolTipTextFormat(MakeNameToolTipFormat(InToolTip))
+			.IsEnabled(false)
+			.Value(TOptional<float>())
+			.UndeterminedString(FText::GetEmpty())
+			.MinDesiredValueWidth(50.0f)
+			.Visibility_Lambda([HasSelection]() { return HasSelection() ? EVisibility::Collapsed : EVisibility::Visible; });
+	};
+
+	TSharedRef<SHorizontalBox> ShrinkArea = SNew(SHorizontalBox)
+		.Clipping(EWidgetClipping::ClipToBounds);
+	HeaderShrinkArea = ShrinkArea;
+
+	auto AddItem = [&ShrinkArea](TSharedRef<SWidget> InItem)
+	{
+		ShrinkArea->AddSlot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				InItem
+			];
+	};
+
+	// When there isn't room (after the help icon has gone and the fields have shrunk), buttons hide into the overflow menu, lowest
+	// hide order first: separators, Straighten, Flatten, the snapping toggles, the curve, tangent and view menus, then framing.
+	// The tool buttons and menus match the newer curve editor's toolbar, using this editor's existing commands.
+	const FCurveEditorCommands& CurveCommands = FCurveEditorCommands::Get();
+	// The extra tool controls are only in the full editor (the pop-out window); the compact inline editors keep their simpler header
+	const bool bShowToolbar = bShowZoomButtons && bFullEditorStyle;
+	auto AddSeparator = [&AddItem, this]()
+	{
+		AddItem(AddHeaderItem(SNew(SSeparator).Orientation(Orient_Vertical).Thickness(1.0f), EHeaderShrinkStage::Button, 0.0f, FMargin(4.0f, 2.0f), 0));
+	};
+
+	if (bShowToolbar)
+	{
+		AddItem(AddHeaderItem(MakeHeaderCombo(FAppStyle::GetBrush("Icons.Visibility"), TAttribute<FText>(), LOCTEXT("ViewMenuTooltip", "View options"),
+			FNewMenuDelegate::CreateSP(this, &SCurveEditor::FillViewMenu)), EHeaderShrinkStage::Button, 0.0f, ButtonPadding, 7));
+		HeaderItems.Last().MenuLabel = LOCTEXT("ViewMenu", "View");
+		HeaderItems.Last().MenuIcon = "Icons.Visibility";
+		HeaderItems.Last().MenuSubMenu = FNewMenuDelegate::CreateSP(this, &SCurveEditor::FillViewMenu);
+	}
+
+	if (bShowZoomButtons)
+	{
+		AddItem(AddHeaderItem(MakeHeaderButton(MakeHeaderIcon("Curve.ZoomToFitHorizontal"),
+			LOCTEXT("ZoomToFitHorizontal", "Frame Horizontal\nFrames the selected keys horizontally. With one key selected, centers it between its neighbors. With nothing selected, frames all keys."),
+			FOnClicked::CreateSP(this, &SCurveEditor::ZoomToFitHorizontalClicked)), EHeaderShrinkStage::Button, ButtonMinWidth, ButtonPadding,
+			10, LOCTEXT("ZoomToFitHorizontalMenu", "Frame Horizontal"), "Curve.ZoomToFitHorizontal",
+			FSimpleDelegate::CreateSP(this, &SCurveEditor::ZoomToFitHorizontal, false)));
+
+		AddItem(AddHeaderItem(MakeHeaderButton(MakeHeaderIcon("Curve.ZoomToFitVertical"),
+			LOCTEXT("ZoomToFitVertical", "Frame Vertical\nFrames the selected keys vertically. With one key selected, centers it between its neighbors. With nothing selected, frames all keys."),
+			FOnClicked::CreateSP(this, &SCurveEditor::ZoomToFitVerticalClicked)), EHeaderShrinkStage::Button, ButtonMinWidth, ButtonPadding,
+			9, LOCTEXT("ZoomToFitVerticalMenu", "Frame Vertical"), "Curve.ZoomToFitVertical",
+			FSimpleDelegate::CreateSP(this, &SCurveEditor::ZoomToFitVertical, false)));
+
+		AddItem(AddHeaderItem(MakeHeaderButton(MakeHeaderIcon("Curve.ZoomToFitBothAxes"),
+			LOCTEXT("ZoomToFitAll", "Frame All\nFrames all keys on both axes."),
+			FOnClicked::CreateSP(this, &SCurveEditor::ZoomToFitAllClicked)), EHeaderShrinkStage::Button, ButtonMinWidth, ButtonPadding,
+			8, LOCTEXT("ZoomToFitAllMenu", "Frame All"), "Curve.ZoomToFitBothAxes",
+			FSimpleDelegate::CreateSP(this, &SCurveEditor::ZoomToFit, true)));
+
+		AddItem(AddHeaderItem(SNew(SSeparator).Orientation(Orient_Vertical).Thickness(1.0f),
+			EHeaderShrinkStage::Button, 0.0f, FMargin(4.0f, 2.0f), 0));
+	}
+
+	// Time (unlabeled, as in the newer curve editor; the host's axis name is in the tooltip)
+	AddItem(AddHeaderItem(
+		MakeFieldBox(TAttribute<FText>::CreateSP(this, &SCurveEditor::GetInputAxisName),
+		[this]() { return ShowTimeInFrames() ? !OnGetTimeInFrames().IsSet() : !OnGetTime().IsSet(); },
+		SNew(SOverlay)
+		+ SOverlay::Slot()
+		[
+			SNew(SNumericEntryBox<float>)
+			.IsEnabled(this, &SCurveEditor::GetInputEditEnabled)
+			.Value(this, &SCurveEditor::OnGetTime)
+			.UndeterminedString(MultipleValuesText)
+			.ToolTipText(TAttribute<FText>::CreateSP(this, &SCurveEditor::GetInputAxisName))
+			.ToolTipTextFormat(MakeNameToolTipFormat(TAttribute<FText>::CreateSP(this, &SCurveEditor::GetInputAxisName)))
+			.OnValueCommitted(this, &SCurveEditor::OnTimeComitted)
+			.OnValueChanged(this, &SCurveEditor::OnTimeChanged)
+			.OnBeginSliderMovement(this, &SCurveEditor::OnBeginSliderMovement, LOCTEXT("SetTime", "Set New Time"))
+			.OnEndSliderMovement(this, &SCurveEditor::OnEndSliderMovement)
+			.AllowSpin(true)
+			.MinValue(TOptional<float>())
+			.MaxValue(TOptional<float>())
+			.MaxSliderValue(TOptional<float>())
+			.MinSliderValue(TOptional<float>())
+			.Delta(this, &SCurveEditor::GetInputNumericEntryBoxDelta)
+			.MinDesiredValueWidth(50.0f)
+			.Visibility_Lambda([this, HasSelection]() { return HasSelection() && !ShowTimeInFrames() ? EVisibility::Visible : EVisibility::Collapsed; })
+		]
+		+ SOverlay::Slot()
+		[
+			SNew(SNumericEntryBox<int32>)
+			.IsEnabled(this, &SCurveEditor::GetInputEditEnabled)
+			.Value(this, &SCurveEditor::OnGetTimeInFrames)
+			.UndeterminedString(MultipleValuesText)
+			.ToolTipText(TAttribute<FText>::CreateSP(this, &SCurveEditor::GetInputAxisName))
+			.ToolTipTextFormat(MakeNameToolTipFormat(TAttribute<FText>::CreateSP(this, &SCurveEditor::GetInputAxisName)))
+			.OnValueCommitted(this, &SCurveEditor::OnTimeInFramesComitted)
+			.OnValueChanged(this, &SCurveEditor::OnTimeInFramesChanged)
+			.OnBeginSliderMovement(this, &SCurveEditor::OnBeginSliderMovement, LOCTEXT("SetFrame", "Set New Frame"))
+			.OnEndSliderMovement(this, &SCurveEditor::OnEndSliderMovement)
+			.AllowSpin(true)
+			.MinValue(TOptional<int32>())
+			.MaxValue(TOptional<int32>())
+			.MaxSliderValue(TOptional<int32>())
+			.MinSliderValue(TOptional<int32>())
+			.Delta(1)
+			.MinDesiredValueWidth(50.0f)
+			.Visibility_Lambda([this, HasSelection]() { return HasSelection() && ShowTimeInFrames() ? EVisibility::Visible : EVisibility::Collapsed; })
+		]
+		+ SOverlay::Slot()
+		[
+			MakeEmptyField(TAttribute<FText>::CreateSP(this, &SCurveEditor::GetInputAxisName))
+		]
+		),
+		EHeaderShrinkStage::Field, FieldMinWidth, FMargin(4.0f, 0.0f, 0.0f, 0.0f)));
+
+	// Value
+
+	AddItem(AddHeaderItem(
+		MakeFieldBox(OutputAxisName,
+		[this]() { return !OnGetValue().IsSet(); },
+		SNew(SOverlay)
+		+ SOverlay::Slot()
+		[
+			SNew(SNumericEntryBox<float>)
+			.Value(this, &SCurveEditor::OnGetValue)
+			.UndeterminedString(MultipleValuesText)
+			.ToolTipText(OutputAxisName)
+			.ToolTipTextFormat(MakeNameToolTipFormat(OutputAxisName))
+			.OnValueCommitted(this, &SCurveEditor::OnValueComitted)
+			.OnValueChanged(this, &SCurveEditor::OnValueChanged)
+			.OnBeginSliderMovement(this, &SCurveEditor::OnBeginSliderMovement, LOCTEXT("SetValue", "Set New Value"))
+			.OnEndSliderMovement(this, &SCurveEditor::OnEndSliderMovement)
+			.AllowSpin(true)
+			.MinValue(TOptional<float>())
+			.MaxValue(TOptional<float>())
+			.MaxSliderValue(TOptional<float>())
+			.MinSliderValue(TOptional<float>())
+			.Delta(this, &SCurveEditor::GetOutputNumericEntryBoxDelta)
+			.MinDesiredValueWidth(50.0f)
+			.Visibility_Lambda([HasSelection]() { return HasSelection() ? EVisibility::Visible : EVisibility::Collapsed; })
+		]
+		+ SOverlay::Slot()
+		[
+			MakeEmptyField(OutputAxisName)
+		]
+		),
+		EHeaderShrinkStage::Field, FieldMinWidth, FMargin(4.0f, 0.0f, 0.0f, 0.0f)));
+
+	if (bShowToolbar)
+	{
+		// Snapping toggles, each with a three dot dropdown for its step, as in the newer curve editor
+		AddSeparator();
+		auto MakeSnapItem = [this](const TSharedPtr<FUICommandInfo>& InToggleCommand, const FText& InMenuToolTip, TSharedRef<SWidget> (SCurveEditor::*InMakeMenu)())
+		{
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					MakeCommandButton(InToggleCommand, true)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SComboButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.HasDownArrow(false)
+					.ContentPadding(FMargin(0.0f, 2.0f))
+					.ToolTipText(InMenuToolTip)
+					.OnGetMenuContent(this, InMakeMenu)
+					.ButtonContent()
+					[
+						MakeHeaderIcon("Icons.EllipsisVerticalNarrow")
+					]
+				];
+		};
+		auto MakeSnapSubMenu = [this](TSharedPtr<FUICommandInfo> InToggleCommand, TSharedRef<SWidget> (SCurveEditor::*InMakeMenu)())
+		{
+			return FNewMenuDelegate::CreateLambda([this, InToggleCommand, InMakeMenu](FMenuBuilder& MenuBuilder)
+			{
+				MenuBuilder.AddMenuEntry(InToggleCommand);
+				MenuBuilder.AddWidget((this->*InMakeMenu)(), FText::GetEmpty(), true);
+			});
+		};
+
+		AddItem(AddHeaderItem(MakeSnapItem(CurveCommands.ToggleInputSnapping, LOCTEXT("TimeSnapMenuTooltip", "Time snapping step"), &SCurveEditor::MakeTimeSnapMenu),
+			EHeaderShrinkStage::Button, 0.0f, ButtonPadding, 4));
+		HeaderItems.Last().MenuLabel = LOCTEXT("TimeSnapMenu", "Time Snapping");
+		HeaderItems.Last().MenuIcon = "GenericCurveEditor.ToggleInputSnapping";
+		HeaderItems.Last().MenuSubMenu = MakeSnapSubMenu(CurveCommands.ToggleInputSnapping, &SCurveEditor::MakeTimeSnapMenu);
+
+		AddItem(AddHeaderItem(MakeSnapItem(CurveCommands.ToggleOutputSnapping, LOCTEXT("ValueSnapMenuTooltip", "Value snapping step"), &SCurveEditor::MakeValueSnapMenu),
+			EHeaderShrinkStage::Button, 0.0f, ButtonPadding, 3));
+		HeaderItems.Last().MenuLabel = LOCTEXT("ValueSnapMenu", "Value Snapping");
+		HeaderItems.Last().MenuIcon = "GenericCurveEditor.ToggleOutputSnapping";
+		HeaderItems.Last().MenuSubMenu = MakeSnapSubMenu(CurveCommands.ToggleOutputSnapping, &SCurveEditor::MakeValueSnapMenu);
+
+		// Tangents: the selected keys' interpolation (with its label, as in the newer curve editor), flatten and straighten
+		AddSeparator();
+		AddItem(AddHeaderItem(MakeHeaderCombo(
+			TAttribute<const FSlateBrush*>::CreateLambda([this]() -> const FSlateBrush*
+			{
+				bool bMixed = false;
+				const TSharedPtr<FUICommandInfo> Command = GetSelectedKeysInterpolationCommand(bMixed);
+				return Command.IsValid() ? Command->GetIcon().GetIcon()
+					: FAppStyle::GetBrush(bMixed ? "GenericCurveEditor.InterpolationMixed" : "GenericCurveEditor.InterpolationNoSelection");
+			}),
+			TAttribute<FText>::CreateLambda([this]()
+			{
+				bool bMixed = false;
+				const TSharedPtr<FUICommandInfo> Command = GetSelectedKeysInterpolationCommand(bMixed);
+				return Command.IsValid() ? Command->GetLabel()
+					: (bMixed ? LOCTEXT("InterpolationMixed", "Mixed") : LOCTEXT("InterpolationNoKeys", "No Keys"));
+			}),
+			LOCTEXT("TangentMenuTooltip", "Interpolation and tangent mode of the selected keys"),
+			FNewMenuDelegate::CreateSP(this, &SCurveEditor::FillTangentMenu)), EHeaderShrinkStage::Button, 0.0f, ButtonPadding, 6));
+		HeaderItems.Last().MenuLabel = LOCTEXT("TangentMenu", "Interpolation");
+		HeaderItems.Last().MenuIcon = "GenericCurveEditor.InterpolationCubicAuto";
+		HeaderItems.Last().MenuSubMenu = FNewMenuDelegate::CreateSP(this, &SCurveEditor::FillTangentMenu);
+
+		AddItem(AddHeaderItem(MakeCommandButton(CurveCommands.FlattenTangents, false), EHeaderShrinkStage::Button, 0.0f, ButtonPadding, 2));
+		HeaderItems.Last().MenuCommand = CurveCommands.FlattenTangents;
+		AddItem(AddHeaderItem(MakeCommandButton(CurveCommands.StraightenTangents, false), EHeaderShrinkStage::Button, 0.0f, ButtonPadding, 1));
+		HeaderItems.Last().MenuCommand = CurveCommands.StraightenTangents;
+
+		// Curve: extrapolation, bake and reduce
+		AddSeparator();
+		AddItem(AddHeaderItem(MakeHeaderCombo(FAppStyle::GetBrush("GenericCurveEditor.Curves"), TAttribute<FText>(), LOCTEXT("CurveMenuTooltip", "Curve options: extrapolation, bake and reduce"),
+			FNewMenuDelegate::CreateSP(this, &SCurveEditor::FillCurveMenu)), EHeaderShrinkStage::Button, 0.0f, ButtonPadding, 5));
+		HeaderItems.Last().MenuLabel = LOCTEXT("CurveMenu", "Curve");
+		HeaderItems.Last().MenuIcon = "GenericCurveEditor.Curves";
+		HeaderItems.Last().MenuSubMenu = FNewMenuDelegate::CreateSP(this, &SCurveEditor::FillCurveMenu);
+	}
+
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+		.Padding(FMargin(2.0f))
+		[
+			SNew(SHorizontalBox)
+
+			// Collapse to the read-only preview; pinned to the left edge at full size
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SBox)
+				.Visibility(this, &SCurveEditor::GetCollapseButtonVisibility)
+				[
+					MakeCollapseArrow("TreeArrow_Expanded", LOCTEXT("CollapseCurveEditorTooltip", "Collapse to a preview of the curve\nShift+click: collapse all the curves here\nRight-click: more options"))
+				]
+			]
+
+			// Everything that shrinks when the editor is narrow
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
+			[
+				ShrinkArea
+			]
+
+			// Overflow menu (three dots) for whatever has been hidden for lack of room
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SBox)
+				.Padding(FMargin(CONST_HeaderHelpPadding, 0.0f, 0.0f, 0.0f))
+				.Visibility_Lambda([this]()
+				{
+					EnsureHeaderLayout();
+					return bHeaderOverflowVisible ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				[
+					SAssignNew(HeaderOverflowButton, SComboButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.HasDownArrow(false)
+					.ContentPadding(FMargin(1.0f, 2.0f))
+					.ToolTipText(LOCTEXT("HeaderOverflowTooltip", "More options that don't fit at this size"))
+					.OnGetMenuContent(this, &SCurveEditor::MakeHeaderOverflowMenu)
+					.ButtonContent()
+					[
+						MakeHeaderIcon("Icons.EllipsisVerticalNarrow")
+					]
+				]
+			]
+
+			// Keyboard and mouse shortcuts, on hover; next to the expand button, and hidden first when the editor is narrow
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SBox)
+				.Padding(FMargin(CONST_HeaderHelpPadding, 0.0f, 0.0f, 0.0f))
+				.Visibility_Lambda([this]()
+				{
+					EnsureHeaderLayout();
+					return bHeaderHelpVisible ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				[
+					SAssignNew(HeaderHelpIcon, SImage)
+					.Image(FAppStyle::GetBrush("Icons.Help"))
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.ToolTip(MakeShortcutsToolTip())
+				]
+			]
+
+			// The expand button stays pinned to the right edge at full size
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+			[
+				SNew(SBox)
+				.Visibility(this, &SCurveEditor::GetExpandButtonVisibility)
+				[
+					MakeHeaderButton(MakeHeaderIcon("Icons.Fullscreen"),
+						LOCTEXT("ExpandCurveEditor", "Open in a larger curve editor window"),
+						FOnClicked::CreateSP(this, &SCurveEditor::OnExpandClicked))
+				]
+			]
+		];
+}
+
+TSharedRef<SToolTip> SCurveEditor::MakeShortcutsToolTip() const
+{
+	return SNew(SToolTip)
+		[
+			MakeShortcutsContent()
+		];
+}
+
+TSharedRef<SWidget> SCurveEditor::MakeShortcutsContent() const
+{
+	const FCurveEditorCommands& CurveCommands = FCurveEditorCommands::Get();
+	const FSlateFontInfo KeyFont = FAppStyle::GetFontStyle("NormalFontBold");
+	const FSlateFontInfo HeadingFont = FAppStyle::GetFontStyle("NormalFontBold");
+
+	// Show the current binding, so the list stays right if the user rebinds a command
+	auto Chord = [](const TSharedPtr<FUICommandInfo>& InCommand)
+	{
+		const TSharedRef<const FInputChord> ActiveChord = InCommand->GetFirstValidChord();
+		return ActiveChord->IsValidChord() ? ActiveChord->GetInputText() : LOCTEXT("ShortcutUnbound", "(unbound)");
+	};
+
+	TSharedRef<SGridPanel> Grid = SNew(SGridPanel).FillColumn(1, 1.0f);
+	int32 Row = 0;
+	auto AddHeading = [&Grid, &Row, &HeadingFont](const FText& InHeading)
+	{
+		Grid->AddSlot(0, Row++).ColumnSpan(2).Padding(FMargin(0.0f, Row > 1 ? 8.0f : 0.0f, 0.0f, 2.0f))
+		[
+			SNew(STextBlock).Text(InHeading).Font(HeadingFont)
+		];
+	};
+	auto AddShortcut = [&Grid, &Row, &KeyFont](const FText& InKeys, const FText& InAction)
+	{
+		Grid->AddSlot(0, Row).Padding(FMargin(0.0f, 1.0f, 16.0f, 1.0f))
+		[
+			SNew(STextBlock).Text(InKeys).Font(KeyFont)
+		];
+		Grid->AddSlot(1, Row++).Padding(FMargin(0.0f, 1.0f))
+		[
+			SNew(STextBlock).Text(InAction)
+		];
+	};
+	auto AddCommand = [&AddShortcut, &Chord](const TSharedPtr<FUICommandInfo>& InCommand)
+	{
+		AddShortcut(Chord(InCommand), InCommand->GetDescription());
+	};
+
+	AddHeading(LOCTEXT("ShortcutsSelecting", "Selecting and adding keys"));
+	AddShortcut(LOCTEXT("ShortcutClick", "Click"), LOCTEXT("ShortcutClickAction", "Select a key or tangent (click empty space to deselect)"));
+	AddShortcut(LOCTEXT("ShortcutCtrlClick", "Ctrl+Click"), LOCTEXT("ShortcutCtrlClickAction", "Add a key to, or remove it from, the selection"));
+	AddShortcut(LOCTEXT("ShortcutShiftClickKey", "Shift+Click a key"), LOCTEXT("ShortcutShiftClickKeyAction", "Add a key to the selection"));
+	AddShortcut(LOCTEXT("ShortcutDragEmpty", "Drag empty space"), LOCTEXT("ShortcutDragEmptyAction", "Box select (Shift or Ctrl to toggle keys in the box)"));
+	AddShortcut(LOCTEXT("ShortcutDoubleClick", "Double-click"), LOCTEXT("ShortcutDoubleClickAction", "Add a key (Shift+Click empty space does the same)"));
+	AddShortcut(LOCTEXT("ShortcutDelete", "Delete"), LOCTEXT("ShortcutDeleteAction", "Delete the selected keys"));
+
+	AddHeading(LOCTEXT("ShortcutsMoving", "Moving keys"));
+	AddShortcut(LOCTEXT("ShortcutDragKey", "Drag a key"), LOCTEXT("ShortcutDragKeyAction", "Move the selected keys"));
+	AddShortcut(LOCTEXT("ShortcutShiftDragKey", "Shift+Drag a key"), LOCTEXT("ShortcutShiftDragKeyAction", "Move only horizontally or only vertically (whichever way you drag first)"));
+	AddShortcut(LOCTEXT("ShortcutDragTangent", "Drag a tangent handle"), LOCTEXT("ShortcutDragTangentAction", "Change the tangent"));
+
+	AddHeading(LOCTEXT("ShortcutsTangents", "Interpolation and tangents (selected keys)"));
+	AddCommand(CurveCommands.InterpolationCubicAuto);
+	AddCommand(CurveCommands.InterpolationCubicUser);
+	AddCommand(CurveCommands.InterpolationCubicBreak);
+	AddCommand(CurveCommands.InterpolationLinear);
+	AddCommand(CurveCommands.InterpolationConstant);
+	AddCommand(CurveCommands.FlattenTangents);
+	AddCommand(CurveCommands.InterpolationCubicSmartAuto);
+
+	AddHeading(LOCTEXT("ShortcutsView", "View"));
+	AddShortcut(LOCTEXT("ShortcutWheel", "Mouse wheel"), LOCTEXT("ShortcutWheelAction", "Zoom"));
+	AddShortcut(LOCTEXT("ShortcutRightDrag", "Right-drag"), LOCTEXT("ShortcutRightDragAction", "Pan"));
+	if (Settings && Settings->InlineMiddleMouseAction == EInlineCurveEditorMiddleMouseAction::Pan)
+	{
+		AddShortcut(LOCTEXT("ShortcutMiddleDrag", "Middle-drag"), LOCTEXT("ShortcutMiddleDragAction", "Pan (see Editor Preferences > Curve Editor)"));
+	}
+	AddShortcut(LOCTEXT("ShortcutAltRightDrag", "Alt+Right-drag"), LOCTEXT("ShortcutAltRightDragAction", "Zoom"));
+	AddCommand(CurveCommands.ZoomToFit);
+	AddShortcut(LOCTEXT("ShortcutRightClick", "Right-click"), LOCTEXT("ShortcutRightClickAction", "Key or curve options (interpolation, extrapolation, bake, reduce...)"));
+
+	AddHeading(LOCTEXT("ShortcutsEditing", "Editing"));
+	AddShortcut(Chord(FGenericCommands::Get().Undo), LOCTEXT("ShortcutUndoAction", "Undo"));
+	AddShortcut(Chord(FGenericCommands::Get().Redo), LOCTEXT("ShortcutRedoAction", "Redo"));
+
+	return SNew(SBox)
+		.Padding(FMargin(4.0f))
+		[
+			Grid
+		];
+}
+
+FReply SCurveEditor::ZoomToFitAllClicked()
+{
+	ZoomToFit(true);
+	return FReply::Handled();
+}
+
+FReply SCurveEditor::OnExpandClicked()
+{
+	if (OnExpand.IsBound())
+	{
+		OnExpand.Execute();
+	}
+	else
+	{
+		OpenPopOutEditor();
+	}
+	return FReply::Handled();
+}
+
+void SCurveEditor::OpenPopOutEditor()
+{
+	using namespace UE::CurveEditor::Private;
+
+	if (!CurveOwner)
+	{
+		return;
+	}
+
+	// Already open (possibly by a previous instance of our host): re-attach and bring it to the front
+	TSharedPtr<FCurveEditorPopOutProxy> ExistingProxy = AttachedPopOut.Pin();
+	if (!ExistingProxy.IsValid() && !PopOutId.IsEmpty())
+	{
+		ExistingProxy = GetPopOutRegistry().FindRef(PopOutId).Pin();
+	}
+	if (ExistingProxy.IsValid())
+	{
+		if (TSharedPtr<SWindow> Window = ExistingProxy->Window.Pin())
+		{
+			ExistingProxy->Attach(CurveOwner, bCanEditTrack);
+			AttachedPopOut = ExistingProxy;
+			Window->BringToFront();
+			return;
+		}
+	}
+
+	TSharedRef<FCurveEditorPopOutProxy> Proxy = MakeShared<FCurveEditorPopOutProxy>(CurveOwner, bCanEditTrack);
+	AttachedPopOut = Proxy;
+	if (!PopOutId.IsEmpty())
+	{
+		GetPopOutRegistry().Add(PopOutId, Proxy);
+	}
+
+	const FVector2f WindowSize(800.0f, 500.0f);
+	const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
+	const FSlateRect Anchor(CursorPos.X, CursorPos.Y, CursorPos.X, CursorPos.Y);
+	const FVector2f SummonLocation = FSlateApplication::Get().CalculatePopupWindowPosition(Anchor, WindowSize, true, FVector2f::ZeroVector, Orient_Horizontal);
+
+	TSharedRef<SWindow> Window = SNew(SWindow)
+		.Title(FText::Format(LOCTEXT("PopOutWindowTitle", "{0} - Curve Editor"), OutputAxisName))
+		.ClientSize(WindowSize)
+		.ScreenPosition(SummonLocation)
+		.AutoCenter(EAutoCenter::None)
+		.SupportsMaximize(true)
+		.SupportsMinimize(false)
+		.SizingRule(ESizingRule::UserSized);
+
+	TOptional<FString> XAxis, YAxis;
+	XAxis = InputAxisName.ToString();
+	YAxis = OutputAxisName.ToString();
+
+	Window->SetContent(
+		SNew(SCurveEditorPopOut, Proxy)
+		.XAxisName(XAxis)
+		.YAxisName(YAxis));
+
+	const FString Id = PopOutId;
+	Window->SetOnWindowClosed(FOnWindowClosed::CreateLambda([Id](const TSharedRef<SWindow>&)
+	{
+		if (!Id.IsEmpty())
+		{
+			GetPopOutRegistry().Remove(Id);
+		}
+	}));
+
+	if (TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().FindWidgetWindow(AsShared()))
+	{
+		FSlateApplication::Get().AddWindowAsNativeChild(Window, ParentWindow.ToSharedRef());
+	}
+	else
+	{
+		FSlateApplication::Get().AddWindow(Window);
+	}
+
+	Proxy->Window = Window;
+}
+
+EVisibility SCurveEditor::GetExpandButtonVisibility() const
+{
+	return bShowExpandButton && CurveOwner ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SCurveEditor::GetCollapseButtonVisibility() const
+{
+	return bAllowCollapse ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+FReply SCurveEditor::OnToggleCollapsedClicked()
+{
+	// Shift+click applies to every curve in the group, matching shift+click on details panel and tree view arrows
+	if (FSlateApplication::Get().GetModifierKeys().IsShiftDown())
+	{
+		SetGroupCollapsed(!bCollapsed);
+	}
+	else
+	{
+		SetCollapsed(!bCollapsed);
+	}
+	return FReply::Handled();
+}
+
+void SCurveEditor::SetGroupCollapsed(bool bInCollapsed)
+{
+	const TArray<TWeakPtr<SCurveEditor>>* Group = CollapseGroupId.IsEmpty() ? nullptr : UE::CurveEditor::Private::GetCollapseGroups().Find(CollapseGroupId);
+	if (!Group)
+	{
+		SetCollapsed(bInCollapsed);
+		return;
+	}
+
+	// Copy, since collapsing can cause hosts to rebuild their UI (and so change the group)
+	const TArray<TWeakPtr<SCurveEditor>> Members = *Group;
+	for (const TWeakPtr<SCurveEditor>& Member : Members)
+	{
+		if (const TSharedPtr<SCurveEditor> Editor = Member.Pin())
+		{
+			Editor->SetCollapsed(bInCollapsed);
+		}
+	}
+}
+
+TSharedRef<SWidget> SCurveEditor::MakeCollapseArrow(const FName& InIconName, const FText& InToolTip)
+{
+	// The border receives the right-clicks the button doesn't handle
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::GetNoBrush())
+		.Padding(0.0f)
+		.OnMouseButtonUp(this, &SCurveEditor::OnCollapseArrowMouseButtonUp)
+		[
+			MakeHeaderButton(
+				SNew(SImage).Image(FAppStyle::GetBrush(InIconName)).ColorAndOpacity(FSlateColor::UseForeground()),
+				InToolTip,
+				FOnClicked::CreateSP(this, &SCurveEditor::OnToggleCollapsedClicked))
+		];
+}
+
+FReply SCurveEditor::OnCollapseArrowMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (InMouseEvent.GetEffectingButton() != EKeys::RightMouseButton)
+	{
+		return FReply::Unhandled();
+	}
+
+	TWeakPtr<SCurveEditor> WeakThis = SharedThis(this);
+	auto SetCurves = [WeakThis](bool bInCollapsed)
+	{
+		if (const TSharedPtr<SCurveEditor> This = WeakThis.Pin())
+		{
+			This->SetGroupCollapsed(bInCollapsed);
+		}
+	};
+	auto SetRows = [WeakThis](bool bInExpanded)
+	{
+		if (const TSharedPtr<SCurveEditor> This = WeakThis.Pin())
+		{
+			This->OnSetGroupRowsExpanded.ExecuteIfBound(bInExpanded);
+		}
+	};
+
+	FMenuBuilder MenuBuilder(true, nullptr);
+	MenuBuilder.BeginSection("Curves", LOCTEXT("CollapseMenuCurves", "Curves"));
+	MenuBuilder.AddMenuEntry(LOCTEXT("ExpandAllCurves", "Expand All Curves"), LOCTEXT("ExpandAllCurvesTooltip", "Expand all of the curve editors here (same as shift+click)"),
+		FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([SetCurves]() { SetCurves(false); })));
+	MenuBuilder.AddMenuEntry(LOCTEXT("CollapseAllCurves", "Collapse All Curves"), LOCTEXT("CollapseAllCurvesTooltip", "Collapse all of the curve editors here to previews"),
+		FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([SetCurves]() { SetCurves(true); })));
+	MenuBuilder.EndSection();
+
+	if (OnSetGroupRowsExpanded.IsBound())
+	{
+		MenuBuilder.BeginSection("ExternalCurves", LOCTEXT("CollapseMenuExternalCurves", "External Curves"));
+		MenuBuilder.AddMenuEntry(LOCTEXT("ShowAllExternalCurves", "Show All External Curves"), LOCTEXT("ShowAllExternalCurvesTooltip", "Expand the rows of all of the curves here, showing their External Curve settings"),
+			FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([SetRows]() { SetRows(true); })));
+		MenuBuilder.AddMenuEntry(LOCTEXT("HideAllExternalCurves", "Hide All External Curves"), LOCTEXT("HideAllExternalCurvesTooltip", "Collapse the rows of all of the curves here, hiding their External Curve settings"),
+			FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([SetRows]() { SetRows(false); })));
+		MenuBuilder.EndSection();
+
+		MenuBuilder.BeginSection("Everything", LOCTEXT("CollapseMenuEverything", "Both"));
+		MenuBuilder.AddMenuEntry(LOCTEXT("ExpandEverything", "Expand Everything"), LOCTEXT("ExpandEverythingTooltip", "Expand all of the curve editors here and show their External Curve settings"),
+			FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([SetCurves, SetRows]() { SetCurves(false); SetRows(true); })));
+		MenuBuilder.AddMenuEntry(LOCTEXT("CollapseEverything", "Collapse Everything"), LOCTEXT("CollapseEverythingTooltip", "Collapse all of the curve editors here and hide their External Curve settings"),
+			FSlateIcon(), FUIAction(FExecuteAction::CreateLambda([SetCurves, SetRows]() { SetCurves(true); SetRows(false); })));
+		MenuBuilder.EndSection();
+	}
+
+	const FWidgetPath WidgetPath = InMouseEvent.GetEventPath() != nullptr ? *InMouseEvent.GetEventPath() : FWidgetPath();
+	FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuBuilder.MakeWidget(), InMouseEvent.GetScreenSpacePosition(), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+	return FReply::Handled();
+}
+
+void SCurveEditor::SetCollapsed(bool bInCollapsed)
+{
+	bInCollapsed = bInCollapsed && bAllowCollapse;
+	if (bCollapsed == bInCollapsed)
+	{
+		return;
+	}
+
+	bCollapsed = bInCollapsed;
+	if (!CollapsedStateKey.IsEmpty())
+	{
+		UE::CurveEditor::Private::GetCollapsedStates().FindOrAdd(CollapsedStateKey).bCollapsed = bCollapsed;
+	}
+
+	if (bCollapsed)
+	{
+		// Nothing is editable while collapsed
+		DragState = EDragState::None;
+		CurveToolTip.Reset();
+		SetToolTip(CurveToolTip);
+	}
+
+	Invalidate(EInvalidateWidgetReason::Layout);
+	OnCollapsedChanged.ExecuteIfBound(bCollapsed);
+}
+
+int32 SCurveEditor::PaintCollapsed(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	const ESlateDrawEffect DrawEffects = ShouldBeEnabled(bParentEnabled) ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
+	const FGeometry PreviewGeometry = GetCurveAreaGeometry(AllottedGeometry);
+	const FVector2f PreviewSize = PreviewGeometry.GetLocalSize();
+
+	FSlateDrawElement::MakeBox(OutDrawElements, LayerId, PreviewGeometry.ToPaintGeometry(), FAppStyle::GetBrush("WhiteTexture"), DrawEffects,
+		FStyleColors::Panel.GetColor(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint());
+
+	// Frame all keys, independent of the expanded editor's view, with a small inset so the line doesn't touch the edges
+	float MinInput, MaxInput, MinOutput, MaxOutput;
+	if (!GetFramingRange(true, true, MinInput, MaxInput))
+	{
+		MinInput = 0.0f;
+		MaxInput = CONST_DefaultZoomRange;
+	}
+	if (!GetFramingRange(false, true, MinOutput, MaxOutput))
+	{
+		MinOutput = 0.0f;
+		MaxOutput = CONST_DefaultZoomRange;
+	}
+	const float Inset = 3.0f;
+	const float InputPad = (MaxInput - MinInput) * Inset / FMath::Max(PreviewSize.X - 2.0f * Inset, 1.0f);
+	const float OutputPad = (MaxOutput - MinOutput) * Inset / FMath::Max(PreviewSize.Y - 2.0f * Inset, 1.0f);
+	FTrackScaleInfo ScaleInfo(MinInput - InputPad, MaxInput + InputPad, MinOutput - OutputPad, MaxOutput + OutputPad, PreviewSize);
+
+	// Always draw the lines, even for color curves normally shown as a gradient, so the preview is never empty
+	const int32 CurveLayerId = LayerId + 1;
+	OutDrawElements.PushClip(FSlateClippingZone(PreviewGeometry));
+	for (const TSharedPtr<FCurveViewModel>& CurveViewModel : CurveViewModels)
+	{
+		if (CurveViewModel->bIsVisible)
+		{
+			PaintCurve(CurveViewModel, PreviewGeometry, ScaleInfo, OutDrawElements, CurveLayerId, MyCullingRect, DrawEffects, InWidgetStyle, false);
+		}
+	}
+
+	// Small (non-interactive) markers where the keys are
+	const FSlateBrush* KeyBrush = FAppStyle::GetBrush("CurveEd.CurveKey");
+	const FVector2f KeyMarkerSize(5.0f, 5.0f);
+	for (const TSharedPtr<FCurveViewModel>& CurveViewModel : CurveViewModels)
+	{
+		if (CurveViewModel->bIsVisible)
+		{
+			const FRealCurve* Curve = CurveViewModel->CurveInfo.CurveToEdit;
+			const FLinearColor KeyColor = InWidgetStyle.GetColorAndOpacityTint() * CurveViewModel->Color;
+			for (auto It = Curve->GetKeyHandleIterator(); It; ++It)
+			{
+				const FVector2f KeyLocation(ScaleInfo.InputToLocalX(Curve->GetKeyTime(*It)), ScaleInfo.OutputToLocalY(Curve->GetKeyValue(*It)));
+				FSlateDrawElement::MakeBox(OutDrawElements, CurveLayerId + 1,
+					PreviewGeometry.ToPaintGeometry(KeyMarkerSize, FSlateLayoutTransform(KeyLocation - 0.5f * KeyMarkerSize)),
+					KeyBrush, DrawEffects, KeyBrush->GetTint(InWidgetStyle) * KeyColor);
+			}
+		}
+	}
+	OutDrawElements.PopClip();
+
+	// The expand arrow
+	return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, CurveLayerId + 2, InWidgetStyle, bParentEnabled);
+}
+
+FVector2f SCurveEditor::GetCurveAreaOffset() const
+{
+	if (bCollapsed)
+	{
+		return FVector2f(CONST_CollapsedArrowWidth, CONST_CollapsedVerticalPadding);
+	}
+
+	const float HeaderHeight = HeaderWidget.IsValid() ? HeaderWidget->GetDesiredSize().Y : 0.0f;
+	const float ValueGutter = bDrawOutputGridNumbers ? CONST_ValueGutterWidth : 0.0f;
+	return FVector2f(ValueGutter, HeaderHeight);
+}
+
+FGeometry SCurveEditor::GetCurveAreaGeometry(const FGeometry& InWidgetGeometry) const
+{
+	const FVector2f Offset = GetCurveAreaOffset();
+	const float InputGutter = bCollapsed ? CONST_CollapsedVerticalPadding : (bDrawInputGridNumbers ? CONST_InputGutterHeight : 0.0f);
+	const FVector2f Size(
+		FMath::Max(InWidgetGeometry.GetLocalSize().X - Offset.X, 1.0f),
+		FMath::Max(InWidgetGeometry.GetLocalSize().Y - Offset.Y - InputGutter, 1.0f));
+	return InWidgetGeometry.MakeChild(Size, FSlateLayoutTransform(Offset));
+}
+
+FTrackScaleInfo SCurveEditor::MakeScaleInfo(const FVector2f& InCurveAreaSize) const
+{
+	// The full editor style uses the same framing padding as the newer curve editor (Editor Preferences > Curve Editor > Frame
+	// Input/Output Padding); the compact editors use a smaller fixed inset. Never more than a quarter of the area.
+	const float PaddingX = bFullEditorStyle && Settings ? float(Settings->GetFrameInputPadding()) : CONST_CurveInset;
+	const float PaddingY = bFullEditorStyle && Settings ? float(Settings->GetFrameOutputPadding()) : CONST_CurveInset;
+	const float InsetX = FMath::Min(PaddingX, InCurveAreaSize.X * 0.25f);
+	const float InsetY = FMath::Min(PaddingY, InCurveAreaSize.Y * 0.25f);
+
+	const float MinInput = ViewMinInput.Get();
+	const float MaxInput = ViewMaxInput.Get();
+	const float MinOutput = ViewMinOutput.Get();
+	const float MaxOutput = ViewMaxOutput.Get();
+
+	// Convert the pixel inset to curve units so the view range maps to the inset rectangle
+	const float InputPad = (MaxInput - MinInput) * InsetX / FMath::Max(InCurveAreaSize.X - 2.0f * InsetX, 1.0f);
+	const float OutputPad = (MaxOutput - MinOutput) * InsetY / FMath::Max(InCurveAreaSize.Y - 2.0f * InsetY, 1.0f);
+
+	return FTrackScaleInfo(MinInput - InputPad, MaxInput + InputPad, MinOutput - OutputPad, MaxOutput + OutputPad, InCurveAreaSize);
+}
+
+FMargin SCurveEditor::GetGradientEditorPadding() const
+{
+	// Right of the value gutter and above the time labels, so it spans exactly the curve area's width
+	const float InputGutter = bDrawInputGridNumbers ? CONST_InputGutterHeight : 0.0f;
+	return FMargin(GetCurveAreaOffset().X, 0.0f, 0.0f, InputGutter);
+}
+
+float SCurveEditor::GetGradientViewMinInput() const
+{
+	// The gradient is drawn inset from the curve area's edge by its border and half a stop handle. Give it the times the curve
+	// area shows at those pixels, so a stop and a key at the same time line up (last tick's geometry, as for the header).
+	const FVector2f AreaSize = GetCurveAreaGeometry(GetTickSpaceGeometry()).GetLocalSize();
+	return MakeScaleInfo(AreaSize).LocalXToInput(CONST_GradientBorderPadding + 0.5f * SColorGradientEditor::GetStopHandleWidth());
+}
+
+float SCurveEditor::GetGradientViewMaxInput() const
+{
+	const FVector2f AreaSize = GetCurveAreaGeometry(GetTickSpaceGeometry()).GetLocalSize();
+	return MakeScaleInfo(AreaSize).LocalXToInput(AreaSize.X - CONST_GradientBorderPadding - 0.5f * SColorGradientEditor::GetStopHandleWidth());
 }
 
 TSharedRef<SWidget> SCurveEditor::CreateCurveSelectionWidget() const
@@ -695,6 +2427,10 @@ void SCurveEditor::PushKeyMenu(const FGeometry& InMyGeometry, const FPointerEven
 
 FVector2D SCurveEditor::ComputeDesiredSize( float ) const
 {
+	if (bCollapsed)
+	{
+		return FVector2D(DesiredSize.Get().X, CONST_CollapsedHeight);
+	}
 	return DesiredSize.Get();
 }
 
@@ -760,108 +2496,133 @@ bool SCurveEditor::GetInputEditEnabled() const
 
 int32 SCurveEditor::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
+	if (bCollapsed)
+	{
+		return PaintCollapsed(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+	}
+
 	// Rendering info
 	bool bEnabled = ShouldBeEnabled( bParentEnabled );
 	ESlateDrawEffect DrawEffects = bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
-	const FSlateBrush* TimelineAreaBrush = FAppStyle::GetBrush("CurveEd.TimelineArea");
 	const FSlateBrush* WhiteBrush = FAppStyle::GetBrush("WhiteTexture");
 
-	FGeometry CurveAreaGeometry = AllottedGeometry;
+	// Curves are drawn below the header and inside the axis label gutters
+	const FGeometry CurveAreaGeometry = GetCurveAreaGeometry(AllottedGeometry);
+	const FVector2f CurveAreaSize = CurveAreaGeometry.GetLocalSize();
 
 	// Positioning info
-	FTrackScaleInfo ScaleInfo(ViewMinInput.Get(),  ViewMaxInput.Get(), ViewMinOutput.Get(), ViewMaxOutput.Get(), CurveAreaGeometry.GetLocalSize());
+	FTrackScaleInfo ScaleInfo = MakeScaleInfo(CurveAreaSize);
 
-	if (FMath::IsNearlyEqual(ViewMinInput.Get(), ViewMaxInput.Get()) || FMath::IsNearlyEqual(ViewMinOutput.Get(), ViewMaxOutput.Get()))
+	int32 ChildrenLayerId = LayerId;
+	if (!FMath::IsNearlyEqual(ViewMinInput.Get(), ViewMaxInput.Get()) && !FMath::IsNearlyEqual(ViewMinOutput.Get(), ViewMaxOutput.Get()))
 	{
-		return 0;
-	}
-
-	// Draw background to indicate valid timeline area
-	float ZeroInputX = ScaleInfo.InputToLocalX(0.f);
-	float ZeroOutputY = ScaleInfo.OutputToLocalY(0.f);
-
-	// timeline background
-	int32 BackgroundLayerId = LayerId;
-	float TimelineMaxX = ScaleInfo.InputToLocalX(TimelineLength.Get());
-	FSlateDrawElement::MakeBox
-		(
-		OutDrawElements,
-		BackgroundLayerId,
-		CurveAreaGeometry.ToPaintGeometry(FVector2D(TimelineMaxX - ZeroInputX, CurveAreaGeometry.GetLocalSize().Y), FSlateLayoutTransform(FVector2D(ZeroInputX, 0.f))),
-		TimelineAreaBrush,
-		DrawEffects,
-		TimelineAreaBrush->GetTint(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint()
-		);
-
-	// grid lines.
-	int32 GridLineLayerId = BackgroundLayerId + 1;
-	PaintGridLines(CurveAreaGeometry, ScaleInfo, OutDrawElements, GridLineLayerId, MyCullingRect, DrawEffects);
-
-	// time=0 line
-	int32 ZeroLineLayerId = GridLineLayerId + 1;
-	TArray<FVector2D> ZeroLinePoints;
-	ZeroLinePoints.Add( FVector2D( ZeroInputX, 0 ) );
-	ZeroLinePoints.Add( FVector2D( ZeroInputX, CurveAreaGeometry.GetLocalSize().Y ) );
-	FSlateDrawElement::MakeLines(
-		OutDrawElements,
-		ZeroLineLayerId,
-		AllottedGeometry.ToPaintGeometry(),
-		ZeroLinePoints,
-		DrawEffects,
-		FLinearColor::White,
-		false );
-
-	// value=0 line
-	if( AreCurvesVisible() )
-	{
+		// Curve area background
+		int32 BackgroundLayerId = LayerId;
 		FSlateDrawElement::MakeBox
-		(
+			(
 			OutDrawElements,
-			ZeroLineLayerId,
-			CurveAreaGeometry.ToPaintGeometry( FVector2D(CurveAreaGeometry.Size.X, 1), FSlateLayoutTransform(FVector2D(0.f, ZeroOutputY)) ),
+			BackgroundLayerId,
+			CurveAreaGeometry.ToPaintGeometry(),
 			WhiteBrush,
 			DrawEffects,
-			WhiteBrush->GetTint( InWidgetStyle ) * InWidgetStyle.GetColorAndOpacityTint()
-		);
-	}
+			(bFullEditorStyle ? FStyleColors::Panel.GetColor(InWidgetStyle) : CONST_CurveAreaColor) * InWidgetStyle.GetColorAndOpacityTint()
+			);
 
-	int32 LockedCurveLayerID = ZeroLineLayerId + 1;
-	int32 CurveLayerId = LockedCurveLayerID + 1;
+		OutDrawElements.PushClip(FSlateClippingZone(CurveAreaGeometry));
 
-	int32 KeyLayerId = CurveLayerId + 1;
-	int32 SelectedKeyLayerId = KeyLayerId + 1;
+		// Draw background to indicate valid timeline area
+		float ZeroInputX = ScaleInfo.InputToLocalX(0.f);
 
-	bool bAnyCurveViewModelsSelected = AnyCurveViewModelsSelected();
+		// timeline background
+		float TimelineMaxX = ScaleInfo.InputToLocalX(TimelineLength.Get());
+		FSlateDrawElement::MakeBox
+			(
+			OutDrawElements,
+			BackgroundLayerId,
+			CurveAreaGeometry.ToPaintGeometry(FVector2D(TimelineMaxX - ZeroInputX, CurveAreaSize.Y), FSlateLayoutTransform(FVector2D(ZeroInputX, 0.f))),
+			WhiteBrush,
+			DrawEffects,
+			CONST_TimelineAreaTint * InWidgetStyle.GetColorAndOpacityTint()
+			);
 
-	if( AreCurvesVisible() )
-	{
-		//Paint the curves, unlocked curves will be on top
-		for ( auto CurveViewModel : CurveViewModels )
+		// grid lines.
+		int32 GridLineLayerId = BackgroundLayerId + 1;
+		PaintGridLines(CurveAreaGeometry, ScaleInfo, OutDrawElements, GridLineLayerId, MyCullingRect, DrawEffects);
+
+		// Zero lines (the full editor has none: as in the newer curve editor, zero is just a grid line when it falls on the grid)
+		int32 ZeroLineLayerId = GridLineLayerId + 1;
+		if (!bFullEditorStyle)
 		{
-			if (CurveViewModel->bIsVisible)
+			// time=0 line
+			TArray<FVector2D> ZeroLinePoints;
+			ZeroLinePoints.Add(FVector2D(ZeroInputX, 0));
+			ZeroLinePoints.Add(FVector2D(ZeroInputX, CurveAreaSize.Y));
+			FSlateDrawElement::MakeLines(OutDrawElements, ZeroLineLayerId, CurveAreaGeometry.ToPaintGeometry(), ZeroLinePoints, DrawEffects, FLinearColor::White, false);
+
+			// value=0 line
+			if (AreCurvesVisible())
 			{
-				PaintCurve(CurveViewModel, CurveAreaGeometry, ScaleInfo, OutDrawElements, CurveViewModel->bIsLocked ? LockedCurveLayerID : CurveLayerId, MyCullingRect, DrawEffects, InWidgetStyle, bAnyCurveViewModelsSelected);
+				FSlateDrawElement::MakeBox(OutDrawElements, ZeroLineLayerId,
+					CurveAreaGeometry.ToPaintGeometry(FVector2D(CurveAreaSize.X, 1), FSlateLayoutTransform(FVector2D(0.f, ScaleInfo.OutputToLocalY(0.f)))),
+					WhiteBrush, DrawEffects, WhiteBrush->GetTint(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint());
 			}
 		}
 
-		//Paint the keys on top of the curve
-		for (auto CurveViewModel : CurveViewModels)
+		int32 LockedCurveLayerID = ZeroLineLayerId + 1;
+		int32 CurveLayerId = LockedCurveLayerID + 1;
+
+		int32 KeyLayerId = CurveLayerId + 1;
+		int32 SelectedKeyLayerId = KeyLayerId + 1;
+
+		bool bAnyCurveViewModelsSelected = AnyCurveViewModelsSelected();
+
+		if( AreCurvesVisible() )
 		{
-			if (CurveViewModel->bIsVisible)
+			//Paint the curves, unlocked curves will be on top
+			for ( auto CurveViewModel : CurveViewModels )
 			{
-				PaintKeys(CurveViewModel, ScaleInfo, OutDrawElements, KeyLayerId, SelectedKeyLayerId, CurveAreaGeometry, MyCullingRect, DrawEffects, InWidgetStyle, bAnyCurveViewModelsSelected);
+				if (CurveViewModel->bIsVisible)
+				{
+					PaintCurve(CurveViewModel, CurveAreaGeometry, ScaleInfo, OutDrawElements, CurveViewModel->bIsLocked ? LockedCurveLayerID : CurveLayerId, MyCullingRect, DrawEffects, InWidgetStyle, bAnyCurveViewModelsSelected);
+				}
+			}
+
+			//Paint the keys on top of the curve
+			for (auto CurveViewModel : CurveViewModels)
+			{
+				if (CurveViewModel->bIsVisible)
+				{
+					PaintKeys(CurveViewModel, ScaleInfo, OutDrawElements, KeyLayerId, SelectedKeyLayerId, CurveAreaGeometry, MyCullingRect, DrawEffects, InWidgetStyle, bAnyCurveViewModelsSelected);
+				}
 			}
 		}
+
+		OutDrawElements.PopClip();
+
+		// Curve area border (the full editor has none, as in the newer curve editor)
+		if (!bFullEditorStyle)
+		{
+			TArray<FVector2D> BorderPoints;
+			BorderPoints.Add(FVector2D(0.f, 0.f));
+			BorderPoints.Add(FVector2D(CurveAreaSize.X, 0.f));
+			BorderPoints.Add(FVector2D(CurveAreaSize.X, CurveAreaSize.Y));
+			BorderPoints.Add(FVector2D(0.f, CurveAreaSize.Y));
+			BorderPoints.Add(FVector2D(0.f, 0.f));
+			FSlateDrawElement::MakeLines(OutDrawElements, SelectedKeyLayerId, CurveAreaGeometry.ToPaintGeometry(), BorderPoints, DrawEffects, FLinearColor(1.0f, 1.0f, 1.0f, 0.1f), false);
+		}
+
+		PaintAxisLabels(AllottedGeometry, CurveAreaGeometry, ScaleInfo, OutDrawElements, SelectedKeyLayerId, DrawEffects);
+
+		ChildrenLayerId = SelectedKeyLayerId + 1;
 	}
 
-	// Paint children
-	int32 ChildrenLayerId = SelectedKeyLayerId + 1;
-	int32 MarqueeLayerId = SCompoundWidget::OnPaint(Args, CurveAreaGeometry, MyCullingRect, OutDrawElements, ChildrenLayerId, InWidgetStyle, bParentEnabled);
+	// Paint children (header, curve selector, gradient editor)
+	int32 MarqueeLayerId = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, ChildrenLayerId, InWidgetStyle, bParentEnabled);
 
 	// Paint marquee
 	if (DragState == EDragState::MarqueeSelect)
 	{
-		PaintMarquee(AllottedGeometry, MyCullingRect, OutDrawElements, MarqueeLayerId);
+		PaintMarquee(CurveAreaGeometry, MyCullingRect, OutDrawElements, MarqueeLayerId);
 	}
 
 	return MarqueeLayerId + 1;
@@ -874,6 +2635,9 @@ void SCurveEditor::PaintCurve(TSharedPtr<FCurveViewModel> CurveViewModel, const 
 	{
 		if (bDrawCurve)
 		{
+			// Full editor style, as in the newer curve editor: 2px lines, thicker for the curve under the mouse. Compact editors: 1px.
+			const float Thickness = !bFullEditorStyle ? 1.0f : (HoveredCurveViewModel.Pin() == CurveViewModel ? 3.5f : 2.0f);
+
 			FLinearColor Color = InWidgetStyle.GetColorAndOpacityTint() * CurveViewModel->Color;
 
 			// Fade out curves that are not selected.
@@ -902,7 +2666,7 @@ void SCurveEditor::PaintCurve(TSharedPtr<FCurveViewModel> CurveViewModel, const 
 				LinePoints.Add(FVector2D(0.0f, Y));
 				LinePoints.Add(FVector2D(AllottedGeometry.GetLocalSize().X, Y));
 
-				FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, Color);
+				FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, Color, true, Thickness);
 				LinePoints.Empty();
 			}
 			else
@@ -919,23 +2683,49 @@ void SCurveEditor::PaintCurve(TSharedPtr<FCurveViewModel> CurveViewModel, const 
 					Key_TimeValuePairs.Emplace(Curve->GetKeyTimeValuePair(KeyHandle));
 				}
 
-				//Add arrive and exit lines
+				//Add arrive and exit lines, following the curve's pre- and post-infinity extrapolation
 				{
 					float ArriveX = ScaleInfo.InputToLocalX(Key_TimeValuePairs[0].Key);
 					float ArriveY = ScaleInfo.OutputToLocalY(Key_TimeValuePairs[0].Value);
 					float LeaveY  = ScaleInfo.OutputToLocalY(Key_TimeValuePairs.Last().Value);
 					float LeaveX  = ScaleInfo.InputToLocalX(Key_TimeValuePairs.Last().Key);
+					const float WidgetWidth = AllottedGeometry.GetLocalSize().X;
+
+					// Samples the curve a pixel apart between two on-screen X positions (clamped to the widget)
+					auto AddExtrapolatedPoints = [Curve, &ScaleInfo, &LinePoints, WidgetWidth](float StartX, float EndX)
+					{
+						StartX = FMath::Max(StartX, 0.0f);
+						EndX = FMath::Min(EndX, WidgetWidth);
+						for (float X = StartX; X < EndX; X += 1.0f)
+						{
+							LinePoints.Add(FVector2D(X, ScaleInfo.OutputToLocalY(Curve->Eval(ScaleInfo.LocalXToInput(X)))));
+						}
+					};
 
 					//Arrival line
-					LinePoints.Add(FVector2D(0.0f, ArriveY));
+					if (Curve->PreInfinityExtrap == RCCE_Constant || Curve->PreInfinityExtrap == RCCE_None)
+					{
+						LinePoints.Add(FVector2D(0.0f, ArriveY));
+					}
+					else
+					{
+						AddExtrapolatedPoints(0.0f, ArriveX);
+					}
 					LinePoints.Add(FVector2D(ArriveX, ArriveY));
-					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, Color);
+					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, Color, true, Thickness);
 					LinePoints.Empty();
 
 					//Leave line
-					LinePoints.Add(FVector2D(AllottedGeometry.GetLocalSize().X, LeaveY));
 					LinePoints.Add(FVector2D(LeaveX, LeaveY));
-					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, Color);
+					if (Curve->PostInfinityExtrap == RCCE_Constant || Curve->PostInfinityExtrap == RCCE_None)
+					{
+						LinePoints.Add(FVector2D(WidgetWidth, LeaveY));
+					}
+					else
+					{
+						AddExtrapolatedPoints(LeaveX + 1.0f, WidgetWidth + 1.0f);
+					}
+					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, Color, true, Thickness);
 					LinePoints.Empty();
 				}
 
@@ -944,7 +2734,7 @@ void SCurveEditor::PaintCurve(TSharedPtr<FCurveViewModel> CurveViewModel, const 
 				for (int32 i = 0;i<NumKeys-1;++i)
 				{
 					CreateLinesForSegment(Curve, Curve->GetKeyInterpMode(KeyHandles[i]), Key_TimeValuePairs[i], Key_TimeValuePairs[i+1], LinePoints, ScaleInfo);
-					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, Color);
+					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, Color, true, Thickness);
 					LinePoints.Empty();
 				}
 			}
@@ -1000,7 +2790,12 @@ void SCurveEditor::CreateLinesForSegment( FRealCurve* Curve, ERichCurveInterpMod
 
 void SCurveEditor::PaintKeys(TSharedPtr<FCurveViewModel> CurveViewModel, FTrackScaleInfo &ScaleInfo, FSlateWindowElementList &OutDrawElements, int32 LayerId, int32 SelectedLayerId, const FGeometry &AllottedGeometry, const FSlateRect& MyCullingRect, ESlateDrawEffect DrawEffects, const FWidgetStyle &InWidgetStyle, bool bAnyCurveViewModelsSelected ) const
 {
-	FLinearColor KeyColor = CurveViewModel->bIsLocked ? FLinearColor(0.1f,0.1f,0.1f,1.f) : InWidgetStyle.GetColorAndOpacityTint();
+	// Full editor style, as in the newer curve editor: unselected keys use a brighter version of the curve's color (desaturated
+	// if the curve is locked), selected keys use the curve editor's selection color. Compact editors: white keys (dark if locked),
+	// with the selected key brush.
+	const FLinearColor KeyColor = bFullEditorStyle ? GetKeyDrawColor(CurveViewModel)
+		: (CurveViewModel->bIsLocked ? FLinearColor(0.1f,0.1f,0.1f,1.f) : InWidgetStyle.GetColorAndOpacityTint());
+	const FLinearColor SelectedKeyColor = bFullEditorStyle ? (Settings ? Settings->GetSelectionColor() : FLinearColor::White) : KeyColor;
 
 	const bool bHasRichCurves = HasRichCurves();
 
@@ -1017,9 +2812,10 @@ void SCurveEditor::PaintKeys(TSharedPtr<FCurveViewModel> CurveViewModel, FTrackS
 			ScaleInfo.OutputToLocalY(Curve->GetKeyValue(KeyHandle)));
 		FVector2D KeyIconLocation = KeyLocation - (CONST_KeySize / 2);
 
-		// Get brush
+		// Get brush: in the full editor style the key's shape shows its interpolation, as in the newer curve editor
 		bool IsSelected = IsKeySelected(FSelectedCurveKey(Curve,KeyHandle));
-		const FSlateBrush* KeyBrush = IsSelected ? FAppStyle::GetBrush("CurveEd.CurveKeySelected") : FAppStyle::GetBrush("CurveEd.CurveKey");
+		const FSlateBrush* KeyBrush = bFullEditorStyle ? GetKeyBrush(Curve->GetKeyInterpMode(KeyHandle))
+			: (IsSelected ? FAppStyle::GetBrush("CurveEd.CurveKeySelected") : FAppStyle::GetBrush("CurveEd.CurveKey"));
 		int32 LayerToUse = IsSelected ? SelectedLayerId: LayerId;
 
 		// Fade out keys that are not selected and whose curve is not selected as well.
@@ -1031,7 +2827,7 @@ void SCurveEditor::PaintKeys(TSharedPtr<FCurveViewModel> CurveViewModel, FTrackS
 			AllottedGeometry.ToPaintGeometry( CONST_KeySize, FSlateLayoutTransform(KeyIconLocation) ),
 			KeyBrush,
 			DrawEffects,
-			KeyBrush->GetTint( InWidgetStyle ) * InWidgetStyle.GetColorAndOpacityTint() * KeyColor * SelectionTint
+			KeyBrush->GetTint( InWidgetStyle ) * InWidgetStyle.GetColorAndOpacityTint() * (IsSelected ? SelectedKeyColor : KeyColor) * SelectionTint
 			);
 
 		//Handle drawing the tangent controls for curve
@@ -1043,7 +2839,14 @@ void SCurveEditor::PaintKeys(TSharedPtr<FCurveViewModel> CurveViewModel, FTrackS
 			FRichCurve* RichCurve = (FRichCurve*)Curve;
 			if (IsTangentVisible(RichCurve, KeyHandle, bIsTangentSelected, bIsArrivalSelected, bIsLeaveSelected) && (RichCurve->GetKeyInterpMode(KeyHandle) == RCIM_Cubic || LastInterpMode == RCIM_Cubic))
 			{
-				PaintTangent(CurveViewModel, ScaleInfo, RichCurve, KeyHandle, KeyLocation, OutDrawElements, LayerId, AllottedGeometry, MyCullingRect, DrawEffects, LayerToUse, InWidgetStyle, bIsTangentSelected, bIsArrivalSelected, bIsLeaveSelected, bAnyCurveViewModelsSelected);
+				if (bFullEditorStyle)
+				{
+					PaintTangentFullStyle(CurveViewModel, ScaleInfo, RichCurve, KeyHandle, KeyLocation, OutDrawElements, LayerId, AllottedGeometry, DrawEffects, LayerToUse, InWidgetStyle, bIsTangentSelected, bIsArrivalSelected, bIsLeaveSelected, bAnyCurveViewModelsSelected);
+				}
+				else
+				{
+					PaintTangent(CurveViewModel, ScaleInfo, RichCurve, KeyHandle, KeyLocation, OutDrawElements, LayerId, AllottedGeometry, MyCullingRect, DrawEffects, LayerToUse, InWidgetStyle, bIsTangentSelected, bIsArrivalSelected, bIsLeaveSelected, bAnyCurveViewModelsSelected);
+				}
 			}
 		}
 
@@ -1068,8 +2871,8 @@ void SCurveEditor::PaintTangent( TSharedPtr<FCurveViewModel> CurveViewModel, FTr
 	bool LeaveTangentSelected = bTangentSelected && bIsLeaveSelected;
 	bool ArriveTangentSelected = bTangentSelected && bIsArrivalSelected;
 
-	FLinearColor LeaveSelectionTint = !CurveViewModel->bIsSelected && !LeaveTangentSelected && bAnyCurveViewModelsSelected ? FLinearColor(1.0f,1.0f,1.0f,0.2f) : FLinearColor(1.0f,1.0f,1.0f,1.0f); 
-	FLinearColor ArriveSelectionTint = !CurveViewModel->bIsSelected && !ArriveTangentSelected && bAnyCurveViewModelsSelected ? FLinearColor(1.0f,1.0f,1.0f,0.2f) : FLinearColor(1.0f,1.0f,1.0f,1.0f); 
+	FLinearColor LeaveSelectionTint = !CurveViewModel->bIsSelected && !LeaveTangentSelected && bAnyCurveViewModelsSelected ? FLinearColor(1.0f,1.0f,1.0f,0.2f) : FLinearColor(1.0f,1.0f,1.0f,1.0f);
+	FLinearColor ArriveSelectionTint = !CurveViewModel->bIsSelected && !ArriveTangentSelected && bAnyCurveViewModelsSelected ? FLinearColor(1.0f,1.0f,1.0f,0.2f) : FLinearColor(1.0f,1.0f,1.0f,1.0f);
 
 	//Add lines from tangent control point to 'key'
 	TArray<FVector2D> LinePoints;
@@ -1116,31 +2919,128 @@ void SCurveEditor::PaintTangent( TSharedPtr<FCurveViewModel> CurveViewModel, FTr
 		);
 }
 
+void SCurveEditor::PaintTangentFullStyle(TSharedPtr<FCurveViewModel> CurveViewModel, FTrackScaleInfo& ScaleInfo, FRichCurve* Curve, FKeyHandle KeyHandle, FVector2D KeyLocation, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& AllottedGeometry, ESlateDrawEffect DrawEffects, int32 LayerToUse, const FWidgetStyle& InWidgetStyle, bool bTangentSelected, bool bIsArrivalSelected, bool bIsLeaveSelected, bool bAnyCurveViewModelsSelected) const
+{
+	FVector2D ArriveTangentLocation, LeaveTangentLocation;
+	GetTangentPoints(ScaleInfo, FSelectedCurveKey(Curve,KeyHandle), ArriveTangentLocation, LeaveTangentLocation);
+
+	// As in the newer curve editor: the handle and its line share the key's color, or the selection color when selected
+	const FSlateBrush* TangentBrush = FAppStyle::GetBrush("GenericCurveEditor.TangentHandle");
+	const FLinearColor TangentColor = GetKeyDrawColor(CurveViewModel) * InWidgetStyle.GetColorAndOpacityTint();
+	const FLinearColor TangentColorSelected = (Settings ? Settings->GetSelectionColor() : FLinearColor::White) * InWidgetStyle.GetColorAndOpacityTint();
+
+	auto PaintHandle = [&](const FVector2D& InTangentLocation, bool bInSelected)
+	{
+		// Fade out tangents whose curve is not selected (when other curves are)
+		const FLinearColor SelectionTint = !CurveViewModel->bIsSelected && !bInSelected && bAnyCurveViewModelsSelected ? FLinearColor(1.0f,1.0f,1.0f,0.2f) : FLinearColor(1.0f,1.0f,1.0f,1.0f);
+		const FLinearColor Color = (bInSelected ? TangentColorSelected : TangentColor) * SelectionTint;
+
+		// The line starts at the edge of the key rather than its center
+		const FVector2D ToHandle = InTangentLocation - KeyLocation;
+		const FVector2D LineStart = ToHandle.SizeSquared() > FMath::Square(0.5 * CONST_KeySize.X)
+			? KeyLocation + ToHandle.GetSafeNormal() * (0.5 * CONST_KeySize.X)
+			: KeyLocation;
+
+		TArray<FVector2D> LinePoints;
+		LinePoints.Add(LineStart);
+		LinePoints.Add(InTangentLocation);
+		FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, Color, true, 1.0f);
+
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			LayerToUse,
+			AllottedGeometry.ToPaintGeometry( CONST_FullTangentSize, FSlateLayoutTransform(InTangentLocation - (CONST_FullTangentSize / 2)) ),
+			TangentBrush,
+			DrawEffects,
+			TangentBrush->GetTint( InWidgetStyle ) * Color
+			);
+	};
+
+	PaintHandle(ArriveTangentLocation, bTangentSelected && bIsArrivalSelected);
+	PaintHandle(LeaveTangentLocation, bTangentSelected && bIsLeaveSelected);
+}
+
+FLinearColor SCurveEditor::GetKeyDrawColor(const TSharedPtr<FCurveViewModel>& InCurveViewModel) const
+{
+	// The curve's color, brightened (saturation x 1.1, value x 2) as in the newer curve editor; desaturated for locked curves
+	const FLinearColor CurveColor = InCurveViewModel->bIsLocked ? InCurveViewModel->Color.Desaturate(0.6f) : InCurveViewModel->Color;
+	FLinearColor HSV = CurveColor.LinearRGBToHSV();
+	HSV.G = FMath::Clamp(HSV.G * 1.1f, 0.0f, 1.0f);
+	HSV.B = HSV.B * 2.0f;
+	FLinearColor KeyColor = HSV.HSVToLinearRGB();
+	KeyColor.A = CurveColor.A;
+	return KeyColor;
+}
+
+const FSlateBrush* SCurveEditor::GetKeyBrush(ERichCurveInterpMode InInterpMode)
+{
+	// The key's shape shows its interpolation, as in the newer curve editor
+	switch (InInterpMode)
+	{
+	case RCIM_Cubic:
+		return FAppStyle::GetBrush("GenericCurveEditor.CubicKey");
+	case RCIM_Linear:
+		return FAppStyle::GetBrush("GenericCurveEditor.LinearKey");
+	case RCIM_Constant:
+		return FAppStyle::GetBrush("GenericCurveEditor.ConstantKey");
+	default:
+		return FAppStyle::GetBrush("GenericCurveEditor.Key");
+	}
+}
+
 
 float SCurveEditor::CalcGridLineStepDistancePow2(double RawValue)
 {
 	return float(double(FMath::RoundUpToPowerOfTwo(uint32(RawValue*1024.0))>>1)/1024.0);
 }
 
-float SCurveEditor::GetTimeStep(FTrackScaleInfo &ScaleInfo) const
+namespace UE::CurveEditor::Private
 {
-	const float MaxGridPixelSpacing = 150.0f;
+	/** Grid spacing as in the newer curve editor: a "nice" 1, 2 or 5 x 10^n step close to the desired on-screen spacing */
+	static double ComputeGridStep(double InUnitsPerPixel, double InDesiredPixels)
+	{
+		const double RawStep = InUnitsPerPixel * InDesiredPixels;
+		if (!(RawStep > 0.0) || !FMath::IsFinite(RawStep))
+		{
+			return 0.0;
+		}
 
-	const float GridPixelSpacing = FMath::Min(ScaleInfo.WidgetSize.GetMin()/1.5f, MaxGridPixelSpacing);
+		const double Order = FMath::Pow(10.0, FMath::FloorToDouble(FMath::LogX(10.0, RawStep)));
+		const double Scale = RawStep / Order;
+		const double Base = Scale < 1.5 ? 1.0 : (Scale < 3.5 ? 2.0 : (Scale < 7.5 ? 5.0 : 10.0));
+		return Base * Order;
+	}
 
-	double MaxTimeStep = ScaleInfo.LocalXToInput(ViewMinInput.Get() + GridPixelSpacing) - ScaleInfo.LocalXToInput(ViewMinInput.Get());
+	/** Minor grid lines per major grid line, as in the newer curve editor */
+	static constexpr int32 GridMinorDivisions = 4;
 
-	return CalcGridLineStepDistancePow2(MaxTimeStep);
+	/** Major vertical (value) grid step: about a fifth of the curve area's height, as in the newer curve editor */
+	static double GetValueGridStep(const FTrackScaleInfo& InScaleInfo)
+	{
+		return InScaleInfo.PixelsPerOutput > 0.0f ? ComputeGridStep(1.0 / InScaleInfo.PixelsPerOutput, FMath::Max(InScaleInfo.WidgetSize.Y / 5.0, 24.0)) : 0.0;
+	}
 }
 
-void SCurveEditor::PaintGridLines(const FGeometry &AllottedGeometry, FTrackScaleInfo &ScaleInfo, FSlateWindowElementList &OutDrawElements, 
-	int32 LayerId, const FSlateRect& MyCullingRect, ESlateDrawEffect DrawEffects )const
+float SCurveEditor::GetTimeStep(FTrackScaleInfo &ScaleInfo) const
+{
+	if (!bFullEditorStyle)
+	{
+		// Compact (inline) editors: power of two steps
+		const float MaxGridPixelSpacing = 150.0f;
+		const float GridPixelSpacing = FMath::Min(ScaleInfo.WidgetSize.GetMin()/1.5f, MaxGridPixelSpacing);
+		double MaxTimeStep = ScaleInfo.LocalXToInput(ViewMinInput.Get() + GridPixelSpacing) - ScaleInfo.LocalXToInput(ViewMinInput.Get());
+		return CalcGridLineStepDistancePow2(MaxTimeStep);
+	}
+
+	// Full editor: major horizontal (time) grid step about 120 pixels apart, as in the newer curve editor
+	return ScaleInfo.PixelsPerInput > 0.0f ? float(UE::CurveEditor::Private::ComputeGridStep(1.0 / ScaleInfo.PixelsPerInput, 120.0)) : 0.0f;
+}
+
+void SCurveEditor::PaintGridLinesCompact(const FGeometry &AllottedGeometry, FTrackScaleInfo &ScaleInfo, FSlateWindowElementList &OutDrawElements, int32 LayerId, ESlateDrawEffect DrawEffects) const
 {
 	const float MaxGridPixelSpacing = 150.0f;
 
 	const float GridPixelSpacing = FMath::Min(ScaleInfo.WidgetSize.GetMin()/1.5f, MaxGridPixelSpacing);
-
-	const FLinearColor GridTextColor = FLinearColor(1.0f,1.0f,1.0f, 0.75f) ;
 
 	//Vertical grid(time)
 	{
@@ -1151,34 +3051,16 @@ void SCurveEditor::PaintGridLines(const FGeometry &AllottedGeometry, FTrackScale
 		{
 			float StartTime = ScaleInfo.LocalXToInput(0.0f);
 			TArray<FVector2D> LinePoints;
-			float ScaleX = (TimeStep)/(AllottedGeometry.GetLocalSize().X);
 
 			//draw vertical grid lines
 			float StartOffset = -FMath::Fractional(StartTime / TimeStep)*ScreenStepTime;
-			float Time =  ScaleInfo.LocalXToInput(StartOffset);
-			for(float X = StartOffset;X< AllottedGeometry.GetLocalSize().X;X+= ScreenStepTime, Time += TimeStep)
+			for(float X = StartOffset;X< AllottedGeometry.GetLocalSize().X;X+= ScreenStepTime)
 			{
-				if(SMALL_NUMBER < FMath::Abs(X)) //don't show at 0 to avoid overlapping with center axis 
+				if(SMALL_NUMBER < FMath::Abs(X)) //don't show at 0 to avoid overlapping with center axis
 				{
 					LinePoints.Add(FVector2D(X, 0.0));
 					LinePoints.Add(FVector2D(X, AllottedGeometry.GetLocalSize().Y));
-					FSlateDrawElement::MakeLines(
-						OutDrawElements,
-						LayerId,
-						AllottedGeometry.ToPaintGeometry(),
-						LinePoints,
-						DrawEffects,
-						GridColor,
-						false);
-
-					//Show grid time
-					if (bDrawInputGridNumbers)
-					{
-						FString TimeStr = FString::Printf(TEXT("%.2f"), Time);
-						FSlateDrawElement::MakeText(OutDrawElements,LayerId,AllottedGeometry.MakeChild(FVector2D(1.0f, ScaleX ), FSlateLayoutTransform(FVector2D(X, 0.0))).ToPaintGeometry(),TimeStr,
-							FAppStyle::GetFontStyle("CurveEd.InfoFont"), DrawEffects, GridTextColor );
-					}
-
+					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, GridColor, false);
 					LinePoints.Empty();
 				}
 			}
@@ -1191,51 +3073,234 @@ void SCurveEditor::PaintGridLines(const FGeometry &AllottedGeometry, FTrackScale
 	{
 		double MaxValueStep = ScaleInfo.LocalYToOutput(0) - ScaleInfo.LocalYToOutput(GridPixelSpacing) ;
 		float ValueStep = CalcGridLineStepDistancePow2(MaxValueStep);
-		float ScreenStepValue = ScaleInfo.OutputToLocalY(0.0f) - ScaleInfo.OutputToLocalY(ValueStep);  
+		float ScreenStepValue = ScaleInfo.OutputToLocalY(0.0f) - ScaleInfo.OutputToLocalY(ValueStep);
 		if(ScreenStepValue >= 1.0f)
 		{
 			float StartValue = ScaleInfo.LocalYToOutput(0.0f);
 			TArray<FVector2D> LinePoints;
 
 			float StartOffset = FMath::Fractional(StartValue / ValueStep)*ScreenStepValue;
-			float Value = ScaleInfo.LocalYToOutput(StartOffset);
-			float ScaleY = (ValueStep)/(AllottedGeometry.GetLocalSize().Y);
-
-			for(float Y = StartOffset;Y< AllottedGeometry.GetLocalSize().Y;Y+= ScreenStepValue, Value-=ValueStep)
+			for(float Y = StartOffset;Y< AllottedGeometry.GetLocalSize().Y;Y+= ScreenStepValue)
 			{
-				if(SMALL_NUMBER < FMath::Abs(Y)) //don't show at 0 to avoid overlapping with center axis 
+				if(SMALL_NUMBER < FMath::Abs(Y)) //don't show at 0 to avoid overlapping with center axis
 				{
 					LinePoints.Add(FVector2D(0.0f, Y));
 					LinePoints.Add(FVector2D(AllottedGeometry.GetLocalSize().X,Y));
-					FSlateDrawElement::MakeLines(
-						OutDrawElements,
-						LayerId,
-						AllottedGeometry.ToPaintGeometry(),
-						LinePoints,
-						DrawEffects,
-						GridColor,
-						false);
-
-					//Show grid value
-					if (bDrawOutputGridNumbers)
-					{
-						FString ValueStr = FString::Printf(TEXT("%.2f"), Value);
-						FSlateFontInfo Font = FAppStyle::GetFontStyle("CurveEd.InfoFont");
-
-						const TSharedRef< FSlateFontMeasure > FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-						FVector2D DrawSize = FontMeasureService->Measure(ValueStr, Font);
-
-						// draw at the start
-						FSlateDrawElement::MakeText(OutDrawElements,LayerId,AllottedGeometry.MakeChild(FVector2D(ScaleY, 1.0f ), FSlateLayoutTransform(FVector2D(0.0f, Y))).ToPaintGeometry(),
-							ValueStr, Font, DrawEffects, GridTextColor );
-
-						// draw at the last since sometimes start can be hidden
-						FSlateDrawElement::MakeText(OutDrawElements,LayerId,AllottedGeometry.MakeChild(FVector2D(ScaleY, 1.0f ), FSlateLayoutTransform(FVector2D(AllottedGeometry.GetLocalSize().X-DrawSize.X, Y))).ToPaintGeometry(),
-							ValueStr, Font, DrawEffects, GridTextColor );
-					}
-					
+					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects, GridColor, false);
 					LinePoints.Empty();
 				}
+			}
+		}
+	}
+}
+
+void SCurveEditor::PaintAxisLabelsCompact(const FGeometry& AllottedGeometry, const FGeometry& CurveAreaGeometry, const FTrackScaleInfo& InScaleInfo, FSlateWindowElementList& OutDrawElements, int32 LayerId, ESlateDrawEffect DrawEffects) const
+{
+	FTrackScaleInfo ScaleInfo = InScaleInfo;
+	const FVector2f Offset = GetCurveAreaOffset();
+	const FVector2f AreaSize = CurveAreaGeometry.GetLocalSize();
+	const FVector2f WidgetSize = AllottedGeometry.GetLocalSize();
+
+	const FSlateFontInfo Font = FAppStyle::GetFontStyle("CurveEd.InfoFont");
+	const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const FLinearColor GridTextColor = FLinearColor(1.0f, 1.0f, 1.0f, 0.6f);
+	constexpr int32 MaxLabels = 200;
+
+	auto FormatLabel = [](float InValue)
+	{
+		// Avoid "-0.00"
+		return FString::Printf(TEXT("%.2f"), FMath::IsNearlyZero(InValue, 0.0001f) ? 0.0f : InValue);
+	};
+
+	// Input (time) labels, centered under the vertical grid lines
+	if (bDrawInputGridNumbers)
+	{
+		const float TimeStep = GetTimeStep(ScaleInfo);
+		if (TimeStep > 0.0f && ScaleInfo.InputToLocalX(TimeStep) - ScaleInfo.InputToLocalX(0.0f) >= 1.0f)
+		{
+			float Time = FMath::CeilToFloat(ScaleInfo.LocalXToInput(0.0f) / TimeStep) * TimeStep;
+			for (int32 Index = 0; Index < MaxLabels; ++Index, Time += TimeStep)
+			{
+				const float X = ScaleInfo.InputToLocalX(Time);
+				if (X > AreaSize.X)
+				{
+					break;
+				}
+
+				const FString TimeStr = FormatLabel(Time);
+				const FVector2f TextSize = UE::Slate::CastToVector2f(FontMeasureService->Measure(TimeStr, Font));
+				const float TextX = FMath::Clamp(Offset.X + X - 0.5f * TextSize.X, 0.0f, FMath::Max(WidgetSize.X - TextSize.X, 0.0f));
+				FSlateDrawElement::MakeText(OutDrawElements, LayerId,
+					AllottedGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(FVector2f(TextX, Offset.Y + AreaSize.Y + 1.0f))),
+					TimeStr, Font, DrawEffects, GridTextColor);
+			}
+		}
+	}
+
+	// Output (value) labels, right aligned against the curve area next to the horizontal grid lines
+	if (bDrawOutputGridNumbers && AreCurvesVisible())
+	{
+		const float GridPixelSpacing = FMath::Min(ScaleInfo.WidgetSize.GetMin() / 1.5f, 150.0f);
+		const float ValueStep = CalcGridLineStepDistancePow2(ScaleInfo.LocalYToOutput(0) - ScaleInfo.LocalYToOutput(GridPixelSpacing));
+		if (ValueStep > 0.0f && ScaleInfo.OutputToLocalY(0.0f) - ScaleInfo.OutputToLocalY(ValueStep) >= 1.0f)
+		{
+			float Value = FMath::CeilToFloat(ScaleInfo.LocalYToOutput(AreaSize.Y) / ValueStep) * ValueStep;
+			for (int32 Index = 0; Index < MaxLabels; ++Index, Value += ValueStep)
+			{
+				const float Y = ScaleInfo.OutputToLocalY(Value);
+				if (Y < 0.0f)
+				{
+					break;
+				}
+
+				const FString ValueStr = FormatLabel(Value);
+				const FVector2f TextSize = UE::Slate::CastToVector2f(FontMeasureService->Measure(ValueStr, Font));
+				const float TextX = FMath::Max(Offset.X - TextSize.X - 4.0f, 0.0f);
+				const float TextY = FMath::Clamp(Offset.Y + Y - 0.5f * TextSize.Y, Offset.Y, Offset.Y + AreaSize.Y - TextSize.Y);
+				FSlateDrawElement::MakeText(OutDrawElements, LayerId,
+					AllottedGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(FVector2f(TextX, TextY))),
+					ValueStr, Font, DrawEffects, GridTextColor);
+			}
+		}
+	}
+}
+
+void SCurveEditor::PaintGridLines(const FGeometry &AllottedGeometry, FTrackScaleInfo &ScaleInfo, FSlateWindowElementList &OutDrawElements,
+	int32 LayerId, const FSlateRect& MyCullingRect, ESlateDrawEffect DrawEffects )const
+{
+	if (!bFullEditorStyle)
+	{
+		PaintGridLinesCompact(AllottedGeometry, ScaleInfo, OutDrawElements, LayerId, DrawEffects);
+		return;
+	}
+
+	using namespace UE::CurveEditor::Private;
+
+	// As in the newer curve editor: solid 1px major lines, and minor lines between them at half the opacity
+	const FLinearColor MajorColor = FLinearColor(0.1f, 0.1f, 0.1f, 1.0f);
+	const FLinearColor MinorColor = MajorColor.CopyWithNewOpacity(0.5f);
+	const FVector2f AreaSize = AllottedGeometry.GetLocalSize();
+	constexpr int32 MaxLines = 1000;
+
+	auto DrawLines = [&](bool bVertical, double InMajorStep)
+	{
+		const double MinorStep = InMajorStep / GridMinorDivisions;
+		if (MinorStep <= 0.0)
+		{
+			return;
+		}
+
+		const double RangeStart = bVertical ? ScaleInfo.LocalXToInput(0.0f) : ScaleInfo.LocalYToOutput(AreaSize.Y);
+		const double RangeEnd = bVertical ? ScaleInfo.LocalXToInput(AreaSize.X) : ScaleInfo.LocalYToOutput(0.0f);
+		const int64 FirstLine = FMath::CeilToInt64(RangeStart / MinorStep);
+
+		TArray<FVector2D> LinePoints;
+		LinePoints.SetNum(2);
+		for (int64 Line = FirstLine, Count = 0; Line * MinorStep <= RangeEnd && Count < MaxLines; ++Line, ++Count)
+		{
+			const bool bMajor = Line % GridMinorDivisions == 0;
+			const double Value = Line * MinorStep;
+			float Position = bVertical ? ScaleInfo.InputToLocalX(Value) : ScaleInfo.OutputToLocalY(Value);
+			if (bMajor)
+			{
+				Position = FMath::RoundToFloat(Position);
+			}
+
+			LinePoints[0] = bVertical ? FVector2D(Position, 0.0f) : FVector2D(0.0f, Position);
+			LinePoints[1] = bVertical ? FVector2D(Position, AreaSize.Y) : FVector2D(AreaSize.X, Position);
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), LinePoints, DrawEffects,
+				bMajor ? MajorColor : MinorColor, false);
+		}
+	};
+
+	// Vertical lines (time)
+	DrawLines(true, GetTimeStep(ScaleInfo));
+
+	// Horizontal lines (values), only useful if the curves are visible
+	if (AreCurvesVisible())
+	{
+		DrawLines(false, GetValueGridStep(ScaleInfo));
+	}
+}
+
+void SCurveEditor::PaintAxisLabels(const FGeometry& AllottedGeometry, const FGeometry& CurveAreaGeometry, const FTrackScaleInfo& InScaleInfo, FSlateWindowElementList& OutDrawElements, int32 LayerId, ESlateDrawEffect DrawEffects) const
+{
+	if (!bFullEditorStyle)
+	{
+		PaintAxisLabelsCompact(AllottedGeometry, CurveAreaGeometry, InScaleInfo, OutDrawElements, LayerId, DrawEffects);
+		return;
+	}
+
+	using namespace UE::CurveEditor::Private;
+
+	FTrackScaleInfo ScaleInfo = InScaleInfo;
+	const FVector2f Offset = GetCurveAreaOffset();
+	const FVector2f AreaSize = CurveAreaGeometry.GetLocalSize();
+	const FVector2f WidgetSize = AllottedGeometry.GetLocalSize();
+
+	// The same font, color and number formatting as the newer curve editor's grid labels
+	const FSlateFontInfo Font = FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont");
+	const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const FLinearColor GridTextColor = FLinearColor(1.0f, 1.0f, 1.0f, 0.65f);
+	constexpr int32 MaxLabels = 200;
+
+	FNumberFormattingOptions NumberFormat;
+	NumberFormat.MaximumFractionalDigits = 6;
+	auto FormatLabel = [&NumberFormat](double InValue)
+	{
+		// Avoid "-0"
+		return FText::AsNumber(FMath::IsNearlyZero(InValue, 1.0e-6) ? 0.0 : InValue, &NumberFormat).ToString();
+	};
+
+	// Input (time) labels, centered under the major vertical grid lines
+	if (bDrawInputGridNumbers)
+	{
+		const double TimeStep = GetTimeStep(ScaleInfo);
+		if (TimeStep > 0.0)
+		{
+			const int64 FirstLine = FMath::CeilToInt64(ScaleInfo.LocalXToInput(0.0f) / TimeStep);
+			for (int64 Line = FirstLine; Line < FirstLine + MaxLabels; ++Line)
+			{
+				const double Time = Line * TimeStep;
+				const float X = ScaleInfo.InputToLocalX(Time);
+				if (X > AreaSize.X)
+				{
+					break;
+				}
+
+				const FString TimeStr = FormatLabel(Time);
+				const FVector2f TextSize = UE::Slate::CastToVector2f(FontMeasureService->Measure(TimeStr, Font));
+				const float TextX = FMath::Clamp(Offset.X + X - 0.5f * TextSize.X, 0.0f, FMath::Max(WidgetSize.X - TextSize.X, 0.0f));
+				FSlateDrawElement::MakeText(OutDrawElements, LayerId,
+					AllottedGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(FVector2f(TextX, Offset.Y + AreaSize.Y + 1.0f))),
+					TimeStr, Font, DrawEffects, GridTextColor);
+			}
+		}
+	}
+
+	// Output (value) labels, right aligned against the curve area next to the major horizontal grid lines
+	if (bDrawOutputGridNumbers && AreCurvesVisible())
+	{
+		const double ValueStep = GetValueGridStep(ScaleInfo);
+		if (ValueStep > 0.0)
+		{
+			const int64 FirstLine = FMath::CeilToInt64(ScaleInfo.LocalYToOutput(AreaSize.Y) / ValueStep);
+			for (int64 Line = FirstLine; Line < FirstLine + MaxLabels; ++Line)
+			{
+				const double Value = Line * ValueStep;
+				const float Y = ScaleInfo.OutputToLocalY(Value);
+				if (Y < 0.0f)
+				{
+					break;
+				}
+
+				const FString ValueStr = FormatLabel(Value);
+				const FVector2f TextSize = UE::Slate::CastToVector2f(FontMeasureService->Measure(ValueStr, Font));
+				const float TextX = FMath::Max(Offset.X - TextSize.X - 4.0f, 0.0f);
+				const float TextY = FMath::Clamp(Offset.Y + Y - 0.5f * TextSize.Y, Offset.Y, Offset.Y + AreaSize.Y - TextSize.Y);
+				FSlateDrawElement::MakeText(OutDrawElements, LayerId,
+					AllottedGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(FVector2f(TextX, TextY))),
+					ValueStr, Font, DrawEffects, GridTextColor);
 			}
 		}
 	}
@@ -1276,6 +3341,7 @@ void SCurveEditor::SetCurveOwner(FCurveOwnerInterface* InCurveOwner, bool bCanEd
 	if(InCurveOwner != CurveOwner)
 	{
 		EmptyAllSelection();
+		DetachPopOut();
 	}
 
 	GradientViewer->SetCurveOwner(InCurveOwner);
@@ -1319,6 +3385,33 @@ void SCurveEditor::SetCurveOwner(FCurveOwnerInterface* InCurveOwner, bool bCanEd
 	}
 
 	CurveSelectionWidget.Pin()->SetContent(CreateCurveSelectionWidget());
+
+	AttachToExistingPopOut();
+
+	// Hosts without a PopOutId still get their collapsed state remembered, keyed by the objects and curves being edited
+	if (PopOutId.IsEmpty() && CurveOwner && bAllowCollapse)
+	{
+		FString Key = TEXT("Owner:");
+		for (const UObject* Owner : CurveOwner->GetOwners())
+		{
+			Key += GetPathNameSafe(Owner) + TEXT(";");
+		}
+		for (const TSharedPtr<FCurveViewModel>& CurveViewModel : CurveViewModels)
+		{
+			Key += CurveViewModel->CurveInfo.CurveName.ToString() + TEXT(";");
+		}
+
+		CollapsedStateKey = Key;
+		RestoreCollapsedState();
+	}
+}
+
+void SCurveEditor::RestoreCollapsedState()
+{
+	if (const UE::CurveEditor::Private::FCollapsedState* State = CollapsedStateKey.IsEmpty() ? nullptr : UE::CurveEditor::Private::GetCollapsedStates().Find(CollapsedStateKey))
+	{
+		SetCollapsed(State->bCollapsed);
+	}
 }
 
 void SCurveEditor::RegisterToPropertyChangedEvent(const TSharedPtr<IPropertyHandle>& InRootPropertyHandle)
@@ -1403,8 +3496,27 @@ void SCurveEditor::DeleteSelectedKeys()
 	CurveOwner->OnCurveChanged(ChangedCurveEditInfos);
 }
 
-FReply SCurveEditor::OnMouseButtonDown( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+FReply SCurveEditor::OnMouseButtonDown( const FGeometry& InWidgetGeometry, const FPointerEvent& InMouseEvent)
 {
+	// Collapsed, the editor is a read-only preview. A left click expands it (on release, like a button). Other buttons pass
+	// through to the host (e.g. a graph node's context menu). Dragging a graph node by its collapsed curve pin isn't possible.
+	if (bCollapsed)
+	{
+		if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+		{
+			return FReply::Handled().CaptureMouse(SharedThis(this));
+		}
+		return FReply::Unhandled();
+	}
+
+	// Clicks on empty parts of the header shouldn't affect the curves (e.g. clear the selection)
+	if (InWidgetGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()).Y < GetCurveAreaOffset().Y)
+	{
+		return FReply::Handled();
+	}
+
+	const FGeometry InMyGeometry = GetCurveAreaGeometry(InWidgetGeometry);
+
 	// End any transactions that weren't ended cleanly
 	EndDragTransaction();
 
@@ -1450,7 +3562,7 @@ void SCurveEditor::AddNewKey(FGeometry InMyGeometry, FVector2D ScreenPosition, T
 			FRealCurve* SelectedCurve = CurveViewModel->CurveInfo.CurveToEdit;
 			if (IsValidCurve(SelectedCurve))
 			{
-				FTrackScaleInfo ScaleInfo(ViewMinInput.Get(), ViewMaxInput.Get(), ViewMinOutput.Get(), ViewMaxOutput.Get(), InMyGeometry.GetLocalSize());
+				FTrackScaleInfo ScaleInfo = MakeScaleInfo(InMyGeometry.GetLocalSize());
 
 				FVector2D LocalClickPos = InMyGeometry.AbsoluteToLocal(ScreenPosition);
 
@@ -1465,7 +3577,37 @@ void SCurveEditor::AddNewKey(FGeometry InMyGeometry, FVector2D ScreenPosition, T
 					Output = ScaleInfo.LocalYToOutput(LocalClickPos.Y);
 				}
 				FVector2D NewKeyLocation = SnapLocation(FVector2D(Input, Output));
+
+				// The curve's slope where the key goes, so a new user/break tangent key doesn't change the curve's shape
+				const float SlopeDelta = 0.001f;
+				const float Slope = (SelectedCurve->Eval(NewKeyLocation.X + SlopeDelta) - SelectedCurve->Eval(NewKeyLocation.X - SlopeDelta)) / (2.0f * SlopeDelta);
+
 				FKeyHandle NewKeyHandle = SelectedCurve->AddKey(NewKeyLocation.X, NewKeyLocation.Y);
+
+				// New keys use the interpolation and tangent mode of the key before them (or after, for a new first key)
+				if (HasRichCurves())
+				{
+					FRichCurve* RichCurve = static_cast<FRichCurve*>(SelectedCurve);
+					FKeyHandle NeighborKey = RichCurve->GetPreviousKey(NewKeyHandle);
+					if (!RichCurve->IsKeyHandleValid(NeighborKey))
+					{
+						NeighborKey = RichCurve->GetNextKey(NewKeyHandle);
+					}
+
+					if (RichCurve->IsKeyHandleValid(NeighborKey))
+					{
+						const ERichCurveTangentMode TangentMode = RichCurve->GetKeyTangentMode(NeighborKey);
+						RichCurve->SetKeyInterpMode(NewKeyHandle, RichCurve->GetKeyInterpMode(NeighborKey), false);
+						RichCurve->SetKeyTangentMode(NewKeyHandle, TangentMode, false);
+						if (TangentMode == RCTM_User || TangentMode == RCTM_Break)
+						{
+							FRichCurveKey& NewKey = RichCurve->GetKey(NewKeyHandle);
+							NewKey.ArriveTangent = Slope;
+							NewKey.LeaveTangent = Slope;
+						}
+						RichCurve->AutoSetTangents();
+					}
+				}
 
 				EmptyAllSelection();
 				AddToKeySelection(FSelectedCurveKey(SelectedCurve, NewKeyHandle));
@@ -1490,8 +3632,32 @@ void SCurveEditor::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 	DragState = EDragState::None;
 }
 
-FReply SCurveEditor::OnMouseButtonUp( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent )
+FReply SCurveEditor::OnMouseButtonUp( const FGeometry& InWidgetGeometry, const FPointerEvent& InMouseEvent )
 {
+	if (bCollapsed)
+	{
+		if (!HasMouseCapture())
+		{
+			return FReply::Unhandled();
+		}
+
+		// Releasing a left click over the collapsed preview expands the editor, like its arrow (shift: the whole group)
+		if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && InWidgetGeometry.IsUnderLocation(InMouseEvent.GetScreenSpacePosition()))
+		{
+			if (InMouseEvent.IsShiftDown())
+			{
+				SetGroupCollapsed(false);
+			}
+			else
+			{
+				SetCollapsed(false);
+			}
+		}
+		return FReply::Handled().ReleaseMouseCapture();
+	}
+
+	const FGeometry InMyGeometry = GetCurveAreaGeometry(InWidgetGeometry);
+
 	if (this->HasMouseCapture())
 	{
 		if (DragState == EDragState::PreDrag)
@@ -1527,8 +3693,21 @@ void ClampViewRangeToDataIfBound( float& NewViewMin, float& NewViewMax, const TA
 	}
 }
 
-FReply SCurveEditor::OnMouseMove( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent )
+FReply SCurveEditor::OnMouseMove( const FGeometry& InWidgetGeometry, const FPointerEvent& InMouseEvent )
 {
+	if (bCollapsed)
+	{
+		return FReply::Unhandled();
+	}
+
+	const FGeometry InMyGeometry = GetCurveAreaGeometry(InWidgetGeometry);
+
+	// The hovered curve is drawn thicker (not while dragging, which keeps whatever was hovered when the drag started)
+	if (!HasMouseCapture())
+	{
+		HoveredCurveViewModel = HitTestCurves(InMyGeometry, InMouseEvent);
+	}
+
 	UpdateCurveToolTip(InMyGeometry, InMouseEvent);
 
 	FRealCurve* Curve = GetCurve(0);
@@ -1543,9 +3722,54 @@ FReply SCurveEditor::OnMouseMove( const FGeometry& InMyGeometry, const FPointerE
 			ProcessDrag(InMyGeometry, InMouseEvent);
 		}
 		MouseMoveLocation = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+
+		// Show what the marquee will select while dragging, rather than only on release
+		if (DragState == EDragState::MarqueeSelect)
+		{
+			UpdateMarqueeSelection(InMyGeometry, InMouseEvent.IsControlDown(), InMouseEvent.IsShiftDown());
+		}
 		return FReply::Handled();
 	}
 	return FReply::Unhandled();
+}
+
+FText SCurveEditor::GetInterpolationDisplayName(FRealCurve* InCurve, FKeyHandle InKeyHandle) const
+{
+	// Use the same names as the interpolation commands in the key context menu
+	const FCurveEditorCommands& CurveCommands = FCurveEditorCommands::Get();
+	switch (InCurve->GetKeyInterpMode(InKeyHandle))
+	{
+	case RCIM_Constant:
+		return CurveCommands.InterpolationConstant->GetLabel();
+	case RCIM_Linear:
+		return CurveCommands.InterpolationLinear->GetLabel();
+	case RCIM_Cubic:
+		if (HasRichCurves())
+		{
+			switch (static_cast<FRichCurve*>(InCurve)->GetKeyTangentMode(InKeyHandle))
+			{
+			case RCTM_Auto:
+				return CurveCommands.InterpolationCubicAuto->GetLabel();
+			case RCTM_SmartAuto:
+				return CurveCommands.InterpolationCubicSmartAuto->GetLabel();
+			case RCTM_User:
+				return CurveCommands.InterpolationCubicUser->GetLabel();
+			case RCTM_Break:
+				return CurveCommands.InterpolationCubicBreak->GetLabel();
+			default:
+				break;
+			}
+		}
+		return LOCTEXT("InterpolationCubic", "Cubic");
+	default:
+		return FText::GetEmpty();
+	}
+}
+
+void SCurveEditor::OnMouseLeave(const FPointerEvent& MouseEvent)
+{
+	SCompoundWidget::OnMouseLeave(MouseEvent);
+	HoveredCurveViewModel.Reset();
 }
 
 void SCurveEditor::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
@@ -1556,15 +3780,47 @@ void SCurveEditor::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FPoin
 		//Display the tooltip only when the curve is visible
 		if (HoveredCurve.IsValid() && HoveredCurve->bIsVisible)
 		{
-			FTrackScaleInfo ScaleInfo(ViewMinInput.Get(), ViewMaxInput.Get(), ViewMinOutput.Get(), ViewMaxOutput.Get(), InMyGeometry.GetLocalSize());
+			FTrackScaleInfo ScaleInfo = MakeScaleInfo(InMyGeometry.GetLocalSize());
 			const FVector2D HitPosition = InMyGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
 			float Time = ScaleInfo.LocalXToInput(HitPosition.X);
 			float Value = HoveredCurve->CurveInfo.CurveToEdit->Eval(Time);
 
+			// Full editor style: default number formatting and a "Name:" line (none for unnamed curves), as in the newer curve
+			// editor's tooltip. Compact editors: two decimal places and the curve's name.
 			FNumberFormattingOptions FormattingOptions;
-			FormattingOptions.MaximumFractionalDigits = 2;
-			CurveToolTipNameText = FText::FromName(HoveredCurve->CurveInfo.CurveName);
+			if (bFullEditorStyle)
+			{
+				CurveToolTipNameText = HoveredCurve->CurveInfo.CurveName.IsNone()
+					? FText::GetEmpty()
+					: FText::Format(LOCTEXT("CurveToolTipNameFormat", "Name: {0}"), FText::FromName(HoveredCurve->CurveInfo.CurveName));
+			}
+			else
+			{
+				FormattingOptions.MaximumFractionalDigits = 2;
+				CurveToolTipNameText = FText::FromName(HoveredCurve->CurveInfo.CurveName);
+			}
 			CurveToolTipOutputText = FText::Format(LOCTEXT("CurveToolTipValueFormat", "{0}: {1}"), OutputAxisName, FText::AsNumber(Value, &FormattingOptions));
+
+			// The interpolation of the key under the mouse, or of the segment the mouse is over (set by the key it starts from)
+			{
+				FRealCurve* Curve = HoveredCurve->CurveInfo.CurveToEdit;
+				FKeyHandle InterpKey = HitTestKeys(InMyGeometry, InMouseEvent.GetScreenSpacePosition()).KeyHandle;
+				if (!Curve->IsKeyHandleValid(InterpKey))
+				{
+					InterpKey = FKeyHandle::Invalid();
+					for (auto It = Curve->GetKeyHandleIterator(); It; ++It)
+					{
+						if (Curve->GetKeyTime(*It) > Time)
+						{
+							break;
+						}
+						InterpKey = *It;
+					}
+				}
+				CurveToolTipTangentText = Curve->IsKeyHandleValid(InterpKey)
+					? FText::Format(LOCTEXT("CurveToolTipTangentFormat", "Tangent: {0}"), GetInterpolationDisplayName(Curve, InterpKey))
+					: FText::GetEmpty();
+			}
 
 			if (ShowTimeInFrames())
 			{
@@ -1586,6 +3842,7 @@ void SCurveEditor::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FPoin
 						[
 							SNew(STextBlock)
 							.Text(this, &SCurveEditor::GetCurveToolTipNameText)
+							.Visibility_Lambda([this]() { return CurveToolTipNameText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 							.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
 							.ColorAndOpacity( FLinearColor::Black)
 						]
@@ -1603,6 +3860,14 @@ void SCurveEditor::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FPoin
 							.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
 							.ColorAndOpacity(FLinearColor::Black)
 						]
+						+ SVerticalBox::Slot()
+						[
+							SNew(STextBlock)
+							.Text_Lambda([this]() { return CurveToolTipTangentText; })
+							.Visibility_Lambda([this]() { return CurveToolTipTangentText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+							.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
+							.ColorAndOpacity(FLinearColor::Black)
+						]
 					]);
 			}
 		}
@@ -1616,8 +3881,16 @@ void SCurveEditor::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FPoin
 
 FReply SCurveEditor::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if (!bRequireFocusToZoom || HasKeyboardFocus())
+	if (bCollapsed)
 	{
+		return FReply::Unhandled();
+	}
+
+	// Let a scroll that started outside us (e.g. scrolling the details panel) continue, rather than zooming
+	UE::CurveEditor::Private::FWheelScrollLatch& WheelLatch = UE::CurveEditor::Private::FWheelScrollLatch::Get();
+	if ((!bRequireFocusToZoom || HasKeyboardFocus()) && WheelLatch.ShouldZoom(this))
+	{
+		WheelLatch.Claim(this);
 		ZoomView(FVector2D(MouseEvent.GetWheelDelta(), MouseEvent.GetWheelDelta()));
 		return FReply::Handled();
 	}
@@ -1652,6 +3925,11 @@ void SCurveEditor::ZoomView(FVector2D Delta)
 
 FReply SCurveEditor::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent )
 {
+	if (bCollapsed)
+	{
+		return FReply::Unhandled();
+	}
+
 	if (InKeyEvent.GetKey() == EKeys::Platform_Delete && SelectedKeys.Num() != 0)
 	{
 		DeleteSelectedKeys();
@@ -1757,45 +4035,15 @@ void SCurveEditor::TryStartDrag(const FGeometry& InMyGeometry, const FPointerEve
 				{
 					// Otherwise if the user left clicked on nothing and start a marquee select.
 					DragState = EDragState::MarqueeSelect;
+					PreMarqueeSelectedKeys = SelectedKeys;
+					PreMarqueeSelectedTangents = SelectedTangents;
 				}
 			}
 		}
 		else if (bMiddleMouseButton)
 		{
-			if (bAltDown)
-			{
-				DragState = EDragState::Pan;
-			}
-			else if (SelectedTangents.Num())
-			{
-				BeginDragTransaction();
-				DragState = EDragState::DragTangent;
-				PreDragTangents.Empty();
-				for (auto SelectedTangent : SelectedTangents)
-				{
-					FRichCurve* Curve = (FRichCurve*)SelectedTangent.Key.Curve;
-					FKeyHandle KeyHandle = SelectedTangent.Key.KeyHandle;
-
-					float ArriveTangent = Curve->GetKey(KeyHandle).ArriveTangent;
-					float LeaveTangent = Curve->GetKey(KeyHandle).LeaveTangent;
-
-					PreDragTangents.Add(KeyHandle, FVector2D(ArriveTangent, LeaveTangent));
-				}
-			}
-			else if (SelectedKeys.Num())
-			{
-				BeginDragTransaction();
-				DragState = EDragState::FreeDrag;
-				PreDragKeyLocations.Empty();
-				for (auto selectedKey : SelectedKeys)
-				{
-					PreDragKeyLocations.Add(selectedKey.KeyHandle, FVector2D
-					(
-						selectedKey.Curve->GetKeyTime(selectedKey.KeyHandle),
-						selectedKey.Curve->GetKeyValue(selectedKey.KeyHandle)
-					));
-				}
-			}
+			// Middle mouse either pans the view or does nothing (Editor Preferences > Curve Editor > Inline Curve Editors)
+			DragState = Settings->InlineMiddleMouseAction == EInlineCurveEditorMiddleMouseAction::Pan ? EDragState::Pan : EDragState::None;
 		}
 		else if (bRightMouseButton)
 		{
@@ -1832,7 +4080,7 @@ static inline float CalcTangent(const FVector2D& HandleDelta)
 
 void SCurveEditor::ProcessDrag(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
-	FTrackScaleInfo ScaleInfo(ViewMinInput.Get(), ViewMaxInput.Get(), ViewMinOutput.Get(), ViewMaxOutput.Get(), InMyGeometry.GetLocalSize());
+	FTrackScaleInfo ScaleInfo = MakeScaleInfo(InMyGeometry.GetLocalSize());
 	FVector2D ScreenDelta = InMouseEvent.GetCursorDelta();
 
 	FVector2D InputDelta;
@@ -1879,10 +4127,11 @@ void SCurveEditor::ProcessDrag(const FGeometry& InMyGeometry, const FPointerEven
 
 		SetOutputMinMax(NewMinOutput, NewMaxOutput);
 
-		// Input maybe clamped if DataMinInput or DataMaxOutput was set.
+		// Input maybe clamped if DataMinInput or DataMaxOutput was set. Clamp to the view range itself, not the scale info's
+		// range (which includes the framing padding), so hitting a bound doesn't change the zoom.
 		float NewMinInput = ViewMinInput.Get() - InputDelta.X;
 		float NewMaxInput = ViewMaxInput.Get() - InputDelta.X;
-		ClampViewRangeToDataIfBound(NewMinInput, NewMaxInput, DataMinInput, DataMaxInput, ScaleInfo.ViewInputRange);
+		ClampViewRangeToDataIfBound(NewMinInput, NewMaxInput, DataMinInput, DataMaxInput, ViewMaxInput.Get() - ViewMinInput.Get());
 
 		SetInputMinMax(NewMinInput, NewMaxInput);
 	}
@@ -1904,6 +4153,72 @@ void SCurveEditor::ProcessDrag(const FGeometry& InMyGeometry, const FPointerEven
 	}
 }
 
+void SCurveEditor::UpdateMarqueeSelection(const FGeometry& InMyGeometry, bool bControlDown, bool bShiftDown)
+{
+	FVector2D MarqueTopLeft
+	(
+		FMath::Min(MouseDownLocation.X, MouseMoveLocation.X),
+		FMath::Min(MouseDownLocation.Y, MouseMoveLocation.Y)
+	);
+
+	FVector2D MarqueBottomRight
+	(
+		FMath::Max(MouseDownLocation.X, MouseMoveLocation.X),
+		FMath::Max(MouseDownLocation.Y, MouseMoveLocation.Y)
+	);
+
+	TArray<FSelectedTangent> SelectedCurveTangents = GetEditableTangentsWithinMarquee(InMyGeometry, MarqueTopLeft, MarqueBottomRight);
+
+	TArray<FSelectedCurveKey> SelectedCurveKeys = GetEditableKeysWithinMarquee(InMyGeometry, MarqueTopLeft, MarqueBottomRight);
+
+	// Start from the selection the drag started with, so keys leaving the marquee return to their original state
+	if (bControlDown || bShiftDown)
+	{
+		SelectedKeys = PreMarqueeSelectedKeys;
+		SelectedTangents = PreMarqueeSelectedTangents;
+		ValidateSelection();
+	}
+	else
+	{
+		EmptyAllSelection();
+	}
+
+	if (SelectedCurveKeys.Num())
+	{
+		EmptyTangentSelection();
+
+		for (auto SelectedCurveKey : SelectedCurveKeys)
+		{
+			if (IsKeySelected(SelectedCurveKey))
+			{
+				RemoveFromKeySelection(SelectedCurveKey);
+			}
+			else
+			{
+				AddToKeySelection(SelectedCurveKey);
+			}
+		}
+	}
+
+	// Keys take priority over tangents; only switch to selecting tangents if the marquee contains some
+	if (!SelectedCurveKeys.Num() && SelectedCurveTangents.Num())
+	{
+		EmptyKeySelection();
+
+		for (auto SelectedCurveTangent : SelectedCurveTangents)
+		{
+			if (IsTangentSelected(SelectedCurveTangent))
+			{
+				RemoveFromTangentSelection(SelectedCurveTangent);
+			}
+			else
+			{
+				AddToTangentSelection(SelectedCurveTangent);
+			}
+		}
+	}
+}
+
 void SCurveEditor::EndDrag(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
 	const bool bControlDown = InMouseEvent.IsControlDown();
@@ -1915,63 +4230,72 @@ void SCurveEditor::EndDrag(const FGeometry& InMyGeometry, const FPointerEvent& I
 	}
 	else if (DragState == EDragState::MarqueeSelect)
 	{
-		FVector2D MarqueTopLeft
-		(
-			FMath::Min(MouseDownLocation.X, MouseMoveLocation.X),
-			FMath::Min(MouseDownLocation.Y, MouseMoveLocation.Y)
-			);
-
-		FVector2D MarqueBottomRight
-		(
-			FMath::Max(MouseDownLocation.X, MouseMoveLocation.X),
-			FMath::Max(MouseDownLocation.Y, MouseMoveLocation.Y)
-			);
-
-		TArray<FSelectedTangent> SelectedCurveTangents = GetEditableTangentsWithinMarquee(InMyGeometry, MarqueTopLeft, MarqueBottomRight);
-
-		TArray<FSelectedCurveKey> SelectedCurveKeys = GetEditableKeysWithinMarquee(InMyGeometry, MarqueTopLeft, MarqueBottomRight);
-
-		if (!bControlDown && !bShiftDown)
-		{
-			EmptyAllSelection();
-		}
-
-		if (SelectedCurveKeys.Num())
-		{
-			EmptyTangentSelection();
-
-			for (auto SelectedCurveKey : SelectedCurveKeys)
-			{			
-				if (IsKeySelected(SelectedCurveKey))
-				{
-					RemoveFromKeySelection(SelectedCurveKey);
-				}
-				else
-				{
-					AddToKeySelection(SelectedCurveKey);
-				}
-			}
-		}
-
-		if (!SelectedCurveKeys.Num())
-		{
-			EmptyKeySelection();
-
-			for (auto SelectedCurveTangent : SelectedCurveTangents)
-			{			
-				if (IsTangentSelected(SelectedCurveTangent))
-				{
-					RemoveFromTangentSelection(SelectedCurveTangent);
-				}
-				else
-				{
-					AddToTangentSelection(SelectedCurveTangent);
-				}
-			}
-		}
+		// The selection is updated live while dragging; apply the final marquee in case the mouse moved since
+		UpdateMarqueeSelection(InMyGeometry, bControlDown, bShiftDown);
 	}
 	DragState = EDragState::None;
 	MovementAxisLock = EMovementAxisLock::None;
+}
+
+void SCurveEditor::AddKeyAtMouse(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+{
+	const bool bControlDown = InMouseEvent.IsControlDown();
+
+	TSharedPtr<TArray<TSharedPtr<FCurveViewModel>>> CurvesToAddKeysTo = MakeShareable(new TArray<TSharedPtr<FCurveViewModel>>());
+	TSharedPtr<FCurveViewModel> HoveredCurve = HitTestCurves(InMyGeometry, InMouseEvent);
+	bool bAddKeysInline;
+	//To snap a point on the hovered curve the curve must be visible and unlock
+	if (HoveredCurve.IsValid() && !HoveredCurve->bIsLocked && HoveredCurve->bIsVisible)
+	{
+		CurvesToAddKeysTo->Add(HoveredCurve);
+		bAddKeysInline = true;
+	}
+	else
+	{
+		//Add all unlock curves in the editable array
+		for (auto CurveViewModel : CurveViewModels)
+		{
+			if (!CurveViewModel->bIsLocked)
+			{
+				CurvesToAddKeysTo->Add(CurveViewModel);
+			}
+		}
+
+		//If linear color curve and no show curve, always insert inline
+		//If the user is holding ctrl we snap all curve to the mouse position. (false value)
+		//Otherwise we snap to mouse only if there is only one editable curve. (false value)
+		//In all other case we add key directly on the curve. (true value)
+		bAddKeysInline = (IsLinearColorCurve() && !bAreCurvesVisible.Get()) || ((!bControlDown) && (CurvesToAddKeysTo->Num() != 1));
+	}
+	AddNewKey(InMyGeometry, InMouseEvent.GetScreenSpacePosition(), CurvesToAddKeysTo, bAddKeysInline);
+}
+
+FReply SCurveEditor::OnMouseButtonDoubleClick(const FGeometry& InWidgetGeometry, const FPointerEvent& InMouseEvent)
+{
+	// Still collapsed (e.g. the first click's release missed the preview): treat the press like a single click
+	if (bCollapsed)
+	{
+		return OnMouseButtonDown(InWidgetGeometry, InMouseEvent);
+	}
+
+	const FGeometry InMyGeometry = GetCurveAreaGeometry(InWidgetGeometry);
+
+	// Always handled, so hosts (graph nodes, details rows) don't also react to double clicks on the curve editor. Only double
+	// clicks inside the curve area (not the header or the axis label gutters) add keys, so new keys land inside the view.
+	if (InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton || !InMyGeometry.IsUnderLocation(InMouseEvent.GetScreenSpacePosition()))
+	{
+		return FReply::Handled();
+	}
+
+	// Double clicking empty space (or a curve) adds a key; double clicking an existing key or tangent does nothing extra
+	if (IsEditingEnabled()
+		&& !HitTestKeys(InMyGeometry, InMouseEvent.GetScreenSpacePosition()).IsValid()
+		&& !HitTestCubicTangents(InMyGeometry, InMouseEvent.GetScreenSpacePosition()).IsValid())
+	{
+		AddKeyAtMouse(InMyGeometry, InMouseEvent);
+	}
+
+	return FReply::Handled();
 }
 
 void SCurveEditor::ProcessClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
@@ -2023,36 +4347,11 @@ void SCurveEditor::ProcessClick(const FGeometry& InMyGeometry, const FPointerEve
 		}
 		else
 		{
-			// If the user didn't click a key, add a new one if shift is held down, or try to select a curve.
-			if (bShiftDown && IsEditingEnabled())
+			// If the user didn't click a key, add a new one if shift is held down (inside the curve area, so it lands in the view),
+			// or try to select a curve.
+			if (bShiftDown && IsEditingEnabled() && InMyGeometry.IsUnderLocation(InMouseEvent.GetScreenSpacePosition()))
 			{
-				TSharedPtr<TArray<TSharedPtr<FCurveViewModel>>> CurvesToAddKeysTo = MakeShareable(new TArray<TSharedPtr<FCurveViewModel>>());
-				TSharedPtr<FCurveViewModel> HoveredCurve = HitTestCurves(InMyGeometry, InMouseEvent);
-				bool bAddKeysInline;
-				//To snap a point on the hovered curve the curve must be visible and unlock
-				if (HoveredCurve.IsValid() && !HoveredCurve->bIsLocked && HoveredCurve->bIsVisible)
-				{
-					CurvesToAddKeysTo->Add(HoveredCurve);
-					bAddKeysInline = true;
-				}
-				else
-				{
-					//Add all unlock curves in the editable array
-					for (auto CurveViewModel : CurveViewModels)
-					{
-						if (!CurveViewModel->bIsLocked)
-						{
-							CurvesToAddKeysTo->Add(CurveViewModel);
-						}
-					}
-
-					//If linear color curve and no show curve, always insert inline
-					//If the user is holding shift-ctrl we snap all curve to the mouse position. (false value)
-					//If the user is holding shift we snap to mouse only if there is only one editable curve. (false value)
-					//In all other case we add key directly on the curve. (true value)
-					bAddKeysInline = (IsLinearColorCurve() && !bAreCurvesVisible.Get()) || ((!bControlDown) && (CurvesToAddKeysTo->Num() != 1));
-				}
-				AddNewKey(InMyGeometry, InMouseEvent.GetScreenSpacePosition(), CurvesToAddKeysTo, bAddKeysInline);
+				AddKeyAtMouse(InMyGeometry, InMouseEvent);
 			}
 			else
 			{
@@ -2380,7 +4679,7 @@ SCurveEditor::FSelectedCurveKey SCurveEditor::HitTestKeys(const FGeometry& InMyG
 	{
 		bool bAnyCurveViewModelsSelected = AnyCurveViewModelsSelected();
 
-		FTrackScaleInfo ScaleInfo(ViewMinInput.Get(),  ViewMaxInput.Get(), ViewMinOutput.Get(), ViewMaxOutput.Get(), InMyGeometry.GetLocalSize());
+		FTrackScaleInfo ScaleInfo = MakeScaleInfo(InMyGeometry.GetLocalSize());
 
 		const FVector2D HitPosition = InMyGeometry.AbsoluteToLocal( HitScreenPosition );
 
@@ -2632,68 +4931,106 @@ TArray<FRealCurve*> SCurveEditor::GetCurvesToFit() const
 }
 
 
+bool SCurveEditor::GetFramingRange(const bool bHorizontal, const bool bFrameAll, float& OutMin, float& OutMax) const
+{
+	auto GetKeyCoord = [bHorizontal](const FRealCurve* Curve, FKeyHandle KeyHandle)
+	{
+		return bHorizontal ? Curve->GetKeyTime(KeyHandle) : Curve->GetKeyValue(KeyHandle);
+	};
+
+	OutMin = FLT_MAX;
+	OutMax = -FLT_MAX;
+	bool bCenterOnKey = false;
+	float Center = 0.0f;
+
+	if (!bFrameAll && SelectedKeys.Num() == 1)
+	{
+		// One key: center it, using the keys either side of it to decide how much to show
+		const FSelectedCurveKey& Key = SelectedKeys[0];
+		if (!Key.IsValid())
+		{
+			return false;
+		}
+
+		bCenterOnKey = true;
+		Center = GetKeyCoord(Key.Curve, Key.KeyHandle);
+		float HalfRange = 0.0f;
+		for (FKeyHandle Neighbor : { Key.Curve->GetPreviousKey(Key.KeyHandle), Key.Curve->GetNextKey(Key.KeyHandle) })
+		{
+			if (Key.Curve->IsKeyHandleValid(Neighbor))
+			{
+				HalfRange = FMath::Max(HalfRange, FMath::Abs(GetKeyCoord(Key.Curve, Neighbor) - Center));
+			}
+		}
+		OutMin = Center - HalfRange;
+		OutMax = Center + HalfRange;
+	}
+	else if (!bFrameAll && SelectedKeys.Num() > 1)
+	{
+		// Several keys: frame exactly those keys
+		for (const FSelectedCurveKey& Key : SelectedKeys)
+		{
+			if (Key.IsValid())
+			{
+				const float Coord = GetKeyCoord(Key.Curve, Key.KeyHandle);
+				OutMin = FMath::Min(OutMin, Coord);
+				OutMax = FMath::Max(OutMax, Coord);
+			}
+		}
+	}
+	else
+	{
+		// Nothing selected (or framing all): frame every key on the visible curves
+		for (FRealCurve* Curve : GetCurvesToFit())
+		{
+			if (Curve->GetNumKeys() > 0)
+			{
+				float CurveMin, CurveMax;
+				if (bHorizontal)
+				{
+					Curve->GetTimeRange(CurveMin, CurveMax);
+				}
+				else
+				{
+					Curve->GetValueRange(CurveMin, CurveMax);
+				}
+				OutMin = FMath::Min(OutMin, CurveMin);
+				OutMax = FMath::Max(OutMax, CurveMax);
+			}
+		}
+	}
+
+	if (OutMin > OutMax)
+	{
+		// No keys
+		return false;
+	}
+
+	if (OutMax - OutMin < CONST_MinViewRange)
+	{
+		// A single position (e.g. a flat curve, or one key with no neighbors): center it with a range relative to its size
+		if (!bCenterOnKey)
+		{
+			Center = 0.5f * (OutMin + OutMax);
+		}
+		const float HalfRange = 0.5f * FMath::Max(FMath::Abs(Center), CONST_DefaultZoomRange);
+		OutMin = Center - HalfRange;
+		OutMax = Center + HalfRange;
+	}
+
+	return true;
+}
+
 void SCurveEditor::ZoomToFitHorizontal(const bool bZoomToFitAll)
 {
-	TArray<FRealCurve*> CurvesToFit = GetCurvesToFit();
-
-	if(CurveViewModels.Num() > 0)
+	if (CurveViewModels.Num() > 0)
 	{
-		float InMin = FLT_MAX;
-		float InMax = -FLT_MAX;
-		int32 TotalKeys = 0;
-
-		if (SelectedKeys.Num() && !bZoomToFitAll)
+		float InMin, InMax;
+		if (GetFramingRange(true, bZoomToFitAll, InMin, InMax))
 		{
-			for (auto SelectedKey : SelectedKeys)
-			{
-				TotalKeys++;
-				float KeyTime = SelectedKey.Curve->GetKeyTime(SelectedKey.KeyHandle);
-				InMin = FMath::Min(KeyTime, InMin);
-				InMax = FMath::Max(KeyTime, InMax);
-
-				FKeyHandle NextKeyHandle = SelectedKey.Curve->GetNextKey(SelectedKey.KeyHandle);
-				if (SelectedKey.Curve->IsKeyHandleValid(NextKeyHandle))
-				{
-					float NextKeyTime = SelectedKey.Curve->GetKeyTime(NextKeyHandle);
-					InMin = FMath::Min(NextKeyTime, InMin);
-					InMax = FMath::Max(NextKeyTime, InMax);
-				}
-
-				FKeyHandle PreviousKeyHandle = SelectedKey.Curve->GetPreviousKey(SelectedKey.KeyHandle);
-				if (SelectedKey.Curve->IsKeyHandleValid(PreviousKeyHandle))
-				{
-					float PreviousKeyTime = SelectedKey.Curve->GetKeyTime(PreviousKeyHandle);
-					InMin = FMath::Min(PreviousKeyTime, InMin);
-					InMax = FMath::Max(PreviousKeyTime, InMax);
-				}
-			}
-		}
-		else
-		{
-			for (FRealCurve* Curve : CurvesToFit)
-			{
-				float MinTime, MaxTime;
-				Curve->GetTimeRange(MinTime, MaxTime);
-				InMin = FMath::Min(MinTime, InMin);
-				InMax = FMath::Max(MaxTime, InMax);
-				TotalKeys += Curve->GetNumKeys();
-			}
-		}
-
-		if (TotalKeys > 0)
-		{
-			// Clamp the minimum size
-			float Size = InMax - InMin;
-			if (Size < CONST_MinViewRange)
-			{
-				InMin -= (0.5f*CONST_MinViewRange);
-				InMax += (0.5f*CONST_MinViewRange);
-				Size = InMax - InMin;
-			}
-
-			// add margin
-			InMin -= CONST_FitMargin*Size;
-			InMax += CONST_FitMargin*Size;
+			const float Size = InMax - InMin;
+			InMin -= CONST_FitMargin * Size;
+			InMax += CONST_FitMargin * Size;
 		}
 		else
 		{
@@ -2722,72 +5059,19 @@ void SCurveEditor::SetDefaultOutput(const float MinZoomRange)
 
 void SCurveEditor::ZoomToFitVertical(const bool bZoomToFitAll)
 {
-	TArray<FRealCurve*> CurvesToFit = GetCurvesToFit();
-
-	if(CurvesToFit.Num() > 0)
+	if (GetCurvesToFit().Num() > 0)
 	{
-		float InMin = FLT_MAX;
-		float InMax = -FLT_MAX;
-		int32 TotalKeys = 0;
-
-		if (SelectedKeys.Num() != 0 && !bZoomToFitAll)
+		float InMin, InMax;
+		if (!GetFramingRange(false, bZoomToFitAll, InMin, InMax))
 		{
-			for (auto SelectedKey : SelectedKeys)
-			{
-				TotalKeys++;
-				float KeyValue = SelectedKey.Curve->GetKeyValue(SelectedKey.KeyHandle);
-				InMin = FMath::Min(KeyValue, InMin);
-				InMax = FMath::Max(KeyValue, InMax);
-
-				FKeyHandle NextKeyHandle = SelectedKey.Curve->GetNextKey(SelectedKey.KeyHandle);
-				if (SelectedKey.Curve->IsKeyHandleValid(NextKeyHandle))
-				{
-					float NextKeyValue = SelectedKey.Curve->GetKeyValue(NextKeyHandle);
-					InMin = FMath::Min(NextKeyValue, InMin);
-					InMax = FMath::Max(NextKeyValue, InMax);
-				}
-
-				FKeyHandle PreviousKeyHandle = SelectedKey.Curve->GetPreviousKey(SelectedKey.KeyHandle);
-				if (SelectedKey.Curve->IsKeyHandleValid(PreviousKeyHandle))
-				{
-					float PreviousKeyValue = SelectedKey.Curve->GetKeyValue(PreviousKeyHandle);
-					InMin = FMath::Min(PreviousKeyValue, InMin);
-					InMax = FMath::Max(PreviousKeyValue, InMax);
-				}
-			}
-		}
-		else
-		{
-			for (FRealCurve* Curve : CurvesToFit)
-			{
-				float MinVal, MaxVal;
-				Curve->GetValueRange(MinVal, MaxVal);
-				InMin = FMath::Min(MinVal, InMin);
-				InMax = FMath::Max(MaxVal, InMax);
-				TotalKeys += Curve->GetNumKeys();
-			}
-		}
-
-		const float MinZoomRange = (TotalKeys > 0 ) ? CONST_MinViewRange: CONST_DefaultZoomRange;
-
-		// if in max and in min is same, then include 0.f
-		if (InMax == InMin)
-		{
-			InMax = FMath::Max(InMax, 0.f);
-			InMin = FMath::Min(InMin, 0.f);
-		}
-
-		// Clamp the minimum size
-		float Size = InMax - InMin;
-		if( Size < MinZoomRange )
-		{
-			SetDefaultOutput(MinZoomRange);
+			// No keys: keep the existing behavior of growing the current view to the default range
+			SetDefaultOutput(CONST_DefaultZoomRange);
 			InMin = ViewMinOutput.Get();
 			InMax = ViewMaxOutput.Get();
-			Size = InMax - InMin;
 		}
 
 		// add margin
+		const float Size = InMax - InMin;
 		const float NewMinOutput = (InMin - CONST_FitMargin*Size);
 		const float NewMaxOutput = (InMax + CONST_FitMargin*Size);
 
@@ -3116,7 +5400,7 @@ TSharedPtr<FCurveViewModel> SCurveEditor::HitTestCurves(  const FGeometry& InMyG
 {
 	if( AreCurvesVisible() )
 	{
-		FTrackScaleInfo ScaleInfo(ViewMinInput.Get(),  ViewMaxInput.Get(), ViewMinOutput.Get(), ViewMaxOutput.Get(), InMyGeometry.GetLocalSize());
+		FTrackScaleInfo ScaleInfo = MakeScaleInfo(InMyGeometry.GetLocalSize());
 
 		const FVector2D HitPosition = InMyGeometry.AbsoluteToLocal( InMouseEvent.GetScreenSpacePosition()  );
 
@@ -3158,7 +5442,7 @@ SCurveEditor::FSelectedTangent SCurveEditor::HitTestCubicTangents( const FGeomet
 
 	if( AreCurvesVisible() && HasRichCurves() )
 	{
-		FTrackScaleInfo ScaleInfo(ViewMinInput.Get(),  ViewMaxInput.Get(), ViewMinOutput.Get(), ViewMaxOutput.Get(), InMyGeometry.GetLocalSize());
+		FTrackScaleInfo ScaleInfo = MakeScaleInfo(InMyGeometry.GetLocalSize());
 
 		const FVector2D HitPosition = InMyGeometry.AbsoluteToLocal( HitScreenPosition);
 
@@ -3766,7 +6050,7 @@ TArray<SCurveEditor::FSelectedCurveKey> SCurveEditor::GetEditableKeysWithinMarqu
 	TArray<FSelectedCurveKey> KeysWithinMarquee;
 	if (AreCurvesVisible())
 	{
-		FTrackScaleInfo ScaleInfo(ViewMinInput.Get(), ViewMaxInput.Get(), ViewMinOutput.Get(), ViewMaxOutput.Get(), InMyGeometry.GetLocalSize());
+		FTrackScaleInfo ScaleInfo = MakeScaleInfo(InMyGeometry.GetLocalSize());
 		for (auto CurveViewModel : CurveViewModels)
 		{
 			if (IsCurveSelectable(CurveViewModel))
@@ -3804,7 +6088,7 @@ TArray<SCurveEditor::FSelectedTangent> SCurveEditor::GetEditableTangentsWithinMa
 	TArray<FSelectedTangent> TangentsWithinMarquee;
 	if (AreCurvesVisible() && HasRichCurves())
 	{
-		FTrackScaleInfo ScaleInfo(ViewMinInput.Get(), ViewMaxInput.Get(), ViewMinOutput.Get(), ViewMaxOutput.Get(), InMyGeometry.GetLocalSize());
+		FTrackScaleInfo ScaleInfo = MakeScaleInfo(InMyGeometry.GetLocalSize());
 		for (auto CurveViewModel : CurveViewModels)
 		{
 			if (IsCurveSelectable(CurveViewModel))
@@ -3930,6 +6214,16 @@ void SCurveEditor::RefreshDetailsView()
 				//Rebuild the widget so it will reference to the new correct address of Curves, and show things correctly
 				PropertyUtilities->ForceRefresh();
 			}
+			else
+			{
+				// No details view to rebuild us (e.g. the pop-out editor, whose owner is a proxy, or a graph pin): re-read the curves
+				// from the owner ourselves so the editor doesn't stay empty, and allow later refreshes
+				bIsPendingRebuilt = false;
+				if (CurveOwner)
+				{
+					SetCurveOwner(CurveOwner, bCanEditTrack);
+				}
+			}
 
 			return EActiveTimerReturnType::Stop;
 		}
@@ -3947,6 +6241,12 @@ void SCurveEditor::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEven
 			if (GIsTransacting)
 			{
 				RefreshDetailsView();
+			}
+			else
+			{
+				// The curves may have been edited elsewhere (e.g. in the pop-out editor, which replaces the owner's keys): drop any
+				// selected keys whose handles no longer exist
+				ValidateSelection();
 			}
 		}
 	}

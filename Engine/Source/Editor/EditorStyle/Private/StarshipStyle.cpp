@@ -8096,6 +8096,7 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		Set("Curve.ZoomToFit", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/FramingAll", Icon20x20));
 		Set("Curve.ZoomToFitHorizontal", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/FramingHorizontal", Icon20x20));
 		Set("Curve.ZoomToFitVertical", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/FramingVertical", Icon20x20));
+		Set("Curve.ZoomToFitBothAxes", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/FramingBothAxes", Icon20x20));
 	}
 
 	// PhysicsAssetEditor

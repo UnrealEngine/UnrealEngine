@@ -18,6 +18,7 @@ public:
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
+	UE_API virtual ~SRigVMGraphPinCurveFloat();
 
 	/** FCurveOwnerInterface interface */
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

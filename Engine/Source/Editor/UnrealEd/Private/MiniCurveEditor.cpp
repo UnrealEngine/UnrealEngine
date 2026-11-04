@@ -25,6 +25,9 @@ void SMiniCurveEditor::Construct(const FArguments& InArgs)
 			.OnSetInputViewRange(this, &SMiniCurveEditor::SetInputViewRange)
 			.HideUI(false)
 			.AlwaysDisplayColorCurves(true)
+			.ShowExpandButton(false)
+			.AllowCollapse(false)
+			.FullEditorStyle(true)
 		]
 	];
 

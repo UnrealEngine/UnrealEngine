@@ -89,6 +89,9 @@ public:
 	 */
 	UNREALED_API void SetCurveOwner( FCurveOwnerInterface* InCurveOwner );
 
+	/** Width of a stop handle. The gradient is drawn inset by half of this on each side, so handles at the ends stay inside the widget. */
+	static UNREALED_API float GetStopHandleWidth();
+
 private:
 	/**
 	 * Opens a context menu with options for how we display the gradient

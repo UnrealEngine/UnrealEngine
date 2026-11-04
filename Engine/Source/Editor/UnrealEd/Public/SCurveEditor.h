@@ -18,16 +18,22 @@
 #include "Framework/SlateDelegates.h"
 #include "Curves/CurveBase.h"
 #include "EditorUndoClient.h"
+#include "Types/SlateStructs.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 
 class FPaintArgs;
 class FSlateWindowElementList;
 class FUICommandList;
+class FUICommandInfo;
 class IPropertyHandle;
 class IPropertyUtilities;
 class IMenu;
 class SBox;
 class SErrorText;
 class SToolTip;
+class SHorizontalBox;
+class SWindow;
+class FCurveEditorPopOutProxy;
 class UCurveEditorSettings;
 class UCurveFactory;
 enum class ECheckBoxState : uint8;
@@ -142,6 +148,7 @@ public:
 DECLARE_DELEGATE_TwoParams( FOnSetInputViewRange, float, float )
 DECLARE_DELEGATE_TwoParams( FOnSetOutputViewRange, float, float )
 DECLARE_DELEGATE_OneParam( FOnSetAreCurvesVisible, bool )
+DECLARE_DELEGATE_OneParam( FOnCurveEditorCollapsedChanged, bool )
 
 class SCurveEditor : 
 	public SCompoundWidget,
@@ -207,7 +214,11 @@ public:
 		, _ShowInputGridNumbers(true)
 		, _ShowOutputGridNumbers(true)
 		, _ShowCurveSelector(true)
+		, _ShowExpandButton(true)
 		, _GridColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.3f))
+		, _AllowCollapse(true)
+		, _StartCollapsed(true)
+		, _FullEditorStyle(false)
 		{
 			_Clipping = EWidgetClipping::ClipToBounds;
 		}
@@ -239,11 +250,43 @@ public:
 		SLATE_ARGUMENT( bool, ShowInputGridNumbers )
 		SLATE_ARGUMENT( bool, ShowOutputGridNumbers )
 		SLATE_ARGUMENT( bool, ShowCurveSelector )
+		/** Whether to show the header button that opens the curve in a larger pop-out editor */
+		SLATE_ARGUMENT( bool, ShowExpandButton )
 		SLATE_ARGUMENT( FLinearColor, GridColor )
 		SLATE_EVENT( FOnSetInputViewRange, OnSetInputViewRange )
 		SLATE_EVENT( FOnSetOutputViewRange, OnSetOutputViewRange )
 		SLATE_EVENT( FOnSetAreCurvesVisible, OnSetAreCurvesVisible )
 		SLATE_EVENT( FSimpleDelegate, OnCreateAsset )
+		/** Called when the expand button is clicked. If unbound, a pop-out editor for the same curve owner is opened. */
+		SLATE_EVENT( FSimpleDelegate, OnExpand )
+		/**
+		 * Stable id for the curve(s) being edited, e.g. asset path + property path. The pop-out editor stays open when this
+		 * widget is destroyed; a new SCurveEditor with the same id (e.g. after the host UI is rebuilt) re-attaches to it.
+		 *
+		 * While attached, the pop-out forwards edits to the curve owner through a raw pointer and reads from it every frame.
+		 * This widget detaches the pop-out when it is destroyed or given a different owner, but it cannot know when the owner
+		 * itself dies, so a host that owns both this widget and the curve owner must call SetCurveOwner(nullptr) before the
+		 * owner is destroyed (e.g. in its destructor, as the curve property customizations and SRigVMGraphPinCurveFloat do).
+		 */
+		SLATE_ARGUMENT( FString, PopOutId )
+		/** Whether the editor can be collapsed to a read-only preview of the curve(s) */
+		SLATE_ARGUMENT( bool, AllowCollapse )
+		/** Whether to start collapsed when there is no remembered state for these curves this session */
+		SLATE_ARGUMENT( bool, StartCollapsed )
+		/**
+		 * Full editor (used by the pop-out window): matches the look and toolbar of the newer curve editor (e.g. the Curve Asset
+		 * editor) - its grid, key and tangent visuals, framing padding, and View / snapping / interpolation / curve controls.
+		 * The compact inline editors (details panels, graph pins, timelines) keep their own look.
+		 */
+		SLATE_ARGUMENT( bool, FullEditorStyle )
+		/** Key the collapsed state is remembered under for the session. Defaults to PopOutId. */
+		SLATE_ARGUMENT( FString, CollapsedStateId )
+		/** Curve editors with the same group id (e.g. the curves in one struct, or on one graph node) can be collapsed or expanded together */
+		SLATE_ARGUMENT( FString, CollapseGroupId )
+		/** Lets the "all" menu also expand or collapse the host rows of the group's curves (e.g. to show their External Curve rows) */
+		SLATE_EVENT( FOnCurveEditorCollapsedChanged, OnSetGroupRowsExpanded )
+		/** Called when the editor is collapsed or expanded, e.g. so hosts can hide related UI */
+		SLATE_EVENT( FOnCurveEditorCollapsedChanged, OnCollapsedChanged )
 	SLATE_END_ARGS()
 
 	UNREALED_API void Construct(const FArguments& InArgs);
@@ -309,6 +352,16 @@ public:
 	UNREALED_API void ZoomToFitHorizontal(const bool bZoomToFitAll = false);
 	UNREALED_API void ZoomToFitVertical(const bool bZoomToFitAll = false);
 	UNREALED_API void ZoomToFit(const bool bZoomToFitAll = false);
+
+	/** Opens (or brings to front) a resizable pop-out editor for the current curve owner */
+	UNREALED_API void OpenPopOutEditor();
+
+	/** Ensure that selected keys and tangents are still valid, e.g. after the curve owner's keys were replaced */
+	UNREALED_API void ValidateSelection();
+
+	/** Collapsed: a small read-only preview of the curves; expanded: the full editor */
+	bool IsCollapsed() const { return bCollapsed; }
+	UNREALED_API void SetCollapsed(bool bInCollapsed);
 
 	/* Set flag that allows scrolling up/down over the widget from the outside without it handling the scroll wheel event */
 	UNREALED_API void SetRequireFocusToZoom(bool bInRequireFocusToZoom);
@@ -452,6 +505,114 @@ private:
 
 	FReply ZoomToFitHorizontalClicked();
 	FReply ZoomToFitVerticalClicked();
+	FReply ZoomToFitAllClicked();
+
+	/**
+	 * The range to frame on one axis. Nothing selected (or bFrameAll): all keys. One key: centered on it, extending to
+	 * its farthest neighbor. Several keys: exactly those keys. A single position is centered with a default range.
+	 * @return false if there are no keys to frame
+	 */
+	bool GetFramingRange(const bool bHorizontal, const bool bFrameAll, float& OutMin, float& OutMax) const;
+
+	/** How header items make room when the editor is too narrow: fields shrink (to a minimum), buttons hide into the overflow menu */
+	enum class EHeaderShrinkStage : uint8
+	{
+		Field,
+		Button
+	};
+
+	struct FHeaderItem
+	{
+		TSharedPtr<SWidget> Content;
+		EHeaderShrinkStage Stage = EHeaderShrinkStage::Button;
+		float MinWidth = 0.0f;
+		float Padding = 0.0f;
+		/** Order buttons hide in when there isn't room (lowest first); INDEX_NONE never hides */
+		int32 HideOrder = INDEX_NONE;
+		/** How the item appears in the overflow menu while hidden: a command entry, a submenu, or a label/icon/action entry */
+		TSharedPtr<FUICommandInfo> MenuCommand;
+		FNewMenuDelegate MenuSubMenu;
+		FText MenuLabel;
+		FName MenuIcon;
+		FSimpleDelegate MenuAction;
+	};
+
+	/** Builds the header row (framing buttons, key time/value fields, expand button) */
+	TSharedRef<SWidget> CreateHeader();
+	TSharedRef<SWidget> MakeHeaderButton(TSharedRef<SWidget> InContent, const FText& InToolTip, FOnClicked InOnClicked);
+	TSharedRef<SWidget> MakeHeaderIcon(const FName& InIconName);
+
+	/** Wraps a header item in a box whose width is driven by ComputeHeaderLayout */
+	TSharedRef<SWidget> AddHeaderItem(TSharedRef<SWidget> InContent, EHeaderShrinkStage InStage, float InMinWidth, const FMargin& InPadding,
+		int32 InHideOrder = INDEX_NONE, const FText& InMenuLabel = FText(), FName InMenuIcon = NAME_None, FSimpleDelegate InMenuAction = FSimpleDelegate());
+	FOptionalSize GetHeaderItemWidth(int32 InIndex) const;
+	EVisibility GetHeaderItemVisibility(int32 InIndex) const;
+	/** Computes the header layout once per frame */
+	void EnsureHeaderLayout() const;
+	void ComputeHeaderLayout() const;
+	/** The overflow (three dots) menu: the header items hidden for lack of room */
+	TSharedRef<SWidget> MakeHeaderOverflowMenu();
+
+	/** Toolbar controls matching the newer curve editor's, using this editor's existing commands */
+	TSharedRef<SWidget> MakeCommandButton(const TSharedPtr<FUICommandInfo>& InCommand, bool bInToggle);
+	TSharedRef<SWidget> MakeHeaderCombo(TAttribute<const FSlateBrush*> InIcon, TAttribute<FText> InLabel, const FText& InToolTip, FNewMenuDelegate InMenuContent);
+	FText GetCommandToolTip(const TSharedPtr<FUICommandInfo>& InCommand) const;
+	void FillViewMenu(FMenuBuilder& MenuBuilder);
+	void FillTangentMenu(FMenuBuilder& MenuBuilder);
+	void FillCurveMenu(FMenuBuilder& MenuBuilder);
+	/** The time and value snapping step menus (full editor style) */
+	TSharedRef<SWidget> MakeTimeSnapMenu();
+	TSharedRef<SWidget> MakeValueSnapMenu();
+	/** Paints a key's tangent handles in the full editor style */
+	void PaintTangentFullStyle(TSharedPtr<FCurveViewModel> CurveViewModel, FTrackScaleInfo& ScaleInfo, FRichCurve* Curve, FKeyHandle KeyHandle, FVector2D KeyLocation, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& AllottedGeometry, ESlateDrawEffect DrawEffects, int32 LayerToUse, const FWidgetStyle& InWidgetStyle, bool bTangentSelected, bool bIsArrivalSelected, bool bIsLeaveSelected, bool bAnyCurveViewModelsSelected) const;
+	/** The interpolation command matching all of the selected keys; null if there are none (or they differ: bOutMixed) */
+	TSharedPtr<FUICommandInfo> GetSelectedKeysInterpolationCommand(bool& bOutMixed) const;
+
+	FReply OnExpandClicked();
+	/** The common keyboard and mouse shortcuts, for the help icon's tooltip and the overflow menu */
+	TSharedRef<SWidget> MakeShortcutsContent() const;
+	TSharedRef<SToolTip> MakeShortcutsToolTip() const;
+	FReply OnToggleCollapsedClicked();
+	/** Collapses or expands every live curve editor in our group (just us if we have no group) */
+	void SetGroupCollapsed(bool bInCollapsed);
+	/** The arrow's right-click menu: collapse/expand all curves, and (if the host supports it) their rows */
+	FReply OnCollapseArrowMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
+	/** The collapse/expand arrow, with shift+click and right-click handling */
+	TSharedRef<SWidget> MakeCollapseArrow(const FName& InIconName, const FText& InToolTip);
+	EVisibility GetCollapseButtonVisibility() const;
+
+	/** Paints the collapsed preview: just the curve lines, framed to fit */
+	int32 PaintCollapsed(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const;
+	EVisibility GetExpandButtonVisibility() const;
+
+	/** The gradient editor is laid over the bottom of the curve area; these keep it, and its time axis, aligned with the curves */
+	FMargin GetGradientEditorPadding() const;
+	float GetGradientViewMinInput() const;
+	float GetGradientViewMaxInput() const;
+
+	/** Adds a key at the mouse: on the hovered curve, otherwise on the editable curves (same rules as shift+click) */
+	void AddKeyAtMouse(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent);
+
+	/** Updates the key/tangent selection from the marquee, relative to the selection when the marquee started */
+	void UpdateMarqueeSelection(const FGeometry& InMyGeometry, bool bControlDown, bool bShiftDown);
+
+	/** Display name of a key's interpolation/tangent mode, e.g. "Cubic (Auto)" */
+	FText GetInterpolationDisplayName(FRealCurve* InCurve, FKeyHandle InKeyHandle) const;
+
+	/** Stop forwarding pop-out edits to our curve owner */
+	void DetachPopOut();
+	/** If a pop-out with our PopOutId is open, have it edit our curve owner */
+	void AttachToExistingPopOut();
+
+	/** Applies the collapsed state remembered for CollapsedStateKey this session, if any */
+	void RestoreCollapsedState();
+
+	/** The compact (inline) editors' grid lines and grid numbers; the full editor style matches the newer curve editor instead */
+	void PaintGridLinesCompact(const FGeometry& AllottedGeometry, FTrackScaleInfo& ScaleInfo, FSlateWindowElementList& OutDrawElements, int32 LayerId, ESlateDrawEffect DrawEffects) const;
+	void PaintAxisLabelsCompact(const FGeometry& AllottedGeometry, const FGeometry& CurveAreaGeometry, const FTrackScaleInfo& InScaleInfo, FSlateWindowElementList& OutDrawElements, int32 LayerId, ESlateDrawEffect DrawEffects) const;
+
+	/** Draws the grid numbers into the left/bottom gutters outside the curve area */
+	void PaintAxisLabels(const FGeometry& AllottedGeometry, const FGeometry& CurveAreaGeometry, const FTrackScaleInfo& ScaleInfo, FSlateWindowElementList& OutDrawElements, int32 LayerId, ESlateDrawEffect DrawEffects) const;
 
 	void ToggleInputSnapping();
 	void ToggleOutputSnapping();
@@ -519,6 +680,11 @@ private:
 	void PaintTangent( TSharedPtr<FCurveViewModel> CurveViewModel, FTrackScaleInfo &ScaleInfo, FRichCurve* Curve, FKeyHandle KeyHandle, FVector2D KeyLocation, FSlateWindowElementList &OutDrawElements, int32 LayerId, 
 					   const FGeometry &AllottedGeometry, const FSlateRect& MyCullingRect, ESlateDrawEffect DrawEffects, int32 LayerToUse, const FWidgetStyle &InWidgetStyle, bool bTangentSelected, bool bIsArrivalSelected, bool bIsLeaveSelected, bool bAnyCurveViewModelsSelected ) const;
 
+	/** The color keys and unselected tangents are drawn in: the curve's color, brightened */
+	FLinearColor GetKeyDrawColor(const TSharedPtr<FCurveViewModel>& InCurveViewModel) const;
+	/** The key brush for an interpolation mode (cubic: diamond, linear: triangle, constant: square) */
+	static const FSlateBrush* GetKeyBrush(ERichCurveInterpMode InInterpMode);
+
 	/** Paint Grid lines, these make it easier to visualize relative distance */
 	void PaintGridLines( const FGeometry &AllottedGeometry, FTrackScaleInfo &ScaleInfo, FSlateWindowElementList &OutDrawElements, int32 LayerId, const FSlateRect& MyCullingRect, ESlateDrawEffect DrawEffects )const;
 
@@ -535,7 +701,9 @@ protected:
 	//~ Begin SWidget Interface
 	UNREALED_API virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	UNREALED_API virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UNREALED_API virtual FReply OnMouseButtonDoubleClick( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	UNREALED_API virtual FReply OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	UNREALED_API virtual void OnMouseLeave( const FPointerEvent& MouseEvent ) override;
 	UNREALED_API virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	UNREALED_API virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 	UNREALED_API virtual void   OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
@@ -672,6 +840,18 @@ protected:
 	UNREALED_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, 
 		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
 
+	/** Offset of the curve area from the widget's top left: below the header, right of the value gutter */
+	UNREALED_API FVector2f GetCurveAreaOffset() const;
+
+	/** The part of the widget the curves are drawn in and hit tested against (excludes the header and axis label gutters) */
+	UNREALED_API FGeometry GetCurveAreaGeometry(const FGeometry& InWidgetGeometry) const;
+
+	/**
+	 * Scale info for a curve area of the given size. The view range is expanded by a fixed pixel inset so keys at the
+	 * edges of the view range are drawn inside the area rather than on its border.
+	 */
+	UNREALED_API FTrackScaleInfo MakeScaleInfo(const FVector2f& InCurveAreaSize) const;
+
 	/** Update view range */
 	UNREALED_API void SetInputMinMax(float NewMin, float NewMax);
 	UNREALED_API void SetOutputMinMax(float NewMin, float NewMax);
@@ -690,9 +870,6 @@ protected:
 
 	/** Return whether any curve view models are selected */
 	UNREALED_API bool AnyCurveViewModelsSelected() const;
-
-	/** Ensure that selected keys and tangents are still valid */
-	UNREALED_API void ValidateSelection();
 
 	/** Modeless Version of the String Entry Box */
 	void GenericTextEntryModeless(const FText& DialogText, const FText& DefaultText, FOnTextCommitted OnTextComitted);
@@ -739,6 +916,10 @@ private:
 
 	/** Array of selected tangents */
 	TArray<FSelectedTangent> SelectedTangents;
+
+	/** The key and tangent selection when the current marquee drag started */
+	TArray<FSelectedCurveKey> PreMarqueeSelectedKeys;
+	TArray<FSelectedTangent> PreMarqueeSelectedTangents;
 
 	/** Minimum input of data range  */
 	TAttribute< TOptional<float> >	DataMinInput;
@@ -828,6 +1009,48 @@ protected:
 	/** Whether or not to show the curve selector widgets. */
 	bool bShowCurveSelector;
 
+	/** Whether or not to show the expand (pop-out) button in the header. */
+	bool bShowExpandButton;
+
+	/** Optional override for the expand button */
+	FSimpleDelegate OnExpand;
+
+	/** Whether the editor can be collapsed, and whether it currently is */
+	bool bAllowCollapse;
+	bool bCollapsed = false;
+	FOnCurveEditorCollapsedChanged OnCollapsedChanged;
+	FString CollapseGroupId;
+	FOnCurveEditorCollapsedChanged OnSetGroupRowsExpanded;
+	/** Key the collapsed state is remembered under for the session: PopOutId, or else derived from the curve owner */
+	FString CollapsedStateKey;
+	bool bStartCollapsed = true;
+	/** See FArguments::FullEditorStyle */
+	bool bFullEditorStyle = false;
+	/** The host's value snapping step, restored by the "Automatic" option of the value snapping menu */
+	float DefaultOutputSnap = 0.05f;
+
+	/** The header row widget; its desired height offsets the curve area */
+	TSharedPtr<SWidget> HeaderWidget;
+
+	/** Header items in the order they appear, and their widths for the current frame */
+	TArray<FHeaderItem> HeaderItems;
+	mutable TArray<float> HeaderItemWidths;
+	mutable uint64 HeaderLayoutFrame = MAX_uint64;
+	TSharedPtr<SHorizontalBox> HeaderShrinkArea;
+	/** The shortcuts help icon, and whether there's room to show it (it's hidden before anything else shrinks) */
+	TSharedPtr<SWidget> HeaderHelpIcon;
+	mutable bool bHeaderHelpVisible = true;
+	/** The overflow (three dots) button, shown while any header items are hidden for lack of room */
+	TSharedPtr<SWidget> HeaderOverflowButton;
+	mutable bool bHeaderOverflowVisible = false;
+	mutable TArray<bool> HeaderItemHidden;
+
+	/** Identifies the curve(s) being edited across instances of our host, so a recreated host re-attaches to its open pop-out */
+	FString PopOutId;
+
+	/** The pop-out window's curve owner while it is forwarding edits to our curve owner */
+	TWeakPtr<FCurveEditorPopOutProxy> AttachedPopOut;
+
 	/** The location of mouse during the last OnMouseButtonDown callback in widget local coordinates. */
 	FVector2D MouseDownLocation;
 
@@ -871,6 +1094,11 @@ protected:
 	FText CurveToolTipInputText;
 	/** The text for the output portion of the tooltip. */
 	FText CurveToolTipOutputText;
+	/** The text for the interpolation/tangent mode portion of the tooltip. */
+	FText CurveToolTipTangentText;
+
+	/** The curve under the mouse, drawn thicker (as in the newer curve editor) */
+	mutable TWeakPtr<FCurveViewModel> HoveredCurveViewModel;
 
 	/** The color used to draw the grid lines. */
 	FLinearColor GridColor;
