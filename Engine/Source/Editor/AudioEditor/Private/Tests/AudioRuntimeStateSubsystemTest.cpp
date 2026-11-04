@@ -14,11 +14,13 @@
 #include "AudioThread.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Builders/CubeBuilder.h"
+#include "Components/AudioComponent.h"
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/World.h"
+#include "Factories/AudioBusFactory.h"
 #include "Factories/ReverbEffectFactory.h"
 #include "Factories/SoundClassFactory.h"
 #include "Factories/SoundMixFactory.h"
@@ -32,11 +34,14 @@
 #include "Misc/NamePermissionList.h"
 #include "Misc/ScopeExit.h"
 #include "ObjectTools.h"
+#include "Sound/AudioBus.h"
 #include "Sound/AudioVolume.h"
 #include "Sound/ReverbEffect.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
+#include "Sound/SoundSourceBus.h"
 #include "Sound/SoundSubmix.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "SubmixEffects/AudioMixerSubmixEffectReverb.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -63,6 +68,7 @@ BEGIN_DEFINE_SPEC(
 	// The realtime audio controls save to the user's editor settings, so each case puts them back.
 	bool bSavedRealTimeAudioMuted = true;
 	float SavedRealTimeAudioVolume = 1.0f;
+	TArray<TStrongObjectPtr<UAudioComponent>> BusRoutingComponents;
 
 	// Registers the class with the audio device, as any edit does.
 	USoundClass* NewRegisteredSoundClass(float Volume)
@@ -1373,6 +1379,222 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 				TestTrue(FString::Printf(TEXT("%f raises '%s'"), Volume, *Raised), Raised.Contains(Expected));
 			}
 			TestEqual(TEXT("Volume kept"), GEditor->GetRealTimeAudioVolume(), 0.5f);
+		});
+	});
+
+	Describe(TEXT("GetAudioComponentBusRouting"), [this]()
+	{
+		AfterEach([this]()
+		{
+			for (const TStrongObjectPtr<UAudioComponent>& AudioComponent : BusRoutingComponents)
+			{
+				if (AudioComponent)
+				{
+					AudioComponent->Stop();
+					AudioComponent->DestroyComponent();
+				}
+			}
+			BusRoutingComponents.Reset();
+		});
+
+		// A procedural wave plays silence for as long as a test needs, and its bus sends are the test's to set.
+		const auto NewAudioComponent = [this](const TArray<FSoundSourceBusSendInfo>& PreEffectSends)
+		{
+			USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>();
+			Wave->SetSampleRate(48000);
+			Wave->NumChannels = 1;
+			Wave->Duration = INDEFINITELY_LOOPING_DURATION;
+			Wave->bLooping = true;
+			Wave->bEnableBusSends = true;
+			Wave->PreEffectBusSends = PreEffectSends;
+
+			UAudioComponent* AudioComponent =
+				UGameplayStatics::CreateSound2D(World, Wave, 1.0f, 1.0f, 0.0f, nullptr, false, false /* bAutoDestroy */);
+			if (TestNotNull(TEXT("Audio component"), AudioComponent))
+			{
+				BusRoutingComponents.Emplace(AudioComponent);
+			}
+			return AudioComponent;
+		};
+
+		const auto Send = [](UAudioBus* AudioBus, float SendLevel)
+		{
+			FSoundSourceBusSendInfo SendInfo;
+			SendInfo.AudioBus = AudioBus;
+			SendInfo.SendLevel = SendLevel;
+			return SendInfo;
+		};
+
+		const auto GetBusRouting = [this](const UAudioComponent* AudioComponent)
+		{
+			FAudioComponentBusRouting BusRouting;
+			const FString Raised = CaptureErrors([this, AudioComponent, &BusRouting]()
+			{
+				BusRouting = Subsystem->GetAudioComponentBusRouting(AudioComponent);
+			});
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			return BusRouting;
+		};
+
+		// Matches each send by its bus, source bus or audio bus, and level.
+		const auto AreSendsEqual = [](const TArray<FSoundSourceBusSendInfo>& Sends, const TArray<TPair<UObject*, float>>& Expected)
+		{
+			if (Sends.Num() != Expected.Num())
+			{
+				return false;
+			}
+			for (int32 Index = 0; Index < Expected.Num(); ++Index)
+			{
+				const UObject* Bus = Sends[Index].SoundSourceBus ? static_cast<const UObject*>(Sends[Index].SoundSourceBus) : Sends[Index].AudioBus;
+				if (Bus != Expected[Index].Key || Sends[Index].SendLevel != Expected[Index].Value)
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+
+		It(TEXT("merges the bus send setters into the sound's sends before it plays"), [this, NewAudioComponent, Send, GetBusRouting, AreSendsEqual]()
+		{
+			UAudioBus* SoundBus = NewObject<UAudioBus>();
+			UAudioBus* AddedBus = NewObject<UAudioBus>();
+			USoundSourceBus* SourceBus = NewObject<USoundSourceBus>();
+			UAudioComponent* AudioComponent = NewAudioComponent({ Send(SoundBus, 0.5f) });
+			if (!AudioComponent)
+			{
+				return;
+			}
+			AudioComponent->SetAudioBusSendPreEffect(SoundBus, 0.25f);
+			AudioComponent->SetAudioBusSendPreEffect(AddedBus, 0.75f);
+			AudioComponent->SetSourceBusSendPostEffect(SourceBus, 0.4f);
+			AudioComponent->SetAudioBusSendPostAttenuation(AddedBus, 0.6f);
+
+			const FAudioComponentBusRouting BusRouting = GetBusRouting(AudioComponent);
+			TestTrue(TEXT("Pre-effect sends"), AreSendsEqual(BusRouting.PreEffectBusSends, { { SoundBus, 0.25f }, { AddedBus, 0.75f } }));
+			TestTrue(TEXT("Post-effect sends"), AreSendsEqual(BusRouting.PostEffectBusSends, { { SourceBus, 0.4f } }));
+			TestTrue(TEXT("Post-attenuation sends"), AreSendsEqual(BusRouting.PostAttenuationBusSends, { { AddedBus, 0.6f } }));
+			TestFalse(TEXT("Output to bus only overridden"), BusRouting.bOutputToBusOnlyOverridden);
+		});
+
+		It(TEXT("reads the playing sound's sends, including ones set before and after play"), [this, NewAudioComponent, Send, GetBusRouting, AreSendsEqual]()
+		{
+			UAudioBus* SoundBus = NewObject<UAudioBus>();
+			UAudioBus* AddedBus = NewObject<UAudioBus>();
+			UAudioComponent* AudioComponent = NewAudioComponent({ Send(SoundBus, 0.5f) });
+			if (!AudioComponent)
+			{
+				return;
+			}
+			AudioComponent->SetAudioBusSendPreEffect(AddedBus, 0.75f);
+			AudioComponent->Play();
+			AudioComponent->SetAudioBusSendPreEffect(SoundBus, 0.1f);
+
+			TestTrue(TEXT("Playing"), AudioComponent->IsPlaying());
+			TestTrue(TEXT("Pre-effect sends"), AreSendsEqual(GetBusRouting(AudioComponent).PreEffectBusSends, { { SoundBus, 0.1f }, { AddedBus, 0.75f } }));
+		});
+
+		It(TEXT("keeps set_output_to_bus_only from before play and hands it to the sound"), [this, NewAudioComponent, GetBusRouting]()
+		{
+			UAudioComponent* AudioComponent = NewAudioComponent({});
+			if (!AudioComponent)
+			{
+				return;
+			}
+			AudioComponent->SetOutputToBusOnly(true);
+
+			const FAudioComponentBusRouting Pending = GetBusRouting(AudioComponent);
+			TestTrue(TEXT("Pending override"), Pending.bOutputToBusOnlyOverridden);
+			TestTrue(TEXT("Pending output to bus only"), Pending.bOutputToBusOnly);
+
+			AudioComponent->Play();
+			const FAudioComponentBusRouting Playing = GetBusRouting(AudioComponent);
+			TestTrue(TEXT("Playing override"), Playing.bOutputToBusOnlyOverridden);
+			TestTrue(TEXT("Playing output to bus only"), Playing.bOutputToBusOnly);
+			TestFalse(TEXT("Nothing left pending"), AudioComponent->GetPendingOutputToBusOnly().IsSet());
+
+			AudioComponent->SetOutputToBusOnly(false);
+			const FAudioComponentBusRouting Cleared = GetBusRouting(AudioComponent);
+			TestTrue(TEXT("Still overridden"), Cleared.bOutputToBusOnlyOverridden);
+			TestFalse(TEXT("Output to bus only after clearing"), Cleared.bOutputToBusOnly);
+			TestTrue(TEXT("Bus sends still forced on"), Cleared.bBusSendsForcedOn);
+		});
+
+		It(TEXT("keeps a true then false from before play the way playing would"), [this, NewAudioComponent, GetBusRouting]()
+		{
+			UAudioComponent* AudioComponent = NewAudioComponent({});
+			if (!AudioComponent)
+			{
+				return;
+			}
+			AudioComponent->SetOutputToBusOnly(true);
+			AudioComponent->SetOutputToBusOnly(false);
+
+			const FAudioComponentBusRouting Pending = GetBusRouting(AudioComponent);
+			TestFalse(TEXT("Pending output to bus only"), Pending.bOutputToBusOnly);
+			TestTrue(TEXT("Pending bus sends forced on"), Pending.bBusSendsForcedOn);
+
+			AudioComponent->Play();
+			const FAudioComponentBusRouting Playing = GetBusRouting(AudioComponent);
+			TestTrue(TEXT("Playing override"), Playing.bOutputToBusOnlyOverridden);
+			TestFalse(TEXT("Playing output to bus only"), Playing.bOutputToBusOnly);
+			TestTrue(TEXT("Playing bus sends forced on"), Playing.bBusSendsForcedOn);
+		});
+
+		It(TEXT("falls back to the sound's own sends once stopped"), [this, NewAudioComponent, Send, GetBusRouting, AreSendsEqual]()
+		{
+			UAudioBus* SoundBus = NewObject<UAudioBus>();
+			UAudioComponent* AudioComponent = NewAudioComponent({ Send(SoundBus, 0.5f) });
+			if (!AudioComponent)
+			{
+				return;
+			}
+			AudioComponent->SetOutputToBusOnly(true);
+			AudioComponent->Play();
+			AudioComponent->SetAudioBusSendPreEffect(SoundBus, 0.1f);
+			AudioComponent->Stop();
+
+			const FAudioComponentBusRouting BusRouting = GetBusRouting(AudioComponent);
+			TestTrue(TEXT("Pre-effect sends"), AreSendsEqual(BusRouting.PreEffectBusSends, { { SoundBus, 0.5f } }));
+			TestFalse(TEXT("Output to bus only overridden"), BusRouting.bOutputToBusOnlyOverridden);
+		});
+
+		It(TEXT("leaves out buses the user cannot see"), [this, NewAudioComponent, Send, GetBusRouting, AreSendsEqual]()
+		{
+			UAudioBus* VisibleBus = NewObject<UAudioBus>();
+			UAudioBus* HiddenBus = NewAsset<UAudioBus, UAudioBusFactory>(TEXT("Bus"));
+			UAudioComponent* AudioComponent = NewAudioComponent({ Send(VisibleBus, 0.5f), Send(HiddenBus, 0.5f) });
+			if (!AudioComponent)
+			{
+				return;
+			}
+
+			DenyAssetFolder([this, AudioComponent, VisibleBus, GetBusRouting, AreSendsEqual]()
+			{
+				TestTrue(TEXT("Only the visible bus"), AreSendsEqual(GetBusRouting(AudioComponent).PreEffectBusSends, { { VisibleBus, 0.5f } }));
+			});
+		});
+
+		It(TEXT("rejects a null component"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetAudioComponentBusRouting(nullptr); },
+				TEXT("GetAudioComponentBusRouting: AudioComponent must not be None"));
+		});
+
+		It(TEXT("rejects a component in a world that does not play audio"), [this, NewAudioComponent]()
+		{
+			UAudioComponent* AudioComponent = NewAudioComponent({});
+			if (!AudioComponent)
+			{
+				return;
+			}
+			const bool bAllowedAudioPlayback = World->bAllowAudioPlayback;
+			World->bAllowAudioPlayback = false;
+			ON_SCOPE_EXIT
+			{
+				World->bAllowAudioPlayback = bAllowedAudioPlayback;
+			};
+
+			ExpectRaise([this, AudioComponent]() { Subsystem->GetAudioComponentBusRouting(AudioComponent); }, TEXT("does not play audio"));
 		});
 	});
 

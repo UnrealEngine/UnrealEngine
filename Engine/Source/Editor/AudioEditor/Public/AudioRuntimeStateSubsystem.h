@@ -6,6 +6,7 @@
 #include "EditorSubsystem.h"
 #include "Sound/ReverbSettings.h"
 #include "Sound/SoundClass.h"
+#include "Sound/SoundSourceBusSend.h"
 #include "Sound/SoundSubmix.h"
 #include "UObject/ObjectPtr.h"
 
@@ -14,6 +15,7 @@
 #define UE_API AUDIOEDITOR_API
 
 class AAudioVolume;
+class UAudioComponent;
 class USoundEffectSubmixPreset;
 class USoundMix;
 class USoundSubmix;
@@ -140,6 +142,37 @@ struct FAudioListenerFocusScales
 
 	UPROPERTY(meta = (PythonReadOnly))
 	float NonFocusPriorityScale = 1.0f;
+};
+
+// An Audio Component's bus sends and output-to-bus-only override, as GetAudioComponentBusRouting reports them.
+USTRUCT(meta = (PythonType))
+struct FAudioComponentBusRouting
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FSoundSourceBusSendInfo> PreEffectBusSends;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FSoundSourceBusSendInfo> PostEffectBusSends;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FSoundSourceBusSendInfo> PostAttenuationBusSends;
+
+	// Whether AudioComponent.set_output_to_bus_only overrides the sound's own routing.
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bOutputToBusOnlyOverridden = false;
+
+	// The override's value, false when not overridden. True turns off the sound's base submix output and Submix Sends; false
+	// forces them on. Attenuation submix sends and reverb or spatialization plugin sends still play either way, HRTF with an
+	// external send never uses the base submix, and editor preview sounds ignore the override.
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bOutputToBusOnly = false;
+
+	// Whether a set_output_to_bus_only(True) has forced the bus sends on whatever the sound's Enable Bus Sends says. A later
+	// False doesn't undo it.
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bBusSendsForcedOn = false;
 };
 
 USTRUCT(meta = (PythonType))
@@ -292,6 +325,15 @@ public:
 	// ignore it. Raises outside 0 to 1.
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Editor")
 	UE_API void SetRealTimeAudioVolume(float Volume);
+
+	// The bus sends set up for AudioComponent: its sound's own, with the AudioComponent.set_source_bus_send_* and
+	// set_audio_bus_send_* levels replacing a send to the same bus or added after them, plus any set_output_to_bus_only
+	// override. While it isn't playing, what its next play would start with, not counting sends added as the sound starts
+	// (Audio Mutators, say). Whether the sends apply is up to the sound's Enable Bus Sends setting or bBusSendsForcedOn.
+	// Sends to buses the user can't open are left out, and with several sounds playing at once it reports one of them.
+	// Raises like GetActiveSoundMixes, off the game thread, and if it's playing but its sound hasn't reached the audio device.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Bus")
+	UE_API FAudioComponentBusRouting GetAudioComponentBusRouting(const UAudioComponent* AudioComponent) const;
 
 	// Whether Submix is envelope following and spectrum analysing on the audio device of WorldContextObject's world, and the
 	// spectrum analysis settings. Envelope following counts every start until it's stopped as often, and Audio Insights starts

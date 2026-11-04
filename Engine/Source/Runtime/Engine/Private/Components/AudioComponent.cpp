@@ -87,6 +87,19 @@ namespace AudioComponentPrivate
 			return true;
 		}
 	};
+
+	void ApplyOutputToBusOnly(FActiveSound& ActiveSound, bool bInOutputToBusOnly)
+	{
+		ActiveSound.bHasActiveMainSubmixOutputOverride = true;
+		ActiveSound.bHasActiveSubmixSendRoutingOverride = true;
+		if (bInOutputToBusOnly)
+		{
+			ActiveSound.bHasActiveBusSendRoutingOverride = true;
+			ActiveSound.bEnableBusSendRoutingOverride = true;
+		}
+		ActiveSound.bEnableMainSubmixOutputOverride = !bInOutputToBusOnly;
+		ActiveSound.bEnableSubmixSendRoutingOverride = !bInOutputToBusOnly;
+	}
 } // namespace AudioComponentPrivate
 
 UInitialActiveSoundParams::UInitialActiveSoundParams(const FObjectInitializer& ObjectInitializer)
@@ -811,6 +824,18 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 		NewActiveSound.SetSourceBusSend(PendingBusSend.BusSendType, PendingBusSend.BusSendInfo);
 	}
 	PendingBusSends.Reset();
+
+	if (PendingOutputToBusOnly.IsSet())
+	{
+		// Replayed in order, so a true followed by a false leaves bus sends forced on, as it does while playing.
+		if (bPendingBusSendsForcedOn)
+		{
+			AudioComponentPrivate::ApplyOutputToBusOnly(NewActiveSound, true);
+		}
+		AudioComponentPrivate::ApplyOutputToBusOnly(NewActiveSound, PendingOutputToBusOnly.GetValue());
+		PendingOutputToBusOnly.Reset();
+		bPendingBusSendsForcedOn = false;
+	}
 
 	Audio::FVolumeFader& Fader = NewActiveSound.ComponentVolumeFader;
 	Fader.SetVolume(0.0f); // Init to 0.0f to fade as default is 1.0f
@@ -1662,21 +1687,43 @@ void UAudioComponent::SetHighPassFilterFrequency(float InHighPassFilterFrequency
 
 void UAudioComponent::SetOutputToBusOnly(bool bInOutputToBusOnly)
 {
-	if (FAudioDevice* AudioDevice = GetAudioDevice())
+	if (IsPlaying())
 	{
-		DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.SetOutputToBusOnly"), STAT_AudioSetOutputToBusOnly, STATGROUP_AudioThreadCommands);
-		AudioDevice->SendCommandToActiveSounds(AudioComponentID, [bInOutputToBusOnly](FActiveSound& ActiveSound)
+		if (FAudioDevice* AudioDevice = GetAudioDevice())
 		{
-			ActiveSound.bHasActiveMainSubmixOutputOverride = true;
-			ActiveSound.bHasActiveSubmixSendRoutingOverride = true;
-			if (bInOutputToBusOnly)
+			DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.SetOutputToBusOnly"), STAT_AudioSetOutputToBusOnly, STATGROUP_AudioThreadCommands);
+			AudioDevice->SendCommandToActiveSounds(AudioComponentID, [bInOutputToBusOnly](FActiveSound& ActiveSound)
 			{
-				ActiveSound.bHasActiveBusSendRoutingOverride = true;
-				ActiveSound.bEnableBusSendRoutingOverride = true;
-			}
-			ActiveSound.bEnableMainSubmixOutputOverride = !bInOutputToBusOnly;
-			ActiveSound.bEnableSubmixSendRoutingOverride = !bInOutputToBusOnly;
-		});
+				AudioComponentPrivate::ApplyOutputToBusOnly(ActiveSound, bInOutputToBusOnly);
+			}, GET_STATID(STAT_AudioSetOutputToBusOnly));
+		}
+	}
+	else
+	{
+		PendingOutputToBusOnly = bInOutputToBusOnly;
+		// Latches true to match ApplyOutputToBusOnly on a playing sound, which never turns bus sends back off. Change the two together.
+		bPendingBusSendsForcedOn |= bInOutputToBusOnly;
+	}
+}
+
+void UAudioComponent::GetPendingBusSends(EBusSendType BusSendType, TArray<FSoundSourceBusSendInfo>& OutSends) const
+{
+	OutSends.Reset();
+	for (const FPendingSourceBusSendInfo& PendingBusSend : PendingBusSends)
+	{
+		if (PendingBusSend.BusSendType != BusSendType)
+		{
+			continue;
+		}
+
+		// Always through the weak copies: nothing keeps the buses alive while the send is pending, whatever the cvar says.
+		FSoundSourceBusSendInfo BusSendInfo = PendingBusSend.BusSendInfo;
+		BusSendInfo.SoundSourceBus = PendingBusSend.WeakSoundSourceBus.Get();
+		BusSendInfo.AudioBus = PendingBusSend.WeakAudioBus.Get();
+		if (BusSendInfo.SoundSourceBus || BusSendInfo.AudioBus)
+		{
+			OutSends.Add(BusSendInfo);
+		}
 	}
 }
 
