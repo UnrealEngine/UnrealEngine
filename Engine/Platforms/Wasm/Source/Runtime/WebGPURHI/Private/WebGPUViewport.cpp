@@ -330,13 +330,13 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 			GWebGPUExecutor.BeginAsync();
 			WGPUQueueWorkDoneCallbackInfo Callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
 			Callback.mode = WGPUCallbackMode_AllowSpontaneous;
-			struct FDone { TRefCountPtr<FWebGPUViewport> Viewport; uint64 Frame; double PresentedAt; };
-			Callback.userdata1 = new FDone{ Keep, Frame, FPlatformTime::Seconds() };
+			struct FDone { TSharedRef<std::atomic<uint64>, ESPMode::ThreadSafe> Completed; uint64 Frame; double PresentedAt; };
+			Callback.userdata1 = new FDone{ Keep->FramesCompleted, Frame, FPlatformTime::Seconds() };
 			Callback.callback = [](WGPUQueueWorkDoneStatus, WGPUStringView, void* User1, void*)
 			{
 				FDone* Held = static_cast<FDone*>(User1);
 				const uint64 Done = Held->Frame;
-				std::atomic<uint64>& Completed = Held->Viewport->FramesCompleted;
+				std::atomic<uint64>& Completed = *Held->Completed;
 				uint64 Seen = Completed.load();
 				while (Seen < Done && !Completed.compare_exchange_weak(Seen, Done)) {}
 				// The large-game web port R2 (596f5eb): present to work-done latency
@@ -369,10 +369,10 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 	auto Retired = [Viewport]()
 	{
 		const uint64 Presented = Viewport->FramesPresented.load();
-		return bNoGpuPacing ? Presented : FMath::Min(Presented, Viewport->FramesCompleted.load() + GpuSlack);
+		return bNoGpuPacing ? Presented : FMath::Min(Presented, Viewport->FramesCompleted->load() + GpuSlack);
 	};
 	{
-		const uint64 Presented = Viewport->FramesPresented.load(), Completed = Viewport->FramesCompleted.load();
+		const uint64 Presented = Viewport->FramesPresented.load(), Completed = Viewport->FramesCompleted->load();
 		GWebGPUWaitStats.GpuLag.store(Presented > Completed ? Presented - Completed : 0);
 		const uint64 Submitted = Viewport->FramesSubmitted.load();
 		GWebGPUWaitStats.LagFrames.fetch_add(1);
@@ -386,12 +386,12 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 		{
 			// The large-game web port R2: each sleep is charged to the bound that holds it: GPU-complete when it is the lower one, else presented
 			const double Start = FPlatformTime::Seconds();
-			const bool bGpuBound = !bNoGpuPacing && Viewport->FramesCompleted.load() + GpuSlack < Viewport->FramesPresented.load();
+			const bool bGpuBound = !bNoGpuPacing && Viewport->FramesCompleted->load() + GpuSlack < Viewport->FramesPresented.load();
 			FPlatformProcess::SleepNoStats(0.0005f);
 			const EWebGPUWait Kind = bGpuBound ? EWebGPUWait::InFlightGpu : EWebGPUWait::InFlightPresent;
 			GWebGPUWaitStats.Micros[uint8(Kind)].fetch_add(uint64((FPlatformTime::Seconds() - Start) * 1.0e6));
 		}
-		GWebGPUWaitStats.Count[uint8(bNoGpuPacing || Viewport->FramesCompleted.load() + GpuSlack >= Viewport->FramesPresented.load()
+		GWebGPUWaitStats.Count[uint8(bNoGpuPacing || Viewport->FramesCompleted->load() + GpuSlack >= Viewport->FramesPresented.load()
 			? EWebGPUWait::InFlightPresent : EWebGPUWait::InFlightGpu)].fetch_add(1);
 	}
 }
