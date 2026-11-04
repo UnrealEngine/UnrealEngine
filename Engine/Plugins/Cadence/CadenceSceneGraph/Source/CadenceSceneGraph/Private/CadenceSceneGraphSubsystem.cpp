@@ -120,22 +120,31 @@ namespace UE::CadenceSceneGraph
 		TEXT("cadence.Input.ScheduleForwardedInput"),
 	};
 
+	/**
+	 * Finds a CVar by name without frequent-call tracking. These lookups run at each world's init and teardown and on a
+	 * trigger change, not per frame, but a test pass creates hundreds of worlds and trips the tracking warning.
+	 * The pointer is not cached, because a Verse module can register its CVar after this plugin loads.
+	 */
+	static IConsoleVariable* FindVerseIntegrationCVar(const TCHAR* Name)
+	{
+		return IConsoleManager::Get().FindConsoleVariable(Name, /*bTrackFrequentCalls*/ false);
+	}
+
 	static void SyncVerseIntegrationCVars()
 	{
-		IConsoleManager& ConsoleManager = IConsoleManager::Get();
-		const IConsoleVariable* CadenceEnable = ConsoleManager.FindConsoleVariable(TEXT("cadence.Enable"));
+		const IConsoleVariable* CadenceEnable = FindVerseIntegrationCVar(TEXT("cadence.Enable"));
 		const bool bEnable = CadenceEnable != nullptr && CadenceEnable->GetInt() != 0;
 		const bool bReplaceWhileRunning = bEnable && !UCadenceInputSubsystem::SchedulesForwardedInput();
 		for (const TCHAR* Name : VerseIntegrationCVarNames)
 		{
-			if (IConsoleVariable* CVar = ConsoleManager.FindConsoleVariable(Name))
+			if (IConsoleVariable* CVar = FindVerseIntegrationCVar(Name))
 			{
 				CVar->Set(bEnable, ECVF_SetByCode);
 			}
 		}
 		for (const TCHAR* Name : VerseIntegrationCVarNamesOffWhileRunning)
 		{
-			if (IConsoleVariable* CVar = ConsoleManager.FindConsoleVariable(Name))
+			if (IConsoleVariable* CVar = FindVerseIntegrationCVar(Name))
 			{
 				if (bReplaceWhileRunning)
 				{
@@ -158,7 +167,7 @@ namespace UE::CadenceSceneGraph
 		++VerseIntegrationCVarSyncWorlds;
 		for (int32 Index = 0; Index < UE_ARRAY_COUNT(VerseIntegrationSyncTriggers); ++Index)
 		{
-			IConsoleVariable* Trigger = IConsoleManager::Get().FindConsoleVariable(VerseIntegrationSyncTriggers[Index]);
+			IConsoleVariable* Trigger = FindVerseIntegrationCVar(VerseIntegrationSyncTriggers[Index]);
 			if (Trigger && !VerseIntegrationCVarSyncHandles[Index].IsValid())
 			{
 				VerseIntegrationCVarSyncHandles[Index] = Trigger->OnChangedDelegate().AddLambda([](IConsoleVariable*) { SyncVerseIntegrationCVars(); });
@@ -176,7 +185,7 @@ namespace UE::CadenceSceneGraph
 		}
 		for (int32 Index = 0; Index < UE_ARRAY_COUNT(VerseIntegrationSyncTriggers); ++Index)
 		{
-			IConsoleVariable* Trigger = IConsoleManager::Get().FindConsoleVariable(VerseIntegrationSyncTriggers[Index]);
+			IConsoleVariable* Trigger = FindVerseIntegrationCVar(VerseIntegrationSyncTriggers[Index]);
 			if (Trigger && VerseIntegrationCVarSyncHandles[Index].IsValid())
 			{
 				Trigger->OnChangedDelegate().Remove(VerseIntegrationCVarSyncHandles[Index]);
