@@ -195,6 +195,14 @@ static TAutoConsoleVariable<int32> CVarTranslucencyLightingVolumeInjectDirection
 	TEXT("Enable sampling of the directional light CSM.\n"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
+static TAutoConsoleVariable<int32> CVarTranslucencyLightingVolumeSliceAtlas(
+	TEXT("r.TranslucencyLightingVolume.SliceAtlas"),
+	1,
+	TEXT("Web desktop shader platform only (it has no layered rendering, so a light drawn into the volume takes one render pass per depth slice).\n")
+	TEXT("1: the lights injected by raster draw into a 2D atlas of the cascade's depth slices, one pass for all slices, and one compute pass per cascade adds the atlas into the volume (default).\n")
+	TEXT("0: they draw into the volume, one pass per depth slice."),
+	ECVF_RenderThreadSafe);
+
 // Adaptation to camera angle is now disabled by default to avoid change on lighting when zoomin in or out.
 // The volume remains around the camera anyway, so the camera angle should not matter when the setup mostly depends on start and end distance for each cascade.
 int32 GTranslucencyLightingVolumeAdaptToPerspective = 0;
@@ -1241,6 +1249,90 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FClearTranslucentLightingVolumeCS, "/Engine/Private/TranslucentLightInjectionShaders.usf", "ClearTranslucentLightingVolumeCS", SF_Compute);
 
+/**
+ * The slice atlas (r.TranslucencyLightingVolume.SliceAtlas): on the web desktop shader platform the raster light injection draws
+ * into a 2D texture that holds a cascade's depth slices as tiles, TilesX to a row, and AddVolumeSliceAtlasCS then adds it into the
+ * cascade's volume textures. Every injection blend is additive, so this matches drawing into the volume slice by slice.
+ */
+namespace TranslucencyVolumeSliceAtlas
+{
+	static constexpr int32 TilesX = 8;
+
+	static bool IsEnabled(const FViewInfo& View)
+	{
+		return IsWebGPUSM5ShaderPlatform(View.GetShaderPlatform()) && CVarTranslucencyLightingVolumeSliceAtlas.GetValueOnRenderThread() != 0;
+	}
+
+	static int32 GetTilesY(int32 VolumeDim)
+	{
+		return FMath::DivideAndRoundUp(VolumeDim, TilesX);
+	}
+
+	static FIntPoint GetExtent(int32 VolumeDim)
+	{
+		return FIntPoint(VolumeDim * TilesX, VolumeDim * GetTilesY(VolumeDim));
+	}
+
+	/** The bounds for WriteToSliceMainVS's parameters: MinZ carries the atlas layout in its upper bits (COMPILER_WGSL) */
+	static FVolumeBounds GetVertexShaderBounds(FVolumeBounds VolumeBounds, int32 VolumeDim)
+	{
+		check(VolumeBounds.MinZ >= 0 && VolumeBounds.MinZ < (1 << 16) && GetTilesY(VolumeDim) < (1 << 7));
+		VolumeBounds.MinZ |= (TilesX << 16) | (GetTilesY(VolumeDim) << 24);
+		return VolumeBounds;
+	}
+
+	/** RasterizeToVolumeTexture for the atlas: the viewport covers the atlas, and the vertex shader places each slice's quad in its tile */
+	static void Rasterize(FRHICommandList& RHICmdList, const FVolumeBounds& VolumeBounds, int32 VolumeDim)
+	{
+		const FIntPoint Extent = GetExtent(VolumeDim);
+		RHICmdList.SetViewport(0, 0, 0, Extent.X, Extent.Y, 0);
+		RHICmdList.SetStreamSource(0, GVolumeRasterizeVertexBuffer.VertexBufferRHI, 0);
+		RHICmdList.DrawPrimitive(0, 2, VolumeBounds.MaxZ - VolumeBounds.MinZ);
+	}
+
+	static FRDGTextureRef CreateTexture(FRDGBuilder& GraphBuilder, int32 VolumeDim, const TCHAR* Name)
+	{
+		EPixelFormat PixelFormat;
+		ETextureCreateFlags CreationFlags;
+		FTranslucencyLightingVolumeTextures::GetTextureFormatAndCreationFlags(PixelFormat, CreationFlags);
+		return GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(GetExtent(VolumeDim), PixelFormat, FClearValueBinding::Transparent,
+			TexCreate_ShaderResource | TexCreate_RenderTargetable), Name);
+	}
+}
+
+class FAddVolumeSliceAtlasCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FAddVolumeSliceAtlasCS);
+	SHADER_USE_PARAMETER_STRUCT(FAddVolumeSliceAtlasCS, FGlobalShader)
+
+	static const int32 GroupSize = 4;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, VolumeAmbient)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<float4>, VolumeDirectional)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, AtlasAmbient)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, AtlasDirectional)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float4>, RWVolumeAmbient)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<float4>, RWVolumeDirectional)
+		SHADER_PARAMETER(FIntVector, VolumeSize)
+		SHADER_PARAMETER(uint32, AtlasTilesX)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsWebGPUSM5ShaderPlatform(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GroupSize);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FAddVolumeSliceAtlasCS, "/Engine/Private/TranslucentLightingShaders.usf", "AddVolumeSliceAtlasCS", SF_Compute);
+
 static bool IsTranslucencyLightingForwardUsingVolume(const FViewInfo& View)
 {
 	return MegaLights::IsEnabled(*View.Family) && MegaLights::UseTranslucencyVolume();
@@ -1908,6 +2000,8 @@ void InjectTranslucencyLightingVolume(
 	uint32 DeferredLightParameterFlags = CVarTranslucencyLightingVolumeAccurateRectLights.GetValueOnRenderThread() != 0 ?
 		0U : ELightShaderParameterFlags::RectAsSpotLight;
 
+	const bool bSliceAtlas = TranslucencyVolumeSliceAtlas::IsEnabled(View);
+
 	auto InjectBatchedLightsForCascade = [&](uint32 VolumeCascadeIndex)
 	{
 		// for stereo case, using PrimaryViewIndex essentially shares the lighting volume textures
@@ -1949,6 +2043,11 @@ void InjectTranslucencyLightingVolume(
 		FRDGTextureRef VolumeAmbientTexture = Textures.Ambient[TextureIndex];
 		FRDGTextureRef VolumeDirectionalTexture = Textures.Directional[TextureIndex];
 
+		// The slice atlas (TranslucencyVolumeSliceAtlas): made for the first light drawn, cleared by its pass, added into the volume after the last
+		const int32 VolumeDim = GetTranslucencyLightingVolumeDim();
+		FRDGTextureRef AtlasAmbientTexture = nullptr;
+		FRDGTextureRef AtlasDirectionalTexture = nullptr;
+
 		for (int32 LightIndex = 0; LightIndex < LightInjectionData.Unbatched.Num(); LightIndex++)
 		{
 			const FTranslucentLightInjectionCollector::FInjectionData& InjectionData = LightInjectionData.Unbatched[LightIndex];
@@ -1975,8 +2074,22 @@ void InjectTranslucencyLightingVolume(
 				PassParameters->ShadowDepthTexture = ShadowDepthTexture;
 				PassParameters->CloudShadowAO = CloudShadowAOParameters;
 				PassParameters->PS.VirtualShadowMapSamplingParameters = Renderer.VirtualShadowMapArray.GetSamplingParameters(GraphBuilder, ViewIndex);
-				PassParameters->RenderTargets[0] = FRenderTargetBinding(VolumeAmbientTexture, ERenderTargetLoadAction::ELoad);
-				PassParameters->RenderTargets[1] = FRenderTargetBinding(VolumeDirectionalTexture, ERenderTargetLoadAction::ELoad);
+				if (bSliceAtlas)
+				{
+					const ERenderTargetLoadAction LoadAction = AtlasAmbientTexture ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::EClear;
+					if (!AtlasAmbientTexture)
+					{
+						AtlasAmbientTexture = TranslucencyVolumeSliceAtlas::CreateTexture(GraphBuilder, VolumeDim, TEXT("TranslucentVolumeSliceAtlasAmbient"));
+						AtlasDirectionalTexture = TranslucencyVolumeSliceAtlas::CreateTexture(GraphBuilder, VolumeDim, TEXT("TranslucentVolumeSliceAtlasDirectional"));
+					}
+					PassParameters->RenderTargets[0] = FRenderTargetBinding(AtlasAmbientTexture, LoadAction);
+					PassParameters->RenderTargets[1] = FRenderTargetBinding(AtlasDirectionalTexture, LoadAction);
+				}
+				else
+				{
+					PassParameters->RenderTargets[0] = FRenderTargetBinding(VolumeAmbientTexture, ERenderTargetLoadAction::ELoad);
+					PassParameters->RenderTargets[1] = FRenderTargetBinding(VolumeDirectionalTexture, ERenderTargetLoadAction::ELoad);
+				}
 
 				PassParameters->PS.ViewUniformBuffer = View.ViewUniformBuffer;
 
@@ -2027,7 +2140,7 @@ void InjectTranslucencyLightingVolume(
 						InjectionData.bApplyLightFunction ? TEXT(",LightFunction") : TEXT("")),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					[PassParameters, VertexShader, GeometryShader, &View, &Renderer, &InjectionData, LightSceneInfo, bDirectionalLight, VolumeBounds, VolumeCascadeIndex](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					[PassParameters, VertexShader, GeometryShader, &View, &Renderer, &InjectionData, LightSceneInfo, bDirectionalLight, VolumeBounds, VolumeCascadeIndex, bSliceAtlas, VolumeDim](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					FGraphicsPipelineStateInitializer GraphicsPSOInit;
 
@@ -2053,7 +2166,8 @@ void InjectTranslucencyLightingVolume(
 					auto PixelShader = MaterialShaderMap->GetShader< FTranslucentLightingInjectPS >( PermutationVector );
 
 					SetPSOStateForVolumeInjection(VertexShader, GeometryShader, PixelShader.GetPixelShader(),
-						VolumeBounds, bDirectionalLight, RHICmdList, GraphicsPSOInit);
+						bSliceAtlas ? TranslucencyVolumeSliceAtlas::GetVertexShaderBounds(VolumeBounds, VolumeDim) : VolumeBounds,
+						bDirectionalLight, RHICmdList, GraphicsPSOInit);
 
 #if PSO_PRECACHING_VALIDATE
 					if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
@@ -2066,9 +2180,43 @@ void InjectTranslucencyLightingVolume(
 					SetShaderParametersLegacyPS(RHICmdList, PixelShader, View, InjectionData.LightFunctionMaterialProxy);
 					SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
 
-					RasterizeToVolumeTexture(RHICmdList, VolumeBounds);
+					if (bSliceAtlas)
+					{
+						TranslucencyVolumeSliceAtlas::Rasterize(RHICmdList, VolumeBounds, VolumeDim);
+					}
+					else
+					{
+						RasterizeToVolumeTexture(RHICmdList, VolumeBounds);
+					}
 				});
 			}
+		}
+
+		if (AtlasAmbientTexture)
+		{
+			// The volume plus the atlas, into new textures (a volume cannot be read and written as one storage texture)
+			FRDGTextureRef OutputVolumeAmbientTexture = GraphBuilder.CreateTexture(VolumeAmbientTexture->Desc, VolumeAmbientTexture->Name);
+			FRDGTextureRef OutputVolumeDirectionalTexture = GraphBuilder.CreateTexture(VolumeDirectionalTexture->Desc, VolumeDirectionalTexture->Name);
+
+			auto* PassParameters = GraphBuilder.AllocParameters<FAddVolumeSliceAtlasCS::FParameters>();
+			PassParameters->VolumeAmbient = VolumeAmbientTexture;
+			PassParameters->VolumeDirectional = VolumeDirectionalTexture;
+			PassParameters->AtlasAmbient = AtlasAmbientTexture;
+			PassParameters->AtlasDirectional = AtlasDirectionalTexture;
+			PassParameters->RWVolumeAmbient = GraphBuilder.CreateUAV(OutputVolumeAmbientTexture);
+			PassParameters->RWVolumeDirectional = GraphBuilder.CreateUAV(OutputVolumeDirectionalTexture);
+			PassParameters->VolumeSize = FIntVector(VolumeDim);
+			PassParameters->AtlasTilesX = TranslucencyVolumeSliceAtlas::TilesX;
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("AddVolumeSliceAtlas(VolumeCascade=%d)", VolumeCascadeIndex),
+				View.ShaderMap->GetShader<FAddVolumeSliceAtlasCS>(),
+				PassParameters,
+				FComputeShaderUtils::GetGroupCount(FIntVector(VolumeDim), FAddVolumeSliceAtlasCS::GroupSize));
+
+			Textures.Ambient[TextureIndex] = OutputVolumeAmbientTexture;
+			Textures.Directional[TextureIndex] = OutputVolumeDirectionalTexture;
 		}
 	};
 
@@ -2078,7 +2226,8 @@ void InjectTranslucencyLightingVolume(
 	}
 
 	// Move every cascade's UAV->RTV transition ahead of the raster injection passes instead of interleaving them per cascade.
-	if (LightInjectionData.Unbatched.Num() > 0)
+	// With the slice atlas the draws go to the atlas, and its compute pass reads the volumes.
+	if (LightInjectionData.Unbatched.Num() > 0 && !bSliceAtlas)
 	{
 		FRDGTextureAccessArray BatchBarrierTextures;
 
