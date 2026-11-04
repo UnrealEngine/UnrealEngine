@@ -95,6 +95,9 @@ Hyphenated compound words such as "closed-context" and "on-demand" are fine.
 Avoid colons that introduce a sentence fragment, whether inline or at the head
 of a bulleted list. State the point as a full sentence instead.
 
+Shorter sentences are preferable over ones with lots of conjunction, but do not
+excessively break up sentences.
+
 ---
 
 ## Lit Tests
