@@ -333,7 +333,6 @@ private:
 	};
 
 	double SearchDebounceFireTime = 0.0;
-	bool bSearchDebounceTimerRegistered = false;
 	// Set true on each keystroke, cleared once the worker launches. Gates the
 	// debounce tick so that draining a worker's result doesn't re-arm an
 	// indefinite relaunch loop (the tick stops when both flag and worker are
@@ -343,7 +342,33 @@ private:
 	TSharedPtr<std::atomic<bool>> SearchCancelFlag;
 	TPolledTaskSlot<FSearchFilterResult> SearchFilter;
 
-	EActiveTimerReturnType SearchDebounceTick(double Now, float DeltaTime);
+	/**
+	 * Something that has to be polled on the game thread until it finishes.
+	 *
+	 * @return true while it still needs ticking; false when it is idle.
+	 */
+	using FPumpConsumer = TFunction<bool()>;
+
+	/**
+	 * One timer drives every polled consumer in this widget.
+	 *
+	 * Standalone Slate apps do not pump the game thread's task queue, so a worker cannot marshal
+	 * its own completion and everything asynchronous has to be collected by polling. A timer per
+	 * feature meant the same start/stop bookkeeping repeated per feature, each able to stand down
+	 * while work was still outstanding.
+	 */
+	void AddPumpConsumer(FPumpConsumer Consumer);
+
+	/** Starts the pump if no consumer has started it already. Cheap to call repeatedly. */
+	void EnsurePumpRunning();
+
+	EActiveTimerReturnType PumpTick(double InCurrentTime, float InDeltaTime);
+
+	TArray<FPumpConsumer> PumpConsumers;
+	bool bPumpRunning = false;
+
+	/** @return true while a search worker is in flight or a debounced launch is still pending. */
+	bool TickSearchDebounce();
 	void LaunchAsyncSearchFilter();
 	void DrainSearchPendingResult();
 	void ApplyFilteredResultDisplay();
@@ -364,7 +389,6 @@ private:
 	/** Result of the last finished container export, for the script runner's exit code. */
 	TOptional<bool> LastContainerExportSucceeded;
 
-	bool bContainerExportTimerRegistered = false;
 
 	/** Asks for a destination, then hands off to StartContainerAssetExport. */
 	void ExportContainerAssets(FString Container, EContainerJustificationDirection Direction);
@@ -391,7 +415,6 @@ private:
 	 * search is pending and stands down when idle, so an export finishing in a quiet window would
 	 * never be picked up.
 	 */
-	EActiveTimerReturnType ContainerExportTick(double Now, float DeltaTime);
 
 	/**
 	 * Repaint the All Assets filter highlight from the current FilteredAssets.
@@ -424,7 +447,6 @@ private:
 	FString PendingExportPath;
 
 	// Set when a progress-polling active timer is registered (so we don't register twice)
-	bool bProgressTimerActive = false;
 
 	// Automation mode: auto-close progress dialogs on load completion (set by FIoStoreScriptRunner)
 	bool bAutoCloseProgressDialogs = false;

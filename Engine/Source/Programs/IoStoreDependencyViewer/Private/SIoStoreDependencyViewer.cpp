@@ -796,6 +796,22 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 		]
 	];
 
+	// Registered before anything can start the pump. Each returns true while it still needs
+	// ticking; the pump stands down once they all report idle.
+	AddPumpConsumer([this]()
+	{
+		PollAsyncOperation();
+		return IsOperationInProgress();
+	});
+	AddPumpConsumer([this]() { return TickSearchDebounce(); });
+	AddPumpConsumer([this]()
+	{
+		DrainContainerExportResult();
+		// IsBusy, not IsInFlight: a worker that published between the drain and this check has a
+		// result waiting, and reporting idle would strand it with the status stuck mid-export.
+		return ContainerExport.IsBusy();
+	});
+
 	// Auto-load if path specified
 	if (!InitialPath.IsEmpty())
 	{
@@ -1159,25 +1175,47 @@ bool SIoStoreDependencyViewer::BeginExportDepsToJson(const FString& OutputPath, 
 	return true;
 }
 
-void SIoStoreDependencyViewer::StartProgressPolling()
+void SIoStoreDependencyViewer::AddPumpConsumer(FPumpConsumer Consumer)
 {
-	if (bProgressTimerActive)
+	PumpConsumers.Add(MoveTemp(Consumer));
+}
+
+void SIoStoreDependencyViewer::EnsurePumpRunning()
+{
+	if (bPumpRunning)
 	{
 		return;
 	}
-	bProgressTimerActive = true;
 
-	RegisterActiveTimer(0.033f, FWidgetActiveTimerDelegate::CreateLambda(
-		[this](double /*InCurrentTime*/, float /*InDeltaTime*/) -> EActiveTimerReturnType
+	// The fastest rate any consumer needs: load progress wants ~30 Hz, and polling a finished
+	// slot costs a lock and a null check.
+	constexpr float PumpIntervalSeconds = 0.033f;
+	bPumpRunning = true;
+	RegisterActiveTimer(PumpIntervalSeconds,
+		FWidgetActiveTimerDelegate::CreateSP(this, &SIoStoreDependencyViewer::PumpTick));
+}
+
+EActiveTimerReturnType SIoStoreDependencyViewer::PumpTick(double /*InCurrentTime*/, float /*InDeltaTime*/)
+{
+	// Every consumer runs every tick: one going idle must not stop the others from being polled.
+	bool bAnyBusy = false;
+	for (const FPumpConsumer& Consumer : PumpConsumers)
 	{
-		PollAsyncOperation();
-		if (IsOperationInProgress())
-		{
-			return EActiveTimerReturnType::Continue;
-		}
-		bProgressTimerActive = false;
-		return EActiveTimerReturnType::Stop;
-	}));
+		bAnyBusy |= Consumer();
+	}
+
+	if (bAnyBusy)
+	{
+		return EActiveTimerReturnType::Continue;
+	}
+
+	bPumpRunning = false;
+	return EActiveTimerReturnType::Stop;
+}
+
+void SIoStoreDependencyViewer::StartProgressPolling()
+{
+	EnsurePumpRunning();
 }
 
 // ============================================================================
@@ -2275,18 +2313,15 @@ void SIoStoreDependencyViewer::OnSearchTextChanged(const FText& InText)
 	// LaunchAsyncSearchFilter) so the game thread stays responsive even when
 	// the user types right through what would otherwise be a freeze.
 	constexpr float SearchDebounceSeconds = 0.250f;
-	constexpr float TickIntervalSeconds = 0.050f;
 	SearchDebounceFireTime = FSlateApplication::Get().GetCurrentTime() + SearchDebounceSeconds;
 	bSearchLaunchPending = true;
-	if (!bSearchDebounceTimerRegistered)
-	{
-		bSearchDebounceTimerRegistered = true;
-		RegisterActiveTimer(TickIntervalSeconds, FWidgetActiveTimerDelegate::CreateSP(this, &SIoStoreDependencyViewer::SearchDebounceTick));
-	}
+	EnsurePumpRunning();
 }
 
-EActiveTimerReturnType SIoStoreDependencyViewer::SearchDebounceTick(double Now, float /*DeltaTime*/)
+bool SIoStoreDependencyViewer::TickSearchDebounce()
 {
+	const double Now = FSlateApplication::Get().GetCurrentTime();
+
 	// Pick up any result the worker has stashed since the last tick.
 	DrainSearchPendingResult();
 
@@ -2311,14 +2346,7 @@ EActiveTimerReturnType SIoStoreDependencyViewer::SearchDebounceTick(double Now, 
 
 	// Stay registered while there's work to do: a worker in flight or a launch
 	// still pending. Otherwise stand down until the next keystroke re-arms.
-	const bool bWorkerInFlight = SearchFilter.IsBusy();
-	if (bWorkerInFlight || bSearchLaunchPending)
-	{
-		return EActiveTimerReturnType::Continue;
-	}
-
-	bSearchDebounceTimerRegistered = false;
-	return EActiveTimerReturnType::Stop;
+	return SearchFilter.IsBusy() || bSearchLaunchPending;
 }
 
 void SIoStoreDependencyViewer::LaunchAsyncSearchFilter()
@@ -2524,13 +2552,7 @@ bool SIoStoreDependencyViewer::StartContainerAssetExport(const FString& Containe
 	TWeakPtr<SIoStoreDependencyViewer> WeakSelf = SharedThis(this);
 	TSharedPtr<FIoStoreLoader> LoaderRef = Loader;
 
-	if (!bContainerExportTimerRegistered)
-	{
-		constexpr float ExportPollSeconds = 0.100f;
-		bContainerExportTimerRegistered = true;
-		RegisterActiveTimer(ExportPollSeconds,
-			FWidgetActiveTimerDelegate::CreateSP(this, &SIoStoreDependencyViewer::ContainerExportTick));
-	}
+	EnsurePumpRunning();
 
 	ContainerExport.SetTask(UE::Tasks::Launch(TEXT("ExportContainerAssets"),
 		[WeakSelf, LoaderRef, OutputPath, Container, Direction]()
@@ -2581,20 +2603,6 @@ void SIoStoreDependencyViewer::DrainContainerExportResult()
 	}
 }
 
-EActiveTimerReturnType SIoStoreDependencyViewer::ContainerExportTick(double /*Now*/, float /*DeltaTime*/)
-{
-	DrainContainerExportResult();
-
-	// IsBusy, not IsInFlight: a worker that published between the drain above and this check has
-	// a result waiting, and stopping here would strand it with the status stuck mid-export.
-	if (ContainerExport.IsBusy())
-	{
-		return EActiveTimerReturnType::Continue;
-	}
-
-	bContainerExportTimerRegistered = false;
-	return EActiveTimerReturnType::Stop;
-}
 
 void SIoStoreDependencyViewer::DrainSearchPendingResult()
 {
