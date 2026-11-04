@@ -100,8 +100,11 @@ pipelines on the desktop tier). With the ready signal the engine prints `UE_RUN 
 page keeps its cover up ("Ready: preparing shaders...") until `UE_RUN SETTLED <ms> settled|cap` / `ue-settled`
 {heldMs, reason}: `web.ReadyFrames` frames in a row with no skipped draw, no draw waiting for a pipeline, and the sky light
 recapture done (`Wasm.SkyRecaptureAfterLoad`), or `web.ReadyHoldMaxSeconds` (default: 5 s desktop tier, 2.5 s mobile tier).
-The page waits at most that cap plus 1 s, and only when the engine announced a hold. `<meta name="ue-pipeline-hold"
-content="off">` or `?hold=off` lifts the cover at ready. `UE_RUN READY` stays where it was, so time to ready is unchanged;
+The page waits at most that cap plus 1 s, and only when the engine announced a hold and the start-up download is in: every
+start-up byte has arrived by ready (`window.ueBootDownload`, the loader's own counts) or the rest would arrive within 0.5 s at
+the rate measured so far; otherwise it lifts at ready (`PAGE HOLD skipped:`). A load without the service worker has no counts
+and follows the engine. `<meta name="ue-pipeline-hold" content="off">` or `?hold=off` lifts the cover at ready; `always`
+follows the engine whatever the download. `UE_RUN READY` stays where it was, so time to ready is unchanged;
 `UE_RUN BOOT settled <ms>` marks the lift. It is off by default: measured on Lyra (L4 host, the real cover), it showed START
 1.0-2.7 s earlier on a fast connection, but at 50 Mbit/s the sky light recapture it waits for came after the cap every time
 and START came 1.6-2.4 s later. While the cover is up the canvas under it is hidden (index.html), which brought ready
