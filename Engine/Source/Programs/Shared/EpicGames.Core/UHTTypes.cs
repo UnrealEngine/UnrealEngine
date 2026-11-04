@@ -149,6 +149,8 @@ namespace EpicGames.Core
 			CompiledInObjectFormat = Enum.Parse<UhtCompiledInObjectFormat>(reader.ReadString()!);
 			GenerateEnumMaxValues = reader.ReadBool();
 			ValidateModuleDependencies = reader.ReadBool();
+			TypeDenyListFile = reader.ReadString();
+			FunctionKeepListFile = reader.ReadString();
 		}
 
 		public readonly void Write(BinaryArchiveWriter writer)
@@ -156,6 +158,8 @@ namespace EpicGames.Core
 			writer.WriteString(CompiledInObjectFormat.ToString());
 			writer.WriteBool(GenerateEnumMaxValues);
 			writer.WriteBool(ValidateModuleDependencies);
+			writer.WriteString(TypeDenyListFile);
+			writer.WriteString(FunctionKeepListFile);
 		}
 
 		public readonly void Write(IMemoryWriter writer)
@@ -182,6 +186,19 @@ namespace EpicGames.Core
 		/// dependencies which are needed because of generated code (e.g. FStructBaseChain references)
 		/// </summary>
 		public bool ValidateModuleDependencies { get; set; } = false;
+
+		/// <summary>
+		/// Full path of a file of UCLASS, USTRUCT and UENUM source names that get no compiled-in registration (one per line, '#'
+		/// starts a comment), or null. From the target's UHTTypeDenyListFile.
+		/// </summary>
+		public string? TypeDenyListFile { get; set; } = null;
+
+		/// <summary>
+		/// Full path of a file of function names (one per line, '#' starts a comment), or null. When set, a native function that
+		/// is not an event, RPC, exec, delegate or Verse function and is not named in the file gets no reflection data. From the
+		/// target's UHTFunctionKeepListFile.
+		/// </summary>
+		public string? FunctionKeepListFile { get; set; } = null;
 
 		/// <summary>
 		/// If true, enable the input cache read

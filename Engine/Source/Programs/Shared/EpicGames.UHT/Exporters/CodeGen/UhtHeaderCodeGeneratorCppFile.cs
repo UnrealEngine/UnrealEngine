@@ -226,14 +226,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				using UhtCodeBlockComment blockComment = new(builder, field);
 				using UhtMacroBlockEmitter macroBlockEmitter = new(builder, enumObj.DefineScope);
 				AppendEnum(builder, enumObj);
-				GetRegistrations(packageRegistrations, field).Enumerations.Add(enumObj);
+				if (!IsDeniedType(enumObj))
+				{
+					GetRegistrations(packageRegistrations, field).Enumerations.Add(enumObj);
+				}
 			}
 			else if (field is UhtScriptStruct scriptStruct)
 			{
 				using UhtCodeBlockComment blockComment = new(builder, field);
 				using UhtMacroBlockEmitter macroBlockEmitter = new(builder, scriptStruct.DefineScope);
 				AppendScriptStruct(builder, scriptStruct);
-				if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
+				if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native) && !IsDeniedType(scriptStruct))
 				{
 					GetRegistrations(packageRegistrations, field).ScriptStructs.Add(scriptStruct);
 					if (scriptStruct.RigVMStructInfo != null && scriptStruct.RigVMStructInfo.Methods.Count > 0)
@@ -261,8 +264,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
 				{
-					// Collect the functions to be exported
-					UhtUsedDefineScopes<UhtFunction> functions = new(classObj.Functions);
+					// Collect the functions to be exported (with the target's keep list, only those that keep their reflection data)
+					UhtUsedDefineScopes<UhtFunction> functions = CodeGenerator.FunctionKeepList == null
+						? new UhtUsedDefineScopes<UhtFunction>(classObj.Functions)
+						: new UhtUsedDefineScopes<UhtFunction>(classObj.Functions.Where(KeepsReflectionData));
 					functions.Instances.Sort((x, y) => StringComparerUE.OrdinalIgnoreCase.Compare(x.EngineName, y.EngineName));
 
 					// Output any functions
@@ -274,7 +279,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					using UhtCodeBlockComment blockComment = new(builder, field);
 					using UhtMacroBlockEmitter macroBlockEmitter = new(builder, classObj.DefineScope);
 					AppendClass(builder, classObj, functions);
-					GetRegistrations(packageRegistrations, field).Classes.Add(classObj);
+					if (!IsDeniedType(classObj))
+					{
+						GetRegistrations(packageRegistrations, field).Classes.Add(classObj);
+					}
 
 					if (classObj.ClassType == UhtClassType.Interface && classObj.IsVerseField)
 					{
@@ -285,6 +293,34 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 				}
 			}
+		}
+
+		/// <summary>
+		/// Whether the target's deny list (UHTTargetSettings.TypeDenyListFile) names a type: its code is generated but it is not
+		/// registered, so unless other code names it the linker drops it
+		/// </summary>
+		private bool IsDeniedType(UhtType type)
+		{
+			return CodeGenerator.TypeDenyList != null && CodeGenerator.TypeDenyList.Contains(type.SourceName);
+		}
+
+		/// <summary>
+		/// Whether a class function keeps its reflection data (its UFunction, parameter properties and native function table
+		/// entry). With the target's keep list (UHTTargetSettings.FunctionKeepListFile), a native function that is not an event,
+		/// RPC, exec, delegate or Verse function and is not in the list has none, because nothing can call it through reflection
+		/// in that target.
+		/// </summary>
+		private bool KeepsReflectionData(UhtFunction function)
+		{
+			if (CodeGenerator.FunctionKeepList == null || !function.FunctionFlags.HasAnyFlags(EFunctionFlags.Native))
+			{
+				return true;
+			}
+			if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Event | EFunctionFlags.BlueprintEvent | EFunctionFlags.Net | EFunctionFlags.NetResponse | EFunctionFlags.Exec | EFunctionFlags.Delegate) || function.IsVerseField)
+			{
+				return true;
+			}
+			return CodeGenerator.FunctionKeepList.Contains(function.EngineName);
 		}
 
 		private void AppendPackageRegistration(StringBuilder builder, UhtPackage package, Dictionary<UhtPackage, UhtRegistrations> packageRegistrations, string fileId)

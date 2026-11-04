@@ -3039,6 +3039,17 @@ namespace UnrealBuildTool
 			// Mark dependencies to other target rules files, as they can be referenced by this makefile
 			Makefile.InternalDependencies.UnionWith(Rules.TargetFiles.Select(x => FileItem.GetItemByFileReference(x)));
 
+			// The unity files are written with the makefile, so a change to the target's optimize-for-size list makes a new one
+			FileReference? OptimizeForSizeListFile = Unity.GetOptimizeForSizeListFile(Rules);
+			if (OptimizeForSizeListFile != null)
+			{
+				if (!FileReference.Exists(OptimizeForSizeListFile))
+				{
+					throw new BuildException("UnityOptimizeForSizeListFile: {0} does not exist", OptimizeForSizeListFile);
+				}
+				Makefile.InternalDependencies.Add(FileItem.GetItemByFileReference(OptimizeForSizeListFile));
+			}
+
 			// Get any pre-build targets.
 			Makefile.PreBuildTargets = Rules.PreBuildTargets.ToArray();
 
@@ -3092,6 +3103,29 @@ namespace UnrealBuildTool
 					$"-ini:Engine:[UnrealHeaderTool]:EnginePluginNativePointerMemberBehavior={Rules.NativePointerMemberBehaviorOverride}",
 					$"-ini:Engine:[UnrealHeaderTool]:NonEngineNativePointerMemberBehavior={Rules.NativePointerMemberBehaviorOverride}",
 				};
+			}
+
+			// The target's UHT lists (TargetRules.UHTTypeDenyListFile, UHTFunctionKeepListFile) go to UHT as full paths in its
+			// settings: a changed path changes the settings, which runs UHT again, and UHT records the files as external
+			// dependencies, so a changed list runs it again too
+			string? GetUHTListFile(string? UHTListFile, string UHTListPropertyName)
+			{
+				if (String.IsNullOrEmpty(UHTListFile))
+				{
+					return null;
+				}
+				FileReference UHTListLocation = FileReference.Combine(ProjectFile?.Directory ?? Unreal.EngineDirectory, UHTListFile);
+				if (!FileReference.Exists(UHTListLocation))
+				{
+					throw new BuildException("{0}: {1} does not exist", UHTListPropertyName, UHTListLocation);
+				}
+				return UHTListLocation.FullName;
+			}
+			Makefile.UHTTargetSettings.TypeDenyListFile = GetUHTListFile(Rules.UHTTypeDenyListFile, nameof(Rules.UHTTypeDenyListFile));
+			Makefile.UHTTargetSettings.FunctionKeepListFile = GetUHTListFile(Rules.UHTFunctionKeepListFile, nameof(Rules.UHTFunctionKeepListFile));
+			if (Rules.bEnableConstInitUObject && (Makefile.UHTTargetSettings.TypeDenyListFile != null || Makefile.UHTTargetSettings.FunctionKeepListFile != null))
+			{
+				throw new BuildException("UHTTypeDenyListFile and UHTFunctionKeepListFile are not supported with bEnableConstInitUObject");
 			}
 
 			if (Rules.bEnableConstInitUObject)
