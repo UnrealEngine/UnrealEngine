@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE 5.9 additions to the MCP server (not in //UE6/Main; listed in Engine/Extras/UE59/ports/mcp.md):
-//   MCP-11 instance registry and -ModelContextProtocolPort=auto; MCP-14 bearer token and read-only mode.
+// UE 5.9 additions to the MCP server (not in UE6):
+//   the instance registry and -ModelContextProtocolPort=auto; the bearer token and read-only mode.
 
 #pragma once
 
@@ -18,7 +18,7 @@ class FJsonValue;
 
 namespace UE::ModelContextProtocol::UE59
 {
-	// ---- MCP-11: ports and the instance registry ----
+	// ---- ports and the instance registry ----
 
 	/** True when the command line says -ModelContextProtocolPort=auto. */
 	bool IsAutoPortMode();
@@ -30,7 +30,7 @@ namespace UE::ModelContextProtocol::UE59
 	/** In auto mode, after Port failed to bind: picks the next free candidate and returns it (unset when none is left). */
 	TOptional<uint32> NextAutoPort(uint32 FailedPort);
 
-	/** MCP-14: pins the listener on Port to loopback before it is created, whatever [HTTPServer.Listeners] says (a project's
+	/** Pins the listener on Port to loopback before it is created, whatever [HTTPServer.Listeners] says (a project's
 	 *  DefaultBindAddress=any for Remote Control must not expose MCP). -ModelContextProtocolAllowRemote or
 	 *  [ModelContextProtocol.UE59] bAllowNonLoopback=True keeps the ini's address (and Auto mode then requires the token). */
 	void PinListenerBindAddress(uint32 Port);
@@ -48,7 +48,7 @@ namespace UE::ModelContextProtocol::UE59
 	/** Folder of the machine-wide instance records. */
 	FString GetInstancesDirectory();
 
-	// ---- MCP-14: authentication and read-only mode ----
+	// ---- authentication and read-only mode ----
 
 	enum class ETokenMode : uint8 { Off, Auto, Required };
 
