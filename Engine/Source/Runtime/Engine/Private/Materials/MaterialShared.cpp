@@ -4143,6 +4143,11 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 	const bool bIsInGameThread = (IsInGameThread() || IsInParallelGameThread());
 	const FMaterialShaderMap* ShaderMap = bIsInGameThread ? GameThreadShaderMap : RenderingThreadShaderMap;
 	const bool bShaderMapComplete = bIsInGameThread ? IsGameThreadShaderMapComplete() : IsRenderingThreadShaderMapComplete();
+#if WITH_EDITOR
+	// Must pair with the per-thread compiling shader map id used below. The rendering thread copy is published by a render command,
+	// so the game thread can see GameThreadCompilingShaderMapId set while RenderingThreadPendingCompilerEnvironment is still null.
+	const TRefCountPtr<FSharedShaderCompilerEnvironment>& PendingCompilerEnvironment = bIsInGameThread ? GameThreadPendingCompilerEnvironment : RenderingThreadPendingCompilerEnvironment;
+#endif // WITH_EDITOR
 
 	if (ShaderMap == nullptr)
 	{
@@ -4301,9 +4306,9 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 									PermutationFlags, 
 									this,
 									ShaderMap->GetCompilationOutput(),
-									RenderingThreadPendingCompilerEnvironment, 
-									InVertexFactoryType, 
-									InTypes.PipelineType, 
+									PendingCompilerEnvironment,
+									InVertexFactoryType,
+									InTypes.PipelineType,
 									CompileJobs,
 									GetDebugGroupName(),
 									nullptr, 
@@ -4318,8 +4323,8 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 									PermutationFlags, 
 									this,
 									ShaderMap->GetCompilationOutput(),
-									RenderingThreadPendingCompilerEnvironment, 
-									InTypes.PipelineType, 
+									PendingCompilerEnvironment,
+									InTypes.PipelineType,
 									CompileJobs,
 									GetDebugGroupName(),
 									nullptr, 
@@ -4422,7 +4427,7 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 										PermutationFlags,
 										this,
 										ShaderMap->GetCompilationOutput(),
-										RenderingThreadPendingCompilerEnvironment,
+										PendingCompilerEnvironment,
 										InVertexFactoryType,
 										CompileJobs,
 										GetDebugGroupName(),
@@ -4437,7 +4442,7 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 										PermutationId,
 										this,
 										ShaderMap->GetCompilationOutput(),
-										RenderingThreadPendingCompilerEnvironment,
+										PendingCompilerEnvironment,
 										ShaderPlatform,
 										PermutationFlags,
 										CompileJobs,
