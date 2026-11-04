@@ -321,8 +321,9 @@ async function swKilled() {
   // Progress: sw.js reports each whole-file load; the total is the game's binaries and containers, counted as they travel: a
   // file's Brotli size ("br" in wasm-cache.json, 0 for one served as it is), so the page counts wire bytes, not unpacked
   // bytes. sw.js reports unpacked bytes, scaled here by each file's ratio. The later pak chunks' containers (sw.js isLate) load
-  // after the game is ready, in the background, so the step and the bar count the start-up bytes only
-  const late = (url) => /\/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$/i.test(url);
+  // after the game is ready, in the background, so the step and the bar count the start-up bytes only. The same files as sw.js
+  // isLate, pakchunk99's .pak too (61 MB on Lyra): counted here, the total was reached only after ready on every cold visit
+  const late = (url) => /\/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$/i.test(url) || /\/pakchunk99-[^/]*\.pak$/i.test(url);
   window.ueStageFiles = files.filter((f) => /\/Binaries\/Wasm\//.test(f.url)).map((f) => ({ url: f.url, sha1: f.sha1 }));   // for error reports
   const needed = files.filter(f => (/\/Binaries\/Wasm\/[^/]+\.(js|wasm)$/.test(f.url) || /\/Content\/Paks\//.test(f.url)) && !late(f.url));
   const wire = f => f.br || f.size;
@@ -331,6 +332,9 @@ async function swKilled() {
   const loaded = new Map();
   let downloaded = false;
   ueSteps.set('download', 'active', total ? megabytes(total) + ' MB' : '');
+  // The start-up download as counted here, for the pipeline hold (wasm-play.js pipelineHold): wire bytes in of the total, the
+  // bytes that came over the network (not from this browser's cache) and when the last count arrived; none without the worker
+  const boot = window.ueBootDownload = cached && total ? { total, bytes: 0, netBytes: 0, since: timings.sw || 0, at: 0 } : null;
   if (cached) {
     navigator.serviceWorker.addEventListener('message', (event) => {
       const data = event.data || {};
@@ -341,8 +345,10 @@ async function swKilled() {
       if (data.type !== 'progress') return;
       const f = byUrl.get(data.url);
       if (!f) return;
+      const before = loaded.get(data.url) || 0;
       loaded.set(data.url, f.size ? Math.min(data.loaded, f.size) * wire(f) / f.size : 0);
       const sum = [...loaded.values()].reduce((a, b) => a + b, 0);
+      if (boot) { boot.bytes = sum; if (!data.cached) boot.netBytes += Math.max(0, loaded.get(data.url) - before); boot.at = performance.now(); }
       if (!total || downloaded) return;
       progress(`Downloading ${megabytes(sum)} of ${megabytes(total)} MB` + (data.cached ? ' (from this browser)' : ''), 0.05 + 0.7 * sum / total);
       downloaded = sum >= 0.999 * total;
