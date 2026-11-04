@@ -55,8 +55,9 @@ static const FName NAME_SF_WEBGPU_SM5(TEXT("SF_WEBGPU_SM5"));
 // so a new Tint recompiles these shaders
 static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A00000000A");
 // Change to recompile every SF_WEBGPU_SM5 shader (and only those); ...04: dual-source blending slots; ...05: as ES3_1's ...07;
-// ...06: as ES3_1's ...08; ...07: as ES3_1's ...09
-static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A07");
+// ...06: as ES3_1's ...08; ...07: as ES3_1's ...09;
+// ...08: PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS follows CFLAG_WaveOperations (wave helpers on)
+static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A08");
 
 namespace WGSL
 {
@@ -2120,7 +2121,10 @@ namespace WGSL
 		{
 			return false;
 		}
-		FProcHandle Proc = FPlatformProcess::CreateProc(*Tint, *Args, false, true, true, nullptr, 0, nullptr, WritePipe, nullptr);
+		// Detached, as ExecProcess launches it: on Windows that adds CREATE_NO_WINDOW. ShaderCompileWorker has no console, so an
+		// attached launch made Windows create a new console with a window for every Tint, and those creations serialize: with 125
+		// workers a launch waited up to a minute before main (a cold global shader compile took 2,770 s attached, 112 s detached)
+		FProcHandle Proc = FPlatformProcess::CreateProc(*Tint, *Args, true, true, true, nullptr, 0, nullptr, WritePipe, nullptr);
 		if (!Proc.IsValid())
 		{
 			FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
