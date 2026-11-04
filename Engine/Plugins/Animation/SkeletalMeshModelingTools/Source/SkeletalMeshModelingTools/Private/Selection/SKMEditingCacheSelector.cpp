@@ -8,6 +8,7 @@
 #include "DynamicSubmesh3.h"
 #include "GroupTopology.h"
 #include "Operations/GroupTopologyDeformer.h"
+#include "Selection/DynamicMeshElementLoopSelection.h"
 #include "Selections/GeometrySelectionUtil.h"
 
 using namespace UE::Geometry;
@@ -914,6 +915,65 @@ void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaPolyLassoMarquee(
 			EditingSpaceIDs, &ResultOut.SelectionDelta);
 	}
 }
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+void FSkeletalMeshEditingCacheSelector::UpdateSelectionViaLoop(
+	uint64 FromElement,
+	uint64 ToElement,
+	FGeometrySelectionEditor& SelectionEditor,
+	FGeometrySelectionUpdateResult& ResultOut)
+{
+	if (!ActiveSubmeshMapping)
+	{
+		FBaseDynamicMeshSelector::UpdateSelectionViaLoop(FromElement, ToElement, SelectionEditor, ResultOut);
+		return;
+	}
+
+	ResultOut.bSelectionModified = false;
+	ResultOut.bSelectionMissed = true;
+
+	const FGroupTopology* PreviewTopology = FBaseDynamicMeshSelector::GetGroupTopology();
+	if ((IsLockable() && IsLocked()) || PreviewTopology == nullptr)
+	{
+		return;
+	}
+
+	// Walk the isolated preview mesh so the loop stops at hidden geometry. Its group topology keeps the editing mesh
+	// corners, so its group edges match the editing ones.
+	const auto RemapElementToPreviewMesh = [this, PreviewTopology, &SelectionEditor](uint64 InElement) -> TOptional<uint64>
+	{
+		FGeometrySelection ElementSelection;
+		ElementSelection.InitializeTypes(SelectionEditor.GetSelection());
+		ElementSelection.Selection.Add(InElement);
+		const FGeometrySelection PreviewSelection = RemapSelectionToPreviewMesh(ElementSelection, ActiveSubmeshMapping, PreviewTopology, ERemapSelectionMode::SelectionOnly);
+		return PreviewSelection.IsEmpty() ? TOptional<uint64>() : TOptional<uint64>(*PreviewSelection.Selection.CreateConstIterator());
+	};
+	const TOptional<uint64> PreviewFromElement = RemapElementToPreviewMesh(FromElement);
+	const TOptional<uint64> PreviewToElement = RemapElementToPreviewMesh(ToElement);
+	if (PreviewFromElement.IsSet() == false || PreviewToElement.IsSet() == false)
+	{
+		return;
+	}
+
+	// Start from the current selection so the loop skips elements selected under another ID
+	FGeometrySelection PreviewLoopSelection = RemapSelectionToPreviewMesh(
+		SelectionEditor.GetSelection(), ActiveSubmeshMapping, PreviewTopology, ERemapSelectionMode::SelectionOnly);
+	bool bFoundLoop = false;
+	TargetMesh->ProcessMesh([PreviewTopology, &PreviewFromElement, &PreviewToElement, &PreviewLoopSelection, &bFoundLoop](const FDynamicMesh3& InPreviewMesh)
+	{
+		bFoundLoop = AddElementLoopToSelection(InPreviewMesh, *PreviewTopology, PreviewFromElement.GetValue(), PreviewToElement.GetValue(), PreviewLoopSelection);
+	});
+
+	if (bFoundLoop)
+	{
+		TArray<uint64> EditingSpaceIDs = PreviewLoopSelection.Selection.Array();
+		RemapPreviewIDsToEditingMesh(EditingSpaceIDs, SelectionEditor.GetTopologyType(), SelectionEditor.GetElementType(),
+			ActiveSubmeshMapping, TargetMesh.Get(), EditingMesh.Get(), GetEditingMeshGroupTopology());
+		ResultOut.bSelectionModified = SelectionEditor.Select(EditingSpaceIDs, ResultOut.SelectionDelta);
+		ResultOut.bSelectionMissed = false;
+	}
+}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 
 // ============================================================================

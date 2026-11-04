@@ -68,19 +68,18 @@ constexpr int CtrlModifierID = 2;
 	return ToolManager->GetContextObjectStore()->FindContext<UDynamicMeshElementSelectionMechanicContextObject>();
 }
 
-/** @return true if InElement is selected, matching polygroup edges and faces by their topology ID like FGeometrySelectionEditor does */
-[[nodiscard]] static bool IsElementSelected(const FGeometrySelection& InSelection, uint64 InElement)
+/** @return true if both IDs name the same element, matching polygroup edges and faces by their topology ID like FGeometrySelectionEditor does */
+[[nodiscard]] static bool IsSameElement(const FGeometrySelection& InSelection, uint64 InElementA, uint64 InElementB)
 {
 	const bool bMatchTopologyID = InSelection.TopologyType == EGeometryTopologyType::Polygroup && InSelection.ElementType != EGeometryElementType::Vertex;
-	if (bMatchTopologyID == false)
-	{
-		return InSelection.Selection.Contains(InElement);
-	}
+	return bMatchTopologyID ? FGeoSelectionID(InElementA).TopologyID == FGeoSelectionID(InElementB).TopologyID : InElementA == InElementB;
+}
 
-	const uint32 TopologyID = FGeoSelectionID(InElement).TopologyID;
+[[nodiscard]] static bool IsElementSelected(const FGeometrySelection& InSelection, uint64 InElement)
+{
 	for (const uint64 SelectedElement : InSelection.Selection)
 	{
-		if (FGeoSelectionID(SelectedElement).TopologyID == TopologyID)
+		if (IsSameElement(InSelection, SelectedElement, InElement))
 		{
 			return true;
 		}
@@ -752,17 +751,25 @@ void UDynamicMeshElementSelectionMechanic::ResetClickedElements()
 
 void UDynamicMeshElementSelectionMechanic::TrackClickedElement(const TArray<uint64>& InPickedElements)
 {
-	PreviousClickedElement = LastClickedElement;
-	LastClickedElement.Reset();
 	// An interior triangle edge is picked as both of its tri-edge IDs, which name the same edge
+	TOptional<uint64> ClickedElement;
 	for (const uint64 PickedElement : InPickedElements)
 	{
 		if (IsElementSelected(Selection, PickedElement))
 		{
-			LastClickedElement = PickedElement;
+			ClickedElement = PickedElement;
 			break;
 		}
 	}
+
+	// Clicking the last clicked element again keeps the two remembered elements distinct
+	if (ClickedElement.IsSet() && LastClickedElement.IsSet() && IsSameElement(Selection, ClickedElement.GetValue(), LastClickedElement.GetValue()))
+	{
+		return;
+	}
+
+	PreviousClickedElement = LastClickedElement;
+	LastClickedElement = ClickedElement;
 }
 
 void UDynamicMeshElementSelectionMechanic::OnDoubleClicked(const FInputDeviceRay& InClickPos)
@@ -772,25 +779,27 @@ void UDynamicMeshElementSelectionMechanic::OnDoubleClicked(const FInputDeviceRay
 		return;
 	}
 
-	// Ctrl+double-click is left to the first click, which already deselected the clicked element
 	if (bCtrlDown)
 	{
-		return;
+		SelectIslandAt(InClickPos, EGeometrySelectionChangeType::Remove);
 	}
-
-	if (bShiftDown)
+	else if (bShiftDown)
 	{
-		SelectLoopAt(InClickPos);
+		if (SelectLoop() == false)
+		{
+			SelectIslandAt(InClickPos, EGeometrySelectionChangeType::Add);
+		}
 	}
 	else
 	{
-		SelectIslandAt(InClickPos);
+		SelectIslandAt(InClickPos, EGeometrySelectionChangeType::Replace);
 	}
 }
 
-void UDynamicMeshElementSelectionMechanic::SelectIslandAt(const FInputDeviceRay& InClickPos)
+void UDynamicMeshElementSelectionMechanic::SelectIslandAt(const FInputDeviceRay& InClickPos, EGeometrySelectionChangeType InChangeType)
 {
 	const UDynamicMesh* TargetMesh = Mesh.Get();
+	// Pick as a replace without cycling so the element under the cursor is found whether or not it is selected
 	constexpr bool bCycleOverlapping = false;
 	const TOptional<TArray<uint64>> PickedElements = PickElements(InClickPos, EGeometrySelectionChangeType::Replace, bCycleOverlapping);
 	if (TargetMesh == nullptr || PickedElements.IsSet() == false || PickedElements->IsEmpty())
@@ -813,41 +822,34 @@ void UDynamicMeshElementSelectionMechanic::SelectIslandAt(const FInputDeviceRay&
 			IslandSelection);
 	});
 
-	CommitQueriedElements(EGeometrySelectionChangeType::Replace, IslandSelection.Selection.Array(), LOCTEXT("IslandSelection", "Select Island"));
+	CommitQueriedElements(InChangeType, IslandSelection.Selection.Array(), LOCTEXT("IslandSelection", "Select Island"));
 }
 
-void UDynamicMeshElementSelectionMechanic::SelectLoopAt(const FInputDeviceRay& InClickPos)
+bool UDynamicMeshElementSelectionMechanic::SelectLoop()
 {
 	const UDynamicMesh* TargetMesh = Mesh.Get();
 	const FGroupTopology* Topology = GetGroupTopology();
-	constexpr bool bCycleOverlapping = false;
-	const TOptional<TArray<uint64>> PickedElements = PickElements(InClickPos, EGeometrySelectionChangeType::Add, bCycleOverlapping);
-	if (TargetMesh == nullptr || Topology == nullptr || PickedElements.IsSet() == false || PickedElements->IsEmpty())
+	// The first click of the double-click selected the last clicked element
+	if (TargetMesh == nullptr || Topology == nullptr || LastClickedElement.IsSet() == false || PreviousClickedElement.IsSet() == false
+		|| IsElementSelected(Selection, LastClickedElement.GetValue()) == false || IsElementSelected(Selection, PreviousClickedElement.GetValue()) == false)
 	{
-		return;
-	}
-
-	const uint64 ClickedElement = (*PickedElements)[0];
-	const bool bLastClickIsClickedElement = LastClickedElement.IsSet() && PickedElements->Contains(LastClickedElement.GetValue());
-	const TOptional<uint64> AnchorElement = bLastClickIsClickedElement ? PreviousClickedElement : LastClickedElement;
-	TOptional<uint64> SelectedAnchorElement;
-	if (AnchorElement.IsSet() && PickedElements->Contains(AnchorElement.GetValue()) == false && IsElementSelected(Selection, AnchorElement.GetValue()))
-	{
-		SelectedAnchorElement = AnchorElement;
+		return false;
 	}
 
 	FGeometrySelection NewSelection = Selection;
-	TargetMesh->ProcessMesh([this, Topology, ClickedElement, &SelectedAnchorElement, &InClickPos, &NewSelection](const FDynamicMesh3& InProcessedMesh)
+	bool bFoundLoop = false;
+	TargetMesh->ProcessMesh([this, Topology, &NewSelection, &bFoundLoop](const FDynamicMesh3& InProcessedMesh)
 	{
-		AddElementLoopToSelection(InProcessedMesh, *Topology, ClickedElement, SelectedAnchorElement, InClickPos.WorldRay,
-			[this, &InProcessedMesh](int32 InVertexID)
-			{
-				return LocalToWorld.TransformPosition(InProcessedMesh.GetVertex(InVertexID));
-			},
-			NewSelection);
+		bFoundLoop = AddElementLoopToSelection(InProcessedMesh, *Topology, PreviousClickedElement.GetValue(), LastClickedElement.GetValue(), NewSelection);
 	});
 
+	if (bFoundLoop == false)
+	{
+		return false;
+	}
+
 	CommitSelection(MoveTemp(NewSelection), LOCTEXT("LoopSelection", "Select Loop"));
+	return true;
 }
 
 FInputRayHit UDynamicMeshElementSelectionMechanic::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)

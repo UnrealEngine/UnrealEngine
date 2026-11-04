@@ -3,6 +3,7 @@
 #include "SDynamicMeshElementSelectionOverlayWidget.h"
 
 #include "ContextObjectStore.h"
+#include "Framework/Application/SlateApplication.h"
 #include "InputCoreTypes.h"
 #include "InteractiveToolsContext.h"
 #include "Misc/ConfigCacheIni.h"
@@ -202,14 +203,47 @@ EVisibility SDynamicMeshElementSelectionOverlayWidget::GetPanelVisibility() cons
 TSharedRef<SWidget> SDynamicMeshElementSelectionOverlayWidget::MakeSectionHeader(const FText& InLabel, const FText& InToolTip, bool& InOutExpanded, const TCHAR* InConfigKey)
 {
 	bool* Expanded = &InOutExpanded;
-	return SNew(SButton)
-		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-		.ContentPadding(FMargin(0.0f))
+
+	// The header leaves mouse presses unhandled so the draggable box can start a drag from it, and toggles on a release
+	// near the press. A drag ends in a drop rather than a release, so dragging the header moves the panel without toggling.
+	TSharedRef<TOptional<FVector2f>> PressPosition = MakeShared<TOptional<FVector2f>>();
+	TSharedRef<SBorder> Header = SNew(SBorder)
+		.Padding(FMargin(0.0f))
 		.ToolTipText(InToolTip)
-		.OnClicked_Lambda([Expanded, InConfigKey]()
+		.Cursor(EMouseCursor::CardinalCross)
+		.OnMouseButtonDown_Lambda([PressPosition](const FGeometry&, const FPointerEvent& InMouseEvent)
 		{
-			*Expanded = *Expanded == false;
-			GConfig->SetBool(SDynamicMeshElementSelectionOverlayWidgetLocals::ConfigSection, InConfigKey, *Expanded, GEditorPerProjectIni);
+			if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+			{
+				*PressPosition = InMouseEvent.GetScreenSpacePosition();
+			}
+			return FReply::Unhandled();
+		})
+		// A quick second click arrives as a double click instead of a press. The draggable box ignores double clicks, so
+		// handle it here rather than let it reach the viewport behind the panel.
+		.OnMouseDoubleClick_Lambda([PressPosition](const FGeometry&, const FPointerEvent& InMouseEvent)
+		{
+			if (InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+			{
+				return FReply::Unhandled();
+			}
+			*PressPosition = InMouseEvent.GetScreenSpacePosition();
+			return FReply::Handled();
+		})
+		.OnMouseButtonUp_Lambda([PressPosition, Expanded, InConfigKey](const FGeometry&, const FPointerEvent& InMouseEvent)
+		{
+			if (InMouseEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+			{
+				return FReply::Unhandled();
+			}
+
+			const TOptional<FVector2f> PressedAt = *PressPosition;
+			PressPosition->Reset();
+			if (PressedAt.IsSet() && FVector2f::Distance(PressedAt.GetValue(), InMouseEvent.GetScreenSpacePosition()) <= FSlateApplication::Get().GetDragTriggerDistance())
+			{
+				*Expanded = *Expanded == false;
+				GConfig->SetBool(SDynamicMeshElementSelectionOverlayWidgetLocals::ConfigSection, InConfigKey, *Expanded, GEditorPerProjectIni);
+			}
 			return FReply::Handled();
 		})
 		[
@@ -227,13 +261,29 @@ TSharedRef<SWidget> SDynamicMeshElementSelectionOverlayWidget::MakeSectionHeader
 				})
 			]
 			+ SHorizontalBox::Slot()
-			.AutoWidth()
+			.FillWidth(1.0f)
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
 				.Text(InLabel)
 			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+			[
+				SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Image(FAppStyle::Get().GetBrush("VerticalBoxDragIndicatorShort"))
+			]
 		];
+
+	Header->SetBorderImage(TAttribute<const FSlateBrush*>::CreateLambda([WeakHeader = TWeakPtr<SBorder>(Header)]()
+	{
+		const TSharedPtr<SBorder> PinnedHeader = WeakHeader.Pin();
+		return FAppStyle::Get().GetBrush(PinnedHeader.IsValid() && PinnedHeader->IsHovered() ? "Brushes.Hover" : "NoBorder");
+	}));
+	return Header;
 }
 
 TSharedRef<SWidget> SDynamicMeshElementSelectionOverlayWidget::MakeTopologyControl()

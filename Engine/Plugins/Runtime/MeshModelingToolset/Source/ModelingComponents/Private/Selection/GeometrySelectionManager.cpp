@@ -132,6 +132,7 @@ void UGeometrySelectionManager::SetSelectionElementTypeInternal(EGeometryElement
 			Target->SelectionEditor->UpdateQueryConfig(GetCurrentSelectionQueryConfig(), bEnableTopologyFilter);
 		}
 
+		ResetClickedElements();
 		MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::All);
 		ClearSelectionPreview();
 	}
@@ -180,6 +181,7 @@ void UGeometrySelectionManager::SetMeshTopologyModeInternal(EMeshTopologyMode Ne
 			Target->SelectionEditor->UpdateQueryConfig(GetCurrentSelectionQueryConfig(), bEnableTopologyFilter);
 		}
 
+		ResetClickedElements();
 		MarkVisualizerDirty(EGeometrySelectionVisualizerDirtyFlags::All);
 		ClearSelectionPreview();
 	}
@@ -523,6 +525,7 @@ void UGeometrySelectionManager::ClearActiveTargets()
 
 	ActiveTargetReferences.Reset();
 	ActiveTargetMap.Reset();
+	ResetClickedElements();
 
 	OnSelectionModified.Broadcast();
 }
@@ -557,6 +560,7 @@ bool UGeometrySelectionManager::AddActiveTarget(FGeometryIdentifier TargetIdenti
 
 	ActiveTargetMap.Add(TargetIdentifier, SelectionTarget);
 	ActiveTargetReferences.Add(SelectionTarget);
+	ResetClickedElements();
 	
 	SelectionTarget->OnGeometryModifiedHandle = 
 		SelectionTarget->Selector->GetOnGeometryModifed().AddUObject(this, &UGeometrySelectionManager::OnTargetGeometryModified);
@@ -939,6 +943,154 @@ void UGeometrySelectionManager::UpdateSelectionViaRaycast(
 	else if (ResultOut.bSelectionMissed && UpdateConfig.ChangeType == EGeometrySelectionChangeType::Replace)
 	{
 		ClearSelection();
+	}
+
+	TrackClickedElement(*Target, UpdateConfig, ResultOut);
+}
+
+void UGeometrySelectionManager::UpdateSelectionViaIslandRaycast(
+	const FInputDeviceRay& DeviceRay,
+	const FGeometrySelectionUpdateConfig& UpdateConfig,
+	FGeometrySelectionUpdateResult& ResultOut
+)
+{
+	ResultOut.bSelectionModified = false;
+
+	if (ActiveTargetReferences.Num() == 0)
+	{
+		return;
+	}
+
+	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+
+	IGeometrySelector::FInputDeviceRayQueryInfo RayQueryInfo;
+	RayQueryInfo.DeviceRay = DeviceRay;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	RayQueryInfo.WorldRay = DeviceRay.WorldRay;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	IToolsContextQueriesAPI* QueryAPI = this->ToolsContext->ToolManager->GetContextQueriesAPI();
+	QueryAPI->GetCurrentViewState(RayQueryInfo.CameraState);
+
+	// Pick into an empty selection, so the pick finds the element under the cursor instead of cycling away from the selected one
+	FGeometrySelection PickedSelection;
+	PickedSelection.InitializeTypes(Target->Selection);
+	FGeometrySelectionEditor PickedSelectionEditor;
+	PickedSelectionEditor.Initialize(&PickedSelection, Target->SelectionEditor->GetQueryConfig(), Target->SelectionEditor->GetIsTopologyIDFilteringEnabled());
+	FGeometrySelectionUpdateConfig PickConfig;
+	PickConfig.ChangeType = EGeometrySelectionChangeType::Add;
+	FGeometrySelectionUpdateResult PickResult;
+	Target->Selector->UpdateSelectionViaRaycast(RayQueryInfo, PickedSelectionEditor, PickConfig, PickResult);
+	ResultOut.bSelectionMissed = PickedSelection.IsEmpty();
+	if (ResultOut.bSelectionMissed)
+	{
+		return;
+	}
+
+	FGeometrySelection IslandSelection;
+	IslandSelection.InitializeTypes(Target->Selection);
+	Target->Selector->InitializeSelectionFromPredicate(IslandSelection, [](FGeoSelectionID) { return true; },
+		IGeometrySelector::EInitializeSelectionMode::Connected, &PickedSelection);
+
+	ResultOut.bSelectionModified = UpdateSelectionWithNewElements(
+		Target->SelectionEditor.Get(), UpdateConfig.ChangeType, IslandSelection.Selection.Array(), &ResultOut.SelectionDelta);
+	if (ResultOut.bSelectionModified)
+	{
+		TUniquePtr<FGeometrySelectionDeltaChange> DeltaChange = MakeUnique<FGeometrySelectionDeltaChange>();
+		DeltaChange->Identifier = Target->TargetIdentifier;
+		DeltaChange->Delta = ResultOut.SelectionDelta;
+
+		GetTransactionsAPI()->BeginUndoTransaction(LOCTEXT("UpdateSelectionViaIslandRaycast", "Select Island"));
+		GetTransactionsAPI()->AppendChange(this, MoveTemp(DeltaChange), LOCTEXT("UpdateSelectionViaIslandRaycast", "Select Island"));
+		GetTransactionsAPI()->EndUndoTransaction();
+
+		OnSelectionModified.Broadcast();
+	}
+}
+
+void UGeometrySelectionManager::TrackClickedElement(
+	const FGeometrySelectionTarget& InTarget,
+	const FGeometrySelectionUpdateConfig& InUpdateConfig,
+	const FGeometrySelectionUpdateResult& InResult)
+{
+	// The selector does not report the picked elements, so tell them from the selection change: a Replace click leaves exactly
+	// the picked elements selected and an Add click adds the picked elements that were not selected yet
+	TArray<uint64> ClickedElements;
+	if (InResult.bSelectionMissed == false)
+	{
+		if (InUpdateConfig.ChangeType == EGeometrySelectionChangeType::Replace)
+		{
+			ClickedElements = InTarget.Selection.Selection.Array();
+		}
+		else if (InUpdateConfig.ChangeType == EGeometrySelectionChangeType::Add)
+		{
+			// An Add click on an already selected element leaves no trace of which element it hit
+			if (InResult.SelectionDelta.Added.IsEmpty())
+			{
+				bLastClickedElementUnknown = true;
+				return;
+			}
+			ClickedElements = InResult.SelectionDelta.Added;
+		}
+	}
+	bLastClickedElementUnknown = false;
+
+	// Clicking the last clicked element again keeps the two remembered elements distinct.
+	// An interior triangle edge is picked as both of its tri-edge IDs, which name the same edge.
+	if (LastClickedElement.IsSet() && ClickedElements.Contains(LastClickedElement.GetValue()))
+	{
+		return;
+	}
+
+	PreviousClickedElement = LastClickedElement;
+	LastClickedElement.Reset();
+	if (ClickedElements.IsEmpty() == false)
+	{
+		LastClickedElement = ClickedElements[0];
+	}
+}
+
+void UGeometrySelectionManager::ResetClickedElements()
+{
+	LastClickedElement.Reset();
+	PreviousClickedElement.Reset();
+	bLastClickedElementUnknown = false;
+}
+
+void UGeometrySelectionManager::UpdateSelectionViaLoop(
+	FGeometrySelectionUpdateResult& ResultOut
+)
+{
+	ResultOut.bSelectionModified = false;
+
+	if (bLastClickedElementUnknown || LastClickedElement.IsSet() == false || PreviousClickedElement.IsSet() == false || ActiveTargetReferences.IsEmpty())
+	{
+		return;
+	}
+
+	FGeometrySelectionTarget* Target = ActiveTargetReferences[0].Get();
+	const FGeometrySelection& Selection = Target->Selection;
+	if (Selection.Selection.Contains(PreviousClickedElement.GetValue()) == false || Selection.Selection.Contains(LastClickedElement.GetValue()) == false)
+	{
+		return;
+	}
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	Target->Selector->UpdateSelectionViaLoop(
+		PreviousClickedElement.GetValue(), LastClickedElement.GetValue(), *Target->SelectionEditor, ResultOut
+	);
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	if (ResultOut.bSelectionModified)
+	{
+		TUniquePtr<FGeometrySelectionDeltaChange> DeltaChange = MakeUnique<FGeometrySelectionDeltaChange>();
+		DeltaChange->Identifier = Target->TargetIdentifier;
+		DeltaChange->Delta = ResultOut.SelectionDelta;
+
+		GetTransactionsAPI()->BeginUndoTransaction(LOCTEXT("UpdateSelectionViaLoop", "Select Loop"));
+		GetTransactionsAPI()->AppendChange(this, MoveTemp(DeltaChange), LOCTEXT("UpdateSelectionViaLoop", "Select Loop"));
+		GetTransactionsAPI()->EndUndoTransaction();
+
+		OnSelectionModified.Broadcast();
 	}
 }
 
