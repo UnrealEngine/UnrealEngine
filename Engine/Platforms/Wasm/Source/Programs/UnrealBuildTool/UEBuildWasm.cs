@@ -80,16 +80,16 @@ namespace UnrealBuildTool
 			Target.bCompileICU = false;
 			Target.bCompileCEF3 = false;
 			Target.bWithLiveCoding = false;
-			// (Off cost a large game 0.75 s to first frame natively.) The target's constinit UObject
-			// setting can be kept with WasmPlatform.bKeepConstInitUObject (-WasmConstInitUObject); off stays the default until
-			// it is measured on 5.8
-			if (!Target.WasmPlatform.bKeepConstInitUObject)
+			// Constinit UObjects follow the target, as on every other platform (-ConstInitUObject / -NoConstInitUObject). Their
+			// compiled-in object references need 8-byte pointers, so a wasm32 build (-Wasm64 off) cannot have them
+			if (!Target.WasmPlatform.bWasm64)
 			{
 				Target.bEnableConstInitUObject = false;
 			}
+			// The web toolchain has no AutoRTFM compiler pass or runtime
 			Target.bUseAutoRTFMCompiler = false;
+			// Chained PCHs are off on every clang platform (Windows, Linux and Apple force it too)
 			Target.bChainPCHs = false;
-			Target.bDeterministic = false;
 			Target.StaticAllocator = StaticAllocatorType.Ansi;
 			Target.bUsePCHFiles = true;
 			// No automation tests in the browser build (they also assume 64-bit sizes in places)
