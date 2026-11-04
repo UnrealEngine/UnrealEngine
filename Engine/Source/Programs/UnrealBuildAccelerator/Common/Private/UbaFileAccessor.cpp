@@ -291,7 +291,8 @@ namespace uba
 				u32 tempFileIndex = g_tempFileCounter++;
 				StringBuffer<> tempFile;
 				tempFile.Append(tempPath).Append(TCV("Temp_")).AppendValue(tempFileIndex);
-				if (WineFs_CreateFile(m_fileHandle, tempFile, GENERIC_READ | GENERIC_WRITE, 0, CREATE_ALWAYS, flagsAndAttributes, WineFsCreateFlag_IgnoreShareMode) == WineFsResult_Success)
+				// CREATE_NEW never truncates a temp file someone else owns, an existing one falls back to the win32 path
+				if (WineFs_CreateFile(m_fileHandle, tempFile, GENERIC_READ | GENERIC_WRITE, 0, CREATE_NEW, flagsAndAttributes, WineFsCreateFlag_IgnoreShareMode) == WineFsResult_Success)
 				{
 					m_tempPath = tempPath;
 					m_tempFileIndex = tempFileIndex;
