@@ -283,6 +283,11 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 			RestoreMode();
 		});
 
+		It("should omit describe_tools in eager mode", [this]()
+		{
+			TestFalse("describe_tools is absent", IModelContextProtocolModule::GetChecked().FindTool(UE::ModelContextProtocol::DescribeToolsName).IsValid());
+		});
+
 		LatentIt("should include ToolsetRegistry tools in tools/list", [this](const FDoneDelegate& Done)
 		{
 			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
@@ -594,6 +599,37 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 			RestoreMode();
 		});
 
+		It("should describe dotted toolset names and preserve toolset visibility", [this]()
+		{
+			const TSharedPtr<IModelContextProtocolTool> Tool = IModelContextProtocolModule::GetChecked().FindTool(UE::ModelContextProtocol::DescribeToolsName);
+			if (!TestTrue("describe_tools exists", Tool.IsValid()))
+			{
+				return;
+			}
+			const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
+			Arguments->SetArrayField(TEXT("tool_names"), {MakeShared<FJsonValueString>(GreetToolName), MakeShared<FJsonValueString>(AttributedOnlyToolName), MakeShared<FJsonValueString>(TEXT("UnknownToolset.Missing"))});
+			const FModelContextProtocolToolResult Result = Tool->Run(Arguments);
+			const TArray<TSharedPtr<FJsonValue>>* Content = nullptr;
+			if (!TestTrue("response contains text", Result.JsonObject.IsValid() && Result.JsonObject->TryGetArrayField(TEXT("content"), Content) && Content && Content->Num() == 1) || !Content)
+			{
+				return;
+			}
+			TSharedPtr<FJsonObject> Answer;
+			if (!TestTrue("response parses", FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create((*Content)[0]->AsObject()->GetStringField(TEXT("text"))), Answer) && Answer.IsValid()))
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject> Tools = Answer->GetObjectField(TEXT("tools"));
+			if (TestTrue("dotted toolset resolves", Tools->HasField(GreetToolName)))
+			{
+				TestTrue("tool schema is complete", Tools->GetObjectField(GreetToolName)->HasField(TEXT("inputSchema")));
+			}
+			TestFalse("host-only tool stays hidden", Tools->HasField(AttributedOnlyToolName));
+			TestTrue("host-only tool produces an error", Answer->GetObjectField(TEXT("errors"))->HasField(AttributedOnlyToolName));
+			TestEqual("host-only tool uses the unavailable-tool error", Answer->GetObjectField(TEXT("errors"))->GetStringField(AttributedOnlyToolName), FString::Printf(TEXT("Tool '%s' not found."), *AttributedOnlyToolName));
+			TestEqual("unknown tool uses the unavailable-tool error", Answer->GetObjectField(TEXT("errors"))->GetStringField(TEXT("UnknownToolset.Missing")), FString(TEXT("Tool 'UnknownToolset.Missing' not found.")));
+		});
+
 		LatentIt("should expose only meta-tools in tools/list (no toolset tools)", [this](const FDoneDelegate& Done)
 		{
 			InitializeSession(FDoneDelegate::CreateLambda([this, Done]()
@@ -620,6 +656,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 								{
 									bool bFoundListToolsets = false;
 									bool bFoundDescribeToolsets = false;
+									bool bFoundDescribeTools = false;
 									bool bFoundCallTool = false;
 									bool bFoundGreet = false;
 									bool bFoundAdd = false;
@@ -630,10 +667,11 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 										{
 											FString ToolName;
 											(*ToolObject)->TryGetStringField(TEXT("name"), ToolName);
-											if (ToolName == ListToolsetsToolName || ToolName == DescribeToolsetsToolName)
+											if (ToolName == ListToolsetsToolName || ToolName == DescribeToolsetsToolName || ToolName == UE::ModelContextProtocol::DescribeToolsName)
 											{
 												bFoundListToolsets |= ToolName == ListToolsetsToolName;
 												bFoundDescribeToolsets |= ToolName == DescribeToolsetsToolName;
+												bFoundDescribeTools |= ToolName == UE::ModelContextProtocol::DescribeToolsName;
 												TestEqual(ToolName + TEXT(" readOnlyHint"), GetToolHint(*ToolObject, TEXT("readOnlyHint")), TEXT("true"));
 											}
 											else if (ToolName == CallToolToolName)
@@ -647,6 +685,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 									}
 									TestTrue("Should find list_toolsets tool", bFoundListToolsets);
 									TestTrue("Should find describe_toolsets tool", bFoundDescribeToolsets);
+									TestTrue("Should find describe_tools tool", bFoundDescribeTools);
 									TestTrue("Should find call_tool tool", bFoundCallTool);
 									TestFalse("Should NOT find Greet tool (toolset tools are not registered)", bFoundGreet);
 									TestFalse("Should NOT find Add tool (toolset tools are not registered)", bFoundAdd);

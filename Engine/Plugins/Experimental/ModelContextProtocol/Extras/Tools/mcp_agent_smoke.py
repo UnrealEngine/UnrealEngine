@@ -65,7 +65,7 @@ def toolset_names(c):
 def describe(c, names):
     out = {}
     for n in names:  # one at a time: a failing toolset must not hide the others
-        d = rc.json_of(c.tool("describe_toolsets", {"toolset_names": [n]}, timeout=120))
+        d = rc.json_of(c.tool("describe_toolsets", {"toolset_names": [n], "include_schemas": True}, timeout=120))
         out[n] = ((d or {}).get("toolsets") or {}).get(n) or {"error": d}
     return out
 

@@ -925,7 +925,7 @@ namespace UE::ModelContextProtocol
 			return true;
 		}
 
-		inline bool IsJsonObjectSerializable(const TSharedPtr<FJsonObject>& Object)
+		inline bool IsJsonObjectSerializable(const TSharedPtr<FJsonObject>& Object, int32 MaximumContainerDepth = MaximumJsonContainerDepth)
 		{
 			TArray<TPair<TSharedPtr<FJsonValue>, bool>> Pending;
 			Pending.Emplace(MakeShared<FJsonValueObject>(Object), false);
@@ -946,7 +946,10 @@ namespace UE::ModelContextProtocol
 					continue;
 				}
 				if (ActiveValues.Contains(Value.Get())) { return false; }
-				if (bIsContainer && ++ContainerDepth > MaximumJsonContainerDepth) { return false; }
+				if (bIsContainer && ++ContainerDepth > MaximumContainerDepth)
+				{
+					return false;
+				}
 				if (Value->Type == EJson::String && !IsValidJsonEncoding(FStringView(Value->AsString()))) { return false; }
 				if (Value->Type == EJson::Number)
 				{
