@@ -5,17 +5,17 @@
 #include "CoreTypes.h"
 
 /**
- * UE59 AIX-1: agent mode, one switch for "a machine is driving this process".
+ * UE 5.9: agent mode, one switch for "a machine is driving this process".
  *
  * `-AgentMode` on the command line, or `UE_AGENT_MODE=1` in the environment (so child processes inherit it), turns on, when
  * FCommandLine::Set first sees it:
  *   - the switches it implies, appended to the command line when missing: -AgentMode -unattended -nosplash -nopause, and
- *     -RenderOffScreen unless -nullrhi is given; -JsonStdOut (unless -AgentModeTextStdOut) and -FullStdOutLogOutput (AIX-5);
+ *     -RenderOffScreen unless -nullrhi is given; -JsonStdOut (unless -AgentModeTextStdOut) and -FullStdOutLogOutput;
  *   - on Windows the error mode for this process and its children (no "program stopped working" or critical-error boxes);
  *   - UE_AGENT_MODE=1 in the environment, for every process this one starts;
- *   - never-modal dialogs (AIX-2: FWindowsPlatformMisc::MessageBoxExt answers with the default and logs it);
- *   - the run result file and UE_RUN markers (AIX-3, Misc/RunResult.h);
- *   - a logged random seed (AIX-13): after engine init FMath::RandInit/SRandInit get -AgentSeed=<n>, or a seed derived from
+ *   - never-modal dialogs (FWindowsPlatformMisc::MessageBoxExt answers with the default and logs it);
+ *   - the run result file and UE_RUN markers (Misc/RunResult.h);
+ *   - a logged random seed: after engine init FMath::RandInit/SRandInit get -AgentSeed=<n>, or a seed derived from
  *     the clock, printed as `UE_RUN SEED <n>`, so passing that -AgentSeed= again repeats the run's random choices.
  * Without the switch nothing changes.
  */
@@ -32,7 +32,7 @@ namespace UE::AgentMode
 	 */
 	CORE_API bool IsInherited();
 
-	/** The run's seed (AIX-13): -AgentSeed=<n>, or the one derived at start-up. 0 outside agent mode. */
+	/** The run's seed: -AgentSeed=<n>, or the one derived at start-up. 0 outside agent mode. */
 	CORE_API uint32 GetSeed();
 
 	namespace Private

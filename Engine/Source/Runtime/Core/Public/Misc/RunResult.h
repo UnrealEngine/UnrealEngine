@@ -6,7 +6,7 @@
 #include "Containers/StringFwd.h"
 
 /**
- * UE59 AIX-3: the run result file and the UE_RUN marker contract (PLAN.md 2.10; the harness side is
+ * UE 5.9: the run result file and the UE_RUN marker contract (the harness side is
  * Engine/Extras/AgentTools/run/result_v1.py and markers.py, which merge this file as `process_result`).
  *
  * On when agent mode is on (Misc/AgentMode.h), or with -UERunHarness or -ResultFile=<path>. Then:
@@ -18,7 +18,7 @@
  *     t is ms since -UERunTimeOrigin=<epoch ms> when given (the harness passes its launch time), else since this process set up
  *     the result.
  * Exit codes (2.10): 0 ok, 1 error, 3 fatal or crash, 124 timeout, 125 no progress, 126 hang, 130 killed.
- * Watchdogs (AIX-4): -ExitTimeout=<s> (124), -NoProgressTimeout=<s> (125), -HangTimeout=<s> (126; see NoteGameThreadHeartBeat).
+ * Watchdogs: -ExitTimeout=<s> (124), -NoProgressTimeout=<s> (125), -HangTimeout=<s> (126; see NoteGameThreadHeartBeat).
  */
 namespace UE::RunResult
 {
@@ -43,22 +43,22 @@ namespace UE::RunResult
 	CORE_API void NoteExitRequest(int32 ReturnCode, const TCHAR* CallSite);
 
 	/**
-	 * AIX-19: records that the engine substituted or skipped something (Kind: a short id such as "default_material";
+	 * records that the engine substituted or skipped something (Kind: a short id such as "default_material";
 	 * Subject: the asset or file; Reason: why). Counted per kind into the result file ("fallbacks") and summarised at exit.
 	 */
 	CORE_API void NoteFallback(const TCHAR* Kind, FStringView Subject, FStringView Reason);
 
-	/** Records a dialog that agent mode answered instead of showing it (AIX-2). */
+	/** Records a dialog that agent mode answered instead of showing it. */
 	CORE_API void NoteSuppressedDialog(const TCHAR* Caption, const TCHAR* Text, const TCHAR* Answer);
 
 	/**
-	 * AIX-4 hang check: the game thread is alive. Called by FThreadHeartBeat::HeartBeat() on the game thread and at every
+	 * hang check: the game thread is alive. Called by FThreadHeartBeat::HeartBeat() on the game thread and at every
 	 * FCoreDelegates::OnBeginFrame. The check arms at the first frame and exits 126 (reason "hang", all thread stacks in the
 	 * log) when the game thread then goes -HangTimeout=<s> seconds without a heartbeat (agent mode default 300; 0 = off).
 	 */
 	CORE_API void NoteGameThreadHeartBeat();
 
-	/** AIX-4: FThreadHeartBeat::SuspendHeartBeat/ResumeHeartBeat on the game thread pause the hang check (nestable). */
+	/** FThreadHeartBeat::SuspendHeartBeat/ResumeHeartBeat on the game thread pause the hang check (nestable). */
 	CORE_API void SuspendHangCheck();
 	CORE_API void ResumeHangCheck();
 

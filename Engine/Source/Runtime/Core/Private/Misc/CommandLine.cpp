@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/CommandLine.h"
-#include "Misc/AgentMode.h" // UE59 AIX-1
-#include "Misc/RunResult.h" // UE59 AIX-3
+#include "Misc/AgentMode.h" // UE 5.9
+#include "Misc/RunResult.h" // UE 5.9
 #include "Misc/MessageDialog.h"
 #include "Logging/LogMacros.h"
 #include "Misc/Parse.h"
@@ -95,7 +95,7 @@ bool FCommandLine::Set(const TCHAR* NewCommandLine)
 	FCString::Strncpy( CmdLine, NewCommandLine, UE_ARRAY_COUNT(CmdLine) );
 	FCString::Strncpy(LoggingCmdLine, NewCommandLine, UE_ARRAY_COUNT(LoggingCmdLine));
 
-	// UE59 AIX-1/AIX-3: -AgentMode (or UE_AGENT_MODE=1) appends the switches it implies; the run result sets itself up when
+	// UE 5.9: -AgentMode (or UE_AGENT_MODE=1) appends the switches it implies; the run result sets itself up when
 	// agent mode, -UERunHarness or -ResultFile= asks for it. Without those this changes nothing.
 	if (UE::AgentMode::Private::ApplyToCommandLine(CmdLine, UE_ARRAY_COUNT(CmdLine)))
 	{

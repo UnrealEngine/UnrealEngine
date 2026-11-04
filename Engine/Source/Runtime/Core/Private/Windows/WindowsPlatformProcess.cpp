@@ -702,7 +702,7 @@ void FWindowsPlatformProcess::LaunchURLInternal(const TCHAR* URL, const TCHAR* P
 namespace UE::AgentMode::Private
 {
 	/**
-	 * UE59 AIX-18: the kill-on-close Job Object for children in agent mode (nullptr when off). Created once; its handle is
+	 * UE 5.9: the kill-on-close Job Object for children in agent mode (nullptr when off). Created once; its handle is
 	 * never closed, so the system closes it when this process ends and every child still in the job ends with it.
 	 * JOB_OBJECT_LIMIT_BREAKAWAY_OK lets a child start its own detached service with CREATE_BREAKAWAY_FROM_JOB.
 	 */
@@ -838,7 +838,7 @@ FProcHandle FWindowsPlatformProcess::CreateProcInternal(const TCHAR* URL, const 
 		CreationFlags |= CREATE_BREAKAWAY_FROM_JOB;
 	}
 
-	// UE59 AIX-18: agent mode puts attached children in the kill-on-close job; started suspended so that nothing the child
+	// UE 5.9: agent mode puts attached children in the kill-on-close job; started suspended so that nothing the child
 	// starts escapes before it is in the job
 	HANDLE AgentChildJob = (!bLaunchDetached && !bBreakawayFromJob && !UE::AgentMode::Private::IsSharedService(URL)) ? UE::AgentMode::Private::GetChildJob() : nullptr;
 	if (AgentChildJob)
