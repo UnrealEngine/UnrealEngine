@@ -72,6 +72,13 @@ struct FAudioActiveSoundMix
 	// How much of the mix is applied: 0 during its initial delay, rising to 1 over its fade-in and falling back over its fade-out.
 	UPROPERTY(meta = (PythonReadOnly))
 	float FadeAmount = 0.0f;
+
+	// Whether this is the device's current EQ mix, of which there is at most one. A newly pushed mix takes over if its EQ
+	// Priority is higher, and a mix gives it up once it starts fading out. One with Apply EQ off can still be it, and applies flat
+	// EQ. The EQ is only heard through the legacy EQ submix, which au.DisableSubmixEffectEQ 1 (the default) turns off, and only
+	// on Sound Classes with Apply Effects.
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsCurrentEQMix = false;
 };
 
 USTRUCT(meta = (PythonType))

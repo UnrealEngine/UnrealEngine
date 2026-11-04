@@ -6,6 +6,7 @@
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
 #include "AudioEditorScriptingUtils.h"
+#include "AudioEffect.h"
 #include "AudioMixerDevice.h"
 #include "AudioMixerSubmix.h"
 #include "CoreGlobals.h"
@@ -216,6 +217,10 @@ TArray<FAudioActiveSoundMix> UAudioRuntimeStateSubsystem::GetActiveSoundMixes(co
 		return ActiveSoundMixes;
 	}
 
+	// The effects manager only picks its EQ mix from these, so it's always one of them.
+	const FAudioEffectsManager* Effects = AudioDevice->GetEffects();
+	const USoundMix* EQSoundMix = Effects ? Effects->GetCurrentEQMix() : nullptr;
+
 	for (const TPair<USoundMix*, FSoundMixState>& Pair : AudioDevice->GetSoundMixModifiers())
 	{
 		FAudioActiveSoundMix& ActiveSoundMix = ActiveSoundMixes.AddDefaulted_GetRef();
@@ -224,6 +229,7 @@ TArray<FAudioActiveSoundMix> UAudioRuntimeStateSubsystem::GetActiveSoundMixes(co
 		ActiveSoundMix.PushCount = static_cast<int32>(Pair.Value.ActiveRefCount);
 		ActiveSoundMix.PassivePushCount = static_cast<int32>(Pair.Value.PassiveRefCount);
 		ActiveSoundMix.FadeAmount = Pair.Value.InterpValue;
+		ActiveSoundMix.bIsCurrentEQMix = (Pair.Key == EQSoundMix);
 	}
 
 	// UEFN hides engine and game content, so don't name mixes the user couldn't open.

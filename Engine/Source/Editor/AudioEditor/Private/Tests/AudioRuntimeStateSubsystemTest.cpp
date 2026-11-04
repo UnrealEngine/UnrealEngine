@@ -633,6 +633,75 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 			}
 		});
 
+		// Far above any EQ Priority the project's own mixes are likely to use.
+		static constexpr float HighEQPriority = 1000000.0f;
+
+		It(TEXT("makes the highest EQ Priority mix the EQ mix"), [this]()
+		{
+			USoundMix* LowMix = NewDuckingMix(NewRegisteredSoundClass(1.0f), 0.5f);
+			LowMix->EQPriority = HighEQPriority;
+			USoundMix* HighMix = NewDuckingMix(NewRegisteredSoundClass(1.0f), 0.5f);
+			HighMix->EQPriority = HighEQPriority + 1.0f;
+			PushMix(LowMix);
+			PushMix(HighMix);
+
+			const TArray<FAudioActiveSoundMix> ActiveSoundMixes = GetActiveSoundMixes();
+			const FAudioActiveSoundMix* ActiveLowMix = FindActiveMix(ActiveSoundMixes, LowMix);
+			const FAudioActiveSoundMix* ActiveHighMix = FindActiveMix(ActiveSoundMixes, HighMix);
+			if (!ActiveLowMix || !ActiveHighMix)
+			{
+				TestNotNull(TEXT("Lower priority mix is listed"), ActiveLowMix);
+				TestNotNull(TEXT("Higher priority mix is listed"), ActiveHighMix);
+				return;
+			}
+			TestFalse(TEXT("Lower priority mix is the EQ mix"), ActiveLowMix->bIsCurrentEQMix);
+			TestTrue(TEXT("Higher priority mix is the EQ mix"), ActiveHighMix->bIsCurrentEQMix);
+			TestEqual(TEXT("EQ mixes"), ActiveSoundMixes.FilterByPredicate([](const FAudioActiveSoundMix& ActiveSoundMix)
+			{
+				return ActiveSoundMix.bIsCurrentEQMix;
+			}).Num(), 1);
+		});
+
+		It(TEXT("keeps the earlier mix as the EQ mix when priorities tie"), [this]()
+		{
+			USoundMix* FirstMix = NewDuckingMix(NewRegisteredSoundClass(1.0f), 0.5f);
+			FirstMix->EQPriority = HighEQPriority;
+			USoundMix* SecondMix = NewDuckingMix(NewRegisteredSoundClass(1.0f), 0.5f);
+			SecondMix->EQPriority = HighEQPriority;
+			PushMix(FirstMix);
+			PushMix(SecondMix);
+
+			const TArray<FAudioActiveSoundMix> ActiveSoundMixes = GetActiveSoundMixes();
+			const FAudioActiveSoundMix* ActiveFirstMix = FindActiveMix(ActiveSoundMixes, FirstMix);
+			const FAudioActiveSoundMix* ActiveSecondMix = FindActiveMix(ActiveSoundMixes, SecondMix);
+			if (!ActiveFirstMix || !ActiveSecondMix)
+			{
+				TestNotNull(TEXT("First mix is listed"), ActiveFirstMix);
+				TestNotNull(TEXT("Second mix is listed"), ActiveSecondMix);
+				return;
+			}
+			TestTrue(TEXT("First mix is the EQ mix"), ActiveFirstMix->bIsCurrentEQMix);
+			TestFalse(TEXT("Second mix is the EQ mix"), ActiveSecondMix->bIsCurrentEQMix);
+		});
+
+		It(TEXT("hands the EQ mix on once it is cleared"), [this]()
+		{
+			USoundMix* LowMix = NewDuckingMix(NewRegisteredSoundClass(1.0f), 0.5f);
+			LowMix->EQPriority = HighEQPriority;
+			USoundMix* HighMix = NewDuckingMix(NewRegisteredSoundClass(1.0f), 0.5f);
+			HighMix->EQPriority = HighEQPriority + 1.0f;
+			PushMix(LowMix);
+			PushMix(HighMix);
+			AudioDevice->ClearSoundMixModifier(HighMix);
+
+			const TArray<FAudioActiveSoundMix> ActiveSoundMixes = GetActiveSoundMixes();
+			const FAudioActiveSoundMix* ActiveLowMix = FindActiveMix(ActiveSoundMixes, LowMix);
+			if (TestNotNull(TEXT("Remaining mix is listed"), ActiveLowMix))
+			{
+				TestTrue(TEXT("Remaining mix is the EQ mix"), ActiveLowMix->bIsCurrentEQMix);
+			}
+		});
+
 		It(TEXT("drops a mix once it is cleared"), [this]()
 		{
 			USoundMix* SoundMix = NewDuckingMix(NewRegisteredSoundClass(1.0f), 0.5f);
