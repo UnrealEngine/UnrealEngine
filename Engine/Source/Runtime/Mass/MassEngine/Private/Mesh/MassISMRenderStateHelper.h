@@ -100,6 +100,10 @@ public:
 	}
 	//~ End FMassRenderStateHelper interface
 
+	//~ Begin FMassMeshRenderStateHelper interface
+	virtual UMaterialInterface* GetOverlayMaterial() const override;
+	//~ End FMassMeshRenderStateHelper interface
+
 protected:
 	//~ Begin FMassPrimitiveRenderStateHelper interface
 	/**
@@ -147,7 +151,6 @@ protected:
 	 * Assigned to FInstanceDataSceneProxy slots elsewhere through implicit derived-to-base TSharedPtr conversion.
 	 */
 	TSharedPtr<FMassMutableInstanceDataSceneProxy> DataProxy{};
-	TArray<float> InstanceRandomIDs;
 
 	friend class FInstancedStaticMeshComponentHelper;
 };

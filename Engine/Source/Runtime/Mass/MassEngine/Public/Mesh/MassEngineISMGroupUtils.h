@@ -14,7 +14,9 @@
 #include "UObject/WeakObjectPtr.h"
 
 class UMaterialInterface;
+class URuntimeVirtualTexture;
 class UStaticMesh;
+struct FISMComponentDescriptor;
 struct FISMComponentDescriptorBase;
 struct FMassEntityManager;
 
@@ -28,11 +30,11 @@ namespace UE::MassEngine::Mesh
 	 */
 	struct FMassISMGroupCreationParams
 	{
-		/** Required, and referenced weakly like FMassStaticMeshFragment::Mesh, so the caller keeps it alive. */
-		TWeakObjectPtr<const UStaticMesh> StaticMesh;
-
 		/** The group's own transform, which becomes the primitive's LocalToWorld. */
 		FTransform GroupTransform = FTransform::Identity;
+
+		/** Required, and referenced weakly like FMassStaticMeshFragment::Mesh, so the caller keeps it alive. */
+		TWeakObjectPtr<const UStaticMesh> StaticMesh;
 
 		/**
 		 * Required, at least one: the instance slots in the container the group keeps them in, each a matrix relative to GroupTransform, in slot order and without holes.
@@ -54,7 +56,11 @@ namespace UE::MassEngine::Mesh
 		/** Optional seeds past the first, each covering the instances from its StartInstanceIndex, as on UInstancedStaticMeshComponent. */
 		TArray<FInstancedStaticMeshRandomSeed> AdditionalRandomSeeds;
 
-		int32 InstancingRandomSeed = 0;
+		/**
+		 * Optional per-instance random values in slot order, in place of the ones generated from InstancingRandomSeed and AdditionalRandomSeeds.
+		 * A producer whose instances were reordered after generation carries them, since the seeds no longer reproduce them.
+		 */
+		TArray<float> PerInstanceRandomIDs;
 
 		/** The visual flags every instance shares. */
 		FMassVisualizationMeshFragment VisualizationFlags;
@@ -63,12 +69,39 @@ namespace UE::MassEngine::Mesh
 		TArray<TWeakObjectPtr<UMaterialInterface>> OverrideMaterials;
 
 		/**
+		 * Optional material drawn over every instance, as UMeshComponent::OverlayMaterial.
+		 * Referenced weakly and resolved at each proxy build, like OverrideMaterials.
+		 * The caller keeps it alive for as long as the group's proxy exists.
+		 */
+		TWeakObjectPtr<UMaterialInterface> OverlayMaterial;
+
+		/**
+		 * Optional virtual textures the group renders into, as UPrimitiveComponent::RuntimeVirtualTextures.
+		 * Resolved once at creation into a per-entity fragment the garbage collector does not see, dropping dead ones.
+		 * The caller keeps them alive for the group's lifetime.
+		 */
+		TArray<TWeakObjectPtr<URuntimeVirtualTexture>> RuntimeVirtualTextures;
+
+		/** The group draws only while r.DetailMode is at least this, as UPrimitiveComponent::DetailMode. */
+		TEnumAsByte<EDetailMode> DetailMode = DM_Low;
+
+#if WITH_EDITOR
+		/**
+		 * Optional editor presentation, which selects the editor variant of the group archetype.
+		 * Fixed at creation: a group has no editor selection or visibility update of its own.
+		 */
+		TOptional<FMassEditorVisualizationFragment> EditorVisualization;
+#endif // WITH_EDITOR
+
+		/**
 		 * Cull mode is per draw, so a group holding mirrored instances draws them inside out unless it reverses culling.
 		 * Mirrored means a negative determinant of the instance transform, which is relative to the group.
 		 * The group transform's own sign flips the whole draw and needs no reversal.
 		 * A caller with instances of both signs splits them into two groups, one per sign, as the batching processor does.
 		 */
 		bool bReverseCulling = false;
+
+		int32 InstancingRandomSeed = 0;
 
 		/** Per-instance culling, as on UInstancedStaticMeshComponent; zero distances disable the fade. */
 		int32 InstanceMinDrawDistance = 0;
@@ -81,10 +114,20 @@ namespace UE::MassEngine::Mesh
 		UE_API void SetInstanceTransforms(TConstArrayView<FTransform> InstanceTransforms);
 
 		/**
-		 * Copies the render settings of an ISM component descriptor into VisualizationFlags, bReverseCulling and the per-instance culling above, as FISMComponentDescriptorBase::InitComponent applies them to a component.
-		 * Left out, as they are not render settings of the group: BodyInstance and the collision flags (physics), the navigation flags (FMassNavigationRelevantParameters), bVisible and bIsEditorOnly (the entity's own), bSelectable and bHasPerInstanceHitProxies (no editor picking on a group), the HLOD settings and DetailMode.
+		 * Copies the render settings of an ISM component descriptor, as FISMComponentDescriptorBase::InitComponent applies them to a component.
+		 * They land in VisualizationFlags, bReverseCulling, DetailMode and the per-instance culling above.
+		 * Every other field is left out, as it is not a render setting of the group: collision, navigation export, HLOD and editor picking.
+		 * The same goes for the component object's own flags: bVisible, bIsEditorOnly, bEnableDensityScaling and bEnableDiscardOnLoad.
 		 */
 		UE_API void InitializeFromDescriptor(const FISMComponentDescriptorBase& Descriptor);
+
+		/**
+		 * As InitializeFromDescriptor, plus the mesh, the override and overlay materials and the virtual textures of FISMComponentDescriptor.
+		 * A non-asset material instance that repeats its parent is replaced by the parent.
+		 * Other non-asset materials are taken as given.
+		 * LocalTransform is left to the caller, which composes it into GroupTransform.
+		 */
+		UE_API void InitializeFromDescriptorWithAssets(const FISMComponentDescriptor& Descriptor);
 	};
 
 	/**

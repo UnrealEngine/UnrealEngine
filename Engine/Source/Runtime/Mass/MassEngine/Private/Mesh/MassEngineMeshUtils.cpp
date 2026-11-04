@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "InstanceData/InstanceDataHelpers.h"
 #include "InstancedStaticMeshComponentHelper.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "Mass/EntityFragments.h"
@@ -243,6 +244,26 @@ namespace UE::MassEngine::Mesh
 		InitializeStaticMeshSceneProxyDescFromFragment(StaticMeshFragment, MeshFragment, TransformFragment, ISMSceneProxyDesc);
 	};
 
+	void BuildInstanceRandomIDs(const FMassRenderISMFragment& RenderISMFragment, TArray<float>& OutRandomIDs)
+	{
+		if (RenderISMFragment.PerInstanceRandomIDs.Num() == RenderISMFragment.PerInstanceSMData.Num())
+		{
+			OutRandomIDs = RenderISMFragment.PerInstanceRandomIDs;
+		}
+		else
+		{
+			OutRandomIDs.SetNumUninitialized(RenderISMFragment.PerInstanceSMData.Num());
+			FInstanceDataHelpers::GenerateInstanceRandomIDs(RenderISMFragment.InstancingRandomSeed, RenderISMFragment.AdditionalRandomSeeds, OutRandomIDs);
+		}
+	}
+
+	bool DoesMaterialSupportISMRendering(const UMaterialInterface& Material)
+	{
+		// Not CheckMaterialUsage_Concurrent, whose game-thread path sets missing usage flags on the material in the editor.
+		const UMaterial* BaseMaterial = Material.GetMaterial_Concurrent();
+		return !BaseMaterial || BaseMaterial->bUsedAsSpecialEngineMaterial || Material.GetUsageByFlag(MATUSAGE_InstancedStaticMeshes);
+	}
+
 	bool DoMeshMaterialsSupportISMRendering(const FMassStaticMeshFragment& StaticMeshFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment, const UMaterialInterface** OutFirstUnsupportedMaterial)
 	{
 		if (OutFirstUnsupportedMaterial)
@@ -255,14 +276,6 @@ namespace UE::MassEngine::Mesh
 		{
 			return true;
 		}
-
-		// Read the flag directly rather than through CheckMaterialUsage_Concurrent, whose game-thread path
-		// auto-sets missing usage flags in the editor and would make the decision differ between editor and game.
-		auto LacksISMUsage = [](const UMaterialInterface& MaterialToCheck)
-		{
-			const UMaterial* BaseMaterial = MaterialToCheck.GetMaterial_Concurrent();
-			return BaseMaterial && !BaseMaterial->bUsedAsSpecialEngineMaterial && !MaterialToCheck.GetUsageByFlag(MATUSAGE_InstancedStaticMeshes);
-		};
 
 		const TConstArrayView<TWeakObjectPtr<UMaterialInterface>> OverrideMaterials =
 			OverrideMaterialsFragment ? OverrideMaterialsFragment->OverrideMaterials : TConstArrayView<TWeakObjectPtr<UMaterialInterface>>();
@@ -278,7 +291,7 @@ namespace UE::MassEngine::Mesh
 				continue;
 			}
 
-			if (LacksISMUsage(*Material))
+			if (!DoesMaterialSupportISMRendering(*Material))
 			{
 				if (OutFirstUnsupportedMaterial)
 				{
@@ -291,7 +304,7 @@ namespace UE::MassEngine::Mesh
 			// (GetNaniteAuditMaterial applies GetNaniteOverride), so the override needs the flag too.
 			// Checked regardless of whether this mesh takes the Nanite path: an over-approximation that costs batching, never pixels.
 			const UMaterialInterface* NaniteOverride = Material->GetNaniteOverride();
-			if (NaniteOverride && LacksISMUsage(*NaniteOverride))
+			if (NaniteOverride && !DoesMaterialSupportISMRendering(*NaniteOverride))
 			{
 				if (OutFirstUnsupportedMaterial)
 				{

@@ -171,6 +171,10 @@ struct FMassOverrideMaterialsFragment : public FMassConstSharedFragment
 
 	UPROPERTY(VisibleAnywhere, Category = Debug)
 	TArray<TWeakObjectPtr<UMaterialInterface>> OverrideMaterials;
+
+	/** Material drawn over the whole mesh, as UMeshComponent::OverlayMaterial; ISM groups only. */
+	UPROPERTY(VisibleAnywhere, Category = Debug)
+	TWeakObjectPtr<UMaterialInterface> OverlayMaterial;
 };
 
 template<>
@@ -338,6 +342,10 @@ struct FMassRenderISMFragment : public FMassFragment
 	// Set when the producer handed over the group-local bounds with its instances, so the proxy build takes FMassRenderPrimitiveFragment::LocalBounds as they stand instead of walking the slots.
 	// Only a group whose slot set never changes after creation may carry it.
 	bool bBoundsAuthored = false;
+
+	// Authored per-instance random values in slot order, which the proxy build takes when they cover every slot.
+	// The seeds above generate them otherwise.
+	TArray<float> PerInstanceRandomIDs;
 };
 
 template<>

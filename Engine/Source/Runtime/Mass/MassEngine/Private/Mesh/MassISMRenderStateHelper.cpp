@@ -2,7 +2,6 @@
 
 #include "Mesh/MassISMRenderStateHelper.h"
 
-#include "InstanceData/InstanceDataHelpers.h"
 #include "InstancedStaticMeshComponentHelper.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
@@ -118,10 +117,8 @@ TSharedPtr<FMassMutableInstanceDataSceneProxy, ESPMode::ThreadSafe>& FMassISMRen
 	View.Flags.bHasPerInstanceRandom = PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom && (RenderISMFragment.PerInstanceSMData.Num() > 0);
 	if (View.Flags.bHasPerInstanceRandom)
 	{
-		InstanceRandomIDs.SetNumUninitialized(RenderISMFragment.PerInstanceSMData.Num());
-		FInstanceDataHelpers::GenerateInstanceRandomIDs(RenderISMFragment.InstancingRandomSeed, RenderISMFragment.AdditionalRandomSeeds, InstanceRandomIDs);
+		UE::MassEngine::Mesh::BuildInstanceRandomIDs(RenderISMFragment, View.InstanceRandomIDs);
 	}
-	View.InstanceRandomIDs = InstanceRandomIDs;
 
 #if WITH_EDITOR
 	// Hit proxies
@@ -322,13 +319,21 @@ void FMassISMRenderStateHelper::RefreshFromFragments(const EMassRenderStateChang
 	}
 }
 
+UMaterialInterface* FMassISMRenderStateHelper::GetOverlayMaterial() const
+{
+	// Read from the fragment rather than the desc: PSO precaching queries it before a proxy build fills the desc.
+	const FMassOverrideMaterialsFragment* OverrideMaterialsFragment = GetOverrideMaterialsFragment();
+	return OverrideMaterialsFragment ? OverrideMaterialsFragment->OverlayMaterial.Get() : nullptr;
+}
+
 void FMassISMRenderStateHelper::InitializeSceneProxyDescDynamicProperties()
 {
+	FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
+	SceneProxyDesc.OverlayMaterial = GetOverlayMaterial();
+
 	FMassBaseStaticMeshRenderStateHelper::InitializeSceneProxyDescDynamicProperties();
 
 #if WITH_EDITOR
-	FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
-
 	const FMassRenderISMFragment& RenderISMFragment = GetRenderISMFragment();
 	SceneProxyDesc.bHasPerInstanceHitProxies = RenderISMFragment.PerInstanceHitProxy.Num() > 0;
 #endif // WITH_EDITOR

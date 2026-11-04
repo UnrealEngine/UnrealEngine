@@ -11,12 +11,15 @@
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
+#include "Mass/TestableEnsures.h"
 #include "MassEngineTypes.h"
 #include "MassSignalSubsystem.h"
+#include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterface.h"
 #include "Mesh/MassEngineMeshUtils.h"
 #include "Mesh/MassISMRenderStateHelper.h"
 #include "Mesh/MassRenderStateHelper.h"
+#include "VT/RuntimeVirtualTexture.h"
 
 namespace UE::MassEngine::Mesh
 {
@@ -64,7 +67,8 @@ namespace UE::MassEngine::Mesh
 			const FMassStaticMeshFragment StaticMeshFragment(StaticMesh);
 			FMassOverrideMaterialsFragment OverrideMaterialsFragment;
 			OverrideMaterialsFragment.OverrideMaterials = MoveTemp(Params.OverrideMaterials);
-			const bool bWithMaterialOverrides = HasAnyOverrideMaterial(OverrideMaterialsFragment.OverrideMaterials);
+			OverrideMaterialsFragment.OverlayMaterial = Params.OverlayMaterial;
+			const bool bWithMaterialOverrides = HasAnyOverrideMaterial(OverrideMaterialsFragment.OverrideMaterials) || OverrideMaterialsFragment.OverlayMaterial.IsValid();
 			const UMaterialInterface* UnsupportedMaterial = nullptr;
 			if (!DoMeshMaterialsSupportISMRendering(StaticMeshFragment, bWithMaterialOverrides ? &OverrideMaterialsFragment : nullptr, &UnsupportedMaterial))
 			{
@@ -72,6 +76,14 @@ namespace UE::MassEngine::Mesh
 					"Material '%ls' on mesh '%ls' is missing the InstancedStaticMeshes usage flag: the ISM group draws the default material in game sessions."
 					" Enable Used with Instanced Static Meshes on the material and resave it.",
 					*GetPathNameSafe(UnsupportedMaterial), *StaticMesh->GetPathName());
+			}
+			const UMaterialInterface* OverlayMaterial = Params.OverlayMaterial.Get();
+			if (OverlayMaterial && !DoesMaterialSupportISMRendering(*OverlayMaterial))
+			{
+				UE_LOGF(LogMassEngine, Warning,
+					"Overlay material '%ls' on mesh '%ls' is missing the InstancedStaticMeshes usage flag: the ISM group draws the default material over its instances in game sessions."
+					" Enable Used with Instanced Static Meshes on the material and resave it.",
+					*OverlayMaterial->GetPathName(), *StaticMesh->GetPathName());
 			}
 
 			// Chunks group entities by shared fragment instance, so the values go through the manager's value-keyed registry and equal settings share a chunk.
@@ -81,13 +93,22 @@ namespace UE::MassEngine::Mesh
 			{
 				SharedFragmentValues.Add(EntityManager.GetOrCreateConstSharedFragment(OverrideMaterialsFragment));
 			}
+#if WITH_EDITOR
+			const bool bWithEditorMesh = Params.EditorVisualization.IsSet();
+			if (bWithEditorMesh)
+			{
+				SharedFragmentValues.Add(EntityManager.GetOrCreateConstSharedFragment(Params.EditorVisualization.GetValue()));
+			}
+#else
+			constexpr bool bWithEditorMesh = false;
+#endif // WITH_EDITOR
 			SharedFragmentValues.Sort();
 
 			// BuildEntity notifies the creation observers on its own, before the fragments below are filled.
 			// Holding the creation context defers that notification to the context's release, after the group is complete.
 			// A command flush holds one only when mass.commands.LockObserversDuringFlushing is on, so the deferred build needs its own as much as the synchronous one.
 			const TSharedRef<FMassEntityManager::FEntityCreationContext> CreationContext = EntityManager.GetOrMakeCreationContext();
-			EntityManager.BuildEntity(GroupEntity, CreateISMGroupArchetype(EntityManager, bWithMaterialOverrides, /*bWithEditorMesh*/false), SharedFragmentValues);
+			EntityManager.BuildEntity(GroupEntity, CreateISMGroupArchetype(EntityManager, bWithMaterialOverrides, bWithEditorMesh), SharedFragmentValues);
 			const FMassEntityView GroupView(EntityManager, GroupEntity);
 
 			FTransformFragment& TransformFragment = GroupView.GetFragmentData<FTransformFragment>();
@@ -99,6 +120,7 @@ namespace UE::MassEngine::Mesh
 			RenderISMFragment.PerInstanceSMCustomData = MoveTemp(Params.PerInstanceCustomData);
 			RenderISMFragment.AdditionalRandomSeeds = MoveTemp(Params.AdditionalRandomSeeds);
 			RenderISMFragment.InstancingRandomSeed = Params.InstancingRandomSeed;
+			RenderISMFragment.PerInstanceRandomIDs = MoveTemp(Params.PerInstanceRandomIDs);
 
 			checkf(RenderISMFragment.InstancedStaticMeshSceneProxyDesc, TEXT("Expecting a valid proxy desc"));
 			InitializeInstanceStaticMeshSceneProxyDescFromFragment(StaticMeshFragment, GroupView.GetConstSharedFragmentData<FMassVisualizationMeshFragment>(), TransformFragment
@@ -110,9 +132,24 @@ namespace UE::MassEngine::Mesh
 			SceneProxyDesc.InstanceEndCullDistance = Params.InstanceEndCullDistance;
 			SceneProxyDesc.InstanceLODDistanceScale = Params.InstanceLODDistanceScale;
 			SceneProxyDesc.bUseGpuLodSelection = Params.bUseGpuLodSelection;
+#if WITH_EDITOR
+			if (bWithEditorMesh)
+			{
+				InitializePrimitiveSceneProxyDescFromEditorFragment(Params.EditorVisualization.GetValue(), SceneProxyDesc);
+			}
+#endif // WITH_EDITOR
 
 			FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GroupView.GetFragmentData<FMassRenderPrimitiveFragment>();
 			RenderPrimitiveFragment.bIsVisible = true;
+			RenderPrimitiveFragment.DetailMode = Params.DetailMode;
+			RenderPrimitiveFragment.RuntimeVirtualTextures.Reserve(Params.RuntimeVirtualTextures.Num());
+			for (const TWeakObjectPtr<URuntimeVirtualTexture>& RuntimeVirtualTexture : Params.RuntimeVirtualTextures)
+			{
+				if (URuntimeVirtualTexture* LiveRuntimeVirtualTexture = RuntimeVirtualTexture.Get())
+				{
+					RenderPrimitiveFragment.RuntimeVirtualTextures.Add(LiveRuntimeVirtualTexture);
+				}
+			}
 			if (Params.LocalBounds.IsSet())
 			{
 				RenderPrimitiveFragment.LocalBounds = Params.LocalBounds.GetValue();
@@ -189,6 +226,29 @@ namespace UE::MassEngine::Mesh
 		InstanceEndCullDistance = Descriptor.InstanceEndCullDistance;
 		InstanceLODDistanceScale = Descriptor.InstanceLODDistanceScale;
 		bUseGpuLodSelection = Descriptor.bUseGpuLodSelection;
+		DetailMode = Descriptor.DetailMode;
+	}
+
+	void FMassISMGroupCreationParams::InitializeFromDescriptorWithAssets(const FISMComponentDescriptor& Descriptor)
+	{
+		InitializeFromDescriptor(Descriptor);
+
+		// Mirrors FISMComponentDescriptor::InitComponent, except the duplication of other non-asset materials, which needs an owning component.
+		auto ResolveRedundantInstance = [](UMaterialInterface* Material) -> UMaterialInterface*
+		{
+			const UMaterialInstance* Instance = Material && !Material->IsAsset() ? Cast<UMaterialInstance>(Material) : nullptr;
+			return Instance && Instance->IsRedundant() ? Instance->Parent.Get() : Material;
+		};
+
+		StaticMesh = Descriptor.StaticMesh;
+		OverrideMaterials.Reset(Descriptor.OverrideMaterials.Num());
+		for (UMaterialInterface* OverrideMaterial : Descriptor.OverrideMaterials)
+		{
+			OverrideMaterials.Add(ResolveRedundantInstance(OverrideMaterial));
+		}
+		OverlayMaterial = ResolveRedundantInstance(Descriptor.OverlayMaterial);
+		RuntimeVirtualTextures.Reset(Descriptor.RuntimeVirtualTextures.Num());
+		RuntimeVirtualTextures.Append(Descriptor.RuntimeVirtualTextures);
 	}
 
 	FMassEntityHandle CreateISMGroupEntity(FMassEntityManager& EntityManager, FMassISMGroupCreationParams&& Params)
@@ -207,6 +267,13 @@ namespace UE::MassEngine::Mesh
 			, TEXT("%d custom data floats do not divide among %d instances; the group renders without custom data"), Params.PerInstanceCustomData.Num(), InstanceCount))
 		{
 			Params.PerInstanceCustomData.Reset();
+		}
+
+		const int32 NumRandomIDs = Params.PerInstanceRandomIDs.Num();
+		if (NumRandomIDs != 0
+			&& !testableEnsureMsgf(NumRandomIDs == InstanceCount, "%d random IDs for %d instances, so the seeds generate them instead", NumRandomIDs, InstanceCount))
+		{
+			Params.PerInstanceRandomIDs.Reset();
 		}
 
 		const FMassEntityHandle GroupEntity = EntityManager.ReserveEntity();

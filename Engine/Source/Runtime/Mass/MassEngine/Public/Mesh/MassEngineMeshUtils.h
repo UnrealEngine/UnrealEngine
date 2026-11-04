@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ContainersFwd.h"
 #include "Math/MathFwd.h"
 #include "Misc/NotNull.h"
 
@@ -139,10 +140,22 @@ namespace UE::MassEngine::Mesh
 	UE_API void InitializeInstanceStaticMeshSceneProxyDescFromFragment(const FMassStaticMeshFragment& StaticMeshFragment, const FMassVisualizationMeshFragment& MeshFragment, const FTransformFragment& TransformFragment, FInstancedStaticMeshSceneProxyDesc& ISMSceneProxyDesc);
 
 	/**
+	 * Fills OutRandomIDs with the per-instance random values the group's proxy publishes, one per slot.
+	 * The authored FMassRenderISMFragment::PerInstanceRandomIDs when they cover every slot, the values generated from the seeds otherwise.
+	 */
+	UE_API void BuildInstanceRandomIDs(const FMassRenderISMFragment& RenderISMFragment, TArray<float>& OutRandomIDs);
+
+	/**
+	 * True when the material can go through the instanced static mesh rendering path.
+	 * It qualifies with the InstancedStaticMeshes usage flag, or when its base material is a special engine material or cannot be resolved.
+	 * An unresolved base material renders the default material on every path, so instancing changes nothing.
+	 */
+	UE_API bool DoesMaterialSupportISMRendering(const UMaterialInterface& Material);
+
+	/**
 	 * True when every material the mesh draws with - the override slot when set, the asset slot material otherwise,
 	 * and each material's Nanite override since the Nanite audit validates the resolved override - can go through the instanced static mesh rendering path.
-	 * A material qualifies with the InstancedStaticMeshes usage flag, or when its base material is a special engine
-	 * material, or when its base material cannot be resolved (those slots render the default material on every path, so instancing changes nothing).
+	 * Each material is checked with DoesMaterialSupportISMRendering.
 	 * Deliberate over-approximations, which cost batching but never pixels: every slot is checked even when no mesh
 	 * section references it, and Nanite overrides are checked even for meshes that will not take the Nanite path.
 	 * @param StaticMeshFragment fragment carrying the mesh asset whose material slots anchor the resolution

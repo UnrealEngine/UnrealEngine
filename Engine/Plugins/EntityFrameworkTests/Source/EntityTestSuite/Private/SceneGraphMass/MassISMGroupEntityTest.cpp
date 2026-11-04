@@ -400,8 +400,9 @@ bool FMassISMGroupEntityDescriptorTest::RunTest(const FString& Parameters)
 }
 
 //-----------------------------------------------------------------------------
-// Every reflected field of FISMComponentDescriptorBase and of FMassVisualizationMeshFragment is classified below, as copied or as deliberately left out.
-// A field added to either struct fails here until it is classified, which is the moment to extend InitializeFromDescriptor, InitializeStaticMeshSceneProxyDescFromFragment and the value test above.
+// Every reflected field of FISMComponentDescriptor, base included, and of FMassVisualizationMeshFragment is classified as copied or left out.
+// A field added to either struct fails here until it is classified.
+// That is the moment to extend the descriptor initializers, InitializeStaticMeshSceneProxyDescFromFragment and the value tests.
 //-----------------------------------------------------------------------------
 namespace MassISMGroupEntityTests
 {
@@ -417,6 +418,7 @@ static const FName CopiedDescriptorFields[] =
 		"bCastInsetShadow", "bCastCinematicShadow", "bCastHiddenShadow", "bCastShadowAsTwoSided", "bReceivesDecals", "bUseAsOccluder", "bRenderCustomDepth",
 		"bHiddenInGame", "bRenderInMainPass", "bRenderInDepthPass", "bVisibleInRayTracing", "bVisibleInReflections", "bEvaluateWorldPositionOffset",
 		"bReverseCulling", "InstanceMinDrawDistance", "InstanceStartCullDistance", "InstanceEndCullDistance", "InstanceLODDistanceScale", "bUseGpuLodSelection",
+		"DetailMode",
 	};
 
 /**
@@ -428,10 +430,25 @@ static const FName IgnoredDescriptorFields[] =
 		"Hash", "ComponentClass", "BodyInstance", "bUseDefaultCollision", "bGenerateOverlapEvents",
 		"bHasCustomNavigableGeometry", "bOverrideNavigationExport", "bForceNavigationObstacle", "bOverrideNavAreaClass", "NavAreaClass",
 		"bCanEverAffectNavigation", "bFillCollisionUnderneathForNavmesh", "bRasterizeAsFilledConvexVolume",
-		"bEnableDensityScaling", "bEnableDiscardOnLoad", "DetailMode", "bVisible", "bIsEditorOnly", "bSelectable", "bHasPerInstanceHitProxies",
+		"bEnableDensityScaling", "bEnableDiscardOnLoad", "bVisible", "bIsEditorOnly", "bSelectable", "bHasPerInstanceHitProxies",
 #if WITH_EDITORONLY_DATA
 		"HLODBatchingPolicy", "bIncludeInHLOD", "bConsiderForActorPlacementWhenHidden",
 #endif // WITH_EDITORONLY_DATA
+	};
+
+/** Fields FISMComponentDescriptor adds to its base, which FMassISMGroupCreationParams::InitializeFromDescriptorWithAssets copies. */
+static const FName CopiedAssetDescriptorFields[] =
+	{
+		"StaticMesh", "OverrideMaterials", "OverlayMaterial", "RuntimeVirtualTextures",
+	};
+
+/**
+ * Fields FISMComponentDescriptor adds to its base that the caller handles.
+ * The caller composes LocalTransform into GroupTransform, and StaticMeshComponent is the descriptor's source.
+ */
+static const FName IgnoredAssetDescriptorFields[] =
+	{
+		"LocalTransform", "StaticMeshComponent",
 	};
 
 /** Fragment fields InitializeStaticMeshSceneProxyDescFromFragment forwards to the proxy desc, each also asserted by value in DescriptorReachesTheProxyDesc. */
@@ -455,9 +472,27 @@ static const FName HelperReadFragmentFields[] =
 		"MeshDrawCommandStatsCategory",
 	};
 
-/** Every reflected field of Struct appears in exactly one list, and every listed name is a field of Struct. */
-static bool CheckStructFieldsAreClassified(FAutomationTestBase& Test, const UScriptStruct& Struct, TConstArrayView<TConstArrayView<FName>> Lists)
+/** What to do about an unclassified FISMComponentDescriptor field, printed with the failure. */
+static const TCHAR* const DescriptorFieldFixHint =
+	TEXT("If the group should honor it, copy it in FMassISMGroupCreationParams::InitializeFromDescriptor (InitializeFromDescriptorWithAssets for an asset field),")
+	TEXT(" add it to CopiedDescriptorFields (CopiedAssetDescriptorFields) and assert its value where it lands:")
+	TEXT(" DescriptorReachesTheProxyDesc for the proxy desc, MassISMGroupEntityInputsTest.cpp for a fragment or an asset field.")
+	TEXT(" Otherwise add it to IgnoredDescriptorFields (IgnoredAssetDescriptorFields).");
+
+/** What to do about an unclassified FMassVisualizationMeshFragment field, printed with the failure. */
+static const TCHAR* const FragmentFieldFixHint =
+	TEXT("Forward it to the proxy desc in UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment,")
+	TEXT(" add it to ForwardedFragmentFields and assert it in DescriptorReachesTheProxyDesc.")
+	TEXT(" If the render-state helper reads it itself instead, add it to HelperReadFragmentFields.");
+
+/**
+ * Every reflected field of Struct appears in exactly one list, and every listed name is a field of Struct.
+ * FixHint tells whoever added a field what to change, since a CI failure shows the error and not this file.
+ */
+static bool CheckStructFieldsAreClassified(FAutomationTestBase& Test, const UScriptStruct& Struct, TConstArrayView<TConstArrayView<FName>> Lists, const TCHAR* FixHint)
 {
+	static const TCHAR* const TestFile = TEXT("MassISMGroupEntityTest.cpp (EntityTestSuite)");
+
 	bool bPassed = true;
 	TSet<FName> ListedNames;
 	for (const TConstArrayView<FName>& List : Lists)
@@ -468,12 +503,13 @@ static bool CheckStructFieldsAreClassified(FAutomationTestBase& Test, const UScr
 			ListedNames.Add(Name, &bAlreadyListed);
 			if (bAlreadyListed)
 			{
-				Test.AddError(FString::Printf(TEXT("%s::%s is listed twice"), *Struct.GetName(), *Name.ToString()));
+				Test.AddError(FString::Printf(TEXT("%s::%s is listed twice in %s, keep one entry"), *Struct.GetName(), *Name.ToString(), TestFile));
 				bPassed = false;
 			}
 			if (Struct.FindPropertyByName(Name) == nullptr)
 			{
-				Test.AddError(FString::Printf(TEXT("%s::%s is listed but is not a reflected field, rename or drop it from the list"), *Struct.GetName(), *Name.ToString()));
+				Test.AddError(FString::Printf(TEXT("%s::%s is listed in %s but is not a reflected field: rename or drop the entry, and the matching copy and assertion if any")
+					, *Struct.GetName(), *Name.ToString(), TestFile));
 				bPassed = false;
 			}
 		}
@@ -482,8 +518,8 @@ static bool CheckStructFieldsAreClassified(FAutomationTestBase& Test, const UScr
 	{
 		if (!ListedNames.Contains(It->GetFName()))
 		{
-			Test.AddError(FString::Printf(TEXT("%s::%s is not classified, add it to the copy functions and the lists or list it as ignored")
-				, *Struct.GetName(), *It->GetName()));
+			Test.AddError(FString::Printf(TEXT("%s::%s is not classified in %s. %s")
+				, *It->GetOwnerStruct()->GetName(), *It->GetName(), TestFile, FixHint));
 			bPassed = false;
 		}
 	}
@@ -497,8 +533,11 @@ bool FMassISMGroupEntityFieldParityTest::RunTest(const FString& Parameters)
 {
 	using namespace MassISMGroupEntityTests;
 
-	bool bPassed = CheckStructFieldsAreClassified(*this, *FISMComponentDescriptorBase::StaticStruct(), {CopiedDescriptorFields, IgnoredDescriptorFields});
-	bPassed &= CheckStructFieldsAreClassified(*this, *FMassVisualizationMeshFragment::StaticStruct(), {ForwardedFragmentFields, HelperReadFragmentFields});
+	// FISMComponentDescriptor's reflected fields include its base's, so the base lists take part in its check.
+	bool bPassed = CheckStructFieldsAreClassified(*this, *FISMComponentDescriptor::StaticStruct()
+		, {CopiedDescriptorFields, IgnoredDescriptorFields, CopiedAssetDescriptorFields, IgnoredAssetDescriptorFields}, DescriptorFieldFixHint);
+	bPassed &= CheckStructFieldsAreClassified(*this, *FMassVisualizationMeshFragment::StaticStruct()
+		, {ForwardedFragmentFields, HelperReadFragmentFields}, FragmentFieldFixHint);
 	return bPassed;
 }
 
