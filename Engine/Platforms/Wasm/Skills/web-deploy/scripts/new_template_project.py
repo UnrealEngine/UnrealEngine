@@ -249,6 +249,10 @@ def create(root, template, out, detail=None, desktop_tier=False, web_settings=()
     descriptor['EngineAssociation'] = ''
     descriptor['Category'] = ''
     descriptor['Description'] = ''
+    # FProjectDescriptor::Write leaves out an empty Modules list (the dialog saves the descriptor); UAT reads any "Modules"
+    # key as a code project and then finds no targets for a Blueprint template such as TP_BlankBP
+    if not descriptor.get('Modules'):
+        descriptor.pop('Modules', None)
     if web_ready:
         plugins = descriptor.setdefault('Plugins', [])
         for plugin in WEB_DENY_PLUGINS:
