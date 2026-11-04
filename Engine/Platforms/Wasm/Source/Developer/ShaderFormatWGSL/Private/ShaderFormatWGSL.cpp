@@ -51,8 +51,9 @@ static const FName NAME_SF_WEBGPU_SM5(TEXT("SF_WEBGPU_SM5"));
 // ...07: storage images without a format get one in both tiers, loop-carried values and vector atomics are retried, texture
 // atomics are named in the stub; ...08: compute shaders over the per-stage storage buffer limit read some read-only arrays
 // through one gathered binding; ...09: a Tint that cannot run fails the compile instead of making a stub, and stubs keep the
-// shader's parameter map, resource table and resource counts
-static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A000000009");
+// shader's parameter map, resource table and resource counts; ...0A: the version includes this tier's Tint (by content),
+// so a new Tint recompiles these shaders
+static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A00000000A");
 // Change to recompile every SF_WEBGPU_SM5 shader (and only those); ...04: dual-source blending slots; ...05: as ES3_1's ...07;
 // ...06: as ES3_1's ...08; ...07: as ES3_1's ...09
 static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A07");
@@ -3352,7 +3353,19 @@ public:
 			GetTypeHash(WGSL::MinifyEnabled()));
 		if (Format != NAME_SF_WEBGPU_SM5)
 		{
-			return Version;
+			// The ES3_1 tier's Tint by content (MD5), like the SM5 tier's below: a new tint.exe recompiles every ES3_1 shader,
+			// a copied one with the same bytes keeps the keys
+			static const uint32 ES31TintStamp = []()
+			{
+				const FString Tint = WGSL::FindTint();
+				if (Tint.IsEmpty())
+				{
+					return 0u;
+				}
+				const FMD5Hash Hash = FMD5Hash::HashFile(*Tint);
+				return Hash.IsValid() ? GetTypeHash(LexToString(Hash)) : 0u;
+			}();
+			return HashCombine(Version, ES31TintStamp);
 		}
 		// w177 draft: SM5 is keyed apart: its own version, the sweep directory (a sweep never reads shaders compiled without one
 		// from the DDC), and its Tint (a new Tint recompiles every SM5 shader; ES3_1 keeps its keys). UE59 REN-4: by the Tint's
