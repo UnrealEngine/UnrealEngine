@@ -325,6 +325,21 @@ namespace
 		return Entries;
 	}
 
+	/** A layout recorded before multisampled float textures were laid out as unfilterable-float: its multisampled entry
+	 *  names float, which WebGPU rejects, and its signature is not the one a draw computes now, so a pipeline prewarmed
+	 *  under it would never be used. Such a record is stale and is skipped; the draw builds the pipeline itself. */
+	bool IsStaleRecordedLayout(const TArray<uint32>& Words)
+	{
+		for (int32 At = 0; At + LayoutEntryWords <= Words.Num(); At += LayoutEntryWords)
+		{
+			if (Words[At + 8] != 0 && WGPUTextureSampleType(Words[At + 6]) == WGPUTextureSampleType_Float)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** The -WebGPUSubmit levers make uniform bindings dynamic or static, so the layouts differ by lever set: a
 	 *  record names its set, and the game's driver replays only lines made under the current one */
 	const FString& LeverSet()
@@ -1416,6 +1431,11 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 				Groups[Stage].Layout = LayoutFromEntries(Groups[Stage].Signature, UnboundEntries[Stage], StageEntryPoint(Stage));
 			}
 		}
+		if (!Desc.bUnboundLayouts && (IsStaleRecordedLayout(Desc.LayoutWords[0]) || IsStaleRecordedLayout(Desc.LayoutWords[1])))
+		{
+			++GPrewarmSkipped;
+			return;
+		}
 		// A stage whose unbound layout differs: the recorded layout, registered under its signature for the later draw
 		for (int32 Stage = 0; Stage < 2 && !Desc.bUnboundLayouts; ++Stage)
 		{
@@ -1501,7 +1521,7 @@ void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc& Desc)
 	{
 		ON_SCOPE_EXIT { DeferRelease(Desc.Shader); };   // to the render side once the prewarm ran
 		FWebGPUShaderData* CS = WebGPUGetShaderData(Desc.Shader.GetReference());
-		if (!CS || !CS->HasCode())
+		if (!CS || !CS->HasCode() || IsStaleRecordedLayout(Desc.LayoutWords))
 		{
 			++GComputeSkipped;
 			ComputeInFlight(-1);

@@ -119,7 +119,9 @@ namespace
 		case EWebGPUSampleType::Depth: Format = WGPUTextureFormat_Depth32Float; break;
 		case EWebGPUSampleType::Sint: Format = WGPUTextureFormat_R32Sint; break;
 		case EWebGPUSampleType::Uint: Format = WGPUTextureFormat_R32Uint; break;
-		case EWebGPUSampleType::UnfilterableFloat: Format = WGPUTextureFormat_R32Float; break;
+		// A multisampled unfilterable-float slot keeps RGBA8Unorm: an unfilterable-float binding accepts it, and it is the
+		// multisampled stand-in format the float case already used
+		case EWebGPUSampleType::UnfilterableFloat: Format = bMultisampled ? WGPUTextureFormat_RGBA8Unorm : WGPUTextureFormat_R32Float; break;
 		default: break;
 		}
 		const bool bCube = Dim == EWebGPUTextureDim::Cube || Dim == EWebGPUTextureDim::CubeArray;
@@ -151,13 +153,15 @@ namespace
 		return View;
 	}
 
-	WGPUTextureSampleType LayoutSampleType(EWebGPUSampleType Declared, EWebGPUSampleType Actual)
+	WGPUTextureSampleType LayoutSampleType(EWebGPUSampleType Declared, EWebGPUSampleType Actual, bool bMultisampled)
 	{
 		if (Declared == EWebGPUSampleType::Depth) { return WGPUTextureSampleType_Depth; }
 		if (Declared == EWebGPUSampleType::Sint) { return WGPUTextureSampleType_Sint; }
 		if (Declared == EWebGPUSampleType::Uint) { return WGPUTextureSampleType_Uint; }
-		// A depth or unfilterable texture behind a float declaration: unfilterable-float (A.5)
-		if (Actual == EWebGPUSampleType::Depth || Actual == EWebGPUSampleType::UnfilterableFloat || Declared == EWebGPUSampleType::UnfilterableFloat)
+		// A depth or unfilterable texture behind a float declaration: unfilterable-float (A.5). So is every multisampled float
+		// texture: WebGPU rejects a multisampled binding of sample type float (multisampled textures are only read with
+		// textureLoad), which invalidated the layout of the mobile MSAA HDR custom resolve and dropped its draws
+		if (bMultisampled || Actual == EWebGPUSampleType::Depth || Actual == EWebGPUSampleType::UnfilterableFloat || Declared == EWebGPUSampleType::UnfilterableFloat)
 		{
 			return WGPUTextureSampleType_UnfilterableFloat;
 		}
@@ -997,7 +1001,7 @@ namespace UE::WebGPU
 					if (!GWebGPU.bPerAspectUsage && !(bStencilView ? bStencilConflict : bDepthConflict)
 						&& DepthAspectCopyView(Texture, Bound, Binding, bStencilView, R.View, R.Type))
 					{
-						const WGPUTextureSampleType CopySampleType = LayoutSampleType(Binding.SampleType, R.Type);
+						const WGPUTextureSampleType CopySampleType = LayoutSampleType(Binding.SampleType, R.Type, Binding.bMultisampled != 0);
 						if (CopySampleType == WGPUTextureSampleType_UnfilterableFloat || CopySampleType == WGPUTextureSampleType_Uint || CopySampleType == WGPUTextureSampleType_Sint)
 						{
 							UnfilterableBindings.Add(Binding.Binding);
@@ -1051,7 +1055,7 @@ namespace UE::WebGPU
 				{
 					// An integer texture as well: WebGPU allows only non-filtering samplers with it (Lumen's
 					// ScreenProbeTemporalReprojectionCS gathers one through View.SharedPointClampedSampler)
-					const WGPUTextureSampleType SampleType = Binding.Kind == EWebGPUBindingKind::SampledTexture ? LayoutSampleType(Binding.SampleType, R.Type) : WGPUTextureSampleType_Float;
+					const WGPUTextureSampleType SampleType = Binding.Kind == EWebGPUBindingKind::SampledTexture ? LayoutSampleType(Binding.SampleType, R.Type, Binding.bMultisampled != 0) : WGPUTextureSampleType_Float;
 					if (SampleType == WGPUTextureSampleType_UnfilterableFloat || SampleType == WGPUTextureSampleType_Uint || SampleType == WGPUTextureSampleType_Sint)
 					{
 						UnfilterableBindings.Add(Binding.Binding);
@@ -1259,10 +1263,12 @@ namespace UE::WebGPU
 			case EWebGPUBindingKind::SampledTexture:
 			{
 				FResolved& R = Resolved[Index];
-				Layout.texture.sampleType = LayoutSampleType(Binding.SampleType, R.Type);
+				Layout.texture.sampleType = LayoutSampleType(Binding.SampleType, R.Type, Binding.bMultisampled != 0);
 				Layout.texture.viewDimension = ViewDimension(Binding.Dimension);
 				Layout.texture.multisampled = Binding.bMultisampled != 0;
-				Word |= (uint32(Layout.texture.sampleType) << 16) | (uint32(Layout.texture.viewDimension) << 24);
+				// The multisampled flag is part of the layout's cache key too (bit 23 is above every sample type); the
+				// signatures of single-sampled bindings stay as they were
+				Word |= (uint32(Layout.texture.sampleType) << 16) | (uint32(Layout.texture.viewDimension) << 24) | (Layout.texture.multisampled ? (1u << 23) : 0u);
 				Entry.textureView = R.View;
 				if (Tracing())
 				{
