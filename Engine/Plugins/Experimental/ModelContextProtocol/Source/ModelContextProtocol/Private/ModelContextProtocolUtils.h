@@ -37,7 +37,6 @@ namespace UE::ModelContextProtocol
 			static constexpr const TCHAR* ToolsCall = TEXT("tools/call");
 			static constexpr const TCHAR* ResourcesList = TEXT("resources/list");
 			static constexpr const TCHAR* ResourcesRead = TEXT("resources/read");
-			static constexpr const TCHAR* ExecutionStateGet = TEXT("com.epicgames.unrealengine/executionState/get");
 		}
 
 
@@ -49,7 +48,6 @@ namespace UE::ModelContextProtocol
 		static constexpr const TCHAR* ClientCapabilitiesMetadata = TEXT("io.modelcontextprotocol/clientCapabilities");
 		static constexpr const TCHAR* ClientInfoMetadata = TEXT("io.modelcontextprotocol/clientInfo");
 		static constexpr const TCHAR* LogLevelMetadata = TEXT("io.modelcontextprotocol/logLevel");
-		static constexpr const TCHAR* ToolCallRefusalMetadata = TEXT("com.epicgames.unrealengine/toolCallRefusal");
 
 		static constexpr const TCHAR* OriginHeader = TEXT("Origin");
 		static constexpr const TCHAR* VaryHeader = TEXT("Vary");
