@@ -358,6 +358,11 @@ SSlateCanvasImpl::SSlateCanvasImpl()
 
 SSlateCanvasImpl::~SSlateCanvasImpl()
 {
+	if (StylusRegistrationHandle.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnPreTick().Remove(StylusRegistrationHandle);
+	}
+
 	for (FSlateCanvasSceneEntry& SceneEntry : SceneEntries)
 	{
 		Private::ReleaseCanvasDrawer(MoveTemp(SceneEntry.Instance.CanvasDrawer));
@@ -382,6 +387,20 @@ void SSlateCanvasImpl::Construct(const FArguments& InArgs)
 	SelectionColor       = InArgs._SelectionColor;
 
 	ResetDrawOrder();
+
+	// Registered once the canvas is in a window, before any press, as attaching the stylus during a pen contact makes Windows drop the end of that contact
+	if (FSlateApplication::IsInitialized())
+	{
+		StylusRegistrationHandle = FSlateApplication::Get().OnPreTick().AddSPLambda(this,
+			[this](float)
+			{
+				if (StylusProcessor.EnsureRegistered())
+				{
+					FSlateApplication::Get().OnPreTick().Remove(StylusRegistrationHandle);
+					StylusRegistrationHandle.Reset();
+				}
+			});
+	}
 }
 
 void SSlateCanvasImpl::SetCinematicMode(bool bInCinematicMode)
@@ -775,22 +794,19 @@ void SSlateCanvasImpl::OnMouseEnter(const FGeometry& InGeometry, const FPointerE
 {
 	Super::OnMouseEnter(InGeometry, InMouseEvent);
 
-	if (ShouldProcessMouseEvent(InMouseEvent))
-	{
-		UpdateCursorPosition(InGeometry, InMouseEvent);
-	}
+	UpdateCursorPosition(InGeometry, InMouseEvent);
 }
 
 FReply SSlateCanvasImpl::OnMouseMove(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+	UpdateCursorPosition(InGeometry, InMouseEvent);
+
 	if (!ShouldProcessMouseEvent(InMouseEvent))
 	{
 		return FReply::Unhandled();
 	}
 
 	StylusProcessor.EnsureRegistered();
-
-	UpdateCursorPosition(InGeometry, InMouseEvent);
 
 	// The packets handle the movement better than mouse move.
 	if (StylusProcessor.IsStrokeActive())
@@ -852,7 +868,11 @@ void SSlateCanvasImpl::OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLost
 
 FCursorReply SSlateCanvasImpl::OnCursorQuery(const FGeometry& InGeometry, const FPointerEvent& InCursorEvent) const
 {
-	const EMouseCursor::Type CursorQuery = bCinematicMode ? EMouseCursor::Default : CurrentTool.CursorQuery();
+	EMouseCursor::Type CursorQuery = bCinematicMode ? EMouseCursor::Default : CurrentTool.CursorQuery();
+	if (CursorQuery == EMouseCursor::None && !IsCursorOnCanvas())
+	{
+		CursorQuery = EMouseCursor::Default;
+	}
 	return FCursorReply::Cursor(CursorQuery);
 }
 
@@ -889,6 +909,13 @@ void SSlateCanvasImpl::FinishStroke(const FSlateToolContext& InContext)
 void SSlateCanvasImpl::UpdateCursorPosition(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	CursorPosition = FVector2f(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
+	CursorPositionUserIndex = InMouseEvent.GetUserIndex();
+	CursorPositionPointerIndex = InMouseEvent.GetPointerIndex();
+}
+
+bool SSlateCanvasImpl::IsCursorOnCanvas() const
+{
+	return IsHovered() || HasMouseCaptureByUser(CursorPositionUserIndex, CursorPositionPointerIndex);
 }
 
 ESizeMode SSlateCanvasImpl::GetSizeMode() const
@@ -950,7 +977,7 @@ FSlateToolContext SSlateCanvasImpl::MakeToolContext(const FGeometry& InGeometry,
 
 FSlateToolPaintArgs SSlateCanvasImpl::MakeToolPaintArgs(const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InLayerId) const
 {
-	const bool bPointerOnCanvas = IsHovered() || HasMouseCapture();
+	const bool bPointerOnCanvas = IsCursorOnCanvas();
 
 	return FSlateToolPaintArgs
 		{

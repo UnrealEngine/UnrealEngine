@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/IDelegateInstance.h"
 #include "DoodleSlateEraseMask.h"
 #include "DoodleSlateSceneDrawParams.h"
 #include "Geometry/DoodleGeoScene.h"
@@ -148,6 +149,9 @@ private:
 	/** Updates the last known cursor position from the given pointer event */
 	void UpdateCursorPosition(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
 
+	/** Whether the pointer the cursor position comes from is over the canvas, or captured by it */
+	bool IsCursorOnCanvas() const;
+
 	/** Gets the size mode for drawing the canvas into the viewport space */
 	ESizeMode GetSizeMode() const;
 
@@ -225,6 +229,15 @@ private:
 
 	/** Last known cursor position in this widget's local space, handed to the tool when it paints */
 	FVector2f CursorPosition = FVector2f::ZeroVector;
+
+	/** User the cursor position was last taken from */
+	uint32 CursorPositionUserIndex = 0;
+
+	/** Pointer the cursor position was last taken from */
+	uint32 CursorPositionPointerIndex = 0;
+
+	/** Binding to the Slate pre-tick until the stylus is first registered */
+	FDelegateHandle StylusRegistrationHandle;
 
 	/** Delegate called when selections start being moved */
 	FSimpleDelegate OnBeginMoveSelection;
