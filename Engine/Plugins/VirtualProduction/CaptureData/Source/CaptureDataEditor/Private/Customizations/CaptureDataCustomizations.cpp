@@ -34,7 +34,7 @@ void FFootageCaptureDataCustomization::CustomizeDetails(IDetailLayoutBuilder& In
 		FootageCaptureData = Cast<UFootageCaptureData>(InDetailBuilder.GetSelectedObjects()[0].Get());
 	}
 
-	if (!IsValid(FootageCaptureData))
+	if (!FootageCaptureData || !IsValid(FootageCaptureData))
 	{
 		return;
 	}
