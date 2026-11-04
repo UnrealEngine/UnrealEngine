@@ -43,17 +43,23 @@ PIPELINE_KINDS = ("compute", "render")
 
 
 def stamp_files(entries, tier):
-    """The "url sha1" lines the stamp covers (wasm-prewarm.js stampFiles: keep the two in step)."""
+    """The "url sha1" lines the stamp covers (wasm-prewarm.js stampFiles: keep the two in step): the game binaries and the
+    tier's shader libraries and global shader map. A tier whose shader libraries are staged loose (the desktop tier) needs
+    nothing else, so a recook that changes only content keeps its pack; a tier whose shader libraries are inside the
+    containers adds the containers' tables of contents, which change with any recook."""
     fmt, platform = FORMAT[tier], PLATFORM[tier]
+    listed = [e for e in entries if isinstance(e.get("url"), str) and e.get("sha1")]
+
+    def library(url):
+        return bool(re.search(r"/ShaderArchive-[^/]+\.ushaderbytecode$", url)) and f"-{fmt}-" in url
+
+    loose_libraries = any(library(e["url"]) for e in listed)
     out = []
-    for e in entries:
-        url, sha1 = e.get("url"), e.get("sha1")
-        if not isinstance(url, str) or not sha1:
-            continue
-        if (re.search(r"/Binaries/Wasm/[^/]+\.wasm$", url) or re.search(r"/Content/Paks/[^/]+\.utoc$", url)
-                or (re.search(r"/ShaderArchive-[^/]+\.ushaderbytecode$", url) and f"-{fmt}-" in url)
-                or url.endswith(f"GlobalShaderCache-{platform}.bin")):
-            out.append(f"{url} {sha1}")
+    for e in listed:
+        url = e["url"]
+        if (re.search(r"/Binaries/Wasm/[^/]+\.wasm$", url) or library(url) or url.endswith(f"GlobalShaderCache-{platform}.bin")
+                or (not loose_libraries and re.search(r"/Content/Paks/[^/]+\.utoc$", url))):
+            out.append(f"{url} {e['sha1']}")
     return sorted(out)
 
 
@@ -408,7 +414,14 @@ def selftest():
                {"url": "G/Content/ShaderArchive-G-SF_WEBGPU_SM5-SP_WEBGPU_SM5.ushaderbytecode", "sha1": "c"},
                {"url": "G/Content/ShaderArchive-G-SF_WEBGPU_ES3_1-SP_WEBGPU_ES3_1.ushaderbytecode", "sha1": "d"},
                {"url": "G/Content/WebGPUPrewarm-SF_WEBGPU_SM5.json", "sha1": "e"}, {"url": "Engine/GlobalShaderCache-SP_WEBGPU_SM5.bin", "sha1": "f"}]
-    assert len(stamp_files(entries, "desktop")) == 4 and len(stamp_files(entries, "mobile")) == 3
+    assert len(stamp_files(entries, "desktop")) == 3, stamp_files(entries, "desktop")   # binary, library, global map: no tables
+    assert len(stamp_files(entries, "mobile")) == 2, stamp_files(entries, "mobile")     # binary and the loose library: no tables
+    inside = [e for e in entries if "-SF_WEBGPU_ES3_1-" not in e["url"]]
+    assert len(stamp_files(inside, "mobile")) == 2, stamp_files(inside, "mobile")       # libraries in the containers: binary + tables
+    recooked = [dict(e, sha1="z") if e["url"].endswith(".utoc") else e for e in entries]
+    assert stamp_of(recooked, "desktop") == stamp_of(entries, "desktop"), "a content-only recook must keep the desktop stamp"
+    shader_change = [dict(e, sha1="y") if "-SF_WEBGPU_SM5-" in e["url"] else e for e in entries]
+    assert stamp_of(shader_change, "desktop") != stamp_of(entries, "desktop"), "a shader change must change the stamp"
     try:
         build([capture, dict(capture, tier="mobile")], "s")
         raise AssertionError("mixed tiers accepted")
