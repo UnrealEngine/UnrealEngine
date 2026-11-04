@@ -66,7 +66,7 @@ Console lines, anywhere in a line: `UE_RUN BOOT <phase> <ms>` (page, wasm_compil
 engine_init, map_loaded, first_frame, ready), `UE_RUN READY [<ms>]`, `UE_RUN DONE <code>`, `UE_RUN CONFIG <json>`,
 `UE_RUN ERROR <json|text>`, and `UE_RUN <WORD> ...` for a project's own events. Any marker may end with ` t=<ms>` (the
 process's clock since the run's origin: navigation start on the web, process start natively). For one release the harness
-also reads older spellings (`FNAD_BOOT`, `FNAD_INTERACTIVE`, `FNAD_CONFIG`, `FNAD_<WORD>`, `UE_BOOT`, `HARNESS EXIT`, `HARNESS READY`, `LOADING_READY`, `LOADTIME <name> <ms>`) and says so in `warnings`. Page lines: `HARNESS ABORT`,
+also reads older spellings (`UE_BOOT`, `HARNESS EXIT`, `HARNESS READY`, `LOADING_READY`, `LOADTIME <name> <ms>`) and says so in `warnings`. Page lines: `HARNESS ABORT`,
 `HARNESS SHOT <name>`, `WEBGPU ERROR`, `WEBSMOKE PASS|FAIL`, `WEBGPUHELLO PASS|FAIL`.
 
 Exit codes: 0 ok, 1 error, 3 fatal or crash, 124 timeout, 125 no progress, 126 hang, 130 killed.
@@ -92,6 +92,6 @@ expects (`ready`, `boot`, `smoke`, `map`, `markers`, `max_missing`).
 - Shape the network at the server (`--net`), not with DevTools: DevTools throttling misses the service worker's fetches.
 - Warm means the same origin after the cold load settled (`--profile pair` keeps one port and waits for the byte log to go
   quiet before the warm load).
-- Compare arms only within one job and one host class; EMA hosts drift about 40 % across hours (the large-game web port T1a).
+- Compare arms only within one job and one host class; cloud hosts drift about 40 % across hours.
 - Headless WebGPU on Linux GPU hosts needs `--enable-features=Vulkan --use-angle=vulkan --use-vulkan=native
   --disable-vulkan-surface` (the EMA probes set `PROBE_CHROME_FEATURES` and `PROBE_CHROME_ARGS`).

@@ -21,7 +21,7 @@ namespace UnrealBuildTool
 		readonly ReadOnlyTargetRules Target;
 		readonly WasmPlatformSDK SDK;
 
-		/// <summary>the large-game web port E1: the WasmFS fetch backend that replaces emscripten's (see the file's header)</summary>
+		/// <summary>The WasmFS fetch backend that replaces emscripten's (see the file's header)</summary>
 		static FileReference WasmFsFetchLibrary => FileReference.Combine(Unreal.EngineDirectory, "Platforms", "Wasm", "Build", "Link", "wasmfs_fetch.js");
 
 		static List<string>? CachedEmscriptenCFlags;
@@ -484,10 +484,10 @@ namespace UnrealBuildTool
 				"-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$stringToNewUTF8",
 				// Every unresolved symbol in one link (the P5.1 sweep reads them all at once)
 				"-Wl,--error-limit=0",
-				// The large-game web port E1: WasmFS's fetch backend with the 1-2 MiB file read fix and one ranged GET instead of HEAD + GET
+				// WasmFS's fetch backend with the 1-2 MiB file read fix and one ranged GET instead of HEAD + GET
 				// (Build/Link/wasmfs_fetch.js; a later --js-library entry replaces the system one)
 				$"--js-library=\"{WasmFsFetchLibrary.FullName.Replace('\\', '/')}\"",
-				// The large-game web port E1 (T1b, a measured run): emscripten's default list plus mainScriptUrlOrBlob, so the page can hand the Workers
+				// Emscripten's default list plus mainScriptUrlOrBlob, so the page can hand the Workers
 				// the glue it already holds as a Blob
 				"-sINCOMING_MODULE_JS_API=ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile,"
 					+ "monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun,preInit,preRun,print,"
