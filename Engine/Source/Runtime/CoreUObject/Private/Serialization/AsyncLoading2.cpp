@@ -663,7 +663,7 @@ FString FormatPackageId(FPackageId PackageId)
 #endif
 }
 
-// UE59 GAP-35: a standalone host keeps server-only exports (defined in Linker.cpp)
+// UE 5.9: a standalone host keeps server-only exports (defined in Linker.cpp)
 bool UE59_StandaloneHostKeepsServerExports();
 
 // Check if an export should be loaded or not on the current platform/build
@@ -678,7 +678,7 @@ static bool AsyncLoading2_ShouldSkipLoadingExport(const EExportFilterFlags Filte
 	return !!(static_cast<uint32>(FilterFlags) & static_cast<uint32>(EExportFilterFlags::NotForClient));
 #else
 	static const bool bIsDedicatedServer = !GIsClient && GIsServer;
-	static const bool bIsClientOnly = GIsClient && !GIsServer && !UE59_StandaloneHostKeepsServerExports(); // UE59 GAP-35
+	static const bool bIsClientOnly = GIsClient && !GIsServer && !UE59_StandaloneHostKeepsServerExports(); // UE 5.9
 
 	if (bIsDedicatedServer && static_cast<uint32>(FilterFlags) & static_cast<uint32>(EExportFilterFlags::NotForServer))
 	{
@@ -12895,7 +12895,7 @@ void FAsyncLoadingThread2::FlushLoadingFromLoadingThread(FAsyncLoadingThreadStat
 			WarnAboutPotentialSyncLoadStall(SyncLoadContext);
 		}
 #if defined(PLATFORM_WASM) && PLATFORM_WASM
-		// UE59 WEB-4 (the large-game web port fd1abbb): with nothing to do this loop spins until the I/O arrives, taking a core from the page's
+		// UE 5.9 (the large-game web port): with nothing to do this loop spins until the I/O arrives, taking a core from the page's
 		// browser workers and calling the clock (the large-game web port's 8-CPU trace: 36 % of _emscripten_get_now's calls). Wait 0.1 ms between
 		// idle passes instead.
 		if (!bDidSomething)

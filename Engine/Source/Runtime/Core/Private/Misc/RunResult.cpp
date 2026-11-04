@@ -85,7 +85,7 @@ namespace UE::RunResult
 			TArray<FMarkerRecord> Markers;
 			TArray<FDialogRecord> Dialogs;
 			struct FFallbacks { int32 Count = 0; TArray<FString> First; };
-			TMap<FString, FFallbacks> Fallbacks; // AIX-19, by kind
+			TMap<FString, FFallbacks> Fallbacks; // by kind
 		};
 
 		/** Counts errors and warnings by category; keeps the first distinct error messages. */
@@ -103,7 +103,7 @@ namespace UE::RunResult
 
 			virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
 			{
-				LastLineSeconds.store(FPlatformTime::Seconds(), std::memory_order_relaxed); // AIX-4: progress for -NoProgressTimeout
+				LastLineSeconds.store(FPlatformTime::Seconds(), std::memory_order_relaxed); // progress for -NoProgressTimeout
 				const ELogVerbosity::Type Level = ELogVerbosity::Type(Verbosity & ELogVerbosity::VerbosityMask);
 				if (Level != ELogVerbosity::Error && Level != ELogVerbosity::Fatal && Level != ELogVerbosity::Warning)
 				{
@@ -145,7 +145,7 @@ namespace UE::RunResult
 		static void WriteFile(int32 ExitCode, const TCHAR* Reason, bool bAllowLocking);
 		static std::atomic<bool>& GFinalWrittenFlag();
 
-		// AIX-4 hang check state: the game thread's last heartbeat, whether a frame has run, and the suspend count.
+		// hang check state: the game thread's last heartbeat, whether a frame has run, and the suspend count.
 		static std::atomic<double> GLastGameBeatSeconds{0.0};
 		static std::atomic<bool> GFrameSeen{false};
 		static std::atomic<int32> GHangSuspendCount{0};
@@ -175,7 +175,7 @@ namespace UE::RunResult
 			{
 				Stack[0] = 0;
 				FPlatformStackWalk::ThreadStackWalkAndDump(Stack, StackSize, 0, Thread.Key);
-				UE_LOGF(LogRun, Error, "AIX-4 watchdog (%ls): thread %u %ls stack:\n%hs", Why, Thread.Key, *Thread.Value, Stack);
+				UE_LOGF(LogRun, Error, "watchdog (%ls): thread %u %ls stack:\n%hs", Why, Thread.Key, *Thread.Value, Stack);
 			}
 			FMemory::SystemFree(Stack);
 		}
@@ -227,7 +227,7 @@ namespace UE::RunResult
 		};
 
 		/**
-		 * AIX-4: -ExitTimeout=<s> (hard limit), -NoProgressTimeout=<s> (no log line for that long) and -HangTimeout=<s> (the
+		 * -ExitTimeout=<s> (hard limit), -NoProgressTimeout=<s> (no log line for that long) and -HangTimeout=<s> (the
 		 * game thread, once it has run a frame, sends no heartbeat for that long). On a trigger: stacks into the log (the game
 		 * thread's; every thread's for a hang), UE_RUN ERROR, the result file with 124, 125 or 126, and a forced exit with that code.
 		 */
@@ -278,8 +278,8 @@ namespace UE::RunResult
 					{
 						// on the log (stdout, the file) and the marker log; LocalPrint alone reached only a debugger
 						Marker(TEXT("ERROR"), FString::Printf(TEXT("{\"kind\": \"%s\", \"after_s\": %.1f, \"game_thread_stalled_s\": %.1f}"), Why, Now - StartSeconds, StalledSeconds));
-						UE_LOGF(LogRun, Error, "AIX-4 watchdog: %ls after %.1f s (game thread without a heartbeat for %.1f s)", Why, Now - StartSeconds, StalledSeconds);
-						FDebug::DumpStackTraceToLog(TEXT("AIX-4 watchdog: stack of the watchdog thread"), ELogVerbosity::Error);
+						UE_LOGF(LogRun, Error, "watchdog: %ls after %.1f s (game thread without a heartbeat for %.1f s)", Why, Now - StartSeconds, StalledSeconds);
+						FDebug::DumpStackTraceToLog(TEXT("watchdog: stack of the watchdog thread"), ELogVerbosity::Error);
 						if (Code == int32(EExitCode::Hang))
 						{
 							DumpAllThreadStacks(Why);
@@ -292,7 +292,7 @@ namespace UE::RunResult
 							{
 								Stack[0] = 0;
 								FPlatformStackWalk::ThreadStackWalkAndDump(Stack, StackSize, 0, GGameThreadId);
-								UE_LOGF(LogRun, Error, "AIX-4 watchdog (%ls): game thread stack:\n%hs", Why, Stack);
+								UE_LOGF(LogRun, Error, "watchdog (%ls): game thread stack:\n%hs", Why, Stack);
 								FMemory::SystemFree(Stack);
 							}
 						}
@@ -304,7 +304,7 @@ namespace UE::RunResult
 						GFinalWrittenByWatchdog.store(true);
 						// leaked: the process ends (see FHardExitThread)
 						FRunnableThread::Create(new FHardExitThread(Code), TEXT("UE59RunHardExit"), 16 * 1024, TPri_Highest);
-						FPlatformMisc::RequestExitWithStatus(true, uint8(Code), TEXT("AIX-4 watchdog"));
+						FPlatformMisc::RequestExitWithStatus(true, uint8(Code), TEXT("watchdog"));
 						return 0;
 					}
 				}
@@ -480,7 +480,7 @@ namespace UE::RunResult
 				}
 				Out += TEXT("]");
 
-				AppendKey(Out, TEXT("fallbacks"), bFirst); // AIX-19
+				AppendKey(Out, TEXT("fallbacks"), bFirst);
 				Out += TEXT("{");
 				{
 					bool bFirstKind = true;
@@ -572,7 +572,7 @@ namespace UE::RunResult
 			}
 			const FString ResultPath;
 #else
-			// AIX-5: -JsonLog=<path> writes the stdout JSON records into a file beside the text log (with or without a result)
+			// -JsonLog=<path> writes the stdout JSON records into a file beside the text log (with or without a result)
 			static std::atomic<bool> GJsonLogAdded{false};
 			FString JsonLogPath;
 			if (GLog && FParse::Value(CommandLine, TEXT("JsonLog="), JsonLogPath) && !JsonLogPath.IsEmpty() && !GJsonLogAdded.exchange(true))
@@ -617,8 +617,8 @@ namespace UE::RunResult
 			S.CommandLine.Reset(); // R4 A9: never the raw line (FCommandLine::GetForLogging() is read when the file is written)
 			S.StartUtc = FDateTime::UtcNow();
 			S.StartSeconds = FPlatformTime::Seconds();
-			UE::AgentInstance::Private::Initialize(ResultPath, CommandLine); // AIX-17: the instance registry file
-			UE::ConfigProvenance::Private::Initialize(); // AIX-7: UE_RUN CONFIG after engine init
+			UE::AgentInstance::Private::Initialize(ResultPath, CommandLine); // the instance registry file
+			UE::ConfigProvenance::Private::Initialize(); // UE_RUN CONFIG after engine init
 			int64 OriginEpochMs = 0;
 			if (FParse::Value(CommandLine, TEXT("UERunTimeOrigin="), OriginEpochMs) && OriginEpochMs > 0)
 			{
@@ -668,7 +668,7 @@ namespace UE::RunResult
 					: (St.RequestedExitCode >= 0 ? St.RequestedExitCode : int32(EExitCode::Ok));
 				const TCHAR* Why = GIsCriticalError ? TEXT("fatal") : (St.RequestedExitCode > 0 ? TEXT("exit_request") : TEXT("ok"));
 				{
-					// AIX-19: one summary line per fallback kind
+					// one summary line per fallback kind
 					FState& Fs = State();
 					FScopeLock FallbackLock(&Fs.Lock);
 					for (const TPair<FString, FState::FFallbacks>& F : Fs.Fallbacks)
@@ -744,7 +744,7 @@ namespace UE::RunResult
 		UE_LOGF(LogRun, Display, "%ls", *Line);
 		if (FCString::Strcmp(Kind, TEXT("READY")) == 0)
 		{
-			UE::AgentInstance::Private::MarkReady(); // AIX-17
+			UE::AgentInstance::Private::MarkReady();
 		}
 		if (!MarkerLogPath.IsEmpty())
 		{

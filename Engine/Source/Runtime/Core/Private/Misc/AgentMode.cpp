@@ -26,7 +26,7 @@ namespace UE::AgentMode
 	namespace Private
 	{
 		static std::atomic<bool> GAgentModeEnabled{false};
-		static std::atomic<uint32> GAgentSeed{0}; // AIX-13
+		static std::atomic<uint32> GAgentSeed{0};
 		static std::atomic<bool> GProcessPrepared{false};
 
 		static std::atomic<bool> GInherited{false}; // R4 A10
@@ -92,7 +92,7 @@ namespace UE::AgentMode
 		}
 
 		/**
-		 * AIX-9: arguments a shell mangled. Git Bash (MSYS) rewrites "/Game/..." into "C:/Program Files/Git/Game/...", turns
+		 * arguments a shell mangled. Git Bash (MSYS) rewrites "/Game/..." into "C:/Program Files/Git/Game/...", turns
 		 * "D:\x" into "/d/x" for some tools, and an unquoted Windows path loses its backslashes ("E:Projectsx"). Returns the first
 		 * suspicious token's reason, or nullptr. Values after '=' are checked as well as whole tokens.
 		 */
@@ -170,7 +170,7 @@ namespace UE::AgentMode
 			AppendSwitch(CommandLine, Capacity, TEXT("unattended"));
 			AppendSwitch(CommandLine, Capacity, TEXT("nosplash"));
 			AppendSwitch(CommandLine, Capacity, TEXT("nopause"));
-			// AIX-5: machine-readable stdout (JSON lines, every verbosity the file log has); -AgentModeTextStdOut keeps text
+			// machine-readable stdout (JSON lines, every verbosity the file log has); -AgentModeTextStdOut keeps text
 			if (!FParse::Param(CommandLine, TEXT("AgentModeTextStdOut")))
 			{
 				AppendSwitch(CommandLine, Capacity, TEXT("JsonStdOut"));
@@ -182,7 +182,7 @@ namespace UE::AgentMode
 			}
 			GAgentModeEnabled.store(true);
 			PrepareProcessOnce();
-			// AIX-13: the run's seed, applied after engine init (PreInit seeds from the clock) and logged
+			// the run's seed, applied after engine init (PreInit seeds from the clock) and logged
 			{
 				uint32 Seed = 0;
 				if (!FParse::Value(CommandLine, TEXT("AgentSeed="), Seed) || Seed == 0)
@@ -203,7 +203,7 @@ namespace UE::AgentMode
 					});
 				}
 			}
-			// AIX-9: in agent mode a mangled argument fails at once (exit 1) instead of becoming a silent no-op or a dead run
+			// in agent mode a mangled argument fails at once (exit 1) instead of becoming a silent no-op or a dead run
 			FString BadToken;
 			if (const TCHAR* Reason = FindMangledArgument(CommandLine, BadToken))
 			{

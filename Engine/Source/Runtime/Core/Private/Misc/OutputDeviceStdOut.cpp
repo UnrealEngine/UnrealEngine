@@ -207,7 +207,7 @@ FOutputDeviceStdOutput::FOutputDeviceStdOutput()
 
 FOutputDeviceStdOutput::FOutputDeviceStdOutput(const TCHAR* JsonFilePath)
 {
-	// UE59 AIX-5: JSON records into a file (-JsonLog=<path>); every verbosity, like the file log
+	// UE 5.9: JSON records into a file (-JsonLog=<path>); every verbosity, like the file log
 	bIsJsonOutput = true;
 	AllowedLogVerbosity = ELogVerbosity::NoLogging;
 	if (JsonFilePath && *JsonFilePath)
@@ -371,7 +371,7 @@ FORCENOINLINE void FOutputDeviceStdOutput::WriteAsJson(const FCbWriter& Writer)
 		return Line;
 	};
 
-	if (JsonFile) // UE59 AIX-5: -JsonLog=<path>
+	if (JsonFile) // UE 5.9: -JsonLog=<path>
 	{
 		TUtf8StringBuilder<512> Line;
 		FormatLine(Object, Line);

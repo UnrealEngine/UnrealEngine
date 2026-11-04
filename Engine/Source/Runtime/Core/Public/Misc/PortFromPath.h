@@ -10,10 +10,10 @@
 namespace UE
 {
 	/**
-	 * UE59 GAP-31: a stable TCP port for a directory, so processes that use different data (a Zen data path, a project) get
+	 * UE 5.9: a stable TCP port for a directory, so processes that use different data (a Zen data path, a project) get
 	 * different ports and do not shut each other's servers down, while every process that uses the same directory agrees on
 	 * the port without talking to the others. The path is made absolute and compared without case and with '/' separators;
-	 * the port is MinPort + CRC32(path) % (MaxPort - MinPort + 1). Ranges in 5.9 (PLAN.md 2.10): Zen 8560-8999, MCP 8100-8499,
+	 * the port is MinPort + CRC32(path) % (MaxPort - MinPort + 1). Ranges in 5.9: Zen 8560-8999, MCP 8100-8499,
 	 * Unreal Console 17000-17499.
 	 */
 	inline uint16 PortFromPath(const FString& Path, uint16 MinPort, uint16 MaxPort)
