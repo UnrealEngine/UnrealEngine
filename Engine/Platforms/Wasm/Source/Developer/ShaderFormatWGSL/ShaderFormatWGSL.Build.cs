@@ -24,19 +24,20 @@ public class ShaderFormatWGSL : ModuleRules
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "SPIRVReflect");
 
-		if (Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Linux)
+		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Linux)
 		{
-			// Tint runs from the kit (FindTint); listing it in place carries it into installed builds and binary archives
-			// without a copy beside the engine binaries
-			string TintDir = Target.Platform == UnrealTargetPlatform.Win64
-				? Path.Combine(EngineDirectory, "Platforms", "Wasm", "Source", "ThirdParty", "WebGPU", "lib", "Win64")
-				: Target.Platform == UnrealTargetPlatform.Mac
+			// Win64 stages Tint through the WebGPU module (with Dawn); Mac and Linux have no Dawn, so the shader format stages its
+			// own. Only editors stage it: the tools that load this module (ShaderCompileWorker) run from the same binaries folder,
+			// and an installed build fails when two targets produce the same file
+			if (Target.Type == TargetType.Editor)
+			{
+				string TintDir = Target.Platform == UnrealTargetPlatform.Mac
 					? Path.Combine(EngineDirectory, "Platforms", "Wasm", "Source", "ThirdParty", "Tint", "chromium-8059", "bin", "Mac", "arm64", "Release")
 					: Path.Combine(EngineDirectory, "Platforms", "Wasm", "Source", "ThirdParty", "Tint", "chromium-8059", "bin", "Linux", "x86_64", "Release");
-			string Extension = Target.Platform == UnrealTargetPlatform.Win64 ? ".exe" : "";
-			foreach (string Tint in new[] { "tint", "tint-sm5" })
-			{
-				RuntimeDependencies.Add(Path.Combine(TintDir, Tint + Extension));
+				foreach (string Tint in new[] { "tint", "tint-sm5" })
+				{
+					RuntimeDependencies.Add("$(TargetOutputDir)/" + Tint, Path.Combine(TintDir, Tint));
+				}
 			}
 		}
 		else if (Target.Platform != UnrealTargetPlatform.Win64)

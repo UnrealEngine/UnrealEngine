@@ -94,13 +94,12 @@ namespace WGSL
 	/** The places FindTint looks, for this host's binaries folder */
 	TArray<FString> TintCandidates()
 	{
-		const FString Name = TintExecutable(TEXT("tint"));
-#if !PLATFORM_MAC && !PLATFORM_LINUX
 		const FString Host = FPlatformProcess::GetBinariesSubdirectory();
-#endif
-		// Tint runs from the kit in place (the shader format's runtime dependencies list it there for installed builds), never
-		// from a copy beside the engine binaries, so a stale copy there can't win
+		const FString Name = TintExecutable(TEXT("tint"));
 		return {
+			// Staged next to the engine binaries by the runtime dependencies (the WebGPU module's on Windows, the shader
+			// format's on Mac and Linux)
+			FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), Host, Name),
 #if PLATFORM_MAC
 			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Source/ThirdParty/Tint/chromium-8059/bin/Mac/arm64/Release"), Name),
 #elif PLATFORM_LINUX
@@ -113,9 +112,9 @@ namespace WGSL
 	}
 
 	/**
-	 * Tint: an override (WEBGPU_TINT), then the kit's Tint in place for this host (on Windows also the platform's binaries).
-	 * An override that names no file finds nothing (it is not replaced by another Tint), so a wrong setting is reported
-	 * instead of hidden. OutWhy says what was looked for when nothing is found.
+	 * Tint: an override (WEBGPU_TINT), then the engine binaries, the platform's binaries, the Dawn build's output next to the
+	 * headers, each for this host. An override that names no file finds nothing (it is not replaced by another Tint), so a
+	 * wrong setting is reported instead of hidden. OutWhy says what was looked for when nothing is found.
 	 */
 	FString FindTint(FString* OutWhy = nullptr)
 	{
