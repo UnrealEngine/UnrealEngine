@@ -144,7 +144,7 @@ namespace ReportItemizedExecutableCode.Automation
 	[ParamHelp("ExeToItemize", "Absolute path to the binary to itemize", ParamType = typeof(FileReference), Required = true)]
 	[ParamHelp("SymbolsExe", "Absolute path to the symbolicated binary", ParamType = typeof(FileReference))]
 	[ParamHelp("ReportPath", "Absolute path to the directory to write the reports to.", ParamType = typeof(DirectoryReference))]
-	[ParamHelp("Platform", "Target platform for module scan: Auto|Switch|Win64|PS4|PS5|Android|iOS|Xbox (default: Auto)", ParamType = typeof(string), Required = true)]
+	[ParamHelp("Platform", "Target platform for module scan: Auto|Switch|Switch2|Win64|PS4|PS5|Android|iOS|XB1|XSX (default: Auto)", ParamType = typeof(string), Required = true)]
 	[ParamHelp("Project", "The Project name or path.", ParamType = typeof(string), Required = true)]
 	[ParamHelp("Target", "The UBT Target.", ParamType = typeof(string), Required = true)]
 
@@ -966,9 +966,15 @@ namespace ReportItemizedExecutableCode.Automation
 
 						try
 						{
-							// Attempt to generate both itemized and sections reports for this module.
-							WriteItemizedReport(new FileReference(Mod.Path), new[] { Itemized });
-							WriteSectionsReport(new FileReference(Mod.Path), new[] { Sections });
+							// A converted Nintendo NRO is not an ELF; bloaty reads the ELF symbol file (.nrs) built next to it instead.
+							string ModulePath = Mod.Path;
+							if (ModulePath.EndsWith(".nro", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.ChangeExtension(ModulePath, ".nrs")))
+							{
+								ModulePath = Path.ChangeExtension(ModulePath, ".nrs");
+							}
+							// Sections first: they need no symbols, so a module without a PDB still gets its program size.
+							WriteSectionsReport(new FileReference(ModulePath), new[] { Sections });
+							WriteItemizedReport(new FileReference(ModulePath), new[] { Itemized });
 							Console.WriteLine($"Wrote per-DLL bloaty for {Mod.Name}");
 						}
 						catch (Exception ex)
@@ -1094,13 +1100,13 @@ namespace ReportItemizedExecutableCode.Automation
 			S = S.Trim().ToLowerInvariant();
 			return S switch
 			{
-				"switch" => MergedModulePlatform.Switch,
+				"switch" or "switch2" => MergedModulePlatform.Switch,
 				"win64" or "windows" => MergedModulePlatform.Win64,
 				"ps4" => MergedModulePlatform.PS4,
 				"ps5" => MergedModulePlatform.PS5,
 				"android" => MergedModulePlatform.Android,
 				"ios" => MergedModulePlatform.iOS,
-				"xbox" or "xsx" or "xboxone" or "xboxseries" => MergedModulePlatform.Xbox,
+				"xbox" or "xb1" or "xsx" or "xboxone" or "xboxseries" => MergedModulePlatform.Xbox,
 				_ => MergedModulePlatform.Auto,
 			};
 		}
