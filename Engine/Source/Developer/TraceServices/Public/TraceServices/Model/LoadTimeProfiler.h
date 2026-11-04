@@ -94,6 +94,9 @@ struct FPackageInfo
 	TArray<const FPackageExportInfo*> Exports;
 	uint64 TotalExportsSerialSize = 0;
 	uint64 RequestId = 0;
+
+	double StartTime = 0.;
+	double FinishTime = 0.;
 };
 
 struct FLoadRequest
@@ -101,6 +104,7 @@ struct FLoadRequest
 	uint64 Id = 0;
 	const TCHAR* Name = nullptr;
 	uint32 ThreadId = uint32(-1);
+	uint32 CallstackId = 0;
 	double StartTime = 0.0;
 	double EndTime = 0.0;
 	TArray<const FPackageInfo*> Packages;
@@ -136,10 +140,12 @@ struct FPackagesTableRow
 
 struct FRequestsTableRow
 {
+	const FLoadRequest* RequestInfo = nullptr;
 	uint64 Id = 0;
 	const TCHAR* Name = nullptr;
 	double StartTime = 0.0;
 	double Duration = 0.0;
+	double CpuTime = 0.0;
 	TArray<const FPackageInfo*> Packages;
 };
 
@@ -178,6 +184,7 @@ public:
 	virtual ITable<FPackagesTableRow>* CreatePackageDetailsTable(double IntervalStart, double IntervalEnd) const = 0;
 	virtual ITable<FExportsTableRow>* CreateExportDetailsTable(double IntervalStart, double IntervalEnd) const = 0;
 	virtual ITable<FRequestsTableRow>* CreateRequestsTable(double IntervalStart, double IntervalEnd) const = 0;
+
 	virtual const ITable<FLoadRequest>& GetRequestsTable() const = 0;
 };
 
