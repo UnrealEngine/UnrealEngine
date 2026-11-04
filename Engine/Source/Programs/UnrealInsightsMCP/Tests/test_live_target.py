@@ -1,0 +1,251 @@
+"""The trace-live tools against a real target, launched as an agent would launch one: the command line in
+UIMCP_TEST_LIVE_TARGET (an engine process, such as an editor in -game mode with -nullrhi), plus -messaging, a pinned
+-InstanceId, -trace=default and a 64 MB tail. trace_targets finds it by instance id and by process id, with its
+session details; trace_target_status reports its tail, channels and presets; trace_start traces it to a file, with the
+channels it turned on, and refuses a second start; trace_channels, trace_pause, trace_resume and trace_bookmark act on
+that trace; trace_stop ends it, turns channels off and loads the file; trace_start to a trace server (a TCP listener of
+this script) sends the trace there, and trace_stop ends the connection; a relative path goes under the target's
+Profiling folder, and stopping a paused trace warns that its paused channels stay off; once it is gone, it drops out of
+the list and the daemon forgets it. Heavy (an editor takes tens of seconds to start). Any platform with such a target and UDP
+multicast between the processes."""
+import atexit
+import os
+import shlex
+import socket
+import subprocess
+import threading
+import time
+import uuid
+
+from common import (INIT, IS_WINDOWS, LIVE_TARGET, Proxy, check, daemon_log, env_for, fresh_state, info, need, report,
+                    require_exe, section, skip, stop_daemons, tool_json, wait_until)
+
+require_exe()
+if not LIVE_TARGET:
+    skip("set UIMCP_TEST_LIVE_TARGET to the command line of an engine process to trace, for example an editor with "
+         "its project, -game and -nullrhi")
+
+TAIL_BYTES = 64 * 1024 * 1024
+# Channels the default preset enables.
+DEFAULT_CHANNELS = {"cpu", "frame", "log", "bookmark"}
+
+
+def live(proxy, rid, name, args, timeout=120):
+    """A trace-live tool through call_tool: (its JSON result, whether it is an error)."""
+    msg = proxy.tool(rid, "call_tool", {"toolset_name": "trace-live", "tool_name": name, "arguments": args}, timeout=timeout)
+    result = tool_json(msg)
+    return result, not msg or bool(msg.get("result", {}).get("isError")) or "error" in result
+
+
+instance_id = str(uuid.uuid4())
+command = shlex.split(LIVE_TARGET, posix=not IS_WINDOWS)
+command = [part.strip('"') for part in command] if IS_WINDOWS else command
+command += ["-messaging", f"-InstanceId={instance_id}", "-trace=default", "-tracetailmb=64", "-unattended", "-nosplash",
+            "-nosound"]
+target = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+atexit.register(lambda: target.poll() is None and target.kill())
+info(f"target: pid {target.pid}, instance {instance_id}: {' '.join(command)[:200]}")
+
+state = fresh_state("live_target")
+p = Proxy(env_for(state, "live-target", grace=3))
+need(p.rpc(1, "initialize", INIT, timeout=60), "the proxy answers initialize")
+
+section("trace_targets finds a launched client by its pinned instance id, and by its process id")
+found = None
+started = time.monotonic()
+rid = 10
+# The target answers once its engine runs, which can take minutes for an editor. A call whose wait ends while the target
+# has just started to answer lists it without the fields whose replies are still to come, so it takes the call that has
+# them all: the filtered call returns as soon as they are known.
+while time.monotonic() - started < 600 and target.poll() is None and found is None:
+    listed, failed = live(p, rid, "trace_targets", {"instance_id": instance_id, "wait_s": 10})
+    rid += 1
+    instances = [] if failed else listed.get("instances") or []
+    if instances and all(key in instances[0] for key in ("pid", "tail_size_bytes", "enabled_channel_count")):
+        found = instances[0]
+need(found, f"the target answered with its session, settings and channels within 10 minutes (exit code {target.poll()}; {time.monotonic() - started:.0f} s)")
+info(f"found after {time.monotonic() - started:.0f} s: {found.get('instance_name')}, {found.get('instance_type')}, {found.get('platform')}")
+check(found.get("instance_id", "").lower() == instance_id and found.get("pid") == target.pid,
+      f"the instance has the pinned id and the launched process's pid ({found.get('instance_id')}, pid {found.get('pid')}, launched {target.pid})")
+check(all(found.get(key) for key in ("instance_name", "device", "platform", "instance_type")) and found.get("tail_size_bytes") == TAIL_BYTES,
+      f"with its session details and the 64 MB tail it was started with ({found.get('tail_size_bytes')} bytes)")
+by_pid, failed = live(p, rid, "trace_targets", {"pid": target.pid, "wait_s": 5})
+rid += 1
+check(not failed and [i.get("instance_id", "").lower() for i in by_pid.get("instances", [])] == [instance_id],
+      f"pid finds the same instance ({[i.get('instance_id') for i in by_pid.get('instances', [])]})")
+
+section("trace_target_status reports the target's settings, channels and presets")
+status, failed = live(p, rid, "trace_target_status", {"instance_id": instance_id, "wait_s": 5})
+rid += 1
+need(not failed, f"trace_target_status answered ({str(status)[:160]})")
+channels = status.get("channels") or []
+enabled = {c["name"].lower() for c in channels if c.get("enabled")}
+check(status.get("settings", {}).get("tail_size_bytes") == TAIL_BYTES and DEFAULT_CHANNELS <= enabled,
+      f"a 64 MB tail and the default channels enabled (missing: {sorted(DEFAULT_CHANNELS - enabled) or 'none'}; enabled: {sorted(enabled)})")
+check(all({"name", "description", "enabled", "read_only"} <= set(c) for c in channels) and len(channels) > len(enabled),
+      f"every channel has a name, description and enabled and read-only flags, and some are off ({len(channels)} channels, {len(enabled)} enabled)")
+presets = [preset.get("name", "").lower() for preset in status.get("settings", {}).get("presets", [])]
+check("default" in presets, f"the presets include default ({presets})")
+
+
+def same_path(a, b):
+    """Whether two paths name the same existing file (the target may write a short or a slash-separated form)."""
+    try:
+        return bool(a) and os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def call(name, args, timeout=120):
+    """A trace-live tool on the target: (its JSON result, whether it is an error)."""
+    global rid
+    rid += 1
+    return live(p, rid, name, {"instance_id": instance_id, **args}, timeout=timeout)
+
+
+section("trace_start traces the target to a file; trace_channels, trace_pause, trace_resume, trace_bookmark and trace_stop act on that trace")
+if status.get("is_tracing"):
+    # An editor connects to a running Unreal Insights on its own.
+    stopped, failed = call("trace_stop", {})
+    need(not failed, f"the target's own trace stops first ({str(stopped)[:160]})")
+# Names that do not end in s: the runtime drops one trailing s from the name asked for and from the channel's.
+settable_off = sorted(c["name"] for c in channels if not c.get("enabled") and not c.get("read_only") and not c["name"].lower().endswith("s"))
+read_only = sorted(c["name"] for c in channels if c.get("read_only"))
+need(len(settable_off) >= 2, f"the target has two channels that are off and can be turned on ({settable_off})")
+extra, second = settable_off[0], settable_off[1]
+trace_file = os.path.join(state, "live_target.utrace")
+# cpu is on already (-trace=default); extra is not, and goes in upper case with a trailing S, as the runtime matches.
+started, failed = call("trace_start", {"destination": "file", "path": trace_file,
+                                       "channels": ["cpu", f"{extra.upper()}S", "nosuchchannel"] + read_only[:1]})
+need(not failed and started.get("is_tracing"), f"trace_start starts a trace to a file ({str(started)[:200]})")
+check(started.get("destination") == "file" and same_path(started.get("endpoint"), trace_file) and started.get("is_paused") is False
+      and started.get("newly_enabled_channels") == [extra] and started.get("unknown_channels") == ["nosuchchannel"]
+      and started.get("read_only_channels", []) == read_only[:1],
+      f"at the path given, reporting the one channel it turned on, the unknown name and the read-only one ({started.get('endpoint')}; "
+      f"newly enabled {started.get('newly_enabled_channels')}; unknown {started.get('unknown_channels')}; read-only {started.get('read_only_channels', [])})")
+again, failed = call("trace_start", {"destination": "host", "host": "127.0.0.1"})
+check(failed and "already tracing" in again.get("error", ""), f"a second trace_start is refused while it traces ({again.get('error', '')[:100]})")
+
+changed, failed = call("trace_channels", {"enable": [second.lower(), "nosuchchannel"] + read_only[:1], "disable": ["log"]})
+states = {c["name"].lower(): c["enabled"] for c in changed.get("channels", [])}
+check(not failed and states.get(second.lower()) is True and states.get("log") is False
+      and changed.get("unknown_channels") == ["nosuchchannel"] and changed.get("read_only_channels", []) == read_only[:1],
+      f"trace_channels turns {second} on and log off, names in any case, and reports the unknown name"
+      f"{' and the read-only one' if read_only else ' (the target has no read-only channel)'} ({str(changed)[:200]})")
+
+paused, failed_pause = call("trace_pause", {})
+paused_again, failed_again = call("trace_pause", {})
+resumed, failed_resume = call("trace_resume", {})
+after_resume, _ = call("trace_target_status", {})
+on_after = {c["name"].lower() for c in after_resume.get("channels", []) if c.get("enabled")}
+check(not failed_pause and paused.get("is_paused") is True and paused.get("changed") is True
+      and not failed_again and paused_again.get("changed") is False
+      and not failed_resume and resumed.get("is_paused") is False and resumed.get("changed") is True
+      and {"cpu", "frame", extra.lower(), second.lower()} <= on_after,
+      f"trace_pause pauses, a second pause sends nothing, and trace_resume brings the channels back ({paused.get('changed')}, {paused_again.get('changed')}, {resumed.get('changed')}; on {sorted(on_after)[:10]})")
+
+marked, failed = call("trace_bookmark", {"label": f"mcp-test-{instance_id[:8]}"})
+check(not failed and marked.get("sent") is True and "warning" not in marked, f"trace_bookmark sends a bookmark, with no warning while its channel is on ({marked})")
+
+time.sleep(1)  # A second of frames in the file.
+stopped, failed = call("trace_stop", {"disable_channels": [extra, second], "auto_open": True}, timeout=300)
+opened = stopped.get("opened") or {}
+after_stop, failed_status = call("trace_target_status", {})
+still_on = [c["name"] for c in after_stop.get("channels", []) if c.get("enabled") and c["name"] in (extra, second)]
+check(not failed and not failed_status and stopped.get("destination") == "file" and same_path(stopped.get("endpoint"), trace_file)
+      and stopped.get("on_this_computer") is True and "was_paused" not in stopped
+      and sorted(stopped.get("disabled_channels", [])) == sorted([extra, second]) and "disable_error" not in stopped and not still_on,
+      f"trace_stop ends the trace, says where it went and turns {extra} and {second} off "
+      f"(still on: {still_on or 'none'}; {str({k: v for k, v in stopped.items() if k != 'opened'})[:200]})")
+check(opened.get("session_id") and same_path(opened.get("file"), trace_file) and (opened.get("game_frame_count") or 0) > 0,
+      f"and auto_open loads the file ({opened.get('session_id')}, {opened.get('game_frame_count')} game frames; {stopped.get('open_error', '')})")
+again, failed = call("trace_stop", {})
+check(failed and "not tracing" in again.get("error", ""), f"trace_stop on a target that is not tracing is an error ({again.get('error', '')[:100]})")
+idle_pause, failed = call("trace_pause", {})
+check(failed and "not tracing" in idle_pause.get("error", ""),
+      f"and so is trace_pause, which would mute the channels of its next trace ({idle_pause.get('error', '')[:100]})")
+
+section("trace_start to a trace server sends the trace there, and trace_stop ends that connection")
+listener = socket.socket()
+listener.bind(("127.0.0.1", 0))
+listener.listen(1)
+listener.settimeout(60)
+port = listener.getsockname()[1]
+received = {"bytes": 0, "eof": False}
+
+
+def drain():
+    """A trace server's first step: take the target's connection and read it to its end."""
+    try:
+        connection, _ = listener.accept()
+    except OSError:
+        return
+    with connection:
+        while True:
+            data = connection.recv(65536)
+            if not data:
+                received["eof"] = True
+                return
+            received["bytes"] += len(data)
+
+
+threading.Thread(target=drain, daemon=True).start()
+started, failed = call("trace_start", {"destination": "host", "host": f"127.0.0.1:{port}", "channels": ["cpu"]})
+check(not failed and started.get("destination") == "host" and started.get("endpoint", "").endswith(f":{port}")
+      and wait_until(lambda: received["bytes"] > 0, 10),
+      f"trace_start sends the trace to host:port ({started.get('endpoint')}, {received['bytes']} bytes received)")
+stopped, failed = call("trace_stop", {"auto_open": True})
+check(not failed and stopped.get("destination") == "host" and stopped.get("open_error") and wait_until(lambda: received["eof"], 15),
+      f"trace_stop ends the connection, and says why it cannot open the trace ({received['bytes']} bytes; {stopped.get('open_error', '')[:80]})")
+listener.close()
+
+section("trace_start puts a relative path under the target's Profiling folder, and trace_stop warns when it stops a paused trace")
+# A name of this run's own: the start does not overwrite a file that an aborted run left behind.
+relative_name = f"live_target_relative_{instance_id[:8]}"
+started, failed = call("trace_start", {"destination": "file", "path": f"uimcp_live_target/{relative_name}.v2"})
+endpoint = started.get("endpoint", "")
+check(not failed and endpoint.replace("\\", "/").lower().endswith(f"/profiling/uimcp_live_target/{relative_name}.utrace"),
+      f"the file goes under the Profiling folder, in the folder the path names, its extension made .utrace ({endpoint or str(started)[:160]})")
+paused, failed_pause = call("trace_pause", {})
+stopped, failed = call("trace_stop", {})
+after_stop, _ = call("trace_target_status", {})
+check(not failed_pause and paused.get("is_paused") is True and not failed and stopped.get("was_paused") is True
+      and "paused" in stopped.get("warning", "") and after_stop.get("is_paused") is False,
+      f"stopping the paused trace warns that the paused channels stay off ({stopped.get('warning', str(stopped)[:120])})")
+if endpoint and os.path.isfile(endpoint):
+    try:
+        os.remove(endpoint)
+        if not os.listdir(os.path.dirname(endpoint)):
+            os.rmdir(os.path.dirname(endpoint))
+    except OSError as e:  # Still open: the stop failed.
+        print(f"  could not remove {endpoint}: {e}")
+
+section("a client that is gone drops out of trace_targets, and the daemon forgets it")
+target.kill()
+target.wait(60)
+# trace_targets lists the instances that answered within the last 30 s.
+gone_rids = iter(range(900, 2000))
+
+
+def listed_without_target():
+    """Whether trace_targets answered, without the target: a failed call does not show it gone."""
+    listed, failed = live(p, next(gone_rids), "trace_targets", {"instance_id": instance_id, "wait_s": 1})
+    return not failed and isinstance(listed.get("instances"), list) and not listed["instances"]
+
+
+gone = wait_until(listed_without_target, 60, 2)
+check(gone, "within a minute of its exit, trace_targets answers without the target")
+
+
+def forgotten():
+    """Whether the daemon log says the target left. The calls run the daemon's message loop meanwhile."""
+    live(p, next(gone_rids), "trace_targets", {"wait_s": 1})
+    return f"instance {instance_id} left" in daemon_log(state).lower()
+
+
+# The controller drops an instance whose endpoint left the bus, and the daemon forgets its status then.
+check(wait_until(forgotten, 60, 2), "and the daemon forgets it once the controller has dropped it (its log says it left)")
+p.close()
+stop_daemons(state)
+
+report()
