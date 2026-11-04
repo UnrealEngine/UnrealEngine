@@ -250,8 +250,12 @@ bool FUnrealCanvasRemoteStoreUrl::RunTest(const FString& Parameters)
 	Settings->BuildSource = EUnrealCanvasBuildSource::Artifactory;
 	Settings->ArtifactoryServerUrl = TEXT("  https://example.invalid/canvas-prototype//  ");
 	TestEqual(TEXT("trailing slashes and whitespace tolerated"), Settings->GetEffectiveArtifactoryUrl(), Store);
+	TestTrue(TEXT("a usable URL selects Artifactory"), Settings->UsesArtifactoryBuilds());
 	Settings->ArtifactoryServerUrl = TEXT("http://example.invalid/canvas-prototype");
 	TestTrue(TEXT("http is never used"), Settings->GetEffectiveArtifactoryUrl().IsEmpty());
+	TestFalse(TEXT("Artifactory without a usable URL falls back to local paths"), Settings->UsesArtifactoryBuilds());
+	Settings->ArtifactoryServerUrl.Empty();
+	TestFalse(TEXT("an empty URL falls back to local paths"), Settings->UsesArtifactoryBuilds());
 	Settings->ArtifactoryServerUrl = Store;
 	Settings->BuildSource = EUnrealCanvasBuildSource::LocalPaths;
 	TestTrue(TEXT("Local paths makes no request"), Settings->GetEffectiveArtifactoryUrl().IsEmpty());

@@ -80,7 +80,9 @@ public:
 	 *  this editor makes no request to a build server. */
 	FString GetEffectiveArtifactoryUrl() const;
 
-	bool UsesArtifactoryBuilds() const { return BuildSource == EUnrealCanvasBuildSource::Artifactory; }
+	/** True when builds come from Artifactory. Artifactory without a usable URL acts as Local paths, which
+	 *  scans the install root and offers the build in this plugin's Binaries/. */
+	bool UsesArtifactoryBuilds() const { return !GetEffectiveArtifactoryUrl().IsEmpty(); }
 	/**
 	 * When enabled, the Unreal Canvas panel shows a toolbar with the current version and a switcher,
 	 * which is also where a Perforce release that is not installed yet can be picked. When
@@ -99,14 +101,14 @@ public:
 	bool bShowToolbarButton = true;
 
 	/**
-	 * Where Unreal Canvas server builds come from. Artifactory (default) lists the builds on
-	 * Artifactory Server URL, downloads the one you pick (in Latest mode, the newest
-	 * one) into your user folder and runs it from there. Local paths lists only the
-	 * folders in Builds Search Paths and never contacts a server; switch to it to use
-	 * a shared or local build folder.
+	 * Where Unreal Canvas server builds come from. Local paths (default) lists the
+	 * folders in Builds Search Paths, offers to install the build in this plugin's Binaries/,
+	 * and never contacts a server. Artifactory lists the builds on Artifactory Server URL,
+	 * downloads the one you pick (in Latest mode, the newest one) into your user folder and
+	 * runs it from there.
 	 */
 	UPROPERTY(Config, EditAnywhere, Category="Version Management", meta=(DisplayName="Build Source"))
-	EUnrealCanvasBuildSource BuildSource = EUnrealCanvasBuildSource::Artifactory;
+	EUnrealCanvasBuildSource BuildSource = EUnrealCanvasBuildSource::LocalPaths;
 
 	/**
 	 * Root of the Artifactory repository builds are downloaded from; its index.json
