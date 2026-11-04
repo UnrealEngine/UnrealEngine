@@ -35,6 +35,27 @@ static TAutoConsoleVariable<int32> CVarDemoDeferTearOffChannelClose(TEXT("demo.D
 
 CSV_DECLARE_CATEGORY_EXTERN(Demo);
 
+namespace UE::ReplayHelper::Private
+{
+	// Deleted startup actors are stored as full object paths ("Class /Package.Object"); NetworkRemapPath only understands the path part.
+	static void NetworkRemapFullObjectPath(UNetConnection* Connection, FString& FullObjectPath, bool bReading)
+	{
+		int32 SpaceIndex = INDEX_NONE;
+		if (!FullObjectPath.FindChar(TEXT(' '), SpaceIndex))
+		{
+			GEngine->NetworkRemapPath(Connection, FullObjectPath, bReading);
+			return;
+		}
+
+		FString ObjectPath = FullObjectPath.RightChop(SpaceIndex + 1);
+		if (GEngine->NetworkRemapPath(Connection, ObjectPath, bReading))
+		{
+			FullObjectPath.LeftInline(SpaceIndex + 1, EAllowShrinking::No);
+			FullObjectPath += ObjectPath;
+		}
+	}
+}
+
 FReplayHelper::FReplayHelper()
 	: CurrentLevelIndex(0)
 	, DemoFrameNum(0)
@@ -1198,7 +1219,7 @@ bool FReplayHelper::SerializeDeletedStartupActors(UNetConnection* Connection, co
 	{
 		FString DeletedActorPath = DeletedActors[CheckpointSaveContext.NextAmortizedItem];
 
-		GEngine->NetworkRemapPath(Connection, DeletedActorPath, false);
+		UE::ReplayHelper::Private::NetworkRemapFullObjectPath(Connection, DeletedActorPath, false);
 
 		*CheckpointArchive << DeletedActorPath;
 
@@ -2229,7 +2250,7 @@ void FReplayHelper::ReadDeletedStartupActors(UNetConnection* Connection, FArchiv
 
 	for (FString& Path : TempList)
 	{
-		GEngine->NetworkRemapPath(Connection, Path, true);
+		UE::ReplayHelper::Private::NetworkRemapFullObjectPath(Connection, Path, true);
 
 		DeletedStartupActors.Emplace(MoveTemp(Path));
 	}
