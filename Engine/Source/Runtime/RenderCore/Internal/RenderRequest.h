@@ -15,7 +15,10 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
+#include "UObject/ObjectMacros.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+
+#include "RenderRequest.generated.h"
 
 /**
  * Render resource requests: clients ask the renderer for named resources (endpoints) of a view, and producers inside
@@ -42,39 +45,43 @@
 #endif
 
 
+/** Result of a render request, reported in its response. */
+UENUM(meta = (PythonType))
+enum class ERenderRequestResult : uint16
+{
+	Ok = 0,
+
+	/**
+	 * The producer served one request for this endpoint and view, and it wasn't this one. The response holds the outputs of the
+	 * request that was served, see FResponse::RequestParameters; whether they're still useful is up to the client.
+	 */
+	Limited = 100,
+
+	/**
+	 * Answered, but the producer didn't produce every output the client asked for with an output transform or a texture.
+	 * The client's textures for those outputs come back with an empty Transform.Viewport: they hold no output. A Limited
+	 * response reports Limited instead.
+	 */
+	Partial,
+
+	/** Malformed: parameter type doesn't match the offer, target doesn't fit, view index out of range, ... */
+	BadRequest = 200,
+	/** No system offered this endpoint for this view. */
+	NotFound,
+	/** Valid, but incompatible with another request this frame. */
+	Conflict,
+
+	/** The renderer failed, e.g. the endpoint was offered but the request was never answered. */
+	InternalError = 300,
+	/** The request is valid, but can't be served because it is not implemented. For example, the endpoint doesn't support cropping output. */
+	NotImplemented,
+	/** Offered, but can't be served by this render: feature disabled, budget, platform, build or project settings, ... */
+	Unavailable,
+};
+
 namespace UE::Renderer::Requests
 {
-	enum class EResultCode : uint16
-	{
-		Ok = 0,
-
-		/**
-		 * The producer served one request for this endpoint and view, and it wasn't this one. The response holds the outputs of the
-		 * request that was served, see FResponse::RequestParameters; whether they're still useful is up to the client.
-		 */
-		Limited = 100,
-
-		/**
-		 * Answered, but the producer didn't produce every output the client asked for with an output transform or a texture.
-		 * The client's textures for those outputs come back with an empty Transform.Viewport: they hold no output. A Limited
-		 * response reports Limited instead.
-		 */
-		Partial,
-
-		/** Malformed: parameter type doesn't match the offer, target doesn't fit, view index out of range, ... */
-		BadRequest = 200,
-		/** No system offered this endpoint for this view. */
-		NotFound,
-		/** Valid, but incompatible with another request this frame. */
-		Conflict,
-
-		/** The renderer failed, e.g. the endpoint was offered but the request was never answered. */
-		InternalError = 300,
-		/** The request is valid, but can't be served because it is not implemented. For example, the endpoint doesn't support cropping output. */
-		NotImplemented,
-		/** Offered, but can't be served by this render: feature disabled, budget, platform, build or project settings, ... */
-		Unavailable,
-	};
+	using EResultCode = ERenderRequestResult;
 
 	inline bool IsRequestError(EResultCode Status)
 	{
