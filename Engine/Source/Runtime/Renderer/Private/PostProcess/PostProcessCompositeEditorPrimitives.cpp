@@ -182,6 +182,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FEditorPrimitivesPassParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FOpaqueBasePassUniformParameters, BasePass)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FTranslucentBasePassUniformParameters, TranslucentBasePass)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FMobileLightFunctionAtlasUniformParameters, MobileLightFunctionAtlas)	// null unless r.Mobile.LightFunctionAtlas
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FInstanceCullingGlobalUniforms, InstanceCulling)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
@@ -347,6 +348,7 @@ FScreenPassTexture AddEditorPrimitivePass(
 			else
 			{
 				PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, *EditorView, EMobileBasePass::Translucent, EMobileSceneTextureSetupMode::None);
+				PassParameters->MobileLightFunctionAtlas = LightFunctionAtlas::CreateMobileForwardUniformBuffer(GraphBuilder, *EditorView, false);
 			}
 
 			GraphBuilder.AddPass(
@@ -519,6 +521,7 @@ FScreenPassTexture AddEditorPrimitivePass(
 		else
 		{
 			PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, *EditorView, EMobileBasePass::Translucent, EMobileSceneTextureSetupMode::None);
+			PassParameters->MobileLightFunctionAtlas = LightFunctionAtlas::CreateMobileForwardUniformBuffer(GraphBuilder, *EditorView, false);
 		}
 
 		GraphBuilder.AddPass(
