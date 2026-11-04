@@ -19,7 +19,7 @@
  * a single skeletal mesh asset.
  */
 UCLASS(MinimalAPI, BlueprintType)
-class UE_DEPRECATED(6.0, "UInterchangeMeshBundleNode is deprecated; use UInterchangeLODContainerNode directly instead.") UInterchangeMeshBundleNode : public UInterchangeMeshLODContainerNode
+class UE_DEPRECATED(5.9, "UInterchangeMeshBundleNode is deprecated; use UInterchangeLODContainerNode directly instead.") UInterchangeMeshBundleNode : public UInterchangeMeshLODContainerNode
 {
 	GENERATED_BODY()
 

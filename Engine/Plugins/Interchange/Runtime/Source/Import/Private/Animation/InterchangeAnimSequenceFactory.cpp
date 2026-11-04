@@ -538,7 +538,10 @@ namespace UE::Interchange::Private
 
 					if (!bIsSkeletonTransformSet)
 					{
+						//SkeletonFactoryNode stores SkeletonTransform offset-free, so apply the GlobalOffsetTransform explicitly here
+						//to match the RootJointParent path above (which bakes the offset in via GetCustomGlobalTransform).
 						SkeletonFactoryNode->GetCustomSkeletonTransform(SkeletonTransform);
+						SkeletonTransform = SkeletonTransform * GlobalOffsetTransform;
 						SkeletonTransform3f = FTransform3f(SkeletonTransform);
 					}
 				}
@@ -891,7 +894,9 @@ namespace UE::Interchange::Private
 					TMap<TPair<FString, FString>, FString> CurveNames; // <<NodeUid,PayloadUID>, Name>
 					for (const FString& NodeUid : SkeletonNodes)
 					{
-						if (const UInterchangeBoneNode* JointNode = Cast<UInterchangeBoneNode>(NodeContainer->GetNode(NodeUid)))
+						//Accept any skeleton scene node (UInterchangeTransformNode), not just UInterchangeBoneNode: 
+						// rigid-mesh animation produces an AnimSequence whose skeleton node keeps its SceneNode specialization.
+						if (const UInterchangeTransformNode* JointNode = Cast<UInterchangeTransformNode>(NodeContainer->GetNode(NodeUid)))
 						{
 							//Import material parameter curves (FRichCurve)
 							TMap<FString, FString> CurveNamePayloads;
@@ -1052,6 +1057,81 @@ namespace UE::Interchange::Private
 					OutCurvesNotFound.Add(Curve.GetName().ToString());
 				}
 			}
+		}
+	}
+
+	// Curves are written into the data model via SetCurveKeys, which never resizes the sequence.
+	// Bone tracks set the play length from their sampled range; a curve-only import leaves the
+	// sequence at its default minimum length, and a curve running past the bone range would be
+	// clipped. Extend (never shrink) the play length so it covers the longest imported curve.
+	void EnsurePlayLengthIncludesCurves(UAnimSequence* AnimSequence, bool bShouldTransact)
+	{
+		const IAnimationDataModel* DataModel = AnimSequence ? AnimSequence->GetDataModel() : nullptr;
+		if (!DataModel)
+		{
+			return;
+		}
+
+		double MaxCurveTime = 0.0;
+		auto AccumulateRichCurveEndTime = [&MaxCurveTime](const FRichCurve& RichCurve)
+		{
+			if (!RichCurve.IsEmpty())
+			{
+				float MinTime = 0.f;
+				float MaxTime = 0.f;
+				RichCurve.GetTimeRange(MinTime, MaxTime);
+				MaxCurveTime = FMath::Max<double>(MaxCurveTime, MaxTime);
+			}
+		};
+
+		//TranslationCurve/RotationCurve/ScaleCurve are existing FVectorCurve members (no construction);
+		//each holds FRichCurve FloatCurves[3], which we just read.
+		auto AccumulateVectorCurveEndTime = [&AccumulateRichCurveEndTime](const FVectorCurve& VectorCurve)
+		{
+			for (const FRichCurve& ChannelCurve : VectorCurve.FloatCurves)
+			{
+				AccumulateRichCurveEndTime(ChannelCurve);
+			}
+		};
+
+		//Float curves (morph target, material and attribute curves).
+		for (const FFloatCurve& FloatCurve : DataModel->GetFloatCurves())
+		{
+			AccumulateRichCurveEndTime(FloatCurve.FloatCurve);
+		}
+
+		//Transform curves. Interchange does not author these, but they can pre-exist on a reimport
+		//(user-added additive curves, or curves from another importer), so cover them too.
+		for (const FTransformCurve& TransformCurve : DataModel->GetTransformCurves())
+		{
+			AccumulateVectorCurveEndTime(TransformCurve.TranslationCurve);
+			AccumulateVectorCurveEndTime(TransformCurve.RotationCurve);
+			AccumulateVectorCurveEndTime(TransformCurve.ScaleCurve);
+		}
+
+		if (MaxCurveTime <= 0.0)
+		{
+			return;
+		}
+
+		const FFrameRate FrameRate = DataModel->GetFrameRate();
+		
+		FFrameTime CurveEndFrameTime = FrameRate.AsFrameTime(MaxCurveTime);
+		//FRichCurveKey::Time is a float, so a key authored exactly on a frame lands a few ULPs either side of it.
+		// For example: a frame number of 22 with 30FPS as float is ABOVE 22 Frames. 
+		// For this reason we Snap before rounding up, otherwise CeilToFrame() invents a whole extra frame.
+		const float SubFrame = CurveEndFrameTime.GetSubFrame();
+		if (FMath::IsNearlyZero(SubFrame, UE_KINDA_SMALL_NUMBER) || FMath::IsNearlyEqual(SubFrame, 1.0f, UE_KINDA_SMALL_NUMBER))
+		{
+			CurveEndFrameTime = CurveEndFrameTime.RoundToFrame();
+		}
+
+		//Round up so the final key stays inside the play window (no sub-frame clipping) for any significant deltas.
+		const FFrameNumber RequiredFrames = CurveEndFrameTime.CeilToFrame();
+
+		if (RequiredFrames.Value > DataModel->GetNumberOfFrames())
+		{
+			AnimSequence->GetController().SetNumberOfFrames(RequiredFrames, bShouldTransact);
 		}
 	}
 } //namespace UE::Interchange::Private
@@ -1578,6 +1658,11 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 				UE_LOGF(LogInterchangeImport, Verbose, "Curve (%ls) was not found in the new Animation", *CurveName);
 			}
 		}
+
+		//Curves are applied via SetCurveKeys, which does not resize the sequence. Grow the play
+		//length so it covers the longest imported curve (e.g. curve/morph-only animations).
+		UE::Interchange::Private::EnsurePlayLengthIncludesCurves(AnimSequence, bShouldTransact);
+
 		Controller.NotifyPopulated();
 		Controller.CloseBracket(bShouldTransact);
 	}

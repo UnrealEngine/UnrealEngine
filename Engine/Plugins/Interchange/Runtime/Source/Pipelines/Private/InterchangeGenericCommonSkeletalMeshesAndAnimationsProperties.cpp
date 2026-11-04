@@ -16,7 +16,7 @@
 
 UInterchangeSkeletonFactoryNode* UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties::CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, 
 	const FString& RootJointUid, const FString& SourceFileName/*Used for Warning generation*/,
-	const FString& InstancingNodeUid, const FTransform& GlobalOffsetTransform, const bool bIsFirstInstance)
+	const FString& InstancingNodeUid, const bool bIsFirstInstance)
 {
 	const UInterchangeBaseNode* RootJointNode = BaseNodeContainer->GetNode(RootJointUid);
 	if (!RootJointNode)
@@ -36,7 +36,10 @@ UInterchangeSkeletonFactoryNode* UInterchangeGenericCommonSkeletalMeshesAndAnima
 		if (const UInterchangeSceneNode* InstancingSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(InstancingNodeUid)))
 		{
 			FTransform SkeletonTransform;
-			if (InstancingSceneNode->GetCustomGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, SkeletonTransform))
+			//SkeletonTransform is stored offset-free: it is purely the instancing scene node's placement, WITHOUT the GlobalOffsetTransform.
+			//Consumers (RecursiveAddBones, SkinVertexPositionToTimeZero, AnimSequenceFactory) apply the GlobalOffsetTransform themselves,
+			//which is why this function neither takes nor bakes in the offset (we request the global transform with an Identity offset).
+			if (InstancingSceneNode->GetCustomGlobalTransform(BaseNodeContainer, FTransform::Identity, SkeletonTransform))
 			{
 				SkeletonTransformOptional = SkeletonTransform;
 			}
