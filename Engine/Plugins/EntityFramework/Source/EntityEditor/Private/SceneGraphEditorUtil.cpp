@@ -2,6 +2,7 @@
 
 #include "SceneGraphEditorUtil.h"
 
+#include "AccessSpecifier/VerseAccessUtil.h"
 #include "AssetRegistry/AssetData.h"
 #include "Assets/AssetTypes.h" // verse::mesh
 #include "Columns/EntityIdentificationColumns.h" // FEntityTag
@@ -224,6 +225,48 @@ namespace UE::SceneGraphEditorUtilLocals
 				}
 			}
 		}
+	}
+
+	/**
+	 * The first candidate EditingScopeRow can read, or nullptr when none of them are readable.
+	 * Candidates run innermost first and are already limited to what the caller is allowed to select.
+	 */
+	static verse::entity* FindNearestReachableCandidate(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		TConstArrayView<verse::entity*> Candidates,
+		UE::Editor::DataStorage::RowHandle EditingScopeRow)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+		if (Compatibility == nullptr)
+		{
+			return Candidates[0];
+		}
+
+		auto IsReachable = [&Storage, Compatibility, EditingScopeRow](verse::entity* Candidate) -> bool
+		{
+			const RowHandle CandidateRow = Compatibility->FindRowWithCompatibleObject(Candidate);
+			if (CandidateRow == InvalidRowHandle)
+			{
+				return true;
+			}
+			return EntityEditor::AccessSpecifier::CanReachValueFieldFromScope(
+				Storage, EditingScopeRow, CandidateRow, EntityEditor::AccessSpecifier::EVisibleAs::OwnClass).bAllowed;
+		};
+
+		const int32 ResultIndex = Candidates.IndexOfByPredicate(IsReachable);
+		if (ResultIndex == INDEX_NONE)
+		{
+			UE_LOGF(LogSceneGraph, Verbose, "Selection found nothing readable around '%ls' (scope row %llu)", *Candidates[0]->GetName(), EditingScopeRow.AsNumber());
+			return nullptr;
+		}
+
+		if (ResultIndex != 0)
+		{
+			UE_LOGF(LogSceneGraph, Verbose, "Selection moved from '%ls' to '%ls' because the editing scope can't read it (scope row %llu)", *Candidates[0]->GetName(), *Candidates[ResultIndex]->GetName(), EditingScopeRow.AsNumber());
+		}
+		return Candidates[ResultIndex];
 	}
 }
 
@@ -1121,6 +1164,7 @@ verse::entity* UE::SceneGraphEditorUtil::GetHierarchyEntityToSelect(TNotNull<ver
 
 	verse::entity* EntityToSelect = EntityIn;
 	TArray<TObjectPtr<verse::entity>> PrefabsInHierarchy = UE::SceneGraphUtil::GetOwningPrefabsUpHierarchy(EntityIn);
+	verse::entity* const PrefabRoot = PrefabsInHierarchy.IsEmpty() ? nullptr : ToRawPtr(PrefabsInHierarchy.Last());
 	if (Options.bAvoidRoot && !PrefabsInHierarchy.IsEmpty())
 	{
 		PrefabsInHierarchy.Pop();
@@ -1142,7 +1186,35 @@ verse::entity* UE::SceneGraphEditorUtil::GetHierarchyEntityToSelect(TNotNull<ver
 		EntityToSelect = Prefab;
 	}
 
-	return EntityToSelect;
+	// Selection only moves further when access specifiers are enforced from a known scope
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (Options.EditingScopeRow == InvalidRowHandle || Storage == nullptr
+		|| !EntityEditor::AccessSpecifier::AreAccessSpecifiersEnforced(*Storage, Options.EditingScopeRow))
+	{
+		return EntityToSelect;
+	}
+
+	// Walk up the parents to the nearest readable one. The prefab root is always readable since it can't 
+	// be placed without read and construct access.
+	TArray<verse::entity*> Candidates = { EntityToSelect };
+	for (verse::entity* Parent = EntityToSelect->GetParentNative();
+		Candidates.Last() != PrefabRoot && Parent != nullptr && !Parent->IsRootEntity();
+		Parent = Parent->GetParentNative())
+	{
+		if (Options.CanImplicitlySelect && !Options.CanImplicitlySelect(Parent))
+		{
+			break;
+		}
+
+		Candidates.Add(Parent);
+	}
+
+	verse::entity* const Result = SceneGraphEditorUtilLocals::FindNearestReachableCandidate(*Storage, Candidates, Options.EditingScopeRow);
+
+	ensureMsgf(Result || Candidates.Last() != PrefabRoot,
+		TEXT("GetHierarchyEntityToSelect reached the prefab root without finding anything readable"));
+
+	return Result;
 }
 
 

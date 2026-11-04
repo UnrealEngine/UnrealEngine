@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EntityElementPrefabEditorSelectionCustomization.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "Entity.h"
 #include "EntityTypedElementInterfaces.h"
 #include "EntityTypedElementSupport.h"
@@ -15,10 +16,11 @@ FTypedElementHandle FEntityElementPrefabEditorSelectionCustomization::GetSelecti
 {
 	if (verse::entity* const Entity = UE::EntityTypedElementSupport::GetEntity(InElementSelectionHandle))
 	{
-		// This goes up the hierarchy to select a parent prefab if needed.
+		// This goes up the hierarchy to select a parent prefab if needed, then to the nearest ancestor the editing scope can reach
 		UE::SceneGraphEditorUtil::FGetHierarchyEntityToSelectOptions Options;
 		Options.SelectionSetName = SelectionSet;
 		Options.bAvoidRoot = true;
+		Options.EditingScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope();
 		if (const verse::entity* const EntityToSelect = UE::SceneGraphEditorUtil::GetHierarchyEntityToSelect(Entity, Options))
 		{
 			// Convert result back to typed element thing so we can pass it to the appropriate interface

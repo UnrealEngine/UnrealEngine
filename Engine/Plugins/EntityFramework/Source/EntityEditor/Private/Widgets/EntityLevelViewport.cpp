@@ -5,6 +5,7 @@
 #include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/Widgets/ViewportDropHandler.h"
 #include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "Elements/Actor/ActorElementData.h"
 #include "ILevelEditor.h"
 #include "LevelEditor.h"
@@ -209,6 +210,9 @@ void SEntityLevelViewport::Construct(const FArguments& InArgs, const FAssetEdito
 		{
 			Storage->SetParentScope(ScopeRow, LevelEditor->GetEditingScopeRow());
 		}
+
+		// Cache this viewport's scope on the widget so input-triggered code (e.g. selection) can read it back
+		AddMetadata(MakeWidgetScopeMetaData(ScopeRow));
 	}
 }
 

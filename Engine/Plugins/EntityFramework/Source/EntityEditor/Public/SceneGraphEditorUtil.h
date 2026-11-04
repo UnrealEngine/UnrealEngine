@@ -330,7 +330,7 @@ namespace UE::SceneGraphEditorUtil
 		/** Name of the selection set to look for currently selected entities. */
 		FName SelectionSetName = NAME_None;
 
-		/** If true, we'll avoid going all the way up to the root prefab (useful in prefab editor). */
+		/** If true, we'll avoid going all the way up to the root prefab (useful in prefab editor), unless nothing below it is readable. */
 		bool bAvoidRoot = false;
 
 		/**
@@ -338,15 +338,21 @@ namespace UE::SceneGraphEditorUtil
 		 *  edit-in-place prefab via implicit selection.
 		 */
 		TFunction<bool(TNotNull<verse::entity*>)> CanImplicitlySelect;
+
+		/** The editing scope row. InvalidRowHandle skips the verse access checks. */
+		UE::Editor::DataStorage::RowHandle EditingScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
 	};
 
 	/**
 	 * Travel up the entity hierarchy to select the "correct" entity given the input entity and already-selected entities.
 	 * (In most cases this will be the prefab that contains the input entity, or the entity itself if the prefab is already selected. See implementation for details)
 	 *
+	 * When access specifiers are enforced and the entity this lands on can't be read from EditingScopeRow, it walks up its parents to the
+	 * first readable one, stopping at the root of its prefab.
+	 *
 	 * @param EntityIn					Initially-selected entity
 	 * @param Options					Controls the walk
-	 * @return	The entity that should be selected
+	 * @return	The entity that should be selected, or nullptr when enforcement is on and nothing reachable was found
 	 */
 	ENTITYEDITOR_API verse::entity* GetHierarchyEntityToSelect(TNotNull<verse::entity*> EntityIn, const FGetHierarchyEntityToSelectOptions& Options = {});
 

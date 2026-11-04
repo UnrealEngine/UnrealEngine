@@ -42,6 +42,8 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "SEditorViewport.h"
+#include "DataStorage/Scope/EditorDataScope.h"
+#include "DataStorage/Scope/EditorDataScopeWidgetMetaData.h"
 #include "AssetEditorModeManager.h"
 #include "IPixelInspectorProvider.h"
 #include "IHeadMountedDisplay.h"
@@ -228,6 +230,16 @@ namespace EditorViewportClient
 	static const float GridSize = 2048.0f;
 	static const int8 CellSize = 16;
 	static const float LightRotSpeed = 0.22f;
+}
+
+namespace UE::Editor::ViewportClient::Private
+{
+	// The editing scope cached on the viewport widget. Pushed while handling input so actions can enforce access specifiers.
+	UE::Editor::DataStorage::RowHandle GetViewportScopeRow(const FEditorViewportClient& ViewportClient)
+	{
+		const TSharedPtr<SEditorViewport> ViewportWidget = ViewportClient.GetEditorViewportWidget();
+		return ViewportWidget.IsValid() ? UE::Editor::DataStorage::GetWidgetScopeRow(*ViewportWidget) : UE::Editor::DataStorage::InvalidRowHandle;
+	}
 }
 
 namespace OrbitConstants
@@ -3479,6 +3491,9 @@ bool FEditorViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArg
 		return true;
 	}
 	
+	UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(
+		UE::Editor::ViewportClient::Private::GetViewportScopeRow(*this), UE::Editor::DataStorage::Scope::EPushScope::OnlyIfValid);
+
 	const FKey& Key = EventArgs.Key;
 	const EInputEvent& Event = EventArgs.Event;
 	const FViewport* InViewport = EventArgs.Viewport;
@@ -5137,6 +5152,9 @@ bool FEditorViewportClient::Internal_InputAxis(FViewport* InViewport, FInputDevi
 		return true;
 	}
 
+	UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(
+		UE::Editor::ViewportClient::Private::GetViewportScopeRow(*this), UE::Editor::DataStorage::Scope::EPushScope::OnlyIfValid);
+
 	const FPlatformUserId UserId = IPlatformInputDeviceMapper::Get().GetUserForInputDevice(DeviceID);
 	
 	// Let the current mode have a look at the input before reacting to it.
@@ -6469,6 +6487,10 @@ void FEditorViewportClient::MouseMove(FViewport* InViewport,int32 x, int32 y)
 
 	CurrentMousePos = FIntPoint(x, y);
 
+	// Tools can finish a click from a mouse move, so this needs the viewport's scope too
+	UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(
+		UE::Editor::ViewportClient::Private::GetViewportScopeRow(*this), UE::Editor::DataStorage::Scope::EPushScope::OnlyIfValid);
+
 	// Let the current editor mode know about the mouse movement.
 	ModeTools->MouseMove(this, Viewport, x, y);
 
@@ -6511,6 +6533,9 @@ FViewportCursorLocation FEditorViewportClient::GetCursorWorldLocationFromMousePo
 
 void FEditorViewportClient::CapturedMouseMove( FViewport* InViewport, int32 InMouseX, int32 InMouseY )
 {
+	UE::Editor::DataStorage::Scope::FPushScopeGuard ScopeGuard(
+		UE::Editor::ViewportClient::Private::GetViewportScopeRow(*this), UE::Editor::DataStorage::Scope::EPushScope::OnlyIfValid);
+
 	// Let the current editor mode know about the mouse movement.
 	if (ModeTools->CapturedMouseMove(this, InViewport, InMouseX, InMouseY))
 	{

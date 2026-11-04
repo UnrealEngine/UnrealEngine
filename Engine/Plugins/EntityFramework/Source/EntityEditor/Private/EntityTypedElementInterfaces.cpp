@@ -6,6 +6,7 @@
 #include "Components/ComponentInterfaces.h"
 #include "ComponentVisualizers/EntityComponentVisualizer.h" // FindEntityComponentBridgeVisualizer
 #include "DataStorage/Features.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Entity.h"
 #include "EntityPrefab.h"
@@ -318,6 +319,7 @@ FTypedElementHandle FEntityElementLevelEditorSelectionCustomization::GetSelectio
 	}
 
 	UE::SceneGraphEditorUtil::FGetHierarchyEntityToSelectOptions Options;
+	Options.EditingScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope();
 	// Needed because when going up the hierarchy to select something implicitly, we might go to something that is not selectable
 	//  (e.g. when dealing with a nested prefab in edit-in-place).
 	Options.CanImplicitlySelect = [this, &InCurrentSelection](TNotNull<verse::entity*> Prefab) -> bool
@@ -332,11 +334,12 @@ FTypedElementHandle FEntityElementLevelEditorSelectionCustomization::GetSelectio
 		return SelectionHandle && CanSelectElement(SelectionHandle, FTypedElementSelectionOptions());
 	};
 
-	// This goes up the hierarchy to select a parent prefab if needed.
+	// This goes up the hierarchy to select a parent prefab if needed, then to the nearest ancestor the current editing scope can read
 	verse::entity* EntityToSelect = UE::SceneGraphEditorUtil::GetHierarchyEntityToSelect(Entity, Options);
 
-	if (!ensure(EntityToSelect))
+	if (!EntityToSelect)
 	{
+		// Nothing up the chain may be reachable from the current scope, so leave selection empty
 		return FTypedElementHandle();
 	}
 
