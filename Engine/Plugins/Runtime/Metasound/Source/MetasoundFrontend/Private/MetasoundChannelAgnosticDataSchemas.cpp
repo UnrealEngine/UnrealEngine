@@ -1000,7 +1000,7 @@ namespace Metasound
 			}
 
 			// Some targets don't appear to return the plugin, so fall back to this.
-			return FPaths::Combine(FPaths::EnginePluginsDir(), TEXT("Runtime/Experimental/MetasoundExperimental/Content"));
+			return FPaths::Combine(FPaths::EnginePluginsDir(), TEXT("Experimental/MetasoundExperimental/Content"));
 		}
 
 		// Owns the once-only CAT schema load behind a single accessor. The provider crosses the module
