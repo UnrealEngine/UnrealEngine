@@ -2,6 +2,7 @@
 
 #include "CurveModelSyncer.h"
 
+#include "Containers/Array.h"
 #include "CurveEditor.h"
 #include "CurveEditor/Views/CurveEditorWidgetOwner.h"
 #include "Filters/Linking/Mode/ILinkedFilterViewModel.h"
@@ -10,7 +11,10 @@
 #include "MVVM/SharedViewModelData.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
+#include "Misc/Optional.h"
+#include "Misc/ScopeExit.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
+#include "ScopedTransaction.h"
 #include "Sequencer.h"
 #include "Tree/CurveEditorTree.h"
 
@@ -70,7 +74,7 @@ FCurveModelSyncer::~FCurveModelSyncer()
 		Selection->Outliner.OnChanged.RemoveAll(this);
 	}
 
-	// Prevent crash on shutdown. RequestSyncSelection sets a timer that keeps a FScopedTransaction.
+	// Prevent crash on shutdown. RequestSyncSelection keeps a FScopedTransaction alive until the next tick.
 	// ~FScopedTransaction expects GEditor to be valid, but it is null at shutdown.
 	CleanUpPendingSyncSelection();
 	
@@ -78,6 +82,46 @@ FCurveModelSyncer::~FCurveModelSyncer()
 }
 
 static bool bSyncSelectionRequested = false;
+
+/**
+ * Keeps a transaction opened by RequestSyncSelection alive until the next tick, one entry per request.
+ * This is deliberately not captured by the timer lambda: ClearTimer on an already active timer only marks it for removal and does not
+ * destroy the delegate. The delegate would then be destroyed by ~FTimerManager, after GEditor has become nullptr, crashing in ~FScopedTransaction.
+ */
+struct FCurveModelSyncerPendingTransaction
+{
+	const FCurveModelSyncer* Owner = nullptr;
+	uint32 RequestId = 0;
+	TSharedPtr<CurveEditor::FScopedSelectionChange> SelectionChange;
+	TSharedPtr<FScopedTransaction> Transaction;
+};
+static TArray<FCurveModelSyncerPendingTransaction> CurveModelSyncerPendingTransactions;
+static uint32 CurveModelSyncerNextRequestId = 0;
+
+/** Releases the pending transactions of InOwner: only the one created by InRequestId if set, otherwise all of them. */
+static void ReleasePendingTransactions(const FCurveModelSyncer* InOwner, const TOptional<uint32> InRequestId = {})
+{
+	// Remove before closing, so that anything closing a transaction triggers cannot modify the array while it is being iterated.
+	TArray<FCurveModelSyncerPendingTransaction> Released;
+	CurveModelSyncerPendingTransactions.RemoveAll([InOwner, InRequestId, &Released](const FCurveModelSyncerPendingTransaction& Pending)
+	{
+		const bool bMatches = Pending.Owner == InOwner && (!InRequestId || Pending.RequestId == *InRequestId);
+		if (bMatches)
+		{
+			Released.Add(Pending);
+		}
+		return bMatches;
+	});
+
+	for (FCurveModelSyncerPendingTransaction& Pending : Released)
+	{
+		// Order matters: this appends a sub-transaction for the selection change...
+		Pending.SelectionChange.Reset();
+		// ... and only then can the parent transaction be closed.
+		Pending.Transaction.Reset();
+	}
+}
+
 void FCurveModelSyncer::RequestSyncSelection()
 {
 	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
@@ -98,18 +142,24 @@ void FCurveModelSyncer::RequestSyncSelection()
 
 	// Key selection supports undo. If RequestSyncSelection is called as part of an ongoing transaction, record the key selection change for undo.
 	const bool bShouldRecord = GUndo != nullptr;
-	// The current transaction needs to be extended until next tick...
-	TSharedPtr<FScopedTransaction> Transaction = bShouldRecord
-		? MakeShared<FScopedTransaction>(FText::GetEmpty(), bShouldRecord).ToSharedPtr() : nullptr;
-	// ... at which point we'll diff the changes.
-	TSharedPtr<CurveEditor::FScopedSelectionChange> SelectionChange = bShouldRecord
-		? MakeShared<CurveEditor::FScopedSelectionChange>(CurveEditor).ToSharedPtr() : nullptr;
-	
+	const uint32 RequestId = ++CurveModelSyncerNextRequestId;
+	if (bShouldRecord)
+	{
+		FCurveModelSyncerPendingTransaction& Pending = CurveModelSyncerPendingTransactions.AddDefaulted_GetRef();
+		Pending.Owner = this;
+		Pending.RequestId = RequestId;
+		// The current transaction needs to be extended until next tick...
+		Pending.Transaction = MakeShared<FScopedTransaction>(FText::GetEmpty(), bShouldRecord);
+		// ... at which point we'll diff the changes.
+		Pending.SelectionChange = MakeShared<CurveEditor::FScopedSelectionChange>(CurveEditor);
+	}
+
 	SyncSelectionHandle = GEditor->GetTimerManager()->SetTimerForNextTick(
-	[this, WeakRootViewModel, Transaction = MoveTemp(Transaction), SelectionChange = MoveTemp(SelectionChange)]() mutable
+	[this, WeakRootViewModel, RequestId]()
 		{
 			bSyncSelectionRequested = false;
-		
+			ON_SCOPE_EXIT{ ReleasePendingTransactions(this, RequestId); };
+
 			const TSharedPtr<FSequencerEditorViewModel> RootViewModel = WeakRootViewModel.Pin();
 			if (!RootViewModel.IsValid())
 			{
@@ -124,11 +174,6 @@ void FCurveModelSyncer::RequestSyncSelection()
 			SyncSelectionHandle.Invalidate();
 			// Notify UI to refresh the selection to that of Sequencer.
 			OnRequestSyncCurveEditorUIDelegate.Broadcast();
-
-			// Order matters: this appends a sub-transaction for the selection change...
-			SelectionChange.Reset();
-			// ... and only then can the parent transaction be closed. 
-			Transaction.Reset();
 		});
 }
 
@@ -403,6 +448,8 @@ void FCurveModelSyncer::CleanUpPendingSyncSelection()
 		GEditor->GetTimerManager()->ClearTimer(SyncSelectionHandle);
 		GEditor->GetTimerManager()->ClearTimer(RestoreSavedCurveKeysHandle);
 	}
+
+	ReleasePendingTransactions(this);
 }
 
 } // namespace UE::Sequencer
