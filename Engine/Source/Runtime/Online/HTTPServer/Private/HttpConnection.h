@@ -88,7 +88,8 @@ private:
         WriteTimeout,
         WriteComplete,
         DestroyRequest,
-        ClientDisconnect
+        ClientDisconnect,
+        ClientClosed
     };
 
 private:
@@ -187,7 +188,10 @@ private:
      */
 	static bool ResolveKeepAlive(HttpVersion::EHttpServerHttpVersion HttpVersion, const TArray<FString>& ConnectionHeaders);
 
-	/** Restricted to opted-in AwaitingProcessing connections because a half-close also discards the response. */
+	/**
+	 * Restricted to idle AwaitingRead connections, and to opted-in AwaitingProcessing connections because there
+	 * a half-close also discards the response.
+	 */
 	bool HasPeerClosed() const;
 
 	/**
@@ -215,6 +219,8 @@ private:
 		    	return TEXT("Destroy connection request");
 		    case EConnectionDestroyReason::ClientDisconnect:
 		    	return TEXT("Client disconnect");
+		    case EConnectionDestroyReason::ClientClosed:
+		    	return TEXT("Client closed");
 			default:
 			{
 				checkNoEntry();
