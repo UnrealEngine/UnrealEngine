@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+import { displayOwners, ownersInherited } from './testOwners';
+
 export interface TestCardRef {
     key: string;
     name: string;
@@ -31,14 +33,15 @@ export interface TestCardModel {
     harness?: string;
     profile?: string;
     intent?: string;
-    owners?: { pending: true } | { entries: TestCardOwner[] };
+    owners?: ({ pending: true } | { entries: TestCardOwner[] }) & { inherited?: true };
 }
 
 export function buildTestNameCard(
     ref: TestCardRef,
     records: TestCardRecords | undefined,
     userName: (id: string) => string | undefined,
-    settled = false
+    settled = false,
+    teamOwners?: (team: string) => string[] | undefined
 ): TestCardModel {
     const audit = records?.getLatest();
     const card: TestCardModel = {};
@@ -47,9 +50,14 @@ export function buildTestNameCard(
         if (value) card[key] = value;
     }
 
-    const entries = audit?.owners?.map(id => ({ id, name: userName(id) }));
+    // Unknown audit: team owners would flash before the real owners load.
+    const auditKnown = !!audit || settled;
+    const teamIds = auditKnown && card.team ? teamOwners?.(card.team) : undefined;
+    const ids = displayOwners(audit?.owners, teamIds);
+    const entries = ids?.map(id => ({ id, name: userName(id) }));
     if (entries?.length) {
-        card.owners = !settled && entries.some(e => e.name === undefined) ? { pending: true } : { entries };
+        const inherited = ownersInherited(audit?.owners, teamIds) ? { inherited: true as const } : {};
+        card.owners = !settled && entries.some(e => e.name === undefined) ? { pending: true, ...inherited } : { entries, ...inherited };
     }
     return card;
 }

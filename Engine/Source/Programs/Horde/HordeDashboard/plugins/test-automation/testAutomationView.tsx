@@ -557,7 +557,7 @@ const TestAutomationSidebarLeft: React.FC = observer(() => {
             </Pivot>
             {!!handler.stream && <Stack grow style={{ paddingTop: 12, minHeight: 0 }}>
                 <Stack horizontal verticalAlign="center" horizontalAlign="space-between">
-                    <Label>Teams</Label>
+                    <Label><FontIcon iconName="Family" style={{ fontSize: 13, marginRight: 6, verticalAlign: 'middle' }} />Teams</Label>
                     <Stack horizontal verticalAlign="center">
                         <IconButton title="Register a team" ariaLabel="Register a team" iconProps={{ iconName: "AddTo" }}
                             styles={teamHeaderButtonStyles}

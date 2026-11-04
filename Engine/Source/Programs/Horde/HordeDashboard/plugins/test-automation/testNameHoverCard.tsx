@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DirectionalHint, HoverCard, HoverCardType, Spinner, SpinnerSize, Stack, Text } from "@fluentui/react";
+import { DirectionalHint, FontIcon, HoverCard, HoverCardType, Spinner, SpinnerSize, Stack, Text } from "@fluentui/react";
 import React, { useEffect, useState } from "react";
 import { getHordeTheme } from "horde/styles/theme";
 import { TestDataHandler, TestNameRef } from "./testData";
 import { booleanColors, usersInfoCache } from "./testHealthData";
 import { buildTestNameCard } from "./testNameCard";
+import { testTeamHandler } from "./testTeam";
+import { displayOwners } from "./testOwners";
 import { ProfileBadge, seedMetaColorDomains, TeamBadge, userTagStyle } from "./testMetaBadges";
 
 // the body mounts only when the card opens, so nothing is fetched while it is closed
@@ -15,8 +17,10 @@ const TestNameCardBody: React.FC<{ test: TestNameRef, handler: TestDataHandler, 
     useEffect(() => {
         let cancelled = false;
         const load = async () => {
+            await testTeamHandler.query();
             await handler.queryAudits([test], undefined, true);
-            await usersInfoCache.fetchUsersInfo(handler.testAudits.get(test)?.getLatest()?.owners ?? []);
+            const audit = handler.testAudits.get(test)?.getLatest();
+            await usersInfoCache.fetchUsersInfo(displayOwners(audit?.owners, testTeamHandler.ownersOf(audit?.team ?? test.team)) ?? []);
             if (!cancelled) {
                 setSettled(true);
             }
@@ -27,8 +31,9 @@ const TestNameCardBody: React.FC<{ test: TestNameRef, handler: TestDataHandler, 
 
     const theme = getHordeTheme();
     const records = handler.testAudits.get(test);
-    const card = buildTestNameCard(test, records, id => usersInfoCache.getInfo(id)?.name, settled);
+    const card = buildTestNameCard(test, records, id => usersInfoCache.getInfo(id)?.name, settled, team => testTeamHandler.ownersOf(team));
     seedMetaColorDomains(handler, [test, card]);
+    const ownersIcon = card.owners?.inherited && <FontIcon iconName="Family" style={{ fontSize: 12, marginRight: 4 }} />;
     const hasMeta = !!(card.team || card.harness || card.profile);
     const labelStyle = { width: 55, flexShrink: 0, color: theme.palette.neutralSecondary };
 
@@ -50,8 +55,8 @@ const TestNameCardBody: React.FC<{ test: TestNameRef, handler: TestDataHandler, 
             <Text variant="small" style={labelStyle}>Owners</Text>
             <Stack horizontal wrap tokens={{ childrenGap: 6 }}>
                 {"pending" in card.owners
-                    ? <Stack style={userTagStyle} horizontal verticalAlign="center"><Spinner size={SpinnerSize.xSmall} /></Stack>
-                    : card.owners.entries.map(o => <Stack key={o.id} style={userTagStyle} horizontal verticalAlign="center"><Text variant="small">{o.name ?? o.id}</Text></Stack>)}
+                    ? <Stack style={userTagStyle} horizontal verticalAlign="center">{ownersIcon}<Spinner size={SpinnerSize.xSmall} /></Stack>
+                    : card.owners.entries.map(o => <Stack key={o.id} style={userTagStyle} horizontal verticalAlign="center">{ownersIcon}<Text variant="small">{o.name ?? o.id}</Text></Stack>)}
             </Stack>
         </Stack>}
         {hint && <Text variant="small" style={{ color: theme.palette.neutralSecondary }}>{hint}</Text>}

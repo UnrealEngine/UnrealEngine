@@ -484,6 +484,12 @@ class TestTeamHandler implements ITestTeamData {
         return this.resolve(text)?.color || undefined;
     }
 
+    // registered owners only
+    ownersOf(text?: string): string[] | undefined {
+        const owners = this.resolve(text)?.owners;
+        return owners?.length ? owners : undefined;
+    }
+
     get all(): TestTeamProxy[] {
         return Array.from(this.teams.values()).sort((a, b) => a.name.localeCompare(b.name));
     }

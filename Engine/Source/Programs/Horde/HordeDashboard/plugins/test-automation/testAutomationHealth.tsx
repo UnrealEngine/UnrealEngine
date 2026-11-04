@@ -20,6 +20,7 @@ import { TestIssuesSplitPanel } from "./testAutomationIssue";
 import { testIssueColor } from "./testAutomationIssueList";
 import { testIssueHandler } from "./testIssue";
 import { testTeamHandler } from "./testTeam";
+import { firstOwnerLabel } from "./testOwners";
 import { getSessionHref } from "./testAutomationLinks";
 import { TeamPicker, teamPickValue } from "./testAutomationTeam";
 import { badgeStyle, harnessColors, healthBadgeBackground, ProfileBadge, profileColors, syncMetaColorDomains, TeamBadge, teamColorBorder, teamColors, teamLabel, userTagStyle } from "./testMetaBadges";
@@ -313,19 +314,13 @@ const getHealthColumns = (items: TestHealthItem[], columns: TestHealthColumn[], 
             isSorted: false,
             isSortedDescending: true,
             onRender: (item: TestHealthItem) => {
-                const owners = item.owners ?? [];
-                const firstName = usersInfoCache.getInfo(owners[0])?.name;
-                const allNames = owners.map(o => usersInfoCache.getInfo(o)?.name ?? o).join(", ");
-                return <Stack style={{...healthStyles.userTag, backgroundColor: booleanColors.get(owners.length === 0), cursor: 'default', height: '100%'}} horizontalAlign="center" verticalAlign="center" horizontal>
-                            <Text title={allNames} style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap'}}>
-                                {owners.length > 0 && (firstName ?? <Spinner size={SpinnerSize.small}/>)}
-                                {owners.length > 1 && ` +${owners.length - 1}`}
-                                {owners.length === 0 && "N/A"}
-                            </Text>
-                        </Stack>
+                return <OwnersCell item={item} />;
             },
             onColumnClick: (_, column) => onClickColumn(column),
-            compare: (a: TestHealthItem, b: TestHealthItem) => a.owners?.[0]?.localeCompare(b.owners?.[0] ?? "") ?? -1
+            compare: (a: TestHealthItem, b: TestHealthItem) => {
+                const label = (i: TestHealthItem) => firstOwnerLabel(i.displayOwners, id => usersInfoCache.getInfo(id)?.name);
+                return label(a).localeCompare(label(b));
+            }
         },
         {
             key: 'hasNotification',
@@ -655,6 +650,24 @@ const ToolsMenu: React.FC<{items: TestHealthItem[]}> = ({items}) => {
             />
 }
 
+const OwnersCell: React.FC<{ item: TestHealthItem }> = observer(({ item }) => {
+    testTeamHandler.subscribeToIndexUpdate();
+    usersInfoCache.subscribeUpdate();
+    item.subscribeUpdate();
+    const owners = item.displayOwners ?? [];
+    const inherited = item.ownersInherited;
+    const firstName = usersInfoCache.getInfo(owners[0])?.name;
+    const allNames = owners.map(o => usersInfoCache.getInfo(o)?.name ?? o).join(", ");
+    return <Stack style={{...healthStyles.userTag, backgroundColor: booleanColors.get(owners.length === 0), cursor: 'default', height: '100%'}} horizontalAlign="center" verticalAlign="center" horizontal>
+                {inherited && <FontIcon iconName="Family" style={{fontSize: 13, paddingRight: 4}} />}
+                <Text title={inherited ? `Team owners: ${allNames}` : allNames} style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap'}}>
+                    {owners.length > 0 && (firstName ?? <Spinner size={SpinnerSize.small}/>)}
+                    {owners.length > 1 && ` +${owners.length - 1}`}
+                    {owners.length === 0 && "N/A"}
+                </Text>
+            </Stack>;
+});
+
 export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataHandler, onUpdateItem: (item: TestHealthItem) => void }> = observer(({ test, handler, onUpdateItem }) => {
     testTeamHandler.subscribeToIndexUpdate();
     const [streams, setStreams] = useState<{current: string, toCompare?: string}>(
@@ -680,19 +693,19 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
         if (test.user) {
             userIds.push(test.user);
         }
-        if (test.owners) {
-            userIds = userIds.concat(test.owners);
+        if (test.displayOwners) {
+            userIds = userIds.concat(test.displayOwners);
         }
         if (test.customers) {
             userIds = userIds.concat(test.customers);
         }
         if (userIds.length > 0) {
             // a list refresh may have replaced the item
-            usersInfoCache.fetchUsersInfo(userIds).then((fetchedUsers) => { if (fetchedUsers.length > 0) { setUsersTick(t => t + 1); if (fetchedUsers.some(u => !!u && !!test.owners?.includes(u.id))) onUpdateItem(test); } });
+            usersInfoCache.fetchUsersInfo(userIds).then((fetchedUsers) => { if (fetchedUsers.length > 0) { setUsersTick(t => t + 1); if (fetchedUsers.some(u => !!u && !!test.displayOwners?.includes(u.id))) onUpdateItem(test); } });
         }
         // reset deep link direct message state when users info changes
         setDeepLinkState(prev => ({...prev, directMessage: {}}));
-    }, [test.user, test.owners, test.customers]);
+    }, [test.user, test.displayOwners, test.customers]);
 
     // this view is always scoped to one test, backfill its full history for the current stream
     // in case query()'s capped whole-stream pass truncated it
@@ -780,11 +793,11 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
         }
     }, [notificationReportChannel, deepLinkState.notification.url]);
     const getDirectMessageLinkAsync = useCallback(async () => {
-        if (!!test.owners || !!test.customers) {
+        if (!!test.displayOwners || !!test.customers) {
             if (!!deepLinkState.directMessage.url) {
                 return deepLinkState.directMessage.url;
             }
-            const userIds = [...(test.owners ?? []), ...(test.customers ?? [])].filter(id => !!id) as string[];
+            const userIds = [...(test.displayOwners ?? []), ...(test.customers ?? [])].filter(id => !!id) as string[];
             setDeepLinkState(prev => ({...prev, directMessage: {isFetching: true}}));
             let response: DeepLinkResponse | undefined;
             try {
@@ -801,7 +814,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                 }
             }
         }
-    }, [test.owners, test.customers, deepLinkState.directMessage.url]);
+    }, [test.displayOwners, test.customers, deepLinkState.directMessage.url]);
 
     const tags = useMemo(() => test.nameRef?.tagRefs?.keys().map(t => t.name).toArray().sort(), [test]);
 
@@ -947,18 +960,23 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                                     <Stack tokens={{childrenGap: 6}} style={{borderRadius: 4}} verticalAlign="start">
                                         <Label>Owners: </Label>
                                         <Stack horizontal tokens={{childrenGap: 6}} wrap>
-                                            {test.owners?.map((user, index) =>
+                                            {test.displayOwners?.map((user, index) =>
                                                 <Stack key={`o-${user}`} style={healthStyles.userTag} horizontal verticalAlign="center">
+                                                    {test.ownersInherited && <FontIcon iconName="Family" style={{fontSize: 13, paddingRight: 6}} title="team owner" />}
                                                     <Text style={{color:textEmphasisColor(), whiteSpace: 'nowrap'}} title={index === 0 ? "primary owner" : undefined}>
                                                         {usersInfoCache.getInfo(user)?.name ?? <Spinner size={SpinnerSize.xSmall} />}
                                                     </Text>
-                                                    <FontIcon iconName="Cancel" style={{cursor: 'pointer', fontSize: 11, paddingLeft: 6}} title="remove" onClick={() => {test.owners = test.owners?.filter(o => o !== user); onUpdateItem(test);}}/>
+                                                    {!test.ownersInherited && <FontIcon iconName="Cancel" style={{cursor: 'pointer', fontSize: 11, paddingLeft: 6}} title="remove" onClick={() => {test.owners = test.owners?.filter(o => o !== user); onUpdateItem(test);}}/>}
                                                 </Stack>
                                             )}
                                             <Stack style={{...healthStyles.userTag, width: 46}} horizontal verticalAlign="center" horizontalAlign="center">
-                                                <FontIcon iconName="AddTo" style={{cursor: 'pointer', fontSize: 15, padding: 2}} title="add an owner"
-                                                    onClick={() => setUserPicker({target: UserType.Owner})}
-                                                />
+                                                {test.ownersInherited
+                                                    ? <FontIcon iconName="PencilReply" style={{cursor: 'pointer', fontSize: 15, padding: 2}} title="override the team owners: copy them to this test, then edit them"
+                                                        onClick={() => {test.owners = [...(test.teamOwners ?? [])]; onUpdateItem(test);}}
+                                                    />
+                                                    : <FontIcon iconName="AddTo" style={{cursor: 'pointer', fontSize: 15, padding: 2}} title="add an owner"
+                                                        onClick={() => setUserPicker({target: UserType.Owner})}
+                                                    />}
                                             </Stack>
                                         </Stack>
                                     </Stack>
@@ -980,7 +998,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                                             </Stack>
                                         </Stack>
                                     </Stack>
-                                    {(!!test.owners || !!test.customers) &&
+                                    {(!!test.displayOwners || !!test.customers) &&
                                         <Link onClick={() => { getDirectMessageLinkAsync().then(link => link && window.open(link, '_blank')); }} title="start chat with owners and customers" disabled={deepLinkState.directMessage.isFetching}>
                                             {!deepLinkState.directMessage.isFetching && <FontIcon iconName="OfficeChatSolid" style={{cursor: 'pointer', fontSize: 17, padding: 2}}/>}
                                             {!!deepLinkState.directMessage.isFetching && <Spinner style={{width: 24}} size={SpinnerSize.small} />}
@@ -1283,8 +1301,8 @@ export const TestAutomationHealth: React.FC<{ handler: TestDataHandler}> = obser
             initHealthListData();
 
             // load audit async
-            handler.queryAudits(stateRef.current.items.map(i => i.nameRef))
-                    .then(() => usersInfoCache.fetchUsersInfo(stateRef.current.items.flatMap(i => i.owners ?? [])))
+            Promise.all([handler.queryAudits(stateRef.current.items.map(i => i.nameRef)), testTeamHandler.query()])
+                    .then(() => usersInfoCache.fetchUsersInfo(stateRef.current.items.flatMap(i => i.displayOwners ?? [])))
                     .then((fetchedUsers) => fetchedUsers.length > 0 && setHealthListState((prev) => ({...prev, items: prev.items.slice()})));
 
             // fetch known test issues for the filtered tests, post aggregation

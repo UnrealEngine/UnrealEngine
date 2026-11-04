@@ -6,6 +6,8 @@ import { StoreKey, userStorage } from "./testAutomationUserStorage";
 import { getUsersInfo } from "./api";
 import { GetUserResponse } from "horde/backend/Api";
 import { testIssueHandler, TestIssueType } from "./testIssue";
+import { testTeamHandler } from "./testTeam";
+import { displayOwners, ownersInherited } from "./testOwners";
 
 export enum TestHealth {
     Healthy = "Healthy",
@@ -398,6 +400,18 @@ export class TestHealthItem {
         this.setUpdated()
     }
 
+    get teamOwners() {
+        return testTeamHandler.ownersOf(this.team);
+    }
+
+    get displayOwners() {
+        return displayOwners(this.owners, this.teamOwners);
+    }
+
+    get ownersInherited() {
+        return ownersInherited(this.owners, this.teamOwners);
+    }
+
     get customers() {
         return this.audit?.customers;
     }
@@ -468,7 +482,7 @@ export class TestHealthItem {
             this.harness ?? "",
             this.intent ?? "",
             this.notes ?? "",
-            this.owners?.map(o => usersInfo?.getInfo(o)?.name ?? o).join(", ") ?? "",
+            this.displayOwners?.map(o => usersInfo?.getInfo(o)?.name ?? o).join(", ") ?? "",
             this.customers?.map(c => usersInfo?.getInfo(c)?.name ?? c).join(', ') ?? "",
             this.notification ?? "",
             this.underAudit.toString(),
@@ -504,6 +518,17 @@ export class TestHealthItem {
 export class UsersInfoCache {
     constructor() {
         this.cache = new Map();
+        makeObservable(this);
+    }
+
+    @observable
+    usersUpdated: number = 0;
+    @action
+    private setUsersUpdated() {
+        this.usersUpdated++;
+    }
+    subscribeUpdate() {
+        if (this.usersUpdated) { }
     }
 
     async fetchUsersInfo(userIds: string[]) {
@@ -514,6 +539,8 @@ export class UsersInfoCache {
             });
             missingUserIds.filter(id => !this.cache.has(id)).forEach(id => this.cache.set(id, {id: id, name: "unknown"}));
         }
+        // bumped even when nothing was fetched so cells re-read after the audits load
+        this.setUsersUpdated();
 
         return missingUserIds.map(id => this.cache.get(id));
     }
