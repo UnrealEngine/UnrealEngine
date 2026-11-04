@@ -39,14 +39,6 @@ FAutoConsoleVariableRef CVarPrimeSoundOnAudioComponentSpawn(
 	TEXT("When set to 1, automatically primes a USoundBase when a UAudioComponent is spawned with that sound, or when UAudioComponent::SetSound is called.\n"),
 	ECVF_Default);
 
-static bool bPendingBusSendsUseWeakReferencesCVar = true;
-FAutoConsoleVariableRef CVarPendingBusSendsUseWeakReferences(
-	TEXT("au.AudioComponent.PendingBusSendsUseWeakReferences"),
-	bPendingBusSendsUseWeakReferencesCVar,
-	TEXT("When enabled, bus sends set on an audio component that is not playing take their buses from weak references when the next Play applies them, and a send whose bus was destroyed in the meantime is dropped.\n")
-	TEXT("Disable to restore the previous behaviour, where pending bus sends are applied with the raw bus pointers they were set with."),
-	ECVF_Default);
-
 static int32 WorldlessGetAudioTimeBehaviorCVar = 0;
 FAutoConsoleVariableRef CVarWorldlessGetAudioTimeBehavior(
 	TEXT("au.WorldlessGetAudioTimeBehavior"),
@@ -808,15 +800,12 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 
 	for (FPendingSourceBusSendInfo& PendingBusSend : PendingBusSends)
 	{
-		if (bPendingBusSendsUseWeakReferencesCVar)
+		// Nothing kept the buses alive while the send was pending, so take them from the weak copies and drop the send if they are gone
+		PendingBusSend.BusSendInfo.SoundSourceBus = PendingBusSend.WeakSoundSourceBus.Get();
+		PendingBusSend.BusSendInfo.AudioBus = PendingBusSend.WeakAudioBus.Get();
+		if (!PendingBusSend.BusSendInfo.SoundSourceBus && !PendingBusSend.BusSendInfo.AudioBus)
 		{
-			// Nothing kept the buses alive while the send was pending, so take them from the weak copies and drop the send if they are gone
-			PendingBusSend.BusSendInfo.SoundSourceBus = PendingBusSend.WeakSoundSourceBus.Get();
-			PendingBusSend.BusSendInfo.AudioBus = PendingBusSend.WeakAudioBus.Get();
-			if (!PendingBusSend.BusSendInfo.SoundSourceBus && !PendingBusSend.BusSendInfo.AudioBus)
-			{
-				continue;
-			}
+			continue;
 		}
 
 		NewActiveSound.SetSourceBusSend(PendingBusSend.BusSendType, PendingBusSend.BusSendInfo);
