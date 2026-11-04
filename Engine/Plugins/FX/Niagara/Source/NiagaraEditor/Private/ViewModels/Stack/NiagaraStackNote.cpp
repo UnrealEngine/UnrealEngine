@@ -2,6 +2,9 @@
 
 #include "ViewModels/Stack/NiagaraStackNote.h"
 
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 #include "NiagaraEditorSettings.h"
 #include "NiagaraMessages.h"
 #include "ScopedTransaction.h"
@@ -12,6 +15,8 @@
 
 void UNiagaraStackNote::Initialize(FRequiredEntryData InRequiredEntryData, FString InTargetStackEntryKey)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackNote::Initialize, NiagaraChannel);
+
 	TargetStackEntryKey = InTargetStackEntryKey;
 	FString NoteStackEntryKey = GetTargetStackEntryKey();
 	NoteStackEntryKey.Append("-Note");

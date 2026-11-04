@@ -2,6 +2,9 @@
 
 #include "ViewModels/HierarchyEditor/NiagaraScriptParametersHierarchyViewModel.h"
 
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
 #include "NiagaraConstants.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraGraph.h"
@@ -16,6 +19,8 @@
 
 void UNiagaraHierarchyScriptParameter::Initialize(const UNiagaraScriptVariable& InParameterScriptVariable)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraHierarchyScriptParameter::Initialize, NiagaraChannel);
+
 	if(InParameterScriptVariable.Metadata.GetVariableGuid().IsValid() == false)
 	{
 		UE_LOGFMT(LogNiagaraEditor, Warning, "Invalid hierarchy script parameter initialization. No valid guid found. This hierarchy element will be deleted on next refresh.");
@@ -75,6 +80,8 @@ TOptional<FNiagaraVariable> UNiagaraHierarchyScriptParameter::GetVariable() cons
 
 void UNiagaraScriptParametersHierarchyViewModel::Initialize(TSharedRef<FNiagaraScriptViewModel> InScriptViewModel)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraScriptParametersHierarchyViewModel::Initialize, NiagaraChannel);
+
 	ScriptViewModelWeak = InScriptViewModel;
 
 	Cast<UNiagaraScriptSource>(ScriptViewModelWeak.Pin()->GetStandaloneScript().GetScriptData()->GetSource())->NodeGraph->OnParametersChanged().AddUObject(this, &UNiagaraScriptParametersHierarchyViewModel::OnParametersChanged);
@@ -183,6 +190,8 @@ TSharedRef<FHierarchyDragDropOp> UNiagaraScriptParametersHierarchyViewModel::Cre
 
 void UNiagaraScriptParametersHierarchyViewModel::FinalizeInternal()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraScriptParametersHierarchyViewModel::FinalizeInternal, NiagaraChannel);
+
 	if(ScriptViewModelWeak.IsValid())
 	{
 		// If this is called during Undo, it's possible the Graph does no longer exist

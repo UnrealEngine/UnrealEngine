@@ -7,7 +7,7 @@
 
 #include "NiagaraStatelessSpawnInfo.generated.h"
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class ENiagaraStatelessSpawnInfoType
 {
 	Burst,

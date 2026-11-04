@@ -15,7 +15,7 @@ class FNiagaraStatelessEmitterDataBuildContext;
 struct FNiagaraStatelessDrawDebugContext;
 #endif
 
-UCLASS(MinimalAPI, abstract, EditInlineNew)
+UCLASS(MinimalAPI, abstract, EditInlineNew, meta = (PythonType))
 class UNiagaraStatelessModule : public UNiagaraMergeable
 {
 	GENERATED_BODY()

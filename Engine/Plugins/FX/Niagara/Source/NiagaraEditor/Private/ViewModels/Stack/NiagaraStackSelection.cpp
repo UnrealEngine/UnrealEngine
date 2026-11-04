@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/Stack/NiagaraStackSelection.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ViewModels/Stack/NiagaraStackEntry.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "NiagaraSystemEditorData.h"
@@ -9,6 +12,8 @@
 
 void UNiagaraStackSelection::Initialize(FRequiredEntryData InRequiredEntryData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSelection::Initialize, NiagaraChannel);
+
 	Super::Initialize(InRequiredEntryData, TEXT("Selection"));
 }
 
@@ -34,6 +39,8 @@ void UNiagaraStackSelection::SetSelectedEntries(const TArray<UNiagaraStackEntry*
 
 void UNiagaraStackSelection::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackSelection::RefreshChildrenInternal, NiagaraChannel);
+
 	for (TWeakObjectPtr<UNiagaraStackEntry> SelectedEntry : SelectedEntries)
 	{
 		if (SelectedEntry.IsValid() && SelectedEntry->IsFinalized() == false)

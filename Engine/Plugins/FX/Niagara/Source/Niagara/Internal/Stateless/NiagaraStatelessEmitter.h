@@ -28,7 +28,7 @@ using FNiagaraStatelessEmitterDataPtr = TSharedPtr<const FNiagaraStatelessEmitte
 * Editor data for stateless emitters
 * Generates runtime data to be consumed by the game
 */
-UCLASS(MinimalAPI, EditInlineNew, meta = (ShowTopLevelCategories))
+UCLASS(MinimalAPI, EditInlineNew, meta = (ShowTopLevelCategories, PythonType))
 class UNiagaraStatelessEmitter : public UNiagaraEmitterBase
 {
 	GENERATED_BODY()

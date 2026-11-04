@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/Stack/NiagaraStackFunctionInputCondition.h"
+
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraEditorModule.h"
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
@@ -18,6 +21,8 @@ void FNiagaraStackFunctionInputCondition::Initialize(UNiagaraScript* InScript,
 	FString InOwningEmitterUniqueName,
 	UNiagaraNodeFunctionCall* InFunctionCallNode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackFunctionInputCondition::Initialize, NiagaraChannel);
+
 	Script = InScript;
 	DependentScripts = InDependentScripts;
 	ConstantResolver = InConstantResolver;
@@ -27,6 +32,8 @@ void FNiagaraStackFunctionInputCondition::Initialize(UNiagaraScript* InScript,
 
 void FNiagaraStackFunctionInputCondition::Refresh(const FNiagaraInputConditionMetadata& InputCondition, FText& OutErrorMessage)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraStackFunctionInputCondition::Refresh, NiagaraChannel);
+
 	TargetValuesData.Empty();
 	InputBinder.Reset();
 

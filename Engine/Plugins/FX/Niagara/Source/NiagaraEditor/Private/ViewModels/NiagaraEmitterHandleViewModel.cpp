@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
+
+#include "AssetOperations/NiagaraSystemAssetOperations.h"
+#include "NiagaraTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "NiagaraSystem.h"
 #include "NiagaraEmitterHandle.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
@@ -10,8 +14,6 @@
 #include "NiagaraScriptSource.h"
 #include "NiagaraNodeOutput.h"
 #include "NiagaraScriptOutputCollectionViewModel.h"
-#include "Algo/Find.h"
-#include "ScopedTransaction.h"
 #include "ViewModels/Stack/NiagaraStackRoot.h"
 #include "ViewModels/Stack/NiagaraStackRenderItemGroup.h"
 #include "ViewModels/Stack/NiagaraStackRendererItem.h"
@@ -20,6 +22,13 @@
 #include "Widgets/SNiagaraDebugger.h"
 
 #define LOCTEXT_NAMESPACE "EmitterHandleViewModel"
+
+#if CPUPROFILERTRACE_ENABLED
+UE_TRACE_EVENT_BEGIN(Cpu, NiagaraEmitterHandleViewModel_Initialize, NoSync)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, EmitterGuid)
+	UE_TRACE_EVENT_FIELD(int32, EmitterIndex)
+UE_TRACE_EVENT_END()
+#endif
 
 FNiagaraEmitterHandleViewModel::FNiagaraEmitterHandleViewModel(bool bInIsForDataProcessingOnly)
 	: EmitterHandleIndex(INDEX_NONE)
@@ -46,6 +55,10 @@ bool FNiagaraEmitterHandleViewModel::IsValid() const
 
 void FNiagaraEmitterHandleViewModel::Cleanup()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterHandleViewModel::Cleanup, NiagaraChannel);
+
+	UE::Niagara::AssetOperations::OnEmitterRenamed().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnEmitterEnabledChanged().RemoveAll(this);
 	EmitterViewModel->Cleanup();
 	if (EmitterStackViewModel != nullptr)
 	{
@@ -105,12 +118,20 @@ void FNiagaraEmitterHandleViewModel::RemoveMessage(const FGuid& MessageKey) cons
 
 FNiagaraEmitterHandleViewModel::~FNiagaraEmitterHandleViewModel()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterHandleViewModel::~FNiagaraEmitterHandleViewModel, NiagaraChannel);
+
 	Cleanup();
 }
 
 
 void FNiagaraEmitterHandleViewModel::Initialize(TSharedRef<FNiagaraSystemViewModel> InOwningSystemViewModel, int32 InEmitterHandleIndex, TWeakPtr<FNiagaraEmitterInstance, ESPMode::ThreadSafe> InSimulation)
 {
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, NiagaraEmitterHandleViewModel_Initialize, CpuChannel | NiagaraChannel)
+		<< NiagaraEmitterHandleViewModel_Initialize.EmitterGuid(*InOwningSystemViewModel->GetSystem().GetEmitterHandle(InEmitterHandleIndex).GetId().ToString())
+		<< NiagaraEmitterHandleViewModel_Initialize.EmitterIndex(InEmitterHandleIndex);
+#endif
+
 	OwningSystemViewModelWeak = InOwningSystemViewModel;
 	EmitterHandleIndex = InEmitterHandleIndex;
 	EmitterHandle = &InOwningSystemViewModel->GetSystem().GetEmitterHandle(InEmitterHandleIndex);
@@ -118,10 +139,18 @@ void FNiagaraEmitterHandleViewModel::Initialize(TSharedRef<FNiagaraSystemViewMod
 	EmitterViewModel->Initialize(Emitter, InSimulation);
 	EmitterViewModel->OnEmitterSelectionRequested().BindSP(this, &FNiagaraEmitterHandleViewModel::RequestEmitterSelection);
 	EmitterStackViewModel->InitializeWithViewModels(InOwningSystemViewModel, this->AsShared(), FNiagaraStackViewModelOptions(false, true));
+	UE::Niagara::AssetOperations::OnEmitterRenamed().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnEmitterEnabledChanged().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnEmitterRenamed().AddSP(this, &FNiagaraEmitterHandleViewModel::OnSystemEmitterRenamed);
+	UE::Niagara::AssetOperations::OnEmitterEnabledChanged().AddSP(this, &FNiagaraEmitterHandleViewModel::OnSystemEmitterEnabledChanged);
 }
 
 void FNiagaraEmitterHandleViewModel::Reset()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FNiagaraEmitterHandleViewModel::Reset, NiagaraChannel);
+
+	UE::Niagara::AssetOperations::OnEmitterRenamed().RemoveAll(this);
+	UE::Niagara::AssetOperations::OnEmitterEnabledChanged().RemoveAll(this);
 	EmitterStackViewModel->Reset();
 	OwningSystemViewModelWeak.Reset();
 	EmitterHandleIndex = INDEX_NONE;
@@ -203,10 +232,16 @@ void FNiagaraEmitterHandleViewModel::SetName(FName InName)
 
 	if (EmitterHandle)
 	{
-		FScopedTransaction ScopedTransaction(NSLOCTEXT("NiagaraEmitterEditor", "EditEmitterNameTransaction", "Edit emitter name"));
 		UNiagaraSystem& System = GetOwningSystemViewModel()->GetSystem();
-		System.Modify();
-		EmitterHandle->SetName(InName, System);
+		UE::Niagara::AssetOperations::RenameEmitter(System, EmitterHandle->GetId(), InName);
+	}
+}
+
+void FNiagaraEmitterHandleViewModel::OnSystemEmitterRenamed(UNiagaraSystem& System, FGuid EmitterHandleId)
+{
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = OwningSystemViewModelWeak.Pin();
+	if (SystemViewModel.IsValid() && &SystemViewModel->GetSystem() == &System && IsValid() && GetId() == EmitterHandleId)
+	{
 		OnPropertyChangedDelegate.Broadcast();
 		OnNameChangedDelegate.Broadcast();
 	}
@@ -233,30 +268,9 @@ void FNiagaraEmitterHandleViewModel::OnNameTextComitted(const FText& InText, ETe
 
 bool FNiagaraEmitterHandleViewModel::VerifyNameTextChanged(const FText& NewText, FText& OutErrorMessage)
 {
-	static const FString ReservedNames[] =
-	{
-		TEXT("Particles"),
-		TEXT("Local"),
-		TEXT("Engine"),
-		TEXT("Transient"),
-		TEXT("User"),
-		TEXT("Emitter"),
-		TEXT("Module"),
-		TEXT("NPC")
-	};
-
-	FString NewString = NewText.ToString();
-	if (NewText.IsEmptyOrWhitespace())
-	{
-		OutErrorMessage = NSLOCTEXT("NiagaraEmitterEditor", "NiagaraInputNameEmptyWarn", "Cannot have empty name!");
-		return false;
-	}
-	else if (Algo::Find(ReservedNames, NewString) != nullptr)
-	{
-		OutErrorMessage = FText::Format(NSLOCTEXT("NiagaraEmitterEditor", "NiagaraInputNameReservedWarn", "Cannot use reserved name \"{0}\"!"), NewText);
-		return false;
-	}
-	return true;
+	// Committing an unchanged name is a no-op, even for a name that predates the reserved-name rule.
+	const FString NewName = NewText.ToString();
+	return NewName.Equals(GetName().ToString(), ESearchCase::CaseSensitive) || UE::Niagara::AssetOperations::ValidateEmitterNameString(NewName, OutErrorMessage);
 }
 
 bool FNiagaraEmitterHandleViewModel::GetIsEnabled() const
@@ -270,17 +284,21 @@ bool FNiagaraEmitterHandleViewModel::GetIsEnabled() const
 
 bool FNiagaraEmitterHandleViewModel::SetIsEnabled(bool bInIsEnabled, bool bRequestRecompile)
 {
-	if (EmitterHandle && EmitterHandle->GetIsEnabled() != bInIsEnabled)
+	if (EmitterHandle)
 	{
-		FScopedTransaction ScopedTransaction(NSLOCTEXT("NiagaraEmitterEditor", "EditEmitterEnabled", "Change emitter enabled state"));
-		GetOwningSystemViewModel()->GetSystem().Modify();
-		EmitterHandle->SetIsEnabled(bInIsEnabled, GetOwningSystemViewModel()->GetSystem(), bRequestRecompile);
-		OnPropertyChangedDelegate.Broadcast();
-
-		return true;
+		UNiagaraSystem& System = GetOwningSystemViewModel()->GetSystem();
+		return UE::Niagara::AssetOperations::SetEmitterEnabled(System, EmitterHandle->GetId(), bInIsEnabled, bRequestRecompile);
 	}
-
 	return false;
+}
+
+void FNiagaraEmitterHandleViewModel::OnSystemEmitterEnabledChanged(UNiagaraSystem& System, FGuid EmitterHandleId)
+{
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = OwningSystemViewModelWeak.Pin();
+	if (SystemViewModel.IsValid() && &SystemViewModel->GetSystem() == &System && IsValid() && GetId() == EmitterHandleId)
+	{
+		OnPropertyChangedDelegate.Broadcast();
+	}
 }
 
 bool FNiagaraEmitterHandleViewModel::GetIsIsolated() const

@@ -42,6 +42,7 @@ void UNiagaraSimulationStageBase::SetEnabled(bool bInEnabled)
 {
 	if (bEnabled != bInEnabled)
 	{
+		Modify();
 		bEnabled = bInEnabled;
 		RequestRecompile();
 		OnChanged().Broadcast();
@@ -50,7 +51,7 @@ void UNiagaraSimulationStageBase::SetEnabled(bool bInEnabled)
 
 void UNiagaraSimulationStageBase::RequestRecompile()
 {
-	if (!bEnabled)
+	if (!bEnabled && Script != nullptr)
 	{
 		Script->InvalidateCompileResults(TEXT("SimulationStage changed."));
 	}

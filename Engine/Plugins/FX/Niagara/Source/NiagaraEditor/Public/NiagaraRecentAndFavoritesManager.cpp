@@ -158,6 +158,11 @@ void FNiagaraRecentAndFavoritesManager::Save() const
 
 void FNiagaraRecentAndFavoritesManager::EmitterUsed(const UNiagaraEmitter& Emitter)
 {
+	if (!Emitter.IsAsset())
+	{
+		return;
+	}
+
 	const FAssetData EmitterAssetData(&Emitter);
 	OnAssetAdded(EmitterAssetData);
 }

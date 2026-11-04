@@ -3,42 +3,28 @@
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraSystem.h"
 #include "NiagaraEmitter.h"
-#include "NiagaraScriptSource.h"
-#include "NiagaraGraph.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
-#include "ViewModels/NiagaraEmitterViewModel.h"
-#include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "NiagaraSystemFactoryNew.h"
+#include "NiagaraEmitterFactoryNew.h"
+#include "NiagaraEditorUtilities.h"
 
 #include "Modules/ModuleManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 
 UNiagaraEmitter* FNiagaraEditorTestUtilities::CreateEmptyTestEmitter()
 {
-	UNiagaraEmitter* Emitter = NewObject<UNiagaraEmitter>();
-	Emitter->CheckVersionDataAvailable();
-	UNiagaraScriptSource* ScriptSource = NewObject<UNiagaraScriptSource>(Emitter);
-	UNiagaraGraph* Graph = NewObject<UNiagaraGraph>(ScriptSource);
-
-	ScriptSource->NodeGraph = Graph;
-	FVersionedNiagaraEmitterData* Data = Emitter->GetLatestEmitterData();
-	Data->GraphSource = ScriptSource;
-	Data->SpawnScriptProps.Script->SetLatestSource(ScriptSource);
-	Data->UpdateScriptProps.Script->SetLatestSource(ScriptSource);
-
-	FNiagaraStackGraphUtilities::ResetGraphForOutput(*Graph, ENiagaraScriptUsage::EmitterSpawnScript, FGuid());
-	FNiagaraStackGraphUtilities::ResetGraphForOutput(*Graph, ENiagaraScriptUsage::EmitterUpdateScript, FGuid());
-	FNiagaraStackGraphUtilities::ResetGraphForOutput(*Graph, ENiagaraScriptUsage::ParticleSpawnScript, FGuid());
-	FNiagaraStackGraphUtilities::ResetGraphForOutput(*Graph, ENiagaraScriptUsage::ParticleUpdateScript, FGuid());
+	UNiagaraEmitter* Emitter = NewObject<UNiagaraEmitter>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
+	UNiagaraEmitterFactoryNew::InitializeEmitter(Emitter, false);
 
 	return Emitter;
 }
 
 UNiagaraSystem* FNiagaraEditorTestUtilities::CreateTestSystemForEmitter(UNiagaraEmitter* Emitter)
 {
-	UNiagaraSystem* System = NewObject<UNiagaraSystem>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
-	UNiagaraSystemFactoryNew::InitializeSystem(System, false);
-	System->AddEmitterHandle(*Emitter, Emitter->GetFName(), FGuid());
+	UNiagaraSystem* System = NewObject<UNiagaraSystem>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
+	// Exercise the same System State setup as newly created editor systems.
+	UNiagaraSystemFactoryNew::InitializeSystem(System, true);
+	FNiagaraEditorUtilities::AddEmitterToSystem(*System, *Emitter, Emitter->GetExposedVersion().VersionGuid);
 	return System;
 }
 
