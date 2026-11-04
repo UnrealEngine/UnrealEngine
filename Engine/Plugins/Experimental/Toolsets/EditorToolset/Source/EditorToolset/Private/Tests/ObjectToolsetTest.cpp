@@ -46,6 +46,15 @@ BEGIN_DEFINE_SPEC(FObjectToolsetSpec, "AIAssistant.Toolsets.EditorToolset.Object
 		return Result;
 	}
 
+	// Whether some element of a names listing contains Fragment.
+	bool HasElementContaining(const TArray<FString>& Listing, const TCHAR* Fragment)
+	{
+		return Listing.ContainsByPredicate([Fragment](const FString& Element)
+		{
+			return Element.Contains(Fragment);
+		});
+	}
+
 	// Where Blueprint fixtures are created
 	TUniquePtr<FTestAssetSandbox> Sandbox;
 
@@ -90,58 +99,28 @@ void FObjectToolsetSpec::Define()
 		});
 	});
 
-	Describe(TEXT("ListProperties"), [this]()
+	Describe(TEXT("GetPropertySchema"), [this]()
 	{
-		It(TEXT("schema lists an object's properties"), [this]()
+		It(TEXT("lists an object's properties"), [this]()
 		{
 			TStrongObjectPtr<UObjectToolsetTestObject> Object(NewObject<UObjectToolsetTestObject>());
-			const FString Schema = UObjectToolset::ListProperties(Object.Get(), TEXT(""), TEXT(""), 1, true);
+			const FString Schema = UObjectToolset::GetPropertySchema(Object.Get());
 			TestTrue(TEXT("Has aNumber"), Schema.Contains(TEXT("aNumber")));
 			TestTrue(TEXT("Has aString"), Schema.Contains(TEXT("aString")));
 		});
 
-		It(TEXT("schema lists a class's properties"), [this]()
+		It(TEXT("lists a class's properties"), [this]()
 		{
-			const FString Schema =
-				UObjectToolset::ListProperties(UObjectToolsetTestObject::StaticClass(), TEXT(""), TEXT(""), 1, true);
+			const FString Schema = UObjectToolset::GetPropertySchema(UObjectToolsetTestObject::StaticClass());
 			TestTrue(TEXT("Has aNumber"), Schema.Contains(TEXT("aNumber")));
 			TestTrue(TEXT("Has aString"), Schema.Contains(TEXT("aString")));
 		});
 
-		It(TEXT("reports index ranges for populated arrays"), [this]()
+		It(TEXT("depth defaults to one"), [this]()
 		{
 			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(
 				NewObject<UObjectToolsetTestContainerObject>());
-			Container->IntArray = {1, 2, 3};
-			const FString Listing = UObjectToolset::ListProperties(Container.Get());
-			TestTrue(TEXT("Reports range"), Listing.Contains(TEXT("intArray[0..2]")));
-		});
-
-		It(TEXT("default depth does not expand nested structs"), [this]()
-		{
-			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(
-				NewObject<UObjectToolsetTestContainerObject>());
-			TestTrue(TEXT("Collapsed by default"),
-				UObjectToolset::ListProperties(Container.Get()).Contains(TEXT("structProp {...}")));
-			TestTrue(TEXT("Expands at depth two"),
-				UObjectToolset::ListProperties(Container.Get(), TEXT(""), TEXT(""), 2).Contains(TEXT("structProp { name")));
-		});
-
-		It(TEXT("root narrows the listing to a subtree"), [this]()
-		{
-			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(
-				NewObject<UObjectToolsetTestContainerObject>());
-			const FString Listing = UObjectToolset::ListProperties(Container.Get(), TEXT("StructProp"));
-			TestTrue(TEXT("Has name"), Listing.Contains(TEXT("name")));
-			TestFalse(TEXT("No intArray"), Listing.Contains(TEXT("intArray")));
-		});
-
-		It(TEXT("schema depth defaults to one"), [this]()
-		{
-			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(
-				NewObject<UObjectToolsetTestContainerObject>());
-			const TSharedPtr<FJsonObject> Schema =
-				ParseJson(UObjectToolset::ListProperties(Container.Get(), TEXT(""), TEXT(""), 1, true));
+			const TSharedPtr<FJsonObject> Schema = ParseJson(UObjectToolset::GetPropertySchema(Container.Get()));
 			if (TestTrue(TEXT("Schema parses"), Schema.IsValid()))
 			{
 				const TSharedPtr<FJsonObject>* StructPropField = nullptr;
@@ -152,46 +131,75 @@ void FObjectToolsetSpec::Define()
 			}
 		});
 
-		It(TEXT("schema root narrows to a subtree"), [this]()
+		It(TEXT("root narrows to a subtree"), [this]()
 		{
 			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(
 				NewObject<UObjectToolsetTestContainerObject>());
-			const FString Schema =
-				UObjectToolset::ListProperties(Container.Get(), TEXT("StructProp"), TEXT(""), 1, true);
+			const FString Schema = UObjectToolset::GetPropertySchema(Container.Get(), TEXT("StructProp"));
 			TestTrue(TEXT("Has name"), Schema.Contains(TEXT("name")));
 			TestFalse(TEXT("No intArray"), Schema.Contains(TEXT("intArray")));
 		});
 
-		It(TEXT("schema mode refuses a subscript root"), [this]()
+		It(TEXT("refuses a subscript root"), [this]()
 		{
 			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(
 				NewObject<UObjectToolsetTestContainerObject>());
 			const FString Error = CaptureError([&]()
 			{
-				UObjectToolset::ListProperties(Container.Get(), TEXT("OuterArray[0]"), TEXT(""), 0, true);
+				UObjectToolset::GetPropertySchema(Container.Get(), TEXT("OuterArray[0]"), 0);
 			});
 			TestTrue(TEXT("Subscript raises"), Error.Contains(TEXT("omit the subscript")));
 
-			const FString Schema = UObjectToolset::ListProperties(Container.Get(), TEXT("OuterArray"), TEXT(""), 0, true);
+			const FString Schema = UObjectToolset::GetPropertySchema(Container.Get(), TEXT("OuterArray"), 0);
 			TestTrue(TEXT("Still works without the bracket"), Schema.Contains(TEXT("innerItems")));
+		});
+	});
+
+	Describe(TEXT("ListProperties"), [this]()
+	{
+		It(TEXT("lists one element per property as a path relative to the root"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(NewObject<UObjectToolsetTestContainerObject>());
+			Container->IntArray = {1, 2, 3};
+			const TArray<FString> Listing = UObjectToolset::ListProperties(Container.Get());
+			TestTrue(TEXT("A leaf is one element"), Listing.Contains(TEXT("intArray[0..2]")));
+			TestTrue(TEXT("A collapsed struct is one element"), Listing.Contains(TEXT("structProp {...}")));
+			const TArray<FString> Deeper = UObjectToolset::ListProperties(Container.Get(), TEXT(""), TEXT(""), 2);
+			TestTrue(TEXT("An expanded struct is one element"), Deeper.Contains(TEXT("structProp")));
+			TestTrue(TEXT("Its field is another, under its path"), Deeper.Contains(TEXT("structProp.name")));
+		});
+
+		It(TEXT("returns no element when nothing matches the filter"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(NewObject<UObjectToolsetTestContainerObject>());
+			TestTrue(TEXT("Empty"), UObjectToolset::ListProperties(Container.Get(), TEXT(""), TEXT("zzz")).IsEmpty());
+		});
+
+		It(TEXT("default depth does not expand nested structs"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(
+				NewObject<UObjectToolsetTestContainerObject>());
+			TestTrue(TEXT("Collapsed by default"),
+				UObjectToolset::ListProperties(Container.Get()).Contains(TEXT("structProp {...}")));
+			TestTrue(TEXT("Expands at depth two"),
+				UObjectToolset::ListProperties(Container.Get(), TEXT(""), TEXT(""), 2).Contains(TEXT("structProp.name")));
+		});
+
+		It(TEXT("root narrows the listing to a subtree"), [this]()
+		{
+			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(
+				NewObject<UObjectToolsetTestContainerObject>());
+			const TArray<FString> Listing = UObjectToolset::ListProperties(Container.Get(), TEXT("StructProp"));
+			TestTrue(TEXT("Has name"), Listing.Contains(TEXT("name")));
+			TestFalse(TEXT("No intArray"), HasElementContaining(Listing, TEXT("intArray")));
 		});
 
 		It(TEXT("name filter narrows the names listing"), [this]()
 		{
 			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(NewObject<UObjectToolsetTestContainerObject>());
-			const FString Listing = UObjectToolset::ListProperties(Container.Get(), TEXT(""), TEXT("intarr"));
-			TestTrue(TEXT("Has intArray"), Listing.Contains(TEXT("intArray")));
-			TestFalse(TEXT("No structProp"), Listing.Contains(TEXT("structProp")));
-		});
-
-		It(TEXT("name filter is refused in schema mode"), [this]()
-		{
-			TStrongObjectPtr<UObjectToolsetTestContainerObject> Container(NewObject<UObjectToolsetTestContainerObject>());
-			const FString Error = CaptureError([&]()
-			{
-				UObjectToolset::ListProperties(Container.Get(), TEXT(""), TEXT("intarr"), 1, true);
-			});
-			TestTrue(TEXT("Points at the names listing"), Error.Contains(TEXT("bGenerateSchema=false")));
+			const TArray<FString> Listing = UObjectToolset::ListProperties(Container.Get(), TEXT(""), TEXT("intarr"));
+			TestTrue(TEXT("Has intArray"), HasElementContaining(Listing, TEXT("intArray")));
+			TestFalse(TEXT("No structProp"), HasElementContaining(Listing, TEXT("structProp")));
 		});
 
 		It(TEXT("a Blueprint lists its CDO's defaults"), [this]()
@@ -199,8 +207,7 @@ void FObjectToolsetSpec::Define()
 			UBlueprint* Blueprint = CreateBlueprint(AActor::StaticClass());
 			if (TestNotNull(TEXT("Blueprint created"), Blueprint))
 			{
-				const FString Listing = UObjectToolset::ListProperties(Blueprint);
-				TestFalse(TEXT("No unresolved entries"), Listing.Contains(TEXT("[?]")));
+				TestFalse(TEXT("No unresolved entries"), HasElementContaining(UObjectToolset::ListProperties(Blueprint), TEXT("[?]")));
 			}
 		});
 	});
