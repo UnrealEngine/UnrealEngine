@@ -92,7 +92,9 @@ void FMiscTraceAnalyzer::OnThreadInfo(const FThreadInfo& ThreadInfo)
 
 	FAnalysisSessionEditScope _(Session);
 
-	ThreadProvider.AddThread(ThreadId, *Name, EThreadPriority(ThreadInfo.GetSortHint()));
+	ThreadProvider.AddThread(ThreadId, *Name, ThreadInfo.GetPriority());
+	ThreadProvider.SetThreadSystemId(ThreadId, ThreadInfo.GetSystemId());
+	ThreadProvider.SetThreadSortHint(ThreadId, ThreadInfo.GetSortHint());
 
 	const ANSICHAR* GroupNameA = ThreadInfo.GetGroupName();
 	if (*GroupNameA)
