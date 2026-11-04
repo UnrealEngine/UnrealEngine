@@ -2,6 +2,7 @@
 
 #include "Provenance/Storage/UAssetProvenanceStorage.h"
 
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Array.h"
 #include "FileHelpers.h"
 #include "IAssetProvenanceModule.h"
@@ -22,6 +23,7 @@
 #include "Templates/Casts.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
 
 namespace UE::AssetProvenance::StorageDetail
@@ -38,6 +40,26 @@ static bool SavePackageOf(UObject& InAsset)
 
 	const TArray<UPackage*> PackagesToSave = { Package };
 	return UEditorLoadingAndSavingUtils::SavePackages(PackagesToSave, /*bOnlyDirty*/ false);
+}
+
+/**
+ * Brings the asset registry's entry for InAsset up to date with the provenance just written to it or removed from it.
+ *
+ * Until then the registry keeps the tags InAsset had when it was registered or last saved, the generative AI tag among
+ * them, so the content browser goes on showing the asset as it was. An import is the usual case: the importer registers
+ * the asset before announcing that it is done, and the announcement is what attaches provenance. Done whether or not a
+ * save follows, so that a save that fails does not leave the entry behind.
+ */
+static void UpdateAssetRegistryTags(UObject& InAsset)
+{
+	// An object that is not an asset has no entry, and updating its tags would add one.
+	if (!InAsset.IsAsset())
+	{
+		return;
+	}
+
+	// A full update, because the registry drops every tag the update does not report, and a fast one may skip some.
+	IAssetRegistry::GetChecked().AssetUpdateTags(&InAsset, EAssetRegistryTagsCaller::FullUpdate);
 }
 }
 
@@ -117,6 +139,7 @@ bool SaveProvenanceToAsset(
 	GenerativeAIAssetTagUtils::RecordOn(StoredPayload, InProvenance);
 
 	InAsset.MarkPackageDirty();
+	StorageDetail::UpdateAssetRegistryTags(InAsset);
 
 	return !EnumHasAnyFlags(InFlags, EProvenanceSaveFlags::SavePackage) || StorageDetail::SavePackageOf(InAsset);
 }
@@ -133,6 +156,7 @@ bool RemoveProvenanceFromAsset(UObject& InAsset, EProvenanceSaveFlags InFlags)
 	// No Modify(), for the same reason SaveProvenanceToAsset gives.
 	UserDataOwner->RemoveUserDataOfClass(UProvenanceAssetUserData::StaticClass());
 	InAsset.MarkPackageDirty();
+	StorageDetail::UpdateAssetRegistryTags(InAsset);
 
 	UE_LOGF(LogAssetProvenance, Log, "Removed the provenance data attached to '%ls'.", *InAsset.GetPathName());
 
