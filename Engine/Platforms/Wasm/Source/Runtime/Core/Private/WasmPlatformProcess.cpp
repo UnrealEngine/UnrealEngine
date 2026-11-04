@@ -6,6 +6,7 @@
 #include "WasmPlatformProcess.h"
 #include "Containers/StringConv.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PThreadEvent.h"
 #include "HAL/PThreadRunnableThread.h"
 #include "Misc/CString.h"
 #include <emscripten/emscripten.h>
@@ -309,5 +310,18 @@ const TCHAR* FWasmPlatformProcess::GetBinariesSubdirectory()
 
 bool FWasmPlatformProcess::SupportsMultithreading()
 {
-	return true;
+	// -nothreading for iOS Safari, which copies the module's data and table into every pthread and kills the tab at about 7
+	return FGenericPlatformProcess::SupportsMultithreading();
+}
+
+FEvent* FWasmPlatformProcess::CreateSynchEvent(bool bIsManualReset)
+{
+	// Real events even with -nothreading: the engine runs on a pthread and waits on the browser main thread (WebGPU, page calls)
+	FEvent* Event = new FPThreadEvent();
+	if (!Event->Create(bIsManualReset))
+	{
+		delete Event;
+		Event = nullptr;
+	}
+	return Event;
 }

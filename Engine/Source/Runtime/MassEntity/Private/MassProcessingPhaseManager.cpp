@@ -88,7 +88,9 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 
 	bIsDuringMassProcessing = true;
 
-	if (bRunInParallelMode && UE::Mass::Tweakables::bUseProcessingQueue && PhaseManager->IsPaused() == false)
+	// With -nothreading no worker runs the parallel processors, and the queue waits for them on the game thread forever
+	const bool bParallel = bRunInParallelMode && FPlatformProcess::SupportsMultithreading();
+	if (bParallel && UE::Mass::Tweakables::bUseProcessingQueue && PhaseManager->IsPaused() == false)
 	{
 		ObserversLockPtr = EntityManager.GetOrMakeObserversLock().ToSharedPtr();
 		bool bWorkRequested = false;
@@ -117,7 +119,7 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 			OnParallelExecutionDone(DeltaTime);
 		}
 	}
-	else if (bRunInParallelMode && PhaseManager->IsPaused() == false)
+	else if (bParallel && PhaseManager->IsPaused() == false)
 	{
 		bool bWorkRequested = false;
 		if (PhaseProcessor->IsEmpty() == false)

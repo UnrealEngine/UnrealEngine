@@ -149,6 +149,67 @@ public class WasmPlatform : Platform
 		return bAllShipping ? " -ScriptObjectsEmpty" : "";
 	}
 
+	/// <summary>Whether the module's memory (imported or defined) is 32-bit, from the import or memory section; null when
+	/// the file does not say (no memory before the code section, or an unexpected import kind)</summary>
+	static bool? IsMemory32(FileReference Wasm)
+	{
+		using FileStream Stream = FileReference.Open(Wasm, FileMode.Open, FileAccess.Read, FileShare.Read);
+		using BinaryReader Reader = new BinaryReader(Stream);
+		ulong Leb()
+		{
+			ulong Value = 0;
+			for (int Shift = 0; ; Shift += 7)
+			{
+				byte Byte = Reader.ReadByte();
+				Value |= (ulong)(Byte & 0x7f) << Shift;
+				if (Byte < 0x80)
+				{
+					return Value;
+				}
+			}
+		}
+		void Skip(ulong Count) => Stream.Seek((long)Count, SeekOrigin.Current);
+		// limits flag 0x04: 64-bit addresses
+		bool Is32(byte Flags) => (Flags & 0x04) == 0;
+		Skip(8); // magic and version
+		while (Stream.Position < Stream.Length)
+		{
+			byte Id = Reader.ReadByte();
+			ulong Size = Leb();
+			if (Id == 2)
+			{
+				for (ulong Count = Leb(); Count > 0; Count--)
+				{
+					Skip(Leb()); // module name
+					Skip(Leb()); // field name
+					byte Kind = Reader.ReadByte();
+					switch (Kind)
+					{
+						case 0: Leb(); break;                                                         // function: type index
+						case 1: Reader.ReadByte(); byte TableFlags = Reader.ReadByte(); Leb(); if ((TableFlags & 1) != 0) { Leb(); } break;
+						case 2: return Is32(Reader.ReadByte());                                     // memory
+						case 3: Skip(2); break;                                                       // global: type, mutability
+						case 4: Reader.ReadByte(); Leb(); break;                                      // tag
+						default: return null;
+					}
+				}
+			}
+			else if (Id == 5)
+			{
+				return Leb() > 0 ? Is32(Reader.ReadByte()) : (bool?)null;
+			}
+			else if (Id >= 10 && Id != 12)
+			{
+				return null; // code and data come after every memory declaration
+			}
+			else
+			{
+				Skip(Size);
+			}
+		}
+		return null;
+	}
+
 	public override void GetFilesToDeployOrStage(ProjectParams Params, DeploymentContext SC)
 	{
 		// The game's .js and .wasm (and .symbols) are the receipt's build products. A Blueprint-only project runs the engine's
@@ -226,6 +287,14 @@ public class WasmPlatform : Platform
 				Page = ApplyCookedTextureFeatures(Page);
 				Page = Settings.ApplyQueryArgs(Page, Params.ClientConfigsToBuild.Contains(UnrealTargetConfiguration.Shipping) || Params.ClientConfigsToBuild.Contains(UnrealTargetConfiguration.Test));
 				Page = Settings.ApplyBranding(Page, SC);
+				// A -WasmLowerMemory64 link needs no Memory64 in the browser; wasm-compat.js reads this to skip that check
+				FileReference GameWasm = SC.StageTargets.SelectMany(x => x.Receipt.BuildProducts).Where(x => x.Path.HasExtension(".js"))
+					.Select(x => x.Path.ChangeExtension(".wasm")).FirstOrDefault(FileReference.Exists);
+				if (GameWasm != null && IsMemory32(GameWasm) == true)
+				{
+					Logger.LogInformation("Wasm: {Wasm} has 32-bit memory (lowered Memory64): the page skips the Memory64 check", GameWasm.GetFileName());
+					Page = Page.Replace("</head>", "<meta name=\"ue-memory64\" content=\"lowered\">\n</head>");
+				}
 				FileReference Generated = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Wasm", "index.html");
 				DirectoryReference.CreateDirectory(Generated.Directory);
 				System.IO.File.WriteAllText(Generated.FullName, Page, new UTF8Encoding(false));

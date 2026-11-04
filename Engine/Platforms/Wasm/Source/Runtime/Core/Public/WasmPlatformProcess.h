@@ -67,6 +67,7 @@ struct FWasmPlatformProcess : public FGenericPlatformProcess
 	static CORE_API const TCHAR* GetModuleExtension();
 	static CORE_API const TCHAR* GetBinariesSubdirectory();
 	static CORE_API bool SupportsMultithreading();
+	static CORE_API FEvent* CreateSynchEvent(bool bIsManualReset = false);
 };
 
 typedef FWasmPlatformProcess FPlatformProcess;

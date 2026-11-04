@@ -55,6 +55,18 @@ EM_JS(double, WasmStartup_GetManifestAddress, (), {
 	return stringToNewUTF8(Text);
 });
 
+// Where Saved lives: 0 OPFS, 1 memory (?saved=memory), 2 memory (iOS). OPFS needs a proxy pthread, and WebKit copies the
+// module's data and table into each pthread, which iOS's tab memory limit cannot afford. ?saved=opfs keeps OPFS on iOS
+EM_JS(int, WasmStartup_SavedMode, (), {
+	var Query = (typeof location !== "undefined") ? new URLSearchParams(location.search).get("saved") : null;
+	if (Query === "memory") { return 1; }
+	if (Query === "opfs") { return 0; }
+	if (typeof navigator === "undefined") { return 0; }
+	var Agent = navigator.userAgent || "";
+	// iPadOS asks for desktop pages as a Mac with touch
+	return (/iPhone|iPad|iPod/.test(Agent) || (/Macintosh/.test(Agent) && navigator.maxTouchPoints > 1)) ? 2 : 0;
+});
+
 namespace
 {
 	char* WasmStartup_GetManifest()
@@ -72,6 +84,19 @@ namespace
 		char* Result = nullptr;
 		emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
 			[](void* Arg) { *static_cast<char**>(Arg) = WasmStartup_GetManifest(); }, &Result);
+		return Result;
+	}
+
+	/** WasmStartup_SavedMode on the browser main thread (a pthread's location is its Worker script) */
+	int32 SavedModeFromMainThread()
+	{
+		if (emscripten_is_main_runtime_thread())
+		{
+			return WasmStartup_SavedMode();
+		}
+		int Result = 0;
+		emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+			[](void* Arg) { *static_cast<int*>(Arg) = WasmStartup_SavedMode(); }, &Result);
 		return Result;
 	}
 
@@ -302,11 +327,22 @@ bool FWasmStartup::MountFileSystems(const ANSICHAR* ProjectName)
 	{
 		return false;
 	}
+	const int32 SavedMode = IsNode() ? 0 : SavedModeFromMainThread();
+	const bool bSavedInMemory = SavedMode != 0;
 	if (IsNode())
 	{
 		if (mkdir(Saved.c_str(), 0777) != 0 && errno != EEXIST)
 		{
 			printf("LogWasm: Error: mkdir %s failed (errno %d)\n", Saved.c_str(), errno);
+			bOk = false;
+		}
+	}
+	else if (bSavedInMemory)
+	{
+		// Case-insensitive like the OPFS mount
+		if (wasmfs_create_directory(Saved.c_str(), 0777, wasmfs_create_icase_backend(wasmfs_create_memory_backend())) != 0)
+		{
+			printf("LogWasm: Error: could not create the memory directory %s (errno %d)\n", Saved.c_str(), errno);
 			bOk = false;
 		}
 	}
@@ -357,7 +393,7 @@ bool FWasmStartup::MountFileSystems(const ANSICHAR* ProjectName)
 			bOk = false;
 		}
 	}
-	printf("LogWasm: Display: file systems: %s on %s, %d fetch-backed files\n", Saved.c_str(), IsNode() ? "memory (node)" : "OPFS", Mounted);
+	printf("LogWasm: Display: file systems: %s on %s, %d fetch-backed files\n", Saved.c_str(), IsNode() ? "memory (node)" : SavedMode == 1 ? "memory (?saved=memory)" : SavedMode == 2 ? "memory (iOS; ?saved=opfs for OPFS)" : "OPFS", Mounted);
 	return bOk;
 }
 
