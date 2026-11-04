@@ -120,7 +120,7 @@ protected:
 	 */
 	UE_API virtual void SetUpActorFactoryNode(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* Scenenode, const UInterchangeBaseNode* TranslatedAssetNode) const;
 
-	UE_DEPRECATED(6.0, "Use SetUpActorFactoryNode instead.")
+	UE_DEPRECATED(5.9, "Use SetUpActorFactoryNode instead.")
 	UE_API virtual void SetUpFactoryNode(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode, bool bIsRootJoint = false) const;
 
 	UE_API virtual void PopulateSceneNodesPreImport(TArray<UInterchangeSceneNode*>& SceneNodes,

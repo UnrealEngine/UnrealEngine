@@ -28,7 +28,7 @@ namespace UE
 			static UE_API const FAttributeKey& GetSlotMaterialDependenciesKey();
 			static UE_API const FAttributeKey& GetAssemblyPartDependenciesKey();
 
-			UE_DEPRECATED(6.0, "Skinned mesh behavior is now defined by the existance of UInterchangeMeshBaseNode::SkeletonDependencyUid.")
+			UE_DEPRECATED(5.9, "Skinned mesh behavior is now defined by the existance of UInterchangeMeshBaseNode::SkeletonDependencyUid.")
 			static UE_API const FAttributeKey& IsSkinnedMeshKey();
 		};
 
@@ -390,29 +390,32 @@ public:
 	/*************************************
 	* Deprecated functions
 	*/
-	UE_DEPRECATED(6.0, "Use IsSkinned function instead.")
+	UE_DEPRECATED(5.9, "Use IsSkinned function instead.")
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool IsSkinnedMesh() const;
 
-	UE_DEPRECATED(6.0, "Skinned mesh behavior is now defined by the existance of UInterchangeMeshBaseNode::SkeletonDependencyUid.")
+	UE_DEPRECATED(5.9, "Skinned mesh behavior is now defined by the existance of UInterchangeMeshBaseNode::SkeletonDependencyUid.")
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool SetSkinnedMesh(const bool bIsSkinnedMesh);
 
-	UE_DEPRECATED(6.0, "Only a single skeleton dependency allowed as of 6.0.")
+	UE_DEPRECATED(5.9, "Only a single skeleton dependency allowed as of 5.9.")
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API int32 GetSkeletonDependeciesCount() const;
 
-	UE_DEPRECATED(6.0, "Only a single Skeleton dependency allowed as of 6.0. Use UInterchangeMeshBaseNode::GetSkeletonDependencyUid.")
+	UE_DEPRECATED(5.9, "Only a single Skeleton dependency allowed as of 5.9. Use UInterchangeMeshBaseNode::GetSkeletonDependencyUid.")
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API void GetSkeletonDependencies(TArray<FString>& OutDependencies) const;
 
-	UE_DEPRECATED(6.0, "Only a single Skeleton dependency allowed as of 6.0. Use UInterchangeMeshBaseNode::GetSkeletonDependencyUid.")
+	UE_DEPRECATED(5.9, "Only a single Skeleton dependency allowed as of 5.9. Use UInterchangeMeshBaseNode::GetSkeletonDependencyUid.")
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API void GetSkeletonDependency(const int32 Index, FString& OutDependency) const;
 
-	UE_DEPRECATED(6.0, "Only a single skeleton dependency allowed as of 6.0.")
+	UE_DEPRECATED(5.9, "Only a single skeleton dependency allowed as of 5.9.")
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool RemoveSkeletonDependencyUid(const FString& DependencyUid);
+
+	UE_DEPRECATED(5.9, "Use GetAssemblyPartDependencies(const UInterchangeBaseNodeContainer*) instead.")
+	UE_API void GetAssemblyPartDependencies(TArray<FString>& OutDependencies) const;
 
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(VertexCount);

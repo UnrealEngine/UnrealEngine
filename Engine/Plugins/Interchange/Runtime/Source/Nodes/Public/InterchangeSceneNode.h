@@ -26,13 +26,13 @@ namespace UE
 			static UE_API const FString& GetComponentUidsKey();
 			static UE_API const FString& GetSlotMaterialDependenciesString();
 
-			UE_DEPRECATED(6.0, "Use FJointNodeStaticData::GetMeshToGlobalBindPoseReferencesString instead.")
+			UE_DEPRECATED(5.9, "Use FJointNodeStaticData::GetMeshToGlobalBindPoseReferencesString instead.")
 			static UE_API const FString& GetMeshToGlobalBindPoseReferencesString();
 
-			UE_DEPRECATED(6.0, "Use FTransformNodeStaticData::GetCurveAnimationTypesKey instead.")
+			UE_DEPRECATED(5.9, "Use FTransformNodeStaticData::GetCurveAnimationTypesKey instead.")
 			static UE_API const FString& GetCurveAnimationTypesKey();
 
-			UE_DEPRECATED(6.0, "There is no MaterialDependencyUids attribute, deprecated Key string query function.")
+			UE_DEPRECATED(5.9, "There is no MaterialDependencyUids attribute, deprecated Key string query function.")
 			static UE_API const FAttributeKey& GetMaterialDependencyUidsBaseKey();
 
 			UE_DEPRECATED(5.8, "Use typed class UInterchangeBoneNode instead")

@@ -200,12 +200,6 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineSkeletalMesh()
 #else
 		const FString SourceFileName = SourceDatas.Num() ? SourceDatas[0]->GetFilename() : TEXT("No Source File Specified");
 
-		FTransform GlobalOffsetTransform = FTransform::Identity;
-		if (UInterchangeCommonPipelineDataFactoryNode* CommonPipelineDataFactoryNode = UInterchangeCommonPipelineDataFactoryNode::GetUniqueInstance(BaseNodeContainer))
-		{
-			CommonPipelineDataFactoryNode->GetCustomGlobalOffsetTransform(GlobalOffsetTransform);
-		}
-
 		for (const TPair<FString, TArray<FString>>& SkeletonRootUidAndMeshUids : SceneNodeUidsPerSkeletonRootUid)
 		{
 			const FString& SkeletonRootUid = SkeletonRootUidAndMeshUids.Key;
@@ -366,7 +360,7 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineSkeletalMesh()
 			{
 				//In this case we only need 1 Skeleton for Imported SkeletalMeshes.
 				bool bIsFirstInstance = true;
-				UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = CommonSkeletalMeshesAndAnimationsProperties->CreateSkeletonFactoryNode(BaseNodeContainer, SkeletonRootUid, SourceFileName, TEXT(""), FTransform::Identity, bIsFirstInstance);
+				UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = CommonSkeletalMeshesAndAnimationsProperties->CreateSkeletonFactoryNode(BaseNodeContainer, SkeletonRootUid, SourceFileName, TEXT(""), bIsFirstInstance);
 
 				for (const TArray<FString>& InstanceUids : GroupedInstanceUids) //GroupInstanceUids:= InstanceUids to combine. Albeit given that bBakeMeshes==false the number of elements should be 1.
 				{
@@ -379,7 +373,7 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineSkeletalMesh()
 				bool bIsFirstInstance = true;
 				for (const TArray<FString>& InstanceUids : GroupedInstanceUids) //GroupInstanceUids:= InstanceUids to combine.
 				{
-					UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = CommonSkeletalMeshesAndAnimationsProperties->CreateSkeletonFactoryNode(BaseNodeContainer, SkeletonRootUid, SourceFileName, InstanceUids[0], GlobalOffsetTransform, bIsFirstInstance);
+					UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = CommonSkeletalMeshesAndAnimationsProperties->CreateSkeletonFactoryNode(BaseNodeContainer, SkeletonRootUid, SourceFileName, InstanceUids[0], bIsFirstInstance);
 
 					CreateSkeletalMeshFactoryNodes(SkeletonFactoryNode, InstanceUids);
 
