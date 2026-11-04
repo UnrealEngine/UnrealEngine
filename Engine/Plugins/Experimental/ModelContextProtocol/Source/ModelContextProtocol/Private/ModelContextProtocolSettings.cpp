@@ -7,7 +7,6 @@
 #include "Misc/CommandLine.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolUtils.h"
-#include "ModelContextProtocolUE59.h" // UE 5.9
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModelContextProtocolSettings)
 
@@ -18,13 +17,6 @@ FString UE::ModelContextProtocol::GetServerUrlPath()
 
 uint32 UE::ModelContextProtocol::GetServerPortNumber()
 {
-	// UE 5.9: -ModelContextProtocolPort=auto picks a free port from a per-project base.
-	const TOptional<uint32> AutoPort = UE::ModelContextProtocol::UE59::GetAutoPort();
-	if (AutoPort.IsSet())
-	{
-		return AutoPort.GetValue();
-	}
-
 	uint32 Port = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("ModelContextProtocolPort="), Port))
 	{
@@ -155,7 +147,6 @@ void UModelContextProtocolSettings::PostEditChangeProperty(FPropertyChangedEvent
 	else if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UModelContextProtocolSettings, AdditionalAllowedOrigins))
 	{
 		EnforceValidAdditionalAllowedOrigins(AdditionalAllowedOrigins);
-		UE::ModelContextProtocol::UE59::OnAdditionalAllowedOriginsEdited(); // UE59 (MCP-14)
 	}
 }
 #endif

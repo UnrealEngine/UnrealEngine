@@ -22,7 +22,6 @@
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolSettings.h"
-#include "ModelContextProtocolUE59Access.h"
 #include "PlatformHttp.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
@@ -228,7 +227,6 @@ namespace UE::AIAssistant
 		// A running server can listen on a port other than the configured one. When it is
 		// stopped, use the configured endpoint, as the plugin's Generate Client Config does.
 		const FModelContextProtocolServer* const Server = Module->GetServer();
-		const uint32 Port = Server != nullptr ? Server->GetPort() : 0;
 		FString Url = Server != nullptr ? Server->GetUrl() : FString();
 		if (Url.IsEmpty())
 		{
@@ -242,49 +240,11 @@ namespace UE::AIAssistant
 		Writer->WriteArrayStart();
 		Writer->WriteObjectStart();
 		Writer->WriteValue(TEXT("name"), UE::ModelContextProtocol::DefaultServerName);
-		if (UE::ModelContextProtocol::UE59::IsTokenRequiredForClients(Port)) // UE59 (MCP-14)
-		{
-			// The plugin's stdio bridge sends the bearer token from the token file, as Generate Client Config does, so the
-			// token never reaches the page.
-#if PLATFORM_WINDOWS
-			const TCHAR* PythonRelative = TEXT("Binaries/ThirdParty/Python3/Win64/python.exe");
-#elif PLATFORM_MAC
-			const TCHAR* PythonRelative = TEXT("Binaries/ThirdParty/Python3/Mac/bin/python3");
-#else
-			const TCHAR* PythonRelative = TEXT("Binaries/ThirdParty/Python3/Linux/bin/python3");
-#endif
-			Writer->WriteValue(TEXT("command"), FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineDir(), PythonRelative)));
-			Writer->WriteArrayStart(TEXT("args"));
-			Writer->WriteValue(FPaths::ConvertRelativePathToFull(FPaths::Combine(
-				FPaths::EnginePluginsDir(), TEXT("Experimental/ModelContextProtocol/Extras/Tools/ue_mcp_bridge.py"))));
-			if (FPaths::IsProjectFilePathSet())
-			{
-				Writer->WriteValue(TEXT("--project"));
-				Writer->WriteValue(FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath()));
-				Writer->WriteValue(TEXT("--port"));
-				Writer->WriteValue(FString::FromInt(Port));
-				// Another editor of the same project can serve MCP too, so ask for this one.
-				Writer->WriteValue(TEXT("--pid"));
-				Writer->WriteValue(FString::FromInt(FPlatformProcess::GetCurrentProcessId()));
-			}
-			else
-			{
-				Writer->WriteValue(TEXT("--url"));
-				Writer->WriteValue(Url);
-			}
-			Writer->WriteArrayEnd();
-			// ACP requires the env array for a stdio server, including when the array is empty.
-			Writer->WriteArrayStart(TEXT("env"));
-			Writer->WriteArrayEnd();
-		}
-		else
-		{
-			Writer->WriteValue(TEXT("type"), TEXT("http"));
-			Writer->WriteValue(TEXT("url"), Url);
-			// ACP requires the headers array for an HTTP server, including when the array is empty.
-			Writer->WriteArrayStart(TEXT("headers"));
-			Writer->WriteArrayEnd();
-		}
+		Writer->WriteValue(TEXT("type"), TEXT("http"));
+		Writer->WriteValue(TEXT("url"), Url);
+		// ACP requires the headers array for an HTTP server, including when the array is empty.
+		Writer->WriteArrayStart(TEXT("headers"));
+		Writer->WriteArrayEnd();
 		Writer->WriteObjectEnd();
 		Writer->WriteArrayEnd();
 		Writer->Close();
