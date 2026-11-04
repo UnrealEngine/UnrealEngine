@@ -338,6 +338,7 @@ void FMeshTerrainModeManagerCommands::RegisterCommands()
 
 	UI_COMMAND(ShowEditingRegionOnly, "Show Editing Region Only", "While a tool is editing a modifier, hide the rest of the partition's preview geometry", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(HighlightEditingRegion, "Highlight Editing Region", "While a tool is editing a modifier, gray out everything but the edited mesh", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(SolidSelectionVolume, "Solid Selection Volume", "Draw the Select Modifiers tool's selection volume as a solid shape instead of a wireframe", EUserInterfaceActionType::ToggleButton, FInputChord());
 
 	UI_COMMAND(EnterShapesSubmode, "Shapes", "Shapes", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(EnterCreateSubmode, "Create", "Create", EUserInterfaceActionType::ToggleButton, FInputChord());

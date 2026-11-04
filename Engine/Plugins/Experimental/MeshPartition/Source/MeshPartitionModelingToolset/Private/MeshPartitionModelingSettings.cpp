@@ -36,4 +36,15 @@ void UMeshPartitionModelingSettings::SetHighlightEditingRegion(const bool bInHig
 	HighlightEditingRegionChangedEvent.Broadcast(bHighlightEditingRegion);
 }
 
+void UMeshPartitionModelingSettings::SetSolidSelectionVolume(const bool bInSolidSelectionVolume)
+{
+	if (bSolidSelectionVolume == bInSolidSelectionVolume)
+	{
+		return;
+	}
+
+	bSolidSelectionVolume = bInSolidSelectionVolume;
+	SaveConfig();
+}
+
 } // namespace UE::MeshPartition

@@ -50,6 +50,14 @@ public:
 		return HighlightEditingRegionChangedEvent;
 	}
 
+	// Not broadcast: the Select Modifiers tool reads it every frame it draws its selection volume.
+	bool GetSolidSelectionVolume() const
+	{
+		return bSolidSelectionVolume;
+	}
+
+	UE_API void SetSolidSelectionVolume(const bool bInSolidSelectionVolume);
+
 private:
 	// While a tool is editing a modifier, hide the rest of the partition's preview geometry so it's not in the way.
 	UPROPERTY(config)
@@ -58,6 +66,10 @@ private:
 	// While a tool is editing a modifier, gray out everything but the tool's preview of the edited mesh.
 	UPROPERTY(config)
 	bool bHighlightEditingRegion = true;
+
+	// Draw the Select Modifiers tool's selection volume as a solid, material-shaded shape; else as a wireframe.
+	UPROPERTY(config)
+	bool bSolidSelectionVolume = false;
 
 	FOnShowEditingRegionOnlyChanged ShowEditingRegionOnlyChangedEvent;
 	FOnHighlightEditingRegionChanged HighlightEditingRegionChangedEvent;

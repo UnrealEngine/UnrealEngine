@@ -281,6 +281,7 @@ public:
 
 	TSharedPtr<FUICommandInfo> ShowEditingRegionOnly;
 	TSharedPtr<FUICommandInfo> HighlightEditingRegion;
+	TSharedPtr<FUICommandInfo> SolidSelectionVolume;
 
 	// Submodes
 	TSharedPtr<FUICommandInfo> EnterShapesSubmode;

@@ -18,6 +18,7 @@
 #include "MeshPartitionEditorSubsystem.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionIsolationShading.h"
+#include "MeshPartitionModelingSettings.h"
 #include "MeshPartitionPreviewSection.h"
 #include "MeshPartitionTedsFactory.h"
 #include "Modifiers/MeshPartitionEditableModifierBase.h"
@@ -767,30 +768,33 @@ void USelectModifiersTool::Render(IToolsContextRenderAPI* InRenderAPI)
 		return;
 	}
 
-	// Render the selection volume as a solid (material-shaded) shape. Falls back to wireframe if the material is missing.
-	const FMaterialRenderProxy* MaterialProxy = SelectionMaterial ? SelectionMaterial->GetRenderProxy() : nullptr;
+	// Render the selection volume as a solid (material-shaded) shape, or as a wireframe when the user setting asks for it
+	// or the material is missing.
+	const bool bDrawSolid = UMeshPartitionModelingSettings::Get()->GetSolidSelectionVolume();
+	const FMaterialRenderProxy* MaterialProxy = (bDrawSolid && SelectionMaterial) ? SelectionMaterial->GetRenderProxy() : nullptr;
 
 	if (!MaterialProxy)
 	{
 		constexpr float LineThickness = 5.0f;
 		constexpr float DepthBias = 0.0f;
 		constexpr bool bScreenSpace = true;
+		constexpr FLinearColor SelectionColor(0.83f, 0.37f, 0.f, 1.f);
 
 		switch (Properties->SelectionShape)
 		{
 		case EMeshPartitionSelectionShape::Sphere:
-			DrawWireSphereAutoSides(PDI, CurrentBoxCenter, FLinearColor::Green, Properties->Radius, SDPG_World, LineThickness, DepthBias, bScreenSpace);
+			DrawWireSphereAutoSides(PDI, CurrentBoxCenter, SelectionColor, Properties->Radius, SDPG_World, LineThickness, DepthBias, bScreenSpace);
 			break;
 		case EMeshPartitionSelectionShape::Cylinder:
 		{
 			constexpr int32 NumSides = 16;
 			DrawWireCylinder(PDI, CurrentBoxCenter, FVector::ForwardVector, FVector::RightVector, FVector::UpVector,
-							 FLinearColor::Green, Properties->Radius, Properties->CylinderHeight * 0.5, NumSides, SDPG_World, LineThickness, DepthBias, bScreenSpace);
+							 SelectionColor, Properties->Radius, Properties->CylinderHeight * 0.5, NumSides, SDPG_World, LineThickness, DepthBias, bScreenSpace);
 			break;
 		}
 		case EMeshPartitionSelectionShape::Box:
 		default:
-			DrawWireBox(PDI, GetQueryBounds(), FLinearColor::Green, SDPG_World, LineThickness, DepthBias, bScreenSpace);
+			DrawWireBox(PDI, GetQueryBounds(), SelectionColor, SDPG_World, LineThickness, DepthBias, bScreenSpace);
 			break;
 		}
 
