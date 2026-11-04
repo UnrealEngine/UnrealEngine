@@ -4691,6 +4691,48 @@ FValueRef FEmitter::TextureGather(FValueRef Texture, FValueRef TexCoord, ETextur
 	return EmitPrototype(*this, Prototype);
 }
 
+// WebGPU samplers have no LOD bias, so on the web shader platforms the bias a sampler state carries on other RHIs is added to
+// the sample in the shader, as the legacy translator does (FHLSLMaterialTranslator::TextureSample). There
+// View.MaterialTextureMipBias holds r.MipMapLODBias plus the view's temporal upsampling bias, and
+// View.MaterialTextureDerivativeMultiply the upsampling bias alone (FViewInfo::SetupUniformBufferParameters).
+// For a sample without automatic view mip bias this returns the bias its sampler carries elsewhere: the view's full material
+// bias for the shared samplers (View.MaterialTextureBilinearWrapedSampler, View.MaterialTextureBilinearClampedSampler,
+// View.LandscapeWeightmapSampler), r.MipMapLODBias alone for a 2D texture's own sampler. Returns a null value where no bias is
+// needed (other platforms, virtual textures, other texture types).
+static FValueRef GetWebSamplerMipBias(FEmitter& Em, FValueRef Texture, EMaterialSamplerType SamplerType, ESamplerSourceMode SamplerSource)
+{
+	if (!IsWebGPUShaderPlatform(Em.GetShaderPlatform()) || IsVirtualSamplerType(SamplerType) || Texture->Type.GetKind() != ETypeKind::Texture2D)
+	{
+		return {};
+	}
+
+	FValueRef MaterialMipBias = Em.Builtin(EBuiltin::TextureMipBias);
+	if (SamplerSource != SSM_FromTextureAsset)
+	{
+		return MaterialMipBias;
+	}
+
+	// r.MipMapLODBias alone: the material bias less the upsampling bias.
+	return Em.Operator(BO_Subtract, MaterialMipBias, Em.Operator(UO_Logarithm2, Em.Builtin(EBuiltin::TextureDerivativeMultiply)));
+}
+
+// The automatic view mip bias. On the web shader platforms View.MaterialTextureMipBias also carries r.MipMapLODBias (see
+// GetWebSamplerMipBias), which virtual textures ignore, so there they take the upsampling bias alone, as on other RHIs.
+static FValueRef GetAutomaticViewMipBias(FEmitter& Em, EMaterialSamplerType SamplerType)
+{
+	if (IsWebGPUShaderPlatform(Em.GetShaderPlatform()) && IsVirtualSamplerType(SamplerType))
+	{
+		return Em.Operator(UO_Logarithm2, Em.Builtin(EBuiltin::TextureDerivativeMultiply));
+	}
+	return Em.Builtin(EBuiltin::TextureMipBias);
+}
+
+// The mip bias a sample adds in the shader: the automatic view mip bias, or else the web sampler bias (null where none).
+static FValueRef GetShaderMipBias(FEmitter& Em, FValueRef Texture, bool bAutomaticViewMipBias, EMaterialSamplerType SamplerType, ESamplerSourceMode SamplerSource)
+{
+	return bAutomaticViewMipBias ? GetAutomaticViewMipBias(Em, SamplerType) : GetWebSamplerMipBias(Em, Texture, SamplerType, SamplerSource);
+}
+
 FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bAutomaticViewMipBias, const FTextureSampleAttributes& BaseAttributes)
 {
 	if (IsAnyNull(Texture, TexCoord))
@@ -4744,9 +4786,8 @@ FValueRef FEmitter::TextureSample(FValueRef Texture, FValueRef TexCoord, bool bA
 	PrototypeVertex.Mode = ETextureReadMode::MipLevel;
 	PrototypeVertex.MipValue = ConstantZero(EScalarKind::Float);
 
-	if (bAutomaticViewMipBias)
+	if (FValueRef ViewMaterialTextureMipBias = GetShaderMipBias(*this, Texture, bAutomaticViewMipBias, SamplerType, BaseAttributes.SamplerSourceMode); ViewMaterialTextureMipBias.IsValid())
 	{
-		FValueRef ViewMaterialTextureMipBias = Builtin(EBuiltin::TextureMipBias);
 		PrototypePixel.Mode = ETextureReadMode::MipBias;
 		PrototypePixel.MipValue = ViewMaterialTextureMipBias;
 
@@ -4811,9 +4852,9 @@ FValueRef FEmitter::TextureSampleLevel(FValueRef Texture, FValueRef TexCoord, FV
 	Prototype.SamplerType = SamplerType;
 	Prototype.PrecisionFlags = BaseAttributes.Precision;
 
-	if (bAutomaticViewMipBias)
+	if (FValueRef ShaderMipBias = GetShaderMipBias(*this, Texture, bAutomaticViewMipBias, SamplerType, BaseAttributes.SamplerSourceMode); ShaderMipBias.IsValid())
 	{
-		Prototype.MipValue = Operator(BO_Add, MipLevel, Builtin(EBuiltin::TextureMipBias));
+		Prototype.MipValue = Operator(BO_Add, MipLevel, ShaderMipBias);
 	}
 
 	if (IsVirtualSamplerType(SamplerType))
@@ -4843,12 +4884,12 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 		return FPoison::Get();
 	}
 
-	if (bAutomaticViewMipBias)
-	{
-		MipBias = Operator(BO_Add, MipBias, Builtin(EBuiltin::TextureMipBias));
-	}
-
 	const EMaterialSamplerType SamplerType = MapSamplerTypeForTexture(Texture, BaseAttributes.SamplerType, GetShaderPlatform());
+
+	if (FValueRef ShaderMipBias = GetShaderMipBias(*this, Texture, bAutomaticViewMipBias, SamplerType, BaseAttributes.SamplerSourceMode); ShaderMipBias.IsValid())
+	{
+		MipBias = Operator(BO_Add, MipBias, ShaderMipBias);
+	}
 
 	FTextureRead PrototypePixel = MakePrototype<FTextureRead>(FType::MakeFloatVector(4));
 	PrototypePixel.TextureUniform = Texture;
@@ -4923,9 +4964,17 @@ FValueRef FEmitter::TextureSampleGrad(FValueRef Texture, FValueRef TexCoord, FVa
 	Prototype.SamplerType = SamplerType;
 	Prototype.PrecisionFlags = BaseAttributes.Precision;
 
-	if (bAutomaticViewMipBias)
+	FValueRef ViewMaterialTextureDerivativeMultiply = bAutomaticViewMipBias ? Builtin(EBuiltin::TextureDerivativeMultiply) : FValueRef{};
+	if (IsWebGPUShaderPlatform(GetShaderPlatform()) && !IsVirtualSamplerType(SamplerType))
 	{
-		FValueRef ViewMaterialTextureDerivativeMultiply = Builtin(EBuiltin::TextureDerivativeMultiply);
+		// On the web shader platforms the derivatives also carry the bias the sampler has on other RHIs: the view's full
+		// material bias with automatic view mip bias, else the web sampler bias (see GetWebSamplerMipBias).
+		FValueRef ShaderMipBias = bAutomaticViewMipBias ? Builtin(EBuiltin::TextureMipBias) : GetWebSamplerMipBias(*this, Texture, SamplerType, BaseAttributes.SamplerSourceMode);
+		ViewMaterialTextureDerivativeMultiply = ShaderMipBias.IsValid() ? Operator(UO_Exponential2, ShaderMipBias) : FValueRef{};
+	}
+
+	if (ViewMaterialTextureDerivativeMultiply.IsValid())
+	{
 		Prototype.TexCoordDdx = Operator(BO_Multiply, Prototype.TexCoordDdx, ViewMaterialTextureDerivativeMultiply);
 		Prototype.TexCoordDdy = Operator(BO_Multiply, Prototype.TexCoordDdy, ViewMaterialTextureDerivativeMultiply);
 	}

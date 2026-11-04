@@ -96,6 +96,8 @@ protected:
 	TEnumAsByte<ESamplerAddressMode> AddressV = AM_Wrap;
 	TEnumAsByte<ESamplerAddressMode> AddressW = AM_Wrap;
 	float MipBias = 0;
+	/** The least detailed mip level the samplers may use (FLT_MAX: the whole chain). */
+	float MaxMipLevel = FLT_MAX;
 
 	/** The width this resource, when all mips are streamed in. */
 	uint32 SizeX = 0;

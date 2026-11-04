@@ -324,7 +324,7 @@ void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
 
 		if (ShaderMapId.bUsingNewHLSLGenerator)
 		{
-			AppendMaterialIRTranslationVersion(KeyGen);
+			AppendMaterialIRTranslationVersion(KeyGen, Platform);
 		}
 	}
 }
