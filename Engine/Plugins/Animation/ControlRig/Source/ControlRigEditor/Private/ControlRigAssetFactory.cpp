@@ -582,14 +582,14 @@ UObject* UControlRigAssetFactory::FactoryCreateNew(UClass* Class, UObject* InPar
 				if(DefaultRootModuleClass->IsChildOf(UControlRig::StaticClass()))
 				{
 					static const FName RootName = TEXT("Root");
-					ControlRigAsset->ModularRigModel.GetController()->AddModule(RootName, DefaultRootModuleClass, NAME_None, false);
+					ControlRigAsset->ModularRigModel.GetController()->AddModuleFromAssetReference(RootName, Source, NAME_None, false);
 				}
 			}
 		}
 		else if(UControlRigBlueprintGeneratedClass* DefaultRootModuleGeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(DefaultRootModuleObj))
 		{
 			static const FName RootName = TEXT("Root");
-			ControlRigAsset->ModularRigModel.GetController()->AddModule(RootName, DefaultRootModuleGeneratedClass, NAME_None, false);
+			ControlRigAsset->ModularRigModel.GetController()->AddModuleFromAssetReference(RootName, FControlRigAssetStrongReference(DefaultRootModuleGeneratedClass), NAME_None, false);
 		}
 	}
 	else if (bCreateAsControlRigModule)

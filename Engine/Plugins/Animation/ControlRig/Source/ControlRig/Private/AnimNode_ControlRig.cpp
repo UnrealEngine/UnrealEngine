@@ -290,14 +290,19 @@ void FAnimNode_ControlRig::UpdateOutput(UControlRig* InControlRig, FPoseContext&
 
 void FAnimNode_ControlRig::SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass)
 {
-	if(DefaultControlRigAssetReference == nullptr)
+	SetControlRigAssetReference(FControlRigAssetStrongReference(InControlRigClass));
+}
+
+void FAnimNode_ControlRig::SetControlRigAssetReference(const FControlRigAssetStrongReference& InControlRigAssetReference)
+{
+	if(!DefaultControlRigAssetReference.IsValid())
 	{
 		DefaultControlRigAssetReference = ControlRigAssetReference;
 	}
 
-	// this may be setting an invalid runtime rig class,
+	// this may be setting an invalid runtime rig reference,
 	// which will be validated during UpdateControlRigIfNeeded
-	ControlRigAssetReference = InControlRigClass;
+	ControlRigAssetReference = InControlRigAssetReference;
 }
 
 bool FAnimNode_ControlRig::UpdateControlRigIfNeeded(const UAnimInstance* InAnimInstance, const FBoneContainer& InRequiredBones)

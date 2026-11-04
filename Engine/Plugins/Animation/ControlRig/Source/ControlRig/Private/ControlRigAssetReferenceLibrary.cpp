@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ControlRigAssetReferenceLibrary.h"
+#include "ControlRig.h"
 
 bool UControlRigAssetReferenceLibrary::IsControlRigStrongReferenceValid(const FControlRigAssetStrongReference& InRef)
 {
@@ -19,12 +20,29 @@ FControlRigAssetStrongReference UControlRigAssetReferenceLibrary::GetStrongRefer
 
 FControlRigAssetStrongReference UControlRigAssetReferenceLibrary::GetStrongReferenceFromAsset(UObject* InAsset)
 {
-	return FControlRigAssetStrongReference(InAsset);
+	if (InAsset == nullptr)
+	{
+		return FControlRigAssetStrongReference();
+	}
+
+	// The constructor stores any Blueprint's generated class, so reject classes that are not Control Rigs.
+	const FControlRigAssetStrongReference Reference(InAsset);
+	if (!Reference.IsValid() || (Reference.GetControlRigAsset() == nullptr && Reference.GetBlueprintClass().Get() == nullptr))
+	{
+		UE_LOGF(LogControlRig, Warning, "GetStrongReferenceFromAsset: '%ls' is not a Control Rig asset or class.", *InAsset->GetPathName());
+		return FControlRigAssetStrongReference();
+	}
+	return Reference;
 }
 
 FControlRigAssetSoftReference UControlRigAssetReferenceLibrary::GetSoftReferenceFromStrongReference(const FControlRigAssetStrongReference& InRef)
 {
 	return FControlRigAssetSoftReference(InRef.Get());
+}
+
+FControlRigAssetStrongReference UControlRigAssetReferenceLibrary::Conv_ClassToControlRigStrongReference(TSubclassOf<UControlRig> InClass)
+{
+	return FControlRigAssetStrongReference(InClass);
 }
 
 bool UControlRigAssetReferenceLibrary::EqualEqual_ControlRigAssetSoftReference(const FControlRigAssetSoftReference& A, const FControlRigAssetSoftReference& B)

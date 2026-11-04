@@ -1309,7 +1309,7 @@ bool FControlRigEditorModule::IsDrivenByLevelSequence(UAnimSequence* AnimSequenc
 
 void FControlRigEditorModule::EditWithFKControlRig(UAnimSequence* AnimSequence, USkeletalMesh* SkelMesh, USkeleton* InSkeleton)
 {
-	BakeToControlRig(UFKControlRig::StaticClass(),AnimSequence, SkelMesh, InSkeleton);
+	BakeToControlRig(FControlRigAssetStrongReference(UFKControlRig::StaticClass()), AnimSequence, SkelMesh, InSkeleton);
 }
 
 namespace UE::ControlRigEditor::Private
@@ -1578,7 +1578,12 @@ void BakeToControlRig(const FControlRigAssetStrongReference& InAssetReference, U
 
 void FControlRigEditorModule::BakeToControlRig(UClass* ControlRigClass, UAnimSequence* AnimSequence, USkeletalMesh* SkelMesh, USkeleton* InSkeleton)
 {
-	UE::ControlRigEditor::Private::BakeToControlRig(FControlRigAssetStrongReference(ControlRigClass), AnimSequence, SkelMesh, InSkeleton);
+	BakeToControlRig(FControlRigAssetStrongReference(ControlRigClass), AnimSequence, SkelMesh, InSkeleton);
+}
+
+void FControlRigEditorModule::BakeToControlRig(const FControlRigAssetStrongReference& InAssetReference, UAnimSequence* AnimSequence, USkeletalMesh* SkelMesh, USkeleton* InSkeleton)
+{
+	UE::ControlRigEditor::Private::BakeToControlRig(InAssetReference, AnimSequence, SkelMesh, InSkeleton);
 }
 
 void FControlRigEditorModule::UnLinkLevelSequence(UAnimSequence* AnimSequence)

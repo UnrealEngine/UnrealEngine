@@ -35,6 +35,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(BlueprintAutocast, CompactNodeTitle="->", Keywords="cast convert", DisplayName="To Soft Reference (Control Rig Strong Reference)"))
 	static UE_API FControlRigAssetSoftReference GetSoftReferenceFromStrongReference(const FControlRigAssetStrongReference& InRef);
 
+	/** Wraps a Control Rig class into a strong reference. */
+	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(BlueprintAutocast, CompactNodeTitle="->", Keywords="cast convert", DisplayName="To Control Rig Reference (Class)"))
+	static UE_API FControlRigAssetStrongReference Conv_ClassToControlRigStrongReference(TSubclassOf<UControlRig> InClass);
+
 	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(DisplayName="Equal (Control Rig Soft Reference)", CompactNodeTitle="==", ScriptOperator="==", Keywords="== equal"))
 	static UE_API bool EqualEqual_ControlRigAssetSoftReference(const FControlRigAssetSoftReference& A, const FControlRigAssetSoftReference& B);
 

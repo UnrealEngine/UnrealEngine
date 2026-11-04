@@ -2128,6 +2128,11 @@ void UControlRig::PostReinstanceCallback(const UControlRig* Old)
 
 TArray<UControlRig*> UControlRig::FindControlRigs(UObject* Outer, TSubclassOf<UControlRig> OptionalClass)
 {
+	return FindControlRigsFromReference(Outer, FControlRigAssetStrongReference(OptionalClass));
+}
+
+TArray<UControlRig*> UControlRig::FindControlRigsFromReference(UObject* Outer, const FControlRigAssetStrongReference& OptionalReference)
+{
 	TArray<UControlRig*> Result;
 	
 	if(Outer == nullptr)
@@ -2140,11 +2145,16 @@ TArray<UControlRig*> UControlRig::FindControlRigs(UObject* Outer, TSubclassOf<UC
 	{
 		OuterActor = Outer->GetTypedOuter<AActor>();
 	}
-	
+
+	// A class is matched as a base class, which keeps the subclass matching of the deprecated FindControlRigs.
+	// Blueprint Independent rigs are instances of a native host class, so a native class reference finds them too.
+	const UClass* ReferencedClass = OptionalReference.GetBlueprintClass().Get();
+
 	for (TObjectIterator<UControlRig> Itr; Itr; ++Itr)
 	{
 		UControlRig* RigInstance = *Itr;
-		if (OptionalClass == nullptr || RigInstance->GetClass()->IsChildOf(OptionalClass))
+		const bool bMatchesReference = ReferencedClass ? RigInstance->GetClass()->IsChildOf(ReferencedClass) : OptionalReference.IsSourceOf(RigInstance);
+		if (!OptionalReference.IsValid() || bMatchesReference)
 		{
 			if(RigInstance->IsInOuter(Outer))
 			{

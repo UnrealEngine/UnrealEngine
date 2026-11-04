@@ -56,18 +56,34 @@ void AControlRigControlActor::HandleControlRigUnbind()
 	Refresh();
 }
 
+void AControlRigControlActor::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	if (Ar.IsLoading())
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (ControlRigClass)
+		{
+			ControlRigAssetReference.Set(ControlRigClass);
+			ControlRigClass = nullptr;
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+
 #if WITH_EDITOR
 
 void AControlRigControlActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.Property &&
-		(	PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, ActorToTrack) ||
-			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, ControlRigClass) ||
-			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, MaterialOverride) ||
-			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, ColorParameter) ||
-			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, bCastShadows)))
+	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, ActorToTrack) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, ControlRigAssetReference) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, MaterialOverride) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, ColorParameter) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(AControlRigControlActor, bCastShadows))
 	{
 		ResetControlActor();
 		Refresh();
@@ -156,7 +172,7 @@ void AControlRigControlActor::Refresh()
 
 	if (ControlRig == nullptr)
 	{
-		TArray<UControlRig*> Rigs = UControlRig::FindControlRigs(ActorToTrack, ControlRigClass);
+		TArray<UControlRig*> Rigs = UControlRig::FindControlRigsFromReference(ActorToTrack, ControlRigAssetReference);
 		if(Rigs.Num() > 0)
 		{
 			ControlRig = Rigs[0];

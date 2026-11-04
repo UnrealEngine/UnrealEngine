@@ -89,8 +89,17 @@ public:
 
 	static CONTROLRIG_API const FName OwnerComponent;
 
-	UFUNCTION(BlueprintCallable, Category = ControlRig)
+	UE_DEPRECATED(5.9, "Use FindControlRigsFromReference that takes an FControlRigAssetStrongReference instead.")
+	UFUNCTION(BlueprintCallable, Category = ControlRig, meta = (DeprecatedFunction, DeprecationMessage = "Use FindControlRigsFromReference that takes an FControlRigAssetStrongReference."))
 	static CONTROLRIG_API TArray<UControlRig*> FindControlRigs(UObject* Outer, TSubclassOf<UControlRig> OptionalClass);
+
+	/**
+	 * Finds the rigs within the given outer, or hosted by its actor.
+	 * A reference to a class matches every rig deriving from it; for a native class that includes Blueprint Independent rigs.
+	 * A reference to a Blueprint Independent rig asset matches the rigs created from it. An empty reference matches every rig.
+	 */
+	UFUNCTION(BlueprintCallable, Category = ControlRig)
+	static CONTROLRIG_API TArray<UControlRig*> FindControlRigsFromReference(UObject* Outer, const FControlRigAssetStrongReference& OptionalReference);
 
 public:
 	

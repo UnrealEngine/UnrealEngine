@@ -21,7 +21,8 @@ public class RigMapperEditor : ModuleRules
 				// derives FRigMapperPreviewScene from FAdvancedPreviewScene. A private dependency's include paths
 				// are not re-exported, so leaving this private breaks any module that depends on RigMapperEditor
 				// the moment it pulls in that header - the same trap RigVMDeveloper sets with UnrealEd.
-				"AdvancedPreviewScene"
+				"AdvancedPreviewScene",
+				"ControlRig"
 			});
 
 		PrivateDependencyModuleNames.AddRange(
@@ -35,7 +36,6 @@ public class RigMapperEditor : ModuleRules
 				"AnimGraphRuntime",
 				"AnimationCore",
 				"BlueprintGraph",
-				"ControlRig",
 				"ControlRigDeveloper",
 				"RigVM",
 				"DesktopPlatform",

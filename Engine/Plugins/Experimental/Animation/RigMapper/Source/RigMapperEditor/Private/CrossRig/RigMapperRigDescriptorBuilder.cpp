@@ -4,7 +4,8 @@
 
 #include "Animation/AnimCurveMetadata.h"
 #include "Animation/Skeleton.h"
-#include "ControlRigBlueprintLegacy.h"
+#include "ControlRigEditorAsset.h"
+#include "ControlRigRuntimeAsset.h"
 #include "Engine/SkeletalMesh.h"
 #include "ReferenceSkeleton.h"
 #include "Rigs/RigHierarchy.h"
@@ -174,13 +175,17 @@ void FRigMapperRigDescriptorBuilder::AppendControlRigElements(
 		return;
 	}
 
-	const UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(DefaultAnimatingRig);
-	if (!ControlRigBlueprint)
+	// The default animating rig is a Control Rig Blueprint, a Blueprint Independent editor asset, or a runtime asset.
+	const URigHierarchy* Hierarchy = nullptr;
+	if (DefaultAnimatingRig->Implements<UControlRigEditorAssetInterface>())
 	{
-		return;
+		Hierarchy = FControlRigAssetInterfacePtr(DefaultAnimatingRig)->GetHierarchy();
+	}
+	else if (DefaultAnimatingRig->Implements<UControlRigRuntimeAssetInterface>())
+	{
+		Hierarchy = TScriptInterface<IControlRigRuntimeAssetInterface>(DefaultAnimatingRig)->GetHierarchy();
 	}
 
-	const URigHierarchy* Hierarchy = ControlRigBlueprint->GetHierarchy();
 	if (!Hierarchy)
 	{
 		return;
