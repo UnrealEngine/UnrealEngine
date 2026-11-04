@@ -41,6 +41,14 @@ static FAutoConsoleVariableRef CVarForceAddDependentObjectForCreationDependency(
 	TEXT("If set, object with creation dependency will add itself as an DependentObject of the root."),
 	ECVF_Default);
 
+// Temp rollback cvar
+static bool bAddCreationDependencyToStableRootParent = true;
+static FAutoConsoleVariableRef CVarAddCreationDependencyToStableRootParent(
+	TEXT("Entity.Net.AddCreationDependencyToStableRootParent"),
+	bAddCreationDependencyToStableRootParent,
+	TEXT("Set to false to go back to the previous behavior or not adding a creation dependency between stable roots and their children."),
+	ECVF_Default);
+
 static bool bAllowAsyncStopReplication = false;
 static FAutoConsoleVariableRef CVarAllowAsyncStopReplication(
 	TEXT("Entity.Net.AllowAsyncStopReplication"),
@@ -375,11 +383,12 @@ bool StartReplicatingEntity(verse::entity* Entity, verse::replication_component*
 
 		if (verse::entity* Parent = Entity->GetParentNative())
 		{
-			const bool bIsParentRootEntity = Parent->IsRootEntity();
-			// Add a creation dependency between all regular entities or when the root entity is not stable
-			// We try not setting the dependency between stable roots and their children because of the extra cost associated with verifying the creation dependency.
-			const bool bNeedsCreationDependency = !bIsParentRootEntity || (bIsParentRootEntity && Parent->IsNameStableForNetworking() == false);
-			// Adding a creation dependency enforces that a child entity cannot be replicated or instantiated before any of it's parent
+			bool bNeedsCreationDependency = true;
+			if (Private::bAddCreationDependencyToStableRootParent == false)
+			{
+				bNeedsCreationDependency = !Parent->IsRootEntity() || Parent->IsNameStableForNetworking() == false;
+			}
+
 			if (bNeedsCreationDependency)
 			{
 				const FNetRefHandle ParentRefHandle = Bridge->GetReplicatedRefHandle(Parent);
