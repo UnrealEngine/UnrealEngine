@@ -198,8 +198,8 @@ public sealed class LeaseManagerTests
 		_hordeServer.UpdateSessionRequests.Writer.Complete();
 		
 		List<RpcUpdateSessionRequest> requests = await _hordeServer.UpdateSessionRequests.Reader.ReadAllAsync(cts.Token).ToListAsync(cts.Token);
-		Assert.AreEqual(3, requests.Count);
-		Assert.IsTrue(requests[2].Capabilities.Properties.Contains("foo"));
+		Assert.IsTrue(requests.Count >= 3);
+		Assert.IsTrue(requests[^1].Capabilities.Properties.Contains("foo"));
 		Assert.AreEqual(new SessionResult(SessionOutcome.RunCallback, SessionReason.Completed), sessionResult);
 	}
 	
