@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE 5.9 additions to the MCP server (not in //UE6/Main; listed in Engine/Extras/UE59/ports/mcp.md).
+// UE 5.9 additions to the MCP server (not in UE6).
 
 #include "ModelContextProtocolUE59.h"
 
@@ -74,7 +74,7 @@ namespace UE::ModelContextProtocol::UE59
 		FCriticalSection AutoPortLock;
 		TOptional<uint32> AutoPortCache;
 
-		/** MCP-14: bind addresses this process pinned for its MCP ports (the HTTP server uses these over the ini). */
+		/** Bind addresses this process pinned for its MCP ports (the HTTP server uses these over the ini). */
 		TMap<uint32, FString> PinnedBindAddresses;
 
 		FString ReadBindAddress(uint32 Port)
@@ -687,7 +687,7 @@ namespace UE::ModelContextProtocol::UE59
 				}
 			}
 		}
-		// Name the cause: the switch, or the cooked-game default (review K1 M7-6).
+		// Name the cause: the switch, or the cooked-game default.
 		const TCHAR* Cause = FParse::Param(FCommandLine::Get(), TEXT("ModelContextProtocolReadOnly"))
 			? TEXT("-ModelContextProtocolReadOnly")
 			: TEXT("the default for cooked games; start the game with -ModelContextProtocolAllowWrite to allow it");
@@ -706,7 +706,7 @@ namespace UE::ModelContextProtocol::UE59
 			return {}; // call_tool checks the tool it forwards to
 		}
 		// start_job checks the tool it runs, and the other job tools only read or stop jobs that start_job let in
-		// (review K1 M7-1: a cooked game is read-only by default and could run no read tool as a job).
+		// (A cooked game is read-only by default and could run no read tool as a job).
 		for (const TCHAR* JobTool : { TEXT("start_job"), TEXT("cancel_job") })
 		{
 			if (Name.Equals(JobTool, ESearchCase::IgnoreCase))
