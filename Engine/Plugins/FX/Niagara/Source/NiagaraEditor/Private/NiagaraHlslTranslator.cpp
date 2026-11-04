@@ -2214,6 +2214,16 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 						}
 					}
 
+					if (SimulationStageMetaData.GpuDispatchType == ENiagaraGpuDispatchType::OneD)
+					{
+						SimulationStageMetaData.GpuDispatchNumThreads.Y = 1;
+						SimulationStageMetaData.GpuDispatchNumThreads.Z = 1;
+					}
+					else if (SimulationStageMetaData.GpuDispatchType == ENiagaraGpuDispatchType::TwoD)
+					{
+						SimulationStageMetaData.GpuDispatchNumThreads.Z = 1;
+					}
+
 					// Increment source stage index
 					++SourceSimStageIndex;
 

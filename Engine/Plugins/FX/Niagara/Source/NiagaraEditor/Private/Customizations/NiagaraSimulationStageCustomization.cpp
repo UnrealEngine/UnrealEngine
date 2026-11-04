@@ -74,52 +74,36 @@ void FNiagaraSimulationStageGenericCustomization::CustomizeDetails(class IDetail
 		}
 	}
 
-	// Main Category
+	// Only the category each property belongs to is decided here; which ones apply is their EditCondition.
+	const auto AddToCategory =
+		[&DetailBuilder](IDetailCategoryBuilder& Category, FName PropertyName)
+		{
+			Category.AddProperty(DetailBuilder.GetProperty(PropertyName));
+		};
+
 	SimStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, EnabledBinding)));
 	SimStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, IterationSource)));
 	SimStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, NumIterations)));
 	SimStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ExecuteBehavior)));
 
-	// Paterial Iteration Category
-	switch (SimStage->IterationSource)
-	{
-		case ENiagaraIterationSource::Particles:
-		{
-			ParticleStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, bDisablePartialParticleUpdate)));
+	AddToCategory(ParticleStageCategory, GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, bDisablePartialParticleUpdate));
+	AddToCategory(ParticleStageCategory, GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, bParticleIterationStateEnabled));
+	AddToCategory(ParticleStageCategory, GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ParticleIterationStateBinding));
+	AddToCategory(ParticleStageCategory, GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ParticleIterationStateRange));
 
-			ParticleStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, bParticleIterationStateEnabled)));
-			if (SimStage->bParticleIterationStateEnabled)
-			{
-				ParticleStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ParticleIterationStateBinding)));
-				ParticleStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ParticleIterationStateRange)));
-			}
-			break;
-		}
-		case ENiagaraIterationSource::DataInterface:
-		{
-			DataInterfaceStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, DataInterface)));
-			DataInterfaceStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, bGpuDispatchForceLinear)));
-			break;
-		}
-		case ENiagaraIterationSource::DirectSet:
-		{
-			DirectSetStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, DirectDispatchType)));
-			DirectSetStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, DirectDispatchElementType)));
-			DirectSetStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ElementCountX)));
-			DirectSetStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ElementCountY)));
-			DirectSetStageCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ElementCountZ)));
-			break;
-		}
-	}
+	AddToCategory(DataInterfaceStageCategory, GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, DataInterface));
+	AddToCategory(DataInterfaceStageCategory, GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, bGpuDispatchForceLinear));
 
-	// Common Settings
+	AddToCategory(DirectSetStageCategory, GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, DirectDispatchType));
+	AddToCategory(DirectSetStageCategory, GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, DirectDispatchElementType));
+	AddToCategory(DirectSetStageCategory, GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ElementCountX));
+	AddToCategory(DirectSetStageCategory, GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ElementCountY));
+	AddToCategory(DirectSetStageCategory, GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ElementCountZ));
+
 	DispatchParametersCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, bOverrideGpuDispatchNumThreads)));
-	if (SimStage->bOverrideGpuDispatchNumThreads)
-	{
-		DispatchParametersCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, OverrideGpuDispatchNumThreadsX)));
-		DispatchParametersCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, OverrideGpuDispatchNumThreadsY)));
-		DispatchParametersCategory.AddProperty(DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, OverrideGpuDispatchNumThreadsZ)));
-	}
+	AddToCategory(DispatchParametersCategory, GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, OverrideGpuDispatchNumThreadsX));
+	AddToCategory(DispatchParametersCategory, GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, OverrideGpuDispatchNumThreadsY));
+	AddToCategory(DispatchParametersCategory, GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, OverrideGpuDispatchNumThreadsZ));
 }
 
 void FNiagaraSimulationStageGenericCustomization::OnPropertyChanged()

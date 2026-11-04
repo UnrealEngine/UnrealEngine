@@ -96,11 +96,11 @@ public:
 	Disables the ability to read / write from the same particle buffer, i.e. only update position and no other attributes.
 	By default this should not be changed, but can be used to debug issues.
 	*/
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Simulation Stage")
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Simulation Stage", meta = (EditCondition = "IterationSource == ENiagaraIterationSource::Particles", EditConditionHides))
 	uint32 bDisablePartialParticleUpdate : 1;
 
 	/** Source data interface to use for the simulation stage. The data interface needs to be a subclass of UNiagaraDataInterfaceRWBase, for example the Grid2D and Grid3D data interfaces. */
-	UPROPERTY(EditAnywhere, Category = "Simulation Stage")
+	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (EditCondition = "IterationSource == ENiagaraIterationSource::DataInterface", EditConditionHides))
 	FNiagaraVariableDataInterfaceBinding DataInterface;
 
 	/**
@@ -108,22 +108,22 @@ public:
 	For example, if the binding was set to Particles.MyStateIndex and the range was 1-3 only the particles
 	with values of 1, 2 or 3 for Particles.MyStateIndex would run the script, all others would be ignored.
 	*/
-	UPROPERTY(EditAnywhere, Category = "Simulation Stage")
+	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (EditCondition = "IterationSource == ENiagaraIterationSource::Particles", EditConditionHides))
 	uint32 bParticleIterationStateEnabled : 1;
 
 	/** Particle state attribute binding, when enabled we will only allow particles who pass the state range check to be processed. */
-	UPROPERTY(EditAnywhere, Category = "Simulation Stage")
+	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (EditCondition = "IterationSource == ENiagaraIterationSource::Particles && bParticleIterationStateEnabled", EditConditionHides))
 	FNiagaraVariableAttributeBinding ParticleIterationStateBinding;
 
 	/** The inclusive range used to check particle state binding against when enabled. */
-	UPROPERTY(EditAnywhere, Category = "Simulation Stage")
+	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (EditCondition = "IterationSource == ENiagaraIterationSource::Particles && bParticleIterationStateEnabled", EditConditionHides))
 	FIntPoint ParticleIterationStateRange = FIntPoint(0, 0);
 
 	/**
 	When enabled we force the dispatch to be linear (i.e. one dimension is used).
 	NOTE: Cannot be used with OverrideGpuDispatchType.
 	*/
-	UPROPERTY(EditAnywhere, Category = "Simulation Stage")
+	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (EditCondition = "IterationSource == ENiagaraIterationSource::DataInterface", EditConditionHides))
 	uint32 bGpuDispatchForceLinear : 1;
 
 	/** When enabled we use a custom number of threads for the dispatch. */
@@ -131,23 +131,23 @@ public:
 	uint32 bOverrideGpuDispatchNumThreads : 1;
 
 	/** Parameter binding / constant value for Num Threads X */
-	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (DisplayName = "Gpu Thread Group Num Threads X"))
+	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (DisplayName = "Gpu Thread Group Num Threads X", EditCondition = "bOverrideGpuDispatchNumThreads", EditConditionHides))
 	FNiagaraParameterBindingWithValue OverrideGpuDispatchNumThreadsX;
 
 	/** Parameter binding / constant value for Num Threads Y */
-	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (DisplayName = "Gpu Thread Group Num Threads Y", EditCondition = "DirectDispatchType == ENiagaraGpuDispatchType::TwoD || DirectDispatchType == ENiagaraGpuDispatchType::ThreeD"))
+	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (DisplayName = "Gpu Thread Group Num Threads Y", EditCondition = "bOverrideGpuDispatchNumThreads && (IterationSource == ENiagaraIterationSource::DataInterface || (IterationSource == ENiagaraIterationSource::DirectSet && (DirectDispatchType == ENiagaraGpuDispatchType::TwoD || DirectDispatchType == ENiagaraGpuDispatchType::ThreeD)))", EditConditionHides))
 	FNiagaraParameterBindingWithValue OverrideGpuDispatchNumThreadsY;
 
 	/** Parameter binding / constant value for Num Threads Z */
-	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (DisplayName = "Gpu Thread Group Num Threads Z", EditCondition = "DirectDispatchType == ENiagaraGpuDispatchType::ThreeD"))
+	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (DisplayName = "Gpu Thread Group Num Threads Z", EditCondition = "bOverrideGpuDispatchNumThreads && (IterationSource == ENiagaraIterationSource::DataInterface || (IterationSource == ENiagaraIterationSource::DirectSet && DirectDispatchType == ENiagaraGpuDispatchType::ThreeD))", EditConditionHides))
 	FNiagaraParameterBindingWithValue OverrideGpuDispatchNumThreadsZ;
 
 	/** Dimensions to use for dispatch. */
-	UPROPERTY(EditAnywhere, Category = "Simulation Stage")
+	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (EditCondition = "IterationSource == ENiagaraIterationSource::DirectSet", EditConditionHides))
 	ENiagaraGpuDispatchType DirectDispatchType = ENiagaraGpuDispatchType::OneD;
 
 	/** Customizes what the element count means for a direct dispatch. */
-	UPROPERTY(EditAnywhere, Category = "Simulation Stage")
+	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (EditCondition = "IterationSource == ENiagaraIterationSource::DirectSet", EditConditionHides))
 	ENiagaraDirectDispatchElementType DirectDispatchElementType = ENiagaraDirectDispatchElementType::NumThreads;
 
 	/**
@@ -155,7 +155,7 @@ public:
 	For example, if you want to iterate over a custom source such as triangles on a mesh you can
 	set an int to the triangle count in an emitter script and bind that as the element count.
 	*/
-	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (DisplayName = "ElementCount X"))
+	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (DisplayName = "ElementCount X", EditCondition = "IterationSource == ENiagaraIterationSource::DirectSet", EditConditionHides))
 	FNiagaraParameterBindingWithValue ElementCountX;
 
 	/**
@@ -163,7 +163,7 @@ public:
 	For example, if you want to iterate over a 2D texture you can set an int to the texture height
 	in an emitter script and bind that as the element count.
 	*/
-	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (DisplayName = "ElementCount Y", EditCondition = "DirectDispatchType == ENiagaraGpuDispatchType::TwoD || DirectDispatchType == ENiagaraGpuDispatchType::ThreeD"))
+	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (DisplayName = "ElementCount Y", EditCondition = "IterationSource == ENiagaraIterationSource::DirectSet && (DirectDispatchType == ENiagaraGpuDispatchType::TwoD || DirectDispatchType == ENiagaraGpuDispatchType::ThreeD)", EditConditionHides))
 	FNiagaraParameterBindingWithValue ElementCountY;
 
 	/**
@@ -171,7 +171,7 @@ public:
 	For example, if you want to iterate over a 3D texture you can set an int to the texture depth
 	in an emitter script and bind that as the element count.
 	*/
-	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (DisplayName = "ElementCount Z", EditCondition = "DirectDispatchType == ENiagaraGpuDispatchType::ThreeD"))
+	UPROPERTY(EditAnywhere, Category = "Simulation Stage", meta = (DisplayName = "ElementCount Z", EditCondition = "IterationSource == ENiagaraIterationSource::DirectSet && DirectDispatchType == ENiagaraGpuDispatchType::ThreeD", EditConditionHides))
 	FNiagaraParameterBindingWithValue ElementCountZ;
 
 #if WITH_EDITORONLY_DATA
@@ -219,8 +219,11 @@ public:
 	NIAGARA_API virtual void RemoveVariable(const FNiagaraVariableBase& OldVariable, const FVersionedNiagaraEmitter& InEmitter);
 #endif
 #if WITH_EDITOR
-	NIAGARA_API virtual FName GetStackContextReplacementName() const override; 
+	NIAGARA_API virtual FName GetStackContextReplacementName() const override;
 
 	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	/** Mirrors the EditCondition metadata above, which only the details panel can evaluate. */
+	NIAGARA_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
 };

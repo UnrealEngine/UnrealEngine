@@ -359,7 +359,65 @@ void UNiagaraSimulationStageGeneric::PostLoad()
 }
 
 #if WITH_EDITOR
-void UNiagaraSimulationStageGeneric::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) 
+bool UNiagaraSimulationStageGeneric::CanEditChange(const FProperty* InProperty) const
+{
+	if (!Super::CanEditChange(InProperty) || InProperty == nullptr)
+	{
+		return Super::CanEditChange(InProperty);
+	}
+
+	const bool bTwoDOrMore = DirectDispatchType == ENiagaraGpuDispatchType::TwoD || DirectDispatchType == ENiagaraGpuDispatchType::ThreeD;
+	const bool bThreeD = DirectDispatchType == ENiagaraGpuDispatchType::ThreeD;
+	// A data interface supplies its own dispatch dimensionality, so DirectDispatchType says nothing about it and the compiler consumes all three overrides.
+	const bool bDataInterfaceDispatch = IterationSource == ENiagaraIterationSource::DataInterface;
+	const FName PropertyName = InProperty->GetFName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, bDisablePartialParticleUpdate) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, bParticleIterationStateEnabled))
+	{
+		return IterationSource == ENiagaraIterationSource::Particles;
+	}
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ParticleIterationStateBinding) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ParticleIterationStateRange))
+	{
+		return IterationSource == ENiagaraIterationSource::Particles && bParticleIterationStateEnabled;
+	}
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, DataInterface) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, bGpuDispatchForceLinear))
+	{
+		return IterationSource == ENiagaraIterationSource::DataInterface;
+	}
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, DirectDispatchType) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, DirectDispatchElementType) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ElementCountX))
+	{
+		return IterationSource == ENiagaraIterationSource::DirectSet;
+	}
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ElementCountY))
+	{
+		return IterationSource == ENiagaraIterationSource::DirectSet && bTwoDOrMore;
+	}
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, ElementCountZ))
+	{
+		return IterationSource == ENiagaraIterationSource::DirectSet && bThreeD;
+	}
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, OverrideGpuDispatchNumThreadsX))
+	{
+		return bOverrideGpuDispatchNumThreads;
+	}
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, OverrideGpuDispatchNumThreadsY))
+	{
+		return bOverrideGpuDispatchNumThreads && (bDataInterfaceDispatch || (IterationSource == ENiagaraIterationSource::DirectSet && bTwoDOrMore));
+	}
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UNiagaraSimulationStageGeneric, OverrideGpuDispatchNumThreadsZ))
+	{
+		return bOverrideGpuDispatchNumThreads && (bDataInterfaceDispatch || (IterationSource == ENiagaraIterationSource::DirectSet && bThreeD));
+	}
+
+	return true;
+}
+
+void UNiagaraSimulationStageGeneric::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
