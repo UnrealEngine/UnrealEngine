@@ -142,12 +142,12 @@ namespace UE::WasmPage
 		ECVF_Default);
 
 	static TAutoConsoleVariable<int32> CVarReadyHoldPipelines(
-		TEXT("web.ReadyHoldPipelines"), 0,
+		TEXT("web.ReadyHoldPipelines"), 1,
 		TEXT("1: after the ready signal, the page keeps its cover up until web.ReadyFrames frames in a row skipped no draw\n")
 		TEXT("for a compiling pipeline, no draw waits for one, and the startup map's sky light recapture is done (or until\n")
 		TEXT("web.ReadyHoldMaxSeconds). The draws the web RHI skips while their pipeline compiles (r.WebGPU.AsyncPipelines) are then\n")
-		TEXT("not seen. 0 (default): the cover lifts at the ready signal. Off by default: on a fast connection it showed Lyra's START\n")
-		TEXT("1.0-2.7 s earlier, but at 50 Mbit/s the hold always reached its cap and START came 1.6-2.4 s later"),
+		TEXT("not seen. 1 (default): the page follows the hold only when its start-up download is in by the ready signal (a slow\n")
+		TEXT("link lifts at ready: the sky light recapture waits on textures still arriving). 0: the cover lifts at ready"),
 		ECVF_Default);
 
 	static TAutoConsoleVariable<float> CVarReadyHoldMaxSeconds(
