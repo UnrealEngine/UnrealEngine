@@ -248,6 +248,7 @@ FAssetRegistryGenerator::FAssetRegistryGenerator(const ITargetPlatform* InPlatfo
 
 FAssetRegistryGenerator::~FAssetRegistryGenerator()
 {
+	FinishSavingDevelopmentAssetRegistry();
 }
 
 bool FAssetRegistryGenerator::ShouldPlatformGenerateStreamingInstallManifest(const ITargetPlatform* Platform) const
@@ -2147,10 +2148,11 @@ void FAssetRegistryGenerator::AddAssetToFileOrderRecursive(const FName& InPackag
 }
 
 bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool bSerializeDevelopmentAssetRegistry, 
-	bool bForceNoFilter, uint64& OutDevelopmentAssetRegistryHash, const TSet<FName>& CookedPackages,
+	bool bForceNoFilter, const TSet<FName>& CookedPackages,
 	const FAssetRegistrySerializationOptions& DevelopmentSaveOptions)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
+	FinishSavingDevelopmentAssetRegistry();
 	UE_LOGF(LogAssetRegistryGenerator, Display, "Saving asset registry v%d.", FAssetRegistryVersion::Type::LatestVersion);
 	
 	FAssetRegistrySerializationOptions SaveOptions;
@@ -2164,9 +2166,8 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 
 	UpdateCollectionAssetData();
 
-	// Serializes and writes the development registry while the runtime registry is built below; joined before returning.
-	TOptional<UE::Tasks::TTask<uint64>> DevelopmentWriteTask;
-
+	// Serializes and writes the development registry while the runtime registry is built below and the caller carries
+	// on with the rest of the platform's finalisation; FinishSavingDevelopmentAssetRegistry joins it.
 	// Write development first
 	if (DevelopmentSaveOptions.bSerializeAssetRegistry)
 	{
@@ -2214,7 +2215,7 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 				return DevArXxHash;
 			};
 
-			DevelopmentWriteTask.Emplace(UE::Tasks::Launch(TEXT("WriteDevelopmentAssetRegistry"),
+			DevelopmentAssetRegistryWriteTask.Emplace(UE::Tasks::Launch(TEXT("WriteDevelopmentAssetRegistry"),
 				MoveTemp(WriteDevelopmentRegistry)));
 		}
 
@@ -2326,12 +2327,18 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 		}
 	}
 
-	if (DevelopmentWriteTask.IsSet())
-	{
-		OutDevelopmentAssetRegistryHash = DevelopmentWriteTask->GetResult();
-	}
-
 	return true;
+}
+
+uint64 FAssetRegistryGenerator::FinishSavingDevelopmentAssetRegistry()
+{
+	uint64 DevelopmentAssetRegistryHash = 0;
+	if (DevelopmentAssetRegistryWriteTask.IsSet())
+	{
+		DevelopmentAssetRegistryHash = DevelopmentAssetRegistryWriteTask->GetResult();
+		DevelopmentAssetRegistryWriteTask.Reset();
+	}
+	return DevelopmentAssetRegistryHash;
 }
 
 class FPackageCookerOpenOrderVisitor : public IPlatformFile::FDirectoryVisitor

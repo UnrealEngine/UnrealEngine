@@ -12,6 +12,7 @@
 #include "Cooker/MPCollector.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/Optional.h"
+#include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
@@ -219,11 +220,18 @@ public:
 		int64 InOverrideChunkSize = 0, const TCHAR* InManifestSubDir = nullptr);
 
 	/**
-	* Saves generated asset registry data for each platform.
+	* Saves generated asset registry data for each platform. The development asset registry is written on a task
+	* that keeps running after this returns; call FinishSavingDevelopmentAssetRegistry before reading the file.
 	*/
 	bool SaveAssetRegistry(const FString& SandboxPath, bool bSerializeDevelopmentAssetRegistry,
-		bool bForceNoFilterAssets, uint64& OutDevelopmentAssetRegistryHash, const TSet<FName>& CookedPackages,
+		bool bForceNoFilterAssets, const TSet<FName>& CookedPackages,
 		const FAssetRegistrySerializationOptions& DevelopmentSaveOptions);
+
+	/**
+	 * Waits for the development asset registry write started by SaveAssetRegistry and returns the hash of the
+	 * written file, or 0 if no development asset registry was written.
+	 */
+	uint64 FinishSavingDevelopmentAssetRegistry();
 
 	/** 
 	 * Writes out CookerOpenOrder.log file 
@@ -346,6 +354,10 @@ private:
 	TArray<TUniquePtr<FChunkPackageSet>> FinalChunkManifests;
 	/** Additional data generators used when creating chunks */
 	TArray<TSharedRef<IChunkDataGenerator>> ChunkDataGenerators;
+
+	/** Development asset registry write started by SaveAssetRegistry; joined by FinishSavingDevelopmentAssetRegistry. */
+	TOptional<UE::Tasks::TTask<uint64>> DevelopmentAssetRegistryWriteTask;
+
 	/** Source of the config-driven parent-child relationships between chunks. */
 	UChunkDependencyInfo& DependencyInfo;
 

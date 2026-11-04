@@ -838,9 +838,10 @@ void UCookOnTheFlyServer::AddCookOnTheFlyPlatformFromGameThread(ITargetPlatform*
 	// saves yet. 
 	PlatformData->RegistryGenerator->InitializeAssetRegistryForCookOnTheFly(
 		PlatformData->AssetRegistryDevelopmentSaveOptions);
-	uint64 DevelopmentAssetRegistryHash = 0;
 	PlatformData->RegistryGenerator->SaveAssetRegistry(GetSandboxAssetRegistryFilename(), true, false,
-		DevelopmentAssetRegistryHash, TSet<FName>(), PlatformData->AssetRegistryDevelopmentSaveOptions);
+		TSet<FName>(), PlatformData->AssetRegistryDevelopmentSaveOptions);
+	// Clients read the development asset registry as soon as they connect, so wait for its write here.
+	PlatformData->RegistryGenerator->FinishSavingDevelopmentAssetRegistry();
 
 	// Initialize systems that nothing in AddCookOnTheFlyPlatformFromGameThread references
 	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance
@@ -10186,12 +10187,11 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			}
 		}
 
-		uint64 DevelopmentAssetRegistryHash = 0; // The hashes of the entire files for the platform
 		if (bSaveAssetRegistry)
 		{
 			UE_SCOPED_HIERARCHICAL_COOKTIMER(SaveAssetRegistry);
 			Generator.SaveAssetRegistry(SandboxRegistryFilename, bSaveDevelopmentAssetRegistry,
-				bForceNoFilterAssetsFromAssetRegistry, DevelopmentAssetRegistryHash, CookedPackageNames,
+				bForceNoFilterAssetsFromAssetRegistry, CookedPackageNames,
 				PlatformData->AssetRegistryDevelopmentSaveOptions);
 		}
 
@@ -10224,6 +10224,15 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		if (FParse::Param(FCommandLine::Get(), TEXT("fastcook")))
 		{
 			FFileHelper::SaveStringToFile(FString(), *(GetSandboxDirectory(PlatformNameString) / TEXT("fastcook.txt")));
+		}
+
+		// The development asset registry has been writing on a task since SaveAssetRegistry. The cook metadata needs
+		// its hash and the release-version copy below needs the file, so join it here. A noop when !bSaveAssetRegistry:
+		// no task was started and the hash stays 0.
+		uint64 DevelopmentAssetRegistryHash = 0;
+		{
+			UE_SCOPED_HIERARCHICAL_COOKTIMER(FinishSavingDevelopmentAssetRegistry);
+			DevelopmentAssetRegistryHash = Generator.FinishSavingDevelopmentAssetRegistry();
 		}
 
 		// Write cook metadata file for each platform
