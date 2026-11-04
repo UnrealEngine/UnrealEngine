@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "IKRigStructViewer.h"
+#include "Rig/IKRigDefinition.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/Object.h"
 
@@ -30,6 +31,85 @@ class USkeletalMesh;
 class USkeleton;
 struct FBoneChain;
 
+
+// What auto characterizing an IK Rig's skeletal mesh found. Returned by UIKRigController::GetCharacterizationReport().
+USTRUCT(BlueprintType)
+struct FIKRigCharacterizationReport
+{
+	GENERATED_BODY()
+
+	// true if the auto characterizer matched one of its known skeleton templates (the one named in BestTemplateName), false if it matched none,
+	// or if the closest template shares bones with the skeleton but none of its retarget chains could be found on it
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	bool bUsedTemplate = false;
+
+	// the template that most closely matched the skeleton (None if there was no match)
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	FName BestTemplateName = NAME_None;
+
+	// the number of bones that matched the best template
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	int32 NumMatchingBones = 0;
+
+	// how closely the best template matched the skeleton, from 0 to 1
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	float TemplateScore = 0.0f;
+
+	// bones that are in the template but were not found in the skeleton
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	TArray<FName> MissingBones;
+
+	// bones whose parent differs from the parent of the equivalent bone in the template
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	TArray<FName> BonesWithMissingParent;
+
+	// for each spine or neck chain the characterizer made longer than the template's, the number of bones it added
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	TMap<FName, int32> ExpandedChains;
+
+	// the retarget definition (pelvis, root motion bone and chains) the characterizer generated for the skeleton
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	FRetargetDefinition RetargetDefinition;
+};
+
+// What happened when UIKRigController::ApplyAutoFBIKWithReport() tried to set up Full Body IK.
+USTRUCT(BlueprintType)
+struct FIKRigAutoFBIKReport
+{
+	GENERATED_BODY()
+
+	// true only if the whole setup was applied (the outcome is AllOk)
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	bool bSuccess = false;
+
+	// one of AllOk, MissingMesh, UnknownSkeletonType (no template matched the skeleton), MissingPelvisBone (the template's pelvis is not in the skeleton)
+	// or MissingChains (reserved: the setup does not produce it today)
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	FName Outcome = NAME_None;
+};
+
+// What UIKRigController::ValidateIKRig() found when it set the IK Rig up to run on a skeletal mesh.
+USTRUCT(BlueprintType)
+struct FIKRigValidationReport
+{
+	GENERATED_BODY()
+
+	// true if the IK Rig can run on the skeletal mesh: it was set up and there are no errors (there may be warnings)
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	bool bIsValid = false;
+
+	// the skeletal mesh the IK Rig was checked against (null if there was none)
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	TObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
+
+	// problems that stop the IK Rig from running on the skeletal mesh
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	TArray<FString> Errors;
+
+	// problems that do not stop it running but leave part of it without effect, for example a goal that no solver uses
+	UPROPERTY(BlueprintReadOnly, Category = "IK Rig")
+	TArray<FString> Warnings;
+};
 
 // A singleton (per-asset) class used to make modifications to a UIKRigDefinition asset
 //
@@ -69,6 +149,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API bool IsSkeletalMeshCompatible(USkeletalMesh* SkeletalMeshToCheck) const;
 
+	// Check whether the IK Rig can run on a skeletal mesh, and if not why, by setting it up the way the IK Rig editor and the animation nodes do.
+	// The report has the errors and warnings that setup logs (the ones the IK Rig editor shows in its output log), plus a warning when the IK Rig
+	// has retarget chains but no retarget root, and an error for each solver whose type no longer exists (the rig is not set up while it has one).
+	// Problems with the IK Rig are returned in the report; nothing raises a script error.
+	// SkeletalMesh is the mesh to check against; if it is null, the IK Rig's own skeletal mesh is used (see GetSkeletalMesh()).
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API FIKRigValidationReport ValidateIKRig(USkeletalMesh* SkeletalMesh = nullptr) const;
+
 	//
 	// GENERAL C++ ONLY API
 	//
@@ -94,7 +182,8 @@ public:
 	//
 
 	// Add a new solver of the given type to the bottom of the stack. Returns the stack index.
-	// The type here is the full package path of the UStruct type. For example: /Script/IKRig.FullBodyIKSolver
+	// The type here is the full package path of the UStruct type. For example: /Script/IKRig.IKRigFullBodyIKSolver
+	// GetSolverTypes() lists the valid paths.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API int32 AddSolver(const FString InIKRigSolverType) const;
 
@@ -142,6 +231,20 @@ public:
 	// The input here is a solver controller (as returned by GetSolverController())
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API int32 GetIndexOfSolver(UIKRigSolverControllerBase* InController);
+
+	// Get the types of solver that can be added to the stack, as the full package path of each UStruct type (the form AddSolver() takes).
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API TArray<FString> GetSolverTypes() const;
+
+	// Get the type of the solver at the given stack index, as the full package path of its UStruct type (the form AddSolver() takes).
+	// Raises a script error if there is no solver at SolverIndex.
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API FString GetSolverType(int32 SolverIndex) const;
+
+	// Get the display name of the solver at the given stack index, for example "Full Body IK".
+	// Raises a script error if there is no solver at SolverIndex.
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API FString GetSolverName(int32 SolverIndex) const;
 
 	//
 	// SOLVERS C++ ONLY API
@@ -226,22 +329,33 @@ public:
 	// returns true if the goal has custom settings for the given solver
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API bool DoesSolverHaveCustomGoalSettings(const FName GoalName, int32 SolverIndex) const;
-	
+
+	// Get the Goals that have their own settings in the given Solver, in the order the Goals are listed.
+	// Only some solvers keep settings per Goal (Full Body IK does); for the others the list is empty.
+	// Raises a script error if there is no solver at SolverIndex.
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API TArray<FName> GetGoalsWithSettings(int32 SolverIndex) const;
+
+	// Get the global-space transform of the given Goal. This may be set by the user in the editor, or at runtime.
+	// Raises a script error, and returns the identity transform, if there is no Goal with that name.
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API FTransform GetGoalCurrentTransform(const FName GoalName) const;
+
+	// Set the Goal to the given global-space transform.
+	// Raises a script error, and changes nothing, if there is no Goal with that name.
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API void SetGoalCurrentTransform(const FName GoalName, const FTransform& Transform) const;
+
+	// Reset all Goals back to the transforms of the bones they are attached to (the same as Reset Goals in the editor).
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API void ResetGoalTransforms() const;
+
 	//
 	// GOALS C++ ONLY API
 	//
 	
 	// Get the index of the given Goal in the list of Goals. 
 	UE_API int32 GetGoalIndex(const FName InGoalName, const ENameCase CompareMethod = ENameCase::IgnoreCase) const;
-
-	// Get the global-space transform of the given Goal. This may be set by the user in the editor, or at runtime. 
-	UE_API FTransform GetGoalCurrentTransform(const FName GoalName) const;
-
-	// Set the Goal to the given transform. 
-	UE_API void SetGoalCurrentTransform(const FName GoalName, const FTransform& Transform) const;
-
-	// Reset all Goals back to their initial transforms. 
-	UE_API void ResetGoalTransforms() const;
 
 	// Reset initial goal transform 
 	UE_API void ResetInitialGoalTransforms() const;
@@ -268,12 +382,22 @@ public:
 	UE_API bool GetBoneExcluded(const FName BoneName) const;
 	
 	// Add settings to the given Bone/Solver. Does nothing if Bone already has settings in this Solver.
+	// Raises a script error if there is no solver at SolverIndex.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API bool AddBoneSetting(const FName BoneName, int32 SolverIndex) const;
 
 	// Remove settings for the given Bone/Solver. Does nothing if Bone doesn't have setting in this Solver.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API bool RemoveBoneSetting(const FName BoneName, int32 SolverIndex) const;
+
+	// Returns true if the given Bone has settings in any Solver. A Bone that is not in the skeleton has none.
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API bool DoesBoneHaveSettings(const FName BoneName) const;
+
+	// Get the Bones that have settings in the given Solver, in skeleton order.
+	// Raises a script error if there is no solver at SolverIndex.
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API TArray<FName> GetBonesWithSettings(int32 SolverIndex) const;
 
 	// Get the global-space retarget pose transform of the given Bone.
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
@@ -296,9 +420,6 @@ public:
 
 	// Returns true if settings for this Bone can be removed from the given Solver. 
 	UE_API bool CanRemoveBoneSetting(const FName BoneName, int32 SolverIndex) const;
-
-	// Returns true if the given Bone has any settings in any Solver. 
-	UE_API bool DoesBoneHaveSettings(const FName BoneName) const;
 
 	//
 	// RETARGETING PUBLIC/SCRIPTING API
@@ -333,19 +454,39 @@ public:
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API FName GetRetargetChainGoal(const FName ChainName) const;
 
-	// Get the End Bone name for the given Chain. 
+	// Get the Start Bone name for the given Chain.
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
     UE_API FName GetRetargetChainStartBone(const FName ChainName) const;
 
-	// Get the Start Bone name for the given Chain. 
+	// Get the End Bone name for the given Chain.
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
     UE_API FName GetRetargetChainEndBone(const FName ChainName) const;
 
-	// Get read-only access to the list of Chains. 
+	// Get read-only access to the list of Chains.
+	// In Python the start and end bones of a returned Chain are not attributes (only chain_name and ik_goal_name are):
+	// use GetRetargetChainStartBone() and GetRetargetChainEndBone() with the chain's name to read them.
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API const TArray<FBoneChain>& GetRetargetChains() const;
 
+	// Sort the Chains from root to tip, based on the Start Bone of each Chain. This does not change how retargeting behaves.
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API void SortRetargetChains() const;
+
+	// Move the given Chain to the given position in the list of Chains (0 is the first). This does not change how retargeting behaves.
+	// Raises a script error, and leaves the list as it was, if there is no Chain with that name or NewIndex is not a position in the list.
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API void MoveRetargetChain(const FName ChainName, const int32 NewIndex) const;
+
+	// Add a copy of the given Chain on the opposite side of the skeleton (the chain the editor's Mirror Chain makes), and return its name.
+	// The new Chain gets the mirrored name and bones and takes the Goal that is on its end bone. The solvers are not changed: the new Goal is not
+	// connected to any of them, so connect it with ConnectGoalToSolver() where it is needed.
+	// Raises a script error, and adds nothing, if there is no Chain with that name, the Chain is not valid or is in the center of the skeleton,
+	// or its bones have no mirrored equivalents.
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API FName MirrorRetargetChain(const FName ChainName) const;
+
 	// Set the Pelvis Bone of the retargeting (can only be one). 
+	// Raises a script error, and leaves the current Pelvis Bone as it was, if the bone is not in the skeleton. None clears it.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig", DisplayName="SetPelvisBone")
 	UE_API bool SetRetargetRoot(const FName RootBoneName) const;
 
@@ -354,6 +495,7 @@ public:
 	UE_API FName GetRetargetRoot() const;
 
 	// Set the bone used to store root motion for the skeleton (could be different from the root of the hierarchy).
+	// Raises a script error, and leaves the current bone as it was, if the bone is not in the skeleton. None clears it.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
 	UE_API bool SetRootMotionBone(const FName RootBoneName) const;
 
@@ -363,6 +505,8 @@ public:
 
 	// Analyse the skeleton to see if it matches a known template and automatically generates all retarget chains and sets the pelvis
 	// Returns true if a matching skeletal template was found and the retarget definition for it was applied.
+	// Returns false, and leaves the rig unchanged, if no template matched or the closest one has none of its chains on this skeleton
+	// (GetCharacterizationReport() says which template came closest and which bones were missing).
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API bool ApplyAutoGeneratedRetargetDefinition();
 
@@ -370,6 +514,26 @@ public:
 	// Returns true if a matching skeletal template was found and the FBIK setup for it was applied.
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
 	UE_API bool ApplyAutoFBIK();
+
+	// Same as ApplyAutoFBIK(), and also reports why it did not succeed (see FIKRigAutoFBIKReport::Outcome for the possible outcomes).
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API FIKRigAutoFBIKReport ApplyAutoFBIKWithReport();
+
+	// Analyse the skeleton the same way ApplyAutoGeneratedRetargetDefinition() does, but only report what it found: which template matched
+	// and how well, the bones that were missing, and the retarget definition it would apply. The rig is not changed.
+	// Raises a script error if the rig has no skeletal mesh.
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API FIKRigCharacterizationReport GetCharacterizationReport() const;
+
+	// Get a copy of the whole retarget definition: the root motion bone, the pelvis and every chain.
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API FRetargetDefinition GetRetargetDefinition() const;
+
+	// Replace the whole retarget definition, for example with one read from another rig using GetRetargetDefinition().
+	// Raises a script error, and leaves the rig as it was, if the root motion bone, the pelvis or the start or end bone of a chain is not in the skeleton
+	// (None is allowed), or if two chains have the same name.
+	UFUNCTION(meta = (PythonCallable), Category="IK Rig")
+	UE_API void ApplyRetargetDefinition(const FRetargetDefinition& RetargetDefinition) const;
 	
 	//
 	// RETARGETING C++ ONLY API
@@ -398,9 +562,6 @@ public:
 
 	// Get the name of the retarget chain that contains the given Goal. Returns NAME_None if Goal not in a Chain. 
 	UE_API FName GetRetargetChainFromGoal(const FName GoalName) const;
-
-	// Sorts the Chains from Root to tip based on the Start Bone of each Chain. 
-	UE_API void SortRetargetChains() const;
 
 	// Make unique name for a retargeting bone chain. Adds a numbered suffix to make it unique.
 	UE_API FName GetUniqueRetargetChainName(FName NameToMakeUnique) const;
