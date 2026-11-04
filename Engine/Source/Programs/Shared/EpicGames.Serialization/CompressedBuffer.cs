@@ -429,10 +429,19 @@ namespace EpicGames.Serialization
 					throw new Exception("Failed to compress content");
 				}
 
-				byte[] actualCompressedBlock = new byte[encodedSize];
-				Array.Copy(compressedBlock, actualCompressedBlock, encodedSize);
+				// Equal block sizes identify stored raw data in the compressed buffer format.
+				byte[] actualCompressedBlock;
+				if (encodedSize >= rawBlockSize)
+				{
+					actualCompressedBlock = bufferToCompress.ToArray();
+				}
+				else
+				{
+					actualCompressedBlock = new byte[encodedSize];
+					Array.Copy(compressedBlock, actualCompressedBlock, encodedSize);
+				}
 				compressedBlocks.Add(actualCompressedBlock);
-				compressedContentLength += (ulong)encodedSize;
+				compressedContentLength += (ulong)actualCompressedBlock.Length;
 			}
 			compressedContentLength += (uint)(sizeof(uint) * blockCount);
 
