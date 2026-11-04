@@ -12,17 +12,28 @@
 //   desktop tier's is fetched only by a desktop-tier player). At the end of engine init, before the startup map loads, the
 //   running tier's list is read and each pipeline is rebuilt (shaders from the shader library by hash, states from the
 //   recorded values) and handed to the RHI, which compiles it asynchronously during the load.
+// PSO cache: the engine's PSO cache files for the running shader format (<Project>/Content/PipelineCaches/<platform>/
+//   *_<shader format>*.upipelinecache: the cook's .stable.upipelinecache built from Build/<platform>/PipelineCaches/*.spc, or a
+//   recorded cache) are read too and replayed after the list. They name the same shaders and states, but no bind-group
+//   layouts, so each such pipeline is built with the layouts its shaders give with nothing bound (FWebGPUPrewarmDesc::
+//   bUnboundLayouts); an entry the list already holds is left to the list, whose recorded layouts are exact.
+//   -WasmPipelineListToPSOCache writes the list's render pipelines as a PSO cache (<Project>/Saved/PipelineCaches/
+//   <Project>_<shader format>.list.upipelinecache), to seed a project's PSO cache from a recorded list.
 // Report: every few seconds, the draws skipped because their pipeline was still compiling ("Wasm pipelines: ...").
 
 #include "CoreMinimal.h"
 #include "Dom/JsonObject.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
+#include "Misc/EngineVersion.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "PipelineFileCache.h"
 #include "PipelineStateCache.h"
 #include "RHI.h"
 #include "RHIShaderFormatDefinitions.inl"
@@ -47,6 +58,14 @@ namespace UE::WasmPage::PipelinePrewarm
 		TEXT("1 (default): at the end of engine init, compile the pipelines of the running tier's staged list ")
 		TEXT("(<Project>/Content/PipelinePrewarm-<shader format>.jsonl) before their first draw. 0: no prewarm (set it on the command line: ")
 		TEXT("-ini:Engine:[ConsoleVariables]:Wasm.PipelinePrewarm=0)"));
+
+	static int32 GPrewarmPSOCache = 1;
+	static FAutoConsoleVariableRef CVarPrewarmPSOCache(
+		TEXT("Wasm.PipelinePrewarmPSOCache"),
+		GPrewarmPSOCache,
+		TEXT("Which sources the pipeline prewarm reads (with Wasm.PipelinePrewarm=1). 1 (default): the staged list, then the ")
+		TEXT("engine's PSO cache files for the running shader format (<Project>/Content/PipelineCaches/<platform>/*.upipelinecache), ")
+		TEXT("leaving out the entries the list holds. 0: the list only. 2: the PSO cache only (to measure what it covers by itself)"));
 
 	static float GReportSeconds = 5.0f;
 	static FAutoConsoleVariableRef CVarReportSeconds(
@@ -114,7 +133,124 @@ namespace UE::WasmPage::PipelinePrewarm
 	struct FCounts
 	{
 		int32 Render = 0, Compute = 0, MissingShader = 0, Unusable = 0;
+		/** PSO cache entries: queued, already in the list, shaders not in this build, and left out (compute, or stages and
+		 *  states the web RHI has no pipeline for) */
+		int32 PSORender = 0, PSODuplicate = 0, PSOMissingShader = 0, PSOUnusable = 0;
+		/** The list's pipelines by content (DescKey), so the PSO cache leaves those to the list's exact layouts */
+		TSet<uint32> Keys;
+		/** -WasmPipelineListToPSOCache: the list's render pipelines as PSO cache entries, written after the replay */
+		TSet<FPipelineCacheFileFormatPSO> Exported;
 	};
+
+	/** A WGPUTextureFormat back to a pixel format (and the sRGB flag) that the RHI gives it: the first in EPixelFormat order,
+	 *  which WebGPUTextureFormatFor maps to the same format again */
+	static bool PixelFormatFor(uint32 Format, EPixelFormat& OutFormat, ETextureCreateFlags& OutFlags)
+	{
+		static const TMap<uint32, TPair<EPixelFormat, ETextureCreateFlags>> Inverse = []()
+		{
+			TMap<uint32, TPair<EPixelFormat, ETextureCreateFlags>> Map;
+			for (int32 Pixel = 1; Pixel < PF_MAX; ++Pixel)
+			{
+				for (const ETextureCreateFlags Flags : { TexCreate_None, TexCreate_SRGB })
+				{
+					const uint32 Mapped = WebGPUTextureFormatFor(EPixelFormat(Pixel), Flags);
+					if (Mapped != 0 && !Map.Contains(Mapped))
+					{
+						Map.Add(Mapped, { EPixelFormat(Pixel), Flags });
+					}
+				}
+			}
+			return Map;
+		}();
+		if (Format == 0)
+		{
+			OutFormat = PF_Unknown;
+			OutFlags = TexCreate_None;
+			return true;
+		}
+		const TPair<EPixelFormat, ETextureCreateFlags>* Found = Inverse.Find(Format);
+		if (Found)
+		{
+			OutFormat = Found->Key;
+			OutFlags = Found->Value;
+		}
+		return Found != nullptr;
+	}
+
+	/** -WasmPipelineListToPSOCache: one of the list's render pipelines as the engine's PSO cache holds it (the layouts are lost:
+	 *  the PSO cache has none), so the list can seed a project's PSO cache and the PSO cache path can be measured against it */
+	static void ExportToPSOCache(const FShaderHash& VS, const FShaderHash& PS, EPrimitiveType PrimitiveType, const FVertexDeclarationElementList& Elements,
+		const FBlendStateInitializerRHI& Blend, const FRasterizerStateInitializerRHI& Raster, const FDepthStencilStateInitializerRHI& Depth,
+		const FWebGPUPrewarmDesc& Desc, FCounts& Counts)
+	{
+		FPipelineCacheFileFormatPSO PSO;
+		PSO.Type = FPipelineCacheFileFormatPSO::DescriptorType::Graphics;
+		FPipelineCacheFileFormatPSO::GraphicsDescriptor& G = PSO.GraphicsDesc;
+		G.VertexShader = VS;
+		G.FragmentShader = PS;
+		G.GeometryShader = FShaderHash();
+		G.MeshShader = FShaderHash();
+		G.AmplificationShader = FShaderHash();
+		G.VertexDescriptor = Elements;
+		FPipelineCacheFileFormatPSO::SortVertexElements(G.VertexDescriptor);   // as the engine stores them
+		G.BlendState = Blend;
+		G.RasterizerState = Raster;
+		G.DepthStencilState = Depth;
+		for (int32 Target = 0; Target < MaxSimultaneousRenderTargets; ++Target)
+		{
+			G.RenderTargetFormats[Target] = PF_Unknown;
+			G.RenderTargetFlags[Target] = TexCreate_None;
+			if (Desc.ColorFormats.IsValidIndex(Target) && !PixelFormatFor(Desc.ColorFormats[Target], G.RenderTargetFormats[Target], G.RenderTargetFlags[Target]))
+			{
+				return;   // a format with no pixel format: not exported
+			}
+		}
+		G.RenderTargetsActive = uint32(FMath::Min(Desc.ColorFormats.Num(), int32(MaxSimultaneousRenderTargets)));
+		G.MSAASamples = Desc.SampleCount;
+		if (!PixelFormatFor(Desc.DepthFormat, G.DepthStencilFormat, G.DepthStencilFlags))
+		{
+			return;
+		}
+		G.DepthLoad = ERenderTargetLoadAction::ENoAction;
+		G.StencilLoad = ERenderTargetLoadAction::ENoAction;
+		G.DepthStore = ERenderTargetStoreAction::ENoAction;
+		G.StencilStore = ERenderTargetStoreAction::ENoAction;
+		G.PrimitiveType = PrimitiveType;
+		G.SubpassHint = 0;
+		G.SubpassIndex = 0;
+		G.MultiViewCount = 0;
+		G.bHasFragmentDensityAttachment = false;
+		G.bAllowVariableRateShading = false;
+		G.ShadingRate = EVRSShadingRate::VRSSR_1x1;
+		G.bDepthBounds = false;
+		Counts.Exported.Add(PSO);
+	}
+
+	/** A pipeline's content as the RHI keys it, less the layouts (which the PSO cache does not hold): the shaders, the states,
+	 *  the vertex elements (in the RHI's hash order: stream, offset, attribute), the primitive type and the pass formats */
+	static uint32 DescKey(const FShaderHash& VS, const FShaderHash& PS, EPrimitiveType PrimitiveType, const FVertexDeclarationElementList& Elements,
+		const FBlendStateInitializerRHI& Blend, const FRasterizerStateInitializerRHI& Raster, const FDepthStencilStateInitializerRHI& Depth,
+		const FWebGPUPrewarmDesc& Desc)
+	{
+		uint32 Key = FCrc::MemCrc32(&VS, sizeof(VS));
+		Key = FCrc::MemCrc32(&PS, sizeof(PS), Key);
+		const uint32 Words[6] = { uint32(PrimitiveType), GetTypeHash(Blend), GetTypeHash(Raster), GetTypeHash(Depth), Desc.DepthFormat, Desc.SampleCount };
+		Key = FCrc::MemCrc32(Words, sizeof(Words), Key);
+		Key = FCrc::MemCrc32(Desc.ColorFormats.GetData(), Desc.ColorFormats.Num() * sizeof(uint32), Key);
+		FVertexDeclarationElementList Sorted = Elements;
+		Sorted.Sort([](const FVertexElement& A, const FVertexElement& B)
+		{
+			if (A.StreamIndex != B.StreamIndex) { return A.StreamIndex < B.StreamIndex; }
+			if (A.Offset != B.Offset) { return A.Offset < B.Offset; }
+			return A.AttributeIndex < B.AttributeIndex;
+		});
+		for (const FVertexElement& E : Sorted)
+		{
+			const uint32 Element[6] = { E.StreamIndex, E.Offset, uint32(E.Type), E.AttributeIndex, E.Stride, E.bUseInstanceIndex };
+			Key = FCrc::MemCrc32(Element, sizeof(Element), Key);
+		}
+		return Key;
+	}
 
 	/** Render thread: one recorded render pipeline rebuilt and handed to the RHI */
 	static void PrewarmRender(const TSharedPtr<FJsonObject>& Line, FCounts& Counts)
@@ -238,9 +374,71 @@ namespace UE::WasmPage::PipelinePrewarm
 			Desc.LayoutWords[Stage] = StageWords(Line, TEXT("layouts"), Stage);
 			AddStoragePairs(StageWords(Line, TEXT("storage"), Stage), Desc.StorageFormats[Stage]);
 		}
+		Counts.Keys.Add(DescKey(VSHash, PSHash, Init.PrimitiveType, Elements, BlendInit, RasterInit, DepthInit, Desc));
+		static const bool bExport = FParse::Param(FCommandLine::Get(), TEXT("WasmPipelineListToPSOCache"));
+		if (bExport)
+		{
+			ExportToPSOCache(VSHash, PSHash, Init.PrimitiveType, Elements, BlendInit, RasterInit, DepthInit, Desc, Counts);
+		}
 		// The prewarm keeps the shaders and states alive until the RHI's executor has run it
 		WebGPUPrewarmRenderPipeline(Desc);
 		++Counts.Render;
+	}
+
+	/** Render thread: one graphics entry of the engine's PSO cache handed to the RHI with unbound layouts, unless the list
+	 *  holds the same pipeline */
+	static void PrewarmFromPSOCache(const FPipelineCacheFileFormatPSO& PSO, FCounts& Counts)
+	{
+		const FPipelineCacheFileFormatPSO::GraphicsDescriptor& G = PSO.GraphicsDesc;
+		// The web RHI makes render pipelines of a vertex and an optional pixel shader, without multiview or variable rate shading
+		if (PSO.Type != FPipelineCacheFileFormatPSO::DescriptorType::Graphics || G.VertexShader.IsZero() || !G.GeometryShader.IsZero()
+			|| !G.MeshShader.IsZero() || !G.AmplificationShader.IsZero() || G.MultiViewCount > 1 || G.RenderTargetsActive > uint32(MaxSimultaneousRenderTargets))
+		{
+			++Counts.PSOUnusable;
+			return;
+		}
+		FWebGPUPrewarmDesc Desc;
+		Desc.bUnboundLayouts = true;
+		for (uint32 Target = 0; Target < G.RenderTargetsActive; ++Target)
+		{
+			const uint32 Format = WebGPUTextureFormatFor(G.RenderTargetFormats[Target], G.RenderTargetFlags[Target]);
+			if (Format == 0)
+			{
+				++Counts.PSOUnusable;   // a target format the device has no texture format for: no draw has this pass
+				return;
+			}
+			Desc.ColorFormats.Add(Format);
+		}
+		Desc.DepthFormat = WebGPUTextureFormatFor(G.DepthStencilFormat, G.DepthStencilFlags);
+		Desc.SampleCount = FMath::Max(1u, G.MSAASamples);
+		const FBlendStateInitializerRHI& BlendInit = G.BlendState;
+		const FRasterizerStateInitializerRHI RasterInit = G.RasterizerState;
+		const FDepthStencilStateInitializerRHI& DepthInit = G.DepthStencilState;
+		bool bAlreadySet = false;
+		Counts.Keys.Add(DescKey(G.VertexShader, G.FragmentShader, G.PrimitiveType, G.VertexDescriptor, BlendInit, RasterInit, DepthInit, Desc), &bAlreadySet);
+		if (bAlreadySet)
+		{
+			++Counts.PSODuplicate;   // the list's line has the recorded layouts
+			return;
+		}
+
+		FVertexShaderRHIRef VS = FShaderCodeLibrary::CreateVertexShader(GMaxRHIShaderPlatform, G.VertexShader);
+		FPixelShaderRHIRef PS = G.FragmentShader.IsZero() ? FPixelShaderRHIRef() : FShaderCodeLibrary::CreatePixelShader(GMaxRHIShaderPlatform, G.FragmentShader);
+		if (!VS || (!G.FragmentShader.IsZero() && !PS))
+		{
+			++Counts.PSOMissingShader;   // not in this build's shader library (a cache from another cook)
+			return;
+		}
+		FGraphicsPipelineStateInitializer& Init = Desc.Init;
+		Init.BoundShaderState.VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(G.VertexDescriptor);
+		Init.BoundShaderState.VertexShaderRHI = VS;
+		Init.BoundShaderState.PixelShaderRHI = PS;
+		Init.PrimitiveType = G.PrimitiveType;
+		Init.BlendState = RHICreateBlendState(BlendInit);
+		Init.RasterizerState = RHICreateRasterizerState(RasterInit);
+		Init.DepthStencilState = RHICreateDepthStencilState(DepthInit);
+		WebGPUPrewarmRenderPipeline(Desc);
+		++Counts.PSORender;
 	}
 
 	/** Render thread: one recorded compute pipeline rebuilt and handed to the RHI */
@@ -274,15 +472,18 @@ namespace UE::WasmPage::PipelinePrewarm
 		TArray<FShaderHash> Preloaded;   // each holds a preload reference until the pipelines are built
 		int32 OtherLevers = 0;
 		double StartSeconds = 0.0;
+		TArray<FPipelineCacheFileFormatPSO> PSOs;   // the PSO cache files' graphics entries, replayed after the list
+		int32 PSOFiles = 0;
 	};
 	/** Set once a prewarm was queued: the RHI's prewarm statistics are logged once its render pipelines have compiled */
 	static std::atomic<bool> GPrewarmQueued{false};
+	/** Set when PSO cache entries were queued: the statistics are logged once more later, with how many a draw has used */
+	static std::atomic<bool> GPSOCacheQueued{false};
+	static double GPSOStatsAt = 0.0;   // game thread
 
-
-	static void PreloadHash(const FString& Hex, FReplay& Replay, TSet<FShaderHash>& Seen)
+	static void PreloadShaderHash(const FShaderHash& Hash, FReplay& Replay, TSet<FShaderHash>& Seen)
 	{
-		FShaderHash Hash;
-		if (!Hex.IsEmpty() && ParseShaderHash(Hex, Hash) && !Seen.Contains(Hash))
+		if (!Hash.IsZero() && !Seen.Contains(Hash))
 		{
 			Seen.Add(Hash);
 			// The shader library creates a shader only from a preloaded group (FIoStoreShaderCodeArchive::CreateShader); a
@@ -291,6 +492,63 @@ namespace UE::WasmPage::PipelinePrewarm
 			{
 				Replay.Preloaded.Add(Hash);
 			}
+		}
+	}
+
+	static void PreloadHash(const FString& Hex, FReplay& Replay, TSet<FShaderHash>& Seen)
+	{
+		FShaderHash Hash;
+		if (!Hex.IsEmpty() && ParseShaderHash(Hex, Hash))
+		{
+			PreloadShaderHash(Hash, Replay, Seen);
+		}
+	}
+
+	/** The engine's PSO cache files for this shader format: the cook's stable caches and recorded ones, as UAT stages them */
+	static void LoadPSOCaches(FReplay& Replay, TSet<FShaderHash>& Seen)
+	{
+		const FString Dir = FPaths::ProjectContentDir() / TEXT("PipelineCaches") / ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName());
+		TArray<FString> Files;
+		IFileManager::Get().FindFiles(Files, *(Dir / TEXT("*.upipelinecache")), true, false);
+		// The names the cook and this driver write, also opened directly: a loose file served by the page's fetch backend may be
+		// missing from a directory listing
+		for (const TCHAR* Library : { FApp::GetProjectName(), TEXT("Global") })
+		{
+			for (const TCHAR* Kind : { TEXT("stable"), TEXT("list") })
+			{
+				const FString Name = FString::Printf(TEXT("%s_%s.%s.upipelinecache"), Library, *Replay.ShaderFormat, Kind);
+				if (!Files.Contains(Name) && IFileManager::Get().FileExists(*(Dir / Name)))
+				{
+					Files.Add(Name);
+				}
+			}
+		}
+		Files.Sort();
+		const FString FormatTag = TEXT("_") + Replay.ShaderFormat;
+		TSet<FPipelineCacheFileFormatPSO> PSOs;
+		for (const FString& File : Files)
+		{
+			// <library>_<shader format>.stable.upipelinecache (the cook), or a recorded cache named for its shader format
+			const int32 At = File.Find(FormatTag, ESearchCase::CaseSensitive);
+			const TCHAR After = At != INDEX_NONE && At + FormatTag.Len() < File.Len() ? File[At + FormatTag.Len()] : TCHAR('_');
+			if (At == INDEX_NONE || FChar::IsAlnum(After) || After == TCHAR('_'))
+			{
+				continue;   // another shader format (SF_WEBGPU_ES3_1 against SF_WEBGPU_SM5 and so on)
+			}
+			if (FPipelineFileCacheManager::LoadPipelineFileCacheInto(Dir / File, PSOs))
+			{
+				++Replay.PSOFiles;
+			}
+		}
+		Replay.PSOs.Reserve(PSOs.Num());
+		for (const FPipelineCacheFileFormatPSO& PSO : PSOs)
+		{
+			if (PSO.Type == FPipelineCacheFileFormatPSO::DescriptorType::Graphics)
+			{
+				PreloadShaderHash(PSO.GraphicsDesc.VertexShader, Replay, Seen);
+				PreloadShaderHash(PSO.GraphicsDesc.FragmentShader, Replay, Seen);
+			}
+			Replay.PSOs.Add(PSO);
 		}
 	}
 
@@ -307,10 +565,9 @@ namespace UE::WasmPage::PipelinePrewarm
 		Replay->StartSeconds = FPlatformTime::Seconds();
 		const FString Path = ListPath(Replay->ShaderFormat);
 		TArray<FString> Texts;
-		if (!FFileHelper::LoadFileToStringArray(Texts, *Path))
+		if (GPrewarmPSOCache != 2 && !FFileHelper::LoadFileToStringArray(Texts, *Path))
 		{
 			UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: no list for %s (%s)"), *Replay->ShaderFormat, *Path);
-			return;
 		}
 		TSet<FShaderHash> Seen;
 		for (const FString& Text : Texts)
@@ -334,8 +591,21 @@ namespace UE::WasmPage::PipelinePrewarm
 			}
 			Replay->Lines.Add(MoveTemp(Line));
 		}
+		if (GPrewarmPSOCache != 0)
+		{
+			LoadPSOCaches(*Replay, Seen);
+		}
+		if (Replay->Lines.Num() == 0 && Replay->PSOs.Num() == 0)
+		{
+			return;
+		}
 		UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %d pipelines in the list, %d shaders preloading"),
 			*Replay->ShaderFormat, Replay->Lines.Num(), Replay->Preloaded.Num());
+		if (GPrewarmPSOCache != 0)
+		{
+			UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %d PSO cache entries in %d files"),
+				*Replay->ShaderFormat, Replay->PSOs.Num(), Replay->PSOFiles);
+		}
 		// Built on the render thread right away: the startup map loads on the game thread next, with no frame in between, so
 		// the render thread waits for the shader reads while the game thread loads the map, and the browser compiles the
 		// pipelines during the load
@@ -354,6 +624,19 @@ namespace UE::WasmPage::PipelinePrewarm
 					PrewarmRender(Line, Counts);
 				}
 			}
+			for (const FPipelineCacheFileFormatPSO& PSO : Replay->PSOs)
+			{
+				PrewarmFromPSOCache(PSO, Counts);
+			}
+			if (Counts.Exported.Num() > 0)
+			{
+				// <Project>/Saved/PipelineCaches/<Project>_<shader format>.list.upipelinecache: staged in Content/PipelineCaches/<platform>/
+				// it is read as a PSO cache; ShaderPipelineCacheTools expands it with the cook's stable keys into a .spc
+				const FString Out = FPaths::ProjectSavedDir() / TEXT("PipelineCaches") / FString::Printf(TEXT("%s_%s.list.upipelinecache"), FApp::GetProjectName(), *Replay->ShaderFormat);
+				const bool bSaved = FPipelineFileCacheManager::SavePipelineFileCacheFrom(FEngineVersion::Current().GetChangelist(), GMaxRHIShaderPlatform, Out, Counts.Exported);
+				UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %d of the list's render pipelines written as a PSO cache to %s%s"),
+					Counts.Exported.Num(), *Out, bSaved ? TEXT("") : TEXT(" (failed)"));
+			}
 			// The pipelines hold their shaders now; the library keeps them as long as something does
 			for (const FShaderHash& Hash : Replay->Preloaded)
 			{
@@ -362,6 +645,12 @@ namespace UE::WasmPage::PipelinePrewarm
 			UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %d render and %d compute pipelines queued in %.1f ms, %.2f s after engine init (%d shaders not in this build, %d unusable lines, %d lines under other levers)"),
 				*Replay->ShaderFormat, Counts.Render, Counts.Compute, (FPlatformTime::Seconds() - Start) * 1000.0, FPlatformTime::Seconds() - Replay->StartSeconds,
 				Counts.MissingShader, Counts.Unusable, Replay->OtherLevers);
+			if (Replay->PSOs.Num() > 0)
+			{
+				UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %d render pipelines queued from the PSO cache with unbound layouts (%d already in the list, %d shaders not in this build, %d entries left out: compute, or stages the web RHI has no pipeline for)"),
+					*Replay->ShaderFormat, Counts.PSORender, Counts.PSODuplicate, Counts.PSOMissingShader, Counts.PSOUnusable);
+				GPSOCacheQueued = Counts.PSORender > 0;
+			}
 			GPrewarmQueued = true;
 		});
 	}
@@ -376,6 +665,14 @@ namespace UE::WasmPage::PipelinePrewarm
 			GPrewarmQueued = false;
 			int32 Queued = 0, Created = 0, Skipped = 0;
 			WebGPUPrewarmStats(Queued, Created, Skipped);   // logs "WebGPU prewarm: ..."
+			GPSOStatsAt = GPSOCacheQueued ? FPlatformTime::Seconds() + 30.0 : 0.0;
+		}
+		// PSO cache entries: how many of their pipelines draws have used, 30 s after they compiled (the rest compiled for nothing)
+		if (GPSOStatsAt > 0.0 && FPlatformTime::Seconds() >= GPSOStatsAt)
+		{
+			GPSOStatsAt = 0.0;
+			int32 Queued = 0, Created = 0, Skipped = 0;
+			WebGPUPrewarmStats(Queued, Created, Skipped);
 		}
 	}
 

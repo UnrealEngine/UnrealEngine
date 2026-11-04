@@ -23,7 +23,19 @@ struct FWebGPUPrewarmDesc
 	/** UE59 R5: each stage's storage texture formats as recorded ("storage" in the warm-list line: (binding, WGPUTextureFormat)
 	 *  pairs); they pick the module variant, as for compute. Empty for a list recorded before them */
 	TArray<TPair<uint32, uint32>> StorageFormats[2];
+	/** A pipeline from the engine's PSO cache (.upipelinecache), which holds no bind-group layouts: each stage takes the layout
+	 *  its shader gives with nothing bound, and Signatures, LayoutWords and StorageFormats are not read. A draw that binds
+	 *  otherwise (depth or unfilterable textures) has another key and makes its own pipeline, so such an entry can only waste
+	 *  a compile, never change a draw. A stage with a storage texture (whose format only a binding gives) skips the entry */
+	bool bUnboundLayouts = false;
 };
+
+#define WEBGPU_HAS_UNBOUND_PREWARM 1   // FWebGPUPrewarmDesc::bUnboundLayouts and WebGPUTextureFormatFor
+
+/** The WGPUTextureFormat (as uint32) the RHI gives a texture of this pixel format and these creation flags (TexCreate_SRGB
+ *  picks the sRGB format where there is one), so a PSO cache's render target and depth formats name the pass formats a draw
+ *  has; 0 (undefined) for PF_Unknown and formats the device has no texture format for */
+WEBGPURHI_API uint32 WebGPUTextureFormatFor(EPixelFormat Format, ETextureCreateFlags Flags);
 
 /** Queues the pipeline's async creation on the executor (counted in r.WebGPU.PendingPipelines while it compiles). Skipped
  *  when its layouts, built with nothing bound, differ from the recorded signatures */
@@ -48,7 +60,9 @@ WEBGPURHI_API void WebGPUPrewarmComputePipeline(const FWebGPUComputePrewarmDesc&
 /** -WebGPUPipelineRecord: the JSON lines recorded since the last call, one per new render or compute pipeline */
 WEBGPURHI_API void WebGPUTakeRecordedPipelines(TArray<FString>& OutLines);
 
-/** Prewarms queued, created (a new cache entry) and skipped (no shader module, or a layout mismatch) */
+/** Prewarms queued, created (a new cache entry) and skipped (no shader module, or a layout mismatch). The log line also counts
+ *  the entries with unbound layouts (bUnboundLayouts): queued, created, skipped for a storage texture, and how many of the
+ *  pipelines they created a draw has used so far (the rest were compiled for nothing) */
 WEBGPURHI_API void WebGPUPrewarmStats(int32& OutQueued, int32& OutCreated, int32& OutSkipped);
 
 /** w163: render and compute pipelines still compiling asynchronously, readable from any thread. The cvars
