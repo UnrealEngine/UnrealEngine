@@ -110,7 +110,8 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 			const uint32 Width = CopyInfo.Size.X > 0 ? uint32(CopyInfo.Size.X) : uint32(FMath::Max(SourceDesc.Extent.X >> SourceMip, 1));
 			const uint32 Height = CopyInfo.Size.Y > 0 ? uint32(CopyInfo.Size.Y) : uint32(FMath::Max(SourceDesc.Extent.Y >> SourceMip, 1));
 			const uint32 Columns = FMath::DivideAndRoundUp<uint32>(Width, Info.BlockSizeX), Rows = FMath::DivideAndRoundUp<uint32>(Height, Info.BlockSizeY);
-			const uint32 TightPitch = Columns * Info.BlockBytes, Pitch = Align(TightPitch, 256u);
+			// rows as the WebGPU texture stores them (A8 as RGBA8, unorm16 as 32-bit floats: wider than UE's), handed out in UE's
+			const uint32 TightPitch = Columns * Info.BlockBytes, Pitch = Align(Columns * WebGPUStoredBlockBytes(SourceDesc.Format), 256u);
 			WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
 			Desc.size = uint64(Pitch) * Rows;
 			Desc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
@@ -120,7 +121,8 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 			WGPUTexelCopyTextureInfo From = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
 			From.texture = Source->GetTexture();
 			From.mipLevel = SourceMip;
-			From.origin = { uint32(CopyInfo.SourcePosition.X), uint32(CopyInfo.SourcePosition.Y), CopyInfo.SourceSliceIndex };
+			// a 3D source's depth slice is SourcePosition.Z (VerifyTextureContents reads each slice so); an array's is the slice index
+			From.origin = { uint32(CopyInfo.SourcePosition.X), uint32(CopyInfo.SourcePosition.Y), SourceDesc.IsTexture3D() ? uint32(CopyInfo.SourcePosition.Z) : CopyInfo.SourceSliceIndex };
 			WGPUTexelCopyBufferInfo To = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
 			To.buffer = Staging;
 			To.layout.bytesPerRow = Pitch;
@@ -132,8 +134,8 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 			// readers (staging surfaces: engine screenshots) would see red and blue swapped
 			const bool bSwapRB = Source->bIsBackBuffer && Source->Viewport && Source->Viewport->SurfaceFormat == WGPUTextureFormat_RGBA8Unorm
 				&& SourceDesc.Format == PF_B8G8R8A8;
-			struct FMapRequest { TRefCountPtr<FWebGPUTexture> Keep; WGPUBuffer Staging; uint32 Rows, TightPitch, Pitch, Generation; bool bSwapRB; };
-			FMapRequest* Request = new FMapRequest{ Dest, Staging, Rows, TightPitch, Pitch, Generation, bSwapRB };
+			struct FMapRequest { TRefCountPtr<FWebGPUTexture> Keep; WGPUBuffer Staging; uint32 Rows, TightPitch, Pitch, Generation, Columns; EPixelFormat Format; bool bSwapRB; };
+			FMapRequest* Request = new FMapRequest{ Dest, Staging, Rows, TightPitch, Pitch, Generation, Columns, SourceDesc.Format, bSwapRB };
 			GWebGPUExecutor.BeginAsync();
 			WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
 			Callback.mode = WGPUCallbackMode_AllowSpontaneous;
@@ -148,7 +150,7 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 					const uint8* Mapped = static_cast<const uint8*>(wgpuBufferGetConstMappedRange(Map->Staging, 0, WGPU_WHOLE_MAP_SIZE));
 					for (uint32 Row = 0; Row < Map->Rows; ++Row)
 					{
-						FMemory::Memcpy(Owner->ReadbackBytes.GetData() + uint64(Row) * Map->TightPitch, Mapped + uint64(Row) * Map->Pitch, Map->TightPitch);
+						WebGPUStoredToTexels(Map->Format, Mapped + uint64(Row) * Map->Pitch, Owner->ReadbackBytes.GetData() + uint64(Row) * Map->TightPitch, Map->Columns);
 					}
 					if (Map->bSwapRB)
 					{
@@ -192,11 +194,12 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 			WGPUTexelCopyTextureInfo From = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
 			From.texture = Source->GetTexture();
 			From.mipLevel = SourceMip;
-			From.origin = { uint32(CopyInfo.SourcePosition.X), uint32(CopyInfo.SourcePosition.Y), SourceDesc.IsTexture3D() ? uint32(CopyInfo.SourcePosition.Z) : CopyInfo.SourceSliceIndex };
+			// with NumMips > 1 the positions are mip 0's too, halved for each further mip (as the size; as D3D12)
+			From.origin = { uint32(CopyInfo.SourcePosition.X >> Mip), uint32(CopyInfo.SourcePosition.Y >> Mip), SourceDesc.IsTexture3D() ? uint32(CopyInfo.SourcePosition.Z >> Mip) : CopyInfo.SourceSliceIndex };
 			WGPUTexelCopyTextureInfo To = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
 			To.texture = Dest->GetTexture();
 			To.mipLevel = CopyInfo.DestMipIndex + Mip;
-			To.origin = { uint32(CopyInfo.DestPosition.X), uint32(CopyInfo.DestPosition.Y), Dest->GetDesc().IsTexture3D() ? uint32(CopyInfo.DestPosition.Z) : CopyInfo.DestSliceIndex };
+			To.origin = { uint32(CopyInfo.DestPosition.X >> Mip), uint32(CopyInfo.DestPosition.Y >> Mip), Dest->GetDesc().IsTexture3D() ? uint32(CopyInfo.DestPosition.Z >> Mip) : CopyInfo.DestSliceIndex };
 			// Compressed formats copy whole blocks: a mip smaller than a block copies its one (physical) block
 			const FPixelFormatInfo& Block = GPixelFormats[SourceDesc.Format];
 			const FPixelFormatInfo& DestBlock = GPixelFormats[Dest->GetDesc().Format];
