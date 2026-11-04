@@ -1,0 +1,11 @@
+# Copyright Epic Games, Inc. All Rights Reserved.
+
+using { /Verse.org/Tests/VerseTestScriptCmd }
+
+WriteThenFail()<transacts>:void =
+    if (StackRollback.WriteStackInt(42), false?) {}
+
+verse_vm_only{
+assert:
+    StackRollback.WithStackInt(WriteThenFail) = 0
+} #verse_vm_only

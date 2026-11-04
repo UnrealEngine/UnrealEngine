@@ -121,13 +121,17 @@ void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 
 	if (AutoRTFM::IsTransactional())
 	{
-		SetupAndRun();
+		// Any new transactions started and completed in this scope must log and roll back writes to the
+		// stack outside of EnterVM. Starting the range here does include some VM stack memory from
+		// outside of the transaction, but we should not be writing transactionally to that memory
+		// anyway, and there is no smaller range that still includes all of the transaction's VM exits.
+		AutoRTFM::ForTheRuntime::WithScopedTransactionStack(SetupAndRun);
 	}
 	else
 	{
 		// `NativeContext.Start` calls `AutoRTFM::StartTransaction()`
 		// which can't start a new transaction stack, so we need to make one first.
-		AutoRTFM::TransactThenOpen([&] { SetupAndRun(); });
+		AutoRTFM::TransactThenOpen(SetupAndRun);
 	}
 
 	if (bTopLevel)

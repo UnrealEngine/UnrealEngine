@@ -69,6 +69,13 @@ public:
 
 	ETransactionStatus CallClosedNest(void (*ClosedFunction)(void* Arg), void* Arg);
 
+	// Set the stack start to be used for new unscoped transactions, and return
+	// the previous boundary. See AutoRTFM::ForTheRuntime::WithScopedTransactionStack.
+	void* PushStackStart(void* TransactionStackStart);
+
+	// Restores the stack start returned by the matching PushStackStart().
+	void PopStackStart(void* Previous);
+
 	// Begins an unscoped transaction.
 	// It is common for a transaction to be started and then immediately aborted
 	// without actually being used. As a performance optimization,
@@ -282,6 +289,10 @@ private:
 	FPools& Pools;
 	FAutoRTFMMetrics& Metrics;
 	const FStackRange ThreadStackRange;
+
+	// The stack start used for new unscoped transactions.
+	// Set by WithScopedTransactionStack for all calls to StartTransaction within its scope.
+	void* CurrentStackStart = nullptr;
 
 	// We defer allocating FTransactions at the top of the transaction stack.
 	// This allows us to make starting a transaction in the open a load, some math, and a store.

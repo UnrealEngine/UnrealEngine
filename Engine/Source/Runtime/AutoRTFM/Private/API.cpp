@@ -628,6 +628,16 @@ extern "C" void autortfm_cascading_retry_transaction() noexcept
 	}
 }
 
+extern "C" void* autortfm_push_stack_start(void* TransactionStackStart) noexcept
+{
+	return FContext::Get()->PushStackStart(TransactionStackStart);
+}
+
+extern "C" void autortfm_pop_stack_start(void* PreviousStackStart) noexcept
+{
+	FContext::Get()->PopStackStart(PreviousStackStart);
+}
+
 extern "C" void autortfm_start_transaction() noexcept
 {
 	AutoRTFM::GetTransactingContext("autortfm_start_transaction")->StartTransaction();

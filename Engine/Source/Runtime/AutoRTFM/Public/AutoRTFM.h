@@ -1291,6 +1291,19 @@ UE_AUTORTFM_API bool ShouldRetryNonNestedTransactions();
 // Returns true if we should also retry nested transactions.
 UE_AUTORTFM_API bool ShouldRetryNestedTransactionsToo();
 
+// Set the stack range to be used by any unscoped transactions started within this scope.
+//
+// New unscoped transactions (started with AutoRTFM::StartTransaction) will log writes to stack
+// memory outside of this scope. They must also be committed or aborted within this scope.
+template <typename FunctorType>
+AUTORTFM_DISABLE UE_AUTORTFM_FORCEINLINE void WithScopedTransactionStack(const FunctorType& Functor)
+{
+	char TransactionStackStart;
+	void* PreviousStackStart = autortfm_push_stack_start(&TransactionStackStart);
+	Functor();
+	autortfm_pop_stack_start(PreviousStackStart);
+}
+
 // Reserved for future.
 UE_AUTORTFM_CRITICAL_INLINE void RecordOpenRead(void const*, size_t) {}
 

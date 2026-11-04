@@ -299,6 +299,25 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_cascading_retry_transaction() AUTORTFM
 #endif
 
 #if UE_AUTORTFM_ENABLED
+	AUTORTFM_DISABLE UE_AUTORTFM_API void* autortfm_push_stack_start(void* TransactionStackStart) AUTORTFM_NOEXCEPT;
+#else
+UE_AUTORTFM_CRITICAL_INLINE void* autortfm_push_stack_start(void* TransactionStackStart) AUTORTFM_NOEXCEPT
+{
+	UE_AUTORTFM_UNUSED(TransactionStackStart);
+	return 0;
+}
+#endif
+
+#if UE_AUTORTFM_ENABLED
+	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_pop_stack_start(void* PreviousStackStart) AUTORTFM_NOEXCEPT;
+#else
+UE_AUTORTFM_CRITICAL_INLINE void autortfm_pop_stack_start(void* PreviousStackStart) AUTORTFM_NOEXCEPT
+{
+	UE_AUTORTFM_UNUSED(PreviousStackStart);
+}
+#endif
+
+#if UE_AUTORTFM_ENABLED
 	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_start_transaction() AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE void autortfm_start_transaction() AUTORTFM_NOEXCEPT {}

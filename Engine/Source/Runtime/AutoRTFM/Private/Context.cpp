@@ -227,6 +227,27 @@ FContext::~FContext()
 	Active = Parent;
 }
 
+void* FContext::PushStackStart(void* TransactionStackStart)
+{
+	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
+	AUTORTFM_ASSERT(Stack.Contains(TransactionStackStart));
+	AUTORTFM_ASSERT(CurrentStackStart == nullptr || TransactionStackStart <= CurrentStackStart);
+
+	// Deferred transactions were started with the previous stack start.
+	MaterializeDeferredTransactions();
+
+	void* PreviousStackStart = CurrentStackStart;
+	CurrentStackStart = TransactionStackStart;
+	return PreviousStackStart;
+}
+
+void FContext::PopStackStart(void* PreviousStackStart)
+{
+	AUTORTFM_ASSERT(PreviousStackStart == nullptr || CurrentStackStart <= PreviousStackStart);
+
+	CurrentStackStart = PreviousStackStart;
+}
+
 void FContext::StartTransaction()
 {
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
@@ -246,9 +267,17 @@ void FContext::MaterializeDeferredTransactions()
 		AUTORTFM_ENSURE_MSG(CurrentMaterializedTransaction,
 			"FContext::MaterializeDeferredTransactions() can only be called within a scoped transaction");
 		NumDeferredTransactions = 0;
+
+		FStackRange StackRange = CurrentMaterializedTransaction->GetStackRange();
+		if (CurrentStackStart != nullptr)
+		{
+			// Use the value from the innermost Transact or WithScopedTransactionStack, whichever is closer.
+			StackRange.High = std::min(StackRange.High, CurrentStackStart);
+		}
+
 		for (uint64_t I = 0; I < NumToAllocate; ++I)
 		{
-			PushTransaction(CurrentMaterializedTransaction->GetStackRange());
+			PushTransaction(StackRange);
 		}
 	}
 }
