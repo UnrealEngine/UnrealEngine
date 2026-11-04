@@ -52,8 +52,9 @@ static const FName NAME_SF_WEBGPU_SM5(TEXT("SF_WEBGPU_SM5"));
 // atomics are named in the stub; ...08: compute shaders over the per-stage storage buffer limit read some read-only arrays
 // through one gathered binding; ...09: a Tint that cannot run fails the compile instead of making a stub, and stubs keep the
 // shader's parameter map, resource table and resource counts; ...0A: the version includes this tier's Tint (by content),
-// so a new Tint recompiles these shaders
-static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A00000000A");
+// so a new Tint recompiles these shaders; ...0B: fragment inputs' interpolation decorations are normalized (none on
+// built-ins, Flat on integers)
+static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A00000000B");
 // Change to recompile every SF_WEBGPU_SM5 shader (and only those); ...04: dual-source blending slots; ...05: as ES3_1's ...07;
 // ...06: as ES3_1's ...08; ...07: as ES3_1's ...09;
 // ...08: PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS follows CFLAG_WaveOperations (wave helpers on)
@@ -1527,6 +1528,117 @@ namespace WGSL
 		return Arrays.Num();
 	}
 
+	/**
+	 * Interpolation decorations as Tint and Vulkan's validation rules want them, in fragment shaders:
+	 * - DXC keeps HLSL interpolation modifiers on system values (a noperspective SV_Position, for example) as NoPerspective,
+	 *   Centroid or Sample on the built-in input. WGSL allows interpolation attributes only on inputs with a location, and Tint
+	 *   stops with an internal compiler error. A built-in's value does not depend on them (the fragment position is always in
+	 *   window coordinates), so they are dropped from built-ins.
+	 * - An integer fragment input must be Flat (VUID-StandaloneSpirv-Flat-04744), built-ins such as SV_SampleIndex included;
+	 *   Tint validates the module and rejects one without it. The missing Flat is added (integers are not interpolated).
+	 * Returns the number of decorations dropped or added.
+	 */
+	int32 NormalizeFragmentInterpolation(TArray<uint32>& Spirv)
+	{
+		constexpr uint32 OpEntryPoint = 15, OpTypeInt = 21, OpTypeVector = 23, OpTypePointer = 32, OpVariable = 59, OpDecorate = 71;
+		constexpr uint32 ExecutionModelFragment = 4, StorageClassInput = 1;
+		constexpr uint32 DecorationBuiltIn = 11, NoPerspective = 13, Flat = 14, Centroid = 16, Sample = 17;
+		TSet<uint32> FragmentInterface, BuiltIns, Flats, IntegerTypes;
+		TMap<uint32, uint32> PointeeOf;
+		TArray<TPair<uint32, uint32>> Inputs;   // pointer type, variable
+		int32 FirstDecorate = INDEX_NONE;
+		for (int32 Word = 5; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Count == 0 || Word + int32(Count) > Spirv.Num())
+			{
+				return 0;
+			}
+			if (Opcode == OpEntryPoint && Count >= 4 && Spirv[Word + 1] == ExecutionModelFragment)
+			{
+				// The name is a nul-terminated literal string from word 3; the interface ids follow it
+				int32 At = Word + 3;
+				while (At < Word + int32(Count))
+				{
+					const uint32 Chars = Spirv[At++];
+					if ((Chars & 0xFFu) == 0 || (Chars & 0xFF00u) == 0 || (Chars & 0xFF0000u) == 0 || (Chars & 0xFF000000u) == 0)
+					{
+						break;
+					}
+				}
+				for (; At < Word + int32(Count); ++At)
+				{
+					FragmentInterface.Add(Spirv[At]);
+				}
+			}
+			else if (Opcode == OpDecorate && Count >= 3)
+			{
+				FirstDecorate = FirstDecorate == INDEX_NONE ? Word : FirstDecorate;
+				if (Spirv[Word + 2] == DecorationBuiltIn)
+				{
+					BuiltIns.Add(Spirv[Word + 1]);
+				}
+				else if (Spirv[Word + 2] == Flat)
+				{
+					Flats.Add(Spirv[Word + 1]);
+				}
+			}
+			else if (Opcode == OpTypeInt && Count >= 2)
+			{
+				IntegerTypes.Add(Spirv[Word + 1]);
+			}
+			else if (Opcode == OpTypeVector && Count >= 3 && IntegerTypes.Contains(Spirv[Word + 2]))
+			{
+				IntegerTypes.Add(Spirv[Word + 1]);
+			}
+			else if (Opcode == OpTypePointer && Count >= 4)
+			{
+				PointeeOf.Add(Spirv[Word + 1], Spirv[Word + 3]);
+			}
+			else if (Opcode == OpVariable && Count >= 4 && Spirv[Word + 3] == StorageClassInput)
+			{
+				Inputs.Emplace(Spirv[Word + 1], Spirv[Word + 2]);
+			}
+			Word += Count;
+		}
+		if (FirstDecorate == INDEX_NONE || FragmentInterface.IsEmpty())
+		{
+			return 0;
+		}
+		TArray<uint32> NeedFlat;
+		for (const TPair<uint32, uint32>& Input : Inputs)
+		{
+			const uint32* Pointee = PointeeOf.Find(Input.Key);
+			if (Pointee && IntegerTypes.Contains(*Pointee) && FragmentInterface.Contains(Input.Value) && !Flats.Contains(Input.Value))
+			{
+				NeedFlat.Add(Input.Value);
+			}
+		}
+		int32 Changed = 0;
+		for (int32 Word = FirstDecorate; Word < Spirv.Num();)
+		{
+			const uint32 Count = Spirv[Word] >> 16, Opcode = Spirv[Word] & 0xFFFF;
+			if (Opcode == OpDecorate && Count == 3 && BuiltIns.Contains(Spirv[Word + 1]))
+			{
+				const uint32 Decoration = Spirv[Word + 2];
+				if (Decoration == NoPerspective || Decoration == Centroid || Decoration == Sample)
+				{
+					Spirv.RemoveAt(Word, Count);
+					++Changed;
+					continue;
+				}
+			}
+			Word += Count;
+		}
+		TArray<uint32> Added;
+		for (uint32 Id : NeedFlat)
+		{
+			Added.Append({ (3u << 16) | OpDecorate, Id, Flat });
+		}
+		Spirv.Insert(Added, FirstDecorate);
+		return Changed + NeedFlat.Num();
+	}
+
 	/** Whether the module takes a pointer to a texel (OpTypePointer of storage class Image: an Interlocked* call on a RWTexture).
 	 *  WGSL has no texture atomics, and Tint's SPIR-V reader stops at the type ("unhandled SPIR-V storage class: Image"). */
 	bool UsesTextureAtomics(const TArray<uint32>& Spirv)
@@ -2160,6 +2272,47 @@ namespace WGSL
 		return true;
 	}
 
+	/**
+	 * Whether a finished Tint run crashed, by the same codes TintFailedOnShader counts as crashes: on Windows an NTSTATUS error
+	 * other than a failure to load or start the process; elsewhere a signal, which ExecProcess reports as not launched with
+	 * code -1 and the timed launch (ExecTint with a time limit) as code -1 after a launch. A rejection (exit code 1, or an
+	 * internal compiler error, which Tint ends with an abort) and a timeout are not.
+	 */
+	bool TintRunCrashed(bool bLaunched, int32 ReturnCode, const FString& Text)
+	{
+		if (ReturnCode == 0 || ReturnCode == -2 || TintRejectedShader(bLaunched, ReturnCode, Text))
+		{
+			return false;
+		}
+#if PLATFORM_WINDOWS
+		const uint32 Code = uint32(ReturnCode);
+		return bLaunched && (Code & 0xC0000000u) == 0xC0000000u
+			&& Code != 0xC0000135u && Code != 0xC0000142u && Code != 0xC0000017u && Code != 0xC000012Du && Code != 0xC0000022u;
+#else
+		return ReturnCode == -1;
+#endif
+	}
+
+	/**
+	 * Runs Tint (ExecTint) and, when that run crashed, once more. A crash caused by the host (memory pressure while many
+	 * workers translate at once) must not turn a shader that translates into a stub, which the DDC would then keep. A crash
+	 * that repeats is classified as before by TintFailedOnShader: the shader's failure while the same Tint still runs (a stub),
+	 * otherwise the host's (the compile fails). Tint is deterministic, so a translated shader's output does not depend on it.
+	 */
+	bool ExecTintRetryingCrash(const FString& Tint, const FString& Args, int32& ReturnCode, FString& StdOut, FString& StdErr, double TimeoutSeconds)
+	{
+		const bool bLaunched = ExecTint(Tint, Args, ReturnCode, StdOut, StdErr, TimeoutSeconds);
+		if (!TintRunCrashed(bLaunched, ReturnCode, StdOut + StdErr))
+		{
+			return bLaunched;
+		}
+		UE_LOG(LogWGSLShaderCompiler, Display, TEXT("WGSL: %s crashed (exit code %d, 0x%08X); running it once more"), *Tint, ReturnCode, uint32(ReturnCode));
+		ReturnCode = -1;
+		StdOut.Reset();
+		StdErr.Reset();
+		return ExecTint(Tint, Args, ReturnCode, StdOut, StdErr, TimeoutSeconds);
+	}
+
 	/** Tint's time limit for an SF_WEBGPU_SM5 shader (WEBGPU_TINT_TIMEOUT seconds, default 120; 0 = none) and none for ES3_1 */
 	double TintTimeoutFor(const FShaderCompilerInput& Input)
 	{
@@ -2301,7 +2454,7 @@ namespace WGSL
 		}
 		int32 ReturnCode = -1;
 		FString StdOut, StdErr;
-		const bool bLaunched = ExecTint(Tint, FString::Printf(TEXT("\"%s\" --format wgsl%s -o \"%s\""), *InPath, Subgroups, *OutPath),
+		const bool bLaunched = ExecTintRetryingCrash(Tint, FString::Printf(TEXT("\"%s\" --format wgsl%s -o \"%s\""), *InPath, Subgroups, *OutPath),
 			ReturnCode, StdOut, StdErr, TimeoutSeconds);
 		IFileManager::Get().Delete(*InPath, false, false, true);
 		IFileManager::Get().Delete(*OutPath, false, false, true);
@@ -2569,7 +2722,7 @@ namespace WGSL
 		const FString Args = FString::Printf(TEXT("\"%s\" --format wgsl --allow-non-uniform-derivatives true%s%s -o \"%s\""), *SpvPath, Subgroups, TintIRValidationArgs(Tint), *WgslPath);
 		int32 ReturnCode = -1;
 		FString StdOut, StdErr;
-		const bool bLaunched = ExecTint(Tint, Args, ReturnCode, StdOut, StdErr, TintTimeoutFor(Input));
+		const bool bLaunched = ExecTintRetryingCrash(Tint, Args, ReturnCode, StdOut, StdErr, TintTimeoutFor(Input));
 		const bool bOk = bLaunched && ReturnCode == 0 && FFileHelper::LoadFileToString(OutWgsl, *WgslPath);
 		if (!bOk && TintFailedOnShader(Tint, bLaunched, ReturnCode, StdOut + StdErr))
 		{
@@ -3017,6 +3170,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	WGSL::DropImageGatherExtended(Spirv);
 	WGSL::NarrowBarrierMemoryScope(Spirv);   // The large-game web port 88ffc43
 	WGSL::ClampNonFiniteConstants(Spirv);
+	WGSL::NormalizeFragmentInterpolation(Spirv);
 	// Both tiers: without it every storage image DXC left without a format is a stub (Substrate's specular profiles)
 	WGSL::GiveStorageImagesAFormat(Spirv);
 	if (WGSL::UsesTextureAtomics(Spirv))
