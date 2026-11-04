@@ -13,10 +13,21 @@
 #define COMPILER_SUPPORTS_UINT64_IMAGE_ATOMICS 0
 #define COMPILER_SUPPORTS_WAVE_SIZE 0
 
-#if WEBGPU_PROFILE_SM5
-// w177: WGSL has no NaN or infinity tests and Tint rejects SPIR-V's OpIsNan/OpIsInf (TAA, motion blur flatten, the texture
-// visualizer in the SM5 sweep): the same tests on the bits, for 32-bit floats (this tier has no 16-bit types)
-#define isnan(x) ((asuint(x) & 0x7fffffffu) > 0x7f800000u)
-#define isinf(x) ((asuint(x) & 0x7fffffffu) == 0x7f800000u)
-#define isfinite(x) ((asuint(x) & 0x7f800000u) != 0x7f800000u)
-#endif
+// WGSL has no NaN or infinity tests and Tint rejects SPIR-V's OpIsNan/OpIsInf, so both tiers test the bits instead.
+// Neither tier enables 16-bit types (half is float), so every argument is a 32-bit float. Overloaded functions rather than
+// expressions on the argument: integer and min-precision arguments convert to float first, as they do for the intrinsics.
+bool  WebGPUIsNan(float X)  { return (asuint(X) & 0x7fffffffu) > 0x7f800000u; }
+bool2 WebGPUIsNan(float2 X) { return (asuint(X) & 0x7fffffffu) > 0x7f800000u; }
+bool3 WebGPUIsNan(float3 X) { return (asuint(X) & 0x7fffffffu) > 0x7f800000u; }
+bool4 WebGPUIsNan(float4 X) { return (asuint(X) & 0x7fffffffu) > 0x7f800000u; }
+bool  WebGPUIsInf(float X)  { return (asuint(X) & 0x7fffffffu) == 0x7f800000u; }
+bool2 WebGPUIsInf(float2 X) { return (asuint(X) & 0x7fffffffu) == 0x7f800000u; }
+bool3 WebGPUIsInf(float3 X) { return (asuint(X) & 0x7fffffffu) == 0x7f800000u; }
+bool4 WebGPUIsInf(float4 X) { return (asuint(X) & 0x7fffffffu) == 0x7f800000u; }
+bool  WebGPUIsFinite(float X)  { return (asuint(X) & 0x7f800000u) != 0x7f800000u; }
+bool2 WebGPUIsFinite(float2 X) { return (asuint(X) & 0x7f800000u) != 0x7f800000u; }
+bool3 WebGPUIsFinite(float3 X) { return (asuint(X) & 0x7f800000u) != 0x7f800000u; }
+bool4 WebGPUIsFinite(float4 X) { return (asuint(X) & 0x7f800000u) != 0x7f800000u; }
+#define isnan(x) WebGPUIsNan(x)
+#define isinf(x) WebGPUIsInf(x)
+#define isfinite(x) WebGPUIsFinite(x)
