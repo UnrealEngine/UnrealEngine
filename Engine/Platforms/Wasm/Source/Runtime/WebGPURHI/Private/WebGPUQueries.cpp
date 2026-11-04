@@ -49,6 +49,9 @@ namespace
 	};
 
 	std::atomic<double> GLastGPUFrameMs { -1.0 };
+	// The frame a timestamp set belongs to: the executor's, the frame of its next present (OnFramePresented). The render thread's
+	// counter runs a frame ahead of the executor's submits when the frame rate is uncapped
+	std::atomic<uint32> GExecutorFrame { 1 };
 	// Counts the times GPU frame timing was turned off, so a frame summed before a stop is never published after a restart
 	std::atomic<uint32> GTimingEpoch { 0 };
 	std::atomic<bool> GTimingWasRequested { false };
@@ -72,7 +75,7 @@ namespace
 		{
 			return;   // -WebGPUGPUTime alone: no line
 		}
-		const uint32 Frame = GFrameNumberRenderThread;
+		const uint32 Frame = GExecutorFrame.load(std::memory_order_relaxed);
 		if (!T.bStarted)
 		{
 			T.bStarted = true;
@@ -501,6 +504,12 @@ bool UE::WebGPU::GPUFrameTimeRequested()
 	return bNow;
 }
 
+void UE::WebGPU::OnFramePresented(uint64 Frame)
+{
+	// The executor, after the present's submit: submissions from here on belong to the next frame
+	GExecutorFrame.store(uint32(Frame) + 1, std::memory_order_relaxed);
+}
+
 double UE::WebGPU::LastGPUFrameMs()
 {
 	return GPUFrameTimeRequested() ? GLastGPUFrameMs.load(std::memory_order_relaxed) : -1.0;
@@ -615,7 +624,7 @@ void UE::WebGPU::OnTimestampsSubmitted()
 		T.Untimed += T.bNoFreeSet ? 1 : 0;
 		if (T.bNoFreeSet)
 		{
-			T.UntimedFrames.Add(GFrameNumberRenderThread);
+			T.UntimedFrames.Add(GExecutorFrame.load(std::memory_order_relaxed));
 		}
 		T.bNoFreeSet = false;
 		ReportTimestamps();
@@ -631,7 +640,7 @@ void UE::WebGPU::OnTimestampsSubmitted()
 		return;
 	}
 	++T.Timed;
-	Set.Frame = GFrameNumberRenderThread;
+	Set.Frame = GExecutorFrame.load(std::memory_order_relaxed);
 	GWebGPUExecutor.BeginAsync();   // native Dawn: the executor polls ProcessEvents while the map is pending
 	WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
 	Callback.mode = WGPUCallbackMode_AllowSpontaneous;
