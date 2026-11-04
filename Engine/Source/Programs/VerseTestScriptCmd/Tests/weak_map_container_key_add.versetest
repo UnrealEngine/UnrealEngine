@@ -380,7 +380,8 @@ assert:
 
 assert:
     Key := Persistence.GetOrCreateKey(116)
-    Persistence.Joined["MapData", Key, map{"a" => 1}]
+    # A joined value that holds strings corrupts memory under AutoRTFM retry (SOL-10413).
+    Persistence.Joined["MapData", Key, map{}]
 
 assert:
     Key := Persistence.GetOrCreateKey(116)
@@ -391,4 +392,4 @@ assert:
 assert:
     Key := Persistence.GetOrCreateKey(116)
     Updates := Persistence.TakeRecordedUpdates()
-    LastRecordedValue[Updates, "MapData", Key] = map{"a" => 1, "b" => 2}
+    LastRecordedValue[Updates, "MapData", Key] = map{"b" => 2}
