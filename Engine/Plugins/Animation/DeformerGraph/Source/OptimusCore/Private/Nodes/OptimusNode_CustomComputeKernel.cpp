@@ -926,30 +926,19 @@ void UOptimusNode_CustomComputeKernel::PropertyValueChanged(
 	
 	auto UpdateName = [this](UOptimusNodePin* InParentPin, FOptimusParameterBinding& InBinding, UOptimusNodePin* InPin)
 	{
-		if (InPin->GetFName() != InBinding.Name)
-		{
-			InBinding.Name = GetSanitizedNewPinName(InParentPin, InBinding.Name);
-			SetPinName(InPin, InBinding.Name);
-		}
+		SyncBindingPinName(InParentPin, InBinding, InPin);
 	};
 
 	auto UpdatePinType = [this](UOptimusNodePin* , FOptimusParameterBinding& InBinding, UOptimusNodePin* InPin)
 	{
-		const FOptimusDataTypeHandle DataType = InBinding.DataType.Resolve();
-		if (InPin->GetDataType() != DataType)
-		{
-			SetPinDataType(InPin, DataType);
-		}
+		SyncBindingPinDataType(InBinding, InPin);
 	};
 
 	auto UpdatePinDataDomain = [this](UOptimusNodePin* , FOptimusParameterBinding& InBinding, UOptimusNodePin* InPin)
 	{
-		if (InPin->GetDataDomain() != InBinding.DataDomain)
-		{
-			SetPinDataDomain(InPin, InBinding.DataDomain);
-		}
+		SyncBindingPinDataDomain(InBinding, InPin);
 	};
-	
+
 	auto UpdatePin = [&](UOptimusNodePin* InParentPin, FOptimusParameterBinding& InBinding, UOptimusNodePin* InPin)
 	{
 		UpdateName(InParentPin, InBinding, InPin);
@@ -975,11 +964,9 @@ void UOptimusNode_CustomComputeKernel::PropertyValueChanged(
 		{
 			if (IsSecondaryGroupInputPin(GroupPin))
 			{
-				FOptimusSecondaryInputBindingsGroup& SecondaryGroup = SecondaryInputBindingGroups[Index++]; 
-				if (GroupPin->GetFName() != SecondaryGroup.GroupName)
+				FOptimusSecondaryInputBindingsGroup& SecondaryGroup = SecondaryInputBindingGroups[Index++];
+				if (SyncInputGroupPinName(SecondaryGroup, GroupPin))
 				{
-					SecondaryGroup.GroupName = GetSanitizedNewPinName(nullptr, SecondaryGroup.GroupName);
-					SetPinName(GroupPin, SecondaryGroup.GroupName);
 					bUpdatePreamble = true;
 				}
 			}
@@ -1052,51 +1039,6 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemAdded(
 		}
 		return ArrayIndex;
 	};
-	auto AddPinForBinding = [this](
-		FOptimusParameterBinding& InBinding,
-		FName InName,
-		EOptimusNodePinDirection InDirection,
-		UOptimusNodePin* InBeforePin = nullptr,
-		UOptimusNodePin* InGroupPin = nullptr
-	) -> void
-	{
-		InBinding.Name = GetSanitizedNewPinName(InGroupPin, InName);
-		InBinding.DataType = FOptimusDataTypeRegistry::Get().FindType(*FFloatProperty::StaticClass());
-		if (InDirection == EOptimusNodePinDirection::Input)
-		{
-			// Default to parameters for input bindings.
-			InBinding.DataDomain = FOptimusDataDomain();
-		}
-		else
-		{
-			// Pick a suitable fallback for output pins.
-			if (ExecutionDomain.IsDefined())
-			{
-				InBinding.DataDomain = FOptimusDataDomain(ExecutionDomain);
-			}
-			else
-			{
-				FName DomainName = NAME_None;
-				if (TArray<FName> ExecutionDomains = GetExecutionDomains(); !ExecutionDomains.IsEmpty())
-				{
-					DomainName = ExecutionDomains[0];
-				}
-				else
-				{
-					// FIXME: There should be a generic mechanism to get the most suitable default. 
-					DomainName = UOptimusSkeletalMeshComponentSource::Domains::Vertex;
-				}
-				
-				InBinding.DataDomain = FOptimusDataDomain(TArray<FName>({DomainName}));
-			}
-		}
-
-		AddPin(InBinding.Name, InDirection, InBinding.DataDomain, InBinding.DataType, InBeforePin, InGroupPin);
-
-		UpdatePreamble();
-	};
-
-
 	if (InPropertyChangedEvent.GetMemberPropertyName() == ExtraInputBindingGroupsName)
 	{
 		if (InPropertyChangedEvent.GetPropertyName() == ExtraInputBindingGroupsName)
@@ -1107,22 +1049,7 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemAdded(
 				return;
 			}
 
-			// If adding to the list of groups before the last, then we need to specify the before-pin otherwise
-			// we just add the pin to the end.
-			UOptimusNodePin* BeforePin = nullptr;
-			if (GroupIndex < (SecondaryInputBindingGroups.Num() - 1))
-			{
-				// The top level hierarchy is always PrimaryGroupPin -> OutputPins -> SecondaryGroupPins
-				BeforePin = GetPins()[1 + OutputBindingArray.Num() + GroupIndex];
-			}
-			
-			const FName GroupName = GetSanitizedNewPinName(nullptr, DefaultGroupName);
-
-			AddGroupingPin(GroupName, EOptimusNodePinDirection::Input, BeforePin);
-
-			SecondaryInputBindingGroups[GroupIndex].GroupName = GroupName;
-
-			UpdatePreamble();
+			AddPinForNewInputGroup(GroupIndex);
 		}
 		else if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FOptimusParameterBindingArray, InnerArray))
 		{
@@ -1163,7 +1090,7 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemAdded(
 				BeforePin = GroupPin->GetSubPins()[BindingIndex];
 			}
 
-			AddPinForBinding(BindingGroup.BindingArray[BindingIndex], "Input", EOptimusNodePinDirection::Input, BeforePin, GroupPin);
+			AddPinForNewBinding(BindingGroup.BindingArray[BindingIndex], "Input", EOptimusNodePinDirection::Input, BeforePin, GroupPin);
 			
 			// Make sure the group pin is expanded so that the change is visible in the graph.
 			GroupPin->SetIsExpanded(true);
@@ -1176,7 +1103,7 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemAdded(
 		UOptimusNodePin* PrimaryGroupPin = GetPrimaryGroupPin_Internal();
 		UOptimusNodePin* BeforePin = PrimaryGroupPin->GetSubPins().IsValidIndex(BindingIndex) ? PrimaryGroupPin->GetSubPins()[BindingIndex].Get() : nullptr;
 
-		AddPinForBinding(InputBindingArray[BindingIndex], "Input", EOptimusNodePinDirection::Input, BeforePin, PrimaryGroupPin);
+		AddPinForNewBinding(InputBindingArray[BindingIndex], "Input", EOptimusNodePinDirection::Input, BeforePin, PrimaryGroupPin);
 
 		if (InputBindingArray.Num() > 0)
 		{
@@ -1187,31 +1114,139 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemAdded(
 	{
 		const int32 BindingIndex = GetArrayIndex(FOptimusParameterBindingArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusParameterBindingArray, InnerArray)), OutputBindingArray);
 
-		UOptimusNodePin* BeforePin = nullptr;
+		AddPinForNewBinding(OutputBindingArray[BindingIndex], "Output", EOptimusNodePinDirection::Output, GetBeforePinForOutputBinding(BindingIndex));
+	}
+}
 
-		int32 PinCount = BindingIndex;
-		for (UOptimusNodePin *Pin: GetPins())
+
+void UOptimusNode_CustomComputeKernel::SyncBindingPinName(UOptimusNodePin* InParentPin, FOptimusParameterBinding& InBinding, UOptimusNodePin* InPin)
+{
+	if (InPin->GetFName() != InBinding.Name)
+	{
+		InBinding.Name = GetSanitizedNewPinName(InParentPin, InBinding.Name);
+		SetPinName(InPin, InBinding.Name);
+	}
+}
+
+
+void UOptimusNode_CustomComputeKernel::SyncBindingPinDataType(const FOptimusParameterBinding& InBinding, UOptimusNodePin* InPin)
+{
+	const FOptimusDataTypeHandle DataType = InBinding.DataType.Resolve();
+	if (InPin->GetDataType() != DataType)
+	{
+		SetPinDataType(InPin, DataType);
+	}
+}
+
+
+void UOptimusNode_CustomComputeKernel::SyncBindingPinDataDomain(const FOptimusParameterBinding& InBinding, UOptimusNodePin* InPin)
+{
+	if (InPin->GetDataDomain() != InBinding.DataDomain)
+	{
+		SetPinDataDomain(InPin, InBinding.DataDomain);
+	}
+}
+
+
+bool UOptimusNode_CustomComputeKernel::SyncInputGroupPinName(FOptimusSecondaryInputBindingsGroup& InGroup, UOptimusNodePin* InGroupPin)
+{
+	if (InGroupPin->GetFName() == InGroup.GroupName)
+	{
+		return false;
+	}
+	InGroup.GroupName = GetSanitizedNewPinName(nullptr, InGroup.GroupName);
+	SetPinName(InGroupPin, InGroup.GroupName);
+	return true;
+}
+
+
+void UOptimusNode_CustomComputeKernel::AddPinForNewBinding(
+	FOptimusParameterBinding& InBinding,
+	FName InName,
+	EOptimusNodePinDirection InDirection,
+	UOptimusNodePin* InBeforePin,
+	UOptimusNodePin* InGroupPin
+	)
+{
+	InBinding.Name = GetSanitizedNewPinName(InGroupPin, InName);
+	InBinding.DataType = FOptimusDataTypeRegistry::Get().FindType(*FFloatProperty::StaticClass());
+	if (InDirection == EOptimusNodePinDirection::Input)
+	{
+		// Default to parameters for input bindings.
+		InBinding.DataDomain = FOptimusDataDomain();
+	}
+	else
+	{
+		// Pick a suitable fallback for output pins.
+		if (ExecutionDomain.IsDefined())
 		{
-			// Inserting after the last output pin
-			if (IsSecondaryGroupInputPin(Pin))
+			InBinding.DataDomain = FOptimusDataDomain(ExecutionDomain);
+		}
+		else
+		{
+			FName DomainName = NAME_None;
+			if (TArray<FName> ExecutionDomains = GetExecutionDomains(); !ExecutionDomains.IsEmpty())
 			{
-				BeforePin = Pin;
-				break;
+				DomainName = ExecutionDomains[0];
+			}
+			else
+			{
+				// FIXME: There should be a generic mechanism to get the most suitable default.
+				DomainName = UOptimusSkeletalMeshComponentSource::Domains::Vertex;
 			}
 
-			// Inserting before the last output pin
-			if (Pin->GetDirection() == EOptimusNodePinDirection::Output)
-			{
-				if (PinCount-- == 0)
-				{
-					BeforePin = Pin;
-					break;
-				}
-			}
+			InBinding.DataDomain = FOptimusDataDomain(TArray<FName>({DomainName}));
+		}
+	}
+
+	AddPin(InBinding.Name, InDirection, InBinding.DataDomain, InBinding.DataType, InBeforePin, InGroupPin);
+
+	UpdatePreamble();
+}
+
+
+void UOptimusNode_CustomComputeKernel::AddPinForNewInputGroup(int32 InGroupIndex)
+{
+	// If adding to the list of groups before the last, then we need to specify the before-pin otherwise
+	// we just add the pin to the end.
+	UOptimusNodePin* BeforePin = nullptr;
+	if (InGroupIndex < (SecondaryInputBindingGroups.Num() - 1))
+	{
+		// The top level hierarchy is always PrimaryGroupPin -> OutputPins -> SecondaryGroupPins
+		BeforePin = GetPins()[1 + OutputBindingArray.Num() + InGroupIndex];
+	}
+
+	const FName GroupName = GetSanitizedNewPinName(nullptr, DefaultGroupName);
+
+	AddGroupingPin(GroupName, EOptimusNodePinDirection::Input, BeforePin);
+
+	SecondaryInputBindingGroups[InGroupIndex].GroupName = GroupName;
+
+	UpdatePreamble();
+}
+
+
+UOptimusNodePin* UOptimusNode_CustomComputeKernel::GetBeforePinForOutputBinding(int32 InBindingIndex) const
+{
+	int32 PinCount = InBindingIndex;
+	for (UOptimusNodePin *Pin: GetPins())
+	{
+		// Inserting after the last output pin
+		if (IsSecondaryGroupInputPin(Pin))
+		{
+			return Pin;
 		}
 
-		AddPinForBinding(OutputBindingArray[BindingIndex], "Output", EOptimusNodePinDirection::Output, BeforePin);
+		// Inserting before the last output pin
+		if (Pin->GetDirection() == EOptimusNodePinDirection::Output)
+		{
+			if (PinCount-- == 0)
+			{
+				return Pin;
+			}
+		}
 	}
+	return nullptr;
 }
 
 
