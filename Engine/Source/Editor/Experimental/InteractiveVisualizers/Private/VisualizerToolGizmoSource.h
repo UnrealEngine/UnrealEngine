@@ -50,6 +50,8 @@ public:
 
 private:
 
+	bool IsViewportInGameView(EViewportContext InViewportContext) const;
+
 	ETransformGizmoSubElements SubElements = ETransformGizmoSubElements::FullTranslateRotateScale;
 
 	bool bVisible = false;

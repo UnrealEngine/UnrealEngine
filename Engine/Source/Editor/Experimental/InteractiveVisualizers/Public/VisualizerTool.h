@@ -7,7 +7,6 @@
 #include "InteractiveToolManager.h"
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
-#include "BaseBehaviors/KeyAsModifierInputBehavior.h"
 #include "DataStorage/Handles.h"
 #include "FrameTypes.h"
 #include "Templates/Function.h"
@@ -70,6 +69,12 @@ private:
 	/** Re-tests which selector is under the cursor and drives the hover enter/exit transitions. */
 	void UpdateSelectorHover(const FInputDeviceRay& DevicePos);
 
+	/** Closest hover hit, or null. Selected targets' handles win over persistent visualizers. */
+	ISelector* FindSelectorHoverHit(const FInputDeviceRay& Ray, FInputRayHit& OutHit) const;
+
+	/** Check if current viewport is in Game View mode */
+	bool IsHoveredViewportInGameView() const;
+
 	/** Drops hover and tooltip ownership only if it points at the destroyed visualizer's selector. */
 	void ForgetDestroyedSelector(IVisualizer* DestroyedVisualizer);
 
@@ -85,11 +90,16 @@ private:
 	/** Ends a direct handle drag, committing or discarding it. Safe to call when no drag is in progress. */
 	void EndHandleDrag(bool bCancel);
 
+	/** Cancels an in-progress gizmo drag and reverts its edit. No-op when no gizmo drag is active. */
+	void CancelGizmoDrag();
+
+	/** Cancels every active transformer, reverts the gesture's transaction and drops the transformers. */
+	void CancelTransformers();
+
 	/** IModifierToggleBehaviorTarget Interface */
 	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
-	static constexpr int MoveModifierID = 1;
-	static constexpr int CancelModifierID = 2;
+	static constexpr int CancelModifierID = 1;
 
 	/** Updates the transform gizmo frame. If bSilent is true, the update is performed without invoking any callbacks. */
 	void UpdateGizmo(bool bSilent = false);
@@ -102,7 +112,6 @@ private:
 
 	/** Gizmo accessors. */
 	void SetGizmoActiveTarget();
-	void ClearGizmoActiveTarget();
 	bool HasGizmoActiveTarget() const;
 	void SetGizmoVisibility(bool bVisible);
 	bool IsGizmoVisible() const;
@@ -130,17 +139,13 @@ private:
 	/** Set in BeginTransform, updated each frame in UpdateTransform, reset in EndTransform. */
 	TOptional<FTransform> LastProxyTransform;
 
-	// The FFrame3d is the pivot of the transformer
-	// we aren't actually using it here yet, we still pass to the transformer and let it cache
-	// but we may decide to pre-transform deltas according to the pivot so that transformers don't have to repeat this logic
+	/** Each transformer with its target-space pivot, handed to ITransformer::Begin. */
 	TArray<TPair<TSharedPtr<ITransformer>, UE::Geometry::FFrame3d>> Transformers;
 
-	// Used to trigger deferred gizmo updates when computing the gizmo position would be unsafe.
-	// The primary use case is when a TEDS query callback needs to cause the gizmo position to update.
+	/** Deferred to OnTick: TEDS observers cannot rebuild the gizmo from inside a query callback. */
 	bool bTransformGizmoDirty = false;
 
-	// Whether any selector currently holds a selection, refreshed by UpdateGizmo. Cached so the standard-gizmo
-	// query does not have to run a TEDS query per call.
+	/** Refreshed by UpdateGizmo, so the standard-gizmo query does not run a TEDS query per call. */
 	bool bHasActiveSelection = false;
 
 	/** State for dragging a selector handle directly. Presence means a drag is in progress. */
@@ -152,14 +157,6 @@ private:
 		TOptional<FVector> PlaneOrigin;		// first intersection, for the unconstrained fallback
 	};
 	TOptional<FHandleDragState> HandleDragState;
-
-	/** State for screen-plane mouse transform mode. Presence means the mode is active. */
-	struct FMouseTransformState
-	{
-		FTransform InitialTransform;		// proxy transform at activation, before UpdateTransform mutates LastProxyTransform
-		TOptional<FVector> PlaneOrigin;		// first mouse intersection, defines the plane and zero-delta reference
-	};
-	TOptional<FMouseTransformState> MouseTransformState;
 
 	/** Selector that currently owns hover (received OnHoverUpdate last frame). Null when idle and also throughout a drag. */
 	ISelector* HoverOwner = nullptr;

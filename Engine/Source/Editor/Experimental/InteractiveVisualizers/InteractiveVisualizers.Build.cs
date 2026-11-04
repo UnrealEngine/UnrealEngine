@@ -32,12 +32,12 @@ public class InteractiveVisualizers : ModuleRules
 			{
 				"EditorFramework",
 				"EditorInteractiveToolsFramework",
+				"EditorViewport",
 				"Engine",
 				"InputCore",
 				"Slate",
 				"SlateCore",
 				"ToolWidgets",
-				"ViewportPanelStyle",
 			}
 		);
 	}

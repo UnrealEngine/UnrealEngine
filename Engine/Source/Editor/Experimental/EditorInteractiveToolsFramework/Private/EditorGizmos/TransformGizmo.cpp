@@ -2331,6 +2331,7 @@ void UTransformGizmo::OnTerminateDragSequence()
 		StateTarget->EndUpdate();
 	}
 	bInInteraction = false;
+	PendingDragFunction.Reset();
 
 	if (HitTarget && LastHitPart != ETransformGizmoPartIdentifier::Default)
 	{

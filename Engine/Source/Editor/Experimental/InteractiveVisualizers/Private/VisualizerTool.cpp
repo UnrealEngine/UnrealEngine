@@ -15,36 +15,23 @@
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorGizmos/TransformGizmo.h"
 #include "EditorInteractiveGizmoManager.h"
+#include "EditorViewportClientBase.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
-#include "Features/IModularFeatures.h"
-#include "Framework/Application/MenuStack.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Framework/Commands/UICommandList.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "InteractiveToolManager.h"
 #include "Overlay/SAnchoredToolTipOverlay.h"
-#include "PrimitiveDrawingUtils.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "PrimitiveDrawInterface.h"
 #include "SceneView.h"
-#include "ToolTargetManager.h"
-#include "Tools/AssetEditorContextInterface.h"
-#include "Toolkits/IToolkitHost.h"
 #include "UnrealClient.h"
-#include "UObject/UObjectIterator.h"
-#include "ViewportPanelStyle.h"
+#include "ViewportClient.h"
 #include "VisualizerColumns.h"
 #include "VisualizerInterfaces.h"
 #include "VisualizerToolGizmoSource.h"
 #include "VisualizerViewportOverlayContext.h"
-#include "Widgets/Layout/SBorder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VisualizerTool)
-
-#define LOCTEXT_NAMESPACE "VisualizerTool"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVisualizerTool, Log, All);
 
@@ -112,6 +99,19 @@ namespace UE::InteractiveVisualizers
 		return EPivotOriginMode::BoundingBoxCenter;
 	}
 
+	/** The view's own flags, so each viewport of a mode manager is judged on its own Game View toggle. */
+	static bool IsGameView(IToolsContextRenderAPI* RenderAPI)
+	{
+		const FSceneView* View = RenderAPI ? RenderAPI->GetSceneView() : nullptr;
+		return View && View->Family && View->Family->EngineShowFlags.Game;
+	}
+
+	static bool IsGameView(const FViewport* Viewport)
+	{
+		const FViewportClient* Client = Viewport ? Viewport->GetClient() : nullptr;
+		return Client && Client->IsInGameView();
+	}
+
 	/** Builds a convex volume equivalent to a world-space AABB (e.g. an ortho marquee selection box). */
 	static FConvexVolume BoxToConvexVolume(const FBox& InBox)
 	{
@@ -142,9 +142,7 @@ namespace
 		return Ray.Origin + Ray.Direction * t;
 	}
 
-	/**
-	 * How far along Direction the cursor sits, measured on the camera-facing plane through Origin.
-	 */
+	/** How far along Direction the cursor sits, measured on the camera-facing plane through Origin. */
 	double AxisParameterAtRay(const FVector& Origin, const FVector& Direction, const FRay& Ray, const FVector& PlaneNormal)
 	{
 		return FVector::DotProduct(RayPlaneIntersect(Ray, Origin, PlaneNormal) - Origin, Direction);
@@ -265,44 +263,46 @@ void UVisualizerTool::Setup()
 	// Routed through one click target because the modifier interface is reachable by two paths.
 	IModifierToggleBehaviorTarget* ModifierTarget = static_cast<IClickDragBehaviorTarget*>(this);
 
-	USingleKeyCaptureBehavior* MoveKeyBehavior = NewObject<USingleKeyCaptureBehavior>(this);
-	MoveKeyBehavior->Initialize(ModifierTarget, MoveModifierID, EKeys::G);
-	AddInputBehavior(MoveKeyBehavior, this);
-
+	// This always-on tool must not swallow Escape when it has nothing to cancel.
 	USingleKeyCaptureBehavior* CancelKeyBehavior = NewObject<USingleKeyCaptureBehavior>(this);
 	CancelKeyBehavior->Initialize(ModifierTarget, CancelModifierID, EKeys::Escape);
+	CancelKeyBehavior->ModifierCheckFunc = [this](const FInputDeviceState&)
+	{
+		return HandleDragState.IsSet() || !Transformers.IsEmpty();
+	};
 	AddInputBehavior(CancelKeyBehavior, this);
 
+	// Polling selectors during gizmo hover drops the raised-gizmo latch.
 	ULocalMouseHoverBehavior* HoverBehavior = NewObject<ULocalMouseHoverBehavior>(this);
-	HoverBehavior->BeginHitTestFunc = [](const FInputDeviceRay&) { return FInputRayHit(0.0f); };
+	HoverBehavior->BeginHitTestFunc = [this](const FInputDeviceRay& DevicePos)
+	{
+		if (IsHoveredViewportInGameView())
+		{
+			return FInputRayHit();
+		}
+
+		if (IsGizmoVisible())
+		{
+			return FInputRayHit(0.0);
+		}
+
+		FInputRayHit Hit;
+		FindSelectorHoverHit(DevicePos, Hit);
+		return Hit;
+	};
+	HoverBehavior->OnBeginHoverFunc = [this](const FInputDeviceRay& DevicePos)
+	{
+		UpdateSelectorHover(DevicePos);
+	};
 	HoverBehavior->OnUpdateHoverFunc = [this](const FInputDeviceRay& DevicePos) -> bool
 	{
-		if (!MouseTransformState.IsSet())
+		if (IsHoveredViewportInGameView())
 		{
-			// Dispatch hover to selectors while no drag transform is in progress.
-			UpdateSelectorHover(DevicePos);
-			return true;
+			return false;
 		}
 
-		FViewCameraState CamState;
-		GetToolManager()->GetContextQueriesAPI()->GetCurrentViewState(CamState);
-
-		const FVector PlanePoint = MouseTransformState->InitialTransform.GetTranslation();
-		const FVector CurrentHitPos = RayPlaneIntersect(DevicePos.WorldRay, PlanePoint, CamState.Forward());
-
-		if (!MouseTransformState->PlaneOrigin.IsSet())
-		{
-			MouseTransformState->PlaneOrigin = CurrentHitPos;
-			return true;
-		}
-
-		const FVector TotalOffset = CurrentHitPos - MouseTransformState->PlaneOrigin.GetValue();
-
-		FTransform NewTransform = MouseTransformState->InitialTransform;
-		NewTransform.AddToTranslation(TotalOffset);
-		TransformProxy->SetTransform(NewTransform);
-
-		return true;
+		UpdateSelectorHover(DevicePos);
+		return HoverOwner != nullptr || IsGizmoVisible();
 	};
 	HoverBehavior->OnEndHoverFunc = [this]()
 	{
@@ -336,7 +336,7 @@ void UVisualizerTool::Shutdown(EToolShutdownType ShutdownType)
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
 
-	// The transaction outlives this tool. Ensure transformer and transaction are correctly closed
+	// The transaction would outlive the tool.
 	Transformers.Empty();
 	CloseTransaction(/* bCancel = */ ShutdownType == EToolShutdownType::Cancel);
 
@@ -388,7 +388,6 @@ void UVisualizerTool::CreateToolTipOverlay()
 			return Tool ? Tool->GetHoverToolTipText() : FText::GetEmpty();
 		});
 
-	// Anchored to the cursor
 	OverlayContext->AddOverlayWidget(ToolTipOverlay.ToSharedRef(), INDEX_NONE, EVisualizerOverlayHostPolicy::FollowCursor);
 }
 
@@ -423,8 +422,11 @@ void UVisualizerTool::Render(IToolsContextRenderAPI* RenderAPI)
 
 	Super::Render(RenderAPI);
 
-	// Pass render API to all registered visualizers
-	// todo: investigate moving to processor
+	if (UE::InteractiveVisualizers::IsGameView(RenderAPI))
+	{
+		return;
+	}
+
 	ForEachVisualizer([RenderAPI](const IVisualizer* Visualizer)
 	{
 		Visualizer->Render(RenderAPI);
@@ -474,7 +476,11 @@ void UVisualizerTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI
 
 	Super::DrawHUD(Canvas, RenderAPI);
 
-	// Pass render API to all registered visualizers
+	if (UE::InteractiveVisualizers::IsGameView(RenderAPI))
+	{
+		return;
+	}
+
 	ForEachVisualizer([Canvas, RenderAPI](const IVisualizer* Visualizer)
 	{
 		Visualizer->DrawHUD(Canvas, RenderAPI);
@@ -499,11 +505,7 @@ void UVisualizerTool::OnTick(float DeltaTime)
 
 namespace UE::InteractiveVisualizers::GizmoSourceLocals
 {
-	/**
-	 * Axes of InGizmoMode present in InSubElements, or None when the mode has no elements at all. Only the
-	 * per-axis elements are mapped: the editor gizmo derives its planar, screen space and uniform handles from
-	 * the axes it is given.
-	 */
+	/** Only per-axis elements are mapped: the editor gizmo derives planar, screen-space and uniform handles from them. */
 	static EAxisList::Type GetModeAxes(ETransformGizmoSubElements InSubElements, EGizmoTransformMode InGizmoMode)
 	{
 		ETransformGizmoSubElements AxisXElement = ETransformGizmoSubElements::None;
@@ -556,14 +558,13 @@ EGizmoTransformMode UVisualizerToolGizmoSource::GetGizmoMode() const
 {
 	using namespace UE::InteractiveVisualizers::GizmoSourceLocals;
 
-	// Fallback to viewport mode, if not defined
 	const EGizmoTransformMode ViewportMode = Super::GetGizmoMode();
 	if (GetModeAxes(SubElements, ViewportMode) != EAxisList::None)
 	{
 		return ViewportMode;
 	}
 
-	// The selection has nothing to offer in that mode, so fall back to one it does support
+	// The selection has nothing to offer in that mode, so fall back to one it does support.
 	for (uint8 ModeIndex = static_cast<uint8>(EGizmoTransformMode::Translate); ModeIndex < static_cast<uint8>(EGizmoTransformMode::Max); ++ModeIndex)
 	{
 		const EGizmoTransformMode CandidateMode = static_cast<EGizmoTransformMode>(ModeIndex);
@@ -589,19 +590,23 @@ EToolContextCoordinateSystem UVisualizerToolGizmoSource::GetGizmoCoordSystemSpac
 
 bool UVisualizerToolGizmoSource::GetVisible(const EViewportContext InViewportContext) const
 {
-	return bVisible;
+	return bVisible && !IsViewportInGameView(InViewportContext);
 }
 
 bool UVisualizerToolGizmoSource::CanInteract(const EViewportContext InViewportContext) const
 {
-	// A hidden gizmo must not capture input either.
-	return bVisible;
+	return GetVisible(InViewportContext);
+}
+
+bool UVisualizerToolGizmoSource::IsViewportInGameView(EViewportContext InViewportContext) const
+{
+	const FEditorViewportClientBase* ViewportClient = GetViewportClient(InViewportContext);
+	return ViewportClient && ViewportClient->IsInGameView();
 }
 
 void UVisualizerTool::CreateGizmo()
 {
-	// Gizmo builders are registered per gizmo manager and are not inherited from the parent tools context.
-	// So it requires specific builder registration to ensure CreateTransformGizmo returns a gizmo.
+	// Builders are per gizmo manager, not inherited from the parent tools context.
 	if (!bGizmoBuilderRegistered)
 	{
 		GetToolManager()->GetPairedGizmoManager()->RegisterGizmoType(
@@ -610,8 +615,7 @@ void UVisualizerTool::CreateGizmo()
 		bGizmoBuilderRegistered = true;
 	}
 
-	// Gizmo survives a selection asking for different elements and only ever has to be created once
-	// Visibility is handled in UpdateGizmo
+	// Created once; UpdateGizmo reconfigures it in place.
 	GizmoSource = NewObject<UVisualizerToolGizmoSource>(this);
 	GizmoSource->SetContext(GetToolManager()->GetContextObjectStore()->FindContext<UEditorTransformGizmoContextObject>());
 
@@ -671,14 +675,6 @@ void UVisualizerTool::SetGizmoActiveTarget()
 	}
 }
 
-void UVisualizerTool::ClearGizmoActiveTarget()
-{
-	if (TransformGizmo)
-	{
-		TransformGizmo->ClearActiveTarget();
-	}
-}
-
 bool UVisualizerTool::HasGizmoActiveTarget() const
 {
 	return TransformGizmo && TransformGizmo->ActiveTarget != nullptr;
@@ -711,16 +707,14 @@ void UVisualizerTool::SetGizmoTransform(const FTransform& NewTransform, bool bSi
 
 FInputRayHit UVisualizerTool::IsHitByClick(const FInputDeviceRay& InClickPos)
 {
-	// Always capture clicks during mouse transform mode (LMB = confirm)
-	if (MouseTransformState.IsSet())
+	if (IsHoveredViewportInGameView())
 	{
-		return FInputRayHit(0.0);
+		return FInputRayHit();
 	}
 
 	const IToolsContextQueriesAPI* QueriesAPI = GetToolManager()->GetContextQueriesAPI();
 	ISelector* HittingSelector = nullptr;
 
-	// ask all selectors if they are hit by click
 	ForEachSelector([&HittingSelector, InClickPos, QueriesAPI](ISelector* Selector)
 	{
 		if (!HittingSelector && Selector->HitTest(InClickPos, QueriesAPI))
@@ -745,24 +739,10 @@ FInputRayHit UVisualizerTool::IsHitByClick(const FInputDeviceRay& InClickPos)
 
 void UVisualizerTool::OnClicked(const FInputDeviceRay& InClickPos)
 {
-	// Confirm mouse transform mode on LMB
-	if (MouseTransformState.IsSet())
-	{
-		MouseTransformState.Reset();
-		TransformProxy->EndTransformEditSequence();
-		SetGizmoActiveTarget();
-		// EndTransform's own UpdateGizmo early-returned on the cleared target, so visibility is applied here.
-		UpdateGizmo(/* bSilent = */ true);
-		return;
-	}
-
 	const IToolsContextQueriesAPI* QueriesAPI = GetToolManager()->GetContextQueriesAPI();
 	ISelector* HandlingSelector = nullptr;
 
-	// No transaction: selection is not UObject state, so one would record nothing. An action handle
-	// that edits something opens its own.
-	// Pass click to selectors sequentially until one handles it
-	// Todo: consider selector priorities & equal priority resolution (probably by hit depth)
+	// No transaction: selection is not UObject state. An action handle that edits something opens its own.
 	ForEachSelector([&HandlingSelector, InClickPos, QueriesAPI](ISelector* Selector)
 	{
 		if (!HandlingSelector && Selector->HandleClick(InClickPos, QueriesAPI))
@@ -773,7 +753,6 @@ void UVisualizerTool::OnClicked(const FInputDeviceRay& InClickPos)
 
 	UE_LOGF(LogVisualizerTool, Verbose, "OnClickUp: handler=%p", HandlingSelector);
 
-	// Ensure previously selected handles are deselected
 	ClearSelectionExcept(HandlingSelector);
 
 	UpdateGizmo(/* bSilent = */ true);
@@ -799,32 +778,47 @@ void UVisualizerTool::ForgetDestroyedSelector(IVisualizer* DestroyedVisualizer)
 	}
 }
 
-void UVisualizerTool::UpdateSelectorHover(const FInputDeviceRay& DevicePos)
+bool UVisualizerTool::IsHoveredViewportInGameView() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(VisualizerTool::UpdateSelectorHover);
+	return UE::InteractiveVisualizers::IsGameView(GetToolManager()->GetContextQueriesAPI()->GetHoveredViewport());
+}
 
+UE::InteractiveVisualizers::ISelector* UVisualizerTool::FindSelectorHoverHit(const FInputDeviceRay& Ray, FInputRayHit& OutHit) const
+{
 	const IToolsContextQueriesAPI* QueriesAPI = GetToolManager()->GetContextQueriesAPI();
 
 	ISelector* BestSelector = nullptr;
-	double BestDepth = TNumericLimits<double>::Max();
+	FInputRayHit BestHit;
 
-	const auto TestHover = [&BestSelector, &BestDepth, &DevicePos, QueriesAPI](ISelector* Selector)
+	const auto TestHover = [&BestSelector, &BestHit, &Ray, QueriesAPI](ISelector* Selector)
 	{
-		const FInputRayHit Hit = Selector->HoverHitTest(DevicePos, QueriesAPI);
-		if (Hit.bHit && Hit.HitDepth < BestDepth)
+		const FInputRayHit Hit = Selector->HoverHitTest(Ray, QueriesAPI);
+		if (Hit.bHit && Hit.HitDepth < BestHit.HitDepth)
 		{
-			BestDepth = Hit.HitDepth;
+			BestHit = Hit;
 			BestSelector = Selector;
 		}
 	};
 
 	ForEachSelector(TestHover);
 
-	// Handles of selected targets take precedence over persistent visualizers in front of them.
 	if (BestSelector == nullptr)
 	{
 		ForEachPersistentSelector(TestHover);
 	}
+
+	OutHit = BestHit;
+	return BestSelector;
+}
+
+void UVisualizerTool::UpdateSelectorHover(const FInputDeviceRay& DevicePos)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(VisualizerTool::UpdateSelectorHover);
+
+	const IToolsContextQueriesAPI* QueriesAPI = GetToolManager()->GetContextQueriesAPI();
+
+	FInputRayHit HoverHit;
+	ISelector* BestSelector = FindSelectorHoverHit(DevicePos, HoverHit);
 
 	if (HoverOwner != BestSelector)
 	{
@@ -836,9 +830,7 @@ void UVisualizerTool::UpdateSelectorHover(const FInputDeviceRay& DevicePos)
 		HoverOwner = BestSelector;
 	}
 
-	// Every update, not just a transition: a manipulator raised by hover can stop being manipulable while
-	// hover ownership stays put, and a gizmo left on screen then reads as dead rather than hidden. Deferred to
-	// OnTick, where rebuilding it is safe.
+	// Every update, not just transitions: a raised manipulator can stop being manipulable while hover stays put.
 	bTransformGizmoDirty = true;
 
 	if (HoverOwner)
@@ -910,8 +902,7 @@ TOptional<FVector> UVisualizerTool::GetSelectionConstraintAxis() const
 
 FInputRayHit UVisualizerTool::CanBeginClickDragSequence(const FInputDeviceRay& InClickPos)
 {
-	// Screen-plane move mode owns the mouse while it is active.
-	if (MouseTransformState.IsSet())
+	if (IsHoveredViewportInGameView())
 	{
 		return FInputRayHit();
 	}
@@ -935,10 +926,7 @@ void UVisualizerTool::OnClickPress(const FInputDeviceRay& InDragStartPos)
 		return;
 	}
 
-	// Only the current handle should be selected
 	ClearSelectionExcept(HandlingSelector);
-
-	// Also becomes the tooltip owner
 	SetToolTipOwner(HandlingSelector);
 
 	UpdateGizmo(/* bSilent = */ true);
@@ -1025,18 +1013,43 @@ void UVisualizerTool::EndHandleDrag(bool bCancel)
 
 	if (bCancel)
 	{
-		ForEachTransformer([](ITransformer* Transformer, const UE::Geometry::FFrame3d&)
-		{
-			Transformer->Cancel();
-		});
-		CloseTransaction(/* bCancel = */ true);
-		Transformers.Empty();
+		CancelTransformers();
 	}
 
 	// Fires EndTransform, which ends the transformers and refreshes the gizmo.
 	TransformProxy->EndTransformEditSequence();
 
 	GetToolManager()->PostInvalidation();
+}
+
+void UVisualizerTool::CancelGizmoDrag()
+{
+	if (Transformers.IsEmpty())
+	{
+		return;
+	}
+
+	// Before the gizmo's state target releases the shared transaction.
+	CancelTransformers();
+
+	if (TransformGizmo)
+	{
+		TransformGizmo->OnTerminateDragSequence();
+	}
+
+	TransformProxy->EndTransformEditSequence();
+
+	GetToolManager()->PostInvalidation();
+}
+
+void UVisualizerTool::CancelTransformers()
+{
+	ForEachTransformer([](ITransformer* Transformer, const UE::Geometry::FFrame3d&)
+	{
+		Transformer->Cancel();
+	});
+	CloseTransaction(/* bCancel = */ true);
+	Transformers.Empty();
 }
 
 bool UVisualizerTool::WantsFrustumSelectPreview() const
@@ -1097,60 +1110,19 @@ void UVisualizerTool::ClearFrustumSelectPreview()
 
 void UVisualizerTool::OnUpdateModifierState(int ModifierID, bool bIsOn)
 {
-	// Escape cancels a direct handle drag, restoring the property the way it does for the mouse transform.
-	// The behavior keeps its mouse capture, so the release that follows finds the drag already ended.
-	if (ModifierID == CancelModifierID && bIsOn && HandleDragState.IsSet())
+	if (ModifierID != CancelModifierID || !bIsOn)
+	{
+		return;
+	}
+
+	// The capturing behavior keeps the mouse, so the release that follows finds the gesture already ended.
+	if (HandleDragState.IsSet())
 	{
 		EndHandleDrag(/* bCancel = */ true);
-		return;
 	}
-
-	// Escape cancels mouse transform
-	if (ModifierID == CancelModifierID && bIsOn && MouseTransformState.IsSet())
+	else
 	{
-		ForEachTransformer([](ITransformer* Transformer, const UE::Geometry::FFrame3d&)
-		{
-			Transformer->Cancel();
-		});
-		CloseTransaction(/* bCancel = */ true);
-		Transformers.Empty();
-		TransformProxy->EndTransformEditSequence();  // balance the BeginTransformEditSequence that started this mode
-		SetGizmoActiveTarget();
-		UpdateGizmo(/* bSilent = */ true);
-		MouseTransformState.Reset();
-		return;
-	}
-
-	if (ModifierID != MoveModifierID)
-	{
-		return;
-	}
-
-	// Ensure only one transaction at a time
-	if (bIsOn && !MouseTransformState.IsSet() && !HandleDragState.IsSet() && Transformers.Num() == 0)
-	{
-		// Begin screen-plane drag if there's an active selection
-		bool bHasSelection = false;
-		ForEachSelector([&bHasSelection](ISelector* Selector)
-		{
-			if (!bHasSelection && Selector->HasSelection())
-			{
-				bHasSelection = true;
-			}
-		});
-
-		if (!bHasSelection)
-		{
-			return;
-		}
-
-		ClearGizmoActiveTarget();
-		SetGizmoVisibility(false);
-
-		TransformProxy->BeginTransformEditSequence();
-
-		check(LastProxyTransform.IsSet());
-		MouseTransformState = FMouseTransformState{ LastProxyTransform.GetValue() };
+		CancelGizmoDrag();
 	}
 }
 
@@ -1180,12 +1152,10 @@ void UVisualizerTool::UpdateGizmo(bool bSilent)
 			{
 				default:
 				case EPivotOrientationMode::World:
-					// Already set to world (identity) transform
 					break;
 
 				case EPivotOrientationMode::Local:
-					// arbitrary, we align gizmo with last selector.
-					// instead, we need a robust mechanism for tracking most recently created selector which will define the gizmo frame in local mode.
+					// Arbitrary: the last selector visited wins.
 					NewTransform.SetRotation(TargetLocalToWorld.GetRotation());
 					break;
 
@@ -1206,13 +1176,11 @@ void UVisualizerTool::UpdateGizmo(bool bSilent)
 				}
 			});
 
-			// todo: respect PivotOriginMode
 			NewTransform.SetTranslation(NewTransform.GetLocation() + TargetLocalToWorld.TransformPosition(Selector->GetSelectionFrame().Origin));
 			NumActiveSelections++;
 		}
 	});
 
-	// We only need to scale the origin if at least 2 selectors have any selection.
 	if (NumActiveSelections > 1)
 	{
 		const float TranslationFactor = 1.f / static_cast<float>(NumActiveSelections);
@@ -1233,7 +1201,7 @@ bool UVisualizerTool::GetAllowStandardEditorGizmos()
 {
 	// Keyed on selection rather than gizmo visibility, so a selection that draws no gizmo of its own still
 	// keeps the standard ones out.
-	return !bHasActiveSelection && !MouseTransformState.IsSet() && !HandleDragState.IsSet();
+	return !bHasActiveSelection && !HandleDragState.IsSet();
 }
 
 void UVisualizerTool::BeginTransform(UTransformProxy* InTransformProxy)
@@ -1241,7 +1209,6 @@ void UVisualizerTool::BeginTransform(UTransformProxy* InTransformProxy)
 	using namespace UE::InteractiveVisualizers;
 	using namespace UE::Geometry;
 
-	// Should not be called if transaction already opened
 	ensure(!bTransactionOpen && Transformers.Num() == 0);
 
 	LastProxyTransform = InTransformProxy->GetTransform();
@@ -1254,7 +1221,6 @@ void UVisualizerTool::BeginTransform(UTransformProxy* InTransformProxy)
 		}
 	});
 
-	// We build this information up as we iterate over selectors/visualizers in the tool world.
 	FAxisAlignedBox3d WorldBoundingBox;
 	FVector WorldMeanPoint = FVector::ZeroVector;
 
@@ -1299,7 +1265,6 @@ void UVisualizerTool::BeginTransform(UTransformProxy* InTransformProxy)
 		WorldMeanPoint /= static_cast<float>(NewTransformers.Num());
 	}
 
-	// This produces a target-space pivot used to initialize the transformer
 	auto GetLocalPivotForTransformer = [this, InTransformProxy, WorldBoundingBox, WorldMeanPoint](const FTransformerWithInfo& TransformerWithInfo) -> FFrame3d
 	{
 		const TSharedPtr<ITransformer>& Transformer = TransformerWithInfo.Transformer;
@@ -1320,10 +1285,9 @@ void UVisualizerTool::BeginTransform(UTransformProxy* InTransformProxy)
 				break;
 
 			case EPivotOriginMode::PerTarget:
-				Origin = TargetFrame.Origin;	// already local, but not local frame origin
+				Origin = TargetFrame.Origin;
 				break;
 
-			// todo: .Last() is arbitrary here, we need a way of selecting the most recently created selector and getting its target transform
 			case EPivotOriginMode::LastTarget:
 				ensureAlwaysMsgf(false, TEXT("Unimplemented origin mode!"));
 				break;
@@ -1350,7 +1314,6 @@ void UVisualizerTool::BeginTransform(UTransformProxy* InTransformProxy)
 		return FFrame3d(Origin, Orientation);
 	};
 
-	// Store transformers and their pivots
 	Transformers.Empty(NewTransformers.Num());
 	for (const FTransformerWithInfo& TransformerWithInfo : NewTransformers)
 	{
@@ -1382,7 +1345,6 @@ void UVisualizerTool::BeginTransform(UTransformProxy* InTransformProxy)
 		bTransactionOpen = true;
 	}
 
-	// Begin the transform
 	ForEachTransformer([bAltPressed](ITransformer* Transformer, const UE::Geometry::FFrame3d& Frame)
 	{
 		Transformer->Begin({ Frame, bAltPressed });
@@ -1436,10 +1398,8 @@ void UVisualizerTool::UpdateTransform(UTransformProxy* InProxy, FTransform Trans
 	const FQuat DeltaRotateGizmoFrame = GizmoDelta.GetRotation();
 	const FVector DeltaScaleGizmoFrame = GizmoDelta.GetScale3D();
 
-	// Pass deltas to all transformers
 	ForEachTransformer([&DeltaTranslateGizmoFrame, &DeltaRotateGizmoFrame, &DeltaScaleGizmoFrame](ITransformer* Transformer, const UE::Geometry::FFrame3d& Frame)
 	{
-		// todo: pre-transform deltas into the target local space frame before applying.
 		if (!DeltaScaleGizmoFrame.Equals(FVector::OneVector))
 		{
 			Transformer->ApplyScale(DeltaScaleGizmoFrame);
@@ -1461,7 +1421,6 @@ void UVisualizerTool::UpdateTransform(UTransformProxy* InProxy, FTransform Trans
 
 void UVisualizerTool::EndTransform(UTransformProxy*)
 {
-	// Notify all transformers of transform end
 	ForEachTransformer([](ITransformer* Transformer, const UE::Geometry::FFrame3d& Frame)
 	{
 		Transformer->End();
@@ -1479,7 +1438,7 @@ void UVisualizerTool::EndTransform(UTransformProxy*)
 		Selector->OnTransformEnd();
 	});
 
-	// We want to get the new frame according to all of the selectors after their frames have potentially (probably) change.
+	// Selection frames usually moved during the gesture.
 	UpdateGizmo(/* bSilent = */ true);
 }
 
@@ -1640,4 +1599,3 @@ UInteractiveTool* UVisualizerToolBuilder::BuildTool(const FToolBuilderState& Sce
 	return NewTool;
 }
 
-#undef LOCTEXT_NAMESPACE
