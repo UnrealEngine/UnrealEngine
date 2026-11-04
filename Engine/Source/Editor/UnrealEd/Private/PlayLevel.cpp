@@ -2523,9 +2523,19 @@ void UEditorEngine::FocusNextPIEWorld(UWorld *CurrentPieWorld, bool previous)
 		}
 	}
 }
+
+const ULevelEditorPlaySettings* UEditorEngine::GetPlaySessionSettings() const
+{
+	if (PlayInEditorSessionInfo.IsSet() && PlayInEditorSessionInfo->OriginalRequestParams.EditorPlaySettings)
+	{
+		return PlayInEditorSessionInfo->OriginalRequestParams.EditorPlaySettings;
+	}
+	return GetDefault<ULevelEditorPlaySettings>();
+}
+
 void UEditorEngine::ResetPIEAudioSetting(UWorld *CurrentPieWorld)
 {
-	ULevelEditorPlaySettings* PlayInSettings = GetMutableDefault<ULevelEditorPlaySettings>();
+	const ULevelEditorPlaySettings* PlayInSettings = GetPlaySessionSettings();
 	if (!PlayInSettings->EnableGameSound)
 	{
 		if (FAudioDevice* AudioDevice = CurrentPieWorld->GetAudioDeviceRaw())
@@ -2568,6 +2578,7 @@ void UEditorEngine::RemapGamepadControllerIdForPIE(class UGameViewportClient* In
 {
 	// Increment the controller id if we are the focused window, and RouteGamepadToSecondWindow is true (and we are running multiple clients).
 	// This cause the focused window to NOT handle the input, decrement controllerID, and pass it to the next window.
+	// Reads the Editor Preferences, like UGameViewportClient::InputKey and InputAxis, which forward the input to the next window.
 	const ULevelEditorPlaySettings* PlayInSettings = GetDefault<ULevelEditorPlaySettings>();
 	const bool CanRouteGamepadToSecondWindow = [&PlayInSettings]{ bool RouteGamepadToSecondWindow(false); return (PlayInSettings->GetRouteGamepadToSecondWindow(RouteGamepadToSecondWindow) && RouteGamepadToSecondWindow); }();
 	const bool CanRunUnderOneProcess = [&PlayInSettings]{ bool RunUnderOneProcess(false); return (PlayInSettings->GetRunUnderOneProcess(RunUnderOneProcess) && RunUnderOneProcess); }();
@@ -3066,8 +3077,7 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 		ViewportClient = NewObject<UGameViewportClient>(this, GameViewportClientClass);
 		ViewportClient->Init(*PieWorldContext, GameInstance);
 
-		ULevelEditorPlaySettings* PlayInSettings = GetMutableDefault<ULevelEditorPlaySettings>();
-		ViewportClient->EngineShowFlags.SetServerDrawDebug(PlayInSettings->ShowServerDebugDrawingByDefault());
+		ViewportClient->EngineShowFlags.SetServerDrawDebug(InParams.EditorPlaySettings->ShowServerDebugDrawingByDefault());
 
 		const bool bUseMouseForTouch = InParams.EditorPlaySettings->UseMouseForTouch || GetDefault<UInputSettings>()->bUseMouseForTouch; 
 		FSlateApplication::Get().SetGameIsFakingTouchEvents(bUseMouseForTouch);

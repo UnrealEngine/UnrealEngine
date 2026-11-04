@@ -4,119 +4,28 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "Blueprint/BlueprintExceptionInfo.h"
+#include "AudioDevice.h"
+#include "AudioThread.h"
+#include "Blueprint/ScriptExceptionCapture.h"
 #include "Containers/UnrealString.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
-#include "HAL/UnrealMemory.h"
 #include "IAssetViewport.h"
 #include "LevelEditor.h"
-#include "Math/UnrealMathUtility.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/Optional.h"
 #include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 #include "Settings/LevelEditorPlaySettings.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
-#include "UObject/Script.h"
-#include "UObject/Stack.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealType.h"
 
 namespace UE::LevelEditor::PlaySettingsTests
 {
-	/**
-	 * One reflected call to a UFUNCTION, made through ProcessEvent so it runs inside a script frame the way
-	 * Python runs it. Script errors raised during the call are captured, and the call claims them with
-	 * FScopedClaimScriptException so listeners that honor claims, such as the Python script exception
-	 * capture, leave them alone. Other listeners still receive them.
-	 *
-	 * A missing function or parameter is reported as a test error instead of asserting, so a rename fails
-	 * this test and not the whole automation run.
-	 */
-	class FScriptCall
-	{
-	public:
-		FScriptCall(FAutomationTestBase& InTest, UObject* InTarget, FName FunctionName)
-			: Test(InTest)
-			, Target(InTarget)
-			, Function(InTarget->FindFunction(FunctionName))
-		{
-			if (!Function)
-			{
-				Test.AddError(FString::Printf(TEXT("Function '%s' was not found on %s."), *FunctionName.ToString(), *InTarget->GetClass()->GetName()));
-				return;
-			}
-
-			Params = static_cast<uint8*>(FMemory::Malloc(FMath::Max<int32>(Function->GetStructureSize(), 1), Function->GetMinAlignment()));
-			Function->InitializeStruct(Params);
-		}
-
-		~FScriptCall()
-		{
-			if (Function)
-			{
-				Function->DestroyStruct(Params);
-				FMemory::Free(Params);
-			}
-		}
-
-		FScriptCall(const FScriptCall&) = delete;
-		FScriptCall& operator=(const FScriptCall&) = delete;
-
-		/**
-		 * The storage of the named parameter or of "ReturnValue", or null with a test error if there is none.
-		 * ValueType must match the property's C++ type.
-		 */
-		template<typename ValueType>
-		ValueType* FindParam(FName Name)
-		{
-			FProperty* Property = Function ? Function->FindPropertyByName(Name) : nullptr;
-			if (!Property)
-			{
-				if (Function)
-				{
-					Test.AddError(FString::Printf(TEXT("Function '%s' has no parameter named '%s'."), *Function->GetName(), *Name.ToString()));
-				}
-				return nullptr;
-			}
-			return Property->ContainerPtrToValuePtr<ValueType>(Params);
-		}
-
-		/** Invokes the function and returns the script errors it raised, one per line. Does nothing if the function was not found. */
-		FString CallAndCaptureErrors()
-		{
-			FString Errors;
-			if (!Function)
-			{
-				return Errors;
-			}
-
-			FScopedClaimScriptException Claim;
-			const FDelegateHandle Handle = FBlueprintCoreDelegates::OnScriptException.AddLambda(
-				[&Errors](const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
-				{
-					if (!Errors.IsEmpty())
-					{
-						Errors += TEXT("\n");
-					}
-					Errors += Info.GetDescription().ToString();
-				});
-			Target->ProcessEvent(Function, Params);
-			FBlueprintCoreDelegates::OnScriptException.Remove(Handle);
-			return Errors;
-		}
-
-	private:
-		FAutomationTestBase& Test;
-		UObject* Target;
-		UFunction* Function;
-		uint8* Params = nullptr;
-	};
-
 	ULevelEditorSubsystem* GetSubsystem()
 	{
 		return GEditor ? GEditor->GetEditorSubsystem<ULevelEditorSubsystem>() : nullptr;
@@ -151,27 +60,22 @@ namespace UE::LevelEditor::PlaySettingsTests
 		bool bLaunchSeparateServer = false;
 	};
 
-	/** The settings GetPlaySettings returns, or null, after a test error, if it could not be called. Held strongly so they survive garbage collection during latent tests. */
-	TStrongObjectPtr<ULevelEditorPlaySettings> CallGetPlaySettings(FAutomationTestBase& Test, ULevelEditorSubsystem& Subsystem)
+	/** The settings GetPlaySettings returns. Held strongly so they survive garbage collection during latent tests. */
+	TStrongObjectPtr<ULevelEditorPlaySettings> CallGetPlaySettings(ULevelEditorSubsystem& Subsystem)
 	{
-		FScriptCall Call(Test, &Subsystem, TEXT("GetPlaySettings"));
-		Call.CallAndCaptureErrors();
-		ULevelEditorPlaySettings** Result = Call.FindParam<ULevelEditorPlaySettings*>(TEXT("ReturnValue"));
-		return TStrongObjectPtr<ULevelEditorPlaySettings>(Result ? *Result : nullptr);
+		return TStrongObjectPtr<ULevelEditorPlaySettings>(Subsystem.GetPlaySettings());
 	}
 
-	/** The script errors EditorRequestBeginPlayWithSettings raised, or unset, after a test error, if it could not be called. */
-	TOptional<FString> CallBeginPlayWithSettings(FAutomationTestBase& Test, ULevelEditorSubsystem& Subsystem, ULevelEditorPlaySettings* Settings)
+	/**
+	 * Calls EditorRequestBeginPlayWithSettings within a script context, as an external script would, and returns
+	 * the script errors it raised, one per line. The capture claims the errors so other script exception handlers
+	 * leave them alone.
+	 */
+	FString CallBeginPlayWithSettings(ULevelEditorSubsystem& Subsystem, ULevelEditorPlaySettings* Settings)
 	{
-		FScriptCall Call(Test, &Subsystem, TEXT("EditorRequestBeginPlayWithSettings"));
-		ULevelEditorPlaySettings** SettingsParam = Call.FindParam<ULevelEditorPlaySettings*>(TEXT("Settings"));
-		if (!SettingsParam)
-		{
-			return TOptional<FString>();
-		}
-
-		*SettingsParam = Settings;
-		return Call.CallAndCaptureErrors();
+		FScopedScriptExceptionCapture Capture;
+		FScopedScriptExceptionCapture::CallWithinScriptContext([&Subsystem, Settings]() { Subsystem.EditorRequestBeginPlayWithSettings(Settings); });
+		return Capture.GetCapturedMessage();
 	}
 
 	/** Sets PlayNumberOfClients without the clamping of SetPlayNumberOfClients, as set_editor_property with change notifies off would. */
@@ -184,6 +88,57 @@ namespace UE::LevelEditor::PlaySettingsTests
 			return;
 		}
 		Property->SetPropertyValue_InContainer(&Settings, NumClients);
+	}
+
+	/** bShowServerDebugDrawingByDefault has no setter. */
+	void SetShowServerDebugDrawing(FAutomationTestBase& Test, ULevelEditorPlaySettings& Settings, bool bShow)
+	{
+		const FBoolProperty* Property = FindFProperty<FBoolProperty>(ULevelEditorPlaySettings::StaticClass(), TEXT("bShowServerDebugDrawingByDefault"));
+		if (!Property)
+		{
+			Test.AddError(TEXT("ULevelEditorPlaySettings has no bool property named bShowServerDebugDrawingByDefault."));
+			return;
+		}
+		Property->SetPropertyValue_InContainer(&Settings, bShow);
+	}
+
+	/** Gives the Editor Preferences values opposite to a session's settings, and puts them back when the test ends. */
+	class FScopedOpposingPreferences
+	{
+	public:
+		FScopedOpposingPreferences(FAutomationTestBase& Test, const ULevelEditorPlaySettings& SessionSettings)
+			: TestForErrors(Test)
+		{
+			ULevelEditorPlaySettings* Preferences = GetMutableDefault<ULevelEditorPlaySettings>();
+			bSavedShowServerDebugDrawing = Preferences->ShowServerDebugDrawingByDefault();
+			bSavedEnableGameSound = Preferences->EnableGameSound;
+
+			SetShowServerDebugDrawing(Test, *Preferences, !SessionSettings.ShowServerDebugDrawingByDefault());
+			Preferences->EnableGameSound = !SessionSettings.EnableGameSound;
+		}
+
+		~FScopedOpposingPreferences()
+		{
+			ULevelEditorPlaySettings* Preferences = GetMutableDefault<ULevelEditorPlaySettings>();
+			SetShowServerDebugDrawing(TestForErrors, *Preferences, bSavedShowServerDebugDrawing);
+			Preferences->EnableGameSound = bSavedEnableGameSound;
+			Preferences->SaveConfig();
+		}
+
+	private:
+		FAutomationTestBase& TestForErrors;
+		bool bSavedShowServerDebugDrawing = true;
+		bool bSavedEnableGameSound = true;
+	};
+
+	float ReadTransientPrimaryVolume(FAudioDevice& AudioDevice)
+	{
+		float Volume = -1.0f;
+		FAudioThread::RunCommandOnAudioThread([&AudioDevice, &Volume]() { Volume = AudioDevice.GetTransientPrimaryVolume(); });
+		FAudioCommandFence Fence;
+		Fence.BeginFence();
+		Fence.Wait();
+		return Volume;
 	}
 
 	bool HasActiveViewport()
@@ -286,9 +241,11 @@ namespace UE::LevelEditor::PlaySettingsTests
 	class FBeginPlayWithSettingsCommand : public IAutomationLatentCommand
 	{
 	public:
-		FBeginPlayWithSettingsCommand(FAutomationTestBase& InTest, TStrongObjectPtr<ULevelEditorPlaySettings> InSettings)
+		/** OnRunning, if set, runs once the session is up, before it is ended. */
+		FBeginPlayWithSettingsCommand(FAutomationTestBase& InTest, TStrongObjectPtr<ULevelEditorPlaySettings> InSettings, TFunction<void()> InOnRunning = nullptr)
 			: Test(InTest)
 			, Settings(MoveTemp(InSettings))
+			, OnRunning(MoveTemp(InOnRunning))
 		{
 		}
 
@@ -313,14 +270,10 @@ namespace UE::LevelEditor::PlaySettingsTests
 					return true;
 				}
 
-				const TOptional<FString> Errors = CallBeginPlayWithSettings(Test, *Subsystem, Settings.Get());
-				if (!Errors.IsSet())
+				const FString Errors = CallBeginPlayWithSettings(*Subsystem, Settings.Get());
+				if (!Errors.IsEmpty())
 				{
-					return true;
-				}
-				if (!Errors->IsEmpty())
-				{
-					Test.AddError(FString::Printf(TEXT("EditorRequestBeginPlayWithSettings raised: %s"), **Errors));
+					Test.AddError(FString::Printf(TEXT("EditorRequestBeginPlayWithSettings raised: %s"), *Errors));
 					return true;
 				}
 				Phase = EPhase::WaitForStart;
@@ -332,6 +285,10 @@ namespace UE::LevelEditor::PlaySettingsTests
 				if (CountPIEWorlds() == Expected)
 				{
 					Test.TestTrue(TEXT("Editor Preferences are unchanged by the session"), FSavedPreferences() == PreferencesBefore);
+					if (OnRunning)
+					{
+						OnRunning();
+					}
 					BeginEnding();
 					return false;
 				}
@@ -377,6 +334,7 @@ namespace UE::LevelEditor::PlaySettingsTests
 		FAutomationTestBase& Test;
 		double EndRequestedSeconds = 0.0;
 		TStrongObjectPtr<ULevelEditorPlaySettings> Settings;
+		TFunction<void()> OnRunning;
 		FSavedPreferences PreferencesBefore;
 		EPhase Phase = EPhase::Request;
 	};
@@ -397,7 +355,7 @@ bool FLevelEditorSubsystemPlaySettingsReadBackTest::RunTest(const FString& Param
 	}
 
 	const FSavedPreferences Preferences;
-	const TStrongObjectPtr<ULevelEditorPlaySettings> Settings = CallGetPlaySettings(*this, *Subsystem);
+	const TStrongObjectPtr<ULevelEditorPlaySettings> Settings = CallGetPlaySettings(*Subsystem);
 	if (!TestNotNull(TEXT("Settings"), Settings.Get()))
 	{
 		return false;
@@ -453,16 +411,15 @@ bool FLevelEditorSubsystemPlaySettingsInvalidSettingsTest::RunTest(const FString
 	AddExpectedMessagePlain(TEXT("EditorRequestBeginPlayWithSettings:"), EAutomationExpectedMessageFlags::Contains, -1);
 
 	const FSavedPreferences PreferencesBefore;
-	const TStrongObjectPtr<ULevelEditorPlaySettings> Valid = CallGetPlaySettings(*this, *Subsystem);
+	const TStrongObjectPtr<ULevelEditorPlaySettings> Valid = CallGetPlaySettings(*Subsystem);
 	if (!TestNotNull(TEXT("Settings"), Valid.Get()))
 	{
 		return false;
 	}
 
-	// The errors raised by a call, or none if it could not be made, which is already a test error.
-	const auto ErrorsOf = [this, Subsystem](ULevelEditorPlaySettings* Settings)
+	const auto ErrorsOf = [Subsystem](ULevelEditorPlaySettings* Settings)
 	{
-		return CallBeginPlayWithSettings(*this, *Subsystem, Settings).Get(FString());
+		return CallBeginPlayWithSettings(*Subsystem, Settings);
 	};
 
 	const FString NumClientsError = FString::Printf(TEXT("PlayNumberOfClients must be between 1 and %d"), MAX_PIE_INSTANCES - 1);
@@ -533,7 +490,7 @@ bool FLevelEditorSubsystemRequestBeginPlayWithSettingsTest::RunTest(const FStrin
 
 	// NumClients differs from the saved value so it cannot pass by accident, and the session's net modes
 	// show whether NetMode was applied: one listen server and the rest clients, not standalone.
-	TStrongObjectPtr<ULevelEditorPlaySettings> Settings = CallGetPlaySettings(*this, *Subsystem);
+	TStrongObjectPtr<ULevelEditorPlaySettings> Settings = CallGetPlaySettings(*Subsystem);
 	if (!TestNotNull(TEXT("Settings"), Settings.Get()))
 	{
 		return false;
@@ -547,6 +504,79 @@ bool FLevelEditorSubsystemRequestBeginPlayWithSettingsTest::RunTest(const FStrin
 	Settings->SetPlayNumberOfClients(SavedNumClients == 3 ? 2 : 3);
 
 	ADD_LATENT_AUTOMATION_COMMAND(FBeginPlayWithSettingsCommand(*this, MoveTemp(Settings)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelEditorSubsystemSessionSettingsOverPreferencesTest,
+	"Editor.LevelEditor.Subsystem.SessionSettingsOverPreferences",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FLevelEditorSubsystemSessionSettingsOverPreferencesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::LevelEditor::PlaySettingsTests;
+
+	ULevelEditorSubsystem* Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem))
+	{
+		return false;
+	}
+	if (!TestFalse(TEXT("No session is running before the test"), GEditor->IsPlayingSessionInEditor()))
+	{
+		return false;
+	}
+	if (!HasActiveViewport())
+	{
+		AddWarning(TEXT("Skipped: there is no active level viewport to play in."));
+		return true;
+	}
+
+	AddExpectedError(TEXT("LogNetworkServiceDiscovery: Windows: Registration failed"), EAutomationExpectedErrorFlags::Contains, -1);
+
+	TStrongObjectPtr<ULevelEditorPlaySettings> Settings = CallGetPlaySettings(*Subsystem);
+	if (!TestNotNull(TEXT("Settings"), Settings.Get()))
+	{
+		return false;
+	}
+
+	// Server debug drawing only reaches clients of a dedicated server, so play as a client of an in-process one.
+	Settings->SetPlayNetMode(PIE_Client);
+	Settings->SetRunUnderOneProcess(true);
+	Settings->bLaunchSeparateServer = false;
+	Settings->SetPlayNumberOfClients(1);
+	SetShowServerDebugDrawing(*this, *Settings, false);
+	Settings->EnableGameSound = true;
+
+	TSharedRef<FScopedOpposingPreferences> OpposingPreferences = MakeShared<FScopedOpposingPreferences>(*this, *Settings);
+
+	const auto CheckClient = [this, OpposingPreferences]()
+	{
+		for (const FWorldContext& Context : GEditor->GetWorldContexts())
+		{
+			UWorld* World = Context.World();
+			if (Context.WorldType != EWorldType::PIE || Context.RunAsDedicated || !Context.GameViewport || !World)
+			{
+				continue;
+			}
+
+			TestFalse(TEXT("Client server debug drawing follows the session settings"), Context.GameViewport->EngineShowFlags.ServerDrawDebug != 0);
+
+			// Each map load during PIE re-applies the game sound setting.
+			if (FAudioDevice* AudioDevice = World->GetAudioDeviceRaw())
+			{
+				AudioDevice->SetTransientPrimaryVolume(1.0f);
+				GEditor->ResetPIEAudioSetting(World);
+				TestEqual(TEXT("A map load keeps game sound as the session settings have it"), ReadTransientPrimaryVolume(*AudioDevice), 1.0f);
+			}
+			else
+			{
+				AddInfo(TEXT("The client has no audio device, so the game sound check was skipped."));
+			}
+			return;
+		}
+		AddError(TEXT("No PIE client with a game viewport was found."));
+	};
+
+	ADD_LATENT_AUTOMATION_COMMAND(FBeginPlayWithSettingsCommand(*this, MoveTemp(Settings), CheckClient));
 	return true;
 }
 
