@@ -139,6 +139,21 @@ TUniquePtr<FActorPosePublisher> FActorPosePublisher::TryCreate(TNonNullPtr<USkel
 	// evaluation.
 	Publisher->System.AddDependency(InSourceMesh.Get(), InSourceMesh->PrimaryComponentTick, FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName, ESystemDependency::Prerequisite);
 
+	// The pose is relative to the source component, so the target renders where that component is. The target entity
+	// follows the actor's root instead, which misses the mesh's relative transform and any per-frame smoothing of it,
+	// and a replicated target entity can trail the locally predicted actor.
+	auto SnapTargetToSource = [WeakTargetMesh = Publisher->TargetMesh, WeakSystem = FUAFWeakSystemReference(Publisher->System)](USceneComponent* InSource, EUpdateTransformFlags, ETeleportType)
+	{
+		verse::mesh_component* Target = WeakTargetMesh.Get();
+		const FMeshEntityComponentImpl_Skinned* TargetImpl = GetSkinnedImpl(Target);
+		if (TargetImpl != nullptr && InSource != nullptr && TargetImpl->ExternalRenderOutputSystemRef == WeakSystem)
+		{
+			Target->SetRenderTransformOverride(InSource->GetComponentTransform());
+		}
+	};
+	SnapTargetToSource(InSourceMesh.Get(), EUpdateTransformFlags::None, ETeleportType::None);
+	Publisher->SourceTransformUpdatedHandle = InSourceMesh->TransformUpdated.AddLambda(MoveTemp(SnapTargetToSource));
+
 	return Publisher;
 }
 
@@ -222,12 +237,17 @@ FActorPosePublisher::~FActorPosePublisher()
 	if (FMeshEntityComponentImpl_Skinned* TargetImpl = GetSkinnedImpl(TargetMesh.Get()); TargetImpl != nullptr && TargetImpl->ExternalRenderOutputSystemRef == FUAFWeakSystemReference(System))
 	{
 		TargetImpl->ExternalRenderOutputSystemRef = FUAFWeakSystemReference();
+		if (SourceTransformUpdatedHandle.IsValid())
+		{
+			TargetMesh->ClearRenderTransformOverride();
+		}
 	}
 
 	// A source that is already gone took its tick function with it, and a mesh source's edge with it. A system
 	// source's edge cannot be unhooked once the source is freed, hence the owner contract on TryCreate.
 	if (USkeletalMeshComponent* Source = SourceMesh.Get())
 	{
+		Source->TransformUpdated.Remove(SourceTransformUpdatedHandle);
 		System.RemoveDependency(Source, Source->PrimaryComponentTick, FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName, ESystemDependency::Prerequisite);
 	}
 	else if (SourceSystem.IsValid() && !SourceOutputEventName.IsNone())
