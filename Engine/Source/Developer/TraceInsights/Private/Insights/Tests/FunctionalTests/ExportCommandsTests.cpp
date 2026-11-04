@@ -292,6 +292,55 @@ bool FCommandsExportMultipleExportCommandsTest::RunTest(const FString& Parameter
 	return true;
 }
 
+namespace NetWasteExport
+{
+	// Runs NetworkingInsights.ExportNetWaste on a trace without network data and checks that it logs ExpectedLogLine and writes no file.
+	bool RunExpectingError(FAutomationTestBase& Test, const FString& ExportArgs, const FString& ReportPath, const FString& ExpectedLogLine)
+	{
+		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+		const FString SourceTracePath = FPaths::RootDir() / TEXT("EngineTest/SourceAssets/Utrace/CommandsExportTest_5.4.utrace");
+		const FString StoreTracePath = TEXT("CommandsExportTest_5.4.utrace");
+		const FString TestResultsDirPath = TEXT("TestResults");
+		const FString CmdLogPath = TestResultsDirPath / TEXT("Logs/cmd_netwaste.log");
+		const FString ExportTask = TEXT("NetworkingInsights.ExportNetWaste ") + ExportArgs;
+		const double Timeout = 30.0;
+
+		if (!Test.TestTrue(TEXT("Trace in project exists"), PlatformFile.FileExists(*SourceTracePath)))
+		{
+			return false;
+		}
+		PlatformFile.CopyFile(*StoreTracePath, *SourceTracePath);
+		IFileManager::Get().DeleteDirectory(*TestResultsDirPath, false, true);
+
+		const FString InsightsParameters = FString::Printf(TEXT("-OpenTraceFile=\"%s\" -ABSLOG=\"%s\" -AutoQuit -NoUI -ExecOnAnalysisCompleteCmd=\"%s\" -log"), *StoreTracePath, *CmdLogPath, *ExportTask);
+		UE::Insights::FMiscUtils::OpenUnrealInsights(*InsightsParameters);
+
+		FInsightsTestUtils Utils(&Test);
+		Test.TestTrue(FString::Printf(TEXT("Line '%s' should exist in file: '%s'"), *ExpectedLogLine, *CmdLogPath), Utils.FileContainsString(CmdLogPath, ExpectedLogLine, Timeout));
+		// The export runs in another process; check for the file only once its scheduled commands have finished.
+		Test.TestTrue(TEXT("Exported commands finished"), Utils.FileContainsString(CmdLogPath, TEXT("Commands executed in"), Timeout));
+		Test.TestFalse(TEXT("No export file is written"), !ReportPath.IsEmpty() && PlatformFile.FileExists(*ReportPath));
+
+		ADD_LATENT_AUTOMATION_COMMAND(LatentCommands::FDeleteDirectoryCommand(PlatformFile, TestResultsDirPath, &Test, Timeout));
+		return true;
+	}
+} // namespace UE::Insights::Automation::NetWasteExport
+
+// The goal of this test is to verify that the network waste export reports a trace without network data and writes nothing
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportNetWasteWithoutNetworkDataTest, TestNames::GetCommandsExportName() + TEXT("NetWasteWithoutNetworkData"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FCommandsExportNetWasteWithoutNetworkDataTest::RunTest(const FString& Parameters)
+{
+	const FString ReportPath = TEXT("TestResults/SingleCommand/NetWaste.csv");
+	return NetWasteExport::RunExpectingError(*this, ReportPath, ReportPath, TEXT("NetworkingInsights.ExportNetWaste: trace has no network data."));
+}
+
+// The goal of this test is to verify that the network waste export rejects a missing output filename
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCommandsExportNetWasteMissingFilenameTest, TestNames::GetCommandsExportName() + TEXT("NetWasteMissingFilename"), EAutomationTestFlags::ProgramContext | EAutomationTestFlags::EngineFilter)
+bool FCommandsExportNetWasteMissingFilenameTest::RunTest(const FString& Parameters)
+{
+	return NetWasteExport::RunExpectingError(*this, FString(), FString(), TEXT("NetworkingInsights.ExportNetWaste: missing output filename."));
+}
+
 #endif //WITH_AUTOMATION_TESTS
 
 } //namespace UE::Insights::Automation

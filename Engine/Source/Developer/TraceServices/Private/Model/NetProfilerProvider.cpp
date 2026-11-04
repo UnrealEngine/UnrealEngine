@@ -962,6 +962,44 @@ ITable<FNetProfilerAggregatedTypeStats>* FNetProfilerProvider::CreateTypeStatsAg
 	return Table;
 }
 
+ITable<FNetProfilerAggregatedTypeStats>* FNetProfilerProvider::CreateGameInstanceTypeStatsAggregation(uint32 GameInstanceIndex) const
+{
+	Session.ReadAccessCheck();
+
+	if (!ensure(GameInstanceIndex < (uint32)GameInstances.Num()))
+	{
+		return nullptr;
+	}
+
+	const FNetProfilerGameInstanceInternal& GameInstance = GameInstances[GameInstanceIndex];
+	if (GameInstance.TypeStatsSamples == nullptr)
+	{
+		return nullptr;
+	}
+
+	TMap<FNetProfilerNameIndexType, FNetProfilerAggregatedTypeStats> AggregatedMap;
+	const auto& Samples = *GameInstance.TypeStatsSamples;
+	for (uint64 SampleIt = 0; SampleIt < Samples.Num(); ++SampleIt)
+	{
+		const FNetProfilerTypeStatsSample& Sample = Samples[SampleIt];
+		FNetProfilerAggregatedTypeStats& Row = AggregatedMap.FindOrAdd(Sample.TypeNameIndex);
+		Row.TypeNameIndex = Sample.TypeNameIndex;
+		Row.PollCount += Sample.PollCount;
+		Row.PollWasteCount += Sample.PollWasteCount;
+		Row.WriteCount += Sample.WriteCount;
+		Row.WriteWasteCount += Sample.WriteWasteCount;
+		Row.WriteBits += Sample.WriteBits;
+		Row.WriteWasteBits += Sample.WriteWasteBits;
+	}
+
+	TTable<FNetProfilerAggregatedTypeStats>* Table = new TTable<FNetProfilerAggregatedTypeStats>(AggregatedTypeStatsTableLayout);
+	for (const auto& KV : AggregatedMap)
+	{
+		Table->AddRow() = KV.Value;
+	}
+	return Table;
+}
+
 void FNetProfilerProvider::AddPropertyStatsSample(uint32 GameInstanceIndex, const FNetProfilerPropertyStatsSample& Sample)
 {
 	Session.WriteAccessCheck();

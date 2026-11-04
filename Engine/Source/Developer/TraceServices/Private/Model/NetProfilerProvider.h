@@ -179,6 +179,7 @@ public:
 	virtual ITable<FNetProfilerAggregatedPropertyStats>* CreatePropertyStatsAggregation(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode, FNetProfilerNameIndexType TypeNameIndex) const override;
 	virtual ITable<FNetProfilerAggregatedTypeStats>* CreateTypeStatsAggregation(uint32 ConnectionIndex, ENetProfilerConnectionMode Mode, uint32 PacketIndexIntervalStart, uint32 PacketIndexIntervalEnd) const override;
 	virtual ITable<FNetProfilerAggregatedTypeStats>* CreateTypeStatsAggregation(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode) const override;
+	virtual ITable<FNetProfilerAggregatedTypeStats>* CreateGameInstanceTypeStatsAggregation(uint32 GameInstanceIndex) const override;
 
 	const TCHAR* InternalGetNetProfilerName(FNetProfilerNameIndexType NameIndex) const { return Names[NameIndex].Name; }
 private:

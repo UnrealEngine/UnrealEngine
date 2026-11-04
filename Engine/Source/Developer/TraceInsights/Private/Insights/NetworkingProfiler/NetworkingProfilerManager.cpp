@@ -171,22 +171,36 @@ void FNetworkingProfilerManager::UnregisterMajorTabs()
 
 bool FNetworkingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 {
+	enum class EExportType : uint8
+	{
+		NetStats,
+		NetStatsTree,
+		NetWaste,
+	};
+
 	// Match the longer name first: "ExportNetStats" is a prefix of "ExportNetStatsTree".
-	bool bTreeMode = false;
+	EExportType ExportType = EExportType::NetStats;
+	const TCHAR* CommandName = nullptr;
 	if (FParse::Command(&Cmd, TEXT("NetworkingInsights.ExportNetStatsTree")))
 	{
-		bTreeMode = true;
+		ExportType = EExportType::NetStatsTree;
+		CommandName = TEXT("NetworkingInsights.ExportNetStatsTree");
 	}
 	else if (FParse::Command(&Cmd, TEXT("NetworkingInsights.ExportNetStats")))
 	{
-		bTreeMode = false;
+		ExportType = EExportType::NetStats;
+		CommandName = TEXT("NetworkingInsights.ExportNetStats");
+	}
+	else if (FParse::Command(&Cmd, TEXT("NetworkingInsights.ExportNetWaste")))
+	{
+		ExportType = EExportType::NetWaste;
+		CommandName = TEXT("NetworkingInsights.ExportNetWaste");
 	}
 	else
 	{
 		return false;
 	}
 
-	const TCHAR* const CommandName = bTreeMode ? TEXT("NetworkingInsights.ExportNetStatsTree") : TEXT("NetworkingInsights.ExportNetStats");
 	Ar.Logf(TEXT("%s %s"), CommandName, Cmd);
 
 	const bool bUseEscape = true;
@@ -251,6 +265,13 @@ bool FNetworkingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			Ar.Logf(ELogVerbosity::Warning, TEXT("Unknown Cmd Param: %s"), *Token);
 		}
+	}
+
+	if (ExportType == EExportType::NetWaste && bExportIncoming)
+	{
+		Ar.Logf(ELogVerbosity::Warning, TEXT("%s: network waste is only recorded for outgoing packets; exporting outgoing only."), CommandName);
+		bExportOutgoing = true;
+		bExportIncoming = false;
 	}
 
 	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
@@ -330,22 +351,58 @@ bool FNetworkingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 			}
 		}
 
-		// Resolves an event type index to its name string (shared by both export variants).
-		auto GetEventName = [NetProfilerProvider](uint32 EventTypeIndex) -> FString
+		// Resolves a name index to a CSV-safe string: embedded quotes are doubled, the caller adds the surrounding quotes.
+		auto GetName = [NetProfilerProvider](uint32 NameIndex) -> FString
 		{
-			FString EventName;
-			NetProfilerProvider->ReadEventType(EventTypeIndex, [&EventName, NetProfilerProvider](const TraceServices::FNetProfilerEventType& EventType)
+			FString Name;
+			NetProfilerProvider->ReadName(NameIndex, [&Name](const TraceServices::FNetProfilerName& InName)
 			{
-				NetProfilerProvider->ReadName(EventType.NameIndex, [&EventName](const TraceServices::FNetProfilerName& Name)
-				{
-					EventName = Name.Name;
-				});
+				Name = InName.Name;
 			});
-			// Quote the name and double up embedded quotes to keep the CSV well formed.
-			return EventName.Replace(TEXT("\""), TEXT("\"\""));
+			return Name.Replace(TEXT("\""), TEXT("\"\""));
 		};
 
-		if (bTreeMode)
+		// Resolves an event type index to its name string (shared by the stats export variants).
+		auto GetEventName = [NetProfilerProvider, &GetName](uint32 EventTypeIndex) -> FString
+		{
+			FString EventName;
+			NetProfilerProvider->ReadEventType(EventTypeIndex, [&EventName, &GetName](const TraceServices::FNetProfilerEventType& EventType)
+			{
+				EventName = GetName(EventType.NameIndex);
+			});
+			return EventName;
+		};
+
+		if (ExportType == EExportType::NetWaste)
+		{
+			// Per-type poll and write counts over the whole trace, and how many of them found nothing to send.
+			// Type stats belong to the game instance, so they are not summed per connection.
+			TArray<TraceServices::FNetProfilerAggregatedTypeStats> SortedTypeStats;
+			TUniquePtr<TraceServices::ITable<TraceServices::FNetProfilerAggregatedTypeStats>> AggregationTable(NetProfilerProvider->CreateGameInstanceTypeStatsAggregation(TargetGameInstanceIndex));
+			if (AggregationTable.IsValid())
+			{
+				TUniquePtr<TraceServices::ITableReader<TraceServices::FNetProfilerAggregatedTypeStats>> TableReader(AggregationTable->CreateReader());
+				for (; TableReader->IsValid(); TableReader->NextRow())
+				{
+					SortedTypeStats.Add(*TableReader->GetCurrentRow());
+				}
+			}
+
+			SortedTypeStats.Sort([](const TraceServices::FNetProfilerAggregatedTypeStats& A, const TraceServices::FNetProfilerAggregatedTypeStats& B)
+			{
+				return A.WriteWasteBits != B.WriteWasteBits ? A.WriteWasteBits > B.WriteWasteBits : A.PollWasteCount > B.PollWasteCount;
+			});
+
+			Output = TEXT("Name,PollCount,PollWasteCount,WriteCount,WriteWasteCount,WriteBits,WriteWasteBits,ConnectionCount\n");
+			for (const TraceServices::FNetProfilerAggregatedTypeStats& Stats : SortedTypeStats)
+			{
+				Output += FString::Printf(TEXT("\"%s\",%llu,%llu,%llu,%llu,%llu,%llu,%u\n"),
+					*GetName(Stats.TypeNameIndex), Stats.PollCount, Stats.PollWasteCount, Stats.WriteCount, Stats.WriteWasteCount,
+					Stats.WriteBits, Stats.WriteWasteBits, ConnectionCount);
+			}
+			RowCount = SortedTypeStats.Num();
+		}
+		else if (ExportType == EExportType::NetStatsTree)
 		{
 			// Rebuild the call-path tree from packet content events, which arrive in DFS pre-order with a
 			// nesting Level. Nodes are keyed by (ParentId, EventTypeIndex) so identical paths aggregate.

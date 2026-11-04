@@ -349,6 +349,10 @@ public:
 	virtual ITable<FNetProfilerAggregatedTypeStats>* CreateTypeStatsAggregation(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode) const { return nullptr; }
 
 	virtual ITable<FNetProfilerAggregatedPropertyStats>* CreatePropertyStatsAggregation(TConstArrayView<FNetProfilerPacketRange> PacketRanges, ENetProfilerConnectionMode Mode, FNetProfilerNameIndexType TypeNameIndex) const { return nullptr; }
+
+	// Computes aggregated per-class replication counters over every frame of a game instance.
+	// Type stats are recorded per game instance, so this counts each frame once however many connections it has.
+	virtual ITable<FNetProfilerAggregatedTypeStats>* CreateGameInstanceTypeStatsAggregation(uint32 GameInstanceIndex) const = 0;
 };
 
 TRACESERVICES_API FName GetNetProfilerProviderName();
