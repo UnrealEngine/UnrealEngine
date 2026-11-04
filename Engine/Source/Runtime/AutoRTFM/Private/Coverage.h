@@ -24,22 +24,23 @@ namespace AutoRTFM::Coverage
 // coverage instrumentation gets a coverage file of its own, so a modular build
 // writes one per module and a monolithic build writes one.
 //
-// The bitmap starts at BitmapFileOffset, the first page boundary after this
-// header, and holds one flag per AutoRTFM-enabled function in the image. The runtime always writes one byte per flag, where 0x00 means the
-// function's body executed in closed context and 0xFF means it never did. A
-// coverage file can also hold one bit per flag, which FlagEncoding records, and
-// which is how rtfmcov merge writes it.
+// The bitmap starts at BitmapFileOffset, the first offset after this header at
+// which a view of the file can start, and holds one flag per AutoRTFM-enabled
+// function in the image. The runtime always writes one byte per flag, where
+// 0x00 means the function's body executed in closed context and 0xFF means it
+// never did. A coverage file can also hold one bit per flag, which FlagEncoding
+// records, and which is how rtfmcov writes it.
 //
 // A flag's position within the bitmap is its identity. The function it belongs
 // to is whichever `__RTFM.$covered.` symbol sits at that offset into the
-// coverage section of the image that produced the coverage file. Nothing here records
-// where that section is, as the information can already be obtained from the
-// debug info.
+// coverage section of the image that produced the coverage file. Nothing here
+// records where that section is, because rtfmcov reads its address from the
+// image's section table.
 //
 // This layout is parsed by the rtfmcov tool, so field order, sizes and offsets
-// are part of the file format. Bump FormatVersion when changing any
-// of them. Every field is naturally aligned, and the struct is padded to exactly
-// 4 KiB so that its size is the same on every platform.
+// are part of the file format. Bump FormatVersion when changing any of them.
+// Every field is naturally aligned, and the struct is padded to exactly 4 KiB
+// so that its size is the same on every platform.
 struct FFileHeader final
 {
 	// "RTFMCOV\0". Identifies the file and catches a truncated or wrong read.
@@ -58,9 +59,10 @@ struct FFileHeader final
 	// and this many bits, rounded up to a whole byte, in the bit encoding.
 	uint64_t FlagCount;
 
-	// File offset of the first bitmap byte. This is the system page size rather
-	// than sizeof(FFileHeader), because mmap requires a page-aligned file offset
-	// and Linux on ARM64 is not always a 4 KiB page.
+	// File offset of the first bitmap byte. This is sizeof(FFileHeader) rounded
+	// up to the system page size on Linux, which on ARM64 is not always 4 KiB,
+	// and to the allocation granularity (64 KiB) on Windows, because a view of a
+	// file can only start at such an offset.
 	uint64_t BitmapFileOffset;
 
 	// The image's linker build identifier, from .note.gnu.build-id on ELF or the

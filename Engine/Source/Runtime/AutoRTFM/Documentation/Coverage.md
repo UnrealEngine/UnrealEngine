@@ -1,6 +1,6 @@
 # Closed-Function Coverage
 
-Last updated: 2026-11-02
+Last updated: 2026-11-03
 
 A target built with `bAutoRTFMCoverage` records which AutoRTFM-enabled functions
 actually executed in closed (transactional) context. The point is triage rather
@@ -88,8 +88,10 @@ was exported but could not be mapped has nothing more to write (see
 [Failures](#failures)).
 
 An image that is loaded again later carries on from the marks its earlier load
-made, because its export finds the coverage file that load wrote and keeps it
-(see below).
+made when its path resolves to the same file, because its export finds the
+coverage file that load wrote and keeps it (see below). A name that spells
+`${UNIQUE_ID}` expands to a new ID for every export, so the image starts a fresh
+file, and the earlier load's marks remain in the file that load wrote.
 
 ## Existing coverage files
 
@@ -110,10 +112,12 @@ deletes it. Two processes running the same image with the same path share one
 file and both mark it.
 
 Any other file at the path is replaced. On Linux the old file is unlinked first,
-so a process still marking it through a mapping keeps its mapping intact. On
-Windows a file that any process has mapped cannot be truncated, so the export
-raises an ensure and skips that image rather than disturb the other process
-(see [Failures](#failures)).
+so a process still marking it through a mapping keeps its mapping intact. The
+process that was marking the old file carries on marking it, but the file is no
+longer in the directory, so its later marks are lost to anything that reads the
+directory. On Windows a file that any process has mapped cannot be truncated,
+so the export raises an ensure and skips that image rather than disturb the
+other process (see [Failures](#failures)).
 
 ## Getting the data out
 
@@ -124,22 +128,21 @@ background thread and nothing is copied periodically. The file is closed as soon
 as it is mapped, so a process with hundreds of modules holds hundreds of
 mappings rather than hundreds of open descriptors.
 
+A coverage file can be copied at any time while the process runs, and the copy
+is always a valid coverage file. Its header never changes after the export, and
+a flag only ever goes from `0xFF` to `0x00`, so a copy can only lack marks made
+while it was being taken. The file must not be deleted while the process is
+alive, because marks made through a mapping of a deleted file are lost. Nor must
+it be truncated, because on Linux the next mark through the mapping then raises
+`SIGBUS`, which crashes the process.
+
 The mapping goes wherever the system puts it, and the instrumentation reaches it
 through the image's bias, a displacement the exporter publishes once and every
 probe in the image adds to its flag's address. It costs a load and an add per
 probe, and in exchange the whole array is backed on every platform with nothing
-left to copy out.
-
-The alternative is to map the file over the array where the linker put it, which
-is what compiler-rt does for the profiling counters on Darwin. It needs both the
-array and whatever follows it to start on a page boundary, because a mapping
-replaces whole pages and the last one runs past the end of the array. Darwin gets
-that from a linker flag the clang driver adds, `-sectalign` on each profiling
-section, and compiler-rt refuses to map at all when a section turns out
-unaligned. Neither ELF nor COFF offers an equivalent, which is why compiler-rt
-uses the displacement on those platforms too, through
-`__llvm_profile_counter_bias` and the compiler's `-runtime-counter-relocation`.
-This follows it.
+left to copy out. compiler-rt reaches the profiling counters the same way on ELF
+and COFF, through `__llvm_profile_counter_bias` and the compiler's
+`-runtime-counter-relocation`.
 
 The exporter writes the flags as they stand into the file, then the header, and
 only then maps the file. A freshly sized file reads as zeros, which would mean
@@ -157,8 +160,9 @@ the process. Every kind of failure that loses coverage raises an ensure, which
 the crash reporter records and alerts on, and the process carries on without
 that image's coverage. Each kind is reported the first time it happens in a
 process, as every ensure is, so a second image that fails the same way loses
-its coverage without a report of its own. The exporter only runs once `autortfm_initialize` has bound the
-runtime's ensure callback, so these are always reported. They are:
+its coverage without a report of its own. The exporter only runs once
+`autortfm_initialize` has bound the runtime's ensure callback, so these are
+always reported. They are:
 
 - a coverage file that cannot be created, replaced, sized or written,
 - an image with no linker build id (see [The coverage file](#the-coverage-file)),
@@ -190,8 +194,11 @@ there is silent, and the same ordering applies to it.
 Once the bias is published the array itself is unreachable, so Linux hands its
 pages back with `madvise`, the way compiler-rt's `lprofReleaseMemoryPagesToOS`
 does, which returns about 4 MB per process on the server build. Windows cannot,
-because an image's pages cannot be released independently of the image, but they
-stay clean from that point and so cost address space rather than memory.
+because an image's pages cannot be released independently of the image. A page
+that no mark reached before the export stays clean from that point and so costs
+address space rather than memory. A page that was marked before the export is a
+private copy-on-write copy of the image's page, and it keeps costing memory for
+as long as the image stays loaded.
 
 No locking is needed on the marking path. The array only ever moves from `0xFF`
 to `0x00`, so replaying a mark is safe at any time and in any order, and a
@@ -209,9 +216,9 @@ exporting take and marking never does.
 | `AUTORTFM_COVERAGE_DISABLE` | Set to anything to skip the exporter entirely. The flags are still present and still marked, and nothing is written. |
 
 They are read once, when the runtime is initialized. Setting the directory or
-the file leaves the other at its default, so a host can name a directory once for everything it
-runs and a program can still be given a name of its own. Any directory the path
-names that does not exist yet is created.
+the file leaves the other at its default, so a host can name a directory once
+for everything it runs and a program can still be given a name of its own. Any
+directory the path names that does not exist yet is created.
 
 `AUTORTFM_COVERAGE_DIR` and `AUTORTFM_COVERAGE_FILE` may both spell four
 substitutions, and the default name is made of the first two.
@@ -258,30 +265,29 @@ never reads the configuration again, because it inherits the parent's. An image
 that a child loads after the fork is exported by that child, into a file of its
 own when the name spells `${UNIQUE_ID}`.
 
-Such a file can be copied at any time while the processes run, and the copy is
-always a valid coverage file. Its header never changes after the export, and a
-flag only ever goes from `0xFF` to `0x00`, so a copy can only lack marks made
-while it was being taken. The file must not be deleted while any of the
-processes is alive, because marks made through a mapping of a deleted file are
-lost.
+These files follow the rules in
+[Getting the data out](#getting-the-data-out), and the rules hold until the last
+process sharing a file has exited.
 
 ## The coverage file
 
 The file starts with `FFileHeader` from `Private/Coverage.h`. The bitmap starts
-at `BitmapFileOffset`, which is the first page boundary after the header, because
-the runtime maps the file from there. It holds one flag per instrumented function
-in the image, and `FlagCount` says how many there are.
+at `BitmapFileOffset`, because the runtime maps the file from there. That is the
+first page boundary after the header on Linux, and the first multiple of the
+allocation granularity (64 KiB) on Windows, because a view of a file can only
+start at such an offset. The bitmap holds one flag per instrumented function in
+the image, and `FlagCount` says how many there are.
 
 `FlagEncoding` says how each flag is stored. The runtime always writes
 `EFlagEncoding::Bytes`, one byte per flag, where `0x00` means the function ran
 in closed context and `0xFF` means it did not. A byte store needs no
 read-modify-write, so threads marking neighbouring functions never race.
 `EFlagEncoding::Bits` stores one bit per flag, clear when the function ran and
-set when it did not, and is what `rtfmcov merge` writes. The
-bitmap is read a byte at a time in file order, never as wider words, so byte
-order does not arise. Within a byte, bit 0 is the least significant bit, so flag
-N is `(Bitmap[N / 8] >> (N % 8)) & 1`, and the first flag is the lowest bit of
-the first byte. Bits past the last flag are written as zero and ignored. A packed
+set when it did not, and is what `rtfmcov` writes. The bitmap is read a
+byte at a time in file order, never as wider words, so byte order does not
+arise. Within a byte, bit 0 is the least significant bit, so flag N is
+`(Bitmap[N / 8] >> (N % 8)) & 1`, and the first flag is the lowest bit of the
+first byte. Bits past the last flag are written as zero and ignored. A packed
 coverage file is never mapped, so its bitmap follows the header directly.
 Everything that reads a coverage file reads both.
 
@@ -310,9 +316,8 @@ Every flag has to be nameable for the report to be worth acting on, since a flag
 that is set records a function that ran. The compiler gives every flag debug info
 so that a PE build names the internal-linkage ones too, and `rtfmcov` refuses to
 report against a link that cannot name them all rather than dropping the ones
-it cannot. See
-`Engine/Source/Programs/EpicClang/Docs/AutoRTFM.md` for why COFF needs that and
-ELF does not.
+it cannot. See `Engine/Source/Programs/EpicClang/Docs/AutoRTFM.md` for why COFF
+needs that and ELF does not.
 
 Nothing in the header says where that section is, because the image already
 does and the reader needs the right image regardless. `rtfmcov` takes the
@@ -329,13 +334,13 @@ one changelist all share it, and every module of one build shares it too.
 
 An image with no linker build id therefore writes no coverage file, rather than
 one that could be paired with the wrong index or merged with another image's
-coverage, and its export raises an ensure (see [Failures](#failures)). On ELF the id is the
-`.note.gnu.build-id` note, which the runtime looks for in every `PT_NOTE`
-segment, because the linker gives notes of different alignment segments of
-their own. On PE it is the GUID and age of the CodeView record in the debug directory,
-which an image linked without debug information lacks. Only a PDB 7.0 (`RSDS`)
-record that is loaded with the image is accepted, because no other carries a
-GUID.
+coverage, and its export raises an ensure (see [Failures](#failures)). On ELF
+the id is the `.note.gnu.build-id` note, which the runtime looks for in every
+`PT_NOTE` segment, because the linker gives notes of different alignment
+segments of their own. On PE it is the GUID and age of the CodeView record in
+the debug directory, which an image linked without debug information lacks.
+Only a PDB 7.0 (`RSDS`) record that is loaded with the image is accepted,
+because no other carries a GUID.
 
 The header layout is a file format shared with `rtfmcov`, so field order, sizes
 and offsets have to change together with `rtfmcov`'s reader, and
@@ -350,4 +355,4 @@ its own that the runtime checks before reading anything else.
 locations, using the `.rtfmcovidx` coverage index that UnrealBuildTool writes
 for each image of a target built with `bAutoRTFMCoverage`. UnrealBuildTool packs
 a target's coverage indexes into one `.rtfmcovidx.tar` index archive beside the
-target's main executable, and that archive is what `--index-dir` names.
+target's main executable, and `--index-dir` can name that archive.

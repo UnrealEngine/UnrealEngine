@@ -56,5 +56,6 @@ The module's bump and pool allocators (`BlockAllocator.h`, `Pool.h`) sub-allocat
 - [Documentation/ModesAndAttributes.md](Documentation/ModesAndAttributes.md) — AutoRTFM modes and attribute reference.
 - [Documentation/ExternalMappings.md](Documentation/ExternalMappings.md) — `.aem` external mapping file format.
 - [Documentation/CrossBoundaryOwnershipHazards.md](Documentation/CrossBoundaryOwnershipHazards.md) — cross-boundary ownership hazard taxonomy.
+- [Documentation/Coverage.md](Documentation/Coverage.md) — closed-function coverage runtime and coverage file format.
 - [../../Programs/EpicClang/Docs/AutoRTFM.md](../../Programs/EpicClang/Docs/AutoRTFM.md) — the compiler instrumentation design that emits calls into this runtime.
 - [../Core/Public/AutoRTFM/AutoRTFMUE.h](../Core/Public/AutoRTFM/AutoRTFMUE.h) — UE integration layer (initialization, logging, custom rollback).

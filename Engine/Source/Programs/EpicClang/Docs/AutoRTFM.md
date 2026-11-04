@@ -1042,6 +1042,8 @@ A translation unit built with no debug info at all has no compile unit to point
 at. `rtfmcov` refuses to report against an image in which any flag has no name,
 rather than listing only the named ones. It checks every flag, not only the
 covered ones, so the result does not depend on what a particular run reached.
+`--allow-unnamed` overrides the refusal, and reports with the unnamed flags
+left out of the listing but still counted.
 
 The runtime side lives in `Engine/Source/Runtime/AutoRTFM/Private/Coverage.cpp`,
 and `rtfmcov` turns a coverage file back into a list of symbols and source

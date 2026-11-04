@@ -356,8 +356,10 @@ void FlushView(uint8_t* View, uint64_t Size)
 void ReleaseBitmapPages(uint8_t* /* Start */, uint64_t /* Size */)
 {
 	// The array is image data the loader mapped, and an image's pages cannot be
-	// released independently of the image. They stay clean once the bias points
-	// past them, so what they cost is address space rather than memory.
+	// released independently of the image. A page no mark reached before the
+	// export stays clean once the bias points past it, so it costs address space
+	// rather than memory. A page marked before the export is a private
+	// copy-on-write page and keeps costing memory while the image is loaded.
 }
 
 }  // namespace AutoRTFM::Coverage
