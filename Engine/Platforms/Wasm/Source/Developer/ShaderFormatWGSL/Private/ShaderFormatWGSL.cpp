@@ -2576,6 +2576,10 @@ void ModifyWGSLCompilerInput(FShaderCompilerInput& Input)
 		// Dual-source outputs as [[vk::location(0), vk::index(N)]] (Platform.ush DUAL_SOURCE_BLENDING_SLOT): DXC writes the SPIR-V
 		// Index decoration and Tint turns it into @location(0) @blend_src(N) with `enable dual_source_blending;`
 		Input.Environment.SetDefine(TEXT("COMPILER_SUPPORTS_DUAL_SOURCE_BLENDING_SLOT_DECORATION"), 1);
+		// A shader that asks for wave operations gets the SM6 wave intrinsics (as ShaderFormatD3D does for SM5 with them): DXC
+		// emits subgroup operations and the kit's Tint accepts them outside uniform control flow. Without this,
+		// WaveBroadcastIntrinsics.ush has no broadcast and WaveBroadcast returns the lane's own value (TSR's wave convolution)
+		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS"), Input.Environment.CompilerFlags.Contains(CFLAG_WaveOperations) ? 1 : 0);
 	}
 	else
 	{
