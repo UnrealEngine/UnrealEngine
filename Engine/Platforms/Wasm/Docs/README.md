@@ -5,6 +5,7 @@ two tiers, and a page that loads, caches and starts it. This folder is the user 
 
 | Page | What it covers |
 |---|---|
+| [GettingStarted.md](GettingStarted.md) | start here: the tiers, setup, building, running locally, fast iteration, hosting, multiplayer and troubleshooting, step by step |
 | [README.md](README.md) | install, build, cook, package, run, deploy, debug: the whole path in one page |
 | [Shipping.md](Shipping.md) | Development vs Shipping, what gets staged, the debug folder, download size |
 | [Deploy.md](Deploy.md) | putting a stage on a static host: headers, Brotli, COOP/COEP, the service worker, `-deploy` |
