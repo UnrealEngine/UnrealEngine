@@ -1972,7 +1972,7 @@ namespace UnrealBuildTool
 			{
 				if (Rules.Type == TargetType.Program)
 				{
-					AppName = TargetName;
+					AppName = Rules.SharedEnvironmentBaseTargetName ?? TargetName;
 				}
 				else
 				{
@@ -2122,11 +2122,11 @@ namespace UnrealBuildTool
 
 		public static string GetAppName(TargetRules rules)
 		{
-			if (rules.BuildEnvironment == TargetBuildEnvironment.Shared && rules.Type != TargetType.Program)
+			if (rules.BuildEnvironment != TargetBuildEnvironment.Shared)
 			{
-				return rules.SharedEnvironmentBaseTargetName ?? GetAppNameForTargetType(rules.Type);
+				return rules.Name;
 			}
-			return rules.Name;
+			return rules.SharedEnvironmentBaseTargetName ?? (rules.Type == TargetType.Program ? rules.Name : GetAppNameForTargetType(rules.Type));
 		}
 
 		/// <summary>
@@ -6436,9 +6436,16 @@ namespace UnrealBuildTool
 		/// <returns>The base output directory for compiled object files for this module</returns>
 		private DirectoryReference GetBaseOutputDirectory(ModuleRules moduleRules)
 		{
-			// Get the root output directory and base name (target name/app name) for this binary
-			DirectoryReference baseOutputDirectory;
+			return IsModuleBuiltPerTarget(moduleRules) ? ProjectDirectory : moduleRules.Context.DefaultOutputBaseDir;
+		}
 
+		/// <summary>
+		/// Whether a module is built in a unique build environment for this target rather than shared with other targets
+		/// </summary>
+		/// <param name="moduleRules">The rules object created for this module</param>
+		/// <returns>True if the module goes to the project directory, false if it goes to the shared output directory</returns>
+		private bool IsModuleBuiltPerTarget(ModuleRules moduleRules)
+		{
 			// if this module cares about any SDK overrides, and at least one was overridden, then treat the module as a project module
 			bool hasImportantSDKOverride = false;
 			if (UEBuildPlatformSDK.HasAnySDKOverride)
@@ -6455,15 +6462,8 @@ namespace UnrealBuildTool
 
 			bool forceProjectDirectory = moduleRules.bCompileAsProjectModuleForSharedMonolithic && CompileMonolithic && !moduleRules.bUsePrecompiled;
 
-			if (UseSharedBuildEnvironment && !hasImportantSDKOverride && !forceProjectDirectory && (moduleRules._plugin == null || (moduleRules._plugin.Type != PluginType.External || moduleRules._plugin.ExplicitPluginTarget)))
-			{
-				baseOutputDirectory = moduleRules.Context.DefaultOutputBaseDir;
-			}
-			else
-			{
-				baseOutputDirectory = ProjectDirectory;
-			}
-			return baseOutputDirectory;
+			bool isShared = UseSharedBuildEnvironment && !hasImportantSDKOverride && !forceProjectDirectory && (moduleRules._plugin == null || (moduleRules._plugin.Type != PluginType.External || moduleRules._plugin.ExplicitPluginTarget));
+			return !isShared;
 		}
 
 		/// <summary>
@@ -6490,8 +6490,16 @@ namespace UnrealBuildTool
 
 			bool useExternalFolder = moduleRules._plugin != null && (moduleRules._plugin.Type == PluginType.External && !moduleRules._plugin.ExplicitPluginTarget);
 
+			// An engine program has no project directory. A module it builds per target via
+			// bCompileAsProjectModuleForSharedMonolithic needs a folder named after the target rather than its shared base
+			string intermediateAppName = AppName;
+			if (TargetType == TargetType.Program && ProjectFile == null && IsModuleBuiltPerTarget(moduleRules))
+			{
+				intermediateAppName = TargetName;
+			}
+
 			// Get the output and intermediate directories for this module
-			DirectoryReference intermediateDirectory = DirectoryReference.Combine(baseOutputDirectory, GetPlatformIntermediateFolder(Platform, architectures, useExternalFolder), GetTargetIntermediateFolderName(AppName, IntermediateEnvironment), moduleConfiguration.ToString());
+			DirectoryReference intermediateDirectory = DirectoryReference.Combine(baseOutputDirectory, GetPlatformIntermediateFolder(Platform, architectures, useExternalFolder), GetTargetIntermediateFolderName(intermediateAppName, IntermediateEnvironment), moduleConfiguration.ToString());
 
 			// Append a subdirectory if the module rules specifies one
 			if (!String.IsNullOrEmpty(moduleRules.BinariesSubFolder))
@@ -6931,6 +6939,32 @@ namespace UnrealBuildTool
 					moduleRules.PrivateDefinitions.Add($"UE_ENGINE_DIRECTORY=\"{enginePath}\"");
 				}
 			}
+
+			// BuildSettings exposes this as GetRelativeBaseDirectory().
+			if (moduleName == "BuildSettings" && Binaries.Count > 0)
+			{
+				moduleRules.PrivateDefinitions.AddRange(GetRelativeBaseDirDefinitions());
+			}
+		}
+
+		/// <summary>
+		/// Definitions of UE_RELATIVE_BASE_DIR, and UE_CMDLET_RELATIVE_BASE_DIR for a target with a console app.
+		/// </summary>
+		/// <returns>The definitions, none if the primary binary is in Engine/Binaries/Platform or outside the engine</returns>
+		private List<string> GetRelativeBaseDirDefinitions()
+		{
+			List<string> definitions = [];
+			string? relativeBaseDir = GetRelativeBaseDir(Binaries[0].OutputDir, Platform);
+			if (relativeBaseDir != null)
+			{
+				definitions.Add($"UE_RELATIVE_BASE_DIR=\"{relativeBaseDir}/\"");
+				if (Rules.bBuildAdditionalConsoleApp || Rules.bBuildConsoleAppOnly)
+				{
+					string? cmdletRelativeBaseDir = GetRelativeBaseDir(GetExecutableDir(), Platform);
+					definitions.Add($"UE_CMDLET_RELATIVE_BASE_DIR=\"{cmdletRelativeBaseDir}/\"");
+				}
+			}
+			return definitions;
 		}
 
 		/// <summary>
@@ -7471,8 +7505,9 @@ namespace UnrealBuildTool
 			}
 
 			bool compileAsDLL = Rules.bShouldCompileAsDLL && CompileMonolithic;
-			// The engine binaries directory already holds the base application's executable, so a target writing there takes its own name
-			string binaryName = (CompileMonolithic || outputExecutableToEngineBinaries) ? TargetName : AppName;
+			// The engine binaries directory already holds the base application's executable, so a target writing there takes its own name.
+			// A program's AppName may name the program whose environment it shares, which has its own executable.
+			string binaryName = (CompileMonolithic || outputExecutableToEngineBinaries || TargetType == TargetType.Program) ? TargetName : AppName;
 			if (Platform == UnrealTargetPlatform.Mac && Rules.MacPlatform.bForceTargetNameAsExeName)
 			{
 				binaryName = TargetName;
@@ -7638,17 +7673,6 @@ namespace UnrealBuildTool
 
 			// By default, shadow source files for this target in the root OutputDirectory
 			globalLinkEnvironment.LocalShadowDirectory = globalLinkEnvironment.OutputDirectory;
-
-			string? relativeBaseDir = GetRelativeBaseDir(Binaries[0].OutputDir, Platform);
-			if (relativeBaseDir != null)
-			{
-				globalCompileEnvironment.Definitions.Add(String.Format("UE_RELATIVE_BASE_DIR=\"{0}/\"", relativeBaseDir));
-				if (Rules.bBuildAdditionalConsoleApp || Rules.bBuildConsoleAppOnly)
-				{
-					string? cmdletRelativeBaseDir = GetRelativeBaseDir(GetExecutableDir(), Platform);
-					globalCompileEnvironment.Definitions.Add(String.Format("UE_CMDLET_RELATIVE_BASE_DIR=\"{0}/\"", cmdletRelativeBaseDir));
-				}
-			}
 
 			bool compileDevTests = (Configuration != UnrealTargetConfiguration.Test && Configuration != UnrealTargetConfiguration.Shipping);
 			bool compilePerfTests = compileDevTests;
