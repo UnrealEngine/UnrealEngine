@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w173 (Docs/Plans/browser-lanes.md C3): the Bink Audio decoder for WebAssembly, built from the engine's SDK source by
+// The Bink Audio decoder for WebAssembly, built from the engine's SDK source by
 // Build/BuildThirdParty.py (BinkAudio). Every cooked Wasm wave is BINKA: a wave keeps its own compression type unless the
 // format declines the platform, so the [Audio] list in BaseWasmEngine.ini never moved them to ADPCM.
 
