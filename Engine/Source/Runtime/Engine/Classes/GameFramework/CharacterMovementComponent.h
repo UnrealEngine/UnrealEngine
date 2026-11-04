@@ -2879,6 +2879,12 @@ public:
 	
 	// Delegate for modifying root motion post conversion from component space to world space.
 	FOnProcessRootMotion ProcessRootMotionPostConvertToWorld;
+ 
+	/**
+	 * Broadcast on the owning client after a server correction is applied and any unacknowledged saved moves have been replayed, but
+	 * before the next forward movement step for the current tick. 
+	 */
+	FSimpleMulticastDelegate OnClientCorrectionApplied;
 
 	/** Simulate Root Motion physics on Simulated Proxies */
 	ENGINE_API void SimulateRootMotion(float DeltaSeconds, const FTransform& LocalRootMotionTransform);

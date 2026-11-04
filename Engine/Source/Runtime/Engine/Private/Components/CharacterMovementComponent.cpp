@@ -1749,6 +1749,11 @@ void UCharacterMovementComponent::TickComponent(float DeltaTime, enum ELevelTick
 			if (ClientData && ClientData->bUpdatePosition)
 			{
 				ClientUpdatePositionAfterServerUpdate();
+				OnClientCorrectionApplied.Broadcast();
+				if (!HasValidData())
+				{
+					return;
+				}
 			}
 		}
 
