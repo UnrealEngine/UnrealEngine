@@ -398,6 +398,25 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 	FString FinalCommandLine = FString::Format(
 		TEXT("{GameNameOrProjectFile} {PlayWorldURL} -game -PIEVIACONSOLE {SubprocessCommandLine} {CommandLineParams}"), NamedArguments);
 
+	// Only the map or server address: URL options and the full command line can carry secrets such as passwords or login credentials.
+	// A client URL can start with options ("?game=... 127.0.0.1:17777"), so keep the part before the options of each word.
+	TArray<FString> PlayWorldURLParts;
+	FString::Format(TEXT("{PlayWorldURL}"), NamedArguments).ParseIntoArrayWS(PlayWorldURLParts);
+	FString PlayWorldTarget;
+	for (const FString& Part : PlayWorldURLParts)
+	{
+		FString Target;
+		if (!Part.Split(TEXT("?"), &Target, nullptr))
+		{
+			Target = Part;
+		}
+		if (!Target.IsEmpty())
+		{
+			PlayWorldTarget += PlayWorldTarget.IsEmpty() ? Target : TEXT(" ") + Target;
+		}
+	}
+	UE_LOGF(LogPlayLevel, Log, "Launching %ls process: %ls", bIsDedicatedServer ? TEXT("dedicated server") : TEXT("game"), *PlayWorldTarget);
+
 	// Create a handle that we can keep track of for later killing.
 	FPlayOnPCInfo& NewSession = PlayOnLocalPCSessions.Add_GetRef(FPlayOnPCInfo());
 	const TCHAR* ExecutablePath = FPlatformProcess::ExecutablePath();

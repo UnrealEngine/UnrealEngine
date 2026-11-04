@@ -94,14 +94,6 @@ int32 CVar_RepGraph_Frequency_MatchTargetInPIE = 1;
 static FAutoConsoleVariableRef CVarRepGraphFrequencyMatchTargetInPIE(TEXT("Net.RepGraph.Frequency.MatchTargetInPIE"), CVar_RepGraph_Frequency_MatchTargetInPIE,
 	TEXT("In PIE, repgraph will update at the UNetDriver::NetServerMaxTickRate rate"), ECVF_Default);
 
-int32 CVar_RepGraph_UseLegacyBudget = 1;
-static FAutoConsoleVariableRef CVarRepGraphUseLegacyBudget(TEXT("Net.RepGraph.UseLegacyBudget"), CVar_RepGraph_UseLegacyBudget,
-	TEXT("Use legacy IsNetReady() to make dynamic packget budgets"), ECVF_Default);
-
-float CVar_RepGraph_FixedBudget = 0;
-static FAutoConsoleVariableRef CVarRepGraphFixedBudge(TEXT("Net.RepGraph.FixedBudget"), CVar_RepGraph_FixedBudget,
-	TEXT("Set fixed (independent of frame rate) packet budget. In BIts/frame"), ECVF_Default);
-
 int32 CVar_RepGraph_SkipDistanceCull = 0;
 static FAutoConsoleVariableRef CVarRepGraphSkipDistanceCull(TEXT("Net.RepGraph.SkipDistanceCull"), CVar_RepGraph_SkipDistanceCull,
 	TEXT("Debug option to skip distance culling during evaluation"), ECVF_Default);
@@ -188,7 +180,7 @@ CSV_DEFINE_CATEGORY(ReplicationGraph, WITH_SERVER_CODE);
 static TAutoConsoleVariable<FString> CVarRepGraphConditionalBreakpointActorName(TEXT("Net.RepGraph.ConditionalBreakpointActorName"), TEXT(""), 
 	TEXT("Helper CVar for debugging. Set this string to conditionally log/breakpoint various points in the repgraph pipeline. Useful for bugs like 'why is this actor channel closing'"), ECVF_Default );
 
-// Variable that can be programatically set to a specific actor/connection 
+// Variable that can be programmatically set to a specific actor/connection 
 FActorConnectionPair DebugActorConnectionPair;
 
 /** Used to call Describe on a Connection or Channel, handling the null case. */
@@ -2654,7 +2646,7 @@ bool UReplicationGraph::IsConnectionReady(UNetConnection* Connection)
 
 void UReplicationGraph::SetActorDiscoveryBudget(int32 ActorDiscoveryBudgetInKBytesPerSec)
 {
-	// Disable the seperate actor discovery budget when 0
+	// Disable the separate actor discovery budget when 0
 	if (ActorDiscoveryBudgetInKBytesPerSec <= 0)
 	{
 		ActorDiscoveryMaxBitsPerFrame = 0;

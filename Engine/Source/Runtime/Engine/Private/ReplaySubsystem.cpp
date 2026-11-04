@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
 #include "ReplayNetConnection.h"
+#include "UnrealEngine.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ReplaySubsystem)
 
@@ -287,6 +288,8 @@ void UReplaySubsystem::StopReplay()
 		{
 			if (bWasReplaying && bLoadDefaultMapOnStop)
 			{
+				// Restores the editor's GWorld when called from editor context, e.g. a script.
+				FScopedConditionalWorldSwitcher WorldSwitcher(CurrentWorld);
 				GEngine->BrowseToDefaultMap(*GameInstance->GetWorldContext());
 			}
 		}
