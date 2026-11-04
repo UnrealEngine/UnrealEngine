@@ -213,7 +213,14 @@ namespace UE::WebGPU
 			S.PassDepthWritten = nullptr;
 			S.PassStencilWritten = nullptr;
 			RecordWindowDumps(S.Encoder);   // A traced draw's windows as its pass left them (-WebGPUTraceDump)
+			OnRenderPassClosed(S.Encoder);   // the timestamps of the engine's queries ended inside the pass
 		}
+	}
+
+	bool InsideRenderPass()
+	{
+		// a pass ended by the engine but held open for merging (GPassEndPending) is not the engine's open pass
+		return GLazyPass.bActive || (Exec().Pass && !GPassEndPending);
 	}
 
 	FWebGPUTexture* AsTexture(FRHIResource* Resource)
@@ -1299,7 +1306,9 @@ void FWebGPUCommandContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo,
 		TArray<WGPURenderPassColorAttachment, TInlineAllocator<8>> Attachments;
 		S.ColorFormats.Reset();
 		S.SampleCount = 1;
-		GPassMustDraw = false;
+		// a pass the engine times with its timestamp queries (the GPU benchmark) draws everything: a draw skipped while its
+		// pipeline compiles would make the measured time near zero, and the benchmark would scale its work far up
+		GPassMustDraw = TimestampMeasurementOpen();
 		GVolumePass.bActive = false;
 		GResumePass.bInRhiPass = true;
 		TArray<int32, TInlineAllocator<8>> VolumeColors;   // attachments into every slice of a volume (FVolumePass)
@@ -1543,9 +1552,17 @@ void FWebGPUCommandContext::RHIEndRenderPass()
 		if (GLazyPass.bActive)
 		{
 			EndLazyPassWithoutDraws();
+			if (TimestampsPendingInPass())
+			{
+				// a timestamp query ended in this pass, which drew nothing: its timestamp is written here, at the pass's end
+				EndComputePass();
+				EnsureEncoder();
+				OnRenderPassClosed(Exec().Encoder);
+			}
 			return;
 		}
-		if (SubmitLevers().bMergePasses && Exec().Pass)
+		// a pass a timestamp query was ended in is not held open for merging: its timestamp is written as it ends
+		if (SubmitLevers().bMergePasses && Exec().Pass && !TimestampsPendingInPass())
 		{
 			GPassEndPending = true;   // Ended by the next command unless a matching pass continues it
 			return;
