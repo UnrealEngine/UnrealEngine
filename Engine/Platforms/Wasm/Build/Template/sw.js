@@ -151,7 +151,9 @@ async function manifestFor(clientId) {
   }
   return manifest();
 }
-async function prefetchLate(clientId) {
+// started: the game is ready (the page's 'prefetch-late', or the worker's own release 20 s after the boot containers); a warm
+// visit that releases the late containers at once, during the start, passes false
+async function prefetchLate(clientId, started = true) {
   const map = await manifestFor(clientId);
   const late = [...map.entries()].filter(([url]) => isLate(url));
   post({ type: 'log', text: `SW LATE released: ${late.length} files (${late.map(([url]) => url.split('/').pop()).join(', ')})` });
@@ -163,6 +165,45 @@ async function prefetchLate(clientId) {
   const wanted = late.filter(([url, entry]) => cacheable(url, entry));
   await Promise.all(wanted.filter((file) => !textPak(file)).map(([url, entry]) => fill(url, entry)));
   await Promise.all(wanted.filter(textPak).map(([url, entry]) => fill(url, entry)));
+  if (started && wasmStoredAtStart) {
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    await fillHttpCache(map);
+  }
+}
+// The browser keeps the code it compiled for a WebAssembly module beside the HTTP cache entry the module came from, and a
+// return visit compiles the HTTP cache's copy of the game's module when there is one (wasm-loader.js). So this worker puts
+// the module in the HTTP cache when it has no copy yet: on the first return visit, 5 s after the game is ready, so a first
+// visit carries no extra download and no start does: one more download of it, at idle. A load with force-cache during the
+// first visit's start would need no second download, but the HTTP cache's write slowed the worker's own download (Lyra,
+// 300 Mbit/s: 45 MB in 2.8 s instead of 1.5 s, the first visit's ready 1.3-1.5 s later). Its URL carries the file's sha1,
+// so a cached copy is always current
+const isWasm = (url) => /\/Binaries\/Wasm\/[^/]+\.wasm$/.test(url);
+let wasmStoredAtStart = false;   // the latest visit's prefetch found the module in Cache Storage (a return visit)
+const httpCopied = new Set();    // url?v=sha1 of modules the HTTP cache holds, or whose copy is under way
+async function fillHttpCache(map) {
+  for (const [url, entry] of map.entries()) {
+    if (!isWasm(url) || entry.parts) continue;
+    const key = url + '?v=' + entry.sha1;
+    if (httpCopied.has(key)) continue;
+    httpCopied.add(key);
+    let copied = false;
+    try {
+      const held = await fetch(key, { cache: 'only-if-cached', mode: 'same-origin' })
+        .then((r) => { if (r.body) r.body.cancel().catch(() => {}); return r.ok; }, () => false);
+      if (held) { copied = true; continue; }
+      const response = await fetch(key, { cache: 'force-cache' });
+      if (response.ok && response.body) {
+        const reader = response.body.getReader();
+        while (!(await reader.read()).done) { /* the HTTP cache keeps what passes */ }
+        copied = true;
+      }
+      post({ type: 'log', text: 'SW HTTP_COPY ' + url.split('/').pop() + (response.ok ? '' : ': HTTP ' + response.status) });
+    } catch (e) {
+      post({ type: 'log', text: 'SW HTTP_COPY ' + url.split('/').pop() + ' failed: ' + e });
+    } finally {
+      if (!copied) httpCopied.delete(key);   // a failed copy is tried again on a later return visit
+    }
+  }
 }
 async function prefetch(clientId) {
   const map = await manifestFor(clientId);
@@ -177,6 +218,8 @@ async function prefetch(clientId) {
   const data = wanted.filter(([url]) => !/\.(js|wasm)$/.test(url) && !isLate(url));
   // A visit that finds every boot file cached has no boot download to protect: the late containers load now
   const store = await caches.open(CACHE);
+  wasmStoredAtStart = false;
+  for (const [url, entry] of code) if (isWasm(url) && await store.match(url + '?v=' + entry.sha1 + '&parts')) wasmStoredAtStart = true;
   let warm = true;
   for (const [url, entry] of code.concat(data)) {
     const key = url + '?v=' + entry.sha1;
@@ -193,7 +236,7 @@ async function prefetch(clientId) {
   if (warm && lateMissing && !lateReleased) {
     lateReleased = true;
     post({ type: 'log', text: 'SW LATE at once (every boot file is cached, a late one is not)' });
-    prefetchLate(clientId);
+    prefetchLate(clientId, false);
   }
   await Promise.all(code.filter(([url, entry]) => cacheable(url, entry)).map(([url, entry]) => fill(url, entry)));
   // Ahead of the containers themselves, and only for one not in the cache yet (EMA fill-66: every repeat visit fetched the
@@ -889,6 +932,8 @@ async function piecesReadable(key, blob, first, last, url, range) {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' && request.method !== 'HEAD') return;
+  // the page asks the HTTP cache itself (only-if-cached: its copy of the game's module, for the browser's compiled-code cache)
+  if (request.cache === 'only-if-cached') return;
   // the page's session stream (serve.py --exit-after-session) goes straight to the network: it never ends, so it must not be
   // read or wrapped here
   if (request.url.split('?')[0].endsWith('/__ue/session')) return;
