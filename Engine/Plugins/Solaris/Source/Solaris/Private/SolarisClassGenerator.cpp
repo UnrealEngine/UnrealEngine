@@ -5,7 +5,9 @@
 #include "SolarisClassGenerator.h"
 
 #include "AutoRTFM/Defines.h"
+#include "Misc/VersePath.h"
 #include "Verse/VersePathRegistry.h"
+#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseClassFlags.h"
@@ -1521,6 +1523,20 @@ void FSolClassGenerator::CreateDataProperty(FSolarisScopeBindingData* BindingDat
 	}
 
 	FProperty* DataProperty = PropertyGenerator.Add(PropertyName, CrcPropertyName, BaseDataDef.GetType(), PropertyFlags, BaseDataDef.IsNativeRepresentation(), LocusExpr);
+
+#if WITH_METADATA
+	// The declaring definition's path, not the owner's: an interface field's property lives on the implementing class.
+	// Fields declared under a function (parametric type bodies, function-local types) have a Verse path but no registry entry, so they
+	// get none.
+	if (DataProperty && !BaseDataDef._EnclosingScope.GetScopeOfKind(uLang::CScope::EKind::Function))
+	{
+		const UE::Core::FStrongVersePath FieldPath = BaseDataDef.GetVersePath();
+		if (FieldPath.IsValidHandle())
+		{
+			DataProperty->SetMetaData(Verse::Names::GetVersePathMetaDataKey<TCHAR>(), FString(FieldPath.ToString()));
+		}
+	}
+#endif
 
 	// Process custom attributes with handlers, if any
 	if (BindingData->ImportType == ESolarisImportType::Verse)

@@ -65,6 +65,8 @@ UE_MAKE_CONSTANT_STRING_METHODS(VniSubPath, "VNI")
 UE_MAKE_CONSTANT_STRING_METHODS(AssetsSubPath, "Assets")
 UE_MAKE_CONSTANT_STRING_METHODS(AssetsSubPathForPackageName, "Assets")
 UE_MAKE_CONSTANT_STRING_METHODS(PublishedPackageNameSuffix, "-Published")
+// Editor-only FProperty metadata key holding the Verse path of the definition that declares the field
+UE_MAKE_CONSTANT_STRING_METHODS(VersePathMetaDataKey, "VersePath")
 
 #undef UE_MAKE_CONSTANT_STRING_METHODS
 
