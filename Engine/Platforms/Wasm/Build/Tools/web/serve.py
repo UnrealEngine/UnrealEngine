@@ -119,6 +119,9 @@ def parse_range(header: str | None, size: int) -> tuple[int, int] | None | str:
     return first, last
 
 
+HOLD_SECONDS = 30.0  # how long a reused server waits for the page a second launch opens on it to connect
+
+
 class Sessions:
     """The pages holding a /__ue/session request open (--exit-after-session)."""
 
@@ -127,11 +130,14 @@ class Sessions:
         self.live = 0
         self.seen = False
         self.empty_since = time.monotonic()
+        self.hold_until = 0.0  # a second launch handing its page to this server keeps it up until the page connects
+        self.stopping = False
 
     def enter(self) -> None:
         with self.lock:
             self.live += 1
             self.seen = True
+            self.hold_until = 0.0  # the page a hold was for has arrived; from here the usual grace applies
 
     def leave(self) -> None:
         with self.lock:
@@ -139,10 +145,23 @@ class Sessions:
             if self.live == 0:
                 self.empty_since = time.monotonic()
 
-    def gone_for(self) -> float:
-        """Seconds since the last page left, 0 while one is connected or before any page came."""
+    def hold(self, seconds: float) -> bool:
+        """Keep the server up for a page about to open (--port-tries reuse); False once it has decided to stop."""
         with self.lock:
-            return time.monotonic() - self.empty_since if self.seen and self.live == 0 else 0.0
+            if self.stopping:
+                return False
+            self.hold_until = max(self.hold_until, time.monotonic() + seconds)
+            return True
+
+    def expire(self, grace: float) -> bool:
+        """True, and from then on refusing holds, once the last page left at least grace seconds ago and no hold is
+        pending. Deciding here under the lock means a hold either lands first or is refused, never answered and then dropped."""
+        with self.lock:
+            now = time.monotonic()
+            if not self.seen or self.live > 0 or now < self.hold_until or now - self.empty_since < grace:
+                return False
+            self.stopping = True
+            return True
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -178,6 +197,13 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.sessions is not None and self.path.split("?")[0].endswith("/__ue/session"):
             self._session()
+            return
+        if self.path.split("?")[0] == "/__ue/hold":
+            # Only a server tracking sessions (a launcher's) takes a second launch's page: one without would never stop
+            held = self.sessions is not None and self.sessions.hold(HOLD_SECONDS)
+            self.send_response(HTTPStatus.NO_CONTENT if held else HTTPStatus.SERVICE_UNAVAILABLE)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
         self._serve(head=False)
 
@@ -306,10 +332,49 @@ class TLSServer(StageServer):
         super().handle_error(request, client_address)
 
 
+def _serves_same_stage(bind: str, port: int, root: str) -> bool:
+    """True when the server on this port answers each of this stage's root files byte for byte (--port-tries).
+    wasm-cache.json checks the game's files by sha1 but lists none at the root, so the page's own files (index.html, sw.js,
+    the scripts) are compared too: two stages of the same game data with different pages are different stages."""
+    import http.client
+    import urllib.parse
+    import urllib.request
+    try:
+        host = "127.0.0.1" if bind in ("0.0.0.0", "") else bind
+        names = sorted(entry.name for entry in os.scandir(root) if entry.is_file() and not entry.name.endswith(".br"))
+        if "wasm-cache.json" not in names:
+            return False
+        for name in names:
+            with open(os.path.join(root, name), "rb") as handle:
+                mine = handle.read()
+            with urllib.request.urlopen(f"http://{host}:{port}/{urllib.parse.quote(name)}", timeout=2) as response:
+                if response.read() != mine:
+                    return False
+        return True
+    except (OSError, ValueError, http.client.HTTPException):   # HTTPException: not an HTTP server (BadStatusLine)
+        return False
+
+
+def _hold(bind: str, port: int) -> bool:
+    """True when the server on this port tracks sessions and has agreed to stay up for a page about to open (/__ue/hold)."""
+    import http.client
+    try:
+        connection = http.client.HTTPConnection("127.0.0.1" if bind in ("0.0.0.0", "") else bind, port, timeout=2)
+        try:
+            connection.request("GET", "/__ue/hold")
+            return connection.getresponse().status == HTTPStatus.NO_CONTENT
+        finally:
+            connection.close()
+    except (OSError, http.client.HTTPException):
+        return False
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", required=True)
     parser.add_argument("--port", type=int, default=8800, help="0 picks a free port (printed, and used by --open)")
+    parser.add_argument("--port-tries", type=int, default=1, metavar="N",
+                        help="when --port is busy, try the next N-1 ports, then a free one (a launcher's stable origin)")
     parser.add_argument("--bind", default="127.0.0.1")
     parser.add_argument("--immutable", action="store_true")
     parser.add_argument("--log-json", default=None, help="append one JSON line per response (time, path, range, bytes sent)")
@@ -345,7 +410,32 @@ def main(argv=None) -> int:
     def factory(*handler_args, **handler_kwargs):
         return Handler(*handler_args, directory=root, **handler_kwargs)
 
-    server = (TLSServer if tls is not None else StageServer)((args.bind, args.port), factory)
+    # --port-tries (a packaged build's Play_<Game> launcher): the page's data cache (sw.js: Cache Storage, its quota and its
+    # service worker) belongs to the origin, port included, so a launcher on a free port each time (--port 0) downloaded the
+    # whole game again on every launch. The launcher asks for its game's own port and, when that one is busy, the next few;
+    # only when all are taken does the system pick one (that visit starts with an empty cache)
+    server_class = TLSServer if tls is not None else StageServer
+    server = None
+    for candidate in range(args.port, args.port + max(1, args.port_tries)) if args.port else ():
+        try:
+            server = server_class((args.bind, candidate), factory)
+            break
+        except OSError as error:
+            if args.port_tries <= 1:
+                raise
+            # this game already served there (a second launch while its first tab is open): open the page on that server,
+            # if it tracks sessions and agrees to stay up for the page (it may be just about to stop after a closed tab)
+            if args.open and tls is None and _serves_same_stage(args.bind, candidate, root) and _hold(args.bind, candidate):
+                page = f"http://{'127.0.0.1' if args.bind in ('0.0.0.0', '') else args.bind}:{candidate}/{args.open.lstrip('/')}"
+                print(f"serve: this game is already served on port {candidate}: opening {page}", flush=True)
+                webbrowser.open(page)
+                return 0
+            print(f"serve: port {candidate} is busy ({error.strerror or error})", file=sys.stderr, flush=True)
+    if server is None:
+        if args.port:
+            print(f"serve: ports {args.port}-{args.port + args.port_tries - 1} are busy: a free port, so the browser's copy of "
+                  "the game from earlier visits is not used", file=sys.stderr, flush=True)
+        server = server_class((args.bind, 0), factory)
     if tls is not None:
         server.tls = tls
     scheme = "https" if tls is not None else "http"
@@ -362,7 +452,7 @@ def main(argv=None) -> int:
         grace = max(0.0, args.exit_after_session)
 
         def watch():
-            while Handler.sessions.gone_for() < grace or not Handler.sessions.seen:
+            while not Handler.sessions.expire(grace):
                 time.sleep(0.25)
             print(f"serve: the page closed {grace:g} s ago: stopping", flush=True)
             server.shutdown()
