@@ -56,21 +56,17 @@ UE::SkinningDynamicMeshBounds::FShaderParameters UE::SkinningDynamicMeshBounds::
 	return Parameters;
 }
 
-UE::SkinningDynamicMeshBounds::FRange FSkinningDynamicMeshBounds::FAllocator::Allocate(int32 NumSlots)
-{
-	const UE::SkinningDynamicMeshBounds::FRange Range{ .FirstSlot = Bounds.SlotAllocator.Allocate(NumSlots), .NumSlots = NumSlots };
-
-	for (int32 Slot = Range.FirstSlot; Slot < Range.FirstSlot + NumSlots; ++Slot)
-	{
-		Clears.Add(uint32(Slot));
-	}
-
-	return Range;
-}
-
 bool FSkinningDynamicMeshBounds::IsSupported()
 {
 	return DoesPlatformSupportDynamicMeshBounds(GMaxRHIShaderPlatform);
+}
+
+UE::SkinningDynamicMeshBounds::FRange FSkinningDynamicMeshBounds::Allocate(int32 NumSlots)
+{
+	const UE::SkinningDynamicMeshBounds::FRange Range{ .FirstSlot = SlotAllocator.Allocate(NumSlots), .NumSlots = NumSlots };
+	PendingClears.SetNum(SlotAllocator.GetMaxSize(), false);
+	PendingClears.SetRange(Range.FirstSlot, NumSlots, true);
+	return Range;
 }
 
 void FSkinningDynamicMeshBounds::Free(UE::SkinningDynamicMeshBounds::FRange& Range)
@@ -80,15 +76,28 @@ void FSkinningDynamicMeshBounds::Free(UE::SkinningDynamicMeshBounds::FRange& Ran
 		return;
 	}
 
+	PendingClears.SetRange(Range.FirstSlot, Range.NumSlots, false);
 	SlotAllocator.Free(Range.FirstSlot, Range.NumSlots);
 	Range = {};
 }
 
-FRDGBufferRef FSkinningDynamicMeshBounds::Update(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, uint32 NumSlots, const FAllocator& Allocator)
+TArray<uint32> FSkinningDynamicMeshBounds::TakePendingClears()
 {
-	check(&Allocator.Bounds == this);
+	TArray<uint32> Clears;
+	Clears.Reserve(PendingClears.CountSetBits());
 
-	const TArray<uint32>& Clears = Allocator.GetClears();
+	for (TConstSetBitIterator<> It(PendingClears); It; ++It)
+	{
+		Clears.Add(uint32(It.GetIndex()));
+	}
+
+	PendingClears.Init(false, PendingClears.Num());
+	return Clears;
+}
+
+FRDGBufferRef FSkinningDynamicMeshBounds::Update(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, const UE::Tasks::FTask& PrerequisiteClearTask)
+{
+	const uint32 NumSlots = GetNumSlots();
 	const uint32 NumElementsPerSlot = SKINNING_DYNAMIC_MESH_BOUNDS_NUM_ELEMENTS_PER_SLOT;
 
 	// Without slots no writer references a slot, so the returned buffer is never written.
@@ -106,7 +115,26 @@ FRDGBufferRef FSkinningDynamicMeshBounds::Update(FRDGBuilder& GraphBuilder, ERDG
 	ShaderParameters.SkinningDynamicMeshBoundsBuffer = GraphBuilder.CreateSRV(BoundsBuffer);
 	ShaderParameters.SkinningDynamicMeshBoundsMax = NumSlots;
 
-	FRDGBufferRef ClearBuffer = UE::SkinningCache::CreateDeferredUploadBuffer(GraphBuilder, TEXT("Skinning.DynamicMeshBoundsClears"), Clears);
+	using FClearsTask = UE::Tasks::TTask<TArray<uint32>>;
+	FClearsTask& ClearsTask = *GraphBuilder.AllocObject<FClearsTask>(UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
+	{
+		return TakePendingClears();
+	}, UE::Tasks::Prerequisites(PrerequisiteClearTask), UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::Inline));
+
+	FRDGBufferRef ClearBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateUploadDesc(sizeof(uint32), 1), TEXT("Skinning.DynamicMeshBoundsClears"), [&ClearsTask]
+	{
+		return FMath::Max(uint32(ClearsTask.GetResult().Num()), 1u);
+	});
+
+	GraphBuilder.QueueBufferUpload(ClearBuffer,
+		[&ClearsTask]() -> const void*
+		{
+			return ClearsTask.GetResult().GetData();
+		},
+		[&ClearsTask]
+		{
+			return uint64(ClearsTask.GetResult().Num()) * sizeof(uint32);
+		});
 
 	FClearSkinningDynamicMeshBoundsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearSkinningDynamicMeshBoundsCS::FParameters>();
 	PassParameters->Clears = GraphBuilder.CreateSRV(ClearBuffer, PF_R32_UINT);
@@ -121,10 +149,11 @@ FRDGBufferRef FSkinningDynamicMeshBounds::Update(FRDGBuilder& GraphBuilder, ERDG
 		ComputeShader,
 		FClearSkinningDynamicMeshBoundsCS::FParameters::FTypeInfo::GetStructMetadata(),
 		PassParameters,
-		[PassParameters, &Clears]()
+		[PassParameters, &ClearsTask]()
 	{
-		PassParameters->NumClears = uint32(Clears.Num());
-		return FComputeShaderUtils::GetGroupCount(Clears.Num(), int32(FClearSkinningDynamicMeshBoundsCS::ThreadGroupSize));
+		const int32 NumClears = ClearsTask.GetResult().Num();
+		PassParameters->NumClears = uint32(NumClears);
+		return FComputeShaderUtils::GetGroupCount(NumClears, int32(FClearSkinningDynamicMeshBoundsCS::ThreadGroupSize));
 	});
 
 	return BoundsBuffer;

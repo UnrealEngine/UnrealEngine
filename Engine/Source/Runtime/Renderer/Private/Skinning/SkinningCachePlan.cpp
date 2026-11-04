@@ -175,7 +175,6 @@ void FSkinningCache::SelectInstanceLODs(
 	{
 		  .States = { .NumStates = Instances.GetMaxNumStates() }
 		, .RequiredStorageSize = RequiredStorageSize
-		, .NumDynamicMeshBoundsSlots = DynamicMeshBounds->GetNumSlots()
 	};
 }
 
@@ -185,8 +184,9 @@ namespace UE::SkinningCache
 	class FSlotWriteBuilder
 	{
 	public:
-		FSlotWriteBuilder(FUpdatePacket& InPacket, FRasterStats& InRasterStats, int32 MaxSourceHandle)
+		FSlotWriteBuilder(FUpdatePacket& InPacket, FSkinningDynamicMeshBounds& InDynamicMeshBounds, FRasterStats& InRasterStats, int32 MaxSourceHandle)
 			: Packet(InPacket)
+			, DynamicMeshBounds(InDynamicMeshBounds)
 			, RasterStats(InRasterStats)
 		{
 			if (Packet.Adjacencies)
@@ -214,6 +214,7 @@ namespace UE::SkinningCache
 
 	private:
 		FUpdatePacket& Packet;
+		FSkinningDynamicMeshBounds& DynamicMeshBounds;
 		FRasterStats& RasterStats;
 		TArray<Dispatch::FSlotWriteRange, SceneRenderingAllocator> Ranges;
 		TArray<const RecomputeTangents::FAdjacency*, SceneRenderingAllocator> SourceAdjacencies;
@@ -291,7 +292,7 @@ namespace UE::SkinningCache
 
 		if (bClearsDynamicMeshBounds)
 		{
-			Packet.DynamicMeshBoundsAllocator.Clear(TableSlotWrite.DynamicMeshBoundsSlot);
+			DynamicMeshBounds.Clear(TableSlotWrite.DynamicMeshBoundsSlot);
 		}
 
 		const uint32 NumSlotWrites = Layout::GetNumSlotWrites(Packet.SlotWrites) - FirstSlotWrite;
@@ -579,7 +580,7 @@ void FSkinningCache::Plan(
 #endif
 	}
 
-	FSlotWriteBuilder SlotWrites(Packet, RasterStats, LODSources.GetMaxIndex());
+	FSlotWriteBuilder SlotWrites(Packet, *DynamicMeshBounds, RasterStats, LODSources.GetMaxIndex());
 
 #if RHI_RAYTRACING
 	TArray<Budget::FRayTracingBuildCandidate, SceneRenderingAllocator> BuildCandidates;
@@ -672,7 +673,7 @@ void FSkinningCache::Plan(
 					const Dispatch::EEntryKind RasterEntryKind = bRecomputesTangents ? Dispatch::EEntryKind::RasterWithRecomputedTangents : Dispatch::EEntryKind::Raster;
 					LOD.RecomputeMode = bRecomputesTangents ? Adjacencies->GetConfig().Mode : RecomputeTangents::EMode::Off;
 					Layout::FSlotWrite RasterSlotWrite = TableSlotWrite;
-					RasterSlotWrite.DynamicMeshBoundsSlot = Primitive.Raster.DynamicMeshBounds.GetSlot(LOD.LODIndex);
+					RasterSlotWrite.DynamicMeshBoundsSlot = GetDynamicMeshBounds(Primitive.PrimitiveIndex).GetSlot(LOD.LODIndex);
 
 					SlotWrites.AppendSlotWrites(LOD.Entries, LOD.SourceHandle, RasterSlotWrite, RasterEntryKind, LODDemand, PoseUpdate, &LODDemand.RasterSlots);
 
@@ -710,7 +711,6 @@ void FSkinningCache::Plan(
 				{
 					  .MeshObject = Primitive.MeshObject
 					, .PrimitiveIndex = Primitive.PrimitiveIndex
-					, .DynamicMeshBoundsIndex = Primitive.Raster.DynamicMeshBounds.GetMeshBoundsIndex()
 					, .RasterMode = PendingMode
 				});
 			}
@@ -878,8 +878,17 @@ int32 FSkinningCache::AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& 
 	const FSkeletalMeshLODRenderData& LODData = RenderData.LODRenderData[LODIndex];
 	const uint64 MaxDispatchVertices = uint64(GRHIMaxDispatchThreadGroupsPerDimension.X) * UE::SkinningCache::SkinThreadGroupSize;
 
+	// Without inline skinning shaders the pose LOD of a required single mesh draws only from its entry, from the mesh's first frame: the LOD
+	// selection and the mesh's eligibility guarantee its LOD can be created now.
+	const bool bMustCreateLOD = Primitive.bIsRequired
+		&& (Primitive.MeshKind == UE::SkinningCache::EMeshKind::Single)
+		&& Primitive.IsSkinnedForRaster()
+		&& Primitive.Raster.IsRasterCacheLOD(LODIndex)
+		&& (LODIndex == Primitive.PoseLODIndex);
+
 	if (uint64(LODData.GetNumVertices()) > MaxDispatchVertices)
 	{
+		checkf(!bMustCreateLOD, TEXT("Skinning cache: required LOD %d has more vertices (%d) than a skin dispatch covers."), LODIndex, LODData.GetNumVertices());
 		return INDEX_NONE;
 	}
 
@@ -887,6 +896,7 @@ int32 FSkinningCache::AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& 
 	TOptional<FSkinnedGeometryVertexFactory::FStreamSlots> StreamSlots = bHasVertexStreams ? MeshObject.GetSkinningCacheStreamSlots(LODIndex) : TOptional<FSkinnedGeometryVertexFactory::FStreamSlots>();
 	if (bHasVertexStreams && !StreamSlots.IsSet())
 	{
+		checkf(!bMustCreateLOD, TEXT("Skinning cache: required LOD %d has no initialized cache vertex factory."), LODIndex);
 		return INDEX_NONE;
 	}
 
@@ -896,10 +906,11 @@ int32 FSkinningCache::AddLOD(FRHICommandListBase& RHICmdList, const FPrimitive& 
 
 	if (SourceHandle == INDEX_NONE)
 	{
-		// Buffers not ready yet: the next plan tries again.
+		// Buffers of a resident LOD that no draw reads yet may still be initializing: a later plan tries again.
 		UE::SkinningCache::FLODSource Source;
 		if (!Source.Init(RHICmdList, LODData, SkinWeights))
 		{
+			checkf(!bMustCreateLOD, TEXT("Skinning cache: required LOD %d has uninitialized source buffers."), LODIndex);
 			return INDEX_NONE;
 		}
 

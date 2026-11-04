@@ -8,6 +8,7 @@
 #include "ShaderParameterMacros.h"
 #include "SkinningDefinitions.h"
 #include "SpanAllocator.h"
+#include "Tasks/Task.h"
 
 namespace UE::SkinningDynamicMeshBounds
 {
@@ -50,49 +51,25 @@ namespace UE::SkinningDynamicMeshBounds
 class FSkinningDynamicMeshBounds
 {
 public:
-	/** Allocates slots during a frame and collects the slots whose bounds restart empty in that frame's update. */
-	class FAllocator
-	{
-	public:
-		explicit FAllocator(FSkinningDynamicMeshBounds& InBounds)
-			: Bounds(InBounds)
-		{
-		}
-
-		/** New slots start empty. */
-		UE::SkinningDynamicMeshBounds::FRange Allocate(int32 NumSlots);
-
-		void Clear(uint32 Slot)
-		{
-			Clears.Add(Slot);
-		}
-
-		const TArray<uint32>& GetClears() const
-		{
-			return Clears;
-		}
-
-	private:
-		friend FSkinningDynamicMeshBounds;
-
-		FSkinningDynamicMeshBounds& Bounds;
-		TArray<uint32> Clears;
-	};
-
 	static bool IsSupported();
 
+	[[nodiscard]] UE::SkinningDynamicMeshBounds::FRange Allocate(int32 NumSlots);
+
 	void Free(UE::SkinningDynamicMeshBounds::FRange& Range);
+
+	void Clear(uint32 Slot)
+	{
+		PendingClears[Slot] = true;
+	}
 
 	uint32 GetNumSlots() const
 	{
 		return uint32(SlotAllocator.GetMaxSize());
 	}
 
-	/**
-	 * Sizes the buffer for NumSlots, resets the allocator's cleared slots to empty bounds and publishes the buffer as this graph's bounds.
-	 * The allocator may keep clearing slots until the pass executes. Returns the buffer to write bounds into.
-	 */
-	FRDGBufferRef Update(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, uint32 NumSlots, const FAllocator& Allocator);
+	[[nodiscard]] FRDGBufferRef Update(FRDGBuilder& GraphBuilder, ERDGPassFlags PassFlags, const UE::Tasks::FTask& PrerequisiteClearTask);
+
+	[[nodiscard]] TArray<uint32> TakePendingClears();
 
 	/** Null before the first update with slots. */
 	FRDGBufferRef RegisterBuffer(FRDGBuilder& GraphBuilder) const;
@@ -121,5 +98,6 @@ public:
 
 private:
 	FSpanAllocator SlotAllocator;
+	TBitArray<> PendingClears;
 	TRefCountPtr<FRDGPooledBuffer> Buffer;
 };

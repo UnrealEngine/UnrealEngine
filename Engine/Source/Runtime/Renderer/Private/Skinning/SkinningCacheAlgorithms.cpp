@@ -24,6 +24,7 @@ namespace UE::SkinningCache
 		FPrimitiveDesc Desc;
 		Desc.MeshObject = Inputs.MeshObject;
 		Desc.RasterMode = Inputs.RasterMode;
+		Desc.bIsRequired = Inputs.bIsRequired;
 
 		const bool bIsRasterEligible = EnumHasAnyFlags(Inputs.Eligibility, ESkinningCacheEligibility::Raster);
 		const bool bIsRayTracingEligible = EnumHasAnyFlags(Inputs.Eligibility, ESkinningCacheEligibility::RayTracing);
@@ -42,8 +43,6 @@ namespace UE::SkinningCache
 		}
 		else
 		{
-			Desc.bIsRequired = Inputs.bIsRequired;
-
 			// Batched primitives share transforms across primitives.
 			if (Inputs.bIsBatched)
 			{

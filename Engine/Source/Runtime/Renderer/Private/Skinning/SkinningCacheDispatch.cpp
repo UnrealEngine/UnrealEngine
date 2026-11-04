@@ -109,8 +109,8 @@ void FSkinningCache::Dispatch(FRDGBuilder& GraphBuilder, const UE::SkinningCache
 	const bool bUsesAsyncCompute = (GSkinningRasterCacheAsyncCompute != 0) && GSupportsEfficientAsyncCompute;
 	const ERDGPassFlags PassFlags = bUsesAsyncCompute ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 
-	// The plan may still be filling the bounds clears, slot write dispatches and slot writes: the passes read them when they execute.
-	FRDGBufferRef DynamicMeshBoundsBuffer = DynamicMeshBounds->Update(GraphBuilder, PassFlags, Packet.Capacities.NumDynamicMeshBoundsSlots, Packet.DynamicMeshBoundsAllocator);
+	// The plan may still be filling the slot write dispatches and slot writes, and queuing bounds clears: the passes read them when they execute.
+	FRDGBufferRef DynamicMeshBoundsBuffer = DynamicMeshBounds->Update(GraphBuilder, PassFlags, Packet.PlanTask);
 
 	FRDGBufferRef DeformationInputs = Packet.DeformationInputs ? Packet.DeformationInputs->RegisterStorage(GraphBuilder) : nullptr;
 	FRDGBufferRef SlotWriteBuffer = UE::SkinningCache::AddSkinPass(GraphBuilder, PassFlags, SceneInputs, Packet.SlotWriteDispatches, Packet.SkinSpans, Packet.SlotWrites, Packet.ClothSections, Packet.BoneTransforms, DeformationInputs, StorageBuffer, DynamicMeshBoundsBuffer);

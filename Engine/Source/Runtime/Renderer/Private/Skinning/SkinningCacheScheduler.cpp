@@ -74,12 +74,13 @@ FSkinningCacheScheduler::FSkinningCacheScheduler(FScene& InScene, FDescribePrimi
 
 FSkinningCacheScheduler::~FSkinningCacheScheduler() = default;
 
-void FSkinningCacheScheduler::AddPrimitive(int32 ScenePrimitiveId)
+int32 FSkinningCacheScheduler::AddPrimitive(int32 ScenePrimitiveId, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind)
 {
 	Primitives.PadToNum(ScenePrimitiveId + 1, false);
 	check(!Primitives[ScenePrimitiveId]);
 
 	Primitives[ScenePrimitiveId] = true;
+	return Cache->AddPrimitive(ScenePrimitiveId, MeshObject, MeshKind);
 }
 
 void FSkinningCacheScheduler::RemovePrimitives(TConstArrayView<SceneData::FPrimitiveId> RemovedPrimitiveIds)
@@ -157,7 +158,7 @@ void FSkinningCacheScheduler::LaunchPlan(
 	Cache->ApplyVisibilityFeedback();
 	Cache->PrepareStorage(GraphBuilder);
 
-	UE::SkinningCache::FUpdatePacket& Packet = *GraphBuilder.AllocObject<UE::SkinningCache::FUpdatePacket>(*DynamicMeshBounds);
+	UE::SkinningCache::FUpdatePacket& Packet = *GraphBuilder.AllocObject<UE::SkinningCache::FUpdatePacket>();
 	GraphBuilder.Blackboard.Create<FSkinningCacheUpdate>(FSkinningCacheUpdate{ .Packet = &Packet });
 
 	Packet.bIsFirstPlanOfFrame = (LastPlanFrame != GFrameCounterRenderThread);
@@ -193,7 +194,7 @@ void FSkinningCacheScheduler::LaunchPlan(
 						continue;
 					}
 
-					Cache->UpdatePrimitive(int32(ScenePrimitiveId), Desc.GetValue(), Packet.DynamicMeshBoundsAllocator);
+					Cache->UpdatePrimitive(int32(ScenePrimitiveId), Desc.GetValue());
 
 					const bool bNeedsAdjacency = bIsRecomputeTangentsAvailable
 						&& Desc->MeshObject

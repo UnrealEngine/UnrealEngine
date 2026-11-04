@@ -628,6 +628,10 @@ FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectGPUSkin(const FSkinnedMeshScenePr
 	SkinningSceneExtensionPrivateData.PreviousMeshObject = PreviousMeshObject;
 	const bool bSkinningCacheForRaster = SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster);
 
+	SkinningSceneExtensionPrivateData.bIsRasterCacheRequired = bSkinningCacheForRaster
+		&& UE::SkinningCache::IsRequired(GetFeatureLevelShaderPlatform(InFeatureLevel));
+	SkinningSceneExtensionPrivateData.bIsRasterCacheUsed = SkinningSceneExtensionPrivateData.bIsRasterCacheRequired;
+
 	// create LODs to match the base mesh
 	LODs.Empty(SkeletalMeshRenderData->LODRenderData.Num());
 	for (int32 LODIndex=0; LODIndex < SkeletalMeshRenderData->LODRenderData.Num(); LODIndex++)
@@ -2111,7 +2115,7 @@ bool FSkeletalMeshObjectGPUSkin::IsSkinningCacheActive(ESkinVertexFactoryMode VF
 		return SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::RayTracing);
 	}
 
-	return SkinningSceneExtensionPrivateData.bUseRasterSkinningCache && SkinningSceneExtensionPrivateData.IsRasterCacheLOD(LODIndex);
+	return SkinningSceneExtensionPrivateData.bIsRasterCacheUsed && SkinningSceneExtensionPrivateData.IsRasterCacheLOD(LODIndex);
 }
 
 const FVertexFactory* FSkeletalMeshObjectGPUSkin::GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const

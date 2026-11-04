@@ -41,7 +41,8 @@ public:
 		return *Cache;
 	}
 
-	void AddPrimitive(int32 ScenePrimitiveId);
+	/** Returns the primitive's dynamic mesh bounds index. */
+	int32 AddPrimitive(int32 ScenePrimitiveId, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind);
 
 	void RemovePrimitives(TConstArrayView<SceneData::FPrimitiveId> RemovedPrimitiveIds);
 

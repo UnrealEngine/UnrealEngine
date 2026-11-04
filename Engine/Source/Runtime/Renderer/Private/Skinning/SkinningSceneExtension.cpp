@@ -1287,14 +1287,21 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 			continue;
 		}
 
-		SceneData->SkinningCacheScheduler->AddPrimitive(PrimitiveSceneInfo->GetSceneDataId().Index);
+		// Before the mesh batches are built (AddStaticMeshes), so the first ones already carry the bounds index.
+		const FSkeletalMeshObject* MeshObject = Proxy->GetMeshObject();
+		const UE::SkinningCache::EMeshKind MeshKind = Proxy->UseInstancing() ? UE::SkinningCache::EMeshKind::Instanced : UE::SkinningCache::EMeshKind::Single;
+		const int32 DynamicMeshBoundsIndex = SceneData->SkinningCacheScheduler->AddPrimitive(PrimitiveSceneInfo->GetSceneDataId().Index, MeshObject, MeshKind);
+
+		if (MeshObject)
+		{
+			MeshObject->SkinningSceneExtensionPrivateData.FirstDynamicMeshBoundsIndex = DynamicMeshBoundsIndex;
+		}
 
 		if (SceneData->DeformationInputs || !bIsSkinningCacheAvailable)
 		{
 			continue;
 		}
 
-		const FSkeletalMeshObject* MeshObject = Proxy->GetMeshObject();
 		if (MeshObject && MeshObject->SkinningSceneExtensionPrivateData.HasSceneDeformationInputs())
 		{
 			SceneData->DeformationInputs = MakeUnique<FSkinningDeformationInputs>(SceneData->Scene.GetShaderPlatform());
@@ -1392,8 +1399,7 @@ void FSkinningSceneExtension::ApplyVertexFactoryChanges()
 
 	for (const FSkinningCache::FVertexFactoryChange& Change : SkinningCacheScheduler->TakeVertexFactoryChanges())
 	{
-		Change.MeshObject->SkinningSceneExtensionPrivateData.bUseRasterSkinningCache = (Change.RasterMode == UE::SkinningCache::ERasterMode::Cache);
-		Change.MeshObject->SkinningSceneExtensionPrivateData.FirstDynamicMeshBoundsIndex = Change.DynamicMeshBoundsIndex;
+		Change.MeshObject->SkinningSceneExtensionPrivateData.bIsRasterCacheUsed = (Change.RasterMode == UE::SkinningCache::ERasterMode::Cache);
 		Scene.RequestStaticMeshRebuild(SceneData::FPrimitiveId{ Change.PrimitiveIndex });
 	}
 }
@@ -2420,7 +2426,7 @@ UE::SkinningCache::FPrimitiveDescInputs FSkinningSceneExtension::GetPrimitiveDes
 #endif
 
 	const FSkeletalMeshObject::FSkinningSceneExtensionPrivateData& PrivateData = Data.MeshObject->SkinningSceneExtensionPrivateData;
-	Inputs.RasterMode = PrivateData.bUseRasterSkinningCache ? UE::SkinningCache::ERasterMode::Cache : UE::SkinningCache::ERasterMode::Inline;
+	Inputs.RasterMode = PrivateData.bIsRasterCacheUsed ? UE::SkinningCache::ERasterMode::Cache : UE::SkinningCache::ERasterMode::Inline;
 
 	if (!Data.bIsInstanced)
 	{
@@ -2428,6 +2434,7 @@ UE::SkinningCache::FPrimitiveDescInputs FSkinningSceneExtension::GetPrimitiveDes
 		Inputs.PreviousMeshObject = PrivateData.PreviousMeshObject;
 		Inputs.RasterLODMask = PrivateData.RasterLODMask;
 		Inputs.Eligibility = PrivateData.SkinningCacheEligibility;
+		Inputs.bIsRequired = PrivateData.bIsRasterCacheRequired;
 		if (!bCanRayTraceCache)
 		{
 			EnumRemoveFlags(Inputs.Eligibility, ESkinningCacheEligibility::RayTracing);
@@ -2697,7 +2704,7 @@ void FSkinningSceneExtension::ValidateDrawsFromCache() const
 		for (const FHeaderData& Data : HeaderDatas)
 		{
 			const bool bIsRasterCacheEligible = !Data.bIsNanite && Data.MeshObject && (Data.bIsInstanced || Data.MeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster));
-			if (!bIsRasterCacheEligible || !Data.MeshObject->SkinningSceneExtensionPrivateData.bUseRasterSkinningCache)
+			if (!bIsRasterCacheEligible || !Data.MeshObject->SkinningSceneExtensionPrivateData.bIsRasterCacheUsed)
 			{
 				continue;
 			}

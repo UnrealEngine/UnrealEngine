@@ -134,16 +134,10 @@ namespace UE::SkinningCache
 	{
 		FSkinningCacheInstances::FStateCapacities States;
 		TOptional<FStorage::FRequiredSize> RequiredStorageSize;
-		uint32 NumDynamicMeshBoundsSlots = 0;
 	};
 
 	struct FUpdatePacket
 	{
-		explicit FUpdatePacket(FSkinningDynamicMeshBounds& DynamicMeshBounds)
-			: DynamicMeshBoundsAllocator(DynamicMeshBounds)
-		{
-		}
-
 		UE::Tasks::FTask SelectTask;
 		UE::Tasks::FTask PlanTask;
 
@@ -159,7 +153,6 @@ namespace UE::SkinningCache
 		TArray<FSkinSpan, SceneRenderingAllocator> SkinSpans;
 		TArray<UE::HLSL::FClothSectionHeader, SceneRenderingAllocator> ClothSections;
 		TArray<FCompressedBoneTransform, SceneRenderingAllocator> BoneTransforms;
-		FSkinningDynamicMeshBounds::FAllocator DynamicMeshBoundsAllocator;
 
 		TArray<RecomputeTangents::FGatherDispatch, SceneRenderingAllocator> TangentGatherDispatches;
 
@@ -227,7 +220,6 @@ namespace UE::SkinningCache
 			return (LODMask & (1u << LODIndex)) != 0;
 		}
 
-		UE::SkinningDynamicMeshBounds::FRange DynamicMeshBounds;
 		uint16 LODMask = MAX_uint16;
 		ERasterMode PendingMode = ERasterMode::Inline;
 		ERasterMode CurrentMode = ERasterMode::Inline;
@@ -413,7 +405,13 @@ public:
 
 	// Registration (any scene update, render thread)
 
-	RENDERER_API void UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc& Desc, FSkinningDynamicMeshBounds::FAllocator& DynamicMeshBoundsAllocator);
+	/**
+	 * [Scene update, before mesh batches are built] The primitive entered the scene. Returns the dynamic mesh bounds index of its LOD 0
+	 * (one slot per LOD, cleared by the next plan), kept until RemovePrimitive, or INDEX_NONE when it has no bounds.
+	 */
+	RENDERER_API int32 AddPrimitive(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind);
+
+	RENDERER_API void UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc& Desc);
 
 	RENDERER_API void RemovePrimitive(int32 PrimitiveIndex);
 
@@ -477,7 +475,6 @@ public:
 	{
 		const FSkeletalMeshObject* MeshObject = nullptr;
 		int32 PrimitiveIndex = INDEX_NONE;
-		int32 DynamicMeshBoundsIndex = INDEX_NONE;
 		UE::SkinningCache::ERasterMode RasterMode = UE::SkinningCache::ERasterMode::Inline;
 	};
 
@@ -563,6 +560,7 @@ private:
 
 	FPrimitive* FindPrimitive(int32 PrimitiveIndex);
 	const FPrimitive* FindPrimitive(int32 PrimitiveIndex) const;
+	UE::SkinningDynamicMeshBounds::FRange GetDynamicMeshBounds(int32 PrimitiveIndex) const;
 	int32 AttachPrimitive(int32 PrimitiveIndex, TUniquePtr<FPrimitive> NewPrimitive);
 	void HandOffPrimitive(int32 PrimitiveIndex);
 	void ResizePrimitive(FPrimitive& Primitive, uint32 NumSlots);
@@ -650,6 +648,7 @@ private:
 	TSparseArray<TUniquePtr<FPrimitive>> Primitives;
 	TArray<int32> PrimitiveHandles;
 	TBitArray<> RegisteredPrimitives;
+	TArray<UE::SkinningDynamicMeshBounds::FRange> DynamicMeshBoundsRanges;
 	TArray<TUniquePtr<FPrimitive>> HandOffPrimitives;
 	TSparseArray<TUniquePtr<FPrimitiveLOD>> LODs;
 	UE::SkinningCache::FLODSources LODSources;

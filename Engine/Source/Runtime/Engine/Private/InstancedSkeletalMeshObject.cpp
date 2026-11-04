@@ -34,7 +34,7 @@ void FInstancedSkeletalMeshObject::InitSkinningCacheState(const FInstancedSkinne
 
 	// Draws start from the cache when it is active, so the common case never switches vertex factory (the cache switches over budget meshes
 	// to inline). Without inline skinning shaders the cached vertex factory is the only one.
-	SkinningSceneExtensionPrivateData.bUseRasterSkinningCache = (Mode == ESkinningCacheMode::Required)
+	SkinningSceneExtensionPrivateData.bIsRasterCacheUsed = (Mode == ESkinningCacheMode::Required)
 		|| (Mode == ESkinningCacheMode::Allowed && UE::SkinningCache::IsRasterCacheActive());
 
 	if (bIsStaticMesh)
@@ -213,7 +213,7 @@ const FVertexFactory* FInstancedSkeletalMeshObject::GetSkinVertexFactory(
 	}
 #endif
 
-	if (SkinningSceneExtensionPrivateData.bUseRasterSkinningCache && LOD.SkinningCacheVertexFactory)
+	if (SkinningSceneExtensionPrivateData.bIsRasterCacheUsed && LOD.SkinningCacheVertexFactory)
 	{
 		return LOD.SkinningCacheVertexFactory.Get();
 	}

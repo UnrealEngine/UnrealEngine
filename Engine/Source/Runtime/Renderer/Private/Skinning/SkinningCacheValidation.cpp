@@ -429,11 +429,10 @@ void FSkinningCache::ReadBackPoses(
 		}
 #endif
 
-		const FPrimitive* Primitive = FindPrimitive(Source.PrimitiveIndex);
-		const bool bHasBounds = Primitive && Primitive->Raster.DynamicMeshBounds.IsSet();
-		if (Request.Use == EUse::Raster && bHasBounds)
+		const UE::SkinningDynamicMeshBounds::FRange BoundsRange = GetDynamicMeshBounds(Source.PrimitiveIndex);
+		if (Request.Use == EUse::Raster && BoundsRange.IsSet())
 		{
-			Pending.BoundsReadback = DynamicMeshBounds->ReadBack(GraphBuilder, Primitive->Raster.DynamicMeshBounds.GetSlot(Location.LODIndex));
+			Pending.BoundsReadback = DynamicMeshBounds->ReadBack(GraphBuilder, BoundsRange.GetSlot(Location.LODIndex));
 		}
 
 		const uint32 InstanceId = Instances.FindPublishedInstanceId(Source.PrimitiveIndex, Request.InstanceIndex);

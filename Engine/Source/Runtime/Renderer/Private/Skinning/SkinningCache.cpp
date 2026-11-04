@@ -95,7 +95,36 @@ FSkinningCache::~FSkinningCache()
 	UE::SkinningCache::RemoveCacheOnScreenMessage();
 }
 
-void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc& Desc, FSkinningDynamicMeshBounds::FAllocator& DynamicMeshBoundsAllocator)
+int32 FSkinningCache::AddPrimitive(int32 PrimitiveIndex, const FSkeletalMeshObject* MeshObject, UE::SkinningCache::EMeshKind MeshKind)
+{
+	const bool bIsSingleRasterMesh = (MeshObject != nullptr)
+		&& (MeshKind == UE::SkinningCache::EMeshKind::Single)
+		&& MeshObject->SkinningSceneExtensionPrivateData.IsSkinningCacheEligible(ESkinningCacheEligibility::Raster);
+
+	if (!bIsSingleRasterMesh || !FSkinningDynamicMeshBounds::IsSupported())
+	{
+		return INDEX_NONE;
+	}
+
+	const int32 MaxLOD = MeshObject->GetSkeletalMeshRenderData().GetLastValidLODIdx();
+	if (MaxLOD == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	if (PrimitiveIndex >= DynamicMeshBoundsRanges.Num())
+	{
+		DynamicMeshBoundsRanges.SetNum(PrimitiveIndex + 1);
+	}
+
+	UE::SkinningDynamicMeshBounds::FRange& Range = DynamicMeshBoundsRanges[PrimitiveIndex];
+	check(!Range.IsSet());
+
+	Range = DynamicMeshBounds->Allocate(MaxLOD + 1);
+	return Range.GetMeshBoundsIndex();
+}
+
+void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc& Desc)
 {
 	using namespace UE::SkinningCache;
 
@@ -104,9 +133,6 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 
 	// Hand-off keys apply to a primitive's first registration since it entered the scene.
 	const bool bFirstRegistration = !RegisteredPrimitives.IsValidIndex(PrimitiveIndex) || !RegisteredPrimitives[PrimitiveIndex];
-
-	// The mesh object keeps its bounds index until a raster mode change, so a record replaced for the same mesh object passes its slots on.
-	UE::SkinningDynamicMeshBounds::FRange KeptDynamicMeshBounds;
 
 	if (FPrimitive* Primitive = FindPrimitive(PrimitiveIndex))
 	{
@@ -127,19 +153,7 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 			return;
 		}
 
-		if (Primitive->MeshObject == Desc.MeshObject)
-		{
-			KeptDynamicMeshBounds = Primitive->Raster.DynamicMeshBounds;
-			Primitive->Raster.DynamicMeshBounds = {};
-		}
-
 		HandOffPrimitive(PrimitiveIndex);
-	}
-
-	const bool bHasDynamicMeshBounds = FSkinningDynamicMeshBounds::IsSupported() && (Desc.MeshKind == EMeshKind::Single) && EnumHasAnyFlags(Use, EUse::Raster);
-	if (!bHasDynamicMeshBounds)
-	{
-		DynamicMeshBounds->Free(KeptDynamicMeshBounds);
 	}
 
 	if (!Desc.MeshObject || (Use == EUse::None && Desc.RasterMode == ERasterMode::Inline))
@@ -204,7 +218,6 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 
 	if (HandOffIndex != INDEX_NONE)
 	{
-		check(!KeptDynamicMeshBounds.IsSet());
 		TUniquePtr<FPrimitive> AdoptedPrimitive = MoveTemp(HandOffPrimitives[HandOffIndex]);
 		HandOffPrimitives.RemoveAtSwap(HandOffIndex, EAllowShrinking::No);
 		++NumHandOffs;
@@ -256,15 +269,6 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 	NewPrimitive->Raster.LODMask = Desc.RasterLODMask;
 	FSkinningCacheInstances::InitLODRules(NewPrimitive->Instances, *Desc.MeshObject);
 
-	if (KeptDynamicMeshBounds.IsSet())
-	{
-		NewPrimitive->Raster.DynamicMeshBounds = KeptDynamicMeshBounds;
-	}
-	else if (bHasDynamicMeshBounds && NewPrimitive->MaxLOD != INDEX_NONE)
-	{
-		NewPrimitive->Raster.DynamicMeshBounds = DynamicMeshBoundsAllocator.Allocate(NewPrimitive->MaxLOD + 1);
-	}
-
 	FPrimitive& Primitive = *Primitives[AttachPrimitive(PrimitiveIndex, MoveTemp(NewPrimitive))];
 	ResizePrimitive(Primitive, (Use != EUse::None) ? Desc.NumSlots : 0);
 }
@@ -275,6 +279,11 @@ void FSkinningCache::RemovePrimitive(int32 PrimitiveIndex)
 	if (RegisteredPrimitives.IsValidIndex(PrimitiveIndex))
 	{
 		RegisteredPrimitives[PrimitiveIndex] = false;
+	}
+
+	if (DynamicMeshBoundsRanges.IsValidIndex(PrimitiveIndex))
+	{
+		DynamicMeshBounds->Free(DynamicMeshBoundsRanges[PrimitiveIndex]);
 	}
 
 	HandOffPrimitive(PrimitiveIndex);
@@ -332,7 +341,6 @@ void FSkinningCache::ReleaseHandOffPrimitives()
 	for (const TUniquePtr<FPrimitive>& Primitive : HandOffPrimitives)
 	{
 		Instances.FreeRange(Primitive->Instances);
-		DynamicMeshBounds->Free(Primitive->Raster.DynamicMeshBounds);
 
 #if RHI_RAYTRACING
 		RayTracingUpdates.ReleaseGeometries(*Primitive);
@@ -386,6 +394,11 @@ FSkinningCache::FPrimitive* FSkinningCache::FindPrimitive(int32 PrimitiveIndex)
 const FSkinningCache::FPrimitive* FSkinningCache::FindPrimitive(int32 PrimitiveIndex) const
 {
 	return const_cast<FSkinningCache*>(this)->FindPrimitive(PrimitiveIndex);
+}
+
+UE::SkinningDynamicMeshBounds::FRange FSkinningCache::GetDynamicMeshBounds(int32 PrimitiveIndex) const
+{
+	return DynamicMeshBoundsRanges.IsValidIndex(PrimitiveIndex) ? DynamicMeshBoundsRanges[PrimitiveIndex] : UE::SkinningDynamicMeshBounds::FRange();
 }
 
 void FSkinningCache::ResizePrimitive(FPrimitive& Primitive, uint32 NumSlots)
