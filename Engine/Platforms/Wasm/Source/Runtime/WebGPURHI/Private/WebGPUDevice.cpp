@@ -541,6 +541,67 @@ namespace
 		return 0;
 	}
 
+	// navigator.deviceMemory in GB (rounded down to a power of two by the browser); 0 where the browser does not report it
+	double GWebGPUDeviceMemoryGB = 0.0;
+
+	// The texture streaming pool. WebGPU reports no video memory size, so the pool comes from what the device and the browser
+	// do report: the device's memory, the wasm heap's ceiling, the adapter's buffer limit and the renderer tier.
+	void WebGPUChooseTexturePool()
+	{
+		IConsoleVariable* CVarPoolSize = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Streaming.PoolSize"));
+		const int32 Setting = CVarPoolSize ? CVarPoolSize->GetInt() : -1;
+		const uint32 SetBy = CVarPoolSize ? (uint32(CVarPoolSize->GetFlags()) & ECVF_SetByMask) : uint32(ECVF_SetByConstructor);
+
+		// A value from an ini, a device profile, -dpcvars, the command line or the console wins. The scalability groups'
+		// values (400 to 3000 MB, sized for desktop video memory) and -1 (the default size) do not.
+		if (Setting >= 0 && SetBy > uint32(ECVF_SetByScalability))
+		{
+			GTexturePoolSize = int64(Setting) * 1024 * 1024;
+			UE_LOGF(LogWebGPU, Display, "WebGPU: texture streaming pool %d MB (r.Streaming.PoolSize, set by %ls)", Setting,
+				GetConsoleVariableSetByName(EConsoleVariableFlags(SetBy)));
+			return;
+		}
+
+		const FPlatformMemoryConstants& Memory = FPlatformMemory::GetConstants();
+		const bool bDesktopTier = GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5;
+#if PLATFORM_WASM
+		const double DeviceGB = GWebGPUDeviceMemoryGB;
+#else
+		const double DeviceGB = double(Memory.TotalPhysicalGB);
+#endif
+		// The device's memory: a tenth on the desktop tier, a sixteenth on the mobile tier (8 GB: 819 and 512 MB). Browsers
+		// that do not report it keep the former fixed size, 400 MB.
+		const int64 DeviceMB = DeviceGB > 0.0 ? int64(DeviceGB * 1024.0 / (bDesktopTier ? 10.0 : 16.0)) : 400;
+		int64 PoolMB = DeviceMB;
+#if PLATFORM_WASM
+		// An eighth of the wasm heap's ceiling (emscripten_get_heap_max; 512 MB for 4 GB): streamed mips pass through the heap on
+		// their way to the GPU, and the pool keeps mips it no longer needs cached up to its size, memory a browser on a
+		// unified-memory device takes from the same RAM as the heap
+		const int64 HeapCapMB = int64(Memory.TotalPhysical / (1024 * 1024)) / 8;
+		PoolMB = FMath::Min(PoolMB, HeapCapMB);
+#else
+		const int64 HeapCapMB = 0;
+#endif
+		// The adapter's buffer limit marks the GPU's class: 256 MB on low-end mobile GPUs, 2 to 4 GB on desktop GPUs
+		const int64 BufferCapMB = int64(GWebGPU.Limits.maxBufferSize / (1024 * 1024)) / 2;
+		if (BufferCapMB > 0)
+		{
+			PoolMB = FMath::Min(PoolMB, BufferCapMB);
+		}
+		PoolMB = FMath::Clamp<int64>(PoolMB & ~int64(15), 128, 2048);
+		GTexturePoolSize = PoolMB * 1024 * 1024;
+
+		// The value goes into the cvar at device-profile priority, so a later scalability change keeps it (the streamer
+		// re-reads the cvar). Settings above that priority (ConsoleVariables ini, command line, console) are left as they are.
+		if (CVarPoolSize && SetBy <= uint32(ECVF_SetByDeviceProfile))
+		{
+			CVarPoolSize->Set(int32(PoolMB), ECVF_SetByDeviceProfile);
+		}
+		UE_LOGF(LogWebGPU, Display, "WebGPU: texture streaming pool %lld MB (%ls tier; device memory %.2f GB: %lld MB; wasm heap cap %lld MB; adapter maxBufferSize %llu MB: cap %lld MB)",
+			PoolMB, bDesktopTier ? TEXT("desktop") : TEXT("mobile"), DeviceGB, DeviceMB, HeapCapMB,
+			(unsigned long long)(GWebGPU.Limits.maxBufferSize / (1024 * 1024)), BufferCapMB);
+	}
+
 #if PLATFORM_WASM
 	/**
 	 * The device the page created while the game downloaded (Build/Template/wasm-prewarm.js leaves it in
@@ -671,9 +732,6 @@ void FWebGPUDynamicRHI::Init()
 {
 	FWebGPURequestState State;
 	State.Done = FPlatformProcess::GetSynchEventFromPool(true);
-	// The texture streaming pool: r.Streaming.PoolSize (WebGPU reports no video memory size)
-	static const auto CVarStreamingPoolSize = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Streaming.PoolSize"));
-	GTexturePoolSize = int64(FMath::Max(CVarStreamingPoolSize ? CVarStreamingPoolSize->GetValueOnAnyThread() : 0, 64)) * 1024 * 1024;
 
 	// Instance, adapter and device on the executor; the callbacks fire spontaneously (browser) or from ProcessEvents (native)
 	GWebGPUExecutor.BeginAsync();
@@ -727,6 +785,8 @@ void FWebGPUDynamicRHI::Init()
 			// from the page: Firefox runs wgpu, which rejects sampling one aspect of a texture the pass writes the other aspect of
 			// ("conflicting usages RESOURCE and DEPTH_STENCIL_WRITE", Firefox 157); Chrome, Edge and native run Dawn
 			GWebGPU.bPerAspectUsage = EM_ASM_INT({ return navigator.userAgent.indexOf('Firefox') < 0 ? 1 : 0; }) != 0;
+			// The device's memory for the texture streaming pool (WebGPUChooseTexturePool); 0 in browsers that do not report it
+			GWebGPUDeviceMemoryGB = EM_ASM_DOUBLE({ return (typeof navigator !== 'undefined' && navigator.deviceMemory) ? navigator.deviceMemory : 0; });
 #endif
 			UE_LOGF(LogWebGPU, Display, "WebGPU: texture usage tracked per aspect %ls (a stencil-only pass may sample its depth)", GWebGPU.bPerAspectUsage ? TEXT("yes") : TEXT("no: Firefox"));
 			GWebGPU.SubgroupMinSize = Info.subgroupMinSize;
@@ -1026,6 +1086,8 @@ void FWebGPUDynamicRHI::Init()
 		GWebGPU.Limits.maxBindingsPerBindGroup, GWebGPU.Limits.maxColorAttachments, GWebGPU.Limits.maxColorAttachmentBytesPerSample,
 		GWebGPU.Limits.maxComputeWorkgroupStorageSize, GWebGPU.Limits.maxComputeInvocationsPerWorkgroup,
 		(unsigned long long)GWebGPU.Limits.maxStorageBufferBindingSize);
+	// After the tier and its [WebGPU.SM5] settings: a pool size set there wins too
+	WebGPUChooseTexturePool();
 
 	// Capabilities (A.6)
 	GRHIAdapterName = GWebGPU.AdapterName;
