@@ -5,8 +5,10 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "EnhancedInputComponent.h"
+#include "EnhancedInputDeveloperSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "InputMappingContext.h"
+#include "InputTriggers.h"
 #include "Misc/AutomationTest.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "NativeGameplayTags.h"
@@ -410,4 +412,120 @@ void FInputTestHelper::TickForcedInput(UControllablePlayer& Data, float Delta)
 	// In production FEnhancedInputModule::Tick drives this for every registered subsystem;
 	// the mocked subsystem is not registered with the module, so tests tick it explicitly.
 	Data.Subsystem->TickForcedInput(Delta);
+}
+
+void FInputTestHelper::ApplyForcedActionInput(UControllablePlayer& Data, FName ActionName, FInputActionValue Value)
+{
+	if (const UInputAction* Action = FindAction(Data, ActionName))
+	{
+		Data.Subsystem->ApplyForcedInput(Action, Value);
+	}
+}
+
+void FInputTestHelper::RemoveForcedActionInput(UControllablePlayer& Data, FName ActionName)
+{
+	if (const UInputAction* Action = FindAction(Data, ActionName))
+	{
+		Data.Subsystem->RemoveForcedInput(Action);
+	}
+}
+
+bool FInputTestHelper::IsKeyHandledByAction(UControllablePlayer& Data, FKey Key)
+{
+	return Data.PlayerInput->IsKeyHandledByAction(Key);
+}
+
+static const UInputBindingTarget* FindInputTestBindingTarget(UControllablePlayer& Data, FName ActionName, ETriggerEvent Event)
+{
+	const FBindingTargets* Targets = Data.BindingTargets.Find(ActionName);
+	if (!Targets)
+	{
+		return nullptr;
+	}
+
+	switch (Event)
+	{
+	case ETriggerEvent::Started:
+		return Targets->Started;
+	case ETriggerEvent::Ongoing:
+		return Targets->Ongoing;
+	case ETriggerEvent::Canceled:
+		return Targets->Canceled;
+	case ETriggerEvent::Completed:
+		return Targets->Completed;
+	case ETriggerEvent::Triggered:
+		return Targets->Triggered;
+	default:
+		return nullptr;
+	}
+}
+
+float FInputTestHelper::GetEventElapsedTime(UControllablePlayer& Data, FName ActionName, ETriggerEvent Event)
+{
+	const UInputBindingTarget* Target = FindInputTestBindingTarget(Data, ActionName, Event);
+	return Target ? Target->ElapsedTime : 0.f;
+}
+
+float FInputTestHelper::GetEventTriggeredTime(UControllablePlayer& Data, FName ActionName, ETriggerEvent Event)
+{
+	const UInputBindingTarget* Target = FindInputTestBindingTarget(Data, ActionName, Event);
+	return Target ? Target->TriggeredTime : 0.f;
+}
+
+void ControlMappingsAreRebuiltPreservingState(UControllablePlayer& PlayerData, EInputMappingRebuildType RebuildType)
+{
+	FModifyContextOptions Options;
+	Options.bForceImmediately = true;
+	PlayerData.Subsystem->RequestRebuildControlMappings(Options, RebuildType);
+}
+
+void InputIsTickedRepeatedly(UControllablePlayer& PlayerData, int32 NumTicks, float Delta)
+{
+	for (int32 TickIndex = 0; TickIndex < NumTicks; ++TickIndex)
+	{
+		InputIsTicked(PlayerData, Delta);
+	}
+}
+
+FScopedInputConsoleVariable::FScopedInputConsoleVariable(const TCHAR* Name, int32 Value)
+	: Variable(IConsoleManager::Get().FindConsoleVariable(Name))
+{
+	if (Variable)
+	{
+		PreviousValue = Variable->GetString();
+		PreviousSetBy = (EConsoleVariableFlags)(Variable->GetFlags() & ECVF_SetByMask);
+		Variable->Set(Value, PreviousSetBy);
+	}
+}
+
+FScopedInputConsoleVariable::~FScopedInputConsoleVariable()
+{
+	if (Variable)
+	{
+		Variable->Set(*PreviousValue, PreviousSetBy);
+	}
+}
+
+FScopedEnhancedInputDeveloperSettings::FScopedEnhancedInputDeveloperSettings()
+{
+	const UEnhancedInputDeveloperSettings* Settings = GetDefault<UEnhancedInputDeveloperSettings>();
+	bPreviousEnableUserSettings = Settings->bEnableUserSettings;
+	bPreviousEnableInputModeFiltering = Settings->bEnableInputModeFiltering;
+}
+
+FScopedEnhancedInputDeveloperSettings::~FScopedEnhancedInputDeveloperSettings()
+{
+	UEnhancedInputDeveloperSettings* Settings = GetMutableDefault<UEnhancedInputDeveloperSettings>();
+	Settings->bEnableUserSettings = bPreviousEnableUserSettings;
+	Settings->bEnableInputModeFiltering = bPreviousEnableInputModeFiltering;
+}
+
+void FScopedEnhancedInputDeveloperSettings::SetEnableUserSettings(bool bValue)
+{
+	GetMutableDefault<UEnhancedInputDeveloperSettings>()->bEnableUserSettings = bValue;
+}
+
+void FScopedEnhancedInputDeveloperSettings::SetEnableInputModeFiltering(bool bValue)
+{
+	GetMutableDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering = bValue;
 }

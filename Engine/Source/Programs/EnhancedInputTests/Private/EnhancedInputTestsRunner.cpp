@@ -6,6 +6,7 @@
 #include "GameFramework/InputSettings.h"
 #include "GameFramework/PlayerInput.h"
 #include "GameFramework/WorldSettings.h"
+#include "InputCoreTypes.h"
 #include "Logging/LogSuppressionInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
@@ -38,6 +39,9 @@ namespace UE::EnhancedInput::Tests
 		// TODO_BH: Remove this once the real fix for those systems go in
 		FCommandLine::Append(TEXT(" -LogCmds=\"LogSlate Error, LogSlateStyle Error, LogStreamingMissing Error, LogUObjectGlobals Error\""));
 
+		// Hide the Display-level startup messages of systems the tests do not use. Their warnings and errors still show.
+		FCommandLine::Append(TEXT(" -LogCmds=\"LogAudio Warning, LogAudioDebug Warning, LogStreaming Warning, LogCsvProfiler Warning, LogDeviceProfileManager Warning, LogHAL Warning, LogConsoleResponse Warning\""));
+
 		// The harness already parsed the command line for log suppression before invoking this
 		// delegate (FTestRunner::GlobalSetup runs ProcessConfigAndCommandLine ahead of the global
 		// setup callback), so the -LogCmds appended above would otherwise be ignored. Re-process it
@@ -69,6 +73,11 @@ namespace UE::EnhancedInput::Tests
 		GetMutableDefault<UPlayerInput>()->ReloadConfig();
 		GetMutableDefault<UEnhancedPlayerInput>()->ReloadConfig();
 		GetMutableDefault<UEnhancedInputDeveloperSettings>()->ReloadConfig();
+
+		// The engine loop registers the key details at startup, and this runner does not run it. Without the details,
+		// FKey::IsAxis1D and the other key queries return false, and a test that runs before any test that registers the
+		// keys itself fails.
+		EKeys::Initialize();
 
 		// The input tests create worlds, which needs GEngine for world settings spawning. A full
 		// UEngine::Init is neither possible nor wanted here, so provide a minimally viable instance.
