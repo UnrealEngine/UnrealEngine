@@ -564,7 +564,7 @@ void FUbaJobProcessor::StartUba()
 			}, UbaSessionServer);
 	}
 
-	// UE 5.9 (UBA-8): UBA Cloud helpers, provisioned by UBT's -Mode=UbaCloudHelpers (inert unless a cloud provider is configured)
+	// UE 5.9: UBA Cloud helpers, provisioned by UBT's -Mode=UbaCloudHelpers (inert unless a cloud provider is configured)
 	if (FUbaCloudHelpers::IsConfigured())
 	{
 		CloudHelpers = MakeUnique<FUbaCloudHelpers>(UbaServer);

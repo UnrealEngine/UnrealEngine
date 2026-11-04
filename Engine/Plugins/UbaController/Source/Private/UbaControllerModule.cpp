@@ -97,7 +97,7 @@ static bool IsUbaControllerEnabled()
 	}
 
 	// Check if UbaController is enabled via INI configuration in [UbaController] section.
-	// UE 5.9 (UBA-8): a UBA Cloud provider enables UbaController too
+	// UE 5.9: a UBA Cloud provider enables UbaController too
 	return FUbaHordeConfig::Get().bIsProviderEnabled || FUbaCloudHelpers::IsConfigured();
 }
 

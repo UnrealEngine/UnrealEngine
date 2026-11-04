@@ -782,7 +782,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 	{
 		UE_LOGF(LogContentValidation, Log, "\t%ls", *Validator->GetClass()->GetClassPathName().ToString());
 		return true;
-	}, /*bShowProgress=*/!InSettings.bSilent); // UE 5.9 (MCP-6 review T5)
+	}, /*bShowProgress=*/!InSettings.bSilent); // UE 5.9
 
 	// If the validator-load slow task above was cancelled, bail before doing any validation work.
 	// Running with a partial validator set could produce false-positive "valid" results.
@@ -1296,7 +1296,7 @@ void UEditorValidatorSubsystem::ValidateChangelistPreSubmit(
 	FSourceControlChangelistPtr InChangelist,
 	FSourceControlValidationDelegateResult& OutResult) const
 {
-	// UE 5.9 (MCP-6 review T11): the stock pre-submit delegate keeps 5.8's non-silent behaviour; only toolset callers pass true
+	// UE 5.9: the stock pre-submit delegate keeps 5.8's non-silent behaviour; only toolset callers pass true
 	ValidateChangelistForSubmit(InChangelist, /*bSilent=*/false, OutResult);
 }
 
@@ -1420,7 +1420,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 
 	if (AssetRegistry.IsLoadingAssets())
 	{
-		// UE 5.9 (MCP-6 review T1): a silent (script/toolset) validation returns NotValidated below instead of a fatal error
+		// UE 5.9: a silent (script/toolset) validation returns NotValidated below instead of a fatal error
 		UE_CLOGF(FApp::IsUnattended() && !Settings.bSilent, LogContentValidation, Fatal, "Unable to perform unattended content validation while asset registry scan is in progress. Callers just wait for asset registry scan to complete.");
 		const FText PendingAssetRegistryMessage = LOCTEXT("DataValidation.UnableToValidate_PendingAssetRegistry", "Unable to validate changelist while asset registry scan is in progress. Wait until asset discovery is complete.");
 		if (Settings.bSilent)
@@ -1727,7 +1727,7 @@ void UEditorValidatorSubsystem::UpdateValidators(bool bShowProgress)
 	if (ValidatorClassesPendingLoad.Num() > 0)
 	{
 		FScopedSlowTask SlowTask(ValidatorClassesPendingLoad.Num(), LOCTEXT("DataValidation.LoadingValidatorsTask", "Loading validators..."));
-		if (bShowProgress) // UE 5.9 (MCP-6 review T5): a silent validation shows no dialog
+		if (bShowProgress) // UE 5.9: a silent validation shows no dialog
 		{
 			SlowTask.MakeDialog(/*bShowCancelButton=*/true);
 		}

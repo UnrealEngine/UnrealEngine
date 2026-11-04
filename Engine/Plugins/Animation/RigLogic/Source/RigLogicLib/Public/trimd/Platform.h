@@ -45,7 +45,7 @@ struct CPUFeatures {
 
 }  // namespace trimd
 
-// UE 5.9 (WEB-4, the large-game web port 1d0b3a6): runtime detection exists only for x86 and ARM; other CPUs (wasm) take the all-false stub below
+// UE 5.9 (the large-game web port): runtime detection exists only for x86 and ARM; other CPUs (wasm) take the all-false stub below
 #if defined(TRIMD_ENABLE_RUNTIME_FEATURE_DETECTION) && (defined(TRIMD_PLATFORM_X86) || defined(TRIMD_PLATFORM_ARM))
 
     #ifdef TRIMD_PLATFORM_X86

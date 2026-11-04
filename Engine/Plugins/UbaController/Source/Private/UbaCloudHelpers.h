@@ -8,7 +8,7 @@
 #include <atomic>
 
 /**
- * UE 5.9 (UBA-8): UBA Cloud helpers for the editor's and cooker's shader compiles. When a `Uba.Provider.Cloud*` provider
+ * UE 5.9: UBA Cloud helpers for the editor's and cooker's shader compiles. When a `Uba.Provider.Cloud*` provider
  * is configured in [UbaController] Providers (or -UBACloudProvider= is on the command line), UbaController starts
  * `RunUBT.bat -Mode=UbaCloudHelpers` with pipes, so the cloud provisioning code exists once, in UBT. This side owns the
  * session key (sent as the first stdin line, never on a command line), reports the remote demand (`target <cores>`), and

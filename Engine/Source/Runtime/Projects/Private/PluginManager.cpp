@@ -65,7 +65,7 @@ void CheckForDeprecatedPlugin(FPlugin& Plugin)
 
 #if READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT || defined(UBT_TARGET_IGNORED_PLUGIN_DEPENDENCIES)
 #if READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT
-// UE59 GAP-36 (review R4 G6): the pairs read from the target receipt's "IgnoredPluginDependency" properties
+// UE 5.9: the pairs read from the target receipt's "IgnoredPluginDependency" properties
 TArray<FString>& ReceiptIgnoredPluginDependencies()
 {
 	static TArray<FString> Pairs;
@@ -73,7 +73,7 @@ TArray<FString>& ReceiptIgnoredPluginDependencies()
 }
 #endif
 
-// UE59 GAP-36: whether UBT dropped PluginName's dependency on ReferencedName for this target (TargetRules.ShouldIgnorePluginDependency,
+// UE 5.9: whether UBT dropped PluginName's dependency on ReferencedName for this target (TargetRules.ShouldIgnorePluginDependency,
 // compiled in by Projects.Build.cs as "Plugin:Referenced" pairs, or read from the receipt; empty for stock targets)
 bool IsPluginDependencyIgnoredByTarget(FStringView PluginName, FStringView ReferencedName)
 {
@@ -1487,7 +1487,7 @@ void FPluginManager::FindCompileTimePlugins(FPluginDiscoveryContext& Context)
 					Context.AllowedOptionalDependencies.Append(Receipt->BuildPlugins);
 					for (const FReceiptProperty& Property : Receipt->AdditionalProperties)
 					{
-						if (Property.Name == TEXT("IgnoredPluginDependency")) // UE59 GAP-36 (review R4 G6)
+						if (Property.Name == TEXT("IgnoredPluginDependency")) // UE 5.9
 						{
 							UE::PluginManager::Private::ReceiptIgnoredPluginDependencies().Add(Property.Value);
 						}
@@ -2627,7 +2627,7 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 		for (const FPluginReferenceDescriptor& NextReference : Plugin.Descriptor.Plugins)
 		{
 #if READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT || defined(UBT_TARGET_IGNORED_PLUGIN_DEPENDENCIES)
-			// UE59 GAP-36: a dependency the target's ShouldIgnorePluginDependency dropped in UBT was not built; do not enable it here
+			// UE 5.9: a dependency the target's ShouldIgnorePluginDependency dropped in UBT was not built; do not enable it here
 			if (UE::PluginManager::Private::IsPluginDependencyIgnoredByTarget(Plugin.GetName(), NextReference.Name))
 			{
 				UE_LOGF(LogPluginManager, Log, "Ignoring dependency on plugin '%ls' from plugin '%ls': the target ignores it", *NextReference.Name, *Plugin.GetName());

@@ -779,7 +779,7 @@ namespace Chaos
 
 		FORCEINLINE void ResetSolverResults()
 		{
-			// NOTE: does not initalize any manifold point data. All properties will be written to in SetSolverResults
+			// NOTE: does not initialize any manifold point data. All properties will be written to in SetSolverResults
 			//SavedManifoldPoints.SetNum(ManifoldPoints.Num());
 			SavedManifoldPoints.Reset(ManifoldPoints.Num());
 			ManifoldPointResults.SetNum(ManifoldPoints.Num());
@@ -911,7 +911,7 @@ namespace Chaos
 		CHAOS_API int32 FindManifoldPoint(const FContactPoint& ContactPoint) const;
 
 	public:
-		// UE 5.9 (GAP-14): read-only access to the container's data (creation and last-used epochs, indices) for diagnostics
+		// UE 5.9: read-only access to the container's data (creation and last-used epochs, indices) for diagnostics
 		// outside the collision container, for example in a contact modification callback
 		const FPBDCollisionConstraintContainerCookie& ReadContainerCookie() const { return ContainerCookie; }
 
