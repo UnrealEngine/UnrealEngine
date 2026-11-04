@@ -10,6 +10,7 @@
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
 #include "IVersePredictsModule.h"
+#include "Misc/PackageName.h"
 #include "SpatialMath/Vector3.h"
 #include "UObject/UObjectIterator.h"
 #include "Utils/ContentScopeRepository.h"
@@ -593,10 +594,31 @@ namespace verse
 
 		// Use the island's own input_action asset when one exists. input_action is <unique>, so Verse
 		// `=` only matches that exact object; this keeps Event.Action comparable to the digest constants.
+		// NativeAction is loaded, so a candidate that names its path resolves without loading anything. Only when none does are
+		// the others loaded, which follows a redirector left by a rename. A candidate whose package does not exist is skipped:
+		// loading it fails with a warning, and the /Verse.org/Input actions name assets most projects do not have.
+		TArray<verse::input_action*, TInlineAllocator<16>> Unresolved;
 		for (TObjectIterator<verse::input_action> It; It; ++It)
 		{
 			verse::input_action* Candidate = *It;
-			if (Candidate && Candidate->Get<UInputAction>() == NativeAction)
+			if (!Candidate)
+			{
+				continue;
+			}
+			const TSoftObjectPtr<UObject>& CandidatePath = Candidate->GetSoftObjectPtr();
+			if (CandidatePath.Get() == NativeAction)
+			{
+				VerseActionCache.Add(NativeAction, Candidate);
+				return Candidate;
+			}
+			if (CandidatePath.IsPending())
+			{
+				Unresolved.Add(Candidate);
+			}
+		}
+		for (verse::input_action* Candidate : Unresolved)
+		{
+			if (FPackageName::DoesPackageExist(Candidate->GetSoftObjectPtr().GetLongPackageName()) && Candidate->Get<UInputAction>() == NativeAction)
 			{
 				VerseActionCache.Add(NativeAction, Candidate);
 				return Candidate;
