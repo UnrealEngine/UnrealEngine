@@ -1,0 +1,22 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	LumenWebDirectDispatch.ush: indirect compute dispatches issued as direct dispatches (web tier, WGSL)
+=============================================================================*/
+
+// Browsers validate every indirect compute dispatch with work of their own that costs far more than the dispatch itself.
+// On the web tier, the passes that include this file are dispatched directly with an upper bound of groups computed on the
+// CPU from their buffers' capacities, and bind the indirect arguments they would have been dispatched with. A group at or
+// past those group counts returns at once, so the pass runs exactly the groups that the indirect dispatch would have run.
+// The test reads only the group id and a read-only buffer, so it is uniform across the workgroup and may precede barriers.
+
+#pragma once
+
+Buffer<uint> WebDirectDispatchArgs;
+uint WebDirectDispatchArgsOffset;
+
+#define WEB_DIRECT_DISPATCH_EARLY_OUT(GroupId) \
+	if (any((uint3)(GroupId) >= uint3(WebDirectDispatchArgs[WebDirectDispatchArgsOffset], WebDirectDispatchArgs[WebDirectDispatchArgsOffset + 1], WebDirectDispatchArgs[WebDirectDispatchArgsOffset + 2]))) \
+	{ \
+		return; \
+	}
