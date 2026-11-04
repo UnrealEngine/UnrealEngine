@@ -89,7 +89,7 @@ void UDynamicMeshSelectionVisualizer::SetShowBackFaces(bool bInShowBackFaces)
 void UDynamicMeshSelectionVisualizer::HandleSelectablesChanged(
 	const FDynamicMeshChangeInfo& InChangeInfo, FDynamicMeshSelectables& InOutSelectables)
 {
-	if (IsDeformationOnlyChange(InChangeInfo))
+	if (FDynamicMeshSelectables::IsDeformationOnlyChange(InChangeInfo))
 	{
 		return;
 	}

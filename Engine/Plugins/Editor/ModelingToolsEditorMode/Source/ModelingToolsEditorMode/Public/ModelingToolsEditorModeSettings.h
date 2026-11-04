@@ -360,31 +360,36 @@ public:
 	/**
 	 * Custom color for when geometry is not a part of current selection when using Mesh Element Selection
 	 */
-	UPROPERTY(Config, EditAnywhere, Category = "Modeling Mode|Mesh Element Selection Mode")
+	UE_DEPRECATED(5.9, "Use UDynamicMeshElementSelectionUserSettings::GetVisualizerStyle instead.")
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Moved to Editor Preferences > Plugins > Mesh Element Selection."))
 	FLinearColor UnselectedColor = FLinearColor(.068478f, 0.56478f, 0.708376f,.5f); // default light blue
 
 	/**
 	 * Custom color hovering over selected geometry in Mesh Element Selection
 	 */
-	UPROPERTY(Config, EditAnywhere, Category = "Modeling Mode|Mesh Element Selection Mode")
+	UE_DEPRECATED(5.9, "Use UDynamicMeshElementSelectionUserSettings::GetVisualizerStyle instead.")
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Moved to Editor Preferences > Plugins > Mesh Element Selection."))
 	FLinearColor HoverOverSelectedColor = FLinearColor(1.0f, 0.943014f, 0.74f); // default white
 
 	/**
 	* Custom color hovering over unselected geometry in Mesh Element Selection
 	*/
-	UPROPERTY(Config, EditAnywhere, Category = "Modeling Mode|Mesh Element Selection Mode")
+	UE_DEPRECATED(5.9, "Use UDynamicMeshElementSelectionUserSettings::GetVisualizerStyle instead.")
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Moved to Editor Preferences > Plugins > Mesh Element Selection."))
 	FLinearColor HoverOverUnselectedColor = FLinearColor(1.0f, 0.25f, 0.712328f, .5f); // default pink
 
 	/**
 	* Custom color for when geometry is a part of the current selection when using Mesh Element Selection
 	*/
-	UPROPERTY(Config, EditAnywhere, Category = "Modeling Mode|Mesh Element Selection Mode")
+	UE_DEPRECATED(5.9, "Use UDynamicMeshElementSelectionUserSettings::GetVisualizerStyle instead.")
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Moved to Editor Preferences > Plugins > Mesh Element Selection."))
 	FLinearColor GeometrySelectedColor = FLinearColor(0.982251f, 0.672443f, 0.029557f, .5f); // default yellow
 
 	/**
 	* Custom color for when geometry is a part of the soft selection when using Mesh Element Selection
 	*/
-	UPROPERTY(Config, EditAnywhere, Category = "Modeling Mode|Mesh Element Selection Mode")
+	UE_DEPRECATED(5.9, "Use UDynamicMeshElementSelectionUserSettings::GetVisualizerStyle instead.")
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Moved to Editor Preferences > Plugins > Mesh Element Selection."))
 	FLinearColor GeometrySoftSelectedColor = FLinearColor::Red;
 
 public:

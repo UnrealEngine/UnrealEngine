@@ -10,6 +10,7 @@ class UEditorInteractiveToolsContext;
 class SDataflowConstructionViewport;
 class SDataflowSimulationViewport;
 class SBaseCharacterFXEditorViewport;
+class SDynamicMeshElementSelectionOverlayWidget;
 class UDataflowRenderableTypeSettings;
 
 /** Tool pallete data for the dataflow mode toolkit */
@@ -68,6 +69,9 @@ private:
 	/** Make the accept/cancel overlay widget */
 	void MakeToolAcceptCancelWidget();
 
+	/** Make the element selection overlay widget */
+	void MakeElementSelectionOverlayWidget();
+
 	/** Update the active tool properties */
 	void UpdateActiveToolProperties(UInteractiveTool* Tool);
 
@@ -95,6 +99,8 @@ private:
 
 	/** Simulation viewport*/
 	TWeakPtr<SDataflowSimulationViewport> SimulationViewportWidget;
+
+	TSharedPtr<SDynamicMeshElementSelectionOverlayWidget> ElementSelectionOverlayWidget;
 
 	/** Dataflow toolkit mode tool palette data */
 	FDataflowEditorModeToolPalette ModeToolPallete;

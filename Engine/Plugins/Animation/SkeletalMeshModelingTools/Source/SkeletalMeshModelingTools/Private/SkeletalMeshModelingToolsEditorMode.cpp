@@ -17,6 +17,8 @@
 #include "EditorViewportClient.h"
 #include "IPersonaEditorModeManager.h"
 #include "MeshAttributePaintToolV2.h"
+#include "Selection/DynamicMeshElementSelectionMechanicContextObject.h"
+#include "Selection/DynamicMeshElementSelectionUserSettings.h"
 #include "ShowFlagMenuCommands.h"
 #include "Features/IModularFeatures.h"
 
@@ -360,6 +362,11 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 	UE::TransformGizmoUtil::RegisterTransformGizmoContextObject(InteractiveToolsContext);
 	UE::SkeletalMeshGizmoUtils::RegisterTransformGizmoContextObject(InteractiveToolsContext);
 	UE::SkeletalMeshEditorUtils::RegisterEditorContextObject(InteractiveToolsContext);
+	UDynamicMeshElementSelectionMechanicContextObject::Register(InteractiveToolsContext);
+	if (const TSharedPtr<FSkeletalMeshModelingToolsEditorModeToolkit> PinnedToolkit = TypedToolkit.Pin())
+	{
+		PinnedToolkit->BindElementSelectionOverlay();
+	}
 
 	const FModelingToolsManagerCommands& ToolManagerCommands = FModelingToolsManagerCommands::Get();
 
@@ -861,6 +868,7 @@ void USkeletalMeshModelingToolsEditorMode::Exit()
 	UE::TransformGizmoUtil::DeregisterTransformGizmoContextObject(InteractiveToolsContext);
 	UE::SkeletalMeshGizmoUtils::UnregisterTransformGizmoContextObject(InteractiveToolsContext);
 	UE::SkeletalMeshEditorUtils::UnregisterEditorContextObject(InteractiveToolsContext);
+	UDynamicMeshElementSelectionMechanicContextObject::Deregister(InteractiveToolsContext);
 	
 	UEditorInteractiveToolsContext* EditorInteractiveToolsContext = GetInteractiveToolsContext(EToolsContextScope::Editor);
 	EditorInteractiveToolsContext->SetDeactivateToolsOnPIEStart(bDeactivateOnPIEStartStateToRestore);
@@ -1064,7 +1072,8 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 	const UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetDefault<UModelingToolsModeCustomizationSettings>();
 	
 	// Colors initialized here any time Modeling mode is entered
-	SelectionManager->SetSelectionColors(ModelingEditorSettings->UnselectedColor, ModelingEditorSettings->HoverOverSelectedColor, ModelingEditorSettings->HoverOverUnselectedColor, ModelingEditorSettings->GeometrySelectedColor, ModelingEditorSettings->GeometrySoftSelectedColor);
+	const UE::Geometry::FGeometrySelectionVisualizerStyle SelectionStyle = GetDefault<UDynamicMeshElementSelectionUserSettings>()->GetVisualizerStyle();
+	SelectionManager->SetSelectionColors(SelectionStyle.Unselected, SelectionStyle.HoverOverSelected, SelectionStyle.HoverOverUnselected, SelectionStyle.Selected, SelectionStyle.SoftSelected);
 	SelectionManager->SetIncludeOccluded(ModelingEditorSettings->bMeshSelectionIncludeOccluded);
 
 	ActiveGeometrySelectionCommandList = MakeShared<FUICommandList>();
@@ -1553,6 +1562,11 @@ void USkeletalMeshModelingToolsEditorMode::Tick(FEditorViewportClient* ViewportC
 	{
 		GetCurrentEditingCache()->Tick();
 	}
+}
+
+EEditAction::Type USkeletalMeshModelingToolsEditorMode::GetActionDragDuplicate()
+{
+	return EEditAction::Halt;
 }
 
 bool USkeletalMeshModelingToolsEditorMode::HandleClick(FEditorViewportClient* InViewportClient, HHitProxy *HitProxy, const FViewportClick &Click)

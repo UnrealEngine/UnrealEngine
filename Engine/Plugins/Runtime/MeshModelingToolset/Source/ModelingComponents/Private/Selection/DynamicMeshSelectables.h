@@ -7,6 +7,7 @@
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Map.h"
 #include "Delegates/Delegate.h"
+#include "Misc/Optional.h"
 #include "Misc/TVariant.h"
 #include "RenderGraphFwd.h"
 #include "RenderGraphResources.h"
@@ -37,8 +38,6 @@ struct FDynamicMeshSelectionVisibilityBuffer;
 using FDynamicMeshSelectableRegionTestOperation = TVariant<FDynamicMeshSelectableCollectInRegionOperation, FDynamicMeshSelectablePickOperation>;
 
 using FDynamicMeshSelectableOverlayLayers = TArray<FRDGTextureRef, TInlineAllocator<2>>;
-
-bool IsDeformationOnlyChange(const FDynamicMeshChangeInfo& InChangeInfo);
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDynamicMeshSelectablesChanged,
 	const FDynamicMeshChangeInfo&, FDynamicMeshSelectables&);
@@ -123,7 +122,10 @@ struct FDynamicMeshSelectableModeData
 
 	const FRenderDataRef RenderData;
 
+	void AppendSelectionIDs(int32 InSelectableIndex, TArray<uint64>& InOutSelectionIDs) const;
+
 	TArray<FGeoSelectionID> SelectionIDPerSelectable;
+	TArray<TOptional<FGeoSelectionID>> OtherTriEdgeSelectionIDPerSelectable;
 
 private:
 	static uint32 AllocateSerial();
@@ -233,6 +235,8 @@ public:
 
 	static bool IsGPUSupported();
 	static bool IsModeSupported(const FSelectionMode& InMode);
+	static bool IsSelectionSystemRelevantChange(const FDynamicMeshChangeInfo& InChangeInfo);
+	static bool IsDeformationOnlyChange(const FDynamicMeshChangeInfo& InChangeInfo);
 
 	FDynamicMeshSelectables(
 		TUniqueFunction<const FDynamicMesh3*()> InGetMeshFunc,

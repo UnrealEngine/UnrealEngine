@@ -36,12 +36,14 @@
 #include "ToolTargetManager.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "ModelingToolTargetUtil.h"
-#include "Selection/PolygonSelectionMechanic.h"
+#include "Selection/DynamicMeshElementSelectionMechanic.h"
+#include "Selections/GeometrySelectionUtil.h"
 #include "ContextObjectStore.h"
 #include "Drawing/MeshElementsVisualizer.h"
 #include "SceneManagement.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
 #include "Components/DynamicMeshComponent.h"
+#include "UDynamicMesh.h"
 
 #include "MeshDescription.h"
 #include "MeshModelingToolsEditorOnly.h"
@@ -108,177 +110,52 @@ namespace UE::MeshModelingToolsEditorOnly::SelectionUtils
 		}
 	}
 
-	/** Util to convert selection from one selection mode to another */
-	struct FWeightToolScopedConvertSelection
-		: FNoncopyable
+	static UE::Geometry::FGeometrySelection MakeVertexSelection(const TSet<int32>& InVertices)
 	{
-		FWeightToolScopedConvertSelection(
-			USkinWeightsPaintTool& WeightTool,
-			const UE::Geometry::FDynamicMesh3& Mesh,
-			const EComponentSelectionMode TargetSelectionMode)
+		using namespace UE::Geometry;
+
+		FGeometrySelection VertexSelection;
+		VertexSelection.InitializeTypes(EGeometryElementType::Vertex, EGeometryTopologyType::Triangle);
+		for (const int32 VertexID : InVertices)
 		{
-			using namespace UE::Geometry;
-
-			UToolMeshSelector* MeshSelector = WeightTool.GetMainMeshSelector();
-			SelectionMechanic = MeshSelector ? MeshSelector->GetSelectionMechanic() : nullptr;
-			const USkinWeightsPaintToolProperties* ToolProperties = WeightTool.GetWeightToolProperties();
-
-			if (ensure(ToolProperties && SelectionMechanic))
-			{
-				const EComponentSelectionMode SourceSelectionMode = ToolProperties->ComponentSelectionMode;
-				if (SourceSelectionMode == TargetSelectionMode)
-				{
-					bPerformConversion = false;
-					return;
-				}
-
-				FGeometrySelection SourceSelection;
-				SourceSelection.TopologyType = EGeometryTopologyType::Triangle;
-				SourceSelection.ElementType = GetGeometryElementTypeFromSelectionMode(SourceSelectionMode);
-				
-				SelectionMechanic->GetSelection_AsTriangleTopology(SourceSelection);
-				
-				const auto VerticesToEdges = [&Mesh](const FGeometrySelection& InVertexSelection)
-					{
-						FGeometrySelection Result;						
-						Result.ElementType = EGeometryElementType::Edge;
-						Result.TopologyType = EGeometryTopologyType::Triangle;
-
-						for (const int EdgeID : Mesh.EdgeIndicesItr())
-						{
-							const FDynamicMesh3::FEdge Edge = Mesh.GetEdge(EdgeID);
-							if (InVertexSelection.Selection.Contains(Edge.Vert.A) &&
-								InVertexSelection.Selection.Contains(Edge.Vert.B))
-							{
-								const FMeshTriEdgeID TriEdgeID = Mesh.GetTriEdgeIDFromEdgeID(EdgeID);
-								Result.Selection.Add(TriEdgeID.Encoded());
-							}
-						}
-						
-						return Result;
-					};
-					
-				const auto VerticesToFaces = [&Mesh](const FGeometrySelection& InVertexSelection)
-					{
-						FGeometrySelection Result;
-						Result.ElementType = EGeometryElementType::Face;
-						Result.TopologyType = EGeometryTopologyType::Triangle;
-
-						for (const int32& TriangleID : Mesh.TriangleIndicesItr())
-						{
-							const FIndex3i Triangle = Mesh.GetTriangle(TriangleID);
-							if (InVertexSelection.Selection.Contains(Triangle.A) &&
-								InVertexSelection.Selection.Contains(Triangle.B) &&
-								InVertexSelection.Selection.Contains(Triangle.C))
-							{
-								Result.Selection.Add(TriangleID);
-							}
-						}
-						
-						return Result;
-					};
-									
-				const auto EdgesToVertices = [this, &Mesh](const FGeometrySelection& InVertexSelection)
-					{
-						FGeometrySelection Result;
-						Result.ElementType = EGeometryElementType::Vertex;
-						Result.TopologyType = EGeometryTopologyType::Triangle;
-
-						for (const uint64 EdgeID : InVertexSelection.Selection)
-						{
-							const FMeshTriEdgeID TriEdgeID(EdgeID);	
-							const int TriEdge = Mesh.GetTriEdge(TriEdgeID.TriangleID, TriEdgeID.TriEdgeIndex);
-							const FDynamicMesh3::FEdge Edge = Mesh.GetEdge(TriEdge);
-							
-							Result.Selection.Add(Edge.Vert.A);
-							Result.Selection.Add(Edge.Vert.B);
-						}
-						
-						return Result;
-					};
-					
-				const auto FacesToVertices = [this, &Mesh](const FGeometrySelection& InVertexSelection)
-					{
-						FGeometrySelection Result;
-						Result.ElementType = EGeometryElementType::Vertex;
-						Result.TopologyType = EGeometryTopologyType::Triangle;
-
-						for (const uint64 TriangleID : InVertexSelection.Selection)
-						{
-							const FIndex3i Triangle = Mesh.GetTriangle(TriangleID);
-							Result.Selection.Add(Triangle.A);
-							Result.Selection.Add(Triangle.B);
-							Result.Selection.Add(Triangle.C);
-						}
-						
-						return Result;
-					};
-				
-				if (SourceSelectionMode == EComponentSelectionMode::Vertices &&
-					TargetSelectionMode == EComponentSelectionMode::Edges)
-				{	
-					TargetSelection = VerticesToEdges(SourceSelection);
-				}
-				else if (
-					SourceSelectionMode == EComponentSelectionMode::Vertices &&
-					TargetSelectionMode == EComponentSelectionMode::Faces)
-				{	
-					TargetSelection = VerticesToFaces(SourceSelection);
-				}
-				else if (
-					SourceSelectionMode == EComponentSelectionMode::Edges &&
-					TargetSelectionMode == EComponentSelectionMode::Vertices)
-				{	
-					TargetSelection = EdgesToVertices(SourceSelection);
-				}
-				else if (
-					SourceSelectionMode == EComponentSelectionMode::Edges &&
-					TargetSelectionMode == EComponentSelectionMode::Faces)
-				{
-					TargetSelection = EdgesToVertices(SourceSelection);
-					TargetSelection = VerticesToFaces(TargetSelection);
-				}
-				else if (
-					SourceSelectionMode == EComponentSelectionMode::Faces &&
-					TargetSelectionMode == EComponentSelectionMode::Vertices)
-				{	
-					TargetSelection = FacesToVertices(SourceSelection);
-				}
-				else if (
-					SourceSelectionMode == EComponentSelectionMode::Faces &&
-					TargetSelectionMode == EComponentSelectionMode::Edges)
-				{
-					TargetSelection = FacesToVertices(SourceSelection);
-					TargetSelection = VerticesToEdges(TargetSelection);
-				}
-				else
-				{
-					ensureMsgf(0, TEXT("Unhandled selection mode"));
-				}
-				
-				SelectionMechanic->ClearSelection();
-			}
+			VertexSelection.Selection.Add(FGeoSelectionID::MeshVertex(VertexID).Encoded());
 		}
-		
-		~FWeightToolScopedConvertSelection()
+		return VertexSelection;
+	}
+
+	static void UpdateSelectionWithVertices(
+		UDynamicMeshElementSelectionMechanic& InOutSelectionMechanic,
+		const UE::Geometry::FDynamicMesh3& InMesh,
+		const TSet<int32>& InVertices,
+		const UE::Geometry::EGeometrySelectionChangeType InChangeType)
+	{
+		using namespace UE::Geometry;
+
+		const FGeometrySelection VertexSelection = MakeVertexSelection(InVertices);
+		if (InChangeType == EGeometrySelectionChangeType::Replace)
 		{
-			if (bPerformConversion &&
-				SelectionMechanic)
-			{					
-				// Restore selection
-				constexpr bool bBroadcastSelectionChanged = true;
-				SelectionMechanic->SetSelection_AsTriangleTopology(TargetSelection, bBroadcastSelectionChanged);
-			}
+			InOutSelectionMechanic.SetSelection(VertexSelection);
+			return;
 		}
-		
-	private:
-		bool bPerformConversion = true;
-		
-		UE::Geometry::FGeometrySelection TargetSelection;
 
-		UPolygonSelectionMechanic* SelectionMechanic = nullptr;
-	};
-	
+		FGeometrySelection NewSelection = InOutSelectionMechanic.GetSelection();
+		FGeometrySelection ConvertedSelection;
+		ConvertedSelection.InitializeTypes(NewSelection);
+		TUniquePtr<FGroupTopology> GroupTopology;
+		if (NewSelection.TopologyType == EGeometryTopologyType::Polygroup)
+		{
+			constexpr bool bAutoBuild = true;
+			GroupTopology = MakeUnique<FGroupTopology>(&InMesh, bAutoBuild);
+		}
+		ConvertSelection(InMesh, GroupTopology.Get(), VertexSelection, ConvertedSelection, EEnumerateSelectionConversionParams::ContainSelection);
+
+		const EGeometrySelectionCombineModes CombineMode = InChangeType == EGeometrySelectionChangeType::Add
+			? EGeometrySelectionCombineModes::Add
+			: EGeometrySelectionCombineModes::Subtract;
+		CombineSelectionInPlace(NewSelection, ConvertedSelection, CombineMode);
+		InOutSelectionMechanic.SetSelection(NewSelection);
+	}
+
 	enum class ESelectionRemapDirection : uint8
 	{
 		ToBaseMesh,
@@ -299,34 +176,44 @@ namespace UE::MeshModelingToolsEditorOnly::SelectionUtils
 
 		if (InSelection.ElementType == EGeometryElementType::Vertex)
 		{
-			Algo::Transform(InSelection.Selection, OutSelection.Selection,
-				[&Submesh, Direction](const uint64 ElementID)
+			for (const uint64 VertexID : InSelection.Selection)
+			{
+				const int32 MappedVertexID = Direction == ESelectionRemapDirection::ToBaseMesh
+					? Submesh.MapVertexToBaseMesh(static_cast<int32>(VertexID))
+					: Submesh.MapVertexToSubmesh(static_cast<int32>(VertexID));
+				if (MappedVertexID != IndexConstants::InvalidID)
 				{
-					return Direction == ESelectionRemapDirection::ToBaseMesh
-						? Submesh.MapVertexToBaseMesh(ElementID)
-						: Submesh.MapVertexToSubmesh(ElementID);
-				});
+					OutSelection.Selection.Add(FGeoSelectionID::MeshVertex(MappedVertexID).Encoded());
+				}
+			}
 		}
 		else if (InSelection.ElementType == EGeometryElementType::Edge)
 		{
 			for (const uint64 EdgeID : InSelection.Selection)
 			{
 				FMeshTriEdgeID TriEdgeID(EdgeID);
-				TriEdgeID.TriangleID = Direction == ESelectionRemapDirection::ToBaseMesh
+				const int32 MappedTriangleID = Direction == ESelectionRemapDirection::ToBaseMesh
 					? Submesh.MapTriangleToBaseMesh(TriEdgeID.TriangleID)
 					: Submesh.MapTriangleToSubmesh(TriEdgeID.TriangleID);
-				OutSelection.Selection.Add(TriEdgeID.Encoded());
+				if (MappedTriangleID != IndexConstants::InvalidID)
+				{
+					TriEdgeID.TriangleID = MappedTriangleID;
+					OutSelection.Selection.Add(TriEdgeID.Encoded());
+				}
 			}
 		}
 		else if (InSelection.ElementType == EGeometryElementType::Face)
 		{
-			Algo::Transform(InSelection.Selection, OutSelection.Selection,
-				[&Submesh, Direction](const uint64 Index)
+			for (const uint64 TriangleID : InSelection.Selection)
+			{
+				const int32 MappedTriangleID = Direction == ESelectionRemapDirection::ToBaseMesh
+					? Submesh.MapTriangleToBaseMesh(static_cast<int32>(TriangleID))
+					: Submesh.MapTriangleToSubmesh(static_cast<int32>(TriangleID));
+				if (MappedTriangleID != IndexConstants::InvalidID)
 				{
-					return Direction == ESelectionRemapDirection::ToBaseMesh
-						? Submesh.MapTriangleToBaseMesh(Index)
-						: Submesh.MapTriangleToSubmesh(Index);
-				});
+					OutSelection.Selection.Add(FGeoSelectionID::MeshTriangle(MappedTriangleID).Encoded());
+				}
+			}
 		}
 	}
 
@@ -345,19 +232,13 @@ namespace UE::MeshModelingToolsEditorOnly::SelectionUtils
 			using namespace UE::Geometry;
 
 			USkinWeightsPaintTool& WeightTool = InIsolator.GetWeightTool();
-			UToolMeshSelector* MeshSelector = WeightTool.GetMainMeshSelector();
-			SelectionMechanic = MeshSelector ? MeshSelector->GetSelectionMechanic() : nullptr;
-			const USkinWeightsPaintToolProperties* ToolProperties = WeightTool.GetWeightToolProperties();
+			SelectionMechanic = WeightTool.GetMainSelectionMechanic();
 
-			if (ToolProperties && SelectionMechanic)
+			if (SelectionMechanic)
 			{
-				const EComponentSelectionMode SelectionMode = ToolProperties->ComponentSelectionMode;
-				const EGeometryElementType ElementType = GetGeometryElementTypeFromSelectionMode(SelectionMode);
-
-				FGeometrySelection CurrentSelection;
-				CurrentSelection.TopologyType = EGeometryTopologyType::Triangle;
-				CurrentSelection.ElementType = ElementType;
-				SelectionMechanic->GetSelection_AsTriangleTopology(CurrentSelection);
+				FGeometrySelection CurrentSelection = SelectionMechanic->GetSelection().TopologyType == EGeometryTopologyType::Triangle
+					? SelectionMechanic->GetSelection()
+					: MakeVertexSelection(TSet<int32>(SelectionMechanic->GetSelectedVertices()));
 
 				// Remap to full mesh space if currently isolated
 				if (Isolator.IsMeshIsolated())
@@ -380,11 +261,11 @@ namespace UE::MeshModelingToolsEditorOnly::SelectionUtils
 				{
 					UE::Geometry::FGeometrySelection RestoredSelection;
 					RemapSelection(ESelectionRemapDirection::ToSubmesh, FullMeshSelection, RestoredSelection, Isolator.GetPartialSubmesh());
-					SelectionMechanic->SetSelection_AsTriangleTopology(RestoredSelection);
+					SelectionMechanic->InitializeSelection(RestoredSelection);
 				}
 				else
 				{
-					SelectionMechanic->SetSelection_AsTriangleTopology(FullMeshSelection);
+					SelectionMechanic->InitializeSelection(FullMeshSelection);
 				}
 			}
 		}
@@ -392,7 +273,7 @@ namespace UE::MeshModelingToolsEditorOnly::SelectionUtils
 	private:
 		UE::Geometry::FGeometrySelection FullMeshSelection;
 		UWeightToolSelectionIsolator& Isolator;
-		UPolygonSelectionMechanic* SelectionMechanic = nullptr;
+		UDynamicMeshElementSelectionMechanic* SelectionMechanic = nullptr;
 	};
 }
 
@@ -619,6 +500,7 @@ float FDirectEditWeightState::GetModeMaxValue()
 	return MaxModeValues[EditMode];
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 USkinWeightsPaintToolProperties::USkinWeightsPaintToolProperties()
 	: CustomVersion(ESkinWeightsPaintToolPropertiesCustomVersion::NoVersion)
 {
@@ -657,6 +539,7 @@ USkinWeightsPaintToolProperties::USkinWeightsPaintToolProperties()
 		}
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void USkinWeightsPaintToolProperties::RestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier)
 {
@@ -867,11 +750,11 @@ void UWeightToolTransferManager::InitialSetup(USkinWeightsPaintTool* InWeightToo
 	// always reset back to target selection
 	WeightTool->GetWeightToolProperties()->MeshSelectMode = EMeshTransferOption::Target;
 
-	// create the mesh selector and run initial setup
+	// create the selection mechanic and run initial setup
 	// NOTE: currently this must happen inside the Setup of a UInteractiveTool so that input is routed to the selection mechanic
-	MeshSelector = NewObject<UToolMeshSelector>(this);
-	auto DoNothingOnSelection = [](){};
-	MeshSelector->InitialSetup(WeightTool->GetTargetWorld(), WeightTool.Get(), DoNothingOnSelection);
+	SelectionMechanic = NewObject<UDynamicMeshElementSelectionMechanic>(this);
+	SelectionMechanic->Setup(WeightTool.Get());
+	SelectionMechanic->SetEnabled(false);
 }
 
 void UWeightToolTransferManager::SetSourceMesh(USkeletalMesh* InSkeletalMesh)
@@ -899,9 +782,9 @@ void UWeightToolTransferManager::SetSourceMesh(USkeletalMesh* InSkeletalMesh)
 			SourceTarget = nullptr;
 		}
 
-		if (MeshSelector)
+		if (SelectionMechanic)
 		{
-			MeshSelector->SetIsEnabled(false);
+			SelectionMechanic->SetEnabled(false);
 		}
 	}
 	
@@ -956,9 +839,8 @@ void UWeightToolTransferManager::SetSourceMesh(USkeletalMesh* InSkeletalMesh)
 	SourcePreviewMesh->SetMaterials(MaterialSet.Materials);
 
 	// setup the mesh selection for the source
-	MeshSelector->SetMesh(SourcePreviewMesh, ToolProperties->SourcePreviewOffset);
-	MeshSelector->SetIsEnabled(ToolProperties->EditingMode == EWeightEditMode::Mesh);
-	MeshSelector->SetComponentSelectionMode(ToolProperties->ComponentSelectionMode);
+	UDynamicMeshComponent* SourceMeshComponent = CastChecked<UDynamicMeshComponent>(SourcePreviewMesh->GetRootComponent());
+	SelectionMechanic->Initialize(SourceMeshComponent->GetDynamicMesh(), WeightTool->GetTargetWorld(), ToolProperties->SourcePreviewOffset);
 
 	WeightTool->UpdateSelectorState();
 }
@@ -967,29 +849,29 @@ void UWeightToolTransferManager::Shutdown()
 {
 	SetSourceMesh(nullptr);
 	
-	if (MeshSelector)
+	if (SelectionMechanic)
 	{
-		MeshSelector->Shutdown();
+		SelectionMechanic->Shutdown();
 	}
 
-	MeshSelector = nullptr;
+	SelectionMechanic = nullptr;
 	SourcePreviewMesh = nullptr;
 	SourceTarget = nullptr;
 }
 
 void UWeightToolTransferManager::Render(IToolsContextRenderAPI* RenderAPI)
 {
-	if (MeshSelector)
+	if (SelectionMechanic)
 	{
-		MeshSelector->Render(RenderAPI);	
+		SelectionMechanic->Render(RenderAPI);	
 	}
 }
 
 void UWeightToolTransferManager::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
 {
-	if (MeshSelector)
+	if (SelectionMechanic)
 	{
-		MeshSelector->DrawHUD(Canvas, RenderAPI);
+		SelectionMechanic->DrawHUD(Canvas, RenderAPI);
 	}
 }
 
@@ -1011,8 +893,8 @@ void UWeightToolTransferManager::TransferWeights()
 	const bool bSameMesh = SourceSkeletalMesh == TargetSkeletalMesh;
 	const bool bSameLOD = WeightTool->GetEditingLOD() == GetLODId(ToolProperties->SourceLOD);
 	const bool bSameProfile = WeightTool->GetActiveSkinWeightProfileName() == ToolProperties->SourceSkinWeightProfile;
-	const bool bVerticesSelectedOnTarget = ToolProperties->EditingMode == EWeightEditMode::Mesh && !WeightTool->GetMainMeshSelector()->GetSelectedVertices().IsEmpty();
-	const bool bVerticesSelectedOnSource = ToolProperties->EditingMode == EWeightEditMode::Mesh && !MeshSelector->GetSelectedVertices().IsEmpty();
+	const bool bVerticesSelectedOnTarget = ToolProperties->EditingMode == EWeightEditMode::Mesh && !WeightTool->GetMainSelectionMechanic()->GetSelectedVertices().IsEmpty();
+	const bool bVerticesSelectedOnSource = ToolProperties->EditingMode == EWeightEditMode::Mesh && !SelectionMechanic->GetSelectedVertices().IsEmpty();
 	const bool bHasAnySelectedVertices = bVerticesSelectedOnSource || bVerticesSelectedOnTarget;
 	const bool bOneMeshHasSelectedVertices = bHasAnySelectedVertices && !(bVerticesSelectedOnSource && bVerticesSelectedOnTarget);
 	
@@ -1054,10 +936,9 @@ void UWeightToolTransferManager::TransferWeightsFromOtherMeshOrSubset()
 	const EMeshLODIdentifier SourceLODId = GetLODId(ToolProperties->SourceLOD);
 
 	// get selection
-	TArray<int32> SourceTrianglesToIsolate;
-	MeshSelector->GetSelectedTriangles(SourceTrianglesToIsolate);
+	TArray<int32> SourceTrianglesToIsolate = SelectionMechanic->GetSelectedTriangles();
 	
-	TArray<int> TargetSelectedVertices = WeightTool->GetMainMeshSelector()->GetSelectedVertices();
+	TArray<int> TargetSelectedVertices = WeightTool->GetMainSelectionMechanic()->GetSelectedVertices();
 	
 	// if transferring between the same mesh, ensure that the LODs are different and that the transfer is done on a subset
 	ISkeletalMeshBackedTarget* SkeletalMeshBackedTarget = Cast<ISkeletalMeshBackedTarget>(WeightTool->GetTarget()); 
@@ -1230,11 +1111,11 @@ void UWeightToolTransferManager::TransferWeightsFromSameMeshAndLOD()
 	}
 
 	// get subset of vertices to transfer weights on (from either source or target)
-	TArray<int32> VertexSubset = MeshSelector->GetSelectedVertices();
+	TArray<int32> VertexSubset = SelectionMechanic->GetSelectedVertices();
 	if (VertexSubset.IsEmpty())
 	{
 		// get vertex selection from the target mesh instead
-		VertexSubset = WeightTool->GetMainMeshSelector()->GetSelectedVertices();
+		VertexSubset = WeightTool->GetMainSelectionMechanic()->GetSelectedVertices();
 	}
 
 	if (VertexSubset.IsEmpty())
@@ -1283,7 +1164,7 @@ void UWeightToolTransferManager::OnPropertyModified(const USkinWeightsPaintToolP
 		if (SourcePreviewMesh)
 		{
 			SourcePreviewMesh->SetTransform(WeightToolProperties->SourcePreviewOffset);
-			MeshSelector->SetTransform(WeightToolProperties->SourcePreviewOffset);
+			SelectionMechanic->SetLocalToWorld(WeightToolProperties->SourcePreviewOffset);
 		}
 	}
 }
@@ -1667,9 +1548,11 @@ void FSkinToolDeformer::UpdateVertexDeformation(
 	// update data structures used by the selection mode
 	if (EditingMode == EWeightEditMode::Mesh)
 	{
-		// update AABB Tree for vertex selection
-		TRACE_CPUPROFILER_EVENT_SCOPE(SkinTool::UpdateAABBTree);
-		Tool->MeshSelector->UpdateAfterMeshDeformation();
+		TRACE_CPUPROFILER_EVENT_SCOPE(SkinTool::NotifySelectionMeshDeformed);
+		FDynamicMeshChangeInfo DeformationChangeInfo;
+		DeformationChangeInfo.Type = EDynamicMeshChangeType::DeformationEdit;
+		DeformationChangeInfo.Flags = EDynamicMeshAttributeChangeFlags::VertexPositions;
+		Tool->SelectionMechanic->NotifyMeshChanged(DeformationChangeInfo);
 	}
 
 	// empty queue of vertices to update
@@ -2495,9 +2378,13 @@ void USkinWeightsPaintTool::Setup()
 	SelectionIsolator->InitialSetup(this);
 
 	// setup selection for the main mesh
-	MeshSelector = NewObject<UToolMeshSelector>(this);
-	auto OnSelectionChangedLambda = [this](){OnSelectionChanged.Broadcast();};
-	MeshSelector->InitialSetup(TargetWorld.Get(), this, OnSelectionChangedLambda);
+	SelectionMechanic = NewObject<UDynamicMeshElementSelectionMechanic>(this);
+	SelectionMechanic->Setup(this);
+	SelectionMechanic->Initialize(CastChecked<UDynamicMeshComponent>(PreviewMesh->GetRootComponent())->GetDynamicMesh(), TargetWorld.Get(), PreviewMesh->GetTransform());
+	SelectionMechanic->OnSelectionChanged.AddWeakLambda(this, [this]()
+	{
+		OnSelectionChanged.Broadcast();
+	});
 
 	OnSelectionChanged.AddUObject(this, &USkinWeightsPaintTool::UpdateSelectionAxis);
 
@@ -2579,9 +2466,9 @@ void USkinWeightsPaintTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* Ren
 {
 	Super::DrawHUD(Canvas, RenderAPI);
 
-	if (MeshSelector)
+	if (SelectionMechanic)
 	{
-		MeshSelector->DrawHUD(Canvas, RenderAPI);
+		SelectionMechanic->DrawHUD(Canvas, RenderAPI);
 	}
 			
 	GetWeightTransferManager()->DrawHUD(Canvas, RenderAPI);
@@ -2595,9 +2482,9 @@ void USkinWeightsPaintTool::Render(IToolsContextRenderAPI* RenderAPI)
 		Super::Render(RenderAPI);
 	case EWeightEditMode::Mesh:
 		{
-			if (MeshSelector)
+			if (SelectionMechanic)
 			{
-				MeshSelector->Render(RenderAPI);	
+				SelectionMechanic->Render(RenderAPI);	
 			}
 
 			GetWeightTransferManager()->Render(RenderAPI);
@@ -2620,15 +2507,16 @@ void USkinWeightsPaintTool::UpdateSelectionAxis()
 		return;
 	}
 
-	if (!MeshSelector || !MeshSelector->IsAnyComponentSelected())
+	if (!SelectionMechanic)
 	{
 		return;
 	}
 
-	if (const UPolygonSelectionMechanic* SelectionMechanic = MeshSelector->GetSelectionMechanic())
+	UE::Geometry::FFrame3d SelectionWorldFrame;
+	if (SelectionMechanic->GetSelectionWorldFrame(SelectionWorldFrame))
 	{
 		// Origin is the selection centroid (single element center, or mean of the selected centers).
-		CachedSelectionAxisWorldFrame = SelectionMechanic->GetSelectionFrame(/*bWorld*/true);
+		CachedSelectionAxisWorldFrame = SelectionWorldFrame;
 	}
 }
 
@@ -2740,33 +2628,10 @@ FBox USkinWeightsPaintTool::GetWorldSpaceFocusBox()
 	case EWeightEditMode::Mesh:
 		{
 			// Frame the mesh the user is currently selecting on, can be source or target when transfering weights.
-			UToolMeshSelector* ActiveSelector = GetMainMeshSelector();
-			UPreviewMesh* SelectedPreviewMesh = PreviewMesh;
-			if (WeightToolProperties->MeshSelectMode == EMeshTransferOption::Source)
+			UDynamicMeshElementSelectionMechanic* ActiveSelectionMechanic = GetActiveSelectionMechanic();
+			FAxisAlignedBox3d Bounds;
+			if (ActiveSelectionMechanic && ActiveSelectionMechanic->GetSelectionWorldBounds(Bounds))
 			{
-				// Fall back to the default (target) selection when no valid transfer source mesh exists.
-				UToolMeshSelector* const SourceSelector = GetWeightTransferManager()->GetMeshSelector();
-				UPreviewMesh* const SourcePreviewMesh = GetWeightTransferManager()->GetPreviewMesh();
-				if (SourceSelector && SourcePreviewMesh && SourcePreviewMesh->GetMesh())
-				{
-					ActiveSelector = SourceSelector;
-					SelectedPreviewMesh = SourcePreviewMesh;
-				}
-			}
-
-			const FDynamicMesh3* Mesh = SelectedPreviewMesh ? SelectedPreviewMesh->GetMesh() : nullptr;
-
-			static const TArray<int32> Dummy;
-			const TArray<int32>& SelectedVertices = ActiveSelector ? ActiveSelector->GetSelectedVertices() : Dummy;
-
-			if (Mesh && !SelectedVertices.IsEmpty())
-			{
-				const FTransform3d Transform(SelectedPreviewMesh->GetTransform());
-				FAxisAlignedBox3d Bounds = FAxisAlignedBox3d::Empty();
-				for (const int32 VertexID : SelectedVertices)
-				{
-					Bounds.Contain(Transform.TransformPosition(Mesh->GetVertex(VertexID)));
-				}
 				return static_cast<FBox>(Bounds);
 			}
 		}
@@ -2925,14 +2790,6 @@ void USkinWeightsPaintTool::OnTick(float DeltaTime)
 
 	// sparsely updates vertex positions (only on vertices with modified weights)
 	Weights.Deformer.UpdateVertexDeformation(this, GetComponentSpaceBoneTransforms());
-
-	// While LMB is held the selection may be growing (marquee/lasso), so refresh each tick to track it
-	// live. Idle frames stay event-driven to skip the per-tick recompute.
-	if (FSlateApplication::IsInitialized() &&
-		FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton))
-	{
-		UpdateSelectionAxis();
-	}
 }
 
 void USkinWeightsPaintTool::OnLinearColorRampChanged(TArray<FRichCurve*> ChangedCurves)
@@ -2969,7 +2826,7 @@ void USkinWeightsPaintTool::UpdateCurrentlyEditedMesh(const FDynamicMesh3& InDyn
 	IPrimitiveComponentBackedTarget* PrimitiveComponentTarget = CastChecked<IPrimitiveComponentBackedTarget>(GetTarget());
 	
 	// update the mesh selection mechanic (this must be done after PreviewMesh has been updated)
-	MeshSelector->SetMesh(PreviewMesh, PrimitiveComponentTarget->GetOwnerComponent()->GetComponentTransform());
+	SelectionMechanic->SetLocalToWorld(PrimitiveComponentTarget->GetOwnerComponent()->GetComponentTransform());
 
 	// update weights
 	Weights = FSkinToolWeights();
@@ -2987,6 +2844,7 @@ void USkinWeightsPaintTool::UpdateCurrentlyEditedMesh(const FDynamicMesh3& InDyn
 	MirrorData.SetNeedsReinitialized();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void USkinWeightsPaintToolProperties::SetComponentMode(EComponentSelectionMode InComponentMode)
 {
 	// DEPRECATED 5.8
@@ -2997,36 +2855,22 @@ void USkinWeightsPaintToolProperties::SetComponentMode(EComponentSelectionMode I
 void USkinWeightsPaintToolProperties::SetComponentSelectionMode(const EComponentSelectionMode InComponentMode, const bool bInConvertSelection)
 {
 	using namespace UE::MeshModelingToolsEditorOnly::SelectionUtils;
-	
-	if (!WeightTool)
+
+	ComponentSelectionMode = InComponentMode;
+
+	UDynamicMeshElementSelectionMechanic* SelectionMechanic = WeightTool ? WeightTool->GetActiveSelectionMechanic() : nullptr;
+	if (!SelectionMechanic)
 	{
 		return;
 	}
 
-	TSharedPtr<FWeightToolScopedConvertSelection> ConvertSelection;
-	if (bInConvertSelection)
+	if (!bInConvertSelection)
 	{
-		const UPreviewMesh* PreviewMesh = WeightTool->GetPreviewMesh();
-		const FDynamicMesh3* DynamicMesh = PreviewMesh ? PreviewMesh->GetMesh() : nullptr;
-		if (DynamicMesh)
-		{
-			ConvertSelection = MakeShared<FWeightToolScopedConvertSelection>(*WeightTool, *DynamicMesh, InComponentMode);
-		}
+		SelectionMechanic->ClearSelection();
 	}
-	else
-	{
-		UToolMeshSelector* MeshSelector = WeightTool->GetMainMeshSelector();
-		UPolygonSelectionMechanic* SelectionMechanic = MeshSelector ? MeshSelector->GetSelectionMechanic() : nullptr;
-		if (SelectionMechanic)
-		{	
-			SelectionMechanic->ClearSelection();
-		}
-	}
-
-	ComponentSelectionMode = InComponentMode;
-	
-	WeightTool->UpdateSelectorState();
+	SelectionMechanic->SetSelectionMode(UE::Geometry::EGeometryTopologyType::Triangle, GetGeometryElementTypeFromSelectionMode(InComponentMode));
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void USkinWeightsPaintToolProperties::SetFalloffMode(EWeightBrushFalloffMode InFalloffMode)
 {
@@ -3910,10 +3754,10 @@ void USkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)
 	WeightToolProperties->SaveProperties(this, WeightToolProperties->PropertySetCacheIdentifier);
 	RemoveToolPropertySource(WeightToolProperties);
 
-	// shutdown polygon selection mechanic
-	if (MeshSelector)
+	// shutdown selection mechanic
+	if (SelectionMechanic)
 	{
-		MeshSelector->Shutdown();
+		SelectionMechanic->Shutdown();
 	}
 
 	if (MeshElementsDisplay)
@@ -4201,7 +4045,7 @@ void USkinWeightsPaintTool::MirrorWeights(EAxis::Type Axis, EMirrorDirection Dir
 	const TMap<VertexIndex, VertexIndex>& VertexMirrorMap = MirrorData.GetVertexMap(); // <Target, Source>
 
 	// get the selected vertices
-	const TArray<int32>& SelectedVertices = MeshSelector->GetSelectedVertices();
+	const TArray<int32>& SelectedVertices = SelectionMechanic->GetSelectedVertices();
 	// we need to convert selection to the equivalent target vertex indices (on the target side of the mirror plane)
 	// if a vertex is already on the target side, great
 	// if the user selected vertices on the source side, we convert them to the mirrored equivalent on the target side
@@ -4333,7 +4177,7 @@ void USkinWeightsPaintTool::EditWeightsOnVertices(
 		{
 			FMultiBoneWeightEdits IterEdits;
 			CreateWeightEditsToRelaxVertices(
-				MeshSelector->GetSelectedVertices(),
+				SelectionMechanic->GetSelectedVertices(),
 				VertexFalloffs,
 				Value,
 				bUsePreChangeWeight,
@@ -4370,7 +4214,7 @@ void USkinWeightsPaintTool::PruneWeights(float Threshold, const TArray<BoneIndex
 	
 	// set weights below the given threshold to zero AND remove them as a recorded influence on that vertex
 	FMultiBoneWeightEdits WeightEditsFromPrune;
-	const TArray<VertexIndex>& VerticesToPrune = MeshSelector->GetSelectedVertices();
+	const TArray<VertexIndex>& VerticesToPrune = SelectionMechanic->GetSelectedVertices();
 	for (const VertexIndex VertexID : VerticesToPrune)
 	{
 		const VertexWeights& VertexWeights = Weights.CurrentWeights[VertexID];
@@ -4439,7 +4283,7 @@ void USkinWeightsPaintTool::AverageWeights(const float Strength)
 	}
 	
 	// get vertices to edit weights on
-	const TArray<VertexIndex>& VerticesToAverage = MeshSelector->GetSelectedVertices();
+	const TArray<VertexIndex>& VerticesToAverage = SelectionMechanic->GetSelectedVertices();
 	TMap<BoneIndex, float> AccumulatedWeights;	
 	AccumulateWeights(Weights.PreChangeWeights, VerticesToAverage, GetFinalLockedBoneIndices(), AccumulatedWeights);
 	// store weight edits to apply averaging to selected vertices
@@ -4532,7 +4376,7 @@ void USkinWeightsPaintTool::NormalizeWeights()
 {
 	// re-set a weight on each vertex to force normalization
 	FMultiBoneWeightEdits WeightEditsFromNormalization;
-	const TArray<VertexIndex> VerticesToNormalize = MeshSelector->GetSelectedVertices();
+	const TArray<VertexIndex> VerticesToNormalize = SelectionMechanic->GetSelectedVertices();
 	for (const VertexIndex VertexID : VerticesToNormalize)
 	{
 		const VertexWeights& VertexWeights = Weights.CurrentWeights[VertexID];
@@ -4559,7 +4403,7 @@ void USkinWeightsPaintTool::NormalizeWeights()
 void USkinWeightsPaintTool::HammerWeights()
 {
 	// get selected vertices
-	const TArray<VertexIndex> SelectedVerts = MeshSelector->GetSelectedVertices();
+	const TArray<VertexIndex> SelectedVerts = SelectionMechanic->GetSelectedVertices();
 	if (SelectedVerts.IsEmpty())
 	{
 		return;
@@ -4643,7 +4487,7 @@ void USkinWeightsPaintTool::ClampInfluences(const int32 MaxInfluences)
 	}
 
 	// get all the selected vertices
-	const TArray<VertexIndex>& VerticesToClamp = MeshSelector->GetSelectedVertices();
+	const TArray<VertexIndex>& VerticesToClamp = SelectionMechanic->GetSelectedVertices();
 	if (VerticesToClamp.IsEmpty())
 	{
 		const FText NotificationText = FText::FromString(TEXT("No vertices were selected. No weights were clamped."));
@@ -4718,7 +4562,7 @@ const FString USkinWeightsPaintTool::CopyPasteWeightsIdentifier = TEXT("UNREAL_V
 void USkinWeightsPaintTool::CopyWeights()
 {
 	// get all the selected vertices
-	const TArray<VertexIndex>& VerticesToCopy = MeshSelector->GetSelectedVertices();
+	const TArray<VertexIndex>& VerticesToCopy = SelectionMechanic->GetSelectedVertices();
 	if (VerticesToCopy.IsEmpty())
 	{
 		const FText NotificationText = FText::FromString(TEXT("No vertices were selected. No weights were copied to the clipboard."));
@@ -4764,7 +4608,7 @@ void USkinWeightsPaintTool::CopyWeights()
 
 void USkinWeightsPaintTool::PasteWeights()
 {
-	const TArray<VertexIndex>& VerticesToPasteOn = MeshSelector->GetSelectedVertices();
+	const TArray<VertexIndex>& VerticesToPasteOn = SelectionMechanic->GetSelectedVertices();
 	if (VerticesToPasteOn.IsEmpty())
 	{
 		const FText NotificationText = FText::FromString("No vertices were selected. No weights were pasted.");
@@ -5345,31 +5189,42 @@ void USkinWeightsPaintTool::UpdateSelectorState() const
 	const bool bEnableSourceMeshSelector = bIsMeshEditing && bWasSetToSelectSource && bHasSourceMesh;
 	const bool bEnableTargetMeshSelector = bIsMeshEditing && !bWasSetToSelectSource;
 	
-	// source mesh selector
-	UToolMeshSelector* SourceMeshSelector = TransferManager->GetMeshSelector();
-	SourceMeshSelector->SetIsEnabled(bEnableSourceMeshSelector);
-	
-	// main mesh selector
-	MeshSelector->SetIsEnabled(bEnableTargetMeshSelector);
+	UDynamicMeshElementSelectionMechanic* SourceSelectionMechanic = TransferManager->GetSelectionMechanic();
+	if (!SelectionMechanic || !SourceSelectionMechanic)
+	{
+		return;
+	}
 
-	// update component mode
-	MeshSelector->SetComponentSelectionMode(WeightToolProperties->ComponentSelectionMode);
-	SourceMeshSelector->SetComponentSelectionMode(WeightToolProperties->ComponentSelectionMode);
+	SourceSelectionMechanic->SetEnabled(bEnableSourceMeshSelector);
+	SelectionMechanic->SetEnabled(bEnableTargetMeshSelector);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UToolMeshSelector* USkinWeightsPaintTool::GetMainMeshSelector()
 {
-	return MeshSelector;
+	return nullptr;
 }
 
 UToolMeshSelector* USkinWeightsPaintTool::GetActiveMeshSelector()
 {
-	if (WeightToolProperties->MeshSelectMode == EMeshTransferOption::Source)
+	return nullptr;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+UDynamicMeshElementSelectionMechanic* USkinWeightsPaintTool::GetMainSelectionMechanic() const
+{
+	return SelectionMechanic;
+}
+
+UDynamicMeshElementSelectionMechanic* USkinWeightsPaintTool::GetActiveSelectionMechanic() const
+{
+	const bool bSelectingSource = WeightToolProperties && WeightToolProperties->MeshSelectMode == EMeshTransferOption::Source;
+	if (bSelectingSource && TransferManager && TransferManager->GetPreviewMesh())
 	{
-		return GetWeightTransferManager()->GetMeshSelector();
+		return TransferManager->GetSelectionMechanic();
 	}
 
-	return MeshSelector;
+	return SelectionMechanic;
 }
 
 void UWeightToolSelectionIsolator::InitialSetup(USkinWeightsPaintTool* InTool)
@@ -5413,7 +5268,7 @@ void UWeightToolSelectionIsolator::IsolateSelectionAsTransaction()
 
 	TUniquePtr<FIsolateSelectionChange> ActiveChange = MakeUnique<FIsolateSelectionChange>();
 	ActiveChange->IsolatedTrianglesBefore = GetIsolatedTriangles();
-	WeightTool->GetMainMeshSelector()->GetSelectedTriangles(ActiveChange->IsolatedTrianglesAfter);
+	ActiveChange->IsolatedTrianglesAfter = WeightTool->GetMainSelectionMechanic()->GetSelectedTriangles();
 	
 	// Selected triangles are in preview mesh space. If currently isolated, remap to EditedMesh (full mesh) space.
 	if (IsMeshIsolated())
@@ -5539,8 +5394,7 @@ void UWeightToolSelectionIsolator::CreatePartialMesh()
 {
 	using namespace UE::MeshModelingToolsEditorOnly::SelectionUtils;
 
-	UPolygonSelectionMechanic* SelectionMechanic = WeightTool->GetMainMeshSelector()->GetSelectionMechanic();
-	if (!ensure(SelectionMechanic))
+	if (!ensure(WeightTool->GetMainSelectionMechanic()))
 	{
 		return;
 	}
@@ -5571,27 +5425,26 @@ bool USkinWeightsPaintTool::HasActiveSelectionOnMainMesh()
 		return false;
 	}
 
-	UToolMeshSelector* MainMeshSelector = GetMainMeshSelector();
-	if (!MainMeshSelector)
+	if (!SelectionMechanic)
 	{
 		return false;
 	}
 	
 	const bool bSelectingTargetMesh = WeightToolProperties->MeshSelectMode == EMeshTransferOption::Target;
-	const bool bTargetMeshHasSelection = GetMainMeshSelector()->IsAnyComponentSelected();
+	const bool bTargetMeshHasSelection = SelectionMechanic->HasSelection();
 	return bSelectingTargetMesh && bTargetMeshHasSelection;
 }
 
 void USkinWeightsPaintTool::SelectAffected() const
 {
-	UPolygonSelectionMechanic* SelectionMechanic = MeshSelector->GetSelectionMechanic();
-	if (!ensure(SelectionMechanic))
+	using namespace UE::MeshModelingToolsEditorOnly::SelectionUtils;
+
+	if (!ensure(SelectionMechanic && PreviewMesh && PreviewMesh->GetMesh()))
 	{
 		return;
 	}
 	
 	GetToolManager()->BeginUndoTransaction(LOCTEXT("AffectedSelectionChange", "Select Affected"));
-	SelectionMechanic->BeginChange();
 	
 	// get all vertices affected by all selected bones
 	TSet<int32> AffectedVertices;
@@ -5599,67 +5452,47 @@ void USkinWeightsPaintTool::SelectAffected() const
 	{
 		GetVerticesAffectedByBone(SelectedBone, AffectedVertices);
 	}
-	
-	// create selection set
-	FGroupTopologySelection Selection;
 
 	// optionally add/remove/replace selection based on modifier key state
-	const FGroupTopologySelection& CurrentSelection = SelectionMechanic->GetActiveSelection();
-	
 	const bool bIsShiftDown = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetModifierKeys().IsShiftDown() : false;
 	const bool bIsControlDown = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetModifierKeys().IsControlDown() : false;
+	UE::Geometry::EGeometrySelectionChangeType ChangeType = UE::Geometry::EGeometrySelectionChangeType::Replace;
 	if (bIsShiftDown)
 	{
-		// Add to selection
-		Selection.SelectedCornerIDs.Append(CurrentSelection.SelectedCornerIDs);
-		Selection.SelectedCornerIDs.Append(AffectedVertices);
+		ChangeType = UE::Geometry::EGeometrySelectionChangeType::Add;
 	}
 	else if (bIsControlDown)
 	{		
-		// Remove from selection
-		Selection.SelectedCornerIDs = CurrentSelection.SelectedCornerIDs.Difference(AffectedVertices);
-	}
-	else
-	{
-		// Replace selection
-		Selection.SelectedCornerIDs = MoveTemp(AffectedVertices);
+		ChangeType = UE::Geometry::EGeometrySelectionChangeType::Remove;
 	}
 	
-	// select vertices
-	constexpr bool bBroadcast = true;
-	SelectionMechanic->SetSelection(Selection, bBroadcast);
-	SelectionMechanic->EndChangeAndEmitIfModified();
+	UpdateSelectionWithVertices(*SelectionMechanic, *PreviewMesh->GetMesh(), AffectedVertices, ChangeType);
 	GetToolManager()->EndUndoTransaction();
 }
 
 void USkinWeightsPaintTool::SelectByInfluenceCount(const int32 MinInfluences) const
 {
-	UPolygonSelectionMechanic* SelectionMechanic = MeshSelector->GetSelectionMechanic();
+	using namespace UE::MeshModelingToolsEditorOnly::SelectionUtils;
+
 	if (!ensure(SelectionMechanic))
 	{
 		return;
 	}
 	
 	GetToolManager()->BeginUndoTransaction(LOCTEXT("InfluenceCountSelectionChange", "Select by Influence Count"));
-	SelectionMechanic->BeginChange();
-
-	// create selection set
-	FGroupTopologySelection Selection;
 
 	// spin through all vertices and find the ones that have at least MinInfluences number of bones affecting them
+	TSet<int32> InfluencedVertices;
 	for (VertexIndex VertexID=0; VertexID<Weights.PreChangeWeights.Num(); ++VertexID)
 	{
 		const VertexWeights& SingleVertexWeights = Weights.PreChangeWeights[VertexID];
 		if (SingleVertexWeights.Num() >= MinInfluences)
 		{
-			Selection.SelectedCornerIDs.Add(VertexID);
+			InfluencedVertices.Add(VertexID);
 		}
 	}
 	
-	// select vertices
-	constexpr bool bBroadcast = true;
-	SelectionMechanic->SetSelection(Selection, bBroadcast);
-	SelectionMechanic->EndChangeAndEmitIfModified();
+	SelectionMechanic->SetSelection(MakeVertexSelection(InfluencedVertices));
 	GetToolManager()->EndUndoTransaction();
 }
 

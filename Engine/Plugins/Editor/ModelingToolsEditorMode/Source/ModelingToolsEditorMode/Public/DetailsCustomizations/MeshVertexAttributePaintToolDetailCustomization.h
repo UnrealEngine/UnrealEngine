@@ -8,7 +8,6 @@
 
 class IDetailLayoutBuilder;
 class IDetailCategoryBuilder;
-class FSlimHorizontalToolBarBuilder;
 class SWidget;
 class UMeshVertexAttributePaintToolBase;
 class UMeshVertexAttributePaintToolProperties;
@@ -59,11 +58,6 @@ namespace UE::MeshVertexAttributePaintToolBase
 		void AddVisibilityFilterRow(IDetailCategoryBuilder& BrushCategory) const;
 
 		void AddSelectionUI(IDetailLayoutBuilder& DetailBuilder) const;
-		TSharedRef<SWidget> MakeDragToolToolbar() const;
-		TSharedRef<SWidget> MakeSelectionElementsToolbar() const;
-		TSharedRef<SWidget> MakeSelectionIsolationWidget() const;
-		TSharedRef<SWidget> MakeSelectionEditActionsToolbar() const;
-		void AddSelectionElementsRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddEmptySelectionWarningRow(IDetailCategoryBuilder& BrushCategory) const;
 		void MakeSelectionOperationRow(IDetailCategoryBuilder& EditValuesCategory, const FText& RowName, const TSharedRef<SWidget>& ButtonWidget, const TSharedRef<SWidget>& ValueWidget) const;
 		void MakeSelectionAddMultiplySliderOperationRow(IDetailCategoryBuilder& EditValuesCategory) const;

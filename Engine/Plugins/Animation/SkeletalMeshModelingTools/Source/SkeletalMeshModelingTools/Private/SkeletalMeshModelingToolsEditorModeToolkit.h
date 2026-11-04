@@ -14,6 +14,7 @@ enum class EMeshLODIdentifier;
 class IToolkitHost;
 class STextBlock;
 class SReferenceSkeletonTree;
+class SDynamicMeshElementSelectionOverlayWidget;
 
 
 class FSkeletalMeshModelingToolsEditorModeToolkit : public FModeToolkit
@@ -52,6 +53,8 @@ public:
 	void UnbindToolSkeletonTree();
 	
 	void RefreshDynamicMeshSkeletonTreeIfNeeded();
+
+	void BindElementSelectionOverlay();
 private:
 	void SetupCommands();
 
@@ -63,7 +66,7 @@ private:
 
 
 	void OnEditorModeInitialized();
-	void UpdateSelectionColors(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent) const;
+	void UpdateSelectionColors() const;
 
 	TSharedPtr<SWidget> MakeFooterWidget();
 	bool IsApplyButtonEnabled() const;
@@ -88,7 +91,8 @@ private:
 	TSharedPtr<SWidget> ToolkitWidget;
 	TSharedPtr<IDetailsView> DetailsView;
 
-	TSharedPtr<SWidget> ViewportOverlayWidget;
+	TSharedPtr<SWidget> ToolShutdownViewportOverlayWidget;
+	TSharedPtr<SDynamicMeshElementSelectionOverlayWidget> ElementSelectionOverlayWidget;
 	const FSlateBrush* ActiveToolIcon = nullptr;
 	
 	TSharedPtr<STextBlock> ModeWarningArea;
