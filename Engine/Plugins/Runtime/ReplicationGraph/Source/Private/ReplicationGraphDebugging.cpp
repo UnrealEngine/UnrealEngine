@@ -513,34 +513,21 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphCellInfo(TEXT("Net.RepGraph.Spati
 
 void AReplicationGraphDebugActor::ServerSetCullDistanceForClass_Implementation(UClass* Class, float CullDistance)
 {
-	if (!Class)
+	if (!Class || !Class->IsChildOf<AActor>())
 	{
 		UE_LOGF(LogReplicationGraph, Display, "Invalid Class");
 		return;
 	}
 
-	const float CullDistSq = CullDistance * CullDistance;
-
-	FClassReplicationInfo& ClassInfo = ReplicationGraph->GlobalActorReplicationInfoMap.GetClassInfo(Class);
-	ClassInfo.SetCullDistanceSquared(CullDistSq);
-	UE_LOGF(LogReplicationGraph, Display, "Setting cull distance for class %ls to %.2f", *Class->GetName(), CullDistance);
-
-	for (TActorIterator<AActor> ActorIt(GetWorld(), Class); ActorIt; ++ActorIt)
+	FString Error;
+	if (!ReplicationGraph->CanSetClassCullDistance(Class, CullDistance, Error))
 	{
-		AActor* Actor = *ActorIt;
-		if (FGlobalActorReplicationInfo* ActorInfo = ReplicationGraph->GlobalActorReplicationInfoMap.Find(Actor))
-		{
-			ActorInfo->Settings.SetCullDistanceSquared(CullDistSq);
-			UE_LOGF(LogReplicationGraph, Display, "Setting GlobalActorInfo cull distance for %ls to %.2f", *Actor->GetName(), CullDistance);
-		}
-
-
-		if (FConnectionReplicationActorInfo* ConnectionActorInfo = ConnectionManager->ActorInfoMap.Find(Actor))
-		{
-			ConnectionActorInfo->SetCullDistanceSquared(CullDistSq);
-			UE_LOGF(LogReplicationGraph, Display, "Setting Connection cull distance for %ls to %.2f", *Actor->GetName(), CullDistance);
-		}
+		UE_LOGF(LogReplicationGraph, Display, "Invalid CullDistance: %ls", *Error);
+		return;
 	}
+
+	ReplicationGraph->SetClassCullDistance(Class, CullDistance);
+	UE_LOGF(LogReplicationGraph, Display, "Setting cull distance for class %ls to %.2f", *Class->GetName(), CullDistance);
 }
 
 FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetClassCullDistance(TEXT("Net.RepGraph.SetClassCullDistance"),TEXT(""),
@@ -568,6 +555,7 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetClassCullDistance(TEXT("Net.Re
 		if (!LexTryParseString<float>(Distance, *Args[1]))
 		{
 			UE_LOGF(LogReplicationGraph, Display, "Could not parse %ls as float.", *Args[1]);
+			return;
 		}
 
 		for (TActorIterator<AReplicationGraphDebugActor> It(World); It; ++It)
@@ -581,38 +569,20 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetClassCullDistance(TEXT("Net.Re
 
 void AReplicationGraphDebugActor::ServerSetPeriodFrameForClass_Implementation(UClass* Class, int32 PeriodFrame)
 {
-	if (!Class)
+	if (!Class || !Class->IsChildOf<AActor>())
 	{
 		UE_LOGF(LogReplicationGraph, Display, "Invalid Class");
 		return;
 	}
 
-	if (PeriodFrame < 0 || PeriodFrame > MAX_uint16)
+	if (PeriodFrame < 1 || PeriodFrame > MAX_uint16)
 	{
 		UE_LOGF(LogReplicationGraph, Display, "Invalid PeriodFrame");
 		return;
 	}
 
-	FClassReplicationInfo& ClassInfo = ReplicationGraph->GlobalActorReplicationInfoMap.GetClassInfo(Class);
-	ClassInfo.ReplicationPeriodFrame = static_cast<uint16>(PeriodFrame);
-	UE_LOGF(LogReplicationGraph, Display, "Setting ReplicationPeriodFrame for class %ls to %u", *Class->GetName(), ClassInfo.ReplicationPeriodFrame);
-
-	for (TActorIterator<AActor> ActorIt(GetWorld(), Class); ActorIt; ++ActorIt)
-	{
-		AActor* Actor = *ActorIt;
-		if (FGlobalActorReplicationInfo* ActorInfo = ReplicationGraph->GlobalActorReplicationInfoMap.Find(Actor))
-		{
-			ActorInfo->Settings.ReplicationPeriodFrame = static_cast<uint16>(PeriodFrame);
-			UE_LOGF(LogReplicationGraph, Display, "Setting GlobalActorInfo ReplicationPeriodFrame for %ls to %u", *Actor->GetName(), ActorInfo->Settings.ReplicationPeriodFrame);
-		}
-
-
-		if (FConnectionReplicationActorInfo* ConnectionActorInfo = ConnectionManager->ActorInfoMap.Find(Actor))
-		{
-			ConnectionActorInfo->ReplicationPeriodFrame = static_cast<uint16>(PeriodFrame);
-			UE_LOGF(LogReplicationGraph, Display, "Setting Connection ReplicationPeriodFrame for %ls to %u", *Actor->GetName(), ConnectionActorInfo->ReplicationPeriodFrame);
-		}
-	}
+	ReplicationGraph->SetClassReplicationPeriodFrame(Class, PeriodFrame);
+	UE_LOGF(LogReplicationGraph, Display, "Setting ReplicationPeriodFrame for class %ls to %d", *Class->GetName(), PeriodFrame);
 }
 
 FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetPeriodFrame(TEXT("Net.RepGraph.SetPeriodFrame"),TEXT(""),
@@ -640,6 +610,7 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphSetPeriodFrame(TEXT("Net.RepGraph
 		if (!LexTryParseString<float>(Distance, *Args[1]))
 		{
 			UE_LOGF(LogReplicationGraph, Display, "Could not parse %ls as float.", *Args[1]);
+			return;
 		}
 
 		for (TActorIterator<AReplicationGraphDebugActor> It(World); It; ++It)

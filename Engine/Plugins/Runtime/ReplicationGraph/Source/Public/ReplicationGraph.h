@@ -609,7 +609,10 @@ public:
 
 	// Called if cull distance changes. Note the caller must update Global/Connection actor rep infos. This just changes cached state within this node
 	UE_API virtual void NotifyActorCullDistChange(AActor* Actor, FGlobalActorReplicationInfo& GlobalInfo, float OldDist);
-	
+
+	/** Whether this node holds Actor as a static or dynamic spatialized actor. Actors still pending static placement are not included. */
+	UE_API bool ContainsSpatializedActor(const FActorRepListType& Actor) const;
+
 	/** World-space size of one grid cell. Change at runtime with Net.RepGraph.Spatial.SetCellSize. */
 	UPROPERTY(meta = (PythonReadOnly))
 	float		CellSize;
@@ -993,6 +996,50 @@ public:
 
 	/** Sets the global and connection-specific cull distance setting of this actor */
 	UE_API void SetAllCullDistanceSettingsForActor(const FActorRepListType& Actor, float CullDistanceSquared);
+
+	/** Returns the net cull distance of ActorClass. 0 means the distance check is off (see SetClassCullDistance). */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API float GetClassCullDistance(TSubclassOf<AActor> ActorClass) const;
+
+	/**
+	 * Sets the net cull distance of ActorClass and of its known subclasses that inherit it, and of their replicated actors on every connection.
+	 * Subclasses and actors with a cull distance of their own keep it; one that equals the class's old value counts as inherited.
+	 * On a connection, its own viewers (player controller, pawn, view target)
+	 * and values that differ from the actor's are per-connection overrides and are kept.
+	 * On graphs that set a class info init function (FGlobalActorReplicationInfoMap::SetInitClassInfoFunc), a subclass the graph first sees after this call
+	 * gets its cull distance from that function, not from this call.
+	 * @param CullDistance 0 to 2097152 (UE_OLD_WORLD_MAX), and at most 31.5 cells of every grid node added with AddGlobalGraphNode
+	 *        (64 x 64 cells per actor by default, see Net.RepGraph.MaxCellsPerSideForClassCullDistance), even for classes that don't use the grid. 0 turns the distance check off. Actors in a spatial grid or
+	 *        dynamic spatial frequency node need a distance above 0: with 0 the grid gathers them only from their own cell (and logs a warning
+	 *        in non-Shipping builds), and the dynamic spatial frequency node drops them.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API void SetClassCullDistance(TSubclassOf<AActor> ActorClass, float CullDistance);
+
+	/** Whether SetClassCullDistance accepts these arguments. If not, OutError says why. */
+	UE_API bool CanSetClassCullDistance(TSubclassOf<AActor> ActorClass, float CullDistance, FString& OutError) const;
+
+	/** Returns how many replication graph frames pass between replication attempts for ActorClass. 1 is every frame. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API int32 GetClassReplicationPeriodFrame(TSubclassOf<AActor> ActorClass) const;
+
+	/**
+	 * Sets the replication period frame of ActorClass and of its known subclasses that inherit it, and of their replicated actors on every connection.
+	 * Subclasses and actors with a period of their own keep it (one that equals the class's old value counts as inherited),
+	 * as do per-connection values that differ from the actor's. A connection's own viewers get the new period like any other actor.
+	 * On graphs that set a class info init function, a subclass the graph first sees after this call gets its period from that function, not from this call.
+	 * Actors in a dynamic spatial frequency node get their period from that node's distance zones instead.
+	 * @param PeriodFrame 1 to 65535.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API void SetClassReplicationPeriodFrame(TSubclassOf<AActor> ActorClass, int32 PeriodFrame);
+
+	/**
+	 * Called by SetClassCullDistance after Actor's cull distance changed from OldDist, so spatial nodes can recompute its coverage.
+	 * The default updates grid nodes added with AddGlobalGraphNode. Override to also update grids the graph holds elsewhere.
+	 * Overrides must not add or remove network actors: the caller is iterating them.
+	 */
+	UE_API virtual void NotifyActorCullDistChange(AActor* Actor, FGlobalActorReplicationInfo& GlobalInfo, float OldDist);
 
 	/** Debugging facility called when invalid actor is being detected on one of many replication paths. */
 	virtual void PrintGraphDebugInfo_OnInvalidActor() {}

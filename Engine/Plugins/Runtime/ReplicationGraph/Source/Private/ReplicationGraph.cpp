@@ -43,9 +43,11 @@
 #include "Engine/Engine.h"
 #include "Engine/PackageMapClient.h"
 #include "Engine/World.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Net/DataReplication.h"
 #include "Engine/ActorChannel.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/Pawn.h"
 #include "Net/RepLayout.h"
 #include "Net/Core/Misc/NetCVars.h"
 #include "Net/Core/Trace/Private/NetTraceInternal.h"
@@ -2676,6 +2678,259 @@ void UReplicationGraph::SetAllCullDistanceSettingsForActor(const FActorRepListTy
 		if (FConnectionReplicationActorInfo* ConnectionActorInfo = RepGraphConnection->ActorInfoMap.Find(Actor))
 		{
 			ConnectionActorInfo->SetCullDistanceSquared(CullDistanceSquared);
+		}
+	}
+}
+
+float UReplicationGraph::GetClassCullDistance(TSubclassOf<AActor> ActorClass) const
+{
+	if (!ActorClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ActorClass must not be null."));
+		return 0.f;
+	}
+
+	return GlobalActorReplicationInfoMap.ResolveClassInfo(ActorClass).GetValue().GetCullDistance();
+}
+
+namespace UE::Net::Private
+{
+	static int32 MaxCellsPerSideForClassCullDistance = 64;
+	static FAutoConsoleVariableRef CVarMaxCellsPerSideForClassCullDistance(
+		TEXT("Net.RepGraph.MaxCellsPerSideForClassCullDistance"),
+		MaxCellsPerSideForClassCullDistance,
+		TEXT("Largest number of grid cells per side that one actor's cull distance may cover when set with UReplicationGraph::SetClassCullDistance. ")
+		TEXT("It limits a single actor's coverage, not the grid: a static grid actor gets a cell node for every cell it covers, all created at once. 0 or less turns the check off."),
+		ECVF_Default);
+
+	// Whether Actor is the connection's player controller, its pawn, the connection's owning actor or its view target, or one of those for a child connection.
+	// The always-relevant connection node gives these actors a per-connection cull distance, which SetClassCullDistance keeps.
+	static bool IsViewerOfConnection(const UNetConnection* NetConnection, const AActor* Actor)
+	{
+		if (!NetConnection)
+		{
+			return false;
+		}
+
+		const APlayerController* PlayerController = NetConnection->PlayerController;
+		if (Actor == PlayerController || (PlayerController && Actor == PlayerController->GetPawn()) || Actor == NetConnection->OwningActor || Actor == NetConnection->ViewTarget)
+		{
+			return true;
+		}
+
+		for (const UChildConnection* Child : NetConnection->Children)
+		{
+			if (IsViewerOfConnection(Child, Actor))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+}
+
+bool UReplicationGraph::CanSetClassCullDistance(TSubclassOf<AActor> ActorClass, float CullDistance, FString& OutError) const
+{
+	if (!ActorClass)
+	{
+		OutError = TEXT("ActorClass must not be null.");
+		return false;
+	}
+
+	if (!(CullDistance >= 0.f && CullDistance <= UE_OLD_WORLD_MAX))
+	{
+		OutError = FString::Printf(TEXT("CullDistance must be between 0 and %.0f, got %f."), UE_OLD_WORLD_MAX, CullDistance);
+		return false;
+	}
+
+	const int32 MaxCellsPerSide = UE::Net::Private::MaxCellsPerSideForClassCullDistance;
+	for (const UReplicationGraphNode* Node : GlobalGraphNodes)
+	{
+		const UReplicationGraphNode_GridSpatialization2D* GridNode = Cast<UReplicationGraphNode_GridSpatialization2D>(Node);
+		if (MaxCellsPerSide > 0 && GridNode && GridNode->CellSize > 0.f)
+		{
+			const double CellsPerSide = FMath::CeilToDouble(2.0 * CullDistance / GridNode->CellSize) + 1.0;
+			if (CellsPerSide > MaxCellsPerSide)
+			{
+				const double MaxCullDistance = static_cast<double>(MaxCellsPerSide - 1) * GridNode->CellSize / 2.0;
+				OutError = FString::Printf(TEXT("CullDistance %f would make %s cover %.0f grid cells per actor (limit %d, Net.RepGraph.MaxCellsPerSideForClassCullDistance %d). Use at most %.0f."),
+					CullDistance, *GridNode->GetName(), CellsPerSide * CellsPerSide, MaxCellsPerSide * MaxCellsPerSide, MaxCellsPerSide, MaxCullDistance);
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+void UReplicationGraph::SetClassCullDistance(TSubclassOf<AActor> ActorClass, float CullDistance)
+{
+	using namespace UE::Net::Private;
+
+	FString Error;
+	if (!CanSetClassCullDistance(ActorClass, CullDistance, Error))
+	{
+		UKismetSystemLibrary::RaiseScriptError(Error);
+		return;
+	}
+
+	const float CullDistanceSquared = CullDistance * CullDistance;
+	FClassReplicationInfo ClassInfo = GlobalActorReplicationInfoMap.ResolveClassInfo(ActorClass).GetValue();
+	const float OldClassCullDistanceSquared = ClassInfo.GetCullDistanceSquared();
+
+	// Known subclasses still on the class's old value inherited it, so they follow the change. Subclasses with a value of their own keep it.
+	for (TMap<FObjectKey, FClassReplicationInfo>::TIterator It = GlobalActorReplicationInfoMap.CreateClassMapIterator(); It; ++It)
+	{
+		const UClass* Class = Cast<UClass>(It.Key().ResolveObjectPtr());
+		if (Class && Class->IsChildOf(ActorClass) && It.Value().GetCullDistanceSquared() == OldClassCullDistanceSquared)
+		{
+			It.Value().SetCullDistanceSquared(CullDistanceSquared);
+		}
+	}
+
+	// GetClassInfo caches a new class's entry on the subclass just below the ancestor it found, which may not be ActorClass, so set ActorClass's own entry.
+	ClassInfo.SetCullDistanceSquared(CullDistanceSquared);
+	GlobalActorReplicationInfoMap.SetClassInfo(ActorClass, ClassInfo);
+
+	// Pending connection managers already hold actor records, so they are updated too.
+	TArray<UNetReplicationGraphConnection*, TInlineAllocator<16>> ConnectionManagers;
+	ConnectionManagers.Append(Connections);
+	ConnectionManagers.Append(PendingConnections);
+
+	for (AActor* Actor : ActiveNetworkActors)
+	{
+		if (!Actor || !Actor->IsA(ActorClass))
+		{
+			continue;
+		}
+
+		// Actors on a value of their own, such as a per-actor override, keep it.
+		FGlobalActorReplicationInfo* GlobalInfo = GlobalActorReplicationInfoMap.Find(Actor);
+		if (!GlobalInfo || GlobalInfo->Settings.GetCullDistanceSquared() != OldClassCullDistanceSquared)
+		{
+			continue;
+		}
+
+		const float OldCullDistance = GlobalInfo->Settings.GetCullDistance();
+		GlobalInfo->Settings.SetCullDistanceSquared(CullDistanceSquared);
+		UE_LOGF(LogReplicationGraph, Display, "Setting GlobalActorInfo cull distance for %ls to %.2f", *Actor->GetName(), CullDistance);
+
+		for (UNetReplicationGraphConnection* RepGraphConnection : ConnectionManagers)
+		{
+			if (FConnectionReplicationActorInfo* ConnectionActorInfo = RepGraphConnection->ActorInfoMap.Find(Actor))
+			{
+				// A value that differs from the actor's, and any value on the connection's own viewers, is a per-connection override.
+				// A forced zero hides the stored value, so compare the stored one.
+				const bool bForcedToZero = ConnectionActorInfo->bForceCullDistanceToZero;
+				ConnectionActorInfo->bForceCullDistanceToZero = false;
+				const bool bHasConnectionOverride = ConnectionActorInfo->GetCullDistanceSquared() != OldClassCullDistanceSquared || IsViewerOfConnection(RepGraphConnection->NetConnection, Actor);
+				if (!bHasConnectionOverride)
+				{
+					ConnectionActorInfo->SetCullDistanceSquared(CullDistanceSquared);
+					UE_LOGF(LogReplicationGraph, Display, "Setting Connection cull distance for %ls to %.2f on %ls", *Actor->GetName(), CullDistance, *GetNameSafe(RepGraphConnection->NetConnection));
+				}
+				ConnectionActorInfo->bForceCullDistanceToZero = bForcedToZero;
+			}
+		}
+
+		NotifyActorCullDistChange(Actor, *GlobalInfo, OldCullDistance);
+	}
+}
+
+void UReplicationGraph::NotifyActorCullDistChange(AActor* Actor, FGlobalActorReplicationInfo& GlobalInfo, float OldDist)
+{
+	// Grid nodes size an actor's cell coverage by its cull distance, so static actors must be re-inserted.
+	// This also runs for 0 (own cell only), so a later change removes the coverage the actor really has.
+	for (UReplicationGraphNode* Node : GlobalGraphNodes)
+	{
+		UReplicationGraphNode_GridSpatialization2D* GridNode = Cast<UReplicationGraphNode_GridSpatialization2D>(Node);
+		if (GridNode && GridNode->ContainsSpatializedActor(Actor))
+		{
+			GridNode->NotifyActorCullDistChange(Actor, GlobalInfo, OldDist);
+		}
+	}
+}
+
+int32 UReplicationGraph::GetClassReplicationPeriodFrame(TSubclassOf<AActor> ActorClass) const
+{
+	if (!ActorClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ActorClass must not be null."));
+		return 0;
+	}
+
+	return GlobalActorReplicationInfoMap.ResolveClassInfo(ActorClass).GetValue().ReplicationPeriodFrame;
+}
+
+void UReplicationGraph::SetClassReplicationPeriodFrame(TSubclassOf<AActor> ActorClass, int32 PeriodFrame)
+{
+	using namespace UE::Net::Private;
+
+	if (!ActorClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ActorClass must not be null."));
+		return;
+	}
+
+	if (PeriodFrame < 1 || PeriodFrame > MAX_uint16)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("PeriodFrame must be between 1 and %d, got %d."), MAX_uint16, PeriodFrame));
+		return;
+	}
+
+	const uint16 NewPeriodFrame = static_cast<uint16>(PeriodFrame);
+	FClassReplicationInfo ClassInfo = GlobalActorReplicationInfoMap.ResolveClassInfo(ActorClass).GetValue();
+	const uint16 OldClassPeriodFrame = ClassInfo.ReplicationPeriodFrame;
+
+	// Known subclasses still on the class's old value inherited it, so they follow the change. Subclasses with a value of their own keep it.
+	for (TMap<FObjectKey, FClassReplicationInfo>::TIterator It = GlobalActorReplicationInfoMap.CreateClassMapIterator(); It; ++It)
+	{
+		const UClass* Class = Cast<UClass>(It.Key().ResolveObjectPtr());
+		if (Class && Class->IsChildOf(ActorClass) && It.Value().ReplicationPeriodFrame == OldClassPeriodFrame)
+		{
+			It.Value().ReplicationPeriodFrame = NewPeriodFrame;
+		}
+	}
+
+	// See SetClassCullDistance: GetClassInfo may cache a new class's entry on an ancestor's subclass instead of ActorClass.
+	ClassInfo.ReplicationPeriodFrame = NewPeriodFrame;
+	GlobalActorReplicationInfoMap.SetClassInfo(ActorClass, ClassInfo);
+
+	// Pending connection managers already hold actor records, so they are updated too.
+	TArray<UNetReplicationGraphConnection*, TInlineAllocator<16>> ConnectionManagers;
+	ConnectionManagers.Append(Connections);
+	ConnectionManagers.Append(PendingConnections);
+
+	for (AActor* Actor : ActiveNetworkActors)
+	{
+		if (!Actor || !Actor->IsA(ActorClass))
+		{
+			continue;
+		}
+
+		// Actors on a value of their own keep it.
+		FGlobalActorReplicationInfo* GlobalInfo = GlobalActorReplicationInfoMap.Find(Actor);
+		if (!GlobalInfo || GlobalInfo->Settings.ReplicationPeriodFrame != OldClassPeriodFrame)
+		{
+			continue;
+		}
+
+		GlobalInfo->Settings.ReplicationPeriodFrame = NewPeriodFrame;
+		UE_LOGF(LogReplicationGraph, Display, "Setting GlobalActorInfo ReplicationPeriodFrame for %ls to %u", *Actor->GetName(), NewPeriodFrame);
+
+		for (UNetReplicationGraphConnection* RepGraphConnection : ConnectionManagers)
+		{
+			FConnectionReplicationActorInfo* ConnectionActorInfo = RepGraphConnection->ActorInfoMap.Find(Actor);
+			// A value that differs from the actor's is a per-connection override. Unlike the cull distance, viewers have no
+			// engine-set per-connection period, so they follow the class like any other actor.
+			if (ConnectionActorInfo && ConnectionActorInfo->ReplicationPeriodFrame == OldClassPeriodFrame)
+			{
+				ConnectionActorInfo->ReplicationPeriodFrame = NewPeriodFrame;
+				UE_LOGF(LogReplicationGraph, Display, "Setting Connection ReplicationPeriodFrame for %ls to %u on %ls", *Actor->GetName(), NewPeriodFrame, *GetNameSafe(RepGraphConnection->NetConnection));
+				// The pending replication was scheduled with the old period; a shorter period applies from the last replication.
+				ConnectionActorInfo->NextReplicationFrameNum = FMath::Min(ConnectionActorInfo->NextReplicationFrameNum, ConnectionActorInfo->LastRepFrameNum + NewPeriodFrame);
+			}
 		}
 	}
 }
@@ -6444,6 +6699,11 @@ void UReplicationGraphNode_GridSpatialization2D::GatherActorListsForConnection(c
 		}
 	}
 #endif // WITH_SERVER_CODE
+}
+
+bool UReplicationGraphNode_GridSpatialization2D::ContainsSpatializedActor(const FActorRepListType& Actor) const
+{
+	return StaticSpatializedActors.Contains(Actor) || DynamicSpatializedActors.Contains(Actor);
 }
 
 void UReplicationGraphNode_GridSpatialization2D::NotifyActorCullDistChange(AActor* Actor, FGlobalActorReplicationInfo& GlobalInfo, float OldDist)

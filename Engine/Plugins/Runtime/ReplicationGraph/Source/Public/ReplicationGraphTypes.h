@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/StaticArray.h"
+#include "Misc/Optional.h"
 #include "GameFramework/WorldSettings.h"
 #include "Net/DataBunch.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -1108,6 +1109,34 @@ struct TClassMap
 		return GetClassInfoForNewClass_r(ObjKey, Class);
 	}
 
+	/** Returns what Get would return for Class, without adding an entry for Class to the map. May run InitNewElement, which can have side effects of its own. */
+	TOptional<ValueType> Resolve(UClass* Class) const
+	{
+		if (const ValueType* Ptr = Map.Find(FObjectKey(Class)))
+		{
+			return *Ptr;
+		}
+
+		if (InitNewElement)
+		{
+			ValueType NewValue;
+			if (InitNewElement(Class, NewValue))
+			{
+				return NewValue;
+			}
+		}
+
+		for (const UClass* SuperClass = Class ? Class->GetSuperClass() : nullptr; SuperClass; SuperClass = SuperClass->GetSuperClass())
+		{
+			if (const ValueType* Ptr = Map.Find(FObjectKey(SuperClass)))
+			{
+				return *Ptr;
+			}
+		}
+
+		return {};
+	}
+
 	/** Just finds element. Does not climb class hierarchy is explicit entry is not found. */
 	const ValueType* FindWithoutClassRecursion(UClass* Class) const
 	{
@@ -1268,6 +1297,9 @@ struct FGlobalActorReplicationInfoMap
 	
 	/** Returns ClassInfo for a given class. */
 	inline FClassReplicationInfo& GetClassInfo(UClass* Class) { return ClassMap.GetChecked(Class); }
+
+	/** Returns the ClassInfo GetClassInfo would return, without caching it for Class. May run the init function from SetInitClassInfoFunc. */
+	inline TOptional<FClassReplicationInfo> ResolveClassInfo(UClass* Class) const { return ClassMap.Resolve(Class); }
 
 	/** Sets class info for a given class and its derived classes if desired. Call this in your Replication Graphs setup */
 	inline void SetClassInfo(UClass* InClass, const FClassReplicationInfo& Info) {	ClassMap.Set(InClass, Info); }
