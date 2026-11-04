@@ -804,7 +804,7 @@ namespace UE::AnimGen::Editor
 
 		// Update UI Control Objects
 
-		if (Controller->TrainingSettings->ControlObject.ObservationObject.IsValid() && CharacterNum > 0)
+		if (!Controller->TrainingSettings->ControlSets.IsEmpty() && CharacterNum > 0)
 		{
 			TArray<TSharedPtr<FControlObjectTreeElement>>& ControlObjectTreeElements = EditorToolKit->ControlObjectWidget->GetTreeElementsRef();
 
@@ -823,10 +823,12 @@ namespace UE::AnimGen::Editor
 				const int32 FlatIndex = Controller->TrainingSettings->ControlSets[CharacterControlSetIndices[CharacterIdx]].Data->FrameRangeSet.GetEntryRangeOffset(
 					CharacterControlSetEntries[CharacterIdx], CharacterControlSetRanges[CharacterIdx]) + CharacterControlSetFrames[CharacterIdx];
 
+				const UE::AnimGen::FControlSetData& ControlSetData = *Controller->TrainingSettings->ControlSets[CharacterControlSetIndices[CharacterIdx]].Data;
+
 				bRefreshControlUI |= Controller::Private::UpdateControlObjectTreeElement(
 					ControlObjectTreeElements[CharacterIdx],
-					Controller->TrainingSettings->ControlObject.ObservationObject->Object,
-					Controller->TrainingSettings->ControlSets[CharacterControlSetIndices[CharacterIdx]].Data->Controls[FlatIndex].ObjectElement);
+					ControlSetData.ControlObjects[FlatIndex].ObservationObject->Object,
+					ControlSetData.ControlElements[FlatIndex].ObjectElement);
 
 				ControlObjectTreeElements[CharacterIdx]->Color = Controller->TrainingSettings->QueryEntries[ActiveRanges[CharacterIdx]]->Color;
 			}
@@ -1080,11 +1082,13 @@ namespace UE::AnimGen::Editor
 
 					PoseState.PoseIdx = CharacterIdx;
 
+					const UE::AnimGen::FControlSetData& ControlSetData = *ToolKit->Controller->TrainingSettings->ControlSets[CharacterControlSetIndices[CharacterIdx]].Data;
+
 					TrainingBehavior->DrawDebugControl(
 						FDebugDrawer::MakeDebugDrawer(PDI),
 						FDebugDrawer::MakeDebugDrawer(static_cast<AnimDatabase::Editor::FViewportClient*>(Viewport->GetClient())->GetOrMakeDebugDrawBuffer()),
-						ToolKit->Controller->TrainingSettings->ControlObject,
-						ToolKit->Controller->TrainingSettings->ControlSets[CharacterControlSetIndices[CharacterIdx]].Data->Controls[FlatIndex],
+						ControlSetData.ControlObjects[FlatIndex],
+						ControlSetData.ControlElements[FlatIndex],
 						PoseState,
 						TrainingDatabase,
 						TrainingAutoEncoder,

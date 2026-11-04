@@ -481,7 +481,7 @@ DECLARE_MULTICAST_DELEGATE(FAnimDatabaseOnSkeletonChanged);
  * The number of "Sequences" in this database (as returned by GetSequenceNum()) will be two times the number of entries in "Entries" when the mirror
  * data table is present and valid, otherwise it will be the same as the number of entries.
  */
-UCLASS(MinimalAPI, BlueprintType, Category = "Animation", meta = (DisplayName = "Animation Database"))
+UCLASS(MinimalAPI, BlueprintType, Category = "Animation", meta = (DisplayName = "Animation Database"), HideCategories = (Settings, Query))
 class UAnimDatabase : public UDataAsset
 {
 	GENERATED_BODY()
@@ -830,11 +830,11 @@ public:
 public:
 
 	/** Editor-only object containing the viewport settings for the editor window */
-	UPROPERTY(Instanced)
+	UPROPERTY(Instanced, EditAnywhere, Category = "Settings")
 	TObjectPtr<UAnimDatabaseViewportSettings> ViewportSettings;
 
 	/** Editor-only object containing the query state for the editor window */
-	UPROPERTY(Instanced)
+	UPROPERTY(Instanced, EditAnywhere, Category = "Query")
 	TObjectPtr<UAnimDatabaseQuery> Query;
 
 #endif

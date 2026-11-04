@@ -2727,7 +2727,13 @@ int32 UAnimDatabase::FindBoneIndex(const FName BoneName) const
 
 FName UAnimDatabase::GetBoneName(const int32 BoneIndex) const
 {
-	return Skeleton ? Skeleton->GetReferenceSkeleton().GetBoneName(BoneIndex) : NAME_None;
+	if (BoneIndex < 0 || BoneIndex >= GetBoneNum())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "GetBoneName: Invalid Bone Index {BoneIndex}.", BoneIndex);
+		return NAME_None;
+	}
+
+	return Skeleton->GetReferenceSkeleton().GetBoneName(BoneIndex);
 }
 
 void UAnimDatabase::GetBoneNames(TArray<FName>& OutBoneNames) const
@@ -3086,7 +3092,7 @@ void UAnimDatabase::GetRootLocation(const TLearningArrayView<1, FVector> OutLoca
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
 
-	if (AnimSequence->GetSamplingFrameRate() == FrameRate) // Sequence has the same frame rate as database
+	if (AnimSequence->GetSamplingFrameRate().IsMultipleOf(FrameRate) && AnimSequence->GetSamplingFrameRate().IsFactorOf(FrameRate)) // Sequence has the same frame rate as database
 	{
 		UE::AnimDatabase::Private::ExtractRootLocations(OutLocations, AnimSequence, FrameStart, MirrorDataTableObject, bIsMirrored);
 		return;
@@ -3127,7 +3133,7 @@ void UAnimDatabase::GetRootRotation(const TLearningArrayView<1, FQuat4f> OutRota
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
 
-	if (AnimSequence->GetSamplingFrameRate() == FrameRate) // Sequence has the same frame rate as database
+	if (AnimSequence->GetSamplingFrameRate().IsMultipleOf(FrameRate) && AnimSequence->GetSamplingFrameRate().IsFactorOf(FrameRate)) // Sequence has the same frame rate as database
 	{
 		UE::AnimDatabase::Private::ExtractRootRotations(OutRotations, AnimSequence, FrameStart, MirrorDataTableObject, bIsMirrored);
 		return;
@@ -3168,7 +3174,7 @@ void UAnimDatabase::GetRootDirection(const TLearningArrayView<1, FVector3f> OutD
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
 
-	if (AnimSequence->GetSamplingFrameRate() == FrameRate)
+	if (AnimSequence->GetSamplingFrameRate().IsMultipleOf(FrameRate) && AnimSequence->GetSamplingFrameRate().IsFactorOf(FrameRate))
 	{
 		UE::AnimDatabase::Private::ExtractRootDirections(OutDirections, AnimSequence, FrameStart, MirrorDataTableObject, bIsMirrored, ForwardVector);
 		return;
@@ -3386,7 +3392,7 @@ void UAnimDatabase::GetCurveActiveData(
 	const UMirrorDataTable* MirrorDataTableObject = GetMirrorDataTable();
 	const bool bIsMirrored = GetIsMirrored(SequenceIdx);
 
-	if (AnimSequence->GetSamplingFrameRate() == FrameRate)
+	if (AnimSequence->GetSamplingFrameRate().IsMultipleOf(FrameRate) && AnimSequence->GetSamplingFrameRate().IsFactorOf(FrameRate))
 	{
 		UE::AnimDatabase::Private::ExtractCurveActiveData(OutCurveActive, AnimSequence, FrameStart, MirrorDataTableObject, bIsMirrored, CurveNames);
 		return;
@@ -4956,9 +4962,11 @@ void UAnimDatabaseLibrary::DatabaseImportNotifies(UAnimDatabase* Database, const
 		{
 			const int32 Numerator = FrameRate->GetIntegerField(TEXT("Numerator"));
 			const int32 Denominator = FrameRate->GetIntegerField(TEXT("Denominator"));
+			const FFrameRate ImportFrameRate(Numerator, Denominator);
 
-			if (Numerator != Database->GetFrameRate().Numerator ||
-				Denominator != Database->GetFrameRate().Denominator)
+			if (Numerator <= 0 || Denominator <= 0 ||
+				!ImportFrameRate.IsMultipleOf(Database->GetFrameRate()) ||
+				!ImportFrameRate.IsFactorOf(Database->GetFrameRate()))
 			{
 				UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportNotifies: FrameRate doesn't match. Got {Num0}/{Denom0}, expected {Num1}/{Denom1}.",
 					Numerator, Denominator, Database->GetFrameRate().Numerator, Database->GetFrameRate().Denominator);
@@ -5554,9 +5562,11 @@ void UAnimDatabaseLibrary::DatabaseImportStringAnnotations(UAnimDatabase* Databa
 		int32 Numerator = 0, Denominator = 0;
 		(*FrameRate)->TryGetNumberField(TEXT("Numerator"), Numerator);
 		(*FrameRate)->TryGetNumberField(TEXT("Denominator"), Denominator);
+		const FFrameRate ImportFrameRate(Numerator, Denominator);
 
-		if (Numerator != Database->GetFrameRate().Numerator ||
-			Denominator != Database->GetFrameRate().Denominator)
+		if (Numerator <= 0 || Denominator <= 0 ||
+			!ImportFrameRate.IsMultipleOf(Database->GetFrameRate()) ||
+			!ImportFrameRate.IsFactorOf(Database->GetFrameRate()))
 		{
 			UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportStringAnnotations: FrameRate doesn't match. Got {Num0}/{Denom0}, expected {Num1}/{Denom1}.",
 				Numerator, Denominator, Database->GetFrameRate().Numerator, Database->GetFrameRate().Denominator);
@@ -6102,6 +6112,14 @@ void UAnimDatabaseLibrary::DatabaseImportFromBVH(UAnimDatabase* Database, const 
 
 			if (!ensure(FrameIdx == FrameNum && FrameNum > 0)) { continue; }
 
+			// Frame intervals longer than two seconds round to a zero frame-rate numerator which cannot be compared or used to create the asset
+			const FFrameRate AnimFrameRate = FFrameRate(FMath::RoundToInt(1.0f / FMath::Max(FrameTime, UE_SMALL_NUMBER)), 1);
+			if (AnimFrameRate.Numerator <= 0)
+			{
+				UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportFromBVH: File {File} has an invalid Frame Time ({FrameTime}).", File, FrameTime);
+				continue;
+			}
+
 			const int32 BVHBoneNum = BoneNames.Num();
 
 			if (bRemoveRootAxesChangeRotation && BVHBoneNum > 0)
@@ -6201,8 +6219,7 @@ void UAnimDatabaseLibrary::DatabaseImportFromBVH(UAnimDatabase* Database, const 
 			FString AssetName = File;
 			AssetName.RemoveFromEnd(TEXT(".bvh"));
 
-			const FFrameRate AnimFrameRate = FFrameRate(FMath::RoundToInt(1.0f / FMath::Max(FrameTime, UE_SMALL_NUMBER)), 1);
-			if (AnimFrameRate != Database->GetFrameRate())
+			if (!AnimFrameRate.IsMultipleOf(Database->GetFrameRate()) || !AnimFrameRate.IsFactorOf(Database->GetFrameRate()))
 			{
 				UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportFromBVH: Animation FrameRate ({AnimNumerator}/{AnimDenominator}) does not match database ({DatabaseNumerator}/{DatabaseDenominator}).",
 					AnimFrameRate.Numerator, AnimFrameRate.Denominator, Database->GetFrameRate().Numerator, Database->GetFrameRate().Denominator);
@@ -7349,6 +7366,12 @@ void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews(UAnimDat
 #if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews);
 
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseSetLocalBoneTransformsFromArrayViews: Database is nullptr.");
+		return;
+	}
+
 	if (BoneNames.Num() != TransformFrameAttributes.Num())
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseSetLocalBoneTransformsFromArrayViews: Number of Bone Names and FrameAttributes must match. Got {Names} and {Attributes}.", BoneNames.Num(), TransformFrameAttributes.Num());
@@ -7359,6 +7382,12 @@ void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews(UAnimDat
 
 	for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
 	{
+		if (Database->FindBoneIndex(BoneNames[BoneIdx]) == INDEX_NONE)
+		{
+			UE_LOGFMT(LogAnimDatabase, Error, "DatabaseSetLocalBoneTransformsFromArrayViews: Could not find bone {BoneName}.", *BoneNames[BoneIdx].ToString());
+			return;
+		}
+
 		if (TransformFrameAttributes[BoneIdx].Type != EAnimDatabaseAttributeType::Transform)
 		{
 			UE_LOGFMT(LogAnimDatabase, Error, "DatabaseSetLocalBoneTransformsFromArrayViews: Incorrect FrameAttribute Type. Got {Type}. Expected Transform.", *UEnum::GetValueAsString(TransformFrameAttributes[BoneIdx].Type));
@@ -7440,7 +7469,7 @@ void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews(UAnimDat
 			{
 				FTransform3f FrameTransform = FTransform3f::Identity;
 
-				if (SequenceFrameRate != DatabaseFrameRate)
+				if (!SequenceFrameRate.IsMultipleOf(DatabaseFrameRate) || !SequenceFrameRate.IsFactorOf(DatabaseFrameRate))
 				{
 					const float Time = (StartFrame + FrameIdx) / FMath::Max(SequenceFrameRate.AsDecimal(), UE_SMALL_NUMBER);
 					UAnimDatabaseFrameAttributeLibrary::FrameAttributeSampleTransformFloat(FrameTransform, FilteredFrameAttribute, RangeSequenceIdx, Time, DatabaseFrameRate);
@@ -7485,9 +7514,25 @@ void UAnimDatabaseLibrary::DatabaseSetGlobalBoneTransformsFromArrayViews(UAnimDa
 
 	const int32 BoneNum = BoneNames.Num();
 
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseSetGlobalBoneTransformsFromArrayViews: Database is nullptr.");
+		return;
+	}
+
 	if (BoneNames.Num() != TransformFrameAttributes.Num())
 	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseSetGlobalBoneTransformsFromArrayViews: Number of Bone Names and FrameAttributes must match. Got {Names} and {Attributes}.", BoneNames.Num(), TransformFrameAttributes.Num());
 		return;
+	}
+
+	for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+	{
+		if (Database->FindBoneIndex(BoneNames[BoneIdx]) == INDEX_NONE)
+		{
+			UE_LOGFMT(LogAnimDatabase, Error, "DatabaseSetGlobalBoneTransformsFromArrayViews: Could not find bone {BoneName}.", *BoneNames[BoneIdx].ToString());
+			return;
+		}
 	}
 
 	TArray<FAnimDatabaseFrameAttribute> LocalTransforms;
@@ -7525,6 +7570,12 @@ void UAnimDatabaseLibrary::DatabaseResetBoneTransformsFromArrayViews(UAnimDataba
 {
 #if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseResetBoneTransformsFromArrayViews);
+
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseResetBoneTransformsFromArrayViews: Database is nullptr.");
+		return;
+	}
 
 	const int32 BoneNum = BoneNames.Num();
 
@@ -7779,7 +7830,7 @@ void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const
 
 		const FFrameRate SequenceFrameRate = RangeAnimSequence->GetSamplingFrameRate();
 
-		if (SequenceFrameRate != DatabaseFrameRate)
+		if (!SequenceFrameRate.IsMultipleOf(DatabaseFrameRate) || !SequenceFrameRate.IsFactorOf(DatabaseFrameRate))
 		{
 			UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseModifyPoseData: Skipping AnimSequence '{Sequence}' because its FrameRate ({SequenceNumerator}/{SequenceDenominator}) does not match the FrameRate of the AnimDatabase ({DatabaseNumerator}/{DatabaseDenominator}).",
 				RangeAnimSequence->GetName(),
@@ -7866,6 +7917,12 @@ void UAnimDatabaseLibrary::DatabasePatchRanges(UAnimDatabase* Database, const FA
 
 	if (!Database) { return; }
 
+	if (UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneIndices, Database->GetBoneNum()))
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabasePatchRanges: Invalid Bone Index.");
+		return;
+	}
+
 	DatabaseModifyPoseData(Database, FrameRanges, {}, {}, [Database, bApplyToRoot , &BoneIndices](const UE::AnimDatabase::FPoseDataView& InOutPoseData)
 		{
 			UE::AnimDatabase::PoseData::PatchInterpolate(InOutPoseData, Database->GetFrameRate(), bApplyToRoot, BoneIndices);
@@ -7918,7 +7975,8 @@ void UAnimDatabaseLibrary::DatabaseRemoveFootGroundPenetration(UAnimDatabase* Da
 		LeftHipBoneIndex == INDEX_NONE || RightHipBoneIndex == INDEX_NONE ||
 		LeftPelvisBoneIndex == INDEX_NONE || RightPelvisBoneIndex == INDEX_NONE)
 	{
-		return; 
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseRemoveFootGroundPenetration: Could not find bones {LeftToe} and {RightToe}, or they do not have four ancestor bones.", *LeftToeBone.ToString(), *RightToeBone.ToString());
+		return;
 	}
 
 	UE::AnimDatabase::PoseData::ContactPinning::FContactPinningSettings ContactSettings;
@@ -8011,6 +8069,7 @@ void UAnimDatabaseLibrary::DatabaseRemoveFootSliding(UAnimDatabase* Database, co
 		LeftHipBoneIndex == INDEX_NONE || RightHipBoneIndex == INDEX_NONE ||
 		LeftPelvisBoneIndex == INDEX_NONE || RightPelvisBoneIndex == INDEX_NONE)
 	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseRemoveFootSliding: Could not find bones {LeftToe} and {RightToe}, or they do not have four ancestor bones.", *LeftToeBone.ToString(), *RightToeBone.ToString());
 		return;
 	}
 

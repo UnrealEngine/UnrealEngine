@@ -2208,12 +2208,14 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalFrameAttributesFromArrayVi
 		return;
 	}
 
-	if (UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneLocationIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneRotationIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneScaleIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneLinearVelocityIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneAngularVelocityIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneScalarVelocityIndices))
+	const int32 DatabaseBoneNum = Database->GetBoneNum();
+
+	if (UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneLocationIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneRotationIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneScaleIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneLinearVelocityIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneAngularVelocityIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneScalarVelocityIndices, DatabaseBoneNum))
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneLocalFrameAttributesFromArrayViews: Invalid Bone Index.");
 		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutLocationFrameAttributes, FAnimDatabaseFrameAttribute());
@@ -2576,6 +2578,20 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalTransformFrameAttributesFr
 		return;
 	}
 
+	if (UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneIndices, Database->GetBoneNum()))
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneLocalTransformFrameAttributesFromArrayViews: Invalid Bone Index.");
+		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutTransformFrameAttributes, FAnimDatabaseFrameAttribute());
+		return;
+	}
+
+	if (!UE::AnimDatabase::Math::BoneIndicesAreSortedAndUnique(BoneIndices))
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneLocalTransformFrameAttributesFromArrayViews: Bone Indices must be sorted and unique.");
+		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutTransformFrameAttributes, FAnimDatabaseFrameAttribute());
+		return;
+	}
+
 	const int32 BoneIndexNum = BoneIndices.Num();
 	const int32 TotalFrameNum = FrameRanges.FrameRangeSet->GetTotalFrameNum();
 
@@ -2583,13 +2599,6 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalTransformFrameAttributesFr
 
 	for (int32 BoneIdx = 0; BoneIdx < BoneIndexNum; BoneIdx++)
 	{
-		if (BoneIndices[BoneIdx] == INDEX_NONE)
-		{
-			UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneLocalTransformFrameAttributesFromArrayViews: Invalid Bone Index.");
-			UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutTransformFrameAttributes, FAnimDatabaseFrameAttribute());
-			return;
-		}
-
 		OutTransformFrameAttributes[BoneIdx] = MakeEmptyFrameAttribute();
 		OutTransformFrameAttributes[BoneIdx].Type = EAnimDatabaseAttributeType::Transform;
 		OutTransformFrameAttributes[BoneIdx].FrameAttribute->FrameRangeSet = *FrameRanges.FrameRangeSet;
@@ -2798,12 +2807,14 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributes(
 		return;
 	}
 
-	if (UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneLocationIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneRotationIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneScaleIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneLinearVelocityIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneAngularVelocityIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneScalarVelocityIndices))
+	const int32 DatabaseBoneNum = Database->GetBoneNum();
+
+	if (UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneLocationIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneRotationIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneScaleIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneLinearVelocityIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneAngularVelocityIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneScalarVelocityIndices, DatabaseBoneNum))
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneGlobalFrameAttributes: Invalid Bone Indices.");
 		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutLocationFrameAttributes, FAnimDatabaseFrameAttribute());
@@ -2991,12 +3002,14 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributesFromArrayV
 		return;
 	}
 
-	if (UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneLocationIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneRotationIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneScaleIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneLinearVelocityIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneAngularVelocityIndices) ||
-		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneScalarVelocityIndices))
+	const int32 DatabaseBoneNum = Database->GetBoneNum();
+
+	if (UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneLocationIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneRotationIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneScaleIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneLinearVelocityIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneAngularVelocityIndices, DatabaseBoneNum) ||
+		UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneScalarVelocityIndices, DatabaseBoneNum))
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneGlobalFrameAttributesFromArrayViews: Invalid Bone Indices.");
 		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutLocationFrameAttributes, FAnimDatabaseFrameAttribute());
@@ -3329,7 +3342,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalFrameAttributesFromArrayV
 		return;
 	}
 
-	if (UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneIndices))
+	if (UE::AnimDatabase::Math::AnyBoneIndicesInvalid(BoneIndices, Database->GetBoneNum()))
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneGlobalFrameAttributesFromArrayViews: Invalid Bone Indices.");
 		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutTransformFrameAttributes, FAnimDatabaseFrameAttribute());

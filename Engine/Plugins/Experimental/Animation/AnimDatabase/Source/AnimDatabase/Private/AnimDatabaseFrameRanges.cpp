@@ -1395,7 +1395,7 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFra
 
 		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
 		{
-			if (AnimSequence->GetSamplingFrameRate() == FrameRate)
+			if (AnimSequence->GetSamplingFrameRate().IsMultipleOf(FrameRate) && AnimSequence->GetSamplingFrameRate().IsFactorOf(FrameRate))
 			{
 				Out.FrameRangeSet->AddEntry(
 					SequenceIdx,
@@ -1433,7 +1433,7 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNot
 
 		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
 		{
-			if (AnimSequence->GetSamplingFrameRate() != FrameRate)
+			if (!AnimSequence->GetSamplingFrameRate().IsMultipleOf(FrameRate) || !AnimSequence->GetSamplingFrameRate().IsFactorOf(FrameRate))
 			{
 				Out.FrameRangeSet->AddEntry(
 					SequenceIdx,

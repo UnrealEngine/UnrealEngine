@@ -12,6 +12,13 @@
 
 #include "Engine/DataAsset.h"
 
+#if WITH_EDITOR
+#include "LearningSharedMemory.h"
+#include "LearningTrainer.h"
+#include "Containers/Ticker.h"
+#include "Framework/Notifications/NotificationManager.h"
+#endif
+
 #include "AnimGenController.generated.h"
 
 #define UE_API ANIMGEN_API
@@ -26,8 +33,25 @@ namespace UE::AnimDatabase::Editor
 	struct FQueryEntry;
 }
 
+namespace UE::AnimGen::Controller
+{
+	/** Number of poses the controller networks predict as a single block */
+	constexpr int32 PredictedPoseNum = 4;
+
+	/**
+	 * How many frames into the future each pose of the predicted block lies.
+	 *
+	 * The spacing doubles so that a small block covers a long horizon, with the final entry setting how far ahead the controller can see. Poses between
+	 * these offsets are recovered by interpolating the block, both when producing each frame at runtime and when the trainer rolls the networks forward.
+	 */
+	constexpr int32 PredictedPoseFrameOffsets[PredictedPoseNum] = { 1, 2, 4, 8 };
+
+	/** Number of frames ahead the last pose of the predicted block lies, i.e. how far ahead the controller can see */
+	constexpr int32 PredictedPoseHorizonInFrames = PredictedPoseFrameOffsets[PredictedPoseNum - 1];
+}
+
 /** Class containing all the UAnimGenController Editor window viewport settings */
-UCLASS()
+UCLASS(BlueprintType)
 class UAnimGenControllerViewportSettings : public UObject
 {
 	GENERATED_BODY()
@@ -231,7 +255,7 @@ public:
 };
 
 /** Class containing all the UAnimGenController Editor window training settings */
-UCLASS()
+UCLASS(BlueprintType)
 class UAnimGenControllerTrainingSettings : public UObject
 {
 	GENERATED_BODY()
@@ -293,10 +317,7 @@ public:
 	/** Current Control Schema Element */
 	FAnimGenControlSchemaElement ControlSchemaElement;
 
-	/** Current Control Object */
-	FAnimGenControlObject ControlObject;
-
-	/** Current Control Sets */
+	/** Current Control Sets. Each control set contains the control objects for the frames it covers */
 	TArray<FAnimGenControlSet> ControlSets;
 
 	/** List of UI entries for the current query */
@@ -413,11 +434,20 @@ public:
 	int32 BatchSize = 512;
 
 	/**
-	 * The scale of noise to apply to the pose encoding during training. Larger values may allow the character to transition better between 
+	 * The scale of noise to apply to the pose encoding at the start of training. The pose noise scale is linearly interpolated from this value
+	 * down to MinPoseNoiseScale over the course of training. Larger values may allow the character to transition better between motions at the
+	 * expense of making the result more noisy with less motion fidelity.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.0"))
+	float MaxPoseNoiseScale = 0.25f;
+
+	/**
+	 * The scale of noise to apply to the pose encoding at the end of training. The pose noise scale is linearly interpolated from
+	 * MaxPoseNoiseScale down to this value over the course of training. Larger values may allow the character to transition better between
 	 * motions at the expense of making the result more noisy with less motion fidelity.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.0"))
-	float PoseNoiseScale = 0.1f;
+	float MinPoseNoiseScale = 0.1f;
 
 	/**
 	 * Rate at which to sample random previous poses during training. Setting this to a value larger than zero can greatly help the character 
@@ -464,12 +494,90 @@ public:
 };
 
 /**
+ * Editor-only object which owns the training process for a UAnimGenController. It lives on the asset itself, so training can be
+ * started, stopped and queried from Blueprint or Python, and keeps running if the asset editor is closed.
+ */
+UCLASS(MinimalAPI, BlueprintType)
+class UAnimGenControllerTrainer : public UAnimGenTrainer
+{
+	GENERATED_BODY()
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void StartTraining() override;
+	UE_API virtual void StopTraining() override;
+	UE_API virtual bool IsTraining() const override;
+	UE_API virtual int32 GetTrainingProcessNum() const override;
+	UE_API virtual FText GetTrainingProcessName(const int32 ProcessIdx = 0) const override;
+	UE_API virtual EAnimGenTrainingStatus GetTrainingStatus(const int32 ProcessIdx = 0) const override;
+	UE_API virtual FText GetErrorMessage() const override;
+	UE_API virtual int32 GetIteration(const int32 ProcessIdx = 0) const override;
+	UE_API virtual int32 GetMaxIterations(const int32 ProcessIdx = 0) const override;
+	UE_API virtual float GetTrainingLoss(const int32 ProcessIdx = 0) const override;
+	UE_API virtual bool GetEstimatedTimeRemaining(FTimespan& OutTimeRemaining, const int32 ProcessIdx = 0) const override;
+
+private:
+
+	/** Releases the training process and all shared memory, and stops polling */
+	void DoneTraining();
+
+	/** Polls the training process, copying any updated network weights into the asset. Called on tick while training is running. */
+	void UpdateTraining();
+
+private:
+
+	static constexpr int32 TrainControlExit = 0;
+	static constexpr int32 TrainControlTrainingIteration = 1;
+	static constexpr int32 TrainControlDistillIteration = 2;
+	static constexpr int32 TrainControlTrainingLoss = 3;
+	static constexpr int32 TrainControlDistillLoss = 4;
+	static constexpr int32 TrainControlControlEncoderNetworkUpdate = 5;
+	static constexpr int32 TrainControlLODNetworkUpdate = 6;
+	static constexpr int32 TrainControlNum = 7;
+
+	UE::Learning::TSharedMemoryArrayView<1, volatile int32> TrainProcessControls;
+
+	UE::Learning::TSharedMemoryArrayView<1, uint8> ControlEncoderNetworkData;
+	UE::Learning::TSharedMemoryArrayView<1, uint8> LOD0NetworkData;
+	UE::Learning::TSharedMemoryArrayView<1, uint8> LOD1NetworkData;
+	UE::Learning::TSharedMemoryArrayView<1, uint8> LOD2NetworkData;
+
+	UE::Learning::TSharedMemoryArrayView<1, int32> RangeControlStarts;
+	UE::Learning::TSharedMemoryArrayView<1, int32> RangeEncodedStarts;
+	UE::Learning::TSharedMemoryArrayView<1, int32> RangeLengths;
+
+	UE::Learning::TSharedMemoryArrayView<2, float> ControlVectors;
+	UE::Learning::TSharedMemoryArrayView<2, float> EncodedVectors;
+
+	bool bTrainingRunning = false;
+	UE::Learning::FSubprocess TrainProcess;
+	int32 TrainingIteration = 0;
+	int32 DistillIteration = 0;
+	int32 MaxTrainingIterations = 0;
+	int32 MaxDistillIterations = 0;
+	FText ErrorMessage;
+	FProgressNotificationHandle TrainingProgressNotification;
+	FProgressNotificationHandle DistillProgressNotification;
+	int32 StartTrainingTimeIteration = -1;
+	int32 StartDistillTimeIteration = -1;
+	FDateTime StartTrainingTime;
+	FDateTime StartDistillTime;
+
+	FTSTicker::FDelegateHandle TickerHandle;
+
+#endif
+};
+
+
+/**
  * The Controller class represents a trained character controller that uses flow-matching and a neural-network to auto-regressively produce the 
  * character's pose frame by frame.
  * 
  * A controller is always implicitly linked to a behavior which it was trained on - and input to the controller will be provided via the behavior.
  */
-UCLASS(Blueprintable, BlueprintType)
+UCLASS(Blueprintable, BlueprintType, HideCategories = (Settings, Trainer))
 class UAnimGenController : public UDataAsset
 {
 	GENERATED_BODY()
@@ -616,12 +724,33 @@ public:
 public:
 
 	/** Editor-only object containing the training settings for the editor window */
-	UPROPERTY(Instanced)
+	UPROPERTY(Instanced, EditAnywhere, Category = "Settings")
 	TObjectPtr<UAnimGenControllerTrainingSettings> TrainingSettings;
 
 	/** Editor-only object containing the viewport settings for the editor window */
-	UPROPERTY(Instanced)
+	UPROPERTY(Instanced, EditAnywhere, Category = "Settings")
 	TObjectPtr<UAnimGenControllerViewportSettings> ViewportSettings;
+
+	/** Editor-only object which owns the training process. Transient as it only holds the state of a running training process. */
+	UPROPERTY(Transient, EditAnywhere, Category = "Trainer")
+	TObjectPtr<UAnimGenControllerTrainer> Trainer;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	/** Stops any training, since undo/redo may have reverted the networks and data the trainer is writing into */
+	UE_API virtual void PostEditUndo() override;
+
+	/** Gets the settings used when training this Controller */
+	UFUNCTION(BlueprintPure, Category = "AnimGen")
+	UE_API UAnimGenControllerTrainingSettings* GetTrainingSettings() const;
+
+	/** Gets the object used to start, stop and query training of this Controller */
+	UFUNCTION(BlueprintPure, Category = "AnimGen")
+	UE_API UAnimGenControllerTrainer* GetTrainer() const;
 
 #endif
 };

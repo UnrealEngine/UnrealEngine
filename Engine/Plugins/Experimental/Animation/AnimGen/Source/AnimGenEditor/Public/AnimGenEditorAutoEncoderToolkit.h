@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "TickableEditorObject.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Misc/NotifyHook.h"
 #include "Styling/AppStyle.h"
@@ -62,7 +61,6 @@ namespace UE::AnimDatabase::Editor
 
 namespace UE::AnimGen::Editor
 {
-	struct FAutoEncoderTrainingModel;
 
 	/** Details customization used to render the appropriate UI for the UAnimGenAutoEncoderTrainingSettings object */
 	class FAutoEncoderTrainingSettingsDetails : public IDetailCustomization
@@ -98,7 +96,7 @@ namespace UE::AnimGen::Editor
 		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 	};
 
-	class FAutoEncoderToolkit : public FAssetEditorToolkit, public FTickableEditorObject
+	class FAutoEncoderToolkit : public FAssetEditorToolkit
 	{
 	public:
 
@@ -115,11 +113,6 @@ namespace UE::AnimGen::Editor
 		/** Reconstruct the timeline widget. This can be used for when new ranges are selected. */
 		void ReconstructTimelineWidget();
 
-		/** Begin FTickableEditorObject interface */
-		virtual void Tick(float DeltaTime) override;
-		virtual TStatId GetStatId() const override;
-		/** End FTickableEditorObject interface */
-
 		/** We keep a pointer to the autoencoder asset. We assume this will out-live the editor toolkit. */
 		UAnimGenAutoEncoder* AutoEncoder = nullptr;
 
@@ -128,9 +121,6 @@ namespace UE::AnimGen::Editor
 
 		/** Model for the tracks Widget */
 		TSharedPtr<AnimDatabase::Editor::FTimelineTracksModel> TracksModel;
-
-		/** AutoEncoder Training model */
-		TSharedPtr<FAutoEncoderTrainingModel> TrainingModel;
 
 		/** Preview Scene for the viewport Widget */
 		TSharedPtr<AnimDatabase::Editor::FPreviewScene> PreviewScene;

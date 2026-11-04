@@ -1154,6 +1154,9 @@ namespace UE::AnimDatabase::Math
 
 	UE_API bool AnyBoneIndicesInvalid(const UE::Learning::FIndexSet Indices);
 
+	/** Returns true if any of the indices are outside of the range [0, BoneNum) */
+	UE_API bool AnyBoneIndicesInvalid(const UE::Learning::FIndexSet Indices, const int32 BoneNum);
+
 	UE_API bool BoneIndicesAreSortedAndUnique(const UE::Learning::FIndexSet Indices);
 
 	UE_API int32 BoneAscendantsInclusiveNum(
