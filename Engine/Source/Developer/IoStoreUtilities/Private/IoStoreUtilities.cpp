@@ -5460,6 +5460,14 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 				GlobalContainerSettings.SigningKey = Arguments.KeyChain.GetSigningKey();
 				GlobalContainerSettings.ContainerFlags |= EIoContainerFlags::Signed;
 			}
+			// -CompressGlobalContainer compresses the global container (its ScriptObjects chunk is otherwise stored raw) like any
+			// compressed container, with the writer's compression method and level. The runtime reads that chunk only for script
+			// import debugging, through the ordinary IoDispatcher path, which decodes compressed containers' blocks.
+			if (FParse::Param(FCommandLine::Get(), TEXT("CompressGlobalContainer")))
+			{
+				GlobalContainerSettings.ContainerFlags |= EIoContainerFlags::Compressed;
+				UE_LOGF(LogIoStore, Display, "Compressing the global container");
+			}
 			GlobalIoStoreWriter = IoStoreWriterContext->CreateContainer(*Arguments.GlobalContainerPath, GlobalContainerSettings);
 			GlobalIoStoreWriter->SetReferenceChunkDatabase(ChunkDatabase, PatchInPlaceChunkDatabase);
 			IoStoreWriters.Add(GlobalIoStoreWriter);
@@ -10546,6 +10554,29 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 			UE_LOGF(LogIoStore, Display, "Selected Oodle level %d (%ls) from command line for shaders", (int)Arguments.ShaderOodleLevel, FOodleDataCompression::ECompressionLevelToString(Arguments.ShaderOodleLevel));
 		}
 		
+	}
+
+	// -ShaderGroupsBySimilarity=<Global bytes>[,<other bytes>] (a single value applies to every library): shader groups by
+	// similarity instead of by the shader maps that load them (IoStoreShaderLibraryProcessor.cpp).
+	FString ShaderGroupsBySimilarity;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ShaderGroupsBySimilarity="), ShaderGroupsBySimilarity, /*bShouldStopOnSeparator*/ false))
+	{
+		FString GlobalBytes, OtherBytes;
+		if (!ShaderGroupsBySimilarity.Split(TEXT(","), &GlobalBytes, &OtherBytes))
+		{
+			GlobalBytes = OtherBytes = ShaderGroupsBySimilarity;
+		}
+		GlobalBytes.TrimStartAndEndInline();
+		OtherBytes.TrimStartAndEndInline();
+		if (!GlobalBytes.IsNumeric() || !OtherBytes.IsNumeric() || GlobalBytes.Contains(TEXT(".")) || OtherBytes.Contains(TEXT(".")))
+		{
+			UE_LOGF(LogIoStore, Error, "-ShaderGroupsBySimilarity=%ls: expected <Global bytes>[,<other bytes>]", *ShaderGroupsBySimilarity);
+			return -1;
+		}
+		Arguments.ShaderSimilarityGroupBytesGlobal = uint32(FMath::Clamp<int64>(FCString::Atoi64(*GlobalBytes), 0, (1ll << 30) - 1));
+		Arguments.ShaderSimilarityGroupBytesOther = uint32(FMath::Clamp<int64>(FCString::Atoi64(*OtherBytes), 0, (1ll << 30) - 1));
+		UE_LOGF(LogIoStore, Display, "Shader groups by similarity: at most %u bytes in the Global library, %u in the others",
+			Arguments.ShaderSimilarityGroupBytesGlobal, Arguments.ShaderSimilarityGroupBytesOther);
 	}
 
 	// Whether or not to write compressed asset sizes back to the asset registry.

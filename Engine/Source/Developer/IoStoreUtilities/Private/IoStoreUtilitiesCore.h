@@ -184,6 +184,12 @@ struct FIoStoreArguments
 	FOodleDataCompression::ECompressor ShaderOodleCompressor = FOodleDataCompression::ECompressor::Mermaid;
 	FOodleDataCompression::ECompressionLevel ShaderOodleLevel = FOodleDataCompression::ECompressionLevel::Normal;
 
+	// -ShaderGroupsBySimilarity=<Global bytes>[,<other bytes>] groups each shader library's shaders by similarity (their cook's
+	// stable keys: shader type, vertex factory, material, permutation) into groups of at most that many uncompressed bytes,
+	// instead of by the shader maps that load them. 0 (default) = the engine's grouping.
+	uint32 ShaderSimilarityGroupBytesGlobal = 0;
+	uint32 ShaderSimilarityGroupBytesOther = 0;
+
 	bool IsDLC() const
 	{
 		return DLCPluginPath.Len() > 0;

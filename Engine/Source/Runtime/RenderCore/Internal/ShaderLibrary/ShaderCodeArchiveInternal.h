@@ -76,4 +76,16 @@ namespace ShaderCodeArchive
 		const uint64 Hash = FShaderHash::HashBuffer(Input, sizeof(Input)).Hash;
 		return CreateIoChunkId(Hash, 0, EIoChunkType::ShaderCode);
 	}
+
+	/**
+	 * The chunk of a library's cold group table, which IoStoreShaderLibraryProcessor writes beside the library header when
+	 * -ShaderColdContainer moved the code of the groups its hot list never uses to another container: uint32 ColdGroupTableMagic,
+	 * uint32 the number of groups, then one bit per group (uint32 words, bit g % 32 of word g / 32 set = cold).
+	 */
+	static constexpr uint32 ColdGroupTableMagic = 0x444c4f43;	// "COLD"
+	inline FIoChunkId GetColdGroupTableChunkId(const FIoChunkId& LibraryChunkId)
+	{
+		static constexpr uint8 Name[16] = { 'S', 'h', 'a', 'd', 'e', 'r', 'C', 'o', 'l', 'd', 'G', 'r', 'o', 'u', 'p', 's' };
+		return GetLibraryScopedShaderGroupChunkId(GetShaderCodeChunkId(Name), LibraryChunkId);
+	}
 } // namespace ShaderCodeArchive
