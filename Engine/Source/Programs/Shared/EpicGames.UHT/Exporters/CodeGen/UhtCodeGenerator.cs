@@ -71,6 +71,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		public readonly IUhtExportFactory Factory;
 		public UhtSession Session => Factory.Session;
+
+		/// <summary>
+		/// UCLASS, USTRUCT and UENUM source names that get no compiled-in registration (UHTTargetSettings.TypeDenyListFile), or null
+		/// </summary>
+		public IReadOnlySet<string>? TypeDenyList { get; }
+
+		/// <summary>
+		/// Function names that keep their reflection data besides events, RPCs, exec, delegate and Verse functions
+		/// (UHTTargetSettings.FunctionKeepListFile), or null when every function keeps it
+		/// </summary>
+		public IReadOnlySet<string>? FunctionKeepList { get; }
+
 		public UhtScriptStruct? FastArraySerializer { get; set; } = null;
 
 		private UhtCodeGenerator(IUhtExportFactory factory)
@@ -84,6 +96,36 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			ObjectInfos = new ObjectInfo[Factory.Session.ObjectTypeCount];
 			PackageInfos = new PackageInfo[Factory.Session.PackageTypeCount];
 			ModuleInfos = new ModuleInfo[Factory.Session.Manifest!.Modules.Count];
+			TypeDenyList = ReadNameList(Factory, Factory.Session.TargetSettings?.TypeDenyListFile);
+			FunctionKeepList = ReadNameList(Factory, Factory.Session.TargetSettings?.FunctionKeepListFile);
+		}
+
+		/// <summary>
+		/// Reads one of the target's name lists (one name per line, '#' starts a comment) and records it as an external
+		/// dependency, so that UnrealBuildTool runs UHT again when it changes. Null when the target names no file.
+		/// </summary>
+		private static HashSet<string>? ReadNameList(IUhtExportFactory factory, string? filePath)
+		{
+			if (String.IsNullOrEmpty(filePath))
+			{
+				return null;
+			}
+			if (!File.Exists(filePath))
+			{
+				throw new UhtException($"The target's name list '{filePath}' does not exist");
+			}
+			factory.AddExternalDependency(filePath);
+			HashSet<string> names = new(StringComparer.Ordinal);
+			foreach (string line in File.ReadAllLines(filePath))
+			{
+				int comment = line.IndexOf('#', StringComparison.Ordinal);
+				string name = (comment >= 0 ? line[..comment] : line).Trim();
+				if (name.Length > 0)
+				{
+					names.Add(name);
+				}
+			}
+			return names;
 		}
 
 		private void Generate()
