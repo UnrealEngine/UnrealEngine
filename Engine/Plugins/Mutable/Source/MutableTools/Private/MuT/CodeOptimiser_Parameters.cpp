@@ -1639,7 +1639,17 @@ namespace UE::Mutable::Private
 
     			return false;
     		}
-    		
+
+    	case EOpType::SK_COLLAPSEMESHSECTIONS:
+    		{
+    			// Sections are merged by material equality, so the material parameters below change the geometry.
+    			SubtreeRelevantParametersVisitorAST FullVisitor;
+    			FullVisitor.Run(Op);
+    			Parameters.Append(FullVisitor.Parameters);
+
+    			return false;
+    		}
+
     	default:
     		return SubtreeRelevantParametersVisitorAST::Visit(Op);
     	}

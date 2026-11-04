@@ -48,6 +48,7 @@ namespace UE::Mutable::Private
 	class NodeScalarSkeletalMeshObjectBreak;
 	class NodeMaterialSkeletalMeshBreak;
 	class NodeSkeletalMeshClampLODs;
+	class NodeSkeletalMeshCollapseMeshSections;
 	class NodeSkeletalMeshClipWithPrimitive;
 	class NodeSkeletalMeshClipWithSkeletalMesh;
 	class NodeImageObject;
@@ -1004,6 +1005,7 @@ namespace UE::Mutable::Private
 		void GenerateSkeletalMesh_ClipWithSkeletalMesh(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshClipWithSkeletalMesh*);
 		void GenerateSkeletalMesh_ClipWithPrimitive(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshClipWithPrimitive*);
 		void GenerateSkeletalMesh_ClampLODs(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshClampLODs*);
+		void GenerateSkeletalMesh_CollapseMeshSections(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshCollapseMeshSections*);
 
     	//-----------------------------------------------------------------------------------------
     	// Skeletal Mesh Object

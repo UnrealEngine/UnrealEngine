@@ -7477,30 +7477,34 @@ namespace UE::Mutable::Private
 						}
 						
 						Result->LODs.SetNum(NumLODs);
-							
+
+						// Material slots are also filled when streaming a LOD, since operations that read them must produce the
+						// same surfaces as the initial generation: SK_MERGE remaps clashing slot Ids into the surface Ids that
+						// streamed sections are matched by, SK_MATERIALMODIFY replaces slot materials, and SK_COLLAPSEMESHSECTIONS
+						// groups sections by them.
+						for (int32 MaterialIndex = 0; MaterialIndex < MaterialSlotMaterials.Num(); ++MaterialIndex)
+						{
+							const FOperation::ADDRESS MaterialAddress = MaterialSlotMaterials[MaterialIndex];
+
+							const FCacheAddress LazyMaterialAddress(MaterialAddress, 0, static_cast<FScheduledOp::EType>(Item.Type));
+
+							TVariant<FCacheAddress, TManagedPtr<const FMaterial>> LazyMaterial;
+							LazyMaterial.Set<FCacheAddress>(LazyMaterialAddress);
+
+							Result->MaterialSlotMaterials.Add(LazyMaterial);
+
+							const FOperation::CONSTANT_NAME MaterialNameIndex = MaterialSlotNames[MaterialIndex];
+							const FName& Name = Program.ConstantNames[MaterialNameIndex];
+							Result->MaterialSlotNames.Add(Name);
+
+							const uint32 Id = MaterialSlotIds[MaterialIndex];
+							Result->MaterialSlotIds.Add(Id);
+
+							Result->MaterialSlotUVChannelDensities.Add(MaterialSlotUVChannelDensities[MaterialIndex]);
+						}
+
 						if (bInitialGeneration)
 						{
-							for (int32 MaterialIndex = 0; MaterialIndex < MaterialSlotMaterials.Num(); ++MaterialIndex)
-							{
-								const FOperation::ADDRESS MaterialAddress = MaterialSlotMaterials[MaterialIndex];
-								
-								const FCacheAddress LazyMaterialAddress(MaterialAddress, 0, static_cast<FScheduledOp::EType>(Item.Type));
-
-								TVariant<FCacheAddress, TManagedPtr<const FMaterial>> LazyMaterial;
-								LazyMaterial.Set<FCacheAddress>(LazyMaterialAddress);
-
-								Result->MaterialSlotMaterials.Add(LazyMaterial);
-							
-								const FOperation::CONSTANT_NAME MaterialNameIndex = MaterialSlotNames[MaterialIndex];
-								const FName& Name = Program.ConstantNames[MaterialNameIndex];
-								Result->MaterialSlotNames.Add(Name);
-							
-								const uint32 Id = MaterialSlotIds[MaterialIndex];
-								Result->MaterialSlotIds.Add(Id);
-
-								Result->MaterialSlotUVChannelDensities.Add(MaterialSlotUVChannelDensities[MaterialIndex]);
-							}
-							
 							for (uint8 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)
 							{
 								const FOperation::ADDRESS LODAddress = LODs[LODIndex];
@@ -8551,6 +8555,393 @@ namespace UE::Mutable::Private
 				TManagedPtr<const FSkeletalMesh> Source = LoadSkeletalMesh(FScheduledOp::FromOpAndOptions(Args.Source, Item, SourceOptions));
 
 				StoreSkeletalMesh(Item, Source);
+				break;
+			}
+
+			default:
+				unimplemented();
+			}
+			break;
+		}
+
+		case EOpType::SK_COLLAPSEMESHSECTIONS:
+		{
+			MUTABLE_CPUPROFILER_SCOPE(SK_COLLAPSEMESHSECTIONS)
+
+			FOperation::FSkeletalMeshCollapseMeshSectionsArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshCollapseMeshSectionsArgs>(Item.At);
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				if (Args.Source)
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp(Args.Source, Item));
+				}
+				else
+				{
+					StoreSkeletalMesh(Item, nullptr);
+				}
+				break;
+			}
+			case 1:
+			{
+				TManagedPtr<const FSkeletalMesh> Source = LoadSkeletalMesh(FCacheAddress(Args.Source, Item));
+				if (!Source)
+				{
+					StoreSkeletalMesh(Item, nullptr);
+					break;
+				}
+
+				// Lazy materials have to be evaluated to compare them with the resolved ones, e.g., the materials
+				// of a Skeletal Mesh coming from a parameter. Slots with the same lazy address are the same material,
+				// so evaluation is skipped when there are not at least two different materials to compare.
+				TArray<FCacheAddress, TInlineAllocator<16>> DistinctLazyMaterials;
+				int32 NumResolvedMaterials = 0;
+				for (const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial : Source->MaterialSlotMaterials)
+				{
+					if (SlotMaterial.IsType<FCacheAddress>())
+					{
+						DistinctLazyMaterials.AddUnique(SlotMaterial.Get<FCacheAddress>());
+					}
+					else
+					{
+						++NumResolvedMaterials;
+					}
+				}
+
+				const bool bEvaluateMaterials = DistinctLazyMaterials.Num() + NumResolvedMaterials > 1;
+
+				TArray<FScheduledOp> Deps;
+				if (bEvaluateMaterials)
+				{
+					Deps.Reserve(DistinctLazyMaterials.Num());
+					for (const FCacheAddress& LazyMaterial : DistinctLazyMaterials)
+					{
+						Deps.Add(FScheduledOp(LazyMaterial));
+					}
+				}
+
+				const int32 HeapDataIndex = HeapData.Emplace();
+				HeapData[HeapDataIndex].Resource = MoveTemp(Source);
+
+				AddOp(FScheduledOp(Item.At, Item, bEvaluateMaterials ? 2 : 3, HeapDataIndex), Deps);
+				break;
+			}
+			case 2:
+			{
+				// Released from the heap data so that the mesh can be taken over instead of cloned.
+				FScheduledOpData& Data = HeapData[Item.CustomState];
+				TManagedPtr<const FSkeletalMesh> Source = StaticCastManagedPtr<const FSkeletalMesh>(Data.Resource);
+				Data.Resource = nullptr;
+
+				TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
+
+				// Each distinct address was scheduled once, so it is loaded once and shared with the slots that repeat it.
+				TArray<TPair<FCacheAddress, TManagedPtr<const FMaterial>>, TInlineAllocator<16>> LoadedMaterials;
+				for (TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial : Result->MaterialSlotMaterials)
+				{
+					if (SlotMaterial.IsType<FCacheAddress>())
+					{
+						const FCacheAddress LazyMaterial = SlotMaterial.Get<FCacheAddress>();
+
+						TPair<FCacheAddress, TManagedPtr<const FMaterial>>* LoadedMaterial = LoadedMaterials.FindByPredicate(
+							[&LazyMaterial](const TPair<FCacheAddress, TManagedPtr<const FMaterial>>& Loaded) { return Loaded.Key == LazyMaterial; });
+						if (!LoadedMaterial)
+						{
+							LoadedMaterial = &LoadedMaterials.Emplace_GetRef(LazyMaterial, LoadMaterial(LazyMaterial));
+						}
+
+						SlotMaterial.Set<TManagedPtr<const FMaterial>>(LoadedMaterial->Value);
+					}
+				}
+
+				// Materials are compared by their passthrough object, so it has to be loaded first.
+				TArray<UE::Tasks::FTask, TInlineAllocator<16>> PassthroughObjects;
+				for (const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial : Result->MaterialSlotMaterials)
+				{
+					if (const TManagedPtr<const FMaterial>& Material = SlotMaterial.Get<TManagedPtr<const FMaterial>>())
+					{
+						PassthroughObjects.Add(Material->PassthroughObject);
+					}
+				}
+
+				Data.Resource = Result;
+
+				AddOp(FScheduledOp(Item.At, Item, 3, Item.CustomState), PassthroughObjects);
+				break;
+			}
+			case 3:
+			{
+				// Released from the heap data so that the mesh is taken over when it already was in stage 2.
+				FScheduledOpData& Data = HeapData[Item.CustomState];
+				TManagedPtr<const FSkeletalMesh> Source = StaticCastManagedPtr<const FSkeletalMesh>(Data.Resource);
+				Data.Resource = nullptr;
+
+				TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
+
+				// Material slots are merged into the first slot that has the same material.
+				TMap<uint32, uint32> MergedSlotIdToSlotId;
+				TArray<int32, TInlineAllocator<16>> KeptSlotIndices;
+
+				const int32 NumMaterialSlots = Result->MaterialSlotMaterials.Num();
+				for (int32 SlotIndex = 0; SlotIndex < NumMaterialSlots; ++SlotIndex)
+				{
+					const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial = Result->MaterialSlotMaterials[SlotIndex];
+
+					int32 SameMaterialSlotIndex = INDEX_NONE;
+					for (const int32 KeptSlotIndex : KeptSlotIndices)
+					{
+						const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& KeptSlotMaterial = Result->MaterialSlotMaterials[KeptSlotIndex];
+
+						// Lazy materials are only left when there was at most one distinct material, so equal addresses
+						// are the only possible match.
+						if (SlotMaterial.IsType<FCacheAddress>() || KeptSlotMaterial.IsType<FCacheAddress>())
+						{
+							if (SlotMaterial.IsType<FCacheAddress>() && KeptSlotMaterial.IsType<FCacheAddress>()
+								&& SlotMaterial.Get<FCacheAddress>() == KeptSlotMaterial.Get<FCacheAddress>())
+							{
+								SameMaterialSlotIndex = KeptSlotIndex;
+								break;
+							}
+
+							continue;
+						}
+
+						const TManagedPtr<const FMaterial>& Material = SlotMaterial.Get<TManagedPtr<const FMaterial>>();
+						const TManagedPtr<const FMaterial>& KeptMaterial = KeptSlotMaterial.Get<TManagedPtr<const FMaterial>>();
+						if (Material == KeptMaterial)
+						{
+							SameMaterialSlotIndex = KeptSlotIndex;
+							break;
+						}
+
+						if (!Material || !KeptMaterial
+							|| !(Material->ImageParameters == KeptMaterial->ImageParameters)
+							|| !(Material->ColorParameters == KeptMaterial->ColorParameters)
+							|| !(Material->ScalarParameters == KeptMaterial->ScalarParameters))
+						{
+							continue;
+						}
+
+						// The loaded passthrough object identifies the material, since materials that wrap an already
+						// loaded object have no PassthroughId. The PassthroughId is only meaningful when there are no
+						// futures, i.e., at compile time.
+						bool bSamePassthroughObject;
+						if (Material->PassthroughObject.IsValid() && KeptMaterial->PassthroughObject.IsValid())
+						{
+							UE::Tasks::TTask<TStrongObjectPtr<UMaterialInterface>> PassthroughObject = Material->PassthroughObject;
+							UE::Tasks::TTask<TStrongObjectPtr<UMaterialInterface>> KeptPassthroughObject = KeptMaterial->PassthroughObject;
+
+							bSamePassthroughObject = PassthroughObject.GetResult().Get() == KeptPassthroughObject.GetResult().Get();
+						}
+						else
+						{
+							bSamePassthroughObject = !Material->PassthroughObject.IsValid()
+								&& !KeptMaterial->PassthroughObject.IsValid()
+								&& Material->PassthroughId == KeptMaterial->PassthroughId;
+						}
+
+						if (bSamePassthroughObject)
+						{
+							SameMaterialSlotIndex = KeptSlotIndex;
+							break;
+						}
+					}
+
+					if (SameMaterialSlotIndex != INDEX_NONE)
+					{
+						// The merged section keeps a single density per UV channel. The highest one is kept so that no part
+						// of it streams lower mips than it did as its own section.
+						FMutableMeshUVChannelInfo& KeptDensities = Result->MaterialSlotUVChannelDensities[SameMaterialSlotIndex];
+						const FMutableMeshUVChannelInfo& MergedDensities = Result->MaterialSlotUVChannelDensities[SlotIndex];
+						for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
+						{
+							KeptDensities.Densities[UVIndex] = FMath::Max(KeptDensities.Densities[UVIndex], MergedDensities.Densities[UVIndex]);
+						}
+
+						KeptDensities.bOverrideDensities |= MergedDensities.bOverrideDensities;
+
+						MergedSlotIdToSlotId.Add(Result->MaterialSlotIds[SlotIndex], Result->MaterialSlotIds[SameMaterialSlotIndex]);
+					}
+					else
+					{
+						KeptSlotIndices.Add(SlotIndex);
+					}
+				}
+
+				if (!MergedSlotIdToSlotId.IsEmpty())
+				{
+					TArray<TVariant<FCacheAddress, TManagedPtr<const FMaterial>>> MaterialSlotMaterials;
+					TArray<FName> MaterialSlotNames;
+					TArray<uint32> MaterialSlotIds;
+					TArray<FMutableMeshUVChannelInfo> MaterialSlotUVChannelDensities;
+
+					MaterialSlotMaterials.Reserve(KeptSlotIndices.Num());
+					MaterialSlotNames.Reserve(KeptSlotIndices.Num());
+					MaterialSlotIds.Reserve(KeptSlotIndices.Num());
+					MaterialSlotUVChannelDensities.Reserve(KeptSlotIndices.Num());
+
+					for (const int32 KeptSlotIndex : KeptSlotIndices)
+					{
+						MaterialSlotMaterials.Add(Result->MaterialSlotMaterials[KeptSlotIndex]);
+						MaterialSlotNames.Add(Result->MaterialSlotNames[KeptSlotIndex]);
+						MaterialSlotIds.Add(Result->MaterialSlotIds[KeptSlotIndex]);
+						MaterialSlotUVChannelDensities.Add(Result->MaterialSlotUVChannelDensities[KeptSlotIndex]);
+					}
+
+					Result->MaterialSlotMaterials = MoveTemp(MaterialSlotMaterials);
+					Result->MaterialSlotNames = MoveTemp(MaterialSlotNames);
+					Result->MaterialSlotIds = MoveTemp(MaterialSlotIds);
+					Result->MaterialSlotUVChannelDensities = MoveTemp(MaterialSlotUVChannelDensities);
+				}
+
+				// Each mesh of a LOD is a section. Meshes whose surface ends up in the same material slot are merged
+				// into the first one of them, keeping the order of the sections. Per section attributes are part of the
+				// key since MeshMerge combines them into a single surface, which would change how the section renders.
+				using FSectionKey = TTuple<uint32, bool, bool>; // Surface Id, bCastShadow, bRecomputeTangent.
+				TMap<FSectionKey, int32> SectionKeyToGroupIndex;
+
+				/** Meshes merged into the section at MeshIndex of the collapsed meshes, besides the one already there. */
+				struct FSectionGroup
+				{
+					int32 MeshIndex = INDEX_NONE;
+					uint32 SurfaceId = 0;
+					TArray<TManagedPtr<const FMesh>, TInlineAllocator<4>> MergedMeshes;
+				};
+				TArray<FSectionGroup> SectionGroups;
+
+				for (TManagedPtr<const FLOD>& LOD : Result->LODs)
+				{
+					if (!LOD)
+					{
+						continue;
+					}
+
+					TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(LOD));
+
+					TArray<TManagedPtr<const FMesh>> CollapsedMeshes;
+					CollapsedMeshes.Reserve(MutableLOD->Meshes.Num());
+
+					SectionKeyToGroupIndex.Reset();
+					SectionGroups.Reset();
+
+					for (TManagedPtr<const FMesh>& Mesh : MutableLOD->Meshes)
+					{
+						if (!Mesh)
+						{
+							CollapsedMeshes.Add(MoveTemp(Mesh));
+							continue;
+						}
+
+						bool bRemapSurfaceIds = false;
+						for (const FMeshSurface& Surface : Mesh->Surfaces)
+						{
+							if (MergedSlotIdToSlotId.Contains(Surface.Id))
+							{
+								bRemapSurfaceIds = true;
+								break;
+							}
+						}
+
+						// MeshMerge can not merge reference meshes nor two meshes with cloth, so meshes with cloth are
+						// kept as their own section. Empty meshes do not produce a section.
+						const bool bCanMerge = Mesh->GetSurfaceCount() == 1
+							&& Mesh->GetVertexCount() > 0
+							&& Mesh->GetIndexCount() > 0
+							&& !Mesh->IsReference()
+							&& !(Mesh->ClothSections.IsValidIndex(0) && Mesh->ClothSections[0].IsValid());
+
+						if (bCanMerge)
+						{
+							const FMeshSurface& Surface = Mesh->Surfaces[0];
+
+							uint32 SurfaceId = Surface.Id;
+							if (const uint32* SlotId = MergedSlotIdToSlotId.Find(SurfaceId))
+							{
+								SurfaceId = *SlotId;
+							}
+
+							const FSectionKey SectionKey(SurfaceId, Surface.bCastShadow, Surface.bRecomputeTangent);
+							if (const int32* GroupIndex = SectionKeyToGroupIndex.Find(SectionKey))
+							{
+								SectionGroups[*GroupIndex].MergedMeshes.Add(MoveTemp(Mesh));
+								continue;
+							}
+
+							SectionKeyToGroupIndex.Add(SectionKey, SectionGroups.Num());
+
+							FSectionGroup& SectionGroup = SectionGroups.AddDefaulted_GetRef();
+							SectionGroup.MeshIndex = CollapsedMeshes.Num();
+							SectionGroup.SurfaceId = SurfaceId;
+						}
+
+						if (bRemapSurfaceIds)
+						{
+							TManagedPtr<FMesh> RemappedMesh = CloneOrTakeOver(MoveTemp(Mesh));
+							for (FMeshSurface& Surface : RemappedMesh->Surfaces)
+							{
+								if (const uint32* SlotId = MergedSlotIdToSlotId.Find(Surface.Id))
+								{
+									Surface.Id = *SlotId;
+								}
+							}
+
+							CollapsedMeshes.Add(RemappedMesh);
+						}
+						else
+						{
+							CollapsedMeshes.Add(MoveTemp(Mesh));
+						}
+					}
+
+					// Merged pairwise, so that each vertex is copied log(N) times instead of N times when merging one mesh
+					// at a time. The pairing order is fixed, so streaming produces the same surfaces as the initial generation.
+					for (FSectionGroup& SectionGroup : SectionGroups)
+					{
+						if (SectionGroup.MergedMeshes.IsEmpty())
+						{
+							continue;
+						}
+
+						TArray<TManagedPtr<const FMesh>, TInlineAllocator<8>> Level;
+						Level.Reserve(SectionGroup.MergedMeshes.Num() + 1);
+						Level.Add(MoveTemp(CollapsedMeshes[SectionGroup.MeshIndex]));
+						Level.Append(MoveTemp(SectionGroup.MergedMeshes));
+
+						TManagedPtr<FMesh> MergedMesh;
+						while (Level.Num() > 1)
+						{
+							TArray<TManagedPtr<const FMesh>, TInlineAllocator<8>> NextLevel;
+							NextLevel.Reserve((Level.Num() + 1) / 2);
+
+							for (int32 Index = 0; Index + 1 < Level.Num(); Index += 2)
+							{
+								MergedMesh = CreateMesh(Level[Index]->GetDataSize() + Level[Index + 1]->GetDataSize());
+								MeshMerge(MergedMesh.Get(), Level[Index], Level[Index + 1], true);
+								NextLevel.Add(MergedMesh);
+							}
+
+							if (Level.Num() % 2)
+							{
+								NextLevel.Add(MoveTemp(Level.Last()));
+							}
+
+							Level = MoveTemp(NextLevel);
+						}
+
+						// The last merge always produces the root, since it is the only one of the last level.
+						check(MergedMesh && Level[0].Get() == MergedMesh.Get() && MergedMesh->GetSurfaceCount() == 1);
+						MergedMesh->Surfaces[0].Id = SectionGroup.SurfaceId;
+
+						CollapsedMeshes[SectionGroup.MeshIndex] = MoveTemp(MergedMesh);
+					}
+
+					MutableLOD->Meshes = MoveTemp(CollapsedMeshes);
+					LOD = MutableLOD;
+				}
+
+				StoreSkeletalMesh(Item, Result);
 				break;
 			}
 

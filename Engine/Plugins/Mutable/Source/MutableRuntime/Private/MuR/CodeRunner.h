@@ -384,6 +384,58 @@ namespace  UE::Mutable::Private
 			TMap<int32, Tasks::TTask<TManagedPtr<const FImage>>> RomsStreamed;
 		};
 
+		/** Holds an operation until a set of events completes. Then it is added like any other operation. */
+		class FWaitEventsTask : public CodeRunner::FIssuedTask
+		{
+		public:
+			/** InEvents must not be empty. */
+			FWaitEventsTask(const FScheduledOp& InOp, TConstArrayView<FScheduledOp> InDeps, TConstArrayView<UE::Tasks::FTask> InEvents)
+				: FIssuedTask(InOp)
+				, Task(InOp, InDeps)
+				, PendingEvents(InEvents.GetData(), InEvents.Num())
+			{
+				check(!PendingEvents.IsEmpty());
+				Event = PendingEvents.Pop(EAllowShrinking::No);
+			}
+
+			// FIssuedTask interface
+			virtual bool IsComplete(CodeRunner*) override
+			{
+				// The runner only waits on Event, so it is moved to the next pending event until all of them complete.
+				while (Event.IsCompleted())
+				{
+					if (PendingEvents.IsEmpty())
+					{
+						return true;
+					}
+
+					Event = PendingEvents.Pop(EAllowShrinking::No);
+				}
+
+				return false;
+			}
+
+			virtual bool Complete(CodeRunner* Runner) override
+			{
+				if (Task.Deps.IsEmpty())
+				{
+					Runner->OpenTasks.Add(Op);
+				}
+				else
+				{
+					Runner->ClosedTasks.Add(Task);
+				}
+
+				return true;
+			}
+
+		private:
+			FTask Task;
+
+			/** Events still to complete, besides Event. */
+			TArray<UE::Tasks::FTask, TInlineAllocator<4>> PendingEvents;
+		};
+
 		template <
 			typename... DepsTypes
 			UE_REQUIRES(UE::CSameAs<typename TDecay<DepsTypes>::Type, FScheduledOp> && ...)
@@ -418,6 +470,29 @@ namespace  UE::Mutable::Private
 
 				AddDependenciesAsOpenTasks(InDeps);
 			}
+		}
+
+		/** Same as above, but the operation will not run until all Events complete. The dependencies are scheduled right away. */
+		void AddOp(const FScheduledOp& Op, TConstArrayView<UE::Tasks::FTask> Events, TArrayView<const FScheduledOp> InDeps = {})
+		{
+			TArray<UE::Tasks::FTask, TInlineAllocator<16>> PendingEvents;
+			for (const UE::Tasks::FTask& Event : Events)
+			{
+				if (Event.IsValid() && !Event.IsCompleted())
+				{
+					PendingEvents.Add(Event);
+				}
+			}
+
+			if (PendingEvents.IsEmpty())
+			{
+				AddOp(Op, InDeps);
+				return;
+			}
+
+			// Issued tasks are already waited for by the runner, so the operation is held in one of them.
+			IssuedTasks.Add(MakeShared<FWaitEventsTask>(Op, InDeps, PendingEvents));
+			AddDependenciesAsOpenTasks(InDeps);
 		}
     	
 		/** Calculate an approximation of memory used by manging structures in this class. */

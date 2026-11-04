@@ -1242,6 +1242,8 @@ enum class ECustomizableObjectVersions : int32
 
 	ScalarSkeletalMeshAndSkeletalMeshObjectBreak,
 
+	SK_COLLAPSEMESHSECTIONS,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

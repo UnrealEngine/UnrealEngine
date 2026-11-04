@@ -13,6 +13,7 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshClampLODs.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshCollapseMeshSections.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshModify.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshMorph.h"
@@ -38,6 +39,7 @@
 #include "MuT/NodeSkeletalMeshClampLODs.h"
 #include "MuT/NodeSkeletalMeshClipWithPrimitive.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
+#include "MuT/NodeSkeletalMeshCollapseMeshSections.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
@@ -645,6 +647,26 @@ namespace UE::Mutable::Private
 	}
 
 
+	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMeshCollapseMeshSections(const UCONodeSkeletalMeshCollapseMeshSections& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshCollapseMeshSections> Result = new NodeSkeletalMeshCollapseMeshSections();
+
+		const UEdGraphPin* SkeletalMeshPin = Node.SkeletalMeshPin.Get();
+		check(SkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SkeletalMeshPin))
+		{
+			Result->Source = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, Options);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("SkeletalMeshCollapseMeshSections_MissingSkeletalMeshConnection", "Missing Skeletal Mesh Connection. Collapse Mesh Sections nodes require a Skeletal Mesh.");
+			GenerationContext.Log(Message, &Node, EMessageSeverity::Warning);
+		}
+
+		return Result;
+	}
+
+
 	Ptr<NodeSkeletalMesh> GenerateMutableSkeletalMeshConditional(const UCONodeConditional& Node, FMutableGraphGenerationContext& GenerationContext, FSourceSkeletalMeshOptions Options)
 	{
 		// Create a new compiled node that has:
@@ -759,6 +781,10 @@ namespace UE::Mutable::Private
 		else if (UCONodeSkeletalMeshClampLODs* SkeletalMeshClampLODsNode = Cast<UCONodeSkeletalMeshClampLODs>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshClampLODs(*SkeletalMeshClampLODsNode, GenerationContext, Options);
+		}
+		else if (UCONodeSkeletalMeshCollapseMeshSections* SkeletalMeshCollapseMeshSectionsNode = Cast<UCONodeSkeletalMeshCollapseMeshSections>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshCollapseMeshSections(*SkeletalMeshCollapseMeshSectionsNode, GenerationContext, Options);
 		}
 		else if (UCONodeSkeletalMeshTransformWithBone* SkeletalMeshTransformWithBone = Cast<UCONodeSkeletalMeshTransformWithBone>(Node))
 		{

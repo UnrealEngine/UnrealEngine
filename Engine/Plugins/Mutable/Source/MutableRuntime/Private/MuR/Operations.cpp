@@ -973,6 +973,14 @@ namespace UE::Mutable::Private
         	break;
         }
 
+        case EOpType::SK_COLLAPSEMESHSECTIONS:
+        {
+        	FOperation::FSkeletalMeshCollapseMeshSectionsArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshCollapseMeshSectionsArgs>(at);
+        	f(Args.Source);
+
+        	break;
+        }
+
         case EOpType::SKO_CONVERT:
         {
         	FOperation::FSkeletalMeshObjectConvertArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshObjectConvertArgs>(at);

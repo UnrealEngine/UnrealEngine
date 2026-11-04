@@ -6,6 +6,7 @@
 #include "ASTOpBoolEqualIntConst.h"
 #include "ASTOpConstantBool.h"
 #include "MuT/ASTOpSkeletalMeshClampLODs.h"
+#include "MuT/ASTOpSkeletalMeshCollapseMeshSections.h"
 #include "MuT/ASTOpSkeletalMeshNew.h"
 #include "MuT/ASTOpSkeletalMeshMaterialModify.h"
 #include "MuT/ASTOpSkeletalMeshMorph.h"
@@ -20,6 +21,7 @@
 #include "MuT/NodeSkeletalMeshClampLODs.h"
 #include "MuT/NodeSkeletalMeshClipWithPrimitive.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
+#include "MuT/NodeSkeletalMeshCollapseMeshSections.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
 #include "MuT/NodeSkeletalMeshReshape.h"
@@ -100,6 +102,10 @@ namespace UE::Mutable::Private
 
 		case Node::EType::SkeletalMeshClampLODs:
 			GenerateSkeletalMesh_ClampLODs(Result, Options, static_cast<const NodeSkeletalMeshClampLODs*>(Node.get()));
+			break;
+
+		case Node::EType::SkeletalMeshCollapseMeshSections:
+			GenerateSkeletalMesh_CollapseMeshSections(Result, Options, static_cast<const NodeSkeletalMeshCollapseMeshSections*>(Node.get()));
 			break;
 
 		case Node::EType::SkeletalMeshReshape:
@@ -418,6 +424,25 @@ namespace UE::Mutable::Private
     	ClampLODsOp->MaxLODIndex = Node->MaxLODIndex;
 
     	OutResult.SkeletalMeshOp = ClampLODsOp;
+	}
+
+
+	void CodeGenerator::GenerateSkeletalMesh_CollapseMeshSections(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions& Options, const NodeSkeletalMeshCollapseMeshSections* Node)
+	{
+    	if (!Node->Source)
+    	{
+    		// This argument is required
+    		ErrorLog->Add("Skeletal Mesh collapse mesh sections source node is not set.", ELMT_ERROR, Node->GetMessageContext());
+    		return;
+    	}
+
+    	FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
+    	GenerateSkeletalMesh(SkeletalMeshGenerationResult, Options, Node->Source);
+
+    	Ptr<ASTOpSkeletalMeshCollapseMeshSections> CollapseMeshSectionsOp = new ASTOpSkeletalMeshCollapseMeshSections();
+    	CollapseMeshSectionsOp->Source = SkeletalMeshGenerationResult.SkeletalMeshOp;
+
+    	OutResult.SkeletalMeshOp = CollapseMeshSectionsOp;
 	}
 
 

@@ -1132,6 +1132,17 @@ namespace UE::Mutable::Private
 					break;
 				}
 
+			case EOpType::SK_COLLAPSEMESHSECTIONS:
+				{
+					check(!Item.bEvaluate);
+
+					FOperation::FSkeletalMeshCollapseMeshSectionsArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshCollapseMeshSectionsArgs>(Item.At);
+					PushOp(FScheduledOpInline(Args.Source, Item));
+
+					StoreNone(Item);
+					break;
+				}
+
 			case EOpType::SKO_CONVERT:
 				{
 					check(!Item.bEvaluate);	

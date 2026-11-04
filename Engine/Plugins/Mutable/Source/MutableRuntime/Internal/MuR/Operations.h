@@ -463,6 +463,9 @@ namespace UE::Mutable::Private
 		/** Restrict the range of LODs generated for a Skeletal Mesh. */
 		SK_CLAMPLODS,
 
+		/** Merge the sections of a Skeletal Mesh that use the same material. */
+		SK_COLLAPSEMESHSECTIONS,
+
 		/** Convert a FSkeletalMesh to USkeletalMesh. */
     	SKO_CONVERT,
 
@@ -1729,6 +1732,11 @@ namespace UE::Mutable::Private
 
     		/** Last LOD index of the resulting range. It is included in it. */
     		uint8 MaxLODIndex;
+    	};
+
+    	struct FSkeletalMeshCollapseMeshSectionsArgs
+    	{
+    		ADDRESS Source;
     	};
 
     	struct FSkeletalMeshObjectConvertArgs
