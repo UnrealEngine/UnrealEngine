@@ -2,6 +2,7 @@
 
 #include "Blueprints/BlueprintDependencies.h"
 
+#include "Algo/AllOf.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Cooker/CookDependencyContext.h"
@@ -22,7 +23,6 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
-#include "Misc/StringOutputDevice.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "UObject/ICookInfo.h"
@@ -76,7 +76,7 @@ DEFINE_LOG_CATEGORY(LogCookBlueprint);
 
 namespace UE::Private
 {
-constexpr int32 BlueprintCookDependenciesVersion = 7;
+constexpr int32 BlueprintCookDependenciesVersion = 8;
 
 // Members tagged with this metadata hold unstable values that must not contribute to identity hashes.
 static const FName NAME_IgnoreForMemberInitializationTest("IgnoreForMemberInitializationTest");
@@ -263,6 +263,67 @@ static void UE::Private::GetAllImportedObjects(
 	TSet<const UObject*> RootSet(Roots);
 	TSet<const UObject*> Result;
 	TArray<const UObject*> Objects;
+
+	// The native classes in a blueprint's super chain reference the same objects for every blueprint, and serializing them
+	// is a large part of gathering a blueprint's dependencies during a cook, so their references are gathered once per
+	// class without roots and filtered against the roots of each blueprint. Like FBPDependencyCache this is only done
+	// when cooking. The entries are weak because the class or a referenced object can be replaced and collected (e.g.
+	// a CDO on hot reload); such an entry is gathered again.
+	struct FNativeClassReferences
+	{
+		FWeakObjectPtr Class;
+		TArray<FWeakObjectPtr> References;
+	};
+	static FRWLock NativeClassReferencesLock;
+	static TMap<const UClass*, FNativeClassReferences> NativeClassReferences;
+	static const bool bCacheNativeClassReferences = IsRunningCookCommandlet();
+	const auto AppendNativeClassReferences = [&Result, &RootSet](const UClass* NativeClass)
+	{
+		if (!bCacheNativeClassReferences)
+		{
+			FExternalReferenceFinder References(NativeClass, Result, RootSet);
+			return;
+		}
+
+		const auto AppendOutsideRoots = [&Result, &RootSet](const UObject* Reference)
+		{
+			for (const UObject* Iter = Reference; Iter; Iter = Iter->GetOuter())
+			{
+				if (RootSet.Contains(Iter))
+				{
+					return;
+				}
+			}
+			Result.Add(Reference);
+		};
+
+		{
+			FReadScopeLock ReadScope(NativeClassReferencesLock);
+			const FNativeClassReferences* Cached = NativeClassReferences.Find(NativeClass);
+			if (Cached && Cached->Class.Get() == NativeClass && Algo::AllOf(Cached->References, [](const FWeakObjectPtr& Reference) { return Reference.IsValid(); }))
+			{
+				for (const FWeakObjectPtr& Reference : Cached->References)
+				{
+					AppendOutsideRoots(Reference.Get());
+				}
+				return;
+			}
+		}
+
+		TSet<const UObject*> ClassReferences;
+		const TSet<const UObject*> NoRoots;
+		FExternalReferenceFinder References(NativeClass, ClassReferences, NoRoots);
+		FNativeClassReferences Entry{ .Class = NativeClass };
+		Entry.References.Reserve(ClassReferences.Num());
+		for (const UObject* Reference : ClassReferences)
+		{
+			AppendOutsideRoots(Reference);
+			Entry.References.Emplace(Reference);
+		}
+		FWriteScopeLock WriteScope(NativeClassReferencesLock);
+		NativeClassReferences.Add(NativeClass, MoveTemp(Entry));
+	};
+
 	for(const UObject* Obj : Roots)
 	{
 		GetObjectsWithOuter(Obj, (TArray<UObject*>&)Objects, EGetObjectsFlags::IncludeNestedObjects, RF_Transient, EInternalObjectFlags::Garbage);
@@ -284,6 +345,13 @@ static void UE::Private::GetAllImportedObjects(
 
 	for(const UObject* Obj: Objects)
 	{
+		const UClass* AsClass = Cast<UClass>(Obj);
+		if (AsClass && AsClass->HasAnyClassFlags(CLASS_Native) && AsClass->GetPackage()->HasAnyPackageFlags(PKG_CompiledIn))
+		{
+			AppendNativeClassReferences(AsClass);
+			continue;
+		}
+
 		FExternalReferenceFinder References(Obj, Result, RootSet);
 
 		if (const UK2Node_CallFunction* Node = Cast<UK2Node_CallFunction>(Obj))
@@ -1124,6 +1192,12 @@ void UE::Private::ValidateBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::
 				}
 				break;
 			}
+			default:
+			{
+				// A type with no case here cannot have its hash checked, so the artifact cannot be trusted
+				Context.LogInvalidated(FString::Printf(TEXT("Unknown dependency type %d : %s"), static_cast<int32>(BPDep.DependencyType), *BPDep.NativeObjectName.ToString()));
+				return;
+			}
 		}
 	}
 }
@@ -1227,16 +1301,36 @@ bool UE::Private::LoadBPCookDependenciesImpl(FCbFieldViewIterator Args, UE::Cook
 		Context.LogInvalidated(TEXT("Blueprint Cook Dependency Version Changed"));
 		return false;
 	}
-	
-	FUtf8StringView DependencyData = (ArgField++).AsString(); // Writer << DependenciesSerialized;
-	FString AsFString(DependencyData);
-	FStringOutputDevice Errors;
-	FBlueprintDependencies::StaticStruct()->ImportText(
-		*AsFString, &OutDependencies, nullptr, 0, &Errors, []() {return FString(); });
-	if (!Errors.IsEmpty())
+
+	// Accessor errors are recorded on the field that was read, which ArgField++ returns as a copy, so each field is
+	// checked rather than ArgField. Reading past the end of the range gives a field with no value, which also errors.
+	FCbFieldView NumField = ArgField++;
+	const int32 NumDependencies = NumField.AsInt32(); // Writer << Dependencies.BlueprintDependencies.Num();
+	if (NumField.HasError() || NumDependencies < 0)
 	{
-		Context.LogError(FString::Printf(TEXT("Could not load Blueprint dependencies: %s"), *Errors));
+		Context.LogError(TEXT("Could not load Blueprint dependencies: malformed dependency data"));
 		return false;
+	}
+
+	// Each dependency is four fields of at least one byte, so a corrupt count cannot reserve more than the data holds.
+	OutDependencies.BlueprintDependencies.Reserve(static_cast<int32>(FMath::Min<uint64>(NumDependencies, ArgField.GetRangeSize() / 4)));
+	for (int32 Index = 0; Index < NumDependencies; ++Index)
+	{
+		FCbFieldView TypeField = ArgField++;
+		FCbFieldView PackageNameField = ArgField++;
+		FCbFieldView NativeObjectNameField = ArgField++;
+		FCbFieldView HashField = ArgField++;
+
+		FBlueprintDependency& Dependency = OutDependencies.BlueprintDependencies.AddDefaulted_GetRef();
+		Dependency.DependencyType = static_cast<EBPDependencyType>(TypeField.AsInt32());
+		Dependency.PackageName = FName(PackageNameField.AsString());
+		Dependency.NativeObjectName = FName(NativeObjectNameField.AsString());
+		Dependency.Hash = FString(HashField.AsString());
+		if (TypeField.HasError() || PackageNameField.HasError() || NativeObjectNameField.HasError() || HashField.HasError())
+		{
+			Context.LogError(TEXT("Could not load Blueprint dependencies: malformed dependency data"));
+			return false;
+		}
 	}
 
 	return true;
@@ -1246,12 +1340,17 @@ void UE::Private::SaveBPCookDepenenciesImpl(FCbWriter& Writer, const FBlueprintD
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(BlueprintDependencies::SaveBPCookDepenenciesImpl);
 	// MUST MATCH UE::Private::LoadBPCookDependenciesImpl
-	FString DependenciesSerialized;
-	FBlueprintDependencies::StaticStruct()->ExportText(
-		DependenciesSerialized, &Dependencies, nullptr, nullptr, 0, nullptr);
-
+	// Written as plain fields rather than as ExportText of FBlueprintDependencies, which was a large part of recording
+	// the dependencies of every blueprint saved by the cook.
 	Writer << BlueprintCookDependenciesVersion;
-	Writer << DependenciesSerialized;
+	Writer << Dependencies.BlueprintDependencies.Num();
+	for (const FBlueprintDependency& Dependency : Dependencies.BlueprintDependencies)
+	{
+		Writer << static_cast<int32>(Dependency.DependencyType);
+		Writer << Dependency.PackageName;
+		Writer << Dependency.NativeObjectName;
+		Writer << Dependency.Hash;
+	}
 }
 // END PAIR LOAD/SAVE
 
