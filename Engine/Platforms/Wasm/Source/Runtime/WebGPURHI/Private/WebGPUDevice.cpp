@@ -819,6 +819,15 @@ void FWebGPUDynamicRHI::Init()
 			GWebGPU.bBC = Want(WGPUFeatureName_TextureCompressionBC);
 			// The large-game web port E2: BC volume textures (large games have BC1 and BC3 3D textures) need the sliced-3D feature
 			GWebGPU.bBCSliced3D = GWebGPU.bBC && Want(WGPUFeatureName_TextureCompressionBCSliced3D);
+			// ASTC (LDR) where the adapter has no BC, as most mobile GPUs, or with -WebGPUASTC: a BC adapter otherwise requests the
+			// same features as before. WebGPUSetupPixelFormats maps the ASTC formats when the device has the feature
+			const bool bForceASTC = FParse::Param(FCommandLine::Get(), TEXT("WebGPUASTC"));
+			GWebGPU.bASTC = (!GWebGPU.bBC || bForceASTC) && Want(WGPUFeatureName_TextureCompressionASTC);
+			if (GWebGPU.bASTC || bForceASTC)
+			{
+				UE_LOGF(LogWebGPU, Display, "WebGPU texture compression: bc %d, astc %d%ls", GWebGPU.bBC ? 1 : 0, GWebGPU.bASTC ? 1 : 0,
+					bForceASTC ? TEXT(" (-WebGPUASTC)") : TEXT(""));
+			}
 			GWebGPU.bDepth32Stencil8 = Want(WGPUFeatureName_Depth32FloatStencil8);
 			GWebGPU.bRG11B10Renderable = Want(WGPUFeatureName_RG11B10UfloatRenderable);
 			GWebGPU.bDepthClipControl = Want(WGPUFeatureName_DepthClipControl);
@@ -897,8 +906,60 @@ void FWebGPUDynamicRHI::Init()
 			// w163 (EMA w163-47: with the CSM shader branch the mobile base pass's pixel shader binds a fifth uniform buffer, its
 			// loose parameters, ring-backed per draw; past the 4 dynamic offsets of a stage it took a fixed offset, so every
 			// base-pass draw made a new bind group: 9-10 to 72-73 a frame, executor +1.0-1.65 ms). Chrome offers 10, Firefox 15
-			Required.maxDynamicUniformBuffersPerPipelineLayout = FMath::Max<uint32>(AdapterLimits.maxDynamicUniformBuffersPerPipelineLayout, 8u);
+			// Every limit above is the adapter's own value, so the request never asks for more than the adapter offers (requestDevice
+			// rejects that); this one too, with WebGPU's default 8 as its floor. An adapter that reports the limit as undefined gets
+			// the default 8, not an undefined request and an unbounded per-stage count
+			const uint32 AdapterDynamicUniforms = AdapterLimits.maxDynamicUniformBuffersPerPipelineLayout;
+			Required.maxDynamicUniformBuffersPerPipelineLayout = AdapterDynamicUniforms != WGPU_LIMIT_U32_UNDEFINED && AdapterDynamicUniforms > 8u ? AdapterDynamicUniforms : 8u;
 			GWebGPU.DynamicUniformsPerStage = int32(Required.maxDynamicUniformBuffersPerPipelineLayout / 2);
+			{
+				// The adapter as the engine sees it, once on the console in every configuration (LocalPrint: Shipping's page console
+				// too), so a run on an unfamiliar device reports its GPU class: mobile adapters report tiers of limits (256
+				// invocations, 16 sampled textures, 16 KiB workgroup storage on some), and several lack float32-filterable or BC
+				struct FNamedFeature { WGPUFeatureName Feature; const TCHAR* Name; };
+				static const FNamedFeature Named[] = {
+					{ WGPUFeatureName_Float32Filterable, TEXT("float32-filterable") }, { WGPUFeatureName_Float32Blendable, TEXT("float32-blendable") },
+					{ WGPUFeatureName_TextureCompressionBC, TEXT("bc") }, { WGPUFeatureName_TextureCompressionASTC, TEXT("astc") },
+					{ WGPUFeatureName_TextureCompressionETC2, TEXT("etc2") }, { WGPUFeatureName_TextureFormatsTier1, TEXT("tier1") },
+					{ WGPUFeatureName_TextureFormatsTier2, TEXT("tier2") }, { WGPUFeatureName_RG11B10UfloatRenderable, TEXT("rg11b10-renderable") },
+					{ WGPUFeatureName_BGRA8UnormStorage, TEXT("bgra8-storage") }, { WGPUFeatureName_Depth32FloatStencil8, TEXT("d32s8") },
+					{ WGPUFeatureName_DepthClipControl, TEXT("depth-clip") }, { WGPUFeatureName_IndirectFirstInstance, TEXT("indirect-first-instance") },
+					{ WGPUFeatureName_ShaderF16, TEXT("f16") }, { WGPUFeatureName_Subgroups, TEXT("subgroups") },
+					{ WGPUFeatureName_ClipDistances, TEXT("clip-distances") }, { WGPUFeatureName_DualSourceBlending, TEXT("dual-source-blending") },
+					{ WGPUFeatureName_TimestampQuery, TEXT("timestamps") } };
+				FString Has, Lacks;
+				for (const FNamedFeature& Feature : Named)
+				{
+					(wgpuAdapterHasFeature(Adapter, Feature.Feature) ? Has : Lacks) += FString::Printf(TEXT(" %s"), Feature.Name);
+				}
+				const WGPULimits& L = AdapterLimits;
+				FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPU limits adapter \"%s\" (%s %s): invocations %u (%u %u %u), workgroup storage %u, per stage %u storage buffers %u sampled %u samplers %u uniform %u storage textures, inter-stage %u, vertex attributes %u, color bytes per sample %u, storage binding %llu, buffer %llu, 2D %u; has%s; lacks%s\n"),
+					*Description, *Vendor, *Architecture, L.maxComputeInvocationsPerWorkgroup, L.maxComputeWorkgroupSizeX, L.maxComputeWorkgroupSizeY,
+					L.maxComputeWorkgroupSizeZ, L.maxComputeWorkgroupStorageSize, L.maxStorageBuffersPerShaderStage, L.maxSampledTexturesPerShaderStage,
+					L.maxSamplersPerShaderStage, L.maxUniformBuffersPerShaderStage, L.maxStorageTexturesPerShaderStage, L.maxInterStageShaderVariables,
+					L.maxVertexAttributes, L.maxColorAttachmentBytesPerSample, (unsigned long long)L.maxStorageBufferBindingSize,
+					(unsigned long long)L.maxBufferSize, L.maxTextureDimension2D, Has.IsEmpty() ? TEXT(" none") : *Has, Lacks.IsEmpty() ? TEXT(" none") : *Lacks));
+				// What the mobile tier's engine shaders use: on an adapter below one of these, those pipelines fail validation (and are
+				// skipped). Named here, once, so a device's missing passes can be traced to the limit
+				FString Short;
+				auto Need = [&Short](uint32 Have, uint32 Want, const TCHAR* What)
+				{
+					if (Have != WGPU_LIMIT_U32_UNDEFINED && Have < Want)
+					{
+						Short += FString::Printf(TEXT(" %s %u < %u;"), What, Have, Want);
+					}
+				};
+				Need(L.maxStorageBuffersPerShaderStage, 14, TEXT("storage buffers (InstanceCullBuildInstanceIdBufferCS, LightGridInjectionCS)"));
+				Need(L.maxSampledTexturesPerShaderStage, 20, TEXT("sampled textures (mobile base pass of materials with many textures)"));
+				Need(L.maxComputeWorkgroupStorageSize, 32768, TEXT("workgroup storage (Histogram_MainCS)"));
+				Need(L.maxComputeInvocationsPerWorkgroup, 512, TEXT("invocations (ClearCS on large buffers, BitonicSort)"));
+				Need(L.maxInterStageShaderVariables, 12, TEXT("inter-stage variables"));
+				Need(L.maxVertexAttributes, 11, TEXT("vertex attributes"));
+				if (!Short.IsEmpty())
+				{
+					FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPU limits short of the mobile tier:%s\n"), *Short));
+				}
+			}
 
 			WGPUDeviceDescriptor DeviceDesc = WGPU_DEVICE_DESCRIPTOR_INIT;
 			DeviceDesc.label = WebGPUString("UnrealEngine");
@@ -1019,6 +1080,9 @@ void FWebGPUDynamicRHI::Init()
 		if (GWebGPU.Limits.maxStorageBuffersPerShaderStage < 16) { Missing += FString::Printf(TEXT(" maxStorageBuffersPerShaderStage %u < 16;"), GWebGPU.Limits.maxStorageBuffersPerShaderStage); }
 		if (GWebGPU.Limits.maxStorageTexturesPerShaderStage < 8) { Missing += FString::Printf(TEXT(" maxStorageTexturesPerShaderStage %u < 8;"), GWebGPU.Limits.maxStorageTexturesPerShaderStage); }
 		if (GWebGPU.Limits.maxColorAttachmentBytesPerSample < 64) { Missing += FString::Printf(TEXT(" maxColorAttachmentBytesPerSample %u < 64;"), GWebGPU.Limits.maxColorAttachmentBytesPerSample); }
+		// -WebGPUSM5ForceFallback (a test switch): the path a device short of the desktop tier takes (the mobile tier after a desktop
+		// pick), on a device that has everything; it only adds to Missing
+		if (FParse::Param(FCommandLine::Get(), TEXT("WebGPUSM5ForceFallback"))) { Missing += TEXT(" -WebGPUSM5ForceFallback;"); }
 		if (Missing.IsEmpty())
 		{
 			GWebGPU.bSM5 = true;
@@ -1116,6 +1180,9 @@ void FWebGPUDynamicRHI::Init()
 	}
 	GRHISupportsFirstInstance = true;
 	GRHISupportsDynamicResolution = true;
+	// The GPU frame time the RHI reports (UE::WebGPU::LastGPUFrameMs, given to the GPU profiler at RHIEndFrame) is the sum of the
+	// frame's pass durations: busy time, with the gaps between passes left out, as the dynamic resolution heuristic expects
+	GRHISupportsFrameCyclesBubblesRemoval = true;
 	GSupportsShaderFramebufferFetch = false;
 	GSupportsDepthBoundsTest = false;
 	GSupportsTimestampRenderQueries = false;
@@ -1222,17 +1289,18 @@ void FWebGPUDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 {
 	static constexpr UE::RHI::GPUProfiler::FQueue Queue(UE::RHI::GPUProfiler::FQueue::EType::Graphics, 0, 0);
 	UE::RHI::GPUProfiler::FEventStream EventStream(Queue);
+	// The GPU frame time (stat unit's GPU, dynamic resolution): the queue emits no timestamps to the profiler, so the latest
+	// read-back frame's timestamp sum (negative while GPU timing is off) goes in as the queue's frame time, ahead of the frame
+	// boundary. Pushed into GRHIGPUFrameTimeHistory beside the profiler, it alternated with the profiler's own entry for the
+	// boundary, the union of the queue's timestamps, 0 here: every other history entry read 0 ms, so the dynamic resolution
+	// heuristic never saw two over-budget frames in a row and kept the maximum resolution
+	const double GPUFrameMs = UE::WebGPU::LastGPUFrameMs();
+	if (GPUFrameMs >= 0.0)
+	{
+		EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameTime>(uint64(GPUFrameMs / 1000.0 / FPlatformTime::GetSecondsPerCycle64()));
+	}
 	EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(ERHIPipeline::Graphics, Args, FPlatformTime::Cycles64());
 	UE::RHI::GPUProfiler::ProcessEvents(MakeArrayView(&EventStream, 1));
 	// The large-game web port R2: the executor's frame boundary for webgpu.Stats.ExecutorMs (presents are none offscreen)
 	GWebGPUExecutor.Enqueue([]() { GWebGPUWaitStats.MarkFrame(); });
-	// The GPU frame time (stat unit's GPU, dynamic resolution): the queue emits no timestamps to the profiler, so the latest
-	// read-back frame's timestamp sum goes in directly, once per timed frame (w167's -WebGPUGPUTime; negative while off)
-	static double LastPushedMs = -1.0;
-	const double GPUFrameMs = UE::WebGPU::LastGPUFrameMs();
-	if (GPUFrameMs >= 0.0 && GPUFrameMs != LastPushedMs)
-	{
-		LastPushedMs = GPUFrameMs;
-		GRHIGPUFrameTimeHistory.PushFrameCycles(1.0e6, uint64(GPUFrameMs * 1000.0));
-	}
 }
