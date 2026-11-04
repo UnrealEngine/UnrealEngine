@@ -674,6 +674,15 @@ struct MIR::Internal::FModuleBuilder
 		FExpressionOutput* Output = Expression->GetOutput(CurrentOutputIndex);
 		FSubgraphContext* Context = CurrentContext;
 
+		// A function call whose function failed to load has no outputs, so the stale link would silently read as unconnected.
+		if (!Output && Expression->GetOutputs().IsEmpty())
+		{
+			FString Message = FString::Printf(TEXT("Input is connected to '%s', which has no outputs (Missing Material Function?)."), *Expression->GetName());
+			Internal::AppendMissingPackageDependencies(Expression, Message);
+			MIR::FValue* Error = Emitter.Error(Message);
+			return Error;
+		}
+
 		FSubstratePosition Position;
 		if (Expression->IsResultSubstrateMaterial(CurrentOutputIndex, {}))
 		{
