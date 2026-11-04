@@ -19,12 +19,12 @@ using namespace UE::WebGPU;
 namespace
 {
 	/**
-	 * The large-game web port R2 (596f5eb, 895e382): the back buffer's format. Wasm with -WebGPUCanvasPreferred: the canvas's preferred format
-	 * (navigator.gpu.getPreferredCanvasFormat(); the first of emdawnwebgpu's surface formats): rgba8unorm on some systems
-	 * (Chrome on Linux and Android), where a bgra8unorm canvas costs the compositor a conversion (the large-game web port a measured run: frame p95
-	 * 40.1 -> 26.1 ms on g6 L4) and Chrome warns; the back buffer takes the same format, so the canvas copy cannot swap red
-	 * and blue (Excavator QA-0049). the large-game web port made it the default; 5.9 keeps it an arm until POL-30's paired look and frame run
-	 * (PLAN Q-25). Otherwise, and natively: bgra8unorm.
+	 * The back buffer's format. Wasm: the canvas's preferred format (navigator.gpu.getPreferredCanvasFormat(); the first of
+	 * emdawnwebgpu's surface formats), rgba8unorm on some systems (Chrome on Linux and Android), where a bgra8unorm canvas costs
+	 * the compositor a conversion and Chrome warns. The back buffer takes the same format, so the canvas copy cannot swap red
+	 * and blue; the back-buffer readbacks (RHIReadSurfaceData, RHICopyTexture into a readback texture) read either order. Paired
+	 * runs of a Lyra map in Chrome on Linux: mobile tier frame rate +6.5 % and 95th-percentile frame interval -8.6 %, desktop
+	 * tier +1.9 % and -5.9 %, same colours. -WebGPUCanvasBGRA keeps bgra8unorm. Natively: bgra8unorm.
 	 */
 	EPixelFormat BackBufferPixelFormat()
 	{
@@ -32,7 +32,7 @@ namespace
 		{
 			EPixelFormat Out = PF_B8G8R8A8;
 #if PLATFORM_WASM
-			if (FParse::Param(FCommandLine::Get(), TEXT("WebGPUCanvasPreferred")))
+			if (!FParse::Param(FCommandLine::Get(), TEXT("WebGPUCanvasBGRA")))
 			{
 				GWebGPUExecutor.EnqueueAndWait([&Out]()
 				{
@@ -88,7 +88,7 @@ void FWebGPUViewport::ConfigureSurface()
 #endif
 		Surface = wgpuInstanceCreateSurface(GWebGPUExecutor.Instance, &Desc);
 #if PLATFORM_WASM
-		// The large-game web port R2: with -WebGPUCanvasPreferred on an rgba8unorm system the canvas takes the back buffer's format, so the
+		// On an rgba8unorm system (the browser's preferred canvas format) the canvas takes the back buffer's format, so the
 		// offscreen copy into it stays a same-format copy
 		if (BackBufferPixelFormat() == PF_R8G8B8A8)
 		{
