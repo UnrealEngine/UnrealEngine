@@ -8,6 +8,7 @@
 #include "LoreSourceControlCached.h"
 #include "SourceControlWindows.h"
 #include "SourceControlHelpers.h"
+#include "SourceControlOperations.h"
 #include "ISourceControlModule.h"
 #include "AssetToolsModule.h"
 #include "FileHelpers.h"
@@ -207,7 +208,7 @@ public:
 		ensureMsgf(Files.Num() > 0, TEXT("This should not happen."));
 
 		// First conclude conflict resolution.
-		Provider.Execute(ISourceControlOperation::Create<FLoreResolveConclude>(), Files, EConcurrency::Asynchronous,
+		Provider.Execute(ISourceControlOperation::Create<FResolveComplete>(), Files, EConcurrency::Asynchronous,
 			FSourceControlOperationComplete::CreateSPLambda(this,
 				[InOperationCompleteDelegate](const FSourceControlOperationRef& Operation, ECommandResult::Type Result)
 				{

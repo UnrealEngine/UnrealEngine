@@ -5242,22 +5242,22 @@ bool FLoreResolveWorker::PostExecuteRepository(const FRepositoryInputContext& In
 
 
 
-FName FLoreResolveConcludeWorker::GetName() const
+FName FLoreResolveCompleteWorker::GetName() const
 {
-	return "ResolveConclude";
+	return "ResolveComplete";
 }
 
-void FLoreResolveConcludeWorker::PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+void FLoreResolveCompleteWorker::PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
 {
 	check(IsInGameThread());
 }
 
-bool FLoreResolveConcludeWorker::ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+bool FLoreResolveCompleteWorker::ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FLoreResolveConcludeWorker::Execute);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLoreResolveCompleteWorker::Execute);
 
 	check(InContext.Operation->GetName() == GetName());
-	TSharedRef<const FLoreResolveConclude, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<const FLoreResolveConclude>(InContext.Operation);
+	TSharedRef<const FResolveComplete, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<const FResolveComplete>(InContext.Operation);
 
 	if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
 	{
@@ -5346,7 +5346,7 @@ bool FLoreResolveConcludeWorker::ExecuteRepository(const FRepositoryInputContext
 	return OutContext.bCommandSuccessful;
 }
 
-bool FLoreResolveConcludeWorker::PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+bool FLoreResolveCompleteWorker::PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
 {
 	check(IsInGameThread());
 

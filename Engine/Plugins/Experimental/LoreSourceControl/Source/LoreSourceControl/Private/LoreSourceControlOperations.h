@@ -455,11 +455,11 @@ public:
 };
 
 /** Concludes conflict resolution (if possible). */
-class FLoreResolveConcludeWorker : public FLoreTimedWorker<FRepositoryOutputContextWithStates>
+class FLoreResolveCompleteWorker : public FLoreTimedWorker<FRepositoryOutputContextWithStates>
 {
 public:
-	FLoreResolveConcludeWorker() { bCanAutoMultiplexAll = true; };
-	virtual ~FLoreResolveConcludeWorker() = default;
+	FLoreResolveCompleteWorker() { bCanAutoMultiplexAll = true; };
+	virtual ~FLoreResolveCompleteWorker() = default;
 	/** ILoreSourceControlWorker interface */
 	virtual FName GetName() const override;
 	virtual void PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;

@@ -732,6 +732,24 @@ public:
 };
 
 /**
+ * Operation used to complete the resolution of conflicted file(s) once all conflicts have been resolved.
+ */
+class FResolveComplete : public FSourceControlOperationBase
+{
+public:
+	// ISourceControlOperation interface
+	virtual FName GetName() const override
+	{
+		return "ResolveComplete";
+	}
+
+	virtual FText GetInProgressString() const override
+	{
+		return LOCTEXT("SourceControl_ResolvingComplete", "Completing resolving file(s) in Revision Control...");
+	}
+};
+
+/**
  * Operation used to create a branch off the current branch.
  */
 class FBranchCreate : public FSourceControlOperationBase

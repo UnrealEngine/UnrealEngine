@@ -96,7 +96,7 @@ void FLoreSourceControlModule::StartupModule()
 	LoreSourceControlProvider->RegisterWorker("ResolveMine", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreResolveMineWorker>));
 	LoreSourceControlProvider->RegisterWorker("ResolveTheirs", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreResolveTheirsWorker>));
 	LoreSourceControlProvider->RegisterWorker("Resolve", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreResolveWorker>));
-	LoreSourceControlProvider->RegisterWorker("ResolveConclude", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreResolveConcludeWorker>));
+	LoreSourceControlProvider->RegisterWorker("ResolveComplete", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreResolveCompleteWorker>));
 	LoreSourceControlProvider->RegisterWorker("GetSnapshotFileList", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreGetSnapshotFileListWorker>));
 	LoreSourceControlProvider->RegisterWorker("Restore", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreRestoreWorker>));
 	LoreSourceControlProvider->RegisterWorker("Unlock", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreUnlockWorker>));

@@ -254,22 +254,6 @@ private:
 	TFuture<TArray<FString>> PrefetchFuture;
 };
 
-/** Internal-only source control operation for concluding conflict resolution. */
-class FLoreResolveConclude : public FSourceControlOperationBase
-{
-public:
-	// ISourceControlOperation interface
-	virtual FName GetName() const override
-	{
-		return "ResolveConclude";
-	}
-
-	virtual FText GetInProgressString() const override
-	{
-		return NSLOCTEXT("SourceControl", "SourceControl_ResolvingConcluding", "Concluding resolving file(s) in Revision Control...");
-	}
-};
-
 /** Internal-only source control operation for retrieving the assets delta list for a snapshot. */
 class FLoreGetSnapshotFileList : public FSourceControlOperationBase
 {
