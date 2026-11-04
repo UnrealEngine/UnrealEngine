@@ -339,21 +339,7 @@ void FAppEntry::PreInit(IOSAppDelegate* AppDelegate, UIApplication* Application)
 
 #if !PLATFORM_TVOS
 	// reset badge count on launch
-	// Deprecated iOS17 - suppress warning if deployment target	> iOS17
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-	UNUserNotificationCenter* currentNotificationCenter = [UNUserNotificationCenter currentNotificationCenter];
-	if([currentNotificationCenter respondsToSelector:@selector(setBadgeCount:withCompletionHandler:)])
-	{
-		[currentNotificationCenter setBadgeCount:0 withCompletionHandler:nil];
-	}
-	else
-	{
-		// Setting applicationIconBadgeNumber to 0 also deletes all pending notifications from the Notification Center. Setting it to -1 
-		// clears the badge count but doesn't delete pending notifications. This is an unofficial workaround and behaviour isn't documented.
-		Application.applicationIconBadgeNumber = -1;
-	}
-#pragma clang diagnostic pop
+	[[UNUserNotificationCenter currentNotificationCenter] setBadgeCount:0 withCompletionHandler:nil];
 #endif
 	
 #endif
@@ -374,7 +360,7 @@ static void MainThreadInit()
 	// prior to creating any framebuffers
 	CGRect MainFrame = [[UIScreen mainScreen] bounds];
 
-#if UE_IOS_SCENE_LIFECYCLE && !PLATFORM_TVOS
+#if !PLATFORM_TVOS
 	// In scene-based apps, +[UIScreen mainScreen].bounds is unreliable - it can keep
 	// reporting portrait dimensions even when the scene is landscape. The scene's own
 	// coordinateSpace.bounds is documented to always reflect the current orientation, so
@@ -495,7 +481,6 @@ void FAppEntry::PlatformInit()
 		// Update rotation state now the game thread and taskgraph are ready
 		[AppDelegate didRotate:nil];
 
-#if UE_IOS_SCENE_LIFECYCLE
 		// InterfaceOrientation was seeded from the scene before this runs, so didRotate: finds nothing to rotate at
 		// startup and never reaches CacheDisplayMetrics, leaving the safe area insets at zero until the first real
 		// rotation. Read them from the window now; it is already in its final orientation. If didRotate: did queue a
@@ -504,7 +489,6 @@ void FAppEntry::PlatformInit()
 		{
 			FIOSApplication::UpdateSafeZoneAfterRotation();
 		}
-#endif
 #endif
 	});
 }

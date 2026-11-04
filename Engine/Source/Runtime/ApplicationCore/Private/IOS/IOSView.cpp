@@ -132,8 +132,7 @@ MTL::Device* GMetalDevice = nullptr;
 	SCOPED_BOOT_TIMING("MetalLayer class");
 	GMetalDevice = (__bridge MTL::Device*)MTLCreateSystemDefaultDevice();
 	return [CAMetalLayer class];
-#endif
-	
+#else
 	// make sure the project setting has enabled Metal support (per-project user settings in the editor)
 	bool bSupportsMetal = false;
 	bool bSupportsMetalMobileSM5 = false;
@@ -173,6 +172,7 @@ MTL::Device* GMetalDevice = nullptr;
 	{
 		return nil;
 	}
+#endif
 }
 
 - (id)initInternal:(CGRect)Frame
@@ -1308,14 +1308,27 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 #if PLATFORM_VISIONOS
 	CGRect Frame = CGRectMake(0, 0, 1000, 1000);
 #else
-	// get the landcape size of the screen
-	CGRect Frame = [[UIScreen mainScreen] bounds];
-	if (![IOSAppDelegate GetDelegate].bDeviceInPortraitMode)
+	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
+	CGRect Frame = CGRectZero;
+#if !PLATFORM_TVOS
+	// +[UIScreen mainScreen].bounds may or may not already reflect a landscape launch, so swapping it on
+	// bDeviceInPortraitMode can produce a portrait frame. The scene's coordinate space always matches its orientation.
+	if (UIWindowScene* WindowScene = AppDelegate.Window.windowScene)
 	{
-		Swap(Frame.size.width, Frame.size.height);
+		Frame = WindowScene.coordinateSpace.bounds;
 	}
 #endif
- 
+	if (CGRectIsEmpty(Frame))
+	{
+		// get the landcape size of the screen
+		Frame = [[UIScreen mainScreen] bounds];
+		if (!AppDelegate.bDeviceInPortraitMode)
+		{
+			Swap(Frame.size.width, Frame.size.height);
+		}
+	}
+#endif
+
 	[IOSAppDelegate GetDelegate].IOSController = self;
 
 	self.view = [[UIView alloc] initWithFrame:Frame];
@@ -1404,14 +1417,6 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 
 
 #endif
-
-/**
- * Tell the OS that our view controller can auto-rotate between supported orientations
- */
-- (BOOL)shouldAutorotate
-{
-	return YES;
-}
 
 /**
  * Tell the OS to hide the status bar (iOS 7 method for hiding)

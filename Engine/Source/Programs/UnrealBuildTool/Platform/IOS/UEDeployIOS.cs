@@ -198,13 +198,7 @@ namespace UnrealBuildTool
 			switch (MinVersion)
 			{
 				case "":
-				case "IOS_15":
 				case "IOS_Minimum":
-					MinVersionToReturn = "15.0";
-					break;
-				case "IOS_16":
-					MinVersionToReturn = "16.0";
-					break;
 				case "IOS_17":
 					MinVersionToReturn = "17.0";
 					break;
@@ -215,7 +209,7 @@ namespace UnrealBuildTool
 					MinVersionToReturn = "26.0";
 					break;
 				default:
-					MinVersionToReturn = "15.0";
+					MinVersionToReturn = "17.0";
 					Logger.LogInformation("MinimumiOSVersion {MinVersion} specified in ini file is no longer supported, defaulting to {MinVersionToReturn}", MinVersion, MinVersionToReturn);
 					break;
 			}
@@ -285,9 +279,6 @@ namespace UnrealBuildTool
 
 			// Add background fetch as background mode
 			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableBackgroundFetch", out bool bBackgroundFetch);
-
-			// UIScene lifecycle adoption. Must match the UE_IOS_SCENE_LIFECYCLE compile define.
-			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bUseSceneBasedLifecycle", out bool bUseSceneBasedLifecycle);
 
 			// Get any Location Services permission descriptions added
 			Ini.GetString("/Script/LocationServicesIOSEditor.LocationServicesIOSSettings", "LocationAlwaysUsageDescription", out string LocationAlwaysUsageDescription);
@@ -438,28 +429,25 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// UIScene lifecycle manifest. UIKit only routes scene callbacks when this key is present.
+			// UIScene lifecycle manifest (TN3187). UIKit only routes scene callbacks to IOSSceneDelegate when this key is present.
 			// Single-window only - UIApplicationSupportsMultipleScenes stays false.
-			if (bUseSceneBasedLifecycle)
-			{
-				Text.AppendLine("\t<key>UIApplicationSceneManifest</key>");
-				Text.AppendLine("\t<dict>");
-				Text.AppendLine("\t\t<key>UIApplicationSupportsMultipleScenes</key>");
-				Text.AppendLine("\t\t<false/>");
-				Text.AppendLine("\t\t<key>UISceneConfigurations</key>");
-				Text.AppendLine("\t\t<dict>");
-				Text.AppendLine("\t\t\t<key>UIWindowSceneSessionRoleApplication</key>");
-				Text.AppendLine("\t\t\t<array>");
-				Text.AppendLine("\t\t\t\t<dict>");
-				Text.AppendLine("\t\t\t\t\t<key>UISceneConfigurationName</key>");
-				Text.AppendLine("\t\t\t\t\t<string>Default Configuration</string>");
-				Text.AppendLine("\t\t\t\t\t<key>UISceneDelegateClassName</key>");
-				Text.AppendLine("\t\t\t\t\t<string>IOSSceneDelegate</string>");
-				Text.AppendLine("\t\t\t\t</dict>");
-				Text.AppendLine("\t\t\t</array>");
-				Text.AppendLine("\t\t</dict>");
-				Text.AppendLine("\t</dict>");
-			}
+			Text.AppendLine("\t<key>UIApplicationSceneManifest</key>");
+			Text.AppendLine("\t<dict>");
+			Text.AppendLine("\t\t<key>UIApplicationSupportsMultipleScenes</key>");
+			Text.AppendLine("\t\t<false/>");
+			Text.AppendLine("\t\t<key>UISceneConfigurations</key>");
+			Text.AppendLine("\t\t<dict>");
+			Text.AppendLine("\t\t\t<key>UIWindowSceneSessionRoleApplication</key>");
+			Text.AppendLine("\t\t\t<array>");
+			Text.AppendLine("\t\t\t\t<dict>");
+			Text.AppendLine("\t\t\t\t\t<key>UISceneConfigurationName</key>");
+			Text.AppendLine("\t\t\t\t\t<string>Default Configuration</string>");
+			Text.AppendLine("\t\t\t\t\t<key>UISceneDelegateClassName</key>");
+			Text.AppendLine("\t\t\t\t\t<string>IOSSceneDelegate</string>");
+			Text.AppendLine("\t\t\t\t</dict>");
+			Text.AppendLine("\t\t\t</array>");
+			Text.AppendLine("\t\t</dict>");
+			Text.AppendLine("\t</dict>");
 
 			// Add remote-notifications as background mode
 			if (bRemoteNotificationsSupported || bBackgroundFetch || bBackgroundAudioSupported)

@@ -313,9 +313,8 @@ APPLICATIONCORE_API
 
 - (void)ForceExit;
 
-// Shared lifecycle handlers. UIApplicationDelegate (legacy) and UIWindowSceneDelegate (TN3187)
-// both forward into these so the engine sees identical Suspend/Resume/Foreground/Background flow
-// regardless of which lifecycle is selected at compile time.
+// Lifecycle handlers that IOSSceneDelegate forwards its UIWindowSceneDelegate callbacks into (TN3187).
+// An embedding host app that provides its own scene delegate must forward into these as well.
 - (void)handleWillResignActive;
 - (void)handleDidEnterBackground;
 - (void)handleWillEnterForeground;

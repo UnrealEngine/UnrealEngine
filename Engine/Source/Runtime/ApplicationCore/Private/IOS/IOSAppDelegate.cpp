@@ -1185,10 +1185,13 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 #if PLATFORM_TVOS
 	self.bDeviceInPortraitMode = false;
 #else
-	// use the status bar orientation to properly determine landscape vs portrait
-	self.InterfaceOrientation = [self.Window.windowScene interfaceOrientation];
-	self.bDeviceInPortraitMode = UIInterfaceOrientationIsPortrait(self.InterfaceOrientation);
-	printf("========= This app is in %s mode\n", self.bDeviceInPortraitMode ? "PORTRAIT" : "LANDSCAPE");
+	// UIKit connects the scene after this returns, so the window only exists here if an embedding host created it.
+	// Otherwise IOSSceneDelegate seeds the orientation in scene:willConnectToSession:options:.
+	if (self.Window != nil)
+	{
+		self.InterfaceOrientation = [self.Window.windowScene interfaceOrientation];
+		self.bDeviceInPortraitMode = UIInterfaceOrientationIsPortrait(self.InterfaceOrientation);
+	}
 
 #if !PLATFORM_VISIONOS
 	// Register for device orientation changes
@@ -1207,44 +1210,9 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	self.savedOpenUrlParameters = [[NSMutableArray alloc] init];
 	self.PeakMemoryTimer = [NSTimer scheduledTimerWithTimeInterval:0.1f target:self selector:@selector(RecordPeakMemory) userInfo:nil repeats:YES];
 
-#if !BUILD_EMBEDDED_APP
-#if !UE_IOS_SCENE_LIFECYCLE
-    // Legacy UIApplicationDelegate path: the app delegate owns the window and starts the game
-    // thread here. In scene mode, IOSSceneDelegate.scene:willConnectToSession:options: takes
-    // over this work because the UIWindow must be initialized against a UIWindowScene.
+	// The window, splash screen and game thread are created by IOSSceneDelegate once UIKit connects the scene,
+	// since the UIWindow must be initialized against a UIWindowScene.
 
-#if PLATFORM_VISIONOS
-    CGRect MainFrame = CGRectMake(0, 0, 1000, 1000);
-#else
-	CGRect MainFrame = [[UIScreen mainScreen] bounds];
-#endif
-    self.Window = [[UIWindow alloc] initWithFrame:MainFrame];
-
-    [self.Window makeKeyAndVisible];
-
-    FAppEntry::PreInit(self, application);
-
-#if !PLATFORM_VISIONOS
-    UIStoryboard *storyboard = [UIStoryboard storyboardWithName:@"LaunchScreen" bundle:nil];
-    if (storyboard != nil)
-    {
-        self.viewController = [storyboard instantiateViewControllerWithIdentifier:@"LaunchScreen"];
-        self.viewController.view.tag = 200;
-        [self.Window addSubview: self.viewController.view];
-        GShowSplashScreen = true;
-    }
-#else
-	GShowSplashScreen = false;
-#endif
-
-    timer = [NSTimer scheduledTimerWithTimeInterval: 0.05f target:self selector:@selector(timerForSplashScreen) userInfo:nil repeats:YES];
-
-	[self StartGameThread];
-
-	self.CommandLineParseTimer = [NSTimer scheduledTimerWithTimeInterval:0.01f target:self selector:@selector(NoUrlCommandLine) userInfo:nil repeats:NO];
-#endif // !UE_IOS_SCENE_LIFECYCLE
-#endif // !BUILD_EMBEDDED_APP
-	
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 	UNUserNotificationCenter *Center = [UNUserNotificationCenter currentNotificationCenter];
 	Center.delegate = self;
@@ -1328,13 +1296,6 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	}
 	return NO;
 }
-
-#if !UE_IOS_SCENE_LIFECYCLE
--(BOOL)application:(UIApplication*)application continueUserActivity:(NSUserActivity*)userActivity restorationHandler:(void(^)(NSArray<id<UIUserActivityRestoring>>* _Nullable)) restorationHandler
-{
-	return [self handleContinueUserActivity:userActivity];
-}
-#endif
 #endif // WITH_IOS_UNIVERSAL_LINKS
 
 #if !PLATFORM_TVOS
@@ -1730,13 +1691,6 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	return YES;
 }
 
-#if !UE_IOS_SCENE_LIFECYCLE
-- (BOOL)application:(UIApplication *)application openURL:(NSURL *)url sourceApplication:(NSString *)sourceApplication annotation:(id)annotation
-{
-	return [self handleOpenURL:url sourceApplication:sourceApplication annotation:annotation];
-}
-#endif
-
 - (void)handleWillResignActive
 {
     /*
@@ -1826,13 +1780,6 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	[[UIApplication sharedApplication] endBackgroundTask: BackgroundTaskId];
 }
 
-#if !UE_IOS_SCENE_LIFECYCLE
-- (void)applicationWillResignActive:(UIApplication *)application
-{
-	[self handleWillResignActive];
-}
-#endif
-
 - (void)handleDidEnterBackground
 {
 	/*
@@ -1876,13 +1823,6 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	}];
 }
 
-#if !UE_IOS_SCENE_LIFECYCLE
-- (void)applicationDidEnterBackground:(UIApplication *)application
-{
-	[self handleDidEnterBackground];
-}
-#endif
-
 - (void)handleWillEnterForeground
 {
 	FBackgroundURLSessionHandler::HandleWillEnterForeground();
@@ -1902,13 +1842,6 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 		return true;
 	}];
 }
-
-#if !UE_IOS_SCENE_LIFECYCLE
-- (void)applicationWillEnterForeground:(UIApplication *)application
-{
-	[self handleWillEnterForeground];
-}
-#endif
 
 extern double GCStartTime;
 - (void)handleDidBecomeActive
@@ -1971,13 +1904,6 @@ extern double GCStartTime;
 		}
     }
 }
-
-#if !UE_IOS_SCENE_LIFECYCLE
-- (void)applicationDidBecomeActive:(UIApplication *)application
-{
-	[self handleDidBecomeActive];
-}
-#endif
 
 - (void)applicationWillTerminate:(UIApplication *)application
 {
@@ -2149,18 +2075,7 @@ extern double GCStartTime;
 {
 	dispatch_async(dispatch_get_main_queue(),
 	^{
-		if (@available(iOS 16.0, visionOS 1.0, *))
-		{
-			[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfSupportedInterfaceOrientations];
-		}
-		else
-		{
-// Deprecated iOS16 - suppress warning if deployment target	>= iOS16
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-			[UIViewController attemptRotationToDeviceOrientation];
-#pragma clang diagnostic pop
-		}
+		[[IOSAppDelegate GetDelegate].IOSController setNeedsUpdateOfSupportedInterfaceOrientations];
 	});
 }
 
