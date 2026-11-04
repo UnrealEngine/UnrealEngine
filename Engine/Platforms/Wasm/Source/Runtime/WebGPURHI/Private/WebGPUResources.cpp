@@ -590,6 +590,16 @@ void FWebGPUDynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TAr
 // ----------------------------------------------------------------------------------------------------------------------
 // Textures
 
+// The bytes of a texture with every mip, face and slice: the size the RHI memory stats and the texture streamer count. Not
+// UE::RHITextureUtils::CalculateTextureSize, which multiplies a volume texture's mip chain (whose sizes already hold every
+// depth slice) by the depth again: a 128x128x128 BGRA8 volume (8 MB) counted as 1 GB of non-streaming texture memory and
+// put the streaming pool over budget
+static uint64 WebGPUTextureSize(const FRHITextureDesc& Desc)
+{
+	const uint64 FaceCount = Desc.IsTextureCube() ? 6 : 1;
+	return UE::RHITextureUtils::CalculateTexturePlaneSize(Desc) * Desc.ArraySize * FaceCount;
+}
+
 FWebGPUTexture::~FWebGPUTexture()
 {
 	if (StatsSize)
@@ -726,7 +736,7 @@ FRHITextureInitializer FWebGPUDynamicRHI::RHICreateTextureInitializer(FRHIComman
 	TRefCountPtr<FWebGPUTexture> Texture = new FWebGPUTexture(CreateDesc);
 	FWebGPUTexture* Raw = Texture.GetReference();
 	// w169: the RHI memory stats, by the size the RHI reports for the description (RHICalcTexturePlatformSize)
-	Texture->StatsSize = UE::RHITextureUtils::CalculateTextureSize(CreateDesc);
+	Texture->StatsSize = WebGPUTextureSize(CreateDesc);
 	UE::RHICore::UpdateGlobalTextureStats(CreateDesc, Texture->StatsSize, false, true);
 #if !UE_BUILD_SHIPPING
 	{
@@ -784,7 +794,7 @@ FRHITextureInitializer FWebGPUDynamicRHI::RHICreateTextureInitializer(FRHIComman
 	if (CreateDesc.InitAction == ERHITextureInitAction::Initializer)
 	{
 		Staging = MakeShared<TArray<uint8>>();
-		Staging->SetNumZeroed(int32(UE::RHITextureUtils::CalculateTextureSize(CreateDesc)));
+		Staging->SetNumZeroed(int32(WebGPUTextureSize(CreateDesc)));
 		WritableData = Staging->GetData();
 		WritableSize = Staging->Num();
 	}
@@ -821,7 +831,7 @@ FTextureRHIRef FWebGPUDynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 S
 	}
 	TRefCountPtr<FWebGPUTexture> Texture = new FWebGPUTexture(Desc);
 	FWebGPUTexture* Raw = Texture.GetReference();
-	Texture->StatsSize = UE::RHITextureUtils::CalculateTextureSize(Desc);
+	Texture->StatsSize = WebGPUTextureSize(Desc);
 	UE::RHICore::UpdateGlobalTextureStats(Desc, Texture->StatsSize, false, true);
 #if !UE_BUILD_SHIPPING
 	{
@@ -856,14 +866,14 @@ FTextureRHIRef FWebGPUDynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 S
 FRHICalcTextureSizeResult FWebGPUDynamicRHI::RHICalcTexturePlatformSize(FRHITextureDesc const& Desc, uint32 FirstMipIndex)
 {
 	FRHICalcTextureSizeResult Result;
-	Result.Size = UE::RHITextureUtils::CalculateTextureSize(Desc);
+	Result.Size = WebGPUTextureSize(Desc);
 	Result.Align = 256;
 	return Result;
 }
 
 uint32 FWebGPUDynamicRHI::RHIComputeMemorySize(FRHITexture* TextureRHI)
 {
-	return TextureRHI ? uint32(UE::RHITextureUtils::CalculateTextureSize(TextureRHI->GetDesc())) : 0;
+	return TextureRHI ? uint32(WebGPUTextureSize(TextureRHI->GetDesc())) : 0;
 }
 
 // ----------------------------------------------------------------------------------------------------------------------
