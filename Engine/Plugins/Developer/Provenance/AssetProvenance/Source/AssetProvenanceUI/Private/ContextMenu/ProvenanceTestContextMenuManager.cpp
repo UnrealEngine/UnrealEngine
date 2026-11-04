@@ -23,6 +23,7 @@
 #include "Internationalization/Internationalization.h"
 #include "LogAssetProvenanceUI.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/Attribute.h"
 #include "Misc/Char.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Optional.h"
@@ -71,6 +72,7 @@
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
 #include "UObject/Class.h"
+#include "Utils/ProvenanceViewerWidgetUtils.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -1886,6 +1888,20 @@ static void ExecuteLogAssetInfo(FAssetData InAsset)
 	LogRecordedAssetInfo(*Asset, *ManifestReader);
 }
 
+static void ExecuteViewProvenance(FAssetData InAsset)
+{
+	TSharedPtr<AssetProvenance::IUnrealAssetProvenance> Provenance;
+	const UObject* const Asset = LoadAssetAndFindProvenance(InAsset, Provenance);
+	if (!Asset)
+	{
+		return;
+	}
+
+	const TSharedRef<const AssetProvenance::IUnrealAssetProvenance> SharedProvenance = Provenance.ToSharedRef();
+	const FText Title = FText::Format(LOCTEXT("ViewProvenance.WindowTitle", "Provenance - {0}"), FText::FromString(Asset->GetName()));
+	OpenProvenanceLineageWindow(MakeAttributeLambda([SharedProvenance]() { return &SharedProvenance->GetReader(); }), Title);
+}
+
 /** One entry per way an asset can have come to be, since a creation has to state which and there is no sensible default. */
 static void PopulateCreateNewManifestSubMenu(UToolMenu* InMenu, FAssetData InAsset)
 {
@@ -2013,6 +2029,13 @@ static void PopulateProvenanceTestSubMenu(UToolMenu* InMenu, FAssetData InAsset)
 		FUIAction(FExecuteAction::CreateStatic(&ExecuteSetThumbnail, InAsset)));
 
 	FToolMenuSection& InspectingSection = InMenu->FindOrAddSection(TEXT("Inspecting"), LOCTEXT("Section.Inspecting", "Inspecting"));
+
+	InspectingSection.AddMenuEntry(
+		TEXT("ViewProvenance"),
+		LOCTEXT("ViewProvenance", "View Provenance"),
+		LOCTEXT("ViewProvenance.Tooltip", "Opens a window showing the versions this asset's provenance describes and what was done in each."),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateStatic(&ExecuteViewProvenance, InAsset)));
 
 	InspectingSection.AddMenuEntry(
 		TEXT("LogAssetInfo"),

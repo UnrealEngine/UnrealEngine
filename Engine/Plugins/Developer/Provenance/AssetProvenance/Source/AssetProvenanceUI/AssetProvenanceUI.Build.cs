@@ -11,14 +11,15 @@ public class AssetProvenanceUI : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetProvenance",
 				"Core",
+				"SlateCore",
 			}
 			);
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"AssetProvenance",
 				"ContentBrowser",
 				"CoreUObject",
 				"DesktopPlatform",
@@ -29,7 +30,6 @@ public class AssetProvenanceUI : ModuleRules
 				// ISettingsModule, so the notification about unstorable sensitive data can open the provenance settings.
 				"Settings",
 				"Slate",
-				"SlateCore",
 				"ToolMenus",
 				"ToolWidgets",
 				"UnrealEd",

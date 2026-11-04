@@ -1,0 +1,22 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Internationalization/Text.h"
+#include "Misc/Attribute.h"
+#include "Templates/SharedPointer.h"
+#include "Widgets/SWidget.h"
+
+namespace UE::AssetProvenance { class IProvenanceReader; }
+
+namespace UE::AssetProvenanceUI
+{
+/** Opens a modeless window above the editor that shows MakeProvenanceLineageWidget(InReader). */
+ASSETPROVENANCEUI_API void OpenProvenanceLineageWindow(TAttribute<const AssetProvenance::IProvenanceReader*> InReader, const FText& InTitle);
+
+/**
+ * Returns a widget that displays the versions InReader describes, as they are when the widget is built.
+ * The widget keeps InReader. A null reader displays as no provenance.
+ */
+ASSETPROVENANCEUI_API TSharedRef<SWidget> MakeProvenanceLineageWidget(TAttribute<const AssetProvenance::IProvenanceReader*> InReader);
+}
