@@ -18,6 +18,7 @@
 #include "Engine/World.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Quartz/AudioMixerClockHandle.h"
+#include "Quartz/QuartzClockHandleErrors.h"
 #include "Sound/SampleBufferIO.h"
 #include "Sound/SoundEffectPreset.h"
 
@@ -1114,8 +1115,32 @@ void UAudioMixerBlueprintLibrary::PlayQuantized(
 	, float InFadeVolumeLevel
 	, EAudioFaderCurve InFadeCurve)
 {
+	// Behind au.Quartz.RaiseClockHandleScriptErrors, since these used to return silently.
+	const auto ReportError = [](const FString& Reason)
+	{
+		if (UE::Audio::Quartz::ShouldRaiseClockHandleScriptErrors())
+		{
+			UE::Audio::MixerBlueprintLibraryPrivate::RaiseError("PlayQuantized", Reason);
+		}
+		else
+		{
+			UE_LOGF(LogAudioMixer, Warning, "PlayQuantized: %ls", *Reason);
+		}
+	};
+
 	if (!Component)
 	{
+		ReportError(TEXT("Component must not be None"));
+		return;
+	}
+	if (!InClockHandle)
+	{
+		ReportError(TEXT("ClockHandle must not be None"));
+		return;
+	}
+	if (!InClockHandle->DoesClockExist(WorldContextObject))
+	{
+		ReportError(FString::Printf(TEXT("the clock '%s' no longer exists"), *InClockHandle->GetClockName().ToString()));
 		return;
 	}
 
@@ -1135,12 +1160,6 @@ void UAudioMixerBlueprintLibrary::PlayQuantized(
 	FQuartzQuantizationBoundary AnticipationQuantizationBoundary = FQuartzQuantizationBoundary(MinimumQuantization, 1.0f, EQuarztQuantizationReference::CurrentTimeRelative, true);
 
 	FAudioComponentCommandInfo NewComponentCommandInfo(Component->GetQuartzSubscriber(), AnticipationQuantizationBoundary);
-
-	// Guard against a null clock handle
-	if (InClockHandle == nullptr)
-	{
-		return;
-	}
 
 	// Decide if we need to queue up the command to play at a later date (and not take up a voice slot) or if we can execute the command immediately
 
