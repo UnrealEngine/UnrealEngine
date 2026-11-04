@@ -6,13 +6,14 @@ description: How to use Unreal's MCP server well in UE 5.9 - discovery, long cal
 # Unreal MCP in UE 5.9
 
 The editor's MCP server (plugin `ModelContextProtocol`, Streamable HTTP at `http://127.0.0.1:<port>/mcp`) exposes every
-toolset in the Toolset Registry through three tools: `list_toolsets`, `describe_toolsets`, `call_tool`. Toolset tools are
+toolset in the Toolset Registry through four tools: `list_toolsets`, `describe_toolsets`, `describe_tools`, `call_tool`. Toolset tools are
 `<Toolset>.<Tool>`; skills (like this one) come from `ToolsetRegistry.AgentSkillToolset` (`ListSkills`, `GetSkills`).
 
 ## Start here
 
-1. `list_toolsets`, then `describe_toolsets` for the toolsets you need: the schema is the contract (argument names,
-   defaults, `readOnlyHint`/`accessMode`). Unknown arguments are refused.
+1. `list_toolsets`, then `describe_toolsets` for the toolsets you need, then `describe_tools` for the tools you will call
+   (`describe_toolsets` leaves out input and output schemas unless `include_schemas` is true). The schema is the contract
+   (argument names, defaults, `readOnlyHint`/`accessMode`). Unknown arguments are refused.
 2. Prefer read tools first; write tools change the open level or assets and are undoable through the editor's undo.
 3. Read `ListSkills` once per session: plugins ship their own skills (`/Skills/<Plugin>/...`).
 
