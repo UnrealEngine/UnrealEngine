@@ -451,7 +451,13 @@ void UMetaHumanPerformanceProcessingAsyncResult::HandleProcessingFinished(TShare
         ? InPipelineData->GetExitStatus()
         : UE::MetaHuman::Pipeline::EPipelineExitStatus::Unknown;
 
-    const EMetaHumanPerformanceErrorCode ClassifiedCode = UE::MetaHumanAnimatorScripting::Private::ClassifyPipelineExitStatus(ExitStatus);
+    EMetaHumanPerformanceErrorCode ClassifiedCode = UE::MetaHumanAnimatorScripting::Private::ClassifyPipelineExitStatus(ExitStatus);
+    // Canceling can make a node fail its start, such as the tongue solver, which solves the whole audio as it starts.
+    // The pipeline reports that as a start error, but the cancel is what stopped it. Other failures stay failures.
+    if (bCancelRequested && ClassifiedCode == EMetaHumanPerformanceErrorCode::PipelineStartFailed)
+    {
+        ClassifiedCode = EMetaHumanPerformanceErrorCode::PipelineAborted;
+    }
     const bool bPipelineSucceeded = ClassifiedCode == EMetaHumanPerformanceErrorCode::None;
 
     // A pipeline that failed or was canceled completes the call with a classified error, which names the stage it

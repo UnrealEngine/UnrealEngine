@@ -14,6 +14,7 @@
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/NamePermissionList.h"
+#include "Pipeline/PipelineData.h"
 #include "ToolsetCore/ToolsetProvider.h"
 #include "UObject/Package.h"
 
@@ -57,6 +58,34 @@ static UMetaHumanPerformance* MakeSolvedPerformance()
 	return Performance;
 }
 
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanAnimatorScriptingPerformance_PipelineExitStatus,
+	"MetaHuman.Performance.Scripting.PipelineExitStatus",
+	UE::MetaHumanAnimatorScripting::Private::PerformanceTestUtils::TestFlags)
+
+bool FMetaHumanAnimatorScriptingPerformance_PipelineExitStatus::RunTest(const FString& InParameters)
+{
+	using UE::MetaHuman::Pipeline::EPipelineExitStatus;
+
+	// How a finished pipeline is reported when processing was not canceled through the result.
+	auto Finish = [](EPipelineExitStatus InExitStatus)
+	{
+		UMetaHumanPerformanceProcessingAsyncResult* Result = NewObject<UMetaHumanPerformanceProcessingAsyncResult>();
+		TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> PipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+		PipelineData->SetExitStatus(InExitStatus);
+		PipelineData->SetErrorNodeName(TEXT("TongueSolver"));
+		PipelineData->SetErrorNodeCode(2);
+		Result->HandleProcessingFinished(PipelineData);
+		return Result->Error;
+	};
+
+	const FString StartError = Finish(EPipelineExitStatus::StartError);
+	TestTrue(TEXT("A node that fails to start is a start failure"), StartError.StartsWith(TEXT("[PipelineStartFailed]")));
+	TestTrue(TEXT("It names the node and its code"), StartError.Contains(TEXT("Node=TongueSolver; Code=2")));
+	TestTrue(TEXT("A canceled pipeline is canceled"), Finish(EPipelineExitStatus::Aborted).StartsWith(TEXT("[PipelineAborted]")));
+	TestTrue(TEXT("A pipeline that failed while processing has failed"), Finish(EPipelineExitStatus::ProcessError).StartsWith(TEXT("[PipelineFailed]")));
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanAnimatorScriptingPerformance_Rejects,
