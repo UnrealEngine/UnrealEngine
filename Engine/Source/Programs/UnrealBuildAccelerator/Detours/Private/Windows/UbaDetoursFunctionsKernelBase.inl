@@ -1101,6 +1101,11 @@ DWORD Shared_GetModuleFileNameW(const tchar* func, HMODULE hModule, LPWSTR lpFil
 		moduleName.count = res;
 	}
 
+	// System dlls are not part of the build and exist at the same path on every machine. combase (now initialized after
+	// the detours are attached) fails its own init if its path is virtualized, which makes cmd.exe refuse to run .bat files
+	if (g_systemRoot.count && moduleName.StartsWith(g_systemRoot.data))
+		return Shared_GetModuleFileNameInner(func, hModule, moduleName, lpFilename, nSize);
+
 	// This could be dlls that are loaded early one so might not exist in g_loadedModules
 	// TODO: These could be wrong.. since the files could have been copied from different directories into the remote exedir
 	if (!moduleName.StartsWith(g_exeDir.data))
@@ -2468,6 +2473,7 @@ bool TryUnmapBackendFileMappingView(void* address, bool preservePlaceholder, BOO
 LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess, DWORD dwFileOffsetHigh, DWORD dwFileOffsetLow, SIZE_T dwNumberOfBytesToMap, LPVOID lpBaseAddress)
 {
 	DETOURED_CALL(MapViewOfFileEx);
+	bool copyOnWrite = (dwDesiredAccess & FILE_MAP_COPY) != 0 && (dwDesiredAccess & FILE_MAP_WRITE) == 0;
 	HANDLE trueMappingObject = hFileMappingObject;
 	if (isDetouredHandle(hFileMappingObject))
 	{
@@ -2501,7 +2507,7 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 			{
 				// This is really hacky.. cl.exe keeps the old mapping and creates a new one with an offset which is set copy-on-write..
 				// This is where cl.exe "continues" its compile from the pch
-				UBA_ASSERT(dwDesiredAccess == FILE_MAP_COPY);
+				UBA_ASSERT(copyOnWrite);
 
 				SCOPED_WRITE_LOCK(g_specialViewsLock, lock);
 				SharedMemoryView& view = g_specialViews.emplace_back(g_sharedMemoryFileMappingBackend);
@@ -2533,8 +2539,9 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 			else if (!fi.fileMapMem)
 				fi.fileMapViewDesiredAccess = dwDesiredAccess;
 
+			// UBA-managed file maps are read-only sections in the shared memory pool, so a writable view must stay private
 			SharedMemoryMapType type = SharedMemoryMapType_ReadOnly;
-			if (dwDesiredAccess & FILE_MAP_COPY)
+			if (dwDesiredAccess & (FILE_MAP_COPY | FILE_MAP_WRITE))
 				type = g_useLazyCow ? SharedMemoryMapType_LazyCopyOnWrite : SharedMemoryMapType_CopyOnWrite;
 				//type = SharedMemoryMapType_CopyOnWrite;
 
@@ -2577,13 +2584,13 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 		trueMappingObject = dh.trueHandle;
 	}
 
-	bool useLazyCow = g_useLazyCow && dwNumberOfBytesToMap != 0 && dwFileOffsetHigh == 0 && dwFileOffsetLow == 0 && (dwDesiredAccess & FILE_MAP_COPY) != 0;
+	bool useLazyCow = g_useLazyCow && dwNumberOfBytesToMap != 0 && dwFileOffsetHigh == 0 && dwFileOffsetLow == 0 && copyOnWrite;
 	if (useLazyCow)
 		dwDesiredAccess = FILE_MAP_READ;
 
 	TimerScope ts(g_kernelStats.mapViewOfFile);
 	void* res = True_MapViewOfFileEx(trueMappingObject, dwDesiredAccess, dwFileOffsetHigh, dwFileOffsetLow, dwNumberOfBytesToMap, lpBaseAddress);
-	DEBUG_LOG_TRUE(L"MapViewOfFileEx", L"%llu (size %llu)%s (%s) -> 0x%llx", uintptr_t(hFileMappingObject), dwNumberOfBytesToMap, ((dwDesiredAccess & FILE_MAP_COPY) ? L" CoW" : L""), HandleToName(hFileMappingObject), uintptr_t(res));
+	DEBUG_LOG_TRUE(L"MapViewOfFileEx", L"%llu (size %llu)%s (%s) -> 0x%llx", uintptr_t(hFileMappingObject), dwNumberOfBytesToMap, (copyOnWrite ? L" CoW" : L""), HandleToName(hFileMappingObject), uintptr_t(res));
 
 	if (useLazyCow)
 		RegisterLazyCowRange((u8*)res, dwNumberOfBytesToMap);
