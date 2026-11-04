@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Misc/ScopeExit.h"
@@ -27,7 +28,15 @@ static UClass* NewTransientClass(UClass* SuperClass, const TCHAR* BaseName)
 }
 } // namespace UE::VerseVMCodeGen::Private::Tests
 
+// VerseVMCodeGen can default to AUTORTFM_DISABLE, but the test class's accessor overrides must match the AUTORTFM_ENABLE
+// virtuals of FAutomationTestBase. RunTest keeps the AUTORTFM_DISABLE_IF the macro gives it.
+#if UE_AUTORTFM_ENABLED
+#pragma clang attribute AutoRTFM_Enable.push (AUTORTFM_ENABLE, apply_to = record)
+#endif
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVerseExcludedDefaultSubobjectIsNotArchetypeTest, "System.Core.Cooker.Verse.ExcludedDefaultSubobjectIsNotArchetype", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+#if UE_AUTORTFM_ENABLED
+#pragma clang attribute AutoRTFM_Enable.pop
+#endif
 bool FVerseExcludedDefaultSubobjectIsNotArchetypeTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::VerseVMCodeGen::Private::Tests;
