@@ -150,6 +150,9 @@ public:
 	 *  texture only when the main thread's task returns); the rest of the queue runs on the next animation frame */
 	void YieldAfterCurrent() { bYieldAfterCurrent = true; }
 
+	/** Wasm: a drain from the event loop (a producer's wake-up or the time budget); held while a present waits for its frame */
+	void DrainFromEventLoop();
+
 	WGPUInstance Instance = nullptr;
 
 private:
@@ -164,6 +167,9 @@ private:
 	std::atomic<bool> bStop{false};
 	std::atomic<bool> bDrainScheduled{false};
 	bool bYieldAfterCurrent = false;
+	/** Wasm, main thread: set by a present's yield until the drain after the next browser frame. The browser shows one canvas
+	 *  texture per frame, so a present that ran before that frame's rendering update replaced the previous one unseen */
+	bool bAwaitingFrame = false;
 	FEvent* WorkEvent = nullptr;
 	class FRunnableThread* Thread = nullptr;
 	class FRunnable* Runnable = nullptr;
@@ -182,6 +188,8 @@ struct FWebGPUWaitStats
 	std::atomic<uint64> Micros[uint8(EWebGPUWait::Num)] = {};
 	/** A1: main-thread time in executor drains, and from a post-present yield to its animation frame */
 	std::atomic<uint64> ExecutorBusyMicros{0}, ExecutorYieldMicros{0};
+	/** Wasm: event-loop drains held back because a present was waiting for its frame */
+	std::atomic<uint64> HeldDrains{0};
 	/** A1: presented minus GPU-completed frames at the last end of drawing */
 	std::atomic<uint64> GpuLag{0};
 	/** The large-game web port R2: per end of drawing, submitted minus presented and presented minus completed (sums and count); per frame, the

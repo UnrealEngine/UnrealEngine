@@ -147,11 +147,7 @@ void FWebGPUExecutor::WakeUp()
 		emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
 			[](void*)
 			{
-				emscripten_set_timeout([](void*)
-				{
-					GWebGPUExecutor.bDrainScheduled.store(false);
-					GWebGPUExecutor.Drain();
-				}, 0.0, nullptr);
+				emscripten_set_timeout([](void*) { GWebGPUExecutor.DrainFromEventLoop(); }, 0.0, nullptr);
 			}, nullptr);
 	}
 #else
@@ -339,6 +335,7 @@ FString FWebGPUWaitStats::TakeSummary()
 	Out += FString::Printf(TEXT("; lag (mean frames) submitted-presented %.2f, presented-completed %.2f; present to work-done mean %.1f ms, max %.1f ms (%llu)"),
 		Lags ? double(Unpresented) / Lags : 0.0, Lags ? double(Incomplete) / Lags : 0.0, Done ? double(DoneSum) / 1000.0 / Done : 0.0, double(DoneMax) / 1000.0,
 		(unsigned long long)Done);
+	Out += FString::Printf(TEXT("; drains held for the frame %llu"), (unsigned long long)HeldDrains.exchange(0));
 	return Out;
 }
 
@@ -374,23 +371,44 @@ void FWebGPUExecutor::Drain()
 			// back to the event loop anyway, so the page stays live, async callbacks fire and the canvas composites; the rest
 			// of the queue runs from a zero-delay timeout
 			bDrainScheduled.store(true);
-			emscripten_set_timeout([](void*)
-			{
-				GWebGPUExecutor.bDrainScheduled.store(false);
-				GWebGPUExecutor.Drain();
-			}, 0.0, nullptr);
+			emscripten_set_timeout([](void*) { GWebGPUExecutor.DrainFromEventLoop(); }, 0.0, nullptr);
 			return;
 		}
 		if (bYieldAfterCurrent)
 		{
 			// A drain that ran on while the render thread kept feeding it never returned to the event loop: the canvas
 			// stayed black. Producers' wake-ups wait for the frame callback (bDrainScheduled stays set until it runs).
+			// The browser shows one canvas texture per frame. Until the next frame, no drain runs (a wake-up's drain could still
+			// be queued: DrainFromEventLoop holds it), and the next drain starts after that frame's rendering update, not in its
+			// frame callback, which runs before the update. Either way a second present reached before the update replaced the
+			// first one unseen (Lyra on Chrome: the engine presented 29 frames a second and the browser showed 17).
+			// -WebGPUFrameGate=0: the previous pacing (drains between frames, the drain in the frame callback); 1: the gate with
+			// the drain in the frame callback; 2 (default): the gate with the drain after the rendering update. For A/B runs.
+			static const int32 FrameGate = []()
+			{
+				int32 Value = 2;
+				FParse::Value(FCommandLine::Get(), TEXT("WebGPUFrameGate="), Value);
+				UE_LOG(LogWebGPU, Display, TEXT("WebGPU frame gate %d"), Value);
+				return Value;
+			}();
 			bYieldAfterCurrent = false;
+			bAwaitingFrame = FrameGate > 0;
 			bDrainScheduled.store(true);
 			YieldRequestedAt = FPlatformTime::Seconds();
 			emscripten_request_animation_frame([](double, void*) -> bool
 			{
 				GWebGPUWaitStats.ExecutorYieldMicros.fetch_add(uint64((FPlatformTime::Seconds() - YieldRequestedAt) * 1.0e6));
+				if (FrameGate >= 2)
+				{
+					emscripten_set_timeout([](void*)
+					{
+						GWebGPUExecutor.bAwaitingFrame = false;
+						GWebGPUExecutor.bDrainScheduled.store(false);
+						GWebGPUExecutor.Drain();
+					}, 0.0, nullptr);
+					return false;
+				}
+				GWebGPUExecutor.bAwaitingFrame = false;
 				GWebGPUExecutor.bDrainScheduled.store(false);
 				GWebGPUExecutor.Drain();
 				return false;
@@ -402,6 +420,21 @@ void FWebGPUExecutor::Drain()
 #endif
 	}
 }
+
+#if PLATFORM_WASM
+void FWebGPUExecutor::DrainFromEventLoop()
+{
+	if (bAwaitingFrame)
+	{
+		// A present waits for the browser's frame: its frame callback drains, and bDrainScheduled stays set until then, so
+		// producers' wake-ups add no more of these
+		GWebGPUWaitStats.HeldDrains.fetch_add(1, std::memory_order_relaxed);
+		return;
+	}
+	bDrainScheduled.store(false);
+	Drain();
+}
+#endif
 
 // ----------------------------------------------------------------------------------------------------------------------
 // Module
