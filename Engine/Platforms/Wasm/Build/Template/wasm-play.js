@@ -265,10 +265,29 @@ function siteStarted(tau) {
 // build whose log does not reach the page sends the events 'ue-hold' {capMs} and 'ue-settled' {heldMs, reason}). The page
 // only waits when the engine announced a hold, and at most the engine's cap plus 1 s. The engine's game-thread log (the
 // 'Wasm pipelines: N draws skipped' reports) does not pass through Module.print, so the page cannot decide this itself.
-// <meta name="ue-pipeline-hold">: engine (follow the engine, the default) or off (lift at ready); ?hold= overrides it
+// The hold pays only when the start-up download is in by ready: at 50 Mbit the boot containers were still
+// arriving, the engine's sky light recapture waited on textures over the link, the hold reached its cap every time and the
+// front end came 1.6-2.4 s later than with the cover lifted at ready. So the page follows the engine only when every start-up
+// byte is in (wasm-loader.js ueBootDownload), or the rest arrives within 0.5 s at the rate measured so far, and otherwise
+// lifts at ready; a load without byte counts (no service worker) follows the engine.
+// <meta name="ue-pipeline-hold">: engine (follow the engine once the download is in, the default), always (follow the engine
+// whatever the download) or off (lift at ready); ?hold= overrides it
 const pipelineHold = (() => {
   const mode = String(query.get('hold') ?? pageMeta('ue-pipeline-hold', 'engine')).trim();
   let capMs = null, settled = null, proceed = null, readyAt = 0, timer = 0;
+  // Why the start-up download rules the hold out ('' when it does not), and a PAGE HOLD download line
+  function downloadPending() {
+    const d = window.ueBootDownload;
+    if (!d || !d.total) { console.log('PAGE HOLD download: no byte counts'); return ''; }
+    const left = Math.max(0, d.total - d.bytes);
+    const seconds = (d.at - d.since) / 1000;
+    const rate = d.netBytes > 0 && seconds > 0 ? d.netBytes / seconds : 0;
+    const eta = left <= 0.001 * d.total ? 0 : rate ? left / rate : Infinity;
+    const text = `${megabytes(d.bytes)} of ${megabytes(d.total)} MB in at ready, ${megabytes(d.netBytes)} MB from the network`
+      + (rate ? ` at ${(rate * 8 / 1e6).toFixed(0)} Mbit/s` : '') + (eta > 0 ? `, ${eta === Infinity ? 'no rate' : eta.toFixed(1) + ' s'} to go` : '');
+    console.log('PAGE HOLD download: ' + text);
+    return eta > 0.5 ? text : '';
+  }
   function release(why) {
     if (!proceed) return;
     const next = proceed;
@@ -298,6 +317,8 @@ const pipelineHold = (() => {
     begin(next) {
       readyAt = performance.now();
       if (mode === 'off' || mode === '0' || capMs === null || capMs === 0 || settled) { next(); return; }
+      const pending = mode === 'always' ? '' : downloadPending();
+      if (pending) { console.log('PAGE HOLD skipped: the download is not in (' + pending + ')'); next(); return; }
       proceed = next;
       console.log(`PAGE HOLD start: the engine holds up to ${capMs} ms`);
       if (!harness) $('progress-text').textContent = T('Ready: preparing shaders...');
