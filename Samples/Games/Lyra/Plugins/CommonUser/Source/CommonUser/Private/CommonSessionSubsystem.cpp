@@ -14,6 +14,9 @@
 #include "OnlineSessionSettings.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
+#include "IPAddress.h"
+#include "Sockets.h"
+#include "SocketSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonSessionSubsystem)
 
@@ -456,6 +459,55 @@ UCommonSession_SearchSessionRequest* UCommonSessionSubsystem::CreateOnlineSearch
 	return NewRequest;
 }
 
+bool UCommonSessionSubsystem::CanHostOnlineMode(ECommonSessionOnlineMode OnlineMode) const
+{
+	if (OnlineMode == ECommonSessionOnlineMode::Offline)
+	{
+		return true;
+	}
+
+	// LAN and online hosts listen on the game port (or one of the next ports, as the net driver does when it is taken); probe
+	// once, since it does not change at run time
+	static const bool bCanListen = []()
+	{
+		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		if (SocketSubsystem == nullptr)
+		{
+			return false;
+		}
+		FUniqueSocket Socket = SocketSubsystem->CreateUniqueSocket(NAME_DGram, TEXT("CommonSessionListenProbe"), false);
+		if (!Socket.IsValid())
+		{
+			return false;
+		}
+		TSharedRef<FInternetAddr> Address = SocketSubsystem->CreateInternetAddr();
+		Address->SetAnyAddress();
+		Address->SetPort(FURL::UrlConfig.DefaultPort);
+		const bool bBound = SocketSubsystem->BindNextPort(Socket.Get(), *Address, 16, 1) != 0;
+		UE_LOG(LogCommonSession, Log, TEXT("Listening on the game port %s on this platform"), bBound ? TEXT("is available") : TEXT("is unavailable: LAN and online sessions cannot be hosted"));
+		return bBound;
+	}();
+	return bCanListen;
+}
+
+bool UCommonSessionSubsystem::CanJoinOnlineMode(ECommonSessionOnlineMode OnlineMode) const
+{
+	if (OnlineMode == ECommonSessionOnlineMode::Offline)
+	{
+		return true;
+	}
+
+	// LAN and online clients need a datagram socket to reach the host; probe once, since it does not change at run time
+	static const bool bCanConnect = []()
+	{
+		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		const bool bCreated = SocketSubsystem != nullptr && SocketSubsystem->CreateUniqueSocket(NAME_DGram, TEXT("CommonSessionClientProbe"), false).IsValid();
+		UE_LOG(LogCommonSession, Log, TEXT("Datagram sockets %s on this platform"), bCreated ? TEXT("are available") : TEXT("are unavailable: LAN and online sessions cannot be found or joined"));
+		return bCreated;
+	}();
+	return bCanConnect;
+}
+
 void UCommonSessionSubsystem::HostSession(APlayerController* HostingPlayer, UCommonSession_HostSessionRequest* Request)
 {
 	if (Request == nullptr)
@@ -477,6 +529,13 @@ void UCommonSessionSubsystem::HostSession(APlayerController* HostingPlayer, UCom
 	if (!Request->ValidateAndLogErrors(OutError))
 	{
 		SetCreateSessionError(OutError);
+		OnCreateSessionComplete(NAME_None, false);
+		return;
+	}
+
+	if (!CanHostOnlineMode(Request->OnlineMode))
+	{
+		SetCreateSessionError(NSLOCTEXT("NetworkErrors", "OnlineModeUnsupported", "This platform cannot host LAN or online games: it has no listening network sockets."));
 		OnCreateSessionComplete(NAME_None, false);
 		return;
 	}
@@ -773,6 +832,12 @@ void UCommonSessionSubsystem::FindSessions(APlayerController* SearchingPlayer, U
 		return;
 	}
 
+	if (!CanJoinOnlineMode(Request->OnlineMode))
+	{
+		Request->NotifySearchFinished(false, LOCTEXT("Error_FindSessionModeUnsupported", "This platform cannot find LAN or online games: it has no datagram network sockets."));
+		return;
+	}
+
 #if COMMONUSER_OSSV1
 	FindSessionsInternal(SearchingPlayer, MakeShared<FCommonOnlineSearchSettingsOSSv1>(Request));
 #else
@@ -909,6 +974,15 @@ void UCommonSessionSubsystem::QuickPlaySession(APlayerController* JoiningOrHosti
 	if (HostRequest == nullptr)
 	{
 		UE_LOG(LogCommonSession, Error, TEXT("QuickPlaySession passed a null request"));
+		return;
+	}
+
+	// Quick play searches first and hosts only when nothing is found; HostSession checks hosting itself
+	if (!CanJoinOnlineMode(HostRequest->OnlineMode))
+	{
+		UE_LOG(LogCommonSession, Warning, TEXT("QuickPlaySession: this platform cannot find sessions of the requested mode (no datagram network sockets)"));
+		SetCreateSessionError(NSLOCTEXT("NetworkErrors", "OnlineModeUnfindable", "This platform cannot find LAN or online games: it has no datagram network sockets."));
+		OnCreateSessionComplete(NAME_None, false);
 		return;
 	}
 
