@@ -219,6 +219,9 @@ namespace UE::Mutable::Private
 		//! 0.
 		static UE_API int32 CalculateDataSize(int32 SizeX, int32 SizeY, int32 LodCount, EImageFormat Format);
 
+		//! Size in bytes of one LOD, 0 for formats that are not block based (e.g. RLE). 64 bit, to check sizes before allocating.
+		static UE_API int64 CalculateLODDataSize(int64 SizeX, int64 SizeY, EImageFormat Format);
+
 		//! Calculate the size in pixels of a particular mipmap of this image. The size doesn't
 		//! include pixels necessary for completing blocks in block-compressed formats.
 		UE_API FIntVector2 CalculateMipSize(int32 LOD) const;

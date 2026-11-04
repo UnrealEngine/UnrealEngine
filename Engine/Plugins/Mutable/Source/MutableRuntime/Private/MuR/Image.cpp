@@ -244,6 +244,19 @@ namespace UE::Mutable::Private
 		return Result;
 	}
 
+	int64 FImage::CalculateLODDataSize(int64 SizeX, int64 SizeY, EImageFormat Format)
+	{
+		const FImageFormatData& FormatData = GetImageFormatData(Format);
+		if (FormatData.PixelsPerBlockX == 0 || FormatData.PixelsPerBlockY == 0)
+		{
+			return 0;
+		}
+
+		return FMath::DivideAndRoundUp<int64>(SizeX, FormatData.PixelsPerBlockX)
+			* FMath::DivideAndRoundUp<int64>(SizeY, FormatData.PixelsPerBlockY)
+			* FormatData.BytesPerBlock;
+	}
+
 
 	//---------------------------------------------------------------------------------------------
 	FIntVector2 FImage::CalculateMipSize(int32 Mip) const

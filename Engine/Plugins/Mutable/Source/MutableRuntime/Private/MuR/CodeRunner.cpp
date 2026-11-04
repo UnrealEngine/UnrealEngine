@@ -3469,6 +3469,15 @@ namespace UE::Mutable::Private
                     }
                 }
 
+				// Image sides are 16 bit and each LOD is one buffer with a 32 bit size: abort instead of wrapping or failing the allocation.
+				if (ImageSizeInPixels.X > MAX_uint16 || ImageSizeInPixels.Y > MAX_uint16 ||
+					FImage::CalculateLODDataSize(ImageSizeInPixels.X, ImageSizeInPixels.Y, EImageFormat(Args.Format)) > MAX_int32)
+				{
+					GetLogger().LogError(TEXT("Layout image of %d x %d pixels is too large to be generated."), ImageSizeInPixels.X, ImageSizeInPixels.Y);
+					GetMemory().SetAborted(FCacheAddress(Item));
+					break;
+				}
+
 				// It needs to be initialized in case it has gaps.
                 TManagedPtr<FImage> New = CreateImage(ImageSizeInPixels.X, ImageSizeInPixels.Y, MipsToGenerate, EImageFormat(Args.Format), EInitializationType::Black );
                 StoreImage(Item, New);
@@ -7477,32 +7486,32 @@ namespace UE::Mutable::Private
 						}
 						
 						Result->LODs.SetNum(NumLODs);
-
+							
 						// Material slots are also filled when streaming a LOD, since operations that read them must produce the
 						// same surfaces as the initial generation: SK_MERGE remaps clashing slot Ids into the surface Ids that
 						// streamed sections are matched by, SK_MATERIALMODIFY replaces slot materials, and SK_COLLAPSEMESHSECTIONS
 						// groups sections by them.
-						for (int32 MaterialIndex = 0; MaterialIndex < MaterialSlotMaterials.Num(); ++MaterialIndex)
-						{
-							const FOperation::ADDRESS MaterialAddress = MaterialSlotMaterials[MaterialIndex];
+							for (int32 MaterialIndex = 0; MaterialIndex < MaterialSlotMaterials.Num(); ++MaterialIndex)
+							{
+								const FOperation::ADDRESS MaterialAddress = MaterialSlotMaterials[MaterialIndex];
+								
+								const FCacheAddress LazyMaterialAddress(MaterialAddress, 0, static_cast<FScheduledOp::EType>(Item.Type));
 
-							const FCacheAddress LazyMaterialAddress(MaterialAddress, 0, static_cast<FScheduledOp::EType>(Item.Type));
+								TVariant<FCacheAddress, TManagedPtr<const FMaterial>> LazyMaterial;
+								LazyMaterial.Set<FCacheAddress>(LazyMaterialAddress);
 
-							TVariant<FCacheAddress, TManagedPtr<const FMaterial>> LazyMaterial;
-							LazyMaterial.Set<FCacheAddress>(LazyMaterialAddress);
+								Result->MaterialSlotMaterials.Add(LazyMaterial);
+							
+								const FOperation::CONSTANT_NAME MaterialNameIndex = MaterialSlotNames[MaterialIndex];
+								const FName& Name = Program.ConstantNames[MaterialNameIndex];
+								Result->MaterialSlotNames.Add(Name);
+							
+								const uint32 Id = MaterialSlotIds[MaterialIndex];
+								Result->MaterialSlotIds.Add(Id);
 
-							Result->MaterialSlotMaterials.Add(LazyMaterial);
-
-							const FOperation::CONSTANT_NAME MaterialNameIndex = MaterialSlotNames[MaterialIndex];
-							const FName& Name = Program.ConstantNames[MaterialNameIndex];
-							Result->MaterialSlotNames.Add(Name);
-
-							const uint32 Id = MaterialSlotIds[MaterialIndex];
-							Result->MaterialSlotIds.Add(Id);
-
-							Result->MaterialSlotUVChannelDensities.Add(MaterialSlotUVChannelDensities[MaterialIndex]);
-						}
-
+								Result->MaterialSlotUVChannelDensities.Add(MaterialSlotUVChannelDensities[MaterialIndex]);
+							}
+							
 						if (bInitialGeneration)
 						{
 							for (uint8 LODIndex = FirstLODAvailable; LODIndex < NumLODs; ++LODIndex)

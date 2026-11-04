@@ -881,6 +881,7 @@ namespace UE::Mutable::Private
 			FInt32Rect BlockPatchRect = PatchRectInPixels;
 			BlockPatchRect.Clip(BlockRectInPixels);
 
+			// Area() and the mask offsets are int32: GenerateMaterialImage rejects blocks over MAX_int32 pixels before this.
 			if (BlockPatchRect.Area() > 0)
 			{
 				FInt32Point BlockSize = BlockRectInPixels.Size();

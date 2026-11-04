@@ -2,6 +2,7 @@
 
 #include "ASTOpMaterialSkeletalMeshBreak.h"
 #include "ASTOpMaterialSkeletalMeshObjectBreak.h"
+#include "MuR/ImagePrivate.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
 #include "MuR/Platform.h"
@@ -742,12 +743,69 @@ namespace UE::Mutable::Private
 								BlockDesc.m_size[1] = LayoutBlockDesc.BlockPixelsY * RectInCells.size[1];
 							}
 							
+							// The block image is generated at full size, in the block format and converted to the most generic of both if the
+							// layout format differs (as FImageComposeTask does): it must fit 16 bit sides and a 32 bit buffer per LOD. Unknown
+							// formats count as RGBA, and Edit modifiers also need a patch mask of 1 byte per pixel.
+							const EImageFormat BlockFormat = BlockDesc.m_format != EImageFormat::None ? BlockDesc.m_format : EImageFormat::RGBA_UByte;
+							const EImageFormat LayoutImageFormat = LayoutBlockDesc.FinalFormat != EImageFormat::None ? GetUncompressedFormat(LayoutBlockDesc.FinalFormat) : EImageFormat::RGBA_UByte;
+							auto GetBlockBytes = [BlockFormat, LayoutImageFormat](int64 SizeX, int64 SizeY)
+							{
+								int64 Bytes = FMath::Max(SizeX * SizeY, FImage::CalculateLODDataSize(SizeX, SizeY, BlockFormat));
+								if (BlockFormat != LayoutImageFormat)
+								{
+									Bytes = FMath::Max(Bytes, FImage::CalculateLODDataSize(SizeX, SizeY, GetMostGenericFormat(LayoutImageFormat, BlockFormat)));
+								}
+								return Bytes;
+							};
+							auto IsBlockTooLarge = [&GetBlockBytes](int64 SizeX, int64 SizeY)
+							{
+								return SizeX > MAX_uint16 || SizeY > MAX_uint16 || GetBlockBytes(SizeX, SizeY) > MAX_int32;
+							};
+
+							// Multicompose skips the check below: only use it if every block of the layout fits.
+							auto AllBlocksFit = [&]()
+							{
+								if (LayoutBlockDesc.BlockPixelsX > 0 && LayoutBlockDesc.BlockPixelsY > 0)
+								{
+									for (const FLayoutBlock& LayoutBlock : pLayout->Blocks)
+									{
+										if (IsBlockTooLarge(int64(LayoutBlockDesc.BlockPixelsX) * LayoutBlock.Size[0], int64(LayoutBlockDesc.BlockPixelsY) * LayoutBlock.Size[1]))
+										{
+											return false;
+										}
+									}
+								}
+								return true;
+							};
+
 							// TODO: Allow using multi-compose on images with image block modifiers
-							if (CVarAllowMulticompose.GetValueOnAnyThread() && ImageResult.bCanMulticompose && !HasImageBlockModifiers(ImageData.Key, Modifiers, ImageOptions.LODIndex))
+							// AllBlocksFit() goes last so it only scans the layout when multicompose is otherwise possible.
+							if (CVarAllowMulticompose.GetValueOnAnyThread() && ImageResult.bCanMulticompose && !HasImageBlockModifiers(ImageData.Key, Modifiers, ImageOptions.LODIndex) && AllBlocksFit())
 							{
 								// Replace IM_COMPOSE with a IM_MULTICOMPOSE operation.
 								imageAd = GenerateImageMulticompose(imageAd, MeshResults.LayoutOps[LayoutIndex], ImageOptions, pImageNode, pLayout, LayoutBlockDesc);
 								break;
+							}
+
+							if (LayoutBlockDesc.BlockPixelsX > 0 && LayoutBlockDesc.BlockPixelsY > 0)
+							{
+								const int64 BlockSizeX = int64(LayoutBlockDesc.BlockPixelsX) * RectInCells.size[0];
+								const int64 BlockSizeY = int64(LayoutBlockDesc.BlockPixelsY) * RectInCells.size[1];
+								const int64 BlockBytes = GetBlockBytes(BlockSizeX, BlockSizeY);
+
+								if (IsBlockTooLarge(BlockSizeX, BlockSizeY))
+								{
+									// The side error is the same for every image of the layout, so it doesn't name the image and identical messages merge.
+									const FString Block = FString::Printf(TEXT("Layout block at cell (%d, %d)"), RectInCells.min[0], RectInCells.min[1]);
+									const FString Cells = FString::Printf(TEXT("%d x %d cells at %d x %d px per cell is %lld x %lld px"),
+										RectInCells.size[0], RectInCells.size[1], LayoutBlockDesc.BlockPixelsX, LayoutBlockDesc.BlockPixelsY, BlockSizeX, BlockSizeY);
+									const FString Problem = (BlockSizeX > MAX_uint16 || BlockSizeY > MAX_uint16)
+										? FString::Printf(TEXT("%s is too large: %s (max %d px per side)."), *Block, *Cells, MAX_uint16)
+										: FString::Printf(TEXT("%s of %s is too large: %s, %lld bytes (max %d bytes)."), *Block, *ImageData.Key.ParameterName.ToString(), *Cells, BlockBytes, MAX_int32);
+									ErrorLog->Add(Problem + TEXT(" Use fewer cells in the mesh layout, a larger Max Grid Size in the section's UV Packaging Settings, a smaller reference texture or, for legacy layouts, Use Legacy Layouts (Customizable Object Details panel, Compile Options). The block is ignored."),
+										ELMT_ERROR, ErrorContext);
+									continue;
+								}
 							}
 
 							// Even if we force the size afterwards, we need some size hint in some cases, like image projections.
