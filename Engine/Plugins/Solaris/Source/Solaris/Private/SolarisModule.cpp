@@ -46,6 +46,7 @@
 #include "SolarisPersistence.h"
 #include "SolarisRuntime.h"
 #include "SolarisSettings.h"
+#include "SolarisUtilLibrary.h"
 #include "SolBuildDiagnostic_Internal.h"
 #include "VerseFallbackContentScope.h"
 #include "VersePackagePaths.h"
@@ -482,6 +483,9 @@ void FSolarisModule::StartupModule()
 	IVerseNativeModule& NativeModule = IVerseNativeModule::Get();
 
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddRaw(this, &FSolarisModule::OnAllModuleLoadingPhasesComplete);
+#if WITH_VERSE_BPVM
+	PostGarbageCollectDelegateHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddStatic(&USolarisUtilLibrary::FlushCallSiteCaches);
+#endif
 	IVersePredictsModule::ClientGetRuntimeErrorCallstack.BindLambda([this](const FFrame& Frame) -> FString
 		{
 			constexpr Verse::EDebugCallstackOptions Options = Verse::EDebugCallstackOptions::TruncateStack
@@ -596,6 +600,9 @@ void FSolarisModule::ShutdownModule()
 	}
 
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.RemoveAll(this);
+#if WITH_VERSE_BPVM
+	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGarbageCollectDelegateHandle);
+#endif
 	FCoreDelegates::GameSessionIDChanged.RemoveAll(this);
 
 	FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Remove(VerseRuntimeErrorDelegateHandle);

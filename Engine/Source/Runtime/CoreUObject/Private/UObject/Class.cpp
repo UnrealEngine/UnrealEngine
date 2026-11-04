@@ -7241,6 +7241,8 @@ void UClass::CreateLinkAndAddChildFunctionsToMap(const FClassFunctionLinkInfo* F
 }
 #endif // !UE_WITH_CONSTINIT_UOBJECT
 
+std::atomic<uint32> UClass::FunctionMapGeneration(0);
+
 #if WITH_EDITOR
 void UClass::GenerateFunctionList(TArray<FName>& OutArray) const
 {
@@ -7260,6 +7262,11 @@ void UClass::AddFunctionToFunctionMap(UFunction* Function, FName FuncName)
 		FUClassFuncScopeWriteLock ScopeLock(AllFunctionsCacheLock);
 		AllFunctionsCache.Remove(FuncName);
 	}
+
+	UE_AUTORTFM_OPEN
+	{
+		FunctionMapGeneration.fetch_add(1, std::memory_order_relaxed);
+	};
 }
 
 void UClass::RemoveFunctionFromFunctionMap(UFunction* Function)
@@ -7273,12 +7280,21 @@ void UClass::RemoveFunctionFromFunctionMap(UFunction* Function)
 		FUClassFuncScopeWriteLock ScopeLock(AllFunctionsCacheLock);
 		AllFunctionsCache.Remove(Function->GetFName());
 	}
+
+	UE_AUTORTFM_OPEN
+	{
+		FunctionMapGeneration.fetch_add(1, std::memory_order_relaxed);
+	};
 }
 
 void UClass::ClearFunctionMapsCaches()
 {
 	FUClassFuncScopeWriteLock ScopeLock(AllFunctionsCacheLock);
 	AllFunctionsCache.Empty();
+	UE_AUTORTFM_OPEN
+	{
+		FunctionMapGeneration.fetch_add(1, std::memory_order_relaxed);
+	};
 }
 
 UFunction* UClass::FindFunctionByName(FName InName, EIncludeSuperFlag::Type IncludeSuper) const

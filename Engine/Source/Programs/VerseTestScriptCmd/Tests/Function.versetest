@@ -306,3 +306,24 @@ assert_semantic_error(3509):
         X := true
         F:type{_(:int)<transacts>:int} := if (X?) { DecidesIdentity } else { TransactsIdentity }
         F(1) = 1
+
+function_receiver_order := class<computes>:
+    ReceiverId:int
+    Read(Value:int)<computes>:int = ReceiverId + Value
+
+assert:
+    First := function_receiver_order{ReceiverId := 10}
+    Second := function_receiver_order{ReceiverId := 20}
+    var Receiver:function_receiver_order = First
+    Result := Receiver.Read(block{set Receiver = Second; 1})
+    Result = 11
+    Receiver.Read(1) = 21
+
+assert:
+    First := function_receiver_order{ReceiverId := 10}
+    Second := function_receiver_order{ReceiverId := 20}
+    var Receiver:function_receiver_order = First
+    BoundRead := Receiver.Read
+    set Receiver = Second
+    BoundRead(3) = 13
+    Receiver.Read(3) = 23

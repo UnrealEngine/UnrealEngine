@@ -65,6 +65,7 @@ void FUObjectGenerator::LastChanceInit(FUObjectGenerator::FTaskInfo& TaskInfo)
 		TaskInfo.CompletedTasks |= ETaskMask::Link;
 		if (UStruct* AsStruct = Cast<UStruct>(TaskInfo.Object))
 		{
+			USolarisUtilLibrary::FlushCallSiteCaches();
 			AsStruct->DestroyChildPropertiesAndResetPropertyLinks();
 		}
 		if (UClass* AsClass = Cast<UClass>(TaskInfo.Object))

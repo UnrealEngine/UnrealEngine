@@ -692,8 +692,139 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execAccessStructMemberViaClassVarProxy)
 	}
 }
 
+namespace
+{
+	// Two-way set-associative call-site cache with FIFO replacement.
+	// A zeroed key must never match a lookup, because Empty() zeroes every entry.
+	template<typename KeyType, typename ValueType, auto SlowPathFunc, int32 NumSets>
+	class TCallSiteCache
+	{
+		static_assert(FMath::IsPowerOfTwo(NumSets));
+
+	public:
+		FORCEINLINE const ValueType& FindOrAdd(const uint8* CallSiteAddress, const KeyType& Key)
+		{
+			const uint64 SetIndex = GetCacheBucketIndex(CallSiteAddress);
+			FEntry* Set = Sets[SetIndex];
+			for (int32 EntryIndex = 0; EntryIndex < Ways; ++EntryIndex)
+			{
+				if (Set[EntryIndex].Key == Key)
+				{
+					return Set[EntryIndex].Value;
+				}
+			}
+
+			return Add(SetIndex, Key);
+		}
+
+		void Empty()
+		{
+			if (!bEmpty)
+			{
+				FMemory::Memzero(Sets);
+				bEmpty = true;
+			}
+		}
+
+	private:
+		static constexpr int32 Ways = 2;
+		static constexpr int32 SetIndexBits = FMath::ConstExprCeilLogTwo(NumSets);
+
+		static FORCEINLINE uint64 GetCacheBucketIndex(const uint8* CallSiteAddress)
+		{
+			const uint64 Hash = static_cast<uint64>(UPTRINT(CallSiteAddress)) * 0x9E3779B97F4A7C15ull;
+			return Hash >> (64 - SetIndexBits);
+		}
+
+		struct FEntry
+		{
+			KeyType Key;
+			ValueType Value;
+		};
+
+		FORCENOINLINE const ValueType& Add(uint64 SetIndex, const KeyType& Key)
+		{
+			FEntry* Set = Sets[SetIndex];
+			for (int32 EntryIndex = Ways - 1; EntryIndex > 0; --EntryIndex)
+			{
+				Set[EntryIndex] = Set[EntryIndex - 1];
+			}
+			Set[0].Key = Key;
+			Set[0].Value = SlowPathFunc(Key);
+			bEmpty = false;
+			return Set[0].Value;
+		}
+
+		FEntry Sets[NumSets][Ways];
+		bool bEmpty = true;
+	};
+
+	struct FClassVarKey
+	{
+		UClass* ObjectClass;
+		FProperty* OperandProperty;
+		FName VarName;
+
+		bool operator==(const FClassVarKey&) const = default;
+	};
+
+	struct FClassVar
+	{
+		FProperty* Property;
+		const FVerseClassVarAccessors* Accessors;
+	};
+}
+
+static FClassVar FindClassVarInClass(const FClassVarKey& Key)
+{
+	// When the class is a Blueprint-generated subclass of a UVerseClass (e.g. an entity prefab whose parent is an
+	// asset-reflected umg_widget_entity subclass), Obj->GetClass() is a UBlueprintGeneratedClass, not a UVerseClass.
+	// Walk up the super chain to find the UVerseClass that owns the accessor table.
+	UVerseClass* Class = nullptr;
+	for (UClass* ClassCandidate = Key.ObjectClass; ClassCandidate; ClassCandidate = ClassCandidate->GetSuperClass())
+	{
+		Class = Cast<UVerseClass>(ClassCandidate);
+		if (Class)
+		{
+			break;
+		}
+	}
+	if (!Class)
+	{
+		return FClassVar();
+	}
+
+	FProperty* VarProp = Key.OperandProperty;
+	if (VarProp->HasAllPropertyFlags(CPF_Virtual))
+	{
+		// Why are ChildProperties FFields and not FProperties?
+		// If linear search is to slow then add map to UVerseClass. 
+		bool bNext = true;
+		for (UStruct* Temp = Class; bNext && Temp; Temp = Temp->GetSuperStruct())
+		{
+			for (FField* Child = Temp->ChildProperties; bNext && Child; Child = Child->Next)
+			{
+				if (Child->NamePrivate == VarProp->NamePrivate)
+				{
+					VarProp = (FProperty*)Child;
+					bNext = false;
+				}
+			}
+		}
+	}
+
+	const FVerseClassVarAccessors* Accessors = Class->FindAccessors(Key.VarName);
+	return FClassVar(VarProp, Accessors);
+}
+
+// The property and accessors change only when the class is garbage collected or the compiler destroys its properties
+// or adds accessors, all of which clear the cache.
+static TCallSiteCache<FClassVarKey, FClassVar, FindClassVarInClass, 2048> ClassVarCache;
+
+
 DEFINE_FUNCTION(USolarisUtilLibrary::execMakeClassVarProxy)
 {
+	const uint8* CallSiteAddress = Stack.Code;
 	P_GET_PROPERTY(FIntProperty, bSetter);
 
 	P_GET_OBJECT(UObject, Obj);
@@ -720,43 +851,14 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execMakeClassVarProxy)
 	}
 	P_FINISH;
 
-	// When the class is a Blueprint-generated subclass of a UVerseClass (e.g. an entity prefab whose parent is an
-	// asset-reflected umg_widget_entity subclass), Obj->GetClass() is a UBlueprintGeneratedClass, not a UVerseClass.
-	// Walk up the super chain to find the UVerseClass that owns the accessor table.
-	UVerseClass* Class = nullptr;
-	for (UClass* ClassCandidate = Obj->GetClass(); ClassCandidate; ClassCandidate = ClassCandidate->GetSuperClass())
-	{
-		Class = Cast<UVerseClass>(ClassCandidate);
-		if (Class)
-		{
-			break;
-		}
-	}
-	if (!Class)
+	const FClassVar& ClassVar = ClassVarCache.FindOrAdd(CallSiteAddress, FClassVarKey(Obj->GetClass(), VarProp, VarName));
+	if (!ClassVar.Property)
 	{
 		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidVarRead, TEXT("Attempt to access a `var` on an object whose class chain contains no UVerseClass."));
 		return;
 	}
-
-	if (VarProp->HasAllPropertyFlags(CPF_Virtual))
-	{
-		// Why are ChildProperties FFields and not FProperties?
-		// If linear search is to slow then add map to UVerseClass. 
-		bool bNext = true;
-		for (UStruct* Temp = Class; bNext && Temp; Temp = Temp->GetSuperStruct())
-		{
-			for (FField* Child = Temp->ChildProperties; bNext && Child; Child = Child->Next)
-			{
-				if (Child->NamePrivate == VarProp->NamePrivate)
-				{
-					VarProp = (FProperty*)Child;
-					bNext = false;
-				}
-			}
-		}
-	}
-
-	const FVerseClassVarAccessors* Accessors = Class->FindAccessors(VarName);
+	VarProp = ClassVar.Property;
+	const FVerseClassVarAccessors* Accessors = ClassVar.Accessors;
 
 	CVerseClassVarProxy* Proxy{};
 	if (Accessors)
@@ -787,6 +889,7 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execMakeClassVarProxy)
 
 DEFINE_FUNCTION(USolarisUtilLibrary::execWriteClassVar)
 {
+	const uint8* CallSiteAddress = Stack.Code;
 	P_GET_OBJECT(UObject, Obj);
 	if (!Obj)
 	{
@@ -794,24 +897,6 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execWriteClassVar)
 																		 TEXT("Attempt to write a `var` of a NULL object."));
 		return;
 	}
-	// See note in execMakeClassVarProxy: walk up to find the UVerseClass ancestor when Obj is an instance of a
-	// Blueprint-generated subclass of a UVerseClass.
-	UVerseClass* Class = nullptr;
-	for (UClass* ClassCandidate = Obj->GetClass(); ClassCandidate; ClassCandidate = ClassCandidate->GetSuperClass())
-	{
-		Class = Cast<UVerseClass>(ClassCandidate);
-		if (Class)
-		{
-			break;
-		}
-	}
-	if (!Class)
-	{
-		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidVarWrite,
-																		 TEXT("Attempt to write a `var` of an object whose class chain contains no UVerseClass."));
-		return;
-	}
-
 	FName VarName;
 	Stack.Step(Stack.Object, &VarName);
 	if (VarName == FName{})
@@ -830,7 +915,14 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execWriteClassVar)
 		return;
 	}
 
-	const FVerseClassVarAccessors* Accessors = Class->FindAccessors(VarName);
+	const FClassVar& ClassVar = ClassVarCache.FindOrAdd(CallSiteAddress, FClassVarKey(Obj->GetClass(), VarProp, VarName));
+	if (!ClassVar.Property)
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_InvalidVarWrite, TEXT("Attempt to write a `var` of an object whose class chain contains no UVerseClass."));
+		return;
+	}
+	const FVerseClassVarAccessors* Accessors = ClassVar.Accessors;
+
 	if (!Accessors)
 	{
 		if (!Obj->IsA(reinterpret_cast<UVerseClass*>(VarProp->InternalGetOwnerAsUObjectUnsafe())))
@@ -888,6 +980,20 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execWriteClassVar)
 		InvokeProxy();
 	}
 }
+
+namespace
+{
+	struct FCallKey
+	{
+		UClass* Class;
+		FName FunctionName;
+		uint32 FunctionMapGeneration;
+
+		bool operator==(const FCallKey&) const = default;
+	};
+}
+
+static TCallSiteCache<FCallKey, UFunction*, [](const FCallKey& Key) { return FVerseFunctionRef::FindFunction(Key.Class, Key.FunctionName); }, 2048> CallCache;
 
 UFunction* USolarisUtilLibrary::FindConversionFunction(const Verse::BPVerseInterop::FTypeConversion& Conversion, bool bToVerse)
 {
@@ -963,6 +1069,46 @@ DEFINE_FUNCTION(USolarisUtilLibrary::execCallFunction)
 		return;
 	}
 	Callee.GetUObject()->CallFunction(Stack, RESULT_PARAM, Function);
+}
+
+void USolarisUtilLibrary::FlushCallSiteCaches()
+{
+	ClassVarCache.Empty();
+	CallCache.Empty();
+}
+
+DEFINE_FUNCTION(USolarisUtilLibrary::execCallFunctionByName)
+{
+	const uint8* CallSiteAddress = Stack.Code;
+	P_GET_OBJECT(UObject, SelfObject);
+	P_GET_PROPERTY(FNameProperty, FunctionName);
+	if (Stack.bAbortingExecution)
+	{
+		return;
+	}
+	if (SelfObject == nullptr)
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_Internal, TEXT("Attempting to call function from null object"));
+		return;
+	}
+	if (FunctionName == NAME_None)
+	{
+		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_Internal, TEXT("Could not get name of function being called"));
+		return;
+	}
+
+	uint32 Generation = 0;
+	UE_AUTORTFM_OPEN
+	{
+		Generation = UClass::FunctionMapGeneration.load(std::memory_order_relaxed);
+	};
+	UFunction* Function = CallCache.FindOrAdd(CallSiteAddress, FCallKey(SelfObject->GetClass(), FunctionName, Generation));
+	if (!Function)
+	{
+		EnsureValidFunction(FVerseFunction(SelfObject, FunctionName), Stack);
+		return;
+	}
+	SelfObject->CallFunction(Stack, RESULT_PARAM, Function);
 }
 
 DEFINE_FUNCTION(USolarisUtilLibrary::execCallFinalFunctionWithContext)

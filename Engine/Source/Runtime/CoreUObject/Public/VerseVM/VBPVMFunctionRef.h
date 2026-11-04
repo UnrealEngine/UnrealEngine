@@ -72,11 +72,7 @@ struct FVerseFunctionRef
 	// a wholly empty pair.
 	UFunction* FindFunction() const
 	{
-		if (!SelfObject)
-		{
-			return nullptr;
-		}
-		if (FunctionName.IsNone())
+		if (!SelfObject || FunctionName.IsNone())
 		{
 			return nullptr;
 		}
@@ -93,6 +89,24 @@ struct FVerseFunctionRef
 			return nullptr;
 		}
 		return SelfObject->FindFunction(FunctionName);
+	}
+
+	// Looks the name up on the class, then its mangled form if the class is a UVerseClass.
+	static UFunction* FindFunction(UClass* Class, FName InFunctionName)
+	{
+		if (UFunction* Function = Class->FindFunctionByName(InFunctionName))
+		{
+			return Function;
+		}
+		if (UVerseClass* VerseClass = Cast<UVerseClass>(Class))
+		{
+			const FName MangledName = VerseClass->GetFunctionMangledName(InFunctionName);
+			if (!MangledName.IsNone())
+			{
+				return Class->FindFunctionByName(MangledName);
+			}
+		}
+		return nullptr;
 	}
 
 	COREUOBJECT_API void InstanceSubobjects(FVerseFunctionRef const* DefaultFunction, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph);

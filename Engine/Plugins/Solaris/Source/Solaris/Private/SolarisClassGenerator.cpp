@@ -16,6 +16,7 @@
 #include "UObject/Interface.h"
 #include "UObject/PropertyOptional.h"
 #include "PropertyReference.h"
+#include "SolarisUtilLibrary.h"
 #include "UObject/VerseStringProperty.h"
 #include "VerseUObjectGenerator.h"
 #include "VerseUObjectGenerator.inl"
@@ -1796,6 +1797,7 @@ void FSolClassGenerator::ProcessOptionalAccessors(FSolarisScopeBindingData* Scop
 	UVerseClass* Class = CastChecked<UVerseClass>(ScopeBindingData->UEObject);
 	FName PropName = Verse::Names::VersePropToUEFName(DataMember->AsNameStringView(), GetCrcNameString(DataMember->GetBaseOverriddenDefinition()));
 	Class->VarAccessors.Add(PropName, Accessors);
+	USolarisUtilLibrary::FlushCallSiteCaches();
 }
 
 bool FSolClassGenerator::PopulateDataMemberInitializer(FSolarisScopeBindingData* ScopeBindingData, const uLang::CAstPackage* Package, const uLang::CDataDefinition* DataMember)

@@ -4265,6 +4265,9 @@ public:
 	/** Clears the function name caches, in case things have changed */
 	COREUOBJECT_API void ClearFunctionMapsCaches();
 
+	/** Incremented whenever any class's function map or function name cache changes. */
+	COREUOBJECT_API static std::atomic<uint32> FunctionMapGeneration;
+
 	/** Looks for a given function name */
 	COREUOBJECT_API UFunction* FindFunctionByName(FName InName, EIncludeSuperFlag::Type IncludeSuper = EIncludeSuperFlag::IncludeSuper) const;
 

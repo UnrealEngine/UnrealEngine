@@ -49,6 +49,7 @@ public:
 	UFUNCTION(CustomThunk) static bool HasInterface(UObject* Object, UVerseClass* InterfaceClass);
 	UFUNCTION(CustomThunk) static void DynamicCastClassOrInterfaceType(UObject* Object, UVerseClass* TargetType);
 	UFUNCTION(CustomThunk) static void CallFunction();
+	UFUNCTION(CustomThunk) static void CallFunctionByName(UObject* Object, FName FunctionName);
 	UFUNCTION(CustomThunk) static void CallFinalFunctionWithContext();
 
 	UFUNCTION(CustomThunk) static void MakeClassVarProxy();
@@ -96,6 +97,7 @@ public:
 	DECLARE_FUNCTION(execHasInterface);
 	DECLARE_FUNCTION(execDynamicCastClassOrInterfaceType);
 	DECLARE_FUNCTION(execCallFunction);
+	DECLARE_FUNCTION(execCallFunctionByName);
 	DECLARE_FUNCTION(execCallFinalFunctionWithContext);
 	DECLARE_FUNCTION(execCallVerseFunctionWithContext);
 
@@ -152,6 +154,8 @@ public:
 
 	UFUNCTION(CustomThunk) static void CheckNativeInitializerConflict(UObject* Self, int64 DataMemberProperty);
 	DECLARE_FUNCTION(execCheckNativeInitializerConflict);
+
+	static void FlushCallSiteCaches();
 
 private:
 	static bool ValidateInternal(FProperty* Property, const void* Data);

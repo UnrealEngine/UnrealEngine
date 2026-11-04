@@ -2102,6 +2102,52 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitFunctionPartOfInvocation(const u
 
 		return EEmitResult::HasNoReturn; // Important part is /= HasError
 	}
+	else if (!bAsync && Expr->GetCallee()->GetNodeType() == uLang::EAstNodeType::Identifier_Function)
+	{
+		const uLang::CExprIdentifierFunction& Identifier = static_cast<const uLang::CExprIdentifierFunction&>(*Expr->GetCallee());
+		const FSolarisFunctionBindingData* BindingData = ClassDatabase.FindBindingDataForFunction(&Identifier._Function, &Identifier._Function._EnclosingScope);
+		ULANG_ASSERT(BindingData);
+		UFunction* CallTarget = BindingData->GetUEFunctionChecked();
+		UFunction* CallFunctionByName = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, CallFunctionByName));
+		ULANG_ASSERT(CallFunctionByName);
+
+		auto&& EmitReceiver = [this, &Identifier, CallTarget]()
+		{
+			FContextEmitter ContextEmitter(*this);
+			EEmitResult Result = EmitFunctionContext(ContextEmitter, Identifier.Context().Get(), &Identifier._Function, CallTarget);
+			ScriptWriter << EX_Self;
+			ContextEmitter.CloseContext();
+			return Result;
+		};
+
+		FObjectProperty* ReceiverLocal = nullptr;
+		EEmitResult Result = EEmitResult::HasNoReturn;
+		if (Identifier.Context() && Identifier.Context()->GetNodeType() != uLang::EAstNodeType::Identifier_Self)
+		{
+			// Arguments can change the receiver.
+			ReceiverLocal = new FObjectProperty(TargetContext.Struct, GenerateNumberedVarName(VarNameExprResultStack));
+			ReceiverLocal->SetPropertyClass(UObject::StaticClass());
+			AppendLocalProperty(ReceiverLocal);
+			FScopedScriptLayer ReceiverLayer(ScriptWriter);
+			EmitLetLocal(ReceiverLocal);
+			Result = EmitReceiver();
+		}
+
+		ScriptWriter << EX_CallMath;
+		ScriptWriter << CallFunctionByName;
+		if (ReceiverLocal)
+		{
+			EmitLocal(ReceiverLocal);
+		}
+		else
+		{
+			Result = EmitReceiver();
+		}
+		SetupFunctionCallLinkDependency(Identifier._Function, Expr);
+		ScriptWriter << EX_NameConst;
+		ScriptWriter << CallTarget->GetFName();
+		return Result;
+	}
 	else
 	{
 		UFunction* const CallFunctionFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, CallFunction));

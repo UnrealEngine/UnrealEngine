@@ -323,6 +323,7 @@ private:
 	// `ReportVerseRuntimeErrorToCrashReporter` within their callback instead.
 	static void HandleVerseRuntimeError(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message, const FString& RuntimeErrorText);
 	FDelegateHandle VerseRuntimeErrorDelegateHandle;
+	FDelegateHandle PostGarbageCollectDelegateHandle;
 
 	// Produces the fully-formatted runtime error text (diagnostic + message + callstack) for a runtime diagnostic.
 	static FString GetVerseRuntimeLog(const Verse::ERuntimeDiagnostic DiagnosticCode, const FText& Message, const FString& Callstack);
