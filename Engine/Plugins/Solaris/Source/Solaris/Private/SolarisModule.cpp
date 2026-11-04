@@ -348,13 +348,7 @@ static void SetPackageSettingsFromSourcePackageSettings(uLang::CSourcePackage::S
 	OutPackageSettings->_VerseScope = static_cast<uLang::EVerseScope>(SourcePackageSettings->_VerseScope);
 	OutPackageSettings->_DependencyPackages = SourcePackageSettings->_DependencyPackages;
 	OutPackageSettings->_Role = static_cast<uLang::EPackageRole>(SourcePackageSettings->_VersePackageRole);
-	if (OutPackageSettings->_Role == uLang::ConstraintPackageRole)
-	{
-		// Allow compat constraint packages to have duplicate explicit module
-		// definitions, similar to asset-reflected packages, as compat
-		// constraints may contain asset-reflected Verse.
-		OutPackageSettings->_bTreatModulesAsImplicit = true;
-	}
+	OutPackageSettings->_bTreatModulesAsImplicit = SourcePackageSettings->_bTreatModulesAsImplicit;
 	OutPackageSettings->_VniDestDir = SourcePackageSettings->_VniDestDir;
 	OutPackageSettings->_VerseVersion = SourcePackageSettings->_VerseVersion;
 	OutPackageSettings->_UploadedAtFNVersion = SourcePackageSettings->_UploadedAtFNVersion;
@@ -2846,8 +2840,8 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 			}
 
 			// Add compat constraint for asset manifest digest.  This must
-			// be a separate package because it may require `InternalUser`
-			// Verse scope.
+			// be a separate package because it requires `InternalUser`
+			// Verse scope and `_bTreatModulesAsImplicit`.
 			Packages.Add({
 				._Name = FULangConversionUtils::FStringToULangStr(PublishedAssetsPackageName),
 				._DirPath = FULangConversionUtils::FStringToULangStr(*MountPointRecord.Value.PublishedAssetsDirectory),
@@ -2857,6 +2851,7 @@ TArray<FVersePackageDesc> FSolarisModule::GatherAllVersePackages(const FVersePro
 					._VersePackageRole = EVersePackageRole::PersistenceCompatConstraint,
 					._VerseVersion = PackageVerseVersion,
 					._UploadedAtFNVersion = {},
+					._bTreatModulesAsImplicit = true,
 					._DependencyPackages = PublishedAssetsDependencyPackages,
 					._VniDestDir = {},
 					._bAllowExperimental = IsExperimentalAllowed(true, EVerseScope::InternalUser),

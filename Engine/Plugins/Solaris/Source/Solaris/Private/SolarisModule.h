@@ -85,6 +85,7 @@ struct FVersePackageSettings
 	EVersePackageRole                    _VersePackageRole = EVersePackageRole::Source;
 	uLang::TOptional<uint32>             _VerseVersion;         // The language version the package targets.
 	uLang::TOptional<uint32>             _UploadedAtFNVersion;  // Only set for constraint `_VersePackageRole`.
+	bool                                 _bTreatModulesAsImplicit = false;
 	uLang::TArray<uLang::CUTF8String>    _DependencyPackages;   // Names of packages this package is dependent on
 	uLang::TOptional<uLang::CUTF8String> _VniDestDir;           // Destination directory for VNI generated C++ code (fully qualified)
 	bool                                 _bAllowExperimental = false; // If true, this package can use experimental definitions (but cannot publish in UEFN).
