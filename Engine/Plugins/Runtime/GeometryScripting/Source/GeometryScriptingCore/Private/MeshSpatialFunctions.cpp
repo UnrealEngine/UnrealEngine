@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GeometryScript/MeshSpatialFunctions.h"
+#include "Async/ParallelFor.h"
 #include "UDynamicMesh.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
@@ -163,6 +164,93 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSpatial::FindNearestPointOnMesh(
 }
 
 
+UDynamicMesh* UGeometryScriptLibrary_MeshSpatial::FindNearestPointsOnMesh(
+	UDynamicMesh* TargetMesh,
+	const FGeometryScriptDynamicMeshBVH& QueryBVH,
+	FGeometryScriptVectorList QueryPoints,
+	FGeometryScriptSpatialQueryOptions Options,
+	FGeometryScriptVectorList& NearestPositions,
+	FGeometryScriptIndexList& NearestTriangleIDs,
+	FGeometryScriptVectorList& NearestBaryCoords,
+	int32& NumNotFound,
+	UGeometryScriptDebug* Debug)
+{
+	NumNotFound = 0;
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("FindNearestPointsOnMesh_InvalidInput", "FindNearestPointsOnMesh: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	// Keep input list pointer, so it's not cleared by below Reset() if the output list is a reference to the input
+	TSharedPtr<TArray<FVector>> QueryPointsPtr = QueryPoints.List;
+	const int32 NumPoints = QueryPointsPtr.IsValid() ? QueryPointsPtr->Num() : 0;
+
+	NearestPositions.Reset(NumPoints);
+	NearestTriangleIDs.Reset(EGeometryScriptIndexType::Triangle, NumPoints);
+	NearestBaryCoords.Reset(NumPoints);
+
+	if (NumPoints == 0)
+	{
+		UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("FindNearestPointsOnMesh_EmptyList", "FindNearestPointsOnMesh: QueryPoints is empty"));
+		return TargetMesh;
+	}
+
+	const TArray<FVector>& Points = *QueryPointsPtr;
+
+	// Initialize output positions with input, so failed queries are left at input positions
+	TArray<FVector>& Positions = *NearestPositions.List;
+	Positions = Points;
+	TArray<int32>& TriangleIDs = *NearestTriangleIDs.List;
+	TriangleIDs.Init(INDEX_NONE, NumPoints);
+	TArray<FVector>& BaryCoords = *NearestBaryCoords.List;
+	BaryCoords.Init(FVector::ZeroVector, NumPoints);
+
+	bool bHaveValidBVH = false;
+	TargetMesh->ProcessMesh([&QueryBVH, &Options, &bHaveValidBVH, NumPoints, &Points, &Positions, &TriangleIDs, &BaryCoords]
+		(const FDynamicMesh3& ReadMesh)
+	{
+		if (QueryBVH.Spatial.IsValid() == false || QueryBVH.Spatial->GetMesh() != &ReadMesh
+			|| QueryBVH.Spatial->IsValid(Options.bAllowUnsafeModifiedQueries) == false)
+		{
+			return;
+		}
+		bHaveValidBVH = true;
+
+		IMeshSpatial::FQueryOptions QueryOptions;
+		QueryOptions.MaxDistance = (Options.MaxDistance == 0) ? TNumericLimits<double>::Max() : Options.MaxDistance;
+		QueryOptions.bAllowUnsafeModifiedMeshQueries = Options.bAllowUnsafeModifiedQueries;
+
+		ParallelFor(NumPoints, [&QueryBVH, &QueryOptions, &ReadMesh, &Points, &Positions, &TriangleIDs, &BaryCoords]
+			(int32 Index)
+		{
+			const FVector3d QueryPoint = (FVector3d)Points[Index];
+			double NearDistSqr = 0;
+			int32 NearestTID = QueryBVH.Spatial->FindNearestTriangle(QueryPoint, NearDistSqr, QueryOptions);
+			if (NearestTID >= 0)
+			{
+				FDistPoint3Triangle3d Distance = TMeshQueries<FDynamicMesh3>::TriangleDistance(ReadMesh, NearestTID, QueryPoint);
+				Positions[Index] = (FVector)Distance.ClosestTrianglePoint;
+				TriangleIDs[Index] = NearestTID;
+				BaryCoords[Index] = (FVector)Distance.TriangleBaryCoords;
+			}
+		});
+	});
+
+	if (!bHaveValidBVH)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("FindNearestPointsOnMesh_InvalidBVH", "FindNearestPointsOnMesh: QueryBVH is Invalid for this TargetMesh"));
+	}
+
+	for (int32 TriangleID : TriangleIDs)
+	{
+		NumNotFound += int32(TriangleID == INDEX_NONE);
+	}
+
+	return TargetMesh;
+}
+
+
 
 
 UDynamicMesh* UGeometryScriptLibrary_MeshSpatial::FindNearestRayIntersectionWithMesh(
@@ -197,16 +285,18 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSpatial::FindNearestRayIntersectionWith
 					IMeshSpatial::FQueryOptions QueryOptions;
 					QueryOptions.MaxDistance = (Options.MaxDistance == 0) ? TNumericLimits<float>::Max() : Options.MaxDistance;
 					FRay3d Ray((FVector3d)RayOrigin, Normalized((FVector3d)RayDirection));
-					int HitTID = QueryBVH.Spatial->FindNearestHitTriangle(Ray, QueryOptions);
+					double HitT = 0;
+					int HitTID = INDEX_NONE;
+					FVector3d HitBaryCoords = FVector3d::Zero();
+					QueryBVH.Spatial->FindNearestHitTriangle(Ray, HitT, HitTID, HitBaryCoords, QueryOptions);
 					if (HitTID >= 0)
 					{
 						Outcome = EGeometryScriptSearchOutcomePins::Found;
-						FIntrRay3Triangle3d Intersection = TMeshQueries<FDynamicMesh3>::TriangleIntersection(ReadMesh, HitTID, Ray);
-						HitResult.RayParameter = Intersection.RayParameter;
+						HitResult.RayParameter = HitT;
 						HitResult.bHit = true;
 						HitResult.HitTriangleID = HitTID;
-						HitResult.HitPosition = Ray.PointAt(Intersection.RayParameter);
-						HitResult.HitBaryCoords = (FVector)Intersection.TriangleBaryCoords;
+						HitResult.HitPosition = Ray.PointAt(HitT);
+						HitResult.HitBaryCoords = (FVector)HitBaryCoords;
 					}
 				}
 			});
@@ -216,6 +306,128 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSpatial::FindNearestRayIntersectionWith
 	if (!bHaveValidBVH)
 	{
 		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("FindNearestRayIntersectionWithMesh_InvalidBVH", "FindNearestRayIntersectionWithMesh: QueryBVH is Invalid for this TargetMesh"));
+	}
+
+	return TargetMesh;
+}
+
+
+UDynamicMesh* UGeometryScriptLibrary_MeshSpatial::FindNearestRayIntersectionsWithMesh(
+	UDynamicMesh* TargetMesh,
+	const FGeometryScriptDynamicMeshBVH& QueryBVH,
+	FGeometryScriptVectorList RayOrigins,
+	FGeometryScriptVectorList RayDirections,
+	FGeometryScriptSpatialQueryOptions Options,
+	FGeometryScriptVectorList& HitPositions,
+	FGeometryScriptIndexList& HitTriangleIDs,
+	FGeometryScriptScalarList& HitDistances,
+	FGeometryScriptVectorList& HitBaryCoords,
+	int32& NumMissed,
+	bool bSearchBothDirections,
+	UGeometryScriptDebug* Debug)
+{
+	NumMissed = 0;
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("FindNearestRayIntersectionsWithMesh_InvalidInput", "FindNearestRayIntersectionsWithMesh: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	// Keep input list pointers, so they're not cleared by below Reset()s if the output lists are references to the inputs
+	TSharedPtr<TArray<FVector>> OriginsPtr = RayOrigins.List;
+	TSharedPtr<TArray<FVector>> DirectionsPtr = RayDirections.List;
+	const int32 NumRays = OriginsPtr.IsValid() ? OriginsPtr->Num() : 0;
+	const int32 NumDirections = DirectionsPtr.IsValid() ? DirectionsPtr->Num() : 0;
+
+	HitPositions.Reset(NumRays);
+	HitTriangleIDs.Reset(EGeometryScriptIndexType::Triangle, NumRays);
+	HitDistances.Reset(NumRays);
+	HitBaryCoords.Reset(NumRays);
+
+	if (NumRays == 0)
+	{
+		UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("FindNearestRayIntersectionsWithMesh_EmptyList", "FindNearestRayIntersectionsWithMesh: RayOrigins is empty"));
+		return TargetMesh;
+	}
+	if (NumDirections != NumRays && NumDirections != 1)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("FindNearestRayIntersectionsWithMesh_DirectionCount", "FindNearestRayIntersectionsWithMesh: RayDirections must have one entry per Ray Origin, or a single entry used by every ray"));
+		return TargetMesh;
+	}
+
+	const TArray<FVector>& Origins = *OriginsPtr;
+	const TArray<FVector>& Directions = *DirectionsPtr;
+
+	// Initialize output positions with input, so ray misses are left at ray origins
+	TArray<FVector>& Positions = *HitPositions.List;
+	Positions = Origins;
+	TArray<int32>& TriangleIDs = *HitTriangleIDs.List;
+	TriangleIDs.Init(INDEX_NONE, NumRays);
+	TArray<double>& Distances = *HitDistances.List;
+	Distances.Init(0.0, NumRays);
+	TArray<FVector>& BaryCoords = *HitBaryCoords.List;
+	BaryCoords.Init(FVector::ZeroVector, NumRays);
+
+	bool bHaveValidBVH = false;
+	TargetMesh->ProcessMesh([&QueryBVH, &Options, &bHaveValidBVH, NumRays, NumDirections, bSearchBothDirections,
+		&Origins, &Directions, &Positions, &TriangleIDs, &Distances, &BaryCoords](const FDynamicMesh3& ReadMesh)
+	{
+		if (QueryBVH.Spatial.IsValid() == false || QueryBVH.Spatial->GetMesh() != &ReadMesh
+			|| QueryBVH.Spatial->IsValid(Options.bAllowUnsafeModifiedQueries) == false)
+		{
+			return;
+		}
+		bHaveValidBVH = true;
+
+		IMeshSpatial::FQueryOptions QueryOptions;
+		QueryOptions.MaxDistance = (Options.MaxDistance == 0) ? TNumericLimits<double>::Max() : Options.MaxDistance;
+		QueryOptions.bAllowUnsafeModifiedMeshQueries = Options.bAllowUnsafeModifiedQueries;
+
+		ParallelFor(NumRays, [&QueryBVH, &QueryOptions, NumDirections, bSearchBothDirections,
+			&Origins, &Directions, &Positions, &TriangleIDs, &Distances, &BaryCoords](int32 Index)
+		{
+			// A direction too short to normalize has no ray to cast, so count it as a miss
+			const FVector3d Direction = Normalized((FVector3d)Directions[(NumDirections == 1) ? 0 : Index], FMathd::ZeroTolerance);
+			if (Direction.IsZero())
+			{
+				return;
+			}
+			const FVector3d Origin = (FVector3d)Origins[Index];
+
+			double ForwardT = 0, BackwardT = 0;
+			int32 ForwardTID = INDEX_NONE, BackwardTID = INDEX_NONE;
+			FVector3d ForwardBary = FVector3d::Zero(), BackwardBary = FVector3d::Zero();
+			QueryBVH.Spatial->FindNearestHitTriangle(FRay3d(Origin, Direction), ForwardT, ForwardTID, ForwardBary, QueryOptions);
+			if (bSearchBothDirections)
+			{
+				QueryBVH.Spatial->FindNearestHitTriangle(FRay3d(Origin, -Direction), BackwardT, BackwardTID, BackwardBary, QueryOptions);
+			}
+
+			// Keep whichever hit is closest to the ray origin
+			const bool bUseBackward = (ForwardTID < 0) || (BackwardTID >= 0 && BackwardT < ForwardT);
+			const int32 HitTID = bUseBackward ? BackwardTID : ForwardTID;
+			if (HitTID < 0)
+			{
+				return;
+			}
+
+			// Distances are reported along the ray that was cast, so negate for a hit behind the origin
+			const double HitDistance = bUseBackward ? -BackwardT : ForwardT;
+			Positions[Index] = (FVector)(Origin + HitDistance * Direction);
+			TriangleIDs[Index] = HitTID;
+			Distances[Index] = HitDistance;
+			BaryCoords[Index] = (FVector)(bUseBackward ? BackwardBary : ForwardBary);
+		});
+	});
+
+	if (!bHaveValidBVH)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("FindNearestRayIntersectionsWithMesh_InvalidBVH", "FindNearestRayIntersectionsWithMesh: QueryBVH is Invalid for this TargetMesh"));
+	}
+
+	for (int32 TriangleID : TriangleIDs)
+	{
+		NumMissed += int32(TriangleID == INDEX_NONE);
 	}
 
 	return TargetMesh;
@@ -317,6 +529,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSpatial::SelectMeshElementsInBoxWithBVH
 			{
 				if (QueryBVH.Spatial->GetMesh() == &ReadMesh && QueryBVH.Spatial->IsValid(Options.bAllowUnsafeModifiedQueries))
 				{
+					bHaveValidBVH = true;
 					if (SelectionType == EGeometryScriptMeshSelectionType::Vertices)
 					{
 						GeoSelection.InitializeTypes(EGeometryElementType::Vertex, EGeometryTopologyType::Triangle);
@@ -409,7 +622,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSpatial::SelectMeshElementsInBoxWithBVH
 
 	if (!bHaveValidBVH)
 	{
-		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("IsPointInsideMesh_InvalidBVH", "IsPointInsideMesh: QueryBVH is Invalid for this TargetMesh"));
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("SelectMeshElementsInBoxWithBVH_InvalidBVH", "SelectMeshElementsInBoxWithBVH: QueryBVH is Invalid for this TargetMesh"));
 	}
 
 	SelectionOut.SetSelection(MoveTemp(GeoSelection));
