@@ -133,6 +133,7 @@ namespace Nanite
 			uint32 GeometryGeneration = 0;
 			uint32 BLASIndex = 0;
 			uint32 MaxClusters = 0;
+			uint32 CutClusterBound = 0;	// GetCutClusterBound when the request was issued, to detect a cut that exceeds its bound.
 		};
 
 		void RequestUpdates(const TMap<uint32, uint32>& InUpdateRequests, const TSet<FPageInfo>& InInstalledPages, const TSet<FPageInfo>& InUninstalledPages);
@@ -212,8 +213,21 @@ namespace Nanite
 			uint32 NumResidentClusters;
 			uint32 NumResidentClustersUpdate;
 
-			// Upper bound of the clusters any cut request of this geometry can emit (see FResources::MaxRayTracingCutClusters).
+			// Upper bound of the clusters the base mesh cut request (BLAS 0) can emit (see FResources::MaxRayTracingCutClusters).
 			uint32 MaxCutClusters = 0;
+
+			// Upper bound of the clusters the cut request of each assembly part instance can emit (see FResources::MaxRayTracingCutClustersPerAssemblyPart).
+			// Both are empty for geometries that aren't assemblies.
+			TArray<uint32> MaxCutClustersPerAssemblyPart;
+			TArray<uint32> AssemblyTransformToAssemblyPart;	// Indexed by assembly transform. Its BLAS index is 1 + assembly transform index.
+
+			// Upper bound of the clusters the cut request of a BLAS can emit. At least 1, as requests must reserve at least one address
+			// (the cut emits nothing until the root page is installed).
+			uint32 GetCutClusterBound(uint32 BLASIndex) const
+			{
+				const uint32 Bound = BLASIndex == 0 ? MaxCutClusters : MaxCutClustersPerAssemblyPart[AssemblyTransformToAssemblyPart[BLASIndex - 1]];
+				return FMath::Max(Bound, 1u);
+			}
 
 			TArray<uint32> BLASClusterCapacities;
 

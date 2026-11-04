@@ -587,6 +587,10 @@ void FStreamingManager::InitRHI(FRHICommandListBase& RHICmdList)
 	ReadbackManager = MakePimpl<FReadbackManager>(4);
 	QualityScalingManager = MakePimpl<FQualityScalingManager>();
 
+	// Same conditions Nanite::GetRayTracingMode() and the ray tracing renderer require for ERayTracingMode::CLAS, minus the runtime toggles.
+	// TODO: should also check IsRayTracingAllowed() but can't currently be done during InitRHI().
+	bRayTracingClasSupported = GRHIGlobals.RayTracing.SupportsClusterOps;
+
 	UpdatePageConfiguration();
 
 	MaxPendingPages = GNaniteStreamingMaxPendingPages;
@@ -1216,6 +1220,13 @@ static bool VerifyFixupChunk(const FFixupChunk& FixupChunk, const FResources& Re
 	return bValid;
 }
 
+// Whether the cut bound of an assembly part (INDEX_NONE for the base mesh) counts ray tracing leaf clusters, which parent fixups add and remove.
+// The base mesh bound of a resource with an assembly part layout counts all of its clusters instead (see InitRayTracingLeafClusters).
+static bool IsLeafCountedAssemblyPart(const FResources& Resources, int32 AssemblyPartIndex)
+{
+	return !Resources.HasAssemblyPartLayout() || AssemblyPartIndex != INDEX_NONE;
+}
+
 // Applies the fixups required to install/uninstall a page.
 // Hierarchy references are patched up and leaf flags of parent clusters are set accordingly.
 // When bRayTracing is set, operates on the ray tracing cut, otherwise on the streaming cut.
@@ -1409,8 +1420,22 @@ void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, FResources& 
 				// so a page has its initial leaf count whenever it enters or leaves the total (see AdjustMaxRayTracingCutClusters).
 				if (bRayTracing && TargetClasState == EClasState::Installed)
 				{
-					const int32 Delta = bUninstall ? int32(ParentFixup.NumClusterIndices) : -int32(ParentFixup.NumClusterIndices);
-					AdjustMaxRayTracingCutClusters(Resources, Delta);
+					// The builder never emits a parent fixup without clusters.
+					check(ParentFixup.NumClusterIndices > 0);
+
+					// The clusters all belong to the same parent group, so they are all in the same assembly part (or all in the base mesh).
+					const int32 AssemblyPartIndex = Resources.GetAssemblyPartIndex(TargetKey.PageIndex, FixupChunk.GetClusterIndex(ParentFixup.FirstClusterIndex));
+#if DO_GUARD_SLOW
+					for (uint32 k = 1; k < ParentFixup.NumClusterIndices; k++)
+					{
+						checkSlow(Resources.GetAssemblyPartIndex(TargetKey.PageIndex, FixupChunk.GetClusterIndex(ParentFixup.FirstClusterIndex + k)) == AssemblyPartIndex);
+					}
+#endif
+					if (IsLeafCountedAssemblyPart(Resources, AssemblyPartIndex))
+					{
+						const int32 Delta = bUninstall ? int32(ParentFixup.NumClusterIndices) : -int32(ParentFixup.NumClusterIndices);
+						AdjustMaxRayTracingCutClusters(Resources, AssemblyPartIndex, Delta);
+					}
 				}
 
 				if (!NoWriteGPUPages || !NoWriteGPUPages->Contains(TargetGPUPageIndex))
@@ -1603,7 +1628,7 @@ void FStreamingManager::ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TCo
 			FRootPageInfo& RootPageInfo = RootPageInfos[FirstRootPageIndex + LocalPageIndex];
 			check(RootPageInfo.ClasState == EClasState::Resident);
 			RootPageInfo.ClasState = EClasState::Installed;
-			AdjustMaxRayTracingCutClusters(Resources, RootPageInfo.NumInitialRayTracingLeafClusters);
+			AdjustPageMaxRayTracingCutClusters(Resources, RootPageInfo.RayTracingLeafClusters, /*bInstall*/ true);
 		}
 
 		for (uint32 LocalPageIndex = 0; LocalPageIndex < Resources.NumRootPages; LocalPageIndex++)
@@ -1651,7 +1676,7 @@ void FStreamingManager::ProcessModifiedClasStatus(FRDGBuilder& GraphBuilder, TCo
 			}
 
 			ResidentPage.ClasState = EClasState::Installed;
-			AdjustMaxRayTracingCutClusters(Resources, ResidentPage.NumInitialRayTracingLeafClusters);
+			AdjustPageMaxRayTracingCutClusters(Resources, ResidentPage.RayTracingLeafClusters, /*bInstall*/ true);
 
 			ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], Resources, nullptr, MaxStreamingPages, MAX_uint32, VirtualPageRangeStart, false, true, false, true);
 
@@ -1762,7 +1787,7 @@ void FStreamingManager::UninstallAllClas(FRDGBuilder& GraphBuilder)
 				FResources& Resources = *RootPageInfo->Resources;
 
 				ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], Resources, nullptr, MaxStreamingPages, ResidentPage.Key.PageIndex, RootPageInfo->VirtualPageRangeStart, true, true, false, true);
-				AdjustMaxRayTracingCutClusters(Resources, -int32(ResidentPage.NumInitialRayTracingLeafClusters));
+				AdjustPageMaxRayTracingCutClusters(Resources, ResidentPage.RayTracingLeafClusters, /*bInstall*/ false);
 			}
 
 			if (ResidentPage.ClasState > EClasState::Requested)
@@ -1794,7 +1819,7 @@ void FStreamingManager::UninstallAllRootPageClas()
 		{
 			const uint32 LocalPageIndex = RootPageIndex - RootPageInfo.Resources->RootPageIndex;
 			ApplyFixups(*RootPageInfo.FixupChunk, *RootPageInfo.Resources, nullptr, MaxStreamingPages, LocalPageIndex, RootPageInfo.VirtualPageRangeStart, true, true, false, true);
-			AdjustMaxRayTracingCutClusters(*RootPageInfo.Resources, -int32(RootPageInfo.NumInitialRayTracingLeafClusters));
+			AdjustPageMaxRayTracingCutClusters(*RootPageInfo.Resources, RootPageInfo.RayTracingLeafClusters, /*bInstall*/ false);
 		}
 
 		if (RootPageInfo.ClasState > EClasState::Requested)
@@ -1913,7 +1938,8 @@ void FStreamingManager::VerifyRayTracingClasState(TConstArrayView<uint32> RTInst
 	// Indexed by GPU page index. Only streaming pages have parent fixups, but their targets can be root pages.
 	TArray<uint32> RayTracingLeafClustersClearedByInstalledGroups;
 	RayTracingLeafClustersClearedByInstalledGroups.Init(0u, MaxStreamingPages + RootPageInfos.Num());
-	auto AccumulateClearedLeafClusters = [this, &RayTracingLeafClustersClearedByInstalledGroups](const FFixupChunk& FixupChunk, const FResources& Resources, uint32 VirtualPageRangeStart)
+	TMap<uint64, uint32> AssemblyPartLeafClustersClearedByInstalledGroups;	// Key = (GPU page index << 32) | assembly part index
+	auto AccumulateClearedLeafClusters = [this, &RayTracingLeafClustersClearedByInstalledGroups, &AssemblyPartLeafClustersClearedByInstalledGroups](const FFixupChunk& FixupChunk, const FResources& Resources, uint32 VirtualPageRangeStart)
 	{
 		for (uint32 i = 0; i < FixupChunk.Header.NumGroupFixups; i++)
 		{
@@ -1930,7 +1956,56 @@ void FStreamingManager::VerifyRayTracingClasState(TConstArrayView<uint32> RTInst
 					MaxStreamingPages + Resources.RootPageIndex + ParentFixup.PageIndex :
 					ResidentVirtualPages[VirtualPageRangeStart + ParentFixup.PageIndex].ResidentPageIndex;
 				check(TargetGPUPageIndex != INVALID_RESIDENT_PAGE_INDEX);
-				RayTracingLeafClustersClearedByInstalledGroups[TargetGPUPageIndex] += ParentFixup.NumClusterIndices;
+
+				check(ParentFixup.NumClusterIndices > 0);
+				const int32 AssemblyPartIndex = Resources.GetAssemblyPartIndex(ParentFixup.PageIndex, FixupChunk.GetClusterIndex(ParentFixup.FirstClusterIndex));
+				if (!IsLeafCountedAssemblyPart(Resources, AssemblyPartIndex))
+				{
+					continue;
+				}
+
+				if (AssemblyPartIndex == INDEX_NONE)
+				{
+					RayTracingLeafClustersClearedByInstalledGroups[TargetGPUPageIndex] += ParentFixup.NumClusterIndices;
+				}
+				else
+				{
+					AssemblyPartLeafClustersClearedByInstalledGroups.FindOrAdd((uint64(TargetGPUPageIndex) << 32) | uint32(AssemblyPartIndex), 0u) += ParentFixup.NumClusterIndices;
+				}
+			}
+		}
+	};
+
+	// Same as above for the page's assembly part leaf counts, and accumulates the installed pages' counts per assembly part.
+	TMap<const FResources*, TArray<uint32>> ExpectedMaxRayTracingCutClustersPerAssemblyPart;
+	auto VerifyAssemblyPartLeafClusters = [&AssemblyPartLeafClustersClearedByInstalledGroups, &ExpectedMaxRayTracingCutClustersPerAssemblyPart](
+		const FResources& Resources, uint32 GPUPageIndex, const FRayTracingLeafClusters& RayTracingLeafClusters, bool bInstalled)
+	{
+		const FRayTracingLeafClusters::FPerAssemblyPartCounts& NumInitialPerPart = RayTracingLeafClusters.NumInitialPerAssemblyPart;
+		if (!Resources.HasAssemblyPartLayout())
+		{
+			checkf(NumInitialPerPart.IsEmpty(), TEXT("RT CLAS verify: page %u has assembly part leaf counts but its resource has no assembly part layout"), GPUPageIndex);
+			return;
+		}
+
+		TArray<uint32>& ExpectedPerPart = ExpectedMaxRayTracingCutClustersPerAssemblyPart.FindOrAdd(&Resources);
+		if (ExpectedPerPart.IsEmpty())
+		{
+			ExpectedPerPart.SetNumZeroed(Resources.GetNumAssemblyParts());
+		}
+
+		for (int32 CountIndex = 0; CountIndex < NumInitialPerPart.Num(); CountIndex++)
+		{
+			const uint32 AssemblyPartIndex = RayTracingLeafClusters.FirstAssemblyPart + uint32(CountIndex);
+			const uint32 InitialCount = NumInitialPerPart[CountIndex];
+			const uint32 Cleared = AssemblyPartLeafClustersClearedByInstalledGroups.FindRef((uint64(GPUPageIndex) << 32) | AssemblyPartIndex);
+			checkf(Cleared <= InitialCount,
+				TEXT("RT CLAS verify: page %u assembly part %u has more cleared ray tracing leaf clusters than initial ones (cleared %u, initial %u)"),
+				GPUPageIndex, AssemblyPartIndex, Cleared, InitialCount);
+
+			if (bInstalled)
+			{
+				ExpectedPerPart[AssemblyPartIndex] += InitialCount - Cleared;
 			}
 		}
 	};
@@ -1957,15 +2032,17 @@ void FStreamingManager::VerifyRayTracingClasState(TConstArrayView<uint32> RTInst
 
 		const uint32 GPUPageIndex = MaxStreamingPages + RootPageIndex;
 		const uint32 NumClearedLeafClusters = RayTracingLeafClustersClearedByInstalledGroups[GPUPageIndex];
-		checkf(NumClearedLeafClusters <= RootPageInfo.NumInitialRayTracingLeafClusters,
+		checkf(NumClearedLeafClusters <= RootPageInfo.RayTracingLeafClusters.NumInitial,
 			TEXT("RT CLAS verify: root page %u has more cleared ray tracing leaf clusters than initial ones (cleared %u, initial %u)"),
-			GPUPageIndex, NumClearedLeafClusters, RootPageInfo.NumInitialRayTracingLeafClusters);
+			GPUPageIndex, NumClearedLeafClusters, RootPageInfo.RayTracingLeafClusters.NumInitial);
 
 		uint32& MaxCutClusters = ExpectedMaxRayTracingCutClusters.FindOrAdd(RootPageInfo.Resources, 0u);
 		if (RootPageInfo.ClasState == EClasState::Installed)
 		{
-			MaxCutClusters += RootPageInfo.NumInitialRayTracingLeafClusters - NumClearedLeafClusters;
+			MaxCutClusters += RootPageInfo.RayTracingLeafClusters.NumInitial - NumClearedLeafClusters;
 		}
+
+		VerifyAssemblyPartLeafClusters(*RootPageInfo.Resources, GPUPageIndex, RootPageInfo.RayTracingLeafClusters, RootPageInfo.ClasState == EClasState::Installed);
 	}
 
 	for (uint32 GPUPageIndex = 0; GPUPageIndex < MaxStreamingPages; GPUPageIndex++)
@@ -1977,16 +2054,19 @@ void FStreamingManager::VerifyRayTracingClasState(TConstArrayView<uint32> RTInst
 		}
 
 		const uint32 NumClearedLeafClusters = RayTracingLeafClustersClearedByInstalledGroups[GPUPageIndex];
-		checkf(NumClearedLeafClusters <= ResidentPage.NumInitialRayTracingLeafClusters,
+		checkf(NumClearedLeafClusters <= ResidentPage.RayTracingLeafClusters.NumInitial,
 			TEXT("RT CLAS verify: page %u has more cleared ray tracing leaf clusters than initial ones (cleared %u, initial %u)"),
-			GPUPageIndex, NumClearedLeafClusters, ResidentPage.NumInitialRayTracingLeafClusters);
+			GPUPageIndex, NumClearedLeafClusters, ResidentPage.RayTracingLeafClusters.NumInitial);
+
+		const FRootPageInfo* RootPageInfo = GetRootPage(ResidentPage.Key.RuntimeResourceID);
+		check(RootPageInfo);
 
 		if (ResidentPage.ClasState == EClasState::Installed)
 		{
-			const FRootPageInfo* RootPageInfo = GetRootPage(ResidentPage.Key.RuntimeResourceID);
-			check(RootPageInfo);
-			ExpectedMaxRayTracingCutClusters.FindOrAdd(RootPageInfo->Resources, 0u) += ResidentPage.NumInitialRayTracingLeafClusters - NumClearedLeafClusters;
+			ExpectedMaxRayTracingCutClusters.FindOrAdd(RootPageInfo->Resources, 0u) += ResidentPage.RayTracingLeafClusters.NumInitial - NumClearedLeafClusters;
 		}
+
+		VerifyAssemblyPartLeafClusters(*RootPageInfo->Resources, GPUPageIndex, ResidentPage.RayTracingLeafClusters, ResidentPage.ClasState == EClasState::Installed);
 	}
 
 	for (const TPair<const FResources*, uint32>& Entry : ExpectedMaxRayTracingCutClusters)
@@ -1994,6 +2074,25 @@ void FStreamingManager::VerifyRayTracingClasState(TConstArrayView<uint32> RTInst
 		checkf(Entry.Key->MaxRayTracingCutClusters == Entry.Value,
 			TEXT("RT CLAS verify: MaxRayTracingCutClusters mismatch for resource %x (total %u, expected %u)"),
 			Entry.Key->RuntimeResourceID, Entry.Key->MaxRayTracingCutClusters, Entry.Value);
+
+		const TArray<uint32>& PerPart = Entry.Key->MaxRayTracingCutClustersPerAssemblyPart;
+		if (!Entry.Key->HasAssemblyPartLayout())
+		{
+			checkf(PerPart.IsEmpty(), TEXT("RT CLAS verify: resource %x has per assembly part bounds but no assembly part layout"), Entry.Key->RuntimeResourceID);
+			continue;
+		}
+
+		checkf(PerPart.Num() == int32(Entry.Key->GetNumAssemblyParts()),
+			TEXT("RT CLAS verify: resource %x has %d assembly part bounds, expected %u"), Entry.Key->RuntimeResourceID, PerPart.Num(), Entry.Key->GetNumAssemblyParts());
+
+		const TArray<uint32>* ExpectedPerPart = ExpectedMaxRayTracingCutClustersPerAssemblyPart.Find(Entry.Key);
+		for (int32 AssemblyPartIndex = 0; AssemblyPartIndex < PerPart.Num(); AssemblyPartIndex++)
+		{
+			const uint32 Expected = ExpectedPerPart ? (*ExpectedPerPart)[AssemblyPartIndex] : 0u;
+			checkf(PerPart[AssemblyPartIndex] == Expected,
+				TEXT("RT CLAS verify: MaxRayTracingCutClustersPerAssemblyPart[%d] mismatch for resource %x (total %u, expected %u)"),
+				AssemblyPartIndex, Entry.Key->RuntimeResourceID, PerPart[AssemblyPartIndex], Expected);
+		}
 	}
 
 	VerifyRayTracingGroupFixups();
@@ -2141,21 +2240,58 @@ void FStreamingManager::AdjustClasDependentCounts(const FResources& Resources, u
 	});
 }
 
-void FStreamingManager::AdjustMaxRayTracingCutClusters(FResources& Resources, int32 Delta)
+void FStreamingManager::AdjustMaxRayTracingCutClusters(FResources& Resources, int32 AssemblyPartIndex, int32 Delta)
 {
 	// Resources.MaxRayTracingCutClusters sums the ray tracing leaf clusters of the resource's pages with ClasState == Installed.
 	// A ray tracing cut only emits clusters from installed pages and refining a cut never decreases its cluster count.
-	// The exception is the base mesh cut of an assembly, which the ray tracing manager bounds by the resident cluster count instead.
+	// The cut of an assembly part instance only emits clusters of that part, so the same argument bounds it by the part's entry of
+	// MaxRayTracingCutClustersPerAssemblyPart. With an assembly part layout, MaxRayTracingCutClusters only bounds the base mesh cut
+	// and counts all base mesh clusters instead (see InitRayTracingLeafClusters).
 
 	if (Delta == 0)
 	{
 		return;
 	}
 
-	check(Delta >= 0 || uint32(-Delta) <= Resources.MaxRayTracingCutClusters);
-	Resources.MaxRayTracingCutClusters += Delta;
+	uint32& MaxCutClusters = AssemblyPartIndex == INDEX_NONE ? Resources.MaxRayTracingCutClusters : Resources.MaxRayTracingCutClustersPerAssemblyPart[AssemblyPartIndex];
+	check(Delta >= 0 || uint32(-Delta) <= MaxCutClusters);
+	MaxCutClusters += Delta;
 
-	ModifiedMaxRayTracingCutClusters.Add(Resources.RuntimeResourceID, Resources.MaxRayTracingCutClusters);
+	ModifiedMaxRayTracingCutClusters.Add(Resources.RuntimeResourceID);
+}
+
+void FStreamingManager::AdjustPageMaxRayTracingCutClusters(FResources& Resources, const FRayTracingLeafClusters& RayTracingLeafClusters, bool bInstall)
+{
+	checkf(bRayTracingClasSupported, TEXT("Ray tracing cut clusters should only be tracked when CLAS are supported."));
+
+	const int32 Sign = bInstall ? 1 : -1;
+
+	AdjustMaxRayTracingCutClusters(Resources, INDEX_NONE, Sign * int32(RayTracingLeafClusters.NumInitial));
+
+	for (int32 CountIndex = 0; CountIndex < RayTracingLeafClusters.NumInitialPerAssemblyPart.Num(); CountIndex++)
+	{
+		const uint16 Count = RayTracingLeafClusters.NumInitialPerAssemblyPart[CountIndex];
+		AdjustMaxRayTracingCutClusters(Resources, int32(RayTracingLeafClusters.FirstAssemblyPart) + CountIndex, Sign * int32(Count));
+	}
+}
+
+TMap<uint32, FStreamingManager::FRayTracingCutClusterBounds> FStreamingManager::GetAndClearModifiedMaxRayTracingCutClusters()
+{
+	TMap<uint32, FRayTracingCutClusterBounds> Bounds;
+	Bounds.Reserve(ModifiedMaxRayTracingCutClusters.Num());
+
+	for (const uint32 RuntimeResourceID : ModifiedMaxRayTracingCutClusters)
+	{
+		if (const FResources* Resources = GetResources(RuntimeResourceID))
+		{
+			FRayTracingCutClusterBounds& ResourceBounds = Bounds.Add(RuntimeResourceID);
+			ResourceBounds.BaseMesh = Resources->MaxRayTracingCutClusters;
+			ResourceBounds.PerAssemblyPart = Resources->MaxRayTracingCutClustersPerAssemblyPart;
+		}
+	}
+
+	ModifiedMaxRayTracingCutClusters.Reset();
+	return Bounds;
 }
 
 uint32 FStreamingManager::ReclaimRayTracingClas(FRDGBuilder& GraphBuilder, uint32 MaxPagesToReclaim)
@@ -2211,7 +2347,7 @@ uint32 FStreamingManager::ReclaimRayTracingClas(FRDGBuilder& GraphBuilder, uint3
 		{
 			// Remove the page's clusters from the ray tracing hierarchy cut.
 			ApplyFixups(*ResidentPageFixupChunks[GPUPageIndex], Resources, nullptr, MaxStreamingPages, ResidentPage.Key.PageIndex, VirtualPageRangeStart, true, true, false, true);
-			AdjustMaxRayTracingCutClusters(Resources, -int32(ResidentPage.NumInitialRayTracingLeafClusters));
+			AdjustPageMaxRayTracingCutClusters(Resources, ResidentPage.RayTracingLeafClusters, /*bInstall*/ false);
 		}
 
 		FPageInfo PageInfo{ GPUPageIndex, NumClusters, ResidentPage.Key.RuntimeResourceID };
@@ -2271,7 +2407,7 @@ void FStreamingManager::UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStr
 		// The resource is going away, so its total no longer matters.
 		if (bApplyFixup && ResidentPage.ClasState == EClasState::Installed)
 		{
-			AdjustMaxRayTracingCutClusters(Resources, -int32(ResidentPage.NumInitialRayTracingLeafClusters));
+			AdjustPageMaxRayTracingCutClusters(Resources, ResidentPage.RayTracingLeafClusters, /*bInstall*/ false);
 		}
 
 		const uint32 NumClusters = ResidentPageFixupChunks[GPUPageIndex]->Header.NumClusters;
@@ -2307,7 +2443,7 @@ void FStreamingManager::UninstallResidentPage(uint32 GPUPageIndex, uint32 NumStr
 
 		ResidentPage.Key.RuntimeResourceID = INDEX_NONE;
 		ResidentPage.ClasState = EClasState::None;
-		ResidentPage.NumInitialRayTracingLeafClusters = 0;
+		ResidentPage.RayTracingLeafClusters = FRayTracingLeafClusters();
 
 		PagesPendingClasInstallation.Remove(GPUPageIndex);
 	}
@@ -2377,19 +2513,59 @@ static void BakeRayTracingLeafClusterFlags(uint8* DstPageData, const uint8* SrcP
 	}
 }
 
-// Number of clusters BakeRayTracingLeafClusterFlags marks as ray tracing leaves.
-static uint16 CountInitialRayTracingLeafClusters(const uint8* SrcPageData, uint32 NumClusters)
+// Counts the clusters BakeRayTracingLeafClusterFlags marks as ray tracing leaves and, with an assembly part layout, splits them by assembly part.
+// The base mesh of a resource with an assembly part layout counts all of its clusters instead: base groups can contain instanced assembly part root clusters,
+// so refining one can replace its base parent clusters with fewer base clusters, and the leaf count doesn't bound the base mesh cut.
+// Assembly part groups only contain clusters of their own part, so the leaf count bounds the cut of every instance of the part.
+FStreamingManager::FRayTracingLeafClusters FStreamingManager::InitRayTracingLeafClusters(const FResources& Resources, uint32 PageIndex, const uint8* SrcPageData, uint32 NumClusters)
 {
 	// TODO: Move this to the builder instead of doing it at runtime.
-	uint32 NumLeafClusters = 0;
-	for (uint32 ClusterIndex = 0; ClusterIndex < NumClusters; ++ClusterIndex)
+	FRayTracingLeafClusters LeafClusters;
+
+	const bool bSplitByAssemblyPart = Resources.HasAssemblyPartLayout() && NumClusters > 0;
+	const int32 FirstAssemblyPartIndex = bSplitByAssemblyPart ? Resources.GetAssemblyPartIndex(PageIndex, 0) : INDEX_NONE;
+	const int32 LastAssemblyPartIndex = bSplitByAssemblyPart ? Resources.GetAssemblyPartIndex(PageIndex, NumClusters - 1) : INDEX_NONE;
+	if (LastAssemblyPartIndex != INDEX_NONE)
 	{
-		if (IsInitialRayTracingLeafCluster(SrcPageData, NumClusters, ClusterIndex))
-		{
-			++NumLeafClusters;
-		}
+		LeafClusters.FirstAssemblyPart = uint32(FMath::Max(FirstAssemblyPartIndex, 0));
+		LeafClusters.NumInitialPerAssemblyPart.SetNumZeroed(LastAssemblyPartIndex - int32(LeafClusters.FirstAssemblyPart) + 1);
 	}
-	return IntCastChecked<uint16>(NumLeafClusters);
+
+	// Each part covers one contiguous run of the page's clusters, after the base mesh run. Part P starts at AssemblyPartFirstClusters[P], which is in this page for all but the first run.
+	uint32 RunStart = 0;
+	for (int32 AssemblyPartIndex = FirstAssemblyPartIndex; AssemblyPartIndex <= LastAssemblyPartIndex; ++AssemblyPartIndex)
+	{
+		uint32 RunEnd = NumClusters;
+		if (AssemblyPartIndex < LastAssemblyPartIndex)
+		{
+			const uint32 NextPartFirstCluster = Resources.AssemblyPartFirstClusters[AssemblyPartIndex + 1];
+			check((NextPartFirstCluster >> NANITE_MAX_CLUSTERS_PER_PAGE_BITS) == PageIndex);
+			RunEnd = NextPartFirstCluster & ((1u << NANITE_MAX_CLUSTERS_PER_PAGE_BITS) - 1u);
+		}
+
+		uint32 NumRunLeafClusters = 0;
+		for (uint32 ClusterIndex = RunStart; ClusterIndex < RunEnd; ++ClusterIndex)
+		{
+			if (IsInitialRayTracingLeafCluster(SrcPageData, NumClusters, ClusterIndex))
+			{
+				++NumRunLeafClusters;
+			}
+		}
+
+		if (AssemblyPartIndex == INDEX_NONE)
+		{
+			const uint32 NumBaseMeshClusters = IsLeafCountedAssemblyPart(Resources, INDEX_NONE) ? NumRunLeafClusters : RunEnd - RunStart;
+			LeafClusters.NumInitial = IntCastChecked<uint16>(NumBaseMeshClusters);
+		}
+		else
+		{
+			LeafClusters.NumInitialPerAssemblyPart[AssemblyPartIndex - int32(LeafClusters.FirstAssemblyPart)] = IntCastChecked<uint16>(NumRunLeafClusters);
+		}
+
+		RunStart = RunEnd;
+	}
+
+	return LeafClusters;
 }
 
 void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
@@ -2539,7 +2715,10 @@ void FStreamingManager::InstallReadyPages( uint32 NumReadyOrSkippedPages )
 			check(Resources.NumResidentClusters <= Resources.NumClusters);
 			check(ResidentPage.ClasState == EClasState::None);
 			ModifiedResources.Add(PendingPage.InstallKey.RuntimeResourceID, Resources.NumResidentClusters);
-			ResidentPage.NumInitialRayTracingLeafClusters = CountInitialRayTracingLeafClusters(SrcPtr + FixupChunkSize, FixupChunk->Header.NumClusters);
+			if (bRayTracingClasSupported)
+			{
+				ResidentPage.RayTracingLeafClusters = InitRayTracingLeafClusters(Resources, PendingPage.InstallKey.PageIndex, SrcPtr + FixupChunkSize, FixupChunk->Header.NumClusters);
+			}
 			if (!GNaniteRayTracingDemandDrivenCLAS)
 			{
 				// Legacy: build CLAS for every resident page.
@@ -2863,6 +3042,8 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 	{
 		Resources->NumResidentClusters = 0;
 		Resources->MaxRayTracingCutClusters = 0;
+		Resources->MaxRayTracingCutClustersPerAssemblyPart.Reset();
+		Resources->MaxRayTracingCutClustersPerAssemblyPart.SetNumZeroed(Resources->GetNumAssemblyParts());
 
 		for (uint32 LocalPageIndex = 0; LocalPageIndex < Resources->NumRootPages; LocalPageIndex++)
 		{
@@ -2894,7 +3075,10 @@ void FStreamingManager::ProcessNewResources(FRDGBuilder& GraphBuilder, FRDGBuffe
 			RootPageInfo.RuntimeResourceID = Resources->RuntimeResourceID;
 			RootPageInfo.FixupChunk = FixupChunk;
 			RootPageInfo.MaxHierarchyDepth = PageStreamingState.MaxHierarchyDepth;
-			RootPageInfo.NumInitialRayTracingLeafClusters = CountInitialRayTracingLeafClusters(Ptr + FixupChunkSize, NumClusters);
+			if (bRayTracingClasSupported)
+			{
+				RootPageInfo.RayTracingLeafClusters = InitRayTracingLeafClusters(*Resources, LocalPageIndex, Ptr + FixupChunkSize, NumClusters);
+			}
 			HierarchyDepthManager->Add(PageStreamingState.MaxHierarchyDepth);
 			
 			// Fixup hierarchy

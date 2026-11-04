@@ -126,10 +126,14 @@ public:
 		return MoveTemp(ModifiedRayTracingResources);
 	}
 
-	UE_INTERNAL TMap<uint32, uint32> GetAndClearModifiedMaxRayTracingCutClusters()
+	struct FRayTracingCutClusterBounds
 	{
-		return MoveTemp(ModifiedMaxRayTracingCutClusters);
-	}
+		uint32 BaseMesh = 0; // FResources::MaxRayTracingCutClusters
+		TArray<uint32> PerAssemblyPart; // FResources::MaxRayTracingCutClustersPerAssemblyPart
+	};
+
+	// Key = RuntimeResourceID. Resources removed since their bounds changed are skipped.
+	UE_INTERNAL ENGINE_API TMap<uint32, FRayTracingCutClusterBounds> GetAndClearModifiedMaxRayTracingCutClusters();
 
 	UE_INTERNAL void GetAndClearModifiedPages(TSet<FPageInfo>& OutInstalledPages, TSet<FPageInfo>& OutUninstalledPages)
 	{
@@ -294,13 +298,33 @@ private:
 		Installed,	// CLASes have been installed in the hierarchy.
 	};
 
+	// A page's contribution to the ray tracing cut bounds of its resource while its CLAS are installed, captured at upload (see InitRayTracingLeafClusters).
+	struct FRayTracingLeafClusters
+	{
+		// Contribution to FResources::MaxRayTracingCutClusters: the clusters with the ray tracing leaf flag baked at upload,
+		// or all base mesh clusters with an assembly part layout.
+		uint16 NumInitial = 0;
+
+		// Contribution to FResources::MaxRayTracingCutClustersPerAssemblyPart: the ray tracing leaf clusters of each assembly part on the page.
+		// Clusters are contiguous per assembly part, so a page covers a contiguous range of parts.
+		uint32 FirstAssemblyPart = 0;
+
+		// Most pages cover one or a few parts, so this avoids a heap allocation per page install.
+		// The inline elements are padded to the alignment of the secondary allocator's pointer, so up to 4 cost the same as 1.
+		using FPerAssemblyPartCounts = TArray<uint16, TInlineAllocator<4>>;
+		static_assert(sizeof(FPerAssemblyPartCounts) == sizeof(TArray<uint16, TInlineAllocator<1>>), "FPerAssemblyPartCounts inline elements no longer fit in the padding. Reduce the inline count.");
+		FPerAssemblyPartCounts NumInitialPerAssemblyPart; // Indexed by AssemblyPartIndex - FirstAssemblyPart. Empty if the page has no assembly part clusters.
+
+		bool operator==(const FRayTracingLeafClusters&) const = default;
+	};
+
 	struct FResidentPage
 	{
 		FPageKey	Key;
 		uint8		MaxHierarchyDepth	= 0xFF;
 		EClasState	ClasState			= EClasState::None;
-		uint16		NumInitialRayTracingLeafClusters = 0;	// Clusters with the ray tracing leaf flag baked at upload. Added to FResources::MaxRayTracingCutClusters on CLAS install.
 		uint32		ClasDependentCount	= 0;	// Number of CLAS requested resident pages that depend on this page.
+		FRayTracingLeafClusters RayTracingLeafClusters;
 	};
 
 	struct FRootPageInfo
@@ -308,7 +332,7 @@ private:
 		FFixupChunk*	FixupChunk				= nullptr;
 		uint8			MaxHierarchyDepth		= 0xFF;
 		EClasState		ClasState				= EClasState::None;
-		uint16			NumInitialRayTracingLeafClusters = 0;	// Same as FResidentPage::NumInitialRayTracingLeafClusters.
+		FRayTracingLeafClusters RayTracingLeafClusters;
 
 		// Per-resource properties.
 		// This could be moved to a separate struct, but probably isn't worth the indirection as there is typically one root page per resource.
@@ -353,6 +377,7 @@ private:
 	uint32					NextPendingPageIndex = 0;
 	float					QualityScaleFactor = 1.0f;
 	bool					bClusterPageDataAllocated = false;
+	bool					bRayTracingClasSupported = false;
 
 	uint32					StatNumRootPages = 0;
 	uint32					StatPeakRootPages = 0;
@@ -372,7 +397,7 @@ private:
 	
 	TMap<uint32, uint32>				ModifiedResources;					// Key = RuntimeResourceID, Value = NumResidentClusters
 	TSet<uint32>						ModifiedRayTracingResources;		// RuntimeResourceIDs whose ray tracing flags on the hierarchy changed.
-	TMap<uint32, uint32>				ModifiedMaxRayTracingCutClusters;	// Key = RuntimeResourceID, Value = MaxRayTracingCutClusters
+	TSet<uint32>						ModifiedMaxRayTracingCutClusters;	// RuntimeResourceIDs whose MaxRayTracingCutClusters changed.
 	TSet<FPageInfo>						InstalledPages;
 	TSet<FPageInfo>						UninstalledPages;
 
@@ -476,7 +501,11 @@ private:
 
 	// Adjust ClasDependentCount of a page's (streaming) dependencies.
 	void AdjustClasDependentCounts(const FResources& Resources, uint32 PageIndex, uint32 VirtualPageRangeStart, bool bIncrement);
-	void AdjustMaxRayTracingCutClusters(FResources& Resources, int32 Delta);
+	// AssemblyPartIndex is INDEX_NONE for the base mesh (see FResources::GetAssemblyPartIndex).
+	void AdjustMaxRayTracingCutClusters(FResources& Resources, int32 AssemblyPartIndex, int32 Delta);
+	// Adds (bInstall) or removes a page's initial ray tracing leaf clusters to/from the resource's ray tracing cut bounds.
+	void AdjustPageMaxRayTracingCutClusters(FResources& Resources, const FRayTracingLeafClusters& RayTracingLeafClusters, bool bInstall);
+	static FRayTracingLeafClusters InitRayTracingLeafClusters(const FResources& Resources, uint32 PageIndex, const uint8* SrcPageData, uint32 NumClusters);
 #if !UE_BUILD_SHIPPING
 	bool IsRayTracingPageInstallDelayed(uint32 GPUPageIndex, bool bDelayableRootPage);
 #endif

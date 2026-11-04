@@ -681,6 +681,7 @@ void FResources::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) cons
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(AssemblyBoneAttachmentData.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(AssemblyPartFirstClusters.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(AssemblyPartFirstTransforms.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(MaxRayTracingCutClustersPerAssemblyPart.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(PageRangeLookup.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(BoneIndices.GetAllocatedSize());
 }
@@ -2358,6 +2359,7 @@ FResourceMeshInfo FSceneProxy::GetResourceMeshInfo() const
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
 	OutInfo.MaxRayTracingCutClusters = Resources->MaxRayTracingCutClusters;
+	OutInfo.MaxRayTracingCutClustersPerAssemblyPart = Resources->MaxRayTracingCutClustersPerAssemblyPart;
 	OutInfo.AssemblyPartFirstTransforms = Resources->AssemblyPartFirstTransforms;
 
 	OutInfo.NumAssemblyTransforms = Resources->NumAssemblyTransforms;
@@ -3268,6 +3270,7 @@ FResourceMeshInfo FSkinnedSceneProxy::GetResourceMeshInfo() const
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
 	OutInfo.MaxRayTracingCutClusters = Resources->MaxRayTracingCutClusters;
+	OutInfo.MaxRayTracingCutClustersPerAssemblyPart = Resources->MaxRayTracingCutClustersPerAssemblyPart;
 	OutInfo.AssemblyPartFirstTransforms = Resources->AssemblyPartFirstTransforms;
 
 	OutInfo.NumAssemblyTransforms = Resources->NumAssemblyTransforms;
