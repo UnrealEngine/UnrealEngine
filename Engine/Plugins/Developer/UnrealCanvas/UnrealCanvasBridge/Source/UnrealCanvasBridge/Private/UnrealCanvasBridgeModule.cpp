@@ -1203,6 +1203,14 @@ void FUnrealCanvasBridgeModule::LaunchServer()
 		FText InstallReason;
 		const UE::UnrealCanvasBridge::EUnrealCanvasInstallAction Action = EvaluateInstallAction(InstallReason);
 
+		if (Action == UE::UnrealCanvasBridge::EUnrealCanvasInstallAction::InstallRequired && MaybeStartPerforceAutoInstall())
+		{
+			// Failed is the state the panel turns into the installing card once it sees the installer busy.
+			SetServerState(EUnrealCanvasServerState::Failed, NSLOCTEXT("UnrealCanvasBridge", "InstallingPerforceBuild",
+				"Installing Unreal Canvas from your Perforce workspace."));
+			return;
+		}
+
 		UE_LOGF(LogUnrealCanvasBridge, Error,
 			"[UnrealCanvasBridge] No versions resolved across configured builds paths — cannot launch server.");
 
@@ -2151,6 +2159,36 @@ void FUnrealCanvasBridgeModule::MaybeStartAutoInstall()
 	UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] %ls is on the build server and not installed; downloading it.",
 		*Desired->Version);
 	StartRemoteInstall(Desired.GetValue(), /*bPinWhenInstalled=*/false, /*bAutomatic=*/true);
+}
+
+bool FUnrealCanvasBridgeModule::MaybeStartPerforceAutoInstall()
+{
+	using namespace UE::UnrealCanvasBridge;
+
+	if (bShutDown || Installer.IsInstalling())
+	{
+		return false;
+	}
+
+	const TOptional<FUnrealCanvasReleaseInfo> Manifest = LoadReleaseManifest();
+	if (!Manifest.IsSet() || AttemptedAutoInstallVersions.Contains(Manifest->Version))
+	{
+		return false;
+	}
+	AttemptedAutoInstallVersions.Add(Manifest->Version);
+
+	// Extraction reads only this workspace and downloads nothing, so the first run installs without
+	// waiting for the panel's Install button, which a host showing only the panel has no other way past.
+	FUnrealCanvasInstallState State = LoadInstallState();
+	State.RecordConsent(Manifest->Version, /*bModelsTier=*/false);
+	SaveInstallState(State);
+
+	UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] %ls is in this plugin's Binaries and not installed; installing it.",
+		*Manifest->Version);
+
+	// Set before BeginInstall, which can report a rejection synchronously.
+	bAutoInstallInFlight = true;
+	return Installer.BeginInstall(Manifest.GetValue(), ActiveVersionFolder);
 }
 
 bool FUnrealCanvasBridgeModule::InstallRemoteVersion(const FString& Version, bool bPinWhenInstalled)

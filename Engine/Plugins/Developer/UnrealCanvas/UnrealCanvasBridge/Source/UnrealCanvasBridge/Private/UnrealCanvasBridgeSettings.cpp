@@ -169,7 +169,7 @@ TArray<FString> UUnrealCanvasBridgeSettings::GetDiscoveryBuildsPaths() const
 
 FString UUnrealCanvasBridgeSettings::GetEffectiveArtifactoryUrl() const
 {
-	if (!UsesArtifactoryBuilds())
+	if (BuildSource != EUnrealCanvasBuildSource::Artifactory)
 	{
 		return FString();
 	}
