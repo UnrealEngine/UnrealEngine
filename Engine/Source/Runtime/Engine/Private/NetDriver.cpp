@@ -1948,6 +1948,10 @@ void UNetDriver::SetupNetworkMetrics()
 	// The number of outgoing bunches per second across all connections.
 	GetMetrics()->CreateInt(UE::Net::Metric::OutBunches, 0);
 
+	// The number of times the per-StatPeriod stats (InRate, OutRate, InPackets, Ping, ...) have been updated. 0 means never.
+	// Compare two reads to tell whether those stats are being refreshed or hold values left over from earlier collection.
+	GetMetrics()->CreateInt(UE::Net::Metric::NumStatPeriodUpdates, 0);
+
 	// (Client only) The current ping in milliseconds to the server.
 	GetMetrics()->CreateInt(UE::Net::Metric::Ping, 0);
 
@@ -2126,52 +2130,26 @@ void UNetDriver::SetupNetworkMetrics()
 	GetMetrics()->CreateInt(UE::Net::Metric::NumReplicationViewers, 0);
 }
 
+UE::Net::ENetworkMetricEnableModeFlags UNetDriver::GetNetworkMetricEnableModes(bool bIsClient) const
+{
+	using UE::Net::ENetworkMetricEnableModeFlags;
+
+	ENetworkMetricEnableModeFlags EnabledModes = ENetworkMetricEnableModeFlags::EnableForAllReplication;
+	EnabledModes |= IsUsingIrisReplication() ? ENetworkMetricEnableModeFlags::EnableForIrisOnly : ENetworkMetricEnableModeFlags::EnableForNonIrisOnly;
+	EnabledModes |= bIsClient ? ENetworkMetricEnableModeFlags::ClientOnly : ENetworkMetricEnableModeFlags::ServerOnly;
+	return EnabledModes;
+}
+
 void UNetDriver::SetupNetworkMetricsListeners(bool bIsClient)
 {
 	// Register metrics in the ini configuration file with a listener.
 	const UNetworkMetricsConfig* Config = GetDefault<UNetworkMetricsConfig>();
-
-	const bool bIrisEnabled = IsUsingIrisReplication();
+	const UE::Net::ENetworkMetricEnableModeFlags EnabledModes = GetNetworkMetricEnableModes(bIsClient);
 
 	for (const FNetworkMetricConfig& MetricConfig : Config->Listeners)
 	{
 		// Allow config file to selectively enable/disable listeners
-		bool bEnabled = true;
-
-		switch(MetricConfig.EnableMode)
-		{
-			case ENetworkMetricEnableMode::EnableForAllReplication:
-			{
-				bEnabled = true;
-			} break;
-
-			case ENetworkMetricEnableMode::EnableForIrisOnly:
-			{
-				bEnabled = bIrisEnabled;
-			} break;
-
-			case ENetworkMetricEnableMode::EnableForNonIrisOnly:
-			{
-				bEnabled = !bIsUsingIris;
-			} break;
-
-			case ENetworkMetricEnableMode::ServerOnly:
-			{
-				bEnabled = !bIsClient;
-			} break;
-
-			case ENetworkMetricEnableMode::ClientOnly:
-			{
-				bEnabled = bIsClient;
-			} break;
-
-			default:
-			{
-				ensureMsgf(false, TEXT("Missing implementation"));
-			} break;
-		}
-
-		if (!bEnabled)
+		if (!UE::Net::HasNetworkMetricEnableMode(EnabledModes, MetricConfig.EnableMode))
 		{
 			continue;
 		}
@@ -2192,25 +2170,7 @@ void UNetDriver::SetupNetworkMetricsListeners(bool bIsClient)
 			Listener = &NetworkMetricsListeners.Add(ListenerClassName, NewObject<UNetworkMetricsBaseListener>(this, ListenerClass));
 		}
 
-		if (MetricConfig.MetricName != NAME_None)
-		{
-			if (!GetMetrics()->Contains(MetricConfig.MetricName))
-			{
-				UE_LOGF(LogNet, Warning, "NetDriver::SetupNetworkMetricListeners: Cannot register metric listener %ls to an unknown metric '%ls'.", *MetricConfig.Class.ToString(), *MetricConfig.MetricName.ToString());
-				continue;
-			}
-
-			GetMetrics()->Register(MetricConfig.MetricName, Listener->Get());
-
-			UE_LOGF(LogNet, Verbose, "Registering network metrics listener %ls for metric %ls", *ListenerClassName.ToString(), *MetricConfig.MetricName.ToString());
-		}
-
-		if (MetricConfig.Mutator.IsValid())
-		{
-			GetMetrics()->RegisterMutator(Listener->Get(), MetricConfig.Mutator);
-
-			UE_LOGF(LogNet, Verbose, "%ls: registering network metrics mutator %ls with listener %ls", *NetDriverName.ToString(), *MetricConfig.Mutator.Get().GetName().ToString(), *ListenerClassName.ToString());
-		}
+		GetMetrics()->ApplyConfig(Listener->Get(), MetricConfig, EnabledModes);
 	}
 
 	// The listeners for the Stats system are hardcoded here because Stats is always expected to be running and some/all of the metrics should
@@ -2474,6 +2434,9 @@ static FAutoConsoleVariableRef CVarLogPendingGuidsOnShutdown(
 /** Shutdown all connections managed by this net driver */
 void UNetDriver::Shutdown()
 {
+	// Refuse new runtime listeners. The existing ones are released when the metrics database is reset below.
+	bShuttingDownNetworkMetricsListeners = true;
+
 	// Client closing connection to server
 	if (ServerConnection)
 	{
@@ -6460,6 +6423,36 @@ void UNetDriver::RegisterStatsListener(const FName MetricName, const FName StatN
 	}
 }
 
+bool UNetDriver::IsCollectingNetStats() const
+{
+#if STATS
+	if (FThreadStats::IsCollectingData())
+	{
+		return true;
+	}
+#endif
+
+	return bCollectNetStats || GbEnableNetStats || (NetworkMetricsDatabase && NetworkMetricsDatabase->HasOwnedListeners());
+}
+
+TArray<TWeakObjectPtr<UNetworkMetricsBaseListener>> UNetDriver::AddNetworkMetricsListeners(TConstArrayView<FNetworkMetricConfig> Configs, double IntervalSeconds)
+{
+	if (bShuttingDownNetworkMetricsListeners || NetworkMetricsDatabase == nullptr)
+	{
+		UE_LOGF(LogNet, Warning, "%ls: AddNetworkMetricsListeners: The driver is shutting down or has no metrics database.", *NetDriverName.ToString());
+		return {};
+	}
+
+	// Unlike during InitBase, a client's ServerConnection exists by now so IsServer() returns the correct result.
+	const bool bIsClient = !IsServer();
+
+	TArray<TWeakObjectPtr<UNetworkMetricsBaseListener>> Listeners = NetworkMetricsDatabase->AddOwnedListeners(Configs, IntervalSeconds, GetNetworkMetricEnableModes(bIsClient));
+	UE_CLOGF(Listeners.IsEmpty(), LogNet, Warning, "%ls: AddNetworkMetricsListeners: No listeners were added. See the warning above from %ls.",
+		*NetDriverName.ToString(), *NetworkMetricsDatabase->GetName());
+
+	return Listeners;
+}
+
 void UNetDriver::ResetNetworkMetrics()
 {
 	GetMetrics()->SetInt(UE::Net::Metric::OutgoingReliableMessageQueueMaxSize, 0);
@@ -8594,7 +8587,9 @@ void UNetDriver::UpdateNetworkStats()
 	bCollectServerStats = true;
 #endif
 
-	if (bCollectNetStats || bCollectServerStats || GbEnableNetStats)
+	const bool bIsCollectingNetStats = IsCollectingNetStats();
+
+	if (bCollectServerStats || bIsCollectingNetStats)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_NetTickFlushGatherStats);
 
@@ -8606,11 +8601,6 @@ void UNetDriver::UpdateNetworkStats()
 		GetMetrics()->SetInt(UE::Net::Metric::OutPacketsPerFrame, OutPackets - PrevOutPackets);
 		GetMetrics()->SetInt(UE::Net::Metric::InLostPacketsFoundPerFrame, InPacketsLost - PrevInPacketsLost);
 		GetMetrics()->SetInt(UE::Net::Metric::OutLostPacketsFoundPerFrame, OutPacketsLost - PrevOutPacketsLost);
-
-		PrevInPackets = InPackets;
-		PrevOutPackets = OutPackets;
-		PrevInPacketsLost = InPacketsLost;
-		PrevOutPacketsLost = OutPacketsLost;
 
 		const double CurrentRealtimeSeconds = FPlatformTime::Seconds();
 		// Update network stats (only main game net driver for now) if stats or perf counters are used
@@ -8688,11 +8678,7 @@ void UNetDriver::UpdateNetworkStats()
 			int32 NetSaturated = 0;
 			int32 NumActiveNetActors = GetNetworkObjectList().GetActiveObjects().Num();
 
-			if (
-#if STATS
-				FThreadStats::IsCollectingData() ||
-#endif
-				bCollectNetStats || GbEnableNetStats)
+			if (bIsCollectingNetStats)
 			{
 				const float RealTime = CurrentRealtimeSeconds - StatUpdateTime;
 
@@ -8787,6 +8773,8 @@ void UNetDriver::UpdateNetworkStats()
 					// Subtract out the duplicate counted dormant actors
 					NumDormantActors -= FMath::Max(0, ClientConnections.Num() - 1) * SharedDormantActors;
 				}
+
+				GetMetrics()->SetInt(UE::Net::Metric::NumStatPeriodUpdates, GetMetrics()->GetInt(UE::Net::Metric::NumStatPeriodUpdates) + 1);
 			}
 			
 			GetMetrics()->SetInt(UE::Net::Metric::Ping, Ping);
@@ -9010,30 +8998,7 @@ void UNetDriver::UpdateNetworkStats()
 			GetMetrics()->SetInt(UE::Net::Metric::OutPacketsClientAvg, ClientsOutPacketsThisFrameAvg);
 			GetMetrics()->SetInt(UE::Net::Metric::OutPacketsClientMax, ClientsOutPacketsThisFrameMax);
 
-			// Reset everything
-			InBytes = 0;
-			OutBytes = 0;
-			NetGUIDOutBytes = 0;
-			NetGUIDInBytes = 0;
-			InPackets = 0;
-			PrevInPackets = 0;
-			OutPackets = 0;
-			PrevOutPackets = 0;
-			InBunches = 0;
-			OutBunches = 0;
-			OutPacketsLost = 0;
-			PrevOutPacketsLost = 0;
-			InPacketsLost = 0;
-			PrevInPacketsLost = 0;
-			VoicePacketsSent = 0;
-			VoiceBytesSent = 0;
-			VoicePacketsRecv = 0;
-			VoiceBytesRecv = 0;
-			VoiceInPercent = 0;
-			VoiceOutPercent = 0;
-			NumFramesOverIncomingBunchTimeLimit = 0;
-			StatUpdateTime = CurrentRealtimeSeconds;
-			StatUpdateFrames = 0;
+			ResetNetStatsPeriod(CurrentRealtimeSeconds);
 
 			// Record the number of player controllers in the world and registered for replication.
 			if (GbEnableActorCountInStats)
@@ -9172,9 +9137,47 @@ void UNetDriver::UpdateNetworkStats()
 			}
 		}
 	} // bCollectNetStats ||(USE_SERVER_PERF_COUNTERS) || STATS
+	else
+	{
+		// Keep the period empty while this is skipped. Otherwise the first period after collection starts would include the traffic
+		// from while it was off.
+		ResetNetStatsPeriod(FPlatformTime::Seconds());
+	}
 
+	// Also while not collecting, so the first frame after collection starts doesn't report traffic from while it was off.
+	PrevInPackets = InPackets;
+	PrevOutPackets = OutPackets;
+	PrevInPacketsLost = InPacketsLost;
+	PrevOutPacketsLost = OutPacketsLost;
 }
 
+
+void UNetDriver::ResetNetStatsPeriod(double InStatUpdateTime)
+{
+	InBytes = 0;
+	OutBytes = 0;
+	NetGUIDOutBytes = 0;
+	NetGUIDInBytes = 0;
+	InPackets = 0;
+	PrevInPackets = 0;
+	OutPackets = 0;
+	PrevOutPackets = 0;
+	InBunches = 0;
+	OutBunches = 0;
+	OutPacketsLost = 0;
+	PrevOutPacketsLost = 0;
+	InPacketsLost = 0;
+	PrevInPacketsLost = 0;
+	VoicePacketsSent = 0;
+	VoiceBytesSent = 0;
+	VoicePacketsRecv = 0;
+	VoiceBytesRecv = 0;
+	VoiceInPercent = 0;
+	VoiceOutPercent = 0;
+	NumFramesOverIncomingBunchTimeLimit = 0;
+	StatUpdateTime = InStatUpdateTime;
+	StatUpdateFrames = 0;
+}
 
 void UNetDriver::ResetNetConnectionStats()
 {

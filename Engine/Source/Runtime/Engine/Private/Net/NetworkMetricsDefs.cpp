@@ -36,6 +36,7 @@ const FName OutPacketsLost("OutPacketsLost");
 const FName AverageJitterInMS("AverageJitterInMS");
 const FName InBunches("InBunches");
 const FName OutBunches("OutBunches");
+const FName NumStatPeriodUpdates("NumStatPeriodUpdates");
 const FName Ping("Ping");
 const FName AvgPing("AvgPing");
 const FName MinPing("MinPing");

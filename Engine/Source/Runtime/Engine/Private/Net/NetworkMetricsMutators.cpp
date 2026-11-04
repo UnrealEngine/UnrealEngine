@@ -46,6 +46,7 @@ void FNetworkMetricsMutatorAvg::Reset()
 	IntTotal = 0;
 	FloatTotal = 0.0f;
 	NumSamples = 0;
+	MutatorName = NAME_None;
 }
 
 FNetworkMetricsMutator::FValueVariant FNetworkMetricsMutatorAvg::GetValue() const
@@ -114,6 +115,7 @@ void FNetworkMetricsMutatorMin::ProcessFrame(const UE::Net::FNetworkMetricSnapsh
 void FNetworkMetricsMutatorMin::Reset()
 {
 	MinValue.Set<int64>(std::numeric_limits<int64>::max());
+	MutatorName = NAME_None;
 }
 
 FNetworkMetricsMutator::FValueVariant FNetworkMetricsMutatorMin::GetValue() const
@@ -165,6 +167,7 @@ void FNetworkMetricsMutatorMax::ProcessFrame(const UE::Net::FNetworkMetricSnapsh
 void FNetworkMetricsMutatorMax::Reset()
 {
 	MaxValue.Set<int64>(std::numeric_limits<int64>::lowest());
+	MutatorName = NAME_None;
 }
 
 FNetworkMetricsMutator::FValueVariant FNetworkMetricsMutatorMax::GetValue() const
@@ -241,6 +244,8 @@ void FNetworkMetricsMutatorPercent::Reset()
 {
 	Numerator = FValueVariant(TInPlaceType<int64>(), 0);
 	Denominator = FValueVariant(TInPlaceType<int64>(), 0);
+	MutatorName = NAME_None;
+	SourceMetricNames.Reset();
 }
 
 FNetworkMetricsMutator::FValueVariant FNetworkMetricsMutatorPercent::GetValue() const
@@ -264,9 +269,40 @@ FNetworkMetricsMutatorOutPacketLoss::FNetworkMetricsMutatorOutPacketLoss()
 	SetDenominatorMetricName(UE::Net::Metric::OutPacketsPerFrame);
 }
 
-FNetworkMetricsMutatorInPacketLoss::FNetworkMetricsMutatorInPacketLoss()
-	: Super()
+void FNetworkMetricsMutatorInPacketLoss::ProcessFrame(const UE::Net::FNetworkMetricSnapshot& Snapshot)
 {
-	SetNumeratorMetricName(UE::Net::Metric::InLostPacketsFoundPerFrame);
-	SetDenominatorMetricName(UE::Net::Metric::InPacketsPerFrame);
+	for (const UE::Net::FNetworkMetric<int64>& Metric : Snapshot.MetricInts)
+	{
+		if (Metric.Name == UE::Net::Metric::InLostPacketsFoundPerFrame)
+		{
+			LostPackets += Metric.Value;
+		}
+		else if (Metric.Name == UE::Net::Metric::InPacketsPerFrame)
+		{
+			ReceivedPackets += Metric.Value;
+		}
+	}
+}
+
+void FNetworkMetricsMutatorInPacketLoss::Reset()
+{
+	LostPackets = 0;
+	ReceivedPackets = 0;
+}
+
+FNetworkMetricsMutator::FValueVariant FNetworkMetricsMutatorInPacketLoss::GetValue() const
+{
+	const int64 TotalPackets = LostPackets + ReceivedPackets;
+	if (TotalPackets <= 0)
+	{
+		return FValueVariant(TInPlaceType<float>(), 0.0f);
+	}
+
+	return FValueVariant(TInPlaceType<float>(), static_cast<float>(static_cast<double>(LostPackets) / static_cast<double>(TotalPackets) * 100.0));
+}
+
+TArrayView<const FName> FNetworkMetricsMutatorInPacketLoss::GetAllMetricNames() const
+{
+	static const FName MetricNames[] = { UE::Net::Metric::InLostPacketsFoundPerFrame, UE::Net::Metric::InPacketsPerFrame };
+	return MakeConstArrayView(MetricNames);
 }

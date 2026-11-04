@@ -338,6 +338,7 @@ class UNetConnection;
 class UNetworkMetricsDatabase;
 class UNetworkMetricsBaseListener;
 class UReplicationDriver;
+struct FNetworkMetricConfig;
 struct FNetworkObjectInfo;
 class UChannel;
 class IAnalyticsProvider;
@@ -358,6 +359,7 @@ namespace UE::Net
 
 namespace UE::Net
 {
+	enum class ENetworkMetricEnableModeFlags : uint32;
 	class FNetTokenStore;
 	class FNetIDVariant;
 	struct FServerReplicateActors_ForConnectionParams;
@@ -1109,8 +1111,17 @@ private:
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UNetworkMetricsBaseListener>> NetworkMetricsListeners;
 
+	/** Set when Shutdown() starts. AddNetworkMetricsListeners() refuses from then on. */
+	bool bShuttingDownNetworkMetricsListeners = false;
+
 	/** Register metric listeners provided by the *.ini file. */
 	void SetupNetworkMetricsListeners(bool bIsClient);
+
+	/**
+	 * The metrics config EnableModes that apply to this driver.
+	 * @param bIsClient Passed in because IsServer() is wrong on a client during InitBase(), before ServerConnection exists.
+	 */
+	UE::Net::ENetworkMetricEnableModeFlags GetNetworkMetricEnableModes(bool bIsClient) const;
 
 	/** Create an instance of UNetworkMetricsStats that is associated with a given Stat and cached with other listeners in NetworkMetricsListeners. */
 	void RegisterStatsListener(const FName MetricName, const FName StatName);
@@ -1691,6 +1702,24 @@ public:
 	/** Return a reference to the database that holds metrics calcluated by the networking system. */
 	TObjectPtr<UNetworkMetricsDatabase> GetMetrics() { return NetworkMetricsDatabase; };
 
+	/**
+	 * Returns true if the network stats updated every StatPeriod are being collected: by bCollectNetStats, net.EnableNetStats,
+	 * the Stats system, or a listener owned by the metrics database. Only drivers that ShouldUpdateStats() update them.
+	 */
+	ENGINE_API bool IsCollectingNetStats() const;
+
+	/**
+	 * Create metrics listeners owned by this driver's metrics database. See UNetworkMetricsDatabase::AddOwnedListeners().
+	 * The database releases them once they're unregistered, for example with GetMetrics()->UnregisterListener(), and stats are collected while it owns any.
+	 * Unlike the ini path, a row whose EnableMode excludes this driver fails the call. Fails once the driver is shutting down.
+	 *
+	 * @param Configs metrics listeners to add, one new listener per distinct Class in the array.
+	 * @param IntervalSeconds reporting interval the new listeners will use
+	 * @return the new listeners, or an empty array with nothing registered if the call failed. They're weak, since the database can
+	 *         release them at any time.
+	 */
+	ENGINE_API TArray<TWeakObjectPtr<UNetworkMetricsBaseListener>> AddNetworkMetricsListeners(TConstArrayView<FNetworkMetricConfig> Configs, double IntervalSeconds);
+
 	enum class ERemoteFunctionSendPolicy
 	{		
 		/** Unreliable multicast are queued. Everything else is send immediately */
@@ -2226,6 +2255,9 @@ protected:
 private:
 	/** Reset all the per-frame net connection stats */
 	void ResetNetConnectionStats();
+
+	/** Reset the stats accumulated over a stat period, and start a new period at CurrentRealtimeSeconds. */
+	void ResetNetStatsPeriod(double InStatUpdateTime);
 
 protected:
 

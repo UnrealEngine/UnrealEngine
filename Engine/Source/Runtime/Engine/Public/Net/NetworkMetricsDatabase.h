@@ -5,11 +5,14 @@
 #include "CoreMinimal.h"
 #include "HAL/CriticalSection.h"
 #include "Iris/IrisConfig.h"
+#include "Misc/Optional.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Misc/TVariant.h"
 #include "NetworkMetricsDatabase.generated.h"
 
 #define UE_API ENGINE_API
 
+struct FNetworkMetricConfig;
 struct FNetworkMetricsMutator;
 
 template<typename BaseStructT>
@@ -17,6 +20,11 @@ struct [[nodiscard]] TInstancedStruct;
 
 namespace UE::Net
 {
+
+enum class ENetworkMetricEnableModeFlags : uint32;
+
+/** The value of a metric or a mutator. */
+using FNetworkMetricValueVariant = TVariant<float, int64>;
 
 template<class MetricType>
 struct FNetworkMetric
@@ -70,26 +78,109 @@ public:
 	/* Returns true if a metric has been created in the database. */
 	UE_API bool Contains(const FName MetricName) const;
 
-	/* Call all registered listeners.*/
+	/** Get the names of every metric in the database. */
+	UE_API void GetMetricNames(TArray<FName>& OutNames) const;
+
+	/**
+	 * Get the value of any metric: float for floating point metrics, int64 for integer metrics. Unset if the metric doesn't exist.
+	 * Like the other getters, this only locks when UE_SUPPORT_PARALLEL_IRIS is set, so it isn't safe against writers on other threads otherwise.
+	 */
+	UE_API TOptional<UE::Net::FNetworkMetricValueVariant> GetValue(const FName MetricName) const;
+
+	/*
+	 * Call all registered listeners.
+	 * A listener's Report() can change registrations and register mutators while this runs. Only the listeners
+	 * registered when it starts, and only the mutators they have then, are processed; anything added waits for the next call. A listener
+	 * is processed as long as it's registered when reached, even if it was unregistered and registered again in between.
+	 * Mutator functions must not change registrations. A nested call does nothing.
+	 */
 	UE_API void ProcessListeners();
-	/* Remove all registered metrics and listeners. */
+	/* Remove all registered metrics and listeners, releasing owned listeners. */
 	UE_API void Reset();
-	/* Remove all registered listeners. */
+	/* Remove all registered listeners, releasing owned listeners. */
 	UE_API void ResetListeners();
 
-	/* Register a listener to be called for a given metric. */
-	UE_API void Register(const FName MetricName, TWeakObjectPtr<UNetworkMetricsBaseListener> Reporter);
+	/* Register a listener to be called for a given metric. Returns false if the registration was refused. */
+	UE_API bool Register(const FName MetricName, TWeakObjectPtr<UNetworkMetricsBaseListener> Reporter);
 
-	/* Register a mutator with a listener. */
-	UE_API void RegisterMutator(TWeakObjectPtr<UNetworkMetricsBaseListener> Listener, const TInstancedStruct<FNetworkMetricsMutator>& Mutator);
+	/* Register a mutator with a listener. Returns false if the registration was refused. */
+	UE_API bool RegisterMutator(TWeakObjectPtr<UNetworkMetricsBaseListener> Listener, const TInstancedStruct<FNetworkMetricsMutator>& Mutator);
+
+	/**
+	 * Stop reporting a metric to a listener. The listener stays registered for its other metrics, and for its mutators.
+	 * A listener left with no metrics and no mutators is removed, and released if the database owns it.
+	 */
+	UE_API void Unregister(const FName MetricName, TWeakObjectPtr<UNetworkMetricsBaseListener> Listener);
+
+	/**
+	 * Remove a listener and all of its metrics. Its mutators stay on the listener object, but are no longer processed.
+	 * Releases the listener if the database owns it.
+	 */
+	UE_API void UnregisterListener(TWeakObjectPtr<UNetworkMetricsBaseListener> Listener);
+
+	/** Get every registered listener that's still alive, with the names of the metrics registered to it. */
+	UE_API void GetRegisteredListeners(TArray<TPair<UNetworkMetricsBaseListener*, TArray<FName>>>& OutListeners) const;
+
+	/**
+	 * Create listeners owned by this database, one per distinct Class in Configs, and register each row with ApplyConfig().
+	 * The database keeps an owned listener alive while it's registered, and releases it once it isn't: after UnregisterListener(),
+	 * ResetListeners(), Reset(), or an Unregister() that removed its last metric when it has no mutators.
+	 * A name collision is refused with an ensure, so native callers must validate rows first.
+	 * Can be called from listener callbacks; the new listeners are first processed by the next ProcessListeners().
+	 * The database is the new listeners' outer, so holding one keeps only the database alive, not whatever owns the database.
+	 *
+	 * @param Configs one new listener per distinct Class in the array
+	 * @param IntervalSeconds reporting interval the new listeners will use
+	 * @param EnabledModes the EnableModes that apply to the caller. A row whose EnableMode isn't included fails the call.
+	 * @return the new listeners, or an empty array with nothing registered or owned if any row failed. They're weak, since the
+	 *         database can release them at any time.
+	 */
+	UE_API TArray<TWeakObjectPtr<UNetworkMetricsBaseListener>> AddOwnedListeners(TConstArrayView<FNetworkMetricConfig> Configs, double IntervalSeconds,
+		UE::Net::ENetworkMetricEnableModeFlags EnabledModes);
+
+	/**
+	 * Register a config row's metric and mutator with a listener: a refused mutator doesn't undo the metric.
+	 * Returns true only if every part of the row was registered. Registers nothing if EnabledModes doesn't include the row's EnableMode,
+	 * or if MetricName is unknown.
+	 */
+	UE_API bool ApplyConfig(UNetworkMetricsBaseListener* Listener, const FNetworkMetricConfig& Config, UE::Net::ENetworkMetricEnableModeFlags EnabledModes);
+
+	/** Returns true if the listener was created by AddOwnedListeners() and hasn't been released. Game thread only. */
+	UE_API bool IsListenerOwned(const UNetworkMetricsBaseListener* Listener) const;
+
+	/** Returns true if the database owns any listeners. Game thread only. */
+	bool HasOwnedListeners() const
+	{
+		return !OwnedListeners.IsEmpty();
+	}
+
+	/** Listeners created by AddOwnedListeners() that haven't been released. Game thread only. */
+	TConstArrayView<TObjectPtr<UNetworkMetricsBaseListener>> GetOwnedListeners() const
+	{
+		return OwnedListeners;
+	}
+
+	/** Returns true while ProcessListeners() is running, including during mutator callbacks and listener Report() calls. Game thread only. */
+	bool IsProcessingListeners() const
+	{
+		return bProcessingListeners;
+	}
 
 private:
+	/** Process a registered listener's first NumMutators mutators, then report to it if its interval has passed. */
+	void ProcessListener(UNetworkMetricsBaseListener& Listener, const TWeakObjectPtr<UNetworkMetricsBaseListener>& ListenerKey, int32 NumMutators,
+		double CurrentTimeSeconds, UE::Net::FNetworkMetricSnapshot& MutatorSnapshot, UE::Net::FNetworkMetricSnapshot& ReportSnapshot);
+
+	/** Returns true if the listener is registered. */
+	bool IsListenerRegistered(const TWeakObjectPtr<UNetworkMetricsBaseListener>& Listener) const;
+
 	/* Return true if the report interval time for a listener has elapsed, and update its last reported time if it has. */
 	bool HasReportIntervalPassed(double CurrentTimeSeconds, UNetworkMetricsBaseListener* Listener);
 
 	enum class EMetricType { Integer, Float };
 
-	void AddMetricToSnapshot(UE::Net::FNetworkMetricSnapshot& Snapshot, const FName MetricName, const EMetricType MetricType);
+	/** Add a metric's current value to a snapshot. The caller must hold NetworkMetricLock. */
+	void AddMetricToSnapshot(UE::Net::FNetworkMetricSnapshot& Snapshot, const FName MetricName, const EMetricType MetricType) const;
 
 	TMap<FName, EMetricType> MetricTypes;
 
@@ -103,6 +194,14 @@ private:
 
 	// Map of listeners to metrics registered with them. A listener may have an entry with an empty set if it has no metrics but some mutators registered. */
 	TMap<TWeakObjectPtr<UNetworkMetricsBaseListener>, TSet<FNameAndType>> ListenersToMetrics;
+
+	/** True while ProcessListeners() runs. */
+	bool bProcessingListeners = false;
+
+	/** Listeners created by AddOwnedListeners() that are still registered. Only changed on the game thread, outside NetworkMetricLock. */
+	UPROPERTY()
+	TArray<TObjectPtr<UNetworkMetricsBaseListener>> OwnedListeners;
+
 #if UE_SUPPORT_PARALLEL_IRIS
 	mutable FTransactionallySafeRWLock NetworkMetricLock;
 #endif // UE_SUPPORT_PARALLEL_IRIS
@@ -164,7 +263,7 @@ class UNetworkMetricsBaseListener : public UObject
 
 public:
 	UE_API UNetworkMetricsBaseListener();
-	virtual ~UNetworkMetricsBaseListener();
+	UE_API virtual ~UNetworkMetricsBaseListener();
 
 	/* Set the interval, in seconds, between calling Report(). */
 	void SetInterval(double Seconds)
@@ -181,19 +280,25 @@ public:
 		return IntervalSeconds;
 	}
 
+	/** The mutators registered with this listener. Only UNetworkMetricsDatabase::RegisterMutator() adds to them, and nothing removes them. */
 	const TArray<TInstancedStruct<FNetworkMetricsMutator>>& GetMutators() const
 	{
 		return Mutators;
 	}
 
-	TArray<TInstancedStruct<FNetworkMetricsMutator>>& GetMutators()
-	{
-		return Mutators;
-	}
-
+	/**
+	 * Called from UNetworkMetricsDatabase::ProcessListeners() once the report interval has passed.
+	 * Implementations can change database registrations, including this listener's, and add or remove driver listeners.
+	 */
 	virtual void Report(const UE::Net::FNetworkMetricSnapshot& Snapshot) {};
 
+protected:
+	/** Reset every mutator's accumulated data, typically after reporting. */
+	UE_API void ResetMutators();
+
 private:
+	friend class UNetworkMetricsDatabase;
+
 	UPROPERTY(Config)
 	double IntervalSeconds;
 

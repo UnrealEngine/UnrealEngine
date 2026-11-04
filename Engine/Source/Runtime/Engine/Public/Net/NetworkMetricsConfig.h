@@ -17,6 +17,29 @@ enum class ENetworkMetricEnableMode : uint8
 	ClientOnly,
 };
 
+namespace UE::Net
+{
+
+/** A set of ENetworkMetricEnableMode values, one bit per mode. Callers that add listeners from config rows pass the modes that apply to them. */
+enum class ENetworkMetricEnableModeFlags : uint32
+{
+	None = 0,
+	EnableForAllReplication = 1 << static_cast<uint32>(ENetworkMetricEnableMode::EnableForAllReplication),
+	EnableForIrisOnly = 1 << static_cast<uint32>(ENetworkMetricEnableMode::EnableForIrisOnly),
+	EnableForNonIrisOnly = 1 << static_cast<uint32>(ENetworkMetricEnableMode::EnableForNonIrisOnly),
+	ServerOnly = 1 << static_cast<uint32>(ENetworkMetricEnableMode::ServerOnly),
+	ClientOnly = 1 << static_cast<uint32>(ENetworkMetricEnableMode::ClientOnly),
+};
+ENUM_CLASS_FLAGS(ENetworkMetricEnableModeFlags);
+
+/** Returns true if EnabledModes includes Mode. */
+inline bool HasNetworkMetricEnableMode(ENetworkMetricEnableModeFlags EnabledModes, ENetworkMetricEnableMode Mode)
+{
+	return EnumHasAnyFlags(EnabledModes, static_cast<ENetworkMetricEnableModeFlags>(1u << static_cast<uint32>(Mode)));
+}
+
+} // namespace UE::Net
+
 USTRUCT()
 struct FNetworkMetricConfig
 {

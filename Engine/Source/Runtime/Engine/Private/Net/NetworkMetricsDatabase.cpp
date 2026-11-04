@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Net/NetworkMetricsDatabase.h"
+#include "Net/NetworkMetricsConfig.h"
 #include "Net/NetworkMetricsMutators.h"
+#include "EngineLogs.h"
 #include "EngineStats.h"
 #include "Iris/IrisConfig.h"
 #include "Logging/LogMacros.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/UnrealTemplate.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if USE_SERVER_PERF_COUNTERS
 #include "PerfCountersModule.h"
@@ -15,6 +19,28 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetworkMetricsDatabase)
 
 DEFINE_LOG_CATEGORY_STATIC(LogNetworkMetrics, Error, All);
+
+namespace UE::Net::Private
+{
+
+/** Returns true if one of the listener's mutators is named Name. Call it without holding NetworkMetricLock, so a mutator that breaks the data-only contract and calls back into the database can't deadlock. */
+static bool HasMutatorNamed(const UNetworkMetricsBaseListener& Listener, const FName Name)
+{
+	// Indexed and bounded by the starting count, so a GetName() that wrongly registers a mutator can't invalidate the loop.
+	const int32 NumMutators = Listener.GetMutators().Num();
+	for (int32 Index = 0; Index < NumMutators; ++Index)
+	{
+		const FNetworkMetricsMutator* Mutator = Listener.GetMutators()[Index].GetPtr();
+		if (ensure(Mutator) && Mutator->GetName() == Name)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+} // namespace UE::Net::Private
 
 void UNetworkMetricsDatabase::CreateFloat(const FName MetricName, float DefaultValue)
 {
@@ -190,9 +216,38 @@ bool UNetworkMetricsDatabase::Contains(const FName MetricName) const
 	return MetricTypes.Contains(MetricName);
 }
 
-void UNetworkMetricsDatabase::AddMetricToSnapshot(UE::Net::FNetworkMetricSnapshot& Snapshot, const FName MetricName, const EMetricType MetricType)
+void UNetworkMetricsDatabase::GetMetricNames(TArray<FName>& OutNames) const
 {
-	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
+	UE_IRIS_PARALLEL_EXPR(UE::TReadScopeLock LockGuard(NetworkMetricLock));
+	MetricTypes.GetKeys(OutNames);
+}
+
+TOptional<UE::Net::FNetworkMetricValueVariant> UNetworkMetricsDatabase::GetValue(const FName MetricName) const
+{
+	using UE::Net::FNetworkMetricValueVariant;
+
+	UE_IRIS_PARALLEL_EXPR(UE::TReadScopeLock LockGuard(NetworkMetricLock));
+	if (const UE::Net::FNetworkMetric<int64>* IntMetric = MetricInts.Find(MetricName))
+	{
+		return FNetworkMetricValueVariant(TInPlaceType<int64>(), IntMetric->Value);
+	}
+
+	if (const UE::Net::FNetworkMetric<float>* FloatMetric = MetricFloats.Find(MetricName))
+	{
+		return FNetworkMetricValueVariant(TInPlaceType<float>(), FloatMetric->Value);
+	}
+
+	return {};
+}
+
+bool UNetworkMetricsDatabase::IsListenerRegistered(const TWeakObjectPtr<UNetworkMetricsBaseListener>& Listener) const
+{
+	UE_IRIS_PARALLEL_EXPR(UE::TReadScopeLock LockGuard(NetworkMetricLock));
+	return ListenersToMetrics.Contains(Listener);
+}
+
+void UNetworkMetricsDatabase::AddMetricToSnapshot(UE::Net::FNetworkMetricSnapshot& Snapshot, const FName MetricName, const EMetricType MetricType) const
+{
 	if (MetricType == EMetricType::Integer)
 	{
 		const UE::Net::FNetworkMetric<int64>* Metric = MetricInts.Find(MetricName);
@@ -213,84 +268,125 @@ void UNetworkMetricsDatabase::AddMetricToSnapshot(UE::Net::FNetworkMetricSnapsho
 
 void UNetworkMetricsDatabase::ProcessListeners()
 {
-	double CurrentTimeSeconds = FPlatformTime::Seconds();
+	// A nested call would process every mutator a second time this frame.
+	if (bProcessingListeners)
+	{
+		return;
+	}
 
-	UE::Net::FNetworkMetricSnapshot Snapshot;
-	Snapshot.MetricFloats.Reserve(MetricFloats.Num());
-	Snapshot.MetricInts.Reserve(MetricInts.Num());
+	TGuardValue<bool> ProcessingListenersGuard(bProcessingListeners, true);
 
-	for (const TPair<TWeakObjectPtr<UNetworkMetricsBaseListener>, TSet<FNameAndType>>& Elem: ListenersToMetrics)
-	{	
-		UNetworkMetricsBaseListener* Listener = Elem.Key.Get();
-		const TSet<FNameAndType>& ListenerMetrics = Elem.Value;
+	const double CurrentTimeSeconds = FPlatformTime::Seconds();
 
-		if (ensure(Listener))
+	struct FListenerToProcess
+	{
+		TWeakObjectPtr<UNetworkMetricsBaseListener> Listener;
+		int32 NumMutators = 0;
+	};
+
+	// Listener callbacks can change ListenersToMetrics and append mutators, so work from the listeners and mutator counts as they are now.
+	TArray<FListenerToProcess, TInlineAllocator<32>> ListenersToProcess;
+	UE::Net::FNetworkMetricSnapshot MutatorSnapshot;
+	UE::Net::FNetworkMetricSnapshot ReportSnapshot;
+	{
+		UE_IRIS_PARALLEL_EXPR(UE::TReadScopeLock LockGuard(NetworkMetricLock));
+		ListenersToProcess.Reserve(ListenersToMetrics.Num());
+		for (const TPair<TWeakObjectPtr<UNetworkMetricsBaseListener>, TSet<FNameAndType>>& Elem : ListenersToMetrics)
 		{
-			// For mutator listeners generate & process snapshots every frame. Do this before calling Report() on listeners
-			// so that they can take this frame's data into account.
-			for (TInstancedStruct<FNetworkMetricsMutator>& Mutator : Listener->GetMutators())
+			const UNetworkMetricsBaseListener* Listener = Elem.Key.Get();
+			if (ensure(Listener))
 			{
-				if (ensure(Mutator.IsValid()))
-				{
-					Snapshot.Reset();
-
-					for (const FName MetricName : Mutator.Get().GetAllMetricNames())
-					{
-						EMetricType* MetricType = MetricTypes.Find(MetricName);
-						if (MetricType)
-						{
-							AddMetricToSnapshot(Snapshot, MetricName, *MetricType);
-						}
-					}
-
-					Mutator.GetMutable().ProcessFrame(Snapshot);
-				}
+				ListenersToProcess.Add({ Elem.Key, Listener->Mutators.Num() });
 			}
-
-			if (!HasReportIntervalPassed(CurrentTimeSeconds, Listener))
-			{
-				continue;
-			}
-
-			Snapshot.Reset();
-
-			for (const FNameAndType& NameAndType : ListenerMetrics)
-			{
-				const FName& MetricName = NameAndType.Key;
-				const EMetricType& MetricType = NameAndType.Value;
-
-				AddMetricToSnapshot(Snapshot, MetricName, MetricType);
-			}
-
-			// Add mutator values to the snapshot
-			for (TInstancedStruct<FNetworkMetricsMutator>& Mutator : Listener->GetMutators())
-			{
-				if (ensure(Mutator.IsValid()))
-				{
-					FNetworkMetricsMutator::FValueVariant MutatorVariant = Mutator.Get().GetValue();
-					if (MutatorVariant.IsType<int64>())
-					{
-						UE::Net::FNetworkMetric<int64> MutatorInt;
-						MutatorInt.Name = Mutator.Get().GetName();
-						MutatorInt.Value = MutatorVariant.Get<int64>();
-						Snapshot.MetricInts.Add(MutatorInt);
-					}
-					else if (MutatorVariant.IsType<float>())
-					{
-						UE::Net::FNetworkMetric<float> MutatorFloat;
-						MutatorFloat.Name = Mutator.Get().GetName();
-						MutatorFloat.Value = MutatorVariant.Get<float>();
-						Snapshot.MetricFloats.Add(MutatorFloat);
-					}
-					else
-					{
-						ensureMsgf(false, TEXT("Mutator %s returned value of unknown type."), *Mutator.Get().GetName().ToString());
-					}
-				}
-			}
-
-			Listener->Report(Snapshot);
 		}
+
+		ReportSnapshot.MetricFloats.Reserve(MetricFloats.Num());
+		ReportSnapshot.MetricInts.Reserve(MetricInts.Num());
+	}
+
+	for (const FListenerToProcess& ListenerToProcess : ListenersToProcess)
+	{
+		// Held strongly, since a callback can drop the last other reference to it.
+		const TStrongObjectPtr<UNetworkMetricsBaseListener> Listener = ListenerToProcess.Listener.Pin();
+
+		// An earlier listener's callbacks may have unregistered it.
+		if (Listener && IsListenerRegistered(ListenerToProcess.Listener))
+		{
+			ProcessListener(*Listener, ListenerToProcess.Listener, ListenerToProcess.NumMutators, CurrentTimeSeconds, MutatorSnapshot, ReportSnapshot);
+		}
+	}
+}
+
+void UNetworkMetricsDatabase::ProcessListener(UNetworkMetricsBaseListener& Listener, const TWeakObjectPtr<UNetworkMetricsBaseListener>& ListenerKey, int32 NumMutators,
+	double CurrentTimeSeconds, UE::Net::FNetworkMetricSnapshot& MutatorSnapshot, UE::Net::FNetworkMetricSnapshot& ReportSnapshot)
+{
+	// Everything that reads the listener's registration happens before any mutator function runs.
+	const bool bShouldReport = HasReportIntervalPassed(CurrentTimeSeconds, &Listener);
+
+	ReportSnapshot.Reset();
+	if (bShouldReport)
+	{
+		UE_IRIS_PARALLEL_EXPR(UE::TReadScopeLock LockGuard(NetworkMetricLock));
+		for (const FNameAndType& NameAndType : ListenersToMetrics.FindChecked(ListenerKey))
+		{
+			AddMetricToSnapshot(ReportSnapshot, NameAndType.Key, NameAndType.Value);
+		}
+	}
+
+	// Mutators are only appended, so indices below NumMutators stay valid and each mutator's memory stays put even if the array is
+	// reallocated. Look each one up by index rather than holding an array element across a call.
+	for (int32 Index = 0; Index < NumMutators; ++Index)
+	{
+		FNetworkMetricsMutator* Mutator = Listener.Mutators[Index].GetMutablePtr();
+		if (!ensure(Mutator))
+		{
+			continue;
+		}
+
+		// Process this frame's snapshot every frame, so the reported value takes this frame's data into account.
+		MutatorSnapshot.Reset();
+		const TArrayView<const FName> MetricNames = Mutator->GetAllMetricNames();
+		{
+			UE_IRIS_PARALLEL_EXPR(UE::TReadScopeLock LockGuard(NetworkMetricLock));
+			for (const FName MetricName : MetricNames)
+			{
+				if (const EMetricType* MetricType = MetricTypes.Find(MetricName))
+				{
+					AddMetricToSnapshot(MutatorSnapshot, MetricName, *MetricType);
+				}
+			}
+		}
+
+		Mutator->ProcessFrame(MutatorSnapshot);
+
+		if (bShouldReport)
+		{
+			const UE::Net::FNetworkMetricValueVariant MutatorVariant = Mutator->GetValue();
+			const FName MutatorName = Mutator->GetName();
+			if (MutatorVariant.IsType<int64>())
+			{
+				UE::Net::FNetworkMetric<int64> MutatorInt;
+				MutatorInt.Name = MutatorName;
+				MutatorInt.Value = MutatorVariant.Get<int64>();
+				ReportSnapshot.MetricInts.Add(MutatorInt);
+			}
+			else if (MutatorVariant.IsType<float>())
+			{
+				UE::Net::FNetworkMetric<float> MutatorFloat;
+				MutatorFloat.Name = MutatorName;
+				MutatorFloat.Value = MutatorVariant.Get<float>();
+				ReportSnapshot.MetricFloats.Add(MutatorFloat);
+			}
+			else
+			{
+				ensureMsgf(false, TEXT("Mutator %s returned value of unknown type."), *MutatorName.ToString());
+			}
+		}
+	}
+
+	if (bShouldReport && ensureMsgf(IsListenerRegistered(ListenerKey), TEXT("UNetworkMetricsDatabase: a mutator of listener %s unregistered it. Mutator functions must not change registrations."), *Listener.GetName()))
+	{
+		Listener.Report(ReportSnapshot);
 	}
 }
 
@@ -308,98 +404,292 @@ void UNetworkMetricsDatabase::Reset()
 
 void UNetworkMetricsDatabase::ResetListeners()
 {
-	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
-	LastReportListener.Reset();
-	ListenersToMetrics.Reset();
-}
-
-void UNetworkMetricsDatabase::Register(const FName MetricName, TWeakObjectPtr<UNetworkMetricsBaseListener> Reporter)
-{
-	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
-	if (!ensure(Reporter.IsValid()))
 	{
-		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::Register: Cannot register metric %ls with invalid listener.", *MetricName.ToString());
-		return;
+		UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
+		LastReportListener.Reset();
+		ListenersToMetrics.Reset();
 	}
 
+	OwnedListeners.Reset();
+}
+
+bool UNetworkMetricsDatabase::Register(const FName MetricName, TWeakObjectPtr<UNetworkMetricsBaseListener> Reporter)
+{
+	const UNetworkMetricsBaseListener* ReporterObject = Reporter.Get();
+	if (!ensure(ReporterObject))
+	{
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::Register: Cannot register metric %ls with invalid listener.", *MetricName.ToString());
+		return false;
+	}
+
+	// Make sure the metric name doesn't collide with a mutator name that's already registered to the listener.
+	if (UE::Net::Private::HasMutatorNamed(*ReporterObject, MetricName))
+	{
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::Register: Cannot register metric %ls whose name collides with a registered mutator for listener %ls.", *MetricName.ToString(), *ReporterObject->GetClass()->GetName());
+		ensureMsgf(false, TEXT("UNetworkMetricsDatabase::Register: Cannot register metric %s whose name collides with a registered mutator for listener %s."), *MetricName.ToString(), *ReporterObject->GetClass()->GetName());
+		return false;
+	}
+
+	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
 	const EMetricType* MetricType = MetricTypes.Find(MetricName);
 
 	if (ensureMsgf(MetricType, TEXT("Cannot find metric %s to register listener."), *MetricName.ToString()))
 	{
-		// Make sure the metric name doesn't collide with a mutator name that's already registered to the listener.
-		for (TInstancedStruct<FNetworkMetricsMutator>& Mutator : Reporter->GetMutators())
-		{
-			if (ensure(Mutator.IsValid()))
-			{
-				if (Mutator.Get().GetName() == MetricName)
-				{
-					UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::Register: Cannot register metric %ls whose name collides with a registered mutator for listener %ls.", *MetricName.ToString(), *Reporter->GetClass()->GetName());
-					ensureMsgf(false, TEXT("UNetworkMetricsDatabase::Register: Cannot register metric %s whose name collides with a registered mutator for listener %s."), *MetricName.ToString(), *Reporter->GetClass()->GetName());
-					return;
-				}
-			}
-		}
-
 		TSet<FNameAndType>& ListenerMetrics = ListenersToMetrics.FindOrAdd(Reporter);
 		ListenerMetrics.Add(FNameAndType(MetricName, *MetricType));
 		LastReportListener.Add(Reporter, 0.0);
+		return true;
 	}
+
+	return false;
 }
 
-void UNetworkMetricsDatabase::RegisterMutator(TWeakObjectPtr<UNetworkMetricsBaseListener> Listener, const TInstancedStruct<FNetworkMetricsMutator>& Mutator)
+bool UNetworkMetricsDatabase::RegisterMutator(TWeakObjectPtr<UNetworkMetricsBaseListener> Listener, const TInstancedStruct<FNetworkMetricsMutator>& Mutator)
 {
-	if (!ensure(Listener.IsValid()))
+	// Call into the mutators before taking the lock, so one that wrongly calls back into the database can't deadlock.
+	const FName MutatorName = Mutator.Get().GetName();
+
+	UNetworkMetricsBaseListener* ListenerObject = Listener.Get();
+	if (!ensure(ListenerObject))
 	{
-		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %ls with invalid listener.", *Mutator.Get().GetName().ToString());
-		return;
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %ls with invalid listener.", *MutatorName.ToString());
+		return false;
 	}
 
 	for (const FName MutatorMetricName : Mutator.Get().GetAllMetricNames())
 	{
 		if (!Contains(MutatorMetricName))
 		{
-			UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %ls with an unknown metric '%ls'.", *Mutator.Get().GetName().ToString(), *MutatorMetricName.ToString());
-			return;
+			UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %ls with an unknown metric '%ls'.", *MutatorName.ToString(), *MutatorMetricName.ToString());
+			return false;
 		}
 	}
 
 	// Make sure the mutator name doesn't collide with a mutator name that's already registered to the listener.
-	for (TInstancedStruct<FNetworkMetricsMutator>& ExistingMutator : Listener->GetMutators())
+	if (UE::Net::Private::HasMutatorNamed(*ListenerObject, MutatorName))
 	{
-		if (ensure(ExistingMutator.IsValid()))
+		UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %ls whose name collides with an existing mutator for listener %ls.", *MutatorName.ToString(), *ListenerObject->GetClass()->GetName());
+		ensureMsgf(false, TEXT("UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %s whose name collides with an existing mutator for listener %s."), *MutatorName.ToString(), *ListenerObject->GetClass()->GetName());
+		return false;
+	}
+
+	TInstancedStruct<FNetworkMetricsMutator> MutatorCopy = Mutator;
+
+	{
+		UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
+		// Make sure the mutator name doesn't collide with a metric name that's already registered to the listener.
+		if (const TSet<FNameAndType>* ListenerMetrics = ListenersToMetrics.Find(Listener))
 		{
-			if (ExistingMutator.Get().GetName() == Mutator.Get().GetName())
+			for (const FNameAndType& NameAndType : *ListenerMetrics)
 			{
-				UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %ls whose name collides with an existing mutator for listener %ls.", *Mutator.Get().GetName().ToString(), *Listener->GetClass()->GetName());
-				ensureMsgf(false, TEXT("UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %s whose name collides with an existing mutator for listener %s."), *Mutator.Get().GetName().ToString(), *Listener->GetClass()->GetName());
-				return;
+				if (MutatorName == NameAndType.Key)
+				{
+					UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %ls whose name collides with a registered metric for listener %ls.", *MutatorName.ToString(), *ListenerObject->GetClass()->GetName());
+					ensureMsgf(false, TEXT("UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %s whose name collides with a registered metric for listener %s."), *MutatorName.ToString(), *ListenerObject->GetClass()->GetName());
+					return false;
+				}
 			}
+		}
+		else
+		{
+			// Add entries to the listener maps so this listener is processed even if it doesn't have any metrics directly registered.
+			ListenersToMetrics.Add(Listener);
+			LastReportListener.Add(Listener, 0.0);
 		}
 	}
 
-	UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
-	// Make sure the mutator name doesn't collide with a metric name that's already registered to the listener.
-	TSet<FNameAndType>* ListenerMetrics = ListenersToMetrics.Find(Listener);
-	if (ListenerMetrics)
+	ListenerObject->Mutators.Add(MoveTemp(MutatorCopy));
+	return true;
+}
+
+void UNetworkMetricsDatabase::Unregister(const FName MetricName, TWeakObjectPtr<UNetworkMetricsBaseListener> Listener)
+{
+	bool bRemovedListener = false;
 	{
-		for (const FNameAndType& NameAndType : *ListenerMetrics)
+		UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
+		TSet<FNameAndType>* ListenerMetrics = ListenersToMetrics.Find(Listener);
+		if (ListenerMetrics == nullptr)
 		{
-			if (Mutator.Get().GetName() == NameAndType.Key)
-			{
-				UE_LOGF(LogNetworkMetrics, Warning, "UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %ls whose name collides with a registered metric for listener %ls.", *Mutator.Get().GetName().ToString(), *Listener->GetClass()->GetName());
-				ensureMsgf(false, TEXT("UNetworkMetricsDatabase::RegisterMutator: Cannot register mutator %s whose name collides with a registered metric for listener %s."), *Mutator.Get().GetName().ToString(), *Listener->GetClass()->GetName());
-				return;
-			}
+			return;
+		}
+
+		const EMetricType* MetricType = MetricTypes.Find(MetricName);
+		if (MetricType == nullptr)
+		{
+			return;
+		}
+
+		ListenerMetrics->Remove(FNameAndType(MetricName, *MetricType));
+
+		const UNetworkMetricsBaseListener* ListenerObject = Listener.Get();
+		if (ListenerMetrics->IsEmpty() && (ListenerObject == nullptr || ListenerObject->GetMutators().IsEmpty()))
+		{
+			ListenersToMetrics.Remove(Listener);
+			LastReportListener.Remove(Listener);
+			bRemovedListener = true;
 		}
 	}
-	else
+
+	if (bRemovedListener)
 	{
-		// Add entries to the listener maps so this listener is processed even if it doesn't have any metrics directly registered.
-		ListenerMetrics = &ListenersToMetrics.Add(Listener);
-		LastReportListener.Add(Listener, 0.0);
+		OwnedListeners.Remove(Listener.Get());
+	}
+}
+
+void UNetworkMetricsDatabase::UnregisterListener(TWeakObjectPtr<UNetworkMetricsBaseListener> Listener)
+{
+	{
+		UE_IRIS_PARALLEL_EXPR(UE::TWriteScopeLock LockGuard(NetworkMetricLock));
+		ListenersToMetrics.Remove(Listener);
+		LastReportListener.Remove(Listener);
 	}
 
-	Listener->GetMutators().Add(Mutator);
+	OwnedListeners.Remove(Listener.Get());
+}
+
+void UNetworkMetricsDatabase::GetRegisteredListeners(TArray<TPair<UNetworkMetricsBaseListener*, TArray<FName>>>& OutListeners) const
+{
+	OutListeners.Reset();
+
+	UE_IRIS_PARALLEL_EXPR(UE::TReadScopeLock LockGuard(NetworkMetricLock));
+	OutListeners.Reserve(ListenersToMetrics.Num());
+
+	for (const TPair<TWeakObjectPtr<UNetworkMetricsBaseListener>, TSet<FNameAndType>>& Elem : ListenersToMetrics)
+	{
+		if (UNetworkMetricsBaseListener* Listener = Elem.Key.Get())
+		{
+			TArray<FName> MetricNames;
+			MetricNames.Reserve(Elem.Value.Num());
+			for (const FNameAndType& NameAndType : Elem.Value)
+			{
+				MetricNames.Add(NameAndType.Key);
+			}
+
+			OutListeners.Emplace(Listener, MoveTemp(MetricNames));
+		}
+	}
+}
+
+TArray<TWeakObjectPtr<UNetworkMetricsBaseListener>> UNetworkMetricsDatabase::AddOwnedListeners(TConstArrayView<FNetworkMetricConfig> Configs,
+	double IntervalSeconds, UE::Net::ENetworkMetricEnableModeFlags EnabledModes)
+{
+	const FString DatabaseName = GetName();
+
+	if (!FMath::IsFinite(IntervalSeconds) || IntervalSeconds < 0.0)
+	{
+		UE_LOGF(LogNet, Warning, "%ls: AddOwnedListeners: Invalid interval %f.", *DatabaseName, IntervalSeconds);
+		return {};
+	}
+
+	if (Configs.IsEmpty())
+	{
+		UE_LOGF(LogNet, Warning, "%ls: AddOwnedListeners: No configs provided.", *DatabaseName);
+		return {};
+	}
+
+	for (const FNetworkMetricConfig& MetricConfig : Configs)
+	{
+		if (!UE::Net::HasNetworkMetricEnableMode(EnabledModes, MetricConfig.EnableMode))
+		{
+			UE_LOGF(LogNet, Warning, "%ls: AddOwnedListeners: A row's EnableMode isn't enabled for this caller (MetricName=%ls, Class=%ls).", *DatabaseName,
+				*MetricConfig.MetricName.ToString(), *MetricConfig.Class.ToString());
+			return {};
+		}
+	}
+
+	// Held strongly until they're owned, so nothing can collect them in between.
+	TArray<TStrongObjectPtr<UNetworkMetricsBaseListener>> NewListeners;
+	TMap<const UClass*, UNetworkMetricsBaseListener*> ListenersByClass;
+	bool bSucceeded = true;
+
+	for (const FNetworkMetricConfig& MetricConfig : Configs)
+	{
+		UClass* ListenerClass = MetricConfig.Class.Get();
+		if (ListenerClass == nullptr || !ListenerClass->IsChildOf<UNetworkMetricsBaseListener>() || ListenerClass->HasAnyClassFlags(CLASS_Abstract))
+		{
+			UE_LOGF(LogNet, Warning, "%ls: AddOwnedListeners: %ls isn't a loaded, concrete metrics listener class.", *DatabaseName, *MetricConfig.Class.ToString());
+			bSucceeded = false;
+			break;
+		}
+
+		UNetworkMetricsBaseListener* Listener = ListenersByClass.FindRef(ListenerClass);
+		if (Listener == nullptr)
+		{
+			Listener = NewObject<UNetworkMetricsBaseListener>(this, ListenerClass);
+			Listener->SetInterval(IntervalSeconds);
+			ListenersByClass.Add(ListenerClass, Listener);
+			NewListeners.Emplace(Listener);
+		}
+
+		if (!ApplyConfig(Listener, MetricConfig, EnabledModes))
+		{
+			UE_LOGF(LogNet, Warning, "%ls: AddOwnedListeners: Couldn't apply config (MetricName=%ls, Mutator=%ls, Class=%ls).", *DatabaseName,
+				*MetricConfig.MetricName.ToString(), MetricConfig.Mutator.IsValid() ? *MetricConfig.Mutator.Get().GetName().ToString() : TEXT("None"), *MetricConfig.Class.ToString());
+			bSucceeded = false;
+			break;
+		}
+	}
+
+	if (!bSucceeded)
+	{
+		for (const TStrongObjectPtr<UNetworkMetricsBaseListener>& Listener : NewListeners)
+		{
+			UnregisterListener(Listener.Get());
+		}
+
+		return {};
+	}
+
+	TArray<TWeakObjectPtr<UNetworkMetricsBaseListener>> Result;
+	Result.Reserve(NewListeners.Num());
+	for (const TStrongObjectPtr<UNetworkMetricsBaseListener>& Listener : NewListeners)
+	{
+		// Every row registered something, so each new listener is registered.
+		ensure(IsListenerRegistered(Listener.Get()));
+		OwnedListeners.Add(Listener.Get());
+		Result.Add(Listener.Get());
+	}
+
+	return Result;
+}
+
+bool UNetworkMetricsDatabase::ApplyConfig(UNetworkMetricsBaseListener* Listener, const FNetworkMetricConfig& Config, UE::Net::ENetworkMetricEnableModeFlags EnabledModes)
+{
+	if (!UE::Net::HasNetworkMetricEnableMode(EnabledModes, Config.EnableMode))
+	{
+		return false;
+	}
+
+	const bool bHasMetric = Config.MetricName != NAME_None;
+	const bool bHasMutator = Config.Mutator.IsValid();
+	bool bAppliedAll = bHasMetric || bHasMutator;
+
+	if (bHasMetric)
+	{
+		if (!Contains(Config.MetricName))
+		{
+			UE_LOGF(LogNet, Warning, "%ls: Cannot register metric listener %ls to an unknown metric '%ls'.", *GetNameSafe(Listener ? Listener->GetOuter() : nullptr), *Config.Class.ToString(), *Config.MetricName.ToString());
+			return false;
+		}
+
+		bAppliedAll &= Register(Config.MetricName, Listener);
+
+		UE_LOGF(LogNet, Verbose, "Registering network metrics listener %ls for metric %ls", *Config.Class.ToString(), *Config.MetricName.ToString());
+	}
+
+	if (bHasMutator)
+	{
+		bAppliedAll &= RegisterMutator(Listener, Config.Mutator);
+
+		UE_LOGF(LogNet, Verbose, "%ls: registering network metrics mutator %ls with listener %ls", *GetNameSafe(Listener ? Listener->GetOuter() : nullptr), *Config.Mutator.Get().GetName().ToString(), *Config.Class.ToString());
+	}
+
+	return bAppliedAll;
+}
+
+bool UNetworkMetricsDatabase::IsListenerOwned(const UNetworkMetricsBaseListener* Listener) const
+{
+	return Listener != nullptr && OwnedListeners.Contains(Listener);
 }
 
 bool UNetworkMetricsDatabase::HasReportIntervalPassed(double CurrentTimeSeconds, UNetworkMetricsBaseListener* Listener)
@@ -432,6 +722,20 @@ UNetworkMetricsBaseListener::UNetworkMetricsBaseListener() :
 
 UNetworkMetricsBaseListener::~UNetworkMetricsBaseListener() = default;
 
+void UNetworkMetricsBaseListener::ResetMutators()
+{
+	// Indexed and bounded by the starting count, so a Reset() that wrongly registers a mutator can't invalidate the loop.
+	const int32 NumMutators = Mutators.Num();
+	for (int32 Index = 0; Index < NumMutators; ++Index)
+	{
+		FNetworkMetricsMutator* Mutator = Mutators[Index].GetMutablePtr();
+		if (ensure(Mutator))
+		{
+			Mutator->Reset();
+		}
+	}
+}
+
 void UNetworkMetricsLog::Report(const UE::Net::FNetworkMetricSnapshot& Snapshot)
 {
 	FString MetricsStr;
@@ -448,10 +752,7 @@ void UNetworkMetricsLog::Report(const UE::Net::FNetworkMetricSnapshot& Snapshot)
 
 	UE_CLOGF(!MetricsStr.IsEmpty(), LogNetworkMetrics, Log, "Network Metrics: %ls", *MetricsStr);
 
-	for (TInstancedStruct<FNetworkMetricsMutator>& Mutator : GetMutators())
-	{
-		Mutator.GetMutable().Reset();
-	}
+	ResetMutators();
 }
 
 UNetworkMetricsCSV::UNetworkMetricsCSV() :

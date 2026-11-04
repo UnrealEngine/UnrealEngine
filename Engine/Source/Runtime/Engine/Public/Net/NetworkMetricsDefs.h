@@ -38,6 +38,7 @@ extern ENGINE_API const FName OutPacketsLost;
 extern ENGINE_API const FName AverageJitterInMS;
 extern ENGINE_API const FName InBunches;
 extern ENGINE_API const FName OutBunches;
+extern ENGINE_API const FName NumStatPeriodUpdates;
 extern ENGINE_API const FName Ping;
 extern ENGINE_API const FName AvgPing;
 extern ENGINE_API const FName MinPing;
