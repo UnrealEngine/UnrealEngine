@@ -5715,23 +5715,11 @@ FAutoConsoleCommandWithWorld DormantActorCommand(
 
 //------------------------------------------------------
 
-static void	ListOpenActorChannels( UWorld* InWorld )
+static void	LogOpenActorChannels( const UNetConnection& Connection )
 {
-	UNetDriver *NetDriver = InWorld->NetDriver;
-	if (!NetDriver)
-	{
-		return;
-	}
-
-	UNetConnection * Connection = (NetDriver->ServerConnection ? ToRawPtr(NetDriver->ServerConnection) : (NetDriver->ClientConnections.Num() > 0 ? ToRawPtr(NetDriver->ClientConnections[0]) : NULL));
-	if (!Connection)
-	{
-		return;
-	}
-
 	TMap<UClass*, int32> ClassMap;
 
-	for (auto It = Connection->ActorChannelConstIterator(); It; ++It)
+	for (auto It = Connection.ActorChannelConstIterator(); It; ++It)
 	{
 		UActorChannel* Chan = It.Value();
 		UClass *ThisClass = Chan->Actor->GetClass();
@@ -5764,9 +5752,37 @@ static void	ListOpenActorChannels( UWorld* InWorld )
 	}
 }
 
+static void	ListOpenActorChannels( UWorld* InWorld )
+{
+	UNetDriver* NetDriver = InWorld ? InWorld->NetDriver.Get() : nullptr;
+	if (!NetDriver)
+	{
+		return;
+	}
+
+	if (NetDriver->ServerConnection)
+	{
+		UE_LOGF(LogNet, Warning, "Actor channels for server connection %ls", *NetDriver->ServerConnection->GetName());
+		LogOpenActorChannels(*NetDriver->ServerConnection);
+		return;
+	}
+
+	for (int32 ConnectionIndex = 0; ConnectionIndex < NetDriver->ClientConnections.Num(); ++ConnectionIndex)
+	{
+		const UNetConnection* Connection = NetDriver->ClientConnections[ConnectionIndex];
+		if (!Connection)
+		{
+			continue;
+		}
+
+		UE_LOGF(LogNet, Warning, "Actor channels for client connection %d: %ls (PlayerController: %ls)", ConnectionIndex, *Connection->GetName(), *GetNameSafe(Connection->PlayerController));
+		LogOpenActorChannels(*Connection);
+	}
+}
+
 FAutoConsoleCommandWithWorld ListOpenActorChannelsCommand(
 	TEXT("net.ListActorChannels"),
-	TEXT( "Lists open actor channels" ),
+	TEXT("Lists the open actor channels and a per-class count for each connection: every client connection on a server, the server connection on a client. Generic replication only; Iris does not use actor channels."),
 	FConsoleCommandWithWorldDelegate::CreateStatic(ListOpenActorChannels)
 	);
 
