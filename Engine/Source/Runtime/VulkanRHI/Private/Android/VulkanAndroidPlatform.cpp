@@ -896,6 +896,12 @@ bool FVulkanAndroidPlatform::HasUnifiedMemory()
 }
 #endif
 
+bool FVulkanAndroidPlatform::SupportsCustomCPUAllocator()
+{
+	// PowerVR drivers have been seen passing pfnFree pointers that pfnAllocation never returned, which MallocBinned treats as fatal.
+	return !FAndroidMisc::GetGPUFamily().Contains(TEXT("PowerVR"));
+}
+
 void FVulkanAndroidPlatform::SetupRequiresDepthStencilFullWriteWorkaround(const FVulkanDevice& Device)
 {
 	bRequiresDepthStencilFullWrite = false;

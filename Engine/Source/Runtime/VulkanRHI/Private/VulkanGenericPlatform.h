@@ -107,6 +107,9 @@ public:
 
 	static bool SupportsVolumeTextureRendering() { return true; }
 
+	// Lets platforms skip the VULKAN_CUSTOM_MEMORY_MANAGER_ENABLED callbacks on drivers that misuse them.
+	static bool SupportsCustomCPUAllocator() { return true; }
+
 	static bool RequiresSwapchainGeneralInitialLayout() { return false; }
 
 	// Allow platforms to perform their own frame pacing, called before Present. Returns true if the platform has done framepacing, false otherwise.

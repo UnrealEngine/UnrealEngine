@@ -5078,6 +5078,18 @@ namespace VulkanRHI {
 namespace VulkanRHI
 {
 	VkAllocationCallbacks GAllocationCallbacks;
+
+	const VkAllocationCallbacks* GetCustomCPUAllocator()
+	{
+		// Decided once so objects are destroyed with the same callbacks they were created with.
+		static const bool bUseCustomAllocator = []()
+		{
+			const bool bSupported = FVulkanPlatform::SupportsCustomCPUAllocator();
+			UE_CLOGF(!bSupported, LogVulkanRHI, Log, "Vulkan custom CPU allocator disabled by the platform for this GPU.");
+			return bSupported;
+		}();
+		return bUseCustomAllocator ? &GAllocationCallbacks : nullptr;
+	}
 }
 static FCriticalSection GMemMgrCS;
 static FVulkanCustomMemManager GVulkanInstrumentedMemMgr;
