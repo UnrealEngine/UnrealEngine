@@ -393,7 +393,7 @@ bool FIKRetargeterControllerPropertyOverridesTest::RunTest(const FString& Parame
 	const FName Set = Controller->AddNewRetargetOverrideSet(TEXT("Overrides"));
 	const FIKRetargetPelvisMotionOpSettings* PelvisSettings = Controller->GetRetargetOpByName(PelvisOp)
 		? static_cast<const FIKRetargetPelvisMotionOpSettings*>(Controller->GetRetargetOpByName(PelvisOp)->GetSettings()) : nullptr;
-	if (!TestNotNull(TEXT("The stack has a Pelvis Motion op"), PelvisSettings))
+	if (!TestNotNull(TEXT("The stack has a Pelvis Motion op"), PelvisSettings) || !PelvisSettings)
 	{
 		return false;
 	}
