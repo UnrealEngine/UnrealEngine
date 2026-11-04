@@ -401,7 +401,12 @@ namespace EpicGames.UHT.Types
 			// Validate that all the expected verse properties are there
 			if (IsVerseField && (Module.ValidateVerseTypes || Module.ApplyVerseTypes))
 			{
-				VerseType?.ValidateMemberProperties(this);
+				UhtResolvableTypes<UhtProperty, UhtVerseData> resolvables = new();
+				foreach (UhtProperty property in Properties)
+				{
+					resolvables.AddCppType(property.SourceName, property);
+				}
+				VerseType?.ValidateMemberProperties(this, resolvables);
 			}
 			return options;
 		}

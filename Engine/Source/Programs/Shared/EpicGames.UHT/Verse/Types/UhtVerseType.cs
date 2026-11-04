@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
@@ -830,13 +831,13 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 	#endregion
 
 	#region UE type validation
-
 	/// <summary>
 	/// Validate that all data elements that should have a associated property actually have that property
 	/// </summary>
 	/// <param name="structObj">Structure being verified</param>
+	/// <param name="resolvables">Collection of properties needing to be resolved.</param>
 	/// <exception cref="UhtException"></exception>
-	public virtual void ValidateMemberProperties(UhtStruct structObj)
+	public virtual void ValidateMemberProperties(UhtStruct structObj, UhtResolvableTypes<UhtProperty, UhtVerseData> resolvables)
 	{
 		foreach (UhtVerseType verseChild in Children)
 		{
@@ -853,7 +854,8 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 					throw new UhtException(verseData, "Unable to create verse property");
 				}
 
-				UhtProperty? property = FindBoundVerseProperty(structObj, verseData, verseProperty);
+				UhtProperty? property = FindBoundVerseProperty(resolvables, verseData, verseProperty);
+				resolvables.AddResolution(property, verseData);
 				if (property == null)
 				{
 					structObj.LogError($"The Verse {TypeKind.Name} '{Name}' defines the member '{verseData.Name}' that isn't present.  Add the following code: {GetExpectedMemberPropertyDeclaration(verseProperty)}");
@@ -890,29 +892,204 @@ public abstract class UhtVerseType : UhtResolvable, IUhtMessageSite
 		return builder.ToString();
 	}
 
-	private static UhtProperty? FindBoundVerseProperty(UhtStruct structObj, UhtVerseData data, UhtVerseProperty verseProperty)
+	private static UhtProperty? FindBoundVerseProperty(UhtResolvableTypes<UhtProperty, UhtVerseData> resolvables, UhtVerseData data, UhtVerseProperty verseProperty)
 	{
-		UhtProperty? property = FindBoundVerseProperty(structObj, data.Name);
+		UhtValueFastList<UhtProperty> properties = resolvables.FindCppType(data.Name);
 
-		if (property == null && verseProperty is UhtVerseBoolProperty)
+		if (properties.Count == 0 && verseProperty is UhtVerseBoolProperty)
 		{
-			property = FindBoundVerseProperty(structObj, $"b{data.Name}");
+			properties = resolvables.FindCppType($"b{data.Name}");
 		}
 
-		if (property == null && !data.IsNative)
+		if (properties.Count == 0 && !data.IsNative)
 		{
-			property = FindBoundVerseProperty(structObj, $"{UhtNames.VerseNotNativePrefix}{data.Name}");
+			properties = resolvables.FindCppType($"{UhtNames.VerseNotNativePrefix}{data.Name}");
 		}
-		return property;
+		return properties.Count == 1 ? properties[0] : null;
 	}
 
-	private static UhtProperty? FindBoundVerseProperty(UhtStruct structObj, string propertyName)
+	/// <summary>
+	/// Validate that all the verse functions match a function UE type
+	/// </summary>
+	/// <param name="classObj">Class being verified</param>
+	/// <param name="resolvables">Collection of C++ functions that can be resolved</param>
+	/// <exception cref="UhtException"></exception>
+	public virtual void ValidateFunctions(UhtClass classObj, UhtResolvableTypes<UhtFunction, UhtVerseFunction> resolvables)
 	{
-		UhtTokenList tokenList = new();
-		UhtToken token = new(UhtTokenType.StringConst);
-		token.Value = propertyName;
-		tokenList.AddToken(token);
-		return structObj.FindSourceType(UhtFindOptions.Property | UhtFindOptions.SelfOnly, tokenList) as UhtProperty;
+		IUhtReadOnlyVerseSymbolTable verseSymbolTable = Session.VerseSymbolTable;
+		foreach (UhtVerseType verseChild in Children)
+		{
+			if (verseChild is UhtVerseFunction verseFunction)
+			{
+				if (!verseFunction.IsNative && !verseFunction.IsNativeCallable)
+				{
+					continue;
+				}
+
+				if (!verseFunction.TryCreateFunctionProperties(verseSymbolTable, out UhtVerseProperty? returnProperty, out List<UhtVerseProperty> parameterProperties))
+				{
+					continue;
+				}
+
+				UhtResolvedType<UhtFunction> resolved = FindBoundVerseFunction(resolvables, verseFunction, returnProperty, parameterProperties);
+				resolvables.AddResolution(resolved.Matches.Count == 1 ? resolved.Matches[0] : null, verseFunction);
+
+				if (resolved.Matches.Count == 1)
+				{
+					// we have a match
+				}
+				else if (resolved.Matches.Count == 0)
+				{
+					using Lock.Scope scope = Session.MessageLock.EnterScope();
+					if (resolved.Mismatches.Count > 0)
+					{
+						foreach ((UhtFunction function, string reason) in resolved.Mismatches)
+						{
+							function.LogError($"Failed to match with C++ function because {reason}");
+						}
+					}
+					verseFunction.LogError($"Unable to find a match for verse function '{verseFunction.Name}'.  Expected the following code: " +
+						GetExpectedMemberFunctionDeclaration(verseFunction, returnProperty, parameterProperties));
+				}
+				else
+				{
+					using Lock.Scope scope = Session.MessageLock.EnterScope();
+					foreach (UhtFunction function in resolved.Matches)
+					{
+						function.LogError($"Matched with function '{verseFunction.Name}'");
+					}
+					verseFunction.LogError($"Multiple possibilities looking for a match for '{verseFunction.Name}'.  Expected the following code: " +
+						GetExpectedMemberFunctionDeclaration(verseFunction, returnProperty, parameterProperties));
+				}
+			}
+		}
+	}
+
+	private static UhtResolvedType<UhtFunction> FindBoundVerseFunction(UhtResolvableTypes<UhtFunction, UhtVerseFunction> resolvables,
+		UhtVerseFunction verseFunction, UhtVerseProperty? returnProperty, List<UhtVerseProperty> parameterProperties)
+	{
+		UhtResolvedType<UhtFunction> resolved = new();
+
+		// Get the list of functions in the C++ implementation.  If there are no possible matches, then just return
+		UhtValueFastList<UhtFunction> matchingFunctions = resolvables.FindCppType(verseFunction.OpName);
+		if (matchingFunctions.Count == 0)
+		{
+			return resolved;
+		}
+
+		// Loop through the candidates looking for a match
+		foreach (UhtFunction function in matchingFunctions)
+		{
+			if (verseFunction.IsMatchingFunction(function, returnProperty, parameterProperties, out string? mismatchReason))
+			{
+				resolved.AddMatch(function);
+			}
+			else
+			{
+				resolved.AddMismatch(function, mismatchReason);
+			}
+		}
+		return resolved;
+	}
+
+	/// <summary>
+	/// Return the C++ declaration VNI generates for a native function (see the UHT_Sample headers generated by VNI and
+	/// FNativeInterfaceWriter::WriteFunctionReturn and WriteFunctionDeclNameAndArgs)
+	/// </summary>
+	/// <param name="verseFunction">Verse function</param>
+	/// <param name="returnProperty">Return property or null if the function returns void</param>
+	/// <param name="parameterProperties">Parameter properties</param>
+	/// <returns>Expected declaration</returns>
+	private static string GetExpectedMemberFunctionDeclaration(UhtVerseFunction verseFunction, UhtVerseProperty? returnProperty, IReadOnlyList<UhtVerseProperty> parameterProperties)
+	{
+		using BorrowStringBuilder borrow = new(StringBuilderCache.Small);
+		StringBuilder builder = borrow.StringBuilder;
+
+		// Always use the base overridden function for the signature
+		UhtVerseFunction baseFunction = verseFunction.BaseOverriddenDefinition as UhtVerseFunction ?? verseFunction;
+		UhtVerseEffects effects = baseFunction.Effects;
+		bool isSuspends = effects.HasAnyFlags(UhtVerseEffects.Suspends);
+		bool isOverride = verseFunction.OverriddenDefinition != null || verseFunction.TypeFlags.HasAnyFlags(UhtVerseTypeFlags.Override);
+		bool isNoRollback = !effects.HasAnyFlags(UhtVerseEffects.Transacts | UhtVerseEffects.Computes | UhtVerseEffects.Converges |
+			UhtVerseEffects.Reads | UhtVerseEffects.Writes | UhtVerseEffects.Allocates);
+		bool isInterface = verseFunction.Outer is UhtVerseClass { ClassKind: UhtVerseClassKind.Interface };
+		bool isMember = verseFunction.Outer is UhtVerseClass;
+		bool isNativeCallable = verseFunction.TypeFlags.HasAnyFlags(UhtVerseTypeFlags.NativeCallable);
+
+		// The result of failable functions is an option.  The value of a void result is EVerseTrue (?void is TOptional<EVerseTrue>).
+		bool isDecides = effects.HasAnyFlags(UhtVerseEffects.Decides);
+		string resultType = returnProperty != null ? $"{returnProperty.CppType}" : "void";
+		if (isDecides)
+		{
+			resultType = returnProperty != null ? $"TOptional<{resultType}>" : "TOptional<EVerseTrue>";
+		}
+		bool isIncompleteResult = !isSuspends && returnProperty != null && returnProperty.IsIncompleteType;
+
+		builder.Append(Environment.NewLine);
+		builder.Append($"\tUFUNCTION(Verse = ({(isNativeCallable ? "native_callable" : "verse_callable")}");
+		if (isDecides)
+		{
+			builder.Append(", decides");
+		}
+		if (isOverride)
+		{
+			builder.Append(", override");
+		}
+		if (isNoRollback)
+		{
+			builder.Append(", no_rollback");
+		}
+		builder.Append($")){Environment.NewLine}\t");
+
+		if (isInterface)
+		{
+			builder.Append("virtual ");
+		}
+		else if (!isMember || verseFunction.IsExtensionMethod)
+		{
+			builder.Append("static ");
+		}
+		builder.Append(isSuspends ? "FVerseResult" : isIncompleteResult ? "EVerseNativeCallResult" : resultType);
+		builder.Append($" {baseFunction.CppFunctionName}(");
+
+		UhtFirstAppend firstAppend = new(builder);
+		if (isSuspends)
+		{
+			builder.Append($"TVerseCall<{resultType}> Call");
+			firstAppend.AppendNotFirst(", ");
+		}
+		for (int index = 0; index < parameterProperties.Count; index++)
+		{
+			UhtVerseProperty parameterProperty = parameterProperties[index];
+			IReadOnlyList<UhtVerseParameter> declaredParameters = baseFunction.AllParameters;
+			string parameterName = index < declaredParameters.Count ? declaredParameters[index].Name ?? $"Param{index}" : $"Param{index}";
+			firstAppend.AppendNotFirst(", ");
+			builder.Append($"{parameterProperty.CppType}");
+			if (parameterProperty.IsPassedByConstReference)
+			{
+				builder.Append(" const&");
+			}
+			builder.Append(' ').Append(parameterName);
+		}
+		if (isIncompleteResult)
+		{
+			firstAppend.AppendNotFirst(", ");
+			builder.Append(resultType).Append("& Result");
+		}
+		builder.Append(')');
+
+		if (isInterface)
+		{
+			builder.Append(" = 0");
+		}
+		builder.Append(';');
+
+		if (!isInterface && !isSuspends && isMember && !verseFunction.IsExtensionMethod)
+		{
+			builder.Append(" // const?");
+		}
+		builder.Append($"{Environment.NewLine}");
+		return builder.ToString();
 	}
 	#endregion
 
@@ -1033,6 +1210,11 @@ static class UhtVerseTypeExtensions
 		/// Return true if the type is marked as native
 		/// </summary>
 		public bool IsNative => definition.TypeFlags.HasAnyFlags(UhtVerseTypeFlags.Native);
+
+		/// <summary>
+		/// Return true if the type is marked as native_callable
+		/// </summary>
+		public bool IsNativeCallable => definition.TypeFlags.HasAnyFlags(UhtVerseTypeFlags.NativeCallable);
 	}
 
 	extension(StringBuilder builder)

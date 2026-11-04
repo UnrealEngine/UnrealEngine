@@ -2,9 +2,11 @@
 
 using System;
 using System.Collections.Generic;
+using EpicGames.Core;
 using EpicGames.UHT.Utils;
 using EpicGames.UHT.Verse.Parsers;
 using EpicGames.UHT.Verse.Types;
+using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Verse.Tokenizer;
 
@@ -243,7 +245,7 @@ static class UhtVerseTokenReaderExtensions
 
 		private bool TryParseSimpleParameter(UhtVerseParameter parameter)
 		{
-			// ['?'] [Ident [Specs]] [':' Type] ['=' Default]
+			// ['?'] [Ident [Specs]] [':' Type | '(' Params ')' [Effects] ':' ReturnType] ['=' Default]
 			if (tokenReader.TryOptional('?'))
 			{
 				parameter.IsNamed = true;
@@ -260,7 +262,32 @@ static class UhtVerseTokenReaderExtensions
 			}
 
 			token = ref tokenReader.PeekToken();
-			if (token.IsSymbol(':'))
+			if (parameter.Name != null && token.IsSymbol('('))
+			{
+				// A function parameter such as Callback(:t)<transacts>:void.  This is shorthand for a parameter with a
+				// function type, Callback:type{_(:t)<transacts>:void}, so the type is recorded in that form.
+				int signatureStart = token.InputStartPos;
+				int signatureLine = token.InputLine;
+				tokenReader.SkipBalanced(out _);
+				List<UhtVerseSpecifier> effectSpecifiers = [];
+				if (!tokenReader.ParseSpecifiers(effectSpecifiers) || !tokenReader.TryOptional(':'))
+				{
+					return false;
+				}
+				UhtVerseExpression? returnType = tokenReader.SkipExpression(UhtVerseBlock.Brackets, UhtVerseExpressionStops.Define);
+				if (returnType == null)
+				{
+					return false;
+				}
+
+				// A trailing where clause declares type variables of the enclosing function, not the callback, so it
+				// must remain outside the type macro, i.e. type{_(:gen(t, u)):t} where t:type, u:type
+				(StringView returnText, StringView? whereText) = UhtVerseTypeParts.SplitWhereClause(returnType.Value.Text);
+				string signature = tokenReader.GetStringView(signatureStart, returnType.Value.InputStartPos - signatureStart).ToString();
+				string typeText = whereText == null ? $"type{{_{signature}{returnText}}}" : $"type{{_{signature}{returnText}}} where {whereText}";
+				parameter.Type = new UhtVerseExpression(new StringView(typeText), signatureLine, signatureStart);
+			}
+			else if (token.IsSymbol(':'))
 			{
 				tokenReader.ConsumeToken();
 				parameter.Type = tokenReader.SkipExpression(UhtVerseBlock.Brackets, UhtVerseExpressionStops.Define);

@@ -12,6 +12,7 @@ using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
+using EpicGames.UHT.Verse.Types;
 
 namespace EpicGames.UHT.Types
 {
@@ -1863,6 +1864,38 @@ namespace EpicGames.UHT.Types
 				}
 			}
 
+			// Perform some verse tests
+			if (IsVerseField)
+			{
+
+				// Validate that all the expected verse functions are there
+				if (Module.ValidateVerseTypes || Module.ApplyVerseTypes)
+				{
+					UhtResolvableTypes<UhtFunction, UhtVerseFunction> resolvables = CollectVerseFunctionsByName();
+					VerseType?.ValidateFunctions(this, resolvables);
+
+					if (Module.ApplyVerseTypes)
+					{
+						foreach (KeyValuePair<UhtFunction, UhtVerseFunction> kvp in resolvables.ResolvedTypes)
+						{
+							kvp.Key.VerseName = kvp.Value.BaseOverriddenFunction.GetDecoratedName(UhtVerseFunctionStringFlags.QualifiedParams);
+						}
+					}
+					else if (Module.ValidateVerseTypes)
+					{
+						foreach (KeyValuePair<UhtFunction, UhtVerseFunction> kvp in resolvables.ResolvedTypes)
+						{
+							string verseName = kvp.Value.BaseOverriddenFunction.GetDecoratedName();
+							string ueName = kvp.Key.BaseOverrideFunction.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes);
+							if (!verseName.Equals(ueName, StringComparison.Ordinal))
+							{
+								kvp.Key.LogError($"The function '{kvp.Key.SourceName}' has an incorrect decorated name.  Got '{ueName}' but expected '{verseName}'");
+							}
+						}
+					}
+				}
+			}
+
 			// If we have a super class
 			if (SuperClass != null)
 			{
@@ -2399,6 +2432,38 @@ namespace EpicGames.UHT.Types
 		{
 			return (!canImplementInBlueprints && MetaData.ContainsKey(UhtNames.IsBlueprintBase))
 				|| MetaData.ContainsKey(UhtNames.CannotImplementInterfaceInBlueprint);
+		}
+
+		/// <summary>
+		/// Collect the list of verse functions by name
+		/// </summary>
+		UhtResolvableTypes<UhtFunction, UhtVerseFunction> CollectVerseFunctionsByName()
+		{
+			UhtResolvableTypes<UhtFunction, UhtVerseFunction> resolvables = new();
+			foreach (UhtFunction function in Functions)
+			{
+				if (!function.IsVerseField)
+				{
+					continue;
+				}
+
+				string name = function.SourceName;
+				if (!String.IsNullOrEmpty(function.VerseName))
+				{
+					int paren = function.VerseName.IndexOf('(', StringComparison.Ordinal);
+					if (paren < 0)
+					{
+						name = function.VerseName;
+					}
+					else if (paren > 0)
+					{
+						name = function.VerseName[..paren];
+					}
+				}
+
+				resolvables.AddCppType(name, function);
+			}
+			return resolvables;
 		}
 		#endregion
 

@@ -11,17 +11,29 @@ namespace EpicGames.UHT.Verse.Types.Properties;
 /// </summary>
 /// <param name="outerType">Verse type containing the type expression the property was created from</param>
 public sealed class UhtVerseTupleProperty(UhtVerseType outerType) : UhtVerseProperty(outerType)
-{
+{	
+	private readonly List<UhtVerseProperty> _types = [];
+
 	/// <inheritdoc/>
 	public override bool IsPassedByConstReference => true;
 
 	/// <inheritdoc/>
-	public override bool IsIncompleteType => Types.Exists(x => x.IsIncompleteType);
+	public override bool IsIncompleteType => _types.Exists(x => x.IsIncompleteType);
 
 	/// <summary>
 	/// Collection of the types of the tuple
 	/// </summary>
-	public List<UhtVerseProperty> Types { get; } = [];
+	public IReadOnlyList<UhtVerseProperty> Types => _types;
+
+	/// <summary>
+	/// Add property to the tuple
+	/// </summary>
+	/// <param name="type"></param>
+	public void AddType(UhtVerseProperty type)
+	{
+		_types.Add(type);
+		type.OuterProperty = this;
+	}
 
 	/// <inheritdoc/>
 	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
@@ -32,6 +44,31 @@ public sealed class UhtVerseTupleProperty(UhtVerseType outerType) : UhtVerseProp
 	/// <inheritdoc/>
 	protected override bool IsExpectedPropertyInternal(UhtProperty property)
 	{
-		throw new NotImplementedException("tuple IsExpectedPropertyInternal not implemented yet");
+		if (property is not UhtStructProperty structProperty)
+		{
+			return false;
+		}
+
+		UhtScriptStruct structObj = structProperty.ScriptStruct;
+
+		// Should always be marked as a tuple
+		if (!structObj.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VerseTuple))
+		{
+			return false;
+		}
+
+		if (structObj.Properties.Count != Types.Count)
+		{
+			return false;
+		}
+
+		for (int index = 0; index < Types.Count; index++)
+		{
+			if (!Types[index].IsExpectedProperty(structObj.Properties[index]))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 }

@@ -1025,6 +1025,18 @@ namespace EpicGames.UHT.Utils
 		public UhtEnum? EVerseNativeCallResult { get; set; } = null;
 
 		/// <summary>
+		/// After headers are parsed, returns the EVerseFalse enumeration that represents the Verse "false" type.
+		/// May be null.
+		/// </summary>
+		public UhtEnum? EVerseFalse { get; set; } = null;
+
+		/// <summary>
+		/// After headers are parsed, returns the EVerseTrue enumeration that represents the Verse "true" type.
+		/// May be null.
+		/// </summary>
+		public UhtEnum? EVerseTrue { get; set; } = null;
+
+		/// <summary>
 		/// After headers are parsed, returns the FVerseRational structure.
 		/// There is no requirement for FVerseRational to be defined. May be null.
 		/// </summary>
@@ -1078,6 +1090,8 @@ namespace EpicGames.UHT.Utils
 			_uinterface = (UhtClass?)FindSourceType(UhtFindOptions.Class, "UInterface");
 			_iinterface = (UhtClass?)FindSourceType(UhtFindOptions.Class, "IInterface");
 			EVerseNativeCallResult = (UhtEnum?)FindSourceType(UhtFindOptions.Enum, "EVerseNativeCallResult");
+			EVerseFalse = (UhtEnum?)FindSourceType(UhtFindOptions.Enum, "EVerseFalse");
+			EVerseTrue = (UhtEnum?)FindSourceType(UhtFindOptions.Enum, "EVerseTrue");
 			AActor = (UhtClass?)FindSourceType(UhtFindOptions.Class, "AActor");
 			INotifyFieldValueChanged = (UhtClass?)FindSourceType(UhtFindOptions.Class, "INotifyFieldValueChanged");
 			FInstancedStruct = (UhtScriptStruct?)FindSourceType(UhtFindOptions.ScriptStruct, "FInstancedStruct");

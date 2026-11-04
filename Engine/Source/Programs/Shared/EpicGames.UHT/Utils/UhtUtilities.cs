@@ -27,7 +27,29 @@ namespace EpicGames.UHT.Utils
 		/// <returns>True if the value was added, false if it was already present</returns>
 		public static bool AddUnique(this List<string> container, string value)
 		{
-			if (container.Contains(value, StringComparer.OrdinalIgnoreCase))
+			return AddUnique(container, value, StringComparer.OrdinalIgnoreCase);
+		}
+
+		/// <summary>
+		/// Add the given values if they aren't already contained within the list
+		/// </summary>
+		/// <param name="container">Destination container</param>
+		/// <param name="values">Values to be added</param>
+		public static void AddUniqueRange(this List<string> container, IEnumerable<StringView>? values)
+		{
+			AddUniqueRange(container, values, StringComparer.OrdinalIgnoreCase);
+		}
+
+		/// <summary>
+		/// Add the given value if it isn't already contained within the list
+		/// </summary>
+		/// <param name="container">Destination container</param>
+		/// <param name="value">Value to be added</param>
+		/// <param name="comparer">String comparison to use</param>
+		/// <returns>True if the value was added, false if it was already present</returns>
+		public static bool AddUnique(this List<string> container, string value, StringComparer comparer)
+		{
+			if (container.Contains(value, comparer))
 			{
 				return false;
 			}
@@ -40,13 +62,14 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		/// <param name="container">Destination container</param>
 		/// <param name="values">Values to be added</param>
-		public static void AddUniqueRange(this List<string> container, IEnumerable<StringView>? values)
+		/// <param name="comparer">String comparison to use</param>
+		public static void AddUniqueRange(this List<string> container, IEnumerable<StringView>? values, StringComparer comparer)
 		{
 			if (values != null)
 			{
 				foreach (StringView value in values)
 				{
-					AddUnique(container, value.ToString());
+					AddUnique(container, value.ToString(), comparer);
 				}
 			}
 		}

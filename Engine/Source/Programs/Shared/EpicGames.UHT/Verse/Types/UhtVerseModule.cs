@@ -187,11 +187,20 @@ public sealed class UhtVerseModule : UhtVerseModuleBase
 
 	#region UE type validation
 	/// <inheritdoc/>
-	public override void ValidateMemberProperties(UhtStruct structObj)
+	public override void ValidateMemberProperties(UhtStruct structObj, UhtResolvableTypes<UhtProperty, UhtVerseData> resolvables)
 	{
 		foreach (UhtVerseModulePart part in Parts)
 		{
-			part.ValidateMemberProperties(structObj);
+			part.ValidateMemberProperties(structObj, resolvables);
+		}
+	}
+
+	/// <inheritdoc/>
+	public override void ValidateFunctions(UhtClass classObj, UhtResolvableTypes<UhtFunction, UhtVerseFunction> resolvables)
+	{
+		foreach (UhtVerseModulePart part in Parts)
+		{
+			part.ValidateFunctions(classObj, resolvables);
 		}
 	}
 	#endregion

@@ -1,0 +1,55 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using EpicGames.UHT.Types;
+using EpicGames.UHT.Utils;
+
+namespace EpicGames.UHT.Verse.Types.Properties;
+
+/// <summary>
+/// Verse false or true, which VNI represents with the EVerseFalse and EVerseTrue enumerations
+/// (FNativeInterfaceWriter::WriteCppTypeStr).  Reflects <see cref="UhtEnumProperty"/>.
+/// </summary>
+/// <param name="outerType">Verse type containing the type expression the property was created from</param>
+/// <param name="isTrue">If true, the type is true (EVerseTrue), otherwise false (EVerseFalse)</param>
+public sealed class UhtVerseBuiltInEnumProperty(UhtVerseType outerType, bool isTrue) : UhtVerseProperty(outerType)
+{
+	/// <summary>
+	/// If true, the type is true (EVerseTrue), otherwise false (EVerseFalse)
+	/// </summary>
+	public bool IsTrue { get; } = isTrue;
+
+	/// <summary>
+	/// Name of the C++ enumeration
+	/// </summary>
+	public string EnumName => IsTrue ? "EVerseTrue" : "EVerseFalse";
+
+	/// <inheritdoc/>
+	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
+	{
+		return textType switch
+		{
+			UhtVersePropertyTextType.CppType => destination.TryWrite($"{EnumName}", out charsWritten),
+			_ => throw new NotImplementedException("Unexpected property text type"),
+		};
+	}
+
+	/// <inheritdoc/>
+	protected override bool IsExpectedPropertyInternal(UhtProperty property)
+	{
+		UhtEnum? enumObj = GetEnum(property.Session);
+		return property is UhtEnumProperty enumProperty && enumObj != null && enumProperty.Enum == enumObj;
+	}
+
+	/// <inheritdoc/>
+	public override UhtProperty? CreateProperty(UhtType outer, string sourceName)
+	{
+		UhtEnum? enumObj = GetEnum(outer.Session);
+		return enumObj != null ? new UhtEnumProperty(CreatePropertySettings(outer, sourceName), enumObj) : null;
+	}
+
+	private UhtEnum? GetEnum(UhtSession session)
+	{
+		return IsTrue ? session.EVerseTrue : session.EVerseFalse;
+	}
+}
