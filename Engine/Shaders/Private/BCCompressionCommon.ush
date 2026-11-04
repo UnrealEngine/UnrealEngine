@@ -946,9 +946,10 @@ uint4 BC3YCoCgCompressBlock(in float3 BlockRGB[16], uint Quality)
 }
 
 // ------------------------------------------------------------------------------------------------------------------------
-// Fixes to the encoders that the realtime BCn encoders above (taken from UE6) leave as 5.8 had them, chosen per shader by the bit mask BC_COMPRESSION_FIXES. Undefined or 0
-// compiles the encoders unchanged. A project sets it for the global shaders that want it with [GlobalShaderDefines] in its
-// Engine.ini (per shader type, so only those shaders recompile):
+// Fixes to the encoders that the realtime BCn encoders above (taken from UE6) leave as 5.8 had them, chosen per shader by the bit mask BC_COMPRESSION_FIXES. Undefined
+// is 17, the two fixes (bits 1 and 16); 0 compiles the encoders as 5.8 had them. A project can set another value, such as the
+// quality searches, for the global shaders that want it with [GlobalShaderDefines] in its Engine.ini (per shader type, so only
+// those shaders recompile):
 //   [GlobalShaderDefines]
 //   +Definitions=Shader="FCopyCapturedCardPageCS",Define="BC_COMPRESSION_FIXES=49"
 // The bits:
@@ -966,7 +967,7 @@ uint4 BC3YCoCgCompressBlock(in float3 BlockRGB[16], uint Quality)
 // ------------------------------------------------------------------------------------------------------------------------
 
 #ifndef BC_COMPRESSION_FIXES
-#define BC_COMPRESSION_FIXES 0
+#define BC_COMPRESSION_FIXES 17	// the BC7 and BC6H fixes (bits 1 and 16); the quality searches (64, 128) are opt-in
 #endif
 
 #if BC_COMPRESSION_FIXES != 0
