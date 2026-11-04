@@ -2063,7 +2063,31 @@ namespace
 		auto F = [&V](int32 I) { return FMath::AsFloat(V[I]); };
 		auto Int = [&V, bFloat](int32 I) -> uint32 { return bFloat ? uint32(FMath::TruncToInt64(FMath::Clamp(FMath::AsFloat(V[I]), -2147483648.0f, 4294967040.0f))) : V[I]; };
 		auto Unorm8 = [&V, &F, bFloat](int32 I) { return bFloat ? uint8(FMath::Clamp(FMath::RoundToInt(F(I) * 255.0f), 0, 255)) : uint8(V[I]); };
-		auto Half = [&V, &F, bFloat](int32 I) { return bFloat ? FFloat16(F(I)).Encoded : uint16(V[I]); };
+		// a float clear of a 16-bit float format rounds toward zero, as D3D's UAV clears (0.8499 is 0x3acc there, 0x3acd rounded
+		// to nearest): the RHI clear tests compare the bytes. Subnormal halves truncate too; beyond the half range the largest
+		// finite half; infinities stay infinite and NaNs stay NaNs (as the typed-buffer twin clears, WebGPUTypedBuffers.cpp)
+		auto HalfTowardZero = [](float Value) -> uint16
+		{
+			const uint32 Bits = FMath::AsUInt(Value);
+			const uint32 Sign = (Bits >> 16) & 0x8000;
+			const uint32 Exponent = (Bits >> 23) & 0xff;
+			const uint32 Mantissa = Bits & 0x7fffff;
+			if (Exponent == 0xff)
+			{
+				return uint16(Sign | 0x7c00 | (Mantissa ? 0x200 | (Mantissa >> 13) : 0));
+			}
+			const int32 HalfExponent = int32(Exponent) - 127 + 15;
+			if (HalfExponent >= 31)
+			{
+				return uint16(Sign | 0x7bff);
+			}
+			if (HalfExponent <= 0)
+			{
+				return HalfExponent < -10 || Exponent == 0 ? uint16(Sign) : uint16(Sign | ((Mantissa | 0x800000) >> (14 - HalfExponent)));
+			}
+			return uint16(Sign | (uint32(HalfExponent) << 10) | (Mantissa >> 13));
+		};
+		auto Half = [&V, &F, &HalfTowardZero, bFloat](int32 I) { return bFloat ? HalfTowardZero(F(I)) : uint16(V[I]); };
 		auto Put32 = [&Out](int32 At, uint32 Value) { FMemory::Memcpy(Out + At, &Value, 4); };
 		auto Put16 = [&Out](int32 At, uint16 Value) { FMemory::Memcpy(Out + At, &Value, 2); };
 		switch (Format)
@@ -2185,11 +2209,10 @@ namespace
 
 	void ClearUAV(FRHIUnorderedAccessView* UAVRHI, const uint32 (&Values)[4], const TCHAR* Kind)
 	{
-		if (!UAVRHI->IsBuffer() && UAVRHI->GetTexture()
-			&& (GWebGPU.bSM5 || EnumHasAnyFlags(GPixelFormats[UAVRHI->GetTexture()->GetFormat()].Capabilities, EPixelFormatCapabilities::TypedUAVStore)))
+		if (!UAVRHI->IsBuffer() && UAVRHI->GetTexture())
 		{
-			// w177: the desktop tier clears texture UAVs (the global distance field's page tables, DFAO history, Lumen); the
-			// mobile tier clears the storage textures it reports (GPU particles' grids and render targets)
+			// Texture UAV clears (the global distance field's page tables, DFAO history, Lumen, GPU particles' grids and render
+			// targets, the mobile tier's profile textures). The clear copies the texel from a buffer, so it needs no storage support
 			const bool bFloat = FCString::Strcmp(Kind, TEXT("Float")) == 0;
 			GWebGPUExecutor.Enqueue([UAV = TRefCountPtr<FRHIUnorderedAccessView>(UAVRHI), P0 = Values[0], P1 = Values[1], P2 = Values[2], P3 = Values[3], bFloat]() mutable
 			{
