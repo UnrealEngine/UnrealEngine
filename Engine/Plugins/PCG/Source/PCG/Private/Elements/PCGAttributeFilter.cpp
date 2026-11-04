@@ -811,13 +811,15 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 
 		if (PCGMetadataAttribute::CallbackWithRightType(TargetAccessor->GetUnderlyingType(), Operation))
 		{
-			UPCGData* InFilterData = nullptr;
-			UPCGData* OutFilterData = nullptr;
+			const UPCGData* InFilterData = nullptr;
+			const UPCGData* OutFilterData = nullptr;
 
 			if (OperationData.bIsInputPointData)
 			{
 				const int32 NumInFilterPoints = OperationData.FilterBitArray.CountSetBits();
 				const int32 NumOutFilterPoints = OperationData.OriginalPointData->GetNumPoints() - NumInFilterPoints;
+				// Legacy spatial conversion can return cached points that are not tracked as a tagged input for sharing.
+				const bool bCanForwardInput = Input.Data == OperationData.OriginalPointData;
 
 				FPCGInitializeFromDataParams InitializeFromDataParams(OperationData.OriginalPointData);
 				InitializeFromDataParams.bInheritSpatialData = false;
@@ -825,7 +827,12 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 
 				// Note: Splitting the set vs unset values is cleaner and likely more optimal, due to branch prediction.
 
-				if (NumInFilterPoints > 0 || bAlwaysGenerateOutputData)
+				// Uniform results can share the input; the other output still respects the empty-data setting.
+				if (bCanForwardInput && NumOutFilterPoints == 0)
+				{
+					InFilterData = OperationData.OriginalPointData;
+				}
+				else if (NumInFilterPoints > 0 || bAlwaysGenerateOutputData)
 				{
 					UPCGBasePointData* InFilterPointData = FPCGContext::NewPointData_AnyThread(Context);
 					InFilterPointData->InitializeFromDataWithParams(InitializeFromDataParams);
@@ -844,7 +851,11 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 					}
 				}
 
-				if (NumOutFilterPoints > 0 || bAlwaysGenerateOutputData)
+				if (bCanForwardInput && NumInFilterPoints == 0)
+				{
+					OutFilterData = OperationData.OriginalPointData;
+				}
+				else if (NumOutFilterPoints > 0 || bAlwaysGenerateOutputData)
 				{
 					UPCGBasePointData* OutFilterPointData = FPCGContext::NewPointData_AnyThread(Context);
 					OutFilterPointData->InitializeFromDataWithParams(InitializeFromDataParams);
