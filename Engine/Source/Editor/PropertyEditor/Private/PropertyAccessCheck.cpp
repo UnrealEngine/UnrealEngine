@@ -12,7 +12,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
-// UE59 compat (PY-4): UE6's IEditorAssetProvider set (55615820) is not ported; use UnrealEd's filter directly,
+// UE 5.9 compat: UE6's IEditorAssetProvider set (55615820) is not ported; use UnrealEd's filter directly,
 // exactly as UE6's UnrealEdEditorProviders.cpp implements PassesAssetReferenceFilter.
 #include "Editor.h"
 #include "Editor/AssetReferenceFilter.h"

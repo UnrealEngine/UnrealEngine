@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// UE 5.9 compat (MCP-29): UE6 moved FViewportNavigationCommands into the EditorViewport module (UE6 CL 55639942).
+// UE 5.9 compat: UE6 moved FViewportNavigationCommands into the EditorViewport module (UE6 CL 55639942).
 // In 5.9 it remains in UnrealEd; this header forwards to EditorViewportClient.h at UE6's include path.
 
 #pragma once

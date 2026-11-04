@@ -130,7 +130,7 @@ UK2Node_VariableGet::UK2Node_VariableGet(const FObjectInitializer& ObjectInitial
 
 void UK2Node_VariableGet::SetPurity(bool bNewPurity)
 {
-	// UE 5.9 (MCP-6 review T4): SetPurity is BlueprintCallable (55334602), so a script may call it on a node that is not in a
+	// UE 5.9: SetPurity is BlueprintCallable (55334602), so a script may call it on a node that is not in a
 	// K2 graph or has lost its value pin; refuse those instead of asserting or dereferencing null
 	const UEdGraphSchema_K2* K2Schema = GetGraph() ? Cast<UEdGraphSchema_K2>(GetSchema()) : nullptr;
 	const UEdGraphPin* ValuePin = K2Schema ? GetValuePin() : nullptr;
