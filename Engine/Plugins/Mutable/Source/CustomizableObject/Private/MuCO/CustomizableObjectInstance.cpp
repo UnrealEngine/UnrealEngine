@@ -181,7 +181,7 @@ void UCustomizableInstancePrivate::CopyParametersFromInstance(UCustomizableObjec
 
 #if WITH_EDITOR
 	// Bind a lambda to the PostCompileDelegate and unbind from the previous object if any.
-	BindObjectDelegates(BoundObject.Get(), Descriptor.GetCustomizableObject());
+	BindObjectDelegates(GetPublic()->GetCustomizableObject(), Descriptor.GetCustomizableObject());
 #endif
 
 	GetPublic()->Descriptor = Descriptor;
@@ -247,8 +247,6 @@ void UCustomizableInstancePrivate::BindObjectDelegates(UCustomizableObject*  Cur
 	{
 		NewCustomizableObject->GetPrivate()->Status.GetOnStateChangedDelegate().AddUObject(this, &UCustomizableInstancePrivate::OnObjectStatusChanged);
 	}
-
-	BoundObject = NewCustomizableObject;
 }
 
 
@@ -277,18 +275,6 @@ void UCustomizableObjectInstance::PostTransacted(const FTransactionObjectEvent& 
 
 	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
 	{
-		// Undo can restore another object than SetObject bound to: listen to the restored one's compilations, and match its
-		// parameters, which may have changed since the restored descriptor was current
-		UCustomizableObject* CustomizableObject = GetCustomizableObject();
-		if (PrivateData->BoundObject.Get() != CustomizableObject)
-		{
-			PrivateData->BindObjectDelegates(PrivateData->BoundObject.Get(), CustomizableObject);
-			if (CustomizableObject)
-			{
-				Descriptor.ReloadParameters();
-			}
-		}
-
 		UpdateSkeletalMeshAsync(true, true);
 	}
 
@@ -320,7 +306,7 @@ void UCustomizableObjectInstance::BeginDestroy()
 	{
 #if WITH_EDITOR
 		// Unbind Object delegates
-		PrivateData->BindObjectDelegates(PrivateData->BoundObject.Get(), nullptr);
+		PrivateData->BindObjectDelegates(GetCustomizableObject(), nullptr);
 #endif
 	}
 
@@ -457,7 +443,7 @@ void UCustomizableObjectInstance::SetObject(UCustomizableObject* InObject)
 {
 #if WITH_EDITOR
 	// Bind a lambda to the PostCompileDelegate and unbind from the previous object if any.
-	PrivateData->BindObjectDelegates(PrivateData->BoundObject.Get(), InObject);
+	PrivateData->BindObjectDelegates(GetCustomizableObject(), InObject);
 #endif
 
 	Descriptor.SetCustomizableObject(InObject);

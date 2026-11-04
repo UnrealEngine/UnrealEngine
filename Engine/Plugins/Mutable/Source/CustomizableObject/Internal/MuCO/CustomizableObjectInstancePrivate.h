@@ -174,9 +174,6 @@ public:
 
 	UE_API void BindObjectDelegates(UCustomizableObject* CurrentCustomizableObject, UCustomizableObject* NewCustomizableObject);
 
-	/** The object BindObjectDelegates bound to. Not a property: undo restores the instance's object, not this, so that it can rebind. */
-	TWeakObjectPtr<UCustomizableObject> BoundObject;
-
 	UE_API void OnPostCompile();
 	UE_API void OnObjectStatusChanged(FCustomizableObjectStatus::EState Previous, FCustomizableObjectStatus::EState Next);
 #endif
