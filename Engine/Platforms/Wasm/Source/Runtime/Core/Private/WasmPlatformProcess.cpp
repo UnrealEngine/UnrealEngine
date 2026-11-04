@@ -18,9 +18,16 @@
 namespace
 {
 	#define WASM_PROCESS_TEXT(x) TEXT(x)
+
+	/** The project ResolveProjectName found for the engine's UnrealGame (empty: the name the binary was built for) */
+	ANSICHAR GRuntimeProjectNameAnsi[128] = {};
+	TCHAR GRuntimeProjectName[128] = {};
+	/** Bumped when the project name changes, so the cached directories below are made again */
+	int32 GProjectNameGeneration = 0;
+
 	const TCHAR* ProjectName()
 	{
-		return WASM_PROCESS_TEXT(UE_STRINGIZE(UE_WASM_PROJECT_NAME));
+		return GRuntimeProjectName[0] ? GRuntimeProjectName : WASM_PROCESS_TEXT(UE_STRINGIZE(UE_WASM_PROJECT_NAME));
 	}
 
 	/** A pthread with no priority (browsers have none) and a 1 MiB default stack */
@@ -49,11 +56,62 @@ namespace
 	};
 }
 
+const ANSICHAR* FWasmPlatformProcess::ResolveProjectName(int32 ArgC, ANSICHAR* ArgV[])
+{
+	static const ANSICHAR* const Compiled = UE_STRINGIZE(UE_WASM_PROJECT_NAME);
+	if (FCStringAnsi::Strcmp(Compiled, "UnrealGame") != 0)
+	{
+		return Compiled;
+	}
+	// The engine's UnrealGame runs a Blueprint-only project: the page passes the stage's -project=../../../<P>/<P>.uproject
+	for (int32 Index = 1; Index < ArgC; ++Index)
+	{
+		const ANSICHAR* Path = ArgV[Index];
+		if (FCStringAnsi::Strnicmp(Path, "-project=", 9) == 0)
+		{
+			Path += 9;
+		}
+		const int32 Length = FCStringAnsi::Strlen(Path);
+		if (Length <= 9 || FCStringAnsi::Stricmp(Path + Length - 9, ".uproject") != 0)
+		{
+			continue;
+		}
+		const ANSICHAR* End = Path + Length - 9;
+		const ANSICHAR* Start = End;
+		while (Start > Path && Start[-1] != '/' && Start[-1] != '\\' && Start[-1] != '"')
+		{
+			--Start;
+		}
+		const int32 NameLength = int32(End - Start);
+		bool bValid = NameLength > 0 && NameLength < int32(UE_ARRAY_COUNT(GRuntimeProjectNameAnsi));
+		for (const ANSICHAR* Char = Start; bValid && Char < End; ++Char)
+		{
+			bValid = FCharAnsi::IsAlnum(*Char) || *Char == '_' || *Char == '-';
+		}
+		if (!bValid)
+		{
+			continue;
+		}
+		for (int32 Char = 0; Char < NameLength; ++Char)
+		{
+			GRuntimeProjectNameAnsi[Char] = Start[Char];
+			GRuntimeProjectName[Char] = TCHAR(Start[Char]);
+		}
+		GRuntimeProjectNameAnsi[NameLength] = 0;
+		GRuntimeProjectName[NameLength] = 0;
+		++GProjectNameGeneration;
+		return GRuntimeProjectNameAnsi;
+	}
+	return Compiled;
+}
+
 const TCHAR* FWasmPlatformProcess::BaseDir()
 {
 	static TCHAR Result[512] = {};
-	if (Result[0] == 0)
+	static int32 Built = -1;
+	if (Built != GProjectNameGeneration)
 	{
+		Built = GProjectNameGeneration;
 		FCString::Snprintf(Result, UE_ARRAY_COUNT(Result), TEXT("/%s/Binaries/Wasm/"), ProjectName());
 	}
 	return Result;
@@ -62,8 +120,10 @@ const TCHAR* FWasmPlatformProcess::BaseDir()
 const TCHAR* FWasmPlatformProcess::UserDir()
 {
 	static TCHAR Result[512] = {};
-	if (Result[0] == 0)
+	static int32 Built = -1;
+	if (Built != GProjectNameGeneration)
 	{
+		Built = GProjectNameGeneration;
 		FCString::Snprintf(Result, UE_ARRAY_COUNT(Result), TEXT("/%s/Saved/User/"), ProjectName());
 	}
 	return Result;
@@ -87,8 +147,10 @@ const TCHAR* FWasmPlatformProcess::UserHomeDir()
 const TCHAR* FWasmPlatformProcess::ApplicationSettingsDir()
 {
 	static TCHAR Result[512] = {};
-	if (Result[0] == 0)
+	static int32 Built = -1;
+	if (Built != GProjectNameGeneration)
 	{
+		Built = GProjectNameGeneration;
 		FCString::Snprintf(Result, UE_ARRAY_COUNT(Result), TEXT("/%s/Saved/Settings/"), ProjectName());
 	}
 	return Result;
@@ -107,8 +169,10 @@ const TCHAR* FWasmPlatformProcess::UserName(bool bOnlyAlphaNumeric)
 const TCHAR* FWasmPlatformProcess::ExecutablePath()
 {
 	static TCHAR Result[512] = {};
-	if (Result[0] == 0)
+	static int32 Built = -1;
+	if (Built != GProjectNameGeneration)
 	{
+		Built = GProjectNameGeneration;
 		FCString::Snprintf(Result, UE_ARRAY_COUNT(Result), TEXT("%s%s.js"), BaseDir(), ProjectName());
 	}
 	return Result;
@@ -117,8 +181,10 @@ const TCHAR* FWasmPlatformProcess::ExecutablePath()
 const TCHAR* FWasmPlatformProcess::ExecutableName(bool bRemoveExtension)
 {
 	static TCHAR WithExtension[256] = {};
-	if (WithExtension[0] == 0)
+	static int32 Built = -1;
+	if (Built != GProjectNameGeneration)
 	{
+		Built = GProjectNameGeneration;
 		FCString::Snprintf(WithExtension, UE_ARRAY_COUNT(WithExtension), TEXT("%s.js"), ProjectName());
 	}
 	return bRemoveExtension ? ProjectName() : WithExtension;
