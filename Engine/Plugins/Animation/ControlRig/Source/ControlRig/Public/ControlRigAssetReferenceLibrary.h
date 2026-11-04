@@ -16,7 +16,7 @@ class UControlRigAssetReferenceLibrary : public UBlueprintFunctionLibrary
 public:
 
 	/** True if InRef carries a class or asset (either set). */
-	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(DisplayName="Is Valid Referfence"))
+	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(BlueprintThreadSafe, DisplayName="Is Valid Referfence"))
 	static UE_API bool IsControlRigStrongReferenceValid(const FControlRigAssetStrongReference& InRef);
 
 	/** True if InRef carries a class or asset (either set). Does not load; only checks path presence. */
@@ -36,7 +36,7 @@ public:
 	static UE_API FControlRigAssetSoftReference GetSoftReferenceFromStrongReference(const FControlRigAssetStrongReference& InRef);
 
 	/** Wraps a Control Rig class into a strong reference. */
-	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(BlueprintAutocast, CompactNodeTitle="->", Keywords="cast convert", DisplayName="To Control Rig Reference (Class)"))
+	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(BlueprintThreadSafe, BlueprintAutocast, CompactNodeTitle="->", Keywords="cast convert", DisplayName="To Control Rig Reference (Class)"))
 	static UE_API FControlRigAssetStrongReference Conv_ClassToControlRigStrongReference(TSubclassOf<UControlRig> InClass);
 
 	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(DisplayName="Equal (Control Rig Soft Reference)", CompactNodeTitle="==", ScriptOperator="==", Keywords="== equal"))
@@ -45,10 +45,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(DisplayName="Not Equal (Control Rig Soft Reference)", CompactNodeTitle="!=", ScriptOperator="!=", Keywords="!= not equal"))
 	static UE_API bool NotEqual_ControlRigAssetSoftReference(const FControlRigAssetSoftReference& A, const FControlRigAssetSoftReference& B);
 
-	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(DisplayName="Equal (Control Rig Strong Reference)", CompactNodeTitle="==", ScriptOperator="==", Keywords="== equal"))
+	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(BlueprintThreadSafe, DisplayName="Equal (Control Rig Strong Reference)", CompactNodeTitle="==", ScriptOperator="==", Keywords="== equal"))
 	static UE_API bool EqualEqual_ControlRigAssetStrongReference(const FControlRigAssetStrongReference& A, const FControlRigAssetStrongReference& B);
 
-	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(DisplayName="Not Equal (Control Rig Strong Reference)", CompactNodeTitle="!=", ScriptOperator="!=", Keywords="!= not equal"))
+	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(BlueprintThreadSafe, DisplayName="Not Equal (Control Rig Strong Reference)", CompactNodeTitle="!=", ScriptOperator="!=", Keywords="!= not equal"))
 	static UE_API bool NotEqual_ControlRigAssetStrongReference(const FControlRigAssetStrongReference& A, const FControlRigAssetStrongReference& B);
 
 	/** Path name of whichever branch (class or asset) is populated. Empty string if neither is set. */
