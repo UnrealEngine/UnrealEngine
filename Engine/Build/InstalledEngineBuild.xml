@@ -169,12 +169,12 @@
 	<Macro Name="Platform_Agent_Target_Win64_Licensee"/>
 	<Macro Name="Platform_Agent_Target_Mac_Licensee"/>
 	<Macro Name="Platform_Agent_Target_Linux_Licensee"/>
-	<Macro Name="Platform_AddInstalledRequirements"/>
-	<Macro Name="Platform_AddFilterRequirements"/>
+	<Macro Name="Platform_AddRequirements" Arguments="HostPlatform"/>
 	<Macro Name="Platform_TagCsToolsRedistUATSource"/>
 	<Macro Name="Platform_Build_Tools_CS_Binaries"/>
 	<Macro Name="Platform_Append_DDCPlatformsWin64"/>
 	<Macro Name="Platform_Append_DDCPlatformsMac"/>
+	<Macro Name="Platform_Append_DDCPlatformsLinux"/>
 	<Macro Name="Platform_TagDDCFiles"/>
 	<Macro Name="Platform_Tag_UnrealGame" Arguments="HostPlatform"/>
 	<Macro Name="Platform_ExtraSignFiles" Arguments="HostPlatform"/>
@@ -962,6 +962,7 @@
 	<Do If="'$(HostPlatformDDCOnly)' == false">
 		<Property Name="DDCPlatformsLinux" Value="$(DDCPlatformsLinux)+LinuxArm64" If="'$(WithLinuxArm64)' == true"/>
 		<Property Name="DDCPlatformsLinux" Value="$(DDCPlatformsLinux)+Android_ATC" If="'$(WithAndroid)' == true"/>
+		<Expand Name="Platform_Append_DDCPlatformsLinux"/>
 	</Do>
 
 	<Agent Name="DDC Group Linux" Type="Linux">
@@ -1030,8 +1031,6 @@
 		<Property Name="UnrealEditor" Value="#UnrealEditor Win64" />
 		<Property Name="UnrealEditor" Value="#UnrealEditor Win64 WithExceptions" If="$(CompileDatasmithPlugins)" />
 		<Property Name="InstalledRequirements" Value="Update Version Files;$(UnrealEditor);#UnrealEditor Win64 Unstripped;#UnrealEditor Win64 Stripped;#UnrealEditor Win64 Unsigned;#UnrealEditor Win64 Signed;#Build Tools Win64;#Build Tools CS Binaries;#Rules Assemblies"/>
-		<!-- Optional Target Platform requirements -->
-		<Expand Name="Platform_AddInstalledRequirements"/>
 		<Property Name="InstalledRequirements" Value="$(InstalledRequirements);#UnrealGame Win64;#UnrealGame Win64 Unstripped;#UnrealGame Win64 Stripped;#UnrealGame Win64 Unsigned;#UnrealGame Win64 Signed" If="'$(WithWin64)' == true"/>
 		<Property Name="InstalledRequirements" Value="$(InstalledRequirements);#UnrealGame Android;#UnrealGame Android Unstripped;#UnrealGame Android Stripped" If="'$(WithAndroid)' == true"/>
 		<Property Name="InstalledRequirements" Value="$(InstalledRequirements);#UnrealGame IOS;#UnrealGame IOS Unstripped;#UnrealGame IOS Stripped;#Update Version Files" If="'$(WithIOS)' == true"/>
@@ -1043,6 +1042,9 @@
 		<Property Name="InstalledRequirements" Value="$(InstalledRequirements);#Compile Datasmith Plugins Win64;#DatasmithPluginBinaries Win64" If="$(WithWin64) And $(CompileDatasmithPlugins)"/>
 		<!-- Feature packs -->
 		<Property Name="InstalledRequirements" Value="$(InstalledRequirements);Make Feature Packs"/>
+
+		<!-- Optional Target Platform requirements -->
+		<Expand Name="Platform_AddRequirements" HostPlatform="Win64" />
 
 		<!-- Filters the build products required for an installed build into groups depending on whether they need to be stripped, signed or just copied -->
 		<Node Name="Make Installed Build Win64" Requires="$(InstalledRequirements)" Produces="#Installed Build Win64 Files">
@@ -1217,7 +1219,8 @@
 		<Property Name="FilterRequirements" Value="$(FilterRequirements);#CompressedDDCMac" If="$(WithDDC) And $(WithMac)"/>
 		<Property Name="FilterRequirements" Value="$(FilterRequirements);#Compile Datasmith Plugins Mac;#DatasmithPluginBinaries Mac" If="$(WithMac) And $(CompileDatasmithPlugins)"/>
 
-		<Expand Name="Platform_AddFilterRequirements" />
+		<!-- <Expand Name="Platform_AddFilterRequirements" HostPlatform="Mac" /> -->
+		<Expand Name="Platform_AddRequirements" HostPlatform="Mac" />
 
 		<!-- Feature packs -->
 		<Property Name="FilterRequirements" Value="$(FilterRequirements);Make Feature Packs Mac"/>
@@ -1364,6 +1367,8 @@
 
 		<!-- Feature packs -->
 		<Property Name="InstalledRequirements" Value="$(InstalledRequirements);Make Feature Packs LinuxNative"/>
+
+		<Expand Name="Platform_AddRequirements" HostPlatform="Linux" />
 
 		<!-- Filters the build products required for an installed build into groups depending on whether they need to be stripped or just copied -->
 		<Node Name="Make Installed Build Linux" Requires="$(InstalledRequirements)" Produces="#Installed Build Linux Files">
