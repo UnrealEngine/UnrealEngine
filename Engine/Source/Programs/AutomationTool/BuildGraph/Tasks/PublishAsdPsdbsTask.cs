@@ -25,10 +25,10 @@ namespace AutomationTool.Tasks
 		public string Bucket { get; set; }
 
 		/// <summary>
-		/// S3 key prefix.
+		/// ASDBuild.json from the source SODB. Publishes to the path embedded in the original client build.
 		/// </summary>
 		[TaskParameter]
-		public string UploadPath { get; set; }
+		public string BuildInfoFile { get; set; }
 
 		/// <summary>
 		/// AWS region.
@@ -69,10 +69,11 @@ namespace AutomationTool.Tasks
 		/// <inheritdoc/>
 		public override Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
+			AsdBuildInfo buildInfo = AsdBuildInfo.Read(ResolveFile(_parameters.BuildInfoFile));
 			AsdToolUtils.UploadPsdbs(
 				ResolveFile(_parameters.Project),
 				_parameters.Bucket,
-				_parameters.UploadPath,
+				buildInfo.UploadPath,
 				_parameters.Region,
 				_parameters.CredentialsFile,
 				_parameters.CredentialsProfile);

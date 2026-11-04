@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
@@ -59,7 +60,7 @@ namespace AutomationTool
 		public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
 		/// <summary>
-		/// Identity of the application the SODB belongs to (the store artifact ID for Fortnite, the project name otherwise).
+		/// Identity of the application the SODB belongs to, such as its store artifact ID or project name.
 		/// </summary>
 		[JsonRequired]
 		public string ArtifactId { get; set; }
@@ -75,6 +76,28 @@ namespace AutomationTool
 		/// </summary>
 		[JsonRequired]
 		public string UploadPath { get; set; }
+
+		/// <summary>
+		/// Creates an unpredictable publication directory, independent of the application and build version.
+		/// Persist this once as a build product; all consumers must read it rather than regenerate it.
+		/// </summary>
+		public static AsdBuildInfo CreateWithRandomUploadPath(string artifactId, string buildVersion, string uploadRoot)
+		{
+			if (string.IsNullOrWhiteSpace(artifactId) || string.IsNullOrWhiteSpace(buildVersion))
+			{
+				throw new AutomationException("ASD publication identity requires a nonempty artifactId and buildVersion.");
+			}
+			if (!IsCanonicalKey(uploadRoot))
+			{
+				throw new AutomationException("ASD upload root must be a canonical relative S3 prefix, got '{0}'.", uploadRoot ?? "");
+			}
+			return new AsdBuildInfo
+			{
+				ArtifactId = artifactId,
+				BuildVersion = buildVersion,
+				UploadPath = uploadRoot + "/" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),
+			};
+		}
 
 		/// <summary>
 		/// Location of the build info file in a SODB directory.
@@ -300,24 +323,20 @@ namespace AutomationTool
 		/// <param name="projectFile">Project the SODB is generated for.</param>
 		/// <param name="cookPlatform">Cook platform whose cooked output feeds the SODB.</param>
 		/// <param name="exeFilename">Exe filename string baked into the SODB.</param>
-		/// <param name="manifestPath">CDN-relative PSDB manifest path to write into ASD.ini. When empty, any
-		/// existing ASD.ini is removed so a reused workspace cannot ship a previous build's path.</param>
+		/// <param name="buildInfo">Publication identity generated once and retained with the SODB.</param>
+		/// <param name="writeClientConfig">Write the manifest path from buildInfo into ASD.ini for builds that publish.
+		/// Otherwise remove any existing ASD.ini so a reused workspace cannot ship a previous build's path.</param>
 		/// <param name="distributionPointsUrl">HTTPS endpoint returning the ordered CDN roots, written into ASD.ini.
-		/// Required with manifestPath.</param>
-		/// <param name="artifactId">Project identity written into ASDBuild.json.</param>
-		/// <param name="buildVersion">Build version written into ASDBuild.json.</param>
-		/// <param name="uploadPath">S3 key prefix written into ASDBuild.json.</param>
+		/// Required when writeClientConfig is true.</param>
 		/// <param name="shaderCodeDirOverride">Cooked shader bytecode directory, when not the conventional one.</param>
 		/// <param name="outputDirOverride">SODB output directory, when not the conventional one.</param>
 		public static async Task<AsdGenerateSodbResult> GenerateSodbAsync(
 			FileReference projectFile,
 			string cookPlatform,
 			string exeFilename,
-			string manifestPath = null,
+			AsdBuildInfo buildInfo,
+			bool writeClientConfig,
 			string distributionPointsUrl = null,
-			string artifactId = null,
-			string buildVersion = null,
-			string uploadPath = null,
 			DirectoryReference shaderCodeDirOverride = null,
 			DirectoryReference outputDirOverride = null)
 		{
@@ -329,11 +348,7 @@ namespace AutomationTool
 			{
 				throw new AutomationException("GenerateSodbAsync requires a cook platform.");
 			}
-			// The runtime ignores a path it cannot use, so reject it here instead of shipping a build without PSDBs.
-			if (!string.IsNullOrEmpty(manifestPath) && !AsdBuildInfo.IsCanonicalCdnPath(manifestPath))
-			{
-				throw new AutomationException("GenerateSodbAsync requires a CDN-relative manifest path of URL-safe characters with canonical %2B escapes, got '{0}'.", manifestPath);
-			}
+			string manifestPath = writeClientConfig ? GetCdnManifestPath(buildInfo.UploadPath) : null;
 			// Without an endpoint the runtime cannot find a CDN, so a published path alone ships a build without PSDBs.
 			if (!string.IsNullOrEmpty(manifestPath) && !IsValidDistributionPointsUrl(distributionPointsUrl))
 			{
@@ -389,20 +404,9 @@ namespace AutomationTool
 				FileReference.Delete(iniFile);
 			}
 
-			if (!string.IsNullOrEmpty(artifactId) && !string.IsNullOrEmpty(buildVersion) && !string.IsNullOrEmpty(uploadPath))
-			{
-				FileReference buildInfoFile = AsdBuildInfo.GetFile(outputDir);
-
-				AsdBuildInfo buildInfo = new AsdBuildInfo
-				{
-					ArtifactId = artifactId,
-					BuildVersion = buildVersion,
-					UploadPath = uploadPath,
-				};
-				await buildInfo.WriteAsync(buildInfoFile);
-
-				result.OutputFiles.Add(buildInfoFile);
-			}
+			FileReference buildInfoFile = AsdBuildInfo.GetFile(outputDir);
+			await buildInfo.WriteAsync(buildInfoFile);
+			result.OutputFiles.Add(buildInfoFile);
 
 			return result;
 		}

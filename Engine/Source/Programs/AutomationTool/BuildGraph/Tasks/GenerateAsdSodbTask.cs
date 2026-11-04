@@ -31,13 +31,6 @@ namespace AutomationTool.Tasks
 		public string ExeFilename { get; set; }
 
 		/// <summary>
-		/// Optional CDN-relative manifest path for callers that do not derive it from UploadPath.
-		/// If both this and UploadPath are supplied when required, they must identify the same manifest.
-		/// </summary>
-		[TaskParameter(Optional = true)]
-		public string ManifestPath { get; set; }
-
-		/// <summary>
 		/// HTTPS endpoint returning the ordered CDN roots, written into ASD.ini. Required when a manifest path is generated.
 		/// See DownloadPSDBManifest in ASDPSDBDownload.h for the response format.
 		/// </summary>
@@ -45,29 +38,18 @@ namespace AutomationTool.Tasks
 		public string DistributionPointsUrl { get; set; }
 
 		/// <summary>
-		/// Require a manifest path, deriving it from UploadPath when available. Set this on builds that
-		/// publish, where a missing path would otherwise ship a build with no manifest and no warning.
+		/// Write the manifest path recorded in BuildInfoFile into ASD.ini. Set this on builds that publish;
+		/// otherwise generate only the SODB and its metadata, without client download settings.
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool RequireManifestPath { get; set; } = false;
 
 		/// <summary>
-		/// Project identity written into ASDBuild.json (schemaVersion 1).
+		/// Publication identity from GenerateAsdBuildInfo, copied into the SODB output as ASDBuild.json.
+		/// The file must be outside the SODB output directory, which generatesodb cleans.
 		/// </summary>
-		[TaskParameter(Optional = true)]
-		public string ArtifactId { get; set; }
-
-		/// <summary>
-		/// Build version written into ASDBuild.json.
-		/// </summary>
-		[TaskParameter(Optional = true)]
-		public string BuildVersion { get; set; }
-
-		/// <summary>
-		/// S3 key prefix written into ASDBuild.json as uploadPath.
-		/// </summary>
-		[TaskParameter(Optional = true)]
-		public string UploadPath { get; set; }
+		[TaskParameter]
+		public string BuildInfoFile { get; set; }
 
 		/// <summary>
 		/// Tag to apply to the files produced by this task.
@@ -96,34 +78,21 @@ namespace AutomationTool.Tasks
 		/// <inheritdoc/>
 		public override async Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
-			string manifestPath = _parameters.ManifestPath;
-			if (_parameters.RequireManifestPath)
+			FileReference projectFile = ResolveFile(_parameters.Project);
+			FileReference buildInfoFile = ResolveFile(_parameters.BuildInfoFile);
+			if (buildInfoFile.IsUnderDirectory(AsdToolUtils.GetSodbDir(projectFile)))
 			{
-				if (!string.IsNullOrEmpty(_parameters.UploadPath))
-				{
-					string derivedManifestPath = AsdToolUtils.GetCdnManifestPath(_parameters.UploadPath);
-					if (!string.IsNullOrEmpty(manifestPath) && manifestPath != derivedManifestPath)
-					{
-						throw new AutomationException("GenerateAsdSodb ManifestPath must match the path derived from UploadPath.");
-					}
-					manifestPath = derivedManifestPath;
-				}
-
-				if (string.IsNullOrEmpty(manifestPath))
-				{
-					throw new AutomationException("GenerateAsdSodb requires an UploadPath or ManifestPath when RequireManifestPath is set. Check the ASD delivery settings for this branch.");
-				}
+				throw new AutomationException("GenerateAsdSodb BuildInfoFile must be outside the SODB output directory, which generatesodb cleans.");
 			}
+			AsdBuildInfo buildInfo = AsdBuildInfo.Read(buildInfoFile);
 
 			AsdGenerateSodbResult result = await AsdToolUtils.GenerateSodbAsync(
-				ResolveFile(_parameters.Project),
+				projectFile,
 				_parameters.CookPlatform,
 				_parameters.ExeFilename,
-				manifestPath,
-				_parameters.DistributionPointsUrl,
-				_parameters.ArtifactId,
-				_parameters.BuildVersion,
-				_parameters.UploadPath);
+				buildInfo,
+				_parameters.RequireManifestPath,
+				_parameters.DistributionPointsUrl);
 
 			if (result.IniFile != null)
 			{

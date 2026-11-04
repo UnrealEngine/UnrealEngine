@@ -734,6 +734,7 @@
 				<Property Name="HordeArtifactPlatformRetrieve" Value="$(PreNodeNameWithPlatform)Retrieve Build Artifact $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="CloudArtifactPlatformPackagedNodeName" Value="$(PlatformPublishPackagedNodeName) (Cloud)" />
 				<Property Name="CloudArtifactPlatformRetrieve" Value="$(PreNodeNameWithPlatform)Retrieve Build Artifact $(TargetPlatform)$(VariationTitle)" />
+				<Property Name="PlatformAsdBuildInfoNodeName" Value="$(PreNodeNameWithPlatform)Generate ASD Build Info $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="PlatformGenerateSodbNodeName" Value="$(PreNodeNameWithPlatform)Generate SODB $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="PlatformAsdSodbCloudArtifactNodeName" Value="$(PreNodeNameWithPlatform)Publish SODB (Cloud) $(TargetPlatform)$(VariationTitle)" />
 				<Property Name="PlatformAsdCompileNodeName" Value="$(PreNodeNameWithPlatform)Compile ASD PSDBs $(TargetPlatform)$(VariationTitle)" />
@@ -860,8 +861,9 @@
 				     are still defined for every platform and variation; this only controls which ones get built. -->
 				<Property Name="WithPlatformAsd" Value="($(WithAsd) And '$(TargetPlatform)' == 'Win64' And $(IsDefaultVariation))"/>
 				<Property Name="AsdExeFilename" Value="$(ProjectName)-Win64-Test.exe" />
-				<!-- Keep the S3 key literal; GenerateAsdSodb derives its CDN manifest path from this prefix. -->
-				<Property Name="AsdUploadPath" Value="asd/$(ProjectName)/$(BuildVersion)" />
+				<!-- Keep the shared publication identity outside the SODB directory, which generatesodb cleans. -->
+				<Property Name="AsdBuildInfoFile" Value="$(RootDir)/$(ProjectPath)/Intermediate/ASD/$(TargetPlatform)$(VariationTitle)/ASDBuild.json" />
+				<Property Name="AsdSodbDir" Value="$(RootDir)/$(ProjectPath)/Saved/ASD/SODB"/>
 
 				<!-- Separate agent for cooking / staging, so the cook can happen in parallel with the client compile -->
 				<Agent Name="Package $(PlatformAgentName)" Type="$(PackageAgentType)">
@@ -891,16 +893,20 @@
 						</Do>
 					</Node>
 					
+					<!-- Generate once in a separate node so SODB, packaging and publication retries reuse the same path. -->
+					<Node Name="$(PlatformAsdBuildInfoNodeName)" Requires="$(PlatformToolsNodeName)" Produces="#$(PlatformAsdBuildInfoNodeName) Files">
+						<GenerateAsdBuildInfo ArtifactId="$(ProjectName)" BuildVersion="$(BuildVersion)" UploadRoot="asd/$(ProjectName)" OutputFile="$(AsdBuildInfoFile)" Tag="#$(PlatformAsdBuildInfoNodeName) Files"/>
+					</Node>
+
 					<!-- Generate the ASD SODB from cooked shader bytecode; SkipCook requires existing cooked shader source.
 					     The tag is node-scoped because this node is defined once per platform and variation, and a
 					     shared literal tag would give the graph several producers of the same tag. -->
-					<Node Name="$(PlatformGenerateSodbNodeName)" Requires="$(PlatformToolsNodeName);#$(PlatformCookNodeName)" Produces="#$(PlatformGenerateSodbNodeName) Files">
-						<GenerateAsdSodb Project="$(TargetProject)" CookPlatform="$(CookPlatform)" ExeFilename="$(AsdExeFilename)" DistributionPointsUrl="$(AsdDistributionPointsUrl)" RequireManifestPath="$(PublishAsdPsdbs)" ArtifactId="$(ProjectName)" BuildVersion="$(BuildVersion)" UploadPath="$(AsdUploadPath)" Tag="#$(PlatformGenerateSodbNodeName) Files"/>
+					<Node Name="$(PlatformGenerateSodbNodeName)" Requires="$(PlatformToolsNodeName);#$(PlatformCookNodeName);#$(PlatformAsdBuildInfoNodeName) Files" Produces="#$(PlatformGenerateSodbNodeName) Files">
+						<GenerateAsdSodb Project="$(TargetProject)" CookPlatform="$(CookPlatform)" ExeFilename="$(AsdExeFilename)" BuildInfoFile="$(AsdBuildInfoFile)" DistributionPointsUrl="$(AsdDistributionPointsUrl)" RequireManifestPath="$(PublishAsdPsdbs)" Tag="#$(PlatformGenerateSodbNodeName) Files"/>
 					</Node>
 
 					<!-- Publish SODB as its own cloud artifact, not as part of the staged build. -->
 					<Do If="$(WithPlatformAsd) And $(PublishCloudArtifacts) And $(PublishAsdSodbCloudArtifact)">
-						<Property Name="AsdSodbDir" Value="$(RootDir)/$(ProjectPath)/Saved/ASD/SODB"/>
 						<Node Name="$(PlatformAsdSodbCloudArtifactNodeName)" Requires="$(PlatformGenerateSodbNodeName)">
 							<CreateCloudArtifact
 								Name="$(ProjectName)-$(TargetPlatform)-SODB"
@@ -1178,8 +1184,8 @@
 						</Do>
 					</Node>
 
-					<Node Name="$(PlatformAsdPublishNodeName)" Requires="$(PlatformAsdCompileNodeName)">
-						<PublishAsdPsdbs Project="$(TargetProject)" Bucket="$(AsdS3Bucket)" UploadPath="$(AsdUploadPath)" Region="$(AsdS3Region)" CredentialsFile="$(AsdS3CredentialsFile)" CredentialsProfile="$(AsdS3CredentialsProfile)"/>
+					<Node Name="$(PlatformAsdPublishNodeName)" Requires="$(PlatformAsdCompileNodeName);#$(PlatformGenerateSodbNodeName) Files">
+						<PublishAsdPsdbs Project="$(TargetProject)" Bucket="$(AsdS3Bucket)" BuildInfoFile="$(AsdSodbDir)/ASDBuild.json" Region="$(AsdS3Region)" CredentialsFile="$(AsdS3CredentialsFile)" CredentialsProfile="$(AsdS3CredentialsProfile)"/>
 					</Node>
 				</Agent>
 				
