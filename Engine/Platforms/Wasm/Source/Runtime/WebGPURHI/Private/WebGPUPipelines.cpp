@@ -315,6 +315,8 @@ namespace
 	/** The pipeline's full description as one JSON line: what the game needs to recreate it (WebGPUPipelinePrewarm.h) */
 	/** UE59 R5: set by WebGPUPrewarmRenderPipeline around its FindOrCreateRenderPipeline call (executor only) */
 	bool GInRenderPrewarm = false;
+	/** Set with GInRenderPrewarm for an entry with unbound layouts (FWebGPUPrewarmDesc::bUnboundLayouts; executor only) */
+	bool GInUnboundPrewarm = false;
 
 	FString RecordLine(uint32 Key, const FGraphicsPipelineStateInitializer& Init, const FStageGroup (&Groups)[2])
 	{
@@ -481,6 +483,10 @@ namespace
 	std::atomic<int32> GPrewarmVertexMismatch{0};
 	std::atomic<int32> GPrewarmPixelMismatch{0};
 	std::atomic<int32> GPrewarmRebuiltLayouts{0};
+	std::atomic<int32> GPrewarmUnboundQueued{0};    // entries with unbound layouts (PSO cache): queued, created, skipped, drawn
+	std::atomic<int32> GPrewarmUnboundCreated{0};
+	std::atomic<int32> GPrewarmUnboundStorage{0};
+	std::atomic<int32> GPrewarmUnboundDrawn{0};
 
 	WGPUPrimitiveTopology Topology(EPrimitiveType Type)
 	{
@@ -664,6 +670,11 @@ namespace UE::WebGPU
 		// lose a draw to a pipeline still compiling: such draws make their pipeline synchronously, replacing a pending
 		// asynchronous one (whose late result the callback releases)
 		const bool bMustDraw = (GPassMustDraw || GKeptWorkDepth > 0 || GIsAutomationTesting) && !GInRenderPrewarm;
+		if (Cached && Cached->bUnboundPrewarm && !Cached->bDrawn && !GInRenderPrewarm)
+		{
+			Cached->bDrawn = true;   // a draw asked for a pipeline that a PSO cache entry made (ready or still compiling)
+			++GPrewarmUnboundDrawn;
+		}
 		if (Cached && Cached->bPending && bMustDraw)
 		{
 			if (Cached->bWanted)
@@ -678,6 +689,7 @@ namespace UE::WebGPU
 		{
 			FCachedPipeline NewPipeline;
 			NewPipeline.bPrewarm = GInRenderPrewarm;
+			NewPipeline.bUnboundPrewarm = GInRenderPrewarm && GInUnboundPrewarm;
 			NewPipeline.Layouts[0] = Groups[0].Layout ? Groups[0].Layout : EmptyLayout();
 			NewPipeline.Layouts[1] = Groups[1].Layout ? Groups[1].Layout : EmptyLayout();
 			WGPUPipelineLayoutDescriptor LayoutDesc = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
@@ -1086,6 +1098,7 @@ namespace UE::WebGPU
 void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 {
 	++GPrewarmQueued;
+	if (Desc.bUnboundLayouts) { ++GPrewarmUnboundQueued; }
 	// The executor owns the pipeline cache and the pass state: the prewarm runs there with the recorded pass formats and no
 	// bindings, and keeps the shaders and state objects alive until it ran
 	auto Work = [Desc,
@@ -1127,8 +1140,34 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 		}
 		// w177 (w163's review): the layouts made here are labelled with their shader's entry point, as BuildStageGroup's are
 		auto StageEntryPoint = [&](int32 Stage) { const FWebGPUShaderData* Data = Stage ? PSData : VSData; return Data ? FAnsiStringView(Data->EntryPoint) : FAnsiStringView(); };
+		// An entry with unbound layouts (a PSO cache entry): each stage's layout is the one its shader gives with nothing bound.
+		// A storage texture's format comes only from what is bound (the unbound layout has none, which the browser rejects), so
+		// a stage with one skips the entry
+		if (Desc.bUnboundLayouts)
+		{
+			for (const FWebGPUShaderData* Data : { VSData, PSData })
+			{
+				const TConstArrayView<FWebGPUShaderBinding> Bindings = Data ? Data->View.Bindings : TConstArrayView<FWebGPUShaderBinding>();
+				for (const FWebGPUShaderBinding& Binding : Bindings)
+				{
+					if (Binding.Kind == EWebGPUBindingKind::StorageTexture)
+					{
+						++GPrewarmSkipped;
+						++GPrewarmUnboundStorage;
+						return;
+					}
+				}
+			}
+		}
+		for (int32 Stage = 0; Stage < 2 && Desc.bUnboundLayouts; ++Stage)
+		{
+			if (!Groups[Stage].Layout)
+			{
+				Groups[Stage].Layout = LayoutFromEntries(Groups[Stage].Signature, UnboundEntries[Stage], StageEntryPoint(Stage));
+			}
+		}
 		// A stage whose unbound layout differs: the recorded layout, registered under its signature for the later draw
-		for (int32 Stage = 0; Stage < 2; ++Stage)
+		for (int32 Stage = 0; Stage < 2 && !Desc.bUnboundLayouts; ++Stage)
 		{
 			if (Groups[Stage].Signature != Desc.Signatures[Stage] && (Desc.LayoutWords[Stage].Num() || Desc.Signatures[Stage] == 0))
 			{
@@ -1142,7 +1181,7 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 				Groups[Stage].Layout = LayoutFromEntries(Groups[Stage].Signature, UnboundEntries[Stage], StageEntryPoint(Stage));   // the unbound layout is the one recorded
 			}
 		}
-		if (Groups[0].Signature != Desc.Signatures[0] || Groups[1].Signature != Desc.Signatures[1])
+		if (!Desc.bUnboundLayouts && (Groups[0].Signature != Desc.Signatures[0] || Groups[1].Signature != Desc.Signatures[1]))
 		{
 			++GPrewarmSkipped;
 			const bool bVertex = Groups[0].Signature != Desc.Signatures[0];
@@ -1175,9 +1214,15 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 		}
 		const int32 Before = PipelineStats().Created;
 		GInRenderPrewarm = true;
+		GInUnboundPrewarm = Desc.bUnboundLayouts;
 		FCachedPipeline* Made = FindOrCreateRenderPipeline(Desc.Init, VSData, PSData, Groups);
 		GInRenderPrewarm = false;
-		if (PipelineStats().Created != Before) { ++GPrewarmCreated; }
+		GInUnboundPrewarm = false;
+		if (PipelineStats().Created != Before)
+		{
+			++GPrewarmCreated;
+			if (Desc.bUnboundLayouts) { ++GPrewarmUnboundCreated; }
+		}
 		if (Made && Made->bPrewarm && !Made->bPending && !Made->Render)
 		{
 			// a synchronous creation that failed: not kept under the draw's key either
@@ -1322,4 +1367,21 @@ void WebGPUPrewarmStats(int32& OutQueued, int32& OutCreated, int32& OutSkipped)
 	UE_LOGF(LogWebGPU, Display, "WebGPU prewarm: %d queued, %d created, %d skipped (%d without a vertex module, %d vertex and %d pixel layouts differing from the record); %d layouts made from the record; at most %d in flight (r.WebGPU.PrewarmMaxInFlight %d)",
 		GPrewarmQueued.load(), GPrewarmCreated.load(), GPrewarmSkipped.load(), GPrewarmNoModule.load(), GPrewarmVertexMismatch.load(), GPrewarmPixelMismatch.load(),
 		GPrewarmRebuiltLayouts.load(), GPrewarmInFlightPeak.load(), CVarPrewarmMaxInFlight.GetValueOnAnyThread());
+	if (GPrewarmUnboundQueued.load() > 0)
+	{
+		UE_LOGF(LogWebGPU, Display, "WebGPU prewarm with unbound layouts (PSO cache): %d queued, %d created, %d skipped for a storage texture; %d of the created asked for by a draw so far",
+			GPrewarmUnboundQueued.load(), GPrewarmUnboundCreated.load(), GPrewarmUnboundStorage.load(), GPrewarmUnboundDrawn.load());
+	}
+}
+
+uint32 WebGPUTextureFormatFor(EPixelFormat Format, ETextureCreateFlags Flags)
+{
+	if (Format == PF_Unknown)
+	{
+		return uint32(WGPUTextureFormat_Undefined);
+	}
+	// As texture creation picks it (WebGPUResources.cpp): the sRGB format when the flags ask for it and the format has one
+	const FWebGPUFormatInfo& Info = WebGPUGetFormat(Format);
+	const bool bSRGB = EnumHasAnyFlags(Flags, TexCreate_SRGB) && Info.SrgbFormat != WGPUTextureFormat_Undefined;
+	return uint32(bSRGB ? Info.SrgbFormat : Info.Format);
 }

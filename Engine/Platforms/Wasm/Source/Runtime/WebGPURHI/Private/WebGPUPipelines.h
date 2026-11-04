@@ -18,6 +18,8 @@ namespace UE::WebGPU
 		bool bPending = false;   // w163: an async render pipeline still compiling (its draws are skipped)
 		bool bWanted = false;    // w163: a draw was skipped while it compiled (WebGPUWantedRenderPipelines counts these)
 		bool bPrewarm = false;   // UE59 R5: made by the prewarm (a failure leaves the cache instead of blocking the draw)
+		bool bUnboundPrewarm = false;   // made by a prewarm with unbound layouts (a PSO cache entry): counted once a draw uses it
+		bool bDrawn = false;            // a draw has used it (set for bUnboundPrewarm pipelines only)
 	};
 
 	/** The render pipeline for the context's graphics state and pass, from the cache or created now (async: Cached->bPending
