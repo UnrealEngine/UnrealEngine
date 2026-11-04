@@ -27,6 +27,8 @@ struct FWasmPlatformTypes : public FGenericPlatformTypes
 typedef FWasmPlatformTypes FPlatformTypes;
 
 #define WASM_MAX_PATH 4096
+// The shared Unix platform file code (Core/Private/Unix) is compiled for Wasm and sizes its path buffers with this
+#define UNIX_MAX_PATH WASM_MAX_PATH
 
 #define PLATFORM_DESKTOP								0
 // Low-quality lightmaps, as on desktop, iOS and Android: the mobile tier (ES3_1) reads them, and SceneManagement.h compiles
