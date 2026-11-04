@@ -478,7 +478,11 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 
 		const FString MeshNodeUid = MeshNode->GetUniqueID();
 
-		MeshFactoryNode->AddTargetNodeUid(MeshNodeUid);
+		// The same mesh can be processed many times (e.g. once per instance of an ISM component when baking meshes)
+		if (!UniqueMeshUids.Contains(MeshNodeUid))
+		{
+			MeshFactoryNode->AddTargetNodeUid(MeshNodeUid);
+		}
 
 		FTransform CompleteTransform;
 		if (MeshTransformTracker.bAdditionalDataSet)
@@ -583,7 +587,13 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 		if (!bProcessAsSubMesh)
 		{
 			GenericMeshPipeline->AddToAssemblyPartMeshUidToFactoryNodeTable(MeshNodeUid, MeshFactoryNode);
-			MeshNode->AddTargetNodeUid(MeshFactoryNodeUid);
+
+			bool bAlreadyTargetsFactoryNode = false;
+			NodeUidsTargetingFactoryNode.Add(MeshNodeUid, &bAlreadyTargetsFactoryNode);
+			if (!bAlreadyTargetsFactoryNode)
+			{
+				MeshNode->AddTargetNodeUid(MeshFactoryNodeUid);
+			}
 		}
 	}
 	else if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNode))
@@ -657,7 +667,13 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNode(const UInterch
 		}
 
 		GenericMeshPipeline->AddToAssemblyPartMeshUidToFactoryNodeTable(MeshLODContainerNode->GetUniqueID(), MeshFactoryNode);
-		MeshLODContainerNode->AddTargetNodeUid(MeshFactoryNodeUid);
+
+		bool bAlreadyTargetsFactoryNode = false;
+		NodeUidsTargetingFactoryNode.Add(MeshLODContainerNode->GetUniqueID(), &bAlreadyTargetsFactoryNode);
+		if (!bAlreadyTargetsFactoryNode)
+		{
+			MeshLODContainerNode->AddTargetNodeUid(MeshFactoryNodeUid);
+		}
 	}
 	else if (const UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = Cast<UInterchangeInstancedStaticMeshComponentNode>(BaseNode))
 	{

@@ -65,6 +65,7 @@ private:
 	TMap<FString, FString> ExistingSlotMaterialDependencies;
 	TMap<int32, TSet<FString>> ClaimedSlotNamesPerDestinationLOD;
 	TSet<FString> UniqueMeshUids; /*All MeshUids processed (including all LODs).*/
+	TSet<FString> NodeUidsTargetingFactoryNode; /*Nodes that we added MeshFactoryNodeUid to as a target node. Nodes can be processed many times (e.g. once per instance of an ISM component when baking meshes), and AddTargetNodeUid doesn't check for duplicates.*/
 	TMap<int32, int32> OriginalToCompactLODIndexMap;
 
 	bool bCreatingSkeletalMesh = !std::is_same_v<TMeshFactoryType, UInterchangeStaticMeshFactoryNode>;
