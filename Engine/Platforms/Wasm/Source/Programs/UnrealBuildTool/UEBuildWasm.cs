@@ -93,7 +93,7 @@ namespace UnrealBuildTool
 			Target.StaticAllocator = StaticAllocatorType.Ansi;
 			Target.bUsePCHFiles = true;
 			// No automation tests in the browser build (they also assume 64-bit sizes in places)
-			// UE 5.9 enginetest (A15): WasmPlatform.bAutomationTests (-WasmAutomationTests) keeps them, for EngineTest on web
+			// UE 5.9: WasmPlatform.bAutomationTests (-WasmAutomationTests) keeps them, for EngineTest on web
 			if (!Target.WasmPlatform.bAutomationTests)
 			{
 				Target.bForceDisableAutomationTests = true;
