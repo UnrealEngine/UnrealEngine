@@ -7926,7 +7926,7 @@ void RunSubscribeAsync(
 			{
 				FLoreEventUnsubscribedData EventData;
 
-				AsyncTask(ENamedThreads::GameThread, [RepositoryRoot = RepositoryRoot, EventData]() {
+				LoreSourceControlTasks::ExecuteOnGameThread(UE_SOURCE_LOCATION, [RepositoryRoot = RepositoryRoot, EventData]() {
 					if (FLoreSourceControlModule* Module = FLoreSourceControlModule::TryGet())
 					{
 						Module->GetNotification().OnUnsubscribed().Broadcast(RepositoryRoot, EventData);
@@ -7938,7 +7938,7 @@ void RunSubscribeAsync(
 				FLoreEventBranchCreatedData EventData;
 				EventData.Branch = CreatedEvent.GetBranch().ToString();
 
-				AsyncTask(ENamedThreads::GameThread, [RepositoryRoot = RepositoryRoot, EventData]() {
+				LoreSourceControlTasks::ExecuteOnGameThread(UE_SOURCE_LOCATION, [RepositoryRoot = RepositoryRoot, EventData]() {
 					if (FLoreSourceControlModule* Module = FLoreSourceControlModule::TryGet())
 					{
 						Module->GetNotification().OnBranchCreated().Broadcast(RepositoryRoot, EventData);
@@ -7950,7 +7950,7 @@ void RunSubscribeAsync(
 				FLoreEventBranchDeletedData EventData;
 				EventData.Branch = DeletedEvent.GetBranch().ToString();
 
-				AsyncTask(ENamedThreads::GameThread, [RepositoryRoot = RepositoryRoot, EventData]() {
+				LoreSourceControlTasks::ExecuteOnGameThread(UE_SOURCE_LOCATION, [RepositoryRoot = RepositoryRoot, EventData]() {
 					if (FLoreSourceControlModule* Module = FLoreSourceControlModule::TryGet())
 					{
 						Module->GetNotification().OnBranchDeleted().Broadcast(RepositoryRoot, EventData);
@@ -7965,7 +7965,7 @@ void RunSubscribeAsync(
 				EventData.Revision = PushedEvent.GetRevision().ToString();
 				EventData.RevisionNumber = PushedEvent.GetRevisionNumber();
 
-				AsyncTask(ENamedThreads::GameThread, [RepositoryRoot = RepositoryRoot, EventData]() {
+				LoreSourceControlTasks::ExecuteOnGameThread(UE_SOURCE_LOCATION, [RepositoryRoot = RepositoryRoot, EventData]() {
 					if (FLoreSourceControlModule* Module = FLoreSourceControlModule::TryGet())
 					{
 						Module->GetNotification().OnBranchPushed().Broadcast(RepositoryRoot, EventData);
@@ -7986,7 +7986,7 @@ void RunSubscribeAsync(
 					EventData.Resources.Emplace(AbsolutePath);
 				}
 
-				AsyncTask(ENamedThreads::GameThread, [RepositoryRoot = RepositoryRoot, EventData]() {
+				LoreSourceControlTasks::ExecuteOnGameThread(UE_SOURCE_LOCATION, [RepositoryRoot = RepositoryRoot, EventData]() {
 					if (FLoreSourceControlModule* Module = FLoreSourceControlModule::TryGet())
 					{
 						Module->GetNotification().OnResourceLocked().Broadcast(RepositoryRoot, EventData);
@@ -8007,7 +8007,7 @@ void RunSubscribeAsync(
 					EventData.Resources.Add(AbsolutePath);
 				}
 
-				AsyncTask(ENamedThreads::GameThread, [RepositoryRoot = RepositoryRoot, EventData]() {
+				LoreSourceControlTasks::ExecuteOnGameThread(UE_SOURCE_LOCATION, [RepositoryRoot = RepositoryRoot, EventData]() {
 					if (FLoreSourceControlModule* Module = FLoreSourceControlModule::TryGet())
 					{
 						Module->GetNotification().OnResourceUnlocked().Broadcast(RepositoryRoot, EventData);
