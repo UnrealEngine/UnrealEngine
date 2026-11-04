@@ -1038,6 +1038,21 @@ public:
 IMPLEMENT_GLOBAL_SHADER(FFilterTranslucentVolumeCS, "/Engine/Private/TranslucentLightingShaders.usf", "FilterTranslucentVolumeCS", SF_Compute);
 
 /** Shader that adds direct lighting contribution from the given light to the current volume lighting cascade. */
+// UE59 web: the per-face 2D shadows of a point or rect light that has no one-pass cube shadow (WebGPU SM5:
+// FProjectedShadowInfo::CubeFaceShadowIndex), indexed by face, for the cube-face permutation of FTranslucentLightingInjectPS
+BEGIN_SHADER_PARAMETER_STRUCT(FTranslucencyVolumeCubeFaceShadowParameters, )
+	SHADER_PARAMETER_ARRAY(FMatrix44f, CubeFaceTranslatedWorldToShadowMatrix, [6])
+	SHADER_PARAMETER_ARRAY(FVector4f, CubeFaceShadowmapMinMax, [6])
+	SHADER_PARAMETER_ARRAY(FVector4f, CubeFaceDepthBias, [6])
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture0)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture1)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture2)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture3)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture4)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture5)
+	SHADER_PARAMETER_SAMPLER(SamplerState, CubeFaceShadowDepthTextureSampler)
+END_SHADER_PARAMETER_STRUCT()
+
 class FTranslucentLightingInjectPS : public FMaterialShader
 {
 	DECLARE_SHADER_TYPE(FTranslucentLightingInjectPS, Material);
@@ -1047,6 +1062,7 @@ class FTranslucentLightingInjectPS : public FMaterialShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrint)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FDeferredLightUniformStruct, DeferredLight)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumeShadowingShaderParameters, VolumeShadowingParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FTranslucencyVolumeCubeFaceShadowParameters, CubeFaceShadowParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMapSamplingParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLightCloudTransmittanceParameters, LightCloudTransmittanceParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAdaptiveVolumetricShadowMapUniformBufferParameters, AVSM)
@@ -1065,13 +1081,15 @@ class FTranslucentLightingInjectPS : public FMaterialShader
 	class FLightFunction		: SHADER_PERMUTATION_BOOL("APPLY_LIGHT_FUNCTION");
 	class FVirtualShadowMap		: SHADER_PERMUTATION_BOOL("VIRTUAL_SHADOW_MAP");
 	class FAdaptiveVolumetricShadowMap : SHADER_PERMUTATION_BOOL("ADAPTIVE_VOLUMETRIC_SHADOW_MAP");
+	class FCubeFaceShadows		: SHADER_PERMUTATION_BOOL("CUBE_FACE_SHADOWS");
 
 	using FPermutationDomain = TShaderPermutationDomain<
 		FRadialAttenuation,
 		FDynamicallyShadowed,
 		FLightFunction,
 		FVirtualShadowMap,
-		FAdaptiveVolumetricShadowMap >;
+		FAdaptiveVolumetricShadowMap,
+		FCubeFaceShadows >;
 
 public:
 
@@ -1097,6 +1115,14 @@ public:
 		}
 
 		if (!DoesPlatformSupportHeterogeneousVolumes(Parameters.Platform) && PermutationVector.Get<FAdaptiveVolumetricShadowMap>() != 0)
+		{
+			return false;
+		}
+
+		// UE59 web: per-face shadows exist only on WebGPU SM5, for local lights; they replace the cube shadow (DYNAMICALLY_SHADOWED)
+		if (PermutationVector.Get<FCubeFaceShadows>()
+			&& (!IsWebGPUSM5ShaderPlatform(Parameters.Platform) || !PermutationVector.Get<FRadialAttenuation>()
+				|| PermutationVector.Get<FDynamicallyShadowed>() || PermutationVector.Get<FVirtualShadowMap>()))
 		{
 			return false;
 		}
@@ -1963,6 +1989,56 @@ static void InjectTranslucencyLightingVolumeBatch(
 }
 
 
+// UE59 web: fills the per-face shadow parameters of a light whose whole-scene shadow is one 2D shadow per cube face (WebGPU SM5);
+// returns false, with every face empty, for any other light (or none) and on every other platform
+static bool SetupTranslucencyVolumeCubeFaceShadowParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisibleLightInfo* VisibleLightInfo, FTranslucencyVolumeCubeFaceShadowParameters& OutParameters)
+{
+	FRDGTextureRef FaceTextures[6] = {};
+	FRDGTextureRef AnyFaceTexture = nullptr;
+	for (int32 FaceIndex = 0; FaceIndex < 6; FaceIndex++)
+	{
+		OutParameters.CubeFaceTranslatedWorldToShadowMatrix[FaceIndex] = FMatrix44f::Identity;
+		// Empty (min > max): no voxel is in a face without a shadow, which leaves it unshadowed
+		OutParameters.CubeFaceShadowmapMinMax[FaceIndex] = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
+		OutParameters.CubeFaceDepthBias[FaceIndex] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+	}
+
+	if (VisibleLightInfo && IsWebGPUSM5ShaderPlatform(View.GetShaderPlatform()))
+	{
+		const FMatrix TranslatedWorldToWorld = FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation());
+		for (const FProjectedShadowInfo* ShadowInfo : VisibleLightInfo->ShadowsToProject)
+		{
+			const int32 FaceIndex = ShadowInfo->CubeFaceShadowIndex;
+			if (ShadowInfo->bAllocated
+				&& ShadowInfo->bWholeSceneShadow
+				&& !ShadowInfo->bRayTracedDistanceField
+				&& (ShadowInfo->DependentView == nullptr || ShadowInfo->DependentView == &View)
+				&& FaceIndex >= 0 && FaceIndex < 6
+				&& FaceTextures[FaceIndex] == nullptr)
+			{
+				FVector4f ShadowmapMinMax;
+				const FMatrix WorldToShadowMatrix = ShadowInfo->GetWorldToShadowMatrix(ShadowmapMinMax);
+				OutParameters.CubeFaceTranslatedWorldToShadowMatrix[FaceIndex] = FMatrix44f(TranslatedWorldToWorld * WorldToShadowMatrix);
+				OutParameters.CubeFaceShadowmapMinMax[FaceIndex] = ShadowmapMinMax;
+				OutParameters.CubeFaceDepthBias[FaceIndex] = FVector4f(ShadowInfo->GetShaderDepthBias(), 0.0f, 0.0f, 0.0f);
+				FaceTextures[FaceIndex] = GraphBuilder.RegisterExternalTexture(ShadowInfo->RenderTargets.DepthTarget);
+				AnyFaceTexture = AnyFaceTexture ? AnyFaceTexture : FaceTextures[FaceIndex];
+			}
+		}
+	}
+
+	// A face without a shadow binds another face's depth texture (never sampled), so that every binding is a shadow depth format
+	FRDGTextureRef FallbackTexture = AnyFaceTexture ? AnyFaceTexture : FRDGSystemTextures::Get(GraphBuilder).Black;
+	OutParameters.CubeFaceShadowDepthTexture0 = FaceTextures[0] ? FaceTextures[0] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture1 = FaceTextures[1] ? FaceTextures[1] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture2 = FaceTextures[2] ? FaceTextures[2] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture3 = FaceTextures[3] ? FaceTextures[3] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture4 = FaceTextures[4] ? FaceTextures[4] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture5 = FaceTextures[5] ? FaceTextures[5] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTextureSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	return AnyFaceTexture != nullptr;
+}
+
 BEGIN_SHADER_PARAMETER_STRUCT(FInjectTranslucentLightArrayParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FTranslucentLightingInjectPS::FParameters, PS)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FVolumetricCloudShadowAOParameters, CloudShadowAO)
@@ -2064,12 +2140,24 @@ void InjectTranslucencyLightingVolume(
 
 				FRDGTextureRef ShadowDepthTexture = nullptr;
 
-				if (InjectionData.ProjectedShadowInfo)
+				auto* PassParameters = GraphBuilder.AllocParameters< FInjectTranslucentLightArrayParameters >();
+
+				// UE59 web: per-face shadows (no cube shadow) are sampled face by face, in one injection of the light, instead of as a cube
+				const FProjectedShadowInfo* ProjectedShadowInfo = InjectionData.ProjectedShadowInfo;
+				const bool bHasCubeFaceShadows = SetupTranslucencyVolumeCubeFaceShadowParameters(GraphBuilder, View,
+					ProjectedShadowInfo && ProjectedShadowInfo->CubeFaceShadowIndex >= 0 && !bDirectionalLight ? &VisibleLightInfo : nullptr,
+					PassParameters->PS.CubeFaceShadowParameters);
+				const bool bCubeFaceShadows = bHasCubeFaceShadows && InjectionData.VirtualShadowMapId == INDEX_NONE;
+				if (bCubeFaceShadows)
 				{
-					ShadowDepthTexture = TryRegisterExternalTexture(GraphBuilder, InjectionData.ProjectedShadowInfo->RenderTargets.DepthTarget);
+					ProjectedShadowInfo = nullptr;
 				}
 
-				auto* PassParameters = GraphBuilder.AllocParameters< FInjectTranslucentLightArrayParameters >();
+				if (ProjectedShadowInfo)
+				{
+					ShadowDepthTexture = TryRegisterExternalTexture(GraphBuilder, ProjectedShadowInfo->RenderTargets.DepthTarget);
+				}
+
 				PassParameters->TransmittanceLutTexture = TransmittanceLutTexture;
 				PassParameters->ShadowDepthTexture = ShadowDepthTexture;
 				PassParameters->CloudShadowAO = CloudShadowAOParameters;
@@ -2097,7 +2185,7 @@ void InjectTranslucencyLightingVolume(
 				*DeferredLightStruct = GetDeferredLightParameters(View, *LightSceneInfo, bUseLightFunctionAtlas, DeferredLightParameterFlags);
 				PassParameters->PS.DeferredLight = GraphBuilder.CreateUniformBuffer(DeferredLightStruct);
 
-				GetVolumeShadowingShaderParameters(GraphBuilder, View, LightSceneInfo, InjectionData.ProjectedShadowInfo, PassParameters->PS.VolumeShadowingParameters);
+				GetVolumeShadowingShaderParameters(GraphBuilder, View, LightSceneInfo, ProjectedShadowInfo, PassParameters->PS.VolumeShadowingParameters);
 
 				PassParameters->PS.VirtualShadowMapId = InjectionData.VirtualShadowMapId;
 				PassParameters->PS.LightFunctionParameters = FLightFunctionSharedParameters::GetLightFunctionSharedParameters(LightSceneInfo, 1.0f);
@@ -2136,11 +2224,11 @@ void InjectTranslucencyLightingVolume(
 					RDG_EVENT_NAME("InjectTranslucencyLightingVolume(VolumeCascade=%d%s%s%s)",
 						VolumeCascadeIndex,
 						InjectionData.VirtualShadowMapId != INDEX_NONE ? TEXT(",VirtualShadowMap") : TEXT(""),
-						InjectionData.ProjectedShadowInfo != nullptr ? TEXT(",ShadowMap") : TEXT(""),
+						bCubeFaceShadows ? TEXT(",CubeFaceShadowMaps") : (InjectionData.ProjectedShadowInfo != nullptr ? TEXT(",ShadowMap") : TEXT("")),
 						InjectionData.bApplyLightFunction ? TEXT(",LightFunction") : TEXT("")),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					[PassParameters, VertexShader, GeometryShader, &View, &Renderer, &InjectionData, LightSceneInfo, bDirectionalLight, VolumeBounds, VolumeCascadeIndex, bSliceAtlas, VolumeDim](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					[PassParameters, VertexShader, GeometryShader, &View, &Renderer, &InjectionData, LightSceneInfo, bDirectionalLight, VolumeBounds, VolumeCascadeIndex, bSliceAtlas, VolumeDim, bCubeFaceShadows](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					FGraphicsPipelineStateInitializer GraphicsPSOInit;
 
@@ -2149,7 +2237,7 @@ void InjectTranslucencyLightingVolume(
 					const FMaterialShaderMap* MaterialShaderMap = Material.GetRenderingThreadShaderMap();
 
 					const bool bUseVSM = InjectionData.VirtualShadowMapId != INDEX_NONE;
-					bool bDynamicShadow = InjectionData.ProjectedShadowInfo != nullptr;
+					bool bDynamicShadow = InjectionData.ProjectedShadowInfo != nullptr && !bCubeFaceShadows;
 
 					if (CVarTranslucencyLightingVolumeInjectDirectionalLightCSM.GetValueOnRenderThread() <= 0 && bDirectionalLight)
 					{
@@ -2162,6 +2250,7 @@ void InjectTranslucencyLightingVolume(
 					PermutationVector.Set< FTranslucentLightingInjectPS::FLightFunction >(InjectionData.bApplyLightFunction);
 					PermutationVector.Set< FTranslucentLightingInjectPS::FVirtualShadowMap >(bUseVSM);
 					PermutationVector.Set< FTranslucentLightingInjectPS::FAdaptiveVolumetricShadowMap >(InjectionData.bUseAdaptiveVolumetricShadowMap);
+					PermutationVector.Set< FTranslucentLightingInjectPS::FCubeFaceShadows >(bCubeFaceShadows);
 
 					auto PixelShader = MaterialShaderMap->GetShader< FTranslucentLightingInjectPS >( PermutationVector );
 
