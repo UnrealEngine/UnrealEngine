@@ -34,31 +34,21 @@ TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
 // Reads a StableNames name section from the reader and returns the interned names.
 TArray<FSensitiveName> ReadStableNames(FByteReader& It);
 
-bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FStructId> LoadStructIds, const FCustomBindings& Customs);
-
 ////////////////////////////////////////////////////////////////////////////////
 
 // This object represents a FUObjectPacket decoded against the running process: the saved names are
 // interned and the saved (StableNames) schemas are validated, translated and mounted.
 class FUObjectBatch
 {
+	UE_NONCOPYABLE(FUObjectBatch);
 public:
 	// Borrows Packet only during construction (to read names/schemas); retains no view into the packet
 	// buffer afterwards.
 	FUObjectBatch(const FUObjectPacket& Packet, TPair<FSensitiveName, FSensitiveName> RemapNames);
-	FUObjectBatch(FUObjectBatch&& Other);
 	~FUObjectBatch();
-
-	const FSchemaBatch& GetTranslatedSchemas() const { return *TranslatedSchemas; }
-	TConstArrayView<FStructId> GetLoadStructIds() const { return LoadStructIds; }
-	FSchemaBatchId GetMountedBatch() const { return MountedBatch; }
 
 private:
 	friend class FLinkerBatchLoader;
-
-	FUObjectBatch(const FUObjectBatch&) = delete;
-	FUObjectBatch& operator = (const FUObjectBatch&) = delete;
-	FUObjectBatch& operator = (FUObjectBatch&&) = delete;
 
 	TArray<FSensitiveName>		Names;
 	const FSchemaBatch*			TranslatedSchemas = nullptr;
@@ -72,9 +62,9 @@ private:
 class FLinkerBatchLoader
 {
 public:
-	// Packet must outlive this loader: the decoded Objects/DefaultInstanceViews/PropertyBagViews are byte views into it.
-	FLinkerBatchLoader(FLinkerLoad& InLinkerLoad, const FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet);
+	FLinkerBatchLoader(FLinkerLoad& InLinkerLoad, const FCustomBindings& InCustoms, FUObjectPacket&& InPacket, TPair<FSensitiveName, FSensitiveName> NameRemap);
 	~FLinkerBatchLoader();
+	[[nodiscard]] bool MatchSchemas() const;
 	void Prepare();
 	EObjectPayloadType GetObjectPayloadType(int32 ObjectIndex) const { return ObjectPayloadTypes[ObjectIndex]; }
 	void LoadObject(UObject* Dst, int32 ObjectIndex);
@@ -94,6 +84,7 @@ private:
 	FStructView GetStructView(int32 ObjectIndex) const;
 	const FStructView* GetDefaultInstanceView(int32 ObjectIndex) const;
 
+	const FUObjectPacket							Packet;
 	const FUObjectBatch								Batch;
 	FLinkerPropertyBatchLoadState					LoadState;
 	FLinkerPropertyBindings							BatchCustoms;

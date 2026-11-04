@@ -8,7 +8,6 @@
 
 #include "NessBindUECore.h"
 #include "NessUObjectLoad.h"
-#include "NessUObjectPacketInternal.h"
 
 class FArchive;
 class UObject;
@@ -18,29 +17,19 @@ namespace Ness::UE
 
 class FLoadingHooks
 {
+	UE_NONCOPYABLE(FLoadingHooks);
 public:
 	struct FState;
 
 							~FLoadingHooks() = default;
-							FLoadingHooks(FLinkerLoad& Linker, FState&& State, int64 PacketPos=-1);
-							FLoadingHooks(FUObjectPacket InPacket, FState&& State);
-							FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch, FState&& State);
+							FLoadingHooks(FState&& State, int64 PacketPos=-1);
+	[[nodiscard]] bool		MatchSchemas() const;
 	void					Prepare();
 	bool					OnSerializeProperties(FArchive& Archive, UObject* Object);
 	bool					OnSerializeObject(FArchive& Archive, UObject* Object);
 
-	const FUObjectPacket&	GetPacket() const { return Packet; }
-
 private:
-	FUObjectPacket			Packet;
 	FLinkerBatchLoader		BatchLoader;
-
-private:
-							FLoadingHooks() = delete;
-							FLoadingHooks(const FLoadingHooks&) = delete;
-							FLoadingHooks(FLoadingHooks&&) = delete;
-	FLoadingHooks&			operator = (const FLoadingHooks&) = delete;
-	FLoadingHooks&			operator = (FLoadingHooks&&) = delete;
 };
 
 struct FLoadingHooks::FState

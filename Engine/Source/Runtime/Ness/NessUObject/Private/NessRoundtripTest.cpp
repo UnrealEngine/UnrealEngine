@@ -1173,8 +1173,7 @@ FLoadingHooks* FLinkerSandbox::EnsureBegin(UObject* Object)
 		.LinkerLoad = LinkerLoad,
 		.NameRemap = RemapPackageName,
 	};
-	TUniquePtr<FLoadingHooks> NewHooks = MakeUnique<FLoadingHooks>(LinkerLoad, MoveTemp(State), PacketOffset);
-	check(NewHooks->GetPacket().IsValid());
+	TUniquePtr<FLoadingHooks> NewHooks = MakeUnique<FLoadingHooks>(MoveTemp(State), PacketOffset);
 	FLoadingHooks* Hooks = LoadingNessPackages.Add(PackageName, MoveTemp(NewHooks)).Get();
 	Hooks->Prepare();
 	return Hooks;

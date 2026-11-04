@@ -81,7 +81,6 @@ struct FLinkerPropertyBatch
 {
 	template<typename T> using Tag = TId<T>;
 
-	explicit FLinkerPropertyBatch() = default;
 	explicit FLinkerPropertyBatch(FLinkerPropertyBatchSaveState& InSaveState);
 	explicit FLinkerPropertyBatch(FLinkerPropertyBatchLoadState& InLoadState);
 

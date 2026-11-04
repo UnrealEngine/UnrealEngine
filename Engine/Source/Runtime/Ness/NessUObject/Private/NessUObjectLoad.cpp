@@ -51,6 +51,8 @@ static bool IsChildOf(FBindId Base, FStructSchemaHandle SchemaHandle, TConstArra
 
 FUObjectBatch::FUObjectBatch(const FUObjectPacket& Packet, TPair<FSensitiveName, FSensitiveName> RemapNames)
 {
+	check(Packet.IsValid());
+
 	// Intern saved names
 	{
 		FByteReader It(Packet.GetNameStream());
@@ -74,16 +76,6 @@ FUObjectBatch::FUObjectBatch(const FUObjectPacket& Packet, TPair<FSensitiveName,
 	TranslatedSchemas = CreateTranslatedSchemas(*SavedSchemas, RuntimeIds.Translation);
 	MountedBatch = MountReadSchemas(TranslatedSchemas);
 	LoadStructIds = RuntimeIds.Translation.GetStructIds(NumStructSchemas(MountedBatch));
-}
-
-FUObjectBatch::FUObjectBatch(FUObjectBatch&& Other)
-: Names(MoveTemp(Other.Names))
-, TranslatedSchemas(Other.TranslatedSchemas)
-, MountedBatch(Other.MountedBatch)
-, LoadStructIds(MoveTemp(Other.LoadStructIds))
-{
-	// Take ownership of the mount/translated schemas so the moved-from batch doesn't release them
-	Other.TranslatedSchemas = nullptr;
 }
 
 FUObjectBatch::~FUObjectBatch()
@@ -112,7 +104,7 @@ TArray<FSensitiveName> ReadStableNames(FByteReader& It)
 	return Names;
 }
 
-bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FStructId> LoadStructIds, const FCustomBindings& Customs)
+static bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FStructId> LoadStructIds, const FCustomBindings& Customs)
 {
 	// Index the translated types to runtime ids so custom types (e.g. SoftObjectPtr) resolve.
 	TArray<FInnerId> RuntimeIds = IndexAllRuntimeIds(TranslatedSchemas, GIds.Indexer);
@@ -184,8 +176,9 @@ bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FS
 	return Upgrader.MatchSchemas(Declarations, ExclusionFilter);
 }
 
-FLinkerBatchLoader::FLinkerBatchLoader(FLinkerLoad& InLinkerLoad, const FCustomBindings& InCustoms, FUObjectBatch&& InBatch, const FUObjectPacket& Packet)
-: Batch(MoveTemp(InBatch))
+FLinkerBatchLoader::FLinkerBatchLoader(FLinkerLoad& InLinkerLoad, const FCustomBindings& InCustoms, FUObjectPacket&& InPacket, TPair<FSensitiveName, FSensitiveName> NameRemap)
+: Packet(MoveTemp(InPacket))
+, Batch(Packet, NameRemap)
 , LoadState{InLinkerLoad}
 , BatchCustoms(InCustoms, LoadState)
 , Bindings(GUE.Schemas, BatchCustoms.Overlay)
@@ -235,6 +228,11 @@ FLinkerBatchLoader::FLinkerBatchLoader(FLinkerLoad& InLinkerLoad, const FCustomB
 			PropertyBagViews.Add({ { Id, Batch.MountedBatch }, PropertyBagIt });
 		}
 	}
+}
+
+bool FLinkerBatchLoader::MatchSchemas() const
+{
+	return MatchBatchSchemas(*Batch.TranslatedSchemas, Batch.LoadStructIds, BatchCustoms.Overlay);
 }
 
 void FLinkerBatchLoader::Prepare()

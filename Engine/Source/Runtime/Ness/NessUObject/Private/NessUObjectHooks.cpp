@@ -8,6 +8,7 @@
 #include "NessRoundtripTest.h"
 #include "NessUObjectBindings.h"
 #include "NessUObjectLoad.h"
+#include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
 #include "NessUObjectSave.h"
 #include "NessUObjectStatsInternal.h"
@@ -41,26 +42,19 @@ static int32 GetExportIndex(UObject* Object)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FLoadingHooks::FLoadingHooks(FLinkerLoad& Linker, FState&& State, int64 PacketPos)
-: FLoadingHooks(ReadUObjectPacket(Linker, PacketPos), MoveTemp(State))
+FLoadingHooks::FLoadingHooks(FState&& State, int64 PacketPos)
+: BatchLoader(State.LinkerLoad, GUE.Customs, ReadUObjectPacket(State.LinkerLoad, PacketPos), State.NameRemap)
 {
 }
 
-FLoadingHooks::FLoadingHooks(FUObjectPacket InPacket, FState&& State)
-// MoveTemp is just a cast, so InPacket isn't moved until the delegated ctor's init list
-: FLoadingHooks(MoveTemp(InPacket), FUObjectBatch(InPacket, State.NameRemap), MoveTemp(State))
+bool FLoadingHooks::MatchSchemas() const
 {
-}
-
-FLoadingHooks::FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch, FState&& State)
-: Packet(MoveTemp(InPacket))
-, BatchLoader(State.LinkerLoad, GUE.Customs, MoveTemp(InBatch), Packet)
-{
-	GetUObjectLoadStats().NumHookedPackages.fetch_add(1, std::memory_order_relaxed);
+	return BatchLoader.MatchSchemas();
 }
 
 void FLoadingHooks::Prepare()
 {
+	GetUObjectLoadStats().NumHookedPackages.fetch_add(1, std::memory_order_relaxed);
 	BatchLoader.Prepare();
 }
 
@@ -136,6 +130,24 @@ static void EndHooks(UPTRINT Key)
 	DrainBindings();
 }
 
+static bool FindHooks(UPTRINT Key, FLoadingHooks*& OutHooks)
+{
+	FScopeLock Lock(&GHooksMapLock);
+	if (FLoadingHooks** Hooks = GHooksMap.Find(Key))
+	{
+		OutHooks = *Hooks;
+		return true;
+	}
+	return false;
+}
+
+static void PublishHooks(UPTRINT Key, FLoadingHooks* Hooks)
+{
+	FScopeLock Lock(&GHooksMapLock);
+	checkf(!GHooksMap.Contains(Key), TEXT("Hooks published twice for the same linker, a linker is serialized from one thread at a time (see FLinkerLoad::Mutex)"));
+	GHooksMap.Add(Key, Hooks);
+}
+
 void HooksSystemInit()
 {
 #if WITH_EDITOR
@@ -187,20 +199,6 @@ bool ShouldUseHooks(FArchive& Archive, const UObject* Object)
 	return true;
 }
 
-static bool MatchBatchSchemas(FUObjectBatch& Batch, const FUObjectPacket& Packet, FLinkerLoad& Linker)
-{
-	// Check against the same custom-binding overlay the loader will use
-	FLinkerPropertyBindings CheckCustoms(GUE.Customs);
-
-	if (!MatchBatchSchemas(Batch.GetTranslatedSchemas(), Batch.GetLoadStructIds(), CheckCustoms.Overlay))
-	{
-		UE_LOGFMT(LogNessUObject, Warning, "Ness schema mismatch in {Package}; skipping Ness serialization", Linker.LinkerRoot ? Linker.LinkerRoot->GetName() : FString(TEXT("<unknown>")));
-		return false;
-	}
-
-	return true;
-}
-
 static FLoadingHooks* BeginHooks(UPTRINT Key)
 {
 	FLinkerLoad& Linker = *(FLinkerLoad*)Key;
@@ -216,43 +214,38 @@ static FLoadingHooks* BeginHooks(UPTRINT Key)
 	} OneTimeInit;
 
 	FName EmptyName;
-	TPair<FSensitiveName, FSensitiveName> NameRemap{FSensitiveName(EmptyName), FSensitiveName(EmptyName)};
-
-	FUObjectPacket Packet = ReadUObjectPacket(Linker, PacketOffset);
-	// Decode the packet once and reuse it for both the compatibility check and (if it passes) loading.
-	FUObjectBatch Batch(Packet, NameRemap);
-
-	if (!MatchBatchSchemas(Batch, Packet, Linker))
-	{
-		return nullptr;
-	}
-
 	FLoadingHooks::FState State = {
 		.LinkerLoad = Linker,
-		.NameRemap = NameRemap,
+		.NameRemap = {FSensitiveName(EmptyName), FSensitiveName(EmptyName)},
 	};
-	FLoadingHooks* Hooks = new FLoadingHooks(MoveTemp(Packet), MoveTemp(Batch), MoveTemp(State));
-
-	GHooksMap.Add(Key, Hooks);
-	return Hooks;
+	return new FLoadingHooks(MoveTemp(State), PacketOffset);
 }
 
 static FLoadingHooks* FindOrInstallHooks(UPTRINT Key)
 {
-	FScopeLock Lock(&GHooksMapLock);
-
-	if (FLoadingHooks** Lookup = GHooksMap.Find(Key))
+	FLoadingHooks* Hooks = nullptr;
+	if (FindHooks(Key, Hooks))
 	{
-		return *Lookup;
+		return Hooks;
 	}
 
-	FLoadingHooks* Hooks = BeginHooks(Key);
-	Lock.Unlock();
-
-	if (Hooks)
+	Hooks = BeginHooks(Key);
+	if (Hooks == nullptr)
 	{
-		Hooks->Prepare();
+		return nullptr;
 	}
+
+	if (!Hooks->MatchSchemas())
+	{
+		const FLinkerLoad& Linker = *(FLinkerLoad*)Key;
+		UE_LOGFMT(LogNessUObject, Warning, "Ness schema mismatch in {Package}; skipping Ness serialization", Linker.LinkerRoot ? Linker.LinkerRoot->GetName() : FString(TEXT("<unknown>")));
+		PublishHooks(Key, nullptr);
+		delete Hooks;
+		return nullptr;
+	}
+
+	PublishHooks(Key, Hooks);
+	Hooks->Prepare();
 	return Hooks;
 }
 
