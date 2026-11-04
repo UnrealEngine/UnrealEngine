@@ -7,6 +7,7 @@
 #include "Entity.h"
 #include "EntityRegistryLogging.h"
 #include "HAL/IConsoleManager.h"
+#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMVerseClass.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EntityContainer)
@@ -23,16 +24,15 @@ namespace EntityContainer
 		return CastChecked<UVerseClass>(Component->GetClass())->OverridesSceneEventOnReceive();
 	}
 
-	template<class BaseClass>
-	void GetObjectClassHierarchySet(TNotNull<BaseClass*> Object, TSet<TNotNull<UClass*>>& OutClasses)
+	template<class ObjectType, typename VisitorType>
+	void ForEachObjectClass(TNotNull<ObjectType*> Object, VisitorType&& Visitor)
 	{
-		OutClasses.Empty();
 		if (UClass* Class = Object->GetClass())
 		{
 			while (Class)
 			{
-				OutClasses.Add(Class);
-				if (Class != BaseClass::StaticClass())
+				Visitor(Class);
+				if (Class != ObjectType::StaticClass())
 				{
 					Class = Class->GetSuperClass();
 				}
@@ -48,6 +48,38 @@ namespace EntityContainer
 		}
 	}
 }
+
+#if WITH_EDITOR
+FName UEntityContainer::MakeClassKeyName(TNotNull<const UClass*> Class)
+{
+	static const FStringView ReinstPrefix = TEXTVIEW("REINST_");
+	static const FStringView VerseDeadPrefix = ::Verse::Names::GetVerseDeadPrefix();
+	static const int32 MinLen = FMath::Min(ReinstPrefix.Len(), VerseDeadPrefix.Len());
+
+	const FName ClassName = Class->GetFName();
+
+	const FNameEntry* Entry = ClassName.GetDisplayNameEntry();
+	const int32 NameLength = Entry->GetNameLength();
+	if (NameLength > MinLen) // Maybe we could gate this behind smth like CLASS_NewerVersionExists | CLASS_Deprecated, but there are many edge cases.
+	{
+		TCHAR Buffer[NAME_SIZE];
+		Entry->GetName(Buffer);
+		const FStringView PlainName(Buffer, NameLength);
+
+		if (PlainName.StartsWith(ReinstPrefix, ESearchCase::CaseSensitive))
+		{
+			return FName(PlainName.RightChop(ReinstPrefix.Len()), NAME_NO_NUMBER_INTERNAL);
+		}
+		if (PlainName.StartsWith(VerseDeadPrefix, ESearchCase::CaseSensitive))
+		{
+			return FName(PlainName.RightChop(VerseDeadPrefix.Len()), NAME_NO_NUMBER_INTERNAL);
+		}
+	}
+
+	// The prefixed cases cannot recover the original name number, so this case must not do it either.
+	return FName(ClassName, NAME_NO_NUMBER_INTERNAL);
+}
+#endif // WITH_EDITOR
 
 UEntityContainer::~UEntityContainer()
 {
@@ -74,32 +106,27 @@ void UEntityContainer::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize
 
 void UEntityContainer::RegisterEntity(TNotNull<verse::entity*> Entity)
 {
-	TSet<TNotNull<UClass*>> EntityClasses;
-	EntityContainer::GetObjectClassHierarchySet<verse::entity>(Entity, EntityClasses);
-
-	for (UClass* Class : EntityClasses)
+	EntityContainer::ForEachObjectClass<verse::entity>(Entity, [this, Entity](UClass* Class)
 	{
 		EntityTypeToEntitiesMap.FindOrAdd(Class).AddEntity(Entity);
-	}
+	});
 }
 
 void UEntityContainer::UnregisterEntity(TNotNull<verse::entity*> Entity)
 {
-	TSet<TNotNull<UClass*>> EntityClasses;
-	EntityContainer::GetObjectClassHierarchySet<verse::entity>(Entity, EntityClasses);
-
-	for (UClass* Class : EntityClasses)
+	EntityContainer::ForEachObjectClass<verse::entity>(Entity, [this, Entity](UClass* Class)
 	{
-		FEntityContainerElement* ResultElement = EntityTypeToEntitiesMap.Find(Class);
+		const TClassKey<verse::entity> Key(Class);
+		FEntityContainerElement* ResultElement = EntityTypeToEntitiesMap.Find(Key);
 		if (ResultElement != nullptr)
 		{
 			ResultElement->RemoveEntity(Entity);
 			if (ResultElement->IsEmpty())
 			{
-				EntityTypeToEntitiesMap.Remove(Class);
+				EntityTypeToEntitiesMap.Remove(Key);
 			}
 		}
-	}
+	});
 
 	if (EntityContainer::bCacheOnReceiveState)
 	{
@@ -109,13 +136,10 @@ void UEntityContainer::UnregisterEntity(TNotNull<verse::entity*> Entity)
 
 void UEntityContainer::RegisterComponentForEntity(TNotNull<verse::component*> Component, TNotNull<verse::entity*> Entity)
 {
-	TSet<TNotNull<UClass*>> ComponentClasses;
-	EntityContainer::GetObjectClassHierarchySet<verse::component>(Component, ComponentClasses);
-
-	for (UClass* Class : ComponentClasses)
+	EntityContainer::ForEachObjectClass<verse::component>(Component, [this, Entity](UClass* Class)
 	{
 		ComponentTypeToEntitiesMap.FindOrAdd(Class).AddEntity(Entity);
-	}
+	});
 
 	if (EntityContainer::bCacheOnReceiveState)
 	{
@@ -128,22 +152,21 @@ void UEntityContainer::RegisterComponentForEntity(TNotNull<verse::component*> Co
 
 void UEntityContainer::UnregisterComponentForEntity(TNotNull<verse::component*> Component, TNotNull<verse::entity*> Entity)
 {
-	TSet<TNotNull<UClass*>> ComponentClasses;
-	EntityContainer::GetObjectClassHierarchySet<verse::component>(Component, ComponentClasses);
 	const bool bDidComponentImplementOnReceive = EntityContainer::DoesComponentOverrideOnReceiveImpl(Component);
 
-	for (UClass* Class : ComponentClasses)
+	EntityContainer::ForEachObjectClass<verse::component>(Component, [this, Entity](UClass* Class)
 	{
-		FEntityContainerElement* ResultElement = ComponentTypeToEntitiesMap.Find(Class);
+		const TClassKey<verse::component> Key(Class);
+		FEntityContainerElement* ResultElement = ComponentTypeToEntitiesMap.Find(Key);
 		if (ResultElement != nullptr)
 		{
 			ResultElement->RemoveEntity(Entity);
 			if (ResultElement->IsEmpty())
 			{
-				ComponentTypeToEntitiesMap.Remove(Class);
+				ComponentTypeToEntitiesMap.Remove(Key);
 			}
 		}
-	}
+	});
 
 	if (EntityContainer::bCacheOnReceiveState)
 	{

@@ -51,15 +51,15 @@ public:
 
 private:
 #if WITH_EDITOR
+	static FName MakeClassKeyName(TNotNull<const UClass*> Class);
+
 	template<typename BaseClass>
 	struct TClassKey
 	{
 
 		TClassKey(const TSubclassOf<BaseClass> ClassType)
+			: Key(MakeClassKeyName(ClassType.Get()))
 		{
-			FString Name = ClassType.Get()->GetFName().GetPlainNameString();
-			Name.RemoveFromStart(TEXT("REINST_"));
-			Key = *Name;
 		}
 
 		TClassKey(UClass* Class)
