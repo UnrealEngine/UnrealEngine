@@ -29,6 +29,9 @@ typedef FWasmPlatformTypes FPlatformTypes;
 #define WASM_MAX_PATH 4096
 
 #define PLATFORM_DESKTOP								0
+// Low-quality lightmaps, as on desktop, iOS and Android: the mobile tier (ES3_1) reads them, and SceneManagement.h compiles
+// their coefficient scales and adds in only for those platforms by default. Without them every lightmap decoded to black.
+#define ALLOW_LQ_LIGHTMAPS								1
 #define PLATFORM_CAN_SUPPORT_EDITORONLY_DATA			0
 
 #define PLATFORM_SEH_EXCEPTIONS_DISABLED				1
