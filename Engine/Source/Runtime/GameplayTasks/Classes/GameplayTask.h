@@ -236,6 +236,10 @@ public:
 	inline bool IsSimulating() const { return (bIsSimulating != 0); }
 	inline bool IsPausable() const { return (bIsPausable != 0); }
 	inline bool HasOwnerFinished() const {	return (bOwnerFinished != 0); }
+
+	/** Restores a finished pooled task to its construction-time state, except TaskState which stays Finished until InitTask.
+	 *	Overrides must reset every member an activation can change. */
+	GAMEPLAYTASKS_API virtual void ResetForReuse();
 	inline uint8 GetPriority() const { return Priority; }
 	inline bool RequiresPriorityOrResourceManagement() const { return bCaresAboutPriority == true || RequiredResources.IsEmpty() == false || ClaimedResources.IsEmpty() == false; }
 	inline FGameplayResourceSet GetRequiredResources() const { return RequiredResources; }
@@ -291,8 +295,12 @@ public:
 protected:
 	/** End and CleanUp the task - may be called by the task itself or by the task owner if the owner is ending. 
 	 *	IMPORTANT! Do NOT call directly! Call EndTask() or TaskOwnerEnded() 
-	 *	IMPORTANT! When overriding this function make sure to call Super::OnDestroy(bOwnerFinished) as the last thing,
-	 *		since the function internally marks the task as "Pending Kill", and this may interfere with internal BP mechanics
+	 *	Marks the task Finished, then marks it as garbage, unless it's pooled: it then goes back to UGameplayTaskPoolSubsystem
+	 *		(garbage again once the pool is deinitialized) and stays valid, so detect an ended task with IsFinished() or
+	 *		TGameplayTaskHandle, not IsValid().
+	 *	IMPORTANT! When overriding this function, call Super::OnDestroy(bOwnerFinished) last for unpooled tasks, since the garbage
+	 *		marking may interfere with internal BP mechanics. A pooled task may call it first and clean up afterwards: the pool
+	 *		only resets and reuses it on a later frame. Don't start new work on the task after Super returns.
 	 */
 	GAMEPLAYTASKS_API virtual void OnDestroy(bool bInOwnerFinished);
 

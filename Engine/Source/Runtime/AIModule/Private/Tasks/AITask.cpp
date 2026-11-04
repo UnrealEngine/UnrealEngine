@@ -4,6 +4,8 @@
 #include "GameFramework/Pawn.h"
 #include "AIController.h"
 #include "AIResources.h"
+#include "GameplayTaskPoolSubsystem.h"
+#include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AITask)
 
@@ -46,6 +48,21 @@ void UAITask::Activate()
 			// ERROR!
 		}
 	}
+}
+
+void UAITask::ResetForReuse()
+{
+	Super::ResetForReuse();
+	OwnerController = nullptr;
+}
+
+UAITask* UAITask::NewPooledAITask(const UClass& Class, AAIController& AIOwner, IGameplayTaskOwnerInterface& InTaskOwner, FName InstanceName)
+{
+	UGameplayTaskPoolSubsystem* Pool = UWorld::GetSubsystem<UGameplayTaskPoolSubsystem>(AIOwner.GetWorld());
+	UAITask* TaskInstance = Pool ? CastChecked<UAITask>(Pool->AcquireTask(Class)) : NewObject<UAITask>(GetTransientPackage(), &Class);
+	TaskInstance->InstanceName = InstanceName;
+	TaskInstance->InitAITask(AIOwner, InTaskOwner);
+	return TaskInstance;
 }
 
 void UAITask::InitAITask(AAIController& AIOwner, IGameplayTaskOwnerInterface& InTaskOwner, uint8 InPriority)

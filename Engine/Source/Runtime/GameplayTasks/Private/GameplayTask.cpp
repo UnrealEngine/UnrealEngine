@@ -6,6 +6,7 @@
 #include "VisualLogger/VisualLogger.h"
 #include "GameplayTaskResource.h"
 #include "GameplayTasksComponent.h"
+#include "GameplayTaskPoolSubsystem.h"
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "UObject/UObjectMigrationContext.h"
@@ -221,7 +222,39 @@ void UGameplayTask::OnDestroy(bool bInOwnerFinished)
 		TasksPtr->OnGameplayTaskDeactivated(*this);
 	}
 
-	MarkAsGarbage();
+	// Pooled tasks are outered to their pool, which takes them back instead of letting them be marked as garbage
+	UGameplayTaskPoolSubsystem* TaskPool = Cast<UGameplayTaskPoolSubsystem>(GetOuter());
+	if (!TaskPool || !TaskPool->ReleaseTask(*this))
+	{
+		MarkAsGarbage();
+	}
+}
+
+void UGameplayTask::ResetForReuse()
+{
+	ensureMsgf(TaskState == EGameplayTaskState::Finished, TEXT("%s ResetForReuse called on an unfinished task, state: %s"), *GetName(), *GetTaskStateName());
+
+	const UGameplayTask* Defaults = GetDefault<UGameplayTask>(GetClass());
+	InstanceName = NAME_None;
+	Priority = Defaults->Priority;
+	// TaskState stays Finished: it keeps the EndTask/TaskOwnerEnded guards closed for a stale call on a free task, InitTask resets it
+	ResourceOverlapPolicy = Defaults->ResourceOverlapPolicy;
+	bTickingTask = Defaults->bTickingTask;
+	bSimulatedTask = Defaults->bSimulatedTask;
+	bIsSimulating = false;
+	bIsPausable = Defaults->bIsPausable;
+	bCaresAboutPriority = Defaults->bCaresAboutPriority;
+	bOwnedByTasksComponent = false;
+	bClaimRequiredResources = Defaults->bClaimRequiredResources;
+	bOwnerFinished = false;
+	RequiredResources = Defaults->RequiredResources;
+	ClaimedResources = Defaults->ClaimedResources;
+	TaskOwner.Reset();
+	TasksComponent.Reset();
+	ChildTask = nullptr;
+#if WITH_GAMEPLAYTASK_DEBUG
+	DebugDescription.Reset();
+#endif
 }
 
 void UGameplayTask::Serialize(FArchive& Ar)

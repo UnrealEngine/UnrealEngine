@@ -10,9 +10,10 @@
 #include "BehaviorTree/Tasks/BTTask_BlackboardBase.h"
 #include "BehaviorTree/ValueOrBBKey.h"
 #include "NavFilters/NavigationQueryFilter.h"
+#include "GameplayTaskPoolSubsystem.h"
+#include "Tasks/AITask_MoveTo.h"
 #include "BTTask_MoveTo.generated.h"
 
-class UAITask_MoveTo;
 class UBlackboardComponent;
 
 struct FBTMoveToTaskMemory
@@ -23,7 +24,7 @@ struct FBTMoveToTaskMemory
 	FDelegateHandle BBObserverDelegateHandle;
 	FVector PreviousGoalLocation;
 
-	TWeakObjectPtr<UAITask_MoveTo> Task;
+	TGameplayTaskHandle<UAITask_MoveTo> Task;
 
 	uint8 bObserverCanFinishTask : 1;
 };
@@ -112,4 +113,13 @@ protected:
 	
 	/** prepares move task for activation */
 	AIMODULE_API virtual UAITask_MoveTo* PrepareMoveTask(UBehaviorTreeComponent& OwnerComp, UAITask_MoveTo* ExistingTask, FAIMoveRequest& MoveRequest);
+
+	/** Creates the move task, recycled from the AI task pool when BehaviorTree.MoveTo.PoolAITasks is enabled. T must override ResetForReuse for all its state. */
+	template <class T>
+	[[nodiscard]] T* NewBTMoveTask(UBehaviorTreeComponent& OwnerComp)
+	{
+		return ShouldPoolMoveTasks() ? NewPooledBTAITask<T>(OwnerComp) : NewBTAITask<T>(OwnerComp);
+	}
+
+	static AIMODULE_API bool ShouldPoolMoveTasks();
 };

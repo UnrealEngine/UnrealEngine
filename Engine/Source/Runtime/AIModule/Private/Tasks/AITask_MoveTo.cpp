@@ -282,6 +282,24 @@ void UAITask_MoveTo::OnDestroy(bool bInOwnerFinished)
 	Path = nullptr;
 }
 
+void UAITask_MoveTo::ResetForReuse()
+{
+	// Unbind anything registered after OnDestroy, while OwnerController is still set
+	ResetObservers();
+	ResetTimers();
+
+	Super::ResetForReuse();
+
+	MoveRequest = GetDefault<UAITask_MoveTo>(GetClass())->MoveRequest;
+	MoveRequestID = FAIRequestID::InvalidRequest;
+	Path = nullptr;
+	MoveResult = EPathFollowingResult::Invalid;
+	bUseContinuousTracking = false;
+	OnRequestFailed.Clear();
+	OnMoveFinished.Clear();
+	OnMoveTaskFinished.Clear();
+}
+
 void UAITask_MoveTo::OnRequestFinished(FAIRequestID RequestID, const FPathFollowingResult& Result)
 {
 	if (RequestID == MoveRequestID)

@@ -30,6 +30,7 @@ protected:
 	TObjectPtr<AAIController> OwnerController;
 
 	AIMODULE_API virtual void Activate() override;
+	AIMODULE_API virtual void ResetForReuse() override;
 
 public:
 	AIMODULE_API UAITask(const FObjectInitializer& ObjectInitializer);
@@ -84,4 +85,9 @@ public:
 		TaskInstance->InitAITask(AIOwner, InTaskOwner, (uint8)InPriority);
 		return TaskInstance;
 	}
+
+	/** Like NewAITask, but recycles a finished task of the same class from UGameplayTaskPoolSubsystem when possible.
+	 *	Class must override ResetForReuse for all its state. The task goes back to the pool when it ends: keep it in a
+	 *	TGameplayTaskHandle, which nulls itself at that point, not a raw or weak pointer. */
+	[[nodiscard]] static AIMODULE_API UAITask* NewPooledAITask(const UClass& Class, AAIController& AIOwner, IGameplayTaskOwnerInterface& InTaskOwner, FName InstanceName = FName());
 };

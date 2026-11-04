@@ -213,6 +213,14 @@ class UBTNode : public UObject, public IGameplayTaskOwnerInterface
 		return UAITask::NewAITask<T>(Class, *BTComponent.GetAIOwner(), *this, TEXT("Behavior"));
 	}
 
+	template <class T>
+	[[nodiscard]] T* NewPooledBTAITask(UBehaviorTreeComponent& BTComponent)
+	{
+		check(BTComponent.GetAIOwner());
+		bOwnsGameplayTasks = true;
+		return CastChecked<T>(UAITask::NewPooledAITask(*T::StaticClass(), *BTComponent.GetAIOwner(), *this, TEXT("Behavior")));
+	}
+
 	/** node name */
 	UPROPERTY(Category=Description, EditAnywhere, BlueprintReadOnly)
 	FString NodeName;

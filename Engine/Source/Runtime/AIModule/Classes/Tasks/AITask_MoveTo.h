@@ -85,6 +85,7 @@ protected:
 
 	AIMODULE_API virtual void Activate() override;
 	AIMODULE_API virtual void OnDestroy(bool bOwnerFinished) override;
+	AIMODULE_API virtual void ResetForReuse() override;
 
 	AIMODULE_API virtual void Pause() override;
 	AIMODULE_API virtual void Resume() override;

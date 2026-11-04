@@ -11,8 +11,18 @@
 #include "AIController.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "Tasks/AITask_MoveTo.h"
+#include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BTTask_MoveTo)
+
+namespace UE::BehaviorTree::MoveTo::Private
+{
+	static bool bPoolAITasks = false;
+	static FAutoConsoleVariableRef CVarPoolAITasks(
+		TEXT("BehaviorTree.MoveTo.PoolAITasks"),
+		bPoolAITasks,
+		TEXT("Recycle the AITask_MoveTo instances used by MoveTo nodes instead of creating a new UObject per execution."));
+}
 
 UBTTask_MoveTo::UBTTask_MoveTo(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
@@ -164,13 +174,18 @@ EBTNodeResult::Type UBTTask_MoveTo::PerformMoveTask(UBehaviorTreeComponent& Owne
 
 UAITask_MoveTo* UBTTask_MoveTo::PrepareMoveTask(UBehaviorTreeComponent& OwnerComp, UAITask_MoveTo* ExistingTask, FAIMoveRequest& MoveRequest)
 {
-	UAITask_MoveTo* MoveTask = ExistingTask ? ExistingTask : NewBTAITask<UAITask_MoveTo>(OwnerComp);
+	UAITask_MoveTo* MoveTask = ExistingTask ? ExistingTask : NewBTMoveTask<UAITask_MoveTo>(OwnerComp);
 	if (MoveTask)
 	{
 		MoveTask->SetUp(MoveTask->GetAIController(), MoveRequest);
 	}
 
 	return MoveTask;
+}
+
+bool UBTTask_MoveTo::ShouldPoolMoveTasks()
+{
+	return UE::BehaviorTree::MoveTo::Private::bPoolAITasks;
 }
 
 EBlackboardNotificationResult UBTTask_MoveTo::OnBlackboardValueChange(const UBlackboardComponent& Blackboard, FBlackboard::FKey ChangedKeyID)
