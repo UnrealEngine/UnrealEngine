@@ -579,6 +579,17 @@ namespace
 namespace UE::WebGPU
 {
 	bool GPassMustDraw = false;   // WebGPUPipelines.h
+	int32 GKeptWorkDepth = 0;     // WebGPUPipelines.h
+
+	void KeptWorkScopeHook(bool bBegin)
+	{
+		GWebGPUExecutor.Enqueue([bBegin]()
+		{
+			GKeptWorkDepth += bBegin ? 1 : -1;
+			ensureMsgf(GKeptWorkDepth >= 0, TEXT("WebGPU: kept-work scope ended without a begin"));
+			GKeptWorkDepth = FMath::Max(GKeptWorkDepth, 0);
+		});
+	}
 
 	FCachedPipeline* FindOrCreateRenderPipeline(const FGraphicsPipelineStateInitializer& Init, FWebGPUShaderData* VS, FWebGPUShaderData* PS, const FStageGroup (&Groups)[2],
 		WGPUIndexFormat StripIndexFormat)
@@ -649,10 +660,10 @@ namespace UE::WebGPU
 		}
 
 		FCachedPipeline* Cached = Pipelines().Find(Key);
-		// A frame that is kept (an automation screenshot, a sky or reflection capture) must not lose a draw to a pipeline still
-		// compiling: such draws make their pipeline synchronously, replacing a pending asynchronous one (whose late result the
-		// callback releases)
-		const bool bMustDraw = (GPassMustDraw || GIsAutomationTesting) && !GInRenderPrewarm;
+		// A frame that is kept (an automation screenshot, a sky or reflection capture, a scene capture rendered once) must not
+		// lose a draw to a pipeline still compiling: such draws make their pipeline synchronously, replacing a pending
+		// asynchronous one (whose late result the callback releases)
+		const bool bMustDraw = (GPassMustDraw || GKeptWorkDepth > 0 || GIsAutomationTesting) && !GInRenderPrewarm;
 		if (Cached && Cached->bPending && bMustDraw)
 		{
 			if (Cached->bWanted)

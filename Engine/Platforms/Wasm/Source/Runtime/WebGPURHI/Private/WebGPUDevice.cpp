@@ -3,6 +3,7 @@
 
 #include "WebGPUPrivate.h"
 #include "WebGPUPipelinePrewarm.h"
+#include "WebGPUPipelines.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/PlatformProcess.h"
@@ -471,6 +472,7 @@ namespace
 FWebGPUDynamicRHI::FWebGPUDynamicRHI()
 {
 	GWebGPUExecutor.Start();
+	GRHIKeptWorkScopeHook = &UE::WebGPU::KeptWorkScopeHook;   // one-time scene captures draw everything (WebGPUPipelines.h)
 }
 
 void FWebGPUDynamicRHI::RHIGetTextureMemoryStats(FTextureMemoryStats& OutStats)
@@ -885,6 +887,7 @@ void FWebGPUDynamicRHI::PostInit()
 
 void FWebGPUDynamicRHI::Shutdown()
 {
+	GRHIKeptWorkScopeHook = nullptr;
 	RHIBlockUntilGPUIdle();
 	GWebGPUExecutor.EnqueueAndWait([]()
 	{

@@ -1775,6 +1775,8 @@ FRHIPanicEvent& RHIGetPanicDelegate()
 	return RHIPanicEvent;
 }
 
+void (*GRHIKeptWorkScopeHook)(bool bBegin) = nullptr;   // RHI.h; set by the WebGPU RHI
+
 
 
 int32 CalculateMSAASampleArrayIndex(int32 NumSamples, int32 SampleIndex)
