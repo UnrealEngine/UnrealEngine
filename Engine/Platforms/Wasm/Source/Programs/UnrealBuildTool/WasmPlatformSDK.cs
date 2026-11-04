@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 // The Emscripten SDK for Wasm. The installed version comes from
 // <emsdk>/upstream/emscripten/emscripten-version.txt; the valid range is Engine/Platforms/Wasm/Config/Wasm_SDK.json.
-// No machine path. The emsdk root is WASM_EMSDK_ROOT, else EMSDK, else the AutoSDK layout
-// $(UE_SDKS_ROOT)/HostWin64/Wasm/<MainVersion>; when none holds an emsdk, the SDK is invalid and UBT says how to get one.
+// No machine path. The emsdk root is WASM_EMSDK_ROOT, else EMSDK, else the AutoSDK folder
+// $(UE_SDKS_ROOT)/Host<OS>/Wasm/<MainVersion>; when none holds an emsdk, the SDK is invalid and UBT says how to get one.
+// Two AutoSDK layouts are accepted: the emsdk is the version folder itself, or the emsdk is its Emscripten subfolder.
+// When the version folder has a setup hook (setup.bat/setup.sh) and no emsdk is named by WASM_EMSDK_ROOT or EMSDK, the
+// standard AutoSDK flow runs the hook and loads the OutputEnvVars.txt it writes (WASM_EMSDK_ROOT or EMSDK); without a hook
+// the folder is probed directly, the version folder first, then the Emscripten subfolder.
 
 using System;
 using System.IO;
@@ -24,34 +28,102 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static DirectoryReference GetEmsdkRoot()
 		{
+			string Source = "WASM_EMSDK_ROOT";
 			string? Root = Environment.GetEnvironmentVariable("WASM_EMSDK_ROOT");
 			if (String.IsNullOrWhiteSpace(Root))
 			{
+				Source = "EMSDK";
 				Root = Environment.GetEnvironmentVariable("EMSDK");
 			}
 			if (String.IsNullOrWhiteSpace(Root))
 			{
+				Source = "AutoSDK folder";
 				Root = GetAutoSdkEmsdkRoot();
 			}
-			return new DirectoryReference(String.IsNullOrWhiteSpace(Root) ? Path.Combine(Unreal.EngineDirectory.FullName, "Platforms", "Wasm", "NoEmsdk") : Root.Trim());
+			DirectoryReference Result = new DirectoryReference(String.IsNullOrWhiteSpace(Root) ? Path.Combine(Unreal.EngineDirectory.FullName, "Platforms", "Wasm", "NoEmsdk") : Root.Trim());
+			LogEmsdkRootOnce(Result, String.IsNullOrWhiteSpace(Root) ? "none found" : Source);
+			return Result;
 		}
 
 		/// <summary>The emscripten version Wasm_SDK.json names as MainVersion (the AutoSDK folder name)</summary>
 		const string AutoSdkVersion = "6.0.10";
 
+		/// <summary>The subfolder that holds the emsdk in the AutoSDK layout with a setup hook beside the emsdk</summary>
+		const string AutoSdkEmsdkSubfolder = "Emscripten";
+
 		/// <summary>
-		/// $(UE_SDKS_ROOT)/HostWin64/Wasm/(version) (or HostLinux/HostMac) when it holds an emsdk, else null
+		/// $(UE_SDKS_ROOT)/HostWin64/Wasm/(version) (or HostLinux/HostMac), or null when UE_SDKS_ROOT is not set
 		/// </summary>
-		static string? GetAutoSdkEmsdkRoot()
+		static string? GetAutoSdkVersionDir()
 		{
-			string? SdksRoot = Environment.GetEnvironmentVariable("UE_SDKS_ROOT");
+			string? SdksRoot = Environment.GetEnvironmentVariable(SDKRootEnvVar);
 			if (String.IsNullOrWhiteSpace(SdksRoot))
 			{
 				return null;
 			}
 			string Host = OperatingSystem.IsWindows() ? "HostWin64" : (OperatingSystem.IsMacOS() ? "HostMac" : "HostLinux");
-			string Candidate = Path.Combine(SdksRoot.Trim(), Host, "Wasm", AutoSdkVersion);
-			return File.Exists(Path.Combine(Candidate, ".emscripten")) ? Candidate : null;
+			return Path.Combine(SdksRoot.Trim(), Host, "Wasm", AutoSdkVersion);
+		}
+
+		/// <summary>
+		/// The emsdk in the AutoSDK version folder, else null. The version folder itself is preferred when it holds an emsdk;
+		/// otherwise its Emscripten subfolder.
+		/// </summary>
+		static string? GetAutoSdkEmsdkRoot()
+		{
+			string? VersionDir = GetAutoSdkVersionDir();
+			if (VersionDir == null)
+			{
+				return null;
+			}
+			if (File.Exists(Path.Combine(VersionDir, ".emscripten")))
+			{
+				return VersionDir;
+			}
+			string SubfolderDir = Path.Combine(VersionDir, AutoSdkEmsdkSubfolder);
+			return File.Exists(Path.Combine(SubfolderDir, ".emscripten")) ? SubfolderDir : null;
+		}
+
+		/// <summary>
+		/// True when the AutoSDK version folder has the setup hook the AutoSDK system runs (setup.bat on Windows, setup.sh elsewhere)
+		/// </summary>
+		static bool AutoSdkHasSetupHook()
+		{
+			string? VersionDir = GetAutoSdkVersionDir();
+			return VersionDir != null && File.Exists(Path.Combine(VersionDir, OperatingSystem.IsWindows() ? "setup.bat" : "setup.sh"));
+		}
+
+		/// <summary>
+		/// Which AutoSDK layout a root is: the version folder itself, its Emscripten subfolder, or not an AutoSDK folder
+		/// </summary>
+		static string DescribeAutoSdkLayout(DirectoryReference Root)
+		{
+			string? VersionDir = GetAutoSdkVersionDir();
+			if (VersionDir != null)
+			{
+				DirectoryReference Version = new DirectoryReference(VersionDir);
+				if (Root == Version)
+				{
+					return "AutoSDK layout: emsdk in the version folder";
+				}
+				if (Root == DirectoryReference.Combine(Version, AutoSdkEmsdkSubfolder))
+				{
+					return $"AutoSDK layout: emsdk in the {AutoSdkEmsdkSubfolder} subfolder";
+				}
+			}
+			return "not an AutoSDK folder";
+		}
+
+		static string? LoggedEmsdkRoot;
+
+		static void LogEmsdkRootOnce(DirectoryReference Root, string Source)
+		{
+			string Line = $"{Root.FullName} ({Source}; {DescribeAutoSdkLayout(Root)})";
+			if (LoggedEmsdkRoot != Line)
+			{
+				LoggedEmsdkRoot = Line;
+				Log.Logger.LogDebug("Wasm emsdk: {Line}", Line);
+			}
 		}
 
 		/// <summary>
@@ -61,7 +133,7 @@ namespace UnrealBuildTool
 		{
 			return $"Wasm needs emscripten {AutoSdkVersion} (emsdk). Set WASM_EMSDK_ROOT (or EMSDK) to an emsdk folder with "
 				+ $"'emsdk install {AutoSdkVersion}' and 'emsdk activate {AutoSdkVersion}' done, or place it at "
-				+ $"$(UE_SDKS_ROOT)/HostWin64/Wasm/{AutoSdkVersion}. Looked at: {GetEmsdkRoot()}";
+				+ $"$(UE_SDKS_ROOT)/HostWin64/Wasm/{AutoSdkVersion} (or its {AutoSdkEmsdkSubfolder} subfolder). Looked at: {GetEmsdkRoot()}";
 		}
 
 		public static DirectoryReference GetEmscriptenDir() => DirectoryReference.Combine(GetEmsdkRoot(), "upstream", "emscripten");
@@ -119,10 +191,32 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		protected override bool PlatformSupportsAutoSDKs() => false;
+		/// <summary>
+		/// True when the AutoSDK flow sets up the emsdk: the AutoSDK version folder has a setup hook and no emsdk is named by
+		/// WASM_EMSDK_ROOT or EMSDK. Decided once, before the AutoSDK flow changes the environment. Otherwise (a local emsdk, or
+		/// no hooked AutoSDK folder) the platform does not take part in the AutoSDK flow and writes nothing under UE_SDKS_ROOT.
+		/// </summary>
+		static readonly Lazy<bool> bUseAutoSdkHook = new Lazy<bool>(() =>
+			String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WASM_EMSDK_ROOT"))
+			&& String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EMSDK"))
+			&& AutoSdkHasSetupHook());
+
+		protected override bool PlatformSupportsAutoSDKs() => bUseAutoSdkHook.Value;
+
+		/// <summary>The setup hook only writes OutputEnvVars.txt; it needs no elevation</summary>
+		protected override bool DoesHookRequireAdmin(SDKHookType Hook) => false;
 
 		protected override SDKStatus HasRequiredManualSDKInternal()
 		{
+			// A hooked AutoSDK folder is set up by the AutoSDK flow, which exports WASM_EMSDK_ROOT or EMSDK;
+			// until that has run, it does not count as a manual install
+			if (bUseAutoSdkHook.Value
+				&& String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WASM_EMSDK_ROOT"))
+				&& String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EMSDK")))
+			{
+				return SDKStatus.Invalid;
+			}
+
 			string? Version = GetInstalledSDKVersion();
 			bool bLauncherExists = File.Exists(Path.Combine(GetEmscriptenDir().FullName, OperatingSystem.IsWindows() ? "em++.exe" : "em++"))
 				|| File.Exists(Path.Combine(GetEmscriptenDir().FullName, "em++.bat"));
