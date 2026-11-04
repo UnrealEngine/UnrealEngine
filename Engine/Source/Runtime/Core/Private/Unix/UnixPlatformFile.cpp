@@ -1785,49 +1785,60 @@ bool FUnixPlatformFile::CopyFile(const TCHAR* To, const TCHAR* From, EPlatformFi
 
 bool FUnixPlatformFile::CreateDirectoriesFromPath(const TCHAR* Path)
 {
+	const FTCHARToUTF8 Utf8Path(*NormalizeFilename(Path, true));
+
 	// if the file already exists, then directories exist.
 	struct stat FileInfo;
-	if (stat(TCHAR_TO_UTF8(*NormalizeFilename(Path, true)), &FileInfo) != -1)
+	if (stat(Utf8Path.Get(), &FileInfo) != -1)
 	{
 		return true;
 	}
 
-	// convert path to native char string.
-	int32 Len = strlen(TCHAR_TO_UTF8(*NormalizeFilename(Path, true)));
-	char *DirPath = reinterpret_cast<char *>(FMemory::Malloc((Len+2) * sizeof(char)));
-	char *SubPath = reinterpret_cast<char *>(FMemory::Malloc((Len+2) * sizeof(char)));
-	strcpy(DirPath, TCHAR_TO_UTF8(*NormalizeFilename(Path, true)));
-
-	for (int32 i=0; i<Len; ++i)
+	char DirPath[UNIX_MAX_PATH + 1];
+	const int32 Len = Utf8Path.Length();
+	if (Len > UNIX_MAX_PATH)
 	{
-		SubPath[i] = DirPath[i];
+		UE_LOG_UNIX_FILE(Warning, "create dir('%s') failed: path is longer than %d bytes", Utf8Path.Get(), UNIX_MAX_PATH);
+		return false;
+	}
+	FMemory::Memcpy(DirPath, Utf8Path.Get(), Len);
+	DirPath[Len] = 0;
 
-		if (SubPath[i] == '/')
+	// Speed up the common case: if the final directory already exists, skip the mkdir of every directory above it
+	if (char* LastSeparator = strrchr(DirPath, '/'))
+	{
+		if (LastSeparator != DirPath)
 		{
-			SubPath[i+1] = 0;
-
-			if (mkdir(SubPath, 0775) == -1)
+			*LastSeparator = 0;
+			const bool bParentExists = stat(DirPath, &FileInfo) != -1 && S_ISDIR(FileInfo.st_mode);
+			*LastSeparator = '/';
+			if (bParentExists)
 			{
-				int ErrNo = errno;
-
-				// Folder already exists, continue and make sure the rest of the path is created
-				if (ErrNo == EEXIST)
-				{
-					continue;
-				}
-
-				UE_LOG_UNIX_FILE(Warning, "create dir('%s') failed: errno=%d (%s)", SubPath, ErrNo, strerror(ErrNo));
-
-				FMemory::Free(DirPath);
-				FMemory::Free(SubPath);
-
-				return false;
+				return true;
 			}
 		}
 	}
 
-	FMemory::Free(DirPath);
-	FMemory::Free(SubPath);
+	// Create each directory in turn: end the string after each separator, mkdir, then put the next character back
+	for (int32 i = 0; i < Len; ++i)
+	{
+		if (DirPath[i] == '/')
+		{
+			const char NextChar = DirPath[i + 1];
+			DirPath[i + 1] = 0;
+			const int Result = mkdir(DirPath, 0775);
+			const int ErrNo = errno;
+
+			// If mkdir failed for any reason other than the folder already existing, the rest of the path cannot be created
+			if (Result == -1 && ErrNo != EEXIST)
+			{
+				UE_LOG_UNIX_FILE(Warning, "create dir('%s') failed: errno=%d (%s)", DirPath, ErrNo, strerror(ErrNo));
+				return false;
+			}
+			DirPath[i + 1] = NextChar;
+		}
+	}
+
 	return true;
 }
 
