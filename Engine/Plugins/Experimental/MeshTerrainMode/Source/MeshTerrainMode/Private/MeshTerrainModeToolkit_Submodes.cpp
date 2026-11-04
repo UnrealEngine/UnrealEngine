@@ -99,9 +99,17 @@ void FMeshTerrainModeToolkit::MakeSubmodePaletteOverlayWidget()
 	const FMeshTerrainModeManagerCommands& ManagerCommands = FMeshTerrainModeManagerCommands::Get();
 	SubmodePalette->GetSubmodePaletteCommandList()->MapAction(
 		ManagerCommands.OpenMeshPartitionOutliner,
-		FExecuteAction::CreateLambda([]()
+		FExecuteAction::CreateSPLambda(this, [this]()
 		{
-			FGlobalTabmanager::Get()->TryInvokeTab(FTabId("MeshPartitionOutliner"));
+			const TSharedPtr<FTabManager> TabManager = IsHosted() ? GetToolkitHost()->GetTabManager() : nullptr;
+			if (TabManager)
+			{
+				TabManager->TryInvokeTab(FTabId("MeshPartitionOutliner"));
+			}
+			else
+			{
+				FGlobalTabmanager::Get()->TryInvokeTab(FTabId("MeshPartitionOutliner"));
+			}
 		}));
 	SubmodePalette->AddCommand(ManagerCommands.OpenMeshPartitionOutliner);
 
