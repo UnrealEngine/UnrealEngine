@@ -19,17 +19,17 @@ FStylusStrokeProcessor::FStylusStrokeProcessor(TNotNull<SSlateCanvasImpl*> InCan
 {
 }
 
-void FStylusStrokeProcessor::EnsureRegistered()
+bool FStylusStrokeProcessor::EnsureRegistered()
 {
 	if (!FSlateApplication::IsInitialized())
 	{
-		return;
+		return false;
 	}
 
 	const TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(Canvas->AsShared());
 	if (!Window.IsValid())
 	{
-		return;
+		return false;
 	}
 
 	const TSharedPtr<SWindow> PreviousWindow = EventHandler.GetWindow();
@@ -40,6 +40,7 @@ void FStylusStrokeProcessor::EnsureRegistered()
 	{
 		ResetStroke();
 	}
+	return true;
 }
 
 void FStylusStrokeProcessor::Poll()
