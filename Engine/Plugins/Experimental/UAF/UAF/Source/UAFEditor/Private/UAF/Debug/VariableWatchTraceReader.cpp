@@ -12,6 +12,7 @@
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/Model/Frames.h"
 #include "UObject/UnrealType.h"
+#include "Variables/UAFNativeInputVariables.h"
 #endif
 
 namespace UE::UAF::Editor
@@ -24,9 +25,15 @@ namespace Private
 	static FString GetRecordedSetName(const FVariableWatchTraceReader::FRequest& InRequest)
 	{
 		const UObject* Owner = InRequest.Variable.GetObject().Get();
-		if (Owner == nullptr || Owner->IsA<UScriptStruct>())
+		if (Owner == nullptr)
 		{
 			return FString();
+		}
+
+		// Native Input structs have no container, so their members are traced in the struct's Input set
+		if (const UScriptStruct* Struct = Cast<UScriptStruct>(Owner))
+		{
+			return IsNativeInputVariablesStruct(Struct) ? Struct->GetName() + TEXT(" (Input)") : FString();
 		}
 
 		return InRequest.Scope == EUAFVariableScope::Input
