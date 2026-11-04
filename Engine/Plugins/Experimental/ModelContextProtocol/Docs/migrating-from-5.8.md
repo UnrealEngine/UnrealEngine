@@ -11,6 +11,7 @@ lists what changed for anything written against 5.8's MCP (MCP-25). It is 5.9-on
 | auto-start off unless enabled | `bAutoStartServer=True` for editors (`BaseEditorPerProjectUserSettings.ini`) | games and commandlets still never auto-start; pass `-ModelContextProtocolPort=<port>` to each agent editor |
 | `[/Script/ToolsetRegistry.ToolsetRegistrySettings]` in `EditorPerProjectUserSettings` | the same section in `Game` config (checked in, read by cooked games) | the editor warns once when the old file still has values |
 | - | `-ModelContextProtocolPort=auto`, `-ModelContextProtocolToken=off|auto|required`, `-ModelContextProtocolReadOnly` | 5.9 additions (instance records, bearer token, read-only) |
+| no token | `TokenMode=auto` (default): no token on a loopback-only server; the token is required beyond loopback or with `AdditionalAllowedOrigins` | any local process, and any browser page served from localhost, can call the tools; set `[ModelContextProtocol.UE59] TokenMode=required` in Engine ini (or `-ModelContextProtocolToken=required`) to require the token everywhere |
 
 ## Protocol
 

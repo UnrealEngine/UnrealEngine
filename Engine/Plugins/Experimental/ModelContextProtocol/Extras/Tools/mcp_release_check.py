@@ -6,8 +6,9 @@ MCP-14 security baseline) against live editors. Stdlib only. Windows (uses netst
                               [--lan-ip <ip>] [--skip-jsonexport] [--build-py <build.py>]
 
 Starts two editors on the same project with -ModelContextProtocolPort=auto:
-  A: the editor-default auto-start (Auto token mode), DefaultBindAddress=any forced by -ini (the MCP listener must still be
-     loopback-only), -ModelContextProtocolConfigRoot=<out>/cfgA and "GenerateClientConfig All" once the server listens;
+  A: the editor-default auto-start with -ModelContextProtocolToken=required (Auto needs no token on loopback, which the
+     automation test AIAssistant.ModelContextProtocol.UE59.TokenDecision covers), DefaultBindAddress=any forced by -ini (the MCP
+     listener must still be loopback-only), -ModelContextProtocolConfigRoot=<out>/cfgA and "GenerateClientConfig All" once the server listens;
   B: -ModelContextProtocolStartServer -ModelContextProtocolToken=required -ModelContextProtocolReadOnly.
 Then: instance records, 401/token checks, Origin checks, listener addresses, a 200 s execute_python job (start, two
 partial waits, cancel), the generated client configuration (used for real), the stdio bridge across both editors and
@@ -239,7 +240,7 @@ def main():
     lan = a.lan_ip or lan_ip()
     eds = []
     try:
-        A = Editor(a, "A", "-ModelContextProtocolPort=auto -ini:Engine:[HTTPServer.Listeners]:DefaultBindAddress=any "
+        A = Editor(a, "A", "-ModelContextProtocolPort=auto -ModelContextProtocolToken=required -ini:Engine:[HTTPServer.Listeners]:DefaultBindAddress=any "
                    "-ModelContextProtocolConfigRoot=\"%s\"" % cfg_a, gen_config=True)
         eds.append(A)
         pid_a = A.pid()
@@ -265,7 +266,7 @@ def main():
         check("MCP-11", "auto ports differ and lie in 8200-8499", pa != pb and all(8200 <= p <= 8499 for p in (pa, pb)), (pa, pb))
 
         # ---- MCP-14: token, origin, listeners ----
-        check("MCP-14", "default auto-start requires the token (record)", rec_a.get("tokenRequired") is True, rec_a.get("tokenRequired"))
+        check("MCP-14", "auto-start with TokenMode=required requires the token (record)", rec_a.get("tokenRequired") is True, rec_a.get("tokenRequired"))
         noauth = Http(rec_a["mcpUrl"])
         st, body, hdr = noauth.post("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "x", "version": "1"}})
         check("MCP-14", "no token -> 401 + WWW-Authenticate: Bearer", st == 401 and "Bearer" in str(hdr.get("WWW-Authenticate", "")), (st, str(body)[:160]))
@@ -427,7 +428,7 @@ def restart_external(a, A, pid_a, tok, rec_a):
     A.quit()
     gone = not os.path.isfile(os.path.join(ue_mcp_instances.DIR, "%d.json" % pid_a))
     check("MCP-11", "clean quit removes A's machine record", gone, None)
-    A2 = Editor(a, "A2", "-ModelContextProtocolPort=auto")
+    A2 = Editor(a, "A2", "-ModelContextProtocolPort=auto -ModelContextProtocolToken=required")
     p2 = A2.pid()
     r2 = wait_record(p2)
     check("MCP-11", "A restarted by hand serves again (new record)", r2 is not None, r2 and r2.get("mcpUrl"))

@@ -61,7 +61,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="MCP Server")
 	uint32 ServerPortNumber = UE::ModelContextProtocol::DefaultServerPort;
 
-	/** If true, automatically start the server after engine initialization, or when the application requests auto-start if externally managed. */
+	/** If true, automatically start the server after engine initialization, or when the application requests auto-start if externally managed. The server listens on loopback only and, by default, needs no token there: any local process, and any browser page served from localhost, 127.0.0.1 or [::1], can call the editor's tools. To require a bearer token, set [ModelContextProtocol.UE59] TokenMode=required in Engine ini or pass -ModelContextProtocolToken=required. */
 	UPROPERTY(Config, EditAnywhere, Category="MCP Server")
 	bool bAutoStartServer = false;
 
@@ -69,7 +69,7 @@ public:
 	UPROPERTY(Config)
 	bool bAutoStartServerExternallyManaged = false;
 
-	/** Origins accepted in addition to localhost, 127.0.0.1 and [::1], each a bare scheme://host[:port] such as "http://192.168.1.10:3000". The Origin allow-list is what stops a web page reaching this server through DNS rebinding, so every entry here widens that surface. Only loopback origins are verified end to end: a browser applies its own private-network rules on top of CORS when a page from a less private address space reaches this server, and satisfying those is not implemented. */
+	/** Origins accepted in addition to localhost, 127.0.0.1 and [::1], each a bare scheme://host[:port] such as "http://192.168.1.10:3000". The Origin allow-list is what stops a web page reaching this server through DNS rebinding, so every entry here widens that surface. Only loopback origins are verified end to end: a browser applies its own private-network rules on top of CORS when a page from a less private address space reaches this server, and satisfying those is not implemented. With any non-empty entry here, the default token mode requires the bearer token. */
 	UPROPERTY(Config, EditAnywhere, Category="MCP Server")
 	TArray<FString> AdditionalAllowedOrigins;
 
