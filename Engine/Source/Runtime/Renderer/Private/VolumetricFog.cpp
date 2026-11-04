@@ -439,10 +439,10 @@ static bool SetupInjectShadowedLocalLightCommonParameters(
 
 static bool PlatformSupportsShadowedLocalLights(FStaticShaderPlatform Platform)
 {
-	// The separate injection draws through FWriteToBoundingSphereVS into volume slices, which needs a geometry
-	// shader or VS layer output (as TranslucentLighting.cpp requires); without either (WebGPU SM5) those lights take the
-	// unshadowed light-grid path. True on every native platform that renders volumetric fog.
-	if (!RHISupportsGeometryShaders(Platform) && !RHISupportsVertexShaderLayer(Platform))
+	// The separate injection draws through FWriteToBoundingSphereVS into volume slices, which needs a geometry shader, VS layer
+	// output, or one pass per slice (VolumetricFogWritesOneSlicePerPass); without any of them those lights take the unshadowed
+	// light-grid path. True on every platform that renders volumetric fog.
+	if (!RHISupportsGeometryShaders(Platform) && !RHISupportsVertexShaderLayer(Platform) && !VolumetricFogWritesOneSlicePerPass(Platform))
 	{
 		return false;
 	}
@@ -929,6 +929,10 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 	const bool bUseLightFunctionAtlas = LightFunctionAtlas::IsEnabled(View, ELightFunctionAtlasSystem::VolumetricFog);
 	TRDGUniformBufferRef<FLightFunctionAtlasGlobalParameters> LightFunctionAtlasGlobalParameters = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
 
+	// Without a geometry shader or VS layer output, each light is injected one depth slice per pass, each pass with that slice of
+	// the volume as its render target.
+	const bool bOneSlicePerPass = VolumetricFogWritesOneSlicePerPass(View.GetShaderPlatform());
+
 	// Now voxelise all the light we have just gathered.
 	bool bClearExecuted = false;
 	if (LightsToInject.Num() > 0)
@@ -969,6 +973,12 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				const bool bHasTextureBeenCreated = bClearExecuted == true;
 				OutLocalShadowedLightScattering = bHasTextureBeenCreated ? OutLocalShadowedLightScattering : GraphBuilder.CreateTexture(VolumeDesc, TEXT("VolumetricFog.LocalShadowedLightScattering"));				
 
+				if (bOneSlicePerPass && !bClearExecuted)
+				{
+					// A pass clears only its own slice: clear every slice first
+					AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(OutLocalShadowedLightScattering), 0.0f);
+					bClearExecuted = true;
+				}
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(OutLocalShadowedLightScattering, bClearExecuted ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::EClear);
 				bClearExecuted = true;
 
@@ -1000,52 +1010,70 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				// Not many lights cast shadow so that is acceptable (LightRendering is doing the same things).
 				// If light shadow maps woud be in a common resources (atlas, texture array, bindless) we could have a single pass for all the lights.
 				// NOTE: light functions are already in an atlas so they are not a problem.
-				GraphBuilder.AddPass(
-					RDG_EVENT_NAME("ShadowedLights"),
-					PassParameters,
-					ERDGPassFlags::Raster,
-					[PassParameters, &View, this, VertexShader, GeometryShader, PixelShader, VolumeZBounds, LightBounds, VolumetricFogViewGridSize](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				// With bOneSlicePerPass, one pass per depth slice of the light's range, each drawing that slice's instance.
+				const int32 NumSlicePasses = bOneSlicePerPass ? VolumeZBounds.Y - VolumeZBounds.X : 1;
+				for (int32 SlicePassIndex = 0; SlicePassIndex < NumSlicePasses; ++SlicePassIndex)
 				{
-						FGraphicsPipelineStateInitializer GraphicsPSOInit;
-						RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+					FInjectShadowedLocalLightPS::FParameters* SlicePassParameters = PassParameters;
+					FIntPoint SliceZBounds = VolumeZBounds;
+					if (bOneSlicePerPass)
+					{
+						SliceZBounds = FIntPoint(VolumeZBounds.X + SlicePassIndex, VolumeZBounds.X + SlicePassIndex + 1);
+						if (SlicePassIndex > 0)
+						{
+							SlicePassParameters = GraphBuilder.AllocParameters<FInjectShadowedLocalLightPS::FParameters>();
+							*SlicePassParameters = *PassParameters;
+						}
+						SlicePassParameters->RenderTargets[0] = FRenderTargetBinding(OutLocalShadowedLightScattering, ERenderTargetLoadAction::ELoad, 0, SliceZBounds.X);
+					}
 
-						SetupInjectShadowedLocalLightPSO(VertexShader.GetVertexShader(), GeometryShader.GetGeometryShader(), PixelShader.GetPixelShader(), GraphicsPSOInit);
+					GraphBuilder.AddPass(
+						RDG_EVENT_NAME("ShadowedLights"),
+						SlicePassParameters,
+						ERDGPassFlags::Raster,
+						[SlicePassParameters, &View, this, VertexShader, GeometryShader, PixelShader, SliceZBounds, LightBounds, VolumetricFogViewGridSize](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					{
+							FGraphicsPipelineStateInitializer GraphicsPSOInit;
+							RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+
+							SetupInjectShadowedLocalLightPSO(VertexShader.GetVertexShader(), GeometryShader.GetGeometryShader(), PixelShader.GetPixelShader(), GraphicsPSOInit);
 												
-					#if PSO_PRECACHING_VALIDATE
-						if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
-						{
-							static const int32 GlobalPSOCollectorIndex = FGlobalPSOCollectorManager::GetIndex(VolumetricFogGlobalPSOCollectorName);
-							PSOCollectorStats::CheckGlobalGraphicsPipelineStateInCache(GraphicsPSOInit, GlobalPSOCollectorIndex);
-						}
-					#endif // PSO_PRECACHING_VALIDATE
+						#if PSO_PRECACHING_VALIDATE
+							if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
+							{
+								static const int32 GlobalPSOCollectorIndex = FGlobalPSOCollectorManager::GetIndex(VolumetricFogGlobalPSOCollectorName);
+								PSOCollectorStats::CheckGlobalGraphicsPipelineStateInCache(GraphicsPSOInit, GlobalPSOCollectorIndex);
+							}
+						#endif // PSO_PRECACHING_VALIDATE
 
-						SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+							SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
-						SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
+							SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *SlicePassParameters);
 
-						FWriteToBoundingSphereVS::FParameters VSPassParameters;
-						VSPassParameters.MinZ = VolumeZBounds.X;
-						VSPassParameters.ViewSpaceBoundingSphere = FVector4f(FVector4f(View.ViewMatrices.GetWorldToView().TransformPosition(LightBounds.Center)), LightBounds.W); // LWC_TODO: precision loss
-						VSPassParameters.ViewToVolumeClip = FMatrix44f(View.ViewMatrices.ComputeProjectionNoAAMatrix());	// LWC_TODO: Precision loss?
+							FWriteToBoundingSphereVS::FParameters VSPassParameters;
+							VSPassParameters.MinZ = SliceZBounds.X;
+							VSPassParameters.ViewSpaceBoundingSphere = FVector4f(FVector4f(View.ViewMatrices.GetWorldToView().TransformPosition(LightBounds.Center)), LightBounds.W); // LWC_TODO: precision loss
+							VSPassParameters.ViewToVolumeClip = FMatrix44f(View.ViewMatrices.ComputeProjectionNoAAMatrix());	// LWC_TODO: Precision loss?
 
-						VSPassParameters.ClipRatio = GetVolumetricFogFroxelToScreenSVPosRatio(View);
+							VSPassParameters.ClipRatio = GetVolumetricFogFroxelToScreenSVPosRatio(View);
 
-						VSPassParameters.VolumetricFogParameters = PassParameters->Common.VolumetricFogParameters;
-						SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSPassParameters);
+							VSPassParameters.VolumetricFogParameters = SlicePassParameters->Common.VolumetricFogParameters;
+							SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSPassParameters);
 
-						if (GeometryShader.IsValid())
-						{
-							SetShaderParametersLegacyGS(RHICmdList, GeometryShader, VolumeZBounds.X);
-						}
+							if (GeometryShader.IsValid())
+							{
+								SetShaderParametersLegacyGS(RHICmdList, GeometryShader, SliceZBounds.X);
+							}
 
-						// Set the sub region of the texture according to the current dynamic resolution scale.
-						RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, VolumetricFogViewGridSize.X, VolumetricFogViewGridSize.Y, 1.0f);
+							// Set the sub region of the texture according to the current dynamic resolution scale.
+							RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, VolumetricFogViewGridSize.X, VolumetricFogViewGridSize.Y, 1.0f);
 
-						RHICmdList.SetStreamSource(0, GCircleRasterizeVertexBuffer.VertexBufferRHI, 0);
-						const int32 NumInstances = VolumeZBounds.Y - VolumeZBounds.X;
-						const int32 NumTriangles = FCircleRasterizeVertexBuffer::NumVertices - 2;
-						RHICmdList.DrawIndexedPrimitive(GCircleRasterizeIndexBuffer.IndexBufferRHI, 0, 0, FCircleRasterizeVertexBuffer::NumVertices, 0, NumTriangles, NumInstances);
-				});
+							RHICmdList.SetStreamSource(0, GCircleRasterizeVertexBuffer.VertexBufferRHI, 0);
+							const int32 NumInstances = SliceZBounds.Y - SliceZBounds.X;
+							const int32 NumTriangles = FCircleRasterizeVertexBuffer::NumVertices - 2;
+							RHICmdList.DrawIndexedPrimitive(GCircleRasterizeIndexBuffer.IndexBufferRHI, 0, 0, FCircleRasterizeVertexBuffer::NumVertices, 0, NumTriangles, NumInstances);
+					});
+				}
 			}
 		}
 	}
