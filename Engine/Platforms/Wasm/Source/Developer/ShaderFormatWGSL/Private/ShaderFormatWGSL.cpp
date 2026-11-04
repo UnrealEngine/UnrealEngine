@@ -38,7 +38,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogWGSLShaderCompiler, Log, All);
 
 static const FName NAME_SF_WEBGPU_ES3_1(TEXT("SF_WEBGPU_ES3_1"));
 // w177 draft (Docs/Validation/web-desktop-w177): the desktop tier, SP_WEBGPU_SM5, through the same compile path. Every error
-// of an SF_WEBGPU_SM5 shader ends in a stub, and WEBGPU_SWEEP_DIR makes each compile write a sweep record.
+// of an SF_WEBGPU_SM5 shader ends in a stub, except a Tint that cannot run (a compile error in both tiers), and
+// WEBGPU_SWEEP_DIR makes each compile write a sweep record.
 static const FName NAME_SF_WEBGPU_SM5(TEXT("SF_WEBGPU_SM5"));
 
 // Change to recompile every SF_WEBGPU_ES3_1 shader
@@ -49,11 +50,12 @@ static const FName NAME_SF_WEBGPU_SM5(TEXT("SF_WEBGPU_SM5"));
 // "minify rejected" lines keep no absolute paths (cached stubs carried <dawn>\src\tint\... into int-b8's ucas)
 // ...07: storage images without a format get one in both tiers, loop-carried values and vector atomics are retried, texture
 // atomics are named in the stub; ...08: compute shaders over the per-stage storage buffer limit read some read-only arrays
-// through one gathered binding
-static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A000000008");
+// through one gathered binding; ...09: a Tint that cannot run fails the compile instead of making a stub, and stubs keep the
+// shader's parameter map, resource table and resource counts
+static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A000000009");
 // Change to recompile every SF_WEBGPU_SM5 shader (and only those); ...04: dual-source blending slots; ...05: as ES3_1's ...07;
-// ...06: as ES3_1's ...08
-static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A06");
+// ...06: as ES3_1's ...08; ...07: as ES3_1's ...09
+static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A07");
 
 namespace WGSL
 {
@@ -72,27 +74,55 @@ namespace WGSL
 		return Frequency == SF_Pixel ? 1u : 0u;
 	}
 
-	/** tint.exe: an override, then the engine binaries, the platform's binaries, the Dawn build's output next to the headers */
-	FString FindTint()
+	/** A Tint executable's file name on this host: tint.exe on Windows, tint elsewhere */
+	FString TintExecutable(const TCHAR* Name)
 	{
-		const FString Override = FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_TINT"));
-		if (!Override.IsEmpty() && FPaths::FileExists(Override))
-		{
-			return Override;
-		}
-		const FString Candidates[] =
-		{
-#if PLATFORM_MAC
-			// Staged next to the engine binaries by the shader format's runtime dependencies
-			FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/Mac/tint")),
-			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Source/ThirdParty/Tint/chromium-8059/bin/Mac/arm64/Release/tint")),
+#if PLATFORM_WINDOWS
+		return FString(Name) + TEXT(".exe");
 #else
-			// Staged next to the engine binaries by the WebGPU module's runtime dependencies
-			FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/Win64/tint.exe")),
-			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Binaries/ThirdParty/WebGPU/Win64/tint.exe")),
-			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Source/ThirdParty/WebGPU/lib/Win64/tint.exe")),
+		return FString(Name);
+#endif
+	}
+
+	/** The places FindTint looks, for this host's binaries folder */
+	TArray<FString> TintCandidates()
+	{
+		const FString Host = FPlatformProcess::GetBinariesSubdirectory();
+		const FString Name = TintExecutable(TEXT("tint"));
+		return {
+			// Staged next to the engine binaries by the runtime dependencies (the WebGPU module's on Windows, the shader
+			// format's on Mac)
+			FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), Host, Name),
+#if PLATFORM_MAC
+			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Source/ThirdParty/Tint/chromium-8059/bin/Mac/arm64/Release"), Name),
+#else
+			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Binaries/ThirdParty/WebGPU"), Host, Name),
+			FPaths::Combine(FPaths::EngineDir(), TEXT("Platforms/Wasm/Source/ThirdParty/WebGPU/lib"), Host, Name),
 #endif
 		};
+	}
+
+	/**
+	 * Tint: an override (WEBGPU_TINT), then the engine binaries, the platform's binaries, the Dawn build's output next to the
+	 * headers, each for this host. An override that names no file finds nothing (it is not replaced by another Tint), so a
+	 * wrong setting is reported instead of hidden. OutWhy says what was looked for when nothing is found.
+	 */
+	FString FindTint(FString* OutWhy = nullptr)
+	{
+		const FString Override = FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_TINT"));
+		if (!Override.IsEmpty())
+		{
+			if (FPaths::FileExists(Override))
+			{
+				return Override;
+			}
+			if (OutWhy)
+			{
+				*OutWhy = FString::Printf(TEXT("WEBGPU_TINT names '%s', which does not exist"), *Override);
+			}
+			return FString();
+		}
+		const TArray<FString> Candidates = TintCandidates();
 		for (const FString& Candidate : Candidates)
 		{
 			if (FPaths::FileExists(Candidate))
@@ -100,10 +130,15 @@ namespace WGSL
 				return FPaths::ConvertRelativePathToFull(Candidate);
 			}
 		}
+		if (OutWhy)
+		{
+			*OutWhy = FString::Printf(TEXT("no %s for this host (%s) in %s; set WEBGPU_TINT to a Tint built for it"),
+				*TintExecutable(TEXT("tint")), FPlatformProcess::GetBinariesSubdirectory(), *FString::Join(Candidates, TEXT(", ")));
+		}
 		return FString();
 	}
 
-	/** An empty module of the stage with the shader's entry point: no bindings, no inputs; pixels come out magenta */
+	/** An empty module of the stage with the shader's entry point: it reads no bindings and no inputs; pixels come out magenta */
 	FString StubSource(EShaderFrequency Frequency, const FString& EntryPoint)
 	{
 		switch (Frequency)
@@ -2020,6 +2055,49 @@ namespace WGSL
 		return bChanged;
 	}
 
+	/**
+	 * Set on this thread when Tint could not do its job for reasons outside the shader: no Tint, a temporary file it cannot
+	 * write, a Tint that does not start, times out, crashes or writes no output (a host without a working Tint, an exhausted
+	 * commit limit). The compile then fails with that reason, in both tiers and never as a stub: a failed compile is not
+	 * cached, so the shader compiles again once Tint runs, and a shader with mandatory parameters is reported as a compile
+	 * error instead of failing to bind them. Reset at the start of each compile.
+	 */
+	thread_local bool GTintUnavailable = false;
+
+	/** Whether a finished Tint run rejected the shader itself: exit code 1 (Tint's error exit), or an internal compiler error,
+	 *  which Tint reports with its text and then aborts (exit code 3 on Windows; on Mac and Linux the abort is a signal, which
+	 *  ExecProcess reports as not launched with code -1, so the text decides). Anything else is a Tint that did not run
+	 *  correctly. */
+	bool TintRejectedShader(bool bLaunched, int32 ReturnCode, const FString& Text)
+	{
+		return ReturnCode != 0 && ReturnCode != -2 && ((bLaunched && ReturnCode == 1) || Text.Contains(TEXT("internal compiler error")));
+	}
+
+	/** A Tint run that did not work, for a compile error: the Tint, how it ended and what it printed */
+	FString DescribeTintRun(const FString& Tint, bool bLaunched, int32 ReturnCode, const FString& Text)
+	{
+		if (!bLaunched)
+		{
+			return FString::Printf(TEXT("'%s' could not be started"), *Tint);
+		}
+		if (ReturnCode == -2)
+		{
+			return FString::Printf(TEXT("'%s': %s"), *Tint, *Text.TrimStartAndEnd());
+		}
+		if (ReturnCode == 0)
+		{
+			return FString::Printf(TEXT("'%s' exited with code 0 but wrote no output. %s"), *Tint, *Text.TrimStartAndEnd().Left(2000));
+		}
+		return FString::Printf(TEXT("'%s' exited with code %d (0x%08X)%s%s"), *Tint, ReturnCode, uint32(ReturnCode),
+			Text.TrimStartAndEnd().IsEmpty() ? TEXT(" and printed nothing") : TEXT(": "), *Text.TrimStartAndEnd().Left(2000));
+	}
+
+	/** The compile error of a Tint that could not run (GTintUnavailable) */
+	FString TintUnavailableError(const FString& Reason)
+	{
+		return FString::Printf(TEXT("WGSL: Tint could not run, so this shader was not translated: %s. The compile fails (no stub is made) and runs again once a working Tint is found (WEBGPU_TINT, and WEBGPU_TINT_SM5 for SF_WEBGPU_SM5)."), *Reason);
+	}
+
 	/** Runs tint.exe; with a timeout (w177: the SM5 sweep, where 32 workers once stalled for hours) a run that takes longer is
 	 *  killed and fails with "Tint timed out", its stdout and stderr read together. Without one, as before: ExecProcess. */
 	bool ExecTint(const FString& Tint, const FString& Args, int32& ReturnCode, FString& StdOut, FString& StdErr, double TimeoutSeconds)
@@ -2149,24 +2227,69 @@ namespace WGSL
 		return Out;
 	}
 
-	FString FindTintSM5();
+	FString FindTintSM5(FString* OutWhy = nullptr);
 	int32 TintHasSubgroupFlag(const FString& Tint);
+
+	/**
+	 * Whether a failed Tint run is the shader's failure rather than the host's: Tint rejected it (TintRejectedShader), or
+	 * Tint crashed on it while the same Tint still runs (its --help answers, TintHasSubgroupFlag; the answer is cached), as
+	 * the desktop tier's Tint does with a stack overflow on some deeply nested modules. A Tint that cannot load or start
+	 * (missing DLLs, an exhausted commit limit), an exit code that is not a crash, a timeout, no output, or a crash of a Tint
+	 * whose --help fails too, are the host's.
+	 */
+	bool TintFailedOnShader(const FString& Tint, bool bLaunched, int32 ReturnCode, const FString& Text)
+	{
+		if (TintRejectedShader(bLaunched, ReturnCode, Text))
+		{
+			return true;
+		}
+		if (ReturnCode == 0 || ReturnCode == -2)
+		{
+			return false;
+		}
+#if PLATFORM_WINDOWS
+		const uint32 Code = uint32(ReturnCode);
+		if (!bLaunched || (Code & 0xC0000000u) != 0xC0000000u
+			|| Code == 0xC0000135u || Code == 0xC0000142u || Code == 0xC0000017u || Code == 0xC000012Du || Code == 0xC0000022u)
+		{
+			return false;
+		}
+#endif
+		// Elsewhere a crash is a signal, which ExecProcess reports as not launched
+		return TintHasSubgroupFlag(Tint) >= 0;
+	}
 
 	/** Parses and validates WGSL text with Tint (a WGSL round trip). UE59 web-8 (BugHawk #9, polish R-6): SF_WEBGPU_SM5 text with
 	 *  the desktop tier's Tint and its --allow-non-uniform-subgroups, as RunTint made it; the mobile Tint rejected the desktop
-	 *  tier's non-uniform wave operations, so its flattened and minified modules were dropped */
+	 *  tier's non-uniform wave operations, so its flattened and minified modules were dropped. A Tint that cannot run sets
+	 *  GTintUnavailable and says why in OutError: the caller fails the compile rather than keep another text. */
 	bool ValidateWgsl(const FString& Wgsl, FString& OutError, double TimeoutSeconds = 0.0, bool bSM5 = false)
 	{
-		const FString Tint = bSM5 ? FindTintSM5() : FindTint();
-		const TCHAR* Subgroups = bSM5 && TintHasSubgroupFlag(Tint) > 0 ? TEXT(" --allow-non-uniform-subgroups true") : TEXT("");
+		FString NotFound;
+		const FString Tint = bSM5 ? FindTintSM5(&NotFound) : FindTint(&NotFound);
+		if (Tint.IsEmpty())
+		{
+			GTintUnavailable = true;
+			OutError = TintUnavailableError(NotFound);
+			return false;
+		}
+		const int32 SubgroupFlag = bSM5 ? TintHasSubgroupFlag(Tint) : 0;
+		if (SubgroupFlag < 0)
+		{
+			GTintUnavailable = true;
+			OutError = TintUnavailableError(FString::Printf(TEXT("'%s' --help did not run (3 attempts)"), *Tint));
+			return false;
+		}
+		const TCHAR* Subgroups = SubgroupFlag > 0 ? TEXT(" --allow-non-uniform-subgroups true") : TEXT("");
 		const FString TempDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPlatformProcess::UserTempDir(), TEXT("UnrealWGSL")));
 		IFileManager::Get().MakeDirectory(*TempDir, true);
 		const FString Base = FPaths::CreateTempFilename(*TempDir, TEXT("wgslcheck"), TEXT(""));
 		const FString InPath = Base + TEXT(".wgsl");
 		const FString OutPath = Base + TEXT("-out.wgsl");
-		if (Tint.IsEmpty() || !FFileHelper::SaveStringToFile(Wgsl, *InPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+		if (!FFileHelper::SaveStringToFile(Wgsl, *InPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 		{
-			OutError = TEXT("cannot run Tint");
+			GTintUnavailable = true;
+			OutError = TintUnavailableError(FString::Printf(TEXT("cannot write '%s'"), *InPath));
 			return false;
 		}
 		int32 ReturnCode = -1;
@@ -2176,7 +2299,16 @@ namespace WGSL
 		IFileManager::Get().Delete(*InPath, false, false, true);
 		IFileManager::Get().Delete(*OutPath, false, false, true);
 		OutError = StdOut + StdErr;
-		return bLaunched && ReturnCode == 0;
+		if (bLaunched && ReturnCode == 0)
+		{
+			return true;
+		}
+		if (!TintFailedOnShader(Tint, bLaunched, ReturnCode, OutError))
+		{
+			GTintUnavailable = true;
+			OutError = TintUnavailableError(DescribeTintRun(Tint, bLaunched, ReturnCode, OutError));
+		}
+		return false;
 	}
 
 	/** w177 sweep: <WEBGPU_SWEEP_DIR>/<format>-<pid>.now names the shader and the step this worker is in (dxc, tint,
@@ -2193,11 +2325,22 @@ namespace WGSL
 			*Input.GenerateShaderName(), *Input.VirtualSourceFilePath), *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	}
 
+	/** What a stub keeps of the shader once its bindings are known: the parameter map stays in the output, with the resource
+	 *  table and the resource counts it goes with, so that every parameter the shader declares binds (a shader with a
+	 *  mandatory parameter cannot load from a stub without it). The stub's module reads none of them. */
+	struct FStubBindings
+	{
+		bool bValid = false;   // set once the parameter map and the resource table are final
+		TArray<uint8> ResourceTable;
+		FShaderCodePackedResourceCounts Counts = {};
+	};
+
 	/** w177 sweep: what one compile produced, for its record */
 	struct FSweepInfo
 	{
 		FString Why;   // the stub's class, empty for a translated shader
 		FString Wgsl;  // the translated module
+		FStubBindings StubBindings;
 	};
 
 	FString JsonEscape(const FString& In)
@@ -2287,23 +2430,28 @@ namespace WGSL
 
 	/**
 	 * UE59 REN-4: the desktop tier's Tint, the one with --allow-non-uniform-subgroups (Tint patch 3): WEBGPU_TINT_SM5,
-	 * then the kit's tint-sm5.exe beside tint.exe (REN-5), then the mobile tier's Tint.
+	 * then the kit's tint-sm5.exe beside tint.exe (REN-5), then the mobile tier's Tint. A WEBGPU_TINT_SM5 that names no file
+	 * finds nothing, as in FindTint.
 	 */
-	FString FindTintSM5()
+	FString FindTintSM5(FString* OutWhy)
 	{
 		const FString Override = FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_TINT_SM5"));
-		if (!Override.IsEmpty() && FPaths::FileExists(Override))
+		if (!Override.IsEmpty())
 		{
-			return Override;
+			if (FPaths::FileExists(Override))
+			{
+				return Override;
+			}
+			if (OutWhy)
+			{
+				*OutWhy = FString::Printf(TEXT("WEBGPU_TINT_SM5 names '%s', which does not exist"), *Override);
+			}
+			return FString();
 		}
-		const FString Tint = FindTint();
-		const FString Beside = Tint.IsEmpty() ? FString() : FPaths::Combine(FPaths::GetPath(Tint), PLATFORM_WINDOWS ? TEXT("tint-sm5.exe") : TEXT("tint-sm5"));
+		const FString Tint = FindTint(OutWhy);
+		const FString Beside = Tint.IsEmpty() ? FString() : FPaths::Combine(FPaths::GetPath(Tint), TintExecutable(TEXT("tint-sm5")));
 		return !Beside.IsEmpty() && FPaths::FileExists(Beside) ? Beside : Tint;
 	}
-
-	/** UE59 R5 (review R2 gpu-3 #1): set on this thread when RunTint could not probe its Tint; the compile then fails without a
-	 *  stub, so nothing reaches the DDC under the normal key and the job is retried */
-	thread_local bool GTintProbeFailed = false;
 
 	/** UE59 REN-4: whether a Tint takes --allow-non-uniform-subgroups (it lists the option in --help): 1 yes, 0 no, -1 the probe
 	 *  failed (no launch, a timeout or no usage text: a commit-limit 0xC0000142, for one). Only answers are cached; a failed probe
@@ -2347,11 +2495,12 @@ namespace WGSL
 	bool RunTint(const FShaderCompilerInput& Input, const TArray<uint32>& Spirv, FString& OutWgsl, FShaderCompilerOutput& Output)
 	{
 		const bool bSM5 = Input.ShaderFormat == NAME_SF_WEBGPU_SM5;
-		const FString Tint = bSM5 ? FindTintSM5() : FindTint();
-		GTintProbeFailed = false;
+		FString NotFound;
+		const FString Tint = bSM5 ? FindTintSM5(&NotFound) : FindTint(&NotFound);
 		if (Tint.IsEmpty())
 		{
-			Output.Errors.Add(FShaderCompilerError(TEXT("WGSL: tint.exe not found (set WEBGPU_TINT, or build Dawn: Tools/Web/build_dawn.ps1)")));
+			GTintUnavailable = true;
+			Output.Errors.Add(FShaderCompilerError(*TintUnavailableError(NotFound)));
 			return false;
 		}
 		const FString TempDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPlatformProcess::UserTempDir(), TEXT("UnrealWGSL")));
@@ -2362,7 +2511,8 @@ namespace WGSL
 		TArrayView<const uint8> Bytes(reinterpret_cast<const uint8*>(Spirv.GetData()), Spirv.Num() * sizeof(uint32));
 		if (!FFileHelper::SaveArrayToFile(Bytes, *SpvPath))
 		{
-			Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("WGSL: cannot write %s"), *SpvPath)));
+			GTintUnavailable = true;
+			Output.Errors.Add(FShaderCompilerError(*TintUnavailableError(FString::Printf(TEXT("cannot write '%s'"), *SpvPath))));
 			return false;
 		}
 		// Derivatives in non-uniform control flow are legal in HLSL; WGSL rejects them unless the module says otherwise
@@ -2372,8 +2522,8 @@ namespace WGSL
 		const int32 SubgroupFlag = bSM5 ? TintHasSubgroupFlag(Tint) : 0;
 		if (SubgroupFlag < 0)
 		{
-			GTintProbeFailed = true;
-			Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("WGSL: could not run %s --help (3 attempts): the SF_WEBGPU_SM5 compile fails so that it is retried"), *Tint)));
+			GTintUnavailable = true;
+			Output.Errors.Add(FShaderCompilerError(*TintUnavailableError(FString::Printf(TEXT("'%s' --help did not run (3 attempts)"), *Tint))));
 			IFileManager::Get().Delete(*SpvPath, false, false, true);
 			return false;
 		}
@@ -2383,9 +2533,15 @@ namespace WGSL
 		FString StdOut, StdErr;
 		const bool bLaunched = ExecTint(Tint, Args, ReturnCode, StdOut, StdErr, TintTimeoutFor(Input));
 		const bool bOk = bLaunched && ReturnCode == 0 && FFileHelper::LoadFileToString(OutWgsl, *WgslPath);
-		if (!bOk)
+		if (!bOk && TintFailedOnShader(Tint, bLaunched, ReturnCode, StdOut + StdErr))
 		{
+			// Tint rejected or crashed on the module: its error text, for the caller's rewrites and retries (or a stub)
 			Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("WGSL: Tint failed (%d): %s%s"), ReturnCode, *StdOut, *StdErr)));
+		}
+		else if (!bOk)
+		{
+			GTintUnavailable = true;
+			Output.Errors.Add(FShaderCompilerError(*TintUnavailableError(DescribeTintRun(Tint, bLaunched, ReturnCode, StdOut + StdErr))));
 		}
 		if (Input.DumpDebugInfoEnabled())
 		{
@@ -2431,7 +2587,10 @@ void ModifyWGSLCompilerInput(FShaderCompilerInput& Input)
 }
 
 /** Replaces a failed compile with an empty stub of its stage; the errors from FirstError0 on become warnings naming the class */
-static void FinishWGSLStub(const FShaderCompilerInput& Input, FShaderCompilerOutput& Output, EShaderFrequency Frequency, int32 FirstError0, const TCHAR* Why)
+/** Bindings: once the shader's parameter map is final (WGSL::FStubBindings), the stub keeps it with its resource table and
+ *  counts, so every declared parameter binds; before that (DXC or reflection failed) it has none. */
+static void FinishWGSLStub(const FShaderCompilerInput& Input, FShaderCompilerOutput& Output, EShaderFrequency Frequency, int32 FirstError0, const TCHAR* Why,
+	const WGSL::FStubBindings& Bindings)
 {
 	for (int32 Index = FirstError0; Index < Output.Errors.Num(); ++Index)
 	{
@@ -2451,15 +2610,22 @@ static void FinishWGSLStub(const FShaderCompilerInput& Input, FShaderCompilerOut
 	}
 	const FTCHARToUTF8 WgslUtf8(*Wgsl);
 	const FTCHARToUTF8 EntryUtf8(*Input.EntryPointName);
+	// No binding table: the module reads nothing, so the RHI binds nothing. The resource table goes with the kept parameter map.
+	const uint32 WorkgroupSize[3] = { 1, 1, 1 };
 	TArray<uint8> Container = WebGPUWriteShaderCode(WGSL::StageOf(Frequency), {}, {},
-		FAnsiStringView(EntryUtf8.Get(), EntryUtf8.Length()), FAnsiStringView(WgslUtf8.Get(), WgslUtf8.Length()));
+		FAnsiStringView(EntryUtf8.Get(), EntryUtf8.Length()), FAnsiStringView(WgslUtf8.Get(), WgslUtf8.Length()), WorkgroupSize,
+		Bindings.bValid ? TConstArrayView<uint8>(Bindings.ResourceTable) : TConstArrayView<uint8>());
 	Container[offsetof(FWebGPUShaderHeader, Pad)] = 1;
-	Output.ParameterMap = FShaderParameterMap();
+	if (!Bindings.bValid)
+	{
+		// A partial map (resources not yet moved into the resource table) would leave parameters no shader binds
+		Output.ParameterMap = FShaderParameterMap();
+	}
 	// UE59 (review R2, sm5-l43 #2): the SM5 fallback can run after the real container, its optional data and the validation
 	// block were written (a failure in ValidateShaderParameterTypes): start from an empty code, so the stub is the only one
 	Output.ShaderCode = FShaderCode();
 	Output.ShaderCode.GetWriteAccess().Append(Container);
-	Output.ShaderCode.AddOptionalData(FShaderCodePackedResourceCounts{});
+	Output.ShaderCode.AddOptionalData(Bindings.bValid ? Bindings.Counts : FShaderCodePackedResourceCounts{});
 	Output.Target = Input.Target;
 	Output.bSucceeded = true;
 	Output.SerializeShaderCodeValidation();
@@ -2500,11 +2666,12 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	// the rewrite above collides, a desktop-only permutation): unless WEBGPU_NO_STUB_SHADERS is set, it compiles to an empty
 	// stub of its stage, so that the global shader map (fatal on any error) and the materials still load. Its errors become
 	// warnings naming the shader; the header marks the stub and the RHI logs each one it creates. The sweep lists them.
+	// Only the shader's own failures are stubs: a Tint that cannot run (WGSL::GTintUnavailable) fails the compile.
 	const bool bAllowStubs = FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_NO_STUB_SHADERS")).IsEmpty();
 	auto FinishAsStub = [&Input, &Output, &Sweep, Frequency](int32 FirstError0, const TCHAR* Why)
 	{
 		Sweep.Why = Why;
-		FinishWGSLStub(Input, Output, Frequency, FirstError0, Why);
+		FinishWGSLStub(Input, Output, Frequency, FirstError0, Why, Sweep.StubBindings);
 	};
 
 	// HLSL to SPIR-V
@@ -2735,6 +2902,16 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	FShaderResourceTable ResourceTable;
 	UE::ShaderCompilerCommon::BuildShaderResourceTable(CompilerSRT, ResourceTable);
 	CullGlobalUniformBuffers(Input.Environment.UniformBufferMap, Output.ParameterMap);
+	// From here on the parameter map is final: a stub made below keeps it (FinishWGSLStub)
+	{
+		FMemoryWriter Ar(Sweep.StubBindings.ResourceTable);
+		Ar << ResourceTable;
+		Sweep.StubBindings.Counts.NumSamplers = uint8(NumSamplers);
+		Sweep.StubBindings.Counts.NumSRVs = uint8(NumSRVs);
+		Sweep.StubBindings.Counts.NumCBs = uint8(NumCBs);
+		Sweep.StubBindings.Counts.NumUAVs = uint8(NumUAVs);
+		Sweep.StubBindings.bValid = true;
+	}
 
 	// Vertex inputs and workgroup size
 	TArray<FWebGPUVertexInput> VertexInputs;
@@ -2826,9 +3003,13 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 				Output.Errors.Add(FShaderCompilerError(TEXT("warning: WGSL: constant operands read from private variables (Tint rejected a constant expression)")));
 				bTranslated = true;
 			}
+			else if (WGSL::GTintUnavailable)
+			{
+				Output.Errors.Append(Retry.Errors);   // the reason Tint could not run
+			}
 		}
 	}
-	if (!bTranslated && !WGSL::GTintProbeFailed && Output.Errors.Num() > ErrorsBeforeTint)
+	if (!bTranslated && !WGSL::GTintUnavailable && Output.Errors.Num() > ErrorsBeforeTint)
 	{
 		// Internal compiler errors of Tint's SPIR-V reader that a rewrite of the module avoids (CarryLoopValuesThroughVariables,
 		// ScalarizeAtomicVectorBuffers): once more with each rewrite the latest error asks for, each at most once
@@ -2862,6 +3043,11 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 				}
 				bTranslated = true;
 			}
+			else if (WGSL::GTintUnavailable)
+			{
+				Output.Errors.Append(Retry.Errors);   // the reason Tint could not run
+				break;
+			}
 			else
 			{
 				LastError = Retry.Errors.Num() ? Retry.Errors.Last().StrippedErrorMessage : FString();
@@ -2870,7 +3056,9 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	}
 	if (!bTranslated)
 	{
-		if (bAllowStubs && !WGSL::GTintProbeFailed)   // UE59 R5: a failed Tint probe is an error to retry, never a stub
+		// Tint read the module and rejected it: a stub. A Tint that could not run is a compile error to retry,
+		// never a stub (UE59 R5 for a failed probe; now for every reason).
+		if (bAllowStubs && !WGSL::GTintUnavailable)
 		{
 			FinishAsStub(ErrorsBeforeTint, TEXT("Tint cannot translate this shader"));
 		}
@@ -2885,6 +3073,11 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 			if (WGSL::ValidateWgsl(Flat, Error, WGSL::TintTimeoutFor(Input), Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
 			{
 				Wgsl = MoveTemp(Flat);
+			}
+			else if (WGSL::GTintUnavailable)
+			{
+				Output.Errors.Add(FShaderCompilerError(*Error));
+				return 0;
 			}
 			else
 			{
@@ -2987,6 +3180,11 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 				Table = MoveTemp(GatheredTable);
 				Output.Errors.Add(FShaderCompilerError(*(TEXT("warning: WGSL: ") + Why)));
 			}
+			else if (WGSL::GTintUnavailable)
+			{
+				Output.Errors.Add(FShaderCompilerError(*Error));   // not a result to cache: the compile fails
+				return 0;
+			}
 			else
 			{
 				Output.Errors.Add(FShaderCompilerError(*(TEXT("warning: WGSL: gathering the read-only storage buffers broke the shader, so the RHI skips it on devices with 16 per stage: ") + Error.Left(400))));
@@ -3011,6 +3209,11 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 		if (WGSL::ValidateWgsl(Small, MinifyError, 0.0, Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
 		{
 			Wgsl = MoveTemp(Small);
+		}
+		else if (WGSL::GTintUnavailable)
+		{
+			Output.Errors.Add(FShaderCompilerError(*MinifyError));   // not a result to cache: the compile fails
+			return 0;
 		}
 		else
 		{
@@ -3086,18 +3289,20 @@ void CompileWGSLShader(const FShaderCompilerInput& Input, const FShaderPreproces
 	// The caller has already added the preprocessor's warnings: the looped variant keeps them
 	const TArray<FShaderCompilerError> PriorErrors = Output.Errors;
 	WGSL::FSweepInfo Sweep;
+	WGSL::GTintUnavailable = false;
 	WGSL::SweepStage(Input, TEXT("parse"));
 	const int32 Bytes = CompileWGSLShaderFrom(Input, Source, Output, Sweep);
 	ON_SCOPE_EXIT
 	{
 		// w177 draft: an SF_WEBGPU_SM5 shader never fails the global shader map (the sweep compiles all of them); the errors that
-		// have no stub class above (bindings, reflection, the WGSL declarations, a stage WebGPU lacks) end in one too
-		if (Input.ShaderFormat == NAME_SF_WEBGPU_SM5 && !Output.bSucceeded && !WGSL::GTintProbeFailed
+		// have no stub class above (bindings, reflection, the WGSL declarations, a stage WebGPU lacks) end in one too. A Tint
+		// that could not run stays a compile error.
+		if (Input.ShaderFormat == NAME_SF_WEBGPU_SM5 && !Output.bSucceeded && !WGSL::GTintUnavailable
 			&& FPlatformMisc::GetEnvironmentVariable(TEXT("WEBGPU_NO_STUB_SHADERS")).IsEmpty())
 		{
 			Sweep.Why = TEXT("other error");
 			Sweep.Wgsl.Reset();
-			FinishWGSLStub(Input, Output, static_cast<EShaderFrequency>(Input.Target.Frequency), PriorErrors.Num(), *Sweep.Why);
+			FinishWGSLStub(Input, Output, static_cast<EShaderFrequency>(Input.Target.Frequency), PriorErrors.Num(), *Sweep.Why, Sweep.StubBindings);
 		}
 		WGSL::WriteSweepRecord(Input, Output, Sweep);
 	};
@@ -3122,6 +3327,12 @@ void CompileWGSLShader(const FShaderCompilerInput& Input, const FShaderPreproces
 				LoopedOutput.ModifiedShaderSource = Looped;
 			}
 			LoopedOutput.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("warning: WGSL: %d bytes unrolled, %d with its loops kept: the looped variant is used"), Bytes, LoopedBytes)));
+			Output = MoveTemp(LoopedOutput);
+			Sweep = MoveTemp(LoopedSweep);
+		}
+		else if (WGSL::GTintUnavailable)
+		{
+			// Which variant is kept must not depend on whether Tint ran: the compile fails with the looped variant's reason
 			Output = MoveTemp(LoopedOutput);
 			Sweep = MoveTemp(LoopedSweep);
 		}
