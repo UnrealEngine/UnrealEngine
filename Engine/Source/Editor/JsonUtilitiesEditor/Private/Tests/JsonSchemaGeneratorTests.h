@@ -353,6 +353,7 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 	 * @param RotatorParam TestRotatorDesc
 	 * @param VectorParam TestVectorDesc
 	 * @param EmptyStringParam TestEmptyStringDesc
+	 * @param ByteEnumParam TestByteEnumDesc
 	 * @return TestReturnDesc
 	 */
 	UFUNCTION(BlueprintCallable, Category="Main")
@@ -361,11 +362,13 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 		const FString& StringParam = "foo", const FName& NameParam = FName("bar"), const UObject* ObjectParam = nullptr,
 		FLinearColor LinearColorParam = FLinearColor(0.1f, 0.2f, 0.3f, 0.4f), FColor ColorParam = FColor(10, 20, 30, 40),
 		FRotator RotatorParam = FRotator(20, 10, 30), FVector VectorParam = FVector(1.f, 2.f, 3.f),
-		const FString& EmptyStringParam = "")
+		const FString& EmptyStringParam = "",
+		TEnumAsByte<EJsonSchemaGeneratorFakeByteEnum::Type> ByteEnumParam = EJsonSchemaGeneratorFakeByteEnum::One)
 	{
 		// This function is for testing schema generation for a function with
 		// simpler parameters. EmptyStringParam covers a parameter whose declared default is the empty
 		// string, which must still be treated as optional (not required) and carry a "default" of "".
+		// ByteEnumParam's default is an entry name on an FByteProperty, as Python enums' are.
 		return 0.0f;
 	}
 

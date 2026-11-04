@@ -538,61 +538,45 @@ namespace UE::JsonSchema::Metadata
 				}
 			}
 
-			if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+			if (const UEnum* Enum = GetSchemaPropertyEnum(Property))
 			{
-				if (const UEnum* Enum = EnumProperty->GetEnum())
+				// The default names its entry by value or by name; either way, emit the authored name the
+				// schema's enum values use.
+				int64 Value = 0;
+				const int32 Index = LexTryParseString(Value, *ParameterDefaultString)
+					? Enum->GetIndexByValue(Value)
+					: Enum->GetIndexByNameString(ParameterDefaultString, EGetByNameFlags::CheckAuthoredName);
+				if (Index != INDEX_NONE)
 				{
-					if (int64 Value = 0;
-						LexTryParseString(Value, *ParameterDefaultString))
-					{
-						const FString Name = Enum->GetAuthoredNameStringByValue(Value);
-						OutPropertyMetadata->SetStringField(TEXT("default"), (Name.IsEmpty() ? ParameterDefaultString : Name));
-					}
-					else
-					{
-						OutPropertyMetadata->SetStringField(TEXT("default"), ParameterDefaultString);
-					}
+					OutPropertyMetadata->SetStringField(TEXT("default"), Enum->GetAuthoredNameStringByIndex(Index));
 				}
 				else
 				{
 					UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
 						"%ls.\n"
-						"Reason: Property is enum property, but has no underlying enum field. "
-						"It may be part of an unloaded module, or reflection data may be incomplete.",
+						"Reason: The default string is not an entry of enum \"%ls\".\n"
+						"Default string: \"%ls\"",
 						*FunctionDebugName,
 						*Property->GetName(),
-						*ParameterDefaultStringErrorPhraseString);
+						*ParameterDefaultStringErrorPhraseString,
+						*Enum->GetName(),
+						*ParameterDefaultString);
 				}
 			}
-			else if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property))
+			else if (Property->IsA<FEnumProperty>())
 			{
-				if (const UEnum* Enum = NumericProperty->GetIntPropertyEnum())
-				{
-					if (int64 Value = 0;
-						LexTryParseString(Value, *ParameterDefaultString))
-					{
-						const FString Name = Enum->GetAuthoredNameStringByValue(Value);
-						OutPropertyMetadata->SetStringField(TEXT("default"), (Name.IsEmpty() ? ParameterDefaultString : Name));
-					}
-					else
-					{
-						UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
-							"%ls.\n"
-							"Reason: Property is numeric enum property, "
-							"but the default string for the Property is not integer type "
-							"and cannot be resolved into an Enum entry.\n"
-							"Default string: \"%ls\"",
-							*FunctionDebugName,
-							*Property->GetName(),
-							*ParameterDefaultStringErrorPhraseString,
-							*ParameterDefaultString);
-					}
-				}
-				else
-				{
-					// This is a normal numeric property. Convert default string to double (ints will end up being rounded in the JSON.)
-					OutPropertyMetadata->SetNumberField(TEXT("default"), FCString::Atod(*ParameterDefaultString));
-				}
+				UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
+					"%ls.\n"
+					"Reason: Property is enum property, but has no underlying enum field. "
+					"It may be part of an unloaded module, or reflection data may be incomplete.",
+					*FunctionDebugName,
+					*Property->GetName(),
+					*ParameterDefaultStringErrorPhraseString);
+			}
+			else if (Property->IsA<FNumericProperty>())
+			{
+				// This is a normal numeric property. Convert default string to double (ints will end up being rounded in the JSON.)
+				OutPropertyMetadata->SetNumberField(TEXT("default"), FCString::Atod(*ParameterDefaultString));
 			}
 			else if (Property->IsA<FBoolProperty>())
 			{

@@ -1260,7 +1260,7 @@ void FJsonSchemaGeneratorSpec::Define()
 						TestTrue("Input", InputSchema->Get()->TryGetObjectField(TEXT("properties"), Properties));
 						if (Properties)
 						{
-							TestEqual("Input", Properties->Get()->Values.Num(), 14);
+							TestEqual("Input", Properties->Get()->Values.Num(), 15);
 							TestRequired(*this, *InputSchema, TArray<FString>({ "requiredParam" }));
 
 							{
@@ -1314,6 +1314,17 @@ void FJsonSchemaGeneratorSpec::Define()
 								{
 									TestEnum(
 										*this, *Property, "TestEnumDesc", "EJsonSchemaGeneratorFakeEnum",
+										TArray<FString>({"Zero", "One"}), FString("One"));
+								}
+							}
+
+							{
+								const TSharedPtr<FJsonObject>* Property = nullptr;
+								TestTrue("Input", Properties->Get()->TryGetObjectField(TEXT("byteEnumParam"), Property));
+								if (Property)
+								{
+									TestEnum(
+										*this, *Property, "TestByteEnumDesc", "EJsonSchemaGeneratorFakeByteEnum",
 										TArray<FString>({"Zero", "One"}), FString("One"));
 								}
 							}
