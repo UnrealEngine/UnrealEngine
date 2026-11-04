@@ -775,7 +775,7 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorIdentityTools::AddIdent
 
 	UMetaHumanIdentityPose* NeutralPose = Face->FindPoseByType(EIdentityPoseType::Neutral);
 	UFootageCaptureData* ResolvedCaptureData = NeutralPose != nullptr ? Cast<UFootageCaptureData>(NeutralPose->GetCaptureData()) : nullptr;
-	if (!IsValid(ResolvedCaptureData))
+	if (!NeutralPose || !ResolvedCaptureData || !IsValid(ResolvedCaptureData))
 	{
 		Result->Fail(MetaHumanAnimatorToolsetPrivate::MakeIdentityError(
 			TEXT("InvalidState:NoNeutralPose"),
