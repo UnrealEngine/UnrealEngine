@@ -2,6 +2,7 @@
 
 #include "Iris/Serialization/NetSerializerDelegates.h"
 #include "Iris/Serialization/InternalNetSerializerDelegates.h"
+#include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 
 namespace UE::Net
 {
@@ -12,6 +13,9 @@ FNetSerializerRegistryDelegates::FNetSerializerRegistryDelegates(EFlags Flags)
 : PreFreezeDelegate(FInternalNetSerializerDelegates::GetPreFreezeNetSerializerRegistryDelegate().AddRaw(this, &FNetSerializerRegistryDelegates::PreFreezeNetSerializerRegistry))
 , PostFreezeDelegate(FInternalNetSerializerDelegates::GetPostFreezeNetSerializerRegistryDelegate().AddRaw(this, &FNetSerializerRegistryDelegates::PostFreezeNetSerializerRegistry))
 {
+	// Create the info registry here, it must be constructed before us to be destroyed after us.
+	FPropertyNetSerializerInfoRegistry::GetOrCreateRegistry();
+
 	if ((Flags & EFlags::ShouldBindLoadedModulesUpdatedDelegate) != 0U)
 	{
 		LoadedModulesUpdatedDelegate = FInternalNetSerializerDelegates::GetLoadedModulesUpdatedDelegate().AddRaw(this, &FNetSerializerRegistryDelegates::LoadedModulesUpdated);

@@ -104,8 +104,12 @@ private:
 	typedef TTuple<const FFieldClass*, const FPropertyNetSerializerInfo*> FRegistryEntry;
 	typedef TArray<FRegistryEntry> FNetSerializerInfoRegistry;
 
+	friend class FNetSerializerRegistryDelegates;
+
+	/** Constructed on first use. FNetSerializerRegistryDelegates calls this from its constructor so the registry outlives every object that unregisters from its destructor. */
+	static FNetSerializerInfoRegistry& GetOrCreateRegistry();
+
 	static bool bRegistryIsDirty;
-	static FNetSerializerInfoRegistry Registry; 
 };
 
 /** 

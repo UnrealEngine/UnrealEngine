@@ -24,8 +24,13 @@ namespace UE::Net::Private
 namespace UE::Net
 {
 
-FPropertyNetSerializerInfoRegistry::FNetSerializerInfoRegistry FPropertyNetSerializerInfoRegistry::Registry;
 bool FPropertyNetSerializerInfoRegistry::bRegistryIsDirty = false;
+
+FPropertyNetSerializerInfoRegistry::FNetSerializerInfoRegistry& FPropertyNetSerializerInfoRegistry::GetOrCreateRegistry()
+{
+	static FNetSerializerInfoRegistry Registry;
+	return Registry;
+}
 
 void FPropertyNetSerializerInfoRegistry::Register(const FPropertyNetSerializerInfo* Info)
 {
@@ -35,20 +40,20 @@ void FPropertyNetSerializerInfoRegistry::Register(const FPropertyNetSerializerIn
 
 	check(PropertyClass);
 
-	Registry.AddUnique(MakeTuple<>(PropertyClass, Info));
+	GetOrCreateRegistry().AddUnique(MakeTuple<>(PropertyClass, Info));
 
 	bRegistryIsDirty = true;
 }
 
 void FPropertyNetSerializerInfoRegistry::Unregister(const FPropertyNetSerializerInfo* Info)
 {
-	Registry.RemoveAll([Info](const FRegistryEntry& Entry) { return Entry.Get<1>() == Info; });
+	GetOrCreateRegistry().RemoveAll([Info](const FRegistryEntry& Entry) { return Entry.Get<1>() == Info; });
 	bRegistryIsDirty = true;
 }
 
 void FPropertyNetSerializerInfoRegistry::Reset()
 {
-	Registry.Empty();
+	GetOrCreateRegistry().Empty();
 	bRegistryIsDirty = false;
 }
 
@@ -57,7 +62,7 @@ void FPropertyNetSerializerInfoRegistry::Freeze()
 	if (bRegistryIsDirty)
 	{
 		// Sort by StaticClass pointer
-		Registry.Sort([](const FRegistryEntry& A, const FRegistryEntry& B) { return A.Get<0>() < B.Get<0>();} );
+		GetOrCreateRegistry().Sort([](const FRegistryEntry& A, const FRegistryEntry& B) { return A.Get<0>() < B.Get<0>();} );
 		bRegistryIsDirty = false;
 	}
 }
@@ -150,6 +155,8 @@ const FPropertyNetSerializerInfo* FPropertyNetSerializerInfoRegistry::FindSerial
 	// Make sure that the registry is sorted to avoid doing IsA multiple times for the same property type
 	Freeze();
 
+	const FNetSerializerInfoRegistry& Registry = GetOrCreateRegistry();
+
 	// first find Index containing a info matching the type of the property
 	int32 Index = Registry.IndexOfByPredicate([Property](const FRegistryEntry& Element) { return Property->IsA(Element.Get<0>());} );
 	
@@ -205,6 +212,7 @@ const FPropertyNetSerializerInfo* FPropertyNetSerializerInfoRegistry::FindStruct
 	// Make sure that the registry is sorted to avoid doing IsA multiple times for the same property type
 	Freeze();
 
+	const FNetSerializerInfoRegistry& Registry = GetOrCreateRegistry();
 	const FFieldClass* ClassType = FStructProperty::StaticClass();
 
 	// first find Index containing a info matching the type of the property
