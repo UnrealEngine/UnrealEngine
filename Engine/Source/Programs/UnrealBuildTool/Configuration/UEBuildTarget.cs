@@ -6649,6 +6649,22 @@ namespace UnrealBuildTool
 			GlobalCompileEnvironment.bMinCpuArchAPX = Rules.bMinCpuArchAPX;
 			GlobalCompileEnvironment.MinArm64CpuTarget = Rules.MinArm64CpuTarget;
 			GlobalCompileEnvironment.AdditionalArguments = Rules.AdditionalCompilerArguments ?? String.Empty;
+			if (Rules.bNoStaticDestructors)
+			{
+				// TargetRules.bNoStaticDestructors: no exit-time destructors for static objects (Clang only; a module that unloads
+				// would leave its static objects alive, so monolithic targets only)
+				if (Rules.LinkType != TargetLinkType.Monolithic || Rules.bShouldCompileAsDLL)
+				{
+					throw new BuildException("bNoStaticDestructors needs a monolithic executable (not a modular target, nor one compiled as a DLL): the static objects of a binary that unloads would never be destroyed");
+				}
+				bool bClangCl = Rules.Platform.IsInGroup(UnrealPlatformGroup.Microsoft);
+				if (bClangCl && !Rules.WindowsPlatform.Compiler.IsClang())
+				{
+					throw new BuildException($"bNoStaticDestructors needs Clang (clang-cl on Windows); this target compiles with {Rules.WindowsPlatform.Compiler}");
+				}
+				const string Flag = "-fc++-static-destructors=thread-local";
+				GlobalCompileEnvironment.AdditionalArguments = (GlobalCompileEnvironment.AdditionalArguments + " " + (bClangCl ? "/clang:" + Flag : Flag)).Trim();
+			}
 			GlobalCompileEnvironment.bDeterministic = Rules.bDeterministic;
 			GlobalCompileEnvironment.CrashDiagnosticDirectory = Rules.CrashDiagnosticDirectory;
 			GlobalCompileEnvironment.bCodeCoverage = Rules.bCodeCoverage;
