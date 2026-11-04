@@ -3,6 +3,7 @@
 #pragma once
 
 #include "App/UnrealAssetProvenanceApp.h"
+#include "ContentBrowser/GenerativeAIBadge.h"
 #include "ContextMenu/ProvenanceTestContextMenuManager.h"
 #include "IAssetProvenanceUIModule.h"
 #include "Templates/UniquePtr.h"
@@ -24,5 +25,7 @@ private:
 
 	/** Adds the "Provenance Test" entries to the content browser's asset context menu. */
 	TUniquePtr<FProvenanceTestContextMenuManager> ProvenanceTestContextMenu;
+
+	TUniquePtr<FGenerativeAIBadge> GenerativeAIBadge;
 };
 }
