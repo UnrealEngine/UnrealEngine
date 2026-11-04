@@ -139,7 +139,8 @@ bool FPCGCullPointsOutsideActorBoundsElement::ExecuteInternal(FPCGContext* Conte
 				AsyncProcessRangeFunc,
 				MoveDataRangeFunc,
 				FinishedFunc,
-				/*bEnableTimeSlicing=*/false
+				/*bEnableTimeSlicing=*/false,
+				/*ChunkSize=*/1024 // Best value found by profiling win64/test. Larger chunk size to reduce thread spin up overheads.
 			);
 		}
 		else
