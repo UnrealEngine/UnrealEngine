@@ -180,6 +180,17 @@ void FEditorModule::OpenDebugCanvasTab()
 	}
 }
 
+TSharedPtr<SEditorOverlay> FEditorModule::FindDebugCanvasOverlay() const
+{
+	const TSharedPtr<SDockTab> Tab = FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(Private::DebugCanvasTabId));
+	if (!Tab.IsValid())
+	{
+		return nullptr;
+	}
+	// The tab spawner makes the overlay the content of the tab
+	return StaticCastSharedRef<SEditorOverlay>(Tab->GetContent());
+}
+
 void FEditorModule::RegisterEditorStateTypes()
 {
 	if (!bEditorStateTypesRegistered)

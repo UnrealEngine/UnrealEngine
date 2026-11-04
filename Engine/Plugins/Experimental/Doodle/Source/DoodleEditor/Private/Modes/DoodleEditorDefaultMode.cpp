@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Modes/DoodleEditorDefaultMode.h"
+#include "Algo/AnyOf.h"
 #include "Color/DoodleEditorColor.h"
 #include "Color/SDoodleEditorColorBar.h"
 #include "Containers/Array.h"
@@ -122,6 +123,11 @@ const FDoodleScene* FDefaultMode::GetScratchScene() const
 	return ScratchSceneObject ? &ScratchSceneObject->GetScene() : nullptr;
 }
 
+UDoodleSceneObject* FDefaultMode::GetScratchSceneObject() const
+{
+	return ScratchSceneObject;
+}
+
 void FDefaultMode::ModifyScenes(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact)
 {
 	ModifyScenes(SceneEntries, MoveTemp(InDescription), InFunc, bInTransact,
@@ -191,6 +197,41 @@ void FDefaultMode::ResetDrawOrder()
 	{
 		DrawCanvas->ResetDrawOrder();
 	}
+}
+
+bool FDefaultMode::DrawsScene(const UDoodleSceneObject* InSceneObject) const
+{
+	if (!InSceneObject)
+	{
+		return false;
+	}
+
+	return Algo::AnyOf(SceneEntries,
+		[this, InSceneObject](const FSceneEntry& InEntry)
+		{
+			return GetSceneObject(InEntry) == InSceneObject;
+		});
+}
+
+FViewTransform FDefaultMode::MakeCanvasTransform(FVector2f InCanvasSize) const
+{
+	// The transform uses the view box, view rect and size mode that the draw canvas gets from the context
+	const TOptional<FViewRect> ViewRect = bCapturing || !OverlayContext.IsValid()
+		? TOptional<FViewRect>()
+		: OverlayContext->GetViewRect();
+
+	FViewport Viewport{ .Position = FVector2f::ZeroVector, .Size = InCanvasSize };
+	if (ViewRect.IsSet())
+	{
+		Viewport = FViewport{ .Position = ViewRect->Position * InCanvasSize, .Size = ViewRect->Size * InCanvasSize };
+	}
+
+	return FViewTransform(
+		{
+			.ViewBox = OverlayContext.IsValid() ? OverlayContext->GetViewBox().Get(SSlateCanvas::GetDefaultViewBox()) : SSlateCanvas::GetDefaultViewBox(),
+			.Viewport = Viewport,
+			.SizeMode = OverlayContext.IsValid() ? OverlayContext->GetSizeMode() : ESizeMode::Stretch,
+		});
 }
 
 void FDefaultMode::OnEnter()

@@ -14,9 +14,11 @@ public class DoodleEditor : ModuleRules
             {
                 "Core",
                 "CoreUObject",
+                "EditorSubsystem",
                 "DoodleSlate",
                 "Slate",
                 "SlateCore",
+                "ToolsetCore",
             }
         );
 
@@ -35,6 +37,7 @@ public class DoodleEditor : ModuleRules
                 "Doodle",
                 "EditorStyle",
                 "Engine",
+                "GeometryCollectionEngine",
                 "ImageCore",
                 "LevelEditor",
                 "Projects",
