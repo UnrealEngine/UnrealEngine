@@ -228,6 +228,54 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 	});
 }
 
+namespace
+{
+	/**
+	 * Executor: a copy into a volatile buffer, which is a range of the shared volatile arena. The arena uploads its CPU copy
+	 * once per submission, before it, so a GPU copy written into the buffer's range was overwritten by a later upload that
+	 * covered the range. As a write-lock does, the destination takes a fresh range (draws already encoded keep the old one).
+	 * When every byte involved is in the CPU copy, the copy is made there; otherwise the GPU fills the new range in encoder
+	 * order and the batched upload leaves that range alone.
+	 */
+	void CopyIntoVolatileBuffer(WGPUCommandEncoder Encoder, FWebGPUBuffer* From, uint64 SrcOffset, FWebGPUBuffer* To, uint64 DstOffset, uint64 Size)
+	{
+		if (DstOffset >= To->AllocatedSize)
+		{
+			return;
+		}
+		Size = FMath::Min(Size, To->AllocatedSize - DstOffset);
+		const uint64 PreviousOffset = To->ArenaOffset;
+		const uint64 SourceOffset = SrcOffset + From->ArenaOffset;   // read before the move: the source can be the destination
+		const bool bPartial = DstOffset != 0 || Size < To->AllocatedSize;
+		const bool bOnCpu = From->bArena && !VolatileArenaHasGpuWrites(SourceOffset, Size)
+			&& !(bPartial && VolatileArenaHasGpuWrites(PreviousOffset, To->AllocatedSize));
+		WGPUBuffer Arena = nullptr;
+		VolatileArenaAllocate(To->AllocatedSize, Arena, To->ArenaOffset);
+		if (bOnCpu)
+		{
+			if (bPartial)
+			{
+				VolatileArenaCopy(PreviousOffset, To->ArenaOffset, To->AllocatedSize);
+			}
+			VolatileArenaCopy(SourceOffset, To->ArenaOffset + DstOffset, Size);
+			return;
+		}
+		if (bPartial)
+		{
+			VolatileArenaCopyInOrder(Encoder, PreviousOffset, To->ArenaOffset, To->AllocatedSize);
+		}
+		if (From->bArena)
+		{
+			VolatileArenaCopyInOrder(Encoder, SourceOffset, To->ArenaOffset + DstOffset, Size);
+		}
+		else
+		{
+			wgpuCommandEncoderCopyBufferToBuffer(Encoder, From->Buffer, SourceOffset, Arena, To->ArenaOffset + DstOffset, Size);
+		}
+		VolatileArenaNoteGpuWrite(To->ArenaOffset, To->AllocatedSize);
+	}
+}
+
 void FWebGPUCommandContext::RHICopyBufferRegion(FRHIBuffer* DestBuffer, uint64 DstOffset, FRHIBuffer* SourceBuffer, uint64 SrcOffset, uint64 NumBytes)
 {
 	GWebGPUExecutor.Enqueue([Dest = TRefCountPtr<FRHIBuffer>(DestBuffer), Source = TRefCountPtr<FRHIBuffer>(SourceBuffer), DstOffset, SrcOffset, NumBytes]() mutable
@@ -242,7 +290,14 @@ void FWebGPUCommandContext::RHICopyBufferRegion(FRHIBuffer* DestBuffer, uint64 D
 		{
 			WebGPUPackTwinWrites(Exec().Encoder);
 		}
-		wgpuCommandEncoderCopyBufferToBuffer(Exec().Encoder, From->Buffer, SrcOffset + From->ArenaOffset, To->Buffer, DstOffset + To->ArenaOffset, Align(NumBytes, uint64(4)));
+		if (To->bArena)
+		{
+			CopyIntoVolatileBuffer(Exec().Encoder, From, SrcOffset, To, DstOffset, Align(NumBytes, uint64(4)));
+		}
+		else
+		{
+			wgpuCommandEncoderCopyBufferToBuffer(Exec().Encoder, From->Buffer, SrcOffset + From->ArenaOffset, To->Buffer, DstOffset + To->ArenaOffset, Align(NumBytes, uint64(4)));
+		}
 		// and a narrow typed view of the destination reads what was copied (WebGPUTypedBuffers.cpp)
 		WebGPURefillTwinInOrder(To, Exec().Encoder);
 	});

@@ -498,9 +498,21 @@ void FWebGPUDynamicRHI::UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdLis
 				// too. A rewrite gets a fresh range instead (Volatile contents only last until the next lock), and a range
 				// held by a pooled buffer is no longer aliased by newer buffers once the arena wraps.
 				const uint64 PreviousOffset = Keep->ArenaOffset;
+				const bool bPartial = Offset != 0 || uint64(Data.Num()) < Keep->AllocatedSize;
 				WGPUBuffer Arena = nullptr;
 				VolatileArenaAllocate(Keep->AllocatedSize, Arena, Keep->ArenaOffset);
-				if (Offset != 0 || uint64(Data.Num()) < Keep->AllocatedSize)
+				if (bPartial && VolatileArenaHasGpuWrites(PreviousOffset, Keep->AllocatedSize))
+				{
+					// The kept contents came from a GPU copy, which the CPU copy does not hold: both the kept contents and this
+					// write go on the encoder, in its order, and the new range stays out of the batched upload
+					EndPassIfOpen();
+					EnsureEncoder();
+					VolatileArenaCopyInOrder(Exec().Encoder, PreviousOffset, Keep->ArenaOffset, Keep->AllocatedSize);
+					WebGPUWriteBufferInOrder(Keep.GetReference(), Exec().Encoder, Keep->ArenaOffset + Offset, Data.GetData(), Data.Num());
+					VolatileArenaNoteGpuWrite(Keep->ArenaOffset, Keep->AllocatedSize);
+					return;
+				}
+				if (bPartial)
 				{
 					VolatileArenaCopy(PreviousOffset, Keep->ArenaOffset, Keep->AllocatedSize);
 				}
