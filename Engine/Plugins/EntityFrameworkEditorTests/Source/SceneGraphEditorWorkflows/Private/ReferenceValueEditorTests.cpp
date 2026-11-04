@@ -337,6 +337,59 @@ namespace FReferenceValueEditorTests
 			}
 			return NestedEntries[0];
 		}
+
+		// Matches SDetailSingleItemRow's Copy, which exports the value as text.
+		FString CopyValue(UObject* RootObject, const TCHAR* Path)
+		{
+			FString Value;
+			const FPropertyEditorView View = MakePropertyEditorView(RootObject);
+			const TSharedPtr<IPropertyHandle> Handle = View.Find(Path);
+			if (TestTrue(FString::Printf(TEXT("%s handle to copy from"), Path), Handle.IsValid()))
+			{
+				Handle->GetValueAsFormattedString(Value);
+			}
+			return Value;
+		}
+
+		// Matches SDetailSingleItemRow's Paste, which imports the text with EPropertyValueSetFlags::InstanceObjects.
+		bool PasteValue(UObject* RootObject, const TCHAR* Path, const FString& Value)
+		{
+			const FPropertyEditorView View = MakePropertyEditorView(RootObject);
+			const TSharedPtr<IPropertyHandle> Handle = View.Find(Path);
+			if (!TestTrue(FString::Printf(TEXT("%s handle to paste into"), Path), Handle.IsValid()))
+			{
+				return false;
+			}
+			return TestTrue(FString::Printf(TEXT("Paste into %s succeeded"), Path), Handle->SetValueFromFormattedString(Value, EPropertyValueSetFlags::InstanceObjects) == FPropertyAccess::Success);
+		}
+
+		// Expects Entries[TargetIndex] of the prefab's component to be a copy of the source: a distinct object within the prefab, with the source's
+		// value. Compiling the prefab reinstances its CDO, so the source is identified by path before the paste (and by the other entries after it).
+		void ExpectPastedCopy(int32 TargetIndex, const FString& SourcePath, double ExpectedValue)
+		{
+			const TArray<UObject*> Entries = GetEntries(GetComponent());
+			if (!TestTrue(FString::Printf(TEXT("Entries[%d] exists after paste"), TargetIndex), Entries.IsValidIndex(TargetIndex)))
+			{
+				return;
+			}
+			const UObject* Pasted = Entries[TargetIndex];
+			AddInfo(FString::Printf(TEXT("Source: %s, pasted Entries[%d]: %s"), *SourcePath, TargetIndex, *GetPathNameSafe(Pasted)));
+			if (!TestNotNull(TEXT("Pasted entry"), Pasted))
+			{
+				return;
+			}
+			for (int32 Index = 0; Index < Entries.Num(); ++Index)
+			{
+				if (Index != TargetIndex)
+				{
+					TestTrue(FString::Printf(TEXT("Pasted entry is not shared with Entries[%d]"), Index), Pasted != Entries[Index]);
+				}
+			}
+			TestTrue(TEXT("Pasted entry is a copy, not a reference to the source"), Pasted->GetPathName() != SourcePath);
+			TestTrue(TEXT("Pasted entry is within the prefab"), Pasted->IsIn(GetPrefabCDO()));
+			ExpectEntryValue(TEXT("Pasted entry value"), Pasted, ExpectedValue);
+			TestTrue(TEXT("Pasted entry is still editable inline"), MakePropertyEditorView(GetComponent()).Find(*FString::Printf(TEXT("Entries[%d].Value"), TargetIndex)).IsValid());
+		}
 	END_DEFINE_SPEC(FReferenceValueEditorTestFixture)
 
 	void FReferenceValueEditorTestFixture::Define()
@@ -663,6 +716,117 @@ namespace FReferenceValueEditorTests
 					TestTrue(TEXT("Entries[1] is within the prefab after reset"), Entries[1] && Entries[1]->IsIn(GetPrefabCDO()));
 					ExpectEntryValue(TEXT("Entries[1] after reset"), Entries[1], 3.0);
 				}
+			});
+
+			// Matches the TEDS UI override disabled case above.
+			It("Instances the default value of an element when the TEDS UI override is enabled", [this]()
+			{
+				SetComponentEntryValue(1, EditedValue);
+
+				const FPropertyEditorView View = MakePropertyEditorView(GetComponent());
+				const TSharedPtr<IPropertyHandle> Handle = View.Find(TEXT("Entries[1]"));
+				if (!TestTrue(TEXT("Entries[1] is exposed in the details panel"), Handle.IsValid()))
+				{
+					return;
+				}
+				Handle->ResetToDefault();
+				CompilePrefab();
+
+				const TArray<UObject*> Entries = GetEntries(GetComponent());
+				const TArray<UObject*> TemplateEntries = GetTemplateEntries();
+				if (TestEqual(TEXT("Entry count after reset"), Entries.Num(), 2) && TestEqual(TEXT("Template entry count"), TemplateEntries.Num(), 2))
+				{
+					AddInfo(FString::Printf(TEXT("Entries[1] after reset: %s"), *GetPathNameSafe(Entries[1])));
+					TestTrue(TEXT("Entries[1] is not the template after reset"), Entries[1] != TemplateEntries[1]);
+					TestTrue(TEXT("Entries[1] is within the prefab after reset"), Entries[1] && Entries[1]->IsIn(GetPrefabCDO()));
+					ExpectEntryValue(TEXT("Entries[1] after reset"), Entries[1], 3.0);
+					TestTrue(TEXT("Entries[1] is still editable inline after reset"), MakePropertyEditorView(GetComponent()).Find(TEXT("Entries[1].Value")).IsValid());
+				}
+			});
+		});
+
+		// Pasting an entry that is internal to the prefab is expected to copy it, with or without the TEDS UI override.
+		Describe("Paste", [this]()
+		{
+			AfterEach([this]()
+			{
+				TestContext.Reset();
+			});
+
+			It("Pasting an entry over another entry in the same prefab copies it", [this]()
+			{
+				SetComponentEntryValue(0, EditedValue);
+				const TArray<UObject*> EntriesBeforePaste = GetEntries(GetComponent());
+				if (!TestEqual(TEXT("Entry count"), EntriesBeforePaste.Num(), 2))
+				{
+					return;
+				}
+				if (!PasteValue(GetComponent(), TEXT("Entries[1]"), CopyValue(GetComponent(), TEXT("Entries[0]"))))
+				{
+					return;
+				}
+				CompilePrefab();
+				ExpectPastedCopy(1, GetPathNameSafe(EntriesBeforePaste[0]), EditedValue);
+			});
+
+			It("Pasting an entry from another prefab copies it", [this]()
+			{
+				const FString Name = TEXT("ReferenceValueSourcePrefab_") + FGuid::NewGuid().ToString(EGuidFormats::Short);
+				UEntityPrefab* SourcePrefab = UE::SceneGraphUtil::CreatePrefabOfType(TSubclassOf<verse::entity>(verse::reference_value_test_entity::StaticClass()), Name, FString(TEXT("/Game")) / Name);
+				if (!TestNotNull(TEXT("Source prefab"), SourcePrefab))
+				{
+					return;
+				}
+				Assets.Add(SourcePrefab);
+				UObject* SourceComponent = GetObjectValue(SourcePrefab->GeneratedClass->GetDefaultObject(), TEXT("TestComponent"));
+				const TArray<UObject*> SourceEntries = GetEntries(SourceComponent);
+				if (!TestNotNull(TEXT("Source prefab component"), SourceComponent) || !TestEqual(TEXT("Source entry count"), SourceEntries.Num(), 2))
+				{
+					return;
+				}
+				SetEntryValue(SourceEntries[0], EditedValue, SourceComponent, FindVerseProperty(SourceComponent->GetClass(), TEXT("Entries")), 0);
+
+				if (!PasteValue(GetComponent(), TEXT("Entries[1]"), CopyValue(SourceComponent, TEXT("Entries[0]"))))
+				{
+					return;
+				}
+				CompilePrefab();
+				ExpectPastedCopy(1, GetPathNameSafe(SourceEntries[0]), EditedValue);
+			});
+
+			// The import rejects a reference to an object that is private to another package (the level) before any instancing, so the target is unchanged.
+			It("Pasting an entry from a placed instance is rejected", [this]()
+			{
+				TestContext = MakeUnique<FEntityTestHelpers::FEntityTestContext>(EWorldType::Editor);
+				verse::entity* Placed = UE::SceneGraphUtil::CreateEntity(UE::SceneGraphUtil::FCreateEntityParams(TestContext->TestWorld, verse::reference_value_test_entity::StaticClass()).SetEntityName(TEXT("PasteSource")));
+				UObject* PlacedComponent = Placed ? GetObjectValue(Placed, TEXT("TestComponent")) : nullptr;
+				const TArray<UObject*> PlacedEntries = GetEntries(PlacedComponent);
+				if (!TestNotNull(TEXT("Placed component"), PlacedComponent) || !TestEqual(TEXT("Placed entry count"), PlacedEntries.Num(), 2))
+				{
+					return;
+				}
+				SetEntryValue(PlacedEntries[0], EditedValue);
+
+				const TArray<UObject*> EntriesBeforePaste = GetEntries(GetComponent());
+				double ValueBeforePaste = 0.0;
+				if (!TestEqual(TEXT("Entry count"), EntriesBeforePaste.Num(), 2) || !TestTrue(TEXT("Entries[1] has a value before paste"), TryGetEntryValue(EntriesBeforePaste[1], ValueBeforePaste)))
+				{
+					return;
+				}
+				const FString PathBeforePaste = GetPathNameSafe(EntriesBeforePaste[1]);
+
+				AddExpectedMessage(TEXT("Illegal TEXT reference to a private object in external package"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+				PasteValue(GetComponent(), TEXT("Entries[1]"), CopyValue(PlacedComponent, TEXT("Entries[0]")));
+				CompilePrefab();
+
+				const TArray<UObject*> Entries = GetEntries(GetComponent());
+				if (!TestEqual(TEXT("Entry count after paste"), Entries.Num(), 2))
+				{
+					return;
+				}
+				TestFalse(TEXT("Entries[1] does not reference the placed instance's entry"), Entries[1] && Entries[1]->IsIn(Placed));
+				TestEqual(TEXT("Entries[1] is unchanged"), GetPathNameSafe(Entries[1]), PathBeforePaste);
+				ExpectEntryValue(TEXT("Entries[1] after paste"), Entries[1], ValueBeforePaste);
 			});
 		});
 

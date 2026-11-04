@@ -399,10 +399,9 @@ namespace UE::Editor::PropertyEditor::Private
 	bool IsInstancedSubobject(const UObject* InObject, const UObject* InOwner);
 
 	/**
-	 * Determines whether a value set on the given property node (e.g. reset to default or paste) should instance the objects it references.
+	 * Determines whether a value set on the given property node should instance the objects it references.
 	 * @param InPropertyNode	The property node whose value is being set
-	 * @return true if the property is an explicitly instanced reference, or the node is edit-inline and either the TEDS UI override is disabled or every
-	 *         dynamically instanced value is owned by its holder
+	 * @return true if the value set should instance the objects it references
 	 */
 	bool ShouldInstancePropertyNode(const FPropertyNode& InPropertyNode);
 }
