@@ -376,7 +376,7 @@ Name | Description
 
 ## UbaComputeClusterConfig
 
-Configuration settings for Unreal Build Accelerator (UBA) for a compute cluster Contains cache server connectivity and other UBA-related settings. Ensure all cache related fields are non-null to activate use of cache.
+Configuration settings for Unreal Build Accelerator (UBA) for a compute cluster Contains cache server connectivity and other UBA-related settings. Set all three cache related fields to activate use of cache, or none of them to have no cache. A partial setting is a config error.
 
 Name | Description
 ---- | -----------
