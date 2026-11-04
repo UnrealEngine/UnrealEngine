@@ -94,6 +94,18 @@ namespace UE::WebGPU
 	};
 	FResumePass GResumePass;
 
+	// A resumed segment loads what the segment before it stored, so a segment that may be resumed must not discard an
+	// attachment whose contents still matter: the samples of an MSAA colour target that resolves (WebGPU reads a discarded
+	// attachment back as zeros, so the final resolve would lose everything drawn before the end), or a written depth/stencil
+	// target the later draws test against. WebGPU fixes the store op when a pass begins, so it is chosen then: a segment that
+	// a command begins only to end it at once, and every resumed segment, store; a pass that draws first stores only once it
+	// has been seen ended after draws (WEBGPU_RESUME_DISCARD, logged once per pass), so the common case keeps its discards.
+	enum class EPassSegmentBegin : uint8 { Draw, EndingCommand, Resume };
+	EPassSegmentBegin GNextSegmentBegin = EPassSegmentBegin::Draw;
+	int32 GSegmentDraws = 0;   // draws in the open segment
+	bool GSegmentDiscards = false;   // the open segment discards contents a resumed segment would load
+	TSet<FString> GPassesEndedAfterDraws;   // passes (by name) seen ended mid-pass after draws while discarding
+
 	// A render pass into every slice of a volume texture (a 3D render target bound without a slice). WebGPU has no layer
 	// output, and a colour attachment of a 3D view writes one depth slice, so each non-indexed draw in the pass runs once per
 	// depth slice, in a pass of its own whose volume attachments target that slice. The draw's instance index carries the
@@ -161,7 +173,17 @@ namespace UE::WebGPU
 	{
 		if (GLazyPass.bActive)
 		{
+			GNextSegmentBegin = EPassSegmentBegin::EndingCommand;
 			BeginLazyPass();   // a command that runs outside a pass ends it (UE ends its passes first; kept for safety)
+		}
+		else if (Exec().Pass && GResumePass.bValid && GResumePass.bInRhiPass && GSegmentDraws > 0 && GSegmentDiscards)
+		{
+			// ended between draws of one RHI pass while it discards contents its next segment loads: this instance loses them
+			// (the next segment reads zeros); later instances of the pass store them (BeginLazyPass)
+			bool bAlreadyKnown = false;
+			GPassesEndedAfterDraws.Add(GResumePass.Name, &bAlreadyKnown);
+			UE_CLOG(!bAlreadyKnown, LogWebGPU, Warning, TEXT("WEBGPU_RESUME_DISCARD: render pass '%s' was ended after %d draws while it discards an MSAA, depth or stencil attachment; from now on it stores them so its resumed segments load them"),
+				*GResumePass.Name, GSegmentDraws);
 		}
 		EndOpenPass();
 		EmitPendingClears();
@@ -473,6 +495,7 @@ namespace
 			bLogged |= !S.Pass;
 			return false;
 		}
+		++GSegmentDraws;
 		const FGraphicsPipelineStateInitializer& Init = S.GraphicsInit;
 		FWebGPUShaderData* VS = WebGPUGetShaderData(Init.BoundShaderState.VertexShaderRHI);
 		FWebGPUShaderData* PS = WebGPUGetShaderData(Init.BoundShaderState.PixelShaderRHI);
@@ -855,6 +878,36 @@ namespace
 			Resume.DepthWritten = Lazy.DepthWritten;
 			Resume.StencilWritten = Lazy.StencilWritten;
 		}
+		const EPassSegmentBegin SegmentBegin = GNextSegmentBegin;
+		GNextSegmentBegin = EPassSegmentBegin::Draw;
+		GSegmentDraws = 0;
+		GSegmentDiscards = false;
+		if (GResumePass.bValid)
+		{
+			const bool bKeep = SegmentBegin != EPassSegmentBegin::Draw || GPassesEndedAfterDraws.Contains(Lazy.Name);
+			for (WGPURenderPassColorAttachment& Color : Lazy.Colors)
+			{
+				if (Color.storeOp == WGPUStoreOp_Discard)
+				{
+					if (bKeep)
+					{
+						Color.storeOp = WGPUStoreOp_Store;   // the resolve target (if any) still resolves at every segment's end
+					}
+					else
+					{
+						GSegmentDiscards |= Color.resolveTarget != nullptr;   // a plain discarded target is not read after the pass
+					}
+				}
+			}
+			if (Lazy.bDepth && !Lazy.Depth.depthReadOnly && Lazy.Depth.depthStoreOp == WGPUStoreOp_Discard)
+			{
+				if (bKeep) { Lazy.Depth.depthStoreOp = WGPUStoreOp_Store; } else { GSegmentDiscards = true; }
+			}
+			if (Lazy.bDepth && Lazy.bDepthHasStencil && !Lazy.Depth.stencilReadOnly && Lazy.Depth.stencilStoreOp == WGPUStoreOp_Discard)
+			{
+				if (bKeep) { Lazy.Depth.stencilStoreOp = WGPUStoreOp_Store; } else { GSegmentDiscards = true; }
+			}
+		}
 		TakePendingClears(Lazy.Colors, Lazy.bDepth ? &Lazy.Depth : nullptr, Lazy.bDepthHasStencil);
 		EmitPendingClears();
 		EndComputePass();
@@ -915,6 +968,7 @@ namespace
 		{
 			UE_LOGF(LogWebGPU, Display, "TRACE pass resumed after a command that ended it (%ls)", *Resume.Name);
 		}
+		GNextSegmentBegin = EPassSegmentBegin::Resume;
 		BeginLazyPass();
 		return S.Pass != nullptr;
 	}
