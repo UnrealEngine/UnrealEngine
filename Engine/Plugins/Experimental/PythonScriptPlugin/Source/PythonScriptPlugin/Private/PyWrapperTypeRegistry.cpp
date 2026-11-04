@@ -3701,6 +3701,8 @@ bool FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 			PythonScript.WriteLine(TEXT("_EngineSubsystemTypeVar = TypeVar('_EngineSubsystemTypeVar', bound='EngineSubsystem')"));
 			PythonScript.WriteLine(TEXT("_EditorSubsystemTypeVar  = TypeVar('_EditorSubsystemTypeVar', bound='EditorSubsystem')"));
 			PythonScript.WriteLine(TEXT("_WorldSubsystemTypeVar  = TypeVar('_WorldSubsystemTypeVar', bound='WorldSubsystem')"));
+			PythonScript.WriteLine(TEXT("_GameInstanceSubsystemTypeVar = TypeVar('_GameInstanceSubsystemTypeVar', bound='GameInstanceSubsystem')"));
+			PythonScript.WriteLine(TEXT("_LocalPlayerSubsystemTypeVar = TypeVar('_LocalPlayerSubsystemTypeVar', bound='LocalPlayerSubsystem')"));
 			PythonScript.WriteNewLine();
 		}
 	}

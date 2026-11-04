@@ -4,13 +4,14 @@
 
 #include "Algo/AnyOf.h"
 #include "Algo/Compare.h"
-#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
+#include "CoreGlobals.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Framework/Text/RichTextMarkupProcessing.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Internationalization/TextChar.h"
 #include "Math/UnrealMathUtility.h"
@@ -106,6 +107,27 @@ namespace UE::AIAssistant
 			return CommandLine;
 		}
 
+		// Text wraps only between words, and Unicode puts no break inside a Windows path, so the
+		// notification would cut off the end of a long path. A zero-width space after each separator
+		// lets the path wrap. A backslash that starts an escape keeps the escape on one line.
+		FString AddPathBreaks(const FString& CommandLine)
+		{
+			FString Result;
+			Result.Reserve(CommandLine.Len() * 2);
+			for (int32 Index = 0; Index < CommandLine.Len(); ++Index)
+			{
+				const TCHAR Char = CommandLine[Index];
+				Result += Char;
+				const FStringView Rest = FStringView(CommandLine).RightChop(Index + 1);
+				if ((Char == TEXT('\\') || Char == TEXT('/')) && !Rest.IsEmpty() && Rest[0] != TEXT('\\') && Rest[0] != TEXT('"')
+					&& !Rest.StartsWith(TEXT("u{"), ESearchCase::CaseSensitive))
+				{
+					Result += TEXT('\u200B');
+				}
+			}
+			return Result;
+		}
+
 		// Windows resolves a path without a drive and separator, such as C:agent.exe or
 		// \agent.exe, against the current directory. It also drops a trailing dot from a folder
 		// name and trailing dots and spaces from the file name, a later colon names a file stream,
@@ -145,27 +167,35 @@ namespace UE::AIAssistant
 #endif
 		}
 
-		// Returns the full path of the program to run, or why the command cannot run, as the end of
-		// a sentence that starts with the command.
-		TValueOrError<FString, FString> FindProgram(const FString& Command, const FExternalAgentEnvironment& Environment)
+		struct FProgramError
 		{
+			// Whether PATH has no program by the name, as opposed to a command the editor refuses.
+			bool bNotFound = false;
+			// A sentence that names the command.
+			FText Reason;
+		};
+
+		// Returns the full path of the program to run, or why the command cannot run.
+		TValueOrError<FString, FProgramError> FindProgram(const FString& Command, const FExternalAgentEnvironment& Environment)
+		{
+			const FText Shown = FText::FromString(FormatCommandLine(FExternalAgentLaunch{Command, {}}));
 			FString Program;
 			if (FPaths::IsRelative(Command))
 			{
 				// Search only bare program names, because relative paths depend on the editor's working directory.
 				if (Command.Contains(TEXT("/")) || Command.Contains(TEXT("\\")))
 				{
-					return MakeError(TEXT("is a relative path, which depends on the editor's working directory. Give a full path, or a program name found on PATH."));
+					return MakeError(FProgramError{false, FText::Format(LOCTEXT("ProgramRelative", "{0} is a relative path, which depends on the editor's working directory. Give a full path, or a program name found on PATH."), Shown)});
 				}
 				Program = Environment.FindProgram ? Environment.FindProgram(Command) : FString();
 			}
 			else if (!FPaths::FileExists(Command))
 			{
-				return MakeError(TEXT("does not exist."));
+				return MakeError(FProgramError{false, FText::Format(LOCTEXT("ProgramMissingFile", "{0} does not exist."), Shown)});
 			}
 			else if (!IsRunnableFile(Command))
 			{
-				return MakeError(TEXT("does not have execute permission."));
+				return MakeError(FProgramError{false, FText::Format(LOCTEXT("ProgramNotExecutable", "{0} does not have execute permission."), Shown)});
 			}
 			else
 			{
@@ -173,19 +203,143 @@ namespace UE::AIAssistant
 			}
 			if (Program.IsEmpty())
 			{
-				return MakeError(TEXT("could not be found. Install it, then restart the editor so it can find the program on PATH, or give a full path."));
+				return MakeError(FProgramError{true, FText::Format(LOCTEXT("ProgramNotFound", "{0} could not be found. Install it, then restart the editor so it can find the program on PATH, or give a full path."), Shown)});
 			}
 			if (!IsFullPath(Program))
 			{
 #if PLATFORM_WINDOWS
-				return MakeError(FString::Printf(
-					TEXT("resolves to \"%s\", which Windows could resolve to a different file. Give a full path without a trailing dot or space in any name, a colon after the drive, or a percent sign."),
-					*Program));
+				return MakeError(FProgramError{false, FText::Format(
+					LOCTEXT("ProgramUnsafePath", "{0} resolves to {1}, which Windows could resolve to a different file. Give a full path without a trailing dot or space in any name, a colon after the drive, or a percent sign."),
+					Shown, FText::FromString(FormatCommandLine(FExternalAgentLaunch{Program, {}})))});
 #else
-				return MakeError(FString::Printf(TEXT("resolves to \"%s\", which is not a full path."), *Program));
+				return MakeError(FProgramError{false, FText::Format(
+					LOCTEXT("ProgramNotFullPath", "{0} resolves to {1}, which is not a full path."),
+					Shown, FText::FromString(FormatCommandLine(FExternalAgentLaunch{Program, {}})))});
 #endif
 			}
-			return MakeValue(MoveTemp(Program));
+			// Windows ignores case and accepts either separator, so one program has many spellings.
+			// The spelling on disk gives each program one approval key.
+			FString OnDisk = IFileManager::Get().GetFilenameOnDisk(*Program);
+			FPaths::MakePlatformFilename(OnDisk);
+			return MakeValue(MoveTemp(OnDisk));
+		}
+
+		enum class EResolvedAgentState : uint8
+		{
+			Off,
+			NoCommand,
+			NotFound,
+			Refused,
+			NotApproved,
+			Approved,
+		};
+
+		struct FResolvedAgent
+		{
+			EResolvedAgentState State = EResolvedAgentState::Off;
+			// The command as written until a program is found, and the program's full path after that.
+			FExternalAgentLaunch Agent;
+			FString ApprovalKey;
+			// Why the command cannot run, while not found or refused.
+			FText Problem;
+		};
+
+		FResolvedAgent ResolveAgent(const TOptional<FExternalAgentLaunch>& Selected, const FExternalAgentEnvironment& Environment)
+		{
+			FResolvedAgent Resolved;
+			if (!Selected.IsSet())
+			{
+				return Resolved;
+			}
+			Resolved.Agent = *Selected;
+			TValueOrError<FString, FProgramError> Program = FindProgram(Resolved.Agent.Command, Environment);
+			if (Program.HasError())
+			{
+				Resolved.State = Program.GetError().bNotFound ? EResolvedAgentState::NotFound : EResolvedAgentState::Refused;
+				Resolved.Problem = Program.GetError().Reason;
+				return Resolved;
+			}
+			// Approve the program found, so the editor asks again when PATH later finds a different program.
+			Resolved.Agent.Command = Program.StealValue();
+			Resolved.ApprovalKey = GetExternalAgentApprovalKey(Resolved.Agent, Environment.ProjectDirectory);
+			Resolved.State = Environment.IsApproved && Environment.IsApproved(Resolved.ApprovalKey)
+				? EResolvedAgentState::Approved
+				: EResolvedAgentState::NotApproved;
+			return Resolved;
+		}
+
+		FResolvedAgent ResolveSelectedAgent(
+			const UAIAssistantContextUser& Settings, const FExternalAgentEnvironment& Environment)
+		{
+			FResolvedAgent Resolved = ResolveAgent(GetSelectedExternalAgent(Settings), Environment);
+			if (Resolved.State == EResolvedAgentState::Off && Settings.bUseExternalAgent)
+			{
+				Resolved.State = EResolvedAgentState::NoCommand;
+			}
+			return Resolved;
+		}
+
+		FText DescribeMissingProgram(EAIAssistantExternalAgent Agent, const FText& Command)
+		{
+			switch (Agent)
+			{
+			case EAIAssistantExternalAgent::ClaudeCode:
+				return FText::Format(LOCTEXT("StatusNotFoundClaudeCode", "Could not find {0}. Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor."), Command);
+			case EAIAssistantExternalAgent::Codex:
+				return FText::Format(LOCTEXT("StatusNotFoundCodex", "Could not find {0}. Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor."), Command);
+			case EAIAssistantExternalAgent::Cursor:
+				return FText::Format(LOCTEXT("StatusNotFoundCursor", "Could not find {0}. Install the Cursor CLI, then restart the editor."), Command);
+			case EAIAssistantExternalAgent::OpenCode:
+				return FText::Format(LOCTEXT("StatusNotFoundOpenCode", "Could not find {0}. Install the OpenCode CLI, then restart the editor."), Command);
+			default:
+				return FText::Format(LOCTEXT("StatusCustomNotFound", "Could not find {0} on PATH. Give its full path, or install it and restart the editor."), Command);
+			}
+		}
+
+		FString DescribeResolvedAgent(const UAIAssistantContextUser& Settings, const FResolvedAgent& Resolved)
+		{
+			const FText CommandLine = FText::FromString(FormatCommandLine(Resolved.Agent));
+			switch (Resolved.State)
+			{
+			case EResolvedAgentState::NoCommand:
+				return LOCTEXT("StatusNoCommand", "Enter the program for the Custom agent.").ToString();
+			case EResolvedAgentState::NotFound:
+				// Until a program is found, the command is shown as written, with the same escapes.
+				return DescribeMissingProgram(
+					Settings.ExternalAgent, FText::FromString(FormatCommandLine(FExternalAgentLaunch{Resolved.Agent.Command, {}}))).ToString();
+			case EResolvedAgentState::Refused:
+				return Resolved.Problem.ToString();
+			case EResolvedAgentState::NotApproved:
+				return FText::Format(
+					LOCTEXT("StatusNotApproved", "Asks to run {0} when the assistant panel opens."),
+					CommandLine).ToString();
+			case EResolvedAgentState::Approved:
+				return FText::Format(LOCTEXT("StatusApproved", "Runs {0}."), CommandLine).ToString();
+			default:
+				return LOCTEXT("StatusOff", "Off.").ToString();
+			}
+		}
+
+		TOptional<FExternalAgentLaunch> UseResolvedAgent(const FResolvedAgent& Resolved, const FExternalAgentEnvironment& Environment)
+		{
+			switch (Resolved.State)
+			{
+			case EResolvedAgentState::NotFound:
+			case EResolvedAgentState::Refused:
+				// The log stays in English in a localized editor.
+				UE_LOGF(LogAIAssistant, Warning, "Cannot run the external agent: %ls", *Resolved.Problem.BuildSourceString());
+				return {};
+			case EResolvedAgentState::NotApproved:
+				if (Environment.RequestApproval)
+				{
+					Environment.RequestApproval(Resolved.Agent, Resolved.ApprovalKey, Environment.ProjectDirectory);
+				}
+				return {};
+			case EResolvedAgentState::Approved:
+				return Resolved.Agent;
+			default:
+				return {};
+			}
 		}
 
 		// The panel loads its configuration several times while it opens, so ask once while a
@@ -193,6 +347,8 @@ namespace UE::AIAssistant
 		FExternalAgentApprovalRequests PendingRequests;
 
 		FSimpleMulticastDelegate ExternalAgentApproved;
+
+		FExternalAgentEnvironment MakeEditorExternalAgentEnvironment();
 
 		void RequestApprovalInEditor(const FExternalAgentLaunch& Agent, const FString& ApprovalKey, const FString& ProjectDirectory)
 		{
@@ -202,15 +358,20 @@ namespace UE::AIAssistant
 				return;
 			}
 			const FString CommandLine = FormatCommandLine(Agent);
-			const TOptional<FExternalAgentLaunch> SelectedAgent = GetSelectedExternalAgent(*GetDefault<UAIAssistantContextUser>());
 			UE_LOGF(LogAIAssistant, Display, "Asking to run the external agent %ls", *CommandLine);
 			if (!FSlateApplication::IsInitialized())
 			{
 				return;
 			}
-			PendingRequests.Add(ApprovalKey, SelectedAgent);
-
 			TSharedRef<TWeakPtr<SNotificationItem>> WeakItem = MakeShared<TWeakPtr<SNotificationItem>>();
+			PendingRequests.Add(ApprovalKey, [WeakItem]() -> void
+			{
+				if (const TSharedPtr<SNotificationItem> Item = WeakItem->Pin())
+				{
+					Item->SetCompletionState(SNotificationItem::CS_None);
+					Item->ExpireAndFadeout();
+				}
+			});
 			FNotificationInfo Info(LOCTEXT("ApproveAgentTitle", "Run this agent in the assistant panel for this project?"));
 			Info.SubText = GetExternalAgentApprovalDetail(Agent, ProjectDirectory);
 			Info.bFireAndForget = false;
@@ -238,18 +399,19 @@ namespace UE::AIAssistant
 						UE_LOGF(LogAIAssistant, Error, "Could not save the approval of an external agent command");
 						return;
 					}
+					GetMutableDefault<UAIAssistantContextUser>()->RefreshExternalAgentStatus();
 					ExternalAgentApproved.Broadcast();
 				}),
 				SNotificationItem::CS_Pending);
 			Info.ButtonDetails.Emplace(
 				LOCTEXT("DenyAgent", "Don't Allow"),
 				LOCTEXT("DenyAgentTooltip", "Turn off Use External Agent and keep using the Epic Developer Assistant service."),
-				FSimpleDelegate::CreateLambda([WeakItem, ApprovalKey, SelectedAgent]() -> void
+				FSimpleDelegate::CreateLambda([WeakItem, ApprovalKey]() -> void
 				{
 					PendingRequests.Remove(ApprovalKey);
 					// A setting left on would ask again on every launch.
 					UAIAssistantContextUser* Settings = GetMutableDefault<UAIAssistantContextUser>();
-					if (TurnOffDeclinedExternalAgent(*Settings, SelectedAgent))
+					if (TurnOffDeclinedExternalAgent(*Settings, ApprovalKey, MakeEditorExternalAgentEnvironment()))
 					{
 						Settings->SaveConfig();
 					}
@@ -345,7 +507,7 @@ namespace UE::AIAssistant
 	FText GetExternalAgentApprovalDetail(const FExternalAgentLaunch& Agent, const FString& ProjectDirectory)
 	{
 		// The notification renders its detail as rich text, which reads < and & as markup.
-		FString CommandLine = FormatCommandLine(Agent);
+		FString CommandLine = AddPathBreaks(FormatCommandLine(Agent));
 		FDefaultRichTextMarkupWriter::EscapeText(CommandLine);
 		FString Project = ProjectDirectory;
 		FDefaultRichTextMarkupWriter::EscapeText(Project);
@@ -357,35 +519,32 @@ namespace UE::AIAssistant
 	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent(
 		const UAIAssistantContextUser& Settings, const FExternalAgentEnvironment& Environment)
 	{
-		TOptional<FExternalAgentLaunch> Agent = GetSelectedExternalAgent(Settings);
-		if (!Agent.IsSet())
+		return UseResolvedAgent(ResolveSelectedAgent(Settings, Environment), Environment);
+	}
+
+	FString DescribeExternalAgentStatus(
+		const UAIAssistantContextUser& Settings,
+		const FExternalAgentEnvironment& Environment,
+		const FString& AgentConfigFile)
+	{
+		if (!AgentConfigFile.IsEmpty())
 		{
-			return {};
+			return FText::Format(
+				LOCTEXT("StatusOverridden", "{0} names an agent, so the assistant panel ignores these settings."),
+				FText::FromString(AgentConfigFile)).ToString();
 		}
-		TValueOrError<FString, FString> Program = FindProgram(Agent->Command, Environment);
-		if (Program.HasError())
-		{
-			UE_LOGF(LogAIAssistant, Warning, "The external agent program \"%ls\" %ls", *Agent->Command, *Program.GetError());
-			return {};
-		}
-		// Approve the program found, so the editor asks again when PATH later finds a different program.
-		Agent->Command = Program.StealValue();
-		const FString ApprovalKey = GetExternalAgentApprovalKey(*Agent, Environment.ProjectDirectory);
-		if (!Environment.IsApproved || !Environment.IsApproved(ApprovalKey))
-		{
-			if (Environment.RequestApproval)
-			{
-				Environment.RequestApproval(*Agent, ApprovalKey, Environment.ProjectDirectory);
-			}
-			return {};
-		}
-		return Agent;
+		return DescribeResolvedAgent(Settings, ResolveSelectedAgent(Settings, Environment));
 	}
 
 	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent()
 	{
-		return FindApprovedExternalAgent(
-			*GetDefault<UAIAssistantContextUser>(), MakeEditorExternalAgentEnvironment());
+		UAIAssistantContextUser* Settings = GetMutableDefault<UAIAssistantContextUser>();
+		const FExternalAgentEnvironment Environment = MakeEditorExternalAgentEnvironment();
+		const FResolvedAgent Resolved = ResolveSelectedAgent(*Settings, Environment);
+		// The configuration names no agent when the panel asks the settings. The program and the
+		// stored approvals can change without a settings change, so the status follows each load.
+		Settings->ExternalAgentStatus = DescribeResolvedAgent(*Settings, Resolved);
+		return UseResolvedAgent(Resolved, Environment);
 	}
 
 	bool IsSameExternalAgent(const TOptional<FExternalAgentLaunch>& A, const TOptional<FExternalAgentLaunch>& B)
@@ -401,10 +560,11 @@ namespace UE::AIAssistant
 		return Equals(A->Command, B->Command) && Algo::Compare(A->Arguments, B->Arguments, Equals);
 	}
 
-	bool TurnOffDeclinedExternalAgent(UAIAssistantContextUser& Settings, const TOptional<FExternalAgentLaunch>& DeclinedAgent)
+	bool TurnOffDeclinedExternalAgent(
+		UAIAssistantContextUser& Settings, const FString& DeclinedApprovalKey, const FExternalAgentEnvironment& Environment)
 	{
-		// An answer to a stale notification must not disable a different selection.
-		if (!IsSameExternalAgent(GetSelectedExternalAgent(Settings), DeclinedAgent))
+		// An answer to a stale notification must not disable a different command line.
+		if (ResolveSelectedAgent(Settings, Environment).ApprovalKey != DeclinedApprovalKey)
 		{
 			return false;
 		}
@@ -424,7 +584,7 @@ namespace UE::AIAssistant
 
 	bool IsExternalAgentApprovalPending(const TOptional<FExternalAgentLaunch>& SelectedAgent)
 	{
-		return PendingRequests.IsPendingFor(SelectedAgent);
+		return PendingRequests.IsPendingFor(SelectedAgent, MakeEditorExternalAgentEnvironment());
 	}
 
 	bool ShouldReplaceExternalAgentBrowser(
@@ -443,9 +603,9 @@ namespace UE::AIAssistant
 		return Requests.Contains(ApprovalKey);
 	}
 
-	void FExternalAgentApprovalRequests::Add(const FString& ApprovalKey, const TOptional<FExternalAgentLaunch>& SelectedAgent)
+	void FExternalAgentApprovalRequests::Add(const FString& ApprovalKey, TFunction<void()> Dismiss)
 	{
-		Requests.Add(ApprovalKey, SelectedAgent);
+		Requests.Add(ApprovalKey, MoveTemp(Dismiss));
 	}
 
 	void FExternalAgentApprovalRequests::Remove(const FString& ApprovalKey)
@@ -453,20 +613,34 @@ namespace UE::AIAssistant
 		Requests.Remove(ApprovalKey);
 	}
 
-	bool FExternalAgentApprovalRequests::IsPendingFor(const TOptional<FExternalAgentLaunch>& SelectedAgent) const
+	bool FExternalAgentApprovalRequests::IsPendingFor(
+		const TOptional<FExternalAgentLaunch>& SelectedAgent, const FExternalAgentEnvironment& Environment) const
 	{
-		if (!SelectedAgent.IsSet())
+		const FString ApprovalKey = ResolveAgent(SelectedAgent, Environment).ApprovalKey;
+		return !ApprovalKey.IsEmpty() && Requests.Contains(ApprovalKey);
+	}
+
+	void FExternalAgentApprovalRequests::DismissOthers(
+		const TOptional<FExternalAgentLaunch>& SelectedAgent, const FExternalAgentEnvironment& Environment)
+	{
+		const FString ApprovalKey = ResolveAgent(SelectedAgent, Environment).ApprovalKey;
+		TArray<TFunction<void()>> Dismissals;
+		for (auto It = Requests.CreateIterator(); It; ++It)
 		{
-			return false;
-		}
-		for (const TPair<FString, TOptional<FExternalAgentLaunch>>& Request : Requests)
-		{
-			if (IsSameExternalAgent(Request.Value, SelectedAgent))
+			if (It->Key != ApprovalKey)
 			{
-				return true;
+				Dismissals.Add(MoveTemp(It->Value));
+				It.RemoveCurrent();
 			}
 		}
-		return false;
+		// Forget the requests before closing their notifications, which can run more editor code.
+		for (const TFunction<void()>& Dismiss : Dismissals)
+		{
+			if (Dismiss)
+			{
+				Dismiss();
+			}
+		}
 	}
 
 	FString FindProgramOnPath(
@@ -548,5 +722,35 @@ namespace UE::AIAssistant
 		LastEventSeconds.Reset();
 	}
 }
+
+void UAIAssistantContextUser::RefreshExternalAgentStatus()
+{
+	ExternalAgentStatus = UE::AIAssistant::DescribeExternalAgentStatus(
+		*this, UE::AIAssistant::MakeEditorExternalAgentEnvironment(), UE::AIAssistant::FindAgentConfigFile());
+}
+
+void UAIAssistantContextUser::PostInitProperties()
+{
+	Super::PostInitProperties();
+	// Commandlets show no preferences, so they skip reading the configuration file and PATH.
+	if (HasAnyFlags(RF_ClassDefaultObject) && !IsRunningCommandlet())
+	{
+		RefreshExternalAgentStatus();
+	}
+}
+
+#if WITH_EDITOR
+void UAIAssistantContextUser::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		UE::AIAssistant::PendingRequests.DismissOthers(
+			UE::AIAssistant::GetSelectedExternalAgent(*this), UE::AIAssistant::MakeEditorExternalAgentEnvironment());
+	}
+	// Undo reports no property, so refresh after every change.
+	RefreshExternalAgentStatus();
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

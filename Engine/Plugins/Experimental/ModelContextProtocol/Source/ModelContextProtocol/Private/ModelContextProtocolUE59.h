@@ -37,11 +37,13 @@ namespace UE::ModelContextProtocol::UE59
 
 	/** Writes the instance record (PLAN.md 2.10): %LOCALAPPDATA%/UnrealEngine/Instances/<pid>.json (or, in agent mode, the
 	 *  MCP fields of Core's file) and <Project>/Saved/ModelContextProtocol/instance.json. Also fixes this server's token
-	 *  decision. Called when the server starts listening. */
+	 *  decision. Called when the server starts listening. The first server of the process to start owns the record and
+	 *  the decision until it stops; another server in the same process (an automation test's) leaves both alone. */
 	void WriteInstanceRecord(uint32 Port, const FString& UrlPath);
 
-	/** Removes the instance record (only what this process wrote). Called when the server stops. */
-	void RemoveInstanceRecord();
+	/** Removes the instance record (only what this process wrote) when the server on Port owns it. Called when the server
+	 *  stops. */
+	void RemoveInstanceRecord(uint32 Port);
 
 	/** Folder of the machine-wide instance records. */
 	FString GetInstancesDirectory();

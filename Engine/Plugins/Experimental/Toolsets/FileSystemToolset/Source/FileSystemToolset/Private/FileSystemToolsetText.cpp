@@ -9,11 +9,17 @@
 #include "Containers/StringConv.h"
 #include "HAL/FileManager.h"
 #include "HAL/UnrealMemory.h"
+#include "Misc/Base64.h"
+#include "Misc/DateTime.h"
+#include "Misc/DefaultValueHelper.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/Archive.h"
+#include "Serialization/JsonWriter.h"
+#include "JsonObjectConverter.h"
+#include "Policies/CondensedJsonPrintPolicy.h"
 
 namespace UE::FileSystemToolset::Private
 {
@@ -233,6 +239,7 @@ namespace UE::FileSystemToolset::Private
 		LegacySingleByte,
 		Utf16LittleEndian,
 		Utf16BigEndian,
+		AsciiLine,
 	};
 
 	bool ReadArchiveBytes(FArchive& Archive, TArray<uint8>& Buffer, int64 ByteCount)
@@ -354,7 +361,8 @@ namespace UE::FileSystemToolset::Private
 				OutLine.Reserve(Bytes.Num());
 				for (const uint8 Byte : Bytes)
 				{
-					OutLine.AppendChar(static_cast<TCHAR>(Byte));
+					const TCHAR Character = static_cast<TCHAR>(Byte);
+				OutLine.AppendChars(&Character, 1);
 				}
 				return true;
 			}
@@ -372,16 +380,18 @@ namespace UE::FileSystemToolset::Private
 #endif
 			}
 		}
-		if (Encoding == EStreamTextEncoding::LegacySingleByte)
+		// Known ASCII keeps the same length-aware byte preservation as undecided ASCII lines.
+		if (Encoding == EStreamTextEncoding::LegacySingleByte || Encoding == EStreamTextEncoding::AsciiLine)
 		{
 			OutLine.Reserve(Bytes.Num());
 			for (const uint8 Byte : Bytes)
 			{
-				OutLine.AppendChar(static_cast<TCHAR>(Byte));
+				const TCHAR Character = static_cast<TCHAR>(Byte);
+				OutLine.AppendChars(&Character, 1);
 			}
 			return true;
 		}
-		if (Encoding == EStreamTextEncoding::Utf8 || Encoding == EStreamTextEncoding::Utf8WithByteOrderMark)
+		if (Encoding == EStreamTextEncoding::Utf8 || Encoding == EStreamTextEncoding::Utf8WithByteOrderMark || Encoding == EStreamTextEncoding::AsciiLine)
 		{
 			if (Bytes.IsEmpty())
 			{
@@ -430,113 +440,516 @@ namespace UE::FileSystemToolset::Private
 		return true;
 	}
 
-	bool TryReadTextFileRange(const FString& FullPath, int32 FirstLine, int32 MaximumLines, TFunctionRef<bool()> IsCancellationRequested, FFileSystemTextReadResult& OutResult, FString& OutError)
+	// TCS measures Python len(orjson.dumps(response).decode()), not UTF-8 bytes or TCHAR units.
+	// Measure the reflected envelope so new result fields also consume the page budget.
+	int32 GetTextReadResponseCharacters(const FFileSystemTextReadResult& Result)
+	{
+		FString Json;
+		if (!FJsonObjectConverter::UStructToJsonObjectString(Result, Json, 0, 0, 0, nullptr, false)) { return MAX_int32; }
+		int32 Characters = 0;
+		for (int32 Index = 0; Index < Json.Len(); ++Index)
+		{
+#if PLATFORM_TCHAR_IS_UTF8CHAR
+			Characters += (static_cast<uint8>(Json[Index]) & 0xc0) != 0x80;
+#else
+			Characters += !StringConv::IsLowSurrogate(Json[Index]);
+#endif
+		}
+		return Characters + UE_ARRAY_COUNT(TEXT("{\"returnValue\":}")) - 1;
+	}
+
+	struct FTextReadCosts
+	{
+		int32 Plain = 0;
+		int32 Encoded = 0;
+		bool bNeedsEncoding = false;
+
+		void Add(uint32 Character, bool bNoncharacter)
+		{
+			bNeedsEncoding |= Character == 0 || bNoncharacter;
+			if (bNoncharacter) { ++Plain; Encoded += 7; return; }
+			if (Character == '\\' || Character == '"') { Plain += 2; Encoded += 4; }
+			else if (Character == '\b' || Character == '\f' || Character == '\n' || Character == '\r' || Character == '\t') { Plain += 2; Encoded += 3; }
+			else if (Character < 0x20) { Plain += 6; Encoded += 7; }
+			else { ++Plain; ++Encoded; }
+		}
+
+		// The encoded form adds two escaped quotes and changes "text" to "json-string".
+		int32 ResponseCharacters() const { return bNeedsEncoding ? Encoded + 4 + 7 : Plain; }
+	};
+
+	int32 TextCharacterUnits(const FString& Text, int32 Index)
+	{
+#if PLATFORM_TCHAR_IS_UTF8CHAR
+		const uint8 Lead = static_cast<uint8>(Text[Index]);
+		return Lead < 0x80 ? 1 : Lead < 0xe0 ? 2 : Lead < 0xf0 ? 3 : 4;
+#else
+		return StringConv::IsHighSurrogate(Text[Index]) ? 2 : 1;
+#endif
+	}
+
+	bool IsTextReadNoncharacter(const FString& Text, int32 Index)
+	{
+#if PLATFORM_TCHAR_IS_UTF8CHAR
+		return Index + 2 < Text.Len() && static_cast<uint8>(Text[Index]) == 0xef && static_cast<uint8>(Text[Index + 1]) == 0xbf && (static_cast<uint8>(Text[Index + 2]) == 0xbe || static_cast<uint8>(Text[Index + 2]) == 0xbf);
+#else
+		return Text[Index] == 0xfffe || Text[Index] == 0xffff;
+#endif
+	}
+
+	// Count source consumption separately from the two possible delivered representations.
+	// Both costs are retained so a later NUL or noncharacter can switch the whole page to JSON-string encoding.
+	int32 FindTextReadPrefix(const TArray<uint8>& Source, const FString& Text, EStreamTextEncoding Encoding,
+		int32 PartialBudget, int32 CompleteBudget, FTextReadCosts& Costs, int32& OutSourceBytes)
+	{
+		FTextReadCosts CompleteCosts = Costs;
+		for (int32 Index = 0; Index < Text.Len(); Index += TextCharacterUnits(Text, Index)) { CompleteCosts.Add(static_cast<uint32>(Text[Index]), IsTextReadNoncharacter(Text, Index)); }
+		if (CompleteCosts.ResponseCharacters() <= CompleteBudget)
+		{
+			Costs = CompleteCosts;
+			OutSourceBytes = Source.Num();
+			return Text.Len();
+		}
+		OutSourceBytes = 0;
+		int32 Characters = 0;
+		const bool bUtf16 = Encoding == EStreamTextEncoding::Utf16LittleEndian || Encoding == EStreamTextEncoding::Utf16BigEndian;
+		while (Characters < Text.Len())
+		{
+			const int32 CharacterUnits = TextCharacterUnits(Text, Characters);
+#if PLATFORM_TCHAR_IS_UTF8CHAR
+			const int32 Utf16Units = CharacterUnits == 4 ? 2 : 1;
+#else
+			const int32 Utf16Units = CharacterUnits;
+#endif
+			FTextReadCosts NextCosts = Costs;
+			NextCosts.Add(static_cast<uint32>(Text[Characters]), IsTextReadNoncharacter(Text, Characters));
+			if (NextCosts.ResponseCharacters() > PartialBudget) { break; }
+			const uint8 SourceLead = Source[OutSourceBytes];
+			const int32 SourceBytes = bUtf16 ? Utf16Units * sizeof(UTF16CHAR) : Encoding == EStreamTextEncoding::LegacySingleByte ? 1 : SourceLead < 0x80 ? 1 : SourceLead < 0xe0 ? 2 : SourceLead < 0xf0 ? 3 : 4;
+			OutSourceBytes += SourceBytes;
+			Costs = NextCosts;
+			Characters += CharacterUnits;
+		}
+		if (Characters > 0 && Characters < Text.Len() && Text[Characters - 1] == TEXT('\r') && Text[Characters] == TEXT('\n'))
+		{
+			--Characters;
+			Costs.Plain -= 2;
+			Costs.Encoded -= 3;
+			OutSourceBytes -= bUtf16 ? sizeof(UTF16CHAR) : 1;
+		}
+		return Characters;
+	}
+
+	FString MakeTextReadCursor(const FString& FullPath, int64 FileBytes, int64 ModifiedTicks, int64 Offset, int32 Line, EStreamTextEncoding Encoding, bool bMidLine)
+	{
+		// Version 2 stores the native path code units, avoiding UTF-8 noncharacter substitution.
+		return FString::Printf(TEXT("2|%s|%lld|%lld|%lld|%d|%d|%d"), *FBase64::Encode(reinterpret_cast<const uint8*>(*FullPath), FullPath.Len() * sizeof(TCHAR)), FileBytes, ModifiedTicks, Offset, Line, static_cast<int32>(Encoding), bMidLine ? 1 : 0);
+	}
+
+	bool ParseTextReadCursor(const FString& Cursor, const FString& FullPath, int64 FileBytes, int64 ModifiedTicks, int64 BomBytes, EStreamTextEncoding DetectedEncoding, int64& OutOffset, int32& OutLine, EStreamTextEncoding& OutEncoding, bool& bOutMidLine, FString& OutError)
+	{
+		TArray<FString> Fields;
+		// Every issued cursor fits inside a response bounded by this maximum.
+		if (Cursor.Len() > DefaultTextReadResponseCharacters)
+		{
+			OutError = TEXT("Invalid text read continuation cursor.");
+			return false;
+		}
+		Cursor.ParseIntoArray(Fields, TEXT("|"), false);
+		int64 Values[6] = {};
+		bool bValid = Fields.Num() == 8;
+		if (bValid && Fields[0] == TEXT("1"))
+		{
+			// Continue to accept existing version 1 cursors for paths that round-trip through UTF-8.
+			FString CursorPath;
+			bValid = FBase64::Decode(Fields[1], CursorPath) && CursorPath.Equals(FullPath, ESearchCase::CaseSensitive);
+		}
+		else if (bValid)
+		{
+			TArray<uint8> CursorPathBytes;
+			bValid = Fields[0] == TEXT("2") && FBase64::Decode(Fields[1], CursorPathBytes)
+				&& CursorPathBytes.Num() == int64(FullPath.Len()) * sizeof(TCHAR)
+				&& FMemory::Memcmp(CursorPathBytes.GetData(), *FullPath, CursorPathBytes.Num()) == 0;
+		}
+		for (int32 Index = 0; bValid && Index < 6; ++Index)
+		{
+			const FString& Field = Fields[Index + 2];
+			bValid = !Field.IsEmpty() && Field.Len() <= 19;
+			for (const TCHAR Character : Field)
+			{
+				bValid &= Character >= TEXT('0') && Character <= TEXT('9');
+			}
+			bValid = bValid && FDefaultValueHelper::ParseInt64(Field, Values[Index]) && Values[Index] >= 0;
+		}
+		if (!bValid || Values[2] < BomBytes || Values[2] > Values[0] || Values[3] < 1 || Values[3] > MAX_int32 || Values[4] > static_cast<int64>(EStreamTextEncoding::AsciiLine) || Values[5] > 1)
+		{
+			OutError = TEXT("Invalid text read continuation cursor. Use a cursor returned for this file.");
+			return false;
+		}
+		if (Values[0] != FileBytes || Values[1] != ModifiedTicks)
+		{
+			OutError = TEXT("Text file changed since the continuation cursor was issued. Restart the read without a cursor.");
+			return false;
+		}
+		OutEncoding = static_cast<EStreamTextEncoding>(Values[4]);
+		const bool bUtf16 = DetectedEncoding == EStreamTextEncoding::Utf16LittleEndian || DetectedEncoding == EStreamTextEncoding::Utf16BigEndian;
+		if ((BomBytes > 0 && OutEncoding != DetectedEncoding) || (BomBytes == 0 && OutEncoding != EStreamTextEncoding::UndeterminedNoByteOrderMark && OutEncoding != EStreamTextEncoding::Utf8 && OutEncoding != EStreamTextEncoding::LegacySingleByte && OutEncoding != EStreamTextEncoding::AsciiLine) || (bUtf16 && (Values[2] - BomBytes) % 2 != 0))
+		{
+			OutError = TEXT("Text read continuation cursor has an invalid encoding or byte position.");
+			return false;
+		}
+#if PLATFORM_TCHAR_IS_UTF8CHAR
+		if (OutEncoding == EStreamTextEncoding::LegacySingleByte)
+		{
+			OutError = TEXT("Legacy single-byte text is not supported on this platform.");
+			return false;
+		}
+#endif
+		OutOffset = Values[2];
+		OutLine = static_cast<int32>(Values[3]);
+		bOutMidLine = Values[5] != 0;
+		return true;
+	}
+
+	// Preserve the no-BOM line-based encoding decision before returning any part of a long line.
+	// This lookahead uses bounded memory, but may scan the rest of that line on its first page.
+	bool DetectLongLineEncoding(FArchive& Archive, const TArray<uint8>& Prefix, int64 NextSourceByte, TFunctionRef<bool()> IsCancellationRequested, EStreamTextEncoding& Encoding, FString& OutError, FTextReadStatistics* Statistics)
+	{
+		if (Encoding != EStreamTextEncoding::UndeterminedNoByteOrderMark)
+		{
+			return true;
+		}
+		const int64 SavedOffset = Archive.Tell();
+		ON_SCOPE_EXIT { Archive.Seek(SavedOffset); };
+		FUtf8ValidationState State;
+		bool bValidUtf8 = ValidateUtf8Bytes(Prefix, State);
+		bool bNonAscii = false;
+		for (const uint8 Byte : Prefix) { bNonAscii |= Byte >= 0x80; }
+		Archive.Seek(NextSourceByte);
+		TArray<uint8> Buffer;
+		bool bEndOfLine = false;
+		while (!bEndOfLine && Archive.Tell() < Archive.TotalSize())
+		{
+			if (IsCancellationRequested()) { OutError = TEXT("Text read was canceled."); return false; }
+			const int64 Count = FMath::Min<int64>(FileReadBufferBytes, Archive.TotalSize() - Archive.Tell());
+			if (Statistics) { Statistics->SourceBytesRead += Count; Statistics->EncodingLookaheadBytes += Count; }
+			if (!ReadArchiveBytes(Archive, Buffer, Count))
+			{
+				OutError = TEXT("Could not read text while determining its encoding.");
+				return false;
+			}
+			for (const uint8 Byte : Buffer)
+			{
+				bNonAscii |= Byte >= 0x80;
+				bValidUtf8 = bValidUtf8 && ValidateUtf8Bytes(MakeArrayView(&Byte, 1), State);
+				if (Byte == '\n') { bEndOfLine = true; break; }
+			}
+		}
+		if (bNonAscii)
+		{
+			Encoding = bValidUtf8 && State.RemainingContinuationBytes == 0 ? EStreamTextEncoding::Utf8 : EStreamTextEncoding::LegacySingleByte;
+#if PLATFORM_TCHAR_IS_UTF8CHAR
+			if (Encoding == EStreamTextEncoding::LegacySingleByte) { OutError = TEXT("File is not valid UTF-8."); return false; }
+#endif
+		}
+		else { Encoding = EStreamTextEncoding::AsciiLine; }
+		return true;
+	}
+
+	bool AccumulateTextReadCosts(FArchive& Archive, const TArray<uint8>& Prefix, int32& CostedBytes, int64 NextSourceByte,
+		EStreamTextEncoding& Encoding, const FString& FullPath, TFunctionRef<bool()> IsCancellationRequested,
+		FTextReadCosts& Costs, FString& OutError, FTextReadStatistics* Statistics)
+	{
+		if (Encoding == EStreamTextEncoding::UndeterminedNoByteOrderMark)
+		{
+			bool bNonAscii = false;
+			for (int32 Index = CostedBytes; Index < Prefix.Num(); ++Index) { bNonAscii |= Prefix[Index] >= 0x80; }
+			// ASCII costs are identical under either no-BOM interpretation. Resolve only when
+			// non-ASCII bytes require it; partial-page finalization still resolves the cursor encoding.
+			if (bNonAscii && !DetectLongLineEncoding(Archive, Prefix, NextSourceByte, IsCancellationRequested, Encoding, OutError, Statistics)) { return false; }
+		}
+		const int32 CodeUnitBytes = Encoding == EStreamTextEncoding::Utf16LittleEndian || Encoding == EStreamTextEncoding::Utf16BigEndian ? sizeof(UTF16CHAR) : 1;
+		TArray<uint8> Chunk;
+		Chunk.Append(Prefix.GetData() + CostedBytes, Prefix.Num() - CostedBytes);
+		if (Encoding == EStreamTextEncoding::Utf8 || Encoding == EStreamTextEncoding::Utf8WithByteOrderMark || Encoding == EStreamTextEncoding::AsciiLine)
+		{
+			FUtf8ValidationState State;
+			if (!ValidateUtf8Bytes(Chunk, State)) { OutError = TEXT("File is not valid UTF-8."); return false; }
+			if (State.RemainingContinuationBytes > 0)
+			{
+				int32 End = Chunk.Num() - 1;
+				while ((Chunk[End] & 0xc0) == 0x80) { --End; }
+				Chunk.SetNum(End);
+			}
+		}
+		else if (CodeUnitBytes == 2 && !Chunk.IsEmpty())
+		{
+			const int32 End = Chunk.Num() - 2;
+			const uint16 Last = Encoding == EStreamTextEncoding::Utf16LittleEndian ? Chunk[End] | (Chunk[End + 1] << 8) : (Chunk[End] << 8) | Chunk[End + 1];
+			if (Last >= 0xd800 && Last <= 0xdbff) { Chunk.SetNum(End); }
+		}
+		if (!Chunk.IsEmpty())
+		{
+			FString Decoded;
+			if (Statistics) { Statistics->SourceBytesDecoded += Chunk.Num(); }
+			if (!DecodeStreamLine(Chunk, Encoding, FullPath, Decoded, OutError)) { return false; }
+			for (int32 Index = 0; Index < Decoded.Len(); Index += TextCharacterUnits(Decoded, Index)) { Costs.Add(static_cast<uint32>(Decoded[Index]), IsTextReadNoncharacter(Decoded, Index)); }
+			CostedBytes += Chunk.Num();
+		}
+		return true;
+	}
+
+	bool TryReadTextFileRange(const FString& FullPath, int32 FirstLine, int32 MaximumLines, const FString& ContinuationCursor, TFunctionRef<bool()> IsCancellationRequested, FFileSystemTextReadResult& OutResult, FString& OutError, int32 MaximumResponseCharacters, FTextReadStatistics* Statistics)
 	{
 		OutResult = {};
+		if (Statistics) { *Statistics = {}; }
 		bool bSucceeded = false;
-		ON_SCOPE_EXIT
-		{
-			if (!bSucceeded)
-			{
-				OutResult = {};
-			}
-		};
+		ON_SCOPE_EXIT { if (!bSucceeded) { OutResult = {}; } };
 		TUniquePtr<FArchive> Archive(IFileManager::Get().CreateFileReader(*FullPath));
-		if (!Archive)
-		{
-			OutError = FString::Printf(TEXT("Could not read '%s'."), *FullPath);
-			return false;
-		}
-		EStreamTextEncoding Encoding;
-		int64 ByteOrderMarkBytes = 0;
-		if (!DetectStreamTextEncoding(*Archive, FullPath, Encoding, ByteOrderMarkBytes, OutError))
-		{
-			return false;
-		}
-		Archive->Seek(ByteOrderMarkBytes);
+		if (!Archive) { OutError = FString::Printf(TEXT("Could not read '%s'."), *FullPath); return false; }
 		const int64 FileBytes = Archive->TotalSize();
+		const int64 ModifiedTicks = IFileManager::Get().GetTimeStamp(*FullPath).GetTicks();
+		EStreamTextEncoding Encoding;
+		int64 BomBytes = 0;
+		if (Statistics) { Statistics->SourceBytesRead += FMath::Min<int64>(FileBytes, 3); }
+		if (!DetectStreamTextEncoding(*Archive, FullPath, Encoding, BomBytes, OutError)) { return false; }
+		int64 SourceOffset = BomBytes;
+		int32 CurrentLine = 1;
+		bool bStartsMidLine = false;
+		if (!ContinuationCursor.IsEmpty())
+		{
+			if (!ParseTextReadCursor(ContinuationCursor, FullPath, FileBytes, ModifiedTicks, BomBytes, Encoding, SourceOffset, CurrentLine, Encoding, bStartsMidLine, OutError)) { return false; }
+			FirstLine = CurrentLine;
+		}
+		// A hard source-memory bound only. Incremental decoded response costs stop staging earlier.
+		const int32 CompleteSourceBytes = 4 * MaximumResponseCharacters + sizeof(UTF16CHAR);
+		const int32 SourceFragmentBytes = CompleteSourceBytes;
+		Archive->Seek(SourceOffset);
 		const int32 CodeUnitBytes = Encoding == EStreamTextEncoding::Utf16LittleEndian || Encoding == EStreamTextEncoding::Utf16BigEndian ? sizeof(UTF16CHAR) : 1;
 		TArray<uint8> Buffer;
 		TArray<uint8> SelectedLineBytes;
 		FUtf8ValidationState SkippedLineUtf8State;
 		bool bSkippedLineIsValidUtf8 = true;
 		bool bSkippedLineContainsNonAscii = false;
-		int32 CurrentLine = 1;
 		int32 ReturnedLineCount = 0;
-		int64 ReturnedUtf8Bytes = 0;
+		FTextReadCosts ReturnedCosts;
+		int64 SelectedLineStart = SourceOffset;
 		bool bStopReading = false;
 		bool bReadFailed = false;
-		auto FinishSelectedLine = [&]()
+		FTextReadCosts StagedCosts;
+		int32 CostedSourceBytes = 0;
+		int32 EscapeLimitedSourceBytes = MAX_int32;
+		int32 StagingBudget = 0;
+		auto ResetStagingCosts = [&]()
 		{
+			StagedCosts = ReturnedCosts;
+			CostedSourceBytes = 0;
+			EscapeLimitedSourceBytes = MAX_int32;
+			FFileSystemTextReadResult Metadata;
+			Metadata.FirstLine = ReturnedLineCount == 0 ? FMath::Max(CurrentLine, FirstLine) : OutResult.FirstLine;
+			Metadata.LastLine = CurrentLine;
+			// Use the shortest possible metadata so staging does not underfill a deliverable page.
+			Metadata.bTruncated = Metadata.bStartsMidLine = Metadata.bEndsMidLine = true;
+			if (FileBytes - SelectedLineStart > CompleteSourceBytes)
+			{
+				Metadata.NextCursor = MakeTextReadCursor(FullPath, FileBytes, ModifiedTicks, SelectedLineStart, CurrentLine, Encoding, true);
+			}
+			// A bounded EOF candidate may omit its cursor, including after skipped lines.
+			StagingBudget = MaximumResponseCharacters - GetTextReadResponseCharacters(Metadata);
+		};
+		ResetStagingCosts();
+		auto UpdateStagingCosts = [&](int64 NextSourceByte)
+		{
+			if (!AccumulateTextReadCosts(*Archive, SelectedLineBytes, CostedSourceBytes, NextSourceByte, Encoding, FullPath, IsCancellationRequested, StagedCosts, OutError, Statistics)) { return false; }
+			if (CostedSourceBytes > 0 && StagedCosts.ResponseCharacters() > StagingBudget)
+			{
+				EscapeLimitedSourceBytes = FMath::Min(EscapeLimitedSourceBytes, CostedSourceBytes - CodeUnitBytes);
+			}
+			return true;
+		};
+		auto ContinueAt = [&](int64 Offset, int32 Line, bool bMidLine)
+		{
+			OutResult.bTruncated = true;
+			OutResult.NextCursor = MakeTextReadCursor(FullPath, FileBytes, ModifiedTicks, Offset, Line, Encoding, bMidLine);
+		};
+		// Before shortening a complete line for cursor space, try the entire bounded EOF tail.
+		// A failed fit leaves the ordinary pagination decision and its source position intact.
+		auto TryCompleteTail = [&](const FString& Line, int64 NextSourceByte)
+		{
+			if (FileBytes - SelectedLineStart > CompleteSourceBytes || ReturnedLineCount + 1 >= MaximumLines) { return false; }
+			FFileSystemTextReadResult Candidate = OutResult;
+			if (ReturnedLineCount == 0) { Candidate.FirstLine = CurrentLine; Candidate.bStartsMidLine = bStartsMidLine; }
+			Candidate.LastLine = CurrentLine;
+			FTextReadCosts Costs = ReturnedCosts;
+			auto AppendCandidateLine = [&](const FString& Decoded)
+			{
+				for (int32 Index = 0; Index < Decoded.Len(); Index += TextCharacterUnits(Decoded, Index)) { Costs.Add(static_cast<uint32>(Decoded[Index]), IsTextReadNoncharacter(Decoded, Index)); }
+				FFileSystemTextReadResult CandidateMetadata;
+				CandidateMetadata.FirstLine = Candidate.FirstLine;
+				CandidateMetadata.LastLine = Candidate.LastLine;
+				CandidateMetadata.bStartsMidLine = Candidate.bStartsMidLine;
+				if (Costs.ResponseCharacters() > MaximumResponseCharacters - GetTextReadResponseCharacters(CandidateMetadata)) { return false; }
+				Candidate.Contents += Decoded;
+				return true;
+			};
+			if (!AppendCandidateLine(Line)) { return false; }
+			if (Statistics) { ++Statistics->CompleteTailProbes; }
+			const int64 SavedPosition = Archive->Tell();
+			ON_SCOPE_EXIT { Archive->Seek(SavedPosition); };
+			Archive->Seek(NextSourceByte);
+			TArray<uint8> TailBuffer, TailLine;
+			EStreamTextEncoding TailEncoding = Encoding == EStreamTextEncoding::AsciiLine ? EStreamTextEncoding::UndeterminedNoByteOrderMark : Encoding;
+			int32 CandidateLineCount = ReturnedLineCount + 1;
+			int32 CostedTailBytes = 0;
+			FTextReadCosts ProbeCosts = Costs;
+			while (Archive->Tell() < FileBytes)
+			{
+				if (IsCancellationRequested()) { OutError = TEXT("Text read was canceled."); bReadFailed = true; bStopReading = true; return false; }
+				FFileSystemTextReadResult ProbeMetadata;
+				ProbeMetadata.FirstLine = Candidate.FirstLine;
+				ProbeMetadata.LastLine = Candidate.LastLine;
+				ProbeMetadata.bStartsMidLine = Candidate.bStartsMidLine;
+				const int32 ProbeBudget = MaximumResponseCharacters - GetTextReadResponseCharacters(ProbeMetadata);
+				int32 ChunkBytes = FMath::Clamp(FMath::Max(0, ProbeBudget - ProbeCosts.ResponseCharacters()) / 7, 4, TextReadStagingChunkBytes);
+				ChunkBytes -= ChunkBytes % CodeUnitBytes;
+				const int64 BufferStart = Archive->Tell();
+				const int64 Count = FMath::Min<int64>(ChunkBytes, FileBytes - BufferStart);
+				if (Statistics) { Statistics->SourceBytesRead += Count; Statistics->EofProbeBytesRead += Count; }
+				if (!ReadArchiveBytes(*Archive, TailBuffer, Count)) { OutError = TEXT("Could not read complete text tail."); bReadFailed = true; bStopReading = true; return false; }
+				for (int32 Index = 0; Index < TailBuffer.Num(); Index += CodeUnitBytes)
+				{
+					TailLine.Append(TailBuffer.GetData() + Index, CodeUnitBytes);
+					const uint16 Unit = CodeUnitBytes == 1 ? TailBuffer[Index] : TailEncoding == EStreamTextEncoding::Utf16LittleEndian
+						? static_cast<uint16>(TailBuffer[Index] | (TailBuffer[Index + 1] << 8)) : static_cast<uint16>((TailBuffer[Index] << 8) | TailBuffer[Index + 1]);
+					const int64 NextByte = BufferStart + Index + CodeUnitBytes;
+					if (Unit == TEXT('\n') || NextByte == FileBytes)
+					{
+						if (IsCancellationRequested()) { OutError = TEXT("Text read was canceled."); bReadFailed = true; bStopReading = true; return false; }
+						if (CandidateLineCount >= MaximumLines || Candidate.LastLine == MAX_int32) { return false; }
+						FString Decoded, DecodeError;
+						// Invalid speculative text must not discard an otherwise valid earlier page.
+						if (Statistics) { Statistics->SourceBytesDecoded += TailLine.Num(); }
+						if (!DecodeStreamLine(TailLine, TailEncoding, FullPath, Decoded, DecodeError)) { return false; }
+						++Candidate.LastLine;
+						++CandidateLineCount;
+						if (!AppendCandidateLine(Decoded)) { return false; }
+						TailLine.Reset();
+						CostedTailBytes = 0;
+						ProbeCosts = Costs;
+						if (TailEncoding == EStreamTextEncoding::AsciiLine) { TailEncoding = EStreamTextEncoding::UndeterminedNoByteOrderMark; }
+					}
+					else if (TailLine.Num() - CostedTailBytes >= TextReadStagingChunkBytes || Index + CodeUnitBytes == TailBuffer.Num())
+					{
+						FString ProbeError;
+						if (!AccumulateTextReadCosts(*Archive, TailLine, CostedTailBytes, NextByte, TailEncoding, FullPath, IsCancellationRequested, ProbeCosts, ProbeError, Statistics))
+						{
+							if (Archive->IsError() || ProbeError == TEXT("Text read was canceled.")) { OutError = MoveTemp(ProbeError); bReadFailed = true; bStopReading = true; }
+							return false;
+						}
+						if (ProbeCosts.ResponseCharacters() > ProbeBudget) { return false; }
+					}
+				}
+			}
+			OutResult = MoveTemp(Candidate);
+			ReturnedCosts = Costs;
+			SelectedLineBytes.Reset();
+			bStopReading = true;
+			return true;
+		};
+		auto FinishSelectedLine = [&](bool bComplete, int64 NextSourceByte)
+		{
+			if (!bComplete)
+			{
+				if (!DetectLongLineEncoding(*Archive, SelectedLineBytes, NextSourceByte, IsCancellationRequested, Encoding, OutError, Statistics)) { bReadFailed = true; bStopReading = true; return; }
+				if (Encoding == EStreamTextEncoding::Utf8 || Encoding == EStreamTextEncoding::Utf8WithByteOrderMark || Encoding == EStreamTextEncoding::AsciiLine)
+				{
+					FUtf8ValidationState State;
+					if (!ValidateUtf8Bytes(SelectedLineBytes, State)) { OutError = TEXT("File is not valid UTF-8."); bReadFailed = true; bStopReading = true; return; }
+					if (State.RemainingContinuationBytes > 0)
+					{
+						int32 End = SelectedLineBytes.Num() - 1;
+						while ((SelectedLineBytes[End] & 0xc0) == 0x80) { --End; }
+						SelectedLineBytes.SetNum(End);
+					}
+				}
+				else if (CodeUnitBytes == 2)
+				{
+					const int32 End = SelectedLineBytes.Num() - 2;
+					const uint16 Last = Encoding == EStreamTextEncoding::Utf16LittleEndian ? SelectedLineBytes[End] | (SelectedLineBytes[End + 1] << 8) : (SelectedLineBytes[End] << 8) | SelectedLineBytes[End + 1];
+					if (Last >= 0xd800 && Last <= 0xdbff) { SelectedLineBytes.SetNum(End); }
+				}
+			}
 			FString Line;
-			if (!DecodeStreamLine(SelectedLineBytes, Encoding, FullPath, Line, OutError))
+			if (Statistics) { Statistics->SourceBytesDecoded += SelectedLineBytes.Num(); }
+			if (!DecodeStreamLine(SelectedLineBytes, Encoding, FullPath, Line, OutError)) { bReadFailed = true; bStopReading = true; return; }
+			FFileSystemTextReadResult Metadata;
+			Metadata.FirstLine = ReturnedLineCount == 0 ? CurrentLine : OutResult.FirstLine;
+			Metadata.LastLine = CurrentLine;
+			// Reserve the longest continuation in this fragment. False bools are longest too.
+			// This costs only a few spare characters, without serializing the page for every code point.
+			Metadata.NextCursor = MakeTextReadCursor(FullPath, FileBytes, ModifiedTicks, NextSourceByte, CurrentLine == MAX_int32 ? CurrentLine : CurrentLine + 1, Encoding, true);
+			const int32 PartialBudget = MaximumResponseCharacters - GetTextReadResponseCharacters(Metadata);
+			if (bComplete && NextSourceByte == FileBytes) { Metadata.NextCursor.Reset(); }
+			const int32 CompleteBudget = MaximumResponseCharacters - GetTextReadResponseCharacters(Metadata);
+			FTextReadCosts CandidateCosts = ReturnedCosts;
+			int32 SourceBytes = 0;
+			const int32 PrefixCharacters = FindTextReadPrefix(SelectedLineBytes, Line, Encoding, PartialBudget, CompleteBudget, CandidateCosts, SourceBytes);
+			if (PrefixCharacters < Line.Len() && bComplete && NextSourceByte < FileBytes)
 			{
+				if (TryCompleteTail(Line, NextSourceByte) || bReadFailed) { return; }
+			}
+			const bool bPartial = !bComplete || PrefixCharacters < Line.Len();
+			if (PrefixCharacters < Line.Len() && ReturnedLineCount > 0)
+			{
+				ContinueAt(SelectedLineStart, CurrentLine, false);
+				bStopReading = true;
+				return;
+			}
+			if (PrefixCharacters == 0 && !Line.IsEmpty())
+			{
+				OutError = TEXT("MaximumResponseCharacters is too small for the response metadata, cursor, and one complete character or CRLF pair.");
 				bReadFailed = true;
 				bStopReading = true;
 				return;
 			}
-			const FTCHARToUTF8 Utf8Line(*Line, Line.Len());
-			const int64 LineUtf8Bytes = Utf8Line.Length();
-			if (LineUtf8Bytes > MaximumTextReadResultBytes)
-			{
-				OutError = FString::Printf(TEXT("Line %d in '%s' exceeds 1 MiB of UTF-8 text."), CurrentLine, *FullPath);
-				bReadFailed = true;
-				bStopReading = true;
-				return;
-			}
-			if (ReturnedUtf8Bytes + LineUtf8Bytes > MaximumTextReadResultBytes)
-			{
-				OutResult.bTruncated = true;
-				bStopReading = true;
-				return;
-			}
-			if (ReturnedLineCount == 0)
-			{
-				OutResult.FirstLine = CurrentLine;
-			}
+			Line.LeftInline(PrefixCharacters);
+			if (ReturnedLineCount == 0) { OutResult.FirstLine = CurrentLine; OutResult.bStartsMidLine = bStartsMidLine; }
 			OutResult.Contents += Line;
 			OutResult.LastLine = CurrentLine;
-			ReturnedUtf8Bytes += LineUtf8Bytes;
+			ReturnedCosts = CandidateCosts;
 			++ReturnedLineCount;
+			if (bPartial)
+			{
+				OutResult.bEndsMidLine = true;
+				ContinueAt(SelectedLineStart + SourceBytes, CurrentLine, true);
+				bStopReading = true;
+			}
 			SelectedLineBytes.Reset();
 		};
 
 		while (!bStopReading && Archive->Tell() < FileBytes)
 		{
-			if (IsCancellationRequested())
-			{
-				OutError = TEXT("Text read was canceled.");
-				return false;
-			}
-			const int64 BytesToRead = FMath::Min<int64>(FileReadBufferBytes, FileBytes - Archive->Tell());
-			if (BytesToRead % CodeUnitBytes != 0 || !ReadArchiveBytes(*Archive, Buffer, BytesToRead))
-			{
-				OutError = FString::Printf(TEXT("Could not read '%s'."), *FullPath);
-				return false;
-			}
+			if (IsCancellationRequested()) { OutError = TEXT("Text read was canceled."); return false; }
+			const int64 BufferStart = Archive->Tell();
+			// Limit speculative read-ahead. Actual decoded costs, including representation switches,
+			// determine the stopping point; this chunk-size heuristic never determines page contents.
+			const int32 RemainingCharacters = FMath::Max(0, StagingBudget - StagedCosts.ResponseCharacters());
+			int64 ReadBufferBytes = CurrentLine < FirstLine ? FileReadBufferBytes : FMath::Clamp(RemainingCharacters / 7, 4, TextReadStagingChunkBytes);
+			ReadBufferBytes -= ReadBufferBytes % CodeUnitBytes;
+			const int64 BytesToRead = FMath::Min<int64>(ReadBufferBytes, FileBytes - BufferStart);
+			if (Statistics) { Statistics->SourceBytesRead += BytesToRead; }
+			if (BytesToRead % CodeUnitBytes != 0 || !ReadArchiveBytes(*Archive, Buffer, BytesToRead)) { OutError = FString::Printf(TEXT("Could not read '%s'."), *FullPath); return false; }
 			for (int32 ByteIndex = 0; ByteIndex < Buffer.Num() && !bStopReading; ByteIndex += CodeUnitBytes)
 			{
-				if (CurrentLine >= FirstLine && ReturnedLineCount >= MaximumLines)
-				{
-					OutResult.bTruncated = true;
-					bStopReading = true;
-					break;
-				}
+				const int64 Position = BufferStart + ByteIndex;
+				if (CurrentLine >= FirstLine && ReturnedLineCount >= MaximumLines) { ContinueAt(Position, CurrentLine, false); bStopReading = true; break; }
 				const bool bSelectedLine = CurrentLine >= FirstLine;
 				if (!bSelectedLine && Encoding == EStreamTextEncoding::UndeterminedNoByteOrderMark)
 				{
 					bSkippedLineContainsNonAscii |= Buffer[ByteIndex] >= 0x80;
 					bSkippedLineIsValidUtf8 = bSkippedLineIsValidUtf8 && ValidateUtf8Bytes(MakeArrayView(Buffer.GetData() + ByteIndex, 1), SkippedLineUtf8State);
 				}
-				if (bSelectedLine)
-				{
-					SelectedLineBytes.Append(Buffer.GetData() + ByteIndex, CodeUnitBytes);
-					if (SelectedLineBytes.Num() > MaximumTextReadSourceLineBytes)
-					{
-						OutError = FString::Printf(TEXT("Line %d in '%s' exceeds 1 MiB of UTF-8 text."), CurrentLine, *FullPath);
-						return false;
-					}
-				}
+				if (bSelectedLine) { SelectedLineBytes.Append(Buffer.GetData() + ByteIndex, CodeUnitBytes); }
 				const uint16 CodeUnit = CodeUnitBytes == 1 ? Buffer[ByteIndex] : Encoding == EStreamTextEncoding::Utf16LittleEndian ? static_cast<uint16>(Buffer[ByteIndex] | (Buffer[ByteIndex + 1] << 8)) : static_cast<uint16>((Buffer[ByteIndex] << 8) | Buffer[ByteIndex + 1]);
 				if (CodeUnit == TEXT('\n'))
 				{
@@ -546,34 +959,68 @@ namespace UE::FileSystemToolset::Private
 						{
 							Encoding = bSkippedLineIsValidUtf8 && SkippedLineUtf8State.RemainingContinuationBytes == 0 ? EStreamTextEncoding::Utf8 : EStreamTextEncoding::LegacySingleByte;
 #if PLATFORM_TCHAR_IS_UTF8CHAR
-							if (Encoding == EStreamTextEncoding::LegacySingleByte)
-							{
-								OutError = FString::Printf(TEXT("File '%s' is not valid UTF-8."), *FullPath);
-								return false;
-							}
+							if (Encoding == EStreamTextEncoding::LegacySingleByte) { OutError = FString::Printf(TEXT("File '%s' is not valid UTF-8."), *FullPath); return false; }
 #endif
 						}
 						SkippedLineUtf8State = {};
 						bSkippedLineIsValidUtf8 = true;
 						bSkippedLineContainsNonAscii = false;
 					}
-					if (bSelectedLine)
-					{
-						FinishSelectedLine();
-					}
+					if (bSelectedLine) { FinishSelectedLine(true, Position + CodeUnitBytes); if (bStopReading) { break; } }
 					if (CurrentLine == MAX_int32)
 					{
-						OutResult.bTruncated = ByteIndex + CodeUnitBytes < Buffer.Num() || Archive->Tell() < FileBytes;
+						if (Position + CodeUnitBytes < FileBytes) { OutError = TEXT("Text file exceeds the supported line-number range."); return false; }
 						bStopReading = true;
 						break;
 					}
+					if (Encoding == EStreamTextEncoding::AsciiLine) { Encoding = EStreamTextEncoding::UndeterminedNoByteOrderMark; }
 					++CurrentLine;
+					SelectedLineStart = Position + CodeUnitBytes;
+					ResetStagingCosts();
+				}
+				else if (bSelectedLine)
+				{
+					if (SelectedLineBytes.Num() - CostedSourceBytes >= TextReadStagingChunkBytes || ByteIndex + CodeUnitBytes == Buffer.Num())
+					{
+						if (!UpdateStagingCosts(Position + CodeUnitBytes)) { return false; }
+					}
+					const int32 SourceLimit = FMath::Min(SourceFragmentBytes, EscapeLimitedSourceBytes);
+					if (SelectedLineBytes.Num() <= SourceLimit) { continue; }
+					const bool bAtEnd = Position + CodeUnitBytes == FileBytes;
+					// Defer at most one code unit to keep a possible CRLF pair together.
+					if (CodeUnit == TEXT('\r') && !bAtEnd)
+					{
+						if (SelectedLineBytes.Num() <= SourceLimit + CodeUnitBytes) { continue; }
+						SelectedLineBytes.SetNum(SelectedLineBytes.Num() - CodeUnitBytes);
+						FinishSelectedLine(false, Position);
+					}
+					else { FinishSelectedLine(bAtEnd, Position + CodeUnitBytes); }
 				}
 			}
 		}
-		if (!bStopReading && !SelectedLineBytes.IsEmpty())
+		if (!bStopReading && !SelectedLineBytes.IsEmpty()) { FinishSelectedLine(true, FileBytes); }
+		if (IFileManager::Get().FileSize(*FullPath) != FileBytes || IFileManager::Get().GetTimeStamp(*FullPath).GetTicks() != ModifiedTicks)
 		{
-			FinishSelectedLine();
+			OutError = TEXT("Text file changed during the read. Restart the read without a cursor.");
+			return false;
+		}
+		if (!bReadFailed && ReturnedCosts.bNeedsEncoding)
+		{
+			FString Encoded;
+			const auto Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Encoded);
+			Writer->WriteValue(FStringView(OutResult.Contents));
+			Writer->Close();
+			// Preserve the decoded characters through the browser's TCHAR-to-UTF8 conversion.
+			// Literal backslash-u text has already been escaped by the JSON writer.
+			Encoded.ReplaceInline(TEXT("\ufffe"), TEXT("\\ufffe"), ESearchCase::CaseSensitive);
+			Encoded.ReplaceInline(TEXT("\uffff"), TEXT("\\uffff"), ESearchCase::CaseSensitive);
+			OutResult.Contents = MoveTemp(Encoded);
+			OutResult.ContentsEncoding = TEXT("json-string");
+		}
+		if (!bReadFailed && GetTextReadResponseCharacters(OutResult) > MaximumResponseCharacters)
+		{
+			OutError = TEXT("MaximumResponseCharacters is too small for the serialized response.");
+			return false;
 		}
 		bSucceeded = !bReadFailed;
 		return bSucceeded;
@@ -700,11 +1147,15 @@ namespace UE::FileSystemToolset::Private
 	}
 }
 
-UToolCallAsyncResultFileSystemTextRead* UFileSystemToolset::ReadTextFile(const FString& Path, int32 FirstLine, int32 MaximumLines)
+UToolCallAsyncResultFileSystemTextRead* UFileSystemToolset::ReadTextFile(const FString& Path, int32 FirstLine, int32 MaximumLines, const FString& ContinuationCursor, int32 MaximumResponseCharacters)
 {
 	using namespace UE::AsyncFunctionResult;
 
-	if (FirstLine < 1)
+	if (MaximumResponseCharacters < 1 || MaximumResponseCharacters > UE::FileSystemToolset::Private::DefaultTextReadResponseCharacters)
+	{
+		return MakeErrorResult<UToolCallAsyncResultFileSystemTextRead>(TEXT("FileSystemToolset: MaximumResponseCharacters must be from 1 through 80000."));
+	}
+	if (ContinuationCursor.IsEmpty() && FirstLine < 1)
 	{
 		return MakeErrorResult<UToolCallAsyncResultFileSystemTextRead>(TEXT("FileSystemToolset: FirstLine must be at least 1."));
 	}
@@ -724,11 +1175,11 @@ UToolCallAsyncResultFileSystemTextRead* UFileSystemToolset::ReadTextFile(const F
 	}
 	UToolCallAsyncResultFileSystemTextRead* Result = NewObject<UToolCallAsyncResultFileSystemTextRead>();
 	TSharedRef<TStrongObjectPtr<UToolCallAsyncResultFileSystemTextRead>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultFileSystemTextRead>, ESPMode::ThreadSafe>(Result);
-	Async(EAsyncExecution::ThreadPool, [FullPath = MoveTemp(FullPath), FirstLine, MaximumLines, StrongResult, Work = MoveTemp(Work)]()
+	Async(EAsyncExecution::ThreadPool, [FullPath = MoveTemp(FullPath), FirstLine, MaximumLines, ContinuationCursor, MaximumResponseCharacters, StrongResult, Work = MoveTemp(Work)]()
 	{
 		FFileSystemTextReadResult TextRead;
 		FString Error;
-		const bool bSucceeded = UE::FileSystemToolset::Private::TryReadTextFileRange(FullPath, FirstLine, MaximumLines, [StrongResult, Work]() { return (*StrongResult)->IsCanceled() || Work->IsCancellationRequested(); }, TextRead, Error);
+		const bool bSucceeded = UE::FileSystemToolset::Private::TryReadTextFileRange(FullPath, FirstLine, MaximumLines, ContinuationCursor, [StrongResult, Work]() { return (*StrongResult)->IsCanceled() || Work->IsCancellationRequested(); }, TextRead, Error, MaximumResponseCharacters);
 		AsyncTask(ENamedThreads::GameThread, [StrongResult, Work, TextRead = MoveTemp(TextRead), Error = MoveTemp(Error), bSucceeded]() mutable
 		{
 			if ((*StrongResult)->IsCanceled() || Work->IsCancellationRequested())

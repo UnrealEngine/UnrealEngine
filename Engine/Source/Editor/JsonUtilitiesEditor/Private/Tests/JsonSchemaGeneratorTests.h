@@ -87,6 +87,24 @@ struct FJsonSchemaGeneratorAutoMaxStruct
 	EJsonSchemaGeneratorAutoMaxEnum TestAutoMaxEnum = EJsonSchemaGeneratorAutoMaxEnum::Red;
 };
 
+USTRUCT()
+struct FJsonSchemaGeneratorMaxLengthStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Main", meta=(MaxLength="16"))
+	FString TestBoundedString;
+
+	UPROPERTY(EditAnywhere, Category="Main", meta=(MaxLength="16"))
+	FText TestBoundedText;
+
+	UPROPERTY(EditAnywhere, Category="Main")
+	FString TestUnboundedString;
+
+	UPROPERTY(EditAnywhere, Category="Main", meta=(ClampMin="-5", ClampMax="5"))
+	int32 TestBoundedInt = 0;
+};
+
 /**
  * TestNestedStructADesc
  */
@@ -335,6 +353,7 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 	 * @param RotatorParam TestRotatorDesc
 	 * @param VectorParam TestVectorDesc
 	 * @param EmptyStringParam TestEmptyStringDesc
+	 * @param ByteEnumParam TestByteEnumDesc
 	 * @return TestReturnDesc
 	 */
 	UFUNCTION(BlueprintCallable, Category="Main")
@@ -343,11 +362,13 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 		const FString& StringParam = "foo", const FName& NameParam = FName("bar"), const UObject* ObjectParam = nullptr,
 		FLinearColor LinearColorParam = FLinearColor(0.1f, 0.2f, 0.3f, 0.4f), FColor ColorParam = FColor(10, 20, 30, 40),
 		FRotator RotatorParam = FRotator(20, 10, 30), FVector VectorParam = FVector(1.f, 2.f, 3.f),
-		const FString& EmptyStringParam = "")
+		const FString& EmptyStringParam = "",
+		TEnumAsByte<EJsonSchemaGeneratorFakeByteEnum::Type> ByteEnumParam = EJsonSchemaGeneratorFakeByteEnum::One)
 	{
 		// This function is for testing schema generation for a function with
 		// simpler parameters. EmptyStringParam covers a parameter whose declared default is the empty
 		// string, which must still be treated as optional (not required) and carry a "default" of "".
+		// ByteEnumParam's default is an entry name on an FByteProperty, as Python enums' are.
 		return 0.0f;
 	}
 
@@ -424,13 +445,16 @@ class UJsonSchemaGeneratorFakeClass : public UObject
 	 * TestReservedMetadataFuncDesc
 	 * @param Tooltip TestReservedTooltipDesc
 	 * @param Category TestReservedCategoryDesc
+	 * @param Comment TestReservedCommentDesc
+	 * @param WorldContext TestReservedWorldContextDesc
 	 */
-	UFUNCTION(BlueprintCallable, Category="Main")
-	void TestReservedMetadataFunc(const FString& Tooltip, const FString& Category = "cat")
+	UFUNCTION(BlueprintCallable, Category="Main", meta=(WorldContext="WorldContext"))
+	void TestReservedMetadataFunc(const FString& Tooltip, const FString& Comment, const FString& WorldContext, const FString& Category = "cat")
 	{
-		// Both parameter names match a meta-data key this function carries in its own right: Tooltip
-		// from the doc comment above, Category from the UFUNCTION specifier. Neither may be read as
-		// the parameter's declared default, so Tooltip stays required and Category reports "cat".
+		// Each parameter name matches a meta-data key this function carries in its own right: Tooltip
+		// and Comment from the doc comment above, Category and WorldContext from the UFUNCTION
+		// specifier. None may be read as the parameter's declared default, so Tooltip, Comment, and
+		// WorldContext stay required and Category reports "cat".
 	}
 
 	/**

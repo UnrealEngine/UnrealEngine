@@ -13,6 +13,7 @@
 class UAsyncFunctionResult;
 class UAsyncFunctionResultVoid;
 struct FAddressInfoResult;
+struct FFileSystemTextReadResult;
 
 namespace UE
 {
@@ -22,9 +23,10 @@ namespace UE
 
 namespace UE::FileSystemToolset::Private
 {
-	inline constexpr int64 MaximumTextReadResultBytes = 1024 * 1024;
-	inline constexpr int64 MaximumTextReadSourceLineBytes = 2 * MaximumTextReadResultBytes + sizeof(UTF16CHAR);
+	inline constexpr int32 DefaultTextReadResponseCharacters = 80000;
+	inline constexpr int64 MaximumTextReadSourceLineBytes = 4 * DefaultTextReadResponseCharacters + sizeof(UTF16CHAR);
 	inline constexpr int64 FileReadBufferBytes = 64 * 1024;
+	inline constexpr int32 TextReadStagingChunkBytes = 1024;
 	inline constexpr int32 MaximumReadLineCount = 1000;
 	inline constexpr int32 DefaultReadLineCount = MaximumReadLineCount;
 	inline constexpr int64 MaximumEditableTextFileBytes = 1024 * 1024;
@@ -44,6 +46,18 @@ namespace UE::FileSystemToolset::Private
 	void ShutdownDownloadHttpClient();
 	FILESYSTEMTOOLSET_API bool PollAddressResolution(const TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe>& CompletionClaimed, double DeadlineSeconds, UAsyncFunctionResult& InOutResult);
 	FILESYSTEMTOOLSET_API bool PollRequestCancellation(const TSharedRef<std::atomic<bool>, ESPMode::ThreadSafe>& CompletionClaimed, TFunctionRef<void()> CancelRequest, UAsyncFunctionResult& InOutResult);
+	// Logical archive/decode work for regression tests, not physical disk I/O.
+	struct FTextReadStatistics
+	{
+		int64 SourceBytesRead = 0;
+		int64 SourceBytesDecoded = 0;
+		int64 EncodingLookaheadBytes = 0;
+		int64 EofProbeBytesRead = 0;
+		int32 CompleteTailProbes = 0;
+	};
+
+	FILESYSTEMTOOLSET_API bool TryReadTextFileRange(const FString& FullPath, int32 FirstLine, int32 MaximumLines, const FString& ContinuationCursor, TFunctionRef<bool()> IsCancellationRequested, FFileSystemTextReadResult& OutResult, FString& OutError, int32 MaximumResponseCharacters = DefaultTextReadResponseCharacters, FTextReadStatistics* Statistics = nullptr);
+	FILESYSTEMTOOLSET_API int32 GetTextReadResponseCharacters(const FFileSystemTextReadResult& Result);
 	void RaiseFileSystemError(const FString& Message);
 	void SetAsyncError(UAsyncFunctionResult& Result, const FString& Message);
 	bool TryPrepareFileForWrite(const FString& FullPath, FString& OutError);

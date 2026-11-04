@@ -64,6 +64,7 @@
 #include "MaterialGraph/MaterialGraph.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Toolkits/IToolkitHost.h"
+#include "Toolkits/ToolkitManager.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditor.h"
 #include "Blueprint/WidgetTree.h"
@@ -91,6 +92,14 @@ DEFINE_LOG_CATEGORY_STATIC(LogEditorToolset, Log, All);
 
 namespace
 {
+	// A UBlueprint subclass can open in a non-Blueprint toolkit (entity prefabs do), so the asset class alone
+	// cannot vouch for the FBlueprintEditor downcast; the toolkit can.
+	bool IsOpenInBlueprintEditor(const UObject* Asset)
+	{
+		TSharedPtr<IToolkit> Toolkit = FToolkitManager::Get().FindEditorForAsset(Asset);
+		return Toolkit && Toolkit->IsBlueprintEditor();
+	}
+
 	// Recursively collects descendant widgets whose runtime type name matches TypeName.
 	void FindDescendantWidgetsOfType(
 		TArray<TSharedRef<SWidget>>& OutWidgets, const TSharedRef<SWidget>& Root, const FString& TypeName)
@@ -551,7 +560,7 @@ FAssetEditorSelection UEditorAppToolset::GetAssetEditorSelection(UObject* Asset)
 			}
 		}
 	}
-	else if (Asset->IsA<UBlueprint>())
+	else if (IsOpenInBlueprintEditor(Asset))
 	{
 		FBlueprintEditor* BlueprintEditor = static_cast<FBlueprintEditor*>(Editor);
 		Toolkit = BlueprintEditor;
@@ -631,7 +640,7 @@ void UEditorAppToolset::SelectAssetEditorObjects(UObject* Asset, const TArray<UO
 		WidgetEditor = static_cast<FWidgetBlueprintEditor*>(Editor);
 		BlueprintEditor = WidgetEditor;
 	}
-	else if (Asset->IsA<UBlueprint>())
+	else if (IsOpenInBlueprintEditor(Asset))
 	{
 		BlueprintEditor = static_cast<FBlueprintEditor*>(Editor);
 	}

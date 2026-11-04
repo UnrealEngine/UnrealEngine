@@ -739,103 +739,136 @@ void FAIAssistantWebApiTest::Define()
 		});
 	});
 
-	Describe(TEXT("RegisterOnAssetOpen"), [this]
+	struct FPathLinkCase
 	{
-		It(TEXT("registers the callback without invoking it"), [this]
+		using FRegister = TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>> (
+			FWebApi::*)(FWebApi::FOnPathLinkCallback);
+		using FUnregister = void (FWebApi::*)(const FWebApi::FEventCallbackHandle&);
+
+		const TCHAR* Description;
+		FRegister Register;
+		FUnregister Unregister;
+		const TCHAR* RegisterFunctionName;
+		const TCHAR* UnregisterFunctionName;
+		const TCHAR* FirstPath;
+		const TCHAR* SecondPath;
+	};
+
+	const FPathLinkCase PathLinkCases[] = {
+		{TEXT("RegisterOnAssetOpen"), &FWebApi::RegisterOnAssetOpen, &FWebApi::UnregisterOnAssetOpen,
+			TEXT("registerOnAssetOpen"), TEXT("unregisterOnAssetOpen"),
+			TEXT("/Game/Materials/MyMaterial.MyMaterial"), TEXT("/Game/B.B")},
+		{TEXT("RegisterOnFolderOpen"), &FWebApi::RegisterOnFolderOpen, &FWebApi::UnregisterOnFolderOpen,
+			TEXT("registerOnFolderOpen"), TEXT("unregisterOnFolderOpen"),
+			TEXT("/Game/Materials"), TEXT("/Game/B")},
+		{TEXT("RegisterOnFileOpen"), &FWebApi::RegisterOnFileOpen, &FWebApi::UnregisterOnFileOpen,
+			TEXT("registerOnFileOpen"), TEXT("unregisterOnFileOpen"),
+			TEXT("C:/Projects/Lyra/Saved/Logs/Lyra.log"), TEXT("C:/Projects/Lyra/Saved/B.txt")},
+	};
+
+	for (const FPathLinkCase& Case : PathLinkCases)
+	{
+		Describe(Case.Description, [this, Case]
 		{
-			FFakeWebApiContainer WebApi;
-			int CallCount = 0;
-			auto Future = WebApi->RegisterOnAssetOpen(
-				[&CallCount](FString AssetPath)
-				{
-					CallCount += 1;
-				});
-			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
-			WebApi->TestExpectAsyncFunctionCallAndComplete(
-				*this,
-				nullptr,
-				TEXT("registerOnAssetOpen"),
-				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
-				TEXT(""),
-				false);
-			TestEqual(TEXT("RegisterOnAssetOpen_NoCalls"), CallCount, 0);
-		});
-
-		It(TEXT("delivers the asset path when the callback is invoked"), [this]
-		{
-			FFakeWebApiContainer WebApi;
-			FString ActualAssetPath;
-			int CallCount = 0;
-			auto Result = WebApi->RegisterOnAssetOpen(
-				[&ActualAssetPath, &CallCount](FString AssetPath)
-				{
-					ActualAssetPath = MoveTemp(AssetPath);
-					CallCount += 1;
-				});
-			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
-			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
-				*this,
-				nullptr,
-				TEXT("registerOnAssetOpen"),
-				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
-				TEXT(""),
-				false))
+			It(TEXT("registers the callback without invoking it"), [this, Case]
 			{
-				return;
-			}
+				FFakeWebApiContainer WebApi;
+				int CallCount = 0;
+				const TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>> Result =
+					(WebApi.WebApi.*Case.Register)(
+						[&CallCount](FString Path)
+						{
+							CallCount += 1;
+						});
+				const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+				WebApi->TestExpectAsyncFunctionCallAndComplete(
+					*this,
+					nullptr,
+					Case.RegisterFunctionName,
+					*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+					TEXT(""),
+					false);
+				TestEqual(TEXT("CallCount"), CallCount, 0);
+			});
 
-			// The frontend wraps the path in an object so it parses as FOnAssetOpenOptions.
-			WebApi->InvokeCallback(
-				HandlerId,
-				TEXT(R"js({"fullPath":"/Game/Materials/MyMaterial.MyMaterial"})js"),
-				false);
-			TestEqual(
-				TEXT("RegisterOnAssetOpen_AssetPath"),
-				ActualAssetPath,
-				FString(TEXT("/Game/Materials/MyMaterial.MyMaterial")));
-			TestEqual(TEXT("RegisterOnAssetOpen_CallCount"), CallCount, 1);
-		});
-
-		It(TEXT("stops delivering after UnregisterOnAssetOpen"), [this]
-		{
-			FFakeWebApiContainer WebApi;
-			int CallCount = 0;
-			auto Result = WebApi->RegisterOnAssetOpen(
-				[&CallCount](FString AssetPath)
+			It(TEXT("delivers the path when the callback is invoked"), [this, Case]
+			{
+				FFakeWebApiContainer WebApi;
+				FString ActualPath;
+				int CallCount = 0;
+				const TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>> Result =
+					(WebApi.WebApi.*Case.Register)(
+						[&ActualPath, &CallCount](FString Path)
+						{
+							ActualPath = MoveTemp(Path);
+							CallCount += 1;
+						});
+				const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+				if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+					*this,
+					nullptr,
+					Case.RegisterFunctionName,
+					*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+					TEXT(""),
+					false))
 				{
-					CallCount += 1;
-				});
-			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
-			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
-				*this,
-				nullptr,
-				TEXT("registerOnAssetOpen"),
-				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
-				TEXT(""),
-				false))
+					return;
+				}
+
+				// The frontend wraps the path in an object so it parses as FOnAssetOpenOptions.
+				WebApi->InvokeCallback(
+					HandlerId,
+					FString::Printf(TEXT(R"js({"fullPath":"%s"})js"), Case.FirstPath),
+					false);
+				TestEqual(TEXT("Path"), ActualPath, FString(Case.FirstPath));
+				TestEqual(TEXT("CallCount"), CallCount, 1);
+			});
+
+			It(TEXT("stops delivering after the callback is unregistered"), [this, Case]
 			{
-				return;
-			}
+				FFakeWebApiContainer WebApi;
+				int CallCount = 0;
+				const TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>> Result =
+					(WebApi.WebApi.*Case.Register)(
+						[&CallCount](FString Path)
+						{
+							CallCount += 1;
+						});
+				const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+				if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+					*this,
+					nullptr,
+					Case.RegisterFunctionName,
+					*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+					TEXT(""),
+					false))
+				{
+					return;
+				}
 
-			auto& Registration = Result.Get().GetValue();
-			auto& CallbackHandle = Registration.Get<1>();
+				const FWebApi::FEventCallbackHandle& Registration = Result.Get().GetValue();
+				const FString& CallbackHandle = Registration.Get<1>();
 
-			WebApi->InvokeCallback(
-				HandlerId, TEXT(R"js({"fullPath":"/Game/A.A"})js"), false);
+				WebApi->InvokeCallback(
+					HandlerId,
+					FString::Printf(TEXT(R"js({"fullPath":"%s"})js"), Case.FirstPath),
+					false);
 
-			WebApi->UnregisterOnAssetOpen(Registration);
-			if (!WebApi->TestExpectAsyncFunctionCall(
-				*this, nullptr, TEXT("unregisterOnAssetOpen"),
-				*FString::Printf(TEXT("%s"), *CallbackHandle)).IsValid())
-			{
-				return;
-			}
+				(WebApi.WebApi.*Case.Unregister)(Registration);
+				if (!WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, Case.UnregisterFunctionName, *CallbackHandle).IsValid())
+				{
+					return;
+				}
 
-			WebApi->InvokeCallback(
-				HandlerId, TEXT(R"js({"fullPath":"/Game/B.B"})js"), false);
-			TestEqual(TEXT("UnregisterOnAssetOpen_CallCount"), CallCount, 1);
+				WebApi->InvokeCallback(
+					HandlerId,
+					FString::Printf(TEXT(R"js({"fullPath":"%s"})js"), Case.SecondPath),
+					false);
+				TestEqual(TEXT("CallCount"), CallCount, 1);
+			});
 		});
-	});
+	}
 
 	Describe(TEXT("SetHostSignInState"), [this]
 	{
