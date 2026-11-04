@@ -5,6 +5,7 @@
 #include "ContentBrowserUtils.h"
 #include "CollectionViewUtils.h"
 #include "ContentBrowserItemPath.h"
+#include "CoreGlobals.h"
 #include "IContentBrowserDataModule.h"
 #include "Internationalization/Text.h"
 #include "Misc/DateTime.h"
@@ -192,6 +193,27 @@ namespace UE::Editor::ContentBrowser::ExtensionUtils
 		if (!bHasSetDisplayValue && FTextStringHelper::IsComplexText(*RawValue))
 		{
 			bHasSetDisplayValue = FTextStringHelper::ReadFromBuffer(*RawValue, DisplayValue) != nullptr;
+		}
+
+		// Bool and null values are stored as raw (English) strings, so swap them for their localized equivalents
+		if (!bHasSetDisplayValue)
+		{
+			const FCoreTexts& CoreTexts = FCoreTexts::Get();
+			if (RawValue.Equals(TEXT("True"), ESearchCase::IgnoreCase))
+			{
+				bHasSetDisplayValue = true;
+				DisplayValue = CoreTexts.True;
+			}
+			else if (RawValue.Equals(TEXT("False"), ESearchCase::IgnoreCase))
+			{
+				bHasSetDisplayValue = true;
+				DisplayValue = CoreTexts.False;
+			}
+			else if (RawValue.Equals(TEXT("None"), ESearchCase::IgnoreCase))
+			{
+				bHasSetDisplayValue = true;
+				DisplayValue = CoreTexts.None;
+			}
 		}
 
 		// Do our best to build something valid from the string value

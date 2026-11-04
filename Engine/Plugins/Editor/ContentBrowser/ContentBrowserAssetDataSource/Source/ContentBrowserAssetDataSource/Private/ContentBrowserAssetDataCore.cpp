@@ -1664,8 +1664,7 @@ bool GetVirtualizationItemAttribute(const FAssetData& InAssetData, IAssetRegistr
 
 	if (TOptional<FAssetPackageData> PackageData = InAssetRegistry->GetAssetPackageDataCopy(InAssetData.PackageName))
 	{
-		// Note that we do not localize True/False as nowhere else in the code base seems to do this
-		// and it would be odd for only a single entry in the tool tip to localize booleans.
+		// True/False are left as raw strings so filters can compare against them; FormatAssetTagValueForDisplay localizes them for display
 
 		if (UE::Virtualization::IVirtualizationSystem::Get().IsEnabled())
 		{
