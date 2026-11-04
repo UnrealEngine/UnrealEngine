@@ -40,12 +40,8 @@ public:
 	virtual void RedrawAllViewportsIntoThisScene() override;
 	// End: FEditorViewportClient interface
 
-	// Need this setter because our viewport widget actually gets constructed after we do,
-	// so it can't be passed into constructor.
-	void SetViewportWidget(TSharedPtr<SEditorViewport> ViewportWidget) { EditorViewportWidget = ViewportWidget; }
-
 	/**
-	 * Provide the TEDS row that corresponds to this viewport client. Needs a setter for the same reason as SetViewportWidget above.
+	 * Provide the TEDS row that corresponds to this viewport client.
 	 */
 	void SetWidgetRow(UE::Editor::DataStorage::RowHandle InWidgetRow)
 	{

@@ -72,11 +72,8 @@ void SEntityPrefabViewport::Construct(const FArguments& InArgs, const FAssetEdit
 		ParentLayout = StaticCastSharedPtr<FEntityPrefabViewportLayout>(InViewportConstructionArgs.ParentLayout);
 	}
 
-	// The viewport client needs to have a pointer to the widget for some operations, but
-	// it is created before this widget, so we set it now.
 	if (ViewportClient)
 	{
-		ViewportClient->SetViewportWidget(SharedThis(this));
 		ViewportClient->SetWidgetRow(WidgetRow);
 
 		// All drop operations can be removed when the toolkit is disabled. Set once at construction time.
