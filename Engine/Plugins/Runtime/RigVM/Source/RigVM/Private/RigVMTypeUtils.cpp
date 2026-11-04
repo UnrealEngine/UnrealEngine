@@ -9,9 +9,11 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/UserDefinedEnum.h"
+#include "Misc/PackageName.h"
 #include "RigVMCore/RigVMExternalVariable.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/Stack.h"
 #include "Interfaces/IPluginManager.h"
 
 
@@ -580,7 +582,24 @@ UObject* RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(const FString& InObject
 
 	if (!Result)
 	{
-		Result = FindFirstObject<UObject>(*InObjectPath, EFindFirstObjectOptions::NativeFirst | EFindFirstObjectOptions::EnsureIfAmbiguous);
+		// When a script frame is active, refuse an ambiguous name, so a script cannot store a path that later triggers the ambiguity ensure.
+		if (FFrame::GetThreadLocalTopStackFrame())
+		{
+			// Strip a Class'Path' form the way FindFirstObject does, so this one lookup finds the objects FindFirstObject finds.
+			const FName ObjectName(*FPackageName::ExportTextPathToObjectPath(InObjectPath), FNAME_Add);
+			TArray<UObject*> FoundObjects;
+			StaticFindAllObjectsFast(FoundObjects, UObject::StaticClass(), ObjectName);
+			if (FoundObjects.Num() > 1)
+			{
+				FFrame::KismetExecutionMessage(*FString::Printf(TEXT("The type object path '%s' is ambiguous. Use the full object path."), *InObjectPath), ELogVerbosity::Warning);
+				return nullptr;
+			}
+			Result = FoundObjects.IsEmpty() ? nullptr : FoundObjects[0];
+		}
+		else
+		{
+			Result = FindFirstObject<UObject>(*InObjectPath, EFindFirstObjectOptions::NativeFirst | EFindFirstObjectOptions::EnsureIfAmbiguous);
+		}
 	}
 	if (!Result)
 	{

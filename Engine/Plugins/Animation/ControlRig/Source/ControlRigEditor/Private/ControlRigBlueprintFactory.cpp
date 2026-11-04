@@ -561,6 +561,7 @@ UObject* UControlRigBlueprintFactory::FactoryCreateNew(UClass* Class, UObject* I
 		// add the default module
 		if(ParentClass->IsChildOf(UModularRig::StaticClass()))
 		{
+			ControlRigBlueprint->ControlRigType = EControlRigType::ModularRig;
 			FSoftObjectPath DefaultRootModulePath = UControlRigSettings::Get()->DefaultRootModule;
 			UObject* DefaultRootModuleObj = DefaultRootModulePath.TryLoad();
 			if (!DefaultRootModuleObj)

@@ -133,6 +133,14 @@ public:
 		UClass* InClass,
 		FRigVMAssetDataFilter InAssetDataFilter);
 
+	/**
+	 * Returns the lines of a Python script that recreates InAsset at InNewPackagePath. InAsset is an editor asset, or a runtime asset that holds one.
+	 *
+	 * Run the lines joined with line breaks, since one line on its own may not be a complete statement.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
+	static UE_API TArray<FString> GeneratePythonCommandsFromAsset(UObject* InAsset, const FString& InNewPackagePath);
+
 	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
 	static UE_API bool RenderRigVMSubjectToPNG(UObject* InUnitOrDispatchStructOrLibraryNode, const FString& OutFileName);
 

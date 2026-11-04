@@ -13,6 +13,7 @@
 #include "Misc/DefaultValueHelper.h"
 #include "Rigs/RigHierarchyController.h"
 #include "RigVMFunctions/Math/RigVMMathLibrary.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularRigController)
 
@@ -31,6 +32,12 @@ UModularRigController::UModularRigController(const FObjectInitializer& ObjectIni
 
 FName UModularRigController::AddModule(const FName& InModuleName, TSubclassOf<UControlRig> InClass, const FName& InParentModuleName, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return NAME_None;
+	}
+
 	if (!InClass)
 	{
 		UE_LOGF(LogControlRig, Error, "Invalid InClass");
@@ -70,6 +77,12 @@ FName UModularRigController::AddModule(const FName& InModuleName, TSubclassOf<UC
 
 FName UModularRigController::AddModuleFromAssetReference(const FName& InModuleName, FControlRigAssetStrongReference InHandle, const FName& InParentModuleName, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return NAME_None;
+	}
+
 	if (!InHandle.IsValid())
     {
     	UE_LOGF(LogControlRig, Error, "Invalid InClass");
@@ -118,6 +131,12 @@ const FRigModuleReference* UModularRigController::FindModule(const FName& InModu
 
 FRigModuleReference UModularRigController::GetModuleReference(FName InModuleName) const
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return FRigModuleReference();
+	}
+
 	if(const FRigModuleReference* Module = FindModule(InModuleName))
 	{
 		return *Module;
@@ -127,6 +146,12 @@ FRigModuleReference UModularRigController::GetModuleReference(FName InModuleName
 
 TArray<FRigElementKey> UModularRigController::GetConnectorsForModule(FName InModuleName) const
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return TArray<FRigElementKey>();
+	}
+
 	TArray<FRigElementKey> ConnectorsForModule;
 
 	const FString ModuleNameString = InModuleName.ToString();
@@ -146,6 +171,51 @@ TArray<FRigElementKey> UModularRigController::GetConnectorsForModule(FName InMod
 	return ConnectorsForModule;
 }
 
+TMap<FString, FName> UModularRigController::GetPreviousModulePaths() const
+{
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return TMap<FString, FName>();
+	}
+
+	TMap<FString, FName> PreviousModulePaths;
+	for (const TPair<FRigHierarchyModulePath, FName>& PreviousModulePath : Model->PreviousModulePaths)
+	{
+		PreviousModulePaths.Add(PreviousModulePath.Key.GetPath(), PreviousModulePath.Value);
+	}
+
+	return PreviousModulePaths;
+}
+
+bool UModularRigController::SetPreviousModulePath(const FString& InModulePath, const FName& InModuleName, bool bSetupUndo)
+{
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
+	if (InModulePath.IsEmpty())
+	{
+		UE_LOGF(LogControlRig, Error, "Cannot record a module name for an empty module path");
+		return false;
+	}
+
+#if WITH_EDITOR
+	TSharedPtr<FScopedTransaction> TransactionPtr;
+	if (bSetupUndo)
+	{
+		TransactionPtr = MakeShared<FScopedTransaction>(NSLOCTEXT("ModularRigController", "SetPreviousModulePathTransaction", "Set Previous Module Path"), !GIsTransacting);
+		GetOuter()->Modify();
+	}
+#endif
+
+	Model->PreviousModulePaths.Add(FRigHierarchyModulePath(InModulePath), InModuleName);
+
+	return true;
+}
+
 bool UModularRigController::CanConnectConnectorToElement(const FRigElementKey& InConnectorKey, const FRigElementKey& InTargetKey, FText& OutErrorMessage)
 {
 	return CanConnectConnectorToElements(InConnectorKey, {InTargetKey}, OutErrorMessage);
@@ -154,6 +224,12 @@ bool UModularRigController::CanConnectConnectorToElement(const FRigElementKey& I
 bool UModularRigController::CanConnectConnectorToElements(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys,
 	FText& OutErrorMessage)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	const FRigHierarchyModulePath ConnectorModulePath(InConnectorKey.Name);
 	if (!ConnectorModulePath.IsValid())
 	{
@@ -283,6 +359,12 @@ bool UModularRigController::CanConnectConnectorToElements(const FRigElementKey& 
 
 TArray<FRigElementKey> UModularRigController::FilterTargetsForConnector(const FRigElementKey& InConnectorKey, const TArray<FRigElementKey>& InTargetKeys)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return TArray<FRigElementKey>();
+	}
+
 	TArray<FRigElementKey> FilteredTargets;
 
 #if WITH_EDITOR
@@ -346,10 +428,16 @@ bool UModularRigController::ConnectConnectorToElement(FRigElementKey InConnector
 bool UModularRigController::ConnectConnectorToElements(FRigElementKey InConnectorKey, const TArray<FRigElementKey>& InTargetKeys,
 	bool bSetupUndo, bool bAutoResolveOtherConnectors, bool bCheckValidConnection)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	const FRigElementKeyRedirector::FKeyArray TargetKeys(InTargetKeys);
 	if(TargetKeys.IsEmpty())
 	{
-		UE_LOGF(LogControlRig, Error, "Could not connect %ls: Target Keys array is empty.", *InConnectorKey.ToString());
+		UE::RigVM::RaiseScriptErrorOrLog(FString::Printf(TEXT("Could not connect %s: Target Keys array is empty."), *InConnectorKey.ToString()), LogControlRig);
 		return false;
 	}
 	
@@ -371,7 +459,7 @@ bool UModularRigController::ConnectConnectorToElements(FRigElementKey InConnecto
 	if (bCheckValidConnection && !CanConnectConnectorToElements(InConnectorKey, InTargetKeys, ErrorMessage))
 	{
 		FString TargetKeyString = GenerateTargetKeyString();
-		UE_LOGF(LogControlRig, Error, "Could not connect %ls to %ls: %ls", *InConnectorKey.ToString(), *TargetKeyString, *ErrorMessage.ToString());
+		UE::RigVM::RaiseScriptErrorOrLog(FString::Printf(TEXT("Could not connect %s to %s: %s"), *InConnectorKey.ToString(), *TargetKeyString, *ErrorMessage.ToString()), LogControlRig);
 		return false;
 	}
 	
@@ -507,6 +595,12 @@ bool UModularRigController::ConnectConnectorToElements(FRigElementKey InConnecto
 bool UModularRigController::AddTargetToArrayConnector(FRigElementKey InConnectorKey, FRigElementKey InTargetKey, bool bSetupUndo,
 	bool bAutoResolveOtherConnectors, bool bCheckValidConnection)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	TArray<FRigElementKey> ExistingTargets = Model->Connections.FindTargetsFromConnector(InConnectorKey);
 	ExistingTargets.Add(InTargetKey);
 	
@@ -545,6 +639,12 @@ bool UModularRigController::AddTargetToArrayConnector(FRigElementKey InConnector
 
 bool UModularRigController::DisconnectConnector(FRigElementKey InConnectorKey, bool bDisconnectSubModules, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	return DisconnectConnector_Internal(InConnectorKey, bDisconnectSubModules, nullptr, bSetupUndo);
 };
 
@@ -663,6 +763,12 @@ bool UModularRigController::DisconnectConnector_Internal(FRigElementKey InConnec
 
 TArray<FRigElementKey> UModularRigController::DisconnectCyclicConnectors(bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return TArray<FRigElementKey>();
+	}
+
 	TArray<FRigElementKey> DisconnectedConnectors;
 
 #if WITH_EDITOR
@@ -754,6 +860,12 @@ TArray<FRigElementKey> UModularRigController::DisconnectCyclicConnectors(bool bS
 
 bool UModularRigController::AutoConnectSecondaryConnectors(const TArray<FRigElementKey>& InConnectorKeys, bool bReplaceExistingConnections, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 #if WITH_EDITOR
 
 	UObject* Blueprint = GetOuter();
@@ -896,6 +1008,12 @@ bool UModularRigController::AutoConnectSecondaryConnectors(const TArray<FRigElem
 
 bool UModularRigController::AutoConnectModules(const TArray<FName>& InModuleNames, bool bReplaceExistingConnections, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 #if WITH_EDITOR
 	TArray<FRigElementKey> ConnectorKeys;
 
@@ -944,6 +1062,12 @@ bool UModularRigController::AutoConnectModules(const TArray<FName>& InModuleName
 
 bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, const FName& InVariableName, const FString& InValue, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -965,6 +1089,12 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 
 bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, const FControlRigOverrideValue& InValue, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -1055,6 +1185,12 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 
 bool UModularRigController::ResetConfigValueInModule(const FName& InModuleName, const FString& InPath, bool bClearOverride, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -1278,6 +1414,12 @@ bool UModularRigController::CanBindModuleVariable(const FName& InModuleName, con
 
 bool UModularRigController::BindModuleVariable(const FName& InModuleName, const FName& InVariableName, const FString& InSourcePath, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FText ErrorMessage;
 	if (!CanBindModuleVariable(InModuleName, InVariableName, InSourcePath, ErrorMessage))
 	{
@@ -1316,6 +1458,12 @@ bool UModularRigController::BindModuleVariable(const FName& InModuleName, const 
 
 bool UModularRigController::UnBindModuleVariable(const FName& InModuleName, const FName& InVariableName, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -1351,6 +1499,12 @@ bool UModularRigController::UnBindModuleVariable(const FName& InModuleName, cons
 
 bool UModularRigController::DeleteModule(const FName& InModuleName, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -1458,6 +1612,12 @@ bool UModularRigController::DeleteModule(const FName& InModuleName, bool bSetupU
 
 FName UModularRigController::RenameModule(const FName& InModuleName, const FName& InNewName, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return NAME_None;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -1610,6 +1770,12 @@ bool UModularRigController::CanRenameModule(const FName& InModuleName, const FNa
 
 bool UModularRigController::ReparentModule(const FName& InModuleName, const FName& InNewParentModuleName, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -1662,6 +1828,12 @@ bool UModularRigController::ReparentModule(const FName& InModuleName, const FNam
 
 bool UModularRigController::ReorderModule(const FName& InModuleName, int32 InModuleIndex, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -1824,6 +1996,12 @@ namespace UE::ControlRig::Private
 
 FName UModularRigController::MirrorModule(const FName& InModuleName, const FRigVMMirrorSettings& InSettings, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return NAME_None;
+	}
+
 	using namespace UE::ControlRig::Private;
 
 	FRigModuleReference* OriginalModule = FindModule(InModuleName);
@@ -1990,6 +2168,12 @@ bool UModularRigController::SwapModuleClass(const FName& InModuleName, TSubclass
 
 bool UModularRigController::SwapModuleSource(const FName& InModuleName, FControlRigAssetStrongReference InNewSource, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
@@ -2101,6 +2285,12 @@ bool UModularRigController::SwapModulesOfClass(TSubclassOf<UControlRig> InOldCla
 
 bool UModularRigController::SwapModulesWithSource(FControlRigAssetStrongReference InOldSource, FControlRigAssetStrongReference InNewSource, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 #if WITH_EDITOR
 	TSharedPtr<FScopedTransaction> TransactionPtr;
 	if (bSetupUndo)
@@ -2128,6 +2318,12 @@ bool UModularRigController::SwapModulesWithSource(FControlRigAssetStrongReferenc
 
 bool UModularRigController::SelectModule(const FName& InModuleName, const bool InSelected)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	const bool bCurrentlySelected = Model->SelectedModuleNames.Contains(InModuleName);
 	if(bCurrentlySelected == InSelected)
 	{
@@ -2160,6 +2356,12 @@ bool UModularRigController::DeselectModule(const FName& InModuleName)
 
 bool UModularRigController::SetModuleSelection(const TArray<FName>& InModuleNames)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	bool bResult = false;
 	const TArray<FName> OldSelection = GetSelectedModules();
 
@@ -2189,6 +2391,12 @@ bool UModularRigController::SetModuleSelection(const TArray<FName>& InModuleName
 
 TArray<FName> UModularRigController::GetAllModules() const
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return TArray<FName>();
+	}
+
 	TArray<FName> Names;
 	Model->ForEachModule([&Names](const FRigModuleReference* Module) -> bool
 	{
@@ -2200,6 +2408,12 @@ TArray<FName> UModularRigController::GetAllModules() const
 
 TArray<FName> UModularRigController::GetSelectedModules() const
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return TArray<FName>();
+	}
+
 	return Model->SelectedModuleNames;
 }
 
@@ -2381,6 +2595,12 @@ bool UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 
 FString UModularRigController::ExportModuleSettingsToString(TArray<FName> InModuleNames) const
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return FString();
+	}
+
 	FModularRigModuleSettingsSetForClipboard Content;
 	for(const FName& ModuleName : InModuleNames)
 	{
@@ -2449,6 +2669,12 @@ FString UModularRigController::ExportModuleSettingsToString(TArray<FName> InModu
 
 bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TArray<FName> InOptionalModuleNames, bool bSetupUndo)
 {
+	if (!Model)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("%hs: the controller doesn't hold a modular rig model."), __FUNCTION__));
+		return false;
+	}
+
 	FControlRigOverrideValueErrorPipe ErrorPipe(ELogVerbosity::Warning, [this](const TCHAR* V, ELogVerbosity::Type Verbosity)
 	{
 		UE_LOGF(LogControlRig, Warning, "Error during import: %ls", V);

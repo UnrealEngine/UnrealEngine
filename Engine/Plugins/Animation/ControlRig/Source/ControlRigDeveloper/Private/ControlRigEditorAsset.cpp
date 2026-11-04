@@ -7,9 +7,11 @@
 #include "Engine/SkeletalMesh.h"
 #include "BlueprintActionDatabaseRegistrar.h"
 #include "ControlRig.h"
+#include "ControlRigAssetReferenceLibrary.h"
 #include "ControlRigBlueprintGeneratedClass.h"
 #include "CoreGlobals.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/Optional.h"
 #include "Promises/RigPromiseStore.h"
 #include "Units/RigUnitContext.h"
 #include "Graph/ControlRigGraph.h"
@@ -20,14 +22,17 @@
 #include "ControlRigRuntimeAsset.h"
 #include "ModularRig.h"
 #include "ModularRigController.h"
+#include "ModularRigModel.h"
 #include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMCore/RigVMRegistry.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "Units/Hierarchy/RigUnit_SetBoneTransform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
 #include "RigVMTypeUtils.h"
 #include "ControlRigEditor/Private/ControlRigEditorModule.h"
 #include "UObject/UObjectIterator.h"
@@ -38,6 +43,7 @@
 #include "Units/ControlRigNodeWorkflow.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditorAsset)
 
@@ -437,6 +443,12 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 {
 	TArray<URigVMNode*> SpawnerNodes;
 
+	if (!IsValid(InHierarchy))
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot convert hierarchy elements to spawner nodes. InHierarchy is invalid."));
+		return SpawnerNodes;
+	}
+
 	// find the construction event 
 	const URigVMNode* EventNode = nullptr;
 	for(const URigVMGraph* Graph : GetRigVMClient()->GetAllModels(false, false))
@@ -461,6 +473,12 @@ TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToS
 	// if we didn't find the construction event yet, create it
 	if(EventNode == nullptr)
 	{
+		if(!SupportsEventGraphs())
+		{
+			UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot add the construction graph to '%s'. Modular rigs do not support event graphs."), *GetObject()->GetPathName()));
+			return SpawnerNodes;
+		}
+
 		const URigVMGraph* ConstructionGraph = GetRigVMClient()->AddModel(TEXT("ConstructionGraph"), true);
 		URigVMController* GraphController = GetRigVMClient()->GetOrCreateController(ConstructionGraph);
 		EventNode = GraphController->AddUnitNode(FRigUnit_PrepareForExecution::StaticStruct(), FRigUnit::GetMethodName(), NodePosition);
@@ -1401,44 +1419,60 @@ bool IControlRigEditorAssetInterface::ResolveConnector(const FRigElementKey& Dra
 
 bool IControlRigEditorAssetInterface::ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo)
 {
-	FScopedTransaction Transaction(LOCTEXT("ResolveConnector", "Resolve connector"));
-
-	if(bSetupUndoRedo)
-	{
-		Modify();
-	}
-
 	TArray<FRigElementKey> FilteredKeys = TargetKeys;
 	FilteredKeys.RemoveAll([](const FRigElementKey& Key)
 	{
 		return !Key.IsValid();
 	});
-	
+
+	// When GetArrayConnectionMap() already maps DraggedKey to FilteredKeys, return before Transaction and Modify(), so the call changes nothing.
 	if(!FilteredKeys.IsEmpty())
 	{
-		FRigElementKeyCollection& ExistingTargetKeys = GetArrayConnectionMap().FindOrAdd(DraggedKey);
-
-		if(ExistingTargetKeys.Num() == FilteredKeys.Num())
+		if (const FRigElementKeyCollection* ExistingTargetKeys = GetArrayConnectionMap().Find(DraggedKey))
 		{
-			bool bCompleteMatch = true;
-			for(int32 Index = 0; Index < ExistingTargetKeys.Num(); Index++)
+			if(ExistingTargetKeys->Num() == FilteredKeys.Num())
 			{
-				if(ExistingTargetKeys[Index] != FilteredKeys[Index])
+				bool bCompleteMatch = true;
+				for(int32 Index = 0; Index < ExistingTargetKeys->Num(); Index++)
 				{
-					bCompleteMatch = false;
-					break;
+					if((*ExistingTargetKeys)[Index] != FilteredKeys[Index])
+					{
+						bCompleteMatch = false;
+						break;
+					}
+				}
+				if(bCompleteMatch)
+				{
+					return false;
 				}
 			}
-			if(bCompleteMatch)
-			{
-				return false;
-			}
 		}
-		ExistingTargetKeys.Keys = FilteredKeys;
+	}
 
+	FScopedTransaction Transaction(LOCTEXT("ResolveConnector", "Resolve connector"));
+
+	// On a modular rig, UModularRigController calls Modify() on GetOuterForModularModel() once it accepts the change, so a
+	// refused change leaves Transaction empty and the asset unmodified.
+	const bool bModifiesAssetDirectly = bSetupUndoRedo && !IsModularRig();
+	if(bModifiesAssetDirectly)
+	{
+		Modify();
+
+		// Record the runtime asset too, so undo restores GetArrayConnectionMap() when the runtime asset holds the map.
+		if(URigVMRuntimeAsset* RuntimeAsset = Cast<URigVMRuntimeAsset>(GetRuntimeAssetInterface().GetObject()))
+		{
+			RuntimeAsset->Modify();
+		}
+	}
+
+	if(!FilteredKeys.IsEmpty())
+	{
 		if (IsModularRig())
 		{
-			// Add connection to the model
+			// Add connection to the model. On success, the controller synchronously fires a ConnectionChanged
+			// notification that resets and rebuilds GetArrayConnectionMap() from the model (see UpdateConnectionMapFromModel) -
+			// so the map already reflects this connection afterward; don't hold a reference into
+			// it across this call, and don't write into it again below.
 			if (UModularRigController* Controller = GetModularRigController())
 			{
 				Controller->ConnectConnectorToElements(DraggedKey, FilteredKeys, bSetupUndoRedo, GetModularRigSettings().bAutoResolve);
@@ -1446,7 +1480,7 @@ bool IControlRigEditorAssetInterface::ResolveConnectorToArray(const FRigElementK
 		}
 		else
 		{
-			GetArrayConnectionMap().FindOrAdd(DraggedKey) = ExistingTargetKeys;
+			GetArrayConnectionMap().FindOrAdd(DraggedKey).Keys = FilteredKeys;
 		}
 	}
 	else
@@ -1621,8 +1655,9 @@ void IControlRigEditorAssetInterface::HandlePackageDone()
 
 	const bool bStoreWasInitialized = EnumHasAnyFlags(GetHierarchySettings().PromiseStore.GetFlags(), ERigPromiseStoreFlags::CRP_Initialized);
 
-	const bool bNeedsPromiseUpgrade = 
-		!IsRunningCookCommandlet() &&
+	const bool bNeedsPromiseUpgrade =
+		GIsEditor &&
+		!IsRunningCommandlet() &&
 		!bStoreWasInitialized &&
 		UE::ControlRig::Promises::ArePromisesEnabled();
 
@@ -1658,6 +1693,17 @@ void IControlRigEditorAssetInterface::HandleConfigureRigVMController(const FRigV
 			}
 		}
 	});
+}
+
+URigVMGraph* IControlRigEditorAssetInterface::AddModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if(!SupportsEventGraphs())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Cannot add graph '%s' to '%s'. Modular rigs do not support event graphs."), *InName, *GetObject()->GetPathName()));
+		return nullptr;
+	}
+
+	return GetRigVMAssetInterface()->IRigVMEditorAssetInterface::AddModel(InName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
 #endif
@@ -1732,20 +1778,311 @@ IRigVMEditorModule* IControlRigEditorAssetInterface::GetEditorModule() const
 }
 #endif
 
+static constexpr TCHAR ModularRigControllerVariableName[] = TEXT("modular_rig_controller");
+static constexpr TCHAR AssetVariantVariableName[] = TEXT("asset_variant");
+
+/** Returns the command that writes InPythonValue into the asset setting InPropertyName of InAsset's settings class. */
+static FString GenerateSetAssetSettingPythonCommand(
+	const IControlRigEditorAssetInterface& InAsset,
+	const FName& InPropertyName,
+	const FString& InPythonValue)
+{
+	return FString::Printf(
+		TEXT("%s.set_editor_property('%s', %s)"),
+		InAsset.GetAssetSettingsPythonVariableName(),
+		*RigVMPythonUtils::PropertyToPythonName(InAsset.GetAssetSettingsClass(), InPropertyName),
+		*InPythonValue);
+}
+
+/** Returns the commands that define the modular rig controller and remove every module the factory adds. */
+static TArray<FString> GenerateRemoveFactoryModulesPythonCommands(const UClass* InAssetClass)
+{
+	TArray<FString> Commands;
+	Commands.Add(FString::Printf(
+		TEXT("%s = %s.%s()"),
+		ModularRigControllerVariableName,
+		RigVMPythonUtils::ScriptVariableNames::Asset,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(InAssetClass, IControlRigEditorAssetInterface, GetModularRigController)));
+
+	// Remove the modules the factory adds in one expression line, so the model holds only the stored modules and the line runs as a single statement
+	Commands.Add(FString::Printf(
+		TEXT("[%s.%s(module_name) for module_name in %s.%s()]"),
+		ModularRigControllerVariableName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, DeleteModule),
+		ModularRigControllerVariableName,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, GetAllModules)));
+
+	return Commands;
+}
+
+/** Returns one command for each entry of InArrayConnectionMap whose connector InHierarchy holds, which resolves the entry's connector to the entry's targets. */
+static TArray<FString> GenerateResolveConnectorPythonCommands(
+	const UClass* InAssetClass,
+	const URigHierarchy& InHierarchy,
+	const TMap<FRigElementKey, FRigElementKeyCollection>& InArrayConnectionMap)
+{
+	const FString ResolveFunctionPythonName = UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(
+		InAssetClass,
+		IControlRigEditorAssetInterface,
+		ResolveConnectorToArray);
+
+	constexpr bool bFollowRedirector = false;
+
+	TArray<FString> Commands;
+	for (const TPair<FRigElementKey, FRigElementKeyCollection>& Connection : InArrayConnectionMap)
+	{
+		// Skip a connector that InHierarchy doesn't hold, so the script doesn't resolve a connector the hierarchy commands don't create.
+		if (!InHierarchy.Find<FRigConnectorElement>(Connection.Key, bFollowRedirector))
+		{
+			continue;
+		}
+
+		TArray<FString> TargetKeyStrings;
+		for (const FRigElementKey& TargetKey : Connection.Value.Keys)
+		{
+			TargetKeyStrings.Add(TargetKey.ToPythonString());
+		}
+
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, [%s])"),
+			RigVMPythonUtils::ScriptVariableNames::Asset,
+			*ResolveFunctionPythonName,
+			*Connection.Key.ToPythonString(),
+			*FString::Join(TargetKeyStrings, TEXT(", "))));
+	}
+
+	return Commands;
+}
+
+static TArray<FString> GenerateModularRigModelPythonCommands(const FModularRigModel& InModel)
+{
+	TArray<FString> Commands;
+	for (const FRigModuleReference& Module : InModel.Modules)
+	{
+		constexpr bool bForceLoad = true;
+		const FString ModuleAssetPathName = Module.GetModuleAsset(bForceLoad).GetPathName();
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, %s.%s(unreal.load_object(None, %s)), %s)"),
+			ModularRigControllerVariableName,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, AddModuleFromAssetReference),
+			*RigVMPythonUtils::StringToPythonString(Module.Name.ToString()),
+			*RigVMPythonUtils::ClassToPythonName(UControlRigAssetReferenceLibrary::StaticClass()),
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UControlRigAssetReferenceLibrary, GetStrongReferenceFromAsset),
+			*RigVMPythonUtils::StringToPythonString(ModuleAssetPathName),
+			*RigVMPythonUtils::StringToPythonString(Module.ParentModuleName.ToString())));
+	}
+
+	for (const TPair<FRigHierarchyModulePath, FName>& PreviousModulePath : InModel.PreviousModulePaths)
+	{
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, %s)"),
+			ModularRigControllerVariableName,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, SetPreviousModulePath),
+			*RigVMPythonUtils::StringToPythonString(PreviousModulePath.Key.GetPath()),
+			*RigVMPythonUtils::StringToPythonString(PreviousModulePath.Value.ToString())));
+	}
+
+	for (const FModularRigSingleConnection& Connection : InModel.Connections)
+	{
+		TArray<FString> TargetPythonStrings;
+		for (const FRigElementKey& Target : Connection.Targets)
+		{
+			TargetPythonStrings.Add(Target.ToPythonString());
+		}
+
+		// Pass False to bSetupUndo, bAutoResolveOtherConnectors and bCheckValidConnection, so the replay sets only the stored connection and skips the validity check
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, [%s], False, False, False)"),
+			ModularRigControllerVariableName,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, ConnectConnectorToElements),
+			*Connection.Connector.ToPythonString(),
+			*FString::Join(TargetPythonStrings, TEXT(", "))));
+	}
+
+	// Leave the defaults out of the settings, so the import writes only the stored overrides and bindings
+	FModularRigModuleSettingsSetForClipboard ModuleSettingsSet;
+	for (const FRigModuleReference& Module : InModel.Modules)
+	{
+		const bool bHasSettings = !Module.ConfigOverrides.IsEmpty() || !Module.Bindings.IsEmpty();
+		if (!bHasSettings)
+		{
+			continue;
+		}
+
+		FModularRigModuleSettingsForClipboard& ModuleSettings = ModuleSettingsSet.Settings.Add(
+			Module.Name);
+		constexpr bool bForceLoad = true;
+		ModuleSettings.ModuleClass = Module.GetModuleAsset(bForceLoad).ToSoftObjectPath();
+		for (const FControlRigOverrideValue& Override : Module.ConfigOverrides)
+		{
+			if (Override.IsValid())
+			{
+				ModuleSettings.Overrides.Add(Override.GetPath(), Override.ToString());
+			}
+		}
+
+		ModuleSettings.Bindings = Module.Bindings;
+	}
+
+	if (!ModuleSettingsSet.Settings.IsEmpty())
+	{
+		FString ModuleSettingsSetText;
+		FModularRigModuleSettingsSetForClipboard::StaticStruct()->ExportText(
+			ModuleSettingsSetText,
+			&ModuleSettingsSet,
+			nullptr,
+			nullptr,
+			PPF_None,
+			nullptr);
+
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, [])"),
+			ModularRigControllerVariableName,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(UModularRigController, ImportModuleSettingsFromString),
+			*RigVMPythonUtils::StringToPythonString(ModuleSettingsSetText)));
+	}
+
+	return Commands;
+}
+
 TArray<FString> IControlRigEditorAssetInterface::GeneratePythonCommands()
 {
 	TArray<FString> InternalCommands;
 
+	// Remove the factory's modules before the hierarchy commands, so the stored connector copies of a module with a factory module's name stay
+	if (IsModularRig())
+	{
+		InternalCommands.Append(GenerateRemoveFactoryModulesPythonCommands(GetObject()->GetClass()));
+	}
+
 	// Hierarchy
 	InternalCommands.Append(GetHierarchy()->GetController(true)->GeneratePythonCommands());
 
+	// Resolve the connectors after the hierarchy commands, so each connector exists. A modular rig rebuilds GetArrayConnectionMap() from its model.
+	if (!IsModularRig())
+	{
+		InternalCommands.Append(GenerateResolveConnectorPythonCommands(GetObject()->GetClass(), *GetHierarchy(), GetArrayConnectionMap()));
+	}
+
 #if WITH_EDITORONLY_DATA
-	const FString PreviewMeshPath = GetPreviewMesh()->GetPathName();
-	InternalCommands.Add(FString::Printf(TEXT("asset.set_preview_mesh(unreal.load_object(name='%s', outer=None))"),
-		*PreviewMeshPath));
+	const FSoftObjectPath PreviewMeshPath = GetPreviewSkeletalMesh().ToSoftObjectPath();
+	const FString PreviewMeshExpression = PreviewMeshPath.IsNull() ?
+		FString(TEXT("None")) :
+		FString::Printf(TEXT("unreal.load_object(name='%s', outer=None)"), *PreviewMeshPath.ToString());
+	InternalCommands.Add(FString::Printf(TEXT("asset.set_preview_mesh(%s)"), *PreviewMeshExpression));
+
+	const FName ShapeLibrariesPropertyName("ShapeLibraries");
+	const FProperty* ShapeLibrariesProperty = FindFProperty<FProperty>(
+		GetAssetSettingsClass(),
+		ShapeLibrariesPropertyName);
+	const TArray<TSoftObjectPtr<UControlRigShapeLibrary>> NewAssetShapeLibraries = {
+		UControlRigSettings::Get()->DefaultShapeLibrary};
+
+	const bool bWritesShapeLibraries = ShapeLibrariesProperty && GetShapeLibraries() != NewAssetShapeLibraries;
+	if (bWritesShapeLibraries)
+	{
+		const FString ShapeLibrariesPythonValue = RigVMPythonUtils::PropertyValueToPythonString(
+			ShapeLibrariesProperty,
+			&GetShapeLibraries());
+		InternalCommands.Add(GenerateSetAssetSettingPythonCommand(
+			*this,
+			ShapeLibrariesPropertyName,
+			ShapeLibrariesPythonValue));
+	}
+
+	// Import only the variant's tags into a copy of the asset's own variant, so the asset keeps its own variant guid
+	const FRigVMVariant& AssetVariant = GetRigVMAssetInterface()->GetAssetVariant();
+	if (!AssetVariant.Tags.IsEmpty())
+	{
+		const FName AssetVariantPropertyName("AssetVariant");
+		const FString AssetVariantPythonName = RigVMPythonUtils::PropertyToPythonName(
+			GetAssetSettingsClass(),
+			AssetVariantPropertyName);
+
+		const FRigVMVariant DefaultVariant;
+		FRigVMVariant TagsVariant;
+		TagsVariant.Tags = AssetVariant.Tags;
+		FString TagsVariantText;
+		FRigVMVariant::StaticStruct()->ExportText(
+			TagsVariantText,
+			&TagsVariant,
+			&DefaultVariant,
+			nullptr,
+			PPF_None,
+			nullptr);
+
+		InternalCommands.Add(FString::Printf(
+			TEXT("%s = %s.get_editor_property('%s')"),
+			AssetVariantVariableName,
+			GetAssetSettingsPythonVariableName(),
+			*AssetVariantPythonName));
+		InternalCommands.Add(FString::Printf(
+			TEXT("%s.import_text(%s)"),
+			AssetVariantVariableName,
+			*RigVMPythonUtils::StringToPythonString(TagsVariantText)));
+		InternalCommands.Add(GenerateSetAssetSettingPythonCommand(
+			*this,
+			AssetVariantPropertyName,
+			AssetVariantVariableName));
+	}
 #endif
 
 	InternalCommands.Append(GetRigVMAssetInterface()->IRigVMEditorAssetInterface::GeneratePythonCommands());
+
+	// Modules come after the variables, so a binding finds its source variable
+	if (IsModularRig())
+	{
+		InternalCommands.Append(GenerateModularRigModelPythonCommands(GetModularRigModel()));
+
+		const FModularRigSettings& ModularRigSettings = GetModularRigSettings();
+		const bool bHasDefaultModularRigSettings = ModularRigSettings == FModularRigSettings();
+		if (!bHasDefaultModularRigSettings)
+		{
+			const FString SettingsPythonValue = RigVMPythonUtils::StructValueToPythonString(
+				FModularRigSettings::StaticStruct(),
+				&ModularRigSettings);
+			InternalCommands.Add(GenerateSetAssetSettingPythonCommand(
+				*this,
+				FName("ModularRigSettings"),
+				SettingsPythonValue));
+		}
+	}
+
+	if (IsControlRigModule())
+	{
+		FRigModuleSettings WrittenSettings = GetRigModuleSettings();
+
+		// Clear ExposedConnectors on the copy, so the script leaves them out and PreSave rebuilds them from the hierarchy's connectors
+		WrittenSettings.ExposedConnectors.Reset();
+
+		// Write an FSoftObjectPath from its string, so the path survives, because Python doesn't export its properties
+		const auto WriteSoftObjectPath = [](const UScriptStruct* InStruct, const void* InValue)
+		{
+			if (InStruct != TBaseStructure<FSoftObjectPath>::Get())
+			{
+				return TOptional<FString>();
+			}
+
+			const FSoftObjectPath* SoftObjectPath = static_cast<const FSoftObjectPath*>(InValue);
+			return TOptional<FString>(FString::Printf(
+				TEXT("%s(%s)"),
+				*RigVMPythonUtils::StructToPythonName(InStruct),
+				*RigVMPythonUtils::StringToPythonString(SoftObjectPath->ToString())));
+		};
+
+		const FString SettingsPythonValue = RigVMPythonUtils::StructValueToPythonString(
+			FRigModuleSettings::StaticStruct(),
+			&WrittenSettings,
+			WriteSoftObjectPath);
+
+		// Insert the module settings before every other command, so the hierarchy and preview mesh commands run on a module
+		const FString SetSettingsCommand = GenerateSetAssetSettingPythonCommand(
+			*this,
+			FName("RigModuleSettings"),
+			SettingsPythonValue);
+		InternalCommands.Insert(SetSettingsCommand, 0);
+	}
+
 	return InternalCommands;
 }
 
@@ -2942,6 +3279,9 @@ void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleRe
 						FRigConnectorElement* ExistingConnector = GetHierarchy()->FindChecked<FRigConnectorElement>(CombinedConnectorKey);
 						ExistingConnector->Settings = Connector.Settings;
 
+						// Write the module metadata, so a connector added before its module holds it as a connector added by the module does
+						GetHierarchy()->SetNameMetadata(CombinedConnectorKey, URigHierarchy::ModuleMetadataName, InModule->Name);
+
 						// The connector may have stopped being an array, in which case the targets stored
 						// before the change outnumber what it can hold now. Keep the first one - that is
 						// already the only target FindTargetFromConnector reports to the rig - and drop the
@@ -3427,6 +3767,12 @@ void IControlRigEditorAssetInterface::HandleRigModulesModified(EModularRigNotifi
 		}
 	}
 
+	// Derive the module reference data on every model change, so it matches the model before the asset is saved
+	if (IsModularRig())
+	{
+		GetModuleReferenceData() = GetModuleReferenceDataImpl();
+	}
+
 	if (bRecompile && ModulesRecompilationBracket == 0)
 	{
 		RecompileModularRig();
@@ -3490,6 +3836,27 @@ TArray<UControlRigEditorAsset*> UControlRigEditorAsset::GetCurrentlyOpenRigEdito
 	}
 
 	return EditorAssets;
+}
+
+bool UControlRigEditorAsset::ResolveConnector(const FRigElementKey& ConnectorKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo)
+{
+	return ResolveConnectorToArray(ConnectorKey, {TargetKey}, bSetupUndoRedo);
+}
+
+bool UControlRigEditorAsset::ResolveConnectorToArray(const FRigElementKey& ConnectorKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo)
+{
+	// When the hierarchy doesn't hold a connector at ConnectorKey, return false, so a script never writes that key into
+	// GetArrayConnectionMap(). GetHierarchy() holds the connectors of a rig module and the module connectors of a
+	// modular rig, so the check accepts both.
+	const URigHierarchy* RigHierarchy = GetHierarchy();
+	const bool bIsConnector = RigHierarchy && RigHierarchy->Find<FRigConnectorElement>(ConnectorKey);
+	if (!bIsConnector)
+	{
+		UE_LOGF(LogControlRig, Error, "ResolveConnector: '%ls' is not a connector in %ls.", *ConnectorKey.ToString(), *GetPathName());
+		return false;
+	}
+
+	return IControlRigEditorAssetInterface::ResolveConnectorToArray(ConnectorKey, TargetKeys, bSetupUndoRedo);
 }
 
 void UControlRigEditorAsset::PreSave(FObjectPreSaveContext SaveContext)
@@ -3816,7 +4183,11 @@ TArray<FString> UControlRigEditorAsset::GeneratePythonContextCommands(const FStr
 	if (bCreateAsset)
 	{
 		InternalCommands.Add(TEXT("factory = unreal.ControlRigAssetFactory"));
-		InternalCommands.Add(FString::Printf(TEXT("runtime_asset = factory.create_new_control_rig_asset(desired_package_path = '%s')"), *InNewBlueprintName));
+		const TCHAR* const ModularRigPythonLiteral = IsModularRig() ? TEXT("True") : TEXT("False");
+		InternalCommands.Add(FString::Printf(
+			TEXT("runtime_asset = factory.create_new_control_rig_asset(desired_package_path = '%s', modular_rig = %s)"),
+			*InNewBlueprintName,
+			ModularRigPythonLiteral));
 	}
 	else
 	{
@@ -3828,6 +4199,16 @@ TArray<FString> UControlRigEditorAsset::GeneratePythonContextCommands(const FStr
 	InternalCommands.Add(TEXT("library = asset.get_local_function_library()"));
 	InternalCommands.Add(TEXT("library_controller = asset.get_or_create_controller(library)"));
 	return InternalCommands;
+}
+
+const TCHAR* UControlRigEditorAsset::GetAssetSettingsPythonVariableName() const
+{
+	return RigVMPythonUtils::ScriptVariableNames::RuntimeAsset;
+}
+
+const UClass* UControlRigEditorAsset::GetAssetSettingsClass() const
+{
+	return UControlRigRuntimeAsset::StaticClass();
 }
 
 IRigVMEditorModule* UControlRigEditorAsset::GetEditorModule() const

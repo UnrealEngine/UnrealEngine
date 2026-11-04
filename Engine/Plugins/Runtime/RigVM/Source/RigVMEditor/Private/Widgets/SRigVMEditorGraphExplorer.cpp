@@ -909,10 +909,6 @@ FText SRigVMEditorGraphExplorer::GetGraphTooltip(const FString& InGraphPath) con
 		{
 			EdSchema->GetGraphDisplayInformation(*EdGraph, DisplayInfo);
 		}
-		else
-		{
-			ensure(false);
-		}
 
 		Tooltip = DisplayInfo.Tooltip;
 	}

@@ -555,7 +555,7 @@ UObject* UControlRigAssetFactory::FactoryCreateNew(UClass* Class, UObject* InPar
 	
 	UControlRigRuntimeAsset* ControlRigAsset = NewObject<UControlRigRuntimeAsset>(InParent, Name, RF_Public | RF_Standalone | RF_Transactional | RF_LoadCompleted);
 	ControlRigAsset->Initialize(EditorOnlyClass);
-	FControlRigEditorModule::Get().CreateRootGraphIfRequired(FRigVMEditorAssetInterfacePtr(ControlRigAsset));
+	FControlRigEditorModule::Get().CreateRootGraphIfRequired(FRigVMEditorAssetInterfacePtr(ControlRigAsset->GetEditorOnlyData()));
 
 	// add the default module
 	if(ParentClass->IsChildOf(UModularRig::StaticClass()))
