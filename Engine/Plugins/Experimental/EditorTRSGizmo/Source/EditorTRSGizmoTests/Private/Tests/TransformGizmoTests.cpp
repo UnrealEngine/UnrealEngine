@@ -15,12 +15,74 @@
 #include "Tests/TransformGizmoTestUtilities.h"
 #include "Tests/TransformGizmoTestUtilities.inl"
 #include "TransformGizmoEditorSettings.h"
+#include "Features/IModularFeatures.h"
+#include "Misc/AxisDisplayInfo.h"
 
 using namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests;
 
 namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests::Private
 {
 	static constexpr float ShortDragScale = 0.05f;
+
+	/**
+	 * Overrides the axis display coordinate system (XYZ or LUF) while in scope.
+	 * Editor.AxisDisplayCoordinateSystem is read-only and cached by the editor, so instead this temporarily replaces the registered
+	 * IAxisDisplayInfo implementations with one that forwards everything but the coordinate system to the original.
+	 */
+	class FScopedAxisDisplayCoordinateSystem : public IAxisDisplayInfo
+	{
+	public:
+		explicit FScopedAxisDisplayCoordinateSystem(const EAxisList::Type InCoordinateSystem)
+			: CoordinateSystem(InCoordinateSystem)
+		{
+			IModularFeatures& ModularFeatures = IModularFeatures::Get();
+			const FName FeatureName = IAxisDisplayInfo::GetModularFeatureName();
+
+			OriginalImplementations = ModularFeatures.GetModularFeatureImplementations<IAxisDisplayInfo>(FeatureName);
+			for (IAxisDisplayInfo* Implementation : OriginalImplementations)
+			{
+				ModularFeatures.UnregisterModularFeature(FeatureName, Implementation);
+			}
+
+			ModularFeatures.RegisterModularFeature(FeatureName, this);
+		}
+
+		virtual ~FScopedAxisDisplayCoordinateSystem() override
+		{
+			IModularFeatures& ModularFeatures = IModularFeatures::Get();
+			const FName FeatureName = IAxisDisplayInfo::GetModularFeatureName();
+
+			ModularFeatures.UnregisterModularFeature(FeatureName, this);
+			for (IAxisDisplayInfo* Implementation : OriginalImplementations)
+			{
+				ModularFeatures.RegisterModularFeature(FeatureName, Implementation);
+			}
+		}
+
+		UE_NONCOPYABLE(FScopedAxisDisplayCoordinateSystem);
+
+		//~ Begin IAxisDisplayInfo
+		virtual EAxisList::Type GetAxisDisplayCoordinateSystem() const override { return CoordinateSystem; }
+		virtual FText GetAxisToolTip(EAxisList::Type Axis) const override { return Original() ? Original()->GetAxisToolTip(Axis) : FText::GetEmpty(); }
+		virtual FText GetAxisDisplayName(EAxisList::Type Axis) override { return Original() ? Original()->GetAxisDisplayName(Axis) : FText::GetEmpty(); }
+		virtual FText GetAxisDisplayNameShort(EAxisList::Type Axis) override { return Original() ? Original()->GetAxisDisplayNameShort(Axis) : FText::GetEmpty(); }
+		virtual FLinearColor GetAxisColor(EAxisList::Type Axis) override { return Original() ? Original()->GetAxisColor(Axis) : FLinearColor::White; }
+		virtual FText GetRotationAxisToolTip(EAxisList::Type Axis) const override { return Original() ? Original()->GetRotationAxisToolTip(Axis) : FText::GetEmpty(); }
+		virtual FText GetRotationAxisName(EAxisList::Type Axis) override { return Original() ? Original()->GetRotationAxisName(Axis) : FText::GetEmpty(); }
+		virtual FText GetRotationAxisNameShort(EAxisList::Type Axis) override { return Original() ? Original()->GetRotationAxisNameShort(Axis) : FText::GetEmpty(); }
+		virtual FIntVector4 DefaultAxisComponentDisplaySwizzle() const override { return Original() ? Original()->DefaultAxisComponentDisplaySwizzle() : FIntVector4(0, 1, 2, 3); }
+		virtual bool UseForwardRightUpDisplayNames() override { return Original() ? Original()->UseForwardRightUpDisplayNames() : false; }
+		//~ End IAxisDisplayInfo
+
+	private:
+		IAxisDisplayInfo* Original() const
+		{
+			return OriginalImplementations.IsEmpty() ? nullptr : OriginalImplementations[0];
+		}
+
+		EAxisList::Type CoordinateSystem;
+		TArray<IAxisDisplayInfo*> OriginalImplementations;
+	};
 }
 
 TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoTranslateTests, "Editor.InteractiveToolsFramework.TransformGizmo.Translate",
@@ -92,6 +154,11 @@ TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoTranslateTests, "Editor.InteractiveT
 		}
 		ASSERT_THAT(IsTrue(SharedEnvironment->EditorProvider->ToolsContext == PreviousToolsContext, TEXT("Tools context was not restored after the helper returned")));
 		ASSERT_THAT(IsTrue(TestActor->GetTransform().Equals(InitialTransform), TEXT("Missing-gizmo translation changed the actor")));
+	}
+
+	TEST_METHOD(Translate_Direct_Axis_Grazing)
+	{
+		TestTranslateDirectAxis({ }, { EMouseButtons::Left }, ETransformGizmoPartIdentifier::TranslateYAxis, EAxis::Y);
 	}
 
 	TEST_METHOD(Translate_Indirect_Axis_Grazing)
@@ -269,16 +336,21 @@ protected:
 			}
 			else if constexpr (RotateMode == EAxisRotateMode::Arc)
 			{
-				EndLocatorFunction = [EditorProvider = this->SharedEnvironment->EditorProvider, TurnDirectionMultiplier](const float InAlpha)
+				// The test camera is mirrored across the XZ plane in LUF (see PopulateDefaultTestWorld), so mirror the arc with it
+				const bool bIsLUF = AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
+				const float ArcTurnDirectionMultiplier = bIsLUF ? -TurnDirectionMultiplier : TurnDirectionMultiplier;
+				const FVector ArcPlaneAxis = bIsLUF ? FVector::LeftVector : FVector::RightVector;
+
+				EndLocatorFunction = [EditorProvider = this->SharedEnvironment->EditorProvider, ArcTurnDirectionMultiplier, ArcPlaneAxis](const float InAlpha)
 				{
 					// For Arc, we make a "half wheel" around the center of the gizmo, aligned to it's plane
-					const double AngleRad = (UE_PI * TurnDirectionMultiplier) * InAlpha;
+					const double AngleRad = (UE_PI * ArcTurnDirectionMultiplier) * InAlpha;
 
 					// @todo: is there's shared functionality that can be referenced here?
 					const FVector PlaneOrigin = FVector::ZeroVector;
 					const FVector PlaneNormal = FVector::UpVector;
 
-					const FVector PlaneAxis = FVector::RightVector; // This doesn't matter, but should be different to Normal
+					const FVector PlaneAxis = ArcPlaneAxis; // This doesn't matter, but should be different to Normal
 					FVector StartAxis = (PlaneAxis - FVector::DotProduct(PlaneAxis, PlaneNormal) * PlaneNormal).GetSafeNormal();
 					if (StartAxis.IsNearlyZero())
 					{
@@ -352,6 +424,29 @@ TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoScaleTests, "Editor.InteractiveTools
 		SetViewportType(UE::Editor::InteractiveToolsFramework::Tests::EViewportType::Perspective);
 	}
 
+	AFTER_EACH()
+	{
+		RestoreScaleType();
+
+		Super::TearDown();
+	}
+
+	/**
+	 * Each scale type on the Y axis, in the editor's axis display coordinate system (see TransformGizmoScaleLUFTests for LUF).
+	 * Dragging the handle towards where it's drawn must grow the scale.
+	 */
+	TEST_METHOD(Scale_Direct_Axis_Y_PercentageBased)
+	{
+		SetScaleType(EGizmoTransformScaleType::PercentageBased);
+		TestScaleDirectAxisTowardsHandle(ETransformGizmoPartIdentifier::ScaleYAxis, EAxis::Y);
+	}
+
+	TEST_METHOD(Scale_Direct_Axis_Y_Offset)
+	{
+		SetScaleType(EGizmoTransformScaleType::Default);
+		TestScaleDirectAxisTowardsHandle(ETransformGizmoPartIdentifier::ScaleYAxis, EAxis::Y);
+	}
+
 	/** Operates on whatever axis is more facing the view. */
 	TEST_METHOD(Scale_Direct_Axis_Facing)
 	{
@@ -404,6 +499,11 @@ TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoScaleTests, "Editor.InteractiveTools
 		}
 		ASSERT_THAT(IsTrue(SharedEnvironment->EditorProvider->ToolsContext == PreviousToolsContext, TEXT("Tools context was not restored after the helper returned")));
 		ASSERT_THAT(IsTrue(TestActor->GetTransform().Equals(InitialTransform), TEXT("Missing-gizmo scaling changed the actor")));
+	}
+
+	TEST_METHOD(Scale_Direct_Axis_Grazing)
+	{
+		TestScaleDirectAxis({ }, { EMouseButtons::Left }, ETransformGizmoPartIdentifier::ScaleYAxis, EAxis::Y);
 	}
 
 	TEST_METHOD(Scale_Indirect_Axis_Grazing)
@@ -459,6 +559,59 @@ protected:
 			},
 			TEXT("scaled"));
 	}
+};
+
+/**
+ * Scale tests with the LUF axis display coordinate system, where the Y (Left) handle points towards -Y.
+ * The coordinate system is overridden and the gizmo rebuilt before the gizmo is put in scale mode, as in an editor started in LUF.
+ */
+TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoScaleLUFTests, "Editor.InteractiveToolsFramework.TransformGizmo.ScaleLUF",
+	UE::Editor::InteractiveToolsFramework::TransformGizmoTests::TTransformGizmoTest,
+	"[EditorContext][EngineFilter]")
+{
+	using Super = UE::Editor::InteractiveToolsFramework::TransformGizmoTests::TTransformGizmoTest<TransformGizmoScaleLUFTests, FNoDiscardAsserter>;
+
+	BEFORE_EACH()
+	{
+		Super::Setup();
+
+		ScopedAxisDisplayCoordinateSystem = MakeUnique<UE::Editor::InteractiveToolsFramework::TransformGizmoTests::Private::FScopedAxisDisplayCoordinateSystem>(EAxisList::LeftUpForward);
+		ASSERT_THAT(IsTrue(AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward, TEXT("LUF axis display coordinate system override was not applied")));
+
+		// The handles are laid out for the coordinate system when the gizmo is built
+		RebuildDefaultTransformGizmo();
+
+		SetTransformMode(EGizmoTransformMode::Scale);
+		SetCoordinateSystem(COORD_Local);
+		SetViewportType(UE::Editor::InteractiveToolsFramework::Tests::EViewportType::Perspective);
+	}
+
+	AFTER_EACH()
+	{
+		RestoreScaleType();
+
+		// Rebuild the gizmo for the editor's own coordinate system, for the tests that follow
+		ScopedAxisDisplayCoordinateSystem.Reset();
+		RebuildDefaultTransformGizmo();
+
+		Super::TearDown();
+	}
+
+	/** Dragging the Left handle towards where it's drawn must grow the scale, for each scale type. */
+	TEST_METHOD(Scale_Direct_Axis_Left_PercentageBased)
+	{
+		SetScaleType(EGizmoTransformScaleType::PercentageBased);
+		TestScaleDirectAxisTowardsHandle(ETransformGizmoPartIdentifier::ScaleYAxis, EAxis::Y);
+	}
+
+	TEST_METHOD(Scale_Direct_Axis_Left_Offset)
+	{
+		SetScaleType(EGizmoTransformScaleType::Default);
+		TestScaleDirectAxisTowardsHandle(ETransformGizmoPartIdentifier::ScaleYAxis, EAxis::Y);
+	}
+
+protected:
+	TUniquePtr<UE::Editor::InteractiveToolsFramework::TransformGizmoTests::Private::FScopedAxisDisplayCoordinateSystem> ScopedAxisDisplayCoordinateSystem;
 };
 
 #endif // WITH_EDITOR && WITH_AUTOMATION_TESTS

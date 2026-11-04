@@ -127,6 +127,21 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 		/** Sets directly, not via user input emulation. */
 		void SetCoordinateSystem(const ECoordSystem InCoordinateSystem);
 
+		/** Sets the gizmo scale type until RestoreScaleType is called, typically from the test's teardown. */
+		void SetScaleType(const EGizmoTransformScaleType InScaleType);
+
+		/** Restores the scale type changed by SetScaleType, if any. */
+		void RestoreScaleType();
+
+		/** Destroys and recreates the default transform gizmo, so its handles are laid out for the current axis display coordinate system. */
+		void RebuildDefaultTransformGizmo();
+
+		/** Returns the direction InAxis' handle is drawn along for the current axis display coordinate system (in LUF, Y is drawn along -Y). */
+		static FVector GetDisplayedAxisVector(const EAxis::Type InAxis);
+
+		/** Drags InPartId's scale handle towards where it's drawn, and checks the scale grows along InAxis. */
+		void TestScaleDirectAxisTowardsHandle(const ETransformGizmoPartIdentifier InPartId, const EAxis::Type InAxis);
+
 #pragma region Interaction
 		void TestTransformDirectAxis(
 			const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons,
@@ -136,7 +151,8 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 			const TFunction<float(const FTransform&, const FTransform&, const EAxis::Type)>& InGetDeltaFunction,
 			const TFunction<FString(const FTransform&, const EAxis::Type)>& InGetValueStringFunction,
 			const FString& InValuePastFormLabel,
-			const TOptional<FVector2D>& InClickReferencePosition = {});
+			const TOptional<FVector2D>& InClickReferencePosition = {},
+			const TOptional<float>& InExpectedDeltaSign = {});
 
 		void TestTransformDirectAxis(
 			const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons,
@@ -168,13 +184,17 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 			const TFunction<float(const FTransform&, const FTransform&, const EAxis::Type)>& InGetDeltaFunction,
 			const TFunction<FString(const FTransform&, const EAxis::Type)>& InGetValueStringFunction,
 			const FString& InValuePastFormLabel,
-			const TOptional<FVector2D>& InClickReferencePosition);
+			const TOptional<FVector2D>& InClickReferencePosition,
+			const TOptional<float>& InExpectedDeltaSign = {});
 
 	protected:
 		static FVector2D UserDragDirectionMultiplier; // Flip the Y axis so that positive Y = upper right
 
 		/** Owns dynamically built command descriptions; FTestCommandBuilder only stores the raw TCHAR* until the command runs. */
 		TArray<FString> CommandDescriptions;
+
+		/** Scale type to restore in RestoreScaleType, when SetScaleType changed it. */
+		TOptional<EGizmoTransformScaleType> PreviousScaleType;
 	};
 }
 

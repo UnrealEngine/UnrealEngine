@@ -10,6 +10,8 @@
 #include "EditorGizmos/TransformGizmoAccessor.h"
 #include "EditorViewportCommands.h"
 #include "InteractiveGizmoManager.h"
+#include "InteractiveToolsContext.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "TransformGizmoEditorSettings.h"
 
 namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
@@ -151,7 +153,8 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 
 		// Note this is the raw screen projection, in pixel space where Y grows downwards - UserDragDirectionMultiplier
 		// is deliberately not applied, as this is a viewport position rather than a user-facing drag direction.
-		const FVector AxisVector = Tests::GetAxisVector(InAxis);
+		// Uses the direction the handle is drawn along, which differs from the axis for Y in LUF.
+		const FVector AxisVector = GetDisplayedAxisVector(InAxis);
 		const FVector2D ScreenAxis = FTransformGizmoAccessor().GetScreenProjectedDirection(*TransformGizmo, AxisVector);
 
 		return OriginPosition.GetValue() + ScreenAxis * InPixelDistance;
@@ -416,6 +419,78 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 		}
 	}
 	
+	template <typename Derived, typename AsserterType>
+	void TTransformGizmoTest<Derived, AsserterType>::SetScaleType(const EGizmoTransformScaleType InScaleType)
+	{
+		// Read from the settings when the drag is applied, so this has to stay set until the test ends
+		FGizmosParameters& GizmosParameters = GetMutableDefault<UTransformGizmoEditorSettings>()->GizmosParameters;
+		if (!PreviousScaleType.IsSet())
+		{
+			PreviousScaleType = GizmosParameters.ScaleType;
+		}
+		GizmosParameters.ScaleType = InScaleType;
+	}
+
+	template <typename Derived, typename AsserterType>
+	void TTransformGizmoTest<Derived, AsserterType>::RestoreScaleType()
+	{
+		if (PreviousScaleType.IsSet())
+		{
+			GetMutableDefault<UTransformGizmoEditorSettings>()->GizmosParameters.ScaleType = PreviousScaleType.GetValue();
+			PreviousScaleType.Reset();
+		}
+	}
+
+	template <typename Derived, typename AsserterType>
+	void TTransformGizmoTest<Derived, AsserterType>::RebuildDefaultTransformGizmo()
+	{
+		const UInteractiveToolsContext* ToolsContext = this->SharedEnvironment.IsValid() && this->SharedEnvironment->EditorProvider.IsValid()
+			? this->SharedEnvironment->EditorProvider->ToolsContext
+			: nullptr;
+		if (ToolsContext && ToolsContext->ToolManager)
+		{
+			UE::EditorTransformGizmoUtil::RemoveDefaultTransformGizmo(ToolsContext->ToolManager);
+			UE::EditorTransformGizmoUtil::GetDefaultTransformGizmo(ToolsContext->ToolManager);
+		}
+	}
+
+	template <typename Derived, typename AsserterType>
+	FVector TTransformGizmoTest<Derived, AsserterType>::GetDisplayedAxisVector(const EAxis::Type InAxis)
+	{
+		const FVector AxisVector = Tests::GetAxisVector(InAxis);
+		const bool bIsFlipped = InAxis == EAxis::Y && AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward;
+		return bIsFlipped ? -AxisVector : AxisVector;
+	}
+
+	template <typename Derived, typename AsserterType>
+	void TTransformGizmoTest<Derived, AsserterType>::TestScaleDirectAxisTowardsHandle(const ETransformGizmoPartIdentifier InPartId, const EAxis::Type InAxis)
+	{
+		const UTransformGizmo* TransformGizmo = GetTransformGizmo();
+		if (!this->Assert.IsNotNull(TransformGizmo, TEXT("Transform gizmo isn't valid")))
+		{
+			return;
+		}
+
+		const FVector2D PositiveDragDirection = FTransformGizmoAccessor().GetScreenProjectedDirection(*TransformGizmo, GetDisplayedAxisVector(InAxis));
+
+		TestTransformDirectAxis(
+			{ }, { EMouseButtons::Left },
+			InPartId,
+			InAxis,
+			PositiveDragDirection,
+			[](const FTransform& InPreviousTransform, const FTransform& InNewTransform, const EAxis::Type Axis)
+			{
+				return GetScaleDeltaAlongAxis(InPreviousTransform, InNewTransform, Axis);
+			},
+			[](const FTransform& InTransform, const EAxis::Type Axis)
+			{
+				return InTransform.GetScale3D().ToString();
+			},
+			TEXT("scaled"),
+			/*InClickReferencePosition*/ {},
+			/*InExpectedDeltaSign*/ 1.0f);
+	}
+
 	inline TAutoConsoleVariable<int32> CVarDragSteps(
 		TEXT("Editor.Gizmos.Tests.DragSteps"),
 		16,
@@ -432,7 +507,7 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 	void TTransformGizmoTest<Derived, AsserterType>::TestTransformDirectAxis(
 		const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const ETransformGizmoPartIdentifier InPartId, const EAxis::Type InAxis, const FVector2D& InDragDirection,
 		const TFunction<float(const FTransform&, const FTransform&, const EAxis::Type)>& InGetDeltaFunction, const TFunction<FString(const FTransform&, const EAxis::Type)>& InGetValueStringFunction,
-		const FString& InValuePastFormLabel, const TOptional<FVector2D>& InClickReferencePosition)
+		const FString& InValuePastFormLabel, const TOptional<FVector2D>& InClickReferencePosition, const TOptional<float>& InExpectedDeltaSign)
 	{
 		this->TestTransformDirectAxisInternal(
 			InModifierKeys,
@@ -447,7 +522,8 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 			InGetDeltaFunction,
 			InGetValueStringFunction,
 			InValuePastFormLabel,
-			InClickReferencePosition);
+			InClickReferencePosition,
+			InExpectedDeltaSign);
 	}
 
 	template <typename Derived, typename AsserterType>
@@ -478,7 +554,7 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 	void TTransformGizmoTest<Derived, AsserterType>::TestTransformDirectAxisInternal(
 		const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const ETransformGizmoPartIdentifier InPartId, const EAxis::Type InAxis, const TOptional<const Tests::FLocator>& InStartLocatorOverride, const Tests::FLocator& InEndLocator,
 		const TFunction<float(const FTransform&, const FTransform&, const EAxis::Type)>& InGetDeltaFunction, const TFunction<FString(const FTransform&, const EAxis::Type)>& InGetValueStringFunction,
-		const FString& InValuePastFormLabel, const TOptional<FVector2D>& InClickReferencePosition)
+		const FString& InValuePastFormLabel, const TOptional<FVector2D>& InClickReferencePosition, const TOptional<float>& InExpectedDeltaSign)
 	{
 		using namespace UE::Editor::InteractiveToolsFramework::Tests;
 
@@ -517,7 +593,7 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 
 		this->TestCommandBuilder
 			.Then(*this->CommandDescriptions.Add_GetRef(FString::Printf(TEXT("Check that the actor was %s in the %s axis"), *InValuePastFormLabel, LexToString(InAxis))),
-				[this, InitialTransform, InAxis, InValuePastFormLabel, TestActor,
+				[this, InitialTransform, InAxis, InValuePastFormLabel, TestActor, InExpectedDeltaSign,
 					GetDeltaFunction = InGetDeltaFunction,
 					GetValueStringFunction = InGetValueStringFunction]()
 				{
@@ -530,10 +606,20 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 						*InValuePastFormLabel,
 						*GetValueStringFunction(InitialTransform, InAxis),
 						*GetValueStringFunction(NewTransform, InAxis))));
+
+					// Dragging towards the handle's positive direction must change the value in that direction, not just change it
+					if (InExpectedDeltaSign.IsSet())
+					{
+						ASSERT_THAT(IsTrue(Delta * InExpectedDeltaSign.GetValue() > 0.0f, *FString::Printf(TEXT("Actor should have %s in the %s direction along axis (was %s, is now %s)"),
+							*InValuePastFormLabel,
+							InExpectedDeltaSign.GetValue() > 0.0f ? TEXT("positive") : TEXT("negative"),
+							*GetValueStringFunction(InitialTransform, InAxis),
+							*GetValueStringFunction(NewTransform, InAxis))));
+					}
 				});
 	}
-	
-	
+
+
 	template <typename Derived, typename AsserterType>
 	void TTransformGizmoTest<Derived, AsserterType>::TestTransformIndirectAxis(
 		const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const EAxis::Type InAxis, const FVector2D& InDragDirection,

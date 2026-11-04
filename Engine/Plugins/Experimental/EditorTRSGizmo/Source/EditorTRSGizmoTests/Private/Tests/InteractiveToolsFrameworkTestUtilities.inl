@@ -15,6 +15,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Logging/MessageLog.h"
 #include "MessageLogModule.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "UnrealClient.h"
 
 namespace UE::Editor::InteractiveToolsFramework::Tests
@@ -421,8 +422,16 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 		{
 			// Camera
 			{
-				const FVector TestCameraLocation = FVector(246.0f, 363.0f, 109.0f);
-				const FRotator TestCameraRotation = FRotator(-15.0f, -135.0f, 0.0f);
+				FVector TestCameraLocation = FVector(246.0f, 363.0f, 109.0f);
+				FRotator TestCameraRotation = FRotator(-15.0f, -135.0f, 0.0f);
+
+				// In LUF the Y (Left) handles are drawn along -Y, away from the camera. Mirror the camera across the XZ plane
+				// so they face it as they do in XYZ, keeping the same view of the X and Z handles.
+				if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
+				{
+					TestCameraLocation.Y = -TestCameraLocation.Y;
+					TestCameraRotation.Yaw = -TestCameraRotation.Yaw;
+				}
 
 				TestWorld->SetViewportCamera(TestCameraLocation, TestCameraRotation);
 			}
