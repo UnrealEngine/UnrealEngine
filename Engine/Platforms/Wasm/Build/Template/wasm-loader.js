@@ -10,16 +10,71 @@ function swUrl() {
   return q ? 'sw.js?' + q : 'sw.js';
 }
 
+// The pool's start-up load: Emscripten posts the compiled module to every pool Worker (PTHREAD_POOL_SIZE, 56 at 16 or more
+// cores) and runs main once all have instantiated it; 56 instantiating at once took ~1.2 s each where 16 take ~0.3 s
+// (Chrome, Lyra's 254 MB module), so the pool held the runtime ~1.7 s on a warm visit. The page sends the load message
+// (cmd 1) at once to the last ue-pool-first pool Workers (Emscripten hands out the last one first), answers 'loaded' (cmd 3)
+// for the others and sends theirs ue-pool-batch at a time once the first ones are in; a thread started on a held Worker
+// (cmd 2) releases its load message first, so the Worker still sees load before run. ?poolfirst=0 (or the meta 0) turns it off
+const POOL_FIRST = Number(query.get('poolfirst') || pageMeta('ue-pool-first', '16')) || 0;
+const POOL_BATCH = Math.max(1, Number(pageMeta('ue-pool-batch', '8')) || 8);
 // Every Worker the game creates, with its time since navigation, as WORKER lines. Emscripten's pthread pool is created before
 // main; a thread past it waits for a new Worker to load (serial at start-up)
 (() => {
   const Native = window.Worker;
   if (!Native) return;
   let count = 0;
+  const pool = [];          // the pthread Workers, in creation order
+  const held = new Map();   // Worker -> its held load message [message, transfer]
+  const loading = new Set();
+  let first = -1;           // Workers still loading of the first tranche (-1 before it starts)
+  const nativePost = Native.prototype.postMessage;
+  const release = (w) => {
+    const m = held.get(w);
+    if (!m) return;
+    held.delete(w);
+    loading.add(w);
+    nativePost.call(w, ...m);
+  };
+  const nextBatch = () => {
+    // the Workers Emscripten hands out next first: the end of its unused list, the latest created
+    const batch = [...held.keys()].slice(-POOL_BATCH);
+    for (const w of batch) release(w);
+    if (!held.size) console.log('PAGE POOL all released ' + Math.round(performance.now()));
+  };
+  const loaded = (w) => {
+    if (!loading.delete(w)) return;
+    if (first > 0 && --first === 0) console.log('PAGE POOL first ' + POOL_FIRST + ' loaded ' + Math.round(performance.now()));
+    if (first === 0 && !loading.size && held.size) nextBatch();
+    if (first === 0 && !loading.size && !held.size) console.log('PAGE POOL all loaded ' + Math.round(performance.now()));
+  };
   window.Worker = function (url, options) {
     count += 1;
     console.log('WORKER ' + count + ' ' + Math.round(performance.now()) + (timings.runtime !== undefined ? ' after-runtime' : ''));
-    return new Native(url, options);
+    const worker = new Native(url, options);
+    if (POOL_FIRST > 0 && options && /^em-pthread/.test(options.name || '')) {
+      pool.push(worker);
+      worker.addEventListener('message', (e) => { if (e.data && e.data.cmd === 3) loaded(worker); });
+      worker.postMessage = function (message, ...transfer) {
+        const load = message && message.cmd === 1 && message.wasmModule instanceof WebAssembly.Module;
+        if (load && timings.runtime === undefined && pool.indexOf(worker) < pool.length - POOL_FIRST) {
+          held.set(worker, [message, ...transfer]);
+          // Emscripten's pool promise resolves on 'loaded'; the Worker's own 'loaded' comes later and is a no-op there
+          Promise.resolve().then(() => worker.onmessage && worker.onmessage(new MessageEvent('message', { data: { cmd: 3 } })));
+          return;
+        }
+        if (held.has(worker)) {
+          console.log('PAGE POOL thread on a held Worker ' + Math.round(performance.now()));
+          release(worker);
+        }
+        if (load) {
+          loading.add(worker);
+          if (first < 0) first = Math.min(POOL_FIRST, pool.length);
+        }
+        return nativePost.call(worker, message, ...transfer);
+      };
+    }
+    return worker;
   };
   window.Worker.prototype = Native.prototype;
 })();
@@ -242,8 +297,8 @@ async function swKilled() {
   try { sessionStorage.removeItem('ue.sw.unregistered'); } catch (e) { /* private window */ }
   // The game's module starts loading and compiling now, through the data cache, instead of when the game script runs:
   // before it the page measures the display's rate (up to 1 s of frames), reads the command line and the script, and
-  // the module's 254 MB read and compile (or the load of its compiled code, which the browser keeps for a cached response) waited
-  // for all of it. Module.instantiateWasm instantiates the compiled module; ?wasmearly=0 leaves
+  // the module's 254 MB read and compile (or the load of its compiled code, which Chrome keeps for a cached response) waited
+  // for all of it (EMA ttff-wasm-cache). Module.instantiateWasm instantiates the compiled module; ?wasmearly=0 leaves
   // Emscripten's own instantiateStreaming at the script's start. The compile goes through wasm-harness.js's wrapper, so
   // wasm_compiled marks this compile (the instantiate of the compiled module is not counted), and the desktop tier's
   // prefetch (held above until wasm_compiled) follows it, still after the module's download. The page's GPU device
