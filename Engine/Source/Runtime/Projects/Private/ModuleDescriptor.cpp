@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModuleDescriptor.h"
+#include "BuildSettings.h"
 #include "Misc/App.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Dom/JsonObject.h"
@@ -16,6 +17,12 @@ DEFINE_LOG_CATEGORY_STATIC(LogModuleDescriptor, Log, All);
 
 namespace ModuleDescriptor
 {
+	FString GetCurrentTargetName()
+	{
+		const TCHAR* TargetName = FApp::GetBuildTargetType() == EBuildTargetType::Program ? BuildSettings::GetTargetName() : nullptr;
+		return TargetName ? FString(TargetName) : FString(UE_APP_NAME);
+	}
+
 	FString GetModuleKey(const FModuleDescriptor& Module)
 	{
 		return Module.Name.ToString();
@@ -634,7 +641,7 @@ bool FModuleDescriptor::IsCompiledInConfiguration(const FString& Platform, EBuil
 
 bool FModuleDescriptor::IsCompiledInCurrentConfiguration() const
 {
-	return IsCompiledInConfiguration(FPlatformMisc::GetUBTPlatform(), FApp::GetBuildConfiguration(), UE_APP_NAME, FApp::GetBuildTargetType(), !!WITH_UNREAL_DEVELOPER_TOOLS, FPlatformProperties::RequiresCookedData(), FPlatformMisc::GetUBTArchitecture());
+	return IsCompiledInConfiguration(FPlatformMisc::GetUBTPlatform(), FApp::GetBuildConfiguration(), ModuleDescriptor::GetCurrentTargetName(), FApp::GetBuildTargetType(), !!WITH_UNREAL_DEVELOPER_TOOLS, FPlatformProperties::RequiresCookedData(), FPlatformMisc::GetUBTArchitecture());
 }
 
 bool FModuleDescriptor::IsLoadedInCurrentConfiguration() const
@@ -650,7 +657,7 @@ bool FModuleDescriptor::IsLoadedInCurrentConfiguration() const
 	EBuildTargetType TargetType = FApp::GetBuildTargetType();
 	if(TargetType == EBuildTargetType::Program)
 	{
-		const FString TargetName = UE_APP_NAME;
+		const FString TargetName = ModuleDescriptor::GetCurrentTargetName();
 			
 		// Check the program name is allowed. Note that this behavior is slightly different to other allow/deny list checks; we will allow a module of any type if it's explicitly allowed for this program.
 		if(ProgramAllowList.Num() > 0)
@@ -666,7 +673,7 @@ bool FModuleDescriptor::IsLoadedInCurrentConfiguration() const
 	}
 	else
 	{
-		const FString TargetName = UE_APP_NAME;
+		const FString TargetName = ModuleDescriptor::GetCurrentTargetName();
 		
 		if(GameTargetAllowList.Num() > 0 && !GameTargetAllowList.Contains(TargetName))
 		{

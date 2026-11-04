@@ -56,6 +56,12 @@ public class BuildSettings : ModuleRules
 
 		PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
 
+		// A shared modular build environment compiles this module once for all of its targets
+		if (Target.LinkType == TargetLinkType.Monolithic || Target.BuildEnvironment != TargetBuildEnvironment.Shared)
+		{
+			PrivateDefinitions.Add($"UE_BUILD_SETTINGS_TARGET_NAME=\"{Target.Name}\"");
+		}
+
 		if (Target.bWithLiveCoding && Target.LinkType == TargetLinkType.Monolithic)
 		{
 			PrivateDefinitions.Add($"UE_LIVE_CODING_ENGINE_DIR=\"{Unreal.EngineDirectory.FullName.Replace("\\", "\\\\")}\"");

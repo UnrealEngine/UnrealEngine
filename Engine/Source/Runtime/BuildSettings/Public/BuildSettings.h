@@ -164,6 +164,12 @@ namespace BuildSettings
 	BUILDSETTINGS_API const TCHAR* GetCmdRelativeBaseDirectory();
 
 	/**
+	 * Returns the name of the target this binary was built for, which differs from UE_APP_NAME when the target shares the
+	 * build environment of another target. Null if the target is both Shared and Modular (eg. the Editor).
+	 */
+	BUILDSETTINGS_API const TCHAR* GetTargetName();
+
+	/**
 	 * Returns the live coding engine dir. Only set in monolithic builds (live coding engine dir is calculated differently in modular builds)
 	 */
 	BUILDSETTINGS_API const TCHAR* GetLiveCodingEngineDir();

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PluginManager.h"
+#include "BuildSettings.h"
 #include "Tests/TransientPlugin.h"
 #include "ICoreUObjectPluginManager.h"
 #include "GenericPlatform/GenericPlatformFile.h"
@@ -2476,7 +2477,9 @@ bool FPluginManager::ConfigureEnabledPluginForCurrentTarget(const FPluginReferen
 {
 	FConfigurePluginResultInfo ResultInfo;
 
-	if (ConfigureEnabledPluginForTarget(FirstReference, IProjectManager::Get().GetCurrentProject(), UE_APP_NAME,
+	const TCHAR* ProgramName = FApp::GetBuildTargetType() == EBuildTargetType::Program ? BuildSettings::GetTargetName() : nullptr;
+	const FString TargetName = ProgramName ? FString(ProgramName) : FString(UE_APP_NAME);
+	if (ConfigureEnabledPluginForTarget(FirstReference, IProjectManager::Get().GetCurrentProject(), TargetName,
 		FPlatformMisc::GetUBTPlatform(), FApp::GetBuildConfiguration(), FApp::GetBuildTargetType(),
 		(bool)LOAD_PLUGINS_FOR_TARGET_PLATFORMS, AllPlugins, EnabledPlugins, AllowedOptionalDependencies, ResultInfo))
 	{

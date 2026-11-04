@@ -2634,7 +2634,18 @@ static void OutputDiagnostics(const TCHAR* CommandLine)
 	constexpr uint32 PlatformLen = UE_ARRAY_COUNT(UE_STRINGIZE(UBT_COMPILED_PLATFORM)) - 1;
 
 	const ANSICHAR* AppName = UE_APP_NAME;
-	constexpr uint32 AppNameLen = UE_ARRAY_COUNT(UE_APP_NAME) - 1;
+	uint32 AppNameLen = UE_ARRAY_COUNT(UE_APP_NAME) - 1;
+
+#if IS_PROGRAM
+	// A program that shares the build environment of another program is compiled with the UE_APP_NAME of that program
+	const TCHAR* ProgramName = BuildSettings::GetTargetName();
+	const auto ProgramNameAnsi = StringCast<ANSICHAR>(ProgramName ? ProgramName : TEXT(""));
+	if (ProgramName)
+	{
+		AppName = ProgramNameAnsi.Get();
+		AppNameLen = ProgramNameAnsi.Length();
+	}
+#endif
 
 	const TCHAR* ProjectName = TEXT("");
 #if IS_MONOLITHIC && !IS_PROGRAM

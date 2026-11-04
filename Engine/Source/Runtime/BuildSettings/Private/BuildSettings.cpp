@@ -158,6 +158,15 @@ namespace BuildSettings
 		#endif
 	}
 
+	const TCHAR* GetTargetName()
+	{
+		#ifdef UE_BUILD_SETTINGS_TARGET_NAME
+		return TEXT(UE_BUILD_SETTINGS_TARGET_NAME);
+		#else
+		return nullptr;
+		#endif
+	}
+
 	const TCHAR* GetLiveCodingEngineDir()
 	{
 		#ifdef UE_LIVE_CODING_ENGINE_DIR

@@ -6259,7 +6259,7 @@ namespace UnrealBuildTool
 				}
 
 				// Disable any plugins that aren't compatible with this program
-				if (TargetType == TargetType.Program && (plugin.Descriptor.SupportedPrograms == null || !plugin.Descriptor.SupportedPrograms.Contains(AppName)))
+				if (TargetType == TargetType.Program && (plugin.Descriptor.SupportedPrograms == null || !plugin.Descriptor.SupportedPrograms.Contains(TargetName)))
 				{
 					continue;
 				}
@@ -6697,7 +6697,7 @@ namespace UnrealBuildTool
 			foreach (ModuleDescriptor descriptor in ProjectDescriptor.Modules.Where(x => x.IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, Rules.bBuildDeveloperTools, Rules.bBuildRequiresCookedData, Architectures)))
 			{
 				// To maintain historical behavior any project modules that do not specifically list the program in the ProgramAllowList will not be added even if IsCompiledInConfiguration returns true
-				if (Rules.Type == TargetType.Program && (descriptor.ProgramAllowList == null || !descriptor.ProgramAllowList.Contains(AppName)))
+				if (Rules.Type == TargetType.Program && (descriptor.ProgramAllowList == null || !descriptor.ProgramAllowList.Contains(TargetName)))
 				{
 					continue;
 				}
@@ -7148,7 +7148,7 @@ namespace UnrealBuildTool
 				}
 
 				// Disable any plugins that aren't compatible with this program
-				if (Rules.Type == TargetType.Program && (info.Descriptor.SupportedPrograms == null || !info.Descriptor.SupportedPrograms.Contains(AppName)))
+				if (Rules.Type == TargetType.Program && (info.Descriptor.SupportedPrograms == null || !info.Descriptor.SupportedPrograms.Contains(TargetName)))
 				{
 					logger.LogTrace("Ignoring plugin '{ReferenceName}' (referenced via {ReferenceChain}) due to absence from supported programs list.", reference.Name, referenceChain.Format());
 					return null;
