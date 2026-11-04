@@ -109,6 +109,18 @@ struct FWeakVersePath
 inline constexpr FWeakVersePath InvalidVersePathHandle { FWeakVersePath::InvalidIndex };
 inline constexpr FWeakVersePath GlobalVersePathRootHandle { 0 }; // "/"
 
+/**
+ * The selectable grammar to use when parsing Verse paths
+ */
+enum class FVersePathGrammar
+{
+	Minimal,	// A restricted subset grammar for Verse plugin VersePathRoot identifiers
+	Full,		// The formal grammar all user-defined paths must conform to
+	Permissive,	// A relaxed superset grammar used for compiler-generated paths that users can't define
+
+	MaxEnum		// For bounds checking only; not a valid grammar
+};
+
 /*
  * A strong path handle that holds a reference to the path record and cannot become stale except by undefined behavior.
  */
@@ -134,7 +146,7 @@ public:
 	 * 
 	 * @param Path: A UTF-8 string representation of a Verse path
 	 */
-	CORE_API explicit FStrongVersePath(FUtf8StringView Path);
+	CORE_API explicit FStrongVersePath(FUtf8StringView Path, FVersePathGrammar Grammar = FVersePathGrammar::Full);
 
 	/**
 	 * Converts Path to UTF-8, then delegates to the FUtf8StringView constructor.
@@ -142,7 +154,7 @@ public:
 	 * @param Path: A wide character string representation of a Verse path
 	 * @see FStrongVersePath(FUtf8StringView)
 	 */
-	CORE_API explicit FStrongVersePath(FWideStringView Path);
+	CORE_API explicit FStrongVersePath(FWideStringView Path, FVersePathGrammar Grammar = FVersePathGrammar::Full);
 
 	/**
 	 * Constructs a handle referencing a direct child path of Parent, with the indicated terminal nested (referenced) path (if
@@ -162,7 +174,7 @@ public:
 	 * 
 	 * Note, intentionally not exported
 	 */
-	explicit FStrongVersePath(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement);
+	explicit FStrongVersePath(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement, FVersePathGrammar Grammar = FVersePathGrammar::Full);
 
 	/**
 	 * Constructs a strong path handle by acquiring an additional reference to the path referenced by Other.

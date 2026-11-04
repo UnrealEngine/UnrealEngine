@@ -40,13 +40,27 @@ using namespace UE::Core;
 
 struct UE::Core::FStrongVersePath::FInternal {};
 
-// The documented grammar for Verse paths is:
+// The documented minimal grammar for Verse paths is:
+// VersePath  = "/" Domain [ "/" Identifier { "/" Identifier } ]
+// Domain     = Label [ "@" Label ]
+// Label      = LabelStart { LabelStart | "-" | "." }
+// LabelStart = letter | digit | "_"
+// Identifier = ( letter | "_" ) { letter | digit | "_" }
+
+// The documented full grammar for Verse paths is:
 // alpha = 'A'..'Z' | 'a'..'z' | '_'
 // alnum = 'A'..'Z' | 'a'..'z' | '_' | '0'..'9'
-// ident = alpha {alnum} !alnum ["'" {!('<#'|'#>'|'\'|'{'|'}'|'"'|''') 0x20-0x7E} "'"]
+// ident = alpha {alnum} !alnum ["'" {!('<#'|'#>'|'\'|'{'|'}'|'"'|"'") 0x20-0x7E} "'"]
 // label = alnum {alnum|'-'|'.'} !(alnum|'-'|'.')
 // path = '/' label ['@' label] {'/' ['(' path ':)'] ident} !('/'|'@')
 // Additionally, we accept '/' as the global root path
+
+// The permissive grammar changes the definition of ident as follows:
+// ident = (alpha|'$') {alnum|'$'} !(alnum|'$') ["'" {!('<#'|'#>'|'\'|'{'|'}'|'"'|"'") 0x20-0x7E} "'"]
+
+// In order to support selection of any of the three grammars with the same parser, we use a different scanner FSA table for each
+// * 'Minimal' scanner does not recognize quoted identifiers or any special characters other than /@-_.
+// * 'Permissive' scanner uses different rules for recognizing identifiers
 
 namespace
 {
@@ -57,34 +71,6 @@ namespace Lex
 	static constexpr uint32 IDENTIFIER_OR_LABEL = 258;
 	static constexpr uint32 END_OF_INPUT = 65536;
 	static constexpr uint32 SCAN_FAILED = 65537;
-
-	struct FScanResult
-	{
-		uint32 Code;
-		int32 Pos;
-		FUtf8StringView Token;
-	};
-
-	class FScanner
-	{
-	public:
-		FScanner() noexcept = default;
-		FScanner(FUtf8StringView String) noexcept;
-		FScanResult Next() noexcept;
-		void PutBack(FScanResult PreviousResult) noexcept;
-
-	private:
-		const UTF8CHAR* First = nullptr;
-		const UTF8CHAR* Last = nullptr;
-		const UTF8CHAR* Pos = nullptr;
-	};
-
-	FScanner::FScanner(FUtf8StringView String) noexcept
-		: First { String.GetData() }
-		, Last { String.GetData() + String.Len() }
-		, Pos { String.GetData() }
-	{
-	}
 
 	namespace Internal
 	{
@@ -333,7 +319,31 @@ namespace Lex
 			FFSAAction Action[ArraySize];
 		};
 
-		static constexpr FFSAState TheFSAStateArray[] =
+		static constexpr FFSAState TheMinimalGrammarScannerStateArray[] =
+		{
+			// 0 Initial state
+			{
+				{ u8'/', { Next(1), Accept(u8'/') } },
+				{ u8'@', { Next(1), Accept(u8'@') } },
+				{ ALPHA_OR_UNDERSCORE, { Next(2), Accept(IDENTIFIER_OR_LABEL) } },
+				{ NUMERIC, { Next(3), Accept(LABEL) } },
+			},
+			// 1 Terminal state; reject all further input
+			{
+			},
+			// 2 Identifier or label
+			{
+				{ ALNUM_OR_UNDERSCORE, { Next(2), Accept(IDENTIFIER_OR_LABEL) } },
+				{ { u8'-', u8'.' }, { Next(3), Accept(LABEL) } },
+			},
+			// 3 Label
+			{
+				{ ALNUM_OR_UNDERSCORE, { Next(3), Accept(LABEL) } },
+				{ { u8'-', u8'.' }, { Next(3), Accept(LABEL) } },
+			},
+		};
+
+		static constexpr FFSAState TheFullGrammarScannerStateArray[] =
 		{
 			// 0 Initial state
 			{
@@ -383,7 +393,104 @@ namespace Lex
 				{ u8'\'', { Next(1), Accept(IDENTIFIER) } },
 			},
 		};
+
+		static constexpr FFSAState ThePermissiveGrammarScannerStateArray[] =
+		{
+			// 0 Initial state
+			{
+				{ u8'/', { Next(1), Accept(u8'/') } },
+				{ u8'@', { Next(1), Accept(u8'@') } },
+				{ u8'(', { Next(1), Accept(u8'(') } },
+				{ u8')', { Next(1), Accept(u8')') } },
+				{ u8':', { Next(1), Accept(u8':') } },
+				{ ALPHA_OR_UNDERSCORE, { Next(2), Accept(IDENTIFIER_OR_LABEL) } },
+				{ NUMERIC, { Next(3), Accept(LABEL) } },
+				{ u8'$', { Next(7), Accept(IDENTIFIER) } },
+			},
+			// 1 Terminal state; reject all further input
+			{
+			},
+			// 2 Identifier or label
+			{
+				{ ALNUM_OR_UNDERSCORE, { Next(2), Accept(IDENTIFIER_OR_LABEL) } },
+				{ { u8'-', u8'.' }, { Next(3), Accept(LABEL) } },
+				{ u8'\'', Next(4) },
+				{ u8'$', { Next(7), Accept(IDENTIFIER) } },
+			},
+			// 3 Label
+			{
+				{ ALNUM_OR_UNDERSCORE, { Next(3), Accept(LABEL) } },
+				{ { u8'-', u8'.' }, { Next(3), Accept(LABEL) } },
+			},
+			// 4 Identifier with suffix string
+			{
+				{ PRINTABLE, Next(4) },
+				{ { u8'\\', u8'{', u8'}', u8'"' }, Reject },
+				{ u8'<', Next(5) },
+				{ u8'#', Next(6) },
+				{ u8'\'', { Next(1), Accept(IDENTIFIER) } },
+			},
+			// 5 Encountered '<' in identifier suffix string
+			{
+				{ PRINTABLE, Next(4) },
+				{ { u8'#', u8'\\', u8'{', u8'}', u8'"' }, Reject },
+				{ u8'<', Next(5) },
+				{ u8'\'', { Next(1), Accept(IDENTIFIER) } },
+			},
+			// 6 Encountered '#' in identifier suffix string
+			{
+				{ PRINTABLE, Next(4) },
+				{ { u8'>', u8'\\', u8'{', u8'}', u8'"' }, Reject },
+				{ u8'<', Next(5) },
+				{ u8'#', Next(6) },
+				{ u8'\'', { Next(1), Accept(IDENTIFIER) } },
+			},
+			// 7 Identifier prefix
+			{
+				{ ALNUM_OR_UNDERSCORE, { Next(7), Accept(IDENTIFIER) } },
+				{ u8'\'', Next(4) },
+				{ u8'$', { Next(7), Accept(IDENTIFIER) } },
+			},
+		};
+
+		constexpr const FFSAState* const TheFSAStateArrays[] =
+		{
+			TheMinimalGrammarScannerStateArray,
+			TheFullGrammarScannerStateArray,
+			ThePermissiveGrammarScannerStateArray,
+		};
 	} // namespace Internal
+
+	struct FScanResult
+	{
+		uint32 Code;
+		int32 Pos;
+		FUtf8StringView Token;
+	};
+
+	class FScanner
+	{
+	public:
+		FScanner() noexcept = default;
+		FScanner(FUtf8StringView String, UE::Core::FVersePathGrammar Grammar) noexcept;
+		FScanResult Next() noexcept;
+		void PutBack(FScanResult PreviousResult) noexcept;
+
+	private:
+		const Internal::FFSAState* TheFSAStateArray = nullptr;
+		const UTF8CHAR* First = nullptr;
+		const UTF8CHAR* Last = nullptr;
+		const UTF8CHAR* Pos = nullptr;
+	};
+
+	FScanner::FScanner(FUtf8StringView String, UE::Core::FVersePathGrammar Grammar) noexcept
+		: TheFSAStateArray { Internal::TheFSAStateArrays[int(Grammar)] }
+		, First { String.GetData() }
+		, Last { String.GetData() + String.Len() }
+		, Pos { String.GetData() }
+	{
+		check(UE::Core::FVersePathGrammar() <= Grammar && Grammar < UE::Core::FVersePathGrammar::MaxEnum);
+	}
 
 	FScanResult FScanner::Next() noexcept
 	{
@@ -570,7 +677,7 @@ namespace Parse
 	class FParser
 	{
 	public:
-		TExpected<FPath*> ParsePath(FUtf8StringView PathString);
+		TExpected<FPath*> ParsePath(FUtf8StringView PathString, UE::Core::FVersePathGrammar Grammar);
 
 	private:
 		TExpected<FPath*> ParsePath(Lex::FScanner& Scanner);
@@ -608,10 +715,15 @@ namespace Parse
 		return Mem;
 	}
 
-	TExpected<FPath*> FParser::ParsePath(FUtf8StringView PathString)
+	TExpected<FPath*> FParser::ParsePath(FUtf8StringView PathString, UE::Core::FVersePathGrammar Grammar)
 	{
-		Lex::FScanner Scanner { PathString };
-		return ParsePath(Scanner);
+		Lex::FScanner Scanner { PathString, Grammar };
+		TExpected<FPath*> Path = ParsePath(Scanner);
+		if (Path && Grammar == UE::Core::FVersePathGrammar::Minimal && !Path.Get()->Domain)
+		{
+			return FParseError { UTF8TEXT(R"(Minimal grammar does not support parsing bare root path "/")") };
+		}
+		return Path;
 	}
 
 	TExpected<FPath*> FParser::ParsePath(Lex::FScanner& Scanner)
@@ -1039,35 +1151,38 @@ public:
 	}
 
 	[[nodiscard]]
-	FWeakVersePath AddRef(FUtf8StringView Path)
+	FWeakVersePath AddRef(FUtf8StringView Path, UE::Core::FVersePathGrammar Grammar)
 	{
 		LLM_SCOPE_BYTAG(VersePathTable);
-		Parse::FParser Parser;
-		if (Parse::TExpected<Parse::FPath*> Parsed = Parser.ParsePath(Path))
+		if (UE::Core::FVersePathGrammar() <= Grammar && Grammar < UE::Core::FVersePathGrammar::MaxEnum)
 		{
-			if (FReadScopeLock ReadLock(Lock); FPathRecord* Record = FindRecord(Parsed.Get()))
+			Parse::FParser Parser;
+			if (Parse::TExpected<Parse::FPath*> Parsed = Parser.ParsePath(Path, Grammar))
 			{
-				IncrChecked(Record->RefCount);
-				return Record->Handle;
+				if (FReadScopeLock ReadLock(Lock); FPathRecord* Record = FindRecord(Parsed.Get()))
+				{
+					IncrChecked(Record->RefCount);
+					return Record->Handle;
+				}
+				FWriteScopeLock WriteLock(Lock);
+				FPathRecord& Record = FindOrAddRecord(Parsed.Get());
+				IncrChecked(Record.RefCount);
+				return Record.Handle;
 			}
-			FWriteScopeLock WriteLock(Lock);
-			FPathRecord& Record = FindOrAddRecord(Parsed.Get());
-			IncrChecked(Record.RefCount);
-			return Record.Handle;
-		}
-		else
-		{
-			UE_LOGFMT(LogVersePathTable, Log, "While parsing Verse path {Path}:", Path);
-			UE_LOGFMT(LogVersePathTable, Log, "{Error}", Parsed.GetError().Message);
+			else
+			{
+				UE_LOGFMT(LogVersePathTable, Log, "While parsing Verse path {Path}:", Path);
+				UE_LOGFMT(LogVersePathTable, Log, "{Error}", Parsed.GetError().Message);
+			}
 		}
 		return InvalidVersePathHandle;
 	}
 
 	[[nodiscard]]
-	FWeakVersePath AddRef(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement)
+	FWeakVersePath AddRef(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement, UE::Core::FVersePathGrammar Grammar)
 	{
 		LLM_SCOPE_BYTAG(VersePathTable);
-		if (ValidatePathComponents(Parent, Nested, TerminalElement))
+		if (ValidatePathComponents(Parent, Nested, TerminalElement, Grammar))
 		{
 			FUtf8StringView ElementID = TerminalElement;
 			TUtf8StringBuilder<128> Canonicalized;
@@ -1349,7 +1464,8 @@ public:
 				const FWeakVersePath Parent = (Entry.Parent < 0) ? GlobalVersePathRootHandle : Internal[Entry.Parent];
 				const FWeakVersePath Nested = (Entry.Nested < 0) ? InvalidVersePathHandle : Internal[Entry.Nested];
 				FUtf8StringView ElementID = GetString(Entry.ElementID);
-				if (ensureMsgf(ValidatePathComponents(Parent, Nested, ElementID), TEXT("Likely corrupt FVersePathBlob.")))
+				// Compiler-generated paths can be serialized into blobs, so always use permissive grammar when committing blobs
+				if (ensureMsgf(ValidatePathComponents(Parent, Nested, ElementID, UE::Core::FVersePathGrammar::Permissive), TEXT("Likely corrupt FVersePathBlob.")))
 				{
 					const FPathRecord* ParentRecord = GetRecord(Parent);
 					check(ParentRecord && (!Nested || GetRecord(Nested)));
@@ -1495,9 +1611,9 @@ public:
 
 private:
 	[[nodiscard]]
-	static bool CheckElementFormat(FWeakVersePath Parent, FUtf8StringView ElementID)
+	static bool CheckElementFormat(FWeakVersePath Parent, FUtf8StringView ElementID, UE::Core::FVersePathGrammar Grammar)
 	{
-		Lex::FScanner Scanner { ElementID };
+		Lex::FScanner Scanner { ElementID, Grammar };
 		// We should check Parent's Parent to see if it's a root, but we need to hold the lock to do that, so do this instead
 		if (Parent == GlobalVersePathRootHandle)
 		{
@@ -1541,10 +1657,14 @@ private:
 	}
 
 	[[nodiscard]]
-	static bool ValidatePathComponents(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView ElementID)
+	static bool ValidatePathComponents(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView ElementID, UE::Core::FVersePathGrammar Grammar)
 	{
-		return Parent && CheckElementFormat(Parent, ElementID)
-			&& (Parent != GlobalVersePathRootHandle || !Nested) && Nested != GlobalVersePathRootHandle;
+		return Parent
+			&& (UE::Core::FVersePathGrammar() <= Grammar) && (Grammar < UE::Core::FVersePathGrammar::MaxEnum)
+			&& CheckElementFormat(Parent, ElementID, Grammar)
+			&& (Parent != GlobalVersePathRootHandle || !Nested)
+			&& Nested != GlobalVersePathRootHandle
+			&& (Grammar != UE::Core::FVersePathGrammar::Minimal || !Nested);
 	}
 
 	static TStringBuilderBase<UTF8CHAR>& ToLower(TStringBuilderBase<UTF8CHAR>& Builder, FUtf8StringView View)
@@ -1940,18 +2060,18 @@ FStrongVersePath::FStrongVersePath(FWeakVersePath Weak)
 {
 }
 
-FStrongVersePath::FStrongVersePath(FUtf8StringView Path)
-	: Handle(GetGlobalVersePathTable().AddRef(Path))
+FStrongVersePath::FStrongVersePath(FUtf8StringView Path, FVersePathGrammar Grammar)
+	: Handle(GetGlobalVersePathTable().AddRef(Path, Grammar))
 {
 }
 
-FStrongVersePath::FStrongVersePath(FWideStringView Path)
-	: FStrongVersePath(ConvertToUTF8(Path).ToView())
+FStrongVersePath::FStrongVersePath(FWideStringView Path, FVersePathGrammar Grammar)
+	: FStrongVersePath(ConvertToUTF8(Path).ToView(), Grammar)
 {
 }
 
-FStrongVersePath::FStrongVersePath(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement)
-	: Handle(GetGlobalVersePathTable().AddRef(Parent, Nested, TerminalElement))
+FStrongVersePath::FStrongVersePath(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement, FVersePathGrammar Grammar)
+	: Handle(GetGlobalVersePathTable().AddRef(Parent, Nested, TerminalElement, Grammar))
 {
 }
 

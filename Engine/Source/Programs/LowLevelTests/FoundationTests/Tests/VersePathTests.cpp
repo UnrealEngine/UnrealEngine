@@ -86,6 +86,48 @@ void FVersePathTestsBase::RunBasicTests()
 	TestTrue(TEXT("Very deep path constructor should succeed"), !!AllRefs.Make(u8R"(/a/v/e/r/y/d/e/e/p/p/a/t/h)"));
 	TestTrue(TEXT("Top-level identifier should be case-insensitive"), AllRefs.Make(u8R"(/VERSE.ORG)") == AllRefs.Make(u8R"(/verse.org)"));
 	TestTrue(TEXT("Non top-level path identifier should be case-sensitive"), AllRefs.Make(u8R"(/verse.org/A)") != AllRefs.Make(u8R"(/verse.org/a)"));
+
+	const FUtf8StringView MinimalPaths[] =
+	{
+		u8R"(/user@example.com/A/B/C)",
+		u8R"(/user@example.com/A/C)",
+		u8R"(/user@example.com/B/C)",
+		u8R"(/epiclabs@fortnite.com/A/B)",
+	};
+	for (FUtf8StringView Path : MinimalPaths)
+	{
+		TestTrue(TEXT("Minimal grammar should parse this path"), !!AllRefs.Make(Path, FVersePathGrammar::Minimal));
+	}
+	const FUtf8StringView NonMinimalPaths[] =
+	{
+		u8R"(/)",
+		u8R"(/verse.org/operator'+')",
+		u8R"(/example/A/(/example/A/B:)C)",
+	};
+	for (FUtf8StringView Path : NonMinimalPaths)
+	{
+		TestTrue(TEXT("Minimal grammar should not parse this path"), !AllRefs.Make(Path, FVersePathGrammar::Minimal));
+	}
+	for (unsigned i = 0; i < ArraySize; ++i)
+	{
+		FStrongVersePath Handle = AllRefs.Make(TestPaths[i], FVersePathGrammar::Minimal);
+		TestTrue(TEXT("Minimal grammar should yield either the same handle as Full grammar or no handle"), !Handle || Handle == Handles[i]);
+	}
+
+	const FUtf8StringView PermissivePaths[] =
+	{
+		u8R"(/verse.org/$operator'+')"
+	};
+	for (FUtf8StringView Path : PermissivePaths)
+	{
+		TestTrue(TEXT("Minimal grammar should not parse this path"), !AllRefs.Make(Path, FVersePathGrammar::Minimal));
+		TestTrue(TEXT("Full grammar should not parse this path"), !AllRefs.Make(Path, FVersePathGrammar::Full));
+		TestTrue(TEXT("Permissive grammar should parse this path"), !!AllRefs.Make(Path, FVersePathGrammar::Permissive));
+	}
+	for (unsigned i = 0; i < ArraySize; ++i)
+	{
+		TestTrue(TEXT("Permissive grammar should parse anything Full grammar can"), Handles[i] == AllRefs.Make(TestPaths[i], FVersePathGrammar::Permissive));
+	}
 }
 
 void FVersePathTestsBase::RunBlobTests()
