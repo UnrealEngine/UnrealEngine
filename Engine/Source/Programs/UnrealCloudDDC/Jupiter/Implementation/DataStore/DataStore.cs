@@ -140,6 +140,9 @@ public class DataStoreSettings
 	public string RootDir { get; set; } = "";
 	public bool Enabled { get; set; } = false;
 
+	/// <summary>Store Blob replicator checkpoints in DataStore when Enabled is also true. DataStore replicators always use DataStore checkpoints.</summary>
+	public bool BlobReplicationCheckpointsEnabled { get; set; } = false;
+
 	/// <summary>Run read-triggered refreshes in hosted workers. Fixed for a partition's lifetime; change with a restart.</summary>
 	public bool BackgroundReadRefreshEnabled { get; set; } = false;
 

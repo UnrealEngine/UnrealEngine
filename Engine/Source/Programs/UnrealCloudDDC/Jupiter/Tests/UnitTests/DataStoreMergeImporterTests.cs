@@ -593,7 +593,7 @@ public class DataStoreMergeImporterTests
 	[DataRow(3)]
 	public async Task CheckpointRewindMatchingResidentStateReplacesObservedRecentStateAsync(int engine)
 	{
-		await using Fixture fixture = new(engine);
+		await using Fixture fixture = new(engine, blobCheckpoints: true);
 		ReplicationStateKey key = new(Keyspace.ToNamespaceId(), "checkpoint", ReplicatorVersion.Blobs, "source");
 		await fixture.States.WriteAsync(key, "old");
 		Log checkpoint = fixture.Logs[(TableType.ImportReceipt, Keyspace, key.Prefix)];
@@ -604,6 +604,37 @@ public class DataStoreMergeImporterTests
 		Assert.AreEqual(2, checkpoint.Appends, "A rewind must append even when its cursor matches stale resident state.");
 		Assert.AreEqual("old", (await fixture.States.ReadAsync(key))!.LastBucket);
 		Assert.AreEqual(0, fixture.LegacyResolutions, "Existing checkpoints must not even resolve the legacy backend.");
+	}
+
+	[TestMethod]
+	[DataRow(false, null)]
+	[DataRow(false, false)]
+	[DataRow(false, true)]
+	[DataRow(true, null)]
+	[DataRow(true, false)]
+	public async Task BlobCheckpointsDoNotResolveDataStoreWithoutOptInAsync(bool datastore, bool? blobCheckpoints)
+	{
+		DataStoreSettings settings = new() { Enabled = datastore };
+		if (blobCheckpoints.HasValue)
+		{
+			settings.BlobReplicationCheckpointsEnabled = blobCheckpoints.Value;
+		}
+		ReplicationStateKey key = new(Keyspace.ToNamespaceId(), "checkpoint", ReplicatorVersion.Blobs, "source");
+		Mock<IReplicationLog> legacy = new(MockBehavior.Strict);
+		legacy.Setup(log => log.GetReplicatorStateAsync(key.Namespace, key.Name)).ReturnsAsync(new ReplicatorState { LastBucket = "old" });
+		legacy.Setup(log => log.UpdateReplicatorStateAsync(key.Namespace, key.Name, It.Is<ReplicatorState>(state => state.LastBucket == "next"))).Returns(Task.CompletedTask);
+		ServiceCollection services = new();
+		services.AddSingleton(Mock.Of<IOptionsMonitor<DataStoreSettings>>(options => options.CurrentValue == settings));
+		services.Configure<UnrealCloudDDCSettings>(options => options.ReplicationLogWriterImplementation = UnrealCloudDDCSettings.ReplicationLogWriterImplementations.Scylla);
+		services.AddSingleton(legacy.Object);
+		services.AddSingleton<IDataStoreTableService>(_ => throw new InvalidOperationException("Blob checkpoints must not resolve DataStore without an enabled opt-in."));
+		services.AddSingleton<ReplicatorStateStore>();
+		await using ServiceProvider provider = services.BuildServiceProvider();
+		ReplicatorStateStore store = provider.GetRequiredService<ReplicatorStateStore>();
+		Assert.AreEqual("old", (await store.ReadAsync(key))!.LastBucket);
+		Assert.IsFalse(await store.WriteAsync(key, "stale", new ReplicatorState { LastBucket = "different" }));
+		Assert.IsTrue(await store.WriteAsync(key, "next", new ReplicatorState { LastBucket = "old" }));
+		legacy.Verify(log => log.UpdateReplicatorStateAsync(key.Namespace, key.Name, It.Is<ReplicatorState>(state => state.LastBucket == "next")), Times.Once);
 	}
 
 	private sealed class Fixture : IAsyncDisposable
@@ -626,11 +657,11 @@ public class DataStoreMergeImporterTests
 		public Log RefLog => GetLog(Keyspace, TableType.Ref, "bucket");
 		public int ReceiptAppends => Logs.Values.Where(log => log.Type == TableType.ImportReceipt).Sum(log => log.Appends);
 		public BlockPayloadStorage Storage => _provider.GetRequiredService<BlockPayloadStorage>();
-		public Fixture(int engine)
+		public Fixture(int engine, bool blobCheckpoints = false)
 		{
 			DataStoreSettings settings = new()
 			{
-				Enabled = true, CompactPartitionsEnabled = engine != 0, DehydrationEnabled = true,
+				Enabled = true, BlobReplicationCheckpointsEnabled = blobCheckpoints, CompactPartitionsEnabled = engine != 0, DehydrationEnabled = true,
 				BlockPartitions = new() { Enabled = engine >= 2, PayloadPaging = new() { Enabled = engine == 3, RootDir = Path.Combine(_root, "payloads") } },
 			};
 			Mock<IDataStoreTableLogService> logs = new();

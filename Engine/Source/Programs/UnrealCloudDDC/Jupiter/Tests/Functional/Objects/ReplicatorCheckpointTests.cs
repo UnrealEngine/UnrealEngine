@@ -32,7 +32,7 @@ public class ReplicatorCheckpointTests : FunctionalTestBase
 	private static readonly NamespaceId Namespace = new("test-checkpoints");
 	private static readonly ReplicationStateKey Key = new(Namespace, "replicator", ReplicatorVersion.DataStore, "source");
 
-	private async Task<IHost> CreateHostAsync(AgedObjectStore objects, Mock<IReplicationLog> legacy, bool datastore = true, bool scylla = true, ReplicatorVersion? startupReplicator = null)
+	private async Task<IHost> CreateHostAsync(AgedObjectStore objects, Mock<IReplicationLog> legacy, bool datastore = true, bool scylla = true, ReplicatorVersion? startupReplicator = null, bool? blobCheckpoints = null)
 	{
 		Dictionary<string, string?> settings = new()
 		{
@@ -48,6 +48,10 @@ public class ReplicatorCheckpointTests : FunctionalTestBase
 			["DataStore:DehydrationEnabled"] = "true",
 			["Redis:Enabled"] = "false",
 		};
+		if (blobCheckpoints.HasValue)
+		{
+			settings["DataStore:BlobReplicationCheckpointsEnabled"] = blobCheckpoints.Value.ToString();
+		}
 		if (startupReplicator.HasValue)
 		{
 			settings["Replication:Replicators:0:Version"] = startupReplicator.Value.ToString();
@@ -87,7 +91,7 @@ public class ReplicatorCheckpointTests : FunctionalTestBase
 		AgedObjectStore objects = new();
 		Mock<IReplicationLog> legacy = new();
 		legacy.Setup(log => log.GetReplicatorStateAsync(Namespace, Key.Name)).ReturnsAsync(new ReplicatorState { LastBucket = "old" });
-		IHost host = await CreateHostAsync(objects, legacy);
+		IHost host = await CreateHostAsync(objects, legacy, blobCheckpoints: version == ReplicatorVersion.Blobs);
 		ReplicatorStateStore store = host.Services.GetRequiredService<ReplicatorStateStore>();
 		ReplicationStateKey key = Key with { Version = version };
 		Assert.AreEqual("old", (await store.ReadAsync(key))!.LastBucket);
@@ -101,7 +105,7 @@ public class ReplicatorCheckpointTests : FunctionalTestBase
 		legacy.Verify(log => log.UpdateReplicatorStateAsync(It.IsAny<NamespaceId>(), It.IsAny<string>(), It.IsAny<ReplicatorState>()), Times.Never);
 		legacy.Invocations.Clear();
 		Directory.Delete(_root, true);
-		host = await CreateHostAsync(objects, legacy);
+		host = await CreateHostAsync(objects, legacy, blobCheckpoints: version == ReplicatorVersion.Blobs);
 		store = host.Services.GetRequiredService<ReplicatorStateStore>();
 		ReplicatorState? reset = await store.ReadAsync(key);
 		Assert.IsNotNull(reset);
@@ -117,7 +121,7 @@ public class ReplicatorCheckpointTests : FunctionalTestBase
 		AgedObjectStore objects = new();
 		Mock<IReplicationLog> legacy = new();
 		legacy.Setup(log => log.GetReplicatorStateAsync(Namespace, Key.Name)).ReturnsAsync(new ReplicatorState { LastBucket = "obsolete" });
-		IHost host = await CreateHostAsync(objects, legacy);
+		IHost host = await CreateHostAsync(objects, legacy, blobCheckpoints: version == ReplicatorVersion.Blobs);
 		ReplicationStateKey key = Key with { Version = version };
 		string checkpoint = DateTime.UtcNow.AddDays(-10).ToReplicationBucket().ToReplicationBucketIdentifier();
 		await host.Services.GetRequiredService<ReplicatorStateStore>().WriteAsync(key, checkpoint);
@@ -125,7 +129,7 @@ public class ReplicatorCheckpointTests : FunctionalTestBase
 		await CleanupHostsAsync();
 		Directory.Delete(_root, true);
 
-		host = await CreateHostAsync(objects, legacy, startupReplicator: version);
+		host = await CreateHostAsync(objects, legacy, startupReplicator: version, blobCheckpoints: version == ReplicatorVersion.Blobs);
 		Assert.AreEqual(Key.Name, host.Services.GetRequiredService<ReplicationService>().GetReplicators(Namespace).Single().Info.ReplicatorName);
 		Assert.AreEqual(checkpoint, (await host.Services.GetRequiredService<ReplicatorStateStore>().ReadAsync(key))!.LastBucket);
 		legacy.Verify(log => log.GetReplicatorStateAsync(It.IsAny<NamespaceId>(), It.IsAny<string>()), Times.Never);
@@ -137,7 +141,7 @@ public class ReplicatorCheckpointTests : FunctionalTestBase
 	[DataRow(2)]
 	public async Task BlobExpiredBucketAfterProgressPreservesAdministrativeRewindAsync(int rewindMode)
 	{
-		IHost host = await CreateHostAsync(new(), new(), scylla: false);
+		IHost host = await CreateHostAsync(new(), new(), scylla: false, blobCheckpoints: true);
 		ReplicatorStateStore store = host.Services.GetRequiredService<ReplicatorStateStore>();
 		ReplicationStateKey key = Key with { Version = ReplicatorVersion.Blobs };
 		string initial = DateTime.UtcNow.AddDays(-10).ToReplicationBucket().ToReplicationBucketIdentifier();
@@ -183,10 +187,12 @@ public class ReplicatorCheckpointTests : FunctionalTestBase
 	}
 
 	[TestMethod]
-	public async Task MissingLegacyStateIsInitializedOnceAsync()
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task MissingLegacyStateIsInitializedOnceAsync(bool datastore)
 	{
 		Mock<IReplicationLog> legacy = new();
-		IHost host = await CreateHostAsync(new(), legacy);
+		IHost host = await CreateHostAsync(new(), legacy, datastore: datastore);
 		ReplicatorStateStore store = host.Services.GetRequiredService<ReplicatorStateStore>();
 		Assert.IsNull((await store.ReadAsync(Key))!.LastBucket);
 		legacy.Setup(log => log.GetReplicatorStateAsync(Namespace, Key.Name)).ReturnsAsync(new ReplicatorState { LastBucket = "obsolete" });
@@ -195,11 +201,16 @@ public class ReplicatorCheckpointTests : FunctionalTestBase
 	}
 
 	[TestMethod]
-	public async Task BlobStateUsesLegacyBackendUntilDataStoreIsEnabledAsync()
+	[DataRow(false, null)]
+	[DataRow(false, false)]
+	[DataRow(false, true)]
+	[DataRow(true, null)]
+	[DataRow(true, false)]
+	public async Task BlobStateUsesLegacyBackendWithoutEnabledOptInAsync(bool datastore, bool? blobCheckpoints)
 	{
 		Mock<IReplicationLog> legacy = new();
 		legacy.Setup(log => log.GetReplicatorStateAsync(Namespace, Key.Name)).ReturnsAsync(new ReplicatorState { LastBucket = "old" });
-		IHost host = await CreateHostAsync(new(), legacy, datastore: false);
+		IHost host = await CreateHostAsync(new(), legacy, datastore: datastore, blobCheckpoints: blobCheckpoints);
 		ReplicatorStateStore store = host.Services.GetRequiredService<ReplicatorStateStore>();
 		ReplicationStateKey key = Key with { Version = ReplicatorVersion.Blobs };
 		Assert.AreEqual("old", (await store.ReadAsync(key))!.LastBucket);
@@ -253,7 +264,7 @@ public class ReplicatorCheckpointTests : FunctionalTestBase
 	public async Task BlobFailureOrAdminRewindCannotAdvanceCheckpointAsync(bool rewind, bool expired)
 	{
 		Mock<IReplicationLog> legacy = new();
-		IHost host = await CreateHostAsync(new(), legacy, scylla: false);
+		IHost host = await CreateHostAsync(new(), legacy, scylla: false, blobCheckpoints: true);
 		ReplicatorStateStore store = host.Services.GetRequiredService<ReplicatorStateStore>();
 		ReplicationStateKey key = Key with { Version = ReplicatorVersion.Blobs };
 		string initial = DateTime.UtcNow.AddMinutes(-30).ToReplicationBucket().ToReplicationBucketIdentifier();
@@ -292,7 +303,7 @@ public class ReplicatorCheckpointTests : FunctionalTestBase
 	[TestMethod]
 	public async Task CancelledBlobBucketDoesNotAdvanceCheckpointAsync()
 	{
-		IHost host = await CreateHostAsync(new(), new(), scylla: false);
+		IHost host = await CreateHostAsync(new(), new(), scylla: false, blobCheckpoints: true);
 		ReplicatorStateStore store = host.Services.GetRequiredService<ReplicatorStateStore>();
 		ReplicationStateKey key = Key with { Version = ReplicatorVersion.Blobs };
 		string initial = DateTime.UtcNow.AddMinutes(-30).ToReplicationBucket().ToReplicationBucketIdentifier();
@@ -318,7 +329,7 @@ public class ReplicatorCheckpointTests : FunctionalTestBase
 	{
 		AgedObjectStore objects = new();
 		Mock<IReplicationLog> legacy = new();
-		IHost host = await CreateHostAsync(objects, legacy, scylla: false);
+		IHost host = await CreateHostAsync(objects, legacy, scylla: false, blobCheckpoints: true);
 		ReplicationStateKey key = Key with { Version = ReplicatorVersion.Blobs };
 		string initial = DateTime.UtcNow.AddMinutes(-30).ToReplicationBucket().ToReplicationBucketIdentifier();
 		await host.Services.GetRequiredService<ReplicatorStateStore>().WriteAsync(key, initial);
@@ -334,7 +345,7 @@ public class ReplicatorCheckpointTests : FunctionalTestBase
 			Assert.AreEqual(completed, replicator.Info.State.LastBucket);
 		}
 		await CleanupHostsAsync();
-		host = await CreateHostAsync(objects, legacy, scylla: false);
+		host = await CreateHostAsync(objects, legacy, scylla: false, blobCheckpoints: true);
 		using BlobsReplicator restarted = CreateBlobReplicator(host, handler);
 		int before = handler.Requests;
 		await restarted.TriggerNewReplicationsAsync();

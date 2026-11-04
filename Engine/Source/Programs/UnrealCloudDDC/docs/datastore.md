@@ -326,6 +326,10 @@ Keep consistency-check features that depend on unsupported enumeration or relati
 
 ## Cross-Region Replication
 
+`DataStore.BlobReplicationCheckpointsEnabled` defaults to `false`. Blob replicators keep their checkpoints in the configured replication-log backend unless both this option and `DataStore.Enabled` are `true`. In Helm, set it under `worker.config.DataStore` for workers or `config.DataStore` for API instances that run replication. `Version: DataStore` always uses DataStore checkpoints; legacy `Version: Refs` is unaffected.
+
+Enabling the option reuses an existing DataStore checkpoint, or seeds a missing checkpoint from Scylla when Scylla is the configured replication-log backend. Subsequent Blob checkpoint updates go only to DataStore. Deployments that already used DataStore for Blob checkpoints must explicitly enable the option to keep that behavior; leaving it disabled returns to the legacy checkpoint, which may be stale. There is no automatic reverse migration or fallback on DataStore failure.
+
 DataStore metadata and payload blobs have separate replication paths. Within a region, instances share Redis and segment storage. Across regions, use a separate regional Redis service and explicitly configure transfers between the regional object stores.
 
 `Version: DataStore` downloads retained metadata segments from the source's internal API and merges records into ordinary destination regional logs, recording local completion receipts for fully imported source segments. It currently processes Ref and Cid; it deliberately skips the Blob table even when Blob is listed in `DataStoreTableTypes`. Payload replication populates the local blob index when bytes arrive. Continue to configure a `Version: Blobs` replicator for each payload namespace. It replaces legacy Refs replication. Keep on-demand replication disabled for every namespace serving DDC data.
