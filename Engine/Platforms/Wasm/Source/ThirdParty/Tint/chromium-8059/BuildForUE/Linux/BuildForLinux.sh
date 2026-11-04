@@ -2,7 +2,7 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 # Builds the shader format's Tint for Linux x86_64, the recipe Build/BuildDawn.ps1 uses for Win64 and BuildForMac.sh for Mac:
-#   tint     = Dawn chromium/8059 (42d0e90fe355) + Build/ThirdPartySource/dawn-tint-0001, 0002, 0004-0014,
+#   tint     = Dawn chromium/8059 (42d0e90fe355) + Build/ThirdPartySource/dawn-tint-0001, 0002, 0004-0018,
 #              with dawn-spirv-tools-0001 on third_party/spirv-tools/src
 #   tint-sm5 = the same + dawn-tint-0003 (--allow-non-uniform-subgroups, the desktop tier's Tint)
 # Output: bin/Linux/x86_64/Release/{tint,tint-sm5}. The Dawn checkout goes to src/ and is not checked in.
@@ -82,18 +82,18 @@ build_tint() {
 
 mkdir -p "${BIN}"
 
-# tint: patches 1-2, 4-14
+# tint: patches 1-2, 4-18
 if [ "$(PATCH_COUNT)" = "0" ]; then
-	"${GIT_AM[@]}" "${PATCHES}"/dawn-tint-0001-*.patch "${PATCHES}"/dawn-tint-0002-*.patch "${PATCHES}"/dawn-tint-00{04,05,06,07,08,09,10,11,12,13,14}-*.patch
+	"${GIT_AM[@]}" "${PATCHES}"/dawn-tint-0001-*.patch "${PATCHES}"/dawn-tint-0002-*.patch "${PATCHES}"/dawn-tint-00{04,05,06,07,08,09,10,11,12,13,14,15,16,17,18}-*.patch
 fi
-if [ "$(PATCH_COUNT)" != "13" ]; then
-	echo "${SRC} has $(PATCH_COUNT) commits over ${DAWN_BASE}; tint needs exactly patches 0001-0002 and 0004-0014 (remove src/ to start over)"; exit 1
+if [ "$(PATCH_COUNT)" != "17" ]; then
+	echo "${SRC} has $(PATCH_COUNT) commits over ${DAWN_BASE}; tint needs exactly patches 0001-0002 and 0004-0018 (remove src/ to start over)"; exit 1
 fi
 configure_tint
 build_tint
 cp "${BUILD}/tint" "${BIN}/tint"
 
-# tint-sm5: + patch 3, which touches only the tint command's options and applies on top of 4-14 (the build writes tint again)
+# tint-sm5: + patch 3, which touches only the tint command's options and applies on top of 4-18 (the build writes tint again)
 "${GIT_AM[@]}" "${PATCHES}"/dawn-tint-0003-*.patch
 build_tint
 cp "${BUILD}/tint" "${BIN}/tint-sm5"
