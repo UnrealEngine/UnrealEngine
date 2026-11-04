@@ -2,15 +2,22 @@
 
 #include "StructUtils/PropertyBag.h"
 
+#include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
 #include "Hash/xxhash.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Misc/NotNull.h"
+#include "Misc/PackageName.h"
+#include "Misc/PathViews.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "StructUtils/PropertyBagMapRef.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Package.h"
 #include "UObject/TextProperty.h"
+#include "UObject/UObjectBase.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectHash.h"
 
 #if WITH_EDITOR
 #include "StructUtils/StructReinstancer.h"
@@ -4102,6 +4109,133 @@ namespace UE::StructUtils::Private
 {
 	// Lock to prevent concurrent access to lazily-constructed UPropertyBag objects in UPropertyBag::GetOrCreateFromDescs
 	static FTransactionallySafeCriticalSection GPropertyBagLock;
+
+	/**
+	 * Bags are found by a name hashed from the path names of their desc type objects, and RF_Standalone keeps an
+	 * unused bag alive in the editor. Once a desc type object is unmounted or replaced, the bag must not be found by
+	 * that name again, and it must not outlive its last instance, or it keeps the old type object and its package alive.
+	 * Moves the bag off its hashed name and clears RF_Standalone. Live instances keep the bag rooted (see
+	 * IncrementRefCount), so a bag in use stays alive until its last instance is destroyed.
+	 * Requires GPropertyBagLock.
+	 */
+	static void RetireBag(UPropertyBag* Bag)
+	{
+		// Retired names share one base name and differ only in the FName number, so retiring adds no FName entries.
+		static const FName RetiredBagBaseName("RETIRED_PropertyBag");
+		const FName RetiredName = MakeUniqueObjectName(GetTransientPackage(), UPropertyBag::StaticClass(), RetiredBagBaseName);
+		Bag->Rename(*RetiredName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+		Bag->ClearFlags(RF_Standalone);
+	}
+
+	static bool IsTypeObjectUnmounted(const UObject* TypeObject, TConstArrayView<FString> RootPaths, const TSet<UPropertyBag*>& BagsToRetire)
+	{
+		if (TypeObject == nullptr)
+		{
+			return false;
+		}
+		if (const UPropertyBag* TypeBag = Cast<UPropertyBag>(TypeObject); TypeBag && BagsToRetire.Contains(TypeBag))
+		{
+			return true;
+		}
+		TStringBuilder<256> PackageName;
+		TypeObject->GetPackage()->GetFName().AppendString(PackageName);
+		return RootPaths.ContainsByPredicate([&PackageName](const FString& RootPath)
+		{
+			return FPathViews::IsParentPathOf(RootPath, PackageName.ToView());
+		});
+	}
+
+	/**
+	 * Retires every bag whose descs use a type object under any of RootPaths, including bags that use such a bag as a type.
+	 * Requires GPropertyBagLock.
+	 */
+	static void RetireBagsUsingRootPaths(TConstArrayView<FString> RootPaths)
+	{
+		if (RootPaths.IsEmpty() || !UObjectInitialized() || IsEngineExitRequested())
+		{
+			return;
+		}
+
+		// Bags without RF_Standalone are already retired and cannot be returned by GetOrCreateFromDescs.
+		TArray<UPropertyBag*> CandidateBags;
+		ForEachObjectOfClass(UPropertyBag::StaticClass(), [&CandidateBags](UObject* Object)
+		{
+			if (Object->GetOuter() == GetTransientPackage() && Object->HasAnyFlags(RF_Standalone))
+			{
+				CandidateBags.Add(static_cast<UPropertyBag*>(Object));
+			}
+		}, /*bIncludeDerivedClasses*/ false);
+
+		TSet<UPropertyBag*> BagsToRetire;
+		bool bRetiredAnyBag = true;
+		while (bRetiredAnyBag)
+		{
+			bRetiredAnyBag = false;
+			for (int32 Index = CandidateBags.Num() - 1; Index >= 0; --Index)
+			{
+				UPropertyBag* Bag = CandidateBags[Index];
+				const bool bUsesUnmountedType = Bag->GetPropertyDescs().ContainsByPredicate([RootPaths, &BagsToRetire](const FPropertyBagPropertyDesc& Desc)
+				{
+					return IsTypeObjectUnmounted(Desc.ValueTypeObject, RootPaths, BagsToRetire)
+						|| IsTypeObjectUnmounted(Desc.KeyTypeObject, RootPaths, BagsToRetire);
+				});
+				if (bUsesUnmountedType)
+				{
+					BagsToRetire.Add(Bag);
+					CandidateBags.RemoveAtSwap(Index);
+					bRetiredAnyBag = true;
+				}
+			}
+		}
+
+		for (UPropertyBag* Bag : BagsToRetire)
+		{
+			RetireBag(Bag);
+		}
+	}
+
+	/** Number of live UPropertyBag::FSuspendPathsDismounting scopes. Requires GPropertyBagLock. */
+	static int32 GSuspendPathsDismountingCount = 0;
+
+	/** Root paths dismounted while dismount handling is suspended. Requires GPropertyBagLock. */
+	static TArray<FString> GSuspendedDismountedRootPaths;
+
+	static void OnContentPathDismounted(const FString& RootPath, const FString& /*ContentPath*/)
+	{
+		UE::TScopeLock ScopeLock(GPropertyBagLock);
+		if (GSuspendPathsDismountingCount > 0)
+		{
+			GSuspendedDismountedRootPaths.AddUnique(RootPath);
+		}
+		else
+		{
+			RetireBagsUsingRootPaths(MakeConstArrayView(&RootPath, 1));
+		}
+	}
+
+	static FDelayedAutoRegisterHelper GRegisterRetireBagsOnDismount(EDelayedRegisterRunPhase::ObjectSystemReady, []
+	{
+		FPackageName::OnContentPathDismounted().AddStatic(&OnContentPathDismounted);
+	});
+}
+
+void UPropertyBag::SuspendPathsDismounting()
+{
+	UE::TScopeLock ScopeLock(UE::StructUtils::Private::GPropertyBagLock);
+	++UE::StructUtils::Private::GSuspendPathsDismountingCount;
+}
+
+void UPropertyBag::ResumePathsDismounting()
+{
+	using namespace UE::StructUtils::Private;
+
+	UE::TScopeLock ScopeLock(GPropertyBagLock);
+	check(GSuspendPathsDismountingCount > 0);
+	if (--GSuspendPathsDismountingCount == 0)
+	{
+		RetireBagsUsingRootPaths(GSuspendedDismountedRootPaths);
+		GSuspendedDismountedRootPaths.Empty();
+	}
 }
 
 TArray<FPropertyBagPropertyDesc> UPropertyBag::SanitizePropertyDescs(const TArrayView<const FPropertyBagPropertyDesc> PropertyDescs)
@@ -4188,9 +4322,22 @@ const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPr
 	// ExclusiveInternalFlags = EInternalObjectFlags::AsyncLoading when called from game thread.
 	if (UObject* ExistingObject = StaticFindObjectFastInternal(UPropertyBag::StaticClass(), GetTransientPackage(), *ScriptStructName, EFindObjectFlags::ExactClass, RF_NoFlags, EInternalObjectFlags::None))
 	{
-		if (const UPropertyBag* ExistingBag = Cast<UPropertyBag>(ExistingObject))
+		if (UPropertyBag* ExistingBag = Cast<UPropertyBag>(ExistingObject))
 		{
-			return ExistingBag;
+			// The name only identifies the desc type objects by path name. A type object reloaded or recreated at the
+			// same path produces the same name, so the existing bag is only reused if it was built from the same objects.
+			bool bHasSameTypeObjects = ExistingBag->PropertyDescs.Num() == PropertyDescs.Num();
+			for (int32 DescIndex = 0; bHasSameTypeObjects && DescIndex < PropertyDescs.Num(); ++DescIndex)
+			{
+				const FPropertyBagPropertyDesc& ExistingDesc = ExistingBag->PropertyDescs[DescIndex];
+				bHasSameTypeObjects = ExistingDesc.ValueTypeObject == PropertyDescs[DescIndex].ValueTypeObject
+					&& ExistingDesc.KeyTypeObject == PropertyDescs[DescIndex].KeyTypeObject;
+			}
+			if (bHasSameTypeObjects)
+			{
+				return ExistingBag;
+			}
+			UE::StructUtils::Private::RetireBag(ExistingBag);
 		}
 	}
 

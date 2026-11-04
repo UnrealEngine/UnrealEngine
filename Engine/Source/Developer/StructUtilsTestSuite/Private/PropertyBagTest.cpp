@@ -1,11 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "StructUtilsTestTypes.h"
 #include "StructUtils/PropertyBagMapRef.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "StructUtilsTests"
 
@@ -1684,6 +1690,162 @@ struct FTest_StructOfStructRefCounting : FAITestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FTest_StructOfStructRefCounting, "System.StructUtils.PropertyBag.StructOfStructRefCounting");
+
+struct FTest_ReleaseOnDismount : FAITestBase
+{
+	static UEnum* CreateTestEnum(const TCHAR* PackagePath, const FName EnumName)
+	{
+		// Enumerator names are registered per package path, which the enums of this test share.
+		static int32 EnumGeneration = 0;
+		++EnumGeneration;
+
+		UPackage* Package = CreatePackage(PackagePath);
+		UEnum* Enum = NewObject<UEnum>(Package, EnumName, RF_Public);
+		TArray<TPair<FName, int64>> EnumNames;
+		EnumNames.Emplace(FName(*WriteToString<64>(TEXT("PBDismountTest_A_"), EnumGeneration)), 0);
+		EnumNames.Emplace(FName(*WriteToString<64>(TEXT("PBDismountTest_B_"), EnumGeneration)), 1);
+		Enum->SetEnums(EnumNames, UEnum::ECppForm::Regular, UEnum::EUnderlyingType::uint8, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::No);
+		return Enum;
+	}
+
+	static const UPropertyBag* GetOrCreateEnumBag(const UEnum* Enum)
+	{
+		static const FName ValueName(TEXT("Value"));
+		const FPropertyBagPropertyDesc Desc(ValueName, EPropertyBagPropertyType::Enum, Enum);
+		return UPropertyBag::GetOrCreateFromDescs(MakeConstArrayView(&Desc, 1));
+	}
+
+	virtual bool InstantTest() override
+	{
+		static const TCHAR* RootPath = TEXT("/PBDismountTest/");
+		static const TCHAR* PackagePath = TEXT("/PBDismountTest/Types");
+		static const FName EnumName(TEXT("EPBDismountTest"));
+		static const FName ValueName(TEXT("Value"));
+		const FString ContentPath = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("PBDismountTest/"));
+
+		FPackageName::RegisterMountPoint(RootPath, ContentPath);
+		ON_SCOPE_EXIT
+		{
+			if (FPackageName::MountPointExists(RootPath))
+			{
+				FPackageName::UnRegisterMountPoint(RootPath, ContentPath);
+			}
+		};
+
+		// Dismount: a bag using a type under the dismounted path is no longer found, and is collected with the type
+		// once its last instance is destroyed.
+		{
+			TStrongObjectPtr<UEnum> MountedEnum(CreateTestEnum(PackagePath, EnumName));
+			const TWeakObjectPtr<UEnum> WeakMountedEnum(MountedEnum.Get());
+
+			const UPropertyBag* MountedBag = GetOrCreateEnumBag(MountedEnum.Get());
+			AITEST_NOT_NULL(TEXT("Bag using the mounted enum should be created"), MountedBag);
+			const FString MountedBagName = MountedBag->GetName();
+			const TWeakObjectPtr<const UPropertyBag> WeakMountedBag(MountedBag);
+
+			const FPropertyBagPropertyDesc IntDesc(ValueName, EPropertyBagPropertyType::Int32);
+			const UPropertyBag* UnrelatedBag = UPropertyBag::GetOrCreateFromDescs(MakeConstArrayView(&IntDesc, 1));
+			AITEST_NOT_NULL(TEXT("Bag not using the mounted path should be created"), UnrelatedBag);
+			const FString UnrelatedBagName = UnrelatedBag->GetName();
+
+			// Assets of an unmounted plugin, and their bag instances, stay alive until the next GC.
+			FInstancedPropertyBag Instance;
+			Instance.InitializeFromBagStruct(MountedBag);
+			AITEST_TRUE(TEXT("Bag with an instance should be rooted"), MountedBag->IsRooted());
+
+			FPackageName::UnRegisterMountPoint(RootPath, ContentPath);
+
+			AITEST_NULL(TEXT("Bag using an unmounted type should not be found by its name"), FindObject<UPropertyBag>(GetTransientPackage(), *MountedBagName));
+			AITEST_TRUE(TEXT("Bag with an instance should stay rooted after dismount"), MountedBag->IsRooted());
+			AITEST_FALSE(TEXT("Bag using an unmounted type should not be standalone"), MountedBag->HasAnyFlags(RF_Standalone));
+			AITEST_TRUE(TEXT("Bag not using the unmounted path should still be found by its name"), FindObject<UPropertyBag>(GetTransientPackage(), *UnrelatedBagName) == UnrelatedBag);
+
+			Instance.Reset();
+			MountedEnum.Reset();
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, /*bPerformFullPurge*/ true);
+
+			AITEST_FALSE(TEXT("Bag using an unmounted type should be collected after its last instance is destroyed"), WeakMountedBag.IsValid());
+			AITEST_FALSE(TEXT("Unmounted enum should be collected once no bag uses it"), WeakMountedEnum.IsValid());
+		}
+
+		// Remount, then reload at the same path: each new type object gets a bag built from it, and the bag built
+		// from the replaced type object stops pinning it.
+		{
+			FPackageName::RegisterMountPoint(RootPath, ContentPath);
+
+			TStrongObjectPtr<UEnum> RemountedEnum(CreateTestEnum(PackagePath, EnumName));
+			const TWeakObjectPtr<UEnum> WeakRemountedEnum(RemountedEnum.Get());
+			const UPropertyBag* RemountedBag = GetOrCreateEnumBag(RemountedEnum.Get());
+			AITEST_NOT_NULL(TEXT("Bag using the remounted enum should be created"), RemountedBag);
+			AITEST_TRUE(TEXT("Bag after remount should use the remounted enum"), RemountedBag->GetPropertyDescs()[0].ValueTypeObject == RemountedEnum.Get());
+
+			UPackage* ReplacedPackage = RemountedEnum->GetPackage();
+			const FName ReplacedPackageName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), FName(TEXT("/PBDismountTest/Types_Replaced")));
+			ReplacedPackage->Rename(*ReplacedPackageName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+
+			TStrongObjectPtr<UEnum> ReloadedEnum(CreateTestEnum(PackagePath, EnumName));
+			const UPropertyBag* ReloadedBag = GetOrCreateEnumBag(ReloadedEnum.Get());
+			AITEST_NOT_NULL(TEXT("Bag using the reloaded enum should be created"), ReloadedBag);
+			AITEST_TRUE(TEXT("Bag after reload should use the reloaded enum"), ReloadedBag->GetPropertyDescs()[0].ValueTypeObject == ReloadedEnum.Get());
+			AITEST_FALSE(TEXT("Bag built from the replaced enum should not be standalone"), RemountedBag->HasAnyFlags(RF_Standalone));
+
+			RemountedEnum.Reset();
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, /*bPerformFullPurge*/ true);
+
+			AITEST_FALSE(TEXT("Replaced enum should be collected once no bag uses it"), WeakRemountedEnum.IsValid());
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FTest_ReleaseOnDismount, "System.StructUtils.PropertyBag.ReleaseOnDismount");
+
+struct FTest_ReleaseOnDismountSuspended : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		static const TCHAR* RootPathA = TEXT("/PBDismountSuspendTestA/");
+		static const TCHAR* RootPathB = TEXT("/PBDismountSuspendTestB/");
+		static const FName EnumName(TEXT("EPBDismountSuspendTest"));
+		const FString ContentPathA = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("PBDismountSuspendTestA/"));
+		const FString ContentPathB = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("PBDismountSuspendTestB/"));
+
+		FPackageName::RegisterMountPoint(RootPathA, ContentPathA);
+		FPackageName::RegisterMountPoint(RootPathB, ContentPathB);
+		ON_SCOPE_EXIT
+		{
+			if (FPackageName::MountPointExists(RootPathA))
+			{
+				FPackageName::UnRegisterMountPoint(RootPathA, ContentPathA);
+			}
+			if (FPackageName::MountPointExists(RootPathB))
+			{
+				FPackageName::UnRegisterMountPoint(RootPathB, ContentPathB);
+			}
+		};
+
+		TStrongObjectPtr<UEnum> EnumA(FTest_ReleaseOnDismount::CreateTestEnum(TEXT("/PBDismountSuspendTestA/Types"), EnumName));
+		TStrongObjectPtr<UEnum> EnumB(FTest_ReleaseOnDismount::CreateTestEnum(TEXT("/PBDismountSuspendTestB/Types"), EnumName));
+		const UPropertyBag* BagA = FTest_ReleaseOnDismount::GetOrCreateEnumBag(EnumA.Get());
+		const UPropertyBag* BagB = FTest_ReleaseOnDismount::GetOrCreateEnumBag(EnumB.Get());
+		AITEST_NOT_NULL(TEXT("Bag using the first mounted enum should be created"), BagA);
+		AITEST_NOT_NULL(TEXT("Bag using the second mounted enum should be created"), BagB);
+
+		{
+			UPropertyBag::FSuspendPathsDismounting SuspendPathsDismounting;
+			FPackageName::UnRegisterMountPoint(RootPathA, ContentPathA);
+			FPackageName::UnRegisterMountPoint(RootPathB, ContentPathB);
+			AITEST_TRUE(TEXT("Bags should not be retired while dismounts are suspended"), BagA->HasAnyFlags(RF_Standalone) && BagB->HasAnyFlags(RF_Standalone));
+		}
+
+		AITEST_FALSE(TEXT("Bag using a type under the first dismounted path should be retired when the suspension ends"), BagA->HasAnyFlags(RF_Standalone));
+		AITEST_FALSE(TEXT("Bag using a type under the second dismounted path should be retired when the suspension ends"), BagB->HasAnyFlags(RF_Standalone));
+		AITEST_TRUE(TEXT("Retired bags should share one base name"), BagA->GetFName().GetPlainNameString() == TEXT("RETIRED_PropertyBag") && BagB->GetFName().GetPlainNameString() == TEXT("RETIRED_PropertyBag"));
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FTest_ReleaseOnDismountSuspended, "System.StructUtils.PropertyBag.ReleaseOnDismountSuspended");
 
 } // FPropertyBagTest
 

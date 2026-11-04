@@ -1448,6 +1448,26 @@ public:
 	UE_API bool ContainsUserDefinedStruct(const UUserDefinedStruct* UserDefinedStruct) const;
 #endif // WITH_EDITOR
 	
+	/**
+	 * When a content path is dismounted, bags that use a type object under it are retired: they are no longer returned
+	 * by GetOrCreateFromDescs and are destroyed with their last instance. Each dismount scans all bags.
+	 * While any FSuspendPathsDismounting is alive, dismounted paths are queued and retired in one scan when the last
+	 * scope ends. Use it around code that dismounts many paths at once, and end it before the GC that should collect
+	 * the dismounted content.
+	 */
+	struct FSuspendPathsDismounting
+	{
+		UE_NODISCARD_CTOR FSuspendPathsDismounting()
+		{
+			SuspendPathsDismounting();
+		}
+
+		~FSuspendPathsDismounting()
+		{
+			ResumePathsDismounting();
+		}
+	};
+
 protected:
 
 	UE_API void DecrementRefCount() const;
@@ -1474,6 +1494,10 @@ protected:
 	// both of these types need to serialize their property bag:
 	friend struct FInstancedPropertyBag;
 	friend struct ::UE::Private::FJsonStringifyImpl;
+
+private:
+	static UE_API void SuspendPathsDismounting();
+	static UE_API void ResumePathsDismounting();
 };
 
 #undef UE_API

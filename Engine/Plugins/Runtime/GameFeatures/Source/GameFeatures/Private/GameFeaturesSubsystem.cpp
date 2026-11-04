@@ -44,6 +44,7 @@
 #include "ShaderCodeLibrary.h"
 #include "Stats/StatsMisc.h"
 #include "String/ParseTokens.h"
+#include "StructUtils/PropertyBag.h"
 #include "Tasks/Task.h"
 #include "Tests/TransientPlugin.h"
 #include "Engine/AssetManager.h"
@@ -2496,7 +2497,8 @@ namespace GameFeaturesSubsystem
 		NotifyObservers					= 1 << 3,
 		SuspendRenderAssetStreamer		= 1 << 4,
 		SuspendPakUnmounts				= 1 << 5,
-		All = SuspendPluginManager | SuspendGameplayTagTreeBroadcast | SuspendAssetRegistry | NotifyObservers | SuspendRenderAssetStreamer | SuspendPakUnmounts,
+		SuspendPropertyBagDismounts		= 1 << 6,
+		All = SuspendPluginManager | SuspendGameplayTagTreeBroadcast | SuspendAssetRegistry | NotifyObservers | SuspendRenderAssetStreamer | SuspendPakUnmounts | SuspendPropertyBagDismounts,
 	};
 	ENUM_CLASS_FLAGS(ETransitionOptions)
 
@@ -2511,6 +2513,7 @@ namespace GameFeaturesSubsystem
 		TOptional<FSuspendPluginManager> SuspendPluginManager;
 		TOptional<FSuspendGameplayTagTreeChangedBroadcast> SuspendGameplayTagTreeBroadcast;
 		TOptional<IAssetRegistry::FSuspendPathsDismounting> SuspendAssetRegistry;
+		TOptional<UPropertyBag::FSuspendPathsDismounting> SuspendPropertyBagDismounts;
 		TOptional<FNotifyObservers> NotifyObservers;
 
 		UE_NODISCARD_CTOR FTransitionContext(ETransitionOptions TransitionOptions = ETransitionOptions::All)
@@ -2549,6 +2552,13 @@ namespace GameFeaturesSubsystem
 				SuspendAssetRegistry.Emplace();
 			}
 
+			// Bags using dismounted types must be retired before the plugin unload GC, which only waits for the end of the
+			// batch while the plugin manager is suspended.
+			if (EnumHasAllFlags(TransitionOptions, ETransitionOptions::SuspendPropertyBagDismounts | ETransitionOptions::SuspendPluginManager))
+			{
+				SuspendPropertyBagDismounts.Emplace();
+			}
+
 			if (EnumHasAnyFlags(TransitionOptions, ETransitionOptions::NotifyObservers))
 			{
 				NotifyObservers.Emplace();
@@ -2565,6 +2575,7 @@ namespace GameFeaturesSubsystem
 			// i.e. other batches need to finish.
 			NotifyObservers.Reset(); // Some observers are responsible for clearing references; must happen before SuspendPluginManager.Reset()
 			SuspendAssetRegistry.Reset();
+			SuspendPropertyBagDismounts.Reset(); // Must happen before SuspendPluginManager.Reset() so its GC collects the bags using dismounted types
 			SuspendGameplayTagTreeBroadcast.Reset();
 			SuspendPluginManager.Reset();
 			// Execute batched pak unmounts after plugin released all content and shadermaps it reference
