@@ -140,7 +140,7 @@ among 17,670 static initializers.
    settings, every base used with `GetDerivedClasses` or `TObjectIterator<UClass>` + `IsChildOf`; not UObject, AActor, UClass
    or UInterface themselves); its CDO registers it; it is the last class of its script package; the other platform's link
    still links it; or a reachable node still references it after the others are gone (iterate to a fixpoint). Build the
-   reference graph from the link's relocations (not by decoding bytes: that over-keeps). Script: planned (TRIM-6); until then build the graph
+   reference graph from the link's relocations (not by decoding bytes: that over-keeps). Script: planned; until then build the graph
    by hand from `llvm-nm` over the link inputs or the linker map.
 2. **Exec-thunk strip:** a `UFUNCTION` that no blueprint, binding, timer, RPC, exec command, delegate, notify or property
    accessor can call by name gets a stub instead of its thunk, and the linker drops the thunk and what only it reached. Use a

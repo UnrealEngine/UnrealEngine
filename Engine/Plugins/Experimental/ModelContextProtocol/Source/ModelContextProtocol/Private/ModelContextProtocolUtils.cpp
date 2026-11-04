@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModelContextProtocolUtils.h"
-#include "ModelContextProtocolUE59.h" // UE59 (MCP-14)
+#include "ModelContextProtocolUE59.h" // UE 5.9
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolVersion.h"
 #include "String/ParseTokens.h"
@@ -1010,7 +1010,7 @@ namespace UE::ModelContextProtocol::Private
 
 		Response->Headers.Add(AccessControlAllowMethodsHeader, {CorsPermittedMethods});
 		FString AllowedHeaders = FString::Printf(TEXT("Content-Type, Accept, %s, %s, %s, %s"), McpSessionIdHeader, McpProtocolVersionHeader, McpMethodHeader, McpNameHeader);
-		// UE59 (MCP-14): when this server needs the bearer token, browsers must be allowed to send it.
+		// UE 5.9: when this server needs the bearer token, browsers must be allowed to send it.
 		if (UE::ModelContextProtocol::UE59::IsCurrentServerTokenRequired())
 		{
 			AllowedHeaders += TEXT(", Authorization");

@@ -65,7 +65,7 @@ The web player waits for everything the page fetches before play. Cut what is ne
 6. **Pack layout:** IoStore writes a container as [shader library][shaders][all exports][all bulk data][container header]: an
    order file sorts packages but cannot move texture mips or audio data ahead of exports. A relayout that places each block
    where the download reaches it in time (deadline-first, from measured need times) removed the slow-boot mode on one game:
-   worst cold boot 33.3 to 28.7 s, 12 MB less fetched before play (script planned, TRIM-12).
+   worst cold boot 33.3 to 28.7 s, 12 MB less fetched before play (script planned).
 7. **Gate:** cold runs at a throttled network (50 Mbit/s, 40 ms), 8 per arm, interleaved: bytes before play, network reads
    before play, time to interactive median **and** worst and spread; the same cook and Brotli settings in both arms.
 

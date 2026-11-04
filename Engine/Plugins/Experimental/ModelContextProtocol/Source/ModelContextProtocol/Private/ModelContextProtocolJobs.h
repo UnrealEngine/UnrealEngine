@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE 5.9 (MCP-10): a job API for tool calls that outlast a client's timeout. 5.9-only file (not in //UE6/Main).
+// UE 5.9: a job API for tool calls that outlast a client's timeout. 5.9-only file (not in UE6).
 
 #pragma once
 

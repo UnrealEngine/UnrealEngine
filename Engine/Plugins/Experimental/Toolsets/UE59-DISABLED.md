@@ -1,6 +1,6 @@
 # Toolsets left out of UE 5.9 (November)
 
-This folder is `//UE6/Main/Engine/Plugins/Experimental/Toolsets@59938331` (MCP-6). The subfolders below are **not copied**
+This folder is `//UE6/Main/Engine/Plugins/Experimental/Toolsets@59938331`. The subfolders below are **not copied**
 (`intake.py ue6-folder ... --exclude <name>`), and the 5.9 edition of `AllToolsets/AllToolsets.uplugin` does not list them
 (a 5.9 generator script). Each needs an engine or feature-plugin API that 5.8 lacks and that costs more than
 about an hour to bridge (PLAN.md 2.7; lead decisions 2026-10-31).

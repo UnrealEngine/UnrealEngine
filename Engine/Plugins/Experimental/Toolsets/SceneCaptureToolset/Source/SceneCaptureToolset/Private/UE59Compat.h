@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// UE 5.9 compat (MCP-7): force-included into SceneCaptureToolset by its Build.cs (5.9-only file; ports/tools.md).
+// UE 5.9 compat: force-included into SceneCaptureToolset by its Build.cs (5.9-only file; ports/tools.md).
 // Maps UE6 names this toolset uses onto 5.8's. Every macro name below is absent from 5.8's headers, so defining it
 // before any engine header changes nothing else.
 
