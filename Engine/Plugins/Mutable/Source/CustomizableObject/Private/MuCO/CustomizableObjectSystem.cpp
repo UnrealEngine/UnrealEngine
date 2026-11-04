@@ -2266,7 +2266,6 @@ namespace impl
 				UE::Mutable::Private::FExtendedImageDesc& ImageDesc = Result.ImageDesc;
 
 				Image->Format = ImageDesc.m_format;
-				Image->ConstantImagesNeededToGenerate = MoveTemp(ImageDesc.ConstantImagesNeededToGenerate);
 
 				const UCustomizableObjectSystemPrivate* CustomizableObjectSystemPrivate = UCustomizableObjectSystem::GetInstanceChecked()->GetPrivate();
 			

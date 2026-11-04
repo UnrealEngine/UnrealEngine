@@ -21,8 +21,6 @@ class FThreadSafeCounter;
 class UCustomizableObjectInstance;
 class UObject;
 class UTexture;
-class FMutableStreamRequest;
-struct FModelStreamableBulkData;
 
 /** This struct stores the data relevant for the construction of a specific texture. 
 * This includes all the data required to rebuild the image (or any of its mips).
@@ -49,9 +47,6 @@ public:
 	TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance;
 	
 	TSharedPtr<UE::Mutable::Private::FSystem> System;
-
-	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
-	
 };
 
 
@@ -68,18 +63,6 @@ struct FMutableMipUpdateLevel
 	EPixelFormat Format;
 };
 
-namespace UE::Mutable::Private::MemoryCounters
-{
-	struct FPrefetchMemoryCounter
-	{
-		static std::atomic<SSIZE_T>& Get()
-		{
-			static std::atomic<SSIZE_T> Counter{0};
-			return Counter;
-		}
-	};
-}
-
 /** Runtime data used during a mutable image mipmap update */
 struct FMutableImageOperationData
 {
@@ -94,9 +77,6 @@ struct FMutableImageOperationData
 	bool bGenerationFailed = false;
 
 	TArray<FMutableMipUpdateLevel> Levels;
-
-	using FPrefetchArray = TArray<uint8, UE::Mutable::Private::FDefaultMemoryTrackingAllocator<UE::Mutable::Private::MemoryCounters::FPrefetchMemoryCounter>>;
-	FPrefetchArray AllocatedMemory;
 
 	// Used to sync with the FMutableTextureMipDataProvider and FRenderAssetUpdate::Tick
 	FThreadSafeCounter* Counter;
@@ -142,8 +122,6 @@ public:
 	bool bRequestAborted = false;
 
 	TSharedPtr<FMutableImageOperationData> OperationData;
-
-	TUniquePtr<FMutableStreamRequest> PrefetchRequest;
 };
 
 

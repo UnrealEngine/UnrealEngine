@@ -3784,7 +3784,6 @@ FBuildTextureOut BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, 
 					MutableMipDataProviderFactory->CustomizableObjectInstance = Context->Instance.Get();
 					MutableMipDataProviderFactory->ImageRef.ImageID = Image->ImageID;
 					MutableMipDataProviderFactory->ImageRef.BaseMip = uint8(Image->BaseMip);
-					MutableMipDataProviderFactory->ImageRef.ConstantImagesNeededToGenerate = Image->ConstantImagesNeededToGenerate;
 					MutableMipDataProviderFactory->UpdateContext = Context->UpdateImageContext;
 					Texture->AddAssetUserData(MutableMipDataProviderFactory);
 				}
@@ -4025,7 +4024,6 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 	UpdateImageContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;
 	UpdateImageContext->CustomizableObjectPathName = CustomizableObject->GetPathName();
 	UpdateImageContext->InstancePathName = Public->GetPathName();
-	UpdateImageContext->ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
 
 	// Cache the descriptor as a string if we want to later report it using our benchmark utility. 
 	if (FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())

@@ -246,8 +246,6 @@ struct FMutableStreamableBlock
 	/** Used to store properties of the data, necessary for its recovery. For instance if it is high-res. */
 	UPROPERTY()
 	uint16 Flags = 0;
-	
-	uint16 IsPrefetched = 0;
 
 	UPROPERTY()
 	uint64 Offset = 0;

@@ -38,7 +38,6 @@
 class AActor;
 class FMutableUpdateImageContext;
 class FUnrealMutableResourceProvider;
-class FMutableStreamRequest;
 class UEditorImageProvider;
 class UCustomizableObjectSystem;
 struct FParameters;
@@ -59,8 +58,6 @@ struct FMutableImageReference
 	UE::Mutable::Private::FImageId ImageID;
 
 	uint8 BaseMip = 0;
-
-	TArray<int32> ConstantImagesNeededToGenerate;
 };
 
 
@@ -97,8 +94,6 @@ struct FInstanceUpdateData
 		UE::Mutable::Private::EImageFormat Format = UE::Mutable::Private::EImageFormat::None;
 
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> Image;
-
-		TArray<int32> ConstantImagesNeededToGenerate;
 
 		int32 ImagePropertiesIndex = INDEX_NONE; // TODO MATERIAL_PIN This does not belong to the Image but the Material
 

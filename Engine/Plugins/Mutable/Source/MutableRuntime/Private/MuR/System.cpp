@@ -466,8 +466,6 @@ namespace UE::Mutable::Private
 				FGetImageDescResult Result;
 				if (Completion.bRootComputed)
 				{
-					// ConstantImagesNeededToGenerate stays empty on purpose, filling it would enable the high quality mips
-					// prefetch in the mip data provider.
 					Result.ImageDesc = Completion.Cache.LoadImageDesc(Completion.Root);
 				}
 				Result.EndEvents = Completion.Cache.GetPendingLoads();

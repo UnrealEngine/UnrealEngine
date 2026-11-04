@@ -817,27 +817,6 @@ namespace UE::Mutable::Private
 	}
 
 	
-    int32 FProgram::GetConstantImageRomId(int32 ConstantImageIndex, int32 LODIndex) const
-    {
-        check(ConstantImages.IsValidIndex(ConstantImageIndex));
-        
-        FImageLODRange LODRange = ConstantImages[ConstantImageIndex];
-
-        if (LODIndex >= LODRange.LODCount) 
-        {
-            return -1; 
-        }
-
-        FConstantResourceIndex ResourceIndex = ConstantImageLODIndices[LODRange.FirstIndex + LODIndex];
-        if (!ResourceIndex.Streamable)
-        {
-            return -1;
-        }
-
-        return ResourceIndex.Index;
-    }
-	
-
     TSharedPtr<FParameters> FModel::NewParameters(TSharedPtr<const FModel> Model, const FParameters* OldParameters)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));

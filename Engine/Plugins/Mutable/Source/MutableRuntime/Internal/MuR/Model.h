@@ -352,12 +352,6 @@ namespace UE::Mutable::Private
     	UE_API ERomDataType GetRomDataType(int32 Index) const;
 
     	UE_API bool IsRomHighRes(int32 Index) const;
-   
-    	/** 
-		 * Returns the ConstantImageIndex LODIndex rom id. In case ConstantImageIndex does not have LODIndex 
-		 * returns -1.
-		 */
-    	UE_API int32 GetConstantImageRomId(int32 ConstantImageIndex, int32 LODIndex) const;
 
 #if WITH_EDITOR    	
         UE_API FOperation::ADDRESS AddConstant(const TManagedPtr<const FLayout>& Layout);
