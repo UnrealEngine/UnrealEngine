@@ -3,11 +3,15 @@
 #include "BodySetupEnums.h"
 #include "Containers/StringConv.h"
 #include "Editor.h"
+#include "Engine/Blueprint.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "ImportTestHelpers.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "PerQualityLevelProperties.h"
 #include "Rendering/NaniteResources.h"
@@ -31,6 +35,20 @@ namespace StaticMeshToolsetTest
 		return Cast<UStaticMesh>(StaticLoadObject(UStaticMesh::StaticClass(), nullptr, CubePath));
 	}
 
+	// Returns the StaticMesh among a completed import's assets, which come in no particular
+	// order, or null.
+	UStaticMesh* FindStaticMesh(const UAsyncImportResult* Result)
+	{
+		for (const TObjectPtr<UObject>& Object : Result->Value)
+		{
+			if (UStaticMesh* Mesh = Cast<UStaticMesh>(Object))
+			{
+				return Mesh;
+			}
+		}
+		return nullptr;
+	}
+
 	void AppendUInt32(TArray<uint8>& Bytes, uint32 Value)
 	{
 		Bytes.Add(static_cast<uint8>(Value & 0xFF));
@@ -51,14 +69,28 @@ namespace StaticMeshToolsetTest
 	{
 		const FString Path = FPaths::CreateTempFilename(
 			*FPaths::ProjectIntermediateDir(), TEXT("StaticMeshToolsetSpec-"), TEXT(".obj"));
-		const FString Content = TEXT("v 0.0 0.0 0.0\nv 1.0 0.0 0.0\nv 0.0 1.0 0.0\nf 1 2 3\n");
+		// Faces carry UVs: Interchange's OBJ translator ensures on a face without them.
+		const FString Content = TEXT("v 0.0 0.0 0.0\nv 1.0 0.0 0.0\nv 0.0 1.0 0.0\nvt 0.0 0.0\nvt 1.0 0.0\nvt 0.0 1.0\nf 1/1 2/2 3/3\n");
 		FFileHelper::SaveStringToFile(Content, *Path);
 		return Path;
 	}
 
-	// Writes a minimal single-triangle binary glTF (.glb) to disk and returns its path.
-	// FbxFactory rejects .glb, so this exercises ImportFile's glTF branch (which defers to the
-	// engine's Interchange importer).
+	// Writes a Wavefront OBJ with two single-triangle objects to disk and returns its path.
+	FString WriteTwoObjectObjFile()
+	{
+		const FString Path = FPaths::CreateTempFilename(
+			*FPaths::ProjectIntermediateDir(), TEXT("StaticMeshToolsetSpec-"), TEXT(".obj"));
+		const FString Content = TEXT(
+			"v 0.0 0.0 0.0\nv 1.0 0.0 0.0\nv 0.0 1.0 0.0\nv 2.0 0.0 0.0\nv 3.0 0.0 0.0\nv 2.0 1.0 0.0\n"
+			"vt 0.0 0.0\nvt 1.0 0.0\nvt 0.0 1.0\n"
+			"o First\nf 1/1 2/2 3/3\n"
+			"o Second\nf 4/1 5/2 6/3\n");
+		FFileHelper::SaveStringToFile(Content, *Path);
+		return Path;
+	}
+
+	// Writes a minimal single-triangle binary glTF (.glb) to disk and returns its path. glTF's
+	// default pipeline places assets in subfolders, unlike OBJ's.
 	FString WriteGlbFile()
 	{
 		TArray<uint8> Verts;
@@ -176,6 +208,23 @@ BEGIN_DEFINE_SPEC(FStaticMeshToolsetSpec, "AIAssistant.Toolsets.EditorToolset.St
 			}));
 	}
 
+	// Waits for an import from any ImportFile call to complete, then runs Body with the completed
+	// result. Body may start and wait on further imports.
+	void WaitForImportThen(UAsyncImportResult* Result, TFunction<void(UAsyncImportResult* Result)> Body)
+	{
+		TStrongObjectPtr<UAsyncImportResult> StrongResult(Result);
+		AddCommand(new FFunctionLatentCommand(
+			[StrongResult, Body]() mutable -> bool
+			{
+				if (!StrongResult->bIsComplete)
+				{
+					return false;
+				}
+				Body(StrongResult.Get());
+				return true;
+			}));
+	}
+
 	// One sandbox for the whole run, so mesh deletion batches at AfterAll instead of costing a
 	// UTransBuffer::Reset per test.
 	TUniquePtr<StaticMeshToolsetTest::FStaticMeshAssetSandbox> Sandbox;
@@ -214,7 +263,7 @@ void FStaticMeshToolsetSpec::Define()
 			});
 		});
 
-		It(TEXT("imports a glTF (.glb) via the Interchange path"), [this]()
+		It(TEXT("imports a glTF (.glb)"), [this]()
 		{
 			const FString Path = WriteGlbFile();
 			ImportFileThen(Path, [this](const TArray<UObject*>& Imported, UAsyncImportResult*)
@@ -225,15 +274,360 @@ void FStaticMeshToolsetSpec::Define()
 			});
 		});
 
-		It(TEXT("rejects file extensions neither importer declares"), [this]()
+		It(TEXT("rejects file extensions Interchange cannot import as meshes"), [this]()
 		{
 			const FString Path = FPaths::CreateTempFilename(
 				*FPaths::ProjectIntermediateDir(), TEXT("StaticMeshToolsetSpecBad-"), TEXT(".txt"));
 			FFileHelper::SaveStringToFile(TEXT("hello"), *Path);
 			ImportFileThen(Path, [this](const TArray<UObject*>&, UAsyncImportResult* Result)
 			{
-				TestTrue(TEXT("Unsupported extension raises"), !Result->Error.IsEmpty());
+				TestTrue(TEXT("Unsupported extension raises"), Result->Error.Contains(TEXT("does not support")));
 			});
+		});
+
+		It(TEXT("raises for a source file that does not exist"), [this]()
+		{
+			ImportFileThen(FPaths::ProjectIntermediateDir() / TEXT("StaticMeshToolsetSpecDoesNotExist.obj"),
+				[this](const TArray<UObject*>& Imported, UAsyncImportResult* Result)
+				{
+					TestEqual(TEXT("Nothing imported"), Imported.Num(), 0);
+					TestTrue(TEXT("Missing source raises"), Result->Error.Contains(TEXT("not found")));
+				});
+		});
+
+		It(TEXT("fails on an existing name unless bReplaceExisting is set, and replaces in place (OBJ)"), [this]()
+		{
+			const FString Path = WriteObjFile();
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Replace"));
+			WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path),
+				[this, AssetName, Path](UAsyncImportResult* First)
+				{
+					UStaticMesh* Original = FindStaticMesh(First);
+					if (!TestNotNull(TEXT("First import succeeds"), Original))
+					{
+						return;
+					}
+
+					WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path),
+						[this, AssetName, Path, Original](UAsyncImportResult* Blocked)
+						{
+							TestTrue(TEXT("Second import without the flag fails"), Blocked->Error.Contains(TEXT("already exists")));
+							TestTrue(TEXT("Error names the flag"), Blocked->Error.Contains(TEXT("bReplaceExisting")));
+
+							WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path,
+								/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true, /*bReplaceExisting=*/true),
+								[this, Original](UAsyncImportResult* Replaced)
+								{
+									TestTrue(TEXT("Import with the flag succeeds"), Replaced->Error.IsEmpty());
+									TestTrue(TEXT("Same object, so references stay valid"), FindStaticMesh(Replaced) == Original);
+								});
+						});
+				});
+		});
+
+		// Without bCombineMeshes, each mesh in a multi-mesh file is named after its node rather than
+		// AssetName, so the destination check passes and Interchange is what declines to overwrite.
+		It(TEXT("names the meshes it skipped when a multi-mesh file is imported again without bReplaceExisting"), [this]()
+		{
+			AddExpectedErrorPlain(TEXT("There was nothing to import"), EAutomationExpectedErrorFlags::Contains, -1);
+
+			const FString Path = WriteTwoObjectObjFile();
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("MultiMesh"));
+			WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path),
+				[this, AssetName, Path](UAsyncImportResult* First)
+				{
+					TArray<FString> MeshNames;
+					for (const TObjectPtr<UObject>& Object : First->Value)
+					{
+						if (Object && Object->IsA<UStaticMesh>())
+						{
+							MeshNames.Add(Object->GetName());
+						}
+					}
+					if (!TestEqual(TEXT("First import produces one mesh per object"), MeshNames.Num(), 2))
+					{
+						return;
+					}
+
+					WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path),
+						[this, MeshNames](UAsyncImportResult* Blocked)
+						{
+							TestNull(TEXT("Second import without the flag produces nothing"), FindStaticMesh(Blocked));
+							TestTrue(TEXT("Error names the flag"), Blocked->Error.Contains(TEXT("bReplaceExisting")));
+							for (const FString& MeshName : MeshNames)
+							{
+								TestTrue(FString::Printf(TEXT("Error names skipped mesh %s"), *MeshName), Blocked->Error.Contains(MeshName));
+							}
+						});
+				});
+		});
+
+		It(TEXT("fails when part of a multi-mesh file fails to import, even though the rest succeeds"), [this]()
+		{
+			AddExpectedErrorPlain(TEXT("You cannot create an asset of class"), EAutomationExpectedErrorFlags::Contains, -1);
+
+			const FString Path = WriteTwoObjectObjFile();
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Partial"));
+			// Equal-length folder names, so Interchange, which shortens names that would make the
+			// path too long, names the meshes the same in both.
+			const FString LayoutFolder = Sandbox->Folder() / FTestAssetSandbox::UniqueName(TEXT("Layout"));
+			const FString ClashFolder = Sandbox->Folder() / FTestAssetSandbox::UniqueName(TEXT("Clash_"));
+			// Learn what the meshes are named, then block one of them with a Blueprint under a
+			// second folder before importing there.
+			WaitForImportThen(UStaticMeshToolset::ImportFile(LayoutFolder, AssetName, Path),
+				[this, AssetName, Path, ClashFolder](UAsyncImportResult* First)
+				{
+					TArray<FString> MeshNames;
+					for (const TObjectPtr<UObject>& Object : First->Value)
+					{
+						if (Object && Object->IsA<UStaticMesh>())
+						{
+							MeshNames.Add(Object->GetName());
+						}
+					}
+					if (!TestEqual(TEXT("Layout import produces one mesh per object"), MeshNames.Num(), 2))
+					{
+						return;
+					}
+					if (!TestNotNull(TEXT("Blocking Blueprint created"),
+						UE::EditorToolset::Testing::CreateBlockingBlueprint(ClashFolder, MeshNames[1])))
+					{
+						return;
+					}
+
+					WaitForImportThen(UStaticMeshToolset::ImportFile(ClashFolder, AssetName, Path,
+						/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/false, /*bReplaceExisting=*/true),
+						[this, ClashFolder, MeshNames](UAsyncImportResult* Partial)
+						{
+							TestTrue(TEXT("Error reports the failed mesh"), Partial->Error.Contains(TEXT("You cannot create an asset of class")));
+							TestTrue(TEXT("Error says other assets were imported"), Partial->Error.Contains(TEXT("were imported but not saved")));
+							TestTrue(TEXT("The other mesh was imported"),
+								UE::ToolsetRegistry::GetEditorAssetSubsystem()->DoesAssetExist(ClashFolder / MeshNames[0]));
+						});
+				});
+		});
+
+		// glTF assets land where Interchange's pipeline puts them (by default per-file and per-type
+		// subfolders), so Interchange, not ImportAsset, handles conflicts. Whether it logs its
+		// refusals depends on context (it skips them under automation).
+		It(TEXT("fails on an existing name unless bReplaceExisting is set, and replaces in place (glTF)"), [this]()
+		{
+			AddExpectedErrorPlain(TEXT("There was nothing to import"), EAutomationExpectedErrorFlags::Contains, -1);
+
+			const FString Path = WriteGlbFile();
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("ReplaceGlb"));
+			WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path),
+				[this, AssetName, Path](UAsyncImportResult* First)
+				{
+					UStaticMesh* Original = FindStaticMesh(First);
+					if (!TestNotNull(TEXT("First import succeeds"), Original))
+					{
+						return;
+					}
+
+					WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path),
+						[this, AssetName, Path, Original](UAsyncImportResult* Blocked)
+						{
+							TestNull(TEXT("Second import without the flag produces nothing"), FindStaticMesh(Blocked));
+							TestTrue(TEXT("Error suggests the flag"), Blocked->Error.Contains(TEXT("bReplaceExisting")));
+							TestTrue(TEXT("Original is untouched"), IsValid(Original));
+
+							WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path,
+								/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true, /*bReplaceExisting=*/true),
+								[this, Original](UAsyncImportResult* Replaced)
+								{
+									TestTrue(TEXT("Import with the flag succeeds"), Replaced->Error.IsEmpty());
+									TestTrue(TEXT("Same object, so references stay valid"), FindStaticMesh(Replaced) == Original);
+								});
+						});
+				});
+		});
+
+		It(TEXT("is not blocked by an unrelated asset at FolderPath/AssetName, where glTF assets do not land"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Unrelated"));
+			UObject* Unrelated = UE::EditorToolset::Testing::CreateBlockingBlueprint(Sandbox->Folder(), AssetName);
+			if (!TestNotNull(TEXT("Unrelated Blueprint created"), Unrelated))
+			{
+				return;
+			}
+
+			WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, WriteGlbFile()),
+				[this, Unrelated](UAsyncImportResult* Result)
+				{
+					TestTrue(TEXT("Import succeeds"), Result->Error.IsEmpty());
+					TestNotNull(TEXT("Produces a StaticMesh"), FindStaticMesh(Result));
+					TestTrue(TEXT("Unrelated Blueprint is untouched"), IsValid(Unrelated) && Unrelated->IsA<UBlueprint>());
+				});
+		});
+
+		It(TEXT("refuses to replace an asset of another class where a glTF asset would land"), [this]()
+		{
+			AddExpectedErrorPlain(TEXT("You cannot create an asset of class"), EAutomationExpectedErrorFlags::Contains, -1);
+			AddExpectedErrorPlain(TEXT("There was nothing to import"), EAutomationExpectedErrorFlags::Contains, -1);
+
+			const FString Path = WriteGlbFile();
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("ClashGlb"));
+			// Equal-length folder names, so Interchange, which shortens names that would make the
+			// path too long, names the mesh the same in both.
+			const FString LayoutFolder = Sandbox->Folder() / FTestAssetSandbox::UniqueName(TEXT("Layout"));
+			const FString ClashFolder = Sandbox->Folder() / FTestAssetSandbox::UniqueName(TEXT("Clash_"));
+			// Learn where the pipeline puts the mesh and what it names it, relative to the import
+			// folder, then put a Blueprint at that spot under a second folder before importing there.
+			WaitForImportThen(UStaticMeshToolset::ImportFile(LayoutFolder, AssetName, Path),
+				[this, AssetName, Path, LayoutFolder, ClashFolder](UAsyncImportResult* First)
+				{
+					UStaticMesh* Mesh = FindStaticMesh(First);
+					if (!TestNotNull(TEXT("Layout import succeeds"), Mesh))
+					{
+						return;
+					}
+					const FString MeshFolder = FPackageName::GetLongPackagePath(Mesh->GetPackage()->GetName());
+					const FString RelativeFolder = MeshFolder.RightChop(LayoutFolder.Len());
+					UObject* Blocker = UE::EditorToolset::Testing::CreateBlockingBlueprint(ClashFolder + RelativeFolder, Mesh->GetName());
+					if (!TestNotNull(TEXT("Blocking Blueprint created"), Blocker))
+					{
+						return;
+					}
+
+					WaitForImportThen(UStaticMeshToolset::ImportFile(ClashFolder, AssetName, Path,
+						/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true, /*bReplaceExisting=*/true),
+						[this, Blocker](UAsyncImportResult* Result)
+						{
+							TestNull(TEXT("No StaticMesh produced"), FindStaticMesh(Result));
+							TestTrue(TEXT("Error names the clash"), Result->Error.Contains(TEXT("already an asset of class")));
+							TestTrue(TEXT("Blueprint is untouched"), IsValid(Blocker) && Blocker->IsA<UBlueprint>());
+						});
+				});
+		});
+
+		It(TEXT("refuses to replace an existing asset of another class"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Clash"));
+			UObject* Blocker = UE::EditorToolset::Testing::CreateBlockingBlueprint(Sandbox->Folder(), AssetName);
+			if (!TestNotNull(TEXT("Blocking Blueprint created"), Blocker))
+			{
+				return;
+			}
+
+			WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, WriteObjFile(),
+				/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true, /*bReplaceExisting=*/true),
+				[this, Blocker](UAsyncImportResult* Result)
+				{
+					TestTrue(TEXT("Class clash raises"), Result->Error.Contains(TEXT("cannot replace")));
+					TestTrue(TEXT("Blueprint is untouched"), IsValid(Blocker));
+				});
+		});
+
+		It(TEXT("refuses to replace a SkeletalMesh"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Skeletal"));
+			UObject* SkeletalMesh = UE::ToolsetRegistry::GetEditorAssetSubsystem()->DuplicateAsset(
+				TEXT("/Engine/EditorMeshes/SkeletalMesh/DefaultSkeletalMesh"), Sandbox->Folder() / AssetName);
+			if (!TestNotNull(TEXT("SkeletalMesh created"), SkeletalMesh))
+			{
+				return;
+			}
+
+			WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, WriteObjFile(),
+				/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true, /*bReplaceExisting=*/true),
+				[this, SkeletalMesh](UAsyncImportResult* Result)
+				{
+					TestTrue(TEXT("Class clash raises"), Result->Error.Contains(TEXT("cannot replace")));
+					TestTrue(TEXT("SkeletalMesh is untouched"), IsValid(SkeletalMesh) && SkeletalMesh->IsA<USkeletalMesh>());
+				});
+		});
+
+		It(TEXT("refuses to import over a folder of the same name"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Folder"));
+			if (!TestTrue(TEXT("Blocking folder created"), UE::EditorToolset::Testing::CreateBlockingFolder(Sandbox->Folder(), AssetName)))
+			{
+				return;
+			}
+
+			WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, WriteObjFile(),
+				/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true, /*bReplaceExisting=*/true),
+				[this](UAsyncImportResult* Result)
+				{
+					TestTrue(TEXT("Folder clash raises"), Result->Error.Contains(TEXT("already exists as a folder")));
+				});
+		});
+
+		It(TEXT("leaves the asset unsaved by default and saves it when bSave is set (OBJ)"), [this]()
+		{
+			const FString Path = WriteObjFile();
+			WaitForImportThen(UStaticMeshToolset::ImportFile(
+				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Unsaved")), Path),
+				[this](UAsyncImportResult* Result)
+				{
+					UStaticMesh* Unsaved = FindStaticMesh(Result);
+					if (TestNotNull(TEXT("Unsaved import succeeds"), Unsaved))
+					{
+						TestTrue(TEXT("Left dirty"), Unsaved->GetPackage()->IsDirty());
+					}
+				});
+
+			WaitForImportThen(UStaticMeshToolset::ImportFile(
+				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Saved")), Path,
+				/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
+				/*bReplaceExisting=*/false, /*bSave=*/true),
+				[this](UAsyncImportResult* Result)
+				{
+					UStaticMesh* Saved = FindStaticMesh(Result);
+					if (TestNotNull(TEXT("Saved import succeeds"), Saved))
+					{
+						TestFalse(TEXT("Not dirty"), Saved->GetPackage()->IsDirty());
+						TestTrue(TEXT("On disk"), FPackageName::DoesPackageExist(Saved->GetPackage()->GetName()));
+					}
+				});
+		});
+
+		It(TEXT("saves every imported asset when bSave is set (glTF)"), [this]()
+		{
+			WaitForImportThen(UStaticMeshToolset::ImportFile(
+				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("SavedGlb")), WriteGlbFile(),
+				/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
+				/*bReplaceExisting=*/false, /*bSave=*/true),
+				[this](UAsyncImportResult* Saved)
+				{
+					if (!TestNotNull(TEXT("Saved import succeeds"), FindStaticMesh(Saved)))
+					{
+						return;
+					}
+					for (const TObjectPtr<UObject>& Object : Saved->Value)
+					{
+						TestFalse(FString::Printf(TEXT("%s is not dirty"), *Object->GetName()), Object->GetPackage()->IsDirty());
+					}
+				});
+		});
+
+		It(TEXT("reports a failed save and leaves the import in memory"), [this]()
+		{
+			UE::EditorToolset::Testing::AddExpectedSaveFailureErrors(*this);
+			const FString Path = WriteObjFile();
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("SaveFails"));
+			WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path,
+				/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
+				/*bReplaceExisting=*/false, /*bSave=*/true),
+				[this, AssetName, Path](UAsyncImportResult* First)
+				{
+					UStaticMesh* Mesh = FindStaticMesh(First);
+					if (!TestNotNull(TEXT("First import succeeds"), Mesh) || !TestTrue(TEXT("Package file made read-only"), UE::EditorToolset::Testing::SetPackageFileReadOnly(Mesh, true)))
+					{
+						return;
+					}
+
+					WaitForImportThen(UStaticMeshToolset::ImportFile(Sandbox->Folder(), AssetName, Path,
+						/*bImportMaterials=*/false, /*bImportTextures=*/false, /*bCombineMeshes=*/true,
+						/*bReplaceExisting=*/true, /*bSave=*/true),
+						[this, Mesh](UAsyncImportResult* Second)
+						{
+							UE::EditorToolset::Testing::SetPackageFileReadOnly(Mesh, false);
+							TestTrue(TEXT("Save failure raises"), Second->Error.Contains(TEXT("failed to save")));
+							TestTrue(TEXT("Import is left unsaved in memory"), Mesh->GetPackage()->IsDirty());
+						});
+				});
 		});
 	});
 

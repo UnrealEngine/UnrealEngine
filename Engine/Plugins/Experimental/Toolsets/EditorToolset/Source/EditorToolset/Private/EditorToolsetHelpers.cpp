@@ -2,6 +2,7 @@
 
 #include "EditorToolsetHelpers.h"
 
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "BlueprintEditorLibrary.h"
 #include "Components/ActorComponent.h"
 #include "Components/SceneComponent.h"
@@ -10,6 +11,12 @@
 #include "Engine/EngineTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "InterchangeGenericAssetsPipeline.h"
+#include "InterchangeGenericMaterialPipeline.h"
+#include "InterchangeGenericTexturePipeline.h"
+#include "InterchangeManager.h"
+#include "InterchangeProjectSettings.h"
+#include "InterchangeTranslatorBase.h"
 #include "Internationalization/Regex.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "LevelInstance/LevelInstanceInterface.h"
@@ -19,6 +26,7 @@
 #include "SubobjectDataHandle.h"
 #include "SubobjectDataSubsystem.h"
 #include "ToolsetRegistry/AssetHelpers.h"
+#include "ToolsetRegistry/ToolCallExceptionHandler.h"
 
 namespace UE::EditorToolset
 {
@@ -472,5 +480,68 @@ namespace UE::EditorToolset
 			RequireBlueprintCompiles(Blueprint);
 		}
 		return NewComponent;
+	}
+
+	UAsyncImportResult* ImportMeshFile(
+		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
+		bool bImportMaterials, bool bImportTextures, bool bReplaceExisting, bool bSave, UClass* MeshClass,
+		TFunctionRef<void(UInterchangeGenericAssetsPipeline& Pipeline)> Configure)
+	{
+		using namespace UE::AsyncFunctionResult;
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler ExceptionHandler;
+		UInterchangePipelineStackOverride* PipelineOverride = nullptr;
+		bool bCheckDestination = true;
+		ExceptionHandler.CaptureErrorsIn([&SourceFile, bImportMaterials, bImportTextures, &Configure, &PipelineOverride, &bCheckDestination]()
+		{
+			if (!UE::ToolsetRegistry::RequireInterchangeSupports(SourceFile, EInterchangeTranslatorAssetType::Meshes, TEXT("meshes")))
+			{
+				return;
+			}
+
+			// Copies of the project's pipelines, so adjusting them leaves the project's own untouched.
+			const TArray<UInterchangePipelineBase*> Pipelines = UInterchangeProjectSettingsScript::GetPipelineStackFromSourceData(
+				/*bIsSceneImport=*/false, UInterchangeManager::CreateSourceData(SourceFile));
+			UInterchangeGenericAssetsPipeline* AssetsPipeline = nullptr;
+			for (UInterchangePipelineBase* Pipeline : Pipelines)
+			{
+				AssetsPipeline = Cast<UInterchangeGenericAssetsPipeline>(Pipeline);
+				if (AssetsPipeline)
+				{
+					break;
+				}
+			}
+			if (!AssetsPipeline)
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+					TEXT("The project's Interchange pipeline stack for \"%s\" has no generic assets pipeline to apply the import options to."),
+					*SourceFile));
+				return;
+			}
+
+			if (UInterchangeGenericMaterialPipeline* MaterialPipeline = AssetsPipeline->MaterialPipeline)
+			{
+				MaterialPipeline->bImportMaterials = bImportMaterials;
+				if (MaterialPipeline->TexturePipeline)
+				{
+					MaterialPipeline->TexturePipeline->bImportTextures = bImportMaterials && bImportTextures;
+				}
+			}
+			Configure(*AssetsPipeline);
+
+			PipelineOverride = NewObject<UInterchangePipelineStackOverride>();
+			for (UInterchangePipelineBase* Pipeline : Pipelines)
+			{
+				PipelineOverride->AddPipeline(Pipeline);
+			}
+			bCheckDestination = !AssetsPipeline->bSceneNameSubFolder && !AssetsPipeline->bAssetTypeSubFolders;
+		});
+		if (!PipelineOverride)
+		{
+			return MakeErrorResult<UAsyncImportResult>(ExceptionHandler.GetException());
+		}
+
+		return UE::ToolsetRegistry::ImportAsset(FolderPath, AssetName, SourceFile, /*Factory=*/nullptr, PipelineOverride,
+			bReplaceExisting, bSave, MeshClass, bCheckDestination);
 	}
 }

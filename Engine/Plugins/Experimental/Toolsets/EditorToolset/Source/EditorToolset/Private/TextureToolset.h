@@ -29,11 +29,15 @@ public:
 	 * @param FolderPath The content-browser folder to create the asset in.
 	 * @param AssetName The name of the new asset.
 	 * @param SourceFile The absolute path to the source image file on disk.
+	 * @param bReplaceExisting Overwrite an existing texture of the same name instead of failing.
+	 * @param bSave Save the imported asset; otherwise it is left unsaved.
 	 * @return A pending result that completes with the assets the import produced (typically a
 	 *         single Texture2D).
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "TextureToolset")
-	static UAsyncImportResult* ImportFile(const FString& FolderPath, const FString& AssetName, const FString& SourceFile);
+	static UAsyncImportResult* ImportFile(
+		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
+		bool bReplaceExisting = false, bool bSave = false);
 
 	/**
 	 * Returns the dimensions of a Texture2D in pixels.

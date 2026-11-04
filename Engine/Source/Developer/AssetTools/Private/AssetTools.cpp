@@ -4518,7 +4518,9 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 						// The factory can overwrite this object, ask if that is okay, unless "Yes To All" or "No To All" was already selected
 						EAppReturnType::Type UserResponse;
 
-						if(bForceOverrideExisting || bOverwriteAll || GIsAutomationTesting)
+						// Tests that did not ask for an automated import overwrite rather than prompt. An
+						// automated import already decided, through bForceOverrideExisting, whether to overwrite.
+						if(bForceOverrideExisting || bOverwriteAll || (GIsAutomationTesting && !Params.bAutomated))
 						{
 							UserResponse = EAppReturnType::YesAll;
 						}

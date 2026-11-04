@@ -11,11 +11,40 @@
 #include "Factories/CurveTableFactory.h"
 #include "Kismet/DataTableFunctionLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "ToolsetRegistry/AssetHelpers.h"
+#include "UObject/Package.h"
+
+namespace
+{
+	// Reads SourceFile into a throwaway table as the import would, and returns the reader's
+	// problems if it yields no rows, or empty if the file is usable. The import empties an
+	// existing table before reading the file, so an unreadable file would leave it empty (and a
+	// new table would be created empty). Returns empty for a missing or non-.csv file, leaving
+	// those errors to the import.
+	FString FindUnreadableCsvProblems(const FString& SourceFile, ERichCurveInterpMode InterpMode)
+	{
+		FString Csv;
+		if (!FPaths::GetExtension(SourceFile).Equals(TEXT("csv"), ESearchCase::IgnoreCase)
+			|| !FFileHelper::LoadFileToString(Csv, *SourceFile))
+		{
+			return FString();
+		}
+
+		UCurveTable* Probe = NewObject<UCurveTable>(GetTransientPackage());
+		const TArray<FString> Problems = Probe->CreateTableFromCSVString(Csv, InterpMode);
+		if (Problems.IsEmpty() || Probe->GetRowMap().Num() > 0)
+		{
+			return FString();
+		}
+		return FString::Join(Problems, TEXT(" "));
+	}
+}
 
 UAsyncImportResult* UCurveTableToolset::ImportFile(
 	const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-	ERichCurveInterpMode InterpMode)
+	ERichCurveInterpMode InterpMode, bool bReplaceExisting, bool bSave)
 {
 	using namespace UE::AsyncFunctionResult;
 
@@ -26,10 +55,18 @@ UAsyncImportResult* UCurveTableToolset::ImportFile(
 			"produces a RichCurves table that the rest of CurveTableToolset cannot edit."));
 	}
 
+	const FString Problems = FindUnreadableCsvProblems(SourceFile, InterpMode);
+	if (!Problems.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncImportResult>(FString::Printf(
+			TEXT("Cannot import %s as a CurveTable: %s"), *SourceFile, *Problems));
+	}
+
 	UCSVImportFactory* Factory = NewObject<UCSVImportFactory>();
 	Factory->AutomatedImportSettings.ImportType = ECSVImportType::ECSV_CurveTable;
 	Factory->AutomatedImportSettings.ImportCurveInterpMode = InterpMode;
-	return UE::ToolsetRegistry::ImportAsset(FolderPath, AssetName, SourceFile, Factory);
+	return UE::ToolsetRegistry::ImportAsset(FolderPath, AssetName, SourceFile, Factory, /*Options=*/nullptr,
+		bReplaceExisting, bSave, UCurveTable::StaticClass());
 }
 
 UCurveTable* UCurveTableToolset::Create(const FString& FolderPath, const FString& AssetName)

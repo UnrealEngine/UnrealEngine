@@ -3,13 +3,14 @@
 #include "StaticMeshToolset.h"
 
 #include "Editor.h"
+#include "EditorToolsetHelpers.h"
 #include "Engine/StaticMesh.h"
-#include "Factories/FbxFactory.h"
-#include "Factories/FbxImportUI.h"
-#include "Factories/FbxStaticMeshImportData.h"
+#include "InterchangeGenericAnimationPipeline.h"
+#include "InterchangeGenericAssetsPipeline.h"
+#include "InterchangeGenericAssetsPipelineSharedSettings.h"
+#include "InterchangeGenericMeshPipeline.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialInterface.h"
-#include "Misc/Paths.h"
 #include "Rendering/NaniteResources.h"
 #include "StaticMeshEditorSubsystem.h"
 #include "StaticMeshEditorSubsystemHelpers.h"
@@ -23,31 +24,38 @@ namespace
 
 UAsyncImportResult* UStaticMeshToolset::ImportFile(
 	const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-	bool bImportMaterials, bool bImportTextures, bool bCombineMeshes)
+	bool bImportMaterials, bool bImportTextures, bool bCombineMeshes,
+	bool bReplaceExisting, bool bSave)
 {
-	const FString Ext = FPaths::GetExtension(SourceFile).ToLower();
-	if (Ext == TEXT("glb") || Ext == TEXT("gltf"))
-	{
-		// FbxFactory only accepts fbx/obj; glTF must go through the engine's Interchange
-		// importer. Leaving the factory unset lets ImportAsset defer to the engine's pick (the
-		// Interchange path), which imports the glTF's embedded materials + textures by default.
-		// bImportMaterials / bImportTextures / bCombineMeshes are FBX-specific and do not apply here.
-		return UE::ToolsetRegistry::ImportAsset(FolderPath, AssetName, SourceFile);
-	}
-
-	UFbxImportUI* Options = NewObject<UFbxImportUI>();
-	Options->bAutomatedImportShouldDetectType = false;
-	Options->bImportMesh = true;
-	Options->bImportAsSkeletal = false;
-	Options->MeshTypeToImport = FBXIT_StaticMesh;
-	Options->OriginalImportType = FBXIT_StaticMesh;
-	Options->bImportMaterials = bImportMaterials;
-	Options->bImportTextures = bImportTextures;
-	Options->bImportAnimations = false;
-	Options->StaticMeshImportData->bCombineMeshes = bCombineMeshes;
-
-	UFbxFactory* Factory = NewObject<UFbxFactory>();
-	return UE::ToolsetRegistry::ImportAsset(FolderPath, AssetName, SourceFile, Factory, Options);
+	return UE::EditorToolset::ImportMeshFile(FolderPath, AssetName, SourceFile, bImportMaterials, bImportTextures,
+		bReplaceExisting, bSave, UStaticMesh::StaticClass(),
+		[bCombineMeshes](UInterchangeGenericAssetsPipeline& Pipeline)
+		{
+			// Forces the mesh type the way UInterchangeGenericMeshPipeline does for a custom LOD
+			// import, so the project's mesh-type gates cannot leave the import with no StaticMesh.
+			if (Pipeline.CommonMeshesProperties)
+			{
+				Pipeline.CommonMeshesProperties->ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_StaticMesh;
+				Pipeline.CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
+			}
+			if (Pipeline.MeshPipeline)
+			{
+				Pipeline.MeshPipeline->bImportStaticMeshes = true;
+				Pipeline.MeshPipeline->bImportSkeletalMeshes = false;
+				Pipeline.MeshPipeline->CombineStaticMeshesBehavior = bCombineMeshes
+					? EInterchangeCombineStaticMeshesBehavior::All
+					: EInterchangeCombineStaticMeshesBehavior::DoNotCombine;
+			}
+			if (Pipeline.CommonSkeletalMeshesAndAnimationsProperties)
+			{
+				// The pipeline turns off static mesh import when importing only animations.
+				Pipeline.CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations = false;
+			}
+			if (Pipeline.AnimationPipeline)
+			{
+				Pipeline.AnimationPipeline->bImportAnimations = false;
+			}
+		});
 }
 
 int32 UStaticMeshToolset::GetLodCount(UStaticMesh* Mesh)

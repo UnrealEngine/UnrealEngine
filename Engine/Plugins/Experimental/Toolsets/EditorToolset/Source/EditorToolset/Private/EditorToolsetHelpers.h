@@ -8,8 +8,10 @@
 
 class AActor;
 class UActorComponent;
+class UAsyncImportResult;
 class UBlueprint;
 class UClass;
+class UInterchangeGenericAssetsPipeline;
 class UObject;
 struct FSubobjectDataHandle;
 
@@ -62,4 +64,22 @@ namespace UE::EditorToolset
 	 */
 	UActorComponent* AddComponentSubobject(
 		const FSubobjectDataHandle& BaseHandle, UClass* ComponentType, const FString& Name, UBlueprint* Blueprint);
+
+	/**
+	 * Imports a mesh file through Interchange with the pipelines an editor import of it uses (the
+	 * project's default pipeline stack for its format), so the import differs from an editor
+	 * import only in the options applied here.
+	 *
+	 * Configure adjusts the stack's generic assets pipeline, where the mesh and animation options
+	 * live, after bImportMaterials and bImportTextures are applied to it. When that pipeline places
+	 * assets in subfolders, FolderPath/AssetName is not checked for conflicts, leaving them to
+	 * Interchange as an editor import does.
+	 *
+	 * The result holds an error if SourceFile is not a mesh format Interchange imports, or if the
+	 * stack has no generic assets pipeline to apply the options to.
+	 */
+	UAsyncImportResult* ImportMeshFile(
+		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
+		bool bImportMaterials, bool bImportTextures, bool bReplaceExisting, bool bSave, UClass* MeshClass,
+		TFunctionRef<void(UInterchangeGenericAssetsPipeline& Pipeline)> Configure);
 }

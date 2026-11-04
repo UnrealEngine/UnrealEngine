@@ -4,7 +4,6 @@
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
-#include "Editor.h"
 #include "Factories/StringTableFactory.h"
 #include "HAL/FileManager.h"
 #include "Internationalization/StringTable.h"
@@ -14,9 +13,11 @@
 #include "Misc/Paths.h"
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "ToolsetRegistry/AssetHelpers.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 
 TArray<UObject*> UStringTableToolset::ImportFile(
-	const FString& FolderPath, const FString& AssetName, const FString& SourceFile)
+	const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
+	bool bReplaceExisting, bool bSave)
 {
 	if (!IFileManager::Get().FileExists(*SourceFile))
 	{
@@ -32,27 +33,85 @@ TArray<UObject*> UStringTableToolset::ImportFile(
 		return {};
 	}
 
-	UStringTable* StringTable = Create(FolderPath, AssetName);
-	if (!StringTable)
+	if (!UToolsetLibrary::ValidateAssetPath(FolderPath, /*bRequireWritable=*/true))
 	{
 		return {};
 	}
+
+	if (!UE::ToolsetRegistry::CheckImportDestination(FolderPath, AssetName, bReplaceExisting, UStringTable::StaticClass()))
+	{
+		return {};
+	}
+
+	// The CSV import clears the table once the header is valid, then skips rows lacking a Key or
+	// SourceString, so a file with no usable rows would empty it. Reading the file into a
+	// throwaway table first rules that out before anything is created or replaced.
+	int32 NumEntries = 0;
+	const FStringTableRef Probe = FStringTable::NewStringTable();
+	if (Probe->ImportStringsFromCSVFile(SourceFile))
+	{
+		Probe->EnumerateSourceStrings([&NumEntries](const FString&, const FString&)
+		{
+			++NumEntries;
+			return true;
+		});
+	}
+	if (NumEntries == 0)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT(
+			"Cannot import \"%s\" as a StringTable: it needs a header with Key and SourceString columns "
+			"and at least one row with both."), *SourceFile));
+		return {};
+	}
+
+	// Replacing imports into the existing table, so references to it stay valid.
+	UEditorAssetSubsystem* EditorAssetSubsystem = UE::ToolsetRegistry::GetEditorAssetSubsystem();
+	const FString AssetPath = UToolsetLibrary::ResolveAssetPath(FolderPath) / AssetName;
+	UStringTable* StringTable = nullptr;
+	if (EditorAssetSubsystem->DoesAssetExist(AssetPath))
+	{
+		StringTable = Cast<UStringTable>(
+			UE::ToolsetRegistry::LoadAssetIfVisible(FSoftObjectPath(AssetPath + TEXT(".") + AssetName)));
+		if (!StringTable)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+				TEXT("Could not load %s at %s to replace it."), *AssetName, *FolderPath));
+			return {};
+		}
+	}
+	const bool bCreated = StringTable == nullptr;
+	if (bCreated)
+	{
+		StringTable = Create(FolderPath, AssetName);
+		if (!StringTable)
+		{
+			return {};
+		}
+	}
+
 	const FName TableId = UKismetStringTableLibrary::GetTableId(StringTable);
 	if (!UKismetStringTableLibrary::ImportTableFromCSVFile(TableId, SourceFile))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Failed to import \"%s\" into StringTable \"%s/%s\"."),
 			*SourceFile, *FolderPath, *AssetName));
-		// Best-effort cleanup of the empty asset; never let a delete failure mask the
+		// Best-effort cleanup of an asset this call created; never let a delete failure mask the
 		// original import error above.
-		if (GEditor)
+		if (bCreated)
 		{
-			if (UEditorAssetSubsystem* Eas = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>())
-			{
-				Eas->DeleteLoadedAsset(StringTable);
-			}
+			EditorAssetSubsystem->DeleteLoadedAsset(StringTable);
 		}
 		return {};
+	}
+
+	if (bSave)
+	{
+		const FString SaveError = UE::ToolsetRegistry::SaveImportedAssets({StringTable});
+		if (!SaveError.IsEmpty())
+		{
+			UKismetSystemLibrary::RaiseScriptError(SaveError);
+			return {};
+		}
 	}
 	return {StringTable};
 }
