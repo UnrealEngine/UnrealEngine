@@ -15,6 +15,10 @@ let killed = false;
 // the player once, 'storage-low')
 let storageLow = false;
 let manifestPromise = null;
+// the fetch handler opened this scope's cache for every request (325 CacheStorage::Open
+// round trips to the browser on a warm Lyra visit, one per engine read); the handle is kept for the worker's life
+let cacheHandle = null;
+const openCache = () => cacheHandle || (cacheHandle = caches.open(CACHE).catch((e) => { cacheHandle = null; throw e; }));
 const pending = new Map();  // url -> promise of the cached Response
 const errors = [];
 const blobs = new Map();
@@ -298,6 +302,7 @@ async function killSwitch(list) {
     killed = true;
     post({ type: 'log', text: 'SW OFF: the host turned the data cache off (wasm-cache.json {"sw":"off"})' });
     post({ type: 'sw-off' });
+    cacheHandle = null;
     await caches.delete(CACHE);
     await self.registration.unregister();
   }
@@ -623,7 +628,15 @@ function fill(url, entry) {
     const cache = await caches.open(CACHE);
     const lookup = await mayBeStored(key);
     const hit = lookup ? await cachedResponse(cache, key) : null;
-    if (hit) { report(url, entry.size, true); return hit; }
+    if (hit) {
+      report(url, entry.size, true);
+      // keep the stored copy's (disk-backed) Blob, so the engine's first read of the file does not
+      // look its pieces up again (pakchunk0's 27 matches) during engine_preinit; the prefetch of a warm visit makes it here
+      if (!blobs.has(key)) {
+        try { const disk = await hit.blob(); if (!blobs.has(key)) blobs.set(key, disk); return new Response(disk); } catch (e) { return null; }
+      }
+      return new Response(blobs.get(key));
+    }
     // the pieces an earlier visit stored are kept, and only the rest is fetched (raw bytes, by range)
     const fetchStarted = performance.now();
     const kept = entry.parts || !entry.size || !lookup ? [] : await storedPieces(cache, key);
@@ -844,10 +857,26 @@ async function slice(key, response, range, url) {
   if (first > last || first >= blob.size) {
     return new Response(null, { status: 416, headers: headers(typeOf(url), { 'Content-Range': `bytes */${blob.size}` }) });
   }
-  const bytes = await readable(key, blob.slice(first, last + 1), url, range);
-  if (!bytes) return toNetwork(url, range);
-  return new Response(bytes, { status: 206, headers: headers(typeOf(url), {
+  // a read was copied out of the stored Blob on this worker's thread before it was
+  // answered (readable), and every engine read waited for that copy (warm Lyra: 251 reads in engine_preinit, median 8.5 ms,
+  // the worker's thread 0.56 s busy). The Blob slice is the answer now, so the browser hands the bytes to the reader without
+  // this thread; the check that a stored copy is still readable is made once per CACHE_PART_BYTES piece instead (a 1-byte read)
+  if (!(await piecesReadable(key, blob, first, last, url, range))) return toNetwork(url, range);
+  return new Response(blob.slice(first, last + 1), { status: 206, headers: headers(typeOf(url), {
     'Content-Range': `bytes ${first}-${last}/${blob.size}`, 'Content-Length': String(last - first + 1) }) });
+}
+// key -> the pieces of its stored copy one read has already come from (a piece that went away fails its first read)
+const piecesRead = new Map();
+async function piecesReadable(key, blob, first, last, url, range) {
+  let seen = piecesRead.get(key);
+  if (!seen || seen.blob !== blob) piecesRead.set(key, seen = { blob, pieces: new Set() });
+  for (let piece = Math.floor(first / CACHE_PART_BYTES); piece <= Math.floor(last / CACHE_PART_BYTES); piece++) {
+    if (seen.pieces.has(piece)) continue;
+    const at = piece * CACHE_PART_BYTES;
+    if (!(await readable(key, blob.slice(at, Math.min(at + 1, blob.size)), url, range))) return false;
+    seen.pieces.add(piece);
+  }
+  return true;
 }
 
 self.addEventListener('fetch', (event) => {
@@ -884,7 +913,7 @@ self.addEventListener('fetch', (event) => {
       return new Response(null, { status: 200, headers: headers(typeOf(url), { 'Content-Length': String(entry.size) }) });
     }
     const range = request.headers.get('Range');
-    const cache = await caches.open(CACHE);
+    const cache = await openCache();
     const key = url + '?v=' + entry.sha1;
     if (failed.has(key)) return toNetwork(url, range);
     if (blobs.has(key)) return slice(key, null, range, url);
