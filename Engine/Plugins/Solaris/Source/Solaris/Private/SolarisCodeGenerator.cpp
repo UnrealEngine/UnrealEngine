@@ -2107,7 +2107,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitFunctionPartOfInvocation(const u
 		const uLang::CExprIdentifierFunction& Identifier = static_cast<const uLang::CExprIdentifierFunction&>(*Expr->GetCallee());
 		const FSolarisFunctionBindingData* BindingData = ClassDatabase.FindBindingDataForFunction(&Identifier._Function, &Identifier._Function._EnclosingScope);
 		ULANG_ASSERT(BindingData);
-		UFunction* CallTarget = BindingData->GetUEFunctionChecked();
+		UFunction* CallTarget = BindingData->GetCallTargetChecked();
 		UFunction* CallFunctionByName = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, CallFunctionByName));
 		ULANG_ASSERT(CallFunctionByName);
 
