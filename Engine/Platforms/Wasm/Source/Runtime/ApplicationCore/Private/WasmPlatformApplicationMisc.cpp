@@ -35,8 +35,8 @@ EM_JS(int, WasmPlatformApplicationMisc_CanvasSize, (), {
 	return Canvas ? ((Canvas.width & 0xFFFF) | ((Canvas.height & 0xFFFF) << 16)) : 0;
 });
 
-// w161 (P5.3): the display is the canvas.
-// The large-game web port vis: report the canvas instead of the null application's work area (r.SetRes, 1280x720 at start-up): with the
+// The display is the canvas.
+// Report the canvas instead of the null application's work area (r.SetRes, 1280x720 at start-up): with the
 // null metrics UGameEngine::DetermineGameWindowResolution found the page's -resx=1920 -resy=1080 larger than the
 // "desktop" and picked a convenient windowed size, so the game rendered and presented 888x500 on a 1920x1080 canvas.
 void FDisplayMetrics::RebuildDisplayMetrics(FDisplayMetrics& OutDisplayMetrics)

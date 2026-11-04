@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P5.7): the Wasm target platform, as Developer/Linux/LinuxTargetPlatform merges its
+// The Wasm target platform, as Developer/Linux/LinuxTargetPlatform merges its
 // settings and controls.
 
 #include "CoreMinimal.h"
@@ -20,13 +20,13 @@
 class FWasmTargetPlatformModule : public ITargetPlatformModule
 {
 public:
-	// UE59 WEB-21: Project Settings > Platforms > Wasm (UWasmTargetSettings). The editor loads this module through UBT's Wasm
+	// Project Settings > Platforms > Wasm (UWasmTargetSettings). The editor loads this module through UBT's Wasm
 	// platform rules (TargetPlatformModules), so no separate editor module is needed for the page itself.
 	// The target platform manager can load this module very early (RenderUtilsInit -> FShaderPlatformConfig::Initialize ->
 	// GetTargetPlatformManager), before this module's UObject classes are registered: touching the class default object then
-	// crashed the editor at start-up (ue59-h-page-2, bounced from b4). So the settings page is registered at the end of engine
+	// crashed the editor at start-up. So the settings page is registered at the end of engine
 	// init (EDelayedRegisterRunPhase::EndOfEngineInit), which runs the function at once when the module loads after that
-	// phase: no test of GIsRunning, which is set only after OnPostEngineInit's broadcast (review P36: a module loaded between
+	// phase: no test of GIsRunning, which is set only after OnPostEngineInit's broadcast (a module loaded between
 	// the two never registered)
 	virtual void StartupModule() override
 	{

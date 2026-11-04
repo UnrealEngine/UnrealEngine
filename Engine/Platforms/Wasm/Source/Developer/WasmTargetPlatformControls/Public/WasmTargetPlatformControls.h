@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P5.7): controls of the Wasm target platform. Textures cook to the desktop BC formats
+// Controls of the Wasm target platform. Textures cook to the desktop BC formats
 // (desktop browsers expose texture-compression-bc). Devices: the default browser and each installed named browser (UE59
-// WEB-21, POL-49: WasmLocalBrowserDevice.h). The cook flavor Wasm_ASTC (FWasmASTCTargetPlatformControls below) cooks the
+// WasmLocalBrowserDevice.h). The cook flavor Wasm_ASTC (FWasmASTCTargetPlatformControls below) cooks the
 // same game with its textures in ASTC, for browsers that expose texture-compression-astc and not BC (most phones).
 
 #pragma once
@@ -44,7 +44,7 @@ public:
 	virtual FString CookingDeviceProfileName() const override { return TEXT("Wasm"); }
 	virtual bool AddDevice(const FString& DeviceName, bool bDefault) override { return false; }
 	virtual bool AddDevice(const FString& DeviceName, const FString& DeviceUserFriendlyName, const FString& Username, const FString& Password, bool bDefault) override { return false; }
-	// UE59 WEB-21, POL-49: Local Browser (the default) and the named browsers found installed (Launch On / the Project
+	// Local Browser (the default) and the named browsers found installed (Launch On / the Project
 	// Launcher run UAT's Wasm RunClient on the chosen one)
 	virtual void GetAllDevices(TArray<ITargetDevicePtr>& OutDevices) const override
 	{
@@ -69,7 +69,7 @@ public:
 	}
 	virtual bool IsSdkInstalled(bool bProjectHasCode, FString& OutDocumentationPath) const override
 	{
-		// UE59 POL-49: the same lookup as UBT (WasmPlatformSDK.cs GetEmsdkRoot), no machine path: WASM_EMSDK_ROOT, else
+		// The same lookup as UBT (WasmPlatformSDK.cs GetEmsdkRoot), no machine path: WASM_EMSDK_ROOT, else
 		// EMSDK, else $(UE_SDKS_ROOT)/Host<OS>/Wasm/<version>. Not found: the editor shows the setup page named here.
 		OutDocumentationPath = TEXT("Engine/Platforms/Wasm/Docs/PageContract.md#setting-up-the-sdk");
 		return !FindEmsdkRoot().IsEmpty();

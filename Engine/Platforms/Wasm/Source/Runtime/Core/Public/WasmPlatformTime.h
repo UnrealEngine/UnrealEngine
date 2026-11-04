@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161: time from emscripten_get_now() (milliseconds, microsecond resolution when the page is cross-origin isolated).
+// Time from emscripten_get_now() (milliseconds, microsecond resolution when the page is cross-origin isolated).
 
 #pragma once
 

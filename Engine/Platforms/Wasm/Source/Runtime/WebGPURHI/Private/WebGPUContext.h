@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// web-lanes-0 (Docs/Plans/browser-lanes.md 6.2): the command context's executor state and the helpers every split file of
-// the context uses. Shared: changed only through the integrator (w161). Each lane declares its own functions in the
-// header beside its file (WebGPUBindGroups.h, WebGPUPipelines.h, WebGPUCopies.h, WebGPUReadback.h, WebGPUQueries.h,
+// The command context's executor state and the helpers every split file of
+// the context uses. Each split file declares its own functions in the
+// header beside it (WebGPUBindGroups.h, WebGPUPipelines.h, WebGPUCopies.h, WebGPUReadback.h, WebGPUQueries.h,
 // WebGPUViewport.h).
 
 #pragma once
@@ -39,7 +39,7 @@ namespace UE::WebGPU
 		WGPURenderPassEncoder Pass = nullptr;
 		TArray<WGPUTextureFormat, TInlineAllocator<8>> ColorFormats;
 		WGPUTextureFormat DepthFormat = WGPUTextureFormat_Undefined;
-		// w172 (QA-0052): the open pass's depth target when the pass writes its depth aspect (PassDepthWritten) or its stencil
+		// The open pass's depth target when the pass writes its depth aspect (PassDepthWritten) or its stencil
 		// aspect (PassStencilWritten): a draw that would also sample that aspect binds a stand-in (Firefox's wgpu rejects the
 		// encoder, Dawn allowed it); null otherwise. Per aspect: a DepthRead_StencilWrite pass (mobile fog, deferred shadow
 		// projection) samples SceneDepth legally, and the stand-in there painted far-plane fog over the scene

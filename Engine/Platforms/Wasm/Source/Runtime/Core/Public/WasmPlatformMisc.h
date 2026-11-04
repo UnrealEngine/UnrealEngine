@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.2): misc OS functions on Wasm, mostly the generic ones.
+// Misc OS functions on Wasm, mostly the generic ones.
 
 #pragma once
 

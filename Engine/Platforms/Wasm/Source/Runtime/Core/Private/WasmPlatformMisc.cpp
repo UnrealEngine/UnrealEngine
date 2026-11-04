@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.2): misc OS functions on Wasm.
+// Misc OS functions on Wasm.
 
 #include "WasmPlatformMisc.h"
 #include "WasmStartup.h"
@@ -80,7 +80,7 @@ void FWasmPlatformMisc::LocalPrint(const TCHAR* Str)
 		// Off the main thread, the worker's own console: emscripten_out proxies each line to the main thread, which is also the
 		// WebGPU executor, so during long main-thread work (pipeline creation at load) lines arrived in bursts tens of seconds late
 		WasmPlatformMisc_BroadcastLine(double(UPTRINT(Line.GetData())));
-		// The large-game web port E1: in Node a worker's console.log goes through the parent asynchronously and is lost when ExitProcess ends the
+		// In Node a worker's console.log goes through the parent asynchronously and is lost when ExitProcess ends the
 		// process (WasmSmoke printed nothing after PreInit), so Node keeps emscripten_out
 		if (emscripten_is_main_runtime_thread() || FWasmStartup::IsNode())
 		{

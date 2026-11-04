@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.2, D12): memory on Wasm. FMallocAnsi over Emscripten's mimalloc; stats from the wasm heap
+// Memory on Wasm. FMallocAnsi over Emscripten's mimalloc; stats from the wasm heap
 // size; no virtual memory (BinnedAllocFromOS is an aligned malloc, so the binned allocators are not used).
 
 #pragma once

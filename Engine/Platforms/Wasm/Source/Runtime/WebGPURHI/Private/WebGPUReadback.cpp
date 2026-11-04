@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// web-lanes-0: staging buffers, fences and surface reads (lane A1). Split out unchanged.
+// Staging buffers, fences and surface reads.
 
 #include "WebGPUReadback.h"
 #include "RHICommandList.h"
@@ -41,7 +41,7 @@ void FWebGPUCommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRH
 		// range of the arena from ArenaOffset
 		const FWebGPUBuffer* From = static_cast<FWebGPUBuffer*>(Source.GetReference());
 		wgpuCommandEncoderCopyBufferToBuffer(Exec().Encoder, From->Buffer, (Offset & ~3u) + From->ArenaOffset, Dest->Buffer, 0, Bytes);
-		FSubmitStats::Add(EStat::StagingCopies);   // w167: each one submits and maps at once
+		FSubmitStats::Add(EStat::StagingCopies);   // Each one submits and maps at once
 		// Submit now and map at once: the data is in Contents by the time UE's fence for this copy reports ready
 		SubmitPending();
 		struct FMapRequest { TRefCountPtr<FRHIStagingBuffer> Keep; WGPUBuffer Buffer; uint64 Size; uint32 Generation; };
@@ -284,7 +284,7 @@ void FWebGPUDynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI, FIntRect Rec
 		}
 		else if (Format == PF_A2B10G10R10)
 		{
-			// ue59 web-10 (wtest W4): the mobile tier's scene colour (rgb10a2unorm: R in the low 10 bits) was copied byte by byte,
+			// the mobile tier's scene colour (rgb10a2unorm: R in the low 10 bits) was copied byte by byte,
 			// so every mobile EngineTest screenshot showed contour rings (G = 4R mod 256)
 			uint32 Packed;
 			FMemory::Memcpy(&Packed, Pixel, sizeof(Packed));
@@ -293,7 +293,7 @@ void FWebGPUDynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI, FIntRect Rec
 		}
 		else if (Format == PF_FloatR11G11B10 || (Format == PF_FloatRGB && GWebGPU.bSM5))
 		{
-			// ue59 web-10: rg11b10ufloat (PF_FloatRGB is stored as it on the desktop tier, WebGPUFormats.cpp)
+			// rg11b10ufloat (PF_FloatRGB is stored as it on the desktop tier, WebGPUFormats.cpp)
 			FFloat3Packed Packed;
 			FMemory::Memcpy(&Packed, Pixel, sizeof(uint32));
 			Color = Packed.ToLinearColor().ToFColor(false);
@@ -346,7 +346,7 @@ void FWebGPUDynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFen
 	uint32 BytesPerPixel = 0;
 	if (const uint32 Wanted = Texture->ReadbackIssued.load())
 	{
-		// w167: its copy was mapped when submitted (RHICopyTexture); wait only for what has not landed yet
+		// Its copy was mapped when submitted (RHICopyTexture); wait only for what has not landed yet
 		if (Texture->ReadbackReady.load() < Wanted)
 		{
 			Context->Flush();

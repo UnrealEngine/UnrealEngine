@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// web-lanes-0: texture copies and uploads (lane C1). Split out unchanged.
+// Texture copies and uploads.
 
 #include "WebGPUCopies.h"
 #include "RHICommandList.h"
@@ -51,7 +51,7 @@ namespace UE::WebGPU
 		}
 		if (WebGPUGetFormat(Desc.Format).bUnorm16AsFloat)
 		{
-			// w172: 16-bit unorm data into a 32-bit float texture: twice the size, converted per component
+			// 16-bit unorm data into a 32-bit float texture: twice the size, converted per component
 			TArray<float> Converted;
 			Converted.SetNumUninitialized(int32(Bytes / 2));
 			const uint16* Source = reinterpret_cast<const uint16*>(Data);
@@ -78,7 +78,7 @@ namespace UE::WebGPU
 		}
 		if (WebGPUGetFormat(Desc.Format).bSnorm16AsHalf)
 		{
-			// ue59 web-4: 16-bit snorm data into a 16-bit float texture, as D3D decodes snorm (-32768 and -32767 both -1)
+			// 16-bit snorm data into a 16-bit float texture, as D3D decodes snorm (-32768 and -32767 both -1)
 			TArray<uint16> Converted;
 			Converted.SetNumUninitialized(int32(Bytes / 2));
 			const int16* Source = reinterpret_cast<const int16*>(Data);
@@ -98,13 +98,13 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 	FWebGPUTexture* ReadbackDest = static_cast<FWebGPUTexture*>(DestTexture->GetTextureBaseRHI());
 	if (EnumHasAnyFlags(ReadbackDest->GetDesc().Flags, TexCreate_CPUReadback) && CopyInfo.NumMips <= 1 && !ReadbackDest->GetDesc().IsTexture3D())
 	{
-		// w167: a copy into a readback texture goes to a mapped buffer, submitted and mapped at once, so the readback's fence and
+		// A copy into a readback texture goes to a mapped buffer, submitted and mapped at once, so the readback's fence and
 		// RHIMapStagingSurface find the bytes on the CPU (FRHIGPUTextureReadback was a synchronous read at Lock)
 		const uint32 Generation = ReadbackDest->ReadbackIssued.fetch_add(1) + 1;
 		GWebGPUExecutor.Enqueue([Source = TRefCountPtr<FWebGPUTexture>(static_cast<FWebGPUTexture*>(SourceTexture->GetTextureBaseRHI())),
 			Dest = TRefCountPtr<FWebGPUTexture>(ReadbackDest), CopyInfo, Generation, this]() mutable
 		{
-			ON_SCOPE_EXIT { DeferRelease(Source); DeferRelease(Dest); };   // ue59 web-9 (polish R-4, W13)
+			ON_SCOPE_EXIT { DeferRelease(Source); DeferRelease(Dest); };   // released once the GPU work that uses it is done
 			const FRHITextureDesc& SourceDesc = Source->GetDesc();
 			const FPixelFormatInfo& Info = GPixelFormats[SourceDesc.Format];
 			const uint32 SourceMip = CopyInfo.SourceMipIndex;
@@ -131,7 +131,7 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 			const WGPUExtent3D Extent = { uint32(AlignArbitrary(Width, Info.BlockSizeX)), uint32(AlignArbitrary(Height, Info.BlockSizeY)), 1 };
 			wgpuCommandEncoderCopyTextureToBuffer(Exec().Encoder, &From, &To, &Extent);
 			SubmitPending();
-			// w177 (QA-0049): the back buffer is PF_B8G8R8A8 to UE; on an rgba8unorm surface its bytes come out RGBA, so the copy's
+			// The back buffer is PF_B8G8R8A8 to UE; on an rgba8unorm surface its bytes come out RGBA, so the copy's
 			// readers (staging surfaces: engine screenshots) would see red and blue swapped
 			const bool bSwapRB = Source->bIsBackBuffer && Source->Viewport && Source->Viewport->SurfaceFormat == WGPUTextureFormat_RGBA8Unorm
 				&& SourceDesc.Format == PF_B8G8R8A8;
@@ -177,7 +177,7 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 	GWebGPUExecutor.Enqueue([Source = TRefCountPtr<FWebGPUTexture>(static_cast<FWebGPUTexture*>(SourceTexture->GetTextureBaseRHI())),
 		Dest = TRefCountPtr<FWebGPUTexture>(static_cast<FWebGPUTexture*>(DestTexture->GetTextureBaseRHI())), CopyInfo]() mutable
 	{
-		ON_SCOPE_EXIT { DeferRelease(Source); DeferRelease(Dest); };   // ue59 web-9 (polish R-4, W13)
+		ON_SCOPE_EXIT { DeferRelease(Source); DeferRelease(Dest); };   // released once the GPU work that uses it is done
 		FExecState& S = Exec();
 		EndPassIfOpen();
 		EnsureEncoder();
@@ -208,7 +208,7 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 			const bool bSameBlockSize = Block.BlockSizeX == DestBlock.BlockSizeX && Block.BlockSizeY == DestBlock.BlockSizeY;
 			if (!bSameBlockSize && Block.BlockBytes == DestBlock.BlockBytes && Block.BlockSizeX == 1 && Block.BlockSizeY == 1 && !SourceDesc.IsTexture3D())
 			{
-				// w171: uncompressed texels into compressed blocks of the same size (the procedural bake writes BC7/BC5 blocks as
+				// Uncompressed texels into compressed blocks of the same size (the procedural bake writes BC7/BC5 blocks as
 				// RGBA32 or RG32 texels): D3D12 copies between such formats, WebGPU only between formats of one family, so the
 				// blocks go through a buffer (rows aligned to 256 bytes). The size is the source's, one texel per block.
 				const uint32 BytesPerRow = uint32(Align(uint64(Extent.width) * Block.BlockBytes, uint64(256)));
@@ -284,7 +284,7 @@ void FWebGPUCommandContext::RHICopyBufferRegion(FRHIBuffer* DestBuffer, uint64 D
 {
 	GWebGPUExecutor.Enqueue([Dest = TRefCountPtr<FRHIBuffer>(DestBuffer), Source = TRefCountPtr<FRHIBuffer>(SourceBuffer), DstOffset, SrcOffset, NumBytes]() mutable
 	{
-		ON_SCOPE_EXIT { DeferRelease(Dest); DeferRelease(Source); };   // ue59 web-9 (polish R-4, W13)
+		ON_SCOPE_EXIT { DeferRelease(Dest); DeferRelease(Source); };   // released once the GPU work that uses it is done
 		EndPassIfOpen();
 		EnsureEncoder();
 		FWebGPUBuffer* From = static_cast<FWebGPUBuffer*>(Source.GetReference());
@@ -352,7 +352,7 @@ void FWebGPUDynamicRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, c
 	const uint32 Mip = Arguments.MipIndex;
 	GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUTexture>(Texture), Mip, Slice, Memory = MoveTemp(Memory)]() mutable
 	{
-		ON_SCOPE_EXIT { DeferRelease(Keep); };   // ue59 web-9 (polish R-4, W13)
+		ON_SCOPE_EXIT { DeferRelease(Keep); };   // released once the GPU work that uses it is done
 		const FRHITextureDesc& D = Keep->GetDesc();
 		const FPixelFormatInfo& F = GPixelFormats[D.Format];
 		const int32 Width = FMath::Max(D.Extent.X >> Mip, 1), Height = FMath::Max(D.Extent.Y >> Mip, 1);
@@ -368,7 +368,7 @@ void FWebGPUDynamicRHI::RHIUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHI
 	const FPixelFormatInfo& Info = GPixelFormats[Texture->GetDesc().Format];
 	const uint32 Rows = FMath::DivideAndRoundUp<uint32>(UpdateRegion.Height, Info.BlockSizeY);
 	const uint8* Start = SourceData + uint64(UpdateRegion.SrcY / Info.BlockSizeY) * SourcePitch + uint64(UpdateRegion.SrcX / Info.BlockSizeX) * Info.BlockBytes;
-	// ue59 web-9 (polish R-5, BugHawk #4): the source ends at the region's last block of its last row; a whole last pitch from
+	// The source ends at the region's last block of its last row; a whole last pitch from
 	// Start (which sits SrcX into the row) read past it. The rest of the last row is zero (the upload writes whole rows)
 	const uint64 Valid = Rows ? uint64(Rows - 1) * SourcePitch + uint64(FMath::DivideAndRoundUp<uint32>(UpdateRegion.Width, Info.BlockSizeX)) * Info.BlockBytes : 0;
 	TArray<uint8> Data;
@@ -376,7 +376,7 @@ void FWebGPUDynamicRHI::RHIUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHI
 	FMemory::Memcpy(Data.GetData(), Start, FMath::Min<uint64>(Valid, uint64(Data.Num())));
 	GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUTexture>(Texture), MipIndex, UpdateRegion, SourcePitch, Rows, Data = MoveTemp(Data)]() mutable
 	{
-		ON_SCOPE_EXIT { DeferRelease(Keep); };   // ue59 web-9 (polish R-4, W13)
+		ON_SCOPE_EXIT { DeferRelease(Keep); };   // released once the GPU work that uses it is done
 		UploadSubresource(Keep.GetReference(), MipIndex, 0, FIntVector(UpdateRegion.DestX, UpdateRegion.DestY, 0), FIntVector(UpdateRegion.Width, UpdateRegion.Height, 1), Data.GetData(), SourcePitch, Rows);
 	});
 }
@@ -388,7 +388,7 @@ void FWebGPUDynamicRHI::RHIUpdateTexture3D(FRHICommandListBase& RHICmdList, FRHI
 	const uint32 RowsPerImage = SourceRowPitch ? SourceDepthPitch / SourceRowPitch : 0;
 	GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUTexture>(Texture), MipIndex, UpdateRegion, SourceRowPitch, RowsPerImage, Data = MoveTemp(Data)]() mutable
 	{
-		ON_SCOPE_EXIT { DeferRelease(Keep); };   // ue59 web-9 (polish R-4, W13)
+		ON_SCOPE_EXIT { DeferRelease(Keep); };   // released once the GPU work that uses it is done
 		UploadSubresource(Keep.GetReference(), MipIndex, 0, FIntVector(UpdateRegion.DestX, UpdateRegion.DestY, UpdateRegion.DestZ), FIntVector(UpdateRegion.Width, UpdateRegion.Height, UpdateRegion.Depth), Data.GetData(), SourceRowPitch, RowsPerImage);
 	});
 }

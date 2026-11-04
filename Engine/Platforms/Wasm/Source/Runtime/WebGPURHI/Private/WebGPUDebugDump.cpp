@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w167: GPU buffer readback to the log (WebGPUDebugDump.h).
+// GPU buffer readback to the log (WebGPUDebugDump.h).
 
 #include "WebGPUDebugDump.h"
 #include "HAL/IConsoleManager.h"
@@ -120,7 +120,7 @@ namespace
 	}
 
 	FAutoConsoleCommand GDumpCommand(TEXT("r.WebGPU.DumpBuffer"),
-		TEXT("w167: r.WebGPU.DumpBuffer <name part> [offset] [bytes]: logs the GPU contents of every live buffer whose name contains the part (needs -WebGPUDumpBuffers)"),
+		TEXT("r.WebGPU.DumpBuffer <name part> [offset] [bytes]: logs the GPU contents of every live buffer whose name contains the part (needs -WebGPUDumpBuffers)"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			if (Args.Num() == 0)
@@ -137,7 +137,7 @@ namespace
 		}));
 
 	FAutoConsoleCommand GDumpTextureCommand(TEXT("r.WebGPU.DumpTexture"),
-		TEXT("w167: r.WebGPU.DumpTexture <name part> [x y w h [step]]: logs mip 0 of every live texture whose name contains the part (needs -WebGPUDumpBuffers)"),
+		TEXT("r.WebGPU.DumpTexture <name part> [x y w h [step]]: logs mip 0 of every live texture whose name contains the part (needs -WebGPUDumpBuffers)"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			if (Args.Num() == 0)

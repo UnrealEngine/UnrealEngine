@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161: Unix/UnixSystemIncludes.h without execinfo.h (no backtrace in Emscripten); SSE headers only with WASM_SSE_EMULATION.
+// Unix/UnixSystemIncludes.h without execinfo.h (no backtrace in Emscripten); SSE headers only with WASM_SSE_EMULATION.
 
 #pragma once
 

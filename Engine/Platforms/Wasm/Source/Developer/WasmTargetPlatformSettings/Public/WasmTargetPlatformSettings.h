@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P5.7): settings of the Wasm target platform: cooked data only, one shader format
+// Settings of the Wasm target platform: cooked data only, one shader format
 // (SF_WEBGPU_ES3_1, from ShaderFormatWGSL), no ray tracing or distance fields, encoded HDR reflection captures for the
 // mobile renderer.
 
@@ -41,18 +41,18 @@ public:
 		case ETargetPlatformFeatures::CanCookPackages:
 			return false;
 		case ETargetPlatformFeatures::DistanceFieldAO:
-			// UE59 polish: mesh distance fields (StaticMesh.cpp strips them when this or UsesDistanceFields is false) for a
+			// Mesh distance fields (StaticMesh.cpp strips them when this or UsesDistanceFields is false) for a
 			// desktop-tier cook, which uses them (Lumen's software tracing, DF shadows and AO, UsesDistanceFields below); a
 			// mobile-tier cook strips them, as before
 			return TargetsDesktopTier();
 		case ETargetPlatformFeatures::DeferredRendering:
-			// UE59 R5 (review R2 gpu-3 #5): a desktop-tier cook keeps the deferred renderer's data (Lumen cards, the desktop
+			// A desktop-tier cook keeps the deferred renderer's data (Lumen cards, the desktop
 			// landscape data) that SP_WEBGPU_SM5 uses; the mobile tier alone strips it, as before
 		case ETargetPlatformFeatures::LumenGI:
 			// A desktop-tier cook keeps the static meshes' Lumen cards (StaticMesh.cpp strips them unless the target reports
 			// both DeferredRendering and LumenGI): without them the surface cache is empty and Lumen returns almost no light
 		case ETargetPlatformFeatures::HighQualityLightmaps:
-			// UE59 sm5boot: high-quality lightmaps (and volume lighting samples) are what SP_WEBGPU_SM5 reads, so a desktop-tier
+			// High-quality lightmaps (and volume lighting samples) are what SP_WEBGPU_SM5 reads, so a desktop-tier
 			// cook keeps them beside the low-quality ones; a mobile-tier cook strips them, as before (Android does the same for
 			// Vulkan SM5)
 			return TargetsDesktopTier();
@@ -67,10 +67,10 @@ public:
 	}
 
 	/**
-	 * UE59 REN-3: whether the project targets the desktop tier (SP_WEBGPU_SM5, cooked beside SP_WEBGPU_ES3_1):
+	 * Whether the project targets the desktop tier (SP_WEBGPU_SM5, cooked beside SP_WEBGPU_ES3_1):
 	 * [/Script/WasmTargetPlatform.WasmTargetSettings] bTargetDesktopTier in the project's Engine ini for Wasm (default
 	 * False: the mobile tier only, as before). -WebGPUSM5 forces it on (the shader sweep), -WebGPUNoSM5 off. Read once per
-	 * process (a changed setting applies to the next cook). WEB-21's settings class exposes the same key.
+	 * process (a changed setting applies to the next cook). The project settings class exposes the same key.
 	 */
 	static bool TargetsDesktopTier()
 	{
@@ -97,7 +97,7 @@ public:
 	virtual void GetAllPossibleShaderFormats(TArray<FName>& OutFormats) const override
 	{
 		OutFormats.AddUnique(FName(TEXT("SF_WEBGPU_ES3_1")));
-		// UE59 REN-3: the desktop tier is cooked beside the mobile tier when the project targets it (TargetsDesktopTier), so a
+		// The desktop tier is cooked beside the mobile tier when the project targets it (TargetsDesktopTier), so a
 		// project without the setting targets exactly what it did before
 		if (TargetsDesktopTier())
 		{
@@ -129,9 +129,9 @@ public:
 
 	virtual bool UsesRayTracing() const override { return false; }
 	virtual ERayTracingRuntimeMode GetRayTracingMode() const override { return ERayTracingRuntimeMode::Disabled; }
-	// w177 draft: the desktop tier uses distance fields (Lumen's software tracing, DF shadows and AO); RenderUtils builds
+	// The desktop tier uses distance fields (Lumen's software tracing, DF shadows and AO); RenderUtils builds
 	// GDistanceFieldsPlatformMask from this for every shader platform of the target, so without it no DF shader compiles.
-	// UE59 REN-3: from the project setting (this moves ES3_1 shader keys, not their output: the DF mask is per target)
+	// From the project setting (this moves ES3_1 shader keys, not their output: the DF mask is per target)
 	virtual bool UsesDistanceFields() const override { return TargetsDesktopTier(); }
 
 private:

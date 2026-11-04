@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// web-lanes-0: the pipeline cache (lane B1). Split out of WebGPUCommands.cpp unchanged, with the cache moved out of the
+// The pipeline cache, split out of WebGPUCommands.cpp, with the cache moved out of the
 // executor state into this file.
 
 #include "WebGPUPipelines.h"
@@ -13,7 +13,7 @@
 
 using namespace UE::WebGPU;
 
-/** w163: render pipelines a draw is waiting for (skipped while they compile), and all such skipped draws (the loading cover
+/** Render pipelines a draw is waiting for (skipped while they compile), and all such skipped draws (the loading cover
  *  waits for the first; the game reports the second after the lift: no pop-in) */
 extern std::atomic<int32> GWantedRenderPipelines;
 extern std::atomic<int32> GDrawsSkippedPending;
@@ -74,7 +74,7 @@ namespace
 	}
 
 	/**
-	 * w177 (the desktop tier on WebGPU): D3D lets the pixel shader's inputs decide each varying's interpolation (UE's vertex
+	 * D3D lets the pixel shader's inputs decide each varying's interpolation (UE's vertex
 	 * shaders often write `noperspective` outputs that the pixel shader reads without it), while WebGPU rejects a pipeline
 	 * whose vertex output and fragment input differ ("interpolation type (Linear) ... different from ... (Perspective)"; the
 	 * deferred lights' pipelines failed). The vertex module, with each output's @interpolate made the pixel shader's for that
@@ -176,21 +176,21 @@ namespace
 		return Module;
 	}
 
-	/** w163 (Docs/Plans/browser-port.md P9): render pipelines compile with createRenderPipelineAsync, and a draw whose
+	/** Render pipelines compile with createRenderPipelineAsync, and a draw whose
 	 *  pipeline is still compiling is skipped (no bind groups, no wait), so a first use costs no frame time. The browser
 	 *  compiles a sync pipeline at the next submit, which made the loading cover's 1.7-5 s frames. */
 	TAutoConsoleVariable<int32> CVarAsyncPipelines(
 		TEXT("r.WebGPU.AsyncPipelines"), 1,
 		TEXT("1: create render pipelines asynchronously and skip their draws until they are ready (0: create at the first draw;")
-		TEXT(" -WebGPUSyncPipelines sets 0, the route for Shipping, which ignores cvar overrides). Default 1: the EMA A/B")
-		TEXT(" (w163, L4) cut the cold load's worst frame from 4.7-5.3 s to 1.2-1.3 s"),
+		TEXT(" -WebGPUSyncPipelines sets 0, the route for Shipping, which ignores cvar overrides). Default 1: the measured A/B")
+		TEXT(" cut the cold load's worst frame from 4.7-5.3 s to 1.2-1.3 s"),
 		ECVF_Default);
 
-	/** w163: compute pipelines a prewarm is still compiling (read only; the loading cover counts them). A dispatch that
+	/** Compute pipelines a prewarm is still compiling (read only; the loading cover counts them). A dispatch that
 	 *  comes first makes its pipeline synchronously */
 	int32 GPendingComputePipelines = 0;
 	/** The count itself: raised when a prewarm is queued (the game thread), so a bake that checks right after the queueing
-	 *  sees it before the executor ran the request (EMA w163-15b: the bake was queued 0.19 s after the prewarm, before the
+	 *  sees it before the executor ran the request (the bake was queued 0.19 s after the prewarm, before the
 	 *  executor counted it); the cvar mirrors it */
 	std::atomic<int32> GComputeInFlight{0};
 	void ComputeInFlight(int32 Delta) { GPendingComputePipelines = GComputeInFlight.fetch_add(Delta) + Delta; }
@@ -206,7 +206,7 @@ namespace
 		TEXT("Render pipelines being compiled asynchronously (r.WebGPU.AsyncPipelines)"),
 		ECVF_ReadOnly);
 
-	/** w163: render pipeline creation statistics, logged each time the async queue drains ("WebGPU pipelines: ...") */
+	/** Render pipeline creation statistics, logged each time the async queue drains ("WebGPU pipelines: ...") */
 	struct FPipelineStats
 	{
 		int32 Created = 0;          // render pipelines created, sync and async
@@ -278,7 +278,7 @@ namespace
 		return Cache;
 	}
 
-	/** w163 (Docs/Plans/web-startup-w163.md C3): a shader's content hash for the key, so a prewarmed pipeline and the draw
+	/** A shader's content hash for the key, so a prewarmed pipeline and the draw
 	 *  that later needs it meet (two RHI shaders with one hash are the same WGSL) */
 	uint32 ShaderKeyOf(FRHIShader* Shader)
 	{
@@ -312,7 +312,7 @@ namespace
 			E.texture.viewDimension = WGPUTextureViewDimension(Words[At + 7]);
 			E.texture.multisampled = Words[At + 8] != 0;
 			E.storageTexture.access = WGPUStorageTextureAccess(Words[At + 9]);
-			// A warm list recorded with texture-formats-tier1 names formats a device without it cannot store to (w174: Firefox
+			// A warm list recorded with texture-formats-tier1 names formats a device without it cannot store to (Firefox
 			// rejected the rg11b10ufloat layout of compute 348cd734): the stand-in the textures are made as
 			E.storageTexture.format = WGPUTextureFormat(Words[At + 10]);
 			if (!GWebGPU.bTier1Formats && E.storageTexture.format != WGPUTextureFormat_Undefined)
@@ -325,12 +325,12 @@ namespace
 		return Entries;
 	}
 
-	/** The -WebGPUSubmit levers make uniform bindings dynamic or static, so the layouts differ by lever set (w167): a
+	/** The -WebGPUSubmit levers make uniform bindings dynamic or static, so the layouts differ by lever set: a
 	 *  record names its set, and the game's driver replays only lines made under the current one */
 	const FString& LeverSet()
 	{
-		// w167: the layout set, not the raw list. Only bgcache changes the layouts (uniform bindings take dynamic offsets);
-		// the default set keeps the empty key the staged records carry. The raw list was read up to its first comma (EMA), so
+		// The layout set, not the raw list. Only bgcache changes the layouts (uniform bindings take dynamic offsets);
+		// the default set keeps the empty key the staged records carry. The raw list was read up to its first comma, so
 		// any explicit list keyed as "ring" and found no records: the prewarm was off in every explicit-list arm
 		static const FString Levers = SubmitLevers().bBindGroupCache ? FString() : FString(TEXT("nobgcache"));
 		return Levers;
@@ -361,7 +361,7 @@ namespace
 	}
 
 	/** The pipeline's full description as one JSON line: what the game needs to recreate it (WebGPUPipelinePrewarm.h) */
-	/** UE59 R5: set by WebGPUPrewarmRenderPipeline around its FindOrCreateRenderPipeline call (executor only) */
+	/** Set by WebGPUPrewarmRenderPipeline around its FindOrCreateRenderPipeline call (executor only) */
 	bool GInRenderPrewarm = false;
 	/** Set with GInRenderPrewarm for an entry with unbound layouts (FWebGPUPrewarmDesc::bUnboundLayouts; executor only) */
 	bool GInUnboundPrewarm = false;
@@ -428,7 +428,7 @@ namespace
 			}
 			Line += TEXT("]");
 		}
-		// UE59 R5 (review R2 sm5-l43 #1): each stage's storage texture formats, which pick the module variant
+		// Each stage's storage texture formats, which pick the module variant
 		Line += TEXT("],\"storage\":[");
 		for (int32 Stage = 0; Stage < 2; ++Stage)
 		{
@@ -493,8 +493,8 @@ namespace
 		return Desc;
 	}
 
-	/** w163: -WebGPUPipelineTimes, one line per async pipeline when its callback arrives: what it is (render: the vertex and
-	 *  pixel entry points; compute: the entry point), when it was asked for and how long it took (EMA w163-23b: whole launches
+	/** -WebGPUPipelineTimes, one line per async pipeline when its callback arrives: what it is (render: the vertex and
+	 *  pixel entry points; compute: the entry point), when it was asked for and how long it took (whole launches
 	 *  where every warm-cache pipeline took 3x longer) */
 	bool PipelineTimes()
 	{
@@ -803,21 +803,21 @@ namespace UE::WebGPU
 		WGPUIndexFormat StripIndexFormat)
 	{
 		FExecState& S = Exec();
-		// The large-game web port R2 (W3's c2-28-wasm: "strip primitive topology but a strip index format of Undefined", 19 pipelines unusable
+		// ("strip primitive topology but a strip index format of Undefined", 19 pipelines unusable
 		// for their indexed draws): a strip pipeline drawn indexed names the index format, which is part of its key
 		if (Init.PrimitiveType != PT_TriangleStrip)
 		{
 			StripIndexFormat = WGPUIndexFormat_Undefined;
 		}
 		// Pipeline key: the initializer's shaders and states, the pass formats and the layout signatures (A.5). States are
-		// keyed by content, not by object: some callers create an equal state each frame (w163-5: 522 of a cold load's 608
+		// keyed by content, not by object: some callers create an equal state each frame (522 of a cold load's 608
 		// pipelines came from one draw whose state objects changed every frame or two)
 		const uint32 StateHashes[4] = {
 			Init.BoundShaderState.VertexDeclarationRHI ? static_cast<FWebGPUVertexDeclaration*>(Init.BoundShaderState.VertexDeclarationRHI)->Hash : 0u,
 			Init.BlendState ? static_cast<FWebGPUBlendState*>(Init.BlendState)->Hash : 0u,
 			Init.RasterizerState ? static_cast<FWebGPURasterizerState*>(Init.RasterizerState)->Hash : 0u,
 			Init.DepthStencilState ? static_cast<FWebGPUDepthStencilState*>(Init.DepthStencilState)->Hash : 0u };
-		// w167 (pipekey, fill-35: the key's CRCs were ~45 ms of a 10 s main-thread window): the key inputs of the last draw by
+		// The key inputs of the last draw by
 		// content (the shaders' hashes, not their objects, whose addresses can be reused), and its key when they match
 		struct FKeyInputs
 		{
@@ -848,7 +848,7 @@ namespace UE::WebGPU
 		}
 		else
 		{
-			// w163 (C3): the shaders by content hash, not by RHI object, so a prewarmed pipeline is found by its draw
+			// The shaders by content hash, not by RHI object, so a prewarmed pipeline is found by its draw
 			const uint32 ShaderKeys[2] = { ShaderKeyOf(Init.BoundShaderState.VertexShaderRHI), ShaderKeyOf(Init.BoundShaderState.PixelShaderRHI) };
 			Key = FCrc::MemCrc32(ShaderKeys, sizeof(ShaderKeys));
 			Key = FCrc::MemCrc32(StateHashes, sizeof(StateHashes), Key);
@@ -999,15 +999,15 @@ namespace UE::WebGPU
 
 			WGPURenderPipelineDescriptor Desc = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
 			Desc.layout = PipelineLayout;
-			// WEB-11 (the large-game web port fc3e1a8's case: a noperspective screen vertex shader with a perspective pixel shader on the mobile tier,
-			// E2's AthenaTestBed): both tiers take the pixel shader's interpolation, as D3D linkage does; The large-game web port's text replacement
+			// (A noperspective screen vertex shader with a perspective pixel shader on the mobile tier.)
+			// Both tiers take the pixel shader's interpolation, as D3D linkage does; a text replacement
 			// (linear dropped in every module) is not taken. A pair that already matches keeps the base module.
 			Desc.vertex.module = VertexModuleMatching(VS, PS);
 			Desc.vertex.entryPoint = WGPUStringView{ *VS->EntryPoint, size_t(VS->EntryPoint.Len()) };
 			Desc.vertex.bufferCount = NumBuffers;
 			Desc.vertex.buffers = Buffers.GetData();
 			Desc.primitive.topology = Topology(Init.PrimitiveType);
-			Desc.primitive.stripIndexFormat = StripIndexFormat;   // The large-game web port R2
+			Desc.primitive.stripIndexFormat = StripIndexFormat;
 			Desc.primitive.frontFace = WGPUFrontFace_CCW; // as D3D12 (FrontCounterClockwise): WebGPU's NDC has y up, no flip
 			Desc.primitive.cullMode = WGPUCullMode_None;
 			if (Raster)
@@ -1093,7 +1093,7 @@ namespace UE::WebGPU
 			WGPUFragmentState Fragment = WGPU_FRAGMENT_STATE_INIT;
 			if (PS && PS->ModuleNow())
 			{
-				// QA-0040: the variant for the bound storage formats, as compute pipelines take it: a pixel shader's
+				// the variant for the bound storage formats, as compute pipelines take it: a pixel shader's
 				// storage texture declared with DXC's guess (r32uint, r32float) against an R8Uint or R8Unorm one failed the pipeline
 				// ("The layout's binding format ... doesn't match the shader's binding format")
 				Fragment.module = ModuleFor(PS, Groups[1]);
@@ -1170,7 +1170,7 @@ namespace UE::WebGPU
 						const double Ms = (NowS - StartedS) * 1000.0;
 						if (Recording())
 						{
-							// w163: each pipeline's request-to-callback time, so a prewarm can start the slowest first
+							// Each pipeline's request-to-callback time, so a prewarm can start the slowest first
 							FString Line = FString::Printf(TEXT("{\"compiled\":%u,\"ms\":%.1f}"), uint32(uintptr_t(User1)), Ms);
 							FScopeLock Lock(&PipelineRecord().Lock);
 							PipelineRecord().Lines.Add(MoveTemp(Line));
@@ -1203,7 +1203,7 @@ namespace UE::WebGPU
 					}
 					if (Entry && Entry->bPending && Entry->bPrewarm)
 					{
-						// UE59 R5 (review R2 sm5-l43 #1): a prewarmed pipeline that failed (a list from another build, a storage format
+						// A prewarmed pipeline that failed (a list from another build, a storage format
 						// the record lacks) leaves the cache, so the draw that needs it builds its own with its real bindings
 						Pipelines().Remove(uint32(uintptr_t(User1)));
 						Entry = nullptr;
@@ -1221,7 +1221,7 @@ namespace UE::WebGPU
 			}
 			else
 			{
-				// The large-game web port E2: a pipeline Dawn rejects names its shaders in the error line
+				// A pipeline Dawn rejects names its shaders in the error line
 				auto ShaderName = [](FWebGPUShaderData* Shader) -> FString
 				{
 					if (!Shader) { return TEXT("none"); }
@@ -1299,7 +1299,7 @@ namespace UE::WebGPU
 
 	FCachedPipeline* FindOrCreateComputePipeline(FWebGPUShaderData* CS, const FStageGroup& Group)
 	{
-		// w163 (w167's review): by the shader's content hash, as render pipelines; a module address can be reused after a GC
+		// By the shader's content hash, as render pipelines; a module address can be reused after a GC
 		const uint32 Key = ComputeKey(CS, Group);
 		FCachedPipeline* Cached = Pipelines().Find(Key);
 		if (Cached && Cached->bPending && !Cached->Compute)
@@ -1336,8 +1336,8 @@ namespace UE::WebGPU
 	}
 }
 
-// w163 (Docs/Plans/web-startup-w163.md C3): the prewarm and record entry points the game's Wasm driver calls
-// (ExcavatorDemolition, Web/DemolitionPipelinePrewarm.cpp)
+// The prewarm and record entry points the game's Wasm driver calls
+// (a game's own prewarm list)
 void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 {
 	++GPrewarmQueued;
@@ -1368,13 +1368,13 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 		// the static uniform buffers: a prewarm that waited for a slot starts mid-frame, where the last pass's are still set.
 		// About twenty pass uniform buffers share the SceneTextures slot, so the one there can be another pass's, whose resource
 		// at this shader's index is of another type (a storage texture binding called through such a resource as a texture)
-		BumpBindings();   // w167 (stageskip)
+		BumpBindings();   // stage skip
 		FStageBindings Saved[2] = { MoveTemp(S.Stages[0]), MoveTemp(S.Stages[1]) };
 		TArray<TRefCountPtr<FRHIUniformBuffer>> SavedStatic = MoveTemp(S.StaticUniformBuffers);
 		S.Stages[0] = FStageBindings();
 		S.Stages[1] = FStageBindings();
 		FStageGroup Groups[2];
-		// w177: signatures only; a layout is made below for the stage group that is used (an unbound one can hold a storage
+		// Signatures only; a layout is made below for the stage group that is used (an unbound one can hold a storage
 		// texture without a format, which the browser rejects: three pageerrors a load from the SM5 list's lines of one pixel
 		// shader, whose storage bindings 4-6 are r32uint and r8uint when bound)
 		TArray<WGPUBindGroupLayoutEntry> UnboundEntries[2];
@@ -1388,7 +1388,7 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 			++GPrewarmSkipped;   // over the device's storage buffer limit: its draws are skipped too
 			return;
 		}
-		// w177 (w163's review): the layouts made here are labelled with their shader's entry point, as BuildStageGroup's are
+		// The layouts made here are labelled with their shader's entry point, as BuildStageGroup's are
 		auto StageEntryPoint = [&](int32 Stage) { const FWebGPUShaderData* Data = Stage ? PSData : VSData; return Data ? FAnsiStringView(Data->EntryPoint) : FAnsiStringView(); };
 		// An entry with unbound layouts (a PSO cache entry): each stage's layout is the one its shader gives with nothing bound.
 		// A storage texture's format comes only from what is bound (the unbound layout has none, which the browser rejects), so
@@ -1454,7 +1454,7 @@ void WebGPUPrewarmRenderPipeline(const FWebGPUPrewarmDesc& Desc)
 		for (uint32 Format : Desc.ColorFormats) { S.ColorFormats.Add(WGPUTextureFormat(Format)); }
 		S.DepthFormat = WGPUTextureFormat(Desc.DepthFormat);
 		S.SampleCount = Desc.SampleCount;
-		// UE59 R5 (review R2 sm5-l43 #1): the recorded storage formats pick the module variants, as the draw's bindings will
+		// The recorded storage formats pick the module variants, as the draw's bindings will
 		for (int32 Stage = 0; Stage < 2; ++Stage)
 		{
 			for (const TPair<uint32, uint32>& Pair : Desc.StorageFormats[Stage])

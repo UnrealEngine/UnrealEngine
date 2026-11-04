@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w167 (Docs/Plans/browser-lanes.md A2): draw submission counters (WebGPUStats.h).
+// Draw submission counters (WebGPUStats.h).
 
 #include "WebGPUStats.h"
 #include "WebGPUQueries.h"
@@ -49,7 +49,7 @@ namespace UE::WebGPU
 	{
 		if (Enabled())
 		{
-			GPassArgBuffers.Add(ArgsBuffer);   // (DrawsIndirect is counted at the draw: w177 cpmerge)
+			GPassArgBuffers.Add(ArgsBuffer);   // DrawsIndirect is counted at the draw
 		}
 	}
 
@@ -138,7 +138,7 @@ namespace UE::WebGPU
 	void FSubmitStats::OnSubmitted()
 	{
 		Add(EStat::Submits);
-		// w167: distinct buffers and views this submission used (Dawn tracks and validates each at submit)
+		// Distinct buffers and views this submission used (Dawn tracks and validates each at submit)
 		const uint64 Distinct = uint64(GSubmitResources.Num());
 		uint64 ViewWeight = 0, TextureWeight = 0;
 		for (const void* Handle : GSubmitResources)
@@ -210,7 +210,7 @@ namespace UE::WebGPU
 		}
 		if (Frame < LastReportFrame || Frame - LastReportFrame > 1000000)
 		{
-			LastReportFrame = Frame;   // w167: the frame counter restarts (shutdown sets it to ~0)
+			LastReportFrame = Frame;   // The frame counter restarts (shutdown sets it to ~0)
 			return;
 		}
 		const uint32 Frames = Frame - LastReportFrame;

@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE59 WEB-9: the engine side of the page contract (PLAN.md 2.10; POL-2 extends it, POL-10 adds the boot phases).
+// The engine side of the page contract (Docs/PageContract.md), including the boot phases.
 //
 // Events the page receives (window.dispatchEvent), all present in Shipping:
 //   ue-first-frame   the first frame presented after the startup level loaded (old name: ue-engine-ready)

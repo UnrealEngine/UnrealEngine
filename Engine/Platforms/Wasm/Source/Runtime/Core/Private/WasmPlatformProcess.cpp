@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.2): process functions on Wasm.
+// Process functions on Wasm.
 // Layout under WasmFS (mounted by WasmStartup.cpp before main runs UE): the staged build's root is "/", so the base
 // directory is /<Project>/Binaries/Wasm/ and RootDir resolves to "/". Saved data lives in /<Project>/Saved (OPFS).
 
@@ -232,7 +232,7 @@ bool FWasmPlatformProcess::IsProcRunning(FProcHandle& ProcessHandle)
 
 namespace
 {
-	// UE 5.9 (page's request, A7): open the URL in a new tab from the browser's main thread. A browser allows window.open only
+	// Open the URL in a new tab from the browser's main thread. A browser allows window.open only
 	// with the page's transient user activation (Chrome: about 5 s after a click or key press), which the game's click on a
 	// button gives, so the call is made synchronously on the main thread while that activation lasts. When the browser blocks
 	// the tab (window.open returns null), the page gets a `ue-open-url` event with { url, blocked: true } and shows its own

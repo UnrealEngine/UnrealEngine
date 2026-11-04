@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P5.3): main() for Wasm. With -sPROXY_TO_PTHREAD, main() runs on a pthread, so the engine
+// Main() for Wasm. With -sPROXY_TO_PTHREAD, main() runs on a pthread, so the engine
 // loop (GuardedMain) runs to its end there as on Linux (Launch/Private/Unix/LaunchUnix.cpp through CommonUnixMain); the browser
 // main thread stays free for WebGPU, input and audio.
 
@@ -14,7 +14,7 @@ extern int32 GuardedMain(const TCHAR* CmdLine);
 
 int main(int ArgC, char* ArgV[])
 {
-	// The large-game web port E1 (E5's ensure at ThreadingBase.cpp:202): static initialization ran on the browser main thread, which keeps the
+	// Static initialization ran on the browser main thread, which keeps the
 	// EStaticInit task tag and is the static thread, so IsInGameThread() there said yes (IsRunningDuringStaticInit) while its
 	// thread id said no. The game thread is this pthread: the browser main thread (the WebGPU executor) is no game thread.
 	emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
