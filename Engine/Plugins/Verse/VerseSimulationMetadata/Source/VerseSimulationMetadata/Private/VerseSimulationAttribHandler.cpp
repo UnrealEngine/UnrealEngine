@@ -1710,7 +1710,7 @@ bool FVerseSimulationAttribHandler::ProcessAttribute(const CAttributeValue& Payl
 		else if (FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(UeProperty))
 		{
 			FProperty* ValueProperty = OptionalProperty->GetValueProperty();
-			FDataDefinition ValueDataDefinition{ValueProperty, Definition.Kind, (bool)Definition.bIsAccessibleFromEngineGameplay, (bool)Definition.bHasNativeRepresentation, Definition.AccessSpecifier};
+			FDataDefinition ValueDataDefinition{ValueProperty, Definition.Kind, (bool)Definition.bIsAccessibleFromEngineGameplay, (bool)Definition.bHasNativeRepresentation, (bool)Definition.bCanAccessEpicInternal, Definition.AccessSpecifier};
 			bResult = ProcessAttribute(Payload, ValueDataDefinition, OutErrorMessages);
 		}
 		else if (ClassPayload.ClassType->TypeName == Attribute_EditableTextBox)
@@ -1853,11 +1853,13 @@ bool FVerseSimulationAttribHandler::ProcessAttribute(const CAttributeValue& Payl
 		{
 			// Recorded as property metadata for the Verse property validator; nothing else reads it. The checks keep the attribute
 			// on engine-owned storage that no editor UI exposes; an editable field opts out with EditorIgnoreAccessSpecifiers instead.
-			// Besides native fields, the generated getter/setter shadow vars of reflected assets qualify: they live in the Assets
-			// package the manifest generator writes, never in authored Verse.
-			if (!Definition.bHasNativeRepresentation && !IsReflectedAssetProperty(UeProperty))
+			// Besides native fields, two kinds of non-native field qualify: the generated getter/setter shadow vars of reflected
+			// assets, which live in the Assets package the manifest generator writes, and fields declared in a scope the compiler
+			// lets reference epic_internal definitions (an Epic-authored or InternalUser package), which covers the Verse-authored
+			// device digests and the Verse-implemented members of native classes. Creator-authored classes never do.
+			if (!Definition.bHasNativeRepresentation && !IsReflectedAssetProperty(UeProperty) && !Definition.bCanAccessEpicInternal)
 			{
-				OutErrorMessages.Add(TEXT("validator ignore access specifiers attribute is only supported on verse native fields and on generated reflected asset fields"));
+				OutErrorMessages.Add(TEXT("validator ignore access specifiers attribute is only supported on native fields, generated reflected asset fields and fields of Epic-authored classes"));
 				return false;
 			}
 			const TOptional<EVerseAccessLevel> AccessLevel = Definition.AccessSpecifier.GetAccess();

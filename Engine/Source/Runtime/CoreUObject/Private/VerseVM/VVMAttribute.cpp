@@ -141,7 +141,7 @@ void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, V
 	InvokeAttributeHandler(Context, AttributeValue, OutErrors, FClassDefinition(Struct, Class.IsNativeBound()));
 }
 
-void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, VArchetype::VEntry& Entry, FProperty* Property, TArray<FString>& OutErrors)
+void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, VArchetype::VEntry& Entry, FProperty* Property, bool bCanAccessEpicInternal, TArray<FString>& OutErrors)
 {
 	FDataDefinition::EKind DataDefinitionKind = EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::Var) ? FDataDefinition::EKind::Variable : FDataDefinition::EKind::Constant;
 
@@ -169,7 +169,7 @@ void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, V
 			}
 		}
 	}
-	FDataDefinition VerseDefinition(Property, DataDefinitionKind, bIsAccessibleFromEngineGameplay, bHasNativeRepresentation, AccessSpec);
+	FDataDefinition VerseDefinition(Property, DataDefinitionKind, bIsAccessibleFromEngineGameplay, bHasNativeRepresentation, bCanAccessEpicInternal, AccessSpec);
 	InvokeAttributeHandler(Context, AttributeValue, OutErrors, VerseDefinition);
 }
 

@@ -89,7 +89,7 @@ TSharedPtr<FDataDefinition> CustomAttributes::MakeVerseDefinition(const uLang::C
 		}
 	}
 
-	return MakeShared<FDataDefinition>(UeProperty, Kind, Definition->DerivedAccessLevel()._Kind == SAccessLevel::EKind::Public, Definition->IsNative(),	MoveTemp(AccessSpecifier));
+	return MakeShared<FDataDefinition>(UeProperty, Kind, Definition->DerivedAccessLevel()._Kind == SAccessLevel::EKind::Public, Definition->IsNative(), Definition->_EnclosingScope.CanAccessEpicInternal(), MoveTemp(AccessSpecifier));
 }
 
 TSharedPtr<FFunctionDefinition> CustomAttributes::MakeVerseDefinition(const uLang::CDefinition* Definition, UFunction* UeFunction)

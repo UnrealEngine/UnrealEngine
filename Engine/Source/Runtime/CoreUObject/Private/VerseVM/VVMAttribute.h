@@ -21,7 +21,7 @@ class FDefinition;
 class ICustomAttributeHandler;
 
 AUTORTFM_DISABLE void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, VClass& Class, UStruct* Struct, TArray<FString>& OutErrors);
-AUTORTFM_DISABLE void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, VArchetype::VEntry& Entry, FProperty* Property, TArray<FString>& OutErrors);
+AUTORTFM_DISABLE void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, VArchetype::VEntry& Entry, FProperty* Property, bool bCanAccessEpicInternal, TArray<FString>& OutErrors);
 
 };     // namespace Verse
 #endif // WITH_VERSE_VM

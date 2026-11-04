@@ -1277,11 +1277,18 @@ FOpResult VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 			InvokeAttributeHandler(Context, AttributeValue.Follow(), *this, NativeStruct, Errors);
 		}
 	}
+	// The fields share the class scope, whose epic_internal access verdict the code generator stamped on the constructor
+	// procedure. A native-bound class runs a VNativeProcedure instead and gets no verdict.
+	bool bCanAccessEpicInternal = false;
+	if (VProcedure* ConstructorProcedure = GetConstructor().Procedure.Get().DynamicCast<VProcedure>())
+	{
+		bCanAccessEpicInternal = ConstructorProcedure->CanAccessEpicInternal();
+	}
 	for (FPropertyAttributes& Entry : PropertyAttributes)
 	{
 		for (VValue AttributeValue : Entry.AttributeValues)
 		{
-			InvokeAttributeHandler(Context, AttributeValue.Follow(), *Entry.Entry, Entry.Property, Errors);
+			InvokeAttributeHandler(Context, AttributeValue.Follow(), *Entry.Entry, Entry.Property, bCanAccessEpicInternal, Errors);
 		}
 	}
 	if (!PropertyAttributes.IsEmpty())

@@ -169,11 +169,12 @@ struct FDataDefinition
 		Variable,
 	};
 
-	FDataDefinition(FProperty* InProperty, EKind InKind, bool bInIsAccessibleFromEngineGameplay, bool bInHasNativeRepresentation, FVerseAccessSpecifier InAccessSpecifier)
+	FDataDefinition(FProperty* InProperty, EKind InKind, bool bInIsAccessibleFromEngineGameplay, bool bInHasNativeRepresentation, bool bInCanAccessEpicInternal, FVerseAccessSpecifier InAccessSpecifier)
 		: UeProperty(InProperty)
 		, Kind(InKind)
 		, bIsAccessibleFromEngineGameplay(bInIsAccessibleFromEngineGameplay)
 		, bHasNativeRepresentation(bInHasNativeRepresentation)
+		, bCanAccessEpicInternal(bInCanAccessEpicInternal)
 		, AccessSpecifier(MoveTemp(InAccessSpecifier))
 	{
 	}
@@ -185,6 +186,9 @@ struct FDataDefinition
 
 	uint8 bIsAccessibleFromEngineGameplay : 1;
 	uint8 bHasNativeRepresentation : 1;
+
+	/** True when the declaring scope may reference epic_internal definitions: an Epic-authored package or one with VerseScope InternalUser. */
+	uint8 bCanAccessEpicInternal : 1;
 
 	/** Verse access specifier declared on this field. */
 	FVerseAccessSpecifier AccessSpecifier;
