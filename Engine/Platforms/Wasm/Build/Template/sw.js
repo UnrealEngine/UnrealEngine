@@ -69,6 +69,13 @@ async function claimUnlessBypassed(source) {
 // the desktop tier it names it here, and those files start their whole-file loads before the engine reads them. A mobile
 // pick posts nothing, so mobile players still fetch none of them
 const isDesktopTierFile = (url) => /[-_.]S[FP]_WEBGPU_SM5(?:[-_.]|$)/i.test(url.split('/').pop()) && !/\/Content\/Paks\//.test(url);
+// Only the files the engine reads during its start are prefetched: the global shader map, the global shader library and the
+// pipeline prewarm list (Lyra: 3 of 14 loose files, 44 of 55 MB). The project's chunk libraries and the cook's shader type
+// and asset info files are not read on the way to the first frame; a read of one still loads it whole (fill) when it comes.
+// The other 11 files loading alongside the start-up containers made the desktop tier's ready line 0.4 s later unshaped; the
+// start files are still prefetched as early as before, since the global library is on the engine's critical path (waiting
+// for the start-up containers before loading them put the ready line 1.3 s later at 300 Mbit/s)
+const isDesktopTierBootFile = (url) => /^(?:GlobalShaderCache-|ShaderArchive-Global-|PipelinePrewarm-)/i.test(url.split('/').pop());
 async function prefetchTier(clientId, tier) {
   if (tier !== 'desktop') return;
   const map = await manifestFor(clientId);
@@ -80,8 +87,10 @@ async function prefetchTier(clientId, tier) {
     post({ type: 'log', text: `SW TIER desktop waits for ${code.length} code loads` });
     await Promise.all(code);
   }
-  const files = [...map.entries()].filter(([url, entry]) => isDesktopTierFile(url) && cacheable(url, entry));
-  post({ type: 'log', text: `SW TIER desktop: ${files.length} loose files (${files.map(([url]) => url.split('/').pop()).join(', ')})` });
+  const tierFiles = [...map.entries()].filter(([url]) => isDesktopTierFile(url));
+  const files = tierFiles.filter(([url, entry]) => isDesktopTierBootFile(url) && cacheable(url, entry));
+  post({ type: 'log', text: `SW TIER desktop: ${files.length} loose files (${files.map(([url]) => url.split('/').pop()).join(', ')}); ` +
+    `${tierFiles.length - files.length} more load when read` });
   await Promise.all(files.map(async ([url, entry]) => { if (await fits(entry.size)) await fill(url, entry); }));
 }
 
