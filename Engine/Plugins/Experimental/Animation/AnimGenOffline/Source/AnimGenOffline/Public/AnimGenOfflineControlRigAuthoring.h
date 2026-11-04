@@ -1,0 +1,132 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Misc/Optional.h"
+
+#include "Containers/Array.h"
+#include "Misc/FrameNumber.h"
+#include "Misc/FrameTime.h"
+#include "Math/Transform.h"
+#include "UObject/WeakObjectPtr.h"
+#include "Templates/UniquePtr.h"
+
+class ISequencer;
+class UObject;
+class UControlRig;
+class URigHierarchy;
+class USkeletalMesh;
+class UAnimGenOfflineGeneratorSection;
+class UMovieSceneControlRigParameterTrack;
+class UMovieSceneTrack;
+struct FGuid;
+struct FSoftObjectPath;
+class FText;
+
+namespace UE::AnimGenOffline
+{
+	// Reuse between generated-pose previews while the rig, mesh, binding, and topology remain unchanged.
+	struct ANIMGENOFFLINE_API FControlRigPoseImportState
+	{
+		bool IsValid(const UControlRig& Rig, const USkeletalMesh& SkeletalMesh) const;
+
+		TWeakObjectPtr<const UControlRig> ControlRig;
+		TWeakObjectPtr<const USkeletalMesh> Mesh;
+		TWeakObjectPtr<const URigHierarchy> Hierarchy;
+		TWeakObjectPtr<UObject> BoundObject;
+		uint32 TopologyVersion = 0;
+	};
+
+	enum class EControlRigPoseSource : uint8
+	{
+		Authored,
+		Generated,
+		Current
+	};
+
+	// Temporary sampling overrides restore evaluation and the playhead without transacting authoring data.
+	class ANIMGENOFFLINE_API FScopedControlRigPoseSource
+	{
+	public:
+		FScopedControlRigPoseSource(ISequencer& InSequencer, const FGuid& Binding, EControlRigPoseSource Source);
+		~FScopedControlRigPoseSource();
+		FScopedControlRigPoseSource(const FScopedControlRigPoseSource&) = delete;
+		FScopedControlRigPoseSource& operator=(const FScopedControlRigPoseSource&) = delete;
+
+	private:
+		struct FTrackState
+		{
+			TWeakObjectPtr<UMovieSceneTrack> Track;
+			bool bDisabled = false;
+			bool bLocallyDisabled = false;
+		};
+
+		ISequencer& Sequencer;
+		FFrameTime OriginalTime;
+		TArray<FTrackState, TInlineAllocator<4>> Tracks;
+	};
+
+	// Reads loaded rig metadata on the game thread and optionally compares copied hierarchy data on a worker.
+	class ANIMGENOFFLINE_API FAnimGenOfflineControlRigCompatibilityValidator
+	{
+	public:
+		FAnimGenOfflineControlRigCompatibilityValidator(UObject& LoadedRigAsset, USkeletalMesh& Mesh, bool bRunAsync = false);
+		~FAnimGenOfflineControlRigCompatibilityValidator();
+		/** Bounds game-thread work by count and time, checking the time limit every 32 operations. */
+		void Tick(int32 MaximumOperations = MAX_int32, double MaximumSeconds = 0.001);
+		/** Allows reuse only for the same loaded rig asset and mesh. */
+		bool MatchesInputs(const UObject& LoadedRigAsset, const USkeletalMesh& Mesh) const;
+		void Cancel();
+		bool IsComplete() const;
+		bool IsSuccessful() const;
+		bool IsMetadataUnavailable() const;
+		/** True when observed inputs changed after validation started. */
+		bool IsInvalidated() const;
+		/** Unset results indicate that the relevant metadata has not been verified. */
+		TOptional<bool> GetBackwardsSolveSupport() const;
+		TOptional<bool> GetHierarchyCompatibility() const;
+		const FText& GetError() const;
+
+	private:
+		struct FImplementation;
+		TUniquePtr<FImplementation> Implementation;
+	};
+
+	class ANIMGENOFFLINE_API FAnimGenOfflineControlRigAuthoring
+	{
+	public:
+		static UMovieSceneControlRigParameterTrack* FindTrack(ISequencer& Sequencer, const FGuid& Binding);
+		// Finds an existing rig on a generated character without changing its authoring association.
+		static UMovieSceneControlRigParameterTrack* FindAvailableTrack(ISequencer& Sequencer, const FGuid& Binding);
+		static bool IsManagedTrack(const UMovieSceneControlRigParameterTrack* Track);
+		static bool OwnsTrack(const UMovieSceneControlRigParameterTrack* Track);
+		static bool IsPoseTrack(const UMovieSceneControlRigParameterTrack* Track);
+		static bool IsChangingEvaluation();
+		static bool IsEditing(ISequencer& Sequencer, const FGuid& Binding);
+		static bool IsEditingGeneratedPose(ISequencer& Sequencer, const FGuid& Binding);
+		static bool BeginGeneratedPoseEdit(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section, FText& OutError);
+		static void FinishGeneratedPoseEdit(ISequencer& Sequencer, const FGuid& Binding);
+		static void UpdateGeneratedPoseEdit(ISequencer& Sequencer, const FGuid& Binding);
+		static bool UpdateGeneratedPoseControls(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section,
+			TArray<FTransform>& PoseScratch, FText& OutError, FControlRigPoseImportState& ImportState);
+		static uint64 GetModeSerial(ISequencer& Sequencer, const FGuid& Binding);
+
+		// Switches the pose and actor transform sources without changing authored keys, defaults, or section activation.
+		static bool SetEditing(ISequencer& Sequencer, const FGuid& Binding, bool bEditing);
+		static bool ValidateRigForMesh(const FSoftObjectPath& RigPath, USkeletalMesh& Mesh, FText& OutError);
+		static bool AdoptTrack(ISequencer& Sequencer, const FGuid& Binding, UMovieSceneControlRigParameterTrack& Track, FText& OutError);
+		// Compatibility checks are optional when accepting an explicitly selected or already resolved character rig.
+		static bool Setup(ISequencer& Sequencer, const FGuid& Binding, const FSoftObjectPath& RigPath,
+			FText& OutError, bool bReplaceEmptyRigTracks = false, bool bValidateCompatibility = true);
+		static bool KeyGeneratedPoses(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section,
+			TConstArrayView<FFrameNumber> Ticks, bool bOnlyUnkeyedFrames, FText& OutError);
+		static bool AddKeyFromGeneratedPose(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section, FText& OutError,
+			bool bBeginEditing = false);
+		static void CompleteGeneration(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section,
+			bool bViewResult, uint64 ExpectedModeSerial);
+
+	private:
+		static bool AssociateExistingTrack(ISequencer& Sequencer, const FGuid& Binding);
+		static bool SetEditingInternal(ISequencer& Sequencer, const FGuid& Binding, bool bEditing, bool bTransact);
+	};
+}

@@ -1229,6 +1229,44 @@ struct FRigUnit_DrawDebugRegularPolygon : public FRigUnit_DrawDebugLibraryBase
 	int32 Sides = 11;
 };
 
+// Debug Draw a foot outline on the XY axis
+USTRUCT(meta = (DisplayName = "Draw Debug Foot"))
+struct FRigUnit_DrawDebugFoot : public FRigUnit_DrawDebugLibraryBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// Debug Drawer
+	UPROPERTY(meta = (Input))
+	FDebugDrawer Drawer;
+
+	// Draw Location
+	UPROPERTY(meta = (Input))
+	FVector Location = FVector::ZeroVector;
+
+	// Draw Rotation
+	UPROPERTY(meta = (Input))
+	FRotator Rotation = FRotator::ZeroRotator;
+
+	// Line Style
+	UPROPERTY(meta = (Input))
+	FDrawDebugLineStyle LineStyle;
+
+	// If to use depth testing while drawing
+	UPROPERTY(meta = (Input))
+	bool bDepthTest = true;
+
+	// Scale multiplier for the foot outline. The outline is in centimeters so 1.0 is life sized.
+	UPROPERTY(meta = (Input))
+	float Scale = 1.0f;
+
+	// Mirror the outline across the forward axis to draw the other foot
+	UPROPERTY(meta = (Input))
+	bool bMirror = false;
+};
+
 // Debug Draw a check mark on the XY axis
 USTRUCT(meta = (DisplayName = "Draw Debug Check Mark"))
 struct FRigUnit_DrawDebugCheckMark : public FRigUnit_DrawDebugLibraryBase
