@@ -161,6 +161,29 @@ public:
 
 	TUniformBufferRef<FSkyAtmosphereInternalCommonParameters>& GetInternalCommonParametersUniformBuffer() { return InternalCommonParametersUniformBuffer; }
 
+	/**
+	 * Scale the SkyView and aerial perspective LUTs are pre-exposed with, instead of the view pre-exposure, so that they do not depend on eye adaptation.
+	 * Only keeps the LUT values in a good half float range: it loosely follows the view pre-exposure and is undone when sampling the LUTs.
+	 */
+	float LUTPreExposure = 1.0f;
+	/** LUTPreExposure for the next scene renderer, 0 when unchanged. It must stay constant for a whole scene renderer, e.g. reflection capture views sample LUTs generated earlier. */
+	float PendingLUTPreExposure = 0.0f;
+
+	/** Called before a scene renderer sets up any view uniform buffer. */
+	void ApplyPendingLUTPreExposure()
+	{
+		if (PendingLUTPreExposure > 0.0f)
+		{
+			LUTPreExposure = PendingLUTPreExposure;
+			PendingLUTPreExposure = 0.0f;
+		}
+	}
+
+	/** Hash of the inputs of the real time sky light capture LUTs stored on the scene, 0 when they must be regenerated. */
+	uint32 RealTimeReflectionCaptureLUTsKey = 0;
+	/** Hash of the inputs of the distant sky light LUT, 0 when it must be regenerated. */
+	uint32 DistantSkyLightLutKey = 0;
+
 private:
 
 	FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy = nullptr;

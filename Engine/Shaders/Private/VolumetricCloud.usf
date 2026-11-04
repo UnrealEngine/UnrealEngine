@@ -425,7 +425,7 @@ ParticipatingMediaPhaseContext SetupParticipatingMediaPhaseContext(float BasePha
 		o,\
 		ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm,\
 		ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv,\
-		ResolvedView.OneOverPreExposure,\
+		ResolvedView.SkyAtmosphereLUTOneOverPreExposure,\
 		f);\
 
 void MainCommon(in FMaterialPixelParameters MaterialParameters, in float4 SvPosition, 

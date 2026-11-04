@@ -59,7 +59,7 @@ float4 EvaluateVolumetric(float3 WorldPosition, float SceneDepth)
 			View.SkyAtmosphereAerialPerspectiveStartDepthKm,
 			View.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm,
 			View.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv,
-			View.OneOverPreExposure, 
+			View.SkyAtmosphereLUTOneOverPreExposure, 
 			Fogging);
 	}
 

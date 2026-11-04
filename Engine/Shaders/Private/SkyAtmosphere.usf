@@ -312,6 +312,17 @@ float3 GetSkyCameraTranslatedWorldOriginParameter()
 
 #endif // PERMUTATION_REALTIME_REFLECTION_LUT
 
+#if VIEWDATA_AVAILABLE
+// The SkyView and aerial perspective LUTs are pre-exposed with a stable scale instead of the view pre-exposure, see FSkyAtmosphereRenderSceneInfo::LUTPreExposure
+#define LUTOneOverPreExposure	View.SkyAtmosphereLUTOneOverPreExposure
+#if SKYVIEWLUT_PASS || CAMERA_AERIAL_PERSPECTIVE_VOLUME_PASS
+#undef OutputPreExposure
+#define OutputPreExposure		View.SkyAtmosphereLUTPreExposure
+#endif
+#else
+#define LUTOneOverPreExposure	1.0f
+#endif
+
 // This is the world position of the camera. It is also force to be at the top of the virutal planet surface. 
 // This is to always see the sky even when the camera is buried into the virtual planet.
 float3 GetCameraTranslatedWorldPos()
@@ -1029,7 +1040,7 @@ void RenderSkyAtmosphereRayMarchingPS(
 			SkyGreyTransmittance = SkyLuminanceTransmittance.aaa;
 		}
 
-		PreExposedL += SkyLuminance * LuminanceScale * (ViewOneOverPreExposure * OutputPreExposure);
+		PreExposedL += SkyLuminance * LuminanceScale * (LUTOneOverPreExposure * OutputPreExposure);
 	
 		OutLuminance = PrepareOutput(PreExposedL, SkyGreyTransmittance);
 		UpdateVisibleSkyAlpha(DeviceZ, OutLuminance);
@@ -1056,7 +1067,7 @@ void RenderSkyAtmosphereRayMarchingPS(
 		AerialPerspectiveStartDepthKm,
 		SkyAtmosphere.CameraAerialPerspectiveVolumeDepthSliceLengthKm,
 		SkyAtmosphere.CameraAerialPerspectiveVolumeDepthSliceLengthKmInv,
-		ViewOneOverPreExposure * OutputPreExposure,
+		LUTOneOverPreExposure * OutputPreExposure,
 		NearFadeOutRangeInvDepthKm);
 
 	PreExposedL += AP.rgb * LuminanceScale;

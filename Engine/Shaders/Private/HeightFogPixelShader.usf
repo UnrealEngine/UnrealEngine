@@ -171,7 +171,7 @@ void ExponentialPixelMain(
 			PrimaryView.SkyAtmosphereAerialPerspectiveStartDepthKm,
 			PrimaryView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm,
 			PrimaryView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv,
-			PrimaryView.OneOverPreExposure, HeightFogInscatteringAndOpacity);
+			PrimaryView.SkyAtmosphereLUTOneOverPreExposure, HeightFogInscatteringAndOpacity);
 	}
 #endif // PERMUTATION_SAMPLE_SKYATMOSPHERE_ON_OPAQUE
 

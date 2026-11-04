@@ -1655,7 +1655,7 @@ void FPixelShaderInOut_MainPS(
 			ResolvedView.SkyAtmosphereAerialPerspectiveStartDepthKm,
 			ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm,
 			ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv,
-			OneOverPreExposure, Fogging);
+			ResolvedView.SkyAtmosphereLUTOneOverPreExposure, Fogging);
 	}
 #endif
 

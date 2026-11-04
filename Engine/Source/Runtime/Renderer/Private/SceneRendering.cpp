@@ -1538,6 +1538,8 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv = OutParameters.CameraAerialPerspectiveVolumeDepthSliceLengthKmInv;
 		ViewUniformShaderParameters.SkyAtmosphereApplyCameraAerialPerspectiveVolume = OutParameters.ApplyCameraAerialPerspectiveVolume;
 		ViewUniformShaderParameters.SkyAtmosphereSkyLuminanceFactor = SkyAtmosphereSceneProxy.GetSkyLuminanceFactor();
+		ViewUniformShaderParameters.SkyAtmosphereLUTPreExposure = SkyAtmosphere->LUTPreExposure;
+		ViewUniformShaderParameters.SkyAtmosphereLUTOneOverPreExposure = 1.0f / SkyAtmosphere->LUTPreExposure;
 		ViewUniformShaderParameters.SkyAtmosphereHeightFogContribution = SkyAtmosphereSceneProxy.GetHeightFogContribution();
 
 		// Fill atmosphere lights shader parameters
@@ -1562,11 +1564,12 @@ void FViewInfo::SetupUniformBufferParameters(
 		}
 
 		// Regular view sampling of the SkyViewLUT. This is only changed when sampled from a sky material for the real time reflection capture around sky light position)
+		// The LUT covers all azimuths, so a world aligned referential does not lose resolution and keeps the LUT independent of the camera rotation.
 		FVector3f SkyCameraTranslatedWorldOrigin;
 		FMatrix44f SkyViewLutReferential;
 		FVector4f TempSkyPlanetData;
 		AtmosphereSetup.ComputeViewData(
-			InViewMatrices.GetViewOrigin(), InViewMatrices.GetPreViewTranslation(), ViewUniformShaderParameters.ViewForward, ViewUniformShaderParameters.ViewRight,
+			InViewMatrices.GetViewOrigin(), InViewMatrices.GetPreViewTranslation(), FVector3f(1.0f, 0.0f, 0.0f), FVector3f(0.0f, 1.0f, 0.0f),
 			SkyCameraTranslatedWorldOrigin, TempSkyPlanetData, SkyViewLutReferential);
 		// LWC_TODO: Precision loss
 		ViewUniformShaderParameters.SkyPlanetTranslatedWorldCenterAndViewHeight = FVector4f(TempSkyPlanetData);
@@ -1581,6 +1584,8 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.SkyAtmosphereBottomRadiusKm = 1.0f;
 		ViewUniformShaderParameters.SkyAtmosphereTopRadiusKm = 1.0f;
 		ViewUniformShaderParameters.SkyAtmosphereSkyLuminanceFactor = FLinearColor::White;
+		ViewUniformShaderParameters.SkyAtmosphereLUTPreExposure = 1.0f;
+		ViewUniformShaderParameters.SkyAtmosphereLUTOneOverPreExposure = 1.0f;
 		ViewUniformShaderParameters.SkyAtmosphereCameraAerialPerspectiveVolumeSizeAndInvSize = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
 		ViewUniformShaderParameters.SkyAtmosphereAerialPerspectiveStartDepthKm = 1.0f;
 		ViewUniformShaderParameters.SkyAtmosphereCameraAerialPerspectiveVolumeDepthResolution = 1.0f;
@@ -4129,6 +4134,12 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 
 	// This is called prior to scene update
 	OIT::OnRenderBegin(Scene->OITSceneData);
+
+	// Before any view uniform buffer of this renderer is set up, see FSkyAtmosphereRenderSceneInfo::PendingLUTPreExposure
+	if (FSkyAtmosphereRenderSceneInfo* SkyAtmosphereSceneInfo = Scene->GetSkyAtmosphereSceneInfo())
+	{
+		SkyAtmosphereSceneInfo->ApplyPendingLUTPreExposure();
+	}
 
 	const bool bIsMobilePlatform = IsMobilePlatform(ShaderPlatform);
 

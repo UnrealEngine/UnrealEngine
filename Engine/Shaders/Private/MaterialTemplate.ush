@@ -2366,7 +2366,7 @@ float3 MaterialExpressionSkyAtmosphereViewLuminance(FMaterialPixelParameters Par
 	SkyViewLutParamsToUv(IntersectGround, ViewZenithCosAngle, WorldDirLocal, ViewHeight, ResolvedView.SkyAtmosphereBottomRadiusKm, ResolvedView.SkyViewLutSizeAndInvSize, SkyViewLutUv);
 	float3 SkyAtmosphereViewLuminance = Texture2DSampleLevel(View.SkyViewLutTexture, View.SkyViewLutTextureSampler, SkyViewLutUv, 0.0f).rgb;
 	SkyAtmosphereViewLuminance *= ResolvedView.SkyAtmosphereSkyLuminanceFactor.rgb;
-	SkyAtmosphereViewLuminance *= ResolvedView.OneOverPreExposure;
+	SkyAtmosphereViewLuminance *= ResolvedView.SkyAtmosphereLUTOneOverPreExposure;
 
 	if (ResolvedView.RealTimeReflectionCapture == 0.0f)
 	{
@@ -2406,7 +2406,7 @@ float4 MaterialExpressionSkyAtmosphereAerialPerspective(FMaterialPixelParameters
 		ResolvedView.SkyAtmosphereAerialPerspectiveStartDepthKm,
 		ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm,
 		ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv,
-		ResolvedView.OneOverPreExposure,
+		ResolvedView.SkyAtmosphereLUTOneOverPreExposure,
 		NearFadeOutRangeInvDepthKm);
 	
 #if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT

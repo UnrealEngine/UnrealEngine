@@ -120,6 +120,7 @@ uint64 FPersistentSkyAtmosphereData::GetGPUSizeBytes(bool bLogSizes) const
 		TotalSize += GetRenderTargetGPUSizeBytes(CameraAerialPerspectiveVolumesMieOnly[VolumeIndex], bLogSizes);
 		TotalSize += GetRenderTargetGPUSizeBytes(CameraAerialPerspectiveVolumesRayOnly[VolumeIndex], bLogSizes);
 	}
+	TotalSize += GetRenderTargetGPUSizeBytes(SkyViewLut, bLogSizes);
 	return TotalSize;
 }
 

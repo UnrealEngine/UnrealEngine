@@ -110,7 +110,7 @@ void Main(
 			ResolvedView.SkyAtmosphereAerialPerspectiveStartDepthKm,
 			ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm,
 			ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv,
-			OneOverPreExposure, Output.BasePassInterpolants.VertexFog);
+			ResolvedView.SkyAtmosphereLUTOneOverPreExposure, Output.BasePassInterpolants.VertexFog);
 	}
 #endif
 #endif // NEEDS_BASEPASS_VERTEX_FOGGING

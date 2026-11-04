@@ -148,7 +148,9 @@ void MobileFogPS(
 
 	if (PERMUTATION_SUPPORT_AERIAL_PERSPECTIVE && ResolvedView.SkyAtmosphereApplyCameraAerialPerspectiveVolume > 0.0f && (DeviceZ != FarDepthValue))
 	{
-		float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1.0f), ResolvedView.TranslatedWorldToClip);
+		// The pixel's own NDC, instead of projecting TranslatedWorldPosition back to clip space
+		const float2 ViewPixelPos = SVPos.xy - ResolvedView.ViewRectMin.xy;
+		float4 NDCPosition = float4((ViewPixelPos * ResolvedView.ViewSizeAndInvSize.zw - 0.5f) * float2(2.0f, -2.0f), DeviceZ, 1.0f);
 
 		// Sample the aerial perspective (AP). It is also blended under the VertexFog parameter.
 		FinalFog = GetAerialPerspectiveLuminanceTransmittanceWithFogOver(
@@ -163,7 +165,7 @@ void MobileFogPS(
 			ResolvedView.SkyAtmosphereAerialPerspectiveStartDepthKm,
 			ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm,
 			ResolvedView.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv,
-			ResolvedView.OneOverPreExposure, 
+			ResolvedView.SkyAtmosphereLUTOneOverPreExposure, 
 			FinalFog);
 	}
 

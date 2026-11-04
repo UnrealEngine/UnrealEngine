@@ -282,6 +282,15 @@ struct FPersistentSkyAtmosphereData
 
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;
 
+	/** SkyView LUT kept across frames so it can be reused while its inputs are unchanged. */
+	TRefCountPtr<IPooledRenderTarget> SkyViewLut;
+	/** Hash of the inputs SkyViewLut was generated with, 0 when it must be regenerated. */
+	uint32 SkyViewLutKey = 0;
+	/** World camera position SkyViewLut was generated from. */
+	FVector SkyViewLutCameraPosition = FVector::ZeroVector;
+	/** Referential SkyViewLut was generated with. */
+	FMatrix44f SkyViewLutReferential = FMatrix44f::Identity;
+
 private:
 	bool bInitialised;
 	int32 CurrentScreenResolution;
