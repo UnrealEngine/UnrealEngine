@@ -379,7 +379,8 @@ bool FMetaHumanAnimatorScriptingIdentity_MeshWorkflowRejects::RunTest(const FStr
 	TestRejected(*this, TEXT("Camera frame without a pose"), Subsystem->PromoteAndTrackCameraFrame(Identity, EIdentityPoseType::Neutral, true), TEXT("[InvalidState:NoPose]"));
 	TestRejected(*this, TEXT("Camera frame on a Custom pose"), Subsystem->PromoteAndTrackCameraFrame(Identity, EIdentityPoseType::Custom, true), TEXT("[InvalidParams:PoseType]"));
 
-	// A footage-based Neutral pose has no mesh to render.
+	// A footage-based Neutral pose has no mesh to render. Its empty footage has no device class, which MetaHumanConfig warns about.
+	AddExpectedError(TEXT("Unspecified device class, assuming iPhone 13"), EAutomationExpectedErrorFlags::Contains, 1, false);
 	UMetaHumanIdentity* FootageIdentity = MakeIdentityWithFace();
 	UMetaHumanIdentityFace* FootageFace = FootageIdentity->FindPartOfClass<UMetaHumanIdentityFace>();
 	UMetaHumanIdentityPose* FootagePose = NewObject<UMetaHumanIdentityPose>(FootageFace, NAME_None, RF_Transactional);

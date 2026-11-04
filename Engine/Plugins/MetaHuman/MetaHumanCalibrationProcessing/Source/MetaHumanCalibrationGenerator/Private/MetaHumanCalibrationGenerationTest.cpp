@@ -626,6 +626,7 @@ bool FCalibrationGeneration_GeneratorProcessCanceled::RunTest(const FString& Par
 	Callbacks.ShouldCancel = []() { return true; };
 	Callbacks.OnStageChanged = [&bStageReported](EMetaHumanCalibrationStage) { bStageReported = true; };
 
+	AddExpectedMessagePlain(TEXT("Calibration was canceled before it finished."), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	TestFalse(TEXT("Process fails when canceled"), Generator->Process(NewObject<UFootageCaptureData>(), NewObject<UMetaHumanCalibrationGeneratorOptions>(), Callbacks));
 	TestTrue(TEXT("Error code is Canceled"), Generator->GetLastErrorStruct().Code == EMetaHumanCalibrationGeneratorErrorCode::Canceled);
 	TestFalse(TEXT("No stage started"), bStageReported);
@@ -981,6 +982,7 @@ bool FCalibrationGeneration_DetectBoardUnreadableFrame::RunTest(const FString& P
 	TestTrue(TEXT("Corrupt camera B's frame 1"), FFileHelper::SaveStringToFile(TEXT("not an image"), *(TestDir / TEXT("CameraB") / TEXT("frame_0001.png"))));
 
 	const DetectBoard::FPinnedSettings Pinned;
+	AddExpectedMessagePlain(TEXT("[InvalidCaptureData] The image of frame 1 could not be read for camera B"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	DetectBoard::WaitFor(this, UMetaHumanCalibrationGenerator::DetectCalibrationBoard(Capture.Get(), DetectBoard::Board(), { 0, 1 }),
 		[this](const UMetaHumanDetectBoardAsyncResult& InResult)
 		{
