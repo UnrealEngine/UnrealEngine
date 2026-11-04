@@ -24,7 +24,7 @@ constexpr const TCHAR* ContentBrowserModuleName = TEXT("ContentBrowser");
 
 static TAutoConsoleVariable<bool> CVarShowGenerativeAIBadge(
 	TEXT("AssetProvenance.ShowGenerativeAIBadge"),
-	true,
+	false,
 	TEXT("Whether the content browser marks assets whose provenance records a generative AI model doing some of the work.")
 	);
 
