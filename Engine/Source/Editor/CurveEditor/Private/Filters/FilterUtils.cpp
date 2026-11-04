@@ -11,6 +11,8 @@
 #include "Modification/Utils/ScopedCurveChange.h"
 #include "Templates/SharedPointer.h"
 
+DEFINE_LOG_CATEGORY(LogCurveEditorFilter);
+
 namespace UE::CurveEditor::FilterUtils
 {
 	void ApplyFilter(const TSharedRef<FCurveEditor>& InCurveEditor, UCurveEditorFilterBase& InFilter)
