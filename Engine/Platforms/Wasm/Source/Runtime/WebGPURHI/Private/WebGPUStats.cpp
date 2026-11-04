@@ -234,7 +234,7 @@ namespace UE::WebGPU
 			" vb_sets=%.1f vb_skipped=%.1f ib_sets=%.1f ib_skipped=%.1f"
 			" ring_allocs=%.1f ring_kb=%.1f ring_writes=%.1f ub_created=%.1f ub_inplace=%.1f ub_same=%.1f ub_kb=%.1f buffer_writes=%.1f zero_standins=%.1f padded_copies=%.1f"
 			" draw_ms=%.2f group_ms=%.2f commands=%.1f shader_params=%.1f ub_fills=%.1f passes_merged=%.1f stage_built=%.1f stage_same=%.1f stage_same_but_offsets=%.1f stage_skipped=%.1f"
-			" passes_drawless=%.1f clears_folded=%.1f clear_passes=%.1f compute_passes=%.1f dispatches_merged=%.1f dispatches_indirect=%.1f draws_indirect=%.1f buffers_created=%.1f textures_created=%.1f views_created=%.1f submit_resources=%.1f submit_resources_max=%llu submit_view_subres=%.1f submit_texture_subres=%.1f scopes=%.1f scope_view_subres=%.1f staging_copies=%.1f indirect_passes=%.1f indirect_pass_args=%.1f"
+			" passes_drawless=%.1f clears_folded=%.1f clear_passes=%.1f compute_passes=%.1f dispatches_merged=%.1f dispatches_indirect=%.1f draws_indirect=%.1f gather_copies=%.1f gather_kb=%.1f buffers_created=%.1f textures_created=%.1f views_created=%.1f submit_resources=%.1f submit_resources_max=%llu submit_view_subres=%.1f submit_texture_subres=%.1f scopes=%.1f scope_view_subres=%.1f staging_copies=%.1f indirect_passes=%.1f indirect_pass_args=%.1f"
 			" done_n=%llu done_mean_ms=%.1f done_max_ms=%.1f",
 			Frame, Frames, PerFrame(EStat::Draws), PerFrame(EStat::DrawsSkipped), PerFrame(EStat::Dispatches), PerFrame(EStat::Passes), PerFrame(EStat::Submits),
 			PerFrame(EStat::BindGroupsCreated), PerFrame(EStat::BindGroupsReused), PerFrame(EStat::BindGroupSets), PerFrame(EStat::BindGroupSetsSkipped), PerFrame(EStat::PipelineSets),
@@ -243,6 +243,7 @@ namespace UE::WebGPU
 			PerFrame(EStat::UniformBufferBytes) / 1024.0, PerFrame(EStat::BufferWrites), PerFrame(EStat::ZeroStandins), PerFrame(EStat::PaddedCopies),
 			PerFrame(EStat::DrawMicros) / 1000.0, PerFrame(EStat::GroupMicros) / 1000.0, PerFrame(EStat::Commands), PerFrame(EStat::ShaderParameterCalls), PerFrame(EStat::UniformBufferFills), PerFrame(EStat::PassesMerged), PerFrame(EStat::StageBuilt), PerFrame(EStat::StageSame), PerFrame(EStat::StageSameButOffsets), PerFrame(EStat::StageSkipped),
 			PerFrame(EStat::PassesDrawless), PerFrame(EStat::ClearsFolded), PerFrame(EStat::ClearPasses), PerFrame(EStat::ComputePasses), PerFrame(EStat::DispatchesMerged), PerFrame(EStat::DispatchesIndirect), PerFrame(EStat::DrawsIndirect),
+			PerFrame(EStat::GatherCopies), PerFrame(EStat::GatherBytes) / 1024.0,
 			PerFrame(EStat::BuffersCreated), PerFrame(EStat::TexturesCreated), PerFrame(EStat::ViewsCreated), PerFrame(EStat::SubmitResources), (unsigned long long)V[uint8(EStat::SubmitResourcesMax)],
 			PerFrame(EStat::SubmitViewSubresources), PerFrame(EStat::SubmitTextureSubresources), PerFrame(EStat::Scopes), PerFrame(EStat::ScopeViewSubresources), PerFrame(EStat::StagingCopies), PerFrame(EStat::IndirectPasses), PerFrame(EStat::IndirectPassArgBuffers),
 			(unsigned long long)Done, Done ? double(DoneSumUs.exchange(0)) / 1000.0 / Done : 0.0, double(DoneMaxUs.exchange(0)) / 1000.0);

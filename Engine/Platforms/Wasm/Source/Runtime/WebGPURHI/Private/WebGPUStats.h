@@ -42,6 +42,7 @@ namespace UE::WebGPU
 		DrawMicros, GroupMicros,
 		PassesDrawless, ClearsFolded, ClearPasses,   // w177 (lazyclear)
 		ComputePasses, DispatchesMerged, DispatchesIndirect, DrawsIndirect,   // w177 (cpmerge; Dawn validates each indirect call with its own dispatch)
+		GatherCopies, GatherBytes,   // arrays copied into the gather binding of compute stages over the storage buffer limit
 		// Render thread
 		Commands, ShaderParameterCalls, UniformBufferFills, PassesMerged, StageSame, StageSameButOffsets, StageBuilt, StageSkipped,
 		BuffersCreated, TexturesCreated, ViewsCreated, SubmitResources, SubmitResourcesMax,
