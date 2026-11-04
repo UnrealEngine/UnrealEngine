@@ -1424,6 +1424,7 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 		UMeshDeformerInstance::FEnqueueWorkDesc Desc;
 		Desc.Scene = GetScene();
 		Desc.OwnerName = GetSkinnedAsset() != nullptr ? GetSkinnedAsset()->GetFName() : GetFName();
+		Desc.bFromCreateRenderState = true;
 		MeshDeformerInstance->EnqueueWork(Desc);
 	}
 

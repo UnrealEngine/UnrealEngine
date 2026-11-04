@@ -81,6 +81,8 @@ public:
 		FName OwnerName;
 		/** Render thread delegate that will be executed if Enqueue fails at any stage. */
 		FSimpleDelegate FallbackDelegate;
+		/** True when the work is enqueued from render state creation rather than a dynamic data update. */
+		bool bFromCreateRenderState = false;
 	};
 
 	/** Enqueue the mesh deformer workload on a scene. */

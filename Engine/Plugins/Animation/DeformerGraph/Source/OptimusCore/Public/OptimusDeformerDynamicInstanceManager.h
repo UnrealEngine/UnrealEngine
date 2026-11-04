@@ -89,6 +89,9 @@ private:
 	/** Instances per execution group per execution phase */
 	TMap<EOptimusDeformerExecutionPhase, TMap<int32, TArray<FGuid>>> ExecutionQueueMap;
 
+	/** Queue last committed for dispatch, kept so render state creation dispatches can reuse it before producers run again */
+	TMap<EOptimusDeformerExecutionPhase, TMap<int32, TArray<FGuid>>> CommittedExecutionQueueMap;
+
 	/** Enqueue critical section to be thread safe */
 	FCriticalSection EnqueueCriticalSection;
 
@@ -97,7 +100,6 @@ private:
 	TArray<TUniquePtr<FMeshDeformerGeometryReadbackRequest>> GeometryReadbackRequests;
 #endif // WITH_EDITORONLY_DATA
 };
-
 
 
 
