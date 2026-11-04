@@ -55,7 +55,7 @@ void UNiagaraStatelessModule_ScaleRibbonWidth::PostInitProperties()
 	if (HasAnyFlags(RF_ClassDefaultObject) == false)
 	{
 		ScaleCurveRange.SetUsage(ENiagaraParameterBindingUsage::NotParticle);
-		ScaleCurveRange.SetAllowedTypeDefinitions({ FNiagaraTypeDefinition::GetVec2Def() });
+		ScaleCurveRange.SetAllowedTypeDefinitions({ FNiagaraTypeDefinition::GetFloatDef() });
 		ScaleCurveRange.SetDefaultParameter(FNiagaraTypeDefinition::GetFloatDef(), 1.0f);
 	}
 #endif
