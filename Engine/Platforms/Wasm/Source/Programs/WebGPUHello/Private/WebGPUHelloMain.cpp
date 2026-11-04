@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P2.3): tests of the WebGPU RHI through UE's RHI command lists, each into a 256x256
+// Tests of the WebGPU RHI through UE's RHI command lists, each into a 256x256
 // offscreen target read back with ReadSurfaceData. Prints one line per test and WEBGPUHELLO PASS or WEBGPUHELLO FAIL <test>.
 // Natively: Dawn on D3D12. In the browser: emdawnwebgpu; with -present the T2 triangle also goes to the page's canvas.
 
@@ -85,7 +85,7 @@ namespace
 		FWebGPUShaderBinding B; B.Group = Group; B.Binding = Binding; B.Kind = EWebGPUBindingKind::StorageBuffer; B.UEIndex = Index; return B;
 	}
 
-	// A read-only storage buffer bound through an SRV (T13's scatter source and instance data; from the large-game web port f1a357e)
+	// A read-only storage buffer bound through an SRV (T13's scatter source and instance data)
 	FWebGPUShaderBinding StorageReadBinding(uint8 Group, uint8 Binding, uint16 Index)
 	{
 		FWebGPUShaderBinding B; B.Group = Group; B.Binding = Binding; B.Kind = EWebGPUBindingKind::StorageBufferRead; B.UEIndex = Index; return B;
@@ -261,7 +261,7 @@ struct Out { @builtin(position) Pos : vec4f, @location(0) Uv : vec2f };
 	void T3Winding(FRHICommandListImmediate& RHICmdList)
 	{
 		// Left: clockwise on screen. Right: counter-clockwise. CM_CW culls the clockwise one: D3D12 sets FrontCounterClockwise
-		// and maps CM_CW to D3D12_CULL_MODE_BACK, as the RHI does since Excavator's w161 P5.10 (the large-game web port E2: this test predated it)
+		// and maps CM_CW to D3D12_CULL_MODE_BACK, as the RHI does (this test predated it)
 		const FVector3f Vertices[6] = {
 			FVector3f(-0.9f, -0.5f, 0.5f), FVector3f(-0.5f, 0.5f, 0.5f), FVector3f(-0.1f, -0.5f, 0.5f),
 			FVector3f(0.1f, -0.5f, 0.5f), FVector3f(0.9f, -0.5f, 0.5f), FVector3f(0.5f, 0.5f, 0.5f) };
@@ -533,7 +533,7 @@ struct Out { @builtin(position) Pos : vec4f, @location(0) Uv : vec2f };
 		Report(TEXT("T11-bc1"), Near(C, FColor(255, 0, 0, 255), 4), ColorText(C));
 	}
 
-	// T13 (the large-game web port E2, PLAN.md M1's GPU Scene test): UE 6.0 makes GPU Scene mandatory. Its two patterns: a compute scatter
+	// T13 (the GPU Scene test): UE 6.0 makes GPU Scene mandatory. Its two patterns: a compute scatter
 	// upload (an upload buffer of (index, value) pairs written into the scene buffer by a compute shader) and an instanced
 	// draw whose vertex shader reads per-instance data from a read-only storage buffer by instance index.
 	const char* CSScatter = R"WGSL(
@@ -626,7 +626,7 @@ struct Out { @builtin(position) Pos : vec4f, @location(0) Color : vec4f };
 		SaveImage(TEXT("T13"), Pixels, TestSize, TestSize);
 	}
 
-	// T14 (the large-game web port E2): a large game's mobile deferred GBuffer without framebuffer fetch: four colour targets in one pass (scene colour
+	// T14: a large game's mobile deferred GBuffer without framebuffer fetch: four colour targets in one pass (scene colour
 	// FloatRGBA, GBufferA A2B10G10R10, GBufferB and GBufferC RGBA8, C as sRGB), 32 bytes per sample in WebGPU's accounting
 	const char* PSGBuffer = R"WGSL(
 struct GBuffer { @location(0) SceneColor : vec4f, @location(1) A : vec4f, @location(2) B : vec4f, @location(3) C : vec4f };
@@ -704,7 +704,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		return Ret;
 	}
 
-	// The large-game web port E2: each test draws once with a new pipeline, and the RHI skips draws whose pipeline is still compiling
+	// Each test draws once with a new pipeline, and the RHI skips draws whose pipeline is still compiling
 	// (r.WebGPU.AsyncPipelines): the tests create them synchronously
 	FCommandLine::Append(TEXT(" -WebGPUSyncPipelines"));
 	// The RHI without the engine (RHIInit's essentials)

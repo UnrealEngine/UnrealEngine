@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.5): UE's Core on WebAssembly. One line per check, then WEBSMOKE PASS or
+// UE's Core on WebAssembly. One line per check, then WEBSMOKE PASS or
 // WEBSMOKE FAIL <name> (plan Appendix F markers). Runs in Node (OPFS and fetch checks skipped) and in headless Chrome.
 
 #include "CoreMinimal.h"
@@ -306,7 +306,7 @@ namespace
 		}
 		Report(TEXT("files-fetch"), bFetch, FetchDetail);
 
-		// The large-game web port E1: -FetchProbe=<path>[+<path>...] reads each named manifest file whole (a staged game's files under /Engine and
+		// -FetchProbe=<path>[+<path>...] reads each named manifest file whole (a staged game's files under /Engine and
 		// /<Project>, mounted under one fetch backend per root)
 		FString Probes;
 		if (FParse::Value(FCommandLine::Get(), TEXT("-FetchProbe="), Probes, false))

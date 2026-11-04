@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
-// w161 (the Excavator browser port, Docs/Plans/browser-port.md P1.1): the Wasm platform, WebAssembly through Emscripten.
+// The Wasm platform, WebAssembly through Emscripten.
 // Modelled on Platform/Linux/UEBuildLinux.cs. Wasm registers no platform groups: it is not Unix, Desktop or PosixOS, which
 // would pull Linux code (UnixCommonStartup, AudioMixerSDL) into the build.
 
@@ -33,7 +32,7 @@ namespace UnrealBuildTool
 	class WasmArchitectureConfig : UnrealArchitectureConfig
 	{
 		public WasmArchitectureConfig()
-			// w161 D3 (decided in P1.4): wasm64. CoreUObject packs pointers into 64-bit tokens (ReferenceToken.h BitCast<uint64>),
+			// Wasm64. CoreUObject packs pointers into 64-bit tokens (ReferenceToken.h BitCast<uint64>),
 			// MemoryArena tags bits 48-63 and the GC and Chaos assume LP64; guarding each site would change too much engine code.
 			: base(UnrealArch.Wasm64)
 		{
@@ -59,7 +58,7 @@ namespace UnrealBuildTool
 
 		public override void ResetTarget(TargetRules Target)
 		{
-			// UE59 WEB-18: defaults every web game needs, from the Wasm block a shipped web game had in its Target.cs. Set here (before the
+			// Defaults every web game needs, from the Wasm block a shipped web game had in its Target.cs. Set here (before the
 			// target's constructor, so a game can turn one back on) and not in ValidateTarget (after it). UBT compares a game with
 			// the engine's own target for the same platform, which gets the same defaults, so they force no unique build
 			// environment. Game choices (navmesh, the gameplay debugger, logging in Shipping, map override in Shipping) stay with
@@ -81,7 +80,7 @@ namespace UnrealBuildTool
 			Target.bCompileICU = false;
 			Target.bCompileCEF3 = false;
 			Target.bWithLiveCoding = false;
-			// UE 5.9 WEB-8 (the large-game web port 502625f, T1b: on FN Main, off cost 0.75 s to first frame natively): the target's constinit UObject
+			// (Off cost a large game 0.75 s to first frame natively.) The target's constinit UObject
 			// setting can be kept with WasmPlatform.bKeepConstInitUObject (-WasmConstInitUObject); off stays the default until
 			// it is measured on 5.8
 			if (!Target.WasmPlatform.bKeepConstInitUObject)
@@ -176,7 +175,7 @@ namespace UnrealBuildTool
 						Rules.DynamicallyLoadedModuleNames.Add(WasmEditorModules.NativeRHIModule);
 					}
 				}
-				// UE59 W62: the shader format only where TargetPlatform.Build.cs builds the other platforms' formats
+				// The shader format only where TargetPlatform.Build.cs builds the other platforms' formats
 				// (developer tools) or a target asks for shader formats (ShaderCompileWorker), as UEBuildAndroid.cs does: a program
 				// such as UnrealPak or BlankProgram no longer builds and stages ShaderFormatWGSL with DXC and SPIRV-Reflect
 				if (ModuleName == "TargetPlatform" && (Target.bForceBuildShaderFormats || Target.bBuildDeveloperTools))
@@ -194,7 +193,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.Definitions.Add("PLATFORM_WASM=1");
 			CompileEnvironment.Definitions.Add("UE_PLATFORM_WASM=1");
 			CompileEnvironment.Definitions.Add("PLATFORM_IS_EXTENSION=1");
-			// w163 (Docs/Plans/web-startup-inventory-w163.md #9): a Shipping game copies the previous log to a backup before
+			// A Shipping game copies the previous log to a backup before
 			// opening the new one; in OPFS that is a start-up cost on the game thread and keeps a file nobody reads
 			CompileEnvironment.Definitions.Add("PRESERVE_LOG_BACKUPS_IN_SHIPPING=0");
 			bool bWasm64 = Target.Architecture == UnrealArch.Wasm64;

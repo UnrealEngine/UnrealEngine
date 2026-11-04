@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE 5.9 lane harness (WEB-20), from the large-game web port E4 (8f46d70, cc21424): links the web runtime modules that need no Engine module and checks each one a little. One
+// Links the web runtime modules that need no Engine module and checks each one a little. One
 // line per check, then RUNTIMETEST PASS or RUNTIMETEST FAIL <name>. Runs in Node (the application check needs a page).
 
 #include "CoreMinimal.h"

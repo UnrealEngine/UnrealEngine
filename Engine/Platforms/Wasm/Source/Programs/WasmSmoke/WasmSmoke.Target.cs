@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.5): UE's Core and CoreUObject as WebAssembly, run in Node and in headless Chrome.
+// UE's Core and CoreUObject as WebAssembly, run in Node and in headless Chrome.
 
 using UnrealBuildTool;
 
