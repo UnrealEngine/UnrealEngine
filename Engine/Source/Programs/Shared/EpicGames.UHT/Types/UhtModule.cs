@@ -78,7 +78,7 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Represents a UHT module
 	/// </summary>
-	public class UhtModule
+	public class UhtModule : IUhtMessageSite
 	{
 		private readonly List<UhtHeaderFile> _headers = [];
 		private readonly List<UhtVerseSourceFile> _verseFiles = [];
@@ -750,5 +750,20 @@ namespace EpicGames.UHT.Types
 			// Bind all the module
 			VerseRootModule?.ResolveBindings(sourceSymbolTable, verseSymbolTable, package);
 		}
+
+		#region IUhtMessageSite implementation
+
+		/// <inheritdoc/>
+		public string? MessageFilePath => null;
+
+		/// <inheritdoc/>
+		public int MessageLineNumber => 1;
+
+		/// <inheritdoc/>
+		public void AddMessage(UhtMessage message)
+		{
+			Session.AddMessage(message);
+		}
+		#endregion
 	}
 }

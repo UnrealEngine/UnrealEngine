@@ -1651,11 +1651,31 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
-		/// Execute the given action on all the source files
+		/// Try the given action.  If an exception occurs that doesn't have the required
+		/// context, use the supplied context to generate the message.
 		/// </summary>
+		/// <param name="instance">Instance for the action</param>
+		/// <param name="action">The lambda to be invoked</param>
+		public void TryNoErrorCheck<T>(T instance, Action<T> action) where T : IUhtMessageSite
+		{
+			try
+			{
+				action(instance);
+			}
+			catch (Exception e)
+			{
+				HandleException(instance, e);
+			}
+		}
+
+		/// <summary>
+		/// Execute the given action on all the instances
+		/// </summary>
+		/// <typeparam name="T">Type of the instances</typeparam>
 		/// <param name="action">Action to be executed</param>
+		/// <param name="instances">Instances to have action invoked on</param>
 		/// <param name="allowGoWide">If true, go wide if enabled.  Otherwise single threaded</param>
-		public void ForEachSource(Action<UhtSourceFile> action, bool allowGoWide = true)
+		public void ForEach<T>(IEnumerable<T> instances, Action<T> action, bool allowGoWide = true) where T : IUhtMessageSite
 		{
 			if (HasErrors)
 			{
@@ -1664,18 +1684,28 @@ namespace EpicGames.UHT.Utils
 
 			if (GoWide && allowGoWide)
 			{
-				Parallel2.ForEach(_sourceFiles, sourceFile =>
+				Parallel2.ForEach(instances, instance =>
 				{
-					TrySource(action, sourceFile);
+					TryNoErrorCheck(instance, action);
 				});
 			}
 			else
 			{
-				foreach (UhtSourceFile sourceFile in _sourceFiles)
+				foreach (T instance in instances)
 				{
-					TrySource(action, sourceFile);
+					TryNoErrorCheck(instance, action);
 				}
 			}
+		}
+
+		/// <summary>
+		/// Execute the given action on all the source files
+		/// </summary>
+		/// <param name="action">Action to be executed</param>
+		/// <param name="allowGoWide">If true, go wide if enabled.  Otherwise single threaded</param>
+		public void ForEachSource(Action<UhtSourceFile> action, bool allowGoWide = true)
+		{
+			ForEach(_sourceFiles, action, allowGoWide);
 		}
 
 		/// <summary>
@@ -1685,25 +1715,7 @@ namespace EpicGames.UHT.Utils
 		/// <param name="allowGoWide">If true, go wide if enabled.  Otherwise single threaded</param>
 		public void ForEachHeader(Action<UhtHeaderFile> action, bool allowGoWide = true)
 		{
-			if (HasErrors)
-			{
-				return;
-			}
-
-			if (GoWide && allowGoWide)
-			{
-				Parallel2.ForEach(_headerFiles, headerFile =>
-				{
-					TryHeader(action, headerFile);
-				});
-			}
-			else
-			{
-				foreach (UhtHeaderFile headerFile in _headerFiles)
-				{
-					TryHeader(action, headerFile);
-				}
-			}
+			ForEach(_headerFiles, action, allowGoWide);
 		}
 
 		/// <summary>
@@ -1713,25 +1725,7 @@ namespace EpicGames.UHT.Utils
 		/// <param name="allowGoWide">If true, go wide if enabled.  Otherwise single threaded</param>
 		public void ForEachModule(Action<UhtModule> action, bool allowGoWide = true)
 		{
-			if (HasErrors)
-			{
-				return;
-			}
-
-			if (GoWide && allowGoWide)
-			{
-				Parallel2.ForEach(Modules, module =>
-				{
-					TryModule(action, module);
-				});
-			}
-			else
-			{
-				foreach (UhtModule module in Modules)
-				{
-					TryModule(action, module);
-				}
-			}
+			ForEach(Modules, action, allowGoWide);
 		}
 
 		#region File manager forwarding methods
@@ -2041,11 +2035,11 @@ namespace EpicGames.UHT.Utils
 					break;
 
 				case JsonException jsonException:
-					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Error, messageSite, null, (int)(jsonException.LineNumber + 1 ?? 1), jsonException.Message));
+					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Error, messageSite?.MessageFilePath, (int)(jsonException.LineNumber + 1 ?? 1), jsonException.Message));
 					break;
 
 				default:
-					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Ice, messageSite, null, 1, ExceptionUtils.FormatExceptionDetails(e)));
+					AddMessage(UhtMessage.MakeMessage(UhtMessageType.Ice, messageSite?.MessageFilePath, 1, ExceptionUtils.FormatExceptionDetails(e)));
 					break;
 			}
 		}
@@ -2298,7 +2292,7 @@ namespace EpicGames.UHT.Utils
 			// into two consumers over fully disjoint state — source-name tables vs engine-name
 			// tables (see UhtTypeTableType) — so neither needs a lock.  Nothing may read the
 			// tables until StepResolveWellKnownTypes (FindType throws before then).
-			ForEachSource(sourceFile =>
+			ForEach(SourceFiles, sourceFile =>
 			{
 				if (sourceFile is UhtHeaderFile headerFile)
 				{
@@ -2424,7 +2418,7 @@ namespace EpicGames.UHT.Utils
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Bind super and bases");
 			Logger.LogTrace("Step - Bind super and bases");
-			ForEachSource(sourceFile => sourceFile.BindSuperAndBases(), true);
+			ForEach(SourceFiles, sourceFile => sourceFile.BindSuperAndBases(), true);
 		}
 
 		private void StepResolveBases()
@@ -2459,22 +2453,22 @@ namespace EpicGames.UHT.Utils
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Resolve validate");
 			Logger.LogTrace("Step - Resolve validate");
-			ForEachHeader(headerFile => headerFile.Validate(UhtValidationOptions.None), true);
+			ForEach(HeaderFiles, headerFile => headerFile.Validate(UhtValidationOptions.None), true);
 		}
 
 		private void StepCollectAnonymousTypes()
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Collect anonymous types");
 			Logger.LogTrace("Step - Collect anonymous types");
-			ForEachModule(module => module.CollectAnonymousTypes());
+			ForEach(Modules, module => module.CollectAnonymousTypes());
 		}
 
 		private void StepCollectReferences()
 		{
 			using TelemetrySpan _ = UbtTracer.StartActiveSpan("UHT - Collect references");
 			Logger.LogTrace("Step - Collect references");
-			ForEachHeader(headerFile => headerFile.CollectReferences());
-			ForEachModule(module => module.CollectReferences());
+			ForEach(HeaderFiles, headerFile => headerFile.CollectReferences());
+			ForEach(Modules, module => module.CollectReferences());
 
 			// If needed, verify that all referenced modules are direct dependencies
 			if (!HasErrors && TargetSettings?.ValidateModuleDependencies is true && IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
@@ -2495,43 +2489,7 @@ namespace EpicGames.UHT.Utils
 
 		private void ResolveAllSources(UhtResolvePhase resolvePhase)
 		{
-			ForEachSource(sourceFile => sourceFile.Resolve(resolvePhase), true);
-		}
-
-		private void TrySource(Action<UhtSourceFile> action, UhtSourceFile sourceFile)
-		{
-			try
-			{
-				action(sourceFile);
-			}
-			catch (Exception e)
-			{
-				HandleException(sourceFile, e);
-			}
-		}
-
-		private void TryHeader(Action<UhtHeaderFile> action, UhtHeaderFile headerFile)
-		{
-			try
-			{
-				action(headerFile);
-			}
-			catch (Exception e)
-			{
-				HandleException(headerFile, e);
-			}
-		}
-
-		private void TryModule(Action<UhtModule> action, UhtModule module)
-		{
-			try
-			{
-				action(module);
-			}
-			catch (Exception e)
-			{
-				HandleException(null, e);
-			}
+			ForEach(SourceFiles, sourceFile => sourceFile.Resolve(resolvePhase), true);
 		}
 		#endregion
 

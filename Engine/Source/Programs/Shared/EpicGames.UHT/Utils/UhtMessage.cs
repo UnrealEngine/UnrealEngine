@@ -109,17 +109,16 @@ namespace EpicGames.UHT.Utils
 		/// Make a new message with the given settings
 		/// </summary>
 		/// <param name="messageType">Type of message</param>
-		/// <param name="messageSite">The site/source that is generating the message</param>
 		/// <param name="filePath">File path of the message</param>
 		/// <param name="lineNumber">Line number where message occurred</param>
 		/// <param name="message">Text of the message</param>
 		/// <returns>Created message</returns>
-		public static UhtMessage MakeMessage(UhtMessageType messageType, IUhtMessageSite? messageSite, string? filePath, int lineNumber, string message)
+		public static UhtMessage MakeMessage(UhtMessageType messageType, string? filePath, int lineNumber, string message)
 		{
 			return new UhtMessage
 			{
 				MessageType = messageType,
-				FilePath = filePath ?? messageSite?.MessageFilePath,
+				FilePath = filePath,
 				LineNumber = lineNumber,
 				Message = message
 			};
@@ -395,7 +394,7 @@ namespace EpicGames.UHT.Utils
 			{
 				message = $"{message} in {UhtMessage.FormatContext(extraContext)}";
 			}
-			messageSite.AddMessage(UhtMessage.MakeMessage(messageType, messageSite, null, messageSite.GetLineNumber(lineNumber), message));
+			messageSite.AddMessage(UhtMessage.MakeMessage(messageType, messageSite.MessageFilePath, messageSite.GetLineNumber(lineNumber), message));
 		}
 	}
 
