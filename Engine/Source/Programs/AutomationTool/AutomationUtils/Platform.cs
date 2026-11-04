@@ -360,6 +360,16 @@ namespace AutomationTool
 		}
 
 		/// <summary>
+		/// Writes "<PackageFile name>-Files.txt" next to a package, listing the path of every file it contains, sorted.
+		/// </summary>
+		public static void WritePackageFileList(string PackageFile, IEnumerable<string> PackagedFiles)
+		{
+			string FileListPath = Path.Combine(Path.GetDirectoryName(PackageFile), Path.GetFileNameWithoutExtension(PackageFile) + "-Files.txt");
+			File.WriteAllLines(FileListPath, PackagedFiles.Order(StringComparer.Ordinal));
+			Logger.LogInformation("Wrote list of packaged files to {FileListPath}", FileListPath);
+		}
+
+		/// <summary>
 		/// Does the reverse of the output from the package process
 		/// </summary>
 		/// <param name="Params"></param>

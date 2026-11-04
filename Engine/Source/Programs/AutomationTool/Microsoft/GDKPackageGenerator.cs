@@ -173,6 +173,11 @@ namespace AutomationUtils.GDK
 			return PackageEncryptionOptions;
 		}
 
+		protected static bool IncludesShipping(DeploymentContext SC, UnrealTargetConfiguration? OnlyConfig)
+		{
+			return (OnlyConfig != null) ? (OnlyConfig == UnrealTargetConfiguration.Shipping) : SC.StageTargetConfigurations.Contains(UnrealTargetConfiguration.Shipping);
+		}
+
 		protected string FindPackageFile(DirectoryReference PackagePath)
 		{
 			string ResultFilePath = null;
@@ -569,8 +574,7 @@ namespace AutomationUtils.GDK
 			}
 
 			// add explicit warning if submission validator DLL still isn't present after packaging (e.g. auto-update failed). The actual error from makepkg just says it is out of date which isn't helpful.
-			bool bIncludesShipping = (OnlyConfig != null) ? (OnlyConfig == UnrealTargetConfiguration.Shipping) : SC.StageTargetConfigurations.Contains(UnrealTargetConfiguration.Shipping);
-			if (bIncludesShipping && Params.Distribution && !File.Exists(SubmissionValidator))
+			if (IncludesShipping(SC, OnlyConfig) && Params.Distribution && !File.Exists(SubmissionValidator))
 			{
 				Log.TraceWarningOnce($"SubmissionValidator DLL is not present in {GDKBinariesDir} or %UE_SDKS_ROOT%/HostWin64/GDK/SubmissionValidator_Latest/ - It is a separate download from the main GDK and is used when making a submission package for uploading to Partner Center. Please see the GDK documentation for details.");
 			}
