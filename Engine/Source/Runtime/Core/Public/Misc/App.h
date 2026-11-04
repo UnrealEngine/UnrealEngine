@@ -400,11 +400,11 @@ public:
 	 */
 	FORCEINLINE static bool CanEverRender()
 	{
-#if UE_SERVER
+#if UE_SERVER || USE_NULL_RHI
 		return false;
 #else
-		return (!IsRunningCommandlet() || IsAllowCommandletRendering()) && !IsRunningDedicatedServer() && !(USE_NULL_RHI || IsNullRHIRequested());
-#endif // UE_SERVER
+		return (!IsRunningCommandlet() || IsAllowCommandletRendering()) && !IsRunningDedicatedServer() && !IsNullRHIRequested();
+#endif // UE_SERVER || USE_NULL_RHI
 	}
 
 	/** Whether the null RHI is requested: by -nullrhi on the command line, unless SetNullRHIRequested has overridden it. */
