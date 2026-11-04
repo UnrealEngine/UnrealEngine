@@ -2736,9 +2736,9 @@ FLoreStorageOpenArgs::operator lore_storage_open_args_t() const&
 	return OutArgs;
 }
 
-FLoreStoragePutArgs& FLoreStoragePutArgs::SetItems(TConstArrayView<FLoreStoragePutItem> InItems) &
+FLoreStoragePutArgs& FLoreStoragePutArgs::SetItems(TArray<FLoreStoragePutItem>&& InItems) &
 {
-	Items = FLoreStoragePutItemArray(InItems);
+	Items = FLoreStoragePutItemArray(MoveTemp(InItems));
 
 	return *this;
 }
@@ -2786,9 +2786,9 @@ FLoreStorageGetResolvedArgs::operator lore_storage_get_resolved_args_t() const&
 }
 
 FLoreStoragePutResolvedArgs& FLoreStoragePutResolvedArgs::SetItems(
-	TConstArrayView<FLoreStoragePutResolvedItem> InItems) &
+	TArray<FLoreStoragePutResolvedItem>&& InItems) &
 {
-	Items = FLoreStoragePutResolvedItemArray(InItems);
+	Items = FLoreStoragePutResolvedItemArray(MoveTemp(InItems));
 
 	return *this;
 }

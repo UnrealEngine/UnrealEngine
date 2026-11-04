@@ -1454,8 +1454,8 @@ public:
 		return *this;
 	}
 
-	/** Bytes to hash and store, copied up front. */
-	LORECORE_API FLoreStoragePutItem& SetData(TConstArrayView<uint8> InData) &;
+	/** Bytes to hash and store; the item takes ownership of the buffer. */
+	LORECORE_API FLoreStoragePutItem& SetData(TArray<uint8>&& InData) &;
 
 	/** Opt into remote upload; honored on the remote path, ignored local-only. */
 	FLoreStoragePutItem& SetRemoteWrite(bool bInRemoteWrite) &
@@ -1499,7 +1499,7 @@ class FLoreStoragePutItemArray
 {
 public:
 	FLoreStoragePutItemArray() = default;
-	LORECORE_API explicit FLoreStoragePutItemArray(TConstArrayView<FLoreStoragePutItem> InItems);
+	LORECORE_API explicit FLoreStoragePutItemArray(TArray<FLoreStoragePutItem>&& InItems);
 
 	LORECORE_API FLoreStoragePutItemArray(const FLoreStoragePutItemArray& Other);
 	LORECORE_API FLoreStoragePutItemArray(FLoreStoragePutItemArray&& Other);
@@ -1765,8 +1765,11 @@ public:
 		return *this;
 	}
 
-	/** Bytes to store; a zero-length buffer removes the key's mapping instead of publishing one. */
-	LORECORE_API FLoreStoragePutResolvedItem& SetData(TConstArrayView<uint8> InData) &;
+	/**
+	 * Bytes to store; the item takes ownership of the buffer. A zero-length buffer removes the key's
+	 * mapping instead of publishing one.
+	 */
+	LORECORE_API FLoreStoragePutResolvedItem& SetData(TArray<uint8>&& InData) &;
 
 	/** Also publish the content and the mapping to the remote; ignored when there is no remote. */
 	FLoreStoragePutResolvedItem& SetRemoteWrite(bool bInRemoteWrite) &
@@ -1812,7 +1815,7 @@ class FLoreStoragePutResolvedItemArray
 public:
 	FLoreStoragePutResolvedItemArray() = default;
 	LORECORE_API explicit FLoreStoragePutResolvedItemArray(
-		TConstArrayView<FLoreStoragePutResolvedItem> InItems);
+		TArray<FLoreStoragePutResolvedItem>&& InItems);
 
 	LORECORE_API FLoreStoragePutResolvedItemArray(const FLoreStoragePutResolvedItemArray& Other);
 	LORECORE_API FLoreStoragePutResolvedItemArray(FLoreStoragePutResolvedItemArray&& Other);

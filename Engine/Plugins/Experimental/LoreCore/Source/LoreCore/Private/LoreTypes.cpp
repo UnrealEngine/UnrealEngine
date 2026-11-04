@@ -850,9 +850,9 @@ FLoreRevisionTreeMetadataClearEntryArray::operator lore_revision_tree_metadata_c
 	};
 }
 
-FLoreStoragePutItem& FLoreStoragePutItem::SetData(TConstArrayView<uint8> InData) &
+FLoreStoragePutItem& FLoreStoragePutItem::SetData(TArray<uint8>&& InData) &
 {
-	Data = TArray<uint8>(InData.GetData(), InData.Num());
+	Data = MoveTemp(InData);
 
 	return *this;
 }
@@ -868,8 +868,8 @@ FLoreStoragePutItem::operator lore_storage_put_item_t() const&
 	return OutItem;
 }
 
-FLoreStoragePutItemArray::FLoreStoragePutItemArray(TConstArrayView<FLoreStoragePutItem> InItems)
-	: Items(InItems.GetData(), InItems.Num())
+FLoreStoragePutItemArray::FLoreStoragePutItemArray(TArray<FLoreStoragePutItem>&& InItems)
+	: Items(MoveTemp(InItems))
 {
 	RebuildNativeItems();
 }
@@ -973,9 +973,9 @@ FLoreStorageGetResolvedItemArray::operator lore_storage_get_resolved_item_array_
 		StaticCast<uintptr_t>(Items.Num()) };
 }
 
-FLoreStoragePutResolvedItem& FLoreStoragePutResolvedItem::SetData(TConstArrayView<uint8> InData) &
+FLoreStoragePutResolvedItem& FLoreStoragePutResolvedItem::SetData(TArray<uint8>&& InData) &
 {
-	Data = TArray<uint8>(InData.GetData(), InData.Num());
+	Data = MoveTemp(InData);
 
 	return *this;
 }
@@ -992,8 +992,8 @@ FLoreStoragePutResolvedItem::operator lore_storage_put_resolved_item_t() const&
 }
 
 FLoreStoragePutResolvedItemArray::FLoreStoragePutResolvedItemArray(
-	TConstArrayView<FLoreStoragePutResolvedItem> InItems)
-	: Items(InItems.GetData(), InItems.Num())
+	TArray<FLoreStoragePutResolvedItem>&& InItems)
+	: Items(MoveTemp(InItems))
 {
 	RebuildNativeItems();
 }

@@ -656,4 +656,58 @@ bool FLoreAuthLoginWithTokenArgsClientTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FLoreStoragePutArgsMoveTest,
+	"LoreCore.LoreArgs.StoragePutMovesPayload",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLoreStoragePutArgsMoveTest::RunTest(const FString& Parameters)
+{
+	// The payload moves from the caller through the item and into the args, so the span LoreLib
+	// receives points at the caller's original allocation: one buffer, no copies.
+	{
+		TArray<uint8> Bytes = { 1, 2, 3, 4 };
+		const uint8* const Original = Bytes.GetData();
+
+		FLoreStoragePutItem Item;
+		Item.SetData(MoveTemp(Bytes));
+
+		TArray<FLoreStoragePutItem> Items;
+		Items.Add(MoveTemp(Item));
+
+		FLoreStoragePutArgs Args;
+		Args.SetItems(MoveTemp(Items));
+
+		const lore_storage_put_args_t Native = Args;
+
+		TestTrue(TEXT("Put: the caller's buffer is handed over"), Bytes.IsEmpty());
+		TestEqual(TEXT("Put: carries one item"), StaticCast<int32>(Native.items.count), 1);
+		TestTrue(TEXT("Put: the span points at the original allocation"), Native.items.ptr[0].data.ptr == Original);
+		TestEqual(TEXT("Put: the span covers the whole payload"), StaticCast<int32>(Native.items.ptr[0].data.len), 4);
+	}
+
+	{
+		TArray<uint8> Bytes = { 1, 2, 3, 4 };
+		const uint8* const Original = Bytes.GetData();
+
+		FLoreStoragePutResolvedItem Item;
+		Item.SetData(MoveTemp(Bytes));
+
+		TArray<FLoreStoragePutResolvedItem> Items;
+		Items.Add(MoveTemp(Item));
+
+		FLoreStoragePutResolvedArgs Args;
+		Args.SetItems(MoveTemp(Items));
+
+		const lore_storage_put_resolved_args_t Native = Args;
+
+		TestTrue(TEXT("PutResolved: the caller's buffer is handed over"), Bytes.IsEmpty());
+		TestEqual(TEXT("PutResolved: carries one item"), StaticCast<int32>(Native.items.count), 1);
+		TestTrue(TEXT("PutResolved: the span points at the original allocation"), Native.items.ptr[0].data.ptr == Original);
+		TestEqual(TEXT("PutResolved: the span covers the whole payload"), StaticCast<int32>(Native.items.ptr[0].data.len), 4);
+	}
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

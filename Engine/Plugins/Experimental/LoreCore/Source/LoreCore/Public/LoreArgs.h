@@ -5154,7 +5154,7 @@ private:
  * Write-only, chaining setters, defaults that are Lore's own:
  *
  *     FLoreStoragePutArgs Args;
- *     Args.SetHandle(Handle).SetItems(Items);
+ *     Args.SetHandle(Handle).SetItems(MoveTemp(Items));
  *     const lore_storage_put_args_t Native = Args;
  *
  * Lifetime: the converted struct's spans point into bytes this object owns,
@@ -5172,8 +5172,8 @@ public:
 		return *this;
 	}
 
-	/** Buffers to store; each runs independently and emits its own completion event. */
-	LORECORE_API FLoreStoragePutArgs& SetItems(TConstArrayView<FLoreStoragePutItem> InItems) &;
+	/** Buffers to store, moved in; each runs independently and emits its own completion event. */
+	LORECORE_API FLoreStoragePutArgs& SetItems(TArray<FLoreStoragePutItem>&& InItems) &;
 
 	LORECORE_API operator lore_storage_put_args_t() const&;
 	operator lore_storage_put_args_t() const&& = delete;
@@ -5265,7 +5265,7 @@ private:
  * Write-only, chaining setters, defaults that are Lore's own:
  *
  *     FLoreStoragePutResolvedArgs Args;
- *     Args.SetHandle(Handle).SetItems(Items);
+ *     Args.SetHandle(Handle).SetItems(MoveTemp(Items));
  *     const lore_storage_put_resolved_args_t Native = Args;
  *
  * Lifetime: the converted struct's spans point into bytes this object owns,
@@ -5283,9 +5283,9 @@ public:
 		return *this;
 	}
 
-	/** Buffers to store and publish; each runs independently and emits its own completion event. */
+	/** Buffers to store and publish, moved in; each runs independently and emits its own completion event. */
 	LORECORE_API FLoreStoragePutResolvedArgs& SetItems(
-		TConstArrayView<FLoreStoragePutResolvedItem> InItems) &;
+		TArray<FLoreStoragePutResolvedItem>&& InItems) &;
 
 	LORECORE_API operator lore_storage_put_resolved_args_t() const&;
 	operator lore_storage_put_resolved_args_t() const&& = delete;
