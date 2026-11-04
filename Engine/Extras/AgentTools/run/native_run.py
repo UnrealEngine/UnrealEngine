@@ -2,7 +2,7 @@
 
 Usage:
   python native_run.py run --exe <Binaries/Win64/<Target>.exe> --fixture <fixture> --out <dir> [--fixtures <project file>]
-         [--rhi null|d3d12|d3d11|es31|vulkan|webgpu] [--map <map>] [--args "<more UE args>"] [--timeout <s>] [--res 1920x1080]
+         [--rhi null|d3d12|d3d11|es31|es31-d3d12|vulkan|webgpu] [--map <map>] [--args "<more UE args>"] [--timeout <s>] [--res 1920x1080]
          [--windowed] [--mem-every 5] [--trace boot|frame|memory|<channels>] [--mcp-port <port>]
   python native_run.py fixtures [--fixtures <file>]
   python native_run.py upgrade <run dir> ...
@@ -17,7 +17,8 @@ line that is not followed by an exit, after STALL_S without output (a dialog or 
 READY. It writes context.json and result.json v1 (result_v1.py); its last line is the brief.
 
 RHIs: null (-nullrhi, the default: headless, no GPU gate), d3d12 (-d3d12 -sm6), d3d11, es31 (D3D11 at ES3.1, the mobile-tier
-look reference), vulkan, webgpu (the web renderer on Dawn: -PlatformRHI=Wasm, needs the desktop-tier RHI in the build).
+look reference), es31-d3d12 (D3D12 at ES3.1, whose screenshots are the mobile approved images, Windows/D3D12_ES3_1),
+vulkan, webgpu (the web renderer on Dawn: -PlatformRHI=Wasm, needs the desktop-tier RHI in the build).
 GPU RHIs render off-screen (-RenderOffscreen) unless --windowed, and need a free GPU.
 Exit code: the result's exit_code (0 ok, 1 error, 3 crash, 124 timeout, 126 hang); 2 on a setup error of this tool.
 """
@@ -47,6 +48,7 @@ import markers as M  # noqa: E402
 import result_v1  # noqa: E402
 
 RHIS = {"null": "-nullrhi", "d3d12": "-d3d12 -sm6", "d3d11": "-d3d11", "es31": "-d3d11 -FeatureLevelES31",
+        "es31-d3d12": "-d3d12 -FeatureLevelES31",
         "vulkan": "-vulkan", "webgpu": "-PlatformRHI=Wasm"}
 BASE_ARGS = "-stdout -FullStdOutLogOutput -unattended -nopause -nosplash -NoVerifyGC"
 # Lines after which the process cannot get anywhere: it gets FATAL_GRACE_S to exit on its own, then it is stopped (the large-game web port
