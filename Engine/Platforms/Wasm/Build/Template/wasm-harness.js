@@ -1,7 +1,7 @@
 // The page's harness hooks (Engine/Platforms/Wasm/Build/Tools/web reads them). A classic script: its top-level names are shared
 // with the page's other scripts, which index.html loads in order (wasm-harness, wasm-compat, wasm-play, wasm-loader).
-// Markers (PLAN.md 2.10; POL-10 owns the contract): 'UE_RUN BOOT <phase> <ms>' for the phases the page owns (page,
-// wasm_compiled, runtime_ready), ms since navigation start. 'FNAD_BOOT <phase> <ms> t=<ms>' is printed too, for one release.
+// Markers: 'UE_RUN BOOT <phase> <ms>' for the phases the page owns (page,
+// wasm_compiled, runtime_ready), ms since navigation start.
 
 // Load timings: ms since navigation start, in window.__harness.timings (the harness's result.json) and as LOADTIME lines
 window.__harness = window.__harness || {};
@@ -20,7 +20,6 @@ const mark = (name) => {
   console.log('LOADTIME ' + name + ' ' + timings[name]);
   if (BOOT_PHASES[name]) {
     console.log('UE_RUN BOOT ' + BOOT_PHASES[name] + ' ' + timings[name]);
-    console.log('FNAD_BOOT ' + BOOT_PHASES[name] + ' ' + timings[name] + ' t=' + timings[name]);
   }
 };
 

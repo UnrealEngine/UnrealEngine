@@ -1,6 +1,6 @@
 # Wasm troubleshooting
 
-Each row is a trap one of the web ports (Excavator, the large-game web port, UE 5.9) hit, by what you see.
+Each row is a known trap of the web platform, by what you see.
 
 ## The page does not start
 
@@ -22,7 +22,7 @@ Each row is a trap one of the web ports (Excavator, the large-game web port, UE 
 | Pauses or a hang early in boot with many threads | Chrome stops at about 76 Workers | keep `-TaskGraphUseDynamicThreadCreation=1 -oversubscriptionratio=1` in `ue-args` |
 | `SW CACHE_PUT_FAILED`, `SW STORE_BROKEN` in the console | the origin's storage quota is full | the files come from the network; ask for persistent storage (`ue-persist`) or free space |
 | A mobile-tier stage on a fast GPU, or the desktop tier never picked | the stage was not cooked for it (no `wasm-tiers.json`), or the GPU lacks a feature or is below the GPU check's speed | `bTargetDesktopTier=True`; test with `?tier=desktop` |
-| Missing fog or shadows, geometry hidden by fog | a depth texture read in a pass that may write stencil gets a stand-in (QA-0052) | a WebGPU RHI fix (QA-0052) is in progress; until it lands, `ShowFlag.Fog 0` hides the fog symptom |
+| Missing fog or shadows, geometry hidden by fog | a depth texture read in a pass that may write stencil gets a stand-in | a WebGPU RHI fix is in progress; until it lands, `ShowFlag.Fog 0` hides the fog symptom |
 | Development stack traces show `wasm-function[123]` | Development links keep no name section | `symbolize.py` with the `.js.symbols` from `<stage>-Debug` |
 | Firefox takes much longer on first start | Firefox compiles shaders one at a time | expected; the page advises Chrome |
 

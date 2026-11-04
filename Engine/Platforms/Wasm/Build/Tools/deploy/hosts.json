@@ -1,6 +1,6 @@
 {
   "_comment": [
-    "UE59 POL-42: static host profiles for deploy.py (plan only). Values from Excavator's w170 host matrix (Cloudflare Pages,",
+    "Static host profiles for deploy.py (plan only). Values from a measured host matrix (Cloudflare Pages,",
     "R2 behind a Worker, S3 + CloudFront) and a generic server. max_file / max_files: limits a deploy must fit (null: none that",
     "matters). br_objects: the plan carries <file>.br objects served with Content-Encoding br for whole-file GETs (needs",
     "worker.js or an equivalent rule). ranges: false means a Range request gets 200 and the whole body (the page then needs its",

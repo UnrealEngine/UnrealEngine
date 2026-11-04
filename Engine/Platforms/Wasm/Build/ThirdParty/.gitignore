@@ -1,4 +1,4 @@
-# The web kit is tracked (WEB-7, Engine/Platforms/Wasm/KIT.md): built archives and the emdawnwebgpu package.
+# The web kit is tracked (Engine/Platforms/Wasm/KIT.md): built archives and the emdawnwebgpu package.
 # BuildThirdParty.py intermediates and Python caches are not.
 obj/
 __pycache__/

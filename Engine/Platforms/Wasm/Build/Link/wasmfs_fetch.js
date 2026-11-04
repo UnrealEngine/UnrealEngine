@@ -63,7 +63,7 @@ addToLibrary({
           wasmFS$JSMemoryRanges[file] = {size: data.byteLength, chunks: [data], chunkSize: Math.max(1, data.byteLength)};
           return;
         }
-        // ue59 web-4 (review R5): a short 206 (fewer bytes than asked and than the file has) keeps only the whole chunks it
+        // A short 206 (fewer bytes than asked and than the file has) keeps only the whole chunks it
         // carries; a partial chunk marked present would be read as the file's bytes (silent corruption)
         var expected = Math.min(chunkSize * 2, total);
         if (data.byteLength < expected && data.byteLength < chunkSize) {

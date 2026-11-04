@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""UE59 POL-45: release hygiene for a public Wasm stage. Scans the folder a host would serve and reports what must not go
+"""Release hygiene for a public Wasm stage. Scans the folder a host would serve and reports what must not go
 public: debug files (symbol maps, UAT's file manifests, build stamps), secret-shaped strings (private keys, cloud keys,
 JWT-shaped tokens), build-machine paths (drive and home-folder paths, absolute engine and project source paths, Dawn/Tint
 source paths from shader compiler errors, Perforce depot paths, the workspace root), user and host names, and a missing
-third-party notice. The deploy tool (POL-42) runs it before every upload; a finding stops the upload, a warning does not.
+third-party notice. The deploy tool runs it before every upload; a finding stops the upload, a warning does not.
 
 Every file a host serves is scanned, cooked data (.pak/.ucas/.utoc) and the wasm included, as raw bytes (ASCII/UTF-8) and
 as UTF-16 text (TCHAR is char16_t on Wasm, so TEXT(__FILE__) and wide asserts are UTF-16LE; big-endian runs are labelled
@@ -26,7 +26,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# Files that never belong in a public stage (UAT's POL-13 split moves them to "<stage>-Debug")
+# Files that never belong in a public stage (UAT's debug split moves them to "<stage>-Debug")
 DEBUG_FILES = [
     (re.compile(r'\.js\.symbols$', re.I), 'symbol map (function names of the whole game)'),
     (re.compile(r'\.(pdb|map|debug\.wasm|dwp)$', re.I), 'debug information'),
@@ -68,7 +68,7 @@ _SRC = rb'(?:' + _ci('source') + rb'|' + _ci('plugins') + rb')'
 # A build machine's paths, most specific first: a hit is reported once, under the first kind whose span covers it.
 # (pattern, kind, needle): the pattern runs only around the needle's hits (most patterns start with a lookbehind)
 PATHS = [
-    # Dawn/Tint sources: a shader compiler error (Tint's ICE quotes __FILE__) cooked into shader code (Excavator pakchunk)
+    # Dawn/Tint sources: a shader compiler error (Tint's ICE quotes __FILE__) cooked into shader code
     (rb'(?:' + _DRIVE + rb'|' + _POSIX + rb')' + _DIRS + _DAWN + _SEP + _REST_WORD, 'Dawn/Tint source path', _SEP + _DAWN + _SEP),
     (rb'(?<![\w.\\/])(?:' + _ci('third_party') + _SEP + rb')?(?:' + _ci('dawn') + _SEP + rb')?' + _ci('src') + _SEP + _DAWN + _SEP
      + rb'[\w.\-\\/]{1,160}', 'Dawn/Tint source path', _SEP + _DAWN + _SEP),
@@ -93,7 +93,7 @@ STOCK = [
     (rb'^F:\\Perforce\\Releases\\4\.24\\Engine\\Content\\Slate\\Fonts\\', "stock engine content path (Epic's 4.24 font import)"),
 ]
 
-# Every file is scanned except media that cannot carry a build path (review R5-PAGE-2: an allow list missed loose shader
+# Every file is scanned except media that cannot carry a build path (an allow list missed loose shader
 # libraries, .ushaderbytecode, and the loose .uasset/.uexp/.ubulk of an unpackaged Launch On stage)
 SKIP_EXT = re.compile(r'\.(png|jpe?g|gif|webp|avif|ico|bmp|ogg|opus|mp3|wav|mp4|webm)$', re.I)
 UTF16_RUN = re.compile(rb'(?:[\x20-\x7e]\x00){4,}')   # also sees UTF-16BE text, one byte later (labelled by alignment)
@@ -262,7 +262,7 @@ def scan(stage, deny_hosts=(), allow=(), deny_users=None, deny_roots=None):
             if rel.endswith('.br'):
                 if os.path.exists(path[:-3]):
                     continue   # the compressed copy of a file scanned itself
-                # served only compressed: scan what the browser gets (review R5-PAGE-2)
+                # served only compressed: scan what the browser gets
                 files += 1
                 if SKIP_EXT.search(rel[:-3]):
                     continue
@@ -437,7 +437,7 @@ def self_test():
             expect(got == want, 'paths across chunk boundaries are found once each' + ('' if got == want else ' (got %s)' % got))
         finally:
             CHUNK = saved
-        # review R5-PAGE-2: loose shader libraries and loose cooked files are scanned; a stage served only as .br too
+        # Loose shader libraries and loose cooked files are scanned; a stage served only as .br too
         leak = b'\x00D:/Projects/Game/Engine/Source/Runtime/Core/Private/Misc.cpp\x00'
         for name in ('Game/Content/ShaderArchive-Global-SF_WEBGPU_SM5-SF_WEBGPU_SM5.ushaderbytecode',
                      'Game/Content/Maps/Start.uexp', 'Game/Content/Maps/Start.uasset'):

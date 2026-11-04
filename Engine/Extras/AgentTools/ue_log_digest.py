@@ -1,4 +1,4 @@
-"""Digest of an Unreal Engine log for agents (UE 5.9 AIX-5): what went wrong, in a few lines instead of 100,000.
+"""Digest of an Unreal Engine log for agents: what went wrong, in a few lines instead of 100,000.
 
   python ue_log_digest.py <log> [--baseline <older log>] [--top 20] [--json]
 
@@ -54,7 +54,7 @@ def records(path: Path):
                     source = obj.get("file")
                     if source and obj.get("line"):
                         source = f"{source}:{obj['line']}"
-                    # engine JSON records (-JsonStdOut, -JsonLog) carry the category as properties._channel.$text (R4 A16)
+                    # engine JSON records (-JsonStdOut, -JsonLog) carry the category as properties._channel.$text
                     props = obj.get("properties") if isinstance(obj.get("properties"), dict) else {}
                     channel = props.get("_channel")
                     category = obj.get("category") or (channel.get("$text") if isinstance(channel, dict) else channel) or "Json"

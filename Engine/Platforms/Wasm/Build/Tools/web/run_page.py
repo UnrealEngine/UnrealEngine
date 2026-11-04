@@ -1,10 +1,9 @@
-"""Drive one page in Chrome (headed off-screen, or headless) and collect the run markers (UE 5.9 harness, INF-11/POL-50).
+"""Drive one page in Chrome (headed off-screen, or headless) and collect the run markers (the engine's run harness).
 
 Usage:
   python run_page.py --url http://127.0.0.1:8800/index.html [--args "<UE command line>"] [--timeout 300] --out <run folder>
                      [--headed] [--opfs <project>/saved/web/framelog.csv ...] [--stop-after-ready <s>] [--input "T:action;..."]
 
-Ported from the large-game web port's Tools/web/run_page.py (2026-10-31; The large-game web port's copy of Excavator 40b5f5ca Tools/Web/run_page.py).
 Waits for `UE_RUN DONE <code>` (or the legacy `HARNESS EXIT <code>`), `HARNESS ABORT <msg>`, a wasm trap, the
 --stop-after-ready / --stop-on end, or the timeout (markers: Engine/Extras/AgentTools/run/markers.py). Screenshots on
 `HARNESS SHOT <name>`, --input shot= steps and at the end. Headed Chrome opens off-screen (--window-position=-32000,-32000;
@@ -32,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 
 def _core() -> Path:
     """The platform-neutral run core (markers.py, result_v1.py): Engine/Extras/AgentTools/run in the engine, ../run in an
-    EMA bundle, UE_RUN_CORE to override. Scripts may run under `python -I`, so the path is added by hand."""
+    job bundle, UE_RUN_CORE to override. Scripts may run under `python -I`, so the path is added by hand."""
     engine = HERE.parents[4] if len(HERE.parents) > 4 else HERE
     for candidate in (os.environ.get("UE_RUN_CORE"), HERE.parent / "run", engine / "Extras" / "AgentTools" / "run", HERE):
         if candidate and (Path(candidate) / "markers.py").is_file():
@@ -44,10 +43,10 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(_core()))
 import markers as M  # noqa: E402
 
-# PROBE_CHROME names Chrome for a run off Windows (the EMA probes set it)
+# PROBE_CHROME names Chrome for a run off Windows (cloud runners set it)
 CHROME = os.environ.get("PROBE_CHROME") or (r"C:\Program Files\Google\Chrome\Application\chrome.exe" if os.name == "nt"
                                             else "/usr/bin/google-chrome")
-# w169 (B2 memory): one page-side memory sample. performance.memory is the main thread's JS heap; the wasm memory is the
+# One page-side memory sample. performance.memory is the main thread's JS heap; the wasm memory is the
 # module's buffer when the build exports HEAP8, else the memory WASM_MEMORY_JS saw the page create (no export or link flag
 # needed), else the game's HEAP_PEAK line; measureUserAgentSpecificMemory (cross-origin isolated pages only; Chrome measures it at the next GC unless
 # --enable-blink-features=ForceEagerMeasureMemory) resolves later, so each sample starts one and reports the last result.
@@ -55,7 +54,7 @@ MEM_JS = """() => {
   const m = performance.memory || {};
   const mod = window.Module || {};
   // Read only data properties: an assertions build defines HEAP8 and others as getters that abort() the game when they are
-  // not exported (w175 smoke, 2026-10-27: 'HEAP8' was not exported ended the run)
+  // not exported
   const plain = (name) => { const d = Object.getOwnPropertyDescriptor(mod, name); return d && 'value' in d ? d.value : null; };
   const heap = plain('HEAP8'), memory = plain('wasmMemory');
   const buf = (heap && heap.buffer) || (memory && memory.buffer);
@@ -94,7 +93,7 @@ MARKER = M.LIVE  # UE_RUN READY/DONE/ERROR/BOOT and the legacy and page lines th
 DONE_KINDS = ("UE_RUN DONE", "HARNESS EXIT")
 READY_KINDS = ("UE_RUN READY", "HARNESS READY", "LOADING_READY", "FNAD_INTERACTIVE")
 
-# w175: what result.json v1 names as the browser: the full version and the adapter this page gets (the game's own is the same
+# What result.json v1 names as the browser: the full version and the adapter this page gets (the game's own is the same
 # default adapter). Run before the game or after it ends: a running game blocks evaluate.
 BROWSER_INFO_JS = """async () => {
   const out = {userAgent: navigator.userAgent, hardwareConcurrency: navigator.hardwareConcurrency};
@@ -152,7 +151,7 @@ OPFS_READ_JS = """async (paths) => {
   return out;
 }"""
 
-# w175: binary files (base64) for --pull, such as w173's audio captures
+# Binary files (base64) for --pull, such as audio captures
 OPFS_PULL_JS = """async (paths) => {
   const out = {};
   const root = await navigator.storage.getDirectory();
@@ -169,11 +168,11 @@ OPFS_PULL_JS = """async (paths) => {
   return out;
 }"""
 
-# w164: a synthetic standard gamepad in slot 0 for --pad-id. --input's pad=b<n>:<value> sets button n, pad=a<n>:<value> axis n
+# A synthetic standard gamepad in slot 0 for --pad-id. --input's pad=b<n>:<value> sets button n, pad=a<n>:<value> axis n
 # (browser convention: right and down positive), pad=off disconnects it. navigator.getGamepads() then returns it like a real pad.
 # pad=cycle:<s> runs a 12 s cycle in the page until <s> seconds after the step, then disconnects the pad: left stick forward
 # 0-3 s, right stick right 4-7 s, right trigger 8-11 s, a View tap at 11.0-11.3 s. The cycle needs no timing against the game:
-# UE's log can reach the console tens of seconds late, so a step anchored on a log line may fire after the run (w164-3).
+# UE's log can reach the console tens of seconds late, so a step anchored on a log line may fire after the run.
 FAKE_PAD_JS = """(id) => {
   const pad = { id, index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0],
     buttons: Array.from({ length: 18 }, () => ({ pressed: false, touched: false, value: 0 })) };
@@ -187,7 +186,7 @@ FAKE_PAD_JS = """(id) => {
       pad.timestamp = performance.now();
     }
   };
-  // The cycle's state is worked out on each read: a page timer can run only every few seconds in the harness (w164-4).
+  // The cycle's state is worked out on each read: a page timer can run only every few seconds in the harness.
   let cycle = null;
   const update = () => {
     if (!cycle) return;
@@ -238,18 +237,18 @@ def main(argv=None) -> int:
     parser.add_argument("--stop-after-ready", type=float, default=0.0, help="end the run (as stopped, not failed) this many "
                         "seconds after the first READY marker: the fixture's exit for builds without an exit switch")
     parser.add_argument("--chrome", default=CHROME)
-    parser.add_argument("--cdp-trace", type=float, default=0, help="w163: a DevTools trace of the page (CPU samples of the page "
+    parser.add_argument("--cdp-trace", type=float, default=0, help="A DevTools trace of the page (CPU samples of the page "
                         "and its workers) for this many seconds from the navigation, into <out>/trace.json")
     parser.add_argument("--trace-file", help="a DevTools trace of the whole browser from before the navigation to the end of "
                         "the run, ended by the harness and streamed to this file before Chrome closes (E1, 2026-10-31: "
                         "--trace-startup files were cut off by the close and unreadable)")
     parser.add_argument("--trace-categories", default="-*,toplevel,gpu,gpu.service,blink,v8,devtools.timeline,"
                         "disabled-by-default-devtools.timeline,disabled-by-default-v8.cpu_profiler")
-    parser.add_argument("--chrome-arg", action="append", default=[], help="w163: an extra Chrome switch (repeatable), e.g. "
+    parser.add_argument("--chrome-arg", action="append", default=[], help="An extra Chrome switch (repeatable), e.g. "
                         "--trace-startup=... for a CPU profile of the start-up")
     parser.add_argument("--keep-profile", action="store_true", help="reuse <out>/profile (second-visit cache tests)")
     parser.add_argument("--pull", action="append", default=[], metavar="OPFS=DEST",
-                        help="copy an OPFS file byte for byte to DEST (relative to --out unless absolute; repeatable; w175)")
+                        help="copy an OPFS file byte for byte to DEST")
     parser.add_argument("--hardware-concurrency", type=int, default=0, help="report this navigator.hardwareConcurrency to the page "
                         "(webrun.py --cpus: the CPU-limited proxy, with the process affinity)")
     parser.add_argument("--video", action="store_true", help="record the page from navigation into <out>/video/*.webm "
@@ -263,10 +262,10 @@ def main(argv=None) -> int:
     parser.add_argument("--stop-delay", type=float, default=2.0)
     parser.add_argument("--input-anchor", default="", help="count --input times from the first console line containing this "
                         "text (for example WEBTEST SLATE) instead of the page load; READY = the first READY marker of any spelling")
-    parser.add_argument("--pad-id", default="", help="add a synthetic standard gamepad with this Gamepad.id (w164), driven by "
+    parser.add_argument("--pad-id", default="", help="add a synthetic standard gamepad with this Gamepad.id, driven by "
                         "--input pad= steps")
     parser.add_argument("--mem-every", type=float, default=0.0, help="every this many seconds, log a HARNESS MEM line (JS heap, "
-                        "wasm memory, measureUserAgentSpecificMemory by type) to console.log and mem.jsonl (w169)")
+                        "wasm memory, measureUserAgentSpecificMemory by type) to console.log and mem.jsonl")
     parser.add_argument("--input", default="", help="timed input steps, 'T:action;...' with T in seconds after load and action "
                         "key=<Key>, down=<Key>, up=<Key>, move=<x>,<y>, click=<x>,<y>, wheel=<dy>, shot=<name>, reload=hard|soft, or stop=1 (end the run after the shots before it) (P5.6), "
                         "pad=b<n>:<value>, pad=a<n>:<value>, pad=cycle:<seconds> or pad=off with --pad-id")
@@ -288,9 +287,9 @@ def main(argv=None) -> int:
     pulled: dict[str, str | None] = {}
 
     # A hard limit the page cannot block: a frozen page can hang a Playwright call forever, and the run then holds its heavy
-    # lock slot (w161, 2026-10-26: 2.5 h past a 900 s timeout). At timeout + 60 s, kill this run's Chrome and exit 124 (timeout).
+    # lock slot. At timeout + 60 s, kill this run's Chrome and exit 124 (timeout).
     def write_raw(timed_out_now: bool, why: str) -> None:
-        """A raw result.json the caller can build v1 from even if this process dies next (review R5: the watchdog's exit
+        """A raw result.json the caller can build v1 from even if this process dies next (the watchdog's exit
         lost the result, and webrun reported 1 instead of 124)."""
         try:
             raw = {"url": url, "exit": state["exit"], "abort": state["abort"], "timed_out": timed_out_now,
@@ -329,7 +328,7 @@ def main(argv=None) -> int:
                   "--enable-features=" + ",".join(filter(None, ["SharedArrayBuffer", os.environ.get("PROBE_CHROME_FEATURES", "")])),
                   *os.environ.get("PROBE_CHROME_ARGS", "").split(), *args.chrome_arg,
                   # Headless: name the new headless mode explicitly, as gpu_probe.py does. Without it the page got no WebGPU
-                  # adapter on EMA g6 (a measured run: WEB_COMPAT "keeps WebGPU off on Linux") while gpu_probe got the L4
+                  # adapter on a Linux cloud host (a measured run: WEB_COMPAT "keeps WebGPU off on Linux") while gpu_probe got the L4
                   *([] if args.headed else ["--headless=new"]),
                   *(["--window-position=-32000,-32000"] if args.headed and not args.on_screen else [])],
                 viewport={"width": 1920, "height": 1080},
@@ -439,7 +438,7 @@ def main(argv=None) -> int:
         def on_page_error(error):
             console_lines.append(f"[pageerror] {error} {getattr(error, 'stack', '')}")
             # A wasm trap in any thread (null function, unreachable, out of bounds) kills the game thread while the page
-            # and audio run on: end the run now instead of at the timeout (the large-game web port W3, 2026-10-30: a run sat 390 s)
+            # and audio run on: end the run now instead of at the timeout
             # Playwright's str(error) is only the message ("null function"); the RuntimeError name is in the stack
             text = f"{getattr(error, 'name', '')} {error} {getattr(error, 'stack', '') or ''}"
             if state["abort"] is None and ("RuntimeError" in text or ".wasm:wasm-function[" in text):
@@ -486,7 +485,7 @@ def main(argv=None) -> int:
                         state["stopped"] = True
                     elif kind == "reload":
                         # reload=hard: a shift-reload (CDP Page.reload ignoreCache), so the new load is not controlled by the
-                        # active service worker (QA-0057's path); reload=soft: a plain reload. The run's READY and DONE start
+                        # active service worker; reload=soft: a plain reload. The run's READY and DONE start
                         # again: a fixture then waits for the reloaded page's READY (result.json markers_s.after_reload)
                         state.update(exit=None, ready_at=None, stop_at=None, reloads=state.get("reloads", 0) + 1)
                         console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] HARNESS RELOAD {value or 'hard'}")
@@ -546,7 +545,7 @@ def main(argv=None) -> int:
                 console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] settled: no server traffic for "
                                      f"{args.settle_s:g} s (waited {time.monotonic() - settle_start:.1f} s)")
             try:
-                # a page the harness stopped is usually still busy and cannot be captured: do not wait long (w175)
+                # a page the harness stopped is usually still busy and cannot be captured: do not wait long
                 page.screenshot(path=str(out / "final.png"), timeout=5000 if state.get("stopped") else 20000)
                 shots.append("final")
             except Exception as error:  # a crashed page cannot be captured
@@ -556,10 +555,10 @@ def main(argv=None) -> int:
                 finish_trace()  # before any kill or close below
             else:
                 write_raw(True, "timed out; reading OPFS from a fresh browser")
-            # A stopped or timed-out page is usually still busy: page.evaluate has no timeout and would hang on it (review
-            # R5), so both read OPFS and the adapter from a fresh browser on the same profile
+            # A stopped or timed-out page is usually still busy: page.evaluate has no timeout and would hang on it, so
+            # both read OPFS and the adapter from a fresh browser on the same profile
             if state.get("stopped") or timed_out:
-                # w163: a running game (Shipping ignores -seconds) blocks its renderer, so evaluate (no timeout) and even a new
+                # A running game (Shipping ignores -seconds) blocks its renderer, so evaluate (no timeout) and even a new
                 # page of the same origin hang: end this browser and read OPFS from a new one on the same profile
                 kill_profile_processes(profile)  # context.close() itself can hang on the blocked renderer
                 try:

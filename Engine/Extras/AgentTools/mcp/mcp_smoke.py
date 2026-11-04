@@ -1,6 +1,6 @@
-"""A minimal MCP client and the MCP stack's smoke (UE 5.9, MCP-26 skeleton; lane harness). Standard library only.
+"""A minimal MCP client and the MCP stack's smoke. Standard library only.
 
-  python mcp_smoke.py live --port <lane port> [--host 127.0.0.1] [--path /mcp] [--call <tool> [--arguments <json>]]
+  python mcp_smoke.py live --port <port> [--host 127.0.0.1] [--path /mcp] [--call <tool> [--arguments <json>]]
          [--expect-tool <name> ...] [--min-tools N] [--protocol 2025-11-25] [--out <dir>]
   python mcp_smoke.py wait --port <port> [--seconds 300]     (until the server answers initialize; an editor is starting)
   python mcp_smoke.py selftest                              (a fake MCP server in this process: every path of the client)
@@ -8,11 +8,11 @@
 `live` talks to a running editor's (or game's) MCP server over Streamable HTTP: initialize (with the protocol version),
 notifications/initialized, tools/list (every page), optionally one tools/call, then DELETE of the session. It writes
 <out>/mcp.json in result.json v1's spirit (pass, reasons, exit_code, server, protocol, tools, call) and prints one line.
-The editor is started by the caller with its lane port (`-ModelContextProtocolPort=<port>`, run_editor.ps1); MCP-26's full
+The editor is started by the caller with its own port (`-ModelContextProtocolPort=<port>`, run_editor.ps1); the full
 gate (UE6's AIAssistant.ModelContextProtocol.* / ToolsetRegistry.* / Toolsets.* automation suites with -nullrhi, then this
-live smoke, packaged runs once MCP-7 lands, web once MCP-16 lands) grows on top of this file as those items land.
+live smoke, packaged runs, web) grows on top of this file.
 Server defaults in 5.8 and UE6: port 8000, path /mcp, Mcp-Session-Id and Mcp-Protocol-Version headers.
-Exit codes (PLAN.md 2.10): 0 ok, 1 a check failed, 124 the server did not answer in time, 2 a usage error.
+Exit codes: 0 ok, 1 a check failed, 124 the server did not answer in time, 2 a usage error.
 """
 
 from __future__ import annotations
@@ -259,10 +259,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("live", "wait"):
         p = sub.add_parser(name)
-        p.add_argument("--port", type=int, required=True, help="the server's port (a 5.9 lane's: 8101-8116)")
+        p.add_argument("--port", type=int, required=True, help="the server's port")
         p.add_argument("--host", default="127.0.0.1")
         p.add_argument("--path", default="/mcp")
-        p.add_argument("--protocol", default=PROTOCOL, help="protocolVersion to request (Q-49: UE6 follows 2026-07-28)")
+        p.add_argument("--protocol", default=PROTOCOL, help="protocolVersion to request (UE6 follows 2026-07-28)")
         p.add_argument("--timeout", type=float, default=120.0)
         if name == "live":
             p.add_argument("--call", default="", help="one tools/call after the listing")

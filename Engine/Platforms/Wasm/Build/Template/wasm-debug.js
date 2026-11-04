@@ -1,4 +1,4 @@
-// UE59 POL-53: the page's debug overlay, loaded only with ?debug=1 (index.html). A panel at the bottom right: frame rate and
+// The page's debug overlay, loaded only with ?debug=1 (index.html). A panel at the bottom right: frame rate and
 // the worst frame of the last second, the cover's state, the load marks (LOADTIME), the wasm memory, the last engine lines,
 // and the service worker's state (/__sw). Ctrl+Alt+D hides and shows it. Nothing here runs on a normal load.
 (() => {

@@ -13,7 +13,7 @@ two tiers, and a page that loads, caches and starts it. This folder is the user 
 | [Performance.md](Performance.md) | frame pacing, threads, the two renderer tiers, start-up time |
 | [SupportMatrix.md](SupportMatrix.md) | browsers, GPUs, operating systems, phones |
 | [Networking.md](Networking.md) | HTTP, sockets, multiplayer, cross-origin rules |
-| [Troubleshooting.md](Troubleshooting.md) | every trap the web ports (Excavator, the large-game web port, 5.9) hit, by symptom |
+| [Troubleshooting.md] | known traps of the web platform, by symptom |
 | [PageContract.md](PageContract.md) | the page's settings, query parameters, events, console lines and hooks |
 | [THIRD-PARTY.md](THIRD-PARTY.md) | third-party code in the web kit and its licences |
 

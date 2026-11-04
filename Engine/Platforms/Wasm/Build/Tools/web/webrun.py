@@ -1,4 +1,4 @@
-"""One browser measurement of a staged Wasm build, the same on a desktop and in the cloud (UE 5.9 harness, INF-11/POL-50).
+"""One browser measurement of a staged Wasm build, the same on a desktop and in the cloud (the engine's run harness).
 
 Usage:
   python webrun.py run --stage <staged Wasm dir> --fixture <fixture> --out <dir> [--fixtures <project fixtures.json>]
@@ -11,17 +11,16 @@ Usage:
   python webrun.py upgrade <run dir> ...         (rebuild result.json v1 in place)
   python webrun.py fixtures [--fixtures <file>]  (the fixture table)
 
-Ported from the large-game web port's Tools/web/webrun.py (2026-10-31; from Excavator's w175 Tools/Web/webrun.py), with the large-game web port's game
-fixtures replaced by the engine's generic ones (Engine/Extras/AgentTools/run/fixtures.json: boot, idle, perf, soak, page,
+Fixtures are the engine's generic ones (Engine/Extras/AgentTools/run/fixtures.json: boot, idle, perf, soak, page,
 smoke) and the project's own from --fixtures. `run` serves the stage (serve.py, with --net shaping and a byte log), drives
 Chrome (run_page.py), reads the frame log and the marker file back from OPFS (the project's Saved folder is OPFS's root
 with lower-case names), and writes result.json v1 (result_v1.py; markers.py) into each load's folder: <out> for cold or
 warm, <out>/cold and <out>/warm for a pair. Its last line per load is the brief.
 
-- Frame and pacing numbers need headed Chrome (a headless page runs requestAnimationFrame at about 15 Hz; EMA's headless
+- Frame and pacing numbers need headed Chrome (a headless page runs requestAnimationFrame at about 15 Hz; a cloud host's headless
   Chrome without the Vulkan switches is SwiftShader), so every fixture runs headed (off-screen) unless --headless.
 - --cpus N runs Chrome on N of this process's CPUs and reports navigator.hardwareConcurrency N: the laptop proxy.
-- --net shapes on the server (serve.py), so the service worker's fetches are shaped too (Q-28 profiles).
+- --net shapes on the server (serve.py), so the service worker's fetches are shaped too.
 - --trace writes a DevTools trace (trace.json); it slows the run a lot, so its times are not numbers.
 - --profile warm loads once to fill the caches and measures the second load; pair keeps both.
 Exit code: 0 when every measured load passed, else the first failing load's exit_code (1 error, 3 crash, 124 timeout);
@@ -50,7 +49,7 @@ HERE = Path(__file__).resolve().parent
 
 def _core() -> Path:
     """The platform-neutral run core (markers.py, result_v1.py, fixtures.py): Engine/Extras/AgentTools/run in the engine,
-    ../run in an EMA bundle, UE_RUN_CORE to override. Scripts may run under `python -I`, so the path is added by hand."""
+    ../run in a job bundle, UE_RUN_CORE to override. Scripts may run under `python -I`, so the path is added by hand."""
     engine = HERE.parents[4] if len(HERE.parents) > 4 else HERE
     for candidate in (os.environ.get("UE_RUN_CORE"), HERE.parent / "run", engine / "Extras" / "AgentTools" / "run", HERE):
         if candidate and (Path(candidate) / "result_v1.py").is_file():
@@ -68,7 +67,7 @@ import result_v1  # noqa: E402
 LEAN_TRACE = ("-*,devtools.timeline,disabled-by-default-devtools.timeline,v8.execute,disabled-by-default-v8.cpu_profiler,"
               "blink.user_timing")  # --trace-categories lean: what a CPU profile of the start-up needs
 STATIONS = {}  # host name -> short label for result files; fill locally if wanted
-HARNESS = "webrun v1 (UE 5.9 engine harness)"
+HARNESS = "webrun v1 (engine run harness)"
 
 
 def free_port() -> int:
@@ -204,7 +203,7 @@ class SetupError(RuntimeError):
     """The harness itself could not run the load (the server never came up): exit 2, not a game failure."""
 
 
-# What a load leaves in its folder; a reused --out must not leak an earlier load's files into this result (review R5)
+# What a load leaves in its folder; a reused --out must not leak an earlier load's files into this result
 LOAD_FILES = ("console.log", "console.log.gz", "result.json", "load.json", "browser.json", "mem.jsonl", "trace.json",
               "webrun.json", "final.png", "serve.err")
 
@@ -224,7 +223,7 @@ def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path |
     if args.immutable:
         serve.append("--immutable")
     # The page's ?args= decide the command line, and UE takes a map only from the first token: lead with the stage's whole
-    # line (minus -project=, which the loader adds) unless --map names another map (the large-game web port a measured run lost switches so)
+    # line (minus -project=, which the loader adds) unless --map names another map
     stage_tokens: list[str] = []
     stage_line = Path(args.stage) / "UECommandLine.txt" if args.stage else None
     if stage_line and stage_line.is_file():
@@ -364,7 +363,7 @@ def cmd_run(args) -> int:
                           **({"allow_missing": args.allow_missing} if args.allow_missing else {})},
                "harness": HARNESS}
     # One port for every load of this run: the service worker and its Cache Storage belong to the origin, so a warm load on
-    # a fresh port finds an empty cache and downloads everything again (the large-game web port a measured run)
+    # a fresh port finds an empty cache and downloads everything again
     args.port = args.port or free_port()
     try:
         return finish(args, fixture, out, context, saved)
@@ -402,7 +401,7 @@ def stage_hashes(stage: Path) -> dict[str, str]:
 
 
 def stage_digest(files: dict[str, str]) -> str:
-    """One sha1 for a whole stage: of its sorted 'path sha1' lines (so EMA can compare an upload in one value)."""
+    """One sha1 for a whole stage: of its sorted 'path sha1' lines (so a runner can compare an upload in one value)."""
     return hashlib.sha1("".join(f"{path} {digest}\n" for path, digest in sorted(files.items())).encode()).hexdigest()
 
 

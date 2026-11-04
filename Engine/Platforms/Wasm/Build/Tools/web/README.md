@@ -1,9 +1,8 @@
 # The web test harness (UE 5.9, `Engine/Platforms/Wasm/Build/Tools/web`)
 
 One command measures any staged Wasm build in Chrome and writes `result.json` v1: the same tool on a desk, on a build
-machine and on EMA hosts. It is the engine copy of the harness the large-game web port and Excavator grew (INF-11 writes v1 here; POL-50 makes it
-shippable with a UAT `WebTest` command; MCP-17 wraps it as agent tools). Team scripts import these files; they do not fork
-them (PLAN.md D-13, C-7).
+machine and on cloud GPU hosts. A UAT `WebTest` command runs it, and the agent tools wrap it. Team scripts import these
+files; they do not fork them.
 
 | File | What |
 |---|---|
@@ -11,10 +10,9 @@ them (PLAN.md D-13, C-7).
 | `run_page.py` | drives one page with Playwright: markers, input steps, screenshots, memory samples, traces, OPFS reads, a hard watchdog |
 | `serve.py` | the stage server: COOP/COEP/CORP, single byte ranges, `.br` with Content-Encoding, `--net` shaping, a byte log; HTTPS with a certificate you supply (`--tls-cert <pem> --tls-key <pem>`, for LAN and phone tests: a page opened from another device needs a secure context) |
 | `load_report.py` | bytes sent before READY and in total, per file, from the server's byte log |
-| `update_stage_binaries.py` | after a code-only rebuild (`Build.bat <Game> Wasm <Config>`), puts the new module into an existing stage without restaging: copies the changed `.wasm`/`.js`, drops their stale `.br`, and rewrites their size and sha1 in `wasm-cache.json` so the page's cache fetches the new build (content, config or page changes still need a stage) |
-| `host_calib.py` | a 15 s host speed probe for EMA web jobs (speed tiers the container cannot see) |
-| `regress_gate.py` | POL-51's look and performance regression gate: a reference and a candidate build measured interleaved (loadpair and the `look` fixture), judged against a project's stored floors (boot and frame medians, bytes before READY, health counters, look inside the A/A spread); `evaluate`, `floors`, `local` (this machine's Chrome), `selftest`; for automation sets (EngineTest) `tests-floors` and `tests-evaluate` gate per test and tier (a floor-passing test that stops passing, or fewer tests run than the floor's A/A spread allows, fails; A/A-flaky tests are listed, not gated); exit 1 on a regression |
-| `selftest/` | a fake stage and `selftest.py`: the whole chain in headless Chrome with `--disable-gpu`, no engine; `tls_selftest.py`: serve.py over HTTPS with a throwaway certificate from the local `openssl` (argument checks only without it); `update_stage_selftest.py`: update_stage_binaries.py on a fake project and stage |
+| `host_calib.py` | a 15 s host speed probe for cloud web jobs (speed tiers the container cannot see) |
+| `regress_gate.py` | the look and performance regression gate: a reference and a candidate build measured interleaved (loadpair and the `look` fixture), judged against a project's stored floors (boot and frame medians, bytes before READY, health counters, look inside the A/A spread); `evaluate`, `floors`, `local` (this machine's Chrome), `selftest`; for automation sets (EngineTest) `tests-floors` and `tests-evaluate` gate per test and tier (a floor-passing test that stops passing, or fewer tests run than the floor's A/A spread allows, fails; A/A-flaky tests are listed, not gated); exit 1 on a regression |
+| `selftest/` | a fake stage and `selftest.py`: the whole chain in headless Chrome with `--disable-gpu`, no engine; `tls_selftest.py`: serve.py over HTTPS with a throwaway certificate from the local `openssl` (argument checks only without it) |
 | `requirements.txt` | Python 3.10+, Playwright 1.64.1 (Chrome itself is the installed Google Chrome) |
 
 The platform-neutral core is `Engine/Extras/AgentTools/run/` (native runs use it too): `markers.py` (the marker contract),
@@ -24,7 +22,7 @@ scripts find it there, or in `../run` inside an EMA bundle, or through `UE_RUN_C
 ## Commands
 
 ```bat
-:: one boot of a staged build (headed Chrome, off-screen), 300 Mbit/s 20 ms (Q-28's default profile)
+:: one boot of a staged build (headed Chrome, off-screen), 300 Mbit/s 20 ms (the default profile)
 python Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --stage <stage>\Wasm --fixture boot --out <dir>
 :: cold then warm on one origin (the service worker's cache), at 50 Mbit/s
 python ...\webrun.py run --stage <stage>\Wasm --fixture boot --profile pair --net 50mbit --out <dir>
@@ -49,26 +47,25 @@ Exit code: 0 when every measured load passed, else the failing load's `exit_code
 `--stop-on <regex>`), `smoke` (the Wasm test programs). A project file of the same shape adds fixtures or overrides keys
 (map, args, expect, timeout, opfs, page arguments). Placeholders in `args` expand from the `switches` block:
 
-| Placeholder | Switch (names confirmed by POL-10, 2026-10-31; UE ignores a switch it does not read) |
+| Placeholder | Switch (UE ignores a switch it does not read) |
 |---|---|
 | `{harness}` | `-UERunHarness`: print markers to stdout too natively (Wasm always prints the UE_RUN lines) |
 | `{time_origin}` | `-UERunTimeOrigin=<epoch ms>`: the run's origin for the markers' `<ms>` fields; native_run.py passes the launch time, on the web the page passes its navigation start (the web harness drops it) |
 | `{frame_log}` | `-UERunFrameLog=<path>` (a native-runner output; Wasm ignores it): the frame log (`/<Project>/Saved/Web/framelog.csv` on the web, OPFS) |
 | `{marker_log}` | `-UERunMarkerLog=<path>` (native output): every marker appended to a file (for runs whose console is lost) |
 | `{exit_after_ready:<s>}` | `-UERunExitAfterReady=<s>`: `UE_RUN DONE 0` and exit s seconds after READY (the WasmPage bridge honours it) |
-| `{result_file}` | `-ResultFile=<path>`: AIX-3's in-process result file, merged into `process_result` |
+| `{result_file}` | `-ResultFile=<path>`: the engine's in-process result file, merged into `process_result` |
 
 Until the engine reads those switches the run ends by the harness's own rules: `stop_after_ready` (seconds after the first
 READY marker: the run ends as "stopped", which is not a failure), `stop_after` (seconds after the page load) or the timeout.
 
-## Markers (PLAN.md 2.10; POL-10 owns the contract, AIX-3 the native writer)
+## Markers
 
 Console lines, anywhere in a line: `UE_RUN BOOT <phase> <ms>` (page, wasm_compiled, runtime_ready, engine_preinit,
 engine_init, map_loaded, first_frame, ready), `UE_RUN READY [<ms>]`, `UE_RUN DONE <code>`, `UE_RUN CONFIG <json>`,
 `UE_RUN ERROR <json|text>`, and `UE_RUN <WORD> ...` for a project's own events. Any marker may end with ` t=<ms>` (the
 process's clock since the run's origin: navigation start on the web, process start natively). For one release the harness
-also reads the large-game web port's and Excavator's spellings (`FNAD_BOOT`, `FNAD_INTERACTIVE`, `FNAD_CONFIG`, `FNAD_<WORD>`, `HARNESS EXIT`,
-`HARNESS READY`, `LOADING_READY`, `LOADTIME <name> <ms>`) and says so in `warnings`. Page lines: `HARNESS ABORT`,
+also reads older spellings (`FNAD_BOOT`, `FNAD_INTERACTIVE`, `FNAD_CONFIG`, `FNAD_<WORD>`, `UE_BOOT`, `HARNESS EXIT`, `HARNESS READY`, `LOADING_READY`, `LOADTIME <name> <ms>`) and says so in `warnings`. Page lines: `HARNESS ABORT`,
 `HARNESS SHOT <name>`, `WEBGPU ERROR`, `WEBSMOKE PASS|FAIL`, `WEBGPUHELLO PASS|FAIL`.
 
 Exit codes: 0 ok, 1 error, 3 fatal or crash, 124 timeout, 125 no progress, 126 hang, 130 killed.
@@ -87,7 +84,7 @@ end-drawing lines), `crash`, `memory`, `bytes` (before READY and in total, from 
 on time; an abort or wasm trap; `UE_RUN ERROR`; WebGPU errors; device lost; stub hits; a smoke FAIL; and what the fixture
 expects (`ready`, `boot`, `smoke`, `map`, `markers`, `max_missing`).
 
-## Measurement rules (the large-game web port and Excavator, kept)
+## Measurement rules
 
 - Frame and pacing numbers need headed Chrome: a headless page runs requestAnimationFrame at about 15 Hz. Headed runs open
   off-screen (`--window-position=-32000,-32000`); `--on-screen` shows the window.

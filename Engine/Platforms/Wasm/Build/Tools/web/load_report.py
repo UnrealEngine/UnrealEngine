@@ -1,4 +1,4 @@
-"""Summarize one page load: time to READY and the bytes fetched (UE 5.9 harness; The large-game web port's and Excavator's w162 load_report.py).
+"""Summarize one page load: time to READY and the bytes fetched.
 
 Usage: python load_report.py --serve-log <serve.py --log-json file> --run <run_page.py --out folder> [--stage <folder>]
          [--json <out file>]
@@ -24,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 
 def _core() -> Path:
     """The platform-neutral run core (markers.py, result_v1.py): Engine/Extras/AgentTools/run in the engine, ../run in an
-    EMA bundle, UE_RUN_CORE to override. Scripts may run under `python -I`, so the path is added by hand."""
+    job bundle, UE_RUN_CORE to override. Scripts may run under `python -I`, so the path is added by hand."""
     engine = HERE.parents[4] if len(HERE.parents) > 4 else HERE
     for candidate in (os.environ.get("UE_RUN_CORE"), HERE.parent / "run", engine / "Extras" / "AgentTools" / "run", HERE):
         if candidate and (Path(candidate) / "markers.py").is_file():
@@ -49,7 +49,7 @@ def covered(ranges: list[tuple[int, int]]) -> int:
 
 
 def ready_ms_of(console: str, marker_files: list[str]) -> int | None:
-    """READY of this load's first navigation, in ms since that navigation, the time base nav0 below uses (bughawk review:
+    """READY of this load's first navigation, in ms since that navigation, the time base nav0 below uses (review:
     the last READY was a reloaded page's, counted from its own navigation, so a `reload` fixture's bytes before READY
     shrank to its first seconds; result_v1's markers_s.ready is the first READY too).
     The console's first READY wins; without one, the marker file's last run (a file appends across the loads of one
@@ -89,7 +89,7 @@ def main(argv=None) -> int:
     records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()] if log.is_file() else []
     page = [r for r in records if r["path"].endswith("/index.html") or r["path"] == "/"]
     # The load's first navigation: run_page reopens the page after a stop or a timeout (to read OPFS), and taking the last
-    # index.html request moved nav0 past READY and zeroed the bytes before it (review R5)
+    # index.html request moved nav0 past READY and zeroed the bytes before it
     nav0 = page[0]["t0"] if page else (records[0]["t0"] if records else 0)
     records = [r for r in records if r["t0"] >= nav0 - 0.001]
     files = defaultdict(lambda: {"requests": 0, "bytes": 0, "bytes_before_ready": 0, "ranges": [], "enc": None})
@@ -117,7 +117,7 @@ def main(argv=None) -> int:
     summary = {
         "timings_ms": timings,
         "ready_ms": ready_ms,
-        "interactive_ms": ready_ms,  # The large-game web port's name, kept for its readers
+        "interactive_ms": ready_ms,  # an older name, kept for its readers
         "requests": len(records),
         "bytes": sum(r["bytes"] for r in rows),
         "bytes_before_ready": before,

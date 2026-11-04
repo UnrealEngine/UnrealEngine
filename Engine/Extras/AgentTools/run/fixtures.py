@@ -1,4 +1,4 @@
-"""Run fixtures for the web and native runners (UE 5.9 harness): fixtures.json beside this file, plus a project's own file.
+"""Run fixtures for the web and native runners: fixtures.json beside this file, plus a project's own file.
 
   python fixtures.py [--fixtures <project file.json>] [--project <Name>] [--native]     (print the table, expanded)
 

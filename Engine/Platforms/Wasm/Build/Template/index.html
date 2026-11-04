@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- The page of a staged Wasm game (UE59 WEB-9: one generic page). UAT stages it at the folder's root next to
+<!-- The page of a staged Wasm game (one generic page). UAT stages it at the folder's root next to
      wasm-manifest.json and replaces %UE_PROJECT% with the project's name (the folder of its .js and .wasm, in
      <Project>/Binaries/Wasm/) and %UE_TITLE% with its title (WasmPlatform.Automation.cs).
      The cover: the game starts at once behind it; the cover lists the start-up steps with a loading bar and lifts when the engine
@@ -36,12 +36,12 @@
 <meta name="ue-persist" content="load">
 <!-- A host that cannot send the isolation headers (COOP/COEP): 1 lets the service worker add them (one reload); 0: off -->
 <meta name="ue-sw-isolation" content="0">
-<!-- The end card (POL-8): an optional https link offered when the game ends, and its text -->
+<!-- The end card: an optional https link offered when the game ends, and its text -->
 <meta name="ue-end-link" content="">
 <meta name="ue-end-link-text" content="">
-<!-- An intro shell (POL-5): a script the project stages (Build/Wasm/Template) that registers with ue.shell; empty: none -->
+<!-- An intro shell: a script the project stages (Build/Wasm/Template) that registers with ue.shell; empty: none -->
 <meta name="ue-shell" content="">
-<!-- Error reports (POL-40): an https endpoint that takes a JSON POST (empty: none) and when to send (ask|always) -->
+<!-- Error reports: an https endpoint that takes a JSON POST (empty: none) and when to send (ask|always) -->
 <meta name="ue-crash-url" content="">
 <meta name="ue-crash-consent" content="ask">
 <script>
@@ -64,7 +64,7 @@
 })();
 </script>
 <style>
-/* Colours and the cover's look are custom properties, so a project restyles the page here (POL-4 fills them from settings) */
+/* Colours and the cover's look are custom properties, so a project restyles the page here (the project settings fill them) */
 :root{--bg:#101010;--panel:#1c1c1c;--text:#ddd;--muted:#999;--accent:#f0b429;--bad:#e5534b;--line:#333;
   --pill:#1b2130cc;--paint:#f0b429;--done:#8cc152;--cover-top:#26292d;--cover-bottom:#17191b;--title:#e9e6df}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif;overflow:hidden}
@@ -114,13 +114,13 @@ canvas{width:100%;height:100%;display:block;outline:none}
   background:var(--paint);color:#111;font:800 14px/22px system-ui,sans-serif;text-align:center;text-shadow:none}
 #hint .key+.key{margin-left:18px}
 #hint.fresh{animation:hint-pulse 1.2s ease-in-out 5}
-/* UE59 POL-46: no spinning, pulsing or fading for players who ask the system for less motion; a visible keyboard focus */
+/* No spinning, pulsing or fading for players who ask the system for less motion; a visible keyboard focus */
 @media (prefers-reduced-motion: reduce){#cover,.bar>div{transition:none}#steps li.active::before,#hint.fresh{animation:none}}
 button:focus-visible,#cover:focus-visible,canvas:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @keyframes hint-pulse{50%{border-color:var(--paint);box-shadow:0 0 0 4px #f0b42955,0 2px 10px #0008}}
 #hint .sound{display:block;color:#ffe3a3;font-weight:500;font-size:14px}
 #hint .sound[hidden]{display:none}
-/* The end card (POL-8) over the cover */
+/* The end card over the cover */
 .endcard{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 .endcard[hidden]{display:none}
 #ended-link{color:var(--accent)}
@@ -157,7 +157,7 @@ td:first-child{white-space:nowrap;color:var(--accent);width:1%}
 <script>
 // The page shell: helpers every script uses; then the page's scripts, in order
 const $ = (id) => document.getElementById(id);
-// UE59 POL-47: the page's strings in the browser's language (wasm-strings.js); English when no table has the text
+// The page's strings in the browser's language (wasm-strings.js); English when no table has the text
 const uePageLanguages = (() => { const l = (navigator.language || 'en').toLowerCase(); return [l, l.split('-')[0]]; })();
 const T = (text) => { for (const l of uePageLanguages) { const t = (window.ueStrings || {})[l]; if (t && t[text]) return t[text]; } return text; };
 document.documentElement.lang = navigator.language || 'en';
@@ -190,19 +190,19 @@ const pageMeta = (name, fallback = '') => { const m = document.querySelector('me
   const when = pageMeta('ue-persist', 'load');
   if (when === 'load') persist();
   else if (when === 'ready') window.addEventListener('ue-ready', persist, { once: true });
-  // POL-53: the debug overlay, only with ?debug=1
+  // the debug overlay, only with ?debug=1
   if (query.get('debug') === '1') {
     const d = document.createElement('script');
     d.src = 'wasm-debug.js';
     document.head.appendChild(d);
   }
-  // POL-5: the project's intro shell, loaded after wasm-play.js defined ue.shell
+  // the project's intro shell, loaded after wasm-play.js defined ue.shell
   const shellUrl = pageMeta('ue-shell');
   if (shellUrl && !harness) {
     const s = document.createElement('script');
     s.src = shellUrl;
     s.dataset.ueShell = '1';
-    // review P31: the loader waits for the shell's script (it may set window.ueExtraArgs) before it builds the command line
+    // the loader waits for the shell's script (it may set window.ueExtraArgs) before it builds the command line
     window.ueShellReady = new Promise((resolve) => {
       s.onload = resolve;
       s.onerror = () => { console.log('PAGE SHELL missing: ' + shellUrl); resolve(); };

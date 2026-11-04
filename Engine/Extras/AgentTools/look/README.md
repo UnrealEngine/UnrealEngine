@@ -1,7 +1,7 @@
-# The look core (UE 5.9, `Engine/Extras/AgentTools/look`, REN-22)
+# The look core (`Engine/Extras/AgentTools/look`)
 
-One image comparison for every look check in the branch (PLAN.md C-10): REN-22 (web against native, both renderer tiers),
-TRIM-16's look gate, AIX-10's command-line capture and MCP-18's look toolset all call `compare.py`.
+One image comparison for every look check: web against native (both renderer tiers), the size-cut look gate, the
+command-line capture and the look toolset all call `compare.py`.
 
 ```bat
 :: A/A floors from N runs of one build (the run-to-run spread a test must stay inside)
@@ -14,7 +14,7 @@ python Engine\Extras\AgentTools\look\compare.py selftest
 
 A run folder holds one image per view (`<view>.png`). The harness writes them: on the web, webrun.py's `--shots` or a fixture's
 `shot=` input steps (anchored on READY); natively, `HighResShot` from a fixture's `-ExecCmds`. Metrics per view and per 3x3
-region: CIEDE2000 mean and p95, luma SSIM, luma shift, mean |dRGB| (Excavator's "within 1/255" yardstick), share over 16,
+region: CIEDE2000 mean and p95, luma SSIM, luma shift, mean |dRGB| (the "within 1/255" yardstick), share over 16,
 and the bright-quarter luminance ratio (auto exposure).
 
 Status (2026-10-31): the compare core and its self-test, and UE59WebTest's `look` fixture on the web. Not yet built:

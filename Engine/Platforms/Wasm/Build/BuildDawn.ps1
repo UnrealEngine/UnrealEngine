@@ -1,12 +1,12 @@
 <#
 .SYNOPSIS
-  Rebuild the Wasm kit's Dawn pieces (WEB-7, REN-5): webgpu_dawn.dll/.lib and tint.exe for Win64, and the emdawnwebgpu
+  Rebuild the Wasm kit's Dawn pieces: webgpu_dawn.dll/.lib and tint.exe for Win64, and the emdawnwebgpu
   package for the web, from Dawn chromium/8059 (42d0e90fe355) with the Tint patches in Build/ThirdPartySource/dawn-tint-*.patch.
-  Moved from Excavator's Tools/Web/build_dawn.ps1; every machine path is a parameter.
+  Every machine path is a parameter.
 
 .DESCRIPTION
   Stages (each is one call; Configure and ConfigureWasm fetch Dawn's third-party dependencies over the network, so they need
-  the network and, on Epic machines, the owner's OK for that download):
+  the network):
     Patch          git am the Tint patches onto a clean chromium/8059 checkout in -DawnRoot
     Configure      CMake/Ninja configure of the native build (out/win-rel): D3D12 only, monolithic shared library, Tint cmd
     Build          build webgpu_dawn, tint_cmd_tint_cmd (and the HelloTriangle sample)
@@ -14,7 +14,7 @@
     BuildWasm      build the emdawnwebgpu package
     Stage          copy the outputs into Engine/Platforms/Wasm (lib/Win64, Build/ThirdParty/emdawnwebgpu) and print their sha1s
                    for KIT.md and kit-manifest.sha1 (rebuilt binaries will not be byte-identical to the tracked ones: check
-                   behaviour with the WGSL sweep, PLAN.md WEB-7/REN-5 validation)
+                   behaviour with the WGSL sweep)
   The compiler is MSVC from -MsvcRoot (AutoSDK 14.50.35739 by default; 14.51 is banned for this branch) with the Windows SDK
   from -WinSdkRoot; no vcvars is needed. CMake and Ninja come from -CMake and -Ninja (not installed on the build machine as of
   2026-10-31).
@@ -27,7 +27,7 @@
   The kit's tint.exe is Tint rev b; tint-sm5.exe is the build with patch 3.
 
 .EXAMPLE
-  powershell -File Engine/Platforms/Wasm/Build/BuildDawn.ps1 -Stage Patch -DawnRoot sdk\dawn-8059
+  powershell -File Engine/Platforms/Wasm/Build/BuildDawn.ps1 -Stage Patch -DawnRoot <Dawn checkout>
 #>
 param(
     [ValidateSet('Patch', 'Configure', 'Build', 'ConfigureWasm', 'BuildWasm', 'Stage')][string]$Stage = 'Build',

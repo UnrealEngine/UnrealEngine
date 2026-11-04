@@ -1,7 +1,7 @@
 # Networking on Wasm
 
 - **HTTP:** off by default (`bUseNullHttp=true` in `BaseWasmEngine.ini`): the null HTTP module answers every request with a
-  failure, so engine code that probes HTTP does not stall. An HTTP module over `fetch` is planned (WEB-25); until then a game
+  failure, so engine code that probes HTTP does not stall. An HTTP module over `fetch` is planned; until then a game
   that needs a backend calls JavaScript from the page (the page hooks in [PageContract.md](PageContract.md)).
 - **Sockets, UDP, multiplayer:** browsers have no raw sockets. The web build's socket layer sends each UDP datagram as a
   WebSocket message to a small relay, `Build/Tools/web/ws_relay.py`, which forwards it as real UDP to the server, so the
