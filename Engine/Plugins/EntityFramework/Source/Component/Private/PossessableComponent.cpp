@@ -48,6 +48,30 @@ namespace verse
 		return GameState ? GameState->GetPlayerStateFromUniqueNetId(NetId) : nullptr;
 	}
 
+	possessable_component::FOnSceneMembershipChanged& possessable_component::OnAddedToSceneNative()
+	{
+		static FOnSceneMembershipChanged Delegate;
+		return Delegate;
+	}
+
+	possessable_component::FOnSceneMembershipChanged& possessable_component::OnRemovingFromSceneNative()
+	{
+		static FOnSceneMembershipChanged Delegate;
+		return Delegate;
+	}
+
+	void possessable_component::OnAddedToSceneInternal()
+	{
+		component::OnAddedToSceneInternal();
+		OnAddedToSceneNative().Broadcast(*this);
+	}
+
+	void possessable_component::OnRemovingFromSceneInternal()
+	{
+		OnRemovingFromSceneNative().Broadcast(*this);
+		component::OnRemovingFromSceneInternal();
+	}
+
 	void possessable_component::SignalAgentChangeEventInternal(agent_changed_result const& AgentChangedResult) const
 	{
 		if (subscribable_event_intrnl* Event = Cast<subscribable_event_intrnl>(AgentChangeEvent.Get().GetObject().Get()))

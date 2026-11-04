@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "Entity/Public/Component.h"
 #include "SceneGraph.agent_changed_result.gen.h"
 #include "SceneGraph.possessable_component.gen.h"
@@ -31,6 +32,18 @@ namespace verse
 
 		/** This machine's APlayerState of the possessing player; null when unpossessed, possessed by a non-player agent, or the player is not resolvable here yet. */
 		UE_API APlayerState* ResolvePossessingPlayerState(player** OutPlayer = nullptr) const;
+
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnSceneMembershipChanged, possessable_component&);
+
+		/** Every world, on server and clients: a possessable entered its world's scene. */
+		UE_API static FOnSceneMembershipChanged& OnAddedToSceneNative();
+
+		/** Every world, on server and clients: a possessable is about to leave its world's scene; GetWorld() is still valid. */
+		UE_API static FOnSceneMembershipChanged& OnRemovingFromSceneNative();
+
+	protected:
+		UE_API virtual void OnAddedToSceneInternal() override;
+		UE_API virtual void OnRemovingFromSceneInternal() override;
 
 	private:
 		UE_API void SignalAgentChangeEventInternal(agent_changed_result const& AgentChangedResult) const;

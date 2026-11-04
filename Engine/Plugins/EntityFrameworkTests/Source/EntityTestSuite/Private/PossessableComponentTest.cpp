@@ -260,6 +260,160 @@ static TOptional<EVerseTrue> TestBeginPossess(verse::possessor_component* Posses
 			});
 		});
 
+		Describe("SceneMembershipNotifications", [this]()
+		{
+			It("AddedFiresOnceWhenEntityEntersScene", [this]()
+			{
+				FEntityTestHelpers::FEntityTestContext TestContext;
+				UWorld* World = TestContext.TestWorld;
+				check(World);
+				verse::FTransientContentScopeGuard ContentScopeGuard(World);
+				verse::entity* Entity = NewObject<verse::entity>(World);
+				verse::possessable_component* PossessableComponent = NewObject<verse::possessable_component>(Entity);
+				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({ PossessableComponent }));
+
+				int32 NumAdded = 0;
+				const UWorld* WorldAtAdded = nullptr;
+				const FDelegateHandle Handle = verse::possessable_component::OnAddedToSceneNative().AddLambda([PossessableComponent, &NumAdded, &WorldAtAdded](verse::possessable_component& Possessable)
+				{
+					if (&Possessable == PossessableComponent)
+					{
+						++NumAdded;
+						WorldAtAdded = Possessable.GetWorld();
+					}
+				});
+				ON_SCOPE_EXIT
+				{
+					verse::possessable_component::OnAddedToSceneNative().Remove(Handle);
+					FEntityAutomationAccess::Shutdown(Entity, World);
+				};
+
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
+				ENTITY_TEST_EQUAL(TEXT("Nothing fires on initialize"), NumAdded, 0);
+				FEntityAutomationAccess::NotifyAddedToScene(Entity, World);
+				ENTITY_TEST_EQUAL(TEXT("Added fires once when the entity enters the scene"), NumAdded, 1);
+				ENTITY_TEST_EQUAL(TEXT("GetWorld() is the scene's world when added fires"), WorldAtAdded, static_cast<const UWorld*>(World));
+				FEntityAutomationAccess::NotifyBeginSimulation(Entity);
+				ENTITY_TEST_EQUAL(TEXT("Beginning simulation does not fire added again"), NumAdded, 1);
+			});
+
+			It("AddedFiresWhenAddedToEntityAlreadyInScene", [this]()
+			{
+				FEntityTestHelpers::FEntityTestContext TestContext;
+				UWorld* World = TestContext.TestWorld;
+				check(World);
+				verse::FTransientContentScopeGuard ContentScopeGuard(World);
+				verse::entity* Entity = NewObject<verse::entity>(World);
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
+				FEntityAutomationAccess::NotifyAddedToScene(Entity, World);
+				FEntityAutomationAccess::NotifyBeginSimulation(Entity);
+
+				verse::possessable_component* PossessableComponent = NewObject<verse::possessable_component>(Entity);
+				int32 NumAdded = 0;
+				const UWorld* WorldAtAdded = nullptr;
+				const FDelegateHandle Handle = verse::possessable_component::OnAddedToSceneNative().AddLambda([PossessableComponent, &NumAdded, &WorldAtAdded](verse::possessable_component& Possessable)
+				{
+					if (&Possessable == PossessableComponent)
+					{
+						++NumAdded;
+						WorldAtAdded = Possessable.GetWorld();
+					}
+				});
+				ON_SCOPE_EXIT
+				{
+					verse::possessable_component::OnAddedToSceneNative().Remove(Handle);
+					FEntityAutomationAccess::Shutdown(Entity, World);
+				};
+
+				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({ PossessableComponent }));
+				ENTITY_TEST_EQUAL(TEXT("Added fires once for a possessable added to a simulating entity"), NumAdded, 1);
+				ENTITY_TEST_EQUAL(TEXT("GetWorld() is the scene's world when added fires"), WorldAtAdded, static_cast<const UWorld*>(World));
+			});
+
+			It("RemovingFiresWithWorldStillValidWhenEntityLeavesScene", [this]()
+			{
+				POSSESSABLE_TEST_HARNESS
+				int32 NumRemoving = 0;
+				const UWorld* WorldAtRemoving = nullptr;
+				const FDelegateHandle Handle = verse::possessable_component::OnRemovingFromSceneNative().AddLambda([PossessableComponent, &NumRemoving, &WorldAtRemoving](verse::possessable_component& Possessable)
+				{
+					if (&Possessable == PossessableComponent)
+					{
+						++NumRemoving;
+						WorldAtRemoving = Possessable.GetWorld();
+					}
+				});
+				ON_SCOPE_EXIT
+				{
+					verse::possessable_component::OnRemovingFromSceneNative().Remove(Handle);
+				};
+
+				FEntityAutomationAccess::NotifyEndSimulation(Entity);
+				ENTITY_TEST_EQUAL(TEXT("Ending simulation does not fire removing"), NumRemoving, 0);
+				FEntityAutomationAccess::NotifyRemovingFromScene(Entity, World);
+				ENTITY_TEST_EQUAL(TEXT("Removing fires once when the entity leaves the scene"), NumRemoving, 1);
+				ENTITY_TEST_EQUAL(TEXT("GetWorld() is still the scene's world when removing fires"), WorldAtRemoving, static_cast<const UWorld*>(World));
+				FEntityAutomationAccess::NotifyUninitialize(Entity, World);
+			});
+
+			It("RemovingFiresOnRemoveFromEntity", [this]()
+			{
+				POSSESSABLE_TEST_HARNESS
+				int32 NumRemoving = 0;
+				const FDelegateHandle Handle = verse::possessable_component::OnRemovingFromSceneNative().AddLambda([PossessableComponent, &NumRemoving](verse::possessable_component& Possessable)
+				{
+					if (&Possessable == PossessableComponent)
+					{
+						++NumRemoving;
+					}
+				});
+				ON_SCOPE_EXIT
+				{
+					verse::possessable_component::OnRemovingFromSceneNative().Remove(Handle);
+				};
+
+				PossessableComponent->RemoveFromEntity();
+				ENTITY_TEST_EQUAL(TEXT("Removing fires once for a possessable removed from an entity that stays in the scene"), NumRemoving, 1);
+			});
+
+			It("AddedAndRemovingBalanceOverReAdd", [this]()
+			{
+				FEntityTestHelpers::FEntityTestContext TestContext;
+				UWorld* World = TestContext.TestWorld;
+				check(World);
+				verse::FTransientContentScopeGuard ContentScopeGuard(World);
+				verse::entity* Entity = NewObject<verse::entity>(World);
+				verse::possessable_component* PossessableComponent = NewObject<verse::possessable_component>(Entity);
+				Entity->AddComponents(TArray<TNonNullPtr<verse::component>>({ PossessableComponent }));
+
+				int32 NumAdded = 0;
+				int32 NumRemoving = 0;
+				const FDelegateHandle AddedHandle = verse::possessable_component::OnAddedToSceneNative().AddLambda([PossessableComponent, &NumAdded](verse::possessable_component& Possessable)
+				{
+					NumAdded += (&Possessable == PossessableComponent) ? 1 : 0;
+				});
+				const FDelegateHandle RemovingHandle = verse::possessable_component::OnRemovingFromSceneNative().AddLambda([PossessableComponent, &NumRemoving](verse::possessable_component& Possessable)
+				{
+					NumRemoving += (&Possessable == PossessableComponent) ? 1 : 0;
+				});
+				ON_SCOPE_EXIT
+				{
+					verse::possessable_component::OnAddedToSceneNative().Remove(AddedHandle);
+					verse::possessable_component::OnRemovingFromSceneNative().Remove(RemovingHandle);
+					FEntityAutomationAccess::Shutdown(Entity, World);
+				};
+
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
+				FEntityAutomationAccess::NotifyAddedToScene(Entity, World);
+				FEntityAutomationAccess::NotifyRemovingFromScene(Entity, World);
+				FEntityAutomationAccess::NotifyUninitialize(Entity, World);
+				FEntityAutomationAccess::NotifyInitialize(Entity, World);
+				FEntityAutomationAccess::NotifyAddedToScene(Entity, World);
+				ENTITY_TEST_EQUAL(TEXT("Added fires on each scene entry"), NumAdded, 2);
+				ENTITY_TEST_EQUAL(TEXT("Removing fires on each scene exit"), NumRemoving, 1);
+			});
+		});
+
 		Describe("OnEndSimulation", [this]()
 		{
 			It("AutoUnpossessesWhenSimulationEnds", [this]()

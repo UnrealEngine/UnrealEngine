@@ -31,6 +31,7 @@ namespace verse { class entity; }
 
 namespace verse
 {
+	class possessable_component;
 	class transform_component;
 }
 
@@ -79,6 +80,9 @@ private:
 	void RecordClientVerseInput(UVerseReplicatedInputDataComponent& Component, const UInputAction* Action, const FVector& Value, ETriggerEvent TriggerEvent, float ElapsedTime);
 	void ReplayClientVerseInput(const APlayerController& PC, uint64 LocalFrame, ECadenceReplayInput Mode);
 
+	void HandlePossessableAddedToScene(verse::possessable_component& Possessable);
+	void HandlePossessableRemovingFromScene(verse::possessable_component& Possessable);
+
 	/** Owning client: the server accepted another level than the local player executed for Action near LocalFrame, or rejected it; the record with the server's event within a frame of it takes the accepted value, or is cancelled, so a replay re-raises it. */
 	bool PatchClientVerseInput(const APlayerController& PC, uint64 LocalFrame, const UInputAction* Action, const FCadenceInputEntry& Accepted, bool bRejected, uint64& OutPatchedFrame);
 
@@ -102,6 +106,11 @@ private:
 
 	/** The cache this provider is registered with. */
 	TWeakObjectPtr<UCadenceStateCacheSubsystem> RegisteredWith;
+
+	/** Possessables in this world's scene, kept by the scene notifications so the per-frame gather does not scan every object of the class. */
+	TSet<TWeakObjectPtr<verse::possessable_component>> ScenePossessables;
+	FDelegateHandle PossessableAddedHandle;
+	FDelegateHandle PossessableRemovingHandle;
 
 	/**
 	 * A transform component predicted Verse code read or wrote on this client,

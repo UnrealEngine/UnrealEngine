@@ -15,6 +15,7 @@
 #include "IVersePredictsModule.h"
 #include "Math/UnrealMathUtility.h"
 #include "PhysicsReplicationEntityComponent.h"
+#include "PossessableComponent.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "VerseEvent.h"
@@ -224,6 +225,19 @@ void UCadenceSceneGraphSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 	ServerInputRaisedHandle = UVerseReplicatedInputDataComponent::OnServerInputRaised().AddUObject(this, &UCadenceSceneGraphSubsystem::RecordServerVerseInput);
 	ClientInputExecutedHandle = UVerseReplicatedInputDataComponent::OnClientInputExecuted().AddUObject(this, &UCadenceSceneGraphSubsystem::RecordClientVerseInput);
 
+	PossessableAddedHandle = verse::possessable_component::OnAddedToSceneNative().AddUObject(this, &UCadenceSceneGraphSubsystem::HandlePossessableAddedToScene);
+	PossessableRemovingHandle = verse::possessable_component::OnRemovingFromSceneNative().AddUObject(this, &UCadenceSceneGraphSubsystem::HandlePossessableRemovingFromScene);
+	/** Once, for possessables already in the scene; the notifications keep the set from here. */
+	const UWorld* World = GetWorld();
+	ForEachObjectOfClass(verse::possessable_component::StaticClass(), [this, World](UObject* Object)
+	{
+		verse::possessable_component* Possessable = Cast<verse::possessable_component>(Object);
+		if (Possessable != nullptr && World != nullptr && Possessable->GetWorld() == World)
+		{
+			ScenePossessables.Add(Possessable);
+		}
+	});
+
 	/** The tick subsystem knows objects only. */
 	/** This subsystem tells it which object the state cache tracks a handler's object by. */
 	if (UCadencePredictsTickSubsystem* PredictsTick = Collection.InitializeDependency<UCadencePredictsTickSubsystem>())
@@ -271,6 +285,12 @@ void UCadenceSceneGraphSubsystem::Deinitialize()
 		}
 	}
 	DriverRegistrationListeners.Reset();
+
+	verse::possessable_component::OnAddedToSceneNative().Remove(PossessableAddedHandle);
+	verse::possessable_component::OnRemovingFromSceneNative().Remove(PossessableRemovingHandle);
+	PossessableAddedHandle.Reset();
+	PossessableRemovingHandle.Reset();
+	ScenePossessables.Reset();
 
 	if (UCadenceSubsystem* Cadence = OrderedWith.Get(); Cadence != nullptr && OrderedPrePhysicsTick != nullptr)
 	{
@@ -546,6 +566,19 @@ void UCadenceSceneGraphSubsystem::Tick(float DeltaTime)
 	}
 }
 
+void UCadenceSceneGraphSubsystem::HandlePossessableAddedToScene(verse::possessable_component& Possessable)
+{
+	if (Possessable.GetWorld() == GetWorld())
+	{
+		ScenePossessables.Add(&Possessable);
+	}
+}
+
+void UCadenceSceneGraphSubsystem::HandlePossessableRemovingFromScene(verse::possessable_component& Possessable)
+{
+	ScenePossessables.Remove(&Possessable);
+}
+
 void UCadenceSceneGraphSubsystem::RefreshSubscribedDrivers(UWorld& World)
 {
 	if (World.GetNetMode() != NM_Client)
@@ -677,16 +710,24 @@ void UCadenceSceneGraphSubsystem::GatherTracked_GameThread(UWorld& World, TArray
 		UE::CadenceSceneGraph::AddPredictedStateCandidate(World, Pair.Key.ResolveObjectPtr(), Offered, OutCandidates);
 	}
 
-	/** Possessed entities: moved by their player's predicted input, which the source names so a resim re-fires it. */
-	TArray<UObject*> Possessables;
-	GetObjectsOfClass(verse::possessable_component::StaticClass(), Possessables);
-	for (UObject* Object : Possessables)
+	/** Copied: GetComponentByType in AddPredictedStateCandidate can bring pending components into the scene, which edits the set. */
+	TArray<verse::possessable_component*, TInlineAllocator<16>> Possessed;
+	for (TSet<TWeakObjectPtr<verse::possessable_component>>::TIterator It = ScenePossessables.CreateIterator(); It; ++It)
 	{
-		verse::possessable_component* Possessable = Cast<verse::possessable_component>(Object);
-		if (Possessable != nullptr && Possessable->GetWorld() == &World && UE::CadenceSceneGraph::ResolvePossessingPlayer(Possessable) != nullptr)
+		verse::possessable_component* Possessable = It->Get();
+		if (Possessable == nullptr)
 		{
-			UE::CadenceSceneGraph::AddPredictedStateCandidate(World, Possessable, Offered, OutCandidates);
+			It.RemoveCurrent();
+			continue;
 		}
+		if (Possessable->GetWorld() == &World && UE::CadenceSceneGraph::ResolvePossessingPlayer(Possessable) != nullptr)
+		{
+			Possessed.Add(Possessable);
+		}
+	}
+	for (verse::possessable_component* Possessable : Possessed)
+	{
+		UE::CadenceSceneGraph::AddPredictedStateCandidate(World, Possessable, Offered, OutCandidates);
 	}
 
 	/** Objects whose <predicts> handlers a replay re-runs: the entity state they predict is rewound with them. */

@@ -19,6 +19,8 @@ namespace UnrealBuildTool.Rules
 					"CadenceTests",
 					"Component",
 					"Entity",
+					/** verse::player, the agent a spec possesses an entity with. */
+					"EntitySimulation",
 					/** FSetupEntityNetTests and FEntityAutomationAccess. */
 					"EntityTestSuite",
 					/** verse::execution_listenable, the phase object a spec hands to Predicts. */
