@@ -1054,6 +1054,9 @@ public:
 
 	UE_API TArray<FString> GetAddSocketPythonCommands(FRigSocketElement* Socket) const;
 
+	/** Returns one hierarchy setter command per metadata entry Element stores. Leaves out an entry it can't write. */
+	TArray<FString> GetSetMetadataPythonCommands(const FRigBaseElement* Element) const;
+
 	UE_API TArray<FString> GetSetControlValuePythonCommands(const FRigControlElement* Control, const FRigControlValue& Value, const ERigControlValueType& Type) const;
 	
 	UE_API TArray<FString> GetSetControlOffsetTransformPythonCommands(const FRigControlElement* Control, const FTransform& Offset, bool bInitial = false, bool bAffectChildren = true) const;

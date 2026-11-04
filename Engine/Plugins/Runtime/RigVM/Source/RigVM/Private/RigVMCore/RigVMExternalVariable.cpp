@@ -4,6 +4,7 @@
 
 #include "RigVMObjectVersion.h"
 #include "RigVMCore/RigVMRegistry.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMExternalVariable)
 
@@ -115,10 +116,19 @@ FRigVMExternalVariable FRigVMExternalVariable::Make(const FGuid InGuid, const FN
 	}
 
 	UObject* CPPTypeObject = nullptr;
-	if (BaseCPPTypePath.Contains(TEXT("/")))
+	const bool bIsCPPTypeObjectPath = BaseCPPTypePath.Contains(TEXT("/"));
+	if (bIsCPPTypeObjectPath)
 	{
 		CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(BaseCPPTypePath);
 	}
+
+	const bool bIsMissingCPPTypeObject = !CPPTypeObject && (bIsCPPTypeObjectPath || RigVMTypeUtils::RequiresCPPTypeObject(BaseCPPTypePath));
+	if (bIsMissingCPPTypeObject)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot make the variable '%s'. The type '%s' does not resolve to a type object. Use a type object path such as '/Script/CoreUObject.Transform'."), *InName.ToString(), *InCPPTypePath));
+		return FRigVMExternalVariable();
+	}
+
 	return Make(InGuid, InName, InCPPTypePath, CPPTypeObject, bInPublic, bInReadonly);
 }
 

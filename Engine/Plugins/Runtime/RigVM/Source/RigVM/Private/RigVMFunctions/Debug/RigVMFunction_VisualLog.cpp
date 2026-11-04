@@ -2,6 +2,7 @@
 
 #include "RigVMFunctions/Debug/RigVMFunction_VisualLog.h"
 #include "VisualLogger/VisualLogger.h"
+#include "RigVMFunctions/Math/RigVMMathLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFunction_VisualLog)
 
@@ -69,7 +70,12 @@ FRigVMFunction_VisualLogBox_Execute()
 FRigVMFunction_VisualLogOrientedBox_Execute()
 {
 #if UE_DEBUG_RECORDING_ENABLED || UE_DEBUG_RENDERING_ENABLED
-	FVisualLogger::BoxLogf(ExecuteContext.GetOwningObject(), Category, UE::RigVM::Private::DefaultVerbosity, Box, Transform.ToMatrixWithScale(), ObjectColor.ToFColor(true), bWireframe, TEXT("%s"), *Text);
+#if WITH_EDITORONLY_DATA
+	const FMatrix BoxMatrix = FRigVMMathLibrary::GetTransformWithNormalizedRotation(ExecuteContext, Transform).ToMatrixWithScale();
+#else
+	const FMatrix BoxMatrix = Transform.ToMatrixWithScale();
+#endif
+	FVisualLogger::BoxLogf(ExecuteContext.GetOwningObject(), Category, UE::RigVM::Private::DefaultVerbosity, Box, BoxMatrix, ObjectColor.ToFColor(true), bWireframe, TEXT("%s"), *Text);
 #endif
 }
 

@@ -22,6 +22,7 @@
 #include "RigVMStringUtils.h"
 #include "Misc/MTAccessDetector.h"
 #include "RigVMTrace.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVM)
 
@@ -840,7 +841,12 @@ void URigVM::Empty(FRigVMExtendedExecuteContext& Context)
 
 int32 URigVM::AddRigVMFunction(UScriptStruct* InRigVMStruct, const FName& InMethodName)
 {
-	check(InRigVMStruct);
+	if (!IsValid(InRigVMStruct))
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot add a function. InRigVMStruct is invalid."));
+		return INDEX_NONE;
+	}
+
 	const FString FunctionKey = FString::Printf(TEXT("F%s::%s"), *InRigVMStruct->GetName(), *InMethodName.ToString());
 	return AddRigVMFunction(FunctionKey);
 }
@@ -889,7 +895,14 @@ int32 URigVM::AddRigVMFunctionImpl(const FName& InFunctionFName, const FString& 
 
 FString URigVM::GetRigVMFunctionName(int32 InFunctionIndex) const
 {
-	return GetFunctionNames()[InFunctionIndex].ToString();
+	const TArray<FName>& FunctionNames = GetFunctionNames();
+	if (!FunctionNames.IsValidIndex(InFunctionIndex))
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot get the function name. InFunctionIndex %d is not a valid index in function names."), InFunctionIndex));
+		return FString();
+	}
+
+	return FunctionNames[InFunctionIndex].ToString();
 }
 
 #if WITH_EDITOR

@@ -87,12 +87,15 @@ public:
 	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override { return TArray<FString>(); }
 	virtual TArray<FString> GeneratePythonCommands() override { return IControlRigEditorAssetInterface::GeneratePythonCommands(); }
 	CONTROLRIGDEVELOPER_API virtual TArray<FString> GeneratePythonContextCommands(const FString InNewBlueprintName, bool bCreateAsset) override;
+	virtual const TCHAR* GetAssetSettingsPythonVariableName() const override;
+	virtual const UClass* GetAssetSettingsClass() const override;
 #endif
 	
 	CONTROLRIGDEVELOPER_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 #if WITH_EDITOR
 	virtual const FLazyName& GetPanelPinFactoryName() const override { return IControlRigEditorAssetInterface::GetPanelPinFactoryName(); }
 	virtual IRigVMEditorModule* GetEditorModule() const override { return IControlRigEditorAssetInterface::GetEditorModule(); }
+	virtual URigVMGraph* AddModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override { return IControlRigEditorAssetInterface::AddModel(InName, bSetupUndoRedo, bPrintPythonCommand); }
 #endif
 
 	CONTROLRIGDEVELOPER_API virtual void Serialize(FArchive& Ar) override;
@@ -262,6 +265,22 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
 	virtual void RecompileModularRig() { return IControlRigEditorAssetInterface::RecompileModularRig(); }
+
+	/**
+	 * Resolves ConnectorKey to TargetKey, and disconnects ConnectorKey when TargetKey is invalid.
+	 * @return false when the hierarchy doesn't hold a connector at ConnectorKey, or when TargetKey is valid and the connector already resolves to TargetKey alone.
+	 * Returns true otherwise, also when UModularRigController refuses the change.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
+	[[nodiscard]] CONTROLRIGDEVELOPER_API bool ResolveConnector(const FRigElementKey& ConnectorKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo = true);
+
+	/**
+	 * Resolves ConnectorKey to the valid keys in TargetKeys, and disconnects ConnectorKey when no key is valid.
+	 * @return false when the hierarchy doesn't hold a connector at ConnectorKey, or when a key in TargetKeys is valid and the connector already resolves to the valid keys, in their order.
+	 * Returns true otherwise, also when UModularRigController refuses the change.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
+	[[nodiscard]] CONTROLRIGDEVELOPER_API bool ResolveConnectorToArray(const FRigElementKey& ConnectorKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo = true);
 
 	UPROPERTY(AssetRegistrySearchable)
 	EControlRigType ControlRigType;

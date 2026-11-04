@@ -499,24 +499,7 @@ FName URigVMPin::GetDisplayName() const
 
 	if (DisplayName == NAME_None)
 	{
-		if(const URigVMNode* Node = GetNode())
-		{
-			const FName DisplayNameFromNode = Node->GetDisplayNameForPin(this);
-			if(!DisplayNameFromNode.IsNone())
-			{
-				CachedDisplayName = DisplayNameFromNode;
-				return CachedDisplayName.GetValue();
-			}
-		}
-
-		const FName StructMemberDisplayName = URigVMNode::GetDisplayNameForStructMember(this);
-		if(!StructMemberDisplayName.IsNone())
-		{
-			CachedDisplayName = StructMemberDisplayName;
-			return CachedDisplayName.GetValue();
-		}
-		
-		CachedDisplayName = GetFName();
+		CachedDisplayName = GetDerivedDisplayName();
 		return CachedDisplayName.GetValue();
 	}
 
@@ -541,6 +524,26 @@ FName URigVMPin::GetDisplayName() const
 	}
 
 	return DisplayName;
+}
+
+FName URigVMPin::GetDerivedDisplayName() const
+{
+	if(const URigVMNode* Node = GetNode())
+	{
+		const FName DisplayNameFromNode = Node->GetDisplayNameForPin(this);
+		if(!DisplayNameFromNode.IsNone())
+		{
+			return DisplayNameFromNode;
+		}
+	}
+
+	const FName StructMemberDisplayName = URigVMNode::GetDisplayNameForStructMember(this);
+	if(!StructMemberDisplayName.IsNone())
+	{
+		return StructMemberDisplayName;
+	}
+
+	return GetFName();
 }
 
 ERigVMPinDirection URigVMPin::GetDirection() const

@@ -631,6 +631,11 @@ TSharedPtr<FRigVMParserAST> URigVMGraph::GetDiagnosticsAST(bool bForceRefresh, T
 	{
 		FRigVMParserASTSettings Settings = FRigVMParserASTSettings::Fast();
 		Settings.LinksToSkip = InLinksToSkip;
+
+		// The diagnostics AST answers link and cycle queries, so drop its compile messages. Unbound, they reach the script exception handler, and a link query from a script raises them.
+		Settings.ReportDelegate = FRigVMReportDelegate::CreateLambda([](EMessageSeverity::Type Severity, UObject* Subject, const FString& Message)
+		{
+		});
 		DiagnosticsAST = MakeShareable(new FRigVMParserAST({this}, nullptr, Settings));
 	}
 	return DiagnosticsAST;

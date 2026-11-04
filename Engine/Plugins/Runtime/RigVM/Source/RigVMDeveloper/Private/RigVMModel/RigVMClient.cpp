@@ -9,6 +9,7 @@
 #include "Exporters/Exporter.h"
 #include "UObject/ObjectSaveContext.h"
 #include "RigVMModel/RigVMControllerActions.h"
+#include "RigVMModel/RigVMSchema.h"
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
 #include "RigVMCore/RigVMGraphFunctionHost.h"
@@ -1834,7 +1835,10 @@ URigVMPin* FRigVMClient::FindPin(const FString& InPinPath) const
 UObject* FRigVMClient::GetOuter() const
 {
 	UE::TScopeLock Lock(OuterClientHostLock);
-	UObject* Outer = OuterClientHost.Get();
+
+	// Return the outer client host even while it is flagged as garbage, so a new transactional host reaches it when the transaction serializes it.
+	constexpr bool bEvenIfGarbage = true;
+	UObject* Outer = OuterClientHost.Get(bEvenIfGarbage);
 	check(Outer);
 	return Outer;
 }
@@ -1879,8 +1883,13 @@ URigVMController* FRigVMClient::CreateController(const URigVMGraph* InModel)
 			}
 		}
 
+		static const FString ControllerNameSuffix = TEXT("_Controller");
 		const FString ModelName = InModel ? InModel->GetName() : TEXT("__NullGraph");
-		const FName SafeControllerName = GetUniqueName(*FString::Printf(TEXT("%s_Controller"), *ModelName));
+
+		// Cut ModelName so the controller name keeps ControllerNameSuffix within URigVMSchema::GetMaxNameLength()
+		const FString ControllerName = ModelName.Left(URigVMSchema::GetMaxNameLength() - ControllerNameSuffix.Len()) + ControllerNameSuffix;
+		const FName SafeControllerName = GetUniqueName(*ControllerName);
+		
 		Controller = NewObject<URigVMController>(GetOuter(), ControllerClass, SafeControllerName);
 		Controllers.FindOrAdd(Key, nullptr) = Controller;
 		if(InModel && InModel->GetSchemaClass() != nullptr)

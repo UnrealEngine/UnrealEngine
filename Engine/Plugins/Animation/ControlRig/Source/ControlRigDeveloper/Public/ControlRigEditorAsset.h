@@ -97,6 +97,10 @@ public:
 #if WITH_EDITOR
 	virtual TArray<FString> GeneratePythonCommands();
 	virtual TArray<FString> GeneratePythonContextCommands(const FString InNewBlueprintName, bool bCreateAsset) = 0;
+	/** Returns the name of the script variable that holds the asset settings in the generated commands. */
+	virtual const TCHAR* GetAssetSettingsPythonVariableName() const = 0;
+	/** Returns the class that declares the asset settings the generated commands write. */
+	virtual const UClass* GetAssetSettingsClass() const = 0;
 	virtual const FLazyName& GetPanelPinFactoryName() const;
 	static inline const FLazyName ControlRigPanelNodeFactoryName = FLazyName(TEXT("FControlRigGraphPanelPinFactory"));
 	virtual IRigVMEditorModule* GetEditorModule() const;
@@ -382,6 +386,7 @@ protected:
 #if WITH_EDITOR
 	virtual void HandlePackageDone();
 	virtual void HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure);
+	virtual URigVMGraph* AddModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand);
 #endif
 
 	void UpdateConnectionMapAfterRename(const FString& InOldModuleName);
@@ -571,6 +576,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Asset")
 	void RequestControlRigInit() { RequestRigVMInit(); }
 
+	/**
+	 * Resolves ConnectorKey to TargetKey, and disconnects ConnectorKey when TargetKey is invalid.
+	 * @return false when the hierarchy doesn't hold a connector at ConnectorKey, or when TargetKey is valid and the connector already resolves to TargetKey alone.
+	 * Returns true otherwise, also when UModularRigController refuses the change.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Asset")
+	[[nodiscard]] UE_API bool ResolveConnector(const FRigElementKey& ConnectorKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo = true);
+
+	/**
+	 * Resolves ConnectorKey to the valid keys in TargetKeys, and disconnects ConnectorKey when no key is valid.
+	 * @return false when the hierarchy doesn't hold a connector at ConnectorKey, or when a key in TargetKeys is valid and the connector already resolves to the valid keys, in their order.
+	 * Returns true otherwise, also when UModularRigController refuses the change.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Asset")
+	[[nodiscard]] UE_API bool ResolveConnectorToArray(const FRigElementKey& ConnectorKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo = true);
+
 protected:
 	
 	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
@@ -618,11 +639,14 @@ protected:
 	
 	virtual TArray<FString> GeneratePythonCommands() override { return IControlRigEditorAssetInterface::GeneratePythonCommands(); }
 	virtual TArray<FString> GeneratePythonContextCommands(const FString InNewBlueprintName, bool bCreateAsset) override;
+	virtual const TCHAR* GetAssetSettingsPythonVariableName() const override;
+	virtual const UClass* GetAssetSettingsClass() const override;
 	
 #if WITH_EDITOR
 	virtual void HandlePackageDone() override { return IControlRigEditorAssetInterface::HandlePackageDone(); }
 	virtual void HandlePackageDoneSuper() override { return URigVMEditorAsset::HandlePackageDone(); }
 	virtual void HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure) override { IControlRigEditorAssetInterface::HandleConfigureRigVMController(InClient, InControllerToConfigure); }
+	virtual URigVMGraph* AddModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override { return IControlRigEditorAssetInterface::AddModel(InName, bSetupUndoRedo, bPrintPythonCommand); }
 #endif
 	// IControlRigEditorAssetInterface Overrides Ends
 	

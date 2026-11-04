@@ -24,6 +24,7 @@
 #include "Misc/Compression.h"
 #include "Promises/RigPromiseStore.h"
 #include "UObject/ICookInfo.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchy)
 
@@ -43,6 +44,10 @@ TAutoConsoleVariable<int32> CVarControlRigHierarchyCOWTrace(TEXT("ControlRig.Hie
 
 #if WITH_EDITOR
 #include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
+#include "RigVMRuntimeAsset.h"
+#include "RigVMStringUtils.h"
+#include "RigVMModel/RigVMSchema.h"
 #include "ScopedTransaction.h"
 #include "HAL/PlatformStackWalk.h"
 #include "HAL/PlatformFileManager.h"
@@ -1096,7 +1101,17 @@ void URigHierarchy::CopyHierarchy(const URigHierarchy* InHierarchy)
 void URigHierarchy::CopyHierarchy(const URigHierarchy* InHierarchy, bool bFullCopy)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(URigHierarchy::CopyHierarchy);
-	check(InHierarchy);
+	if (!InHierarchy)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot copy the hierarchy. InHierarchy is invalid."));
+		return;
+	}
+
+	// When InHierarchy is this, the hierarchy already holds the content, so skip the copy and keep the state a reset would clear.
+	if (InHierarchy == this)
+	{
+		return;
+	}
 
 	const TGuardValue<bool> MarkCopyingHierarchy(bIsCopyingHierarchy, true);
 
@@ -1431,7 +1446,12 @@ void URigHierarchy::PostConstruction()
 
 void URigHierarchy::CopyPose(URigHierarchy* InHierarchy, bool bCurrent, bool bInitial, bool bWeights, bool bMatchPoseInGlobalIfNeeded)
 {
-	check(InHierarchy);
+	if (!InHierarchy)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot copy the pose. InHierarchy is invalid."));
+		return;
+	}
+
 	LLM_SCOPE_BYTAG(ControlRig);
 
 	// if we need to copy the weights but the hierarchies are topologically
@@ -5948,19 +5968,9 @@ void URigHierarchy::SetTransform(FRigTransformElement* InTransformElement, const
 
 	if (bPrintPythonCommands)
 	{
-		FString BlueprintName;
-		if (UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
-		{
-			BlueprintName = Blueprint->GetFName().ToString();
-		}
-		else if (UControlRig* Rig = Cast<UControlRig>(GetOuter()))
-		{
-			if (UBlueprint* BlueprintCR = Cast<UBlueprint>(Rig->GetClass()->ClassGeneratedBy))
-			{
-				BlueprintName = BlueprintCR->GetFName().ToString();
-			}
-		}
-		if (!BlueprintName.IsEmpty())
+		const FString PageTitle = GetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
 			FString MethodName;
 			switch (InTransformType)
@@ -5979,7 +5989,7 @@ void URigHierarchy::SetTransform(FRigTransformElement* InTransformElement, const
 				}
 			}
 
-			RigVMPythonUtils::Print(BlueprintName,
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy.%s(%s, %s, %s, %s)"),
 				*MethodName,
 				*InTransformElement->GetKey().ToPythonString(),
@@ -6185,21 +6195,11 @@ void URigHierarchy::SetControlOffsetTransform(FRigControlElement* InControlEleme
 
 	if (bPrintPythonCommands)
 	{
-		FString BlueprintName;
-		if (UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			BlueprintName = Blueprint->GetFName().ToString();
-		}
-		else if (UControlRig* Rig = Cast<UControlRig>(GetOuter()))
-		{
-			if (UBlueprint* BlueprintCR = Cast<UBlueprint>(Rig->GetClass()->ClassGeneratedBy))
-			{
-				BlueprintName = BlueprintCR->GetFName().ToString();
-			}
-		}
-		if (!BlueprintName.IsEmpty())
-		{
-			RigVMPythonUtils::Print(BlueprintName,
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy.set_control_offset_transform(%s, %s, %s, %s)"),
 				*InControlElement->GetKey().ToPythonString(),
 				*RigVMPythonUtils::TransformToPythonString(InTransform),
@@ -6316,21 +6316,11 @@ void URigHierarchy::SetControlShapeTransform(FRigControlElement* InControlElemen
 
 	if (bPrintPythonCommands)
 	{
-		FString BlueprintName;
-		if (UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			BlueprintName = Blueprint->GetFName().ToString();
-		}
-		else if (UControlRig* Rig = Cast<UControlRig>(GetOuter()))
-		{
-			if (UBlueprint* BlueprintCR = Cast<UBlueprint>(Rig->GetClass()->ClassGeneratedBy))
-			{
-				BlueprintName = BlueprintCR->GetFName().ToString();
-			}
-		}
-		if (!BlueprintName.IsEmpty())
-		{
-			RigVMPythonUtils::Print(BlueprintName,
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy.set_control_shape_transform(%s, %s, %s)"),
 				*InControlElement->GetKey().ToPythonString(),
 				*RigVMPythonUtils::TransformToPythonString(InTransform),
@@ -6401,31 +6391,19 @@ void URigHierarchy::SetElementControlSettings(FRigControlElement* InControlEleme
 
 	if (bPrintPythonCommands)
 	{
-		FString BlueprintName;
-		if (UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			BlueprintName = Blueprint->GetFName().ToString();
-		}
-		else if (UControlRig* Rig = Cast<UControlRig>(GetOuter()))
-		{
-			if (UBlueprint* BlueprintCR = Cast<UBlueprint>(Rig->GetClass()->ClassGeneratedBy))
-			{
-				BlueprintName = BlueprintCR->GetFName().ToString();
-			}
-		}
-		if (!BlueprintName.IsEmpty())
-		{
-			FString ControlNamePythonized = RigVMPythonUtils::PythonizeName(InControlElement->GetName());
-			FString SettingsName = FString::Printf(TEXT("control_settings_%s"),
-				*ControlNamePythonized);
+			const FString SettingsName = TEXT("control_settings");
 			TArray<FString> Commands = ControlSettingsToPythonCommands(InSettings, SettingsName);
 
 			for (const FString& Command : Commands)
 			{
-				RigVMPythonUtils::Print(BlueprintName, Command);
+				RigVMPythonUtils::Print(PageTitle, Command);
 			}
 			
-			RigVMPythonUtils::Print(BlueprintName,
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy.set_control_settings(%s, %s)"),
 				*InControlElement->GetKey().ToPythonString(),
 				*SettingsName));
@@ -6485,30 +6463,19 @@ void URigHierarchy::SetControlData(FRigControlElement* InControlElement, const F
 
 	if (bPrintPythonCommands)
 	{
-		FString BlueprintName;
-		if (UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			BlueprintName = Blueprint->GetFName().ToString();
-		}
-		else if (UControlRig* Rig = Cast<UControlRig>(GetOuter()))
-		{
-			if (UBlueprint* BlueprintCR = Cast<UBlueprint>(Rig->GetClass()->ClassGeneratedBy))
-			{
-				BlueprintName = BlueprintCR->GetFName().ToString();
-			}
-		}
-		if (!BlueprintName.IsEmpty())
-		{
-			const FString ControlNamePythonized = RigVMPythonUtils::PythonizeName(InControlElement->GetName());
-			const FString DataName = FString::Printf(TEXT("control_data_%s"), *ControlNamePythonized);
+			const FString DataName = TEXT("control_data");
 			const TArray<FString> Commands = ControlDataToPythonCommands(InData, DataName);
 
 			for (const FString& Command : Commands)
 			{
-				RigVMPythonUtils::Print(BlueprintName, Command);
+				RigVMPythonUtils::Print(PageTitle, Command);
 			}
-			RigVMPythonUtils::Print(BlueprintName,
-				FString::Printf(TEXT("hierarchy.set_control_data(%s, %s)"),
+			RigVMPythonUtils::Print(PageTitle,
+				FString::Printf(TEXT("hierarchy_controller.set_control_data(%s, %s)"),
 				*InControlElement->GetKey().ToPythonString(),
 				*DataName));
 		}
@@ -6841,21 +6808,11 @@ void URigHierarchy::SetControlValue(FRigControlElement* InControlElement, const 
 
 				if (bPrintPythonCommands)
 				{
-					FString BlueprintName;
-					if (UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+					const FString PageTitle = GetPythonLogPageTitle();
+
+					if (!PageTitle.IsEmpty())
 					{
-						BlueprintName = Blueprint->GetFName().ToString();
-					}
-					else if (UControlRig* Rig = Cast<UControlRig>(GetOuter()))
-					{
-						if (UBlueprint* BlueprintCR = Cast<UBlueprint>(Rig->GetClass()->ClassGeneratedBy))
-						{
-							BlueprintName = BlueprintCR->GetFName().ToString();
-						}
-					}
-					if (!BlueprintName.IsEmpty())
-					{
-						RigVMPythonUtils::Print(BlueprintName,
+						RigVMPythonUtils::Print(PageTitle,
 							FString::Printf(TEXT("hierarchy.set_control_value(%s, %s, %s)"),
 							*InControlElement->GetKey().ToPythonString(),
 							*InValue.ToPythonString(GetControlType(InControlElement)),
@@ -6966,31 +6923,21 @@ void URigHierarchy::SetElementConnectorSettings(FRigConnectorElement* InConnecto
 
 	if (bPrintPythonCommands)
 	{
-		FString BlueprintName;
-		if (UBlueprint* Blueprint = GetTypedOuter<UBlueprint>())
+		const FString PageTitle = GetPythonLogPageTitle();
+
+		if (!PageTitle.IsEmpty())
 		{
-			BlueprintName = Blueprint->GetFName().ToString();
-		}
-		else if (UControlRig* Rig = Cast<UControlRig>(GetOuter()))
-		{
-			if (UBlueprint* BlueprintCR = Cast<UBlueprint>(Rig->GetClass()->ClassGeneratedBy))
-			{
-				BlueprintName = BlueprintCR->GetFName().ToString();
-			}
-		}
-		if (!BlueprintName.IsEmpty())
-		{
-			FString ControlNamePythonized = RigVMPythonUtils::PythonizeName(InConnectorElement->GetName());
-			FString SettingsName = FString::Printf(TEXT("connector_settings_%s"),
-				*ControlNamePythonized);
-			TArray<FString> Commands = ConnectorSettingsToPythonCommands(InConnectorElement->Settings, SettingsName);
+			const FString SettingsName = TEXT("connector_settings");
+			TArray<FString> Commands = ConnectorSettingsToPythonCommands(
+				ConnectorElement->Settings,
+				SettingsName);
 
 			for (const FString& Command : Commands)
 			{
-				RigVMPythonUtils::Print(BlueprintName, Command);
+				RigVMPythonUtils::Print(PageTitle, Command);
 			}
 			
-			RigVMPythonUtils::Print(BlueprintName,
+			RigVMPythonUtils::Print(PageTitle,
 				FString::Printf(TEXT("hierarchy.set_connector_settings(%s, %s)"),
 				*InConnectorElement->GetKey().ToPythonString(),
 				*SettingsName));
@@ -10189,7 +10136,12 @@ void URigHierarchy::PropagateMetadata(const FRigElementKey& InKey, const FName& 
 void URigHierarchy::PropagateMetadata(const FRigBaseElement* InElement, const FName& InName, bool bNotify)
 {
 #if WITH_EDITOR
-	check(InElement);
+	const bool bIsValidElement = InElement && RigHierarchyStorage.GetElementMetadataIndexLookup().IsValidIndex(InElement->Index);
+	if (!bIsValidElement)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot propagate metadata. InElement is invalid."));
+		return;
+	}
 
 	FRigHierarchyStorage::FMetadataStorage& ElementMetadataStorage = RigHierarchyStorage.GetElementMetadataStorage();
 	const int32 MetadataStorageIndex = RigHierarchyStorage.GetElementMetadataIndexLookup()[InElement->Index];
@@ -10336,6 +10288,13 @@ void URigHierarchy::OnMetadataTagChanged(const FRigElementKey& InKey, const FNam
 FRigBaseMetadata* URigHierarchy::FindOrCreateMetadataForElement(FRigBaseElement* InElement, const FName& InName, ERigMetadataType InType, bool bInNotify)
 {
 	LLM_SCOPE_BYTAG(ControlRig_Hierarchy_Metadata);
+	const bool bIsValidElement = InElement && RigHierarchyStorage.GetElementMetadataIndexLookup().IsValidIndex(InElement->Index);
+	if (!bIsValidElement)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot find or create metadata. InElement is invalid."));
+		return nullptr;
+	}
+
 	FRigHierarchyStorage::FMetadataStorage& ElementMetadataStorage = RigHierarchyStorage.GetElementMetadataStorage();
 
 	int32& MetadataStorageIndex = RigHierarchyStorage.GetElementMetadataIndexLookup()[InElement->Index];
@@ -10391,6 +10350,13 @@ FRigBaseMetadata* URigHierarchy::FindOrCreateMetadataForElement(FRigBaseElement*
 
 FRigBaseMetadata* URigHierarchy::FindMetadataForElement(const FRigBaseElement* InElement, const FName& InName, ERigMetadataType InType)
 {
+	const bool bIsValidElement = InElement && RigHierarchyStorage.GetElementMetadataIndexLookup().IsValidIndex(InElement->Index);
+	if (!bIsValidElement)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot find metadata. InElement is invalid."));
+		return nullptr;
+	}
+
 	FRigHierarchyStorage::FMetadataStorage& ElementMetadataStorage = RigHierarchyStorage.GetElementMetadataStorage();
 	const int32 MetadataStorageIndex = RigHierarchyStorage.GetElementMetadataIndexLookup()[InElement->Index];
 
@@ -10433,6 +10399,13 @@ const FRigBaseMetadata* URigHierarchy::FindMetadataForElement(const FRigBaseElem
 
 bool URigHierarchy::HasMetadata(const FRigBaseElement* InElement) const
 {
+	const bool bIsValidElement = InElement && RigHierarchyStorage.GetElementMetadataIndexLookup().IsValidIndex(InElement->Index);
+	if (!bIsValidElement)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot test for metadata. InElement is invalid."));
+		return false;
+	}
+
 	const FRigHierarchyStorage::FMetadataStorage& ElementMetadataStorage = RigHierarchyStorage.GetElementMetadataStorage();
 	const int32 MetadataStorageIndex = RigHierarchyStorage.GetElementMetadataIndexLookup()[InElement->Index];
 	return ElementMetadataStorage.IsValidIndex(MetadataStorageIndex) && !ElementMetadataStorage[MetadataStorageIndex].MetadataMap.IsEmpty();
@@ -10441,6 +10414,13 @@ bool URigHierarchy::HasMetadata(const FRigBaseElement* InElement) const
 bool URigHierarchy::RemoveMetadataForElement(FRigBaseElement* InElement, const FName& InName)
 {
 	LLM_SCOPE_BYTAG(ControlRig_Hierarchy_Metadata);
+	const bool bIsValidElement = InElement && RigHierarchyStorage.GetElementMetadataIndexLookup().IsValidIndex(InElement->Index);
+	if (!bIsValidElement)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot remove metadata. InElement is invalid."));
+		return false;
+	}
+
 	FRigHierarchyStorage::FMetadataStorage& ElementMetadataStorage = RigHierarchyStorage.GetElementMetadataStorage();
 	int32& MetadataStorageIndex = RigHierarchyStorage.GetElementMetadataIndexLookup()[InElement->Index];
 	if (!ElementMetadataStorage.IsValidIndex(MetadataStorageIndex))
@@ -10481,6 +10461,13 @@ bool URigHierarchy::RemoveMetadataForElement(FRigBaseElement* InElement, const F
 
 bool URigHierarchy::RemoveAllMetadataForElement(FRigBaseElement* InElement)
 {
+	const bool bIsValidElement = InElement && RigHierarchyStorage.GetElementMetadataIndexLookup().IsValidIndex(InElement->Index);
+	if (!bIsValidElement)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot remove all metadata. InElement is invalid."));
+		return false;
+	}
+
 	FRigHierarchyStorage::FMetadataStorage& ElementMetadataStorage = RigHierarchyStorage.GetElementMetadataStorage();
 	int32& MetadataStorageIndex = RigHierarchyStorage.GetElementMetadataIndexLookup()[InElement->Index];
 
@@ -11940,121 +11927,96 @@ void URigHierarchy::IntegrateParentConstraintQuat(
 #if WITH_EDITOR
 TArray<FString> URigHierarchy::ControlSettingsToPythonCommands(const FRigControlSettings& Settings, const FString& NameSettings)
 {
-	TArray<FString> Commands;
-	Commands.Add(FString::Printf(TEXT("%s = unreal.RigControlSettings()"),
-			*NameSettings));
+	FRigControlSettings WrittenSettings = Settings;
 
-	ERigControlType ControlType = Settings.ControlType;
-	switch(ControlType)
+	// Write a Transform or TransformNoScale control as EulerTransform
+	const bool bIsWrittenAsEulerTransform = Settings.ControlType == ERigControlType::Transform ||
+		Settings.ControlType == ERigControlType::TransformNoScale;
+	if (bIsWrittenAsEulerTransform)
 	{
-		case ERigControlType::Transform:
-		case ERigControlType::TransformNoScale:
-		{
-			ControlType = ERigControlType::EulerTransform;
-			break;
-		}
-		default:
-		{
-			break;
-		}
+		WrittenSettings.ControlType = ERigControlType::EulerTransform;
 	}
 
-	const FString AnimationTypeStr = RigVMPythonUtils::EnumValueToPythonString<ERigControlAnimationType>((int64)Settings.AnimationType);
-	const FString ControlTypeStr = RigVMPythonUtils::EnumValueToPythonString<ERigControlType>((int64)ControlType);
-
-	static const TCHAR* TrueText = TEXT("True");
-	static const TCHAR* FalseText = TEXT("False");
-
-	TArray<FString> LimitEnabledParts;
-	for(const FRigControlLimitEnabled& LimitEnabled : Settings.LimitEnabled)
+	const ERigControlType SourceControlType = Settings.ControlType;
+	const auto WriteControlValue = [SourceControlType](
+		const UScriptStruct* InStruct,
+		const void* InValue)
 	{
-		LimitEnabledParts.Add(FString::Printf(TEXT("unreal.RigControlLimitEnabled(%s, %s)"),
-						   LimitEnabled.bMinimum ? TrueText : FalseText,
-						   LimitEnabled.bMaximum ? TrueText : FalseText));
-	}
-	
-	const FString LimitEnabledStr = FString::Join(LimitEnabledParts, TEXT(", "));
-	
-	Commands.Add(FString::Printf(TEXT("%s.animation_type = %s"),
-									*NameSettings,
-									*AnimationTypeStr));
-	Commands.Add(FString::Printf(TEXT("%s.control_type = %s"),
-									*NameSettings,
-									*ControlTypeStr));
-	Commands.Add(FString::Printf(TEXT("%s.display_name = '%s'"),
-		*NameSettings,
-		*Settings.DisplayName.ToString()));
-	Commands.Add(FString::Printf(TEXT("%s.draw_limits = %s"),
-		*NameSettings,
-		Settings.bDrawLimits ? TrueText : FalseText));
-	Commands.Add(FString::Printf(TEXT("%s.shape_color = %s"),
-		*NameSettings,
-		*RigVMPythonUtils::LinearColorToPythonString(Settings.ShapeColor)));
-	Commands.Add(FString::Printf(TEXT("%s.shape_name = '%s'"),
-		*NameSettings,
-		*Settings.ShapeName.ToString()));
-	Commands.Add(FString::Printf(TEXT("%s.shape_visible = %s"),
-		*NameSettings,
-		Settings.bShapeVisible ? TrueText : FalseText));
-	Commands.Add(FString::Printf(TEXT("%s.is_transient_control = %s"),
-		*NameSettings,
-		Settings.bIsTransientControl ? TrueText : FalseText));
-	Commands.Add(FString::Printf(TEXT("%s.limit_enabled = [%s]"),
-		*NameSettings,
-		*LimitEnabledStr));
-	Commands.Add(FString::Printf(TEXT("%s.minimum_value = %s"),
-		*NameSettings,
-		*Settings.MinimumValue.ToPythonString(Settings.ControlType)));
-	Commands.Add(FString::Printf(TEXT("%s.maximum_value = %s"),
-		*NameSettings,
-		*Settings.MaximumValue.ToPythonString(Settings.ControlType)));
-	Commands.Add(FString::Printf(TEXT("%s.primary_axis = %s"),
-		*NameSettings,
-		*RigVMPythonUtils::EnumValueToPythonString<ERigControlAxis>((int64)Settings.PrimaryAxis)));
+		if (InStruct != FRigControlValue::StaticStruct())
+		{
+			return TOptional<FString>();
+		}
 
-	return Commands;
+		const FRigControlValue* ControlValue = static_cast<const FRigControlValue*>(InValue);
+		return TOptional<FString>(ControlValue->ToPythonString(SourceControlType));
+	};
+
+	const FString SettingsString = RigVMPythonUtils::StructValueToPythonString(
+		FRigControlSettings::StaticStruct(),
+		&WrittenSettings,
+		WriteControlValue);
+
+	return {FString::Printf(TEXT("%s = %s"), *NameSettings, *SettingsString)};
 }
 
 TArray<FString> URigHierarchy::ControlDataToPythonCommands(const FControlSettingsData& InData, const FString& InNameData)
 {
-	static const TCHAR* TrueText  = TEXT("True");
-	static const TCHAR* FalseText = TEXT("False");
+	const FString DataString = RigVMPythonUtils::StructValueToPythonString(
+		FControlSettingsData::StaticStruct(),
+		&InData);
 
-	TArray<FString> Commands;
-	Commands.Add(FString::Printf(TEXT("%s = unreal.RigHierarchyControlSettingsData()"), *InNameData));
-
-	Commands.Add(FString::Printf(TEXT("%s.shape_settings.shape_name = '%s'"),
-		*InNameData, *InData.ShapeSettings.ShapeName.ToString()));
-	Commands.Add(FString::Printf(TEXT("%s.shape_settings.shape_color = %s"),
-		*InNameData, *RigVMPythonUtils::LinearColorToPythonString(InData.ShapeSettings.ShapeColor)));
-	Commands.Add(FString::Printf(TEXT("%s.shape_settings.shape_visible = %s"),
-		*InNameData, InData.ShapeSettings.bShapeVisible ? TrueText : FalseText));
-	Commands.Add(FString::Printf(TEXT("%s.shape_settings.shape_visibility = %s"),
-		*InNameData,
-		*RigVMPythonUtils::EnumValueToPythonString<ERigControlVisibility>(
-			(int64)InData.ShapeSettings.ShapeVisibility)));
-
-	TArray<FString> DrivenParts;
-	for (const FRigElementKey& DrivenKey : InData.DrivenControls)
-	{
-		DrivenParts.Add(DrivenKey.ToPythonString());
-	}
-	Commands.Add(FString::Printf(TEXT("%s.driven_controls = [%s]"),
-		*InNameData, *FString::Join(DrivenParts, TEXT(", "))));
-
-	return Commands;
+	return {FString::Printf(TEXT("%s = %s"), *InNameData, *DataString)};
 }
 
 TArray<FString> URigHierarchy::ConnectorSettingsToPythonCommands(const FRigConnectorSettings& Settings, const FString& NameSettings)
 {
-	TArray<FString> Commands;
-	Commands.Add(FString::Printf(TEXT("%s = unreal.RigConnectorSettings()"),
-			*NameSettings));
+	const FString SettingsString = RigVMPythonUtils::StructValueToPythonString(
+		FRigConnectorSettings::StaticStruct(),
+		&Settings);
 
-	// no content values just yet - we are skipping the ResolvedItem here since
-	// we don't assume it is going to be resolved initially.
+	return {FString::Printf(TEXT("%s = %s"), *NameSettings, *SettingsString)};
+}
 
-	return Commands;
+namespace UE::ControlRig::Private
+{
+	/** Returns the FName of InEditorAsset sanitized as a RigVM name, or an empty string for a null asset. */
+	static FString MakePythonLogPageTitle(const UObject* InEditorAsset)
+	{
+		if (!InEditorAsset)
+		{
+			return FString();
+		}
+
+		FString PageTitle = InEditorAsset->GetFName().ToString();
+		RigVMStringUtils::SanitizeName(PageTitle, true, false, URigVMSchema::GetMaxNameLength());
+		return PageTitle;
+	}
+}
+
+FString URigHierarchy::GetAssetPythonLogPageTitle() const
+{
+	const UObject* EditorAsset = GetTypedOuter<UBlueprint>();
+	if (!EditorAsset)
+	{
+		if (URigVMRuntimeAsset* RuntimeAsset = GetTypedOuter<URigVMRuntimeAsset>())
+		{
+			EditorAsset = RuntimeAsset->GetEditorAsset();
+		}
+	}
+
+	return UE::ControlRig::Private::MakePythonLogPageTitle(EditorAsset);
+}
+
+FString URigHierarchy::GetPythonLogPageTitle() const
+{
+	const FString AssetPageTitle = GetAssetPythonLogPageTitle();
+	if (!AssetPageTitle.IsEmpty())
+	{
+		return AssetPageTitle;
+	}
+
+	const UControlRig* Rig = Cast<UControlRig>(GetOuter());
+	return Rig ? UE::ControlRig::Private::MakePythonLogPageTitle(Rig->GetAssetReference().GetEditorAsset()) : FString();
 }
 
 #endif

@@ -20,12 +20,15 @@
 #include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMCore/RigVMRegistry.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
 #include "RigVMTypeUtils.h"
 #include "Algo/Count.h"
 #include "RigVMModel/RigVMControllerActions.h"
 #include "RigVMModel/RigVMExternalDependency.h"
+#include "RigVMModel/RigVMSchema.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -699,7 +702,9 @@ void IRigVMEditorAssetInterface::HandleRigVMGraphAdded(const FRigVMClient* InCli
 		{
 			const FString BlueprintName = InClient->GetDefaultSchema()->GetSanitizedName(GetObject()->GetName(), true, false);
 			RigVMPythonUtils::Print(BlueprintName, 
-				FString::Printf(TEXT("asset.add_model('%s')"),
+				FString::Printf(TEXT("%s.%s('%s')"),
+					RigVMPythonUtils::ScriptVariableNames::Asset,
+					*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(GetObject()->GetClass(), IRigVMEditorAssetInterface, AddModel),
 					*Model->GetName()));
 		}
 #endif
@@ -718,7 +723,9 @@ void IRigVMEditorAssetInterface::HandleRigVMGraphRemoved(const FRigVMClient* InC
 		{
 			const FString BlueprintName = InClient->GetDefaultSchema()->GetSanitizedName(GetObject()->GetName(), true, false);
 			RigVMPythonUtils::Print(BlueprintName, 
-				FString::Printf(TEXT("asset.remove_model('%s')"),
+				FString::Printf(TEXT("%s.%s('%s')"),
+					RigVMPythonUtils::ScriptVariableNames::Asset,
+					*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(GetObject()->GetClass(), IRigVMEditorAssetInterface, RemoveModel),
 					*Model->GetName()));
 		}
 #endif
@@ -2450,6 +2457,13 @@ URigVMController* IRigVMEditorAssetInterface::GetControllerByName(const FString 
 
 URigVMController* IRigVMEditorAssetInterface::GetOrCreateController(URigVMGraph* InGraph)
 {
+	const bool bIsGraphOfOtherAsset = InGraph && InGraph->GetImplementingOuter<IRigVMEditorAssetInterface>() != this;
+	if (bIsGraphOfOtherAsset)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot create a controller. InGraph belongs to another asset."));
+		return nullptr;
+	}
+
 	return GetRigVMClient()->GetOrCreateController(InGraph);
 }
 
@@ -2466,8 +2480,29 @@ URigVMController* IRigVMEditorAssetInterface::GetOrCreateController(const UEdGra
 TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 {
 	TArray<FString> InternalCommands;
-	
+
+	const UClass* AssetClass = GetObject()->GetClass();
+
+	// Load user-defined types first: the commands below name them by path, which finds only a type already loaded.
+	{
+		TSet<FString> LoadedTypePaths;
+		for (const FName Category : { FName(IRigVMExternalDependencyManager::UserDefinedStructCategory), FName(IRigVMExternalDependencyManager::UserDefinedEnumCategory) })
+		{
+			for (const FRigVMExternalDependency& Dependency : GetExternalDependenciesForCategory(Category))
+			{
+				bool bIsAlreadyLoaded = false;
+				LoadedTypePaths.Add(Dependency.GetExternalPath(), &bIsAlreadyLoaded);
+				if (!bIsAlreadyLoaded)
+				{
+					InternalCommands.Add(FString::Printf(TEXT("unreal.load_object(None, %s)"),
+						*RigVMPythonUtils::StringToPythonString(Dependency.GetExternalPath())));
+				}
+			}
+		}
+	}
+
 	// Add variables
+	const TArray<FRigVMGraphVariableDescription> AssetVariables = GetAssetVariables();
 	for (const FRigVMExternalVariable& ExternalVariable : GetExternalVariables(true))
 	{
 		FString CPPType;
@@ -2484,12 +2519,21 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 				CPPType = CPPTypeObject->GetPathName();
 			}
 		}
+		const FRigVMGraphVariableDescription* AssetVariable = AssetVariables.FindByPredicate([&ExternalVariable](const FRigVMGraphVariableDescription& Variable)
+		{
+			return Variable.Name == ExternalVariable.GetName();
+		});
+		const FString DefaultValue = AssetVariable ? AssetVariable->DefaultValue : FString();
+
 		// FName AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT(""));
-		InternalCommands.Add(FString::Printf(TEXT("asset.add_member_variable('%s', '%s', %s, %s)"),
+		InternalCommands.Add(FString::Printf(TEXT("%s.%s('%s', '%s', %s, %s, %s)"),
+					RigVMPythonUtils::ScriptVariableNames::Asset,
+					*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, AddMemberVariable),
 					*ExternalVariable.GetName().ToString(),
 					*CPPType,
 					ExternalVariable.IsPublic() ? TEXT("True") : TEXT("False"),
-					ExternalVariable.IsReadOnly() ? TEXT("True") : TEXT("False")));	
+					ExternalVariable.IsReadOnly() ? TEXT("True") : TEXT("False"),
+					*RigVMPythonUtils::StringToPythonString(DefaultValue)));
 	}
 	
 	// Create graphs
@@ -2549,6 +2593,53 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 			}
 		}	
 
+		// Give each function block a library name no other block holds, so every line of the block reaches its own graph.
+		// A local function keeps its name. A collapse graph whose name is taken gets a suffix no source graph uses.
+		TMap<const URigVMGraph*, FString> LibraryFunctionNames;
+		{
+			TSet<FString> SourceGraphNames;
+			TSet<FString> TakenLibraryFunctionNames;
+			for (const URigVMGraph* Graph : ProcessedGraphs)
+			{
+				SourceGraphNames.Add(Graph->GetGraphName());
+
+				const URigVMGraph* ParentGraph = Graph->GetParentGraph();
+				const bool bIsLocalFunction = ParentGraph && ParentGraph->IsA<URigVMFunctionLibrary>();
+				if (bIsLocalFunction)
+				{
+					LibraryFunctionNames.Add(Graph, Graph->GetGraphName());
+					TakenLibraryFunctionNames.Add(Graph->GetGraphName());
+				}
+			}
+
+			for (const URigVMGraph* Graph : ProcessedGraphs)
+			{
+				const bool bIsCollapseGraph = Graph->GetParentGraph() && !LibraryFunctionNames.Contains(Graph);
+				if (!bIsCollapseGraph)
+				{
+					continue;
+				}
+
+				const FString GraphName = Graph->GetGraphName();
+				const auto IsLibraryFunctionNameTaken = [&TakenLibraryFunctionNames, &SourceGraphNames, &GraphName](const FString& InLibraryFunctionName)
+				{
+					const bool bIsOtherSourceGraphName = InLibraryFunctionName != GraphName && SourceGraphNames.Contains(InLibraryFunctionName);
+					return TakenLibraryFunctionNames.Contains(InLibraryFunctionName) || bIsOtherSourceGraphName;
+				};
+
+				FString LibraryFunctionName = GraphName;
+				for (int32 Suffix = 1; IsLibraryFunctionNameTaken(LibraryFunctionName); ++Suffix)
+				{
+					// Cut GraphName to keep the suffixed name within URigVMSchema::GetMaxNameLength(), so the library stores the name unchanged
+					const FString SuffixText = FString::Printf(TEXT("_%d"), Suffix);
+					LibraryFunctionName = GraphName.Left(URigVMSchema::GetMaxNameLength() - SuffixText.Len()) + SuffixText;
+				}
+
+				LibraryFunctionNames.Add(Graph, LibraryFunctionName);
+				TakenLibraryFunctionNames.Add(LibraryFunctionName);
+			}
+		}
+
 		// Dump python commands for each graph
 		for (URigVMGraph* Graph : ProcessedGraphs)
 		{
@@ -2558,35 +2649,80 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 			}
 
 			URigVMController* Controller = GetController(Graph);
+			const FString* LibraryFunctionName = LibraryFunctionNames.Find(Graph);
+			const FString QuotedLibraryFunctionName = LibraryFunctionName ? RigVMPythonUtils::StringToPythonString(*LibraryFunctionName) : FString();
+
+			// add_model can rename the model, so get the controller from the model add_model returns
+			const bool bIsNonDefaultTopLevelModel = !Graph->GetParentGraph() && Graph != GetDefaultModel();
+			const FString ModelVariableName = FString::Printf(TEXT("model_%d"), ProcessedGraphs.IndexOfByKey(Graph));
+			FString ControllerExpression = Controller->GetControllerByNamePythonExpression();
+			if (LibraryFunctionName)
+			{
+				ControllerExpression = FString::Printf(TEXT("%s.%s(%s.%s(%s).%s())"),
+					RigVMPythonUtils::ScriptVariableNames::Asset,
+					*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, GetOrCreateController),
+					RigVMPythonUtils::ScriptVariableNames::Library,
+					*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMFunctionLibrary, FindFunction),
+					*QuotedLibraryFunctionName,
+					*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMLibraryNode, GetContainedGraph));
+			}
+			else if (bIsNonDefaultTopLevelModel)
+			{
+				ControllerExpression = FString::Printf(TEXT("%s.%s(%s)"),
+					RigVMPythonUtils::ScriptVariableNames::Asset,
+					*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, GetOrCreateController),
+					*ModelVariableName);
+			}
+
 			if (Graph->GetParentGraph()) 
 			{
 				// Add them all as functions (even collapsed graphs)
 				// The controller will deal with deleting collapsed graph function when it creates the collapse node
 				{						
-					// Add Function
-					InternalCommands.Add(FString::Printf(TEXT("function_%s = library_controller.add_function_to_library('%s', mutable=%s)\ngraph = function_%s.get_contained_graph()"),
-							*RigVMPythonUtils::PythonizeName(Graph->GetGraphName()),
-							*Graph->GetGraphName(),
-							Graph->GetEntryNode()->IsMutable() ? TEXT("True") : TEXT("False"),
-							*RigVMPythonUtils::PythonizeName(Graph->GetGraphName())));
-
 					URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter());
 
-					InternalCommands.Add(FString::Printf(TEXT("library_controller.set_node_category_by_name('%s', '%s')"),
-						*Graph->GetGraphName(),
-						*LibraryNode->GetNodeCategory()));
+					// Add Function
+					InternalCommands.Add(FString::Printf(TEXT("%s.%s(%s, %s)"),
+							RigVMPythonUtils::ScriptVariableNames::LibraryController,
+							*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, AddFunctionToLibrary),
+							*QuotedLibraryFunctionName,
+							LibraryNode->IsMutable() ? TEXT("True") : TEXT("False")));
 
-					InternalCommands.Add(FString::Printf(TEXT("library_controller.set_node_keywords_by_name('%s', '%s')"),
-						*Graph->GetGraphName(),
-						*LibraryNode->GetNodeKeywords() ));
+					// Name the function's controller once, as URigVMController::GeneratePythonCommands does for the rest of the block.
+					InternalCommands.Add(FString::Printf(TEXT("%s = None"), RigVMPythonUtils::ScriptVariableNames::GraphController));
+					InternalCommands.Add(FString::Printf(TEXT("%s = %s"), RigVMPythonUtils::ScriptVariableNames::GraphController, *ControllerExpression));
+					ControllerExpression = RigVMPythonUtils::ScriptVariableNames::GraphController;
 
-					InternalCommands.Add(FString::Printf(TEXT("library_controller.set_node_description_by_name('%s', '%s')"),
-						*Graph->GetGraphName(),
-						*LibraryNode->GetNodeDescription()));
+					InternalCommands.Add(FString::Printf(TEXT("%s.%s(%s, %s)"),
+						RigVMPythonUtils::ScriptVariableNames::LibraryController,
+						*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, SetNodeCategoryByName),
+						*QuotedLibraryFunctionName,
+						*RigVMPythonUtils::StringToPythonString(LibraryNode->GetNodeCategory())));
 
-					InternalCommands.Add(FString::Printf(TEXT("library_controller.set_node_color_by_name('%s', %s)"),
-						*Graph->GetGraphName(),
-						*RigVMPythonUtils::LinearColorToPythonString(LibraryNode->GetNodeColor()) ));
+					InternalCommands.Add(FString::Printf(TEXT("%s.%s(%s, %s)"),
+						RigVMPythonUtils::ScriptVariableNames::LibraryController,
+						*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, SetNodeKeywordsByName),
+						*QuotedLibraryFunctionName,
+						*RigVMPythonUtils::StringToPythonString(LibraryNode->GetNodeKeywords())));
+
+					InternalCommands.Add(FString::Printf(TEXT("%s.%s(%s, %s)"),
+						RigVMPythonUtils::ScriptVariableNames::LibraryController,
+						*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, SetNodeDescriptionByName),
+						*QuotedLibraryFunctionName,
+						*RigVMPythonUtils::StringToPythonString(LibraryNode->GetNodeDescription())));
+
+					// Write a user defined color, and a color that differs from the class default a new function starts with, so the rebuilt function shows the stored color.
+					// A node saved before NodeColorType existed loads as FromMetadata whatever its color.
+					const bool bIsUserDefinedColor = LibraryNode->GetNodeColorType() == ERigVMNodeColorType::UserDefined;
+					const bool bDiffersFromNewFunctionColor = LibraryNode->GetNodeColor() != LibraryNode->GetClass()->GetDefaultObject<URigVMLibraryNode>()->GetNodeColor();
+					if (bIsUserDefinedColor || bDiffersFromNewFunctionColor)
+					{
+						InternalCommands.Add(FString::Printf(TEXT("%s.%s(%s, %s)"),
+							RigVMPythonUtils::ScriptVariableNames::LibraryController,
+							*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, SetNodeColorByName),
+							*QuotedLibraryFunctionName,
+							*RigVMPythonUtils::LinearColorToPythonString(LibraryNode->GetNodeColor()) ));
+					}
 					
 					URigVMFunctionEntryNode* EntryNode = Graph->GetEntryNode();
 					URigVMFunctionReturnNode* ReturnNode = Graph->GetReturnNode();
@@ -2594,19 +2730,28 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 					// Set Entry and Return nodes in the correct position
 					{
 						//bool SetNodePositionByName(const FName& InNodeName, const FVector2D& InPosition, bool bSetupUndoRedo = true, bool bMergeUndoAction = false);
-						InternalCommands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').set_node_position_by_name('Entry', unreal.Vector2D(%f, %f))"),
-								*Graph->GetGraphName(),
-								EntryNode->GetPosition().X, 
-								EntryNode->GetPosition().Y));
+						InternalCommands.Add(FString::Printf(TEXT("%s.%s('Entry', %s)"),
+								*ControllerExpression,
+								*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, SetNodePositionByName),
+								*RigVMPythonUtils::Vector2DToPythonString(EntryNode->GetPosition())));
 
-						InternalCommands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').set_node_position_by_name('Return', unreal.Vector2D(%f, %f))"),
-								*Graph->GetGraphName(),
-								ReturnNode->GetPosition().X, 
-								ReturnNode->GetPosition().Y));
+						InternalCommands.Add(FString::Printf(TEXT("%s.%s('Return', %s)"),
+								*ControllerExpression,
+								*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, SetNodePositionByName),
+								*RigVMPythonUtils::Vector2DToPythonString(ReturnNode->GetPosition())));
 					}
 					
 					// Add Exposed Pins
 					{
+						// Read each default from the library node's pin, which AddExposedPin writes, so the rebuilt argument keeps the stored default
+						const auto GetArgumentDefaultValue = [LibraryNode](const URigVMPin* InInterfacePin) -> FString
+						{
+							const URigVMPin* LibraryPin = LibraryNode->FindPin(InInterfacePin->GetName());
+							return LibraryPin ? LibraryPin->GetDefaultValue() : InInterfacePin->GetDefaultValue();
+						};
+
+						// Collect the pin order these commands build. AddFunctionToLibrary adds the execute pin of a mutable function first, and AddExposedPin appends each pin.
+						TArray<FString> BuiltPinNames;
 
 						bool bHitFirstExecute = false;
 						bool bRenamedExecute = false;
@@ -2622,11 +2767,13 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 								if(!bHitFirstExecute)
 								{
 									bHitFirstExecute = true;
+									BuiltPinNames.Insert(Pin->GetName(), 0);
 									if (Pin->GetName() != FRigVMStruct::ExecuteContextName.ToString())
 									{
 										bRenamedExecute = true;
-										InternalCommands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').rename_exposed_pin('%s', '%s')"),
-											*Graph->GetGraphName(),
+										InternalCommands.Add(FString::Printf(TEXT("%s.%s('%s', '%s')"),
+											*ControllerExpression,
+											*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, RenameExposedPin),
 											*FRigVMStruct::ExecuteContextName.ToString(),
 											*Pin->GetName()));
 									}
@@ -2635,13 +2782,15 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 							}
 
 							// FName AddExposedPin(const FName& InPinName, ERigVMPinDirection InDirection, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue, bool bSetupUndoRedo = true);
-							InternalCommands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_exposed_pin('%s', %s, '%s', '%s', '%s')"),
-									*Graph->GetGraphName(),
+							InternalCommands.Add(FString::Printf(TEXT("%s.%s('%s', %s, '%s', '%s', %s)"),
+									*ControllerExpression,
+									*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, AddExposedPin),
 									*Pin->GetName(),
 									*RigVMPythonUtils::EnumValueToPythonString<ERigVMPinDirection>((int64)ERigVMPinDirection::Input),
 									*Pin->GetCPPType(),
 									Pin->GetCPPTypeObject() ? *Pin->GetCPPTypeObject()->GetPathName() : TEXT(""),
-									*Pin->GetDefaultValue()));
+									*RigVMPythonUtils::StringToPythonString(GetArgumentDefaultValue(Pin))));
+							BuiltPinNames.Add(Pin->GetName());
 						}
 
 						bHitFirstExecute = false;
@@ -2657,11 +2806,17 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 								if(!bHitFirstExecute)
 								{
 									bHitFirstExecute = true;
+									const bool bIsExecutePinBuilt = BuiltPinNames.Contains(Pin->GetName());
+									if (!bIsExecutePinBuilt)
+									{
+										BuiltPinNames.Insert(Pin->GetName(), 0);
+									}
 									if (!bRenamedExecute && Pin->GetName() != FRigVMStruct::ExecuteContextName.ToString())
 									{
 										bRenamedExecute = true;
-										InternalCommands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').rename_exposed_pin('%s', '%s')"),
-											*Graph->GetGraphName(),
+										InternalCommands.Add(FString::Printf(TEXT("%s.%s('%s', '%s')"),
+											*ControllerExpression,
+											*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, RenameExposedPin),
 											*FRigVMStruct::ExecuteContextName.ToString(),
 											*Pin->GetName()));
 									}
@@ -2670,24 +2825,84 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 							}
 
 							// FName AddExposedPin(const FName& InPinName, ERigVMPinDirection InDirection, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue, bool bSetupUndoRedo = true);
-							InternalCommands.Add(FString::Printf(TEXT("asset.get_controller_by_name('%s').add_exposed_pin('%s', %s, '%s', '%s', '%s')"),
-									*Graph->GetGraphName(),
+							InternalCommands.Add(FString::Printf(TEXT("%s.%s('%s', %s, '%s', '%s', %s)"),
+									*ControllerExpression,
+									*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, AddExposedPin),
 									*Pin->GetName(),
 									*RigVMPythonUtils::EnumValueToPythonString<ERigVMPinDirection>((int64)ERigVMPinDirection::Output),
 									*Pin->GetCPPType(),
 									Pin->GetCPPTypeObject() ? *Pin->GetCPPTypeObject()->GetPathName() : TEXT(""),
-									*Pin->GetDefaultValue()));
+									*RigVMPythonUtils::StringToPythonString(GetArgumentDefaultValue(Pin))));
+							BuiltPinNames.Add(Pin->GetName());
+
+							// When the Return pin is unlinked, its default is the output value, so write it when it differs from the library node's
+							const FString ReturnDefaultValue = Pin->GetDefaultValue();
+							const bool bDefinesOutputValue = Pin->GetSourceLinks(false).IsEmpty() && ReturnDefaultValue != GetArgumentDefaultValue(Pin);
+							if (bDefinesOutputValue)
+							{
+								InternalCommands.Add(FString::Printf(TEXT("%s.%s('%s', %s)"),
+									*ControllerExpression,
+									*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, SetPinDefaultValue),
+									*Controller->GetSchema()->GetSanitizedPinPath(Pin->GetPinPath()),
+									*RigVMPythonUtils::StringToPythonString(ReturnDefaultValue)));
+							}
+						}
+
+						// Move each pin the built order holds at another index to its stored index, so the rebuilt function keeps the stored pin order.
+						// When a stored pin isn't in the built order, the indices after it can't be known, so stop.
+						const TArray<URigVMPin*>& StoredPins = LibraryNode->GetPins();
+						for (int32 StoredPinIndex = 0; StoredPinIndex < StoredPins.Num(); StoredPinIndex++)
+						{
+							const FString StoredPinName = StoredPins[StoredPinIndex]->GetName();
+							const int32 BuiltPinIndex = BuiltPinNames.IndexOfByKey(StoredPinName);
+							if (BuiltPinIndex == INDEX_NONE)
+							{
+								break;
+							}
+
+							if (BuiltPinIndex != StoredPinIndex)
+							{
+								InternalCommands.Add(FString::Printf(TEXT("%s.%s('%s', %d)"),
+									*ControllerExpression,
+									*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMController, SetExposedPinIndex),
+									*StoredPinName,
+									StoredPinIndex));
+
+								BuiltPinNames.RemoveAt(BuiltPinIndex);
+								BuiltPinNames.Insert(StoredPinName, StoredPinIndex);
+							}
 						}
 					}
 				}
 			}
-			else if(Graph != GetDefaultModel())
+			else if(bIsNonDefaultTopLevelModel)
 			{
-				InternalCommands.Add(FString::Printf(TEXT("asset.add_model('%s')"),
-						*Graph->GetName()));
+				// Write the name without FRigVMClient::RigVMModelPrefix, so add_model adds the prefix once
+				FString ModelName = Graph->GetName();
+				ModelName.RemoveFromStart(FRigVMClient::RigVMModelPrefix);
+				ModelName.TrimStartAndEndInline();
+
+				InternalCommands.Add(FString::Printf(TEXT("%s = %s.%s(%s)"),
+						*ModelVariableName,
+						RigVMPythonUtils::ScriptVariableNames::Asset,
+						*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, AddModel),
+						*RigVMPythonUtils::StringToPythonString(ModelName)));
+
+				// When add_model gives the model a name other than the stored name, rename the model to the stored name
+				const FString AddedModelName = FString::Printf(TEXT("%s %s"), FRigVMClient::RigVMModelPrefix, *ModelName);
+				const bool bStoredNameDiffersFromAddedName = !Graph->GetName().Equals(AddedModelName, ESearchCase::CaseSensitive);
+				if (bStoredNameDiffersFromAddedName)
+				{
+					InternalCommands.Add(FString::Printf(TEXT("%s.%s(%s.%s(), %s)"),
+							RigVMPythonUtils::ScriptVariableNames::Asset,
+							*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(AssetClass, IRigVMEditorAssetInterface, RenameGraph),
+							*ModelVariableName,
+							*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMGraph, GetNodePath),
+							*RigVMPythonUtils::StringToPythonString(Graph->GetName())));
+				}
 			}
 			
-			InternalCommands.Append(Controller->GeneratePythonCommands());
+			InternalCommands.Append(Controller->GeneratePythonCommands(ControllerExpression, LibraryFunctionNames));
 		}
 	}
 
@@ -4299,12 +4514,14 @@ void IRigVMEditorAssetInterface::OnVariableAdded(const FName& InVarName)
 	FRigVMRegistry::Get().FindOrAddType(FRigVMTemplateArgumentType(*CPPType, CPPTypeObject));
 	
     RigVMPythonUtils::Print(GetObject()->GetFName().ToString(),
-		FString::Printf(TEXT("asset.add_member_variable('%s', '%s', %s, %s, '%s')"),
+		FString::Printf(TEXT("%s.%s('%s', '%s', %s, %s, %s)"),
+			RigVMPythonUtils::ScriptVariableNames::Asset,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(GetObject()->GetClass(), IRigVMEditorAssetInterface, AddMemberVariable),
 			*InVarName.ToString(),
 			*CPPType,
 			(ExternalVariable.IsPublic()) ? TEXT("False") : TEXT("True"), 
 			(ExternalVariable.IsReadOnly()) ? TEXT("True") : TEXT("False"), 
-			*Variable.DefaultValue)); 
+			*RigVMPythonUtils::StringToPythonString(Variable.DefaultValue))); 
 	
 	BroadcastExternalVariablesChangedEvent();
 }
@@ -4328,7 +4545,9 @@ void IRigVMEditorAssetInterface::OnVariableRemoved(const FGuid& InVarGuid)
 	const FRigVMGraphVariableDescription Variable = FindAssetVariableByGuid(InVarGuid);
 
 	RigVMPythonUtils::Print(GetObject()->GetFName().ToString(),
-		FString::Printf(TEXT("asset.remove_member_variable('%s')"),
+		FString::Printf(TEXT("%s.%s('%s')"),
+			RigVMPythonUtils::ScriptVariableNames::Asset,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(GetObject()->GetClass(), IRigVMEditorAssetInterface, RemoveMemberVariable),
 			*Variable.Name.ToString()));
 	
 	BroadcastExternalVariablesChangedEvent();
@@ -4352,7 +4571,9 @@ void IRigVMEditorAssetInterface::OnVariableRenamed(const FGuid& InVarGuid, const
 
 	const FRigVMGraphVariableDescription Variable = FindAssetVariableByGuid(InVarGuid);
 	RigVMPythonUtils::Print(GetObject()->GetFName().ToString(),
-		FString::Printf(TEXT("asset.rename_member_variable('%s', '%s')"),
+		FString::Printf(TEXT("%s.%s('%s', '%s')"),
+			RigVMPythonUtils::ScriptVariableNames::Asset,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(GetObject()->GetClass(), IRigVMEditorAssetInterface, RenameMemberVariable),
 			*Variable.Name.ToString(),
 			*InNewVarName.ToString()));
 	
@@ -4414,7 +4635,9 @@ void IRigVMEditorAssetInterface::OnVariableTypeChanged(const FGuid& InVarGuid, F
 	const FRigVMGraphVariableDescription Variable = FindAssetVariableByGuid(InVarGuid);
 
 	RigVMPythonUtils::Print(GetObject()->GetFName().ToString(),
-		FString::Printf(TEXT("asset.change_member_variable_type('%s', '%s')"),
+		FString::Printf(TEXT("%s.%s('%s', '%s')"),
+		RigVMPythonUtils::ScriptVariableNames::Asset,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(GetObject()->GetClass(), IRigVMEditorAssetInterface, ChangeMemberVariableType),
 		*Variable.Name.ToString(),
 		*CPPType));
 
@@ -4614,8 +4837,16 @@ void IRigVMEditorAssetInterface::RenameGraph(const FString& InNodePath, const FN
 	if(EdGraph)
 	{
 		OldName = EdGraph->GetFName();
+
+		// When the model's own editor graph holds the new name and RenameModel renames the model, give the editor graph a generated name, so the model can take the new name
+		const URigVMGraph* Model = GetRigVMClient()->GetModel(InNodePath);
+		const bool bRenamesModel = Model && Model != GetRigVMClient()->GetFunctionLibrary() && Model->GetFName() != InNewName;
+		if(OldName == InNewName && bRenamesModel)
+		{
+			EdGraph->Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+		}
 	}
-	
+
 	GetRigVMClient()->RenameModel(InNodePath, InNewName, true);
 
 	if(EdGraph)
@@ -5014,6 +5245,11 @@ FName URigVMEditorAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariabl
 FName URigVMEditorAsset::AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
 {
 	FRigVMExternalVariable Variable = RigVMTypeUtils::ExternalVariableFromCPPTypePath(FGuid::NewGuid(), InName, InCPPType, bIsPublic, bIsReadOnly);
+	if (Variable.GetBaseCPPType().IsNone())
+	{
+		return NAME_None;
+	}
+
 	FName Result = AddHostMemberVariableFromExternal(Variable, InDefaultValue);
 	return Result;
 }
@@ -5776,6 +6012,8 @@ FRigVMDrawContainer& URigVMEditorAsset::GetDrawContainer()
 
 TArray<FString> URigVMEditorAsset::GeneratePythonContextCommands(const FString InNewBlueprintName, bool bCreateAsset)
 {
+	namespace ScriptVariableNames = RigVMPythonUtils::ScriptVariableNames;
+
 	TArray<FString> InternalCommands;
 	if(GetObject()->GetClass() == GetObject()->StaticClass())
 	{
@@ -5784,18 +6022,47 @@ TArray<FString> URigVMEditorAsset::GeneratePythonContextCommands(const FString I
 	
 		if (bCreateAsset)
 		{
-			InternalCommands.Add(TEXT("factory = unreal.ControlRigAssetFactory"));
-			InternalCommands.Add(FString::Printf(TEXT("runtime_asset = factory.create_new_control_rig_asset(desired_package_path = '%s')"), *InNewBlueprintName));
+			// Find the factory class by its path, since it lives in ControlRigEditor and this module can't depend on ControlRigEditor
+			const UClass* FactoryClass = FindObject<UClass>(FTopLevelAssetPath(TEXT("/Script/ControlRigEditor.ControlRigAssetFactory")));
+			if (ensureMsgf(FactoryClass, TEXT("ControlRigAssetFactory isn't loaded")))
+			{
+				InternalCommands.Add(FString::Printf(TEXT("%s = %s"),
+					ScriptVariableNames::Factory,
+					*RigVMPythonUtils::ClassToPythonName(FactoryClass)));
+				InternalCommands.Add(FString::Printf(TEXT("%s = %s.%s('%s')"),
+					ScriptVariableNames::RuntimeAsset,
+					ScriptVariableNames::Factory,
+					*RigVMPythonUtils::FunctionToPythonName(FactoryClass, FName("CreateNewControlRigAsset")),
+					*InNewBlueprintName));
+			}
+			else
+			{
+				// When the factory class isn't loaded, stop the script with the reason, so no later line uses an unassigned ScriptVariableNames::RuntimeAsset
+				InternalCommands.Add(TEXT("raise RuntimeError(\"ControlRigAssetFactory isn't loaded\")"));
+				return InternalCommands;
+			}
 		}
 		else
 		{
-			InternalCommands.Add(FString::Printf(TEXT("runtime_asset = unreal.load_object(name = '%s', outer = None)"), *InNewBlueprintName));
+			InternalCommands.Add(FString::Printf(TEXT("%s = unreal.load_object(name = '%s', outer = None)"),
+				ScriptVariableNames::RuntimeAsset,
+				*InNewBlueprintName));
 		}
-		InternalCommands.Add(TEXT("asset = runtime_asset.get_editor_asset()"));
+		InternalCommands.Add(FString::Printf(TEXT("%s = %s.%s()"),
+			ScriptVariableNames::Asset,
+			ScriptVariableNames::RuntimeAsset,
+			*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMRuntimeAsset, GetEditorAsset)));
 	}
 
-	InternalCommands.Add(TEXT("library = asset.get_local_function_library()"));
-	InternalCommands.Add(TEXT("library_controller = asset.get_controller(library)"));
+	InternalCommands.Add(FString::Printf(TEXT("%s = %s.%s()"),
+		ScriptVariableNames::Library,
+		ScriptVariableNames::Asset,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMEditorAsset, GetLocalFunctionLibrary)));
+	InternalCommands.Add(FString::Printf(TEXT("%s = %s.%s(%s)"),
+		ScriptVariableNames::LibraryController,
+		ScriptVariableNames::Asset,
+		*UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED(URigVMEditorAsset, GetController),
+		ScriptVariableNames::Library));
 	return InternalCommands;
 }
 

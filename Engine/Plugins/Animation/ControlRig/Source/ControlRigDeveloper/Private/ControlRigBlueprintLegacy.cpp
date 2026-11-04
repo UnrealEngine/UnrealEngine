@@ -22,6 +22,7 @@
 #include "Units/Hierarchy/RigUnit_SetBoneTransform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMPythonUtils.h"
+#include "RigVMPythonUtilsInternal.h"
 #include "RigVMTypeUtils.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
 #include "Rigs/RigControlHierarchy.h"
@@ -349,6 +350,30 @@ TArray<UControlRigBlueprint*> UControlRigBlueprint::GetCurrentlyOpenRigBlueprint
 	return Blueprints;
 }
 
+#endif
+
+bool UControlRigBlueprint::ResolveConnector(const FRigElementKey& ConnectorKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo)
+{
+	return ResolveConnectorToArray(ConnectorKey, {TargetKey}, bSetupUndoRedo);
+}
+
+bool UControlRigBlueprint::ResolveConnectorToArray(const FRigElementKey& ConnectorKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo)
+{
+	// When the hierarchy doesn't hold a connector at ConnectorKey, return false, so a script never writes that key into
+	// GetArrayConnectionMap(). GetHierarchy() holds the connectors of a rig module and the module connectors of a
+	// modular rig, so the check accepts both.
+	const URigHierarchy* RigHierarchy = GetHierarchy();
+	const bool bIsConnector = RigHierarchy && RigHierarchy->Find<FRigConnectorElement>(ConnectorKey);
+	if (!bIsConnector)
+	{
+		UE_LOGF(LogControlRig, Error, "ResolveConnector: '%ls' is not a connector in %ls.", *ConnectorKey.ToString(), *GetPathName());
+		return false;
+	}
+
+	return IControlRigEditorAssetInterface::ResolveConnectorToArray(ConnectorKey, TargetKeys, bSetupUndoRedo);
+}
+
+#if WITH_EDITOR
 void UControlRigBlueprint::GetBackwardsCompatibilityPublicFunctions(TArray<FName>& BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders)
 {
 	if (GetLinkerCustomVersion(FControlRigObjectVersion::GUID) < FControlRigObjectVersion::StoreFunctionsInGeneratedClass)
@@ -404,7 +429,11 @@ TArray<FString> UControlRigBlueprint::GeneratePythonContextCommands(const FStrin
 	if (bCreateAsset)
 	{
 		InternalCommands.Add(TEXT("factory = unreal.ControlRigBlueprintFactory"));
-		InternalCommands.Add(FString::Printf(TEXT("asset = factory.create_new_control_rig_asset(desired_package_path = '%s')"), *InNewBlueprintName));
+		const TCHAR* const ModularRigPythonLiteral = IsModularRig() ? TEXT("True") : TEXT("False");
+		InternalCommands.Add(FString::Printf(
+			TEXT("asset = factory.create_new_control_rig_asset(desired_package_path = '%s', modular_rig = %s)"),
+			*InNewBlueprintName,
+			ModularRigPythonLiteral));
 	}
 	else
 	{
@@ -418,6 +447,16 @@ TArray<FString> UControlRigBlueprint::GeneratePythonContextCommands(const FStrin
 	InternalCommands.Add(TEXT("library_controller = asset.get_controller(library)"));
 
 	return InternalCommands;
+}
+
+const TCHAR* UControlRigBlueprint::GetAssetSettingsPythonVariableName() const
+{
+	return RigVMPythonUtils::ScriptVariableNames::Asset;
+}
+
+const UClass* UControlRigBlueprint::GetAssetSettingsClass() const
+{
+	return UControlRigBlueprint::StaticClass();
 }
 #endif
 
