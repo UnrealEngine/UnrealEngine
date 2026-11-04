@@ -122,12 +122,16 @@ namespace verse::ParticleReflection
 		static TArray<FPropertyConversion> Conversions;
 		if (Conversions.IsEmpty())
 		{
-			Conversions.Add({ TEXT("logic"),   "logic",   "logic" });
-			Conversions.Add({ TEXT("int"),     "int",     "int" });
-			Conversions.Add({ TEXT("float"),   "float",   "float" });
-			Conversions.Add({ TEXT("vector2"), "vector2", "(/UnrealEngine.com/Temporary/UI:)vector2" });
-			Conversions.Add({ TEXT("vector3"), "vector3", "(/Verse.org/SpatialMath:)vector3" });
-			Conversions.Add({ TEXT("color"),   "color",   "(/Verse.org/Colors:)color" });
+			Conversions.Add({ TEXT("logic"),   "logic",   "logic",                                    "SetVariableBool" });
+			Conversions.Add({ TEXT("int"),     "int",     "int",                                      "SetVariableInt32" });
+			Conversions.Add({ TEXT("float"),   "float",   "float",                                    "SetVariableFloat" });
+			Conversions.Add({ TEXT("vector2"), "vector2", "(/UnrealEngine.com/Temporary/UI:)vector2", "SetVariableVec2",  {"X", "Y"},                  "float", "0.0" });
+			Conversions.Add({ TEXT("vector3"), "vector3", "(/Verse.org/SpatialMath:)vector3",         "SetVariableVec3",  {"Left", "Up", "Forward"},   "float", "0.0" });
+			Conversions.Add({ TEXT("color"),   "color",   "(/Verse.org/Colors:)color",                "SetVariableColor", {"R", "G", "B"},             "float", "0.0" });
+			for (FPropertyConversion& Conversion : Conversions)
+			{
+				Conversion.bSetterTakesNotifyArg = true;
+			}
 		}
 		AvailableConversions.Append(Conversions);
 	}
