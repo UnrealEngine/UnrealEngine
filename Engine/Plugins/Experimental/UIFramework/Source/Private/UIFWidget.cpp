@@ -9,6 +9,7 @@
 #include "Engine/Engine.h"
 #include "Engine/NetDriver.h"
 #include "Net/UnrealNetwork.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Templates/NonNullPointer.h"
 #include "Types/UIFWidgetTree.h"
 #include "Types/UIFWidgetOwner.h"
@@ -182,6 +183,8 @@ TSharedPtr<FStreamableHandle> UUIFrameworkWidget::AsyncLoadWidgetClass()
 
 void UUIFrameworkWidget::LocalCreateUMGWidget(IUIFrameworkWidgetTreeOwner* InOwner, bool* bDidCreateWidgetPtr)
 {
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(UI);
+
 	bool bIsNewWidget = false;
 	WidgetTreeOwner = InOwner;
 	if (UClass* Class = WidgetClass.Get())

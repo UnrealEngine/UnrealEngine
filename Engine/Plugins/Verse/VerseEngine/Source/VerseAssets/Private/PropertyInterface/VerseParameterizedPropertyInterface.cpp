@@ -17,6 +17,7 @@
 #include "PropertyConversion.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CountersTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "Assets.property_interface_UE5_definition.gen.ipp"
 #include "Assets.parameterized_property_interface_base.gen.ipp"
@@ -865,6 +866,7 @@ void parameterized_property_interface::OnPropertyChanged(const FProperty* VerseP
 
 	if (LocalClientInstance)
 	{
+		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(UI);
 		AVersePerPlayerDataReplication* ClientRepData = Cast<AVersePerPlayerDataReplication>(GetOuter());
 		check(ClientRepData);
 		UE_LOGF(LogVerseAssets, VeryVerbose, "Client: Parameter Collection with Id [%ls] of type [%ls]. Value [%ls] changed by server, received at [%ls] for PlayerController [%ls]", *Key.ToString(), *LocalClientInstance->GetClass()->GetName(), *Verse::Names::UEPropToVerseName(VerseProperty->GetName()), *FDateTime::UtcNow().ToIso8601(), *GetControllerUniqueNetIdDebugString(ClientRepData->GetPlayerController()));

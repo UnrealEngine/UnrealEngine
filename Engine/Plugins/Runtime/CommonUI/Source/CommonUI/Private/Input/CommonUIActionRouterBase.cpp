@@ -22,6 +22,7 @@
 #include "Input/UIActionBinding.h"
 #include "Input/UIActionRouterTypes.h"
 #include "NativeGameplayTags.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Slate/SGameLayerManager.h"
 #include "Slate/SObjectWidget.h"
 #include "TimerManager.h"
@@ -1442,6 +1443,7 @@ void UCommonUIActionRouterBase::AssembleTreeRecursive(const FActivatableTreeNode
 bool UCommonUIActionRouterBase::Tick(float DeltaTime)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UCommonUIActionRouter_Tick);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(UI);
 
 	// Sort our action domain roots to match the most recent paint layers
 	for (TPair<TObjectPtr<UCommonInputActionDomain>, FActionDomainSortedRootList>& Pair : ActionDomainRootNodes)

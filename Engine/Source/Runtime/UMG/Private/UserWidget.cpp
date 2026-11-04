@@ -43,6 +43,7 @@
 #include "GameFramework/InputSettings.h"
 #include "Engine/InputDelegateBinding.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UserWidget)
 
@@ -2924,6 +2925,7 @@ UUserWidget* UUserWidget::CreateWidgetInstance(UWorld& World, TSubclassOf<UUserW
 UUserWidget* UUserWidget::CreateInstanceInternal(UObject* Outer, TSubclassOf<UUserWidget> UserWidgetClass, FName InstanceName, UWorld* World, ULocalPlayer* LocalPlayer)
 {
 	LLM_SCOPE_BYTAG(UI_UMG);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(UI);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	// Only do this on a non-shipping or test build.

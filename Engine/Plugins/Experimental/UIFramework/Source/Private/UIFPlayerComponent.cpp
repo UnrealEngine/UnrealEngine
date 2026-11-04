@@ -12,6 +12,7 @@
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
 #include "Net/UnrealNetwork.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UIFPlayerComponent)
 
@@ -298,6 +299,8 @@ UUIFrameworkPresenter* UUIFrameworkPlayerComponent::GetOrCreatePresenter()
 
 void UUIFrameworkPlayerComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(UI);
+
 	APlayerController* LocalOwner = GetPlayerController();
 	check(!LocalOwner || !LocalOwner->HasAuthority());
 

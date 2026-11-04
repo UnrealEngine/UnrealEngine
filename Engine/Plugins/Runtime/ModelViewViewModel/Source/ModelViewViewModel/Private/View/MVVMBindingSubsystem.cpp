@@ -4,6 +4,7 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/MemStack.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "SlateGlobals.h"
 #include "Stats/Stats.h"
 #include "View/MVVMView.h"
@@ -42,6 +43,7 @@ struct FViewAndBinding
 void UMVVMBindingSubsystem::Tick(float DeltaTime)
 {
 	SCOPE_CYCLE_COUNTER(STAT_MVVMBindingTick);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(UI);
 
 	if (ViewsWithTickBindings.Num() > 0)
 	{

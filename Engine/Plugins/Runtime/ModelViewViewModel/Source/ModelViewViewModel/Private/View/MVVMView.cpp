@@ -15,6 +15,7 @@
 #include "MVVMMessageLog.h"
 #include "ModelViewViewModelModule.h"
 #include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Templates/ValueOrError.h"
 #include "Types/MVVMFieldContext.h"
 #include "Types/MVVMViewModelCollection.h"
@@ -174,6 +175,7 @@ void UMVVMView::InitializeSources()
 	}
 
 	SCOPE_CYCLE_COUNTER(STAT_UMG_Viewmodel_InitializeSources);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(UI);
 
 	ensure(bHasDefaultTickBinding == false && NumberOfSourceWithTickBinding == 0);
 
@@ -817,6 +819,7 @@ bool UMVVMView::EvaluateSource(FMVVMViewClass_SourceKey SourceKey)
 void UMVVMView::HandledLibraryBindingValueChanged(UObject* InSource, UE::FieldNotification::FFieldId InFieldId, FMVVMView_SourceKey ViewSourceKey)
 {
 	SCOPE_CYCLE_COUNTER(STAT_UMG_Viewmodel_ExecuteBinding_ValueChanged);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(UI);
 
 	check(InSource);
 	check(InFieldId.IsValid());
@@ -1069,6 +1072,7 @@ bool UMVVMView::SetViewModelByClass(TScriptInterface<INotifyFieldValueChanged> N
 bool UMVVMView::SetSourceInternal(FMVVMViewClass_SourceKey ClassSourceKey, TScriptInterface<INotifyFieldValueChanged> NewValue, bool bForDynamicSource)
 {
 	SCOPE_CYCLE_COUNTER(STAT_UMG_Viewmodel_SetSource);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(UI);
 
 	check(Sources.IsValidIndex(ClassSourceKey.GetIndex()));
 	FMVVMView_SourceKey ViewSourceKey = FMVVMView_SourceKey(ClassSourceKey.GetIndex());
