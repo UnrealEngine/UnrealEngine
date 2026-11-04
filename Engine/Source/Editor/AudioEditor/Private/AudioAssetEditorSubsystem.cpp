@@ -4,16 +4,22 @@
 
 #include "AssetImportTask.h"
 #include "AssetToolsModule.h"
+#include "AudioDevice.h"
 #include "AudioEditorScriptingUtils.h"
 #include "EditorReimportHandler.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Factories/SoundFactory.h"
 #include "HAL/FileManager.h"
 #include "IAudioEndpoint.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "ScopedTransaction.h"
 #include "Sound/AudioSettings.h"
+#include "Sound/SoundCue.h"
+#include "Sound/SoundNode.h"
+#include "Sound/SoundNodeAttenuation.h"
+#include "Sound/SoundNodeWaveParam.h"
 #include "Sound/SoundSubmix.h"
 #include "Sound/SoundWave.h"
 #include "UObject/StrongObjectPtr.h"
@@ -22,6 +28,108 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioAssetEditorSubsystem)
 
 #define LOCTEXT_NAMESPACE "AudioAssetEditorSubsystem"
+
+namespace AudioAssetEditorSubsystemPrivate
+{
+	// The attenuation evaluation asserts on these instead of failing. The details panel can't produce them, but a script can.
+	static bool CheckCanEvaluateAttenuation(const TCHAR* FunctionName, const FSoundAttenuationSettings& Settings)
+	{
+		using namespace UE::Audio::EditorScripting;
+
+		if (Settings.AttenuationShape >= EAttenuationShape::Count)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("AttenuationShape %d is not an attenuation shape"), static_cast<int32>(Settings.AttenuationShape)));
+			return false;
+		}
+
+		if (Settings.DistanceAlgorithm >= EAttenuationDistanceModel::Count)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("DistanceAlgorithm %d is not an attenuation function"), static_cast<int32>(Settings.DistanceAlgorithm)));
+			return false;
+		}
+
+		// Written as the engine's own assert is, so NaN fails here too.
+		if (Settings.DistanceAlgorithm == EAttenuationDistanceModel::NaturalSound && !(Settings.dBAttenuationAtMax <= 0.0f))
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("dBAttenuationAtMax is %g; the Natural Sound attenuation function needs 0 or less"), Settings.dBAttenuationAtMax));
+			return false;
+		}
+
+		return true;
+	}
+
+	// Evaluate itself ignores bAttenuate, which playback honors.
+	static float GetGainAtLocation(const FSoundAttenuationSettings& Settings, const FTransform& SourceTransform, const FVector& ListenerLocation)
+	{
+		return Settings.bAttenuate ? Settings.Evaluate(SourceTransform, ListenerLocation) : 1.0f;
+	}
+
+	// Playback and USoundBase::GetMaxDistance read a cue's own settings as well as every Attenuation node's.
+	static bool CheckCanEvaluateSoundAttenuation(const TCHAR* FunctionName, const USoundBase& Sound)
+	{
+		TArray<const FSoundAttenuationSettings*> AllSettings = { Sound.GetAttenuationSettingsToApply() };
+		if (const USoundCue* SoundCue = Cast<USoundCue>(&Sound))
+		{
+			TArray<const USoundNodeAttenuation*> AttenuationNodes;
+			SoundCue->RecursiveFindAttenuation(SoundCue->FirstNode, AttenuationNodes);
+			for (const USoundNodeAttenuation* AttenuationNode : AttenuationNodes)
+			{
+				if (AttenuationNode)
+				{
+					AllSettings.Add(AttenuationNode->GetAttenuationSettingsToApply());
+				}
+			}
+		}
+
+		for (const FSoundAttenuationSettings* Settings : AllSettings)
+		{
+			if (Settings && !CheckCanEvaluateAttenuation(FunctionName, *Settings))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	// The loudest gain of any path from Node down to a source, starting from GainAbove, or unset when no source is below
+	// Node. A source is a node that takes no inputs, such as a Wave Player, or a Wave Param, which plays a wave a parameter
+	// supplies at runtime and only falls back to its inputs without one. As in playback, each Attenuation node on a path
+	// multiplies in its own gain, and one with no settings passes the gain through.
+	static TOptional<float> GetLoudestPathGain(const USoundNode& Node, float GainAbove, const FTransform& SourceTransform, const FVector& ListenerLocation)
+	{
+		float Gain = GainAbove;
+		if (const USoundNodeAttenuation* AttenuationNode = Cast<USoundNodeAttenuation>(&Node))
+		{
+			if (const FSoundAttenuationSettings* Settings = AttenuationNode->GetAttenuationSettingsToApply())
+			{
+				Gain *= GetGainAtLocation(*Settings, SourceTransform, ListenerLocation);
+			}
+		}
+
+		TOptional<float> LoudestGain;
+		if (Node.GetMaxChildNodes() == 0 || Node.IsA<USoundNodeWaveParam>())
+		{
+			LoudestGain = Gain;
+		}
+
+		for (const USoundNode* ChildNode : Node.ChildNodes)
+		{
+			if (!ChildNode)
+			{
+				continue;
+			}
+
+			const TOptional<float> ChildGain = GetLoudestPathGain(*ChildNode, Gain, SourceTransform, ListenerLocation);
+			if (ChildGain.IsSet() && (!LoudestGain.IsSet() || ChildGain.GetValue() > LoudestGain.GetValue()))
+			{
+				LoudestGain = ChildGain;
+			}
+		}
+
+		return LoudestGain;
+	}
+}
 
 void UAudioAssetEditorSubsystem::SetSubmixParent(USoundSubmixBase* Submix, USoundSubmixBase* NewParent)
 {
@@ -264,6 +372,79 @@ USoundWave* UAudioAssetEditorSubsystem::ImportSoundWave(
 	}
 	RaiseError(FunctionName, FString::Printf(TEXT("failed to import '%s'; the output log has details"), *Filename));
 	return nullptr;
+}
+
+float UAudioAssetEditorSubsystem::GetAttenuationGainAtLocation(const FSoundAttenuationSettings& Settings, const FTransform& SourceTransform, const FVector& ListenerLocation) const
+{
+	using namespace AudioAssetEditorSubsystemPrivate;
+
+	if (!CheckCanEvaluateAttenuation(TEXT("GetAttenuationGainAtLocation"), Settings))
+	{
+		return 0.0f;
+	}
+
+	return GetGainAtLocation(Settings, SourceTransform, ListenerLocation);
+}
+
+float UAudioAssetEditorSubsystem::GetAttenuationMaxDistance(const FSoundAttenuationSettings& Settings) const
+{
+	using namespace AudioAssetEditorSubsystemPrivate;
+
+	if (!CheckCanEvaluateAttenuation(TEXT("GetAttenuationMaxDistance"), Settings))
+	{
+		return 0.0f;
+	}
+
+	return Settings.bAttenuate ? Settings.GetMaxDimension() : static_cast<float>(FAudioDevice::GetMaxWorldDistance());
+}
+
+float UAudioAssetEditorSubsystem::GetSoundAttenuationGainAtLocation(const USoundBase* Sound, const FTransform& SourceTransform, const FVector& ListenerLocation) const
+{
+	using namespace UE::Audio::EditorScripting;
+	using namespace AudioAssetEditorSubsystemPrivate;
+
+	const TCHAR* FunctionName = TEXT("GetSoundAttenuationGainAtLocation");
+	if (!Sound)
+	{
+		RaiseError(FunctionName, TEXT("Sound must not be None"));
+		return 0.0f;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, Sound) || !CheckCanEvaluateSoundAttenuation(FunctionName, *Sound))
+	{
+		return 0.0f;
+	}
+
+	const FSoundAttenuationSettings* SoundSettings = Sound->GetAttenuationSettingsToApply();
+	const float SoundGain = SoundSettings ? GetGainAtLocation(*SoundSettings, SourceTransform, ListenerLocation) : 1.0f;
+
+	const USoundCue* SoundCue = Cast<USoundCue>(Sound);
+	if (!SoundCue || !SoundCue->FirstNode)
+	{
+		return SoundGain;
+	}
+
+	return GetLoudestPathGain(*SoundCue->FirstNode, SoundGain, SourceTransform, ListenerLocation).Get(SoundGain);
+}
+
+float UAudioAssetEditorSubsystem::GetSoundMaxDistance(const USoundBase* Sound) const
+{
+	using namespace UE::Audio::EditorScripting;
+	using namespace AudioAssetEditorSubsystemPrivate;
+
+	const TCHAR* FunctionName = TEXT("GetSoundMaxDistance");
+	if (!Sound)
+	{
+		RaiseError(FunctionName, TEXT("Sound must not be None"));
+		return 0.0f;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, Sound) || !CheckCanEvaluateSoundAttenuation(FunctionName, *Sound))
+	{
+		return 0.0f;
+	}
+
+	return Sound->GetMaxDistance();
 }
 
 #undef LOCTEXT_NAMESPACE
