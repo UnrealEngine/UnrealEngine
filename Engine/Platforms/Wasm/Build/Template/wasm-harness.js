@@ -7,9 +7,16 @@
 window.__harness = window.__harness || {};
 const timings = window.__harness.timings = {};
 const BOOT_PHASES = { page: 'page', wasm_compiled: 'wasm_compiled', runtime: 'runtime_ready' };
+// marked(name): a promise of a mark, resolved at once when it is already set (wasm-loader.js holds the desktop tier's
+// prefetch until wasm_compiled)
+const markWaiters = {};
+const marked = (name) => (name in timings ? Promise.resolve(timings[name])
+  : new Promise((resolve) => { (markWaiters[name] = markWaiters[name] || []).push(resolve); }));
 const mark = (name) => {
   if (name in timings) return;
   timings[name] = Math.round(performance.now());
+  for (const resolve of markWaiters[name] || []) resolve(timings[name]);
+  delete markWaiters[name];
   console.log('LOADTIME ' + name + ' ' + timings[name]);
   if (BOOT_PHASES[name]) {
     console.log('UE_RUN BOOT ' + BOOT_PHASES[name] + ' ' + timings[name]);
