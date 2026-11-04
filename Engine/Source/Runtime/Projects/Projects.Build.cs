@@ -50,7 +50,7 @@ namespace UnrealBuildTool.Rules
 				DisabledPluginStrings.Sort();
 				PrivateDefinitions.Add(String.Format("UBT_TARGET_DISABLED_PLUGINS={0}", String.Join(", ", DisabledPluginStrings)));
 
-				// UE59 GAP-36: the plugin dependencies the target's ShouldIgnorePluginDependency dropped, as "Plugin:Referenced"
+				// UE 5.9: the plugin dependencies the target's ShouldIgnorePluginDependency dropped, as "Plugin:Referenced"
 				// pairs, so FPluginManager does not enable at run time a plugin UBT did not build. Empty for stock targets.
 				List<string> IgnoredDependencyStrings = new List<string>();
 				foreach (string IgnoredPair in Target.IgnoredPluginDependencyPairs)
