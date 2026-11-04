@@ -323,12 +323,6 @@ protected:
 	 */
 	UE_API void ResetInternalState();
 
-	/**
-	 * Clears the gameplay protection state that depends on the connected server, both adaptive and reactive.
-	 * Keeps registered services, the cap, config, measurements, the current bandwidth usage, and telemetry.
-	 */
-	UE_API void ResetForNewServerConnection();
-
 	// Service Initialization and registration with Distribution Manager, FOnBandwidthUpdate will report back in Kbps 
 	UE_API UE::BandwidthManager::FServiceHandleID RegisterMonitoredService(
 		const FString& ServiceName,
@@ -515,6 +509,12 @@ private:
 
 	// Returns the reactive windows and probe state to how Initialize leaves them
 	void ResetReactiveState();
+
+	/**
+	 * Clears the gameplay protection state, both adaptive and reactive.
+	 * Keeps registered services, the cap, config, measurements, the current bandwidth usage, and telemetry.
+	 */
+	void ResetGameplayProtectionState();
 
 	// Writes the Reactive Gameplay Protection ratings, windows, and probe direction to their own debug display category
 	void LogReactiveGameplayProtection(bool bPrint);
