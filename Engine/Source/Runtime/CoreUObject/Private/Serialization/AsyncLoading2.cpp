@@ -12706,7 +12706,11 @@ void FAsyncPackage2::MoveConstructedObjectsToPhase2()
 		UE_MT_SCOPED_READ_ACCESS(ConstructedObjectsAccessDetector);
 		for (UObject* Object : ConstructedObjects)
 		{
-			checkObject(Object, !Object->HasAnyFlags(RF_NeedLoad | RF_NeedInitialization));
+			// Recycled subobjects are tracked without ever being hidden in phase 1, so they can be replaced at any time
+			if (Object->HasAnyInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1))
+			{
+				checkObject(Object, !Object->HasAnyFlags(RF_NeedLoad | RF_NeedInitialization));
+			}
 			Object->SetInternalFlags(EInternalObjectFlags::AsyncLoadingPhase2);
 			Object->AtomicallyClearInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1);
 		}
@@ -12735,14 +12739,13 @@ void FAsyncPackage2::MoveConstructedObjectsToPhase2()
 			CDODefaultSubobjects.Reset();
 		}
 
-		if (Object)
+		// Exports found in memory were never hidden in phase 1: they are already visible, so they can be replaced at any time
+		// and we don't own their state
+		if (Object && Object->HasAnyInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1))
 		{
 			checkObject(Object, !Object->HasAnyFlags(RF_NeedLoad | RF_NeedInitialization));
-			if (Object->HasAnyInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1))
-			{
-				Object->SetInternalFlags(EInternalObjectFlags::AsyncLoadingPhase2);
-				Object->AtomicallyClearInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1);
-			}
+			Object->SetInternalFlags(EInternalObjectFlags::AsyncLoadingPhase2);
+			Object->AtomicallyClearInternalFlags(EInternalObjectFlags::AsyncLoadingPhase1);
 		}
 	}
 
