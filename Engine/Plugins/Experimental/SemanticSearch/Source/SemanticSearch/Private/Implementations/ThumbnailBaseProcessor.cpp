@@ -3,6 +3,8 @@
 #include "Implementations/ThumbnailBaseProcessor.h"
 
 #include "SemanticSearchModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "AssetThumbnail.h"
 #include "CaptureVisuals/CaptureVisuals.h"
 #include "CaptureVisuals/CaptureVisualsShared.h"
 #include "Containers/Ticker.h"
@@ -75,6 +77,43 @@ bool LoadPackageThumbnail(const FAssetData& AssetData, FAssetMedia& OutMedia, FS
 	return PrepareThumbnail(*Thumbnail, OutMedia, OutError);
 }
 
+/** Bump to recaption only the assets captioned from a custom thumbnail. */
+static constexpr int32 CustomThumbnailCaptionRevision = 1;
+
+FAssetData FindCustomThumbnailTexture(const FAssetData& AssetData)
+{
+	FString TagValue;
+	if (!AssetData.GetTagValue(FAssetThumbnailPool::CustomThumbnailTagName, TagValue) || TagValue.IsEmpty())
+	{
+		return FAssetData();
+	}
+	const FSoftObjectPath ThumbnailPath(FPackageName::ExportTextPathToObjectPath(TagValue));
+	// On-disk data only: in-memory lookups aren't safe off the game thread.
+	return IAssetRegistry::GetChecked().GetAssetByObjectPath(ThumbnailPath, /*bIncludeOnlyOnDiskAssets=*/true);
+}
+
+bool FThumbnailBaseAssetProcessor::GenerateAssetHash(const FAssetData& Asset, FMemoryHasherBlake3& InHasher) const
+{
+	if (!IAssetProcessor::GenerateAssetHash(Asset, InHasher))
+	{
+		return false;
+	}
+
+	// Assets with a custom thumbnail are captioned from it, so their captions follow it. Assets without one keep
+	// their existing keys.
+	const FAssetData CustomThumbnail = FindCustomThumbnailTexture(Asset);
+	FAssetPackageData ThumbnailPackageData;
+	if (CustomThumbnail.IsValid()
+		&& IAssetRegistry::GetChecked().TryGetAssetPackageData(CustomThumbnail.PackageName, ThumbnailPackageData) == UE::AssetRegistry::EExists::Exists)
+	{
+		int32 Revision = CustomThumbnailCaptionRevision;
+		InHasher << Revision;
+		FIoHash ThumbnailHash = ThumbnailPackageData.GetPackageSavedHash();
+		InHasher << ThumbnailHash;
+	}
+	return true;
+}
+
 void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const FAssetData>& InAsset, bool bUseSlowPath, DerivedData::FRequestOwner& RequestOwner, FOnRequestComplete OnRequestComplete) const
 {
 	if (IsEngineExitRequested())
@@ -85,9 +124,16 @@ void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const
 
 	if (!bUseSlowPath)
 	{
+		// Caption what the Content Browser shows: the custom thumbnail if there is one, else the package thumbnail.
 		FAssetMedia Media;
 		FString Error;
-		if (!LoadPackageThumbnail(*InAsset, Media, Error))
+		const FAssetData CustomThumbnail = FindCustomThumbnailTexture(*InAsset);
+		bool bLoaded = CustomThumbnail.IsValid() && LoadPackageThumbnail(CustomThumbnail, Media, Error);
+		if (!bLoaded && UsesPackageThumbnail())
+		{
+			bLoaded = LoadPackageThumbnail(*InAsset, Media, Error);
+		}
+		if (!bLoaded)
 		{
 			OnRequestComplete(false, FCaptionRequest(),
 				Error.IsEmpty() ? FString(TEXT("Couldn't fetch an on-disk thumbnail for the asset")) : Error,

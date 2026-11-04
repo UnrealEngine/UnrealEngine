@@ -231,10 +231,10 @@ void FDataAssetProcessor::GenerateCaptionRequest(
 		return;
 	}
 
-	// No fast path: asset loading required.
+	// Fast path: caption the custom thumbnail the Content Browser shows. Without one, the slow path loads the asset.
 	if (!bUseSlowPath)
 	{
-		OnRequestComplete(false, FCaptionRequest(), FString(TEXT("DataAsset processor requires slow path")), EAssetIndexFailureReason::PreProcessor);
+		FThumbnailBaseAssetProcessor::GenerateCaptionRequest(InAsset, bUseSlowPath, RequestOwner, MoveTemp(OnRequestComplete));
 		return;
 	}
 	

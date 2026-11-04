@@ -2,12 +2,12 @@
 
 #pragma once
 
-#include "Interfaces/IAssetProcessor.h"
+#include "Implementations/ThumbnailBaseProcessor.h"
 
 namespace UE::SemanticSearch::Private
 {
 
-class FDataAssetProcessor : public IAssetProcessor
+class FDataAssetProcessor : public FThumbnailBaseAssetProcessor
 {
 public:
 	constexpr virtual FStringView GetProcessSubBucketName() const override
@@ -17,9 +17,13 @@ public:
 
 	virtual UClass& GetSupportedClass() const override;
 	virtual bool SupportDerivedClasses() const override;
-	virtual bool SupportsSlowPath() const override { return true; }
+	/** Fast path: the custom thumbnail, if any. Slow path: the asset's properties as JSON. */
 	virtual void GenerateCaptionRequest(const TSharedRef<const FAssetData>& InAsset, bool bUseSlowPath, DerivedData::FRequestOwner& RequestOwner, FOnRequestComplete OnRequestComplete) const override;
 	virtual TSharedPtr<FJsonObject> GetMetadata(const TSharedRef<const FAssetData>& InAsset) const override;
+
+protected:
+	/** Data asset package thumbnails are generic, so only a custom thumbnail is worth captioning. */
+	virtual bool UsesPackageThumbnail() const override { return false; }
 };
 
 }
