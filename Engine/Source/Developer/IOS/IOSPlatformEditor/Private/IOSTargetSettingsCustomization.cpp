@@ -2107,17 +2107,6 @@ void FIOSTargetSettingsCustomization::UpdateOSVersionWarning()
 	}
     
     IOSVersionWarningTextBox->SetError(TEXT(""));
-
-
-    uint8 ShaderStandard;
-    ShaderVersionPropertyHandle->GetValue(ShaderStandard);
-    switch (ShaderStandard)
-    {
-        case (int32)EIOSMetalShaderStandard::IOSMetalSLStandard_Minimum:
-        case (int32)EIOSMetalShaderStandard::IOSMetalSLStandard_2_4:
-            if (EnumValue < (uint8)EIOSVersion::IOS_15) {IOSVersionWarningTextBox->SetError(TEXT("iOS15 is the Minimum for Metal 2.4")); return;}
-            break;
-    }
 }
 
 void FIOSTargetSettingsCustomization::UpdateMetalMobileWarning()
