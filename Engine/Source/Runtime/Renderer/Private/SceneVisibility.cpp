@@ -286,6 +286,16 @@ static FAutoConsoleVariableRef CVarForceSceneHasDecals(
 	ECVF_RenderThreadSafe
 );
 
+// UE59: results read N frames late (r.NumBufferedOcclusionQueries) are from before a cut for N-1 frames after it
+static TAutoConsoleVariable<int32> CVarOcclusionResetHoldsBufferedFrames(
+	TEXT("r.Occlusion.ResetHoldsBufferedFrames"),
+	PLATFORM_WASM ? 1 : 0,
+	TEXT("After a camera cut or a large camera move, keep ignoring occlusion query results until every result read was begun after it\n")
+	TEXT("(the buffered frames of r.NumBufferedOcclusionQueries), not for one frame only. Without it, results from before the move\n")
+	TEXT("keep objects that came into view hidden for those frames. 1 on the web, where results arrive several frames late."),
+	ECVF_RenderThreadSafe
+);
+
 static float GCameraCutTranslationThreshold = 10000.0f;
 static FAutoConsoleVariableRef CVarCameraCutTranslationThreshold(
 	TEXT("r.CameraCutTranslationThreshold"),
@@ -5629,6 +5639,13 @@ void FSceneRenderer::PrepareViewStatePrevFrameViewInfo()
 			{
 				View.bIgnoreExistingQueries = true;
 				View.bDisableDistanceBasedFadeTransitions = true;
+				ViewState->OcclusionResetFrameCounter = ViewState->OcclusionFrameCounter;
+			}
+			else if (CVarOcclusionResetHoldsBufferedFrames.GetValueOnRenderThread() != 0 &&
+				ViewState->OcclusionFrameCounter - ViewState->OcclusionResetFrameCounter < uint32(FOcclusionQueryHelpers::GetNumBufferedFrames(View.GetFeatureLevel())))
+			{
+				// Still reading results begun before the reset: treat them as unknown (visible) until they are from after it
+				View.bIgnoreExistingQueries = true;
 			}
 
 			// Turn on/off round-robin occlusion querying in the ViewState

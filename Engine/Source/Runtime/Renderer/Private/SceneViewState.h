@@ -146,6 +146,9 @@ public:
 	// A counter incremented once each time this view is rendered.
 	uint32 OcclusionFrameCounter;
 
+	// The OcclusionFrameCounter of the last occlusion reset (camera cut, large camera move); r.Occlusion.ResetHoldsBufferedFrames
+	uint32 OcclusionResetFrameCounter = 0;
+
 	/** For this view, the set of primitives that are currently fading, either in or out. */
 	FPrimitiveFadingStateMap PrimitiveFadingStates;
 
