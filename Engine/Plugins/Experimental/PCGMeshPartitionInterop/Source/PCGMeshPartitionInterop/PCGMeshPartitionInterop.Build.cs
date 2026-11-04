@@ -28,6 +28,12 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"ComputeFramework",
+				}
+			);
+
 			if (Target.bBuildEditor)
 			{
 				PublicDependencyModuleNames.AddRange(

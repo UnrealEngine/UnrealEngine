@@ -5,6 +5,8 @@
 
 #include "/Engine/Public/Platform.ush"
 
+float3 PositionOffset;
+
 struct FUnwrapInterpolants
 {
 	float3 LocalPosition : TEXCOORD0;
@@ -16,7 +18,8 @@ void MainVS(
 	out FUnwrapInterpolants OutInterps,
 	out float4 OutPosition : SV_POSITION)
 {
-	OutInterps.LocalPosition = InPosition;
+	// Offset in full precision before interpolation and the render target write, which may be 16-bit.
+	OutInterps.LocalPosition = InPosition - PositionOffset;
 	// UV (0..1) to clip space. The "flip" on Y converts between the UV convention (v=0 at top) and clip-space convention (y=+1 at top).
 	OutPosition = float4(InUV.x * 2.0f - 1.0f, 1.0f - InUV.y * 2.0f, 0.0f, 1.0f);
 }

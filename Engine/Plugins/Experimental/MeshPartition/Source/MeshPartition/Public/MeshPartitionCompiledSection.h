@@ -216,6 +216,7 @@ public:
 	UE_API void SetChannelData(TConstArrayView<uint8> InChannelTable, const FVector2f& InTexcoordDesc, const FVector2f& InTexcoordROIMax);
 	UE_API void SetChannelTexture(UTexture* InChannelTexture);
 	UTexture* GetChannelTexture() { return ChannelTexture; }
+	FVector2f GetChannelTexcoordDesc() const { return ChannelTexcoordDesc; }
 	const TArray<uint8>& GetChannelTable() const { return ChannelTable; }
 	UE_API void UpdateVirtualTextureSettings();
 	UE_API void SetupChannelDataOnChildPrimitiveComponents();
