@@ -115,18 +115,12 @@ uint32 VValueObject::GetTypeHashImpl()
 	uint32 Result = PointerHash(EmergentType->Type.Get());
 	for (VShape::FieldsMap::TConstIterator It = EmergentType->Shape->Fields.CreateConstIterator(); It; ++It)
 	{
-		// Hash Field Name
-		Result = ::HashCombineFast(Result, GetTypeHash(It.Key()));
-
-		// Hash Value
-		if (It.Value().Type == EFieldType::Constant)
-		{
-			Result = ::HashCombineFast(Result, GetTypeHash(It.Value().Value));
-		}
-		else
-		{
-			Result = ::HashCombineFast(Result, GetTypeHash(Data[It.Value().Index]));
-		}
+		const uint32 ValueHash = It.Value().Type == EFieldType::Constant
+			? GetTypeHash(It.Value().Value)
+			: GetTypeHash(Data[It.Value().Index]);
+		// Equal structs can have different field orders when defaults are omitted.
+		// Mix each name/value pair, then XOR commutatively to ignore shape order.
+		Result ^= ::HashCombineFast(GetTypeHash(It.Key()), ValueHash);
 	}
 	return Result;
 }
