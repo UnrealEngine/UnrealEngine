@@ -6,7 +6,9 @@
 
 #include "ActorFactories/ActorFactory.h"
 #include "AssetToolsModule.h"
+#include "Audio/AudioDebug.h"
 #include "AudioDevice.h"
+#include "AudioDeviceManager.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "AudioRuntimeStateSubsystem.h"
 #include "AudioThread.h"
@@ -152,6 +154,51 @@ BEGIN_DEFINE_SPEC(
 		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
 	}
 
+	void ExpectNoRaise(TFunction<void()>&& Call)
+	{
+		TestEqual(TEXT("Raised error"), CaptureErrors(MoveTemp(Call)), FString());
+	}
+
+#if ENABLE_AUDIO_DEBUG
+	Audio::FAudioDebugger* Debugger = nullptr;
+
+	// Unique names, since solo and mute are matched by name and Sound Class names match on any part.
+	template<typename TObject>
+	TObject* NewUniquelyNamed(const TCHAR* Prefix, UObject* Outer = GetTransientPackage())
+	{
+		const FName Name(FString::Printf(TEXT("%s_Spec_%s"), Prefix, *FGuid::NewGuid().ToString(EGuidFormats::Short)));
+		TObject* Object = NewObject<TObject>(Outer, Name);
+		TransientObjects.Emplace(Object);
+		return Object;
+	}
+
+	// The audio thread's copy, which is what playback uses. With no audio thread, the game thread may read it.
+	void QuerySoundClass(const USoundClass* SoundClass, bool& bOutIsSoloed, bool& bOutIsMuted)
+	{
+		FString Reason;
+		bOutIsSoloed = false;
+		bOutIsMuted = false;
+		if (!TestFalse(TEXT("Audio thread running"), IsAudioThreadRunning()))
+		{
+			return;
+		}
+		Debugger->QuerySoloMuteSoundClass(SoundClass->GetFName(), bOutIsSoloed, bOutIsMuted, Reason);
+	}
+
+	void QuerySubmix(const USoundSubmixBase* Submix, bool& bOutIsSoloed, bool& bOutIsMuted)
+	{
+		FString Reason;
+		bOutIsSoloed = false;
+		bOutIsMuted = false;
+		if (!TestFalse(TEXT("Audio thread running"), IsAudioThreadRunning()))
+		{
+			return;
+		}
+		Debugger->QuerySoloMuteSubmix(Submix->GetName(), bOutIsSoloed, bOutIsMuted, Reason);
+	}
+#endif // ENABLE_AUDIO_DEBUG
+	TArray<TStrongObjectPtr<UObject>> TransientObjects;
+
 	USoundEffectSubmixPreset* NewSubmixPreset()
 	{
 		USoundEffectSubmixPreset* Preset = NewObject<USubmixEffectReverbPreset>();
@@ -242,6 +289,15 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 		AudioDevice = World ? World->GetAudioDeviceRaw() : nullptr;
 		TestNotNull(TEXT("Subsystem"), Subsystem);
 		TestNotNull(TEXT("Audio device"), AudioDevice);
+#if ENABLE_AUDIO_DEBUG
+		Debugger = GEngine && GEngine->GetAudioDeviceManager() ? &GEngine->GetAudioDeviceManager()->GetDebugger() : nullptr;
+		TestNotNull(TEXT("Audio debugger"), Debugger);
+		// Solo and mute are global, so start from none.
+		if (Debugger)
+		{
+			Debugger->ClearMutesAndSolos();
+		}
+#endif // ENABLE_AUDIO_DEBUG
 	});
 
 	AfterEach([this]()
@@ -263,6 +319,13 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 		}
 		PushedMixes.Reset();
 		TransientClasses.Reset();
+#if ENABLE_AUDIO_DEBUG
+		if (Debugger)
+		{
+			Debugger->ClearMutesAndSolos();
+		}
+#endif // ENABLE_AUDIO_DEBUG
+		TransientObjects.Reset();
 		RegisteredSubmixes.Reset();
 		TransientPresets.Reset();
 
@@ -667,6 +730,197 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 			ExpectRaise([this, SoundClass]() { Subsystem->GetSoundClassCurrentProperties(World, SoundClass); }, TEXT("does not play audio"));
 		});
 	});
+
+#if ENABLE_AUDIO_DEBUG
+	Describe(TEXT("SoundClassSoloAndMute"), [this]()
+	{
+		It(TEXT("solos a sound class and mutes the others"), [this]()
+		{
+			USoundClass* Soloed = NewUniquelyNamed<USoundClass>(TEXT("SC"));
+			USoundClass* Other = NewUniquelyNamed<USoundClass>(TEXT("SC"));
+			ExpectNoRaise([this, Soloed]() { Subsystem->SetSoundClassSolo(Soloed, true); });
+
+			bool bIsSoloed = false;
+			ExpectNoRaise([this, Soloed, &bIsSoloed]() { bIsSoloed = Subsystem->IsSoundClassSoloed(Soloed); });
+			TestTrue(TEXT("Is soloed"), bIsSoloed);
+
+			bool bIsMuted = false;
+			QuerySoundClass(Soloed, bIsSoloed, bIsMuted);
+			TestTrue(TEXT("Playback solos the class"), bIsSoloed);
+			QuerySoundClass(Other, bIsSoloed, bIsMuted);
+			TestTrue(TEXT("Playback mutes other classes"), bIsMuted);
+		});
+
+		It(TEXT("unsolos a sound class"), [this]()
+		{
+			USoundClass* SoundClass = NewUniquelyNamed<USoundClass>(TEXT("SC"));
+			ExpectNoRaise([this, SoundClass]() { Subsystem->SetSoundClassSolo(SoundClass, true); });
+			ExpectNoRaise([this, SoundClass]() { Subsystem->SetSoundClassSolo(SoundClass, false); });
+
+			TestFalse(TEXT("Is soloed"), Subsystem->IsSoundClassSoloed(SoundClass));
+			bool bIsSoloed = false;
+			bool bIsMuted = false;
+			QuerySoundClass(NewUniquelyNamed<USoundClass>(TEXT("SC")), bIsSoloed, bIsMuted);
+			TestFalse(TEXT("Playback mutes other classes"), bIsMuted);
+		});
+
+		It(TEXT("mutes and unmutes a sound class"), [this]()
+		{
+			USoundClass* SoundClass = NewUniquelyNamed<USoundClass>(TEXT("SC"));
+			ExpectNoRaise([this, SoundClass]() { Subsystem->SetSoundClassMute(SoundClass, true); });
+
+			TestTrue(TEXT("Is muted"), Subsystem->IsSoundClassMuted(SoundClass));
+			bool bIsSoloed = false;
+			bool bIsMuted = false;
+			QuerySoundClass(SoundClass, bIsSoloed, bIsMuted);
+			TestTrue(TEXT("Playback mutes the class"), bIsMuted);
+
+			ExpectNoRaise([this, SoundClass]() { Subsystem->SetSoundClassMute(SoundClass, false); });
+			TestFalse(TEXT("Is muted after unmute"), Subsystem->IsSoundClassMuted(SoundClass));
+			QuerySoundClass(SoundClass, bIsSoloed, bIsMuted);
+			TestFalse(TEXT("Playback mutes the class after unmute"), bIsMuted);
+		});
+
+		It(TEXT("reports a solo toggled from the editor"), [this]()
+		{
+			USoundClass* First = NewUniquelyNamed<USoundClass>(TEXT("SC"));
+			USoundClass* Second = NewUniquelyNamed<USoundClass>(TEXT("SC"));
+			Debugger->ToggleSoloSoundClass(First->GetFName());
+			Debugger->ToggleSoloSoundClass(Second->GetFName(), true /* bExclusive */);
+
+			TestFalse(TEXT("First is soloed"), Subsystem->IsSoundClassSoloed(First));
+			TestTrue(TEXT("Second is soloed"), Subsystem->IsSoundClassSoloed(Second));
+			bool bIsSoloed = false;
+			bool bIsMuted = false;
+			QuerySoundClass(First, bIsSoloed, bIsMuted);
+			TestTrue(TEXT("Playback mutes the first"), bIsMuted);
+		});
+
+		It(TEXT("clears solos and mutes"), [this]()
+		{
+			USoundClass* Soloed = NewUniquelyNamed<USoundClass>(TEXT("SC"));
+			USoundClass* Muted = NewUniquelyNamed<USoundClass>(TEXT("SC"));
+			Subsystem->SetSoundClassSolo(Soloed, true);
+			Subsystem->SetSoundClassMute(Muted, true);
+			ExpectNoRaise([this]() { Subsystem->ClearSoloAndMute(); });
+
+			TestFalse(TEXT("Is soloed"), Subsystem->IsSoundClassSoloed(Soloed));
+			TestFalse(TEXT("Is muted"), Subsystem->IsSoundClassMuted(Muted));
+			TestFalse(TEXT("Any solo or mute active"), Debugger->IsMuteOrSoloActive());
+		});
+
+		It(TEXT("rejects a null sound class"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->SetSoundClassSolo(nullptr, true); }, TEXT("SetSoundClassSolo: SoundClass must not be None"));
+			ExpectRaise([this]() { Subsystem->IsSoundClassMuted(nullptr); }, TEXT("IsSoundClassMuted: SoundClass must not be None"));
+		});
+
+		It(TEXT("rejects a sound class the user cannot see"), [this]()
+		{
+			USoundClass* SoundClass = NewAsset<USoundClass, USoundClassFactory>(TEXT("SC"));
+
+			const FName Owner(TEXT("AudioRuntimeStateSubsystemSpec"));
+			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+			AssetTools.GetFolderPermissionList()->AddDenyListItem(Owner, AssetFolder);
+			ON_SCOPE_EXIT
+			{
+				AssetTools.GetFolderPermissionList()->UnregisterOwner(Owner);
+			};
+
+			ExpectRaise([this, SoundClass]() { Subsystem->SetSoundClassMute(SoundClass, true); }, TEXT("SetSoundClassMute: '"));
+			TestFalse(TEXT("Is muted"), Debugger->IsSoundClassExplicitlyMuted(SoundClass->GetFName()));
+			ExpectRaise([this, SoundClass]() { Subsystem->IsSoundClassSoloed(SoundClass); }, TEXT("is not accessible"));
+		});
+	});
+
+	Describe(TEXT("SubmixSoloAndMute"), [this]()
+	{
+		It(TEXT("solos a submix chain and mutes the rest"), [this]()
+		{
+			USoundSubmix* Parent = NewUniquelyNamed<USoundSubmix>(TEXT("Submix"));
+			USoundSubmix* Child = NewUniquelyNamed<USoundSubmix>(TEXT("Submix"));
+			USoundSubmix* Other = NewUniquelyNamed<USoundSubmix>(TEXT("Submix"));
+			Child->ParentSubmix = Parent;
+			Other->ParentSubmix = NewUniquelyNamed<USoundSubmix>(TEXT("Submix"));
+			ExpectNoRaise([this, Child]() { Subsystem->SetSubmixSolo(Child, true); });
+
+			TestTrue(TEXT("Child is soloed"), Subsystem->IsSubmixSoloed(Child));
+			TestFalse(TEXT("Parent is soloed explicitly"), Subsystem->IsSubmixSoloed(Parent));
+
+			bool bIsSoloed = false;
+			bool bIsMuted = false;
+			QuerySubmix(Parent, bIsSoloed, bIsMuted);
+			TestTrue(TEXT("Playback solos the parent"), bIsSoloed);
+			QuerySubmix(Other, bIsSoloed, bIsMuted);
+			TestTrue(TEXT("Playback mutes other submixes"), bIsMuted);
+
+			ExpectNoRaise([this, Child]() { Subsystem->SetSubmixSolo(Child, false); });
+			TestFalse(TEXT("Child is soloed after unsolo"), Subsystem->IsSubmixSoloed(Child));
+			QuerySubmix(Other, bIsSoloed, bIsMuted);
+			TestFalse(TEXT("Playback mutes other submixes after unsolo"), bIsMuted);
+		});
+
+		It(TEXT("mutes and unmutes a submix"), [this]()
+		{
+			USoundSubmix* Submix = NewUniquelyNamed<USoundSubmix>(TEXT("Submix"));
+			ExpectNoRaise([this, Submix]() { Subsystem->SetSubmixMute(Submix, true); });
+
+			TestTrue(TEXT("Is muted"), Subsystem->IsSubmixMuted(Submix));
+			bool bIsSoloed = false;
+			bool bIsMuted = false;
+			QuerySubmix(Submix, bIsSoloed, bIsMuted);
+			TestTrue(TEXT("Playback mutes the submix"), bIsMuted);
+
+			ExpectNoRaise([this, Submix]() { Subsystem->SetSubmixMute(Submix, false); });
+			TestFalse(TEXT("Is muted after unmute"), Subsystem->IsSubmixMuted(Submix));
+		});
+
+		It(TEXT("mutes but does not solo an endpoint submix"), [this]()
+		{
+			UEndpointSubmix* Endpoint = NewUniquelyNamed<UEndpointSubmix>(TEXT("Endpoint"));
+			ExpectRaise([this, Endpoint]() { Subsystem->SetSubmixSolo(Endpoint, true); }, TEXT("SetSubmixSolo: '"));
+			TestFalse(TEXT("Is soloed"), Debugger->IsSubmixExplicitlySoloed(Endpoint->GetFName()));
+
+			ExpectNoRaise([this, Endpoint]() { Subsystem->SetSubmixMute(Endpoint, true); });
+			TestTrue(TEXT("Is muted"), Subsystem->IsSubmixMuted(Endpoint));
+		});
+
+		It(TEXT("clears solos and mutes"), [this]()
+		{
+			USoundSubmix* Soloed = NewUniquelyNamed<USoundSubmix>(TEXT("Submix"));
+			USoundSubmix* Muted = NewUniquelyNamed<USoundSubmix>(TEXT("Submix"));
+			Subsystem->SetSubmixSolo(Soloed, true);
+			Subsystem->SetSubmixMute(Muted, true);
+			ExpectNoRaise([this]() { Subsystem->ClearSoloAndMute(); });
+
+			TestFalse(TEXT("Is soloed"), Subsystem->IsSubmixSoloed(Soloed));
+			TestFalse(TEXT("Is muted"), Subsystem->IsSubmixMuted(Muted));
+			TestFalse(TEXT("Any submix solo or mute active"), Debugger->IsSubmixMuteOrSoloActive());
+		});
+
+		It(TEXT("rejects a null submix"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->SetSubmixMute(nullptr, true); }, TEXT("SetSubmixMute: Submix must not be None"));
+			ExpectRaise([this]() { Subsystem->IsSubmixSoloed(nullptr); }, TEXT("IsSubmixSoloed: Submix must not be None"));
+		});
+
+		It(TEXT("rejects a submix the user cannot see"), [this]()
+		{
+			USoundSubmix* Submix = NewAsset<USoundSubmix, USoundSubmixFactory>(TEXT("Submix"));
+
+			const FName Owner(TEXT("AudioRuntimeStateSubsystemSpec"));
+			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+			AssetTools.GetFolderPermissionList()->AddDenyListItem(Owner, AssetFolder);
+			ON_SCOPE_EXIT
+			{
+				AssetTools.GetFolderPermissionList()->UnregisterOwner(Owner);
+			};
+
+			ExpectRaise([this, Submix]() { Subsystem->SetSubmixSolo(Submix, true); }, TEXT("is not accessible"));
+			TestFalse(TEXT("Is soloed"), Debugger->IsSubmixExplicitlySoloed(Submix->GetFName()));
+		});
+	});
+#endif // ENABLE_AUDIO_DEBUG
 
 	Describe(TEXT("GetSubmixEffectChain"), [this]()
 	{
