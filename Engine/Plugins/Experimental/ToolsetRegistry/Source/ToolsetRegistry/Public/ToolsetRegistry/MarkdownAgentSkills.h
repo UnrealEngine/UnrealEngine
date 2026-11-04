@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE 5.9 (MCP-20): Markdown agent skills. This file is 5.9-only (not in //UE6/Main); listed in Engine/Extras/UE59/ports/mcp.md.
+// UE 5.9: Markdown agent skills. This file is 5.9-only (not in UE6).
 
 #pragma once
 
