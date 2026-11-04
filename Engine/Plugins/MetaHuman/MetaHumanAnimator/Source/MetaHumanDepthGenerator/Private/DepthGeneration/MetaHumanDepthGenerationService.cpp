@@ -638,7 +638,7 @@ TValueOrError<FDepthGenerationResult, FDepthGenerationError> GenerateDepth(UFoot
 		ReferenceCalibration = FootageRoot->CameraCalibrations[0];
 	}
 
-	if (!IsValid(ReferenceCalibration) || ReferenceCalibration->CameraCalibrations.Num() < 2)
+	if (!ReferenceCalibration || !IsValid(ReferenceCalibration) || ReferenceCalibration->CameraCalibrations.Num() < 2)
 	{
 		return MakeError(FDepthGenerationError{ EDepthGenerationErrorCode::InvalidCalibration, TEXT("A valid stereo camera calibration is required.") });
 	}
