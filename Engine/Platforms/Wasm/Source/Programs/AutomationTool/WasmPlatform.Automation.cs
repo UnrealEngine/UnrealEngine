@@ -990,8 +990,9 @@ public class WasmPlatform : Platform
 		}
 	}
 
-	/// <summary>The later pak chunks' and the optional chunks' containers (as sw.js isLate)</summary>
-	static readonly System.Text.RegularExpressions.Regex LateContainer = new System.Text.RegularExpressions.Regex(@"/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+	/// <summary>The later pak chunks' and the optional chunks' containers, and pakchunk99's .pak (BaseWasmPakFileRules.ini
+	/// [WasmLateText]: text and fonts a first visit does not read), as sw.js isLate</summary>
+	static readonly System.Text.RegularExpressions.Regex LateContainer = new System.Text.RegularExpressions.Regex(@"/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$|/pakchunk99-[^/]*\.pak$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
 	/// <summary>wasm-manifest.json: [{path, url, size, sha1}] for every staged file outside the page and binaries</summary>
 	static void WriteManifest(DirectoryReference StageDirectory)
