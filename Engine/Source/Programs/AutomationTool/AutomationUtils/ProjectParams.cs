@@ -1101,7 +1101,7 @@ namespace AutomationTool
 				this.Deploy = true;
 			}
 
-			// UE 5.9 (GAP-33): a relative -archivedirectory is relative to the project's folder, as the default is. UAT runs in the
+			// UE 5.9: a relative -archivedirectory is relative to the project's folder, as the default is. UAT runs in the
 			// engine folder, so the relative path used to land under the engine.
 			if (!string.IsNullOrEmpty(this.ArchiveDirectoryParam) && !Path.IsPathRooted(this.ArchiveDirectoryParam) && RawProjectPath != null)
 			{

@@ -18,7 +18,7 @@ using Microsoft.Extensions.Logging;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// GCP credentials for UBA Cloud (UBA-7): an OAuth2 access token, from (1) Application Default Credentials through the
+	/// GCP credentials for UBA Cloud: an OAuth2 access token, from (1) Application Default Credentials through the
 	/// gcloud CLI (`gcloud auth application-default print-access-token`: user login, service account impersonation or
 	/// Workload Identity Federation), or (2) a service-account JSON key kept in the OS keychain (`-StoreKey -Provider=Gcp`),
 	/// exchanged for a token with a signed JWT. Never from ini files, logs, command lines or helpers.
@@ -145,12 +145,12 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
-	/// UBA Cloud's GCP provider (UBA-7): SPOT VMs with instanceTerminationAction=DELETE and maxRunDuration (the cloud ends
+	/// UBA Cloud's GCP provider: SPOT VMs with instanceTerminationAction=DELETE and maxRunDuration (the cloud ends
 	/// them even if this workstation dies), created with instances.bulkInsert from the helper image, labelled
 	/// uba-cloud-install / uba-cloud-session / uba-cloud-expires (epoch seconds), network tag uba-cloud-&lt;install&gt; (the
 	/// firewall rule setup made admits only the workstation's IP on the helper port), the session key in the startup-script
 	/// metadata. Compute Engine REST API with an OAuth2 bearer token (no Google SDK). The endpoint override (loopback only)
-	/// is for the API fake of UBA-11.
+	/// is for an API fake.
 	/// </summary>
 	sealed class UbaCloudGcpProvider : IUbaCloudProvider
 	{

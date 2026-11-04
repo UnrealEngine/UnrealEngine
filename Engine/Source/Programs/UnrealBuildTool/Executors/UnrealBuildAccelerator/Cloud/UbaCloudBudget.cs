@@ -9,7 +9,7 @@ using System.Text.Json;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// Cost controls of a UBA Cloud session (UBA-6): caps on helpers and cores, the session's estimated spend from
+	/// Cost controls of a UBA Cloud session: caps on helpers and cores, the session's estimated spend from
 	/// instance-seconds, and a month-to-date ledger (one JSON line per session in
 	/// %LOCALAPPDATA%/UnrealBuildAccelerator/Cloud/&lt;install&gt;/ledger.jsonl) checked against MonthlyBudgetUsd before a
 	/// session asks for helpers. The cloud's own budget alert (created by setup) is the second line of defence.

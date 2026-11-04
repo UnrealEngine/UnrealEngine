@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// The automatic helper image bake for GCP (UBA-7; parity with <see cref="UbaCloudAwsBake"/>):
+	/// The automatic helper image bake for GCP (parity with <see cref="UbaCloudAwsBake"/>):
 	///  1. the same archive (this engine's UBA agent files and the bake scripts, SHA-256 checked) goes to a temporary private
 	///     GCS bucket with uniform bucket-level access;
 	///  2. one standard (not spot) e2-standard-2 builder from Canonical's ubuntu-2404-lts-amd64 family, with the project's

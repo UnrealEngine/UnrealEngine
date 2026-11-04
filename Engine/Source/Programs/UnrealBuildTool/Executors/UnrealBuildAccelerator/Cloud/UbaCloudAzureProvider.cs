@@ -26,7 +26,7 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
-	/// Azure credentials for UBA Cloud (UBA-17): an Azure Resource Manager access token, from (1) the Azure CLI login
+	/// Azure credentials for UBA Cloud: an Azure Resource Manager access token, from (1) the Azure CLI login
 	/// (`az login`, then `az account get-access-token`), (2) the standard service-principal environment variables
 	/// AZURE_TENANT_ID / AZURE_CLIENT_ID / AZURE_CLIENT_SECRET (+ AZURE_SUBSCRIPTION_ID), or (3) a service principal kept in
 	/// the OS keychain (`-Mode=UbaCloud -StoreKey -Provider=Azure`), exchanged for a token with the OAuth2 client-credentials
@@ -374,7 +374,7 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
-	/// UBA Cloud's Azure provider (UBA-17): Spot VMs (priority Spot, evictionPolicy Delete, maxPrice -1) from the install's
+	/// UBA Cloud's Azure provider: Spot VMs (priority Spot, evictionPolicy Delete, maxPrice -1) from the install's
 	/// helper image, in the install's resource group (uba-cloud-&lt;install&gt;), each with its own Standard public IP and NIC
 	/// on the subnet whose NSG setup made (inbound TCP HelperPort from the workstation's IP only; Azure's default rules deny
 	/// all other inbound internet traffic). NIC, public IP and OS disk carry deleteOption=Delete, so deleting the VM (or an

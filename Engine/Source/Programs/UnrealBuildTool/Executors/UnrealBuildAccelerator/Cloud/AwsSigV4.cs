@@ -14,7 +14,7 @@ namespace UnrealBuildTool
 {
 	/// <summary>
 	/// AWS Signature Version 4 for the Query APIs UBA Cloud calls (EC2, STS), with .NET's HttpClient and HMACSHA256 only, so
-	/// UBT takes no AWS SDK dependency (UBA-2). Secrets are revealed only to the HMAC; nothing here logs.
+	/// UBT takes no AWS SDK dependency. Secrets are revealed only to the HMAC; nothing here logs.
 	/// </summary>
 	static class AwsSigV4
 	{
@@ -48,7 +48,7 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// The Authorization header value (and the headers it signs) for a POST of `body` to https://`host`/ at `now`.
-		/// Exposed for the AWS test vectors (UBA-11).
+		/// Exposed for the AWS test vectors.
 		/// </summary>
 		public static (string Authorization, string AmzDate, string PayloadHash) Sign(string host, string region, string service, string body,
 			string accessKeyId, UbaCloudSecret secretAccessKey, UbaCloudSecret? sessionToken, DateTime nowUtc)
@@ -93,7 +93,7 @@ namespace UnrealBuildTool
 		public static string CanonicalPath(string path) => String.Join("/", path.Split('/').Select(UriEncode));
 
 		/// <summary>
-		/// Sign a general request (S3 objects, UBA-4's image bake): headers to add (x-amz-date, x-amz-content-sha256,
+		/// Sign a general request (S3 objects, the image bake): headers to add (x-amz-date, x-amz-content-sha256,
 		/// Authorization, and the session token if any). `host` includes the port when not the default.
 		/// </summary>
 		public static Dictionary<string, string> SignRequest(string method, string host, string path, string query, string region, string service,

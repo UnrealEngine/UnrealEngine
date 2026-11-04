@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// The setup, status, teardown and doctor steps of `-Mode=UbaCloud` for AWS (UBA-4). Every resource it creates carries
+	/// The setup, status, teardown and doctor steps of `-Mode=UbaCloud` for AWS. Every resource it creates carries
 	/// the tag uba-cloud:install=&lt;id&gt;, so teardown and doctor find exactly what setup made, in one region.
 	/// </summary>
 	sealed class UbaCloudAwsAdmin : IDisposable

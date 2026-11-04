@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// UE59 AIX-2/AIX-3 fixture: asks for every MessageBoxExt type and an FMessageDialog, then optionally ensures, fails a check or
+// UE 5.9 fixture: asks for every MessageBoxExt type and an FMessageDialog, then optionally ensures, fails a check or
 // returns a code, so a harness can check that nothing modal appears, each dialog is logged and recorded, and the result file
 // has the right exit code and reason.
 //   UE59AgentModeTest.exe [-AgentMode | -unattended] [-ResultFile=<path>] [-TestEnsure] [-TestCheck] [-TestSleep=<s>] [-TestHang=<s> [-TestHangSuspended]] [-ReturnCode=<n>]
@@ -40,28 +40,28 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		EAppMsgType::YesNoYesAllNoAll, EAppMsgType::YesNoYesAllNoAllCancel, EAppMsgType::YesNoYesAll };
 	for (const EAppMsgType::Type Type : Types)
 	{
-		const EAppReturnType::Type Answer = FPlatformMisc::MessageBoxExt(Type, TEXT("UE59 AIX-2 fixture: this box must not appear"), TEXT("UE59AgentModeTest"));
+		const EAppReturnType::Type Answer = FPlatformMisc::MessageBoxExt(Type, TEXT("UE 5.9 fixture: this box must not appear"), TEXT("UE59AgentModeTest"));
 		UE_LOGF(LogUE59AgentModeTest, Display, "AGENTTEST MessageBoxExt(%d) %ls", int32(Type), LexToString(Answer));
 	}
-	const EAppReturnType::Type DialogAnswer = FMessageDialog::Open(EAppMsgType::YesNo, NSLOCTEXT("UE59AgentModeTest", "Dialog", "UE59 AIX-2 fixture: FMessageDialog"));
+	const EAppReturnType::Type DialogAnswer = FMessageDialog::Open(EAppMsgType::YesNo, NSLOCTEXT("UE59AgentModeTest", "Dialog", "UE 5.9 fixture: FMessageDialog"));
 	UE_LOGF(LogUE59AgentModeTest, Display, "AGENTTEST FMessageDialog %ls", LexToString(DialogAnswer));
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("TestEnsure")))
 	{
-		ensureMsgf(false, TEXT("UE59 AIX-2 fixture ensure"));
+		ensureMsgf(false, TEXT("UE 5.9 fixture ensure"));
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("TestCheck")))
 	{
-		checkf(false, TEXT("UE59 AIX-3 fixture check"));
+		checkf(false, TEXT("UE 5.9 fixture check"));
 	}
 	float SleepSeconds = 0.0f;
 	if (FParse::Value(FCommandLine::Get(), TEXT("TestSleep="), SleepSeconds))
 	{
-		FPlatformProcess::SleepNoStats(SleepSeconds); // AIX-4: no log line meanwhile, for -NoProgressTimeout and -ExitTimeout
+		FPlatformProcess::SleepNoStats(SleepSeconds); // no log line meanwhile, for -NoProgressTimeout and -ExitTimeout
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("TestSpawnChild")))
 	{
-		// AIX-18: start a copy of this program that sleeps 60 s, print its pid, then sleep; a harness kills this process and
+		// start a copy of this program that sleeps 60 s, print its pid, then sleep; a harness kills this process and
 		// checks that the child died with it (agent mode) or survived (-NoAgentChildJob)
 		uint32 ChildPid = 0;
 		FProcHandle Child = FPlatformProcess::CreateProc(FPlatformProcess::ExecutablePath(), TEXT("-unattended -TestSleep=60 -NoAgentInstanceFile"),
@@ -73,7 +73,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	float HangSeconds = 0.0f;
 	if (FParse::Value(FCommandLine::Get(), TEXT("TestHang="), HangSeconds))
 	{
-		// AIX-4: 20 frames like the engine loop (OnBeginFrame + game-thread heartbeat), then a game-thread stall that keeps
+		// 20 frames like the engine loop (OnBeginFrame + game-thread heartbeat), then a game-thread stall that keeps
 		// logging (so -NoProgressTimeout does not fire): -HangTimeout=<s> must end it with 126. -TestHangSuspended wraps the
 		// stall in SuspendHeartBeat/ResumeHeartBeat, which must keep the check quiet.
 		for (int32 Frame = 0; Frame < 20; ++Frame)

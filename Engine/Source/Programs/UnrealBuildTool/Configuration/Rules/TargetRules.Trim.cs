@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// UE 5.9 (TRIM-4a, TRIM-5): opt-in size options for a target. Nothing here changes a target that does not ask for it.
+// UE 5.9: opt-in size options for a target. Nothing here changes a target that does not ask for it.
 
 using System;
 using System.Collections;
@@ -17,9 +17,9 @@ namespace UnrealBuildTool
 	public abstract partial class TargetRules
 	{
 		/// <summary>
-		/// UE59 TRIM-4a: when true, a plugin in <see cref="DisablePlugins"/> stays disabled even when another enabled plugin's
+		/// UE 5.9: when true, a plugin in <see cref="DisablePlugins"/> stays disabled even when another enabled plugin's
 		/// descriptor lists it as a dependency (the default <see cref="ShouldIgnorePluginDependency"/> drops that dependency, and
-		/// GAP-36 keeps the run-time plugin manager in step). Without it UBT re-enables such a plugin ("is being enabled but
+		/// keeps the run-time plugin manager in step). Without it UBT re-enables such a plugin ("is being enabled but
 		/// found in DisablePlugins list") and its modules are built and linked. A module of a dropped plugin that a Build.cs still
 		/// links is reported by UBT (the "denied but linked" warning). Default false: 5.8's behaviour.
 		/// </summary>
@@ -27,7 +27,7 @@ namespace UnrealBuildTool
 		public bool bDisabledPluginsOverrideDependencies { get; set; } = false;
 
 		/// <summary>
-		/// UE59 TRIM-3a: write what the trim skill's code attribution needs next to the binary: on Windows the linker map
+		/// UE 5.9: write what the trim skill's code attribution needs next to the binary: on Windows the linker map
 		/// (sets <see cref="bCreateMapFile"/>), on Wasm the wasm-ld map (<c>&lt;Target&gt;.wasm-ld.map</c>) and the symbol map in every
 		/// configuration. Inspect with <c>SizeToolset/Skills/unreal-trim/scripts/trim_code.py</c>. Default false.
 		/// </summary>
@@ -55,13 +55,13 @@ namespace UnrealBuildTool
 		public bool bExcludeEngineTestModules { get; set; } = false;
 
 		/// <summary>
-		/// UE59 TRIM-5: the trim profiles applied to this target by <see cref="ApplyTrimProfile(string)"/>, in order.
+		/// UE 5.9: the trim profiles applied to this target by <see cref="ApplyTrimProfile(string)"/>, in order.
 		/// </summary>
 		public List<string> AppliedTrimProfiles { get; } = [];
 
 		/// <summary>
 		/// Default dependency filter: drops a dependency on a plugin in <see cref="DisablePlugins"/> when
-		/// <see cref="bDisabledPluginsOverrideDependencies"/> is set (UE59 TRIM-4a); otherwise keeps every dependency (5.8).
+		/// <see cref="bDisabledPluginsOverrideDependencies"/> is set (UE 5.9); otherwise keeps every dependency (5.8).
 		/// Targets that override this keep their own rule (call the base to keep this one too).
 		/// </summary>
 		public virtual bool ShouldIgnorePluginDependency(PluginInfo parentInfo, PluginReferenceDescriptor descriptor)
@@ -106,7 +106,7 @@ namespace UnrealBuildTool
 		private HashSet<string>? ProjectDisabledPluginsCache;
 
 		/// <summary>
-		/// UE59 TRIM-5: applies a trim profile (<c>Engine/Config/TrimProfiles/&lt;Name&gt;.json</c>, or a project's
+		/// UE 5.9: applies a trim profile (<c>Engine/Config/TrimProfiles/&lt;Name&gt;.json</c>, or a project's
 		/// <c>Config/TrimProfiles/&lt;Name&gt;.json</c>, which wins) to this target: plugin defaults, target switches and
 		/// definitions for a client-only game. Call it from the Target.cs constructor after setting Type; every value it sets can
 		/// be overridden on the next line. A profile names TargetRules members: booleans, strings, enums by name, and string lists

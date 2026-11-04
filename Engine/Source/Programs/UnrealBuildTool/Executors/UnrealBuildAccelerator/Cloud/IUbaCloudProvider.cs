@@ -59,7 +59,7 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
-	/// A cloud (or loopback) source of UBA helpers for <see cref="UBAAgentCoordinatorCloud"/> (UBA-2). Providers create
+	/// A cloud (or loopback) source of UBA helpers for <see cref="UBAAgentCoordinatorCloud"/>. Providers create
 	/// only tagged resources of one install and session, so the orphan sweep and teardown can find everything they made.
 	/// </summary>
 	interface IUbaCloudProvider : IAsyncDisposable

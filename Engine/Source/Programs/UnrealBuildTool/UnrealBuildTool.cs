@@ -284,7 +284,7 @@ namespace UnrealBuildTool
 				// Always start capturing logs as early as possible to later copy to a log file if the ToolMode desires it (we have to start capturing before we get the ToolModeOptions below)
 				Log.AddStartupTraceListener();
 
-				// UE59 AIX-9: an argument a shell mangled (Git Bash path rewrites, eaten backslashes) is a warning, and in agent mode
+				// UE 5.9: an argument a shell mangled (Git Bash path rewrites, eaten backslashes) is a warning, and in agent mode
 				// (UE_AGENT_MODE=1) an error that stops the run at once
 				if (MangledArguments.Find(ArgumentsArray) is (string MangledArgument, string MangledReason))
 				{

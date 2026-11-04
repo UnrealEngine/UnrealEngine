@@ -227,7 +227,7 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					// UE59 GAP-42: ConcurrentDictionary.ToArray() is an atomic snapshot. Copying through ICollection.CopyTo (the List
+					// UE 5.9: ConcurrentDictionary.ToArray() is an atomic snapshot. Copying through ICollection.CopyTo (the List
 					// constructor) threw "destination array is not long enough" when worker threads were still adding entries (after an
 					// earlier UBT exception), which hid the real error; the count written below now matches the entries written.
 					KeyValuePair<FileItem, FileEntry>[] files = partition.Files.ToArray();

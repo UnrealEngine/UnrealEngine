@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// `-Mode=UbaCloud -Provider=Gcp` setup, status, teardown and doctor (UBA-7). Setup makes one firewall rule
+	/// `-Mode=UbaCloud -Provider=Gcp` setup, status, teardown and doctor. Setup makes one firewall rule
 	/// (uba-cloud-&lt;install&gt;: tcp HelperPort from this workstation's IP to instances with the network tag
 	/// uba-cloud-&lt;install&gt;); helper images carry the labels uba-cloud-install and uba-version (label-safe).
 	/// </summary>
