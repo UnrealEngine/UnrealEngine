@@ -41,6 +41,7 @@ public:
 	virtual void RequestBranchExplorerDockedPanelFocus() override;
 	virtual FLoreConfigurationSettingChangedEvent& OnConfigurationSettingChanged() override;
 	virtual FLoreIsVersionCompatible& IsVersionCompatible() override;
+	virtual FLoreMergeFile& OnMergeFile() override;
 	virtual FLoreNewSnapshotEvent& OnNewSnapshot() override;
 
 	/** Tabs */
@@ -220,6 +221,7 @@ private:
 	/** The event delegates */
 	FLoreConfigurationSettingChangedEvent ConfigurationSettingChangedDelegate;
 	FLoreIsVersionCompatible IsVersionCompatibleDelegate;
+	FLoreMergeFile MergeFileDelegate;
 	FLoreNewSnapshotEvent NewSnapshotDelegate;
 
 	/** The tab manager handle */

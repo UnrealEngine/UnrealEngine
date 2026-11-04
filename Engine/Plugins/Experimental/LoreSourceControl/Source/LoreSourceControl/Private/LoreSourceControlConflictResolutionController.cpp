@@ -9,7 +9,6 @@
 #include "SourceControlWindows.h"
 #include "SourceControlHelpers.h"
 #include "ISourceControlModule.h"
-#include "ISolarisEditorModule.h"
 #include "AssetToolsModule.h"
 #include "FileHelpers.h"
 #include "DiffUtils.h"
@@ -438,7 +437,16 @@ public:
 		const FString MinePath = LoreSourceControlUtils::GetConflictFilePathMine(File);
 		const FString TheirsPath = LoreSourceControlUtils::GetConflictFilePathTheirs(File);
 
-		return ISolarisEditorModule::Get().MergeVerseFileInVSCode(File, BasePath, MinePath, TheirsPath);
+		if (FLoreSourceControlModule::Get().OnMergeFile().IsBound())
+		{
+			return FLoreSourceControlModule::Get().OnMergeFile().Execute(
+				File, BasePath, MinePath, TheirsPath
+			);
+		}
+		else
+		{
+			return false;
+		}
 	}
 
 	virtual bool ShowConfirmModal() override

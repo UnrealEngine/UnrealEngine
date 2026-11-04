@@ -458,6 +458,11 @@ FLoreIsVersionCompatible& FLoreSourceControlModule::IsVersionCompatible()
 	return IsVersionCompatibleDelegate;
 }
 
+FLoreMergeFile& FLoreSourceControlModule::OnMergeFile()
+{
+	return MergeFileDelegate;
+}
+
 FLoreNewSnapshotEvent& FLoreSourceControlModule::OnNewSnapshot()
 {
 	return NewSnapshotDelegate;

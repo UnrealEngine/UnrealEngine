@@ -32,7 +32,6 @@ public class LoreSourceControl : ModuleRules
 				"LoreSourceControlSlate",
 				"Slate",
 				"SlateCore",
-				"SolarisEditor",
 				"SourceControl",
 				"SourceControlWindows",
 				"SQLiteCore",
