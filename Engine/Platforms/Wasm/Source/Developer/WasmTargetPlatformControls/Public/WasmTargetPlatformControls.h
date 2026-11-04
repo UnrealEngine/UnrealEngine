@@ -92,7 +92,7 @@ private:
 		if (BrowserDevices.IsEmpty())
 		{
 			BrowserDevices.Add(MakeShared<FWasmLocalBrowserDevice, ESPMode::ThreadSafe>(*this, FWasmLocalBrowserDevice::DefaultDeviceName(), TEXT("Local Browser (default)")));
-			for (const TCHAR* Name : { TEXT("Chrome"), TEXT("Edge"), TEXT("Firefox") })
+			for (const TCHAR* Name : { TEXT("Chrome"), TEXT("Edge"), TEXT("Firefox"), TEXT("Chromium") })
 			{
 				if (!FWasmLocalBrowserDevice::FindBrowser(Name).IsEmpty())
 				{

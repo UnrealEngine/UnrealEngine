@@ -26,7 +26,7 @@ public:
 
 	static const TCHAR* DefaultDeviceName() { return TEXT("LocalBrowser"); }
 
-	/** The browsers offered by name, looked for where UAT's OpenBrowser looks (Windows, Mac); empty when not installed */
+	/** The browsers offered by name, looked for where UAT's OpenBrowser looks (Windows, Mac, Linux); empty when not installed */
 	static FString FindBrowser(const FString& BrowserName)
 	{
 #if PLATFORM_MAC
@@ -47,6 +47,30 @@ public:
 			for (const FString& Applications : { FString(TEXT("/Applications")), FPaths::Combine(FPlatformMisc::GetEnvironmentVariable(TEXT("HOME")), TEXT("Applications")) })
 			{
 				const FString Exe = FPaths::Combine(Applications, Browser.Bundle, TEXT("Contents/MacOS"), Browser.Exe);
+				if (FPaths::FileExists(Exe))
+				{
+					return Exe;
+				}
+			}
+		}
+#elif PLATFORM_LINUX
+		struct FKnown { const TCHAR* Name; const TCHAR* Exe; const TCHAR* Folders[3]; };
+		static const FKnown Known[] =
+		{
+			{ TEXT("Chrome"), TEXT("google-chrome"), { TEXT("/usr/bin"), TEXT("/usr/local/bin"), TEXT("/opt/google/chrome") } },
+			{ TEXT("Edge"), TEXT("microsoft-edge"), { TEXT("/usr/bin"), TEXT("/usr/local/bin"), TEXT("/opt/microsoft/msedge") } },
+			{ TEXT("Firefox"), TEXT("firefox"), { TEXT("/usr/bin"), TEXT("/usr/local/bin"), TEXT("/snap/bin") } },
+			{ TEXT("Chromium"), TEXT("chromium"), { TEXT("/usr/bin"), TEXT("/usr/local/bin"), TEXT("/snap/bin") } },
+		};
+		for (const FKnown& Browser : Known)
+		{
+			if (BrowserName != Browser.Name)
+			{
+				continue;
+			}
+			for (const TCHAR* Folder : Browser.Folders)
+			{
+				const FString Exe = FPaths::Combine(Folder, Browser.Exe);
 				if (FPaths::FileExists(Exe))
 				{
 					return Exe;

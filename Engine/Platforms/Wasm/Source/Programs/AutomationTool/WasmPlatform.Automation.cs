@@ -496,11 +496,11 @@ public class WasmPlatform : Platform
 	{
 		FileReference Python = OperatingSystem.IsWindows()
 			? FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Binaries", "ThirdParty", "Python3", "Win64", "python.exe")
-			: FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Binaries", "ThirdParty", "Python3", "Mac", "bin", "python3");
+			: FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Binaries", "ThirdParty", "Python3", OperatingSystem.IsMacOS() ? "Mac" : "Linux", "bin", "python3");
 		return FileReference.Exists(Python) ? Python.FullName : (OperatingSystem.IsWindows() ? "python" : "python3");
 	}
 
-	/// <summary>The browsers Launch On offers by name, and where each is installed (Windows, Mac). The editor's
+	/// <summary>The browsers Launch On offers by name, and where each is installed (Windows, Mac, Linux). The editor's
 	/// device list (WasmLocalBrowserDevice.h FindBrowser) looks in the same places</summary>
 	static readonly (string Name, string Exe, string[] Folders)[] KnownBrowsers = OperatingSystem.IsMacOS()
 		? new[]
@@ -508,6 +508,14 @@ public class WasmPlatform : Platform
 			("Chrome", "Google Chrome", new[] { "/Applications/Google Chrome.app/Contents/MacOS", "%HOME%/Applications/Google Chrome.app/Contents/MacOS" }),
 			("Edge", "Microsoft Edge", new[] { "/Applications/Microsoft Edge.app/Contents/MacOS", "%HOME%/Applications/Microsoft Edge.app/Contents/MacOS" }),
 			("Firefox", "firefox", new[] { "/Applications/Firefox.app/Contents/MacOS", "%HOME%/Applications/Firefox.app/Contents/MacOS" }),
+		}
+		: OperatingSystem.IsLinux()
+		? new[]
+		{
+			("Chrome", "google-chrome", new[] { "/usr/bin", "/usr/local/bin", "/opt/google/chrome" }),
+			("Edge", "microsoft-edge", new[] { "/usr/bin", "/usr/local/bin", "/opt/microsoft/msedge" }),
+			("Firefox", "firefox", new[] { "/usr/bin", "/usr/local/bin", "/snap/bin" }),
+			("Chromium", "chromium", new[] { "/usr/bin", "/usr/local/bin", "/snap/bin" }),
 		}
 		: new[]
 		{
@@ -549,6 +557,60 @@ public class WasmPlatform : Platform
 		}
 	}
 
+	/// <summary>A Linux browser's version from its --version output ("Google Chrome 156.0.8078.80", "Mozilla Firefox 157.0.1"),
+	/// or null</summary>
+	static string GetLinuxBrowserVersion(string Exe)
+	{
+		try
+		{
+			System.Diagnostics.ProcessStartInfo StartInfo = new System.Diagnostics.ProcessStartInfo(Exe, "--version")
+			{
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				UseShellExecute = false,
+			};
+			using (System.Diagnostics.Process Proc = System.Diagnostics.Process.Start(StartInfo))
+			{
+				string Output = Proc.StandardOutput.ReadToEnd();
+				Proc.WaitForExit();
+				System.Text.RegularExpressions.Match VersionMatch = System.Text.RegularExpressions.Regex.Match(Output, @"\d+(\.\d+)+");
+				return Proc.ExitCode == 0 && VersionMatch.Success ? VersionMatch.Value : null;
+			}
+		}
+		catch (Exception)
+		{
+			return null;
+		}
+	}
+
+	/// <summary>The known browser that opens http links on Linux, from the desktop's default web browser (xdg-settings), or
+	/// null when it is another browser or cannot be read</summary>
+	static string GetLinuxDefaultBrowserName()
+	{
+		try
+		{
+			System.Diagnostics.ProcessStartInfo StartInfo = new System.Diagnostics.ProcessStartInfo("xdg-settings", "get default-web-browser")
+			{
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				UseShellExecute = false,
+			};
+			using (System.Diagnostics.Process Proc = System.Diagnostics.Process.Start(StartInfo))
+			{
+				string Desktop = Proc.StandardOutput.ReadToEnd().Trim();
+				Proc.WaitForExit();
+				if (Desktop.StartsWith("google-chrome", StringComparison.OrdinalIgnoreCase)) { return "Chrome"; }
+				if (Desktop.StartsWith("microsoft-edge", StringComparison.OrdinalIgnoreCase)) { return "Edge"; }
+				if (Desktop.Contains("firefox", StringComparison.OrdinalIgnoreCase)) { return "Firefox"; }
+				if (Desktop.Contains("chromium", StringComparison.OrdinalIgnoreCase)) { return "Chromium"; }
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return null;
+	}
+
 	/// <summary>The browser's executable where it is installed, or null</summary>
 	static string FindBrowserExe((string Name, string Exe, string[] Folders) Known)
 	{
@@ -583,11 +645,11 @@ public class WasmPlatform : Platform
 	public override DeviceInfo[] GetDevices()
 	{
 		List<DeviceInfo> Devices = new List<DeviceInfo>();
-		if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+		if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())
 		{
 			// Local Browser reports the version of the default browser when it is one of the known ones; otherwise none (Turnkey
 			// parses any non-null version, so never ""). Mac has no registry URL association; its versions come from Info.plist
-			string DefaultBrowser = OperatingSystem.IsWindows() ? GetDefaultBrowserName() : null;
+			string DefaultBrowser = OperatingSystem.IsWindows() ? GetDefaultBrowserName() : (OperatingSystem.IsLinux() ? GetLinuxDefaultBrowserName() : null);
 			List<DeviceInfo> Named = new List<DeviceInfo>();
 			string DefaultVersion = null;
 			foreach (var Known in KnownBrowsers)
@@ -595,7 +657,8 @@ public class WasmPlatform : Platform
 				string Exe = FindBrowserExe(Known);
 				if (Exe != null)
 				{
-					string Version = OperatingSystem.IsWindows() ? System.Diagnostics.FileVersionInfo.GetVersionInfo(Exe).ProductVersion : GetMacBundleVersion(Exe);
+					string Version = OperatingSystem.IsWindows() ? System.Diagnostics.FileVersionInfo.GetVersionInfo(Exe).ProductVersion
+						: (OperatingSystem.IsMacOS() ? GetMacBundleVersion(Exe) : GetLinuxBrowserVersion(Exe));
 					Version = String.IsNullOrWhiteSpace(Version) ? null : Version;
 					Named.Add(new DeviceInfo(UnrealTargetPlatform.Wasm, Known.Name, Known.Name, Version, "Browser", false, true));
 					if (Known.Name == DefaultBrowser)
@@ -611,7 +674,8 @@ public class WasmPlatform : Platform
 		return Devices.ToArray();
 	}
 
-	/// <summary>Opens the page: the default browser for LocalBrowser; a named browser with its own profile under
+	/// <summary>Opens the page: the default browser for LocalBrowser (on Linux, an installed Chromium-based default opens as that
+	/// named browser); a named browser with its own profile under
 	/// (Project)/Saved/Wasm/BrowserProfile/(name), so a run's site data (service worker, cache) stays out of the player's
 	/// everyday profile and survives between runs. The command line goes to the log; bLaunch false only logs it</summary>
 	static void OpenBrowser(string Browser, string Url, ProjectParams Params, bool bLaunch)
@@ -619,6 +683,14 @@ public class WasmPlatform : Platform
 		string Skipped = bLaunch ? "" : " (not started: -WasmNoBrowser or -unattended)";
 		if (String.IsNullOrWhiteSpace(Browser) || Browser.Equals("LocalBrowser", StringComparison.OrdinalIgnoreCase))
 		{
+			// A shell open cannot pass the switches a Chromium-based browser needs on Linux (below), so an installed one that is
+			// the default opens as that named browser
+			string LinuxDefault = OperatingSystem.IsLinux() ? GetLinuxDefaultBrowserName() : null;
+			if (LinuxDefault != null && LinuxDefault != "Firefox" && FindBrowserExe(KnownBrowsers.First(x => x.Name == LinuxDefault)) != null)
+			{
+				OpenBrowser(LinuxDefault, Url, Params, bLaunch);
+				return;
+			}
 			Logger.LogInformation("Wasm: default browser: {Url}{Skipped}", Url, Skipped);
 			if (bLaunch)
 			{
@@ -639,7 +711,10 @@ public class WasmPlatform : Platform
 		DirectoryReference ProfileDir = DirectoryReference.Combine(Params.RawProjectPath.Directory, "Saved", "Wasm", "BrowserProfile", Known.Name);
 		string BrowserArgs = Known.Name == "Firefox"
 			? String.Format("-no-remote -profile \"{0}\" \"{1}\"", ProfileDir.FullName, Url)
-			: String.Format("--user-data-dir=\"{0}\" --no-first-run --no-default-browser-check \"{1}\"", ProfileDir.FullName, Url);
+			: String.Format("--user-data-dir=\"{0}\" --no-first-run --no-default-browser-check{1} \"{2}\"", ProfileDir.FullName,
+				// Chromium on Linux offers no WebGPU adapter unless it runs on Vulkan, and its Wayland backend cannot show a Vulkan
+				// window, so the browser runs through X11 (XWayland on a Wayland desktop)
+				OperatingSystem.IsLinux() ? " --ozone-platform=x11 --enable-features=Vulkan --use-angle=vulkan" : "", Url);
 		Logger.LogInformation("Wasm: {Browser}: \"{Exe}\" {Args}{Skipped}", Known.Name, Exe, BrowserArgs, Skipped);
 		if (bLaunch)
 		{
