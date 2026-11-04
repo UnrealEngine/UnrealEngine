@@ -180,7 +180,9 @@ namespace UnrealBuildTool
 		string ZoneUrl => $"{ApiBase}/projects/{Uri.EscapeDataString(_config.GcpProject)}/zones/{Uri.EscapeDataString(Zone)}";
 
 		/// <summary>Label-safe install id (lowercase letters, digits, dashes).</summary>
+#pragma warning disable CA1308 // GCP label values must be lowercase
 		public static string LabelValue(string value) => new string(value.ToLowerInvariant().Select(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_' ? c : '-').ToArray());
+#pragma warning restore CA1308
 
 		async Task<(int Status, JsonNode? Body)> SendAsync(HttpMethod method, string url, JsonNode? body, CancellationToken cancellationToken)
 		{

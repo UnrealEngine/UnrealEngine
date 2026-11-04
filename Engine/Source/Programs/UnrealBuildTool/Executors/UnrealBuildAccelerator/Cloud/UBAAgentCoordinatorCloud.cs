@@ -481,6 +481,14 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
-		public async ValueTask DisposeAsync() => await CloseAsync();
+		public async ValueTask DisposeAsync()
+		{
+			await CloseAsync();
+			// A tick still running after CloseTickWait releases the gate itself later; dispose the gate only when it is free
+			if (_tickGate.CurrentCount > 0)
+			{
+				_tickGate.Dispose();
+			}
+		}
 	}
 }

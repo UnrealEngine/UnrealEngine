@@ -4850,7 +4850,7 @@ namespace UnrealBuildTool
 			if (Rules.IgnoredPluginDependencyPairs.Count > 0 && BuildPlugins != null)
 			{
 				HashSet<string> EnabledPluginNames = new(BuildPlugins.Select(x => x.Name), StringComparer.OrdinalIgnoreCase);
-				HashSet<string> IgnoredPluginNames = new(Rules.IgnoredPluginDependencyPairs.Select(x => x.Substring(x.IndexOf(':') + 1)), StringComparer.OrdinalIgnoreCase);
+				HashSet<string> IgnoredPluginNames = new(Rules.IgnoredPluginDependencyPairs.Select(x => x.Substring(x.IndexOf(':', StringComparison.Ordinal) + 1)), StringComparer.OrdinalIgnoreCase);
 				foreach (UEBuildModuleCPP Module in Binaries.SelectMany(x => x.Modules).OfType<UEBuildModuleCPP>())
 				{
 					string? PluginName = Module.Rules.Plugin?.Name;

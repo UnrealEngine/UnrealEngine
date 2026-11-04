@@ -25,7 +25,6 @@ namespace UnrealBuildTool
 	{
 		const string Ec2Version = "2016-11-15";
 		const string StsVersion = "2011-06-15";
-		static readonly XNamespace s_ec2 = "http://ec2.amazonaws.com/doc/2016-11-15/";
 
 		readonly UbaCloudConfig _config;
 		readonly ILogger _logger;

@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 // UE 5.9 (TRIM-4a, TRIM-5): opt-in size options for a target. Nothing here changes a target that does not ask for it.
 
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.Json;
