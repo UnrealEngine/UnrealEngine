@@ -55,11 +55,33 @@ EM_JS(void, WebGPUWatchPageDevice, (), {
 		if (Info.reason === 'destroyed') {
 			return;
 		}
-		console.error('WEBGPU ERROR device lost (' + Info.reason + '): ' + Info.message);
-		if (typeof abort === 'function') {
+		// the page's device-lost hook first (WebGPUCallPageDeviceLost below): a page that recovers (a reload) takes the loss
+		var Handled = false;
+		try {
+			Handled = typeof globalThis["ueOnWebGPUDeviceLost"] === "function" && !!globalThis["ueOnWebGPUDeviceLost"](String(Info.reason), String(Info.message));
+		} catch (Error) {
+			console.error(Error);
+		}
+		console.error("WEBGPU ERROR device lost (" + Info.reason + "): " + Info.message + (Handled ? "; the page handles it" : ""));
+		if (!Handled && typeof abort === "function") {
 			abort('WebGPU device lost (' + Info.reason + '): ' + Info.message);
 		}
 	});
+});
+
+// The page's device-lost hook (Build/Template/wasm-play.js, globalThis.ueOnWebGPUDeviceLost(reason, message)): 1 when the page
+// handles the loss (it reloads), so the RHI logs it instead of its fatal error; 0 without the hook or when the page declines it,
+// and the fatal error stays. EM_JS passes a pointer as a BigInt on wasm64, so it is made a Number for UTF8ToString
+EM_JS(int, WebGPUCallPageDeviceLost, (int Reason, const char* Message), {
+	if (typeof globalThis["ueOnWebGPUDeviceLost"] !== "function") {
+		return 0;
+	}
+	try {
+		return globalThis["ueOnWebGPUDeviceLost"](String(Reason), Message ? UTF8ToString(Number(Message)) : "") ? 1 : 0;
+	} catch (Error) {
+		console.error(Error);
+		return 0;
+	}
 });
 
 // Tells the page whether the RHI took its device ({page, why}); the page releases a device that was not taken. EM_JS passes a
@@ -994,6 +1016,17 @@ void FWebGPUDynamicRHI::Init()
 			{
 				if (Reason != WGPUDeviceLostReason_Destroyed && Reason != WGPUDeviceLostReason_CallbackCancelled)
 				{
+#if PLATFORM_WASM
+					// A page that recovers from a lost device (wasm-play.js: a reload, on the mobile renderer after a desktop start)
+					// takes it before the line below, which the page otherwise reads as the end of the game
+					const FString Text = WebGPUToString(Message);
+					if (WebGPUCallPageDeviceLost(int32(Reason), FTCHARToUTF8(*Text).Get()))
+					{
+						FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPU ERROR device lost (%d): %s; the page handles it"), int32(Reason), *Text));
+						UE_LOGF(LogWebGPU, Error, "WebGPU device lost (%d): %ls; the page handles it", int32(Reason), *Text);
+						return;
+					}
+#endif
 					FPlatformMisc::LocalPrint(*FString::Printf(TEXT("WEBGPU ERROR device lost (%d): %s"), int32(Reason), *WebGPUToString(Message)));
 					UE_LOGF(LogWebGPU, Fatal, "WebGPU device lost (%d): %ls", int32(Reason), *WebGPUToString(Message));
 				}
