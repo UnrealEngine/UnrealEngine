@@ -1,6 +1,6 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""Release check of the UE 5.9 MCP Musts (MCP-10 job API, MCP-11 several editors/restarts/config roots/instance registry,
-MCP-14 security baseline) against live editors. Stdlib only. Windows (uses netstat and the 5.9 run_editor.ps1 launcher).
+"""Release check of the UE 5.9 MCP Musts (the job API, several editors/restarts/config roots/instance registry,
+security baseline) against live editors. Stdlib only. Windows (uses netstat and an editor launcher script).
 
   python mcp_release_check.py --run-editor <run_editor.ps1> --tree <lane> --project <.uproject> --out <dir>
                               [--lan-ip <ip>] [--skip-jsonexport] [--build-py <build.py>]
@@ -250,42 +250,42 @@ def main():
         eds.append(B)
         pid_b = B.pid()
         rec_b = wait_record(pid_b)
-        if not check("MCP-11", "both editors serve MCP (instance records + an answer)", rec_a and rec_b,
+        if not check("instances", "both editors serve MCP (instance records + an answer)", rec_a and rec_b,
                      {"A": rec_a, "B": rec_b}):
             return finish(a, eds)
 
-        # ---- MCP-11: the registry ----
+        # ---- the registry ----
         machine = os.path.join(ue_mcp_instances.DIR, "%d.json" % pid_a)
-        check("MCP-11", "machine record %LOCALAPPDATA%\\UnrealEngine\\Instances\\<pid>.json", os.path.isfile(machine), machine)
+        check("instances", "machine record %LOCALAPPDATA%\\UnrealEngine\\Instances\\<pid>.json", os.path.isfile(machine), machine)
         proj_rec = os.path.join(os.path.dirname(a.project), "Saved", "ModelContextProtocol", "instance.json")
-        check("MCP-11", "project record <Project>/Saved/ModelContextProtocol/instance.json", os.path.isfile(proj_rec), proj_rec)
+        check("instances", "project record <Project>/Saved/ModelContextProtocol/instance.json", os.path.isfile(proj_rec), proj_rec)
         listed = ue_mcp_instances.records(proj_name)
-        check("MCP-11", "ue_mcp_instances.py lists both editors of the project", {pid_a, pid_b} <= {r["pid"] for r in listed},
+        check("instances", "ue_mcp_instances.py lists both editors of the project", {pid_a, pid_b} <= {r["pid"] for r in listed},
               [(r["pid"], r["mcpUrl"]) for r in listed])
         pa, pb = rec_a["ports"]["mcp"], rec_b["ports"]["mcp"]
-        check("MCP-11", "auto ports differ and lie in 8200-8499", pa != pb and all(8200 <= p <= 8499 for p in (pa, pb)), (pa, pb))
+        check("instances", "auto ports differ and lie in 8200-8499", pa != pb and all(8200 <= p <= 8499 for p in (pa, pb)), (pa, pb))
 
-        # ---- MCP-14: token, origin, listeners ----
-        check("MCP-14", "auto-start with TokenMode=required requires the token (record)", rec_a.get("tokenRequired") is True, rec_a.get("tokenRequired"))
+        # ---- token, origin, listeners ----
+        check("security", "auto-start with TokenMode=required requires the token (record)", rec_a.get("tokenRequired") is True, rec_a.get("tokenRequired"))
         noauth = Http(rec_a["mcpUrl"])
         st, body, hdr = noauth.post("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "x", "version": "1"}})
-        check("MCP-14", "no token -> 401 + WWW-Authenticate: Bearer", st == 401 and "Bearer" in str(hdr.get("WWW-Authenticate", "")), (st, str(body)[:160]))
+        check("security", "no token -> 401 + WWW-Authenticate: Bearer", st == 401 and "Bearer" in str(hdr.get("WWW-Authenticate", "")), (st, str(body)[:160]))
         wrong = Http(rec_a["mcpUrl"], "0" * 64)
         st, body, _ = wrong.post("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "x", "version": "1"}})
-        check("MCP-14", "wrong token -> 401", st == 401, st)
+        check("security", "wrong token -> 401", st == 401, st)
         ca, tok = ready_client(rec_a)
-        check("MCP-14", "with the token from the record's token file: initialize + list_toolsets", ca is not None, rec_a.get("tokenFile"))
+        check("security", "with the token from the record's token file: initialize + list_toolsets", ca is not None, rec_a.get("tokenFile"))
         if ca is None:
             return finish(a, eds)
         evil = Http(rec_a["mcpUrl"], tok, origin="http://evil.example")
         st, body, _ = evil.post("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "x", "version": "1"}})
-        check("MCP-14", "foreign Origin refused (DNS rebinding)", st in (401, 403), (st, str(body)[:160]))
+        check("security", "foreign Origin refused (DNS rebinding)", st in (401, 403), (st, str(body)[:160]))
         nul = Http(rec_a["mcpUrl"], tok, origin="null")
         st, body, _ = nul.post("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "x", "version": "1"}})
-        check("MCP-14", "Origin: null refused", st in (401, 403), st)
+        check("security", "Origin: null refused", st in (401, 403), st)
         la, lb = listeners(pa), listeners(pb)
-        check("MCP-14", "B (default bind) listens on loopback only", lb and all(x.startswith("127.0.0.1:") or x.startswith("[::1]:") for x in lb), lb)
-        check("MCP-14", "A (DefaultBindAddress=any for the whole engine) still listens on loopback only", la and all(x.startswith("127.0.0.1:") or x.startswith("[::1]:") for x in la), la)
+        check("security", "B (default bind) listens on loopback only", lb and all(x.startswith("127.0.0.1:") or x.startswith("[::1]:") for x in lb), lb)
+        check("security", "A (DefaultBindAddress=any for the whole engine) still listens on loopback only", la and all(x.startswith("127.0.0.1:") or x.startswith("[::1]:") for x in la), la)
         if lan:
             try:
                 s = socket.create_connection((lan, pa), timeout=3)
@@ -293,39 +293,39 @@ def main():
                 reach = True
             except OSError:
                 reach = False
-            check("MCP-14", "A not reachable on the LAN address %s" % lan, not reach, reach)
+            check("security", "A not reachable on the LAN address %s" % lan, not reach, reach)
 
-        # ---- MCP-10: a 200 s execute_python job ----
+        # ---- a 200 s execute_python job ----
         ts, desc = python_toolset(ca)
-        check("MCP-10", "Python toolset found (execute_python)", ts is not None, ts or desc)
+        check("jobs", "Python toolset found (execute_python)", ts is not None, ts or desc)
         if ts:
             script = "import asyncio\nfor i in range(20):\n    print(f'tick {i}', flush=True)\n    await asyncio.sleep(10)\n"
             t0 = time.time()
             started = json_of(ca.tool("start_job", {"toolset_name": ts, "tool_name": "execute_python", "arguments": {"script": {"content": script}}}))
             dt = time.time() - t0
             jid = started.get("job_id")
-            check("MCP-10", "start_job returns at once with a running job", jid and started.get("status") == "running" and dt < 10, {"seconds": round(dt, 1), "job": started})
+            check("jobs", "start_job returns at once with a running job", jid and started.get("status") == "running" and dt < 10, {"seconds": round(dt, 1), "job": started})
             if jid:
                 t1 = time.time()
                 lj = json_of(ca.tool("list_jobs"))
-                check("MCP-10", "the server answers other calls while the job runs", any(j.get("job_id") == jid for j in lj.get("jobs", [])) and time.time() - t1 < 10, round(time.time() - t1, 1))
+                check("jobs", "the server answers other calls while the job runs", any(j.get("job_id") == jid for j in lj.get("jobs", [])) and time.time() - t1 < 10, round(time.time() - t1, 1))
                 w1 = json_of(ca.tool("wait_job", {"job_id": jid, "timeout_seconds": 35}))
                 w2 = json_of(ca.tool("wait_job", {"job_id": jid, "timeout_seconds": 35, "output_offset": w1.get("output_next_offset", 0)}))
                 o1, o2 = w1.get("output", ""), w2.get("output", "")
-                check("MCP-10", "wait_job #1 returns running with partial output", w1.get("status") == "running" and "tick" in o1, {"status": w1.get("status"), "output": o1[-200:], "keys": sorted(w1)})
-                check("MCP-10", "wait_job #2 returns running with newer output", w2.get("status") == "running" and "tick" in o2 and o2 != o1, {"status": w2.get("status"), "output": o2[-200:]})
+                check("jobs", "wait_job #1 returns running with partial output", w1.get("status") == "running" and "tick" in o1, {"status": w1.get("status"), "output": o1[-200:], "keys": sorted(w1)})
+                check("jobs", "wait_job #2 returns running with newer output", w2.get("status") == "running" and "tick" in o2 and o2 != o1, {"status": w2.get("status"), "output": o2[-200:]})
                 cj = json_of(ca.tool("cancel_job", {"job_id": jid}))
                 time.sleep(12)
                 gj = json_of(ca.tool("get_job", {"job_id": jid}))
                 time.sleep(12)
                 gj2 = json_of(ca.tool("get_job", {"job_id": jid}))
-                check("MCP-10", "cancel_job -> get_job reports cancelled", cj.get("status") == "cancelled" and gj.get("status") == "cancelled", {"cancel": cj.get("status"), "get": gj.get("status")})
-                check("MCP-10", "the cancelled script stops (no new output after cancel)", gj.get("output_length", -1) == gj2.get("output_length", -2), (gj.get("output_length"), gj2.get("output_length")))
-                check("MCP-10", "the whole job stayed under the 120 s client ceiling per call", time.time() - t0 < 200, round(time.time() - t0, 1))
+                check("jobs", "cancel_job -> get_job reports cancelled", cj.get("status") == "cancelled" and gj.get("status") == "cancelled", {"cancel": cj.get("status"), "get": gj.get("status")})
+                check("jobs", "the cancelled script stops (no new output after cancel)", gj.get("output_length", -1) == gj2.get("output_length", -2), (gj.get("output_length"), gj2.get("output_length")))
+                check("jobs", "the whole job stayed under the 120 s client ceiling per call", time.time() - t0 < 200, round(time.time() - t0, 1))
 
-        # ---- MCP-14: read-only B ----
+        # ---- read-only B ----
         cb, _ = ready_client(rec_b)
-        check("MCP-11", "B answers with its own instance id", cb is not None, rec_b.get("mcpUrl"))
+        check("instances", "B answers with its own instance id", cb is not None, rec_b.get("mcpUrl"))
         if cb and ts:
             d = text_of(cb.tool("describe_toolsets", {"toolset_names": [ts]}))
             open(os.path.join(a.out, "B-describe-python.json"), "w", encoding="utf-8").write(d)
@@ -333,18 +333,18 @@ def main():
                 tools = [t.get("name") for t in json.loads(d)["toolsets"][ts].get("tools", [])]
             except (ValueError, KeyError, TypeError, AttributeError):
                 tools = None
-            check("MCP-14", "read-only: describe_toolsets hides execute_python, keeps read tools",
+            check("security", "read-only: describe_toolsets hides execute_python, keeps read tools",
                   tools is not None and not any(str(n).endswith("execute_python") for n in tools) and any(str(n).endswith("grep_stubs") for n in tools), tools)
             r = text_of(cb.tool("call_tool", {"toolset_name": ts, "tool_name": "execute_python", "arguments": {"script": {"content": "print(1)"}}}))
-            check("MCP-14", "read-only: call_tool execute_python refused", "read-only mode" in r, r[:200])
+            check("security", "read-only: call_tool execute_python refused", "read-only mode" in r, r[:200])
             r = text_of(cb.tool("start_job", {"toolset_name": ts, "tool_name": "execute_python", "arguments": {"script": {"content": "print(1)"}}}))
-            check("MCP-14", "read-only: start_job execute_python refused", "read-only mode" in r, r[:200])
+            check("security", "read-only: start_job execute_python refused", "read-only mode" in r, r[:200])
             r = text_of(cb.tool("call_tool", {"toolset_name": ts, "tool_name": "grep_stubs", "arguments": {"pattern": "class Actor", "max_results": 1}}))
-            check("MCP-14", "read-only: a read tool still runs", "read-only mode" not in r and "isError" not in r[:40], r[:200])
+            check("security", "read-only: a read tool still runs", "read-only mode" not in r and "isError" not in r[:40], r[:200])
         st, _, _ = Http(rec_b["mcpUrl"]).post("tools/list")
-        check("MCP-14", "explicit start with -ModelContextProtocolToken=required: 401 without the token", st == 401, st)
+        check("security", "explicit start with -ModelContextProtocolToken=required: 401 without the token", st == 401, st)
 
-        # ---- MCP-11/14: the generated client configuration ----
+        # ---- the generated client configuration ----
         mcpj = os.path.join(cfg_a, ".mcp.json")
         cfg = {}
         for _ in range(60):
@@ -355,12 +355,12 @@ def main():
             cfg = json.load(open(mcpj, encoding="utf-8-sig"))
         except (OSError, ValueError):
             pass
-        check("MCP-11", "-ModelContextProtocolConfigRoot: .mcp.json written there", bool(cfg), mcpj)
+        check("instances", "-ModelContextProtocolConfigRoot: .mcp.json written there", bool(cfg), mcpj)
         entry = (cfg.get("mcpServers") or {}).get("unreal-editor") or next(iter((cfg.get("mcpServers") or {}).values()), {})
         others = [os.path.join(cfg_a, p) for p in (".cursor/mcp.json", ".vscode/mcp.json", ".gemini/settings.json")]
-        check("MCP-11", "the other clients' files land in the config root too", all(os.path.isfile(p) for p in others), others)
+        check("instances", "the other clients' files land in the config root too", all(os.path.isfile(p) for p in others), others)
         tok_in_file = bool(tok) and tok in json.dumps(cfg)
-        check("MCP-14", "the generated configuration holds no token", not tok_in_file, None)
+        check("security", "the generated configuration holds no token", not tok_in_file, None)
         works = False
         if entry.get("command"):
             argv = [str(entry["command"])] + [str(x) for x in entry.get("args", [])]
@@ -374,29 +374,29 @@ def main():
         elif entry.get("url"):
             st, _, _ = Http(entry["url"]).post("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "cfg", "version": "1"}})
             works = st == 200
-        check("MCP-14", "a client using the generated .mcp.json entry as written gets through (token handled)", works, entry)
+        check("security", "a client using the generated .mcp.json entry as written gets through (token handled)", works, entry)
 
-        # ---- MCP-11: the stdio bridge across two editors and a restart ----
+        # ---- the stdio bridge across two editors and a restart ----
         bridge_path = os.path.join(HERE, "ue_mcp_bridge.py")
-        if not check("MCP-11", "stdio bridge with instance selection exists (ue_mcp_bridge.py)", os.path.isfile(bridge_path), bridge_path):
+        if not check("instances", "stdio bridge with instance selection exists (ue_mcp_bridge.py)", os.path.isfile(bridge_path), bridge_path):
             restart_external(a, A, pid_a, tok, rec_a)
             return finish(a, eds)
         br = Bridge(a, ["--project", a.project, "--pid", str(pid_a)])
         ir = br.rpc("initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "bridge-check", "version": "1"}})
         br.note("notifications/initialized")
         inst = ((ir.get("result") or {}).get("_meta") or {}).get("com.epicgames.unrealengine/instance") or {}
-        check("MCP-11", "bridge initialize reaches A", "result" in ir and str(pid_a) in json.dumps(inst), inst)
+        check("instances", "bridge initialize reaches A", "result" in ir and str(pid_a) in json.dumps(inst), inst)
         tl = br.rpc("tools/list")
         names = [t["name"] for t in (tl.get("result") or {}).get("tools", [])]
-        check("MCP-11", "bridge adds list_instances/select_instance", {"list_instances", "select_instance"} <= set(names), names[:12])
+        check("instances", "bridge adds list_instances/select_instance", {"list_instances", "select_instance"} <= set(names), names[:12])
         li = br.rpc("tools/call", {"name": "list_instances", "arguments": {}})
-        check("MCP-11", "list_instances shows both editors", str(pid_a) in json.dumps(li) and str(pid_b) in json.dumps(li), text_of(li.get("result"))[:300])
+        check("instances", "list_instances shows both editors", str(pid_a) in json.dumps(li) and str(pid_b) in json.dumps(li), text_of(li.get("result"))[:300])
         si = br.rpc("tools/call", {"name": "select_instance", "arguments": {"pid": pid_b}})
         lt = br.rpc("tools/call", {"name": "list_toolsets", "arguments": {}})
-        check("MCP-11", "select_instance switches to B (read-only B answers through the bridge)", "result" in lt and str(pid_b) in text_of(si.get("result")), text_of(si.get("result"))[:200])
+        check("instances", "select_instance switches to B (read-only B answers through the bridge)", "result" in lt and str(pid_b) in text_of(si.get("result")), text_of(si.get("result"))[:200])
         br.rpc("tools/call", {"name": "select_instance", "arguments": {"pid": pid_a}})
         rs = br.rpc("tools/call", {"name": "restart_editor", "arguments": {}})
-        check("MCP-11", "restart_editor accepted on A", "result" in rs and not (rs.get("result") or {}).get("isError"), text_of(rs.get("result"))[:200])
+        check("instances", "restart_editor accepted on A", "result" in rs and not (rs.get("result") or {}).get("isError"), text_of(rs.get("result"))[:200])
         t0 = time.time()
         new = None
         while "result" in rs and new is None and time.time() - t0 < 900:
@@ -404,7 +404,7 @@ def main():
             new = cands[0] if cands else None
             if new is None:
                 time.sleep(3)
-        check("MCP-11", "A came back as a new process with an instance record", new is not None and new["pid"] not in (pid_a, pid_b), new and {"pid": new["pid"], "url": new["mcpUrl"], "seconds": round(time.time() - t0)})
+        check("instances", "A came back as a new process with an instance record", new is not None and new["pid"] not in (pid_a, pid_b), new and {"pid": new["pid"], "url": new["mcpUrl"], "seconds": round(time.time() - t0)})
         if new:
             ok = False
             for _ in range(60):
@@ -414,8 +414,8 @@ def main():
                     break
                 time.sleep(5)
             li = br.rpc("tools/call", {"name": "list_instances", "arguments": {}})
-            check("MCP-11", "the same bridge session reaches the restarted A (no new client session)", ok and "selected" in text_of(li.get("result")) and str(new["pid"]) in text_of(li.get("result")), text_of(li.get("result"))[:300])
-            check("MCP-11", "the token survives the restart (same token file, same token)", new.get("tokenFile") == rec_a.get("tokenFile") and open(new["tokenFile"]).read().strip() == tok, new.get("tokenFile"))
+            check("instances", "the same bridge session reaches the restarted A (no new client session)", ok and "selected" in text_of(li.get("result")) and str(new["pid"]) in text_of(li.get("result")), text_of(li.get("result"))[:300])
+            check("instances", "the token survives the restart (same token file, same token)", new.get("tokenFile") == rec_a.get("tokenFile") and open(new["tokenFile"]).read().strip() == tok, new.get("tokenFile"))
             A.restarted_pid = new["pid"]
         br.close()
     finally:
@@ -427,13 +427,13 @@ def restart_external(a, A, pid_a, tok, rec_a):
     """Without a restart tool: quit A cleanly and start it again; check the record and the token across the restart."""
     A.quit()
     gone = not os.path.isfile(os.path.join(ue_mcp_instances.DIR, "%d.json" % pid_a))
-    check("MCP-11", "clean quit removes A's machine record", gone, None)
+    check("instances", "clean quit removes A's machine record", gone, None)
     A2 = Editor(a, "A2", "-ModelContextProtocolPort=auto -ModelContextProtocolToken=required")
     p2 = A2.pid()
     r2 = wait_record(p2)
-    check("MCP-11", "A restarted by hand serves again (new record)", r2 is not None, r2 and r2.get("mcpUrl"))
+    check("instances", "A restarted by hand serves again (new record)", r2 is not None, r2 and r2.get("mcpUrl"))
     if r2:
-        check("MCP-11", "token unchanged across the restart", r2.get("tokenFile") == rec_a.get("tokenFile") and open(r2["tokenFile"]).read().strip() == tok, None)
+        check("instances", "token unchanged across the restart", r2.get("tokenFile") == rec_a.get("tokenFile") and open(r2["tokenFile"]).read().strip() == tok, None)
     A2.quit()
 
 
@@ -451,8 +451,8 @@ def jsonexport(a):
             res[cfgname] = sorted(m for m in mods if m.startswith("ModelContextProtocol"))
         except (OSError, ValueError):
             res[cfgname] = None
-    check("MCP-14", "game Development includes the MCP runtime modules (control)", bool(res.get("Development")), res.get("Development"))
-    check("MCP-14", "game Shipping compiles no MCP module", res.get("Shipping") == [], res.get("Shipping"))
+    check("security", "game Development includes the MCP runtime modules (control)", bool(res.get("Development")), res.get("Development"))
+    check("security", "game Shipping compiles no MCP module", res.get("Shipping") == [], res.get("Shipping"))
 
 
 def finish(a, eds):

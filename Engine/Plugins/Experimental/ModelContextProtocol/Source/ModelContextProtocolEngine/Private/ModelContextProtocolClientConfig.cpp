@@ -7,11 +7,11 @@
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/App.h"
-#include "Misc/CommandLine.h" // UE59 (MCP-11)
-#include "Misc/Parse.h" // UE59 (MCP-11)
+#include "Misc/CommandLine.h" // UE 5.9
+#include "Misc/Parse.h" // UE 5.9
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "ModelContextProtocolUE59Access.h" // UE59 (MCP-14)
+#include "ModelContextProtocolUE59Access.h" // UE 5.9
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -51,7 +51,7 @@ namespace UE::ModelContextProtocol::Private
 
 	TArray<FServerConfiguration> RegisteredServerConfigurations;
 
-	// UE59 (MCP-14): when the server needs the bearer token, the default entry launches the stdio bridge
+	// UE 5.9: when the server needs the bearer token, the default entry launches the stdio bridge
 	// (Extras/Tools/ue_mcp_bridge.py with the engine's own Python), which reads the token from the instance record. No
 	// token is ever written into a client configuration file (those often live under source control).
 	TArray<FString> UE59BridgeArgs;
@@ -88,7 +88,7 @@ namespace UE::ModelContextProtocol::Private
 		TArray<FServerConfiguration> ServerConfigurations = RegisteredServerConfigurations;
 		FString BridgeCommand;
 		UE59BridgeArgs.Reset();
-		if (UE59MakeBridgeEntry(Port, UrlPath, BridgeCommand, UE59BridgeArgs)) // UE59 (MCP-14)
+		if (UE59MakeBridgeEntry(Port, UrlPath, BridgeCommand, UE59BridgeArgs)) // UE 5.9
 		{
 			ServerConfigurations.Insert({ ServerEntryName, BridgeCommand, FString() }, 0);
 		}
@@ -175,7 +175,7 @@ namespace UE::ModelContextProtocol::Private
 				ServerEntry->SetStringField(TEXT("type"), ServerConfiguration.Url.IsEmpty() ? TEXT("stdio") : TEXT("http"));
 			}
 			ServerEntry->SetStringField(ServerConfiguration.Url.IsEmpty() ? TEXT("command") : Descriptor.UrlFieldName, ServerConfiguration.Url.IsEmpty() ? ServerConfiguration.Command : ServerConfiguration.Url);
-			if (ServerConfiguration.Name == ServerEntryName && ServerConfiguration.Url.IsEmpty() && !UE59BridgeArgs.IsEmpty()) // UE59 (MCP-14)
+			if (ServerConfiguration.Name == ServerEntryName && ServerConfiguration.Url.IsEmpty() && !UE59BridgeArgs.IsEmpty()) // UE 5.9
 			{
 				TArray<TSharedPtr<FJsonValue>> Args;
 				for (const FString& Arg : UE59BridgeArgs)
@@ -240,7 +240,7 @@ namespace UE::ModelContextProtocol::Private
 			{
 				TomlContent += FString::Printf(TEXT("[mcp_servers.%s]\n"), *QuoteTomlString(ServerConfiguration.Name));
 				TomlContent += FString::Printf(TEXT("%s = %s\n"), ServerConfiguration.Url.IsEmpty() ? TEXT("command") : TEXT("url"), *QuoteTomlString(ServerConfiguration.Url.IsEmpty() ? ServerConfiguration.Command : ServerConfiguration.Url));
-				if (ServerConfiguration.Name == ServerEntryName && ServerConfiguration.Url.IsEmpty() && !UE59BridgeArgs.IsEmpty()) // UE59 (MCP-14)
+				if (ServerConfiguration.Name == ServerEntryName && ServerConfiguration.Url.IsEmpty() && !UE59BridgeArgs.IsEmpty()) // UE 5.9
 				{
 					TArray<FString> Quoted;
 					for (const FString& Arg : UE59BridgeArgs)
@@ -289,7 +289,7 @@ namespace UE::ModelContextProtocol::ClientConfiguration
 {
 	FString GetRootDirectory(const FString& BaseDirectory)
 	{
-		// UE59 (MCP-11): -ModelContextProtocolConfigRoot=<dir> puts generated client files there (for example the project
+		// UE 5.9: -ModelContextProtocolConfigRoot=<dir> puts generated client files there (for example the project
 		// folder when the engine source tree lives elsewhere).
 		FString ConfigRoot;
 		if (BaseDirectory.IsEmpty() && FParse::Value(FCommandLine::Get(), TEXT("ModelContextProtocolConfigRoot="), ConfigRoot) && !ConfigRoot.IsEmpty())

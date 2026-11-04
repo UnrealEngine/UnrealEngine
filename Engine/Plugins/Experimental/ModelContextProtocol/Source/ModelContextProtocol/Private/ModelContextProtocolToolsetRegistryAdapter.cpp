@@ -25,8 +25,8 @@
 #include "Templates/ValueOrError.h"
 #include "Tasks/Task.h"
 #include "ToolsetRegistry/ToolAccessMode.h"
-#include "ModelContextProtocolUE59.h" // UE59 (MCP-14)
-#include "ModelContextProtocolJobs.h" // UE59 (MCP-10)
+#include "ModelContextProtocolUE59.h" // UE 5.9
+#include "ModelContextProtocolJobs.h" // UE 5.9
 #include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetImage.h"
@@ -414,7 +414,7 @@ void FToolsetRegistryToolAdapter::ExecuteToolAsync(const FModelContextProtocolTo
 		return;
 	}
 
-	// UE59 (MCP-14): -ModelContextProtocolReadOnly runs only tools whose readOnlyHint is true.
+	// UE 5.9: -ModelContextProtocolReadOnly runs only tools whose readOnlyHint is true.
 	if (const TOptional<FString> Refusal = UE::ModelContextProtocol::UE59::GetReadOnlyRefusal(ToolName, Annotations))
 	{
 		OnComplete(UE::ModelContextProtocol::MakeErrorResult(Refusal.GetValue()));
@@ -684,7 +684,7 @@ void FToolsetRegistryToolAdapterManager::RegisterTools()
 			return ResolveToolsetTool(ToolsetName, ToolName);
 		})));
 
-		// UE59 (MCP-10): start_job, get_job, wait_job, cancel_job, list_jobs.
+		// UE 5.9: start_job, get_job, wait_job, cancel_job, list_jobs.
 		UE::ModelContextProtocol::UE59::RegisterJobTools(RegisterMetaTool, [this, Module](const FString& ToolsetName, const FString& ToolName)
 		{
 			return ToolsetName.IsEmpty() ? Module->FindTool(ToolName) : ResolveToolsetTool(ToolsetName, ToolName);
@@ -849,7 +849,7 @@ TValueOrError<FString, FString> FToolsetRegistryToolAdapterManager::GetToolsetSc
 			}
 			Tool = MakeShared<FJsonValueObject>(ToolObject);
 		}
-		// UE59 (MCP-14): read-only mode leaves the tools it would refuse out of the schema.
+		// UE 5.9: read-only mode leaves the tools it would refuse out of the schema.
 		UE::ModelContextProtocol::UE59::RemoveNonReadOnlyTools(Tools);
 		ToolsetSchema->SetArrayField(TEXT("tools"), MoveTemp(Tools));
 	}

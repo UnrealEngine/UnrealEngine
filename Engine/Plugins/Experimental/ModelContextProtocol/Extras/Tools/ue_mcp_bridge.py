@@ -1,5 +1,5 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""Stdio MCP bridge to Unreal editors (UE 5.9, MCP-11 and MCP-14; stdlib only, runs on the engine's own Python).
+"""Stdio MCP bridge to Unreal editors (UE 5.9; stdlib only, runs on the engine's own Python).
 
 An MCP client starts this as a stdio server. The bridge finds the editor through the instance registry
 (%LOCALAPPDATA%/UnrealEngine/Instances, see ue_mcp_instances.py), sends the bearer token from the record's token file

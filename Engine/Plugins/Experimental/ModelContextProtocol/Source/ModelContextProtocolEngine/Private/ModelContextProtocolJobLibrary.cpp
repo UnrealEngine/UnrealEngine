@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE 5.9 (MCP-10). 5.9-only file (not in //UE6/Main).
+// UE 5.9: 5.9-only file (not in UE6).
 
 #include "ModelContextProtocolJobLibrary.h"
 

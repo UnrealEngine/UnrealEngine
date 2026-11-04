@@ -11,7 +11,7 @@
 #include "Misc/NamePermissionList.h"
 
 #include "ToolsetRegistry/ClassDiscovery.h"
-#include "ToolsetRegistry/MarkdownAgentSkills.h" // UE59 (MCP-20): Markdown skills
+#include "ToolsetRegistry/MarkdownAgentSkills.h" // UE 5.9: Markdown skills
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/NamePatternFilter.h"
 #include "ToolsetRegistry/RaiseScriptError.h"
@@ -75,7 +75,7 @@ TMap<FString, FString> UAgentSkillToolset::ListSkills()
 		}
 	}
 
-	// UE59 (MCP-20): every enabled plugin's Skills/**/SKILL.md, Engine/Extras/AgentTools/**/SKILL.md and <Project>/Skills.
+	// UE 5.9: every enabled plugin's Skills/**/SKILL.md, Engine/Extras/AgentTools/**/SKILL.md and <Project>/Skills.
 	for (const UE::ToolsetRegistry::MarkdownSkills::FMarkdownSkill& Skill : UE::ToolsetRegistry::MarkdownSkills::Discover())
 	{
 		if (!Skill.Description.IsEmpty() && SkillPathPermissions.PassesStartsWithFilter(Skill.Key)
@@ -105,7 +105,7 @@ TMap<FString, FAgentSkillDetails> UAgentSkillToolset::GetSkills(const TArray<FSt
 		{
 			continue;
 		}
-		// UE59 (MCP-20): Markdown skills are files, not classes.
+		// UE 5.9: Markdown skills are files, not classes.
 		if (UE::ToolsetRegistry::MarkdownSkills::IsMarkdownSkillKey(SkillPath))
 		{
 			if (TOptional<FString> MarkdownInstructions = UE::ToolsetRegistry::MarkdownSkills::LoadInstructions(SkillPath))
