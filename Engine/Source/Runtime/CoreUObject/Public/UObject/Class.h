@@ -3732,6 +3732,57 @@ struct FCppClassTypeTraitsBase
 };
 
 
+namespace UE::CoreUObject::Private
+{
+/** The UObject::Serialize overloads a class declares itself, befriended by DECLARE_CLASS2 to see non-public ones */
+struct FSerializerClassTraits
+{
+	template<typename C> static C* ArchiveOwner(void (C::*)(FArchive&));
+	template<typename C> static C* RecordOwner(void (C::*)(FStructuredArchive::FRecord));
+
+	template<typename T>
+	static constexpr bool DeclaresArchiveSerialize()
+	{
+		if constexpr (requires { ArchiveOwner(&T::Serialize); })
+		{
+			return std::is_same_v<decltype(ArchiveOwner(&T::Serialize)), T*>;
+		}
+		else
+		{
+			return false;
+		}
+	}
+
+	template<typename T>
+	static constexpr bool DeclaresRecordSerialize()
+	{
+		if constexpr (requires { RecordOwner(&T::Serialize); })
+		{
+			return std::is_same_v<decltype(RecordOwner(&T::Serialize)), T*>;
+		}
+		else
+		{
+			return false;
+		}
+	}
+
+	/** UObject declares the base functions, native interface classes are not UObjects */
+	template<typename T>
+	static constexpr bool HasSerializer()
+	{
+		return std::is_base_of_v<UObject, T> && !std::is_same_v<T, UObject> && (DeclaresArchiveSerialize<T>() || DeclaresRecordSerialize<T>());
+	}
+
+	/** Saving and loading pick either overload and only reach a class through the ones it declares, UHT generates the pair */
+	template<typename T>
+	static constexpr bool HasMatchedSerializers()
+	{
+		return !std::is_base_of_v<UObject, T> || DeclaresArchiveSerialize<T>() == DeclaresRecordSerialize<T>();
+	}
+};
+} // namespace UE::CoreUObject::Private
+
+
 /** Defines traits for specific C++ class types */
 template<class CPPCLASS>
 struct TCppClassTypeTraits : public FCppClassTypeTraitsBase
@@ -3740,6 +3791,9 @@ struct TCppClassTypeTraits : public FCppClassTypeTraitsBase
 	{
 		IsAbstract = std::is_abstract_v<CPPCLASS>
 	};
+
+	static_assert(UE::CoreUObject::Private::FSerializerClassTraits::HasMatchedSerializers<CPPCLASS>(),
+		"A class declaring one UObject::Serialize overload has to declare the other, see DECLARE_FARCHIVE_SERIALIZER and DECLARE_FSTRUCTUREDARCHIVE_SERIALIZER");
 };
 
 

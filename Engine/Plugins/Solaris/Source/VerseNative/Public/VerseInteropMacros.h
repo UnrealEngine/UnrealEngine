@@ -678,7 +678,8 @@ struct TStructOpsTypeTraits<CppStruct> : TStructOpsTypeTraitsBase2<CppStruct>
 		ApiMacro static UClass* StaticClass();										\
 	private:																		\
 		ApiMacro static void __DefaultConstructor(const FObjectInitializer& X);		\
-		friend void ::InternalConstructor<ThisClass>(const FObjectInitializer& X);
+		friend void ::InternalConstructor<ThisClass>(const FObjectInitializer& X);	\
+		friend struct ::UE::CoreUObject::Private::FSerializerClassTraits;
 
 #define V_UOBJECT_API_IMPL(VClassName)									\
 	UClass* VClassName::StaticClass()									\

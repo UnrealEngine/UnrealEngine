@@ -1862,6 +1862,8 @@ using FTypeConstructFunc = UObject*(ETypeConstructPhase);
 	Class declaration macros.
 -----------------------------------------------------------------------------*/
 
+namespace UE::CoreUObject::Private { struct FSerializerClassTraits; }
+
 #define DECLARE_CLASS( TClass, TSuperClass, TStaticFlags, TStaticCastFlags, TPackage, TRequiredAPI ) \
 	TRequiredAPI static UClass* GetPrivateStaticClass(ETypeConstructPhase); \
 	DECLARE_CLASS2(TClass, TSuperClass, TStaticFlags, TStaticCastFlags, TPackage, GetPrivateStaticClass )
@@ -1870,6 +1872,7 @@ using FTypeConstructFunc = UObject*(ETypeConstructPhase);
 private: \
 	friend struct FUObjectCppClassStaticFunctions; \
 	friend struct TUObjectCppClassStaticThunks<TClass>; \
+	friend struct UE::CoreUObject::Private::FSerializerClassTraits; \
 public: \
 	/** Bitwise union of #EClassFlags pertaining to this class.*/ \
 	static constexpr EClassFlags StaticClassFlags=EClassFlags(TStaticFlags); \

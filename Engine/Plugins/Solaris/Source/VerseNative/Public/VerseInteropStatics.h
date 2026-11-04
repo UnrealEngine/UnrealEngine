@@ -114,6 +114,9 @@ public:
 	template<typename TClass>
 	static void BindUClass(UVerseClass* UeClass, const TSharedRef<ISolarisRuntime>& BindingRuntime, FVniTypeRegistration& Registration)
 	{
+		static_assert(UE::CoreUObject::Private::FSerializerClassTraits::HasMatchedSerializers<TClass>(),
+			"A class declaring one UObject::Serialize overload has to declare the other, see DECLARE_FARCHIVE_SERIALIZER and DECLARE_FSTRUCTUREDARCHIVE_SERIALIZER");
+
 		BindUStruct<TClass>(UeClass, BindingRuntime, Registration);
 
 		UeClass->ClassConstructor = InternalConstructor<TClass>;
@@ -173,6 +176,9 @@ public:
 	template<typename TClass>
 	static bool BindVClass(UVerseClass* UeStruct, FVniTypeRegistration& Registration)
 	{
+		static_assert(UE::CoreUObject::Private::FSerializerClassTraits::HasMatchedSerializers<TClass>(),
+			"A class declaring one UObject::Serialize overload has to declare the other, see DECLARE_FARCHIVE_SERIALIZER and DECLARE_FSTRUCTUREDARCHIVE_SERIALIZER");
+
 		if (!BindVStruct<TClass>(UeStruct, Registration)) { return false; }
 
 		UClass* UeClass = CastChecked<UClass>(UeStruct);
