@@ -11,7 +11,9 @@
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/ScopeLock.h"
 #include "Quartz/AudioMixerClockHandle.h"
 #include "Quartz/QuartzSubsystem.h"
@@ -518,6 +520,29 @@ void UAudioComponent::PlayQuantized(
 	, float InFadeVolumeLevel
 	, EAudioFaderCurve InFadeCurve)
 {
+	// Behind au.Quartz.RaiseClockHandleScriptErrors (AudioMixer), since these used to return silently.
+	const auto ReportError = [](const FString& Reason)
+	{
+		const FString Message = FString::Printf(TEXT("PlayQuantized: %s"), *Reason);
+		UE_LOGF(LogAudio, Warning, "%ls", *Message);
+		const IConsoleVariable* RaiseErrors = IConsoleManager::Get().FindConsoleVariable(TEXT("au.Quartz.RaiseClockHandleScriptErrors"));
+		if (!RaiseErrors || RaiseErrors->GetBool())
+		{
+			UKismetSystemLibrary::RaiseScriptError(Message);
+		}
+	};
+
+	if (!InClockHandle)
+	{
+		ReportError(TEXT("ClockHandle must not be None"));
+		return;
+	}
+	if (!InClockHandle->DoesClockExist(WorldContextObject))
+	{
+		ReportError(FString::Printf(TEXT("the clock '%s' no longer exists"), *InClockHandle->GetClockName().ToString()));
+		return;
+	}
+
 	//Initialize the tickable object portion of the Audio Component, if it hasn't been initialized already
 	if (!bAlwaysTakeVoiceSlotCVar && !FQuartzTickableObject::IsInitialized())
 	{
@@ -547,12 +572,6 @@ void UAudioComponent::PlayQuantized(
 		NewComponentCommandInfo.CommandID,
 		InClockHandle
 	};
-
-	// Guard against a null clock handle
-	if (InClockHandle == nullptr)
-	{
-		return;
-	}
 
 	// Decide if we need to queue up the command to play at a later date (and not take up a voice slot) or if we can execute the command immediately
 
