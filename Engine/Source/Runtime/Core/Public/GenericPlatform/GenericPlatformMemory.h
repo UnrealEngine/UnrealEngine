@@ -233,6 +233,39 @@ struct FPlatformMemoryStats;
  // Version that supports alignment requirement. However since the old alignment was always forced to be 16, this continues to enforce a min alignment of 16 but allows a larger value.
 #define FMemory_Alloca_Aligned(Size, Alignment) ((Size==0) ? 0 : ((Alignment <= 16) ? FMemory_Alloca(Size) : (void*)(((PTRINT)__FMemory_Alloca_Func(Size + Alignment-1) + Alignment-1) & ~(Alignment-1))))
 
+class FLLMTagDeclaration;
+enum class ELLMTracker : uint8;
+
+/** In/out parameters for FPlatformMemory::GetLLMNonResidentBytes. */
+struct FLLMResidencyQuery
+{
+	/** Inputs: LLM's mapped bytes, the mapped-file bytes it tracks, and this tick's allocation-type amounts. */
+	int64 LLMMappedBytes = 0;
+	int64 MMIOTrackedBytes = 0;
+	int64 DefaultSystemBytes = 0;
+	int64 PlatformRHIBytes = 0;
+	int64 PlatformSystemBytes = 0;
+
+	/** Outputs: the part of each tracked amount the process total does not count. The allocator value can be negative. */
+	int64 AllocatorNonResidentBytes = 0;
+	int64 LLMNonResidentBytes = 0;
+	int64 MMIONonResidentBytes = 0;
+	/** Output: true if a residency measurement was applied, so the tracked amounts are resident bytes like the total. */
+	bool bResidencyApplied = false;
+
+	/** Outputs: memory the platform attributes itself, set on these tags in the same tick. */
+	struct FTagAmount
+	{
+		const FLLMTagDeclaration* Tag = nullptr;
+		ELLMTracker Tracker{};
+		int64 Amount = 0;
+		bool bAddToTotal = true;
+	};
+	static constexpr int32 MaxTagAmounts = 12;
+	FTagAmount TagAmounts[MaxTagAmounts];
+	int32 NumTagAmounts = 0;
+};
+
 /** Generic implementation for most platforms, these tend to be unused and unimplemented. */
 struct FGenericPlatformMemory
 {
@@ -907,6 +940,18 @@ public:
 	* Can be used to set platform-specific calculated tag data via SetTagAmountForTracker
 	*/
 	static void UpdateCustomLLMTags() { };
+
+	/** Fills the tracked amounts a resident process total does not count, and platform-attributed tags. Returns true if used. */
+	static bool GetLLMNonResidentBytes(FLLMResidencyQuery& Query)
+	{
+		return false;
+	}
+
+	/** True when system malloc allocations (not FMalloc) are reported to the Default tracker. */
+	static bool IsSystemMallocTrackedByLLM()
+	{
+		return false;
+	}
 
 	/**
 	 * Indicates whether LLM allocations are already accounted for with tracking and in GetStats.

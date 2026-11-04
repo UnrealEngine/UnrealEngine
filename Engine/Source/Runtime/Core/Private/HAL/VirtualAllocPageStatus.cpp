@@ -11,12 +11,16 @@
 #if PLATFORM_MICROSOFT
 	#include "Microsoft/WindowsHWrapper.h"
 #else
-	#include <sys/mman.h>
 	#include <unistd.h>
 #endif
 
 void FHashMapLinearProbingVAlloc::Init(uint64 PageSize)
 {
+	// LLM's own page allocation functions, which never call back into the allocator being tracked.
+	int32 Alignment = 0;
+	[[maybe_unused]] const bool bHasLLMAllocFunctions = FPlatformMemory::GetLLMAllocFunctions(PlatformLLMAlloc, PlatformLLMFree, Alignment);
+	LLMCheck(bHasLLMAllocFunctions);
+
 	// Minimum allocation size is a page, so set initial size to enough buckets to fill a page. Besides this
 	// pagesize minimum, we also require a minimum size of 2*CollisionResolutionDeltaFraction for collision resolution.
 	Realloc(static_cast<int64>(FMath::Max(2 * CollisionResolutionDeltaFraction, PageSize / sizeof(Buckets[0]))));
@@ -62,21 +66,12 @@ void FHashMapLinearProbingVAlloc::FBucketEntry::SetAsTombstone()
 
 void* FHashMapLinearProbingVAlloc::Malloc(size_t Size)
 {
-#if PLATFORM_MICROSOFT
-	return VirtualAlloc(nullptr, Size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-#else
-	void* Result = mmap(nullptr, Size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-	return Result == MAP_FAILED ? nullptr : Result;
-#endif
+	return PlatformLLMAlloc(Size);
 }
 
 void FHashMapLinearProbingVAlloc::Free(void* Addr, size_t Size)
 {
-#if PLATFORM_MICROSOFT
-	VirtualFree(Addr, 0, MEM_RELEASE);
-#else
-	munmap(Addr, Size);
-#endif
+	PlatformLLMFree(Addr, Size);
 }
 
 void FHashMapLinearProbingVAlloc::Realloc(int64 InNum)
@@ -391,6 +386,12 @@ int64 FVirtualAllocPageStatus::MarkChangedAndReturnDeltaSize(void* InStartAddres
 	LLMCheck(DeltaSize <= 0 || MAX_uint64 - AccumulatedSize >= static_cast<uint64>(DeltaSize));
 	AccumulatedSize += DeltaSize;
 	return DeltaSize;
+}
+
+uint64 FVirtualAllocPageStatus::GetCommittedSize()
+{
+	UE::TUniqueLock Lock(Mutex);
+	return AccumulatedSize;
 }
 
 

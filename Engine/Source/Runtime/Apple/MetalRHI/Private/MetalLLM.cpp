@@ -61,12 +61,12 @@ APPLE_PLATFORM_OBJECT_ALLOC_OVERRIDES(FMetalDeallocHandler)
 
 -(instancetype)initWithBlock:(dispatch_block_t)InBlock
 {
-	id Self = [super init];
-	if (Self)
+	self = [super init];
+	if (self)
 	{
 		self->Block = Block_copy(InBlock);
 	}
-	return Self;
+	return self;
 }
 -(void)dealloc
 {
@@ -163,31 +163,41 @@ namespace
 	// - MTLHeaps are Platform-only, per the cross-RHI convention that backing stores belong to the Platform tracker. Placed
 	//   textures from the texture heaps are logged individually, so mirroring the heap as well would double-count them in
 	//   the Default tracker.
-	// - Memoryless textures live purely in on-chip tile memory with no system-memory backing; the Default tracker
-	//   reconciles against the OS footprint (ri_phys_footprint), so they are kept Platform-only as well.
+	// - Memoryless textures live purely in on-chip tile memory with no system-memory backing, so LogAllocTexture logs
+	//   them to neither tracker.
+	// - The Metal object is itself a malloc allocation the malloc zone proxy tracks at the same address, so resources are
+	//   keyed one byte past it; if we used the same memory address it would replace the malloc allocation and leak its
+	//   size.
+	const void* GetTrackingKey(void* Ptr)
+	{
+		return static_cast<const uint8*>(Ptr) + 1;
+	}
+
 	void LogAllocToTrackers(void* Ptr, uint64 Size, bool bPlatformTrackerOnly)
 	{
+		[[maybe_unused]] const void* Key = GetTrackingKey(Ptr);
 		if (bPlatformTrackerOnly)
 		{
-			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size, ELLMTag::Untagged, ELLMAllocType::System));
+			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Key, Size, ELLMTag::Untagged, ELLMAllocType::System));
 		}
 		else
 		{
-			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Default, Ptr, Size, ELLMTag::Untagged, ELLMAllocType::RHI));
-			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size, ELLMTag::Untagged, ELLMAllocType::RHI));
+			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Default, Key, Size, ELLMTag::Untagged, ELLMAllocType::RHI));
+			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Key, Size, ELLMTag::Untagged, ELLMAllocType::RHI));
 		}
 	}
 
 	void LogFreeFromTrackers(void* Ptr, bool bPlatformTrackerOnly)
 	{
+		[[maybe_unused]] const void* Key = GetTrackingKey(Ptr);
 		if (bPlatformTrackerOnly)
 		{
-			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr, ELLMAllocType::System));
+			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Key, ELLMAllocType::System));
 		}
 		else
 		{
-			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, Ptr, ELLMAllocType::RHI));
-			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Ptr, ELLMAllocType::RHI));
+			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, Key, ELLMAllocType::RHI));
+			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, Key, ELLMAllocType::RHI));
 		}
 	}
 }

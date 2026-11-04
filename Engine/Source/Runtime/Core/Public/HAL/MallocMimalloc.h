@@ -46,6 +46,9 @@ public:
 		return TEXT("Mimalloc");
 	}
 
+	/** Committed OS memory reported to LLM (resets count as decommits), or -1 without OS tracking hooks. */
+	static CORE_API int64 GetLLMTrackedCommittedBytes();
+
 protected:
 
 	void OutOfMemory( uint64 Size, uint32 Alignment )

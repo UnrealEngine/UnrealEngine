@@ -13,4 +13,7 @@
 namespace AppleMZO
 {
 	void InstallMallocZoneProxy();
+
+	/** True if the proxy reports malloc allocations to LLM. Set by InstallMallocZoneProxy and unchanged after it. */
+	bool IsReportingToLLM();
 }

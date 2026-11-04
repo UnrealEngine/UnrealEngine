@@ -7,6 +7,9 @@
 
 #pragma once
 #include "GenericPlatform/GenericPlatformMemory.h"
+#include "Templates/FunctionFwd.h"
+
+struct vm_region_submap_info_64;
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include <libkern/OSAtomic.h>
@@ -121,6 +124,15 @@ struct FApplePlatformMemory : public FGenericPlatformMemory
 	};
 
     static CORE_API bool GetLLMAllocFunctions(void* _Nonnull (* _Nonnull &OutAllocFunction)(size_t), void(* _Nonnull &OutFreeFunction)(void*, size_t), int32& OutAlignment);
+	/**
+	 * Calls Visitor for each VM region of the process in address order. With bRecurseSubmaps the mappings inside submaps
+	 * (e.g. the shared cache) are visited instead of the submap itself. Returns false if the walk failed before the end.
+	 */
+	static CORE_API bool ForEachVMRegion(bool bRecurseSubmaps, TFunctionRef<void(uint64 Address, uint64 Size, const vm_region_submap_info_64& Info)> Visitor);
+	/** See FGenericPlatformMemory::GetLLMNonResidentBytes; true on mobile with LLM. */
+	static CORE_API bool GetLLMNonResidentBytes(FLLMResidencyQuery& Query);
+	static CORE_API void UpdateCustomLLMTags();
+	static CORE_API bool IsSystemMallocTrackedByLLM();
 #if APPLE_SUPPORT_INSTRUMENTED_ALLOCS
 	static CORE_API void OnLowLevelMemory_Alloc(void const* Pointer, uint64 Size, uint64 Tag);
 	static CORE_API void OnLowLevelMemory_Free(void const* Pointer, uint64 Size, uint64 Tag);

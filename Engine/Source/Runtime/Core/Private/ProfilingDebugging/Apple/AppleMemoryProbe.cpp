@@ -6,6 +6,8 @@
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformAffinity.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/PlatformMemory.h"
+#include "Templates/Function.h"
 
 #if UE_MEMORY_TRACE_ENABLED
 
@@ -145,41 +147,28 @@ private:
 
 		MemoryRegions.Empty();
 
-		const mach_port_t Task = mach_task_self();
-		vm_address_t NextAddr = 0;
-		vm_size_t Size = 0;
-		natural_t Depth = 0;
-		vm_region_submap_info_data_64_t Info = {};
-		mach_msg_type_number_t InfoCount = VM_REGION_SUBMAP_INFO_COUNT_64;
 		uint64_t ProgramSize = 0;
 
 		// Go over our memory map and gather all memory regions to track
-		while (true)
+		FPlatformMemory::ForEachVMRegion(false, [this, &ProgramSize](uint64 CurrAddr, uint64 Size, const vm_region_submap_info_64& Info)
 		{
-			if (vm_region_recurse_64(Task, &NextAddr, &Size, &Depth, (vm_region_info_t)&Info, &InfoCount) != KERN_SUCCESS)
-			{
-				NextAddr = -1;
-				break;
-			}
+			const uint64 NextAddr = CurrAddr + Size;
 
-			const vm_address_t CurrAddr = NextAddr;
-			NextAddr += Size;
-			
 			if(!Info.is_submap)
 			{
 				Dl_info dl_info{};
 				dladdr(reinterpret_cast<void*>(CurrAddr), &dl_info);
-				
-				if(dl_info.dli_fname != nullptr && 
+
+				if(dl_info.dli_fname != nullptr &&
 				   FAnsiStringView(dl_info.dli_fname).EndsWith(TCHAR_TO_ANSI(FPlatformProcess::ExecutableName())))
 				{
 					ProgramSize += Info.pages_resident * vm_page_size;
 				}
 			}
-			
+
 			if (!ShouldScanRange(Info.user_tag))
 			{
-				continue;
+				return;
 			}
 
 			if (!MemoryRegions.IsEmpty())
@@ -198,9 +187,11 @@ private:
 			{
 				MemoryRegions.Emplace(CurrAddr, NextAddr - 1);
 			}
-		}
-		
-	#if ENABLE_LOW_LEVEL_MEM_TRACKER
+		});
+
+	// Desktop only: on mobile these pages are in the resident memory census (OSFootprint/FileCopyOnWrite), so
+	// ProgramSize would count them twice.
+	#if ENABLE_LOW_LEVEL_MEM_TRACKER && PLATFORM_DESKTOP
 		FLowLevelMemTracker::Get().SetProgramSize(ProgramSize);
 	#endif
 		FGenericPlatformMemory::SetProgramSize(ProgramSize);

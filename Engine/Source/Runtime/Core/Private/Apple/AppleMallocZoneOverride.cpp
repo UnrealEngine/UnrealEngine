@@ -35,7 +35,6 @@ namespace AppleMZO
 	static uintptr_t GExecutableEnd = 0;
 
 	static pthread_key_t GCaptureKey = 0;
-	static bool GCaptureKeyValid = false;
 
 	static void CacheExecutableRange()
 	{
@@ -90,7 +89,7 @@ namespace AppleMZO
 		// A pthread key, not thread_local: a Darwin TLV allocates on first access per thread, and that malloc would
 		// come back through our own zone and recurse into this guard. With -LLMInstruments the LLM call below can
 		// allocate through us as well, so it has to stay inside the guarded region.
-		if (!GCaptureKeyValid || pthread_getspecific(GCaptureKey) != nullptr)
+		if (pthread_getspecific(GCaptureKey) != nullptr)
 		{
 			return;
 		}
@@ -114,7 +113,7 @@ namespace AppleMZO
 	static void TrackFree(void* Ptr)
 	{
 		// Same guard as the alloc path, LLM's own bookkeeping can allocate back through us.
-		if (!GCaptureKeyValid || pthread_getspecific(GCaptureKey) != nullptr)
+		if (pthread_getspecific(GCaptureKey) != nullptr)
 		{
 			return;
 		}
@@ -305,7 +304,13 @@ namespace AppleMZO
 		malloc_zone_t* PurgeableZone = malloc_default_purgeable_zone();
 
 		CacheExecutableRange();
-		GCaptureKeyValid = (pthread_key_create(&GCaptureKey, nullptr) == 0);
+
+		// Without the capture guard's key the proxy could not report to LLM, so it is not installed.
+		if (pthread_key_create(&GCaptureKey, nullptr) != 0)
+		{
+			UE_LOGF(LogMemory, Warning, "Malloc zone proxy not installed: pthread_key_create failed.");
+			return;
+		}
 
 		GOriginalZone = OriginalZone;
 
@@ -416,6 +421,11 @@ namespace AppleMZO
 			malloc_zone_unregister(PurgeableZone);
 			malloc_zone_register(PurgeableZone);
 		}
+	}
+
+	bool IsReportingToLLM()
+	{
+		return GOriginalZone != nullptr;
 	}
 }
 

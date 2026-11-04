@@ -56,6 +56,8 @@ private:
 	FBucketEntry* FindBucket(uint64 Key);
 
 private:
+	LLMAllocFunction PlatformLLMAlloc = nullptr;
+	LLMFreeFunction PlatformLLMFree = nullptr;
 	FBucketEntry* Buckets = nullptr;
 	int64 NumBuckets = 0;
 	int64 NumActive = 0;
@@ -89,6 +91,8 @@ struct FVirtualAllocPageStatus
 	void AddReservationSize(void* InReservationAddress, SIZE_T InSize, SIZE_T& OutOldSize);
 	/** Called from VirtualFree with MEM_RELEASE to return the size recorded for the freed pointer. */
 	SIZE_T GetAndRemoveReservationSize(void* InReservationAddress);
+	/** Total size of the pages currently recorded as committed. */
+	uint64 GetCommittedSize();
 
 private:
 	UE::FPlatformRecursiveMutex Mutex;

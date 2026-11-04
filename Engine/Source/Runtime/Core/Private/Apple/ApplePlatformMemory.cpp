@@ -9,6 +9,7 @@
 #include "Apple/AppleMemoryObject.h"
 
 #include "AppleMallocZoneOverride.h"
+#include "Apple/AppleLLM.h"
 
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
@@ -30,12 +31,24 @@
 #include "HAL/MallocBinned2.h"
 #include "HAL/MallocBinned3.h"
 #include "HAL/MallocMimalloc.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "Templates/Function.h"
+#include "Async/ManualResetEvent.h"
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
+#include "Misc/MonotonicTime.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "CoreGlobals.h"
 
 #include <stdlib.h>
 #include <sys/param.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
+#include <atomic>
+#include <pthread.h>
+#include <unistd.h>
 #include <objc/runtime.h>
 #if PLATFORM_MAC
 #include <libproc.h>
@@ -46,11 +59,11 @@
 #endif
 #include <CoreFoundation/CFBase.h>
 #include <mach/vm_map.h>
+#include <mach/vm_purgable.h>
 #include <mach/vm_region.h>
 #include <mach/vm_statistics.h>
 #include <mach/vm_page_size.h>
 #include "HAL/LowLevelMemTracker.h"
-#include "Apple/AppleLLM.h"
 #if MIMALLOC_ENABLED
 #include "Thirdparty/IncludeMiMalloc.h"
 #endif
@@ -70,6 +83,7 @@ NS_ASSUME_NONNULL_BEGIN
 static constexpr int32 MmapTagValueBinnedAllocFromOS			= VM_MEMORY_APPLICATION_SPECIFIC_1 + 0; // "Memory Tag 240"
 static constexpr int32 MmapTagValueAllocateVirtualMemoryBlock	= VM_MEMORY_APPLICATION_SPECIFIC_1 + 1; // "Memory Tag 241"
 static constexpr int32 MmapTagValueLLMAlloc						= VM_MEMORY_APPLICATION_SPECIFIC_1 + 2; // "Memory Tag 242"
+static constexpr int32 MmapTagValueMimalloc						= VM_MEMORY_APPLICATION_SPECIFIC_1 + 3; // "Memory Tag 243"
 
 // This name is used in XCode instruments
 enum class MmapTag : int32
@@ -205,7 +219,8 @@ void FApplePlatformMemory::NanoMallocInit()
 void FApplePlatformMemory::MiMallocInit()
 {
 #if MIMALLOC_ENABLED
-	mi_option_set(mi_option_os_tag, MmapTagValueBinnedAllocFromOS);
+	// A tag of its own on mobile, where the resident memory census measures mimalloc's pages (it is not enabled on Mac).
+	mi_option_set(mi_option_os_tag, PLATFORM_DESKTOP ? MmapTagValueBinnedAllocFromOS : MmapTagValueMimalloc);
 #endif
 }
 
@@ -227,18 +242,14 @@ void FApplePlatformMemory::Init()
 	LLM_IF_ENABLED(AppleMZO::InstallMallocZoneProxy());
 #endif // APPLE_SUPPORT_MALLOC_ZONE_PROXY
 
-#if PLATFORM_MAC
 	// Following Windows' lead on disabling program size. The default implementation
 	// of program size (in FLLMGlobals::InitializeProgramSize) right now is 
 	// FPlatformMemoryStats::TotalPhysical - FPlatformMemoryStats::AvailablePhysical.
 	// Unless we are running in an environment primarily designed around one process,
 	// this is incorrect as both of these numbers are system-level stats and could include
-	// memory taken up by other processes.
+	// memory taken up by other processes. On mobile, the resident memory census attributes these pages by owner, so the
+	// startup footprint would count them twice.
 	LLM(FLowLevelMemTracker::Get().SetProgramSize(0));
-#else
-	// Deferred from BaseAllocator(), which runs before GMalloc exists and so cannot allocate.
-	LLM(FLowLevelMemTracker::Get().SetProgramSize(FPlatformMemory::ProgramSize));
-#endif
 	
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
 	UE_LOGF(LogInit, Log, "Memory total: Physical=%.1fGB (%dGB approx) Pagefile=%.1fGB Virtual=%.1fGB",
@@ -402,6 +413,13 @@ FMalloc* FApplePlatformMemory::BaseAllocator()
 	return Instance;
 }
 
+#if ENABLE_LOW_LEVEL_MEM_TRACKER && !PLATFORM_DESKTOP
+// The last TASK_VM_INFO read by GetStats, reused by the LLM tick (which calls GetStats first) instead of a second query.
+static UE::FMutex GLastTaskVMInfoMutex;
+static task_vm_info_data_t GLastTaskVMInfo{};
+static mach_msg_type_number_t GLastTaskVMInfoCount = 0;
+#endif
+
 FPlatformMemoryStats FApplePlatformMemory::GetStats()
 {
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
@@ -421,6 +439,14 @@ FPlatformMemoryStats FApplePlatformMemory::GetStats()
 	{
 		UE_LOGF(LogTemp, Warning, "Failed to fetch task-level vm statistics");
 	}
+#if ENABLE_LOW_LEVEL_MEM_TRACKER && !PLATFORM_DESKTOP
+	else
+	{
+		UE::TUniqueLock Lock(GLastTaskVMInfoMutex);
+		GLastTaskVMInfo = ProcessStats;
+		GLastTaskVMInfoCount = ProcessStatsSize;
+	}
+#endif
 
 	uint64_t FreeMem = 0;
 #if PLATFORM_IOS
@@ -667,7 +693,10 @@ void* _Nullable FApplePlatformMemory::BinnedAllocFromOS(SIZE_T Size)
 		UE_LOGF(LogTemp, Warning, "mmap failure allocating %zu, error code: %d", Size, errno);
 		Ptr = nullptr;
 	}
-	LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size));
+	else
+	{
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, Size));
+	}
 	return Ptr;
 #endif // USE_MALLOC_BINNED2
 }
@@ -860,6 +889,573 @@ void LLMFree(void* Addr, size_t Size)
 }
 
 #endif
+
+#if ENABLE_LOW_LEVEL_MEM_TRACKER && !PLATFORM_DESKTOP
+// Wakes the measurement thread early: the interval changed, or the LLM tick resumed while the thread was parked.
+static UE::FManualResetEvent GLLMResidencyWake;
+static std::atomic<bool> GLLMResidencyParked{false};
+static void OnLLMResidentQueryIntervalChanged(IConsoleVariable*)
+{
+	GLLMResidencyWake.Notify();
+}
+// Read by the measurement thread and by the LLM tick, which can run on the async loading thread.
+static TAutoConsoleVariable<float> CVarLLMResidentQueryInterval(
+	TEXT("LLM.Apple.ResidentQueryInterval"),
+	2.0f,
+	TEXT("Seconds between background VM-tag residency measurements that LLM compares against phys_footprint. Values below 0.5 are raised to 0.5; <= 0 disables them, and LLM then reports committed sizes."),
+	FConsoleVariableDelegate::CreateStatic(&OnLLMResidentQueryIntervalChanged),
+	ECVF_Default);
+
+// Memory the OS allocates in the process outside any engine hook, measured from the VM map.
+LLM_DEFINE_TAG(OSFootprint);
+LLM_DEFINE_TAG(OSFootprint_ThreadStacks, "ThreadStacks", "OSFootprint");
+LLM_DEFINE_TAG(OSFootprint_Untagged, "Untagged", "OSFootprint");
+LLM_DEFINE_TAG(OSFootprint_PurgeableNonvolatile, "PurgeableNonvolatile", "OSFootprint");
+LLM_DEFINE_TAG(OSFootprint_Other, "Other", "OSFootprint");
+LLM_DEFINE_TAG(OSFootprint_SystemMalloc, "SystemMalloc", "OSFootprint");
+LLM_DEFINE_TAG(OSFootprint_FileCopyOnWrite, "FileCopyOnWrite", "OSFootprint");
+LLM_DEFINE_TAG(OSFootprint_SystemMallocUnused, "SystemMallocUnused", "OSFootprint");
+LLM_DEFINE_TAG(OSFootprint_GraphicsDriver, "GraphicsDriver", "OSFootprint");
+LLM_DEFINE_TAG(OSFootprint_Media, "Media", "OSFootprint");
+LLM_DEFINE_TAG(OSFootprint_Neural, "Neural", "OSFootprint");
+LLM_DEFINE_TAG(BinnedOSNonResident);
+
+CSV_DEFINE_CATEGORY(LLMResidency, true);
+
+struct FLLMResidencySample
+{
+	/** Generation the walk started in, and when it finished. */
+	uint32 Generation = 0;
+	double EndTimeSeconds = 0.0;
+	int64 MimallocBytes = 0;
+	/** mimalloc's committed bytes at walk start, or -1 without mimalloc. */
+	int64 MimallocCommittedBytes = -1;
+	int64 LLMAllocBytes = 0;
+	/** BinnedAllocFromOS's mappings: billed bytes, and their mapped size. */
+	int64 BinnedOSBytes = 0;
+	int64 BinnedOSMappedBytes = 0;
+	/** Billed bytes of virtual memory blocks (Binned3's pools, the persistent linear allocator, ...). */
+	int64 VirtualBlockBytes = 0;
+	/** phys_footprint less the graphics and purgeable ledgers, read at walk end (see GetLLMNonResidentBytes). */
+	int64 CPULedgerBytes = 0;
+	int64 ThreadStackBytes = 0;
+	int64 UntaggedBytes = 0;
+	int64 OSOtherBytes = 0;
+	int64 SystemMallocBytes = 0;
+	/** Private copies of file pages (e.g. written __DATA), which are billed. */
+	int64 FileCopyOnWriteBytes = 0;
+	double WalkMilliseconds = 0.0;
+};
+
+static bool IsSystemMallocTag(uint32 Tag)
+{
+	switch (Tag)
+	{
+	case VM_MEMORY_MALLOC:
+	case VM_MEMORY_MALLOC_SMALL:
+	case VM_MEMORY_MALLOC_LARGE:
+	case VM_MEMORY_MALLOC_HUGE:
+	case VM_MEMORY_SBRK:
+	case VM_MEMORY_REALLOC:
+	case VM_MEMORY_MALLOC_TINY:
+	case VM_MEMORY_MALLOC_LARGE_REUSABLE:
+	case VM_MEMORY_MALLOC_LARGE_REUSED:
+	case VM_MEMORY_MALLOC_NANO:
+	case VM_MEMORY_MALLOC_MEDIUM:
+	case VM_MEMORY_MALLOC_PROB_GUARD:
+		return true;
+	default:
+		return false;
+	}
+}
+
+// Media and neural objects that count toward the footprint are billed to phys_footprint as well as to their tag ledger.
+static int64 GetLLMMediaBytes(const task_vm_info_data_t& VMInfo)
+{
+	return static_cast<int64>(VMInfo.ledger_tag_media_footprint + VMInfo.ledger_tag_media_footprint_compressed);
+}
+
+static int64 GetLLMNeuralBytes(const task_vm_info_data_t& VMInfo)
+{
+	return static_cast<int64>(VMInfo.ledger_tag_neural_footprint + VMInfo.ledger_tag_neural_footprint_compressed);
+}
+
+/** The footprint outside the graphics, media, neural and purgeable ledgers: what the CPU-side owners in the walk are billed. */
+static int64 GetLLMCPULedgerBytes(const task_vm_info_data_t& VMInfo)
+{
+	return static_cast<int64>(VMInfo.phys_footprint)
+		- static_cast<int64>(VMInfo.ledger_tag_graphics_footprint + VMInfo.ledger_tag_graphics_footprint_compressed)
+		- GetLLMMediaBytes(VMInfo)
+		- GetLLMNeuralBytes(VMInfo)
+		- static_cast<int64>(VMInfo.ledger_purgeable_nonvolatile + VMInfo.ledger_purgeable_novolatile_compressed);
+}
+
+/**
+ * Estimated footprint-billed bytes by owner, from a VM map walk. Takes hundreds of milliseconds, so it only runs on the
+ * measurement thread. Returns false if any part failed.
+ */
+static bool QueryLLMResidency(FLLMResidencySample& OutSample)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(QueryLLMResidency);
+	FLLMResidencySample Sample;
+	int64 CleanReusableBytes = 0;
+	const double StartSeconds = FPlatformTime::Seconds();
+
+#if MIMALLOC_ENABLED
+	if (FPlatformMemory::AllocatorToUse == FPlatformMemory::EMemoryAllocatorToUse::Mimalloc)
+	{
+		Sample.MimallocCommittedBytes = FMallocMimalloc::GetLLMTrackedCommittedBytes();
+	}
+#endif
+
+	const mach_port_t Task = mach_task_self();
+	const int64 PageSize = static_cast<int64>(vm_page_size);
+	const bool bWalked = FApplePlatformMemory::ForEachVMRegion(true, [&Sample, &CleanReusableBytes, Task, PageSize](uint64 Address, uint64 Size, const vm_region_submap_info_64& Info)
+	{
+		// Written pages of a copy-on-write file mapping are billed; dirtied plus compressed pages approximate them.
+		if (Info.external_pager && Info.share_mode == SM_COW)
+		{
+			const int64 PrivateBytes = (static_cast<int64>(Info.pages_dirtied) + static_cast<int64>(Info.pages_swapped_out)) * PageSize;
+			Sample.FileCopyOnWriteBytes += PrivateBytes;
+		}
+		else if (!Info.external_pager)
+		{
+			// Reusable pages are not billed; pages_reusable only counts clean ones (see the correction after the walk).
+			// Clamped, so a region never takes bytes off its bucket.
+			const int64 BilledBytes = FMath::Max<int64>(0, (static_cast<int64>(Info.pages_resident) - static_cast<int64>(Info.pages_reusable) + static_cast<int64>(Info.pages_swapped_out)) * PageSize);
+			CleanReusableBytes += static_cast<int64>(Info.pages_reusable) * PageSize;
+			// The engine's own tags and thread stacks are never purgeable, so only other regions need the purgeable-state query.
+			switch (Info.user_tag)
+			{
+			case MmapTagValueMimalloc:
+				Sample.MimallocBytes += BilledBytes;
+				break;
+			case MmapTagValueLLMAlloc:
+				Sample.LLMAllocBytes += BilledBytes;
+				break;
+			case MmapTagValueBinnedAllocFromOS:
+				Sample.BinnedOSBytes += BilledBytes;
+				Sample.BinnedOSMappedBytes += static_cast<int64>(Size);
+				break;
+			case MmapTagValueAllocateVirtualMemoryBlock:
+				Sample.VirtualBlockBytes += BilledBytes;
+				break;
+			case VM_MEMORY_STACK:
+				Sample.ThreadStackBytes += BilledBytes;
+				break;
+			case VM_MEMORY_IOACCELERATOR:
+			case VM_MEMORY_IOSURFACE:
+				// Billed through the graphics and purgeable ledgers.
+				break;
+			default:
+			{
+				int PurgeableState = 0;
+				if (vm_purgable_control(Task, static_cast<vm_address_t>(Address), VM_PURGABLE_GET_STATE, &PurgeableState) == KERN_SUCCESS)
+				{
+					// Billed through the purgeable ledgers.
+				}
+				else if (IsSystemMallocTag(Info.user_tag))
+				{
+					Sample.SystemMallocBytes += BilledBytes;
+				}
+				else if (Info.user_tag == 0)
+				{
+					Sample.UntaggedBytes += BilledBytes;
+				}
+				else
+				{
+					Sample.OSOtherBytes += BilledBytes;
+				}
+				break;
+			}
+			}
+		}
+	});
+	if (!bWalked)
+	{
+		return false;
+	}
+
+	task_vm_info_data_t VMInfo{};
+	mach_msg_type_number_t VMInfoCount = TASK_VM_INFO_COUNT;
+	if (task_info(Task, TASK_VM_INFO, reinterpret_cast<task_info_t>(&VMInfo), &VMInfoCount) != KERN_SUCCESS || VMInfoCount < TASK_VM_INFO_REV3_COUNT)
+	{
+		return false;
+	}
+	Sample.CPULedgerBytes = GetLLMCPULedgerBytes(VMInfo);
+
+	// A MADV_FREE_REUSABLE page written again without MADV_FREE_REUSE stays unbilled but reads as dirty, so it was counted
+	// above. mimalloc reuses spans that way, so the task's reusable pages beyond the clean ones seen are taken off its bucket.
+	if (Sample.MimallocCommittedBytes >= 0)
+	{
+		const int64 DirtyReusableBytes = FMath::Clamp<int64>(static_cast<int64>(VMInfo.reusable) - CleanReusableBytes, 0, Sample.MimallocBytes);
+		Sample.MimallocBytes -= DirtyReusableBytes;
+	}
+
+	Sample.EndTimeSeconds = FPlatformTime::Seconds();
+	Sample.WalkMilliseconds = (Sample.EndTimeSeconds - StartSeconds) * 1000.0;
+	OutSample = Sample;
+	return true;
+}
+
+// Published by the measurement thread, consumed by the LLM tick; guarded by GLLMResidencyMutex.
+struct FLLMResidencyPublished
+{
+	FLLMResidencySample Sample;
+	/** Bumped by each successful walk. */
+	uint32 Sequence = 0;
+	/** Failed walks since the last success; the measurement is dropped after three. */
+	uint32 ConsecutiveFailures = 0;
+};
+static FLLMResidencyPublished GLLMResidencyPublished;
+static UE::FMutex GLLMResidencyMutex;
+// Bumped when measuring is disabled, so a walk already in flight is discarded.
+static std::atomic<uint32> GLLMResidencyGeneration{0};
+// When the LLM tick last asked for a measurement; the thread parks once ticks stop (e.g. LLM disabled at runtime).
+static std::atomic<double> GLLMResidencyLastTickSeconds{0.0};
+
+/** No measurement is used once it is this old; a hung thread would otherwise freeze the tags. */
+static double GetLLMResidencyMaxAgeSeconds(float IntervalSeconds)
+{
+	return FMath::Max(120.0, 10.0 * IntervalSeconds);
+}
+
+/** The measurement interval in seconds, at least 0.5 (a walk takes hundreds of milliseconds); 0 means disabled. */
+static float GetLLMResidentQueryInterval()
+{
+	const float IntervalSeconds = CVarLLMResidentQueryInterval.GetValueOnAnyThread();
+	if (!FMath::IsFinite(IntervalSeconds) || IntervalSeconds <= 0.0f)
+	{
+		return 0.0f;
+	}
+	return FMath::Max(IntervalSeconds, 0.5f);
+}
+
+static void* _Nullable LLMResidencyThreadMain(void* _Nullable)
+{
+	pthread_setname_np("LLMResidency");
+	while (true)
+	{
+		GLLMResidencyWake.Reset();
+		const float IntervalSeconds = GetLLMResidentQueryInterval();
+		const uint32 Generation = GLLMResidencyGeneration.load(std::memory_order_acquire);
+		FLLMResidencySample Sample;
+		const bool bTicking = FPlatformTime::Seconds() - GLLMResidencyLastTickSeconds.load(std::memory_order_relaxed) < GetLLMResidencyMaxAgeSeconds(IntervalSeconds);
+		const bool bMeasure = IntervalSeconds > 0.0f && bTicking;
+		if (bMeasure)
+		{
+			const bool bSucceeded = QueryLLMResidency(Sample);
+			{
+				UE::TUniqueLock Lock(GLLMResidencyMutex);
+				if (bSucceeded)
+				{
+					Sample.Generation = Generation;
+					GLLMResidencyPublished.Sample = Sample;
+					++GLLMResidencyPublished.Sequence;
+					GLLMResidencyPublished.ConsecutiveFailures = 0;
+				}
+				else
+				{
+					++GLLMResidencyPublished.ConsecutiveFailures;
+				}
+			}
+			if (bSucceeded)
+			{
+				static bool bLoggedSlowWalk = false;
+				if (!bLoggedSlowWalk && Sample.WalkMilliseconds > IntervalSeconds * 1000.0)
+				{
+					bLoggedSlowWalk = true;
+					UE_LOGF(LogMemory, Warning, "LLM resident memory walk took %.0f ms, longer than LLM.Apple.ResidentQueryInterval (%.1f s)", Sample.WalkMilliseconds, IntervalSeconds);
+				}
+			}
+		}
+		if (bMeasure)
+		{
+			GLLMResidencyWake.WaitFor(UE::FMonotonicTimeSpan::FromSeconds(IntervalSeconds));
+		}
+		else
+		{
+			// Parked while measuring is disabled, or while the LLM tick is not asking for it.
+			GLLMResidencyParked.store(true, std::memory_order_release);
+			GLLMResidencyWake.Wait();
+			GLLMResidencyParked.store(false, std::memory_order_relaxed);
+		}
+	}
+}
+
+/**
+ * The measurement for this LLM tick, or nullptr. UpdateCustomLLMTags latches it (bLatchForTick); later calls in the
+ * tick get the same one.
+ */
+static const FLLMResidencySample* _Nullable GetLLMResidencyForTick(bool bLatchForTick)
+{
+	struct FTickState
+	{
+		FLLMResidencySample Latest;
+		const FLLMResidencySample* _Nullable TickResidency = nullptr;
+		uint32 LastSequence = 0;
+		bool bThreadCreateAttempted = false;
+		bool bHasLatest = false;
+		bool bWasEnabled = true;
+	};
+	static FTickState State;
+
+	if (!bLatchForTick)
+	{
+		return State.TickResidency;
+	}
+
+	const float IntervalSeconds = GetLLMResidentQueryInterval();
+	if (IntervalSeconds <= 0.0f)
+	{
+		if (State.bWasEnabled)
+		{
+			State.bWasEnabled = false;
+			GLLMResidencyGeneration.fetch_add(1, std::memory_order_acq_rel);
+		}
+		State.bHasLatest = false;
+		State.TickResidency = nullptr;
+		return nullptr;
+	}
+	State.bWasEnabled = true;
+	GLLMResidencyLastTickSeconds.store(FPlatformTime::Seconds(), std::memory_order_relaxed);
+
+	if (!State.bThreadCreateAttempted)
+	{
+		State.bThreadCreateAttempted = true;
+		// Raw pthread: UE's Apple threads set only a scheduling priority, not a QoS class, and this thread is detached
+		// and never joined.
+		pthread_attr_t Attributes;
+		pthread_attr_init(&Attributes);
+		pthread_attr_set_qos_class_np(&Attributes, QOS_CLASS_UTILITY, 0);
+		pthread_attr_setdetachstate(&Attributes, PTHREAD_CREATE_DETACHED);
+		pthread_t Thread;
+		const int Result = pthread_create(&Thread, &Attributes, &LLMResidencyThreadMain, nullptr);
+		pthread_attr_destroy(&Attributes);
+		if (Result != 0)
+		{
+			UE_LOGF(LogMemory, Warning, "LLM resident memory thread could not start (error %d); LLM reports committed sizes", Result);
+		}
+	}
+	else if (GLLMResidencyParked.load(std::memory_order_acquire))
+	{
+		GLLMResidencyWake.Notify();
+	}
+
+	uint32 Sequence = 0;
+	uint32 ConsecutiveFailures = 0;
+	{
+		UE::TUniqueLock Lock(GLLMResidencyMutex);
+		Sequence = GLLMResidencyPublished.Sequence;
+		ConsecutiveFailures = GLLMResidencyPublished.ConsecutiveFailures;
+		if (Sequence != State.LastSequence && GLLMResidencyPublished.Sample.Generation == GLLMResidencyGeneration.load(std::memory_order_acquire))
+		{
+			State.Latest = GLLMResidencyPublished.Sample;
+			State.bHasLatest = true;
+		}
+	}
+	State.LastSequence = Sequence;
+
+	// A slow walk keeps the last measurement. Drop it after repeated failures, or if the thread looks hung.
+	const double MaxAgeSeconds = GetLLMResidencyMaxAgeSeconds(IntervalSeconds);
+	const double AgeSeconds = FPlatformTime::Seconds() - State.Latest.EndTimeSeconds;
+	if (State.bHasLatest && (ConsecutiveFailures >= 3 || AgeSeconds > MaxAgeSeconds))
+	{
+		if (AgeSeconds > MaxAgeSeconds)
+		{
+			UE_LOGF(LogMemory, Warning, "LLM resident memory measurement is %.0f s old; dropping it", AgeSeconds);
+		}
+		State.bHasLatest = false;
+	}
+	State.TickResidency = State.bHasLatest ? &State.Latest : nullptr;
+	return State.TickResidency;
+}
+#endif
+
+bool FApplePlatformMemory::GetLLMNonResidentBytes(FLLMResidencyQuery& Query)
+{
+	// Mobile only: measured and tuned on iOS devices. Mac's total is phys_footprint too, so it has the same mismatch;
+	// enabling this there is a follow-up.
+#if ENABLE_LOW_LEVEL_MEM_TRACKER && !PLATFORM_DESKTOP
+	// phys_footprint does not bill the engine's file mappings (ApplePlatformFile.cpp).
+	Query.MMIONonResidentBytes = Query.MMIOTrackedBytes;
+
+	const FLLMResidencySample* _Nullable Residency = GetLLMResidencyForTick(false);
+
+	// Charges billed outside the VM walk, from the task's ledgers; set to zero without a current measurement.
+	int64 PurgeableNonvolatileBytes = 0;
+	int64 GraphicsBytes = 0;
+	int64 MediaBytes = 0;
+	int64 NeuralBytes = 0;
+	// Change in CPU-billed memory since the walk. The heap is the only owner that moves at frame rate, so this is added
+	// to its billed size below: the residual then has the time resolution of a tick, not of the walk interval.
+	int64 HeapAgeDeltaBytes = 0;
+	if (Residency != nullptr)
+	{
+		task_vm_info_data_t VMInfo{};
+		mach_msg_type_number_t VMInfoCount = 0;
+		{
+			UE::TUniqueLock Lock(GLastTaskVMInfoMutex);
+			VMInfo = GLastTaskVMInfo;
+			VMInfoCount = GLastTaskVMInfoCount;
+		}
+		if (VMInfoCount >= TASK_VM_INFO_REV3_COUNT)
+		{
+			PurgeableNonvolatileBytes = static_cast<int64>(VMInfo.ledger_purgeable_nonvolatile + VMInfo.ledger_purgeable_novolatile_compressed);
+			GraphicsBytes = static_cast<int64>(VMInfo.ledger_tag_graphics_footprint + VMInfo.ledger_tag_graphics_footprint_compressed);
+			MediaBytes = GetLLMMediaBytes(VMInfo);
+			NeuralBytes = GetLLMNeuralBytes(VMInfo);
+			HeapAgeDeltaBytes = GetLLMCPULedgerBytes(VMInfo) - Residency->CPULedgerBytes;
+		}
+	}
+	// The graphics ledger less what Metal registers (MetalLLM.cpp): resources as RHI on both trackers, and heaps as
+	// System on Platform only.
+	const int64 DefaultGraphicsDriverBytes = Residency != nullptr ? FMath::Max<int64>(0, GraphicsBytes - Query.PlatformRHIBytes) : 0;
+	const int64 PlatformGraphicsDriverBytes = Residency != nullptr ? FMath::Max<int64>(0, GraphicsBytes - Query.PlatformRHIBytes - Query.PlatformSystemBytes) : 0;
+	// System malloc pages the malloc zone proxy has no allocation for. Proxy only; zero with FMallocAnsi, which reports
+	// its ::malloc memory itself.
+	const bool bSystemMallocTracked = IsSystemMallocTrackedByLLM() && AllocatorToUse != EMemoryAllocatorToUse::Ansi;
+	const int64 SystemMallocUnusedBytes = (Residency != nullptr && bSystemMallocTracked) ? FMath::Max<int64>(0, Residency->SystemMallocBytes - Query.DefaultSystemBytes) : 0;
+	auto AddTagAmount = [&Query](
+		const FLLMTagDeclaration& Tag,
+		ELLMTracker Tracker,
+		int64 Amount,
+		bool bAddToTotal)
+	{
+		check(Query.NumTagAmounts < FLLMResidencyQuery::MaxTagAmounts);
+		Query.TagAmounts[Query.NumTagAmounts++] = { &Tag, Tracker, Amount, bAddToTotal };
+	};
+	for (ELLMTracker Tracker : { ELLMTracker::Default, ELLMTracker::Platform })
+	{
+		AddTagAmount(LLMTagDeclaration_OSFootprint_PurgeableNonvolatile, Tracker, PurgeableNonvolatileBytes, true);
+		AddTagAmount(LLMTagDeclaration_OSFootprint_Media, Tracker, MediaBytes, true);
+		AddTagAmount(LLMTagDeclaration_OSFootprint_Neural, Tracker, NeuralBytes, true);
+	}
+	AddTagAmount(LLMTagDeclaration_OSFootprint_GraphicsDriver, ELLMTracker::Default, DefaultGraphicsDriverBytes, true);
+	AddTagAmount(LLMTagDeclaration_OSFootprint_GraphicsDriver, ELLMTracker::Platform, PlatformGraphicsDriverBytes, true);
+	// Default only: Platform has the whole system malloc census.
+	AddTagAmount(LLMTagDeclaration_OSFootprint_SystemMallocUnused, ELLMTracker::Default, SystemMallocUnusedBytes, true);
+	// BinnedAllocFromOS pages mapped but never touched. Its callers reach both trackers (directly, or via FMallocUnused),
+	// so one amount on each removes it. Exception: the AssetRegistry's FNonBufferingReadOnlyArchive buffer is Platform
+	// only, so Default can be over-corrected by any untouched part of it.
+	const int64 BinnedOSNonResidentBytes = Residency != nullptr ? FMath::Max<int64>(0, Residency->BinnedOSMappedBytes - Residency->BinnedOSBytes) : 0;
+	for (ELLMTracker Tracker : { ELLMTracker::Default, ELLMTracker::Platform })
+	{
+		AddTagAmount(LLMTagDeclaration_BinnedOSNonResident, Tracker, -BinnedOSNonResidentBytes, true);
+	}
+
+	if (Residency == nullptr)
+	{
+		return true;
+	}
+	CSV_CUSTOM_STAT(LLMResidency, WalkMs, static_cast<float>(Residency->WalkMilliseconds), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(LLMResidency, SampleAgeMs, static_cast<float>((FPlatformTime::Seconds() - Residency->EndTimeSeconds) * 1000.0), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(LLMResidency, HeapAgeDeltaMB, static_cast<float>(HeapAgeDeltaBytes / (1024.0 * 1024.0)), ECsvCustomStatOp::Set);
+
+	// mimalloc has a tag of its own; Binned3's memory is all in virtual memory blocks and BinnedAllocFromOS mappings.
+#if MIMALLOC_ENABLED
+	const int64 MimallocCommittedBytes = (AllocatorToUse == EMemoryAllocatorToUse::Mimalloc) ? FMallocMimalloc::GetLLMTrackedCommittedBytes() : -1;
+#else
+	const int64 MimallocCommittedBytes = -1;
+#endif
+	bool bAllocatorCorrected = false;
+	if (AllocatorToUse == EMemoryAllocatorToUse::Binned3)
+	{
+		// Binned3's Platform FMalloc is commits in virtual memory blocks plus BinnedAllocFromOS mappings; this takes the
+		// block commits less what the blocks bill (signed). Assumes the only tag-240 mappings outside FMalloc are the
+		// crash pools (subtracted here) and the AssetRegistry buffer above (not subtracted), and no large virtual memory
+		// block user besides FMalloc (VirtualStackAllocator is unused on iOS).
+		FLowLevelMemTracker& LowLevelMemTracker = FLowLevelMemTracker::Get();
+		const int64 FMallocBytes = LowLevelMemTracker.GetTagAmountForTracker(ELLMTracker::Platform, ELLMTag::FMalloc);
+		const int64 CrashPoolBytes = LowLevelMemTracker.GetTagAmountForTracker(ELLMTracker::Platform, ELLMTag::GenericPlatformMallocCrashPlatform);
+		const int64 FMallocBinnedOSBytes = FMath::Max<int64>(0, Residency->BinnedOSMappedBytes - CrashPoolBytes);
+		const int64 BlockResidentBytes = FMath::Max<int64>(0, Residency->VirtualBlockBytes + HeapAgeDeltaBytes);
+		Query.AllocatorNonResidentBytes = FMallocBytes - FMallocBinnedOSBytes - BlockResidentBytes;
+		bAllocatorCorrected = true;
+	}
+	else if (MimallocCommittedBytes >= 0 && Residency->MimallocCommittedBytes >= 0)
+	{
+		const int64 MimallocResidentBytes = FMath::Max<int64>(0, Residency->MimallocBytes + HeapAgeDeltaBytes);
+		// Signed: reset pages can stay billed after leaving the committed count.
+		Query.AllocatorNonResidentBytes = MimallocCommittedBytes - MimallocResidentBytes;
+		bAllocatorCorrected = true;
+	}
+	Query.LLMNonResidentBytes = FMath::Max<int64>(0, Query.LLMMappedBytes - Residency->LLMAllocBytes);
+	Query.bResidencyApplied = bAllocatorCorrected || AllocatorToUse == EMemoryAllocatorToUse::Ansi;
+	return true;
+#else
+	return false;
+#endif
+}
+
+void FApplePlatformMemory::UpdateCustomLLMTags()
+{
+#if ENABLE_LOW_LEVEL_MEM_TRACKER && !PLATFORM_DESKTOP
+	static bool bHasSetCensusTags = false;
+	const FLLMResidencySample* _Nullable Residency = GetLLMResidencyForTick(true);
+	if (Residency == nullptr && !bHasSetCensusTags)
+	{
+		return;
+	}
+	// Clear the tags, rather than freeze them, when there is no measurement.
+	const FLLMResidencySample Census = Residency != nullptr ? *Residency : FLLMResidencySample();
+	bHasSetCensusTags = Residency != nullptr;
+
+	FLowLevelMemTracker& LowLevelMemTracker = FLowLevelMemTracker::Get();
+	for (ELLMTracker Tracker : { ELLMTracker::Default, ELLMTracker::Platform })
+	{
+		LowLevelMemTracker.SetTagAmountForTracker(Tracker, LLM_TAG_NAME(OSFootprint_ThreadStacks), ELLMTagSet::None, Census.ThreadStackBytes, true);
+		LowLevelMemTracker.SetTagAmountForTracker(Tracker, LLM_TAG_NAME(OSFootprint_Untagged), ELLMTagSet::None, Census.UntaggedBytes, true);
+		LowLevelMemTracker.SetTagAmountForTracker(Tracker, LLM_TAG_NAME(OSFootprint_Other), ELLMTagSet::None, Census.OSOtherBytes, true);
+		LowLevelMemTracker.SetTagAmountForTracker(Tracker, LLM_TAG_NAME(OSFootprint_FileCopyOnWrite), ELLMTagSet::None, Census.FileCopyOnWriteBytes, true);
+	}
+	// Platform only: Default sees these through the malloc zone proxy. FMallocAnsi already reports them on Platform.
+	const int64 SystemMallocBytes = (AllocatorToUse == EMemoryAllocatorToUse::Ansi) ? 0 : Census.SystemMallocBytes;
+	LowLevelMemTracker.SetTagAmountForTracker(ELLMTracker::Platform, LLM_TAG_NAME(OSFootprint_SystemMalloc), ELLMTagSet::None, SystemMallocBytes, true);
+#endif
+}
+
+bool FApplePlatformMemory::ForEachVMRegion(bool bRecurseSubmaps, TFunctionRef<void(uint64 Address, uint64 Size, const vm_region_submap_info_64& Info)> Visitor)
+{
+	const mach_port_t Task = mach_task_self();
+	vm_address_t Address = 0;
+	natural_t RequestedDepth = 0;
+	while (true)
+	{
+		vm_size_t Size = 0;
+		natural_t Depth = RequestedDepth;
+		vm_region_submap_info_64 Info{};
+		mach_msg_type_number_t InfoCount = VM_REGION_SUBMAP_INFO_COUNT_64;
+		const kern_return_t Result = vm_region_recurse_64(Task, &Address, &Size, &Depth, reinterpret_cast<vm_region_recurse_info_t>(&Info), &InfoCount);
+		if (Result == KERN_INVALID_ADDRESS)
+		{
+			// Past the last region.
+			return true;
+		}
+		if (Result != KERN_SUCCESS)
+		{
+			return false;
+		}
+		if (Info.is_submap && bRecurseSubmaps)
+		{
+			// Descend; the mappings inside are at the same address.
+			++RequestedDepth;
+			continue;
+		}
+		Visitor(Address, Size, Info);
+		Address += Size;
+		RequestedDepth = Depth;
+	}
+}
+
+bool FApplePlatformMemory::IsSystemMallocTrackedByLLM()
+{
+#if APPLE_SUPPORT_MALLOC_ZONE_PROXY
+	return AppleMZO::IsReportingToLLM();
+#else
+	return false;
+#endif
+}
 
 bool FApplePlatformMemory::GetLLMAllocFunctions(void*_Nonnull(*_Nonnull&OutAllocFunction)(size_t), void(*_Nonnull&OutFreeFunction)(void*, size_t), int32& OutAlignment)
 {

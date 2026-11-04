@@ -115,10 +115,25 @@ namespace UE::Mimalloc
 		hooks.on_decommit = OnDecommit;
 		mi_ext_set_os_tracking(&hooks);
 	}
+
+	static int64 GetTrackedCommittedBytes()
+	{
+		return FLowLevelMemTracker::IsEnabled() ? static_cast<int64>(GetOsTrackingPageStatus().GetCommittedSize()) : -1;
+	}
 #else
 	static void SetupTrackingIfAvailable() {}
+
+	static int64 GetTrackedCommittedBytes()
+	{
+		return -1;
+	}
 #endif
 } // namespace UE::Mimalloc
+
+int64 FMallocMimalloc::GetLLMTrackedCommittedBytes()
+{
+	return UE::Mimalloc::GetTrackedCommittedBytes();
+}
 
 FMallocMimalloc::FMallocMimalloc()
 {

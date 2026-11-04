@@ -1311,6 +1311,8 @@ DECLARE_LLM_MEMORY_STAT(TEXT("VirtualMemory"), STAT_PlatformVMLLM, STATGROUP_LLM
 DECLARE_LLM_MEMORY_STAT(TEXT("CustomName"), STAT_CustomName, STATGROUP_LLMFULL);
 
 LLM_DEFINE_TAG(ProgramSizeDynamic, "Dynamic", "ProgramSize");
+LLM_DEFINE_TAG(FMallocNonResident);
+LLM_DEFINE_TAG(MMIONonResident);
 
 namespace UE::LLMPrivate
 {
@@ -2119,7 +2121,7 @@ void FLLMGlobals::TickInnerNoLock()
 	FLLMTracker& DefaultTracker = *Trackers[static_cast<int32>(ELLMTracker::Default)];
 	FLLMTracker& PlatformTracker = *Trackers[static_cast<int32>(ELLMTracker::Platform)];
 
-	const int64 TrackedTotal = DefaultTracker.GetTrackedTotal();
+	int64 TrackedTotal = DefaultTracker.GetTrackedTotal();
 
 	// Cache the amount of memory used early, since some of these functions (FindOrAddTagData) can
 	// cause allocations, which will throw the numbers off slightly.
@@ -2139,22 +2141,55 @@ void FLLMGlobals::TickInnerNoLock()
 #else
 	const int64 PlatformProcessMemory = static_cast<int64>(PlatformStats.UsedPhysical);
 #endif
+
+	// Bytes GMalloc reports to the Platform tracker, from allocator instrumentation that calls
+	// OnLowLevelAlloc(ELLMTracker::Platform, ...) under LLM_PLATFORM_SCOPE(ELLMTag::FMalloc). 0 means the allocator is
+	// not instrumented, and FMallocUnused cannot be calculated.
+	const int64 FMallocPlatformTagAmount = PlatformTracker.GetTagAmount(FindOrAddTagData(ELLMTag::FMalloc));
+	const bool bGMallocProvidesInstrumentation = FMallocPlatformTagAmount != 0;
+
+	// Untracked compares the process total with what LLM tracks. Tracked sizes are committed or mapped bytes, but where
+	// the total counts resident memory only (iOS), committed pages that were never touched and mapped files are not in
+	// it. Those platforms answer this query with how much of each tracked amount the total does not count, and it is
+	// taken off below so both sides are in the same units.
+	int64 FMallocPlatformAmount = FMallocPlatformTagAmount;
+	FLLMResidencyQuery Residency;
+	Residency.LLMMappedBytes = Allocator.GetTotal();
+	Residency.MMIOTrackedBytes = PlatformTracker.GetTagAmount(FindOrAddTagData(ELLMTag::PlatformMMIO));
+	Residency.DefaultSystemBytes = DefaultTracker.GetAllocTypeAmount(ELLMAllocType::System);
+	Residency.PlatformRHIBytes = PlatformTracker.GetAllocTypeAmount(ELLMAllocType::RHI);
+	Residency.PlatformSystemBytes = PlatformTracker.GetAllocTypeAmount(ELLMAllocType::System);
+	const bool bHasResidencyQuery = FPlatformMemory::GetLLMNonResidentBytes(Residency);
+	if (bHasResidencyQuery)
+	{
+		// Memory the platform attributes itself, one tag per category (e.g. OSFootprint/*).
+		for (int32 Index = 0; Index < Residency.NumTagAmounts; ++Index)
+		{
+			const FLLMResidencyQuery::FTagAmount& TagAmount = Residency.TagAmounts[Index];
+			GetTracker(TagAmount.Tracker)->SetTagAmountInUpdate(FindOrAddTagData(TagAmount.Tag->GetUniqueName(), ELLMTagSet::None), TagAmount.Amount, TagAmount.bAddToTotal);
+		}
+
+		// Mapped files stay in PlatformMMIO; MMIONonResident takes the unbilled part back off the Platform total.
+		const int64 NonResidentMMIO = FMath::Min(Residency.MMIONonResidentBytes, Residency.MMIOTrackedBytes);
+		PlatformTracker.SetTagAmountInUpdate(FindOrAddTagData(LLM_TAG_NAME(MMIONonResident), ELLMTagSet::None), -NonResidentMMIO, true);
+
+		// GMalloc's committed bytes that the total does not count. FMalloc keeps the committed size and FMallocNonResident
+		// holds the difference as a negative amount, so the tracked total comes down to the resident size. It is positive
+		// when pages GMalloc released are still billed. FMallocUnused below uses the corrected size.
+		const int64 NonResidentFMalloc = FMath::Min(Residency.AllocatorNonResidentBytes, FMallocPlatformAmount);
+		PlatformTracker.SetTagAmountInUpdate(FindOrAddTagData(LLM_TAG_NAME(FMallocNonResident), ELLMTagSet::None), -NonResidentFMalloc, true);
+		FMallocPlatformAmount -= NonResidentFMalloc;
+	}
+
 	// Update how much overhead LLM is using. Note we used to also added sizeof(FLowLevelMemTracker), but this
 	// isn't allocated and is in the data segment. So adding it throws the numbers off.
-	MemoryUsageCurrentOverhead = Allocator.GetTotal();
+	MemoryUsageCurrentOverhead = FMath::Max<int64>(0, Allocator.GetTotal() - Residency.LLMNonResidentBytes);
 	PlatformTracker.SetTagAmountInUpdate(FindOrAddTagData(ELLMTag::PlatformOverhead), MemoryUsageCurrentOverhead, true);
 
 	// Calculate FMalloc unused stat and set it in the Default tracker.
 	const int64 FMallocAmount = DefaultTracker.GetAllocTypeAmount(ELLMAllocType::FMalloc);
-	const int64 FMallocPlatformAmount = PlatformTracker.GetTagAmount(FindOrAddTagData(ELLMTag::FMalloc));
 	const int64 CachedFreeMemory = UE::Private::GMalloc ? UE::Private::GMalloc->GetTotalFreeCachedMemorySize() : 0;
-	int64 FMallocUnused = FMallocPlatformAmount - FMallocAmount - CachedFreeMemory;
-	if (FMallocPlatformAmount == 0)
-	{
-		// We do not have instrumentation for this allocator, and so can not calculate how much memory it is using
-		// internally. Set unused to 0 for this case.
-		FMallocUnused = 0;
-	}
+	const int64 FMallocUnused = bGMallocProvidesInstrumentation ? FMallocPlatformAmount - FMallocAmount - CachedFreeMemory : 0;
 	DefaultTracker.SetTagAmountInUpdate(FindOrAddTagData(ELLMTag::FMallocUnused), FMallocUnused, true);
 
 	// Determine the UnusedRHI amount by finding the difference between the Platform and Default tracker.
@@ -2165,7 +2200,10 @@ void FLLMGlobals::TickInnerNoLock()
 
 	// Compare memory the platform thinks we have allocated to what we have tracked, including the program memory
 	const int64 PlatformTrackedTotal = PlatformTracker.GetTrackedTotal();
-	MemoryUsagePlatformTotalUntracked = FMath::Max<int64>(0, PlatformProcessMemory - PlatformTrackedTotal);
+	// With a residency measurement applied the total and the tracked sizes are both resident bytes, so a negative
+	// Untracked is an overcount to report, not hide.
+	const int64 MinUntracked = Residency.bResidencyApplied ? MIN_int64 : 0;
+	MemoryUsagePlatformTotalUntracked = FMath::Max<int64>(MinUntracked, PlatformProcessMemory - PlatformTrackedTotal);
 
 	PlatformTracker.SetTagAmountInUpdate(FindOrAddTagData(ELLMTag::PlatformTotal), PlatformProcessMemory, false);
 	PlatformTracker.SetTagAmountInUpdate(FindOrAddTagData(ELLMTag::PlatformUntracked), MemoryUsagePlatformTotalUntracked, false);
@@ -2177,7 +2215,12 @@ void FLLMGlobals::TickInnerNoLock()
 	const int64 ImmediatelyFreeableCachedMemory = UE::Private::GMalloc ? UE::Private::GMalloc->GetImmediatelyFreeableCachedMemorySize() : 0;
 	// we need to subtract diff between total cached free mem and immediately freeable cached memory as it is not accounted anywhere in the LLM and would artificially inflate Untracked.
 	// while any new allocations from that cached, but not immediately freeable memory would be properly accounted by the LLM
-	const int64 DefaultUntracked = FMath::Max<int64>(0, DefaultProcessMemory - TrackedTotal - CachedFreeMemory + ImmediatelyFreeableCachedMemory);
+	// With a residency query, the corrections above changed the Default total this tick; refresh it.
+	if (bHasResidencyQuery)
+	{
+		TrackedTotal = DefaultTracker.GetTrackedTotal();
+	}
+	const int64 DefaultUntracked = FMath::Max<int64>(MinUntracked, DefaultProcessMemory - TrackedTotal - CachedFreeMemory + ImmediatelyFreeableCachedMemory);
 	DefaultTracker.SetTagAmountInUpdate(FindOrAddTagData(ELLMTag::Total), DefaultProcessMemory, false);
 	DefaultTracker.SetTagAmountInUpdate(FindOrAddTagData(ELLMTag::Untracked), DefaultUntracked, false);
 
@@ -2333,7 +2376,7 @@ void FLLMGlobals::PublishDataPerFrame(const TCHAR* LogName)
 void FLLMGlobals::InitializeProgramSize()
 {
 	// On Android we report ProgramSize via AndroidMemoryProbeTick
-	// and on iOS we report ProgramSize via FAppleMemoryProbe::ScanMemory
+	// iOS has no ProgramSize: the resident memory census attributes the same pages
 #if !PLATFORM_ANDROID && !PLATFORM_IOS
 	if (!ProgramSize)
 	{
