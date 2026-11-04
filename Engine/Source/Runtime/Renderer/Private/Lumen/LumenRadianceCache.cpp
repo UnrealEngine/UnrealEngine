@@ -243,10 +243,22 @@ namespace LumenRadianceCache
 		return AtlasRes;
 	}
 
+	// Probe occlusion is accumulated in place, so its atlas needs typed UAV loads. Where two-channel half floats have none
+	// (the web's graphics API has no read-write storage for them), four-channel half floats keep the history
+	EPixelFormat GetProbeOcclusionAtlasFormat()
+	{
+		if (!UE::PixelFormat::HasCapabilities(PF_G16R16F, EPixelFormatCapabilities::TypedUAVLoad)
+			&& UE::PixelFormat::HasCapabilities(PF_FloatRGBA, EPixelFormatCapabilities::TypedUAVLoad))
+		{
+			return PF_FloatRGBA;
+		}
+		return PF_G16R16F;
+	}
+
 	float GetNewDataTemporalWeight(bool bConfigAllowTemporal, bool bPersistentCache)
 	{
-		// PF_G16R16F UAV load support is needed to accumulate probe occlusion
-		const bool bCanUseHistory = bConfigAllowTemporal && bPersistentCache && UE::PixelFormat::HasCapabilities(PF_G16R16F, EPixelFormatCapabilities::TypedUAVLoad);
+		// UAV load support is needed to accumulate probe occlusion
+		const bool bCanUseHistory = bConfigAllowTemporal && bPersistentCache && UE::PixelFormat::HasCapabilities(GetProbeOcclusionAtlasFormat(), EPixelFormatCapabilities::TypedUAVLoad);
 
 		return bCanUseHistory ? 1.0f / FMath::Max(CVarLumenRadianceCacheMaxFramesAccumulated.GetValueOnRenderThread(), 1.0f) : 1.0f;
 	}
@@ -1618,7 +1630,8 @@ void UpdateRadianceCaches(
 				const FIntPoint ProbeOcclusionAtlasSize(RadianceCacheInputs.ProbeAtlasResolutionInProbes * (RadianceCacheInputs.OcclusionProbeResolution + 2));
 
 				if (RadianceCacheState.ProbeOcclusionAtlas.IsValid()
-					&& RadianceCacheState.ProbeOcclusionAtlas->GetDesc().Extent == ProbeOcclusionAtlasSize)
+					&& RadianceCacheState.ProbeOcclusionAtlas->GetDesc().Extent == ProbeOcclusionAtlasSize
+					&& RadianceCacheState.ProbeOcclusionAtlas->GetDesc().Format == LumenRadianceCache::GetProbeOcclusionAtlasFormat())
 				{
 					SetupOutputs.ProbeOcclusionAtlas = GraphBuilder.RegisterExternalTexture(RadianceCacheState.ProbeOcclusionAtlas);
 				}
@@ -1626,7 +1639,7 @@ void UpdateRadianceCaches(
 				{
 					FRDGTextureDesc ProbeOcclusionAtlasDesc = FRDGTextureDesc::Create2D(
 						ProbeOcclusionAtlasSize,
-						PF_G16R16F,
+						LumenRadianceCache::GetProbeOcclusionAtlasFormat(),
 						FClearValueBinding::None,
 						TexCreate_ShaderResource | TexCreate_UAV,
 						1);
