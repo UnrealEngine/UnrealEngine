@@ -23,6 +23,7 @@
 #include "GameFramework/Pawn.h"
 #include "LevelEntity.h"
 #include "PhysicsSceneComponent.h"
+#include "PossessableComponent.h"
 #include "SimulationEntity.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "UObject/Package.h"
@@ -39,6 +40,11 @@ UActorEntitySubsystem* UActorEntitySubsystem::Get(const UObject* WorldContextObj
 {
 	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
 	return World ? World->GetSubsystem<UActorEntitySubsystem>() : nullptr;
+}
+
+TSubclassOf<verse::possessable_component> UActorEntitySubsystem::GetDefaultPossessableComponentClass() const
+{
+	return verse::possessable_component::StaticClass();
 }
 
 void UActorEntitySubsystem::Initialize(FSubsystemCollectionBase& Collection)

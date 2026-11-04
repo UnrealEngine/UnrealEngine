@@ -38,6 +38,8 @@ private:
 	// is not replaced by a new one for the controller.
 	verse::agent* GetAgentForNewController(AController* Controller) const;
 
+	verse::possessable_component* GetOrCreatePossessableComponent() const;
+
 	TWeakObjectPtr<APawn> Pawn;
 	TWeakObjectPtr<verse::possessable_component> PossessableComponent;
 	TWeakObjectPtr<verse::entity> Entity;

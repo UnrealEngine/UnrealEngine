@@ -2,11 +2,14 @@
 
 #include "PossessableComponentBridge.h"
 
+#include "ActorEntitySubsystem.h"
 #include "Agent/VerseAgent.h"
 #include "Entity.h"
 #include "EntityVerseEngineSubsystem.h"
 #include "GameFramework/Pawn.h"
+#include "PossessableComponent.h"
 #include "PossessorComponent.h"
+#include "Templates/SubclassOf.h"
 #include "Utils/ContentScopeRepository.h"
 #include "VerseSimulationSubsystem.h"
 
@@ -21,7 +24,7 @@ void FPossessableComponentBridge::Initialize(TNotNull<UObject*> InObject, TNotNu
 		verse::agent* Agent = GetAgentForNewController(Pawn->GetController());
 		if (Agent)
 		{
-			PossessableComponent = InEntity->GetOrCreateComponentByType<verse::possessable_component>();
+			PossessableComponent = GetOrCreatePossessableComponent();
 			verse::possessor_component* PossessorComponent = Agent->GetOrCreateComponentByType<verse::possessor_component>();
 			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), Pawn.Get());
 			FDecidesContext::Transact([&](FDecidesContext DecidesContext)
@@ -84,7 +87,7 @@ void FPossessableComponentBridge::HandlePawnControllerChanged(APawn* OwnerPawn, 
 		if (verse::agent* NewAgent = GetAgentForNewController(NewController))
 		{
 			ensure(PossessableComponent == nullptr);
-			PossessableComponent = Entity->GetOrCreateComponentByType<verse::possessable_component>();
+			PossessableComponent = GetOrCreatePossessableComponent();
 			verse::possessor_component* PossessorComponent = NewAgent->GetOrCreateComponentByType<verse::possessor_component>();
 			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), OwnerPawn);
 			FDecidesContext::Transact([&](FDecidesContext DecidesContext)
@@ -94,6 +97,20 @@ void FPossessableComponentBridge::HandlePawnControllerChanged(APawn* OwnerPawn, 
 				});
 		}
 	}
+}
+
+verse::possessable_component* FPossessableComponentBridge::GetOrCreatePossessableComponent() const
+{
+	if (verse::possessable_component* ExistingComponent = Entity->GetComponentByType<verse::possessable_component>())
+	{
+		return ExistingComponent;
+	}
+
+	const UActorEntitySubsystem* Subsystem = UActorEntitySubsystem::Get(Pawn.Get());
+	const TSubclassOf<verse::possessable_component> ComponentClass = Subsystem
+		? Subsystem->GetDefaultPossessableComponentClass()
+		: TSubclassOf<verse::possessable_component>(verse::possessable_component::StaticClass());
+	return CastChecked<verse::possessable_component>(Entity->GetOrCreateComponentByType(ComponentClass), ECastCheckedType::NullAllowed);
 }
 
 verse::agent* FPossessableComponentBridge::GetAgentForNewController(AController* Controller) const

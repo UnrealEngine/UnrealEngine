@@ -5,6 +5,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "ActorEntityBridge.h"
 #include "Engine/World.h"
+#include "Templates/SubclassOf.h"
 
 #include "ActorEntitySubsystem.generated.h"
 
@@ -20,6 +21,7 @@ namespace verse
 {
 	class component;
 	class entity;
+	class possessable_component;
 	class simulation_entity;
 }
 
@@ -116,6 +118,9 @@ public:
 
 	/** Origin a transform bridge uses for the actor when neither its entity nor the entity's prefab selects one. Read when the bridge binds. */
 	ACTORENTITY_API virtual Etransform_bridge_origin GetDefaultTransformOrigin(TNotNull<const AActor*> Actor) const;
+
+	/** Component created by pawn bridges when their entity has no possessable component. */
+	ACTORENTITY_API virtual TSubclassOf<verse::possessable_component> GetDefaultPossessableComponentClass() const;
 
 	struct FBridgeMappingInfo
 	{
