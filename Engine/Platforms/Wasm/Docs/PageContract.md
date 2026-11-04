@@ -56,7 +56,8 @@ filtered by `ue-query-args`; split as a shell splits: double quotes group words 
 worker answers range reads before a file is in), `?blob=0` (load the game script by URL), `?gpucheck=1`, `?compat=1` (a
 compatibility report instead of the game), `?tier=desktop|mobile`, `?sp=NN`, `?tab=browser` (Tab moves the focus as usual),
 `?bench=<kind>` (loads a project-staged `wasm-bench.js`), `?prewarm=0` (the page makes no GPU device of its own: see
-the `ue-webgpu-device` event), `?prewarm=device` (the device without the prewarm pack), `?prewarm=capture` (records the
+the `ue-webgpu-device` event), `?prewarm=device` (the device without the prewarm pack), `?prewarm_return=full|urgent|none` (how much of the pack a return visit
+replays; default all of it, with the in-flight cap kept after the engine takes the device), `?prewarm=capture` (records the
 engine's GPU creation calls for `Build/Tools/web/prewarm_pack.py`; `?prewarm_capture_s=` seconds after ready, default 8), `?debug=1` (an overlay with frame rate and worst frame,
 cover state, load marks, wasm memory, the last engine lines and the service worker's `/__sw` state; Ctrl+Alt+D toggles it).
 Crash stacks: `Build/Tools/deploy/symbolize.py --symbols <archive>/Wasm-Debug/.../<Game>.js.symbols <report>`.

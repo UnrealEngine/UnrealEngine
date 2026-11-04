@@ -248,7 +248,32 @@
     return twin;
   }
 
-  async function replay(pack, dev) {
+  // A pipeline the RHI cannot wait for while it compiles (prewarm_pack.py urgent: keep the two in step): compute (a dispatch is
+  // never skipped), or render that writes depth or stencil (made synchronously at its draw)
+  function urgent(p) {
+    if (p.kind === 'compute') return true;
+    const ds = (p.desc && p.desc.depthStencil) || {};
+    if (ds.depthWriteEnabled) return true;
+    const writeMask = ds.stencilWriteMask === undefined ? 0xFFFFFFFF : ds.stencilWriteMask;
+    return writeMask !== 0 && ['stencilFront', 'stencilBack'].some((face) => {
+      const ops = ds[face] || {};
+      return ['failOp', 'depthFailOp', 'passOp'].some((k) => (ops[k] || 'keep') !== 'keep');
+    });
+  }
+
+  // Return visits: once a load with this pack reached ready, the browser's caches hold most of its work. Each shader module
+  // then comes from the cache unparsed, so a pipeline the cache misses parses its WGSL again inside its compile, and many such
+  // compiles at once cost the browser's GPU process about twice the CPU each; a return visit keeps the in-flight cap after the
+  // engine takes the device instead of releasing everything at once. ?prewarm_return=full|urgent|none picks what it replays
+  const visitKey = (pack) => 'ue-prewarm:' + pack.format + ':' + pack.stamp;
+  function visitOf(pack) {
+    const asked = query.get('prewarm_return');
+    let seen = false;
+    try { seen = !!localStorage.getItem(visitKey(pack)); } catch (e) { seen = false; }
+    return { seen, replay: ['full', 'urgent', 'none'].includes(asked) ? asked : 'full' };
+  }
+
+  async function replay(pack, dev, visit) {
     const budget = (pack.module_kb_per_frame || 128) * 1024;
     let spent = 0;
     for (const m of pack.modules || []) {
@@ -266,6 +291,7 @@
     const canvas = navigator.gpu.getPreferredCanvasFormat();
     const queue = [];
     for (const p of pack.pipelines || []) {
+      if (visit.replay === 'none' || (visit.replay === 'urgent' && !urgent(p))) continue;
       queue.push({ id: p.id, kind: p.kind, desc: p.desc });
       const twin = twinOf(p.desc, pack.canvas_format, canvas);
       if (twin) { queue.push({ id: p.id + 't', kind: p.kind, desc: twin }); progress.twins++; }
@@ -273,7 +299,7 @@
     const inFlight = new Set();
     const cap = pack.in_flight || 16;
     while ((queue.length || inFlight.size) && !dropped) {
-      while (queue.length && inFlight.size < (taken ? Infinity : cap) && !dropped) {
+      while (queue.length && inFlight.size < (taken && !visit.seen ? Infinity : cap) && !dropped) {
         const p = queue.shift();
         const kind = p.kind === 'compute' ? 'compute' : 'render';
         let desc;
@@ -363,11 +389,14 @@
     if (mode === 'capture') captureOn(dev);
     if (pack) {
       lookupOn(dev);
-      say('replay', { tier, modules: (pack.modules || []).length, pipelines: (pack.pipelines || []).length, in_flight: pack.in_flight || 16 });
-      replay(pack, dev).catch((e) => say('replay_failed', { error: String(e && e.message || e) }));   // not awaited: the engine may take the device first
+      const visit = visitOf(pack);
+      say('replay', { tier, modules: (pack.modules || []).length, pipelines: (pack.pipelines || []).length, in_flight: pack.in_flight || 16,
+        return_visit: visit.seen, replay: visit.replay });
+      replay(pack, dev, visit).catch((e) => say('replay_failed', { error: String(e && e.message || e) }));   // not awaited: the engine may take the device first
       window.addEventListener('ue-ready', () => {
         marks.ready = now();
         say('ready', summary('ready'));
+        try { localStorage.setItem(visitKey(pack), String(Date.now())); } catch (e) { /* a private window: every visit replays it all */ }
         // 10 s after ready the maps go: later creations go to the browser unchanged
         setTimeout(() => drop('ready + 10 s'), 10000);
       }, { once: true });
