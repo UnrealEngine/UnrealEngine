@@ -177,7 +177,8 @@ void EnumerateTextureAccess(FRDGParameterStruct PassParameters, ERDGPassFlags Pa
 				Range.MipIndex = RenderTarget.GetMipIndex();
 				Range.NumMips = 1;
 
-				if (RenderTarget.GetArraySlice() != -1)
+				// A volume texture has a single array slice: its render target slice selects a depth slice within it
+				if (RenderTarget.GetArraySlice() != -1 && !Texture->Desc.IsTexture3D())
 				{
 					Range.ArraySlice = RenderTarget.GetArraySlice();
 					Range.NumArraySlices = 1;
