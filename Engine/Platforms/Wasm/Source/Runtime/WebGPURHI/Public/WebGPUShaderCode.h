@@ -5,7 +5,8 @@
 //
 // Layout: FWebGPUShaderHeader, NumBindings x FWebGPUShaderBinding, NumVertexInputs x FWebGPUVertexInput, the entry point
 // (EntryPointLength bytes, no terminator), the WGSL text (CodeLength bytes, no terminator), the serialized FShaderResourceTable
-// (ResourceTableLength bytes; empty for hand-written test shaders).
+// (ResourceTableLength bytes; empty for hand-written test shaders). A compute shader with Pad[2] == 2 has a second container
+// right after that, the same shader gathered down to Pad[1] storage buffers per stage, for devices with fewer than 16.
 
 #pragma once
 

@@ -646,6 +646,11 @@ namespace
 		{
 			Gaps = TEXT(" -WebGPUNoPageDevice;");
 		}
+		else if (FCString::Strifind(FCommandLine::Get(), TEXT("WebGPUMaxStorageBuffersPerStage=")))
+		{
+			// the page's device has the adapter's storage buffer limit, not the one this test option asks for
+			Gaps = TEXT(" -WebGPUMaxStorageBuffersPerStage;");
+		}
 		else if (!(Device = emscripten_webgpu_get_device()))
 		{
 			Gaps = TEXT(" it could not be imported;");
@@ -903,6 +908,15 @@ void FWebGPUDynamicRHI::Init()
 			WGPULimits Required = WGPU_LIMITS_INIT;
 			Required.maxSampledTexturesPerShaderStage = AdapterLimits.maxSampledTexturesPerShaderStage;
 			Required.maxStorageBuffersPerShaderStage = AdapterLimits.maxStorageBuffersPerShaderStage;
+			// -WebGPUMaxStorageBuffersPerStage=N asks for at most N (at least WebGPU's default 8): a desktop adapter then runs as one
+			// that reports N, e.g. 10 like Chrome on an Apple GPU (Dawn's Metal backend)
+			uint32 MaxStorageBuffers = 0;
+			if (FParse::Value(FCommandLine::Get(), TEXT("WebGPUMaxStorageBuffersPerStage="), MaxStorageBuffers) && MaxStorageBuffers != 0)
+			{
+				Required.maxStorageBuffersPerShaderStage = FMath::Clamp<uint32>(MaxStorageBuffers, 8u, AdapterLimits.maxStorageBuffersPerShaderStage);
+				UE_LOGF(LogWebGPU, Display, "-WebGPUMaxStorageBuffersPerStage: asking for %u storage buffers per stage (the adapter has %u)",
+					Required.maxStorageBuffersPerShaderStage, AdapterLimits.maxStorageBuffersPerShaderStage);
+			}
 			Required.maxColorAttachments = AdapterLimits.maxColorAttachments;
 			Required.maxBufferSize = AdapterLimits.maxBufferSize;
 			Required.maxStorageBufferBindingSize = AdapterLimits.maxStorageBufferBindingSize;
@@ -974,7 +988,8 @@ void FWebGPUDynamicRHI::Init()
 						Short += FString::Printf(TEXT(" %s %u < %u;"), What, Have, Want);
 					}
 				};
-				Need(L.maxStorageBuffersPerShaderStage, 14, TEXT("storage buffers (InstanceCullBuildInstanceIdBufferCS, LightGridInjectionCS)"));
+				// The mobile tier's compute shaders over 10 carry a gathered variant (ShaderFormatWGSL), so 10 is enough
+				Need(L.maxStorageBuffersPerShaderStage, 10, TEXT("storage buffers (InstanceCullBuildInstanceIdBufferCS, LightGridInjectionCS)"));
 				Need(L.maxSampledTexturesPerShaderStage, 20, TEXT("sampled textures (mobile base pass of materials with many textures)"));
 				Need(L.maxComputeWorkgroupStorageSize, 32768, TEXT("workgroup storage (Histogram_MainCS)"));
 				Need(L.maxComputeInvocationsPerWorkgroup, 512, TEXT("invocations (ClearCS on large buffers, BitonicSort)"));
