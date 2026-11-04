@@ -75,6 +75,12 @@ private:
 	void InitDelegates(UNiagaraParameterCollection* ParentCollection);
 	void ResetDelegates(UNiagaraParameterCollection* ParentCollection);
 
+	/**
+	 * Reports, without repairing, this instance having stopped tracking its source material parameter collection. The stale instance
+	 * check always runs; the per value comparison needs fx.Niagara.ParameterCollection.ValidateMaterialCollectionValues.
+	 */
+	void ValidateSourceMaterialCollection(UWorld* World);
+
 	UPROPERTY()
 	FNiagaraParameterStore ParameterStorage;
 
@@ -87,6 +93,10 @@ private:
 
 	FDelegateHandle ScalarParamUpdateDelegate;
 	FDelegateHandle VectorParamUpdateDelegate;
+
+	/** Rate limiting latches for ValidateSourceMaterialCollection, so a persistent fault warns once instead of every tick. */
+	bool bReportedStaleMaterialCollectionInstance = false;
+	bool bMaterialCollectionValuesDiverged = false;
 #if WITH_EDITOR
 	FDelegateHandle ParentCollectionChangedDelegate;
 	FDelegateHandle MaterialCollectionChangedDelegate;

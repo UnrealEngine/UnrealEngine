@@ -13,9 +13,11 @@
 #include "Cooker/CookDependencyContext.h"
 #include "Cooker/CookEvents.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Misc/AssetRegistryInterface.h"
+#include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "NiagaraCompileHash.h"
 #include "NiagaraConstants.h"
@@ -23,8 +25,22 @@
 #include "NiagaraParameters.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraParameterCollection)
+
+namespace NiagaraParameterCollectionPrivate
+{
+	static bool GValidateMaterialCollectionValues = false;
+	static FAutoConsoleVariableRef CVarValidateMaterialCollectionValues(
+		TEXT("fx.Niagara.ParameterCollection.ValidateMaterialCollectionValues"),
+		GValidateMaterialCollectionValues,
+		TEXT("When enabled every Niagara parameter collection instance sourced from a material parameter collection compares each\n")
+		TEXT("mirrored parameter against the MPC every tick and warns when they diverge, catching updates that were never pushed down.\n")
+		TEXT("Costs an MPC read and a name lookup per mirrored parameter per tick, so this is a diagnostic rather than an always on check."),
+		ECVF_Default
+	);
+}
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -138,6 +154,8 @@ void UNiagaraParameterCollectionInstance::Bind(UWorld* World)
 #endif
 
 		SourceMaterialCollectionInstance = World->GetParameterCollectionInstance(MaterialCollection);
+		bReportedStaleMaterialCollectionInstance = false;
+		bMaterialCollectionValuesDiverged = false;
 
 		if (SourceMaterialCollectionInstance)
 		{
@@ -291,6 +309,93 @@ void UNiagaraParameterCollectionInstance::ResetDelegates(UNiagaraParameterCollec
 #endif
 }
 
+void UNiagaraParameterCollectionInstance::ValidateSourceMaterialCollection(UWorld* World)
+{
+	const UMaterialParameterCollection* MaterialCollection = Collection ? Collection->GetSourceCollection() : nullptr;
+	if (!World || !MaterialCollection || !SourceMaterialCollectionInstance)
+	{
+		return;
+	}
+
+	// Bind() subscribes to one UMaterialParameterCollectionInstance and only re-resolves when the asset changes, so a world that replaced the instance (UWorld::CreateParameterCollectionInstance) leaves us on a dead delegate with no other symptom.
+	UMaterialParameterCollectionInstance* WorldInstance = World->GetParameterCollectionInstance(MaterialCollection);
+	if (WorldInstance != SourceMaterialCollectionInstance)
+	{
+		if (!bReportedStaleMaterialCollectionInstance)
+		{
+			bReportedStaleMaterialCollectionInstance = true;
+			UE_LOGF(LogNiagara, Warning, "Niagara parameter collection '%ls' is bound to a stale instance of material parameter collection '%ls' and will no longer receive updates from it. Bound instance '%ls', world instance '%ls'.",
+				*GetPathNameSafe(Collection),
+				*GetPathNameSafe(MaterialCollection),
+				*GetPathNameSafe(SourceMaterialCollectionInstance),
+				*GetPathNameSafe(WorldInstance));
+		}
+		return;
+	}
+
+	if (!NiagaraParameterCollectionPrivate::GValidateMaterialCollectionValues)
+	{
+		return;
+	}
+
+	TArray<TPair<FName, float>> ScalarParameters;
+	TArray<TPair<FName, FLinearColor>> VectorParameters;
+	BuildCollectionValues(*MaterialCollection, *SourceMaterialCollectionInstance, ScalarParameters, VectorParameters);
+
+	FNameBuilder VariableName;
+	VariableName << Collection->GetFullNamespaceName();
+	const int32 NamespaceLength = VariableName.Len();
+
+	// A value read back from the store went through the same memcpy as the MPC value it mirrors, so any difference at all is a lost update.
+	TStringBuilder<1024> Divergences;
+
+	for (const TPair<FName, float>& ScalarParameter : ScalarParameters)
+	{
+		VariableName.RemoveSuffix(VariableName.Len() - NamespaceLength);
+		VariableName << ScalarParameter.Key;
+		const FName VariableFName = *VariableName;
+
+		const FNiagaraVariableBase StoredParameter(FNiagaraTypeDefinition::GetFloatDef(), VariableFName);
+		const float StoredValue = ParameterStorage.GetParameterValueOrDefault(StoredParameter, ScalarParameter.Value);
+		if (StoredValue != ScalarParameter.Value)
+		{
+			Divergences.Appendf(TEXT("\n    %s: Niagara %f, material %f"), *VariableName, StoredValue, ScalarParameter.Value);
+		}
+	}
+
+	for (const TPair<FName, FLinearColor>& VectorParameter : VectorParameters)
+	{
+		VariableName.RemoveSuffix(VariableName.Len() - NamespaceLength);
+		VariableName << VectorParameter.Key;
+		const FName VariableFName = *VariableName;
+
+		const FNiagaraVariableBase StoredParameter(FNiagaraTypeDefinition::GetColorDef(), VariableFName);
+		const FLinearColor StoredValue = ParameterStorage.GetParameterValueOrDefault(StoredParameter, VectorParameter.Value);
+		if (StoredValue != VectorParameter.Value)
+		{
+			Divergences.Appendf(TEXT("\n    %s: Niagara %s, material %s"), *VariableName, *StoredValue.ToString(), *VectorParameter.Value.ToString());
+		}
+	}
+
+	const bool bDiverged = Divergences.Len() > 0;
+	if (bDiverged)
+	{
+		// Warn on the tick a divergence appears and drop to Verbose while it persists, otherwise one lost update spams every frame.
+		if (bMaterialCollectionValuesDiverged)
+		{
+			UE_LOGF(LogNiagara, Verbose, "Niagara parameter collection '%ls' still diverges from material parameter collection '%ls':%ls",
+				*GetPathNameSafe(Collection), *GetPathNameSafe(MaterialCollection), *Divergences);
+		}
+		else
+		{
+			UE_LOGF(LogNiagara, Warning, "Niagara parameter collection '%ls' diverged from material parameter collection '%ls'; updates were not pushed down:%ls",
+				*GetPathNameSafe(Collection), *GetPathNameSafe(MaterialCollection), *Divergences);
+		}
+	}
+
+	bMaterialCollectionValuesDiverged = bDiverged;
+}
+
 void UNiagaraParameterCollectionInstance::Tick(UWorld* World)
 {
 	{
@@ -326,6 +431,8 @@ void UNiagaraParameterCollectionInstance::Tick(UWorld* World)
 
 	//Push our parameter changes to any bound stores.
 	ParameterStorage.Tick();
+
+	ValidateSourceMaterialCollection(World);
 }
 
 void UNiagaraParameterCollectionInstance::SyncWithCollection()
