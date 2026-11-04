@@ -56,6 +56,9 @@ static const FName NAME_SF_WEBGPU_SM5(TEXT("SF_WEBGPU_SM5"));
 // translation); ...0D: Tint writes a struct's leading padding as one sized member and gives internal declarations short
 // names (--short-internal-names)
 static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A00000000D");
+// Change to recompile every SF_WEBGPU_ES3_1 shader (and only those); ...01: the mobile tier's compute shaders over 8 or 10
+// storage buffers carry a gathered variant for devices with fewer than 16 per stage (Chrome on Apple GPUs has 10)
+static const FGuid UE_SHADER_WGSL_ES31_VER = FGuid("D3A57B19-6E2C-4F80-9B14-7C0E5A000001");
 // Change to recompile every SF_WEBGPU_SM5 shader (and only those); ...04: dual-source blending slots; ...05: as ES3_1's ...07;
 // ...06: as ES3_1's ...08; ...07: as ES3_1's ...09;
 // ...08: PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS follows CFLAG_WaveOperations (wave helpers on); ...09: as ES3_1's ...0C; ...0A: as ES3_1's ...0D
@@ -3438,6 +3441,65 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	// cannot (the copies would split its render pass), nor a shader with too few such arrays: the RHI then skips the stage and
 	// says so, and the warning below names it in the cook log.
 	constexpr int32 MaxStageStorageBuffers = 16;
+	// Devices with fewer (Chrome on Apple GPUs: Dawn's Metal backend reports 10; WebGPU's default is 8): the mobile tier's
+	// compute shaders over such a limit also carry a variant that gathers down to it, after its container
+	// (FWebGPUShaderHeader::Pad[2] == 2), and the RHI takes it only on such a device, so the devices with 16 keep the code above
+	constexpr int32 LowStageStorageBuffers[] = { 8, 10 };
+	FString LowWgsl;
+	TArray<FWebGPUShaderBinding> LowTable;
+	int32 LowBudget = 0;
+	// The desktop tier needs 16 storage buffers per stage (WebGPUDevice.cpp), so only the mobile tier's shaders carry the variant
+	const bool bLowLimitTier = Input.ShaderFormat != NAME_SF_WEBGPU_SM5;
+	if (Frequency == SF_Compute && bLowLimitTier)
+	{
+		FString LowWhy;
+		int32 Covered = MaxStageStorageBuffers;   // the fewest storage buffers per stage a device may have and run this stage
+		for (const int32 Budget : LowStageStorageBuffers)
+		{
+			FString Gathered = Wgsl;
+			TArray<FWebGPUShaderBinding> GatheredTable = Table;
+			FString Why;
+			const int32 NumGathered = WGSL::GatherReadOnlyStorageBuffers(Gathered, GatheredTable, Budget, Why);
+			if (NumGathered == 0)
+			{
+				Covered = Budget;   // within this budget, so within the larger ones
+				break;
+			}
+			FString Error;
+			if (NumGathered > 0)
+			{
+				WGSL::FlattenDeepExpressions(Gathered);
+				if (WGSL::ValidateWgsl(Gathered, Error, WGSL::TintTimeoutFor(Input), Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
+				{
+					LowWgsl = MoveTemp(Gathered);
+					LowTable = MoveTemp(GatheredTable);
+					LowBudget = Covered = Budget;
+					Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("warning: WGSL: a variant for devices with %d to 15 storage buffers per stage: %s"), Budget, *Why)));
+					break;
+				}
+				if (WGSL::GTintUnavailable)
+				{
+					Output.Errors.Add(FShaderCompilerError(*Error));   // not a result to cache: the compile fails
+					return 0;
+				}
+				Why = TEXT("gathering the read-only storage buffers broke the shader: ") + Error.Left(400);
+			}
+			LowWhy = MoveTemp(Why);
+		}
+		if (Covered > LowStageStorageBuffers[0])
+		{
+			Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("warning: WGSL: the RHI skips this stage on devices with fewer than %d storage buffers per stage: %s"),
+				Covered, *LowWhy)));
+		}
+	}
+	else if (Frequency != SF_Compute && bLowLimitTier)
+	{
+		const int32 NumStorage = Table.FilterByPredicate([](const FWebGPUShaderBinding& B) { return B.Kind == EWebGPUBindingKind::StorageBuffer || B.Kind == EWebGPUBindingKind::StorageBufferRead; }).Num();
+		if (NumStorage > LowStageStorageBuffers[0] && NumStorage <= MaxStageStorageBuffers)
+		{
+			Output.Errors.Add(FShaderCompilerError(*FString::Printf(TEXT("warning: WGSL: the RHI skips this stage on devices with fewer than %d storage buffers per stage: a draw stage cannot gather"), NumStorage)));
+		}
+	}
 	{
 		FString Gathered = Wgsl;
 		TArray<FWebGPUShaderBinding> GatheredTable = Table;
@@ -3475,6 +3537,20 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 		Ar << ResourceTable;
 	}
 	// The minified text, when Tint accepts it (WEBGPU_WGSL_MINIFY=0 keeps Tint's text for debugging)
+	if (WGSL::MinifyEnabled() && LowBudget > 0)
+	{
+		FString Small = WGSL::Minify(LowWgsl);
+		FString MinifyError;
+		if (WGSL::ValidateWgsl(Small, MinifyError, 0.0, Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
+		{
+			LowWgsl = MoveTemp(Small);
+		}
+		else if (WGSL::GTintUnavailable)
+		{
+			Output.Errors.Add(FShaderCompilerError(*MinifyError));   // not a result to cache: the compile fails
+			return 0;
+		}
+	}
 	if (WGSL::MinifyEnabled())
 	{
 		FString Small = WGSL::Minify(Wgsl);
@@ -3517,6 +3593,28 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 			}
 		}
 	}
+	// The low-limit variant gets the same rewrite (it was captured before the main module's)
+	if (LowBudget > 0)
+	{
+		FString NoIntMin = LowWgsl;
+		if (WGSL::AvoidIntMinLiteral(NoIntMin))
+		{
+			FString IntMinError;
+			if (WGSL::ValidateWgsl(NoIntMin, IntMinError, 0.0, Input.ShaderFormat == NAME_SF_WEBGPU_SM5))
+			{
+				LowWgsl = MoveTemp(NoIntMin);
+			}
+			else if (WGSL::GTintUnavailable)
+			{
+				Output.Errors.Add(FShaderCompilerError(*IntMinError));   // as the minify above: not a result to cache
+				return 0;
+			}
+			else
+			{
+				UE_LOG(LogTemp, Warning, TEXT("WGSL: %s's low-limit variant keeps its -2147483648 literal (Safari cannot compile it): %s"), *Input.GenerateShaderName(), *IntMinError.Left(300));
+			}
+		}
+	}
 	if (Input.DumpDebugInfoEnabled())
 	{
 		// The text the container holds (flattened and minified); Output.wgsl is Tint's text before both
@@ -3527,6 +3625,16 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	const TArray<uint8> Container = WebGPUWriteShaderCode(WGSL::StageOf(Frequency), Table, VertexInputs,
 		FAnsiStringView(EntryUtf8.Get(), EntryUtf8.Length()), FAnsiStringView(WgslUtf8.Get(), WgslUtf8.Length()), WorkgroupSize, ResourceTableBytes);
 	Output.ShaderCode.GetWriteAccess().Append(Container);
+	if (LowBudget > 0)
+	{
+		// FWebGPUShaderHeader::Pad[2] == 2: the low-limit variant's container follows, gathered down to Pad[1] storage buffers
+		const FTCHARToUTF8 LowUtf8(*LowWgsl);
+		const TArray<uint8> LowContainer = WebGPUWriteShaderCode(WGSL::StageOf(Frequency), LowTable, VertexInputs,
+			FAnsiStringView(EntryUtf8.Get(), EntryUtf8.Length()), FAnsiStringView(LowUtf8.Get(), LowUtf8.Length()), WorkgroupSize, ResourceTableBytes);
+		Output.ShaderCode.GetWriteAccess().Append(LowContainer);
+		Output.ShaderCode.GetWriteAccess()[offsetof(FWebGPUShaderHeader, Pad) + 1] = uint8(LowBudget);
+		Output.ShaderCode.GetWriteAccess()[offsetof(FWebGPUShaderHeader, Pad) + 2] = 2;
+	}
 	if (Frequency == SF_Pixel)
 	{
 		// FWebGPUShaderHeader::Pad[1]: the color targets the pixel shader writes (WebGPU rejects a written-to target without one)
@@ -3657,7 +3765,7 @@ public:
 				const FMD5Hash Hash = FMD5Hash::HashFile(*Tint);
 				return Hash.IsValid() ? GetTypeHash(LexToString(Hash)) : 0u;
 			}();
-			return HashCombine(Version, ES31TintStamp);
+			return HashCombine(HashCombine(Version, ES31TintStamp), GetTypeHash(UE_SHADER_WGSL_ES31_VER));
 		}
 		// SM5 is keyed apart: its own version, the sweep directory (a sweep never reads shaders compiled without one
 		// from the DDC), and its Tint (a new Tint recompiles every SM5 shader; ES3_1 keeps its keys). By the Tint's

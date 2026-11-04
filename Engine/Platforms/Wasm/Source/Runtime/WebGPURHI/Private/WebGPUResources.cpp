@@ -989,6 +989,33 @@ bool FWebGPUShaderData::Init(TConstArrayView<uint8> InCode, const TCHAR* StageNa
 		return false;
 	}
 	EntryPoint = FAnsiString(View.EntryPoint);
+	// ShaderFormatWGSL's low-limit variant (Pad[2] == 2): a compute shader over the device's per-stage storage buffer limit (10
+	// on Chrome with an Apple GPU) takes the container after this one, which gathers down to Pad[1] storage buffers
+	const uint32 Limit = GWebGPU.Limits.maxStorageBuffersPerShaderStage;
+	uint32 NumStorage = 0;
+	for (const FWebGPUShaderBinding& Binding : View.Bindings)
+	{
+		NumStorage += Binding.Kind == EWebGPUBindingKind::StorageBuffer || Binding.Kind == EWebGPUBindingKind::StorageBufferRead
+			|| Binding.Kind == EWebGPUBindingKind::StorageBufferGather ? 1 : 0;
+	}
+	if (Limit != 0 && NumStorage > Limit)
+	{
+		const uint32 Budget = View.Header->Stage == EWebGPUShaderStage::Compute && View.Header->Pad[2] == 2 ? View.Header->Pad[1] : 0;
+		const int32 End = int32(View.ResourceTable.GetData() + View.ResourceTable.Num() - Code.GetData());
+		FWebGPUShaderCodeView Low;
+		if (Budget != 0 && Limit >= Budget && Low.Parse(TConstArrayView<uint8>(Code).Mid(End)) && Low.Header->Stage == EWebGPUShaderStage::Compute)
+		{
+			View = Low;
+			UE_LOGF(LogWebGPU, Display, "%hs: %u storage buffers, the device allows %u: using its variant gathered down to %u", *EntryPoint,
+				NumStorage, Limit, Budget);
+		}
+		else
+		{
+			// its draws or dispatches are skipped (WebGPUBindGroups.cpp BuildStageGroup); said here once, when it is created
+			UE_LOGF(LogWebGPU, Warning, "%ls shader %hs binds %u storage buffers, the device allows %u%ls: it will be skipped", StageName, *EntryPoint,
+				NumStorage, Limit, Budget != 0 ? *FString::Printf(TEXT(" (its variant needs %u)"), Budget) : TEXT(""));
+		}
+	}
 	if (View.Header->Pad[0] == 1)
 	{
 		// ShaderFormatWGSL could not translate this shader and compiled an empty stub (P4.6 sweep)
