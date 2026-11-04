@@ -101,7 +101,6 @@ namespace LowLevelTasks
 	class FScheduler final : public FSchedulerTls
 	{
 		UE_NONCOPYABLE(FScheduler);
-		static constexpr uint32 WorkerSpinCycles = 53;
 
 		static CORE_API FScheduler Singleton;
 

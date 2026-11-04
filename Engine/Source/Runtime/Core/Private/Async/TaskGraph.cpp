@@ -120,6 +120,20 @@ static FAutoConsoleVariableRef CVarGameThreadBoostWorkerThreadPriorityLevel(
 	TEXT("Takes an EThreadPriority value. Workers temporarily raise their OS thread priority to this level while executing a task dequeued from the game-thread local queue. TPri_Num (default) disables.")
 );
 
+// A spinning worker takes CPU from the other processes of a host, so hosts that run many servers can set this to 0.
+// Workers read the atomic copy, because the CVar can change while they wait.
+CORE_API std::atomic<int32> GTaskGraphWorkerSpinCycles = 53;
+static int32 GTaskGraphWorkerSpinCyclesCVar = 53;
+static FAutoConsoleVariableRef CVarTaskGraphWorkerSpinCycles(
+	TEXT("TaskGraph.WorkerSpinCycles"),
+	GTaskGraphWorkerSpinCyclesCVar,
+	TEXT("How many times an idle worker spins for its wait cycles before it sleeps. 0 sleeps at once. Takes effect at the next wait."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+	{
+		GTaskGraphWorkerSpinCycles.store(FMath::Max(GTaskGraphWorkerSpinCyclesCVar, 0), std::memory_order_relaxed);
+	})
+);
+
 CORE_API float GTaskGraphOversubscriptionRatio = 2.0f;
 static FAutoConsoleVariableRef CVarTaskOversubscriptionRatio(
 	TEXT("TaskGraph.OversubscriptionRatio"),
