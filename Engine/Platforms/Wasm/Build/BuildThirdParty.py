@@ -1,7 +1,7 @@
 """Build the third-party libraries the Wasm targets link with the pinned emsdk.
 
 Usage: python Engine/Platforms/Wasm/Build/BuildThirdParty.py [--emsdk <emsdk folder>] [--arch wasm32|wasm64] [lib ...]
-Outputs: Engine/Platforms/Wasm/Build/ThirdParty/<lib>/<arch>/lib<lib>.a. Every library is compiled with -pthread (shared
+Outputs: Engine/Platforms/Wasm/Build/ThirdParty/<lib>/<arch>/lib<lib>.a (RadAudio: the SDK's own Lib folder). Every library is compiled with -pthread (shared
 memory: a library without it fails the link) and -O3. Emscripten ports (zlib, ogg, vorbis) are prebuilt with embuilder so
 their headers and archives are in the sysroot before UBT compiles.
 """
@@ -57,7 +57,7 @@ def prefix_maps(emsdk: Path) -> list[str]:
 
 
 def build_c_library(name: str, sources: list[Path], includes: list[Path], defines: list[str], arch: str, env: dict, emsdk: Path,
-                    base_flags: list[str] | None = None, out_name: str | None = None) -> Path:
+                    base_flags: list[str] | None = None, out_name: str | None = None, library: Path | None = None) -> Path:
     obj_dir = OUT / name / arch / "obj"
     obj_dir.mkdir(parents=True, exist_ok=True)
     emcc = str(emsdk / "upstream" / "emscripten" / "emcc.exe")
@@ -69,7 +69,7 @@ def build_c_library(name: str, sources: list[Path], includes: list[Path], define
         run([emcc, "-c", str(source), "-o", str(obj)] + flags + [f"-I{p}" for p in includes] + [d if d.startswith("-") else f"-D{d}" for d in defines]
             + prefix_maps(emsdk), env)
         objects.append(str(obj))
-    library = OUT / name / arch / f"lib{out_name or name}.a"
+    library = library or OUT / name / arch / f"lib{out_name or name}.a"
     if library.exists():
         library.unlink()
     run([emar, "rcs", str(library)] + objects, env)
@@ -147,6 +147,23 @@ def binka(arch: str, env: dict, emsdk: Path) -> Path:
                            + (["__RAD64__", "__RAD64REGS__"] if arch == "wasm64" else []), arch, env, emsdk)
 
 
+def radaudio(arch: str, env: dict, emsdk: Path) -> Path:
+    """The RAD Audio decoder and its RADA container from the engine's SDK source (BuildAppleLibs.command's decoder list and
+    defines). wasm takes the SDK's scalar paths (its SSE and NEON kernels need __RADX86__ or __RADNEON__, and DO_BUILD_* is
+    left unset). The SDK's source has no radaudio_interleave.c; radaudio_interleave_scalar.c provides RadAudioInterleave,
+    which rada_decode.cpp calls. The archive goes to SDK/Lib beside the other platforms' libraries, as
+    libradaudio_decoder_<arch>.a, the name RadAudioDecoder_Wasm.Build.cs links"""
+    root = ENGINE / "Source" / "Runtime" / "RadAudioCodec" / "SDK"
+    sources = [root / "Src" / "RadAudio" / n for n in ("radaudio_decoder.c", "radaudio_mdct.cpp", "radaudio_interleave_scalar.c")]
+    sources.append(root / "Src" / "RadA" / "rada_decode.cpp")
+    return build_c_library("RadAudio", sources, [root / "Include", root / "Src" / "RadAudio"],
+                           ["NDEBUG", "USING_EGT", "__RADINSTATICLIB__", "RADAUDIO_WRAP=UERA", "RADA_WRAP=UERA", "-ffp-contract=off",
+                            "-fno-exceptions", "-fno-rtti", "-fno-strict-aliasing"]
+                           # egttypes.h takes every __EMSCRIPTEN__ target as 32-bit (as BinkAudio)
+                           + (["__RAD64__", "__RAD64REGS__"] if arch == "wasm64" else []), arch, env, emsdk,
+                           library=root / "Lib" / f"libradaudio_decoder_{arch}.a")
+
+
 def freetype(arch: str, env: dict, emsdk: Path) -> Path:
     """FreeType 2.14.1 (the engine's copy) with CMake's source list, no bzip2/PNG/HarfBuzz/Brotli; zlib from the port"""
     root = THIRD_PARTY / "FreeType2" / "FreeType2-2.14.1"
@@ -222,7 +239,7 @@ def oodle_net_stub(arch: str, env: dict, emsdk: Path) -> Path:
     return build_c_library("OodleNetStub", [HERE / "ThirdPartySource" / "OodleNetStub" / "OodleNetStubWasm.cpp"], [include], [], arch, env, emsdk)
 
 
-LIBRARIES = {"ports": ports, "BLAKE3": blake3, "emdawnwebgpu": emdawnwebgpu,"OodleStub": oodle_stub, "OodleData": oodle_data, "OodleNetStub": oodle_net_stub, "BinkAudio": binka, "FreeType2": freetype, "libPNG": libpng, "libOpus": libopus, "zlib": zlib}
+LIBRARIES = {"ports": ports, "BLAKE3": blake3, "emdawnwebgpu": emdawnwebgpu,"OodleStub": oodle_stub, "OodleData": oodle_data, "OodleNetStub": oodle_net_stub, "BinkAudio": binka, "RadAudio": radaudio, "FreeType2": freetype, "libPNG": libpng, "libOpus": libopus, "zlib": zlib}
 
 
 def main(argv=None) -> int:
