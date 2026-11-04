@@ -96,7 +96,8 @@ public:
 	 *        that already has a value, its fields can be set directly with no extra wrapping. To
 	 *        point it at a different existing object or a new instance of another class instead,
 	 *        wrap the fields as {"refPath": ..., <fields>} naming that object's path or a class.
-	 *        Set refPath to null and omit properties to clear it.
+	 *        Set refPath to null and omit properties to clear it. A number or text outside the bounds
+	 *        its own schema advertises (minimum, maximum, maxLength) is refused.
 	 * @return True if the property was set. False otherwise.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ObjectToolset")

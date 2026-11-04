@@ -8,13 +8,16 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "GameFramework/Actor.h"
+#include "Internationalization/Text.h"
 #include "JsonObjectConverter.h"
 #include "JsonObjectStructInterface.h"
 #include "Misc/AssertionMacros.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/Function.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/TextProperty.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UnrealType.h"
 
@@ -619,7 +622,97 @@ bool LeafShapeFits(const FProperty& Property, const FJsonValue& Value, FString& 
 	return true;
 }
 
-bool FindLeafShapeMismatch(const FProperty& Property, const TSharedPtr<FJsonValue>& Value, const FString& Path, FString& OutProblem)
+bool LeafShapeMismatch(const FProperty& Property, const FJsonValue& Value, const FString& Path, FString& OutProblem)
+{
+	FString Expected;
+	if (LeafShapeFits(Property, Value, Expected))
+	{
+		return false;
+	}
+
+	OutProblem = FString::Printf(TEXT("'%s' expects %s, got %s"), *Path, *Expected, *JsonKindName(Value));
+	return true;
+}
+
+bool LeafValueBreaksBounds(const FProperty& Property, const FJsonValue& Value, const FString& Path, FString& OutProblem)
+{
+	static const FName NAME_ClampMin = "ClampMin";
+	static const FName NAME_ClampMax = "ClampMax";
+	static const FName NAME_MaxLength = "MaxLength";
+
+	if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(&Property))
+	{
+		const bool bHasMin = NumericProperty->HasMetaData(NAME_ClampMin);
+		const bool bHasMax = NumericProperty->HasMetaData(NAME_ClampMax);
+		double Number = 0.0;
+		if ((!bHasMin && !bHasMax) || !Value.TryGetNumber(Number))
+		{
+			return false;
+		}
+
+		const double Min = bHasMin ? NumericProperty->GetDoubleMetaData(NAME_ClampMin) : 0.0;
+		const double Max = bHasMax ? NumericProperty->GetDoubleMetaData(NAME_ClampMax) : 0.0;
+		const bool bStoresFloat = NumericProperty->IsA<FFloatProperty>();
+		const double Stored = bStoresFloat ? static_cast<double>(static_cast<float>(Number)) : Number;
+		const double StoredMin = bStoresFloat ? static_cast<double>(static_cast<float>(Min)) : Min;
+		const double StoredMax = bStoresFloat ? static_cast<double>(static_cast<float>(Max)) : Max;
+		if ((!bHasMin || Stored >= StoredMin) && (!bHasMax || Stored <= StoredMax))
+		{
+			return false;
+		}
+
+		const TCHAR* NumberKind = NumericProperty->IsInteger() ? TEXT("an integer") : TEXT("a number");
+		const FString Got = FString::SanitizeFloat(Number, 0);
+		if (bHasMin && bHasMax)
+		{
+			OutProblem = FString::Printf(TEXT("'%s' takes %s from %s to %s, got %s"), *Path, NumberKind, *FString::SanitizeFloat(Min, 0), *FString::SanitizeFloat(Max, 0), *Got);
+		}
+		else if (bHasMin)
+		{
+			OutProblem = FString::Printf(TEXT("'%s' takes %s of at least %s, got %s"), *Path, NumberKind, *FString::SanitizeFloat(Min, 0), *Got);
+		}
+		else
+		{
+			OutProblem = FString::Printf(TEXT("'%s' takes %s of at most %s, got %s"), *Path, NumberKind, *FString::SanitizeFloat(Max, 0), *Got);
+		}
+		return true;
+	}
+
+	const int32 MaxLength = Property.GetIntMetaData(NAME_MaxLength);
+	if (MaxLength <= 0)
+	{
+		return false;
+	}
+
+	FString VisibleText;
+	FText ParsedText;
+	const TSharedPtr<FJsonObject>* TextObject = nullptr;
+	if ((Value.Type == EJson::String || Value.Type == EJson::Number) && Value.TryGetString(VisibleText))
+	{
+		if (Property.IsA<FTextProperty>() && FTextStringHelper::ReadFromBuffer(*VisibleText, ParsedText))
+		{
+			VisibleText = ParsedText.ToString();
+		}
+	}
+	else if (Property.IsA<FTextProperty>() && Value.TryGetObject(TextObject) && FJsonObjectConverter::GetTextFromObject(TextObject->ToSharedRef(), ParsedText))
+	{
+		VisibleText = ParsedText.ToString();
+	}
+	else
+	{
+		return false;
+	}
+
+	if (VisibleText.Len() <= MaxLength)
+	{
+		return false;
+	}
+
+	OutProblem = FString::Printf(TEXT("'%s' takes at most %d characters, got %d"), *Path, MaxLength, VisibleText.Len());
+	return true;
+}
+
+bool FindLeafProblem(const FProperty& Property, const TSharedPtr<FJsonValue>& Value, const FString& Path, TFunctionRef<bool(const FProperty&, const FJsonValue&, const FString&, FString&)> LeafProblem, FString& OutProblem)
 {
 	if (!Value.IsValid() || Value->Type == EJson::Null)
 	{
@@ -650,7 +743,7 @@ bool FindLeafShapeMismatch(const FProperty& Property, const TSharedPtr<FJsonValu
 
 		for (int32 Index = 0; Index < Elements->Num(); ++Index)
 		{
-			if (FindLeafShapeMismatch(*Inner, (*Elements)[Index], FString::Printf(TEXT("%s[%d]"), *Path, Index), OutProblem))
+			if (FindLeafProblem(*Inner, (*Elements)[Index], FString::Printf(TEXT("%s[%d]"), *Path, Index), LeafProblem, OutProblem))
 			{
 				return true;
 			}
@@ -659,14 +752,27 @@ bool FindLeafShapeMismatch(const FProperty& Property, const TSharedPtr<FJsonValu
 		return false;
 	}
 
-	FString Expected;
-	if (LeafShapeFits(Property, *Value, Expected))
-	{
-		return false;
-	}
+	return LeafProblem(Property, *Value, Path, OutProblem);
+}
 
-	OutProblem = FString::Printf(TEXT("'%s' expects %s, got %s"), *Path, *Expected, *JsonKindName(*Value));
-	return true;
+bool FindLeafShapeMismatch(const FProperty& Property, const TSharedPtr<FJsonValue>& Value, const FString& Path, FString& OutProblem)
+{
+	return FindLeafProblem(Property, Value, Path, &LeafShapeMismatch, OutProblem);
+}
+
+bool FindLeafBoundsViolation(const FProperty& Property, const TSharedPtr<FJsonValue>& Value, const FString& Path, FString& OutProblem)
+{
+	return FindLeafProblem(Property, Value, Path, &LeafValueBreaksBounds, OutProblem);
+}
+
+void RefuseValue(const FPropertyImportContext& Ctx, const FString& FailurePath, const FProperty* Property, const FString& Problem)
+{
+	UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetObjectProperties: %s."), *Problem));
+
+	if (Ctx.OutConversionFailures)
+	{
+		Ctx.OutConversionFailures->Add(FConversionFailure{ FailurePath, Property });
+	}
 }
 
 // Converts NewJson into Scratch, a copy of the value at PropertyMemory, so a refused conversion never reaches the live value.
@@ -688,13 +794,7 @@ EJsonConversion ConvertJsonAside(
 	FString ShapeProblem;
 	if (FindLeafShapeMismatch(*Property, NewJson, FailurePath, ShapeProblem))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetObjectProperties: %s."), *ShapeProblem));
-
-		if (Ctx.OutConversionFailures)
-		{
-			Ctx.OutConversionFailures->Add(FConversionFailure{ FailurePath, Property });
-		}
-
+		RefuseValue(Ctx, FailurePath, Property, ShapeProblem);
 		return EJsonConversion::Failed;
 	}
 
@@ -714,8 +814,14 @@ EJsonConversion ConvertJsonAside(
 	{
 		Ctx.OutConversionFailures->Add(FConversionFailure{ FailurePath, Property });
 	}
-	const EJsonConversion Result = !bConverted || !Diagnostics.IsEmpty() ? EJsonConversion::Failed :
-		Scratch.IsIdenticalTo(PropertyMemory) ? EJsonConversion::Unchanged : EJsonConversion::Changed;
+
+	EJsonConversion Result = !bConverted || !Diagnostics.IsEmpty() ? EJsonConversion::Failed : Scratch.IsIdenticalTo(PropertyMemory) ? EJsonConversion::Unchanged : EJsonConversion::Changed;
+	FString BoundsProblem;
+	if (Result == EJsonConversion::Changed && FindLeafBoundsViolation(*Property, NewJson, FailurePath, BoundsProblem))
+	{
+		RefuseValue(Ctx, FailurePath, Property, BoundsProblem);
+		Result = EJsonConversion::Failed;
+	}
 	if (bMayCreateSubObjects && Result != EJsonConversion::Changed)
 	{
 		ForEachObjectWithOuter(Ctx.Object, [&SubObjectsBefore](UObject* SubObject)

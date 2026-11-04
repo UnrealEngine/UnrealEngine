@@ -10,6 +10,8 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
+#include "Internationalization/Culture.h"
+#include "Internationalization/Internationalization.h"
 #include "JsonObjectConverter.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
@@ -3041,6 +3043,176 @@ void FToolsetLibrarySpec::Define()
 			});
 			TestTrue(TEXT("Dotted path includes element index and unknown key"),
 				ExceptionHandler.GetException().Contains(TEXT("OuterArray[0].unknownField")));
+		});
+	});
+
+	Describe(TEXT("SetObjectProperties declared bounds"), [this]()
+	{
+		// Runs one SetObjectProperties call under an exception handler and returns the error it raised, empty when none.
+		auto SetAndCaptureError = [](UObject* Object, const TCHAR* PropertiesJson, bool& bOutSet) -> FString
+		{
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn([Object, PropertiesJson, &bOutSet]()
+			{
+				bOutSet = UToolsetLibrary::SetObjectProperties(Object, PropertiesJson);
+			});
+			return ExceptionHandler.GetException();
+		};
+
+		It(TEXT("refuses an integer past its ClampMax and leaves the value unchanged"), [this, SetAndCaptureError]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			bool bSet = true;
+			const FString Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedInt": 42})json"), bSet);
+			TestFalse(TEXT("Set reports failure"), bSet);
+			TestEqual(TEXT("Value unchanged"), Object->BoundedInt, 5);
+			TestTrue(TEXT("Error names both bounds and the value"), Error.Contains(TEXT("takes an integer from 0 to 10, got 42")));
+		});
+
+		It(TEXT("refuses an integer below its ClampMin"), [this, SetAndCaptureError]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			bool bSet = true;
+			const FString Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedInt": -1})json"), bSet);
+			TestFalse(TEXT("Set reports failure"), bSet);
+			TestEqual(TEXT("Value unchanged"), Object->BoundedInt, 5);
+			TestTrue(TEXT("Error names both bounds and the value"), Error.Contains(TEXT("takes an integer from 0 to 10, got -1")));
+		});
+
+		It(TEXT("takes the bounds themselves"), [this]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			TestTrue(TEXT("Set at max"), UToolsetLibrary::SetObjectProperties(Object, TEXT(R"json({"BoundedInt": 10})json")));
+			TestEqual(TEXT("Max written"), Object->BoundedInt, 10);
+			TestTrue(TEXT("Set at min"), UToolsetLibrary::SetObjectProperties(Object, TEXT(R"json({"BoundedInt": 0})json")));
+			TestEqual(TEXT("Min written"), Object->BoundedInt, 0);
+		});
+
+		It(TEXT("checks a numeric string against the bounds as well"), [this, SetAndCaptureError]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			bool bSet = true;
+			const FString Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedInt": "42"})json"), bSet);
+			TestFalse(TEXT("Set reports failure"), bSet);
+			TestEqual(TEXT("Value unchanged"), Object->BoundedInt, 5);
+			TestTrue(TEXT("Error names the value"), Error.Contains(TEXT("got 42")));
+		});
+
+		It(TEXT("refuses a number below a lone ClampMin and above a lone ClampMax"), [this, SetAndCaptureError]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			bool bSet = true;
+			FString Error = SetAndCaptureError(Object, TEXT(R"json({"MinOnlyFloat": 0.25})json"), bSet);
+			TestFalse(TEXT("Below min reports failure"), bSet);
+			TestEqual(TEXT("Float unchanged"), Object->MinOnlyFloat, 1.0f);
+			TestTrue(TEXT("Error names the minimum"), Error.Contains(TEXT("takes a number of at least 0.5, got 0.25")));
+
+			Error = SetAndCaptureError(Object, TEXT(R"json({"MaxOnlyDouble": 101})json"), bSet);
+			TestFalse(TEXT("Above max reports failure"), bSet);
+			TestEqual(TEXT("Double unchanged"), Object->MaxOnlyDouble, 1.0);
+			TestTrue(TEXT("Error names the maximum"), Error.Contains(TEXT("takes a number of at most 100, got 101")));
+
+			TestTrue(TEXT("Within a lone bound"), UToolsetLibrary::SetObjectProperties(Object, TEXT(R"json({"MinOnlyFloat": 0.5, "MaxOnlyDouble": -5})json")));
+			TestEqual(TEXT("Float written"), Object->MinOnlyFloat, 0.5f);
+			TestEqual(TEXT("Double written"), Object->MaxOnlyDouble, -5.0);
+		});
+
+		It(TEXT("takes a float read back at its decimal maximum, which the property stores as a slightly larger float"), [this, SetAndCaptureError]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			TestTrue(TEXT("Set at max"), UToolsetLibrary::SetObjectProperties(Object, TEXT(R"json({"DecimalMaxFloat": 0.1})json")));
+			TestEqual(TEXT("Max written"), Object->DecimalMaxFloat, 0.1f);
+
+			const FString ReadBack = UToolsetLibrary::GetObjectProperties(Object, { TEXT("DecimalMaxFloat") });
+			TestTrue(TEXT("Set the value read back"), UToolsetLibrary::SetObjectProperties(Object, ReadBack));
+			TestEqual(TEXT("Still at max"), Object->DecimalMaxFloat, 0.1f);
+
+			bool bSet = true;
+			const FString Error = SetAndCaptureError(Object, TEXT(R"json({"DecimalMaxFloat": 0.11})json"), bSet);
+			TestFalse(TEXT("Past the maximum still reports failure"), bSet);
+			TestTrue(TEXT("Error names the maximum"), Error.Contains(TEXT("takes a number of at most 0.1, got 0.11")));
+		});
+
+		It(TEXT("refuses a string, or a number stored as text, longer than its MaxLength and takes one at the limit"), [this, SetAndCaptureError]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			bool bSet = true;
+			FString Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedString": "twelve chars"})json"), bSet);
+			TestFalse(TEXT("Set reports failure"), bSet);
+			TestTrue(TEXT("Value unchanged"), Object->BoundedString.IsEmpty());
+			TestTrue(TEXT("Error names the limit and the length"), Error.Contains(TEXT("takes at most 8 characters, got 12")));
+
+			Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedString": 123456789})json"), bSet);
+			TestFalse(TEXT("A number stored as text past the limit reports failure"), bSet);
+			TestTrue(TEXT("Value still unchanged"), Object->BoundedString.IsEmpty());
+			TestTrue(TEXT("Error measures the number's text"), Error.Contains(TEXT("got 9")));
+
+			TestTrue(TEXT("Set at limit"), UToolsetLibrary::SetObjectProperties(Object, TEXT(R"json({"BoundedString": "eight ch"})json")));
+			TestEqual(TEXT("Written"), Object->BoundedString, FString(TEXT("eight ch")));
+		});
+
+		It(TEXT("measures a text on what it displays, whether given plain, as a literal or as an object keyed by culture"), [this, SetAndCaptureError]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			bool bSet = true;
+			FString Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedText": "twelve chars"})json"), bSet);
+			TestFalse(TEXT("Plain text past the limit reports failure"), bSet);
+			TestTrue(TEXT("Text unchanged"), Object->BoundedText.IsEmpty());
+			TestTrue(TEXT("Error names the length"), Error.Contains(TEXT("takes at most 8 characters, got 12")));
+
+			Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedText": "NSLOCTEXT(\"Test\", \"Key\", \"twelve chars\")"})json"), bSet);
+			TestFalse(TEXT("Literal past the limit reports failure"), bSet);
+			TestTrue(TEXT("Error measures the displayed text, not the literal"), Error.Contains(TEXT("got 12")));
+
+			const FString Culture = FInternationalization::Get().GetCurrentCulture()->GetName();
+			Error = SetAndCaptureError(Object, *FString::Printf(TEXT(R"json({"BoundedText": {"%s": "twelve chars"}})json"), *Culture), bSet);
+			TestFalse(TEXT("Culture-keyed object past the limit reports failure"), bSet);
+			TestTrue(TEXT("Text still unchanged"), Object->BoundedText.IsEmpty());
+			TestTrue(TEXT("Error measures the culture's text"), Error.Contains(TEXT("got 12")));
+
+			TestTrue(TEXT("Literal at the limit"), UToolsetLibrary::SetObjectProperties(Object, TEXT(R"json({"BoundedText": "NSLOCTEXT(\"Test\", \"Key\", \"eight ch\")"})json")));
+			TestEqual(TEXT("Displayed text written"), Object->BoundedText.ToString(), FString(TEXT("eight ch")));
+
+			TestTrue(TEXT("Culture-keyed object at the limit"), UToolsetLibrary::SetObjectProperties(Object, FString::Printf(TEXT(R"json({"BoundedText": {"%s": "eight cu"}})json"), *Culture)));
+			TestEqual(TEXT("Culture's text written"), Object->BoundedText.ToString(), FString(TEXT("eight cu")));
+		});
+
+		It(TEXT("applies the other values of a call whose bounded value was refused"), [this, SetAndCaptureError]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			bool bSet = true;
+			SetAndCaptureError(Object, TEXT(R"json({"BoundedInt": 42, "UnboundedInt": 7})json"), bSet);
+			TestFalse(TEXT("Set reports the refusal"), bSet);
+			TestEqual(TEXT("Bounded value unchanged"), Object->BoundedInt, 5);
+			TestEqual(TEXT("Unbounded value written"), Object->UnboundedInt, 7);
+		});
+
+		It(TEXT("skips a live value outside its bounds that is written back unchanged, and still refuses a different one"), [this, SetAndCaptureError]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			Object->BoundedInt = 42;
+			TestTrue(TEXT("Writing the live value back succeeds"), UToolsetLibrary::SetObjectProperties(Object, TEXT(R"json({"BoundedInt": 42})json")));
+			TestEqual(TEXT("Live value kept"), Object->BoundedInt, 42);
+
+			bool bSet = true;
+			const FString Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedInt": 43})json"), bSet);
+			TestFalse(TEXT("A different value past the bounds reports failure"), bSet);
+			TestEqual(TEXT("Live value still kept"), Object->BoundedInt, 42);
+			TestTrue(TEXT("Error names the refused value"), Error.Contains(TEXT("got 43")));
+		});
+
+		It(TEXT("checks the shape of a value before its bounds"), [this, SetAndCaptureError]()
+		{
+			UToolsetBoundsTestObject* Object = NewObject<UToolsetBoundsTestObject>();
+			bool bSet = true;
+			FString Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedInt": "abc"})json"), bSet);
+			TestFalse(TEXT("Text reports failure"), bSet);
+			TestTrue(TEXT("Error is the shape one"), Error.Contains(TEXT("expects an integer")));
+
+			Error = SetAndCaptureError(Object, TEXT(R"json({"BoundedInt": true})json"), bSet);
+			TestFalse(TEXT("Boolean reports failure"), bSet);
+			TestTrue(TEXT("Error is the shape one"), Error.Contains(TEXT("expects an integer")));
+			TestEqual(TEXT("Value unchanged"), Object->BoundedInt, 5);
 		});
 	});
 

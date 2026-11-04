@@ -110,6 +110,8 @@ public:
 	 *
 	 * Each value is written on its own, and only once it has converted and differs from the live value.
 	 * A refused value is reported and left untouched, an unchanged value is skipped, and neither sends a change notification.
+	 * A value is refused when it does not fit the property's type, and when it lies outside the bounds the property
+	 * declares: a number outside its ClampMin/ClampMax, text longer than its MaxLength.
 	 * An existing instanced sub-object is edited field by field as its own object, a "refPath" repoint counting as a value of its own.
 	 * A write that would edit an existing sub-object any other way is refused.
 	 *
