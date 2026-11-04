@@ -19,7 +19,10 @@ class SWidget;
  * To resolve a hash back to a session entry (e.g. for the shader's target format), use:
  *   const int32* Id = Session->ShaderHashToIndex.Find(Hash);
  *   const int32 EntryIdx = Session->UniqueShaders[*Id].FirstEntryIdx;
- *   const FStableShaderKeyAndValue& Entry = Session->StableShaderKeyAndValueArray[EntryIdx];
+ *   if (EntryIdx != INDEX_NONE) // INDEX_NONE if only the bytecode database has the shader
+ *   {
+ *       const FStableShaderKeyAndValue& Entry = Session->StableShaderKeyAndValueArray[EntryIdx];
+ *   }
  */
 struct FShaderAuditMenuShaderContext
 {

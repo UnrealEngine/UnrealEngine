@@ -1013,17 +1013,7 @@ TArray<TSharedPtr<FShaderAuditSession>> FShaderAuditSession::LoadFromInventory(
 	if (DB.IsValid())
 	{
 		Session->BytecodeDatabase = DB;
-		for (int32 i = 0; i < Session->UniqueShaders.Num(); ++i)
-		{
-			const FShaderHash& Hash = Session->GetShaderEntry(i).OutputHash;
-			if (const FShaderBytecodeInfo* Info = DB->Find(Hash))
-			{
-				Session->UniqueShaders[i].CompressedSize = Info->CompressedSize;
-				Session->UniqueShaders[i].UncompressedSize = Info->UncompressedSize;
-				Session->UniqueShaders[i].ArchiveCount = Info->ArchiveCount;
-			}
-		}
-		// On the game thread: the first call loads the shader format modules. Seconds on the first open of a library, then read from its sidecar file.
+		// Also adds archive-only shaders and fills sizes. On the game thread: the first call loads the shader format modules. Seconds on the first open of a library, then read from its sidecar file.
 		UE::ShaderAudit::LoadOrComputePlatformHashes(*Session);
 	}
 

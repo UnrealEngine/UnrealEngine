@@ -95,7 +95,7 @@ static bool HasSizeData(const FShaderAuditSession& Session)
 {
 	for (int32 i = 0; i < Session.UniqueShaders.Num(); ++i)
 	{
-		if (Session.UniqueShaders[i].CompressedSize > 0)
+		if (Session.UniqueShaders[i].CompressedSize > 0 && Session.UniqueShaders[i].HasSHKEntry())
 		{
 			return true;
 		}
@@ -117,6 +117,10 @@ FMaterialDomainByShaderFrequencyModel::FMaterialDomainByShaderFrequencyModel(TSh
 		bool bHasSize = HasSizeData(*Session);
 		for (int32 i = 0; i < Session->UniqueShaders.Num(); ++i)
 		{
+			if (!Session->UniqueShaders[i].HasSHKEntry())
+			{
+				continue;
+			}
 			const FStableShaderKeyAndValue& Entry = Session->GetShaderEntry(i);
 			Counts.FindOrAdd(Entry.MaterialDomain).FindOrAdd(Entry.TargetFrequency)++;
 			if (bHasSize)
@@ -198,6 +202,10 @@ FVertexFactoryByShaderFrequencyModel::FVertexFactoryByShaderFrequencyModel(TShar
 		bool bHasSize = HasSizeData(*Session);
 		for (int32 i = 0; i < Session->UniqueShaders.Num(); ++i)
 		{
+			if (!Session->UniqueShaders[i].HasSHKEntry())
+			{
+				continue;
+			}
 			const FStableShaderKeyAndValue& Entry = Session->GetShaderEntry(i);
 			Counts.FindOrAdd(Entry.VFType).FindOrAdd(Entry.TargetFrequency)++;
 			if (bHasSize)
@@ -281,6 +289,10 @@ FVertexFactoryByShaderTypeModel::FVertexFactoryByShaderTypeModel(TSharedPtr<FSha
 		bool bHasSize = HasSizeData(*Session);
 		for (int32 i = 0; i < Session->UniqueShaders.Num(); ++i)
 		{
+			if (!Session->UniqueShaders[i].HasSHKEntry())
+			{
+				continue;
+			}
 			const FStableShaderKeyAndValue& Entry = Session->GetShaderEntry(i);
 			FName ComboName(*FString::Printf(TEXT("%s / %s"), *Entry.VFType.ToString(), *Entry.ShaderType.ToString()));
 			CountPerCombo.FindOrAdd(ComboName)++;

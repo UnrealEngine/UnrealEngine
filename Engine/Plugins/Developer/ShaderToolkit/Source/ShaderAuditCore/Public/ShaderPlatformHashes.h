@@ -32,7 +32,9 @@ namespace UE::ShaderAudit
 		TArray<FShaderPlatformHash>& Out);
 
 	/**
-	 * Fills PlatformHash and PlatformHashSecondary of the session's unique shaders from the .platformhashes file next to the first archive,
+	 * First adds every shader of the bytecode database the SHK doesn't list as a unique shader with FirstEntryIdx INDEX_NONE,
+	 * and refills CompressedSize, UncompressedSize and ArchiveCount of all database shaders (call again after importing more archives).
+	 * Then fills PlatformHash and PlatformHashSecondary of the session's unique shaders from the .platformhashes file next to the first archive,
 	 * or hashes every shader of the database (seconds on big libraries) and saves the file.
 	 * Returns false without a bytecode database or if no archive has a supported format. Game thread: the first call loads the shader format modules.
 	 */

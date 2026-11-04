@@ -2,6 +2,7 @@
 
 #include "Widgets/SSHKEntryListWidget.h"
 
+#include "Algo/AllOf.h"
 #include "ShaderAuditCore.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Commands/UICommandList.h"
@@ -30,23 +31,16 @@ class SSHKEntryRow : public SMultiColumnTableRow<TSharedPtr<int32>>
 {
 public:
 	SLATE_BEGIN_ARGS(SSHKEntryRow) {}
-		SLATE_ARGUMENT(int32, EntryIndex)
-		SLATE_ARGUMENT(TSharedPtr<FShaderAuditSession>, Session)
+		SLATE_ARGUMENT(FString, Line)
 		SLATE_ARGUMENT(const TArray<FName>*, ColumnIds)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable)
 	{
-		EntryIndex = InArgs._EntryIndex;
-		Session = InArgs._Session;
 		ColumnIds = InArgs._ColumnIds;
 
 		// Pre-split the entry string into columns once per row construction
-		if (Session.IsValid() && Session->StableShaderKeyAndValueArray.IsValidIndex(EntryIndex))
-		{
-			const FString Line = Session->StableShaderKeyAndValueArray[EntryIndex].ToString();
-			Line.ParseIntoArray(CachedColumns, TEXT(","), false);
-		}
+		InArgs._Line.ParseIntoArray(CachedColumns, TEXT(","), false);
 
 		SMultiColumnTableRow::Construct(SMultiColumnTableRow::FArguments().Padding(FMargin(2.f, 1.f)), OwnerTable);
 	}
@@ -63,8 +57,6 @@ public:
 	}
 
 private:
-	int32 EntryIndex = INDEX_NONE;
-	TSharedPtr<FShaderAuditSession> Session;
 	const TArray<FName>* ColumnIds = nullptr;
 	TArray<FString> CachedColumns;
 };
@@ -79,9 +71,10 @@ void SSHKEntryListWidget::Construct(const FArguments& InArgs)
 
 	// Parse column IDs from the canonical header line
 	{
-		const FString Header = FStableShaderKeyAndValue::HeaderLine();
 		TArray<FString> Parts;
-		Header.ParseIntoArray(Parts, TEXT(","), false);
+		NumSHKColumns = FStableShaderKeyAndValue::HeaderLine().ParseIntoArray(Parts, TEXT(","), false);
+		Parts.Add(TEXT("Size"));
+		Parts.Add(TEXT("PlatformHash"));
 		for (const FString& Part : Parts)
 		{
 			ColumnIds.Add(FName(*Part));
@@ -126,13 +119,13 @@ void SSHKEntryListWidget::Construct(const FArguments& InArgs)
 				.WidthOverride(220.f)
 				[
 					SAssignNew(HashSearchBox, SSearchBox)
-					.HintText(LOCTEXT("HashSearchHint", "Hash contains..."))
+					.HintText(LOCTEXT("HashSearchHint", "Hash or platform hash contains..."))
 					.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type CommitType)
 					{
 						if (CommitType != ETextCommit::OnEnter) { return; }
 						const FString Hash = Text.ToString().TrimStartAndEnd();
 						if (Hash.IsEmpty()) { return; }
-						const FText Expression = FText::FromString(FString::Printf(TEXT("shader.hash contains %s"), *Hash));
+						const FText Expression = FText::FromString(FString::Printf(TEXT("shader.hash contains %s || shader.platformhash contains %s"), *Hash, *Hash));
 						OnFilterCommitted(Expression, ETextCommit::OnEnter);
 						HashSearchBox->SetText(FText::GetEmpty());
 					})
@@ -205,10 +198,10 @@ void SSHKEntryListWidget::Construct(const FArguments& InArgs)
 						{
 							continue;
 						}
-						const int32 EntryIndex = *Item;
-						if (Session->StableShaderKeyAndValueArray.IsValidIndex(EntryIndex))
+						const int32 UniqueShaderId = GetUniqueShaderId(*Item);
+						if (UniqueShaderId != INDEX_NONE)
 						{
-							Hashes.Add(Session->StableShaderKeyAndValueArray[EntryIndex].OutputHash);
+							Hashes.Add(Session->UniqueShaders[UniqueShaderId].OutputHash);
 						}
 					}
 					if (!Hashes.IsEmpty())
@@ -232,17 +225,7 @@ void SSHKEntryListWidget::SetSession(TSharedPtr<FShaderAuditSession> InSession)
 	ActiveFilters.Empty();
 	ActiveFilterStrings.Empty();
 
-	// Pre-allocate all entry index objects once
 	AllEntryIndices.Empty();
-	if (Session.IsValid())
-	{
-		const int32 Total = Session->StableShaderKeyAndValueArray.Num();
-		AllEntryIndices.Reserve(Total);
-		for (int32 Idx = 0; Idx < Total; ++Idx)
-		{
-			AllEntryIndices.Add(MakeShared<int32>(Idx));
-		}
-	}
 
 	RebuildFilterTags();
 	ApplyFilters();
@@ -307,7 +290,22 @@ void SSHKEntryListWidget::ApplyFilters()
 		return;
 	}
 
-	const int32 Total = Session->StableShaderKeyAndValueArray.Num();
+	// Attaching shader archives adds unique shaders after SetSession.
+	ArchiveOnlyShaderIds.Reset();
+	for (int32 UniqueShaderId = 0; UniqueShaderId < Session->UniqueShaders.Num(); ++UniqueShaderId)
+	{
+		if (!Session->UniqueShaders[UniqueShaderId].HasSHKEntry())
+		{
+			ArchiveOnlyShaderIds.Add(UniqueShaderId);
+		}
+	}
+	const int32 NumEntries = Session->StableShaderKeyAndValueArray.Num();
+	const int32 Total = NumEntries + ArchiveOnlyShaderIds.Num();
+	AllEntryIndices.Reserve(Total);
+	for (int32 Idx = AllEntryIndices.Num(); Idx < Total; ++Idx)
+	{
+		AllEntryIndices.Add(MakeShared<int32>(Idx));
+	}
 
 	if (ActiveFilters.Num() == 0)
 	{
@@ -324,6 +322,15 @@ void SSHKEntryListWidget::ApplyFilters()
 			const int32 Idx = It.GetIndex();
 			check(AllEntryIndices.IsValidIndex(Idx));
 			VisibleEntryIndices.Add(AllEntryIndices[Idx]);
+		}
+
+		for (int32 Row = 0; Row < ArchiveOnlyShaderIds.Num(); ++Row)
+		{
+			const int32 UniqueShaderId = ArchiveOnlyShaderIds[Row];
+			if (Algo::AllOf(ActiveFilters, [this, UniqueShaderId](const FShaderFilterNode& Filter) { return Filter.EvaluateUniqueShader(UniqueShaderId, *Session); }))
+			{
+				VisibleEntryIndices.Add(AllEntryIndices[NumEntries + Row]);
+			}
 		}
 	}
 
@@ -344,9 +351,10 @@ void SSHKEntryListWidget::ApplyFilters()
 		}
 	}
 
+	// Rows cache their text (OnGenerateRow), and attaching archives changes it: regenerate the visible rows.
 	if (ListView.IsValid())
 	{
-		ListView->RequestListRefresh();
+		ListView->RebuildList();
 	}
 }
 
@@ -409,11 +417,54 @@ void SSHKEntryListWidget::RebuildFilterTags()
 // Copy/paste
 // ============================================================================
 
-FString SSHKEntryListWidget::FormatEntryAsCSV(int32 EntryIndex) const
+int32 SSHKEntryListWidget::GetUniqueShaderId(int32 RowIndex) const
 {
 	check(Session.IsValid());
-	check(Session->StableShaderKeyAndValueArray.IsValidIndex(EntryIndex));
-	return Session->StableShaderKeyAndValueArray[EntryIndex].ToString();
+	const int32 NumEntries = Session->StableShaderKeyAndValueArray.Num();
+	if (RowIndex >= 0 && RowIndex < NumEntries)
+	{
+		return Session->ShaderHashToIndex.FindChecked(Session->StableShaderKeyAndValueArray[RowIndex].OutputHash);
+	}
+	return ArchiveOnlyShaderIds.IsValidIndex(RowIndex - NumEntries) ? ArchiveOnlyShaderIds[RowIndex - NumEntries] : INDEX_NONE;
+}
+
+FString SSHKEntryListWidget::FormatRowAsCSV(int32 RowIndex) const
+{
+	const int32 UniqueShaderId = GetUniqueShaderId(RowIndex);
+	if (UniqueShaderId == INDEX_NONE)
+	{
+		return FString();
+	}
+	const FShaderAuditSession::FUniqueShader& Shader = Session->UniqueShaders[UniqueShaderId];
+
+	FString Line;
+	if (RowIndex < Session->StableShaderKeyAndValueArray.Num())
+	{
+		Line = Session->StableShaderKeyAndValueArray[RowIndex].ToString();
+		Line += TEXT(',');
+	}
+	else
+	{
+		static const FName OutputHashColumnId(TEXT("OutputHash"));
+		for (int32 ColumnIndex = 0; ColumnIndex < NumSHKColumns; ++ColumnIndex)
+		{
+			Line += ColumnIds[ColumnIndex] == OutputHashColumnId ? Shader.OutputHash.ToString() : FString(TEXT("<unknown>"));
+			Line += TEXT(',');
+		}
+	}
+
+	if (Shader.CompressedSize > 0)
+	{
+		Line += FString::Printf(TEXT("%u"), Shader.CompressedSize);
+	}
+	Line += TEXT(',');
+	Line += BytesToHexLower(Shader.PlatformHash.GetData(), Shader.PlatformHash.Num());
+	if (!Shader.PlatformHashSecondary.IsEmpty())
+	{
+		Line += TEXT(';');
+		Line += BytesToHexLower(Shader.PlatformHashSecondary.GetData(), Shader.PlatformHashSecondary.Num());
+	}
+	return Line;
 }
 
 void SSHKEntryListWidget::CopySelectedRows()
@@ -432,8 +483,7 @@ void SSHKEntryListWidget::CopySelectedRows()
 	FString Clipboard;
 
 	// Header row
-	FString Header = FStableShaderKeyAndValue::HeaderLine();
-	Clipboard += Header;
+	Clipboard += FString::JoinBy(ColumnIds, TEXT(","), [](FName ColumnId) { return ColumnId.ToString(); });
 	Clipboard += TEXT("\n");
 
 	// Data rows
@@ -441,7 +491,7 @@ void SSHKEntryListWidget::CopySelectedRows()
 	{
 		if (Item.IsValid())
 		{
-			Clipboard += FormatEntryAsCSV(*Item);
+			Clipboard += FormatRowAsCSV(*Item);
 			Clipboard += TEXT("\n");
 		}
 	}
@@ -461,8 +511,7 @@ bool SSHKEntryListWidget::HasSelection() const
 TSharedRef<ITableRow> SSHKEntryListWidget::OnGenerateRow(TSharedPtr<int32> Item, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	return SNew(SSHKEntryRow, OwnerTable)
-		.EntryIndex(Item.IsValid() ? *Item : 0)
-		.Session(Session)
+		.Line(Item.IsValid() && Session.IsValid() ? FormatRowAsCSV(*Item) : FString())
 		.ColumnIds(&ColumnIds);
 }
 

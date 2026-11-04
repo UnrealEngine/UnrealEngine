@@ -86,6 +86,12 @@ namespace UE::ShaderAudit
 		return Hashes;
 	}
 
+	static bool HasStableKey(const FShaderAuditSession& Session, const FShaderHash& Hash)
+	{
+		const int32* UniqueShaderId = Session.ShaderHashToIndex.Find(Hash);
+		return UniqueShaderId && Session.UniqueShaders[*UniqueShaderId].HasSHKEntry();
+	}
+
 	TArray<FShaderHashResolution> ResolveShaderHashes(const FShaderAuditSession& Session, TConstArrayView<FShaderHash> Hashes)
 	{
 		TArray<FShaderHashResolution> Results;
@@ -95,7 +101,7 @@ namespace UE::ShaderAudit
 			Wanted.FindOrAdd(Hash).Add(Results.Num());
 			FShaderHashResolution& Result = Results.AddDefaulted_GetRef();
 			Result.Hash = Hash;
-			if (Session.ShaderHashToIndex.Contains(Hash))
+			if (HasStableKey(Session, Hash))
 			{
 				Result.Source = EShaderHashSource::StableKey;
 			}
@@ -209,7 +215,7 @@ namespace UE::ShaderAudit
 					for (uint32 ShaderIndex : Members)
 					{
 						const FShaderHash& SiblingHash = ShaderHashes[ShaderIndex];
-						if (SiblingHash != Result.Hash && Session.ShaderHashToIndex.Contains(SiblingHash))
+						if (SiblingHash != Result.Hash && HasStableKey(Session, SiblingHash))
 						{
 							SiblingHashes[ResultIndex].Add(SiblingHash);
 						}

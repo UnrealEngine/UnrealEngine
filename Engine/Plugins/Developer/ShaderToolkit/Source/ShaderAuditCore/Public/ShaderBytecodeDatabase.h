@@ -71,6 +71,9 @@ public:
 		return Hashes;
 	}
 
+	/** Every shader in the database, keyed by OutputHash. */
+	const TMap<FShaderHash, FShaderBytecodeInfo>& GetEntries() const { return Entries; }
+
 	/** Total number of loaded archive files. */
 	int32 NumArchives() const { return Archives.Num(); }
 

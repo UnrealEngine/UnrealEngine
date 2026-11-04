@@ -160,6 +160,7 @@ void FShaderAuditSession::BuildIndex()
 		{
 			ShaderID = UniqueShaders.Num();
 			FUniqueShader& S = UniqueShaders.AddDefaulted_GetRef();
+			S.OutputHash = Key.OutputHash;
 			S.FirstEntryIdx = Idx;
 		}
 

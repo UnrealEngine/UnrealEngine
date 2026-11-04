@@ -31,6 +31,7 @@ enum class EShaderFilterField : uint8
 	// Derived (from UniqueShaders / BytecodeDatabase)
 	RefCount,
 	Size,				// uncompressed bytecode size in bytes
+	PlatformHash,		// lowercase hex of the primary or secondary platform hash
 };
 
 /** Comparison operators. */
@@ -71,6 +72,14 @@ struct FShaderFilterNode
 	bool Evaluate(
 		int32 Idx,
 		const struct FShaderAuditSession& Session) const;
+
+	/** Evaluate this node against a unique shader that has no SHK entry. Only shader.hash, shader.size and shader.platformhash clauses can match. */
+	bool EvaluateUniqueShader(int32 UniqueShaderId, const FShaderAuditSession& Session) const;
+
+private:
+	bool CompareString(const FString& FieldValue) const;
+	bool CompareNumeric(int64 FieldValue) const;
+	bool ComparePlatformHash(int32 UniqueShaderId, const FShaderAuditSession& Session) const;
 };
 
 /** Tokenize a filter expression into individual tokens (views into the input string). */
@@ -237,13 +246,16 @@ public:
 	/** Per-unique-shader data. Index = unique shader ID. */
 	struct FUniqueShader
 	{
-		int32 FirstEntryIdx = INDEX_NONE;       // -> StableShaderKeyAndValueArray
+		FShaderHash OutputHash;
+		int32 FirstEntryIdx = INDEX_NONE;       // -> StableShaderKeyAndValueArray; INDEX_NONE for shaders only in BytecodeDatabase
 		TArray<int32> MaterialIndices;           // which materials reference this shader
 		uint32 CompressedSize = 0;               // on-disk size from BytecodeDatabase
 		uint32 UncompressedSize = 0;             // decompressed size from BytecodeDatabase
 		uint16 ArchiveCount = 0;				 // number of .ushaderbytecode archives containing this shader
 		TArray<uint8> PlatformHash;              // hash the platform compiler embedded in the code; empty if unsupported (see LoadOrComputePlatformHashes)
 		TArray<uint8> PlatformHashSecondary;     // packed entries only (see IShaderFormat::GetPackedShaderKey): hash of the secondary compile
+
+		bool HasSHKEntry() const { return FirstEntryIdx != INDEX_NONE; }
 	};
 
 	TArray<FUniqueShader> UniqueShaders;
@@ -251,7 +263,7 @@ public:
 	/** OutputHash -> unique shader ID. The one hash->index map. */
 	TMap<FShaderHash, int32> ShaderHashToIndex;
 
-	/** Access the SHK entry for a unique shader. */
+	/** Access the SHK entry for a unique shader. Only valid if its FirstEntryIdx is not INDEX_NONE. */
 	const FStableShaderKeyAndValue& GetShaderEntry(int32 UniqueShaderID) const
 	{
 		check(UniqueShaders.IsValidIndex(UniqueShaderID));

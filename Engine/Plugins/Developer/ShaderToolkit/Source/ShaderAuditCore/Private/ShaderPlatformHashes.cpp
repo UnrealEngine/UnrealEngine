@@ -285,6 +285,23 @@ namespace UE::ShaderAudit
 		return bAllRead;
 	}
 
+	static void AddBytecodeDatabaseShaders(FShaderAuditSession& Session, const FShaderBytecodeDatabase& Database)
+	{
+		for (const TPair<FShaderHash, FShaderBytecodeInfo>& Pair : Database.GetEntries())
+		{
+			int32& UniqueShaderId = Session.ShaderHashToIndex.FindOrAdd(Pair.Key, INDEX_NONE);
+			if (UniqueShaderId == INDEX_NONE)
+			{
+				UniqueShaderId = Session.UniqueShaders.Num();
+				Session.UniqueShaders.AddDefaulted_GetRef().OutputHash = Pair.Key;
+			}
+			FShaderAuditSession::FUniqueShader& UniqueShader = Session.UniqueShaders[UniqueShaderId];
+			UniqueShader.CompressedSize = Pair.Value.CompressedSize;
+			UniqueShader.UncompressedSize = Pair.Value.UncompressedSize;
+			UniqueShader.ArchiveCount = Pair.Value.ArchiveCount;
+		}
+	}
+
 	bool LoadOrComputePlatformHashes(FShaderAuditSession& Session)
 	{
 		for (FShaderAuditSession::FUniqueShader& UniqueShader : Session.UniqueShaders)
@@ -297,6 +314,7 @@ namespace UE::ShaderAudit
 			return false;
 		}
 		const FShaderBytecodeDatabase& Database = *Session.BytecodeDatabase;
+		AddBytecodeDatabaseShaders(Session, Database);
 		const TArray<FArchiveFormat> Formats = GetArchiveFormats(Database);
 		if (!HasShaderFormat(Formats))
 		{
@@ -323,7 +341,6 @@ namespace UE::ShaderAudit
 				SavePlatformHashesFile(FilePath, ArchivesKey, File);
 			}
 		}
-		// Shaders the SHK doesn't list have no unique shader and are skipped.
 		for (int32 Index = 0; Index < File.OutputHashes.Num(); ++Index)
 		{
 			if (const int32* UniqueShaderId = Session.ShaderHashToIndex.Find(File.OutputHashes[Index]))
@@ -355,7 +372,7 @@ namespace UE::ShaderAudit
 			if (WantedHashes.Contains(UniqueShader.PlatformHash) || WantedHashes.Contains(UniqueShader.PlatformHashSecondary))
 			{
 				FShaderPlatformHash& Match = Out.AddDefaulted_GetRef();
-				Match.OutputHash = Session.GetShaderEntry(UniqueShaderId).OutputHash;
+				Match.OutputHash = UniqueShader.OutputHash;
 				Match.PlatformHash = UniqueShader.PlatformHash;
 				Match.PlatformHashSecondary = UniqueShader.PlatformHashSecondary;
 				if (const FShaderBytecodeInfo* Info = Database.Find(Match.OutputHash); Info && Formats[Info->ArchiveIndex].ShaderFormat)

@@ -58,6 +58,7 @@ bool ParseFilterFieldName(FStringView Name, EShaderFilterField& OutField)
 		{ TEXT("shader.hash"),   EShaderFilterField::Hash },
 		{ TEXT("shader.refcount"), EShaderFilterField::RefCount },
 		{ TEXT("shader.size"),   EShaderFilterField::Size },
+		{ TEXT("shader.platformhash"), EShaderFilterField::PlatformHash },
 	};
 
 	const EShaderFilterField* Found = Map.Find(FString(Name).ToLower());
@@ -400,6 +401,94 @@ bool FShaderFilterNode::Parse(const FString& Expression, FShaderFilterNode& OutR
 // Shader Filter -- Evaluator
 // ============================================================================
 
+bool FShaderFilterNode::CompareNumeric(int64 FieldValue) const
+{
+	int64 TestVal = 0;
+	ParseSizeLiteral(Value, TestVal);
+
+	switch (Op)
+	{
+	case EShaderFilterOp::Equal:        return FieldValue == TestVal;
+	case EShaderFilterOp::NotEqual:     return FieldValue != TestVal;
+	case EShaderFilterOp::LessThan:     return FieldValue < TestVal;
+	case EShaderFilterOp::GreaterThan:  return FieldValue > TestVal;
+	case EShaderFilterOp::LessEqual:    return FieldValue <= TestVal;
+	case EShaderFilterOp::GreaterEqual: return FieldValue >= TestVal;
+	default: return false;
+	}
+}
+
+bool FShaderFilterNode::CompareString(const FString& FieldValue) const
+{
+	switch (Op)
+	{
+	case EShaderFilterOp::Equal:        return FieldValue.Equals(Value, ESearchCase::IgnoreCase);
+	case EShaderFilterOp::NotEqual:     return !FieldValue.Equals(Value, ESearchCase::IgnoreCase);
+	case EShaderFilterOp::Contains:     return FieldValue.Contains(Value, ESearchCase::IgnoreCase);
+	case EShaderFilterOp::LessThan:     return FieldValue < Value;
+	case EShaderFilterOp::GreaterThan:  return FieldValue > Value;
+	case EShaderFilterOp::LessEqual:    return FieldValue <= Value;
+	case EShaderFilterOp::GreaterEqual: return FieldValue >= Value;
+	default: return false;
+	}
+}
+
+bool FShaderFilterNode::ComparePlatformHash(int32 UniqueShaderId, const FShaderAuditSession& Session) const
+{
+	const FShaderAuditSession::FUniqueShader& Shader = Session.UniqueShaders[UniqueShaderId];
+	const bool bPrimaryMatches = CompareString(BytesToHexLower(Shader.PlatformHash.GetData(), Shader.PlatformHash.Num()));
+	if (Shader.PlatformHashSecondary.IsEmpty())
+	{
+		return bPrimaryMatches;
+	}
+	const bool bSecondaryMatches = CompareString(BytesToHexLower(Shader.PlatformHashSecondary.GetData(), Shader.PlatformHashSecondary.Num()));
+	// != must hold for both hashes; the other operators match either.
+	return Op == EShaderFilterOp::NotEqual ? bPrimaryMatches && bSecondaryMatches : bPrimaryMatches || bSecondaryMatches;
+}
+
+bool FShaderFilterNode::EvaluateUniqueShader(int32 UniqueShaderId, const FShaderAuditSession& Session) const
+{
+	switch (Type)
+	{
+	case EType::And:
+		for (const FShaderFilterNode& Child : Children)
+		{
+			if (!Child.EvaluateUniqueShader(UniqueShaderId, Session)) return false;
+		}
+		return true;
+
+	case EType::Or:
+		for (const FShaderFilterNode& Child : Children)
+		{
+			if (Child.EvaluateUniqueShader(UniqueShaderId, Session)) return true;
+		}
+		return false;
+
+	case EType::Not:
+		return Children.Num() > 0 && !Children[0].EvaluateUniqueShader(UniqueShaderId, Session);
+
+	case EType::Clause:
+		break;
+	}
+
+	check(Session.UniqueShaders.IsValidIndex(UniqueShaderId));
+	const FShaderAuditSession::FUniqueShader& Shader = Session.UniqueShaders[UniqueShaderId];
+	switch (Field)
+	{
+	case EShaderFilterField::Hash:
+		return CompareString(Shader.OutputHash.ToString());
+
+	case EShaderFilterField::Size:
+		return CompareNumeric(Shader.CompressedSize);
+
+	case EShaderFilterField::PlatformHash:
+		return ComparePlatformHash(UniqueShaderId, Session);
+
+	default:
+		return false;
+	}
+}
+
 bool FShaderFilterNode::Evaluate(int32 Idx, const FShaderAuditSession& Session) const
 {
 	switch (Type)
@@ -429,40 +518,6 @@ bool FShaderFilterNode::Evaluate(int32 Idx, const FShaderAuditSession& Session) 
 	check(Session.StableShaderKeyAndValueArray.IsValidIndex(Idx));
 	check(Session.EntryMaterialIndex.IsValidIndex(Idx));
 	const FStableShaderKeyAndValue& Entry = Session.StableShaderKeyAndValueArray[Idx];
-
-	// For numeric fields
-	auto CompareNumeric = [this](int64 FieldVal) -> bool
-	{
-		int64 TestVal = 0;
-		ParseSizeLiteral(Value, TestVal);
-
-		switch (Op)
-		{
-		case EShaderFilterOp::Equal:        return FieldVal == TestVal;
-		case EShaderFilterOp::NotEqual:     return FieldVal != TestVal;
-		case EShaderFilterOp::LessThan:     return FieldVal < TestVal;
-		case EShaderFilterOp::GreaterThan:  return FieldVal > TestVal;
-		case EShaderFilterOp::LessEqual:    return FieldVal <= TestVal;
-		case EShaderFilterOp::GreaterEqual: return FieldVal >= TestVal;
-		default: return false;
-		}
-	};
-
-	// For string fields
-	auto CompareString = [this](const FString& FieldVal) -> bool
-	{
-		switch (Op)
-		{
-		case EShaderFilterOp::Equal:        return FieldVal.Equals(Value, ESearchCase::IgnoreCase);
-		case EShaderFilterOp::NotEqual:     return !FieldVal.Equals(Value, ESearchCase::IgnoreCase);
-		case EShaderFilterOp::Contains:     return FieldVal.Contains(Value, ESearchCase::IgnoreCase);
-		case EShaderFilterOp::LessThan:     return FieldVal < Value;
-		case EShaderFilterOp::GreaterThan:  return FieldVal > Value;
-		case EShaderFilterOp::LessEqual:    return FieldVal <= Value;
-		case EShaderFilterOp::GreaterEqual: return FieldVal >= Value;
-		default: return false;
-		}
-	};
 
 	switch (Field)
 	{
@@ -508,6 +563,9 @@ bool FShaderFilterNode::Evaluate(int32 Idx, const FShaderAuditSession& Session) 
 		}
 		return CompareNumeric(Size);
 	}
+	case EShaderFilterField::PlatformHash:
+		return ComparePlatformHash(Session.ShaderHashToIndex.FindChecked(Entry.OutputHash), Session);
+
 	default:
 		return false;
 	}
@@ -622,7 +680,7 @@ void GetShaderFilterSuggestions(
 	static const FString FieldNames[] = {
 		TEXT("asset.name"), TEXT("asset.path"), TEXT("asset.class"),
 		TEXT("shader.type"), TEXT("shader.vftype"), TEXT("shader.perm"),
-		TEXT("shader.hash"), TEXT("shader.refcount"), TEXT("shader.size")
+		TEXT("shader.hash"), TEXT("shader.refcount"), TEXT("shader.size"), TEXT("shader.platformhash")
 	};
 	static const FString Operators[] = {
 		TEXT("=="), TEXT("!="), TEXT("<"), TEXT(">"), TEXT("<="), TEXT(">="), TEXT("contains")

@@ -11,7 +11,8 @@ struct FShaderAuditSession;
 struct FShaderFilterNode;
 
 /**
- * Raw SHK entry list -- an spreadsheet view of all StableShaderKeyAndValue entries.
+ * Raw SHK entry list -- an spreadsheet view of all StableShaderKeyAndValue entries,
+ * followed by the shaders that only the bytecode database has.
  *
  * Uses SListView for virtualized rendering (only visible rows get widgets).
  * Filtering is powered by FShaderFilterNode / BuildVisibleShaders.
@@ -49,8 +50,11 @@ private:
 	/** True if at least one row is selected. */
 	bool HasSelection() const;
 
-	/** Format a single SHK entry as a comma-separated row string. */
-	FString FormatEntryAsCSV(int32 EntryIndex) const;
+	/** Format a single row (see VisibleEntryIndices) as a comma-separated string. */
+	FString FormatRowAsCSV(int32 RowIndex) const;
+
+	/** Unique shader ID shown by a row, or INDEX_NONE if the row is out of range. */
+	int32 GetUniqueShaderId(int32 RowIndex) const;
 
 	/** Row generator callback for SListView. */
 	TSharedRef<class ITableRow> OnGenerateRow(TSharedPtr<int32> Item, const TSharedRef<class STableViewBase>& OwnerTable);
@@ -61,13 +65,22 @@ private:
 	// --- Data ---
 	TSharedPtr<FShaderAuditSession> Session;
 
-	/** Column IDs parsed from FStableShaderKeyAndValue::HeaderLine(). */
+	/** Column IDs parsed from FStableShaderKeyAndValue::HeaderLine(), then the unique shader columns. */
 	TArray<FName> ColumnIds;
 
-	/** All entry indices (pre-allocated once on SetSession). */
+	/** Number of leading ColumnIds that come from FStableShaderKeyAndValue::HeaderLine(). */
+	int32 NumSHKColumns = 0;
+
+	/** All row indices, item N holds N (grown on ApplyFilters). */
 	TArray<TSharedPtr<int32>> AllEntryIndices;
 
-	/** Indices into Session->StableShaderKeyAndValueArray for visible (filtered) entries. */
+	/** Unique shaders without an SHK entry, in UniqueShaders order. Row NumEntries + I shows ArchiveOnlyShaderIds[I]. */
+	TArray<int32> ArchiveOnlyShaderIds;
+
+	/**
+	 * Visible (filtered) rows. A row below StableShaderKeyAndValueArray.Num() is an SHK entry index,
+	 * a higher row is an index into ArchiveOnlyShaderIds offset by that count.
+	 */
 	TArray<TSharedPtr<int32>> VisibleEntryIndices;
 
 	/** The list view widget. */
