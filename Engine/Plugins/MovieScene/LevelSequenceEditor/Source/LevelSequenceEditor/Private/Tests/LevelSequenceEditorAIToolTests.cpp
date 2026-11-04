@@ -98,6 +98,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"SetNodesExpandedByPath", "ExpandAllOutlinerNodes", "SetOutlinerSelection", "SetNodeExpanded", "SetNodeMuted", "SetNodeSolo", "SetNodeDeactivated", "SetNodeLocked", "SetNodePinned",
 		"SetPlaybackContext", "ResetPlaybackContext",
 		"SetCurveEditorViewMode", "FrameAllCurves", "FrameCurveEditorSelection",
+		"PinCurve", "ExpandAllCurveEditorNodes", "CollapseAllCurveEditorNodes", "SortAllCurveEditorNodes",
 		"SetNodeHidden", "SetNodeIsolated", "ShowAllNodes",
 		"CreateNodeGroup", "DeleteNodeGroup", "SetNodeGroupName", "AddNodesToNodeGroup", "RemoveNodesFromNodeGroup", "RemoveNodePathsFromNodeGroup", "SetNodeGroupFilterEnabled",
 		"SortAllNodes", "SortNodesByStartTime", "ReorderNodes",
@@ -109,7 +110,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"GetCustomBindingObjects", "GetCustomBindingsOfType", "GetCustomBindingType",
 		"GetOutlinerNodes", "GetOutlinerPaths", "IsNodeExpandedByPath", "GetOutlinerTree", "GetOutlinerChildren", "GetSectionsForNodes", "GetOutlinerSelection", "GetNodeLabel", "IsNodeExpanded", "GetMutedNodes", "GetSoloedNodes", "GetDeactivatedNodes", "GetLockedNodes", "GetPinnedNodes",
 		"GetPlaybackContextOptions", "GetPlaybackContext",
-		"GetCurveEditorViewMode",
+		"GetCurveEditorViewMode", "IsCurvePinned", "GetCurveEditorPinnedChannels",
 		"GetHiddenNodes", "IsNodeHidden", "GetIsolatedNodes", "IsNodeIsolated",
 		"GetNodeGroups", "GetNodeGroupName", "GetNodeGroupNodes", "GetNodeGroupPaths", "IsNodeGroupFilterEnabled",
 		"IsCinematicViewportOpen", "GetOpenCinematicViewports", "GetActiveCinematicViewport", "GetFilmOverlayNames", "GetFilmOverlay", "GetFilmOverlayFrameNames", "IsFilmOverlayFrameEnabled", "GetEnabledFilmOverlayFrames", "GetFilmOverlayTint", "GetFilmOverlayFrameTint", "GetSafeFrameSize", "GetLetterboxAspectRatio",
@@ -174,6 +175,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			|| Name == "GetPlaybackContextOptions" || Name == "GetPlaybackContext"
 			|| Name == "SetPlaybackContext" || Name == "ResetPlaybackContext"
 			|| Name == "SetCurveEditorViewMode" || Name == "GetCurveEditorViewMode" || Name == "FrameAllCurves" || Name == "FrameCurveEditorSelection"
+			|| Name == "PinCurve" || Name == "IsCurvePinned" || Name == "GetCurveEditorPinnedChannels"
+			|| Name == "ExpandAllCurveEditorNodes" || Name == "CollapseAllCurveEditorNodes" || Name == "SortAllCurveEditorNodes"
 			|| Name == "SetEmulatedNetworkMask" || Name == "GetEmulatedNetworkMask")
 		{
 			TestTrue(TEXT("Python-only tool has Python exposure"), Function->HasMetaData("PythonCallable"));
