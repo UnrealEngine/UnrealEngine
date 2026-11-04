@@ -11,6 +11,24 @@
 #include "Misc/ScopeExit.h"
 #include <atomic>
 
+#if PLATFORM_WASM
+#include <emscripten/em_js.h>
+
+// The page's failed-pipeline hook (Build/Template/wasm-play.js, globalThis.ueOnWebGPUPipelineFailed(kind, entry, message, desktop)),
+// once per pipeline whose creation failed validation, so the page can start the mobile renderer or say why the game stops.
+// Nothing happens on a page without it. EM_JS passes a pointer as a BigInt on wasm64, so it is made a Number for UTF8ToString
+EM_JS(void, WebGPUCallPagePipelineFailed, (int bCompute, const char* Entry, const char* Message, int bDesktop), {
+	if (typeof globalThis["ueOnWebGPUPipelineFailed"] !== "function") {
+		return;
+	}
+	try {
+		globalThis["ueOnWebGPUPipelineFailed"](bCompute ? "compute" : "render", Entry ? UTF8ToString(Number(Entry)) : "", Message ? UTF8ToString(Number(Message)) : "", !!bDesktop);
+	} catch (Error) {
+		console.error(Error);
+	}
+});
+#endif
+
 using namespace UE::WebGPU;
 
 /** Render pipelines a draw is waiting for (skipped while they compile), and all such skipped draws (the loading cover
@@ -674,6 +692,12 @@ namespace
 			Cached->bFailed ? TEXT("are skipped") : TEXT("still bind it (r.WebGPU.SkipFailedPipelines 0)"));
 		UE_LOGF(LogWebGPU, Warning, "%ls", *Line);
 		FPlatformMisc::LocalPrint(*(Line + TEXT("\n")));   // Shipping: the page console
+#if PLATFORM_WASM
+		// and the page's hook, which may start the mobile renderer or stop with a message (wasm-play.js)
+		const FTCHARToUTF8 EntryText(*What);
+		const FTCHARToUTF8 MessageText(*Text);
+		WebGPUCallPagePipelineFailed(bCompute ? 1 : 0, EntryText.Get(), MessageText.Get(), GWebGPU.bSM5 ? 1 : 0);
+#endif
 	}
 
 	struct FCreationScope
@@ -1225,6 +1249,11 @@ namespace UE::WebGPU
 					}
 					if (Entry && Entry->bPending)
 					{
+						// A validation failure is marked and reported (the page's hook included) as a synchronous one is
+						if (Status == WGPUCreatePipelineAsyncStatus_ValidationError)
+						{
+							MarkFailed(uint32(uintptr_t(User1)), EPipelineKind::Render, TEXT("async"), Message);
+						}
 						Entry->bPending = false;   // failed: its draws stay skipped, as a failed sync pipeline's would fail
 					}
 					if (Pipeline)

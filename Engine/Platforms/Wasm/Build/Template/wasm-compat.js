@@ -25,7 +25,17 @@ window.ueCompat = (() => {
     const match = (re) => { const m = ua.match(re); return m ? m[1] : ''; };
     let name = 'unknown';
     let version = '';
-    if (brand('Microsoft Edge')) { name = 'Edge'; version = brand('Microsoft Edge').version; }
+    // Android's browsers by name (the messages and the report): the Chromium-based ones other than Chrome carry Chrome/ too
+    if (/Android/.test(ua) && !/Windows/.test(ua)) {
+      if (/Firefox\//.test(ua)) { name = 'Firefox'; version = match(/Firefox\/(\d+)/); }
+      else if (/SamsungBrowser\//.test(ua) || brand('Samsung Internet')) { name = 'Samsung Internet'; version = match(/SamsungBrowser\/(\d+)/); }
+      else if (/EdgA\//.test(ua) || brand('Microsoft Edge')) { name = 'Edge'; version = match(/EdgA\/(\d+)/) || (brand('Microsoft Edge') || {}).version; }
+      else if (/OPR\//.test(ua) || brand('Opera')) { name = 'Opera'; version = match(/OPR\/(\d+)/); }
+      else if (/; wv\)/.test(ua) || brand('Android WebView')) { name = 'Android WebView'; version = match(/Chrome\/(\d+)/); }
+      else if (brand('Google Chrome')) { name = 'Chrome'; version = brand('Google Chrome').version; }
+      else if (/Chrome\//.test(ua)) { name = brand('Chromium') ? 'Chromium' : 'Chrome'; version = match(/Chrome\/(\d+)/); }
+    }
+    else if (brand('Microsoft Edge')) { name = 'Edge'; version = brand('Microsoft Edge').version; }
     else if (brand('Google Chrome')) { name = 'Chrome'; version = brand('Google Chrome').version; }
     else if (/Firefox\//.test(ua)) { name = 'Firefox'; version = match(/Firefox\/(\d+)/); }
     else if (/Edg\//.test(ua)) { name = 'Edge'; version = match(/Edg\/(\d+)/); }
@@ -35,7 +45,30 @@ window.ueCompat = (() => {
       : /Mac OS X/.test(ua) ? 'macOS' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'unknown';
     const mobile = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|Mobile/.test(ua)
       || (os === 'macOS' && navigator.maxTouchPoints > 1);
-    return { name, version: Number(version) || version, os, mobile, ua };
+    // a phone or a tablet (a tablet's Chrome leaves "Mobile" out of its user agent)
+    const device = os === 'Android' ? (/Mobile/.test(ua) || (navigator.userAgentData && navigator.userAgentData.mobile) ? 'phone' : 'tablet')
+      : os === 'iOS' ? (/iPad/.test(ua) ? 'tablet' : 'phone') : mobile ? 'tablet' : '';
+    return { name, version: Number(version) || version, os, mobile, ua, device };
+  }
+
+  // The GPU's family on a phone or tablet (the report and the messages), from the adapter's vendor and architecture as Chrome
+  // names them (Dawn's GPU table), or its description where the browser gives one: adreno, mali, powervr, xclipse or other
+  function gpuFamily(info) {
+    const vendor = String(info.vendor || '').toLowerCase();
+    const text = (String(info.architecture || '') + ' ' + String(info.description || '') + ' ' + String(info.device || '')).toLowerCase();
+    if (vendor === 'qualcomm' || /adreno/.test(text)) return 'adreno';
+    if (vendor === 'arm' || /\b(mali|immortalis)/.test(text)) return 'mali';
+    if (vendor === 'img-tec' || vendor === 'imagination' || /powervr|imagination/.test(text)) return 'powervr';
+    if (vendor === 'samsung' || /xclipse/.test(text)) return 'xclipse';
+    return 'other';
+  }
+  // Android without a WebGPU adapter: Chrome turns WebGPU on from version 121 on Android 12 or newer for some GPU families only
+  function noAdapterAndroid(b) {
+    const what = b.device === 'tablet' ? 'tablet' : 'phone';
+    if (!/^(Chrome|Chromium)$/.test(b.name)) return `This browser gives the page no WebGPU on this ${what}. Try it in Chrome.`;
+    if (b.version && b.version < 121) return `WebGPU on Android needs Chrome 121 or newer; this is Chrome ${b.version}. Update Chrome.`;
+    return `Chrome on this ${what} gives the page no WebGPU. Chrome turns it on from version 121 on Android 12 or newer for `
+      + 'Qualcomm Adreno and Arm Mali GPUs and for some others on newer Android versions, and keeps it off for the rest (see chrome://gpu).';
   }
 
   // Linux and the Steam Deck: a message with the flags that give stock
@@ -53,6 +86,8 @@ window.ueCompat = (() => {
     textureFormats: setting('ue-texture-formats', 'texture-compression-bc').split(',').map((s) => s.trim()).filter(Boolean),
     mobile: setting('ue-mobile', 'warn'),
     browserAdvice: setting('ue-browser-advice', ''),
+    minLimits: setting('ue-min-gpu-limits', '').split(',').map((s) => s.trim().split('=')).filter((p) => p.length === 2 && /^max[A-Za-z0-9]+$/.test(p[0].trim()) && Number(p[1]) > 0)
+      .map(([k, v]) => [k.trim(), Number(v)]),
   };
   const linuxAdvice = 'Chrome on Linux keeps WebGPU off. To play here, open chrome://flags, set "Vulkan" (#enable-vulkan) to '
     + 'Enabled and "Choose ANGLE graphics backend" (#use-angle) to Vulkan, restart the browser and reload this page (on a Steam Deck, '
@@ -80,7 +115,9 @@ window.ueCompat = (() => {
         message: 'The page is not cross-origin isolated, so the game cannot start its threads. The server must send the '
           + 'Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp headers (see _headers).' },
       { id: 'webgpu', pass: !!navigator.gpu,
-        message: b.name === 'Firefox'
+        message: b.os === 'Android'
+          ? (b.name === 'Firefox' ? 'Firefox for Android has no WebGPU, which the game draws with. Try it in Chrome.' : noAdapterAndroid(b))
+          : b.name === 'Firefox'
           ? 'WebGPU is off in this Firefox. Firefox has it on Windows from version 141; elsewhere, try it in Chrome.'
           : b.os === 'Linux'
             ? 'WebGPU is off in this browser. ' + linuxAdvice
@@ -138,6 +175,7 @@ window.ueCompat = (() => {
         if (browser().os === 'Linux' && /Chrome|Chromium|Edge/.test(browser().name)) {
           return { message: linuxAdvice, adapter: null };
         }
+        if (browser().os === 'Android') return { message: noAdapterAndroid(browser()), adapter: null };
         return { message: `WebGPU has no GPU to use here: the GPU or its driver may be blocked by the browser (see ${page}).`, adapter: null };
       }
       let info = adapter.info || {};
@@ -153,13 +191,31 @@ window.ueCompat = (() => {
         shader_compiler: shaderCompiler(adapter),
         integrated: integrated(info),
       };
+      const handheld = browser().os === 'Android' || browser().os === 'iOS';
+      if (handheld) summary.gpu_family = gpuFamily(info);
       let message = null;
       const missingFormats = policy.textureFormats.filter((f) => !adapter.features.has(f));
       if (missingFormats.length) {
-        message = missingFormats.includes('texture-compression-bc')
+        // a phone's or tablet's GPU: most offer ASTC and no BC, so the line says which set this build would need
+        const what = browser().device === 'tablet' ? 'tablet' : 'phone';
+        message = handheld && missingFormats.includes('texture-compression-bc')
+          ? `This ${what}'s GPU has no BC texture compression in WebGPU, which this build's textures use`
+            + (adapter.features.has('texture-compression-astc') ? '; it has ASTC, which a build cooked with ASTC textures can use.' : '.')
+          : missingFormats.includes('texture-compression-bc')
           ? 'This GPU has no BC texture compression in WebGPU, which the game\'s textures use. Use a desktop or laptop '
             + 'with an NVIDIA, AMD, Intel or Apple silicon GPU.'
           : 'This GPU lacks WebGPU features the game\'s textures need (' + missingFormats.join(', ') + ').';
+      }
+      // The project's lowest GPU limits (<meta name="ue-min-gpu-limits" content="maxStorageBuffersPerShaderStage=10,...">, empty by
+      // default): limits its shaders need on the renderer it starts with. A GPU short of one gets a plain message here instead of
+      // pipelines that fail to build later
+      if (!message && policy.minLimits.length) {
+        const short = policy.minLimits.filter(([k, v]) => typeof limits[k] === 'number' && limits[k] < v);
+        if (short.length) {
+          summary.short_limits = short.map(([k]) => k);
+          message = 'This GPU\'s WebGPU limits are below what the game\'s shaders need (' + short.map(([k, v]) => `${k} ${limits[k]}, needs ${v}`).join('; ')
+            + '). A newer browser or GPU driver may report higher limits.';
+        }
       }
       // ?bench=: the bench page prepares its script before the game starts (wasm-bench.js)
       if (!message && window.ueBench) message = await window.ueBench.wait;
@@ -267,12 +323,17 @@ window.ueCompat = (() => {
   // frame time; dynamic resolution corrects it while playing
   const sceneFactor = 9.0, budgetMs = 6, baseSp = 72.9;
   const resolutionSteps = [72.9, 85, 100, 115, 133];
-  function pickScreenPercentage(bench) {
+  // <meta name="ue-resolution-floor" content="100">, empty by default: where the adapter has timestamp-query the RHI times the GPU's
+  // frames and dynamic resolution lowers the resolution under load, so the start is at least this step (a faster GPU's pick above
+  // it stays); without GPU timing dynamic resolution has no input and the start stays the pick from the first step
+  const timedFloor = Number(setting('ue-resolution-floor', '')) || 0;
+  function pickScreenPercentage(bench, timed) {
     if (!bench || !(bench.ms > 0)) return null;
     const sp = baseSp * Math.sqrt(budgetMs / (sceneFactor * bench.ms));
     let pick = resolutionSteps[0];
     for (const step of resolutionSteps) if (step <= sp) pick = step;
-    return pick;
+    const floor = (timed ?? bench.timer === 'timestamp') ? resolutionSteps.find((s) => s >= timedFloor) : null;
+    return floor && timedFloor > 0 && floor > pick ? floor : pick;
   }
 
   // The renderer and preset from the adapter's features and the same GPU check. The desktop tier
@@ -289,12 +350,23 @@ window.ueCompat = (() => {
   const desktopFeatures = ['subgroups', 'clip-distances', 'texture-formats-tier2'];
   // the check's ms per draw: L40S 0.109 (cloud, 3 runs), L4 0.327-0.329 (cloud) and 0.354-0.403 (Windows Chrome). Desktop
   // Medium at 0.42 or less, just above the L4's slowest reading; slower GPUs stay mobile. No High bucket: only Medium is validated
-  const desktopTiers = [{ ms: 0.42, preset: 'Medium' }];
+  // <meta name="ue-desktop-tiers" content="0.22=High,0.42=Medium"> (strictest first) replaces the steps for a project that has
+  // validated more presets on the desktop tier
+  const tierSteps = (text, fallback) => {
+    const steps = String(text || '').split(',').map((s) => s.trim().split('=')).filter((p) => p.length === 2 && Number(p[0]) > 0 && /^[A-Za-z0-9_]+$/.test(p[1].trim()))
+      .map(([ms, preset]) => ({ ms: Number(ms), preset: preset.trim() })).sort((a, b) => a.ms - b.ms);
+    return steps.length ? steps : fallback;
+  };
+  const desktopTiers = tierSteps(setting('ue-desktop-tiers', ''), [{ ms: 0.42, preset: 'Medium' }]);
   // The mobile
   // renderer's first start by GPU class too. A GPU whose check reads 0.2 ms per draw or less (RTX 5080 0.164, L40S 0.110) starts
   // at High (an RTX 5080 held 16.7 ms through a heavy physics scene at every preset on ES3_1); slower ones keep Low.
   // A game applies it on the first start of a tier only, so a menu choice stands
-  const mobileTiers = [{ ms: 0.2, preset: 'High' }];
+  // <meta name="ue-mobile-tiers">, in the same form, replaces these steps
+  const mobileTiers = tierSteps(setting('ue-mobile-tiers', ''), [{ ms: 0.2, preset: 'High' }]);
+  // <meta name="ue-default-tier" content="mobile">: the desktop tier only where it is asked for (?tier=desktop or a game menu's
+  // choice), at its GPU class's preset; auto (the default) lets the GPU class pick it
+  const defaultTier = setting('ue-default-tier', 'auto');
   let stageTiers = null;
   function tiers() {
     if (!stageTiers) {
@@ -304,6 +376,11 @@ window.ueCompat = (() => {
   }
   // Storage keys of this project's page (two projects on one host keep their own choices)
   const storageKey = (name) => 'ue.' + ((document.querySelector('meta[name=ue-project]') || {}).content || 'game') + '.' + name;
+  // This tab fell back to the mobile renderer after a GPU failure on the desktop one (wasm-play.js ueOnWebGPUPipelineFailed and
+  // ueOnWebGPUDeviceLost, sessionStorage for this tab only): the pick follows it, whatever the menu or the link asks, so it cannot loop
+  function gpuFallback() {
+    try { return JSON.parse(sessionStorage.getItem(storageKey('gpuFallback')) || 'null'); } catch (e) { return null; }
+  }
   function pickTier(adapter, ms, stage) {
     const missing = adapter ? desktopFeatures.filter(f => !adapter.features.includes(f)) : desktopFeatures;
     let choice = query.get('tier') || '';
@@ -312,9 +389,12 @@ window.ueCompat = (() => {
     const mobile = (why) => ({ tier: 'mobile', preset: mobileStep ? mobileStep.preset : null, why });
     const sm5 = stage && (stage.sm5 === true || (Array.isArray(stage.shaderPlatforms) && stage.shaderPlatforms.includes('SM5')));
     if (!sm5) return mobile('this build has the mobile renderer only');
+    const fell = gpuFallback();
+    if (fell) return mobile('switched to the mobile renderer for this session (' + (fell.why === 'device-lost' ? 'the graphics device was lost' : "this GPU couldn't build " + (fell.entry || 'a pipeline')) + ')');
     if (choice === 'mobile') return mobile('chosen in the menu');
     if (missing.length) return mobile('the GPU has no ' + missing.join(', '));
     if (choice === 'desktop') return { tier: 'desktop', preset: (desktopTiers.find(t => ms <= t.ms) || desktopTiers[desktopTiers.length - 1]).preset, why: 'chosen in the menu' };
+    if (defaultTier === 'mobile') return mobile('the mobile renderer by default (ue-default-tier; the desktop tier on ?tier=desktop or the menu)');
     if (!(ms > 0)) return mobile('no GPU timing');
     const step = desktopTiers.find(t => ms <= t.ms);
     return step ? { tier: 'desktop', preset: step.preset, why: 'GPU class' } : mobile('a GPU below the desktop tier\'s class');
@@ -340,6 +420,7 @@ window.ueCompat = (() => {
   // Harness runs skip the GPU check but keep an explicit ?tier= (the play fixture's tier arms)
   function harnessTierArgs() {
     const choice = query.get('tier');
+    if (choice === 'desktop' && gpuFallback()) { picked = { ...picked, tier: 'mobile', why: 'the GPU fallback of this session' }; return ['-WebGPUNoSM5']; }
     if (choice === 'desktop') { picked = { ...picked, tier: 'desktop', why: '?tier=desktop' }; return ['-WebGPUSM5']; }
     if (choice === 'mobile') { picked = { ...picked, tier: 'mobile', why: '?tier=mobile' }; return ['-WebGPUNoSM5']; }
     return [];
@@ -370,9 +451,12 @@ window.ueCompat = (() => {
       const gpu = await probe();
       if (stored && stored.ms) {
         const tier = pickTier(gpu.adapter, stored.ms, stage);
-        picked = { source: forced ? 'forced' : 'stored', ms: stored.ms, screen_percentage: forced || (resolution ? stored.screen_percentage : null), ...tier };
+        // with a resolution floor the start is picked again from the kept ms, so a start kept under the floor moves up
+        const timed = !!gpu.adapter && gpu.adapter.features.includes('timestamp-query');
+        const kept = timedFloor > 0 ? pickScreenPercentage({ ms: stored.ms }, timed) || stored.screen_percentage : stored.screen_percentage;
+        picked = { source: forced ? 'forced' : 'stored', ms: stored.ms, screen_percentage: forced || (resolution ? kept : null), ...tier };
         console.log('WEB_TIER ' + JSON.stringify(picked));
-        return spArgs(stored.screen_percentage).concat(tierArgs(tier));
+        return spArgs(kept).concat(tierArgs(tier));
       }
       if (gpu.message) return spArgs(null);
       const bench = await gpuBench();

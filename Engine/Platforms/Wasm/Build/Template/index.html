@@ -7,7 +7,8 @@
      a gesture). The ue-start meta set to "click" keeps the cover up after ready until the player clicks (that click is the
      gesture for sound and pointer lock).
      Query: ?args=<UE command line> (before the defaults: UE reads a map from the first token and a flag's first occurrence),
-     ?harness=1 (no cover, no hint: Build/Tools/web), ?sw=0 (no data cache), ?swranges=wait|net, ?blob=0, ?gpucheck=1, ?compat=1, ?debug=1 (the debug overlay, wasm-debug.js).
+     ?harness=1 (no cover, no hint: Build/Tools/web), ?sw=0 (no data cache), ?swranges=wait|net, ?blob=0, ?gpucheck=1, ?compat=1, ?debug=1 (the debug overlay, wasm-debug.js),
+     ?memory=1 (the memory recorder, wasm-memory.js; Development stages only).
      Page settings (meta, filled by the template or a project's copy of it): ue-args (UE switches every load gets), ue-max-dpr
      (device pixels per CSS pixel, default 1), ue-start (auto|click), ue-hint ("Esc=Menu;Tab=Controls": the key hint shown while
      playing, none by default), ue-gpucheck (1: the first-visit GPU check picks a starting resolution), ue-native-build (a link
@@ -24,19 +25,53 @@
 <!-- The pipeline hold (wasm-play.js): engine (the default: after ready, the cover stays up while the engine holds for pipelines
      still compiling, when it announces a hold) or off (lift at ready); ?hold= overrides it -->
 <meta name="ue-pipeline-hold" content="engine">
+<!-- What lifts the cover (wasm-play.js readySignal): engine (the default: the engine's ready marker) or game (the game's own
+     signal, window.ue.gameReady() or the log line UE_RUN GAME_READY, waited for at most ue-ready-wait seconds after the
+     engine's marker); ?ready= overrides it -->
+<meta name="ue-ready" content="engine">
+<meta name="ue-ready-wait" content="60">
+<!-- GPU failures (wasm-play.js): a pipeline the GPU cannot build, mobile (the default: a desktop start reloads once on the mobile
+     renderer, a frame-critical failure on the mobile renderer stops with a message) or off (logged only); a lost device, stop (the
+     default: the error card) or reload (the page reloads, on the mobile renderer after a desktop start) -->
+<meta name="ue-pipeline-fallback" content="mobile">
+<meta name="ue-device-lost" content="stop">
+
 <meta name="ue-hint" content="">
 <meta name="ue-gpucheck" content="0">
+<!-- The renderer and preset pick (wasm-compat.js): the default tier, auto (the GPU check's class) or mobile (the desktop tier only
+     on ?tier=desktop or a game menu's choice); the GPU check's steps per tier ("<ms per draw>=<preset>", strictest first; empty:
+     the built-in ones); with GPU timing (timestamp-query) the lowest starting resolution step, as dynamic resolution lowers it
+     under load (empty: no floor) -->
+<meta name="ue-default-tier" content="auto">
+<meta name="ue-desktop-tiers" content="">
+<meta name="ue-mobile-tiers" content="">
+<meta name="ue-resolution-floor" content="">
 <!-- Compatibility policy (wasm-compat.js): warnings below these, required texture features, phones and tablets (warn|block|
      allow), the line non-Chrome browsers read (empty: the built-in one; "none": no line); arguments for one browser only -->
 <meta name="ue-min-cpus" content="4">
 <meta name="ue-min-memory-gb" content="8">
 <meta name="ue-texture-formats" content="texture-compression-bc">
 <meta name="ue-mobile" content="warn">
+<!-- The lowest GPU limits the game's shaders need, below which the check stops with a message ("maxStorageBuffersPerShaderStage=10,
+     maxSampledTexturesPerShaderStage=20"; empty: none) -->
+<meta name="ue-min-gpu-limits" content="">
 <meta name="ue-browser-advice" content="">
 <meta name="ue-args-firefox" content="">
 <!-- Data cache (sw.js): when to ask for persistent storage (load|ready|never). The host turns the cache off for everyone by
      serving wasm-cache.json as {"sw": "off"} -->
 <meta name="ue-persist" content="load">
+<!-- A late container's reads before the game is ready (sw.js): release (the default: network ranges, the whole file once the game
+     is ready) or early (the first read starts the whole file's load at low priority; later reads take what has arrived) -->
+<meta name="ue-sw-late-fill" content="release">
+<!-- The start-up containers' loads (sw.js): 0 (the default: all at once) or 1 (in waves: the small files the engine reads first
+     with the containers' tails, then the large containers) -->
+<meta name="ue-sw-waves" content="0">
+<!-- Cache priming (wasm-loader.js): a pre-baked file the game can start from (its URL as wasm-cache.json lists it) and the engine
+     arguments that make it read the file, on a first visit (the default), in a browser that builds pipelines one at a time
+     (serial), or always; empty: none -->
+<meta name="ue-prime-file" content="">
+<meta name="ue-prime-args" content="">
+<meta name="ue-prime-when" content="first">
 <!-- A host that cannot send the isolation headers (COOP/COEP): 1 lets the service worker add them (one reload); 0: off -->
 <meta name="ue-sw-isolation" content="0">
 <!-- The end card: an optional https link offered when the game ends, and its text -->
@@ -47,6 +82,8 @@
 <!-- Error reports: an https endpoint that takes a JSON POST (empty: none) and when to send (ask|always) -->
 <meta name="ue-crash-url" content="">
 <meta name="ue-crash-consent" content="ask">
+<!-- The memory recorder (?memory=1, wasm-memory.js): an https or same-origin endpoint that takes its JSON reports (empty: none) -->
+<meta name="ue-memory-report-url" content="">
 <script>
 // The display's refresh rate from 30 requestAnimationFrame intervals (median), read by wasm-loader.js as the frame cap; a
 // rate that is not measured in time leaves the game uncapped
@@ -107,6 +144,9 @@ body:has(#cover:not([hidden]):not(.lifting):not(.click)) canvas{visibility:hidde
 #progress-text{margin-top:6px;text-align:center;color:#e9e4da;font:600 14px system-ui,sans-serif;font-variant-numeric:tabular-nums}
 #notice{width:min(640px,calc(100cqw - 32px));box-sizing:border-box;margin:min(2.4cqh,2.6cqw) auto 0;padding:8px 12px;border-radius:8px;background:var(--pill);color:#ffe3a3;font-size:13px;text-align:center}
 #notice[hidden]{display:none}
+/* The browser advice line (wasm-loader.js): larger, on the key hint's dark plate with the accent border */
+#notice.advice{padding:10px 16px;border-radius:10px;background:#0b0c0de6;border:1px solid var(--paint);font:600 15px/1.4 system-ui,sans-serif;
+  box-shadow:0 2px 10px #0008}
 #art.shell{background:none;pointer-events:none}#art.shell h1{visibility:hidden}
 .openurl{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:calc(100vw - 32px);box-sizing:border-box;padding:10px 14px;border-radius:8px;background:var(--pill);font-size:14px;z-index:30;overflow-wrap:anywhere}
 .openurl a{color:#ffe3a3}.openurl[hidden]{display:none}
@@ -114,6 +154,26 @@ body:has(#cover:not([hidden]):not(.lifting):not(.click)) canvas{visibility:hidde
 #error{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);
   overflow:auto;box-sizing:border-box;background:var(--panel);border:1px solid var(--bad);border-radius:10px;padding:18px 20px;color:var(--text)}
 #error pre{white-space:pre-wrap;word-break:break-word;max-height:200px;overflow:auto;color:var(--muted);font-size:12px}
+/* A stop that is this browser, GPU or device rather than a fault of the game (wasm-play.js showUnsupported): no loader, the card
+   under the title in the cover's middle, a headline, the reason in large type, and the buttons that help a player move */
+#cover.unsupported #loader,#cover.unsupported #notice{display:none}
+#cover.unsupported #error{position:relative;left:auto;top:auto;transform:none;margin:min(3.2cqh,3.2cqw) auto 0;text-align:left;
+  width:min(620px,calc(100cqw - 32px));max-height:calc(100cqh - 30cqh - min(11cqh,9cqw) - 32px);padding:22px 24px;
+  background:#121315f5;border:2px solid var(--paint);border-radius:12px;box-shadow:0 10px 40px #000c}
+#cover.unsupported #error-title{display:block;font:800 26px/1.2 system-ui,sans-serif;color:#fff}
+#cover.unsupported #error-text{margin:12px 0 18px;max-height:none;font:500 17px/1.5 system-ui,sans-serif;color:#efe9dc;user-select:text;-webkit-user-select:text}
+#error .row+.row{margin-top:10px}
+#error-fix[hidden]{display:none}
+a.button{display:inline-block;font:inherit;padding:9px 18px;border-radius:6px;border:1px solid var(--line);background:#2a2a2a;color:var(--text);text-decoration:none}
+@container (max-height: 500px){#cover.unsupported #error{padding:14px 18px}#cover.unsupported #error-title{font-size:20px}#cover.unsupported #error-text{font-size:15px;margin:8px 0 12px}}
+/* A note on the playing page (wasm-play.js toast), on the key hint's plate under it, for 10 s or until its x is clicked */
+#toast{position:fixed;left:16px;top:16px;z-index:4;display:flex;align-items:center;gap:12px;max-width:min(560px,calc(100vw - 32px));
+  box-sizing:border-box;padding:8px 8px 8px 14px;border-radius:10px;background:#0b0c0de6;border:1px solid #f0b42966;color:#ffe3a3;
+  font:500 15px/1.4 system-ui,sans-serif;box-shadow:0 2px 10px #0008;text-shadow:0 1px 2px #000;transition:opacity .4s}
+#toast[hidden]{display:none}
+#toast.leaving{opacity:0}
+#toast button{flex:none;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:#ffffff1f;color:#fff;font:700 18px/28px system-ui,sans-serif}
+#toast button:hover{background:#ffffff38}
 /* The key hint (top left, on while playing; <meta name="ue-hint">): keycaps on a dark plate, a few pulses after the cover lifts */
 #hint{position:fixed;left:16px;top:16px;z-index:4;padding:9px 14px;border-radius:10px;background:#0b0c0de6;border:1px solid #f0b42966;
   color:#fff;font:600 16px/1.5 system-ui,sans-serif;pointer-events:none;user-select:none;box-shadow:0 2px 10px #0008;text-shadow:0 1px 2px #000}
@@ -123,7 +183,7 @@ body:has(#cover:not([hidden]):not(.lifting):not(.click)) canvas{visibility:hidde
 #hint .key+.key{margin-left:18px}
 #hint.fresh{animation:hint-pulse 1.2s ease-in-out 5}
 /* No spinning, pulsing or fading for players who ask the system for less motion; a visible keyboard focus */
-@media (prefers-reduced-motion: reduce){#cover,.bar>div{transition:none}#steps li.active::before,#hint.fresh{animation:none}}
+@media (prefers-reduced-motion: reduce){#cover,.bar>div,#toast{transition:none}#steps li.active::before,#hint.fresh{animation:none}}
 button:focus-visible,#cover:focus-visible,canvas:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @keyframes hint-pulse{50%{border-color:var(--paint);box-shadow:0 0 0 4px #f0b42955,0 2px 10px #0008}}
 #hint .sound{display:block;color:#ffe3a3;font-weight:500;font-size:14px}
@@ -143,10 +203,24 @@ button{font:inherit;padding:9px 18px;border-radius:6px;border:1px solid var(--li
 button.primary{background:var(--accent);border-color:var(--accent);color:#111;font-weight:600}
 button:disabled{opacity:.5;cursor:default}
 table{border-collapse:collapse;width:100%;margin-top:8px}
+/* An Android phone or tablet (html.android, the page shell): no page zoom, scroll, bounce or long-press menu; the cards keep
+   their text selection and scrolling; the steps, the key hint and the toast clear the display's cut-outs */
+html.android,html.android body{overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+  -webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html.android body{background:#000;box-sizing:border-box;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+html.android canvas{touch-action:none}
+html.android #steps,html.android #hint{left:calc(16px + env(safe-area-inset-left));top:calc(16px + env(safe-area-inset-top))}
+html.android #toast{left:calc(16px + env(safe-area-inset-left))}
+html.android #steps{max-width:min(460px,calc(100cqw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)))}
+html.android #error pre,html.android .card{-webkit-user-select:text;user-select:text;touch-action:pan-y}
+@media (max-height: 500px){html.android #steps li.pending,html.android #steps li.done{display:none}html.android #steps{padding:6px 12px;font-size:12px}}
+@media (orientation: portrait) and (max-width: 500px){html.android #steps li.pending,html.android #steps li.done{display:none}html.android #steps{padding:6px 12px;font-size:12px}}
 td{padding:3px 6px;border-bottom:1px solid #262626;vertical-align:top}
 td:first-child{white-space:nowrap;color:var(--accent);width:1%}
 </style></head>
 <body><canvas id="canvas" tabindex="0" aria-label="%UE_TITLE%"></canvas><div id="status"></div>
+<div id="toast" role="status" hidden><span id="toast-text"></span><button id="toast-close" type="button" aria-label="Dismiss">&times;</button></div>
 <div id="hint" hidden><span id="hint-keys"></span><span class="sound" id="hint-sound" hidden data-i18n>Click or press a key for sound</span></div>
 <div id="cover" role="dialog" aria-modal="true" aria-labelledby="cover-title" aria-busy="true">
   <div id="shell"></div>
@@ -158,7 +232,8 @@ td:first-child{white-space:nowrap;color:var(--accent);width:1%}
   <div id="ended" class="card endcard" hidden><h1 id="ended-title" data-i18n>Thanks for playing</h1>
     <p class="sub" data-i18n>The game has ended.</p>
     <div class="row"><button id="again" class="primary" data-i18n>Play again</button><a id="ended-link" hidden target="_blank" rel="noopener"></a></div></div>
-  <div id="error" role="alert"><strong data-i18n>The game stopped.</strong><pre id="error-text"></pre>
+  <div id="error" role="alert"><strong id="error-title" data-i18n>The game stopped.</strong><pre id="error-text"></pre>
+    <div class="row" id="error-fix" hidden><button class="primary" id="error-copy" type="button" data-i18n>Copy the link for Chrome</button><a class="button" id="error-get" href="https://www.google.com/chrome/" target="_blank" rel="noopener" data-i18n>Get Chrome</a></div>
     <div class="row"><button id="log" data-i18n>Download the log</button><button id="report" hidden data-i18n>Send a report</button><button id="reload" data-i18n>Reload</button></div></div>
 </div>
 <script src="wasm-strings.js"></script>
@@ -169,12 +244,33 @@ const $ = (id) => document.getElementById(id);
 const uePageLanguages = (() => { const l = (navigator.language || 'en').toLowerCase(); return [l, l.split('-')[0]]; })();
 const T = (text) => { for (const l of uePageLanguages) { const t = (window.ueStrings || {})[l]; if (t && t[text]) return t[text]; } return text; };
 document.documentElement.lang = navigator.language || 'en';
+// An Android phone or tablet (?android=1|0 forces it) gets the android class: the touch rules below (no page zoom, scroll or
+// selection; the cards and steps inside the display's safe area)
+const androidAsked = new URLSearchParams(location.search).get('android');
+if ((androidAsked === '1' || (androidAsked !== '0' && /Android/.test(navigator.userAgent))) && document.documentElement.classList) {
+  document.documentElement.classList.add('android');
+}
 for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = T(el.textContent);
 const megabytes = (n) => (n / 1e6).toFixed(1);
 // The iOS browser's pinch gestures (gesturestart and friends) ignore touch-action on the page itself
 for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
 const query = new URLSearchParams(location.search);
 const pageMeta = (name, fallback = '') => { const m = document.querySelector('meta[name="' + name + '"]'); return m ? m.content : fallback; };
+// The page's own log: its last 1000 console lines (log, warn, error; 500 characters each, seconds since the page opened), which
+// the error card's "Download the log" adds after the game's log, or gives alone when the game stopped before it wrote one
+const pageLog = [];
+for (const level of ['log', 'warn', 'error']) {
+  const write = console[level];
+  if (typeof write !== 'function') continue;
+  console[level] = function (...items) {
+    try {
+      const text = items.map((a) => (typeof a === 'string' ? a : a instanceof Error ? String(a) : (() => { try { return JSON.stringify(a); } catch (e) { return String(a); } })())).join(' ');
+      pageLog.push((performance.now() / 1000).toFixed(3).padStart(8) + (level === 'log' ? ' ' : ' [' + level + '] ') + text.slice(0, 500));
+      if (pageLog.length > 1000) pageLog.shift();
+    } catch (e) { /* the log goes on */ }
+    return write.apply(this, items);
+  };
+}
 </script>
 <script src="wasm-harness.js"></script>
 <script src="wasm-compat.js"></script>
@@ -206,6 +302,12 @@ const pageMeta = (name, fallback = '') => { const m = document.querySelector('me
     const d = document.createElement('script');
     d.src = 'wasm-debug.js';
     document.head.appendChild(d);
+  }
+  // the memory recorder, only with ?memory=1 (wasm-memory.js; inert in a Test or Shipping stage)
+  if (query.get('memory') === '1') {
+    const m = document.createElement('script');
+    m.src = 'wasm-memory.js';
+    document.head.appendChild(m);
   }
   // the project's intro shell, loaded after wasm-play.js defined ue.shell
   const shellUrl = pageMeta('ue-shell');
