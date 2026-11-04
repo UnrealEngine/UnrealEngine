@@ -217,6 +217,7 @@ struct FD3D12FlipRequest
 
 	// The last GPU node on the presenting queue before the present, i.e. when the GPU finished the image. Written by the submission thread.
 	UE::Tasks::Timing::FNodeHandle GPUCompleteHandle;
+	uint64 GPUCompleteTimestamp = 0;
 
 	// Cross-queue waits issued ahead of the present that no GPU node covers yet. Written by the submission thread.
 	FD3D12HeldAwaits HeldAwaits;
@@ -228,6 +229,12 @@ struct FD3D12FlipRequest
 		, Stats(MoveTemp(Stats))
 		, SyncInterval(SyncInterval)
 	{}
+
+	// Without vsync, a paced present's flip is timed from its deadline rather than observed on the display.
+	bool IsTimedFromDeadline() const
+	{
+		return SyncInterval == 0 && Stats.IsSet() && Stats->DeadlineCycles.IsSet();
+	}
 };
 #endif
 
@@ -313,6 +320,17 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 	FD3D12HeldAwaits HeldAwaits;
 
 	TSharedPtr<FD3D12FlipRequest> FlipRequest;
+
+	// When the ExecuteCommandLists batch carrying this payload's lists had been issued, and which batch it was on its queue.
+	uint64 SubmitCycles = 0;
+	uint64 ExecuteBatch = 0;
+
+	// A manual fence wait (such as the present hold) or an opaque queue operation was issued ahead of this payload's lists, so the queue
+	// may have stalled before them on something no node or retired fence times. Waits on other queues' fences are timed instead.
+	bool bIssuedOpaqueQueueWork = false;
+
+	// The queue's close token for a timing frame: every GPU node time for that frame must be written by the time it retires.
+	bool bClosesTimingFrame = false;
 #endif
 
 	FGraphEventRef SubmissionEvent;

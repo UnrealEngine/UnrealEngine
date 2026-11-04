@@ -20,10 +20,10 @@ namespace UE::FramePacing
 		// When the frame should start, in FPlatformTime::Cycles64() cycles.
 		int64 TargetStart = 0;
 
-	#if UE_FRAME_PACING_EXTRA_LOGS
 		// Forecast time the frame should be ready for display, in FPlatformTime::Cycles64() cycles.
 		int64 Deadline = 0;
 
+	#if UE_FRAME_PACING_EXTRA_LOGS
 		uint64 FrameCounter = 0;
 
 		// The counter of the previous frame used as the pacing anchor.
@@ -43,7 +43,9 @@ namespace UE::FramePacing
 	extern RHI_API void Wait(const FTimespan& Timeout);
 
 	// Called by platform RHIs to report that the UE::Tasks::Timing frame FrameSerial is complete.
-	extern RHI_API void CloseFrame(uint64 FrameSerial);
+	// bDeadlineFlips: every flip in the frame was timed from its deadline (vsync off) rather than observed on the display,
+	// so the frame's swapchain start says how late it was, but nothing about the display's phase.
+	extern RHI_API void CloseFrame(uint64 FrameSerial, bool bDeadlineFlips);
 
 	// Slack of the most recently processed frame; written by the pacer, read by stat unit.
 	extern RHI_API uint64 GSlackTime;

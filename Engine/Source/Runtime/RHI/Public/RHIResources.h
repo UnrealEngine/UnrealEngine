@@ -2614,10 +2614,11 @@ struct FRHIPresentArgs
 
 struct FRHIPresentArgsWithStats : public FRHIPresentArgs
 {
-	FRHIPresentArgsWithStats(const FRHIPresentArgs& InPresentArgs, uint64 InFrameCounter, uint64 InInputCycles)
+	FRHIPresentArgsWithStats(const FRHIPresentArgs& InPresentArgs, uint64 InFrameCounter, uint64 InInputCycles, TOptional<uint64> InDeadlineCycles)
 		: FRHIPresentArgs(InPresentArgs)
 		, FrameCounter   (InFrameCounter)
 		, InputCycles    (InInputCycles)
+		, DeadlineCycles (InDeadlineCycles)
 	{}
 
 	/** Frame index that is going to Presented. */
@@ -2625,6 +2626,9 @@ struct FRHIPresentArgsWithStats : public FRHIPresentArgs
 
 	/** The platform time in cycles when input was sampled for this frame. */
 	uint64 InputCycles;
+
+	/** The future time when this image is due to be shown on the display. */
+	TOptional<uint64> DeadlineCycles;
 };
 
 class FRHIViewport : public FRHIResource 

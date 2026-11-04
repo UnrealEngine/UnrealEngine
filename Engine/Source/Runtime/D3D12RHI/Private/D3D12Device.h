@@ -200,6 +200,78 @@ public:
 		return PreviousTimestamp;
 	}
 
+	// Numbers FlushBatchedPayloads' ExecuteCommandLists batches. Submission thread only.
+	uint64 ExecuteBatchCounter = 0;
+
+	// The newest GPU node whose end is not yet written. On a busy queue a node ends where the next one starts, so the drain and restart
+	// between payloads counts as the first node's work rather than as slack. A wait, a present, or the end of the timing frame closes it
+	// at its own BOP instead. Interrupt thread only, like PreviousTimestamp.
+	struct FPendingClose
+	{
+		UE::Tasks::Timing::FNodeHandle Node;
+		uint64 End   = 0;
+		uint64 Batch = 0;
+
+		// When the latest work on other queues that this queue has since been told to wait for had finished.
+		uint64 AwaitedCycles = 0;
+	};
+	FPendingClose PendingClose;
+
+	// When this queue had finished the work up to each recently retired fence value (its newest timestamp as the value retired), oldest first.
+	// Lets another queue's wait on this one be split into time spent waiting for that work and latency after it. Interrupt thread only.
+	struct FRetiredFence
+	{
+		uint64 Value  = 0;
+		uint64 Cycles = 0;
+	};
+	static constexpr uint32 NumRetiredFences = 64;
+	TStaticArray<FRetiredFence, NumRetiredFences> RetiredFences { InPlace };
+	uint32 RetiredFenceCount = 0;
+
+	void RecordRetiredFence(uint64 Value, uint64 Cycles)
+	{
+		if (RetiredFenceCount > 0)
+		{
+			FRetiredFence& Newest = RetiredFences[(RetiredFenceCount - 1) % NumRetiredFences];
+			if (Newest.Value == Value)
+			{
+				// Payloads that don't signal retire with the next one that does, which finished the work last.
+				Newest.Cycles = Cycles;
+				return;
+			}
+		}
+
+		RetiredFences[RetiredFenceCount++ % NumRetiredFences] = { Value, Cycles };
+	}
+
+	// When the work up to Value had finished, if this queue writes timestamps and has retired it.
+	TOptional<uint64> FindRetiredFence(uint64 Value) const
+	{
+		if (StageId == UE::Tasks::Timing::NoStage || RetiredFenceCount == 0
+			|| RetiredFences[(RetiredFenceCount - 1) % NumRetiredFences].Value < Value)
+		{
+			return {};
+		}
+
+		// The oldest retained value at or beyond Value; for a value older than the ring, an upper bound.
+		const uint32 Oldest = RetiredFenceCount > NumRetiredFences ? RetiredFenceCount - NumRetiredFences : 0;
+		uint32 At = RetiredFenceCount - 1;
+		while (At > Oldest && RetiredFences[(At - 1) % NumRetiredFences].Value >= Value)
+		{
+			--At;
+		}
+		return RetiredFences[At % NumRetiredFences].Cycles;
+	}
+
+	void FlushPendingClose()
+	{
+		if (PendingClose.Node)
+		{
+			UE::Tasks::Timing::SetEndTime(PendingClose.Node, PendingClose.End);
+			PendingClose = FPendingClose();
+		}
+	}
+
 #endif
 
 	// Call the underlying ID3D12Queue::ExecuteCommandLists function

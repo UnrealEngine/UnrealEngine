@@ -189,6 +189,16 @@ public:
 	void DumpActiveBreadcrumbs(FRHIBreadcrumbState::EVerbosity Verbosity);
 #endif
 
+#if UE_TASK_TIMING_ENABLE
+	struct FD3D12ScheduledFence
+	{
+		TRefCountPtr<ID3D12Fence> Fence;
+		uint64 Value = 0;
+	};
+
+	FD3D12ScheduledFence ScheduleFence(uint64 DeadlineCycles);
+#endif
+
 private:
 	// Calls OutputGpuCrashReport, and also forces a quit.
 	void TerminateOnGPUCrash(TOptional<HRESULT> D3DResult);
@@ -244,6 +254,38 @@ private:
 	};
 
 	FD3D12FrameTimingThread* FrameTimingThread = nullptr;
+
+	class FD3D12ScheduledFenceThread final : private FRunnable
+	{
+	public:
+		FD3D12ScheduledFenceThread();
+		virtual ~FD3D12ScheduledFenceThread();
+
+		FD3D12ScheduledFence ScheduleFence(uint64 DeadlineCycles);
+
+	private:
+		virtual uint32 Run() override;
+
+		TSpscQueue<uint64> DeadlinesQueue;
+		TRefCountPtr<ID3D12Fence> Fence;
+		uint64 NextEnqueueValue = 1;
+		uint64 NextSignalValue = 1;
+
+		HANDLE const WakeEvent;
+		struct FTimer
+		{
+			HANDLE Handle;
+			bool bHighResolution;
+		} const Timer;
+
+		std::atomic<bool> bExit{ false };
+
+		FRunnableThread* Thread = nullptr;
+
+		static FTimer CreateTimer();
+	};
+
+	FD3D12ScheduledFenceThread* ScheduledFenceThread = nullptr;
 #endif
 
 	enum class EQueueStatus

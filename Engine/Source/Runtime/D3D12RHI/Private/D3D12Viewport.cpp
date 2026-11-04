@@ -570,6 +570,30 @@ FD3D12Texture* FD3D12Viewport::GetBackBuffer_RHIThread() const
 	return CurrentBackBuffer_RHIThread->Texture;
 }
 
+#if UE_TASK_TIMING_ENABLE
+static TAutoConsoleVariable<bool> CVarPresentHold(
+	TEXT("r.FramePacing.D3D12RHI.PresentHold"),
+	true,
+	TEXT("Whether to allow the present hold fence for paced frames when vsync is disabled. ")
+	TEXT("This blocks the GPU graphics queue on a fence until the frame deadline."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarPresentHoldMaxMs(
+	TEXT("r.FramePacing.D3D12RHI.PresentHold.MaxMs"),
+	100.000f,
+	TEXT("A present whose deadline is further away than this many milliseconds is not held: the deadline is taken to be bogus."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarPresentHoldMinMs(
+	TEXT("r.FramePacing.D3D12RHI.PresentHold.MinMs"),
+	0.050f,
+	TEXT("A present whose deadline is less than this many milliseconds away is not held: the frame is late, and flips at once."),
+	ECVF_RenderThreadSafe
+);
+#endif
+
 bool FD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, const FRHIPresentArgsWithStats& InPresentArgs)
 {
 	if (!IsPresentAllowed() || !InPresentArgs.bPresent )
@@ -588,8 +612,29 @@ bool FD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, const F
 
 	if (CheckSwapChain())
 	{
-		SyncToSubmissionThread(ContextBase);
+	#if UE_TASK_TIMING_ENABLE
+		if (!InPresentArgs.bLockToVsync && InPresentArgs.DeadlineCycles.IsSet() && CVarPresentHold.GetValueOnAnyThread())
+		{
+			// We don't want the frame to flip before the deadline. Insert a fence wait on the graphics queue
+			// to stall the GPU until the deadline has arrived. The fence is signalled by a dedicated CPU thread.
 
+			const double RemainingMs = double(int64(*InPresentArgs.DeadlineCycles) - int64(FPlatformTime::Cycles64())) * FPlatformTime::GetSecondsPerCycle64() * 1000.0;
+			if (RemainingMs > double(CVarPresentHoldMinMs.GetValueOnAnyThread()) && RemainingMs < double(CVarPresentHoldMaxMs.GetValueOnAnyThread()))
+			{
+				FD3D12DynamicRHI::FD3D12ScheduledFence ScheduledFence = FD3D12DynamicRHI::GetD3DRHI()->ScheduleFence(*InPresentArgs.DeadlineCycles);
+				if (ScheduledFence.Fence)
+				{
+					// No breadcrumb around the wait: its end timestamp would open a command list after the hold, which would become the frame's
+					// GPU complete node, so the flip would be timed from the hold's release rather than from the end of rendering.
+					FD3D12CommandContext* Context = ContextBase.GetSingleDeviceContext(0);
+					Context->WaitManualFence(ScheduledFence.Fence, ScheduledFence.Value, nullptr);
+				}
+			}
+		}
+	#endif
+
+		SyncToSubmissionThread(ContextBase);
+		
 		int32 SyncInterval = InPresentArgs.bLockToVsync ? RHIGetSyncInterval() : 0;
 
 		if (bCustomPresent)

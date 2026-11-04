@@ -57,10 +57,9 @@ namespace UE::FramePacing
 	TAutoConsoleVariable<float> CVarFramePacingPeriodRiseRate(
 		TEXT("r.FramePacing.PeriodRiseRate"),
 		0.125f,
-		TEXT("Fraction of the gap the commanded period closes per frame when the measured period rises. ")
-		TEXT("Falls are taken immediately: a stage that got faster must not keep being paced to its old ")
-		TEXT("cost, whereas noise upward is the direction that caps the frame rate, so it is approached ")
-		TEXT("slowly. 1 disables the asymmetry."),
+		TEXT("Fraction of the gap the commanded period closes per frame when the measured period (the slowest stage's recurrence) rises. ")
+		TEXT("One estimate is kept across all stages. Falls are taken immediately: a pipeline that got faster must not keep being paced to its old ")
+		TEXT("cost, whereas noise upward is the direction that caps the frame rate, so it is approached slowly. 1 disables the asymmetry."),
 		ECVF_RenderThreadSafe
 	);
 
@@ -100,7 +99,21 @@ namespace UE::FramePacing
 		uint64 Period = 0;
 		uint64 LeadWork = 0;
 		uint64 Slack = 0;
+
+		// The anchor frame's flips were timed from its deadline: AnchorStart is that deadline unless the frame was late.
+		bool bDeadlineFlips = false;
 	};
+
+	// Deadlines given to recent frames, so a frame can follow the one before it. Game thread only, like GLastReadPacingAnchor.
+	struct FIssuedDeadline
+	{
+		uint64 FrameCounter = MAX_uint64;
+		int64  Deadline = 0;
+
+		// Running total of how far deadlines have been moved off a chain of one period per frame, up to and including this one.
+		int64  Shift = 0;
+	};
+	FIssuedDeadline GIssuedDeadlines[UE::Tasks::Timing::FrameRingDepth];
 
 	std::atomic<TOptional<FPacingAnchor>*> GNextPacingAnchor;
 	TOptional<FPacingAnchor> GLastReadPacingAnchor;
@@ -147,13 +160,39 @@ namespace UE::FramePacing
 		}
 
 		const int64 TargetSlack = int64((CVarFramePacingTargetSlack.GetValueOnAnyThread() / 1000.0) / FPlatformTime::GetSecondsPerCycle64());
-		const int64 Deadline = int64(Anchor->AnchorStart) + FramesAhead * int64(Anchor->Period);
+		const int64 Period = int64(Anchor->Period);
+
+		// Placed straight from the anchor by default, which suits flips observed on the display: they carry its phase.
+		int64 Deadline = int64(Anchor->AnchorStart) + FramesAhead * Period;
+		int64 Shift = 0;
+
+		FIssuedDeadline const& Previous = GIssuedDeadlines[(FrameCounter - 1) % UE::Tasks::Timing::FrameRingDepth];
+		FIssuedDeadline const& Anchored = GIssuedDeadlines[Anchor->FrameNumber % UE::Tasks::Timing::FrameRingDepth];
+
+		if (Previous.FrameCounter == FrameCounter - 1)
+		{
+			const int64 Chained = Previous.Deadline + Period;
+
+			// A frame timed from its own deadline reports that deadline back unless it was late, so it carries no phase. Placing frames from it
+			// would make each depend only on the frame FramesAhead before it, splitting them into that many chains that never correct each other.
+			// Follow the previous frame instead, pushed back by any lateness of the anchor's frame not already absorbed since its deadline was given.
+			if (Anchor->bDeadlineFlips && Anchored.FrameCounter == Anchor->FrameNumber)
+			{
+				const int64 Lateness = int64(Anchor->AnchorStart) - Anchored.Deadline;
+				Deadline = Chained + FMath::Max<int64>(Lateness - (Previous.Shift - Anchored.Shift), 0);
+			}
+
+			Shift = Previous.Shift + (Deadline - Chained);
+		}
+
+		// Rewritten by each call for the same frame, so it ends up holding the deadline the frame was given.
+		GIssuedDeadlines[FrameCounter % UE::Tasks::Timing::FrameRingDepth] = { FrameCounter, Deadline, Shift };
 
 		FPacingTarget Target;
 		Target.TargetStart = Deadline - int64(Anchor->LeadWork) - TargetSlack;
+		Target.Deadline = Deadline;
 
 	#if UE_FRAME_PACING_EXTRA_LOGS
-		Target.Deadline = Deadline;
 		Target.FrameCounter = FrameCounter;
 		Target.AnchorFrame = Anchor->FrameNumber;
 		Target.Period = Anchor->Period;
@@ -162,16 +201,13 @@ namespace UE::FramePacing
 		return Target;
 	}
 
-	void CloseFrame(uint64 FrameSerial)
+	void CloseFrame(uint64 FrameSerial, bool bDeadlineFlips)
 	{
 		struct
 		{
 			UE::Tasks::Timing::FDecodedFrame DecodedFrame;
 			UE::Tasks::Timing::FStagePeriods Periods;
-
-			// Filtered recurrence per stage, keyed by FStage::Id, with the generation each was taken under: a reused id is a different resource.
-			int64  StagePeriod[UE::Tasks::Timing::MaxStages] = {};
-			uint32 StageGeneration[UE::Tasks::Timing::MaxStages] = {};
+			int64 FilteredPeriod = 0;
 		} static State;
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FramePacerWalk);
@@ -184,6 +220,7 @@ namespace UE::FramePacing
 
 		if (GetMode() == EMode::Disabled)
 		{
+			State.FilteredPeriod = 0;
 			PublishPacingAnchor(NullOpt);
 			return;
 		}
@@ -203,28 +240,24 @@ namespace UE::FramePacing
 
 		FStage const& Slowest = Periods.Stages[Periods.Slowest];
 
-		// Clamped so a single long hitch cannot skew the filter below.
-		const int64 Period = FMath::Min<uint64>(Slowest.Recurrence, uint64(MaxPeriod));
+		int64& FilteredPeriod = State.FilteredPeriod;
 
-		int64& FilteredPeriod = State.StagePeriod[Slowest.Id];
+		// A frame without a flip has no Present stage to bound the period, so it leaves the estimate alone.
+		if (Periods.FrameSink != INDEX_NONE)
+		{
+			// Clamped so a single long hitch cannot skew the filter below.
+			const int64 Period = FMath::Min<uint64>(Slowest.Recurrence, uint64(MaxPeriod));
 
-		const uint32 Generation = GetStageGeneration(Slowest.Id);
-		if (State.StageGeneration[Slowest.Id] != Generation)
-		{
-			// The id names a different resource now; the estimate belonged to the old one.
-			State.StageGeneration[Slowest.Id] = Generation;
-			FilteredPeriod = 0;
-		}
-
-		if (FilteredPeriod <= 0)
-		{
-			FilteredPeriod = Period;
-		}
-		else
-		{
-			// Period falls are taken immediately so the frame rate is never held back; rises slowly, so one noisy frame cannot cap it.
-			const int64 Step = int64(double(Period - FilteredPeriod) * double(PeriodRiseRate));
-			FilteredPeriod = FMath::Min(FilteredPeriod + FMath::Max<int64>(Step, 1), Period);
+			if (FilteredPeriod <= 0)
+			{
+				FilteredPeriod = Period;
+			}
+			else
+			{
+				// Period falls are taken immediately so the frame rate is never held back; rises slowly, so one noisy frame cannot cap it.
+				const int64 Step = int64(double(Period - FilteredPeriod) * double(PeriodRiseRate));
+				FilteredPeriod = FMath::Min(FilteredPeriod + FMath::Max<int64>(Step, 1), Period);
+			}
 		}
 
 		if (Periods.FrameSink != INDEX_NONE && ensureMsgf(Periods.FramePath.Result == ECriticalPathResult::Walked
@@ -241,6 +274,7 @@ namespace UE::FramePacing
 				.Period      = uint64(FilteredPeriod),
 				.LeadWork    = Periods.FramePath.Work - SinkNodeDuration,
 				.Slack       = Periods.FramePath.Slack,
+				.bDeadlineFlips = bDeadlineFlips,
 			};
 
 		#if UE_FRAME_PACING_EXTRA_LOGS
@@ -280,7 +314,7 @@ namespace UE::FramePacing
 				);
 			}
 
-			UE_LOGF(LogFramePacing, Display, "%ls -- S: %ls", *Output, GetStageName(Slowest.Id));
+			UE_LOGF(LogFramePacing, Display, "%ls -- S: %ls -- P: %6.2f", *Output, GetStageName(Slowest.Id), double(FilteredPeriod * 1000) / CyclesPerSecond);
 
 			// Logged here, once every thread has finished the frame: the game thread's self-check decodes it mid-write, so its counts read low.
 			if ((FrameSerial % 300) == 0)

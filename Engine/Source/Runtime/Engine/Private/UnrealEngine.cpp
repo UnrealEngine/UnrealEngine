@@ -3480,12 +3480,20 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 			FApp::SetCurrentTime(LastRealTime + FrameTime);
 		}
 
-	#if UE_FRAME_PACING_EXTRA_LOGS
+	#if UE_TASK_TIMING_ENABLE
 		if (bUseFramePacer && PacingTarget.IsSet())
 		{
+			FAppTime::SetDeadlineCycles(PacingTarget->Deadline);
+
+		#if UE_FRAME_PACING_EXTRA_LOGS
 			PacingTarget->EmitPacingBookmarks();
+		#endif
 		}
+		else
 	#endif
+		{
+			FAppTime::SetDeadlineCycles(NullOpt);
+		}
 
 		SET_FLOAT_STAT(STAT_GameTickWantedWaitTime, WantedWaitTime * 1000.f);
 		double AdditionalWaitTime = ActualWaitTime - static_cast<double>(WantedWaitTime);

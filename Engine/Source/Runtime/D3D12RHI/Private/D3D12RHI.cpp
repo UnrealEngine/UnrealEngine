@@ -656,6 +656,11 @@ void FD3D12DynamicRHI::RHICloseTimingFrame()
 			{
 				FrameTimingThread->CloseFrame(MoveTemp(Frame));
 			}
+		},
+		[](FD3D12Payload& Payload)
+		{
+			// Ends any GPU node still open on each queue before the frame can be measured.
+			Payload.bClosesTimingFrame = true;
 		});
 	}
 }
@@ -719,6 +724,11 @@ void FD3D12DynamicRHI::FD3D12FrameTimingThread::Tick()
 				? Details.FlipState->RefreshPeriod * Request.SyncInterval
 				: (MaxFPS > 0 ? (FMath::Max(1.0 / MaxFPS, 0.0) / FPlatformTime::GetSecondsPerCycle64()) : 0);
 
+			// Use the frame pacer's computed deadline as the flip timestamp when vsync is disabled.
+			uint64 FlipTimestamp = Request.IsTimedFromDeadline()
+				? FMath::Max(*Request.Stats->DeadlineCycles, Request.GPUCompleteTimestamp)
+				: Details.Timestamp;
+
 			if (Request.GPUCompleteHandle)
 			{
 				using namespace UE::Tasks::Timing;
@@ -736,8 +746,8 @@ void FD3D12DynamicRHI::FD3D12FrameTimingThread::Tick()
 				}
 
 				// Starts when the image is flipped to the front buffer; ends at the future moment a newer frame may replace it.
-				SetStartTime(SwapchainNode, Details.Timestamp);
-				SetEndTime(SwapchainNode, Details.Timestamp + FrameCycles);
+				SetStartTime(SwapchainNode, FlipTimestamp);
+				SetEndTime(SwapchainNode, FlipTimestamp + FrameCycles);
 
 				Request.FlipState->PreviousNode = SwapchainNode;
 			}
@@ -745,7 +755,7 @@ void FD3D12DynamicRHI::FD3D12FrameTimingThread::Tick()
 			// Only a flip the engine asked for has an input timestamp to measure against.
 			if (Request.Stats)
 			{
-				int64 InputLatency = int64(Details.Timestamp) - int64(Request.Stats->InputCycles);
+				int64 InputLatency = int64(FlipTimestamp) - int64(Request.Stats->InputCycles);
 				if (InputLatency >= 0)
 				{
 					GInputLatencyTime = InputLatency;
@@ -757,10 +767,156 @@ void FD3D12DynamicRHI::FD3D12FrameTimingThread::Tick()
 
 		if (Frame->FrameSerial.IsSet())
 		{
-			UE::FramePacing::CloseFrame(*Frame->FrameSerial);
+			// The pacer must not take phase from flips timed from their own deadlines.
+			bool bDeadlineFlips = Frame->FlipRequests.Num() > 0;
+			for (TSharedRef<FD3D12FlipRequest> const& Request : Frame->FlipRequests)
+			{
+				bDeadlineFlips &= Request->IsTimedFromDeadline();
+			}
+
+			UE::FramePacing::CloseFrame(*Frame->FrameSerial, bDeadlineFlips);
 		}
 		PendingFrames.Dequeue();
 	}
+}
+
+static TAutoConsoleVariable<float> CVarPresentHoldSpinUs(
+	TEXT("r.FramePacing.D3D12.PresentHold.SpinUs"),
+	500.0f,
+	TEXT("The scheduled fence thread sleeps on a high resolution timer until this many microseconds before a release, then spins, so the release lands on time."),
+	ECVF_RenderThreadSafe
+);
+
+FD3D12DynamicRHI::FD3D12ScheduledFenceThread::FTimer FD3D12DynamicRHI::FD3D12ScheduledFenceThread::CreateTimer()
+{
+	FTimer Timer
+	{
+		.Handle = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS),
+		.bHighResolution = true,
+	};
+
+	if (!Timer.Handle)
+	{
+		// Older Windows: an ordinary timer, with a longer spin to cover its coarser wake.
+		Timer.Handle = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+		Timer.bHighResolution = false;
+	}
+
+	return Timer;
+}
+
+FD3D12DynamicRHI::FD3D12ScheduledFenceThread::FD3D12ScheduledFenceThread()
+	: WakeEvent(CreateEvent(nullptr, false, false, nullptr))
+	, Timer(CreateTimer())
+{
+	VERIFYD3D12RESULT(FD3D12DynamicRHI::GetD3DRHI()->GetRHIDevice(0)->GetDevice()->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(Fence.GetInitReference())));
+	Thread = FRunnableThread::Create(this, TEXT("D3D12ScheduledFenceThread"), 0, TPri_TimeCritical);
+}
+
+FD3D12DynamicRHI::FD3D12ScheduledFenceThread::~FD3D12ScheduledFenceThread()
+{
+	bExit = true;
+	SetEvent(WakeEvent);
+
+	if (Thread)
+	{
+		Thread->WaitForCompletion();
+		delete Thread;
+	}
+
+	CloseHandle(WakeEvent);
+	CloseHandle(Timer.Handle);
+}
+
+FD3D12DynamicRHI::FD3D12ScheduledFence FD3D12DynamicRHI::FD3D12ScheduledFenceThread::ScheduleFence(uint64 DeadlineCycles)
+{
+	DeadlinesQueue.Enqueue(DeadlineCycles);
+	SetEvent(WakeEvent);
+
+	return FD3D12ScheduledFence
+	{
+		.Fence = Fence,
+		.Value = ++NextEnqueueValue
+	};
+}
+
+uint32 FD3D12DynamicRHI::FD3D12ScheduledFenceThread::Run()
+{
+	// Opt out of power throttling, which would make the timer wake late.
+	THREAD_POWER_THROTTLING_STATE PowerThrottling
+	{
+		.Version     = THREAD_POWER_THROTTLING_CURRENT_VERSION,
+		.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+		.StateMask   = 0,
+	};
+	SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &PowerThrottling, sizeof(PowerThrottling));
+
+	const double SecondsPerCycle = FPlatformTime::GetSecondsPerCycle64();
+
+	while (!bExit.load(std::memory_order_relaxed))
+	{
+		uint64 CurrentValue = NextSignalValue;
+		while (uint64* NextDeadline = DeadlinesQueue.Peek())
+		{
+			if (*NextDeadline <= FPlatformTime::Cycles64())
+			{
+				++NextSignalValue;
+				DeadlinesQueue.Dequeue();
+			}
+			else
+			{
+				break;
+			}
+		}
+
+		if (CurrentValue != NextSignalValue)
+		{
+			Fence->Signal(NextSignalValue);
+		}
+
+		if (uint64* NextDeadline = DeadlinesQueue.Peek())
+		{
+			const double SpinUs = Timer.bHighResolution
+				? double(FMath::Clamp(CVarPresentHoldSpinUs.GetValueOnAnyThread(), 0.0f, 5000.0f))
+				: FMath::Max(double(CVarPresentHoldSpinUs.GetValueOnAnyThread()), 1500.0);
+
+			const int64 SpinCycles = int64(SpinUs * 1e-6 / SecondsPerCycle);
+			const int64 Remaining = int64(*NextDeadline - FPlatformTime::Cycles64());
+
+			if (Remaining > SpinCycles)
+			{
+				// Sleep until just before the release; an earlier request arriving meanwhile wakes us to re-plan.
+				LARGE_INTEGER DueTime;
+				DueTime.QuadPart = -FMath::Max<int64>(1, int64(double(Remaining - SpinCycles) * SecondsPerCycle * 1e7));
+				SetWaitableTimer(Timer.Handle, &DueTime, 0, nullptr, nullptr, false);
+
+				HANDLE const Handles[] = { WakeEvent, Timer.Handle };
+				WaitForMultipleObjects(UE_ARRAY_COUNT(Handles), Handles, false, INFINITE);
+			}
+		}
+		else
+		{
+			// Nothing left in the queue. Wait for a new deadline.
+			WaitForSingleObject(WakeEvent, INFINITE);
+		}
+	}
+
+	// Drain any remaining fences
+	while (DeadlinesQueue.Dequeue().IsSet())
+	{
+		++NextSignalValue;
+	}
+
+	Fence->Signal(NextSignalValue);
+
+	return 0;
+}
+
+FD3D12DynamicRHI::FD3D12ScheduledFence FD3D12DynamicRHI::ScheduleFence(uint64 DeadlineCycles)
+{
+	return ScheduledFenceThread
+		? ScheduledFenceThread->ScheduleFence(DeadlineCycles)
+		: FD3D12ScheduledFence{};
 }
 
 #endif // UE_TASK_TIMING_ENABLE

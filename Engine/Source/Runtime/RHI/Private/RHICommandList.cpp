@@ -2146,7 +2146,8 @@ void FRHICommandListImmediate::EndDrawingViewport(FRHIViewport* Viewport, const 
 	GDynamicRHI->RHIEndDrawingViewport(*this, Viewport, FRHIPresentArgsWithStats(
 		InPresentArgs,
 		GFrameCounterRenderThread,
-		GRHICommandList.InputSampleCycles
+		GRHICommandList.InputSampleCycles,
+		FAppTime::GetDeadlineCycles()
 	));
 
 	// Dispatch to ensure any swapchain present commands enqueued by the platform RHI above are executed in a timely manner.

@@ -161,6 +161,7 @@ void FD3D12DynamicRHI::InitializeSubmissionPipe()
 #if UE_TASK_TIMING_ENABLE
 	if (ShouldTrackFlips())
 	{
+		ScheduledFenceThread = new FD3D12ScheduledFenceThread;
 		FrameTimingThread = new FD3D12FrameTimingThread;
 	}
 #endif
@@ -224,6 +225,9 @@ void FD3D12DynamicRHI::ShutdownSubmissionPipe()
 #if UE_TASK_TIMING_ENABLE
 	delete FrameTimingThread;
 	FrameTimingThread = nullptr;
+
+	delete ScheduledFenceThread;
+	ScheduledFenceThread = nullptr;
 #endif
 }
 
@@ -820,6 +824,18 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 #endif
 		}
 
+	#if UE_TASK_TIMING_ENABLE
+		// Taken once the lists are on the queue, so a payload stamped earlier than its predecessor's BOP was waiting there, not still being submitted.
+		const uint64 SubmitCycles = FPlatformTime::Cycles64();
+		const uint64 ExecuteBatch = ++Queue.ExecuteBatchCounter;
+
+		for (uint32 Index = FirstPayload; Index < LastPayload; ++Index)
+		{
+			PayloadsToSubmit[Index]->SubmitCycles = SubmitCycles;
+			PayloadsToSubmit[Index]->ExecuteBatch = ExecuteBatch;
+		}
+	#endif
+
 		// Release the FD3D12CommandList instances back to the parent device object pool.
 		for (FD3D12CommandList* CommandList : CommandLists)
 		{
@@ -903,6 +919,11 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 				}
 			}
 		}
+
+	#if UE_TASK_TIMING_ENABLE
+		// The queue may stall on any of these ahead of the payload's lists, with nothing to time the stall, so the GPU node before them must not be closed across them.
+		Payload->bIssuedOpaqueQueueWork = Payload->ManualFencesToWait.Num() > 0 || Payload->HasUpdateReservedResourcesWork() || Payload->HasPreExecuteWork();
+	#endif
 
 		if (Payload->HasWaitWork())
 		{
@@ -1245,6 +1266,36 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 			bool bFirst = true;
 			TOptional<uint64> LastTime;
 			int32 NodeIndex = 0;
+
+			// A node still open on this queue ends at its own BOP if the queue may have stalled after it on something untimed (a manual fence
+			// wait such as the present hold, an opaque queue operation, or a present), if work outside the DAG ran after it, or if its timing frame is closing.
+			if (Payload->bIssuedOpaqueQueueWork || Payload->FlipRequest || Payload->bClosesTimingFrame
+				|| (Payload->GPUNodes.IsEmpty() && !Payload->QuerySegments.IsEmpty()))
+			{
+				CurrentQueue.FlushPendingClose();
+			}
+			else if (CurrentQueue.PendingClose.Node)
+			{
+				// Waits on other queues are timed by when the awaited work finished, so the next node can tell waiting from latency.
+				for (FD3D12PayloadBase::FQueueFence const& QueueFence : Payload->QueueFencesToWait)
+				{
+					FD3D12Queue* const Owner = QueueFence.Fence.OwnerQueue;
+					if (Owner == &CurrentQueue)
+					{
+						continue;
+					}
+
+					const TOptional<uint64> Finished = Owner->FindRetiredFence(QueueFence.Value);
+					if (!Finished)
+					{
+						// Untimed (no timestamps there, or not retired yet on this thread): the gap stays slack.
+						CurrentQueue.FlushPendingClose();
+						break;
+					}
+
+					CurrentQueue.PendingClose.AwaitedCycles = FMath::Max(CurrentQueue.PendingClose.AwaitedCycles, *Finished);
+				}
+			}
 		#endif
 
 			for (FD3D12QueryHeapSegment& Segment : Payload->QuerySegments)
@@ -1341,7 +1392,30 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 								case ED3D12QueryType::ProfilerTimestampTOP:
 									if (bFirst)
 									{
-										UE::Tasks::Timing::SetStartTime(Payload->GPUNodes[NodeIndex], CurrentQueue.ClampTimestamp(Value));
+										const uint64 Start = CurrentQueue.ClampTimestamp(Value);
+										uint64 NodeStart = Start;
+
+										// This payload's lists were already queued when the open node finished, so the queue went straight on to them,
+										// unless it waited for another queue's work. Either way the time between is work, apart from any such wait.
+										FD3D12Queue::FPendingClose& Pending = CurrentQueue.PendingClose;
+										if (Pending.Node
+											&& UE::Tasks::Timing::FNodeHandle::SameFrame(Pending.Node, Payload->GPUNodes[0])
+											&& (Payload->ExecuteBatch == Pending.Batch || Payload->SubmitCycles <= Pending.End))
+										{
+											if (Pending.AwaitedCycles <= Pending.End)
+											{
+												// Nothing left to wait for: the open node ends where this one starts.
+												Pending.End = Start;
+											}
+											else
+											{
+												// The wait for the other queue stays slack; the latency after its work finished is this node's.
+												NodeStart = FMath::Clamp(Pending.AwaitedCycles, Pending.End, Start);
+											}
+										}
+										CurrentQueue.FlushPendingClose();
+
+										UE::Tasks::Timing::SetStartTime(Payload->GPUNodes[NodeIndex], NodeStart);
 										bFirst = false;
 									}
 									break;
@@ -1372,12 +1446,18 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 				// Every command list opens with a TOP, closes with a BOP, and resolves both into its own payload. A node left untimed would read as an enormous gap in the slack.
 				check(!bFirst && LastTime.IsSet());
 				check(NodeIndex == Payload->GPUNodes.Num() - 1);
+				check(!CurrentQueue.PendingClose.Node);
 
-				if (LastTime.IsSet())
-				{
-					UE::Tasks::Timing::SetEndTime(Payload->GPUNodes.Last(), CurrentQueue.ClampTimestamp(*LastTime));
-				}
+				// Left open for the next node on this queue to close; see FD3D12Queue::PendingClose.
+				CurrentQueue.PendingClose = { Payload->GPUNodes.Last(), CurrentQueue.ClampTimestamp(*LastTime), Payload->ExecuteBatch };
 			}
+
+			if (Payload->FlipRequest)
+			{
+				Payload->FlipRequest->GPUCompleteTimestamp = CurrentQueue.PreviousTimestamp;
+			}
+
+			CurrentQueue.RecordRetiredFence(Payload->CompletionFenceValue, CurrentQueue.PreviousTimestamp);
 		#endif
 
 			if (!Payload->EventStream.IsEmpty())
