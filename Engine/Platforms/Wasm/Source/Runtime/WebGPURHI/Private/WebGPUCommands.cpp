@@ -552,11 +552,11 @@ namespace
 		const WGPUIndexFormat StripIndexFormat = IndexBuffer ? (IndexBuffer->GetStride() == 2 ? WGPUIndexFormat_Uint16 : WGPUIndexFormat_Uint32) : WGPUIndexFormat_Undefined;
 		FCachedPipeline* Cached = FindOrCreateRenderPipeline(Init, VS, PS, Groups, StripIndexFormat);
 
-		if (Cached->bPending || !Cached->Render)
+		if (Cached->bPending || !Cached->Render || Cached->bFailed)
 		{
 			if (!Cached->bPending)
 			{
-				NoteDroppedDraw(TEXT("render pipeline creation failed"), Init);
+				NoteDroppedDraw(Cached->bFailed ? TEXT("render pipeline failed validation") : TEXT("render pipeline creation failed"), Init);
 			}
 			FSubmitStats::Add(EStat::DrawsSkipped);
 			if (Cached->bPending)
@@ -670,6 +670,10 @@ namespace
 			UE_LOGF(LogWebGPU, Display, "TRACE   dispatch%ls CS %hs entries %d @ %ls", bIndirect ? TEXT(" indirect") : TEXT(""), *CS->EntryPoint, Group.Entries.Num(), *BreadcrumbPath());
 		}
 		FCachedPipeline* Cached = FindOrCreateComputePipeline(CS, Group);
+		if (!Cached || !Cached->Compute || Cached->bFailed)
+		{
+			return false;   // a pipeline that failed validation (WebGPUPipelines.cpp MarkFailed): its dispatch is skipped
+		}
 		FSubmitStats::BeginScope();   // w167: a dispatch is its own usage scope
 		NoteGroupResources(Group);
 		FSubmitStats::EndScope();
