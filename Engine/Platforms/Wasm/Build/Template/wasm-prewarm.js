@@ -14,8 +14,8 @@
 // layouts and pipelines (asynchronously, those the RHI cannot wait for first, at most the pack's in-flight count until the
 // engine takes the device, then the rest) on that device. The engine's identical creation calls get the objects already made;
 // any other call goes to the browser unchanged. Objects are matched by their whole descriptor (shader text included), so a
-// pack only ever saves work; a pack whose stamp (the game binary and the tier's shader libraries, by sha1) differs from the
-// stage's is not used, and a recook that leaves both alone keeps its pack.
+// pack only ever saves work; a pack whose stamp (the game's code and the shader format) differs from the stage's is not used.
+// A recook keeps its pack: the few shaders a recook changes simply miss.
 //
 // Query: ?prewarm=0 off; ?prewarm=device the device without the pack; ?prewarm=capture records the engine's creation calls on
 // the device and writes OPFS logs/webgpu-capture.json ?prewarm_capture_s= seconds after the game is ready (default 8), for
@@ -75,13 +75,19 @@
   const listing = fetch('wasm-cache.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : []), () => []).catch(() => [])
     .then((l) => (Array.isArray(l) ? l : []));
   const packEntry = (entries, tier) => entries.find((e) => e && typeof e.url === 'string' && e.url.endsWith('/Content/WebGPUPrewarm-' + FORMAT[tier] + '.json'));
-  // The stamp prewarm_pack.py writes: sha1 over the sorted "url sha1" lines of the game binaries and the tier's shader
-  // libraries and global shader map. A tier whose shader libraries are staged loose (the desktop tier) needs nothing else, so a
-  // recook that changes only content keeps its pack; a tier whose shader libraries are inside the containers adds the
-  // containers' tables of contents, which change with any recook
+  // The stamp prewarm_pack.py writes: sha1 over sorted lines. With the game binary's code hash in the listing ("code": the
+  // binary's sections other than its data, which holds the build time, so two builds of one source agree), the lines are the
+  // shader format and that hash: the code decides every descriptor the page reproduces, and descriptor matching absorbs the
+  // shaders a recook changes. A listing without it (an older stage) falls back to the files' sha1: the game binaries and the
+  // tier's shader libraries and global shader map, plus the containers' tables of contents for a tier whose libraries are
+  // inside the containers
   const isShaderFile = (url, tier) => (/\/ShaderArchive-[^/]+\.ushaderbytecode$/.test(url) && url.includes('-' + FORMAT[tier] + '-'))
     || url.endsWith('GlobalShaderCache-' + PLATFORM[tier] + '.bin');
   const stampFiles = (entries, tier) => {
+    const binaries = entries.filter((e) => e && typeof e.url === 'string' && /\/Binaries\/Wasm\/[^/]+\.wasm$/.test(e.url));
+    if (binaries.length && binaries.every((e) => typeof e.code === 'string' && e.code)) {
+      return ['format ' + FORMAT[tier]].concat(binaries.map((e) => 'code ' + e.code)).sort();
+    }
     const listed = entries.filter((e) => e && typeof e.url === 'string' && e.sha1);
     const looseLibraries = listed.some((e) => /\/ShaderArchive-[^/]+\.ushaderbytecode$/.test(e.url) && e.url.includes('-' + FORMAT[tier] + '-'));
     return listed.filter((e) => /\/Binaries\/Wasm\/[^/]+\.wasm$/.test(e.url) || isShaderFile(e.url, tier)
