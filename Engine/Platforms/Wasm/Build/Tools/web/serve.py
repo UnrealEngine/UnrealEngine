@@ -1,7 +1,7 @@
 """Local server for the Wasm build: cross-origin isolation headers, single byte ranges, brotli for code.
 
 Usage: python serve.py --root <staged Wasm folder> [--port 8800] [--bind 127.0.0.1] [--immutable] [--log-json <file>]
-                       [--net none|300mbit|50mbit|10mbit|<Mbit>/<ms>] [--tls-cert <pem> --tls-key <pem>]
+                       [--net none|300mbit|50mbit|10mbit|<Mbit>/<ms>|<Mbit>:<ms>] [--tls-cert <pem> --tls-key <pem>]
 
 --tls-cert/--tls-key (POL-43) serve HTTPS with a certificate the user supplies, for LAN and phone tests: a page opened from
 another device needs a secure context (cross-origin isolation, SharedArrayBuffer and WebGPU are secure-context only), and
@@ -64,13 +64,14 @@ NET_PROFILES = {"none": None, "300mbit": (300.0, 20.0), "50mbit": (50.0, 40.0), 
 
 
 def parse_net(text: str | None) -> tuple[float, float] | None:
-    """'none', a profile name, or '<Mbit>/<ms>' -> (bytes per second, round trip seconds), or None for no shaping."""
+    """'none', a profile name, or '<Mbit>/<ms>' or '<Mbit>:<ms>' (UAT -WasmNet passes the colon form) -> (bytes per second,
+    round trip seconds), or None for no shaping."""
     if not text or text == "none":
         return None
     if text in NET_PROFILES:
         mbit, rtt_ms = NET_PROFILES[text]
     else:
-        mbit_text, _, rtt_text = text.partition("/")
+        mbit_text, _, rtt_text = text.replace(":", "/").partition("/")
         mbit, rtt_ms = float(mbit_text.lower().removesuffix("mbit")), float(rtt_text or 0)
     if mbit <= 0:
         raise ValueError(f"--net {text}: the bandwidth must be above zero")
@@ -381,7 +382,7 @@ def main(argv=None) -> int:
     parser.add_argument("--tls-cert", default=None, help="PEM certificate (chain) for HTTPS (with --tls-key; POL-43)")
     parser.add_argument("--tls-key", default=None, help="PEM private key of --tls-cert")
     parser.add_argument("--net", default=None, help="shape the responses: none, 300mbit (300 Mbit/s, 20 ms), 50mbit (50 Mbit/s, 40 ms), "
-                        "10mbit (10 Mbit/s, 80 ms) or <Mbit>/<round trip ms>")
+                        "10mbit (10 Mbit/s, 80 ms) or <Mbit>/<round trip ms> (also <Mbit>:<round trip ms>)")
     parser.add_argument("--exit-after-session", type=float, default=None, metavar="SECONDS",
                         help="exit 0 this many seconds after the last ?ue-session=1 page closed (UAT's -run)")
     parser.add_argument("--open", default=None, metavar="PAGE",

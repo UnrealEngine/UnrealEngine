@@ -20,5 +20,6 @@ fails gets a message, not a broken page.
 | Fast discrete GPUs with subgroups, clip distances, texture-formats-tier2 (for example RTX 5080, L40S, L4) | desktop (Medium) |
 | Slower GPUs (for example L4) and GPUs without those features | mobile (Low on first start; High on fast GPUs) |
 
-`?tier=desktop|mobile` overrides the pick for a test. Thresholds come from the GPU check's milliseconds per draw and are
+`?tier=desktop|mobile` overrides the pick for a test (the desktop tier still needs a stage cooked for it and a GPU with
+those features). Thresholds come from the GPU check's milliseconds per draw and are
 placeholders until more hardware is measured.

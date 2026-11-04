@@ -74,6 +74,16 @@ def main(argv=None) -> int:
     parser.add_argument("--headed", action="store_true", help="headed off-screen Chrome (still --disable-gpu)")
     parser.add_argument("--only", default="", help="comma-separated case names")
     args = parser.parse_args(argv)
+    # serve.py's custom network profile: both separators (UAT -WasmNet passes <mbit>:<ms>), named profiles, none
+    sys.path.insert(0, str(WEB))
+    import serve
+    for text, want in (("20/40", (2.5e6, 0.04)), ("20:40", (2.5e6, 0.04)), ("20mbit:40", (2.5e6, 0.04)),
+                       ("50mbit", (6.25e6, 0.04)), ("none", None)):
+        got = serve.parse_net(text)
+        if got != want:
+            print(f"net-parse    FAIL --net {text}: {got} (want {want})")
+            return 1
+    print("net-parse    PASS")
     out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="ue59-web-selftest-"))
     out.mkdir(parents=True, exist_ok=True)
     summary, failed = [], 0

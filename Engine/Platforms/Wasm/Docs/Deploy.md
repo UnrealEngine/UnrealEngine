@@ -21,14 +21,14 @@ credentials, after you read the plan.
 
 The engine's copies of these rules, ready to use:
 
-| Host | File (in `Engine/Platforms/Wasm/Build/Tools/deploy/templates/`) |
+| Host | File (in `Engine/Platforms/Wasm/Build/Tools/deploy/templates/` unless noted) |
 |---|---|
 | nginx | `nginx.conf` (server block; `brotli_static` with ngx_brotli for the `.br` files) |
 | Apache | `.htaccess` (mod_headers, mod_mime, mod_rewrite for the `.br` files) |
 | IIS | `web.config` |
 | Netlify | `netlify.toml` |
 | Cloudflare Pages, S3 + CloudFront response headers policy | `_headers` (also staged at the stage root) |
-| Cloudflare R2 behind a Worker | `worker.js` (whole-file GETs get the `.br` object, Range reads the raw object) |
+| Cloudflare R2 behind a Worker | `Build/Tools/deploy/worker.js` (whole-file GETs get the `.br` object, Range reads the raw object) |
 
 **A host that cannot send headers** (GitHub Pages, some portals): set **Inject isolation headers** in Project Settings >
 Platforms > Wasm (`bInjectIsolationHeaders`, meta `ue-sw-isolation`). The service worker then adds COOP, COEP and CORP to the
