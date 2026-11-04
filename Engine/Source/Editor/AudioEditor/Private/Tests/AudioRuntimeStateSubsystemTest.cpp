@@ -266,6 +266,17 @@ BEGIN_DEFINE_SPEC(
 		}));
 	}
 
+	FAudioSubmixAnalysisState GetSubmixAnalysisState(USoundSubmix* Submix)
+	{
+		FAudioSubmixAnalysisState AnalysisState;
+		const FString Raised = CaptureErrors([this, Submix, &AnalysisState]()
+		{
+			AnalysisState = Subsystem->GetSubmixAnalysisState(World, Submix);
+		});
+		TestEqual(TEXT("Raised error"), Raised, FString());
+		return AnalysisState;
+	}
+
 	void DenyAssetFolder(TFunction<void()>&& WhileDenied)
 	{
 		const FName Owner("AudioRuntimeStateSubsystemSpec");
@@ -1362,6 +1373,107 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 				TestTrue(FString::Printf(TEXT("%f raises '%s'"), Volume, *Raised), Raised.Contains(Expected));
 			}
 			TestEqual(TEXT("Volume kept"), GEditor->GetRealTimeAudioVolume(), 0.5f);
+		});
+	});
+
+	// Analysis has to stop before AfterEach unregisters the submix, or the device keeps a pointer to it.
+	Describe(TEXT("GetSubmixAnalysisState"), [this]()
+	{
+		It(TEXT("reports nothing running on a submix that hasn't started"), [this]()
+		{
+			const FAudioSubmixAnalysisState AnalysisState = GetSubmixAnalysisState(NewRegisteredSubmix({}));
+			TestFalse(TEXT("Envelope following"), AnalysisState.bIsEnvelopeFollowing);
+			TestFalse(TEXT("Spectrum analysing"), AnalysisState.bIsSpectrumAnalyzing);
+		});
+
+		It(TEXT("reports spectrum analysis and its settings until it stops"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			Submix->StartSpectralAnalysis(AudioDevice, EFFTSize::Large, EFFTPeakInterpolationMethod::Quadratic, EFFTWindowType::Blackman, 0.25f, EAudioSpectrumType::PowerSpectrum);
+			ON_SCOPE_EXIT
+			{
+				Submix->StopSpectralAnalysis(AudioDevice);
+			};
+
+			const FAudioSubmixAnalysisState AnalysisState = GetSubmixAnalysisState(Submix);
+			TestTrue(TEXT("Spectrum analysing"), AnalysisState.bIsSpectrumAnalyzing);
+			TestFalse(TEXT("Envelope following"), AnalysisState.bIsEnvelopeFollowing);
+			TestEqual(TEXT("FFT size"), AnalysisState.FFTSize, EFFTSize::Large);
+			TestEqual(TEXT("Interpolation"), AnalysisState.InterpolationMethod, EFFTPeakInterpolationMethod::Quadratic);
+			TestEqual(TEXT("Window"), AnalysisState.WindowType, EFFTWindowType::Blackman);
+			TestEqual(TEXT("Hop size"), AnalysisState.HopSize, 0.25f);
+			TestEqual(TEXT("Spectrum type"), AnalysisState.SpectrumType, EAudioSpectrumType::PowerSpectrum);
+
+			Submix->StopSpectralAnalysis(AudioDevice);
+			TestFalse(TEXT("Spectrum analysing after stopping"), GetSubmixAnalysisState(Submix).bIsSpectrumAnalyzing);
+		});
+
+		It(TEXT("reports envelope following until it stops"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			Submix->StartEnvelopeFollowing(AudioDevice);
+			ON_SCOPE_EXIT
+			{
+				Submix->StopEnvelopeFollowing(AudioDevice);
+			};
+
+			const FAudioSubmixAnalysisState AnalysisState = GetSubmixAnalysisState(Submix);
+			TestTrue(TEXT("Envelope following"), AnalysisState.bIsEnvelopeFollowing);
+			TestFalse(TEXT("Spectrum analysing"), AnalysisState.bIsSpectrumAnalyzing);
+
+			Submix->StopEnvelopeFollowing(AudioDevice);
+			TestFalse(TEXT("Envelope following after stopping"), GetSubmixAnalysisState(Submix).bIsEnvelopeFollowing);
+		});
+
+		It(TEXT("keeps reporting envelope following until every start is stopped"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			Submix->StartEnvelopeFollowing(AudioDevice);
+			Submix->StartEnvelopeFollowing(AudioDevice);
+			ON_SCOPE_EXIT
+			{
+				Submix->StopEnvelopeFollowing(AudioDevice);
+				Submix->StopEnvelopeFollowing(AudioDevice);
+			};
+
+			Submix->StopEnvelopeFollowing(AudioDevice);
+			TestTrue(TEXT("Envelope following after one of two stops"), GetSubmixAnalysisState(Submix).bIsEnvelopeFollowing);
+			Submix->StopEnvelopeFollowing(AudioDevice);
+			TestFalse(TEXT("Envelope following after both stops"), GetSubmixAnalysisState(Submix).bIsEnvelopeFollowing);
+		});
+
+		It(TEXT("rejects a null submix"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetSubmixAnalysisState(World, nullptr); }, TEXT("GetSubmixAnalysisState: Submix must not be None"));
+		});
+
+		It(TEXT("rejects a submix the audio device has not registered"), [this]()
+		{
+			USoundSubmix* Submix = NewObject<USoundSubmix>();
+			ExpectRaise([this, Submix]() { Subsystem->GetSubmixAnalysisState(World, Submix); }, TEXT("the audio device doesn't know"));
+		});
+
+		It(TEXT("rejects a submix the user cannot see"), [this]()
+		{
+			USoundSubmix* Submix = RegisterSubmix(NewAsset<USoundSubmix, USoundSubmixFactory>(TEXT("Submix")));
+
+			DenyAssetFolder([this, Submix]()
+			{
+				ExpectRaise([this, Submix]() { Subsystem->GetSubmixAnalysisState(World, Submix); }, TEXT("is not accessible"));
+			});
+		});
+
+		It(TEXT("rejects a world that does not play audio"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			const bool bAllowedAudioPlayback = World->bAllowAudioPlayback;
+			World->bAllowAudioPlayback = false;
+			ON_SCOPE_EXIT
+			{
+				World->bAllowAudioPlayback = bAllowedAudioPlayback;
+			};
+
+			ExpectRaise([this, Submix]() { Subsystem->GetSubmixAnalysisState(World, Submix); }, TEXT("does not play audio"));
 		});
 	});
 }

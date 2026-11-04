@@ -6,6 +6,7 @@
 #include "EditorSubsystem.h"
 #include "Sound/ReverbSettings.h"
 #include "Sound/SoundClass.h"
+#include "Sound/SoundSubmix.h"
 #include "UObject/ObjectPtr.h"
 
 #include "AudioRuntimeStateSubsystem.generated.h"
@@ -141,6 +142,34 @@ struct FAudioListenerFocusScales
 	float NonFocusPriorityScale = 1.0f;
 };
 
+USTRUCT(meta = (PythonType))
+struct FAudioSubmixAnalysisState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsEnvelopeFollowing = false;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsSpectrumAnalyzing = false;
+
+	// The rest are the settings the analysis is running with, and are left at their defaults while it isn't.
+	UPROPERTY(meta = (PythonReadOnly))
+	EFFTSize FFTSize = EFFTSize::DefaultSize;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	EFFTPeakInterpolationMethod InterpolationMethod = EFFTPeakInterpolationMethod::Linear;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	EFFTWindowType WindowType = EFFTWindowType::Hann;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float HopSize = 0.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	EAudioSpectrumType SpectrumType = EAudioSpectrumType::MagnitudeSpectrum;
+};
+
 // Read-back of what the running audio engine is doing, for scripts to verify their own changes, plus the editor's own
 // realtime audio controls.
 UCLASS(MinimalAPI)
@@ -263,6 +292,13 @@ public:
 	// ignore it. Raises outside 0 to 1.
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Editor")
 	UE_API void SetRealTimeAudioVolume(float Volume);
+
+	// Whether Submix is envelope following and spectrum analysing on the audio device of WorldContextObject's world, and the
+	// spectrum analysis settings. Envelope following counts every start until it's stopped as often, and Audio Insights starts
+	// it on every submix to meter them. Spectrum analysis isn't counted: a second start replaces the settings, and any stop
+	// ends it for every caller. Envelope attack and release times aren't included. Raises like GetSubmixEffectChain.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Analysis")
+	UE_API FAudioSubmixAnalysisState GetSubmixAnalysisState(const UObject* WorldContextObject, USoundSubmix* Submix) const;
 };
 
 #undef UE_API

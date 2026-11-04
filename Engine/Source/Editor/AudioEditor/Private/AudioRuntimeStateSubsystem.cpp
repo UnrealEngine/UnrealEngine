@@ -566,3 +566,50 @@ void UAudioRuntimeStateSubsystem::SetRealTimeAudioVolume(float Volume)
 		Editor->SetRealTimeAudioVolume(Volume);
 	}
 }
+
+FAudioSubmixAnalysisState UAudioRuntimeStateSubsystem::GetSubmixAnalysisState(const UObject* WorldContextObject, USoundSubmix* Submix) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	FAudioSubmixAnalysisState AnalysisState;
+
+	const TCHAR* FunctionName = TEXT("GetSubmixAnalysisState");
+	if (!Submix)
+	{
+		RaiseError(FunctionName, TEXT("Submix must not be None"));
+		return AnalysisState;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, Submix))
+	{
+		return AnalysisState;
+	}
+
+	FAudioDevice* AudioDevice = FindAudioDevice(FunctionName, WorldContextObject);
+	if (!AudioDevice)
+	{
+		return AnalysisState;
+	}
+
+	// Starting and stopping run on the audio thread, which FindAudioDevice made sure is this one.
+	Audio::FMixerSubmixPtr MixerSubmix = static_cast<Audio::FMixerDevice*>(AudioDevice)->GetSubmixInstance(Submix).Pin();
+	if (!MixerSubmix.IsValid())
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("the audio device doesn't know '%s' yet; load or edit it first"), *ToDisplayPath(Submix)));
+		return AnalysisState;
+	}
+
+	AnalysisState.bIsEnvelopeFollowing = MixerSubmix->IsEnvelopeFollowing();
+	AnalysisState.bIsSpectrumAnalyzing = MixerSubmix->IsSpectrumAnalyzing();
+	if (AnalysisState.bIsSpectrumAnalyzing)
+	{
+		const FSoundSpectrumAnalyzerSettings& Settings = MixerSubmix->GetSpectrumAnalyzerSettings();
+		AnalysisState.FFTSize = Settings.FFTSize;
+		AnalysisState.InterpolationMethod = Settings.InterpolationMethod;
+		AnalysisState.WindowType = Settings.WindowType;
+		AnalysisState.HopSize = Settings.HopSize;
+		AnalysisState.SpectrumType = Settings.SpectrumType;
+	}
+	return AnalysisState;
+}
