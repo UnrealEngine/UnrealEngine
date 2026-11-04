@@ -398,6 +398,52 @@ uint bUseMegaLights;
 uint bUseLightSoftFading;
 uint bUseSuperSampling;
 
+#if VOLUMETRIC_FOG_CUBE_FACE_SHADOWS
+// The whole-scene shadow of a point or rect light as one 2D perspective shadow per cube face, where the platform cannot render
+// a one-pass cube shadow (WebGPU SM5). A face without a shadow has an empty min/max and leaves its voxels unshadowed.
+float4x4 CubeFaceTranslatedWorldToShadowMatrix[6];
+float4 CubeFaceShadowmapMinMax[6];
+// .x: depth bias
+float4 CubeFaceDepthBias[6];
+Texture2D CubeFaceShadowDepthTexture0;
+Texture2D CubeFaceShadowDepthTexture1;
+Texture2D CubeFaceShadowDepthTexture2;
+Texture2D CubeFaceShadowDepthTexture3;
+Texture2D CubeFaceShadowDepthTexture4;
+Texture2D CubeFaceShadowDepthTexture5;
+SamplerState CubeFaceShadowDepthTextureSampler;
+
+/** One face, sampled as ComputeVolumeShadowing samples a spot light shadow; 1 outside the face. */
+float SampleCubeFaceShadow(Texture2D ShadowDepthTexture, uint FaceIndex, float3 TranslatedWorldPosition)
+{
+	float4 HomogeneousShadowPosition = mul(float4(TranslatedWorldPosition, 1), CubeFaceTranslatedWorldToShadowMatrix[FaceIndex]);
+	float2 ShadowUVs = HomogeneousShadowPosition.xy / HomogeneousShadowPosition.w;
+	float SceneDepth = 1.0f - HomogeneousShadowPosition.z;
+	float4 ShadowmapMinMax = CubeFaceShadowmapMinMax[FaceIndex];
+
+	float ShadowFactor = 1.0f;
+	// A position behind the face (w <= 0) projects mirrored into the face's rectangle: it is not in this face
+	if (HomogeneousShadowPosition.w > 0 && all(ShadowUVs >= ShadowmapMinMax.xy) && all(ShadowUVs <= ShadowmapMinMax.zw))
+	{
+		float ShadowDepth = Texture2DSampleLevel(ShadowDepthTexture, CubeFaceShadowDepthTextureSampler, ShadowUVs, 0).x;
+		ShadowFactor = SceneDepth < ShadowDepth - CubeFaceDepthBias[FaceIndex].x;
+	}
+	return ShadowFactor;
+}
+
+/** Neighbouring faces overlap slightly: the darkest face wins, as with the min blend of the faces' screen-space projections. */
+float ComputeCubeFaceShadowing(float3 TranslatedWorldPosition)
+{
+	float ShadowFactor = SampleCubeFaceShadow(CubeFaceShadowDepthTexture0, 0, TranslatedWorldPosition);
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture1, 1, TranslatedWorldPosition));
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture2, 2, TranslatedWorldPosition));
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture3, 3, TranslatedWorldPosition));
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture4, 4, TranslatedWorldPosition));
+	ShadowFactor = min(ShadowFactor, SampleCubeFaceShadow(CubeFaceShadowDepthTexture5, 5, TranslatedWorldPosition));
+	return ShadowFactor;
+}
+#endif // VOLUMETRIC_FOG_CUBE_FACE_SHADOWS
+
 float4 InjectShadowedLocalLightCommon(uint3 GridCoordinate)
 {
 	float4 OutScattering = 0;
@@ -508,6 +554,10 @@ float4 InjectShadowedLocalLightCommon(uint3 GridCoordinate)
 #else
 				bool bUnused = false;
 				ShadowFactor = ComputeVolumeShadowing(TranslatedWorldPosition, IsPointLight, LightData.bSpotLight, bUnused);
+
+				#if VOLUMETRIC_FOG_CUBE_FACE_SHADOWS
+				ShadowFactor = min(ShadowFactor, ComputeCubeFaceShadowing(TranslatedWorldPosition));
+				#endif
 
 				#if VIRTUAL_SHADOW_MAP
 				IF_UBERSHADER(bVirtualShadowMap)

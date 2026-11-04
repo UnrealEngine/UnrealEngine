@@ -453,6 +453,21 @@ static bool PlatformSupportsShadowedLocalLights(FStaticShaderPlatform Platform)
 	return true;
 }
 
+// UE59 web: the per-face 2D shadows of a point or rect light that has no one-pass cube shadow (WebGPU SM5:
+// FProjectedShadowInfo::CubeFaceShadowIndex), indexed by face, for the cube-face permutation of FInjectShadowedLocalLightPS
+BEGIN_SHADER_PARAMETER_STRUCT(FVolumetricFogCubeFaceShadowParameters, )
+	SHADER_PARAMETER_ARRAY(FMatrix44f, CubeFaceTranslatedWorldToShadowMatrix, [6])
+	SHADER_PARAMETER_ARRAY(FVector4f, CubeFaceShadowmapMinMax, [6])
+	SHADER_PARAMETER_ARRAY(FVector4f, CubeFaceDepthBias, [6])
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture0)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture1)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture2)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture3)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture4)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CubeFaceShadowDepthTexture5)
+	SHADER_PARAMETER_SAMPLER(SamplerState, CubeFaceShadowDepthTextureSampler)
+END_SHADER_PARAMETER_STRUCT()
+
 /** Shader that adds direct lighting contribution from the given light to the current volume lighting cascade. */
 class FInjectShadowedLocalLightPS : public FGlobalShader
 {
@@ -462,6 +477,7 @@ class FInjectShadowedLocalLightPS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInjectShadowedLocalLightCommonParameters, Common)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumeShadowingShaderParameters, VolumeShadowingShaderParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumetricFogCubeFaceShadowParameters, CubeFaceShadowParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMapSamplingParameters)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ConservativeDepthTexture)
 		SHADER_PARAMETER(uint32, UseConservativeDepthTexture)
@@ -476,6 +492,7 @@ class FInjectShadowedLocalLightPS : public FGlobalShader
 	class FVirtualShadowMap			: SHADER_PERMUTATION_BOOL("VIRTUAL_SHADOW_MAP");
 	class FRectLightTexture			: SHADER_PERMUTATION_BOOL("USE_RECT_LIGHT_TEXTURE");
 	class FLightSoftFading			: SHADER_PERMUTATION_BOOL("USE_LIGHT_SOFT_FADING");
+	class FCubeFaceShadows			: SHADER_PERMUTATION_BOOL("VOLUMETRIC_FOG_CUBE_FACE_SHADOWS");
 
 	using FPermutationDomain = TShaderPermutationDomain<
 		FDynamicallyShadowed,
@@ -484,7 +501,8 @@ class FInjectShadowedLocalLightPS : public FGlobalShader
 		FEnableShadows,
 		FVirtualShadowMap,
 		FRectLightTexture,
-		FLightSoftFading>;
+		FLightSoftFading,
+		FCubeFaceShadows>;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -496,6 +514,13 @@ class FInjectShadowedLocalLightPS : public FGlobalShader
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 		if (PermutationVector.Get<FVirtualShadowMap>() && !DoesPlatformSupportVirtualShadowMaps(Parameters.Platform))
+		{
+			return false;
+		}
+		// UE59 web: per-face shadows exist only on WebGPU SM5; they replace the cube shadow (DYNAMICALLY_SHADOWED)
+		if (PermutationVector.Get<FCubeFaceShadows>()
+			&& (!IsWebGPUSM5ShaderPlatform(Parameters.Platform) || !PermutationVector.Get<FEnableShadows>()
+				|| PermutationVector.Get<FDynamicallyShadowed>() || PermutationVector.Get<FVirtualShadowMap>()))
 		{
 			return false;
 		}
@@ -755,6 +780,55 @@ const FProjectedShadowInfo* GetShadowForInjectionIntoVolumetricFog(const FVisibl
 	return nullptr;
 }
 
+// UE59 web: fills the per-face shadow parameters of a light whose whole-scene shadow is one 2D shadow per cube face (WebGPU SM5);
+// returns false, with every face empty, for any other light and on every other platform
+static bool SetupVolumetricFogCubeFaceShadowParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisibleLightInfo& VisibleLightInfo, FVolumetricFogCubeFaceShadowParameters& OutParameters)
+{
+	FRDGTextureRef FaceTextures[6] = {};
+	FRDGTextureRef AnyFaceTexture = nullptr;
+	for (int32 FaceIndex = 0; FaceIndex < 6; FaceIndex++)
+	{
+		OutParameters.CubeFaceTranslatedWorldToShadowMatrix[FaceIndex] = FMatrix44f::Identity;
+		// Empty (min > max): no voxel is in a face without a shadow, which leaves it unshadowed
+		OutParameters.CubeFaceShadowmapMinMax[FaceIndex] = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
+		OutParameters.CubeFaceDepthBias[FaceIndex] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+	}
+
+	if (IsWebGPUSM5ShaderPlatform(View.GetShaderPlatform()))
+	{
+		const FMatrix TranslatedWorldToWorld = FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation());
+		for (const FProjectedShadowInfo* ShadowInfo : VisibleLightInfo.ShadowsToProject)
+		{
+			const int32 FaceIndex = ShadowInfo->CubeFaceShadowIndex;
+			if (ShadowInfo->bAllocated
+				&& ShadowInfo->bWholeSceneShadow
+				&& !ShadowInfo->bRayTracedDistanceField
+				&& FaceIndex >= 0 && FaceIndex < 6
+				&& FaceTextures[FaceIndex] == nullptr)
+			{
+				FVector4f ShadowmapMinMax;
+				const FMatrix WorldToShadowMatrix = ShadowInfo->GetWorldToShadowMatrix(ShadowmapMinMax);
+				OutParameters.CubeFaceTranslatedWorldToShadowMatrix[FaceIndex] = FMatrix44f(TranslatedWorldToWorld * WorldToShadowMatrix);
+				OutParameters.CubeFaceShadowmapMinMax[FaceIndex] = ShadowmapMinMax;
+				OutParameters.CubeFaceDepthBias[FaceIndex] = FVector4f(ShadowInfo->GetShaderDepthBias(), 0.0f, 0.0f, 0.0f);
+				FaceTextures[FaceIndex] = GraphBuilder.RegisterExternalTexture(ShadowInfo->RenderTargets.DepthTarget);
+				AnyFaceTexture = AnyFaceTexture ? AnyFaceTexture : FaceTextures[FaceIndex];
+			}
+		}
+	}
+
+	// A face without a shadow binds another face's depth texture (never sampled), so that every binding is a shadow depth format
+	FRDGTextureRef FallbackTexture = AnyFaceTexture ? AnyFaceTexture : FRDGSystemTextures::Get(GraphBuilder).Black;
+	OutParameters.CubeFaceShadowDepthTexture0 = FaceTextures[0] ? FaceTextures[0] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture1 = FaceTextures[1] ? FaceTextures[1] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture2 = FaceTextures[2] ? FaceTextures[2] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture3 = FaceTextures[3] ? FaceTextures[3] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture4 = FaceTextures[4] ? FaceTextures[4] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTexture5 = FaceTextures[5] ? FaceTextures[5] : FallbackTexture;
+	OutParameters.CubeFaceShadowDepthTextureSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	return AnyFaceTexture != nullptr;
+}
+
 bool LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(const FViewInfo& View, const FLightSceneInfo* LightSceneInfo, const FVisibleLightInfo& VisibleLightInfo, const FScene& InScene)
 {
 	// No separate injection where its shaders are not compiled; the light grid then keeps the light
@@ -988,6 +1062,13 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				PassParameters->VirtualShadowMapId = VirtualShadowMapId;
 
 				const FProjectedShadowInfo* ProjectedShadowInfo = GetShadowForInjectionIntoVolumetricFog(VisibleLightInfo);
+				// UE59 web: per-face shadows (no cube shadow) are sampled face by face instead of as a cube
+				const bool bHasCubeFaceShadows = SetupVolumetricFogCubeFaceShadowParameters(GraphBuilder, View, VisibleLightInfo, PassParameters->CubeFaceShadowParameters);
+				const bool bCubeFaceShadows = bIsShadowed && !bUseVSM && bHasCubeFaceShadows;
+				if (bCubeFaceShadows)
+				{
+					ProjectedShadowInfo = nullptr;
+				}
 				const bool bDynamicallyShadowed = ProjectedShadowInfo != NULL;
 				GetVolumeShadowingShaderParameters(GraphBuilder, View, LightSceneInfo, ProjectedShadowInfo, PassParameters->VolumeShadowingShaderParameters);
 
@@ -999,6 +1080,7 @@ void FSceneRenderer::RenderLocalLightsForVolumetricFog(
 				PermutationVector.Set< FInjectShadowedLocalLightPS::FVirtualShadowMap >(bUseVSM);
 				PermutationVector.Set< FInjectShadowedLocalLightPS::FRectLightTexture >(bUsesRectLightTexture);
 				PermutationVector.Set< FInjectShadowedLocalLightPS::FLightSoftFading >(GetVolumetricFogLightSoftFading() > 0.0f);
+				PermutationVector.Set< FInjectShadowedLocalLightPS::FCubeFaceShadows >(bCubeFaceShadows);
 
 				auto VertexShader = View.ShaderMap->GetShader< FWriteToBoundingSphereVS >();
 				TOptionalShaderMapRef<FWriteToSliceGS> GeometryShader(View.ShaderMap);
