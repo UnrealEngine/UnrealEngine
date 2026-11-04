@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/IDelegateInstance.h"
 #include "IAssetProvenanceModule.h"
 #include "Modules/ModuleManager.h"
 #include "Provenance/Interface/Asset/UnrealAssetProvenanceManager.h"
@@ -37,6 +38,9 @@ private:
 
 	/** Lives exactly as long as the module does, because it watches engine-wide delegates while it exists. */
 	TUniquePtr<FUnrealAssetProvenanceManager> ProvenanceAccess;
+
+	/** Adds the asset registry tag that says an asset's provenance records generative AI. */
+	FDelegateHandle GenerativeAIAssetTagHandle;
 };
 }
 

@@ -19,6 +19,7 @@ void FAssetProvenanceUIModule::StartupModule()
 {
 	App = MakeUnique<FUnrealAssetProvenanceApp>(AssetProvenance::IAssetProvenanceModule::Get().GetProvenanceAccess());
 	ProvenanceTestContextMenu = MakeUnique<FProvenanceTestContextMenuManager>();
+	GenerativeAIBadge = MakeUnique<FGenerativeAIBadge>();
 
 	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(ModuleDetail::PropertyEditorModuleName);
 	PropertyEditor.RegisterCustomPropertyTypeLayout(
@@ -35,6 +36,7 @@ void FAssetProvenanceUIModule::ShutdownModule()
 		PropertyEditor->UnregisterCustomPropertyTypeLayout(FAssetProvenance_SensitiveDataSettings::StaticStruct()->GetFName());
 	}
 
+	GenerativeAIBadge.Reset();
 	ProvenanceTestContextMenu.Reset();
 	App.Reset();
 }
