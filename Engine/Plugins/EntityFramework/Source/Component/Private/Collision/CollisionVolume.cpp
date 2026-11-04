@@ -81,10 +81,7 @@ namespace verse
 
 	FCollisionShape collision_capsule::GetFCollisionShape() const
 	{
-		// Length is the distance between the centers of the end caps. MakeCapsule needs a half
-		// height that includes the radius.
-		const double Radius = RadiusInternal.Get();
-		return FCollisionShape::MakeCapsule(Radius, LengthInternal.Get() * 0.5 + Radius);
+		return FCollisionShape::MakeCapsule(RadiusInternal.Get(), LengthInternal.Get() * 0.5);
 	}
 
 	void collision_capsule::OnRadiusModified()

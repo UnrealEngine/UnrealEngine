@@ -1748,14 +1748,6 @@ namespace FEntityTest
 						TEST_PHYS_TASK(Task, 4.0f);
 					});
 
-				It("FindOverlapHits_CapsuleVolumeLengthExcludesEndCaps", [this]()
-					{
-						SERVER_SCOPE();
-
-						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindOverlapHits_CapsuleVolumeLengthExcludesEndCaps, true, TOptional<FVVector3>());
-						TEST_PHYS_TASK(Task, 4.0f);
-					});
-
 				It("FindSweepHits_VolumeUsesQueryScale", [this]()
 					{
 						SERVER_SCOPE();

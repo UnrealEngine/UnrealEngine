@@ -162,7 +162,6 @@ TestPhysicsHook<epic_internal> := module:
         Test_FindOverlapHits_VolumeUsesQueryScale
         Test_FindOverlapHits_CapsuleVolumeUsesQueryScale
         Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight
-        Test_FindOverlapHits_CapsuleVolumeLengthExcludesEndCaps
         Test_FindSweepHits_VolumeUsesQueryScale
         Test_FindOverlapHits_NonUniformEntityScale
         Test_EntityScaleChange_ScalesSphereBody
@@ -253,7 +252,6 @@ TestPhysicsHook<epic_internal> := module:
             physics_test.Test_FindOverlapHits_VolumeUsesQueryScale => "Test_FindOverlapHits_VolumeUsesQueryScale"
             physics_test.Test_FindOverlapHits_CapsuleVolumeUsesQueryScale => "Test_FindOverlapHits_CapsuleVolumeUsesQueryScale"
             physics_test.Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight => "Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight"
-            physics_test.Test_FindOverlapHits_CapsuleVolumeLengthExcludesEndCaps => "Test_FindOverlapHits_CapsuleVolumeLengthExcludesEndCaps"
             physics_test.Test_FindSweepHits_VolumeUsesQueryScale => "Test_FindSweepHits_VolumeUsesQueryScale"
             physics_test.Test_FindOverlapHits_NonUniformEntityScale => "Test_FindOverlapHits_NonUniformEntityScale"
             physics_test.Test_EntityScaleChange_ScalesSphereBody => "Test_EntityScaleChange_ScalesSphereBody"
@@ -796,8 +794,6 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_FindOverlapHits_CapsuleVolumeUsesQueryScale()
                 physics_test.Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight =>
                     set Result = Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight()
-                physics_test.Test_FindOverlapHits_CapsuleVolumeLengthExcludesEndCaps =>
-                    set Result = Test_FindOverlapHits_CapsuleVolumeLengthExcludesEndCaps()
                 physics_test.Test_FindSweepHits_VolumeUsesQueryScale =>
                     set Result = Test_FindSweepHits_VolumeUsesQueryScale()
                 physics_test.Test_FindOverlapHits_NonUniformEntityScale =>
@@ -2432,7 +2428,8 @@ TestPhysicsHook<epic_internal> := module:
         # A collision_capsule along Up, with a 50 unit radius and a length of 400. A scale of 3 along Left and Forward
         # makes the radius 150, so the capsule reaches the sphere 175 along Left. The half height includes the radius,
         # and scales only by the scale along Up, so the capsule must not reach the sphere 325 up. A capsule in a
-        # physics body scales in the same way.
+        # physics body scales in the same way. The distances give the same results with and without the fix for
+        # FORT-1182267.
         @experimental
         Test_FindOverlapHits_CapsuleVolumeRadiusScaleKeepsHalfHeight<epic_internal>()<suspends>:test_physics_result =
             if:
@@ -2459,31 +2456,6 @@ TestPhysicsHook<epic_internal> := module:
                 if (SideHits.Length = 0) then return Fail("FindOverlapHits ignored the scale of the radius of a collision_capsule")
                 AxisHits := for (Hit : Sim.FindOverlapHits(ScaledTransform, Volume), Hit.TargetComponent = AxisTargetMesh) {Hit}
                 if (AxisHits.Length > 0) then return Fail("FindOverlapHits changed the half height of a collision_capsule without a scale along its axis")
-                return Succeed()
-            return Fail("Failed to find simulation entity")
-
-        # A collision_capsule along Up, with a 50 unit radius and a length of 400. Length is the distance between the
-        # centers of the end caps, so the capsule reaches 250 from its center. A sphere with a 50 unit radius must
-        # overlap the capsule at 275 above its center, and must not overlap it at 325 above its center.
-        @experimental
-        Test_FindOverlapHits_CapsuleVolumeLengthExcludesEndCaps<epic_internal>()<suspends>:test_physics_result =
-            if:
-                Sim := Entity.GetSimulationEntity[]
-            then:
-                TargetPos:vector3 = vector3{Left:=0.0, Up:=450.0, Forward:=0.0} + LocationOffset
-                TargetMesh := Init_Sphere(Sim, TargetPos)
-                TargetMesh.Body.SetGravityEnabled(false)
-                Volume:collision_capsule = collision_capsule{}
-                set Volume.Radius = 50.0
-                set Volume.Length = 400.0
-                # Let the bodies register
-                Sleep(0.0)
-                NearTransform:transform = transform{Translation:=TargetPos + vector3{Up:=-275.0}}
-                NearHits := for (Hit : Sim.FindOverlapHits(NearTransform, Volume), Hit.TargetComponent = TargetMesh) {Hit}
-                if (NearHits.Length = 0) then return Fail("FindOverlapHits used a collision_capsule that is shorter than its Length plus its end caps")
-                FarTransform:transform = transform{Translation:=TargetPos + vector3{Up:=-325.0}}
-                FarHits := for (Hit : Sim.FindOverlapHits(FarTransform, Volume), Hit.TargetComponent = TargetMesh) {Hit}
-                if (FarHits.Length > 0) then return Fail("FindOverlapHits used a collision_capsule that is longer than its Length plus its end caps")
                 return Succeed()
             return Fail("Failed to find simulation entity")
 

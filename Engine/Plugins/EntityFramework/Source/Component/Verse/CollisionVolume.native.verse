@@ -113,9 +113,7 @@ collision_element<public><native> := class<abstract><predicts>(collision_volume)
     # End CollisionProfile implementation
 
 
-@doc("{
-}A collision capsule aligned along the Up axis of its local transform. The center of {
-}the capsule is at the origin of its local transform.")
+@doc("A collision capsule aligned along the Z axis.")
 collision_capsule<public><native> := class(collision_element):
     @doc("The radius of the capsule")
     var Radius<public><getter(GetRadius)><setter(SetRadius)>:float = external{}
@@ -168,7 +166,7 @@ collision_capsule<public><native> := class(collision_element):
     # End Length implementation
 
 
-@doc("A collision sphere. The center of the sphere is at the origin of its local transform.")
+@doc("A collision sphere.")
 collision_sphere<public><native> := class<predicts>(collision_element):
     @doc("The radius of the sphere")
     var Radius<public><getter(GetRadius)><setter(SetRadius)>:float = external{}
@@ -196,15 +194,12 @@ collision_sphere<public><native> := class<predicts>(collision_element):
     # End Radius implementation
 
 
-@doc("A collision volume with no size, at the origin of its local transform.")
+@doc("A collision point.")
 collision_point<public><native> := class<concrete>(collision_element) {}
 
 
-@doc("{
-}A collision box, aligned with the axes of its local transform. The center of the box {
-}is at the origin of its local transform.")
+@doc("An axis-aligned collision box.")
 collision_box<public><native> := class(collision_element):
-    @doc("Half the size of the box along each axis")
     var Extents<public><getter(GetExtents)><setter(SetExtents)>:vector3
 
     # Begin Extents implementation
