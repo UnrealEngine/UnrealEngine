@@ -273,6 +273,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
 	virtual void RecompileModularRig() { return IControlRigEditorAssetInterface::RecompileModularRig(); }
 
+	/**
+	 * Resolves ConnectorKey to TargetKey, and disconnects ConnectorKey when TargetKey is invalid.
+	 * @return false when the hierarchy doesn't hold a connector at ConnectorKey, or when TargetKey is valid and the connector already resolves to TargetKey alone.
+	 * Returns true otherwise, also when UModularRigController refuses the change.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
+	[[nodiscard]] CONTROLRIGDEVELOPER_API bool ResolveConnector(const FRigElementKey& ConnectorKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo = true);
+
+	/**
+	 * Resolves ConnectorKey to the valid keys in TargetKeys, and disconnects ConnectorKey when no key is valid.
+	 * @return false when the hierarchy doesn't hold a connector at ConnectorKey, or when a key in TargetKeys is valid and the connector already resolves to the valid keys, in their order.
+	 * Returns true otherwise, also when UModularRigController refuses the change.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
+	[[nodiscard]] CONTROLRIGDEVELOPER_API bool ResolveConnectorToArray(const FRigElementKey& ConnectorKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo = true);
+
 	UPROPERTY(AssetRegistrySearchable)
 	EControlRigType ControlRigType;
 

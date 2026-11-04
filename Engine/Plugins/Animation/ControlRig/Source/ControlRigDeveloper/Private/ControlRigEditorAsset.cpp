@@ -1458,44 +1458,60 @@ bool IControlRigEditorAssetInterface::ResolveConnector(const FRigElementKey& Dra
 
 bool IControlRigEditorAssetInterface::ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo)
 {
-	FScopedTransaction Transaction(LOCTEXT("ResolveConnector", "Resolve connector"));
-
-	if(bSetupUndoRedo)
-	{
-		Modify();
-	}
-
 	TArray<FRigElementKey> FilteredKeys = TargetKeys;
 	FilteredKeys.RemoveAll([](const FRigElementKey& Key)
 	{
 		return !Key.IsValid();
 	});
-	
+
+	// When GetArrayConnectionMap() already maps DraggedKey to FilteredKeys, return before Transaction and Modify(), so the call changes nothing.
 	if(!FilteredKeys.IsEmpty())
 	{
-		FRigElementKeyCollection& ExistingTargetKeys = GetArrayConnectionMap().FindOrAdd(DraggedKey);
-
-		if(ExistingTargetKeys.Num() == FilteredKeys.Num())
+		if (const FRigElementKeyCollection* ExistingTargetKeys = GetArrayConnectionMap().Find(DraggedKey))
 		{
-			bool bCompleteMatch = true;
-			for(int32 Index = 0; Index < ExistingTargetKeys.Num(); Index++)
+			if(ExistingTargetKeys->Num() == FilteredKeys.Num())
 			{
-				if(ExistingTargetKeys[Index] != FilteredKeys[Index])
+				bool bCompleteMatch = true;
+				for(int32 Index = 0; Index < ExistingTargetKeys->Num(); Index++)
 				{
-					bCompleteMatch = false;
-					break;
+					if((*ExistingTargetKeys)[Index] != FilteredKeys[Index])
+					{
+						bCompleteMatch = false;
+						break;
+					}
+				}
+				if(bCompleteMatch)
+				{
+					return false;
 				}
 			}
-			if(bCompleteMatch)
-			{
-				return false;
-			}
 		}
-		ExistingTargetKeys.Keys = FilteredKeys;
+	}
 
+	FScopedTransaction Transaction(LOCTEXT("ResolveConnector", "Resolve connector"));
+
+	// On a modular rig, UModularRigController calls Modify() on GetOuterForModularModel() once it accepts the change, so a
+	// refused change leaves Transaction empty and the asset unmodified.
+	const bool bModifiesAssetDirectly = bSetupUndoRedo && !IsModularRig();
+	if(bModifiesAssetDirectly)
+	{
+		Modify();
+
+		// Record the runtime asset too, so undo restores GetArrayConnectionMap() when the runtime asset holds the map.
+		if(URigVMRuntimeAsset* RuntimeAsset = Cast<URigVMRuntimeAsset>(GetRuntimeAssetInterface().GetObject()))
+		{
+			RuntimeAsset->Modify();
+		}
+	}
+
+	if(!FilteredKeys.IsEmpty())
+	{
 		if (IsModularRig())
 		{
-			// Add connection to the model
+			// Add connection to the model. On success, the controller synchronously fires a ConnectionChanged
+			// notification that resets and rebuilds GetArrayConnectionMap() from the model (see UpdateConnectionMapFromModel) -
+			// so the map already reflects this connection afterward; don't hold a reference into
+			// it across this call, and don't write into it again below.
 			if (UModularRigController* Controller = GetModularRigController())
 			{
 				Controller->ConnectConnectorToElements(DraggedKey, FilteredKeys, bSetupUndoRedo, GetModularRigSettings().bAutoResolve);
@@ -1503,7 +1519,7 @@ bool IControlRigEditorAssetInterface::ResolveConnectorToArray(const FRigElementK
 		}
 		else
 		{
-			GetArrayConnectionMap().FindOrAdd(DraggedKey) = ExistingTargetKeys;
+			GetArrayConnectionMap().FindOrAdd(DraggedKey).Keys = FilteredKeys;
 		}
 	}
 	else
@@ -1679,7 +1695,7 @@ void IControlRigEditorAssetInterface::HandlePackageDone()
 	const bool bStoreWasInitialized = EnumHasAnyFlags(GetHierarchySettings().PromiseStore.GetFlags(), ERigPromiseStoreFlags::CRP_Initialized);
 
 	const bool bNeedsPromiseUpgrade = 
-		!IsRunningCookCommandlet() &&
+		!IsRunningCommandlet() &&
 		!bStoreWasInitialized &&
 		UE::ControlRig::Promises::ArePromisesEnabled();
 
@@ -1837,6 +1853,45 @@ static TArray<FString> GenerateRemoveFactoryModulesPythonCommands(const UClass* 
 	return Commands;
 }
 
+/** Returns one command for each entry of InArrayConnectionMap whose connector InHierarchy holds, which resolves the entry's connector to the entry's targets. */
+static TArray<FString> GenerateResolveConnectorPythonCommands(
+	const UClass* InAssetClass,
+	const URigHierarchy& InHierarchy,
+	const TMap<FRigElementKey, FRigElementKeyCollection>& InArrayConnectionMap)
+{
+	const FString ResolveFunctionPythonName = UE_GET_RIGVM_PYTHON_FUNCTION_NAME_CHECKED_FROM_CLASS(
+		InAssetClass,
+		IControlRigEditorAssetInterface,
+		ResolveConnectorToArray);
+
+	constexpr bool bFollowRedirector = false;
+
+	TArray<FString> Commands;
+	for (const TPair<FRigElementKey, FRigElementKeyCollection>& Connection : InArrayConnectionMap)
+	{
+		// Skip a connector that InHierarchy doesn't hold, so the script doesn't resolve a connector the hierarchy commands don't create.
+		if (!InHierarchy.Find<FRigConnectorElement>(Connection.Key, bFollowRedirector))
+		{
+			continue;
+		}
+
+		TArray<FString> TargetKeyStrings;
+		for (const FRigElementKey& TargetKey : Connection.Value.Keys)
+		{
+			TargetKeyStrings.Add(TargetKey.ToPythonString());
+		}
+
+		Commands.Add(FString::Printf(
+			TEXT("%s.%s(%s, [%s])"),
+			RigVMPythonUtils::ScriptVariableNames::Asset,
+			*ResolveFunctionPythonName,
+			*Connection.Key.ToPythonString(),
+			*FString::Join(TargetKeyStrings, TEXT(", "))));
+	}
+
+	return Commands;
+}
+
 static TArray<FString> GenerateModularRigModelPythonCommands(const FModularRigModel& InModel)
 {
 	TArray<FString> Commands;
@@ -1940,6 +1995,12 @@ TArray<FString> IControlRigEditorAssetInterface::GeneratePythonCommands()
 
 	// Hierarchy
 	InternalCommands.Append(GetHierarchy()->GetController(true)->GeneratePythonCommands());
+
+	// Resolve the connectors after the hierarchy commands, so each connector exists. A modular rig rebuilds GetArrayConnectionMap() from its model.
+	if (!IsModularRig())
+	{
+		InternalCommands.Append(GenerateResolveConnectorPythonCommands(GetObject()->GetClass(), *GetHierarchy(), GetArrayConnectionMap()));
+	}
 
 #if WITH_EDITORONLY_DATA
 	const FSoftObjectPath PreviewMeshPath = GetPreviewSkeletalMesh().ToSoftObjectPath();
@@ -3826,6 +3887,27 @@ TArray<UControlRigEditorAsset*> UControlRigEditorAsset::GetCurrentlyOpenRigEdito
 	}
 
 	return EditorAssets;
+}
+
+bool UControlRigEditorAsset::ResolveConnector(const FRigElementKey& ConnectorKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo)
+{
+	return ResolveConnectorToArray(ConnectorKey, {TargetKey}, bSetupUndoRedo);
+}
+
+bool UControlRigEditorAsset::ResolveConnectorToArray(const FRigElementKey& ConnectorKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo)
+{
+	// When the hierarchy doesn't hold a connector at ConnectorKey, return false, so a script never writes that key into
+	// GetArrayConnectionMap(). GetHierarchy() holds the connectors of a rig module and the module connectors of a
+	// modular rig, so the check accepts both.
+	const URigHierarchy* RigHierarchy = GetHierarchy();
+	const bool bIsConnector = RigHierarchy && RigHierarchy->Find<FRigConnectorElement>(ConnectorKey);
+	if (!bIsConnector)
+	{
+		UE_LOGF(LogControlRig, Error, "ResolveConnector: '%ls' is not a connector in %ls.", *ConnectorKey.ToString(), *GetPathName());
+		return false;
+	}
+
+	return IControlRigEditorAssetInterface::ResolveConnectorToArray(ConnectorKey, TargetKeys, bSetupUndoRedo);
 }
 
 void UControlRigEditorAsset::PreSave(FObjectPreSaveContext SaveContext)

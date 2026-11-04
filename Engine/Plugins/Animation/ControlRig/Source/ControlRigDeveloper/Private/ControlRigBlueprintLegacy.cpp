@@ -365,6 +365,30 @@ TArray<UControlRigBlueprint*> UControlRigBlueprint::GetCurrentlyOpenRigBlueprint
 	return Blueprints;
 }
 
+#endif
+
+bool UControlRigBlueprint::ResolveConnector(const FRigElementKey& ConnectorKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo)
+{
+	return ResolveConnectorToArray(ConnectorKey, {TargetKey}, bSetupUndoRedo);
+}
+
+bool UControlRigBlueprint::ResolveConnectorToArray(const FRigElementKey& ConnectorKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo)
+{
+	// When the hierarchy doesn't hold a connector at ConnectorKey, return false, so a script never writes that key into
+	// GetArrayConnectionMap(). GetHierarchy() holds the connectors of a rig module and the module connectors of a
+	// modular rig, so the check accepts both.
+	const URigHierarchy* RigHierarchy = GetHierarchy();
+	const bool bIsConnector = RigHierarchy && RigHierarchy->Find<FRigConnectorElement>(ConnectorKey);
+	if (!bIsConnector)
+	{
+		UE_LOGF(LogControlRig, Error, "ResolveConnector: '%ls' is not a connector in %ls.", *ConnectorKey.ToString(), *GetPathName());
+		return false;
+	}
+
+	return IControlRigEditorAssetInterface::ResolveConnectorToArray(ConnectorKey, TargetKeys, bSetupUndoRedo);
+}
+
+#if WITH_EDITOR
 void UControlRigBlueprint::GetBackwardsCompatibilityPublicFunctions(TArray<FName>& BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders)
 {
 	if (GetLinkerCustomVersion(FControlRigObjectVersion::GUID) < FControlRigObjectVersion::StoreFunctionsInGeneratedClass)
