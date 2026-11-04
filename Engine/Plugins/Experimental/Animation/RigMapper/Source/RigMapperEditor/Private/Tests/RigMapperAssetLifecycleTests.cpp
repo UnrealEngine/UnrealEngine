@@ -6,6 +6,8 @@
 
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
+#include "Engine/ObjectLibrary.h"
+#include "Engine/PrimaryAssetLabel.h"
 #include "HAL/FileManager.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
@@ -112,31 +114,31 @@ namespace UE::RigMapper::EditorGraph::Tests::AssetLifecycle
 
 	static bool BuildDemoChain(URigMapperDefinition* InDefinition, FAutomationTestBase& InTest)
 	{
-		if (!InTest.TestTrue(TEXT("Add input"), FRigMapperGraphService::AddNode(InDefinition, Spec(ERigMapperFeatureType::Input, TEXT("A"))).bSucceeded))
+		if (!InTest.TestTrue(TEXT("Add input"), URigMapperGraphService::AddNode(InDefinition, Spec(ERigMapperFeatureType::Input, TEXT("A"))).bSucceeded))
 		{
 			return false;
 		}
-		if (!InTest.TestTrue(TEXT("Add weighted sum"), FRigMapperGraphService::AddNode(InDefinition, Spec(ERigMapperFeatureType::WeightedSum, TEXT("Blend"))).bSucceeded))
+		if (!InTest.TestTrue(TEXT("Add weighted sum"), URigMapperGraphService::AddNode(InDefinition, Spec(ERigMapperFeatureType::WeightedSum, TEXT("Blend"))).bSucceeded))
 		{
 			return false;
 		}
-		if (!InTest.TestTrue(TEXT("Add SDK"), FRigMapperGraphService::AddNode(InDefinition, Spec(ERigMapperFeatureType::SDK, TEXT("Remap"))).bSucceeded))
+		if (!InTest.TestTrue(TEXT("Add SDK"), URigMapperGraphService::AddNode(InDefinition, Spec(ERigMapperFeatureType::SDK, TEXT("Remap"))).bSucceeded))
 		{
 			return false;
 		}
-		if (!InTest.TestTrue(TEXT("Add output"), FRigMapperGraphService::AddNode(InDefinition, Spec(ERigMapperFeatureType::Output, TEXT("Y"))).bSucceeded))
+		if (!InTest.TestTrue(TEXT("Add output"), URigMapperGraphService::AddNode(InDefinition, Spec(ERigMapperFeatureType::Output, TEXT("Y"))).bSucceeded))
 		{
 			return false;
 		}
-		if (!InTest.TestTrue(TEXT("Connect A to Blend"), FRigMapperGraphService::Connect(InDefinition, Link(TEXT("A"), TEXT("Blend"))).bSucceeded))
+		if (!InTest.TestTrue(TEXT("Connect A to Blend"), URigMapperGraphService::Connect(InDefinition, Link(TEXT("A"), TEXT("Blend"))).bSucceeded))
 		{
 			return false;
 		}
-		if (!InTest.TestTrue(TEXT("Connect Blend to Remap"), FRigMapperGraphService::Connect(InDefinition, Link(TEXT("Blend"), TEXT("Remap"))).bSucceeded))
+		if (!InTest.TestTrue(TEXT("Connect Blend to Remap"), URigMapperGraphService::Connect(InDefinition, Link(TEXT("Blend"), TEXT("Remap"))).bSucceeded))
 		{
 			return false;
 		}
-		if (!InTest.TestTrue(TEXT("Connect Remap to Y"), FRigMapperGraphService::Connect(InDefinition, Link(TEXT("Remap"), TEXT("Y"))).bSucceeded))
+		if (!InTest.TestTrue(TEXT("Connect Remap to Y"), URigMapperGraphService::Connect(InDefinition, Link(TEXT("Remap"), TEXT("Y"))).bSucceeded))
 		{
 			return false;
 		}
@@ -150,7 +152,7 @@ namespace UE::RigMapper::EditorGraph::Tests::AssetLifecycle
 		Range.bHasUpperBound = true;
 		Range.UpperBound = 1.0;
 		if (!InTest.TestTrue(TEXT("Set WeightedSum"),
-			FRigMapperGraphService::SetWeightedSum(InDefinition, TEXT("Blend"), { Weighted }, true, Range).bSucceeded))
+			URigMapperGraphService::SetWeightedSum(InDefinition, TEXT("Blend"), { Weighted }, true, Range).bSucceeded))
 		{
 			return false;
 		}
@@ -158,7 +160,7 @@ namespace UE::RigMapper::EditorGraph::Tests::AssetLifecycle
 		TArray<FRigMapperSdkKey> Keys;
 		Keys.Add({ 0.0, 0.0 });
 		Keys.Add({ 1.0, 0.8 });
-		return InTest.TestTrue(TEXT("Set SDK keys"), FRigMapperGraphService::SetSdkKeys(InDefinition, TEXT("Remap"), Keys).bSucceeded);
+		return InTest.TestTrue(TEXT("Set SDK keys"), URigMapperGraphService::SetSdkKeys(InDefinition, TEXT("Remap"), Keys).bSucceeded);
 	}
 
 	static bool TryFindOutput(const FRigMapperScriptEvaluateResult& InResult, const FString& InName, double& OutValue)
@@ -207,7 +209,7 @@ bool FRigMapperAssetLifecycleWorkflowTest::RunTest(const FString& Parameters)
 		DeleteSavedFile(PackageName);
 	};
 
-	FRigMapperScriptAssetInfo Created = FRigMapperAssetService::CreateDefinition(AssetPath, false);
+	FRigMapperScriptAssetInfo Created = URigMapperAssetService::CreateDefinition(AssetPath, false);
 	if (!TestTrue(TEXT("CreateDefinition succeeds"), Created.bSucceeded) || !TestNotNull(TEXT("Created definition"), Created.Definition.Get()))
 	{
 		return false;
@@ -223,14 +225,14 @@ bool FRigMapperAssetLifecycleWorkflowTest::RunTest(const FString& Parameters)
 	SampleA.Name = TEXT("A");
 	SampleA.Value = 1.0;
 	Samples.Add(SampleA);
-	const FRigMapperScriptEvaluateResult Eval = FRigMapperDefinitionService::EvaluateDefinition(Definition, Samples);
+	const FRigMapperScriptEvaluateResult Eval = URigMapperDefinitionService::EvaluateDefinition(Definition, Samples);
 	TestTrue(TEXT("Evaluate reads the unsaved graph"), Eval.bSucceeded);
 	TestTrue(TEXT("Evaluate used the editor graph"), Eval.bFromEditorGraph);
 	double EvaluatedY = 0.0;
 	TestTrue(TEXT("Evaluate produced output Y"), TryFindOutput(Eval, TEXT("Y"), EvaluatedY));
 	TestTrue(TEXT("A=1 maps through 0.5*SDK to 0.4"), FMath::IsNearlyEqual(EvaluatedY, 0.4));
 
-	FRigMapperScriptAssetInfo Saved = FRigMapperAssetService::SaveDefinition(Definition);
+	FRigMapperScriptAssetInfo Saved = URigMapperAssetService::SaveDefinition(Definition);
 	if (!TestTrue(TEXT("SaveDefinition succeeds"), Saved.bSucceeded))
 	{
 		return false;
@@ -264,7 +266,7 @@ bool FRigMapperAssetLifecycleWorkflowTest::RunTest(const FString& Parameters)
 
 	// /Temp packages are not scanned by the Asset Registry, so ListDefinitions cannot rediscover
 	// them after unload. OpenDefinitionAtPath is the EDA path for a known object path.
-	FRigMapperScriptAssetInfo Reopened = FRigMapperAssetService::OpenDefinitionAtPath(CreatedObjectPath);
+	FRigMapperScriptAssetInfo Reopened = URigMapperAssetService::OpenDefinitionAtPath(CreatedObjectPath);
 	if (!TestTrue(*FString::Printf(TEXT("OpenDefinitionAtPath after unload: %s"), *Reopened.Status), Reopened.bSucceeded)
 		|| !TestNotNull(TEXT("Open after unload loaded the definition"), Reopened.Definition.Get()))
 	{
@@ -272,19 +274,19 @@ bool FRigMapperAssetLifecycleWorkflowTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("Open after unload opened the editor"), Reopened.bEditorOpen);
 	URigMapperDefinition* Loaded = Reopened.Definition;
-	FRigMapperAssetService::CloseDefinition(Loaded, false);
+	URigMapperAssetService::CloseDefinition(Loaded, false);
 	Reopened.Definition = nullptr;
 	Reopened.Document.Definition = nullptr;
 	TestTrue(TEXT("Reloaded definition has input A"), Loaded->Inputs.Contains(TEXT("A")));
 	TestTrue(TEXT("Reloaded definition has output Y"), Loaded->Outputs.Contains(TEXT("Y")));
 
-	const FRigMapperScriptEvaluateResult ReloadedEval = FRigMapperDefinitionService::EvaluateDefinition(Loaded, Samples);
+	const FRigMapperScriptEvaluateResult ReloadedEval = URigMapperDefinitionService::EvaluateDefinition(Loaded, Samples);
 	TestTrue(TEXT("Reloaded evaluate succeeds"), ReloadedEval.bSucceeded);
 	double ReloadedY = 0.0;
 	TestTrue(TEXT("Reloaded evaluate produced output Y"), TryFindOutput(ReloadedEval, TEXT("Y"), ReloadedY));
 	TestTrue(TEXT("Reloaded evaluate matches"), FMath::IsNearlyEqual(ReloadedY, 0.4));
 
-	const FRigMapperScriptAssetInfo Deleted = FRigMapperAssetService::DeleteDefinition(Loaded, false, true);
+	const FRigMapperScriptAssetInfo Deleted = URigMapperAssetService::DeleteDefinition(Loaded, false, true);
 	TestTrue(TEXT("DeleteDefinition succeeds"), Deleted.bSucceeded);
 	TestNull(TEXT("Deleted object is gone"), FindObject<URigMapperDefinition>(nullptr, *CreatedObjectPath));
 	return true;
@@ -298,7 +300,7 @@ bool FRigMapperAssetLifecycleGuardsTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::RigMapper::EditorGraph::Tests::AssetLifecycle;
 
-	const FRigMapperScriptAssetInfo EnginePath = FRigMapperAssetService::CreateDefinition(TEXT("/Engine/RigMapper/RM_Nope"), false);
+	const FRigMapperScriptAssetInfo EnginePath = URigMapperAssetService::CreateDefinition(TEXT("/Engine/RigMapper/RM_Nope"), false);
 	TestFalse(TEXT("Create refuses /Engine"), EnginePath.bSucceeded);
 
 	const FString AssetPath = MakeAssetPath(TEXT("RM_Guards"));
@@ -313,17 +315,17 @@ bool FRigMapperAssetLifecycleGuardsTest::RunTest(const FString& Parameters)
 		DeleteSavedFile(AssetPath);
 	};
 
-	const FRigMapperScriptAssetInfo Created = FRigMapperAssetService::CreateDefinition(AssetPath, false);
+	const FRigMapperScriptAssetInfo Created = URigMapperAssetService::CreateDefinition(AssetPath, false);
 	if (!TestTrue(*FString::Printf(TEXT("CreateDefinition succeeds: %s"), *Created.Status), Created.bSucceeded))
 	{
 		return false;
 	}
-	const FRigMapperScriptAssetInfo DuplicateCreate = FRigMapperAssetService::CreateDefinition(AssetPath, false);
+	const FRigMapperScriptAssetInfo DuplicateCreate = URigMapperAssetService::CreateDefinition(AssetPath, false);
 	TestFalse(TEXT("Create refuses an existing package"), DuplicateCreate.bSucceeded);
 
 	URigMapperLinkedDefinitions* Linked = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	Linked->SourceDefinitions.Add(Created.Definition);
-	const FRigMapperScriptAssetInfo RefusedDelete = FRigMapperAssetService::DeleteDefinition(Created.Definition, false, true);
+	const FRigMapperScriptAssetInfo RefusedDelete = URigMapperAssetService::DeleteDefinition(Created.Definition, false, true);
 	TestFalse(TEXT("Delete refuses a referenced definition"), RefusedDelete.bSucceeded);
 	TestTrue(TEXT("Referenced refuse names the referencer"), RefusedDelete.Status.Contains(TEXT("referenced")));
 	Linked->SourceDefinitions.Reset();
@@ -331,10 +333,10 @@ bool FRigMapperAssetLifecycleGuardsTest::RunTest(const FString& Parameters)
 	FRigMapperScriptSample Bad;
 	Bad.Name = TEXT("A");
 	Bad.Value = FMath::Sqrt(-1.0);
-	const FRigMapperScriptEvaluateResult BadEval = FRigMapperDefinitionService::EvaluateDefinition(Created.Definition, { Bad });
+	const FRigMapperScriptEvaluateResult BadEval = URigMapperDefinitionService::EvaluateDefinition(Created.Definition, { Bad });
 	TestFalse(TEXT("Evaluate rejects a non-finite sample"), BadEval.bSucceeded);
 
-	const FRigMapperScriptSelectionResult SelectClosed = FRigMapperGraphService::SelectNodes(Created.Definition, { TEXT("A") });
+	const FRigMapperScriptSelectionResult SelectClosed = URigMapperGraphService::SelectNodes(Created.Definition, { TEXT("A") });
 	TestFalse(TEXT("Select without an open editor fails"), SelectClosed.bSucceeded);
 
 	const FString DuplicatePath = MakeAssetPath(TEXT("RM_GuardsDup"));
@@ -342,15 +344,15 @@ bool FRigMapperAssetLifecycleGuardsTest::RunTest(const FString& Parameters)
 	{
 		DeleteSavedFile(DuplicatePath);
 	};
-	const FRigMapperScriptAssetInfo Duplicated = FRigMapperAssetService::DuplicateDefinition(Created.Definition, DuplicatePath);
+	const FRigMapperScriptAssetInfo Duplicated = URigMapperAssetService::DuplicateDefinition(Created.Definition, DuplicatePath);
 	TestTrue(TEXT("DuplicateDefinition succeeds"), Duplicated.bSucceeded);
 	TestTrue(TEXT("Duplicate is a different object"), Duplicated.Definition != Created.Definition);
 	if (Duplicated.Definition)
 	{
-		FRigMapperAssetService::DeleteDefinition(Duplicated.Definition, true, true);
+		URigMapperAssetService::DeleteDefinition(Duplicated.Definition, true, true);
 	}
 
-	const FRigMapperScriptAssetInfo Deleted = FRigMapperAssetService::DeleteDefinition(Created.Definition, false, true);
+	const FRigMapperScriptAssetInfo Deleted = URigMapperAssetService::DeleteDefinition(Created.Definition, false, true);
 	TestTrue(TEXT("Delete of an unreferenced definition succeeds"), Deleted.bSucceeded);
 	return true;
 }
@@ -382,7 +384,7 @@ bool FRigMapperAssetLifecyclePresentationTest::RunTest(const FString& Parameters
 		DeleteSavedFile(AssetPath);
 	};
 
-	const FRigMapperScriptAssetInfo Created = FRigMapperAssetService::CreateDefinition(AssetPath, false);
+	const FRigMapperScriptAssetInfo Created = URigMapperAssetService::CreateDefinition(AssetPath, false);
 	if (!TestTrue(TEXT("CreateDefinition succeeds"), Created.bSucceeded) || !TestNotNull(TEXT("Created definition"), Created.Definition.Get()))
 	{
 		return false;
@@ -394,7 +396,7 @@ bool FRigMapperAssetLifecyclePresentationTest::RunTest(const FString& Parameters
 	}
 	TestTrue(TEXT("Graph edits are recorded in the private undo buffer"), PrivateUndo.GetQueueLength() > 0);
 
-	const FRigMapperScriptAssetInfo Opened = FRigMapperAssetService::OpenDefinitionAtPath(Created.AssetPath);
+	const FRigMapperScriptAssetInfo Opened = URigMapperAssetService::OpenDefinitionAtPath(Created.AssetPath);
 	if (!TestTrue(*FString::Printf(TEXT("OpenDefinitionAtPath succeeds: %s"), *Opened.Status), Opened.bSucceeded))
 	{
 		return false;
@@ -404,36 +406,36 @@ bool FRigMapperAssetLifecyclePresentationTest::RunTest(const FString& Parameters
 	{
 		if (Definition && UE::RigMapper::EditorGraph::IsDefinitionEditorOpen(Definition))
 		{
-			FRigMapperAssetService::CloseDefinition(Definition, true);
+			URigMapperAssetService::CloseDefinition(Definition, true);
 		}
 	};
 
-	const FRigMapperScriptSelectionResult Selected = FRigMapperGraphService::SelectNodes(Definition, { TEXT("Remap") });
+	const FRigMapperScriptSelectionResult Selected = URigMapperGraphService::SelectNodes(Definition, { TEXT("Remap") });
 	TestTrue(TEXT("SelectNodes succeeds"), Selected.bSucceeded);
 	TestTrue(TEXT("Selection contains Remap"), Selected.SelectedNames.Contains(TEXT("Remap")));
 
-	const FRigMapperScriptSelectionResult Missing = FRigMapperGraphService::SelectNodes(Definition, { TEXT("NoSuchNode") });
+	const FRigMapperScriptSelectionResult Missing = URigMapperGraphService::SelectNodes(Definition, { TEXT("NoSuchNode") });
 	TestFalse(TEXT("Select of a missing name fails"), Missing.bSucceeded);
 	if (FRigMapperDefinitionEditorToolkit* Toolkit = UE::RigMapper::EditorGraph::FindDefinitionToolkit(Definition))
 	{
 		TestTrue(TEXT("A rejected select keeps Remap"), Toolkit->GetSelectedNodeNames().Contains(TEXT("Remap")));
 	}
 
-	const FRigMapperScriptSelectionResult Focused = FRigMapperGraphService::FocusNode(Definition, TEXT("Blend"));
+	const FRigMapperScriptSelectionResult Focused = URigMapperGraphService::FocusNode(Definition, TEXT("Blend"));
 	TestTrue(TEXT("FocusNode succeeds"), Focused.bSucceeded);
 	TestTrue(TEXT("Focus selects the focused node"), Focused.SelectedNames.Contains(TEXT("Blend")));
 
-	const FRigMapperScriptAssetInfo PosePairs = FRigMapperAssetService::OpenPosePairs(Definition);
+	const FRigMapperScriptAssetInfo PosePairs = URigMapperAssetService::OpenPosePairs(Definition);
 	TestTrue(*FString::Printf(TEXT("OpenPosePairs succeeds: %s"), *PosePairs.Status), PosePairs.bSucceeded);
 	TestTrue(TEXT("OpenPosePairs keeps the editor open"), PosePairs.bEditorOpen);
 	// Headless there is no Content Browser selection; the read must still succeed and load nothing.
-	TestEqual(TEXT("No Content Browser selection headless"), FRigMapperAssetService::GetContentBrowserSelection().Num(), 0);
+	TestEqual(TEXT("No Content Browser selection headless"), URigMapperAssetService::GetContentBrowserSelection().Num(), 0);
 
-	const FRigMapperScriptAssetInfo Closed = FRigMapperAssetService::CloseDefinition(Definition, false);
+	const FRigMapperScriptAssetInfo Closed = URigMapperAssetService::CloseDefinition(Definition, false);
 	TestTrue(TEXT("CloseDefinition succeeds"), Closed.bSucceeded);
 	TestFalse(TEXT("Editor is closed"), UE::RigMapper::EditorGraph::IsDefinitionEditorOpen(Definition));
 
-	FRigMapperAssetService::DeleteDefinition(Definition, true, true);
+	URigMapperAssetService::DeleteDefinition(Definition, true, true);
 	Definition = nullptr;
 	return true;
 }
@@ -463,8 +465,8 @@ bool FRigMapperAssetLifecycleSessionCloseTest::RunTest(const FString& Parameters
 	{
 		if (Definition)
 		{
-			FRigMapperAssetService::CloseDefinition(Definition, true);
-			FRigMapperAssetService::DeleteDefinition(Definition, true, true);
+			URigMapperAssetService::CloseDefinition(Definition, true);
+			URigMapperAssetService::DeleteDefinition(Definition, true, true);
 		}
 		PrivateUndo.Restore();
 		if (UPackage* ToUnload = FindPackage(nullptr, *AssetPath))
@@ -476,7 +478,7 @@ bool FRigMapperAssetLifecycleSessionCloseTest::RunTest(const FString& Parameters
 		DeleteSavedFile(AssetPath);
 	};
 
-	const FRigMapperScriptAssetInfo Created = FRigMapperAssetService::CreateDefinition(AssetPath, false);
+	const FRigMapperScriptAssetInfo Created = URigMapperAssetService::CreateDefinition(AssetPath, false);
 	if (!TestTrue(TEXT("CreateDefinition succeeds"), Created.bSucceeded) || !TestNotNull(TEXT("Created definition"), Created.Definition.Get()))
 	{
 		return false;
@@ -491,7 +493,7 @@ bool FRigMapperAssetLifecycleSessionCloseTest::RunTest(const FString& Parameters
 		Graph->ApplyToDefinition();
 		Definition->InvalidateCache();
 	}
-	if (!TestTrue(TEXT("OpenDefinition succeeds"), FRigMapperAssetService::OpenDefinition(Definition).bSucceeded))
+	if (!TestTrue(TEXT("OpenDefinition succeeds"), URigMapperAssetService::OpenDefinition(Definition).bSucceeded))
 	{
 		return false;
 	}
@@ -500,24 +502,24 @@ bool FRigMapperAssetLifecycleSessionCloseTest::RunTest(const FString& Parameters
 	TestTrue(TEXT("StartNewMappingGroup dirties the session"), Subsystem->StartNewMappingGroup(Definition).bDirty);
 	TestTrue(TEXT("Session is dirty before close"), Subsystem->GetSession(Definition).bDirty);
 
-	const FRigMapperScriptAssetInfo Refused = FRigMapperAssetService::CloseDefinition(Definition, false);
+	const FRigMapperScriptAssetInfo Refused = URigMapperAssetService::CloseDefinition(Definition, false);
 	TestFalse(TEXT("Close without consent is refused while Pose Pairs is dirty"), Refused.bSucceeded);
 	TestTrue(TEXT("Refused close names the Pose Pairs session"), Refused.Status.Contains(TEXT("Pose Pairs")));
 	TestTrue(TEXT("Editor stays open after refused close"), UE::RigMapper::EditorGraph::IsDefinitionEditorOpen(Definition));
 	TestTrue(TEXT("Dirty session survives refused close"), Subsystem->GetSession(Definition).bExists && Subsystem->GetSession(Definition).bDirty);
 
-	const FRigMapperScriptAssetInfo Discarded = FRigMapperAssetService::CloseDefinition(Definition, true);
+	const FRigMapperScriptAssetInfo Discarded = URigMapperAssetService::CloseDefinition(Definition, true);
 	TestTrue(TEXT("Consented close succeeds"), Discarded.bSucceeded);
 	TestFalse(TEXT("Editor is closed"), UE::RigMapper::EditorGraph::IsDefinitionEditorOpen(Definition));
 	TestFalse(TEXT("Consented close discards the session"), Subsystem->GetSession(Definition).bExists);
 
-	TestTrue(TEXT("Reopen editor"), FRigMapperAssetService::OpenDefinition(Definition).bSucceeded);
+	TestTrue(TEXT("Reopen editor"), URigMapperAssetService::OpenDefinition(Definition).bSucceeded);
 	const FRigMapperScriptSessionInfo ReopenedSession = Subsystem->OpenSession(Definition);
 	TestTrue(TEXT("Reopen session succeeds"), ReopenedSession.bSucceeded && ReopenedSession.bExists);
 	TestFalse(TEXT("Reopened session is not dirty"), ReopenedSession.bDirty);
 
-	FRigMapperAssetService::CloseDefinition(Definition, true);
-	FRigMapperAssetService::DeleteDefinition(Definition, true, true);
+	URigMapperAssetService::CloseDefinition(Definition, true);
+	URigMapperAssetService::DeleteDefinition(Definition, true, true);
 	Definition = nullptr;
 	return true;
 }
@@ -542,8 +544,8 @@ bool FRigMapperAssetLifecycleConflictCloseTest::RunTest(const FString& Parameter
 	{
 		if (Definition)
 		{
-			FRigMapperAssetService::CloseDefinition(Definition, true);
-			FRigMapperAssetService::DeleteDefinition(Definition, true, true);
+			URigMapperAssetService::CloseDefinition(Definition, true);
+			URigMapperAssetService::DeleteDefinition(Definition, true, true);
 		}
 		PrivateUndo.Restore();
 		if (UPackage* ToUnload = FindPackage(nullptr, *AssetPath))
@@ -555,7 +557,7 @@ bool FRigMapperAssetLifecycleConflictCloseTest::RunTest(const FString& Parameter
 		DeleteSavedFile(AssetPath);
 	};
 
-	const FRigMapperScriptAssetInfo Created = FRigMapperAssetService::CreateDefinition(AssetPath, false);
+	const FRigMapperScriptAssetInfo Created = URigMapperAssetService::CreateDefinition(AssetPath, false);
 	if (!TestTrue(TEXT("CreateDefinition succeeds"), Created.bSucceeded) || !TestNotNull(TEXT("Created definition"), Created.Definition.Get()))
 	{
 		return false;
@@ -572,7 +574,7 @@ bool FRigMapperAssetLifecycleConflictCloseTest::RunTest(const FString& Parameter
 	}
 	Graph->ApplyToDefinition();
 	Definition->InvalidateCache();
-	if (!TestTrue(TEXT("OpenDefinition succeeds"), FRigMapperAssetService::OpenDefinition(Definition).bSucceeded))
+	if (!TestTrue(TEXT("OpenDefinition succeeds"), URigMapperAssetService::OpenDefinition(Definition).bSucceeded))
 	{
 		return false;
 	}
@@ -593,8 +595,75 @@ bool FRigMapperAssetLifecycleConflictCloseTest::RunTest(const FString& Parameter
 	TestTrue(TEXT("Closing does not write the graph over the external change"), Definition->Inputs.Contains(TEXT("ExternalInput")));
 	TestTrue(TEXT("The conflict remains to be resolved"), Graph->HasSyncConflictWithDefinition());
 
-	FRigMapperAssetService::DeleteDefinition(Definition, true, true);
+	URigMapperAssetService::DeleteDefinition(Definition, true, true);
 	Definition = nullptr;
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperAssetLifecycleUnsavedReferencerTest,
+	"RigMapper.AssetLifecycle.UnsavedReferencer",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperAssetLifecycleUnsavedReferencerTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::RigMapper::EditorGraph::Tests::AssetLifecycle;
+
+	const FString AssetPath = MakeAssetPath(TEXT("RM_UnsavedRef"));
+	const FString ReferencerPackageName = MakeAssetPath(TEXT("RM_UnsavedRefHolder"));
+	// Held strongly: the delete below collects garbage, and nothing else keeps this unsaved package alive.
+	TStrongObjectPtr<UPackage> ReferencerPackage(CreatePackage(*ReferencerPackageName));
+	ON_SCOPE_EXIT
+	{
+		ReferencerPackage->SetDirtyFlag(false);
+		ReferencerPackage->MarkAsGarbage();
+		ReferencerPackage.Reset();
+		if (UPackage* ToUnload = FindPackage(nullptr, *AssetPath))
+		{
+			ToUnload->ClearFlags(RF_Standalone);
+			ToUnload->MarkAsGarbage();
+		}
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		DeleteSavedFile(AssetPath);
+	};
+
+	const FRigMapperScriptAssetInfo Created = URigMapperAssetService::CreateDefinition(AssetPath, false);
+	if (!TestTrue(*FString::Printf(TEXT("CreateDefinition succeeds: %s"), *Created.Status), Created.bSucceeded))
+	{
+		return false;
+	}
+
+	// A never-saved asset holding a strong reference: the asset registry has no record of it, and it is
+	// none of the RigMapper types the typed scans look for, so delete used to proceed and null the reference.
+	UObjectLibrary* Holder = NewObject<UObjectLibrary>(ReferencerPackage.Get(), TEXT("Holder"), RF_Public | RF_Standalone);
+	if (!TestTrue(TEXT("Holder references the definition"), Holder->AddObject(Created.Definition)))
+	{
+		return false;
+	}
+	ReferencerPackage->MarkPackageDirty();
+
+	const FRigMapperScriptAssetInfo RefusedDelete = URigMapperAssetService::DeleteDefinition(Created.Definition, false, true);
+	TestFalse(TEXT("Delete refuses a definition referenced only by unsaved content"), RefusedDelete.bSucceeded);
+	TestTrue(TEXT("Refusal names the unsaved referencer"), RefusedDelete.Status.Contains(ReferencerPackageName));
+
+	Holder->RemoveObject(Created.Definition);
+	Holder->ClearFlags(RF_Standalone);
+
+	// A soft reference is a serialized path, not a UObject reference, so it needs its own check.
+	UPrimaryAssetLabel* SoftHolder = NewObject<UPrimaryAssetLabel>(ReferencerPackage.Get(), TEXT("SoftHolder"), RF_Public | RF_Standalone);
+	SoftHolder->ExplicitAssets.Add(TSoftObjectPtr<UObject>(Created.Definition));
+	ReferencerPackage->MarkPackageDirty();
+	const FRigMapperScriptAssetInfo SoftRefusedDelete = URigMapperAssetService::DeleteDefinition(Created.Definition, false, true);
+	if (!TestFalse(TEXT("Delete refuses a definition soft-referenced only by unsaved content"), SoftRefusedDelete.bSucceeded))
+	{
+		// The definition is gone, so the rest of the test has nothing to delete.
+		return false;
+	}
+	TestTrue(TEXT("Refusal names the unsaved soft referencer"), SoftRefusedDelete.Status.Contains(ReferencerPackageName));
+	SoftHolder->ExplicitAssets.Reset();
+	SoftHolder->ClearFlags(RF_Standalone);
+
+	const FRigMapperScriptAssetInfo Deleted = URigMapperAssetService::DeleteDefinition(Created.Definition, false, true);
+	TestTrue(*FString::Printf(TEXT("Delete succeeds once the reference is gone: %s"), *Deleted.Status), Deleted.bSucceeded);
 	return true;
 }
 

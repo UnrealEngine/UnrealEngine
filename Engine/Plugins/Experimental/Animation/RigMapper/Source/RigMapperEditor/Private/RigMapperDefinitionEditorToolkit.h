@@ -81,6 +81,12 @@ public:
 
 	UE_API TArray<FString> GetSelectedNodeNames() const;
 
+	/** The live Preview tab's model; valid from Initialize until the editor closes, whether or not the tab is shown. */
+	TSharedPtr<FRigMapperPreviewViewModel> GetPreviewViewModel() const
+	{
+		return PreviewViewModel;
+	}
+
 	class FDetailsViewCustomization : public IDetailCustomization
 	{
 	public:

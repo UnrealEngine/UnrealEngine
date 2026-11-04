@@ -12,6 +12,7 @@
 
 enum class ERigMapperFeatureType : uint8;
 class URigMapperCommentNode;
+class UEdGraphNode_Comment;
 
 USTRUCT()
 struct FSchemaAction_SpawnRigMapperNode : public FEdGraphSchemaAction
@@ -106,6 +107,9 @@ public:
 		const FVector2f& InLocation,
 		const TArray<UEdGraphNode*>& InSelectedNodes,
 		bool bInSelectNewNode = true);
+
+	/** Moves and resizes a comment so it encloses the given nodes with padding and room for its title. */
+	static UE_API void FitCommentAroundNodes(UEdGraphNode_Comment* InCommentNode, const TArray<UEdGraphNode*>& InNodes);
 
 private:
 	/** The name of the owning node of the pin that is being dropped on another node during a drag-drop operation. Controlled by SupportsDropPinOnNode(). */

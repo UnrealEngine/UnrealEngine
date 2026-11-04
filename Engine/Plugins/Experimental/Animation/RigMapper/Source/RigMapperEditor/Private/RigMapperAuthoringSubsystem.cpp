@@ -113,6 +113,12 @@ void URigMapperAuthoringSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
+UObject* URigMapperAuthoringSubsystem::ResolveToolDispatchTarget() const
+{
+	// Called on the CDO and synchronously during registration: look the live subsystem up, never create it.
+	return GEditor ? GEditor->GetEditorSubsystem<URigMapperAuthoringSubsystem>() : nullptr;
+}
+
 TSharedPtr<FRigMapperPoseAuthoringViewModel> URigMapperAuthoringSubsystem::GetOrCreateSession(URigMapperDefinition* InDefinition)
 {
 	using namespace UE::RigMapper::Authoring::Private;
@@ -195,6 +201,10 @@ FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::MakeSessionInfo(
 	}
 	Info.bHasProposal = InSession.HasProposal();
 	Info.ProposalSummary = InSession.GetProposalSummary();
+	Info.MappingLabel = Session.Label;
+	Info.bHasCustomNeutral = InSession.IsConfigured() && InSession.HasCustomNeutral();
+	Info.bSourceFrameFrozen = Session.Source.Settings.bFrozenFrame;
+	Info.bTargetFrameFrozen = Session.Target.Settings.bFrozenFrame;
 	Info.Source = ToScript(Session.Source.Settings);
 	Info.Target = ToScript(Session.Target.Settings);
 	Info.DraftSource = ToScript(InSession.GetDraft(true));
@@ -270,6 +280,24 @@ FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::FinishWrite(
 		UKismetSystemLibrary::RaiseScriptError(Info.Status);
 	}
 	return Info;
+}
+
+FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::FailWrite(
+	URigMapperDefinition* InDefinition, const FRigMapperPoseAuthoringViewModel& InSession, const FString& InError) const
+{
+	FRigMapperScriptSessionInfo Info = MakeSessionInfo(InDefinition, InSession);
+	Info.bSucceeded = false;
+	Info.Status = InError;
+	UKismetSystemLibrary::RaiseScriptError(InError);
+	return Info;
+}
+
+int32 URigMapperAuthoringSubsystem::FindExampleIndex(const FRigMapperPoseAuthoringViewModel& InSession, const FString& InLabel)
+{
+	return InSession.GetSession().Examples.IndexOfByPredicate([&InLabel](const FRigMapperPosePair& Example)
+	{
+		return Example.Label.Equals(InLabel, ESearchCase::CaseSensitive);
+	});
 }
 
 FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::GetSession(URigMapperDefinition* Definition)
@@ -362,6 +390,7 @@ TArray<FRigMapperScriptChannelInfo> URigMapperAuthoringSubsystem::ListChannels(
 		Info.SliderMax = Channel.SliderMax;
 		Info.bIncluded = Channel.bIncluded;
 		Info.bEditable = Channel.bEditable;
+		Info.MixerWeight = Channel.MixerWeight;
 	}
 	return Channels;
 }
@@ -444,7 +473,30 @@ FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::ConfigureRigsFromDraft
 TArray<FRigMapperScriptChannelMatch> URigMapperAuthoringSubsystem::SuggestChannelMatches(URigMapperDefinition* Definition,
 	const TArray<FString>& SourceNames, double MinConfidence)
 {
+	if (!FMath::IsFinite(MinConfidence) || MinConfidence < 0.0 || MinConfidence > 1.0)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("MinConfidence must be in [0,1]."));
+		return {};
+	}
+	FRigMapperSemanticMatcherConfig Config;
+	if (MinConfidence > 0.0)
+	{
+		Config.MinConfidence = MinConfidence;
+	}
+	return SuggestChannelMatchesWithConfig(Definition, SourceNames, Config);
+}
+
+TArray<FRigMapperScriptChannelMatch> URigMapperAuthoringSubsystem::SuggestChannelMatchesWithConfig(URigMapperDefinition* Definition,
+	const TArray<FString>& SourceNames, const FRigMapperSemanticMatcherConfig& Config)
+{
 	TArray<FRigMapperScriptChannelMatch> Matches;
+	// Script structs skip the editor's ClampMin/ClampMax, so out-of-range settings are rejected here,
+	// before session state, so a bad argument is reported as such whatever the session holds.
+	if (!Config.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("MinConfidence and UnmatchedSidePenalty must be in [0,1], and MaxAlternativesPerTarget >= 0."));
+		return Matches;
+	}
 	const TSharedPtr<FRigMapperPoseAuthoringViewModel> Session = FindSession(Definition);
 	if (!Session)
 	{
@@ -456,17 +508,7 @@ TArray<FRigMapperScriptChannelMatch> URigMapperAuthoringSubsystem::SuggestChanne
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Configure both rigs (ConfigureRigs) before matching channels."));
 		return Matches;
 	}
-	if (!FMath::IsFinite(MinConfidence) || MinConfidence < 0.0 || MinConfidence > 1.0)
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("MinConfidence must be in [0,1]."));
-		return Matches;
-	}
 
-	FRigMapperSemanticMatcherConfig Config;
-	if (MinConfidence > 0.0)
-	{
-		Config.MinConfidence = MinConfidence;
-	}
 	const FRigMapperSemanticMatcher Matcher(Config);
 	const TArray<FRigMapperAuthoringChannel>& TargetChannels = Session->GetSide(false).Channels;
 	TArray<FRigMapperCurveTokens> TargetTokens;
@@ -637,15 +679,8 @@ FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::UpdateExample(URigMapp
 	{
 		return Failure;
 	}
-	const int32 ExampleIndex = Session->GetSession().Examples.IndexOfByPredicate([&Label](const FRigMapperPosePair& Example)
-	{
-		return Example.Label.Equals(Label, ESearchCase::CaseSensitive);
-	});
-	if (ExampleIndex == INDEX_NONE)
-	{
-		return FinishWrite(Definition, *Session, Session->UpdateExample(INDEX_NONE));
-	}
-	return FinishWrite(Definition, *Session, Session->UpdateExample(ExampleIndex));
+	// An unknown label still goes through the view model, which reports why it failed.
+	return FinishWrite(Definition, *Session, Session->UpdateExample(FindExampleIndex(*Session, Label)));
 }
 
 FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::RenameExample(URigMapperDefinition* Definition, const FString& Label,
@@ -657,15 +692,8 @@ FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::RenameExample(URigMapp
 	{
 		return Failure;
 	}
-	const int32 ExampleIndex = Session->GetSession().Examples.IndexOfByPredicate([&Label](const FRigMapperPosePair& Example)
-	{
-		return Example.Label.Equals(Label, ESearchCase::CaseSensitive);
-	});
-	if (ExampleIndex == INDEX_NONE)
-	{
-		return FinishWrite(Definition, *Session, Session->RenameExample(INDEX_NONE, NewLabel));
-	}
-	return FinishWrite(Definition, *Session, Session->RenameExample(ExampleIndex, NewLabel));
+	// An unknown label still goes through the view model, which reports why it failed.
+	return FinishWrite(Definition, *Session, Session->RenameExample(FindExampleIndex(*Session, Label), NewLabel));
 }
 
 FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::StartNewExample(URigMapperDefinition* Definition, int64 ExpectedRevision)
@@ -688,19 +716,135 @@ FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::RecallExample(URigMapp
 	{
 		return Failure;
 	}
-	const int32 Index = Session->GetSession().Examples.IndexOfByPredicate([&Label](const FRigMapperPosePair& Example)
-	{
-		return Example.Label.Equals(Label, ESearchCase::CaseSensitive);
-	});
+	const int32 Index = FindExampleIndex(*Session, Label);
 	if (Index == INDEX_NONE)
 	{
-		FRigMapperScriptSessionInfo Info = MakeSessionInfo(Definition, *Session);
-		Info.bSucceeded = false;
-		Info.Status = FString::Printf(TEXT("No example has the exact name '%s'. Read GetSession.ExampleLabels first."), *Label);
-		UKismetSystemLibrary::RaiseScriptError(Info.Status);
-		return Info;
+		return FailWrite(Definition, *Session,
+			FString::Printf(TEXT("No example has the exact name '%s'. Read GetSession.ExampleLabels first."), *Label));
 	}
 	return FinishWrite(Definition, *Session, Session->RestoreExample(Index));
+}
+
+FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::RemoveExample(URigMapperDefinition* Definition, const FString& Label,
+	int64 ExpectedRevision)
+{
+	FRigMapperScriptSessionInfo Failure;
+	const TSharedPtr<FRigMapperPoseAuthoringViewModel> Session = AcquireSession(Definition, ExpectedRevision, Failure);
+	if (!Session)
+	{
+		return Failure;
+	}
+	const int32 Index = FindExampleIndex(*Session, Label);
+	if (Index == INDEX_NONE)
+	{
+		return FailWrite(Definition, *Session,
+			FString::Printf(TEXT("No example has the exact name '%s'. Read GetSession.ExampleLabels first."), *Label));
+	}
+	return FinishWrite(Definition, *Session, Session->RemoveExample(Index));
+}
+
+FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::SetMixerWeights(URigMapperDefinition* Definition,
+	const TArray<FRigMapperScriptChannelValue>& Weights, int64 ExpectedRevision)
+{
+	FRigMapperScriptSessionInfo Failure;
+	const TSharedPtr<FRigMapperPoseAuthoringViewModel> Session = AcquireSession(Definition, ExpectedRevision, Failure);
+	if (!Session)
+	{
+		return Failure;
+	}
+	if (!Session->IsConfigured())
+	{
+		return FailWrite(Definition, *Session, TEXT("Configure both rigs (ConfigureRigs) before setting mixer weights."));
+	}
+	// The view model sets one channel at a time, so check every entry first to keep a rejected batch atomic.
+	// Duplicates are detected by resolved channel, which matches names exactly like the view model does.
+	TSet<const FRigMapperAuthoringChannel*> SeenChannels;
+	for (const FRigMapperScriptChannelValue& Weight : Weights)
+	{
+		const FRigMapperAuthoringChannel* Channel = Session->FindChannel(true, Weight.Name);
+		if (!Channel)
+		{
+			return FailWrite(Definition, *Session, FString::Printf(TEXT("Channel '%s' does not exist on the source rig."), *Weight.Name));
+		}
+		if (!FMath::IsFinite(Weight.Value))
+		{
+			return FailWrite(Definition, *Session, FString::Printf(TEXT("The mixer weight for '%s' is not finite."), *Weight.Name));
+		}
+		bool bAlreadySeen = false;
+		SeenChannels.Add(Channel, &bAlreadySeen);
+		if (bAlreadySeen)
+		{
+			return FailWrite(Definition, *Session, FString::Printf(TEXT("Channel '%s' is listed more than once."), *Weight.Name));
+		}
+	}
+	for (const FRigMapperScriptChannelValue& Weight : Weights)
+	{
+		Session->SetMixerWeight(Weight.Name, Weight.Value);
+	}
+	return FinishWrite(Definition, *Session, true);
+}
+
+FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::SetMappingLabel(URigMapperDefinition* Definition, const FString& Label,
+	int64 ExpectedRevision)
+{
+	FRigMapperScriptSessionInfo Failure;
+	const TSharedPtr<FRigMapperPoseAuthoringViewModel> Session = AcquireSession(Definition, ExpectedRevision, Failure);
+	if (!Session)
+	{
+		return Failure;
+	}
+	return FinishWrite(Definition, *Session, Session->SetLabel(Label));
+}
+
+FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::SampleAnimationFrame(URigMapperDefinition* Definition, bool bSource,
+	double TimeSeconds, int64 ExpectedRevision)
+{
+	FRigMapperScriptSessionInfo Failure;
+	const TSharedPtr<FRigMapperPoseAuthoringViewModel> Session = AcquireSession(Definition, ExpectedRevision, Failure);
+	if (!Session)
+	{
+		return Failure;
+	}
+	if (Session->IsConfigured() && Session->GetSide(bSource).Settings.Provider != ERigMapperAuthoringProvider::AnimationFrame)
+	{
+		return FailWrite(Definition, *Session, FString::Printf(TEXT("The %s rig does not use the Animation Frame provider."),
+			bSource ? TEXT("source") : TEXT("target")));
+	}
+	return FinishWrite(Definition, *Session, Session->SampleAnimation(bSource, TimeSeconds));
+}
+
+FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::FreezeAnimationFrame(URigMapperDefinition* Definition, bool bSource,
+	int64 ExpectedRevision)
+{
+	FRigMapperScriptSessionInfo Failure;
+	const TSharedPtr<FRigMapperPoseAuthoringViewModel> Session = AcquireSession(Definition, ExpectedRevision, Failure);
+	if (!Session)
+	{
+		return Failure;
+	}
+	return FinishWrite(Definition, *Session, Session->FreezeAnimation(bSource));
+}
+
+FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::SetCurrentPoseAsNeutral(URigMapperDefinition* Definition, int64 ExpectedRevision)
+{
+	FRigMapperScriptSessionInfo Failure;
+	const TSharedPtr<FRigMapperPoseAuthoringViewModel> Session = AcquireSession(Definition, ExpectedRevision, Failure);
+	if (!Session)
+	{
+		return Failure;
+	}
+	return FinishWrite(Definition, *Session, Session->SetCurrentPoseAsNeutral());
+}
+
+FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::RevertNeutralToRest(URigMapperDefinition* Definition, int64 ExpectedRevision)
+{
+	FRigMapperScriptSessionInfo Failure;
+	const TSharedPtr<FRigMapperPoseAuthoringViewModel> Session = AcquireSession(Definition, ExpectedRevision, Failure);
+	if (!Session)
+	{
+		return Failure;
+	}
+	return FinishWrite(Definition, *Session, Session->RevertNeutralToRest());
 }
 
 FRigMapperScriptSessionInfo URigMapperAuthoringSubsystem::StartNewMappingGroup(URigMapperDefinition* Definition,
