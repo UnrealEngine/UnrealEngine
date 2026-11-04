@@ -5,6 +5,7 @@
 #include "Internationalization/Text.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CoreMisc.h"
 #include "UObject/Stack.h"
 
 #include "Tests/ToolCallTestHelpers.h"
@@ -270,6 +271,42 @@ void FToolCallExceptionHandlerSpec::Define()
 				TestObject, TEXT("TestMultipleRefs"), ValidJson);
 
 			// Should succeed with no error
+			TestFalse(TEXT("Should not have error"), Result.HasError());
+		});
+
+		It(TEXT("Reports a script handler Error as a tool error and stops once the call returns"), [this]()
+		{
+			// Once the call returns the default handler logs at Error again.
+			AddExpectedErrorPlain(TEXT("a late script handler error"));
+			TObjectPtr<UToolCallExceptionHandlerTestObject> TestObject = NewObject<UToolCallExceptionHandlerTestObject>();
+
+			UFunction* Function = TestObject->GetClass()->FindFunctionByName(TEXT("TestScriptHandlerError"));
+			if (!TestNotNull(TEXT("Function exists"), Function))
+			{
+				return;
+			}
+
+			FToolsetToolManifestEntry ToolEntry = TestHelpers::BakeToolEntry(TestObject->GetClass(), Function->GetFName());
+			auto ToolCall = MakeShared<FObjectFunctionToolCall>(TestObject, Function, MoveTemp(ToolEntry));
+			TSharedPtr<FToolCallExceptionHandler> ExceptionHandler = MakeShared<FToolCallExceptionHandler>();
+
+			ToolCall->Execute(
+				FObjectFunctionToolCall::FFunctionInputParamsJson(TInPlaceType<FString>(), FString()),
+				ExceptionHandler);
+			TestEqual(TEXT("Error matches"), ExceptionHandler->GetException(), FString(TEXT("a script handler error")));
+
+			FScriptExceptionHandler::Get().HandleException(ELogVerbosity::Error, TEXT("a late script handler error"), TEXT(""));
+			TestEqual(TEXT("Not captured after the call"), ExceptionHandler->GetException(), FString(TEXT("a script handler error")));
+		});
+
+		It(TEXT("Logs a Warning script message without failing the tool"), [this]()
+		{
+			AddExpectedMessagePlain(TEXT("a script message warning"), ELogVerbosity::Warning);
+			AddExpectedMessagePlain(TEXT("Script Msg called by"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+			TObjectPtr<UToolCallExceptionHandlerTestObject> TestObject = NewObject<UToolCallExceptionHandlerTestObject>();
+
+			FJsonValueOrError Result = TestHelpers::ExecuteToolCallWithJson(TestObject, TEXT("TestScriptMessageWarning"), TEXT("{}"));
+
 			TestFalse(TEXT("Should not have error"), Result.HasError());
 		});
 
