@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaFileMappingHandle.h"
+#include "UbaFilePosix.h"
 #include "UbaPlatform.h"
 #if !PLATFORM_WINDOWS
 #include <sys/mman.h> // PROT_READ/WRITE
@@ -107,6 +108,19 @@ namespace uba
 
 	#if PLATFORM_WINDOWS
 	bool FileMapping_GetWineBackend(FileMappingBackend& out, Logger& logger, HMODULE wineDll);
+
+	// Set when files can be opened as linux fds under wine (see IsWineFd). Mappings of those files are linux mmaps that can't
+	// be shared with other processes. A mapping that is shared needs the file opened through wine
+	struct WineFdMappingFunctions
+	{
+		const FileMappingBackend* backend = nullptr; // Linux FileMapping_* in UbaWine.dll.so, operating on the fd directly
+		u8* (*map)(Logger& logger, int fd, u32 desiredAccess, u64 offset, u64 size) = nullptr; // backend->Map with MapViewOfFile semantics, tracks the view for tryUnmap
+		bool (*tryUnmap)(Logger& logger, const void* address, u64 size) = nullptr; // Returns false if the address is not a view of a wine fd mapping
+	};
+	extern WineFdMappingFunctions g_wineFdMapping;
+
+	inline constexpr u64 WineFdMappingFlag = 0x2000'0000'0000'0000;
+	inline bool IsWineFdMapping(FileMappingHandle h) { return (h.internal & WineFdMappingFlag) != 0; }
 	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

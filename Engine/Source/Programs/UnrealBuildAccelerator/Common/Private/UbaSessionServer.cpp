@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaSessionServer.h"
+#include "UbaWineFileSystem.h"
 #include "UbaApplicationRules.h"
 #include "UbaConfig.h"
 #include "UbaEnvironment.h"
@@ -380,6 +381,7 @@ namespace uba
 					m_storage.PrintSummary(logger);
 					m_server.PrintSummary(logger);
 					KernelStats::GetGlobal().Print(logger, true);
+					WineFs_PrintSummary(logger);
 					PrintContentionSummary(logger);
 				});
 		}

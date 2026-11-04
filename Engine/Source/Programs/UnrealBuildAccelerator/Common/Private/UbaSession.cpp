@@ -4337,7 +4337,7 @@ namespace uba
 			// Overlay inputs can retain producer write/delete handles after their contents are finalized.
 			// Map that backing file directly; the caller keeps its contents stable while it is registered.
 			u32 shareMode = FILE_SHARE_READ | (transient ? FILE_SHARE_WRITE | FILE_SHARE_DELETE : 0);
-			FileHandle fileHandle = uba::CreateFileW(sourceFile, GENERIC_READ, shareMode, OPEN_EXISTING, DefaultAttributes());
+			FileHandle fileHandle = uba::CreateFileW(sourceFile, GENERIC_READ, shareMode, OPEN_EXISTING, DefaultAttributes(), false); // Mapping is duplicated into detoured processes, so no wine fd
 			if (fileHandle == InvalidFileHandle)
 				return m_logger.Error(TC("[RegisterVirtualFileInternal] CreateFileW for %s failed (%s)"), sourceFile, LastErrorToText().data);
 			auto fg = MakeGuard([&]() { uba::CloseFile(sourceFile, fileHandle); });

@@ -42,8 +42,15 @@ extern "C" NTSTATUS NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PIO_AP
 
 namespace uba
 {
+	// Implemented in UbaWineFileSystem.cpp. Lists the directory straight from the linux file system when running under wine. Returns false if the regular path must be used
+	bool WineFs_TraverseDir(Logger& logger, StringView dirPath, const IteratorFunc& iteratorFunc, bool errorOnNotFound, const DirectoryInfoFunc& infoFunc, bool& outResult);
+
 	inline bool TraverseDir(Logger& logger, StringView dirPath, const IteratorFunc& iteratorFunc, bool errorOnNotFound = false, const DirectoryInfoFunc& infoFunc = {})
 	{
+		bool wineFsResult;
+		if (WineFs_TraverseDir(logger, dirPath, iteratorFunc, errorOnNotFound, infoFunc, wineFsResult))
+			return wineFsResult;
+
 		StringBuffer<> str;
 		str.Append(TCV("\\??\\"));
 

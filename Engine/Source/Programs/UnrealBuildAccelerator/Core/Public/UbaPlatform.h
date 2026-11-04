@@ -15,8 +15,10 @@
 
 	#if defined( __clang_analyzer__ )
 	#define ANALYSIS_NORETURN __attribute__((analyzer_noreturn))
-	#else
+	#elif defined(_MSC_VER)
 	#define ANALYSIS_NORETURN __analysis_noreturn
+	#else
+	#define ANALYSIS_NORETURN // winegcc (UbaWine) builds PLATFORM_WINDOWS code with gcc, which has no SAL
 	#endif
 #elif UBA_STUB_BUILD
 	// Freestanding stub: pure C headers only — anything pulling in <cmath>/<memory>/pthread/libstdc++ must stay behind `#if !UBA_STUB_BUILD`.
@@ -189,7 +191,12 @@ namespace uba
 	inline bool IsDirectory(u32 attributes) { return (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0; }
 	inline bool IsSymlink(u32 attributes) { return false; };
 	inline bool IsExecutable(u32 attributes) { return false; }
+	#if defined(_MSC_VER)
 	inline tchar* TStrdup(const tchar* s) { return _wcsdup(s); }
+	#else
+	// winegcc (UbaWine) builds PLATFORM_WINDOWS code against glibc headers without <wchar.h>, so no _wcsdup/wcsdup/wcslen here
+	inline tchar* TStrdup(const tchar* s) { size_t len = 0; while (s[len]) ++len; auto d = (tchar*)malloc((len + 1) * sizeof(tchar)); if (d) memcpy(d, s, (len + 1) * sizeof(tchar)); return d; }
+	#endif
 	#define TStrlen(s) u32(wcslen(s))
 	#define TStrchr(a, b) wcschr(a, b)
 	#define TStrrchr(a, b) wcsrchr(a, b)

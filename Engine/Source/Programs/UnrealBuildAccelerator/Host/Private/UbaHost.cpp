@@ -16,6 +16,7 @@
 #include "UbaStorageServer.h"
 #include "UbaSessionServer.h"
 #include "UbaOrphanReaperPosix.h"
+#include "UbaWineFileSystem.h"
 
 // Several exported entry points cast 2-arg ProcessHandle_ExitCallback* to the 3-arg
 // ProcessStartInfo::ExitedCallback*. The trailing ProcessExitedResponse& is ignored at
@@ -657,6 +658,7 @@ extern "C"
 		server->GetStorage().PrintSummary(logger);
 		server->GetServer().PrintSummary(logger);
 		uba::KernelStats::GetGlobal().Print(logger, true);
+		uba::WineFs_PrintSummary(logger);
 		uba::PrintContentionSummary(logger);
 	}
 	void SessionServer_CancelAll(uba::SessionServer* server)

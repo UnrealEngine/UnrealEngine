@@ -1102,6 +1102,18 @@ FileMappingHandle FileMapping_CreateFromFile(Logger& logger, FileHandle file, u3
 {
 #if PLATFORM_WINDOWS
 	ExtendedTimerScope ts(KernelStats::GetCurrent().createFileMapping);
+	if (IsWineFd(file))
+	{
+		// Linux CreateFromFile on the fd. Grows the file the same way CreateFileMapping does, views are mapped straight from
+		// the fd, which stays owned by the file handle. Only PAGE_READWRITE grows: the linux side treats any protect other
+		// than its own PAGE_READONLY value as writable, and the windows values differ
+		int fd = AsWineFd(file);
+		FileMappingHandle h = g_wineFdMapping.backend->CreateFromFile(logger, FileHandle(u64(u32(fd))), protect, protect == PAGE_READWRITE ? maxSize : 0, hint);
+		if (!h.IsValid())
+			return {};
+		h.internal = WineFdMappingFlag | u64(u32(fd));
+		return h;
+	}
 	return u64(InternalCreateFileMappingW(logger, AsHANDLE(file), protect, (DWORD)ToHigh(maxSize), ToLow(maxSize), NULL, hint));
 #else
 	FileMappingHandle h;
@@ -1111,30 +1123,19 @@ FileMappingHandle FileMapping_CreateFromFile(Logger& logger, FileHandle file, u3
 #if PLATFORM_MAC // For some reason lseek+write does not work on apple silicon platform
 		if (ftruncate(fd, maxSize) == -1)
 		{
-			logger.Error("ftruncate to %llu on fd %i failed for %s: %s\n", maxSize, fd, hint, strerror(errno));
+			int error = errno;
+			logger.Error("ftruncate to %llu on fd %i failed for %s: %s\n", maxSize, fd, hint, strerror(error));
+			SetLastError(error);
 			return h;
 		}
 #else
 		// Allocate the full range up front instead of growing the file sparse. Writes through the mapping
 		// allocate blocks at page-fault time, and on a full filesystem that fault is a SIGBUS with no error
-		// path; fallocate surfaces ENOSPC here instead. Extent reservation only - no zeroing, callers write
-		// the whole range anyway. Raw fallocate (not posix_fallocate) so filesystems without support fall
-		// back to the sparse grow instead of glibc's write-a-byte-per-block emulation
-		int res;
-		while ((res = fallocate(fd, 0, 0, maxSize)) == -1 && errno == EINTR) {}
-		if (res == -1 && (errno == EOPNOTSUPP || errno == ENOSYS))
+		// path; fallocate surfaces ENOSPC here instead. Callers write the whole range anyway
+		if (int error = Fd_Reserve(fd, 0, maxSize, true))
 		{
-			if (lseek(fd, maxSize - 1, SEEK_SET) != maxSize - 1)
-			{
-				logger.Error("lseek to %llu failed for %s: %s\n", maxSize - 1, hint, strerror(errno));
-				return h;
-			}
-			errno = 0;
-			res = write(fd, "", 1) == 1 ? 0 : -1;
-		}
-		if (res == -1)
-		{
-			logger.Error("fallocate to %llu on fd %i failed for %s: %s\n", maxSize, fd, hint, strerror(errno));
+			logger.Error("fallocate to %llu on fd %i failed for %s: %s\n", maxSize, fd, hint, strerror(error));
+			SetLastError(error);
 			return h;
 		}
 #endif
@@ -1150,6 +1151,8 @@ u8* FileMapping_Map(Logger& logger, FileMappingHandle fileMappingObject, u32 des
 {
 #if PLATFORM_WINDOWS
 	ExtendedTimerScope ts(KernelStats::GetCurrent().mapViewOfFile);
+	if (IsWineFdMapping(fileMappingObject))
+		return g_wineFdMapping.map(logger, fileMappingObject.shmFd, desiredAccess, offset, bytesToMap);
 	u8* res = (u8*)::MapViewOfFile(AsHANDLE(fileMappingObject), desiredAccess, (DWORD)ToHigh(offset), ToLow(offset), bytesToMap);
 	if (!res)
 		return nullptr;
@@ -1216,12 +1219,12 @@ bool FileMapping_Commit2(Logger& logger, FileMappingHandle fileMappingObject, u6
 	#if PLATFORM_LINUX && !UBA_STUB_BUILD
 	if (!FmBackingDir())
 		return true;
-	int res;
-	while ((res = fallocate(fileMappingObject.shmFd, 0, (off_t)offset, (off_t)size)) == -1 && errno == EINTR) {}
-	if (res == 0 || errno == EOPNOTSUPP || errno == ENOSYS) // filesystems without fallocate keep the old sparse behavior
-		return true;
-	SetLastError(errno);
-	return false;
+	if (int error = Fd_Reserve(fileMappingObject.shmFd, offset, size, false)) // filesystems without fallocate keep the old sparse behavior
+	{
+		SetLastError(error);
+		return false;
+	}
+	return true;
 	#else
 	return true;
 	#endif
@@ -1232,6 +1235,12 @@ bool FileMapping_Unmap(Logger& logger, const void* address, u64 bytesToUnmap, co
 {
 	if (!address)
 		return true;
+
+#if PLATFORM_WINDOWS
+	ExtendedTimerScope ts(KernelStats::GetCurrent().unmapViewOfFile);
+	if (g_wineFdMapping.tryUnmap && g_wineFdMapping.tryUnmap(logger, address, bytesToUnmap)) // Wine fd views are not tracked by UBA_DEBUG_FILE_MAPPING
+		return true;
+#endif
 
 #if UBA_DEBUG_FILE_MAPPING
 	{
@@ -1246,7 +1255,6 @@ bool FileMapping_Unmap(Logger& logger, const void* address, u64 bytesToUnmap, co
 #endif
 
 #if PLATFORM_WINDOWS
-	ExtendedTimerScope ts(KernelStats::GetCurrent().unmapViewOfFile);
 	if (allowDiscard)
 		InternalDiscard(logger, (u8*)address, bytesToUnmap, TC("UnmapViewOfFile"), hint);
 	return ::UnmapViewOfFile(address);
@@ -1263,6 +1271,11 @@ bool FileMapping_Close(Logger& logger, FileMappingHandle h, const fmchar* hint)
 {
 	if (!h.IsValid())
 		return true;
+
+#if PLATFORM_WINDOWS
+	if (IsWineFdMapping(h)) // Nothing to close, the fd is owned by the file handle. Not tracked by UBA_DEBUG_FILE_MAPPING
+		return true;
+#endif
 
 #if UBA_DEBUG_FILE_MAPPING
 	SCOPED_FUTEX(g_fileMappingsLock, lock);

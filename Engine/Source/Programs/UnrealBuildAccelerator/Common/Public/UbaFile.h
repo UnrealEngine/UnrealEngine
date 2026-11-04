@@ -88,7 +88,7 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	FileHandle CreateFileW(const tchar* fileName, u32 desiredAccess, u32 shareMode, u32 createDisp, u32 flagsAndAttributes);
+	FileHandle CreateFileW(const tchar* fileName, u32 desiredAccess, u32 shareMode, u32 createDisp, u32 flagsAndAttributes, bool allowWineFd = true); // allowWineFd=false when the handle is duplicated into another process
 	bool CloseFile(const tchar* fileName, FileHandle h);
 	bool CreateDirectoryW(const tchar* pathName);
 	bool RemoveDirectoryW(const tchar* pathName);

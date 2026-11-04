@@ -310,7 +310,7 @@ namespace uba
 			m_externalMappings.erase(findIt);
 			lock.Leave();
 			if (owned)
-				m_fileMappingBackend.Close(m_logger, file, hint);
+				FileMapping_Close(m_logger, file, hint); // External mappings are always created with the native file mapping functions, not the backend
 			return;
 		}
 		ReleaseHandle(handle);
@@ -580,7 +580,7 @@ namespace uba
 				out.size = 0;
 				return true;
 			}
-			u8* memory = m_fileMappingBackend.Map(m_logger, file, FILE_MAP_READ, offset, size, false);
+			u8* memory = FileMapping_Map(m_logger, file, FILE_MAP_READ, offset, size, false);
 			if (!memory)
 			{
 				out.Reset();
@@ -682,7 +682,7 @@ namespace uba
 			// .. but only used in very special situations
 			FileMappingHandle file;
 			GetExternalMapping(file, handle);
-			u8* mem = m_fileMappingBackend.Map(m_logger, file, FILE_MAP_READ, offset, size, false);
+			u8* mem = FileMapping_Map(m_logger, file, FILE_MAP_READ, offset, size, false);
 			UBA_ASSERT(mem);
 			view.ReferenceExternalMemory(mem, size);
 			return true;
@@ -859,7 +859,7 @@ namespace uba
 	void SharedMemoryAllocator::UnmapExternalMapping(SharedMemoryHandle handle, u8* memory, u64 size)
 	{
 		UBA_ASSERT((handle.internalHandle & 0x8000'0000'0000'0000) != 0);
-		bool res = m_fileMappingBackend.Unmap(m_logger, memory, size, TC("ExternalMapping"), false);
+		bool res = FileMapping_Unmap(m_logger, memory, size, TC("ExternalMapping"), false);
 		UBA_ASSERT(res); (void)res;
 	}
 

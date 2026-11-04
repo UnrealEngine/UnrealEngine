@@ -4,8 +4,10 @@
 #include "UbaDirectoryIterator.h"
 #include "UbaEnvironment.h"
 #include "UbaEvent.h"
+#include "UbaFilePosix.h"
 #include "UbaPathUtils.h"
 #include "UbaProcessStats.h"
+#include "UbaWineFileSystem.h"
 #include <algorithm>
 
 #if PLATFORM_WINDOWS
@@ -119,6 +121,82 @@ namespace uba
 		}
 #endif
 
+	// Handle primitives. The functions below have one body for all backends and call these, which return a platform
+	// error code (win32 error on windows, errno on posix, 0 for success). On windows a handle is either a win32 HANDLE or
+	// a linux fd from WineFs_CreateFile, which only these look at
+#if PLATFORM_WINDOWS
+	u32 H_Read(FileHandle h, void* buffer, u32 size, u32& outRead)
+	{
+		if (IsWineFd(h))
+			return WineFs_Read(h, buffer, size, outRead);
+		DWORD read = 0;
+		if (!::ReadFile(AsHANDLE(h), buffer, size, &read, NULL))
+			if (u32 error = GetLastError(); error != ERROR_IO_PENDING)
+				return error;
+		outRead = read;
+		return ERROR_SUCCESS;
+	}
+
+	u32 H_Write(FileHandle h, const void* buffer, u64 size, u64& outWritten)
+	{
+		u32 toWrite = u32(Min(size, u64(~u32(0))));
+		if (IsWineFd(h))
+		{
+			u32 written = 0;
+			u32 error = WineFs_Write(h, buffer, toWrite, written);
+			outWritten = written;
+			return error;
+		}
+		DWORD written = 0;
+		BOOL res = ::WriteFile(AsHANDLE(h), buffer, toWrite, &written, NULL);
+		outWritten = written;
+		return res ? ERROR_SUCCESS : GetLastError();
+	}
+
+	u32 H_Seek(FileHandle h, u64 position)
+	{
+		if (IsWineFd(h))
+			return WineFs_Seek(h, position);
+		return ::SetFilePointerEx(AsHANDLE(h), ToLargeInteger(position), NULL, FILE_BEGIN) ? ERROR_SUCCESS : GetLastError();
+	}
+
+	u32 H_SetEndOfFile(FileHandle h, u64 size)
+	{
+		if (IsWineFd(h))
+			return WineFs_SetEndOfFile(h, size);
+		FILE_END_OF_FILE_INFO info;
+		info.EndOfFile = ToLargeInteger(size);
+		return ::SetFileInformationByHandle(AsHANDLE(h), FileEndOfFileInfo, &info, sizeof(info)) ? ERROR_SUCCESS : GetLastError();
+	}
+
+	u32 H_SetLastWriteTime(FileHandle h, u64 writeTime) // Sets creation and last write time, leaves access time
+	{
+		if (IsWineFd(h))
+			return WineFs_SetLastWriteTime(h, writeTime);
+		return ::SetFileTime(AsHANDLE(h), (FILETIME*)&writeTime, NULL, (FILETIME*)&writeTime) ? ERROR_SUCCESS : GetLastError();
+	}
+
+	u32 H_Close(FileHandle h)
+	{
+		if (IsWineFd(h))
+			return WineFs_Close(h);
+		return ::CloseHandle(AsHANDLE(h)) ? ERROR_SUCCESS : GetLastError();
+	}
+#else
+	u32 H_Read(FileHandle h, void* buffer, u32 size, u32& outRead) { return u32(Fd_Read(AsFileDescriptor(h), buffer, size, outRead)); }
+	u32 H_Write(FileHandle h, const void* buffer, u64 size, u64& outWritten) { return u32(Fd_Write(AsFileDescriptor(h), buffer, size, outWritten)); }
+	u32 H_Seek(FileHandle h, u64 position) { return u32(Fd_Seek(AsFileDescriptor(h), position)); }
+	u32 H_SetEndOfFile(FileHandle h, u64 size) { return u32(Fd_Truncate(AsFileDescriptor(h), size)); }
+
+	u32 H_SetLastWriteTime(FileHandle h, u64 writeTime) // Sets access and last write time
+	{
+		struct timespec times[2];
+		times[0] = times[1] = ToTimeSpec(writeTime);
+		return futimens(AsFileDescriptor(h), times) == 0 ? 0 : u32(errno);
+	}
+
+	u32 H_Close(FileHandle h) { return close(AsFileDescriptor(h)) == 0 ? 0 : u32(errno); } // No EINTR retry, the fd is gone either way
+#endif
 
 	bool ReadFile(Logger& logger, const tchar* fileName, FileHandle fileHandle, void* b, u64 bufferLen)
 	{
@@ -131,19 +209,9 @@ namespace uba
 		while (readLeft)
 		{
 			u32 toRead = u32(Min(readLeft, u64(~u32(0)) - 1));
-#if PLATFORM_WINDOWS
-			DWORD wasRead = 0;
-			if (!::ReadFile(AsHANDLE(fileHandle), buffer, toRead, &wasRead, NULL))
-				if (GetLastError() != ERROR_IO_PENDING)
-					return logger.Error(TC("ERROR reading %llu bytes from file %s with handle %llu (error: %s)"), toRead, fileName, AsHANDLE(fileHandle), LastErrorToText().data);
-#else
-			ssize_t wasRead = read(AsFileDescriptor(fileHandle), buffer, toRead);
-			if (wasRead == -1)
-			{
-				UBA_ASSERTF(false, TC("ERROR ReadFile error handling not implemented (Trying to read %u bytes from fd %llu)"), toRead, fileHandle);
-				return false;
-			}
-#endif
+			u32 wasRead = 0;
+			if (u32 error = H_Read(fileHandle, buffer, toRead, wasRead))
+				return logger.Error(TC("ERROR reading %u bytes from file %s (error: %s)"), toRead, fileName, LastErrorToText(error).data);
 			if (wasRead == 0)
 			{
 				if (firstZeroReadTime == 0)
@@ -166,21 +234,16 @@ namespace uba
 		ExtendedTimerScope ts(stats.writeFile, TC("WriteFile"), fileName);
 		const u8* buffer = (const u8*)b;
 		u64 writeLeft = bufferLen;
-		while (writeLeft)
+		while (writeLeft) // H_Write writes at most 4gb per call on windows and everything on posix
 		{
-#if PLATFORM_WINDOWS
-			DWORD written = 0;
-			if (!::WriteFile(AsHANDLE(fileHandle), buffer, (DWORD)writeLeft, &written, NULL))
-				return logger.Error(TC("ERROR WriteFile failed writing to file %s (%s)"), fileName, LastErrorToText().data);
-#else
-			auto written = write(AsFileDescriptor(fileHandle), buffer, writeLeft);
-			if (written == -1)
+			u64 written = 0;
+			if (u32 error = H_Write(fileHandle, buffer, writeLeft, written))
 			{
-				if (errno == EINTR)
-					continue; // signal-interrupted; retry from same position
-				return false;
+				#if PLATFORM_WINDOWS
+				SetLastError(error); // Callers inspect GetLastError() (wine fd errors are not in the thread's last error otherwise)
+				#endif
+				return logger.Error(TC("ERROR WriteFile failed writing to file %s (%s)"), fileName, LastErrorToText(error).data);
 			}
-#endif
 			buffer += written;
 			writeLeft -= written;
 		}
@@ -236,6 +299,17 @@ namespace uba
 		//if (IsRunningWine())
 		//	return GetFileBasicInformation(out, logger, fileName, errorOnFail);
 
+		if (IsWineFd(hFile))
+		{
+			WineFsStat wineStat;
+			if (u32 error = WineFs_FStat(hFile, wineStat))
+				return errorOnFail ? logger.Error(TC("GetFileBasicInformationByHandle (fstat) failed on %s (%s)"), fileName, LastErrorToText(error).data) : false;
+			out.attributes = wineStat.attributes;
+			out.lastWriteTime = wineStat.lastWriteTime;
+			out.size = wineStat.size;
+			return true;
+		}
+
 		IO_STATUS_BLOCK b;
 		FILE_NETWORK_OPEN_INFORMATION info;
 		NTSTATUS res = NtQueryInformationFile(AsHANDLE(hFile), &b, &info, sizeof(info), FileNetworkOpenInformation);
@@ -260,6 +334,17 @@ namespace uba
 	{
 #if PLATFORM_WINDOWS
 		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
+		WineFsStat wineStat;
+		u32 wineRes = WineFs_Stat(ToView(fileName), wineStat);
+		if (wineRes == WineFsResult_Success)
+		{
+			out.attributes = wineStat.attributes;
+			out.lastWriteTime = wineStat.lastWriteTime;
+			out.size = wineStat.size;
+			return true;
+		}
+		if (wineRes != WineFsResult_Fallback)
+			return errorOnFail ? logger.Error(TC("GetFileBasicInformation failed on %s (%s)"), fileName, LastErrorToText().data) : false;
 		FILE_NETWORK_OPEN_INFORMATION info;
 		MAKE_NT_FILENAME(fileName);
 		UNICODE_STRING us;
@@ -290,6 +375,19 @@ namespace uba
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
 #if PLATFORM_WINDOWS
+		if (IsWineFd(hFile))
+		{
+			WineFsStat wineStat;
+			if (u32 error = WineFs_FStat(hFile, wineStat))
+				return logger.Error(TC("GetFileInformationByHandle (fstat) failed on %s (%s)"), fileName, LastErrorToText(error).data);
+			if (!WineFs_GetVolumeSerial(out.volumeSerialNumber, ToView(fileName), wineStat))
+				return logger.Error(TC("GetFileInformationByHandle failed to get volume serial for %s (%s)"), fileName, LastErrorToText().data);
+			out.attributes = wineStat.attributes;
+			out.lastWriteTime = wineStat.lastWriteTime;
+			out.size = wineStat.size;
+			out.index = wineStat.index;
+			return true;
+		}
 		BY_HANDLE_FILE_INFORMATION info;
 		if (!::GetFileInformationByHandle(AsHANDLE(hFile), &info))
 			return logger.Error(TC("GetFileInformationByHandle failed on %s (%s)"), fileName, LastErrorToText().data);
@@ -318,6 +416,18 @@ namespace uba
 	bool GetFileInformation(FileInformation& out, Logger& logger, StringView fileName)
 	{
 #if PLATFORM_WINDOWS
+		WineFsStat wineStat;
+		u32 wineRes = WineFs_Stat(fileName, wineStat, WineFsStatFlag_Handle);
+		if (wineRes == WineFsResult_FileNotFound || wineRes == WineFsResult_PathNotFound)
+			return false;
+		if (wineRes == WineFsResult_Success && WineFs_GetVolumeSerial(out.volumeSerialNumber, fileName, wineStat))
+		{
+			out.attributes = wineStat.attributes;
+			out.lastWriteTime = wineStat.lastWriteTime;
+			out.size = wineStat.size;
+			out.index = wineStat.index;
+			return true;
+		}
 		MAKE_LONG_FILENAME(fileName);
 		FileHandle h = uba::CreateFileW(fileName.data, 0, 0, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS);
 		if (h == InvalidFileHandle)
@@ -356,6 +466,20 @@ namespace uba
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
 #if PLATFORM_WINDOWS
+		WineFsStat wineStat;
+		u32 wineRes = WineFs_Stat(ToView(fileName), wineStat);
+		if (wineRes == WineFsResult_FileNotFound || wineRes == WineFsResult_PathNotFound)
+			return false;
+		if (wineRes == WineFsResult_Success)
+		{
+			if (outSize)
+				*outSize = wineStat.size;
+			if (outAttributes)
+				*outAttributes = wineStat.attributes;
+			if (lastWriteTime)
+				*lastWriteTime = wineStat.lastWriteTime;
+			return true;
+		}
 		MAKE_LONG_FILENAME(fileName);
 		WIN32_FILE_ATTRIBUTE_DATA data;
 		if (!::GetFileAttributesExW(fileName, GetFileExInfoStandard, &data))
@@ -410,38 +534,26 @@ namespace uba
 
 	bool SetFilePointer(Logger& logger, const tchar* fileName, FileHandle handle, u64 position)
 	{
-#if PLATFORM_WINDOWS
-		if (!::SetFilePointerEx(AsHANDLE(handle), ToLargeInteger(position), NULL, FILE_BEGIN))
-			return logger.Error(TC("SetFilePointerEx failed on %s (%s)"), fileName, LastErrorToText().data);
-		return true;
-#else
 		if (handle == InvalidFileHandle)
-			return logger.Error("lseek called with invalid handle for %s", fileName);
-		if (lseek(AsFileDescriptor(handle), position, SEEK_SET) != position)
-			return logger.Error("lseek to %llu failed for %s: %s", position, fileName, strerror(errno));
+			return logger.Error(TC("SetFilePointer called with invalid handle for %s"), fileName);
+		if (u32 error = H_Seek(handle, position))
+			return logger.Error(TC("SetFilePointer to %llu failed on %s (%s)"), position, fileName, LastErrorToText(error).data);
 		return true;
-#endif
 	}
 
 	bool SetEndOfFile(Logger& logger, const tchar* fileName, FileHandle handle, u64 size)
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().setFileInfo, TC("SetEndOfFile"), fileName);
-#if PLATFORM_WINDOWS
-		FILE_END_OF_FILE_INFO info;
-		info.EndOfFile = ToLargeInteger(size);
-		if (!::SetFileInformationByHandle(AsHANDLE(handle), FileEndOfFileInfo, &info, sizeof(info)))
-			return logger.Error(TC("SetFileInformationByHandle failed on %s (%s)"), fileName, LastErrorToText().data);
+		if (u32 error = H_SetEndOfFile(handle, size))
+			return logger.Error(TC("SetEndOfFile to %llu failed on %s (%s)"), size, fileName, LastErrorToText(error).data);
 		return true;
-#else
-		if (ftruncate(AsFileDescriptor(handle), size) == -1)
-			return logger.Error(TC("ftruncate failed on %s (%s)"), fileName, LastErrorToText().data);
-		return true;
-#endif
 	}
 
 	bool MakeSparse(Logger& logger, const tchar* fileName, FileHandle h, u64 size)
 	{
 #if PLATFORM_WINDOWS
+		if (IsWineFd(h)) // Linux files are sparse when extended
+			return SetEndOfFile(logger, fileName, h, size);
 		HANDLE handle = AsHANDLE(h);
 		DWORD dwTemp;
 		if (!::DeviceIoControl(handle, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &dwTemp, NULL))
@@ -645,10 +757,19 @@ namespace uba
 		return true;
 	}
 
-	FileHandle CreateFileW(const tchar* fileName, u32 desiredAccess, u32 shareMode, u32 createDisp, u32 flagsAndAttributes)
+	FileHandle CreateFileW(const tchar* fileName, u32 desiredAccess, u32 shareMode, u32 createDisp, u32 flagsAndAttributes, bool allowWineFd)
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().createFile, TC("CreateFile"), fileName);
 	#if PLATFORM_WINDOWS
+		if (allowWineFd)
+		{
+			FileHandle wineHandle;
+			u32 wineRes = WineFs_CreateFile(wineHandle, ToView(fileName), desiredAccess, shareMode, createDisp, flagsAndAttributes);
+			if (wineRes == WineFsResult_Success)
+				return wineHandle;
+			if (wineRes != WineFsResult_Fallback)
+				return InvalidFileHandle;
+		}
 		MAKE_LONG_FILENAME(fileName);
 		return (FileHandle)(u64)::CreateFileW(fileName, desiredAccess, shareMode, NULL, createDisp, flagsAndAttributes, NULL);
 	#else
@@ -728,14 +849,15 @@ namespace uba
 		if (h == InvalidFileHandle)
 			return true;
 
-#if PLATFORM_WINDOWS
-		return ::CloseHandle(AsHANDLE(h));
-#else
-		if (close(AsFileDescriptor(h)) == 0)
+		u32 error = H_Close(h);
+		if (!error)
 			return true;
-		UBA_ASSERTF(false, TC("CloseFile error handling not implemented while failing to close %s with handle %i (%s)"), fileName, AsFileDescriptor(h), strerror(errno));
-		return false;
+#if PLATFORM_WINDOWS
+		SetLastError(error);
+#else
+		UBA_ASSERTF(false, TC("CloseFile error handling not implemented while failing to close %s with handle %i (%s)"), fileName, AsFileDescriptor(h), strerror(int(error)));
 #endif
+		return false;
 	}
 
 	bool CreateDirectoryW(const tchar* pathName)
@@ -1021,6 +1143,17 @@ namespace uba
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileTime);
 #if PLATFORM_WINDOWS
+		if (IsWineFd(fileHandle))
+		{
+			WineFsStat wineStat;
+			if (u32 error = WineFs_FStat(fileHandle, wineStat))
+			{
+				SetLastError(error);
+				return false;
+			}
+			outTime = wineStat.lastWriteTime;
+			return true;
+		}
 		FILETIME lastWriteTime;
 		auto res = ::GetFileTime(AsHANDLE(fileHandle), NULL, NULL, &lastWriteTime);
 		outTime = (u64&)lastWriteTime;
@@ -1046,21 +1179,22 @@ namespace uba
 
 	bool SetFileLastWriteTime(FileHandle fileHandle, u64 writeTime)
 	{
-#if PLATFORM_WINDOWS
-		return SetFileTime(AsHANDLE(fileHandle), (FILETIME*)&writeTime, NULL, (FILETIME*)&writeTime);
-#else
+#if !PLATFORM_WINDOWS
 		if (fileHandle == InvalidFileHandle)
 		{
 			errno = EBADF;
 			return false;
 		}
-		struct timespec times[2];
-		times[0] = times[1] = ToTimeSpec(writeTime);
-		if (futimens(AsFileDescriptor(fileHandle), times) == 0)
-			return true;
-		UBA_ASSERTF(false, TC("SetFileLastWriteTime (futimens) error handling not implemented: %s"), strerror(errno));
-		return false;
 #endif
+		u32 error = H_SetLastWriteTime(fileHandle, writeTime);
+		if (!error)
+			return true;
+#if PLATFORM_WINDOWS
+		SetLastError(error);
+#else
+		UBA_ASSERTF(false, TC("SetFileLastWriteTime (futimens) error handling not implemented: %s"), strerror(int(error)));
+#endif
+		return false;
 	}
 
 	bool MoveFileExW(const tchar* existingFileName, const tchar* newFileName, u32 dwFlags)
@@ -1112,6 +1246,17 @@ namespace uba
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
 #if PLATFORM_WINDOWS
+		if (IsWineFd(hFile))
+		{
+			WineFsStat wineStat;
+			if (u32 error = WineFs_FStat(hFile, wineStat))
+			{
+				SetLastError(error);
+				return false;
+			}
+			outFileSize = wineStat.size;
+			return true;
+		}
 		LARGE_INTEGER lpFileSize;
 		if (!::GetFileSizeEx(AsHANDLE(hFile), &lpFileSize))
 			return false;
@@ -1140,6 +1285,12 @@ namespace uba
 	{
 		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
 #if PLATFORM_WINDOWS
+		WineFsStat wineStat;
+		u32 wineRes = WineFs_Stat(ToView(fileName), wineStat);
+		if (wineRes == WineFsResult_Success)
+			return wineStat.attributes;
+		if (wineRes != WineFsResult_Fallback)
+			return INVALID_FILE_ATTRIBUTES;
 		MAKE_LONG_FILENAME(fileName);
 		return ::GetFileAttributesW(fileName);
 #else

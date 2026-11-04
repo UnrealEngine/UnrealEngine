@@ -13,7 +13,7 @@ namespace uba
 		FileAccessor(Logger& logger, const tchar* fileName);
 		~FileAccessor();
 
-		// tempPath is only used by posix and will create a temp file and then move it to place when done. (Since DeleteOnClose does not exist)
+		// tempPath is only used by posix (and windows under wine with direct linux file access) and will create a temp file and then move it to place when done. (Since DeleteOnClose does not exist)
 		bool CreateWrite(bool allowRead = false, u32 flagsAndAttributes = DefaultAttributes(), u64 size = 0, const tchar* tempPath = nullptr, bool enableCompression = false);
 		bool CreateMemoryWrite(bool allowRead = false, u32 flagsAndAttributes = DefaultAttributes(), u64 size = 0, const tchar* tempPath = nullptr, bool enableCompression = false);
 		bool Close(u64* lastWriteTime = nullptr);
@@ -34,6 +34,11 @@ namespace uba
 
 	private:
 		bool InternalCreateWrite(bool allowRead, u32 flagsAndAttributes, u64 size, const tchar* tempPath, bool isMemoryMap, bool enableCompression);
+		#if PLATFORM_WINDOWS
+		bool InternalCreateWriteWine(u32 flagsAndAttributes, u64 size, const tchar* tempPath);
+		bool InternalCloseWine(bool success, u64* lastWriteTime);
+		bool LinkUnnamedWine();
+		#endif
 		bool InternalWrite(const void* data, u64 dataLen, u64 offset, bool lastWrite);
 		bool InternalClose(bool success, u64* lastWriteTime);
 		Logger& m_logger;
@@ -45,9 +50,11 @@ namespace uba
 		u32 m_flagsAndAttributes = 0;
 		bool m_isWrite = false;
 
-		#if !PLATFORM_WINDOWS
-		const tchar* m_tempPath = nullptr;
+		const tchar* m_tempPath = nullptr; // Only used on posix and under wine with direct linux file access
 		u32 m_tempFileIndex = 0;
+		#if PLATFORM_WINDOWS
+		bool m_wineDirect = false;
+		bool m_wineUnnamed = false;
 		#endif
 
 		u32 m_writeThroughBufferSize = 0;

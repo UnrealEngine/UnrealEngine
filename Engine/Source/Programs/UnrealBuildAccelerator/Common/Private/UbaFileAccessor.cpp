@@ -4,8 +4,10 @@
 #include "UbaDefinitions.h"
 #include "UbaEvent.h"
 #include "UbaFile.h"
+#include "UbaFilePosix.h"
 #include "UbaLogger.h"
 #include "UbaStats.h"
+#include "UbaWineFileSystem.h"
 
 #if PLATFORM_WINDOWS
 #pragma comment(lib, "Advapi32.lib")
@@ -25,9 +27,8 @@ namespace uba
 
 	#if PLATFORM_WINDOWS
 	void GetProcessHoldingFile(StringBufferBase& out, const tchar* fileName);
-	#else
-	Atomic<u32> g_tempFileCounter = 0;
 	#endif
+	Atomic<u32> g_tempFileCounter = 0;
 		
 #if PLATFORM_WINDOWS
 	static bool EnableManageVolumePrivilege(HANDLE token)
@@ -111,6 +112,8 @@ namespace uba
 	{
 		#if PLATFORM_WINDOWS
 		UBA_ASSERT((flagsAndAttributes & FILE_FLAG_OVERLAPPED) == 0 || EventIsNative);
+		if (WineFs_IsEnabled() && InternalCreateWriteWine(flagsAndAttributes, fileSize, tempPath))
+			return true;
 		#endif
 		if (enableCompression)
 			flagsAndAttributes &= ~(FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING);
@@ -151,7 +154,10 @@ namespace uba
 		StringBuffer<256> additionalInfo;
 		while (true)
 		{
-			m_fileHandle = uba::CreateFileW(realFileName, dwDesiredAccess, dwShareMode, createDisp, flagsAndAttributes);
+			{
+				WineFsNoStatsScope noStats; // Exclusive open, always wine. Counted as FileAccessorWrite by InternalCreateWriteWine
+				m_fileHandle = uba::CreateFileW(realFileName, dwDesiredAccess, dwShareMode, createDisp, flagsAndAttributes);
+			}
 			if (m_fileHandle != InvalidFileHandle)
 			{
 				if (retryCount)
@@ -255,14 +261,130 @@ namespace uba
 #elif PLATFORM_LINUX
 		if (isMemoryMap && fileSize != 0) // We want to make sure we allocate memory on the file system to catch out-of-diskspace
 		{
-			if (fallocate(AsFileDescriptor(m_fileHandle), 0, 0, fileSize) == -1)
-				if (errno != ENOSYS && errno != EOPNOTSUPP)
-					return m_logger.Error(TC("fallocate failed on %i %s (%s)"), AsFileDescriptor(m_fileHandle), realFileName, strerror(errno));
+			if (int error = Fd_Reserve(AsFileDescriptor(m_fileHandle), 0, fileSize, false))
+				return m_logger.Error(TC("fallocate failed on %i %s (%s)"), AsFileDescriptor(m_fileHandle), realFileName, strerror(error));
 		}
 #endif
 		m_isWrite = true;
 		return true;
 	}
+
+#if PLATFORM_WINDOWS
+	// Under wine with direct linux file access. Linux has no delete on close, so the content goes to an unnamed file in the
+	// target directory that gets its name on success. Where that is not supported it is written the posix way, to a temporary
+	// file that is renamed in place on success. Without a temp path it is left to the win32 path, since writing the file in
+	// place would truncate it under its readers and leave partial content behind on failure
+	bool FileAccessor::InternalCreateWriteWine(u32 flagsAndAttributes, u64 fileSize, const tchar* tempPath)
+	{
+		flagsAndAttributes &= ~(FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING);
+
+		u32 fallbackReason;
+		{
+			WineFsNoStatsScope noStats; // Counted as one FileAccessorWrite below
+			u32 res = WineFs_CreateFile(m_fileHandle, ToView(m_fileName), GENERIC_READ | GENERIC_WRITE, 0, CREATE_ALWAYS, flagsAndAttributes, WineFsCreateFlag_IgnoreShareMode | WineFsCreateFlag_Unnamed);
+			if (res != WineFsResult_Success && res != WineFsResult_Fallback)
+				return false; // Missing directory etc, reported by the win32 path
+			m_wineUnnamed = res == WineFsResult_Success;
+			fallbackReason = WineFs_GetFallbackReason();
+			if (!m_wineUnnamed && tempPath)
+			{
+				u32 tempFileIndex = g_tempFileCounter++;
+				StringBuffer<> tempFile;
+				tempFile.Append(tempPath).Append(TCV("Temp_")).AppendValue(tempFileIndex);
+				if (WineFs_CreateFile(m_fileHandle, tempFile, GENERIC_READ | GENERIC_WRITE, 0, CREATE_ALWAYS, flagsAndAttributes, WineFsCreateFlag_IgnoreShareMode) == WineFsResult_Success)
+				{
+					m_tempPath = tempPath;
+					m_tempFileIndex = tempFileIndex;
+				}
+			}
+		}
+		if (m_fileHandle == InvalidFileHandle) // Handles are only set on success
+		{
+			WineFs_RecordFallback(WineFsOp_FileAccessorWrite, fallbackReason, ToView(m_fileName));
+			return false;
+		}
+		WineFs_RecordDirect(WineFsOp_FileAccessorWrite);
+		m_size = fileSize;
+		m_flagsAndAttributes = flagsAndAttributes;
+		m_isWrite = true;
+		m_wineDirect = true;
+		return true;
+	}
+
+	bool FileAccessor::LinkUnnamedWine()
+	{
+		u32 error;
+		{
+			ExtendedTimerScope ts(KernelStats::GetCurrent().renameFile);
+			error = WineFs_LinkUnnamed(m_fileHandle, ToView(m_fileName));
+		}
+		if (error == 0)
+			return true;
+		if (error != WineFsLinkFallback)
+			return m_logger.Error(TC("Failed to link file %s (%s)"), m_fileName, LastErrorToText(error).data);
+
+		// The target turned into something only wine can replace (readonly, hidden etc), so copy the content through wine. Deleted
+		// on close until complete, and given the time of the unnamed file that the caller reads back
+		ExtendedTimerScope ts(KernelStats::GetCurrent().renameFileFallback);
+		u64 size, lastWriteTime;
+		if (!GetFileSizeEx(size, m_fileHandle) || !GetFileLastWriteTime(lastWriteTime, m_fileHandle) || !SetFilePointer(m_logger, m_fileName, m_fileHandle, 0))
+			return m_logger.Error(TC("Failed to read back unnamed file for %s (%s)"), m_fileName, LastErrorToText().data);
+		FileHandle target;
+		{
+			WineFsNoStatsScope noStats; // Exclusive open, always wine. Counted as the LinkUnnamed fallback
+			target = CreateFileW(m_fileName, GENERIC_WRITE | DELETE, 0, CREATE_ALWAYS, m_flagsAndAttributes);
+		}
+		if (target == InvalidFileHandle)
+			return m_logger.Error(TC("Failed to create file %s (%s)"), m_fileName, LastErrorToText().data);
+		auto closeTarget = MakeGuard([&]() { CloseFile(m_fileName, target); });
+		if (!SetDeleteOnClose(m_logger, m_fileName, target, true))
+			return false;
+		u8 buffer[64*1024];
+		for (u64 left = size; left;)
+		{
+			u32 toCopy = u32(Min(left, u64(sizeof(buffer))));
+			if (!ReadFile(m_logger, m_fileName, m_fileHandle, buffer, toCopy) || !WriteFile(m_logger, m_fileName, target, buffer, toCopy))
+				return false;
+			left -= toCopy;
+		}
+		if (!SetFileLastWriteTime(target, lastWriteTime))
+			return m_logger.Error(TC("Failed to set file time on %s (%s)"), m_fileName, LastErrorToText().data);
+		return SetDeleteOnClose(m_logger, m_fileName, target, false);
+	}
+
+	bool FileAccessor::InternalCloseWine(bool success, u64* lastWriteTime)
+	{
+		// Created unnamed or as a temp file (see InternalCreateWriteWine), so the content is only under m_fileName once placed
+		StringBuffer<> tempFile;
+		const tchar* realFileName = m_wineUnnamed ? m_fileName : tempFile.Append(m_tempPath).Append(TCV("Temp_")).AppendValue(m_tempFileIndex).data;
+		bool placed = false;
+		if (success)
+		{
+			if (m_wineUnnamed)
+				placed = LinkUnnamedWine();
+			else
+			{
+				ExtendedTimerScope ts(KernelStats::GetCurrent().renameFile);
+				placed = WineFs_MoveFile(ToView(realFileName), ToView(m_fileName)) || MoveFileExW(realFileName, m_fileName, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED); // Wine copies across devices, keeping the write time
+				if (!placed)
+					m_logger.Error(TC("Failed to rename temporary file %s to %s (%s)"), realFileName, m_fileName, LastErrorToText().data);
+			}
+			if (placed && lastWriteTime)
+			{
+				*lastWriteTime = 0;
+				if (!GetFileLastWriteTime(*lastWriteTime, m_fileHandle))
+					m_logger.Warning(TC("Failed to get file time for %s (%s)"), m_fileName, LastErrorToText().data);
+			}
+		}
+		if (!CloseFile(realFileName, m_fileHandle))
+			return m_logger.Error(TC("Failed to close file %s (%s)"), realFileName, LastErrorToText().data);
+		m_fileHandle = InvalidFileHandle;
+		m_wineDirect = false; // A later CreateWrite can fall back to win32
+		if (!placed && !m_wineUnnamed && !WineFs_DeleteFile(ToView(realFileName)) && !DeleteFileW(realFileName)) // An unnamed file leaves nothing behind
+			return m_logger.Error(TC("Failed to remove file %s (%s)"), realFileName, LastErrorToText().data);
+		return placed || !success;
+	}
+#endif
 
 	bool FileAccessor::CreateMemoryWrite(bool allowRead, u32 flagsAndAttributes, u64 size, const tchar* tempPath, bool enableCompression)
 	{
@@ -327,6 +449,23 @@ namespace uba
 	bool FileAccessor::InternalWrite(const void* data, u64 dataLen, u64 offset, bool lastWrite)
 	{
 #if PLATFORM_WINDOWS
+		if (m_wineDirect) // Writes are sequential, same as the non overlapped path below. Not through WriteFile, Write already tracks the stats
+		{
+			for (const u8* pos = (const u8*)data, *end = pos + dataLen; pos != end;)
+			{
+				u32 written;
+				if (u32 error = WineFs_Write(m_fileHandle, pos, u32(Min(u64(end - pos), 256llu * 1024 * 1024)), written))
+				{
+					m_logger.Error(TC("ERROR writing file %s writing %llu bytes (%s)"), m_fileName, dataLen, LastErrorToText(error).data);
+					if (error == ERROR_DISK_FULL)
+						ExitProcess(ERROR_DISK_FULL);
+					return false;
+				}
+				pos += written;
+			}
+			return true;
+		}
+
 		bool noBuffering = (m_flagsAndAttributes & FILE_FLAG_NO_BUFFERING) != 0;
 		if (noBuffering)
 		{
@@ -594,6 +733,14 @@ namespace uba
 		if (!m_isWrite)
 			return closeFile.Execute();
 
+		#if PLATFORM_WINDOWS
+		if (m_wineDirect)
+		{
+			closeFile.Cancel();
+			return InternalCloseWine(success, lastWriteTime);
+		}
+		#endif
+
 		if (m_writeThroughBufferSize)
 		{
 			m_writeThroughBufferSize = 0;
@@ -679,16 +826,9 @@ namespace uba
 							auto bytesRead = read(sourceFd, buffer, toCopy);
 							if (bytesRead <= 0)
 								return m_logger.Error(TC("Failed to do read from file %s (%s)"), realFileName, strerror(errno));
-							u8* readPos = buffer;
-							u64 toWrite = bytesRead;
-							while (toWrite)
-							{
-								auto written = write(targetFd, readPos, toWrite);
-								if (written == -1)
-									return m_logger.Error(TC("Failed to write to file %s (%s)"), m_fileName, strerror(errno));
-								toWrite -= written;
-								readPos += written;
-							}
+							u64 written;
+							if (int error = Fd_Write(targetFd, buffer, u64(bytesRead), written))
+								return m_logger.Error(TC("Failed to write to file %s (%s)"), m_fileName, strerror(error));
 							left -= bytesRead;
 						}
 					}
