@@ -2052,8 +2052,11 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 		TargetFileIterator.ResetCache(ContainerTargets, EContainerChunkType::ShaderCodeLibrary);
 	}
 
-	// Build all canonical tables
-	BuildSharedMaterializationCanonicalTables(TargetFileIterator, Arguments.CookedDir, FPaths::GetPath(Arguments.GlobalContainerPath));
+	// Build all canonical tables, only a pass that ships the global container ships the table its libraries need
+	if (GlobalIoStoreWriter)
+	{
+		BuildSharedMaterializationCanonicalTables(TargetFileIterator, Arguments.CookedDir, FPaths::GetPath(Arguments.GlobalContainerPath));
+	}
 
 	{
 		IOSTORE_CPU_SCOPE(ConvertShaderLibraries);
