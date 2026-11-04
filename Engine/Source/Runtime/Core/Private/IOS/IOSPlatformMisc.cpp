@@ -1456,6 +1456,10 @@ void FIOSPlatformMisc::RegisterForRemoteNotifications()
 											  [Application registerForRemoteNotifications];  
 										  });
                                       }
+									  if (IsEngineExitRequested())
+									  {
+										  return;
+									  }
 									  UE::Tasks::Launch(UE_SOURCE_LOCATION, [IsAllowed]()
 																					 {
 																						 FCoreDelegates::ApplicationRegisteredForUserNotificationsDelegate.Broadcast(IsAllowed);
