@@ -2,6 +2,9 @@
 
 #include "uLang/Digests/DigestUtils.h"
 
+#include "Algo/TopologicalSort.h"
+#include "HAL/IConsoleManager.h"
+
 #include "uLang/Common/Common.h"
 #include "Containers/SpscQueue.h"
 #include "uLang/Common/Containers/Set.h"
@@ -19,6 +22,14 @@ namespace uLang
 {
 namespace DigestUtils
 {
+
+static bool GSortAmalgamatedDigestPackages = true;
+static FAutoConsoleVariableRef CVarSortAmalgamatedDigestPackages(
+    TEXT("Verse.SortAmalgamatedDigestPackages"),
+    GSortAmalgamatedDigestPackages,
+    TEXT("When true, packages are sorted topologically by dependency before their digests are amalgamated, so that definitions precede their uses in the amalgamated digest."),
+    ECVF_Default);
+
 int32_t RemoveEmptyModulesFromVst(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& Vst)
 {
     if (!Vst.IsValid())
@@ -428,11 +439,65 @@ void PruneSnippetComments(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& InSni
     }
 }
 
+namespace
+{
+
+// Prefer the dependencies the digest generator recorded as actually referenced by the digest over the declared source
+// dependencies. Source-only dependencies would otherwise create spurious cycles, both between the amalgamated digest
+// packages and when ordering packages within one.
+const TArray<CUTF8String>& GetDigestDependencyPackages(const CSourcePackage& Package, const EDigestWriteFlags WriteFlags)
+{
+    return Enum_HasAnyFlags(WriteFlags, EDigestWriteFlags::WritePublicAPIOnly)
+        ? (Package._PublicDigest.IsSet() ? Package._PublicDigest->_DependencyPackages : Package.GetSettings()._DependencyPackages)
+        : (Package._Digest      .IsSet() ? Package._Digest      ->_DependencyPackages : Package.GetSettings()._DependencyPackages);
+}
+
+void SortDigestPackagesTopologically(TArray<TSRef<CSourcePackage>>& InOutCandidatePackages, const EDigestWriteFlags WriteFlags, const CUTF8String& RootVRI)
+{
+    TMap<CUTF8StringView, TSRef<CSourcePackage>> PackagesByName;
+    ::TArray<CUTF8StringView> Order; // Algo requires a UE range; uLang::TArray shadows the name in this namespace.
+    Order.Reserve(InOutCandidatePackages.Num());
+    for (const TSRef<CSourcePackage>& Package : InOutCandidatePackages)
+    {
+        PackagesByName.Insert(Package->GetName(), Package);
+        Order.Add(Package->GetName());
+    }
+
+    // Dependencies that are not in Order (i.e. outside this root) are ignored by the sort.
+    auto GetCandidateDependencies = [&PackagesByName, WriteFlags](const CUTF8StringView& PackageName) -> const TArray<CUTF8String>&
+    {
+        static const TArray<CUTF8String> NoDependencies;
+        if (const TSRef<CSourcePackage>* Package = PackagesByName.Find(PackageName))
+        {
+            return GetDigestDependencyPackages(**Package, WriteFlags);
+        }
+        return NoDependencies;
+    };
+
+    // Sort strictly first so that cycles can be reported, since AllowCycles always succeeds. Order is unmodified on failure.
+    if (!::Algo::TopologicalSort(Order, GetCandidateDependencies))
+    {
+        ULANG_LOGF(Warning, "A package dependency cycle was found while ordering digests for amalgamation under `%s`; packages in the cycle are amalgamated in arbitrary order.", RootVRI.AsCString());
+        ::Algo::TopologicalSort(Order, GetCandidateDependencies, ::Algo::ETopologicalSort::AllowCycles);
+    }
+
+    InOutCandidatePackages.Reset();
+    for (const CUTF8StringView& PackageName : Order)
+    {
+        InOutCandidatePackages.Add(*PackagesByName.Find(PackageName));
+    }
+}
+
+} // namespace
+
 int32_t AmalgamateDigestsUnderRoot(const TSRef<CSourceProject>& Project, const CUTF8String& RootVRI, const uint32_t EffectiveVerseVersion, const EDigestWriteFlags& WriteFlags, const bool bAmalgamatePackagesWithSource,
     const TMap<CUTF8String, CUTF8String>& ObsoletePackageNames, CUTF8String& OutAmalgamatedDigest, TArray<TSRef<CSourcePackage>>& OutPackagesAmalgamated, IFileSystem& FileSystem)
 {
     TArray<TSRef<CSourcePackage>> PackagesAmalgamated;
     Verse::Vst::TNodeRef<Verse::Vst::Snippet> AmalgamatedVst = Verse::Vst::TNodeRef<Verse::Vst::Snippet>::New();
+
+    // First, gather candidate packages that are viable for the amalgamated digest
+    TArray<TSRef<CSourcePackage>> CandidatePackages;
     for (const CSourceProject::SPackage& Package : Project->_Packages)
     {
         const TSPtr<CSourcePackage> CurPackage = Package._Package;
@@ -451,12 +516,23 @@ int32_t AmalgamateDigestsUnderRoot(const TSRef<CSourceProject>& Project, const C
             continue;
         }
         // Is this package under the requested root VRI?
-        const CSourcePackage::SSettings& PackageSettings = CurPackage->GetSettings();
-        const CUTF8String& CurVRI = PackageSettings._VersePath;
-        if (!CurVRI.ToStringView().StartsWith(RootVRI))
+        if (!CurPackage->GetSettings()._VersePath.ToStringView().StartsWith(RootVRI))
         {
             continue;
         }
+        CandidatePackages.Add(CurPackage.AsRef());
+    }
+
+    if (GSortAmalgamatedDigestPackages)
+    {
+        // Since VNI package registration ordering is defined by static-initialization in monolithic (cooked) builds,
+        // we must sort the packages topologically by dependency before amalgamating to ensure a valid ordering for cases
+        // where we don't yet support out-of-order definitions due to implementation limitations such as parametric types
+        SortDigestPackagesTopologically(CandidatePackages, WriteFlags, RootVRI);
+    }
+    for (const TSRef<CSourcePackage>& CurPackage : CandidatePackages)
+    {
+        const CUTF8String& CurVRI = CurPackage->GetSettings()._VersePath;
         TOptional<uLang::CSourcePackage::SVersionedDigest> VersionedDigest;
         if (Enum_HasAnyFlags(WriteFlags, EDigestWriteFlags::WritePublicAPIOnly) && CurPackage->_PublicDigest.IsSet())
         {
@@ -500,7 +576,7 @@ int32_t AmalgamateDigestsUnderRoot(const TSRef<CSourceProject>& Project, const C
         if (IsSnippetEmptyOrOnlyComments(DigestVst))
         {
             ULANG_LOGF(Verbose, "The digest for: %s is empty/has comments only; while still amalgamated, it will have no presence in the final digest.", DigestSnippet->GetPath().AsCString());
-            PackagesAmalgamated.Add(CurPackage.AsRef());
+            PackagesAmalgamated.Add(CurPackage);
             continue;
         }
         if (IsCompileFailure(ParseResult))
@@ -555,7 +631,7 @@ int32_t AmalgamateDigestsUnderRoot(const TSRef<CSourceProject>& Project, const C
         // Append the digest's children to the destination node.
         Verse::Vst::Node::TransferChildren(DigestVst, DestinationNode);
 
-        PackagesAmalgamated.Add(CurPackage.AsRef());
+        PackagesAmalgamated.Add(CurPackage);
     }
     // NOTE: (yiliang.siew) With the introduction of partial modules, two different modules with the same name can be in two
     // different packages. This means that after combining everything into one VST, we still need to walk it one more time to
@@ -580,13 +656,8 @@ SPackageRef CreateAmalgamatedDigestPackage(const CUTF8StringView& PackageName, c
     TSet<CUTF8String> PackageDependenciesVisited;
     for (const TSRef<CSourcePackage>& CurPackage : PackagesAmalgamated)
     {
-        // Use the dependency packages inferred by the digest generator if available instead of the source dependencies.
-        // This works around source-only dependencies causing dependency cycles between the amalgamated digest packages.
-        const TArray<CUTF8String>& DependencyPackages = Enum_HasAnyFlags(WriteFlags, EDigestWriteFlags::WritePublicAPIOnly)
-            ? (CurPackage->_PublicDigest.IsSet() ? CurPackage->_PublicDigest->_DependencyPackages : CurPackage->GetSettings()._DependencyPackages)
-            : (CurPackage->_Digest      .IsSet() ? CurPackage->_Digest      ->_DependencyPackages : CurPackage->GetSettings()._DependencyPackages);
         // Add all dependencies, regardless if culled, we'll remap them later
-        for (const CUTF8String& DependencyName : DependencyPackages)
+        for (const CUTF8String& DependencyName : GetDigestDependencyPackages(*CurPackage, WriteFlags))
         {
             ULANG_ENSURE(DependencyName.IsFilled());
             PackageDependenciesVisited.Insert(CUTF8String(DependencyName));
