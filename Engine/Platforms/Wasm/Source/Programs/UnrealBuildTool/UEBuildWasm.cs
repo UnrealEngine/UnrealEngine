@@ -193,6 +193,18 @@ namespace UnrealBuildTool
 						Rules.DynamicallyLoadedModuleNames.Add(Name);
 					}
 				}
+				// The Wasm_ASTC cook flavor's encoder, where the developer tools build the other platforms' texture formats
+				// (as UEBuildAndroid.cs and UEBuildIOS.cs add it; an editor that builds it for them lists it once)
+				if (ModuleName == "TargetPlatform" && Target.bBuildDeveloperTools)
+				{
+					foreach (string Name in WasmEditorModules.TextureFormatModules)
+					{
+						if (!Rules.DynamicallyLoadedModuleNames.Contains(Name))
+						{
+							Rules.DynamicallyLoadedModuleNames.Add(Name);
+						}
+					}
+				}
 			}
 		}
 
@@ -238,6 +250,8 @@ namespace UnrealBuildTool
 		// The target platform (P5.7) hints ShaderFormatWGSL
 		public static readonly string[] TargetPlatformModules = { "WasmTargetPlatform", "WasmTargetPlatformSettings", "WasmTargetPlatformControls" };
 		public static readonly string[] ShaderFormatModules = { "ShaderFormatWGSL" };
+		// The Wasm_ASTC cook flavor's texture formats
+		public static readonly string[] TextureFormatModules = { "TextureFormatASTC" };
 		// The RHI loads natively on Dawn with -PlatformRHI=Wasm (P4.3); Dawn is built for Win64 only
 		public const string NativeRHIModule = "WebGPURHI";
 	}
