@@ -12,6 +12,36 @@
 
 #if WITH_EDITOR
 
+namespace UE::WorldPartitionEditorPerProjectUserSettings::Private
+{
+	// Applies the property's ClampMin and ClampMax, which the settings window enforces, so code and scripts get the same range
+	float ClampToPropertyRange(FName PropertyName, float Value)
+	{
+		static const FName ClampMinName(TEXT("ClampMin"));
+		static const FName ClampMaxName(TEXT("ClampMax"));
+		const FProperty* Property = UWorldPartitionEditorPerProjectUserSettings::StaticClass()->FindPropertyByName(PropertyName);
+		if (Property && Property->HasMetaData(ClampMinName))
+		{
+			Value = FMath::Max(Value, Property->GetFloatMetaData(ClampMinName));
+		}
+		if (Property && Property->HasMetaData(ClampMaxName))
+		{
+			Value = FMath::Min(Value, Property->GetFloatMetaData(ClampMaxName));
+		}
+		return Value;
+	}
+}
+
+void UWorldPartitionEditorPerProjectUserSettings::SetMinimapUnloadedOpacity(float InMinimapUnloadedOpacity)
+{
+	const float NewMinimapUnloadedOpacity = UE::WorldPartitionEditorPerProjectUserSettings::Private::ClampToPropertyRange(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorPerProjectUserSettings, MinimapUnloadedOpacity), InMinimapUnloadedOpacity);
+	if (MinimapUnloadedOpacity != NewMinimapUnloadedOpacity)
+	{
+		MinimapUnloadedOpacity = NewMinimapUnloadedOpacity;
+		SaveConfig();
+	}
+}
+
 void UWorldPartitionEditorPerProjectUserSettings::SetWorldDataLayersNonDefaultEditorLoadStates(UWorld* InWorld, const TArray<const UDataLayerInstance*>& InDataLayersLoadedInEditor, const TArray<const UDataLayerInstance*>& InDataLayersNotLoadedInEditor)
 {
 	if (ShouldSaveSettings(InWorld))
