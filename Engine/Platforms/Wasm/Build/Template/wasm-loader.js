@@ -110,6 +110,8 @@ async function swKilled() {
   // The start arguments the compat check picks (the renderer tier when the stage has two, and with the GPU check on, the
   // starting resolution); the check runs while the files download
   const startArgs = window.ueCompat && window.ueCompat.startArgs ? window.ueCompat.startArgs() : Promise.resolve([]);
+  // The page's GPU device (wasm-prewarm.js) is requested once the check has picked the tier, while the files download
+  if (window.uePrewarm) window.uePrewarm.start(startArgs);
   startArgs.then(() => {
     const p = window.ueCompat && window.ueCompat.pick ? window.ueCompat.pick() : { source: 'none' };
     const renderer = (p.tier === 'desktop' ? 'desktop renderer' : 'mobile renderer') + (p.preset ? ', ' + p.preset : '');
@@ -384,6 +386,12 @@ async function swKilled() {
     try { picked = await startArgs; } catch (e) { console.log('WEB_COMPAT start arguments failed, using the defaults: ' + e); }
     window.Module.arguments.push(...picked);
     if (window.ueBench && window.ueBench.args) window.Module.arguments.push(...window.ueBench.args);   // a staged wasm-bench.js
+    // The device wasm-prewarm.js made during the download, for the engine's WebGPU RHI to take (it checks the device has what
+    // it would request itself); not ready within 2 s, the RHI requests its own
+    if (window.uePrewarm) {
+      const device = await window.uePrewarm.device(2000);
+      if (device) window.Module.preinitializedWebGPUDevice = device;
+    }
     try { createUEModule(window.Module).catch(e => fail(String(e))); } catch (e) { fail(String(e)); }
   };
   script.onerror = () => fail('The game script could not be loaded: ' + script.src);
