@@ -186,8 +186,8 @@ namespace VulkanRHI
 	static inline const VkAllocationCallbacks* GetMemoryAllocator(const VkAllocationCallbacks* Allocator)
 	{
 #if VULKAN_CUSTOM_MEMORY_MANAGER_ENABLED
-		extern VkAllocationCallbacks GAllocationCallbacks;
-		return Allocator ? Allocator : &GAllocationCallbacks;
+		extern const VkAllocationCallbacks* GetCustomCPUAllocator();
+		return Allocator ? Allocator : GetCustomCPUAllocator();
 #else
 		return Allocator;
 #endif
