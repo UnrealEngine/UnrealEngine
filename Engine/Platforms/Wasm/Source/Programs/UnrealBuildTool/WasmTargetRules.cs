@@ -66,12 +66,6 @@ namespace UnrealBuildTool
 		[CommandLine("-WasmKeepSourcePaths")]
 		public bool bKeepSourcePaths = false;
 
-		/// <summary>Keep the target's constinit UObject setting instead of forcing it off (on UE6,
-		/// off cost 0.75 s to first frame natively; not yet measured on 5.8, so off stays the default until a 5.8 measurement).
-		/// Set from a target, or -WasmConstInitUObject on the UBT command line</summary>
-		[CommandLine("-WasmConstInitUObject")]
-		public bool bKeepConstInitUObject = false;
-
 		/// <summary>Keep automation tests (WITH_DEV_AUTOMATION_TESTS) in the build, for EngineTest's functional tests in the
 		/// browser (UE 5.9 enginetest). Off by default: the browser build has no automation tests otherwise. ResetTarget runs
 		/// before a target's constructor, so a target that sets this also clears bForceDisableAutomationTests itself</summary>
