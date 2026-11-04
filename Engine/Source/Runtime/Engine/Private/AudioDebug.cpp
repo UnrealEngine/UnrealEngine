@@ -2495,6 +2495,8 @@ namespace Audio
 	{
 		ExplicitlySoloedSubmixes.Reset();
 		ExplicitlyMutedSubmixes.Reset();
+		ExplicitlySoloedSoundClasses.Reset();
+		ExplicitlyMutedSoundClasses.Reset();
 
 		ExecuteCmdOnAudioThread([this]
 		{
@@ -2525,6 +2527,97 @@ namespace Audio
 	{
 		return !DebugNames.SoloSubmix.IsEmpty()
 			|| !DebugNames.MuteSubmix.IsEmpty();
+	}
+
+	// Same rules as ToggleNameArray.
+	static void ToggleNameSet(const FName InName, TSet<FName>& InNameSet, const bool bExclusive)
+	{
+		const bool bWasSet = InNameSet.Contains(InName);
+		if (bExclusive)
+		{
+			InNameSet.Reset();
+		}
+		else if (bWasSet)
+		{
+			InNameSet.Remove(InName);
+		}
+
+		// Allow for NAME_None to act as a clear
+		if (!bWasSet && InName != NAME_None)
+		{
+			InNameSet.Add(InName);
+		}
+	}
+
+	void FAudioDebugger::ToggleSoloSoundClass(const FName InName, const bool bExclusive)
+	{
+		ensure(IsInGameThread());
+
+		ToggleNameSet(InName, ExplicitlySoloedSoundClasses, bExclusive);
+		RefreshSoundClassMuteSoloState();
+	}
+
+	void FAudioDebugger::ToggleMuteSoundClass(const FName InName, const bool bExclusive)
+	{
+		ensure(IsInGameThread());
+
+		ToggleNameSet(InName, ExplicitlyMutedSoundClasses, bExclusive);
+		RefreshSoundClassMuteSoloState();
+	}
+
+	void FAudioDebugger::SetSoloSoundClass(const FName InName, const bool bInSolo)
+	{
+		ensure(IsInGameThread());
+
+		if (bInSolo)
+		{
+			ExplicitlySoloedSoundClasses.Add(InName);
+		}
+		else
+		{
+			ExplicitlySoloedSoundClasses.Remove(InName);
+		}
+
+		RefreshSoundClassMuteSoloState();
+	}
+
+	void FAudioDebugger::SetMuteSoundClass(const FName InName, const bool bInMute)
+	{
+		ensure(IsInGameThread());
+
+		if (bInMute)
+		{
+			ExplicitlyMutedSoundClasses.Add(InName);
+		}
+		else
+		{
+			ExplicitlyMutedSoundClasses.Remove(InName);
+		}
+
+		RefreshSoundClassMuteSoloState();
+	}
+
+	bool FAudioDebugger::IsSoundClassExplicitlySoloed(const FName InName) const
+	{
+		ensure(IsInGameThread());
+
+		return ExplicitlySoloedSoundClasses.Contains(InName);
+	}
+
+	bool FAudioDebugger::IsSoundClassExplicitlyMuted(const FName InName) const
+	{
+		ensure(IsInGameThread());
+
+		return ExplicitlyMutedSoundClasses.Contains(InName);
+	}
+
+	void FAudioDebugger::RefreshSoundClassMuteSoloState()
+	{
+		ExecuteCmdOnAudioThread([this, SoloNames = ExplicitlySoloedSoundClasses.Array(), MuteNames = ExplicitlyMutedSoundClasses.Array()]
+		{
+			DebugNames.SoloSoundClass = SoloNames;
+			DebugNames.MuteSoundClass = MuteNames;
+		});
 	}
 
 	void FAudioDebugger::ToggleSoloSubmixChain(const FName InSubmixName)

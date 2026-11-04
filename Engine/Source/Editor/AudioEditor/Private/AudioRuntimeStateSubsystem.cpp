@@ -2,7 +2,9 @@
 
 #include "AudioRuntimeStateSubsystem.h"
 
+#include "Audio/AudioDebug.h"
 #include "AudioDevice.h"
+#include "AudioDeviceManager.h"
 #include "AudioEditorScriptingUtils.h"
 #include "AudioMixerDevice.h"
 #include "AudioMixerSubmix.h"
@@ -61,6 +63,43 @@ namespace UE::Audio::AudioRuntimeStateSubsystem::Private
 	{
 		return GetDefault<USoundClass>()->Properties;
 	}
+
+#if ENABLE_AUDIO_DEBUG
+	// Solo and mute state is global rather than per device, and its game-thread copy is safe to use with or without an audio thread.
+	::Audio::FAudioDebugger* FindDebugger(const TCHAR* FunctionName)
+	{
+		FAudioDeviceManager* DeviceManager = GEngine ? GEngine->GetAudioDeviceManager() : nullptr;
+		if (!DeviceManager)
+		{
+			UE::Audio::EditorScripting::RaiseError(FunctionName, TEXT("audio is disabled"));
+			return nullptr;
+		}
+		return &DeviceManager->GetDebugger();
+	}
+
+	::Audio::FAudioDebugger* FindDebugger(const TCHAR* FunctionName, const UObject* Asset, const TCHAR* ParamName)
+	{
+		using namespace UE::Audio::EditorScripting;
+
+		if (!Asset)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("%s must not be None"), ParamName));
+			return nullptr;
+		}
+
+		if (!CheckCanReadAsset(FunctionName, Asset))
+		{
+			return nullptr;
+		}
+
+		return FindDebugger(FunctionName);
+	}
+#else
+	void RaiseCompiledOut(const TCHAR* FunctionName)
+	{
+		UE::Audio::EditorScripting::RaiseError(FunctionName, TEXT("audio debugging is compiled out of this build"));
+	}
+#endif // ENABLE_AUDIO_DEBUG
 
 	UEditorEngine* FindEditor(const TCHAR* FunctionName)
 	{
@@ -227,6 +266,138 @@ FSoundClassProperties UAudioRuntimeStateSubsystem::GetSoundClassCurrentPropertie
 	}
 
 	return *CurrentProperties;
+}
+
+void UAudioRuntimeStateSubsystem::SetSoundClassSolo(USoundClass* SoundClass, bool bSolo)
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	if (::Audio::FAudioDebugger* Debugger = FindDebugger(TEXT("SetSoundClassSolo"), SoundClass, TEXT("SoundClass")))
+	{
+		Debugger->SetSoloSoundClass(SoundClass->GetFName(), bSolo);
+	}
+#else
+	RaiseCompiledOut(TEXT("SetSoundClassSolo"));
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+void UAudioRuntimeStateSubsystem::SetSoundClassMute(USoundClass* SoundClass, bool bMute)
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	if (::Audio::FAudioDebugger* Debugger = FindDebugger(TEXT("SetSoundClassMute"), SoundClass, TEXT("SoundClass")))
+	{
+		Debugger->SetMuteSoundClass(SoundClass->GetFName(), bMute);
+	}
+#else
+	RaiseCompiledOut(TEXT("SetSoundClassMute"));
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+bool UAudioRuntimeStateSubsystem::IsSoundClassSoloed(USoundClass* SoundClass) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	const ::Audio::FAudioDebugger* Debugger = FindDebugger(TEXT("IsSoundClassSoloed"), SoundClass, TEXT("SoundClass"));
+	return Debugger && Debugger->IsSoundClassExplicitlySoloed(SoundClass->GetFName());
+#else
+	RaiseCompiledOut(TEXT("IsSoundClassSoloed"));
+	return false;
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+bool UAudioRuntimeStateSubsystem::IsSoundClassMuted(USoundClass* SoundClass) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	const ::Audio::FAudioDebugger* Debugger = FindDebugger(TEXT("IsSoundClassMuted"), SoundClass, TEXT("SoundClass"));
+	return Debugger && Debugger->IsSoundClassExplicitlyMuted(SoundClass->GetFName());
+#else
+	RaiseCompiledOut(TEXT("IsSoundClassMuted"));
+	return false;
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+void UAudioRuntimeStateSubsystem::SetSubmixSolo(USoundSubmixBase* Submix, bool bSolo)
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	const TCHAR* FunctionName = TEXT("SetSubmixSolo");
+	::Audio::FAudioDebugger* Debugger = FindDebugger(FunctionName, Submix, TEXT("Submix"));
+	if (!Debugger)
+	{
+		return;
+	}
+
+	if (!Submix->IsA<USoundSubmixWithParentBase>())
+	{
+		UE::Audio::EditorScripting::RaiseError(FunctionName, FString::Printf(TEXT("'%s' is an endpoint submix, which can't be soloed"), *UE::Audio::EditorScripting::ToDisplayPath(Submix)));
+		return;
+	}
+
+	Debugger->SetSoloSubmixChain(Submix->GetFName(), bSolo);
+#else
+	RaiseCompiledOut(TEXT("SetSubmixSolo"));
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+void UAudioRuntimeStateSubsystem::SetSubmixMute(USoundSubmixBase* Submix, bool bMute)
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	if (::Audio::FAudioDebugger* Debugger = FindDebugger(TEXT("SetSubmixMute"), Submix, TEXT("Submix")))
+	{
+		Debugger->SetMuteSubmix(Submix->GetFName(), bMute);
+	}
+#else
+	RaiseCompiledOut(TEXT("SetSubmixMute"));
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+bool UAudioRuntimeStateSubsystem::IsSubmixSoloed(USoundSubmixBase* Submix) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	const ::Audio::FAudioDebugger* Debugger = FindDebugger(TEXT("IsSubmixSoloed"), Submix, TEXT("Submix"));
+	return Debugger && Debugger->IsSubmixExplicitlySoloed(Submix->GetFName());
+#else
+	RaiseCompiledOut(TEXT("IsSubmixSoloed"));
+	return false;
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+bool UAudioRuntimeStateSubsystem::IsSubmixMuted(USoundSubmixBase* Submix) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	const ::Audio::FAudioDebugger* Debugger = FindDebugger(TEXT("IsSubmixMuted"), Submix, TEXT("Submix"));
+	return Debugger && Debugger->IsSubmixExplicitlyMuted(Submix->GetFName());
+#else
+	RaiseCompiledOut(TEXT("IsSubmixMuted"));
+	return false;
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+void UAudioRuntimeStateSubsystem::ClearSoloAndMute()
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	if (::Audio::FAudioDebugger* Debugger = FindDebugger(TEXT("ClearSoloAndMute")))
+	{
+		Debugger->ClearMutesAndSolos();
+	}
+#else
+	RaiseCompiledOut(TEXT("ClearSoloAndMute"));
+#endif // ENABLE_AUDIO_DEBUG
 }
 
 FAudioSubmixEffectChain UAudioRuntimeStateSubsystem::GetSubmixEffectChain(const UObject* WorldContextObject, USoundSubmix* Submix) const

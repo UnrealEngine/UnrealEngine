@@ -550,7 +550,7 @@ bool FSoundClassEditor::CanExcuteToggleSolo() const
 		bool bIsInPIE = (GEditor != nullptr && GEditor->PlayWorld != nullptr) || GIsPlayInEditorWorld;
 		if (bIsInPIE) 
 		{
-			return !Debugger->IsMuteSoundClass(SoundClass->GetFName());
+			return !Debugger->IsSoundClassExplicitlyMuted(SoundClass->GetFName());
 		}
 	}
 #endif
@@ -562,7 +562,7 @@ bool FSoundClassEditor::IsSoloToggled() const
 #if ENABLE_AUDIO_DEBUG
 	if (Debugger)
 	{
-		return Debugger->IsSoloSoundClass(SoundClass->GetFName());
+		return Debugger->IsSoundClassExplicitlySoloed(SoundClass->GetFName());
 	}
 #endif	
 	return false;
@@ -587,7 +587,7 @@ bool FSoundClassEditor::CanExcuteToggleMute() const
 		bool bIsInPIE = (GEditor != nullptr && GEditor->PlayWorld != nullptr) || GIsPlayInEditorWorld;
 		if (bIsInPIE)
 		{
-			return !Debugger->IsSoloSoundClass(SoundClass->GetFName());
+			return !Debugger->IsSoundClassExplicitlySoloed(SoundClass->GetFName());
 		}
 	}
 #endif
@@ -599,7 +599,7 @@ bool FSoundClassEditor::IsMuteToggled() const
 #if ENABLE_AUDIO_DEBUG
 	if (Debugger)
 	{
-		return Debugger->IsMuteSoundClass(SoundClass->GetFName());
+		return Debugger->IsSoundClassExplicitlyMuted(SoundClass->GetFName());
 	}
 #endif
 	return false;

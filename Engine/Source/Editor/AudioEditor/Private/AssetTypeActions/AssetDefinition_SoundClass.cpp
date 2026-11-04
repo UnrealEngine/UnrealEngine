@@ -75,7 +75,7 @@ namespace MenuExtension::SoundClass
 		{
 			for (USoundClass* SoundClass : CBContext->LoadSelectedObjects<USoundClass>())
 			{
-				if (ADM->GetDebugger().IsMuteSoundClass(SoundClass->GetFName()))
+				if (ADM->GetDebugger().IsSoundClassExplicitlyMuted(SoundClass->GetFName()))
 				{
 					return ECheckBoxState::Checked;
 				}
@@ -98,7 +98,7 @@ namespace MenuExtension::SoundClass
 		{
 			for (USoundClass* SoundClass : CBContext->LoadSelectedObjects<USoundClass>())
 			{
-				if (ADM->GetDebugger().IsSoloSoundClass(SoundClass->GetFName()))
+				if (ADM->GetDebugger().IsSoundClassExplicitlySoloed(SoundClass->GetFName()))
 				{
 					return ECheckBoxState::Checked;
 				}
@@ -122,7 +122,7 @@ namespace MenuExtension::SoundClass
 			// Allow muting if we're not Soloing.
 			for (USoundClass* SoundClass : CBContext->LoadSelectedObjects<USoundClass>())
 			{
-				if (ADM->GetDebugger().IsSoloSoundClass(SoundClass->GetFName()))
+				if (ADM->GetDebugger().IsSoundClassExplicitlySoloed(SoundClass->GetFName()))
 				{
 					return false;
 				}
@@ -148,7 +148,7 @@ namespace MenuExtension::SoundClass
 			// Allow Soloing if we're not Muting.
 			for (USoundClass* SoundClass : CBContext->LoadSelectedObjects<USoundClass>())
 			{
-				if (ADM->GetDebugger().IsMuteSoundClass(SoundClass->GetFName()))
+				if (ADM->GetDebugger().IsSoundClassExplicitlyMuted(SoundClass->GetFName()))
 				{
 					return false;
 				}

@@ -16,6 +16,7 @@ class AAudioVolume;
 class USoundEffectSubmixPreset;
 class USoundMix;
 class USoundSubmix;
+class USoundSubmixBase;
 
 // A Reverb Effect activated through GameplayStatics.activate_reverb_effect.
 USTRUCT(meta = (PythonType))
@@ -164,6 +165,50 @@ public:
 	// SoundClass hasn't been loaded or edited since it was created, so the audio device doesn't know it.
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Class")
 	UE_API FSoundClassProperties GetSoundClassCurrentProperties(const UObject* WorldContextObject, USoundClass* SoundClass) const;
+
+	// Solos SoundClass like the Sound Class editor's Solo button: while any Sound Class is soloed, sounds in other classes
+	// are muted. Classes are matched by name, so classes whose names contain SoundClass's name are affected too. Applies to
+	// every audio device until cleared or until PIE starts or stops. Raises if SoundClass is None or not accessible, or if
+	// audio is disabled.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Class")
+	UE_API void SetSoundClassSolo(USoundClass* SoundClass, bool bSolo);
+
+	// Mutes SoundClass like the Sound Class editor's Mute button, matched by name as SetSoundClassSolo is. Raises like
+	// SetSoundClassSolo.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Class")
+	UE_API void SetSoundClassMute(USoundClass* SoundClass, bool bMute);
+
+	// True only if SoundClass itself was soloed, from script, the editor or the console. Raises like SetSoundClassSolo.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Class")
+	UE_API bool IsSoundClassSoloed(USoundClass* SoundClass) const;
+
+	// True only if SoundClass itself was muted, not if it's silent because another class is soloed or a name matched.
+	// Raises like SetSoundClassSolo.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Class")
+	UE_API bool IsSoundClassMuted(USoundClass* SoundClass) const;
+
+	// Solos Submix like au.submix.solo: the submixes it routes from and to are soloed too, so while any submix is soloed,
+	// only those chains are heard. Applies until cleared or until PIE starts or stops. Raises if Submix is None, not
+	// accessible or an endpoint submix, which has no chain to solo, or if audio is disabled.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
+	UE_API void SetSubmixSolo(USoundSubmixBase* Submix, bool bSolo);
+
+	// Mutes Submix like au.submix.mute. Raises if Submix is None or not accessible, or if audio is disabled.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
+	UE_API void SetSubmixMute(USoundSubmixBase* Submix, bool bMute);
+
+	// True only for a submix soloed directly, not one soloed as part of another submix's chain. Raises like SetSubmixMute.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
+	UE_API bool IsSubmixSoloed(USoundSubmixBase* Submix) const;
+
+	// True only for a submix muted directly, not one silent because another submix is soloed. Raises like SetSubmixMute.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
+	UE_API bool IsSubmixMuted(USoundSubmixBase* Submix) const;
+
+	// Clears every solo and mute, including Sound Wave and Sound Cue ones, like the Clear All Mutes/Solos menu entry. Raises
+	// if audio is disabled.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio")
+	UE_API void ClearSoloAndMute();
 
 	// Submix's effect chain as the audio device of WorldContextObject's world runs it. Changes to the chain apply when the
 	// device next renders: a few milliseconds later on a realtime device, but only as the editor ticks on a non-realtime or
