@@ -874,31 +874,18 @@ void ResolveChunksToInstall(
 			PackageContainers.Add(PackageId, ResolvedChunks);
 		}
 
-		static constexpr const EIoChunkType RequiredChunkTypes[] =
+		for (FOnDemandChunkInfoList& ContainerChunks : OutResolvedContainerChunks)
 		{
-			EIoChunkType::BulkData,
-			EIoChunkType::MemoryMappedBulkData 
-		};
-
-		for (EIoChunkType ChunkType : RequiredChunkTypes)
-		{
-			// TODO: For Mutable we need to traverse all possible bulk data chunk indices?
-			const FIoChunkId ChunkId = CreateBulkDataIoChunkId(PackageId.Value(), 0, 0, ChunkType);
-			if (ResolvedChunks = FindChunkEntry(ChunkId, EntryIndex); ResolvedChunks != nullptr)
-			{
-				check(EntryIndex != INDEX_NONE);
-				ResolvedChunks->Add(EntryIndex);
-				LogResolvedChunk(ChunkId, *ResolvedChunks, &PackageId);
-			}
-			else if (UE::IoStore::CVars::bLogInstallRequests)
-			{
-				/** Unlike the package-chunk and shader-map paths this branch neither logs nor records the
-				  * chunk as missing, so an install that drops bulk data still reports success.
-				  */
-				UE_LOGF(LogIoStoreOnDemand, Warning, "Bulk data chunk not resolved for install. ChunkId='%ls' (%ls) PackageId='%ls' ExistsInIoDispatcher=%d",
-					*LexToString(ChunkId), *LexToString(ChunkType), *LexToString(PackageId),
-					FIoDispatcher::Get().DoesChunkExist(ChunkId) ? 1 : 0);
-			}
+			ContainerChunks.SharedContainer->ForEachPackageChunk(PackageId,
+				[&ContainerChunks, &PackageId](const FIoChunkId& ChunkId, int32 ChunkEntryIndex)
+				{
+					const EIoChunkType ChunkType = ChunkId.GetChunkType();
+					if (ChunkType == EIoChunkType::BulkData || ChunkType == EIoChunkType::MemoryMappedBulkData)
+					{
+						ContainerChunks.Add(ChunkEntryIndex);
+						LogResolvedChunk(ChunkId, ContainerChunks, &PackageId);
+					}
+				});
 		}
 	}
 

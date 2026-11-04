@@ -30,6 +30,7 @@
 
 #include <atomic>
 
+class FPackageId;
 enum class EForkProcessRole : uint8;
 
 struct FIoContainerHeader;
@@ -140,6 +141,8 @@ struct FOnDemandContainer
 	inline int32							GetNumChunks() const;
 	inline int32							FindChunkEntryIndex(const FIoChunkId& ChunkId) const;
 	inline const FOnDemandChunkEntry*		FindChunkEntry(const FIoChunkId& ChunkId, int32* OutIndex = nullptr) const;
+											/** Visits every chunk of the package in this container, whatever its chunk index, cooked index or type. */
+	void									ForEachPackageChunk(FPackageId PackageId, TFunctionRef<void(const FIoChunkId& ChunkId, int32 EntryIndex)> Visitor) const;
 	inline TBitArray<>						GetReferencedChunkEntries() const;
 
 											// NOTE: Reference tracking are only setup for containers

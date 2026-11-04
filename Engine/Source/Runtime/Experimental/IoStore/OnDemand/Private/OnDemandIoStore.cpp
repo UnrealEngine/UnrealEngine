@@ -29,6 +29,7 @@
 #include "IO/IoStoreOnDemand.h"
 #include "IO/OnDemandDevelopmentExtension.h"
 #include "IO/OnDemandError.h"
+#include "IO/PackageId.h"
 #include "Features/IModularFeatures.h"
 #include "Misc/PathTypes.h"
 #include "Serialization/PackageStore.h"
@@ -298,6 +299,24 @@ static FString OnDemandContainerUniqueName(FStringView MountId, FStringView Name
 FString FOnDemandContainer::UniqueName() const
 {
 	return OnDemandContainerUniqueName(MountId, Name());
+}
+
+void FOnDemandContainer::ForEachPackageChunk(FPackageId PackageId, TFunctionRef<void(const FIoChunkId& ChunkId, int32 EntryIndex)> Visitor) const
+{
+	using namespace UE::IoChunkId::Private;
+
+	/** ChunkIds is memcmp sorted and the package id is the leading 8 bytes, so a package's chunks are contiguous and start at or after this id. */
+	const FIoChunkId FirstPossibleChunkId = CreateIoChunkId(PackageId.Value(), 0, EIoChunkType::Invalid);
+	for (int32 Index = Algo::LowerBound(ChunkIds, FirstPossibleChunkId); Index < ChunkIds.Num(); ++Index)
+	{
+		const FIoChunkId& ChunkId = ChunkIds[Index];
+		if (FMemory::Memcmp(ChunkId.GetData() + ChunkIdOffset, FirstPossibleChunkId.GetData() + ChunkIdOffset, sizeof(uint64)) != 0)
+		{
+			break;
+		}
+
+		Visitor(ChunkId, Index);
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////
