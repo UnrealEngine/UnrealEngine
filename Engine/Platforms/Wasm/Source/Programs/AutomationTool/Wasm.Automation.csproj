@@ -6,8 +6,8 @@
     <OutputType>Library</OutputType>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
-    <RootNamespace>HTML5.Automation</RootNamespace>
-    <AssemblyName>HTML5.Automation</AssemblyName>
+    <RootNamespace>Wasm.Automation</RootNamespace>
+    <AssemblyName>Wasm.Automation</AssemblyName>
     <WarningsNotAsErrors>612,618</WarningsNotAsErrors>
     <OutputPath Condition="'$(ArtifactsPath)' == ''">..\..\..\Binaries\DotNET\AutomationTool\AutomationScripts\</OutputPath>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
