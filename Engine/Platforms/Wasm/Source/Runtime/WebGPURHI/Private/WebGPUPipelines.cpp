@@ -345,17 +345,22 @@ namespace
 
 	/** A layout recorded before multisampled float textures were laid out as unfilterable-float: its multisampled entry
 	 *  names float, which WebGPU rejects, and its signature is not the one a draw computes now, so a pipeline prewarmed
-	 *  under it would never be used. Such a record is stale and is skipped; the draw builds the pipeline itself. */
+	 *  under it would never be used. Such a record is stale and is skipped; the draw builds the pipeline itself.
+	 *  A layout recorded on a device that allows more dynamic uniform offsets per stage than this one (a list recorded where
+	 *  the limit is 10, replayed where it is 8) is skipped too: its pipeline layout is invalid on this device, and this
+	 *  device's draws never compute its signature. */
 	bool IsStaleRecordedLayout(const TArray<uint32>& Words)
 	{
+		int32 NumDynamic = 0;
 		for (int32 At = 0; At + LayoutEntryWords <= Words.Num(); At += LayoutEntryWords)
 		{
 			if (Words[At + 8] != 0 && WGPUTextureSampleType(Words[At + 6]) == WGPUTextureSampleType_Float)
 			{
 				return true;
 			}
+			NumDynamic += Words[At + 3] != 0 ? 1 : 0;
 		}
-		return false;
+		return NumDynamic > GWebGPU.DynamicUniformsPerStage;
 	}
 
 	/** The -WebGPUSubmit levers make uniform bindings dynamic or static, so the layouts differ by lever set: a
