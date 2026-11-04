@@ -199,11 +199,16 @@ async function swKilled() {
         // waited here for ever at "Starting..."): a first install waits for the worker's claim (up to 15 s); an already active
         // worker that does not control the page gets a second for it, then this load runs uncached (the fetch backend reads the
         // network directly)
+        // A hard reload is not controlled by the active worker: ask it to claim the page (sw.js 'claim'), so the reload reads
+        // the cached files instead of downloading the game again
         if (!navigator.serviceWorker.controller) {
+          const active = registration.active;
           await new Promise(resolve => {
             navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true });
-            setTimeout(resolve, registration.active ? 1000 : 15000);
+            if (active) active.postMessage({ type: 'claim' });
+            setTimeout(resolve, active ? 2000 : 15000);
           });
+          if (active && navigator.serviceWorker.controller) console.log('PAGE SW_CLAIMED: the active worker took over this load (a hard reload)');
         }
         if (navigator.serviceWorker.controller) {
           cached = true;
