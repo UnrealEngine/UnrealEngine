@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P2.3): the WebGPU RHI test program, natively on Dawn (Win64) and in the browser (Wasm).
+// The WebGPU RHI test program, natively on Dawn (Win64) and in the browser (Wasm).
 
 using UnrealBuildTool;
 

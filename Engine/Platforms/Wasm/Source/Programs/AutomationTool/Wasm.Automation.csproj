@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- w161 (Docs/Plans/browser-port.md P5.8): UAT support for HTML5 (stage, pak, IoStore, package). Copied from VisionOS. -->
+  <!-- UAT support for Wasm (stage, pak, IoStore, package). Copied from VisionOS. -->
   <Import Project="..\..\..\..\..\..\Engine\Source\Programs\Shared\UnrealEngine.csproj.props" />
 
   <PropertyGroup>

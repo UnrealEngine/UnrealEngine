@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE 5.9 lane harness (WEB-20), from the large-game web port E4 (8f46d70, cc21424): see WasmRuntimeTest.Target.cs.
+// See WasmRuntimeTest.Target.cs.
 
 using UnrealBuildTool;
 

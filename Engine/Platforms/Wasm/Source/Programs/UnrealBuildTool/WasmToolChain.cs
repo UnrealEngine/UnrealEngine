@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
-// w161 (Docs/Plans/browser-port.md P1.1, Appendix D): compile with the emsdk's clang (target wasm32-unknown-emscripten, the
+// Compile with the emsdk's clang (target wasm32-unknown-emscripten, the
 // flags `em++ --cflags -pthread` prints, computed once per UBT run), archive with llvm-ar, link with em++. The structure of
 // Platform/Linux/LinuxToolChain.cs, much reduced: one monolithic binary, no shared libraries, no symbol tools.
 //
@@ -36,7 +35,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// UE59 TRIM-10 (from the large-game web port 9e05af1): WasmTargetRules.LTO ("thin" or "full") turns on LTO; ClangToolChain then compiles with
+		/// WasmTargetRules.LTO ("thin" or "full") turns on LTO; ClangToolChain then compiles with
 		/// -flto[=thin]. Empty (the default) keeps LTO off
 		/// </summary>
 		static ClangToolChainOptions GetToolChainOptions(ReadOnlyTargetRules InTarget)
@@ -84,7 +83,7 @@ namespace UnrealBuildTool
 		{
 			base.SetEnvironmentVariables();
 			DirectoryReference Root = WasmPlatformSDK.GetEmsdkRoot();
-			// UE 5.9 WEB-6: no emsdk found is a clear error here, not a failed em++ launch later
+			// No emsdk found is a clear error here, not a failed em++ launch later
 			if (!FileReference.Exists(FileReference.Combine(Root, ".emscripten")))
 			{
 				throw new BuildException(WasmPlatformSDK.GetInstallHint());
@@ -322,7 +321,7 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add("-O0");
 			}
-			// UE59 TRIM-10 (from the large-game web port 9e05af1): the target's or module's OptimizationLevel (OptimizeForSizeModules,
+			// The target's or module's OptimizationLevel (OptimizeForSizeModules,
 			// -OptimizationLevel=Size), as LinuxToolChain does. Modules nobody lists keep -O3/-O2
 			// R4 T2: only with WasmPlatform.bHonorSizeOptimization (-WasmSizeOpt), so a target that set these levels for
 			// another platform keeps b3's Wasm code
@@ -478,7 +477,7 @@ namespace UnrealBuildTool
 				"-sFORCE_FILESYSTEM=1",
 				"-sEXPORTED_RUNTIME_METHODS=['callMain','FS','UTF8ToString','stringToUTF8']",
 				// 1: the WebGPU executor runs on the main thread and logs through UE's output devices, whose locks it may find held by
-				// another thread; with 0 Emscripten aborted those short waits (w165, w164: "Blocking on the main thread is not allowed")
+				// another thread; with 0 Emscripten aborted those short waits
 				"-sALLOW_BLOCKING_ON_MAIN_THREAD=1",
 				"-sABORTING_MALLOC=0",
 				// Used by EM_JS helpers in Core (WasmStartup.cpp)
@@ -510,7 +509,7 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add("-m64");
 			}
-			// UE59 TRIM-10 (from the large-game web port 9e05af1): -WasmLinkOpt= picks em++'s link level (Binaryen's wasm-opt passes, LTO's code
+			// -WasmLinkOpt= picks em++'s link level (Binaryen's wasm-opt passes, LTO's code
 			// generation level); empty keeps -O3 for Shipping (and Test) and -O1 otherwise
 			string LinkOpt = Rules.LinkOptimization;
 			if (!String.IsNullOrEmpty(LinkOpt) && !(LinkOpt is "-O1" or "-O2" or "-O3" or "-Os" or "-Oz"))
@@ -532,8 +531,8 @@ namespace UnrealBuildTool
 				// -O1 skips most Binaryen work at link time (the code is already optimized per object)
 				Arguments.Add(String.IsNullOrEmpty(LinkOpt) ? "-O1" : LinkOpt);
 				Arguments.Add("-sASSERTIONS=1");
-				// UE59 TRIM-10 (from the large-game web port 2a17bee, opt-in here): merge identical functions (Binaryen DFE). A large game's -O1 link can
-				// pass the browser's 1,000,000-function limit (the large-game web port: 1,393,362 functions, 903,695 after DFE)
+				// Opt-in: merge identical functions (Binaryen DFE). A large game's -O1 link can
+				// pass the browser's 1,000,000-function limit
 				if (Rules.bDuplicateFunctionElimination)
 				{
 					Arguments.Add("-sBINARYEN_EXTRA_PASSES=--duplicate-function-elimination");
@@ -543,7 +542,7 @@ namespace UnrealBuildTool
 					Arguments.Add("--emit-symbol-map");
 				}
 			}
-			// UE59 TRIM-3a: bWriteSizeReport keeps the linker map next to the wasm for the trim skill's code attribution
+			// BWriteSizeReport keeps the linker map next to the wasm for the trim skill's code attribution
 			// (scripts/trim_code.py wasm <wasm> --map <wasm>.map --symbols <js>.symbols)
 			if (Target.bWriteSizeReport)
 			{
