@@ -250,6 +250,15 @@ protected:
 	 */
 	bool bMediaEndReached = false;
 
+	/** Whether the player, having reported its end short of the playback range, was seeked to ask again for the next frame (see HandlePlaying). */
+	bool bAskedAgainAfterEnd = false;
+
+	/** Time of the last sample the player had delivered when it was asked again: a later one is the frame asked for. */
+	FTimespan AskedAgainAfterSampleTime = FTimespan::MinValue();
+
+	/** Seconds left to wait for the frame asked for again before the media is taken to end at the last one delivered. */
+	float AskedAgainTimeRemaining = 0.0f;
+
 	/**
 	 * Whether PumpFrames may drive the player: it uses V2 timing and the pump is enabled. The pump starts once the player
 	 * can block on a fetch, which it may not while it buffers at the first frame.
