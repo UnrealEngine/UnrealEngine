@@ -22,6 +22,8 @@
 
 #if !PLATFORM_WINDOWS
 #include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 UBA_DEFINE_TEST_GROUP(Basic, 10)
@@ -496,6 +498,22 @@ namespace uba
 		CHECK_TRUE(Equals(buffer, "untouched"));
 		CHECK_TRUE(GetFullPathNameW("~/file", sizeof(buffer), buffer, nullptr) != 0);
 		CHECK_TRUE(Equals(buffer, "/some/home/file"));
+		return true;
+	}
+
+	UBA_TEST_IF(Basic, CreateDirectoryAccessDenied, geteuid() != 0)
+	{
+		StringBuffer<> parentDir(testRootDir);
+		parentDir.Append(TCV("ReadOnlyDir"));
+		CHECK_TRUE(CreateDirectoryW(parentDir.data) || GetLastError() == ERROR_ALREADY_EXISTS);
+		CHECK_TRUE(chmod(parentDir.data, 0555) == 0);
+		auto restore = MakeGuard([&]() { chmod(parentDir.data, 0755); });
+
+		StringBuffer<> childDir(parentDir);
+		childDir.Append(TCV("/Child"));
+		SetLastError(ERROR_SUCCESS);
+		CHECK_TRUEF(!CreateDirectoryW(childDir.data), TC("CreateDirectoryW reported success for %s in a read-only dir"), childDir.data);
+		CHECK_TRUEF(GetLastError() == ERROR_ACCESS_DENIED, TC("Expected ERROR_ACCESS_DENIED, got %u"), GetLastError());
 		return true;
 	}
 	#endif

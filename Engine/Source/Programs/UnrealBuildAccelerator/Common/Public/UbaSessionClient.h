@@ -59,6 +59,7 @@ namespace uba
 		u32 GetDesiredConnectionCount();
 
 		bool Exists(const StringView& path, u32& outAttributes);
+		bool IsTempDirOrAncestor(StringView path); // True for the session temp dir (with or without trailing separator) and every directory above it
 
 		void SendNotification(StringView text);
 

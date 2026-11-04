@@ -904,10 +904,20 @@ namespace uba
 		}
 	}
 
+	bool SessionClient::IsTempDirOrAncestor(StringView path)
+	{
+		if (path.count && path.data[path.count - 1] == PathSeparator)
+			--path.count;
+		return path.count < m_tempPath.count && m_tempPath.data[path.count] == PathSeparator && Equals(path.data, m_tempPath.data, path.count, CaseInsensitiveFs);
+	}
+
 	bool SessionClient::ShouldSend(ProcessImpl& process, StringView path)
 	{
 		auto& rules = *process.m_startInfo.rules;
 		if (path.StartsWith(m_tempPath) && !rules.KeepTempOutputFile(StringView(path)))
+			return false;
+		// The temp dir and its ancestors are agent-local (e.g. a process creating every prefix of TMPDIR). The host can't create or stat them
+		if (IsTempDirOrAncestor(path))
 			return false;
 		if (rules.IsThrowAway(path, true))
 			return false;

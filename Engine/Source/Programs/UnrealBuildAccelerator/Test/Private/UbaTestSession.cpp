@@ -1217,6 +1217,48 @@ namespace uba
 			});
 	}
 
+	// A remote process creating every prefix of TMPDIR (UE's CreateDirectoriesFromPath on Linux) must not register the agent temp dir
+	// or its ancestors with the host. The host doesn't have them and fails to stat them
+	UBA_TEST(Session, TempDirAncestorsNotSentToHost)
+	{
+		return SetupServerClientSession(logger, testRootDir, true, true, {},
+			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)
+			{
+				StringBuffer<MaxPath> temp(sessionClient.GetTempPath());
+				CHECK_TRUEF(temp.count && temp[temp.count - 1] == PathSeparator, TC("Temp path %s has no trailing separator"), temp.data);
+				CHECK_TRUEF(sessionClient.IsTempDirOrAncestor(temp), TC("%s"), temp.data);
+				temp.Resize(temp.count - 1);
+				CHECK_TRUEF(sessionClient.IsTempDirOrAncestor(temp), TC("%s"), temp.data);
+
+				StringBuffer<MaxPath> path;
+				path.Append(temp).Append(TC("X"));
+				CHECK_TRUEF(!sessionClient.IsTempDirOrAncestor(path), TC("Sibling %s"), path.data);
+				path.Clear().Append(temp).Append(PathSeparator).Append(TC("1234"));
+				CHECK_TRUEF(!sessionClient.IsTempDirOrAncestor(path), TC("Child %s"), path.data);
+				path.Clear().Append(temp.data, temp.count - 1);
+				CHECK_TRUEF(!sessionClient.IsTempDirOrAncestor(path), TC("Partial name %s"), path.data);
+				path.Clear().Append(workingDir);
+				CHECK_TRUEF(!sessionClient.IsTempDirOrAncestor(path), TC("Unrelated %s"), path.data);
+
+				u32 ancestorCount = 0;
+				while (true)
+				{
+					const tchar* lastSep = temp.Last(PathSeparator);
+					if (!lastSep)
+						break;
+					temp.Resize(u64(lastSep - temp.data));
+					if (!temp.count)
+						break;
+					CHECK_TRUEF(sessionClient.IsTempDirOrAncestor(temp), TC("Ancestor %s"), temp.data);
+					path.Clear().Append(temp).Append(PathSeparator);
+					CHECK_TRUEF(sessionClient.IsTempDirOrAncestor(path), TC("Ancestor %s"), path.data);
+					++ancestorCount;
+				}
+				CHECK_TRUEF(ancestorCount >= 2, TC("Only %u ancestors checked"), ancestorCount);
+				return true;
+			});
+	}
+
 	UBA_TEST(Session, RemoteActionReportedOnceWithReuse)
 	{
 		return RunRemoteActionReportedOnce(logger, testRootDir, true);
