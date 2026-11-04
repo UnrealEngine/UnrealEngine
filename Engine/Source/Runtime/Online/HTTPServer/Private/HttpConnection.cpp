@@ -129,6 +129,12 @@ void FHttpConnection::BeginRead(float DeltaTime)
 			ReadContext.ResetContext();
 			ContinueRead(DeltaTime);
 		}
+		else if (HasPeerClosed())
+		{
+			// Readable without data is the client's end-of-file. Keeping the connection until the keep-alive timeout
+			// would hold the client's socket half-closed that long, which exhausts clients that open many connections.
+			Destroy(EConnectionDestroyReason::ClientClosed);
+		}
 		else
 		{
 			ReadContext.AddElapsedIdleTime(DeltaTime);
@@ -468,7 +474,7 @@ bool FHttpConnection::HasPeerClosed() const
 	// A write-side-only shutdown is indistinguishable from a close here and costs that peer its response.
 	// A peer that pipelines and then closes reads as still present until its bytes are consumed, which no parked request does.
 	// Sound only here, where nothing drains the read side, so end-of-file is the peer's and not ours.
-	check(State == EHttpConnectionState::AwaitingProcessing);
+	check(State == EHttpConnectionState::AwaitingProcessing || State == EHttpConnectionState::AwaitingRead);
 
 	if (Socket == nullptr)
 	{
