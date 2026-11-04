@@ -27,6 +27,18 @@ namespace UnrealBuildTool
 		public bool bDisabledPluginsOverrideDependencies { get; set; } = false;
 
 		/// <summary>
+		/// UE 5.9: console variable and command objects (FAutoConsoleObject and the TAutoConsoleVariable, FAutoConsoleVariable,
+		/// FAutoConsoleVariableRef and FAutoConsoleCommand classes built on it) get trivial destructors in this target, so they do
+		/// not unregister themselves when destroyed. A static console object then needs no exit-time destructor, which removes one
+		/// destructor stub and atexit registration per static console object from the binary. Only for monolithic targets whose
+		/// console objects live until the process exits: one destroyed earlier (a class member, or one owned through a
+		/// TUniquePtr) stays registered and points at freed memory. The Core module rules define
+		/// UE_TRIVIALLY_DESTRUCTIBLE_CONSOLE_OBJECTS=1 for it and refuse it for a modular target. Default false.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public bool bTriviallyDestructibleConsoleObjects { get; set; } = false;
+
+		/// <summary>
 		/// UE 5.9: write what the trim skill's code attribution needs next to the binary: on Windows the linker map
 		/// (sets <see cref="bCreateMapFile"/>), on Wasm the wasm-ld map (<c>&lt;Target&gt;.wasm-ld.map</c>) and the symbol map in every
 		/// configuration. Inspect with <c>SizeToolset/Skills/unreal-trim/scripts/trim_code.py</c>. Default false.
@@ -47,6 +59,19 @@ namespace UnrealBuildTool
 		private bool bWriteSizeReportPrivate;
 
 		/// <summary>
+		/// UE 5.9: a text file naming source files that this target compiles favouring size. In the unity file that includes a
+		/// listed file, its #include sits between <c>#pragma optimize("s", on)</c> and <c>#pragma optimize("", on)</c>, so code the
+		/// target rarely runs (a profile tells) gets smaller while the rest keeps the command line's settings. One source path per
+		/// line, relative to the root directory (the one that holds Engine) or to the project directory, or absolute; '#' starts a
+		/// comment. The list file itself is absolute or relative to the project directory (the engine directory for a target
+		/// without a project), and a change to it makes a new makefile. Only files compiled in unity files change, and only with
+		/// the MSVC compiler (the pragma is MSVC's; the unity file guards it, so other compilers ignore the list). Null (the
+		/// default): no file changes.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public string? UnityOptimizeForSizeListFile { get; set; }
+
+		/// <summary>
 		/// UE59 TRIM: leave the engine's automation-test suite modules that runtime modules pull in for developer builds
 		/// (MassEntityTestSuite, and through it AITestSuite) out of this target. Default false: 5.8 builds them into every
 		/// non-Shipping game; the trim profiles set it for game targets. Their tests are then not available in the game.
@@ -55,9 +80,70 @@ namespace UnrealBuildTool
 		public bool bExcludeEngineTestModules { get; set; } = false;
 
 		/// <summary>
+		/// UE 5.9: the ISPC instruction-set targets this target compiles for x64 and Arm64EC on Windows, Linux and Mac, in place
+		/// of the default list (avx512skx-i32x8, avx2, avx, sse4). An ISPC object holds one copy of its kernels per target and
+		/// picks the widest one the CPU supports at run time, so a shorter list makes a smaller binary, and runs the kernels with
+		/// a narrower instruction set on a CPU whose best target was left out. List them from widest to narrowest: the last one is
+		/// the baseline, which every CPU the target supports must run (<see cref="ISPCBaselineOnlyFiles"/> and
+		/// <see cref="ISPCStubFiles"/> compile for it). Empty (the default): the default list.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public List<string> ISPCTargetsX64 { get; } = [];
+
+		/// <summary>
+		/// UE 5.9: ISPC files that this target compiles for the baseline instruction-set target only (the last of the target's
+		/// list) instead of for every target. An entry is a file name ("Example.ispc") or a file-name prefix that ends in '*'
+		/// ("Example*"); names compare without case. A single-target ISPC object exports the same function names as a
+		/// multi-target one, so callers are unchanged. UBT compiles each ISPC file into one code section, which the linker keeps
+		/// or drops as a whole, so this is how the wider copies of kernels that a target rarely runs leave its binary; those
+		/// kernels then run with the baseline instruction set on every CPU. Empty (the default): every ISPC file compiles for
+		/// every target.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public List<string> ISPCBaselineOnlyFiles { get; } = [];
+
+		/// <summary>
+		/// UE 5.9: ISPC files (named as in <see cref="ISPCBaselineOnlyFiles"/>) whose kernels nothing in this target calls. Their
+		/// generated header still comes from the real source, so the C++ that includes it compiles unchanged, but their object is
+		/// compiled, for the baseline target only, from a stub UBT writes next to it: the functions the file exports, with empty
+		/// bodies (a function that returns a value returns zero). The linker cannot drop unreachable ISPC code on its own (see
+		/// <see cref="ISPCBaselineOnlyFiles"/>), so this is how it leaves a binary. A stub that runs does nothing, so list only
+		/// files whose exports the target never calls (a linker map or a reference graph of the binary shows it). An export the
+		/// stub does not provide (a declaration the generator does not recognise) fails the link as an unresolved symbol, so a
+		/// missed one cannot ship. Empty (the default): no stubs.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public List<string> ISPCStubFiles { get; } = [];
+
+		/// <summary>
 		/// UE 5.9: the trim profiles applied to this target by <see cref="ApplyTrimProfile(string)"/>, in order.
 		/// </summary>
 		public List<string> AppliedTrimProfiles { get; } = [];
+
+		/// <summary>
+		/// UE 5.9: a text file of UCLASS, USTRUCT and UENUM source names (AExampleActor, FExampleStruct, EExampleEnum) that UHT
+		/// leaves out of compiled-in registration in this target: one name per line, '#' starts a comment. The type's generated
+		/// code is still compiled, but nothing registers it, so unless other code names it the linker drops its code and data.
+		/// A denied type has no UClass, UScriptStruct or UEnum at run time, so list only types the target never loads, spawns,
+		/// finds or serializes. The file is absolute or relative to the project directory (the engine directory for a target
+		/// without a project); UHT runs again when it changes. Not supported with <see cref="bEnableConstInitUObject"/>. Null
+		/// (the default): every type is registered.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public string? UHTTypeDenyListFile { get; set; }
+
+		/// <summary>
+		/// UE 5.9: a text file of function names (one per line, '#' starts a comment). When it is set, a native UFUNCTION that is
+		/// not an event, RPC, exec, delegate or Verse function and is not named in the file gets no reflection data in this
+		/// target: no UFunction, no parameter properties and no entry in its class's native function table, so the linker drops
+		/// its exec thunk and construct code. Nothing can then call it through reflection (Blueprint, FindFunction and
+		/// ProcessEvent, dynamic delegates, script), so the file must name every function the target or its cooked content calls
+		/// that way: names in TEXT literals and GET_FUNCTION_NAME_CHECKED, dynamic delegate bindings, OnRep_ and AnimNotify_
+		/// functions, Blueprint-called functions. Located like <see cref="UHTTypeDenyListFile"/>; UHT runs again when it changes.
+		/// Not supported with <see cref="bEnableConstInitUObject"/>. Null (the default): every function keeps its reflection data.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public string? UHTFunctionKeepListFile { get; set; }
 
 		/// <summary>
 		/// Default dependency filter: drops a dependency on a plugin in <see cref="DisablePlugins"/> when
@@ -286,9 +372,16 @@ namespace UnrealBuildTool
 	{
 #pragma warning disable CS1591
 		public bool bDisabledPluginsOverrideDependencies => Inner.bDisabledPluginsOverrideDependencies;
+		public bool bTriviallyDestructibleConsoleObjects => Inner.bTriviallyDestructibleConsoleObjects;
 		public bool bWriteSizeReport => Inner.bWriteSizeReport;
+		public string? UnityOptimizeForSizeListFile => Inner.UnityOptimizeForSizeListFile;
 		public bool bExcludeEngineTestModules => Inner.bExcludeEngineTestModules;
+		public IReadOnlyList<string> ISPCTargetsX64 => Inner.ISPCTargetsX64;
+		public IReadOnlyList<string> ISPCBaselineOnlyFiles => Inner.ISPCBaselineOnlyFiles;
+		public IReadOnlyList<string> ISPCStubFiles => Inner.ISPCStubFiles;
 		public IReadOnlyList<string> AppliedTrimProfiles => Inner.AppliedTrimProfiles;
+		public string? UHTTypeDenyListFile => Inner.UHTTypeDenyListFile;
+		public string? UHTFunctionKeepListFile => Inner.UHTFunctionKeepListFile;
 #pragma warning restore CS1591
 	}
 }
