@@ -11,8 +11,10 @@
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
+#include "NiagaraExternalSystemEditorUtilities.h"
 #include "NiagaraSystem.h"
 #include "ScopedTransaction.h"
+#include "Stateless/NiagaraStatelessEmitter.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
@@ -186,10 +188,10 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		int32 NotificationCount = 0;
 		RenameDelegateHandle = OnEmitterRenamed().AddLambda([&NotificationCount](UNiagaraSystem&, FGuid) { ++NotificationCount; });
 		const int32 NumHandles = System->GetEmitterHandles().Num();
-		for (const TCHAR* Refused : {TEXT("Particles"), TEXT("particles"), TEXT("System"), TEXT("Emitter"), TEXT("User"), TEXT("StackContext"), TEXT(""), TEXT("   ")})
+		for (const TCHAR* Refused : {TEXT("Particles"), TEXT("particles"), TEXT("System"), TEXT("Emitter"), TEXT("User"), TEXT("StackContext"), TEXT(""), TEXT("   "), TEXT("None")})
 		{
 			FText Reason;
-			TestFalse(FString::Printf(TEXT("'%s' fails validation"), Refused), ValidateEmitterName(FName(Refused), Reason));
+			TestFalse(FString::Printf(TEXT("'%s' fails validation"), Refused), ValidateEmitterName(FString(Refused), Reason));
 			TestFalse(FString::Printf(TEXT("'%s' gives a reason"), Refused), Reason.IsEmpty());
 			TestFalse(FString::Printf(TEXT("'%s' rename is refused"), Refused), RenameEmitter(*System, EmitterId, FName(Refused)));
 		}
@@ -202,7 +204,7 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		OnEmitterRenamed().Remove(RenameDelegateHandle);
 
 		FText Reason;
-		TestTrue(TEXT("A name containing a namespace word is allowed"), ValidateEmitterName(TEXT("ParticlesTrail"), Reason));
+		TestTrue(TEXT("A name containing a namespace word is allowed"), ValidateEmitterName(FString(TEXT("ParticlesTrail")), Reason));
 		TestTrue(TEXT("Lightweight add with no name still uses its default"), AddStatelessEmitter(*System, NAME_None).IsValid());
 	});
 
@@ -227,6 +229,81 @@ void FNiagaraSystemAssetOperationsSpec::Define()
 		const FGuid LightweightId = AddStatelessEmitter(*System, NAME_None);
 		const FNiagaraEmitterHandle* Lightweight = System->GetEmitterHandles().FindByPredicate([&LightweightId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == LightweightId; });
 		TestTrue(TEXT("A default lightweight name is allowed"), Lightweight != nullptr && ValidateEmitterName(Lightweight->GetName(), Reason));
+	});
+
+	It("Making a name unique never strips it back to a reserved one", [this]()
+	{
+		FText Reason;
+		System->GetEmitterHandles()[0].SetName(TEXT("System001"), *System);
+
+		const FGuid CopiedId = CopyEmitterHandle(*System, EmitterId, *System, TEXT("System001"));
+		const FNiagaraEmitterHandle* Copied = System->GetEmitterHandles().FindByPredicate([&CopiedId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == CopiedId; });
+		TestTrue(TEXT("Copy requesting a taken System001 picks an allowed name"), Copied != nullptr && ValidateEmitterName(Copied->GetName(), Reason));
+
+		const FGuid LightweightId = AddStatelessEmitter(*System, TEXT("System001"));
+		const FNiagaraEmitterHandle* Lightweight = System->GetEmitterHandles().FindByPredicate([&LightweightId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == LightweightId; });
+		TestTrue(TEXT("Lightweight add requesting a taken System001 picks an allowed name"), Lightweight != nullptr && ValidateEmitterName(Lightweight->GetName(), Reason));
+
+		TestTrue(TEXT("Renaming to a taken System001 is accepted"), RenameEmitter(*System, LightweightId, TEXT("System001")));
+		Lightweight = System->GetEmitterHandles().FindByPredicate([&LightweightId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == LightweightId; });
+		TestTrue(TEXT("Renaming to a taken System001 picks an allowed name"), Lightweight != nullptr && ValidateEmitterName(Lightweight->GetName(), Reason));
+	});
+
+	It("Numbered names are judged by their plain name", [this]()
+	{
+		FText Reason;
+		TestFalse(TEXT("System_0 fails validation as a name"), ValidateEmitterName(FName(TEXT("System_0")), Reason));
+		TestFalse(TEXT("Particles_3 fails validation as text"), ValidateEmitterName(FString(TEXT("Particles_3")), Reason));
+		TestFalse(TEXT("None_0 fails validation"), ValidateEmitterName(FName(TEXT("None_0")), Reason));
+		TestFalse(TEXT("System_0_0 fails validation"), ValidateEmitterName(FName(TEXT("System_0_0")), Reason));
+		TestFalse(TEXT("None_0_0 fails validation"), ValidateEmitterName(FString(TEXT("None_0_0")), Reason));
+		TestFalse(TEXT("A blank name with a number fails validation as text"), ValidateEmitterName(FString(TEXT("   _0")), Reason));
+		TestFalse(TEXT("A blank name with a number fails validation as a name"), ValidateEmitterName(FName(TEXT("   _0")), Reason));
+		TestTrue(TEXT("Sparks_0 passes validation"), ValidateEmitterName(FName(TEXT("Sparks_0")), Reason));
+
+		const int32 NumHandles = System->GetEmitterHandles().Num();
+		TestFalse(TEXT("Lightweight add refuses System_0"), AddStatelessEmitter(*System, TEXT("System_0")).IsValid());
+		TestFalse(TEXT("Copy refuses None_0"), CopyEmitterHandle(*System, EmitterId, *System, TEXT("None_0")).IsValid());
+		TestFalse(TEXT("Lightweight add refuses a blank name with a number"), AddStatelessEmitter(*System, TEXT("   _0")).IsValid());
+		TestFalse(TEXT("Lightweight add refuses System_0_0"), AddStatelessEmitter(*System, TEXT("System_0_0")).IsValid());
+		TestFalse(TEXT("Copy refuses a blank name with a number"), CopyEmitterHandle(*System, EmitterId, *System, TEXT("   _0")).IsValid());
+		TestEqual(TEXT("Refused numbered names add nothing"), System->GetEmitterHandles().Num(), NumHandles);
+
+		TStrongObjectPtr<UNiagaraEmitter> NumberedAsset(DuplicateObject<UNiagaraEmitter>(Emitter.Get(), GetTransientPackage(), TEXT("System_0")));
+		const FGuid AddedId = AddEmitter(*System, *NumberedAsset, NumberedAsset->GetExposedVersion().VersionGuid);
+		const FNiagaraEmitterHandle* Added = System->GetEmitterHandles().FindByPredicate([&AddedId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == AddedId; });
+		TestTrue(TEXT("Adding an asset named System_0 picks an allowed name"), Added != nullptr && ValidateEmitterName(Added->GetName(), Reason));
+
+		TStrongObjectPtr<UNiagaraEmitter> NestedAsset(DuplicateObject<UNiagaraEmitter>(Emitter.Get(), GetTransientPackage(), TEXT("System_0_0")));
+		const FGuid NestedId = AddEmitter(*System, *NestedAsset, NestedAsset->GetExposedVersion().VersionGuid);
+		const FNiagaraEmitterHandle* Nested = System->GetEmitterHandles().FindByPredicate([&NestedId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == NestedId; });
+		TestTrue(TEXT("Adding an asset named System_0_0 picks an allowed name"), Nested != nullptr && ValidateEmitterName(Nested->GetName(), Reason));
+	});
+
+	It("A lightweight emitter's name matches its handle when the object name is taken", [this]()
+	{
+		// An object already holding the name makes the add number it, which the handle drops.
+		NewObject<UNiagaraEmitter>(System.Get(), TEXT("Lightweight"));
+		const FGuid LightweightId = AddStatelessEmitter(*System, NAME_None);
+		const FNiagaraEmitterHandle* Lightweight = System->GetEmitterHandles().FindByPredicate([&LightweightId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == LightweightId; });
+		if (TestNotNull(TEXT("Lightweight handle added"), Lightweight) && TestNotNull(TEXT("Handle has a stateless emitter"), Lightweight->GetStatelessEmitter()))
+		{
+			TestEqual(TEXT("Stateless emitter name matches the handle"), Lightweight->GetStatelessEmitter()->GetUniqueEmitterName(), Lightweight->GetName().ToString());
+		}
+	});
+
+	It("External add re-checks the unique name", [this]()
+	{
+		System->GetEmitterHandles()[0].SetName(TEXT("System001"), *System);
+		FNiagaraExternalEditContext Context(System.Get());
+		FNiagaraExt_EmitterTopology Topology;
+		UNiagaraExternalEditUtilities::AddEmitter(Emitter.Get(), TEXT("System001"), Topology, Context);
+		TestEqual(TEXT("External add adds one handle"), System->GetEmitterHandles().Num(), 2);
+		FText Reason;
+		for (const FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+		{
+			TestTrue(FString::Printf(TEXT("'%s' is an allowed name"), *Handle.GetName().ToString()), ValidateEmitterName(Handle.GetName(), Reason));
+		}
 	});
 
 	It("The editor's name check uses the shared rule", [this]()

@@ -270,7 +270,7 @@ bool FNiagaraEmitterHandleViewModel::VerifyNameTextChanged(const FText& NewText,
 {
 	// Committing an unchanged name is a no-op, even for a name that predates the reserved-name rule.
 	const FString NewName = NewText.ToString();
-	return NewName.Equals(GetName().ToString(), ESearchCase::CaseSensitive) || UE::Niagara::AssetOperations::ValidateEmitterNameString(NewName, OutErrorMessage);
+	return NewName.Equals(GetName().ToString(), ESearchCase::CaseSensitive) || UE::Niagara::AssetOperations::ValidateEmitterName(NewName, OutErrorMessage);
 }
 
 bool FNiagaraEmitterHandleViewModel::GetIsEnabled() const

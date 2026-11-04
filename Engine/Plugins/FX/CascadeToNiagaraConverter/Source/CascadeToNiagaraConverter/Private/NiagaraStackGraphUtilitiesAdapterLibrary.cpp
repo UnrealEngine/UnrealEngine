@@ -1842,6 +1842,7 @@ void UNiagaraSystemConversionContext::Cleanup()
 	{
 		EmitterConversionContextIt.Value()->Cleanup();
 	}
+	CascadeToEmitterName.Empty();
 
 	System = nullptr;
 	SystemViewModel.Reset();
@@ -1861,12 +1862,14 @@ UNiagaraEmitterConversionContext* UNiagaraSystemConversionContext::AddTemplateEm
 	UNiagaraEmitter* NewEmitter = CastChecked<UNiagaraEmitter>(StaticLoadObject(UNiagaraEmitter::StaticClass(), nullptr, *Template));
 	
 	const TSharedPtr<FNiagaraEmitterHandleViewModel>& NewEmitterHandleViewModel = SystemViewModel->AddEmitter(*NewEmitter, NewEmitter->GetExposedVersion().VersionGuid);
-	NewEmitterHandleViewModel->SetName(NewEmitterName);
+	NewEmitterHandleViewModel->SetName(FNiagaraEditorUtilities::MakeAllowedEmitterName(NewEmitterName));
 	NewEmitterName = NewEmitterHandleViewModel->GetName();
 
 	UNiagaraEmitterConversionContext* EmitterConversionContext = NewObject<UNiagaraEmitterConversionContext>();
 	EmitterConversionContext->Init(NewEmitterHandleViewModel->GetEmitterHandle()->GetInstance(), NewEmitterHandleViewModel);
 	EmitterNameToConversionContextMap.Add(NewEmitterName, EmitterConversionContext);
+	// Event sources name emitters by their Cascade name, which a reserved name has had suffixed.
+	CascadeToEmitterName.FindOrAdd(FName(*NewEmitterNameString), NewEmitterName);
 	return EmitterConversionContext;
 }
 
@@ -1899,7 +1902,9 @@ void UNiagaraSystemConversionContext::Finalize()
 
 UNiagaraEmitterConversionContext* UNiagaraSystemConversionContext::FindEmitterConversionContextByName(const FName& EmitterName)
 {
-	TObjectPtr<UNiagaraEmitterConversionContext>* FoundContext = EmitterNameToConversionContextMap.Find(EmitterName);
+	// Cascade names first, since a suffixed name (System to System_Emitter) can match another emitter's Cascade name.
+	const FName* ConvertedName = CascadeToEmitterName.Find(EmitterName);
+	TObjectPtr<UNiagaraEmitterConversionContext>* FoundContext = EmitterNameToConversionContextMap.Find(ConvertedName ? *ConvertedName : EmitterName);
 	return FoundContext ? FoundContext->Get() : nullptr;
 }
 

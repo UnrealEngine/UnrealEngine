@@ -365,7 +365,7 @@ namespace
 		FString NameStr;
 		const bool bRename = JsonObject->TryGetStringField(TEXT("Name"), NameStr) && !NameStr.Equals(Handle.GetName().ToString(), ESearchCase::CaseSensitive);
 		FText NameError;
-		if (bRename && !UE::Niagara::AssetOperations::ValidateEmitterNameString(NameStr, NameError))
+		if (bRename && !UE::Niagara::AssetOperations::ValidateEmitterName(NameStr, NameError))
 		{
 			OutErrors.Add(FText::Format(NSLOCTEXT("NiagaraExternalEdit", "Emitter_Property_InvalidName", "Cannot rename emitter '{0}': {1}"), FText::FromName(Handle.GetName()), NameError));
 			return false;
@@ -2374,7 +2374,7 @@ void UNiagaraExternalEditUtilities::AddEmitter(UNiagaraEmitter* TemplateEmitter,
 	FNiagaraEmitterHandle* EmitterHandle = System->GetEmitterHandles().FindByPredicate([&NewEmitterId](FNiagaraEmitterHandle& Handle) { return Handle.GetId() == NewEmitterId; });
 	if (EmitterHandle)
 	{
-		EmitterHandle->SetName(EmitterName, *System);
+		UE::Niagara::AssetOperations::RenameEmitter(*System, NewEmitterId, EmitterName, false);
 
 		FNiagaraExt_StackItemReference EmitterRef(System);
 		EmitterRef.SetEmitter(EmitterHandle);

@@ -661,6 +661,8 @@ private:
 
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UNiagaraEmitterConversionContext>> EmitterNameToConversionContextMap;
+
+	TMap<FName, FName> CascadeToEmitterName;
 };
 
 /** 

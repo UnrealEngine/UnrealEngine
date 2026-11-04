@@ -34,7 +34,8 @@ namespace Private
 	/** Without a template the emitter has no modules at all, and without a renderer it draws nothing. */
 	void SetupStatelessEmitter(UNiagaraStatelessEmitter& StatelessEmitter, FName EmitterName)
 	{
-		StatelessEmitter.SetUniqueEmitterName(*EmitterName.ToString());
+		// Matches the handle, which takes the plain name from the standard emitter AddEmitterHandle creates.
+		StatelessEmitter.SetUniqueEmitterName(EmitterName.GetPlainNameString());
 		StatelessEmitter.AddSpawnInfo();
 		if (UClass* TemplateClass = FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraStatelessEmitterDefault")))
 		{
@@ -52,6 +53,25 @@ namespace Private
 		return System.GetEmitterHandles().FindByPredicate([&EmitterHandleId](const FNiagaraEmitterHandle& Handle) { return Handle.GetId() == EmitterHandleId; });
 	}
 
+	/** Each round trip through a plain name string can expose another number, so System_0_0 ends as System. */
+	FName StripNameNumbers(const FString& Name)
+	{
+		FName PlainName(*Name);
+		while (PlainName.GetNumber() != NAME_NO_NUMBER_INTERNAL)
+		{
+			PlainName = FName(*PlainName.GetPlainNameString());
+		}
+		return PlainName;
+	}
+
+	/** GetUniqueName can strip a numeric suffix back to a reserved base (System001 to System), so re-check its result. */
+	FName MakeUniqueAllowedEmitterName(FName BaseName, const TSet<FName>& ExistingNames)
+	{
+		const FName UniqueName = FNiagaraUtilities::GetUniqueName(MakeAllowedEmitterName(BaseName), ExistingNames);
+		const FName AllowedName = MakeAllowedEmitterName(UniqueName);
+		return AllowedName == UniqueName ? UniqueName : FNiagaraUtilities::GetUniqueName(AllowedName, ExistingNames);
+	}
+
 	/**
 	 * The name also becomes a UObject name under the system, where a stateless emitter or an orphan left by an earlier
 	 * delete can still hold it, and AddEmitterHandle dereferences the duplicate without checking it. So the number has
@@ -64,7 +84,7 @@ namespace Private
 		{
 			ExistingNames.Add(Handle.GetName());
 		}
-		FName UniqueName = FNiagaraUtilities::GetUniqueName(MakeAllowedEmitterName(BaseName), ExistingNames);
+		FName UniqueName = MakeUniqueAllowedEmitterName(BaseName, ExistingNames);
 		while (FindObjectFast<UObject>(&System, UniqueName))
 		{
 			UniqueName.SetNumber(UniqueName.GetNumber() + 1);
@@ -125,7 +145,7 @@ FGuid AddEmitter(UNiagaraSystem& System, UNiagaraEmitter& Emitter, FGuid Emitter
 		// FNiagaraUtilities::GetUniqueName will produce a unique emitter name (i.e. Empty -> Empty001 -> Empty002, etc)
 		// but it will not produce a unique number so if that UObject is already taken by another object type we need to find a unique number
 		// The number is not important to the stack / emitter name as it's not displayed but is important to avoid colliding between UNiagaraEmitter and UNiagaraStatelessEmitter types
-		FName EmitterName = FNiagaraUtilities::GetUniqueName(MakeAllowedEmitterName(Emitter.GetFName()), EmitterHandleNames);
+		FName EmitterName = Private::MakeUniqueAllowedEmitterName(Emitter.GetFName(), EmitterHandleNames);
 		while (FindObjectFast<UObject>(&System, EmitterName))
 		{
 			EmitterName.SetNumber(EmitterName.GetNumber() + 1);
@@ -177,10 +197,17 @@ void DeleteEmitters(UNiagaraSystem& System, const TSet<FGuid>& EmitterHandleIds,
 	FinishEmitterListChange(System);
 }
 
-bool ValidateEmitterName(FName Name, FText& OutError)
+bool ValidateEmitterName(const FString& Name, FText& OutError)
 {
-	const FString NameString = Name.ToString();
-	if (Name.IsNone() || NameString.TrimStartAndEnd().IsEmpty())
+	if (Name.Len() >= NAME_SIZE)
+	{
+		OutError = FText::Format(LOCTEXT("EmitterNameTooLong", "Emitter names must be shorter than {0} characters."), FText::AsNumber(NAME_SIZE));
+		return false;
+	}
+
+	// Adding and copying keep only the plain name, so "System_0" lands as System and "None_0" as None.
+	const FName EmitterName = Private::StripNameNumbers(Name);
+	if (EmitterName.IsNone() || EmitterName.ToString().TrimStartAndEnd().IsEmpty())
 	{
 		OutError = LOCTEXT("EmitterNameEmpty", "Emitter names can't be empty.");
 		return false;
@@ -209,12 +236,12 @@ bool ValidateEmitterName(FName Name, FText& OutError)
 		FNiagaraConstants::UserNamespace
 	};
 	// The handle stores the sanitized name, so check that form too.
-	const FName SanitizedName(*FNiagaraUtilities::SanitizeNameForObjectsAndPackages(NameString));
+	const FName SanitizedName = Private::StripNameNumbers(FNiagaraUtilities::SanitizeNameForObjectsAndPackages(Name));
 	for (const FName ReservedNamespace : ReservedNamespaces)
 	{
-		if (Name == ReservedNamespace || SanitizedName == ReservedNamespace)
+		if (EmitterName == ReservedNamespace || SanitizedName == ReservedNamespace)
 		{
-			OutError = FText::Format(LOCTEXT("EmitterNameReserved", "\"{0}\" is a reserved parameter namespace; an emitter's own parameters are named after the emitter, so it can't use this name."), FText::FromName(Name));
+			OutError = FText::Format(LOCTEXT("EmitterNameReserved", "\"{0}\" is a reserved parameter namespace; an emitter's own parameters are named after the emitter, so it can't use this name."), FText::FromString(Name));
 			return false;
 		}
 	}
@@ -223,14 +250,9 @@ bool ValidateEmitterName(FName Name, FText& OutError)
 	return true;
 }
 
-bool ValidateEmitterNameString(const FString& Name, FText& OutError)
+bool ValidateEmitterName(FName Name, FText& OutError)
 {
-	if (Name.Len() >= NAME_SIZE)
-	{
-		OutError = FText::Format(LOCTEXT("EmitterNameTooLong", "Emitter names must be shorter than {0} characters."), FText::AsNumber(NAME_SIZE));
-		return false;
-	}
-	return ValidateEmitterName(FName(*Name), OutError);
+	return ValidateEmitterName(Name.ToString(), OutError);
 }
 
 FName MakeAllowedEmitterName(FName BaseName)
@@ -273,6 +295,15 @@ bool RenameEmitter(UNiagaraSystem& System, const FGuid& EmitterHandleId, FName N
 		return false;
 	}
 
+	TSet<FName> OtherEmitterNames;
+	for (const FNiagaraEmitterHandle& OtherEmitterHandle : System.GetEmitterHandles())
+	{
+		if (OtherEmitterHandle.GetId() != EmitterHandleId)
+		{
+			OtherEmitterNames.Add(OtherEmitterHandle.GetName());
+		}
+	}
+
 	for (FNiagaraEmitterHandle& EmitterHandle : System.GetEmitterHandles())
 	{
 		if (EmitterHandle.GetId() == EmitterHandleId)
@@ -281,9 +312,12 @@ bool RenameEmitter(UNiagaraSystem& System, const FGuid& EmitterHandleId, FName N
 			{
 				return false;
 			}
+			// The setter makes the sanitized name unique the same way, so an already unique allowed name passes through unchanged.
+			const FName SanitizedName(*FNiagaraUtilities::SanitizeNameForObjectsAndPackages(NewName.ToString()));
+			const FName AllowedName = Private::MakeUniqueAllowedEmitterName(SanitizedName, OtherEmitterNames);
 			FScopedTransaction ScopedTransaction(LOCTEXT("RenameEmitter", "Edit emitter name"), bShouldTransact);
 			System.Modify();
-			EmitterHandle.SetName(NewName, System);
+			EmitterHandle.SetName(AllowedName, System);
 			OnEmitterRenamed().Broadcast(System, EmitterHandleId);
 			return true;
 		}
