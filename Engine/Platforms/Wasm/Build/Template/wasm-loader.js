@@ -240,6 +240,24 @@ async function swKilled() {
     }
   }
   try { sessionStorage.removeItem('ue.sw.unregistered'); } catch (e) { /* private window */ }
+  // The game's module starts loading and compiling now, through the data cache, instead of when the game script runs:
+  // before it the page measures the display's rate (up to 1 s of frames), reads the command line and the script, and
+  // the module's 254 MB read and compile (or the load of its compiled code, which the browser keeps for a cached response) waited
+  // for all of it. Module.instantiateWasm instantiates the compiled module; ?wasmearly=0 leaves
+  // Emscripten's own instantiateStreaming at the script's start. The compile goes through wasm-harness.js's wrapper, so
+  // wasm_compiled marks this compile (the instantiate of the compiled module is not counted), and the desktop tier's
+  // prefetch (held above until wasm_compiled) follows it, still after the module's download. The page's GPU device
+  // (wasm-prewarm.js) is untouched: it is handed over in Module.preinitializedWebGPUDevice when the script has loaded
+  const earlyGame = pageMeta('ue-game');
+  const earlyName = new RegExp('^' + (earlyGame && !earlyGame.startsWith('%') ? earlyGame : project).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:-Wasm-[A-Za-z]+)?\\.wasm$');
+  const earlyListed = files.find((f) => f.url.startsWith(project + '/Binaries/Wasm/') && earlyName.test(f.url.split('/').pop()));
+  const earlyModule = earlyListed && query.get('wasmearly') !== '0' && WebAssembly.compileStreaming && (cached || !splitFiles.length)
+    ? WebAssembly.compileStreaming(fetch(earlyListed.url, { credentials: 'same-origin' })).catch((e) => {
+      console.log('PAGE WASM_EARLY compile failed, compiling from bytes: ' + e);
+      return fetch(earlyListed.url, { credentials: 'same-origin' }).then((r) => r.arrayBuffer()).then((bytes) => WebAssembly.compile(bytes));
+    })
+    : null;
+  if (earlyModule) console.log('LOADTIME wasm_early ' + Math.round(performance.now()) + ' ' + earlyListed.url);
   if (!cached && splitFiles.length) {
     fail('This site splits large game files into parts, which only the page\'s data cache (service worker) can join, and it is not running'
       + (query.get('sw') === '0' ? ' (?sw=0 turned it off)' : '') + '. Reload the page; if this repeats, the site needs to send the files whole. First: ' + splitFiles[0].url);
@@ -310,6 +328,12 @@ async function swKilled() {
     (window.__harness && window.__harness.ueArgs) || []);
   window.Module = {
     arguments: args,
+    // the module compiled since the page started it (above); Emscripten passes the imports and takes the instance
+    ...(earlyModule ? { instantiateWasm: (imports, done) => {
+      earlyModule.then((module) => WebAssembly.instantiate(module, imports).then((instance) => done(instance, module)))
+        .catch((e) => { console.log('HARNESS ABORT wasm instantiate: ' + e); fail('The game could not start: ' + e); });
+      return {};
+    } } : {}),
     canvas: canvas,
     wasmManifest: manifest.map(e => ({ path: e.path, url: e.url, size: e.size, late: e.late })),   // late: the small-chunk fetch backend
     locateFile: (file) => project + '/Binaries/Wasm/' + file,
