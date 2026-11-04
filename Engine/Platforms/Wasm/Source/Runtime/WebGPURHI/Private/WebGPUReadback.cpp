@@ -138,24 +138,67 @@ void* FWebGPUDynamicRHI::RHILockStagingBuffer(FRHIStagingBuffer* StagingBufferRH
 // ----------------------------------------------------------------------------------------------------------------------
 // Readback (A.7): copy to a MAP_READ buffer with 256-byte rows, map, copy out on the callback, wake the caller
 
-void FWebGPUDynamicRHI::ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect, uint32 MipIndex, uint32 ArraySlice, TArray<uint8>& OutBytes, uint32& OutBytesPerPixel)
+uint32 UE::WebGPU::WebGPUStoredBlockBytes(EPixelFormat Format)
+{
+	const FWebGPUFormatInfo& Stored = WebGPUGetFormat(Format);
+	const uint32 Bytes = GPixelFormats[Format].BlockBytes;
+	return Stored.bA8AsRGBA ? 4u : Stored.bUnorm16AsFloat ? Bytes * 2u : Bytes;
+}
+
+void UE::WebGPU::WebGPUStoredToTexels(EPixelFormat Format, const uint8* Stored, uint8* Out, uint32 NumBlocks)
+{
+	const FWebGPUFormatInfo& Info = WebGPUGetFormat(Format);
+	const uint32 Values = NumBlocks * GPixelFormats[Format].BlockBytes / 2;   // 16-bit components of the converted formats
+	auto Put16 = [Out](uint32 Index, uint16 Value) { FMemory::Memcpy(Out + Index * 2, &Value, 2); };
+	if (Info.bA8AsRGBA)
+	{
+		for (uint32 Index = 0; Index < NumBlocks; ++Index) { Out[Index] = Stored[Index * 4 + 3]; }
+	}
+	else if (Info.bUnorm16AsFloat)
+	{
+		for (uint32 Index = 0; Index < Values; ++Index)
+		{
+			float Value;
+			FMemory::Memcpy(&Value, Stored + Index * 4, 4);
+			Put16(Index, uint16(FMath::Clamp(FMath::RoundToInt(Value * 65535.0f), 0, 65535)));
+		}
+	}
+	else if (Info.bUnorm16AsHalf || Info.bSnorm16AsHalf)
+	{
+		for (uint32 Index = 0; Index < Values; ++Index)
+		{
+			FFloat16 Half;
+			FMemory::Memcpy(&Half.Encoded, Stored + Index * 2, 2);
+			Put16(Index, Info.bSnorm16AsHalf ? uint16(int16(FMath::Clamp(FMath::RoundToInt(Half.GetFloat() * 32767.0f), -32767, 32767)))
+				: uint16(FMath::Clamp(FMath::RoundToInt(Half.GetFloat() * 65535.0f), 0, 65535)));
+		}
+	}
+	else
+	{
+		FMemory::Memcpy(Out, Stored, uint64(NumBlocks) * GPixelFormats[Format].BlockBytes);
+	}
+}
+
+void FWebGPUDynamicRHI::ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect, uint32 MipIndex, uint32 ArraySlice, TArray<uint8>& OutBytes, uint32& OutBytesPerPixel, uint32 Depth)
 {
 	Context->Flush();
 	const FPixelFormatInfo& Info = GPixelFormats[Texture->GetDesc().Format];
 	OutBytesPerPixel = Info.BlockBytes;
 	const uint32 Width = Rect.Width(), Height = Rect.Height();
 	const uint32 Columns = FMath::DivideAndRoundUp<uint32>(Width, Info.BlockSizeX);
-	const uint32 Rows = FMath::DivideAndRoundUp<uint32>(Height, Info.BlockSizeY);
+	// a 3D texture's depth slices one after another (a staging surface of a volume readback holds them all)
+	const uint32 Rows = FMath::DivideAndRoundUp<uint32>(Height, Info.BlockSizeY), Images = FMath::Max(Depth, 1u);
 	const uint32 TightPitch = Columns * Info.BlockBytes;
-	const uint32 Pitch = Align(TightPitch, 256u);
-	OutBytes.SetNumZeroed(int32(TightPitch * Rows));
+	// the copy's rows as the WebGPU texture stores them (A8 as RGBA8, unorm16 as 32-bit floats), converted back to UE's below
+	const uint32 Pitch = Align(Columns * WebGPUStoredBlockBytes(Texture->GetDesc().Format), 256u);
+	OutBytes.SetNumZeroed(int32(uint64(TightPitch) * Rows * Images));
 	FEvent* Done = FPlatformProcess::GetSynchEventFromPool(true);
 	uint8* Out = OutBytes.GetData();
 	GWebGPUExecutor.BeginAsync();
-	GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUTexture>(Texture), Rect, MipIndex, ArraySlice, Width, Height, Rows, TightPitch, Pitch, Out, Done]()
+	GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUTexture>(Texture), Rect, MipIndex, ArraySlice, Width, Height, Rows, Images, Columns, TightPitch, Pitch, Out, Done]()
 	{
 		WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
-		Desc.size = uint64(Pitch) * Rows;
+		Desc.size = uint64(Pitch) * Rows * Images;
 		Desc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
 		WGPUBuffer Staging = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
 		WGPUCommandEncoder Encoder = wgpuDeviceCreateCommandEncoder(GWebGPU.Device, nullptr);
@@ -168,14 +211,14 @@ void FWebGPUDynamicRHI::ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect
 		Destination.layout.bytesPerRow = Pitch;
 		Destination.layout.rowsPerImage = Rows;
 		const FPixelFormatInfo& Format = GPixelFormats[Keep->GetDesc().Format];
-		WGPUExtent3D Extent = { uint32(Align(Width, Format.BlockSizeX)), uint32(Align(Height, Format.BlockSizeY)), 1 };
+		WGPUExtent3D Extent = { uint32(Align(Width, Format.BlockSizeX)), uint32(Align(Height, Format.BlockSizeY)), Images };
 		wgpuCommandEncoderCopyTextureToBuffer(Encoder, &Source, &Destination, &Extent);
 		WGPUCommandBuffer Commands = wgpuCommandEncoderFinish(Encoder, nullptr);
 		wgpuQueueSubmit(GWebGPU.Queue, 1, &Commands);
 		wgpuCommandBufferRelease(Commands);
 		wgpuCommandEncoderRelease(Encoder);
-		struct FMapRequest { WGPUBuffer Staging; uint8* Out; uint32 Rows; uint32 TightPitch; uint32 Pitch; FEvent* Done; };
-		FMapRequest* Request = new FMapRequest{ Staging, Out, Rows, TightPitch, Pitch, Done };
+		struct FMapRequest { WGPUBuffer Staging; uint8* Out; uint32 Rows; uint32 TightPitch; uint32 Pitch; FEvent* Done; uint32 Columns; EPixelFormat Format; };
+		FMapRequest* Request = new FMapRequest{ Staging, Out, Rows * Images, TightPitch, Pitch, Done, Columns, Keep->GetDesc().Format };
 		WGPUBufferMapCallbackInfo Callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
 		Callback.mode = WGPUCallbackMode_AllowSpontaneous;
 		Callback.userdata1 = Request;
@@ -187,7 +230,7 @@ void FWebGPUDynamicRHI::ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect
 				const uint8* Mapped = static_cast<const uint8*>(wgpuBufferGetConstMappedRange(Map->Staging, 0, WGPU_WHOLE_MAP_SIZE));
 				for (uint32 Row = 0; Row < Map->Rows; ++Row)
 				{
-					FMemory::Memcpy(Map->Out + uint64(Row) * Map->TightPitch, Mapped + uint64(Row) * Map->Pitch, Map->TightPitch);
+					WebGPUStoredToTexels(Map->Format, Mapped + uint64(Row) * Map->Pitch, Map->Out + uint64(Row) * Map->TightPitch, Map->Columns);
 				}
 				wgpuBufferUnmap(Map->Staging);
 			}
@@ -199,7 +242,7 @@ void FWebGPUDynamicRHI::ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect
 			Map->Done->Trigger();
 			delete Map;
 		};
-		wgpuBufferMapAsync(Staging, WGPUMapMode_Read, 0, uint64(Pitch) * Rows, Callback);
+		wgpuBufferMapAsync(Staging, WGPUMapMode_Read, 0, uint64(Pitch) * Rows * Images, Callback);
 	});
 	{
 		FWebGPUScopedWait Timed(EWebGPUWait::ReadSurface);
@@ -318,7 +361,9 @@ void FWebGPUDynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFen
 	}
 	else
 	{
-		ReadTextureRegion(Texture, FIntRect(0, 0, Texture->GetDesc().Extent.X, Texture->GetDesc().Extent.Y), 0, 0, Bytes, BytesPerPixel);
+		// a volume staging surface (FRHIGPUTextureReadback of a 3D texture) maps every depth slice, BufferHeight rows apart
+		ReadTextureRegion(Texture, FIntRect(0, 0, Texture->GetDesc().Extent.X, Texture->GetDesc().Extent.Y), 0, 0, Bytes, BytesPerPixel,
+			Texture->GetDesc().IsTexture3D() ? uint32(Texture->GetDesc().Depth) : 1u);
 	}
 	OutWidth = Texture->GetDesc().Extent.X;
 	OutHeight = Texture->GetDesc().Extent.Y;

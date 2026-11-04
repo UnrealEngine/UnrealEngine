@@ -497,8 +497,12 @@ public:
 	bool bConfigured = false;
 	std::atomic<uint64> FramesSubmitted{0};
 	std::atomic<uint64> FramesPresented{0};
-	/** A1: the last frame whose GPU work is done (queue work-done after its present); the render thread paces on it */
-	std::atomic<uint64> FramesCompleted{0};
+	/**
+	 * A1: the last frame whose GPU work is done (queue work-done after its present); the render thread paces on it. Shared:
+	 * the work-done callback holds this counter, not the viewport, so a callback still pending (the browser fires it tens of
+	 * milliseconds after the present) does not keep a reference that a viewport resize asserts against
+	 */
+	TSharedRef<std::atomic<uint64>, ESPMode::ThreadSafe> FramesCompleted = MakeShared<std::atomic<uint64>, ESPMode::ThreadSafe>(0);
 	void ConfigureSurface();
 	WGPUTexture AcquireCurrentTexture();
 #if PLATFORM_WASM
@@ -640,7 +644,7 @@ public:
 	FCriticalSection LocksSection;
 
 	/** Executor: reads a texture region into RGBA8/BGRA8 or float16 rows; blocks the calling thread until mapped */
-	void ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect, uint32 MipIndex, uint32 ArraySlice, TArray<uint8>& OutBytes, uint32& OutBytesPerPixel);
+	void ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect, uint32 MipIndex, uint32 ArraySlice, TArray<uint8>& OutBytes, uint32& OutBytesPerPixel, uint32 Depth = 1);
 };
 
 extern FWebGPUDynamicRHI* GWebGPURHI;
@@ -720,6 +724,10 @@ namespace UE::WebGPU
 	bool WebGPUExpandedTypedView(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 OffsetInBytes, uint64 SizeInBytes,
 		WGPUBuffer& OutBuffer, uint64& OutOffset, uint64& OutSize, WGPUCommandEncoder InOrder = nullptr);
 	void WebGPUReleaseExpanded(WGPUBuffer Expanded);
+	/** Bytes per block of Format as its WebGPU texture stores it (A8 as RGBA8, unorm16 as 32-bit floats differ from UE's) */
+	uint32 WebGPUStoredBlockBytes(EPixelFormat Format);
+	/** NumBlocks blocks of Format from the WebGPU texture's layout (a copy's row) to UE's, the converted formats converted back */
+	void WebGPUStoredToTexels(EPixelFormat Format, const uint8* Stored, uint8* Out, uint32 NumBlocks);
 	/** ue59 web-6: the CPU wrote Buffer (initial data, unlock, arena write): its twin refills at the next typed bind, and while
 	 *  it has one the stage memos are invalidated (a memo reuses a bind group without resolving its views) */
 	void WebGPUNoteBufferWrite(FWebGPUBuffer* Buffer);
