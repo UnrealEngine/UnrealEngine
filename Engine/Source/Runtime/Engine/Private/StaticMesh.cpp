@@ -72,6 +72,8 @@
 #include "Misc/DataValidation.h"
 #include "Engine/Texture2D.h"
 #include "Hash/xxhash.h"
+#include "MaterialShared.h"
+#include "NaniteSceneProxy.h"
 
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
@@ -222,6 +224,177 @@ static bool ShouldStripNaniteFallbackMesh(const ITargetPlatform* TargetPlatform,
 		&& StaticMesh->HasValidNaniteData()
 		&& !StaticMesh->bAllowCPUAccess
 		&& !TargetPlatform->HasEditorOnlyData();
+}
+
+// A cook can write the vertex attributes of a Nanite mesh's fallback LODs (its FStaticMeshLODResources) that a game never reads
+// as zeros. When a Nanite mesh's fallback is used only by inline hardware ray tracing (for example Lumen's surface cache
+// lighting with r.Lumen.HardwareRayTracing.LightingMode 0), it is read for its positions and indices only: the ray tracing
+// geometry (SetupRayTracingGeometryInitializer) and the inline hit's triangle (LoadInlineRayTracingTriangleAttributes). Its
+// tangents, texture coordinates and colours are read only where the fallback is drawn by the raster path (r.Nanite 0, hardware
+// without Nanite, a component with bDisallowNanite or a material Nanite cannot draw), by ray tracing hit shaders or by ray
+// tracing world position offset evaluation (bEvaluateWorldPositionOffsetInRayTracing). The zeros keep every format, stride and
+// count, so the cooked package loads exactly as before, and the container's compression removes most of their size. The mesh's
+// buffers in memory are never changed (zeroed copies are written), so the DDC, the editor and every build from the mesh
+// (distance field, cards, collision) see the real data.
+static TAutoConsoleVariable<int32> CVarNaniteCookZeroFallbackAttributes(
+	TEXT("r.Nanite.Cook.ZeroFallbackAttributes"),
+	0,
+	TEXT("A bit mask of the vertex attributes of a Nanite mesh's fallback LODs that a cook writes as zeros: 1 tangent X, ")
+	TEXT("2 tangent Z (the normal), 4 texture coordinates, 8 vertex colours (15: all four). 0 (default): written as they are. ")
+	TEXT("It applies to a static mesh with Nanite data and without bAllowCPUAccess, saved for a platform that supports Nanite, ")
+	TEXT("whose package path matches r.Nanite.Cook.ZeroFallbackAttributes.Paths and whose own materials Nanite draws. Formats, ")
+	TEXT("strides and counts are unchanged. Wherever such a fallback is then drawn by the raster path (r.Nanite 0, hardware without ")
+	TEXT("Nanite, bDisallowNanite, a material Nanite cannot draw), shaded by ray tracing hit shaders or deformed by ray tracing ")
+	TEXT("world position offset, it reads zeros; inline ray tracing reads its positions and indices only."),
+	ECVF_ReadOnly);
+
+static TAutoConsoleVariable<FString> CVarNaniteCookZeroFallbackAttributesPaths(
+	TEXT("r.Nanite.Cook.ZeroFallbackAttributes.Paths"),
+	TEXT(""),
+	TEXT("The package paths r.Nanite.Cook.ZeroFallbackAttributes applies to: prefixes separated by ';' or ',' (for example ")
+	TEXT("/Game/Environment/); a prefix that starts with '-' excludes the packages it matches (for example ")
+	TEXT("/Game/;-/Game/Architecture/). Empty (default): none."),
+	ECVF_ReadOnly);
+
+/** The attributes to write as zeros in this save of a fallback LOD's buffers (0: written as they are). */
+static uint32 GetNaniteFallbackZeroMask(FArchive& Ar, const UStaticMesh* StaticMesh)
+{
+	const uint32 Mask = uint32(CVarNaniteCookZeroFallbackAttributes.GetValueOnAnyThread()) & 15u;
+	if (Mask == 0 || StaticMesh == nullptr || !Ar.IsSaving() || !Ar.IsCooking() || Ar.IsByteSwapping())
+	{
+		return 0;
+	}
+	const ITargetPlatform* TargetPlatform = Ar.CookingTarget();
+	if (TargetPlatform == nullptr || TargetPlatform->HasEditorOnlyData() || !DoesTargetPlatformSupportNanite(TargetPlatform) || !StaticMesh->HasValidNaniteData())
+	{
+		return 0;
+	}
+
+	const FString PackageName = StaticMesh->GetPackage()->GetName();
+	TArray<FString> Entries;
+	CVarNaniteCookZeroFallbackAttributesPaths.GetValueOnAnyThread().Replace(TEXT(","), TEXT(";")).ParseIntoArray(Entries, TEXT(";"), true);
+	bool bIncluded = false;
+	bool bExcluded = false;
+	for (FString& Entry : Entries)
+	{
+		Entry.TrimStartAndEndInline();
+		const bool bExclude = Entry.StartsWith(TEXT("-"));
+		const FString Prefix = bExclude ? Entry.RightChop(1).TrimStartAndEnd() : Entry;
+		if (!Prefix.IsEmpty() && PackageName.StartsWith(Prefix))
+		{
+			if (bExclude)
+			{
+				bExcluded = true;
+			}
+			else
+			{
+				bIncluded = true;
+			}
+		}
+	}
+	if (!bIncluded || bExcluded)
+	{
+		return 0;
+	}
+
+	// A mesh whose own materials keep a component from creating a Nanite proxy (Nanite::FNaniteResourcesHelper::AuditMaterials:
+	// an unsupported blend mode or shading model, a sky material, a material without the Nanite usage, or masking disallowed)
+	// draws its fallback with the raster path, so it keeps its attributes. Material overrides on components cannot be seen
+	// here; the path list must leave out meshes that a component draws without Nanite (bDisallowNanite or its own materials).
+	static const IConsoleVariable* AllowMaskedCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite.AllowMaskedMaterials"));
+	const bool bMaskingAllowed = AllowMaskedCVar == nullptr || AllowMaskedCVar->GetInt() != 0;
+	const TCHAR* Reason = StaticMesh->bAllowCPUAccess ? TEXT("bAllowCPUAccess") : nullptr;
+	for (const FStaticMaterial& Material : StaticMesh->GetStaticMaterials())
+	{
+		const UMaterialInterface* Interface = Material.MaterialInterface;
+		if (Reason != nullptr || Interface == nullptr)
+		{
+			continue;
+		}
+		const UMaterial* BaseMaterial = Interface->GetMaterial_Concurrent();
+		bool bHasUsage = false;
+		const bool bNeedsUsage = Interface->NeedsSetMaterialUsage_Concurrent(bHasUsage, MATUSAGE_Nanite);
+		if (!Nanite::IsSupportedBlendMode(*Interface) || !Nanite::IsSupportedShadingModel(Interface->GetShadingModels())
+			|| (BaseMaterial != nullptr && BaseMaterial->bIsSky) || bNeedsUsage || !bHasUsage
+			|| (!bMaskingAllowed && IsMaskedBlendMode(*Interface)))
+		{
+			Reason = TEXT("a material Nanite does not draw");
+		}
+	}
+	if (Reason != nullptr)
+	{
+		UE_LOGF(LogStaticMesh, Display, "r.Nanite.Cook.ZeroFallbackAttributes: %ls keeps its Nanite fallback attributes (%ls)", *PackageName, Reason);
+		return 0;
+	}
+	return Mask;
+}
+
+/**
+ * Writes a Nanite fallback LOD's tangent, texture coordinate and colour buffers with the attributes that
+ * r.Nanite.Cook.ZeroFallbackAttributes selects as zeros, byte for byte as FStaticMeshVertexBuffer::Serialize and
+ * FColorVertexBuffer::Serialize write them otherwise, through zeroed copies. Returns false when the switch does not apply:
+ * the caller then serializes the buffers itself.
+ */
+static bool SerializeNaniteFallbackAttributesZeroed(FArchive& Ar, const UStaticMesh* StaticMesh, FStaticMeshVertexBuffers& VertexBuffers, bool bNeedsCPUAccess)
+{
+	const uint32 Mask = GetNaniteFallbackZeroMask(Ar, StaticMesh);
+	const FStaticMeshVertexBuffer& TangentsAndTexCoords = VertexBuffers.StaticMeshVertexBuffer;
+	const FColorVertexBuffer& Colors = VertexBuffers.ColorVertexBuffer;
+	const uint32 NumVertices = TangentsAndTexCoords.GetNumVertices();
+	if (Mask == 0 || NumVertices == 0 || TangentsAndTexCoords.GetTangentData() == nullptr || TangentsAndTexCoords.GetTexCoordData() == nullptr
+		|| (Colors.GetNumVertices() > 0 && Colors.GetVertexData() == nullptr))
+	{
+		return false;
+	}
+
+	if (Mask & 7u)
+	{
+		FStaticMeshVertexBuffer Zeroed;
+		Zeroed.Init(TangentsAndTexCoords, /*bNeedsCPUAccess*/ true);
+		if (Mask & 3u)
+		{
+			// TStaticMeshVertexTangentDatum: TangentX, then TangentZ, of the same type
+			const uint32 Stride = uint32(Zeroed.GetTangentSize()) / NumVertices;
+			const uint32 Half = Stride / 2;
+			uint8* Datum = static_cast<uint8*>(Zeroed.GetTangentData());
+			for (uint32 Vertex = 0; Vertex < NumVertices; ++Vertex, Datum += Stride)
+			{
+				if (Mask & 1u)
+				{
+					FMemory::Memzero(Datum, Half);
+				}
+				if (Mask & 2u)
+				{
+					FMemory::Memzero(Datum + Half, Half);
+				}
+			}
+		}
+		if (Mask & 4u)
+		{
+			FMemory::Memzero(Zeroed.GetTexCoordData(), Zeroed.GetTexCoordSize());
+		}
+		Zeroed.Serialize(Ar, bNeedsCPUAccess);
+	}
+	else
+	{
+		VertexBuffers.StaticMeshVertexBuffer.Serialize(Ar, bNeedsCPUAccess);
+	}
+
+	if ((Mask & 8u) && Colors.GetNumVertices() > 0)
+	{
+		FColorVertexBuffer Zeroed;
+		Zeroed.Init(Colors.GetNumVertices(), /*bNeedsCPUAccess*/ true);
+		FMemory::Memzero(Zeroed.GetVertexData(), SIZE_T(Zeroed.GetNumVertices()) * Zeroed.GetStride());
+		Zeroed.Serialize(Ar, bNeedsCPUAccess);
+	}
+	else
+	{
+		VertexBuffers.ColorVertexBuffer.Serialize(Ar, bNeedsCPUAccess);
+	}
+
+	UE_LOGF(LogStaticMesh, Display, "r.Nanite.Cook.ZeroFallbackAttributes: %ls cooks its Nanite fallback's vertex attributes (mask %u) as zeros, %u vertices",
+		*StaticMesh->GetPackage()->GetName(), Mask, NumVertices);
+	return true;
 }
 
 static void FillMaterialName(const TArray<FStaticMaterial>& StaticMaterials, TMap<int32, FName>& OutMaterialMap)
@@ -659,8 +832,14 @@ void FStaticMeshLODResources::SerializeBuffers(FArchive& Ar, UStaticMesh* OwnerS
 	FStripDataFlags StripFlags(Ar, InStripFlags);
 
 	VertexBuffers.PositionVertexBuffer.Serialize(Ar, bNeedsCPUAccess);
-	VertexBuffers.StaticMeshVertexBuffer.Serialize(Ar, bNeedsCPUAccess);
-	VertexBuffers.ColorVertexBuffer.Serialize(Ar, bNeedsCPUAccess);
+#if WITH_EDITOR
+	// With r.Nanite.Cook.ZeroFallbackAttributes, a cook writes a Nanite fallback's selected attributes as zeros
+	if (!SerializeNaniteFallbackAttributesZeroed(Ar, OwnerStaticMesh, VertexBuffers, bNeedsCPUAccess))
+#endif
+	{
+		VertexBuffers.StaticMeshVertexBuffer.Serialize(Ar, bNeedsCPUAccess);
+		VertexBuffers.ColorVertexBuffer.Serialize(Ar, bNeedsCPUAccess);
+	}
 	OutBuffersSize.Clear();
 	AccumVertexBuffersSize(VertexBuffers, OutBuffersSize.SerializedBuffersSize);
 
