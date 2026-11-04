@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Concepts/StaticClassProvider.h"
+#include "Containers/ArrayView.h"
 #include "DoodleView.h"
 #include "HAL/Platform.h"
 #include "Math/MathFwd.h"
@@ -18,6 +19,24 @@ struct FImageView;
 
 namespace UE::Doodle
 {
+
+struct FPixelMask;
+
+/** An object the host shows in pixels under the drawings */
+struct FEditorContextCoveredObject
+{
+	/** The object, for example an actor */
+	UObject* Object = nullptr;
+
+	/** The part of the object that is shown, for example one of the actor's components, or null */
+	UObject* Subobject = nullptr;
+
+	/** Number of the mask's pixels the object is shown in */
+	int32 PixelCount = 0;
+
+	/** Number of pixels of the whole capture the object is shown in */
+	int32 TotalPixelCount = 0;
+};
 
 /** Holds context information for the editor overlay to use */
 class IEditorContext
@@ -66,6 +85,16 @@ public:
 
 	/** Calls the given function with a view of the pixels a capture puts under the drawings, sized as GetCaptureSize, with straight alpha. False if they cannot be read. */
 	virtual bool CaptureImage(TFunctionRef<void(FImageView)> InFunc) const = 0;
+
+	/**
+	 * Calls the given function once for each mask and each object the host shows in the mask's pixels, with the index of the mask.
+	 * The masks are in the pixels of a capture, sized as GetCaptureSize. Only the object in front at each pixel counts.
+	 * Returns false if the host can't tell what it shows under the drawings.
+	 */
+	virtual bool VisitCoveredObjects(TConstArrayView<FPixelMask> InMasks, TFunctionRef<void(int32, const FEditorContextCoveredObject&)> InFunc) const
+	{
+		return false;
+	}
 
 	/** Non-localized description of where the overlay is hosted (e.g. SLevelViewport). Not meant for display. */
 	virtual FString GetDescription() const = 0;

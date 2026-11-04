@@ -24,6 +24,7 @@ public:
 	virtual ESizeMode GetSizeMode() const override;
 	virtual TOptional<FIntPoint> GetCaptureSize() const override;
 	virtual bool CaptureImage(TFunctionRef<void(FImageView)> InFunc) const override;
+	virtual bool VisitCoveredObjects(TConstArrayView<FPixelMask> InMasks, TFunctionRef<void(int32, const FEditorContextCoveredObject&)> InFunc) const override;
 	virtual FString GetDescription() const override;
 	//~ End IEditorContext
 
