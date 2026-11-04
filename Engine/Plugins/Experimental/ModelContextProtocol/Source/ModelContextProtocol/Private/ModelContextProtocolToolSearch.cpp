@@ -10,7 +10,6 @@
 #include "ModelContextProtocolToolResults.h"
 #include "ModelContextProtocolUtils.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
-#include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
@@ -21,6 +20,39 @@ namespace UE::ModelContextProtocol::Private
 		TSharedPtr<FJsonObject> Annotations = MakeShared<FJsonObject>();
 		Annotations->SetBoolField(TEXT("readOnlyHint"), true);
 		return Annotations;
+	}
+
+	FModelContextProtocolToolResult MakeDescribeResult(const FDescribeResults& Results, const TCHAR* DescriptionsField)
+	{
+		const TSharedRef<FJsonObject> Descriptions = MakeShared<FJsonObject>();
+		const TSharedRef<FJsonObject> Errors = MakeShared<FJsonObject>();
+		for (const auto& [Name, Result] : Results)
+		{
+			if (Result.HasError())
+			{
+				Errors->SetStringField(Name, Result.GetError());
+			}
+			else if (!IsJsonObjectSerializable(Result.GetValue()))
+			{
+				Errors->SetStringField(Name, TEXT("The description cannot be serialized."));
+			}
+			else
+			{
+				Descriptions->SetObjectField(Name, Result.GetValue());
+			}
+		}
+		const TSharedRef<FJsonObject> Response = MakeShared<FJsonObject>();
+		Response->SetObjectField(DescriptionsField, Descriptions);
+		Response->SetObjectField(TEXT("errors"), Errors);
+		// The response wrapper must not reduce the depth available to each independently checked description.
+		if (!IsJsonObjectSerializable(Response, MaximumJsonContainerDepth + 2))
+		{
+			return MakeErrorResult(TEXT("The response exceeds the serialization work limit."));
+		}
+		FString ResponseText;
+		const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&ResponseText);
+		FJsonSerializer::Serialize(Response, Writer);
+		return MakeTextResult(ResponseText);
 	}
 }
 
@@ -52,7 +84,7 @@ FModelContextProtocolToolResult FListToolsetsTool::Run(const TSharedPtr<FJsonObj
 
 // -- FDescribeToolsetsTool --
 
-FDescribeToolsetsTool::FDescribeToolsetsTool(FDescribeToolsetDelegate InDelegate)
+FDescribeToolsetsTool::FDescribeToolsetsTool(FDescribeToolsetsDelegate InDelegate)
 	: DescribeDelegate(MoveTemp(InDelegate))
 {
 }
@@ -69,6 +101,10 @@ TSharedPtr<FJsonObject> FDescribeToolsetsTool::GetInputJsonSchema() const
 
 	TSharedPtr<FJsonObject> Properties = MakeShared<FJsonObject>();
 	Properties->SetObjectField(TEXT("toolset_names"), ToolsetNamesProp);
+	TSharedPtr<FJsonObject> IncludeSchemasProperty = MakeShared<FJsonObject>();
+	IncludeSchemasProperty->SetStringField(TEXT("type"), TEXT("boolean"));
+	IncludeSchemasProperty->SetStringField(TEXT("description"), TEXT("Include input and output schemas. Defaults to false."));
+	Properties->SetObjectField(TEXT("include_schemas"), IncludeSchemasProperty);
 
 	TSharedPtr<FJsonObject> Schema = MakeShared<FJsonObject>();
 	Schema->SetStringField(TEXT("type"), TEXT("object"));
@@ -91,14 +127,23 @@ FModelContextProtocolToolResult FDescribeToolsetsTool::Run(const TSharedPtr<FJso
 		return UE::ModelContextProtocol::MakeErrorResult(TEXT("Missing parameters."));
 	}
 
+	bool bIncludeSchemas = false;
+	if (Params->HasField(TEXT("include_schemas")))
+	{
+		if (!Params->HasTypedField<EJson::Boolean>(TEXT("include_schemas")) || !Params->TryGetBoolField(TEXT("include_schemas"), bIncludeSchemas))
+		{
+			return UE::ModelContextProtocol::MakeErrorResult(TEXT("Expected Boolean parameter: include_schemas"));
+		}
+	}
+
 	const TArray<TSharedPtr<FJsonValue>>* ToolsetNames = nullptr;
 	if (!Params->TryGetArrayField(TEXT("toolset_names"), ToolsetNames) || !ToolsetNames || ToolsetNames->IsEmpty())
 	{
 		return UE::ModelContextProtocol::MakeErrorResult(TEXT("Expected non-empty array parameter: toolset_names"));
 	}
 
-	TSharedRef<FJsonObject> Toolsets = MakeShared<FJsonObject>();
-	TSharedRef<FJsonObject> Errors = MakeShared<FJsonObject>();
+	TArray<FString> Names;
+	Names.Reserve(ToolsetNames->Num());
 	for (const TSharedPtr<FJsonValue>& NameValue : *ToolsetNames)
 	{
 		// TryGetString also converts numbers and booleans, so the type is checked first.
@@ -107,33 +152,61 @@ FModelContextProtocolToolResult FDescribeToolsetsTool::Run(const TSharedPtr<FJso
 		{
 			return UE::ModelContextProtocol::MakeErrorResult(TEXT("Expected toolset_names to contain only non-empty strings"));
 		}
-
-		TValueOrError<FString, FString> Result = DescribeDelegate(ToolsetName);
-		if (Result.HasError())
-		{
-			Errors->SetStringField(ToolsetName, Result.GetError());
-			continue;
-		}
-
-		TSharedPtr<FJsonObject> ToolsetSchema;
-		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Result.GetValue());
-		if (FJsonSerializer::Deserialize(Reader, ToolsetSchema) && ToolsetSchema.IsValid())
-		{
-			Toolsets->SetObjectField(ToolsetName, ToolsetSchema);
-		}
-		else
-		{
-			Errors->SetStringField(ToolsetName, TEXT("The toolset has no enabled tools."));
-		}
+		Names.Add(MoveTemp(ToolsetName));
 	}
+	return UE::ModelContextProtocol::Private::MakeDescribeResult(DescribeDelegate(Names, bIncludeSchemas), TEXT("toolsets"));
+}
 
-	TSharedRef<FJsonObject> Response = MakeShared<FJsonObject>();
-	Response->SetObjectField(TEXT("toolsets"), Toolsets);
-	Response->SetObjectField(TEXT("errors"), Errors);
-	FString ResponseText;
-	const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&ResponseText);
-	FJsonSerializer::Serialize(Response, Writer);
-	return UE::ModelContextProtocol::MakeTextResult(ResponseText);
+FDescribeToolsTool::FDescribeToolsTool(FDescribeToolsDelegate InDelegate)
+	: DescribeDelegate(MoveTemp(InDelegate))
+{
+}
+
+TSharedPtr<FJsonObject> FDescribeToolsTool::GetInputJsonSchema() const
+{
+	TSharedRef<FJsonObject> ItemSchema = MakeShared<FJsonObject>();
+	ItemSchema->SetStringField(TEXT("type"), TEXT("string"));
+	ItemSchema->SetNumberField(TEXT("minLength"), 1);
+	TSharedRef<FJsonObject> NamesProperty = MakeShared<FJsonObject>();
+	NamesProperty->SetStringField(TEXT("type"), TEXT("array"));
+	NamesProperty->SetObjectField(TEXT("items"), ItemSchema);
+	NamesProperty->SetNumberField(TEXT("minItems"), 1);
+	TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+	Properties->SetObjectField(TEXT("tool_names"), NamesProperty);
+	TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+	Schema->SetStringField(TEXT("type"), TEXT("object"));
+	Schema->SetObjectField(TEXT("properties"), Properties);
+	Schema->SetArrayField(TEXT("required"), {MakeShared<FJsonValueString>(TEXT("tool_names"))});
+	return Schema;
+}
+
+TSharedPtr<FJsonObject> FDescribeToolsTool::GetAnnotations() const
+{
+	return UE::ModelContextProtocol::Private::MakeReadOnlyAnnotations();
+}
+
+FModelContextProtocolToolResult FDescribeToolsTool::Run(const TSharedPtr<FJsonObject>& Params)
+{
+	if (!Params.IsValid())
+	{
+		return UE::ModelContextProtocol::MakeErrorResult(TEXT("Missing parameters."));
+	}
+	const TArray<TSharedPtr<FJsonValue>>* ToolNames = nullptr;
+	if (!Params->TryGetArrayField(TEXT("tool_names"), ToolNames) || !ToolNames || ToolNames->IsEmpty())
+	{
+		return UE::ModelContextProtocol::MakeErrorResult(TEXT("Expected non-empty array parameter: tool_names"));
+	}
+	TArray<FString> Names;
+	Names.Reserve(ToolNames->Num());
+	for (const TSharedPtr<FJsonValue>& NameValue : *ToolNames)
+	{
+		if (!NameValue.IsValid() || NameValue->Type != EJson::String || NameValue->AsString().IsEmpty())
+		{
+			return UE::ModelContextProtocol::MakeErrorResult(TEXT("Expected tool_names to contain only non-empty strings"));
+		}
+		Names.Add(NameValue->AsString());
+	}
+	return UE::ModelContextProtocol::Private::MakeDescribeResult(DescribeDelegate(Names), TEXT("tools"));
 }
 
 // -- FCallTool --
@@ -157,7 +230,7 @@ TSharedPtr<FJsonObject> FCallTool::GetInputJsonSchema() const
 
 	TSharedPtr<FJsonObject> ToolNameProp = MakeShared<FJsonObject>();
 	ToolNameProp->SetStringField(TEXT("type"), TEXT("string"));
-	ToolNameProp->SetStringField(TEXT("description"), TEXT("Name of the tool to call, without toolset prefix. Use describe_toolsets to discover tool names and input schemas."));
+	ToolNameProp->SetStringField(TEXT("description"), TEXT("For a toolset tool named Toolset.Tool, pass toolset_name=Toolset and tool_name=Tool. For a top-level tool, use its complete name and omit toolset_name. Use describe_toolsets for tool names and describe_tools for input schemas."));
 	Properties->SetObjectField(TEXT("tool_name"), ToolNameProp);
 
 	TSharedPtr<FJsonObject> ArgumentsProp = MakeShared<FJsonObject>();

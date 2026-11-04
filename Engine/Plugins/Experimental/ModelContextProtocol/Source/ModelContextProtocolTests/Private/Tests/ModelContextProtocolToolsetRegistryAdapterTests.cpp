@@ -2,6 +2,8 @@
 
 #include "IModelContextProtocolModule.h"
 #include "ModelContextProtocolToolResults.h"
+#include "ModelContextProtocolToolSearch.h"
+#include "Mocks/MockModelContextProtocolTool.h"
 #include "ModelContextProtocolToolsetRegistryAdapter.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolServerAccessor.h"
@@ -42,14 +44,18 @@ namespace UE::ModelContextProtocol::Tests
 	class FOutputContractTestToolset : public UE::ToolsetRegistry::FToolset
 	{
 	public:
+		FString Name = TEXT("McpOutputContractTest");
+		bool bBareToolName = false;
 		TSharedPtr<FJsonObject> OutputSchema;
 		TSharedPtr<FJsonObject> InputSchema;
+		TArray<TSharedPtr<FJsonValue>> AdditionalTools;
 		FString JsonResult;
 		FString ReceivedToolName;
 		FString ReceivedArguments;
 		int32 InvocationCount = 0;
+		mutable int32 SchemaReadCount = 0;
 
-		virtual FString GetToolsetName() const override { return TEXT("McpOutputContractTest"); }
+		virtual FString GetToolsetName() const override { return Name; }
 		virtual FString GetToolsetVersion() const override { return TEXT("1.0"); }
 		virtual FString GetToolsetDescription() const override { return TEXT("Returns the configured test result."); }
 
@@ -64,8 +70,13 @@ namespace UE::ModelContextProtocol::Tests
 
 		virtual UE::ToolsetRegistry::FToolsetJsonSchema GetJsonSchemaInternal() const override
 		{
+			++SchemaReadCount;
 			const TSharedRef<FJsonObject> Tool = MakeShared<FJsonObject>();
-			Tool->SetStringField(TEXT("name"), GetToolsetName() + TEXT(".Result"));
+			Tool->SetStringField(TEXT("name"), bBareToolName ? TEXT("Result") : GetToolsetName() + TEXT(".Result"));
+			Tool->SetStringField(TEXT("description"), GetToolsetDescription());
+			const TSharedRef<FJsonObject> Annotations = MakeShared<FJsonObject>();
+			Annotations->SetStringField(TEXT("accessMode"), TEXT("read"));
+			Tool->SetObjectField(TEXT("annotations"), Annotations);
 			const TSharedRef<FJsonObject> DefaultInputSchema = MakeShared<FJsonObject>();
 			DefaultInputSchema->SetStringField(TEXT("type"), TEXT("object"));
 			Tool->SetObjectField(TEXT("inputSchema"), InputSchema.IsValid() ? InputSchema : DefaultInputSchema);
@@ -75,7 +86,9 @@ namespace UE::ModelContextProtocol::Tests
 			}
 			const TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
 			Schema->SetStringField(TEXT("name"), GetToolsetName());
-			Schema->SetArrayField(TEXT("tools"), {MakeShared<FJsonValueObject>(Tool)});
+			TArray<TSharedPtr<FJsonValue>> Tools = {MakeShared<FJsonValueObject>(Tool)};
+			Tools.Append(AdditionalTools);
+			Schema->SetArrayField(TEXT("tools"), MoveTemp(Tools));
 			return UE::ToolsetRegistry::FToolsetJsonSchema(Schema);
 		}
 	};
@@ -287,6 +300,346 @@ TSharedPtr<FJsonObject> FModelContextProtocolToolsetRegistryAdapterTests::SendRe
 void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 {
 	using namespace UE::ModelContextProtocol::Tests;
+
+	Describe(TEXT("metatool schema discovery"), [this]
+	{
+		It(TEXT("uses schema parameters and preserves source schemas"), [this]
+		{
+			using namespace UE::ModelContextProtocol;
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bPrevious = Settings->bEnableToolSearch;
+			Settings->bEnableToolSearch = true;
+			OnToolSearchEnabledChanged().Broadcast();
+			ON_SCOPE_EXIT { Settings->bEnableToolSearch = bPrevious; OnToolSearchEnabledChanged().Broadcast(); };
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			if (!TestNotNull(TEXT("registry exists"), Registry))
+			{
+				return;
+			}
+			const TSharedRef<FOutputContractTestToolset> Toolset = MakeShared<FOutputContractTestToolset>();
+			Toolset->OutputSchema = MakeReturnValueOutputSchema(MakeStringSchema());
+			if (!TestTrue(TEXT("toolset registers"), Registry->RegisterToolset(Toolset)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { Registry->UnregisterToolset(Toolset); };
+			const TSharedPtr<IModelContextProtocolTool> Tool = IModelContextProtocolModule::GetChecked().FindTool(DescribeToolsetsName);
+			if (!TestTrue(TEXT("describe_toolsets exists"), Tool.IsValid()))
+			{
+				return;
+			}
+			const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
+			Arguments->SetArrayField(TEXT("toolset_names"), {MakeShared<FJsonValueString>(Toolset->GetToolsetName())});
+			for (const int32 IncludeSchemasOption : {-1, 0, 1, 0, -1})
+			{
+				Arguments->RemoveField(TEXT("include_schemas"));
+				if (IncludeSchemasOption >= 0)
+				{
+					Arguments->SetBoolField(TEXT("include_schemas"), IncludeSchemasOption == 1);
+				}
+				const TArray<TSharedPtr<FJsonObject>> Blocks = ContentBlocksOfType(Tool->Run(Arguments).JsonObject, TEXT("text"));
+				if (!TestEqual(TEXT("one text response"), Blocks.Num(), 1))
+				{
+					return;
+				}
+				const TSharedPtr<FJsonObject> Answer = ParseObject(Blocks[0]->GetStringField(TEXT("text")));
+				const TSharedPtr<FJsonObject> Schema = DescribedToolsetOf(Answer, Toolset->GetToolsetName());
+				if (!TestTrue(TEXT("toolset remains available"), Schema.IsValid()))
+				{
+					return;
+				}
+				const TSharedPtr<FJsonObject> Descriptor = Schema->GetArrayField(TEXT("tools"))[0]->AsObject();
+				const bool bExpected = IncludeSchemasOption == 1;
+				TestEqual(TEXT("input schema follows the current request"), Descriptor->HasField(TEXT("inputSchema")), bExpected);
+				TestEqual(TEXT("output schema follows the current request"), Descriptor->HasField(TEXT("outputSchema")), bExpected);
+				TestEqual(TEXT("description is preserved"), Descriptor->GetStringField(TEXT("description")), Toolset->GetToolsetDescription());
+				TestTrue(TEXT("annotations are preserved"), Descriptor->HasField(TEXT("annotations")));
+			}
+			const TSharedPtr<FJsonObject> Source = Toolset->GetJsonSchema().GetJsonObject()->GetArrayField(TEXT("tools"))[0]->AsObject();
+			TestTrue(TEXT("shared input schema remains"), Source->HasField(TEXT("inputSchema")));
+			TestTrue(TEXT("shared output schema remains"), Source->GetObjectField(TEXT("outputSchema")) == Toolset->OutputSchema);
+			TestTrue(TEXT("raw output schema keeps returnValue"), Toolset->OutputSchema->GetObjectField(TEXT("properties"))->HasField(TEXT("returnValue")));
+		});
+
+		It(TEXT("rejects non-Boolean schema overrides"), [this]
+		{
+			using namespace UE::ModelContextProtocol;
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bPrevious = Settings->bEnableToolSearch;
+			Settings->bEnableToolSearch = true;
+			OnToolSearchEnabledChanged().Broadcast();
+			ON_SCOPE_EXIT { Settings->bEnableToolSearch = bPrevious; OnToolSearchEnabledChanged().Broadcast(); };
+			const TSharedPtr<IModelContextProtocolTool> Tool = IModelContextProtocolModule::GetChecked().FindTool(DescribeToolsetsName);
+			if (!TestTrue(TEXT("describe_toolsets exists"), Tool.IsValid()))
+			{
+				return;
+			}
+			for (const TCHAR* Json : {TEXT("null"), TEXT("0"), TEXT("1"), TEXT("\"true\""), TEXT("[]"), TEXT("{}")})
+			{
+				const TSharedPtr<FJsonObject> Arguments = ParseObject(FString::Printf(TEXT("{\"toolset_names\":[\"unknown\"],\"include_schemas\":%s}"), Json));
+				TestTrue(FString::Printf(TEXT("rejects %s"), Json), Tool->Run(Arguments).JsonObject->GetBoolField(TEXT("isError")));
+			}
+		});
+
+		It(TEXT("describes toolset batches with one schema read per unique name"), [this]
+		{
+			using namespace UE::ModelContextProtocol;
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bPrevious = Settings->bEnableToolSearch;
+			Settings->bEnableToolSearch = true;
+			OnToolSearchEnabledChanged().Broadcast();
+			ON_SCOPE_EXIT { Settings->bEnableToolSearch = bPrevious; OnToolSearchEnabledChanged().Broadcast(); };
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			if (!TestNotNull(TEXT("registry exists"), Registry))
+			{
+				return;
+			}
+			const TSharedRef<FOutputContractTestToolset> First = MakeShared<FOutputContractTestToolset>();
+			const TSharedRef<FOutputContractTestToolset> Second = MakeShared<FOutputContractTestToolset>();
+			Second->Name = TEXT("McpOtherBatchTest");
+			if (!TestTrue(TEXT("first toolset registers"), Registry->RegisterToolset(First)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { Registry->UnregisterToolset(First); };
+			if (!TestTrue(TEXT("second toolset registers"), Registry->RegisterToolset(Second)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { Registry->UnregisterToolset(Second); };
+			const TSharedPtr<IModelContextProtocolTool> Tool = IModelContextProtocolModule::GetChecked().FindTool(DescribeToolsetsName);
+			if (!TestTrue(TEXT("describe_toolsets exists"), Tool.IsValid()))
+			{
+				return;
+			}
+			const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
+			Arguments->SetArrayField(TEXT("toolset_names"), {MakeShared<FJsonValueString>(First->Name), MakeShared<FJsonValueString>(Second->Name), MakeShared<FJsonValueString>(First->Name), MakeShared<FJsonValueString>(TEXT("unknown"))});
+			Arguments->SetBoolField(TEXT("include_schemas"), true);
+			const int32 FirstReadsBefore = First->SchemaReadCount;
+			const int32 SecondReadsBefore = Second->SchemaReadCount;
+			const TArray<TSharedPtr<FJsonObject>> Blocks = ContentBlocksOfType(Tool->Run(Arguments).JsonObject, TEXT("text"));
+			TestEqual(TEXT("duplicate toolset reads its schema once"), First->SchemaReadCount - FirstReadsBefore, 1);
+			TestEqual(TEXT("other toolset reads its schema once"), Second->SchemaReadCount - SecondReadsBefore, 1);
+			if (!TestEqual(TEXT("one batch response"), Blocks.Num(), 1))
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject> Answer = ParseObject(Blocks[0]->GetStringField(TEXT("text")));
+			if (!TestTrue(TEXT("batch response parses"), Answer.IsValid()))
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject> Toolsets = Answer->GetObjectField(TEXT("toolsets"));
+			TestEqual(TEXT("duplicate toolset names collapse"), Toolsets->Values.Num(), 2);
+			TestTrue(TEXT("first toolset has its schema"), Toolsets->HasField(First->Name));
+			TestTrue(TEXT("second toolset has its schema"), Toolsets->HasField(Second->Name));
+			TestEqual(TEXT("unknown toolset has one individual error"), Answer->GetObjectField(TEXT("errors"))->Values.Num(), 1);
+			TestTrue(TEXT("unknown toolset error keeps its name"), Answer->GetObjectField(TEXT("errors"))->HasField(TEXT("unknown")));
+		});
+
+		It(TEXT("describes qualified and top-level tools without collisions"), [this]
+		{
+			using namespace UE::ModelContextProtocol;
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bPrevious = Settings->bEnableToolSearch;
+			Settings->bEnableToolSearch = true;
+			OnToolSearchEnabledChanged().Broadcast();
+			ON_SCOPE_EXIT { Settings->bEnableToolSearch = bPrevious; OnToolSearchEnabledChanged().Broadcast(); };
+			UE::ToolsetRegistry::FToolsetRegistry* Registry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+			if (!TestNotNull(TEXT("registry exists"), Registry))
+			{
+				return;
+			}
+			const TSharedRef<FOutputContractTestToolset> First = MakeShared<FOutputContractTestToolset>();
+			First->OutputSchema = MakeReturnValueOutputSchema(FJsonSchemaGenerator::UStructToJsonSchemaObject(FToolsetImage::StaticStruct()).ToSharedRef());
+			const FString SiblingName = First->GetToolsetName() + TEXT(".Sibling");
+			const TSharedRef<FJsonObject> Sibling = MakeShared<FJsonObject>();
+			Sibling->SetStringField(TEXT("name"), SiblingName);
+			Sibling->SetObjectField(TEXT("inputSchema"), MakeShared<FJsonObject>());
+			First->AdditionalTools.Add(MakeShared<FJsonValueObject>(Sibling));
+			const TSharedRef<FOutputContractTestToolset> Second = MakeShared<FOutputContractTestToolset>();
+			Second->Name = TEXT("McpOtherDiscoveryTest");
+			Second->bBareToolName = true;
+			if (!TestTrue(TEXT("first toolset registers"), Registry->RegisterToolset(First)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { Registry->UnregisterToolset(First); };
+			if (!TestTrue(TEXT("second toolset registers"), Registry->RegisterToolset(Second)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { if (Registry->Find(Second->GetToolsetName()).IsValid()) { Registry->UnregisterToolset(Second); } };
+			const TSharedPtr<IModelContextProtocolTool> Tool = IModelContextProtocolModule::GetChecked().FindTool(DescribeToolsName);
+			if (!TestTrue(TEXT("describe_tools exists"), Tool.IsValid()))
+			{
+				return;
+			}
+			const TSharedRef<FMockModelContextProtocolTool> TopLevel = MakeShared<FMockModelContextProtocolTool>();
+			TopLevel->Name = TEXT("Native.Result");
+			TopLevel->OutputSchema = MakeShared<FJsonObject>();
+			TopLevel->OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
+			if (!TestTrue(TEXT("top-level tool registers"), IModelContextProtocolModule::GetChecked().AddTool(TopLevel)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { IModelContextProtocolModule::GetChecked().RemoveTool(TopLevel); };
+			const FString FirstName = First->GetToolsetName() + TEXT(".Result");
+			const FString SecondName = Second->GetToolsetName() + TEXT(".Result");
+			const TSharedRef<FMockModelContextProtocolTool> CollidingNative = MakeShared<FMockModelContextProtocolTool>();
+			CollidingNative->Name = FirstName;
+			CollidingNative->InputSchema = MakeShared<FJsonObject>();
+			CollidingNative->InputSchema->SetStringField(TEXT("type"), TEXT("string"));
+			if (!TestTrue(TEXT("colliding native tool registers"), IModelContextProtocolModule::GetChecked().AddTool(CollidingNative)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { IModelContextProtocolModule::GetChecked().RemoveTool(CollidingNative); };
+			const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
+			Arguments->SetArrayField(TEXT("tool_names"), {MakeShared<FJsonValueString>(FirstName), MakeShared<FJsonValueString>(SiblingName), MakeShared<FJsonValueString>(SecondName), MakeShared<FJsonValueString>(DescribeToolsName), MakeShared<FJsonValueString>(TopLevel->Name), MakeShared<FJsonValueString>(FirstName), MakeShared<FJsonValueString>(TEXT("unknown")), MakeShared<FJsonValueString>(First->GetToolsetName() + TEXT(".Missing"))});
+			FModelContextProtocolServer Server;
+			const FString SessionId = TEXT("describe-tools-session");
+			FServerAccessor::AddInitializedSession(Server, SessionId);
+			const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
+			Parameters->SetStringField(TEXT("name"), DescribeToolsName);
+			Parameters->SetObjectField(TEXT("arguments"), Arguments);
+			const int32 FirstReadsBefore = First->SchemaReadCount;
+			const int32 SecondReadsBefore = Second->SchemaReadCount;
+			const TArray<TSharedPtr<FJsonObject>> Blocks = ContentBlocksOfType(SendRequest(Server, SessionId, TEXT("tools/call"), Parameters), TEXT("text"));
+			TestEqual(TEXT("multiple tools and duplicates read their toolset schema once"), First->SchemaReadCount - FirstReadsBefore, 1);
+			TestEqual(TEXT("other toolset schema is read once"), Second->SchemaReadCount - SecondReadsBefore, 1);
+			if (!TestEqual(TEXT("one text response"), Blocks.Num(), 1))
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject> Answer = ParseObject(Blocks[0]->GetStringField(TEXT("text")));
+			if (!TestTrue(TEXT("response parses"), Answer.IsValid()))
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject> Tools = Answer->GetObjectField(TEXT("tools"));
+			TestEqual(TEXT("duplicate names collapse"), Tools->Values.Num(), 5);
+			TestTrue(TEXT("another tool from the same toolset resolves"), Tools->HasField(SiblingName));
+			TestEqual(TEXT("unknown names have individual errors"), Answer->GetObjectField(TEXT("errors"))->Values.Num(), 2);
+			if (!TestTrue(TEXT("both qualified names resolve"), Tools->HasField(FirstName) && Tools->HasField(SecondName)))
+			{
+				return;
+			}
+			TestEqual(TEXT("bare schema name becomes qualified"), Tools->GetObjectField(SecondName)->GetStringField(TEXT("name")), SecondName);
+			const TSharedPtr<FJsonObject> Descriptor = Tools->GetObjectField(FirstName);
+			TestTrue(TEXT("input schema exists"), Descriptor->HasField(TEXT("inputSchema")));
+			TestEqual(TEXT("qualified toolset schema takes precedence over a native name collision"), Descriptor->GetObjectField(TEXT("inputSchema"))->GetStringField(TEXT("type")), TEXT("object"));
+			const TSharedPtr<FJsonObject> ProjectedImage = Descriptor->GetObjectField(TEXT("outputSchema"))->GetObjectField(TEXT("properties"))->GetObjectField(TEXT("returnValue"));
+			const TArray<TSharedPtr<FJsonValue>>* ProjectedTypes = nullptr;
+			if (TestTrue(TEXT("image output uses MCP schema projection"), ProjectedImage->TryGetArrayField(TEXT("type"), ProjectedTypes) && ProjectedTypes->Num() == 2))
+			{
+				TestEqual(TEXT("image output accepts a URI"), (*ProjectedTypes)[0]->AsString(), TEXT("string"));
+				TestEqual(TEXT("image output accepts null"), (*ProjectedTypes)[1]->AsString(), TEXT("null"));
+			}
+			TestTrue(TEXT("read annotation becomes readOnlyHint"), Descriptor->GetObjectField(TEXT("annotations"))->GetBoolField(TEXT("readOnlyHint")));
+			const FString MixedCaseName = FirstName.ToLower();
+			const TSharedRef<FJsonObject> MixedCaseArguments = MakeShared<FJsonObject>();
+			MixedCaseArguments->SetArrayField(TEXT("tool_names"), {MakeShared<FJsonValueString>(MixedCaseName)});
+			const TArray<TSharedPtr<FJsonObject>> MixedCaseBlocks = ContentBlocksOfType(Tool->Run(MixedCaseArguments).JsonObject, TEXT("text"));
+			if (TestEqual(TEXT("mixed-case request returns one text response"), MixedCaseBlocks.Num(), 1))
+			{
+				const TSharedPtr<FJsonObject> MixedCaseAnswer = ParseObject(MixedCaseBlocks[0]->GetStringField(TEXT("text")));
+				if (TestTrue(TEXT("mixed-case response parses"), MixedCaseAnswer.IsValid()))
+				{
+					const TSharedPtr<FJsonObject> MixedCaseTools = MixedCaseAnswer->GetObjectField(TEXT("tools"));
+					if (TestEqual(TEXT("mixed-case request resolves one tool"), MixedCaseTools->Values.Num(), 1))
+					{
+						TestTrue(TEXT("response key preserves request casing"), MixedCaseTools->Values.CreateConstIterator().Key().ToView().Equals(FStringView(MixedCaseName), ESearchCase::CaseSensitive));
+						TestTrue(TEXT("descriptor name preserves canonical casing"), MixedCaseTools->GetObjectField(MixedCaseName)->GetStringField(TEXT("name")).Equals(FirstName, ESearchCase::CaseSensitive));
+					}
+				}
+			}
+			TestTrue(TEXT("top-level schema exists"), Tools->GetObjectField(DescribeToolsName)->HasField(TEXT("inputSchema")));
+			TestTrue(TEXT("top-level annotations exist"), Tools->GetObjectField(DescribeToolsName)->GetObjectField(TEXT("annotations"))->GetBoolField(TEXT("readOnlyHint")));
+			TestTrue(TEXT("top-level input schema is preserved"), Tools->GetObjectField(TopLevel->Name)->GetObjectField(TEXT("inputSchema"))->GetStringField(TEXT("type")) == TEXT("object"));
+			TestTrue(TEXT("top-level output schema is preserved"), Tools->GetObjectField(TopLevel->Name)->GetObjectField(TEXT("outputSchema"))->GetStringField(TEXT("type")) == TEXT("object"));
+			TopLevel->InputSchema->SetObjectField(TEXT("cycle"), TopLevel->InputSchema);
+			ON_SCOPE_EXIT { TopLevel->InputSchema->RemoveField(TEXT("cycle")); };
+			const TArray<TSharedPtr<FJsonObject>> UnsafeBlocks = ContentBlocksOfType(Tool->Run(Arguments).JsonObject, TEXT("text"));
+			if (!TestEqual(TEXT("unsafe descriptor returns one text response"), UnsafeBlocks.Num(), 1))
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject> UnsafeAnswer = ParseObject(UnsafeBlocks[0]->GetStringField(TEXT("text")));
+			if (!TestTrue(TEXT("unsafe descriptor response parses"), UnsafeAnswer.IsValid()))
+			{
+				return;
+			}
+			TestTrue(TEXT("unsafe top-level schema has an individual error"), UnsafeAnswer->GetObjectField(TEXT("errors"))->HasField(TopLevel->Name));
+			TestTrue(TEXT("valid batch entries survive an unsafe schema"), UnsafeAnswer->GetObjectField(TEXT("tools"))->HasField(FirstName));
+			TopLevel->InputSchema->RemoveField(TEXT("cycle"));
+			const TSharedRef<FJsonObject> InvalidSibling = MakeShared<FJsonObject>();
+			InvalidSibling->SetStringField(TEXT("name"), First->GetToolsetName() + TEXT(".Invalid"));
+			InvalidSibling->SetObjectField(TEXT("inputSchema"), InvalidSibling);
+			ON_SCOPE_EXIT { InvalidSibling->RemoveField(TEXT("inputSchema")); };
+			First->AdditionalTools.Add(MakeShared<FJsonValueObject>(InvalidSibling));
+			const TArray<TSharedPtr<FJsonObject>> SiblingBlocks = ContentBlocksOfType(Tool->Run(Arguments).JsonObject, TEXT("text"));
+			if (!TestEqual(TEXT("invalid sibling returns one text response"), SiblingBlocks.Num(), 1))
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject> SiblingAnswer = ParseObject(SiblingBlocks[0]->GetStringField(TEXT("text")));
+			if (!TestTrue(TEXT("invalid sibling response parses"), SiblingAnswer.IsValid()))
+			{
+				return;
+			}
+			TestTrue(TEXT("valid tool survives an invalid sibling schema"), SiblingAnswer->GetObjectField(TEXT("tools"))->HasField(FirstName));
+			First->SetNameFilters({FirstName}, {});
+			const TArray<TSharedPtr<FJsonObject>> DisabledBlocks = ContentBlocksOfType(Tool->Run(Arguments).JsonObject, TEXT("text"));
+			if (!TestEqual(TEXT("disabled tool returns one text response"), DisabledBlocks.Num(), 1))
+			{
+				return;
+			}
+			const TSharedPtr<FJsonObject> DisabledAnswer = ParseObject(DisabledBlocks[0]->GetStringField(TEXT("text")));
+			if (!TestTrue(TEXT("disabled tool response parses"), DisabledAnswer.IsValid()))
+			{
+				return;
+			}
+			TestTrue(TEXT("disabled tool cannot resolve to a colliding native tool"), DisabledAnswer->GetObjectField(TEXT("errors"))->HasField(FirstName));
+			TestFalse(TEXT("disabled tool has no descriptor"), DisabledAnswer->GetObjectField(TEXT("tools"))->HasField(FirstName));
+			First->SetNameFilters({}, {});
+			First->AdditionalTools.Reset();
+			InvalidSibling->RemoveField(TEXT("inputSchema"));
+			Registry->UnregisterToolset(Second);
+			const TSharedPtr<IModelContextProtocolTool> RefreshedTool = IModelContextProtocolModule::GetChecked().FindTool(DescribeToolsName);
+			if (!TestTrue(TEXT("refresh keeps describe_tools"), RefreshedTool.IsValid()))
+			{
+				return;
+			}
+			const TArray<TSharedPtr<FJsonObject>> RefreshedBlocks = ContentBlocksOfType(RefreshedTool->Run(Arguments).JsonObject, TEXT("text"));
+			if (!TestEqual(TEXT("refresh returns one text response"), RefreshedBlocks.Num(), 1))
+			{
+				return;
+			}
+			TestTrue(TEXT("removed toolset becomes unavailable"), ParseObject(RefreshedBlocks[0]->GetStringField(TEXT("text")))->GetObjectField(TEXT("errors"))->HasField(SecondName));
+			TestFalse(TEXT("source annotations remain unchanged"), First->GetJsonSchema().GetJsonObject()->GetArrayField(TEXT("tools"))[0]->AsObject()->GetObjectField(TEXT("annotations"))->HasField(TEXT("readOnlyHint")));
+		});
+
+		It(TEXT("rejects malformed tool name batches without coercion"), [this]
+		{
+			using namespace UE::ModelContextProtocol;
+			UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
+			const bool bPrevious = Settings->bEnableToolSearch;
+			Settings->bEnableToolSearch = true;
+			OnToolSearchEnabledChanged().Broadcast();
+			ON_SCOPE_EXIT { Settings->bEnableToolSearch = bPrevious; OnToolSearchEnabledChanged().Broadcast(); };
+			const TSharedPtr<IModelContextProtocolTool> Tool = IModelContextProtocolModule::GetChecked().FindTool(DescribeToolsName);
+			if (!TestTrue(TEXT("describe_tools exists"), Tool.IsValid()))
+			{
+				return;
+			}
+			TestTrue(TEXT("null parameters fail"), Tool->Run(nullptr).JsonObject->GetBoolField(TEXT("isError")));
+			for (const TCHAR* Json : {TEXT("{}"), TEXT("{\"tool_names\":null}"), TEXT("{\"tool_names\":[]}"), TEXT("{\"tool_names\":\"describe_tools\"}"), TEXT("{\"tool_names\":[\"\"]}"), TEXT("{\"tool_names\":[0]}"), TEXT("{\"tool_names\":[true]}"), TEXT("{\"tool_names\":[null]}"), TEXT("{\"tool_names\":[{}]}"), TEXT("{\"tool_names\":[[]]}"), TEXT("{\"tool_names\":[\"describe_tools\",false]}")})
+			{
+				TestTrue(FString::Printf(TEXT("rejects %s"), Json), Tool->Run(ParseObject(Json)).JsonObject->GetBoolField(TEXT("isError")));
+			}
+		});
+	});
 
 #if !NO_LOGGING
 	It(TEXT("escapes producer controls in media diagnostics"), [this]
@@ -650,6 +1003,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 				{
 					const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
 					Arguments->SetArrayField(TEXT("toolset_names"), { MakeShared<FJsonValueString>(Toolset->GetToolsetName()) });
+					Arguments->SetBoolField(TEXT("include_schemas"), true);
 					const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
 					Parameters->SetStringField(TEXT("name"), TEXT("describe_toolsets"));
 					Parameters->SetObjectField(TEXT("arguments"), Arguments);
@@ -741,6 +1095,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 			FServerAccessor::AddInitializedSession(Server, SessionId);
 			const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
 			Arguments->SetArrayField(TEXT("toolset_names"), { MakeShared<FJsonValueString>(Toolset->GetToolsetName()) });
+			Arguments->SetBoolField(TEXT("include_schemas"), true);
 			const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
 			Parameters->SetStringField(TEXT("name"), TEXT("describe_toolsets"));
 			Parameters->SetObjectField(TEXT("arguments"), Arguments);
@@ -986,6 +1341,7 @@ void FModelContextProtocolToolsetRegistryAdapterTests::Define()
 					{
 						const TSharedRef<FJsonObject> Arguments = MakeShared<FJsonObject>();
 						Arguments->SetArrayField(TEXT("toolset_names"), { MakeShared<FJsonValueString>(Toolset->GetToolsetName()) });
+						Arguments->SetBoolField(TEXT("include_schemas"), true);
 						const TSharedRef<FJsonObject> Parameters = MakeShared<FJsonObject>();
 						Parameters->SetStringField(TEXT("name"), TEXT("describe_toolsets"));
 						Parameters->SetObjectField(TEXT("arguments"), Arguments);
