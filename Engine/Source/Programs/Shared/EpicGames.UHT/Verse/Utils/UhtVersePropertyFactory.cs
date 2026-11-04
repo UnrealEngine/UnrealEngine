@@ -85,22 +85,9 @@ static class UhtVersePropertyFactory
 	/// <param name="type">Verse type expression</param>
 	/// <param name="outerType">Verse definition containing the type.</param>
 	/// <param name="contextType">Verse definition containing the type.  Used for messages and to resolve type names.</param>
-	/// <returns>The property, or null if the type isn't supported.  Errors are logged against the outerType.</returns>
-	public static UhtVerseProperty? CreateProperty(IUhtReadOnlyVerseSymbolTable verseSymbolTable, UhtVerseExpression type, UhtVerseType outerType, UhtVerseType contextType)
-	{
-		return CreateProperty(verseSymbolTable, type, outerType, contextType, []);
-	}
-
-	/// <summary>
-	/// Create a property from a Verse type expression
-	/// </summary>
-	/// <param name="verseSymbolTable">Verse symbol table</param>
-	/// <param name="type">Verse type expression</param>
-	/// <param name="outerType">Verse definition containing the type.</param>
-	/// <param name="contextType">Verse definition containing the type.  Used for messages and to resolve type names.</param>
 	/// <param name="resolvingAliases">Type aliases currently being resolved, used to detect aliases that refer to themselves</param>
 	/// <returns>The property, or null if the type isn't supported.  Errors are logged against the outerType.</returns>
-	private static UhtVerseProperty? CreateProperty(IUhtReadOnlyVerseSymbolTable verseSymbolTable, UhtVerseExpression type, UhtVerseType outerType, UhtVerseType contextType, HashSet<UhtVerseTypeAlias> resolvingAliases)
+	public static UhtVerseProperty? CreateProperty(IUhtReadOnlyVerseSymbolTable verseSymbolTable, UhtVerseExpression type, UhtVerseType outerType, UhtVerseType contextType, HashSet<UhtVerseTypeAlias>? resolvingAliases = null)
 	{
 		try
 		{
@@ -114,7 +101,7 @@ static class UhtVersePropertyFactory
 		}
 	}
 
-	private sealed class TypeParser(UhtVerseExpression type, IUhtReadOnlyVerseSymbolTable verseSymbolTable, UhtVerseType outerType, UhtVerseType contextType, HashSet<UhtVerseTypeAlias> resolvingAliases)
+	private sealed class TypeParser(UhtVerseExpression type, IUhtReadOnlyVerseSymbolTable verseSymbolTable, UhtVerseType outerType, UhtVerseType contextType, HashSet<UhtVerseTypeAlias>? resolvingAliases)
 	{
 		private readonly UhtVerseTokenBufferReader _tokenReader = new(outerType, type.Text.Memory);
 
@@ -656,6 +643,7 @@ static class UhtVersePropertyFactory
 		/// <exception cref="UhtException">Thrown if the alias refers to itself</exception>
 		private UhtVerseProperty? CreateAliasProperty(UhtVerseTypeAlias typeAlias, UhtVerseToken token)
 		{
+			resolvingAliases ??= [];
 			if (!resolvingAliases.Add(typeAlias))
 			{
 				throw Error(token, $"the type alias \"{typeAlias.Name}\" refers to itself");
