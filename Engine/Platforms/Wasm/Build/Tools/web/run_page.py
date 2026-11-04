@@ -48,7 +48,8 @@ import markers as M  # noqa: E402
 CHROME = os.environ.get("PROBE_CHROME") or (r"C:\Program Files\Google\Chrome\Application\chrome.exe" if os.name == "nt"
                                             else "/usr/bin/google-chrome")
 # w169 (B2 memory): one page-side memory sample. performance.memory is the main thread's JS heap; the wasm memory is the
-# module's buffer when the build exports HEAP8 (else the game's HEAP_PEAK line); measureUserAgentSpecificMemory (cross-origin isolated pages only; Chrome measures it at the next GC unless
+# module's buffer when the build exports HEAP8, else the memory WASM_MEMORY_JS saw the page create (no export or link flag
+# needed), else the game's HEAP_PEAK line; measureUserAgentSpecificMemory (cross-origin isolated pages only; Chrome measures it at the next GC unless
 # --enable-blink-features=ForceEagerMeasureMemory) resolves later, so each sample starts one and reports the last result.
 MEM_JS = """() => {
   const m = performance.memory || {};
@@ -58,7 +59,9 @@ MEM_JS = """() => {
   const plain = (name) => { const d = Object.getOwnPropertyDescriptor(mod, name); return d && 'value' in d ? d.value : null; };
   const heap = plain('HEAP8'), memory = plain('wasmMemory');
   const buf = (heap && heap.buffer) || (memory && memory.buffer);
-  const out = {js_used: m.usedJSHeapSize ?? null, js_total: m.totalJSHeapSize ?? null, wasm: buf ? buf.byteLength : null,
+  const seen = (window.__harnessWasmMemories || []).map(w => w.buffer.byteLength);
+  const out = {js_used: m.usedJSHeapSize ?? null, js_total: m.totalJSHeapSize ?? null,
+               wasm: buf ? buf.byteLength : (seen.length ? Math.max(...seen) : null),
                ua: window.__harnessUaMemory || null};
   if (window.crossOriginIsolated && performance.measureUserAgentSpecificMemory && !window.__harnessUaPending) {
     window.__harnessUaPending = true;
@@ -71,6 +74,22 @@ MEM_JS = """() => {
   }
   return out;
 }"""
+# Init script for --mem-every: keep every WebAssembly.Memory the page makes (a threaded build creates its shared memory in
+# JS) or gets from an instance's exports, so MEM_JS can read the linear memory's size without the build exporting HEAP8 or
+# wasmMemory. A Proxy keeps instanceof and the prototype; the module itself is not changed.
+WASM_MEMORY_JS = """(() => {
+  const W = window.WebAssembly;
+  if (!W || window.__harnessWasmMemories) return;
+  const seen = window.__harnessWasmMemories = [];
+  const keep = (m) => { if (m instanceof W.Memory && !seen.includes(m)) seen.push(m); return m; };
+  const fromInstance = (r) => { const i = r && (r.instance || r); try { keep(i && i.exports && i.exports.memory); } catch (e) {} return r; };
+  W.Memory = new Proxy(W.Memory, {construct: (t, a, n) => keep(Reflect.construct(t, a, n))});
+  W.Instance = new Proxy(W.Instance, {construct: (t, a, n) => fromInstance(Reflect.construct(t, a, n))});
+  for (const name of ['instantiate', 'instantiateStreaming']) {
+    const f = W[name];
+    if (f) W[name] = function (...a) { return f.apply(this, a).then(fromInstance); };
+  }
+})();"""
 MARKER = M.LIVE  # UE_RUN READY/DONE/ERROR/BOOT and the legacy and page lines the run loop acts on
 DONE_KINDS = ("UE_RUN DONE", "HARNESS EXIT")
 READY_KINDS = ("UE_RUN READY", "HARNESS READY", "LOADING_READY", "FNAD_INTERACTIVE")
@@ -414,6 +433,8 @@ def main(argv=None) -> int:
                                  f"{{get: () => {int(args.hardware_concurrency)}}});")
         if args.pad_id:
             page.add_init_script(f"({FAKE_PAD_JS})({json.dumps(args.pad_id)})")
+        if args.mem_every:
+            page.add_init_script(WASM_MEMORY_JS)
         page.on("console", on_console)
         def on_page_error(error):
             console_lines.append(f"[pageerror] {error} {getattr(error, 'stack', '')}")
