@@ -1490,6 +1490,9 @@ void FAdaptiveStreamingPlayer::InternalHandleOnce()
 			PlaybackState.SetPlayPosition(ClampTimeToCurrentRange(FTimeValue::GetPositiveInfinity(), false, true));
 		}
 
+		// Pump output handlers periodically.
+		PumpOutputHandlers();
+
 		// Handle state changes to match the user request.
 		HandlePlayStateChanges();
 		// Update diag buffers.
@@ -1818,6 +1821,13 @@ void FAdaptiveStreamingPlayer::HandleOnce()
 {
 	SCOPE_CYCLE_COUNTER(STAT_ElectraPlayer_AdaptiveWorker);
 	CSV_SCOPED_TIMING_STAT(ElectraPlayer, AdaptiveStreamingPlayer_Worker);
+
+	if (WorkerThread.bPumpOutputHandlers)
+	{
+		WorkerThread.bPumpOutputHandlers = false;
+		PumpOutputHandlers();
+		return;
+	}
 
 	if (!InternalHandleThreadMessages())
 	{
@@ -2489,8 +2499,6 @@ void FAdaptiveStreamingPlayer::HandleDeselectedBuffers()
  */
 void FAdaptiveStreamingPlayer::HandleNewOutputData()
 {
-	int64 timeNow = MEDIAutcTime::CurrentMSec();
-
 	// Are we currently pre-rolling the media pipeline?
 	if (PipelineState == EPipelineState::ePipeline_Prerolling)
 	{
@@ -2581,6 +2589,18 @@ void FAdaptiveStreamingPlayer::HandleNewOutputData()
 	}
 }
 
+
+void FAdaptiveStreamingPlayer::PumpOutputHandlers()
+{
+	if (VideoOutput.OutputHandler)
+	{
+		VideoOutput.OutputHandler->PeriodicHandle();
+	}
+	if (AudioOutput.OutputHandler)
+	{
+		AudioOutput.OutputHandler->PeriodicHandle();
+	}
+}
 
 
 void FAdaptiveStreamingPlayer::InternalHandlePendingStartRequest(const FTimeValue& CurrentTime)

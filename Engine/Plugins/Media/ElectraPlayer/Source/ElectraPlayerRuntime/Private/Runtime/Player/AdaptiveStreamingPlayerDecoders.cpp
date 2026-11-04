@@ -503,6 +503,7 @@ void FAdaptiveStreamingPlayer::VideoDecoderOutputReady(const IDecoderOutputBuffe
 		VideoBufferStats.UpdateStalledDuration(0);
 	}
 	DiagnosticsCriticalSection.Unlock();
+	WorkerThread.PumpOutputHandlers();
 }
 
 
@@ -533,6 +534,7 @@ void FAdaptiveStreamingPlayer::AudioDecoderOutputReady(const IDecoderOutputBuffe
 		AudioBufferStats.UpdateStalledDuration(0);
 	}
 	DiagnosticsCriticalSection.Unlock();
+	WorkerThread.PumpOutputHandlers();
 }
 
 

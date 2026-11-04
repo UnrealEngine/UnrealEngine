@@ -304,7 +304,6 @@ namespace Electra
 
 	void FOutputHandlerAudio::ClosePool()
 	{
-		ensure(PendingOutputSamples.IsEmpty());
 		NumOutputSamples = 0;
 		PoolProperties.Clear();
 	}
@@ -322,12 +321,16 @@ namespace Electra
 	void FOutputHandlerAudio::StartOutput()
 	{
 		bSendOutput = true;
-		SendPendingSamples();
 	}
 
 	void FOutputHandlerAudio::StopOutput()
 	{
 		bSendOutput = false;
+	}
+
+	void FOutputHandlerAudio::PeriodicHandle()
+	{
+		SendPendingSamples();
 	}
 
 	void FOutputHandlerAudio::SetProtectionLevel(EProtectionLevel InProtectionLevel)
@@ -458,8 +461,6 @@ namespace Electra
 				PendingOutputSamples.Emplace(MoveTemp(ps));
 				PendingOutputSamplesLock.Unlock();
 			}
-
-			SendPendingSamples();
 		}
 	}
 
@@ -539,11 +540,6 @@ namespace Electra
 		{
 			LoopTracker.UpdateCommittedLoopSample(SampleTime.GetValue(), true);
 		}
-
-		// Send any new pending samples, "pumping" the output as much as possible to avoid
-		// getting stuck with all pending samples due to `CanReceiveOutputSample()` returning
-		// 'false' and thus no call to `ReturnOutputSample()` being made.
-		SendPendingSamples();
 	}
 
 
@@ -978,7 +974,6 @@ namespace Electra
 								FSampleBlockInfo si = SampleBlockInfos[0];
 								SampleBlockInfos.RemoveAt(0);
 								NewSample->SetParameters(si.SampleRate, si.Timestamp, si.Duration);
-//UE_LOGF(LogTemp, Log, "%lld (%lld): %u -> %u", (long long int)si.Timestamp.GetTime().GetTicks(), (long long int)si.Duration.GetTicks(), si.NumFrames, NumCurrentFrames);
 								PullOutput(NewSample, NumCurrentFrames);
 								OutProcessedSamples.Emplace(MoveTemp(NewSample));
 								bGotSample = true;
@@ -1025,7 +1020,6 @@ namespace Electra
 							FSampleBlockInfo si = SampleBlockInfos[0];
 							SampleBlockInfos.RemoveAt(0);
 							NewSample->SetParameters(si.SampleRate, si.Timestamp, si.Duration);
-//UE_LOGF(LogTemp, Log, "%lld (%lld): %u -> %u", (long long int)si.Timestamp.GetTime().GetTicks(), (long long int)si.Duration.GetTicks(), si.NumFrames, NumCurrentFrames);
 							PullOutput(NewSample, NumCurrentFrames);
 							OutProcessedSamples.Emplace(MoveTemp(NewSample));
 							break;

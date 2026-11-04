@@ -51,6 +51,8 @@ namespace Electra
 		virtual void StopOutput() = 0;
 		virtual void Flush() = 0;
 
+		virtual void PeriodicHandle() = 0;
+
 		enum class EProtectionLevel
 		{
 			Off,
@@ -219,6 +221,8 @@ namespace Electra
 		void StopOutput() override;
 		void Flush() override;
 
+		void PeriodicHandle() override;
+
 		void SetProtectionLevel(EProtectionLevel InProtectionLevel) override;
 
 		FTimespan GetEnqueuedSampleDuration() override;
@@ -244,7 +248,7 @@ namespace Electra
 
 	private:
 		void ReleaseSampleToPool(IElectraTextureSampleBase* InTextureSampleToReturn, uint64 InSampleID);
-		void SendAllPendingSamples();
+		void SendPendingSamples();
 		void TrackNextLoopSample(FElectraTextureSamplePtr InNextSample);
 
 		TSharedPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe> OutputTexturePool;
@@ -289,6 +293,8 @@ namespace Electra
 		void StartOutput() override;
 		void StopOutput() override;
 		void Flush() override;
+
+		void PeriodicHandle() override;
 
 		void SetProtectionLevel(EProtectionLevel InProtectionLevel) override;
 

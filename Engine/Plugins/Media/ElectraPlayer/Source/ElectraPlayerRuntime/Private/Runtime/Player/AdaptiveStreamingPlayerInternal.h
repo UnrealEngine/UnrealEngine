@@ -1850,6 +1850,12 @@ private:
 			TriggerSharedWorkerThread(MoveTemp(Msg));
 		}
 
+		void PumpOutputHandlers()
+		{
+			bPumpOutputHandlers = true;
+			TriggerSharedWorkerThread();
+		}
+
 		void TriggerSharedWorkerThread(FMessage Mesg)
 		{
 			WorkMessages.Enqueue(MoveTemp(Mesg));
@@ -1869,6 +1875,7 @@ private:
 
 		TSharedPtrTS<FAdaptiveStreamingPlayerWorkerThread>	SharedWorkerThread;
 		TQueue<FMessage, EQueueMode::Mpsc>					WorkMessages;
+		bool												bPumpOutputHandlers = false;
 	};
 
 	struct FPendingStartRequest
@@ -2257,6 +2264,7 @@ private:
 	void HandleSubtitleDecoder();
 	void HandleMetadataChanges();
 	void HandleAEMSEvents();
+	void PumpOutputHandlers();
 
 	void CheckForStreamEnd();
 

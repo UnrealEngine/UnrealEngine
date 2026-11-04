@@ -26,7 +26,6 @@ namespace Electra
 
 	void FOutputHandlerVideo::ClosePool()
 	{
-		ensure(PendingOutputSamples.IsEmpty());
 		NumOutputSamples = 0;
 		PoolProperties.Clear();
 	}
@@ -43,17 +42,17 @@ namespace Electra
 
 	void FOutputHandlerVideo::StartOutput()
 	{
-		// ReturnOutputSample() decides under this lock whether to hold a sample back. Holding it while the held back
-		// samples are sent keeps a sample returned meanwhile from being held back with nothing left to send it, or from
-		// being sent ahead of them.
-		FScopeLock lock(&PendingOutputSamplesLock);
 		bSendOutput = true;
-		SendAllPendingSamples();
 	}
 
 	void FOutputHandlerVideo::StopOutput()
 	{
 		bSendOutput = false;
+	}
+
+	void FOutputHandlerVideo::PeriodicHandle()
+	{
+		SendPendingSamples();
 	}
 
 	void FOutputHandlerVideo::SetProtectionLevel(EProtectionLevel InProtectionLevel)
@@ -194,69 +193,62 @@ namespace Electra
 			// Set our notification callback when the sample is being returned to the pool.
 			InTextureSampleToReturn->GetReleaseDelegate().BindThreadSafeSP(AsShared(), &FOutputHandlerVideo::ReleaseSampleToPool, SampleID);
 
-			// When not sending output, send the first frame anyway to get displayed when scrubbing.
-			FScopeLock lock(&PendingOutputSamplesLock);
-			bool bHoldBack = !bSendOutput && bDidSendFirst;
-			if (!bHoldBack)
-			{
-				bDidSendFirst = true;
-				// Do not pass up dummy samples. We only keep them tracked for their duration
-				// to ensure the pipeline is not running dry.
-				if (!si.bIsDummy)
-				{
-					if (ProtectionLevel != EProtectionLevel::Off)
-					{
-						InTextureSampleToReturn->SetOutputProtection(ProtectionLevel == EProtectionLevel::Full ? EMediaTextureOutputProtection::FullyBlack :
-																	 ProtectionLevel == EProtectionLevel::Static ? EMediaTextureOutputProtection::ColorBars : EMediaTextureOutputProtection::Mosaic);
-					}
-					else
-					{
-						InTextureSampleToReturn->SetOutputProtection(EMediaTextureOutputProtection::None);
-					}
-
-					TrackNextLoopSample(InTextureSampleToReturn);
-					MediaSamples->AddVideo(InTextureSampleToReturn.ToSharedRef());
-					++NumTotalSamplesAdded;
-				}
-			}
-			else
-			{
-				FPendingSample ps;
-				ps.SampleInfo = si;
-				ps.Sample = MoveTemp(InTextureSampleToReturn);
-				PendingOutputSamples.Emplace(MoveTemp(ps));
-			}
+			FPendingSample ps;
+			ps.SampleInfo = si;
+			ps.Sample = MoveTemp(InTextureSampleToReturn);
+			PendingOutputSamplesLock.Lock();
+			PendingOutputSamples.Emplace(MoveTemp(ps));
+			PendingOutputSamplesLock.Unlock();
 		}
 	}
 
-	void FOutputHandlerVideo::SendAllPendingSamples()
+	void FOutputHandlerVideo::SendPendingSamples()
 	{
 		auto MediaSamples = CurrentMediaSamples;
-		PendingOutputSamplesLock.Lock();
-		while(PendingOutputSamples.Num())
+		if (!MediaSamples.IsValid())
 		{
-			FPendingSample ps = PendingOutputSamples[0];
-			PendingOutputSamples.RemoveAt(0);
-			PendingOutputSamplesLock.Unlock();
-			if (ProtectionLevel != EProtectionLevel::Off)
+			return;
+		}
+		// When not sending output, send the first frame anyway to get displayed when scrubbing.
+		while(bSendOutput || !bDidSendFirst)
+		{
+			if (!MediaSamples->CanReceiveVideoSamples(1))
 			{
-				ps.Sample->SetOutputProtection(ProtectionLevel == EProtectionLevel::Full ? EMediaTextureOutputProtection::FullyBlack :
-											   ProtectionLevel == EProtectionLevel::Static ? EMediaTextureOutputProtection::ColorBars : EMediaTextureOutputProtection::Mosaic);
+				return;
 			}
 			else
 			{
-				ps.Sample->SetOutputProtection(EMediaTextureOutputProtection::None);
+				PendingOutputSamplesLock.Lock();
+				if (PendingOutputSamples.IsEmpty())
+				{
+					PendingOutputSamplesLock.Unlock();
+					return;
+				}
+				FPendingSample ps = PendingOutputSamples[0];
+				PendingOutputSamples.RemoveAt(0);
+				PendingOutputSamplesLock.Unlock();
+
+				// Set output protection type.
+				if (ProtectionLevel != EProtectionLevel::Off)
+				{
+					ps.Sample->SetOutputProtection(ProtectionLevel == EProtectionLevel::Full ? EMediaTextureOutputProtection::FullyBlack :
+												   ProtectionLevel == EProtectionLevel::Static ? EMediaTextureOutputProtection::ColorBars : EMediaTextureOutputProtection::Mosaic);
+				}
+				else
+				{
+					ps.Sample->SetOutputProtection(EMediaTextureOutputProtection::None);
+				}
+
+				if (!ps.SampleInfo.bIsDummy)
+				{
+					TrackNextLoopSample(ps.Sample);
+					MediaSamples->AddVideo(ps.Sample.ToSharedRef());
+					++NumTotalSamplesAdded;
+				}
+				ps.Sample.Reset();
+				bDidSendFirst = true;
 			}
-			if (MediaSamples.IsValid() && !ps.SampleInfo.bIsDummy)
-			{
-				TrackNextLoopSample(ps.Sample);
-				MediaSamples->AddVideo(ps.Sample.ToSharedRef());
-				++NumTotalSamplesAdded;
-			}
-			ps.Sample.Reset();
-			PendingOutputSamplesLock.Lock();
 		}
-		PendingOutputSamplesLock.Unlock();
 	}
 
 	void FOutputHandlerVideo::TrackNextLoopSample(FElectraTextureSamplePtr InNextSample)
