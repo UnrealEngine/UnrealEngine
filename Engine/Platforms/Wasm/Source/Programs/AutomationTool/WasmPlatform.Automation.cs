@@ -87,7 +87,52 @@ public class WasmPlatform : Platform
 	// reads ranges (49.33 -> 45.18 MB on one test stage)
 	public override string GetPlatformIoStoreCommandLine(ProjectParams Params, DeploymentContext SC)
 	{
-		return " -iostorepatchpaddingalign=0" + ScriptObjectsEmptyArgument(SC);
+		return " -iostorepatchpaddingalign=0" + ScriptObjectsEmptyArgument(SC) + ShaderHotListArguments(Params, SC);
+	}
+
+	/// <summary>Shader hot lists: the project's ShaderHotListDirectory (default Build/Wasm/ShaderHotLists) may hold a
+	/// ShaderHotList-&lt;format&gt;-&lt;platform&gt;.txt per shader format (for example ShaderHotList-SF_WEBGPU_ES3_1-SP_WEBGPU_ES3_1.txt:
+	/// one 16-digit hex shader hash per line, the shaders the game's pipelines use, as a pipeline prewarm list names them). For
+	/// each list IoStore groups that format's library shaders listed apart from unlisted (-ShaderHotList), so the reads of a
+	/// start-up touch only the listed groups; a ShaderColdContainers entry "&lt;format&gt;-&lt;platform&gt;:&lt;container&gt;" also
+	/// writes the code of the never-listed groups to that container (-ShaderColdContainer), one the page can load after
+	/// start-up. No list: the engine's grouping, as before. Only libraries inside the containers are affected (the desktop
+	/// tier's are staged loose)</summary>
+	static string ShaderHotListArguments(ProjectParams Params, DeploymentContext SC)
+	{
+		PageSettings Settings = PageSettings.Read(Params, SC);
+		string Folder = Settings.Get("ShaderHotListDirectory");
+		DirectoryReference Lists = String.IsNullOrWhiteSpace(Folder) ? DirectoryReference.Combine(SC.ProjectRoot, "Build", "Wasm", "ShaderHotLists")
+			: (Path.IsPathRooted(Folder) ? new DirectoryReference(Folder) : DirectoryReference.Combine(SC.ProjectRoot, Folder));
+		if (!DirectoryReference.Exists(Lists))
+		{
+			return "";
+		}
+		Dictionary<string, string> ColdContainers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		foreach (string Entry in Settings.GetArray("ShaderColdContainers"))
+		{
+			int Colon = Entry.LastIndexOf(':');
+			if (Colon > 0 && Colon < Entry.Length - 1)
+			{
+				ColdContainers[Entry.Substring(0, Colon).Trim()] = Entry.Substring(Colon + 1).Trim();
+			}
+			else
+			{
+				Logger.LogWarning("Wasm: ShaderColdContainers entry '{Entry}' is not <format>-<platform>:<container>; ignored", Entry);
+			}
+		}
+		StringBuilder Arguments = new StringBuilder();
+		foreach (FileReference ListFile in DirectoryReference.EnumerateFiles(Lists, "ShaderHotList-*.txt").OrderBy(x => x.FullName, StringComparer.Ordinal))
+		{
+			string Format = ListFile.GetFileNameWithoutExtension().Substring("ShaderHotList-".Length);
+			Arguments.Append($" -ShaderHotList=\"{Format}:{ListFile.FullName.Replace('\\', '/')}\"");
+			if (ColdContainers.TryGetValue(Format, out string Container))
+			{
+				Arguments.Append($" -ShaderColdContainer={Format}:{Container}");
+			}
+			Logger.LogInformation("Wasm: shader hot list {Name} for {Format}{Cold}", ListFile.GetFileName(), Format, Container != null ? ", never-listed groups to " + Container : "");
+		}
+		return Arguments.ToString();
 	}
 
 	// (1.151 MB of global.ucas on the wire:) a Shipping stage gets an empty script-object table
@@ -178,6 +223,7 @@ public class WasmPlatform : Platform
 				string GameName = SC.StageTargets.Select(x => x.Receipt.TargetName).FirstOrDefault(x => !String.IsNullOrEmpty(x)) ?? Params.ShortProjectName;
 				string Page = System.IO.File.ReadAllText(File.FullName).Replace("%UE_PROJECT%", Params.ShortProjectName).Replace("%UE_GAME%", GameName).Replace("%UE_TITLE%", System.Net.WebUtility.HtmlEncode(Title));
 				Page = Settings.ApplyToPage(Page);
+				Page = ApplyCookedTextureFeatures(Page);
 				Page = Settings.ApplyQueryArgs(Page, Params.ClientConfigsToBuild.Contains(UnrealTargetConfiguration.Shipping) || Params.ClientConfigsToBuild.Contains(UnrealTargetConfiguration.Test));
 				Page = Settings.ApplyBranding(Page, SC);
 				FileReference Generated = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Wasm", "index.html");
@@ -192,6 +238,25 @@ public class WasmPlatform : Platform
 		// Per-tier delivery
 		StageDesktopTierLoose(Params, SC);
 		StagePipelineLists(Params, SC);
+	}
+
+	/// <summary>The WebGPU features the cooked textures need, for the page's compatibility check (ue-texture-formats, from
+	/// RequiredTextureFeatures); a cook flavor with another texture set names its own</summary>
+	protected virtual string CookedTextureFeatures(string Configured)
+	{
+		return Configured;
+	}
+
+	string ApplyCookedTextureFeatures(string Page)
+	{
+		System.Text.RegularExpressions.Regex Meta = new System.Text.RegularExpressions.Regex("<meta name=\"ue-texture-formats\" content=\"([^\"]*)\">");
+		System.Text.RegularExpressions.Match Match = Meta.Match(Page);
+		if (!Match.Success)
+		{
+			return Page;
+		}
+		string Features = CookedTextureFeatures(System.Net.WebUtility.HtmlDecode(Match.Groups[1].Value));
+		return Meta.Replace(Page, ("<meta name=\"ue-texture-formats\" content=\"" + System.Net.WebUtility.HtmlEncode(Features) + "\">").Replace("$", "$$"), 1);
 	}
 
 	/// <summary>The project's pipeline prewarm lists (Build/Wasm/PipelinePrewarm/PipelinePrewarm-&lt;shader format&gt;.jsonl,
@@ -945,6 +1010,12 @@ public class WasmPlatform : Platform
 			return Config.TryGetValue(Section, Key, out int Value) ? Value : Default;
 		}
 
+		/// <summary>An array setting (+Key=... lines); empty when unset</summary>
+		public IReadOnlyList<string> GetArray(string Key)
+		{
+			return Config.GetArray(Section, Key, out List<string> Values) ? Values : new List<string>();
+		}
+
 		// setting key -> (meta name, value conversion)
 		static readonly (string Key, string Meta, Func<string, string> Convert)[] MetaKeys =
 		{
@@ -1243,5 +1314,28 @@ public class WasmPlatform : Platform
 	public override bool CanHostPlatform(UnrealTargetPlatform Platform)
 	{
 		return false;
+	}
+}
+
+/// <summary>
+/// The ASTC texture set: BuildCookRun -platform=Wasm -cookflavor=ASTC cooks the flavor Wasm_ASTC (WasmTargetPlatformControls.h)
+/// and stages it as a whole Wasm stage of its own (manifest, Brotli siblings, cache list), as LinuxPlatformArm64ASTC does for
+/// Linux. Its page asks for texture-compression-astc in place of texture-compression-bc
+/// </summary>
+public class WasmPlatformASTC : WasmPlatform
+{
+	public override TargetPlatformDescriptor GetTargetPlatformDescriptor()
+	{
+		return new TargetPlatformDescriptor(UnrealTargetPlatform.Wasm, "ASTC");
+	}
+
+	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
+	{
+		return base.GetCookPlatform(bDedicatedServer, bIsClientOnly) + "_ASTC";
+	}
+
+	protected override string CookedTextureFeatures(string Configured)
+	{
+		return Configured.Replace("texture-compression-bc", "texture-compression-astc");
 	}
 }

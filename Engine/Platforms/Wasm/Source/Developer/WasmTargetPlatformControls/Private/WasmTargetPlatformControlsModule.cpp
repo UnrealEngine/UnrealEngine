@@ -33,6 +33,9 @@ public:
 			if (Settings->GetSettings())
 			{
 				TargetPlatforms.Add(new FWasmTargetPlatformControls(Settings->GetSettings()));
+				// The ASTC cook flavor (Wasm_ASTC) after the vanilla platform, whose platform info it needs; the same settings
+				// object (a flavor keeps no settings of its own)
+				TargetPlatforms.Add(new FWasmASTCTargetPlatformControls(Settings->GetSettings()));
 			}
 		}
 	}
