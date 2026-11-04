@@ -114,7 +114,7 @@ def bounded_evaluate(page, expression: str, arg=None, timeout_s: float = 5.0):
         raise RuntimeError(result["error"])
     return result["ok"]
 
-# Init script for --mem-every: keep every WebAssembly.Memory the page makes (a threaded build creates its shared memory in
+# Init script (every run; it only keeps references): keep every WebAssembly.Memory the page makes (a threaded build creates its shared memory in
 # JS) or gets from an instance's exports, so MEM_JS can read the linear memory's size without the build exporting HEAP8 or
 # wasmMemory. A Proxy keeps instanceof and the prototype; the module itself is not changed.
 WASM_MEMORY_JS = """(() => {
@@ -479,8 +479,7 @@ def main(argv=None) -> int:
                                  f"{{get: () => {int(args.hardware_concurrency)}}});")
         if args.pad_id:
             page.add_init_script(f"({FAKE_PAD_JS})({json.dumps(args.pad_id)})")
-        if args.mem_every:
-            page.add_init_script(WASM_MEMORY_JS)
+        page.add_init_script(WASM_MEMORY_JS)
         page.on("console", on_console)
         def on_page_error(error):
             console_lines.append(f"[pageerror] {error} {getattr(error, 'stack', '')}")
@@ -503,6 +502,19 @@ def main(argv=None) -> int:
                 steps.append((float(when), action))
             steps.sort(key=lambda step: step[0])
             mem_next = loaded + args.mem_every if args.mem_every > 0 else None
+
+            def mem_sample(why: str, timeout_s: float) -> None:
+                """One page memory sample (why: every, ready or end) as a HARNESS MEM line and a mem.jsonl row."""
+                t = round(time.monotonic() - started, 3)
+                try:
+                    sample = {"t": t, "why": why, **bounded_evaluate(page, MEM_JS, None, timeout_s)}
+                except Exception as error:  # a crashed or navigating page
+                    sample = {"t": t, "why": why, "error": str(error).splitlines()[0]}
+                console_lines.append(f"[{t:9.3f}] [harness] HARNESS MEM {json.dumps(sample)}")
+                with (out / "mem.jsonl").open("a", encoding="utf-8") as f:
+                    f.write(json.dumps(sample) + "\n")
+
+            ready_sampled = False
             while state["exit"] is None and state["abort"] is None:
                 origin = anchor["t"] if args.input_anchor else loaded
                 while steps and origin is not None and time.monotonic() - origin >= steps[0][0]:
@@ -570,13 +582,11 @@ def main(argv=None) -> int:
                         console_lines.append(f"[{time.monotonic() - started:9.3f}] [harness] shot {name} failed: {error}".splitlines()[0])
                 if mem_next is not None and time.monotonic() >= mem_next:
                     mem_next = time.monotonic() + args.mem_every
-                    try:
-                        sample = {"t": round(time.monotonic() - started, 3), **bounded_evaluate(page, MEM_JS, None, max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic())))}
-                    except Exception as error:  # a crashed or navigating page
-                        sample = {"t": round(time.monotonic() - started, 3), "error": str(error).splitlines()[0]}
-                    console_lines.append(f"[{sample['t']:9.3f}] [harness] HARNESS MEM {json.dumps(sample)}")
-                    with (out / "mem.jsonl").open("a", encoding="utf-8") as f:
-                        f.write(json.dumps(sample) + "\n")
+                    mem_sample("every", max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic())))
+                elif not ready_sampled and state.get("ready_at"):
+                    # every run records the memory at READY and at its end (result.json's memory peaks), not only --mem-every runs
+                    ready_sampled = True
+                    mem_sample("ready", max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic())))
                 if state.get("stop_at") and time.monotonic() >= state["stop_at"]:
                     state["stopped"] = True
                 if state.get("stopped") and not pending_shots:
@@ -594,6 +604,10 @@ def main(argv=None) -> int:
                     console_lines.append(f"[harness] trace: {len(trace['events'])} events")
                     trace["cdp"] = None
                 page.wait_for_timeout(100)
+            # the linear memory never shrinks, so its size at the end is the run's peak; a game that exited keeps it readable
+            # (the init script holds the memory objects). Timed-out runs too: the call is bounded on the driver side, so a
+            # hung page costs at most EXEC_TIMEOUT_S and the sample records the error (result.json marks the peak partial)
+            mem_sample("end", EXEC_TIMEOUT_S)
             if args.settle_log and not timed_out:
                 # Keep the browser open until the server has sent nothing for --settle-s (at most --settle-max s), so the
                 # service worker finishes caching the late packs before a warm visit reuses this profile (T1a, a measured run:
