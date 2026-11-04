@@ -216,8 +216,8 @@ void predicts_tick_events_probe::RecordPostRun()
 
 // The probe's own world, not GWorld: with a server and a client in one process GWorld is whichever world ticked last.
 // The frame is Cadence's own counter while it runs, the one a replay rewinds and re-advances.
-// Under Variable Tick the driver's simulation frame is the physics-step stamp instead,
-// which several frames share and no replay restores.
+// Under Variable Tick the driver's simulation frame is the physics-step stamp instead, which several
+// frames can share; a replayed frame reports its own, but the Cadence frame is the one a replay rewinds by.
 void predicts_tick_events_probe::Record(EPredictsTickKind Kind)
 {
 	const UWorld* World = GetWorld();

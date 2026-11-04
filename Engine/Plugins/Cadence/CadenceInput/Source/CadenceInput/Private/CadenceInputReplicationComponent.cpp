@@ -1007,7 +1007,7 @@ void UCadenceInputReplicationComponent::ClientAcknowledgeInputs_Implementation(c
 	// survived. Every send below the server's index would be skipped as a repeat, so the client adopts the index.
 	if (SendIndex > ClientSendCounter)
 	{
-		UE_LOGF(LogCadenceInput, Warning, "[Client] Acknowledged SendIndex=%llu is ahead of the send counter %llu; adopting it", SendIndex, ClientSendCounter);
+		UE_LOGF(LogCadenceInput, Log, "[Client] Acknowledged SendIndex=%llu is ahead of the send counter %llu; adopting it", SendIndex, ClientSendCounter);
 		ClientSendCounter = SendIndex;
 
 		// The server skipped every input sent so far as a repeat. Clearing their stamps makes the next send stamp them

@@ -362,6 +362,7 @@ private:
 
 public:
 	int64 GetLastServerPredictedStateStamp() const { return LastServerPredictedStateStamp; }
+	int64 GetReplayedFrameStamp() const { return ReplayedFrameStamp; }
 
 private:
 
@@ -640,6 +641,9 @@ private:
 
 	/** True for the duration of one resimulated frame; what IsResimulatingFrame reports. */
 	bool bResimulatingFrame = false;
+
+	/** Variable frame: the stamp of the frame a replay or the alignment step is running, what the driver reports as the simulation frame in place of the live physics clock; INDEX_NONE outside one. */
+	int64 ReplayedFrameStamp = INDEX_NONE;
 
 	/** Frame of the last cadence.Debug.ForceResimInterval resim. */
 	uint64 DebugLastForcedResimFrame = 0;

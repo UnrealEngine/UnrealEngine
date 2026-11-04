@@ -1072,6 +1072,8 @@ void UCadenceSubsystem::RunPartialPredictedStep(UWorld* World, UCadenceStateCach
 	TGuardValue<uint64> FrameGuard(CadenceFrameNumber, (RewindFrame > 0) ? RewindFrame - 1 : 0);
 	TGuardValue<bool> ResimulatingGuard(bResimulatingFrame, true);
 	TGuardValue<bool> PartialGuard(bPartialStepActive, true);
+	/** The slot's stamp is where the step ends; the driver reports it as the simulation frame while the step runs. */
+	TGuardValue<int64> ReplayedStampGuard(ReplayedFrameStamp, (StepSeconds > 0.0) ? EncodeStamp(SlotStamp, SlotCarrySeconds / StepSeconds) : static_cast<int64>(INDEX_NONE));
 
 	const double HeadTimeSeconds = World->TimeSeconds;
 	const double HeadUnpausedTimeSeconds = World->UnpausedTimeSeconds;
@@ -3189,6 +3191,18 @@ void UCadenceSubsystem::ReplayGameThreadFrame(const FCadenceGameThreadReplayCont
 
 	CadenceFrameNumber = ReplayFrame;
 
+	/** The frame's own stamp under the variable frame, what the driver reports while the frame replays: the live physics clock stays at the head through a game-thread replay. */
+	int64 ReplayStamp = INDEX_NONE;
+	if (ReplayContext.bVariableFrame)
+	{
+		const double StepSeconds = GetPhysicsStepSeconds(World);
+		if (Meta != nullptr && Meta->ServerStamp > 0 && StepSeconds > 0.0)
+		{
+			ReplayStamp = EncodeStamp(Meta->ServerStamp, Meta->CarrySeconds / StepSeconds);
+		}
+	}
+	TGuardValue<int64> ReplayedStampGuard(ReplayedFrameStamp, ReplayStamp);
+
 	/** This frame again on the world's CVD game-thread track, numbered as its forward frame was: the slot's stamp under the variable frame, the server frame under fixed sub-ticks. */
 	TOptional<UE::Cadence::VD::FScopedGameThreadFrame> GameThreadTrackFrame;
 	if (UE::Cadence::VD::IsGameThreadTrackEnabled())
@@ -3196,11 +3210,7 @@ void UCadenceSubsystem::ReplayGameThreadFrame(const FCadenceGameThreadReplayCont
 		int64 TrackStamp = INDEX_NONE;
 		if (ReplayContext.bVariableFrame)
 		{
-			const double StepSeconds = GetPhysicsStepSeconds(World);
-			if (Meta != nullptr && Meta->ServerStamp > 0 && StepSeconds > 0.0)
-			{
-				TrackStamp = EncodeStamp(Meta->ServerStamp, Meta->CarrySeconds / StepSeconds);
-			}
+			TrackStamp = ReplayStamp;
 		}
 		else if (const uint64 TrackServerFrame = GetCadenceServerFrameNumber(World); TrackServerFrame > 0)
 		{
@@ -4774,6 +4784,11 @@ TOptional<uint64> FCadenceWorldTickDriver::GetSimulationFrame(const UWorld* Worl
 		/** The variable frame's shared identity is the physics frame; one less, because the predicts payload stamps the frame after this one. */
 		if (Cadence->GetFrameModel() == ECadenceFrameModel::VariableFrame)
 		{
+			/** A game-thread replay leaves the physics clock at the head: a replayed frame, or the alignment step, names its own stamp. */
+			if (Cadence->GetReplayedFrameStamp() > 0)
+			{
+				return TOptional<uint64>(static_cast<uint64>(Cadence->GetReplayedFrameStamp()) - 1);
+			}
 			/** Sub-step input, server: the payload is gathered next frame, so the instant recorded after the step is the state's own. */
 			const int64 PredictedStateStamp = Cadence->GetLastServerPredictedStateStamp();
 			if (CadenceIsSubStepInputEnabled() && World != nullptr && World->GetNetMode() != NM_Client && PredictedStateStamp > 0)
