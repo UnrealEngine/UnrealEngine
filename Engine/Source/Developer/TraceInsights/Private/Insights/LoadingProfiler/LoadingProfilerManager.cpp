@@ -269,7 +269,9 @@ bool FLoadingProfilerManager::Tick(float DeltaTime)
 
 			FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 			MessageLogModule.RegisterLogListing(GetLogListingName(), LOCTEXT("LoadingInsights", "Loading Insights"));
+#if !WITH_EDITOR
 			MessageLogModule.EnableMessageLogDisplay(true);
+#endif
 
 			if (FGlobalTabmanager::Get()->HasTabSpawner(MajorTabId))
 			{

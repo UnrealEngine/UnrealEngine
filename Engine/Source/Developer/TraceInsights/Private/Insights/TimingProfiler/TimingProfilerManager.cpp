@@ -298,9 +298,10 @@ bool FTimingProfilerManager::Tick(float DeltaTime)
 
 			FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 			MessageLogModule.RegisterLogListing(GetLogListingName(), LOCTEXT("TimingInsights", "Timing Insights"));
-			MessageLogModule.EnableMessageLogDisplay(true);
 
 #if !WITH_EDITOR
+			MessageLogModule.EnableMessageLogDisplay(true);
+
 			if (FGlobalTabmanager::Get()->HasTabSpawner(MajorTabId))
 			{
 				UE_LOGF(LogTimingProfiler, Log, "Opening the \"Timing Insights\" tab...");
