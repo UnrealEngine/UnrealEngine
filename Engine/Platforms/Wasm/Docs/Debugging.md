@@ -46,6 +46,23 @@ python Engine\Platforms\Wasm\Build\Tools\deploy\symbolize.py --symbols <stage>-D
 
 `chrome://gpu` shows whether WebGPU is on and which adapter it uses. Shader errors print the WGSL and Tint's message.
 
+## Unreal Insights
+
+Development and Debug builds stream Unreal Trace to a trace server, as desktop builds do. A page cannot open TCP, so the trace
+goes over a WebSocket to the relay, which connects to the trace server's recorder port (1981):
+
+```bat
+Engine\Binaries\Win64\UnrealTraceServer.exe fork
+python -I Engine\Platforms\Wasm\Build\Tools\web\ws_relay.py --tcp-port 1981
+```
+
+Then add `-tracehost=127.0.0.1 -trace=cpu,gpu,frame,log,bookmark` to the game's arguments (`?args=`). The address is the
+trace server's as the relay sees it (an IPv4 address); the relay is `-WebRelay=host:port`, by default the page's host on port
+8889, the same one the datagram sockets use. The session shows up in Unreal Insights' session browser. `-tracefile=<path>`
+writes the trace to the browser's file system instead. The GPU track has frames but no per-pass scopes yet; per-pass GPU
+times are in `-WebGPUTimestamps=` (above). Shipping builds have no trace. The harness does all of this with
+`webrun.py run --insights` (the stream lands in the load's `session.utrace.gz`).
+
 ## Native first
 
 Most engine problems reproduce in a Win64 build of the same project; a crash in game code is faster to find there. Web-only
