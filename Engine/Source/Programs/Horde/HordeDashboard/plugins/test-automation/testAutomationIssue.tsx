@@ -82,16 +82,21 @@ export const TestIssuesSplitPanel: React.FC<{ handler: TestDataHandler, status: 
         }
     }, []);
 
-    // the last key this panel sent to the URL, until the URL catches up
-    const emittedKeyRef = useRef<string | undefined>(undefined);
-    useEffect(() => { if (selectedIssueKey === emittedKeyRef.current) emittedKeyRef.current = undefined }, [selectedIssueKey]);
+    // the URL key at the panel's last write, stale until the URL key changes to anything
+    const staleUrlKeyRef = useRef<{ key?: string } | undefined>(undefined);
+    // runs every render: a write that leaves the URL key unchanged triggers no key-change render to settle it
+    useEffect(() => { if (staleUrlKeyRef.current && selectedIssueKey !== staleUrlKeyRef.current.key) staleUrlKeyRef.current = undefined });
+    const writeSelectedKey = useCallback((key?: string) => {
+        staleUrlKeyRef.current = { key: selectedIssueKey };
+        onSelectedIssueChange?.(key);
+    }, [onSelectedIssueChange, selectedIssueKey]);
 
     // deselecting stops any active drag too, so a background poll dismissing the issue can't leave a drag hanging
     const dismissSelection = useCallback(() => {
         stopDragRef.current?.();
         setSelectedState({});
-        onSelectedIssueChange?.(undefined);
-    }, [onSelectedIssueChange]);
+        writeSelectedKey(undefined);
+    }, [writeSelectedKey]);
 
     // drag the divider to resize the details pane; pointer capture keeps tracking it off-element
     const onResizerPointerDown = useCallback((downEvent: React.PointerEvent<HTMLDivElement>) => {
@@ -131,15 +136,14 @@ export const TestIssuesSplitPanel: React.FC<{ handler: TestDataHandler, status: 
 
     return <div ref={containerRef} style={{display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0}}>
                 <Stack style={{flex: '1 1 auto', minHeight: 0}}>
-                    <TestIssuesView status={status} focus={focus} initialIssueKey={initialIssueKeyFor({ urlKey: selectedIssueKey, selectedKey: selectedState.issue?.key, emittedKey: emittedKeyRef.current })} handler={handler} onFilterChange={onFilterChange} onDismiss={onDismiss}
+                    <TestIssuesView status={status} focus={focus} initialIssueKey={initialIssueKeyFor({ urlKey: selectedIssueKey, selectedKey: selectedState.issue?.key, staleKey: staleUrlKeyRef.current })} handler={handler} onFilterChange={onFilterChange} onDismiss={onDismiss}
                         navigateRef={navigateRef}
                         onSelect={(issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => {
                             const current = selectedStateRef.current;
                             if (issue && !context) console.error("Test Issue Context was not specified!");
                             const next = (!force && current.issue === issue) ? {} : { issue, context: context ?? current.context };
                             setSelectedState(next);
-                            emittedKeyRef.current = next.issue?.key;
-                            onSelectedIssueChange?.(next.issue?.key);
+                            writeSelectedKey(next.issue?.key);
                         }}/>
                 </Stack>
                 { !!selectedState.issue && !!selectedState.context && <>

@@ -68,10 +68,10 @@ export const trackerHostKind = (input: { sessionId?: string, sessionLoaded: bool
     return input.grid ? 'grid' : 'summary';
 };
 
-// a URL key is external unless the panel shows it or its own emission is still reaching the URL
-export const initialIssueKeyFor = (input: { urlKey?: string, selectedKey?: string, emittedKey?: string }): string | undefined => {
+// a URL key is external unless the panel shows it or it is the pre-write key the panel's own write has yet to replace
+export const initialIssueKeyFor = (input: { urlKey?: string, selectedKey?: string, staleKey?: { key?: string } }): string | undefined => {
     if (input.urlKey === undefined || input.urlKey === input.selectedKey) return undefined;
-    if (input.emittedKey !== undefined && input.urlKey !== input.emittedKey) return undefined;
+    if (input.staleKey && input.urlKey === input.staleKey.key) return undefined;
     return input.urlKey;
 };
 
