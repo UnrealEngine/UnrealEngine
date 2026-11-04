@@ -64,7 +64,11 @@ public class SolarisEditor : ModuleRules
 				"SourceControl",
 				"SourceControlWindows",
 				"AssetRegistry",
-				"XmlParser"
+				"XmlParser",
+
+				"AsyncFunctionResult",
+				"EditorSubsystem",
+				"ToolsetCore",
 			}
 		);
 
