@@ -9,6 +9,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/LevelScriptActor.h"
+#include "Containers/Ticker.h"
 #include "GameFramework/InputSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerInput.h"
@@ -158,16 +159,24 @@ namespace UE_NETWORK_PREDICTION
 			}
 		}
 
-		void SyncDevMenuKeyBindings(FDevMenuState& State, UWorld* World)
+		// Deferred to the next tick: this can run from a key binding's command, and changing the bindings now would change
+		// or free the command string UPlayerInput::Exec is still parsing. If the world is cleaned up first, cleanup unbinds instead.
+		void SyncDevMenuKeyBindings(UWorld* World)
 		{
-			if (State.bIsActive && !State.bKeysBound)
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakWorld = TWeakObjectPtr<UWorld>(World)](float)
 			{
-				BindDevMenuKeys(State, World);
-			}
-			else if (!State.bIsActive && State.bKeysBound)
-			{
-				UnbindDevMenuKeys(State, World);
-			}
+				UWorld* const TickWorld = WeakWorld.Get();
+				FDevMenuState* const State = TickWorld ? DevMenuStates.Find(TickWorld) : nullptr;
+				if (State && State->bIsActive && !State->bKeysBound)
+				{
+					BindDevMenuKeys(*State, TickWorld);
+				}
+				else if (State && !State->bIsActive && State->bKeysBound)
+				{
+					UnbindDevMenuKeys(*State, TickWorld);
+				}
+				return false;
+			}));
 		}
 	}
 
@@ -277,7 +286,7 @@ namespace UE_NETWORK_PREDICTION
 			{
 				State.ActiveHUD = INDEX_NONE;
 			}
-			SyncDevMenuKeyBindings(State, InWorld);
+			SyncDevMenuKeyBindings(InWorld);
 			return;
 		}
 
@@ -351,10 +360,14 @@ namespace UE_NETWORK_PREDICTION
 					{
 						if (ULocalPlayer* LocalPlayer = InWorld->GetFirstLocalPlayerFromController())
 						{
-							LocalPlayer->Exec(InWorld, *Item.ExecCommand, *GLog);
-							if (Item.bAutoBack)
+							// The command can add or remove DevMenuStates entries, which invalidates State and Item.
+							const FString ExecCommand = Item.ExecCommand;
+							const bool bAutoBack = Item.bAutoBack;
+							LocalPlayer->Exec(InWorld, *ExecCommand, *GLog);
+							FDevMenuState* const StateAfterExec = DevMenuStates.Find(InWorld);
+							if (bAutoBack && StateAfterExec)
 							{
-								State.ActiveHUD = INDEX_NONE;
+								StateAfterExec->ActiveHUD = INDEX_NONE;
 							}
 						}
 					}
@@ -362,7 +375,7 @@ namespace UE_NETWORK_PREDICTION
 			}
 		}
 
-		SyncDevMenuKeyBindings(State, InWorld);
+		SyncDevMenuKeyBindings(InWorld);
 
 		static FDelegateHandle Handle;
 		if (Handle.IsValid())
