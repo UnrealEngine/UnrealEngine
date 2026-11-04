@@ -53,12 +53,13 @@ static const FName NAME_SF_WEBGPU_SM5(TEXT("SF_WEBGPU_SM5"));
 // shader's parameter map, resource table and resource counts; ...0A: the version includes this tier's Tint (by content),
 // so a new Tint recompiles these shaders; ...0B: fragment inputs' interpolation decorations are normalized (none on
 // built-ins, Flat on integers); ...0C: no -2147483648 literal outside a private variable's initialiser (the iOS browser's Metal
-// translation)
-static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A00000000C");
+// translation); ...0D: Tint writes a struct's leading padding as one sized member and gives internal declarations short
+// names (--short-internal-names)
+static const FGuid UE_SHADER_WGSL_VER = FGuid("8F0E2C61-5B3D-4C1A-9E7F-59A00000000D");
 // Change to recompile every SF_WEBGPU_SM5 shader (and only those); ...04: dual-source blending slots; ...05: as ES3_1's ...07;
 // ...06: as ES3_1's ...08; ...07: as ES3_1's ...09;
-// ...08: PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS follows CFLAG_WaveOperations (wave helpers on); ...09: as ES3_1's ...0C
-static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A09");
+// ...08: PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS follows CFLAG_WaveOperations (wave helpers on); ...09: as ES3_1's ...0C; ...0A: as ES3_1's ...0D
+static const FGuid UE_SHADER_WGSL_SM5_VER = FGuid("4C9A1E37-77B2-4E0D-8A3F-2B6D1C5E0A0A");
 
 namespace WGSL
 {
@@ -2731,14 +2732,31 @@ namespace WGSL
 		return bHas ? 1 : 0;
 	}
 
-	/** Tint's IR validation after every transform (on by default in its command line) only checks Tint's own passes: off, a
-	 *  translation takes about half the time (the SM5 corpus 309-317 s -> 157-163 s of Tint CPU on Win64) and the output is
-	 *  byte-identical (12,850 UE modules). Tint still validates its IR after the SPIR-V reader and before WGSL output, and
-	 *  the errors the retry ladder matches are still printed. A Tint without the option keeps its default */
-	const TCHAR* TintIRValidationArgs(const FString& Tint)
+	/** The optional Tint options RunTint passes, each only when this Tint lists it in --help (one it lacks keeps its default).
+	 *  --disable-ir-validation-asserts: Tint's IR validation after every transform (on by default in its command line) only
+	 *  checks Tint's own passes: off, a translation takes about half the time (the SM5 corpus 309-317 s -> 157-163 s of Tint
+	 *  CPU on Win64) and the output is byte-identical (12,850 UE modules). Tint still validates its IR after the SPIR-V reader
+	 *  and before WGSL output, and the errors the retry ladder matches are still printed.
+	 *  --short-internal-names: function parameters, function-scope variables and module-scope private and workgroup variables,
+	 *  constants and helper functions get the shortest free names, so the text the browser parses and compiles is smaller.
+	 *  The program is the same up to renaming: entry points, resources, structures, members and overrides keep their names,
+	 *  which are the only names this file's text passes and the RHI's WGSL readers match on. */
+	FString TintOptionalArgs(const FString& Tint)
 	{
+		FString Args;
 		FString Help;
-		return TintHelp(Tint, Help) && Help.Contains(TEXT("--disable-ir-validation-asserts")) ? TEXT(" --disable-ir-validation-asserts true") : TEXT("");
+		if (TintHelp(Tint, Help))
+		{
+			if (Help.Contains(TEXT("--disable-ir-validation-asserts")))
+			{
+				Args += TEXT(" --disable-ir-validation-asserts true");
+			}
+			if (Help.Contains(TEXT("--short-internal-names")))
+			{
+				Args += TEXT(" --short-internal-names true");
+			}
+		}
+		return Args;
 	}
 
 	bool RunTint(const FShaderCompilerInput& Input, const TArray<uint32>& Spirv, FString& OutWgsl, FShaderCompilerOutput& Output)
@@ -2777,7 +2795,7 @@ namespace WGSL
 			return false;
 		}
 		const TCHAR* Subgroups = SubgroupFlag > 0 ? TEXT(" --allow-non-uniform-subgroups true") : TEXT("");
-		const FString Args = FString::Printf(TEXT("\"%s\" --format wgsl --allow-non-uniform-derivatives true%s%s -o \"%s\""), *SpvPath, Subgroups, TintIRValidationArgs(Tint), *WgslPath);
+		const FString Args = FString::Printf(TEXT("\"%s\" --format wgsl --allow-non-uniform-derivatives true%s%s -o \"%s\""), *SpvPath, Subgroups, *TintOptionalArgs(Tint), *WgslPath);
 		int32 ReturnCode = -1;
 		FString StdOut, StdErr;
 		const bool bLaunched = ExecTintRetryingCrash(Tint, Args, ReturnCode, StdOut, StdErr, TintTimeoutFor(Input));
