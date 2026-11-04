@@ -47,7 +47,32 @@ const TCHAR* UMetaHumanIdentity::IdentityTransactionContext = TEXT("MetaHumanIde
 const FText UMetaHumanIdentity::AutoRigServiceTitleError = LOCTEXT("ARSErrorTitle", "MetaHuman Service Error");
 const FText UMetaHumanIdentity::AutoRigServiceTitleSuccess = LOCTEXT("ARSSuccessTitle", "Mesh to MetaHuman");
 
+namespace UE::MetaHuman
+{
+static ERigType ToSDKRigType(const EMetaHumanAutoRigType InRigType)
+{
+	switch (InRigType)
+	{
+		case EMetaHumanAutoRigType::JointsAndBlendShapes:
+			return ERigType::JointsAndBlendshapes;
 
+		case EMetaHumanAutoRigType::JointsOnly:
+			return ERigType::JointsOnly;
+	}
+
+	checkNoEntry();
+	return ERigType::JointsOnly;
+}
+
+static ERigRefinementLevel ToSDKRefinementLevel(const bool bInRefineExpressions)
+{
+	if (bInRefineExpressions)
+	{
+		return ERigRefinementLevel::Medium;
+	}
+	return ERigRefinementLevel::None;
+}
+} // namespace UE::MetaHuman
 
 /////////////////////////////////////////////////////
 // UMetaHumanIdentityThumbnailInfo
@@ -498,7 +523,10 @@ bool UMetaHumanIdentity::IsAutoRiggingInProgress()
 	return bIsAutorigging;
 }
 
-void UMetaHumanIdentity::CreateDNAForIdentity(bool bInLogOnly)
+void UMetaHumanIdentity::CreateDNAForIdentity(
+	[[maybe_unused]] const bool bInLogOnly,
+	[[maybe_unused]] const EMetaHumanAutoRigType RigType,
+	[[maybe_unused]] const bool bRefineExpressions)
 {
 #if WITH_EDITOR
 	UE::MetaHuman::FTargetSolveParameters Params;
@@ -523,12 +551,10 @@ void UMetaHumanIdentity::CreateDNAForIdentity(bool bInLogOnly)
 		Params.ModelIdentifier = GetName();
 		Params.ExportLayers = UE::MetaHuman::EExportLayers::Rbf;
 		Params.HighFrequency = -1;
+		Params.RigType = UE::MetaHuman::ToSDKRigType(RigType);
+		Params.RigRefinementLevel = UE::MetaHuman::ToSDKRefinementLevel(bRefineExpressions);
 
-		// TODO
-		//Params.RigType = UE::MetaHuman::ERigType::JointsAndBlendshapes;
-		//Params.RigRefinementLevel = UE::MetaHuman::ERigRefinementLevel::Medium;
-
-		TSharedRef<UE::MetaHuman::FAutoRigServiceRequest> Request = 
+		TSharedRef<UE::MetaHuman::FAutoRigServiceRequest> Request =
 			UE::MetaHuman::FAutoRigServiceRequest::CreateRequest(Params);
 
 		Request->OnMetaHumanServiceRequestBeginDelegate.BindLambda([this]()
@@ -550,12 +576,21 @@ void UMetaHumanIdentity::CreateDNAForIdentity(bool bInLogOnly)
 
 			bIsAutorigging = false;
 			AutoRigProgressEnd(false);
-			OnAutoRigServiceFinishedDynamicDelegate.Broadcast(false);
-			OnAutoRigServiceFinishedDelegate.Broadcast(false);
+			BroadcastAutoRigServiceFinished(false);
 		});
 
 		Request->AutorigRequestCompleteDelegate.BindLambda([this, bInLogOnly](const UE::MetaHuman::FAutorigResponse& InResponse)
 		{
+			bool bResponseValid = false;
+			bool bServiceSuccess = false;
+
+			ON_SCOPE_EXIT
+			{
+				bIsAutorigging = false;
+				AutoRigProgressEnd(bResponseValid);
+				BroadcastAutoRigServiceFinished(bServiceSuccess);
+			};
+
 			if (!InResponse.IsValid())
 			{
 				return;
@@ -565,7 +600,6 @@ void UMetaHumanIdentity::CreateDNAForIdentity(bool bInLogOnly)
 
 			// The DNA cannot be applied after we get the result from the AR service on non-editor builds because 
 			// it depends on USkelMeshDNAUtils which are only available in the editor
-			bool bServiceSuccess = false;
 			if (InResponse.Dna != nullptr)
 			{
 				UMetaHumanIdentityFace* Face = FindPartOfClass<UMetaHumanIdentityFace>();
@@ -575,17 +609,22 @@ void UMetaHumanIdentity::CreateDNAForIdentity(bool bInLogOnly)
 			}
 
 			AutoRigSolveFinished(bServiceSuccess, bInLogOnly);
-
-			bIsAutorigging = false;
-			AutoRigProgressEnd(true);
-
-			OnAutoRigServiceFinishedDynamicDelegate.Broadcast(bServiceSuccess);
-			OnAutoRigServiceFinishedDelegate.Broadcast(bServiceSuccess);
+			bResponseValid = true;
 		});
 
 		Request->RequestSolveAsync();
 	}
+	else
+	{
+		BroadcastAutoRigServiceFinished(false);
+	}
 #endif // WITH_EDITOR
+}
+
+void UMetaHumanIdentity::BroadcastAutoRigServiceFinished(const bool bSuccess)
+{
+	OnAutoRigServiceFinishedDynamicDelegate.Broadcast(bSuccess);
+	OnAutoRigServiceFinishedDelegate.Broadcast(bSuccess);
 }
 
 void UMetaHumanIdentity::AutoRigProgressEnd(bool bSuccess) const

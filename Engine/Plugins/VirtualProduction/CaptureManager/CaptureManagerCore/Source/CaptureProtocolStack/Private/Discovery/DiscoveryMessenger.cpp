@@ -18,10 +18,11 @@ FDiscoveryMessenger::~FDiscoveryMessenger()
 
 TProtocolResult<void> FDiscoveryMessenger::Start()
 {
-	CPS_CHECK_VOID_RESULT(Communication.Start());
-
+	// Bind before starting: the dispatch thread reads this handler as soon as packets arrive.
 	Communication.SetReceiveHandler(
 		FDiscoveryCommunication::FOnPacketReceived::CreateRaw(this, &FDiscoveryMessenger::OnPacketArrived));
+
+	CPS_CHECK_VOID_RESULT(Communication.Start());
 
 	return ResultOk;
 }

@@ -110,7 +110,7 @@ FCaptureConvertAudioDataThirdParty::FResult FCaptureConvertAudioDataThirdParty::
 			case EProcessRunnerError::LaunchFailed:
 				Message = LOCTEXT("CaptureConvertAudioNodeTP_ProcessNotFound", "Failed to start the process");
 				break;
-			case EProcessRunnerError::Cancelled:
+			case EProcessRunnerError::Canceled:
 				Message = LOCTEXT("CaptureConvertAudioNodeTP_AbortedByUser", "Aborted by user");
 				break;
 			default:
