@@ -213,7 +213,7 @@ void FGameplayTagsToolsetSpec::Define()
 		ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 		TestTagName = FString::Printf(
 			TEXT("ToolsetTest.AutoTest%s"),
-			*FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(8));
+			*FGuid::NewGuid().ToString(EGuidFormats::Digits));
 		RenamedTagName = TestTagName + TEXT("Renamed");
 		AddedTagNames.Add(RenamedTagName);  // Clean up the renamed tag if it exists.
 	});
@@ -621,7 +621,7 @@ void FGameplayTagsToolsetSpec::Define()
 		It(TEXT("AddTagSource creates a source in the chosen root that tags can be added to"), [this]()
 		{
 			const FString NewSourceBase = FString::Printf(
-				TEXT("GameplayTagsToolsetNew%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(8));
+				TEXT("GameplayTagsToolsetNew%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
 			const FString NewSourceName = NewSourceBase + TEXT(".ini");
 			const FString NewSourcePath = GetTestTagIniDir() / NewSourceName;
 			ON_SCOPE_EXIT
