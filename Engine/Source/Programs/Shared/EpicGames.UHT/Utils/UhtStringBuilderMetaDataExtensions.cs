@@ -96,11 +96,12 @@ namespace EpicGames.UHT.Utils
 		private static StringBuilder AppendMetaData(this StringBuilder builder, UhtType type, UhtCppIdentifier identifier, string declType, int tabs)
 		{
 			bool isPartOfEngine = type.Module.IsPartOfEngine;
+			bool forcePreserve = type.Module.ForcePreserveMetaDataInShippingEditor;
 			List<KeyValuePair<string, string>> sortedMetaData = type.MetaData.GetSorted();
 			builder.AppendTabs(tabs).Append($"static constexpr {declType} {identifier}_MetaData[] = {{\r\n");
 			foreach (KeyValuePair<string, string> kvp in sortedMetaData)
 			{
-				bool restricted = !isPartOfEngine && s_hiddenMetaDataNames.Contains(kvp.Key);
+				bool restricted = !isPartOfEngine && !forcePreserve && s_hiddenMetaDataNames.Contains(kvp.Key);
 				if (restricted)
 				{
 					builder.Append("#if !UE_BUILD_SHIPPING\r\n");
