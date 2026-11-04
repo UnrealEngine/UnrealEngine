@@ -14,6 +14,12 @@
 #include "WebGPUPrivate.h"
 #include "WebGPUBindGroups.h"
 
+// Debug switch: refill every twin from its packed bytes at every bind of a typed view (each bind re-resolves its views), so a
+// twin that misses a write shows as a difference with the switch on. The refill runs in a submission of its own, so it sees
+// the uploads and earlier submissions, not writes recorded in the command buffer being built
+static TAutoConsoleVariable<int32> CVarWebGPUTwinAlwaysExpand(TEXT("r.WebGPU.TwinAlwaysExpand"), 0,
+	TEXT("1: typed views of narrow buffer formats refill their expanded copy at every bind (debug; slow)"), ECVF_RenderThreadSafe);
+
 namespace UE::WebGPU
 {
 namespace
@@ -526,10 +532,16 @@ bool WebGPUExpandedTypedView(FWebGPUBuffer* Buffer, EPixelFormat Format, uint64 
 				GPixelFormats[Format].Name, *Buffer->GetName().ToString(), (unsigned long long)Buffer->GetSize(), (unsigned long long)Needed);
 		}
 	}
-	if (Buffer->ExpandedGeneration != Buffer->WriteGeneration)
+	// not while typed UAV writes wait to be packed: the refill reads the packed bytes and would drop them
+	const bool bAlwaysExpand = CVarWebGPUTwinAlwaysExpand.GetValueOnAnyThread() != 0 && !WebGPUHasTwinWrites();
+	if (Buffer->ExpandedGeneration != Buffer->WriteGeneration || bAlwaysExpand)
 	{
 		Expand(Buffer, Kind, Comps, BlockBytes, InOrder);
 		Buffer->ExpandedGeneration = Buffer->WriteGeneration;
+		if (bAlwaysExpand)
+		{
+			BumpBindings();   // the next draw or dispatch resolves its views again, so it refills too
+		}
 	}
 	const uint64 Stride = uint64(Comps) * 4;
 	OutBuffer = Buffer->Expanded;
