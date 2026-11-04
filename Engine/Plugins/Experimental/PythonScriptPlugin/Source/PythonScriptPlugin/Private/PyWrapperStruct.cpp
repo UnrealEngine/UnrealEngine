@@ -759,9 +759,10 @@ PyObject* FPyWrapperStruct::CallDynamicFunction_Impl(FPyWrapperStruct* InSelf, P
 		{
 			return nullptr;
 		}
-		if (InSelfReturn.ParamProp && ensureAlways(CastField<FStructProperty>(InSelfReturn.ParamProp) && CastFieldChecked<const FStructProperty>(InSelfReturn.ParamProp)->Struct->IsChildOf(InSelf->ScriptStruct)))
+		if (InSelfReturn.ParamProp && ensureAlways(CastField<FStructProperty>(InSelfReturn.ParamProp) && InSelf->ScriptStruct->IsChildOf(CastFieldChecked<const FStructProperty>(InSelfReturn.ParamProp)->Struct)))
 		{
 			// Copy the 'self' return value back onto ourself
+			// A method declared on a parent struct only writes back the parent's part
 			// If asked, the object that owns us is notified around the write, as it would be for setting a property (this does nothing if we're a copy, or have no owner that is an object)
 			TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify;
 			if (bInNotifyOwner && !InSelf->bOwnsStructInstance)
@@ -770,7 +771,7 @@ PyObject* FPyWrapperStruct::CallDynamicFunction_Impl(FPyWrapperStruct* InSelf, P
 			}
 			PropertyAccessUtil::EmitPreChangeNotify(ChangeNotify.Get(), /*InIdenticalValue*/ false);
 			const void* SelfReturnInstance = InSelfReturn.ParamProp->ContainerPtrToValuePtr<void>(FuncParams.GetMemory());
-			InSelf->ScriptStruct->CopyScriptStruct(InSelf->StructInstance, SelfReturnInstance);
+			CastFieldChecked<const FStructProperty>(InSelfReturn.ParamProp)->Struct->CopyScriptStruct(InSelf->StructInstance, SelfReturnInstance);
 			PropertyAccessUtil::EmitPostChangeNotify(ChangeNotify.Get(), /*InIdenticalValue*/ false);
 		}
 		return PyGenUtil::PackReturnValues(FuncParams.GetMemory(), InFuncDef.OutputParams, *ErrorCtxt, *FString::Printf(TEXT("function '%s.%s' on '%s'"), *Class->GetName(), *InFuncDef.Func->GetName(), *Obj->GetName()));
@@ -842,11 +843,12 @@ PyObject* FPyWrapperStruct::CallOperatorFunction_Impl(FPyWrapperStruct* InSelf, 
 		PyObject* ReturnPyObj = nullptr;
 		if (InOpFunc.SelfReturn.ParamProp)
 		{
-			if (ensureAlways(CastField<FStructProperty>(InOpFunc.SelfReturn.ParamProp) && CastFieldChecked<const FStructProperty>(InOpFunc.SelfReturn.ParamProp)->Struct->IsChildOf(InSelf->ScriptStruct)))
+			if (ensureAlways(CastField<FStructProperty>(InOpFunc.SelfReturn.ParamProp) && InSelf->ScriptStruct->IsChildOf(CastFieldChecked<const FStructProperty>(InOpFunc.SelfReturn.ParamProp)->Struct)))
 			{
 				// Copy the 'self' return value back onto ourself
+				// An operator declared on a parent struct only writes back the parent's part
 				const void* SelfReturnInstance = InOpFunc.SelfReturn.ParamProp->ContainerPtrToValuePtr<void>(FuncParams.GetMemory());
-				InSelf->ScriptStruct->CopyScriptStruct(InSelf->StructInstance, SelfReturnInstance);
+				CastFieldChecked<const FStructProperty>(InOpFunc.SelfReturn.ParamProp)->Struct->CopyScriptStruct(InSelf->StructInstance, SelfReturnInstance);
 			}
 
 			Py_INCREF(InSelf);
