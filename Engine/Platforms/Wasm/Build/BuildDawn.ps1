@@ -57,8 +57,8 @@ function Set-MsvcEnv {
     if ($MsvcRoot -match '14\.51') { throw "MSVC 14.51 is banned for this branch: $MsvcRoot" }
     $inc = Join-Path $WinSdkRoot "Include\$WinSdkVersion"
     $lib = Join-Path $WinSdkRoot "Lib\$WinSdkVersion"
-    $env:INCLUDE = @((Join-Path $MsvcRoot 'include'), "$inc\ucrt", "$inc\um", "$inc\shared", "$inc\winrt") -join ';'
-    $env:LIB = @((Join-Path $MsvcRoot 'lib\x64'), "$lib\ucrt\x64", "$lib\um\x64") -join ';'
+    $env:INCLUDE = @((Join-Path $MsvcRoot 'include'), (Join-Path $MsvcRoot 'atlmfc\include'), "$inc\ucrt", "$inc\um", "$inc\shared", "$inc\winrt") -join ';'
+    $env:LIB = @((Join-Path $MsvcRoot 'lib\x64'), (Join-Path $MsvcRoot 'atlmfc\lib\x64'), "$lib\ucrt\x64", "$lib\um\x64") -join ';'
     $env:PATH = @((Join-Path $MsvcRoot 'bin\Hostx64\x64'), (Join-Path $WinSdkRoot "bin\$WinSdkVersion\x64"), $env:PATH) -join ';'
 }
 
@@ -110,7 +110,10 @@ switch ($Stage) {
             # UE 5.9: __FILE__ relative to the checkout. Tint's ICE messages quote it and ShaderFormatWGSL cooks them into
             # stub shaders (the release scan found absolute Dawn/Tint source paths in shader libraries; the tracked tint.exe
             # and tint-sm5.exe hold their build machines' absolute paths). _INIT keeps CMake's own MSVC defaults
-            "-DCMAKE_C_FLAGS_INIT=$(Get-TrimFlag)", "-DCMAKE_CXX_FLAGS_INIT=$(Get-TrimFlag)")
+            "-DCMAKE_C_FLAGS_INIT=$(Get-TrimFlag)", "-DCMAKE_CXX_FLAGS_INIT=$(Get-TrimFlag)",
+            # UE 5.9: an 8 MB stack reserve. Tint recurses per nesting level, and MSVC's frames overflow the default 1 MB on
+            # deeply nested shaders (RenderSkyAtmosphereEditorHudPS/0: 418 selection merges, 0xC00000FD)
+            '-DCMAKE_EXE_LINKER_FLAGS_INIT=/STACK:8388608')
     }
     'Build' {
         Set-MsvcEnv
