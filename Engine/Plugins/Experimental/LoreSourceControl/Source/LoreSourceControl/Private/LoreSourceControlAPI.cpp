@@ -490,7 +490,7 @@ static FString FormatRemoteUrl(const FString& InDefault)
 	}
 }
 
-static FString FormatRemoteUrl(const FString& InRepositoryRoot, const FString& InDefault)
+static FString FormatConfigValue(const FString& InRepositoryRoot, const TCHAR* InKey)
 {
 	const FString ConfigFileUrc = FPaths::Combine(InRepositoryRoot, TEXT(".urc"), TEXT("config.toml"));
 	const FString ConfigFileLore = FPaths::Combine(InRepositoryRoot, TEXT(".lore"), TEXT("config.toml"));
@@ -508,7 +508,7 @@ static FString FormatRemoteUrl(const FString& InRepositoryRoot, const FString& I
 				{
 					Key.TrimStartAndEndInline();
 					Val.TrimStartAndEndInline();
-					if (Key == TEXT("remote_url"))
+					if (Key == InKey)
 					{
 						return Val.TrimQuotes();
 					}
@@ -517,7 +517,33 @@ static FString FormatRemoteUrl(const FString& InRepositoryRoot, const FString& I
 		}
 	}
 
-	return FormatRemoteUrl(InDefault);
+	return FString();
+}
+
+// Returns the user name to use when the server has no authentication configured: EOS user name, else config 'identity'.
+static FString FormatFallbackUserInfo(const FString& InRepositoryRoot)
+{
+	const FString EosUserName = FLoreSourceControlModule::Get().GetEosUserName();
+	if (EosUserName.Len() > 0)
+	{
+		return EosUserName;
+	}
+
+	return FormatConfigValue(InRepositoryRoot, TEXT("identity"));
+}
+
+// Returns the config 'remote_url' or a default one.
+static FString FormatRemoteUrl(const FString& InRepositoryRoot, const FString& InDefault)
+{
+	const FString RemoteUrl = FormatConfigValue(InRepositoryRoot, TEXT("remote_url"));
+	if (RemoteUrl.Len() > 0)
+	{
+		return RemoteUrl;
+	}
+	else
+	{
+		return FormatRemoteUrl(InDefault);
+	}
 }
 
 } // namespace Helpers
@@ -2573,22 +2599,15 @@ bool RunAuthLoginInteractive(
 			if (Result.StatusCode == 9)
 			{
 				// Operation not supported: No authentication configured on server
-				// Fall back to user name information from Epic Online Services and allow to continue without auth.
-				// Note that it's the user id that gets actually stored on the commit, hence both are set to the user name.
-				UserId = FLoreSourceControlModule::Get().GetEosUserName();
-				UserName = FLoreSourceControlModule::Get().GetEosUserName();
+				// Use fallback user information. Note that it's the user id that gets actually stored on the commit, hence both are set to the user name.
+				UserId = FormatFallbackUserInfo(InRepositoryRoot);
+				UserName = UserId;
 			}
 			else
 			{
 				OutErrors.Append(MoveTemp(Result.Errors));
 				return false;
 			}
-		}
-
-		if (!ensureMsgf(UserId != FString(), TEXT("UserId should be set.")) ||
-			!ensureMsgf(UserName != FString(), TEXT("UserName should be set.")))
-		{
-			return false;
 		}
 
 		UpdateGuidCache({ UserId }, { UserName });
@@ -7847,9 +7866,9 @@ bool RunInvoke(
 
 			// Operation not supported: No authentication configured on server
 			// Fall back to given ids as usernames.
-			const TArray<FString> FallbackIds = (IdsList.Num() > 0)
+			const TArray<FString> FallbackIds = IdsList.Num() > 0
 				? IdsList
-				: TArray<FString>{ FLoreSourceControlModule::Get().GetEosUserName() };
+				: TArray<FString>{ FormatFallbackUserInfo(InRepositoryRoot) };
 			for (const FString& FallbackId : FallbackIds)
 			{
 				FString JsonString;

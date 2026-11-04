@@ -1753,6 +1753,18 @@ bool FLoreConnectWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		}
 	}
 
+	// Auth may succeed without providing a user (e.g. server without auth), in which case an 'identity' is required.
+	if (LoreSourceControlCached::GetUserId().IsEmpty() || LoreSourceControlCached::GetUserName().IsEmpty())
+	{
+	#if URCV2_ANALYTICS
+		OutContext.Labels.Emplace(FAnalyticsEventAttribute(ID_Label_Error, TEXT("IdentityMissing")));
+	#endif
+
+		OutContext.ErrorMessages.Add(LOCTEXT("LoreIdentityMissing", "Could not determine the user identity. Try setting 'identity' in the repository '.lore/config.toml'.").ToString());
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
+	}
+
 	bool bIsRepositoryV1 = LoreSourceControlUtils::IsRepositoryV1(InContext.RepositoryRoot);
 	bool bIsRepositoryV2 = LoreSourceControlUtils::IsRepositoryV2(InContext.RepositoryRoot);
 
