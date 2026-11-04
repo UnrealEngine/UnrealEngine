@@ -12,11 +12,15 @@
 #include "VVMVisitVariables.h"
 
 #include "Async/UniqueLock.h"
+#include "HAL/ThreadHeartBeat.h"
 
 #include "VerseVM/Inline/VVMCellInline.h"
+#include "VerseVM/Inline/VVMContextImplInline.h"
 #include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMFalse.h"
+#include "VerseVM/VVMHeap.h"
 #include "VerseVM/VVMHeapInt.h"
+#include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMValuePrinting.h"
 
@@ -26,82 +30,75 @@ namespace Verse::SocketDebugger
 {
 namespace
 {
-TOptional<uint32> FindBreakpoint(const TArray<FBreakpoint>& Breakpoints, const FLocation& Location)
+UTF8CHAR ToSourcePathComparable(UTF8CHAR Char)
 {
-	for (const FBreakpoint& Breakpoint : Breakpoints)
+	if (Char == UTF8TEXT('\\'))
 	{
-		if (Breakpoint.Location == Location)
-		{
-			return Breakpoint.Id;
-		}
+		return UTF8TEXT('/');
 	}
-	return {};
+	if (UTF8TEXT('A') <= Char && Char <= UTF8TEXT('Z'))
+	{
+		return Char - UTF8TEXT('A') + UTF8TEXT('a');
+	}
+	return Char;
 }
 
-bool EndsWithRelativePath(FUtf8StringView BreakpointPath, FUtf8StringView RelativeSourcePath)
+// Whether the file path of code, which is relative to its package's directory, is a trailing path-component suffix of
+// the path of the source that breakpoints are set in, which is absolute.  Separators and ASCII case are ignored.
+bool IsSourceOf(FUtf8StringView SourcePath, FUtf8StringView FilePath)
 {
-	// Client breakpoint paths are absolute; the compiled source path is package-relative.
-	// Match when the relative source path is a trailing path-component suffix of the key.
-	if (BreakpointPath.EndsWith(RelativeSourcePath))
+	if (SourcePath.Len() < FilePath.Len())
 	{
-		const int32 Prefix = BreakpointPath.Len() - RelativeSourcePath.Len();
-		if (Prefix == 0)
+		return false;
+	}
+	const int32 Prefix = SourcePath.Len() - FilePath.Len();
+	for (int32 I = 0, J = FilePath.Len(); I != J; ++I)
+	{
+		if (ToSourcePathComparable(SourcePath[Prefix + I]) != ToSourcePathComparable(FilePath[I]))
 		{
-			return true;
+			return false;
 		}
-		if (BreakpointPath[Prefix - 1] == UTF8TEXT('/'))
-		{
-			return true;
-		}
+	}
+	if (Prefix == 0)
+	{
+		return true;
+	}
+	if (ToSourcePathComparable(SourcePath[Prefix - 1]) == UTF8TEXT('/'))
+	{
+		return true;
 	}
 	return false;
 }
 
-// A breakpoint at some location, with a copy of the source path it was set in, which outlives `FBreakpoints`' lock.
-struct FBreakpointAtLocation
+bool IsSourceOf(VSourcePath& SourcePath, VFilePath& FilePath)
 {
-	FUtf8String SourcePath;
-	FHitBreakpoint Id;
-};
-
-TArray<FBreakpointAtLocation> FindBreakpoint(const FBreakpoints& Breakpoints, const FLocation& Location)
-{
-	TArray<FBreakpointAtLocation> Result;
-	for (const TPair<TWriteBarrier<VUniqueString>, FSourcePathBreakpoints>& Pair : Breakpoints)
-	{
-		if (TOptional<FHitBreakpoint> Id = FindBreakpoint(Pair.Value, Location))
-		{
-			Result.Emplace(FBreakpointAtLocation{FUtf8String{Pair.Key->AsStringView()}, *Id});
-		}
-	}
-	return Result;
-}
-
-TOptional<FHitBreakpoint> FindBreakpoint(const TArray<FBreakpointAtLocation>& Breakpoints, FUtf8StringView RelativeSourcePath)
-{
-	for (const FBreakpointAtLocation& Breakpoint : Breakpoints)
-	{
-		if (EndsWithRelativePath(Breakpoint.SourcePath, RelativeSourcePath))
-		{
-			return Breakpoint.Id;
-		}
-	}
-	return {};
+	return IsSourceOf(SourcePath.AsStringView(), FilePath.AsStringView());
 }
 
 static constexpr auto CellReferenceOffset = std::numeric_limits<int32>::max() / 2;
+
+void Wait(UE::FConditionVariable& ConditionVariable, UE::FMutex& Mutex)
+{
+	FSlowHeartBeatScope SlowHeartBeatScope;
+	FDisableHitchDetectorScope DisableHitchDetectorScope;
+	ConditionVariable.Wait(Mutex);
+}
 } // namespace
 
-uint32 FClient::Run()
+void FClient::RunRecv()
 {
 	FIOContext::Create([this](FIOContext Context) {
+		// Adds the locations of procedures from before the debugger was set.  Those generated or deserialized since are
+		// added then.
+		Context.AcquireAccess([this](FRunningContext Context) {
+			Debugger::ForEachProcedure(Context, [this](VProcedure& Procedure) { AddLocations(Procedure); });
+		});
 		while (Connect(Context))
 		{
 			Serve(Context);
 			Detach();
 		}
 	});
-	return 1;
 }
 
 void FClient::Serve(FIOContext Context)
@@ -148,152 +145,397 @@ void FClient::Serve(FIOContext Context)
 		if (Type == "setBreakpoints")
 		{
 			Context.AcquireAccess([this, Seq, RequestSeq, &Request](FRunningContext Context) {
-				(void)SetBreakpointsResponse(Context, Seq, RequestSeq, Request);
+				SetBreakpointsResponse(Context, Seq, RequestSeq, Request);
 			});
 			continue;
 		}
 		if (Type == "continue")
 		{
-			(void)ContinueResponse(Seq, RequestSeq, EState::Continue, "continue");
+			ContinueResponse(Seq, RequestSeq, EState::Continue, "continue");
 			continue;
 		}
 		if (Type == "pause")
 		{
-			(void)PauseResponse(Seq, RequestSeq);
+			PauseResponse(Seq, RequestSeq);
 			continue;
 		}
 		if (Type == "next")
 		{
-			(void)ContinueResponse(Seq, RequestSeq, EState::Next, "next");
+			ContinueResponse(Seq, RequestSeq, EState::Next, "next");
 			continue;
 		}
 		if (Type == "stepIn")
 		{
-			(void)ContinueResponse(Seq, RequestSeq, EState::StepIn, "stepIn");
+			ContinueResponse(Seq, RequestSeq, EState::StepIn, "stepIn");
 			continue;
 		}
 		if (Type == "stepOut")
 		{
-			(void)ContinueResponse(Seq, RequestSeq, EState::StepOut, "stepOut");
+			ContinueResponse(Seq, RequestSeq, EState::StepOut, "stepOut");
 			continue;
 		}
 		if (Type == "threads")
 		{
 			Context.AcquireAccess([this, Seq, RequestSeq](FRunningContext Context) {
-				(void)ThreadsResponse(Context, Seq, RequestSeq);
+				ThreadsResponse(Context, Seq, RequestSeq);
 			});
 			continue;
 		}
 		if (Type == "stackTrace")
 		{
 			Context.AcquireAccess([this, Seq, RequestSeq, &Request](FRunningContext Context) {
-				(void)StackTraceResponse(Context, Seq, RequestSeq, Request);
+				StackTraceResponse(Context, Seq, RequestSeq, Request);
 			});
 			continue;
 		}
 		if (Type == "scopes")
 		{
 			Context.AcquireAccess([this, Seq, RequestSeq, &Request](FRunningContext Context) {
-				(void)ScopesResponse(Context, Seq, RequestSeq, Request);
+				ScopesResponse(Context, Seq, RequestSeq, Request);
 			});
 			continue;
 		}
 		if (Type == "variables")
 		{
 			Context.AcquireAccess([this, Seq, RequestSeq, &Request](FRunningContext Context) {
-				(void)VariablesResponse(Context, Seq, RequestSeq, Request);
+				VariablesResponse(Context, Seq, RequestSeq, Request);
 			});
 			continue;
 		}
-		(void)SendErrorResponse(Type, Seq, RequestSeq, FString::Printf(TEXT("Unsupported request %s"), *Type));
+		SendErrorResponse(Type, Seq, RequestSeq, FString::Printf(TEXT("Unsupported request %s"), *Type));
 	}
 }
 
 void FClient::Detach()
 {
 	{
-		UE::TUniqueLock Lock{StopMutex};
+		UE::TUniqueLock Lock{Mutex};
 		State = EState::Disconnect;
 		StopConditionVariable.NotifyAll();
-	}
-	// After `IsAttached` becomes false, so that a context claimed meanwhile ends up unmarked either way.
-	FContext::DetachedDebugger();
-	BroadcastDebuggerDetached();
-	{
-		UE::TUniqueLock Lock{ClientSocketCriticalSection};
+		// Forgotten, so that a debug adapter attaching later isn't sent events about this one's breakpoints, whose ids it
+		// reuses, nor steps from where this one last stopped.
+		Breakpoints.Reset();
+		ClearVariablesReferences();
+		PrevFrame = nullptr;
+		PrevLocation = FLocation{0};
+		PrevStoppedFrame = nullptr;
+		PrevStoppedLocation = FLocation{0};
+		UE::TUniqueLock SendLock{SendMutex};
+		PendingSends.Reset();
+		// Shut down, so that `RunSend` doesn't block forever sending to it, if the debug adapter has stopped reading.
+		if (ClientSocket)
+		{
+			ClientSocket->Shutdown();
+		}
 		ClientSocket = nullptr;
 	}
-	ClearVariablesReferences();
+	// After `IsAttached` becomes false, so that a context claimed meanwhile ends up unmarked either way, and after
+	// resuming the interpreter, since unmarking waits for any garbage collector handshake, which waits for it.
+	FContext::DetachedDebugger();
+	Debugger::BroadcastDetached();
 }
 
-bool FClient::SendStoppedEvent(FAccessContext Context, const FOp& PC, VFrame& Frame, VTask& Task, uint32 HitBreakpointId)
+bool FClient::IsAttached()
 {
-	ClearVariablesReferences();
-
-	int32 CurrentThreadId = FillThreads(Context, PC, Frame, Task);
-
-	TSharedRef<FJsonObject> Object = ::MakeShared<FJsonObject>();
-	Object->SetStringField(TEXT("type"), "stopped");
-	TSharedRef<FJsonObject> Body = ::MakeShared<FJsonObject>();
-	Body->SetStringField(TEXT("reason"), "breakpoint");
-	Body->SetNumberField(TEXT("hitBreakpointId"), HitBreakpointId);
-	Body->SetNumberField(TEXT("threadId"), CurrentThreadId);
-	Object->SetObjectField(TEXT("body"), Body);
-	return SendJsonObject(Object);
+	UE::TUniqueLock Lock{Mutex};
+	return State != EState::Disconnect;
 }
 
-bool FClient::SendStoppedEvent(FAccessContext Context, const FOp& PC, VFrame& Frame, VTask& Task, const FString& Reason)
+void FClient::WaitForAttach()
 {
+	UE::TUniqueLock Lock{Mutex};
+	while (State == EState::Disconnect)
+	{
+		Wait(AttachConditionVariable, Mutex);
+	}
+}
+
+void FClient::Notify(FRunningContext Context, const FOp& PC, VFrame& Frame, VTask& Task)
+{
+	VProcedure& Procedure = *Frame.Procedure;
+	VFilePath* FilePath = Procedure.FilePath.Get();
+	if (!FilePath || FilePath->Num() == 0)
+	{
+		return;
+	}
+	const FLocation* Location = Procedure.GetLocation(PC);
+	if (!Location)
+	{
+		return;
+	}
+	UE::TUniqueLock Lock{Mutex};
+	switch (State)
+	{
+	case EState::Continue:
+		if (SetPrevLocation(Frame, *Location))
+		{
+			if (TOptional<FHitBreakpoint> HitBreakpoint = FindBreakpoint(*FilePath, *Location))
+			{
+				Stop(Context, PC, Frame, Task, *Location, TEXT("breakpoint"), HitBreakpoint);
+			}
+		}
+		break;
+	case EState::Pause:
+		SetPrevLocation(Frame, *Location);
+		Stop(Context, PC, Frame, Task, *Location, TEXT("pause"));
+		break;
+	case EState::Next:
+		if (SetPrevLocation(Frame, *Location))
+		{
+			if (TOptional<FHitBreakpoint> HitBreakpoint = FindBreakpoint(*FilePath, *Location))
+			{
+				Stop(Context, PC, Frame, Task, *Location, TEXT("breakpoint"), HitBreakpoint);
+			}
+			else if (
+				!PrevStoppedFrame ||
+				(PrevStoppedFrame == &Frame && PrevStoppedLocation != *Location) ||
+				(PrevStoppedFrame != &Frame && !IsCallerOf(Context, *PrevStoppedFrame, PC, Frame, Task)))
+			{
+				Stop(Context, PC, Frame, Task, *Location, TEXT("next"));
+			}
+		}
+		break;
+	case EState::StepIn:
+		if (SetPrevLocation(Frame, *Location))
+		{
+			Stop(Context, PC, Frame, Task, *Location, TEXT("stepIn"));
+		}
+		break;
+	case EState::StepOut:
+		if (SetPrevLocation(Frame, *Location))
+		{
+			if (TOptional<FHitBreakpoint> HitBreakpoint = FindBreakpoint(*FilePath, *Location))
+			{
+				Stop(Context, PC, Frame, Task, *Location, TEXT("breakpoint"), HitBreakpoint);
+			}
+			else if (
+				!PrevStoppedFrame ||
+				(PrevStoppedFrame != &Frame && !IsCallerOf(Context, *PrevStoppedFrame, PC, Frame, Task)))
+			{
+				Stop(Context, PC, Frame, Task, *Location, TEXT("stepOut"));
+			}
+		}
+		break;
+	case EState::Disconnect:
+		break;
+	}
+}
+
+bool FClient::SetPrevLocation(VFrame& Frame, const FLocation& Location)
+{
+	if (PrevFrame == &Frame && PrevLocation == Location)
+	{
+		return false;
+	}
+	PrevFrame = &Frame;
+	PrevLocation = Location;
+	return true;
+}
+
+bool FClient::IsCallerOf(FRunningContext Context, const VFrame& Caller, const FOp& PC, VFrame& Frame, VTask& Task)
+{
+	bool bCaller = false;
+	Context.NativeFrame()->WalkCallstackFrames(
+		&PC,
+		&Frame,
+		&Task,
+		[&](const FOp*, VFrame* I) {
+			bCaller = I != &Frame && I == &Caller;
+			return bCaller;
+		},
+		[](const FNativeFrame*) { return false; });
+	return bCaller;
+}
+
+void FClient::Stop(
+	FAccessContext Context,
+	const FOp& PC,
+	VFrame& Frame,
+	VTask& Task,
+	const FLocation& Location,
+	const TCHAR* Reason,
+	TOptional<FHitBreakpoint> HitBreakpoint)
+{
+	PrevStoppedFrame = &Frame;
+	PrevStoppedLocation = Location;
 	ClearVariablesReferences();
-	int32 CurrentThreadId = FillThreads(Context, PC, Frame, Task);
+	int32 ThreadId = Threads.Num();
+	Threads.Emplace(Context, PC, Frame, Task, Context.NativeFrame());
 
 	TSharedRef<FJsonObject> Object = ::MakeShared<FJsonObject>();
 	Object->SetStringField(TEXT("type"), "stopped");
 	TSharedRef<FJsonObject> Body = ::MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("reason"), Reason);
-	Body->SetNumberField(TEXT("threadId"), CurrentThreadId);
+	if (HitBreakpoint)
+	{
+		Body->SetNumberField(TEXT("hitBreakpointId"), *HitBreakpoint);
+	}
+	Body->SetNumberField(TEXT("threadId"), ThreadId);
 	Object->SetObjectField(TEXT("body"), Body);
-	return SendJsonObject(Object);
+	SendJson(::MoveTemp(Object));
+
+	Wait(StopConditionVariable, Mutex);
 }
 
-TOptional<FHitBreakpoint> FClient::FindBreakpoint(VUniqueString& FilePath, const FLocation& Location)
+void FClient::AddLocations(VProcedure& Procedure)
 {
-	TArray<FBreakpointAtLocation> BreakpointsAtLocation;
+	VFilePath* FilePath = Procedure.FilePath.Get();
+	if (!FilePath || FilePath->Num() == 0)
 	{
-		UE::TUniqueLock Lock{BreakpointsCriticalSection};
-		BreakpointsAtLocation = SocketDebugger::FindBreakpoint(Breakpoints, Location);
+		return;
 	}
-	// Getting the source path touches the file system, so only do so if a breakpoint could be hit.
-	if (BreakpointsAtLocation.IsEmpty())
+	UE::TUniqueLock Lock{Mutex};
+	const FLocation* PrevOpLocation = nullptr;
+	for (FOpLocation* I = Procedure.GetOpLocationsBegin(); I != Procedure.GetOpLocationsEnd(); ++I)
 	{
-		return {};
+		if (PrevOpLocation && *PrevOpLocation == I->Location)
+		{
+			continue;
+		}
+		PrevOpLocation = &I->Location;
+		AddLocation(*FilePath, I->Location, Procedure);
 	}
-	return SocketDebugger::FindBreakpoint(BreakpointsAtLocation, FUtf8String{GetSourcePath(FilePath)});
 }
 
-int32 FClient::AllocateThread(
-	FAccessContext Context,
-	const FOp& PC,
-	VFrame& Frame,
-	VTask& Task,
-	const FNativeFrame* NativeFrame)
+void FClient::AddLocation(VFilePath& FilePath, const FLocation& Location, VProcedure& Procedure)
 {
-	UE::TUniqueLock Lock{VariablesReferencesCriticalSection};
-	int32 ThreadId = Threads.Num();
-	Threads.Emplace(Context, PC, Frame, Task, NativeFrame);
-	return ThreadId;
+	Locations.FindOrAdd(Location).AddUnique(&Procedure);
+	Breakpoints.ForEachAt(Location, [this, &FilePath](VSourcePath& SourcePath, FBreakpoint& Breakpoint) {
+		if (!Breakpoint.bVerified && IsSourceOf(SourcePath, FilePath))
+		{
+			Breakpoint.bVerified = true;
+			SendBreakpointChangedEvent(Breakpoint);
+		}
+	});
+}
+
+void FClient::ConductCensus()
+{
+	UE::TUniqueLock Lock{Mutex};
+	if (PrevFrame && !FHeap::IsMarked(PrevFrame))
+	{
+		PrevFrame = nullptr;
+	}
+	if (PrevStoppedFrame && !FHeap::IsMarked(PrevStoppedFrame))
+	{
+		PrevStoppedFrame = nullptr;
+	}
+	for (auto I = Locations.CreateIterator(); I; ++I)
+	{
+		auto& [Location, Procedures] = *I;
+		if (Procedures.RemoveAll([](VProcedure* Procedure) { return !FHeap::IsMarked(Procedure); }) == 0)
+		{
+			continue;
+		}
+		// Only a breakpoint at a location that lost code can have lost all of its own.  The remaining procedures are
+		// marked, so are read without a barrier.
+		Breakpoints.ForEachAt(Location, [this, &Procedures](VSourcePath& SourcePath, FBreakpoint& Breakpoint) {
+			if (
+				Breakpoint.bVerified &&
+				!Procedures.ContainsByPredicate([&SourcePath](VProcedure* Procedure) { return IsSourceOf(SourcePath, *Procedure->FilePath); }))
+			{
+				Breakpoint.bVerified = false;
+				SendBreakpointChangedEvent(Breakpoint);
+			}
+		});
+		if (Procedures.IsEmpty())
+		{
+			I.RemoveCurrent();
+		}
+	}
+}
+
+bool FClient::HasCodeAt(FAccessContext Context, VSourcePath& SourcePath, const FLocation& Location)
+{
+	auto I = Locations.Find(Location);
+	if (!I)
+	{
+		return false;
+	}
+	return I->ContainsByPredicate([Context, &SourcePath](VProcedure* Arg) {
+		auto Procedure = static_cast<VProcedure*>(Context.RunWeakReadBarrier(Arg));
+		return Procedure && IsSourceOf(SourcePath, *Procedure->FilePath);
+	});
+}
+
+void FClient::SendJson(TSharedRef<FJsonObject> Message)
+{
+	UE::TUniqueLock Lock{SendMutex};
+	PendingSends.Add(::MoveTemp(Message));
+	SendConditionVariable.NotifyAll();
+}
+
+void FClient::SendBreakpointChangedEvent(const FBreakpoint& Breakpoint)
+{
+	TSharedRef<FJsonObject> Object = ::MakeShared<FJsonObject>();
+	Object->SetStringField(TEXT("type"), "breakpointChanged");
+	Object->SetObjectField(TEXT("body"), ToJsonObject(Breakpoint));
+	SendJson(::MoveTemp(Object));
+}
+
+void FClient::RunSend()
+{
+	for (;;)
+	{
+		TArray<TSharedRef<FJsonObject>> Messages;
+		TSharedPtr<ISocket> Socket;
+		{
+			UE::TUniqueLock Lock{SendMutex};
+			for (;;)
+			{
+				if (!PendingSends.IsEmpty())
+				{
+					break;
+				}
+				if (bClosed)
+				{
+					return;
+				}
+				SendConditionVariable.Wait(SendMutex);
+			}
+			Messages = ::MoveTemp(PendingSends);
+			// With the messages, since `Detach` clears both together, so that they go to the debug adapter they were
+			// queued for, not the next.
+			Socket = ClientSocket;
+		}
+		if (!Socket)
+		{
+			continue;
+		}
+		for (const TSharedRef<FJsonObject>& Message : Messages)
+		{
+			if (!SendJsonObject(*Socket, Message))
+			{
+				// Unblocks any `Recv` of `Serve` or `Configure`, so that the receive thread detaches.
+				Socket->Shutdown();
+				break;
+			}
+		}
+	}
+}
+
+TOptional<FHitBreakpoint> FClient::FindBreakpoint(VFilePath& FilePath, const FLocation& Location)
+{
+	TOptional<FHitBreakpoint> HitBreakpoint;
+	Breakpoints.ForEachAt(Location, [&HitBreakpoint, &FilePath](VSourcePath& SourcePath, FBreakpoint& Breakpoint) {
+		if (!HitBreakpoint && IsSourceOf(SourcePath, FilePath))
+		{
+			HitBreakpoint = Breakpoint.Id;
+		}
+	});
+	return HitBreakpoint;
 }
 
 int32 FClient::AllocateFrame(Debugger::FFrame Frame)
 {
-	UE::TUniqueLock Lock{VariablesReferencesCriticalSection};
+	UE::TUniqueLock Lock{Mutex};
 	Frames.Emplace(::MoveTemp(Frame));
 	return Frames.Num();
 }
 
 int32 FClient::AllocateValue(FAccessContext Context, VValue Value)
 {
-	UE::TUniqueLock Lock{VariablesReferencesCriticalSection};
+	UE::TUniqueLock Lock{Mutex};
 	Values.Emplace(Context, Value);
 	return CellReferenceOffset + Values.Num();
 }
@@ -314,13 +556,19 @@ int32 FClient::AllocateObject(FAccessContext Context, UObject* Object)
 
 void FClient::Close()
 {
-	UE::TUniqueLock Lock{ClientSocketCriticalSection};
+	UE::TUniqueLock Lock{SendMutex};
 	bClosed = true;
-	// Unblocks `Connect`'s `Accept`, and any `Recv` of `Serve` or `Configure`.
-	(void)ServerSocket->Close();
+	SendConditionVariable.NotifyAll();
+	// Unblocks `Connect`'s `Accept`, any `Recv` of `Serve` or `Configure`, and any `Send` of `RunSend`.  Shut down
+	// rather than closed, so that the socket isn't reused while they may still use it.  Some platforms, like Windows,
+	// can't shut down a listening socket, but there closing it unblocks `Accept`.
+	if (!ServerSocket->Shutdown(ESocketShutdownMode::ReadWrite))
+	{
+		(void)ServerSocket->Close();
+	}
 	if (ClientSocket)
 	{
-		(void)ClientSocket->Close();
+		ClientSocket->Shutdown();
 	}
 }
 
@@ -347,7 +595,7 @@ bool FClient::Connect(FIOContext Context)
 		FUniqueSocket Socket = Server::Accept(*ServerSocket);
 		if (!Socket)
 		{
-			UE::TUniqueLock Lock{ClientSocketCriticalSection};
+			UE::TUniqueLock Lock{SendMutex};
 			if (bClosed)
 			{
 				return false;
@@ -362,18 +610,18 @@ bool FClient::Connect(FIOContext Context)
 		{
 			// Published before configuring, so that `Close` can unblock `Configure` if the debug adapter never sends
 			// its first breakpoints.
-			UE::TUniqueLock Lock{ClientSocketCriticalSection};
+			UE::TUniqueLock Lock{SendMutex};
 			if (bClosed)
 			{
 				return false;
 			}
-			ClientSocket = ::MoveTemp(WrappedSocket);
+			ClientSocket = TSharedPtr<ISocket>{WrappedSocket.Release()};
 		}
 		if (Configure(Context, *ClientSocket))
 		{
 			return true;
 		}
-		UE::TUniqueLock Lock{ClientSocketCriticalSection};
+		UE::TUniqueLock Lock{SendMutex};
 		ClientSocket = nullptr;
 	}
 }
@@ -397,26 +645,37 @@ bool FClient::Configure(FIOContext Context, ISocket& Socket)
 		{
 			return;
 		}
-		UE::TUniqueLock Lock{BreakpointsCriticalSection};
-		NumBreakpoints = *NumFirstBreakpoints;
+		UE::TUniqueLock Lock{Mutex};
+		NextBreakpointId = *NumFirstBreakpoints;
 		Breakpoints = ::MoveTemp(*FirstBreakpoints);
+		Breakpoints.ForEach([this, Context](VSourcePath& SourcePath, FBreakpoint& Breakpoint) {
+			Breakpoint.bVerified = HasCodeAt(Context, SourcePath, Breakpoint.Location);
+			// The debug adapter reported its first breakpoints unverified.
+			if (Breakpoint.bVerified)
+			{
+				SendBreakpointChangedEvent(Breakpoint);
+			}
+		});
+		// Before contexts are marked, so that a context claimed meanwhile ends up marked either way.
+		State = EState::Continue;
 		bConfigured = true;
 	});
 	if (!bConfigured)
 	{
 		return false;
 	}
-	UE::TUniqueLock Lock{StopMutex};
-	// `IsAttached` becomes true before contexts are marked, so that a context claimed meanwhile ends up marked either
-	// way, and both happen before waking the interpreter, so that it is marked when it resumes.
-	State = EState::Continue;
+	// Without holding `Mutex`, since marking waits for any garbage collector handshake, which waits for an interpreter
+	// that may be waiting for `Mutex`.  Before waking `WaitForAttach`, so that it returns with contexts marked.
 	FContext::AttachedDebugger();
-	StopConditionVariable.NotifyAll();
-	BroadcastDebuggerAttached();
+	{
+		UE::TUniqueLock Lock{Mutex};
+		AttachConditionVariable.NotifyAll();
+	}
+	Debugger::BroadcastAttached();
 	return true;
 }
 
-bool FClient::SendResponse(const FString& Type, uint32 Seq, uint32 RequestSeq, TSharedPtr<FJsonObject> Body)
+void FClient::SendResponse(const FString& Type, uint32 Seq, uint32 RequestSeq, TSharedPtr<FJsonObject> Body)
 {
 	TSharedRef<FJsonObject> Response = ::MakeShared<FJsonObject>();
 	Response->SetStringField(TEXT("type"), Type);
@@ -426,10 +685,10 @@ bool FClient::SendResponse(const FString& Type, uint32 Seq, uint32 RequestSeq, T
 	{
 		Response->SetObjectField(TEXT("body"), ::MoveTemp(Body));
 	}
-	return SendJsonObject(Response);
+	SendJson(::MoveTemp(Response));
 }
 
-bool FClient::SendErrorResponse(const FString& Type, uint32 Seq, uint32 RequestSeq, const FString& Message)
+void FClient::SendErrorResponse(const FString& Type, uint32 Seq, uint32 RequestSeq, const FString& Message)
 {
 	TSharedRef<FJsonObject> Response = ::MakeShared<FJsonObject>();
 	Response->SetStringField(TEXT("type"), Type);
@@ -437,65 +696,66 @@ bool FClient::SendErrorResponse(const FString& Type, uint32 Seq, uint32 RequestS
 	Response->SetNumberField(TEXT("request_seq"), RequestSeq);
 	Response->SetBoolField(TEXT("success"), false);
 	Response->SetStringField(TEXT("message"), Message);
-	return SendJsonObject(Response);
+	SendJson(::MoveTemp(Response));
 }
 
-bool FClient::SetBreakpointsResponse(FRunningContext Context, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request)
+void FClient::SetBreakpointsResponse(FRunningContext Context, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request)
 {
 	const TSharedPtr<FJsonObject>* Arguments;
 	if (!Request.TryGetObjectField(TEXT("arguments"), Arguments))
 	{
-		return SendErrorResponse(TEXT("setBreakpoints"), Seq, RequestSeq, TEXT("Missing arguments"));
+		SendErrorResponse(TEXT("setBreakpoints"), Seq, RequestSeq, TEXT("Missing arguments"));
+		return;
 	}
 
-	// Allocates, so it is done before locking `Breakpoints`, which the GC also locks to visit them.
+	// Allocates, so it is done before taking `Mutex`, which the collector also takes to visit `Breakpoints`.
 	auto Entry = ToBreakpoints(Context, **Arguments);
 	if (!Entry)
 	{
-		return SendErrorResponse(TEXT("setBreakpoints"), Seq, RequestSeq, TEXT("Invalid source or breakpoints"));
+		SendErrorResponse(TEXT("setBreakpoints"), Seq, RequestSeq, TEXT("Invalid source or breakpoints"));
+		return;
 	}
 
-	UE::TUniqueLock Lock{BreakpointsCriticalSection};
-
+	auto& [SourcePath, NewBreakpoints] = *Entry;
+	UE::TUniqueLock Lock{Mutex};
 	// New breakpoints added via "setBreakpoints" after attach must be assigned a unique id.
-	for (FBreakpoint& Breakpoint : Entry->Value)
+	for (FBreakpoint& Breakpoint : NewBreakpoints)
 	{
-		Breakpoint.Id = NumBreakpoints++;
+		Breakpoint.Id = NextBreakpointId++;
+		Breakpoint.bVerified = HasCodeAt(Context, *SourcePath, Breakpoint.Location);
 	}
 
-	TSharedRef<FJsonObject> Body = ToJsonObject(Entry->Value);
+	TSharedRef<FJsonObject> Body = ToJsonObject(NewBreakpoints);
 
-	Breakpoints.FindOrAdd(Entry->Key) = ::MoveTemp(Entry->Value);
+	Breakpoints.Set(SourcePath, ::MoveTemp(NewBreakpoints));
 
-	return SendResponse(TEXT("setBreakpoints"), Seq, RequestSeq, Body);
+	// While holding `Mutex`, so that the response precedes any `breakpointChanged` events about these breakpoints.
+	SendResponse(TEXT("setBreakpoints"), Seq, RequestSeq, Body);
 }
 
-bool FClient::ContinueResponse(uint32 Seq, uint32 RequestSeq, EState NewState, const FString& NewStateName)
+void FClient::ContinueResponse(uint32 Seq, uint32 RequestSeq, EState NewState, const FString& NewStateName)
 {
 	// Answered before resuming, so that the response precedes the next `stopped` event.
-	bool bSent = SendResponse(NewStateName, Seq, RequestSeq);
-
+	SendResponse(NewStateName, Seq, RequestSeq);
+	UE::TUniqueLock Lock{Mutex};
 	ClearVariablesReferences();
-
-	UE::TUniqueLock Lock{StopMutex};
 	State = NewState;
 	StopConditionVariable.NotifyAll();
-	return bSent;
 }
 
-bool FClient::PauseResponse(uint32 Seq, uint32 RequestSeq)
+void FClient::PauseResponse(uint32 Seq, uint32 RequestSeq)
 {
 	// Answered before pausing, so that the response precedes the `stopped` event.
-	bool bSent = SendResponse(TEXT("pause"), Seq, RequestSeq);
+	SendResponse(TEXT("pause"), Seq, RequestSeq);
+	UE::TUniqueLock Lock{Mutex};
 	State = EState::Pause;
-	return bSent;
 }
 
-bool FClient::ThreadsResponse(FRunningContext Context, uint32 Seq, uint32 RequestSeq)
+void FClient::ThreadsResponse(FRunningContext Context, uint32 Seq, uint32 RequestSeq)
 {
 	TSharedRef<FJsonObject> Body = ::MakeShared<FJsonObject>();
 	Body->SetArrayField(TEXT("threads"), GetThreads());
-	return SendResponse(TEXT("threads"), Seq, RequestSeq, Body);
+	SendResponse(TEXT("threads"), Seq, RequestSeq, Body);
 }
 
 static TSharedRef<FJsonValueObject> ToThread(int32 Id, const FString& Name)
@@ -506,15 +766,10 @@ static TSharedRef<FJsonValueObject> ToThread(int32 Id, const FString& Name)
 	return ::MakeShared<FJsonValueObject>(::MoveTemp(Result));
 }
 
-int32 FClient::FillThreads(FAccessContext Context, const FOp& PC, VFrame& Frame, VTask& Task)
-{
-	return AllocateThread(Context, PC, Frame, Task, Context.NativeFrame());
-}
-
 TArray<TSharedPtr<FJsonValue>> FClient::GetThreads()
 {
 	TArray<TSharedPtr<FJsonValue>> Result;
-	UE::TUniqueLock Lock{VariablesReferencesCriticalSection};
+	UE::TUniqueLock Lock{Mutex};
 	for (decltype(Threads.Num()) I = 0, Last = Threads.Num(); I != Last; ++I)
 	{
 		Result.Emplace(ToThread(I, ToString(I)));
@@ -522,18 +777,20 @@ TArray<TSharedPtr<FJsonValue>> FClient::GetThreads()
 	return Result;
 }
 
-bool FClient::StackTraceResponse(FRunningContext Context, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request)
+void FClient::StackTraceResponse(FRunningContext Context, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request)
 {
 	const TSharedPtr<FJsonObject>* Arguments;
 	if (!Request.TryGetObjectField(TEXT("arguments"), Arguments))
 	{
-		return SendErrorResponse(TEXT("stackTrace"), Seq, RequestSeq, TEXT("Missing arguments"));
+		SendErrorResponse(TEXT("stackTrace"), Seq, RequestSeq, TEXT("Missing arguments"));
+		return;
 	}
 
 	int32 ThreadId;
 	if (!(*Arguments)->TryGetNumberField(TEXT("threadId"), ThreadId))
 	{
-		return SendErrorResponse(TEXT("stackTrace"), Seq, RequestSeq, TEXT("Missing threadId"));
+		SendErrorResponse(TEXT("stackTrace"), Seq, RequestSeq, TEXT("Missing threadId"));
+		return;
 	}
 
 	const FOp* PC;
@@ -542,7 +799,8 @@ bool FClient::StackTraceResponse(FRunningContext Context, uint32 Seq, uint32 Req
 	const FNativeFrame* NativeFrame;
 	if (!TryGetThread(ThreadId, PC, Frame, Task, NativeFrame))
 	{
-		return SendErrorResponse(TEXT("stackTrace"), Seq, RequestSeq, FString::Printf(TEXT("Unknown thread %d"), ThreadId));
+		SendErrorResponse(TEXT("stackTrace"), Seq, RequestSeq, FString::Printf(TEXT("Unknown thread %d"), ThreadId));
+		return;
 	}
 
 	TSharedRef<FJsonObject> Body = ::MakeShared<FJsonObject>();
@@ -553,7 +811,7 @@ bool FClient::StackTraceResponse(FRunningContext Context, uint32 Seq, uint32 Req
 	}
 	Body->SetArrayField(TEXT("stackFrames"), StackFrames);
 
-	return SendResponse(TEXT("stackTrace"), Seq, RequestSeq, Body);
+	SendResponse(TEXT("stackTrace"), Seq, RequestSeq, Body);
 }
 
 TArray<TSharedPtr<FJsonValue>> FClient::ToStackFrames(
@@ -584,9 +842,9 @@ void FClient::FillStackFrames(
 		TSharedRef<FJsonObject> Object = ::MakeShared<FJsonObject>();
 		Object->SetStringField(TEXT("name"), ToString(*Frame.Name));
 		TSharedRef<FJsonObject> SourceObject = ::MakeShared<FJsonObject>();
-		if (VUniqueString* FilePath = Frame.FilePath.Get())
+		if (VFilePath* FilePath = Frame.FilePath.Get())
 		{
-			SourceObject->SetStringField(TEXT("path"), GetSourcePath(*FilePath));
+			SourceObject->SetStringField(TEXT("path"), ToString(*FilePath));
 		}
 		Object->SetObjectField(TEXT("source"), SourceObject);
 		if (Location)
@@ -603,24 +861,27 @@ void FClient::FillStackFrames(
 	});
 }
 
-bool FClient::ScopesResponse(FAccessContext Context, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request)
+void FClient::ScopesResponse(FAccessContext Context, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request)
 {
 	const TSharedPtr<FJsonObject>* Arguments;
 	if (!Request.TryGetObjectField(TEXT("arguments"), Arguments))
 	{
-		return SendErrorResponse(TEXT("scopes"), Seq, RequestSeq, TEXT("Missing arguments"));
+		SendErrorResponse(TEXT("scopes"), Seq, RequestSeq, TEXT("Missing arguments"));
+		return;
 	}
 
 	int32 FrameId;
 	if (!TryGetVariablesReference(**Arguments, TEXT("frameId"), FrameId))
 	{
-		return SendErrorResponse(TEXT("scopes"), Seq, RequestSeq, TEXT("Missing frameId"));
+		SendErrorResponse(TEXT("scopes"), Seq, RequestSeq, TEXT("Missing frameId"));
+		return;
 	}
 
 	Debugger::FFrame* Frame = TryGetFrame(FrameId);
 	if (!Frame)
 	{
-		return SendErrorResponse(TEXT("scopes"), Seq, RequestSeq, FString::Printf(TEXT("Unknown frame %d"), FrameId));
+		SendErrorResponse(TEXT("scopes"), Seq, RequestSeq, FString::Printf(TEXT("Unknown frame %d"), FrameId));
+		return;
 	}
 
 	TSharedRef<FJsonObject> Scope = ::MakeShared<FJsonObject>();
@@ -633,21 +894,23 @@ bool FClient::ScopesResponse(FAccessContext Context, uint32 Seq, uint32 RequestS
 	TSharedRef<FJsonObject> Body = ::MakeShared<FJsonObject>();
 	Body->SetArrayField(TEXT("scopes"), Scopes);
 
-	return SendResponse(TEXT("scopes"), Seq, RequestSeq, Body);
+	SendResponse(TEXT("scopes"), Seq, RequestSeq, Body);
 }
 
-bool FClient::VariablesResponse(FRunningContext Context, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request)
+void FClient::VariablesResponse(FRunningContext Context, uint32 Seq, uint32 RequestSeq, const FJsonObject& Request)
 {
 	const TSharedPtr<FJsonObject>* Arguments;
 	if (!Request.TryGetObjectField(TEXT("arguments"), Arguments))
 	{
-		return SendErrorResponse(TEXT("variables"), Seq, RequestSeq, TEXT("Missing arguments"));
+		SendErrorResponse(TEXT("variables"), Seq, RequestSeq, TEXT("Missing arguments"));
+		return;
 	}
 
 	int32 VariablesReference;
 	if (!TryGetVariablesReference(**Arguments, TEXT("variablesReference"), VariablesReference))
 	{
-		return SendErrorResponse(TEXT("variables"), Seq, RequestSeq, TEXT("Missing variablesReference"));
+		SendErrorResponse(TEXT("variables"), Seq, RequestSeq, TEXT("Missing variablesReference"));
+		return;
 	}
 
 	TArray<TSharedPtr<FJsonValue>> Variables;
@@ -685,13 +948,14 @@ bool FClient::VariablesResponse(FRunningContext Context, uint32 Seq, uint32 Requ
 	}
 	else
 	{
-		return SendErrorResponse(TEXT("variables"), Seq, RequestSeq, FString::Printf(TEXT("Unknown variables reference %d"), VariablesReference));
+		SendErrorResponse(TEXT("variables"), Seq, RequestSeq, FString::Printf(TEXT("Unknown variables reference %d"), VariablesReference));
+		return;
 	}
 
 	TSharedRef<FJsonObject> Body = ::MakeShared<FJsonObject>();
 	Body->SetArrayField(TEXT("variables"), Variables);
 
-	return SendResponse(TEXT("variables"), Seq, RequestSeq, Body);
+	SendResponse(TEXT("variables"), Seq, RequestSeq, Body);
 }
 
 bool FClient::TryGetVariablesReference(const FJsonObject& Object, FStringView FieldName, int32& Result)
@@ -701,7 +965,7 @@ bool FClient::TryGetVariablesReference(const FJsonObject& Object, FStringView Fi
 
 bool FClient::TryGetThread(int32 ThreadId, const FOp*& PC, VFrame*& Frame, VTask*& Task, const FNativeFrame*& NativeFrame)
 {
-	UE::TUniqueLock Lock{VariablesReferencesCriticalSection};
+	UE::TUniqueLock Lock{Mutex};
 	if (ThreadId < 0 || ThreadId >= Threads.Num())
 	{
 		return false;
@@ -717,7 +981,7 @@ bool FClient::TryGetThread(int32 ThreadId, const FOp*& PC, VFrame*& Frame, VTask
 Debugger::FFrame* FClient::TryGetFrame(int32 VariablesReference)
 {
 	--VariablesReference;
-	UE::TUniqueLock Lock{VariablesReferencesCriticalSection};
+	UE::TUniqueLock Lock{Mutex};
 	if (VariablesReference < 0 || VariablesReference >= Frames.Num())
 	{
 		return nullptr;
@@ -729,7 +993,7 @@ VValue FClient::TryGetValue(int32 VariablesReference)
 {
 	--VariablesReference;
 	VariablesReference -= CellReferenceOffset;
-	UE::TUniqueLock Lock{VariablesReferencesCriticalSection};
+	UE::TUniqueLock Lock{Mutex};
 	if (VariablesReference < 0 || VariablesReference >= Values.Num())
 	{
 		// VS Code may request a scope after a subsequent resumption.  There
@@ -751,20 +1015,9 @@ UObject* FClient::TryGetObject(int32 VariablesReference)
 
 void FClient::ClearVariablesReferences()
 {
-	UE::TUniqueLock Lock{VariablesReferencesCriticalSection};
 	Threads.Empty();
 	Frames.Empty();
 	Values.Empty();
-}
-
-bool FClient::SendJsonObject(const TSharedRef<FJsonObject>& Object)
-{
-	UE::TUniqueLock Lock{ClientSocketCriticalSection};
-	if (!ClientSocket)
-	{
-		return false;
-	}
-	return SocketDebugger::SendJsonObject(*ClientSocket, Object);
 }
 } // namespace Verse::SocketDebugger
 

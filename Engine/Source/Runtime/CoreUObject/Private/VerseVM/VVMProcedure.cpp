@@ -12,6 +12,7 @@
 #include "VerseVM/VVMBytecodeOps.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
@@ -212,6 +213,11 @@ void VProcedure::SerializeImpl(FAllocationContext Context, FStructuredArchiveVis
 	Visitor.Visit(GetUnwindEdgesBegin(), GetUnwindEdgesEnd(), TEXT("UnwindEdges"));
 	Visitor.Visit(GetOpLocationsBegin(), GetOpLocationsEnd(), TEXT("OpLocations"));
 	Visitor.Visit(GetRegisterNamesBegin(), GetRegisterNamesEnd(), TEXT("RegisterNames"));
+
+	if (Visitor.IsLoading())
+	{
+		Debugger::AddProcedure(*this);
+	}
 }
 
 TArray<uint8> VProcedure::SanitizeOpCodes()

@@ -6,6 +6,7 @@
 
 #include "AutoRTFM/Defines.h"
 #include "Delegates/Delegate.h"
+#include "Templates/Function.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMLocation.h"
 #include "VerseVM/VVMUniqueString.h"
@@ -13,34 +14,46 @@
 
 namespace Verse
 {
-struct FLocation;
 struct FOp;
 struct VFrame;
-struct VUniqueString;
+struct VProcedure;
 
-struct FDebugger
+// Disabled, like the VM types it's called with, since it's only called from open code.
+struct AUTORTFM_DISABLE FDebugger
 {
 	virtual ~FDebugger() = default;
 	virtual void Notify(FRunningContext, const FOp&, VFrame&, VTask&) = 0;
 	virtual bool IsAttached() = 0;
+
+	// Adds each line of the procedure's code.  Called by `AddProcedure`, and by debuggers for each procedure from
+	// `ForEachProcedure`.  May be called from any thread, including from `ForEachProcedure`, with its lock held.
+	virtual void AddLocations(VProcedure&) = 0;
 };
 
 COREUOBJECT_API FDebugger* GetDebugger();
 
 COREUOBJECT_API void SetDebugger(FDebugger*);
 
-COREUOBJECT_API TMulticastDelegateRegistration<void()>& OnDebuggerAttached();
-
-COREUOBJECT_API TMulticastDelegateRegistration<void()>& OnDebuggerDetached();
-
-// Broadcasts `OnDebuggerAttached` on the game thread.
-COREUOBJECT_API void BroadcastDebuggerAttached();
-
-// Broadcasts `OnDebuggerDetached` on the game thread.
-COREUOBJECT_API void BroadcastDebuggerDetached();
-
 namespace Debugger
 {
+// Adds a procedure once it's complete, having been generated or deserialized, and adds its locations to the debugger if
+// one is set.  May be called from any thread.
+AUTORTFM_DISABLE COREUOBJECT_API void AddProcedure(VProcedure&);
+
+// Calls `Functor` with each live procedure added, while holding the lock that `AddProcedure` takes.  A debugger set
+// before calling it therefore either finds each procedure here, or is given its locations by `AddProcedure`.
+AUTORTFM_DISABLE COREUOBJECT_API void ForEachProcedure(FAccessContext, TFunctionRef<void(VProcedure&)> Functor);
+
+COREUOBJECT_API TMulticastDelegateRegistration<void()>& OnAttached();
+
+COREUOBJECT_API TMulticastDelegateRegistration<void()>& OnDetached();
+
+// Broadcasts `OnAttached` on the game thread.
+COREUOBJECT_API void BroadcastAttached();
+
+// Broadcasts `OnDetached` on the game thread.
+COREUOBJECT_API void BroadcastDetached();
+
 using FRegisters = TArray<TTuple<TWriteBarrier<VUniqueString>, VValue>>;
 
 struct AUTORTFM_DISABLE FFrame
