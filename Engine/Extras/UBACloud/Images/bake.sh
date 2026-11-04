@@ -1,5 +1,5 @@
 #!/bin/bash
-# UBA Cloud helper image (UBA-3): run ON A BUILDER VM (Ubuntu 24.04 LTS, x86_64) that `RunUBT.bat -Mode=UbaCloud -Setup`
+# UBA Cloud helper image: run ON A BUILDER VM (Ubuntu 24.04 LTS, x86_64) that `RunUBT.bat -Mode=UbaCloud -Setup`
 # starts from Canonical's public image and stops after this script. It installs WineHQ stable (pinned), the engine's own
 # UBA binaries (the Windows UbaAgent.exe and UbaWine.dll.so, from Engine/Binaries/Win64/UnrealBuildAccelerator/x64 of the
 # engine that bakes the image: helper and host UBA versions must match), and /opt/uba/start-agent.sh, which the

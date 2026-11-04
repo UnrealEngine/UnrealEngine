@@ -129,7 +129,7 @@ RADEXPFUNC void RADEXPLINK BinkImmediateCloseSoundSystem( S32 onoff );  // 1 = c
 bool BinkInitialize() 
 {
 #if PLATFORM_WASM
-	// UE 5.9 (WEB-4, R5): no Bink SDK on the web (WEB-16 links stubs that abort): every caller (StartupModule,
+	// UE 5.9: no Bink SDK on the web (the web build links stubs that abort): every caller (StartupModule,
 	// UBinkMediaPlayer::Open and InitializePlayer, UBinkFunctionLibrary) sees "not initialised"
 	return false;
 #else
@@ -171,7 +171,7 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 		}
 
 #if PLATFORM_WASM
-		// UE 5.9 (WEB-4, the large-game web port 316a1d8): no Bink SDK on the web (WEB-16 links stubs that abort when called); the module stays
+		// UE 5.9 (the large-game web port): no Bink SDK on the web (the web build links stubs that abort when called); the module stays
 		// for its UCLASSes and settings, and no movie streamer is registered
 #else
 		bPluginInitialized = BinkInitialize();

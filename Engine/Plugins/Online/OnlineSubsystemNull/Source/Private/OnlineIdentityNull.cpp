@@ -11,7 +11,7 @@
 
 #define USER_ATTR_NULL_LOGINCOUNT TEXT("null:logincount")
 
-// UE59 GAP-37: an offline game target (GlobalDefinitions "UE59_OFFLINE_GAME=1") makes Null user ids without asking the
+// UE 5.9: an offline game target (GlobalDefinitions "UE59_OFFLINE_GAME=1") makes Null user ids without asking the
 // socket subsystem for a host name (an offline game opens no sockets; Wasm has no socket subsystem). Default 0.
 #ifndef UE59_OFFLINE_GAME
 #define UE59_OFFLINE_GAME 0
@@ -54,7 +54,7 @@ FString FOnlineIdentityNull::GenerateRandomUserId(int32 LocalUserNum)
 {
 	FString HostName;
 #if UE59_OFFLINE_GAME && !WITH_EDITOR
-	HostName = TEXT("Offline"); // UE59 GAP-37
+	HostName = TEXT("Offline"); // UE 5.9
 #else
 	if (!ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetHostName(HostName))
 	{

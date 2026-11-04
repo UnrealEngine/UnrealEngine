@@ -119,7 +119,7 @@ FHttpServerModule& FHttpServerModule::Get()
 void FHttpServerModule::SetListenerBindAddress(uint32 Port, const FString& BindAddress)
 {
 	check(IsInGameThread());
-	FHttpServerConfig::SetRuntimeBindAddress(Port, BindAddress); // UE59 (MCP-14)
+	FHttpServerConfig::SetRuntimeBindAddress(Port, BindAddress); // UE 5.9
 }
 
 TSharedPtr<IHttpRouter> FHttpServerModule::GetHttpRouter(uint32 Port, bool bFailOnBindFailure /* = false */)

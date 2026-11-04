@@ -46,7 +46,7 @@ public:
 	virtual void RemoveTickable(const TSharedRef<IMediaTickable, ESPMode::ThreadSafe>& Tickable) override;
 
 #if PLATFORM_WASM
-	/** UE 5.9 (WEB-4): the web runs no ticker thread; the media module ticks the tickables on the game thread instead */
+	/** UE 5.9: the web runs no ticker thread; the media module ticks the tickables on the game thread instead */
 	void TickOnGameThread() { TickTickables(); }
 #endif
 

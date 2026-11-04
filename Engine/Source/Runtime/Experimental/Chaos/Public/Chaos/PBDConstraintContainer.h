@@ -79,7 +79,7 @@ namespace Chaos
 		virtual void DisconnectConstraints(const TSet<TGeometryParticleHandle<FReal, 3>*>&) {}
 
 		// This is called to notify the constraint container that a particle has been disabled
-		// UE 5.9 (GAP-14): the base implementations are exported, so a project's container can override and call them
+		// UE 5.9: the base implementations are exported, so a project's container can override and call them
 		CHAOS_API virtual void OnDisableParticle(FGeometryParticleHandle* DisabledParticle);
 
 		// This is called to notify the constraint container that a particle has been disabled

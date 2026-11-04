@@ -1,5 +1,5 @@
 #!/bin/bash
-# UBA Cloud helper start (UBA-3): called by the per-session cloud-init user data that UBT's cloud coordinator writes
+# UBA Cloud helper start: called by the per-session cloud-init user data that UBT's cloud coordinator writes
 # (UbaCloudAwsProvider.UserData). Starts the Windows UbaAgent under Wine as the unprivileged `uba` user, listening for the
 # workstation (which connects out to the helper), with the session's crypto key; the VM powers off (and, with
 # InstanceInitiatedShutdownBehavior=terminate, is deleted) when the agent exits or the dead-man timer fires.

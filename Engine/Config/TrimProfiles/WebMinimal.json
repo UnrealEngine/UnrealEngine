@@ -1,5 +1,5 @@
 {
-	"Description": "UE 5.9 trim profile (TRIM-5): a client-only web game (Wasm). DesktopMinimal's set plus the switches the web build does not use: no ICU (the legacy text backend: English-style text only), no navmesh links (keep bCompileRecast unless the game has no navmesh), no accessibility. Opt in from a Target.cs: ApplyTrimProfile(\"WebMinimal\"); every value can be overridden on the next line. Check with the unreal-trim skill before shipping.",
+	"Description": "UE 5.9 trim profile: a client-only web game (Wasm). DesktopMinimal's set plus the switches the web build does not use: no ICU (the legacy text backend: English-style text only), no navmesh links (keep bCompileRecast unless the game has no navmesh), no accessibility. Opt in from a Target.cs: ApplyTrimProfile(\"WebMinimal\"); every value can be overridden on the next line. Check with the unreal-trim skill before shipping.",
 	"bAllowEnginePluginsEnabledByDefault": false,
 	"EnablePlugins": [ "EnhancedInput", "ACLPlugin", "GameplayStateTree" ],
 	"bDisabledPluginsOverrideDependencies": true,

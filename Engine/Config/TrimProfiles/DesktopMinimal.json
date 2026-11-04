@@ -1,5 +1,5 @@
 {
-	"Description": "UE 5.9 trim profile (TRIM-5): a client-only desktop game. Engine plugins off by default with a small base set; target features a client-only game does not use are compiled out. Opt in from a Target.cs: ApplyTrimProfile(\"DesktopMinimal\"); every value can be overridden on the next line. Check with the unreal-trim skill (code sub-skill, section 2-4) before shipping: plugin consistency, a rendered and audible boot, the active device profile line.",
+	"Description": "UE 5.9 trim profile: a client-only desktop game. Engine plugins off by default with a small base set; target features a client-only game does not use are compiled out. Opt in from a Target.cs: ApplyTrimProfile(\"DesktopMinimal\"); every value can be overridden on the next line. Check with the unreal-trim skill (code sub-skill, section 2-4) before shipping: plugin consistency, a rendered and audible boot, the active device profile line.",
 	"bAllowEnginePluginsEnabledByDefault": false,
 	"// EnablePlugins": "the base set the stock templates need: input bindings, animation compression of cooked animations, the gameplay state tree",
 	"EnablePlugins": [ "EnhancedInput", "ACLPlugin", "GameplayStateTree" ],

@@ -2,8 +2,8 @@
 
 
 #include "Framework/Application/SlateApplication.h"
-#include "Misc/AgentMode.h" // UE59 AIX-2
-#include "Misc/RunResult.h" // UE59 AIX-2
+#include "Misc/AgentMode.h" // UE 5.9
+#include "Misc/RunResult.h" // UE 5.9
 #include "Framework/Application/SlateUser.h"
 #include "Rendering/SlateDrawBuffer.h"
 #include "Misc/CommandLine.h"
@@ -1773,7 +1773,7 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 		PlatformApplication->Tick(DeltaTime);
 		PlatformApplication->ProcessDeferredEvents(DeltaTime);
 
-		// Process any platform channel events which occured during the Platform application
+		// Process any platform channel events which occurred during the Platform application
 		// ProcessDeferredEvents call. These are input events which want to fire even when there 
 		// is a modal window up
 		PlatformApplication->ProcessPlatformInputEvents();
@@ -2203,7 +2203,7 @@ void FSlateApplication::AddModalWindow( TSharedRef<SWindow> InSlateWindow, const
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSlateApplication::AddModalWindow);
 
-	// UE59 AIX-2: in agent mode no modal window either (as in unattended script mode); it is logged and recorded in the run result
+	// UE 5.9: in agent mode no modal window either (as in unattended script mode); it is logged and recorded in the run result
 	if (UE::AgentMode::IsEnabled() && !bSlowTaskWindow)
 	{
 		const FString Title = InSlateWindow->GetTitle().ToString();

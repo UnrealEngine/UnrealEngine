@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Experimental/ZenServerInterface.h"
-#include "Misc/PortFromPath.h" // UE59 GAP-31
+#include "Misc/PortFromPath.h" // UE 5.9
 
 #include "ZenBackendUtils.h"
 #include "ZenSerialization.h"
@@ -1546,7 +1546,7 @@ FServiceSettings::ReadFromConfig()
 			GConfig->GetString(AutoLaunchConfigSection, TEXT("ExtraArgs"), AutoLaunchSettings.ExtraArgs, GEngineIni);
 
 			ReadUInt16FromConfig(AutoLaunchConfigSection, TEXT("DesiredPort"), AutoLaunchSettings.DesiredPort, GEngineIni);
-			// UE59 GAP-31: with [Zen.AutoLaunch] bDesiredPortFromDataPath=True a non-default data path gets its own port (8560-8999), so
+			// UE 5.9: with [Zen.AutoLaunch] bDesiredPortFromDataPath=True a non-default data path gets its own port (8560-8999), so
 			// editors, cooks and stages of different projects or engines on one machine stop shutting each other's servers down
 			// ("different data directory"). Off by default: 5.8's single DesiredPort.
 			bool bDesiredPortFromDataPath = false;
