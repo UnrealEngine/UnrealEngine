@@ -3,13 +3,33 @@
 #include "RetargetEditor/IKRetargeterController.h"
 
 #include "ScopedTransaction.h"
+#include "AnimationRuntime.h"
+#include "AnimPose.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/PoseAsset.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "ContentBrowserDataSubsystem.h"
+#include "IContentBrowserDataModule.h"
+#include "Misc/PackageName.h"
 #include "Engine/SkeletalMesh.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/OutputDeviceNull.h"
 #include "Retargeter/IKRetargeter.h"
 #include "RigEditor/IKRigController.h"
 #include "IKRigEditor.h"
+#include "IKRigLogger.h"
 #include "PropertyBagDetails.h"
 #include "RetargetEditor/IKRetargeterPoseGenerator.h"
+#include "Retargeter/IKRetargetChainMapping.h"
 #include "Retargeter/IKRetargetOps.h"
+#include "Retargeter/IKRetargetOverrides.h"
+#include "Retargeter/IKRetargetProcessor.h"
+#include "Retargeter/IKRetargetProfile.h"
+#include "Rig/Solvers/IKRigSolverBase.h"
+#include "RetargetEditor/IKRetargetScopedEditorInstances.h"
 #include "Retargeter/RetargetOps/CurveRemapOp.h"
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/IKChainsOp.h"
@@ -17,10 +37,130 @@
 #include "Retargeter/RetargetOps/RootMotionGeneratorOp.h"
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
 #include "RigEditor/IKRigStructViewer.h"
+#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargeterController)
 
 #define LOCTEXT_NAMESPACE "IKRetargeterController"
+
+namespace IKRetargeterControllerPrivate
+{
+	// A script callable function that refuses a call logs a warning for native callers and raises a script error, which only reaches Python and
+	// Blueprint callers (RaiseScriptError does nothing outside a script frame). Getters that the editor polls from its UI pass bLogWarning=false,
+	// so that a UI row that outlives its data for a frame does not fill the log.
+	static void RefuseScriptCall(const TCHAR* InFunctionName, const FString& InReason, const bool bLogWarning = true)
+	{
+		if (bLogWarning)
+		{
+			UE_LOGF(LogIKRigEditor, Warning, "%ls: %ls", InFunctionName, *InReason);
+		}
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), InFunctionName, *InReason));
+	}
+
+	// Refuses a call that names a property override that does not exist, saying whether the set or the override is missing.
+	static void RefuseMissingPropertyOverride(
+		const TCHAR* InFunctionName,
+		const bool bSetExists,
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath,
+		const bool bLogWarning = true)
+	{
+		const FString Reason = bSetExists
+			? FString::Printf(TEXT("Override set %s has no override of %s on op %s."), *InOverrideSetName.ToString(), *InPropertyPath, *InOpName.ToString())
+			: FString::Printf(TEXT("Override set does not exist: %s."), *InOverrideSetName.ToString());
+		RefuseScriptCall(InFunctionName, Reason, bLogWarning);
+	}
+
+	// Collects the leaf property paths of an op's overridable property tree, in the order the tree lists them.
+	static void GatherOverridablePropertyPaths(const FRetargetPropertyOverrideNode& InNode, TArray<FString>& OutPaths)
+	{
+		for (const FRetargetPropertyOverrideNode::FRetargetPropertyOverrideEntry& Leaf : InNode.LeafProperties)
+		{
+			OutPaths.Add(Leaf.PropertyPath);
+		}
+		for (const TTuple<FName, TSharedPtr<FRetargetPropertyOverrideNode>>& SubNode : InNode.SubNodes)
+		{
+			if (SubNode.Value.IsValid())
+			{
+				GatherOverridablePropertyPaths(*SubNode.Value, OutPaths);
+			}
+		}
+	}
+
+	// The property paths of the op that the editor offers to override.
+	static TArray<FString> GetOverridablePropertyPathsOfOp(const FIKRetargetOpBase& InOp)
+	{
+		TArray<FString> Paths;
+		TSharedPtr<FRetargetPropertyOverrideNode> RootNode;
+		InOp.GetOverrideableProperties(RootNode);
+		if (RootNode.IsValid())
+		{
+			GatherOverridablePropertyPaths(*RootNode, Paths);
+		}
+		return Paths;
+	}
+
+	// True if the text is an optional sign and digits with at most one dot, the form ExportText writes numbers in. The engine's number import
+	// stops at the first character it does not expect and needs no digit, so without this "-", "." or "f" would read as 0 and "1-2" as 1.
+	static bool IsPlainNumber(const FString& InText)
+	{
+		const FString Text = InText.TrimStartAndEnd();
+		bool bHasDigit = false;
+		bool bHasDot = false;
+		for (int32 Index = (Text.StartsWith(TEXT("-")) || Text.StartsWith(TEXT("+"))) ? 1 : 0; Index < Text.Len(); ++Index)
+		{
+			const TCHAR Char = Text[Index];
+			if (FChar::IsDigit(Char))
+			{
+				bHasDigit = true;
+			}
+			else if (Char == TEXT('.') && !bHasDot)
+			{
+				bHasDot = true;
+			}
+			else
+			{
+				return false;
+			}
+		}
+		return bHasDigit;
+	}
+
+	// Reads text into a value of the property's type, in the form ExportText writes. Returns false if the text is not a value of that type,
+	// including when anything but whitespace follows the value. InOutValue may be partly written on failure, so pass memory that can be thrown away.
+	static bool ImportTextIntoValue(const FProperty& InProperty, void* InOutValue, const FString& InText)
+	{
+		// blank text is an empty string, name or text, but for any other type it would import as nothing and leave the value as it was
+		const bool bIsTextType = InProperty.IsA<FStrProperty>() || InProperty.IsA<FNameProperty>() || InProperty.IsA<FTextProperty>();
+		if (!bIsTextType && InText.TrimStartAndEnd().IsEmpty())
+		{
+			return false;
+		}
+
+		// a number (but not an enum, which is written by name) must be a plain number, which the number import alone does not check
+		const FNumericProperty* NumericProperty = CastField<FNumericProperty>(&InProperty);
+		if (NumericProperty && !NumericProperty->IsEnum() && !IsPlainNumber(InText))
+		{
+			return false;
+		}
+
+		FOutputDeviceNull IgnoreErrors;
+		const TCHAR* Rest = InProperty.ImportText_Direct(*InText, InOutValue, nullptr, PPF_None, &IgnoreErrors);
+		return Rest && FString(Rest).TrimStartAndEnd().IsEmpty();
+	}
+
+	// True if the text is a value of the property's type (see ImportTextIntoValue).
+	static bool IsTextAValueOfProperty(const FProperty& InProperty, const FString& InText)
+	{
+		void* Scratch = FMemory::Malloc(InProperty.GetSize(), InProperty.GetMinAlignment());
+		InProperty.InitializeValue(Scratch);
+		const bool bIsValue = ImportTextIntoValue(InProperty, Scratch, InText);
+		InProperty.DestroyValue(Scratch);
+		FMemory::Free(Scratch);
+		return bIsValue;
+	}
+}
 
 
 UIKRetargeterController* UIKRetargeterController::GetController(const UIKRetargeter* InRetargeterAsset)
@@ -190,8 +330,172 @@ USkeletalMesh* UIKRetargeterController::GetPreviewMesh(const ERetargetSourceOrTa
 	{
 		return IKRig->GetPreviewMesh();
 	}
-	
+
 	return nullptr;
+}
+
+FIKRetargeterValidationReport UIKRetargeterController::ValidateRetargeter(USkeletalMesh* InSourceMesh, USkeletalMesh* InTargetMesh) const
+{
+	FIKRetargeterValidationReport Report;
+	Report.SourceSkeletalMesh = InSourceMesh ? InSourceMesh : GetPreviewMesh(ERetargetSourceOrTarget::Source);
+	Report.TargetSkeletalMesh = InTargetMesh ? InTargetMesh : GetPreviewMesh(ERetargetSourceOrTarget::Target);
+
+	// when nothing can be set up, every enabled op is one that will not run
+	const auto ListEnabledOpsAsNotRunning = [&Report](const TArray<FInstancedStruct>& InOps)
+	{
+		for (const FInstancedStruct& OpStruct : InOps)
+		{
+			const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+			if (Op && Op->IsEnabled())
+			{
+				Report.OpsThatCannotRun.Add(Op->GetName());
+			}
+		}
+	};
+
+	// an op whose type no longer exists is an empty entry in the stack, which the processor ensures on and skips; report it instead
+	// (the profile below also reads every op, and GetAllTargetIKRigs() does not skip empty entries)
+	const TArray<FInstancedStruct>& OpStructs = Asset->GetRetargetOps();
+	for (int32 OpIndex = 0; OpIndex < OpStructs.Num(); ++OpIndex)
+	{
+		if (!OpStructs[OpIndex].GetPtr<FIKRetargetOpBase>())
+		{
+			Report.Errors.Add(FString::Printf(TEXT("IK Retargeter, '%s' has an op of a type that no longer exists at index %d. Reload the asset to remove it."), *Asset->GetName(), OpIndex));
+		}
+	}
+	if (!Report.Errors.IsEmpty())
+	{
+		// the profile cannot be built with an empty entry in the stack, so this uses the asset's own enabled flags
+		ListEnabledOpsAsNotRunning(OpStructs);
+		return Report;
+	}
+
+	// the settings the processor will give its ops: the asset's, with the asset's current profile (if it has one) applied over them
+	FRetargetProfile Profile;
+	Profile.FillProfileWithAssetSettings(Asset);
+
+	// copies of the ops with those settings applied, as the processor makes them, and the IK Rigs they run (only ops such as Run IK Rig
+	// set up an IK Rig processor; the retargeter's own source and target IK Rigs are only read for their chains, which reads no solvers)
+	TArray<FInstancedStruct> ProfiledOps;
+	TArray<const UIKRigDefinition*> IKRigs;
+	for (const FInstancedStruct& OpStruct : OpStructs)
+	{
+		FInstancedStruct& ProfiledOpStruct = ProfiledOps.Add_GetRef(OpStruct);
+		Profile.ApplyOpProfilesToOpStruct(ProfiledOpStruct, ECopyOpSettingsContext::PreInitialize);
+		// other ops (FK Chains, for example) name an IK Rig only for its chains; only Run IK Rig sets one up to solve
+		const FIKRetargetOpBase* ProfiledOp = ProfiledOpStruct.GetPtr<FIKRetargetOpBase>();
+		const bool bRunsAnIKRig = ProfiledOpStruct.GetScriptStruct()->IsChildOf(FIKRetargetRunIKRigOp::StaticStruct());
+		if (ProfiledOp && bRunsAnIKRig && ProfiledOp->GetCustomTargetIKRig())
+		{
+			IKRigs.AddUnique(ProfiledOp->GetCustomTargetIKRig());
+		}
+	}
+
+	// an op that runs an IK Rig sets up an IK Rig processor, which reads every solver of the IK Rig before it gets to skipping a solver whose
+	// type no longer exists (an empty entry), and would assert, so report those instead, as ValidateIKRig does
+	for (const UIKRigDefinition* IKRig : IKRigs)
+	{
+		const TArray<FInstancedStruct>* Solvers = IKRig ? &IKRig->GetSolverStructs() : nullptr;
+		for (int32 SolverIndex = 0; Solvers && SolverIndex < Solvers->Num(); ++SolverIndex)
+		{
+			if (!(*Solvers)[SolverIndex].GetPtr<FIKRigSolverBase>())
+			{
+				Report.Errors.Add(FString::Printf(TEXT("IK Rig, '%s' used by this retargeter has a solver of a type that no longer exists at index %d. Remove it from the IK Rig with RemoveSolver()."), *IKRig->GetName(), SolverIndex));
+			}
+		}
+	}
+	if (!Report.Errors.IsEmpty())
+	{
+		ListEnabledOpsAsNotRunning(ProfiledOps);
+		return Report;
+	}
+
+	// set up a processor the way the editor, the animation nodes and the batch do. It keeps what it logs, and its log has no target here,
+	// so nothing is shown. It also points the asset's ops at its own copies, which the guard puts back when it goes.
+	FRetargetInitParameters Params;
+	Params.SourceSkeletalMesh = Report.SourceSkeletalMesh.Get();
+	Params.TargetSkeletalMesh = Report.TargetSkeletalMesh.Get();
+	Params.RetargeterAsset = Asset;
+	Params.CustomProfile = &Profile;
+	const UE::IKRigEditor::Private::FScopedEditorInstancePointers KeepEditorInstances(*Asset);
+	FIKRetargetProcessor Processor;
+	Processor.Initialize(Params);
+	for (const FText& Error : Processor.Log.GetErrors())
+	{
+		Report.Errors.Add(Error.ToString());
+	}
+	for (const FText& Warning : Processor.Log.GetWarnings())
+	{
+		Report.Warnings.Add(Warning.ToString());
+	}
+
+	if (!Processor.IsInitialized())
+	{
+		ListEnabledOpsAsNotRunning(ProfiledOps);
+		return Report;
+	}
+
+	// the processor sets itself up even when no op can run, so ask the ops (as the batch does before it duplicates anything).
+	// A child op only runs inside its parent, so an op runs only if it and every op above it are enabled and set up.
+	const auto FindProcessorOp = [&Processor](const FName InOpName) -> const FIKRetargetOpBase*
+	{
+		for (const FInstancedStruct& OpStruct : Processor.GetRetargetOps())
+		{
+			const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+			if (Op && Op->GetName() == InOpName)
+			{
+				return Op;
+			}
+		}
+		return nullptr;
+	};
+	const auto WillRun = [&FindProcessorOp](const FIKRetargetOpBase& InOp)
+	{
+		TSet<FName> Visited;
+		for (const FIKRetargetOpBase* Op = &InOp; Op; Op = Op->GetParentOpName() == NAME_None ? nullptr : FindProcessorOp(Op->GetParentOpName()))
+		{
+			if (!Op->IsEnabled() || !Op->IsInitialized() || Visited.Contains(Op->GetName()))
+			{
+				return false;
+			}
+			Visited.Add(Op->GetName());
+		}
+		return true;
+	};
+
+	bool bAnyOpEnabled = false;
+	bool bAnyOpReady = false;
+	for (const FInstancedStruct& OpStruct : Processor.GetRetargetOps())
+	{
+		const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+		if (!Op || !Op->IsEnabled())
+		{
+			continue;
+		}
+
+		bAnyOpEnabled = true;
+		if (WillRun(*Op))
+		{
+			bAnyOpReady = true;
+		}
+		else
+		{
+			Report.OpsThatCannotRun.Add(Op->GetName());
+		}
+	}
+
+	if (!bAnyOpEnabled)
+	{
+		Report.Errors.Add(FString::Printf(TEXT("IK Retargeter, '%s' has no enabled ops, so it does nothing."), *Asset->GetName()));
+	}
+	else if (!bAnyOpReady)
+	{
+		Report.Errors.Add(FString::Printf(TEXT("None of the enabled ops of IK Retargeter, '%s' can run with these meshes (ops that retarget chains need source and target IK Rigs that match them)."), *Asset->GetName()));
+	}
+
+	// an op that cannot run can log an error of its own while other ops still retarget, so readiness only asks for one op that can run
+	Report.bIsReady = bAnyOpReady;
+	return Report;
 }
 
 int32 UIKRetargeterController::AddRetargetOp(const FString InIKRetargetOpType) const
@@ -200,6 +504,7 @@ int32 UIKRetargeterController::AddRetargetOp(const FString InIKRetargetOpType) c
 	if (!OpType)
 	{
 		UE_LOGF(LogIKRigEditor, Warning, "Specified retarget op type was not found, %ls.", *InIKRetargetOpType);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddRetargetOp: Specified retarget op type was not found, %s."), *InIKRetargetOpType));
 		return INDEX_NONE;
 	}
 
@@ -671,6 +976,76 @@ UIKRetargetOpControllerBase* UIKRetargeterController::GetOpController(int32 OpIn
 	return nullptr;
 }
 
+TArray<FIKRetargetOpTypeInfo> UIKRetargeterController::GetRetargetOpTypes() const
+{
+	// the types the editor's add op menu offers (see SRetargetOpList::CacheOpTypeMetaData)
+	TArray<FIKRetargetOpTypeInfo> OpTypes;
+	const UScriptStruct* BaseStruct = FIKRetargetOpBase::StaticStruct();
+	static const FName DeprecatedStruct = TEXT("Deprecated");
+	for (TObjectIterator<UScriptStruct> StructIt; StructIt; ++StructIt)
+	{
+		UScriptStruct* ScriptStruct = *StructIt;
+		if (ScriptStruct == BaseStruct || !ScriptStruct->IsChildOf(BaseStruct) || ScriptStruct->HasMetaData(DeprecatedStruct))
+		{
+			continue;
+		}
+
+		// make a temporary op to ask it about its type
+		const FInstancedStruct TempOpStruct(ScriptStruct);
+		const FIKRetargetOpBase* TempOp = TempOpStruct.GetPtr<FIKRetargetOpBase>();
+		if (!TempOp || TempOp->IsAbstract())
+		{
+			continue;
+		}
+
+		FIKRetargetOpTypeInfo& OpType = OpTypes.AddDefaulted_GetRef();
+		OpType.OpType = ScriptStruct->GetPathName();
+		OpType.DefaultName = TempOp->GetDefaultName();
+		const UScriptStruct* ParentOpType = TempOp->GetParentOpType();
+		OpType.ParentOpType = ParentOpType ? ParentOpType->GetPathName() : FString();
+		OpType.bIsSingleton = TempOp->IsSingleton();
+		OpType.bCanHaveChildOps = TempOp->CanHaveChildOps();
+	}
+
+	OpTypes.Sort([](const FIKRetargetOpTypeInfo& A, const FIKRetargetOpTypeInfo& B)
+	{
+		return A.OpType < B.OpType;
+	});
+	return OpTypes;
+}
+
+FString UIKRetargeterController::GetOpTypeByName(const FName InOpName) const
+{
+	const FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
+	if (!Op || !Op->GetType())
+	{
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetOpTypeByName"), FString::Printf(TEXT("Op does not exist: %s."), *InOpName.ToString()));
+		return FString();
+	}
+
+	return Op->GetType()->GetPathName();
+}
+
+TArray<FName> UIKRetargeterController::GetChildOpsByName(const FName InOpName) const
+{
+	if (!GetRetargetOpByName(InOpName))
+	{
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetChildOpsByName"), FString::Printf(TEXT("Op does not exist: %s."), *InOpName.ToString()));
+		return TArray<FName>();
+	}
+
+	TArray<FName> ChildOpNames;
+	for (const FInstancedStruct& OpStruct : Asset->RetargetOps)
+	{
+		const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+		if (Op && Op->GetParentOpName() == InOpName)
+		{
+			ChildOpNames.Add(Op->GetName());
+		}
+	}
+	return ChildOpNames;
+}
+
 void UIKRetargeterController::ResetChainSettingsInAllOps(const FName InTargetChainName) const
 {
 	FScopedTransaction Transaction(LOCTEXT("ResetChainSettings_Label", "Reset Settings for Chain"));
@@ -788,11 +1163,50 @@ int32 UIKRetargeterController::AddRetargetOp(const UScriptStruct* InRetargetOpTy
 	if (!InRetargetOpType->IsChildOf(FIKRetargetOpBase::StaticStruct()))
 	{
 		UE_LOGF(LogIKRigEditor, Warning, "Could not add retarget operations. Invalid op-type specified. Must be child of FIKRetargetOpBase.");
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddRetargetOp: Invalid op type, %s. It must be a child of FIKRetargetOpBase."), *InRetargetOpType->GetName()));
 		return INDEX_NONE;
 	}
 	
-	// check if the op is a singleton and the stack already contains an op of that type
 	FInstancedStruct NewOpStruct = FInstancedStruct(InRetargetOpType);
+
+	// the base struct and ops marked abstract have no settings to run (GetSettings() asserts), so they can never live in the stack
+	if (InRetargetOpType == FIKRetargetOpBase::StaticStruct() || NewOpStruct.GetPtr<FIKRetargetOpBase>()->IsAbstract())
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "Could not add retarget operation. %ls is abstract and cannot be added to the stack.", *InRetargetOpType->GetName());
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddRetargetOp: %s is abstract and cannot be added to the stack."), *InRetargetOpType->GetName()));
+		return INDEX_NONE;
+	}
+
+	// an op that runs under a parent op (ie Run IK Rig) cannot live in the stack without one: it never gets its chain settings and its Initialize() reads the parent
+	if (const UScriptStruct* ParentOpType = NewOpStruct.GetPtr<FIKRetargetOpBase>()->GetParentOpType())
+	{
+		if (InParentOpName != NAME_None)
+		{
+			const FIKRetargetOpBase* ParentOp = GetRetargetOpByName(InParentOpName);
+			if (!ParentOp || ParentOp->GetType() != ParentOpType)
+			{
+				UE_LOGF(LogIKRigEditor, Warning, "Could not add retarget operation. %ls needs a parent op of type %ls, and %ls is not one.", *InRetargetOpType->GetName(), *ParentOpType->GetName(), *InParentOpName.ToString());
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddRetargetOp: %s needs a parent op of type %s, and %s is not one."), *InRetargetOpType->GetName(), *ParentOpType->GetName(), *InParentOpName.ToString()));
+				return INDEX_NONE;
+			}
+		}
+		else
+		{
+			// with no parent named, CleanOpStack() parents the op to the first op of the parent type, so there has to be one
+			const bool bStackHasParentType = Asset->RetargetOps.ContainsByPredicate([ParentOpType](const FInstancedStruct& Op)
+			{
+				return Op.GetScriptStruct() == ParentOpType;
+			});
+			if (!bStackHasParentType)
+			{
+				UE_LOGF(LogIKRigEditor, Warning, "Could not add retarget operation. %ls needs a parent op of type %ls, and the stack has none.", *InRetargetOpType->GetName(), *ParentOpType->GetName());
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddRetargetOp: %s needs a parent op of type %s, and the stack has none. Add one first."), *InRetargetOpType->GetName(), *ParentOpType->GetName()));
+				return INDEX_NONE;
+			}
+		}
+	}
+
+	// check if the op is a singleton and the stack already contains an op of that type
 	if (NewOpStruct.GetPtr<FIKRetargetOpBase>()->IsSingleton())
 	{
 		for (int32 OpIndex=0; OpIndex<Asset->RetargetOps.Num(); ++OpIndex)
@@ -1131,6 +1545,62 @@ const FRetargetChainMapping* UIKRetargeterController::GetChainMapping(const FNam
 	return nullptr;
 }
 
+TArray<FName> UIKRetargeterController::GetOpsWithChainMaps() const
+{
+	TArray<FName> OpNames;
+	for (int32 OpIndex = 0; OpIndex < GetNumRetargetOps(); ++OpIndex)
+	{
+		FIKRetargetOpBase* Op = GetRetargetOpByIndex(OpIndex);
+		if (Op && Op->GetChainMapping())
+		{
+			OpNames.Add(Op->GetName());
+		}
+	}
+	return OpNames;
+}
+
+TMap<FName, FName> UIKRetargeterController::GetChainMap(const FName InOpName) const
+{
+	const FRetargetChainMapping* ChainMapping = nullptr;
+	if (InOpName == NAME_None)
+	{
+		for (int32 OpIndex = 0; OpIndex < GetNumRetargetOps() && !ChainMapping; ++OpIndex)
+		{
+			FIKRetargetOpBase* Op = GetRetargetOpByIndex(OpIndex);
+			ChainMapping = Op ? Op->GetChainMapping() : nullptr;
+		}
+
+		if (!ChainMapping)
+		{
+			IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetChainMap"), TEXT("No op in the stack has a chain map."));
+			return TMap<FName, FName>();
+		}
+	}
+	else
+	{
+		FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
+		if (!Op)
+		{
+			IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetChainMap"), FString::Printf(TEXT("Op does not exist: %s."), *InOpName.ToString()));
+			return TMap<FName, FName>();
+		}
+
+		ChainMapping = Op->GetChainMapping();
+		if (!ChainMapping)
+		{
+			IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetChainMap"), FString::Printf(TEXT("Op %s has no chain map."), *InOpName.ToString()));
+			return TMap<FName, FName>();
+		}
+	}
+
+	TMap<FName, FName> ChainMap;
+	for (const FRetargetChainPair& ChainPair : ChainMapping->GetChainPairs())
+	{
+		ChainMap.Add(ChainPair.TargetChainName, ChainPair.SourceChainName);
+	}
+	return ChainMap;
+}
+
 bool UIKRetargeterController::IsChainGoalConnectedToASolver(const FName& GoalName) const
 {
 	TArray<UIKRigDefinition*> AllTargetIKRigs = GetAllTargetIKRigs();
@@ -1317,6 +1787,9 @@ void UIKRetargeterController::ResetRetargetPose(
 			}
 		}
 	}
+
+	// the offsets were edited directly, so bump the version like the pose's own setters do (anything that loaded the pose only reloads it when the version changes)
+	PoseToEdit.IncrementVersion();
 }
 
 FName UIKRetargeterController::GetCurrentRetargetPoseName(const ERetargetSourceOrTarget SourceOrTarget) const
@@ -1353,7 +1826,20 @@ TMap<FName, FIKRetargetPose>& UIKRetargeterController::GetRetargetPoses(const ER
 FIKRetargetPose& UIKRetargeterController::GetCurrentRetargetPose(const ERetargetSourceOrTarget SourceOrTarget) const
 {
 	FScopeLock Lock(&ControllerLock);
-	return GetRetargetPoses(SourceOrTarget)[GetCurrentRetargetPoseName(SourceOrTarget)];
+
+	TMap<FName, FIKRetargetPose>& Poses = GetRetargetPoses(SourceOrTarget);
+	if (!Poses.Contains(GetCurrentRetargetPoseName(SourceOrTarget)))
+	{
+		// the stored name no longer matches a pose (the pose was removed, or the name was written straight to the asset)
+		// so run the same cleanup as load, which falls back to the default pose, instead of asserting on the lookup
+		const FString StalePoseName = GetCurrentRetargetPoseName(SourceOrTarget).ToString();
+		UE_LOGF(LogIKRigEditor, Warning, "The current retarget pose, %ls, does not exist. Using the default pose instead.", *StalePoseName);
+		// the pose is repaired below so that the reference this returns is valid, but a script is told that its asset was in a bad state
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetCurrentRetargetPose: The current retarget pose, %s, does not exist. Using the default pose instead."), *StalePoseName));
+		GetAsset()->CleanRetargetPoses();
+	}
+
+	return Poses[GetCurrentRetargetPoseName(SourceOrTarget)];
 }
 
 void UIKRetargeterController::SetRotationOffsetForRetargetPoseBone(
@@ -1398,7 +1884,7 @@ void UIKRetargeterController::SetRootOffsetInRetargetPose(
 	const ERetargetSourceOrTarget SourceOrTarget) const
 {
 	FScopeLock Lock(&ControllerLock);
-	GetCurrentRetargetPose(SourceOrTarget).AddToRootTranslationDelta(TranslationOffset);
+	GetCurrentRetargetPose(SourceOrTarget).SetRootTranslationDelta(TranslationOffset);
 }
 
 FVector UIKRetargeterController::GetRootOffsetInRetargetPose(
@@ -1410,6 +1896,21 @@ FVector UIKRetargeterController::GetRootOffsetInRetargetPose(
 
 void UIKRetargeterController::AutoAlignAllBones(ERetargetSourceOrTarget SourceOrTarget, const ERetargetAutoAlignMethod Method) const
 {
+	// the pose is reset before aligning, so make sure the retargeter can align at least one bone first (otherwise the reset is all that would happen)
+	FString CannotAlignReason;
+	if (!AutoPoseGenerator.Get()->CanAlignBones(SourceOrTarget, CannotAlignReason))
+	{
+		const FString Message = FString::Printf(TEXT("%s The retarget pose was left unchanged."), *CannotAlignReason);
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot auto align bones. %ls", *Message);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AutoAlignAllBones: %s"), *Message));
+
+		// also tell the user in the retarget editor's own log, since the button is where most of these calls come from
+		FIKRigLogger EditorLog;
+		EditorLog.SetLogTarget(Asset);
+		EditorLog.LogWarning(FText::Format(LOCTEXT("CannotAutoAlignAllBones", "Cannot auto align bones. {0}"), FText::FromString(Message)));
+		return;
+	}
+
 	// undo transaction
 	constexpr bool bShouldTransact = true;
 	FScopedTransaction Transaction(LOCTEXT("AutoAlignAllBones", "Auto Align All Bones"), bShouldTransact);
@@ -1458,6 +1959,335 @@ void UIKRetargeterController::SnapBoneToGround(FName ReferenceBone, ERetargetSou
 	Asset->Modify();
 
 	AutoPoseGenerator.Get()->SnapToGround(ReferenceBone, SourceOrTarget);
+}
+
+TMap<FName, FQuat> UIKRetargeterController::GetRetargetPoseBoneRotationOffsets(const FName PoseName, const ERetargetSourceOrTarget SourceOrTarget) const
+{
+	FScopeLock Lock(&ControllerLock);
+
+	const FIKRetargetPose* Pose = GetRetargetPoses(SourceOrTarget).Find(PoseName);
+	if (!Pose)
+	{
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetRetargetPoseBoneRotationOffsets"), FString::Printf(TEXT("Retarget pose does not exist: %s."), *PoseName.ToString()));
+		return TMap<FName, FQuat>();
+	}
+
+	return Pose->GetAllDeltaRotations();
+}
+
+FVector UIKRetargeterController::GetRetargetPoseRootOffset(const FName PoseName, const ERetargetSourceOrTarget SourceOrTarget) const
+{
+	FScopeLock Lock(&ControllerLock);
+
+	const FIKRetargetPose* Pose = GetRetargetPoses(SourceOrTarget).Find(PoseName);
+	if (!Pose)
+	{
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetRetargetPoseRootOffset"), FString::Printf(TEXT("Retarget pose does not exist: %s."), *PoseName.ToString()));
+		return FVector::ZeroVector;
+	}
+
+	return Pose->GetRootTranslationDelta();
+}
+
+FName UIKRetargeterController::ImportRetargetPoseFromPoseAsset(
+	UPoseAsset* PoseAsset,
+	const FName PoseName,
+	const ERetargetSourceOrTarget SourceOrTarget,
+	const FName NewRetargetPoseName) const
+{
+	using namespace IKRetargeterControllerPrivate;
+	static const TCHAR* FunctionName = TEXT("ImportRetargetPoseFromPoseAsset");
+	FScopeLock Lock(&ControllerLock);
+
+	if (!PoseAsset)
+	{
+		RefuseScriptCall(FunctionName, TEXT("No Pose Asset was given."));
+		return NAME_None;
+	}
+	const int32 PoseIndex = PoseAsset->GetPoseIndexByName(PoseName);
+	if (PoseIndex == INDEX_NONE)
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Pose Asset %s has no pose named %s."), *PoseAsset->GetName(), *PoseName.ToString()));
+		return NAME_None;
+	}
+	USkeletalMesh* Mesh = GetPreviewMesh(SourceOrTarget);
+	if (!Mesh || !Mesh->GetSkeleton())
+	{
+		RefuseScriptCall(FunctionName, TEXT("There is no preview mesh to import the pose onto."));
+		return NAME_None;
+	}
+	const UIKRigDefinition* IKRig = GetIKRig(SourceOrTarget);
+	if (!IKRig)
+	{
+		RefuseScriptCall(FunctionName, TEXT("There is no IK Rig, which names the pelvis bone the pose's translation offset is read from."));
+		return NAME_None;
+	}
+	if (!Mesh->GetSkeleton()->IsCompatibleForEditor(FAssetData(PoseAsset)))
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Pose Asset %s uses a skeleton that is not compatible with the preview mesh's skeleton."), *PoseAsset->GetName()));
+		return NAME_None;
+	}
+
+	TArray<FTransform> LocalBoneTransformFromPose;
+	PoseAsset->GetFullPose(PoseIndex, LocalBoneTransformFromPose);
+
+	FScopedTransaction Transaction(LOCTEXT("ImportRetargetPose", "Import Retarget Pose"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	Asset->Modify();
+
+	// create a new retarget pose to store the data from the selected pose
+	const FName NewPoseName = CreateRetargetPose(NewRetargetPoseName.IsNone() ? FName(PoseAsset->GetName()) : NewRetargetPoseName, SourceOrTarget);
+	FIKRetargetPose& NewPose = GetRetargetPoses(SourceOrTarget)[NewPoseName];
+
+	// iterate over all bones in the reference skeleton and compare against bone in the pose asset
+	// store sparse set of deltas in the new retarget pose
+	const FName PelvisBoneName = IKRig->GetPelvis();
+	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
+	for (int32 BoneIndex = 0; BoneIndex < RefSkeleton.GetNum(); ++BoneIndex)
+	{
+		const FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
+		const int32 PoseTrackIndex = PoseAsset->GetTrackIndexByName(BoneName);
+		if (PoseTrackIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		// record a global space translation offset for the root bone
+		if (BoneName == PelvisBoneName)
+		{
+			const FTransform GlobalRefTransform = FAnimationRuntime::GetComponentSpaceTransform(RefSkeleton, RefPose, BoneIndex);
+			const FTransform GlobalImportedTransform = PoseAsset->GetComponentSpaceTransform(BoneName, LocalBoneTransformFromPose);
+			NewPose.SetRootTranslationDelta(GlobalImportedTransform.GetLocation() - GlobalRefTransform.GetLocation());
+		}
+
+		// record a local space delta rotation (if there is one)
+		const FTransform& LocalRefTransform = RefPose[BoneIndex];
+		const FTransform& LocalImportedTransform = LocalBoneTransformFromPose[PoseTrackIndex];
+		const FQuat DeltaRotation = LocalRefTransform.GetRotation().Inverse() * LocalImportedTransform.GetRotation();
+		const double DeltaAngle = FMath::RadiansToDegrees(DeltaRotation.GetAngle());
+		constexpr double MinAngleThreshold = 0.05;
+		if (DeltaAngle >= MinAngleThreshold)
+		{
+			NewPose.SetDeltaRotationForBone(BoneName, DeltaRotation);
+		}
+	}
+
+	return NewPoseName;
+}
+
+FName UIKRetargeterController::ImportRetargetPoseFromAnimSequence(
+	UAnimSequence* Sequence,
+	const int32 Frame,
+	const ERetargetSourceOrTarget SourceOrTarget,
+	const FName NewRetargetPoseName) const
+{
+	using namespace IKRetargeterControllerPrivate;
+	static const TCHAR* FunctionName = TEXT("ImportRetargetPoseFromAnimSequence");
+	FScopeLock Lock(&ControllerLock);
+
+	if (!Sequence)
+	{
+		RefuseScriptCall(FunctionName, TEXT("No animation sequence was given."));
+		return NAME_None;
+	}
+	const int32 NumFrames = Sequence->GetNumberOfSampledKeys();
+	if (NumFrames <= 0)
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Animation sequence %s has no frames."), *Sequence->GetName()));
+		return NAME_None;
+	}
+	if (Frame < 0 || Frame >= NumFrames)
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Animation sequence %s has no frame %d. Its frames are 0 to %d."), *Sequence->GetName(), Frame, NumFrames - 1));
+		return NAME_None;
+	}
+	USkeletalMesh* Mesh = GetPreviewMesh(SourceOrTarget);
+	if (!Mesh || !Mesh->GetSkeleton())
+	{
+		RefuseScriptCall(FunctionName, TEXT("There is no preview mesh to import the pose onto."));
+		return NAME_None;
+	}
+	if (!Mesh->GetSkeleton()->IsCompatibleForEditor(FAssetData(Sequence)))
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Animation sequence %s uses a skeleton that is not compatible with the preview mesh's skeleton."), *Sequence->GetName()));
+		return NAME_None;
+	}
+
+	// ensure we evaluate the source animation using the skeletal mesh proportions that were evaluated in the viewport
+	FAnimPoseEvaluationOptions EvaluationOptions = FAnimPoseEvaluationOptions();
+	EvaluationOptions.OptionalSkeletalMesh = Mesh;
+
+	// evaluate the sequence at the desired frame
+	FAnimPose ImportedPose;
+	UAnimPoseExtensions::GetAnimPoseAtFrame(Sequence, Frame, EvaluationOptions, ImportedPose);
+
+	FScopedTransaction Transaction(LOCTEXT("ImportRetargetPoseFromSequence", "Import Retarget Pose from Sequence"));
+	FScopedReinitializeIKRetargeter Reinitialize(this);
+	Asset->Modify();
+
+	// create a new retarget pose to hold imported data
+	const FName NewPoseName = CreateRetargetPose(NewRetargetPoseName.IsNone() ? FName(TEXT("ImportedRetargetPose")) : NewRetargetPoseName, SourceOrTarget);
+	FIKRetargetPose& ImportedRetargetPose = GetRetargetPoses(SourceOrTarget)[NewPoseName];
+
+	// get all imported bone transforms and record them in the retarget pose
+	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
+	const int32 NumBones = RefSkeleton.GetNum();
+	const FName PelvisBoneName = GetPelvisBone(SourceOrTarget);
+	for (int32 BoneIndex = 0; BoneIndex < NumBones; BoneIndex++)
+	{
+		const FName& BoneName = RefSkeleton.GetBoneName(BoneIndex);
+
+		// if this is the pelvis, we want to record the translation delta as well
+		if (BoneName == PelvisBoneName)
+		{
+			const FTransform GlobalTransformImported = UAnimPoseExtensions::GetBonePose(ImportedPose, BoneName, EAnimPoseSpaces::World);
+			const FTransform GlobalTransformReference = UAnimPoseExtensions::GetRefBonePose(ImportedPose, BoneName, EAnimPoseSpaces::World);
+			const FVector TranslationDelta = GlobalTransformImported.GetLocation() - GlobalTransformReference.GetLocation();
+			ImportedRetargetPose.SetRootTranslationDelta(TranslationDelta);
+
+			// rotation offsets are interpreted as relative to the parent (local), but in the case of the pelvis bone,
+			// when we generate the retarget pose, it's parents will be left at ref pose, so we need to generate a local
+			// rotation offset relative to the ref pose parent, NOT the (potentially) posed parent transform from the animation.
+			FTransform GlobalParentTransformInRefPose = FTransform::Identity;
+			const int32 ParentIndex = RefSkeleton.GetParentIndex(BoneIndex);
+			if (ParentIndex != INDEX_NONE)
+			{
+				const FName& ParentBoneName = RefSkeleton.GetBoneName(ParentIndex);
+				GlobalParentTransformInRefPose = UAnimPoseExtensions::GetRefBonePose(ImportedPose, ParentBoneName, EAnimPoseSpaces::World);
+			}
+
+			// this is a bit crazy, but we have to generate a delta rotation in the local space of the pelvis
+			// bone while treating the root bone as being in global space since the retarget pose does not consider any
+			// bones above it.
+			const FQuat GlobalDeltaRotation = GlobalTransformImported.GetRotation() * GlobalTransformReference.GetRotation().Inverse();
+			const FQuat BoneGlobalOrig = GlobalTransformReference.GetRotation();
+			const FQuat BoneGlobalPlusOffset = GlobalDeltaRotation * BoneGlobalOrig;
+			const FQuat ParentInv = GlobalParentTransformInRefPose.GetRotation().Inverse();
+			const FQuat BoneLocal = ParentInv * BoneGlobalOrig;
+			const FQuat BoneLocalPlusOffset = ParentInv * BoneGlobalPlusOffset;
+			const FQuat BoneLocalOffset = BoneLocal * BoneLocalPlusOffset.Inverse();
+
+			ImportedRetargetPose.SetDeltaRotationForBone(BoneName, BoneLocalOffset.Inverse());
+		}
+		else
+		{
+			// record the delta rotation
+			const FTransform LocalTransformImported = UAnimPoseExtensions::GetBonePose(ImportedPose, BoneName, EAnimPoseSpaces::Local);
+			const FTransform LocalTransformReference = RefPose[BoneIndex];
+			const FQuat DeltaRotation = LocalTransformReference.GetRotation().Inverse() * LocalTransformImported.GetRotation();
+			// only if it's different than the ref pose
+			const double DeltaAngle = FMath::RadiansToDegrees(DeltaRotation.GetAngle());
+			constexpr double MinAngleThreshold = 0.05;
+			if (DeltaAngle >= MinAngleThreshold)
+			{
+				ImportedRetargetPose.SetDeltaRotationForBone(BoneName, DeltaRotation);
+			}
+		}
+	}
+
+	return NewPoseName;
+}
+
+UPoseAsset* UIKRetargeterController::ExportRetargetPoseToPoseAsset(
+	const FName RetargetPoseName,
+	const ERetargetSourceOrTarget SourceOrTarget,
+	const FString& AssetPath) const
+{
+	using namespace IKRetargeterControllerPrivate;
+	static const TCHAR* FunctionName = TEXT("ExportRetargetPoseToPoseAsset");
+	FScopeLock Lock(&ControllerLock);
+
+	const FIKRetargetPose* RetargetPose = GetRetargetPoses(SourceOrTarget).Find(RetargetPoseName);
+	if (!RetargetPose)
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Retarget pose does not exist: %s."), *RetargetPoseName.ToString()));
+		return nullptr;
+	}
+	USkeletalMesh* Mesh = GetPreviewMesh(SourceOrTarget);
+	if (!Mesh || !Mesh->GetSkeleton())
+	{
+		RefuseScriptCall(FunctionName, TEXT("There is no preview mesh to export the pose from."));
+		return nullptr;
+	}
+	// a virtual path, as the Content Browser shows it, is converted to the package path it stands for
+	FString InternalAssetPath = AssetPath;
+	if (const IContentBrowserDataModule* ContentBrowserDataModule = IContentBrowserDataModule::GetPtr())
+	{
+		if (const UContentBrowserDataSubsystem* ContentBrowserData = ContentBrowserDataModule->GetSubsystem())
+		{
+			FString ConvertedPath;
+			if (ContentBrowserData->TryConvertVirtualPath(AssetPath, ConvertedPath) == EContentBrowserPathType::Internal)
+			{
+				InternalAssetPath = ConvertedPath;
+			}
+		}
+	}
+	const FString PackageName = FPackageName::ObjectPathToPackageName(InternalAssetPath);
+	FText InvalidReason;
+	if (!FPackageName::IsValidLongPackageName(PackageName, false, &InvalidReason))
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Not a valid asset path: %s (%s). Use a long package path such as /Game/Poses/PA_RetargetPose."), *AssetPath, *InvalidReason.ToString()));
+		return nullptr;
+	}
+	const FString PackagePath = FPackageName::GetLongPackagePath(PackageName);
+	if (!FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().AllPassWritableFolderFilter({ PackagePath }))
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("Cannot create assets in %s: the folder is not writable."), *PackagePath));
+		return nullptr;
+	}
+	const FString AssetName = FPackageName::GetLongPackageAssetName(PackageName);
+	if (FindObject<UObject>(nullptr, *(PackageName + TEXT(".") + AssetName)) || FPackageName::DoesPackageExist(PackageName))
+	{
+		RefuseScriptCall(FunctionName, FString::Printf(TEXT("An asset already exists at %s."), *PackageName));
+		return nullptr;
+	}
+
+	// the retarget pose as the retarget processor builds it: the reference pose, the pelvis moved by the translation offset in component space,
+	// then each bone's local rotation offset (reference scales are kept, so the pelvis translation reads back the same on scaled bones)
+	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
+	TArray<FTransform> LocalPose = RefPose;
+	TArray<FTransform> ComponentSpacePose;
+	FAnimationRuntime::FillUpComponentSpaceTransforms(RefSkeleton, LocalPose, ComponentSpacePose);
+	const int32 PelvisIndex = RefSkeleton.FindBoneIndex(GetPelvisBone(SourceOrTarget));
+	if (PelvisIndex != INDEX_NONE)
+	{
+		FTransform PelvisTransform = ComponentSpacePose[PelvisIndex];
+		PelvisTransform.AddToTranslation(RetargetPose->GetRootTranslationDelta());
+		const int32 ParentIndex = RefSkeleton.GetParentIndex(PelvisIndex);
+		LocalPose[PelvisIndex] = ParentIndex == INDEX_NONE ? PelvisTransform : PelvisTransform.GetRelativeTransform(ComponentSpacePose[ParentIndex]);
+	}
+	for (const TTuple<FName, FQuat>& BoneDelta : RetargetPose->GetAllDeltaRotations())
+	{
+		const int32 BoneIndex = RefSkeleton.FindBoneIndex(BoneDelta.Key);
+		if (BoneIndex != INDEX_NONE)
+		{
+			LocalPose[BoneIndex].SetRotation(RefPose[BoneIndex].GetRotation() * BoneDelta.Value);
+		}
+	}
+	FAnimationRuntime::FillUpComponentSpaceTransforms(RefSkeleton, LocalPose, ComponentSpacePose);
+
+	// create new pose asset, as the editor's Export Retarget Pose does
+	UPackage* Package = CreatePackage(*PackageName);
+	UPoseAsset* NewPoseAsset = NewObject<UPoseAsset>(Package, UPoseAsset::StaticClass(), FName(AssetName), RF_Public | RF_Standalone);
+	NewPoseAsset->SetSkeleton(const_cast<USkeleton*>(Mesh->GetSkeleton()));
+	NewPoseAsset->SetPreviewMesh(Mesh);
+
+	// fill it through the same Pose Asset function the editor uses, from a mesh component that holds the pose; the component is never
+	// registered, so it needs no world, and with double buffering off the pose written here is the one the Pose Asset reads
+	USkeletalMeshComponent* PoseComponent = NewObject<USkeletalMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	PoseComponent->SetSkeletalMeshAsset(Mesh);
+	PoseComponent->SetComponentSpaceTransformsDoubleBuffering(false);
+	PoseComponent->GetEditableComponentSpaceTransforms() = ComponentSpacePose;
+	NewPoseAsset->AddPoseWithUniqueName(PoseComponent);
+	PoseComponent->MarkAsGarbage();
+
+	// mark asset dirty
+	FAssetRegistryModule::AssetCreated(NewPoseAsset);
+	NewPoseAsset->MarkPackageDirty();
+	return NewPoseAsset;
 }
 
 FName UIKRetargeterController::MakePoseNameUnique(const FString& PoseName, const ERetargetSourceOrTarget SourceOrTarget) const
@@ -1723,6 +2553,115 @@ FName UIKRetargeterController::GetParentOverrideSet(FName InOverrideSetName)
     return OverrideSet ? OverrideSet->ParentName : NAME_None;
 }
 
+TArray<FName> UIKRetargeterController::GetOverrideSetNames() const
+{
+	TArray<FName> SetNames;
+	Asset->OverrideSets.GenerateKeyArray(SetNames);
+	return SetNames;
+}
+
+TArray<FString> UIKRetargeterController::GetOverridablePropertyPaths(const FName InOpName) const
+{
+	const FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
+	if (!Op)
+	{
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetOverridablePropertyPaths"), FString::Printf(TEXT("Op does not exist: %s."), *InOpName.ToString()));
+		return TArray<FString>();
+	}
+
+	return IKRetargeterControllerPrivate::GetOverridablePropertyPathsOfOp(*Op);
+}
+
+TArray<FName> UIKRetargeterController::GetOpsWithOverrides(const FName InOverrideSetName) const
+{
+	const FRetargetOverrideSet* OverrideSet = FindOverrideSet(InOverrideSetName);
+	if (!OverrideSet)
+	{
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetOpsWithOverrides"), FString::Printf(TEXT("Override set does not exist: %s."), *InOverrideSetName.ToString()));
+		return TArray<FName>();
+	}
+
+	TArray<FName> OpNames;
+	for (const FRetargetOpOverrides& OpOverrides : OverrideSet->OpOverrides)
+	{
+		if (OpOverrides.GetNumPropertyOverrides() > 0)
+		{
+			OpNames.Add(OpOverrides.OpName);
+		}
+	}
+	return OpNames;
+}
+
+TArray<FString> UIKRetargeterController::GetPropertyOverridePaths(const FName InOverrideSetName, const FName InOpName) const
+{
+	if (!FindOverrideSet(InOverrideSetName))
+	{
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetPropertyOverridePaths"), FString::Printf(TEXT("Override set does not exist: %s."), *InOverrideSetName.ToString()));
+		return TArray<FString>();
+	}
+
+	TArray<FString> Paths;
+	if (const FRetargetOpOverrides* OpOverrides = FindOpOverrides(InOverrideSetName, InOpName))
+	{
+		for (const FRetargetOpPropertyOverride& PropertyOverride : OpOverrides->PropertyOverrides)
+		{
+			Paths.Add(PropertyOverride.GetPropertyPath());
+		}
+	}
+	return Paths;
+}
+
+FString UIKRetargeterController::GetPropertyOverrideValue(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const
+{
+	const FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
+	{
+		IKRetargeterControllerPrivate::RefuseMissingPropertyOverride(TEXT("GetPropertyOverrideValue"), FindOverrideSet(InOverrideSetName) != nullptr, InOverrideSetName, InOpName, InPropertyPath);
+		return FString();
+	}
+
+	return PropertyOverride->GetValueString();
+}
+
+bool UIKRetargeterController::SetPropertyOverrideValue(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath, const FString& InValue) const
+{
+	using namespace IKRetargeterControllerPrivate;
+
+	if (!FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath))
+	{
+		RefuseMissingPropertyOverride(TEXT("SetPropertyOverrideValue"), FindOverrideSet(InOverrideSetName) != nullptr, InOverrideSetName, InOpName, InPropertyPath);
+		return false;
+	}
+
+	// write the value into a copy of the op's settings and store it from there, the way an edit in the details panel is stored
+	FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
+	const UScriptStruct* SettingsStruct = Op ? Op->GetSettingsType() : nullptr;
+	TArray<FRetargetOpPropertyOverride::FPropertySegment> Segments;
+	if (!SettingsStruct || !FRetargetOpPropertyOverride::GetSegmentsFromProperyPath(InPropertyPath, SettingsStruct, Segments))
+	{
+		RefuseScriptCall(TEXT("SetPropertyOverrideValue"), FString::Printf(TEXT("Op %s has no property at %s."), *InOpName.ToString(), *InPropertyPath));
+		return false;
+	}
+
+	FStructOnScope SettingsCopy(SettingsStruct);
+	SettingsStruct->CopyScriptStruct(SettingsCopy.GetStructMemory(), Op->GetSettings());
+	uint8* ValuePtr = FRetargetOpPropertyOverride::GetDataPointerFromPathSegments(SettingsCopy.GetStructMemory(), Segments);
+	const FProperty* LeafProperty = FRetargetOpPropertyOverride::GetLeafProperty(Segments);
+	if (!ValuePtr || !LeafProperty)
+	{
+		RefuseScriptCall(TEXT("SetPropertyOverrideValue"), FString::Printf(TEXT("Op %s has no property at %s."), *InOpName.ToString(), *InPropertyPath));
+		return false;
+	}
+
+	if (!ImportTextIntoValue(*LeafProperty, ValuePtr, InValue))
+	{
+		RefuseScriptCall(TEXT("SetPropertyOverrideValue"), FString::Printf(TEXT("\"%s\" is not a value of %s, which is a %s."), *InValue, *InPropertyPath, *LeafProperty->GetCPPType()));
+		return false;
+	}
+
+	return UpdateOverrideValue(InOverrideSetName, InOpName, InPropertyPath, SettingsCopy);
+}
+
 FName UIKRetargeterController::GetUniqueOverrideSetName(const FName InNameToMakeUnique) const
 {
     auto NameInUse = [this](const FName& Name) { return Asset->OverrideSets.Contains(Name); };
@@ -1919,11 +2858,13 @@ bool UIKRetargeterController::BindPropertyOverrideToCurve(
 	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
 	if (!PropertyOverride)
 	{
+		IKRetargeterControllerPrivate::RefuseMissingPropertyOverride(TEXT("BindPropertyOverrideToCurve"), FindOverrideSet(InOverrideSetName) != nullptr, InOverrideSetName, InOpName, InPropertyPath);
 		return false;
 	}
 	
 	if (!CanPropertyOverrideBindToCurve(InOpName, InPropertyPath))
 	{
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("BindPropertyOverrideToCurve"), FString::Printf(TEXT("%s on op %s is not a number, so it cannot be bound to a curve."), *InPropertyPath, *InOpName.ToString()));
 		return false; // override type not compatible with curves
 	}
 
@@ -1944,9 +2885,19 @@ bool UIKRetargeterController::BindPropertyOverrideToVariable(
 	const FName InOpName,
 	const FString& InPropertyPath) const
 {
+	using namespace IKRetargeterControllerPrivate;
+
+	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
+	{
+		RefuseMissingPropertyOverride(TEXT("BindPropertyOverrideToVariable"), FindOverrideSet(InOverrideSetName) != nullptr, InOverrideSetName, InOpName, InPropertyPath);
+		return false;
+	}
+
 	FProperty* OverrideProperty = GetPropertyForOverride(InOpName, InPropertyPath);
 	if (!OverrideProperty)
 	{
+		RefuseScriptCall(TEXT("BindPropertyOverrideToVariable"), FString::Printf(TEXT("Op %s has no property at %s."), *InOpName.ToString(), *InPropertyPath));
 		return false;
 	}
 
@@ -1957,25 +2908,22 @@ bool UIKRetargeterController::BindPropertyOverrideToVariable(
 		const FProperty* VariableProperty = GetVariableProperty(InVariableName);
 		if (!VariableProperty)
 		{
+			RefuseScriptCall(TEXT("BindPropertyOverrideToVariable"), FString::Printf(TEXT("Variable does not exist: %s."), *InVariableName.ToString()));
 			return false; // variable not found with that name
 		}
 
 		if (!IsPropertyCompatibleForBinding(OverrideProperty, VariableProperty))
 		{
+			RefuseScriptCall(TEXT("BindPropertyOverrideToVariable"), FString::Printf(TEXT("The variable %s is a %s, which cannot be bound to %s on op %s, a %s."),
+				*InVariableName.ToString(), *VariableProperty->GetCPPType(), *InPropertyPath, *InOpName.ToString(), *OverrideProperty->GetCPPType()));
 			return false; // variable type not compatible with override property type
 		}
 	}
 
-	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
-	if (!PropertyOverride)
-	{
-		return false;
-	}
-	
 	constexpr bool bShouldTransact = true;
 	FScopedTransaction Transaction(LOCTEXT("BindVariableToProperty", "Edited Property Override Variable Binding"), bShouldTransact);
 	Asset->Modify();
-	
+
 	PropertyOverride->SetBoundVariableName(InVariableName);
 	PropertyOverride->SetBoundCurveName(NAME_None); // mutually exclusive binding
 
@@ -1988,6 +2936,7 @@ bool UIKRetargeterController::ClearPropertyOverrideBinding(const FName InOverrid
 	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
 	if (!PropertyOverride)
 	{
+		IKRetargeterControllerPrivate::RefuseMissingPropertyOverride(TEXT("ClearPropertyOverrideBinding"), FindOverrideSet(InOverrideSetName) != nullptr, InOverrideSetName, InOpName, InPropertyPath);
 		return false; // not found
 	}
 
@@ -2025,7 +2974,21 @@ bool UIKRetargeterController::AddPropertyOverrideToOp(const FName InOverrideSetN
     FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
     if (!Op)
     {
-	    return false;
+        IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("AddPropertyOverrideToOp"), FString::Printf(TEXT("Op does not exist: %s."), *InOpName.ToString()));
+        return false;
+    }
+
+    if (!FindOverrideSet(InOverrideSetName))
+    {
+        IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("AddPropertyOverrideToOp"), FString::Printf(TEXT("Override set does not exist: %s."), *InOverrideSetName.ToString()));
+        return false;
+    }
+
+    // only the properties the editor offers to override (a path that does not resolve would be stored with no value)
+    if (!IKRetargeterControllerPrivate::GetOverridablePropertyPathsOfOp(*Op).Contains(InPropertyPath))
+    {
+        IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("AddPropertyOverrideToOp"), FString::Printf(TEXT("Op %s has no property at %s that can be overridden."), *InOpName.ToString(), *InPropertyPath));
+        return false;
     }
     
     FRetargetOpOverrides* OpOverrides = AddOpOverrides(InOverrideSetName, InOpName);
@@ -2050,9 +3013,10 @@ bool UIKRetargeterController::AddPropertyOverrideToOp(const FName InOverrideSetN
 bool UIKRetargeterController::RemovePropertyOverrideFromOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const
 {
     FRetargetOpOverrides* OpOverrides = FindOpOverrides(InOverrideSetName, InOpName);
-    if (!OpOverrides)
+    if (!OpOverrides || !OpOverrides->HasPropertyOverride(InPropertyPath))
     {
-	    return false;
+        IKRetargeterControllerPrivate::RefuseMissingPropertyOverride(TEXT("RemovePropertyOverrideFromOp"), FindOverrideSet(InOverrideSetName) != nullptr, InOverrideSetName, InOpName, InPropertyPath);
+        return false;
     }
 
     constexpr bool bShouldTransact = true;
@@ -2076,7 +3040,8 @@ bool UIKRetargeterController::RemoveAllPropertyOverridesFromSet(const FName InOv
     FRetargetOverrideSet* OverrideSet = FindOverrideSet(InOverrideSetName);
     if (!OverrideSet)
     {
-	    return false;
+        IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("RemoveAllPropertyOverridesFromSet"), FString::Printf(TEXT("Override set does not exist: %s."), *InOverrideSetName.ToString()));
+        return false;
     }
 
     constexpr bool bShouldTransact = true;
@@ -2094,7 +3059,8 @@ bool UIKRetargeterController::SetOverrideSetActiveByDefault(const FName InOverri
     FRetargetOverrideSet* OverrideSet = FindOverrideSet(InOverrideSetName);
     if (!OverrideSet)
     {
-	    return false;
+        IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("SetOverrideSetActiveByDefault"), FString::Printf(TEXT("Override set does not exist: %s."), *InOverrideSetName.ToString()));
+        return false;
     }
 
     constexpr bool bShouldTransact = true;
@@ -2110,7 +3076,13 @@ bool UIKRetargeterController::SetOverrideSetActiveByDefault(const FName InOverri
 bool UIKRetargeterController::GetOverrideSetActiveByDefault(const FName InOverrideSetName) const
 {
     FRetargetOverrideSet* OverrideSet = FindOverrideSet(InOverrideSetName);
-    return OverrideSet ? OverrideSet->bActiveByDefault : false;
+    if (!OverrideSet)
+    {
+        // the override manager polls this from its UI, so only raise (see RefuseScriptCall)
+        IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetOverrideSetActiveByDefault"), FString::Printf(TEXT("Override set does not exist: %s."), *InOverrideSetName.ToString()), false);
+        return false;
+    }
+    return OverrideSet->bActiveByDefault;
 }
 
 bool UIKRetargeterController::OverrideAllProperties(const FName InOverrideSetName, const FName InOpName) const
@@ -2197,6 +3169,12 @@ bool UIKRetargeterController::OverrideAllEditedProperties(const FName InOverride
 
 bool UIKRetargeterController::HasPropertyOverride(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const
 {
+    if (!FindOverrideSet(InOverrideSetName))
+    {
+        // the op stack polls this from its UI, so only raise (see RefuseScriptCall)
+        IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("HasPropertyOverride"), FString::Printf(TEXT("Override set does not exist: %s."), *InOverrideSetName.ToString()), false);
+        return false;
+    }
     FRetargetOpOverrides* OpOverrides = FindOpOverrides(InOverrideSetName, InOpName);
     return OpOverrides ? OpOverrides->HasPropertyOverride(InPropertyPath) : false;
 }
@@ -2298,6 +3276,8 @@ FName UIKRetargeterController::GetVariableBoundToPropertyOverride(
 	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
 	if (!PropertyOverride)
 	{
+		// the override customization polls this from its UI, so only raise (see RefuseScriptCall)
+		IKRetargeterControllerPrivate::RefuseMissingPropertyOverride(TEXT("GetVariableBoundToPropertyOverride"), FindOverrideSet(InOverrideSetName) != nullptr, InOverrideSetName, InOpName, InPropertyPath, false);
 		return NAME_None; // no override found
 	}
 
@@ -2312,6 +3292,8 @@ FName UIKRetargeterController::GetCurveBoundToPropertyOverride(
 	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
 	if (!PropertyOverride)
 	{
+		// the override customization polls this from its UI, so only raise (see RefuseScriptCall)
+		IKRetargeterControllerPrivate::RefuseMissingPropertyOverride(TEXT("GetCurveBoundToPropertyOverride"), FindOverrideSet(InOverrideSetName) != nullptr, InOverrideSetName, InOpName, InPropertyPath, false);
 		return NAME_None; // no override found
 	}
 	
@@ -2374,6 +3356,7 @@ bool UIKRetargeterController::DeleteVariable(const FName InVariableName) const
 {
 	if (!GetVariableExists(InVariableName))
 	{
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("DeleteVariable"), FString::Printf(TEXT("Variable does not exist: %s."), *InVariableName.ToString()));
 		return false;
 	}
 	
@@ -2398,53 +3381,88 @@ bool UIKRetargeterController::DeleteVariable(const FName InVariableName) const
 
 bool UIKRetargeterController::RenameVariable(const FName InVariableName, const FName InNewName) const
 {
+	using namespace IKRetargeterControllerPrivate;
+
 	if (!GetVariableExists(InVariableName))
 	{
+		RefuseScriptCall(TEXT("RenameVariable"), FString::Printf(TEXT("Variable does not exist: %s."), *InVariableName.ToString()));
 		return false;
 	}
-	
+
+	if (InNewName.IsNone())
+	{
+		RefuseScriptCall(TEXT("RenameVariable"), TEXT("None is not a valid variable name."));
+		return false;
+	}
+
+	// clean up the name the way the property bag does (spaces and other invalid characters become underscores, as typing in the Variables
+	// tab always did), and use the cleaned name for both the rename and the bindings
+	const FName NewName = FInstancedPropertyBag::SanitizePropertyName(InNewName);
+	if (NewName.IsEqual(InVariableName, ENameCase::CaseSensitive))
+	{
+		return true; // already has that name
+	}
+
+	// the property bag compares names without case, so it cannot rename a variable to a change of case only
+	if (NewName.IsEqual(InVariableName))
+	{
+		RefuseScriptCall(TEXT("RenameVariable"), FString::Printf(TEXT("%s only changes the case of %s, and variable names ignore case."), *NewName.ToString(), *InVariableName.ToString()));
+		return false;
+	}
+
+	// check the new name before changing anything, so that a refused rename leaves the bindings alone
+	if (GetVariableExists(NewName))
+	{
+		RefuseScriptCall(TEXT("RenameVariable"), FString::Printf(TEXT("There is already a variable named %s."), *NewName.ToString()));
+		return false;
+	}
+
 	FScopedTransaction Transaction(LOCTEXT("RenameVar", "Rename Variable"));
 	Asset->Modify();
-	
-	EPropertyBagAlterationResult Result = Asset->GetVariables().Bag.RenameProperty(InVariableName, InNewName);
+
+	EPropertyBagAlterationResult Result = Asset->GetVariables().Bag.RenameProperty(InVariableName, NewName);
+	if (Result != EPropertyBagAlterationResult::Success)
+	{
+		RefuseScriptCall(TEXT("RenameVariable"), FString::Printf(TEXT("The variable %s could not be renamed to %s."), *InVariableName.ToString(), *NewName.ToString()));
+		return false;
+	}
 
 	// update any bindings using the old name
-	IterateAllOverrides([InVariableName, InNewName](FRetargetOpPropertyOverride& PropertyOverride)
+	IterateAllOverrides([InVariableName, NewName](FRetargetOpPropertyOverride& PropertyOverride)
 	{
 		if (PropertyOverride.GetBoundVariableName() == InVariableName)
 		{
-			PropertyOverride.SetBoundVariableName(InNewName);
+			PropertyOverride.SetBoundVariableName(NewName);
 		}
 	});
 
 	Asset->OverridesVersion++;
 	VariablesModified.Broadcast();
-	return Result == EPropertyBagAlterationResult::Success;
+	return true;
 }
 
 bool UIKRetargeterController::SetVariableType(const FName InVariableName, const FEdGraphPinType& InNewPinType) const
 {
-	if (!GetVariableExists(InVariableName))
+	const FPropertyBagPropertyDesc* PropertyDesc = Asset->GetVariables().Bag.FindPropertyDescByName(InVariableName);
+	if (!PropertyDesc)
 	{
 		return false;
 	}
-	
-	const FProperty* VariableProperty = GetVariableProperty(InVariableName);
-	if (!ensure(VariableProperty))
-	{
-		return false; // should not get this far with an unknown variable
-	}
 
+	FPropertyBagPropertyDesc NewDesc = *PropertyDesc;
+	UE::StructUtils::SetPropertyDescFromPin(NewDesc, InNewPinType);
+	return ApplyVariablePropertyDesc(InVariableName, NewDesc);
+}
+
+bool UIKRetargeterController::ApplyVariablePropertyDesc(const FName InVariableName, const FPropertyBagPropertyDesc& InNewDesc) const
+{
 	FScopedTransaction Transaction(LOCTEXT("ChangeType", "Change Variable Type"));
 	Asset->Modify();
 
 	// modify the type for this variable
 	FRetargetVariableContainer& Container = Asset->GetVariables();
-	const FPropertyBagPropertyDesc* PropertyDesc = Container.Bag.FindPropertyDescByName(InVariableName);
-	FPropertyBagPropertyDesc NewDesc = *PropertyDesc;
-	UE::StructUtils::SetPropertyDescFromPin(NewDesc, InNewPinType);
-	Container.Bag.AddProperties({ NewDesc });
-	
+	Container.Bag.AddProperties({ InNewDesc });
+
 	// changing the variable type potentially makes it's bindings incompatible
 	const FProperty* NewVariableProperty = GetVariableProperty(InVariableName);
 	for (TTuple<FName, FRetargetOverrideSet>& OverrideSetPair : Asset->OverrideSets)
@@ -2457,7 +3475,7 @@ bool UIKRetargeterController::SetVariableType(const FName InVariableName, const 
 				{
 					continue;
 				}
-				
+
 				FProperty* OverrideProperty = GetPropertyForOverride(OpOverrides.OpName, PropertyOverride.GetPropertyPath());
 				if (!IsPropertyCompatibleForBinding(NewVariableProperty, OverrideProperty))
 				{
@@ -2466,6 +3484,141 @@ bool UIKRetargeterController::SetVariableType(const FName InVariableName, const 
 				}
 			}
 		}
+	}
+
+	Asset->OverridesVersion++;
+	VariablesModified.Broadcast();
+	return true;
+}
+
+TArray<FName> UIKRetargeterController::GetVariableNames() const
+{
+	TArray<FName> VariableNames;
+	if (const UPropertyBag* BagStruct = Asset->GetVariables().Bag.GetPropertyBagStruct())
+	{
+		for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+		{
+			VariableNames.Add(Desc.Name);
+		}
+	}
+	return VariableNames;
+}
+
+EPropertyBagPropertyType UIKRetargeterController::GetVariableValueType(const FName InVariableName) const
+{
+	const FPropertyBagPropertyDesc* PropertyDesc = Asset->GetVariables().Bag.FindPropertyDescByName(InVariableName);
+	if (!PropertyDesc)
+	{
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetVariableValueType"), FString::Printf(TEXT("Variable does not exist: %s."), *InVariableName.ToString()));
+		return EPropertyBagPropertyType::None;
+	}
+
+	return PropertyDesc->ValueType;
+}
+
+UObject* UIKRetargeterController::GetVariableValueTypeObject(const FName InVariableName) const
+{
+	const FPropertyBagPropertyDesc* PropertyDesc = Asset->GetVariables().Bag.FindPropertyDescByName(InVariableName);
+	if (!PropertyDesc)
+	{
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetVariableValueTypeObject"), FString::Printf(TEXT("Variable does not exist: %s."), *InVariableName.ToString()));
+		return nullptr;
+	}
+
+	return const_cast<UObject*>(PropertyDesc->ValueTypeObject.Get());
+}
+
+bool UIKRetargeterController::SetVariableValueType(const FName InVariableName, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject) const
+{
+	using namespace IKRetargeterControllerPrivate;
+
+	const FPropertyBagPropertyDesc* PropertyDesc = Asset->GetVariables().Bag.FindPropertyDescByName(InVariableName);
+	if (!PropertyDesc)
+	{
+		RefuseScriptCall(TEXT("SetVariableValueType"), FString::Printf(TEXT("Variable does not exist: %s."), *InVariableName.ToString()));
+		return false;
+	}
+
+	// enum, struct and class types need the object that completes them, and the other types take none
+	const FString TypeName = StaticEnum<EPropertyBagPropertyType>()->GetNameStringByValue(static_cast<int64>(InValueType));
+	const UClass* TypeObjectClass = nullptr;
+	switch (InValueType)
+	{
+	case EPropertyBagPropertyType::None:
+	case EPropertyBagPropertyType::Count:
+		RefuseScriptCall(TEXT("SetVariableValueType"), FString::Printf(TEXT("%s is not a variable type."), *TypeName));
+		return false;
+	case EPropertyBagPropertyType::Enum:
+		TypeObjectClass = UEnum::StaticClass();
+		break;
+	case EPropertyBagPropertyType::Struct:
+		TypeObjectClass = UScriptStruct::StaticClass();
+		break;
+	case EPropertyBagPropertyType::Object:
+	case EPropertyBagPropertyType::SoftObject:
+	case EPropertyBagPropertyType::Class:
+	case EPropertyBagPropertyType::SoftClass:
+		TypeObjectClass = UClass::StaticClass();
+		break;
+	default:
+		break;
+	}
+
+	if (TypeObjectClass && !(InValueTypeObject && InValueTypeObject->IsA(TypeObjectClass)))
+	{
+		RefuseScriptCall(TEXT("SetVariableValueType"), FString::Printf(TEXT("A variable of type %s needs a %s to complete its type."), *TypeName, *TypeObjectClass->GetName()));
+		return false;
+	}
+
+	if (!TypeObjectClass && InValueTypeObject)
+	{
+		RefuseScriptCall(TEXT("SetVariableValueType"), FString::Printf(TEXT("A variable of type %s takes no type object, and %s was given."), *TypeName, *InValueTypeObject->GetName()));
+		return false;
+	}
+
+	FPropertyBagPropertyDesc NewDesc = *PropertyDesc;
+	NewDesc.ValueType = InValueType;
+	NewDesc.ValueTypeObject = InValueTypeObject;
+	NewDesc.ContainerTypes = FPropertyBagContainerTypes();
+	return ApplyVariablePropertyDesc(InVariableName, NewDesc);
+}
+
+FString UIKRetargeterController::GetVariableDefaultValue(const FName InVariableName) const
+{
+	const TValueOrError<FString, EPropertyBagResult> Value = Asset->GetVariables().Bag.GetValueSerializedString(InVariableName);
+	if (!Value.HasValue())
+	{
+		IKRetargeterControllerPrivate::RefuseScriptCall(TEXT("GetVariableDefaultValue"), FString::Printf(TEXT("Variable does not exist: %s."), *InVariableName.ToString()));
+		return FString();
+	}
+
+	return Value.GetValue();
+}
+
+bool UIKRetargeterController::SetVariableDefaultValue(const FName InVariableName, const FString& InValue) const
+{
+	using namespace IKRetargeterControllerPrivate;
+
+	const FProperty* VariableProperty = GetVariableProperty(InVariableName);
+	if (!VariableProperty)
+	{
+		RefuseScriptCall(TEXT("SetVariableDefaultValue"), FString::Printf(TEXT("Variable does not exist: %s."), *InVariableName.ToString()));
+		return false;
+	}
+
+	if (!IsTextAValueOfProperty(*VariableProperty, InValue))
+	{
+		RefuseScriptCall(TEXT("SetVariableDefaultValue"), FString::Printf(TEXT("\"%s\" is not a value of the variable %s, which is a %s."), *InValue, *InVariableName.ToString(), *VariableProperty->GetCPPType()));
+		return false;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("SetVariableDefault", "Set Variable Default Value"));
+	Asset->Modify();
+
+	if (Asset->GetVariables().Bag.SetValueSerializedString(InVariableName, InValue) != EPropertyBagResult::Success)
+	{
+		RefuseScriptCall(TEXT("SetVariableDefaultValue"), FString::Printf(TEXT("The variable %s could not be set to \"%s\"."), *InVariableName.ToString(), *InValue));
+		return false;
 	}
 
 	Asset->OverridesVersion++;

@@ -36,6 +36,7 @@ namespace UnrealBuildTool.Rules
                     "Persona",
                     "SkeletonEditor",
                     "ContentBrowser",
+                    "ContentBrowserData",
                     "AnimationBlueprintLibrary",
                     "MessageLog",
                     "StructUtilsEditor",

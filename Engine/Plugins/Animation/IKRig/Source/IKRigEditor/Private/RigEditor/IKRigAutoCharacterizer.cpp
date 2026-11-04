@@ -1744,8 +1744,9 @@ void FAutoCharacterizer::GenerateRetargetDefinitionFromMesh(USkeletalMesh* Mesh,
 		const FTemplateHierarchy* ClosestTemplateHierarchy = KnownHierarchies.GetKnownHierarchyByName(Results.BestTemplateName);
 		check(ClosestTemplateHierarchy);
 		AdaptTemplateToHierarchy(*ClosestTemplateHierarchy, TargetAbstractHierarchy, Results);
-		// record that a template was indeed used
-		Results.bUsedTemplate = true;
+		// a weak match can share bones with the template without sharing any of its chains; applying that empty
+		// definition would wipe a rig's own chains and retarget root, so treat it as no template at all
+		Results.bUsedTemplate = !Results.AutoRetargetDefinition.RetargetDefinition.BoneChains.IsEmpty();
 		return;
 	}
 

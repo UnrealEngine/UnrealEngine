@@ -176,6 +176,45 @@ struct FIKRetargetBatchOperationInputs
 	bool bRetainAdditiveFlags = true;
 };
 
+/** What happened to one asset in a batch retarget. */
+UENUM(BlueprintType)
+enum class EIKRetargetBatchAssetStatus : uint8
+{
+	/** A retargeted copy was created (RetargetedAsset). */
+	Retargeted,
+	/** Left out before anything was duplicated; the reason says why. */
+	Skipped,
+	/** No copy was made; the reason says why. */
+	Failed,
+};
+
+/** The result for one asset of a batch retarget (see UIKRetargetBatchOperation::RunBatchRetargetWithResults). */
+USTRUCT(BlueprintType)
+struct FIKRetargetBatchAssetResult
+{
+	GENERATED_BODY()
+
+	/** the asset the batch was asked to retarget, or one a requested asset references */
+	UPROPERTY(BlueprintReadOnly, Category = "IK Batch Retarget")
+	FAssetData SourceAsset;
+
+	/** the retargeted copy; empty unless Status is Retargeted */
+	UPROPERTY(BlueprintReadOnly, Category = "IK Batch Retarget")
+	FAssetData RetargetedAsset;
+
+	/** what happened to the asset */
+	UPROPERTY(BlueprintReadOnly, Category = "IK Batch Retarget")
+	EIKRetargetBatchAssetStatus Status = EIKRetargetBatchAssetStatus::Skipped;
+
+	/** why the asset was not retargeted; empty when it was */
+	UPROPERTY(BlueprintReadOnly, Category = "IK Batch Retarget")
+	FString Reason;
+
+	/** true if the asset was in the batch's inputs, false if the batch took it in because a requested asset references it */
+	UPROPERTY(BlueprintReadOnly, Category = "IK Batch Retarget")
+	bool bWasRequested = true;
+};
+
 // Encapsulate ability to batch duplicate and retarget a set of animation assets
 UCLASS(MinimalAPI, BlueprintType)
 class UIKRetargetBatchOperation : public UObject
@@ -187,11 +226,30 @@ public:
 	/* Convenience function to run a batch animation retarget from Blueprint / Python. This function will duplicate a list of
 	 * AssetsToRetarget and use the supplied IK Retargeter to retarget the animation from the source to the target using the
 	 * settings in the provided IK Retargeter asset.
+	 * Raises a script error, before it duplicates anything, if none of the retargeter's ops can run (no op is enabled, or the enabled ones need
+	 * IK Rigs that are missing or do not match the meshes), unless the batch only holds assets that need no retargeter, such as Animation Blueprints.
+	 * Raises one too if the run creates nothing, including when the user cancels it.
+	 * Raises one, before it duplicates anything, if any sequence in the batch can only come out empty (it has no frames, or no skeleton),
+	 * and names each one; remove them from the batch and run it again.
 	 * @param Inputs a struct with all the inputs required to run a batch process
-	 * @return a list of new animation files created
+	 * @return a list of new animation files created. Animation Blueprints are retargeted too, but are not part of the list.
 	 */
 	UFUNCTION(BlueprintCallable, Category=IKBatchRetarget)
 	static UE_API TArray<FAssetData> RunBatchRetarget(const FIKRetargetBatchOperationInputs& Inputs);
+
+	/** Run a batch animation retarget like RunBatchRetarget, and return what happened to each asset instead of only the new ones.
+	 * There is one result per asset the batch handled: the requested assets in the order given (an asset given twice gets one result), then
+	 * the assets they reference that the batch took in (bWasRequested is false for those). Each says whether a retargeted copy was made, and
+	 * which, or why not: an asset that could not be loaded, is not an animation asset or Animation Blueprint, or is an Animation Blueprint with
+	 * no compiled class is skipped before anything is duplicated; an asset that could not be duplicated fails. A result reports the asset as
+	 * it was when the batch started, so it is there even when the run deleted it to put the copy in its place (overwrite in the source folder).
+	 * Raises a script error, and returns no results, in the same cases RunBatchRetarget does: a sequence that can only come out empty, a
+	 * retargeter none of whose ops can run, or a run that creates nothing (including a cancelled one). A run where only some assets are
+	 * skipped or fail does not raise; read the results.
+	 * @param Inputs a struct with all the inputs required to run a batch process
+	 * @return the result for each asset the batch handled */
+	UFUNCTION(meta = (PythonCallable), Category=IKBatchRetarget)
+	static UE_API TArray<FIKRetargetBatchAssetResult> RunBatchRetargetWithResults(const FIKRetargetBatchOperationInputs& Inputs);
 
 	/** * @deprecated This function is deprecated. Please use RunBatchRetarget which takes a FIKRetargetBatchOperationInputs struct. */
 	UFUNCTION(
@@ -222,11 +280,27 @@ public:
 
 private:
 
+	// RunBatchRetarget and RunBatchRetargetWithResults: script errors are named for InFunctionName; fills OutResults when it is given
+	static TArray<FAssetData> RunBatchRetargetInternal(
+		const FIKRetargetBatchOperationInputs& Inputs,
+		const TCHAR* InFunctionName,
+		TArray<FIKRetargetBatchAssetResult>* OutResults);
+
+	// The result for each asset the last RunRetarget handled, requested ones first, each with the asset it is for (compared, never read).
+	// Call after RunRetarget.
+	void GetAssetResults(TArray<TPair<const UObject*, FIKRetargetBatchAssetResult>>& OutResults) const;
+
+	// records an asset GenerateAssetLists leaves out, once
+	void RecordSkippedAsset(const UObject* InAsset, const FString& InReason);
+
 	UE_API void Reset();
 
 	// Initialize set of referenced assets to retarget.
 	// @return	Number of assets that need retargeting. 
 	UE_API int32 GenerateAssetLists(const FIKRetargetBatchOperationContext& Context);
+
+	// The sequences in the asset lists that can only come out empty, each as "Name (reason)". Call after GenerateAssetLists.
+	UE_API TArray<FString> GetAnimationsThatWouldComeOutEmpty() const;
 
 	// Duplicate all the assets to retarget
 	UE_API void DuplicateRetargetAssets(const FIKRetargetBatchOperationContext& Context, FScopedSlowTask& Progress);
@@ -269,6 +343,19 @@ private:
 	TMap<UAnimBlueprint*, UAnimBlueprint*>		DuplicatedBlueprints;
 
 	TMap<UAnimationAsset*, UAnimationAsset*>	RemappedAnimAssets;
+
+	// For the per-asset results of the last run, each asset with its asset data read while it was loaded (an overwrite in the source folder
+	// deletes the source, so the pointer is only compared, never read, after the run): the requested assets, the assets GenerateAssetLists put
+	// in the lists (before they are replaced by their copies), and the ones it left out with the reason
+	struct FBatchAssetRecord
+	{
+		const UObject* Asset = nullptr;
+		FAssetData Data;
+		FString SkipReason;
+	};
+	TArray<FBatchAssetRecord> RequestedAssets;
+	TArray<FBatchAssetRecord> SourceAssets;
+	TArray<FBatchAssetRecord> SkippedAssets;
 };
 
 #undef UE_API

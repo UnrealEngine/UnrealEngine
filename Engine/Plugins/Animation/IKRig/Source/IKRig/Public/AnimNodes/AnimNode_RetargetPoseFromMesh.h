@@ -112,8 +112,11 @@ private:
 	FInstancedPropertyBag RuntimeVariables;
 
 	// a map of curves bound to property overrides (Name, float)
+	// only contains the curves that are present on the anim instance, a missing curve falls back to the override's default value
 	UPROPERTY(Transient)
 	TMap<FName, float> BoundCurveValues;
+	// the names of all curves bound to property overrides, rebuilt when the override version changes
+	TArray<FName> BoundCurveNames;
 	int32 CachedOverrideVersion = INDEX_NONE;
 
 	// pulls runtime values of variables out of anim instance and stores in RuntimeVariables
