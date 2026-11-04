@@ -531,6 +531,30 @@ public:
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	UE_API void FrameCurveEditorSelection();
 
+	/** Pin or unpin a channel's curve in the active Sequencer's open Curve Editor tree, as the pin button on the channel's row does (for every section on that track row). */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void PinCurve(const FSequencerChannelProxy& Channel, bool bPin);
+
+	/** Report whether a channel's curve is pinned in the active Sequencer's Curve Editor. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	UE_API bool IsCurvePinned(const FSequencerChannelProxy& Channel);
+
+	/** Return the channels whose curves are pinned in the active Sequencer's Curve Editor. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	UE_API TArray<FSequencerChannelProxy> GetCurveEditorPinnedChannels();
+
+	/** Expand every item in the active Sequencer's open Curve Editor tree. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void ExpandAllCurveEditorNodes();
+
+	/** Collapse every item in the active Sequencer's open Curve Editor tree. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void CollapseAllCurveEditorNodes();
+
+	/** Sort the items of the active Sequencer's open Curve Editor tree. */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void SortAllCurveEditorNodes();
+
 	/**
 	 * Set the culture, such as "fr", whose localized sounds and animations this sequence's own sections preview in the
 	 * editor. Only each section's own asset is swapped, not the waves a cue or MetaSound references. Sub-sequences keep their
