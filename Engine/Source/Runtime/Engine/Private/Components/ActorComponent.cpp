@@ -3021,6 +3021,11 @@ void UActorComponent::AddReplicatedSubObject(UObject* SubObject, ELifetimeCondit
 
 void UActorComponent::RemoveReplicatedSubObject(UObject* SubObject)
 {
+	if (!ensureMsgf(SubObject != nullptr, TEXT("Ignoring RemoveReplicatedSubObject for %s. Null pointer received."), *GetNameSafe(this)))
+	{
+		return;
+	}
+
 	if (AActor* MyOwner=GetOwner())
 	{
 		MyOwner->RemoveActorComponentReplicatedSubObject(this, SubObject);

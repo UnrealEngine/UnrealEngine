@@ -1176,8 +1176,8 @@ void UEditorEngine::StartQueuedPlaySessionRequestImpl()
 		// More than one client will spawn a second process.		
 		bIsSeparateProcess |= NumClients > 1;
 
-		// If they want to run anyone as a client, a dedicated server is started in a separate process.
-		bIsSeparateProcess |= NetMode == EPlayNetMode::PIE_Client;
+		// If they want to run anyone as a client, or asked for a separate server, a dedicated server is started in a separate process.
+		bIsSeparateProcess |= NetMode == EPlayNetMode::PIE_Client || EditorPlaySettings->bLaunchSeparateServer;
 	}
 
 	if (bIsSeparateProcess && !SaveMapsForPlaySession())
