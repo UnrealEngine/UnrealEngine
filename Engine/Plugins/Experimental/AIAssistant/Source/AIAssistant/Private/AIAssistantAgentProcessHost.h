@@ -42,6 +42,10 @@ namespace UE::AIAssistant
 		// Absolute project directory for resolving relative paths in the agent session, on
 		// "environment".
 		TOptional<FString> WorkingDirectory;
+		// Hash of the configured agent's command and arguments, on "environment". The page compares
+		// it with the key saved alongside its options before it starts an agent. Unset when no
+		// agent is configured.
+		TOptional<FString> AgentKey;
 		// JSON array of configured MCP descriptors or the editor MCP default, on "environment".
 		// Omitted from JSON when empty.
 		FString McpServersRawJson;
@@ -54,6 +58,7 @@ namespace UE::AIAssistant
 			JSON_SERIALIZE_OPTIONAL("code", Code)
 			JSON_SERIALIZE_OPTIONAL("message", Message)
 			JSON_SERIALIZE_OPTIONAL("workingDirectory", WorkingDirectory)
+			JSON_SERIALIZE_OPTIONAL("agentKey", AgentKey)
 			JSON_SERIALIZE_RAW_JSON_STRING("mcpServers", McpServersRawJson)
 		END_JSON_SERIALIZER
 	};

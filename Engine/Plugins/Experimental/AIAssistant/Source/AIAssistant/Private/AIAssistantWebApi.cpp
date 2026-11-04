@@ -19,10 +19,10 @@ namespace UE::AIAssistant
 {
 	namespace
 	{
-		// Asset the the editor was requested to open.
+		// Asset, Content Browser folder, or file on disk that the frontend asks the editor to show.
 		struct FOnAssetOpenOptions : public FJsonSerializable
 		{
-			// Object path of the asset (the FSoftObjectPath string).
+			// Object path of the asset (the FSoftObjectPath string), the folder path, or the file path.
 			FString FullPath;
 
 			operator const FString&() const { return FullPath; }
@@ -320,6 +320,38 @@ try {
 	void FWebApi::UnregisterOnHostSignInRequest(const FEventCallbackHandle& Handle)
 	{
 		UnregisterEventCallback(TEXT("unregisterOnHostSignInRequest"), Handle);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnFolderOpen(FOnPathLinkCallback OnFolderOpen)
+	{
+		return RegisterEventCallback<FOnAssetOpenOptions>(
+			TEXT("registerOnFolderOpen"),
+			[OnFolderOpen = MoveTemp(OnFolderOpen)](const FOnAssetOpenOptions& FolderPath) {
+				OnFolderOpen(FolderPath);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnFolderOpen(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnFolderOpen"), Handle);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnFileOpen(FOnPathLinkCallback OnFileOpen)
+	{
+		return RegisterEventCallback<FOnAssetOpenOptions>(
+			TEXT("registerOnFileOpen"),
+			[OnFileOpen = MoveTemp(OnFileOpen)](const FOnAssetOpenOptions& FilePath) {
+				OnFileOpen(FilePath);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnFileOpen(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnFileOpen"), Handle);
 	}
 
 	void FWebApi::UnregisterEventCallback(

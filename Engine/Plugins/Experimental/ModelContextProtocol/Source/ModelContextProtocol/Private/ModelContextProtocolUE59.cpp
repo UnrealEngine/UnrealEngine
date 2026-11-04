@@ -373,6 +373,13 @@ namespace UE::ModelContextProtocol::UE59
 
 	void WriteInstanceRecord(uint32 Port, const FString& UrlPath)
 	{
+		// Another server of this process already owns the record and the token decision (this one is, for example, an
+		// automation test's): leave both to it, so stopping this one does not remove or change them.
+		if (Private::TokenRequiredDecision.IsSet() && Private::TokenRequiredPort != Port)
+		{
+			return;
+		}
+
 		// Fix the token decision for this run of the server.
 		Private::TokenRequiredDecision = Private::ComputeTokenRequired(Port);
 		Private::TokenRequiredPort = Port;
@@ -427,8 +434,12 @@ namespace UE::ModelContextProtocol::UE59
 		Private::RecordedProjectRecordPath = ProjectPath;
 	}
 
-	void RemoveInstanceRecord()
+	void RemoveInstanceRecord(uint32 Port)
 	{
+		if (!Private::TokenRequiredDecision.IsSet() || Private::TokenRequiredPort != Port)
+		{
+			return; // Not the server that wrote the record (see WriteInstanceRecord).
+		}
 		Private::TokenRequiredDecision.Reset();
 		if (Private::bCoreOwnsMachineRecord)
 		{

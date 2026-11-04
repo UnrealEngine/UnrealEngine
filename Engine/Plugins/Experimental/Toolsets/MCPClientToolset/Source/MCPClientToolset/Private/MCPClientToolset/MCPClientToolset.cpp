@@ -35,7 +35,6 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
-#include "Tasks/Task.h"
 #include "MCPClientToolset/MCPClientToolsetLog.h"
 #include "ToolsetRegistry/ToolAccessMode.h"
 
@@ -668,12 +667,6 @@ FMCPClientToolset::~FMCPClientToolset()
 	// Stdio cleanup: stop tickers, kill the child, join the reader thread (no callback fires after).
 	ShutdownStdio();
 
-	// Resolve every call still in modal recovery and stop its ticker; its in-flight request is rejected below.
-	for (const TSharedRef<FModalRecovery>& Recovery : TArray<TSharedRef<FModalRecovery>>(ModalRecoveries))
-	{
-		CompleteModalRecovery(Recovery, nullptr);
-	}
-
 	RejectAllPendingRequests();
 }
 
@@ -743,10 +736,9 @@ UE::ToolsetRegistry::FToolsetJsonSchema FMCPClientToolset::GetJsonSchemaInternal
 TFuture<TValueOrError<FString, FString>> FMCPClientToolset::ExecuteToolInternal(
 	const FString& ToolName, const FString& JsonInput, FToolCallContext Context)
 {
-	// Context's cancellation token only ends a modal-recovery wait (see SendToolCallWithModalRecovery).
-	// This client never sends MCP's notifications/cancelled, so there is nothing to stop a call already
-	// on the wire, and the work happens on the remote server rather than on this game thread, so there
-	// is nothing local to capture.
+	// Context is deliberately unused: this client never sends MCP's notifications/cancelled, so
+	// there is nothing to stop a call already on the wire, and the work happens on the remote
+	// server rather than on this game thread, so there is nothing local to capture.
 
 	// Case-sensitive: FString's default == is case-insensitive, which would otherwise let this
 	// intercept swallow a real server tool named e.g. "Reconnect" or "RECONNECT" too - only our own
@@ -810,10 +802,7 @@ TFuture<TValueOrError<FString, FString>> FMCPClientToolset::ExecuteToolInternal(
 	Params->SetStringField(TEXT("name"), ToolName);
 	Params->SetObjectField(TEXT("arguments"), InputJson);
 
-	TFuture<TSharedPtr<FJsonObject>> CallResponse = Config.Transport == FConfig::ETransport::StreamableHTTP
-		? SendToolCallWithModalRecovery(Params, Context.CancellationToken)
-		: SendRequest(TEXT("tools/call"), Params);
-	return MoveTemp(CallResponse)
+	return SendRequest(TEXT("tools/call"), Params)
 		.Next([WeakThis = AsWeak()](TSharedPtr<FJsonObject> Response) -> TValueOrError<FString, FString>
 		{
 			if (!WeakThis.Pin().IsValid())
@@ -2452,271 +2441,6 @@ void FMCPClientToolset::DrainRecoveryRetries(ERetryKind Kind, bool bRecoverySucc
 			Retry.Promise->SetValue(nullptr);
 		}
 	}
-}
-
-// ---------------------------------------------------------------------------
-// Modal recovery
-// Only the server's Private::ToolCallRefusalMetadata proof that a refused call never started lets it wait and be resent.
-// ---------------------------------------------------------------------------
-
-struct FMCPClientToolset::FModalRecovery
-{
-	TSharedPtr<FJsonObject>                       Params;
-	FToolCancellationToken                        CancellationToken;
-	TSharedRef<TPromise<TSharedPtr<FJsonObject>>> Promise = MakeShared<TPromise<TSharedPtr<FJsonObject>>>();
-	double                                        DeadlineSeconds = 0.0;
-	// The session recovery generation when the refusal was received; a reinit after that ends recovery.
-	uint64                                        SessionRecoveryGeneration = 0;
-	// The latest verified refusal, returned to the caller if the budget expires.
-	TSharedPtr<FJsonObject>                       LastRefusal;
-	double                                        NextStateQuerySeconds = 0.0;
-	FTSTicker::FDelegateHandle                    WaitTickerHandle;
-	// One request at a time: the call itself or a state query.
-	bool                                          bRequestInFlight = false;
-	bool                                          bRetrySent = false;
-	bool                                          bCompleted = false;
-};
-
-namespace Private
-{
-	// Total budget for waiting and resending, measured from the original dispatch.
-	static constexpr double ModalRecoveryBudgetSeconds = 30.0;
-	// Interval between state queries while waiting.
-	static constexpr double ModalRecoveryPollIntervalSeconds = 0.2;
-	// The server's _meta key for the pre-execution refusal proof, and its execution-state method.
-	static constexpr const TCHAR* ToolCallRefusalMetadata = TEXT("com.epicgames.unrealengine/toolCallRefusal");
-	static constexpr const TCHAR* ExecutionStateGetMethod = TEXT("com.epicgames.unrealengine/executionState/get");
-
-	// A JSON-RPC error response, so ExecuteToolInternal reports Message through ToolCallResponseToResult.
-	static TSharedPtr<FJsonObject> MakeModalRecoveryFailure(const FString& Message)
-	{
-		const TSharedPtr<FJsonObject> Error = MakeShared<FJsonObject>();
-		Error->SetStringField(TEXT("message"), Message);
-		const TSharedPtr<FJsonObject> Response = MakeShared<FJsonObject>();
-		Response->SetObjectField(TEXT("error"), Error);
-		return Response;
-	}
-
-	// True only for a tools/call failure result carrying a verified pre-execution refusal proof.
-	static bool IsVerifiedModalRefusal(const TSharedPtr<FJsonObject>& Response)
-	{
-		const TSharedPtr<FJsonObject>* Result = nullptr;
-		const TSharedPtr<FJsonObject>* Metadata = nullptr;
-		const TSharedPtr<FJsonObject>* Proof = nullptr;
-		bool bIsError = false;
-		double Version = 0.0;
-		return Response.IsValid()
-			&& Response->TryGetObjectField(TEXT("result"), Result) && Result
-			&& (*Result)->HasTypedField<EJson::Boolean>(TEXT("isError")) && (*Result)->TryGetBoolField(TEXT("isError"), bIsError) && bIsError
-			&& (*Result)->TryGetObjectField(TEXT("_meta"), Metadata) && Metadata
-			&& (*Metadata)->TryGetObjectField(Private::ToolCallRefusalMetadata, Proof) && Proof
-			&& (*Proof)->HasTypedField<EJson::Number>(TEXT("version")) && (*Proof)->TryGetNumberField(TEXT("version"), Version) && Version == 1.0;
-	}
-}
-
-TFuture<TSharedPtr<FJsonObject>> FMCPClientToolset::SendToolCallWithModalRecovery(TSharedPtr<FJsonObject> Params, FToolCancellationToken CancellationToken)
-{
-	const TSharedRef<FModalRecovery> Recovery = MakeShared<FModalRecovery>();
-	Recovery->Params = MoveTemp(Params);
-	Recovery->CancellationToken = MoveTemp(CancellationToken);
-	Recovery->DeadlineSeconds = FPlatformTime::Seconds() + Private::ModalRecoveryBudgetSeconds;
-	TFuture<TSharedPtr<FJsonObject>> Future = Recovery->Promise->GetFuture();
-	ModalRecoveries.Add(Recovery);
-	SendModalRecoveryAttempt(Recovery);
-	return Future;
-}
-
-void FMCPClientToolset::SendModalRecoveryAttempt(const TSharedRef<FModalRecovery>& Recovery)
-{
-	Recovery->bRequestInFlight = true;
-	const TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> AttemptPromise = MakeShared<TPromise<TSharedPtr<FJsonObject>>>();
-	AttemptPromise->GetFuture().Next([WeakThis = AsWeak(), Recovery](TSharedPtr<FJsonObject> Response)
-	{
-		if (const TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin())
-		{
-			StrongThis->OnModalRecoveryToolCallComplete(Recovery, MoveTemp(Response));
-		}
-	});
-	// Only the retry is barred from a session replay, because a lost response to it may mean it ran; calls the server rejected before running (401, refusal) can be resent in any session.
-	FireStreamableHTTPRequest(TEXT("tools/call"), Recovery->Params, AttemptPromise, /*bAllowAuthRetry=*/true, /*bAllowSessionRetry=*/!Recovery->bRetrySent);
-}
-
-void FMCPClientToolset::OnModalRecoveryToolCallComplete(const TSharedRef<FModalRecovery>& Recovery, TSharedPtr<FJsonObject> Response)
-{
-	if (Recovery->bCompleted)
-	{
-		return;
-	}
-	Recovery->bRequestInFlight = false;
-
-	if (!Private::IsVerifiedModalRefusal(Response))
-	{
-		// Anything else is the call's real outcome. Once a retry was sent, a lost response may hide an execution.
-		if (Recovery->bRetrySent && !Response.IsValid())
-		{
-			FailModalRecovery(Recovery, TEXT("tools/call got no response to the retry sent after the Unreal Editor's modal dialog or slow task ended, so the call may have run. Check its effects before calling it again."));
-			return;
-		}
-		CompleteModalRecovery(Recovery, MoveTemp(Response));
-		return;
-	}
-
-	Recovery->SessionRecoveryGeneration = SessionRecoveryGeneration;
-	Recovery->LastRefusal = Response;
-	if (EndModalRecoveryIfStopped(Recovery))
-	{
-		return;
-	}
-
-	UE_LOGF(LogMCPClientToolset, Log,
-		"MCPClientToolset '%ls': tools/call was refused by an editor modal dialog or slow task; waiting for the editor to report execution unblocked",
-		*Config.Name);
-	Recovery->NextStateQuerySeconds = 0.0;
-	if (!Recovery->WaitTickerHandle.IsValid())
-	{
-		Recovery->WaitTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis = AsWeak(), Recovery](float)
-		{
-			const TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin();
-			return StrongThis.IsValid() && StrongThis->OnModalRecoveryTick(Recovery);
-		}));
-	}
-}
-
-bool FMCPClientToolset::OnModalRecoveryTick(const TSharedRef<FModalRecovery>& Recovery)
-{
-	if (Recovery->bCompleted)
-	{
-		return false;
-	}
-	// Checked every tick so that the deadline and cancellation end the wait even while a state query is outstanding.
-	if (EndModalRecoveryIfStopped(Recovery))
-	{
-		return false;
-	}
-	if (Recovery->bRequestInFlight || FPlatformTime::Seconds() < Recovery->NextStateQuerySeconds)
-	{
-		return true;
-	}
-
-	Recovery->bRequestInFlight = true;
-	const TSharedPtr<FJsonObject> StateParams = MakeShared<FJsonObject>();
-	StateParams->SetNumberField(TEXT("version"), 1);
-	const TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> StatePromise = MakeShared<TPromise<TSharedPtr<FJsonObject>>>();
-	StatePromise->GetFuture().Next([WeakThis = AsWeak(), Recovery](TSharedPtr<FJsonObject> Response)
-	{
-		if (const TSharedPtr<FMCPClientToolset> StrongThis = WeakThis.Pin())
-		{
-			StrongThis->OnModalRecoveryStateQueryComplete(Recovery, MoveTemp(Response));
-		}
-	});
-	FireStreamableHTTPRequest(Private::ExecutionStateGetMethod, StateParams, StatePromise, /*bAllowAuthRetry=*/true, /*bAllowSessionRetry=*/true);
-	// The query can resolve synchronously, for example when a 401 cannot be refreshed, and end recovery.
-	return !Recovery->bCompleted;
-}
-
-void FMCPClientToolset::OnModalRecoveryStateQueryComplete(const TSharedRef<FModalRecovery>& Recovery, TSharedPtr<FJsonObject> Response)
-{
-	if (Recovery->bCompleted)
-	{
-		return;
-	}
-	Recovery->bRequestInFlight = false;
-
-	if (!Response.IsValid())
-	{
-		FailModalRecovery(Recovery, TEXT("tools/call did not run: the MCP server stopped responding while the call waited for the Unreal Editor's modal dialog or slow task to end. Call the tool again."));
-		return;
-	}
-
-	// The response must be a version 1 state.
-	const TSharedPtr<FJsonObject>* State = nullptr;
-	double Version = 0.0;
-	bool bExecutionBlocked = true;
-	const bool bValidState = Response->TryGetObjectField(TEXT("result"), State) && State
-		&& (*State)->HasTypedField<EJson::Number>(TEXT("version")) && (*State)->TryGetNumberField(TEXT("version"), Version) && Version == 1.0
-		&& (*State)->HasTypedField<EJson::Boolean>(TEXT("executionBlocked")) && (*State)->TryGetBoolField(TEXT("executionBlocked"), bExecutionBlocked);
-
-	// Also the last check before the retry below is sent.
-	if (EndModalRecoveryIfStopped(Recovery))
-	{
-		return;
-	}
-	if (!bValidState)
-	{
-		FString Reason = TEXT("tools/call did not run: the MCP server's execution state could not be read while the Unreal Editor's modal dialog or slow task blocked the call");
-		const TSharedPtr<FJsonObject>* Error = nullptr;
-		FString ErrorMessage;
-		if (Response->TryGetObjectField(TEXT("error"), Error) && Error && (*Error)->TryGetStringField(TEXT("message"), ErrorMessage) && !ErrorMessage.IsEmpty())
-		{
-			Reason += FString::Printf(TEXT(" (%s)"), *ErrorMessage);
-		}
-		FailModalRecovery(Recovery, Reason + TEXT("."));
-		return;
-	}
-	// Only executionBlocked decides whether to retry.
-	if (bExecutionBlocked)
-	{
-		Recovery->NextStateQuerySeconds = FPlatformTime::Seconds() + Private::ModalRecoveryPollIntervalSeconds;
-		return;
-	}
-
-	// The retry uses the ordinary request timeout; a second refusal resumes waiting against the original budget.
-	FTSTicker::GetCoreTicker().RemoveTicker(Recovery->WaitTickerHandle);
-	Recovery->WaitTickerHandle.Reset();
-	Recovery->bRetrySent = true;
-	UE_LOGF(LogMCPClientToolset, Log,
-		"MCPClientToolset '%ls': the editor reports execution unblocked; retrying tools/call",
-		*Config.Name);
-	SendModalRecoveryAttempt(Recovery);
-}
-
-FString FMCPClientToolset::GetModalRecoveryStopReason(const FModalRecovery& Recovery) const
-{
-	if (Recovery.CancellationToken.IsValid() && Recovery.CancellationToken->IsCanceled())
-	{
-		return TEXT("tools/call was cancelled while waiting for the Unreal Editor's modal dialog or slow task to end. The call did not run.");
-	}
-	if (bSessionReinitInFlight || Recovery.SessionRecoveryGeneration != SessionRecoveryGeneration)
-	{
-		return TEXT("tools/call did not run: the MCP session ended while waiting for the Unreal Editor's modal dialog or slow task to end. Call the tool again after reconnecting.");
-	}
-	return FString();
-}
-
-bool FMCPClientToolset::EndModalRecoveryIfStopped(const TSharedRef<FModalRecovery>& Recovery)
-{
-	const FString StopReason = GetModalRecoveryStopReason(*Recovery);
-	if (!StopReason.IsEmpty())
-	{
-		FailModalRecovery(Recovery, StopReason);
-		return true;
-	}
-	if (FPlatformTime::Seconds() >= Recovery->DeadlineSeconds)
-	{
-		UE_LOGF(LogMCPClientToolset, Warning, "MCPClientToolset '%ls': modal recovery ended after %.0f seconds; returning the server's last refusal", *Config.Name, Private::ModalRecoveryBudgetSeconds);
-		CompleteModalRecovery(Recovery, Recovery->LastRefusal);
-		return true;
-	}
-	return false;
-}
-
-void FMCPClientToolset::FailModalRecovery(const TSharedRef<FModalRecovery>& Recovery, const FString& Reason)
-{
-	UE_LOGF(LogMCPClientToolset, Warning, "MCPClientToolset '%ls': modal recovery ended: %ls", *Config.Name, *Reason);
-	CompleteModalRecovery(Recovery, Private::MakeModalRecoveryFailure(Reason));
-}
-
-void FMCPClientToolset::CompleteModalRecovery(const TSharedRef<FModalRecovery>& Recovery, TSharedPtr<FJsonObject> Response)
-{
-	if (Recovery->bCompleted)
-	{
-		return;
-	}
-	Recovery->bCompleted = true;
-	FTSTicker::GetCoreTicker().RemoveTicker(Recovery->WaitTickerHandle);
-	Recovery->WaitTickerHandle.Reset();
-	ModalRecoveries.Remove(Recovery);
-	Recovery->Promise->SetValue(MoveTemp(Response));
 }
 
 // ---------------------------------------------------------------------------

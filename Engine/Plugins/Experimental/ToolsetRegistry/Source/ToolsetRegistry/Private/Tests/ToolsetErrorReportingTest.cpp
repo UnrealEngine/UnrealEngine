@@ -156,6 +156,47 @@ void FToolsetErrorReportingSpec::Define()
 		});
 	});
 
+	Describe(TEXT("DescribeUnmatchedKeysOnStruct"), [this]()
+	{
+		It(TEXT("names a single key with the singular noun"), [this]()
+		{
+			const FString Line = DescribeUnmatchedKeysOnStruct(FToolsetLibraryInnerStruct::StaticStruct(), {TEXT("nope")});
+			TestTrue(TEXT("singular, quoted, named struct"),
+				Line.StartsWith(TEXT("no such field on ToolsetLibraryInnerStruct: 'nope'")));
+		});
+
+		It(TEXT("names several keys with the plural noun, quoted and comma separated"), [this]()
+		{
+			const FString Line = DescribeUnmatchedKeysOnStruct(
+				FToolsetLibraryInnerStruct::StaticStruct(), {TEXT("one"), TEXT("two")});
+			TestTrue(TEXT("plural, in the order given"),
+				Line.StartsWith(TEXT("no such fields on ToolsetLibraryInnerStruct: 'one', 'two'")));
+		});
+
+		It(TEXT("appends an example naming the fields the struct does accept"), [this]()
+		{
+			// The example stands in for a separate list of valid fields, so it has to name a real one.
+			const FString Line = DescribeUnmatchedKeysOnStruct(FToolsetLibraryInnerStruct::StaticStruct(), {TEXT("nope")});
+			TestTrue(TEXT("example present"), Line.Contains(TEXT(". Example: ")));
+			TestTrue(TEXT("example names a real field"), Line.Contains(TEXT("innerItems")));
+		});
+
+		It(TEXT("names a class but offers no example, since only a script struct has one"), [this]()
+		{
+			// The example comes from a UScriptStruct; a UStruct that is not one still has a name worth printing.
+			const FString Line = DescribeUnmatchedKeysOnStruct(UToolsetJsonTestObject::StaticClass(), {TEXT("nope")});
+			TestEqual(TEXT("line"), Line, TEXT("no such field on ToolsetJsonTestObject: 'nope'"));
+		});
+
+		It(TEXT("keeps the diagnostic on one line"), [this]()
+		{
+			// The example is embedded in the sentence, so a pretty-printing writer would silently
+			// break the line in two and spoil every log that greps for it.
+			const FString Line = DescribeUnmatchedKeysOnStruct(FToolsetLibraryInnerStruct::StaticStruct(), {TEXT("nope")});
+			TestFalse(TEXT("no newline"), Line.Contains(TEXT("\n")));
+		});
+	});
+
 	Describe(TEXT("CheckCanSetProperty"), [this]()
 	{
 		It(TEXT("allows an ungated property"), [this]()

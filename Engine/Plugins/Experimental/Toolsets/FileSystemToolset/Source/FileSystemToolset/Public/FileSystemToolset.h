@@ -41,21 +41,37 @@ struct FFileSystemTextReadResult
 {
 	GENERATED_BODY()
 
-	/** Text from the selected lines, including their original line endings. */
+	/** Selected text, including original line endings. Decode according to ContentsEncoding before concatenating pages. */
 	UPROPERTY(BlueprintReadOnly, Category = "FileSystemToolset")
 	FString Contents;
 
-	/** One-based first returned line, or zero when Contents is empty. */
+	/** "text" is literal text. "json-string" is a JSON string literal: parse it once to recover text including NUL and U+FFFE/U+FFFF. */
+	UPROPERTY(BlueprintReadOnly, Category = "FileSystemToolset")
+	FString ContentsEncoding = TEXT("text");
+
+	/** One-based first returned line, or zero when no text is returned. */
 	UPROPERTY(BlueprintReadOnly, Category = "FileSystemToolset")
 	int32 FirstLine = 0;
 
-	/** One-based last returned line, or zero when Contents is empty. */
+	/** One-based last returned line, or zero when no text is returned. */
 	UPROPERTY(BlueprintReadOnly, Category = "FileSystemToolset")
 	int32 LastLine = 0;
 
 	/** True when more text remains after the returned range. */
 	UPROPERTY(BlueprintReadOnly, Category = "FileSystemToolset")
 	bool bTruncated = false;
+
+	/** Pass this opaque cursor to ReadTextFile to continue; empty when no text remains. */
+	UPROPERTY(BlueprintReadOnly, Category = "FileSystemToolset")
+	FString NextCursor;
+
+	/** True when Contents starts inside FirstLine rather than at its beginning. */
+	UPROPERTY(BlueprintReadOnly, Category = "FileSystemToolset")
+	bool bStartsMidLine = false;
+
+	/** True when Contents ends inside LastLine. Continue with NextCursor, not LastLine + 1. */
+	UPROPERTY(BlueprintReadOnly, Category = "FileSystemToolset")
+	bool bEndsMidLine = false;
 };
 
 /** A selected range from a sorted directory listing. */
@@ -145,16 +161,20 @@ public:
 	static UE_API FString ResolvePath(const FString& Path);
 
 	/**
-	 * Reads a range of lines without adding line numbers. The result contains at most 1 MiB of UTF-8 text.
+	 * Reads lines or fragments without line numbers, budgeting the complete JSON response for EDA.
+	 * Decode Contents once as JSON when ContentsEncoding is "json-string" to recover NUL and U+FFFE/U+FFFF without transport substitution.
+	 * Oversized lines are returned in character-aligned fragments. Pass NextCursor to continue without losing text.
 	 * Supports UTF-8 and byte-order-marked UTF-16. Legacy single-byte text is not supported on all platforms.
 	 *
 	 * @param Path Native, Unreal virtual-content, or plugin file path.
-	 * @param FirstLine One-based first line to read.
+	 * @param FirstLine One-based first line to read. Ignored when ContinuationCursor is supplied.
 	 * @param MaximumLines Result limit. bTruncated reports whether more text remains.
+	 * @param ContinuationCursor Cursor from the previous result, or empty for a new read. Detectable size/timestamp changes invalidate it; it is not a snapshot.
+	 * @param MaximumResponseCharacters Maximum Unicode characters in the compact JSON response, including returnValue and escaping. Defaults to EDA/TCS's 80000-character limit; use a smaller value if the deployment requires it.
 	 * @return Selected text and its one-based range. Empty ranges use zero positions.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "FileSystemToolset")
-	static UE_API UToolCallAsyncResultFileSystemTextRead* ReadTextFile(const FString& Path, UPARAM(meta = (ClampMin = "1")) int32 FirstLine = 1, UPARAM(meta = (ClampMin = "1", ClampMax = "1000")) int32 MaximumLines = 1000);
+	static UE_API UToolCallAsyncResultFileSystemTextRead* ReadTextFile(const FString& Path, UPARAM(meta = (ClampMin = "1")) int32 FirstLine = 1, UPARAM(meta = (ClampMin = "1", ClampMax = "1000")) int32 MaximumLines = 1000, const FString& ContinuationCursor = FString(), UPARAM(meta = (ClampMin = "1", ClampMax = "80000")) int32 MaximumResponseCharacters = 80000);
 
 	/**
 	 * Lists a range from the immediate contents of a directory.

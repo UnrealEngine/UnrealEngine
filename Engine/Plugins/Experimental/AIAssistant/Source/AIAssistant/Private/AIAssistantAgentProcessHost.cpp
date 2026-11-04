@@ -3,9 +3,11 @@
 #include "AIAssistantAgentProcessHost.h"
 
 #include "Containers/StringConv.h"
+#include "Containers/Utf8String.h"
 #include "Misc/Base64.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 
@@ -114,6 +116,12 @@ namespace UE::AIAssistant
 		// The agent can start in a different working directory, so send an absolute project path.
 		Event.WorkingDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
 		Event.McpServersRawJson = GetMcpServersRawJson();
+		if (Config.Agent.IsSet())
+		{
+			// The page only needs to tell agents apart, so it gets a hash, not the command line.
+			const FUtf8String Agent = Config.Agent->ToJsonUtf8(/*bPrettyPrint=*/false);
+			Event.AgentKey = FSHA1::HashBuffer(*Agent, Agent.Len()).ToString();
+		}
 		PushEvent(Event);
 	}
 

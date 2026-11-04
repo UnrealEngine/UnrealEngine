@@ -456,6 +456,37 @@ FPyWrapperArray* FPyWrapperArray::CastPyObject(PyObject* InPyObject, PyTypeObjec
 		return NewArray.Release();
 	}
 
+	// Attempt a direct copy from a buffer (eg, a numpy array) whose items match the element layout
+	{
+		FPyWrapperArrayPtr NewArray;
+		const int CopyResult = PyUtil::CopyMatchingBufferToContainer(InPyObject, InElementDef, [InType, &InElementDef, &NewArray](const int32 InElementCount, TConstArrayView64<uint8> InElementData) -> bool
+		{
+			NewArray = FPyWrapperArrayPtr::StealReference(FPyWrapperArray::New(InType));
+			if (FPyWrapperArray::Init(NewArray, InElementDef) != 0)
+			{
+				return false;
+			}
+
+			FScriptArrayHelper NewScriptArrayHelper(NewArray->ArrayProp, NewArray->ArrayInstance);
+			NewScriptArrayHelper.Resize(InElementCount);
+			if (InElementCount > 0)
+			{
+				FMemory::Memcpy(NewScriptArrayHelper.GetRawPtr(0), InElementData.GetData(), InElementData.Num());
+			}
+			return true;
+		}, *PyUtil::GetErrorContext(InType));
+
+		if (CopyResult < 0)
+		{
+			return nullptr;
+		}
+		if (CopyResult > 0)
+		{
+			SetOptionalPyConversionResult(FPyConversionResult::SuccessWithCoercion(), OutCastResult);
+			return NewArray.Release();
+		}
+	}
+
 	// Attempt conversion from any iterable sequence type that has a defined length
 	if (!PyUtil::IsMappingType(InPyObject))
 	{

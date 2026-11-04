@@ -15,6 +15,8 @@
 #include "UObject/StructOnScope.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
+#include "UObject/Utf8StrProperty.h"
+#include "UObject/VerseStringProperty.h"
 
 namespace UE::JsonSchema::Metadata
 {
@@ -199,8 +201,14 @@ namespace UE::JsonSchema::Metadata
 	static bool FindFunctionParameterDefaultValue(const UFunction* Function, const FProperty* Property, FString& OutString)
 	{
 #if WITH_METADATA
+		// A default under the param's own name shares that key with the function's own meta-data: the
+		// doc comment UHT writes under Comment, or a key naming the param, as WorldContext does.
 		const FName PropertyName = Property->GetFName();
 		const bool bReservedFunctionMetadataKey =
+			PropertyName == TEXT("Comment") ||
+			PropertyName == TEXT("ModuleRelativePath") ||
+			PropertyName == TEXT("WorldContext") ||
+			PropertyName == TEXT("LatentInfo") ||
 			PropertyName == TEXT("Tooltip") ||
 			PropertyName == TEXT("Category") ||
 			PropertyName == TEXT("Keywords") ||
@@ -491,10 +499,10 @@ namespace UE::JsonSchema::Metadata
 		}
 	}
 
-	/** @return True for a string, name or text property, or a Verse path, which JSON also reads and writes as a string. */
-	static bool IsStringLikeProperty(const FProperty* Property)
+	bool IsStringLikeProperty(TNotNull<const FProperty*> Property)
 	{
-		if (Property->IsA<FStrProperty>() || Property->IsA<FNameProperty>() || Property->IsA<FTextProperty>())
+		if (Property->IsA<FStrProperty>() || Property->IsA<FNameProperty>() || Property->IsA<FTextProperty>()
+			|| Property->IsA<FUtf8StrProperty>() || Property->IsA<FVerseStringProperty>())
 		{
 			return true;
 		}
@@ -530,61 +538,45 @@ namespace UE::JsonSchema::Metadata
 				}
 			}
 
-			if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+			if (const UEnum* Enum = GetSchemaPropertyEnum(Property))
 			{
-				if (const UEnum* Enum = EnumProperty->GetEnum())
+				// The default names its entry by value or by name; either way, emit the authored name the
+				// schema's enum values use.
+				int64 Value = 0;
+				const int32 Index = LexTryParseString(Value, *ParameterDefaultString)
+					? Enum->GetIndexByValue(Value)
+					: Enum->GetIndexByNameString(ParameterDefaultString, EGetByNameFlags::CheckAuthoredName);
+				if (Index != INDEX_NONE)
 				{
-					if (int64 Value = 0;
-						LexTryParseString(Value, *ParameterDefaultString))
-					{
-						const FString Name = Enum->GetAuthoredNameStringByValue(Value);
-						OutPropertyMetadata->SetStringField(TEXT("default"), (Name.IsEmpty() ? ParameterDefaultString : Name));
-					}
-					else
-					{
-						OutPropertyMetadata->SetStringField(TEXT("default"), ParameterDefaultString);
-					}
+					OutPropertyMetadata->SetStringField(TEXT("default"), Enum->GetAuthoredNameStringByIndex(Index));
 				}
 				else
 				{
 					UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
 						"%ls.\n"
-						"Reason: Property is enum property, but has no underlying enum field. "
-						"It may be part of an unloaded module, or reflection data may be incomplete.",
+						"Reason: The default string is not an entry of enum \"%ls\".\n"
+						"Default string: \"%ls\"",
 						*FunctionDebugName,
 						*Property->GetName(),
-						*ParameterDefaultStringErrorPhraseString);
+						*ParameterDefaultStringErrorPhraseString,
+						*Enum->GetName(),
+						*ParameterDefaultString);
 				}
 			}
-			else if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property))
+			else if (Property->IsA<FEnumProperty>())
 			{
-				if (const UEnum* Enum = NumericProperty->GetIntPropertyEnum())
-				{
-					if (int64 Value = 0;
-						LexTryParseString(Value, *ParameterDefaultString))
-					{
-						const FString Name = Enum->GetAuthoredNameStringByValue(Value);
-						OutPropertyMetadata->SetStringField(TEXT("default"), (Name.IsEmpty() ? ParameterDefaultString : Name));
-					}
-					else
-					{
-						UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
-							"%ls.\n"
-							"Reason: Property is numeric enum property, "
-							"but the default string for the Property is not integer type "
-							"and cannot be resolved into an Enum entry.\n"
-							"Default string: \"%ls\"",
-							*FunctionDebugName,
-							*Property->GetName(),
-							*ParameterDefaultStringErrorPhraseString,
-							*ParameterDefaultString);
-					}
-				}
-				else
-				{
-					// This is a normal numeric property. Convert default string to double (ints will end up being rounded in the JSON.)
-					OutPropertyMetadata->SetNumberField(TEXT("default"), FCString::Atod(*ParameterDefaultString));
-				}
+				UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
+					"%ls.\n"
+					"Reason: Property is enum property, but has no underlying enum field. "
+					"It may be part of an unloaded module, or reflection data may be incomplete.",
+					*FunctionDebugName,
+					*Property->GetName(),
+					*ParameterDefaultStringErrorPhraseString);
+			}
+			else if (Property->IsA<FNumericProperty>())
+			{
+				// This is a normal numeric property. Convert default string to double (ints will end up being rounded in the JSON.)
+				OutPropertyMetadata->SetNumberField(TEXT("default"), FCString::Atod(*ParameterDefaultString));
 			}
 			else if (Property->IsA<FBoolProperty>())
 			{
@@ -825,6 +817,15 @@ namespace UE::JsonSchema::Metadata
 			if (NumericProperty->HasMetaData("ClampMax"))
 			{
 				PropertyMetadata->SetNumberField(TEXT("maximum"), NumericProperty->GetDoubleMetaData("ClampMax"));
+			}
+		}
+
+		if (IsStringLikeProperty(Property))
+		{
+			const int32 MaxLength = Property->GetIntMetaData("MaxLength");
+			if (MaxLength > 0)
+			{
+				PropertyMetadata->SetNumberField(TEXT("maxLength"), MaxLength);
 			}
 		}
 #endif
