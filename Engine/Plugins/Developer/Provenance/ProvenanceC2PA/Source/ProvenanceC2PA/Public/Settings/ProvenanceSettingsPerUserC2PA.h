@@ -1,0 +1,27 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Engine/DeveloperSettings.h"
+#include "Settings/SigningSettingsC2PA.h"
+#include "Settings/TrustSettingsC2PA.h"
+#include "ProvenanceSettingsPerUserC2PA.generated.h"
+
+/**
+ * The C2PA settings that belong to user on the machine rather than to the project.
+ *
+ * Public because it is what a user edits in Editor Preferences, so anything driving provenance without a person at
+ * the keyboard - an automated test, a build step - has to be able to say what to sign with.
+ */
+UCLASS(config = EditorPerProjectUserSettings, meta = (DisplayName = "Provenance C2PA"))
+class PROVENANCEC2PA_API UProvenanceSettingsPerUserC2PA : public UDeveloperSettings
+{
+	GENERATED_BODY()
+public:
+
+	UPROPERTY(EditAnywhere, config, Category = "Signing")
+	FSigningSettingsC2PA SigningSettings;
+
+	UPROPERTY(EditAnywhere, config, Category = "Trust")
+	FProvenanceC2PA_TrustSettings TrustSettings;
+};
