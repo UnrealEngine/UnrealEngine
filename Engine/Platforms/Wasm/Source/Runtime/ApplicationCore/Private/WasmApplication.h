@@ -3,7 +3,7 @@
 // through an RHI viewport (the null application's windows render off screen, so nothing reached the canvas). Keyboard,
 // mouse and wheel events arrive through Emscripten's Wasm callbacks, registered on the game thread so the browser main
 // thread proxies each event to it; PumpMessages runs the queued callbacks and hands the events to Slate. Gamepads come from
-// IInputDeviceModule features, polled as on Linux.
+// the browser's Gamepad API (WasmGamepad.h) and from IInputDeviceModule features, polled as on Linux.
 
 #pragma once
 
@@ -72,7 +72,8 @@ public:
 	virtual FModifierKeysState GetModifierKeys() const override;
 	virtual EWindowTransparency GetWindowTransparencySupport() const override { return EWindowTransparency::None; }
 	virtual void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) override;
-	/** Creates the IInputDeviceModule devices on the first call (the game's modules have loaded by then), then ticks them */
+	/** Creates the gamepad reader and the IInputDeviceModule devices on the first call (the game's modules have loaded by
+	 *  then), then ticks them */
 	virtual void PollGameDeviceState(const float TimeDelta) override;
 	virtual bool IsGamepadAttached() const override;
 
@@ -96,6 +97,7 @@ private:
 	void HandleResize(const TSharedPtr<FGenericWindow>& Window);
 
 	TArray<TSharedRef<FWasmWindow>> Windows;
+	TSharedPtr<class FWasmGamepad> Gamepad;
 	TArray<TSharedPtr<class IInputDevice>> ExternalInputDevices;
 	bool bHasLoadedInputPlugins = false;
 	bool bHighPrecisionMouse = false;
