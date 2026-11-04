@@ -65,6 +65,8 @@
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Regex.h"
 
+#include "ISourceControlWindowsModule.h"
+
 #include "MessageLogModule.h"
 #include "IMessageLogListing.h"
 #include "Logging/LogMacros.h"
@@ -2055,6 +2057,9 @@ private:
 	/// This callback exists so that it can be triggered from the Visual Verse IDE.
 	void OnOpenWithVSCodeRequested(const FString& InFilePath, const int32 InLine, const int32 InCharacter);
 
+	/** Opens .verse files double-clicked in the View Changes window; other files are handled by SourceControlWindowExtender. */
+	void OnChangelistFileDoubleClicked(const FString& InFilePath);
+
 	void ShowBuildErrorNotification();
 	void ClearBuildErrorNotification();
 
@@ -2102,6 +2107,7 @@ private:
 	FDelegateHandle LevelEditorLayoutExtensionHandle;
 	FDelegateHandle UseInsidersVSCodeCVarDelegateHandle;
 	FDelegateHandle VerseWorkflowClientConnected;
+	FDelegateHandle ChangelistFileDoubleClickedHandle;
 
 	uLang::TMap<uLang::CUTF8String, uLang::TArray<uLang::FSolLocalizationInfo>> LocalizationInfo;
 
@@ -2128,6 +2134,8 @@ void FSolarisEditorModule::StartupModule()
 	CustomCommandLineVerseEditorAccessor = MakeUnique<FCustomCommandLineVerseEditorAccessor>();
 	IModularFeatures::Get().RegisterModularFeature(IVerseEditorAccessor::GetModularFeatureName(), VSCodeVerseEditorAccessor.Get());
 	IModularFeatures::Get().RegisterModularFeature(IVerseEditorAccessor::GetModularFeatureName(), CustomCommandLineVerseEditorAccessor.Get());
+
+	ChangelistFileDoubleClickedHandle = ISourceControlWindowsModule::Get().OnChangelistFileDoubleClicked().AddRaw(this, &FSolarisEditorModule::OnChangelistFileDoubleClicked);
 
 ISolarisLoadCompilerModule& CompilerModule = ISolarisLoadCompilerModule::Get();
 
@@ -2427,6 +2435,11 @@ void FSolarisEditorModule::ShutdownModule()
 	IModularFeatures::Get().UnregisterModularFeature(IVerseEditorAccessor::GetModularFeatureName(), CustomCommandLineVerseEditorAccessor.Get());
 	VSCodeVerseEditorAccessor.Reset();
 	CustomCommandLineVerseEditorAccessor.Reset();
+
+	if (ISourceControlWindowsModule* SourceControlWindowsModule = ISourceControlWindowsModule::TryGet())
+	{
+		SourceControlWindowsModule->OnChangelistFileDoubleClicked().Remove(ChangelistFileDoubleClickedHandle);
+	}
 
 	if (FModuleManager::Get().IsModuleLoaded("AssetTools"))
 	{
@@ -4465,6 +4478,14 @@ void FSolarisEditorModule::OnAssetDigestBuildComplete(const TSharedRef<FSolBuild
 void FSolarisEditorModule::OnOpenWithVSCodeRequested(const FString& InFilePath, const int32 InLine, const int32 InCharacter)
 {
 	EditVerseFile(InFilePath, InLine, InCharacter);
+}
+
+void FSolarisEditorModule::OnChangelistFileDoubleClicked(const FString& InFilePath)
+{
+	if (FPaths::GetExtension(InFilePath).Equals(TEXT("verse"), ESearchCase::IgnoreCase))
+	{
+		EditVerseFile(InFilePath);
+	}
 }
 
 TArray<FSolDiagnostic> FSolarisEditorModule::OnForceLink()
