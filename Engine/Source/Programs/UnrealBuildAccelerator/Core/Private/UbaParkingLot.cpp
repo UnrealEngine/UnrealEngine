@@ -899,10 +899,24 @@ namespace uba::ParkingLot::Private
 
 		for (;;)
 		{
-			if (Table* table = globalTable.load(std::memory_order_acquire))
+			// A null table/bucket must be confirmed with a release RMW (null -> null CAS), not just a load. Otherwise the
+			// waker's state change (e.g. ReaderWriterLock bit2, relaxed) and a waiter creating the table/bucket form a
+			// store-buffering pair: waker sees null, waiter's canWait sees old state, waiter parks forever.
+			// Pairs with the acq_rel CAS in CreateOrGet/FindOrCreateBucket.
+			Table* table = globalTable.load(std::memory_order_acquire);
+			if (!table)
+			{
+				globalTable.compare_exchange_strong(table, nullptr, std::memory_order_acq_rel, std::memory_order_acquire);
+			}
+			if (table)
 			{
 				const u32 index = hash % table->bucketCount;
-				if (Bucket* bucket = table->buckets[index].load(std::memory_order_acquire))
+				Bucket* bucket = table->buckets[index].load(std::memory_order_acquire);
+				if (!bucket)
+				{
+					table->buckets[index].compare_exchange_strong(bucket, nullptr, std::memory_order_acq_rel, std::memory_order_acquire);
+				}
+				if (bucket)
 				{
 					outLock = bucket->LockDynamic();
 
@@ -928,7 +942,8 @@ namespace uba::ParkingLot::Private
 		if (!bucket)
 		{
 			Bucket* newBucket = bucketAllocator();
-			if (bucketPtr.compare_exchange_strong(bucket, newBucket, std::memory_order_release, std::memory_order_acquire))
+			// acq_rel to pair with the null -> null CAS in FindBucket
+			if (bucketPtr.compare_exchange_strong(bucket, newBucket, std::memory_order_acq_rel, std::memory_order_acquire))
 			{
 				bucket = newBucket;
 			}
@@ -952,7 +967,8 @@ namespace uba::ParkingLot::Private
 
 		Table& newTable = Create(minSize);
 
-		if (globalTable.compare_exchange_strong(table, &newTable, std::memory_order_release, std::memory_order_acquire))
+		// acq_rel to pair with the null -> null CAS in FindBucket
+		if (globalTable.compare_exchange_strong(table, &newTable, std::memory_order_acq_rel, std::memory_order_acquire))
 		{
 			return newTable;
 		}
