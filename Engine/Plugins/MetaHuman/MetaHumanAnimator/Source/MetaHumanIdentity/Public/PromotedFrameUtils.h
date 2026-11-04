@@ -12,7 +12,7 @@
 
 #define UE_API METAHUMANIDENTITY_API
 
-enum class ETimecodeAlignment : int32;
+enum class ETimecodeAlignment : uint8;
 
 /**
  * Utility functions to generate data for promoted frame

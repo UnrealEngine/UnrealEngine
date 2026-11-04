@@ -4,6 +4,8 @@
 #include "MetaHumanCalibrationGenerator.h"
 #include "MetaHumanCalibrationAutoFrameSelector.h"
 
+#include "CameraCalibration.h"
+
 #include "ImageSequenceUtils.h"
 #include "ImgMediaSource.h"
 
@@ -35,7 +37,6 @@ UMetaHumanCalibrationGeneratorOptions* UMetaHumanCalibrationBatchLibrary::Constr
 	Options->PackagePath.Path = FPackageName::GetLongPackagePath(InCaptureData->GetPackage()->GetName());
 
 	Options->bAutoSaveAssets = true;
-	Options->SharpnessThreshold = 5.0f;
 
 	// Set AreaOfInterest to full frame bounds for each camera.
 	for (const UImgMediaSource* ImageSource : InCaptureData->ImageSequences)

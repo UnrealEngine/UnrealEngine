@@ -667,7 +667,10 @@ void SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection()
 			FMetaHumanCalibrationPatternDetector::FDetectedFrames DetectedFramesFromPattern =
 				PatternDetector->DetectPatterns(CameraNames,
 												FilteredFramePaths,
-												State->Options->SharpnessThreshold,
+												{
+													.MaximumEdgeBlurRatio = State->Options->GetMaximumEdgeBlurRatio(),
+													.LegacyAbsolutePixelThreshold = State->Options->GetLegacySharpnessThresholdPixels()
+												},
 												FMetaHumanCalibrationPatternDetector::FOnFailureFrameProvider::CreateLambda(MoveTemp(FailureFrameProviderLambda)));
 
 			Promise.SetValue(MoveTemp(DetectedFramesFromPattern));
@@ -770,7 +773,12 @@ SMetaHumanCalibrationGeneratorWindow::DetectForFrame(int32 InFrame)
 		FMetaHumanCalibrationPatternDetector::CreateFromNew(PatternInfo, Cameras, GetDefault<UMetaHumanCalibrationGeneratorSettings>()->ScaleFactor);
 
 	TOptional<FMetaHumanCalibrationPatternDetector::FDetectedFrame> FrameOpt =
-		PatternDetector->DetectPattern(CameraNames, ImageViewer->GetFramePath(InFrame), State->Options->SharpnessThreshold);
+		PatternDetector->DetectPattern(CameraNames, 
+									   ImageViewer->GetFramePath(InFrame), 
+									   {
+										   .MaximumEdgeBlurRatio = State->Options->GetMaximumEdgeBlurRatio(),
+										   .LegacyAbsolutePixelThreshold = State->Options->GetLegacySharpnessThresholdPixels()
+									   });
 
 	if (FrameOpt.IsSet())
 	{
@@ -800,7 +808,12 @@ SMetaHumanCalibrationGeneratorWindow::DetectForFrame(const TArray<FMetaHumanCali
 	CameraNames.Value = InCameras[1].Name;
 
 	TOptional< FMetaHumanCalibrationPatternDetector::FDetectedFrame> FrameOpt =
-		PatternDetector->DetectPattern(CameraNames, InPath, State->Options->SharpnessThreshold);
+		PatternDetector->DetectPattern(CameraNames, 
+									   InPath, 
+									   {
+										   .MaximumEdgeBlurRatio = State->Options->GetMaximumEdgeBlurRatio(),
+										   .LegacyAbsolutePixelThreshold = State->Options->GetLegacySharpnessThresholdPixels()
+									   });
 
 	if (FrameOpt.IsSet())
 	{

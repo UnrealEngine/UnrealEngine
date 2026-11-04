@@ -222,7 +222,10 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 			FDetectedFrames DetectedFramesFromPattern =
 				PatternDetector->DetectPatterns(CameraNames,
 												FilteredFramePaths,
-												InOptions->SharpnessThreshold,
+												{
+													.MaximumEdgeBlurRatio = InOptions->GetMaximumEdgeBlurRatio(),
+													.LegacyAbsolutePixelThreshold = InOptions->GetLegacySharpnessThresholdPixels()
+												},
 												FMetaHumanCalibrationPatternDetector::FOnFailureFrameProvider::CreateLambda(MoveTemp(FailureFrameProviderLambda)));
 
 			Promise.SetValue(MoveTemp(DetectedFramesFromPattern));
@@ -266,7 +269,7 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 	AreaOfInterestPair.Key = FBox2D(FVector2D::ZeroVector, FVector2D(DimensionsPair.Key));
 	AreaOfInterestPair.Value = FBox2D(FVector2D::ZeroVector, FVector2D(DimensionsPair.Value));
 
-	if (InOptions->AreaOfInterestsForCameras.Num() > 2)
+	if (InOptions->AreaOfInterestsForCameras.Num() >= 2)
 	{
 		AreaOfInterestPair.Key = InOptions->AreaOfInterestsForCameras[0].GetBox2D();
 		AreaOfInterestPair.Value = InOptions->AreaOfInterestsForCameras[1].GetBox2D();

@@ -10,18 +10,25 @@
 namespace UE::CaptureManager
 {
 
+class FStopToken;
+
 enum class ELiveLinkFaceExtractionError : uint8
 {
 	DirectoryNotFound,
 	MetadataFileNotFound,        // directory exists but contains no .cptake or legacy metadata
 	MetadataFormatNotRecognized, // metadata file found but could not be parsed
 	MultipleMetadataFilesFound,  // directory contains more than one .cptake file; legacy JSON is not multiplicity-checked
+	Canceled,
 };
 
 // Extracts take metadata from a Live Link Face capture directory.
-// Supports both .cptake and legacy directory layouts.
+// Supports .cptake and legacy directory layouts.
+//
+// A canceled .cptake extraction returns ELiveLinkFaceExtractionError::Canceled
+// rather than incomplete metadata. Legacy directory layouts are not cancelable.
+// Pass nullptr to disable cancellation.
 UE_API TValueOrError<FTakeMetadata, ELiveLinkFaceExtractionError>
-ExtractLiveLinkFaceMetadata(const FString& InTakeDirectoryPath, const FExtractionConfig& InConfig);
+ExtractLiveLinkFaceMetadata(const FString& InTakeDirectoryPath, const FExtractionConfig& InConfig, const FStopToken* InStopToken = nullptr);
 
 } // namespace UE::CaptureManager
 

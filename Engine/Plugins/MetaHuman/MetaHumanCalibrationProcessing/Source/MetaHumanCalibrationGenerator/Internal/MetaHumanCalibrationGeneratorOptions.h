@@ -11,12 +11,16 @@
 
 #include "MetaHumanCalibrationGeneratorOptions.generated.h"
 
+#define UE_API METAHUMANCALIBRATIONGENERATOR_API
+
 /** Options that will used as part of the camera calibration process */
-UCLASS(BlueprintType, Blueprintable)
+UCLASS(MinimalAPI, BlueprintType, Blueprintable)
 class UMetaHumanCalibrationGeneratorOptions
 	: public UObject
 {
 public:
+
+	static constexpr float DefaultSharpnessThreshold = 5.0f;
 
 	GENERATED_BODY()
 
@@ -61,16 +65,43 @@ public:
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Board Square Size is deprecated. Use UMetaHumanCalibrationGeneratorConfig object."))
 	float BoardSquareSize_DEPRECATED = 0.75f;
 
-	/** Value represents the allowed blurriness (in pixels) of the frame that will be used for calibration process.
-	* If the frame has estimated blurriness higher than this threshold, the frame will be discarded.
-	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
-	float SharpnessThreshold = 5.0f;
+	/**
+	 * How much edge blur a frame may have before it is rejected, as a percentage of one
+	 * chessboard square's width on screen.
+	 *
+	 * The board's black-to-white edges are never perfectly crisp - they fade across a few
+	 * pixels. This is that fade width, measured relative to square size so the same value
+	 * works at any resolution.
+	 *
+	 * Example: if a square measures 75 pixels across, 8% rejects any frame whose edges
+	 * fade over more than 6 pixels.
+	 *
+	 * Lower is stricter and only lets very sharp frames through. Higher is more permissive.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options",
+		meta = (ClampMin = "0.1", ClampMax = "50.0", UIMin = "1.0", UIMax = "25.0", Units = "Percent"))
+	float MaximumEdgeBlurPercent = 8.0f;
+
+	/**
+	 * Legacy pixel-based sharpness threshold. Use MaximumEdgeBlurPercent instead.
+	 */
+	UE_DEPRECATED(6.0, "SharpnessThreshold is deprecated. Use MaximumEdgeBlurPercent.")
+	UPROPERTY(BlueprintReadWrite, BlueprintGetter = GetSharpnessThreshold, BlueprintSetter = SetSharpnessThreshold, Category = "Options",
+			  meta = (DeprecatedProperty, DeprecationMessage = "SharpnessThreshold is deprecated. Use MaximumEdgeBlurPercent."))
+	float SharpnessThreshold_DEPRECATED = DefaultSharpnessThreshold;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options")
 	TArray<FMetaHumanAreaOfInterest> AreaOfInterestsForCameras;
 
-	TValueOrError<void, FString> CheckOptionsValidity() const;
+	/**
+	 * MaximumEdgeBlurPercent expressed as the plain fraction the pattern detector compares against.
+	 * Single conversion point so no caller has to remember the percent-to-fraction division.
+	 */
+	UE_API float GetMaximumEdgeBlurRatio() const;
+
+	UE_API TValueOrError<void, FString> CheckOptionsValidity() const;
+
+	UE_API TOptional<float> GetLegacySharpnessThresholdPixels() const;
 
 private:
 
@@ -79,4 +110,12 @@ private:
 
 	UFUNCTION()
 	bool IsSelectedFramesEmpty() const;
+
+	UFUNCTION(BlueprintGetter)
+	float GetSharpnessThreshold() const;
+
+	UFUNCTION(BlueprintSetter)
+	void SetSharpnessThreshold(float InSharpnessThreshold);
 };
+
+#undef UE_API

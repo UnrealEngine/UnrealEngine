@@ -6,6 +6,7 @@
 #include "EditorFramework/ThumbnailInfo.h"
 #include "Templates/SharedPointer.h"
 #include "Misc/FrameTime.h"
+#include "MetaHumanIdentityAutoRigTypes.h"
 #include "MetaHumanIdentityErrorCode.h"
 #include "MetaHumanIdentityParts.h"
 #include "CameraCalibration.h"
@@ -152,7 +153,10 @@ public:
 	METAHUMANIDENTITY_API bool IsAutoRiggingInProgress();
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|AutoRigging")
-	METAHUMANIDENTITY_API void CreateDNAForIdentity(bool bInLogOnly);
+	METAHUMANIDENTITY_API void CreateDNAForIdentity(
+		bool bInLogOnly,
+		EMetaHumanAutoRigType RigType = EMetaHumanAutoRigType::JointsOnly,
+		bool bRefineExpressions = false);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Diagnostics")
 	METAHUMANIDENTITY_API bool DiagnosticsIndicatesProcessingIssue(FText& OutDiagnosticsWarningMessage) const;
@@ -204,6 +208,8 @@ private:
 		UMetaHumanIdentityPromotedFrame* InPromotedFrame, bool bInShowProgress, bool bInSkipDiagnostics);
 
 	METAHUMANIDENTITY_API void AutoRigProgressEnd(bool bSuccess) const;
+
+	METAHUMANIDENTITY_API void BroadcastAutoRigServiceFinished(bool bSuccess);
 
 	METAHUMANIDENTITY_API void AutoRigSolveFinished(bool bSuccess, bool bInLogOnly);
 

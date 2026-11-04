@@ -8,6 +8,8 @@
 
 class UMetaHumanPerformance;
 
+#define UE_API METAHUMANPERFORMANCE_API
+
 class FMetaHumanPerformanceNotifier : public TSharedFromThis<FMetaHumanPerformanceNotifier>
 {
 private:
@@ -16,18 +18,21 @@ private:
 
 public:
 
-	static TSharedRef<FMetaHumanPerformanceNotifier> Attach(UMetaHumanPerformance* InPerformance);
+	static UE_API TSharedRef<FMetaHumanPerformanceNotifier> Attach(UMetaHumanPerformance* InPerformance);
 
 	explicit FMetaHumanPerformanceNotifier(UMetaHumanPerformance* InPerformance, FPrivateToken);
-	~FMetaHumanPerformanceNotifier();
+	UE_API ~FMetaHumanPerformanceNotifier();
 
 	FMetaHumanPerformanceNotifier(const FMetaHumanPerformanceNotifier&) = delete;
 	FMetaHumanPerformanceNotifier& operator=(const FMetaHumanPerformanceNotifier&) = delete;
 
-	void StartShowing();
+	UE_API void AttachButton(const FText& InButtonName, FSimpleDelegate InButtonDelegate);
+	UE_API void StartShowing();
 
 private:
 
 	class FImpl;
 	TPimplPtr<FImpl> Impl;
 };
+
+#undef UE_API

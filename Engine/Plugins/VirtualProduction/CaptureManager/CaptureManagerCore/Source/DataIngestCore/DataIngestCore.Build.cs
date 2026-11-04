@@ -23,7 +23,8 @@ public class DataIngestCore : ModuleRules
 			"InputCore",
 			"PropertyEditor",
 			"Json",
-			"CaptureDataCore"
+			"CaptureDataCore",
+			"CaptureDataUtils"
 		});
 	}
 }
