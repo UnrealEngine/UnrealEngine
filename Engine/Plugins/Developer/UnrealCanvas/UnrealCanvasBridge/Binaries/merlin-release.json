@@ -1,0 +1,129 @@
+{
+  "assets": {
+    "items": [
+      {
+        "id": "sam2.1-base-plus-encoder",
+        "kind": "file",
+        "label": "SAM 2.1 base-plus encoder",
+        "license": "Apache-2.0",
+        "platforms": {
+          "all": {
+            "dest": "SAM2/sam2.1_onnx/sam2.1_base_plus_encoder.onnx",
+            "sha256": "87643fc7e31ed665a6c707ae3780699b57baee06f5f90b78d2f1915554d8e46d",
+            "size": 277472674,
+            "url": "https://huggingface.co/IRPC/frogforge-sam2.1-onnx/resolve/df1b9bbcaca1ab00af5c9174d1b29d9b09897a81/onnx/fp32/sam2.1_base_plus.encoder.onnx"
+          }
+        },
+        "scope": "shared",
+        "summary": "ONNX image encoder for SAM2 segmentation. ~265 MB."
+      },
+      {
+        "id": "sam2.1-base-plus-decoder",
+        "kind": "file",
+        "label": "SAM 2.1 base-plus decoder",
+        "license": "Apache-2.0",
+        "platforms": {
+          "all": {
+            "dest": "SAM2/sam2.1_onnx/sam2.1_base_plus_decoder.onnx",
+            "sha256": "9dd963a37939b2ff6038dad22adcff2a8f360e748e8893d5321269826f3721b5",
+            "size": 16528530,
+            "url": "https://huggingface.co/IRPC/frogforge-sam2.1-onnx/resolve/df1b9bbcaca1ab00af5c9174d1b29d9b09897a81/onnx/fp32/sam2.1_base_plus.decoder.onnx"
+          }
+        },
+        "scope": "shared",
+        "summary": "ONNX prompt decoder for SAM2 segmentation. ~16 MB."
+      },
+      {
+        "id": "sam2.1-large-encoder",
+        "kind": "file",
+        "label": "SAM 2.1 large encoder",
+        "license": "Apache-2.0",
+        "platforms": {
+          "all": {
+            "dest": "SAM2/sam2.1_onnx/sam2.1_large_encoder.onnx",
+            "sha256": "ef52b0ed2f7a09cb80326fe4ca11d36c6c5a8cecb544a2a473f98f008deffcc3",
+            "size": 852451102,
+            "url": "https://huggingface.co/IRPC/frogforge-sam2.1-onnx/resolve/df1b9bbcaca1ab00af5c9174d1b29d9b09897a81/onnx/fp32/sam2.1_large.encoder.onnx"
+          }
+        },
+        "scope": "shared",
+        "summary": "ONNX image encoder for highest-quality SAM2 segmentation. ~813 MB."
+      },
+      {
+        "id": "sam2.1-large-decoder",
+        "kind": "file",
+        "label": "SAM 2.1 large decoder",
+        "license": "Apache-2.0",
+        "platforms": {
+          "all": {
+            "dest": "SAM2/sam2.1_onnx/sam2.1_large_decoder.onnx",
+            "sha256": "2a31a6be599cfafe3b1b26dacdc54d2a84ec9865dc3c3a3357b0db72bdf9a2e1",
+            "size": 16528570,
+            "url": "https://huggingface.co/IRPC/frogforge-sam2.1-onnx/resolve/df1b9bbcaca1ab00af5c9174d1b29d9b09897a81/onnx/fp32/sam2.1_large.decoder.onnx"
+          }
+        },
+        "scope": "shared",
+        "summary": "ONNX prompt decoder for highest-quality SAM2 segmentation. ~16 MB."
+      },
+      {
+        "id": "depth-anything-v2-metric-indoor",
+        "kind": "file",
+        "label": "Depth Anything V2 metric indoor (small)",
+        "license": "Apache-2.0",
+        "platforms": {
+          "all": {
+            "dest": "DepthAnything/v2_metric_indoor_small.onnx",
+            "sha256": "badcaa28c923da4b0bfaa370ed709acfa00e9f743d295d5443e2149a383413c9",
+            "size": 98941181,
+            "url": "https://huggingface.co/77ukhtar/depth-anything-v2-metric-onnx/resolve/a4259a3c45137b6eb32c84fcd95b86cd54c255b9/model.onnx"
+          }
+        },
+        "scope": "shared",
+        "summary": "ONNX indoor metric-depth model, Small size. ~94 MB."
+      },
+      {
+        "id": "dexined-edge-detection",
+        "kind": "file",
+        "label": "DexiNed edge detection",
+        "license": "MIT",
+        "platforms": {
+          "all": {
+            "dest": "DexiNed/dexined.onnx",
+            "sha256": "a50d01dc8481549c7dedb9eb3e0123b810a016520df75e4669a504609982cdd0",
+            "size": 47235563,
+            "url": "https://huggingface.co/opencv/edge_detection_dexined/resolve/01a752eb4006688376e576dc24941c54608f6dd0/edge_detection_dexined_2024sep.onnx"
+          }
+        },
+        "scope": "shared",
+        "summary": "ONNX perceptual-edge model. ~45 MB."
+      }
+    ]
+  },
+  "commit_date": "2026-11-03T15:55:53-05:00",
+  "platforms": {
+    "linux-x64": {
+      "sha256": "1bd6ce152d13819d600b1e090599725067239cb28035d1d99084ced279557796",
+      "size": 33650911,
+      "source_asset": "unrealcanvas-server-v0.20.0-linux-x64.zip",
+      "zip": "unrealcanvas-server-linux-x64.zip"
+    },
+    "macos-arm64": {
+      "sha256": "a7fd2928ca7c48137fcf169c7187af120f50576011aaaac85f32e0e67d31f37f",
+      "size": 36042503,
+      "source_asset": "unrealcanvas-server-v0.20.0-macos-arm64.zip",
+      "zip": "unrealcanvas-server-macos-arm64.zip"
+    },
+    "windows-x64": {
+      "sha256": "085f4d6e3fbaf8d2b97fc65e00241fd0969b508f4a8cc1a17c7e95f4ea37b709",
+      "size": 36465345,
+      "source_asset": "unrealcanvas-server-v0.20.0-windows-x64.zip",
+      "zip": "unrealcanvas-server-windows-x64.zip"
+    }
+  },
+  "release_url": "",
+  "released_at": "2026-11-04T02:30:28Z",
+  "schema": 1,
+  "server_version": "0.20.0",
+  "tag": "v0.20.0",
+  "version": "v0.20.0"
+}
