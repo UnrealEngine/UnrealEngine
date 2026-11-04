@@ -953,7 +953,17 @@ FVertexDeclarationRHIRef FWebGPUDynamicRHI::RHICreateVertexDeclaration(const FVe
 	FWebGPUVertexDeclaration* Declaration = new FWebGPUVertexDeclaration();
 	Declaration->Elements = Elements;
 	static_assert(sizeof(FVertexElement) == 8, "FVertexElement is hashed as bytes");
-	Declaration->Hash = FCrc::MemCrc32(Elements.GetData(), Elements.Num() * sizeof(FVertexElement));
+	// Hashed in a fixed order (stream, offset, attribute), so declarations with the same elements in another order share a
+	// hash and so pipelines: the vertex state built from them is the same (each attribute names its buffer, offset and
+	// location). The engine's PSO cache stores the elements in this order, so its entries meet the draws they were recorded from
+	FVertexDeclarationElementList Sorted = Elements;
+	Sorted.Sort([](const FVertexElement& A, const FVertexElement& B)
+	{
+		if (A.StreamIndex != B.StreamIndex) { return A.StreamIndex < B.StreamIndex; }
+		if (A.Offset != B.Offset) { return A.Offset < B.Offset; }
+		return A.AttributeIndex < B.AttributeIndex;
+	});
+	Declaration->Hash = FCrc::MemCrc32(Sorted.GetData(), Sorted.Num() * sizeof(FVertexElement));
 	return Declaration;
 }
 
