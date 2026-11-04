@@ -1963,7 +1963,8 @@ void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, 
 		}
 		const FVector SkyViewLutCameraPosition = View.ViewMatrices.GetViewOrigin();
 		const float SkyViewLutReuseMaxCameraMove = FMath::Max(0.0f, CVarSkyAtmosphereSkyViewLUTReuseMaxCameraMove.GetValueOnRenderThread());
-		const bool bReuseSkyViewLut = SkyViewLutKey != 0
+		const bool bReuseSkyViewLut = PersistentData
+			&& SkyViewLutKey != 0
 			&& SkyViewLutKey == PersistentData->SkyViewLutKey
 			&& FVector::DistSquared(SkyViewLutCameraPosition, PersistentData->SkyViewLutCameraPosition) <= FMath::Square(SkyViewLutReuseMaxCameraMove)
 			&& IsSameSkyViewLutReferential(SkyViewLutReferential, PersistentData->SkyViewLutReferential);
