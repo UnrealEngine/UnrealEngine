@@ -388,15 +388,15 @@ void FNiagaraSimulationStageAssetOperationsSpec::Define()
 		Stack->Tick();
 		TestTrue(TEXT("Visible stack shows the added stage"), GetStackStages() == GetStages());
 
-		Refreshes = 0;
+		const int32 RefreshesBeforeMove = Refreshes;
 		TestTrue(TEXT("Move with live views succeeds"), MoveSimulationStage(*Added, 0));
-		TestTrue(TEXT("Move requests a refresh of the matching view"), Refreshes > 0);
+		TestTrue(TEXT("Move requests a refresh of the matching view"), Refreshes > RefreshesBeforeMove);
 		Stack->Tick();
 		TestTrue(TEXT("Visible stack shows the new order"), GetStackStages() == GetStages());
 
-		Refreshes = 0;
+		const int32 RefreshesBeforeRemoval = Refreshes;
 		TestTrue(TEXT("Removal with live views succeeds"), RemoveSimulationStage(*FirstStage));
-		TestTrue(TEXT("Removal requests a refresh of the matching view"), Refreshes > 0);
+		TestTrue(TEXT("Removal requests a refresh of the matching view"), Refreshes > RefreshesBeforeRemoval);
 		TestEqual(TEXT("Emitter view stops forwarding the removed script's changes"), CountScriptParameterChanges(EmitterViewModel, *FirstStage->Script), 0);
 		TestEqual(TEXT("Emitter view still forwards a remaining script's changes once"), CountScriptParameterChanges(EmitterViewModel, *SecondStage->Script), 1);
 		Stack->Tick();
