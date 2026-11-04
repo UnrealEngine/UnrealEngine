@@ -223,6 +223,54 @@ namespace
 		return Stats;
 	}
 
+	/** A draw whose render pipeline writes depth or stencil is never skipped while that pipeline compiles asynchronously.
+	 *  The renderer cannot see the skip (this RHI has no PSO precache), and later passes build on the depth buffer: on a camera
+	 *  cut, moving primitives write depth in the depth prepass instead of the velocity pass (a prepass variant used only on
+	 *  cut frames), and with that draw skipped the depth-equal base pass drops the mesh for the frame; shadow depths and
+	 *  occlusion read the same hole. Such a pipeline is created synchronously at its draw (as on D3D12), replacing an
+	 *  asynchronous one still compiling. Draws that write neither (the depth-equal base pass, translucency, post) still skip */
+	TAutoConsoleVariable<int32> CVarSyncDepthWrites(
+		TEXT("r.WebGPU.SyncDepthWrites"), 1,
+		TEXT("1: a render pipeline that writes depth or stencil is created synchronously at the draw that needs it, so that draw")
+		TEXT(" is never skipped (each such compile is logged); 0: it follows r.WebGPU.AsyncPipelines like every other pipeline"),
+		ECVF_Default);
+
+	/** Draws skipped because their depth- or stencil-writing pipeline was still compiling (r.WebGPU.SyncDepthWrites 0), and
+	 *  depth- or stencil-writing pipelines created synchronously at their draw */
+	int32 GSkippedDepthDraws = 0;
+	FAutoConsoleVariableRef CVarSkippedDepthDraws(
+		TEXT("r.WebGPU.SkippedDepthDraws"), GSkippedDepthDraws,
+		TEXT("Draws that write depth or stencil skipped while their pipeline compiled (r.WebGPU.SyncDepthWrites 0)"),
+		ECVF_ReadOnly);
+	int32 GSyncDepthPipelines = 0;
+	FAutoConsoleVariableRef CVarSyncDepthPipelines(
+		TEXT("r.WebGPU.SyncDepthPipelines"), GSyncDepthPipelines,
+		TEXT("Render pipelines that write depth or stencil, created synchronously at their draw (r.WebGPU.SyncDepthWrites)"),
+		ECVF_ReadOnly);
+
+	/** Whether a pipeline for this state writes depth or stencil in the current pass (as its WGPUDepthStencilState is made) */
+	bool WritesDepthOrStencil(const FGraphicsPipelineStateInitializer& Init, WGPUTextureFormat DepthFormat)
+	{
+		if (DepthFormat == WGPUTextureFormat_Undefined || !Init.DepthStencilState)
+		{
+			return false;
+		}
+		const FDepthStencilStateInitializerRHI& D = static_cast<FWebGPUDepthStencilState*>(Init.DepthStencilState)->Initializer;
+		if (D.bEnableDepthWrite)
+		{
+			return true;
+		}
+		const bool bStencilFormat = DepthFormat == WGPUTextureFormat_Depth24PlusStencil8 || DepthFormat == WGPUTextureFormat_Depth32FloatStencil8;
+		if (!bStencilFormat || D.StencilWriteMask == 0 || !(D.bEnableFrontFaceStencil || D.bEnableBackFaceStencil))
+		{
+			return false;
+		}
+		auto Writes = [](EStencilOp Fail, EStencilOp DepthFail, EStencilOp Pass) { return Fail != SO_Keep || DepthFail != SO_Keep || Pass != SO_Keep; };
+		const bool bFront = Writes(D.FrontFaceStencilFailStencilOp, D.FrontFaceDepthFailStencilOp, D.FrontFacePassStencilOp);
+		const bool bBack = D.bEnableBackFaceStencil ? Writes(D.BackFaceStencilFailStencilOp, D.BackFaceDepthFailStencilOp, D.BackFacePassStencilOp) : bFront;
+		return bFront || bBack;
+	}
+
 	/** The render and compute pipelines, by key */
 	TMap<uint32, FCachedPipeline>& Pipelines()
 	{
@@ -820,6 +868,25 @@ namespace UE::WebGPU
 		}
 
 		FCachedPipeline* Cached = Pipelines().Find(Key);
+		// A draw that writes depth or stencil is never skipped (r.WebGPU.SyncDepthWrites): its pipeline is made synchronously,
+		// replacing an asynchronous one still compiling (a prewarm's; the callback releases its late result)
+		const bool bDepthWriterNotReady = !GInRenderPrewarm && (!Cached || Cached->bPending) && WritesDepthOrStencil(Init, S.DepthFormat);
+		const bool bSyncDepth = bDepthWriterNotReady && CVarSyncDepthWrites.GetValueOnAnyThread() != 0;
+		const bool bSyncDepthReplaces = bSyncDepth && Cached;
+		if (bSyncDepthReplaces)
+		{
+			if (Cached->bWanted)
+			{
+				Cached->bWanted = false;
+				GWantedRenderPipelines.fetch_sub(1);
+			}
+			if (Cached->bUnboundPrewarm && !Cached->bDrawn)
+			{
+				++GPrewarmUnboundDrawn;   // a draw asked for it (still compiling), as counted below for entries that stay
+			}
+			Pipelines().Remove(Key);
+			Cached = nullptr;
+		}
 		// A frame that is kept (an automation screenshot, a sky or reflection capture, a scene capture rendered once) must not
 		// lose a draw to a pipeline still compiling: such draws make their pipeline synchronously, replacing a pending
 		// asynchronous one (whose late result the callback releases)
@@ -1061,7 +1128,7 @@ namespace UE::WebGPU
 				Desc.fragment = &Fragment;
 			}
 			static const bool bSyncPipelines = FParse::Param(FCommandLine::Get(), TEXT("WebGPUSyncPipelines"));
-			if (!bSyncPipelines && !bMustDraw && CVarAsyncPipelines.GetValueOnAnyThread() != 0)
+			if (!bSyncPipelines && !bMustDraw && !bSyncDepth && CVarAsyncPipelines.GetValueOnAnyThread() != 0)
 			{
 				// The callback runs on the executor: Wasm, the main thread's event loop between drains; native, the
 				// executor's ProcessEvents while an async operation is outstanding
@@ -1163,11 +1230,21 @@ namespace UE::WebGPU
 				};
 				const FString Context = FString::Printf(TEXT("render pipeline: VS %s, PS %s]"), *ShaderName(VS), *ShaderName(PS));
 				GWebGPUErrorContext = *Context;
+				const double SyncStartS = FPlatformTime::Seconds();
 				// In a validation error scope: a pipeline that fails is marked and its draws are skipped (MarkFailed)
 				wgpuDevicePushErrorScope(GWebGPU.Device, WGPUErrorFilter_Validation);
 				NewPipeline.Render = wgpuDeviceCreateRenderPipeline(GWebGPU.Device, &Desc);
 				PopCreationScope(Key, EPipelineKind::Render, FString::Printf(TEXT("VS %s, PS %s"), *ShaderName(VS), *ShaderName(PS)));
 				GWebGPUErrorContext = nullptr;
+				if (bSyncDepth && !bMustDraw && !bSyncPipelines && CVarAsyncPipelines.GetValueOnAnyThread() != 0)
+				{
+					// One line per pipeline made synchronously only because it writes depth or stencil: each may cost the frame a
+					// compile that the async path or the pipeline prewarm would have hidden (the browser can defer the work to the
+					// next submit, so the time here can be small)
+					++GSyncDepthPipelines;
+					UE_LOGF(LogWebGPU, Display, "WebGPU depth-writing pipeline %08x made at its draw (%hs/%hs, %hs): %.1f ms; %d so far", Key, *VS->EntryPoint,
+						PS ? *PS->EntryPoint : "-", bSyncDepthReplaces ? "was compiling" : "new", (FPlatformTime::Seconds() - SyncStartS) * 1000.0, GSyncDepthPipelines);
+				}
 			}
 			wgpuPipelineLayoutRelease(PipelineLayout);
 			Cached = &Pipelines().Add(Key, NewPipeline);
@@ -1206,6 +1283,15 @@ namespace UE::WebGPU
 					Stats.Created, FPlatformTime::Seconds() - GStartTime, VSHash, PSHash, Groups[0].Signature, Groups[1].Signature, Formats,
 					S.ColorFormats.Num(), S.ColorFormats.Num() ? int32(S.ColorFormats[0]) : -1, int32(S.DepthFormat), S.SampleCount, StateKey,
 					Stats.ShaderPairs.Num(), Stats.SignaturePairs.Num(), Stats.PassFormats.Num(), Stats.States.Num());
+			}
+		}
+		if (bDepthWriterNotReady && Cached->bPending)
+		{
+			// r.WebGPU.SyncDepthWrites 0: the caller skips this depth- or stencil-writing draw (logged at powers of two)
+			++GSkippedDepthDraws;
+			if (FMath::IsPowerOfTwo(GSkippedDepthDraws))
+			{
+				UE_LOGF(LogWebGPU, Display, "WebGPU depth-writing draws skipped while their pipeline compiled: %d (latest %08x)", GSkippedDepthDraws, Key);
 			}
 		}
 		return Cached;
