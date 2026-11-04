@@ -36,3 +36,35 @@ The boot phases are in the markers (`UE_RUN BOOT ...`). What moves them: the byt
 the wire), the wasm compile (streaming, so `application/wasm` matters), shader pipelines on first use (prewarm lists), and
 the service worker's cache on the second visit. `webrun.py run --profile pair --net 50mbit` measures a cold and a warm load
 on one origin.
+
+## Shader and pipeline compiles
+
+Browsers take WGSL source only: there is no precompiled shader or pipeline format to ship, so every player's browser
+compiles at run time. The cook emits WGSL for each tier. In the browser, each shader module is parsed and validated when
+it is created, and each pipeline is translated for the GPU's API (HLSL and DXIL on Windows, MSL on macOS, SPIR-V on Linux
+and Android) and compiled by the GPU driver.
+
+- **Where it costs.** The RHI creates a shader module at its first use. Chrome parses each module on its GPU process's main
+  thread, which also presents the page, so a burst of new modules holds the page's frames while it lasts. Pipelines then
+  compile on the browser's worker threads. Render pipelines are created asynchronously and their draws are skipped while
+  they compile (`r.WebGPU.AsyncPipelines`, default 1). A compute pipeline that no prewarm made is created synchronously at
+  its first dispatch. Measured on Lyra's L_Expanse, desktop tier, first visit (NVIDIA L4, Chrome on Linux): 394 modules
+  (6.4 MB of WGSL) parsed in 4 s with frames held up to 3.6 s, then 351 pipelines compiled in 5.2 s.
+- **Prewarm lists.** Keep a list per tier and keep the prewarm on (`Wasm.PipelinePrewarm`, default 1): the game compiles
+  the running tier's list at the end of engine init, during the map load. Without its lists, the same Lyra start reached
+  READY 1.6 s sooner but skipped 4,462 draws after READY and stalled for up to 3.6 s on synchronous compute pipelines;
+  with them, 451 draws were skipped. To make the lists:
+  1. Run each tier with `-WebGPUPipelineRecord` through the front end and the maps a player starts in. A recording run
+     skips the replay, so it logs every pipeline it creates.
+  2. Merge the runs' console logs:
+     `python -I Engine/Platforms/Wasm/Build/Tools/web/pipeline_list.py --out <Project>/Build/Wasm/PipelinePrewarm <console.log>... [--replace]`.
+     It writes `PipelinePrewarm-<shader format>.jsonl` per tier, first used first.
+  3. Stage as usual: UAT copies the lists loose into the project's `Content` folder, and a desktop-tier list is fetched only
+     by desktop-tier players.
+  Re-record after changes that alter shaders: the replay counts and skips lines whose shaders are not in the build.
+- **What the browser keeps.** Chrome caches compiled results per site, but the cache is small (6 MiB for all sites in a
+  profile, 2 MiB on Android) and starts empty after each Chrome update, so a large game compiles on most visits. The GPU
+  driver's own shader cache usually makes repeat visits faster. Firefox keeps no WebGPU cache and compiles one pipeline at a
+  time. Safari relies on the system's Metal shader cache.
+- **Help the caches.** Serve the game from one stable site (each site has its own cache), never from an opaque-origin or
+  sandboxed frame (those get no cache), and keep each player on one tier.
