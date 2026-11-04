@@ -18,7 +18,7 @@ using Microsoft.Extensions.Logging;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// The automatic helper image bake of `-Mode=UbaCloud -Setup` (UBA-3/UBA-4), so setup needs no -ImageId:
+	/// The automatic helper image bake of `-Mode=UbaCloud -Setup`, so setup needs no -ImageId:
 	///  1. pack this engine's UBA agent binaries (UbaAgent.exe, UbaDetours.dll, UbaWine.dll.so, UbaAgent.toml) and the bake
 	///     scripts (Engine/Extras/UBACloud/Images/bake.sh, start-agent.sh) into one archive, SHA-256 checked;
 	///  2. put it into a private S3 bucket created for the bake, and give the builder a presigned GET URL (1 hour): the

@@ -904,7 +904,7 @@ namespace UnrealBuildTool
 		public List<string> DisablePlugins = [];
 
 		/// <summary>
-		/// UE59 GAP-36: "Plugin:Referenced" pairs that ShouldIgnorePluginDependency dropped while UBT resolved the plugins. UBT fills
+		/// UE 5.9: "Plugin:Referenced" pairs that ShouldIgnorePluginDependency dropped while UBT resolved the plugins. UBT fills
 		/// it; the Projects module compiles it in (UBT_TARGET_IGNORED_PLUGIN_DEPENDENCIES), so the run-time plugin set matches the
 		/// modules UBT built.
 		/// </summary>
@@ -917,8 +917,8 @@ namespace UnrealBuildTool
 		public Dictionary<string, HashSet<string>> DisablePluginModules { get; } = new(StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
-		/// UE59 CON-2: UE6's switch for monolithic targets that register a module's reflected types only when the module loads
-		/// (UnrealConsole.Target.cs sets it). Accepted so UE6 rules files compile unchanged; UBT does not implement it yet (CON-10)
+		/// UE 5.9: UE6's switch for monolithic targets that register a module's reflected types only when the module loads
+		/// (UnrealConsole.Target.cs sets it). Accepted so UE6 rules files compile unchanged; UBT does not implement it yet
 		/// and warns when a target sets it.
 		/// </summary>
 		public bool bSupportDelayedCompiledInTypes { get; set; }
@@ -3033,7 +3033,7 @@ namespace UnrealBuildTool
 		public List<string> PreBuildSteps { get; } = [];
 
 		/// <summary>
-		/// UE59 GAP-8: files outside the rules files that this target's rules read (a plugin deny list, a class strip list, a
+		/// UE 5.9: files outside the rules files that this target's rules read (a plugin deny list, a class strip list, a
 		/// trim profile). A change to one invalidates the makefile, as a change to the Target.cs does, so the rules are read
 		/// again. Relative paths are relative to the directory of the Target.cs. The target-level counterpart of
 		/// ModuleRules.ExternalDependencies.
@@ -3195,7 +3195,7 @@ namespace UnrealBuildTool
 			return LinkType == TargetLinkType.Monolithic || BuildEnvironment == TargetBuildEnvironment.Unique || bAllowSDKOverrideModulesWithSharedEnvironment;
 		}
 
-		// UE59 TRIM-4a: ShouldIgnorePluginDependency moved to TargetRules.Trim.cs (same signature; its default honours
+		// UE 5.9: ShouldIgnorePluginDependency moved to TargetRules.Trim.cs (same signature; its default honours
 		// bDisabledPluginsOverrideDependencies, false by default, so stock targets keep 5.8's result)
 
 		/// <summary>

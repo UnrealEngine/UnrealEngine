@@ -15,7 +15,7 @@ using UnrealBuildBase;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// UBA Cloud's loopback provider (UBA-11): "helpers" are UbaAgent processes on this machine that listen on free localhost
+	/// UBA Cloud's loopback provider: "helpers" are UbaAgent processes on this machine that listen on free localhost
 	/// ports, exactly as cloud helpers listen on their VMs. It proves the coordinator path (scaling by remote weight, the
 	/// per-session crypto key, AddClient, teardown) with no cloud account, no spend and no key.
 	/// </summary>

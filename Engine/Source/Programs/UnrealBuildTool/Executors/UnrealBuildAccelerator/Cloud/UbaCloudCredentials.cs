@@ -220,7 +220,7 @@ namespace UnrealBuildTool
 
 	/// <summary>
 	/// Finds the cloud credentials for a UBA Cloud session without ever writing a secret to a file, log, command line or
-	/// helper (UBA-5). AWS order: an explicit profile or SSO session (through the AWS CLI's export-credentials, which also
+	/// helper. AWS order: an explicit profile or SSO session (through the AWS CLI's export-credentials, which also
 	/// covers AssumeRole and IAM Identity Center), then the standard environment variables, then a key stored earlier in the
 	/// OS keychain by <see cref="StoreAwsKey"/>. Root credentials are refused once the caller identity is known
 	/// (<see cref="IsRootArn"/>).
@@ -237,7 +237,7 @@ namespace UnrealBuildTool
 			{
 				return new UbaCloudWindowsCredentialStore();
 			}
-			// macOS Keychain and libsecret come later (UBA-5 follow-up); until then nothing is persisted elsewhere.
+			// macOS Keychain and libsecret come later (a follow-up); until then nothing is persisted elsewhere.
 			return new UbaCloudMemoryCredentialStore();
 		}
 

@@ -241,7 +241,7 @@ namespace UnrealBuildTool
 					}
 
 					// Create the working set provider per group.
-					// UE59 GAP-7: with -NoEngineChanges, engine files are never in the adaptive unity working set. Otherwise a
+					// UE 5.9: with -NoEngineChanges, engine files are never in the adaptive unity working set. Otherwise a
 					// project build against a shared engine regroups an engine module's unity files whenever an engine file is
 					// writable or modified (a checkout, an edit in another workspace sharing the engine); the regenerated
 					// makefile then wants to rebuild that module and rewrite every engine manifest, and the build is refused.
@@ -1720,7 +1720,7 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
-	/// UE59 GAP-7: a working set without the files under the engine directory (used by -NoEngineChanges builds)
+	/// UE 5.9: a working set without the files under the engine directory (used by -NoEngineChanges builds)
 	/// </summary>
 	sealed class NonEngineSourceFileWorkingSet : ISourceFileWorkingSet
 	{

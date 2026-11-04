@@ -6,7 +6,7 @@ using EpicGames.Core;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// Settings of a UBA Cloud provider section (UBA-2): `[UbaController] +Providers=Uba.Provider.Cloud` names a section
+	/// Settings of a UBA Cloud provider section: `[UbaController] +Providers=Uba.Provider.Cloud` names a section
 	/// `[Uba.Provider.Cloud]` (or `Uba.Provider.Cloud.&lt;Name&gt;`) in the engine ini. Only non-secret settings live here; the
 	/// credentials come from UbaCloudCredentials (profile/SSO, environment, OS keychain), never from ini or command line.
 	/// </summary>
@@ -19,7 +19,7 @@ namespace UnrealBuildTool
 		/// <summary>The ini section this config came from.</summary>
 		public string Section { get; set; } = ProviderPrefix;
 
-		/// <summary>Aws, Gcp (UBA-7), Azure (UBA-17) or Loopback (helpers on this machine, for tests: UBA-11).</summary>
+		/// <summary>Aws, Gcp, Azure or Loopback (helpers on this machine, for tests).</summary>
 		public string Provider { get; set; } = "Aws";
 
 		/// <summary>False turns the section off.</summary>
@@ -34,7 +34,7 @@ namespace UnrealBuildTool
 		/// <summary>The install id `-Mode=UbaCloud -Setup` created (resource tag uba-cloud:install).</summary>
 		public string InstallId { get; set; } = "default";
 
-		/// <summary>API endpoint override (an API fake for tests, UBA-11); empty uses the provider's public endpoints.</summary>
+		/// <summary>API endpoint override (an API fake for tests); empty uses the provider's public endpoints.</summary>
 		public string Endpoint { get; set; } = String.Empty;
 
 		/// <summary>Launch template name or id that setup created (AWS).</summary>
@@ -61,10 +61,10 @@ namespace UnrealBuildTool
 		/// <summary>AWS instance types to try in order when spot capacity is short (comma-separated in the ini).</summary>
 		public string[] InstanceTypes { get; set; } = ["c7i.8xlarge", "c6i.8xlarge", "c7a.8xlarge", "m7i.8xlarge"];
 
-		/// <summary>Cap on helper cores in one session (UBA-6).</summary>
+		/// <summary>Cap on helper cores in one session.</summary>
 		public int MaxCores { get; set; } = 256;
 
-		/// <summary>Cap on helpers in one session (UBA-6).</summary>
+		/// <summary>Cap on helpers in one session.</summary>
 		public int MaxHelpers { get; set; } = 8;
 
 		/// <summary>vCPUs per helper the fleet asks for (min; attribute-based instance selection may give more).</summary>
@@ -73,7 +73,7 @@ namespace UnrealBuildTool
 		/// <summary>Helpers end themselves after this long (cloud-init dead-man timer and the coordinator).</summary>
 		public int MaxSessionMinutes { get; set; } = 120;
 
-		/// <summary>Monthly spend cap in US dollars, estimated from instance-seconds (UBA-6). 0 = no cap.</summary>
+		/// <summary>Monthly spend cap in US dollars, estimated from instance-seconds. 0 = no cap.</summary>
 		public double MonthlyBudgetUsd { get; set; } = 1000;
 
 		/// <summary>Estimated price per vCPU-hour used for the cost estimate when the provider does not report one.</summary>
@@ -225,7 +225,7 @@ namespace UnrealBuildTool
 				}
 				config.MachineType = arguments.GetStringOrDefault("-UBACloudMachineType=", config.MachineType) ?? config.MachineType;
 				config.CoresPerHelper = arguments.GetIntegerOrDefault("-UBACloudCoresPerHelper=", config.CoresPerHelper);
-				// tests against an API fake (UBA-11): endpoint, template and port on the command line; never a credential
+				// tests against an API fake: endpoint, template and port on the command line; never a credential
 				config.Endpoint = arguments.GetStringOrDefault("-UBACloudEndpoint=", config.Endpoint) ?? config.Endpoint;
 				config.LaunchTemplate = arguments.GetStringOrDefault("-UBACloudLaunchTemplate=", config.LaunchTemplate) ?? config.LaunchTemplate;
 				config.HelperPort = arguments.GetIntegerOrDefault("-UBACloudHelperPort=", config.HelperPort);

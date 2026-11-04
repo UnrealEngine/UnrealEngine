@@ -978,7 +978,7 @@ namespace AutomationScripts
 		}
 
 		/// <summary>
-		/// UE59 GAP-31: the arguments that told the cook where its Zen data is (-ddc=<graph>, -LocalDataCachePath=, -ZenDataPath=),
+		/// UE 5.9: the arguments that told the cook where its Zen data is (-ddc=<graph>, -LocalDataCachePath=, -ZenDataPath=),
 		/// for the UnrealPak that starts the server for staging. Empty when the cook got none (then both resolve the same defaults).
 		/// </summary>
 		private static string GetCookZenLocationArguments(ProjectParams Params)
@@ -1021,7 +1021,7 @@ namespace AutomationScripts
 				{
 					Arguments += " -unattended";
 				}
-				// UE59 GAP-31: the stage UnrealPak must reach the Zen server and data the cook used; a cook given its data
+				// UE 5.9: the stage UnrealPak must reach the Zen server and data the cook used; a cook given its data
 				// location on the command line (-ddc=, -LocalDataCachePath=, -ZenDataPath=) and a stage without it started a second
 				// server over the default data directory ("Failed to read oplog ... HTTP NotFound").
 				Arguments += GetCookZenLocationArguments(Params);
@@ -4498,7 +4498,7 @@ namespace AutomationScripts
 			{
 				CommonAdditionalArgs += String.Format(" -ProjectStore={0}",
 					MakePathSafeToUseWithCommandLine(SC.PackageStoreData.MarkerFullPath));
-				// UE59 GAP-31: the pak/iostore UnrealPak reads the cook's oplog, so it needs the cook's Zen data location too
+				// UE 5.9: the pak/iostore UnrealPak reads the cook's oplog, so it needs the cook's Zen data location too
 				CommonAdditionalArgs += GetCookZenLocationArguments(Params);
 			}
 
@@ -5406,7 +5406,7 @@ namespace AutomationScripts
 			{
 				CommandletParams += String.Format(" -ProjectStore={0}",
 					MakePathSafeToUseWithCommandLine(SC.PackageStoreData.MarkerFullPath));
-				// UE59 GAP-31: the same Zen data location as the cook
+				// UE 5.9: the same Zen data location as the cook
 				CommandletParams += GetCookZenLocationArguments(Params);
 			}
 

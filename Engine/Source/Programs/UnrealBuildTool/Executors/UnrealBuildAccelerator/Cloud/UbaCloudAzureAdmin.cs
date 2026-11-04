@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// `-Mode=UbaCloud -Provider=Azure` setup, status, teardown and doctor (UBA-17). Setup makes, all tagged
+	/// `-Mode=UbaCloud -Provider=Azure` setup, status, teardown and doctor. Setup makes, all tagged
 	/// uba-cloud-install=&lt;install&gt;: the resource group uba-cloud-&lt;install&gt;, the network security group
 	/// uba-cloud-&lt;install&gt;-nsg with one inbound rule (TCP HelperPort from this workstation's IP; a re-run replaces the
 	/// address), and the virtual network uba-cloud-&lt;install&gt;-vnet with one subnet `helpers` bound to that NSG. Helper

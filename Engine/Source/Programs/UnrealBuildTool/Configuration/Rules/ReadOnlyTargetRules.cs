@@ -107,7 +107,7 @@ namespace UnrealBuildTool
 		public IReadOnlyList<string> DisablePlugins => Inner.DisablePlugins;
 
 		/// <summary>
-		/// UE59 GAP-36: the "Plugin:Referenced" pairs that ShouldIgnorePluginDependency dropped while UBT resolved this target's
+		/// UE 5.9: the "Plugin:Referenced" pairs that ShouldIgnorePluginDependency dropped while UBT resolved this target's
 		/// plugins (filled during plugin setup, so read it from module rules, which UBT creates afterwards)
 		/// </summary>
 		public IReadOnlySet<string> IgnoredPluginDependencyPairs => Inner.IgnoredPluginDependencyPairs;
@@ -614,7 +614,7 @@ namespace UnrealBuildTool
 		public IReadOnlyList<TargetInfo> PreBuildTargets => Inner.PreBuildTargets;
 		public IReadOnlyList<string> PreBuildSteps => Inner.PreBuildSteps;
 
-		public IReadOnlyList<string> ExternalDependencies => Inner.ExternalDependencies; // UE59 GAP-8
+		public IReadOnlyList<string> ExternalDependencies => Inner.ExternalDependencies; // UE 5.9
 
 		public IReadOnlyList<string> PostBuildSteps => Inner.PostBuildSteps;
 

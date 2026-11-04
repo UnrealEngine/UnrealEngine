@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// UBA Cloud helpers for another UBA host (UBA-8): the editor's UbaController starts
+	/// UBA Cloud helpers for another UBA host: the editor's UbaController starts
 	/// `RunUBT.bat -Mode=UbaCloudHelpers [-Section=Uba.Provider.Cloud] [-Project=&lt;uproject&gt;] [-UBACloudProvider=...]` with
 	/// pipes, so the cloud code exists once (in UBT) for builds and for shader compiles. Protocol, one line each:
 	///   host to UBT (stdin): `crypto &lt;32 hex&gt;` first (the host's session key: never on a command line), then

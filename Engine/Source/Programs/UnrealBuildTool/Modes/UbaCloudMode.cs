@@ -13,8 +13,8 @@ using UnrealBuildBase;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// UBA Cloud administration (UBA-4): `RunUBT.bat -Mode=UbaCloud -Setup|-Status|-Teardown|-Doctor|-StoreKey|-ForgetKey`
-	/// with -Provider=Aws (default), Gcp (UBA-7) or Azure (UBA-17).
+	/// UBA Cloud administration: `RunUBT.bat -Mode=UbaCloud -Setup|-Status|-Teardown|-Doctor|-StoreKey|-ForgetKey`
+	/// with -Provider=Aws (default), Gcp or Azure.
 	/// Setup checks the identity (root refused), creates the tagged security group and launch template from a baked helper
 	/// image (-ImageId=), and prints, or with -WriteConfig=&lt;ini&gt; writes, the non-secret provider section. Teardown removes
 	/// everything of the install. Credentials come from UbaCloudCredentials, never from the command line.
@@ -54,7 +54,7 @@ namespace UnrealBuildTool
 		{
 			arguments.ApplyTo(this);
 			// a mistyped switch (for example a build's -UBACloudEndpoint= instead of -Endpoint=) must stop here: going on would
-			// send the credentials to the real cloud while the user meant a local API fake (fresh-agent run, UBA-13)
+			// send the credentials to the real cloud while the user meant a local API fake (fresh-agent run)
 			List<string> unused = arguments.GetUnusedArguments().ToList();
 			if (unused.Count > 0)
 			{
@@ -194,7 +194,7 @@ namespace UnrealBuildTool
 			return 0;
 		}
 
-		/// <summary>`-Provider=Gcp` (UBA-7): the same verbs against Compute Engine.</summary>
+		/// <summary>`-Provider=Gcp`: the same verbs against Compute Engine.</summary>
 		async Task<int> ExecuteGcpAsync(ILogger logger)
 		{
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, null, BuildHostPlatform.Current.Platform);
@@ -348,7 +348,7 @@ namespace UnrealBuildTool
 			return 0;
 		}
 
-		/// <summary>`-Provider=Azure` (UBA-17): the same verbs against Azure Resource Manager.</summary>
+		/// <summary>`-Provider=Azure`: the same verbs against Azure Resource Manager.</summary>
 		async Task<int> ExecuteAzureAsync(ILogger logger)
 		{
 			ConfigHierarchy ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, null, BuildHostPlatform.Current.Platform);
