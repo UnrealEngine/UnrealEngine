@@ -93,12 +93,26 @@ FWasmPageBridge::ReleaseReady(TEXT("Intro"));
 
 or sets `web.ReadyRule 0` and calls `FWasmPageBridge::MarkReady()` itself.
 
+**The pipeline hold** (`web.ReadyHoldPipelines 1`; off by default): the web RHI skips a draw while its pipeline compiles, so the
+first frames after ready can miss whole passes (the startup sky light recapture and Lumen card capture compile ~30-50
+pipelines on the desktop tier). With the ready signal the engine prints `UE_RUN HOLD <ms>` and sends `ue-hold` {capMs}; the
+page keeps its cover up ("Ready: preparing shaders...") until `UE_RUN SETTLED <ms> settled|cap` / `ue-settled`
+{heldMs, reason}: `web.ReadyFrames` frames in a row with no skipped draw, no draw waiting for a pipeline, and the sky light
+recapture done (`Wasm.SkyRecaptureAfterLoad`), or `web.ReadyHoldMaxSeconds` (default: 5 s desktop tier, 2.5 s mobile tier).
+The page waits at most that cap plus 1 s, and only when the engine announced a hold. `<meta name="ue-pipeline-hold"
+content="off">` or `?hold=off` lifts the cover at ready. `UE_RUN READY` stays where it was, so time to ready is unchanged;
+`UE_RUN BOOT settled <ms>` marks the lift. It is off by default: measured on Lyra (L4 host, the real cover), it showed START
+1.0-2.7 s earlier on a fast connection, but at 50 Mbit/s the sky light recapture it waits for came after the cap every time
+and START came 1.6-2.4 s later. While the cover is up the canvas under it is hidden (index.html), which brought ready
+0.3-0.85 s earlier with or without the hold.
+
 ## Console lines
 
 | Line | Who | When |
 |---|---|---|
-| `UE_RUN BOOT <phase> <ms>` | page: `page`, `wasm_compiled`, `runtime_ready`; engine: `engine_preinit`, `engine_init`, `map_loaded`, `first_frame`, `ready` | ms since navigation start (the engine uses `-UERunTimeOrigin=`, which the page passes; `-WebTimeOrigin=` is read as an old name) |
+| `UE_RUN BOOT <phase> <ms>` | page: `page`, `wasm_compiled`, `runtime_ready`; engine: `engine_preinit`, `engine_init`, `map_loaded`, `first_frame`, `ready`, `settled` | ms since navigation start (the engine uses `-UERunTimeOrigin=`, which the page passes; `-WebTimeOrigin=` is read as an old name) |
 | `UE_RUN READY` | engine | with `ue-ready`; a page whose build prints lifts the cover on this line, not on the event |
+| `UE_RUN HOLD <ms>`, `UE_RUN SETTLED <ms> settled\|cap` | engine | the pipeline hold: just before `UE_RUN READY`, and when it ends (`BOOT settled`) |
 | `UE_RUN DONE 0` | engine | with `-UERunExitAfterReady=<s>`: that many seconds after ready, then the engine exits |
 | `UE_RUN ERROR <json>` | page | with `ue-error` |
 | `LOADTIME <name> <ms>`, `LOADSTEP <step> <state> <ms>`, `WORKER <n> <ms>`, `SW ...`, `PAGE ...` | page | diagnostics |

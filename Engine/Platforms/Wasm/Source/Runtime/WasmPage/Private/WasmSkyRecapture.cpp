@@ -5,6 +5,7 @@
 // web the sky's content is often still streaming in over HTTP at that point, so the capture came out black and shadowed areas
 // lit by the sky light stayed near black (Lyra's front end and L_Expanse; r.SkylightRecapture fixed them at once).
 
+#include "WasmSkyRecapture.h"
 #include "Components/SkyLightComponent.h"
 #include "ContentStreaming.h"
 #include "ComponentRecreateRenderStateContext.h"
@@ -101,6 +102,11 @@ namespace UE::WasmPage::SkyRecapture
 			*World->GetMapName(), GWaitedFrames, Count);
 		GRecreateInFrames = Count > 0 ? 3 : 0;   // after the capture has rendered (the next frame) and been filtered
 		GPendingWorld.Reset();
+	}
+
+	bool IsPending()
+	{
+		return GSkyRecaptureAfterLoad != 0 && (GPendingWorld.IsValid() || GRecreateInFrames > 0);
 	}
 
 	static FDelayedAutoRegisterHelper GRegister(EDelayedRegisterRunPhase::ObjectSystemReady, []()
