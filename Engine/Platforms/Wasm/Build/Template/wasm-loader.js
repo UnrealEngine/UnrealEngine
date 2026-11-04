@@ -217,9 +217,17 @@ async function swKilled() {
           // even after a deploy or a worker restart; then every game file's whole-file load (sw.js prefetch)
           navigator.serviceWorker.controller.postMessage({ type: 'bind', files });
           navigator.serviceWorker.controller.postMessage({ type: 'prefetch' });
-          // the desktop tier's loose files (shader libraries) load as soon as the page has picked that tier (sw.js prefetchTier)
+          // the desktop tier's loose files (shader libraries, about 55 MB on Lyra) load once the page has picked that tier and
+          // the game's wasm is compiled (sw.js prefetchTier). Loaded alongside the wasm download, Chrome failed the wasm read
+          // (253 MB, Development) with net::ERR_BLOB_OUT_OF_MEMORY on most desktop loads; the wasm is the critical path, and
+          // the engine reads none of these files before its runtime is up
           const controller = navigator.serviceWorker.controller;
-          startArgs.then((args) => { if ((args || []).includes('-WebGPUSM5')) controller.postMessage({ type: 'prefetch-tier', tier: 'desktop' }); }, () => {});
+          const codeIn = Promise.race([marked('wasm_compiled'), marked('runtime')]);
+          Promise.all([startArgs, codeIn]).then(([args]) => {
+            if (!(args || []).includes('-WebGPUSM5')) return;
+            console.log('LOADTIME tier_posted ' + Math.round(performance.now()));
+            controller.postMessage({ type: 'prefetch-tier', tier: 'desktop' });
+          }, () => {});
         } else {
           console.log('service worker not controlling this load (a hard reload): uncached');
         }
