@@ -25,6 +25,11 @@
 #include "RHIStrings.h"
 #include "ShaderLibrary/EditorShaderCodeArchive.h"
 #include "ShaderLibrary/ShaderCodeArchiveInternal.h"
+#include "Algo/Sort.h"
+#include "Hash/xxhash.h"
+#include "Misc/Paths.h"
+#include "PipelineCacheUtilities.h"
+#include "ShaderCodeLibrary.h"
 
 #define IOSTORE_CPU_SCOPE(NAME) TRACE_CPUPROFILER_EVENT_SCOPE(IoStore##NAME);
 #define IOSTORE_CPU_SCOPE_DATA(NAME, DATA) TRACE_CPUPROFILER_EVENT_SCOPE(IoStore##NAME);
@@ -794,6 +799,261 @@ static void DematerializeArchiveShaders(
 	DestSerializedShaders.RebuildFromUncompressedShaders(DematerializedShaders);
 }
 
+/**
+ * Shader groups by similarity, behind -ShaderGroupsBySimilarity=<Global bytes>[,<other bytes>].
+ * The engine groups the shaders that the same shader maps load (FShaderCodeArchiveProcessor, ShaderCodeArchive.cpp), so a group
+ * mixes unrelated shader types. Similar shaders (one type's permutations, one material's variants) compress far better
+ * together, at the cost of preloading groups that hold shaders a shader map does not need. This regroups a library after the
+ * engine has built its header: every shader ordered by its cook's stable key (shader type, vertex factory, material object,
+ * permutation number, then uncompressed size and shader index), cut greedily into groups of at most MaxGroupBytes uncompressed
+ * (a larger shader is a group of its own), the members kept in that order. The shader maps, the shaders' frequencies and the
+ * runtime are unchanged: a shader map's preload reads whichever groups its shaders are in. Without the cook's stable keys
+ * (<cooked project>/Metadata/PipelineCaches/ShaderStableInfo-<chunk>-<format>.shk) the engine's grouping stays.
+ */
+namespace ShaderSimilarityGroups
+{
+	struct FSortKey
+	{
+		FString Type;
+		FString VertexFactory;
+		FString Object;
+		int64 Permutation = -1;
+		uint32 Size = 0;
+		int32 Index = 0;
+	};
+
+	/** The permutation id's trailing integer ("3", "Foo_3" -> 3), -1 when it has none. */
+	static int64 PermutationNumber(const FString& Permutation)
+	{
+		int32 Underscore = INDEX_NONE;
+		const FString Tail = Permutation.FindLastChar(TEXT('_'), Underscore) ? Permutation.Mid(Underscore + 1) : Permutation;
+		if (Tail.IsEmpty() || Tail == TEXT("-"))
+		{
+			return -1;
+		}
+		for (int32 Char = 0; Char < Tail.Len(); ++Char)
+		{
+			if (!FChar::IsDigit(Tail[Char]) && !(Char == 0 && Tail[Char] == TEXT('-')))
+			{
+				return -1;
+			}
+		}
+		return FCString::Atoi64(*Tail);
+	}
+
+	static FString ObjectPath(const FCompactFullName& Name)
+	{
+		TStringBuilder<256> Out;
+		for (int32 Part = 0; Part < Name.ObjectClassAndPath.Num(); ++Part)
+		{
+			if (Part)
+			{
+				Out << TEXT('/');
+			}
+			Out << Name.ObjectClassAndPath[Part].ToString();
+		}
+		return FString(Out.ToView());
+	}
+
+	static int32 Compare(const FString& A, const FString& B)
+	{
+		return FCString::Strcmp(*A, *B);
+	}
+
+	/** The first position of Run inside Indices, or INDEX_NONE (as the engine's FindStartOfSequenceInArray). */
+	static int32 FindRun(const TArrayView<const uint32> Indices, const TArray<uint32>& Run)
+	{
+		for (int32 Start = 0, Last = Indices.Num() - Run.Num(); Start <= Last; ++Start)
+		{
+			if (Indices[Start] == Run[0] && FMemory::Memcmp(&Indices[Start], Run.GetData(), Run.Num() * sizeof(uint32)) == 0)
+			{
+				return Start;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	static bool Regroup(const FShaderLibraryNameInfo& NameInfo, const FString& LibraryPath, uint32 MaxGroupBytes,
+		const FSerializedShaderArchive& Serialized, FIoStoreShaderCodeArchiveHeader& Header)
+	{
+		// The stable keys sit in the cooked project's Metadata folder, two levels above the library file
+		// (<cooked project>/Content/<library>). A library without that path (an override-pipeline target names its chunk only)
+		// has no stable keys to read: the engine's grouping stays.
+		if (FPathViews::GetPath(FPathViews::GetPath(LibraryPath)).IsEmpty())
+		{
+			UE_LOGF(LogIoStore, Display, "%ls: no cooked project path for '%ls'; the engine's shader grouping stays", *NameInfo.GetLibraryName(), *LibraryPath);
+			return false;
+		}
+		const FString StableKeysPath = FPaths::Combine(FPaths::GetPath(FPaths::GetPath(LibraryPath)), TEXT("Metadata"), TEXT("PipelineCaches"),
+			FString::Printf(TEXT("ShaderStableInfo-%s-%s.shk"), *NameInfo.ChunkName, *NameInfo.ShaderFormatName.ToString()));
+		TArray<FStableShaderKeyAndValue> StableKeys;
+		if (!FPaths::FileExists(StableKeysPath) || !UE::PipelineCacheUtilities::LoadStableKeysFile(StableKeysPath, StableKeys))
+		{
+			UE_LOGF(LogIoStore, Warning, "%ls: no stable shader keys in '%ls'; the engine's shader grouping stays", *NameInfo.GetLibraryName(), *StableKeysPath);
+			return false;
+		}
+		const TArrayView<const FShaderHash> ShaderHashes = Serialized.GetShaderHashes();
+		const TArrayView<const FShaderCodeEntry> ShaderEntries = Serialized.GetShaderEntries();
+		const int32 NumShaders = ShaderHashes.Num();
+		checkf(Header.ShaderEntries.Num() == NumShaders, TEXT("IoStore header has %d shaders, the library %d"), Header.ShaderEntries.Num(), NumShaders);
+		TMap<FShaderHash, int32> IndexOfHash;
+		IndexOfHash.Reserve(NumShaders);
+		for (int32 Shader = 0; Shader < NumShaders; ++Shader)
+		{
+			IndexOfHash.Add(ShaderHashes[Shader], Shader);
+		}
+
+		// Each shader's key: the smallest (type, vertex factory, permutation, object) among the stable keys that use its code.
+		TArray<FSortKey> Keys;
+		Keys.SetNum(NumShaders);
+		TArray<FString> PermutationIds;
+		PermutationIds.SetNum(NumShaders);
+		TBitArray<> HasKey(false, NumShaders);
+		for (const FStableShaderKeyAndValue& Key : StableKeys)
+		{
+			const int32* Shader = IndexOfHash.Find(Key.OutputHash);
+			if (!Shader)
+			{
+				continue;
+			}
+			const FString Type = Key.ShaderType.ToString();
+			const FString VertexFactory = Key.VFType.ToString();
+			const FString PermutationId = Key.PermutationId.ToString();
+			const FString Object = ObjectPath(Key.ClassNameAndObjectPath);
+			FSortKey& Current = Keys[*Shader];
+			bool bSmaller = !HasKey[*Shader];
+			if (!bSmaller)
+			{
+				int32 Order = Compare(Type, Current.Type);
+				Order = Order ? Order : Compare(VertexFactory, Current.VertexFactory);
+				Order = Order ? Order : Compare(PermutationId, PermutationIds[*Shader]);
+				Order = Order ? Order : Compare(Object, Current.Object);
+				bSmaller = Order < 0;
+			}
+			if (bSmaller)
+			{
+				Current.Type = Type;
+				Current.VertexFactory = VertexFactory;
+				Current.Object = Object;
+				PermutationIds[*Shader] = PermutationId;
+				HasKey[*Shader] = true;
+			}
+		}
+		int32 NumWithoutKey = 0;
+		for (int32 Shader = 0; Shader < NumShaders; ++Shader)
+		{
+			FSortKey& Key = Keys[Shader];
+			if (!HasKey[Shader])
+			{
+				Key.Type = Key.VertexFactory = Key.Object = PermutationIds[Shader] = TEXT("?");
+				++NumWithoutKey;
+			}
+			Key.Permutation = PermutationNumber(PermutationIds[Shader]);
+			Key.Size = ShaderEntries[Shader].GetUncompressedSize();
+			Key.Index = Shader;
+		}
+		TArray<int32> Order;
+		Order.SetNumUninitialized(NumShaders);
+		for (int32 Shader = 0; Shader < NumShaders; ++Shader)
+		{
+			Order[Shader] = Shader;
+		}
+		Algo::Sort(Order, [&Keys](int32 A, int32 B)
+		{
+			const FSortKey& KeyA = Keys[A];
+			const FSortKey& KeyB = Keys[B];
+			int32 Result = Compare(KeyA.Type, KeyB.Type);
+			Result = Result ? Result : Compare(KeyA.VertexFactory, KeyB.VertexFactory);
+			Result = Result ? Result : Compare(KeyA.Object, KeyB.Object);
+			if (Result)
+			{
+				return Result < 0;
+			}
+			if (KeyA.Permutation != KeyB.Permutation)
+			{
+				return KeyA.Permutation < KeyB.Permutation;
+			}
+			if (KeyA.Size != KeyB.Size)
+			{
+				return KeyA.Size < KeyB.Size;
+			}
+			return KeyA.Index < KeyB.Index;
+		});
+
+		// Runs of at most MaxGroupBytes, in that order.
+		TArray<TArray<uint32>> Groups;
+		{
+			TArray<uint32> Current;
+			uint64 CurrentBytes = 0;
+			for (int32 Shader : Order)
+			{
+				const uint64 Size = Keys[Shader].Size;
+				if (!Current.IsEmpty() && CurrentBytes + Size > MaxGroupBytes)
+				{
+					Groups.Add(MoveTemp(Current));
+					Current.Reset();
+					CurrentBytes = 0;
+				}
+				Current.Add(uint32(Shader));
+				CurrentBytes += Size;
+			}
+			if (!Current.IsEmpty())
+			{
+				Groups.Add(MoveTemp(Current));
+			}
+		}
+
+		// The header: the shader maps' index lists as cooked, then each group's (a run the lists already hold is reused, as the engine does).
+		const TArrayView<const uint32> CookedIndices = Serialized.GetShaderIndices();
+		Header.ShaderIndices = CookedIndices;
+		Header.ShaderGroupEntries.Reset(Groups.Num());
+		Header.ShaderGroupIoHashes.Reset(Groups.Num());
+		const FTCHARToUTF8 FormatUtf8(*NameInfo.ShaderPlatformName.ToString());
+		int32 Reused = 0;
+		uint32 Largest = 0;
+		for (int32 Group = 0; Group < Groups.Num(); ++Group)
+		{
+			const TArray<uint32>& Members = Groups[Group];
+			FIoStoreShaderGroupEntry& Entry = Header.ShaderGroupEntries.AddDefaulted_GetRef();
+			Entry.NumShaders = uint32(Members.Num());
+			// the group's chunk id from its shaders' hashes and sizes and the format, as FShaderCodeArchiveProcessor::AddNewShaderGroup makes it
+			FXxHash128Builder GroupHasher;
+			uint32 Offset = 0;
+			for (uint32 Shader : Members)
+			{
+				FIoStoreShaderCodeEntry& ShaderEntry = Header.ShaderEntries[int32(Shader)];
+				ShaderEntry.ShaderGroupIndex = uint32(Group);
+				ShaderEntry.UncompressedOffsetInGroup = Offset;
+				GroupHasher.Update(reinterpret_cast<const uint8*>(&ShaderHashes[int32(Shader)].Hash), sizeof(FShaderHash));
+				const uint32 UncompressedSize = ShaderEntries[int32(Shader)].GetUncompressedSize();
+				GroupHasher.Update(reinterpret_cast<const uint8*>(&UncompressedSize), sizeof(UncompressedSize));
+				Offset += UncompressedSize;
+			}
+			GroupHasher.Update(reinterpret_cast<const uint8*>(FormatUtf8.Get()), FormatUtf8.Length());
+			Entry.UncompressedSize = Offset;
+			Largest = FMath::Max(Largest, Offset);
+			const FXxHash128 Hash = GroupHasher.Finalize();
+			uint8 HashBytes[16];
+			Hash.ToByteArray(HashBytes);
+			Header.ShaderGroupIoHashes.Add(ShaderCodeArchive::GetShaderCodeChunkId(HashBytes));
+			const int32 Existing = FindRun(CookedIndices, Members);
+			if (Existing != INDEX_NONE)
+			{
+				Entry.ShaderIndicesOffset = uint32(Existing);
+				++Reused;
+			}
+			else
+			{
+				Entry.ShaderIndicesOffset = uint32(Header.ShaderIndices.Num());
+				Header.ShaderIndices.Append(Members);
+			}
+		}
+		UE_LOGF(LogIoStore, Display, "%ls: %d shaders grouped by similarity in %d groups of at most %u bytes (largest %u, %d without a stable key, %d reusing an index run)",
+			*NameInfo.GetLibraryName(), NumShaders, Groups.Num(), MaxGroupBytes, Largest, NumWithoutKey, Reused);
+		return true;
+	}
+} // namespace ShaderSimilarityGroups
+
 bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTargetFile& TargetFile, const FSerializedShaderArchiveBuffer& SourceSerializedShaders, const FString& ProjectDir)
 {
 	const TCHAR* InFilename = *TargetFile.NormalizedSourcePath;
@@ -806,6 +1066,12 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*LibraryNameInfo.GetLibraryName());
+
+	// The format's hot list, if -ShaderHotList named one, and where its never-used groups go (-ShaderColdContainer)
+	const FString FormatAndPlatformName = LibraryNameInfo.GetFormatAndPlatformName();
+	const TSet<uint64>* HotShaderHashes = HotShaderHashesByFormat.Find(FormatAndPlatformName);
+	FContainerTargetSpec* const* ColdContainer = HotShaderHashes ? ColdContainerByFormat.Find(FormatAndPlatformName) : nullptr;
+	CurrentColdContainer = ColdContainer && *ColdContainer != TargetFile.ContainerTarget ? *ColdContainer : nullptr;
 
 	const EShaderPlatform LibraryPlatform = ShaderFormatToLegacyShaderPlatform(LibraryNameInfo.ShaderFormatName);
 
@@ -868,7 +1134,45 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 
 	// Create IoStore code archived for all serialized shaders. This will organize the shaders into groups.
 	FIoStoreShaderCodeArchiveHeader IoStoreLibraryHeader;
-	FIoStoreShaderCodeArchive::CreateIoStoreShaderCodeArchiveHeader(LibraryNameInfo.ShaderPlatformName, SerializedShaders, IoStoreLibraryHeader);
+	FIoStoreShaderCodeArchive::CreateIoStoreShaderCodeArchiveHeader(LibraryNameInfo.ShaderPlatformName, SerializedShaders, IoStoreLibraryHeader, HotShaderHashes);
+	// -ShaderGroupsBySimilarity regroups the library (ShaderSimilarityGroups above)
+	const uint32 SimilarityGroupBytes = LibraryNameInfo.ChunkName == TEXT("Global") ? ShaderSimilarityGroupBytesGlobal : ShaderSimilarityGroupBytesOther;
+	if (SimilarityGroupBytes > 0 && !HotShaderHashes)
+	{
+		ShaderSimilarityGroups::Regroup(LibraryNameInfo, TargetFile.NormalizedSourcePath, SimilarityGroupBytes, SerializedShaders, IoStoreLibraryHeader);
+	}
+	else if (SimilarityGroupBytes > 0)
+	{
+		UE_LOGF(LogIoStore, Warning, "%ls: -ShaderGroupsBySimilarity ignored: a shader hot list keeps the listed and unlisted shaders in separate groups", *LibraryNameInfo.GetLibraryName());
+	}
+
+	// A group is cold when none of its shaders is listed (with a hot list, the grouping never mixes the two)
+	const int32 NumHeaderGroups = IoStoreLibraryHeader.ShaderGroupEntries.Num();
+	CodeIoChunkIsCold.Init(false, NumHeaderGroups);
+	if (HotShaderHashes)
+	{
+		int32 NumCold = 0, NumMixed = 0, NumHotShaders = 0;
+		uint64 HotBytes = 0, ColdBytes = 0;
+		for (int32 GroupIndex = 0; GroupIndex < NumHeaderGroups; ++GroupIndex)
+		{
+			const FIoStoreShaderGroupEntry& Group = IoStoreLibraryHeader.ShaderGroupEntries[GroupIndex];
+			int32 NumListed = 0;
+			for (uint32 Member = Group.ShaderIndicesOffset; Member < Group.ShaderIndicesOffset + Group.NumShaders; ++Member)
+			{
+				NumListed += HotShaderHashes->Contains(IoStoreLibraryHeader.ShaderHashes[int32(IoStoreLibraryHeader.ShaderIndices[int32(Member)])].Hash) ? 1 : 0;
+			}
+			NumHotShaders += NumListed;
+			NumMixed += NumListed > 0 && NumListed < int32(Group.NumShaders) ? 1 : 0;
+			CodeIoChunkIsCold[GroupIndex] = NumListed == 0;
+			NumCold += NumListed == 0 ? 1 : 0;
+			(NumListed == 0 ? ColdBytes : HotBytes) += Group.UncompressedSize;
+		}
+		UE_LOGF(LogIoStore, Display, "%ls(%ls): hot list: %d of %d shaders listed; %d of %d groups never used (%llu of %llu bytes uncompressed)%ls%ls",
+			*LibraryNameInfo.GetLibraryName(), *FormatAndPlatformName, NumHotShaders, IoStoreLibraryHeader.ShaderEntries.Num(), NumCold, NumHeaderGroups,
+			ColdBytes, HotBytes + ColdBytes, CurrentColdContainer ? TEXT(", their code goes to ") : TEXT(", kept in the library's container"),
+			CurrentColdContainer ? *CurrentColdContainer->Name.ToString() : TEXT(""));
+		UE_CLOGF(NumMixed > 0, LogIoStore, Error, "%ls: %d shader groups mix listed and unlisted shaders", *LibraryNameInfo.GetLibraryName(), NumMixed);
+	}
 	checkf(SerializedShaders.ShaderEntries.Num() == IoStoreLibraryHeader.ShaderEntries.Num(), TEXT("IoStore header has different number of shaders (%d) than the original library (%d)"),
 		IoStoreLibraryHeader.ShaderEntries.Num(), SerializedShaders.ShaderEntries.Num());
 	checkf(SerializedShaders.ShaderMapEntries.Num() == IoStoreLibraryHeader.ShaderMapEntries.Num(), TEXT("IoStore header has different number of shadermaps (%d) than the original library (%d)"),
@@ -976,6 +1280,28 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 
 	// Calculate and log stats
 	ValidateAndLogShaderGroupStats(LibraryNameInfo, IoStoreLibraryHeader, SerializedShaders);
+
+	// When the cold groups' code goes to another container, the library's container also gets the table of which groups are cold
+	// (ShaderCodeArchive::GetColdGroupTableChunkId), so that a runtime can leave them out of its shader map preloads, which would
+	// otherwise read that container as soon as the library's shader maps load
+	if (CurrentColdContainer && CodeIoChunkIsCold.Contains(true))
+	{
+		const int32 NumWords = FMath::DivideAndRoundUp(GroupCount, 32);
+		FIoBuffer Table(uint64(8 + NumWords * 4));
+		uint32* Words = reinterpret_cast<uint32*>(Table.GetData());
+		FMemory::Memzero(Words, Table.DataSize());
+		Words[0] = ShaderCodeArchive::ColdGroupTableMagic;
+		Words[1] = uint32(GroupCount);
+		for (int32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
+		{
+			Words[2 + GroupIndex / 32] |= CodeIoChunkIsCold[GroupIndex] ? 1u << (GroupIndex % 32) : 0u;
+		}
+		FShaderGroupIoChunk& TableChunk = CodeIoChunks.AddDefaulted_GetRef();
+		TableChunk.ChunkId = ShaderCodeArchive::GetColdGroupTableChunkId(LibraryChunkId);
+		TableChunk.CodeIoBuffer = MoveTemp(Table);
+		TableChunk.LoadOrderFactor = 0;
+		CodeIoChunkIsCold.Add(false);
+	}
 
 	// Override IoChunk for shader library header.
 	// The old ChunkId was for serialized shaders, but now we store FIoStoreShaderCodeArchive for this target file, so use a new ChunkId.
@@ -1615,6 +1941,89 @@ void FIoStoreShaderLibraryProcessor::BuildSharedMaterializationCanonicalTables(F
 	}
 }
 
+/**
+ * -ShaderHotList=<format>-<platform>:<file> names the shaders a format's libraries use (one 16-digit hex FShaderHash per line, either
+ * byte order; "#" starts a comment line), and -ShaderColdContainer=<format>-<platform>:<container> where the code of the groups none
+ * of them uses goes ("pakchunk4" matches "pakchunk4-<platform>", as [ShaderCodeLibrary.PakChunkOverride] does). Both may be given
+ * once per format. Without them nothing changes.
+ */
+void FIoStoreShaderLibraryProcessor::ParseHotAndColdShaderArguments(TArrayView<FContainerTargetSpec*> ContainerTargets)
+{
+	TArray<FString> Tokens, Switches;
+	FCommandLine::Parse(FCommandLine::Get(), Tokens, Switches);
+	auto SplitValue = [](const FString& Switch, const TCHAR* Name, FString& OutFormat, FString& OutValue) -> bool
+	{
+		if (!Switch.StartsWith(FString(Name) + TEXT("="), ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+		const FString Value = Switch.Mid(FCString::Strlen(Name) + 1).TrimQuotes();
+		return Value.Split(TEXT(":"), &OutFormat, &OutValue) && !OutFormat.IsEmpty() && !OutValue.IsEmpty();
+	};
+	for (const FString& Switch : Switches)
+	{
+		FString Format, Value;
+		if (SplitValue(Switch, TEXT("ShaderHotList"), Format, Value))
+		{
+			TArray<FString> Lines;
+			if (!FFileHelper::LoadFileToStringArray(Lines, *Value))
+			{
+				UE_LOGF(LogIoStore, Error, "-ShaderHotList: cannot read '%ls' (format %ls); its libraries keep the engine's grouping", *Value, *Format);
+				continue;
+			}
+			TSet<uint64>& Hashes = HotShaderHashesByFormat.FindOrAdd(Format);
+			int32 NumListed = 0;
+			for (FString& Line : Lines)
+			{
+				Line.TrimStartAndEndInline();
+				if (Line.Len() != 16 || Line.StartsWith(TEXT("#")))
+				{
+					UE_CLOGF(!Line.IsEmpty() && !Line.StartsWith(TEXT("#")), LogIoStore, Warning, "-ShaderHotList '%ls': skipped line '%ls'", *Value, *Line);
+					continue;
+				}
+				uint8 Bytes[8];
+				if (HexToBytes(Line, Bytes) != 8)
+				{
+					UE_LOGF(LogIoStore, Warning, "-ShaderHotList '%ls': skipped line '%ls'", *Value, *Line);
+					continue;
+				}
+				// a list may write the hash in either byte order: take both
+				uint64 BigEndian = 0, LittleEndian = 0;
+				for (int32 Byte = 0; Byte < 8; ++Byte)
+				{
+					BigEndian = (BigEndian << 8) | Bytes[Byte];
+					LittleEndian |= uint64(Bytes[Byte]) << (8 * Byte);
+				}
+				Hashes.Add(BigEndian);
+				Hashes.Add(LittleEndian);
+				++NumListed;
+			}
+			UE_LOGF(LogIoStore, Display, "-ShaderHotList: %d shader hashes for %ls from '%ls'", NumListed, *Format, *Value);
+		}
+		else if (SplitValue(Switch, TEXT("ShaderColdContainer"), Format, Value))
+		{
+			FContainerTargetSpec* Found = nullptr;
+			for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+			{
+				if (DoesContainerNameMatchSpec(ContainerTarget->Name.ToString(), Value))
+				{
+					Found = ContainerTarget;
+					break;
+				}
+			}
+			if (Found)
+			{
+				ColdContainerByFormat.Add(Format, Found);
+				UE_LOGF(LogIoStore, Display, "-ShaderColdContainer: never-used %ls shader groups go to '%ls'", *Format, *Found->Name.ToString());
+			}
+			else
+			{
+				UE_LOGF(LogIoStore, Error, "-ShaderColdContainer: no container '%ls' for %ls; its never-used groups stay in their library's container", *Value, *Format);
+			}
+		}
+	}
+}
+
 void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArguments& Arguments, TArrayView<FContainerTargetSpec*> ContainerTargets, FIoStoreShaderLibraryOutput& Output, IIoStoreWriter* GlobalIoStoreWriter)
 {
 	IOSTORE_CPU_SCOPE(ProcessShaderLibraries);
@@ -1628,10 +2037,14 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 	PackageStore = Arguments.PackageStore.Get();
 	ShaderOodleCompressor = Arguments.ShaderOodleCompressor;
 	ShaderOodleLevel = Arguments.ShaderOodleLevel;
+	ShaderSimilarityGroupBytesGlobal = Arguments.ShaderSimilarityGroupBytesGlobal;
+	ShaderSimilarityGroupBytesOther = Arguments.ShaderSimilarityGroupBytesOther;
 
 	// Resolve the packaged project name and directory from the .uproject path on the command line.
 	// FApp::GetProjectName() returns "UnrealPak" in this context, so we must derive it from the command line.
 	GetPackagedProjectNameAndTargetFormats(ContainerTargets, ProjectName, ProjectDir, FormatAndPlatformNames);
+
+	ParseHotAndColdShaderArguments(ContainerTargets);
 
 	FContainerTargetFileIterator TargetFileIterator;
 
@@ -2708,10 +3121,20 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 
 void FIoStoreShaderLibraryProcessor::FlushCodeIoChunks(FContainerTargetSpec* ContainerTarget, FIoStoreShaderLibraryOutput& Output, FShaderInfo::EShaderType ShaderType)
 {
-	TSet<FShaderInfo*>& ContainerTargetShaderInfos = ContainerTargetToShaderLibrary.FindOrAdd(ContainerTarget);
-
-	for (const FShaderGroupIoChunk& CodeChunk : CodeIoChunks)
+	// A never-used group's code goes to the library format's cold container (-ShaderColdContainer). Both entries are added before
+	// either is referenced: an add can move the map's elements.
+	if (CurrentColdContainer)
 	{
+		ContainerTargetToShaderLibrary.FindOrAdd(CurrentColdContainer);
+	}
+	TSet<FShaderInfo*>& ContainerTargetShaderInfos = ContainerTargetToShaderLibrary.FindOrAdd(ContainerTarget);
+	TSet<FShaderInfo*>* ColdContainerShaderInfos = CurrentColdContainer ? ContainerTargetToShaderLibrary.Find(CurrentColdContainer) : nullptr;
+
+	for (int32 CodeChunkIndex = 0; CodeChunkIndex < CodeIoChunks.Num(); ++CodeChunkIndex)
+	{
+		const FShaderGroupIoChunk& CodeChunk = CodeIoChunks[CodeChunkIndex];
+		const bool bCold = ColdContainerShaderInfos && CodeIoChunkIsCold.IsValidIndex(CodeChunkIndex) && CodeIoChunkIsCold[CodeChunkIndex];
+		FContainerTargetSpec* const CodeContainerTarget = bCold ? CurrentColdContainer : ContainerTarget;
 		const FIoChunkId& ShaderChunkId = CodeChunk.ChunkId;
 		FShaderInfo* ShaderInfo = ChunkIdToShaderInfoMap.FindRef(ShaderChunkId);
 		if (!ShaderInfo)
@@ -2737,14 +3160,14 @@ void FIoStoreShaderLibraryProcessor::FlushCodeIoChunks(FContainerTargetSpec* Con
 			}
 		}
 
-		const FShaderInfo::EShaderType* CurrentShaderTypeInContainer = ShaderInfo->TypeInContainer.Find(ContainerTarget);
+		const FShaderInfo::EShaderType* CurrentShaderTypeInContainer = ShaderInfo->TypeInContainer.Find(CodeContainerTarget);
 		if (!CurrentShaderTypeInContainer || *CurrentShaderTypeInContainer != FShaderInfo::Global)
 		{
 			// If a shader is both global and shared consider it to be global
-			ShaderInfo->TypeInContainer.Add(ContainerTarget, ShaderType);
+			ShaderInfo->TypeInContainer.Add(CodeContainerTarget, ShaderType);
 		}
 
-		ContainerTargetShaderInfos.Add(ShaderInfo);
+		(bCold ? *ColdContainerShaderInfos : ContainerTargetShaderInfos).Add(ShaderInfo);
 	}
 
 	for (FShaderGroupIoChunkMap& ShaderMap : CodeIoChunkMaps)
@@ -2756,6 +3179,8 @@ void FIoStoreShaderLibraryProcessor::FlushCodeIoChunks(FContainerTargetSpec* Con
 	// Reset intermediate data for processing target files
 	CodeIoChunks.Empty();
 	CodeIoChunkMaps.Empty();
+	CodeIoChunkIsCold.Empty();
+	CurrentColdContainer = nullptr;
 }
 
 // Adds a new entry of type EContainerChunkType::ShaderCode to the specified container target

@@ -4,6 +4,7 @@
 
 #include "CookMetadata.h"
 #include "Containers/Array.h"
+#include "Containers/BitArray.h"
 #include "Containers/Map.h"
 #include "IoStoreUtilitiesCore.h"
 #include "RHIShaderPlatform.h"
@@ -143,6 +144,16 @@ class FIoStoreShaderLibraryProcessor
 	FCookedPackageStore* PackageStore = nullptr;
 	FOodleDataCompression::ECompressor ShaderOodleCompressor = FOodleDataCompression::ECompressor::NotSet;
 	FOodleDataCompression::ECompressionLevel ShaderOodleLevel = FOodleDataCompression::ECompressionLevel::None;
+	uint32 ShaderSimilarityGroupBytesGlobal = 0;	// -ShaderGroupsBySimilarity (0: the engine's grouping)
+	uint32 ShaderSimilarityGroupBytesOther = 0;
+
+	// -ShaderHotList=<format>:<file> and -ShaderColdContainer=<format>:<container>, by "<format>-<platform>" name.
+	// A library with a hot list is grouped so that no group mixes listed and unlisted shaders; with a cold container as well, its
+	// unlisted groups' ShaderCode chunks go to that container while the library header stays in its own.
+	TMap<FString, TSet<uint64>> HotShaderHashesByFormat;
+	TMap<FString, FContainerTargetSpec*> ColdContainerByFormat;
+	FContainerTargetSpec* CurrentColdContainer = nullptr;	// the library being converted: where its cold groups go
+	TBitArray<> CodeIoChunkIsCold;							// per CodeIoChunks entry
 
 	// Persitent data for entire shader library processing
 	TMap<FIoChunkId, FShaderInfo*> ChunkIdToShaderInfoMap;
@@ -205,6 +216,9 @@ public:
 	void ProcessShaderLibraries(const FIoStoreArguments& Arguments, TArrayView<FContainerTargetSpec*> ContainerTargets, FIoStoreShaderLibraryOutput& Output, IIoStoreWriter* GlobalIoStoreWriter);
 
 private:
+	// Reads -ShaderHotList and -ShaderColdContainer into HotShaderHashesByFormat and ColdContainerByFormat.
+	void ParseHotAndColdShaderArguments(TArrayView<FContainerTargetSpec*> ContainerTargets);
+
 	bool ProcessShaderLibraryFromTargetFile(const FIoStoreArguments& Arguments, FContainerTargetFile& TargetFile, FIoStoreShaderLibraryOutput& Output, const FString& ProjectDir);
 
 #if WITH_EDITORONLY_DATA
