@@ -7,6 +7,8 @@
 #include "Analyzers/BookmarksTraceAnalysis.h"
 #include "Analyzers/CountersTraceAnalysis.h"
 #include "Analyzers/CpuProfilerTraceAnalysis.h"
+#include "Analyzers/CsvProfilerMinTraceAnalysis.h"
+#include "Analyzers/GpuProfilerTraceAnalysis.h"
 
 TSharedPtr<TraceServices::IAnalysisSession> TraceServices::CreateAnalysisSession(uint32 InTraceId, const TCHAR* InSessionName, TUniquePtr<UE::Trace::IInDataStream>&& InDataStream)
 {
@@ -26,4 +28,14 @@ TSharedPtr<UE::Trace::IAnalyzer> TraceServices::CreateCountersAnalyzer(IAnalysis
 TSharedPtr<UE::Trace::IAnalyzer> TraceServices::CreateCpuProfilerAnalyzer(IAnalysisSession& InSession, IEditableTimingProfilerProvider& InEditableTimingProfilerProvider, IEditableThreadProvider& InEditableThreadProvider)
 {
 	return MakeShared<FCpuProfilerAnalyzer>(InSession, InEditableTimingProfilerProvider, InEditableThreadProvider);
+}
+
+TSharedPtr<UE::Trace::IAnalyzer> TraceServices::CreateCsvProfilerMinTraceAnalyzer(IAnalysisSession& InSession, IEditableTimingProfilerProvider& InEditableTimingProfilerProvider, IEditableThreadProvider& InEditableThreadProvider)
+{
+	return MakeShared<FCsvProfilerMinTraceAnalyzer>(InSession, InEditableTimingProfilerProvider, InEditableThreadProvider);
+}
+
+TSharedPtr<UE::Trace::IAnalyzer> TraceServices::CreateGpuProfilerAnalyzer(IAnalysisSession& InSession, IEditableTimingProfilerProvider& InEditableTimingProfilerProvider, IEditableCounterProvider& InEditableCounterProvider)
+{
+	return MakeShared<FGpuProfilerAnalyzer>(InSession, InEditableTimingProfilerProvider, InEditableCounterProvider);
 }
