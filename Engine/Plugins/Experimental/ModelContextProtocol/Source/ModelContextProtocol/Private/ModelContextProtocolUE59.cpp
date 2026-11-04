@@ -658,14 +658,7 @@ namespace UE::ModelContextProtocol::UE59
 		{
 			return true;
 		}
-#if !WITH_EDITOR && !IS_PROGRAM
-		// Cooked games (Development/Test; Shipping has no MCP): default-deny for tools that change or execute anything.
-		// Read tools (console variables, logs, perf, captures, navigation queries) run; input and console commands need
-		// -ModelContextProtocolAllowWrite.
-		return !FParse::Param(FCommandLine::Get(), TEXT("ModelContextProtocolAllowWrite"));
-#else
 		return false;
-#endif
 	}
 
 	void RemoveNonReadOnlyTools(TArray<TSharedPtr<FJsonValue>>& Tools)
@@ -722,11 +715,7 @@ namespace UE::ModelContextProtocol::UE59
 				}
 			}
 		}
-		// Name the cause: the switch, or the cooked-game default.
-		const TCHAR* Cause = FParse::Param(FCommandLine::Get(), TEXT("ModelContextProtocolReadOnly"))
-			? TEXT("-ModelContextProtocolReadOnly")
-			: TEXT("the default for cooked games; start the game with -ModelContextProtocolAllowWrite to allow it");
-		return FString::Printf(TEXT("'%s' is not a read-only tool, and this server runs in read-only mode (%s)."), *ToolName, Cause);
+		return FString::Printf(TEXT("'%s' is not a read-only tool, and this server runs in read-only mode (-ModelContextProtocolReadOnly)."), *ToolName);
 	}
 
 	TOptional<FString> GetReadOnlyRefusal(const IModelContextProtocolTool& Tool)
@@ -741,7 +730,7 @@ namespace UE::ModelContextProtocol::UE59
 			return {}; // call_tool checks the tool it forwards to
 		}
 		// start_job checks the tool it runs, and the other job tools only read or stop jobs that start_job let in
-		// (A cooked game is read-only by default and could run no read tool as a job).
+		// (so a read-only server can still run read tools as jobs).
 		for (const TCHAR* JobTool : { TEXT("start_job"), TEXT("cancel_job") })
 		{
 			if (Name.Equals(JobTool, ESearchCase::IgnoreCase))

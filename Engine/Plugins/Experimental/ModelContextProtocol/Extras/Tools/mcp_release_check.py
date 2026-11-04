@@ -12,7 +12,7 @@ Starts two editors on the same project with -ModelContextProtocolPort=auto:
   B: -ModelContextProtocolStartServer -ModelContextProtocolToken=required -ModelContextProtocolReadOnly.
 Then: instance records, 401/token checks, Origin checks, listener addresses, a 200 s execute_python job (start, two
 partial waits, cancel), the generated client configuration (used for real), the stdio bridge across both editors and
-across a restart of A, read-only enforcement on B, and (unless skipped) a Shipping JsonExport without MCP modules.
+across a restart of A, read-only enforcement on B, and (unless skipped) a Shipping JsonExport with the MCP runtime modules.
 Every check is a row in <out>/release-check.json; exit 0 when all pass. Editors quit through a stop file (never killed).
 """
 import argparse, json, os, re, socket, subprocess, sys, time, urllib.error, urllib.request
@@ -452,7 +452,7 @@ def jsonexport(a):
         except (OSError, ValueError):
             res[cfgname] = None
     check("security", "game Development includes the MCP runtime modules (control)", bool(res.get("Development")), res.get("Development"))
-    check("security", "game Shipping compiles no MCP module", res.get("Shipping") == [], res.get("Shipping"))
+    check("security", "game Shipping includes the MCP runtime modules (as in UE6)", bool(res.get("Shipping")), res.get("Shipping"))
 
 
 def finish(a, eds):
