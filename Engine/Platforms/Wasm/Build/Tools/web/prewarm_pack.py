@@ -14,7 +14,16 @@ runs on), the capture's canvas format, the in-flight cap and the per-frame modul
   python prewarm_pack.py pack <capture.json>... --stage <staged Wasm dir> --out <dir> [--after-ready S] [--in-flight N]
                               [--module-kb-per-frame KB] [--log <console log of the first capture's load>]
   python prewarm_pack.py stamp <staged Wasm dir> <mobile|desktop>
+  python prewarm_pack.py install <pack.json>... --stage <staged Wasm dir>
+  python prewarm_pack.py make --stage <staged Wasm dir> [--tiers desktop,mobile] [--loads 2] [--project-dir <Project>]
+                              [--max-pipelines N] [--work <dir>] [--args "<UE arguments, e.g. a map>"]
   python prewarm_pack.py selftest
+
+`install` puts packs into a staged build: the file in <Project>/Content/, its Brotli sibling and its wasm-cache.json entry.
+`make` is the release step: on a machine with a GPU and Chrome it loads the staged build --loads times per tier with
+`?prewarm=capture` (webrun.py, cold profile, boot fixture), packs the captures, installs the packs into the stage and, with
+--project-dir, copies them to <Project>/Build/Wasm/PipelinePrewarm/ so the next UAT stage carries them. Run it after every
+cook that changes shaders or the game binary: the page ignores a pack whose stamp differs from the stage.
 
 Several captures of the same stage and tier merge by content (each object named by a hash of its kind and descriptor), so a
 pack can hold the union of several loads. Stage the result by copying it to <Project>/Build/Wasm/PipelinePrewarm/ (UAT stages it
@@ -115,7 +124,7 @@ def with_content_ids(capture):
     return out
 
 
-def build(captures, stamp, after_ready=8.0, in_flight=16, module_kb_per_frame=128):
+def build(captures, stamp, after_ready=8.0, in_flight=16, module_kb_per_frame=128, max_pipelines=0):
     tiers = {c.get("tier") for c in captures}
     if len(tiers) != 1 or next(iter(tiers)) not in FORMAT:
         raise ValueError(f"the captures must be of one tier (mobile or desktop), not {sorted(map(str, tiers))}")
@@ -149,6 +158,11 @@ def build(captures, stamp, after_ready=8.0, in_flight=16, module_kb_per_frame=12
                 continue
             pipelines.append({"id": i, "kind": c["kind"], "desc": c["desc"]})
 
+    # --max-pipelines: those the RHI cannot wait for are first in the list, so a cap keeps them and drops the latest others
+    # (a machine with fewer compile threads gets through fewer pipelines in the download window)
+    dropped_pipelines = max(0, len(pipelines) - max_pipelines) if max_pipelines > 0 else 0
+    if dropped_pipelines:
+        pipelines = pipelines[:max_pipelines]
     needed, stack = set(), [p["id"] for p in pipelines]
     while stack:
         c = first.get(stack.pop())
@@ -198,6 +212,7 @@ def build(captures, stamp, after_ready=8.0, in_flight=16, module_kb_per_frame=12
         "pipelines_by_kind": {k: sum(1 for p in pipelines if p["kind"] == k) for k in PIPELINE_KINDS},
         "urgent_pipelines": sum(1 for p in pipelines if urgent(p)),
         "missing_refs": missing[:20],
+        "pipelines_dropped_by_cap": dropped_pipelines,
         "wgsl_bytes": sum(len(m["desc"].get("code", "")) for m in pack["modules"]),
     }
     return pack, report
@@ -238,7 +253,7 @@ def cmd_pack(args):
     if stale:
         print(f"prewarm_pack: captured on another build than {stage}: {', '.join(stale)}", file=sys.stderr)
         return 2
-    pack, report = build(captures, stamp, args.after_ready, args.in_flight, args.module_kb_per_frame)
+    pack, report = build(captures, stamp, args.after_ready, args.in_flight, args.module_kb_per_frame, args.max_pipelines)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     target = out / f"WebGPUPrewarm-{pack['format']}.json"
@@ -256,6 +271,109 @@ def cmd_pack(args):
     if report["missing_refs"]:
         print("prewarm_pack: references to objects the captures never created: " + ", ".join(report["missing_refs"]), file=sys.stderr)
         return 1
+    return 0
+
+
+def project_of(entries):
+    """The project folder of a staged build: the first path segment of its game binary in the file list."""
+    for e in entries:
+        url = e.get("url") or ""
+        if re.search(r"^[^/]+/Binaries/Wasm/[^/]+\.wasm$", url):
+            return url.split("/")[0]
+    raise SystemExit("prewarm_pack: no <Project>/Binaries/Wasm/*.wasm in wasm-cache.json")
+
+
+def brotli_bytes(data: bytes):
+    try:
+        import brotli  # type: ignore
+    except ImportError:
+        return None
+    return brotli.compress(data, quality=11)
+
+
+def replace_file(path: Path, data: bytes):
+    """Write through a temporary name and a rename, so a stage whose files are hard links to another stage leaves that one alone."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def install(stage: Path, packs):
+    """Each pack into <Project>/Content/ of the staged build, with its Brotli sibling (when the brotli module is there) and
+    its wasm-cache.json entry, written in the file's own one-entry-per-line form."""
+    entries = read_listing(stage)
+    project = project_of(entries)
+    by_url = {e.get("url"): e for e in entries}
+    done = []
+    for pack_path in packs:
+        data = Path(pack_path).read_bytes()
+        pack = json.loads(data)
+        if pack.get("tier") not in FORMAT or pack.get("stamp") != stamp_of(entries, pack["tier"]):
+            raise SystemExit(f"prewarm_pack: {pack_path} was made for another build than {stage} (stamp differs)")
+        url = f"{project}/Content/WebGPUPrewarm-{pack['format']}.json"
+        replace_file(stage / url, data)
+        compressed = brotli_bytes(data)
+        br = 0
+        if compressed is not None and len(compressed) < len(data) * 0.9:
+            replace_file(stage / (url + ".br"), compressed)
+            br = len(compressed)
+        entry = {"url": url, "size": len(data), "sha1": hashlib.sha1(data).hexdigest(), "br": br}
+        if url in by_url:
+            by_url[url].update(entry)
+        else:
+            entries.append(entry)
+            by_url[url] = entry
+        done.append(entry)
+    replace_file(stage / "wasm-cache.json", ("[\n" + ",\n".join("  " + json.dumps(e) for e in entries) + "\n]\n").encode("utf-8"))
+    return done
+
+
+def cmd_install(args):
+    print(json.dumps(install(Path(args.stage), args.pack), indent=2))
+    return 0
+
+
+def cmd_make(args):
+    import subprocess
+    stage = Path(args.stage).resolve()
+    work = Path(args.work).resolve() if args.work else stage.parent / (stage.name + "-prewarm")
+    webrun = Path(__file__).resolve().parent / "webrun.py"
+    entries = read_listing(stage)
+    packs = []
+    for tier in [t.strip() for t in args.tiers.split(",") if t.strip()]:
+        if tier not in FORMAT:
+            raise SystemExit(f"prewarm_pack: unknown tier {tier}")
+        captures = []
+        for n in range(args.loads):
+            out = work / f"{tier}-{n + 1}"
+            dest = out / "webgpu-capture.json"
+            cmd = [sys.executable, str(webrun), "run", "--stage", str(stage), "--fixture", "boot", "--profile", "cold", "--out", str(out),
+                   "--query", f"tier={tier}&prewarm=capture&prewarm_capture_s={args.capture_s}", "--pull", "logs/webgpu-capture.json", str(dest)]
+            if args.args:
+                cmd += ["--args", args.args]
+            print("prewarm_pack: " + " ".join(cmd), flush=True)
+            subprocess.run(cmd, check=False)
+            if not dest.exists():
+                raise SystemExit(f"prewarm_pack: load {n + 1} of tier {tier} wrote no capture (see {out})")
+            captures.append(json.loads(dest.read_text(encoding="utf-8")))
+        stamp = stamp_of(entries, tier)
+        if any(c.get("stamp") and c["stamp"] != stamp for c in captures):
+            raise SystemExit(f"prewarm_pack: a {tier} capture names another build than {stage}")
+        pack, report = build(captures, stamp, args.after_ready, args.in_flight, args.module_kb_per_frame, args.max_pipelines)
+        if report["missing_refs"]:
+            raise SystemExit(f"prewarm_pack: {tier}: references to objects the captures never created: {report['missing_refs']}")
+        target = work / f"WebGPUPrewarm-{pack['format']}.json"
+        target.write_bytes(json.dumps(pack, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+        report["pack"] = str(target)
+        print(json.dumps(report, indent=2), flush=True)
+        packs.append(target)
+    install(stage, packs)
+    if args.project_dir:
+        keep = Path(args.project_dir) / "Build" / "Wasm" / "PipelinePrewarm"
+        keep.mkdir(parents=True, exist_ok=True)
+        for target in packs:
+            (keep / target.name).write_bytes(target.read_bytes())
+    print(f"prewarm_pack: {len(packs)} pack(s) installed in {stage}" + (f" and copied to {args.project_dir}" if args.project_dir else ""))
     return 0
 
 
@@ -296,6 +414,22 @@ def selftest():
         raise AssertionError("mixed tiers accepted")
     except ValueError:
         pass
+    capped, report3 = build([capture], "s", after_ready=1.0, max_pipelines=2)
+    assert [p["id"] for p in capped["pipelines"]] == ["r3", "c4"] and report3["pipelines_dropped_by_cap"] == 1, capped["pipelines"]
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp)
+        (stage / "G" / "Content").mkdir(parents=True)
+        listing = [{"url": "G/Binaries/Wasm/G.wasm", "size": 1, "sha1": "a", "br": 0}]
+        (stage / "wasm-cache.json").write_text(json.dumps(listing), encoding="utf-8")
+        real, _ = build([capture], stamp_of(listing, "desktop"), after_ready=1.0)
+        pack_file = stage / "pack.json"
+        pack_file.write_text(json.dumps(real), encoding="utf-8")
+        entry = install(stage, [pack_file])[0]
+        assert entry["url"] == "G/Content/WebGPUPrewarm-SF_WEBGPU_SM5.json" and (stage / entry["url"]).exists()
+        assert len(read_listing(stage)) == 2
+        install(stage, [pack_file])
+        assert len(read_listing(stage)) == 2, "a second install must replace the entry"
     print("prewarm_pack selftest: ok")
     return 0
 
@@ -311,6 +445,22 @@ def main():
     p.add_argument("--in-flight", type=int, default=16, help="pipelines compiling at once before the engine takes the device")
     p.add_argument("--module-kb-per-frame", type=int, default=128, help="WGSL kilobytes of shader modules created per page frame")
     p.add_argument("--log", help="the console log of the first capture's load, to compare counts with the RHI's own lines")
+    p.add_argument("--max-pipelines", type=int, default=0, help="keep at most this many pipelines (the urgent ones first; 0: all)")
+    i = sub.add_parser("install", help="put packs into a staged build (Content, Brotli sibling, wasm-cache.json)")
+    i.add_argument("pack", nargs="+")
+    i.add_argument("--stage", required=True)
+    m = sub.add_parser("make", help="capture, pack and install for a staged build (needs a GPU and Chrome)")
+    m.add_argument("--stage", required=True)
+    m.add_argument("--tiers", default="desktop,mobile")
+    m.add_argument("--loads", type=int, default=2, help="capture loads per tier, merged by content")
+    m.add_argument("--capture-s", type=int, default=6, help="seconds after ready the capture is written (the boot fixture stops at 15)")
+    m.add_argument("--after-ready", type=float, default=8.0)
+    m.add_argument("--in-flight", type=int, default=16)
+    m.add_argument("--module-kb-per-frame", type=int, default=128)
+    m.add_argument("--max-pipelines", type=int, default=0)
+    m.add_argument("--args", default="", help="UE arguments for the capture loads (a map, -nosound)")
+    m.add_argument("--work", help="folder for the loads and packs (default: <stage>-prewarm next to the stage)")
+    m.add_argument("--project-dir", help="also copy the packs to <project-dir>/Build/Wasm/PipelinePrewarm/")
     s = sub.add_parser("stamp", help="print a staged build's stamp for a tier")
     s.add_argument("stage")
     s.add_argument("tier", choices=sorted(FORMAT))
@@ -318,6 +468,10 @@ def main():
     args = parser.parse_args()
     if args.cmd == "selftest":
         return selftest()
+    if args.cmd == "install":
+        return cmd_install(args)
+    if args.cmd == "make":
+        return cmd_make(args)
     if args.cmd == "stamp":
         print(stamp_of(read_listing(Path(args.stage)), args.tier))
         return 0
