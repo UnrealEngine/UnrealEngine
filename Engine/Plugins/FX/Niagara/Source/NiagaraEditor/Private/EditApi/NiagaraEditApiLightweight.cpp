@@ -106,85 +106,20 @@ namespace UE::Niagara::EditApi::Lightweight::Private
 		return false;
 	}
 
-	/**
-	* A valid SourceId must resolve or fail; it never falls back to Index. Falling back silently retargets the edit at
-	* whatever entry happens to sit at that index, so a stale id quietly rewrites or deletes the wrong spawn entry.
-	*/
-	FNiagaraStatelessSpawnInfo* ResolveSpawnInfo(UNiagaraStatelessEmitter& Emitter, const FGuid& SourceId, int32 Index, FString& OutError)
+	/** A stale id must fail; addressing by index would silently retarget the edit after a remove. */
+	FNiagaraStatelessSpawnInfo* ResolveSpawnInfo(UNiagaraStatelessEmitter& Emitter, const FGuid& SourceId, FString& OutError)
 	{
-		if (SourceId.IsValid())
+		if (!SourceId.IsValid())
 		{
-			FNiagaraStatelessSpawnInfo* Found = Emitter.FindSpawnInfoBySourceId(SourceId);
-			if (!Found)
-			{
-				OutError = FString::Printf(TEXT("No spawn entry has SourceId %s. It may have been removed; re-read GetSpawnInfos."), *SourceId.ToString());
-			}
-			return Found;
+			OutError = TEXT("SourceId is invalid. AddSpawnInfo returns one, and GetSpawnInfoIds lists them.");
+			return nullptr;
 		}
-		FNiagaraStatelessSpawnInfo* ByIndex = Emitter.GetSpawnInfoByIndex(Index);
-		if (!ByIndex)
+		FNiagaraStatelessSpawnInfo* Found = Emitter.FindSpawnInfoBySourceId(SourceId);
+		if (!Found)
 		{
-			OutError = FString::Printf(TEXT("No spawn entry at index %d, and no SourceId was given."), Index);
+			OutError = FString::Printf(TEXT("No spawn entry has SourceId %s. It may have been removed; re-read GetSpawnInfoIds."), *SourceId.ToString());
 		}
-		return ByIndex;
-	}
-
-	FNiagaraEditApiSpawnInfo MakeSpawnInfo(const FNiagaraStatelessSpawnInfo& SpawnInfo, int32 Index)
-	{
-		const FNiagaraStatelessRangeInt AmountRange = SpawnInfo.Amount.CalculateRange();
-		const FNiagaraStatelessRangeFloat RateRange = SpawnInfo.Rate.CalculateRange();
-		const FNiagaraStatelessRangeFloat ProbabilityRange = SpawnInfo.SpawnProbability.CalculateRange();
-		FNiagaraEditApiSpawnInfo Info;
-		Info.SourceId = SpawnInfo.SourceId;
-		Info.Index = Index;
-		Info.Type = SpawnInfo.Type;
-		Info.bEnabled = SpawnInfo.bEnabled != 0;
-		Info.SpawnTime = SpawnInfo.SpawnTime;
-		Info.AmountMin = AmountRange.Min;
-		Info.AmountMax = AmountRange.Max;
-		Info.RateMin = RateRange.Min;
-		Info.RateMax = RateRange.Max;
-		Info.bSpawnProbabilityEnabled = SpawnInfo.bSpawnProbabilityEnabled != 0;
-		Info.SpawnProbabilityMin = ProbabilityRange.Min;
-		Info.SpawnProbabilityMax = ProbabilityRange.Max;
-		Info.bLoopCountLimitEnabled = SpawnInfo.bLoopCountLimitEnabled != 0;
-		Info.LoopCountLimit = SpawnInfo.LoopCountLimit.CalculateRange().Min;
-		return Info;
-	}
-
-	void SetRangeInt(FNiagaraDistributionRangeInt& Target, int32 MinValue, int32 MaxValue)
-	{
-		if (MinValue == MaxValue)
-		{
-			Target.InitConstant(MinValue);
-			return;
-		}
-		Target.Mode = ENiagaraDistributionMode::UniformRange;
-		Target.Min = MinValue;
-		Target.Max = MaxValue;
-	}
-
-	void SetRangeFloat(FNiagaraDistributionRangeFloat& Target, float MinValue, float MaxValue)
-	{
-		if (MinValue == MaxValue)
-		{
-			Target.InitConstant(MinValue);
-			return;
-		}
-		Target.InitRange(MinValue, MaxValue);
-	}
-
-	void ApplySpawnInfo(FNiagaraStatelessSpawnInfo& Target, const FNiagaraEditApiSpawnInfo& Source)
-	{
-		Target.Type = Source.Type;
-		Target.bEnabled = Source.bEnabled ? 1 : 0;
-		Target.SpawnTime = Source.SpawnTime;
-		Target.bSpawnProbabilityEnabled = Source.bSpawnProbabilityEnabled ? 1 : 0;
-		Target.bLoopCountLimitEnabled = Source.bLoopCountLimitEnabled ? 1 : 0;
-		SetRangeInt(Target.Amount, Source.AmountMin, Source.AmountMax);
-		SetRangeFloat(Target.Rate, Source.RateMin, Source.RateMax);
-		SetRangeFloat(Target.SpawnProbability, Source.SpawnProbabilityMin, Source.SpawnProbabilityMax);
-		SetRangeInt(Target.LoopCountLimit, Source.LoopCountLimit, Source.LoopCountLimit);
+		return Found;
 	}
 
 	const UEnum* GetLookupEnum(const FStructProperty& Property)
@@ -440,6 +375,124 @@ namespace UE::Niagara::EditApi::Lightweight::Private
 		FPropertyChangedEvent ChangeEvent(Resolved.RootProperty, EPropertyChangeType::ValueSet);
 		Resolved.Owner->PostEditChangeProperty(ChangeEvent);
 	}
+
+	template<typename TValue>
+	FString FormatBound(TValue Value)
+	{
+		if constexpr (std::is_floating_point_v<TValue>)
+		{
+			return FString::SanitizeFloat(Value);
+		}
+		else
+		{
+			return LexToString(Value);
+		}
+	}
+
+	/** Checks a range passed in whole: its mode, a resolvable binding, or finite ordered bounds inside Floor and Ceiling. */
+	template<typename TRange, typename TValue>
+	bool TryCheckRange(const UNiagaraStatelessEmitter& Emitter, const UStruct& OwnerStruct, FName PropertyName, const TRange& Range, TValue Floor, TValue Ceiling, FString& OutError)
+	{
+		if constexpr (std::is_base_of_v<FNiagaraDistributionBase, TRange>)
+		{
+			const FProperty* Property = FindFProperty<FProperty>(&OwnerStruct, PropertyName);
+			if (!Range.AllowDistributionMode(Range.Mode, Property))
+			{
+				OutError = FString::Printf(TEXT("%s does not allow distribution mode %s."), *PropertyName.ToString(), *UEnum::GetValueAsString(Range.Mode));
+				return false;
+			}
+		}
+		if (Range.Mode == ENiagaraDistributionMode::Binding)
+		{
+			const UNiagaraSystem* System = Emitter.GetTypedOuter<UNiagaraSystem>();
+			FString BindingError;
+			if (System && !TryValidateBinding(*System, Range.GetBindingTypeDef(), Range.ParameterBinding.GetName(), BindingError))
+			{
+				OutError = FString::Printf(TEXT("%s: %s"), *PropertyName.ToString(), *BindingError);
+				return false;
+			}
+			return true;
+		}
+		const decltype(Range.CalculateRange()) Bounds = Range.CalculateRange();
+		if constexpr (std::is_floating_point_v<TValue>)
+		{
+			if (!FMath::IsFinite(Bounds.Min) || !FMath::IsFinite(Bounds.Max))
+			{
+				OutError = FString::Printf(TEXT("%s must be finite; NaN and infinity slip past range comparisons."), *PropertyName.ToString());
+				return false;
+			}
+		}
+		if (Bounds.Min > Bounds.Max)
+		{
+			OutError = FString::Printf(TEXT("%s has Min %s above Max %s."), *PropertyName.ToString(), *FormatBound(Bounds.Min), *FormatBound(Bounds.Max));
+			return false;
+		}
+		if (Bounds.Min < Floor || Bounds.Max > Ceiling)
+		{
+			const FString Limit = Ceiling == TNumericLimits<TValue>::Max() ? FString::Printf(TEXT("at least %s"), *FormatBound(Floor)) : FString::Printf(TEXT("within %s to %s"), *FormatBound(Floor), *FormatBound(Ceiling));
+			OutError = FString::Printf(TEXT("%s is %s to %s; it must be %s."), *PropertyName.ToString(), *FormatBound(Bounds.Min), *FormatBound(Bounds.Max), *Limit);
+			return false;
+		}
+		return true;
+	}
+
+	/** Rebuilds the runtime side from the authored side, refusing a caller who changed only the runtime side. */
+	bool TryRederiveRange(FName PropertyName, FNiagaraDistributionRangeFloat& Range, FString& OutError)
+	{
+		// Too few authored values and the rebuild is skipped, which would make the comparison below vacuous.
+		const int32 NeededValues = Range.IsConstant() ? 1 : (Range.IsRange() ? 2 : 0);
+		if (Range.ChannelConstantsAndRanges.Num() < NeededValues)
+		{
+			OutError = FString::Printf(TEXT("%s is in %s mode but its ChannelConstantsAndRanges has %d of the %d values it needs."), *PropertyName.ToString(), *UEnum::GetDisplayValueAsText(Range.Mode).ToString(), Range.ChannelConstantsAndRanges.Num(), NeededValues);
+			return false;
+		}
+		FNiagaraDistributionRangeFloat Rederived = Range;
+		Rederived.UpdateValuesFromDistribution();
+		const FNiagaraStatelessRangeFloat Given = Range.CalculateRange();
+		const FNiagaraStatelessRangeFloat Derived = Rederived.CalculateRange();
+		if (Given.Min != Derived.Min || Given.Max != Derived.Max)
+		{
+			OutError = FString::Printf(TEXT("%s has Min %g and Max %g, but its authored ChannelConstantsAndRanges give %g to %g. Write the authored values too."), *PropertyName.ToString(), Given.Min, Given.Max, Derived.Min, Derived.Max);
+			return false;
+		}
+		Range = MoveTemp(Rederived);
+		return true;
+	}
+
+	bool TryPrepareSpawnInfo(const UNiagaraStatelessEmitter& Emitter, FNiagaraStatelessSpawnInfo& SpawnInfo, FString& OutError)
+	{
+		const UStruct& Owner = *FNiagaraStatelessSpawnInfo::StaticStruct();
+		if (!FMath::IsFinite(SpawnInfo.SpawnTime) || SpawnInfo.SpawnTime < 0.0f)
+		{
+			OutError = TEXT("SpawnTime must be a finite, non-negative number of seconds.");
+			return false;
+		}
+		return TryCheckRange(Emitter, Owner, GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, Amount), SpawnInfo.Amount, 0, TNumericLimits<int32>::Max(), OutError)
+			&& TryCheckRange(Emitter, Owner, GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, Rate), SpawnInfo.Rate, 0.0f, TNumericLimits<float>::Max(), OutError)
+			&& TryCheckRange(Emitter, Owner, GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, SpawnProbability), SpawnInfo.SpawnProbability, 0.0f, 1.0f, OutError)
+			&& TryCheckRange(Emitter, Owner, GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, LoopCountLimit), SpawnInfo.LoopCountLimit, 1, TNumericLimits<int32>::Max(), OutError)
+			&& TryRederiveRange(GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, Rate), SpawnInfo.Rate, OutError)
+			&& TryRederiveRange(GET_MEMBER_NAME_CHECKED(FNiagaraStatelessSpawnInfo, SpawnProbability), SpawnInfo.SpawnProbability, OutError);
+	}
+
+	bool TryPrepareEmitterState(const UNiagaraStatelessEmitter& Emitter, FNiagaraEmitterStateData& State, FString& OutError)
+	{
+		const UStruct& Owner = *FNiagaraEmitterStateData::StaticStruct();
+		if (State.LoopCount < 1)
+		{
+			OutError = TEXT("LoopCount must be at least 1.");
+			return false;
+		}
+		const TArray<float> Culling = { State.MinDistance, State.MaxDistance, State.VisibilityCullDelay };
+		if (!AllModesFinite(Culling, TEXT("MinDistance, MaxDistance and VisibilityCullDelay"), OutError))
+		{
+			return false;
+		}
+		return TryCheckRange(Emitter, Owner, GET_MEMBER_NAME_CHECKED(FNiagaraEmitterStateData, LoopDuration), State.LoopDuration, 0.0f, TNumericLimits<float>::Max(), OutError)
+			&& TryCheckRange(Emitter, Owner, GET_MEMBER_NAME_CHECKED(FNiagaraEmitterStateData, LoopDelay), State.LoopDelay, 0.0f, TNumericLimits<float>::Max(), OutError)
+			&& TryRederiveRange(GET_MEMBER_NAME_CHECKED(FNiagaraEmitterStateData, LoopDuration), State.LoopDuration, OutError)
+			&& TryRederiveRange(GET_MEMBER_NAME_CHECKED(FNiagaraEmitterStateData, LoopDelay), State.LoopDelay, OutError);
+	}
 }
 
 FName UNiagaraEditApiLightweight::CreateLightweightEmitter(UNiagaraSystem* System, FName RequestedName, FString& OutError)
@@ -532,174 +585,89 @@ FString UNiagaraEditApiLightweight::SetModuleEnabled(UNiagaraStatelessModule* Mo
 	return FString();
 }
 
-FNiagaraEditApiEmitterLoop UNiagaraEditApiLightweight::GetEmitterLoop(const UNiagaraStatelessEmitter* Emitter)
+FString UNiagaraEditApiLightweight::SetEmitterState(UNiagaraStatelessEmitter* Emitter, const FNiagaraEmitterStateData& State)
 {
 	using namespace UE::Niagara::EditApi::Lightweight::Private;
-	FNiagaraEditApiEmitterLoop Loop;
-	UNiagaraStatelessEmitter* StatelessEmitter = const_cast<UNiagaraStatelessEmitter*>(Emitter);
-	if (!StatelessEmitter)
-	{
-		return Loop;
-	}
-	const FNiagaraEmitterStateData& State = StatelessEmitter->GetEmitterState();
-	const FNiagaraStatelessRangeFloat Duration = State.LoopDuration.CalculateRange();
-	const FNiagaraStatelessRangeFloat Delay = State.LoopDelay.CalculateRange();
-	Loop.bIsValid = true;
-	Loop.Behavior = State.LoopBehavior;
-	Loop.Count = State.LoopCount;
-	Loop.DurationMin = Duration.Min;
-	Loop.DurationMax = Duration.Max;
-	Loop.bDelayEnabled = State.bLoopDelayEnabled != 0;
-	Loop.DelayMin = Delay.Min;
-	Loop.DelayMax = Delay.Max;
-	Loop.bRecalculateDurationEachLoop = State.bRecalculateDurationEachLoop != 0;
-	Loop.bRecalculateDelayEachLoop = State.bRecalculateDelayEachLoop != 0;
-	Loop.bDelayFirstLoopOnly = State.bDelayFirstLoopOnly != 0;
-	return Loop;
-}
-
-FString UNiagaraEditApiLightweight::SetEmitterLoop(UNiagaraStatelessEmitter* Emitter, const FNiagaraEditApiEmitterLoop& Loop)
-{
-	using namespace UE::Niagara::EditApi::Lightweight::Private;
-	UNiagaraStatelessEmitter* StatelessEmitter = const_cast<UNiagaraStatelessEmitter*>(Emitter);
-	if (!StatelessEmitter)
+	if (!Emitter)
 	{
 		return TEXT("Emitter is null.");
 	}
-	// Finiteness first: a NaN passes every ordering comparison below.
-	const TArray<float> LoopNumbers = { Loop.DurationMin, Loop.DurationMax, Loop.DelayMin, Loop.DelayMax };
+	FNiagaraEmitterStateData NewState = State;
 	FString Error;
-	if (!AllModesFinite(LoopNumbers, TEXT("Loop duration and delay"), Error))
+	if (!TryPrepareEmitterState(*Emitter, NewState, Error))
 	{
 		return Error;
 	}
-	if (Loop.DurationMin > Loop.DurationMax || Loop.DelayMin > Loop.DelayMax)
-	{
-		return TEXT("Range minimums cannot exceed their maximums.");
-	}
-	if (Loop.DurationMin < 0.0f || Loop.DelayMin < 0.0f)
-	{
-		return TEXT("Loop duration and delay cannot be negative.");
-	}
-	if (Loop.Count < 1)
-	{
-		return TEXT("Loop count must be at least 1.");
-	}
-	FNiagaraEmitterStateData State = StatelessEmitter->GetEmitterState();
-	State.LoopBehavior = Loop.Behavior;
-	State.LoopCount = Loop.Count;
-	State.bLoopDelayEnabled = Loop.bDelayEnabled ? 1 : 0;
-	State.bRecalculateDurationEachLoop = Loop.bRecalculateDurationEachLoop ? 1 : 0;
-	State.bRecalculateDelayEachLoop = Loop.bRecalculateDelayEachLoop ? 1 : 0;
-	State.bDelayFirstLoopOnly = Loop.bDelayFirstLoopOnly ? 1 : 0;
-	SetRangeFloat(State.LoopDuration, Loop.DurationMin, Loop.DurationMax);
-	SetRangeFloat(State.LoopDelay, Loop.DelayMin, Loop.DelayMax);
-	UE::Niagara::AssetOperations::SetEmitterState(*StatelessEmitter, State);
+	UE::Niagara::AssetOperations::SetEmitterState(*Emitter, NewState);
 	return FString();
 }
 
-TArray<FNiagaraEditApiSpawnInfo> UNiagaraEditApiLightweight::GetSpawnInfos(const UNiagaraStatelessEmitter* Emitter)
+TArray<FGuid> UNiagaraEditApiLightweight::GetSpawnInfoIds(UNiagaraStatelessEmitter* Emitter)
 {
-	using namespace UE::Niagara::EditApi::Lightweight::Private;
-	TArray<FNiagaraEditApiSpawnInfo> Infos;
-	UNiagaraStatelessEmitter* StatelessEmitter = const_cast<UNiagaraStatelessEmitter*>(Emitter);
-	if (!StatelessEmitter)
+	TArray<FGuid> SourceIds;
+	if (!Emitter)
 	{
-		return Infos;
+		return SourceIds;
 	}
-	for (int32 Index = 0; Index < StatelessEmitter->GetNumSpawnInfos(); ++Index)
+	for (int32 Index = 0; Index < Emitter->GetNumSpawnInfos(); ++Index)
 	{
-		if (const FNiagaraStatelessSpawnInfo* SpawnInfo = StatelessEmitter->GetSpawnInfoByIndex(Index))
+		FNiagaraStatelessSpawnInfo* SpawnInfo = Emitter->GetSpawnInfoByIndex(Index);
+		// Not transacted or dirtied: the next edit records the id, and until then a fresh one is as good as this one.
+		if (SpawnInfo && !SpawnInfo->SourceId.IsValid())
 		{
-			Infos.Add(MakeSpawnInfo(*SpawnInfo, Index));
+			SpawnInfo->SourceId = FGuid::NewGuid();
 		}
+		SourceIds.Add(SpawnInfo ? SpawnInfo->SourceId : FGuid());
 	}
-	return Infos;
+	return SourceIds;
 }
 
-FNiagaraEditApiSpawnInfo UNiagaraEditApiLightweight::AddSpawnInfo(UNiagaraStatelessEmitter* Emitter, ENiagaraStatelessSpawnInfoType Type, FString& OutError)
+FGuid UNiagaraEditApiLightweight::AddSpawnInfo(UNiagaraStatelessEmitter* Emitter, ENiagaraStatelessSpawnInfoType Type, FString& OutError)
 {
-	using namespace UE::Niagara::EditApi::Lightweight::Private;
 	OutError.Reset();
-	UNiagaraStatelessEmitter* StatelessEmitter = const_cast<UNiagaraStatelessEmitter*>(Emitter);
-	if (!StatelessEmitter)
+	if (!Emitter)
 	{
 		OutError = TEXT("Emitter is null.");
-		return FNiagaraEditApiSpawnInfo();
+		return FGuid();
 	}
-	const FGuid NewSourceId = UE::Niagara::AssetOperations::AddSpawnInfo(*StatelessEmitter, Type);
-	const int32 NewIndex = StatelessEmitter->IndexOfSpawnInfoBySourceId(NewSourceId);
-	const FNiagaraStatelessSpawnInfo* Added = StatelessEmitter->GetSpawnInfoByIndex(NewIndex);
-	return Added ? MakeSpawnInfo(*Added, NewIndex) : FNiagaraEditApiSpawnInfo();
+	return UE::Niagara::AssetOperations::AddSpawnInfo(*Emitter, Type);
 }
 
-FString UNiagaraEditApiLightweight::SetSpawnInfo(UNiagaraStatelessEmitter* Emitter, const FNiagaraEditApiSpawnInfo& SpawnInfo)
+FString UNiagaraEditApiLightweight::SetSpawnInfo(UNiagaraStatelessEmitter* Emitter, FGuid SourceId, const FNiagaraStatelessSpawnInfo& SpawnInfo)
 {
 	using namespace UE::Niagara::EditApi::Lightweight::Private;
-	UNiagaraStatelessEmitter* StatelessEmitter = const_cast<UNiagaraStatelessEmitter*>(Emitter);
-	if (!StatelessEmitter)
+	if (!Emitter)
 	{
 		return TEXT("Emitter is null.");
 	}
 	FString Error;
-	FNiagaraStatelessSpawnInfo* Target = ResolveSpawnInfo(*StatelessEmitter, SpawnInfo.SourceId, SpawnInfo.Index, Error);
+	FNiagaraStatelessSpawnInfo* Target = ResolveSpawnInfo(*Emitter, SourceId, Error);
 	if (!Target)
 	{
 		return Error;
 	}
-	// Finiteness first: a NaN passes every ordering comparison below.
-	const TArray<float> SpawnNumbers = { SpawnInfo.RateMin, SpawnInfo.RateMax, SpawnInfo.SpawnTime, SpawnInfo.SpawnProbabilityMin, SpawnInfo.SpawnProbabilityMax };
-	if (!AllModesFinite(SpawnNumbers, TEXT("Spawn rate, time and probability"), Error))
+	FNiagaraStatelessSpawnInfo NewValue = SpawnInfo;
+	if (!TryPrepareSpawnInfo(*Emitter, NewValue, Error))
 	{
 		return Error;
 	}
-	if (SpawnInfo.AmountMin > SpawnInfo.AmountMax || SpawnInfo.RateMin > SpawnInfo.RateMax || SpawnInfo.SpawnProbabilityMin > SpawnInfo.SpawnProbabilityMax)
-	{
-		return TEXT("Range minimums cannot exceed their maximums.");
-	}
-	if (SpawnInfo.AmountMin < 0 || SpawnInfo.RateMin < 0.0f)
-	{
-		return TEXT("Spawn count and rate cannot be negative.");
-	}
-	if (SpawnInfo.SpawnTime < 0.0f)
-	{
-		return TEXT("Spawn time cannot be negative.");
-	}
-	if (SpawnInfo.SpawnProbabilityMin < 0.0f || SpawnInfo.SpawnProbabilityMax > 1.0f)
-	{
-		return TEXT("Spawn probability is a 0 to 1 chance and must stay inside that range.");
-	}
-	if (SpawnInfo.LoopCountLimit < 1)
-	{
-		return TEXT("Loop count limit must be at least 1.");
-	}
-	// Copied from the entry first, so the members this API does not carry keep the values they already had.
-	FNiagaraStatelessSpawnInfo NewValue = *Target;
-	ApplySpawnInfo(NewValue, SpawnInfo);
-	UE::Niagara::AssetOperations::SetSpawnInfo(*StatelessEmitter, *Target, NewValue);
+	UE::Niagara::AssetOperations::SetSpawnInfo(*Emitter, *Target, NewValue);
 	return FString();
 }
 
-FString UNiagaraEditApiLightweight::RemoveSpawnInfo(UNiagaraStatelessEmitter* Emitter, FGuid SourceId, int32 Index)
+FString UNiagaraEditApiLightweight::RemoveSpawnInfo(UNiagaraStatelessEmitter* Emitter, FGuid SourceId)
 {
 	using namespace UE::Niagara::EditApi::Lightweight::Private;
-	UNiagaraStatelessEmitter* StatelessEmitter = const_cast<UNiagaraStatelessEmitter*>(Emitter);
-	if (!StatelessEmitter)
+	if (!Emitter)
 	{
 		return TEXT("Emitter is null.");
 	}
 	FString Error;
-	const FNiagaraStatelessSpawnInfo* Target = ResolveSpawnInfo(*StatelessEmitter, SourceId, Index, Error);
-	if (!Target)
+	if (!ResolveSpawnInfo(*Emitter, SourceId, Error))
 	{
 		return Error;
 	}
-	FGuid SourceIdToRemove = Target->SourceId;
-	if (!SourceIdToRemove.IsValid())
-	{
-		return TEXT("That spawn entry has no SourceId, so the engine cannot remove it. Write it once through SetSpawnInfo, which assigns one.");
-	}
-	UE::Niagara::AssetOperations::RemoveSpawnInfo(*StatelessEmitter, SourceIdToRemove);
+	UE::Niagara::AssetOperations::RemoveSpawnInfo(*Emitter, SourceId);
 	return FString();
 }
 

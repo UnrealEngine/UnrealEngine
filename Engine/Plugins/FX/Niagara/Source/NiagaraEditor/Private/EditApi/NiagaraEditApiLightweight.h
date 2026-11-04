@@ -55,26 +55,24 @@ public:
 	UFUNCTION(meta = (PythonCallable))
 	static TArray<FName> GetDistributionPaths(const UObject* Object);
 
+	/** Refused if a range's runtime Min or Max disagrees with its authored ChannelConstantsAndRanges. */
 	UFUNCTION(meta = (PythonCallable))
-	static FNiagaraEditApiEmitterLoop GetEmitterLoop(const UNiagaraStatelessEmitter* Emitter);
+	static FString SetEmitterState(UNiagaraStatelessEmitter* Emitter, const FNiagaraEmitterStateData& State);
 
-	/** Loop duration and delay are distributions, so they are written here rather than by assigning EmitterState. */
+	/** In SpawnInfos order; Python cannot read SourceId off the entries themselves. An entry saved without one is given one here, so every entry is addressable. */
 	UFUNCTION(meta = (PythonCallable))
-	static FString SetEmitterLoop(UNiagaraStatelessEmitter* Emitter, const FNiagaraEditApiEmitterLoop& Loop);
+	static TArray<FGuid> GetSpawnInfoIds(UNiagaraStatelessEmitter* Emitter);
 
+	/** Returns the new entry's SourceId. */
 	UFUNCTION(meta = (PythonCallable))
-	static TArray<FNiagaraEditApiSpawnInfo> GetSpawnInfos(const UNiagaraStatelessEmitter* Emitter);
+	static FGuid AddSpawnInfo(UNiagaraStatelessEmitter* Emitter, ENiagaraStatelessSpawnInfoType Type, FString& OutError);
 
-	/** Returns the new entry, whose SourceId addresses it in later calls. */
+	/** Refused if a range's runtime Min or Max disagrees with its authored ChannelConstantsAndRanges. */
 	UFUNCTION(meta = (PythonCallable))
-	static FNiagaraEditApiSpawnInfo AddSpawnInfo(UNiagaraStatelessEmitter* Emitter, ENiagaraStatelessSpawnInfoType Type, FString& OutError);
-
-	/** Addresses by SpawnInfo.SourceId when valid, otherwise by SpawnInfo.Index. */
-	UFUNCTION(meta = (PythonCallable))
-	static FString SetSpawnInfo(UNiagaraStatelessEmitter* Emitter, const FNiagaraEditApiSpawnInfo& SpawnInfo);
+	static FString SetSpawnInfo(UNiagaraStatelessEmitter* Emitter, FGuid SourceId, const FNiagaraStatelessSpawnInfo& SpawnInfo);
 
 	UFUNCTION(meta = (PythonCallable))
-	static FString RemoveSpawnInfo(UNiagaraStatelessEmitter* Emitter, FGuid SourceId, int32 Index);
+	static FString RemoveSpawnInfo(UNiagaraStatelessEmitter* Emitter, FGuid SourceId);
 
 	UFUNCTION(meta = (PythonCallable))
 	static FNiagaraEditApiDistributionInfo GetDistribution(const UObject* Object, FName PropertyPath);
