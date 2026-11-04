@@ -50,6 +50,14 @@ namespace UE::AIAssistant
 	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent(
 		const UAIAssistantContextUser& Settings, const FExternalAgentEnvironment& Environment);
 
+	// Describes what the assistant panel runs with these settings, or why it runs no agent. A
+	// non-empty AgentConfigFile names the configuration file whose agent makes the panel ignore
+	// the settings.
+	FString DescribeExternalAgentStatus(
+		const UAIAssistantContextUser& Settings,
+		const FExternalAgentEnvironment& Environment,
+		const FString& AgentConfigFile);
+
 	// Uses the current settings and the editor's environment.
 	TOptional<FExternalAgentLaunch> FindApprovedExternalAgent();
 
@@ -59,8 +67,8 @@ namespace UE::AIAssistant
 	// Broadcasts after the user approves a command line and the editor saves the approval.
 	FSimpleMulticastDelegate& OnExternalAgentApproved();
 
-	// Returns whether an approval notification raised for this selection waits for the
-	// user's answer. A request for an agent the settings no longer select does not count.
+	// Returns whether an approval notification for the command line this selection resolves to
+	// waits for the user's answer. A request for another command line does not count.
 	bool IsExternalAgentApprovalPending(const TOptional<FExternalAgentLaunch>& SelectedAgent);
 
 	// Returns whether a refresh replaces the panel's browser with one that runs LoadedAgent. The
@@ -72,9 +80,11 @@ namespace UE::AIAssistant
 		const TOptional<FExternalAgentLaunch>& BrowserAgent,
 		bool bSelectedAgentApprovalPending);
 
-	// Turns external-agent mode off when the settings still select the agent the user declined,
-	// and reports the change to the settings' listeners. Returns whether the settings changed.
-	bool TurnOffDeclinedExternalAgent(UAIAssistantContextUser& Settings, const TOptional<FExternalAgentLaunch>& DeclinedAgent);
+	// Turns external-agent mode off when the settings still resolve to the command line the user
+	// declined, however they spell it, and reports the change to the settings' listeners. Returns
+	// whether the settings changed.
+	bool TurnOffDeclinedExternalAgent(
+		UAIAssistantContextUser& Settings, const FString& DeclinedApprovalKey, const FExternalAgentEnvironment& Environment);
 
 	// Searches the absolute directories in PathVariable for the program. On Windows, a name
 	// without an extension also matches each extension in PathExtVariable, as cmd.exe does,
@@ -82,18 +92,22 @@ namespace UE::AIAssistant
 	FString FindProgramOnPath(
 		const FString& Name, const FString& PathVariable, const FString& PathExtVariable);
 
-	// Approval notifications waiting for the user's answer, each with the selection that raised it.
+	// Approval notifications waiting for the user's answer, by approval key.
 	class FExternalAgentApprovalRequests
 	{
 	public:
 		bool Contains(const FString& ApprovalKey) const;
-		void Add(const FString& ApprovalKey, const TOptional<FExternalAgentLaunch>& SelectedAgent);
+		// Dismiss closes the request's notification.
+		void Add(const FString& ApprovalKey, TFunction<void()> Dismiss = nullptr);
 		void Remove(const FString& ApprovalKey);
-		// Returns whether a request raised for this selection is pending.
-		bool IsPendingFor(const TOptional<FExternalAgentLaunch>& SelectedAgent) const;
+		// Returns whether a request is pending for the command line this selection resolves to.
+		bool IsPendingFor(const TOptional<FExternalAgentLaunch>& SelectedAgent, const FExternalAgentEnvironment& Environment) const;
+		// Dismisses and forgets the requests for every other command line, so Allow or Don't Allow
+		// on an old notification cannot act on an agent the settings no longer select.
+		void DismissOthers(const TOptional<FExternalAgentLaunch>& SelectedAgent, const FExternalAgentEnvironment& Environment);
 
 	private:
-		TMap<FString, TOptional<FExternalAgentLaunch>> Requests;
+		TMap<FString, TFunction<void()>> Requests;
 	};
 
 	// Delays browser replacement while a turn runs. Rebuilding during a turn can discard the

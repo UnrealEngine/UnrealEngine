@@ -54,4 +54,10 @@ namespace UE::AIAssistant
 	}
 
 	void FCurrentConfig::OnPreExitHandler() { bIsExiting.store(true); }
+
+	FString FindAgentConfigFile()
+	{
+		const FString Filename = FConfig::FindConfigFile(FConfig::GetDefaultSearchDirectories());
+		return !Filename.IsEmpty() && FConfig::Load(Filename).Agent.IsSet() ? Filename : FString();
+	}
 }

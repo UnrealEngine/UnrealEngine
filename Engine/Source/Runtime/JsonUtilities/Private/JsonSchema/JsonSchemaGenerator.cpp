@@ -9,7 +9,6 @@
 #include "UObject/TextProperty.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/StrProperty.h"
-#include "UObject/Utf8StrProperty.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/TopLevelAssetPath.h"
@@ -174,10 +173,7 @@ public:
 		{
 			ValidProperty = BuildJsonForBoolProperty(OutputSchema);
 		}
-		else if (CastField<FStrProperty>(&Property) ||
-			CastField<FTextProperty>(&Property) ||
-			CastField<FNameProperty>(&Property) ||
-			CastField<FUtf8StrProperty>(&Property))
+		else if (UE::JsonSchema::Metadata::IsStringLikeProperty(&Property))
 		{
 			ValidProperty = BuildJsonForStringProperty(OutputSchema);
 		}

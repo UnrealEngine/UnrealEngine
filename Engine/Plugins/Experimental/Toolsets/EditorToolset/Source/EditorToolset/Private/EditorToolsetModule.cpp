@@ -6,6 +6,7 @@
 
 #include "ActorToolset.h"
 #include "AssetToolset.h"
+#include "BlueprintUndoCaptureParticipant.h"
 #include "CurveAtlasToolset.h"
 #include "CurveTableToolset.h"
 #include "DataAssetToolset.h"
@@ -58,10 +59,16 @@ class FEditorToolsetModule : public IModuleInterface
 		IModularFeatures::Get().RegisterModularFeature(
 			UE::ToolsetRegistry::IUndoCaptureParticipant::ModularFeatureName,
 			&MaterialUndoCaptureParticipant);
+		IModularFeatures::Get().RegisterModularFeature(
+			UE::ToolsetRegistry::IUndoCaptureParticipant::ModularFeatureName,
+			&BlueprintUndoCaptureParticipant);
 	}
 
 	void ShutdownModule()
 	{
+		IModularFeatures::Get().UnregisterModularFeature(
+			UE::ToolsetRegistry::IUndoCaptureParticipant::ModularFeatureName,
+			&BlueprintUndoCaptureParticipant);
 		IModularFeatures::Get().UnregisterModularFeature(
 			UE::ToolsetRegistry::IUndoCaptureParticipant::ModularFeatureName,
 			&MaterialUndoCaptureParticipant);
@@ -90,6 +97,7 @@ class FEditorToolsetModule : public IModuleInterface
 	}
 
 	UE::EditorToolset::FMaterialUndoCaptureParticipant MaterialUndoCaptureParticipant;
+	UE::EditorToolset::FBlueprintUndoCaptureParticipant BlueprintUndoCaptureParticipant;
 };
 
 #undef LOCTEXT_NAMESPACE

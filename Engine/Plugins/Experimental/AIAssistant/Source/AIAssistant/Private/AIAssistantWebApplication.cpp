@@ -1198,6 +1198,22 @@ namespace UE::AIAssistant
 		}
 	}
 
+	void FWebApplication::OnFolderOpen(const FString& FolderPath)
+	{
+		if (HostServices.RevealFolder)
+		{
+			HostServices.RevealFolder(FolderPath);
+		}
+	}
+
+	void FWebApplication::OnFileOpen(const FString& FilePath)
+	{
+		if (HostServices.RevealFile)
+		{
+			HostServices.RevealFile(FilePath);
+		}
+	}
+
 	void FWebApplication::OnStopGenerating(const FConversationId& ConversationId)
 	{
 		{
@@ -1405,7 +1421,8 @@ namespace UE::AIAssistant
 
 	void FWebApplication::RegisterForConversationUpdates()
 	{
-		if (OnConversationUpdateHandle.IsSet() && OnNotificationCountsHandle.IsSet() && OnPendingFileDecisionHandle.IsSet() && (!HostServices.RevealAsset || OnAssetOpenHandle.IsSet()))
+		if (OnConversationUpdateHandle.IsSet() && OnNotificationCountsHandle.IsSet() && OnPendingFileDecisionHandle.IsSet() && (!HostServices.RevealAsset || OnAssetOpenHandle.IsSet())
+			&& (!HostServices.RevealFolder || OnFolderOpenHandle.IsSet()) && (!HostServices.RevealFile || OnFileOpenHandle.IsSet()))
 		{
 			return;
 		}
@@ -1572,6 +1589,58 @@ namespace UE::AIAssistant
 								return;
 							}
 							This->OnAssetOpenHandle.Emplace(HandleOrError.GetValue());
+						});
+				}
+
+				if (This->HostServices.RevealFolder && !This->OnFolderOpenHandle.IsSet())
+				{
+					WebApi.RegisterOnFolderOpen(
+						[WeakThis](FString FolderPath)
+						{
+							if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
+							{
+								This->OnFolderOpen(FolderPath);
+							}
+						}).Next([WeakThis](TValueOrError<FWebApi::FEventCallbackHandle, FString> HandleOrError)
+						{
+							const TSharedPtr<FWebApplication> This = WeakThis.Pin();
+							if (!This)
+							{
+								return;
+							}
+							// A frontend without this callback must keep the assistant usable.
+							if (HandleOrError.HasError())
+							{
+								UE_LOGF(LogAIAssistant, Warning, "registerOnFolderOpen unavailable; opening folders from chat links is disabled: %ls", *HandleOrError.GetError());
+								return;
+							}
+							This->OnFolderOpenHandle.Emplace(HandleOrError.GetValue());
+						});
+				}
+
+				if (This->HostServices.RevealFile && !This->OnFileOpenHandle.IsSet())
+				{
+					WebApi.RegisterOnFileOpen(
+						[WeakThis](FString FilePath)
+						{
+							if (const TSharedPtr<FWebApplication> This = WeakThis.Pin())
+							{
+								This->OnFileOpen(FilePath);
+							}
+						}).Next([WeakThis](TValueOrError<FWebApi::FEventCallbackHandle, FString> HandleOrError)
+						{
+							const TSharedPtr<FWebApplication> This = WeakThis.Pin();
+							if (!This)
+							{
+								return;
+							}
+							// A frontend without this callback must keep the assistant usable.
+							if (HandleOrError.HasError())
+							{
+								UE_LOGF(LogAIAssistant, Warning, "registerOnFileOpen unavailable; showing files from chat links is disabled: %ls", *HandleOrError.GetError());
+								return;
+							}
+							This->OnFileOpenHandle.Emplace(HandleOrError.GetValue());
 						});
 				}
 			});
@@ -1743,6 +1812,14 @@ namespace UE::AIAssistant
 			{
 				MaybeWebApi->UnregisterOnHostSignInRequest(*OnHostSignInRequestHandle);
 			}
+			if (OnFolderOpenHandle.IsSet())
+			{
+				MaybeWebApi->UnregisterOnFolderOpen(*OnFolderOpenHandle);
+			}
+			if (OnFileOpenHandle.IsSet())
+			{
+				MaybeWebApi->UnregisterOnFileOpen(*OnFileOpenHandle);
+			}
 		}
 		OnConversationUpdateHandle.Reset();
 		OnNotificationCountsHandle.Reset();
@@ -1751,6 +1828,8 @@ namespace UE::AIAssistant
 		OnHostSignInRequestHandle.Reset();
 		bRegisteringForHostSignInRequests = false;
 		++HostSignInRequestRegistrationId;
+		OnFolderOpenHandle.Reset();
+		OnFileOpenHandle.Reset();
 	}
 
 	void FWebApplication::ResetPageState()

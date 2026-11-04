@@ -3,8 +3,6 @@
 #include "Misc/AutomationTest.h"
 
 #include "FileSystemToolset.h"
-// UE 5.9's HTTP client API wraps the receiver pointer in TNotNull, as UE6's does (5.8's passed a raw pointer)
-#define UE59_NOTNULL(...) TNotNull<__VA_ARGS__>
 #include "FileSystemToolsetUtils.h"
 
 #include "AddressInfoTypes.h"
@@ -91,8 +89,8 @@ namespace UE::FileSystemToolset::Tests::Download
 		virtual void SetMethod(UE::EHttpMethod InMethod) override { Method = InMethod; }
 		virtual void SetBody(const FCompositeBuffer& Body) override {}
 		virtual void AddHeader(FAnsiStringView Name, FAnsiStringView Value) override {}
-		virtual void Send(UE59_NOTNULL(UE::IHttpReceiver*) Receiver, UE::THttpUniquePtr<UE::IHttpResponse>& OutResponse) override { SendAsync(Receiver, OutResponse); }
-		virtual void SendAsync(UE59_NOTNULL(UE::IHttpReceiver*) Receiver, UE::THttpUniquePtr<UE::IHttpResponse>& OutResponse) override;
+		virtual void Send(TNotNull<UE::IHttpReceiver*> Receiver, UE::THttpUniquePtr<UE::IHttpResponse>& OutResponse) override { SendAsync(Receiver, OutResponse); }
+		virtual void SendAsync(TNotNull<UE::IHttpReceiver*> Receiver, UE::THttpUniquePtr<UE::IHttpResponse>& OutResponse) override;
 
 	protected:
 		virtual void Destroy() override { delete this; }
@@ -122,14 +120,14 @@ namespace UE::FileSystemToolset::Tests::Download
 		TArray<uint8> ResponseBytes;
 	};
 
-	void FFakeDownloadHttpRequest::SendAsync(UE59_NOTNULL(UE::IHttpReceiver*) Receiver, UE::THttpUniquePtr<UE::IHttpResponse>& OutResponse)
+	void FFakeDownloadHttpRequest::SendAsync(TNotNull<UE::IHttpReceiver*> Receiver, UE::THttpUniquePtr<UE::IHttpResponse>& OutResponse)
 	{
 		const FUTF8ToTCHAR ConvertedUrl(*Url, Url.Len());
 		Client.bRequestSent = true;
 		Client.RequestedUrl = FString::ConstructFromPtrSize(ConvertedUrl.Get(), ConvertedUrl.Length());
 		Client.RequestedMethod = Method;
 		OutResponse = UE::THttpUniquePtr<UE::IHttpResponse>(new FFakeDownloadHttpResponse(Url, Method));
-		UE59_NOTNULL(UE::IHttpReceiver*) CurrentReceiver = Receiver->OnCreate(*OutResponse);
+		TNotNull<UE::IHttpReceiver*> CurrentReceiver = Receiver->OnCreate(*OutResponse);
 		CurrentReceiver = CurrentReceiver->OnHeaders(*OutResponse);
 		FMemoryView ResponseBody = MakeMemoryView(ResponseBytes);
 		CurrentReceiver = CurrentReceiver->OnBody(*OutResponse, ResponseBody);

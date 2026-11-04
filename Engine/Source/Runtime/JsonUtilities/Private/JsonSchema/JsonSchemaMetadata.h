@@ -21,6 +21,12 @@ namespace UE::JsonSchema::Metadata
 	JSONUTILITIES_API TSharedRef<FJsonObject> GetPropertyMetadata(TNotNull<const FProperty*> Property, const FJsonSchemaPropertyFilter& PropertyFilter, bool bEnclosingDefaultOverridesStruct = false);
 	JSONUTILITIES_API TSharedRef<FJsonObject> GetStructMetadata(TNotNull<const UStruct*> Struct);
 
+	/**
+	 * True for a string, name, text, UTF-8 string or Verse string property, or a Verse path, which JSON all reads and
+	 * writes as a string. Shared by the generator's type dispatch and the metadata enrichment so both agree on what is text.
+	 */
+	bool IsStringLikeProperty(TNotNull<const FProperty*> Property);
+
 	/** Constructs a default instance of Struct, or returns null if that isn't possible. */
 	TSharedPtr<FStructOnScope> MakeDefaultStructInstance(const UScriptStruct* Struct);
 

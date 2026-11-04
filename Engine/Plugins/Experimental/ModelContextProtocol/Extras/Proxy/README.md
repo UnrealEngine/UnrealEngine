@@ -21,7 +21,7 @@ If an in-editor integration rewrites `.mcp.json` on activation (e.g. the `Claude
 
 ## Usage
 
-After `install`, restart the MCP client. The proxy is spawned via stdio and runs transparently. It answers legacy `initialize` locally and forwards request-metadata negotiation to UE. It reconnects on connection loss and reports clean JSON-RPC errors when UE is unreachable. Independent downstream handlers keep cancellation and shutdown responsive during long Unreal calls. Logs go to stderr. Pass `-v` for debug output.
+After `install`, restart the MCP client. The proxy is spawned via stdio and runs transparently. Legacy `initialize` first attempts an upstream handshake with a 10-second timeout. The proxy forwards the complete upstream initialization result without changing its fields. This includes `instructions`, `_meta`, `capabilities`, `serverInfo`, and any future fields. Only the response ID changes to match the client's request. The proxy sends this response before it refreshes the catalog. If the handshake fails, the proxy answers locally with its own identity and tool capabilities. Request-metadata negotiation passes through to UE. The proxy reconnects on connection loss and reports clean JSON-RPC errors when UE is unreachable. Independent downstream handlers keep cancellation and shutdown responsive during long Unreal calls. Logs go to stderr. Pass `-v` for debug output.
 
 The proxy does not keep a separate protocol version list. UE accepts or rejects the client's selected version.
 

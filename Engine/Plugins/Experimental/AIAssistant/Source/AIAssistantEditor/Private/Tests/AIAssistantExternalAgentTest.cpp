@@ -2,6 +2,7 @@
 
 #include "AIAssistantExternalAgent.h"
 
+#include "Containers/Map.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/AutomationTest.h"
@@ -10,11 +11,13 @@
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UnrealType.h"
 
 #if !PLATFORM_WINDOWS
 #include <sys/stat.h>
 #endif
 
+#include "AIAssistantCurrentConfig.h"
 #include "AIAssistantTestFlags.h"
 #include "AIAssistantToolset.h"
 
@@ -24,6 +27,14 @@ namespace AIAssistantExternalAgentTest
 {
 	using UE::AIAssistant::FExternalAgentEnvironment;
 	using UE::AIAssistant::FExternalAgentLaunch;
+
+	// The spelling the editor approves and runs for a program path.
+	FString SpellingOnDisk(const FString& Program)
+	{
+		FString OnDisk = IFileManager::Get().GetFilenameOnDisk(*Program);
+		FPaths::MakePlatformFilename(OnDisk);
+		return OnDisk;
+	}
 
 	// A directory of empty files under the automation transient directory, deleted on destruction.
 	class FScopedProgramDirectory
@@ -53,7 +64,7 @@ namespace AIAssistantExternalAgentTest
 #else
 			(void)bExecutable;
 #endif
-			return Path;
+			return SpellingOnDisk(Path);
 		}
 
 		const FString Directory;
@@ -62,7 +73,13 @@ namespace AIAssistantExternalAgentTest
 	// A full path on this platform for a program that the fake environment reports as found.
 	FString FakeProgram(const FString& RelativePath)
 	{
-		return FPaths::Combine(FPaths::ConvertRelativePathToFull(FPaths::EngineDir()), TEXT("FakeAgents"), RelativePath);
+		return SpellingOnDisk(FPaths::Combine(FPaths::ConvertRelativePathToFull(FPaths::EngineDir()), TEXT("FakeAgents"), RelativePath));
+	}
+
+	// The approval detail without the line breaks it adds after path separators.
+	FString WithoutPathBreaks(const FText& Detail)
+	{
+		return Detail.ToString().Replace(TEXT("\u200B"), TEXT(""));
 	}
 
 	FString FakeProjectDirectory()
@@ -209,13 +226,23 @@ void FAIAssistantExternalAgentTest::Define()
 
 	Describe(TEXT("GetExternalAgentApprovalDetail"), [this]() -> void
 	{
+		It(TEXT("Lets a long path wrap after each separator, but not inside an escape"), [this]() -> void
+		{
+			const FExternalAgentLaunch Agent{
+				TEXT("C:\\Users\\a.b\\npm\\opencode.cmd"), {TEXT("--dir=C:/P/x"), TEXT("\\u{41}"), TEXT("a\\\"b"), TEXT("end\\")}};
+			TestEqual(
+				TEXT("Detail"), GetExternalAgentApprovalDetail(Agent, TEXT("C:/P/")).ToString(),
+				TEXT("C:\\\u200BUsers\\\u200Ba.b\\\u200Bnpm\\\u200Bopencode.cmd --dir=C:/\u200BP/\u200Bx \\\\u{41} &quot;a\\\\\\&quot;b&quot; end\\\n\nProject: C:/P/\n\n")
+				TEXT("The assistant page controls the agent, including the tools it starts."));
+		});
+
 		It(TEXT("Shows hidden characters as escapes, quotes whitespace and escapes markup"), [this]() -> void
 		{
 			const FExternalAgentLaunch Agent{
 				TEXT("C:/Program Files/tool.exe"),
 				{TEXT("a\tb"), TEXT("x\ny"), TEXT("safe\u202Etxt.exe"), TEXT("\u2066l\u3164\uFE0Fr"), TEXT("say \"hi\""), TEXT("<b/>")}};
 			TestEqual(
-				TEXT("Detail"), GetExternalAgentApprovalDetail(Agent, TEXT("C:/A&B/")).ToString(),
+				TEXT("Detail"), WithoutPathBreaks(GetExternalAgentApprovalDetail(Agent, TEXT("C:/A&B/"))),
 				TEXT("&quot;C:/Program Files/tool.exe&quot; &quot;a\\u{9}b&quot; &quot;x\\u{A}y&quot; safe\\u{202E}txt.exe \\u{2066}l\\u{3164}\\u{FE0F}r ")
 				TEXT("&quot;say \\&quot;hi\\&quot;&quot; &lt;b/&gt;\n\nProject: C:/A&amp;B/\n\n")
 				TEXT("The assistant page controls the agent, including the tools it starts."));
@@ -227,7 +254,7 @@ void FAIAssistantExternalAgentTest::Define()
 				TEXT("C:\\Tools\\unreal\\agent.exe"),
 				{TEXT("\\u{FE0F}"), TEXT("\uFE0F"), TEXT("a\\\"b"), TEXT("c\\\\d"), TEXT("e\\\u3164"), TEXT("end\\")}};
 			TestEqual(
-				TEXT("Detail"), GetExternalAgentApprovalDetail(Agent, TEXT("C:/P/")).ToString(),
+				TEXT("Detail"), WithoutPathBreaks(GetExternalAgentApprovalDetail(Agent, TEXT("C:/P/"))),
 				TEXT("C:\\Tools\\unreal\\agent.exe \\\\u{FE0F} \\u{FE0F} &quot;a\\\\\\&quot;b&quot; c\\\\\\d e\\\\\\u{3164} end\\\n\nProject: C:/P/\n\n")
 				TEXT("The assistant page controls the agent, including the tools it starts."));
 		});
@@ -239,7 +266,7 @@ void FAIAssistantExternalAgentTest::Define()
 				{TEXT("\u05D0"), TEXT("10"), TEXT("\u0661 \u0662"), TEXT("a\u00A0\u2007\u202Fb c"), TEXT("x\U000E0041y"),
 					TEXT("\u034F\uFE00\uFFF8\u2065"), TEXT("dir with space\\")}};
 			TestEqual(
-				TEXT("Detail"), GetExternalAgentApprovalDetail(Agent, TEXT("C:/P/")).ToString(),
+				TEXT("Detail"), WithoutPathBreaks(GetExternalAgentApprovalDetail(Agent, TEXT("C:/P/"))),
 				TEXT("C:\\\\\\u{627}\\\\\\u{628}\\agent.exe \\u{5D0} 10 &quot;\\u{661} \\u{662}&quot; &quot;a\\u{A0}\\u{2007}\\u{202F}b c&quot; ")
 				TEXT("x\\u{DB40}\\u{DC41}y \\u{34F}\\u{FE00}\\u{FFF8}\\u{2065} &quot;dir with space\\\\&quot;\n\nProject: C:/P/\n\n")
 				TEXT("The assistant page controls the agent, including the tools it starts."));
@@ -319,7 +346,7 @@ void FAIAssistantExternalAgentTest::Define()
 			const FScopedProgramDirectory Programs;
 			FFakeEnvironment Fake;
 			AddExpectedMessage(TEXT("could not be found. Install it"), EAutomationExpectedMessageFlags::Contains, 1);
-			AddExpectedMessage(TEXT("missing.exe\" does not exist."), EAutomationExpectedMessageFlags::Contains, 1);
+			AddExpectedMessage(TEXT(" does not exist."), EAutomationExpectedMessageFlags::Contains, 1);
 
 			Settings->ExternalAgent = EAIAssistantExternalAgent::Codex;
 			TestEqual(TEXT("Preset"), DescribeAgent(FindApprovedExternalAgent(*Settings, Fake.Make())), TEXT("unset"));
@@ -405,8 +432,31 @@ void FAIAssistantExternalAgentTest::Define()
 				TestEqual(TEXT("Agent"), DescribeAgent(FindApprovedExternalAgent(*Settings, Fake.Make())), TEXT("unset"));
 				if (TestEqual(Path, Fake.Requests.Num(), 1))
 				{
-					TestEqual(TEXT("Requested program"), Fake.Requests[0].Key.Command, FString(Path));
+					TestEqual(TEXT("Requested program"), Fake.Requests[0].Key.Command, SpellingOnDisk(Path));
 				}
+			}
+		});
+
+		It(TEXT("Asks once for a program however the settings spell its path"), [this]() -> void
+		{
+			const FScopedProgramDirectory Programs;
+			const FString Program = Programs.Add(TEXT("Agent.cmd"));
+			FFakeEnvironment Fake;
+			Fake.Programs.Add(TEXT("agent"), FPaths::Combine(Programs.Directory, TEXT("AGENT.CMD")));
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Cursor;
+			Settings->CustomAgentArguments = {TEXT("acp")};
+			FString Typed = Program.ToLower();
+			Typed.ReplaceCharInline(TEXT('/'), TEXT('\\'));
+
+			(void)FindApprovedExternalAgent(*Settings, Fake.Make());
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Custom;
+			Settings->CustomAgentCommand = Typed;
+			(void)FindApprovedExternalAgent(*Settings, Fake.Make());
+
+			if (TestEqual(TEXT("Requests"), Fake.Requests.Num(), 2))
+			{
+				TestEqual(TEXT("Requested program"), Fake.Requests[0].Key.Command, SpellingOnDisk(Program));
+				TestEqual(TEXT("Same key"), Fake.Requests[1].Value, Fake.Requests[0].Value);
 			}
 		});
 #else
@@ -424,14 +474,147 @@ void FAIAssistantExternalAgentTest::Define()
 #endif
 	});
 
+	Describe(TEXT("DescribeExternalAgentStatus"), [this]() -> void
+	{
+		It(TEXT("Reports off while the setting is off"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			Settings->bUseExternalAgent = false;
+			TestEqual(TEXT("Status"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()), TEXT("Off."));
+		});
+
+		It(TEXT("Names the configuration file whose agent makes the panel ignore the settings"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			Settings->bUseExternalAgent = false;
+			TestEqual(
+				TEXT("Status"), DescribeExternalAgentStatus(*Settings, Fake.Make(), TEXT("C:/Config/AIAssistant.json")),
+				TEXT("C:/Config/AIAssistant.json names an agent, so the assistant panel ignores these settings."));
+		});
+
+		It(TEXT("Asks for the program of a Custom agent without one"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Custom;
+			TestEqual(
+				TEXT("Status"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()),
+				TEXT("Enter the program for the Custom agent."));
+		});
+
+		It(TEXT("Explains why a Custom command is refused"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Custom;
+			Settings->CustomAgentCommand = TEXT("bin/agent");
+			TestEqual(
+				TEXT("Status"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()),
+				TEXT("bin/agent is a relative path, which depends on the editor's working directory. Give a full path, or a program name found on PATH."));
+		});
+
+		It(TEXT("Explains that a Custom full path does not exist"), [this]() -> void
+		{
+			const FScopedProgramDirectory Programs;
+			FFakeEnvironment Fake;
+			const FString Program = FPaths::Combine(Programs.Directory, TEXT("missing.exe"));
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Custom;
+			Settings->CustomAgentCommand = Program;
+			const FString ShownProgram = Program.Contains(TEXT(" ")) ? TEXT("\"") + Program + TEXT("\"") : Program;
+			TestEqual(
+				TEXT("Status"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()),
+				ShownProgram + TEXT(" does not exist."));
+		});
+
+		It(TEXT("Shows a missing Custom command with escapes and asks for its full path"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Custom;
+			Settings->CustomAgentCommand = TEXT("tool\u202Eexe");
+			TestEqual(
+				TEXT("Status"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()),
+				TEXT("Could not find tool\\u{202E}exe on PATH. Give its full path, or install it and restart the editor."));
+		});
+
+		It(TEXT("Tells how to install each missing preset"), [this]() -> void
+		{
+			const TPair<EAIAssistantExternalAgent, const TCHAR*> Cases[] = {
+				{EAIAssistantExternalAgent::ClaudeCode, TEXT("Could not find claude-agent-acp. Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor.")},
+				{EAIAssistantExternalAgent::Codex, TEXT("Could not find codex-acp. Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor.")},
+				{EAIAssistantExternalAgent::Cursor, TEXT("Could not find agent. Install the Cursor CLI, then restart the editor.")},
+				{EAIAssistantExternalAgent::OpenCode, TEXT("Could not find opencode. Install the OpenCode CLI, then restart the editor.")}};
+			for (const TPair<EAIAssistantExternalAgent, const TCHAR*>& Case : Cases)
+			{
+				FFakeEnvironment Fake;
+				Settings->ExternalAgent = Case.Key;
+				TestEqual(Case.Value, DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()), Case.Value);
+			}
+		});
+
+		It(TEXT("Shows the full command line before and after approval"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			const FExternalAgentLaunch Agent{FakeProgram(TEXT("Program Files/agent.exe")), {TEXT("acp")}};
+			Fake.Programs.Add(TEXT("agent"), Agent.Command);
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Cursor;
+			const FString Quoted = TEXT("\"") + Agent.Command + TEXT("\" acp");
+			TestEqual(
+				TEXT("Before"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()),
+				TEXT("Asks to run ") + Quoted + TEXT(" when the assistant panel opens."));
+
+			Fake.ApprovedKeys.Add(Key(Agent));
+			TestEqual(TEXT("After"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()), TEXT("Runs ") + Quoted + TEXT("."));
+			TestEqual(TEXT("Requests"), Fake.Requests.Num(), 0);
+		});
+
+		It(TEXT("Shows characters that could hide or reorder the command line as escapes"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			const FString Program = FakeProgram(TEXT("tool.exe"));
+			Fake.Programs.Add(TEXT("tool"), Program);
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Custom;
+			Settings->CustomAgentCommand = TEXT("tool");
+			Settings->CustomAgentArguments = {TEXT("a\tb"), TEXT("x\ny"), TEXT("safe\u202Etxt.exe"), TEXT("say \"hi\"")};
+			const FString ShownProgram = Program.Contains(TEXT(" ")) ? TEXT("\"") + Program + TEXT("\"") : Program;
+			TestEqual(
+				TEXT("Status"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()),
+				TEXT("Asks to run ") + ShownProgram
+					+ TEXT(" \"a\\u{9}b\" \"x\\u{A}y\" safe\\u{202E}txt.exe \"say \\\"hi\\\"\" when the assistant panel opens."));
+		});
+
+		It(TEXT("Keeps the status out of the config file and away from editing"), [this]() -> void
+		{
+			const FProperty* Status = FindFProperty<FProperty>(
+				UAIAssistantContextUser::StaticClass(), GET_MEMBER_NAME_CHECKED(UAIAssistantContextUser, ExternalAgentStatus));
+			if (TestNotNull(TEXT("Property"), Status))
+			{
+				TestTrue(TEXT("Transient and read-only"), Status->HasAllPropertyFlags(CPF_Transient | CPF_EditConst));
+				TestFalse(TEXT("Config"), Status->HasAnyPropertyFlags(CPF_Config));
+			}
+		});
+
+		It(TEXT("Refreshes after any change, including undo, which names no property"), [this]() -> void
+		{
+			Settings->bUseExternalAgent = false;
+			Settings->ExternalAgentStatus = TEXT("stale");
+			FPropertyChangedEvent Event(nullptr);
+			Settings->PostEditChangeProperty(Event);
+			const FString AgentConfigFile = FindAgentConfigFile();
+			TestEqual(
+				TEXT("Status"), Settings->ExternalAgentStatus,
+				AgentConfigFile.IsEmpty()
+					? FString(TEXT("Off."))
+					: DescribeExternalAgentStatus(*Settings, FExternalAgentEnvironment(), AgentConfigFile));
+		});
+	});
+
 	Describe(TEXT("FindProgramOnPath"), [this]() -> void
 	{
 		It(TEXT("Finds the program in the first absolute PATH directory that has it, quoted or not"), [this]() -> void
 		{
 			const FScopedProgramDirectory First;
 			const FScopedProgramDirectory Second;
-			const FString Expected = First.Add(TEXT("agent.exe"));
+			First.Add(TEXT("agent.exe"));
 			Second.Add(TEXT("agent.exe"));
+			const FString Expected = FPaths::Combine(First.Directory, TEXT("agent.exe"));
 			const FString Delimiter = FPlatformMisc::GetPathVarDelimiter();
 			const FString Path = FString::Join(TArray<FString>{TEXT("relative/dir"), TEXT(""), TEXT("\"") + First.Directory + TEXT("\""), Second.Directory}, *Delimiter);
 
@@ -477,71 +660,132 @@ void FAIAssistantExternalAgentTest::Define()
 
 	Describe(TEXT("TurnOffDeclinedExternalAgent"), [this]() -> void
 	{
-		It(TEXT("Turns the mode off and keeps the agent choice while the settings select the declined agent"), [this]() -> void
+		It(TEXT("Turns the mode off and keeps the agent choice while the settings resolve to the declined command line"), [this]() -> void
 		{
-			const TOptional<FExternalAgentLaunch> Declined = GetSelectedExternalAgent(*Settings);
+			FFakeEnvironment Fake;
+			const FExternalAgentLaunch Declined{FakeProgram(TEXT("claude-agent-acp.cmd")), {}};
+			Fake.Programs.Add(TEXT("claude-agent-acp"), Declined.Command);
 
-			TestTrue(TEXT("Changed"), TurnOffDeclinedExternalAgent(*Settings, Declined));
+			TestTrue(TEXT("Changed"), TurnOffDeclinedExternalAgent(*Settings, Key(Declined), Fake.Make()));
 			TestFalse(TEXT("Uses an external agent"), Settings->bUseExternalAgent);
 			TestEqual(TEXT("Agent"), Settings->ExternalAgent, EAIAssistantExternalAgent::ClaudeCode);
 		});
 
+		It(TEXT("Turns the mode off when the settings spell the declined command line another way"), [this]() -> void
+		{
+			const FScopedProgramDirectory Programs;
+			const FExternalAgentLaunch Declined{Programs.Add(TEXT("claude-agent-acp.exe")), {}};
+			FFakeEnvironment Fake;
+			Fake.Programs.Add(TEXT("claude-agent-acp"), Declined.Command);
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Custom;
+			Settings->CustomAgentCommand = Declined.Command;
+
+			TestTrue(TEXT("Changed"), TurnOffDeclinedExternalAgent(*Settings, Key(Declined), Fake.Make()));
+			TestFalse(TEXT("Uses an external agent"), Settings->bUseExternalAgent);
+		});
+
 		It(TEXT("Reports the change to the settings' listeners"), [this]() -> void
 		{
-			const TOptional<FExternalAgentLaunch> Declined = GetSelectedExternalAgent(*Settings);
+			FFakeEnvironment Fake;
+			const FExternalAgentLaunch Declined{FakeProgram(TEXT("claude-agent-acp.cmd")), {}};
+			Fake.Programs.Add(TEXT("claude-agent-acp"), Declined.Command);
 			FName ChangedProperty;
 			Settings->OnSettingChanged().AddLambda([&ChangedProperty](UObject*, FPropertyChangedEvent& Event) -> void
 			{
 				ChangedProperty = Event.GetPropertyName();
 			});
 
-			(void)TurnOffDeclinedExternalAgent(*Settings, Declined);
+			(void)TurnOffDeclinedExternalAgent(*Settings, Key(Declined), Fake.Make());
 
 			TestEqual(TEXT("Changed property"), ChangedProperty, GET_MEMBER_NAME_CHECKED(UAIAssistantContextUser, bUseExternalAgent));
 		});
 
 		It(TEXT("Leaves the settings alone after the user selected another agent"), [this]() -> void
 		{
-			const TOptional<FExternalAgentLaunch> Declined = GetSelectedExternalAgent(*Settings);
+			FFakeEnvironment Fake;
+			const FExternalAgentLaunch Declined{FakeProgram(TEXT("claude-agent-acp.cmd")), {}};
+			Fake.Programs.Add(TEXT("claude-agent-acp"), Declined.Command);
+			Fake.Programs.Add(TEXT("codex-acp"), FakeProgram(TEXT("codex-acp.cmd")));
 			Settings->ExternalAgent = EAIAssistantExternalAgent::Codex;
 
-			TestFalse(TEXT("Changed"), TurnOffDeclinedExternalAgent(*Settings, Declined));
+			TestFalse(TEXT("Changed"), TurnOffDeclinedExternalAgent(*Settings, Key(Declined), Fake.Make()));
 			TestTrue(TEXT("Uses an external agent"), Settings->bUseExternalAgent);
 		});
 
 		It(TEXT("Leaves the settings alone after the user turned the mode off"), [this]() -> void
 		{
-			const TOptional<FExternalAgentLaunch> Declined = GetSelectedExternalAgent(*Settings);
+			FFakeEnvironment Fake;
+			const FExternalAgentLaunch Declined{FakeProgram(TEXT("claude-agent-acp.cmd")), {}};
+			Fake.Programs.Add(TEXT("claude-agent-acp"), Declined.Command);
 			Settings->bUseExternalAgent = false;
 
-			TestFalse(TEXT("Changed"), TurnOffDeclinedExternalAgent(*Settings, Declined));
+			TestFalse(TEXT("Changed"), TurnOffDeclinedExternalAgent(*Settings, Key(Declined), Fake.Make()));
 		});
 	});
 
 	Describe(TEXT("FExternalAgentApprovalRequests"), [this]() -> void
 	{
-		const FExternalAgentLaunch AgentA{TEXT("C:/a.exe"), {TEXT("acp")}};
-		const FExternalAgentLaunch AgentB{TEXT("C:/b.exe"), {TEXT("acp")}};
-
-		It(TEXT("Holds only the selection whose request is pending"), [this, AgentA, AgentB]() -> void
+		It(TEXT("Counts a request as pending for any selection that resolves to its command line"), [this]() -> void
 		{
+			const FScopedProgramDirectory Programs;
+			const FExternalAgentLaunch Requested{Programs.Add(TEXT("agent.exe")), {TEXT("acp")}};
+			FFakeEnvironment Fake;
+			Fake.Programs.Add(TEXT("agent"), Requested.Command);
 			FExternalAgentApprovalRequests Requests;
-			Requests.Add(TEXT("key-a"), AgentA);
+			Requests.Add(Key(Requested));
 
-			TestTrue(TEXT("Contains"), Requests.Contains(TEXT("key-a")));
-			TestTrue(TEXT("Same selection"), Requests.IsPendingFor(AgentA));
-			TestFalse(TEXT("Other selection"), Requests.IsPendingFor(AgentB));
-			TestFalse(TEXT("Mode off"), Requests.IsPendingFor(TOptional<FExternalAgentLaunch>()));
+			TestTrue(TEXT("Contains"), Requests.Contains(Key(Requested)));
+			TestTrue(TEXT("Name on PATH"), Requests.IsPendingFor(FExternalAgentLaunch{TEXT("agent"), {TEXT("acp")}}, Fake.Make()));
+			TestTrue(TEXT("Full path"), Requests.IsPendingFor(Requested, Fake.Make()));
+			TestFalse(TEXT("Other arguments"), Requests.IsPendingFor(FExternalAgentLaunch{TEXT("agent"), {TEXT("serve")}}, Fake.Make()));
+			TestFalse(TEXT("Mode off"), Requests.IsPendingFor(TOptional<FExternalAgentLaunch>(), Fake.Make()));
 		});
 
-		It(TEXT("Releases the selection once its request is answered"), [this, AgentA]() -> void
+		It(TEXT("Dismisses and forgets the requests for other command lines"), [this]() -> void
 		{
+			FFakeEnvironment Fake;
+			const FExternalAgentLaunch AgentA{FakeProgram(TEXT("a.exe")), {TEXT("acp")}};
+			const FExternalAgentLaunch AgentB{FakeProgram(TEXT("b.exe")), {TEXT("acp")}};
+			Fake.Programs.Add(TEXT("a"), AgentA.Command);
+			int32 DismissedA = 0;
+			int32 DismissedB = 0;
 			FExternalAgentApprovalRequests Requests;
-			Requests.Add(TEXT("key-a"), AgentA);
-			Requests.Remove(TEXT("key-a"));
+			Requests.Add(Key(AgentA), [&DismissedA]() -> void { ++DismissedA; });
+			Requests.Add(Key(AgentB), [&DismissedB]() -> void { ++DismissedB; });
 
-			TestFalse(TEXT("Contains"), Requests.Contains(TEXT("key-a")));
-			TestFalse(TEXT("Pending"), Requests.IsPendingFor(AgentA));
+			Requests.DismissOthers(FExternalAgentLaunch{TEXT("a"), {TEXT("acp")}}, Fake.Make());
+
+			TestEqual(TEXT("Dismissed selected"), DismissedA, 0);
+			TestEqual(TEXT("Dismissed other"), DismissedB, 1);
+			TestTrue(TEXT("Keeps selected"), Requests.Contains(Key(AgentA)));
+			TestFalse(TEXT("Keeps other"), Requests.Contains(Key(AgentB)));
+		});
+
+		It(TEXT("Dismisses every request once the mode is off"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			const FExternalAgentLaunch AgentA{FakeProgram(TEXT("a.exe")), {TEXT("acp")}};
+			int32 Dismissed = 0;
+			FExternalAgentApprovalRequests Requests;
+			Requests.Add(Key(AgentA), [&Dismissed]() -> void { ++Dismissed; });
+
+			Requests.DismissOthers(TOptional<FExternalAgentLaunch>(), Fake.Make());
+
+			TestEqual(TEXT("Dismissed"), Dismissed, 1);
+			TestFalse(TEXT("Contains"), Requests.Contains(Key(AgentA)));
+		});
+
+		It(TEXT("Releases the command line once its request is answered"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			const FExternalAgentLaunch Requested{FakeProgram(TEXT("agent.exe")), {TEXT("acp")}};
+			Fake.Programs.Add(TEXT("agent"), Requested.Command);
+			FExternalAgentApprovalRequests Requests;
+			Requests.Add(Key(Requested));
+			Requests.Remove(Key(Requested));
+
+			TestFalse(TEXT("Contains"), Requests.Contains(Key(Requested)));
+			TestFalse(TEXT("Pending"), Requests.IsPendingFor(FExternalAgentLaunch{TEXT("agent"), {TEXT("acp")}}, Fake.Make()));
 		});
 	});
 
