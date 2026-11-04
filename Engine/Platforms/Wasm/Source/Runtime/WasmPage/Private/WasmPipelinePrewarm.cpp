@@ -45,6 +45,7 @@
 
 #if PLATFORM_WASM
 
+#include "WasmPageBridge.h"
 #include "WebGPUPipelinePrewarm.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWasmPipelines, Log, All);
@@ -58,6 +59,14 @@ namespace UE::WasmPage::PipelinePrewarm
 		TEXT("1 (default): at the end of engine init, compile the pipelines of the running tier's staged list ")
 		TEXT("(<Project>/Content/PipelinePrewarm-<shader format>.jsonl) before their first draw. 0: no prewarm (set it on the command line: ")
 		TEXT("-ini:Engine:[ConsoleVariables]:Wasm.PipelinePrewarm=0)"));
+
+	static int32 GPrewarmSplit = 1;
+	static FAutoConsoleVariableRef CVarPrewarmSplit(
+		TEXT("Wasm.PipelinePrewarmSplit"),
+		GPrewarmSplit,
+		TEXT("1 (default): the pipelines after a list's {\"after\":\"ready\"} line (pipeline_list.py puts the pipelines first made after ")
+		TEXT("the recording's ready signal there) are queued at the game's ready signal, so they do not compete with the start-up ")
+		TEXT("pipelines for the browser's compile threads. 0: the whole list is queued at the end of engine init"));
 
 	static int32 GPrewarmPSOCache = 1;
 	static FAutoConsoleVariableRef CVarPrewarmPSOCache(
@@ -480,6 +489,14 @@ namespace UE::WasmPage::PipelinePrewarm
 	/** Set when PSO cache entries were queued: the statistics are logged once more later, with how many a draw has used */
 	static std::atomic<bool> GPSOCacheQueued{false};
 	static double GPSOStatsAt = 0.0;   // game thread
+	static int32 GFramesSinceQueued = 0;   // game thread
+	/** The list's lines after its {"after":"ready"} line, queued at the ready signal (Wasm.PipelinePrewarmSplit); game thread */
+	static TArray<FString> GAfterReady;
+	static double GListStartSeconds = 0.0;
+	/** Render thread, across the start-up and after-ready parts: the keys queued so far (a PSO cache entry the list holds is
+	 *  left to the list) and the pipelines -WasmPipelineListToPSOCache exports (written once, with the last part) */
+	static TSet<uint32> GQueuedKeys;
+	static TSet<FPipelineCacheFileFormatPSO> GExported;
 
 	static void PreloadShaderHash(const FShaderHash& Hash, FReplay& Replay, TSet<FShaderHash>& Seen)
 	{
@@ -552,28 +569,18 @@ namespace UE::WasmPage::PipelinePrewarm
 		}
 	}
 
-	/** End of engine init (the shader library is open, the startup map not loaded yet): read the running tier's list and
-	 *  start reading its shaders */
-	static void Replay()
+	static bool IsAfterReadyLine(const FString& Text)
 	{
-		if (GPrewarm == 0 || FParse::Param(FCommandLine::Get(), TEXT("WebGPUPipelineRecord")))
-		{
-			return;   // a recording run starts cold, so that it records every pipeline
-		}
-		TUniquePtr<FReplay> Replay = MakeUnique<FReplay>();
-		Replay->ShaderFormat = ShaderFormatName();
-		Replay->StartSeconds = FPlatformTime::Seconds();
-		const FString Path = ListPath(Replay->ShaderFormat);
-		TArray<FString> Texts;
-		if (GPrewarmPSOCache != 2 && !FFileHelper::LoadFileToStringArray(Texts, *Path))
-		{
-			UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: no list for %s (%s)"), *Replay->ShaderFormat, *Path);
-		}
-		TSet<FShaderHash> Seen;
+		return Text.Contains(TEXT("\"after\":\"ready\""));
+	}
+
+	/** Parses the list's lines into the replay and starts reading their shaders */
+	static void AddListLines(const TArray<FString>& Texts, FReplay& Replay, TSet<FShaderHash>& Seen)
+	{
 		for (const FString& Text : Texts)
 		{
 			TSharedPtr<FJsonObject> Line;
-			if (Text.IsEmpty() || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Line) || !Line.IsValid())
+			if (Text.IsEmpty() || IsAfterReadyLine(Text) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Line) || !Line.IsValid())
 			{
 				continue;
 			}
@@ -581,38 +588,32 @@ namespace UE::WasmPage::PipelinePrewarm
 			FString Levers;
 			if (Line->TryGetStringField(TEXT("levers"), Levers) && !Levers.IsEmpty())
 			{
-				++Replay->OtherLevers;
+				++Replay.OtherLevers;
 				continue;
 			}
-			PreloadHash(Line->GetStringField(Line->HasField(TEXT("cs")) ? TEXT("cs") : TEXT("vs")), *Replay, Seen);
+			PreloadHash(Line->GetStringField(Line->HasField(TEXT("cs")) ? TEXT("cs") : TEXT("vs")), Replay, Seen);
 			if (!Line->HasField(TEXT("cs")))
 			{
-				PreloadHash(Line->GetStringField(TEXT("ps")), *Replay, Seen);
+				PreloadHash(Line->GetStringField(TEXT("ps")), Replay, Seen);
 			}
-			Replay->Lines.Add(MoveTemp(Line));
+			Replay.Lines.Add(MoveTemp(Line));
 		}
-		if (GPrewarmPSOCache != 0)
-		{
-			LoadPSOCaches(*Replay, Seen);
-		}
-		if (Replay->Lines.Num() == 0 && Replay->PSOs.Num() == 0)
-		{
-			return;
-		}
-		UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %d pipelines in the list, %d shaders preloading"),
-			*Replay->ShaderFormat, Replay->Lines.Num(), Replay->Preloaded.Num());
-		if (GPrewarmPSOCache != 0)
-		{
-			UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %d PSO cache entries in %d files"),
-				*Replay->ShaderFormat, Replay->PSOs.Num(), Replay->PSOFiles);
-		}
+	}
+
+	/** Has the render thread queue the replay's pipelines. Part ("start-up" or "after-ready") names them in the log; bLast: no
+	 *  part follows, so the -WasmPipelineListToPSOCache export is written now */
+	static void QueueReplay(TUniquePtr<FReplay> Replay, const TCHAR* Part, bool bLast)
+	{
+		GFramesSinceQueued = 0;
 		// Built on the render thread right away: the startup map loads on the game thread next, with no frame in between, so
 		// the render thread waits for the shader reads while the game thread loads the map, and the browser compiles the
 		// pipelines during the load
-		ENQUEUE_RENDER_COMMAND(WasmPipelinePrewarm)([Replay = MoveTemp(Replay)](FRHICommandListImmediate&)
+		ENQUEUE_RENDER_COMMAND(WasmPipelinePrewarm)([Replay = MoveTemp(Replay), Part, bLast](FRHICommandListImmediate&)
 		{
 			const double Start = FPlatformTime::Seconds();
 			FCounts Counts;
+			Counts.Keys = MoveTemp(GQueuedKeys);
+			Counts.Exported = MoveTemp(GExported);
 			for (const TSharedPtr<FJsonObject>& Line : Replay->Lines)
 			{
 				if (Line->HasField(TEXT("cs")))
@@ -628,7 +629,7 @@ namespace UE::WasmPage::PipelinePrewarm
 			{
 				PrewarmFromPSOCache(PSO, Counts);
 			}
-			if (Counts.Exported.Num() > 0)
+			if (bLast && Counts.Exported.Num() > 0)
 			{
 				// <Project>/Saved/PipelineCaches/<Project>_<shader format>.list.upipelinecache: staged in Content/PipelineCaches/<platform>/
 				// it is read as a PSO cache; ShaderPipelineCacheTools expands it with the cook's stable keys into a .spc
@@ -637,13 +638,18 @@ namespace UE::WasmPage::PipelinePrewarm
 				UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %d of the list's render pipelines written as a PSO cache to %s%s"),
 					Counts.Exported.Num(), *Out, bSaved ? TEXT("") : TEXT(" (failed)"));
 			}
+			GQueuedKeys = MoveTemp(Counts.Keys);
+			if (!bLast)
+			{
+				GExported = MoveTemp(Counts.Exported);
+			}
 			// The pipelines hold their shaders now; the library keeps them as long as something does
 			for (const FShaderHash& Hash : Replay->Preloaded)
 			{
 				FShaderCodeLibrary::ReleasePreloadedShader(Hash);
 			}
-			UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %d render and %d compute pipelines queued in %.1f ms, %.2f s after engine init (%d shaders not in this build, %d unusable lines, %d lines under other levers)"),
-				*Replay->ShaderFormat, Counts.Render, Counts.Compute, (FPlatformTime::Seconds() - Start) * 1000.0, FPlatformTime::Seconds() - Replay->StartSeconds,
+			UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %d render and %d compute %s pipelines queued in %.1f ms, %.2f s after engine init (%d shaders not in this build, %d unusable lines, %d lines under other levers)"),
+				*Replay->ShaderFormat, Counts.Render, Counts.Compute, Part, (FPlatformTime::Seconds() - Start) * 1000.0, FPlatformTime::Seconds() - Replay->StartSeconds,
 				Counts.MissingShader, Counts.Unusable, Replay->OtherLevers);
 			if (Replay->PSOs.Num() > 0)
 			{
@@ -655,12 +661,82 @@ namespace UE::WasmPage::PipelinePrewarm
 		});
 	}
 
+	/** End of engine init (the shader library is open, the startup map not loaded yet): read the running tier's list and
+	 *  queue its start-up part, and the PSO cache unless the list has an after-ready part (then the PSO cache goes with that) */
+	static void Replay()
+	{
+		if (GPrewarm == 0 || FParse::Param(FCommandLine::Get(), TEXT("WebGPUPipelineRecord")))
+		{
+			return;   // a recording run starts cold, so that it records every pipeline
+		}
+		TUniquePtr<FReplay> Replay = MakeUnique<FReplay>();
+		Replay->ShaderFormat = ShaderFormatName();
+		Replay->StartSeconds = GListStartSeconds = FPlatformTime::Seconds();
+		const FString Path = ListPath(Replay->ShaderFormat);
+		TArray<FString> Texts;
+		if (GPrewarmPSOCache != 2 && !FFileHelper::LoadFileToStringArray(Texts, *Path))
+		{
+			UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: no list for %s (%s)"), *Replay->ShaderFormat, *Path);
+		}
+		const int32 Split = GPrewarmSplit != 0 ? Texts.IndexOfByPredicate(&IsAfterReadyLine) : INDEX_NONE;
+		if (Split != INDEX_NONE)
+		{
+			GAfterReady.Append(Texts.GetData() + Split + 1, Texts.Num() - Split - 1);
+			Texts.SetNum(Split);
+		}
+		TSet<FShaderHash> Seen;
+		AddListLines(Texts, *Replay, Seen);
+		// With a split, the PSO cache's entries are queued after the list's after-ready part: queued here, any of them that the
+		// after-ready part holds would compile twice (once with unbound layouts) and compete with the start-up pipelines
+		const bool bLast = GAfterReady.Num() == 0;
+		if (GPrewarmPSOCache != 0 && bLast)
+		{
+			LoadPSOCaches(*Replay, Seen);
+		}
+		if (Replay->Lines.Num() == 0 && Replay->PSOs.Num() == 0)
+		{
+			return;
+		}
+		UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %d start-up pipelines in the list (%d more at the ready signal), %d shaders preloading"),
+			*Replay->ShaderFormat, Replay->Lines.Num(), GAfterReady.Num(), Replay->Preloaded.Num());
+		if (GPrewarmPSOCache != 0 && bLast)
+		{
+			UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %d PSO cache entries in %d files"),
+				*Replay->ShaderFormat, Replay->PSOs.Num(), Replay->PSOFiles);
+		}
+		QueueReplay(MoveTemp(Replay), TEXT("start-up"), bLast);
+	}
+
+	/** Game thread, at the ready signal: the list's after-ready part */
+	static void QueueAfterReady()
+	{
+		TUniquePtr<FReplay> Replay = MakeUnique<FReplay>();
+		Replay->ShaderFormat = ShaderFormatName();
+		Replay->StartSeconds = GListStartSeconds;
+		TSet<FShaderHash> Seen;
+		AddListLines(GAfterReady, *Replay, Seen);
+		GAfterReady.Empty();
+		if (GPrewarmPSOCache != 0)
+		{
+			LoadPSOCaches(*Replay, Seen);
+		}
+		UE_LOG(LogWasmPipelines, Display, TEXT("Wasm pipeline prewarm: %s: %d after-ready pipelines in the list, %d PSO cache entries in %d files, %d shaders preloading"),
+			*Replay->ShaderFormat, Replay->Lines.Num(), Replay->PSOs.Num(), Replay->PSOFiles, Replay->Preloaded.Num());
+		if (Replay->Lines.Num() > 0 || Replay->PSOs.Num() > 0)
+		{
+			QueueReplay(MoveTemp(Replay), TEXT("after-ready"), true);
+		}
+	}
+
 	/** Game thread: once the queued prewarm's render pipelines have compiled, the RHI's statistics (created, skipped and why) */
 	static void TickReplay()
 	{
 		// The RHI's executor takes the queued prewarms over the next frames: wait some before reading "nothing compiling"
-		static int32 FramesSinceQueued = 0;
-		if (GPrewarmQueued && ++FramesSinceQueued >= 60 && WebGPUPendingRenderPipelines() == 0)
+		if (GAfterReady.Num() > 0 && FWasmPageBridge::IsReady())
+		{
+			QueueAfterReady();
+		}
+		if (GPrewarmQueued && ++GFramesSinceQueued >= 60 && WebGPUPendingRenderPipelines() == 0)
 		{
 			GPrewarmQueued = false;
 			int32 Queued = 0, Created = 0, Skipped = 0;
