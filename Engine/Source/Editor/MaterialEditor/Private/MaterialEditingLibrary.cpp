@@ -43,6 +43,7 @@
 #include "Materials/MaterialExpressionComment.h"
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
+#include "Misc/App.h"
 #include "Misc/FeedbackContext.h"
 #include "RenderUtils.h"
 
@@ -471,6 +472,19 @@ namespace MaterialEditingLibraryImpl
 		return Collection;
 	}
 
+	// Raises and returns false if this editor has no renderer. Materials then never get a material resource, so
+	// their compile results would read as a clean compile. Checked explicitly rather than inferred from a missing
+	// resource, which with a renderer only means PostLoad compilation is disabled.
+	bool RequireRenderer(const UMaterialInterface* Material)
+	{
+		if (!FApp::CanEverRender())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Cannot compile material '%s': this editor has no renderer, so materials can't be compiled. Run without -nullrhi, or pass -AllowCommandletRendering to a commandlet."), *Material->GetPathName()));
+			return false;
+		}
+		return true;
+	}
+
 	// Raises and returns false if the size is unusable.
 	bool RequirePositiveSize(int32 Width, int32 Height)
 	{
@@ -780,7 +794,9 @@ void UMaterialEditingLibrary::DeleteAllMaterialExpressions(UMaterial* Material)
 {
 	if (Material)
 	{
-		for (UMaterialExpression* Expression : Material->GetExpressions())
+		// Iterate a copy: each delete removes the expression from the material's array.
+		const TArray<TObjectPtr<UMaterialExpression>> Expressions(Material->GetExpressions());
+		for (UMaterialExpression* Expression : Expressions)
 		{
 			DeleteMaterialExpression(Material, Expression);
 		}
@@ -1256,6 +1272,11 @@ TArray<FString> UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
 		return { TEXT("Cannot compile a null material.") };
 	}
 
+	if (!MaterialEditingLibraryImpl::RequireRenderer(Material))
+	{
+		return {};
+	}
+
 	RecompileMaterialInternal( { Material }, nullptr);
 
 	// Notify any open Material Editor so it refreshes its graph view
@@ -1286,6 +1307,11 @@ TArray<FString> UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
 
 TArray<UMaterialExpression*> UMaterialEditingLibrary::GetMaterialErrorExpressions(UMaterial* Material)
 {
+	if (Material && !MaterialEditingLibraryImpl::RequireRenderer(Material))
+	{
+		return {};
+	}
+
 	// Read the same resource RecompileMaterial reports errors from, so the returned expressions
 	// stay index-aligned with that call's error array.
 	if (const FMaterialResource* Resource = Material ? Material->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr)
@@ -1644,7 +1670,9 @@ void UMaterialEditingLibrary::DeleteAllMaterialExpressionsInFunction(UMaterialFu
 {
 	if (MaterialFunction)
 	{
-		for (UMaterialExpression* Expression : MaterialFunction->GetExpressions())
+		// Iterate a copy: each delete removes the expression from the function's array.
+		const TArray<TObjectPtr<UMaterialExpression>> Expressions(MaterialFunction->GetExpressions());
+		for (UMaterialExpression* Expression : Expressions)
 		{
 			DeleteMaterialExpressionInFunction(MaterialFunction, Expression);
 		}
@@ -2505,6 +2533,11 @@ TArray<FDebugShaderInfo> UMaterialEditingLibrary::ListShaders(UMaterialInterface
 FMaterialStatistics UMaterialEditingLibrary::GetStatistics(class UMaterialInterface* Material)
 {
 	FMaterialStatistics Result;
+
+	if (Material && !MaterialEditingLibraryImpl::RequireRenderer(Material))
+	{
+		return Result;
+	}
 
 	FMaterialResource* Resource = Material ? Material->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr;
 	if (Resource)

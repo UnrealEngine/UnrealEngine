@@ -338,7 +338,8 @@ public:
 	/**
 	 *	Trigger a recompile of a material. Must be performed after making changes to the graph to have changes reflected.
 	 *	Blocks until the material's shader map finishes compiling, so that errors raised by the shader compiler are
-	 *	reported alongside translation errors.
+	 *	reported alongside translation errors. Raises a script error if the editor has no renderer (-nullrhi, or a
+	 *	commandlet without -AllowCommandletRendering), since materials are never compiled there.
 	 *  @return Any compiler error messages produced during compilation. Empty if compilation succeeded.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
@@ -347,7 +348,8 @@ public:
 	/**
 	 *	Returns the expression that produced each error from the most recent RecompileMaterial call,
 	 *	index-aligned with that call's returned error array. An entry is null for a material-level
-	 *	error with no owning node. Empty when the material has no cached resource.
+	 *	error with no owning node. Empty when the material has no cached resource. Raises a script error
+	 *	if the editor has no renderer, since materials are never compiled there.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API TArray<UMaterialExpression*> GetMaterialErrorExpressions(UMaterial* Material);
@@ -751,6 +753,7 @@ public:
 	/**
 	 * Returns statistics about the given material, as last compiled. Does not recompile: call RecompileMaterial after graph edits.
 	 * Raises a script error listing the compile errors, and returns zeroed statistics, if the material failed to compile.
+	 * Also raises, and returns zeroed statistics, if the editor has no renderer, since materials are never compiled there.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API FMaterialStatistics GetStatistics(UMaterialInterface* Material);
