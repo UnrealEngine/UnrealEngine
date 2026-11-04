@@ -845,8 +845,12 @@ public:
 	RENDERCORE_API static FIoChunkId GetShaderCodeArchiveChunkId(const FString& LibraryName, FName FormatName);
 	UE_DEPRECATED(5.8, "GetShaderCodeChunkId is internal engine functionality and so is no longer publically exposed")
 	RENDERCORE_API static FIoChunkId GetShaderCodeChunkId(const FSHAHash& ShaderHash);
-	/** This function creates the archive header, including splitting shaders into groups. */
-	RENDERCORE_API static void CreateIoStoreShaderCodeArchiveHeader(const FName& Format, const FSerializedShaderArchive& SerializedShaders, FIoStoreShaderCodeArchiveHeader& OutHeader);
+	/**
+	 * This function creates the archive header, including splitting shaders into groups.
+	 * With HotShaderHashes (FShaderHash::Hash values), no group mixes shaders in the set with shaders outside it.
+	 */
+	RENDERCORE_API static void CreateIoStoreShaderCodeArchiveHeader(const FName& Format, const FSerializedShaderArchive& SerializedShaders, FIoStoreShaderCodeArchiveHeader& OutHeader,
+		const TSet<uint64>* HotShaderHashes = nullptr);
 	RENDERCORE_API static void SaveIoStoreShaderCodeArchive(const FIoStoreShaderCodeArchiveHeader& Header, FArchive& OutLibraryAr);
 	RENDERCORE_API static FIoStoreShaderCodeArchive* Create(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher);
 
@@ -989,6 +993,12 @@ protected:
 
 	/** debug visualizer - in Shipping compiles out to an empty struct with no-op functions */
 	FShaderUsageVisualizer DebugVisualizer;
+
+#if PLATFORM_WASM
+	/** Groups whose code the packager stored in a later-loaded container (ShaderCodeArchive::GetColdGroupTableChunkId); shader map
+	 *  preloads leave them out. Set once in Create. */
+	TBitArray<> ColdShaderGroups;
+#endif
 
 	static constexpr uint32 CurrentVersion = 1;
 
