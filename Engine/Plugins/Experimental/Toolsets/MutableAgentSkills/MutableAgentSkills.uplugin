@@ -7,7 +7,7 @@
 	"Category": "Mutable",
 	"EditorOnly": true,
 	"NoRedist": true,
-	"EnabledByDefault": false,
+	"EnabledByDefault": true,
 	"CanContainContent": false,
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
