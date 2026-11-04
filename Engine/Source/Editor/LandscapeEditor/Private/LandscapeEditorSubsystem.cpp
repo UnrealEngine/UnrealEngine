@@ -628,8 +628,9 @@ FName ULandscapeEditorSubsystem::CreateEditLayer(
 		// Both indices were validated above and the new layer is always last, so ReorderLayer cannot fail.
 		verify(Landscape->ReorderLayer(NewEditLayerIndex, EditLayerStackIndex));
 		NewEditLayerIndex = EditLayerStackIndex;
-		SelectEditLayerOrFallbackToDefault(Landscape, ActiveEditLayerGuid);
 	}
+
+	SelectEditLayerOrFallbackToDefault(Landscape, ActiveEditLayerGuid);
 
 	return Landscape->GetEditLayerConst(NewEditLayerIndex)->GetName();
 }
