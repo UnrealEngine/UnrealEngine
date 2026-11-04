@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
-// w161 (Docs/Plans/browser-port.md P1.1): the Emscripten SDK for Wasm. The installed version comes from
+// The Emscripten SDK for Wasm. The installed version comes from
 // <emsdk>/upstream/emscripten/emscripten-version.txt; the valid range is Engine/Platforms/Wasm/Config/Wasm_SDK.json.
-// UE 5.9 WEB-6: no machine path. The emsdk root is WASM_EMSDK_ROOT, else EMSDK, else the AutoSDK layout
+// No machine path. The emsdk root is WASM_EMSDK_ROOT, else EMSDK, else the AutoSDK layout
 // $(UE_SDKS_ROOT)/HostWin64/Wasm/<MainVersion>; when none holds an emsdk, the SDK is invalid and UBT says how to get one.
 
 using System;

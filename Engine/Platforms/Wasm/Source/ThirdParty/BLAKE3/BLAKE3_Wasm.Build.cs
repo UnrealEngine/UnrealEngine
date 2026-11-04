@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.3): BLAKE3 1.3.1, portable C only, built by Engine/Platforms/Wasm/Build/BuildThirdParty.py.
+// BLAKE3 1.3.1, portable C only, built by Engine/Platforms/Wasm/Build/BuildThirdParty.py.
 
 using System.IO;
 using UnrealBuildTool;

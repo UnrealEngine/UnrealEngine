@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P5.2): FreeType 2.14.1 (the engine's source), built by
+// FreeType 2.14.1 (the engine's source), built by
 // Engine/Platforms/Wasm/Build/BuildThirdParty.py FreeType2 without bzip2, PNG, HarfBuzz and Brotli.
 
 using System.IO;

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P2.1): webgpu.h. Win64: Dawn chromium/8059 (webgpu_dawn.dll, staged into lib/Win64 by
-// the game clone's Tools/Web/stage_dawn.ps1). Wasm: Dawn's emdawnwebgpu port of the same revision, linked through
+// webgpu.h. Win64: Dawn chromium/8059 (webgpu_dawn.dll, staged into lib/Win64 by
+// Engine/Platforms/Wasm/Build/BuildDawn.ps1 -Stage Stage). Wasm: Dawn's emdawnwebgpu port of the same revision, linked through
 // --use-port (Engine/Platforms/Wasm/Build/ThirdParty/emdawnwebgpu).
 
 using System.IO;
