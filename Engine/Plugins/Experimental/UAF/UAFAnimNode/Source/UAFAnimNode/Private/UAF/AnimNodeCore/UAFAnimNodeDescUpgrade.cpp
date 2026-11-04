@@ -8,6 +8,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescChildEntries.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
+#include "EngineLogs.h"
 #include "UObject/UnrealType.h"
 
 namespace UE::UAF
@@ -55,6 +56,15 @@ namespace UE::UAF
 			if (!InOutDesc.IsValid())
 			{
 				return false;
+			}
+
+			// Text import does not check an instanced struct against the slot's base, so a pasted or scripted descriptor
+			// can name any struct. Reading that memory as the base type would corrupt it, so the slot is emptied instead.
+			if (!InOutDesc.GetScriptStruct()->IsChildOf(SlotStruct))
+			{
+				UE_LOGF(LogAnimation, Warning, "Anim node descriptor '%ls' is not a '%ls' and has been discarded.", *InOutDesc.GetScriptStruct()->GetName(), *SlotStruct->GetName());
+				InOutDesc.Reset();
+				return true;
 			}
 
 			// Deprecated members too: an upgrade reads a child from one and moves it into a current entry
