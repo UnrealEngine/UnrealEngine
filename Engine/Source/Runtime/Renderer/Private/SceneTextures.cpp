@@ -24,6 +24,7 @@
 #include "VisualizeTexture.h"
 #include "PostProcess/PostProcessSubsurface.h"
 #include "DBufferTextures.h"
+#include "DebugViewModeRendering.h"
 
 static TAutoConsoleVariable<int32> CVarSceneTargetsResizeMethod(
 	TEXT("r.SceneRenderTargetResizeMethod"),
@@ -872,8 +873,16 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 		EDebugViewShaderMode DebugViewMode = ViewFamily.GetDebugViewShaderMode();
 		if (DebugViewMode == DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead)
 		{
-			DebugAuxTextureExtent.X = 2 * FMath::Max<uint32>((Config.Extent.X + 1) / 2, 1); // The size is time 2 since left side is QuadDescriptor, and right side QuadComplexity.
-			DebugAuxTextureExtent.Y =     FMath::Max<uint32>((Config.Extent.Y + 1) / 2, 1);
+			const FIntPoint QuadOverdrawExtent = GetQuadOverdrawExtent(Config.Extent);
+			if (DebugViewModeUsesQuadOverdrawBuffer(Config.ShaderPlatform))
+			{
+				// No 32-bit texture atomics: the same layout in a structured buffer, and DebugAux stays 1x1
+				SceneTextures.QuadOverdrawBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), QuadOverdrawExtent.X * QuadOverdrawExtent.Y), TEXT("QuadOverdrawBuffer"));
+			}
+			else
+			{
+				DebugAuxTextureExtent = QuadOverdrawExtent;
+			}
 		}
 		else if (DebugViewMode == DVSM_FarShadowCasters	|| (DebugViewMode == DVSM_ShadowCasters && Config.ShadingPath != EShadingPath::Mobile))
 		{

@@ -62,6 +62,8 @@ DebugViewModeRendering.cpp: Contains definitions for rendering debug viewmodes.
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FDebugViewModeUniformParameters, "DebugViewModeStruct");
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FDebugViewModePassUniformParameters, "DebugViewModePass", SceneTextures);
+IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(MobileQuadOverdraw);
+IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FMobileQuadOverdrawUniformParameters, "MobileQuadOverdraw", MobileQuadOverdraw);
 
 #if WITH_DEBUG_VIEW_MODES
 
@@ -172,6 +174,14 @@ static FAutoConsoleVariableRef CVarShaderComplexityMobileMaskedCostMultiplier(
 );
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FDebugViewModePS, TEXT("/Engine/Private/DebugViewModePixelShader.usf"), TEXT("Main"), SF_Pixel);
+IMPLEMENT_MATERIAL_SHADER_TYPE(, FDebugViewModeQuadPS, TEXT("/Engine/Private/DebugViewModePixelShader.usf"), TEXT("Main"), SF_Pixel);
+
+/** Whether the quad complexity modes draw with FDebugViewModeQuadPS instead of FDebugViewModePS. */
+static bool UseDebugViewModeQuadPS(EDebugViewShaderMode DebugViewMode, EShaderPlatform Platform)
+{
+	return (DebugViewMode == DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead || DebugViewMode == DVSM_ShaderComplexityBleedingQuadOverhead)
+		&& DebugViewModeUsesQuadOverdrawBuffer(Platform);
+}
 
 int32 GetQuadOverdrawUAVIndex(EShaderPlatform Platform)
 {
@@ -232,7 +242,7 @@ void SetupDebugViewModePassUniformBufferConstants(const FViewInfo& ViewInfo, FDe
 	}
 }
 
-TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DebugAuxTexture)
+TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DebugAuxTexture, FRDGBufferRef QuadOverdrawBuffer)
 {
 	FRDGTextureRef QuadOverdrawTexture = nullptr;
 
@@ -248,10 +258,42 @@ TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePas
 		QuadOverdrawTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("DummyOverdrawUAV"));
 	}
 
+	// Platforms without 32-bit texture atomics use the buffer (DebugViewModeUsesQuadOverdrawBuffer), the others the texture
+	uint32 QuadOverdrawBufferWidth = 0;
+	if (QuadOverdrawBuffer)
+	{
+		QuadOverdrawBufferWidth = GetQuadOverdrawExtent(View.GetSceneTexturesChecked()->Config.Extent).X;
+	}
+	else
+	{
+		QuadOverdrawBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("DummyOverdrawBuffer"));
+	}
+
 	auto* UniformBufferParameters = GraphBuilder.AllocParameters<FDebugViewModePassUniformParameters>();
 	SetupSceneTextureUniformParameters(GraphBuilder, View.GetSceneTexturesChecked(), View.FeatureLevel, ESceneTextureSetupMode::None, UniformBufferParameters->SceneTextures);
 	SetupDebugViewModePassUniformBufferConstants(View, UniformBufferParameters->DebugViewMode);
 	UniformBufferParameters->QuadOverdraw = GraphBuilder.CreateUAV(QuadOverdrawTexture);
+	UniformBufferParameters->QuadOverdrawBuffer = GraphBuilder.CreateUAV(QuadOverdrawBuffer);
+	UniformBufferParameters->QuadOverdrawBufferWidth = QuadOverdrawBufferWidth;
+	return GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
+}
+
+TRDGUniformBufferRef<FMobileQuadOverdrawUniformParameters> CreateMobileQuadOverdrawUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View)
+{
+	FRDGBufferRef QuadOverdrawBuffer = nullptr;
+	const EDebugViewShaderMode DebugViewMode = View.Family->GetDebugViewShaderMode();
+	if (DebugViewMode == DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead)
+	{
+		QuadOverdrawBuffer = View.GetSceneTexturesChecked()->QuadOverdrawBuffer;
+	}
+
+	auto* UniformBufferParameters = GraphBuilder.AllocParameters<FMobileQuadOverdrawUniformParameters>();
+	UniformBufferParameters->QuadOverdrawBufferWidth = QuadOverdrawBuffer ? GetQuadOverdrawExtent(View.GetSceneTexturesChecked()->Config.Extent).X : 0;
+	if (!QuadOverdrawBuffer)
+	{
+		QuadOverdrawBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("DummyOverdrawBuffer"));
+	}
+	UniformBufferParameters->QuadOverdrawBuffer = GraphBuilder.CreateUAV(QuadOverdrawBuffer);
 	return GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
 }
 
@@ -328,8 +370,13 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDebugViewModePassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture)
+void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture, FRDGBufferRef QuadOverdrawBuffer)
 {
+	if (QuadOverdrawBuffer)
+	{
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(QuadOverdrawBuffer), 0u);
+	}
+
 	if (DebugAuxTexture)
 	{
 		EDebugViewShaderMode DebugViewMode = ViewFamily.GetDebugViewShaderMode();
@@ -370,11 +417,13 @@ void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views,
 	DebugRenderTargets[1] = FRenderTargetBinding(DummyRenderTarget1, ERenderTargetLoadAction::ENoAction);
 
 	FRDGTextureRef QuadOverdrawTexture = nullptr;
+	FRDGBufferRef QuadOverdrawBuffer = nullptr;
 
 	EDebugViewShaderMode DebugViewMode = Views[0].Family->GetDebugViewShaderMode();
 	if (DebugViewMode == EDebugViewShaderMode::DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead)
 	{
 		QuadOverdrawTexture = DebugAuxTexture;
+		QuadOverdrawBuffer = Views[0].GetSceneTexturesChecked()->QuadOverdrawBuffer;
 		DebugAuxTexture = nullptr;
 	}
 	else if (DebugViewMode == EDebugViewShaderMode::DVSM_ShadowCasters || DebugViewMode == EDebugViewShaderMode::DVSM_FarShadowCasters)
@@ -393,7 +442,7 @@ void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views,
 
 			auto* PassParameters = GraphBuilder.AllocParameters<FDebugViewModePassParameters>();
 			PassParameters->View = View.GetShaderParameters();
-			PassParameters->Pass = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, QuadOverdrawTexture);
+			PassParameters->Pass = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, QuadOverdrawTexture, QuadOverdrawBuffer);
 			PassParameters->RenderTargets = DebugRenderTargets;
 
 			FScene* Scene = View.Family->Scene->GetRenderScene();
@@ -451,7 +500,8 @@ void FDebugViewModePS::ModifyCompilationEnvironment(const FMaterialShaderPermuta
 	TCHAR BufferRegister[] = { 'u', '0', 0 };
 	BufferRegister[1] += GetQuadOverdrawUAVIndex(Parameters.Platform);
 	OutEnvironment.SetDefine(TEXT("QUAD_BUFFER_REGISTER"), BufferRegister);
-	OutEnvironment.SetDefine(TEXT("OUTPUT_QUAD_OVERDRAW"), SupportDebugViewShaderMode(DVSM_QuadComplexity, Parameters.Platform));
+	// Platforms that keep the quad data in a buffer compile the quad overdraw code into FDebugViewModeQuadPS only
+	OutEnvironment.SetDefine(TEXT("OUTPUT_QUAD_OVERDRAW"), SupportDebugViewShaderMode(DVSM_QuadComplexity, Parameters.Platform) && !DebugViewModeUsesQuadOverdrawBuffer(Parameters.Platform));
 
 	OutEnvironment.SetDefine(TEXT("BLEND_Opaque"), (int)BLEND_Opaque);
 	OutEnvironment.SetDefine(TEXT("BLEND_Masked"), (int)BLEND_Masked);
@@ -464,6 +514,20 @@ void FDebugViewModePS::ModifyCompilationEnvironment(const FMaterialShaderPermuta
 	OutEnvironment.SetDefine(TEXT("NUM_LOD_COLORATION_COLORS"), (uint32)NumLODColorationColors);
 
 	FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+}
+
+bool FDebugViewModeQuadPS::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
+{
+	return DebugViewModeUsesQuadOverdrawBuffer(Parameters.Platform) && SupportDebugViewShaderMode(DVSM_QuadComplexity, Parameters.Platform)
+		&& FDebugViewModePS::ShouldCompilePermutation(Parameters);
+}
+
+void FDebugViewModeQuadPS::ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	FDebugViewModePS::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	// No 32-bit texture atomics: the quad overdraw data is in a structured buffer (QuadOverdraw.ush)
+	OutEnvironment.SetDefine(TEXT("OUTPUT_QUAD_OVERDRAW"), 1);
+	OutEnvironment.SetDefine(TEXT("QUAD_OVERDRAW_BUFFER"), 1);
 }
 
 void FDebugViewModePS::GetElementShaderBindings(
@@ -645,7 +709,15 @@ void FDebugViewModeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBa
 	FVertexFactoryType* VertexFactoryType = MeshBatch.VertexFactory->GetType();
 
 	FMaterialShaderTypes ShaderTypes;
-	DebugViewModeInterface->AddShaderTypes(FeatureLevel, VertexFactoryType, ShaderTypes);
+	if (UseDebugViewModeQuadPS(DebugViewMode, GetFeatureLevelShaderPlatform(FeatureLevel)))
+	{
+		ShaderTypes.AddShaderType<FDebugViewModeVS>();
+		ShaderTypes.AddShaderType<FDebugViewModeQuadPS>();
+	}
+	else
+	{
+		DebugViewModeInterface->AddShaderTypes(FeatureLevel, VertexFactoryType, ShaderTypes);
+	}
 	if (!Material->ShouldCacheShaders(ShaderTypes, VertexFactoryType))
 	{
 		return;
@@ -993,7 +1065,7 @@ void InitDebugViewModeInterface()
 
 #else // !WITH_DEBUG_VIEW_MODES
 
-void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture)
+void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture, FRDGBufferRef QuadOverdrawBuffer)
 {}
 
 void RenderDebugViewMode(
