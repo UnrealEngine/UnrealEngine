@@ -20,6 +20,26 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFInstanceVariableData)
 
+namespace UE::UAF::Private
+{
+	// A source the instance references adds its module components to the module.
+	// The instance's own asset is skipped, as its components bind on the instance.
+	static void AddReferencedSourceComponents(const UObject* InSource, const FUAFAssetInstance& InInstance, const TSharedPtr<FUAFInstanceVariableContainer>& InContainer)
+	{
+		if (InSource == InInstance.GetAssetObject())
+		{
+			return;
+		}
+
+		if (FAnimNextModuleInstance* RootInstance = const_cast<FUAFAssetInstance&>(InInstance).GetRootInstance())
+		{
+			// The module re-derives its own sources from the System after a recompile, so only other instances' sources pass their container
+			const bool bIsModuleSource = static_cast<const FUAFAssetInstance*>(RootInstance) == &InInstance;
+			RootInstance->AddVariableSourceComponents(InSource, bIsModuleSource ? nullptr : InContainer);
+		}
+	}
+}
+
 void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, bool bInstanceLocalOwnVariables)
 {
 	using namespace UE::UAF;
@@ -90,6 +110,7 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 				// NOTE: not adding to InternalSharedVariableContainers, as these arent needed for running the graph
 				AllSharedVariableContainersMap.Add(Asset, ReferencedAssetIndex);
 				NumAllVariables += NewVariables->NumVariables;
+				UE::UAF::Private::AddReferencedSourceComponents(Asset, InInstance, NewVariables);
 			}
 			else if (Override.AssetOrStructData.IsType<FVariableOverrides::FRigVMAssetType>())
 			{
@@ -191,6 +212,10 @@ void FUAFInstanceVariableData::AddVariablesContainer(const UObject* InAsset, con
 	AllSharedVariableContainersMap.Add(InAsset, ReferencedAssetIndex);
 	NumAllVariables += NewVariables->NumVariables;
 	NumInternalVariables += NewVariables->NumVariables;
+
+	// Each referenced variable source passes here, including a source a child instance adds at runtime.
+	// Override-only sources in Initialize add their components there.
+	UE::UAF::Private::AddReferencedSourceComponents(InAsset, InInstance, NewVariables);
 }
 
 void FUAFInstanceVariableData::RegisterOutputProviders(const FUAFAssetInstance& InInstance)

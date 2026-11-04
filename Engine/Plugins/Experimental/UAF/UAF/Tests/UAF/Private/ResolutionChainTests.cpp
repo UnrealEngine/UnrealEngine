@@ -7,6 +7,7 @@
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInitMethod.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "ModuleInstanceComponentTestStructs.h"
 #include "Param/ParamType.h"
 #include "UAFAssetInstance.h"
 #include "Variables/AnimNextSharedVariables.h"
@@ -84,6 +85,11 @@ struct FInternalVariableRegistryTestFixture
 	static void OverrideScope(UUAFRigVMAsset& InAsset, FName InName, EUAFVariableScope InScope)
 	{
 		InAsset.VariableScopes.FindOrAdd(InName) = InScope;
+	}
+
+	static void AddTestModuleComponent(UUAFRigVMAsset& InAsset)
+	{
+		InAsset.Components.Add(TInstancedStruct<FUAFAssetInstanceComponent>::Make<FUAFTestModuleInstanceComponent>());
 	}
 };
 
@@ -279,6 +285,32 @@ TEST_CASE("ResolutionChain::ChildSharesHostOverrideContainer", "[UAF][unit][Must
 	OverrideMemory = 43.0f;
 	CHECK(GetFloatVar(*Child, InternalRef, Value) == EPropertyBagResult::Success);
 	CHECK(Value == 43.0f);
+}
+
+// A source that only an instance's Override Variables name still adds its module components to the module
+TEST_CASE("ResolutionChain::OverrideOnlySourceAddsModuleComponents", "[UAF][unit][MustPass]")
+{
+	UUAFSystem* SystemAsset = NewObject<UUAFSystem>(GetTransientPackage());
+	UUAFSharedVariables* SharedAsset = FInternalVariableRegistryTestFixture::CreateAssetWithScopedVariables();
+	FInternalVariableRegistryTestFixture::AddTestModuleComponent(*SharedAsset);
+	UUAFSharedVariables* HostAsset = FInternalVariableRegistryTestFixture::CreateEmptyAsset();
+
+	TSharedPtr<FAnimNextModuleInstance> Module = MakeShared<FAnimNextModuleInstance>(SystemAsset, nullptr, EAnimNextModuleInitMethod::None);
+
+	float OverrideMemory = 42.0f;
+	TSharedPtr<FVariableOverridesCollection> Overrides = MakeShared<FVariableOverridesCollection>();
+	TArray<FVariableOverrides::FOverride> AssetOverrides;
+	AssetOverrides.Emplace(TEXT("InternalVar"), FAnimNextParamType::GetType<float>(), reinterpret_cast<uint8*>(&OverrideMemory));
+	Overrides->Collection.Emplace(static_cast<const UUAFRigVMAsset*>(SharedAsset), MoveTemp(AssetOverrides));
+
+	CHECK(Module->TryGetComponent<FUAFTestModuleInstanceComponent>() == nullptr);
+
+	// HostAsset doesn't reference SharedAsset, so only the override makes it live
+	TSharedPtr<FUAFAssetInstance> Host = MakeShared<FUAFAssetInstance>();
+	FUAFBindingTestFixture::InitInstance(*Host, HostAsset, Module.Get(), Overrides);
+
+	CHECK(Module->TryGetComponent<FUAFTestModuleInstanceComponent>() != nullptr);
+	CHECK(Host->TryGetComponent<FUAFTestModuleInstanceComponent>() == nullptr);
 }
 
 TEST_CASE("ResolutionChain::LocalPrivateToDefiningAsset", "[UAF][unit][MustPass]")
