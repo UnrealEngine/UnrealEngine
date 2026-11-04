@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// UE59 AIX-7: effective configuration and command-line provenance for agent runs.
+// UE 5.9: effective configuration and command-line provenance for agent runs.
 //  - After engine init, a run with a result (agent mode, -UERunHarness, -ResultFile=) prints one
 //    `UE_RUN CONFIG {...}` marker: build configuration, the command line, the frame limiter and vsync cvars, and every
 //    console variable whose value differs from its default with the value, the default and who set it (SetBy).
@@ -150,7 +150,7 @@ namespace UE::ConfigProvenance
 #if !NO_CVARS
 static FAutoConsoleCommand GConfigExplainCommand(
 	TEXT("Config.Explain"),
-	TEXT("UE59 AIX-7: Config.Explain <cvar> prints a console variable's value, default, who set it (SetBy) and its flags."),
+	TEXT("UE 5.9: Config.Explain <cvar> prints a console variable's value, default, who set it (SetBy) and its flags."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
 		if (Args.Num() < 1)

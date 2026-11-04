@@ -1344,7 +1344,7 @@ bool FPackageName::TryConvertFilenameToLongPackageName(FStringView InFilename, F
 		OutFailureReason->Reset();
 		*OutFailureReason << TEXTVIEW("FilenameToLongPackageName failed to convert '") << InFilename << TEXTVIEW("'. ");
 		*OutFailureReason << TEXTVIEW("Attempt result was '") << LongPackageName << TEXTVIEW("', but the path contains illegal characters '") << InvalidChars << TEXTVIEW("'.");
-		// UE59 AIX-9: name the probable shell cause (text only; the result is unchanged)
+		// UE 5.9: name the probable shell cause (text only; the result is unchanged)
 		if (UE::String::FindFirst(InFilename, TEXTVIEW("/Program Files/Git/"), ESearchCase::IgnoreCase) != INDEX_NONE)
 		{
 			*OutFailureReason << TEXTVIEW(" Git Bash rewrote a /Game/... argument into a path under Program Files/Git: quote it or set MSYS_NO_PATHCONV=1.");

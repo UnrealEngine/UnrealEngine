@@ -31,7 +31,7 @@ DEFINE_LOG_CATEGORY(LogLinker);
 
 #define LOCTEXT_NAMESPACE "Linker"
 
-// UE59 GAP-35: a single process that hosts its own match (a standalone game of client/server content) starts as
+// UE 5.9: a single process that hosts its own match (a standalone game of client/server content) starts as
 // GIsClient && !GIsServer, so the linkers and the zen loader would drop its server-only (NotForClient) exports, although
 // the process needs them. A target keeps them with GlobalDefinitions "UE59_STANDALONE_HOST_LOADS_SERVER_EXPORTS=1"; outside Shipping,
 // -KeepServerExports does the same for one run. Default 0: 5.8's filter.
@@ -195,7 +195,7 @@ FLinker::FLinker(ELinkerType::Type InType, UPackage* InRoot)
 	{
 		FilterClientButNotServer = true;
 	}
-	if( GIsClient && !GIsServer && !UE59_StandaloneHostKeepsServerExports()) // UE59 GAP-35
+	if( GIsClient && !GIsServer && !UE59_StandaloneHostKeepsServerExports()) // UE 5.9
 	{
 		FilterServerButNotClient = true;
 	}

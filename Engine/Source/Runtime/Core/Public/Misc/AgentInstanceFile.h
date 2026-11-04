@@ -7,7 +7,7 @@
 #include "Containers/UnrealString.h"
 
 /**
- * UE59 AIX-17: the instance registry for every process in agent mode (PLAN.md 2.10, C-11). While the process runs it keeps
+ * UE 5.9: the instance registry for every process in agent mode. While the process runs it keeps
  * %LOCALAPPDATA%/UnrealEngine/Instances/<pid>.json: pid, exe, kind, project, engine dir, log and result paths, start time,
  * agent mode, a ready flag and the ports that other code reports (MCP, Unreal Console, ...). Removed at a clean exit; a file
  * whose pid is gone is stale and readers delete it (Engine/Extras/AgentTools/ue_instances.py).

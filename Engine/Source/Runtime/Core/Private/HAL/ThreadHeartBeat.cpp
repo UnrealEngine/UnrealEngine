@@ -479,7 +479,7 @@ void FThreadHeartBeat::HeartBeat()
 {
 	if (IsInGameThread())
 	{
-		UE::RunResult::NoteGameThreadHeartBeat(); // UE59 AIX-4: the agent-mode hang check (any build type)
+		UE::RunResult::NoteGameThreadHeartBeat(); // UE 5.9: the agent-mode hang check (any build type)
 	}
 #if USE_HANG_DETECTION
 	// disable on platforms that don't start the thread
@@ -789,7 +789,7 @@ void FThreadHeartBeat::SuspendHeartBeat(bool bAllThreads)
 {
 	if (bAllThreads || IsInGameThread())
 	{
-		UE::RunResult::SuspendHangCheck(); // UE59 AIX-4
+		UE::RunResult::SuspendHangCheck(); // UE 5.9
 	}
 #if USE_HANG_DETECTION	
 	{
@@ -833,7 +833,7 @@ void FThreadHeartBeat::ResumeHeartBeat(bool bAllThreads)
 {
 	if (bAllThreads || IsInGameThread())
 	{
-		UE::RunResult::ResumeHangCheck(); // UE59 AIX-4
+		UE::RunResult::ResumeHangCheck(); // UE 5.9
 	}
 #if USE_HANG_DETECTION	
 	bool bLastThreadResumed = false;
