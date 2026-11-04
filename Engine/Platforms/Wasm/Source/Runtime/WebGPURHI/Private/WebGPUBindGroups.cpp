@@ -1677,13 +1677,38 @@ namespace UE::WebGPU
 	TArray<uint8> GVolatileShadow;
 	uint64 GVolatileOffset = 0, GVolatileSinceSubmit = 0;
 	uint64 GVolatileDirtyLo = ~uint64(0), GVolatileDirtyHi = 0;
+	/** Arena ranges [Key, Value) the GPU wrote (copies into volatile buffers): the CPU copy does not hold their bytes */
+	TArray<TPair<uint64, uint64>> GVolatileGpuRanges;
 
 	void FlushVolatileArena()
 	{
 		if (GVolatileDirtyHi > GVolatileDirtyLo)
 		{
-			wgpuQueueWriteBuffer(GWebGPU.Queue, GVolatileArena, GVolatileDirtyLo, GVolatileShadow.GetData() + GVolatileDirtyLo, size_t(GVolatileDirtyHi - GVolatileDirtyLo));
-			FSubmitStats::Add(EStat::BufferWrites);
+			auto Upload = [](uint64 Lo, uint64 Hi)
+			{
+				if (Hi > Lo)
+				{
+					wgpuQueueWriteBuffer(GWebGPU.Queue, GVolatileArena, Lo, GVolatileShadow.GetData() + Lo, size_t(Hi - Lo));
+					FSubmitStats::Add(EStat::BufferWrites);
+				}
+			};
+			// The upload goes around ranges the GPU wrote: the CPU copy's bytes there are older than the GPU's
+			TArray<TPair<uint64, uint64>, TInlineAllocator<8>> Skip;
+			for (const TPair<uint64, uint64>& Range : GVolatileGpuRanges)
+			{
+				if (Range.Key < GVolatileDirtyHi && Range.Value > GVolatileDirtyLo)
+				{
+					Skip.Add(Range);
+				}
+			}
+			Skip.Sort([](const TPair<uint64, uint64>& A, const TPair<uint64, uint64>& B) { return A.Key < B.Key; });
+			uint64 At = GVolatileDirtyLo;
+			for (const TPair<uint64, uint64>& Range : Skip)
+			{
+				Upload(At, FMath::Min(Range.Key, GVolatileDirtyHi));
+				At = FMath::Max(At, Range.Value);
+			}
+			Upload(At, GVolatileDirtyHi);
 			FSubmitStats::NoteUpload([]() { return FString(TEXT("vbarena:batched")); }, GVolatileDirtyHi - GVolatileDirtyLo);
 		}
 		GVolatileDirtyLo = ~uint64(0);
@@ -1716,6 +1741,12 @@ namespace UE::WebGPU
 		}
 		OutBuffer = GVolatileArena;
 		OutOffset = GVolatileOffset;
+		if (GVolatileGpuRanges.Num() > 0)
+		{
+			// the range is handed out again: what the GPU wrote there before is no longer anyone's
+			const uint64 Start = GVolatileOffset, End = GVolatileOffset + Aligned;
+			GVolatileGpuRanges.RemoveAllSwap([Start, End](const TPair<uint64, uint64>& Range) { return Range.Key < End && Range.Value > Start; });
+		}
 		GVolatileOffset += Aligned;
 		GVolatileSinceSubmit += Aligned;
 		if (GVolatileSinceSubmit > VolatileArenaSize)
@@ -1749,6 +1780,43 @@ namespace UE::WebGPU
 		FMemory::Memmove(GVolatileShadow.GetData() + DstOffset, GVolatileShadow.GetData() + SrcOffset, Size);
 		GVolatileDirtyLo = FMath::Min(GVolatileDirtyLo, DstOffset & ~uint64(3));
 		GVolatileDirtyHi = FMath::Max(GVolatileDirtyHi, Align(DstOffset + Size, uint64(4)));
+	}
+
+	void VolatileArenaNoteGpuWrite(uint64 Offset, uint64 Size)
+	{
+		if (Size > 0)
+		{
+			GVolatileGpuRanges.Add(MakeTuple(Offset, Offset + Size));
+		}
+	}
+
+	bool VolatileArenaHasGpuWrites(uint64 Offset, uint64 Size)
+	{
+		for (const TPair<uint64, uint64>& Range : GVolatileGpuRanges)
+		{
+			if (Range.Key < Offset + Size && Range.Value > Offset)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void VolatileArenaCopyInOrder(WGPUCommandEncoder Encoder, uint64 SrcOffset, uint64 DstOffset, uint64 Size)
+	{
+		Size = Align(Size, uint64(4));
+		if (!GVolatileArena || !Encoder || Size == 0 || SrcOffset + Size > VolatileArenaSize || DstOffset + Size > VolatileArenaSize)
+		{
+			return;
+		}
+		// a copy never has one buffer as both its source and its destination
+		WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+		Desc.size = Size;
+		Desc.usage = WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst;
+		WGPUBuffer Through = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
+		wgpuCommandEncoderCopyBufferToBuffer(Encoder, GVolatileArena, SrcOffset, Through, 0, Size);
+		wgpuCommandEncoderCopyBufferToBuffer(Encoder, Through, 0, GVolatileArena, DstOffset, Size);
+		wgpuBufferRelease(Through);   // the encoder keeps it until the copies ran
 	}
 
 	void RingFlushAndReset()
