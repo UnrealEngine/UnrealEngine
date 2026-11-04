@@ -5,8 +5,10 @@
   that needs a backend calls JavaScript from the page (the page hooks in [PageContract.md](PageContract.md)).
 - **Sockets, UDP, multiplayer:** browsers have no raw sockets. Online subsystems, Steam, EOS sockets and the engine's UDP net
   driver do not run; a networked game needs a WebSocket or WebRTC net driver of its own.
-- **Voice:** libOpus has no Wasm build. A target that links Voice (through OnlineSubsystemUtils) fails the link on
-  undefined `opus_*` symbols: disable those plugins for the web target or provide stubs.
+- **Voice:** libOpus ships prebuilt for wasm32 and wasm64 (`Build/ThirdParty/libOpus`, linked by
+  `libOpus_Wasm.Build.cs`), so Voice (through OnlineSubsystemUtils) no longer misses `opus_*` at link. Voice chat needs an
+  online subsystem and a transport, which the browser does not have (above). The Opus audio decoder is on: a wave set to
+  Opus compression cooks as OPUS and plays.
 - **Cross-origin rules:** the page is cross-origin isolated (COEP `require-corp`), so every file it loads from another origin
   (a CDN, an analytics script, an image) must send `Cross-Origin-Resource-Policy: cross-origin` or CORS headers, or it is
   blocked. Fetches to another origin need CORS. Embedding the game in another site needs that site isolated too and the

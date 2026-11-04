@@ -14,8 +14,8 @@ the web by scripts and agents:
   4. write <name>.uproject with the template's plugin list
   Options: --desktop-tier sets [/Script/WasmTargetPlatform.WasmTargetSettings] bTargetDesktopTier=True (the web's SM5 tier
   is cooked beside the mobile tier); --web-setting KEY=VALUE adds more keys to that section; --web-ready keeps plugins the
-  web cannot link off for Wasm only (PlatformDenyList in the .uproject: OnlineSubsystemUtils links Voice, whose libOpus has
-  no Wasm build yet, and OnlineSubsystemNull needs it).
+  web cannot run off for Wasm only (PlatformDenyList in the .uproject: OnlineSubsystemUtils and OnlineSubsystemNull, since
+  online subsystems do not run in the browser; libOpus, which Voice links, ships prebuilt for the web).
 
     python new_template_project.py --template TP_ThirdPersonBP --out <folder>/<Name> [--engine-root <root>] [--desktop-tier]
                                    [--detail High|Standard] [--web-setting Key=Value ...] [--web-ready] [--force]
@@ -162,7 +162,7 @@ NEW_PROJECT_VALUES = [
     ('DefaultGame.ini', 'ConsoleVariables', 'CommonUI.FallbackToDesiredOnAutoRestoreFailure', '1', True),
 ]
 WEB_SECTION = '/Script/WasmTargetPlatform.WasmTargetSettings'
-# plugins enabled by default that an Wasm link cannot take yet (--web-ready): Voice (through OnlineSubsystemUtils) needs libOpus
+# plugins enabled by default that the web cannot run (--web-ready): online subsystems do not run in the browser
 WEB_DENY_PLUGINS = ['OnlineSubsystemUtils', 'OnlineSubsystemNull']
 
 

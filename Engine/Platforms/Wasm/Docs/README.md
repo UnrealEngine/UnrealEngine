@@ -44,8 +44,8 @@ Headless (scripts, agents), a new project from a stock Blueprint template, made 
 python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPersonBP --out D:\Work\MyWebGame --web-ready [--desktop-tier]
 ```
 
-`--web-ready` denies `OnlineSubsystemUtils` and `OnlineSubsystemNull` on Wasm (Voice needs libOpus, which has no Wasm build
-yet; without it the link fails on `opus_*`).
+`--web-ready` denies `OnlineSubsystemUtils` and `OnlineSubsystemNull` on Wasm: online subsystems do not run in the browser
+([Networking.md](Networking.md)). libOpus ships prebuilt for wasm32 and wasm64, and the Opus audio decoder is on.
 
 **Renderer tiers.** Every Wasm build has the mobile tier (`SP_WEBGPU_ES3_1`: the mobile renderer, works on every WebGPU GPU).
 Set **Target desktop tier** (`bTargetDesktopTier=True`) to also cook the desktop tier (`SP_WEBGPU_SM5`: the deferred renderer
