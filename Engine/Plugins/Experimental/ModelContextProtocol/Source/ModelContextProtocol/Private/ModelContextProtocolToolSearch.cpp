@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModelContextProtocolToolSearch.h"
-#include "ModelContextProtocolUE59.h" // UE 5.9
 
 #include "Async/Async.h"
 #include "Dom/JsonObject.h"
@@ -315,12 +314,6 @@ void FCallTool::DispatchToolAsync(const FModelContextProtocolToolRequestId& Requ
 	}
 
 	const FString ResolvedName = Tool->GetName();
-	// UE 5.9: read-only mode, for the tool call_tool forwards to (top-level tools included).
-	if (const TOptional<FString> ReadOnlyRefusal = UE::ModelContextProtocol::UE59::GetReadOnlyRefusal(*Tool))
-	{
-		OnComplete(UE::ModelContextProtocol::MakeErrorResult(ReadOnlyRefusal.GetValue()));
-		return;
-	}
 	UE_LOGF(LogModelContextProtocol, Log, "Dispatching tool: '%ls'", *UE::ModelContextProtocol::EscapeControlCharactersForLog(ResolvedName));
 
 	check(IsInGameThread());

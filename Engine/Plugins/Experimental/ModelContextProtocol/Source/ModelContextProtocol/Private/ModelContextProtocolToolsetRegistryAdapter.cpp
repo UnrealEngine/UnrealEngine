@@ -26,8 +26,6 @@
 #include "Templates/ValueOrError.h"
 #include "Tasks/Task.h"
 #include "ToolsetRegistry/ToolAccessMode.h"
-#include "ModelContextProtocolUE59.h" // UE 5.9
-#include "ModelContextProtocolJobs.h" // UE 5.9
 #include "ToolsetRegistry/ToolCallContext.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetImage.h"
@@ -444,13 +442,6 @@ void FToolsetRegistryToolAdapter::ExecuteToolAsync(const FModelContextProtocolTo
 		return;
 	}
 
-	// UE 5.9: -ModelContextProtocolReadOnly runs only tools whose readOnlyHint is true.
-	if (const TOptional<FString> Refusal = UE::ModelContextProtocol::UE59::GetReadOnlyRefusal(ToolName, Annotations))
-	{
-		OnComplete(UE::ModelContextProtocol::MakeErrorResult(Refusal.GetValue()));
-		return;
-	}
-
 	auto DescriptorResult = UE::ToolsetRegistry::FToolDescriptor::FromString(ToolName);
 	if (!DescriptorResult.HasValue())
 	{
@@ -719,12 +710,6 @@ void FToolsetRegistryToolAdapterManager::RegisterTools()
 			return ResolveToolsetTool(ToolsetName, ToolName);
 		})));
 
-		// UE 5.9: start_job, get_job, wait_job, cancel_job, list_jobs.
-		UE::ModelContextProtocol::UE59::RegisterJobTools(RegisterMetaTool, [this, Module](const FString& ToolsetName, const FString& ToolName)
-		{
-			return ToolsetName.IsEmpty() ? Module->FindTool(ToolName) : ResolveToolsetTool(ToolsetName, ToolName);
-		});
-
 		int32 ToolsetCount = 0;
 		ToolsetRegistry->ForEachToolset([&ToolsetCount](const FString&, const UE::ToolsetRegistry::FToolset& Toolset)
 		{
@@ -881,8 +866,6 @@ FDescribeResults FToolsetRegistryToolAdapterManager::GetToolsetSchemas(const TAr
 		if (SourceToolsetSchema->TryGetArrayField(TEXT("tools"), SourceTools) && SourceTools)
 		{
 			TArray<TSharedPtr<FJsonValue>> Tools = *SourceTools;
-			// UE 5.9: read-only mode leaves the tools it would refuse out of the schema.
-			UE::ModelContextProtocol::UE59::RemoveNonReadOnlyTools(Tools);
 			for (TSharedPtr<FJsonValue>& Tool : Tools)
 			{
 				const TSharedPtr<FJsonObject>* SourceTool = nullptr;
@@ -920,12 +903,6 @@ FDescribeResults FToolsetRegistryToolAdapterManager::GetToolDescriptors(const TA
 		const TSharedPtr<IModelContextProtocolTool> Tool = Module ? Module->FindTool(ToolName) : nullptr;
 		if (Tool.IsValid())
 		{
-			// UE 5.9: read-only mode describes only the tools it would run.
-			if (const TOptional<FString> Refusal = UE::ModelContextProtocol::UE59::GetReadOnlyRefusal(*Tool))
-			{
-				Results.Add(ToolName, MakeError(Refusal.GetValue()));
-				continue;
-			}
 			const TSharedPtr<FJsonObject> Descriptor = MakeShared<FJsonObject>();
 			Descriptor->SetStringField(TEXT("name"), Tool->GetName());
 			const FString Description = Tool->GetDescription();
@@ -983,14 +960,6 @@ FDescribeResults FToolsetRegistryToolAdapterManager::GetToolDescriptors(const TA
 				if (Descriptor->TryGetObjectField(TEXT("annotations"), Annotations) && Annotations)
 				{
 					Descriptor->SetObjectField(TEXT("annotations"), UE::ModelContextProtocol::Private::AddReadOnlyHint(*Annotations));
-				}
-				// UE 5.9: read-only mode describes only the tools it would run.
-				const TSharedPtr<FJsonObject>* DescriptorAnnotations = nullptr;
-				Descriptor->TryGetObjectField(TEXT("annotations"), DescriptorAnnotations);
-				if (const TOptional<FString> Refusal = UE::ModelContextProtocol::UE59::GetReadOnlyRefusal(*RequestedName, DescriptorAnnotations ? *DescriptorAnnotations : TSharedPtr<FJsonObject>()))
-				{
-					Results.Add(*RequestedName, MakeError(Refusal.GetValue()));
-					continue;
 				}
 				Results.Add(*RequestedName, MakeValue(Descriptor));
 			}

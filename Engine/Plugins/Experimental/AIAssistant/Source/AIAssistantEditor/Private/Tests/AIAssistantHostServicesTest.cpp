@@ -6,12 +6,9 @@
 #include "Editor.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
-#include "HAL/PlatformProcess.h"
 #include "IModelContextProtocolModule.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
-#include "Misc/ScopeExit.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolSettings.h"
 #include "Serialization/JsonReader.h"
@@ -228,60 +225,6 @@ void FAIAssistantHostServicesTest::Define()
 			if (TestTrue(TEXT("OneServer"), Server.IsValid()))
 			{
 				TestEqual(TEXT("Url"), Server->GetStringField(TEXT("url")), FString(TEXT("http://127.0.0.1:30012/running-mcp")));
-			}
-		});
-
-		It(TEXT("describes the MCP plugin's stdio bridge while the running server requires the token"), [this]
-		{
-			IModelContextProtocolModule* Module = IModelContextProtocolModule::Get();
-			if (!TestNotNull(TEXT("McpModule"), Module))
-			{
-				return;
-			}
-			FScopedMcpServerState State(*Module);
-			FString OriginalTokenMode;
-			const bool bHadTokenMode = GConfig->GetString(TEXT("ModelContextProtocol.UE59"), TEXT("TokenMode"), OriginalTokenMode, GEngineIni);
-			ON_SCOPE_EXIT
-			{
-				// Declared after State, so the mode is restored before State restarts the server.
-				if (bHadTokenMode)
-				{
-					GConfig->SetString(TEXT("ModelContextProtocol.UE59"), TEXT("TokenMode"), *OriginalTokenMode, GEngineIni);
-				}
-				else
-				{
-					GConfig->RemoveKey(TEXT("ModelContextProtocol.UE59"), TEXT("TokenMode"), GEngineIni);
-				}
-			};
-			GConfig->SetString(TEXT("ModelContextProtocol.UE59"), TEXT("TokenMode"), TEXT("required"), GEngineIni);
-			Module->StopServer();
-			Module->StartServer(30013, TEXT("/token-mcp"));
-			const FModelContextProtocolServer* RunningServer = Module->GetServer();
-			if (!TestTrue(TEXT("ServerRunning"), RunningServer != nullptr && RunningServer->IsRunning()))
-			{
-				return;
-			}
-
-			const TSharedPtr<FJsonObject> Server = ParseOnlyMcpServer(FindEditorMcpServersRawJson());
-			if (!TestTrue(TEXT("OneServer"), Server.IsValid()))
-			{
-				return;
-			}
-			TestEqual(TEXT("Name"), Server->GetStringField(TEXT("name")), FString(TEXT("unreal-mcp")));
-			TestFalse(TEXT("HasUrl"), Server->HasField(TEXT("url")));
-			TestFalse(TEXT("HasHeaders"), Server->HasField(TEXT("headers")));
-			TestTrue(TEXT("CommandIsPython"), FPaths::GetBaseFilename(Server->GetStringField(TEXT("command"))).StartsWith(TEXT("python")));
-			TArray<FString> Args;
-			if (TestTrue(TEXT("HasArgs"), Server->TryGetStringArrayField(TEXT("args"), Args)) && TestTrue(TEXT("NumArgs"), Args.Num() >= 5))
-			{
-				TestEqual(TEXT("Bridge"), FPaths::GetCleanFilename(Args[0]), FString(TEXT("ue_mcp_bridge.py")));
-				TestEqual(TEXT("TargetArgs"), TArray<FString>(Args.GetData() + Args.Num() - 4, 4),
-					TArray<FString>({ TEXT("--port"), TEXT("30013"), TEXT("--pid"), FString::FromInt(FPlatformProcess::GetCurrentProcessId()) }));
-			}
-			const TArray<TSharedPtr<FJsonValue>>* Env = nullptr;
-			if (TestTrue(TEXT("HasEnv"), Server->TryGetArrayField(TEXT("env"), Env)))
-			{
-				TestEqual(TEXT("NumEnv"), Env->Num(), 0);
 			}
 		});
 	});

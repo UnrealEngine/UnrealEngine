@@ -60,8 +60,8 @@ void FModelContextProtocolSettingsCustomizationTests::Define()
 	{
 		It("should match the server state", [this]()
 		{
-			TestEqual("Should start a stopped server", FModelContextProtocolSettingsCustomization::GetServerActionText(false).BuildSourceString() /* UE59 compat: 5.8 has no FTextInspector::GetSourceStringRef */, FString(TEXT("Start Server")));
-			TestEqual("Should stop a running server", FModelContextProtocolSettingsCustomization::GetServerActionText(true).BuildSourceString() /* UE59 compat: 5.8 has no FTextInspector::GetSourceStringRef */, FString(TEXT("Stop Server")));
+			TestEqual("Should start a stopped server", FTextInspector::GetSourceStringRef(FModelContextProtocolSettingsCustomization::GetServerActionText(false)), FString(TEXT("Start Server")));
+			TestEqual("Should stop a running server", FTextInspector::GetSourceStringRef(FModelContextProtocolSettingsCustomization::GetServerActionText(true)), FString(TEXT("Stop Server")));
 		});
 	});
 }

@@ -26,14 +26,7 @@ public class ModelContextProtocol : ModuleRules
 			new string[]
 			{
 				"ImageWrapper",
-				"Sockets", // UE 5.9: free-port probe for -ModelContextProtocolPort=auto
 				"ToolsetRegistry"
 			});
-
-		// UE 5.9: BCryptGenRandom for the bearer token, on every Microsoft platform.
-		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
-		{
-			PublicSystemLibraries.Add("bcrypt.lib");
-		}
 	}
 }

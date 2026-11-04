@@ -3,7 +3,6 @@
 #include "ModelContextProtocolEditor.h"
 #include "ModelContextProtocolEditorToolLibrary.h"
 #include "ModelContextProtocolModalDialogPump.h"
-#include "ModelContextProtocolRestartTool.h" // UE 5.9
 #include "ModelContextProtocolSettingsCustomization.h"
 
 #include "IModelContextProtocolModule.h"
@@ -34,8 +33,6 @@ void FModelContextProtocolEditorModule::StartupModule()
 	KismetCompilerModule.OverrideBPTypeForClass(UModelContextProtocolEditorToolLibrary::StaticClass(), UModelContextProtocolEditorToolLibraryBlueprint::StaticClass());
 
 	ModalDialogPump = MakeUnique<FModelContextProtocolModalDialogPump>(&FModelContextProtocolEditorModule::TickServerDuringModalLoop);
-
-	UE::ModelContextProtocol::UE59::RegisterRestartTool(); // UE 5.9
 }
 
 void FModelContextProtocolEditorModule::TickServerDuringModalLoop(float DeltaTime)
@@ -53,7 +50,6 @@ void FModelContextProtocolEditorModule::TickServerDuringModalLoop(float DeltaTim
 void FModelContextProtocolEditorModule::ShutdownModule()
 {
 	ModalDialogPump.Reset();
-	UE::ModelContextProtocol::UE59::UnregisterRestartTool(); // UE 5.9
 
 	if (UObjectInitialized() && !IsEngineExitRequested() && FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 	{
