@@ -287,6 +287,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Session)
 	COMMONUSER_API virtual UCommonSession_SearchSessionRequest* CreateOnlineSearchSessionRequest();
 
+	/**
+	 * True if this platform can host sessions of this mode. Offline always works; LAN and online hosting listen on the game
+	 * port, which a platform without listening sockets (a web browser) cannot bind. Menus use this to hide hosting choices
+	 * that cannot work.
+	 */
+	UFUNCTION(BlueprintPure, Category=Session)
+	COMMONUSER_API virtual bool CanHostOnlineMode(ECommonSessionOnlineMode OnlineMode) const;
+
+	/**
+	 * True if this platform can find and join sessions of this mode. Offline always works; LAN and online sessions need a
+	 * datagram socket to reach the host. Menus use this to hide quick play and browse choices that cannot work.
+	 */
+	UFUNCTION(BlueprintPure, Category=Session)
+	COMMONUSER_API virtual bool CanJoinOnlineMode(ECommonSessionOnlineMode OnlineMode) const;
+
 	/** Creates a new online game using the session request information, if successful this will start a hard map transfer */
 	UFUNCTION(BlueprintCallable, Category=Session)
 	COMMONUSER_API virtual void HostSession(APlayerController* HostingPlayer, UCommonSession_HostSessionRequest* Request);
