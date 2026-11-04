@@ -397,7 +397,7 @@ window.ueCompat = (() => {
     if (defaultTier === 'mobile') return mobile('the mobile renderer by default (ue-default-tier; the desktop tier on ?tier=desktop or the menu)');
     if (!(ms > 0)) return mobile('no GPU timing');
     const step = desktopTiers.find(t => ms <= t.ms);
-    return step ? { tier: 'desktop', preset: step.preset, why: 'GPU class' } : mobile('a GPU below the desktop tier\'s class');
+    return step ? { tier: 'desktop', preset: step.preset, why: 'GPU class' } : { ...mobile('a GPU below the desktop tier\'s class'), byTiming: true };
   }
 
   // The start arguments from the GPU check (the loader appends them before the game starts): -WebScreenPercentage=NN, applied
@@ -405,7 +405,8 @@ window.ueCompat = (() => {
   // The check (a second WebGPU device, 0.5-3 s) runs only where its result is read: for the tier pick when the
   // stage has two tiers (wasm-tiers.json), and for the starting resolution only with <meta name="ue-gpucheck" content="1">
   // or ?gpucheck=1 (the 6 ms budget below was fitted to one game's scene). The check runs on a first visit only, started with the adapter probe so it overlaps the downloads;
-  // the pick is kept in localStorage and passed again on later visits (the game ignores the resolution once its settings
+  // the pick is kept in localStorage and passed again on later visits (a visit whose kept timing alone holds a GPU off the
+  // desktop tier checks again and keeps the faster reading; the game ignores the resolution once its settings
   // exist, and applies the preset when the tier changes). Harness runs keep the default unless ?gpucheck=1; ?sp=NN forces a
   // value. pick() describes the result for the loading screen's step
   let started = null;
@@ -450,11 +451,23 @@ window.ueCompat = (() => {
       if (!benchMode) { try { stored = JSON.parse(localStorage.getItem(storageKey('gpucheck')) || 'null'); } catch (e) { stored = null; } }
       const gpu = await probe();
       if (stored && stored.ms) {
-        const tier = pickTier(gpu.adapter, stored.ms, stage);
+        let ms = stored.ms;
+        let tier = pickTier(gpu.adapter, ms, stage);
+        // One slow reading (the first check overlaps the downloads, and a busy GPU reads slower) must not keep a GPU off the
+        // desktop tier on every later visit: when only the stored timing keeps it off, check again and keep the faster reading
+        let recheck = null;
+        if (tier.byTiming && !gpu.message) {
+          recheck = await gpuBench();
+          if (recheck && recheck.ms > 0 && recheck.ms < ms) {
+            ms = recheck.ms;
+            tier = pickTier(gpu.adapter, ms, stage);
+            try { localStorage.setItem(storageKey('gpucheck'), JSON.stringify({ ...stored, ms, at: Date.now() })); } catch (e) { /* private window */ }
+          }
+        }
         // with a resolution floor the start is picked again from the kept ms, so a start kept under the floor moves up
         const timed = !!gpu.adapter && gpu.adapter.features.includes('timestamp-query');
-        const kept = timedFloor > 0 ? pickScreenPercentage({ ms: stored.ms }, timed) || stored.screen_percentage : stored.screen_percentage;
-        picked = { source: forced ? 'forced' : 'stored', ms: stored.ms, screen_percentage: forced || (resolution ? kept : null), ...tier };
+        const kept = timedFloor > 0 ? pickScreenPercentage({ ms }, timed) || stored.screen_percentage : stored.screen_percentage;
+        picked = { source: forced ? 'forced' : 'stored', ms, stored_ms: stored.ms, recheck, screen_percentage: forced || (resolution ? kept : null), ...tier };
         console.log('WEB_TIER ' + JSON.stringify(picked));
         return spArgs(kept).concat(tierArgs(tier));
       }
