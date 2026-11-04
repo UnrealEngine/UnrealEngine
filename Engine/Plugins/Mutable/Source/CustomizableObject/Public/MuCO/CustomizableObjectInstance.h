@@ -429,11 +429,6 @@ public:
 	/** Ranges are no longer supported. Always returns 0. */
 	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
-	CUSTOMIZABLEOBJECT_API int32 GetIntValueRange(const FString& ParamName) const;
-
-	/** Ranges are no longer supported. Always returns 0. */
-	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API int32 GetFloatValueRange(const FString& ParamName) const;
 
 	/** Ranges are no longer supported. Always returns 0. */
@@ -441,18 +436,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API int32 GetTextureValueRange(const FString& ParamName) const;
 
-	// DEPRECATED. Use GetEnumParameterSelectedOption instead.
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API const FString& GetIntParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
-
 	/** Return the name of the option currently set in the given parameter. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API const FString& GetEnumParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
 	
-	// DEPRECATED. Use SetEnumParameterSelectedOption instead.
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API void SetIntParameterSelectedOption(const FString& ParamName, const FString& SelectedOptionName, int32 RangeIndex = -1);
-
 	/** Set the currently selected option value for the given parameter, by parameter name and option name. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API void SetEnumParameterSelectedOption(const FString& ParamName, const FString& SelectedOptionName, int32 RangeIndex = -1);
@@ -633,11 +620,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API FCustomizableObjectProjector GetProjectorParameterSelectedOption(const FString& ParamName, int32 RangeIndex = -1) const;
 	
-	// DEPRECATED. Use ContainsEnumParameter instead.
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API bool ContainsIntParameter(const FString& ParameterName) const;
-
-	/** Return true if the Int Parameter exists. */
+	/** Return true if the Enum Parameter exists. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsEnumParameter(const FString& ParameterName) const;
 	
@@ -692,22 +675,12 @@ public:
 	/** Ranges are no longer supported. Does nothing and returns -1. */
 	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
-	CUSTOMIZABLEOBJECT_API int32 AddValueToIntRange(const FString& ParamName);
-
-	/** Ranges are no longer supported. Does nothing and returns -1. */
-	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API int32 AddValueToFloatRange(const FString& ParamName);
 
 	/** Ranges are no longer supported. Does nothing and returns -1. */
 	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
 	CUSTOMIZABLEOBJECT_API int32 AddValueToProjectorRange(const FString& ParamName);
-
-	/** Ranges are no longer supported. Does nothing and returns -1. */
-	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Ranges are no longer supported. This function has no effect."))
-	CUSTOMIZABLEOBJECT_API int32 RemoveValueFromIntRange(const FString& ParamName, int32 RangeIndex = -1);
 
 	/** Ranges are no longer supported. Does nothing and returns -1. */
 	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")

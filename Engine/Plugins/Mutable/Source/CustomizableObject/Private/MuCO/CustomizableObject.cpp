@@ -1291,7 +1291,7 @@ void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TShare
 
 			case UE::Mutable::Private::EParameterType::Int:
 			{
-				Data.Type = EMutableParameterType::Int;
+				Data.Type = EMutableParameterType::Enum;
 
 				const int32 ValueCount = MutableParameters->GetIntPossibleValueCount(Index);
 				Data.PossibleValues.Reserve(ValueCount);

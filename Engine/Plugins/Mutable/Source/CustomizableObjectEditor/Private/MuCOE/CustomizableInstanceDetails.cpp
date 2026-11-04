@@ -741,7 +741,7 @@ bool FCustomizableInstanceDetails::IsVisible(int32 ParamIndexInObject)
 
 			FString SelectedOption = bParentIsBoolParam ?
 				(CustomInstance->GetBoolParameterSelectedOption(*ParentName) ? FString("1") : FString("0")) :
-				CustomInstance->GetIntParameterSelectedOption(*ParentName);
+				CustomInstance->GetEnumParameterSelectedOption(*ParentName);
 
 			if (Value && CustomizableObject->GetPrivate()->FindParameter(*ParentName) != INDEX_NONE && SelectedOption != *Value)
 			{
@@ -1122,7 +1122,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateParameterWidget(const 
 		{
 			return GenerateSimpleProjector(ParamName);
 		}
-		case EMutableParameterType::Int:
+		case EMutableParameterType::Enum:
 		{
 			return GenerateIntWidget(CustomizableObject, ParamName, ParamIndexInObject);
 		}
@@ -1153,7 +1153,7 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateIntWidget(const UCusto
 
 	OptionNamesAttribute.Empty();
 
-	const FString SelectedOption = CustomInstance->GetIntParameterSelectedOption(ParamName, INDEX_NONE);
+	const FString SelectedOption = CustomInstance->GetEnumParameterSelectedOption(ParamName, INDEX_NONE);
 
 	// Tooltip for the selected option
 	FString ToolTipText = FString("None");
@@ -1282,7 +1282,7 @@ void FCustomizableInstanceDetails::OnIntParameterComboBoxChanged(TSharedPtr<FStr
 		{
 			FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("OnIntParameterSet", "Set Int Parameter: {0}"), FText::FromString(ParamName)));
 			CustomInstance->Modify();
-			CustomInstance->SetIntParameterSelectedOption(ParamName, *Selection);
+			CustomInstance->SetEnumParameterSelectedOption(ParamName, *Selection);
 		}
 
 		UpdateInstance();

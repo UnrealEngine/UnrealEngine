@@ -423,14 +423,6 @@ int32 UCustomizableObjectInstance::GetProjectorValueRange(const FString& ParamNa
 }
 
 
-int32 UCustomizableObjectInstance::GetIntValueRange(const FString& ParamName) const
-{
-	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::GetIntValueRange"));
-
-	return 0;
-}
-
-
 int32 UCustomizableObjectInstance::GetFloatValueRange(const FString& ParamName) const
 {
 	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::GetFloatValueRange"));
@@ -624,7 +616,7 @@ bool UCustomizableObjectInstance::IsParameterDirty(const FString& ParamName, con
 				return Result != ResultCommited;
 			}
 		}
-	case EMutableParameterType::Int:
+	case EMutableParameterType::Enum:
 		{
 			const FCustomizableObjectIntParameterValue* Result = Descriptor.IntParameters.FindByPredicate([&](const FCustomizableObjectIntParameterValue& Value)
 				{
@@ -1663,14 +1655,6 @@ void UCustomizableObjectInstance::CopyParametersFromInstance(UCustomizableObject
 }
 
 
-int32 UCustomizableObjectInstance::AddValueToIntRange(const FString& ParamName)
-{
-	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::AddValueToIntRange"));
-
-	return INDEX_NONE;
-}
-
-
 int32 UCustomizableObjectInstance::AddValueToFloatRange(const FString& ParamName)
 {
 	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::AddValueToFloatRange"));
@@ -1682,14 +1666,6 @@ int32 UCustomizableObjectInstance::AddValueToFloatRange(const FString& ParamName
 int32 UCustomizableObjectInstance::AddValueToProjectorRange(const FString& ParamName)
 {
 	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::AddValueToProjectorRange"));
-
-	return INDEX_NONE;
-}
-
-
-int32 UCustomizableObjectInstance::RemoveValueFromIntRange(const FString& ParamName, int32 RangeIndex)
-{
-	LogDeprecatedRangeFunction(TEXT("UCustomizableObjectInstance::RemoveValueFromIntRange"));
 
 	return INDEX_NONE;
 }
@@ -1757,21 +1733,9 @@ void UCustomizableObjectInstance::LoadDescriptor(FArchive &Ar)
 }
 
 
-const FString& UCustomizableObjectInstance::GetIntParameterSelectedOption(const FString& ParamName, const int32 RangeIndex) const
-{
-	return GetEnumParameterSelectedOption(ParamName, RangeIndex);
-}
-
-
 const FString& UCustomizableObjectInstance::GetEnumParameterSelectedOption(const FString& ParamName, int32 RangeIndex) const
 {
 	return Descriptor.GetIntParameterSelectedOption(ParamName, RangeIndex);
-}
-
-
-void UCustomizableObjectInstance::SetIntParameterSelectedOption(const FString& ParamName, const FString& SelectedOptionName, const int32 RangeIndex)
-{
-	SetEnumParameterSelectedOption(ParamName, SelectedOptionName, RangeIndex);
 }
 
 
@@ -2022,15 +1986,9 @@ FCustomizableObjectProjector UCustomizableObjectInstance::GetProjectorParameterS
 }
 
 
-bool UCustomizableObjectInstance::ContainsIntParameter(const FString& ParameterName) const
-{
-	return ContainsEnumParameter(ParameterName);
-}
-
-
 bool UCustomizableObjectInstance::ContainsEnumParameter(const FString& ParameterName) const
 {
-	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Int) != INDEX_NONE;
+	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Enum) != INDEX_NONE;
 }
 
 
@@ -2108,7 +2066,7 @@ bool UCustomizableObjectInstance::ContainsTransformParameter(const FString& Para
 
 int32 UCustomizableInstancePrivate::FindIntParameterNameIndex(const FString& ParamName) const
 {
-	return GetPublic()->Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Int);
+	return GetPublic()->Descriptor.FindTypedParameterIndex(ParamName, EMutableParameterType::Enum);
 }
 
 

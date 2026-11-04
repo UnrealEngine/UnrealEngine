@@ -130,12 +130,12 @@ void FCustomizableObjectInstanceDescriptor::SaveDescriptor(FArchive& Ar, bool bU
 			break;
 		}
  
-		case EMutableParameterType::Int:
+		case EMutableParameterType::Enum:
 		{
 			int32 Value = 0;
 			FString ValueName;
 
-			const int32 IntParameterIndex = FindTypedParameterIndex(Name, EMutableParameterType::Int);
+			const int32 IntParameterIndex = FindTypedParameterIndex(Name, EMutableParameterType::Enum);
 			if (IntParameterIndex >= 0)
 			{
 				const FCustomizableObjectIntParameterValue & P = IntParameters[IntParameterIndex];
@@ -430,7 +430,7 @@ void FCustomizableObjectInstanceDescriptor::LoadDescriptor(FArchive& Ar)
 			break;
 		}
  
-		case EMutableParameterType::Int:
+		case EMutableParameterType::Enum:
 		{
 			int32 Value = 0;
 			FString ValueName;
@@ -1457,7 +1457,7 @@ const FString& FCustomizableObjectInstanceDescriptor::GetIntParameterSelectedOpt
 	}
 	
 	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(ParamName);
-	const int32 ParameterIndexInInstance = FindTypedParameterIndex(ParamName, EMutableParameterType::Int);
+	const int32 ParameterIndexInInstance = FindTypedParameterIndex(ParamName, EMutableParameterType::Enum);
  
 	if (ParameterIndexInObject >= 0 && IntParameters.IsValidIndex(ParameterIndexInInstance))
 	{
@@ -1519,7 +1519,7 @@ void FCustomizableObjectInstanceDescriptor::SetIntParameterSelectedOption(const 
  
 	RETURN_ON_UNCOMPILED_CO(CustomizableObject, TEXT("Error: Cannot set Int parameter "));
  
-	const int32 ParamIndexInInstance = FindTypedParameterIndex(ParamName, EMutableParameterType::Int);
+	const int32 ParamIndexInInstance = FindTypedParameterIndex(ParamName, EMutableParameterType::Enum);
 	if (ParamIndexInInstance == INDEX_NONE)
 	{
 		// Warn and early out since we could not find the parameter to set.
@@ -2204,14 +2204,6 @@ int32 FCustomizableObjectInstanceDescriptor::GetProjectorValueRange(const FStrin
 	return 0;
 }
  
-int32 FCustomizableObjectInstanceDescriptor::GetIntValueRange(const FString& ParamName) const
-{
-	LogDeprecatedRangeFunction(TEXT("FCustomizableObjectInstanceDescriptor::GetIntValueRange"));
-
-	return 0;
-}
- 
- 
 int32 FCustomizableObjectInstanceDescriptor::GetFloatValueRange(const FString& ParamName) const
 {
 	LogDeprecatedRangeFunction(TEXT("FCustomizableObjectInstanceDescriptor::GetFloatValueRange"));
@@ -2225,14 +2217,6 @@ int32 FCustomizableObjectInstanceDescriptor::GetTextureValueRange(const FString&
 	LogDeprecatedRangeFunction(TEXT("FCustomizableObjectInstanceDescriptor::GetTextureValueRange"));
 
 	return 0;
-}
- 
- 
-int32 FCustomizableObjectInstanceDescriptor::AddValueToIntRange(const FString& ParamName)
-{
-	LogDeprecatedRangeFunction(TEXT("FCustomizableObjectInstanceDescriptor::AddValueToIntRange"));
-
-	return INDEX_NONE;
 }
  
  
@@ -2255,14 +2239,6 @@ int32 FCustomizableObjectInstanceDescriptor::AddValueToTextureRange(const FStrin
 int32 FCustomizableObjectInstanceDescriptor::AddValueToProjectorRange(const FString& ParamName)
 {
 	LogDeprecatedRangeFunction(TEXT("FCustomizableObjectInstanceDescriptor::AddValueToProjectorRange"));
-
-	return INDEX_NONE;
-}
- 
- 
-int32 FCustomizableObjectInstanceDescriptor::RemoveValueFromIntRange(const FString& ParamName, const int32 RangeIndex)
-{
-	LogDeprecatedRangeFunction(TEXT("FCustomizableObjectInstanceDescriptor::RemoveValueFromIntRange"));
 
 	return INDEX_NONE;
 }
@@ -2427,7 +2403,7 @@ void FCustomizableObjectInstanceDescriptor::SetDefaultValue(int32 ParamIndex)
 		break;
 	}
  
-	case EMutableParameterType::Int:
+	case EMutableParameterType::Enum:
 	{
 		const FString DefaultValue = CustomizableObject->GetPrivate()->FindIntParameterValueName(ParamIndex, CustomizableObject->GetEnumParameterDefaultValue(ParamName));
  

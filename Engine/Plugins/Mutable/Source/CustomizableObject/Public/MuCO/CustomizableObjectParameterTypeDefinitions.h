@@ -23,7 +23,8 @@ enum class EMutableParameterType : uint8
 {
 	None			UMETA(DisplayName = "Unknown"),
 	Bool			UMETA(DisplayName = "Boolean"),
-	Int				UMETA(DisplayName = "Integer"),
+	/** Enum parameter: one option out of a named list. Previously called Int. */
+	Enum			UMETA(DisplayName = "Enum"),
 	Float			UMETA(DisplayName = "Float"),
 	Color			UMETA(DisplayName = "Color"),
 	Projector		UMETA(DisplayName = "Projector"),

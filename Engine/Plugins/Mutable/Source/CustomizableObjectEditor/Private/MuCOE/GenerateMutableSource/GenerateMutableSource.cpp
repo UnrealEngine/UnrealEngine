@@ -984,7 +984,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 		// UI data
 		FMutableParameterData ParameterUIData(
 			TypedNodeGroup->ParamUIMetadata,
-			EMutableParameterType::Int);
+			EMutableParameterType::Enum);
 
 		ParameterUIData.IntegerParameterGroupType = TypedNodeGroup->GroupType;
 
@@ -1027,7 +1027,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 						// UI Data is only relevant when the group node is set to Toggle
 						GenerationContext.ParameterUIDataMap.Add(CustomizableObjectNodeObject->GetObjectName(&GenerationContext.MacroNodesStack), FMutableParameterData(
 							CustomizableObjectNodeObject->ParamUIMetadata,
-							EMutableParameterType::Int));
+							EMutableParameterType::Enum));
 					}
 				}
 			}
@@ -1158,7 +1158,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 						// UI Data is only relevant when the group node is set to Toggle
 						GenerationContext.ParameterUIDataMap.Add(CustomizableObjectNodeObject->GetObjectName(&GenerationContext.MacroNodesStack), FMutableParameterData(
 							CustomizableObjectNodeObject->ParamUIMetadata,
-							EMutableParameterType::Int));
+							EMutableParameterType::Enum));
 					}
 				}
 			}

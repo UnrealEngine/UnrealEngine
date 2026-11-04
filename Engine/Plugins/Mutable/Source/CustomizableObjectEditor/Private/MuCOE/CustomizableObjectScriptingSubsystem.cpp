@@ -2192,7 +2192,7 @@ FCustomizableObjectScriptingObjectInfo UCustomizableObjectScriptingSubsystem::Ge
 		Parameter.Name = Object->GetParameterName(Index);
 		const EMutableParameterType Type = Object->GetParameterTypeByName(Parameter.Name);
 		Parameter.Type = ParameterTypeEnum->GetNameStringByValue(static_cast<int64>(Type));
-		if (Type == EMutableParameterType::Int)
+		if (Type == EMutableParameterType::Enum)
 		{
 			for (int32 ValueIndex = 0; ValueIndex < Object->GetEnumParameterNumValues(Parameter.Name); ++ValueIndex)
 			{

@@ -174,16 +174,10 @@ struct FCustomizableObjectInstanceDescriptor
 	UE_API int32 GetProjectorValueRange(const FString& ParamName) const;
 
 	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
-	UE_API int32 GetIntValueRange(const FString& ParamName) const;
-
-	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 GetFloatValueRange(const FString& ParamName) const;
 
 	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 GetTextureValueRange(const FString& ParamName) const;
-
-	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
-	UE_API int32 AddValueToIntRange(const FString& ParamName);
 
 	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 AddValueToFloatRange(const FString& ParamName);
@@ -193,9 +187,6 @@ struct FCustomizableObjectInstanceDescriptor
 
 	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 AddValueToProjectorRange(const FString& ParamName);
-
-	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
-	UE_API int32 RemoveValueFromIntRange(const FString& ParamName, int32 RangeIndex = -1);
 
 	UE_DEPRECATED(6.0, "Ranges are no longer supported. This function has no effect.")
 	UE_API int32 RemoveValueFromFloatRange(const FString& ParamName, int32 RangeIndex = -1);
