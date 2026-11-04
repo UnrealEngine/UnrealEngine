@@ -227,6 +227,16 @@ def page_memory(run: Path) -> dict:
             "process_peak_bytes": peak(s.get("process_bytes") for s in samples)}
 
 
+def gpu_memory_used(run: Path) -> dict:
+    """Peak GPU memory in use during the run, from an nvidia-smi --query-gpu CSV log beside it (gpu_load.txt, written by a
+    host probe with memory.used as the only MiB field). The whole GPU: on a probe host that is the browser's GPU process."""
+    path = run / "gpu_load.txt"
+    if not path.is_file():
+        return {}
+    used = [int(n) for n in re.findall(r"\b(\d+) MiB\b", path.read_text(encoding="utf-8", errors="replace"))]
+    return {"gpu_used_peak_mib": max(used) if used else None, "gpu_used_samples": len(used)}
+
+
 CALLSTACK = re.compile(r"\[Callstack\] 0x[0-9a-fA-F]+ (\S+?)!(.+?)(?: \[(.+?)\])?\s*$")
 CRASH_ERROR = re.compile(r"(?:appError called: |Error: )((?:Assertion failed|Fatal error|Unhandled Exception).*)$")
 
@@ -503,7 +513,7 @@ def build(run: Path, raw: dict | None = None, context: dict | None = None, fixtu
         "render_waits": render_waits(console, marks["ready"], offset),
         "crash": crashed,
         "process_result": process_result,
-        "memory": {"heap_peak_bytes": heap, "gpu": context.get("gpu_memory"), **page_memory(run)},
+        "memory": {"heap_peak_bytes": heap, "gpu": context.get("gpu_memory"), **page_memory(run), **gpu_memory_used(run)},
         "bytes": {"total": load.get("bytes"), "before_ready": before, "before_interactive": before,
                   "after_ready": (load["bytes"] - before) if load.get("bytes") is not None and before is not None else None,
                   "requests": load.get("requests"), "ready_ms": load.get("ready_ms", load.get("interactive_ms"))},
