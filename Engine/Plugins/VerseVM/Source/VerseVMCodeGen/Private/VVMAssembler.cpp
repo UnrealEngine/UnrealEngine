@@ -652,15 +652,21 @@ AUTORTFM_DISABLE void ExcludeUnreachableDefaultSubobjects(const FExportFinder& E
 	for (UObject* Object : Unreachable)
 	{
 		Object->SetFlags(RF_Transient);
-		// Archetypes of instance subobjects are found by name under the outer's archetype. Free the name so those lookups
-		// resolve as they would once GC collected the object, instead of to an object that is no longer saved.
 		if (!Unreachable.Contains(Object->GetOuter()))
 		{
-			Object->Rename(*MakeUniqueObjectName(Object->GetOuter(), Object->GetClass()).ToString(), nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+			Verse::RenameExcludedDefaultSubobject(Object);
 		}
 	}
 }
 } // namespace
+
+void Verse::RenameExcludedDefaultSubobject(UObject* Object)
+{
+	// A class-based unique name (<Class>_N) can match an instance subobject's name, which would make the lookup resolve to
+	// this object.
+	const FName TrashName = MakeUniqueObjectName(Object->GetOuter(), Object->GetClass(), *FString::Printf(TEXT("TRASH_%s"), *Object->GetName()));
+	Object->Rename(*TrashName.ToString(), nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+}
 
 extern COREUOBJECT_API TDelegate<void(Verse::VPackage*, UPackage*, TArrayView<UObject*>)> NotifyCompiledVersePackageDelegate;
 extern COREUOBJECT_API TMulticastDelegate<void(UPackage*)> OnVersePackageCompiledDelegate;

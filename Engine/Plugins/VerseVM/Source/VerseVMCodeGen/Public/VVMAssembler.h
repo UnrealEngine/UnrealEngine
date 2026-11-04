@@ -32,4 +32,11 @@ private:
 namespace Verse
 {
 AUTORTFM_DISABLE VERSEVMCODEGEN_API void NotifyCompiledPackage(Verse::VPackage* VersePackage, UPackage* Package, TArrayView<TObjectPtr<UObject>> Roots);
+
+/**
+ * Renames a default subobject that the cook excludes from saves, freeing its name under its outer. Archetypes of instance
+ * subobjects are found by name under the outer's archetype, so those lookups resolve as they would once GC collected the
+ * object, instead of to an object that is no longer saved.
+ */
+AUTORTFM_DISABLE VERSEVMCODEGEN_API void RenameExcludedDefaultSubobject(UObject* Object);
 } // namespace Verse
