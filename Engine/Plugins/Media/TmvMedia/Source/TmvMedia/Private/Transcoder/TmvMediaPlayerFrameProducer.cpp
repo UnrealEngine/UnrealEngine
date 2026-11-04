@@ -736,6 +736,7 @@ void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParent
 				UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: the player ended at %ls, a frame short of the playback range end %ls: asking again for the frame at %ls.",
 					*ToString(LastDelivered.Time), *ToString(MediaPlaybackRange.GetUpperBoundValue()), *ToString(NextFrame));
 				AskedAgainAfterSampleTime = LastDelivered.Time;
+				AskedAgainTimeRemaining = 2.0f;
 				bMediaEndReached = false;
 				WatchdogTimeRemaining = 5.0f;
 				MediaPlayer->Play();
@@ -749,17 +750,23 @@ void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParent
 		return;
 	}
 
+	// Until the frame asked for again arrives, or the player ends again, nothing moves on: moving on would block on that frame,
+	// which may not be there. The media clock's tick delivers it at once when it is there; past the last frame the player
+	// can instead play a long sound track out, which is not waited for.
+	if (bAskedAgainAfterEnd && LastDelivered.Time <= AskedAgainAfterSampleTime)
+	{
+		if ((AskedAgainTimeRemaining -= InDeltaTime) <= 0.0f)
+		{
+			UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: no frame came after %ls: the media ends there.", *ToString(AskedAgainAfterSampleTime));
+			CompleteMedia();
+		}
+		return;
+	}
+
 	if ((WatchdogTimeRemaining -= InDeltaTime) < 0.0f)
 	{
 		UE_LOGF(LogTmvMedia, Error, "Transcode Frame Producer: Timed out waiting for media to render the next frame.");
 		CurrentState = EState::TimedOut;
-		return;
-	}
-
-	// Until the frame asked for again arrives, or the player ends again, nothing moves on: moving on would block on that frame,
-	// which may not be there. The media clock's tick still delivers it.
-	if (bAskedAgainAfterEnd && LastDelivered.Time <= AskedAgainAfterSampleTime)
-	{
 		return;
 	}
 
