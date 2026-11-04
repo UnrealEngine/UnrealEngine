@@ -282,6 +282,11 @@ namespace UE::ToolsetRegistry
 				Result.Add(StaticLoadObject(UObject::StaticClass(), nullptr, *ImportedObjectPath));
 			}
 
+			// A factory can hand back an asset whose derived data is still building on another thread
+			// (e.g. a SoundWave's streamed audio cache). Finish it, as the Interchange path does, so both
+			// paths return complete assets.
+			FAssetCompilingManager::Get().FinishCompilationForObjects(Result);
+
 			if (bSave)
 			{
 				const FString SaveError = SaveImportedAssets(Result);
