@@ -20,6 +20,16 @@ END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 extern FVector3f VolumetricFogTemporalRandom(uint32 FrameNumber);
 
+/**
+ * Whether the raster passes that write the volumetric fog volumes (primitive voxelization, shadowed local light injection) run
+ * once per depth slice, each with that slice of the volume as its render target. For the web platform's desktop shader
+ * platform, which has neither geometry shaders nor a vertex shader layer output to select the slice from one draw.
+ */
+inline bool VolumetricFogWritesOneSlicePerPass(const FStaticShaderPlatform Platform)
+{
+	return IsWebGPUSM5ShaderPlatform(Platform) && !RHISupportsGeometryShaders(Platform) && !RHISupportsVertexShaderLayer(Platform);
+}
+
 float GetVolumetricFogLightSoftFading();
 
 struct FVolumetricFogIntegrationParameterData

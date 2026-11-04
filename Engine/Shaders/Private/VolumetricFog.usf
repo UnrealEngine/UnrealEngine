@@ -281,10 +281,20 @@ struct FWriteToSliceVertexOutput
 	FScreenVertexOutput Vertex;
 #if USING_VERTEX_SHADER_LAYER
 	uint LayerIndex : SV_RenderTargetArrayIndex;
+#elif COMPILER_WGSL
+	nointerpolation uint LayerIndex : TEXCOORD1;
 #else
 	uint LayerIndex : TEXCOORD1;
 #endif
 };
+
+#if COMPILER_WGSL
+// No geometry shader or layer output: each pass renders into one slice of the volume, bound as its render target's slice
+// (VolumetricFogWritesOneSlicePerPass), and the pixel shader reads the slice index from the vertex shader
+#define FWriteToSlicePixelInput FWriteToSliceVertexOutput
+#else
+#define FWriteToSlicePixelInput FWriteToSliceGeometryOutput
+#endif
 
 /** Z index of the minimum slice in the range. */
 int MinZ;
@@ -582,7 +592,7 @@ RAY_TRACING_ENTRY_RAYGEN(InjectShadowedDirectionalLightRGS)
 #endif // USE_RAYTRACED_SHADOWS
 
 void InjectShadowedLocalLightPS(
-	FWriteToSliceGeometryOutput Input,
+	FWriteToSlicePixelInput Input,
 	out float4 OutScattering : SV_Target0
 	)
 {
