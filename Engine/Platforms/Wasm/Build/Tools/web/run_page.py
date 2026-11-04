@@ -73,6 +73,13 @@ MEM_JS = """() => {
   }
   return out;
 }"""
+# --input exec=<console command>: hands the command to the page's window.ueExec once it exists (true ends the wait).
+# EXEC_TIMEOUT_S bounds each step (and the run's deadline does too). The page checks the same deadline (wall clock, same
+# machine), so a call that only gets to run after the step gave up, once a busy main thread frees, does not send the
+# command late.
+EXEC_JS = "a => Date.now() <= a.until && typeof window.ueExec === 'function' && (window.ueExec(a.command), true)"
+EXEC_TIMEOUT_S = 5.0
+
 # Init script for --mem-every: keep every WebAssembly.Memory the page makes (a threaded build creates its shared memory in
 # JS) or gets from an instance's exports, so MEM_JS can read the linear memory's size without the build exporting HEAP8 or
 # wasmMemory. A Proxy keeps instanceof and the prototype; the module itself is not changed.
@@ -268,6 +275,12 @@ def main(argv=None) -> int:
                         "wasm memory, measureUserAgentSpecificMemory by type) to console.log and mem.jsonl")
     parser.add_argument("--input", default="", help="timed input steps, 'T:action;...' with T in seconds after load and action "
                         "key=<Key>, down=<Key>, up=<Key>, move=<x>,<y>, click=<x>,<y>, wheel=<dy>, shot=<name>, reload=hard|soft, or stop=1 (end the run after the shots before it) (P5.6), "
+                        "exec=<console command> (runs it through the page's window.ueExec, one command per game frame; "
+                        "not in Shipping builds; the command cannot contain ';'; unlike console keys typed with key= steps, it "
+                        "also runs while the game blocks input, for example during a loading screen that outlasts READY; "
+                        "waits up to 5 s for the page; console.log records the step and the engine's 'WasmPage: exec <command>' "
+                        "line when it runs, but not the command's own output, such as a console variable's value; the start-up "
+                        "values are in the UE_RUN CONFIG line (cvars_changed)), "
                         "pad=b<n>:<value>, pad=a<n>:<value>, pad=cycle:<seconds> or pad=off with --pad-id")
     args = parser.parse_args(argv)
 
@@ -479,6 +492,19 @@ def main(argv=None) -> int:
                                              ["off", 0, 0] if control == "off" else ["cycle", 0, float(level)] if control == "cycle"
                                              else [control[0], int(control[1:]), float(level)])
                         value = f"{value} (getGamepads()[0]: {seen})"
+                    elif kind == "exec":
+                        # A console command through the page's command channel (WasmPageBridge.cpp: the engine's deferred
+                        # commands), so a run does not depend on typing into the console while the game takes input.
+                        # Bounded: Playwright's driver enforces wait_for_function's timeout, so a page whose main thread
+                        # is busy (a streaming hold, a GC) or has no window.ueExec yet cannot hang the step loop; the
+                        # step logs that the command did not go out, and the run goes on.
+                        budget = max(0.5, min(EXEC_TIMEOUT_S, deadline - time.monotonic()))
+                        try:
+                            page.wait_for_function(EXEC_JS, arg={"command": value, "until": time.time() * 1000 + budget * 1000 - 250},
+                                                   timeout=budget * 1000, polling=100)
+                            value = f"{value} (queued)"
+                        except Exception as error:
+                            value = f"{value} (not sent within {budget:.1f} s: {str(error).splitlines()[0][:160]})"
                     elif kind == "shot":
                         pending_shots.append(value)
                     elif kind == "stop":
