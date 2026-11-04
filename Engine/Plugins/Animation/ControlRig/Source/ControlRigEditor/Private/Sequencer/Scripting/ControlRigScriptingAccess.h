@@ -3,8 +3,10 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 
+struct FControlRigAssetStrongReference;
 struct FFrame;
 class UMovieScene;
 class UMovieSceneSequence;
@@ -61,4 +63,26 @@ namespace UE::ControlRigEditor::Scripting
 
 	/** Returns the sequence's movie scene; raises and returns null when the sequence is null, inaccessible, or has no movie scene. */
 	UMovieScene* CheckMovieScene(const UMovieSceneSequence* Sequence, bool bRequireWritable, const TCHAR* FunctionName);
+
+	/**
+	 * Raises and returns false when the editor's asset pickers would not let Referencing reference Referenced: Referenced's asset
+	 * must be allowed, visible and pass the asset reference filter (e.g. UEFN refuses another project's content). Null, native and
+	 * transient objects pass.
+	 */
+	bool CheckAssetReference(const UObject* Referencing, const UObject* Referenced, const TCHAR* FunctionName);
+
+	/** CheckAssetReference for several objects Referencing would reference, making the asset reference filter once. */
+	bool CheckAssetReferences(const UObject* Referencing, TConstArrayView<const UObject*> Referenced, const TCHAR* FunctionName);
+
+	/** Raises and returns false unless the level sequence and the AnimSequence may link to each other (UE::SequencerScripting::IsAnimSequenceLinkAllowedForScripting). */
+	bool CheckLinkReferences(const UObject* LevelSequence, const UObject* AnimSequence, const TCHAR* FunctionName);
+
+	/** The asset to check a reference to the rig against: its editor asset, or the rig class or asset itself when that is cooked out. */
+	const UObject* GetRigReferenceAsset(const FControlRigAssetStrongReference& Reference);
+
+	/**
+	 * Raises and returns false when the editor would not let a user create an asset at ObjectPath ("/Path/Name.Name"): its folder
+	 * must be visible and writable and its path allowed (e.g. UEFN limits both).
+	 */
+	bool CheckNewAsset(const FString& ObjectPath, const TCHAR* FunctionName);
 }

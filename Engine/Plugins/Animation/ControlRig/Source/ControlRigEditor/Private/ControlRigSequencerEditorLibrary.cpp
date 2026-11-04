@@ -86,6 +86,7 @@
 #include "Baker/SequencerBaker.h"
 #include "Baker/SequencerBakerSubsystem.h"
 #include "Sequencer/Scripting/ControlRigScriptingAccess.h"
+#include "SequencerScriptingAccess.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/Change.h"
@@ -93,6 +94,7 @@
 #include "HAL/FileManager.h"
 #include "UObject/Stack.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "EditMode/ControlRigEditModeSettings.h"
 #include "TransformGizmoEditorSettings.h"
 #include "Sequencer/AnimationAuthoringSettings.h"
@@ -416,6 +418,11 @@ static void AcquireSkeletonAndSkelMeshCompFromObject(UObject* BoundObject, USkel
 }
 
 
+bool UControlRigSequencerEditorLibrary::IsControlRigReferenceAllowed(const ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, FString& OutError)
+{
+	return UE::SequencerScripting::IsAssetReferenceAllowedForScripting(LevelSequence, UE::ControlRigEditor::Scripting::GetRigReferenceAsset(InRef), OutError);
+}
+
 UMovieSceneControlRigParameterTrack* UControlRigSequencerEditorLibrary::AddControlRigToBinding(ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, FGuid ObjectBinding, UControlRig* InExistingControlRig, bool bIsAdditiveControlRig, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback)
 {
 	// Guarded because Get() asserts (check(CurrentApplication.IsValid())) when Slate
@@ -432,6 +439,20 @@ UMovieSceneControlRigParameterTrack* UControlRigSequencerEditorLibrary::AddContr
 	if (!RigSource.IsValid() || !ResolvedRigClass || !ResolvedRigClass->IsChildOf(UControlRig::StaticClass()) ||
 		!LevelSequence || !LevelSequence->GetMovieScene())
 	{
+		return nullptr;
+	}
+	FString ReferenceError;
+	if (!IsControlRigReferenceAllowed(LevelSequence, RigSource, ReferenceError))
+	{
+		const FString Message = FString::Printf(TEXT("AddControlRigToBinding: %s"), *ReferenceError);
+		if (UE::ControlRigEditor::Scripting::IsScriptCall())
+		{
+			UE::ControlRigEditor::Scripting::RaiseError(Message);
+		}
+		else
+		{
+			UE_LOGF(LogControlRigEditor, Error, "%ls", *Message);
+		}
 		return nullptr;
 	}
 	
@@ -634,6 +655,10 @@ UMovieSceneTrack* UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrack
 		RaiseError(FString::Printf(TEXT("%s: A layered Control Rig requires a backwards solve event, which '%s' does not have"), FunctionName, *InRef.GetName()));
 		return nullptr;
 	}
+	if (!CheckAssetReference(LevelSequence, GetRigReferenceAsset(InRef), FunctionName))
+	{
+		return nullptr;
+	}
 
 	UMovieSceneControlRigParameterTrack* NewTrack = UControlRigSequencerEditorLibrary::AddControlRigToBinding(LevelSequence, InRef, InBinding.BindingID, nullptr, bIsLayeredControlRig, nullptr);
 	if (!NewTrack)
@@ -659,7 +684,9 @@ FControlRigAssetStrongReference UControlRigSequencerEditorLibrary::MakeControlRi
 	FControlRigAssetStrongReference Reference;
 	if (UClass* LoadedClass = Cast<UClass>(LoadedObject))
 	{
-		if (LoadedClass->ClassGeneratedBy && !CheckAccess(LoadedClass->ClassGeneratedBy, false, FunctionName, TEXT("The asset is null")))
+		// Checks the class itself when it has no ClassGeneratedBy (a cooked Blueprint class).
+		const UObject* ClassAsset = LoadedClass->ClassGeneratedBy ? LoadedClass->ClassGeneratedBy.Get() : (LoadedClass->IsNative() ? nullptr : LoadedClass);
+		if (ClassAsset && !CheckAccess(ClassAsset, false, FunctionName, TEXT("The asset is null")))
 		{
 			return Reference;
 		}
@@ -894,6 +921,8 @@ TArray<UMovieSceneTrack*> UControlRigSequencerEditorLibrary::FindOrCreateControl
 		{
 			TArray<UControlRigComponent*> ControlRigComponents;
 			BoundActor->GetComponents<UControlRigComponent>(ControlRigComponents);
+			TArray<TPair<UControlRig*, UMovieSceneControlRigParameterTrack*>> RigsAndTracks;
+			TArray<const UObject*> NewRigAssets;
 			for (UControlRigComponent* ControlRigComponent : ControlRigComponents)
 			{
 				if (UControlRig* CR = Cast<UControlRig>(ControlRigComponent->GetControlRig()))
@@ -913,10 +942,23 @@ TArray<UMovieSceneTrack*> UControlRigSequencerEditorLibrary::FindOrCreateControl
 							}
 						}
 					}
-
 					if (GoodTrack == nullptr)
 					{
-						GoodTrack = UControlRigSequencerEditorLibrary::AddControlRigToBinding(LevelSequence, CR->GetAssetReference(), InBinding.BindingID, CR, false, nullptr);
+						NewRigAssets.Add(GetRigReferenceAsset(CR->GetAssetReference()));
+					}
+					RigsAndTracks.Emplace(CR, GoodTrack);
+				}
+			}
+
+			// Checks every rig that needs a new track before adding any.
+			if (CheckAssetReferences(LevelSequence, NewRigAssets, FunctionName))
+			{
+				for (const TPair<UControlRig*, UMovieSceneControlRigParameterTrack*>& RigAndTrack : RigsAndTracks)
+				{
+					UMovieSceneControlRigParameterTrack* GoodTrack = RigAndTrack.Value;
+					if (GoodTrack == nullptr)
+					{
+						GoodTrack = UControlRigSequencerEditorLibrary::AddControlRigToBinding(LevelSequence, RigAndTrack.Key->GetAssetReference(), InBinding.BindingID, RigAndTrack.Key, false, nullptr);
 					}
 					// AddControlRigToBinding has several nullptr-returning paths; adding
 					// unconditionally would hand a BlueprintCallable caller an array with
@@ -959,6 +1001,22 @@ bool UControlRigSequencerEditorLibrary::TweenControlRig(ULevelSequence* LevelSeq
 	return false;
 }
 
+/**
+ * Runs a construction requested since the rig last evaluated and returns whether it ran. Called before evaluating the sequence,
+ * because Evaluate_AnyThread would otherwise run it after the sequence has set the controls and reset them to their initial values.
+ * A construction can rebuild the hierarchy, so cached control elements must be found again when it ran.
+ */
+static bool RunPendingConstruction(UControlRig* ControlRig)
+{
+	UE::TScopeLock EvaluateLock(ControlRig->GetEvaluateMutex());
+	if (ControlRig->IsConstructionRequired())
+	{
+		ControlRig->ExecuteConstructionEvents();
+		return true;
+	}
+	return false;
+}
+
 namespace UE::Private
 {
 	/** Set by SetInteraction while a tool drags controls through the setters. */
@@ -982,10 +1040,10 @@ static FFrameNumber ToTickFrame(const UMovieScene& InMovieScene, FFrameNumber In
 class FRigValueCheck
 {
 public:
-	/** Sets InValue on the control without keying. Layered rigs and constrained controls are not checked. */
+	/** Sets InValue on the control without keying. Layered rigs, rigs with a pending construction and constrained controls are not checked. */
 	void Add(UControlRig* ControlRig, FRigControlElement* Control, const FRigControlValue& InValue, const FVector* InSpecifiedEulerAngle)
 	{
-		if (!ControlRig || !Control || ControlRig->IsAdditive())
+		if (!ControlRig || !Control || ControlRig->IsAdditive() || ControlRig->IsConstructionRequired())
 		{
 			return;
 		}
@@ -2304,6 +2362,7 @@ static void LocalSetControlRigWorldTransforms(ULevelSequence* LevelSequence,UCon
 			Scripting::RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' is not bound to a scene component in an actor"), FunctionName, *ControlRig->GetName()));
 			return;
 		}
+		RunPendingConstruction(ControlRig);
 		FRigControlElement* ControlElement = ControlRig->GetHierarchy()->Find<FRigControlElement>((FRigElementKey(ControlName, ERigElementType::Control)));
 		UMovieSceneSequence* FocusedSequence = SequencerPtr->GetFocusedMovieSceneSequence();
 		UMovieScene* MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
@@ -2332,6 +2391,15 @@ static void LocalSetControlRigWorldTransforms(ULevelSequence* LevelSequence,UCon
 		{
 			OneFrame[0] = Frames[Index];
 			CurrentParentWorldTransform[0] = ControlRigParentWorldTransforms[Index];
+			// Runs a construction requested while setting before the evaluation below can run it, finding the control again.
+			if (ControlRig->IsConstructionRequired() && RunPendingConstruction(ControlRig))
+			{
+				ControlElement = ControlRig->FindControl(ControlName);
+				if (!ControlElement)
+				{
+					return;
+				}
+			}
 			//this will evaluate at the current frame which we want
 			Snapper.GetControlRigControlTransforms(SequencerPtr.Get(), ControlRig, ControlName, OneFrame, CurrentParentWorldTransform, CurrentControlRigTransform);
 
@@ -2453,6 +2521,12 @@ bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSeq
 		return false;
 	}
 	if (!UE::ControlRigEditor::Scripting::CheckAccess(AnimSequence, true, TEXT("ExportAnimSequenceFromSequencer"), TEXT("The animation sequence is null")))
+	{
+		return false;
+	}
+	// The link edits the level sequence too, so it is checked before the export writes the AnimSequence.
+	if (bCreateLink && (!UE::ControlRigEditor::Scripting::CheckAccess(Sequence, true, TEXT("ExportAnimSequenceFromSequencer"), TEXT("The level sequence is null"))
+		|| !UE::ControlRigEditor::Scripting::CheckLinkReferences(Sequence, AnimSequence, TEXT("ExportAnimSequenceFromSequencer"))))
 	{
 		return false;
 	}
@@ -2645,6 +2719,11 @@ void UControlRigSequencerEditorLibrary::SetLinkedAnimSequenceSettings(const FMov
 		{
 			return;
 		}
+	}
+	if (bAutoBakeChanged && Settings.bAutoBake && (!UE::ControlRigEditor::Scripting::CheckAccess(AnimSequence, true, FunctionName, TEXT("The Anim Sequence is null"))
+		|| !UE::ControlRigEditor::Scripting::CheckAssetReference(LevelSequence, AnimSequence, FunctionName)))
+	{
+		return;
 	}
 	const FScopedTransaction Transaction(LOCTEXT("ModifyLinkSettings_Transaction", "Modify Level Sequence Link Settings"), !GIsTransacting);
 	LevelSequence->Modify();
@@ -2874,6 +2953,10 @@ void UControlRigSequencerEditorLibrary::AddAutoBakeWithAnimSequences(const TArra
 			Scripting::RaiseError(FString::Printf(TEXT("%s: Anim sequence '%s' at index %d is not compatible with the skeleton of its binding"), FunctionName, *AnimSequence->GetName(), BindingIndex));
 			return;
 		}
+		if (!Scripting::CheckLinkReferences(LevelSequence, AnimSequence, FunctionName))
+		{
+			return;
+		}
 		if (IInterface_AssetUserData* AnimAssetUserData = Cast<IInterface_AssetUserData>(AnimSequence))
 		{
 			UAnimSequenceLevelSequenceLink* ExistingLink = AnimAssetUserData->GetAssetUserData<UAnimSequenceLevelSequenceLink>();
@@ -2898,6 +2981,11 @@ void UControlRigSequencerEditorLibrary::AddAutoBakeWithAnimSequences(const TArra
 	}
 	// An empty anim sequence array makes ConfigureAutoBake prompt for them, which a scripted call must never do.
 	if (Guids.IsEmpty())
+	{
+		return;
+	}
+	// The linked anim tracks auto bake creates make the level sequence reference every anim sequence.
+	if (!Scripting::CheckAssetReferences(LevelSequence, TArray<const UObject*>(InAnimSequences), FunctionName))
 	{
 		return;
 	}
@@ -2989,6 +3077,10 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRigFromReference(UWorld* Wo
 	if (Binding.Sequence != LevelSequence)
 	{
 		RaiseError(FString::Printf(TEXT("%s: The binding does not belong to level sequence '%s'"), FunctionName, *LevelSequence->GetName()));
+		return false;
+	}
+	if (!CheckAssetReference(LevelSequence, GetRigReferenceAsset(InRef), FunctionName))
+	{
 		return false;
 	}
 	//get level sequence if one exists...
@@ -3370,10 +3462,31 @@ static bool SetUpArrayOfControlRigValues(UControlRig* ControlRig, const TArray<F
 	return false;
 }
 
+/** Finds each control's element again in the rig's current hierarchy, which a construction rebuilds. */
+template<typename ControlArrayType>
+static void RefindCachedElements(UControlRig* ControlRig, TArray<ControlArrayType>& Values)
+{
+	for (ControlArrayType& Value : Values)
+	{
+		Value.CachedElement = ControlRig->FindControl(Value.ControlName);
+	}
+}
+
+/** Clears each control's element pointer before the values are returned, as a later construction can free it. */
+template<typename ControlArrayType>
+static void ClearCachedElements(TArray<ControlArrayType>& Values)
+{
+	for (ControlArrayType& Value : Values)
+	{
+		Value.CachedElement = nullptr;
+	}
+}
+
 static void StoreControlRigValues(UControlRig* ControlRig, int32 CurrentFrame, TArray<FArrayOfRigControlValues>& Values)
 {
 	if (ControlRig)
 	{
+		RefindCachedElements(ControlRig, Values);
 		for (FArrayOfRigControlValues& Value : Values)
 		{
 			if (Value.CachedElement && CurrentFrame >= 0 && CurrentFrame < Value.Values.Num())
@@ -3382,19 +3495,6 @@ static void StoreControlRigValues(UControlRig* ControlRig, int32 CurrentFrame, T
 				Value.Values[CurrentFrame] = RigValue;
 			}
 		}
-	}
-}
-
-/**
- * Runs a construction requested since the rig last evaluated. Called before evaluating the sequence per frame, because
- * Evaluate_AnyThread would otherwise run it after the sequence has set the controls and reset them to their initial values.
- */
-static void RunPendingConstruction(UControlRig* ControlRig)
-{
-	UE::TScopeLock EvaluateLock(ControlRig->GetEvaluateMutex());
-	if (ControlRig->IsConstructionRequired())
-	{
-		ControlRig->ExecuteConstructionEvents();
 	}
 }
 
@@ -3519,6 +3619,7 @@ TArray<FArrayOfRigControlValues> UControlRigSequencerEditorLibrary::GetControlVa
 	{
 		Sequencer->ForceEvaluate();
 	}
+	ClearCachedElements(ControlValues);
 	return ControlValues;
 }
 
@@ -3548,6 +3649,7 @@ static void StoreControlRigTransforms(UControlRig* ControlRig, int32 CurrentFram
 	constexpr bool bInitial = false;
 	if (ControlRig && ControlRig->GetHierarchy())
 	{
+		RefindCachedElements(ControlRig, Values);
 		for (FArrayOfRigControlTransforms& Value : Values)
 		{
 			if (Value.CachedElement && CurrentFrame >= 0 && CurrentFrame < Value.Transforms.Num())
@@ -3703,6 +3805,7 @@ TArray<FArrayOfRigControlTransforms> UControlRigSequencerEditorLibrary::BatchGet
 	{
 		Sequencer->ForceEvaluate();
 	}
+	ClearCachedElements(ControlValues);
 	return ControlValues;
 }
 
@@ -3799,7 +3902,14 @@ bool UControlRigSequencerEditorLibrary::BatchSetControlTransforms(ULevelSequence
 
 	UMovieScene* MovieScene = LevelSequence->GetMovieScene();
 	FFrameRate TickResolution = MovieScene->GetTickResolution();
-	RunPendingConstruction(ControlRig);
+	// Runs a requested construction before any evaluation can run it, finding the controls again when it ran.
+	const auto RunPendingConstructionAndRefind = [ControlRig, &Controls]()
+	{
+		if (ControlRig->IsConstructionRequired() && RunPendingConstruction(ControlRig))
+		{
+			RefindCachedElements(ControlRig, Controls);
+		}
+	};
 	for (int32 Index = 0; Index < Frames.Num(); ++Index)
 	{
 		Progress.EnterProgressFrame(1);
@@ -3812,9 +3922,11 @@ bool UControlRigSequencerEditorLibrary::BatchSetControlTransforms(ULevelSequence
 		GlobalTime = RootToLocalTransform.Inverse().TryTransformTime(GlobalTime).Get(GlobalTime);
 		FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), Player->GetPlaybackStatus()).SetHasJumped(true);
 
+		RunPendingConstructionAndRefind();
 		Player->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
 		const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
 		Controller.EvaluateAllConstraints();
+		RunPendingConstructionAndRefind();
 		ControlRig->Evaluate_AnyThread();
 		CRContext.LocalTime = TickResolution.AsSeconds(GlobalTime);
 		constexpr bool bFixEulerFlips = true;
@@ -3822,6 +3934,7 @@ bool UControlRigSequencerEditorLibrary::BatchSetControlTransforms(ULevelSequence
 		constexpr bool bSetupUndo = false;
 		for (FArrayOfRigControlTransforms& ArrayOfCRTransforms : Controls)
 		{
+			RunPendingConstructionAndRefind();
 			FTransform Transform = ArrayOfCRTransforms.Transforms[Index];
 			
 			if (ArrayOfCRTransforms.CachedElement)
@@ -6505,6 +6618,10 @@ UControlRig* UControlRigSequencerEditorLibrary::ReplaceControlRigFromReference(U
 		RaiseError(FString::Printf(TEXT("%s: Track '%s' is layered and '%s' has no backwards solve event"), FunctionName, *Track->GetName(), *InRef.GetName()));
 		return nullptr;
 	}
+	if (!UE::ControlRigEditor::Scripting::CheckAssetReference(Track, UE::ControlRigEditor::Scripting::GetRigReferenceAsset(InRef), FunctionName))
+	{
+		return nullptr;
+	}
 
 	FScopedTransaction Transaction(LOCTEXT("ReplaceControlRig_Transaction", "Replace Control Rig"), !GIsTransacting);
 	FString ObjectName = InRef.GetName();
@@ -6584,6 +6701,10 @@ bool UControlRigSequencerEditorLibrary::ReplaceControlRig(UMovieSceneTrack* InTr
 	{
 		RaiseError(FString::Printf(TEXT("%s: Track '%s' is %s but Control Rig '%s' is not"), FunctionName, *CRTrack->GetName(),
 			OldControlRig->IsAdditive() ? TEXT("layered") : TEXT("absolute"), *InControlRig->GetName()));
+		return false;
+	}
+	if (!UE::ControlRigEditor::Scripting::CheckAssetReference(CRTrack, UE::ControlRigEditor::Scripting::GetRigReferenceAsset(InControlRig->GetAssetReference()), FunctionName))
+	{
 		return false;
 	}
 	const FScopedTransaction Transaction(LOCTEXT("ReplaceControlRig_Transaction", "Replace Control Rig"), !GIsTransacting);
@@ -8280,6 +8401,10 @@ UControlRigPoseAsset* UControlRigSequencerEditorLibrary::CreateControlRigPoseAss
 		RaiseError(FString::Printf(TEXT("%s: '%s' is not a valid asset path"), FunctionName, *PackageName));
 		return nullptr;
 	}
+	if (!UE::ControlRigEditor::Scripting::CheckNewAsset(PackageName + TEXT(".") + FPackageName::GetShortName(PackageName), FunctionName))
+	{
+		return nullptr;
+	}
 	if (!bUseAllControls && ControlRig->CurrentControlSelection().IsEmpty())
 	{
 		RaiseError(FString::Printf(TEXT("%s: No control is selected on Control Rig '%s'"), FunctionName, *ControlRig->GetName()));
@@ -8629,8 +8754,29 @@ void UControlRigSequencerEditorLibrary::SetControlRigOverride(UControlRig* Contr
 		return;
 	}
 
+	const bool bCreateOverrideAsset = !ExistingAsset && ControlRig->NumOverrideAssets() == 0;
+	if (bCreateOverrideAsset)
+	{
+		const UObject* RigAsset = ControlRig->GetAssetReference().Get();
+		if (!RigAsset)
+		{
+			RaiseError(FString::Printf(TEXT("%s: Control Rig '%s' has no asset to name an override asset after"), FunctionName, *ControlRig->GetName()));
+			return;
+		}
+		// The asset UControlRigOverrideAsset::CreateOverrideAssetInDeveloperFolder creates.
+		const FString AssetName = FPaths::GetBaseFilename(RigAsset->GetOutermost()->GetName()) + TEXT("_Override");
+		const FString PackageName = FPaths::Combine(FPackageName::FilenameToLongPackageName(FPaths::GameUserDeveloperDir()).LeftChop(1), TEXT("Overrides"), AssetName);
+		if (!UE::ControlRigEditor::Scripting::CheckNewAsset(PackageName + TEXT(".") + AssetName, FunctionName))
+		{
+			return;
+		}
+	}
+	else if (!UE::ControlRigEditor::Scripting::CheckAccess(ExistingAsset ? ExistingAsset : ControlRig->GetLastOverrideAsset(), true, FunctionName, TEXT("The override asset is null")))
+	{
+		return;
+	}
 	const FScopedTransaction Transaction(Value.IsEmpty() ? LOCTEXT("AddOverride_Transaction", "Add Override") : LOCTEXT("EditOverride_Transaction", "Edit Override Value"), !GIsTransacting);
-	if (!ExistingAsset && ControlRig->NumOverrideAssets() == 0)
+	if (bCreateOverrideAsset)
 	{
 		UControlRigOverrideAsset* CreatedAsset = UControlRigOverrideAsset::CreateOverrideAssetInDeveloperFolder(ControlRig);
 		if (!CreatedAsset)
@@ -8665,6 +8811,15 @@ bool UControlRigSequencerEditorLibrary::RemoveControlRigOverride(UControlRig* Co
 		return false;
 	}
 	const FString Path = ToControlOverridePath(PropertyPath);
+	for (int32 AssetIndex = 0; AssetIndex < ControlRig->NumOverrideAssets(); ++AssetIndex)
+	{
+		const UControlRigOverrideAsset* OverrideAsset = ControlRig->GetOverrideAsset(AssetIndex);
+		if (OverrideAsset && OverrideAsset->Overrides.Contains(Path, ControlName)
+			&& !UE::ControlRigEditor::Scripting::CheckAccess(OverrideAsset, true, TEXT("RemoveControlRigOverride"), TEXT("The override asset is null")))
+		{
+			return false;
+		}
+	}
 	const FScopedTransaction Transaction(LOCTEXT("ClearOverride_Transaction", "Clear Override"), !GIsTransacting);
 	bool bRemoved = false;
 	for (int32 AssetIndex = 0; AssetIndex < ControlRig->NumOverrideAssets(); ++AssetIndex)
@@ -9174,6 +9329,7 @@ UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::BakeToControlRigFro
 		return Scripting::CheckNotNull(World, FunctionName, TEXT("The world is null"))
 			&& Scripting::CheckMovieScene(LevelSequence, true, FunctionName)
 			&& SequencerLibraryAsync::CheckReference(InRef, FunctionName)
+			&& Scripting::CheckAssetReference(LevelSequence, Scripting::GetRigReferenceAsset(InRef), FunctionName)
 			&& Scripting::CheckNotNull(ExportOptions, FunctionName, TEXT("The export options are null"));
 	}))
 	{
@@ -9322,10 +9478,11 @@ UAsyncFunctionResultVoid* UControlRigSequencerEditorLibrary::ExportAnimSequenceF
 	using namespace UE::ControlRigEditor;
 	static const TCHAR* FunctionName = TEXT("ExportAnimSequenceFromSequencerAsync");
 	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
-	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [AnimSequence, &Binding]()
+	if (SequencerLibraryAsync::ValidateNow(Result, FunctionName, [AnimSequence, &Binding, bCreateLink]()
 	{
 		return Scripting::CheckAccess(AnimSequence, true, FunctionName, TEXT("The animation sequence is null"))
-			&& Scripting::CheckAccess(Binding.Sequence, false, FunctionName, TEXT("The binding has no sequence"));
+			&& Scripting::CheckAccess(Binding.Sequence, bCreateLink, FunctionName, TEXT("The binding has no sequence"))
+			&& (!bCreateLink || Scripting::CheckLinkReferences(Binding.Sequence.Get(), AnimSequence, FunctionName));
 	}))
 	{
 		SequencerLibraryAsync::EditAfterWorldTick(Result, FunctionName, { AnimSequence, ExportOption, Binding.Sequence.Get() },

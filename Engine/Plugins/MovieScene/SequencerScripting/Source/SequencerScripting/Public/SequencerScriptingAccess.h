@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 
@@ -58,7 +59,25 @@ namespace UE::SequencerScripting
 	 * Checks that a script may make ReferencingObject point at ReferencedObject, as the editor's asset pickers would allow:
 	 * the asset ReferencedObject belongs to must be allowed and visible, and pass the asset reference filter for the asset
 	 * ReferencingObject belongs to (e.g. UEFN refuses content of another project). Null, native and transient objects pass.
-	 * Raises on failure.
+	 * Does not raise; on failure fills OutError.
 	 */
+	SEQUENCERSCRIPTING_API bool IsAssetReferenceAllowedForScripting(const UObject* ReferencingObject, const UObject* ReferencedObject, FString& OutError);
+
+	/**
+	 * IsAssetReferenceAllowedForScripting for several objects ReferencingObject would reference, making the asset reference filter
+	 * once instead of once per object. Stops at the first refused object. Does not raise; on failure fills OutError.
+	 */
+	SEQUENCERSCRIPTING_API bool IsAssetReferenceAllowedForScripting(const UObject* ReferencingObject, TConstArrayView<const UObject*> ReferencedObjects, FString& OutError);
+
+	/** Applies IsAssetReferenceAllowedForScripting and raises its error on failure. */
 	SEQUENCERSCRIPTING_API bool CheckAssetReferenceForScripting(const UObject* ReferencingObject, const UObject* ReferencedObject);
+
+	/**
+	 * IsAssetReferenceAllowedForScripting in both directions between a level sequence and an AnimSequence, as the editor-only
+	 * soft references their link user data hold. Does not raise; on failure fills OutError.
+	 */
+	SEQUENCERSCRIPTING_API bool IsAnimSequenceLinkAllowedForScripting(const UObject* LevelSequence, const UObject* AnimSequence, FString& OutError);
+
+	/** Applies IsAnimSequenceLinkAllowedForScripting and raises its error on failure. */
+	SEQUENCERSCRIPTING_API bool CheckAnimSequenceLinkForScripting(const UObject* LevelSequence, const UObject* AnimSequence);
 }

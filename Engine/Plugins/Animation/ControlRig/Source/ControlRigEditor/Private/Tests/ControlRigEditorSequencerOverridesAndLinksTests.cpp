@@ -12,7 +12,6 @@
 #include "Baker/SequencerBakerSubsystem.h"
 #include "ControlRigOverride.h"
 #include "Engine/StaticMeshActor.h"
-#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Rigs/RigHierarchy.h"
@@ -21,31 +20,6 @@
 
 namespace UE::ControlRigEditor::Tests::OverridesAndLinks
 {
-	/** Sets the ControlRig.Overrides console variable while alive and restores it after. */
-	struct FScopedOverridesEnabled
-	{
-		explicit FScopedOverridesEnabled(bool bInEnabled)
-			: Variable(IConsoleManager::Get().FindConsoleVariable(TEXT("ControlRig.Overrides")))
-		{
-			if (Variable)
-			{
-				bWasEnabled = Variable->GetBool();
-				Variable->Set(bInEnabled, ECVF_SetByCode);
-			}
-		}
-
-		~FScopedOverridesEnabled()
-		{
-			if (Variable)
-			{
-				Variable->Set(bWasEnabled, ECVF_SetByCode);
-			}
-		}
-
-		IConsoleVariable* Variable = nullptr;
-		bool bWasEnabled = false;
-	};
-
 	const FControlRigOverrideInfo* FindOverride(const TArray<FControlRigOverrideInfo>& InOverrides, FName InControl, const TCHAR* InPath)
 	{
 		return InOverrides.FindByPredicate([InControl, InPath](const FControlRigOverrideInfo& Info) { return Info.ControlName == InControl && Info.PropertyPath == InPath; });

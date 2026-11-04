@@ -665,10 +665,6 @@ bool USequencerToolsFunctionLibrary::ExportAnimSequence(UWorld* World, ULevelSeq
 	{
 		return false;
 	}
-	if (bCreateLink && !SequencerToolsPrivate::CheckLinkReplacementAsset(Sequence, AnimSequence, ResolvedExportOptions, Binding))
-	{
-		return false;
-	}
 	if (ResolvedExportOptions->bUseCustomTimeRange)
 	{
 		const FFrameRate CustomDisplayRate = ResolvedExportOptions->CustomDisplayRate;
@@ -704,7 +700,14 @@ bool USequencerToolsFunctionLibrary::ExportAnimSequenceWaitForDelegate(UWorld* W
 		UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The level sequence has no valid movie scene"));
 		return false;
 	}
-	if (!SequencerToolsPrivate::IsBindingInSequence(Sequence, Binding))
+	if (!SequencerToolsPrivate::IsBindingInSequence(Sequence, Binding)
+		|| !SequencerToolsPrivate::CheckToolAsset(Sequence, bCreateLink)
+		|| !SequencerToolsPrivate::CheckToolAsset(AnimSequence, true))
+	{
+		return false;
+	}
+	if (bCreateLink && (!SequencerToolsPrivate::CheckLinkReplacementAsset(Sequence, AnimSequence, ExportOptions, Binding)
+		|| !UE::SequencerScripting::CheckAnimSequenceLinkForScripting(Sequence, AnimSequence)))
 	{
 		return false;
 	}
@@ -850,7 +853,8 @@ bool USequencerToolsFunctionLibrary::LinkAnimSequence(ULevelSequence*  Sequence,
 		return false;
 	}
 	if (!SequencerToolsPrivate::IsBindingInSequence(Sequence, Binding)
-		|| !SequencerToolsPrivate::CheckLinkReplacementAsset(Sequence, AnimSequence, ResolvedExportOptions, Binding))
+		|| !SequencerToolsPrivate::CheckLinkReplacementAsset(Sequence, AnimSequence, ResolvedExportOptions, Binding)
+		|| !UE::SequencerScripting::CheckAnimSequenceLinkForScripting(Sequence, AnimSequence))
 	{
 		return false;
 	}

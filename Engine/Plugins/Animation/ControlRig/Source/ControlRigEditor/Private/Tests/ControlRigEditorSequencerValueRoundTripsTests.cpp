@@ -642,6 +642,18 @@ bool FControlRigEditorSequencerRigDrivenControlsTest::RunTest(const FString& Par
 	});
 	TestEqual(TEXT("Keying the control once the rig stops driving it raises nothing"), Errors.Num(), 0);
 	TestTrue(TEXT("Keying the control once the rig stops driving it adds a key"), CountKeys(Fixture) > KeysBefore);
+
+	// Keying while a construction is pending skips the rig check.
+	MovePlayhead(Fixture, 60);
+	const int32 KeysBeforeConstruction = CountKeys(Fixture);
+	ControlRig->RequestConstruction();
+	Errors = CaptureScriptErrors([Sequence, ControlRig, Control]()
+	{
+		UControlRigSequencerEditorLibrary::SetLocalControlRigEulerTransform(Sequence, ControlRig, Control, FFrameNumber(60),
+			FEulerTransform(FVector(50.0, 0.0, 0.0), FRotator::ZeroRotator, FVector::OneVector));
+	});
+	TestEqual(TEXT("Keying an undriven control while a construction is pending raises nothing"), Errors.Num(), 0);
+	TestTrue(TEXT("Keying an undriven control while a construction is pending adds a key"), CountKeys(Fixture) > KeysBeforeConstruction);
 	return true;
 }
 
