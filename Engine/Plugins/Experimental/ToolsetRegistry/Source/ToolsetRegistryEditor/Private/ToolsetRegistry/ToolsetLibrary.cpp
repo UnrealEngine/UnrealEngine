@@ -780,7 +780,9 @@ TArray<FString> UToolsetLibrary::GetPluginContentPaths(bool bIncludeEngine)
 	TArray<FString> Paths;
 	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPlugins())
 	{
-		if (!Plugin->CanContainContent())
+		// An enabled but explicitly loaded plugin is not mounted until something loads it, so its asset path
+		// does not map to a root yet.
+		if (!Plugin->CanContainContent() || !Plugin->IsMounted())
 		{
 			continue;
 		}

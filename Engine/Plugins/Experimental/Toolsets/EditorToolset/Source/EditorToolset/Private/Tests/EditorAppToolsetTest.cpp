@@ -38,6 +38,7 @@
 #include "LevelEditor.h"
 #include "LevelEditorViewport.h"
 #include "Misc/Guid.h"
+#include "Misc/PackageName.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "WidgetBlueprint.h"
@@ -187,6 +188,42 @@ void FEditorAppToolsetSpec::Define()
 		}
 		// Error is set synchronously: levels are not supported by CaptureAssetImage.
 		TestTrue("Complete", Result->bIsComplete);
+		TestTrue(
+			FString::Printf(TEXT("Error mentions CaptureEditorViewport: '%s'"), *Result->Error),
+			Result->Error.Contains(TEXT("CaptureEditorViewport")));
+	});
+
+	It(TEXT("CaptureAssetImage errors for a loaded level that was never saved"), [this]()
+	{
+		// Like a level from File > New Level: until it is first saved, its world is named "Untitled" whatever its
+		// package is called, so the package path names no object and the asset registry knows nothing about it.
+		const FString PackageName = Sandbox->Folder() / FTestAssetSandbox::UniqueName(TEXT("UnsavedLevel"));
+		UPackage* Package = CreatePackage(*PackageName);
+		UWorld* World = UWorld::CreateWorld(EWorldType::Inactive, /*bInformEngineOfWorld=*/false, TEXT("Untitled"), Package);
+		if (!TestNotNull(TEXT("World created"), World))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT
+		{
+			World->DestroyWorld(/*bInformEngineOfWorld=*/false);
+			Package->MarkAsGarbage();
+		};
+
+		// The case under test: the path the tool resolves the package path to finds nothing in the asset registry.
+		const FString ObjectPath = PackageName + TEXT(".") + FPackageName::GetShortName(PackageName);
+		if (!TestFalse(TEXT("Not in the asset registry"),
+			IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(ObjectPath)).IsValid()))
+		{
+			return;
+		}
+
+		UToolCallAsyncResultImage* Result = UEditorAppToolset::CaptureAssetImage(PackageName);
+		if (!TestNotNull(TEXT("Result"), Result))
+		{
+			return;
+		}
+		TestTrue(TEXT("Complete"), Result->bIsComplete);
 		TestTrue(
 			FString::Printf(TEXT("Error mentions CaptureEditorViewport: '%s'"), *Result->Error),
 			Result->Error.Contains(TEXT("CaptureEditorViewport")));

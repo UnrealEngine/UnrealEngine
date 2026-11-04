@@ -2672,6 +2672,41 @@ void FLevelToolsetSpec::Define()
 			TestTrue(TEXT("Null raises"), NullError.Contains(TEXT("LevelInstanceInterface")));
 		});
 
+		It(TEXT("level instance verbs refuse a destroyed level instance"), [this]()
+		{
+			UWorld* World = EditorWorld();
+			if (!TestNotNull(TEXT("Editor world"), World))
+			{
+				return;
+			}
+			// No level is needed: the verbs must refuse the actor before they look at its level.
+			// Held strongly so the destroyed actor stays in memory while the verbs are called.
+			TStrongObjectPtr<ALevelInstance> LevelInstance(World->SpawnActor<ALevelInstance>());
+			if (!TestNotNull(TEXT("Level instance spawned"), LevelInstance.Get()))
+			{
+				return;
+			}
+			LevelInstance->Destroy();
+			if (!TestFalse(TEXT("Destroyed"), IsValid(LevelInstance.Get())))
+			{
+				return;
+			}
+
+			const TCHAR* Expected = TEXT("not being unloaded");
+			const auto TestRefused = [this, Expected](const TCHAR* Verb, const FString& Error)
+			{
+				TestTrue(FString::Printf(TEXT("%s refuses it: '%s'"), Verb, *Error), Error.Contains(Expected));
+			};
+			AActor* Actor = LevelInstance.Get();
+			TestRefused(TEXT("EditLevelInstance"), CaptureError([Actor]() { ULevelToolset::EditLevelInstance(Actor); }));
+			TestRefused(TEXT("CommitLevelInstance"), CaptureError([Actor]() { ULevelToolset::CommitLevelInstance(Actor); }));
+			TestRefused(TEXT("IsLevelInstanceLoaded"), CaptureError([Actor]() { ULevelToolset::IsLevelInstanceLoaded(Actor); }));
+			const UAsyncFunctionResultVoid* LoadResult = ULevelToolset::LoadLevelInstance(Actor);
+			TestRefused(TEXT("LoadLevelInstance"), LoadResult ? LoadResult->Error : FString());
+			const UAsyncFunctionResultVoid* UnloadResult = ULevelToolset::UnloadLevelInstance(Actor);
+			TestRefused(TEXT("UnloadLevelInstance"), UnloadResult ? UnloadResult->Error : FString());
+		});
+
 		It(TEXT("FindActors finds an actor inside a level instance that is not in edit mode"), [this]()
 		{
 			AActor* Inner = CreateNonEditingLevelInstanceInnerActor(TEXT("NonEditingLIActor"));

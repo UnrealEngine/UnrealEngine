@@ -454,6 +454,14 @@ UToolCallAsyncResultImage* UEditorAppToolset::CaptureAssetImage(const FString& A
 	using namespace UE::AsyncFunctionResult;
 
 	const FString ObjectPath = NormalizeAssetPath(AssetPath).ToString();
+	// A loaded level that was never saved (no asset registry entry) is still a level.
+	if (UPackage* LoadedPackage = FindPackage(nullptr, *FSoftObjectPath(ObjectPath).GetLongPackageName());
+		LoadedPackage && UWorld::FindWorldInPackage(LoadedPackage))
+	{
+		return MakeErrorResult<UToolCallAsyncResultImage>(FString::Printf(
+			TEXT("CaptureAssetImage does not support levels; use SceneCaptureToolset.CaptureEditorViewport for the current level: %s"),
+			*ObjectPath));
+	}
 	const FAssetData AssetData =
 		IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
 	if (!AssetData.IsValid())

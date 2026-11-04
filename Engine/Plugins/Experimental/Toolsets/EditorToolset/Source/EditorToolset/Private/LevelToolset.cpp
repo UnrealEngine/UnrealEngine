@@ -1227,12 +1227,32 @@ ULevelInstanceAsyncResult* ULevelToolset::CreateLevelInstance(
 	return Result;
 }
 
+namespace
+{
+	// A destroyed actor, or one whose world is being torn down, is refused like a non-level-instance actor: the level
+	// instance subsystem of a world being unloaded must not be asked to load, unload or edit it.
+	template <typename ActorType>
+	auto CastUsableLevelInstance(ActorType* LevelInstance) -> decltype(Cast<ILevelInstanceInterface>(LevelInstance))
+	{
+		if (!IsValid(LevelInstance) || LevelInstance->IsUnreachable())
+		{
+			return nullptr;
+		}
+		const UWorld* World = LevelInstance->GetWorld();
+		if (!World || World->bIsTearingDown)
+		{
+			return nullptr;
+		}
+		return Cast<ILevelInstanceInterface>(LevelInstance);
+	}
+}
+
 void ULevelToolset::EditLevelInstance(AActor* LevelInstance)
 {
-	ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(LevelInstance);
+	ILevelInstanceInterface* Interface = CastUsableLevelInstance(LevelInstance);
 	if (!Interface)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("LevelInstance must be a non-null actor that implements LevelInstanceInterface."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("LevelInstance must be a valid actor, in a world that is not being unloaded, that implements LevelInstanceInterface."));
 		return;
 	}
 	ULevelInstanceSubsystem* Subsystem = UWorld::GetSubsystem<ULevelInstanceSubsystem>(LevelInstance->GetWorld());
@@ -1259,10 +1279,10 @@ void ULevelToolset::EditLevelInstance(AActor* LevelInstance)
 
 void ULevelToolset::CommitLevelInstance(AActor* LevelInstance, bool bDiscard)
 {
-	ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(LevelInstance);
+	ILevelInstanceInterface* Interface = CastUsableLevelInstance(LevelInstance);
 	if (!Interface)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("LevelInstance must be a non-null actor that implements LevelInstanceInterface."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("LevelInstance must be a valid actor, in a world that is not being unloaded, that implements LevelInstanceInterface."));
 		return;
 	}
 	if (!bDiscard)
@@ -1321,10 +1341,10 @@ namespace
 			 WeakLevelInstance = TWeakObjectPtr<AActor>(LevelInstance), bLoaded, Deadline](float)
 			{
 				const AActor* Actor = WeakLevelInstance.Get();
-				const ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(Actor);
+				const ILevelInstanceInterface* Interface = CastUsableLevelInstance(Actor);
 				if (!Interface)
 				{
-					Result->SetError(TEXT("The level instance was destroyed before the operation finished."));
+					Result->SetError(TEXT("The level instance was destroyed, or its world unloaded, before the operation finished."));
 					return false;
 				}
 				if (bLoaded ? IsLevelInstanceContentLoaded(*Interface) : IsLevelInstanceUnloaded(Actor, *Interface))
@@ -1355,11 +1375,11 @@ UAsyncFunctionResultVoid* ULevelToolset::LoadLevelInstance(AActor* LevelInstance
 	{
 		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Cannot load level instances while PIE is active."));
 	}
-	ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(LevelInstance);
+	ILevelInstanceInterface* Interface = CastUsableLevelInstance(LevelInstance);
 	if (!Interface)
 	{
 		return MakeErrorResult<UAsyncFunctionResultVoid>(
-			TEXT("LevelInstance must be a non-null actor that implements LevelInstanceInterface."));
+			TEXT("LevelInstance must be a valid actor, in a world that is not being unloaded, that implements LevelInstanceInterface."));
 	}
 	UAsyncFunctionResultVoid* Result = NewObject<UAsyncFunctionResultVoid>();
 	if (Interface->IsInAnyEditMode())
@@ -1398,11 +1418,11 @@ UAsyncFunctionResultVoid* ULevelToolset::UnloadLevelInstance(AActor* LevelInstan
 	{
 		return MakeErrorResult<UAsyncFunctionResultVoid>(TEXT("Cannot unload level instances while PIE is active."));
 	}
-	ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(LevelInstance);
+	ILevelInstanceInterface* Interface = CastUsableLevelInstance(LevelInstance);
 	if (!Interface)
 	{
 		return MakeErrorResult<UAsyncFunctionResultVoid>(
-			TEXT("LevelInstance must be a non-null actor that implements LevelInstanceInterface."));
+			TEXT("LevelInstance must be a valid actor, in a world that is not being unloaded, that implements LevelInstanceInterface."));
 	}
 	// Checked first because an instance being edited reports as not loaded.
 	if (Interface->IsInAnyEditMode() || Interface->HasChildEdit() || Interface->HasDirtyChildren())
@@ -1425,10 +1445,10 @@ UAsyncFunctionResultVoid* ULevelToolset::UnloadLevelInstance(AActor* LevelInstan
 
 bool ULevelToolset::IsLevelInstanceLoaded(AActor* LevelInstance)
 {
-	const ILevelInstanceInterface* Interface = Cast<ILevelInstanceInterface>(LevelInstance);
+	const ILevelInstanceInterface* Interface = CastUsableLevelInstance(LevelInstance);
 	if (!Interface)
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("LevelInstance must be a non-null actor that implements LevelInstanceInterface."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("LevelInstance must be a valid actor, in a world that is not being unloaded, that implements LevelInstanceInterface."));
 		return false;
 	}
 	return IsLevelInstanceContentLoaded(*Interface);
