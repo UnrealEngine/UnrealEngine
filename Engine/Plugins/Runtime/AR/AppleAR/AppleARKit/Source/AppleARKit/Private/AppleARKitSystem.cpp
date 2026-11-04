@@ -1890,12 +1890,16 @@ TSharedPtr<FARPose3D> FAppleARKitAnchorData::BodyRefPose = TSharedPtr<FARPose3D>
 
 static TSharedPtr<FAppleARKitAnchorData> MakePlaneAnchor(ARPlaneAnchor* PlaneAnchor)
 {
+	// Width and height are the plane's lengths along the anchor's x and z axes, matching the layout of the deprecated extent property
+	ARPlaneExtent* PlaneExtent = PlaneAnchor.planeExtent;
+	const simd_float3 Extent = simd_make_float3(PlaneExtent.width, 0.0f, PlaneExtent.height);
+
 	auto NewAnchor = MakeShared<FAppleARKitAnchorData>(
 		FAppleARKitConversion::ToFGuid(PlaneAnchor.identifier),
 		FAppleARKitConversion::ToFTransform(PlaneAnchor.transform),
 		FAppleARKitConversion::ToFVector(PlaneAnchor.center),
 		// @todo use World Settings WorldToMetersScale
-		0.5f * FAppleARKitConversion::ToFVector(PlaneAnchor.extent).GetAbs(),
+		0.5f * FAppleARKitConversion::ToFVector(Extent).GetAbs(),
 		FAppleARKitConversion::ToEARPlaneOrientation(PlaneAnchor.alignment)
 	);
 	

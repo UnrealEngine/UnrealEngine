@@ -30,9 +30,7 @@ enum class EPowerUsageFrameRateLock : uint8
 UENUM()
 	enum class EIOSVersion : uint8
 {
-    IOS_Minimum = 15 UMETA(DisplayName = "Minimum, Currently 15.0"),
-    IOS_15 = 15 UMETA(DisplayName = "15.0"),
-    IOS_16 = 16 UMETA(DisplayName = "16.0"),
+    IOS_Minimum = 17 UMETA(DisplayName = "Minimum, Currently 17.0"),
     IOS_17 = 17 UMETA(DisplayName = "17.0"),
     IOS_18 = 18 UMETA(DisplayName = "18.0"),
     IOS_26 = 26 UMETA(DisplayName = "26.0"),
@@ -311,12 +309,6 @@ public:
     UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Enable iOS 16 Dynamic Linker Bug Workaround (Experimental)"))
     bool bEnableIOS16DynLinkerBugWAR;
 
-    // Adopt the UIScene-based lifecycle as required by Apple.
-    // When true, the engine routes per-scene lifecycle through UIWindowSceneDelegate and Info.plist
-    // declares UIApplicationSceneManifest. Compile-time only - rebuild is required after changing.
-    UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Use UIScene-based lifecycle (requires rebuild)"))
-    bool bUseSceneBasedLifecycle = false;
-    
     /** Set the maximum frame rate to save on power consumption */
     UPROPERTY(GlobalConfig, EditAnywhere, Category = PowerUsage, meta = (ConfigHierarchyEditable))
     EPowerUsageFrameRateLock FrameRateLock;

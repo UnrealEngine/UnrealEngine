@@ -21,16 +21,21 @@
 #else
     // Stub class to inherit from in a non-UE context
     @interface IOSAppDelegate : NSObject
-        - (void)applicationWillEnterForeground:(UIApplication *)application;
         - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions;
-        - (void)applicationDidEnterBackground:(UIApplication *)application;
+        - (void)handleWillResignActive;
+        - (void)handleDidEnterBackground;
+        - (void)handleWillEnterForeground;
+        - (void)handleDidBecomeActive;
     @end
 #endif // CAN_USE_UE
 
 
 @interface AppDelegate : IOSAppDelegate <UIApplicationDelegate>
+@end
 
-    @property (strong, nonatomic) UIWindow *window;
-
+// Named by UISceneDelegateClassName in Info.plist. Apps built with the iOS 27 SDK or later must use the UIScene life cycle
+// (TN3187), so UIKit sends foreground/background events here rather than to AppDelegate, and creates the window
+// from the Main storyboard.
+@interface SceneDelegate : UIResponder <UIWindowSceneDelegate>
 @end
 

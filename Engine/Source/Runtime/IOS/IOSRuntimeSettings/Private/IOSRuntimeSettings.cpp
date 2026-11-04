@@ -99,20 +99,6 @@ void UIOSRuntimeSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 		bSupportsMetal = true;
 		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, bSupportsMetal)), GetDefaultConfigFilename());
 	}
-
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, MinimumiOSVersion)
-		&& (MinimumiOSVersion == EIOSVersion::IOS_15 
-			|| MinimumiOSVersion == EIOSVersion::IOS_16))
-	{
-		FMessageDialog::Open(
-			EAppMsgCategory::Warning,
-			EAppMsgType::Ok,
-			LOCTEXT("MinimumIOSVersionChanged_ShaderStrippingReminder",
-				"You set the Minimum iOS Version to iOS 15 or iOS 16.\n\n"
-				"Remember to disable Metal Shader Stripping (r.Shaders.Symbols=1) to avoid the 'Corrupted library' "
-				"assertion at PSO creation caused by the Xcode 26 / 16.4 metal-strip toolchain."),
-			LOCTEXT("MinimumIOSVersionChanged_Title", "Minimum iOS Version Changed"));
-	}
 }
 
 
@@ -168,7 +154,7 @@ void UIOSRuntimeSettings::PostInitProperties()
 		}
 	}
 
-	if ((MinimumiOSVersion < EIOSVersion::IOS_15) && (MinimumiOSVersion != EIOSVersion::IOS_Minimum))
+	if (MinimumiOSVersion < EIOSVersion::IOS_Minimum)
 	{
 		MinimumiOSVersion = EIOSVersion::IOS_Minimum;
 		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIOSRuntimeSettings, MinimumiOSVersion)), GetDefaultConfigFilename());
