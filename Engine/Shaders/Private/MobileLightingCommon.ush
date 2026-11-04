@@ -281,6 +281,20 @@ half4 SampleScreenSpaceShadowMask(float2 BufferUV, uint EyeIndex)
 	return 1.0;
 }
 
+#if defined(MOBILE_FORWARD_LIGHT_FUNCTION_ATLAS) && MOBILE_FORWARD_LIGHT_FUNCTION_ATLAS && USE_LIGHT_FUNCTION_ATLAS
+// The primitive's lighting channel mask, set by the base pass pixel shader before it lights the pixel
+static uint MobileForwardPrimitiveLightingChannelMask = 0;
+
+// The light function atlas index of the light in MobileDirectionalLight. The mesh draw binds the MobileDirectionalLight buffer of the
+// primitive's first lighting channel (the empty one without a channel), so the index is selected by the same channel.
+uint GetMobileDirectionalLightFunctionAtlasLightIndex()
+{
+	const uint4 ChannelIndices = MobileLightFunctionAtlas.DirectionalLightLightFunctionAtlasLightIndices;
+	const uint Mask = MobileForwardPrimitiveLightingChannelMask;
+	return (Mask & 1u) ? ChannelIndices.x : ((Mask & 2u) ? ChannelIndices.y : ((Mask & 4u) ? ChannelIndices.z : 0u));
+}
+#endif
+
 FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, inout half OutDynamicShadowing, FDirectionalShadowSettings DirectionalShadowSettings)
 {
 	float  ShadowPositionZ = 0;
@@ -308,6 +322,10 @@ FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, inout half Out
 	LightData.ShadowedBits = MobileDirectionalLight.ShadowedBits;
 	LightData.HairTransmittance = InitHairTransmittanceData();
 	LightData.ShadowMapChannelMask = UnpackShadowMapChannelMask(MobileDirectionalLight.DirectionalLightShadowMapChannelMask);
+#if defined(MOBILE_FORWARD_LIGHT_FUNCTION_ATLAS) && MOBILE_FORWARD_LIGHT_FUNCTION_ATLAS && USE_LIGHT_FUNCTION_ATLAS
+	// The directional light function of the same light as MobileDirectionalLight, sampled from the atlas in AccumulateDynamicLighting
+	LightData.LightFunctionAtlasLightIndex = GetMobileDirectionalLightFunctionAtlasLightIndex();
+#endif
 
 	return LightData;
 }

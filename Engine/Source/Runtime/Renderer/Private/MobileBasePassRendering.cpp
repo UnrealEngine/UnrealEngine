@@ -233,6 +233,9 @@ void MobileBasePassModifyCompilationEnvironment(const FMaterialShaderPermutation
 	// translucency is in the same subpass with deferred shading shaders, so it has access to GBuffer
 	const bool bDeferredShadingSubpass = (bDeferredShadingEnabled && bTranslucentMaterial && !Parameters.MaterialParameters.bIsMobileSeparateTranslucencyEnabled);
 	OutEnvironment.SetDefine(TEXT("IS_MOBILE_DEFERREDSHADING_SUBPASS"), bDeferredShadingSubpass ? 1u : 0u);
+	// the forward pixel shader samples the light function atlas (r.Mobile.LightFunctionAtlas; the MobileLightFunctionAtlas buffer)
+	OutEnvironment.SetDefine(TEXT("MOBILE_FORWARD_LIGHT_FUNCTION_ATLAS"),
+		!bDeferredShadingEnabled && LightFunctionAtlas::MobileForwardUsesLightFunctionAtlas(Parameters.Platform) ? 1u : 0u);
 }
 
 template<typename LightMapPolicyType>
