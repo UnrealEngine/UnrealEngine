@@ -93,7 +93,7 @@ struct FSlotAnimationTrack
 
 	/**
 	 * If true, cooking leaves this slot track's animations out of the montage's hard references, so they are not loaded with it.
-	 * Whoever plays the montage must load them and call UAnimMontage::ResolveSlotTrack before it plays (see UAnimMontage::GetDeferredSlotTrackAssets),
+	 * Whoever uses the slot track must load them and call UAnimMontage::ResolveSlotTrack before evaluating it (see UAnimMontage::GetDeferredSlotTrackAssets),
 	 * after which the montage keeps them loaded. Evaluating a slot track that is not resolved is a caller error: it outputs the reference pose,
 	 * or the additive identity for an additive animation. A slot track nothing evaluates is supported, though montage-wide queries still see it
 	 * unresolved: notably HasRootMotion() reports false for root motion that only an unresolved slot track carries.
@@ -205,6 +205,9 @@ DECLARE_DELEGATE_OneParam(FOnMontageBlendedInEnded, class UAnimMontage*)
  * bLooped = true if a requested to change to the current section.
  */
 DECLARE_DELEGATE_ThreeParams( FOnMontageSectionChanged, class UAnimMontage*, FName /*SectionName*/ , bool /*bInterrupted*/)
+
+/** Game-thread notification that a montage finished loading with deferred slot track animations still unresolved. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnMontageDeferredSlotTracksPending, class UAnimMontage*)
 
 /* Delegate allows a c++ client to get a callback when it's time to advance the montage frame time.
  * It then returns the DeltaTime to use. Currently used to drive montages according to a music clock timeline
@@ -744,11 +747,24 @@ class UAnimMontage : public UAnimCompositeBase
 	 * Points the named slot track's deferred segments at the animations the caller has loaded, or every slot track's if SlotName is NAME_None,
 	 * after which this montage keeps them loaded. Returns whether every deferred segment in the slot track holds an animation, which is
 	 * trivially true for a slot track with no deferred segments and for a slot track this montage does not have.
-	 * Must be called on the game thread, and while no instance of this montage is playing anywhere: the montage is one asset shared by every
-	 * mesh that plays it, so resolving races the worker threads evaluating any of them, and an animation appearing partway through a play pops
-	 * the pose, starts root motion mid-stride, and misses the notifies already passed. Resolve while loading, before the montage can be played.
+	 * Must be called on the game thread, outside animation evaluation such as from a tickable object or at the start of the world tick, since
+	 * evaluation threads read the segments without a lock. Instances of this montage may be playing, and a slot that resolves partway through
+	 * a play pops its pose. Resolving slot 0 that late also starts root motion mid-stride and misses the notifies already passed, so a caller
+	 * that wants a clean play resolves before the slot track is first evaluated.
 	 */
 	ENGINE_API bool ResolveSlotTrack(FName SlotName);
+
+	/**
+	 * Registers a listener for montages that load with deferred slot tracks still unresolved. It is called on the game thread, before this returns
+	 * for every montage that already loaded and is still unresolved, and afterwards for each one that loads. Must be called on the game thread.
+	 */
+	static ENGINE_API FDelegateHandle AddDeferredSlotTracksPendingListener(FOnMontageDeferredSlotTracksPending::FDelegate&& Listener);
+
+	/** Removes a listener added by AddDeferredSlotTracksPendingListener. Must be called on the game thread. */
+	static ENGINE_API void RemoveDeferredSlotTracksPendingListener(FDelegateHandle Handle);
+
+private:
+	static FOnMontageDeferredSlotTracksPending OnDeferredSlotTracksPending;
 
 public:
 	//~ Begin UObject Interface

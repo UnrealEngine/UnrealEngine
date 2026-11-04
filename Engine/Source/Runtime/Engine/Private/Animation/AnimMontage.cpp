@@ -25,6 +25,7 @@
 #include "Logging/StructuredLog.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "Async/Async.h"
 #if WITH_EDITOR
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookEvents.h"
@@ -208,6 +209,58 @@ bool UAnimMontage::ResolveSlotTrack(FName SlotName)
 	}
 
 	return bAllSegmentsResolved;
+}
+
+FOnMontageDeferredSlotTracksPending UAnimMontage::OnDeferredSlotTracksPending;
+
+// Loaded montages whose deferred slot tracks were unresolved when they loaded and may still be. Game thread only.
+static TSet<TWeakObjectPtr<UAnimMontage>> GUnresolvedDeferredSlotTrackMontages;
+
+// Registry size that triggers the next prune, kept at twice the size after the last one so registering stays amortized constant time.
+static int32 GUnresolvedDeferredSlotTrackPruneThreshold = 64;
+
+static void PruneUnresolvedDeferredSlotTrackMontages()
+{
+	for (auto It = GUnresolvedDeferredSlotTrackMontages.CreateIterator(); It; ++It)
+	{
+		const UAnimMontage* Montage = It->Get();
+		if (Montage == nullptr || Montage->IsSlotTrackResolved(NAME_None))
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	GUnresolvedDeferredSlotTrackPruneThreshold = FMath::Max(64, GUnresolvedDeferredSlotTrackMontages.Num() * 2);
+}
+
+FDelegateHandle UAnimMontage::AddDeferredSlotTracksPendingListener(FOnMontageDeferredSlotTracksPending::FDelegate&& Listener)
+{
+	check(IsInGameThread());
+
+	// The new listener is called directly for the montages already waiting, so the listeners added earlier do not hear about them again
+	const FOnMontageDeferredSlotTracksPending::FDelegate NewListener = Listener;
+	const FDelegateHandle Handle = OnDeferredSlotTracksPending.Add(MoveTemp(Listener));
+
+	PruneUnresolvedDeferredSlotTrackMontages();
+
+	const TArray<TWeakObjectPtr<UAnimMontage>> UnresolvedMontages = GUnresolvedDeferredSlotTrackMontages.Array();
+	for (const TWeakObjectPtr<UAnimMontage>& Entry : UnresolvedMontages)
+	{
+		UAnimMontage* Montage = Entry.Get();
+		if (Montage != nullptr && !Montage->IsSlotTrackResolved(NAME_None))
+		{
+			NewListener.ExecuteIfBound(Montage);
+		}
+	}
+
+	return Handle;
+}
+
+void UAnimMontage::RemoveDeferredSlotTracksPendingListener(FDelegateHandle Handle)
+{
+	check(IsInGameThread());
+
+	OnDeferredSlotTracksPending.Remove(Handle);
 }
 
 void UAnimMontage::ResolveDeferredSlotTracks()
@@ -835,6 +888,27 @@ void UAnimMontage::PostLoad()
 
 	// collect markers if it's valid
 	CollectMarkers();
+
+	// A montage that is still unresolved is recorded and handed to the listeners on the game thread once PostLoad is done with it
+	if (!IsSlotTrackResolved(NAME_None))
+	{
+		AsyncTask(ENamedThreads::GameThread, [WeakMontage = TWeakObjectPtr<UAnimMontage>(this)]()
+		{
+			UAnimMontage* Montage = WeakMontage.Get();
+			if (Montage == nullptr || Montage->IsSlotTrackResolved(NAME_None))
+			{
+				return;
+			}
+
+			GUnresolvedDeferredSlotTrackMontages.Add(WeakMontage);
+			if (GUnresolvedDeferredSlotTrackMontages.Num() >= GUnresolvedDeferredSlotTrackPruneThreshold)
+			{
+				PruneUnresolvedDeferredSlotTrackMontages();
+			}
+
+			OnDeferredSlotTracksPending.Broadcast(Montage);
+		});
+	}
 }
 
 void UAnimMontage::ConvertBranchingPointsToAnimNotifies()
