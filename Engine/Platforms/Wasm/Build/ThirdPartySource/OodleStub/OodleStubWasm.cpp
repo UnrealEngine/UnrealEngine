@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md D8, P1.3): the Oodle SDK has no WebAssembly build. These stubs satisfy the link and fail
+// The Oodle SDK has no WebAssembly build. These stubs satisfy the link and fail
 // loudly: every call prints "LogWasm: Error: Oodle stub called: <function>" and returns failure. The web build cooks Zlib
 // containers and uncompressed shader code, so no stub should ever run (the harness checks the log for the line).
 

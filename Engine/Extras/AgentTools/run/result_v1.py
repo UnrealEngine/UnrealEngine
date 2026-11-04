@@ -1,16 +1,14 @@
-"""result.json v1 for one UE run, browser or native (UE 5.9 harness, PLAN.md 2.10; markers in markers.py).
+"""result.json v1 for one UE run, browser or native (markers in markers.py).
 
 Usage: python result_v1.py <run folder> [--context <context.json>] [--fixture <name>] [--write]
 
-Ported from the large-game web port's Tools/web/result_v1.py (2026-10-31; itself from Excavator's w175 Tools/Web/result_v1.py),
-with the large-game web port's game markers replaced by the engine contract (UE_RUN ...; The large-game web port's and Excavator's names still read) and the
-game sections (gameplay, pilot) left to projects. It builds v1 from what a run leaves: run_page.py's or native_run.py's
+Markers follow the engine contract (UE_RUN ...; older spellings are still read); game sections (gameplay, pilot) left to projects. It builds v1 from what a run leaves: run_page.py's or native_run.py's
 raw keys, console.log (every line stamped `[  s.sss]` with the harness clock), the frame log (framelog.csv), the marker file
 (markers.txt), mem.jsonl and load.json (load_report.py). With --write it rewrites <run>/result.json.
 
 Read `pass`, `reasons`, `exit_code` and `config` before any number. Times in `markers_s` are seconds since the run's origin
 (navigation start on the web, process launch natively). The same schema is written by native runs (AgentTools/run) and web
-runs (Wasm/Build/Tools/web); AIX-3's in-process result file is merged into `process_result` when the run left one.
+runs (Wasm/Build/Tools/web); the engine's in-process result file is merged into `process_result` when the run left one.
 """
 
 from __future__ import annotations
@@ -41,7 +39,7 @@ ABORTS = {
     "assertion": "Assertion failed:",  # a check() that ended the run (UE prints this before the crash handler)
 }
 # AsyncLoading2.cpp: "Missing Dependency, missing export (...) in package P", "... missing <kind> import N(0x..) for package P",
-# "... 'N' (0x..) for package P has not been serialized yet." (the large-game web port C4: a bare map booted with thousands of these)
+# "... 'N' (0x..) for package P has not been serialized yet."
 MISSING_EXPORT = re.compile(r"Missing Dependency, missing export \((.*?)\) in package (\S+)")
 MISSING_IMPORT = re.compile(r"Missing Dependency, missing (\w+) import (\S*?) ?\(0x[0-9A-Fa-f]+\) for package (\S+)")
 NOT_SERIALIZED = re.compile(r"Missing Dependency, '[^']*' \(0x[0-9A-Fa-f]+\) for package \S+ has not been serialized yet")
@@ -130,7 +128,7 @@ EXECUTOR = re.compile(r"executor busy ([\d.]+) ms, yield wait ([\d.]+) ms; gpu l
 
 
 def render_waits(console: str, after_s: float | None, offset: float | None) -> dict | None:
-    """The WebGPU RHI's end-drawing lines (every 120 frames; Excavator's RHI): blocking waits by kind, executor busy and
+    """The WebGPU RHI's end-drawing lines (every 120 frames): blocking waits by kind, executor busy and
     yield time, GPU lag, counted over the lines after `after_s` (READY)."""
     totals: dict[str, list[float]] = {}
     busy = yield_ms = 0.0
@@ -270,7 +268,7 @@ def crash(console: str, raw: dict) -> dict | None:
 def find_file(run: Path, suffix: str) -> Path | None:
     """The newest file ending in `suffix` of this load only: the run folder itself (the native runner's files) and its
     opfs/ copies (the web). Not recursive past those: a warm load in <out> must not take the prime load's <out>/prime files,
-    and the Chrome profile is never walked (review R5)."""
+    and the Chrome profile is never walked."""
     found = [p for p in run.glob(f"*{suffix}") if p.is_file()]
     if (run / "opfs").is_dir():
         found += [p for p in (run / "opfs").rglob(f"*{suffix}") if p.is_file()]
@@ -281,7 +279,7 @@ def find_file(run: Path, suffix: str) -> Path | None:
 def last_run_markers(text: str) -> str:
     """A marker file appends across the loads of one profile (a warm load after its cold load): keep the lines from the
     last `BOOT page` (or the last start of the file's runs) on, so a warm result reads its own markers, as load_report does
-    (review R5)."""
+   ."""
     lines = text.splitlines()
     starts = [i for i, line in enumerate(lines) if (M.classify(line) or ("", "", ""))[0] == "BOOT"
               and (M.classify(line)[1].split() or [""])[0] == "page"]
@@ -354,7 +352,7 @@ def build(run: Path, raw: dict | None = None, context: dict | None = None, fixtu
     fixture = fixture or context.get("fixture")
     want = context.get("expect")
     if want is None and fixture:
-        # upgrade --fixture X of a run without context.json: the fixture's own expectations (review R5)
+        # upgrade --fixture X of a run without context.json: the fixture's own expectations
         try:
             import fixtures as F
             want = (F.load(None)["fixtures"].get(fixture) or {}).get("expect")
@@ -457,14 +455,14 @@ def build(run: Path, raw: dict | None = None, context: dict | None = None, fixtu
         reasons.append("the stage holds binaries of " + ", ".join(context["build"]["configs_in_stage"])
                        + ": which one the page loaded is not known")
     if config is None:
-        warnings.append("no UE_RUN CONFIG line (the build predates POL-10/AIX-3, or the process did not start): check the "
+        warnings.append("no UE_RUN CONFIG line (the build predates the run markers, or the process did not start): check the "
                         "world and switches by hand")
     if marks["ready"] is None and want.get("ready") is None:
         warnings.append("no UE_RUN READY (or a legacy READY marker): boot times end at the last BOOT phase")
     legacy = sorted({m["spelling"] for m in found if m["spelling"] != "ue_run"})
     if legacy:
         warnings.append("legacy marker spellings read: " + ", ".join(legacy))
-    # A frame time at the frame cap or vsync is not a cost (the large-game web port review 2026-10-30: 8.5 ms at t.MaxFPS 120, 59 fps vsync)
+    # A frame time at the frame cap or vsync is not a cost
     max_fps = ((config or {}).get("cvars") or {}).get("t.MaxFPS")
     p50 = frames.get("p50_ms")
     if p50:
@@ -483,7 +481,7 @@ def build(run: Path, raw: dict | None = None, context: dict | None = None, fixtu
     if count["ensures_logged"]:
         warnings.append(f"{count['ensures_logged']} ensures logged")
     process_result = None
-    for candidate in sorted(run.glob("*.result.json")):  # AIX-3's in-process result file, when the runner points it here
+    for candidate in sorted(run.glob("*.result.json")):  # the engine's in-process result file, when the runner points it here
         process_result = _load(candidate)
         break
 

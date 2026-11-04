@@ -1,4 +1,4 @@
-"""The UE run marker contract (UE 5.9, PLAN.md 2.10): one parser for native runs, web runs and every tool that reads them.
+"""The UE run marker contract: one parser for native runs, web runs and every tool that reads them.
 
 Console lines (anywhere in a line, so a UE log prefix such as `[2026.11.01-01.02.03:456][ 12]LogRun: Display: ` or the
 harness's own `[   12.345] log: ` stamp may precede them):
@@ -14,10 +14,10 @@ harness's own `[   12.345] log: ` stamp may precede them):
 Every marker may end with ` t=<ms>`: the process's own clock, ms since the run's origin (navigation start on the web,
 process start natively). Without it the harness's line stamp is used.
 
-Aliases kept for one release (PLAN.md 2.10, C-9), mapped onto the names above:
+Older spellings kept for one release, mapped onto the names above:
   FNAD_BOOT, UE_BOOT -> BOOT;  FNAD_INTERACTIVE, HARNESS READY, LOADING_READY -> READY;  HARNESS EXIT -> DONE;
-  FNAD_CONFIG -> CONFIG;  FNAD_<WORD> -> the event <WORD> (FNAD_STUB -> STUB);  LOADTIME <name> <ms> (Excavator's page marks)
-  -> BOOT page / runtime_ready when no BOOT line names them.
+  FNAD_CONFIG -> CONFIG;  FNAD_<WORD> -> the event <WORD> (FNAD_STUB -> STUB);  LOADTIME <name> <ms> (the page's load
+  marks) -> BOOT page / runtime_ready when no BOOT line names them.
 Page-side lines the harness also counts: `HARNESS ABORT <text>`, `HARNESS SHOT <name>`, `WEBGPU ERROR <text>`,
 `WEBSMOKE PASS|FAIL`, `WEBGPUHELLO PASS|FAIL`, `RUNTIMETEST PASS|FAIL`
 (the Wasm test programs).
@@ -131,7 +131,7 @@ def parse(text: str, offset: float | None) -> list[dict]:
 
 
 def console_origin(console: str) -> float | None:
-    """The harness clock (s) at the run's origin: the page's `BOOT page` mark (or Excavator's LOADTIME page) on the web;
+    """The harness clock (s) at the run's origin: the page's `BOOT page` mark (or the older LOADTIME page) on the web;
     native consoles start with a `[native]` launch line stamped 0."""
     for line in console.splitlines():
         stamp = CONSOLE_TIME.match(line)
@@ -161,7 +161,7 @@ def milestones(found: list[dict], console: str) -> dict:
         phase = m["fields"][0]
         if phase not in boot or ready is None or (m["t"] is not None and m["t"] <= ready):
             boot[phase] = m["t"]
-    for name, page_name in (("page", "page"), ("runtime_ready", "runtime")):  # Excavator's page marks stand in
+    for name, page_name in (("page", "page"), ("runtime_ready", "runtime")):  # the page's LOADTIME marks stand in
         if boot.get(name) is None and page_name in loadtime:
             boot[name] = loadtime[page_name] / 1000
     if ready is None and boot.get("ready") is not None:
@@ -172,7 +172,7 @@ def milestones(found: list[dict], console: str) -> dict:
         if m["kind"] not in ("BOOT", "READY", "DONE", "CONFIG", "ERROR"):
             events.setdefault(m["kind"].lower(), m["t"])
     return {"boot": {phase: boot.get(phase) for phase in BOOT_PHASES} | {k: v for k, v in boot.items() if k not in BOOT_PHASES},
-            "ready": ready, "interactive": ready,  # interactive: the large-game web port's and Excavator's name for READY, kept for their readers
+            "ready": ready, "interactive": ready,  # interactive: an older name for READY, kept for its readers
             "done": done["t"] if done else None, "done_code": done["fields"][0] if done else None,
             "first_event_s": events, "loadtime_ms": loadtime}
 
@@ -201,11 +201,11 @@ def selftest() -> int:
     text = "\n".join([
         "[    0.100] log: LOADTIME page 40",
         "[    0.500] log: UE_RUN BOOT wasm_compiled 480",
-        "[    1.000] log: LogFNAd: Display: FNAD_BOOT engine_init 900 t=905",
+        "[    1.000] log: LogRun: Display: UE_BOOT engine_init 900 t=905",
         '[    1.100] log: UE_RUN CONFIG {"build_config": "Development", "map": "/Game/Web/Web_Empty"}',
         "[    2.000] log: UE_RUN READY 1950",
         "[    2.500] log: UE_RUN STUB FFoo::Bar",
-        "[    2.600] log: FNAD_STUB FFoo::Bar",
+        "[    2.600] log: UE_RUN STUB FFoo::Bar",
         "[    3.000] log: UE_RUN DONE 0",
         "[    3.100] log: HARNESS EXIT 0",
     ])

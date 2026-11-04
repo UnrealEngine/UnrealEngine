@@ -1,4 +1,4 @@
-"""Crash and ensure triage for agents (UE 5.9 AIX-6).
+"""Crash and ensure triage for agents.
 
   python ue_crash_triage.py <crash folder | Saved/Crashes folder | project or program folder> [--json] [--frames 8]
   python ue_crash_triage.py --log <file.log> [--json]          ensures and fatal errors from a log alone

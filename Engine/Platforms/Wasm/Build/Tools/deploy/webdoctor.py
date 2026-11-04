@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright Epic Games, Inc. All Rights Reserved.
-"""UE59 POL-43: does a host serve an Wasm stage the way the page and the engine need? Checks a served stage by URL:
+"""Does a host serve a Wasm stage the way the page and the engine need? Checks a served stage by URL:
   - index.html: 200, text/html, Cross-Origin-Opener-Policy same-origin, Cross-Origin-Embedder-Policy require-corp (or
     credentialless), not cached as immutable
   - sw.js: a JavaScript type, same isolation headers

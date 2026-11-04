@@ -1,5 +1,5 @@
-// UE 5.9 harness self-test: what the page and an engine build print in a real run, at 50x speed, from the ?args command line.
-// Markers follow Engine/Extras/AgentTools/run/markers.py (UE_RUN ...); ?legacy=1 prints the large-game web port's and Excavator's spellings
+// The run harness self-test: what the page and an engine build print in a real run, at 50x speed, from the ?args command line.
+// Markers follow Engine/Extras/AgentTools/run/markers.py (UE_RUN ...); ?legacy=1 prints the older spellings
 // instead, so the aliases are tested too. Switches read: -UERunExitAfterReady=<s> (else the run waits for the harness to stop
 // it), -UERunFrameLog=/<Project>/Saved/Web/<file>, -UERunMarkerLog=..., -SelfTestFail=<what> (webgpu, abort, done1, stub).
 (async () => {
@@ -18,16 +18,16 @@
       frames.push(`${frames.length},${gameMs.toFixed(1)},${phase},${ft},${ft * 0.6},${ft * 0.5},${ft * 0.3},${ft * 0.7}`); }
     await sleep(seconds * 1000 / speed);
   };
-  const boot = (phase, ms) => emit(legacy ? `FNAD_BOOT ${phase} ${ms}` : `UE_RUN BOOT ${phase} ${ms}`);
+  const boot = (phase, ms) => emit(legacy ? `UE_BOOT ${phase} ${ms}` : `UE_RUN BOOT ${phase} ${ms}`);
   console.log('LOADTIME page ' + Math.round(performance.now()));
   boot('page', Math.round(gameMs));
   for (const [phase, cost] of [['wasm_compiled', 900], ['runtime_ready', 300], ['engine_preinit', 500], ['engine_init', 1500], ['map_loaded', 2500], ['first_frame', 200]]) {
     gameMs += cost; boot(phase, Math.round(gameMs)); await sleep(cost / speed);
   }
   const config = { build_config: 'Development', platform: 'Wasm', rhi: 'WebGPU (self-test)', map: '/Game/Web/Web_Empty', switches: {}, cvars: {} };
-  console.log('LogRun: Display: ' + (legacy ? 'FNAD_CONFIG ' : 'UE_RUN CONFIG ') + JSON.stringify(config));
+  console.log('LogRun: Display: UE_RUN CONFIG ' + JSON.stringify(config));
   await tick(1, 'loading');
-  emit(legacy ? `FNAD_INTERACTIVE ${Math.round(gameMs)}` : `UE_RUN READY ${Math.round(gameMs)}`);
+  emit(legacy ? `HARNESS READY ${Math.round(gameMs)}` : `UE_RUN READY ${Math.round(gameMs)}`);
   const fail = arg('SelfTestFail');
   if (fail === 'webgpu') console.log('WEBGPU ERROR self-test validation error');
   if (fail === 'stub') emit('UE_RUN STUB FSelfTest::Stubbed');

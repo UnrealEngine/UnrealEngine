@@ -1,4 +1,4 @@
-"""Build the third-party libraries the Wasm targets link (Docs/Plans/browser-port.md P1.3, P5.2) with the pinned emsdk.
+"""Build the third-party libraries the Wasm targets link with the pinned emsdk.
 
 Usage: python Engine/Platforms/Wasm/Build/BuildThirdParty.py [--emsdk <emsdk folder>] [--arch wasm32|wasm64] [lib ...]
 Outputs: Engine/Platforms/Wasm/Build/ThirdParty/<lib>/<arch>/lib<lib>.a. Every library is compiled with -pthread (shared
@@ -101,13 +101,13 @@ def oodle_stub(arch: str, env: dict, emsdk: Path) -> Path:
 
 
 def oodle_data(arch: str, env: dict, emsdk: Path) -> Path:
-    """UE 5.9 WEB-12 (from the large-game web port bc030d5, 85b764a, da1709b, e208ff0, 70c9d52): Oodle Data 2.9.16, encoder and decoder, from the
+    """Oodle Data 2.9.16, encoder and decoder, from the
     engine's own source zip (the version the OodleDataCompression module uses), so Oodle-compressed IoStore containers, shader
     code and ControlRig hierarchies decode on the web. Generic paths only (no *_sse4/_ssse3/_avx2 kernels, no CPU probes), the
     official build's defines. The wasm overlay in ThirdPartySource/OodleData/2.9.16 replaces whole files of the zip (wasm.diff
     there is the change against it): SIMD128 big-endian loads, the parse's last offsets in a SIMD register, 16-byte literal and
     long-match copies, the Huffman table built directly. Every change is under __RADWASM_SIMD128__ and decodes the official
-    encoder's output byte-exact; The large-game web port measured Kraken decode +15-21 % in Chrome (1,529 MB/s per thread, wasm64). The sources
+    encoder's output byte-exact; A large game measured Oodle decode +15-21 % in Chrome (1,529 MB/s per thread, wasm64). The sources
     are extracted afresh into obj/ each build, so a kit never keeps stale overlaid files."""
     import shutil
     import zipfile
@@ -128,7 +128,7 @@ def oodle_data(arch: str, env: dict, emsdk: Path) -> Path:
     sources.append(HERE / "ThirdPartySource" / "OodleData" / "kde_profile_stub.cpp")
     return build_c_library("OodleData", sources, [root / "core", root / "core" / "public", root / "base", root / "base" / "public"],
                            # CDEP, as the official build: without it rrlog.h compiles in verbose level 2 and every decoded block
-                           # prints DBLOCK/CHUNK lines through UE's Oodle log (the large-game web port: 69,862 of 72,283 console lines)
+                           # prints DBLOCK/CHUNK lines through UE's Oodle log
                            ["NDEBUG", "CDEP", "OODLE_BUILDING_LIB", "OODLE_BUILDING_DATA", "OODLE_CUSTOM_REDUCED_PROFILE",
                             "__RADINSTATICLIB__", "__RADNOARMDP__", "-std=c++17", "-fno-exceptions", "-fno-rtti",
                             # no machine paths in the archive (the release scan)
@@ -137,7 +137,7 @@ def oodle_data(arch: str, env: dict, emsdk: Path) -> Path:
 
 def binka(arch: str, env: dict, emsdk: Path) -> Path:
     """The Bink Audio decoder from the engine's SDK source (HowToBuild.txt's decoder list; the Mac script's flags). wasm takes
-    the SDK's scalar FFT (its SSE kernels need __RADX86__): 0.31 ms per channel-second in Node (w173)"""
+    the SDK's scalar FFT (its SSE kernels need __RADX86__): 0.31 ms per channel-second in Node"""
     root = ENGINE / "Source" / "Runtime" / "BinkAudioDecoder" / "SDK" / "BinkAudio"
     return build_c_library("BinkAudio", [root / "Src" / n for n in ("binkacd.cpp", "binka_ue_decode.cpp", "radfft.cpp")],
                            [root / "Include", root / "Src"],
@@ -217,7 +217,7 @@ def ports(arch: str, env: dict, emsdk: Path) -> None:
 
 
 def oodle_net_stub(arch: str, env: dict, emsdk: Path) -> Path:
-    # UE 5.9 WEB-16: link stubs for the default-on OodleNetwork plugin (no Oodle Network SDK for WebAssembly)
+    # Link stubs for the default-on OodleNetwork plugin (no Oodle Network SDK for WebAssembly)
     include = ENGINE / "Plugins" / "Compression" / "OodleNetwork" / "Sdks" / "2.9.16" / "include"
     return build_c_library("OodleNetStub", [HERE / "ThirdPartySource" / "OodleNetStub" / "OodleNetStubWasm.cpp"], [include], [], arch, env, emsdk)
 
@@ -227,7 +227,7 @@ LIBRARIES = {"ports": ports, "BLAKE3": blake3, "emdawnwebgpu": emdawnwebgpu,"Ood
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    # UE 5.9 WEB-6: no machine path; the emsdk comes from --emsdk, WASM_EMSDK_ROOT or EMSDK
+    # No machine path; the emsdk comes from --emsdk, WASM_EMSDK_ROOT or EMSDK
     parser.add_argument("--emsdk", default=os.environ.get("WASM_EMSDK_ROOT") or os.environ.get("EMSDK"))
     parser.add_argument("--arch", default="wasm32", choices=["wasm32", "wasm64"])
     parser.add_argument("--allow-port-downloads", action="store_true", help="unfreeze the emscripten cache (ports may be downloaded)")

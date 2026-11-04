@@ -1,4 +1,4 @@
-"""Self-test of serve.py's HTTPS mode (POL-43): --tls-cert/--tls-key, a range read and the isolation headers over TLS.
+"""Self-test of serve.py's HTTPS mode: --tls-cert/--tls-key, a range read and the isolation headers over TLS.
 
   python tls_selftest.py [--cert <pem> --key <pem>]
 

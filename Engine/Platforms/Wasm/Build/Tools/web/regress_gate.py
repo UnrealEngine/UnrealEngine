@@ -1,4 +1,4 @@
-"""The web look and performance regression gate, provider-neutral core (UE 5.9 harness, POL-51).
+"""The web look and performance regression gate, provider-neutral core.
 
   python regress_gate.py evaluate --records <records.json> [--records <records.json> ...] --floors <floors.json>
          [--ref <arm>] [--cand <arm>] --out <dir> [--min-runs 3]
@@ -22,10 +22,10 @@ What it decides, for one project and configuration, from runs of a reference bui
   look      shots (fixture `look`: look_a, look_b, look after READY): each candidate run against the first reference run,
             with the other reference runs and the stored look floors as the A/A spread (Engine/Extras/AgentTools/look/
             compare.py: CIEDE2000, SSIM-Y, mean dRGB per 3x3 region).
-A run counts only when the provider says so (a hardware adapter; EMA's records.json `counted`). Fewer than --min-runs counted
+A run counts only when the provider says so (a hardware adapter; the records' `counted`). Fewer than --min-runs counted
 runs per arm is a setup failure, never a pass.
 
-Records: a JSON list of {arm, rep, counted, ok, metrics: {name: value}, dir} (EMA's fanout.py records.json; `local` writes the
+Records: a JSON list of {arm, rep, counted, ok, metrics: {name: value}, dir} (a cloud runner's records.json; `local` writes the
 same). `dir` is the run folder holding result.json (or cold/ and warm/) and the shots.
 Writes <out>/gate.json and <out>/gate.md (the verdict table). Exit 0 pass, 1 regression, 2 setup failure.
 Floors files are per project, configuration and pool, kept in the project (UE59WebTest/Build/Wasm/pol51/ for the stock
@@ -222,7 +222,7 @@ def fmt(value, digits=4) -> str:
 
 
 def render(gate: dict) -> str:
-    lines = [f"# POL-51 gate: {gate.get('name')} {gate.get('config')} ({gate.get('pool') or 'local'}): **{gate['verdict']}**", ""]
+    lines = [f"# Regression gate: {gate.get('name')} {gate.get('config')} ({gate.get('pool') or 'local'}): **{gate['verdict']}**", ""]
     if gate.get("provisional"):
         lines += [f"Floors are provisional: {gate['provisional']}", ""]
     lines += [f"Counted runs: ref {gate['counted']['ref']}, cand {gate['counted']['cand']}; uncounted {gate['uncounted']}.", ""]
@@ -286,7 +286,7 @@ def make_floors(records: list[dict], arm: str, name: str, config: str, pool: str
 
 
 def metrics_of(result: dict) -> dict[str, float]:
-    """The numbers of a result.json v1 the gate reads (the same names EMA's records carry)."""
+    """The numbers of a result.json v1 the gate reads (the same names cloud records carry)."""
     out = {}
     marks = result.get("markers_s") or {}
     for phase, value in (marks.get("boot") or {}).items():
@@ -348,8 +348,8 @@ TESTS_SCHEMA = "pol51-tests-floors-v1"
 
 
 def load_states(paths: list[str], tier: str, names: list[str] | None) -> dict[str, str]:
-    """{test: state} for one tier from comparison rows ([{test, <tier>: Success|Fail|Skipped|NotRun, ...}], e.g. lane
-    enginetest's compare.json) or from plain {test: state} maps. Later files win per test; tests outside `names` are left
+    """{test: state} for one tier from comparison rows ([{test, <tier>: Success|Fail|Skipped|NotRun, ...}], e.g. an
+    EngineTest compare.json) or from plain {test: state} maps. Later files win per test; tests outside `names` are left
     out; a test of `names` no file mentions is NotRun."""
     states: dict[str, str] = {}
     for path in paths:
@@ -443,7 +443,7 @@ def evaluate_tests(tiers: dict[str, dict[str, str]], floors: dict, out: Path) ->
 
 
 def render_tests(gate: dict) -> str:
-    lines = [f"# POL-51 test-set gate: {gate.get('name')} {gate.get('set')} {gate.get('config')} ({gate.get('pool')}): "
+    lines = [f"# Test-set regression gate: {gate.get('name')} {gate.get('set')} {gate.get('config')} ({gate.get('pool')}): "
              f"**{gate['verdict']}**", ""]
     if gate.get("provisional"):
         lines += [f"Floors are provisional: {gate['provisional']}", ""]

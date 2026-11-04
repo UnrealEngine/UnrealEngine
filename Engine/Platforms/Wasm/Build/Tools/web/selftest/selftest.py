@@ -3,9 +3,9 @@ result_v1.py and markers.py end to end in headless Chrome with --disable-gpu.
 
   python selftest.py [--out <dir>] [--headed]      (exit 0 when every case passes)
 
-Cases: a boot run with the engine markers; a cold+warm pair on one origin; the legacy spellings (?legacy=1: FNAD_*, HARNESS
-EXIT, LOADTIME); a run the harness stops by stop_after_ready from a project fixtures file; a hard reload
-(QA-0057's path) that must reach READY again; and three failures that must fail
+Cases: a boot run with the engine markers; a cold+warm pair on one origin; the older spellings (?legacy=1: UE_BOOT, HARNESS
+READY, HARNESS EXIT, LOADTIME); a run the harness stops by stop_after_ready from a project fixtures file; a hard reload
+ that must reach READY again; and three failures that must fail
 with the right reason and exit code (WebGPU error, UE_RUN DONE 1, an abort). Needs Python 3.10+, Playwright and Chrome.
 """
 
@@ -110,7 +110,7 @@ def main(argv=None) -> int:
         summary.append(line + (f"\n             {brief[-1][:220]}" if brief else ""))
         print(summary[-1], flush=True)
     if not args.only or "serve-down" in args.only.split(","):
-        # review R5: a server that cannot come up is a setup error (2), not a failing game (1)
+        # A server that cannot come up is a setup error (2), not a failing game (1)
         with socket.socket() as busy:
             busy.bind(("127.0.0.1", 0))
             busy.listen(1)

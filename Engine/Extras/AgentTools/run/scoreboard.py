@@ -1,10 +1,10 @@
-"""A scoreboard of measured results: an append-only ledger and the Markdown page generated from it (UE 5.9 harness, INF-11).
+"""A scoreboard of measured results: an append-only ledger and the Markdown page generated from it.
 
 Usage:
-  python scoreboard.py [--dir <folder>] add <run dir or result.json> [...] [--batch ue59-b6] [--note "..."]
+  python scoreboard.py [--dir <folder>] add <run dir or result.json> [...] [--batch <label>] [--note "..."]
   python scoreboard.py [--dir <folder>] boot <boot run dirs> --profile cold|warm      (row 6 as a median of several runs)
   python scoreboard.py [--dir <folder>] value --axis 2 --value "52.0 MB raw, 10.7 MB Brotli" --number 10.7 \
-         --machine TR --config Shipping --commit <sha> --source <path> [--note "..."]      (axes no run measures)
+         --machine <name> --config Shipping --commit <sha> --source <path> [--note "..."]      (axes no run measures)
   python scoreboard.py [--dir <folder>] retract --source <path> --reason "..."
   python scoreboard.py [--dir <folder>] render
 
@@ -33,18 +33,18 @@ import result_v1  # noqa: E402
 VALIDATION = Path(os.environ.get("UE_SCOREBOARD_DIR") or Path.cwd() / "Saved" / "Scoreboard")
 LEDGER = VALIDATION / "scoreboard.jsonl"
 PAGE = VALIDATION / "scoreboard.md"
-# (axis, name, metric, target): the web branch's yardsticks (PLAN.md 0.3, POL-51); a project may keep its own targets
+# (axis, name, metric, target): the web platform's yardsticks; a project may keep its own targets
 AXES = [
     (1, "Download, first play", "bytes on the wire before READY, cold profile, after transport compression", "per project"),
     (2, "wasm", "Shipping wasm bytes raw and Brotli q11 (size report)", "per project"),
     (3, "Shaders", "WGSL bytes raw and Brotli; pipelines created before and after READY", "per project"),
-    (6, "Start-up", "time to READY, cold and warm, per network profile (Q-28); boot phases", "per project"),
+    (6, "Start-up", "time to READY, cold and warm, per network profile; boot phases", "per project"),
     (7, "Frame time", "p50, p95, p99 after READY (idle, perf, soak fixtures); share over 2x median; per thread", "p95 <= 25 ms"),
     (8, "Hitches", "worst frame after READY; frames over 100 ms per minute", "worst <= 100 ms"),
     (9, "Memory", "wasm heap peak (web) or process private bytes (native)", "per project"),
-    (11, "Look", "CIEDE2000 and SSIM per shot against native (REN-22's look core)", "inside native's A/A spread"),
+    (11, "Look", "CIEDE2000 and SSIM per shot against native (the look core)", "inside native's A/A spread"),
     (13, "Robustness", "WebGPU errors; device lost; aborts; UE_RUN ERROR; stub hits", "all 0"),
-    (14, "Reach", "pass matrix: browser x OS x GPU tier (POL-31)", "Chrome and Edge on desktop"),
+    (14, "Reach", "pass matrix: browser x OS x GPU tier", "Chrome and Edge on desktop"),
 ]
 MB = 1e6
 BOOT_FIXTURES = ("boot",)
@@ -65,9 +65,9 @@ def setup_of(result: dict) -> dict:
         where += f" {run['cpus']} CPUs"
     config = build.get("config") or (result.get("config") or {}).get("build_config") or "?"
     profile = "cold" if run.get("profile") == "pair" else run.get("profile")  # runs from before webrun named a pair's cold load
-    name = machine.get("station") or (f"EMA {machine['ema_pool']}" if machine.get("ema_pool") else None)
-    if not name and "aws" in str(machine.get("os") or ""):  # an EMA host: name it by its GPU, not its container id
-        name = f"EMA ({machine.get('gpu') or 'cpu'})"
+    name = machine.get("station") or (f"cloud {machine['ema_pool']}" if machine.get("ema_pool") else None)
+    if not name and "aws" in str(machine.get("os") or ""):  # a cloud host: name it by its GPU, not its container id
+        name = f"cloud ({machine.get('gpu') or 'cpu'})"
     return {"machine": name or machine.get("host"), "config": config, "where": where,
             "net": run.get("net"), "profile": profile}
 
@@ -180,7 +180,7 @@ def cmd_add(args) -> int:
         run = path.parent if path.is_file() else path
         result = result_v1._load(run / "result.json")
         if not result or result.get("schema") != 1:
-            # bughawk review: returning here dropped the runs already listed as recorded; skip this one, record the rest
+            # Returning here dropped the runs already listed as recorded; skip this one, record the rest
             print(f"scoreboard: {run} has no result.json v1: not recorded", file=sys.stderr)
             missing += 1
             continue
