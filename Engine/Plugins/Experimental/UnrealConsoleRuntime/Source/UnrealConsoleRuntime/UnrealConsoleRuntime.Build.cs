@@ -78,7 +78,7 @@ public class UnrealConsoleRuntime : ModuleRules
 		bool bHasLateShaderRegistration = System.IO.File.Exists(System.IO.Path.Combine(EngineDirectory, "Source", "Runtime", "RenderCore", "Private", "LateShaderRegistration.h"));
 		PrivateDefinitions.Add("UC_WITH_RENDERING=" + (bHasLateShaderRegistration ? "1" : "0"));
 
-		// UE59 (R3 U6): the daemon session token comes from the OS generator (BCryptGenRandom)
+		// UE 5.9: the daemon session token comes from the OS generator (BCryptGenRandom)
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			PublicSystemLibraries.Add("bcrypt.lib");

@@ -2,7 +2,7 @@
 
 using UnrealBuildTool;
 
-// UE59 AIX-2/AIX-3: a console program that drives the never-modal and result-file paths (Core only, like BlankProgram).
+// UE 5.9: a console program that drives the never-modal and result-file paths (Core only, like BlankProgram).
 [SupportedPlatforms("Win64")]
 public class UE59AgentModeTestTarget : TargetRules
 {
