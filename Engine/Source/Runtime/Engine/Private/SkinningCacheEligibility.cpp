@@ -87,6 +87,12 @@ namespace UE::SkinningCache
 			return false;
 		}
 
+		// The cache sizes its LOD ranges by the last LOD with vertices (e.g. none when a mesh failed to load its LODs).
+		if (RenderData.GetLastValidLODIdx() == INDEX_NONE)
+		{
+			return false;
+		}
+
 		const uint64 MaxDispatchVertices = uint64(GRHIMaxDispatchThreadGroupsPerDimension.X) * SKINNING_CACHE_THREAD_GROUP_SIZE;
 		const uint64 MaxTypedViewElements = GetMaxTypedViewElements();
 
@@ -246,7 +252,7 @@ namespace UE::SkinningCache
 
 			if (!bIsAlreadyReported)
 			{
-				UE_LOGF(LogSkeletalMesh, Error, "%ls: the instanced skinning cache cannot serve it (too many LODs or vertices, incompatible bone transform layout, or skeleton batching), and this platform has no inline skinning shaders for instanced skinned meshes.",
+				UE_LOGF(LogSkeletalMesh, Error, "%ls: the instanced skinning cache cannot serve it (no LOD vertices, too many LODs or vertices, incompatible bone transform layout, or skeleton batching), and this platform has no inline skinning shaders for instanced skinned meshes.",
 					*AssetPath.ToString());
 			}
 		}
