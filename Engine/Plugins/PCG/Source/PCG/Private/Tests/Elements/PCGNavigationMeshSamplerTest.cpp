@@ -23,7 +23,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavMesh/RecastNavMesh.h"
-#include "Tests/AutomationEditorCommon.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 
 namespace PCGNavigationMeshSamplerTest
@@ -51,12 +51,19 @@ namespace PCGNavigationMeshSamplerTest
 	const FBox MainFloorBox(FVector(-1100.0, -1100.0, -100.0), FVector(1100.0, 1100.0, 200.0));
 	const FBox BothFloorsBox(FVector(-1100.0, -1100.0, -100.0), FVector(4100.0, 1100.0, 200.0));
 
-	/** Blank editor map holding the given floors and a built navmesh. The navigation config it changes is restored on destruction. */
+	/** Transient world, separate from the editor world, holding the given floors and a built navmesh. The navigation config it changes is restored on destruction. */
 	class FNavMeshWorld
 	{
 	public:
 		~FNavMeshWorld()
 		{
+			if (World)
+			{
+				// Without it, the crowd manager tries to rebuild when the navmesh unregisters and warns that it found none.
+				World->BeginTearingDown();
+				World->DestroyWorld(/*bInformEngineOfWorld=*/false);
+			}
+
 			for (int32 Index = SavedConfigValues.Num() - 1; Index >= 0; --Index)
 			{
 				const FSavedConfigValue& Saved = SavedConfigValues[Index];
@@ -81,12 +88,20 @@ namespace PCGNavigationMeshSamplerTest
 				TEXT("NavDataClass=/Script/NavigationSystem.RecastNavMesh,AgentRadius=35.0,AgentHeight=144.0,AgentStepHeight=-1.0)"));
 			SetConfig(RecastNavMeshSection, TEXT("RuntimeGeneration"), TEXT("Dynamic"));
 
-			World = FAutomationEditorCommonUtils::CreateNewMap();
-			if (!World)
-			{
-				Test.AddError(TEXT("Failed to create a new map."));
-				return false;
-			}
+			UWorld::InitializationValues InitializationValues;
+			InitializationValues.InitializeScenes(false)
+				.AllowAudioPlayback(false)
+				.RequiresHitProxies(false)
+				.CreatePhysicsScene(false)
+				.CreateNavigation(true)
+				.CreateAISystem(false)
+				.SetTransactional(false);
+
+			const FName WorldName = MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), TEXT("PCGNavigationMeshSamplerTestWorld"));
+			World = UWorld::CreateWorld(EWorldType::Editor, /*bInformEngineOfWorld=*/false, WorldName, GetTransientPackage(), /*bAddToRoot=*/true, ERHIFeatureLevel::Num, &InitializationValues);
+
+			// InitWorld only creates the navigation system; initialize it for the editor like UEditorEngine::NewMap does.
+			FNavigationSystem::AddNavigationSystemToWorld(*World, FNavigationSystemRunMode::EditorMode);
 
 			NavigationSystem = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 			if (!NavigationSystem)

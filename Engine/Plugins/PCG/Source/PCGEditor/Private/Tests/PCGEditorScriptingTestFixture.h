@@ -5,6 +5,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "CoreGlobals.h"
 #include "Editor.h"
 #include "PCGEditorSubsystem.h"
 #include "PCGGraph.h"
@@ -52,9 +53,14 @@ namespace PCGEditorScriptingTest
 
 /* Drops the standard ExceptionHandler storage + assertion helpers into a BEGIN_DEFINE_SPEC
  * body. Use CaptureErrorsIn([&]{...}) then ExpectNoException / ExpectException /
- * ExpectExceptionContains to assert what fired.
+ * ExpectExceptionContains to assert what fired. LogScript is not captured into the test log:
+ * every script error also logs a LogScript warning, which the captured exception already covers.
  */
 #define PCG_TEST_EXCEPTION_HELPERS()                                                       \
+	virtual bool ShouldCaptureLogCategory(const FName& Category) const override            \
+	{                                                                                      \
+		return Category != LogScript.GetCategoryName();                                    \
+	}                                                                                      \
 	void ExpectNoException()                                                               \
 	{                                                                                      \
 		check(ExceptionHandler.IsValid());                                                 \

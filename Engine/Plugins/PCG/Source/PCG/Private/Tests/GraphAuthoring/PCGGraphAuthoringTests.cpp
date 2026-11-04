@@ -49,6 +49,11 @@ bool FPCGGraphEdgeTypesTest::RunTest(const FString& Parameters)
 		{EPCGDataType::Spline, EPCGDataType::Point, EPCGGraphConnectionResult::RequiresConversion},
 		{EPCGDataType::Any, EPCGDataType::Point, EPCGGraphConnectionResult::RequiresFilter}
 	};
+	
+	// Expected errors
+	AddExpectedError(TEXT("Pins have incompatible types."), EAutomationExpectedErrorFlags::MatchType::Contains, 2, /*bIsRegex=*/false);
+	AddExpectedError(TEXT("Insert a conversion node before connecting these pins."), EAutomationExpectedErrorFlags::MatchType::Contains, 2, /*bIsRegex=*/false);
+	AddExpectedError(TEXT("Insert a type filter before connecting these pins."), EAutomationExpectedErrorFlags::MatchType::Contains, 2, /*bIsRegex=*/false);
 
 	for (const FTypeCase& TypeCase : Cases)
 	{
@@ -93,6 +98,9 @@ bool FPCGGraphInvalidEdgeTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	
+	// Expected errors
+	AddExpectedError(TEXT("has no output pin named 'Missing'"), EAutomationExpectedErrorFlags::MatchType::Contains, 1, /*bIsRegex=*/false);
 
 	FText Reason;
 	TestEqual(TEXT("Initial edge"), Graph->TryAddEdge(From, "Out", To, "In", Reason), EPCGGraphConnectionResult::Success);
@@ -132,6 +140,8 @@ bool FPCGGraphCycleTest::RunTest(const FString& Parameters)
 
 		Nodes.Add(Node);
 	}
+	
+	AddExpectedError(TEXT("Connection would create a cycle"), EAutomationExpectedErrorFlags::MatchType::Contains, 2, /*bIsRegex=*/false);
 
 	FText Reason;
 	TestEqual(TEXT("A to B"), Graph->TryAddEdge(Nodes[0], "Out", Nodes[1], "In", Reason), EPCGGraphConnectionResult::Success);
