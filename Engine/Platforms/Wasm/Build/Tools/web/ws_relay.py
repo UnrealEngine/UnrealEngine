@@ -1,10 +1,11 @@
-"""WebSocket-to-UDP relay for the web platform's datagram sockets (Engine/Platforms/Wasm/Source/Runtime/Sockets).
+"""WebSocket-to-UDP relay for the web platform's datagram sockets (Engine/Platforms/Wasm/Source/Runtime/Sockets), and TCP on request.
 
 A browser can't send UDP, so the web build's datagram sockets send each datagram as one binary WebSocket message to this
 relay, which forwards it to the UDP address in the request path, and sends each UDP reply back as one message. Run it next
 to the host (a stock Windows listen or dedicated server); the host sees an ordinary UDP client per WebSocket.
 
   python -I ws_relay.py [--port 8889] [--bind 127.0.0.1] [--allow 127.0.0.0/8 --allow 192.168.0.0/16 ...] [--beacon-port 14001]
+                        [--tcp-port 1981 ...]
 Run it on the machine with the browser (the default listens on loopback only); --bind 0.0.0.0 shares it with the network.
                         [--tls-cert cert.pem --tls-key key.pem]
 
@@ -14,6 +15,10 @@ Endpoints:
   ws://<relay>:<port>/beacon?port=<port>    LAN discovery (OnlineSubsystemNull's LAN beacon, UDP 14001 by default): each
       message is broadcast on the relay's LAN to that port, and every datagram arriving on that port comes back as a
       message prefixed with its source (4-byte IPv4, 2-byte port, big-endian).
+  ws://<relay>:<port>/tcp?to=<ipv4>:<port>  one TCP connection per WebSocket, bytes both ways in order (Unreal Trace from a web
+      build to the trace server, TraceLog's Wasm platform layer). Off unless --tcp-port lists the destination port (the trace
+      server's recorder is 1981); the same --allow list applies. A side whose send buffer is full stops the relay reading the
+      other side, so a stream never loses bytes.
 Only pages served from the relay's own IP address or machine name (or --origin) may connect, so another web page in the
 same browser can't use the relay to reach the LAN. Standard library only, like serve.py.
 """
@@ -177,8 +182,9 @@ def is_ip_literal(host: str) -> bool:
 
 
 class Relay:
-    def __init__(self, allow: list[str], origins: list[str], beacon_ports: list[int]):
+    def __init__(self, allow: list[str], origins: list[str], beacon_ports: list[int], tcp_ports: list[int] | None = None):
         self.beacon_ports = set(beacon_ports)
+        self.tcp_ports = set(tcp_ports or [])
         self.allow = [ipaddress.ip_network(a, strict=False) for a in allow]
         self.origins = [o.rstrip("/").lower() for o in origins]
         self.next_client = 1
@@ -220,6 +226,77 @@ class Relay:
                 if self.beacons.get(port) is beacon:
                     del self.beacons[port]
             log(event="beacon_close", port=port, reason=reason, queries=queries)
+            try:
+                write_frame(writer, 0x8, b"")
+                writer.close()
+            except Exception:
+                pass
+
+    async def handle_tcp(self, reader, writer, host: str, port: int, peer) -> None:
+        """One TCP connection for one WebSocket: each message's bytes go to the TCP socket in order, and what the TCP socket
+        sends comes back as binary messages. Backpressure both ways: over MAX_BUFFERED waiting on one side, the relay stops
+        reading the other (the browser's WebSocket and the TCP peer then slow down), so nothing is dropped."""
+        client = self.next_client
+        self.next_client += 1
+        target = f"{host}:{port}"
+        stats = {"to_tcp": 0, "to_ws": 0, "bytes_to_tcp": 0, "bytes_to_ws": 0}
+        try:
+            tcp_reader, tcp_writer = await asyncio.wait_for(asyncio.open_connection(host, port), 10)
+        except (OSError, asyncio.TimeoutError) as error:
+            log(event="tcp_connect_failed", client=client, peer=str(peer), to=target, error=str(error) or type(error).__name__)
+            try:
+                write_frame(writer, 0x8, struct.pack("!H", 1011))
+                writer.close()
+            except Exception:
+                pass
+            return
+        log(event="tcp_open", client=client, peer=str(peer), to=target, tcp_local=str(tcp_writer.get_extra_info("sockname")))
+
+        async def ws_to_tcp() -> str:
+            while True:
+                data = await read_message(reader, writer)
+                stats["to_tcp"] += 1
+                stats["bytes_to_tcp"] += len(data)
+                tcp_writer.write(data)
+                if tcp_writer.transport.get_write_buffer_size() > MAX_BUFFERED:
+                    await tcp_writer.drain()
+
+        async def tcp_to_ws() -> str:
+            while True:
+                data = await tcp_reader.read(60000)
+                if not data:
+                    return "closed by the TCP peer"
+                stats["to_ws"] += 1
+                stats["bytes_to_ws"] += len(data)
+                write_frame(writer, 0x2, data)
+                if writer.transport.get_write_buffer_size() > MAX_BUFFERED:
+                    await writer.drain()
+
+        tasks = [asyncio.ensure_future(ws_to_tcp()), asyncio.ensure_future(tcp_to_ws())]
+        reason = "closed"
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            error = next(iter(done)).exception()
+            if isinstance(error, WebSocketClosed):
+                reason = str(error)
+            elif error is not None:
+                reason = type(error).__name__
+            else:
+                reason = next(iter(done)).result()
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)  # reap both pumps (no unretrieved task errors)
+            try:
+                await asyncio.wait_for(tcp_writer.drain(), 10)  # the stream's tail reaches the server before the close
+            except Exception as error:
+                reason += f"; TCP flush failed: {type(error).__name__}"
+            tcp_writer.close()
+            try:
+                await asyncio.wait_for(tcp_writer.wait_closed(), 5)
+            except Exception:
+                pass  # a peer that already reset the connection
+            log(event="tcp_close", client=client, to=target, reason=reason, **stats)
             try:
                 write_frame(writer, 0x8, b"")
                 writer.close()
@@ -292,6 +369,20 @@ class Relay:
             await writer.drain()
             await self.handle_beacon(reader, writer, int(beacon_port), peer)
             return
+        if is_upgrade and url.path == "/tcp":
+            if (not port_text.isdigit() or int(port_text) not in self.tcp_ports or not self.allowed(host)):
+                # Only the ports --tcp-port lists, inside --allow: the relay is not a general TCP proxy
+                log(event="refused_tcp", peer=str(peer), to=target)
+                writer.write(FORBIDDEN)
+                await writer.drain()
+                writer.close()
+                return
+            accept = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest()).decode()
+            writer.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                          f"Sec-WebSocket-Accept: {accept}\r\n\r\n").encode())
+            await writer.drain()
+            await self.handle_tcp(reader, writer, host, int(port_text), peer)
+            return
         if not is_upgrade or url.path != "/udp":
             writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             await writer.drain()
@@ -353,6 +444,9 @@ async def main(argv=None) -> int:
     parser.add_argument("--beacon-port", type=int, action="append",
                         help="UDP port /beacon may broadcast to (repeatable; default 14001, the LAN beacon's port)")
     parser.add_argument("--allow", action="append", help="IPv4 network a destination may be in (repeatable)")
+    parser.add_argument("--tcp-port", type=int, action="append", default=[],
+                        help="TCP port /tcp may connect to (repeatable; none by default, which turns /tcp off). "
+                             "1981 is the trace server's recorder port, for Unreal Trace from a web build")
     parser.add_argument("--origin", action="append", default=[],
                         help="page origin allowed to use the relay, e.g. https://games.example.com (repeatable; '*' allows any). "
                              "Pages served from the relay's own IP address, loopback or machine name are always allowed; "
@@ -360,14 +454,15 @@ async def main(argv=None) -> int:
     parser.add_argument("--tls-cert", help="PEM certificate: serve wss:// (an https page can only reach wss://)")
     parser.add_argument("--tls-key", help="PEM private key for --tls-cert")
     args = parser.parse_args(argv)
-    relay = Relay(args.allow or DEFAULT_ALLOW, args.origin, args.beacon_port or [14001])
+    relay = Relay(args.allow or DEFAULT_ALLOW, args.origin, args.beacon_port or [14001], args.tcp_port)
     context = None
     if args.tls_cert:
         context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
         context.load_cert_chain(args.tls_cert, args.tls_key)
     server = await asyncio.start_server(relay.handle, args.bind, args.port, ssl=context)
     scheme = "wss" if context else "ws"
-    log(event="listening", url=f"{scheme}://{args.bind}:{args.port}/udp?to=<ip>:<port>", allow=[str(n) for n in relay.allow])
+    log(event="listening", url=f"{scheme}://{args.bind}:{args.port}/udp?to=<ip>:<port>", allow=[str(n) for n in relay.allow],
+        tcp_ports=sorted(relay.tcp_ports))
     async with server:
         await server.serve_forever()
     return 0

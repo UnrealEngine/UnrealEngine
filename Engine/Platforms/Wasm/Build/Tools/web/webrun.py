@@ -3,7 +3,8 @@
 Usage:
   python webrun.py run --stage <staged Wasm dir> --fixture <fixture> --out <dir> [--fixtures <project fixtures.json>]
          [--profile cold|warm|pair] [--net none|300mbit|50mbit|10mbit|<Mbit>/<ms>] [--cpus N] [--headless] [--trace]
-         [--args "<more UE args>"] [--query "<page query>"] [--timeout <s>] [--pull <opfs path> <dest>] ...
+         [--args "<more UE args>"] [--query "<page query>"] [--timeout <s>] [--pull <opfs path> <dest>]
+         [--insights [--trace-server <ip>:<port>]] ...
   python webrun.py run --url http://127.0.0.1:8800/index.html --fixture <fixture> --out <dir> ...
          (a page served elsewhere: no byte log, so no bytes in result.json)
   python webrun.py stamp --stage <dir> --tree <tree> --config Shipping|Development|Test
@@ -23,6 +24,9 @@ warm, <out>/cold and <out>/warm for a pair. Its last line per load is the brief.
 - --net shapes on the server (serve.py), so the service worker's fetches are shaped too.
 - --trace writes a DevTools trace (trace.json); it slows the run a lot, so its times are not numbers.
 - --profile warm loads once to fill the caches and measures the second load; pair keeps both.
+- --insights streams Unreal Trace from the page: ws_relay.py runs next to the server with a /tcp leg, the game gets
+  -WebRelay and -tracehost (and -trace=cpu,gpu,frame,log,bookmark unless --args has -trace=), and the stream lands in
+  <load dir>/session.utrace.gz (gunzip it and open it in Unreal Insights), or goes to --trace-server (a trace server).
 Exit code: 0 when every measured load passed, else the first failing load's exit_code (1 error, 3 crash, 124 timeout);
 2 on a setup error of this tool.
 """
@@ -40,7 +44,9 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -199,13 +205,126 @@ def set_affinity(cpus: int | None):
     return lambda: kernel.SetProcessAffinityMask(process, current)
 
 
+class TraceRecorder:
+    """--insights: a TCP listener on loopback that writes every byte of the first trace connection to a gzip file. The
+    stream is what a trace server's recorder receives (handshake, then the transport), which Unreal Insights opens as a
+    .utrace file. The recorder thread owns the file: it opens nothing else, writes, and closes the file when it ends."""
+
+    def __init__(self, path: Path):
+        import gzip
+        self.path = path
+        self.bytes = 0
+        self.connections = 0
+        self.error = None
+        self.stop = threading.Event()
+        self.file = gzip.open(path, "wb", compresslevel=6)
+        try:
+            self.listener = socket.socket()
+            self.listener.bind(("127.0.0.1", 0))
+            self.listener.listen(4)
+            self.listener.settimeout(0.5)
+        except OSError:
+            self.file.close()
+            raise
+        self.port = self.listener.getsockname()[1]
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        try:
+            while not self.stop.is_set():
+                try:
+                    conn, _ = self.listener.accept()
+                except socket.timeout:
+                    continue
+                except OSError as error:
+                    self.error = f"accept: {error}"
+                    return
+                self.connections += 1
+                if self.connections > 1:
+                    conn.close()  # one trace per load
+                    continue
+                with conn:
+                    conn.settimeout(0.5)
+                    while not self.stop.is_set():
+                        try:
+                            data = conn.recv(1 << 20)
+                        except socket.timeout:
+                            continue
+                        except OSError as error:
+                            self.error = f"recv: {error}"
+                            break
+                        if not data:
+                            break
+                        self.file.write(data)
+                        self.bytes += len(data)
+        except Exception as error:  # a write error (disk full): keep what was written, report it
+            self.error = f"{type(error).__name__}: {error}"
+        finally:
+            self.listener.close()
+            self.file.close()
+
+    def close(self, settle: float = 5.0) -> dict:
+        deadline = time.time() + settle
+        last = -1
+        while time.time() < deadline and last != self.bytes:  # the page's last sends drain through the relay
+            last = self.bytes
+            time.sleep(1.0)
+        self.stop.set()
+        self.thread.join(timeout=10)
+        info = {"file": self.path.name, "bytes": self.bytes, "connections": self.connections}
+        if self.thread.is_alive():
+            info["error"] = "the recorder thread did not stop within 10 s (it closes the file when it ends)"
+        elif self.error:
+            info["error"] = self.error
+        return info
+
+
+def stop_process(process: subprocess.Popen, timeout: float = 10.0) -> int | None:
+    """Terminate a helper process and reap it; kill it when it does not exit in time. Returns its exit code."""
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=timeout)
+    return process.returncode
+
+
+def relay_log_tail(path: Path, size: int = 600) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip()[-size:]
+    except OSError:
+        return ""
+
+
+def wait_for_relay(relay: subprocess.Popen, log: Path, recorder: "TraceRecorder | None", timeout: float = 15.0) -> None:
+    """--insights: ws_relay.py's first line is its "listening" event. A relay that exits first (a taken port, a bad
+    argument) or never listens fails the load as a setup error, with its exit code and the end of its output."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if '"event": "listening"' in relay_log_tail(log, 1 << 16):
+            return
+        if relay.poll() is not None:
+            break
+        time.sleep(0.1)
+    code = relay.poll()
+    if code is None:
+        stop_process(relay)
+    if recorder is not None:
+        recorder.close(settle=0)
+    state = f"exited with {code}" if code is not None else f"did not start listening in {timeout:g} s"
+    raise SetupError(f"ws_relay.py {state}: {relay_log_tail(log) or 'no output'}")
+
+
 class SetupError(RuntimeError):
     """The harness itself could not run the load (the server never came up): exit 2, not a game failure."""
 
 
 # What a load leaves in its folder; a reused --out must not leak an earlier load's files into this result
 LOAD_FILES = ("console.log", "console.log.gz", "result.json", "load.json", "browser.json", "mem.jsonl", "trace.json",
-              "webrun.json", "final.png", "serve.err")
+              "webrun.json", "final.png", "serve.err", "session.utrace.gz", "insights.json", "relay.jsonl")
 
 
 def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path | None, saved: str) -> dict:
@@ -232,14 +351,47 @@ def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path |
     first_map = args.map or fixture.get("map", "")
     if first_map:
         stage_tokens = [first_map] + [t for t in stage_tokens if not t.startswith("/")]
-    ue_args = " ".join(filter(None, [*stage_tokens, fixture["args"], args.args]))
+    insights_args, recorder, relay, relay_died = "", None, None, None
+    if args.insights:
+        relay_port = free_port()
+        if args.trace_server:
+            trace_host, _, trace_port = args.trace_server.rpartition(":")
+        else:
+            recorder = TraceRecorder(out / "session.utrace.gz")
+            trace_host, trace_port = "127.0.0.1", str(recorder.port)
+        relay_cmd = [sys.executable, "-I", str(HERE / "ws_relay.py"), "--port", str(relay_port), "--tcp-port", trace_port]
+        if args.url:
+            # a page served elsewhere: the relay accepts pages from its own address only, unless the origin is listed
+            page = urllib.parse.urlsplit(args.url)
+            relay_cmd += ["--origin", f"{page.scheme}://{page.netloc}"]
+        try:
+            with open(out / "relay.jsonl", "w") as relay_out:
+                relay = subprocess.Popen(relay_cmd, stdout=relay_out, stderr=subprocess.STDOUT)
+        except OSError as error:
+            if recorder is not None:
+                recorder.close(settle=0)
+            raise SetupError(f"ws_relay.py did not start: {error}")
+        wait_for_relay(relay, out / "relay.jsonl", recorder)
+        # The scheme is explicit: the relay serves plain ws://, and without a scheme an https page would pick wss://
+        # (loopback ws:// is allowed from an https page)
+        insights_args = f"-WebRelay=ws://127.0.0.1:{relay_port} -tracehost={trace_host}:{trace_port}"
+        if "-trace=" not in f"{fixture['args']} {args.args}".lower():
+            insights_args += " -trace=cpu,gpu,frame,log,bookmark"
+    ue_args = " ".join(filter(None, [*stage_tokens, fixture["args"], args.args, insights_args]))
     if args.url:
         url = args.url + (("&" if "?" in args.url else "?") + args.query if args.query else "")
     else:
         url = f"http://127.0.0.1:{port}/index.html" + (f"?{args.query}" if args.query else "")
     context = {**context, "ue_args": ue_args, "url": url, "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat()}
-    (out / "context.json").write_text(json.dumps(context, indent=1), encoding="utf-8")
-    server = None if args.url else subprocess.Popen(serve, stderr=open(out / "serve.err", "w"))
+    try:
+        (out / "context.json").write_text(json.dumps(context, indent=1), encoding="utf-8")
+        server = None if args.url else subprocess.Popen(serve, stderr=open(out / "serve.err", "w"))
+    except BaseException:
+        if relay is not None:  # --insights helpers started above: never leave them running
+            stop_process(relay)
+            if recorder is not None:
+                recorder.close(settle=0)
+        raise
     try:
         up = server is None
         for _ in range(0 if args.url else 50):
@@ -310,9 +462,18 @@ def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path |
             restore()
         code = child.wait()
     finally:
-        if server is not None:
-            server.terminate()
-            server.wait(timeout=10)
+        try:
+            if server is not None:
+                stop_process(server)  # killed if it does not exit
+        finally:
+            if relay is not None:  # stopped even when stopping the server failed
+                relay_died = relay.poll()  # it should still be listening; if not, the trace may be cut short
+                insights = recorder.close() if recorder else {"trace_server": args.trace_server}
+                if relay_died is not None:
+                    insights["relay_died"] = {"exit": relay_died, "output": relay_log_tail(out / "relay.jsonl")}
+                stop_process(relay)
+                (out / "insights.json").write_text(json.dumps(insights, indent=1), encoding="utf-8")
+                print(f"webrun insights: {json.dumps(insights)}", flush=True)
     if server is not None:
         subprocess.call([sys.executable, str(HERE / "load_report.py"), "--serve-log", str(log), "--run", str(out), "--stage",
                          str(args.stage), "--json", str(out / "load.json")], stdout=subprocess.DEVNULL)
@@ -320,6 +481,10 @@ def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path |
     if args.headless and fixture.get("frames"):
         result["warnings"].append("headless: requestAnimationFrame runs at about 15 Hz, so the frame numbers do not count")
     result["run_page_exit"] = code
+    if relay is not None and relay_died is not None:
+        result["pass"] = False
+        result["reasons"].append(f"the trace relay (ws_relay.py) died during the load (exit {relay_died})")
+        result["exit_code"] = result.get("exit_code") or M.EXIT_ERROR
     (out / "result.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
     print(f"webrun {out.name}: {result_v1.brief(result)}", flush=True)
     return result
@@ -333,6 +498,15 @@ def cmd_run(args) -> int:
     if args.fixture not in data["fixtures"]:
         print(f"webrun: no fixture {args.fixture} (have: {', '.join(F.names(data))})", file=sys.stderr)
         return 2
+    if args.insights and args.no_page_args:
+        print("webrun: --insights passes -WebRelay and -tracehost in the page's ?args=, so it cannot run with --no-page-args",
+              file=sys.stderr)
+        return 2
+    if args.trace_server:
+        host, _, port = args.trace_server.rpartition(":")
+        if not args.insights or not host or not port.isdigit() or not 0 < int(port) < 65536:
+            print("webrun: --trace-server takes <ipv4>:<port> and needs --insights", file=sys.stderr)
+            return 2
     out = Path(args.out).resolve()
     stage = None
     if not args.url:
@@ -493,6 +667,9 @@ def main(argv=None) -> int:
     run.add_argument("--mem-every", type=float, default=0, help="sample the page's memory every this many seconds")
     run.add_argument("--pull", nargs=2, action="append", default=[], metavar=("OPFS", "DEST"),
                      help="copy an OPFS file (or its /<Project>/Saved/... path) byte for byte to DEST; repeatable")
+    run.add_argument("--insights", action="store_true",
+                     help="stream Unreal Trace through ws_relay.py's /tcp leg into <load dir>/session.utrace.gz")
+    run.add_argument("--trace-server", help="with --insights: <ip>:<port> of a trace server (e.g. 127.0.0.1:1981) instead of the file")
     run.add_argument("--args", default="", help="UE arguments after the fixture's")
     run.add_argument("--query", default="", help="page query, for example sw=0")
     run.add_argument("--timeout", type=float, default=0)

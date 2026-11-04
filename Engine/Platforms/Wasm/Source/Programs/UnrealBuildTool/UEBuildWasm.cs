@@ -64,8 +64,11 @@ namespace UnrealBuildTool
 			// environment. Game choices (navmesh, the gameplay debugger, logging in Shipping, map override in Shipping) stay with
 			// the game: Engine/Platforms/Wasm/Docs/README.md lists them.
 			Target.bWithPerfCounters = false;                   // the perf counters serve over a socket the browser cannot open
-			Target.bCompileRewindDebuggerSupport = false;       // trace is off on Wasm (UE_TRACE_ENABLED=0)
-			Target.bEnableTraceSecureConnection = false;        // as above
+			// Unreal Trace streams to the trace server through the WebSocket relay (TraceLog's Wasm platform layer, WasmTrace.cpp),
+			// in every configuration but Shipping, as on desktop; ValidateTarget keeps it off for programs, as UBT's default does
+			Target.bEnableTrace = Target.Configuration != UnrealTargetConfiguration.Shipping;
+			Target.bCompileRewindDebuggerSupport = false;       // the rewind debugger's recorder is not ported to the web
+			Target.bEnableTraceSecureConnection = false;        // TLS trace needs OpenSSL sockets; the relay can serve wss:// instead
 			Target.bCompileChaosVisualDebuggerSupport = false;  // WITH_CHAOS_VISUAL_DEBUGGER=0 below; this keeps UBT's view the same
 			Target.bCompileAsioSSLSupport = false;              // no raw sockets for Asio in the browser
 			Target.bCompileIoStoreOnDemand = false;             // [HTTP] bUseNullHttp=true: no HTTP backend for on-demand chunks
@@ -76,6 +79,10 @@ namespace UnrealBuildTool
 		{
 			base.ValidateTarget(Target);
 
+			if (Target.Type == TargetType.Program)
+			{
+				Target.bEnableTrace = false;                        // UBT's default for programs (ResetTarget runs before Type is set)
+			}
 			Target.bCompileISPC = false;
 			Target.bCompileICU = false;
 			Target.bCompileCEF3 = false;
@@ -200,8 +207,9 @@ namespace UnrealBuildTool
 			CompileEnvironment.Definitions.Add("PLATFORM_WASM32=" + (bWasm64 ? "0" : "1"));
 			CompileEnvironment.Definitions.Add("PLATFORM_WASM64=" + (bWasm64 ? "1" : "0"));
 			CompileEnvironment.Definitions.Add("UE_ARCH_NAME=" + (bWasm64 ? "wasm64" : "wasm32"));
-			// TraceLog's Config.h honours a predefined value; LLM goes off in WasmPlatform.h (PLATFORM_SUPPORTS_LLM 0)
-			CompileEnvironment.Definitions.Add("UE_TRACE_ENABLED=0");
+			// UE_TRACE_ENABLED follows bEnableTrace (ResetTarget). A page cannot listen, so no trace control channel; LLM goes off
+			// in WasmPlatform.h (PLATFORM_SUPPORTS_LLM 0)
+			CompileEnvironment.Definitions.Add("UE_TRACE_ALLOW_TCP_CONTROL=0");
 			CompileEnvironment.Definitions.Add("WASM_SSE_EMULATION=" + (Target.WasmPlatform.bSseEmulation && Target.WasmPlatform.bSimd128 ? "1" : "0"));
 			CompileEnvironment.Definitions.Add("WITH_CHAOS_VISUAL_DEBUGGER=0");
 			// A bare token (C++ stringifies it): string defines do not survive response-file quoting reliably
