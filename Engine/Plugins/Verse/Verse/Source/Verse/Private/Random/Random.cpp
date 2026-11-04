@@ -91,6 +91,37 @@ public:
 		SeedGen.GenerateInto(Bytes);
 	}
 
+	// Called from the open while a transaction is active. Snapshots the state once per outermost
+	// transaction and restores it if that transaction is retried via `CascadingRetryTransaction()`
+	// (eg. FlushLoading of a non-cached package). A retry is an engine-internal re-execution that
+	// Verse code cannot observe so it must replay the same sequence.
+	void SnapshotForRetry()
+	{
+		if (bHasRetrySnapshot || !AutoRTFM::IsTransactional())
+		{
+			return;
+		}
+
+		FRetrySnapshot Snapshot;
+		FMemory::Memcpy(Snapshot.Bytes, Bytes, sizeof(Bytes));
+		Snapshot.CurrentByte = CurrentByte;
+		bHasRetrySnapshot = true;
+
+		// Retry tasks run after the transaction is aborted before it re-executes
+		AutoRTFM::OnRetry<AutoRTFM::EOpenBehavior::SameAsClosed>([this, Snapshot]
+		{
+			FMemory::Memcpy(Bytes, Snapshot.Bytes, sizeof(Bytes));
+			CurrentByte = Snapshot.CurrentByte;
+			bHasRetrySnapshot = false;
+		});
+
+		// Completion tasks are discarded on retry and run once the outermost transaction commits or aborts
+		AutoRTFM::OnComplete<AutoRTFM::EOpenBehavior::SameAsClosed>([this]
+		{
+			bHasRetrySnapshot = false;
+		});
+	}
+
 	uint64 ConsumeUInt64() // consume 64 bits of random state
 	{
 		uint64 Result;
@@ -118,9 +149,16 @@ private:
 		FMemory::Memmove(Bytes, Hash.GetData(), sizeof(Bytes));
 	}
 
+	struct FRetrySnapshot
+	{
+		uint8 Bytes[GRandomStateSizeBytes];
+		int CurrentByte;
+	};
+
 	static inline constexpr int MaxBytes = GRandomStateSizeBytes / 2; // only the first half of the random state is exposed
 	int CurrentByte = MaxBytes;
 	uint8 Bytes[GRandomStateSizeBytes];
+	bool bHasRetrySnapshot = false;
 
 	FEncryptionContext Enc;
 };
@@ -138,6 +176,7 @@ double GetRandomFloat(double Low, double High)
 	{
 		return AutoRTFM::Open([Low, High]
 		{
+			ThreadRandomState().SnapshotForRetry();
 			return GetRandomFloat(Low, High);
 		});
 	}
@@ -167,12 +206,14 @@ int64 GetRandomInt(int64 Low, int64 High)
 	{
 		return AutoRTFM::Open([Low, High]
 		{
+			ThreadRandomState().SnapshotForRetry();
 			return GetRandomInt(Low, High);
 		});
 	}
 
 	// this particular API doesn't support repeatable sequences (eg. via
 	// an input seed), which is why transaction rollbacks are ignored
+	// Note: see `FThreadRandomState::SnapshotForRetry` as cascading retries are the exception to this
 
 	static_assert(std::is_same_v<int64, decltype(Low)> &&
 								std::is_same_v<decltype(Low), decltype(High)>);
