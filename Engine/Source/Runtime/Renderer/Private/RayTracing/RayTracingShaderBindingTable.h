@@ -169,9 +169,10 @@ public:
 	}
 	
 	/**
-	 * Allocate or share static allocation range - sharing can happen if geometry and cached RT MDC flags are the same (will result in exactly the same binding data written in the SBT)
+	 * Allocate or share static allocation range - sharing only happens if geometry, cached RT MDC flags and the complete cached mesh commands match
+	 * (will result in exactly the same binding data written in the SBT). The cached command hash in Flags is only used to speed up the lookup.
 	 */
-	RENDERER_API FRayTracingSBTAllocation* AllocateStaticRange(uint32 SegmentCount, const FRHIRayTracingGeometry* Geometry, FRayTracingCachedMeshCommandFlags Flags);
+	RENDERER_API FRayTracingSBTAllocation* AllocateStaticRange(uint32 SegmentCount, const FRHIRayTracingGeometry* Geometry, FRayTracingCachedMeshCommandFlags Flags, TConstArrayView<FRayTracingMeshCommand> MeshCommands);
 	RENDERER_API void FreeStaticRange(FRayTracingSBTAllocation* Allocation);
 	 
 	/**
@@ -275,8 +276,11 @@ private:
 	
 	struct FRefCountedAllocation
 	{
-		FRayTracingSBTAllocation* Allocation;
+		FRayTracingSBTAllocation* Allocation = nullptr;
 		uint32 RefCount = 0;
+
+		// Owned copy of the commands of the first owner, used to confirm a key match.
+		TArray<FRayTracingMeshCommand> MeshCommands;
 	};
 
 	struct FPersistentSBTData
@@ -306,7 +310,7 @@ private:
 	FCriticalSection StaticAllocationCS;								 //< Critical section used to access all static allocation data
 	bool bStaticAllocationsLocked = false;								 //< Static allocations are not allowed when this bool is set (used for validation)
 	FSpanAllocator StaticRangeAllocator;								 //< Range allocator to find free static record ranges
-	TMap<FAllocationKey, FRefCountedAllocation> TrackedAllocationMap;	 //< All static allocation with refcount tracking
+	TMultiMap<FAllocationKey, FRefCountedAllocation> TrackedAllocationMap;  //< All static allocation with refcount tracking (multimap because cached command hashes can collide)
 	
 	TIndirectArray<FRayTracingSBTAllocation> DynamicAllocationPool;      //< Dynamic allocation pool (for faster allocations)
 	uint32 NumUsedDynamicAllocations = 0;                                //< Number of dynamic allocations currently used
