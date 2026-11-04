@@ -51,7 +51,7 @@ void WriteUObjectPacket(FLinkerSave& Linker, const FUObjectPacket& Packet)
 	uint8 Bytes[8] = {};
 	Saver->Serialize(Bytes, -Saver->Tell() & 7ll);
 
-	FPackageOffsetTableBuilder::FSpanScope SpotSpan = Linker.OffsetTable.Open(PacketSpotFourCc, *Saver);
+	FPackageOffsetTableBuilder::FSpanScope SpotSpan = Linker.OffsetTable.Open(PacketSpotFourCc, Linker);
 	WriteUObjectPacket(*Saver, Packet);
 }
 

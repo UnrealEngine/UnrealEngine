@@ -9,6 +9,7 @@
 #include "Serialization/AsyncLoading2.h"
 #include "Serialization/MappedName.h"
 #include "UObject/NameTypes.h"
+#include "UObject/PackageOffsetTableBuilder.h"
 
 struct FZenPackageHeader
 {
@@ -30,6 +31,11 @@ struct FZenPackageHeader
 	TArrayView<const FDependencyBundleEntry> DependencyBundleEntries;
 
 	TArray<FName> ImportedPackageNames;
+
+#if WITH_OFFSET_TABLE
+	// Empty when the package has no offset table; spans are offsets in the whole chunk
+	FPackageOffsetTable OffsetTable;
+#endif
 
 	COREUOBJECT_API static FZenPackageHeader MakeView(FMemoryView Memory);
 	COREUOBJECT_API static FZenPackageHeader MakeView(FMemoryView Memory, FString& OutError);

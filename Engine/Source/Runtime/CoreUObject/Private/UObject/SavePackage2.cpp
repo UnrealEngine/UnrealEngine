@@ -91,6 +91,17 @@ namespace KnownSpotNames
 	static const FPackageOffsetTable::FFourCc Uexp("uexp");
 };
 
+/** True when a cook writes the offset table in the cooked package, to carry its runtime sections to the Zen offset table. */
+static bool IsCookedOffsetTableEnabled(const FSaveContext& SaveContext)
+{
+	return SaveContext.GetPackageWriter() != nullptr && SaveContext.IsCooking() && FPackageOffsetTableBuilder::IsCookedTableEnabled();
+}
+
+static bool IsOffsetTableWritten(const FSaveContext& SaveContext)
+{
+	return !SaveContext.IsTextFormat() && (SaveContext.GetPackageWriter() == nullptr || IsCookedOffsetTableEnabled(SaveContext));
+}
+
 bool UPackage::SavePackage(UPackage* InOuter, UObject* InAsset, const TCHAR* Filename, const FSavePackageArgs& SaveArgs)
 {
 	const FSavePackageResultStruct Result = Save(InOuter, InAsset, Filename, SaveArgs);
@@ -2497,7 +2508,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 	}
 
 	// Write Dummy Offset Table
-	if (!SaveContext.IsTextFormat() && SaveContext.GetPackageWriter() == nullptr)
+	if (IsOffsetTableWritten(SaveContext))
 	{
 		if (uint32 Size = OffsetTable.WritePrimary(*Linker); Size > 0)
 		{
@@ -3370,7 +3381,7 @@ ESavePackageResult UpdatePackageHeader(FStructuredArchive::FRecord& StructuredAr
 			StructuredArchiveRoot.EnterField(TEXT("Summary")) << Linker->Summary;
 		}
 
-		if (!SaveContext.IsTextFormat() && SaveContext.GetPackageWriter() == nullptr)
+		if (IsOffsetTableWritten(SaveContext))
 		{
 			OffsetTable.WritePrimary(*Linker);
 		}
@@ -3987,12 +3998,16 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 		return SaveContext.Result;
 	}
 
-	if (!SaveContext.IsTextFormat() && PackageWriter == nullptr)
+	// Under a PackageWriter the bulk data and additional files are not in the linker, so a cooked package's overflow block
+	// directly follows its exports and runtime sections
+	int64 OffsetTableOverflowSize = 0;
+	if (IsOffsetTableWritten(SaveContext))
 	{
 		FLinkerSave* Linker = SaveContext.GetLinker();
 		int64 Pos = Linker->Tell();
 		OffsetTable.WriteOverflow(*Linker);
-		VirtualExportsFileOffset += Linker->Tell() - Pos;
+		OffsetTableOverflowSize = Linker->Tell() - Pos;
+		VirtualExportsFileOffset += OffsetTableOverflowSize;
 	}
 
 	// Write out a tag at the end of the exports and AdditionalFiles
@@ -4021,7 +4036,7 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 
 	if (PackageWriter)
 	{
-		checkf(SaveContext.GetLinker()->Tell() == EndOfExportsOffset,
+		checkf(SaveContext.GetLinker()->Tell() == EndOfExportsOffset + OffsetTableOverflowSize,
 			TEXT("The writing of additional files is not allowed to append to the LinkerSave when using a PackageWriter."));
 	}
 	else

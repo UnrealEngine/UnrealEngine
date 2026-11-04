@@ -309,7 +309,8 @@ struct FZenPackageSummary
 	uint32 HeaderSize;
 	FMappedName Name;
 	uint32 PackageFlags;
-	uint32 _Unused; // Was CookedHeaderSize
+	/** Cooked with WITH_OFFSET_TABLE, the chunk offset of the offset table or 0; otherwise a legacy value kept for patch size */
+	uint32 OffsetTableOffset;
 	int32 ImportedPublicExportHashesOffset;
 	int32 ImportMapOffset;
 	int32 ExportMapOffset;

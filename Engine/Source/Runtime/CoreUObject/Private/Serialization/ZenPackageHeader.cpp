@@ -109,6 +109,25 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutEr
 	PackageHeader.ImportedPackageNames = MoveTemp(Container.Names);
 #endif
 
+#if WITH_OFFSET_TABLE
+	// Memory is the whole chunk: the table's overflow block and the sections it points at follow the exports
+	if (const uint32 OffsetTableOffset = PackageSummary->OffsetTableOffset; OffsetTableOffset != 0)
+	{
+		FMemoryReaderView ChunkReader(Memory);
+		bool bOffsetTableRead = OffsetTableOffset < PackageSummary->HeaderSize;
+		if (bOffsetTableRead)
+		{
+			ChunkReader.Seek(OffsetTableOffset);
+			bOffsetTableRead = PackageHeader.OffsetTable.Read(ChunkReader);
+		}
+		if (!bOffsetTableRead)
+		{
+			OutError = FString::Printf(TEXT("Corrupt offset table at offset %u in package %s"), OffsetTableOffset, *PackageHeader.PackageName.ToString());
+			return PackageHeader;
+		}
+	}
+#endif
+
 	return PackageHeader;
 }
 
@@ -124,4 +143,7 @@ void FZenPackageHeader::Reset()
 	ExportBundleEntries = TArrayView<const FExportBundleEntry>();
 	DependencyBundleHeaders = TArrayView<const FDependencyBundleHeader>();
 	DependencyBundleEntries = TArrayView<const FDependencyBundleEntry>();
+#if WITH_OFFSET_TABLE
+	OffsetTable = FPackageOffsetTable();
+#endif
 }

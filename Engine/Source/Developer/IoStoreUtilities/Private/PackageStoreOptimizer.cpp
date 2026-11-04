@@ -13,6 +13,7 @@
 #include "UObject/Object.h"
 #include "Serialization/MemoryReader.h"
 #include "UObject/Package.h"
+#include "UObject/PackageOffsetTableBuilder.h"
 #include "Misc/PackageName.h"
 #include "Misc/SecureHash.h"
 #include "Misc/StringBuilder.h"
@@ -90,6 +91,7 @@ FPackageStorePackage* FPackageStoreOptimizer::CreatePackageFromCookedHeader(cons
 	ProcessExports(CookedHeaderData, Package, UnresolvedImports, UnresolvedExports);
 	ProcessPreloadDependencies(CookedHeaderData, Package);
 	ProcessDataResources(CookedHeaderData, Package);
+	ProcessRuntimeSections(CookedHeaderData, Package);
 
 	CreateExportBundle(Package);
 
@@ -240,6 +242,24 @@ FPackageStoreOptimizer::FCookedHeaderData FPackageStoreOptimizer::LoadCookedHead
 		ProxyAr.Seek(Summary.DataResourceOffset);
 		FObjectDataResource::Serialize(ProxyAr, CookedHeaderData.DataResources);
 	}
+
+#if WITH_OFFSET_TABLE
+	if (Summary.HasOffsetTable())
+	{
+		// Only the primary block is in the header: the overflow block follows the exports and is rebased by CreatePackageBuffer
+		bool bTableRead = Summary.OffsetTableOffset < CookedHeaderBuffer.DataSize();
+		if (bTableRead)
+		{
+			Ar.Seek(Summary.OffsetTableOffset);
+			bTableRead = CookedHeaderData.OffsetTable.ReadPrimary(Ar);
+		}
+		if (!bTableRead)
+		{
+			UE_LOGF(LogPackageStoreOptimizer, Fatal, "Failed to read the offset table of cooked package '%ls' at offset %u.",
+				*PackageName.ToString(), Summary.OffsetTableOffset);
+		}
+	}
+#endif
 
 	return CookedHeaderData;
 }
@@ -863,6 +883,50 @@ void FPackageStoreOptimizer::ProcessDataResources(const FCookedHeaderData& Cooke
 	}
 }
 
+void FPackageStoreOptimizer::ProcessRuntimeSections(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package) const
+{
+#if WITH_OFFSET_TABLE
+	const FPackageOffsetTable& CookedTable = CookedHeaderData.OffsetTable;
+	const int64 OverflowOffset = CookedTable.GetOverflowOffset();
+	if (OverflowOffset != 0 && OverflowOffset < Package->SourceHeaderSize)
+	{
+		UE_LOGF(LogPackageStoreOptimizer, Fatal, "The offset table overflow block of cooked package '%ls' is in its header (offset %lld).",
+			*Package->Name.ToString(), OverflowOffset);
+	}
+
+	auto IsRuntimeSection = [](const FPackageOffsetTable::FSlot& Slot)
+	{
+		return FPackageOffsetTable::IsKnownRuntimeFourCc(FPackageOffsetTable::FFourCc(Slot.FourCc));
+	};
+
+	uint32 RuntimeSectionNum = 0;
+	for (uint32 Index = 0; Index < CookedTable.Num(); ++Index)
+	{
+		const FPackageOffsetTable::FSlot Slot = CookedTable.Get(Index);
+		if (!IsRuntimeSection(Slot))
+		{
+			continue;
+		}
+		if (Slot.Span.Offset < Package->SourceHeaderSize)
+		{
+			UE_LOGF(LogPackageStoreOptimizer, Fatal, "Runtime section '%.4s' of cooked package '%ls' is in its header (offset %lld).",
+				Slot.FourCc, *Package->Name.ToString(), Slot.Span.Offset);
+		}
+		++RuntimeSectionNum;
+	}
+
+	// The Zen primary block holds exactly the runtime rows
+	Package->OffsetTable = FPackageOffsetTableBuilder(RuntimeSectionNum, OverflowOffset);
+	for (uint32 Index = 0; Index < CookedTable.Num(); ++Index)
+	{
+		if (const FPackageOffsetTable::FSlot Slot = CookedTable.Get(Index); IsRuntimeSection(Slot))
+		{
+			Package->OffsetTable.AddSpan(FPackageOffsetTable::FFourCc(Slot.FourCc), Slot.Span);
+		}
+	}
+#endif
+}
+
 TArray<FPackageStorePackage::FExportGraphNode*> FPackageStoreOptimizer::SortExportGraphNodesInLoadOrder(FPackageStorePackage* Package, FExportGraphEdges& Edges) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SortExportGraphNodesInLoadOrder);
@@ -1145,9 +1209,21 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 		+ GraphDataSize
 		+ ImportedPackagesSize;
 
-	// NOTE: FZenPackageSummary::_Unused (was CookedHeaderSize) has been unused since EUnrealEngineObjectUE5Version::DATA_RESOURCES that added
-	//       the bulk/data resource table. It should ultimately be removed, until then freeze the FPackageFileSummary baseline impact on the
-	//       SourceHeaderSize value it serializes at EUnrealEngineObjectUE5Version::OS_SUB_OBJECT_SHADOW_SERIALIZATION.
+#if WITH_OFFSET_TABLE
+	FPackageOffsetTableBuilder& OffsetTable = Package->OffsetTable;
+	const bool bHasOffsetTable = OffsetTable.Num() > 0 || OffsetTable.GetOverflowOffset() != 0;
+	uint64 OffsetTableOffset = 0;
+	if (bHasOffsetTable)
+	{
+		OffsetTableOffset = Align(HeaderSize, alignof(uint32));
+		HeaderSize = OffsetTableOffset + OffsetTable.GetPrimarySize();
+		OffsetTable.Relocate(0, int64(HeaderSize) - int64(Package->SourceHeaderSize));
+	}
+#else
+	// NOTE: FZenPackageSummary::OffsetTableOffset (was _Unused, before that CookedHeaderSize) has been unused since
+	//       EUnrealEngineObjectUE5Version::DATA_RESOURCES that added the bulk/data resource table. It should ultimately be removed, until then
+	//       freeze the FPackageFileSummary baseline impact on the SourceHeaderSize value it serializes at
+	//       EUnrealEngineObjectUE5Version::OS_SUB_OBJECT_SHADOW_SERIALIZATION.
 	// NOTE: EUnrealEngineObjectUE5Version::IMPORT_TYPE_HIERARCHIES adds two int32 fields to FPackageFileSummary. This increases the total header size by 8 bytes.
 	// NOTE: operator<<(FStructuredArchive::FSlot Slot, FObjectImport& I) added unversioned cooked serialization of I.PackageName, i.e. two int32 fields for every import entry.
 #if WITH_EDITORONLY_DATA
@@ -1159,6 +1235,7 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	constexpr uint32 SourceHeaderSizeForImportTypeHierarchies = 8; // sizeof(ImportTypeHierarchiesCount) + sizeof(ImportTypeHierarchiesOffset) = 8
 	const uint32 SourceHeaderSizeForImportPackageNames = 8 * Package->Imports.Num(); // sizeof(NameIndex) + sizeof(NameNumber) = 8
 	const uint32 SourceHeaderSizeOffsetToMinimizePatchSize = SourceHeaderSizeForImportTypeHierarchies + SourceHeaderSizeForImportPackageNames;
+#endif
 
 	Package->HeaderBuffer = FIoBuffer(HeaderSize);
 	uint8* HeaderData = Package->HeaderBuffer.Data();
@@ -1167,7 +1244,11 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	PackageSummary->HeaderSize = HeaderSize;
 	PackageSummary->Name = MappedPackageName;
 	PackageSummary->PackageFlags = Package->PackageFlags;
-	PackageSummary->_Unused = Package->SourceHeaderSize - SourceHeaderSizeOffsetToMinimizePatchSize; // Was CookedHeaderSize
+#if WITH_OFFSET_TABLE
+	PackageSummary->OffsetTableOffset = uint32(OffsetTableOffset);
+#else
+	PackageSummary->OffsetTableOffset = Package->SourceHeaderSize - SourceHeaderSizeOffsetToMinimizePatchSize; // Was CookedHeaderSize / _Unused
+#endif
 	FBufferWriter HeaderArchive(HeaderData, HeaderSize);
 	HeaderArchive.Seek(sizeof(FZenPackageSummary));
 
@@ -1223,6 +1304,13 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	HeaderArchive.Serialize(DependencyBundleEntriesArchive.GetWriterData(), DependencyBundleEntriesArchive.Tell());
 	PackageSummary->ImportedPackageNamesOffset = HeaderArchive.Tell();
 	HeaderArchive.Serialize(ImportedPackagesArchive.GetWriterData(), ImportedPackagesArchive.Tell());
+#if WITH_OFFSET_TABLE
+	if (bHasOffsetTable)
+	{
+		HeaderArchive.Seek(OffsetTableOffset);
+		OffsetTable.WritePrimary(HeaderArchive);
+	}
+#endif
 	check(HeaderArchive.Tell() == PackageSummary->HeaderSize)
 }
 
@@ -1233,6 +1321,30 @@ FIoBuffer FPackageStoreOptimizer::CreatePackageBuffer(const FPackageStorePackage
 	FIoBuffer BundleBuffer(BundleBufferSize);
 	FMemory::Memcpy(BundleBuffer.Data(), Package->HeaderBuffer.Data(), Package->HeaderBuffer.DataSize());
 	FMemory::Memcpy(BundleBuffer.Data() + Package->HeaderBuffer.DataSize(), CookedExportsDataBuffer.Data(), CookedExportsDataBuffer.DataSize());
+
+#if WITH_OFFSET_TABLE
+	if (Package->OffsetTable.GetOverflowOffset() != 0)
+	{
+		// The overflow rows were copied with the exports and still hold cooked package offsets
+		const FZenPackageSummary* PackageSummary = reinterpret_cast<const FZenPackageSummary*>(BundleBuffer.Data());
+		FMemoryReaderView BundleReader(BundleBuffer.GetView());
+		BundleReader.Seek(PackageSummary->OffsetTableOffset);
+		FPackageOffsetTable Table;
+		const bool bTableRead = Table.Read(BundleReader);
+		FPackageOffsetTableBuilder OffsetTable(Table);
+		if (!bTableRead || !OffsetTable.CanRewrite())
+		{
+			UE_LOGF(LogPackageStoreOptimizer, Fatal, "Failed to rebase the offset table overflow rows of package '%ls'.", *Package->Name.ToString());
+		}
+		// FinalizePackageHeader already rebased the block's own offset, so only its rows move; a table from a read rewrites the
+		// block at that offset
+		check(OffsetTable.GetOverflowOffset() >= int64(Package->HeaderBuffer.DataSize()));
+		OffsetTable.RelocateOverflow(int64(Package->HeaderBuffer.DataSize()) - int64(Package->SourceHeaderSize));
+		FBufferWriter BundleWriter(BundleBuffer.Data(), BundleBuffer.DataSize());
+		OffsetTable.WriteOverflow(BundleWriter);
+	}
+#endif
+
 	return BundleBuffer;
 }
 

@@ -7,6 +7,7 @@
 #include "Serialization/PackageStore.h"
 #include "IO/IoDispatcher.h"
 #include "UObject/PackageFileSummary.h"
+#include "UObject/PackageOffsetTableBuilder.h"
 #include "UObject/UObjectMarks.h"
 #include "IO/IoContainerHeader.h"
 
@@ -217,6 +218,12 @@ private:
 	uint32 PackageFlags = 0;
 	uint32 SourceHeaderSize = 0;
 	
+#if WITH_OFFSET_TABLE
+	// Known runtime rows of the cooked table's primary block and its overflow block offset (0 when none), at cooked
+	// package offsets until FinalizePackageHeader moves them by the Zen header size minus SourceHeaderSize
+	FPackageOffsetTableBuilder OffsetTable;
+#endif
+
 	friend class FPackageStoreOptimizer;
 };
 
@@ -269,6 +276,9 @@ private:
 		TArray<FPackageIndex> PreloadDependencies;
 		TArray<FObjectDataResource> DataResources;
 		TArray<FName> SoftPackageReferences;
+#if WITH_OFFSET_TABLE
+		FPackageOffsetTable OffsetTable;	// The primary block only: the overflow block follows the exports, outside the header
+#endif
 	};
 
 	using FExportGraphEdges = TMultiMap<FPackageStorePackage::FExportGraphNode*, FPackageStorePackage::FExportGraphNode*>;
@@ -285,6 +295,8 @@ private:
 	void ProcessExports(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package, TArray<FPackageStorePackage::FUnresolvedImport>& UnresolvedImports, TArray<FPackageStorePackage::FUnresolvedExport>& UnresolvedExports) const;
 	void ProcessPreloadDependencies(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package) const;
 	void ProcessDataResources(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package) const;
+	/** Keeps the known runtime rows of the cooked offset table, at their cooked package offsets, for the Zen offset table. */
+	void ProcessRuntimeSections(const FCookedHeaderData& CookedHeaderData, FPackageStorePackage* Package) const;
 	TArray<FPackageStorePackage::FExportGraphNode*> SortExportGraphNodesInLoadOrder(FPackageStorePackage* Package, FExportGraphEdges& Edges) const;
 	void CreateExportBundle(FPackageStorePackage* Package) const;
 	void FinalizePackageHeader(FPackageStorePackage* Package) const;
