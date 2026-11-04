@@ -51,7 +51,8 @@ python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py -
 Set **Target desktop tier** (`bTargetDesktopTier=True`) to also cook the desktop tier (`SP_WEBGPU_SM5`: the deferred renderer
 with GPU Scene, software Lumen, distance fields and TSR; no Nanite, no ray tracing, no 64-bit image atomics). One cook serves both; the page
 picks per GPU (fast GPUs with subgroups, clip distances and texture-formats-tier2 get the desktop tier) and
-`?tier=desktop` or `?tier=mobile` overrides it ([Performance.md](Performance.md)).
+`?tier=desktop` or `?tier=mobile` overrides it ([Performance.md](Performance.md)); `?tier=desktop` still gets the mobile tier
+on a GPU without those features.
 
 **Target defaults (no Target.cs edits needed).** The platform turns off, for every Wasm target, what a browser tab cannot use:
 ICU, CEF, ISPC, Live Coding, AutoRTFM, perf counters, the rewind debugger, trace's secure connection, the Chaos
