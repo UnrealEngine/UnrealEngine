@@ -4,6 +4,7 @@
 #include "Iris/Serialization/PolymorphicNetSerializerImpl.h"
 #include "Iris/Core/IrisProfiler.h"
 #include "Iris/Serialization/InternalNetSerializationContext.h"
+#include "Iris/IrisCoreModule.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptorBuilder.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
@@ -34,7 +35,7 @@ FName FPolymorphicNetSerializerScriptStructCache::MakeStructName(const UScriptSt
 	return FName(*ScriptStruct->GetPathName());
 }
 
-void FPolymorphicNetSerializerScriptStructCache::InitForType(const UScriptStruct* InScriptStruct)
+bool FPolymorphicNetSerializerScriptStructCache::InitForType(const UScriptStruct* InScriptStruct)
 {
 	IRIS_PROFILER_SCOPE(FPolymorphicNetSerializerScriptStructCache_InitForType);
 
@@ -102,7 +103,38 @@ void FPolymorphicNetSerializerScriptStructCache::InitForType(const UScriptStruct
 
 	// Log if we updated the types
 	const bool bWasUpdated = (UpdatedRegisteredTypes.Num() != RegisteredTypes.Num()) || bFoundNewScriptStructs;
-	UE_CLOGF(bWasUpdated, LogIris, Log, "FPolymorphicNetSerializerScriptStructCache::InitForType Updated CachedTypeNames for base %ls, NumCachedTypes: %d", ToCStr(InScriptStruct->GetName()), UpdatedRegisteredTypes.Num());
+	// A first initialization has no previous type set that peers could have agreed on.
+	const int32 ActiveReplicationSystemCount = (bWasUpdated && !RegisteredTypes.IsEmpty()) ? Private::GetActiveReplicationSystemCount() : 0;
+	const bool bChangedWhileReplicating = ActiveReplicationSystemCount > 0;
+	if (bChangedWhileReplicating)
+	{
+		TArray<FName> AddedTypes;
+		for (const TPair<FName, FTypeInfo>& Pair : UpdatedRegisteredTypes)
+		{
+			if (!RegisteredTypes.Contains(Pair.Key))
+			{
+				AddedTypes.Add(Pair.Key);
+			}
+		}
+		TArray<FName> RemovedTypes;
+		for (const TPair<FName, FTypeInfo>& Pair : RegisteredTypes)
+		{
+			if (!UpdatedRegisteredTypes.Contains(Pair.Key))
+			{
+				RemovedTypes.Add(Pair.Key);
+			}
+		}
+		UE_LOGF(LogIris, Warning, "FPolymorphicNetSerializerScriptStructCache::InitForType Updated CachedTypeNames for base %ls while there are %d active ReplicationSystems. A peer without the same change fails to deserialize these types. NumCachedTypes: %d, Added: [%ls], Removed: [%ls]",
+			ToCStr(InScriptStruct->GetName()),
+			ActiveReplicationSystemCount,
+			UpdatedRegisteredTypes.Num(),
+			ToCStr(FString::JoinBy(AddedTypes, TEXT(", "), [](FName Name) { return Name.ToString(); })),
+			ToCStr(FString::JoinBy(RemovedTypes, TEXT(", "), [](FName Name) { return Name.ToString(); })));
+	}
+	else
+	{
+		UE_CLOGF(bWasUpdated, LogIris, Log, "FPolymorphicNetSerializerScriptStructCache::InitForType Updated CachedTypeNames for base %ls, NumCachedTypes: %d", ToCStr(InScriptStruct->GetName()), UpdatedRegisteredTypes.Num());
+	}
 
 	RegisteredTypes = MoveTemp(UpdatedRegisteredTypes);
 
@@ -119,6 +151,8 @@ void FPolymorphicNetSerializerScriptStructCache::InitForType(const UScriptStruct
 				EnumHasAnyFlags(Info.Descriptor->Traits, EReplicationStateTraits::HasObjectReference) ? TEXT("Yes") : TEXT("No"));
 		}
 	}
+
+	return bChangedWhileReplicating;
 }
 
 }

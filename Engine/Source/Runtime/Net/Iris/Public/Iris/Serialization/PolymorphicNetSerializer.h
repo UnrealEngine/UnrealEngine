@@ -33,7 +33,8 @@ struct FPolymorphicNetSerializerScriptStructCache
 		TRefCountPtr<const FReplicationStateDescriptor> Descriptor;
 	};
 
-	IRISCORE_API void InitForType(const UScriptStruct* InScriptStruct);
+	/** Rebuilds the cache from the loaded structs deriving from InScriptStruct. Returns true when an initialized cache changed while ReplicationSystems were active. */
+	IRISCORE_API bool InitForType(const UScriptStruct* InScriptStruct);
 
 	inline const FTypeInfo* GetTypeInfo(const UScriptStruct* ScriptStruct) const;
 	inline const FTypeInfo* GetTypeInfo(FName StructName) const;

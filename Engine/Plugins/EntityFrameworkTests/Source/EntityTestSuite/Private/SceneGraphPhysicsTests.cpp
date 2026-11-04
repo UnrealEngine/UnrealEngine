@@ -1117,7 +1117,6 @@ namespace FEntityTest
 			{
 				AddExpectedErrorPlain(TEXT("ClientSetViewTarget"), EAutomationExpectedErrorFlags::Contains, -1);
 				AddExpectedErrorPlain(TEXT("GameplayCueNotify"), EAutomationExpectedErrorFlags::Contains, -1);
-				AddExpectedErrorPlain(TEXT("If polymorphic types are registered"), EAutomationExpectedErrorFlags::Contains, -1);
 
 				// RunTest prints its result through Verse, which hands it to the Valkyrie diagnostics. Those want an
 				// open VK project so they can link back to the Verse source, and an automation test has none. The

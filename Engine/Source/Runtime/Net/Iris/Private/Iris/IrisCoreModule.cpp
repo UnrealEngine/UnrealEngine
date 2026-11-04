@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Iris/IrisCoreModule.h"
 #include "CoreTypes.h"
 #include "Containers/Ticker.h"
 #include "Modules/ModuleInterface.h"
@@ -21,6 +22,8 @@
 #include "Iris/Serialization/InternalNetSerializerDelegates.h"
 #include "Iris/IrisConfigInternal.h"
 
+class FIrisCoreModule;
+static const FIrisCoreModule* GIrisCoreModule = nullptr;
 
 class FIrisCoreModule : public IModuleInterface
 {
@@ -44,6 +47,8 @@ private:
 	{
 		// Iris requires NetCore
 		FModuleManager::LoadModuleChecked<IModuleInterface>("NetCore");
+
+		GIrisCoreModule = this;
 
 		FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddRaw(this, &FIrisCoreModule::OnAllModuleLoadingPhasesComplete);
 
@@ -93,6 +98,8 @@ private:
 #endif // UE_NET_ENABLE_IRISCREATIONFLOWLOG
 
 		UE_NET_IRIS_SHUTDOWN_LEGACY_PUSH_MODEL();
+
+		GIrisCoreModule = nullptr;
 	}
 
 	virtual bool SupportsDynamicReloading() override
@@ -149,14 +156,7 @@ private:
 		}
 		else
 		{
-			if (RepSystemCount > 0)
-			{
-				UE_LOGF(LogIris, Warning, "FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() called while there are %d active ReplicationSystems. If polymorphic types are registered we may have corrupt data. A restart of the ReplicationSystem or NetDriver is recommended. Total loaded modules: %u.", RepSystemCount, LoadedModulesCount);
-			}
-			else
-			{
-				UE_LOGF(LogIris, Display, "FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() called while there are %d active ReplicationSystems. This is %ls. Total loaded modules: %u.", RepSystemCount, (RepSystemCount == 0 ? TEXT("good") : TEXT("unexpected")), LoadedModulesCount);
-			}
+			UE_LOGF(LogIris, Verbose, "FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() called while there are %d active ReplicationSystems. Total loaded modules: %u.", RepSystemCount, LoadedModulesCount);
 
 			BroadcastModulesUpdatedHandle.Reset();
 			UE::Net::Private::FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated();
@@ -197,6 +197,13 @@ private:
 		ensure(RepSystemCount >= 0);
 	}
 
+public:
+	int32 GetRepSystemCount() const
+	{
+		return RepSystemCount;
+	}
+
+private:
 	void ResetBroadcastLoadedModulesTicker()
 	{
 		if (BroadcastModulesUpdatedHandle.IsValid())
@@ -217,3 +224,8 @@ private:
 	bool bAllowLoadedModulesUpdatedCallback = false;
 };
 IMPLEMENT_MODULE(FIrisCoreModule, IrisCore);
+
+int32 UE::Net::Private::GetActiveReplicationSystemCount()
+{
+	return GIrisCoreModule != nullptr ? GIrisCoreModule->GetRepSystemCount() : 0;
+}
