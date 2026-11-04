@@ -1445,7 +1445,9 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 			}
 			for (int32 Index = 0; Index < Expected.Num(); ++Index)
 			{
-				const UObject* Bus = Sends[Index].SoundSourceBus ? static_cast<const UObject*>(Sends[Index].SoundSourceBus) : Sends[Index].AudioBus;
+				const UObject* Bus = Sends[Index].SoundSourceBus
+					? static_cast<const UObject*>(Sends[Index].SoundSourceBus.Get())
+					: static_cast<const UObject*>(Sends[Index].AudioBus.Get());
 				if (Bus != Expected[Index].Key || Sends[Index].SendLevel != Expected[Index].Value)
 				{
 					return false;
