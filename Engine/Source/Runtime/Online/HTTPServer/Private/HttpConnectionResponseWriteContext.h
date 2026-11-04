@@ -54,6 +54,13 @@ public:
 	bool HasAdditionalWrites() const { return Response.IsValid() && EnumHasAllFlags(Response->Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites); }
 
 	/**
+	 * Determine if the connection should be destroyed once this response finishes writing.
+	 *
+	 * @return true if the current response carries the `CloseAfterWrite` flag
+	 */
+	bool ShouldCloseAfterWrite() const { return Response.IsValid() && EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::CloseAfterWrite); }
+
+	/**
 	 * Returns true iff the response would be framed by connection close - i.e. a streaming response
 	 * on a non-HTTP/1.1 peer where `Transfer-Encoding: chunked` is forbidden by RFC 9112 §7.1. The
 	 * connection must close at end-of-stream for the client to delineate end-of-message; callers

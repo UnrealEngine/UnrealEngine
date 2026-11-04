@@ -330,7 +330,11 @@ void FHttpConnection::CompleteWrite()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpConnection_CompleteWrite);
 	check(EHttpConnectionState::Writing == State);
 
-	if (bGracefulDestroyRequested)
+	// `CloseAfterWrite` overrides keep-alive and further writes: the just-written response explicitly requested
+	// that the connection be torn down. Used by streaming responses (`MultipleWriteStream`) without
+	// `Content-Length` or chunked framing - the socket close is the client's only end-of-message signal. Any
+	// queued `PendingResponse` is dropped along with the connection, as for a graceful destroy.
+	if (bGracefulDestroyRequested || WriteContext.ShouldCloseAfterWrite())
 	{
 		if (PendingResponse)
 		{
