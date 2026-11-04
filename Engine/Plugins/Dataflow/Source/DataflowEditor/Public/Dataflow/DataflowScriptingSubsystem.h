@@ -20,6 +20,8 @@
 
 class UClass;
 class UDataflow;
+class UDataflowSimulationSceneDescription;
+class UGeometryCache;
 
 /**
  * Builds, edits and inspects Dataflow graphs (UDataflow), standalone or embedded in an asset (e.g. a cloth asset).
@@ -358,6 +360,30 @@ public:
 
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Dataflow")
 	UE_API void RemoveVariable(UDataflow* Dataflow, const FString& VariableName);
+
+	// Simulation
+
+	/**
+	 * Returns the simulation settings of an asset open in the Dataflow editor, e.g. its CacheParams time range and frame rate.
+	 * Open the asset first, e.g. with AssetEditorSubsystem.open_editor_for_assets.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Dataflow")
+	UE_API UDataflowSimulationSceneDescription* GetSimulationSceneDescription(UObject* Asset);
+
+	/**
+	 * Creates a new geometry cache and makes it the one GenerateGeometryCache writes, for an asset open in the Dataflow editor.
+	 * @param GeometryCachePath Path of the new geometry cache, e.g. "/Game/Sim/GC_Shirt". Virtual paths are accepted.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Dataflow")
+	UE_API UGeometryCache* CreateGeometryCache(UObject* Asset, const FString& GeometryCachePath);
+
+	/**
+	 * Simulates an asset open in the Dataflow editor over its simulation time range, and saves the result in its geometry cache.
+	 * An asset that is its own render mesh (e.g. a cloth asset) is simulated live; others replay the recorded Chaos cache.
+	 * Create the geometry cache first with CreateGeometryCache. Returns it when saved.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Dataflow")
+	UE_API UGeometryCache* GenerateGeometryCache(UObject* Asset);
 
 private:
 	TUniquePtr<UE::Toolset::FToolsetRegistration> ToolsetRegistration;

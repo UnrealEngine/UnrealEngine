@@ -92,13 +92,15 @@ namespace UE::DataflowSimulationGeometryCache
 #endif
 	}
 
-	void SavePackage(UObject& Object)
+	bool SavePackage(UObject& Object)
 	{
-#if WITH_EDITOR 
+#if WITH_EDITOR
 		TArray<UPackage*> PackagesToSave = { Object.GetOutermost() };
 		constexpr bool bCheckDirty = false;
 		constexpr bool bPromptToSave = false;
-		FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, bCheckDirty, bPromptToSave);
+		return FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, bCheckDirty, bPromptToSave) == FEditorFileUtils::PR_Success;
+#else
+		return false;
 #endif
 	}
 };

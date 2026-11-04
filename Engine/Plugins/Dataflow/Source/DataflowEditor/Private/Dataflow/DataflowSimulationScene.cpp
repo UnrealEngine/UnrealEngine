@@ -894,18 +894,30 @@ bool UDataflowSimulationSceneDescription::IsSelfGeometryCacheSource() const
 
 void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 {
+	const FText Title = LOCTEXT("DataflowEditor_GenerateGeometryCache_Title", "Generate Geometry Cache");
+	constexpr float MessageDuration = 6.f;
+	FText Message;
+	if (TryGenerateGeometryCache(Message))
+	{
+		DataflowSimulationScene::Private::ShowSuccessToastMessage(Title, Message, MessageDuration);
+	}
+	else
+	{
+		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, Message, MessageDuration);
+	}
+}
+
+bool UDataflowSimulationSceneDescription::TryGenerateGeometryCache(FText& OutMessage)
+{
 	if (!ensure(SimulationScene))
 	{
-		return;
+		OutMessage = LOCTEXT("DataflowEditor_GenerateGeometryCache_NoSimulationScene", "The simulation scene is closed.");
+		return false;
 	}
 	if (!bIsGeometryCacheOutputSupported)
 	{
-		const FText Title = LOCTEXT("DataflowEditor_GenerateGeometryCache_NotSupportedTitle", "Dataflow Editor");
-		const FText Message = LOCTEXT("DataflowEditor_GenerateGeometryCache_Message", "Writing to a geometry cache is not supported for this type of asset");
-		constexpr float MessageDuration = 5.f;
-		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, Message, MessageDuration);
-
-		return;
+		OutMessage = LOCTEXT("DataflowEditor_GenerateGeometryCache_Message", "Writing to a geometry cache is not supported for this type of asset");
+		return false;
 	}
 
 	SimulationScene->ResetSimulationScene();
@@ -917,33 +929,30 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 	const bool UseSkeletalMesh = EmbeddedSkeletalMesh != nullptr;
 	const bool UseStaticMesh = EmbeddedStaticMesh != nullptr;
 
-	const FText Title = LOCTEXT("DataflowEditor_GenerateGeometryCache_Title", "Generate Geometry Cache");
-	constexpr float MessageDuration = 6.f;
-
 	// Validate inputs, reporting the specific reason on failure. Only an embedded mesh replays a recorded Chaos cache;
 	// a component that bakes its own mesh simulates live and needs none.
 	if (!IsSelfGeometryCacheSource() && !CacheAsset)
 	{
-		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, LOCTEXT("DataflowEditor_GenerateGeometryCache_NoCache", "No recorded simulation cache. Record a simulation first."), MessageDuration);
-		return;
+		OutMessage = LOCTEXT("DataflowEditor_GenerateGeometryCache_NoCache", "No recorded simulation cache. Record a simulation first.");
+		return false;
 	}
 	if (!GeometryCacheAsset)
 	{
-		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, LOCTEXT("DataflowEditor_GenerateGeometryCache_NoGeometryCache", "No Geometry Cache asset assigned. Use 'New Geometry Cache' to create one."), MessageDuration);
-		return;
+		OutMessage = LOCTEXT("DataflowEditor_GenerateGeometryCache_NoGeometryCache", "No Geometry Cache asset assigned. Use 'New Geometry Cache' to create one.");
+		return false;
 	}
 	if (!GetRootActor || !PreviewActor)
 	{
-		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, LOCTEXT("DataflowEditor_GenerateGeometryCache_NoScene", "Preview scene is not ready."), MessageDuration);
-		return;
+		OutMessage = LOCTEXT("DataflowEditor_GenerateGeometryCache_NoScene", "Preview scene is not ready.");
+		return false;
 	}
 
 	IDataflowGeometryCachable* const GeometryCachable = DataflowSimulationScene::Private::FindGeometryCachable(PreviewActor);
 	if (!GeometryCachable)
 	{
 		UE_LOGF(LogDataflowSimulationGeometryCache, Error, "No GeometryCachable Component in the Preview Actor");
-		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, LOCTEXT("DataflowEditor_GenerateGeometryCache_NoCachable", "The preview actor has no component that can produce a geometry cache."), MessageDuration);
-		return;
+		OutMessage = LOCTEXT("DataflowEditor_GenerateGeometryCache_NoCachable", "The preview actor has no component that can produce a geometry cache.");
+		return false;
 	}
 
 	// Query the cachable interface for an optional skinned asset, if none found the embedded Skeletal mesh or mesh will be used 
@@ -952,8 +961,8 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 
 	if (!bUseSelfMesh && !UseSkeletalMesh && !UseStaticMesh)
 	{
-		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, LOCTEXT("DataflowEditor_GenerateGeometryCache_NoEmbeddedMesh", "No Embedded Skeletal Mesh or Embedded Static Mesh assigned."), MessageDuration);
-		return;
+		OutMessage = LOCTEXT("DataflowEditor_GenerateGeometryCache_NoEmbeddedMesh", "No Embedded Skeletal Mesh or Embedded Static Mesh assigned.");
+		return false;
 	}
 
 	const FString MeshName = bUseSelfMesh ? SelfSkinnedAsset->GetName()
@@ -1027,28 +1036,27 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 	// Leave the geometry cache untouched on cancel, rather than writing a partial bake.
 	if (bCancelled)
 	{
-		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, LOCTEXT("DataflowEditor_GenerateGeometryCache_Cancelled", "Generation cancelled. The geometry cache was not modified."), MessageDuration);
-		return;
+		OutMessage = LOCTEXT("DataflowEditor_GenerateGeometryCache_Cancelled", "Generation cancelled. The geometry cache was not modified.");
+		return false;
 	}
 
 	// For an embedded mesh this means it has no bindings on this asset; for a self-cached one, that the simulation produced nothing to read back.
 	if (MaxPositions == 0)
 	{
 		UE_LOGF(LogDataflowSimulationGeometryCache, Error, "No deformed positions produced for '%ls'.", *MeshName);
-		const FText Message = bUseSelfMesh
+		OutMessage = bUseSelfMesh
 			? FText::Format(LOCTEXT("DataflowEditor_GenerateGeometryCache_NoSelfPositions", "No deformed positions produced for '{0}'. The simulation may not have run. See the log."), FText::FromString(MeshName))
 			: FText::Format(LOCTEXT("DataflowEditor_GenerateGeometryCache_NoPositions", "No deformed positions produced for '{0}'. It may not be embedded in this asset, or differ from the mesh used to generate bindings. See the log."), FText::FromString(MeshName));
-		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, Message, MessageDuration);
-		return;
+		return false;
 	}
 
-	auto SaveGeometryCache = [this, &GeometryCachable, &MeshName, &Title](const USkinnedAsset& SkinnedMeshAsset)
+	auto SaveGeometryCache = [this, &GeometryCachable, &MeshName, &OutMessage](const USkinnedAsset& SkinnedMeshAsset)
 		{
 			const TOptional<TArray<int32>> OptionalMap = GeometryCachable->GetMeshImportVertexMap(SkinnedMeshAsset);
 			if (!OptionalMap)
 			{
 				UE_LOGF(LogDataflowSimulationGeometryCache, Error, "Failed to get MeshImportVertexMap for '%ls'. See the log for more info.", *MeshName);
-				DataflowSimulationScene::Private::ShowErrorToastMessage(Title, FText::Format(LOCTEXT("DataflowEditor_GenerateGeometryCache_NoSelfVertexMap", "Could not get the import vertex map for '{0}'."), FText::FromString(MeshName)), MessageDuration);
+				OutMessage = FText::Format(LOCTEXT("DataflowEditor_GenerateGeometryCache_NoSelfVertexMap", "Could not get the import vertex map for '{0}'."), FText::FromString(MeshName));
 				return false;
 			}
 			const TArray<int32>& Map = OptionalMap.GetValue();
@@ -1072,7 +1080,7 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 	}
 	if (bSaveGeometrySuccess == false)
 	{
-		return;
+		return false;
 	}
 
 	// SaveGeometryCache bails without a track when the asset has no render data, or when every frame was rejected for not matching its LOD 0 vertex count.
@@ -1080,17 +1088,21 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 	if (GeometryCacheAsset->Tracks.IsEmpty())
 	{
 		UE_LOGF(LogDataflowSimulationGeometryCache, Error, "Wrote no geometry cache track for '%ls' (%d frames, %d vertices per frame). The read-back vertex count likely differs from the asset's LOD 0.", *MeshName, NumFrames, MaxPositions);
-		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, FText::Format(LOCTEXT("DataflowEditor_GenerateGeometryCache_NoTracks", "Wrote no data for '{0}'. The geometry cache is empty. See the log."), FText::FromString(MeshName)), MessageDuration);
-		return;
+		OutMessage = FText::Format(LOCTEXT("DataflowEditor_GenerateGeometryCache_NoTracks", "Wrote no data for '{0}'. The geometry cache is empty. See the log."), FText::FromString(MeshName));
+		return false;
 	}
 
-	UE::DataflowSimulationGeometryCache::SavePackage(*GeometryCacheAsset);
+	if (!UE::DataflowSimulationGeometryCache::SavePackage(*GeometryCacheAsset))
+	{
+		OutMessage = FText::Format(LOCTEXT("DataflowEditor_GenerateGeometryCache_SaveFailed", "Wrote {1} frames into geometry cache '{0}' but could not save it. Check it out or save it manually."), FText::FromString(GeometryCacheAsset->GetName()), FText::AsNumber(NumFrames));
+		return false;
+	}
 
 	// "Simulated" rather than "generated" on the live path, so it is clear the Cache Collection was not the source.
-	const FText SuccessMessage = bUseSelfMesh
+	OutMessage = bUseSelfMesh
 		? FText::Format(LOCTEXT("DataflowEditor_GenerateGeometryCache_SimulatedSuccess", "Simulated {1} frames of '{2}' into geometry cache '{0}'."), FText::FromString(GeometryCacheAsset->GetName()), FText::AsNumber(NumFrames), FText::FromString(MeshName))
 		: FText::Format(LOCTEXT("DataflowEditor_GenerateGeometryCache_Success", "Generated geometry cache '{0}' ({1} frames) from '{2}'."), FText::FromString(GeometryCacheAsset->GetName()), FText::AsNumber(NumFrames), FText::FromString(MeshName));
-	DataflowSimulationScene::Private::ShowSuccessToastMessage(Title, SuccessMessage, MessageDuration);
+	return true;
 }
 
 namespace UE::Dataflow::Private
@@ -1164,6 +1176,12 @@ void UDataflowSimulationSceneDescription::NewGeometryCache()
 
 	const UObject* const NamingAsset = CacheAsset? CacheAsset.Get() : nullptr;
 	GeometryCacheAsset = UE::Dataflow::Private::NewGeometryCacheDialog(NamingAsset);
+}
+
+UGeometryCache* UDataflowSimulationSceneDescription::CreateGeometryCache(const FString& PackageName)
+{
+	GeometryCacheAsset = UE::Dataflow::Private::CreateOrLoad<UGeometryCache>(PackageName);
+	return GeometryCacheAsset;
 }
 
 void UDataflowSimulationSceneDescription::SetSimulationScene(FDataflowSimulationScene* InSimulationScene)

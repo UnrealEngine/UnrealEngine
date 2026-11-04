@@ -12,6 +12,7 @@
 #include "Dataflow/DataflowConnection.h"
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowEditorCommands.h"
+#include "Dataflow/DataflowEditorToolkit.h"
 #include "Dataflow/DataflowEngineUtil.h"
 #include "Dataflow/DataflowFunctionProperty.h"
 #include "Dataflow/DataflowGraph.h"
@@ -21,6 +22,7 @@
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowSchema.h"
+#include "Dataflow/DataflowSimulationScene.h"
 #include "Dataflow/DataflowSubGraph.h"
 #include "Dataflow/DataflowSubGraphNodes.h"
 #include "Dataflow/DataflowTemplateRegistry.h"
@@ -34,6 +36,7 @@
 #include "Editor.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "GeometryCache.h"
 #include "IAssetTools.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/NamePermissionList.h"
@@ -41,6 +44,7 @@
 #include "PropertyBagDetails.h"
 #include "ScopedTransaction.h"
 #include "StructUtils/PropertyBag.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Stack.h"
@@ -144,29 +148,72 @@ namespace UE::DataflowScripting::Private
 	}
 
 	/** Checks a path for a new asset: valid, free, and in a folder the user can write to. Returns the internal package name. */
-	bool ValidateNewAssetPath(const FString& AssetPath, FString& OutPackageName)
+	bool ValidateNewAssetPath(const FString& AssetPath, FString& OutPackageName, const TCHAR* ArgumentName = TEXT("AssetPath"))
 	{
 		FText Reason;
 		switch (AssetScriptingUtils::ResolveNewAssetPath(AssetPath, OutPackageName, &Reason))
 		{
 		case AssetScriptingUtils::ENewAssetPath::Invalid:
-			RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("Invalid asset path '%s': %s"), *AssetPath, *Reason.ToString()));
+			RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(TEXT("Invalid asset path '%s': %s"), *AssetPath, *Reason.ToString()));
 			return false;
 		case AssetScriptingUtils::ENewAssetPath::AlreadyExists:
-			RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("An asset already exists at '%s'."), *AssetPath));
+			RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(TEXT("An asset already exists at '%s'."), *AssetPath));
 			return false;
 		case AssetScriptingUtils::ENewAssetPath::ReadOnly:
-			RaiseError(ErrorCode::ReadOnly, TEXT("AssetPath"), FString::Printf(TEXT("Folder '%s' is read-only."), *FPackageName::GetLongPackagePath(OutPackageName)));
+			RaiseError(ErrorCode::ReadOnly, ArgumentName, FString::Printf(TEXT("Folder '%s' is read-only."), *FPackageName::GetLongPackagePath(OutPackageName)));
 			return false;
 		case AssetScriptingUtils::ENewAssetPath::NotVisible:
-			RaiseError(ErrorCode::NotFound, TEXT("AssetPath"), FString::Printf(TEXT("Folder '%s' is not accessible."), *FPackageName::GetLongPackagePath(OutPackageName)));
+			RaiseError(ErrorCode::NotFound, ArgumentName, FString::Printf(TEXT("Folder '%s' is not accessible."), *FPackageName::GetLongPackagePath(OutPackageName)));
 			return false;
 		case AssetScriptingUtils::ENewAssetPath::PathNotAllowed:
-			RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("Asset path '%s' is not allowed in this editor."), *AssetPath));
+			RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(TEXT("Asset path '%s' is not allowed in this editor."), *AssetPath));
 			return false;
 		default:
 			return true;
 		}
+	}
+
+	/** Returns the simulation scene of the Dataflow editor the asset is open in. */
+	FDataflowSimulationScene* FindSimulationScene(UObject* Asset)
+	{
+		if (!Asset)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("Asset"), TEXT("Asset is null."));
+			return nullptr;
+		}
+		if (!ValidateAsset(Asset, TEXT("Asset"), /* bForWrite */ false))
+		{
+			return nullptr;
+		}
+		if (UAssetEditorSubsystem* const AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr)
+		{
+			for (IAssetEditorInstance* const EditorInstance : AssetEditorSubsystem->FindEditorsForAssetAndSubObjects(Asset))
+			{
+				if (EditorInstance->GetEditorName() == FName("DataflowEditor"))
+				{
+					const FDataflowEditorToolkit* const Toolkit = static_cast<FDataflowEditorToolkit*>(EditorInstance);
+					if (FDataflowSimulationScene* const SimulationScene = Toolkit->GetSimulationScene().Get())
+					{
+						return SimulationScene;
+					}
+				}
+			}
+		}
+		RaiseError(ErrorCode::NotFound, TEXT("Asset"), FString::Printf(TEXT("'%s' is not open in a Dataflow editor with a simulation. Open it first, e.g. with AssetEditorSubsystem.open_editor_for_assets."), *Asset->GetPathName()));
+		return nullptr;
+	}
+
+	/** Returns the simulation scene description of an open asset that can be written to a geometry cache. */
+	UDataflowSimulationSceneDescription* FindGeometryCacheSceneDescription(UObject* Asset)
+	{
+		const FDataflowSimulationScene* const SimulationScene = FindSimulationScene(Asset);
+		UDataflowSimulationSceneDescription* const Description = SimulationScene ? SimulationScene->GetPreviewSceneDescription() : nullptr;
+		if (Description && !Description->bIsGeometryCacheOutputSupported)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("Asset"), FString::Printf(TEXT("'%s' assets cannot be written to a geometry cache."), *Asset->GetClass()->GetName()));
+			return nullptr;
+		}
+		return Description;
 	}
 
 	/** The graph editor sets the schema of a graph when opening it, so a graph that was never opened has none. */
@@ -2419,6 +2466,64 @@ void UDataflowScriptingSubsystem::RemoveVariable(UDataflow* Dataflow, const FStr
 	{
 		UE::Dataflow::FEditAssetUtils::DeleteVariable(Dataflow, FName(*VariableName));
 	}
+}
+
+UDataflowSimulationSceneDescription* UDataflowScriptingSubsystem::GetSimulationSceneDescription(UObject* Asset)
+{
+	using namespace UE::DataflowScripting::Private;
+
+	const FDataflowSimulationScene* const SimulationScene = FindSimulationScene(Asset);
+	return SimulationScene ? SimulationScene->GetPreviewSceneDescription() : nullptr;
+}
+
+UGeometryCache* UDataflowScriptingSubsystem::CreateGeometryCache(UObject* Asset, const FString& GeometryCachePath)
+{
+	using namespace UE::DataflowScripting::Private;
+
+	UDataflowSimulationSceneDescription* const Description = FindGeometryCacheSceneDescription(Asset);
+	if (!Description)
+	{
+		return nullptr;
+	}
+	FString PackageName;
+	if (!ValidateNewAssetPath(GeometryCachePath, PackageName, TEXT("GeometryCachePath")))
+	{
+		return nullptr;
+	}
+	UGeometryCache* const GeometryCache = Description->CreateGeometryCache(PackageName);
+	if (!GeometryCache)
+	{
+		RaiseError(ErrorCode::OperationFailed, TEXT("GeometryCachePath"), FString::Printf(TEXT("Failed to create a geometry cache at '%s'."), *GeometryCachePath));
+	}
+	return GeometryCache;
+}
+
+UGeometryCache* UDataflowScriptingSubsystem::GenerateGeometryCache(UObject* Asset)
+{
+	using namespace UE::DataflowScripting::Private;
+
+	UDataflowSimulationSceneDescription* const Description = FindGeometryCacheSceneDescription(Asset);
+	if (!Description)
+	{
+		return nullptr;
+	}
+	if (!Description->GeometryCacheAsset)
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("Asset"), FString::Printf(TEXT("'%s' has no geometry cache to write. Create one first with CreateGeometryCache."), *Asset->GetPathName()));
+		return nullptr;
+	}
+	constexpr bool bForWrite = true;
+	if (!ValidateAsset(Description->GeometryCacheAsset, TEXT("Asset"), bForWrite))
+	{
+		return nullptr;
+	}
+	FText Message;
+	if (!Description->TryGenerateGeometryCache(Message))
+	{
+		RaiseError(ErrorCode::OperationFailed, TEXT("Asset"), Message.ToString());
+		return nullptr;
+	}
+	return Description->GeometryCacheAsset;
 }
 
 #undef LOCTEXT_NAMESPACE

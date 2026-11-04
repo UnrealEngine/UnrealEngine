@@ -315,6 +315,32 @@ bool FDataflowScriptingErrorsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDataflowScriptingSimulationTest, "Plugins.Dataflow.Scripting.Simulation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDataflowScriptingSimulationTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::DataflowScripting::Tests;
+
+	UDataflowScriptingSubsystem* Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem))
+	{
+		return false;
+	}
+
+	AddExpectedErrorPlain(TEXT("[InvalidArgument:Asset]"), EAutomationExpectedErrorFlags::Contains, 3);
+	TestNull(TEXT("GetSimulationSceneDescription rejects a null asset"), Subsystem->GetSimulationSceneDescription(nullptr));
+	TestNull(TEXT("CreateGeometryCache rejects a null asset"), Subsystem->CreateGeometryCache(nullptr, TEXT("/Game/Unused")));
+	TestNull(TEXT("GenerateGeometryCache rejects a null asset"), Subsystem->GenerateGeometryCache(nullptr));
+
+	// Never opened in an editor, so it has no simulation scene.
+	UGeometryCollection* Asset = NewObject<UGeometryCollection>(GetTransientPackage(), NAME_None, RF_Transient);
+	AddExpectedErrorPlain(TEXT("[NotFound:Asset]"), EAutomationExpectedErrorFlags::Contains, 3);
+	TestNull(TEXT("GetSimulationSceneDescription needs an open editor"), Subsystem->GetSimulationSceneDescription(Asset));
+	TestNull(TEXT("CreateGeometryCache needs an open editor"), Subsystem->CreateGeometryCache(Asset, TEXT("/Game/Unused")));
+	TestNull(TEXT("GenerateGeometryCache needs an open editor"), Subsystem->GenerateGeometryCache(Asset));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDataflowScriptingNodeTypesAndTemplatesTest, "Plugins.Dataflow.Scripting.NodeTypesAndTemplates", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FDataflowScriptingNodeTypesAndTemplatesTest::RunTest(const FString& Parameters)

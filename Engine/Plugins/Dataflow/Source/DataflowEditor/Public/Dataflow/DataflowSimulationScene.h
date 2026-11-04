@@ -140,6 +140,12 @@ public:
 	UFUNCTION(CallInEditor, Category = "Geometry Cache")
 	UE_API void NewGeometryCache();
 
+	/** Creates, or loads if it exists, the geometry cache at PackageName and makes it the one Generate Geometry Cache writes. */
+	UGeometryCache* CreateGeometryCache(const FString& PackageName);
+
+	/** Generate Geometry Cache without the notifications. OutMessage is the success message, or the error on failure. */
+	bool TryGenerateGeometryCache(FText& OutMessage);
+
 	/** Visibility of the skeletal mesh */
 	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh")
 	bool bSkeletalMeshVisibility = true;

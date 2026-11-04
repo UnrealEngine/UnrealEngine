@@ -20,6 +20,6 @@ namespace UE::DataflowSimulationGeometryCache
 	/** Saves static mesh positions into the geometry cache */
 	DATAFLOWEDITOR_API void SaveGeometryCache(UGeometryCache& GeometryCache, float FrameRate, const UStaticMesh& StaticMesh, TArrayView<TArray<FVector3f>> PositionsToMoveFrom);
 
-	/** Saves the geometry cache */
-	DATAFLOWEDITOR_API void SavePackage(UObject& Object);
+	/** Saves the geometry cache. Returns false if the package could not be checked out or saved. */
+	DATAFLOWEDITOR_API bool SavePackage(UObject& Object);
 };
