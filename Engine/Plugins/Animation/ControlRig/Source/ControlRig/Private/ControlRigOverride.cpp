@@ -371,6 +371,13 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar, TFunctionRef<const UStruc
 			// answer: that is the synchronous-load-from-Serialize pattern UE-381080 removed.
 			Owner = OwnerStructPath.ResolveObject();
 
+			// An owner instance may exist but not be serialized yet (uncooked packages have no preload
+			// dependencies), leaving its property bag empty so the path cannot resolve.
+			if (Owner && !Owner->IsA<UStruct>() && Owner->HasAnyFlags(RF_NeedLoad))
+			{
+				Ar.Preload(Owner);
+			}
+
 			// A transient owner is a rig module's property bag: it cannot be loaded, and its name embeds a
 			// hash of the variable layout, so it stops resolving the moment a variable changes. Fall back
 			// to whatever bag the module holds now and match the path against it by name. Deliberately
