@@ -110667,6 +110667,8 @@
     <File Name="Engine/Source/Runtime/RadAudioCodec/SDK/Lib/libradaudio_decoder_tvos.a" Hash="e66bb1412c9a7d12f352c32d92cfb018d8f01fd8" />
     <File Name="Engine/Source/Runtime/RadAudioCodec/SDK/Lib/libradaudio_decoder_visionos.a" Hash="455579744263eb8799db6ad05dc579c374a6b854" />
     <File Name="Engine/Source/Runtime/RadAudioCodec/SDK/Lib/libradaudio_decoder_visionossim.a" Hash="5c88443488d1e1e1cf2aad69da4e1aed2f805f3b" />
+    <File Name="Engine/Source/Runtime/RadAudioCodec/SDK/Lib/libradaudio_decoder_wasm32.a" Hash="75a9e6ba42dcd71c3f544e5e688c7bbaf54258a5" />
+    <File Name="Engine/Source/Runtime/RadAudioCodec/SDK/Lib/libradaudio_decoder_wasm64.a" Hash="923d91e3dd7c352d91c12ddd62ef7b6e41201ec0" />
     <File Name="Engine/Source/Runtime/RadAudioCodec/SDK/Lib/libradaudio_encoder_linux64.a" Hash="7b796d7f77462439b291d165714066bbfa2ae612" />
     <File Name="Engine/Source/Runtime/RadAudioCodec/SDK/Lib/libradaudio_encoder_linuxarm64.a" Hash="69639717a576d584d87a52ebc771f37f085da8fc" />
     <File Name="Engine/Source/Runtime/RadAudioCodec/SDK/Lib/libradaudio_encoder_osx.a" Hash="859d180edb63aeaabb12262f7c2075cf0b1a2dbb" />
@@ -175877,6 +175879,7 @@
     <Blob Hash="75a9bda0f11dbe7b1e48a4ae071dbd98c701b3a7" Size="1580" PackHash="c96aa92732df270332fe275731b594ed94ccd957" PackOffset="1036488" />
     <Blob Hash="75a9be2bf1004e0064dbab565f3cda68a311bd5b" Size="15904" PackHash="74fa2c7ad39444cb7966ef928d900eb1233d16d9" PackOffset="1362080" />
     <Blob Hash="75a9c01d2a6da13515ce0a6c68fddd377bfba5d6" Size="19843" PackHash="a7e97598fa8f76dc2436d28a7a939a8aaabab862" PackOffset="1423639" />
+    <Blob Hash="75a9e6ba42dcd71c3f544e5e688c7bbaf54258a5" Size="152982" PackHash="a3c63a5097c87f69a465153f04cd013d4d4e1eef" PackOffset="8" />
     <Blob Hash="75a9eb5273988807c31771e6de79f06501e446da" Size="903432" PackHash="96a25782b5e59c9f977e6f4704cfbc6e26c8ecad" PackOffset="1185232" />
     <Blob Hash="75aa60cdc66d9433024d147994780b44d549583d" Size="664" PackHash="830ccc134f8ffeba50f1db0095689c5e507fe906" PackOffset="399531" />
     <Blob Hash="75aa6d1a8a34615e148780d2b58c0fb4da157b61" Size="7179912" PackHash="07ce532fa7f7aab5c62f6739028bae218ecbbe5c" PackOffset="8" />
@@ -185791,6 +185794,7 @@
     <Blob Hash="923bdeb35370f2adcad55b3556aae743dff9f869" Size="585" PackHash="813aa5850efea1514976f025cd72d64c95af4c4e" PackOffset="1633159" />
     <Blob Hash="923cd47288a2860d89cd1e033906bbf700ce5894" Size="2406664" PackHash="2722fe6dbc6fccfd82f899cfd7e8363913cbd3d1" PackOffset="8" />
     <Blob Hash="923d66dbc40af01846cb6d186ceb2255da8f8013" Size="116" PackHash="ec47a61c9e578fd55eb52d1035235a98b560b026" PackOffset="407676" />
+    <Blob Hash="923d91e3dd7c352d91c12ddd62ef7b6e41201ec0" Size="155832" PackHash="a3c63a5097c87f69a465153f04cd013d4d4e1eef" PackOffset="152990" />
     <Blob Hash="923ea488f4e861891af15178bdfbb72cd1b51552" Size="77" PackHash="02b6d48115ae7b19afaceb4f737811a626327fed" PackOffset="2087156" />
     <Blob Hash="923f6c70fd24d2c541b9fddf11ec1a0be918a6c4" Size="4082" PackHash="17d3be16b60191607d082ca4a800c0366585de0d" PackOffset="458006" />
     <Blob Hash="923fba31917c3bbe47a20d2b0db8c27c7c84d54d" Size="81073" PackHash="dd96c04db4ed42a119fd32456364137ae2f16405" PackOffset="741732" />
@@ -231812,6 +231816,7 @@
     <Pack Hash="a3b60776e6dd2b6cfef091962976fca466a92706" Size="2096712" CompressedSize="417779" RemotePath="UnrealEngine-43462096" />
     <Pack Hash="a3b70b004fef745f6d6da3166177f4f81b6e6426" Size="209248" CompressedSize="37696" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="a3c4faaeb2006de8310df6b8945e7238c5235543" Size="2095633" CompressedSize="645510" RemotePath="UnrealEngine-53565776" />
+    <Pack Hash="a3c63a5097c87f69a465153f04cd013d4d4e1eef" Size="308822" CompressedSize="89845" RemotePath="UnrealEngine-60079907" />
     <Pack Hash="a3c8118bf3be8922b2656e38444e6944094e0976" Size="2082780" CompressedSize="2061042" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="a3d6aeec1604665bde2ade50ba3742e655b0390c" Size="2096920" CompressedSize="642793" RemotePath="UnrealEngine-53565776" />
     <Pack Hash="a3dbd8a4f0af89f75972507732f7aa6fededaed2" Size="2092832" CompressedSize="1941407" RemotePath="UnrealEngine-25357016" />
