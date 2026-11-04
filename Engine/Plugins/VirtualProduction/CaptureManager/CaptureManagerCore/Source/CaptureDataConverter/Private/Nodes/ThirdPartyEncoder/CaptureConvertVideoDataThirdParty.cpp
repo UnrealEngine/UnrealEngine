@@ -216,7 +216,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 			case EProcessRunnerError::LaunchFailed:
 				Message = LOCTEXT("CaptureConvertVideoNodeTP_ProcessNotFound", "Failed to start the process");
 				break;
-			case EProcessRunnerError::Cancelled:
+			case EProcessRunnerError::Canceled:
 				Message = LOCTEXT("CaptureConvertVideoNodeTP_AbortedByUser", "Aborted by user");
 				break;
 			default:

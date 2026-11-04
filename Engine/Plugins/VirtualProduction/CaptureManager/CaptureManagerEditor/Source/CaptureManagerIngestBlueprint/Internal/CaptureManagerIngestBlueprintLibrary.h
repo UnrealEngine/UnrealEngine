@@ -5,8 +5,11 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "CaptureData.h"
 #include "CaptureManagerConversionTypes.h"
+#include "Delegates/Delegate.h"
 
 #include "CaptureManagerIngestBlueprintLibrary.generated.h"
+
+#define UE_API CAPTUREMANAGERINGESTBLUEPRINT_API
 
 /** Describes which ingest path produced a result. Returned in async ingest callbacks as context. */
 UENUM(BlueprintType)
@@ -32,7 +35,7 @@ enum class ECaptureManagerAudioFormat : uint8
 	Wav = 0 UMETA(DisplayName = "WAV")
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FCaptureManagerConversionParams
 {
 	GENERATED_BODY()
@@ -64,7 +67,7 @@ struct FCaptureManagerConversionParams
 };
 
 /** Inventory of capture-related files found in a single directory. */
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, MinimalAPI)
 struct FCaptureManagerTakeDirectoryInfo
 {
 	GENERATED_BODY()
@@ -101,7 +104,21 @@ struct FCaptureManagerTakeDirectoryInfo
 DECLARE_DYNAMIC_DELEGATE_ThreeParams(FCaptureManagerIngestSuccess, int32, IngestId, ECaptureManagerIngestType, IngestType, UFootageCaptureData*, FootageCaptureData);
 DECLARE_DYNAMIC_DELEGATE_ThreeParams(FCaptureManagerIngestFailed, int32, IngestId, ECaptureManagerIngestType, IngestType, FText, ErrorMessage);
 
-UCLASS()
+/**
+ * Native media-conversion progress delegate for the *WithProgress ingest functions.
+ *
+ * Executed on conversion WORKER THREADS, never the game thread - possibly concurrently and out of
+ * order. Handlers must be thread-safe and must not touch UObjects or Slate directly; marshal to the
+ * game thread if needed. Bind once before passing it in; it is copied and never rebound.
+ *
+ * Progress is normalized to [0, 1]: the mean of the take's per-stream conversion tasks (video, audio,
+ * depth, calibration), with streams not yet started counting as 0. It covers media conversion only:
+ * parsing and asset creation follow it, so 1.0 does not mean the ingest has completed - wait for
+ * OnSuccess/OnFailure, which are delivered on the game thread.
+ */
+DECLARE_DELEGATE_OneParam(FCaptureManagerIngestConversionProgress, double /* Progress */);
+
+UCLASS(MinimalAPI)
 class UCaptureManagerIngestBlueprintLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
@@ -116,7 +133,7 @@ public:
 	 * @param OutErrorMessage		Set on failure; describes what went wrong.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Take Archive", ReturnDisplayName = "FootageCaptureData", Keywords = "import"))
-	static UFootageCaptureData* IngestTakeArchiveSync(
+	static UE_API UFootageCaptureData* IngestTakeArchiveSync(
 		const FString& TakeArchivePath,
 		const FCaptureManagerConversionParams& Params,
 		FText& OutErrorMessage
@@ -132,7 +149,7 @@ public:
 	 * @param OnFailure				Called on the game thread if the import fails.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Take Archive", ReturnDisplayName = "IngestId", Keywords = "import"))
-	static int32 IngestTakeArchive(
+	static UE_API int32 IngestTakeArchive(
 		FString TakeArchivePath,
 		FCaptureManagerConversionParams Params,
 		FCaptureManagerIngestSuccess OnSuccess,
@@ -150,7 +167,7 @@ public:
 	 * @param OutErrorMessage		Set on failure; describes what went wrong.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Mono Video", ReturnDisplayName = "FootageCaptureData", InTakeNumber = "1", Keywords = "import"))
-	static UFootageCaptureData* IngestMonoVideoSync(
+	static UE_API UFootageCaptureData* IngestMonoVideoSync(
 		const FString& VideoFilePath,
 		const FString& AudioFilePath,
 		const FString& Slate,
@@ -171,7 +188,7 @@ public:
 	 * @param OnFailure				Called on the game thread if the import fails.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Mono Video", ReturnDisplayName = "IngestId", InTakeNumber = "1", Keywords = "import"))
-	static int32 IngestMonoVideo(
+	static UE_API int32 IngestMonoVideo(
 		FString VideoFilePath,
 		FString AudioFilePath,
 		FString Slate,
@@ -194,7 +211,7 @@ public:
 	 * @param OutErrorMessage			Set on failure; describes what went wrong.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Stereo Video", ReturnDisplayName = "FootageCaptureData", InTakeNumber = "1", Keywords = "import"))
-	static UFootageCaptureData* IngestStereoVideoSync(
+	static UE_API UFootageCaptureData* IngestStereoVideoSync(
 		const FString& VideoPathA,
 		const FString& VideoPathB,
 		const FString& AudioFilePath,
@@ -219,7 +236,7 @@ public:
 	 * @param OnFailure					Called on the game thread if the import fails.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Stereo Video", ReturnDisplayName = "IngestId", InTakeNumber = "1", Keywords = "import"))
-	static int32 IngestStereoVideo(
+	static UE_API int32 IngestStereoVideo(
 		FString VideoPathA,
 		FString VideoPathB,
 		FString AudioFilePath,
@@ -239,7 +256,7 @@ public:
 	 * @param OutErrorMessage		Set on failure; describes what went wrong.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Live Link Face", ReturnDisplayName = "FootageCaptureData", Keywords = "import livelink iphone"))
-	static UFootageCaptureData* IngestLiveLinkFaceSync(
+	static UE_API UFootageCaptureData* IngestLiveLinkFaceSync(
 		const FString& TakeDirectoryPath,
 		const FCaptureManagerConversionParams& Params,
 		FText& OutErrorMessage
@@ -254,7 +271,7 @@ public:
 	 * @param OnFailure				Called on the game thread if the import fails.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Live Link Face", ReturnDisplayName = "IngestId", Keywords = "import livelink iphone"))
-	static int32 IngestLiveLinkFace(
+	static UE_API int32 IngestLiveLinkFace(
 		FString TakeDirectoryPath,
 		FCaptureManagerConversionParams Params,
 		FCaptureManagerIngestSuccess OnSuccess,
@@ -271,7 +288,7 @@ public:
 	 * @param OutErrorMessage			Set on failure; describes what went wrong.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest|Blocking", meta = (DisplayName = "Ingest Calibration", ReturnDisplayName = "FootageCaptureData", Keywords = "import"))
-	static UFootageCaptureData* IngestCalibrationSync(
+	static UE_API UFootageCaptureData* IngestCalibrationSync(
 		const FString& CalibrationFilePath,
 		const FString& CalibrationName,
 		FText& OutErrorMessage
@@ -286,11 +303,67 @@ public:
 	 * @param OnFailure					Called on the game thread if the import fails.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (DisplayName = "Ingest Calibration", ReturnDisplayName = "IngestId", Keywords = "import"))
-	static int32 IngestCalibration(
+	static UE_API int32 IngestCalibration(
 		FString CalibrationFilePath,
 		FString CalibrationName,
 		FCaptureManagerIngestSuccess OnSuccess,
 		FCaptureManagerIngestFailed OnFailure
+	);
+
+	/**
+	 * Native IngestTakeArchive that also reports media-conversion progress.
+	 * OnConversionProgress executes on worker threads; see FCaptureManagerIngestConversionProgress.
+	 */
+	static UE_API int32 IngestTakeArchiveWithProgress(
+		FString TakeArchivePath,
+		FCaptureManagerConversionParams Params,
+		FCaptureManagerIngestSuccess OnSuccess,
+		FCaptureManagerIngestFailed OnFailure,
+		FCaptureManagerIngestConversionProgress OnConversionProgress
+	);
+
+	/**
+	 * Native IngestMonoVideo that also reports media-conversion progress.
+	 * OnConversionProgress executes on worker threads; see FCaptureManagerIngestConversionProgress.
+	 */
+	static UE_API int32 IngestMonoVideoWithProgress(
+		FString VideoFilePath,
+		FString AudioFilePath,
+		FString Slate,
+		int32 TakeNumber,
+		FCaptureManagerConversionParams Params,
+		FCaptureManagerIngestSuccess OnSuccess,
+		FCaptureManagerIngestFailed OnFailure,
+		FCaptureManagerIngestConversionProgress OnConversionProgress
+	);
+
+	/**
+	 * Native IngestStereoVideo that also reports media-conversion progress.
+	 * OnConversionProgress executes on worker threads; see FCaptureManagerIngestConversionProgress.
+	 */
+	static UE_API int32 IngestStereoVideoWithProgress(
+		FString VideoPathA,
+		FString VideoPathB,
+		FString AudioFilePath,
+		FString CalibrationFilePath,
+		FString Slate,
+		int32 TakeNumber,
+		FCaptureManagerConversionParams Params,
+		FCaptureManagerIngestSuccess OnSuccess,
+		FCaptureManagerIngestFailed OnFailure,
+		FCaptureManagerIngestConversionProgress OnConversionProgress
+	);
+
+	/**
+	 * Native IngestLiveLinkFace that also reports media-conversion progress.
+	 * OnConversionProgress executes on worker threads; see FCaptureManagerIngestConversionProgress.
+	 */
+	static UE_API int32 IngestLiveLinkFaceWithProgress(
+		FString TakeDirectoryPath,
+		FCaptureManagerConversionParams Params,
+		FCaptureManagerIngestSuccess OnSuccess,
+		FCaptureManagerIngestFailed OnFailure,
+		FCaptureManagerIngestConversionProgress OnConversionProgress
 	);
 
 	/**
@@ -305,7 +378,7 @@ public:
 	 *						False if it was already completed, already canceled, or invalid.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (Keywords = "abort stop cancel"))
-	static bool CancelIngest(int32 IngestId);
+	static UE_API bool CancelIngest(int32 IngestId);
 
 	/**
 	 * Scans a directory for capture-related content and returns an inventory of what was found.
@@ -322,9 +395,10 @@ public:
 	 *								at directories that contain capture artifacts.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CaptureManager|Ingest", meta = (ReturnDisplayName = "TakeDirectories", Keywords = "scan"))
-	static TArray<FCaptureManagerTakeDirectoryInfo> FindTakeDirectories(
+	static UE_API TArray<FCaptureManagerTakeDirectoryInfo> FindTakeDirectories(
 		const FString& SearchDirectory,
 		bool bRecursive = true
 	);
 };
 
+#undef UE_API

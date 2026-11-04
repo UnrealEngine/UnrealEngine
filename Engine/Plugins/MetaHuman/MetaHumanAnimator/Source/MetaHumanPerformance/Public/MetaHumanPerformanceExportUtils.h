@@ -24,7 +24,7 @@ enum class EPerformanceExportRange : uint8
 };
 
 UENUM()
-enum class EPerformanceExportSkeleton
+enum class EPerformanceExportSkeleton : uint8
 {
 	PerformerSkeleton      UMETA(DisplayName = "Performer Skeleton", Tooltip = "Output a copy of the skeleton the body was solved against, preserving the performer's proportions"),
 	ExistingSkeleton	   UMETA(DisplayName = "Existing Skeleton", Tooltip = "Retarget onto a user-selected target skeleton via IK retargeting"),

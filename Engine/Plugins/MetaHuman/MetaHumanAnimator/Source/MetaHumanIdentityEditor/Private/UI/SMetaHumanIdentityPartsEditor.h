@@ -11,7 +11,7 @@
 // FIdentityTreeNode
 
 enum class EIdentityPoseType : uint8;
-enum class ETimecodeAlignment : int32;
+enum class ETimecodeAlignment : uint8;
 
 /** A node in the Identity Parts tree */
 struct FIdentityTreeNode

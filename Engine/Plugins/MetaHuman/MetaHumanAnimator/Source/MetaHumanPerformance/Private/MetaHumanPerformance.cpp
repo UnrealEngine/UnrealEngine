@@ -185,6 +185,11 @@ void UMetaHumanPerformance::PreEditChange(FEditPropertyChain& InPropertyAboutToC
 {
 	Super::PreEditChange(InPropertyAboutToChange);
 
+	PreEditChangeInternal();
+}
+
+void UMetaHumanPerformance::PreEditChangeInternal()
+{
 	PreviousTimecodeAlignment = TimecodeAlignment;
 	PreviousFootageCaptureData = FootageCaptureData;
 	PreviousDefaultSolver = DefaultSolver;
@@ -760,6 +765,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (bVisualizeObjectChanged)
 		{
+			if (VisualizationObject)
+			{
+				FAssetData AssetData(VisualizationObject);
+
+				if (ShouldFilterVisualizationObject(AssetData))
+				{
+					VisualizationObject = nullptr;
+				}
+			}
+
 			OnVisualizeObjectChangedDelegate.Broadcast(VisualizationObject);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1094,6 +1109,47 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 		if (!FootageCaptureDataViewLookupsAreValid())
 		{
 			return EStartPipelineErrorType::Disabled;
+		}
+
+		// Scripted/headless processing has no user to confirm a warning, so an
+		// implausible capture frame rate (e.g. a variable-frame-rate container's
+		// timescale mistaken for the frame rate) is refused outright rather than
+		// silently producing an incorrect solve. The interactive path confirms the
+		// same condition via a dialog instead.
+		//
+		// The threshold sits far above any real capture rate (thousands of fps), so
+		// ordinary and high-speed footage - 120, 240 fps and beyond - is never flagged;
+		// it only catches rates so high they are almost always a misread timescale. The
+		// exception is footage that genuinely runs that fast: its true rate is itself
+		// above the threshold, so it is refused too, and entering the correct rate does
+		// not clear the check (so there is no headless recovery). Such footage can still
+		// be processed interactively by continuing past the warning. It cannot be told
+		// apart from a misread timescale by rate value alone, which is the limitation
+		// behind refusing it.
+
+		if (bInIsScriptedProcessing && FootageCaptureData)
+		{
+			const TArray<UFootageCaptureData::FSuspiciousFrameRateSequence> SuspiciousSequences = FootageCaptureData->GetSuspiciousFrameRateSequences();
+
+			if (!SuspiciousSequences.IsEmpty())
+			{
+				TArray<FString> SequenceDescriptions;
+				SequenceDescriptions.Reserve(SuspiciousSequences.Num());
+				for (const UFootageCaptureData::FSuspiciousFrameRateSequence& SuspiciousSequence : SuspiciousSequences)
+				{
+					SequenceDescriptions.Add(FString::Printf(TEXT("%s sequence %d: %.3f fps"),
+						SuspiciousSequence.bIsDepth ? TEXT("Depth") : TEXT("Image"),
+						SuspiciousSequence.View,
+						SuspiciousSequence.FrameRate.AsDecimal()));
+				}
+
+				UE_LOGF(LogMetaHumanPerformance, Error,
+					"Refusing to process '%ls': Capture Data reports an implausibly high frame rate (%ls). This is usually a variable-frame-rate timescale mistaken for the frame rate, which would make the solve incorrect - if so, set the correct frame rate on the Capture Data. If the footage genuinely runs at this rate, it can be processed in the Performance editor by continuing past the warning.",
+					*GetPathName(),
+					*FString::Join(SequenceDescriptions, TEXT(", ")));
+
+				return EStartPipelineErrorType::SuspiciousFrameRate;
+			}
 		}
 	}
 
@@ -2720,6 +2776,16 @@ FText UMetaHumanPerformance::GetCannotProcessTooltipText() const
 
 	if (ProcessingLimitFrameRange.GetUpperBoundValue() <= ProcessingLimitFrameRange.GetLowerBoundValue())
 	{
+		// An implausibly high frame rate can leave the computed processing range empty, which
+		// disables the Process button. A disabled button can't be clicked, so the user never
+		// reaches the frame-rate warning that clicking Process would otherwise show. This tooltip
+		// names the frame rate as the likely cause, so the fix stays discoverable from the
+		// disabled button alone.
+		if (FootageCaptureData && FootageCaptureData->HasSuspiciousFrameRate())
+		{
+			return LOCTEXT("CannotProcessInvalidRangeSuspiciousRateTooltipText", "One or more sequences have an implausible frame rate, so the processing range is invalid and this shot cannot be processed.\n\nTo fix this, open the Capture Data and set the correct frame rate.");
+		}
+
 		return FText::Format(LOCTEXT("CannotProcessInvalidRangeTooltipText", "{0} please ensure that the processing range is valid."), ToEnableThisOption);
 	}
 
@@ -3943,5 +4009,108 @@ bool UMetaHumanPerformance::HasSolverHierarchicalDefinitionsPlusChinCompressConf
 }
 #endif
 
+void UMetaHumanPerformance::ForceEditorPropertyUpdate(FName InPropertyName)
+{
+#if WITH_EDITOR
+	FProperty* TargetProperty = GetClass()->FindPropertyByName(InPropertyName);
+
+	if (TargetProperty)
+	{
+		FPropertyChangedEvent PropertyChangedEvent(TargetProperty);
+		PostEditChangeProperty(PropertyChangedEvent);
+	}
+#endif
+}
+
+#define BLUEPRINT_SETTER_WRAPPER(TYPE, PARAM) \
+void UMetaHumanPerformance::Set##PARAM(TYPE In##PARAM) \
+{ \
+	PreEditChangeInternal(); \
+	PARAM = In##PARAM; \
+	ForceEditorPropertyUpdate(GET_MEMBER_NAME_CHECKED(ThisClass, PARAM)); \
+}
+
+#define BLUEPRINT_SETGET_WRAPPER(PARAM) \
+void UMetaHumanPerformance::Set##PARAM(int32 InValue) \
+{ \
+	if (InValue >= 0) \
+	{ \
+		PreEditChangeInternal(); \
+		PARAM = InValue; \
+		ForceEditorPropertyUpdate(GET_MEMBER_NAME_CHECKED(ThisClass, PARAM)); \
+	} \
+	else \
+	{ \
+		UE_LOGF(LogMetaHumanPerformance, Error, "Value outside of range"); \
+	} \
+} \
+\
+int32 UMetaHumanPerformance::Get##PARAM() \
+{ \
+	if (PARAM <= INT_MAX) \
+	{ \
+		return int32(PARAM); \
+	} \
+	else \
+	{ \
+		UE_LOGF(LogMetaHumanPerformance, Error, "Value outside of range"); \
+		return -1; \
+	} \
+}
+
+BLUEPRINT_SETTER_WRAPPER(const FString&, Camera)
+BLUEPRINT_SETTER_WRAPPER(ETimecodeAlignment, TimecodeAlignment)
+BLUEPRINT_SETTER_WRAPPER(UObject*, VisualizationObject)
+BLUEPRINT_SETTER_WRAPPER(bool, bShowSkeleton)
+BLUEPRINT_SETTER_WRAPPER(FVector, SkeletonOffset)
+BLUEPRINT_SETTER_WRAPPER(FColor, SkeletonColor)
+BLUEPRINT_SETTER_WRAPPER(EPerformanceHeadMovementMode, HeadMovementMode)
+BLUEPRINT_SETTER_WRAPPER(bool, bAutoChooseHeadMovementReferenceFrame)
+BLUEPRINT_SETTER_WRAPPER(bool, bNeutralPoseCalibrationEnabled)
+BLUEPRINT_SETTER_WRAPPER(double, NeutralPoseCalibrationAlpha)
+BLUEPRINT_SETTER_WRAPPER(TArray<FName>, NeutralPoseCalibrationCurves)
+BLUEPRINT_SETTER_WRAPPER(UMetaHumanFaceContourTrackerAsset*, DefaultTracker)
+BLUEPRINT_SETTER_WRAPPER(UMetaHumanFaceAnimationSolver*, DefaultSolver)
+BLUEPRINT_SETTER_WRAPPER(ESolveType, SolveType)
+BLUEPRINT_SETTER_WRAPPER(bool, bEasyToEditControlCurves)
+BLUEPRINT_SETTER_WRAPPER(bool, bSkipPreview)
+BLUEPRINT_SETTER_WRAPPER(bool, bSkipFiltering)
+BLUEPRINT_SETTER_WRAPPER(bool, bFaceTracking)
+BLUEPRINT_SETTER_WRAPPER(bool, bSkipTongueSolve)
+BLUEPRINT_SETTER_WRAPPER(bool, bAutoBodyHeight)
+BLUEPRINT_SETTER_WRAPPER(float, BodyHeight)
+BLUEPRINT_SETTER_WRAPPER(float, BodyDetectionConfidence)
+BLUEPRINT_SETTER_WRAPPER(float, BodyTrackingConfidence)
+BLUEPRINT_SETTER_WRAPPER(bool, bEnableFootLocking)
+BLUEPRINT_SETTER_WRAPPER(bool, bSkipPerVertexSolve)
+BLUEPRINT_SETTER_WRAPPER(bool, bRealtimeAudio)
+BLUEPRINT_SETTER_WRAPPER(bool, bDownmixChannels)
+BLUEPRINT_SETTER_WRAPPER(bool, bGenerateBlinks)
+BLUEPRINT_SETTER_WRAPPER(EAudioDrivenAnimationOutputControls, AudioDrivenAnimationOutputControls)
+BLUEPRINT_SETTER_WRAPPER(FAudioDrivenAnimationModels, AudioDrivenAnimationModels)
+BLUEPRINT_SETTER_WRAPPER(FMonocularAnimationPipelineModels, MonocularAnimationPipelineModels)
+BLUEPRINT_SETTER_WRAPPER(bool, bHeadStabilization)
+BLUEPRINT_SETTER_WRAPPER(float, HeadAllowedRotationLeftRight)
+BLUEPRINT_SETTER_WRAPPER(float, HeadAllowedRotationUpDown)
+BLUEPRINT_SETTER_WRAPPER(EFaceUnsolvedFrameBehavior, HeadRotationHandler)
+BLUEPRINT_SETTER_WRAPPER(UMetaHumanRealtimeSmoothingParams*, MonoSmoothingParams)
+BLUEPRINT_SETTER_WRAPPER(bool, bShowFramesAsTheyAreProcessed)
+BLUEPRINT_SETTER_WRAPPER(FAudioDrivenAnimationSolveOverrides, AudioDrivenAnimationSolveOverrides)
+BLUEPRINT_SETTER_WRAPPER(EAudioDrivenAnimationMood, RealtimeAudioMood)
+BLUEPRINT_SETTER_WRAPPER(float, RealtimeAudioMoodIntensity)
+BLUEPRINT_SETTER_WRAPPER(int32, RealtimeAudioLookahead)
+BLUEPRINT_SETTER_WRAPPER(bool, bSkipDiagnostics)
+BLUEPRINT_SETTER_WRAPPER(float, MinimumDepthMapFaceCoverage)
+BLUEPRINT_SETTER_WRAPPER(float, MinimumDepthMapFaceWidth)
+BLUEPRINT_SETTER_WRAPPER(float, MaximumStereoBaselineDifferenceFromIdentity)
+BLUEPRINT_SETTER_WRAPPER(float, MaximumScaleDifferenceFromIdentity)
+BLUEPRINT_SETTER_WRAPPER(TArray<FFrameRange>, UserExcludedFrames)
+
+BLUEPRINT_SETGET_WRAPPER(HeadMovementReferenceFrame)
+BLUEPRINT_SETGET_WRAPPER(NeutralPoseCalibrationFrame)
+BLUEPRINT_SETGET_WRAPPER(AudioChannelIndex)
+
+#undef BLUEPRINT_SETTER_WRAPPER
+#undef BLUEPRINT_SETGET_WRAPPER
 
 #undef LOCTEXT_NAMESPACE
