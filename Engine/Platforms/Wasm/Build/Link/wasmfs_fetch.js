@@ -1,15 +1,19 @@
 /**
- * WasmFS's fetch backend (emscripten 6.0.10 src/lib/libwasmfs_fetch.js), replaced through --js-library
- * (WasmToolChain.cs). Changes from the original:
+ * @license
+ * Copyright 2022 The Emscripten Authors
+ * SPDX-License-Identifier: MIT
+ *
+ * Modified by Epic Games, Inc.: WasmFS's fetch backend (emscripten 6.0.10 src/lib/libwasmfs_fetch.js), replaced through
+ * --js-library (WasmToolChain.cs). Changes from the original:
  *
  * 1. A file read whole (not more than two chunks) was later read again chunk by chunk. getFileRange computed its chunk
  *    numbers with the backend's chunk size (1 MiB) while the stored entry used the whole file as its one chunk, so a read
  *    past 1 MiB of a 1-2 MiB file issued a ranged GET that replaced chunk 0 with its first MiB, and read() (using the stored
- *    chunk size) then copied only that MiB: the rest of the read was left unwritten (T1b's a measured run: a large game
+ *    chunk size) then copied only that MiB: the rest of the read was left unwritten (a measured run: a large game
  *    .upluginmanifest, 1.27 MB, failed to parse; DefaultGameplayTags.ini at 1.65 MB was exposed too). Now the stored
  *    entry's chunk size is used once the file is known.
  * 2. The first access is one ranged GET of the first two chunks (size from Content-Range; 416 is an empty file) instead of
- *    a HEAD and then a GET (T1b's patch_nohead, Tools/startup/web/make_io_stage.py; a measured run).
+ *    a HEAD and then a GET (measured: one request fewer per file at startup).
  * 3. freeFile deletes the entry (it set it to undefined, so `file in` stayed true for a later file at the same address).
  */
 
@@ -84,7 +88,7 @@ addToLibrary({
       if (len <= 0) {
         return;
       }
-      // Math.floor, not | 0: offsets of 2 GiB and more overflow a 32-bit integer (T1b)
+      // Math.floor, not | 0: offsets of 2 GiB and more overflow a 32-bit integer
       var firstChunk = Math.floor(offset / chunkSize);
       var lastChunk = Math.floor((offset + len - 1) / chunkSize);
       var allPresent = true;
@@ -105,7 +109,7 @@ addToLibrary({
         throw response;
       }
       var bytes = new Uint8Array(await response.arrayBuffer());
-      // T1b (a measured run, a corrupt .ucas read): only a 206 whose Content-Range starts at `start` and covers the range is
+      // A measured run read a corrupt .ucas: only a 206 whose Content-Range starts at `start` and covers the range is
       // sliced as asked; a 200 of the whole file (a host that ignores Range) is cut to the range; anything else is an error
       var got = response.status == 206 ? /^bytes (\d+)-(\d+)\//.exec(response.headers.get('Content-Range') || '') : null;
       if (got) {

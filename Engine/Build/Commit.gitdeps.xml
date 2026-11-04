@@ -117690,6 +117690,7 @@
     <File Name="Engine/Source/ThirdParty/Licenses/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp (adapter weights)_vmntp-supervised.license" Hash="b84727c1d78ac2dc95b5560d746aa9aa4af7589f" />
     <File Name="Engine/Source/ThirdParty/Licenses/Logitech G SDK License Agreement.pdf" Hash="923a4f9f96510557b33cc01048406f178efdc4cc" />
     <File Name="Engine/Source/ThirdParty/Licenses/MCP Go SDK_v1.6.0.license" Hash="376c0f729c9fe8faa45ecf6d30642a7241b8ca1b" />
+    <File Name="Engine/Source/ThirdParty/Licenses/MCP Go SDK_v1.8.0.license" Hash="70f82eba8edebbbc6f51edadbfe9e842f7d9066c" />
     <File Name="Engine/Source/ThirdParty/Licenses/MLflow_v2.20.2.license" Hash="905b1e0ea09d082fe948e0e6bf1885adce49e561" />
     <File Name="Engine/Source/ThirdParty/Licenses/MarketplacePlugins/AdsPro_GoogleMobileAdsSDK_License.pdf" Hash="3e4dca90fd8ba2dba5afeb16bb2ef85d302c069e" />
     <File Name="Engine/Source/ThirdParty/Licenses/MarketplacePlugins/ArcGISMapsSDK_kakadu7103_License.pdf" Hash="b116a316e1e432498b839c2f877b51f90f36ab9c" />
@@ -117916,7 +117917,9 @@
     <File Name="Engine/Source/ThirdParty/Licenses/gloo_597accf.LICENSE" Hash="fca305fab233d07a61912656a6a82de4dedc22f6" />
     <File Name="Engine/Source/ThirdParty/Licenses/go-ios_vv1.0.204 (ed10c889-dee1-427f-afcd-bc17605b3ba3).license" Hash="b3875dd722b52a677ce454a8ffe0ea2512258f25" />
     <File Name="Engine/Source/ThirdParty/Licenses/golang.org_x_oauth2_v0.35.0.license" Hash="f3b3fa54a2bcba8c489233b4091b4897d2d12492" />
+    <File Name="Engine/Source/ThirdParty/Licenses/golang.org_x_sync_v0.20.0.license" Hash="331156797049922cd367ae0d81fbddd24612383a" />
     <File Name="Engine/Source/ThirdParty/Licenses/golang.org_x_sys_v0.41.0.license" Hash="b877b558b267036a9daf34481b1ebe13e6139045" />
+    <File Name="Engine/Source/ThirdParty/Licenses/golang.org_x_time_v0.15.0.license" Hash="3eafea9b4f4395b0e517e6a268320452e881462c" />
     <File Name="Engine/Source/ThirdParty/Licenses/google glog_v0.6.0.license" Hash="7de5d3c10a1a20c4f768267ab92533136914f791" />
     <File Name="Engine/Source/ThirdParty/Licenses/google-nsync_v1.26.0.license" Hash="456adfbdb4d7a06fd478dcec817aeb3beee68dfa" />
     <File Name="Engine/Source/ThirdParty/Licenses/google_XNNPACK.license" Hash="3c02e58c1cf1459285c950fbe8e596bd4511b11e" />
@@ -152844,6 +152847,7 @@
     <Blob Hash="33106abe30629b3854cc214ddf857effb633d2b4" Size="1891" PackHash="3d60068d7819e7daaa35048f78eb004a5729e40e" PackOffset="2000620" />
     <Blob Hash="3310d5952f2c4e2bdb56860cb9b1ed8ddfe14a7a" Size="7227" PackHash="46fa19c9b4f5ab51c074c0eb372683e615c81fad" PackOffset="416708" />
     <Blob Hash="3310eee00ebfcd30c0472655b0c9a7c25575fb17" Size="3743" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="635146" />
+    <Blob Hash="331156797049922cd367ae0d81fbddd24612383a" Size="1707" PackHash="d7fad26f13c771b0ec711649528290e470451c23" PackOffset="154770" />
     <Blob Hash="3311fc35f131a12e89e751d1a1ff7f8e68d45012" Size="1312" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="1773326" />
     <Blob Hash="3312531f4e312031a86334cae73788961d6d95ba" Size="13144043" PackHash="ee1c5aeeea0e567f5a3057a86dbad42a8da95538" PackOffset="8" />
     <Blob Hash="331265ce080016d45ab9c2cb7cd9bfa68e604b63" Size="9108" PackHash="3fec5a782d6306669fffb0f0e1705a3e77719bd5" PackOffset="741682" />
@@ -156799,6 +156803,7 @@
     <Blob Hash="3eacc2416a32057924a07c4f202a5fc213c52172" Size="12753" PackHash="d23227811e8b6cc56e6ee15a88072849b37be877" PackOffset="19232" />
     <Blob Hash="3eadf0320cb22bc0d246c29fac9f2312c6c3e5c7" Size="818134" PackHash="b2d1f8ff61d7aa8277f36d1a0d7f91eb2dcdb447" PackOffset="8" />
     <Blob Hash="3eaecfee68c8dae34cf37eb1e94e198187b9df32" Size="7712" PackHash="62687621740d10a5fa5b52e6b54868f1d27620b4" PackOffset="1017152" />
+    <Blob Hash="3eafea9b4f4395b0e517e6a268320452e881462c" Size="1707" PackHash="d7fad26f13c771b0ec711649528290e470451c23" PackOffset="156477" />
     <Blob Hash="3eb032c82fc71bdaff4de70cb75f288db9e1dd9b" Size="1360" PackHash="d2e3e0397a400e6f7833c39a5c033fe92556f0b9" PackOffset="1961417" />
     <Blob Hash="3eb071bced6bd8fb369a262152c112f561d86202" Size="25936" PackHash="1f24a33a2bccbd9ecaa5f02c70b10cf116a76c48" PackOffset="1528863" />
     <Blob Hash="3eb0746a7a2d72bed3805744f64903eb8e1f51b2" Size="24121" PackHash="081df0ab805e0b90619771ac2dcc2f3f21a43165" PackOffset="8" />
@@ -174260,6 +174265,7 @@
     <Blob Hash="70f68fc7e39f06d5e14bcd24b7b6ab92b52bd7a5" Size="15006" PackHash="deb800a15686ffdef079cc630d451d2618b7f810" PackOffset="18983" />
     <Blob Hash="70f6a68b42695d1bfa55acb63d8d3351352b2aac" Size="6301" PackHash="faee230adf661877d417f141eff3d9e251b65f6e" PackOffset="2081352" />
     <Blob Hash="70f6d6d8a31de70da7ee55a0aab7422bdae23e9d" Size="434" PackHash="e7514c72d31ba8ec7315df29ad4261663567312c" PackOffset="1295631" />
+    <Blob Hash="70f82eba8edebbbc6f51edadbfe9e842f7d9066c" Size="12520" PackHash="d7fad26f13c771b0ec711649528290e470451c23" PackOffset="142250" />
     <Blob Hash="70f8561a8129cdc9bf85f63dfcd6385e8e1c0ff1" Size="17160" PackHash="9140df1f40531949ed83cac5344737ec6d6b6c20" PackOffset="1023824" />
     <Blob Hash="70f9a91e8397f858632f0ca2389ad1385751446f" Size="12440" PackHash="52c86fd0590629f6a2fd5f27771c3768718f1c71" PackOffset="407517" />
     <Blob Hash="70f9c0833573731519af95d4ac2032f29c3daf38" Size="16136" PackHash="bded19febb5a15857f4aaf95f14a5170cf6d4557" PackOffset="1759929" />
