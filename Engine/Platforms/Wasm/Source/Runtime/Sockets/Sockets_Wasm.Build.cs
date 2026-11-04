@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P5.3): no socket subsystem in the browser (Private/SocketSubsystemWasm.cpp).
+// No socket subsystem in the browser (Private/SocketSubsystemWasm.cpp).
 
 using UnrealBuildTool;
 

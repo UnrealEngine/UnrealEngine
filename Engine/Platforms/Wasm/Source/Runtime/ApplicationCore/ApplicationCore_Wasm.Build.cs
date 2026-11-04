@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P3.1): ApplicationCore for Wasm.
+// ApplicationCore for Wasm.
 
 using UnrealBuildTool;
 
