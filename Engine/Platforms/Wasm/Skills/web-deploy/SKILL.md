@@ -71,7 +71,8 @@ python Engine\Platforms\Wasm\Build\Tools\web\webrun.py run --stage <out>\Wasm --
 
 Pass when `result.json` says `ready: true` and the console has no `UE_RUN ERROR`. A project fixture adds input steps
 (`"page": ["--input-anchor", "READY", "--input", "1:click=960,540;2.5:down=KeyW;5:up=KeyW;5.6:key=Space;6:shot=jump"]`).
-Force a tier with `--query tier=desktop` or `tier=mobile`. Problems: `Docs/Troubleshooting.md`, then `Docs/Debugging.md`.
+Ask for a tier with `--query tier=desktop` or `tier=mobile` (`tier=desktop` still runs the mobile tier on a GPU without
+`subgroups`, `clip-distances` and `texture-formats-tier2`). Problems: `Docs/Troubleshooting.md`, then `Docs/Debugging.md`.
 
 ## 5. Make it small (when size matters)
 

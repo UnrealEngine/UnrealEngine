@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UAT for Wasm. Stages the game's .js and .wasm and the page template, cooks for
-// the "Wasm" target platform, paks and IoStore with Zlib (no Oodle at run time, D8) and writes wasm-manifest.json: every
-// staged data file the page mounts read-only through WasmFS's fetch backend (WasmStartup.cpp). No devices, no deploy and
-// no run: Build/Tools/web/serve.py and run_page.py serve and drive the staged folder.
+// UAT for Wasm. Stages the game's .js and .wasm and the page template, cooks for the "Wasm" target platform, paks and
+// IoStore with the packaging settings' compression (Oodle by default; the web decodes Oodle) and writes wasm-manifest.json:
+// every staged data file the page mounts read-only through WasmFS's fetch backend (WasmStartup.cpp). -run serves the stage
+// with Build/Tools/web/serve.py and opens it in a browser (RunClient), -package adds serve.py launchers to the archive, and
+// -deploy plans an upload with Build/Tools/deploy/deploy.py (-WasmHost=).
 
 using System;
 using System.Buffers;
@@ -400,13 +401,13 @@ public class WasmPlatform : Platform
 		{
 			ServeArgs += " --exit-after-session 10";
 		}
-		// -WasmNet=<profile> shapes the responses (serve.py --net: none, 300mbit, 50mbit, 10mbit or <mbit>:<rtt ms>)
+		// -WasmNet=<profile> shapes the responses (serve.py --net: none, 300mbit, 50mbit, 10mbit, <mbit>:<rtt ms> or <mbit>/<rtt ms>)
 		string Net = ParseParamValue(Args, "WasmNet");
 		if (!String.IsNullOrWhiteSpace(Net))
 		{
-			if (!System.Text.RegularExpressions.Regex.IsMatch(Net, "^[A-Za-z0-9.:]+$"))
+			if (!System.Text.RegularExpressions.Regex.IsMatch(Net, "^[A-Za-z0-9.:/]+$"))
 			{
-				throw new AutomationException("Wasm: -WasmNet={0} is not a profile (none, 300mbit, 50mbit, 10mbit or <mbit>:<rtt ms>)", Net);
+				throw new AutomationException("Wasm: -WasmNet={0} is not a profile (none, 300mbit, 50mbit, 10mbit, <mbit>:<rtt ms> or <mbit>/<rtt ms>)", Net);
 			}
 			ServeArgs += " --net " + Net;
 		}
@@ -1025,7 +1026,7 @@ public class WasmPlatform : Platform
 	}
 
 	/// <summary>A <name>.br sibling of each staged file that Brotli shrinks below 90 %, served with
-	/// Content-Encoding: br to requests without a Range (the page's whole-file loads; Tools/Web/serve.py)</summary>
+	/// Content-Encoding: br to requests without a Range (the page's whole-file loads; Build/Tools/web/serve.py)</summary>
 	static void WriteBrotliSiblings(DirectoryReference StageDirectory, bool bRelease, int Quality)
 	{
 		DateTime Started = DateTime.UtcNow;
@@ -1128,7 +1129,7 @@ public class WasmPlatform : Platform
 
 	static void LogServeHint()
 	{
-		Logger.LogInformation("Wasm: serve the staged folder with Tools/Web/serve.py (COOP/COEP) and open index.html");
+		Logger.LogInformation("Wasm: serve the staged folder with Engine/Platforms/Wasm/Build/Tools/web/serve.py (COOP/COEP) and open index.html");
 	}
 
 	public override List<string> GetDebugFileExtensions()

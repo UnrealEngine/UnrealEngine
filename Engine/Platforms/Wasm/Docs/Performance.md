@@ -9,7 +9,7 @@
 
 Cook the desktop tier with **Target desktop tier** (`bTargetDesktopTier=True`); one cook serves both, and `wasm-tiers.json`
 tells the page. The pick: `?tier=desktop|mobile` in the link, then a game's own saved choice
-(`localStorage ue.<project>.renderer`), then the GPU check. The mobile tier's first start is Low on slow GPUs and High on fast
+(`localStorage ue.<project>.renderer`), then the GPU check. Neither forces the desktop tier: the page keeps the mobile tier on a stage cooked without the desktop tier or a GPU without `subgroups`, `clip-distances` and `texture-formats-tier2`. The mobile tier's first start is Low on slow GPUs and High on fast
 ones; a game menu's choice stands afterwards.
 
 ## Frame pacing
