@@ -12,8 +12,6 @@ public class VerseCLR : ModuleRules
 		PublicIncludePathModuleNames.Add("Launch");
 
 		PrivateDependencyModuleNames.AddRange(new string[]{
-			"VerseProgramHostServices",
-
 			"ApplicationCore",
 			"Core",
 			"CoreUObject",

@@ -114,7 +114,7 @@ uLang::CUTF8String VerseFunctionTriggerMessage(const CmdRunner::FunctionToCall& 
     ResultStringBuilder.AppendFormat("Running: %s", CreateBeautifiedString(Function).AsCString());
     if (Function.Doc.IsFilled())
     {
-        ResultStringBuilder.AppendFormat(Function.Doc.AsCString());
+        ResultStringBuilder.Append(Function.Doc);
     }
 
     return ResultStringBuilder.ToStringView();
@@ -384,7 +384,7 @@ ExecuteFunctionResult ExecuteFunctionCommand::InvokeFunctionWithContentScope(TSh
                                          Path.AsCString(),
                                          VerseFunction.Name.AsCString(),
                                          VerseFunction.PackageName.AsCString());
-        ResultStringBuilder.AppendFormat("Available packages are:");
+        ResultStringBuilder.Append("Available packages are:");
         for (uint32 Index = 0; Index < Verse::GlobalProgram->NumPackages(); ++Index)
         {
             ResultStringBuilder.AppendFormat(" %s", *Verse::GlobalProgram->GetPackageName(Index).AsString());
@@ -406,7 +406,7 @@ ExecuteFunctionResult ExecuteFunctionCommand::InvokeFunctionWithContentScope(TSh
     {
         ResultStringBuilder.AppendFormat(
             "Skip a function: could not find function %s in %s\n", DecoratedString.AsCString(), Path.AsCString());
-        ResultStringBuilder.AppendFormat("Available definitions are:");
+        ResultStringBuilder.Append("Available definitions are:");
         for (uint32 Index = 0; Index < Package->NumDefinitions(); ++Index)
         {
             ResultStringBuilder.AppendFormat(" %s", *Package->GetDefinitionName(Index).AsString());

@@ -31,6 +31,7 @@ public class VerseCLRTarget : TargetRules
 		// Currently this module is not linking against the engine, so we'll compile out references from Core to the rest of the engine
 		bCompileAgainstEngine = false;
 		bCompileAgainstCoreUObject = true;
+		bCompileChaosVisualDebuggerSupport = false;
 
 		// This module has no exports, so no need to verify that a .lib and .exp file was emitted by the linker.
 		bHasExports = false;

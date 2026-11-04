@@ -20,7 +20,6 @@
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Common/Text/StringUtils.h"
-#include "uLang/HostServices/CoreHelpers.h" // for DefaultAssertHandler()
 #include "uLang/SemanticAnalyzer/SemanticAnalyzerPass.h"
 #include "uLang/Semantics/AstPrinter.h"
 #include "uLang/Syntax/VstNode.h"
@@ -329,7 +328,9 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 
 AUTORTFM_DISABLE int GuardedMain(int argc, char* argv[])
 {
+#if WITH_EDITORONLY_DATA
     GIsEditor = true;
+#endif
     CmdRunner::RunResult Result = CmdRunner::RunResult::Ok;
 
     // Only log fatal commands from LogAssetRegistry (otherwise stdout gets a little spammed)
@@ -377,7 +378,15 @@ AUTORTFM_DISABLE int GuardedMain(int argc, char* argv[])
     RequestEngineExit(TEXT("VerseCLR completed."));
     FEngineLoop::AppExit();
 
-    return int(Result);
+    const int ExitCode = int(Result);
+    if (FParse::Param(FCommandLine::Get(), TEXT("PrintExitCode")))
+    {
+        // For launchers that don't report the program's exit code.
+        fflush(stderr);
+        printf("\nVerseCLR exited with code %d\n", ExitCode);
+        fflush(stdout);
+    }
+    return ExitCode;
 }
 
 // Filter to print the AST.

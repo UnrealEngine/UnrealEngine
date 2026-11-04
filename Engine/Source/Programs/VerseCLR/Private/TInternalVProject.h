@@ -3,7 +3,7 @@
 
 #include "Misc/Paths.h"
 #include "uLang/Common/Text/UTF8String.h"
-#include "uLang/HostServices/FileSystem.h"
+#include "uLang/SourceProject/IFileSystem.h"
 #include "uLang/SourceProject/SourceDataProject.h"
 #include "uLang/SourceProject/SourceFileProject.h"
 #include "uLang/SourceProject/SourceProject.h"
@@ -30,7 +30,7 @@ public:
     }
 
     void AddSnippetToProject(const uLang::TSRef<uLang::CSourceProject>& Project,
-                             const uLang::TSRef<uLang::CFileSystem>& FileSystem)
+                             const uLang::TSRef<uLang::IFileSystem>& FileSystem)
     {
         if (_VerseFilePath.IsFilled())
         {

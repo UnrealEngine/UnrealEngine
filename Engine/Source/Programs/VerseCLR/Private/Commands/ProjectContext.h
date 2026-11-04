@@ -6,7 +6,8 @@
 #include "AutoRTFM/Defines.h"
 #include "uLang/Common/Text/UTF8String.h"
 
-#include "uLang/HostServices/FileSystem.h"
+#include "HAL/FileManager.h"
+#include "SolFileSystemBroker.h"
 #include "uLang/Toolchain/ModularFeatureManager.h"
 #include "uLang/SourceProject/SourceProjectWriter.h"
 
@@ -87,6 +88,14 @@ private:
         }
     }
 
+    // The compiler needs absolute package directories. Where BaseDir() is empty (consoles) the path stays relative, so the
+    // platform file manager maps it onto its mount (host:/ or rom:/) instead.
+    static FString VniVerseDirectory(const FString& VerseDirectoryPath)
+    {
+        FString Directory = FPaths::ConvertRelativePathToFull(VerseDirectoryPath);
+        return FPaths::IsRelative(Directory) ? IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*Directory) : Directory;
+    }
+
     void InjectVNIPackagesIntoProject(uLang::TSRef<uLang::CSourceProject> Project)
     {
         // Query all VNI packages from VerseNativeModule and insert them into the source project
@@ -99,8 +108,7 @@ private:
                 ._Name = FULangConversionUtils::FStringToULangStr(Verse::FPackageName::GetVersePackageNameForVni(
                     VNIPackageDesc->Name.MountPointName, VNIPackageDesc->Name.CppModuleName)),
                 ._PublicName = "",
-                ._DirPath = FULangConversionUtils::FStringToULangStr(
-                    FPaths::ConvertRelativePathToFull(VNIPackageDesc->VerseDirectoryPath)),
+                ._DirPath = FULangConversionUtils::FStringToULangStr(VniVerseDirectory(VNIPackageDesc->VerseDirectoryPath)),
                 ._FilePaths = {},
                 ._Settings =
                     {
@@ -140,7 +148,7 @@ private:
     }
 
 private:
-    uLang::TSRef<uLang::CFileSystem> _FileSystem = uLang::TSRef<uLang::CFileSystem>::New();
+    uLang::TSRef<uLang::IFileSystem> _FileSystem = uLang::TSRef<FSolFileSystemBroker>::New();
     uLang::TModularFeatureRegHandle<CVerseScriptVstFilter> _VstFilterHandler;
     CProgramBuilder _ProgramBuilder;
 

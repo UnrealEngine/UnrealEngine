@@ -18,12 +18,22 @@ struct AUTORTFM_DISABLE OpenCommandContext : public ProjectCommandContext
     static uLang::CUTF8String MakePathRelativeToCwd(const uLang::CUTF8String& Path)
     {
         static FString EnginePath = FPaths::LaunchDir();
-        if (!Path.IsEmpty())
+        if (Path.IsEmpty() || IsMountPath(Path))
         {
-            return FULangConversionUtils::FStringToULangStr(
-                FPaths::ConvertRelativePathToFull(EnginePath, FULangConversionUtils::ULangStrToFString(Path)));
+            return Path;
         }
-        return Path;
+        // Relative paths are resolved against the launch directory; absolute ones are normalized, as before.
+        return FULangConversionUtils::FStringToULangStr(
+            FPaths::ConvertRelativePathToFull(EnginePath, FULangConversionUtils::ULangStrToFString(Path)));
+    }
+
+    // host:/... or rom:/... on a platform mount: already absolute there, and FPaths would treat it as relative and
+    // prefix it. A drive letter (D:/...) is not a mount.
+    static bool IsMountPath(const uLang::CUTF8String& Path)
+    {
+        const FString PathString = FULangConversionUtils::ULangStrToFString(Path);
+        int32 Colon;
+        return PathString.FindChar(TEXT(':'), Colon) && Colon > 1 && PathString.Mid(Colon + 1).StartsWith(TEXT("/"));
     }
 
     uLang::CUTF8String _Path;
