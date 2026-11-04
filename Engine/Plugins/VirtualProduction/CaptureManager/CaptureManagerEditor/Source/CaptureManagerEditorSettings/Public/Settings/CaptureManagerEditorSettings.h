@@ -63,8 +63,9 @@ public:
 
 	/** Set the Import Directory in Capture Manager Editor Settings.
 	* Must be a valid UE package path not in a read-only content root
-	* (e.g. /Engine, /Script, /Temp). Plugin content roots and UEFN
-	* roots such as /VerseDevices are accepted. */
+	* (e.g. /Engine, /Script, /Temp). Plugin content roots are accepted.
+	* A path under a root that can't take new assets, such as /Game in UEFN,
+	* is moved onto the project's root when it's used (see GetVerifiedImportDirectory). */
 	UFUNCTION(BlueprintCallable, Category = "Capture Manager|Settings", meta = (DisplayName = "Set Import Directory",
 		ToolTip = "Sets the Content Browser location where imported assets will be created. Must be within the project's Content folder (e.g. /Game/CaptureManager/Imports)."))
 	UE_API void SetImportDirectory(const FDirectoryPath& InImportDirectory);
@@ -187,7 +188,11 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Templates")
 	FText GlobalTokens;
 
-	/** Returns verified import directory. Avoid accessing Import Directory property directly. */
+	/**
+	 * Returns verified import directory. Avoid accessing Import Directory property directly.
+	 * A path under a content root that can't take new assets (e.g. /Game in UEFN) is moved onto the project's root.
+	 * The moved path is stored in Import Directory, so the next SaveConfig saves it.
+	 */
 	UE_API FString GetVerifiedImportDirectory();
 
 #if WITH_EDITOR
@@ -257,9 +262,6 @@ private:
 
 	/** Interval of the timer to check for connection validity. */
 	static constexpr float CheckConnectionIntervalSeconds = 1.0f;
-
-	/** Cached base of the import directory. The base directory differs when used in UE or UEFN */
-	FString CachedBaseImportDirectory;
 
 	/** Flag when properties are being set programmatically */
 	bool bInProgrammaticSetter = false;

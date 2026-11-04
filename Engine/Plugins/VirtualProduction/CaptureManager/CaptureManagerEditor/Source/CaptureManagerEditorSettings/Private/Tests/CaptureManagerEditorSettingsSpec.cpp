@@ -4,11 +4,13 @@
 #include "Settings/CaptureManagerEditorSettings.h"
 #include "Tests/AutomationCommon.h"
 #include "Modules/ModuleManager.h"
-#include "ContentBrowserModule.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "CaptureManagerEncoderConfig.h"
+#include "EditorAssetLibrary.h"
+#include "IAssetTools.h"
 #include "Framework/Docking/TabManager.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 
 BEGIN_DEFINE_SPEC(
@@ -23,6 +25,11 @@ FDirectoryPath OriginalMediaPath;
 FString OriginalCaptureDataAssetName;
 FString OriginalCustomVideoCommandArguments;
 int32 OriginalMaxConcurrentIngests = 0;
+FString OriginalProjectRootAssetDirectory;
+
+// Stands in for a UEFN project root. It isn't mounted, which the base directory doesn't need.
+static constexpr const TCHAR* TestProjectRoot = TEXT("CaptureManagerSettingsSpecProject");
+const FName TestPermissionOwner = TEXT("CaptureManagerEditorSettingsSpec");
 
 // RaiseScriptError only reports from inside a script frame, which a direct C++ call doesn't have.
 FString SaveSettingsAndCaptureErrors()
@@ -550,6 +557,108 @@ void FCaptureManagerEditorSettingsSpec::Define()
 
 				TestSettings->ReloadConfig();
 				TestEqual(TEXT("Capture Data asset name is not saved"), TestSettings->CaptureDataAssetName, SavedName);
+			});
+		});
+
+		// UEFN sets the project root asset directory to the open project's root plugin; UE leaves it at Game.
+		Describe("GetVerifiedImportDirectory", [this]
+		{
+			BeforeEach([this]
+			{
+				OriginalProjectRootAssetDirectory = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+				UEditorAssetLibrary::OverrideProjectRootAssetDirectory(TestProjectRoot);
+			});
+
+			AfterEach([this]
+			{
+				UEditorAssetLibrary::OverrideProjectRootAssetDirectory(OriginalProjectRootAssetDirectory);
+				IAssetTools::Get().GetWritableFolderPermissionList()->UnregisterOwner(TestPermissionOwner);
+			});
+
+			It("should default to the project root", [this]
+			{
+				TestSettings->ImportDirectory.Path.Empty();
+
+				TestEqual(TEXT("Import Directory"), TestSettings->GetVerifiedImportDirectory(),
+					FString::Printf(TEXT("/%s/CaptureManager/Imports/{device}/{slate}_{take}"), TestProjectRoot));
+			});
+
+			It("should keep a path under a root that can take new assets", [this]
+			{
+				IAssetTools::Get().GetWritableFolderPermissionList()->AddAllowListItem(TestPermissionOwner, TEXT("/Game"));
+				TestSettings->ImportDirectory.Path = TEXT("/Game/CaptureManager/Custom");
+
+				TestEqual(TEXT("Import Directory"), TestSettings->GetVerifiedImportDirectory(), FString(TEXT("/Game/CaptureManager/Custom")));
+			});
+
+			It("should move a path under a root that can't take new assets onto the project root", [this]
+			{
+				IAssetTools::Get().GetWritableFolderPermissionList()->AddDenyListItem(TestPermissionOwner, TEXT("/Game"));
+				TestSettings->ImportDirectory.Path = TEXT("/Game/CaptureManager/Custom");
+
+				TestEqual(TEXT("Import Directory"), TestSettings->GetVerifiedImportDirectory(),
+					FString::Printf(TEXT("/%s/CaptureManager/Custom"), TestProjectRoot));
+			});
+
+			It("should not treat a root as writable because a folder under it is", [this]
+			{
+				IAssetTools::Get().GetWritableFolderPermissionList()->AddAllowListItem(TestPermissionOwner, TEXT("/Game/CaptureManagerSettingsSpecWritable"));
+				TestSettings->ImportDirectory.Path = TEXT("/Game/CaptureManager/Custom");
+
+				TestEqual(TEXT("Import Directory"), TestSettings->GetVerifiedImportDirectory(),
+					FString::Printf(TEXT("/%s/CaptureManager/Custom"), TestProjectRoot));
+			});
+
+			// As when the path was saved with another UEFN project open.
+			It("should move a path under a root that isn't mounted onto the project root", [this]
+			{
+				TestSettings->ImportDirectory.Path = TEXT("/CaptureManagerSettingsSpecNotMounted/CaptureManager/Custom");
+
+				TestEqual(TEXT("Import Directory"), TestSettings->GetVerifiedImportDirectory(),
+					FString::Printf(TEXT("/%s/CaptureManager/Custom"), TestProjectRoot));
+			});
+
+			It("should keep a path under the project root", [this]
+			{
+				const FString ProjectPath = FString::Printf(TEXT("/%s/CaptureManager/Custom"), TestProjectRoot);
+				TestSettings->ImportDirectory.Path = ProjectPath;
+
+				TestEqual(TEXT("Import Directory"), TestSettings->GetVerifiedImportDirectory(), ProjectPath);
+			});
+
+			It("should move a bare content root onto the project root", [this]
+			{
+				IAssetTools::Get().GetWritableFolderPermissionList()->AddDenyListItem(TestPermissionOwner, TEXT("/Game"));
+				TestSettings->ImportDirectory.Path = TEXT("/Game");
+
+				TestEqual(TEXT("Import Directory"), TestSettings->GetVerifiedImportDirectory(), FString::Printf(TEXT("/%s"), TestProjectRoot));
+			});
+
+			// The ingest resolves the template tokens from the returned path.
+			It("should keep template tokens when moving a path", [this]
+			{
+				IAssetTools::Get().GetWritableFolderPermissionList()->AddDenyListItem(TestPermissionOwner, TEXT("/Game"));
+				TestSettings->ImportDirectory.Path = TEXT("/Game/CaptureManager/Imports/{device}/{slate}_{take}");
+
+				TestEqual(TEXT("Import Directory"), TestSettings->GetVerifiedImportDirectory(),
+					FString::Printf(TEXT("/%s/CaptureManager/Imports/{device}/{slate}_{take}"), TestProjectRoot));
+			});
+
+			It("should store the moved path in Import Directory", [this]
+			{
+				IAssetTools::Get().GetWritableFolderPermissionList()->AddDenyListItem(TestPermissionOwner, TEXT("/Game"));
+				TestSettings->ImportDirectory.Path = TEXT("/Game/CaptureManager/Custom");
+
+				const FString Verified = TestSettings->GetVerifiedImportDirectory();
+
+				TestEqual(TEXT("Import Directory property"), TestSettings->ImportDirectory.Path, Verified);
+			});
+
+			It("should leave a path that isn't a package path unchanged", [this]
+			{
+				TestSettings->ImportDirectory.Path = TEXT("C:/CaptureManager/Custom");
+
+				TestEqual(TEXT("Import Directory"), TestSettings->GetVerifiedImportDirectory(), FString(TEXT("C:/CaptureManager/Custom")));
 			});
 		});
 

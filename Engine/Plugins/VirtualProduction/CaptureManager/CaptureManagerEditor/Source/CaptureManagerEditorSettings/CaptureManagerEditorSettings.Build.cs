@@ -20,11 +20,11 @@ public class CaptureManagerEditorSettings : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"AssetTools",
 			"DeveloperSettings",
 			"CaptureDataConverter",
 			"CaptureManagerStyle",
-			"ContentBrowser",
-			"ContentBrowserData",
+			"EditorScriptingUtilities",
 			"LiveLinkHubCaptureMessaging",
 			"LiveLinkHubExportServer",
 			"LiveLinkHubMessaging",

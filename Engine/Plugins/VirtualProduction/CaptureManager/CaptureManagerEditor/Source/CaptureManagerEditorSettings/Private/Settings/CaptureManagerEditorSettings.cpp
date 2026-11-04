@@ -5,11 +5,12 @@
 #include "CaptureManagerEncoderConfig.h"
 #include "CaptureManagerEncoderNamingTokens.h"
 #include "Misc/Paths.h"
+#include "Misc/PackageName.h"
 
 #include "Editor.h"
-#include "ContentBrowserModule.h"
-#include "ContentBrowserItemPath.h"
-#include "IContentBrowserSingleton.h"
+#include "EditorAssetLibrary.h"
+#include "IAssetTools.h"
+#include "ToolMenus.h"
 
 #include "LiveLinkHubExportServerModule.h"
 #include "Features/IModularFeatures.h"
@@ -50,6 +51,29 @@ enum class ServerLaunchState
 	FAILURE,
 	ALREADY_RUNNING
 };
+
+/** Splits "/Root/Some/Path" into "/Root" and "/Some/Path". */
+void SplitContentRoot(const FString& InPath, FString& OutContentRoot, FString& OutRemainder)
+{
+	const int32 SecondSlashIndex = InPath.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 1);
+	if (SecondSlashIndex == INDEX_NONE)
+	{
+		OutContentRoot = InPath;
+		OutRemainder.Reset();
+	}
+	else
+	{
+		OutContentRoot = InPath.Left(SecondSlashIndex);
+		OutRemainder = InPath.Mid(SecondSlashIndex);
+	}
+}
+
+/** Whether new assets can be created anywhere under InContentRoot (e.g. "/Game"), not just in some folder under it. */
+bool CanCreateAssetsUnderContentRoot(const FString& InContentRoot)
+{
+	return FPackageName::MountPointExists(InContentRoot + TEXT("/"))
+		&& IAssetTools::Get().GetWritableFolderPermissionList()->PassesStartsWithFilter(InContentRoot, /*bAllowParentPaths*/ false);
+}
 }
 
 void DisplayNotification(UE::CaptureManager::Private::ServerLaunchState InState)
@@ -374,10 +398,8 @@ bool UCaptureManagerEditorSettings::ValidateImportDirectory(const FString& InPat
 		return false;
 	}
 
-	// Note: This list covers the common read-only roots in both UE and UEFN.
-	// In UEFN, /Game is also read-only (the UEFN writable root is /VerseDevices), but we
-	// cannot detect the environment here without a dependency on GetBaseImportDirectory().
-	// Callers in UEFN contexts should ensure they use appropriate paths.
+	// Note: This list covers the common read-only roots in both UE and UEFN. Other roots that can't
+	// take new assets, such as /Game in UEFN, are moved onto the project's root by GetVerifiedImportDirectory.
 	if (ContentRoot.StartsWith(TEXT("/Engine")) ||
 		ContentRoot.StartsWith(TEXT("/Script")) ||
 		ContentRoot.StartsWith(TEXT("/Temp")))
@@ -394,18 +416,29 @@ bool UCaptureManagerEditorSettings::ValidateImportDirectory(const FString& InPat
 
 FString UCaptureManagerEditorSettings::GetVerifiedImportDirectory()
 {
+	using namespace UE::CaptureManager::Private;
+
 	if (ImportDirectory.Path.IsEmpty())
 	{
 		ResetImportDirectory();
+		return ImportDirectory.Path;
 	}
-	else
+
+	// Not a package path, so there's no content root to check
+	if (!ImportDirectory.Path.StartsWith(TEXT("/")))
 	{
-		FString BaseImportDirectory = GetBaseImportDirectory();
-		if (BaseImportDirectory != CachedBaseImportDirectory)
-		{
-			ImportDirectory.Path.ReplaceInline(*CachedBaseImportDirectory, *BaseImportDirectory);
-			CachedBaseImportDirectory = MoveTemp(BaseImportDirectory);
-		}
+		return ImportDirectory.Path;
+	}
+
+	// A path whose content root can't take new assets, such as /Game in UEFN or the root of a previously opened
+	// UEFN project, is moved onto the current project's root. A path under any root that can take new assets is kept.
+	FString ContentRoot;
+	FString Remainder;
+	SplitContentRoot(ImportDirectory.Path, ContentRoot, Remainder);
+
+	if (!CanCreateAssetsUnderContentRoot(ContentRoot))
+	{
+		ImportDirectory.Path = GetBaseImportDirectory() + Remainder;
 	}
 
 	return ImportDirectory.Path;
@@ -431,18 +464,15 @@ void UCaptureManagerEditorSettings::PostEditChangeProperty(struct FPropertyChang
 
 FString UCaptureManagerEditorSettings::GetBaseImportDirectory() const
 {
-	static const FString DefaultRelativePath = TEXT("/Game/");
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-	// Default asset creation path is usually the root project folder
-	return ContentBrowserModule.Get().GetInitialPathToSaveAsset(FContentBrowserItemPath(DefaultRelativePath, EContentBrowserPathType::Internal)).GetInternalPathString();
+	// /Game in UE. In UEFN, the root of the open project, or /Game until one is opened.
+	return TEXT("/") + UEditorAssetLibrary::GetProjectRootAssetDirectory();
 }
 
 void UCaptureManagerEditorSettings::ResetImportDirectory()
 {
 	using namespace UE::CaptureManager;
 
-	CachedBaseImportDirectory = GetBaseImportDirectory();
-	ImportDirectory.Path = FPaths::Combine(CachedBaseImportDirectory, Private::DefaultImportDirectory);
+	ImportDirectory.Path = FPaths::Combine(GetBaseImportDirectory(), Private::DefaultImportDirectory);
 }
 
 void UCaptureManagerEditorSettings::InitializeValuesIfNotSet()
