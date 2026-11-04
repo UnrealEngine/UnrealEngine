@@ -25,7 +25,7 @@ sys.path.insert(0, HERE)
 import release_scan  # noqa: E402
 
 LATE = re.compile(r'/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$', re.I)
-PAGE = ('index.html', 'sw.js', 'wasm-loader.js', 'wasm-play.js', 'wasm-compat.js', 'wasm-harness.js', '_headers',
+PAGE = ('index.html', 'sw.js', 'wasm-loader.js', 'wasm-play.js', 'wasm-compat.js', 'wasm-harness.js', 'wasm-prewarm.js', '_headers',
         'wasm-manifest.json', 'wasm-cache.json', 'UECommandLine.txt')
 
 

@@ -87,7 +87,8 @@
       return `
         importJs${object}__deps: ['emwgpuCreate${object}'],
         importJs${object}: (obj, parentPtr = 0) => {
-          var ptr = _emwgpuCreate${object}(parentPtr);
+          // UE 5.9 change: the parent pointer as a pointer argument (a BigInt on wasm64, where a plain number throws)
+          var ptr = _emwgpuCreate${object}(${gpu.passAsPointer('parentPtr')});
           WebGPU.Internals.jsObjects[ptr] = obj;
           return ptr;
         },
@@ -168,7 +169,8 @@ var LibraryWebGPU = {
     importJsBuffer: (buffer, parentPtr = 0) => {
       // At the moment, we do not allow importing pending buffers.
       assert(buffer.mapState === "unmapped");
-      var bufferPtr = _emwgpuImportBuffer(parentPtr);
+      // UE 5.9 change: the parent pointer as a pointer argument (a BigInt on wasm64)
+      var bufferPtr = _emwgpuImportBuffer({{{ gpu.passAsPointer('parentPtr') }}});
       WebGPU.Internals.jsObjectInsert(bufferPtr, buffer);
       return bufferPtr;
     },
@@ -178,8 +180,10 @@ var LibraryWebGPU = {
     {{{ gpu.makeImportJsObject('ComputePipeline') }}}
     importJsDevice__deps: ['emwgpuCreateDevice', 'emwgpuCreateQueue'],
     importJsDevice: (device, parentPtr = 0) => {
-      var queuePtr = _emwgpuCreateQueue(parentPtr);
-      var devicePtr = _emwgpuCreateDevice(parentPtr, queuePtr);
+      // UE 5.9 change: the parent pointer as a pointer argument (a BigInt on wasm64, where a plain number throws, so a
+      // page-made device given in Module.preinitializedWebGPUDevice could not be imported)
+      var queuePtr = _emwgpuCreateQueue({{{ gpu.passAsPointer('parentPtr') }}});
+      var devicePtr = _emwgpuCreateDevice({{{ gpu.passAsPointer('parentPtr') }}}, {{{ gpu.passAsPointer('queuePtr') }}});
       WebGPU.Internals.jsObjectInsert(queuePtr, device.queue);
       WebGPU.Internals.jsObjectInsert(devicePtr, device);
       return devicePtr;
