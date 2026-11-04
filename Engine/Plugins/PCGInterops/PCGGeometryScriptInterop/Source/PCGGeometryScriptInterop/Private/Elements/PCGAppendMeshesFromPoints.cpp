@@ -228,7 +228,11 @@ bool FPCGAppendMeshesFromPointsElement::ExecuteInternal(FPCGContext* InContext) 
 
 	// Temporary Dynamic Mesh object to be able to use extractor functions for Skeletal Meshes that only have a UDynamicMesh version
 	UDynamicMesh* TempDynMesh = FPCGContext::NewObject_AnyThread<UDynamicMesh>(InContext);
+#if !NO_LOGGING
 	UGeometryScriptDebug* Debug = FPCGContext::NewObject_AnyThread<UGeometryScriptDebug>(InContext);
+#else
+	UGeometryScriptDebug* Debug = nullptr;
+#endif // !NO_LOGGING
 
 	auto ConvertStaticMesh = [Settings, &MeshToDynMesh, InContext, &OutDynMeshData, &TempDynMesh, Debug](const TSoftObjectPtr<UObject>& InMesh) -> bool
 	{
@@ -253,7 +257,9 @@ bool FPCGAppendMeshesFromPointsElement::ExecuteInternal(FPCGContext* InContext) 
 		if (Outcome != EGeometryScriptOutcomePins::Success)
 		{
 			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ObjectToDynamicMeshFailed", "Object to Dynamic mesh failed for object {0}. Either it is not a supported type (StaticMesh/SkeletalMesh) or there was a conversion issue."), FText::FromString(InMesh.ToString())));
+#if !NO_LOGGING
 			PCGGeometryHelpers::GeometryScriptDebugToPCGLog(InContext, Debug);
+#endif // !NO_LOGGING
 			return false;
 		}
 			

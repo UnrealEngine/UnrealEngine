@@ -465,7 +465,11 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 		}
 	}
 
+#if !NO_LOGGING
 	UGeometryScriptDebug* Debug = FPCGContext::NewObject_AnyThread<UGeometryScriptDebug>(Context);
+#else
+	UGeometryScriptDebug* Debug = nullptr;
+#endif // !NO_LOGGING
 
 #if WITH_EDITOR
 	FPCGDynamicTrackingHelper DynamicTracking;
@@ -496,7 +500,9 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 		TArray<UObject*> Candidates;
 
 		EGeometryScriptOutcomePins Outcome = EGeometryScriptOutcomePins::Failure;
+#if !NO_LOGGING
 		Debug->Messages.Reset();
+#endif // !NO_LOGGING
 
 		// Check if the UObject is a class of an actor. If so, find the all scene components
 		if (UClass* Class = Cast<UClass>(Object); Class && Class->IsChildOf<AActor>())
@@ -545,9 +551,11 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 				if (!bSuccess)
 				{
 					Outcome = EGeometryScriptOutcomePins::Failure;
+#if !NO_LOGGING
 					FGeometryScriptDebugMessage DebugMessage;
 					DebugMessage.Message = std::move(ErrorMessage);
 					Debug->Messages.Emplace(std::move(DebugMessage));
+#endif // !NO_LOGGING
 				}
 				else
 				{
@@ -604,7 +612,9 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 		if (Outcome != EGeometryScriptOutcomePins::Success)
 		{
 			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ObjectToDynamicMeshFailed", "Object to Dynamic mesh failed for object {0}. Either it is not a supported type (StaticMesh/SkeletalMesh/Actor/SceneComponent) or there was a conversion issue."), FText::FromString(Path.ToString())));
+#if !NO_LOGGING
 			PCGGeometryHelpers::GeometryScriptDebugToPCGLog(Context, Debug);
+#endif // !NO_LOGGING
 			if (bDynMeshAdded)
 			{
 				Context->DynamicMeshes.Last()->MarkAsGarbage();
@@ -642,7 +652,9 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 		}
 	}
 
+#if !NO_LOGGING
 	Debug->MarkAsGarbage();
+#endif // !NO_LOGGING
 
 	// Reserve arrays. Add one more entry for the starting indices to have the total number of items to process.
 	switch (Settings->SamplingMethod)

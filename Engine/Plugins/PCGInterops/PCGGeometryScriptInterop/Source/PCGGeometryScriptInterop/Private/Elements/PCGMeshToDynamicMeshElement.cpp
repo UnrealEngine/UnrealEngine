@@ -154,7 +154,11 @@ bool FPCGMeshToDynamicMeshElement::ExecuteInternal(FPCGContext* InContext) const
 	const FGeometryScriptMeshReadLOD MeshReadLOD{ Settings->RequestedLODType, Settings->RequestedLODIndex };
 	FGeometryScriptCopyMeshFromAssetOptions Options{};
 
+#if !NO_LOGGING
 	UGeometryScriptDebug* Debug = FPCGContext::NewObject_AnyThread<UGeometryScriptDebug>(InContext);
+#else
+	UGeometryScriptDebug* Debug = nullptr;
+#endif // !NO_LOGGING
 	EGeometryScriptOutcomePins Outcome = EGeometryScriptOutcomePins::Success;
 	
 	if (StaticMesh)
@@ -194,7 +198,9 @@ bool FPCGMeshToDynamicMeshElement::ExecuteInternal(FPCGContext* InContext) const
 	}
 	else
 	{
+#if !NO_LOGGING
 		PCGGeometryHelpers::GeometryScriptDebugToPCGLog(InContext, Debug);
+#endif // !NO_LOGGING
 	}
 
 	return true;

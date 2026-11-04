@@ -77,11 +77,11 @@ bool FPCGPrimitiveCrossSectionElement::ExecuteInternal(FPCGContext* Context) con
 	}
 
 	TArray<UDynamicMesh*> DynamicMeshes;
-#if WITH_EDITOR
+#if !NO_LOGGING
 	UGeometryScriptDebug* DynamicMeshDebug = FPCGContext::NewObject_AnyThread<UGeometryScriptDebug>(Context);
 #else
 	UGeometryScriptDebug* DynamicMeshDebug = nullptr;
-#endif // WITH_EDITOR
+#endif // !NO_LOGGING
 
 	// Collect all the primitives and append them to the dynamic mesh
 	for (const FPCGTaggedData& TaggedData : PrimitiveInputs)
@@ -275,10 +275,10 @@ bool FPCGPrimitiveCrossSectionElement::ExecuteInternal(FPCGContext* Context) con
 				bFoundErrors,
 				DynamicMeshDebug);
 
-#if WITH_EDITOR
+#if !NO_LOGGING
 			// At this point, we're done with GeometryScript for this iteration. Print errors if they occur.
 			PCGGeometryHelpers::GeometryScriptDebugToPCGLog(Context, DynamicMeshDebug);
-#endif // WITH_EDITOR
+#endif // !NO_LOGGING
 
 			if (NumLoops < 1 || PolyPaths.IsEmpty())
 			{
