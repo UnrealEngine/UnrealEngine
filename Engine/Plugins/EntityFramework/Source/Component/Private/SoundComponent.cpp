@@ -311,6 +311,54 @@ namespace verse
 		return InternalMetaSoundAssetPath.Get()->Get<USoundBase>();
 	}
 
+	void sound_component::GetParameters(TArray<FAudioParameter>& OutParameters) const
+	{
+		OutParameters.Reset();
+
+		// The presentation holds the values the sound plays. Under a client prediction window it has the predicted value,
+		// while the property can already hold the replicated one.
+		if (Presentation == EPresentation::Mass)
+		{
+			if (PublishedAudioFragments)
+			{
+				OutParameters = PublishedAudioFragments->Parameters.Parameters;
+				return;
+			}
+		}
+		else if (const UAudioComponent* PresentedAudioComponent = GetAudioComponent())
+		{
+			OutParameters = PresentedAudioComponent->DefaultParameters;
+			FAudioParameter::Merge(CopyTemp(PresentedAudioComponent->InstanceParameters), OutParameters);
+			return;
+		}
+
+		// No presentation: a dedicated server, an actor-bridged sound, a sound not yet in the scene, or Mass before its fragments exist.
+		// Nothing presented can differ from the properties there, so they supply the values.
+		sound_component* const MutableThis = const_cast<sound_component*>(this);
+
+		for (TFieldIterator<FProperty> It(GetClass()); It; ++It)
+		{
+			const FProperty* const Prop = *It;
+			if (Prop == nullptr)
+			{
+				continue;
+			}
+
+			bool bWasUnmangled = false;
+			const FString UnmangledName = Verse::Names::Private::UnmangleCasedName(Prop->GetFName(), &bWasUnmangled);
+			if (!bWasUnmangled || UnmangledName.StartsWith(TEXT("___")))
+			{
+				continue;
+			}
+
+			FAudioParameter Parameter;
+			if (MutableThis->TryBuildParameterFromProperty(FName(UnmangledName), *Prop, Parameter))
+			{
+				OutParameters.Add(MoveTemp(Parameter));
+			}
+		}
+	}
+
 	void sound_component::Play()
 	{
 		if (!Enabled.Get())

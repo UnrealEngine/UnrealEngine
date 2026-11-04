@@ -62,6 +62,7 @@ namespace verse
 #endif // WITH_EDITOR
 
 		COMPONENT_API virtual USoundBase* GetSound() const;
+		UE_INTERNAL COMPONENT_API void GetParameters(TArray<FAudioParameter>& OutParameters) const;
 
 		// Begin: playable interface
 		COMPONENT_API virtual void Play();
