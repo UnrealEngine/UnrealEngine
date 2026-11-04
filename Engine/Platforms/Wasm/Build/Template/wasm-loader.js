@@ -306,13 +306,28 @@ async function swKilled() {
   const earlyGame = pageMeta('ue-game');
   const earlyName = new RegExp('^' + (earlyGame && !earlyGame.startsWith('%') ? earlyGame : project).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:-Wasm-[A-Za-z]+)?\\.wasm$');
   const earlyListed = files.find((f) => f.url.startsWith(project + '/Binaries/Wasm/') && earlyName.test(f.url.split('/').pop()));
+  // A page the data cache controls first takes the browser's HTTP cache copy of the module when there is one (sw.js puts it
+  // there once; only-if-cached: no request to the host and no revalidation, the URL carries the file's sha1) and compiles that
+  // response untouched: the browser keeps the code it compiled beside an HTTP cache entry and loads it on the next visit, which
+  // a response the data cache builds from its stored pieces does not get (that cache entry is cleared and rewritten on every
+  // visit). Without an HTTP cache copy it reads the data cache's copy, as before
+  let earlyFrom = 'data cache';
+  const earlyResponse = () => {
+    if (!cached || !earlyListed.sha1) return fetch(earlyListed.url, { credentials: 'same-origin' });
+    return fetch(earlyListed.url + '?v=' + earlyListed.sha1, { cache: 'only-if-cached', mode: 'same-origin' })
+      .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); earlyFrom = "browser's HTTP cache"; return r; })
+      .catch(() => fetch(earlyListed.url, { credentials: 'same-origin' }));
+  };
   const earlyModule = earlyListed && query.get('wasmearly') !== '0' && WebAssembly.compileStreaming && (cached || !splitFiles.length)
-    ? WebAssembly.compileStreaming(fetch(earlyListed.url, { credentials: 'same-origin' })).catch((e) => {
+    ? WebAssembly.compileStreaming(earlyResponse()).catch((e) => {
       console.log('PAGE WASM_EARLY compile failed, compiling from bytes: ' + e);
       return fetch(earlyListed.url, { credentials: 'same-origin' }).then((r) => r.arrayBuffer()).then((bytes) => WebAssembly.compile(bytes));
     })
     : null;
-  if (earlyModule) console.log('LOADTIME wasm_early ' + Math.round(performance.now()) + ' ' + earlyListed.url);
+  if (earlyModule) {
+    console.log('LOADTIME wasm_early ' + Math.round(performance.now()) + ' ' + earlyListed.url);
+    earlyModule.then(() => console.log('PAGE WASM_EARLY compiled from the ' + earlyFrom), () => {});
+  }
   if (!cached && splitFiles.length) {
     fail('This site splits large game files into parts, which only the page\'s data cache (service worker) can join, and it is not running'
       + (query.get('sw') === '0' ? ' (?sw=0 turned it off)' : '') + '. Reload the page; if this repeats, the site needs to send the files whole. First: ' + splitFiles[0].url);
