@@ -29,6 +29,7 @@
 #include "UncookedOnlyUtils.h"
 #include "Variables/IAnimNextRigVMVariableInterface.h"
 #include "Variables/UAFNativeInputVariables.h"
+#include "Variables/UAFNativeSharedVariablesStructs.h"
 #include "Variables/UAFVariableScope.h"
 
 #define LOCTEXT_NAMESPACE "UAFVariableMenus"
@@ -52,6 +53,25 @@ namespace UE::UAF::ChooserEditor
 			}
 			return true;
 		});
+	}
+
+	void CollectVariableProviders(const FUAFSharedVariablesContext& InContext, TArray<const UObject*>& OutVariableProviders, TArray<const UScriptStruct*>* OutSkippedStructs)
+	{
+		for (const TObjectPtr<UUAFSharedVariables>& SharedVariablesAsset : InContext.SharedVariablesAssets)
+		{
+			CollectVariableProviders(SharedVariablesAsset, OutVariableProviders);
+		}
+		for (const TObjectPtr<const UScriptStruct>& SharedVariablesStruct : InContext.SharedVariablesStructs)
+		{
+			if (UE::UAF::Editor::IsPickableNativeSharedVariablesStruct(SharedVariablesStruct))
+			{
+				OutVariableProviders.AddUnique(SharedVariablesStruct);
+			}
+			else if (SharedVariablesStruct && OutSkippedStructs)
+			{
+				OutSkippedStructs->AddUnique(SharedVariablesStruct);
+			}
+		}
 	}
 
 	void GetVariableProviderStructs(const UObject* VariableProvider, UStruct*& OutInternalStruct, UStruct*& OutInputStruct, UStruct*& OutOutputStruct)
@@ -361,10 +381,7 @@ namespace UE::UAF::ChooserEditor
 			{
 				if (const FUAFSharedVariablesContext* UAFSharedVariablesContext = ContextEntry.GetPtr<FUAFSharedVariablesContext>())
 				{
-					for (const TObjectPtr<UUAFSharedVariables>& SharedVariablesAsset : UAFSharedVariablesContext->SharedVariablesAssets)
-					{
-						CollectVariableProviders(SharedVariablesAsset, VariableProviders);
-					}
+					CollectVariableProviders(*UAFSharedVariablesContext, VariableProviders);
 				}
 			}
 

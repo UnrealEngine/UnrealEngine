@@ -51,6 +51,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UAF|Chooser|Editing", meta = (ScriptMethod))
 	static UE_API bool RemoveSharedVariables(UChooserTable* Chooser, UUAFSharedVariables* SharedVariables);
 
+	/** Returns the native shared variable structs named by the chooser's UAF Shared Variables parameter (nested choosers use their root's) */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Chooser|Editing", meta = (ScriptMethod))
+	static UE_API TArray<UScriptStruct*> GetSharedVariablesStructs(UChooserTable* Chooser);
+
+	/**
+	 * Add a native shared variable struct to the chooser's UAF Shared Variables parameter, so its members can be bound to columns.
+	 * The struct must be one the variables outliner can add: native, BlueprintType and not Hidden.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Chooser|Editing", meta = (ScriptMethod))
+	static UE_API bool AddSharedVariablesStruct(UChooserTable* Chooser, UScriptStruct* Struct);
+
+	/**
+	 * Remove a native shared variable struct from the chooser's UAF Shared Variables parameter.
+	 * Column bindings to its members are kept, but report errors until it's added back (or they're rebound).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Chooser|Editing", meta = (ScriptMethod))
+	static UE_API bool RemoveSharedVariablesStruct(UChooserTable* Chooser, UScriptStruct* Struct);
+
 	/**
 	 * Bind a column's input to a UAF variable (or a member of a struct variable), like picking the variable in the column's binding menu.
 	 * The column's input is set to the UAF parameter type for the column (eg "Bool Anim Param", or a UAF output parameter for output columns).
