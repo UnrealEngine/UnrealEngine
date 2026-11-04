@@ -79,8 +79,9 @@ void FVersePredictsReplication::OnPlayerJoined(APlayerController* Player)
 	Params.Owner = Player;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-	check(GWorld);
-	Conn = GWorld->SpawnActor<AVersePredictsClientConnection>(
+	UWorld* World = Player->GetWorld();
+	check(World);
+	Conn = World->SpawnActor<AVersePredictsClientConnection>(
 		AVersePredictsClientConnection::StaticClass(),
 		FVector::ZeroVector,
 		FRotator::ZeroRotator,

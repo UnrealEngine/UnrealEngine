@@ -19,7 +19,7 @@ FVersePredictsNode& GetTLSPredictsClientContextNodeID()
 	return TLSPredictsClientContextNodeID;
 }
 
-TDelegate<bool()> FPredictsContextDelegates::IsRunnable;
+TDelegate<bool(const UObject*)> FPredictsContextDelegates::IsRunnable;
 TMulticastDelegate<void()> FPredictsContextDelegates::OnTopLevelPredictsContextExited;
 
 FScopedClientPredictsContext::FBudgetSave FScopedClientPredictsContext::ApplyBudget()

@@ -308,7 +308,7 @@ namespace verse {
 		if (UE::Net::EntityReplicationUtil::IsServerWorld(Entity))
 		{
 			// Replicate "this" to predicts clients, but only once one of these events has a <predicts> subscriber.
-			VersePredicts().ServerAddEventTriggers(this, {
+			VersePredicts().ServerAddEventTriggers(Entity->GetWorld(), this, {
 				EntityEnteredEvent.Get().GetObject(),
 				EntityExitedEvent.Get().GetObject(),
 			});

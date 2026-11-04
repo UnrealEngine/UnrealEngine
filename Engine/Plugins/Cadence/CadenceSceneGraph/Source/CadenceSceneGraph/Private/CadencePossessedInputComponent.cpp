@@ -60,7 +60,7 @@ namespace verse
 		NewInstance->SetAssociatedInputAction(NativeInputAction);
 
 		/** The container is the Predicts root and its five events the triggers; the module's possessed handler gives it an identity every client that sees this component can resolve. */
-		VersePredicts().ServerAddEventTriggers(NewInstance, {
+		VersePredicts().ServerAddEventTriggers(World, NewInstance, {
 			NewInstance->GetActivationTriggeredEvent(),
 			NewInstance->GetActivationCanceledEvent(),
 			NewInstance->GetDetectionBeginEvent(),

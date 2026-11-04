@@ -9,6 +9,7 @@
 #include "UObject/Package.h"
 #include "VerseString.h"
 #include "VerseValue.h"
+#include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMVerseClass.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCadencePredictsVars, Log, All);
@@ -82,7 +83,9 @@ namespace verse
 
 		UE_CLOGF(CVarLogPredictsDirty.GetValueOnGameThread(), LogCadencePredictsVars, Log, "MarkPredictsVarDirty %ls.%ls",
 			*VerseObject->GetName(), *VerseStringToFString(VarName));
-		VersePredicts().ServerMarkObjectFieldDirty(VerseObject, VarName);
+		const UObject* WorldContext = verse::FContentScopeGuard::GetActiveScope()->GetWorldContext();
+		UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+		VersePredicts().ServerMarkObjectFieldDirty(World, VerseObject, VarName);
 	}
 
 	void Cadence::LogPredicts(TNonNullPtr<verse::component> Source, verse::string const& Message)
@@ -120,11 +123,13 @@ namespace verse
 
 		/** PredictsVars holds each class's own vars, so walk the hierarchy. ServerMarkObjectFieldDirty skips @predicts_extern vars itself. */
 		const UVerseClass* VerseClass = CastChecked<UVerseClass>(VerseObject->GetClass());
-		VerseClass->ForEachClassInHierarchy([VerseObject](const UVerseClass* Class)
+		const UObject* WorldContext = verse::FContentScopeGuard::GetActiveScope()->GetWorldContext();
+		UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+		VerseClass->ForEachClassInHierarchy([VerseObject, World](const UVerseClass* Class)
 		{
 			for (const TPair<FAnsiString, FPredictsVarInfo>& Var : Class->PredictsVars)
 			{
-				VersePredicts().ServerMarkObjectFieldDirty(VerseObject, FStringToVerseString(FString(*Var.Key)));
+				VersePredicts().ServerMarkObjectFieldDirty(World, VerseObject, FStringToVerseString(FString(*Var.Key)));
 			}
 			return true;
 		});

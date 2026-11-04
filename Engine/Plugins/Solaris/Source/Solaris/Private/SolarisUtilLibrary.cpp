@@ -4,6 +4,7 @@
 #include "SolarisUtilLibrary.h"
 #include "VerseContentScope.h"
 #include "VerseFallbackContentScope.h"
+#include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseStm.h"
 #include "UObject/UObjectGlobals.h"
@@ -599,7 +600,13 @@ static void PredictsGetVar(FFrame& Stack, RESULT_DECL, const bool bIsRef)
 	// FReferenceProperty. the below logic only does "bpvm references", but will have to be updated
 	// once <predicts>-vars support arrays.
 
-	VersePredicts().ServerMarkObjectFieldDirty(Self, *FieldName);
+#if WITH_ENGINE
+	const UObject* WorldContext = verse::FContentScopeGuard::GetActiveScope()->GetWorldContext();
+	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+#else
+	UWorld* World = nullptr;
+#endif
+	VersePredicts().ServerMarkObjectFieldDirty(World, Self, *FieldName);
 
 	UVerseClass* Class = CastChecked<UVerseClass>(Self->GetClass());
 	const FPredictsVarInfo* VarInfo = Class->FindPredictsVar(FAnsiString{**FieldName});

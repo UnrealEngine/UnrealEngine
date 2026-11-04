@@ -67,7 +67,7 @@ private:
 
 struct FPredictsContextDelegates
 {
-	static VERSENATIVE_API TDelegate<bool()> IsRunnable;
+	static VERSENATIVE_API TDelegate<bool(const UObject*)> IsRunnable;
 	static VERSENATIVE_API TMulticastDelegate<void()> OnTopLevelPredictsContextExited;
 };
 

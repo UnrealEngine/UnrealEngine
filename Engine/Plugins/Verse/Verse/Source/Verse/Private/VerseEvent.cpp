@@ -3,6 +3,7 @@
 #include "VerseEvent.h"
 #include "VerseStm.h"
 #include "VerseTask.h"
+#include "VerseVM/VVMContentScope.h"
 
 namespace verse{
 
@@ -145,8 +146,15 @@ void event::SubscribeInternal(TNonNullPtr<event_subscription> Subscription, TVer
 		auto& Predicts = VersePredicts();
 		if (Callback.CanBeCalledFromPredicts())
 		{
-			Predicts.ServerRegisterObject(this);
-			Subscription->PredictsFuncID = Predicts.ServerRegisterPredictsFunc(GetPredictsContextID(), Callback);
+#if WITH_ENGINE
+			const UObject* WorldContext = FContentScopeGuard::GetActiveScope()->GetWorldContext();
+			UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+#else
+			UWorld* World = nullptr;
+#endif
+			Predicts.ServerRegisterObject(World, this);
+			Subscription->PredictsFuncID =
+				Predicts.ServerRegisterPredictsFunc(World, GetPredictsContextID(), Callback);
 		}
 	}
 

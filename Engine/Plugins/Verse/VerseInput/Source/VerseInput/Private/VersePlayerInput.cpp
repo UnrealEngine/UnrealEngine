@@ -193,7 +193,7 @@ namespace verse
 				//
 				// VersePredicts() internally early-outs when not on a server world, so this is safe
 				// to call unconditionally.
-				VersePredicts().ServerAddEventTriggers(NewInstance, {
+				VersePredicts().ServerAddEventTriggers(GetWorld(), NewInstance, {
 					NewInstance->GetActivationTriggeredEvent(),
 					NewInstance->GetActivationCanceledEvent(),
 					NewInstance->GetDetectionBeginEvent(),

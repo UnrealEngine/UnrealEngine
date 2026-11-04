@@ -295,15 +295,10 @@ namespace verse {
 	void execution_listenable::RegisterWithPredicts(execution_subscription& Subscription)
 	{
 		IVersePredictsModule& Predicts = VersePredicts();
+		const UWorld* World = GetOwningWorld();
 
-		// Registered through the event-triggers path, which checks the running world.
-		// The plain registration checks the object's package, and a world's tick events live in no world package.
-		// Idempotent, a registered object keeps its id
-		if (!Predicts.IsObjectRegistered(this))
-		{
-			Predicts.ServerAddEventTriggers(this, { this });
-		}
-		Subscription.PredictsFuncID = Predicts.ServerRegisterPredictsFunc(Predicts.ObjectIdOf(this), Subscription.VerseCallback);
+		Predicts.ServerRegisterObject(World, this);
+		Subscription.PredictsFuncID = Predicts.ServerRegisterPredictsFunc(World, Predicts.ObjectIdOf(this), Subscription.VerseCallback);
 	}
 
 	void execution_listenable::ForEachPredictsHandler(TFunctionRef<void(UObject*, FVersePredictsFunction*)> Visitor) const

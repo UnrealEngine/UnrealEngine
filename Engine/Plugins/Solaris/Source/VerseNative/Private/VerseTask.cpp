@@ -333,7 +333,8 @@ ECoroutineResult task::Update(int32 State)
 	}
 
 	if (_PredictsClientNodeID.IsClient()
-		&& (!verse::FPredictsContextDelegates::IsRunnable.IsBound() || !verse::FPredictsContextDelegates::IsRunnable.Execute()))
+		&& (!verse::FPredictsContextDelegates::IsRunnable.IsBound()
+			|| !verse::FPredictsContextDelegates::IsRunnable.Execute(WorldContext)))
 	{
 		return ECoroutineResult::Suspend;
 	}

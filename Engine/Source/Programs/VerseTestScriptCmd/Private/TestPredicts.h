@@ -68,7 +68,7 @@ public:
     void SetIrisScopeForClient(bool bRelevant, int64 ClientID);
     void NotifyIrisScopeChangedForClient(int64 ClientID);
     void SetIrisRelevancyPending(bool bPending) { bIrisRelevancyPending = bPending; }
-    void RegisterWithPredicts() { VersePredicts().ServerRegisterObject(this); }
+    void RegisterWithPredicts() { VersePredicts().ServerRegisterObject(nullptr, this); }
     bool IsPredictsRegistered() const { return VersePredicts().IsObjectRegistered(this); }
     int64 RelevancyFollowerCount() { return VersePredicts().DebugNumRelevancyFollowers(this); }
 

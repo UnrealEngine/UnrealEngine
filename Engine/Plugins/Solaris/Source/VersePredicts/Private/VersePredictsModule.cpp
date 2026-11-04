@@ -1106,7 +1106,7 @@ struct IVersePredictsModule::FServerState final : public FGCObject
 		Rep()->OnClientConnectionReady(Connection);
 
 #if WITH_ENGINE
-		if (UReplicationSystem* CurrentRepSystem = UE::Net::FReplicationSystemUtil::GetReplicationSystem(GWorld))
+		if (UReplicationSystem* CurrentRepSystem = UE::Net::FReplicationSystemUtil::GetReplicationSystem(Connection->GetWorld()))
 		{
 			UReplicationSystem* CachedRepSystem = IrisRepSystem.Get();
 			if (CachedRepSystem != CurrentRepSystem)
@@ -2285,9 +2285,12 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 		IVersePredictsModule* ModulePtr = &Node.Module;
 
 #if WITH_ENGINE
-		ENSURE_OR_RETURN(GWorld, FVersePredictsTimer{});
-		Timer.World = GWorld;
-		GWorld->GetTimerManager().SetTimer(
+		UObject* WorldContextObject = WorldContext.Get();
+		ENSURE_OR_RETURN(WorldContextObject, FVersePredictsTimer{});
+		UWorld* World = WorldContextObject->GetWorld();
+		ENSURE_OR_RETURN(World, FVersePredictsTimer{});
+		Timer.World = World;
+		World->GetTimerManager().SetTimer(
 			Timer.Handle,
 			FTimerDelegate::CreateLambda([ModulePtr, Timer, Func = ::MoveTemp(Func)]()
 			{
@@ -2409,25 +2412,6 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 	}
 };
 
-#if WITH_VERSEPROTOTYPES
-static const FWorldContext* GetWorldContextFor(const UObject* Obj)
-{
-	if (!Obj)
-	{
-		return nullptr;
-	}
-	const int32 PIEInstance = Obj->GetPackage()->GetPIEInstanceID();
-	for (const FWorldContext& Context : GEngine->GetWorldContexts())
-	{
-		if (Context.WorldType == EWorldType::PIE && Context.PIEInstance == PIEInstance)
-		{
-			return &Context;
-		}
-	}
-	return nullptr;
-}
-#endif
-
 static bool IsClientWorld(UWorld* World)
 {
 #if WITH_ENGINE
@@ -2439,13 +2423,13 @@ static bool IsClientWorld(UWorld* World)
 #endif
 }
 
-static bool IsServerWorld(UObject* WorldContext)
+static bool IsServerWorld(const UObject* WorldContext)
 {
-#if WITH_VERSEPROTOTYPES
-	const FWorldContext* Context = GetWorldContextFor(WorldContext);
-	return Context && Context->RunAsDedicated;
+#if WITH_ENGINE
+	check(WorldContext);
+	return !IsClientWorld(WorldContext->GetWorld());
 #else
-	return !IsClientWorld(GWorld);
+	return !IsClientWorld(nullptr);
 #endif
 }
 
@@ -2475,11 +2459,13 @@ bool IVersePredictsModule::IsRunnable(const UObject* WorldContext) const
 	RETURN_UNLESS(Verse::CVarPredictsEnabled.GetValueOnAnyThread(), false);
 
 #if WITH_ENGINE
-#if WITH_VERSEPROTOTYPES
-	return GetWorldContextFor(WorldContext) || GWorld;
-#else
-	return GWorld && GWorld->IsGameWorld();
-#endif
+	if (!WorldContext)
+	{
+		return false;
+	}
+
+	UWorld* World = WorldContext->GetWorld();
+	return World && World->IsGameWorld();
 #else
 	return true;
 #endif
@@ -2519,14 +2505,15 @@ void IVersePredictsModule::StartupModule()
 #if WITH_VERSE_VM
 	Verse::FPredictsMutation::SetFieldChangedHandler([this](UObject* Object, const FAnsiString& FieldName)
 	{
-		if (IsRunnable(Object) && IsServerWorld(GWorld))
+		if (Verse::CVarPredictsEnabled.GetValueOnAnyThread() && _Server)
 		{
-			Server()->MarkObjectFieldDirty(Object, FieldName);
+			_Server->MarkObjectFieldDirty(Object, FieldName);
 		}
 	});
 #endif
 	ResetAllDataAndCallbacks();
-	verse::FPredictsContextDelegates::IsRunnable.BindLambda([this] { return IsRunnable(); });
+	verse::FPredictsContextDelegates::IsRunnable.BindLambda(
+		[this](const UObject* WorldContext) { return IsRunnable(WorldContext); });
 
 #if !WITH_ENGINE
 	TestEnv::TestingModule(); // to init various testing module state
@@ -2603,10 +2590,13 @@ IVersePredictsModule& IVersePredictsModule::Get()
 FVersePredictsTimer IVersePredictsModule::ClientSetTimer(
 	FVersePredictsNode Node, float SecondsBeforeFire, TFunction<void()> Func)
 {
-	RETURN_UNLESS(IsRunnable(), {});
 	ENSURE_OR_RETURN(Node.IsClient(), {});
 
-	return Client(Node)->SetTimer(SecondsBeforeFire, ::MoveTemp(Func));
+	FClientState* ClientState = FindClient(Node);
+	RETURN_UNLESS(ClientState, {});
+	RETURN_UNLESS(IsRunnable(ClientState->WorldContext.Get()), {});
+
+	return ClientState->SetTimer(SecondsBeforeFire, ::MoveTemp(Func));
 }
 
 FVersePredictsTimer IVersePredictsModule::ClientStartConfirmationTimer(
@@ -2618,7 +2608,7 @@ FVersePredictsTimer IVersePredictsModule::ClientStartConfirmationTimer(
 		return {};
 	}
 
-	return Client(*Node)->StartConfirmationTimer(::MoveTemp(Scope), ::MoveTemp(Func));
+	return GetOrCreateClient(*Node)->StartConfirmationTimer(::MoveTemp(Scope), ::MoveTemp(Func));
 }
 
 void IVersePredictsModule::ClientCancelTimer(FVersePredictsTimer& Timer)
@@ -2690,10 +2680,10 @@ void IVersePredictsModule::ClientAbortCurrentPredictsContext()
 	Client->AbortCurrentContext();
 }
 
-FVersePredictsID IVersePredictsModule::ServerRegisterPredictsFuncInternal(FVersePredictsID Context, FVerseFunction Function)
+FVersePredictsID IVersePredictsModule::ServerRegisterPredictsFuncInternal(const UWorld* World, FVersePredictsID Context, FVerseFunction Function)
 {
-	RETURN_UNLESS(IsRunnable(), {});
-	ENSURE_OR_RETURN(IsServerWorld(GWorld), {});
+	RETURN_UNLESS(IsRunnable(World), {});
+	ENSURE_OR_RETURN(IsServerWorld(World), {});
 	return Server()->RegisterPredictsFunc(Context, ::MoveTemp(Function));
 }
 
@@ -2710,9 +2700,9 @@ void IVersePredictsModule::ServerUnregisterPredictsFunc(FVersePredictsID FuncID)
 TOptional<FVersePredictsFunction> IVersePredictsModule::ClientPredictsFuncFromNetID(
 	FVersePredictsNode Node, const FPredictsCell::FFunc& FuncVal)
 {
-	RETURN_UNLESS(IsRunnable(), NullOpt);
-	if (FClientState* ClientState = Client(Node))
+	if (FClientState* ClientState = FindClient(Node))
 	{
+		RETURN_UNLESS(IsRunnable(ClientState->WorldContext.Get()), NullOpt);
 		return ClientState->PredictsFuncFromFuncValue(FuncVal);
 	}
 	return NullOpt;
@@ -2721,25 +2711,23 @@ TOptional<FVersePredictsFunction> IVersePredictsModule::ClientPredictsFuncFromNe
 void IVersePredictsModule::ClientForEachPredictsFuncInContext(
 	FVersePredictsNode Node, FVersePredictsID Context, const TFunction<void(FVersePredictsFunction& Func)>& LoopBody)
 {
-	RETURN_UNLESS(IsRunnable());
 	if (Node.IsClient() && Context.IsValid())
 	{
-		if (FClientState** ClientSlot{_Clients.Nodes.Find(Node.Value)}; ClientSlot && *ClientSlot)
-		{
-			(*ClientSlot)->ForEachPredictsFuncInContext(Context, LoopBody);
-		}
+		FClientState* ClientState = FindClient(Node);
+		RETURN_UNLESS(ClientState);
+		RETURN_UNLESS(IsRunnable(ClientState->WorldContext.Get()));
+		ClientState->ForEachPredictsFuncInContext(Context, LoopBody);
 	}
 }
 
 int32 IVersePredictsModule::ClientNumPredictsFuncsInContext(FVersePredictsNode Node, FVersePredictsID Context)
 {
-	RETURN_UNLESS(IsRunnable(), 0);
 	if (Node.IsClient() && Context.IsValid())
 	{
-		if (FClientState** ClientSlot{_Clients.Nodes.Find(Node.Value)}; ClientSlot && *ClientSlot)
-		{
-			return (*ClientSlot)->NumPredictsFuncsInContext(Context);
-		}
+		FClientState* ClientState = FindClient(Node);
+		RETURN_UNLESS(ClientState, 0);
+		RETURN_UNLESS(IsRunnable(ClientState->WorldContext.Get()), 0);
+		return ClientState->NumPredictsFuncsInContext(Context);
 	}
 	return 0;
 }
@@ -2747,12 +2735,13 @@ int32 IVersePredictsModule::ClientNumPredictsFuncsInContext(FVersePredictsNode N
 FDelegateHandle IVersePredictsModule::ClientAddPredictsFuncRegistrationListener(
 	UObject* ContextObject, FClientOnPredictsFuncRegistered Delegate)
 {
-	RETURN_UNLESS(IsRunnable(ContextObject), {});
+	RETURN_UNLESS(Verse::CVarPredictsEnabled.GetValueOnAnyThread(), {});
 	FVersePredictsNode* Node = _NodeFromObject.Find(ContextObject);
 	checkf(Node && Node->IsClient(),
 		TEXT("ContextObject %s not registered on any client; must be called after (or from within) ClientSetObjectID"),
 		*DebugStr(ContextObject));
-	FClientState* ClientState = Client(*Node);
+	FClientState* ClientState = GetOrCreateClient(*Node);
+	RETURN_UNLESS(IsRunnable(ClientState->WorldContext.Get()), {});
 	FVersePredictsID ContextID = ClientState->Node.IDFromObject.FindChecked(ContextObject);
 	FClientState::FFuncRegListenerDelegate& Entry = ClientState->FuncRegListeners.FindOrAdd(ContextID);
 	return Entry.Add(::MoveTemp(Delegate));
@@ -2761,12 +2750,13 @@ FDelegateHandle IVersePredictsModule::ClientAddPredictsFuncRegistrationListener(
 void IVersePredictsModule::ClientRemovePredictsFuncRegistrationListener(
 	UObject* ContextObject, FDelegateHandle Handle)
 {
-	RETURN_UNLESS(IsRunnable(ContextObject));
+	RETURN_UNLESS(Verse::CVarPredictsEnabled.GetValueOnAnyThread());
 	FVersePredictsNode* Node = _NodeFromObject.Find(ContextObject);
 	checkf(Node && Node->IsClient(),
 		TEXT("ContextObject %s not registered on any client; must be called after (or from within) ClientSetObjectID"),
 		*DebugStr(ContextObject));
-	FClientState* ClientState = Client(*Node);
+	FClientState* ClientState = GetOrCreateClient(*Node);
+	RETURN_UNLESS(IsRunnable(ClientState->WorldContext.Get()));
 	FVersePredictsID ContextID = ClientState->Node.IDFromObject.FindChecked(ContextObject);
 	FClientState::FFuncRegListenerDelegate* Entry = ClientState->FuncRegListeners.Find(ContextID);
 	if (!Entry)
@@ -2788,23 +2778,23 @@ TOptional<FVersePredictsFunction> IVersePredictsModule::DebugClientFindPredictsF
 #else
 	const FVersePredictsNode Node = FVersePredictsNode{TestEnv::NodeID};
 
-	RETURN_UNLESS(IsRunnable(), {});
+	RETURN_UNLESS(IsRunnable(nullptr), {});
 	ENSURE_OR_RETURN(Node.IsClient(), {});
 
-	return Client(Node)->DebugFindPredictsFunc(FuncID);
+	return GetOrCreateClient(Node)->DebugFindPredictsFunc(FuncID);
 #endif
 }
 
-FVersePredictsID IVersePredictsModule::ServerRegisterObject(UObject* Obj)
+FVersePredictsID IVersePredictsModule::ServerRegisterObject(const UWorld* World, UObject* Obj)
 {
-	RETURN_UNLESS(IsRunnable(Obj), {});
-	RETURN_UNLESS(IsServerWorld(Obj), {});
+	RETURN_UNLESS(IsRunnable(World), {});
+	RETURN_UNLESS(IsServerWorld(World), {});
 	return Server()->RegisterObject(Obj);
 }
 
 bool IVersePredictsModule::IsObjectRegistered(const UObject* Obj)
 {
-	RETURN_UNLESS(IsRunnable(Obj), false);
+	RETURN_UNLESS(Verse::CVarPredictsEnabled.GetValueOnAnyThread(), false);
 	FVersePredictsNode* Node = _NodeFromObject.Find(Obj);
 	if (!Node)
 	{
@@ -2816,7 +2806,7 @@ bool IVersePredictsModule::IsObjectRegistered(const UObject* Obj)
 
 bool IVersePredictsModule::IsClientObject(const UObject* Obj)
 {
-	RETURN_UNLESS(IsRunnable(Obj), false);
+	RETURN_UNLESS(Verse::CVarPredictsEnabled.GetValueOnAnyThread(), false);
 	FVersePredictsNode* Node = _NodeFromObject.Find(Obj);
 	if (!Node || !Node->IsClient())
 	{
@@ -2872,7 +2862,7 @@ FVersePredictsID IVersePredictsModule::ObjectIdOf(const UObject* Obj, FVersePred
 		*OutNode = FVersePredictsNode{};
 	}
 
-	RETURN_UNLESS(IsRunnable(Obj), {});
+	RETURN_UNLESS(Verse::CVarPredictsEnabled.GetValueOnAnyThread(), {});
 	const FVersePredictsNode* Node{_NodeFromObject.Find(Obj)};
 	if (!Node)
 	{
@@ -2901,17 +2891,17 @@ FVersePredictsID IVersePredictsModule::ObjectIdOf(const UObject* Obj, FVersePred
 	return ObjectID ? *ObjectID : FVersePredictsID{};
 }
 
-void IVersePredictsModule::ServerAddEventTriggers(UObject* Root, std::initializer_list<UObject*> Events)
+void IVersePredictsModule::ServerAddEventTriggers(const UWorld* World, UObject* Root, std::initializer_list<UObject*> Events)
 {
-	RETURN_UNLESS(IsRunnable());
-	RETURN_UNLESS(IsServerWorld(GWorld));
+	RETURN_UNLESS(IsRunnable(World));
+	RETURN_UNLESS(IsServerWorld(World));
 	Server()->AddEventTriggers(Root, Events);
 }
 
-void IVersePredictsModule::ServerMarkObjectFieldDirty(UObject* Obj, const verse::string& FieldName)
+void IVersePredictsModule::ServerMarkObjectFieldDirty(const UWorld* World, UObject* Obj, const verse::string& FieldName)
 {
-	RETURN_UNLESS(IsRunnable(Obj));
-	RETURN_UNLESS(IsServerWorld(GWorld));
+	RETURN_UNLESS(IsRunnable(World));
+	RETURN_UNLESS(IsServerWorld(World));
 
 	const FAnsiString FieldNameAnsi{StringCast<ANSICHAR>(*FieldName).Get()};
 	Server()->MarkObjectFieldDirty(Obj, FieldNameAnsi);
@@ -2925,7 +2915,7 @@ bool IVersePredictsModule::DebugClientIsObjectRelevant(const UObject* Object)
 	{
 		return false;
 	}
-	FClientState* State = Client(*Node);
+	FClientState* State = GetOrCreateClient(*Node);
 	const FVersePredictsID* ObjectID = State->Node.IDFromObject.Find(Object);
 	const bool* Relevant = ObjectID ? State->ObjectRelevancy.Find(*ObjectID) : nullptr;
 	return !Relevant || *Relevant;
@@ -3003,7 +2993,7 @@ IVersePredictsModule::FServerState* IVersePredictsModule::Server()
 	return _Server;
 }
 
-IVersePredictsModule::FClientState* IVersePredictsModule::Client(FVersePredictsNode NodeID)
+IVersePredictsModule::FClientState* IVersePredictsModule::GetOrCreateClient(FVersePredictsNode NodeID)
 {
 	FClientState*& Result = _Clients.Get(NodeID);
 	if (!Result)
@@ -3013,13 +3003,19 @@ IVersePredictsModule::FClientState* IVersePredictsModule::Client(FVersePredictsN
 	return Result;
 }
 
+IVersePredictsModule::FClientState* IVersePredictsModule::FindClient(FVersePredictsNode NodeID)
+{
+	FClientState** Slot = _Clients.Find(NodeID);
+	return Slot ? *Slot : nullptr;
+}
+
 FNodeState& IVersePredictsModule::NodeState(FVersePredictsNode NodeID)
 {
 	if (NodeID.IsServer())
 	{
 		return Server()->Node;
 	}
-	return Client(NodeID)->Node;
+	return GetOrCreateClient(NodeID)->Node;
 }
 
 FNodeState* IVersePredictsModule::FindNodeState(FVersePredictsNode NodeID)
@@ -3028,7 +3024,7 @@ FNodeState* IVersePredictsModule::FindNodeState(FVersePredictsNode NodeID)
 	{
 		return _Server ? &_Server->Node : nullptr;
 	}
-	FClientState* Client = _Clients.Get(NodeID);
+	FClientState* Client = FindClient(NodeID);
 	return Client ? &Client->Node : nullptr;
 }
 
@@ -3050,10 +3046,6 @@ void IVersePredictsModule::WithManagedObjectHandler(
 
 bool IVersePredictsModule::IsRunningInNonVkEditClientPredictsContext()
 {
-	if (!IsRunnable())
-	{
-		return false;
-	}
 	if (!IsRunningInClientPredictsContext())
 	{
 		return false;
@@ -3074,12 +3066,14 @@ bool IVersePredictsModule::IsRunningInNonVkEditClientPredictsContext()
 
 bool IVersePredictsModule::IsRunningInClientPredictsContext()
 {
-	if (!IsRunnable())
+	const FVersePredictsNode Node = verse::GetTLSPredictsClientContextNodeID();
+	if (!Node.IsClient())
 	{
 		return false;
 	}
-	const FVersePredictsNode Node = verse::GetTLSPredictsClientContextNodeID();
-	return Node.IsClient() && _Clients.Get(Node);
+
+	FClientState* ClientState = FindClient(Node);
+	return ClientState && IsRunnable(ClientState->WorldContext.Get());
 }
 
 void IVersePredictsModule::OnClientConnectionReady(FVersePredictsNode CallerNodeID, AVersePredictsClientConnection* Connection)
@@ -3112,7 +3106,7 @@ void IVersePredictsModule::OnClientConnectionReady(FVersePredictsNode CallerNode
 		delete ClientState;
 	}
 
-	Client(CallerNodeID)->OnConnectionReady(World, Connection);
+	GetOrCreateClient(CallerNodeID)->OnConnectionReady(World, Connection);
 }
 
 FVersePredictsFunction::FVersePredictsFunction(FVersePredictsNode InNode, const FVerseFunction& InFunc)
@@ -3128,10 +3122,9 @@ void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
 		return;
 	}
 
-	RETURN_UNLESS(VersePredicts().IsRunnable());
-
-	IVersePredictsModule::FClientState* Client = VersePredicts()._Clients.Get(Node);
-	ENSURE_OR_RETURN(Client);
+	IVersePredictsModule::FClientState* Client = VersePredicts().FindClient(Node);
+	RETURN_UNLESS(Client);
+	RETURN_UNLESS(VersePredicts().IsRunnable(Client->WorldContext.Get()));
 	if (Client->IsCircuitBreakerTripped())
 	{
 		return;
@@ -3294,7 +3287,7 @@ void PredictsHooks::PreReplication(VersePredictsNet::FReplicationContext& RepCon
 	}
 	else
 	{
-		Module.Client(RepContext.CallerNode)->SetupReplicationContext(RepContext);
+		Module.GetOrCreateClient(RepContext.CallerNode)->SetupReplicationContext(RepContext);
 	}
 }
 

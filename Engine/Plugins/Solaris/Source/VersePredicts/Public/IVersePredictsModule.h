@@ -24,9 +24,9 @@ public:
 	UE_API void ClientCancelTimer(FVersePredictsTimer& Timer);
 
 	template <typename... ArgTypes>
-	FVersePredictsID ServerRegisterPredictsFunc(FVersePredictsID Context, TVerseFunction<void(ArgTypes...)> Func)
+	FVersePredictsID ServerRegisterPredictsFunc(const UWorld* World, FVersePredictsID Context, TVerseFunction<void(ArgTypes...)> Func)
 	{
-		return ServerRegisterPredictsFuncInternal(Context, ::MoveTemp(Func));
+		return ServerRegisterPredictsFuncInternal(World, Context, ::MoveTemp(Func));
 	}
 
 	UE_API void ServerUnregisterPredictsFunc(FVersePredictsID FuncID);
@@ -52,7 +52,7 @@ public:
 	// Returns an ID whose IsValid() is false if Obj is not registered with <predicts>.
 	UE_API FVersePredictsID ObjectIdOf(const UObject* Obj, FVersePredictsNode* OutNode = nullptr);
 
-	UE_API void ServerAddEventTriggers(UObject* Root, std::initializer_list<UObject*> Events);
+	UE_API void ServerAddEventTriggers(const UWorld* World, UObject* Root, std::initializer_list<UObject*> Events);
 
 	// "managed object" support: for interop with frameworks that implement their own replication
 	UE_API void WithManagedObjectHandler(
@@ -98,7 +98,7 @@ public:
 	/// reset (unlink from UE, etc.)
 	UE_API void ResetAllDataAndCallbacks();
 
-	UE_API void ServerMarkObjectFieldDirty(UObject* Obj, const verse::string& FieldName);
+	UE_API void ServerMarkObjectFieldDirty(const UWorld* World, UObject* Obj, const verse::string& FieldName);
 
 	struct FServerState;
 	struct FClientState;
@@ -107,16 +107,16 @@ public:
 	friend struct FClientState;
 	friend struct PredictsHooks;
 
-	UE_API FVersePredictsID ServerRegisterObject(UObject* Obj);
+	UE_API FVersePredictsID ServerRegisterObject(const UWorld* World, UObject* Obj);
 
  private:
 	friend struct VersePredictsCompilerIntrinsics;
 	friend class FVerseVMEngineEnvironment;
 	friend class FVersePredictsFunction;
 
-	bool IsRunnable(const UObject* WorldContext = nullptr) const;
+	bool IsRunnable(const UObject* WorldContext) const;
 
-	UE_API FVersePredictsID ServerRegisterPredictsFuncInternal(FVersePredictsID Context, FVerseFunction F);
+	UE_API FVersePredictsID ServerRegisterPredictsFuncInternal(const UWorld* World, FVersePredictsID Context, FVerseFunction F);
 
 	void OnClientConnectionReady(FVersePredictsNode Node, class AVersePredictsClientConnection*);
 
@@ -127,11 +127,13 @@ public:
 	struct AUTORTFM_OPEN TOnePerNode // for compatibility with PIE + unit tests
 	{
 		T& Get(int32 NodeID) { return Nodes.FindOrAdd(NodeID, T{}); }
+		T* Find(int32 NodeID) { return Nodes.Find(NodeID); }
 		TMap<int32, T> Nodes;
 	};
 
 	FServerState* Server();
-	FClientState* Client(FVersePredictsNode NodeID);
+	FClientState* GetOrCreateClient(FVersePredictsNode NodeID);
+	FClientState* FindClient(FVersePredictsNode NodeID);
 	struct FNodeState& NodeState(FVersePredictsNode NodeID);
 	struct FNodeState* FindNodeState(FVersePredictsNode NodeID);
 

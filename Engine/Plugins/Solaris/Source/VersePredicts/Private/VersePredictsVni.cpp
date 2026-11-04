@@ -7,6 +7,7 @@
 #include "VerseNativeCVars.h"
 #include "VersePredictsNetTypes.h"
 #include "VerseString.h"
+#include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMRuntimeError.h"
 
 #include "Templates/Casts.h"
@@ -17,13 +18,23 @@
 #include "Engine/World.h"
 #endif
 
+static UWorld* GetVerseExecutionWorld()
+{
+#if WITH_ENGINE
+	const UObject* WorldContext = verse::FContentScopeGuard::GetActiveScope()->GetWorldContext();
+	return WorldContext ? WorldContext->GetWorld() : nullptr;
+#else
+	return nullptr;
+#endif
+}
+
 struct VersePredictsCompilerIntrinsics
 {
 	static FVerseValue PredictsServerRegisterObject(const FVerseValue& AnyValue)
 	{
 #if WITH_VERSE_BPVM
 		UObject* Obj = AnyValue.AsUObjectChecked();
-		const FVersePredictsID& ObjectID = VersePredicts().ServerRegisterObject(Obj);
+		const FVersePredictsID& ObjectID = VersePredicts().ServerRegisterObject(GetVerseExecutionWorld(), Obj);
 		return FVerseValue{int64(ObjectID.Value)};
 #else
 		return FVerseValue{int64(FVersePredictsID{}.Value)};
@@ -33,7 +44,7 @@ struct VersePredictsCompilerIntrinsics
 	static void PredictsServerMarkObjectField(const FVerseValue& MaybeObj, const verse::string& Field)
 	{
 		UObject* Obj = MaybeObj.AsUObjectChecked();
-		VersePredicts().ServerMarkObjectFieldDirty(Obj, Field);
+		VersePredicts().ServerMarkObjectFieldDirty(GetVerseExecutionWorld(), Obj, Field);
 	}
 };
 
@@ -42,9 +53,8 @@ namespace verse
 TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsIsRunningOnServer()
 {
 #if WITH_ENGINE
-	check(GWorld);
-	check(GWorld->IsGameWorld());
-	if (GWorld->IsNetMode(NM_Client))
+	UWorld* World = GetVerseExecutionWorld();
+	if (!World || !World->IsGameWorld() || World->IsNetMode(NM_Client))
 	{
 		return {};
 	}
@@ -255,7 +265,7 @@ TOptional<EVerseTrue> VersePredicts_Verse_org_Predicts_module_impl::PredictsDebu
 	return NullOpt;
 #else
 	UObject* Obj = MaybeObj.AsUObjectChecked();
-	const FVersePredictsID ObjID = VersePredicts().ServerRegisterObject(Obj);
+	const FVersePredictsID ObjID = VersePredicts().ServerRegisterObject(GetVerseExecutionWorld(), Obj);
 	Verse::Predicts::Testing::SetNameOfObjectWithID(FAnsiString{FUtf8StringView{&Name[0], Name.Len()}}, ObjID.Value);
 	return TOptional<EVerseTrue>{EVerseTrue::Value};
 #endif
@@ -318,7 +328,7 @@ void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugResetAllDataAndC
 
 int64 VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugRegisterFunc(int64 Context, TVerseFunction<void()> F)
 {
-	return VersePredicts().ServerRegisterPredictsFunc(FVersePredictsID{Context}, F).Value;
+	return VersePredicts().ServerRegisterPredictsFunc(GetVerseExecutionWorld(), FVersePredictsID{Context}, F).Value;
 }
 
 void VersePredicts_Verse_org_Predicts_module_impl::PredictsDebugUnregisterFunc(int64 FuncIDValue)
