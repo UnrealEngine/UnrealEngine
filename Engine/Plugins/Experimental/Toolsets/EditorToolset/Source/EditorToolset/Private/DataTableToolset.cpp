@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Engine/DataTable.h"
@@ -11,6 +12,8 @@
 #include "Factories/DataTableFactory.h"
 #include "Kismet/DataTableFunctionLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -18,10 +21,39 @@
 #include "StructUtils/UserDefinedStruct.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
+#include "UObject/Package.h"
 
 namespace
 {
 	constexpr const TCHAR* GNameColumn = TEXT("Name");
+
+	// Reads SourceFile into a throwaway table as the import would, and returns the reader's
+	// problems if it yields no rows, or empty if the file is usable. The import empties an
+	// existing table before reading the file, so an unreadable file would leave it empty (and a
+	// new table would be created empty). Returns empty for a missing or non-.csv file, leaving
+	// those errors to the import.
+	FString FindUnreadableCsvProblems(const FString& SourceFile, UScriptStruct* Schema, UDataTable* Existing)
+	{
+		FString Csv;
+		if (!FPaths::GetExtension(SourceFile).Equals(TEXT("csv"), ESearchCase::IgnoreCase)
+			|| !FFileHelper::LoadFileToString(Csv, *SourceFile))
+		{
+			return FString();
+		}
+
+		UDataTable* Probe = NewObject<UDataTable>(GetTransientPackage());
+		if (Existing)
+		{
+			Probe->CopyImportOptions(Existing);
+		}
+		Probe->RowStruct = Schema;
+		const TArray<FString> Problems = Probe->CreateTableFromCSVString(Csv);
+		if (Problems.IsEmpty() || Probe->GetRowMap().Num() > 0)
+		{
+			return FString();
+		}
+		return FString::Join(Problems, TEXT(" "));
+	}
 }
 
 TArray<FSoftObjectPath> UDataTableToolset::SearchRowStructs(const FString& StructName)
@@ -55,12 +87,39 @@ TArray<FSoftObjectPath> UDataTableToolset::SearchRowStructs(const FString& Struc
 }
 
 UAsyncImportResult* UDataTableToolset::ImportFile(
-	const FString& FolderPath, const FString& AssetName, const FString& SourceFile, UScriptStruct* Schema)
+	const FString& FolderPath, const FString& AssetName, const FString& SourceFile, UScriptStruct* Schema,
+	bool bReplaceExisting, bool bSave)
 {
+	using namespace UE::AsyncFunctionResult;
+
+	// An automated import uses Schema even when replacing, so a different schema would silently
+	// change the struct under everything that references the table.
+	UDataTable* Existing = nullptr;
+	if (bReplaceExisting)
+	{
+		const FString AssetPath = UToolsetLibrary::ResolveAssetPath(FolderPath) / AssetName;
+		Existing = Cast<UDataTable>(
+			UE::ToolsetRegistry::LoadAssetIfVisible(FSoftObjectPath(AssetPath + TEXT(".") + AssetName)));
+		if (Existing && Existing->RowStruct != Schema)
+		{
+			return MakeErrorResult<UAsyncImportResult>(FString::Printf(
+				TEXT("Cannot replace %s at %s: it uses schema %s, not %s. Pass the existing schema, or import under a new name."),
+				*AssetName, *FolderPath, *GetNameSafe(Existing->RowStruct), *GetNameSafe(Schema)));
+		}
+	}
+
+	const FString Problems = FindUnreadableCsvProblems(SourceFile, Schema, Existing);
+	if (!Problems.IsEmpty())
+	{
+		return MakeErrorResult<UAsyncImportResult>(FString::Printf(
+			TEXT("Cannot import %s as a DataTable: %s"), *SourceFile, *Problems));
+	}
+
 	UCSVImportFactory* Factory = NewObject<UCSVImportFactory>();
 	Factory->AutomatedImportSettings.ImportType = ECSVImportType::ECSV_DataTable;
 	Factory->AutomatedImportSettings.ImportRowStruct = Schema;
-	return UE::ToolsetRegistry::ImportAsset(FolderPath, AssetName, SourceFile, Factory);
+	return UE::ToolsetRegistry::ImportAsset(FolderPath, AssetName, SourceFile, Factory, /*Options=*/nullptr,
+		bReplaceExisting, bSave, UDataTable::StaticClass());
 }
 
 UDataTable* UDataTableToolset::Create(

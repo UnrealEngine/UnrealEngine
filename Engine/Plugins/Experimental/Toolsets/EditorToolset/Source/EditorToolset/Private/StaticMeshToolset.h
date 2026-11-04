@@ -29,36 +29,31 @@ public:
 	/**
 	 * Imports a mesh file from disk as a StaticMesh asset.
 	 *
-	 * Supports FBX and OBJ (imported via FbxFactory) and glTF (.glb / .gltf, imported via the
-	 * engine's Interchange importer -- FbxFactory does not accept glTF).
-	 *
-	 * The bImportMaterials / bImportTextures / bCombineMeshes flags configure the FBX/OBJ
-	 * importer only and have no effect on glTF. glTF is imported through Interchange, which
-	 * always brings in the file's embedded materials and textures using its default pipeline,
-	 * regardless of these flags.
+	 * Imports through Interchange with the project's import settings for the file's format, as
+	 * an editor import does, changed only by the options below, whose defaults match the
+	 * editor's. Supports the mesh formats Interchange imports, such as FBX, OBJ, and glTF
+	 * (.glb / .gltf).
 	 *
 	 * @param FolderPath The content-browser folder to create the asset in.
 	 * @param AssetName The name of the new asset.
-	 * @param SourceFile The absolute path to the source mesh file on disk (.fbx, .obj, .glb, or .gltf).
-	 * @param bImportMaterials (FBX/OBJ only) When true, create Material assets for materials
-	 *        referenced in the file; when false, meshes import with no materials assigned. No
-	 *        effect for glTF -- its embedded materials are always imported.
-	 * @param bImportTextures (FBX/OBJ only) When true, create Texture2D assets for textures
-	 *        referenced by imported materials; only effective when bImportMaterials is true. No
-	 *        effect for glTF -- its embedded textures are always imported.
-	 * @param bCombineMeshes (FBX/OBJ only) When true, all meshes in the file merge into a single
-	 *        StaticMesh; when false, each mesh produces its own. No effect for glTF.
-	 * @return A pending result that completes with the assets the import produced. For FBX/OBJ
-	 *         the first entry is the primary StaticMesh (additional entries may include extra
-	 *         StaticMeshes when bCombineMeshes is false, plus any Material/Texture assets). For
-	 *         glTF the entries come from the Interchange importer in an order this function does
-	 *         not control, so do not rely on position -- filter by type (e.g. pick the
-	 *         UStaticMesh) instead.
+	 * @param SourceFile The absolute path to the source mesh file on disk.
+	 * @param bImportMaterials When true, create Material assets for materials referenced in the
+	 *        file; when false, meshes import with no materials assigned.
+	 * @param bImportTextures When true, create Texture2D assets for textures referenced by
+	 *        imported materials; only effective when bImportMaterials is true.
+	 * @param bCombineMeshes When true, all meshes in the file merge into a single StaticMesh; when
+	 *        false, each mesh produces its own.
+	 * @param bReplaceExisting Overwrite existing assets the import would produce instead of failing.
+	 * @param bSave Save the imported assets; otherwise they are left unsaved.
+	 * @return A pending result that completes with the assets the import produced: the
+	 *         StaticMeshes plus any Materials and Texture2Ds, in no particular order, so filter by
+	 *         type rather than relying on position.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "StaticMeshToolset")
 	static UAsyncImportResult* ImportFile(
 		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-		bool bImportMaterials = false, bool bImportTextures = false, bool bCombineMeshes = true);
+		bool bImportMaterials = true, bool bImportTextures = true, bool bCombineMeshes = false,
+		bool bReplaceExisting = false, bool bSave = false);
 
 	/**
 	 * Returns the number of LODs in a static mesh asset.
