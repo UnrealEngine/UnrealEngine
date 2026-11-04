@@ -762,7 +762,8 @@ bool ShouldPrepareForDistanceFieldAO(const FSceneRenderUpdateInputs& SceneUpdate
 
 bool ShouldPrepareGlobalDistanceField(const FSceneRenderer* Renderer)
 {
-	if (!DoesProjectSupportDistanceFields() || !UseGlobalDistanceField())
+	// The global distance field update shaders compile under ShouldCompileDistanceFieldAOShaders.
+	if (!DoesProjectSupportDistanceFields() || !UseGlobalDistanceField() || !ShouldCompileDistanceFieldAOShaders(Renderer->ShaderPlatform))
 	{
 		return false;
 	}
