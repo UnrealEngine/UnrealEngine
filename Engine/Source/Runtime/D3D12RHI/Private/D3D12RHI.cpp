@@ -781,7 +781,7 @@ void FD3D12DynamicRHI::FD3D12FrameTimingThread::Tick()
 }
 
 static TAutoConsoleVariable<float> CVarPresentHoldSpinUs(
-	TEXT("r.FramePacing.D3D12.PresentHold.SpinUs"),
+	TEXT("r.FramePacing.D3D12RHI.PresentHold.SpinUs"),
 	500.0f,
 	TEXT("The scheduled fence thread sleeps on a high resolution timer until this many microseconds before a release, then spins, so the release lands on time."),
 	ECVF_RenderThreadSafe
