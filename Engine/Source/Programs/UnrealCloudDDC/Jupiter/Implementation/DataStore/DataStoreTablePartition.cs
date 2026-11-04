@@ -1402,9 +1402,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 						{
 							// Keep this entry and enumeration position while making room. Restarting the segment
 							// can repeatedly consume the allowance on older versions of these same keys.
-							using CancellationTokenSource packing = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-							packing.CancelAfter(_blockMaintenance?.TurnDuration ?? TimeSpan.FromMilliseconds(100));
-							if (!await blockStore.TryPackPendingAsync(packing.Token))
+							if (!await blockStore.TryPackPendingAsync(_blockMaintenance?.ReaderHandoffWaitLimit ?? TimeSpan.FromMilliseconds(100), cancellationToken))
 							{
 								throw;
 							}
@@ -2412,7 +2410,7 @@ internal partial class DataStoreTablePartition<TObjectType> : IDisposable where 
 					_admissionRetrySegment = newSegment;
 				}
 			}
-			exception.ReplayRetryScheduled = _blockMaintenance?.Schedule(this, RetryAdmissionReplayAsync, _type.ToString(), "replay", _keyspaceId.ToString(), _prefix) == true;
+			exception.ReplayRetryScheduled = _blockMaintenance?.ScheduleReplay(this, RetryAdmissionReplayAsync, _type.ToString(), _keyspaceId.ToString(), _prefix) == true;
 			throw;
 		}
 	}

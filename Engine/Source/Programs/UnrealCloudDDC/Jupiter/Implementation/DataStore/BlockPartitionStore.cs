@@ -468,6 +468,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 				delta = payload.Length - previousSize;
 				_logicalBytes += delta;
 				_version = directVersion;
+				RefreshPackingPressure();
 				return delta;
 			}
 			CheckPendingCapacity(key, payload.Length);
@@ -498,6 +499,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			{
 				_pendingSince = Stopwatch.GetTimestamp();
 			}
+			RefreshPackingPressure();
 		}
 		if (!deferMerge)
 		{
@@ -560,6 +562,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			{
 				_pendingSince = Stopwatch.GetTimestamp();
 			}
+			RefreshPackingPressure();
 		}
 		if (!deferMerge)
 		{
@@ -655,26 +658,35 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 	/// <summary>Scheduled packing and selective reclamation; concurrent newer work remains eligible for a later pass.</summary>
 	internal async ValueTask<bool> ReclaimAsync(CancellationToken token)
 	{
+		long generation, request;
+		lock (_gate)
+		{
+			generation = _generation;
+			request = ++_reclaimRequestVersion;
+		}
 		try
 		{
 			bool complete = await MaintainAsync(force: true, token);
 			if (!complete)
 			{
-				QueueReclamationRetry();
+				QueueReclamationRetry(generation);
 			}
 			else
 			{
 				lock (_gate)
 				{
-					_reclaimRequested = false;
-					_reclaimCandidates = null;
+					if (_generation == generation && _reclaimRequestVersion == request)
+					{
+						_reclaimRequested = _reclaimAgain = false;
+						_reclaimCandidates = null;
+					}
 				}
 			}
 			return complete;
 		}
 		catch
 		{
-			QueueReclamationRetry();
+			QueueReclamationRetry(generation);
 			throw;
 		}
 	}
@@ -728,12 +740,12 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 				while (true)
 				{
 					token.ThrowIfCancellationRequested();
-					(bool progress, bool finished) = await FlushBlockAsync(generation, version, token);
-					if (!progress)
+					BlockOperationResult result = await FlushBlockAsync(generation, version, Timeout.InfiniteTimeSpan, token);
+					if (!result.Progress)
 					{
 						return false;
 					}
-					if (finished)
+					if (result.Finished)
 					{
 						break;
 					}
@@ -771,7 +783,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			foreach (long id in candidates)
 			{
 				token.ThrowIfCancellationRequested();
-				if (!await CompactBlockAsync(id, generation, token))
+				if (!(await CompactBlockAsync(id, generation, Timeout.InfiniteTimeSpan, token)).Finished)
 				{
 					return false;
 				}
@@ -809,7 +821,11 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 		return lease;
 	}
 
-	private async ValueTask<(bool Progress, bool Finished)> FlushBlockAsync(long generation, long throughVersion, CancellationToken token)
+	private readonly record struct BlockOperationResult(bool Progress, bool Finished, bool HandoffPending = false);
+
+	private bool WaitForReaders(TimeSpan waitLimit, CancellationToken token) => _readerHandoff?.TryWait(waitLimit, token) ?? true;
+
+	private async ValueTask<BlockOperationResult> FlushBlockAsync(long generation, long throughVersion, TimeSpan waitLimit, CancellationToken token)
 	{
 		KeyValuePair<DataStorePartitionKey, Pending>[] captured;
 		BlockMaintenanceBudget.Lease? reservation;
@@ -822,7 +838,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			if (_generation != generation)
 			{
 				finished = true;
-				return (true, finished);
+				return new(true, finished);
 			}
 			int count = 0;
 			foreach (Pending pending in _pending.Values)
@@ -846,14 +862,14 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			if (count == 0)
 			{
 				finished = true;
-				return (true, finished);
+				return new(true, finished);
 			}
 			// Include captured input ownership (a concurrent overwrite can drop the original dictionary reference),
 			// the output payload, and both metadata arrays, before allocating any of them.
 			reservation = Reserve((UsesPayloadFiles ? 1L : 2L) * payloadBytes + (long)count * Unsafe.SizeOf<KeyValuePair<DataStorePartitionKey, Pending>>() + (long)rows * (Unsafe.SizeOf<Row>() + (UsesPayloadFiles ? Unsafe.SizeOf<BlockPayloadRow>() + _options.PayloadHeaderLength : 0)));
 			if (reservation == null)
 			{
-				return (false, finished);
+				return new(false, finished);
 			}
 			try
 			{
@@ -881,7 +897,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 		{
 			long started = Stopwatch.GetTimestamp();
 			long bytesCopied = 0;
-			bool published = false, anyPublished = false;
+			bool published = false, anyPublished = false, handoffPending = false;
 			Block? block = null;
 			try
 			{
@@ -925,7 +941,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 						if (_generation != generation)
 						{
 							finished = true;
-							return (true, finished);
+							return new(true, finished);
 						}
 						if (start == 0)
 						{
@@ -962,15 +978,20 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 					{
 						BetweenFlushPublishBatches?.Invoke();
 					}
-					_readerHandoff?.Wait(token);
+					// Finish the copied block after a timeout; the next operation must drain the handoff.
+					if (!handoffPending && !WaitForReaders(waitLimit, token))
+					{
+						handoffPending = true;
+					}
 				}
-				return (true, finished);
+				return new(true, finished, handoffPending);
 			}
 			finally
 			{
 				lock (_gate)
 				{
 					FinishPublication(block, generation);
+					RefreshPackingPressure();
 					_flushCopiedBytes += bytesCopied;
 				}
 				RecordOperation("flush", trigger, bytesCopied, started, published, anyPublished);
@@ -1012,7 +1033,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 		_metadataBytes += (long)block.Rows.Length * Unsafe.SizeOf<Row>() + (long)(block.PayloadRows?.Length ?? 0) * Unsafe.SizeOf<BlockPayloadRow>() + (block.Headers?.LongLength ?? 0);
 	}
 
-	private async ValueTask<bool> CompactBlockAsync(long id, long generation, CancellationToken token)
+	private async ValueTask<BlockOperationResult> CompactBlockAsync(long id, long generation, TimeSpan waitLimit, CancellationToken token)
 	{
 		Block source;
 		BlockMaintenanceBudget.Lease? reservation;
@@ -1026,13 +1047,13 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			if (_generation != generation || !_blocks.TryGetValue(id, out source!)
 				|| source.LiveRows == source.Rows.Length)
 			{
-				return true;
+				return new(true, true);
 			}
 			payloadBytes = checked((int)source.LiveBytes);
 			reservation = Reserve(source.Size + payloadBytes + (long)source.LiveRows * (Unsafe.SizeOf<Row>() + sizeof(int) + (UsesPayloadFiles ? Unsafe.SizeOf<BlockPayloadRow>() + _options.PayloadHeaderLength : 0)));
 			if (reservation == null)
 			{
-				return false;
+				return new(false, false);
 			}
 			try
 			{
@@ -1061,7 +1082,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 		{
 			long started = Stopwatch.GetTimestamp();
 			long bytesCopied = 0;
-			bool published = false, anyPublished = false;
+			bool published = false, anyPublished = false, handoffPending = false;
 			Block? replacement = null;
 			try
 			{
@@ -1101,7 +1122,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 						token.ThrowIfCancellationRequested();
 						if (_generation != generation)
 						{
-							return true;
+							return new(true, true);
 						}
 						if (start == 0)
 						{
@@ -1137,9 +1158,13 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 					{
 						BetweenCompactionPublishBatches?.Invoke();
 					}
-					_readerHandoff?.Wait(token);
+					// Finish the copied block after a timeout; the next operation must drain the handoff.
+					if (!handoffPending && !WaitForReaders(waitLimit, token))
+					{
+						handoffPending = true;
+					}
 				}
-				return true;
+				return new(true, true, handoffPending);
 			}
 			finally
 			{
@@ -1182,7 +1207,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			_reservedKeys.Clear();
 			_reservedDirectBytes = _reservedBytes = _reservedEntries = _activeReservations = 0;
 			_pendingSince = 0;
-			_packingRequested = _reclaimRequested = false;
+			_packingRequested = _packingPressure = _reclaimRequested = _reclaimAgain = false;
 			_reclaimCandidates = null;
 			_coordinator?.Forget(this);
 			LastBulkLoad = null;

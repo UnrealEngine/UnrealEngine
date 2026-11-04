@@ -69,8 +69,15 @@ internal sealed class BlockReaderHandoff
 		}
 	}
 
-	public void Wait(CancellationToken token)
+	public void Wait(CancellationToken token) => TryWait(Timeout.InfiniteTimeSpan, token);
+
+	/// <summary>Returns false only for a timed-out reader cohort; cancellation still throws.</summary>
+	public bool TryWait(TimeSpan timeout, CancellationToken token)
 	{
+		if (timeout < TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan)
+		{
+			throw new ArgumentOutOfRangeException(nameof(timeout));
+		}
 		long started = Stopwatch.GetTimestamp();
 		int handedOff = 0;
 		bool waited = false;
@@ -89,7 +96,10 @@ internal sealed class BlockReaderHandoff
 				token.ThrowIfCancellationRequested();
 				// Drain an interrupted inactive cohort before reusing it.
 				int inactive = 1 - _active;
-				WaitForCohort(inactive, token, ref waited);
+				if (!WaitForCohort(inactive, started, timeout, ref waited, token))
+				{
+					return false;
+				}
 				int cohort = _active;
 				int count = _readers[cohort];
 				if (count != 0)
@@ -99,9 +109,14 @@ internal sealed class BlockReaderHandoff
 					_handoffs++;
 					_handedOffReaders += count;
 					handedOff = count;
-					WaitForCohort(cohort, token, ref waited);
+					if (!WaitForCohort(cohort, started, timeout, ref waited, token))
+					{
+						return false;
+					}
 				}
+				token.ThrowIfCancellationRequested();
 				_pendingHandoff = false;
+				return true;
 			}
 		}
 		finally
@@ -120,14 +135,20 @@ internal sealed class BlockReaderHandoff
 		}
 	}
 
-	private void WaitForCohort(int cohort, CancellationToken token, ref bool waited)
+	private bool WaitForCohort(int cohort, long started, TimeSpan timeout, ref bool waited, CancellationToken token)
 	{
 		while (_readers[cohort] != 0)
 		{
 			token.ThrowIfCancellationRequested();
+			TimeSpan remaining = timeout == Timeout.InfiniteTimeSpan ? timeout : timeout - Stopwatch.GetElapsedTime(started);
+			if (timeout != Timeout.InfiniteTimeSpan && remaining <= TimeSpan.Zero)
+			{
+				return false;
+			}
 			BeforeWait?.Invoke();
 			waited = true;
-			Monitor.Wait(_gate);
+			Monitor.Wait(_gate, remaining == Timeout.InfiniteTimeSpan ? Timeout.Infinite : (int)Math.Min(int.MaxValue, Math.Ceiling(remaining.TotalMilliseconds)));
 		}
+		return true;
 	}
 }

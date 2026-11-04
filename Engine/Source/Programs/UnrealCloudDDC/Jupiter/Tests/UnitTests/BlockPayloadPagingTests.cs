@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Serialization;
@@ -21,6 +22,167 @@ namespace Jupiter.Tests.Unit;
 [TestClass]
 public class BlockPayloadPagingTests
 {
+	[TestMethod]
+	[DataRow(false, 8, 32, 2)]
+	[DataRow(true, 8, 32, 2)]
+	[DataRow(false, 16384, 256, 256)]
+	[DataRow(true, 16384, 256, 256)]
+	public async Task ReaderTimeoutPublishesPagedBlockWithoutRetainedCopiesAsync(bool compact, int records, int payloadBytes, int publishRecords)
+	{
+		using Fixture fixture = new(cacheBytes: 0, captureRefMetadata: false, targetBlockBytes: records * payloadBytes,
+			maxBlockRecords: records, coordinated: true, maxPendingBytes: 512L * 1024 * 1024, maxPendingEntries: 1048576,
+			handoffToReaders: true, maxPublishRecords: publishRecords, readerWaitLimit: TimeSpan.Zero);
+		BlockMaintenanceService coordinator = fixture.Coordinator!;
+		BlockPartitionStore store = fixture.Store;
+		BlockReaderHandoff handoff = (BlockReaderHandoff)typeof(BlockPartitionStore).GetField("_readerHandoff", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(store)!;
+		for (int i = 0; i < records; i++)
+		{
+			byte[] payload = new byte[payloadBytes];
+			payload.AsSpan().Fill((byte)(i % 251));
+			store.Upsert(NumberedKey(i), new(payload, true), deferMerge: true);
+		}
+		if (compact)
+		{
+			Assert.IsTrue(await store.ReclaimAsync(default));
+			for (int i = 0; i < records; i += 2)
+			{
+				store.Remove(NumberedKey(i), deferMerge: true);
+			}
+			Assert.IsTrue(await store.TryPackPendingAsync(default));
+			using (BlockMaintenanceBudget.Lease held = coordinator.Budget.TryReserve(1)!)
+			{
+				Assert.IsFalse(await store.ReclaimAsync(default));
+			}
+		}
+		else
+		{
+			fixture.Settings.PartitionMergeMinEntries = fixture.Settings.PartitionMergeMaxEntries = 1;
+			store.MergeIfDue();
+		}
+		int copies = 0, reads = 0;
+		store.BeforeCompactionPublish = () => copies++;
+		store.BeforeFlushPublish = () => copies++;
+		fixture.Storage.BeforeReadAsync = _ =>
+		{
+			Interlocked.Increment(ref reads);
+			return Task.CompletedTask;
+		};
+		int cohort = handoff.Enter(); // Model a reader paused between admission and store-lock acquisition.
+		try
+		{
+			Assert.IsTrue(await coordinator.RunNextAsync(false, default));
+			BlockStoreStatistics statistics = store.GetStatistics();
+			Console.WriteLine($"reader_timeout compact={compact} rows={records} pending={statistics.PendingEntries} obsolete={statistics.ObsoletePayloadBytes} copies={copies} reads={reads}");
+			Assert.AreEqual(0, statistics.PendingEntries);
+			Assert.AreEqual(0L, statistics.ObsoletePayloadBytes, "A reader timeout must not strand an unpublished suffix in a live block.");
+			Assert.AreEqual(1, statistics.Blocks);
+			Assert.AreEqual(1, copies);
+			Assert.AreEqual(compact ? records / 2 : 0, reads);
+			Assert.AreEqual((long)records * payloadBytes / (compact ? 2 : 1), compact ? statistics.CompactionCopiedBytes : statistics.FlushCopiedBytes);
+			Assert.IsTrue(handoff.HasPendingHandoff);
+			Assert.AreEqual(1, coordinator.PendingWork);
+			Assert.AreEqual((0L, 0L, 0), fixture.Budget.Usage);
+			bool otherRan = false;
+			coordinator.SchedulePacking(new object(), _ =>
+			{
+				using BlockMaintenanceBudget.Lease? lease = coordinator.Budget.TryReserve(1);
+				Assert.IsNotNull(lease);
+				otherRan = true;
+				return Task.FromResult(BlockRetryOutcome.Complete);
+			}, true, "Blob");
+			await coordinator.RunPassAsync(default);
+			Assert.IsTrue(otherRan, "A stalled handoff must leave capacity available to another owner.");
+			Assert.AreEqual(1, copies, "Waiting for the existing cohort must not repeat the copy.");
+			Assert.AreEqual(compact ? records / 2 : 0, reads);
+			fixture.Storage.Sweep();
+			Assert.AreEqual(1, fixture.Storage.Statistics.Files);
+			handoff.Exit(cohort);
+			cohort = -1;
+			await coordinator.RunPassAsync(default);
+			Assert.AreEqual(0, coordinator.PendingWork);
+			Assert.IsFalse(handoff.HasPendingHandoff);
+			Assert.AreEqual(1, copies, "Recovery must not need another packing or reclamation request.");
+			Assert.AreEqual(compact ? records / 2 : records, store.Count);
+			foreach (int key in new[] { 1, records - 1 })
+			{
+				using BlockPartitionStore.ReadLease read = store.CaptureRead(NumberedKey(key))!;
+				DataStorePartitionValue value = await read.ReadAsync(false, default);
+				byte[] expected = new byte[payloadBytes];
+				expected.AsSpan().Fill((byte)(key % 251));
+				CollectionAssert.AreEqual(expected, value.GetFirstRow());
+			}
+			store.Clear();
+			fixture.Storage.Sweep();
+			Assert.AreEqual(0L, fixture.Storage.Statistics.DiskBytes);
+			Assert.AreEqual((0L, 0L, 0), fixture.Budget.Usage);
+		}
+		finally
+		{
+			if (cohort >= 0)
+			{
+				handoff.Exit(cohort);
+			}
+		}
+	}
+
+	[TestMethod]
+	[DataRow(8, 32)]
+	[DataRow(16384, 256)]
+	public async Task SlowScheduledPagedCompactionCopiesEachLiveRowOnceAsync(int records, int payloadBytes)
+	{
+		using Fixture fixture = new(cacheBytes: 0, captureRefMetadata: false, targetBlockBytes: records * payloadBytes,
+			maxBlockRecords: records, coordinated: true, maxPendingBytes: 512L * 1024 * 1024, maxPendingEntries: 1048576);
+		for (int i = 0; i < records; i++)
+		{
+			fixture.Store.Upsert(NumberedKey(i), new(new byte[payloadBytes], true), deferMerge: true);
+		}
+		Assert.IsTrue(await fixture.Store.ReclaimAsync(default));
+		for (int i = 0; i < records; i += 2)
+		{
+			fixture.Store.Remove(NumberedKey(i), deferMerge: true);
+		}
+		using (BlockMaintenanceBudget.Lease held = fixture.Budget.TryReserve(1)!)
+		{
+			Assert.IsFalse(await fixture.Store.ReclaimAsync(default));
+		}
+		int reads = 0, copies = 0;
+		fixture.Storage.BeforeReadAsync = _ =>
+		{
+			Interlocked.Increment(ref reads);
+			return Task.CompletedTask;
+		};
+		fixture.Store.BeforeCompactionPublish = () =>
+		{
+			copies++;
+			Thread.Sleep(250);
+		};
+		long allocated = GC.GetTotalAllocatedBytes();
+		System.Diagnostics.Stopwatch elapsed = System.Diagnostics.Stopwatch.StartNew();
+		for (int i = 0; i < 3; i++)
+		{
+			await fixture.Coordinator!.RunPassAsync(default);
+		}
+		elapsed.Stop();
+		fixture.Storage.Sweep();
+		BlockStoreStatistics statistics = fixture.Store.GetStatistics();
+		Console.WriteLine($"slow_paged records={records} elapsed_ms={elapsed.Elapsed.TotalMilliseconds:F1} copies={copies} reads={reads} copied_bytes={statistics.CompactionCopiedBytes} completed={statistics.CompactionCount} obsolete_bytes={statistics.ObsoletePayloadBytes} allocated_bytes={GC.GetTotalAllocatedBytes() - allocated} disk_bytes={fixture.Storage.Statistics.DiskBytes} budget={fixture.Budget.Usage}");
+		Assert.AreEqual(1, copies, "Copy time alone must not restart an unchanged compaction prefix.");
+		Assert.AreEqual(records / 2, reads);
+		Assert.AreEqual((long)records * payloadBytes / 2, statistics.CompactionCopiedBytes);
+		Assert.AreEqual(0L, statistics.ObsoletePayloadBytes);
+		Assert.AreEqual(1L, statistics.CompactionCount);
+		Assert.AreEqual((0L, 0L, 0), fixture.Budget.Usage);
+		Assert.AreEqual(1, fixture.Storage.Statistics.Files);
+		for (int i = 0; i < records; i++)
+		{
+			using BlockPartitionStore.ReadLease? value = fixture.Store.CaptureRead(NumberedKey(i));
+			Assert.AreEqual(i % 2 != 0, value != null);
+		}
+		fixture.Store.Clear();
+		fixture.Storage.Sweep();
+		Assert.AreEqual(0L, fixture.Storage.Statistics.DiskBytes);
+	}
+
 	[TestMethod]
 	[DataRow("disk")]
 	[DataRow("bulk")]
@@ -1445,6 +1607,13 @@ public class BlockPayloadPagingTests
 		BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(20), inlineBytes);
 		return payload;
 	}
+	private static DataStorePartitionKey NumberedKey(int value)
+	{
+		byte[] bytes = new byte[20];
+		BinaryPrimitives.WriteInt32BigEndian(bytes, value);
+		return new(bytes);
+	}
+
 	private static DataStorePartitionKey Key(byte value)
 	{
 		byte[] bytes = new byte[20];
@@ -1496,9 +1665,11 @@ public class BlockPayloadPagingTests
 		internal TestClock Clock { get; } = new();
 		internal BlockPayloadStorage Storage { get; }
 		internal BlockPartitionStore Store { get; }
-		internal BlockMaintenanceBudget Budget { get; } = new();
+		internal BlockMaintenanceBudget Budget { get; }
+		internal BlockMaintenanceService? Coordinator { get; }
 		internal Fixture(long? diskBytes = null, long cacheBytes = 4096, bool captureRefMetadata = true,
-			int targetBlockBytes = 128, int maxBlockRecords = 3, PayloadHeaderValidator? validatePayloadHeader = null, int maxQueuedReads = 128)
+			int targetBlockBytes = 128, int maxBlockRecords = 3, PayloadHeaderValidator? validatePayloadHeader = null, int maxQueuedReads = 128, bool coordinated = false, long maxPendingBytes = 1024, int maxPendingEntries = 100,
+			bool handoffToReaders = false, int maxPublishRecords = 65536, TimeSpan? readerWaitLimit = null)
 		{
 			Settings = new()
 			{
@@ -1513,15 +1684,18 @@ public class BlockPayloadPagingTests
 				Settings.BlockPartitions.PayloadPaging.MaxDiskBytes = diskBytes.Value;
 			}
 			IOptionsMonitor<DataStoreSettings> options = Mock.Of<IOptionsMonitor<DataStoreSettings>>(o => o.CurrentValue == Settings);
+			Coordinator = coordinated ? new(options, NullLogger<BlockMaintenanceService>.Instance) { RetryInterval = TimeSpan.Zero, ReaderHandoffWaitLimit = readerWaitLimit ?? TimeSpan.FromMilliseconds(100) } : null;
+			Budget = Coordinator?.Budget ?? new();
 			BufferedPayloadOptions buffers = new() { FilesystemTempPayloadRoot = SpoolRoot };
 			Storage = new(options, Mock.Of<IOptionsMonitor<BufferedPayloadOptions>>(o => o.CurrentValue == buffers), NullLogger<BlockPayloadStorage>.Instance) { Clock = Clock };
-			Store = new(options, new BlockPartitionStoreOptions { PagePayloads = true, PayloadHeaderLength = captureRefMetadata ? DataStoreRefRecord.PayloadHeaderLength : 0, ValidatePayloadHeader = validatePayloadHeader ?? (captureRefMetadata ? DataStoreRefRecord.ValidatePayloadHeader : null), TargetBlockBytes = targetBlockBytes, MaxBlockRecords = maxBlockRecords, MaxPendingBytes = 1024, MaxPendingEntries = 100 }, Budget, null, Storage);
+			Store = new(options, new BlockPartitionStoreOptions { PagePayloads = true, PayloadHeaderLength = captureRefMetadata ? DataStoreRefRecord.PayloadHeaderLength : 0, ValidatePayloadHeader = validatePayloadHeader ?? (captureRefMetadata ? DataStoreRefRecord.ValidatePayloadHeader : null), TargetBlockBytes = targetBlockBytes, MaxBlockRecords = maxBlockRecords, MaxPendingBytes = maxPendingBytes, MaxPendingEntries = maxPendingEntries, HandoffToReaders = handoffToReaders, MaxPublishRecords = maxPublishRecords }, Budget, Coordinator, Storage);
 		}
 		public void Dispose()
 		{
 			Store.Clear();
 			Storage.Sweep();
 			Storage.Dispose();
+			Coordinator?.Dispose();
 			Directory.Delete(Root, true);
 			if (Directory.Exists(SpoolRoot))
 			{

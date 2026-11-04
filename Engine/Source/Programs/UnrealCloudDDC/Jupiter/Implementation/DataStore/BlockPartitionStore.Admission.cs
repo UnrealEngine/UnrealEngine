@@ -21,6 +21,9 @@ internal sealed partial class BlockPartitionStore
 	private long _pendingSince;
 	private bool _packingRequested;
 	private bool _reclaimRequested;
+	private bool _reclaimAgain;
+	private long _reclaimRequestVersion;
+	private bool _packingPressure;
 	private Queue<long>? _reclaimCandidates;
 	private string _flushTrigger = "cadence";
 
@@ -53,7 +56,7 @@ internal sealed partial class BlockPartitionStore
 			bool pressure = direct ? _reservedDirectBytes != 0 || retiredBytes >= _budget.MaxBytes : entriesFull || bytesFull;
 			if (pressure)
 			{
-				RequestPacking("pressure");
+				RequestPacking(direct ? "cadence" : "pressure");
 				_coordinator?.RecordAdmission(_options.Table, "pending_pressure");
 				string message = direct
 					? _reservedDirectBytes != 0
@@ -86,6 +89,7 @@ internal sealed partial class BlockPartitionStore
 			{
 				_reservedDirectBytes = bytes;
 			}
+			RefreshPackingPressure();
 			return new(state, version);
 		}
 	}
@@ -257,6 +261,7 @@ internal sealed partial class BlockPartitionStore
 						owner._reservedKeys.Remove(state.Key);
 					}
 					owner._spareWriteReservation ??= state;
+					owner.RefreshPackingPressure();
 				}
 				state.Active = false;
 				state.Prepared?.Retire();
@@ -292,7 +297,43 @@ internal sealed partial class BlockPartitionStore
 	{
 		_packingRequested = true;
 		_flushTrigger = trigger;
-		_coordinator?.Schedule(this, RetryPackingAsync, _options.Table, _reclaimRequested ? "reclamation" : "packing", _options.Keyspace, _options.Prefix);
+		RefreshPackingPressure(trigger == "pressure");
+		if (_pending.Count == 0 && !(_readerHandoff?.HasPendingHandoff ?? false))
+		{
+			return; // Reservations alone cannot be packed; publication retains the requested cadence.
+		}
+		_coordinator?.SchedulePacking(this, RetryPackingAsync, _packingPressure, _options.Table, _options.Keyspace, _options.Prefix);
+	}
+
+	// Store gate held. Ordinary reservations count; oversized direct writes never consume pending space.
+	private void RefreshPackingPressure(bool rejected = false)
+	{
+		long bytes = _pendingBytes + PendingReservedBytes;
+		long entries = (long)_pending.Count + PendingReservedEntries;
+		bool high = AtHighWatermark(bytes, _options.MaxPendingBytes, long.MaxValue)
+			|| AtHighWatermark(entries, _options.MaxPendingEntries, int.MaxValue);
+		bool low = AtLowWatermark(bytes, _options.MaxPendingBytes, long.MaxValue)
+			&& AtLowWatermark(entries, _options.MaxPendingEntries, int.MaxValue);
+		bool pressure = _pending.Count != 0 && (rejected || high || (_packingPressure && !low));
+		if (pressure != _packingPressure)
+		{
+			_packingPressure = pressure;
+			_coordinator?.SetPackingPressure(this, pressure);
+		}
+	}
+
+	private static bool AtHighWatermark(long used, long limit, long unlimited) => limit != unlimited && used >= limit - limit / 4;
+	private static bool AtLowWatermark(long used, long limit, long unlimited) => limit == unlimited || used <= limit / 2;
+
+	internal bool PackingUnderPressure
+	{
+		get
+		{
+			lock (_gate)
+			{
+				return _packingPressure;
+			}
+		}
 	}
 
 	/// <summary>Packs one pending block for a background replay or private rebuild that needs room to continue.</summary>
@@ -305,7 +346,9 @@ internal sealed partial class BlockPartitionStore
 		return CompleteResident(TryPackPendingAsync(token));
 	}
 
-	internal async ValueTask<bool> TryPackPendingAsync(CancellationToken token)
+	internal ValueTask<bool> TryPackPendingAsync(CancellationToken token) => TryPackPendingAsync(Timeout.InfiniteTimeSpan, token);
+
+	internal async ValueTask<bool> TryPackPendingAsync(TimeSpan waitLimit, CancellationToken token)
 	{
 		if (!_maintenance.TryEnter())
 		{
@@ -315,7 +358,10 @@ internal sealed partial class BlockPartitionStore
 		{
 			if (_readerHandoff?.HasPendingHandoff ?? false)
 			{
-				_readerHandoff.Wait(token);
+				if (!WaitForReaders(waitLimit, token))
+				{
+					return false;
+				}
 			}
 			long generation, version;
 			lock (_gate)
@@ -327,8 +373,8 @@ internal sealed partial class BlockPartitionStore
 				generation = _generation;
 				version = _version;
 			}
-			(bool progress, _) = await FlushBlockAsync(generation, version, token);
-			return progress;
+			BlockOperationResult result = await FlushBlockAsync(generation, version, waitLimit, token);
+			return result.Progress && !result.HandoffPending;
 		}
 		finally
 		{
@@ -336,27 +382,38 @@ internal sealed partial class BlockPartitionStore
 		}
 	}
 
-	private void QueueReclamationRetry()
+	private void QueueReclamationRetry(long generation)
 	{
 		lock (_gate)
 		{
+			if (_generation != generation)
+			{
+				return;
+			}
+			_reclaimAgain |= _reclaimRequested;
 			_reclaimRequested = true;
-			_reclaimCandidates = new Queue<long>(_blocks.Keys);
-			_coordinator?.Schedule(this, RetryPackingAsync, _options.Table, _reclaimRequested ? "reclamation" : "packing", _options.Keyspace, _options.Prefix);
+			_reclaimCandidates ??= new Queue<long>(_blocks.Keys);
+			if (_pending.Count != 0)
+			{
+				RequestPacking(_flushTrigger);
+			}
+			_coordinator?.ScheduleReclamation(this, RetryReclamationAsync, _options.Table, _options.Keyspace, _options.Prefix);
 		}
 	}
+
+	private TimeSpan ScheduledHandoffLimit => _coordinator?.ReaderHandoffWaitLimit ?? TimeSpan.FromMilliseconds(100);
 
 	private async Task<BlockRetryOutcome> RetryPackingAsync(CancellationToken token)
 	{
 		if (!_maintenance.TryEnter())
 		{
-			return BlockRetryOutcome.Deferred;
+			return BlockRetryOutcome.StoreBusy;
 		}
 		try
 		{
-			if (_readerHandoff?.HasPendingHandoff ?? false)
+			if ((_readerHandoff?.HasPendingHandoff ?? false) && !WaitForReaders(ScheduledHandoffLimit, token))
 			{
-				_readerHandoff.Wait(token);
+				return BlockRetryOutcome.ReaderHandoff;
 			}
 			long generation, version;
 			lock (_gate)
@@ -364,56 +421,91 @@ internal sealed partial class BlockPartitionStore
 				generation = _generation;
 				version = _version;
 			}
-			// One block per turn. Requeue at the tail so a large partition cannot monopolize the worker.
-			(bool packed, _) = await FlushBlockAsync(generation, version, token);
-			if (!packed)
-			{
-				return BlockRetryOutcome.Deferred;
-			}
-			long candidate = 0;
-			bool reclaimed = false;
+			BlockOperationResult result = await FlushBlockAsync(generation, version, ScheduledHandoffLimit, token);
 			lock (_gate)
 			{
-				if (_pending.Count == 0 && _reclaimRequested)
+				if (_generation != generation)
 				{
-					if (_reclaimCandidates?.Count > 0)
-					{
-						candidate = _reclaimCandidates.Peek();
-					}
-					if (candidate == 0)
-					{
-						reclaimed = true;
-						_reclaimRequested = false;
-						_reclaimCandidates = null;
-					}
+					return BlockRetryOutcome.Complete;
 				}
+				RefreshPackingPressure();
+				if (result.HandoffPending)
+				{
+					return BlockRetryOutcome.ReaderHandoff;
+				}
+				if (!result.Progress)
+				{
+					return BlockRetryOutcome.BudgetDenied;
+				}
+				if (_pending.Count != 0)
+				{
+					return BlockRetryOutcome.More;
+				}
+				_packingRequested = false;
+				_pendingSince = _writes = 0;
+				_pending.Clear();
+				return BlockRetryOutcome.Complete;
 			}
-			if (candidate != 0)
+		}
+		finally
+		{
+			_maintenance.Exit();
+		}
+	}
+
+	private async Task<BlockRetryOutcome> RetryReclamationAsync(CancellationToken token)
+	{
+		if (!_maintenance.TryEnter())
+		{
+			return BlockRetryOutcome.StoreBusy;
+		}
+		try
+		{
+			if ((_readerHandoff?.HasPendingHandoff ?? false) && !WaitForReaders(ScheduledHandoffLimit, token))
 			{
-				bool progress = await CompactBlockAsync(candidate, generation, token);
-				lock (_gate)
-				{
-					if (progress && _reclaimCandidates?.Count > 0 && _reclaimCandidates.Peek() == candidate)
-					{
-						_reclaimCandidates.Dequeue();
-					}
-				}
-				return progress ? BlockRetryOutcome.More : BlockRetryOutcome.Deferred;
+				return BlockRetryOutcome.ReaderHandoff;
 			}
+			long generation, candidate;
+			Queue<long>? candidates;
 			lock (_gate)
 			{
-				bool finished = _pending.Count == 0;
-				if (finished)
+				generation = _generation;
+				candidates = _reclaimCandidates;
+				if (!_reclaimRequested)
 				{
-					_packingRequested = false;
-					_pendingSince = _writes = 0;
-					_pending.Clear();
-					if (reclaimed)
+					return BlockRetryOutcome.Complete;
+				}
+				if (candidates == null || candidates.Count == 0)
+				{
+					if (_reclaimAgain)
+					{
+						_reclaimAgain = false;
+						_reclaimCandidates = new Queue<long>(_blocks.Keys);
+						return BlockRetryOutcome.More;
+					}
+					_reclaimRequested = false;
+					_reclaimCandidates = null;
+					if (_pending.Count == 0)
 					{
 						_pending.TrimExcess();
 					}
+					return BlockRetryOutcome.Complete;
 				}
-				return finished ? BlockRetryOutcome.Complete : BlockRetryOutcome.More;
+				candidate = candidates.Peek();
+			}
+			// Revalidate each source location during publication, even with continuing pending writes.
+			BlockOperationResult result = await CompactBlockAsync(candidate, generation, ScheduledHandoffLimit, token);
+			lock (_gate)
+			{
+				if (_generation != generation || !ReferenceEquals(candidates, _reclaimCandidates))
+				{
+					return BlockRetryOutcome.Complete;
+				}
+				if (result.Finished)
+				{
+					candidates.Dequeue();
+				}
+				return result.HandoffPending ? BlockRetryOutcome.ReaderHandoff : result.Progress ? BlockRetryOutcome.More : BlockRetryOutcome.BudgetDenied;
 			}
 		}
 		finally

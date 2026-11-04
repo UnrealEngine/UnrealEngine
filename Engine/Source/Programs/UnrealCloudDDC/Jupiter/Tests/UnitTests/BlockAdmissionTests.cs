@@ -40,6 +40,453 @@ public class BlockAdmissionTests
 	private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 	[TestMethod]
+	[DataRow(false)]
+	[DataRow(true)]
+	public async Task CancellationAfterReaderTimeoutStillInterruptsPublicationAsync(bool compact)
+	{
+		await using Fixture fixture = new();
+		fixture.Settings.PartitionMergeMinEntries = fixture.Settings.PartitionMergeMaxEntries = 1;
+		using BlockMaintenanceService coordinator = new(fixture.Options, NullLogger<BlockMaintenanceService>.Instance)
+		{
+			RetryInterval = TimeSpan.Zero,
+			ReaderHandoffWaitLimit = TimeSpan.Zero,
+		};
+		BlockPartitionStore store = new(fixture.Options, new() { HandoffToReaders = true, MaxPublishRecords = 1 }, coordinator: coordinator);
+		BlockReaderHandoff handoff = (BlockReaderHandoff)typeof(BlockPartitionStore).GetField("_readerHandoff", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(store)!;
+		int cohort = -1;
+		using CancellationTokenSource cancellation = new();
+		try
+		{
+			for (int i = 0; i < 4; i++)
+			{
+				store.Upsert(Key(i), new(new byte[8], true), deferMerge: true);
+			}
+			if (compact)
+			{
+				Assert.IsTrue(await store.ReclaimAsync(default));
+				store.Remove(Key(0), deferMerge: true);
+				Assert.IsTrue(await store.TryPackPendingAsync(default));
+				using (BlockMaintenanceBudget.Lease held = coordinator.Budget.TryReserve(1)!)
+				{
+					Assert.IsFalse(await store.ReclaimAsync(default));
+				}
+			}
+			else
+			{
+				store.MergeIfDue();
+			}
+			int batches = 0;
+			void AfterBatch()
+			{
+				if (++batches == 2)
+				{
+					Assert.IsTrue(handoff.HasPendingHandoff);
+					cancellation.Cancel();
+				}
+			}
+			store.BetweenFlushPublishBatches = AfterBatch;
+			store.BetweenCompactionPublishBatches = AfterBatch;
+			cohort = handoff.Enter();
+			await Assert.ThrowsExactlyAsync<OperationCanceledException>(() => coordinator.RunNextAsync(false, cancellation.Token));
+			Assert.AreEqual(2, batches, "Actual cancellation must still stop publication after a timed-out reader handoff.");
+			Assert.AreEqual((0L, 0L, 0), coordinator.Budget.Usage);
+			store.BetweenFlushPublishBatches = null;
+			store.BetweenCompactionPublishBatches = null;
+			handoff.Exit(cohort);
+			cohort = -1;
+			Assert.IsTrue(await store.ReclaimAsync(default));
+			Assert.AreEqual(compact ? 3 : 4, store.Count);
+			Assert.AreEqual(0L, store.GetStatistics().ObsoletePayloadBytes);
+			Assert.AreEqual((0L, 0L, 0), coordinator.Budget.Usage);
+		}
+		finally
+		{
+			if (cohort >= 0)
+			{
+				handoff.Exit(cohort);
+			}
+			store.Clear();
+		}
+	}
+
+	[TestMethod]
+	public async Task ReservationOnlyPressureWaitsForPackablePublicationAsync()
+	{
+		await using Fixture fixture = new();
+		BlockPartitionStore store = new(fixture.Options, new() { MaxPendingBytes = 100 }, coordinator: fixture.Coordinator);
+		try
+		{
+			byte[] payload = new byte[100];
+			using BlockPartitionStore.WriteReservation reservation = store.ReserveWrite(Key(1), payload);
+			Assert.ThrowsExactly<PartitionAdmissionException>(() => store.ReserveWrite(Key(2), new byte[1]));
+			Assert.AreEqual(0, fixture.Coordinator.PendingWork, "Reservations alone must not enqueue empty turns.");
+			reservation.Publish(new(payload, true));
+			store.MergeIfDue();
+			Assert.AreEqual(1, fixture.Coordinator.PendingWork);
+			await fixture.Coordinator.RunNextAsync(false, default);
+			Assert.AreEqual(0, store.GetStatistics().PendingEntries);
+			Assert.AreEqual(0, fixture.Coordinator.PendingWork);
+		}
+		finally
+		{
+			store.Clear();
+		}
+	}
+
+	[TestMethod]
+	[DataRow(1)]
+	[DataRow(2)]
+	public async Task ScheduledReaderTimeoutFinishesBlockAndDefersHandoffAsync(int records)
+	{
+		await using Fixture fixture = new();
+		fixture.Settings.PartitionMergeMinEntries = fixture.Settings.PartitionMergeMaxEntries = 1;
+		using BlockMaintenanceService coordinator = new(fixture.Options, NullLogger<BlockMaintenanceService>.Instance)
+		{
+			RetryInterval = TimeSpan.Zero,
+			ReaderHandoffWaitLimit = TimeSpan.FromMilliseconds(10),
+		};
+		BlockPartitionStore store = new(fixture.Options, new() { HandoffToReaders = true, MaxPublishRecords = 1 }, coordinator: coordinator);
+		using ManualResetEventSlim admitted = new(), release = new();
+		Task<bool> reader = Task.FromResult(false);
+		try
+		{
+			for (int i = 0; i < records; i++)
+			{
+				store.Upsert(Key(i), new(new byte[8], true), deferMerge: true);
+			}
+			store.AfterReadAdmission = () =>
+			{
+				admitted.Set();
+				Assert.IsTrue(release.Wait(TimeSpan.FromSeconds(5)));
+			};
+			store.BeforeFlushPublish = () =>
+			{
+				reader = Task.Run(() => store.TryGetValue(Key(0), out _));
+				Assert.IsTrue(admitted.Wait(TimeSpan.FromSeconds(5)));
+			};
+			store.MergeIfDue();
+			await coordinator.RunNextAsync(false, default);
+			Assert.AreEqual(0, store.GetStatistics().PendingEntries);
+			Assert.AreEqual(0L, store.GetStatistics().ObsoletePayloadBytes);
+			Assert.AreEqual(1, coordinator.PendingWork, "Final publication still owes the reader handoff.");
+			Assert.AreEqual((0L, 0L, 0), coordinator.Budget.Usage);
+			long copied = store.GetStatistics().FlushCopiedBytes;
+			await coordinator.RunNextAsync(false, default);
+			Assert.AreEqual(copied, store.GetStatistics().FlushCopiedBytes, "An unfinished entry handoff must yield before copying.");
+			store.BeforeFlushPublish = null;
+			release.Set();
+			Assert.IsTrue(await reader.WaitAsync(TimeSpan.FromSeconds(5)));
+			await coordinator.RunNextAsync(false, default);
+			Assert.AreEqual(0, coordinator.PendingWork);
+			Assert.AreEqual(0, store.GetStatistics().PendingEntries);
+			Assert.AreEqual(records, store.Count);
+			Assert.AreEqual((0L, 0L, 0), coordinator.Budget.Usage);
+		}
+		finally
+		{
+			release.Set();
+			try
+			{
+				await reader.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+			finally
+			{
+				store.Clear();
+			}
+		}
+	}
+
+	[TestMethod]
+	public async Task WeightedTurnsRotatePeersAndKeepBothIntentsAsync()
+	{
+		await using Fixture fixture = new();
+		List<string> turns = new();
+		Task<BlockRetryOutcome> Run(string name)
+		{
+			turns.Add(name);
+			return Task.FromResult(BlockRetryOutcome.More);
+		}
+		object pressured = new();
+		fixture.Coordinator.SchedulePacking(pressured, _ => Run("p1"), true, "Blob");
+		fixture.Coordinator.SchedulePacking(new object(), _ => Run("p2"), true, "Blob");
+		fixture.Coordinator.SchedulePacking(new object(), _ => Run("normal"), false, "Blob");
+		fixture.Coordinator.ScheduleReclamation(pressured, _ => Run("reclaim"), "Blob");
+		Assert.AreEqual(3, fixture.Coordinator.PendingWork, "Backlog counts distinct owners, not intents.");
+		for (int i = 0; i < 22; i++)
+		{
+			Assert.IsTrue(await fixture.Coordinator.RunNextAsync(false, default));
+		}
+		string[] round = ["p1", "p2", "p1", "p2", "p1", "p2", "p1", "p2", "normal", "normal", "reclaim"];
+		CollectionAssert.AreEqual(round.Concat(round).ToArray(), turns);
+		fixture.Coordinator.Forget(pressured);
+		Assert.AreEqual(2, fixture.Coordinator.PendingWork);
+	}
+
+	[TestMethod]
+	public async Task NewlyPressuredPackingBypassesThousandsOfReclamationsAsync()
+	{
+		await using Fixture fixture = new();
+		int reclaimed = 0, packed = 0;
+		for (int i = 0; i < 4000; i++)
+		{
+			fixture.Coordinator.ScheduleReclamation(new object(), _ =>
+			{
+				reclaimed++;
+				return Task.FromResult(BlockRetryOutcome.Complete);
+			}, "Ref");
+		}
+		await fixture.Coordinator.RunNextAsync(false, default);
+		fixture.Coordinator.SchedulePacking(new object(), _ =>
+		{
+			packed++;
+			return Task.FromResult(BlockRetryOutcome.Complete);
+		}, true, "Ref");
+		await fixture.Coordinator.RunNextAsync(false, default);
+		Assert.AreEqual(1, reclaimed);
+		Assert.AreEqual(1, packed);
+	}
+
+	[TestMethod]
+	public async Task DuplicateRequestsKeepPeerOrderAndDeferralBackoffAsync()
+	{
+		await using Fixture fixture = new();
+		using BlockMaintenanceService coordinator = new(fixture.Options, NullLogger<BlockMaintenanceService>.Instance) { RetryInterval = TimeSpan.FromHours(1) };
+		object first = new(), second = new();
+		List<int> calls = new();
+		Task<BlockRetryOutcome> Run(int value)
+		{
+			calls.Add(value);
+			return Task.FromResult(BlockRetryOutcome.Deferred);
+		}
+		coordinator.SchedulePacking(first, _ => Run(1), false, "Blob");
+		coordinator.SchedulePacking(second, _ => Run(2), false, "Blob");
+		for (int i = 0; i < 1000; i++)
+		{
+			coordinator.SchedulePacking(first, _ => Run(1), false, "Blob");
+		}
+		await coordinator.RunNextAsync(false, default);
+		coordinator.SchedulePacking(first, _ => Run(1), true, "Blob");
+		await coordinator.RunNextAsync(false, default);
+		Assert.IsFalse(await coordinator.RunNextAsync(false, default), "Promotion must preserve denial backoff.");
+		CollectionAssert.AreEqual(new[] { 1, 2 }, calls);
+		coordinator.Forget(first);
+		coordinator.Forget(second);
+		Assert.AreEqual(0, coordinator.PendingWork);
+		Assert.IsFalse(await coordinator.RunNextAsync(false, default));
+	}
+
+	[TestMethod]
+	public async Task ForgottenRunningCompletionCannotDelayReplacementAsync()
+	{
+		await using Fixture fixture = new();
+		using BlockMaintenanceService coordinator = new(fixture.Options, NullLogger<BlockMaintenanceService>.Instance) { RetryInterval = TimeSpan.FromHours(1) };
+		object owner = new();
+		TaskCompletionSource entered = Signal(), release = Signal();
+		coordinator.SchedulePacking(owner, async _ =>
+		{
+			entered.TrySetResult();
+			await release.Task;
+			return BlockRetryOutcome.Deferred;
+		}, false, "Blob");
+		Task turn = coordinator.RunNextAsync(false, default);
+		await entered.Task;
+		int replacements = 0;
+		try
+		{
+			coordinator.Forget(owner);
+			coordinator.SchedulePacking(owner, _ =>
+			{
+				replacements++;
+				return Task.FromResult(BlockRetryOutcome.Complete);
+			}, true, "Blob");
+		}
+		finally
+		{
+			release.TrySetResult();
+		}
+		await turn;
+		Assert.IsTrue(await coordinator.RunNextAsync(false, default));
+		Assert.AreEqual(1, replacements);
+		Assert.AreEqual(0, coordinator.PendingWork);
+	}
+
+	[TestMethod]
+	public async Task PromotionWhileRunningKeepsNewRequestAndPriorityAsync()
+	{
+		await using Fixture fixture = new();
+		object owner = new();
+		TaskCompletionSource entered = Signal(), release = Signal();
+		fixture.Coordinator.SchedulePacking(owner, async _ =>
+		{
+			entered.TrySetResult();
+			await release.Task;
+			return BlockRetryOutcome.Complete;
+		}, false, "Blob");
+		Task turn = fixture.Coordinator.RunNextAsync(false, default);
+		await entered.Task;
+		int calls = 0;
+		try
+		{
+			fixture.Coordinator.SchedulePacking(owner, _ =>
+			{
+				calls++;
+				return Task.FromResult(BlockRetryOutcome.Complete);
+			}, true, "Blob");
+			Assert.IsFalse(await fixture.Coordinator.RunNextAsync(false, default), "A running intent cannot acquire a second ready node.");
+		}
+		finally
+		{
+			release.TrySetResult();
+		}
+		await turn;
+		await fixture.Coordinator.RunNextAsync(false, default);
+		Assert.AreEqual(1, calls);
+		Assert.AreEqual(0, fixture.Coordinator.PendingWork);
+	}
+
+	[TestMethod]
+	public async Task PendingPressureCountsReservationsAndUsesHysteresisAsync()
+	{
+		await using Fixture fixture = new();
+		BlockPartitionStore store = new(fixture.Options, new() { TargetBlockBytes = 100, MaxBlockRecords = 1, MaxPendingBytes = 100, MaxPendingEntries = 100 }, coordinator: fixture.Coordinator);
+		try
+		{
+			store.Upsert(Key(1), new(new byte[25], true), deferMerge: true);
+			using (BlockPartitionStore.WriteReservation reservation = store.ReserveWrite(Key(2), new byte[50]))
+			{
+				Assert.IsTrue(store.PackingUnderPressure);
+			}
+			Assert.IsFalse(store.PackingUnderPressure);
+			using (BlockPartitionStore.WriteReservation direct = store.ReserveWrite(Key(3), new byte[101]))
+			{
+				Assert.IsFalse(store.PackingUnderPressure, "Direct reservations do not consume pending capacity.");
+			}
+			store.Upsert(Key(2), new(new byte[35], true), deferMerge: true);
+			Assert.IsFalse(store.PackingUnderPressure);
+			store.Upsert(Key(3), new(new byte[15], true), deferMerge: true);
+			Assert.IsTrue(store.PackingUnderPressure);
+			store.Upsert(Key(3), new(new byte[10], true), deferMerge: true);
+			Assert.IsTrue(store.PackingUnderPressure, "Pressure persists between the watermarks.");
+			store.MergeIfDue();
+			await fixture.Coordinator.RunNextAsync(false, default);
+			Assert.AreEqual(45L, store.GetStatistics().PendingBytes);
+			Assert.IsFalse(store.PackingUnderPressure);
+		}
+		finally
+		{
+			store.Clear();
+		}
+	}
+
+	[TestMethod]
+	public async Task EntryPressureAndRejectedCapacityPromotePackingAsync()
+	{
+		await using Fixture fixture = new();
+		BlockPartitionStore store = new(fixture.Options, new() { MaxPendingBytes = long.MaxValue, MaxPendingEntries = 4, MaxBlockRecords = 1 }, coordinator: fixture.Coordinator);
+		try
+		{
+			store.Upsert(Key(1), new(new byte[1], true), deferMerge: true);
+			store.Upsert(Key(2), new(new byte[1], true), deferMerge: true);
+			Assert.IsFalse(store.PackingUnderPressure);
+			using (BlockPartitionStore.WriteReservation reservation = store.ReserveWrite(Key(3), new byte[1]))
+			{
+				Assert.IsTrue(store.PackingUnderPressure);
+			}
+			Assert.IsFalse(store.PackingUnderPressure);
+			store.Upsert(Key(3), new(new byte[1], true), deferMerge: true);
+			store.MergeIfDue();
+			await fixture.Coordinator.RunNextAsync(false, default);
+			Assert.IsFalse(store.PackingUnderPressure);
+		}
+		finally
+		{
+			store.Clear();
+		}
+		BlockPartitionStore bytes = new(fixture.Options, new() { TargetBlockBytes = 100, MaxPendingBytes = 100, MaxPendingEntries = int.MaxValue }, coordinator: fixture.Coordinator);
+		try
+		{
+			bytes.Upsert(Key(1), new(new byte[40], true), deferMerge: true);
+			Assert.ThrowsExactly<PartitionAdmissionException>(() => bytes.ReserveWrite(Key(2), new byte[70]));
+			Assert.IsTrue(bytes.PackingUnderPressure, "A rejection promotes even below the high watermark.");
+			await fixture.Coordinator.RunNextAsync(false, default);
+			Assert.IsFalse(bytes.PackingUnderPressure);
+		}
+		finally
+		{
+			bytes.Clear();
+		}
+	}
+
+	[TestMethod]
+	public void BoundedReaderWaitPreservesBothCohortsAndCancellation()
+	{
+		BlockReaderHandoff handoff = new();
+		int first = handoff.Enter();
+		Assert.IsFalse(handoff.TryWait(TimeSpan.Zero, default));
+		int second = handoff.Enter();
+		Assert.AreNotEqual(first, second);
+		Assert.IsFalse(handoff.TryWait(TimeSpan.Zero, default));
+		handoff.Exit(first);
+		Assert.IsFalse(handoff.TryWait(TimeSpan.Zero, default));
+		Assert.IsTrue(handoff.HasPendingHandoff);
+		using CancellationTokenSource cancellation = new();
+		cancellation.Cancel();
+		Assert.ThrowsExactly<OperationCanceledException>(() => handoff.TryWait(TimeSpan.Zero, cancellation.Token));
+		handoff.Exit(second);
+		Assert.IsTrue(handoff.TryWait(TimeSpan.Zero, default));
+		Assert.IsFalse(handoff.HasPendingHandoff);
+		Assert.AreEqual((2L, 2L, 0), handoff.GetStatistics());
+	}
+
+	[TestMethod]
+	public async Task ReclamationAdvancesWhilePackingStillHasPendingWritesAsync()
+	{
+		await using Fixture fixture = new();
+		BlockPartitionStore store = new(fixture.Options, new() { TargetBlockBytes = 64, MaxBlockRecords = 2, MaxPendingBytes = 1024 }, coordinator: fixture.Coordinator);
+		try
+		{
+			store.Upsert(Key(1), new(new byte[32], true), deferMerge: true);
+			store.Upsert(Key(2), new(new byte[32], true), deferMerge: true);
+			Assert.IsTrue(await store.ReclaimAsync(default));
+			store.Remove(Key(1), deferMerge: true);
+			for (int i = 3; i < 10; i++)
+			{
+				store.Upsert(Key(i), new(new byte[32], true), deferMerge: true);
+			}
+			using (BlockMaintenanceBudget.Lease held = fixture.Coordinator.Budget.TryReserve(1)!)
+			{
+				Assert.IsFalse(await store.ReclaimAsync(default));
+			}
+			int next = 10, compacted = 0;
+			store.BeforeFlushPublish = () =>
+			{
+				store.Upsert(Key(next++), new(new byte[32], true), deferMerge: true);
+				store.Upsert(Key(next++), new(new byte[32], true), deferMerge: true);
+			};
+			store.BeforeCompactionPublish = () =>
+			{
+				Assert.IsTrue(store.GetStatistics().PendingEntries > 0);
+				compacted++;
+			};
+			for (int i = 0; i < 11; i++)
+			{
+				BlockStoreStatistics before = store.GetStatistics();
+				await fixture.Coordinator.RunNextAsync(false, default);
+				BlockStoreStatistics after = store.GetStatistics();
+				Assert.IsTrue(after.FlushCount - before.FlushCount + after.CompactionCount - before.CompactionCount <= 1);
+			}
+			Assert.AreEqual(1, compacted);
+			Assert.AreEqual(0L, store.GetStatistics().ObsoletePayloadBytes);
+			Assert.IsTrue(store.GetStatistics().PendingEntries > 0);
+			Assert.AreEqual((0L, 0L, 0), fixture.Coordinator.Budget.Usage);
+		}
+		finally
+		{
+			store.Clear();
+		}
+	}
+
+	[TestMethod]
 	[DataRow("queued")]
 	[DataRow("missing")]
 	[DataRow("disabled")]
@@ -642,6 +1089,38 @@ public class BlockAdmissionTests
 	}
 
 	[TestMethod]
+	public async Task SlowCompactionPublishesWithoutRestartingAsync()
+	{
+		await using Fixture fixture = new();
+		BlockPartitionStore store = new(fixture.Options, new() { TargetBlockBytes = 128, MaxPendingBytes = 1024 }, coordinator: fixture.Coordinator);
+		try
+		{
+			store.Upsert(Key(1), new(new byte[32], true), deferMerge: true);
+			store.Upsert(Key(2), new(new byte[32], true), deferMerge: true);
+			Assert.IsTrue(await store.ReclaimAsync(default));
+			store.Remove(Key(1), deferMerge: true);
+			using (BlockMaintenanceBudget.Lease held = fixture.Coordinator.Budget.TryReserve(1)!)
+			{
+				Assert.IsFalse(await store.ReclaimAsync(default));
+			}
+			int copies = 0;
+			store.BeforeCompactionPublish = () =>
+			{
+				copies++;
+				Thread.Sleep(250);
+			};
+			await fixture.Coordinator.RunPassAsync(default);
+			Assert.AreEqual(0L, store.GetStatistics().ObsoletePayloadBytes, "Elapsed work time must not discard a completed block copy.");
+			Assert.AreEqual(1, copies);
+			Assert.AreEqual((0L, 0L, 0), fixture.Coordinator.Budget.Usage);
+		}
+		finally
+		{
+			store.Clear();
+		}
+	}
+
+	[TestMethod]
 	public async Task RetryTurnIsBoundedToOneBlockAndVisitsEveryStoreAsync()
 	{
 		await using Fixture fixture = new();
@@ -821,21 +1300,21 @@ public class BlockAdmissionTests
 	{
 		await using Fixture fixture = new();
 		TaskCompletionSource entered = Signal(), release = Signal(), packed = Signal();
-		fixture.Coordinator.Schedule(new object(), async token =>
+		fixture.Coordinator.ScheduleReplay(new object(), async token =>
 		{
 			entered.TrySetResult();
 			await release.Task; // Deliberately ignore cancellation to prove shutdown joins executing work.
 			return BlockRetryOutcome.Complete;
-		}, "Blob", "replay");
+		}, "Blob");
 		await fixture.Coordinator.StartAsync(default);
 		await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 		try
 		{
-			fixture.Coordinator.Schedule(new object(), token =>
+			fixture.Coordinator.SchedulePacking(new object(), token =>
 			{
 				packed.TrySetResult();
 				return Task.FromResult(BlockRetryOutcome.Complete);
-			}, "Ref", "pack");
+			}, false, "Ref");
 			await packed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 			Task stop = fixture.Coordinator.StopAsync(new CancellationToken(canceled: true));
 			Assert.IsFalse(stop.IsCompleted);
@@ -1266,11 +1745,11 @@ public class BlockAdmissionTests
 		{
 			if (++calls == 1)
 			{
-				coordinator.Schedule(owner, Run, "Blob", "pressure");
+				coordinator.SchedulePacking(owner, Run, true, "Blob");
 			}
 			return Task.FromResult(BlockRetryOutcome.Complete);
 		}
-		coordinator.Schedule(owner, Run, "Blob", "pressure");
+		coordinator.SchedulePacking(owner, Run, true, "Blob");
 		await coordinator.RunPassAsync(default);
 		await coordinator.RunPassAsync(default);
 		Assert.AreEqual(2, calls);
@@ -1283,16 +1762,16 @@ public class BlockAdmissionTests
 		await using Fixture fixture = new();
 		object first = new(), second = new();
 		int calls = 0;
-		fixture.Coordinator.Schedule(first, token =>
+		fixture.Coordinator.SchedulePacking(first, token =>
 		{
 			fixture.Coordinator.Forget(second);
 			return Task.FromResult(BlockRetryOutcome.Complete);
-		}, "Blob", "pressure");
-		fixture.Coordinator.Schedule(second, token =>
+		}, true, "Blob");
+		fixture.Coordinator.SchedulePacking(second, token =>
 		{
 			calls++;
 			return Task.FromResult(BlockRetryOutcome.Complete);
-		}, "Blob", "pressure");
+		}, true, "Blob");
 		await fixture.Coordinator.RunPassAsync(default);
 		Assert.AreEqual(0, calls);
 		Assert.AreEqual(0, fixture.Coordinator.PendingWork);
@@ -1565,7 +2044,7 @@ public class BlockAdmissionTests
 		{
 			Settings.BlockPartitions.Enabled = maintenanceEnabled;
 			Options = Mock.Of<IOptionsMonitor<DataStoreSettings>>(m => m.CurrentValue == Settings);
-			Coordinator = new(Options, NullLogger<BlockMaintenanceService>.Instance) { RetryInterval = TimeSpan.FromMilliseconds(10), TurnDuration = turnDuration ?? TimeSpan.FromMilliseconds(100) };
+			Coordinator = new(Options, NullLogger<BlockMaintenanceService>.Instance) { RetryInterval = TimeSpan.FromMilliseconds(10), ReaderHandoffWaitLimit = turnDuration ?? TimeSpan.FromMilliseconds(100) };
 			Mock<IDataStoreTableLog> log = new();
 			log.Setup(x => x.GetEntriesAsync(It.IsAny<DataStoreSegmentId?>(), It.IsAny<Action<DataStoreSegmentId, Exception>?>(), It.IsAny<CancellationToken>()))
 				.Returns((DataStoreSegmentId? _, Action<DataStoreSegmentId, Exception>? skipped, CancellationToken token) => ReplayAsync(skipped, token));
