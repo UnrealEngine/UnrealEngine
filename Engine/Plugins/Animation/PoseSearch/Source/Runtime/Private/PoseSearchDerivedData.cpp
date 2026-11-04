@@ -1765,7 +1765,7 @@ struct FPoseSearchDatabaseAsyncCacheTask
 	{
 		Notstarted,	// key generation failed (not all the asset has been post loaded). It'll be retried to StartNewRequestIfNeeded the next Update
 		Prestarted,	// key has been successfully generated and we kicked the DDC get
-		PreCancelled,	// the task has been requested to be cancelled
+		PreCancelled,	// the task has been requested to be cancelled: on hold until the modification that requested it completes (or the next Tick, if no completion is notified)
 		Cancelled,		// the task cancellation has been finalized
 		Ended,		// the task has ended successfully
 		Failed		// the task has ended unsuccessfully
@@ -2980,6 +2980,14 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 	// iterating backwards because of the possible RemoveAtSwap 
 	for (int32 TaskIndex = Tasks.Num() - 1; TaskIndex >= 0; --TaskIndex)
 	{
+		// PreCancelled only needs to hold across the synchronous pre/post window of the modification that requested it (PreModified/PostModified).
+		// A task still on hold here was PreCancelled by an OnObjectModified with no matching post notification for an object FKeyBuilder::ShouldInclude accepts
+		// (e.g. UEditorAnimBaseObj calling Modify on the anim sequence while editing one of its non PoseSearch notifies), and nothing else would ever release it
+		if (Tasks[TaskIndex]->GetState() == FPoseSearchDatabaseAsyncCacheTask::EState::PreCancelled)
+		{
+			Tasks[TaskIndex]->Cancel();
+		}
+
 		if (!Tasks[TaskIndex]->IsValid())
 		{
 			UE_LOGF(LogPoseSearch, Log, "%ls - Removed because IsValid", *LexToString(Tasks[TaskIndex]->GetDerivedDataKey()));
