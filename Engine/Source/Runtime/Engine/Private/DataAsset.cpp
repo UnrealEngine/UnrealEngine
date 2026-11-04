@@ -28,6 +28,13 @@ void UDataAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 }
 
 #if WITH_EDITOR
+void UDataAsset::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add(NativeClassTag).SetDisplayName(NSLOCTEXT("DataAsset", "NativeClassTagDisplayName", "Native Class"));
+}
+
 FText UDataAsset::GetDisplayNameText() const
 {
 	return FText::AsCultureInvariant(GetName());

@@ -25,6 +25,7 @@ public:
 #endif
 
 #if WITH_EDITOR
+	ENGINE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 	ENGINE_API virtual FText GetDisplayNameText() const;
 #endif
 
