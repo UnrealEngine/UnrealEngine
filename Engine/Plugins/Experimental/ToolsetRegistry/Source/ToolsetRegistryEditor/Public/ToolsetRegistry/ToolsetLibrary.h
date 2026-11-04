@@ -60,8 +60,8 @@ public:
 		const FString& RootPath = TEXT(""), int32 MaxDepth = 0);
 
 	/*
-	 * Returns the property names of an object as a brace-nested listing, without types or
-	 * descriptions.
+	 * Returns the property names of an object as dotted paths relative to RootPath, one element per property MaxDepth reaches,
+	 * parents before children, without types or descriptions. A struct cut by MaxDepth ends in " {...}".
 	 *
 	 * Container brackets report which subscripts the live container will accept: an index range for
 	 * arrays, actual keys for maps, a bare count for sets (which are not indexable), empty brackets
@@ -74,18 +74,19 @@ public:
 	 *        are included.
 	 * @param RootPath Dotted path to list from. Empty lists the object itself. A container segment
 	 *        without a subscript lists its element type, describing the subtree by type alone.
+	 * @param NameFilter Regular expression searched, ignoring case, in a property's name and its Keywords metadata. A match
+	 *        is listed with its subtree, a non-match only as the prefix of the matching descendants MaxDepth reaches.
+	 *        Empty applies no filter.
 	 * @param MaxDepth Levels below RootPath to expand. Zero or less expands every level.
 	 *        Defaults to unbounded here, matching ListStructProperties; the Python tool surface
 	 *        defaults to 1 instead, so an agent cannot dump a whole object tree by accident. The
 	 *        two are intentionally different - do not "fix" them into agreement.
-	 * @param NameFilter Regular expression searched, ignoring case, in a property's name and its Keywords metadata. A match
-	 *        is listed whole, a non-match only for the matching descendants MaxDepth reaches. Empty applies no filter.
-	 * @return The listing, one line per direct child of the root, empty when NameFilter matched nothing MaxDepth reaches.
+	 * @return One path per property reached below RootPath, empty when NameFilter matched nothing MaxDepth reaches.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static UE_API FString ListObjectPropertyNames(
+	static UE_API TArray<FString> ListObjectPropertyNames(
 		const UObject* Object, bool bUserVisiblePropertiesOnly = true,
-		const FString& RootPath = TEXT(""), int32 MaxDepth = 0, const FString& NameFilter = TEXT(""));
+		const FString& RootPath = TEXT(""), const FString& NameFilter = TEXT(""), int32 MaxDepth = 0);
 
 	/*
 	 * Returns the values of the requested properties.
@@ -109,6 +110,8 @@ public:
 	 *
 	 * Each value is written on its own, and only once it has converted and differs from the live value.
 	 * A refused value is reported and left untouched, an unchanged value is skipped, and neither sends a change notification.
+	 * A value is refused when it does not fit the property's type, and when it lies outside the bounds the property
+	 * declares: a number outside its ClampMin/ClampMax, text longer than its MaxLength.
 	 * An existing instanced sub-object is edited field by field as its own object, a "refPath" repoint counting as a value of its own.
 	 * A write that would edit an existing sub-object any other way is refused.
 	 *

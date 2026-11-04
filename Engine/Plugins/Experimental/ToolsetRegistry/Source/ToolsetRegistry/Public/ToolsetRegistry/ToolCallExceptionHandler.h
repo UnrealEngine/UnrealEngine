@@ -4,6 +4,8 @@
 
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Containers/UnrealString.h"
+#include "Logging/LogVerbosity.h"
+#include "Misc/CoreMisc.h"
 #include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -11,18 +13,48 @@ namespace UE::ToolsetRegistry
 {
 	/// Register for tracking of tool call exceptions for the lifetime of this object.
 	///
-	/// This is FScopedScriptExceptionCapture under the names used by tool call code. Code that
-	/// doesn't otherwise depend on the toolset registry (e.g. tests of a subsystem) can use
+	/// This is FScopedScriptExceptionCapture under the names used by tool call code, plus the
+	/// script messages the tool call forwards to HandleScriptMessage. Code that doesn't otherwise
+	/// depend on the toolset registry (e.g. tests of a subsystem) can use
 	/// FScopedScriptExceptionCapture directly.
 	class FToolCallExceptionHandler : public FScopedScriptExceptionCapture
 	{
 	public:
 		/// Description of script exceptions raised by UKismetSystemLibrary::RaiseScriptError or
 		/// FBlueprintCoreDelegates::ThrowScriptException via
-		/// FBlueprintCoreDelegates::OnScriptException during the lifetime of this object.
+		/// FBlueprintCoreDelegates::OnScriptException during the lifetime of this object, then the
+		/// Error script messages given to HandleScriptMessage. Empty if none.
 		FString GetException() const
 		{
-			return GetCapturedMessage();
+			FString Exception = GetCapturedMessage();
+			if (!ScriptMessageErrors.IsEmpty())
+			{
+				if (!Exception.IsEmpty())
+				{
+					Exception += TEXT("\n");
+				}
+				Exception += ScriptMessageErrors;
+			}
+			return Exception;
+		}
+
+		/// Reports an Error from the FScriptExceptionHandler channel as a tool error, and logs any other
+		/// verbosity as the default handler would. Native code with no script frame reports there, never on OnScriptException.
+		void HandleScriptMessage(ELogVerbosity::Type Verbosity, const TCHAR* Message, const TCHAR* StackMessage)
+		{
+			if (Verbosity != ELogVerbosity::Error)
+			{
+				FScriptExceptionHandler::LoggingExceptionHandler(Verbosity, Message, StackMessage);
+				return;
+			}
+
+			// Captured then logged at Log rather than Error: the tool result is this error's report.
+			FScriptExceptionHandler::LoggingExceptionHandler(ELogVerbosity::Log, Message, StackMessage);
+			if (!ScriptMessageErrors.IsEmpty())
+			{
+				ScriptMessageErrors += TEXT("\n");
+			}
+			ScriptMessageErrors += Message;
 		}
 
 		/// Call a function within a scope where it's possible to call
@@ -48,5 +80,8 @@ namespace UE::ToolsetRegistry
 		{
 			CallWithinScriptContext(MoveTemp(Func));
 		}
+
+	private:
+		FString ScriptMessageErrors;
 	};
 }
