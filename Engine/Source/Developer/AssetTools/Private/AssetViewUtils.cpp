@@ -332,7 +332,7 @@ bool AssetViewUtils::PromptToLoadAssets(const TArray<FString>& UnloadedObjects)
 void AssetViewUtils::CopyAssets(const TArray<UObject*>& Assets, const FString& DestPath)
 {
 	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
-	if (!AssetToolsModule.Get().GetWritableFolderPermissionList()->PassesStartsWithFilter(DestPath))
+	if (!AssetToolsModule.Get().AllPassWritableFolderFilter({ DestPath }))
 	{
 		AssetToolsModule.Get().NotifyBlockedByWritableFolderFilter();
 		return;
@@ -365,7 +365,7 @@ void AssetViewUtils::MoveAssets(const TArray<UObject*>& Assets, const FString& D
 	check(DestPath.Len() > 0);
 
 	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
-	if (!AssetToolsModule.Get().GetWritableFolderPermissionList()->PassesStartsWithFilter(DestPath))
+	if (!AssetToolsModule.Get().AllPassWritableFolderFilter({ DestPath }))
 	{
 		AssetToolsModule.Get().NotifyBlockedByWritableFolderFilter();
 		return;

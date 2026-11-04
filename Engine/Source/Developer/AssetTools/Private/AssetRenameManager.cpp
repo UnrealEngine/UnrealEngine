@@ -7,6 +7,7 @@
 #include "UObject/Class.h"
 #include "Misc/PackageName.h"
 #include "Misc/PathViews.h"
+#include "Misc/App.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
 #include "Misc/FeedbackContext.h"
@@ -494,7 +495,12 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 		}
 
 		const FText MessageText = FText::Format(LOCTEXT("RenameCDOReferences", "Source code, config INI, and text files may need Find/Replace for:\n\n{0}\n\nOtherwise assets can be missing from cooked builds. Continue with rename?"), FText::FromString(AssetNames));
-		if (FMessageDialog::Open(EAppMsgType::OkCancel, EAppReturnType::Cancel, MessageText) == EAppReturnType::Cancel)
+		if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+		{
+			// Nobody can answer the prompt, and defaulting to Cancel would silently abort the rename. The prompt is advisory, so log it and continue.
+			UE_LOGF(LogAssetTools, Display, "Continuing rename without confirmation. %ls", *MessageText.ToString());
+		}
+		else if (FMessageDialog::Open(EAppMsgType::OkCancel, EAppReturnType::Cancel, MessageText) == EAppReturnType::Cancel)
 		{
 			return false;
 		}
@@ -557,7 +563,8 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 					}
 
 					// Warn user before saving referencing packages
-					bool bAgreedToSaveReferencingPackages = bAutoCheckout;
+					// Without a user to answer, save: declining would leave the fixed-up references broken on disk.
+					bool bAgreedToSaveReferencingPackages = bAutoCheckout || FApp::IsUnattended() || GIsRunningUnattendedScript;
 					if (!bAgreedToSaveReferencingPackages)
 					{
 						const FText MessageText = FText::Format(LOCTEXT("SoftReferenceFixedUp", "The following packages were fixed up because they have soft references to a renamed object: \n{0}\n\nDo you want to save them now?\nIf you quit without saving references will be broken!"), FText::FromString(AssetNames));
@@ -990,17 +997,9 @@ void FAssetRenameManager::LoadReferencingPackages(TArray<FAssetRenameDataWithRef
 
 		TSet<FName> ReferencingExternalPackageNames;
 
-		UObject* Asset = RenameData.Asset.Get();
-		if (Asset)
+		bool bSkipReferencingPackages = false;
+		if (UObject* Asset = RenameData.Asset.Get())
 		{
-			// External packages must always be resaved
-			for (UPackage* ExternalPackage : Asset->GetPackage()->GetExternalPackages())
-			{
-				FName ExternalPackageName = ExternalPackage->GetFName();
-				ReferencingExternalPackageNames.Add(ExternalPackageName);
-				OutReferencingPackagesToSave.Add(ExternalPackage);
-			}
-
 			// Make sure this asset is local. Only local assets should be renamed without a redirector
 			if (bCheckStatus)
 			{
@@ -1025,21 +1024,30 @@ void FAssetRenameManager::LoadReferencingPackages(TArray<FAssetRenameDataWithRef
 
 					// This asset is not local. It is not safe to rename it without leaving a redirector
 					RenameData.bCreateRedirector = true;
-					if (!bLoadAllPackages)
-					{
-						continue;
-					}
+					bSkipReferencingPackages = !bLoadAllPackages;
+				}
+			}
+
+			// External packages must always be resaved, unless the rename already failed
+			for (UPackage* ExternalPackage : Asset->GetPackage()->GetExternalPackages())
+			{
+				ReferencingExternalPackageNames.Add(ExternalPackage->GetFName());
+				if (!RenameData.bRenameFailed)
+				{
+					OutReferencingPackagesToSave.Add(ExternalPackage);
 				}
 			}
 		}
 		else
 		{
 			// The asset for this rename must have been GCed or is otherwise invalid. Skip it unless this is a soft reference only fix
-			if (!bLoadAllPackages)
-			{
-				continue;
-			}
+			bSkipReferencingPackages = !bLoadAllPackages;
 		}
+
+		if (bSkipReferencingPackages)
+		{
+			continue;
+		}		
 
 		TMap<FSoftObjectPath, FSoftObjectPath> ModifiedPaths;
 		ModifiedPaths.Add(RenameData.OldObjectPath, RenameData.NewObjectPath);

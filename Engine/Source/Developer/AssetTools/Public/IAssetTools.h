@@ -135,7 +135,7 @@ struct FAssetRenameData
 	bool bOnlyFixSoftReferences;
 	
 	/** If true, will also try to rename all localized variants with corresponding paths */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadWrite, Category = AssetRenameData)
 	bool bAlsoRenameLocalizedVariants;
 
 	FAssetRenameData()
