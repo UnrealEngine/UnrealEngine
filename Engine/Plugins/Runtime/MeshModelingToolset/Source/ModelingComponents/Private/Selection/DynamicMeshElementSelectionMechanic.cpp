@@ -12,11 +12,11 @@
 #include "GroupTopology.h"
 #include "InteractiveTool.h"
 #include "InteractiveToolManager.h"
+#include "Selection/DynamicMeshElementLoopSelection.h"
 #include "Selection/DynamicMeshElementSelectionMechanicContextObject.h"
 #include "Selection/DynamicMeshSelectables.h"
 #include "Selection/DynamicMeshSelectionVisibilityBufferCache.h"
 #include "Selection/DynamicMeshSelectionVisualizer.h"
-#include "Selection/GroupTopologySelector.h"
 #include "Selection/DynamicMeshElementSelectionUserSettings.h"
 #include "Selections/GeometrySelectionUtil.h"
 #include "UDynamicMesh.h"
@@ -68,375 +68,24 @@ constexpr int CtrlModifierID = 2;
 	return ToolManager->GetContextObjectStore()->FindContext<UDynamicMeshElementSelectionMechanicContextObject>();
 }
 
-[[nodiscard]] static int32 ResolveLoopElement(
-	const FDynamicMesh3& InMesh, const FGroupTopology& InTopology, const FGeometrySelection& InSelection, uint64 InElement)
+/** @return true if InElement is selected, matching polygroup edges and faces by their topology ID like FGeometrySelectionEditor does */
+[[nodiscard]] static bool IsElementSelected(const FGeometrySelection& InSelection, uint64 InElement)
 {
-	const FGeoSelectionID SelectionID(InElement);
-	const bool bPolygroup = InSelection.TopologyType == EGeometryTopologyType::Polygroup;
-	switch (InSelection.ElementType)
+	const bool bMatchTopologyID = InSelection.TopologyType == EGeometryTopologyType::Polygroup && InSelection.ElementType != EGeometryElementType::Vertex;
+	if (bMatchTopologyID == false)
 	{
-	case EGeometryElementType::Vertex:
-	{
-		const int32 VertexID = static_cast<int32>(SelectionID.GeometryID);
-		return InMesh.IsVertex(VertexID) ? VertexID : IndexConstants::InvalidID;
-	}
-	case EGeometryElementType::Edge:
-	{
-		if (bPolygroup)
-		{
-			const int32 GroupEdgeID = static_cast<int32>(SelectionID.TopologyID);
-			return InTopology.Edges.IsValidIndex(GroupEdgeID) ? GroupEdgeID : IndexConstants::InvalidID;
-		}
-
-		const FMeshTriEdgeID TriEdgeID(SelectionID.GeometryID);
-		if (InMesh.IsTriangle(static_cast<int32>(TriEdgeID.TriangleID)) == false || TriEdgeID.TriEdgeIndex >= 3)
-		{
-			return IndexConstants::InvalidID;
-		}
-		return InTopology.FindGroupEdgeID(TriEdgeID);
-	}
-	case EGeometryElementType::Face:
-	{
-		int32 GroupID = IndexConstants::InvalidID;
-		if (bPolygroup)
-		{
-			GroupID = static_cast<int32>(SelectionID.TopologyID);
-		}
-		else if (InMesh.IsTriangle(static_cast<int32>(SelectionID.GeometryID)))
-		{
-			GroupID = InTopology.GetGroupID(static_cast<int32>(SelectionID.GeometryID));
-		}
-		return InTopology.FindGroupByID(GroupID) != nullptr ? GroupID : IndexConstants::InvalidID;
-	}
-	default:
-		break;
-	}
-	return IndexConstants::InvalidID;
-}
-
-static void WalkEdgeLoop(
-	const FGroupTopology& InTopology, int32 InStartEdgeID, int32 InFromCornerID, TFunctionRef<bool(int32 InEdgeID, bool bInForward)> InVisitEdge)
-{
-	FGroupTopologyUtils TopologyUtils;
-	TopologyUtils.GroupTopology = &InTopology;
-
-	const bool bBoundaryWalk = InTopology.IsBoundaryEdge(InStartEdgeID);
-	TSet<int32> VisitedEdgeIDs;
-	int32 EdgeID = InStartEdgeID;
-	int32 CornerID = InFromCornerID;
-	while (VisitedEdgeIDs.Contains(EdgeID) == false)
-	{
-		VisitedEdgeIDs.Add(EdgeID);
-		const FIndex2i EndpointCorners = InTopology.Edges[EdgeID].EndpointCorners;
-		const bool bForward = EndpointCorners.A == CornerID;
-		if (InVisitEdge(EdgeID, bForward) == false)
-		{
-			return;
-		}
-
-		CornerID = bForward ? EndpointCorners.B : EndpointCorners.A;
-		int32 NextEdgeID = IndexConstants::InvalidID;
-		const bool bHasNextEdge = bBoundaryWalk
-			? TopologyUtils.GetNextBoundaryLoopEdge(EdgeID, CornerID, NextEdgeID)
-			: TopologyUtils.GetNextEdgeLoopEdge(EdgeID, CornerID, NextEdgeID);
-		if (bHasNextEdge == false)
-		{
-			return;
-		}
-		EdgeID = NextEdgeID;
-	}
-}
-
-static void WalkFaceLoop(
-	const FGroupTopology& InTopology, int32 InStartGroupID, int32 InEnteredEdgeID, TFunctionRef<bool(int32 InGroupID)> InVisitGroup)
-{
-	FGroupTopologyUtils TopologyUtils;
-	TopologyUtils.GroupTopology = &InTopology;
-
-	TSet<int32> VisitedGroupIDs;
-	int32 GroupID = InStartGroupID;
-	int32 EdgeID = InEnteredEdgeID;
-	while (GroupID != IndexConstants::InvalidID && VisitedGroupIDs.Contains(GroupID) == false)
-	{
-		VisitedGroupIDs.Add(GroupID);
-		if (InVisitGroup(GroupID) == false)
-		{
-			return;
-		}
-
-		int32 OppositeEdgeID = IndexConstants::InvalidID;
-		if (TopologyUtils.GetQuadOppositeEdge(EdgeID, GroupID, OppositeEdgeID) == false)
-		{
-			return;
-		}
-		EdgeID = OppositeEdgeID;
-		GroupID = InTopology.Edges[EdgeID].OtherGroupID(GroupID);
-	}
-}
-
-static void FindFullEdgeLoop(const FDynamicMesh3& InMesh, const FGroupTopology& InTopology, int32 InEdgeID, TArray<int32>& OutEdgeIDs)
-{
-	FGroupTopologySelection LoopSelection;
-	LoopSelection.SelectedEdgeIDs.Add(InEdgeID);
-	FGroupTopologySelector LoopSelector(&InMesh, &InTopology);
-	LoopSelector.ExpandSelectionByEdgeLoops(LoopSelection);
-	LoopSelector.ExpandSelectionByBoundaryLoops(LoopSelection);
-	OutEdgeIDs = LoopSelection.SelectedEdgeIDs.Array();
-}
-
-[[nodiscard]] static int32 FindNeighborGroupEdge(
-	const FDynamicMesh3& InMesh, const FGroupTopology& InTopology, EGeometryTopologyType InTopologyType, int32 InFromVertexID, int32 InToVertexID)
-{
-	if (InTopologyType == EGeometryTopologyType::Triangle)
-	{
-		const int32 MeshEdgeID = InMesh.FindEdge(InFromVertexID, InToVertexID);
-		return MeshEdgeID != IndexConstants::InvalidID ? InTopology.FindGroupEdgeID(MeshEdgeID) : IndexConstants::InvalidID;
+		return InSelection.Selection.Contains(InElement);
 	}
 
-	const int32 FromCornerID = InTopology.GetCornerIDFromVertexID(InFromVertexID);
-	const int32 ToCornerID = InTopology.GetCornerIDFromVertexID(InToVertexID);
-	if (FromCornerID == IndexConstants::InvalidID || ToCornerID == IndexConstants::InvalidID)
+	const uint32 TopologyID = FGeoSelectionID(InElement).TopologyID;
+	for (const uint64 SelectedElement : InSelection.Selection)
 	{
-		return IndexConstants::InvalidID;
-	}
-
-	TArray<int32> CornerEdgeIDs;
-	InTopology.FindCornerNbrEdges(FromCornerID, CornerEdgeIDs);
-	for (const int32 EdgeID : CornerEdgeIDs)
-	{
-		const FIndex2i EndpointCorners = InTopology.Edges[EdgeID].EndpointCorners;
-		if (EndpointCorners.A == ToCornerID || EndpointCorners.B == ToCornerID)
+		if (FGeoSelectionID(SelectedElement).TopologyID == TopologyID)
 		{
-			return EdgeID;
-		}
-	}
-	return IndexConstants::InvalidID;
-}
-
-[[nodiscard]] static bool FindVertexLoop(
-	const FDynamicMesh3& InMesh, const FGroupTopology& InTopology, EGeometryTopologyType InTopologyType,
-	int32 InFromVertexID, int32 InToVertexID, TArray<int32>& OutVertexIDs)
-{
-	const int32 NeighborEdgeID = FindNeighborGroupEdge(InMesh, InTopology, InTopologyType, InFromVertexID, InToVertexID);
-	if (NeighborEdgeID != IndexConstants::InvalidID)
-	{
-		TArray<int32> LoopEdgeIDs;
-		FindFullEdgeLoop(InMesh, InTopology, NeighborEdgeID, LoopEdgeIDs);
-		for (const int32 LoopEdgeID : LoopEdgeIDs)
-		{
-			OutVertexIDs.Append(InTopology.GetGroupEdgeVertices(LoopEdgeID));
-		}
-		return true;
-	}
-
-	const int32 FromCornerID = InTopology.GetCornerIDFromVertexID(InFromVertexID);
-	if (FromCornerID == IndexConstants::InvalidID)
-	{
-		return false;
-	}
-
-	TArray<int32> StartEdgeIDs;
-	InTopology.FindCornerNbrEdges(FromCornerID, StartEdgeIDs);
-
-	bool bFound = false;
-	TArray<int32> WalkVertexIDs;
-	for (const int32 StartEdgeID : StartEdgeIDs)
-	{
-		WalkVertexIDs.Reset();
-		WalkVertexIDs.Add(InFromVertexID);
-		bool bReached = false;
-		WalkEdgeLoop(InTopology, StartEdgeID, FromCornerID, [&InTopology, InToVertexID, &WalkVertexIDs, &bReached](int32 InEdgeID, bool bInForward)
-		{
-			const TArray<int32>& SpanVertexIDs = InTopology.GetGroupEdgeVertices(InEdgeID);
-			const int32 NumSpanVertices = SpanVertexIDs.Num();
-			for (int32 SpanIndex = 1; SpanIndex < NumSpanVertices; ++SpanIndex)
-			{
-				const int32 VertexID = SpanVertexIDs[bInForward ? SpanIndex : NumSpanVertices - 1 - SpanIndex];
-				WalkVertexIDs.Add(VertexID);
-				if (VertexID == InToVertexID)
-				{
-					bReached = true;
-					return false;
-				}
-			}
 			return true;
-		});
-
-		if (bReached && (bFound == false || WalkVertexIDs.Num() < OutVertexIDs.Num()))
-		{
-			OutVertexIDs = WalkVertexIDs;
-			bFound = true;
 		}
 	}
-	return bFound;
-}
-
-static void FindEdgeLoop(
-	const FDynamicMesh3& InMesh, const FGroupTopology& InTopology, int32 InFromEdgeID, int32 InToEdgeID, TArray<int32>& OutEdgeIDs)
-{
-	if (InFromEdgeID != IndexConstants::InvalidID && InFromEdgeID != InToEdgeID)
-	{
-		const FIndex2i EndpointCorners = InTopology.Edges[InFromEdgeID].EndpointCorners;
-		bool bFound = false;
-		TArray<int32> WalkEdgeIDs;
-		for (const int32 FromCornerID : { EndpointCorners.A, EndpointCorners.B })
-		{
-			if (FromCornerID == IndexConstants::InvalidID)
-			{
-				continue;
-			}
-
-			WalkEdgeIDs.Reset();
-			bool bReached = false;
-			WalkEdgeLoop(InTopology, InFromEdgeID, FromCornerID, [InToEdgeID, &WalkEdgeIDs, &bReached](int32 InEdgeID, bool bInForward)
-			{
-				WalkEdgeIDs.Add(InEdgeID);
-				bReached = InEdgeID == InToEdgeID;
-				return bReached == false;
-			});
-
-			if (bReached && (bFound == false || WalkEdgeIDs.Num() < OutEdgeIDs.Num()))
-			{
-				OutEdgeIDs = WalkEdgeIDs;
-				bFound = true;
-			}
-		}
-
-		if (bFound)
-		{
-			return;
-		}
-	}
-
-	FindFullEdgeLoop(InMesh, InTopology, InToEdgeID, OutEdgeIDs);
-}
-
-[[nodiscard]] static bool FindFaceLoop(const FGroupTopology& InTopology, int32 InFromGroupID, int32 InToGroupID, TArray<int32>& OutGroupIDs)
-{
-	const FGroupTopology::FGroup* FromGroup = InTopology.FindGroupByID(InFromGroupID);
-	if (FromGroup == nullptr || InFromGroupID == InToGroupID)
-	{
-		return false;
-	}
-
-	for (const FGroupTopology::FGroupBoundary& Boundary : FromGroup->Boundaries)
-	{
-		for (const int32 EdgeID : Boundary.GroupEdges)
-		{
-			if (InTopology.Edges[EdgeID].OtherGroupID(InFromGroupID) == InToGroupID)
-			{
-				TSet<int32> LoopGroupIDs;
-				const auto AddGroup = [&LoopGroupIDs](int32 InGroupID)
-				{
-					LoopGroupIDs.Add(InGroupID);
-					return true;
-				};
-				WalkFaceLoop(InTopology, InFromGroupID, EdgeID, AddGroup);
-				WalkFaceLoop(InTopology, InToGroupID, EdgeID, AddGroup);
-				OutGroupIDs = LoopGroupIDs.Array();
-				return true;
-			}
-		}
-	}
-
-	bool bFound = false;
-	TArray<int32> WalkGroupIDs;
-	for (const FGroupTopology::FGroupBoundary& Boundary : FromGroup->Boundaries)
-	{
-		for (const int32 EdgeID : Boundary.GroupEdges)
-		{
-			const int32 NextGroupID = InTopology.Edges[EdgeID].OtherGroupID(InFromGroupID);
-			if (NextGroupID == IndexConstants::InvalidID)
-			{
-				continue;
-			}
-
-			WalkGroupIDs.Reset();
-			WalkGroupIDs.Add(InFromGroupID);
-			bool bReached = false;
-			WalkFaceLoop(InTopology, NextGroupID, EdgeID, [InToGroupID, &WalkGroupIDs, &bReached](int32 InGroupID)
-			{
-				WalkGroupIDs.Add(InGroupID);
-				bReached = InGroupID == InToGroupID;
-				return bReached == false;
-			});
-
-			if (bReached && (bFound == false || WalkGroupIDs.Num() < OutGroupIDs.Num()))
-			{
-				OutGroupIDs = WalkGroupIDs;
-				bFound = true;
-			}
-		}
-	}
-	return bFound;
-}
-
-static void AddLoopVertices(const FGroupTopology& InTopology, const TArray<int32>& InVertexIDs, FGeometrySelection& InOutSelection)
-{
-	for (const int32 VertexID : InVertexIDs)
-	{
-		if (InOutSelection.TopologyType == EGeometryTopologyType::Triangle)
-		{
-			InOutSelection.Selection.Add(FGeoSelectionID::MeshVertex(VertexID).Encoded());
-			continue;
-		}
-
-		const int32 CornerID = InTopology.GetCornerIDFromVertexID(VertexID);
-		if (CornerID != IndexConstants::InvalidID)
-		{
-			InOutSelection.Selection.Add(FGeoSelectionID(static_cast<uint32>(VertexID), static_cast<uint32>(CornerID)).Encoded());
-		}
-	}
-}
-
-static void AddLoopEdges(const FDynamicMesh3& InMesh, const FGroupTopology& InTopology, const TArray<int32>& InGroupEdgeIDs, FGeometrySelection& InOutSelection)
-{
-	for (const int32 GroupEdgeID : InGroupEdgeIDs)
-	{
-		const TArray<int32>& SpanEdgeIDs = InTopology.GetGroupEdgeEdges(GroupEdgeID);
-		if (InOutSelection.TopologyType == EGeometryTopologyType::Polygroup)
-		{
-			const FMeshTriEdgeID FirstTriEdgeID = InMesh.GetTriEdgeIDFromEdgeID(SpanEdgeIDs[0]);
-			InOutSelection.Selection.Add(FGeoSelectionID(FirstTriEdgeID.Encoded(), static_cast<uint32>(GroupEdgeID)).Encoded());
-			continue;
-		}
-
-		for (const int32 MeshEdgeID : SpanEdgeIDs)
-		{
-			bool bAlreadySelected = false;
-			InMesh.EnumerateTriEdgeIDsFromEdgeID(MeshEdgeID, [&InOutSelection, &bAlreadySelected](const FMeshTriEdgeID InTriEdgeID)
-			{
-				bAlreadySelected = bAlreadySelected || InOutSelection.Selection.Contains(FGeoSelectionID::MeshEdge(InTriEdgeID).Encoded());
-			});
-			if (bAlreadySelected == false)
-			{
-				InOutSelection.Selection.Add(FGeoSelectionID::MeshEdge(InMesh.GetTriEdgeIDFromEdgeID(MeshEdgeID)).Encoded());
-			}
-		}
-	}
-}
-
-static void AddLoopFaces(const FGroupTopology& InTopology, const TArray<int32>& InGroupIDs, FGeometrySelection& InOutSelection)
-{
-	for (const int32 GroupID : InGroupIDs)
-	{
-		const FGroupTopology::FGroup* Group = InTopology.FindGroupByID(GroupID);
-		if (Group == nullptr || Group->Triangles.IsEmpty())
-		{
-			continue;
-		}
-
-		if (InOutSelection.TopologyType == EGeometryTopologyType::Polygroup)
-		{
-			InOutSelection.Selection.Add(FGeoSelectionID::GroupFace(Group->Triangles[0], GroupID).Encoded());
-			continue;
-		}
-
-		for (const int32 TriangleID : Group->Triangles)
-		{
-			InOutSelection.Selection.Add(FGeoSelectionID::MeshTriangle(TriangleID).Encoded());
-		}
-	}
+	return false;
 }
 
 [[nodiscard]] static bool HasMultiplePolygroups(const FDynamicMesh3& InMesh)
@@ -489,20 +138,24 @@ void UDynamicMeshElementSelectionMechanic::Setup(UInteractiveTool* InParentTool)
 	HoverBehavior->Initialize(this);
 	InParentTool->AddInputBehavior(HoverBehavior, this);
 
-	LoopDoubleClickBehavior = NewObject<ULocalDoubleClickInputBehavior>(this);
-	LoopDoubleClickBehavior->Initialize();
-	LoopDoubleClickBehavior->SetDefaultPriority(FInputCapturePriority().ApplyBindingComplexity(1));
-	LoopDoubleClickBehavior->ModifierCheckFunc = FInputDeviceState::IsShiftKeyDown;
-	LoopDoubleClickBehavior->Modifiers.RegisterModifier(ShiftModifierID, FInputDeviceState::IsShiftKeyDown);
-	LoopDoubleClickBehavior->IsHitByClickFunc = [this](const FInputDeviceRay& InClickPos)
+	DoubleClickBehavior = NewObject<ULocalDoubleClickInputBehavior>(this);
+	DoubleClickBehavior->Initialize();
+	DoubleClickBehavior->SetDefaultPriority(FInputCapturePriority().ApplyBindingComplexity(1));
+	DoubleClickBehavior->Modifiers.RegisterModifier(ShiftModifierID, FInputDeviceState::IsShiftKeyDown);
+	DoubleClickBehavior->Modifiers.RegisterModifier(CtrlModifierID, FInputDeviceState::IsCtrlKeyDown);
+	DoubleClickBehavior->OnUpdateModifierStateFunc = [this](int InModifierID, bool bInIsOn)
 	{
-		return IsHitByLoopDoubleClick(InClickPos);
+		OnUpdateModifierState(InModifierID, bInIsOn);
 	};
-	LoopDoubleClickBehavior->OnClickedFunc = [this](const FInputDeviceRay& InClickPos)
+	DoubleClickBehavior->IsHitByClickFunc = [this](const FInputDeviceRay& InClickPos)
 	{
-		OnLoopDoubleClicked(InClickPos);
+		return IsHitByClick(InClickPos);
 	};
-	InParentTool->AddInputBehavior(LoopDoubleClickBehavior, this);
+	DoubleClickBehavior->OnClickedFunc = [this](const FInputDeviceRay& InClickPos)
+	{
+		OnDoubleClicked(InClickPos);
+	};
+	InParentTool->AddInputBehavior(DoubleClickBehavior, this);
 
 	UDynamicMeshElementSelectionUserSettings* SavedSettings = GetMutableDefault<UDynamicMeshElementSelectionUserSettings>();
 	SavedSettings->OnSelectionSettingsChanged.AddUObject(this, &UDynamicMeshElementSelectionMechanic::HandleSavedSelectionSettingsChanged);
@@ -1062,7 +715,8 @@ void UDynamicMeshElementSelectionMechanic::OnClicked(const FInputDeviceRay& InCl
 	}
 
 	const EGeometrySelectionChangeType ChangeType = GetModifierChangeType();
-	const TOptional<TArray<uint64>> PickedElements = PickElements(InClickPos, ChangeType);
+	constexpr bool bCycleOverlapping = true;
+	const TOptional<TArray<uint64>> PickedElements = PickElements(InClickPos, ChangeType, bCycleOverlapping);
 	if (PickedElements.IsSet() == false)
 	{
 		return;
@@ -1072,14 +726,19 @@ void UDynamicMeshElementSelectionMechanic::OnClicked(const FInputDeviceRay& InCl
 	TrackClickedElement(PickedElements.GetValue());
 }
 
-TOptional<TArray<uint64>> UDynamicMeshElementSelectionMechanic::PickElements(const FInputDeviceRay& InClickPos, EGeometrySelectionChangeType InChangeType)
+TOptional<TArray<uint64>> UDynamicMeshElementSelectionMechanic::PickElements(const FInputDeviceRay& InClickPos, EGeometrySelectionChangeType InChangeType, bool bInCycleOverlapping)
 {
 	const FDynamicMeshSelectables::FSelectionMode SelectionMode(Selection);
-	const TOptional<FDynamicMeshSelectionVisibilityBufferCache::FPickQuery> PickQuery =
+	TOptional<FDynamicMeshSelectionVisibilityBufferCache::FPickQuery> PickQuery =
 		FDynamicMeshSelectionVisibilityBufferCache::FPickQuery::Make(InClickPos, GetCurrentCameraState(), Selection, SelectionMode, GetSelectables(), InChangeType);
 	if (PickQuery.IsSet() == false)
 	{
 		return {};
+	}
+
+	if (bInCycleOverlapping == false)
+	{
+		PickQuery->CycleStartSelectableIndex.Reset();
 	}
 
 	return GetVisibilityBufferCache()->QueryPick(GetSelectables().GetOrBuildModeData(SelectionMode), PickQuery.GetValue());
@@ -1095,88 +754,97 @@ void UDynamicMeshElementSelectionMechanic::TrackClickedElement(const TArray<uint
 {
 	PreviousClickedElement = LastClickedElement;
 	LastClickedElement.Reset();
-	if (InPickedElements.Num() == 1 && Selection.Selection.Contains(InPickedElements[0]))
+	// An interior triangle edge is picked as both of its tri-edge IDs, which name the same edge
+	for (const uint64 PickedElement : InPickedElements)
 	{
-		LastClickedElement = InPickedElements[0];
+		if (IsElementSelected(Selection, PickedElement))
+		{
+			LastClickedElement = PickedElement;
+			break;
+		}
 	}
 }
 
-FInputRayHit UDynamicMeshElementSelectionMechanic::IsHitByLoopDoubleClick(const FInputDeviceRay& InClickPos)
+void UDynamicMeshElementSelectionMechanic::OnDoubleClicked(const FInputDeviceRay& InClickPos)
 {
 	if (bEnabled == false || Mesh.IsValid() == false)
-	{
-		return FInputRayHit();
-	}
-
-	return FInputRayHit(TNumericLimits<float>::Max());
-}
-
-void UDynamicMeshElementSelectionMechanic::OnLoopDoubleClicked(const FInputDeviceRay& InClickPos)
-{
-	const UDynamicMesh* TargetMesh = Mesh.Get();
-	if (bEnabled == false || TargetMesh == nullptr)
 	{
 		return;
 	}
 
+	// Ctrl+double-click is left to the first click, which already deselected the clicked element
+	if (bCtrlDown)
+	{
+		return;
+	}
+
+	if (bShiftDown)
+	{
+		SelectLoopAt(InClickPos);
+	}
+	else
+	{
+		SelectIslandAt(InClickPos);
+	}
+}
+
+void UDynamicMeshElementSelectionMechanic::SelectIslandAt(const FInputDeviceRay& InClickPos)
+{
+	const UDynamicMesh* TargetMesh = Mesh.Get();
+	constexpr bool bCycleOverlapping = false;
+	const TOptional<TArray<uint64>> PickedElements = PickElements(InClickPos, EGeometrySelectionChangeType::Replace, bCycleOverlapping);
+	if (TargetMesh == nullptr || PickedElements.IsSet() == false || PickedElements->IsEmpty())
+	{
+		return;
+	}
+
+	FGeometrySelection ClickedSelection;
+	ClickedSelection.InitializeTypes(Selection);
+	ClickedSelection.Selection.Append(PickedElements.GetValue());
+
+	FGeometrySelection IslandSelection;
+	IslandSelection.InitializeTypes(Selection);
+	const FGroupTopology* Topology = GetGroupTopologyFor(Selection);
+	TargetMesh->ProcessMesh([Topology, &ClickedSelection, &IslandSelection](const FDynamicMesh3& InProcessedMesh)
+	{
+		MakeSelectAllConnectedSelection(InProcessedMesh, Topology, ClickedSelection,
+			[](FGeoSelectionID InSelectionID) { return true; },
+			[](FGeoSelectionID InSelectionIDA, FGeoSelectionID InSelectionIDB) { return true; },
+			IslandSelection);
+	});
+
+	CommitQueriedElements(EGeometrySelectionChangeType::Replace, IslandSelection.Selection.Array(), LOCTEXT("IslandSelection", "Select Island"));
+}
+
+void UDynamicMeshElementSelectionMechanic::SelectLoopAt(const FInputDeviceRay& InClickPos)
+{
+	const UDynamicMesh* TargetMesh = Mesh.Get();
 	const FGroupTopology* Topology = GetGroupTopology();
-	const TOptional<TArray<uint64>> PickedElements = PickElements(InClickPos, EGeometrySelectionChangeType::Add);
-	if (Topology == nullptr || PickedElements.IsSet() == false || PickedElements->Num() != 1)
+	constexpr bool bCycleOverlapping = false;
+	const TOptional<TArray<uint64>> PickedElements = PickElements(InClickPos, EGeometrySelectionChangeType::Add, bCycleOverlapping);
+	if (TargetMesh == nullptr || Topology == nullptr || PickedElements.IsSet() == false || PickedElements->IsEmpty())
 	{
 		return;
 	}
 
 	const uint64 ClickedElement = (*PickedElements)[0];
-	const bool bLastClickIsClickedElement = LastClickedElement.IsSet() && LastClickedElement.GetValue() == ClickedElement;
+	const bool bLastClickIsClickedElement = LastClickedElement.IsSet() && PickedElements->Contains(LastClickedElement.GetValue());
 	const TOptional<uint64> AnchorElement = bLastClickIsClickedElement ? PreviousClickedElement : LastClickedElement;
-	const bool bHasAnchor = AnchorElement.IsSet() && AnchorElement.GetValue() != ClickedElement
-		&& Selection.Selection.Contains(AnchorElement.GetValue());
+	TOptional<uint64> SelectedAnchorElement;
+	if (AnchorElement.IsSet() && PickedElements->Contains(AnchorElement.GetValue()) == false && IsElementSelected(Selection, AnchorElement.GetValue()))
+	{
+		SelectedAnchorElement = AnchorElement;
+	}
 
 	FGeometrySelection NewSelection = Selection;
-	TargetMesh->ProcessMesh([Topology, ClickedElement, &AnchorElement, bHasAnchor, &NewSelection](const FDynamicMesh3& InProcessedMesh)
+	TargetMesh->ProcessMesh([this, Topology, ClickedElement, &SelectedAnchorElement, &InClickPos, &NewSelection](const FDynamicMesh3& InProcessedMesh)
 	{
-		const int32 ClickedLoopElement = ResolveLoopElement(InProcessedMesh, *Topology, NewSelection, ClickedElement);
-		if (ClickedLoopElement == IndexConstants::InvalidID)
-		{
-			return;
-		}
-
-		const int32 AnchorLoopElement = bHasAnchor
-			? ResolveLoopElement(InProcessedMesh, *Topology, NewSelection, AnchorElement.GetValue())
-			: IndexConstants::InvalidID;
-
-		switch (NewSelection.ElementType)
-		{
-		case EGeometryElementType::Vertex:
-		{
-			TArray<int32> LoopVertexIDs;
-			if (AnchorLoopElement != IndexConstants::InvalidID
-				&& FindVertexLoop(InProcessedMesh, *Topology, NewSelection.TopologyType, AnchorLoopElement, ClickedLoopElement, LoopVertexIDs))
+		AddElementLoopToSelection(InProcessedMesh, *Topology, ClickedElement, SelectedAnchorElement, InClickPos.WorldRay,
+			[this, &InProcessedMesh](int32 InVertexID)
 			{
-				AddLoopVertices(*Topology, LoopVertexIDs, NewSelection);
-			}
-			break;
-		}
-		case EGeometryElementType::Edge:
-		{
-			TArray<int32> LoopEdgeIDs;
-			FindEdgeLoop(InProcessedMesh, *Topology, AnchorLoopElement, ClickedLoopElement, LoopEdgeIDs);
-			AddLoopEdges(InProcessedMesh, *Topology, LoopEdgeIDs, NewSelection);
-			break;
-		}
-		case EGeometryElementType::Face:
-		{
-			TArray<int32> LoopGroupIDs;
-			if (AnchorLoopElement != IndexConstants::InvalidID
-				&& FindFaceLoop(*Topology, AnchorLoopElement, ClickedLoopElement, LoopGroupIDs))
-			{
-				AddLoopFaces(*Topology, LoopGroupIDs, NewSelection);
-			}
-			break;
-		}
-		default:
-			break;
-		}
+				return LocalToWorld.TransformPosition(InProcessedMesh.GetVertex(InVertexID));
+			},
+			NewSelection);
 	});
 
 	CommitSelection(MoveTemp(NewSelection), LOCTEXT("LoopSelection", "Select Loop"));
