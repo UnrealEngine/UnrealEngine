@@ -2663,7 +2663,7 @@ namespace UE::EditorActorSubsystem::Private
 				UE_LOGF(LogUtils, Error, "ActorsToReplace contains a null actor.");
 				return false;
 			}
-			// UE 5.9 (MCP-6 review T3): ReplaceActors dereferences the actor's world and level
+			// UE 5.9: ReplaceActors dereferences the actor's world and level
 			if (!IsValid(Actor) || Actor->IsTemplate() || !Actor->GetLevel() || !Actor->GetWorld()
 				|| (GEditor && Actor->GetWorld() != GEditor->GetEditorWorldContext().World()))
 			{
@@ -2711,7 +2711,7 @@ namespace UE::EditorActorSubsystem::Private
 			}
 		}
 
-		// UE 5.9 (MCP-6 review T23): keep every replaced actor; ones whose guid did not match go last
+		// UE 5.9: keep every replaced actor; ones whose guid did not match go last
 		for (AActor* NewActor : UnorderedNewActors)
 		{
 			if (!OrderedNewActors.Contains(NewActor))
@@ -2750,7 +2750,7 @@ TArray<AActor*> UEditorActorSubsystem::ReplaceActorsWithClass(
 	{
 		return NewActors;
 	}
-	// UE 5.9 (MCP-6 review T2): ask about the actors being replaced, not the editor selection
+	// UE 5.9: ask about the actors being replaced, not the editor selection
 	if (FText AbortReason; GUnrealEd && GUnrealEd->ShouldAbortActorDeletion(ActorsToReplace, &AbortReason))
 	{
 		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Cannot replace these actors: %s"), *AbortReason.ToString()), ELogVerbosity::Error);
@@ -2825,7 +2825,7 @@ TArray<AActor*> UEditorActorSubsystem::ReplaceActorsWithAsset(
 	{
 		return NewActors;
 	}
-	// UE 5.9 (MCP-6 review T2): ask about the actors being replaced, not the editor selection
+	// UE 5.9: ask about the actors being replaced, not the editor selection
 	if (FText AbortReason; GUnrealEd && GUnrealEd->ShouldAbortActorDeletion(ActorsToReplace, &AbortReason))
 	{
 		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("Cannot replace these actors: %s"), *AbortReason.ToString()), ELogVerbosity::Error);
