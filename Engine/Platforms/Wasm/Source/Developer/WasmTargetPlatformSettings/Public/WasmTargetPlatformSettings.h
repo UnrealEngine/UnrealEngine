@@ -40,10 +40,6 @@ public:
 		case ETargetPlatformFeatures::UserCredentials:
 		case ETargetPlatformFeatures::CanCookPackages:
 			return false;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		case ETargetPlatformFeatures::VirtualTextureStreaming: // deprecated, but still asked: Wasm has no virtual texture streaming
-			return false;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		case ETargetPlatformFeatures::DistanceFieldAO:
 			// UE59 polish: mesh distance fields (StaticMesh.cpp strips them when this or UsesDistanceFields is false) for a
 			// desktop-tier cook, which uses them (Lumen's software tracing, DF shadows and AO, UsesDistanceFields below); a
