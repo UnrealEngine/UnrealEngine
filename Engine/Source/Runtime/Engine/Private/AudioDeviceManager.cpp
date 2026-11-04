@@ -106,7 +106,23 @@ static FAutoConsoleCommand GReportAudioDevicesCommand(
 
 namespace AudioDeviceManagerUtils
 {
-	// The default module's render mode comes from the command line. Both flags select the non-realtime renderer.
+	// The default module's render mode comes from the command line. Both flags select the non-realtime renderer, and
+	// -DeterministicAudio wins if both are passed.
+	//
+	// -NonRealtimeAudio: the main device renders offline, when the engine updates it, rather than at the pace of an
+	// output endpoint. Nothing else changes.
+	//
+	// -DeterministicAudio: also renders offline, and aims to give the same samples for the same game input, with each
+	// sound starting in the block it was played in. Each extra behaviour has a killswitch:
+	// - no audio thread, whatever [Audio] UseAudioThread says (au.Deterministic.DisableAudioThread)
+	// - MetaSound generators build synchronously (au.Deterministic.SyncMetaSoundBuild)
+	// - header parses and decodes run synchronously (au.Deterministic.SyncDecode)
+	// - stream-cache misses wait for the chunk (au.Deterministic.BlockForChunkLoads)
+	// - editor-world sounds start outside PIE (au.Deterministic.EditorRealtimeAudio)
+	// It doesn't change gameplay: pass -Deterministic (-UseFixedTimeStep -FixedSeed) for that, which Sound Cue random
+	// nodes also need.
+	//
+	// Separately, every non-realtime device ignores the app focus volume (au.NonRealtime.IgnoreAppVolume).
 	Audio::EDeviceRenderMode GetDefaultRenderModeFromCommandLine()
 	{
 		if (FParse::Param(FCommandLine::Get(), TEXT("DeterministicAudio")))
