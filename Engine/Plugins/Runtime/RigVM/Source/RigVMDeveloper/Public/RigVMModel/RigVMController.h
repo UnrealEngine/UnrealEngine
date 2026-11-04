@@ -1383,6 +1383,24 @@ private:
 	UE_API bool ChangeExposedPinType_Internal(const FName& InPinName, const FString& InCPPType, const FName& InCPPTypeObjectPath, bool& bSetupUndoRedo, bool bSetupOrphanPins, bool bPrintPythonCommand, bool bAllowExecutePinManagement);
 	UE_API void MoveExecutePinToFront(URigVMLibraryNode* InLibraryNode, bool bSetupUndoRedo);
 
+	FString GetControllerByNamePythonExpression() const;
+
+	/** Generates the commands of this graph. */
+	TArray<FString> GeneratePythonCommands(
+		const FString& InControllerExpression,
+		const TMap<const URigVMGraph*, FString>& InLibraryFunctionNames) const;
+
+	/** Generates the commands that add Node to this graph. A collapse graph absent from InLibraryFunctionNames is looked up by its sanitized graph name. */
+	TArray<FString> GetAddNodePythonCommands(
+		URigVMNode* Node,
+		const FString& InControllerExpression,
+		const TMap<const URigVMGraph*, FString>& InLibraryFunctionNames) const;
+
+	TArray<FString> GetAddTraitPythonCommands(
+		URigVMNode* Node,
+		const FName& TraitName,
+		const FString& InControllerExpression) const;
+
 	UPROPERTY(BlueprintReadOnly, Category = RigVMController, meta = (ScriptName = "ModifiedEvent", AllowPrivateAccess = "true"))
 	FRigVMGraphModifiedDynamicEvent ModifiedEventDynamic;
 

@@ -8,6 +8,7 @@
 #include "ControlRigGizmoLibrary.h"
 #include "AnimationCoreLibrary.h"
 #include "Rigs/RigHierarchyStorage.h"
+#include "UObject/Stack.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchyElementDefines)
@@ -387,7 +388,19 @@ void FRigComputedTransform::Load(FArchive& Ar, FRigHierarchyStorage& InStorage, 
 void FRigComputedTransform::Set(FRigHierarchyStorage& InStorage, const FTransform& InTransform)
 {
 #if WITH_EDITOR
-	ensure(InTransform.GetRotation().IsNormalized());
+	const bool bIsRotationNormalized = InTransform.GetRotation().IsNormalized();
+
+	// When a script frame is active, warn about a rotation that is not normalized and store it normalized, so a script cannot trigger the ensure.
+	if (!bIsRotationNormalized && FFrame::GetThreadLocalTopStackFrame())
+	{
+		FFrame::KismetExecutionMessage(TEXT("The rotation of the transform is not normalized. Normalizing it."), ELogVerbosity::Warning);
+		FTransform NormalizedTransform = InTransform;
+		NormalizedTransform.NormalizeRotation();
+		Set(InStorage, NormalizedTransform);
+		return;
+	}
+
+	ensure(bIsRotationNormalized);
 #endif
 	// ensure(!FMath::IsNearlyZero(InTransform.GetScale3D().X));
 	// ensure(!FMath::IsNearlyZero(InTransform.GetScale3D().Y));

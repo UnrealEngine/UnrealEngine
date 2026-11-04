@@ -18,6 +18,7 @@
 #include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMCore/RigVMRegistry.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMPythonUtils.h"
 #include "RigVMTypeUtils.h"
@@ -29,6 +30,7 @@
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "Stats/StatsHierarchical.h"
+#include "UObject/Stack.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMBlueprintLegacy)
 
@@ -1248,6 +1250,11 @@ TArray<FString> URigVMBlueprint::GeneratePythonContextCommands(const FString InN
 FName URigVMBlueprint::AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
 {
 	FRigVMExternalVariable Variable = RigVMTypeUtils::ExternalVariableFromCPPTypePath(FGuid::NewGuid(), InName, InCPPType, bIsPublic, bIsReadOnly);
+	if (Variable.GetBaseCPPType().IsNone())
+	{
+		return NAME_None;
+	}
+
 	FName Result = AddHostMemberVariableFromExternal(Variable, InDefaultValue);
 	if (!Result.IsNone())
 	{
@@ -1323,6 +1330,13 @@ bool URigVMBlueprint::ChangeMemberVariableType(const FName& InName, const FStrin
 	}
 
 	UObject* CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UScriptStruct>(BaseCPPType);
+	const bool bIsMissingCPPTypeObject = !CPPTypeObject && RigVMTypeUtils::RequiresCPPTypeObject(BaseCPPType);
+	if (bIsMissingCPPTypeObject)
+	{
+		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(FString::Printf(TEXT("Cannot change the type of the variable '%s'. The type '%s' does not resolve to a struct. Use a struct path such as '/Script/CoreUObject.Transform'."), *InName.ToString(), *InCPPType));
+		return false;
+	}
+
 	const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(FGuid(), InName, InCPPType, CPPTypeObject, bIsPublic, bIsReadOnly);
 	FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(Variable);
 	if (!PinType.PinCategory.IsValid())
@@ -1411,27 +1425,38 @@ bool URigVMBlueprint::SetVariableIndex(const FGuid& InVariableGuid, int32 NewInd
 FName URigVMBlueprint::FindHostMemberVariableUniqueName(TSharedPtr<FKismetNameValidator> InNameValidator, const FString& InBaseName)
 {
 	FString BaseName = InBaseName;
-	if (InNameValidator->IsValid(BaseName) == EValidatorResult::ContainsInvalidCharacters)
+	for (TCHAR& TestChar : BaseName)
 	{
-		for (TCHAR& TestChar : BaseName)
+		for (TCHAR BadChar : UE_BLUEPRINT_INVALID_NAME_CHARACTERS)
 		{
-			for (TCHAR BadChar : UE_BLUEPRINT_INVALID_NAME_CHARACTERS)
+			if (TestChar == BadChar)
 			{
-				if (TestChar == BadChar)
-				{
-					TestChar = TEXT('_');
-					break;
-				}
+				TestChar = TEXT('_');
+				break;
 			}
 		}
 	}
 
 	FString KismetName = BaseName;
 
+	const int32 MaximumNameLength = InNameValidator->GetMaximumNameLength();
+	if (InNameValidator->IsValid(KismetName) == EValidatorResult::TooLong)
+	{
+		FFrame::KismetExecutionMessage(*FString::Printf(TEXT("The variable name is longer than %d characters. It is shortened to fit."), MaximumNameLength), ELogVerbosity::Warning);
+	}
+
 	int32 Suffix = 0;
 	while (InNameValidator->IsValid(KismetName) != EValidatorResult::Ok)
 	{
-		KismetName = FString::Printf(TEXT("%s_%d"), *BaseName, Suffix);
+		// When BaseName plus the suffix is longer than the maximum, shorten BaseName, so the suffixed name can become valid.
+		const FString SuffixText = FString::Printf(TEXT("_%d"), Suffix);
+		const int32 MaximumBaseNameLength = MaximumNameLength - SuffixText.Len();
+		if (BaseName.Len() > MaximumBaseNameLength)
+		{
+			BaseName.LeftInline(MaximumBaseNameLength);
+		}
+
+		KismetName = BaseName + SuffixText;
 		Suffix++;
 	}
 

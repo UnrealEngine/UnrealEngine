@@ -17,7 +17,7 @@ class UEnum;
 namespace RigVMPythonUtils
 {
 	/** How should PythonizeName adjust the final name? */
-	enum EPythonizeNameCase : uint8
+	enum UE_DEPRECATED(5.9, "PythonizeName doesn't always produce the name Python uses. A solution should follow the PythonScriptPlugin instead.") EPythonizeNameCase : uint8
 	{
 		/** lower_snake_case */
 		Lower,
@@ -25,7 +25,10 @@ namespace RigVMPythonUtils
 		Upper,
 	};
 	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.9, "PythonizeName doesn't always produce the name Python uses. A solution should follow the PythonScriptPlugin instead.")
 	RIGVMDEVELOPER_API FString PythonizeName(FStringView InName, const EPythonizeNameCase InNameCase = EPythonizeNameCase::Lower);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	RIGVMDEVELOPER_API FString TransformToPythonString(const FTransform& Transform);
 
@@ -33,6 +36,19 @@ namespace RigVMPythonUtils
 
 	RIGVMDEVELOPER_API FString LinearColorToPythonString(const FLinearColor& Color);
 
+	/** Returns InString as a double-quoted Python string literal, with backslash, newline, carriage return, tab and both quotes escaped. */
+	RIGVMDEVELOPER_API FString StringToPythonString(const FString& InString);
+
+	/** Returns InValue as a Python literal that reads back as the same float, or float('inf'), float('-inf') or float('nan') when InValue isn't finite. */
+	RIGVMDEVELOPER_API FString FloatToPythonString(const float InValue);
+
+	/** Returns InValue as a Python literal that reads back as the same double, or float('inf'), float('-inf') or float('nan') when InValue isn't finite. */
+	RIGVMDEVELOPER_API FString FloatToPythonString(const double InValue);
+
+	/**
+	 * Returns the Python expression for the entry Value of Enum, such as unreal.RigElementType.BONE.
+	 * Returns an empty string when Value isn't an entry of Enum, or without Python.
+	 */
 	RIGVMDEVELOPER_API FString EnumValueToPythonString(UEnum* Enum, int64 Value);
 	
 	template<typename T>

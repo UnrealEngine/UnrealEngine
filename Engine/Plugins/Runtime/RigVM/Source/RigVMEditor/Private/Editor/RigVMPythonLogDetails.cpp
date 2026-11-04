@@ -6,6 +6,7 @@
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
 #include "IPythonScriptPlugin.h"
+#include "RigVMEditorBlueprintLibrary.h"
 #include "RigVMPythonUtils.h"
 #include "Components/VerticalBox.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -58,13 +59,8 @@ FReply SRigVMPythonLogDetails::OnCopyPythonScriptClicked() const
 		{
 			NewName = NewName.Left(DotIndex);
 		}
-		
-		TArray<FString> Commands = BlueprintBeingCustomized->GeneratePythonContextCommands(NewName, true);
-		Commands.Add(TEXT("auto_vm_recompile = asset.get_auto_vm_recompile()"));
-		Commands.Add(TEXT("asset.set_auto_vm_recompile(False)"));
-		Commands.Append(BlueprintBeingCustomized->GeneratePythonCommands());
-		Commands.Add(TEXT("asset.recompile_vm_if_required()"));
-		Commands.Add(TEXT("asset.set_auto_vm_recompile(auto_vm_recompile)"));
+
+		const TArray<FString> Commands = URigVMEditorBlueprintLibrary::GeneratePythonCommandsFromAsset(BlueprintBeingCustomized.GetObject(), NewName);
 		FString FullScript = FString::Join(Commands, TEXT("\n"));
 		FPlatformApplicationMisc::ClipboardCopy(*FullScript);
 	}
