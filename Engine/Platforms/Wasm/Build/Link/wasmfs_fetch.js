@@ -1,5 +1,5 @@
 /**
- * The large-game web port E1 (2026-10-30): WasmFS's fetch backend (emscripten 6.0.10 src/lib/libwasmfs_fetch.js), replaced through --js-library
+ * WasmFS's fetch backend (emscripten 6.0.10 src/lib/libwasmfs_fetch.js), replaced through --js-library
  * (WasmToolChain.cs). Changes from the original:
  *
  * 1. A file read whole (not more than two chunks) was later read again chunk by chunk. getFileRange computed its chunk

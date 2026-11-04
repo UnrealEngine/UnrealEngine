@@ -15,8 +15,7 @@ Every marker may end with ` t=<ms>`: the process's own clock, ms since the run's
 process start natively). Without it the harness's line stamp is used.
 
 Older spellings kept for one release, mapped onto the names above:
-  FNAD_BOOT, UE_BOOT -> BOOT;  FNAD_INTERACTIVE, HARNESS READY, LOADING_READY -> READY;  HARNESS EXIT -> DONE;
-  FNAD_CONFIG -> CONFIG;  FNAD_<WORD> -> the event <WORD> (FNAD_STUB -> STUB);  LOADTIME <name> <ms> (the page's load
+  UE_BOOT -> BOOT;  HARNESS READY, LOADING_READY -> READY;  HARNESS EXIT -> DONE;  LOADTIME <name> <ms> (the page's load
   marks) -> BOOT page / runtime_ready when no BOOT line names them.
 Page-side lines the harness also counts: `HARNESS ABORT <text>`, `HARNESS SHOT <name>`, `WEBGPU ERROR <text>`,
 `WEBSMOKE PASS|FAIL`, `WEBGPUHELLO PASS|FAIL`, `RUNTIMETEST PASS|FAIL`
@@ -46,18 +45,15 @@ LOADTIME = re.compile(r"LOADTIME (\w+) (\d+)")
 _UE_RUN = re.compile(r"\bUE_RUN ([A-Z][A-Z0-9_]*)\b ?(.*)$")
 # Legacy spellings: (regex, canonical kind or None for "the captured word is the kind")
 _LEGACY = [  # (regex, canonical kind, the spelling result.json's warning names)
-    (re.compile(r"\b(FNAD_BOOT|UE_BOOT) ?(.*)$"), "BOOT", None),
-    (re.compile(r"\b(FNAD_INTERACTIVE) ?(.*)$"), "READY", None),
+    (re.compile(r"\b(UE_BOOT) ?(.*)$"), "BOOT", None),
     (re.compile(r"\b(HARNESS READY) ?(.*)$"), "READY", None),
     (re.compile(r"\b(LOADING_READY)\b ?(.*)$"), "READY", None),
     (re.compile(r"\b(HARNESS EXIT) ?(.*)$"), "DONE", None),
-    (re.compile(r"\b(FNAD_CONFIG) (\{.*\})\s*$"), "CONFIG", None),
 ]
-_FNAD_EVENT = re.compile(r"\bFNAD_([A-Z][A-Z0-9_]*)\b ?(.*)$")
 # Page and RHI lines that are not markers of the process but decide a run
 PAGE_LINE = re.compile(r"(HARNESS (?:SHOT|ABORT|MEM)|WEBGPU ERROR|(?:WEBSMOKE|WEBGPUHELLO|RUNTIMETEST) (?:PASS|FAIL))\b ?(.*)$")
 # What run_page.py and native_run.py watch live (the run ends on DONE; READY starts --stop-after-ready timers)
-LIVE = re.compile(r"(UE_RUN (?:READY|DONE|ERROR|BOOT)|HARNESS (?:READY|SHOT|EXIT|ABORT)|LOADING_READY|FNAD_INTERACTIVE"
+LIVE = re.compile(r"(UE_RUN (?:READY|DONE|ERROR|BOOT)|HARNESS (?:READY|SHOT|EXIT|ABORT)|LOADING_READY"
                   r"|WEBGPU ERROR|(?:WEBSMOKE|WEBGPUHELLO|RUNTIMETEST) (?:PASS|FAIL))\b ?(.*)")
 
 
@@ -78,9 +74,6 @@ def classify(line: str) -> tuple[str, str, str] | None:
         found = pattern.search(line)
         if found:
             return kind, found.group(2), found.group(1)  # the spelling is the legacy name itself
-    found = _FNAD_EVENT.search(line)
-    if found:
-        return found.group(1), found.group(2), "fnad"
     return None
 
 
