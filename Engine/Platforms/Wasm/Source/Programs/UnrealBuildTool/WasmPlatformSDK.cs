@@ -1,4 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 // The Emscripten SDK for Wasm. The installed version comes from
 // <emsdk>/upstream/emscripten/emscripten-version.txt; the valid range is Engine/Platforms/Wasm/Config/Wasm_SDK.json.
 // No machine path. The emsdk root is WASM_EMSDK_ROOT, else EMSDK, else the AutoSDK folder
