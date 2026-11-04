@@ -449,12 +449,12 @@ namespace AutomationUtils
 		/// <summary>
 		/// Queries the server for a full list of existing workspaces
 		/// </summary>
-		/// <returns></returns>
+		/// <returns>The workspaces, or null if the server could not be queried</returns>
 		private List<ZenWorkspace> GetWorkspaceList()
 		{
 			if (!IsServiceRunning() || !DoesServerSupportWorkspaces())
 			{
-				return new List<ZenWorkspace>();
+				return null;
 			}
 
 			HttpResponseMessage HttpGetResult = null;
@@ -469,12 +469,12 @@ namespace AutomationUtils
 			}
 			catch
 			{
-				return new List<ZenWorkspace>();
+				return null;
 			}
 
 			if (!HttpGetResult.IsSuccessStatusCode)
 			{
-				return new List<ZenWorkspace>();
+				return null;
 			}
 
 			Task<string> ResultContent = HttpGetResult.Content.ReadAsStringAsync();
@@ -495,24 +495,39 @@ namespace AutomationUtils
 		/// Finds a zen workspace for the specified directory. Includes workspaces that are above in the directory tree
 		/// </summary>
 		/// <param name="BaseDir"></param>
-		/// <returns>ZenWorkspace on success. null if there's no workspace for in this directory tree</returns>
+		/// <returns>ZenWorkspace on success. null if there's no workspace for in this directory tree, or if the server could not be queried</returns>
 		public ZenWorkspace FindWorkspaceForDir(DirectoryReference BaseDir)
 		{
+			TryFindWorkspaceForDir(BaseDir, out ZenWorkspace Workspace);
+			return Workspace;
+		}
+
+		/// <summary>
+		/// Same as FindWorkspaceForDir, but tells a failed query apart from there being no workspace
+		/// </summary>
+		/// <param name="BaseDir"></param>
+		/// <param name="Workspace">The workspace that contains BaseDir, or null if there is none</param>
+		/// <returns>false if the server could not be queried, in which case Workspace is null</returns>
+		public bool TryFindWorkspaceForDir(DirectoryReference BaseDir, out ZenWorkspace Workspace)
+		{
+			Workspace = null;
+
 			List<ZenWorkspace> Workspaces = GetWorkspaceList();
 			if (Workspaces == null)
 			{
-				return null;
+				return false;
 			}
 
-			foreach (ZenWorkspace Workspace in Workspaces)
+			foreach (ZenWorkspace Candidate in Workspaces)
 			{
-				if (BaseDir.IsUnderDirectory(new DirectoryReference(Workspace.root_path)))
+				if (BaseDir.IsUnderDirectory(new DirectoryReference(Candidate.root_path)))
 				{
-					return Workspace;
+					Workspace = Candidate;
+					break;
 				}
 			}
 
-			return null;
+			return true;
 		}
 
 		/// <summary>
