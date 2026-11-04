@@ -12,12 +12,14 @@ when the server stops. A crashed process leaves its record behind: this tool dro
 import argparse, json, os, sys, time, urllib.error, urllib.request
 
 def _user_dir():
-    # Mirrors FPlatformProcess::UserSettingsDir() (and %LOCALAPPDATA% on Windows) used by the C++ side.
+    # Mirrors the C++ side: %LOCALAPPDATA% when set on any platform, else FPlatformProcess::UserSettingsDir().
+    if os.environ.get("LOCALAPPDATA"):
+        return os.environ["LOCALAPPDATA"]
     if sys.platform == "win32":
-        return os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
+        return os.path.expanduser("~")
     if sys.platform == "darwin":
-        return os.path.expanduser("~/Library/Preferences")
-    return os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+        return os.path.expanduser("~/Library/Application Support/Epic")
+    return os.path.expanduser("~/.config/Epic")
 
 
 DIR = os.path.join(_user_dir(), "UnrealEngine", "Instances")
