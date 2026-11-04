@@ -177,7 +177,7 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
                     {streamViews}
                     {!handler.subQueryLoading && !streams.toCompare &&
                         <Stack style={{width: 200, margin: 0}}>
-                            <StreamSelector streams={availableStreams} selected={streams.toCompare} disabled={availableStreams.length === 0} onClick={onClickStream} />
+                            <StreamSelector streams={availableStreams} selected={streams.toCompare} onClick={onClickStream} />
                         </Stack>
                     }
                 </Stack>

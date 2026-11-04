@@ -299,7 +299,7 @@ export const PhaseComparisonPane: React.FC<{ test: TestNameRef, meta?: MetadataR
                     <Stack disableShrink tokens={{childrenGap: 3}}>
                         <div style={{ display: 'grid', gridTemplateColumns: 'auto auto 1fr', columnGap: 0, rowGap: 2, alignItems: 'end', width: '100%' }}>
                             <Stack verticalAlign="center" style={{ gridRow: 1, gridColumn: 1, paddingRight: 8 }}>
-                                <StreamSelector streams={availableStreams} selected={comparisonContext.streamId} disabled={availableStreams.length <= 1}
+                                <StreamSelector streams={availableStreams} selected={comparisonContext.streamId}
                                     onClick={(stream) => {
                                         comparisonContext.setStreamId(stream);
                                         comparisonContext.setPhaseStatus(undefined);

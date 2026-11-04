@@ -15,6 +15,7 @@ import { UserSelect } from "horde/components/UserSelect";
 import { Markdown } from "horde/base/components/Markdown";
 import { useNavigate } from "react-router-dom";
 import { handleLinkClick } from "./testAutomationLinks";
+import { NO_OTHER_STREAM_TEXT, streamMenuItems } from "./streamMenu";
 
 import * as d3 from "d3";
 
@@ -494,8 +495,9 @@ export const PhaseViewLink: React.FC<{ href: string, onNavigate?: () => void, ti
         onClick={(ev) => handleLinkClick(ev, () => onNavigate ? onNavigate() : navigate(href))}>{children}</a>;
 };
 
-export const getStreamOptions = (streams: string[], onClick: (stream: string) => void, selected?: string): IContextualMenuProps => {
+export const getStreamOptions = (streams: string[], onClick: (stream: string) => void, selected?: string, emptyText?: string): IContextualMenuProps => {
     const projectItems: Map<string, Map<string, IContextualMenuItem[]>> = new Map();
+    let selectable = 0;
 
     projectStore.projects.sort(
         (a, b) => a.order - b.order
@@ -514,6 +516,7 @@ export const getStreamOptions = (streams: string[], onClick: (stream: string) =>
                     categoryItems.set(category.name, []);
                 }
 
+                if (a !== selected) selectable++;
                 categoryItems.get(category.name)?.push({
                     key: `streams_${projectStore.streamById(a)?.fullname}`,
                     text: projectStore.streamById(a)?.name ?? a,
@@ -556,7 +559,7 @@ export const getStreamOptions = (streams: string[], onClick: (stream: string) =>
     return {
             shouldFocusOnMount: true,
             subMenuHoverDelay: 0,
-            items: options,
+            items: emptyText ? streamMenuItems(options, selectable, emptyText) : options,
         };
 }
 
@@ -1170,13 +1173,12 @@ export class SameNameMetaMask {
     }
 }
 
-export const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string, disabled?: boolean }> = memo(({ streams, onClick, selected, disabled }) => {
-    const menuProps: IContextualMenuProps = getStreamOptions(streams, onClick, selected);
+export const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string }> = memo(({ streams, onClick, selected }) => {
+    const menuProps: IContextualMenuProps = getStreamOptions(streams, onClick, selected, NO_OTHER_STREAM_TEXT);
     return <DefaultButton
                 style={{ height: 24, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0, borderRadius: 6, backgroundColor: styles.streamBadge.backgroundColor }}
                 menuProps={menuProps}
                 text={selected? projectStore.streamById(selected)?.fullname ?? selected : "Compare stream"}
-                disabled={disabled}
             />
 });
 

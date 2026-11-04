@@ -1087,7 +1087,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                             <Stack style={{paddingLeft: 12}} tokens={{childrenGap: 16}}>
                                 <Stack horizontal tokens={{childrenGap: 12}} verticalAlign="center">
                                     <Stack style={{width: 200}}>
-                                        <StreamSelector streams={availableStreams} selected={streams.toCompare} disabled={availableStreams.length === 0} onClick={onClickStream} />
+                                        <StreamSelector streams={availableStreams} selected={streams.toCompare} onClick={onClickStream} />
                                     </Stack>
                                     {!!testHealthToCompare && <Stack style={{cursor: 'default'}}>{renderHealthBadge(testHealthToCompare, 75)}</Stack>}
                                     {!!testHealthToCompare && 
