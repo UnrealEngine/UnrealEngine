@@ -2869,7 +2869,7 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		const FString BranchHeadIdRemote = LoreSourceControlCached::GetBranchHeadIdRemote(InContext.RepositoryRoot, DefaultBranchId);
 		if (BranchHeadIdLocal == FString() && BranchHeadIdRemote == FString())
 		{
-			LoreSourceControlAPI::RunFileStage(InContext.RepositoryRoot, TArray<FString>{ TEXT("--scan") }, TArray<FString>{ TEXT(".") }, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles);
+			LoreSourceControlAPI::RunFileStage(InContext.RepositoryRoot, TArray<FString>{ TEXT("--scan") }, OutContext.AffectedFiles.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OutContext.AffectedFiles);
 		}
 
 		// File Metadata.
