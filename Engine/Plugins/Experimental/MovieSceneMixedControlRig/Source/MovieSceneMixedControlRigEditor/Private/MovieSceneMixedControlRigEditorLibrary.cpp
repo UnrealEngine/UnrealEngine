@@ -212,6 +212,11 @@ UMovieSceneAnimMixerTrackAsyncResult* UMovieSceneMixedControlRigEditorLibrary::A
 				OutError = TEXT("the animation mixer track is not in a level sequence");
 				return false;
 			}
+			// The rig reference check AddControlRigToBinding makes.
+			if (!UControlRigSequencerEditorLibrary::IsControlRigReferenceAllowed(LevelSequence, FControlRigAssetStrongReference(const_cast<UClass*>(RigClass)), OutError))
+			{
+				return false;
+			}
 			Binding = FindOwningBinding(Track, OutError);
 			return Binding.IsValid();
 		},
