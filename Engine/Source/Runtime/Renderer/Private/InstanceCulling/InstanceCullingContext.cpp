@@ -649,7 +649,7 @@ public:
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FUintVector2 >, DrawCommandDescs)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FInstanceCullingContext::FPayloadData >, InstanceCullingPayloads)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint32 >, ViewIds)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer< uint32 >, ViewIds)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FContextBatchInfo >, BatchInfos)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint32 >, BatchInds)
@@ -882,7 +882,9 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 
 	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
-	FRDGBufferRef ViewIdsBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("InstanceCulling.ViewIds"), ViewIds);
+	const uint32 NumViewIdElements = FMath::Max(ViewIds.Num(), 1);
+	FRDGBufferRef ViewIdsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(ViewIds.GetTypeSize(), NumViewIdElements), TEXT("InstanceCulling.ViewIds"));
+	GraphBuilder.QueueBufferUpload(ViewIdsBuffer, ViewIds.GetData(), ViewIds.Num() * ViewIds.GetTypeSize());
 
 	FRDGBufferRef InstanceIdsBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, 4, 0u);
 	FRDGBufferUAVRef InstanceIdsBufferUAV = GraphBuilder.CreateUAV(InstanceIdsBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
@@ -953,7 +955,7 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 	FRDGBufferRef InstanceIdOffsetBufferRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(FUintVector2), InstanceIdOffsets.Num()), TEXT("InstanceCulling.InstanceIdOffsetBuffer"));
 	GraphBuilder.QueueBufferUpload(InstanceIdOffsetBufferRDG, InstanceIdOffsets.GetData(), InstanceIdOffsets.GetTypeSize() * InstanceIdOffsets.Num());
 
-	PassParametersTmp.ViewIds = GraphBuilder.CreateSRV(ViewIdsBuffer);
+	PassParametersTmp.ViewIds = GraphBuilder.CreateSRV(ViewIdsBuffer, PF_R32_UINT);
 	PassParametersTmp.ViewDataCullingParameters.NumCullingViews = 0;
 	if ((bCullInstances || bAllowWPODisable) && InstanceCullingManager)
 	{
@@ -1274,7 +1276,8 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	FRDGBufferRef DrawCommandDescsRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS(DrawCommandDescs));
 	FRDGBufferRef InstanceCullingPayloadsRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS(PayloadData));
 	FRDGBufferRef UniquePrimitivesRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS(UniquePrimitives));
-	FRDGBufferRef ViewIdsRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS(ViewIds));
+	FRDGBufferRef ViewIdsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(DeferredContext->ViewIds.GetTypeSize(), 1), TEXT("InstanceCulling.ViewIds"), INST_CULL_CALLBACK(DeferredContext->ViewIds.Num()));
+	GraphBuilder.QueueBufferUpload(ViewIdsRDG, INST_CULL_CALLBACK(DeferredContext->ViewIds.GetData()), INST_CULL_CALLBACK(GetArrayDataSize(DeferredContext->ViewIds)));
 	FRDGBufferRef BatchInfosRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS(BatchInfos));
 
 	DeferredContext->DrawIndirectArgsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc(), TEXT("InstanceCulling.DrawIndirectArgsBuffer"), INST_CULL_CALLBACK(IndirectArgsNumWords * DeferredContext->IndirectArgs.Num()));
@@ -1334,7 +1337,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	PassParametersTmp.DrawCommandDescs = DrawCommandDescsSRV;
 	PassParametersTmp.InstanceCullingPayloads = GraphBuilder.CreateSRV(InstanceCullingPayloadsRDG);
 	PassParametersTmp.BatchInfos = GraphBuilder.CreateSRV(BatchInfosRDG);
-	PassParametersTmp.ViewIds = GraphBuilder.CreateSRV(ViewIdsRDG);
+	PassParametersTmp.ViewIds = GraphBuilder.CreateSRV(ViewIdsRDG, PF_R32_UINT);
 	// only one of these will be used in the shader
 	PassParametersTmp.InstanceIdsBufferOut = InstanceIdsBufferUAV;
 	PassParametersTmp.BatchedInstanceDataOut = BatchedInstanceDataBufferUAV;

@@ -61,7 +61,7 @@ RWBuffer<uint> InstancesInView;
 
 StructuredBuffer<uint2> DrawCommandDescs;
 Buffer<uint2> InstanceIdOffsetBuffer;
-StructuredBuffer<uint> ViewIds;
+Buffer<uint> ViewIds;
 
 uint NumViewIds;
 uint DynamicInstanceIdOffset;
@@ -161,7 +161,7 @@ bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData Ins
 
 #if CULL_INSTANCES || ALLOW_WPO_DISABLE
 	// TODO: remove this indirection and go straight to data index
-	checkStructuredBufferAccessSlow(ViewIds, ViewIdIndex);
+	checkBufferAccessSlow(ViewIds, ViewIdIndex);
 
 	float3 LocalBoundsCenter = InstanceData.LocalBoundsCenter;
 	float3 LocalBoundsExtent = InstanceData.LocalBoundsExtent;
