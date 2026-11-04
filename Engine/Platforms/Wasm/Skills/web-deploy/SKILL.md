@@ -24,8 +24,9 @@ reading the plan. Never handle credentials. Run editor and commandlet steps head
    python Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPersonBP --out <dir>\<Name> --web-ready [--desktop-tier]
    ```
 3. Plugins the web cannot run: editor AI toolsets (`AIAssistant`, `AllToolsets`, `ToolsetRegistry`) crash an Wasm cook;
-   Voice (through `OnlineSubsystemUtils`, enabled by default, and `OnlineSubsystemNull`) needs libOpus, which has no Wasm
-   build yet: give those plugin entries `"PlatformDenyList": ["Wasm"]` in the `.uproject` (`--web-ready` does it).
+   `OnlineSubsystemUtils` (enabled by default) and `OnlineSubsystemNull` no longer miss libOpus (it ships prebuilt for wasm32
+   and wasm64), but online subsystems do not run in the browser: give those plugin entries `"PlatformDenyList": ["Wasm"]` in
+   the `.uproject` (`--web-ready` does it).
 
 ## 2. Settings
 
