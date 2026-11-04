@@ -48,6 +48,7 @@
 #include "HAL/PlatformProcess.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -509,6 +510,60 @@ void FUnrealCanvasBridgeModule::ShutdownModule()
 
 // ── Dockable web tab ─────────────────────────────────────────────────────────
 
+namespace UE::UnrealCanvasBridge::Private
+{
+	/** Starts the Unreal Canvas app (the UnrealCanvasApp program), the way the Tools menu starts Live Link Hub. */
+	static void LaunchUnrealCanvasApp()
+	{
+		const auto Notify = [](const FText& InText, const FText& InSubText, bool bInSucceeded)
+		{
+			FNotificationInfo Info(InText);
+			Info.SubText = InSubText;
+			Info.ExpireDuration = bInSucceeded ? 4.0f : 8.0f;
+			Info.bFireAndForget = true;
+			if (const TSharedPtr<SNotificationItem> Item = FSlateNotificationManager::Get().AddNotification(Info))
+			{
+				Item->SetCompletionState(bInSucceeded ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
+			}
+		};
+		const FText ErrorTitle = LOCTEXT("LaunchUnrealCanvasAppErrorTitle", "Could not launch Unreal Canvas App");
+
+		// This editor's build configuration first, else the one a plain build of the app makes.
+		const FString ConfiguredPath = FPlatformProcess::GenerateApplicationPath(TEXT("UnrealCanvasApp"), FApp::GetBuildConfiguration());
+		const FString DevelopmentPath = FPlatformProcess::GenerateApplicationPath(TEXT("UnrealCanvasApp"), EBuildConfiguration::Development);
+		const FString AppPath = IFileManager::Get().FileExists(*ConfiguredPath) ? ConfiguredPath : DevelopmentPath;
+		if (!IFileManager::Get().FileExists(*AppPath))
+		{
+			Notify(ErrorTitle, FApp::IsEngineInstalled()
+				? LOCTEXT("LaunchUnrealCanvasAppNotInstalled", "This engine does not include Unreal Canvas App.")
+				: LOCTEXT("LaunchUnrealCanvasAppNotBuilt", "Unreal Canvas App is not built: build the UnrealCanvasApp target."), false);
+			return;
+		}
+
+		// Either build running is the app, whichever one this editor would start.
+		if (FPlatformProcess::IsApplicationRunning(*FPaths::GetCleanFilename(ConfiguredPath))
+			|| FPlatformProcess::IsApplicationRunning(*FPaths::GetCleanFilename(DevelopmentPath)))
+		{
+			Notify(ErrorTitle, LOCTEXT("LaunchUnrealCanvasAppRunning", "Unreal Canvas App is already running."), false);
+			return;
+		}
+
+		constexpr bool bLaunchDetached = true;
+		constexpr bool bLaunchHidden = false;
+		constexpr bool bLaunchReallyHidden = false;
+		FProcHandle ProcHandle = FPlatformProcess::CreateProc(*AppPath, TEXT(""), bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, nullptr, nullptr);
+		if (!ProcHandle.IsValid())
+		{
+			UE_LOGF(LogUnrealCanvasBridge, Warning, "[UnrealCanvasBridge] Could not start the Unreal Canvas app at %ls.", *AppPath);
+			Notify(ErrorTitle, LOCTEXT("LaunchUnrealCanvasAppFailed", "Its process could not be started."), false);
+			return;
+		}
+		FPlatformProcess::CloseProc(ProcHandle);
+		UE_LOGF(LogUnrealCanvasBridge, Log, "[UnrealCanvasBridge] Started the Unreal Canvas app: %ls", *AppPath);
+		Notify(LOCTEXT("LaunchedUnrealCanvasApp", "Launched Unreal Canvas App"), FText::GetEmpty(), true);
+	}
+}
+
 void FUnrealCanvasBridgeModule::RegisterTab()
 {
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
@@ -548,6 +603,13 @@ void FUnrealCanvasBridgeModule::RegisterTab()
 			{
 				FGlobalTabmanager::Get()->TryInvokeTab(UnrealCanvasTabId);
 			}))
+		);
+		Section.AddMenuEntry(
+			TEXT("LaunchUnrealCanvasApp"),
+			LOCTEXT("LaunchUnrealCanvasAppMenu", "Launch Unreal Canvas App"),
+			LOCTEXT("LaunchUnrealCanvasAppMenuTooltip", "Start Unreal Canvas App, which runs on its own, without a project."),
+			FSlateIcon(FUnrealCanvasBridgeStyle::Get().GetStyleSetName(), "UnrealCanvasBridge.TabIcon"),
+			FUIAction(FExecuteAction::CreateStatic(&UE::UnrealCanvasBridge::Private::LaunchUnrealCanvasApp))
 		);
 
 		RefreshToolbarButton();
