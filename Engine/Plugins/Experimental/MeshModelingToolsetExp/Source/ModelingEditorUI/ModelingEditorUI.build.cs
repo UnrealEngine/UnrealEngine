@@ -22,6 +22,7 @@ public class ModelingEditorUI : ModuleRules
 			{
                 "CoreUObject",
                 "ApplicationCore",
+				"AppFramework",
                 "Slate",
                 "SlateCore",
                 "Engine",
