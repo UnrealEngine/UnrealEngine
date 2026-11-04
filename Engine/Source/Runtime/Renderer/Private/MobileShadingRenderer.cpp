@@ -309,6 +309,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileRenderPassParameters,)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileBasePassUniformParameters, MobileBasePass)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FMobileLightFunctionAtlasUniformParameters, MobileLightFunctionAtlas)	// null unless r.Mobile.LightFunctionAtlas
 	SHADER_PARAMETER_STRUCT_REF(FMobileReflectionCaptureShaderData, ReflectionCapture)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float4>, LocalFogVolumeInstances)
 	RDG_BUFFER_ACCESS(LocalFogVolumeTileDrawIndirectBuffer, ERHIAccess::IndirectArgs)
@@ -1092,6 +1093,7 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 		auto PassParameters = &ParameterCollection->PassParameters;
 		PassParameters->View = View.GetShaderParameters();
 		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, SetupMode, BasePassTextures);
+		PassParameters->MobileLightFunctionAtlas = LightFunctionAtlas::CreateMobileForwardUniformBuffer(GraphBuilder, View, false);
 		PassParameters->RenderTargets = BasePassRenderTargets;
 
 		FMobileRenderPassParameters* TranslucencyPassParameters = nullptr;
@@ -1100,6 +1102,7 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 			TranslucencyPassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 			TranslucencyPassParameters->View = View.GetShaderParameters();
 			TranslucencyPassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Translucent, SetupMode);
+			TranslucencyPassParameters->MobileLightFunctionAtlas = PassParameters->MobileLightFunctionAtlas;
 			TranslucencyPassParameters->RenderTargets[0] = BasePassRenderTargets[0];
 			TranslucencyPassParameters->RenderTargets[0].SetLoadAction(ERenderTargetLoadAction::ELoad);
 			TranslucencyPassParameters->RenderTargets.DepthStencil = BasePassRenderTargets.DepthStencil;
@@ -1392,7 +1395,10 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		}
 
 		const bool bVisualizeCSMOverlay = Views.Num() > 0 && ShouldVisualizeCSMOverlay(Views[0]);
-		const bool bNeedsForwardLightData =	bDeferredShading || bEnableClusteredLocalLights || bEnableClusteredReflections || bVisualizeCSMOverlay;
+		// The forward pass's light function atlas (r.Mobile.LightFunctionAtlas) needs the atlas update and the forward light data
+		// (the lights' atlas indices) even without clustered lights or reflections
+		const bool bNeedsForwardLightData =	bDeferredShading || bEnableClusteredLocalLights || bEnableClusteredReflections || bVisualizeCSMOverlay
+			|| LightFunctionAtlas::MobileForwardUsesLightFunctionAtlas(ShaderPlatform);
 
 		if (bNeedsForwardLightData)
 		{
@@ -2207,6 +2213,7 @@ void FMobileSceneRenderer::RenderForward(FRDGBuilder& GraphBuilder, FRDGTextureR
 		FMobileRenderPassParameters* PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 		PassParameters->View = View.GetShaderParameters();
 		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, SetupMode, BasePassTextures);
+		PassParameters->MobileLightFunctionAtlas = LightFunctionAtlas::CreateMobileForwardUniformBuffer(GraphBuilder, View, true);
 		PassParameters->ReflectionCapture = View.MobileReflectionCaptureUniformBuffer;
 		PassParameters->RenderTargets = BasePassRenderTargets;
 		PassParameters->LocalFogVolumeInstances = View.LocalFogVolumeViewData.GPUInstanceDataBufferSRV;
@@ -3254,6 +3261,7 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 	auto* PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
 	PassParameters->View = BasePassParameters.View;
 	PassParameters->MobileBasePass = BasePassParameters.MobileBasePass;
+	PassParameters->MobileLightFunctionAtlas = BasePassParameters.MobileLightFunctionAtlas;
 	PassParameters->ReflectionCapture = BasePassParameters.ReflectionCapture;
 	PassParameters->LocalFogVolumeInstances = BasePassParameters.LocalFogVolumeInstances;
 	PassParameters->LocalFogVolumeTileDrawIndirectBuffer = BasePassParameters.LocalFogVolumeTileDrawIndirectBuffer;
