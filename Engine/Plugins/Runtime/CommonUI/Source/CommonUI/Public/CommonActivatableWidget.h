@@ -114,7 +114,16 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FActivatableWidgetRebuildEvent, UCommonActivatableWidget&);
 	static UE_API FActivatableWidgetRebuildEvent OnRebuilding;
-	
+
+#if WITH_EDITOR
+	/**
+	 * Global (all-instances) activation hook for debug tooling.
+	 * Broadcast whenever any activatable widget's active state commits.
+	 */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnActivationChangedGlobal, UCommonActivatableWidget& /*Widget*/, bool /*bIsActivated*/);
+	static UE_API FOnActivationChangedGlobal OnAnyActivationChanged;
+#endif // WITH_EDITOR
+
 	FSimpleMulticastDelegate& OnSlateReleased() const { return OnSlateReleasedEvent; }
 
 	FSimpleMulticastDelegate& OnRequestRefreshFocus() const { return OnRequestRefreshFocusEvent; }
