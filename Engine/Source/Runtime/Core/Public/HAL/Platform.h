@@ -568,6 +568,11 @@
 	#define PLATFORM_USE_ANSI_POSIX_MALLOC						0
 #endif
 
+// Whether the C library implements std::signal
+#ifndef PLATFORM_HAS_CSTDLIB_SIGNAL
+	#define PLATFORM_HAS_CSTDLIB_SIGNAL							1
+#endif
+
 #ifndef PLATFORM_USES__ALIGNED_MALLOC
 	#define PLATFORM_USES__ALIGNED_MALLOC						0
 #endif
