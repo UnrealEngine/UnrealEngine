@@ -71,22 +71,29 @@ public:
 	{}
 
 #if WITH_EDITOR
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition (Local)")
 	ENGINE_API TArray<FBox> GetEditorLoadedRegions(UWorld* InWorld) const;
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition (Local)")
 	ENGINE_API void SetEditorLoadedRegions(UWorld* InWorld, const TArray<FBox>& InEditorLoadedRegions);
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition (Local)")
 	ENGINE_API TArray<FName> GetEditorLoadedLocationVolumes(UWorld* InWorld) const;
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition (Local)")
 	ENGINE_API void SetEditorLoadedLocationVolumes(UWorld* InWorld, const TArray<FName>& InEditorLoadedLocationVolumes);
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition (Local)")
 	bool GetEnableLoadingOfLastLoadedRegions() const
 	{
 		return !bDisableLoadingOfLastLoadedRegions;
 	}
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition (Local)")
 	bool GetBugItGoLoadRegion() const
 	{
 		return bBugItGoLoadRegion;
 	}
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition (Local)")
 	void SetBugItGoLoadRegion(bool bInBugItGoLoadRegion)
 	{
 		if (bBugItGoLoadRegion != bInBugItGoLoadRegion)
@@ -96,11 +103,13 @@ public:
 		}
 	}
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition (Local)")
 	bool GetShowCellCoords() const
 	{
 		return bShowCellCoords;
 	}
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition (Local)")
 	void SetShowCellCoords(bool bInShowCellCoords)
 	{
 		if (bShowCellCoords != bInShowCellCoords)
@@ -110,19 +119,14 @@ public:
 		}
 	}
 
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition (Local)")
 	float GetMinimapUnloadedOpacity() const
 	{
 		return MinimapUnloadedOpacity;
 	}
 
-	void SetMinimapUnloadedOpacity(float InMinimapUnloadedOpacity)
-	{
-		if (MinimapUnloadedOpacity != InMinimapUnloadedOpacity)
-		{
-			MinimapUnloadedOpacity = InMinimapUnloadedOpacity;
-			SaveConfig();
-		}
-	}
+	UFUNCTION(meta = (PythonCallable), Category = "World Partition (Local)")
+	ENGINE_API void SetMinimapUnloadedOpacity(float InMinimapUnloadedOpacity);
 
 	void ClearPerWorldSettings()
 	{
