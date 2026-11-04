@@ -7,6 +7,7 @@
 #include "OnlineBeaconHostObject.h"
 #include "Engine/PackageMapClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/NetConnection.h"
 #include "Net/DataChannel.h"
 #include "OnlineSubsystemUtils.h"
 
@@ -44,6 +45,15 @@ AOnlineBeaconHostObject* AOnlineBeaconClient::GetBeaconOwner() const
 void AOnlineBeaconClient::SetBeaconOwner(AOnlineBeaconHostObject* InBeaconOwner)
 {
 	BeaconOwner = InBeaconOwner;
+}
+
+void AOnlineBeaconClient::SetNetConnection(UNetConnection* NetConnection)
+{
+	BeaconConnection = NetConnection;
+	if (NetConnection)
+	{
+		NetConnection->SetPacketSequenceSendMargin(PacketSequenceSendMargin);
+	}
 }
 
 const AActor* AOnlineBeaconClient::GetNetOwner() const
@@ -163,7 +173,7 @@ bool AOnlineBeaconClient::InitClient(const FOnlineBeaconClientInitParams& Params
 				UWorld* World = GetWorld();
 				if (World)
 				{
-					BeaconConnection = NetDriver->ServerConnection;
+					SetNetConnection(NetDriver->ServerConnection);
 
 					if (IsRunningDedicatedServer())
 					{

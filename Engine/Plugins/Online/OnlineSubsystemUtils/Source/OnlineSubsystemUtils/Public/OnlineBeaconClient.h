@@ -174,12 +174,13 @@ class AOnlineBeaconClient : public AOnlineBeacon
 	 *
 	 * @param NetConnection connection that the beacon will communicate over
 	 */
-	virtual void SetNetConnection(UNetConnection* NetConnection)
-	{
-		BeaconConnection = NetConnection;
-	}
+	UE_API virtual void SetNetConnection(UNetConnection* NetConnection);
 
 protected:
+
+	/** Margin passed to UNetConnection::SetPacketSequenceSendMargin for this beacon's connection, on both the host and the client. */
+	UPROPERTY(Config)
+	uint32 PacketSequenceSendMargin = 0;
 
 	/** Owning beacon host of this beacon actor (server only) */
 	UPROPERTY()
