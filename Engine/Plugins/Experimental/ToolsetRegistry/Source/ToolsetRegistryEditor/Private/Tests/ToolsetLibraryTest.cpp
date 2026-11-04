@@ -100,6 +100,14 @@ namespace
 		return UE::ToolsetRegistry::Internal::ToolsetJson::JsonDataToProperty(
 			MakeShared<FJsonValueObject>(JsonObject), Property.Get(), &Out);
 	}
+
+	bool HasElementContaining(const TArray<FString>& Listing, const TCHAR* Fragment)
+	{
+		return Listing.ContainsByPredicate([Fragment](const FString& Element)
+		{
+			return Element.Contains(Fragment);
+		});
+	}
 }
 
 BEGIN_DEFINE_SPEC(FToolsetLibrarySpec, "AIAssistant.ToolsetRegistry.ToolsetLibrarySpec",
@@ -277,7 +285,7 @@ void FToolsetLibrarySpec::Define()
 			Handler.CaptureErrorsIn([]()
 			{
 				UToolsetLibrary::ListObjectPropertyNames(
-					UToolsetContainerTestObject::StaticClass(), true, TEXT("OuterArray[0]"), 1);
+					UToolsetContainerTestObject::StaticClass(), true, TEXT("OuterArray[0]"), TEXT(""), 1);
 			});
 			const FString Error = Handler.GetException();
 			TestTrue(TEXT("says no instance was listed"), Error.Contains(TEXT("no instance was listed")));
@@ -304,7 +312,7 @@ void FToolsetLibrarySpec::Define()
 			const FString InstanceError = ErrorFrom([]()
 			{
 				UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
-				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("StructSet"), 1);
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("StructSet"), TEXT(""), 1);
 			});
 
 			const FString SetReason = TEXT("'StructSet' is a set: its elements cannot be addressed "
@@ -636,11 +644,25 @@ void FToolsetLibrarySpec::Define()
 
 	Describe(TEXT("ListObjectPropertyNames"), [this]()
 	{
+		It(TEXT("lists one element per property as a path relative to the root"), [this]()
+		{
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntArray = {10, 20, 30};
+			const TArray<FString> Lines = UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), TEXT(""), 2);
+			TestTrue(TEXT("a leaf is one element"), Lines.Contains(TEXT("intArray[0..2]")));
+			TestTrue(TEXT("an expanded struct is one element"), Lines.Contains(TEXT("structProp")));
+			TestTrue(TEXT("its field is another, under its path"), Lines.Contains(TEXT("structProp.name")));
+			TestTrue(TEXT("its container keeps its bracket"), Lines.Contains(TEXT("structProp.items[]")));
+			TestTrue(TEXT("the parent precedes its fields"),
+				Lines.IndexOfByKey(TEXT("structProp")) < Lines.IndexOfByKey(TEXT("structProp.name")));
+			TestFalse(TEXT("nothing nests in braces"), HasElementContaining(Lines, TEXT("{ ")));
+		});
+
 		It(TEXT("reports the legal index range of a populated array"), [this]()
 		{
 			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
 			Object->IntArray = {10, 20, 30};
-			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
 			TestTrue(TEXT("range"), Listing.Contains(TEXT("intArray[0..2]")));
 		});
 
@@ -648,16 +670,16 @@ void FToolsetLibrarySpec::Define()
 		{
 			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
 			Object->IntArray = {10};
-			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
 			TestTrue(TEXT("single"), Listing.Contains(TEXT("intArray[0]")));
-			TestFalse(TEXT("not a range"), Listing.Contains(TEXT("intArray[0..")));
+			TestFalse(TEXT("not a range"), HasElementContaining(Listing, TEXT("intArray[0..")));
 		});
 
 		It(TEXT("reports an empty container with no legal subscript"), [this]()
 		{
 			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
 			Object->IntArray.Reset();
-			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
 			TestTrue(TEXT("empty"), Listing.Contains(TEXT("intArray[]")));
 		});
 
@@ -670,17 +692,17 @@ void FToolsetLibrarySpec::Define()
 			// Removing a key leaves a hole in the map's sparse storage, so this also exercises the
 			// GetMaxIndex()/IsValidIndex() iteration rather than only ever walking a dense Num().
 			Object->IntMap.Remove(TEXT("Beta"));
-			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
-			TestTrue(TEXT("Alpha listed"), Listing.Contains(TEXT("\"Alpha\"")));
-			TestTrue(TEXT("Gamma listed"), Listing.Contains(TEXT("\"Gamma\"")));
-			TestFalse(TEXT("removed key not listed"), Listing.Contains(TEXT("\"Beta\"")));
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			TestTrue(TEXT("Alpha listed"), HasElementContaining(Listing, TEXT("\"Alpha\"")));
+			TestTrue(TEXT("Gamma listed"), HasElementContaining(Listing, TEXT("\"Gamma\"")));
+			TestFalse(TEXT("removed key not listed"), HasElementContaining(Listing, TEXT("\"Beta\"")));
 		});
 
 		It(TEXT("renders a single-key map bracket exactly"), [this]()
 		{
 			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
 			Object->IntMap.Add(TEXT("Alpha"), 1);
-			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
 			TestTrue(TEXT("exact one-key bracket"), Listing.Contains(TEXT("intMap[\"Alpha\"]")));
 		});
 
@@ -691,8 +713,8 @@ void FToolsetLibrarySpec::Define()
 			{
 				Object->IntMap.Add(FString::Printf(TEXT("Key%02d"), Index), Index);
 			}
-			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
-			TestTrue(TEXT("truncation marker"), Listing.Contains(TEXT("+4 more")));
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			TestTrue(TEXT("truncation marker"), HasElementContaining(Listing, TEXT("+4 more")));
 		});
 
 		It(TEXT("reports a set as a bare count because no subscript is legal"), [this]()
@@ -702,9 +724,9 @@ void FToolsetLibrarySpec::Define()
 			// Removing an element leaves a hole in the set's sparse storage, exercising the
 			// GetMaxIndex()/IsValidIndex() iteration rather than only ever walking a dense Num().
 			Object->IntSet.Remove(2);
-			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
 			TestTrue(TEXT("count"), Listing.Contains(TEXT("intSet[3]")));
-			TestFalse(TEXT("no range"), Listing.Contains(TEXT("intSet[0..")));
+			TestFalse(TEXT("no range"), HasElementContaining(Listing, TEXT("intSet[0..")));
 		});
 
 		It(TEXT("rejects indexing into a set"), [this]()
@@ -714,7 +736,7 @@ void FToolsetLibrarySpec::Define()
 			FToolCallExceptionHandler ExceptionHandler;
 			ExceptionHandler.CaptureErrorsIn([this, Object]()
 			{
-				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("IntSet[0]"), 1);
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("IntSet[0]"), TEXT(""), 1);
 			});
 			TestTrue(TEXT("index access rejected"),
 				ExceptionHandler.GetException().Contains(TEXT("does not support index access")));
@@ -726,7 +748,7 @@ void FToolsetLibrarySpec::Define()
 			FToolCallExceptionHandler ExceptionHandler;
 			ExceptionHandler.CaptureErrorsIn([this, Object]()
 			{
-				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("IntArray["), 1);
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("IntArray["), TEXT(""), 1);
 			});
 			TestTrue(TEXT("unclosed bracket reported"),
 				ExceptionHandler.GetException().Contains(TEXT("unclosed '['")));
@@ -734,7 +756,7 @@ void FToolsetLibrarySpec::Define()
 
 		It(TEXT("reports unknown occupancy when handed a class"), [this]()
 		{
-			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(
 				UToolsetContainerTestObject::StaticClass());
 			TestTrue(TEXT("unknown"), Listing.Contains(TEXT("intArray[?]")));
 		});
@@ -742,24 +764,25 @@ void FToolsetLibrarySpec::Define()
 		It(TEXT("bounds depth from the root and marks what it cut off"), [this]()
 		{
 			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
-			const FString Depth1 = UToolsetLibrary::ListObjectPropertyNames(
-				Object, true, TEXT(""), /*MaxDepth=*/1);
+			const TArray<FString> Depth1 = UToolsetLibrary::ListObjectPropertyNames(
+				Object, true, TEXT(""), TEXT(""), /*MaxDepth=*/1);
 			TestTrue(TEXT("struct marked as having children"), Depth1.Contains(TEXT("structProp {...}")));
-			TestFalse(TEXT("children not expanded"), Depth1.Contains(TEXT("structProp { ")));
+			TestFalse(TEXT("children not expanded"), HasElementContaining(Depth1, TEXT("structProp.")));
 
-			const FString Depth2 = UToolsetLibrary::ListObjectPropertyNames(
-				Object, true, TEXT(""), /*MaxDepth=*/2);
-			TestTrue(TEXT("children expanded"), Depth2.Contains(TEXT("structProp { name")));
+			const TArray<FString> Depth2 = UToolsetLibrary::ListObjectPropertyNames(
+				Object, true, TEXT(""), TEXT(""), /*MaxDepth=*/2);
+			TestTrue(TEXT("children expanded"), Depth2.Contains(TEXT("structProp.name")));
+			TestFalse(TEXT("expanded struct carries no marker"), Depth2.Contains(TEXT("structProp {...}")));
 		});
 
 		It(TEXT("counts depth from the root, not from the object"), [this]()
 		{
 			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
 			Object->StructProp.Items = {1, 2};
-			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(
-				Object, true, TEXT("StructProp"), /*MaxDepth=*/1);
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(
+				Object, true, TEXT("StructProp"), TEXT(""), /*MaxDepth=*/1);
 			TestTrue(TEXT("root's direct children"), Listing.Contains(TEXT("items[0..1]")));
-			TestFalse(TEXT("no ancestor prefix"), Listing.Contains(TEXT("structProp")));
+			TestFalse(TEXT("no ancestor prefix"), HasElementContaining(Listing, TEXT("structProp")));
 		});
 
 		It(TEXT("honors a subscript in the root and rejects one out of range"), [this]()
@@ -767,14 +790,14 @@ void FToolsetLibrarySpec::Define()
 			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
 			Object->OuterArray.SetNum(2);
 			Object->OuterArray[1].InnerItems = {7, 8, 9};
-			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(
-				Object, true, TEXT("OuterArray[1]"), /*MaxDepth=*/1);
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(
+				Object, true, TEXT("OuterArray[1]"), TEXT(""), /*MaxDepth=*/1);
 			TestTrue(TEXT("element's own occupancy"), Listing.Contains(TEXT("innerItems[0..2]")));
 
 			FToolCallExceptionHandler ExceptionHandler;
 			ExceptionHandler.CaptureErrorsIn([this, Object]()
 			{
-				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("OuterArray[5]"), 1);
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("OuterArray[5]"), TEXT(""), 1);
 			});
 			TestTrue(TEXT("out of range reported"),
 				ExceptionHandler.GetException().Contains(TEXT("0..1")));
@@ -788,39 +811,22 @@ void FToolsetLibrarySpec::Define()
 			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
 			Object->OuterArray.SetNum(1);
 			Object->OuterArray[0].InnerItems = {7, 8, 9};
-			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(
-				Object, true, TEXT("OuterArray"), /*MaxDepth=*/1);
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(
+				Object, true, TEXT("OuterArray"), TEXT(""), /*MaxDepth=*/1);
 			TestTrue(TEXT("element type listed"), Listing.Contains(TEXT("innerItems[?]")));
 			TestFalse(TEXT("first element's occupancy not borrowed"),
-				Listing.Contains(TEXT("innerItems[0..2]")));
+				HasElementContaining(Listing, TEXT("innerItems[0..2]")));
 		});
 
-		It(TEXT("keeps one line per property when a map key contains a line break"), [this]()
+		It(TEXT("escapes a line break in a map key rather than emitting it"), [this]()
 		{
-			// The listing's whole structure is line oriented, so a raw newline inside a key does not
-			// just spoil that key - it splits one property across two lines and misleads anything
-			// reading the listing by line. Compared against an otherwise identical object whose key
-			// holds no break: counting lines containing "intMap" would not catch this, since the
-			// fragment before the break still contains it and still counts as one.
-			auto LineCountWithKey = [](const TCHAR* MapKey)
-			{
-				UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
-				Object->IntMap.Add(MapKey, 1);
-				const FString Listing = UToolsetLibrary::ListObjectPropertyNames(
-					Object, true, TEXT(""), /*MaxDepth=*/1);
-				TArray<FString> Lines;
-				Listing.ParseIntoArray(Lines, TEXT("\n"), /*InCullEmpty=*/false);
-				return Lines.Num();
-			};
-			TestEqual(TEXT("a break in a key does not add a line"),
-				LineCountWithKey(TEXT("a\nb")), LineCountWithKey(TEXT("ab")));
-			TestTrue(TEXT("the break is escaped in place"),
-				UToolsetLibrary::ListObjectPropertyNames(
-					[]{
-						UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
-						Object->IntMap.Add(TEXT("a\nb"), 1);
-						return Object;
-					}(), true, TEXT(""), 1).Contains(TEXT("\"a\\nb\"")));
+			// A raw newline inside an element would split that property for anything reading the
+			// listing joined by line, so the break is escaped in place.
+			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
+			Object->IntMap.Add(TEXT("a\nb"), 1);
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), TEXT(""), 1);
+			TestFalse(TEXT("no element carries a raw break"), HasElementContaining(Listing, TEXT("\n")));
+			TestTrue(TEXT("the break is escaped in place"), HasElementContaining(Listing, TEXT("\"a\\nb\"")));
 		});
 
 		It(TEXT("refuses a set root rather than crossing it like an array"), [this]()
@@ -834,7 +840,7 @@ void FToolsetLibrarySpec::Define()
 			FToolCallExceptionHandler ExceptionHandler;
 			ExceptionHandler.CaptureErrorsIn([this, Object]()
 			{
-				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("IntSet"), 1);
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("IntSet"), TEXT(""), 1);
 			});
 			TestTrue(TEXT("says elements are not addressable"),
 				ExceptionHandler.GetException().Contains(TEXT("cannot be addressed individually")));
@@ -851,21 +857,21 @@ void FToolsetLibrarySpec::Define()
 			UToolsetContainerTestObject* Populated = NewObject<UToolsetContainerTestObject>();
 			Populated->OuterArray.SetNum(2);
 			Populated->OuterArray[0].InnerItems = {1, 2, 3};
-			const FString PopulatedListing = UToolsetLibrary::ListObjectPropertyNames(
-				Populated, true, TEXT(""), /*MaxDepth=*/2);
+			const TArray<FString> PopulatedListing = UToolsetLibrary::ListObjectPropertyNames(
+				Populated, true, TEXT(""), TEXT(""), /*MaxDepth=*/2);
 			TestTrue(TEXT("the container's own occupancy is still read"),
-				PopulatedListing.Contains(TEXT("outerArray[0..1]")));
+				HasElementContaining(PopulatedListing, TEXT("outerArray[0..1]")));
 			TestFalse(TEXT("its first element's occupancy is not borrowed"),
-				PopulatedListing.Contains(TEXT("innerItems[0..2]")));
+				HasElementContaining(PopulatedListing, TEXT("innerItems[0..2]")));
 
 			UToolsetContainerTestObject* Empty = NewObject<UToolsetContainerTestObject>();
 			Empty->OuterArray.Reset();
-			const FString EmptyListing = UToolsetLibrary::ListObjectPropertyNames(
-				Empty, true, TEXT(""), /*MaxDepth=*/2);
-			// Anchored to outerArray's own line for the same reason: an unanchored "innerItems[?]"
-			// would be satisfied by StructMap whether or not the empty array expanded at all.
+			const TArray<FString> EmptyListing = UToolsetLibrary::ListObjectPropertyNames(
+				Empty, true, TEXT(""), TEXT(""), /*MaxDepth=*/2);
+			// Matched under outerArray's path for the same reason: a bare "innerItems[?]" would be
+			// satisfied by StructMap whether or not the empty array expanded at all.
 			TestTrue(TEXT("empty container expands its element type"),
-				EmptyListing.Contains(TEXT("outerArray[] { innerItems[?] }")));
+				EmptyListing.Contains(TEXT("outerArray.innerItems[?]")));
 		});
 
 		It(TEXT("names an unknown root segment the same way the resolver does"), [this]()
@@ -877,7 +883,7 @@ void FToolsetLibrarySpec::Define()
 			FToolCallExceptionHandler ExceptionHandler;
 			ExceptionHandler.CaptureErrorsIn([this, Object]()
 			{
-				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("StructProp.Nme"), 1);
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("StructProp.Nme"), TEXT(""), 1);
 			});
 			const FString Exception = ExceptionHandler.GetException();
 			TestTrue(TEXT("names the failing segment's position"),
@@ -899,10 +905,10 @@ void FToolsetLibrarySpec::Define()
 		It(TEXT("treats object references and converter-owned structs as leaves"), [this]()
 		{
 			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
-			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), 0);
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), TEXT(""), 0);
 			// FTransform has a registered converter; descending would expose fields it does not accept.
-			TestFalse(TEXT("transform not expanded"), Listing.Contains(TEXT("transformProp {")));
-			TestFalse(TEXT("object ref not expanded"), Listing.Contains(TEXT("refObj {")));
+			TestFalse(TEXT("transform not expanded"), HasElementContaining(Listing, TEXT("transformProp.")));
+			TestFalse(TEXT("object ref not expanded"), HasElementContaining(Listing, TEXT("refObj.")));
 		});
 
 		It(TEXT("raises error with destroyed object."), [this]()
@@ -927,40 +933,45 @@ void FToolsetLibrarySpec::Define()
 		auto FilteredListing = [](const TCHAR* Pattern, int32 MaxDepth = 1)
 		{
 			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
-			return UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), MaxDepth, Pattern);
+			return UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), Pattern, MaxDepth);
 		};
 
 		It(TEXT("keeps the properties whose name contains the expression, ignoring case"), [this, FilteredListing]()
 		{
-			const FString Listing = FilteredListing(TEXT("intarr"));
-			TestTrue(TEXT("matching line kept"), Listing.Contains(TEXT("intArray[]")));
-			TestFalse(TEXT("other line dropped"), Listing.Contains(TEXT("structProp")));
+			const TArray<FString> Listing = FilteredListing(TEXT("intarr"));
+			TestTrue(TEXT("matching element kept"), Listing.Contains(TEXT("intArray[]")));
+			TestFalse(TEXT("other element dropped"), HasElementContaining(Listing, TEXT("structProp")));
 		});
 
-		It(TEXT("keeps a non-matching struct only for the branch that leads to a match"), [this, FilteredListing]()
+		It(TEXT("keeps a non-matching struct only as the prefix of the match"), [this, FilteredListing]()
 		{
-			TestTrue(TEXT("ancestor kept with the matching field alone"), FilteredListing(TEXT("name"), 2).Contains(TEXT("structProp { name }")));
+			const TArray<FString> Listing = FilteredListing(TEXT("name"), 2);
+			TestTrue(TEXT("matching field kept under its path"), Listing.Contains(TEXT("structProp.name")));
+			TestFalse(TEXT("ancestor gets no element of its own"), Listing.Contains(TEXT("structProp")));
+			TestFalse(TEXT("sibling dropped"), HasElementContaining(Listing, TEXT("structProp.items")));
 		});
 
 		It(TEXT("lists a matching struct's fields unfiltered"), [this, FilteredListing]()
 		{
-			TestTrue(TEXT("struct rendered whole"), FilteredListing(TEXT("structprop"), 2).Contains(TEXT("structProp { name, items[] }")));
+			const TArray<FString> Listing = FilteredListing(TEXT("structprop"), 2);
+			TestTrue(TEXT("struct listed"), Listing.Contains(TEXT("structProp")));
+			TestTrue(TEXT("non-matching field listed under it"), Listing.Contains(TEXT("structProp.items[]")));
 		});
 
 		It(TEXT("filters below RootPath"), [this]()
 		{
 			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
-			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("StructProp"), 1, TEXT("name"));
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT("StructProp"), TEXT("name"), 1);
 			TestTrue(TEXT("matching field kept"), Listing.Contains(TEXT("name")));
-			TestFalse(TEXT("sibling dropped"), Listing.Contains(TEXT("items")));
+			TestFalse(TEXT("sibling dropped"), HasElementContaining(Listing, TEXT("items")));
 		});
 
 		It(TEXT("applies anchors and alternation to each name on its own"), [this, FilteredListing]()
 		{
-			const FString Listing = FilteredListing(TEXT("^(intArray|structProp)$"));
-			TestTrue(TEXT("first alternative kept"), Listing.Contains(TEXT("intArray")));
-			TestTrue(TEXT("second alternative kept"), Listing.Contains(TEXT("structProp")));
-			TestFalse(TEXT("other line dropped"), Listing.Contains(TEXT("nestedStruct")));
+			const TArray<FString> Listing = FilteredListing(TEXT("^(intArray|structProp)$"));
+			TestTrue(TEXT("first alternative kept"), HasElementContaining(Listing, TEXT("intArray")));
+			TestTrue(TEXT("second alternative kept"), HasElementContaining(Listing, TEXT("structProp")));
+			TestFalse(TEXT("other element dropped"), HasElementContaining(Listing, TEXT("nestedStruct")));
 			TestTrue(TEXT("no property matches"), FilteredListing(TEXT("zzz")).IsEmpty());
 		});
 
@@ -968,14 +979,14 @@ void FToolsetLibrarySpec::Define()
 		{
 			TestTrue(TEXT("a field below the depth limit is not found"), FilteredListing(TEXT("innerItems"), 1).IsEmpty());
 			TestTrue(TEXT("unbounded depth reaches it through its container"),
-				FilteredListing(TEXT("innerItems"), 0).Contains(TEXT("outerArray[] { innerItems[?] }")));
+				FilteredListing(TEXT("innerItems"), 0).Contains(TEXT("outerArray.innerItems[?]")));
 		});
 
 		It(TEXT("matches the Keywords metadata as well as the name"), [this, FilteredListing]()
 		{
-			const FString Listing = FilteredListing(TEXT("magnitude"));
-			TestTrue(TEXT("keyword owner kept"), Listing.Contains(TEXT("floatField")));
-			TestFalse(TEXT("other line dropped"), Listing.Contains(TEXT("intField")));
+			const TArray<FString> Listing = FilteredListing(TEXT("magnitude"));
+			TestTrue(TEXT("keyword owner kept"), HasElementContaining(Listing, TEXT("floatField")));
+			TestFalse(TEXT("other element dropped"), HasElementContaining(Listing, TEXT("intField")));
 		});
 
 		It(TEXT("never matches across the name and the Keywords"), [this, FilteredListing]()
@@ -983,15 +994,15 @@ void FToolsetLibrarySpec::Define()
 			// floatField carries Keywords "Magnitude": an expression spanning the two names belongs to neither.
 			TestTrue(TEXT("expression across the two names misses"), FilteredListing(TEXT("field.*magnitude")).IsEmpty());
 			TestTrue(TEXT("expression inside one name hits"),
-				FilteredListing(TEXT("^floatfield$")).Contains(TEXT("floatField")));
+				HasElementContaining(FilteredListing(TEXT("^floatfield$")), TEXT("floatField")));
 		});
 
 		It(TEXT("applies no filter for an empty expression"), [this]()
 		{
 			UToolsetContainerTestObject* Object = NewObject<UToolsetContainerTestObject>();
-			TestEqual(TEXT("same as the unfiltered call"),
-				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), 1, TEXT("")),
-				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), 1));
+			TestTrue(TEXT("same as the unfiltered call"),
+				UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), TEXT(""), 0) ==
+				UToolsetLibrary::ListObjectPropertyNames(Object));
 		});
 
 		It(TEXT("raises on an expression that does not compile"), [this]()
@@ -1000,7 +1011,8 @@ void FToolsetLibrarySpec::Define()
 			FToolCallExceptionHandler ExceptionHandler;
 			ExceptionHandler.CaptureErrorsIn([this, Object]()
 			{
-				TestTrue(TEXT("No names"), UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), 1, TEXT("intArray (")).IsEmpty());
+				TestTrue(TEXT("No names"),
+					UToolsetLibrary::ListObjectPropertyNames(Object, true, TEXT(""), TEXT("intArray ("), 1).IsEmpty());
 			});
 			TestTrue(TEXT("Reports the filter"), ExceptionHandler.GetException().Contains(TEXT("NameFilter 'intArray (' is not a valid regular expression")));
 		});
@@ -1494,9 +1506,9 @@ void FToolsetLibrarySpec::Define()
 			Object->OuterArray[0].InnerItems = {5};
 			Object->IntMap.Add(TEXT("Alpha"), 42);
 
-			const FString Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
-			TestTrue(TEXT("listing shows [0]"), Listing.Contains(TEXT("outerArray[0]")));
-			TestTrue(TEXT("listing shows the key"), Listing.Contains(TEXT("\"Alpha\"")));
+			const TArray<FString> Listing = UToolsetLibrary::ListObjectPropertyNames(Object);
+			TestTrue(TEXT("listing shows [0]"), HasElementContaining(Listing, TEXT("outerArray[0]")));
+			TestTrue(TEXT("listing shows the key"), HasElementContaining(Listing, TEXT("\"Alpha\"")));
 
 			TestTrue(TEXT("array element resolves"),
 				UToolsetLibrary::GetObjectProperties(Object, {TEXT("OuterArray[0].InnerItems")})

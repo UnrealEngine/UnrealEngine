@@ -226,16 +226,16 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 			return RenderCountBracket(FScriptArrayHelper(ArrayProperty, ValuePtr).Num());
 		}
 
-		FString RenderProperty(const FProperty* Property, const void* ValuePtr, bool bUserVisiblePropertiesOnly,
-			const FRegexPattern* NameFilter, int32 RemainingDepth, TSet<const UStruct*>& StructsOnStack);
+		TArray<FString> RenderProperty(const FProperty* Property, const void* ValuePtr, bool bUserVisiblePropertiesOnly,
+			const FRegexPattern* NameFilter, int32 RemainingDepth, TSet<const UStruct*>& StructsOnStack, const FString& ParentPath);
 
 		/**
-		 * Renders the children of one property, when depth allows: unset when a cycle or the depth
-		 * limit stopped the expansion, empty for a leaf or a struct with nothing listed under it.
+		 * Renders the descendants of one property as path lines under ParentPath, when depth allows: unset when a
+		 * cycle or the depth limit stopped the expansion, empty for a leaf or a struct with nothing listed under it.
 		 */
 		TOptional<TArray<FString>> RenderChildren(
 			const FProperty* Property, const void* ValuePtr, bool bUserVisiblePropertiesOnly,
-			const FRegexPattern* NameFilter, int32 RemainingDepth, TSet<const UStruct*>& StructsOnStack)
+			const FRegexPattern* NameFilter, int32 RemainingDepth, TSet<const UStruct*>& StructsOnStack, const FString& ParentPath)
 		{
 			TArray<FString> Children;
 			if (IsLeaf(Property))
@@ -296,48 +296,53 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 					continue;
 				}
 				const void* ChildValuePtr = InnerValuePtr ? It->ContainerPtrToValuePtr<void>(InnerValuePtr) : nullptr;
-				FString Child = RenderProperty(*It, ChildValuePtr, bUserVisiblePropertiesOnly, NameFilter, RemainingDepth, StructsOnStack);
-				if (!Child.IsEmpty())
-				{
-					Children.Add(MoveTemp(Child));
-				}
+				Children.Append(RenderProperty(
+					*It, ChildValuePtr, bUserVisiblePropertiesOnly, NameFilter, RemainingDepth, StructsOnStack, ParentPath));
 			}
 			StructsOnStack.Remove(StructProperty->Struct);
 			return Children;
 		}
 
 		/**
-		 * Renders one property and, when depth allows, its children in braces. Empty when NameFilter
-		 * rejects the property and no rendered descendant passes it.
+		 * Renders one property as a path line under ParentPath and, when depth allows, its descendants as the lines after it.
+		 * Empty when NameFilter rejects the property and no rendered descendant passes it.
 		 *
-		 * @param NameFilter Null for no filter. A child it rejects is left out.
+		 * @param NameFilter Null for no filter. A rejected property gets no line of its own and survives only as the
+		 *        prefix of the descendant lines that pass.
 		 * @param StructsOnStack Struct types being expanded by an enclosing call on this same path. A
 		 *        struct that revisits one stops rather than recursing without bound. Sibling
 		 *        occurrences elsewhere are unaffected: each call sees only its own ancestors.
 		 */
-		FString RenderProperty(
+		TArray<FString> RenderProperty(
 			const FProperty* Property, const void* ValuePtr, bool bUserVisiblePropertiesOnly,
 			const FRegexPattern* NameFilter, int32 RemainingDepth,
-			TSet<const UStruct*>& StructsOnStack)
+			TSet<const UStruct*>& StructsOnStack, const FString& ParentPath)
 		{
 			const FString WireKey = ToWireKey(Property);
+			const FString Path = ParentPath.IsEmpty() ? WireKey : ParentPath + TEXT(".") + WireKey;
 			const bool bPassesFilter = PassesNameFilter(WireKey, Property, NameFilter);
 			// A pass stops filtering below it, so a matched struct lists its fields as an unfiltered call would,
 			// rather than as a bare name that reads as a leaf.
-			const TOptional<TArray<FString>> Children = RenderChildren(Property, ValuePtr, bUserVisiblePropertiesOnly,
-				bPassesFilter ? nullptr : NameFilter, RemainingDepth, StructsOnStack);
-			const bool bHasChildren = Children.IsSet() && !Children->IsEmpty();
-			if (!bPassesFilter && !bHasChildren)
+			TOptional<TArray<FString>> Descendants = RenderChildren(Property, ValuePtr, bUserVisiblePropertiesOnly,
+				bPassesFilter ? nullptr : NameFilter, RemainingDepth, StructsOnStack, Path);
+			const bool bHasDescendants = Descendants.IsSet() && !Descendants->IsEmpty();
+			if (!bPassesFilter && !bHasDescendants)
 			{
-				return FString();
+				return {};
 			}
 
-			const FString Line = WireKey + RenderBracket(Property, ValuePtr);
-			if (!Children.IsSet())
+			TArray<FString> Lines;
+			if (!Descendants.IsSet())
 			{
-				return Line + TEXT(" {...}");
+				Lines.Add(Path + RenderBracket(Property, ValuePtr) + TEXT(" {...}"));
+				return Lines;
 			}
-			return bHasChildren ? Line + FString::Printf(TEXT(" { %s }"), *FString::Join(*Children, TEXT(", "))) : Line;
+			if (bPassesFilter)
+			{
+				Lines.Add(Path + RenderBracket(Property, ValuePtr));
+			}
+			Lines.Append(MoveTemp(*Descendants));
+			return Lines;
 		}
 
 		/** Where a resolved RootPath segment landed: the property named, and its live memory. */
@@ -414,7 +419,7 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 		}
 	}
 
-	TValueOrError<FString, FString> RenderInstanceNames(
+	TValueOrError<TArray<FString>, FString> RenderInstanceNames(
 		const UStruct* Struct, const void* Container, bool bUserVisiblePropertiesOnly,
 		const FString& RootPath, const FString& NameFilter, int32 MaxDepth)
 	{
@@ -510,13 +515,10 @@ namespace UE::ToolsetRegistry::Internal::PropertyListing
 				continue;
 			}
 			const void* ValuePtr = CurrentContainer ? It->ContainerPtrToValuePtr<void>(CurrentContainer) : nullptr;
-			FString Line = RenderProperty(*It, ValuePtr, bUserVisiblePropertiesOnly, NameFilterPattern.GetPtrOrNull(), RemainingDepth, StructsOnStack);
-			if (!Line.IsEmpty())
-			{
-				Lines.Add(MoveTemp(Line));
-			}
+			Lines.Append(RenderProperty(
+				*It, ValuePtr, bUserVisiblePropertiesOnly, NameFilterPattern.GetPtrOrNull(), RemainingDepth, StructsOnStack, FString()));
 		}
-		return MakeValue(FString::Join(Lines, TEXT("\n")));
+		return MakeValue(MoveTemp(Lines));
 	}
 
 	namespace

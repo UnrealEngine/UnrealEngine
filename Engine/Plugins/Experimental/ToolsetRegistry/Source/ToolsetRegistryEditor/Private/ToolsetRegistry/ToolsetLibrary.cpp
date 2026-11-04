@@ -244,20 +244,20 @@ FString UToolsetLibrary::ListStructProperties(
 	return JsonProperties;
 }
 
-FString UToolsetLibrary::ListObjectPropertyNames(
-	const UObject* Object, bool bUserVisiblePropertiesOnly, const FString& RootPath, int32 MaxDepth, const FString& NameFilter)
+TArray<FString> UToolsetLibrary::ListObjectPropertyNames(
+	const UObject* Object, bool bUserVisiblePropertiesOnly, const FString& RootPath, const FString& NameFilter, int32 MaxDepth)
 {
 	using namespace UE::ToolsetRegistry::Internal;
 
 	if (!Object)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Null object provided"));
-		return FString();
+		return {};
 	}
 	if (!IsValid(Object))
 	{
 		RaiseDestroyedError(TEXT("ListObjectPropertyNames"), Object);
-		return FString();
+		return {};
 	}
 
 	// A UStruct argument names a type rather than an instance, so the walk gets no memory and
@@ -269,16 +269,16 @@ FString UToolsetLibrary::ListObjectPropertyNames(
 		Struct = Object->GetClass();
 	}
 
-	TValueOrError<FString, FString> Listing = PropertyListing::RenderInstanceNames(
+	TValueOrError<TArray<FString>, FString> Listing = PropertyListing::RenderInstanceNames(
 		Struct, Container, bUserVisiblePropertiesOnly, RootPath, NameFilter, MaxDepth);
 	if (Listing.HasError())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("ListObjectPropertyNames on '%s' (%s): %s"),
 			*Object->GetPathName(), *Object->GetClass()->GetName(), *Listing.GetError()));
-		return FString();
+		return {};
 	}
-	return Listing.GetValue();
+	return Listing.StealValue();
 }
 
 FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray<FName>& PropertyNames)
