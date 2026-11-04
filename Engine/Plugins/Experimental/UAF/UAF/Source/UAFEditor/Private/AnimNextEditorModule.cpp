@@ -274,6 +274,12 @@ void FAnimNextEditorModule::StartupModule()
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFAssetDataPropertyCustomization>(); }),
 		UAFAssetDataPropertyIdentifier);
 
+	NativeSharedVariablesStructPropertyTypeIdentifier = MakeShared<FNativeSharedVariablesStructPropertyTypeIdentifier>();
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"ScriptStruct",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FNativeSharedVariablesStructCustomization>(); }),
+		NativeSharedVariablesStructPropertyTypeIdentifier);
+
 	ModuleEventPropertyTypeIdentifier = MakeShared<FModuleEventPropertyTypeIdentifier>();
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		"NameProperty",
@@ -781,6 +787,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout("NameProperty", ModuleEventPropertyTypeIdentifier);
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFSystemReference");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("InstancedStruct", UAFAssetDataPropertyIdentifier);
+		PropertyModule.UnregisterCustomPropertyTypeLayout("ScriptStruct", NativeSharedVariablesStructPropertyTypeIdentifier);
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFLabelBinding");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFFloatLabelBinding");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFIntegerLabelBinding");

@@ -52,8 +52,13 @@ struct FUAFSharedVariablesContext : public FContextObjectTypeBase
 {
 	GENERATED_BODY()
 	
+	// Shared variable assets whose variables, and those of the sources they reference, the chooser's columns can bind to
 	UPROPERTY(EditAnywhere, Category="Type")
-	TArray<TObjectPtr<UUAFSharedVariables>> SharedVariablesAssets; 
+	TArray<TObjectPtr<UUAFSharedVariables>> SharedVariablesAssets;
+
+	// Native shared variable structs whose members the chooser's columns can bind to, without an asset that references them
+	UPROPERTY(EditAnywhere, Category="Type", meta = (DisplayName = "Native Shared Variables", CustomWidget = "UAFNativeSharedVariablesStruct"))
+	TArray<TObjectPtr<const UScriptStruct>> SharedVariablesStructs;
 };
 
 USTRUCT(BlueprintType)

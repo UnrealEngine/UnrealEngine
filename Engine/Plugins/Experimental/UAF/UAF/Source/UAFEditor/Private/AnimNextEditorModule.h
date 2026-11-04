@@ -7,6 +7,7 @@
 #include "UAFUserDefinedTypeListeners.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "Variables/UAFAssetDataPropertyCustomization.h"
+#include "Variables/UAFNativeSharedVariablesStructCustomization.h"
 #include "PIEAssetCompilationHandler.h"
 
 class UAnimNextWorkspaceSchema;
@@ -84,6 +85,7 @@ private:
 	TSharedPtr<FAnimNextGraphPanelPinFactoryEditor> GraphPanelPinFactory;
 	TSharedPtr<FModuleEventPropertyTypeIdentifier> ModuleEventPropertyTypeIdentifier;
 	TSharedPtr<FUAFAssetDataPropertyIdentifier> UAFAssetDataPropertyIdentifier;
+	TSharedPtr<FNativeSharedVariablesStructPropertyTypeIdentifier> NativeSharedVariablesStructPropertyTypeIdentifier;
 
 	FTopLevelAssetPath UAFRigVMAssetTopLevelAssetPath;
 	FTopLevelAssetPath SystemTopLevelAssetPath;
