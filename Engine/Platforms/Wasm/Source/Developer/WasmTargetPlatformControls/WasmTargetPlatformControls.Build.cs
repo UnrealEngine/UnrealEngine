@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P5.7): the Wasm target platform's controls (texture formats; no devices: UAT and the
+// The Wasm target platform's controls (texture formats; no devices: UAT and the
 // harness serve and run the build), modelled on Developer/Linux/LinuxTargetPlatformControls.
 
 using UnrealBuildTool;
@@ -18,7 +18,7 @@ public class WasmTargetPlatformControls : ModuleRules
 			PrivateDependencyModuleNames.Add("Engine");
 			PrivateIncludePathModuleNames.Add("TextureCompressor");
 		}
-		// UE59 WEB-21: the editor commands (Wasm.LaunchOn) live in WasmPlatformEditor, loaded after engine init in the editor;
+		// The editor commands (Wasm.LaunchOn) live in WasmPlatformEditor, loaded after engine init in the editor;
 		// built here without a link dependency, so the target-platform module never pulls UnrealEd in early
 		if (Target.Type == TargetType.Editor)
 		{
