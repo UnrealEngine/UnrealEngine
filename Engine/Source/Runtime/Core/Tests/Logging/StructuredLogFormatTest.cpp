@@ -6,6 +6,7 @@
 
 #include "Containers/UnrealString.h"
 #include "Internationalization/Internationalization.h"
+#include "Internationalization/Text.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
@@ -199,6 +200,15 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 
 	const FCbFieldIterator Fields = MakeFields();
 
+	// Localized formats pass numeric fields to FText::Format, which formats them for the current culture, so
+	// expected messages containing localized numbers are built with FText rather than written as invariant text.
+	const auto FromText = [](const FText& Text)
+	{
+		return TUtf8StringBuilder<64>(InPlace, *Text.ToString());
+	};
+	const FText LocPointText = FText::Format(INVTEXT("X={0};Y={1};Z={2}"), 1, 2, 3);
+	const FText LocNestedPointText = FText::Format(INVTEXT("Target=({0}); X={1}"), LocPointText, 1);
+
 	const auto Test = [&Fields](const UTF8CHAR* Format, FUtf8StringView Expected, const FLogTemplateOptions& Options = {})
 	{
 		FInlineLogTemplate Template(Format, Options);
@@ -257,8 +267,8 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 	Test(UTF8TEXT("{ArrayWithNestedFormat}"), ANSITEXTVIEW(R"([X=1, Y=2, Z=3])"));
 
 	// Test $locformat fields.
-	Test(UTF8TEXT("{ObjectLocFormat}"), ANSITEXTVIEW(R"(X=1;Y=2;Z=3)"));
-	Test(UTF8TEXT("{ObjectWithNestedLocFormat}"), ANSITEXTVIEW(R"(Target=(X=1;Y=2;Z=3); X=1)"));
+	Test(UTF8TEXT("{ObjectLocFormat}"), FromText(LocPointText));
+	Test(UTF8TEXT("{ObjectWithNestedLocFormat}"), FromText(LocNestedPointText));
 	Test(UTF8TEXT("{ArrayWithNestedLocFormat}"), ANSITEXTVIEW(R"([X=1, Y=2, Z=3])"));
 
 	// Test accessing sub-object fields.
@@ -348,8 +358,9 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 	//TestLoc(LOCTEXT("Invalid3", "Text { Text"), ANSITEXTVIEW(""));
 	//TestLoc(LOCTEXT("Invalid4", "{Missing}"), ANSITEXTVIEW(""));
 
-	// Test with an argument modifier.
-	TestLoc(LOCTEXT("EmitterSubheaderText", "Found {IntegerPositive} {IntegerPositive}|plural(one=error,other=errors)!"), ANSITEXTVIEW("Found 63 errors!"));
+	// Test with an argument modifier. The plural form selected for a number depends on the culture.
+	const FText PluralText = FText::FormatNamed(INVTEXT("Found {N} {N}|plural(one=error,other=errors)!"), TEXT("N"), 63);
+	TestLoc(LOCTEXT("EmitterSubheaderText", "Found {IntegerPositive} {IntegerPositive}|plural(one=error,other=errors)!"), FromText(PluralText));
 
 	// Test each of the types that can be represented by compact binary.
 	TestLoc(LOCTEXT("Object", "{Object}"), ANSITEXTVIEW(R"({"X": 1, "Y": 2, "Z": 3})"));
@@ -357,10 +368,10 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 	TestLoc(LOCTEXT("Null", "{Null}"), ANSITEXTVIEW(R"(null)"));
 	TestLoc(LOCTEXT("Binary", "{Binary}"), ANSITEXTVIEW(R"("AQIDBAUGBwgJCgsMDQ4PEA==")"));
 	TestLoc(LOCTEXT("String", "{String}"), ANSITEXTVIEW(R"("Quote" with 4 words.)"));
-	TestLoc(LOCTEXT("IntegerNegative", "{IntegerNegative}"), ANSITEXTVIEW(R"(-64)"));
-	TestLoc(LOCTEXT("IntegerPositive", "{IntegerPositive}"), ANSITEXTVIEW(R"(63)"));
-	TestLoc(LOCTEXT("Float", "{Float}"), ANSITEXTVIEW(R"(128.25)"));
-	TestLoc(LOCTEXT("Double", "{Double}"), ANSITEXTVIEW(R"(123.456)"));
+	TestLoc(LOCTEXT("IntegerNegative", "{IntegerNegative}"), FromText(FText::AsNumber(-64)));
+	TestLoc(LOCTEXT("IntegerPositive", "{IntegerPositive}"), FromText(FText::AsNumber(63)));
+	TestLoc(LOCTEXT("Float", "{Float}"), FromText(FText::AsNumber(128.25f)));
+	TestLoc(LOCTEXT("Double", "{Double}"), FromText(FText::AsNumber(123.456)));
 	TestLoc(LOCTEXT("False", "{False}"), ANSITEXTVIEW(R"(false)"));
 	TestLoc(LOCTEXT("True", "{True}"), ANSITEXTVIEW(R"(true)"));
 	TestLoc(LOCTEXT("ObjectAttachment", "{ObjectAttachment}"), ANSITEXTVIEW(R"(cb42395cfe025324d80c31c88746d3392f330e58)"));
@@ -391,31 +402,36 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 	TestLoc(LOCTEXT("ArrayWithNestedFormat", "{ArrayWithNestedFormat}"), ANSITEXTVIEW(R"([X=1, Y=2, Z=3])"));
 
 	// Test $locformat fields.
-	TestLoc(LOCTEXT("ObjectWithLocFormatFmt", "{ObjectLocFormat}"), ANSITEXTVIEW(R"(X=1;Y=2;Z=3)"));
-	TestLoc(LOCTEXT("ObjectWithNestedLocFormatFmt", "{ObjectWithNestedLocFormat}"), ANSITEXTVIEW(R"(Target=(X=1;Y=2;Z=3); X=1)"));
+	TestLoc(LOCTEXT("ObjectWithLocFormatFmt", "{ObjectLocFormat}"), FromText(LocPointText));
+	TestLoc(LOCTEXT("ObjectWithNestedLocFormatFmt", "{ObjectWithNestedLocFormat}"), FromText(LocNestedPointText));
 	TestLoc(LOCTEXT("ArrayWithNestedLocFormatFmt", "{ArrayWithNestedLocFormat}"), ANSITEXTVIEW(R"([X=1, Y=2, Z=3])"));
 
 	// Test accessing sub-object fields.
-	TestLoc(LOCTEXT("ObjectX", "`{{Object/X}, {Object/Y}, {Object/Z}`}"), ANSITEXTVIEW("{1, 2, 3}"), {.bAllowSubObjectReferences = true});
-	TestLoc(LOCTEXT("ObjectTextX", "{ObjectText/X}"), ANSITEXTVIEW("1"), {.bAllowSubObjectReferences = true});
+	TestLoc(LOCTEXT("ObjectX", "`{{Object/X}, {Object/Y}, {Object/Z}`}"), FromText(FText::Format(INVTEXT("`{{0}, {1}, {2}`}"), 1, 2, 3)), {.bAllowSubObjectReferences = true});
+	TestLoc(LOCTEXT("ObjectTextX", "{ObjectText/X}"), FromText(FText::AsNumber(1)), {.bAllowSubObjectReferences = true});
 	TestLoc(LOCTEXT("ObjectWithNestedTextX", "{ObjectWithNestedText/X}"), ANSITEXTVIEW("0001"), {.bAllowSubObjectReferences = true});
 
 	// Test array indexing
-	TestLoc(LOCTEXT("ArrayIndex0", "{Array[0]}"), ANSITEXTVIEW(R"(1)"), {.bAllowSubObjectReferences = true});
-	TestLoc(LOCTEXT("ArrayIndex1", "{Array[1]}"), ANSITEXTVIEW(R"(2)"), {.bAllowSubObjectReferences = true});
-	TestLoc(LOCTEXT("ArrayIndex2", "{Array[2]}"), ANSITEXTVIEW(R"(3)"), {.bAllowSubObjectReferences = true});
+	TestLoc(LOCTEXT("ArrayIndex0", "{Array[0]}"), FromText(FText::AsNumber(1)), {.bAllowSubObjectReferences = true});
+	TestLoc(LOCTEXT("ArrayIndex1", "{Array[1]}"), FromText(FText::AsNumber(2)), {.bAllowSubObjectReferences = true});
+	TestLoc(LOCTEXT("ArrayIndex2", "{Array[2]}"), FromText(FText::AsNumber(3)), {.bAllowSubObjectReferences = true});
 	TestLoc(LOCTEXT("ArrayWithNestedFormatIndex0", "{ArrayWithNestedFormat[0]}"), ANSITEXTVIEW(R"(X=1)"), {.bAllowSubObjectReferences = true});
 	TestLoc(LOCTEXT("ArrayWithNestedFormatIndex1", "{ArrayWithNestedFormat[1]}"), ANSITEXTVIEW(R"(Y=2)"), {.bAllowSubObjectReferences = true});
 	TestLoc(LOCTEXT("ArrayWithNestedFormatIndex2", "{ArrayWithNestedFormat[2]}"), ANSITEXTVIEW(R"(Z=3)"), {.bAllowSubObjectReferences = true});
-	TestLoc(LOCTEXT("ArrayWithNestedFormatIndex0X", "{ArrayWithNestedFormat[0]/X}"), ANSITEXTVIEW(R"(1)"), {.bAllowSubObjectReferences = true});
-	TestLoc(LOCTEXT("ArrayWithNestedFormatIndex1Y", "{ArrayWithNestedFormat[1]/Y}"), ANSITEXTVIEW(R"(2)"), {.bAllowSubObjectReferences = true});
-	TestLoc(LOCTEXT("ArrayWithNestedFormatIndex2Z", "{ArrayWithNestedFormat[2]/Z}"), ANSITEXTVIEW(R"(3)"), {.bAllowSubObjectReferences = true});
+	TestLoc(LOCTEXT("ArrayWithNestedFormatIndex0X", "{ArrayWithNestedFormat[0]/X}"), FromText(FText::AsNumber(1)), {.bAllowSubObjectReferences = true});
+	TestLoc(LOCTEXT("ArrayWithNestedFormatIndex1Y", "{ArrayWithNestedFormat[1]/Y}"), FromText(FText::AsNumber(2)), {.bAllowSubObjectReferences = true});
+	TestLoc(LOCTEXT("ArrayWithNestedFormatIndex2Z", "{ArrayWithNestedFormat[2]/Z}"), FromText(FText::AsNumber(3)), {.bAllowSubObjectReferences = true});
 
 	// Test format specifiers that map onto culture-aware number formatting.
-	TestLoc(LOCTEXT("SpecDouble", "{Double:.2f}"), ANSITEXTVIEW(R"(123.46)"));
-	TestLoc(LOCTEXT("SpecSign", "{IntegerPositive:+d}"), ANSITEXTVIEW(R"(+63)"));
-	TestLoc(LOCTEXT("SpecZeroPad", "{IntegerPositive:08d}"), ANSITEXTVIEW(R"(00000063)"));
-	TestLoc(LOCTEXT("SpecDynamicPrecision", "{Double:.{Prec}f}"), ANSITEXTVIEW(R"(123.46)"));
+	{
+		const FNumberFormattingOptions TwoFractionalDigits = FNumberFormattingOptions().SetMinimumFractionalDigits(2).SetMaximumFractionalDigits(2);
+		const FNumberFormattingOptions AlwaysSign = FNumberFormattingOptions().SetAlwaysSign(true);
+		const FNumberFormattingOptions EightIntegralDigits = FNumberFormattingOptions().SetMinimumIntegralDigits(8).SetUseGrouping(false);
+		TestLoc(LOCTEXT("SpecDouble", "{Double:.2f}"), FromText(FText::AsNumber(123.456, &TwoFractionalDigits)));
+		TestLoc(LOCTEXT("SpecSign", "{IntegerPositive:+d}"), FromText(FText::AsNumber(63, &AlwaysSign)));
+		TestLoc(LOCTEXT("SpecZeroPad", "{IntegerPositive:08d}"), FromText(FText::AsNumber(63, &EightIntegralDigits)));
+		TestLoc(LOCTEXT("SpecDynamicPrecision", "{Double:.{Prec}f}"), FromText(FText::AsNumber(123.456, &TwoFractionalDigits)));
+	}
 
 	// Test format specifiers that require invariant pre-formatting.
 	TestLoc(LOCTEXT("SpecHex", "{IntegerPositive:#x}"), ANSITEXTVIEW(R"(0x3f)"));
@@ -443,7 +459,7 @@ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", 
 
 	// A no-op specifier keeps the raw numeric argument, so a format that combines a specifier with
 	// an argument modifier, which a translation may introduce at runtime, still pluralizes.
-	TestLoc(LOCTEXT("SpecPlural", "Found {IntegerPositive:d} {IntegerPositive:d}|plural(one=error,other=errors)!"), ANSITEXTVIEW("Found 63 errors!"));
+	TestLoc(LOCTEXT("SpecPlural", "Found {IntegerPositive:d} {IntegerPositive:d}|plural(one=error,other=errors)!"), FromText(PluralText));
 
 	// Test constructing a template from FText.
 	{
