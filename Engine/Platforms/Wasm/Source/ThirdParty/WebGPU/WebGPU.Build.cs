@@ -19,6 +19,9 @@ public class WebGPU : ModuleRules
 			PublicAdditionalLibraries.Add(Path.Combine(LibDir, "webgpu_dawn.lib"));
 			PublicDelayLoadDLLs.Add("webgpu_dawn.dll");
 			RuntimeDependencies.Add("$(TargetOutputDir)/webgpu_dawn.dll", Path.Combine(LibDir, "webgpu_dawn.dll"));
+			RuntimeDependencies.Add("$(TargetOutputDir)/tint.exe", Path.Combine(LibDir, "tint.exe"));
+			// the desktop tier's Tint (--allow-non-uniform-subgroups); the shader format looks for it beside tint.exe
+			RuntimeDependencies.Add("$(TargetOutputDir)/tint-sm5.exe", Path.Combine(LibDir, "tint-sm5.exe"));
 			// Dawn's D3D backends load FXC from the module's own directory (LoadLibraryEx with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
 			// fails with error 87 on a bare name), so it ships next to webgpu_dawn.dll as UE's D3D RHIs ship it
 			RuntimeDependencies.Add("$(TargetOutputDir)/d3dcompiler_47.dll", "$(EngineDir)/Binaries/ThirdParty/Windows/DirectX/x64/d3dcompiler_47.dll");
