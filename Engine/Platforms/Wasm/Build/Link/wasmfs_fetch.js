@@ -15,6 +15,12 @@
  * 2. The first access is one ranged GET of the first two chunks (size from Content-Range; 416 is an empty file) instead of
  *    a HEAD and then a GET (measured: one request fewer per file at startup).
  * 3. freeFile deletes the entry (it set it to undefined, so `file in` stayed true for a later file at the same address).
+ * 4. UE 5.9 change: an IoStore container (.ucas) is never fetched whole for its size. Its first access asks for one byte (the
+ *    size comes from Content-Range) and each read then fetches only the chunks it covers. The engine reads containers in
+ *    ranges (GenericPlatformIoDispatcher.cpp), but the two-chunk first GET of change 2 downloaded a container of up to two
+ *    chunks whole when it was mounted, before anything read its data, and the first two chunks of every larger one.
+ * 5. UE 5.9 change: a write to a fetch-backed file returns EROFS instead of undefined (the write hook, below), so writing below
+ *    a read-only root fails softly instead of aborting the calling thread.
  */
 
 addToLibrary({
@@ -45,9 +51,11 @@ addToLibrary({
       offset ??= 0;
       var info = wasmFS$JSMemoryRanges[file];
       if (!info) {
-        // First access: one ranged GET of the first two chunks
+        // First access: one ranged GET of the first two chunks; of an IoStore container only its first byte, for its size
+        // (change 4)
         var chunkSize = __wasmfs_fetch_get_chunk_size(file);
-        var first = await fetch(url, {headers: {'Range': `bytes=0-${chunkSize * 2 - 1}`}});
+        var sizeOnly = /\.ucas(?:$|[?#])/i.test(url);
+        var first = await fetch(url, {headers: {'Range': `bytes=0-${sizeOnly ? 0 : chunkSize * 2 - 1}`}});
         if (first.status == 416) {
           wasmFS$JSMemoryRanges[file] = {size: 0, chunks: [new Uint8Array(0)], chunkSize: 1};
           return;
@@ -65,6 +73,12 @@ addToLibrary({
         if (total <= data.byteLength) {
           // The whole file: one chunk
           wasmFS$JSMemoryRanges[file] = {size: data.byteLength, chunks: [data], chunkSize: Math.max(1, data.byteLength)};
+          return;
+        }
+        if (sizeOnly) {
+          // The size only: this access (a read, or the size query's empty range) fetches the chunks it covers, if any
+          wasmFS$JSMemoryRanges[file] = {size: total, chunks: [], chunkSize};
+          await getFileRange(file, offset, len);
           return;
         }
         // A short 206 (fewer bytes than asked and than the file has) keeps only the whole chunks it
@@ -134,8 +148,10 @@ addToLibrary({
         delete wasmFS$JSMemoryRanges[file];
       },
 
+      // UE 5.9 change (5): the backend is read-only. A write fails with EROFS, so the caller's write fails like any other failed
+      // write; the original returned undefined, which WasmFS cannot convert to its result and which ended the calling thread.
       write: async (file, buffer, length, offset) => {
-        console.error('TODO: file writing in fetch backend? read-only for now');
+        return -{{{ cDefs.EROFS }}};
       },
 
       read: async (file, buffer, length, offset) => {
