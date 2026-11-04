@@ -72,6 +72,14 @@ const isDesktopTierFile = (url) => /[-_.]S[FP]_WEBGPU_SM5(?:[-_.]|$)/i.test(url.
 async function prefetchTier(clientId, tier) {
   if (tier !== 'desktop') return;
   const map = await manifestFor(clientId);
+  // the game's script and wasm loads end first (Chrome failed the wasm read with net::ERR_BLOB_OUT_OF_MEMORY when these files
+  // loaded alongside it); the page posts after the wasm compiled, so this only holds a page that posts earlier
+  const code = [...map.entries()].filter(([url]) => /\/Binaries\/Wasm\/[^/]+\.(js|wasm)$/.test(url))
+    .map(([url, entry]) => pending.get(url + '?v=' + entry.sha1)).filter(Boolean);
+  if (code.length) {
+    post({ type: 'log', text: `SW TIER desktop waits for ${code.length} code loads` });
+    await Promise.all(code);
+  }
   const files = [...map.entries()].filter(([url, entry]) => isDesktopTierFile(url) && cacheable(url, entry));
   post({ type: 'log', text: `SW TIER desktop: ${files.length} loose files (${files.map(([url]) => url.split('/').pop()).join(', ')})` });
   await Promise.all(files.map(async ([url, entry]) => { if (await fits(entry.size)) await fill(url, entry); }));
