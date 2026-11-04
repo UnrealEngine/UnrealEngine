@@ -7,6 +7,7 @@
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
+#include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMToJsonCallback.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
@@ -70,7 +71,7 @@ private:                                                                        
 		DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);                                                                                                                           \
 		COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;                                                                             \
                                                                                                                                                                                          \
-		TWriteBarrier<VValue> Fields(DECLARE_STRUCTURAL_TYPE_FIELD);                                                                                                                     \
+		VRestValue Fields(DECLARE_STRUCTURAL_TYPE_FIELD);                                                                                                                                \
                                                                                                                                                                                          \
 		static V##Name##Type& New(FAllocationContext Context, Fields(DECLARE_STRUCTURAL_TYPE_PARAM))                                                                                     \
 		{                                                                                                                                                                                \

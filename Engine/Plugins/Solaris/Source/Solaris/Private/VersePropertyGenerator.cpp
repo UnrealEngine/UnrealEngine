@@ -733,7 +733,7 @@ struct AUTORTFM_DISABLE FSubclassOfTraits
 		FUtf8String PackageName;
 		FUtf8String ClassName;
 		bool bIsClass = false;
-		if (const VClass* ClassType = TypeType.PositiveType.Get().Follow().DynamicCast<VClass>())
+		if (const VClass* ClassType = TypeType.PositiveType.GetChecked().DynamicCast<VClass>())
 		{
 			FUtf8StringView VersePackageName = ClassType->GetPackage().GetName().AsStringView();
 			EVersePackageType PackageType;
@@ -1192,7 +1192,7 @@ struct AUTORTFM_DISABLE FArrayTraits
 	Data<VType> FetchData(VType* Type)
 	{
 		VArrayType& ArrayType = Type->StaticCast<VArrayType>();
-		VType& ElementType = ArrayType.ElementType.Follow().StaticCast<VType>();
+		VType& ElementType = ArrayType.ElementType.GetChecked().StaticCast<VType>();
 		return Data<VType>{ &ElementType == VChar8Type::Singleton.Get(), &ElementType };
 	}
 #endif
@@ -1266,7 +1266,7 @@ struct AUTORTFM_DISABLE FGeneratorTraits
 	Data<VType> FetchData(VType* Type)
 	{
 		VGeneratorType& GeneratorType = Type->StaticCast<VGeneratorType>();
-		VType& ElementType = GeneratorType.ElementType.Follow().StaticCast<VType>();
+		VType& ElementType = GeneratorType.ElementType.GetChecked().StaticCast<VType>();
 		return Data<VType>{ &ElementType };
 	}
 #endif
@@ -1320,8 +1320,8 @@ struct AUTORTFM_DISABLE FMapTraits
 	Data<VType> FetchData(VType* Type)
 	{
 		VMapType& MapType = Type->StaticCast<VMapType>();
-		VType& KeyType = MapType.KeyType.Follow().StaticCast<VType>();
-		VType& ValueType = MapType.ValueType.Follow().StaticCast<VType>();
+		VType& KeyType = MapType.KeyType.GetChecked().StaticCast<VType>();
+		VType& ValueType = MapType.ValueType.GetChecked().StaticCast<VType>();
 		return Data<VType> { &KeyType, &ValueType };
 	}
 #endif
@@ -1377,7 +1377,7 @@ struct AUTORTFM_DISABLE FPointerTraits
 	Data<VType> FetchData(VType* Type)
 	{
 		VPointerType& PointerType = Type->StaticCast<VPointerType>();
-		VType& ValueType = PointerType.ValueType.Follow().StaticCast<VType>();
+		VType& ValueType = PointerType.ValueType.GetChecked().StaticCast<VType>();
 		return Data<VType>{ &ValueType };
 	}
 #endif
@@ -1422,7 +1422,7 @@ struct AUTORTFM_DISABLE FOptionTraits
 	Data<VType> FetchData(VType* Type)
 	{
 		VOptionType& OptionType = Type->StaticCast<VOptionType>();
-		VType& ValueType = OptionType.ValueType.Follow().StaticCast<VType>();
+		VType& ValueType = OptionType.ValueType.GetChecked().StaticCast<VType>();
 		return Data<VType>{ &ValueType };
 	}
 #endif
@@ -1889,7 +1889,7 @@ bool FPropertyGenerator::ValidateLegacyProperty(const FVRestValueProperty* Prope
 	VType* Type = &Property->Type.Follow().StaticCast<VType>();
 	if (VPointerType* PointerType = Type->DynamicCast<VPointerType>())
 	{
-		Type = &PointerType->ValueType.Follow().StaticCast<VType>();
+		Type = &PointerType->ValueType.GetChecked().StaticCast<VType>();
 	}
 
 	FName UEVerseName = Property->GetFName();
@@ -1920,7 +1920,7 @@ FProperty* FPropertyGenerator::GenerateLegacyProperty(FVRestValueProperty* Prope
 	VType* Type = &Property->Type.Follow().StaticCast<VType>();
 	if (VPointerType* PointerType = Type->DynamicCast<VPointerType>())
 	{
-		Type = &PointerType->ValueType.Follow().StaticCast<VType>();
+		Type = &PointerType->ValueType.GetChecked().StaticCast<VType>();
 	}
 
 	FName UEVerseName = Property->GetFName();

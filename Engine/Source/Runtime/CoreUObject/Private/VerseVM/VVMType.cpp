@@ -258,7 +258,7 @@ DEFINE_STRUCTURAL_TYPE(Array, TYPE_FIELDS)
 TSharedPtr<FJsonValue> VArrayType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
-	if (ElementType.Get().DynamicCast<VChar8Type>())
+	if (ElementType.GetChecked().DynamicCast<VChar8Type>())
 	{
 		if (Format == EValueJSONFormat::Persona)
 		{
@@ -268,7 +268,7 @@ TSharedPtr<FJsonValue> VArrayType::ToJSONImpl(FRunningContext Context, EValueJSO
 		return MakeShared<FJsonValueObject>(Object);
 	}
 
-	TSharedPtr<FJsonValue> Items = ElementType.Get().ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
+	TSharedPtr<FJsonValue> Items = ElementType.GetChecked().ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 	if (!Items)
 	{
 		return nullptr;
@@ -285,7 +285,7 @@ AUTORTFM_DISABLE static VArray* ArrayFromJson(
 	EValueJSONFormat Format,
 	FFromJsonCallback Callback)
 {
-	VType* ElementType = ArrayType.ElementType.Get().Follow().DynamicCast<VType>();
+	VType* ElementType = ArrayType.ElementType.GetChecked().DynamicCast<VType>();
 	if (!ElementType)
 	{
 		return nullptr;
@@ -325,7 +325,7 @@ AUTORTFM_DISABLE static VArray* ArrayFromJson(
 	EValueJSONFormat Format,
 	FFromJsonCallback Callback)
 {
-	VType* ElementType = ArrayType.ElementType.Get().Follow().DynamicCast<VType>();
+	VType* ElementType = ArrayType.ElementType.GetChecked().DynamicCast<VType>();
 	if (!ElementType)
 	{
 		return nullptr;
@@ -377,7 +377,7 @@ VValue VArrayType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonV
 	{
 		return Result;
 	}
-	if (Format == EValueJSONFormat::Persona && ElementType.Get().DynamicCast<VChar8Type>())
+	if (Format == EValueJSONFormat::Persona && ElementType.GetChecked().DynamicCast<VChar8Type>())
 	{
 		return {};
 	}
@@ -420,12 +420,12 @@ void VMapType::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisit
 
 TSharedPtr<FJsonValue> VMapType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
-	TSharedPtr<FJsonValue> Key = KeyType.Get().ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
+	TSharedPtr<FJsonValue> Key = KeyType.GetChecked().ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 	if (!Key)
 	{
 		return nullptr;
 	}
-	TSharedPtr<FJsonValue> Value = ValueType.Get().ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
+	TSharedPtr<FJsonValue> Value = ValueType.GetChecked().ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 	if (!Value)
 	{
 		return nullptr;
@@ -454,12 +454,12 @@ VValue VMapType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonVal
 	{
 		return VValue();
 	}
-	VType* Key = KeyType.Get().Follow().DynamicCast<VType>();
+	VType* Key = KeyType.GetChecked().DynamicCast<VType>();
 	if (!Key)
 	{
 		return VValue();
 	}
-	VType* Value = ValueType.Get().Follow().DynamicCast<VType>();
+	VType* Value = ValueType.GetChecked().DynamicCast<VType>();
 	if (!Value)
 	{
 		return VValue();
@@ -516,7 +516,7 @@ DEFINE_STRUCTURAL_TYPE(Option, TYPE_FIELDS)
 #undef TYPE_FIELDS
 TSharedPtr<FJsonValue> VOptionType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
-	TSharedPtr<FJsonValue> Value = ValueType.Get().ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
+	TSharedPtr<FJsonValue> Value = ValueType.GetChecked().ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 	if (!Value)
 	{
 		return nullptr;
@@ -559,7 +559,7 @@ VValue VOptionType::FromJSONImpl(FRunningContext Context, const FJsonValue& Json
 		{
 			return GlobalFalse();
 		}
-		VValue Value = ValueType.Get().FromJSON(Context, JsonValue, Format, Callback);
+		VValue Value = ValueType.GetChecked().FromJSON(Context, JsonValue, Format, Callback);
 		if (!Value)
 		{
 			return VValue();
@@ -580,7 +580,7 @@ VValue VOptionType::FromJSONImpl(FRunningContext Context, const FJsonValue& Json
 	{
 		return VValue();
 	}
-	VValue Value = ValueType.Get().FromJSON(Context, *UnwrappedJsonValue, Format, Callback);
+	VValue Value = ValueType.GetChecked().FromJSON(Context, *UnwrappedJsonValue, Format, Callback);
 	if (!Value)
 	{
 		return VValue();

@@ -118,7 +118,7 @@ struct AUTORTFM_DISABLE VRestValue
 		return Value.Get();
 	}
 
-	AUTORTFM_ENABLE VValue GetChecked()
+	AUTORTFM_ENABLE VValue GetChecked() const
 	{
 		V_DIE_IF(CanDefQuickly());
 		return Value.Follow();
