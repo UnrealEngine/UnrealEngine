@@ -222,17 +222,40 @@ def page_memory(run: Path) -> dict:
     return {"page_samples": len(samples), "js_heap_peak_bytes": peak(s.get("js_used") for s in samples),
             "wasm_buffer_peak_bytes": peak(s.get("wasm") for s in samples),
             "ua_total_peak_mb": peak((s.get("ua") or {}).get("mb") for s in samples),
-            "process_peak_bytes": peak(s.get("process_bytes") for s in samples)}
+            "process_peak_bytes": peak(s.get("process_bytes") for s in samples),
+            # the web harness's end-of-run sample read the linear memory (its size then is the peak; without it, memory may
+            # have grown after the last sample)
+            "wasm_end_sampled": any(s.get("why") == "end" and isinstance(s.get("wasm"), (int, float)) for s in samples)}
 
 
 def gpu_memory_used(run: Path) -> dict:
     """Peak GPU memory in use during the run, from an nvidia-smi --query-gpu CSV log beside it (gpu_load.txt, written by a
-    host probe with memory.used as the only MiB field). The whole GPU: on a probe host that is the browser's GPU process."""
+    host probe with memory.used as the only MiB field) in this run's own folder only: a log in a parent folder spans other
+    loads too (a cold/warm pair's loads are subfolders of one probe run), so it is never borrowed. The whole GPU: on a probe
+    host that is the browser's GPU process."""
     path = run / "gpu_load.txt"
     if not path.is_file():
         return {}
     used = [int(n) for n in re.findall(r"\b(\d+) MiB\b", path.read_text(encoding="utf-8", errors="replace"))]
     return {"gpu_used_peak_mib": max(used) if used else None, "gpu_used_samples": len(used)}
+
+
+def gpu_memory(context: dict, used: dict) -> tuple[dict | None, str | None]:
+    """memory.gpu and why its use is unknown: the peak GPU memory in use (gpu_memory_used) and the GPU's total from the
+    run's machine info (nvidia-smi memory.total); None when neither is known."""
+    total = (context.get("machine") or {}).get("gpu_memory") or context.get("gpu_memory")
+    match = re.search(r"(\d+)\s*MiB", str(total or ""))
+    total_mib = int(match.group(1)) if match else None
+    peak = used.get("gpu_used_peak_mib")
+    missing = None
+    if peak is None:
+        missing = ("no gpu_load.txt in this run's folder" if not used else "gpu_load.txt has no memory.used samples")
+    if peak is None and total_mib is None:
+        return None, missing
+    gpu = {"used_peak_mib": peak, "used_samples": used.get("gpu_used_samples"), "total_mib": total_mib, "scope": "whole GPU"}
+    if missing:
+        gpu["used_missing"] = missing
+    return gpu, missing
 
 
 CALLSTACK = re.compile(r"\[Callstack\] 0x[0-9a-fA-F]+ (\S+?)!(.+?)(?: \[(.+?)\])?\s*$")
@@ -388,10 +411,19 @@ def build(run: Path, raw: dict | None = None, context: dict | None = None, fixtu
     presented = [int(n) for n in re.findall(r"present frame (\d+) ", console)]
     frames["presented_lower_bound"] = max(presented) if presented else raw.get("frames")
 
-    heap = raw.get("heap_peak_bytes")
+    heap, heap_source = raw.get("heap_peak_bytes"), "page"
     if heap is None:
         peaks = [int(n) for n in HEAP_PEAK.findall(console)]
-        heap = max(peaks) if peaks else None
+        heap, heap_source = (max(peaks), "engine") if peaks else (None, None)
+    page_mem = page_memory(run)
+    if heap is None and page_mem.get("wasm_buffer_peak_bytes") is not None:
+        # the wasm linear memory's peak size: the same figure the web platform's memory stats report as used and peak (its
+        # allocator has no in-use count), and what the page commits for the heap
+        heap, heap_source = page_mem["wasm_buffer_peak_bytes"], "wasm_memory"
+    # a linear memory peak without an end-of-run reading (a timed-out or hung page, an older run) is a lower bound
+    heap_partial = (not page_mem.get("wasm_end_sampled")) if heap_source == "wasm_memory" else None
+    gpu_used = gpu_memory_used(run)
+    gpu, gpu_missing = gpu_memory(context, gpu_used)
     load = _load(run / "load.json") or {}
     count = counters(console, raw, found)
     crashed = crash(console, raw)
@@ -511,7 +543,8 @@ def build(run: Path, raw: dict | None = None, context: dict | None = None, fixtu
         "render_waits": render_waits(console, marks["ready"], offset),
         "crash": crashed,
         "process_result": process_result,
-        "memory": {"heap_peak_bytes": heap, "gpu": context.get("gpu_memory"), **page_memory(run), **gpu_memory_used(run)},
+        "memory": {"heap_peak_bytes": heap, "heap_peak_source": heap_source, "heap_peak_partial": heap_partial, "gpu": gpu,
+                   **({"gpu_missing": gpu_missing} if gpu is None and gpu_missing else {}), **page_mem, **gpu_used},
         "bytes": {"total": load.get("bytes"), "before_ready": before, "before_interactive": before,
                   "after_ready": (load["bytes"] - before) if load.get("bytes") is not None and before is not None else None,
                   "requests": load.get("requests"), "ready_ms": load.get("ready_ms", load.get("interactive_ms"))},
