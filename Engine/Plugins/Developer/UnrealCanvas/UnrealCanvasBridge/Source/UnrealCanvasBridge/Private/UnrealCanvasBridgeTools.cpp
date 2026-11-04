@@ -3269,6 +3269,12 @@ void FUnrealCanvasImportAssetTool::RunAsync(
 					continue;
 				}
 				const FString OldName = Asset->GetName();
+				// The asset named for the destination keeps the name picked: a picture imported on
+				// its own is that texture, not one of a mesh's.
+				if (OldName.Equals(ChosenName, ESearchCase::IgnoreCase))
+				{
+					continue;
+				}
 				FString NewName;
 
 				// MI_{OldNodeName} → MI_{ChosenName}  (or MI_{OldNodeName}_{i})
