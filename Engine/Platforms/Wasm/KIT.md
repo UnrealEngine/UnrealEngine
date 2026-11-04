@@ -5,17 +5,28 @@ The binaries the Wasm platform needs that are not built by UBT, checked in so ev
 ## Provenance
 
 - First committed 2026-10-31 from the Wasm platform's kit, whose files had no local changes; every file was checked against that kit's manifest: 27 of 27 sha1s match.
-- Dawn: chromium/8059 (`42d0e90fe355`). tint.exe is "rev b" (sha1 `609288248135`, 7,178,240 bytes: Tint patches 1-2, 8 MB stack reserve); it lacks `--allow-non-uniform-subgroups`. The desktop tier's Tint is `tint-sm5.exe`, the same Tint with patch 3 as well.
+- Dawn: chromium/8059 (`42d0e90fe355`). tint.exe is "rev b" plus the CPU patches (sha1 `8934880e60fe`, 7,187,456 bytes: Tint patches 1-2 and 4-14 and the SPIRV-Tools patch, 8 MB stack reserve); it lacks `--allow-non-uniform-subgroups`. The desktop tier's Tint is `tint-sm5.exe`, the same Tint with patch 3 as well.
 - wasm archives: built by `Build/BuildThirdParty.py` with emscripten 6.0.10 from engine sources; `obj/` intermediates are not tracked. Rebuild: `python Engine/Platforms/Wasm/Build/BuildThirdParty.py` (the emsdk path is a parameter).
 - Not taken: an older Tint build, `__pycache__/`, `obj/`.
-- Dawn rebuild recipe: `Build/BuildDawn.ps1` (stages Patch, Configure, Build, ConfigureWasm, BuildWasm, Stage; MSVC
+- Dawn rebuild recipe: `Build/BuildDawn.ps1` (stages Patch, Configure, PatchDeps, Build, ConfigureWasm, BuildWasm, Stage; MSVC
   14.50.35739 from AutoSDK, every path a parameter) with the Tint patches `Build/ThirdPartySource/dawn-tint-000{1,2,3}-*.patch`
-  (1-2 are rev b, 3 adds `--allow-non-uniform-subgroups`). Executables get an 8 MB stack reserve (`/STACK:8388608`): Tint
+  (1-2 are rev b, 3 adds `--allow-non-uniform-subgroups`) and `dawn-tint-0004`-`0014`, which make the translator cheaper
+  without changing its output: a cached premerge search order, three upstream Dawn changes (hasher, operator lookup cache,
+  lexer), overload-resolution caching, a single SPIR-V parse, skipping no-op SPIRV-Tools passes and empty uniformity
+  graphs, and fewer allocations in the IR validator and intrinsic table. `dawn-spirv-tools-0001` (DefUseManager builds its
+  user entries on first use) is applied inside `third_party/spirv-tools/src` after the dependencies are fetched; Dawn's
+  configure with `DAWN_FETCH_DEPENDENCIES=ON` checks dependencies out to their DEPS revision, which reverts it, so
+  BuildDawn.ps1 applies it in its PatchDeps stage after Configure, the Mac and Linux recipes configure without fetching, and
+  every build stops if the patch is missing. The Patch stage applies every `dawn-tint-*.patch`, which gives tint-sm5.exe;
+  tint.exe is the same build with 0003 left out (`git am` of 0001, 0002 and 0004-0014). Executables get an 8 MB stack reserve (`/STACK:8388608`): Tint
   recurses per nesting level, and deeply nested shaders overflowed the 1 MB default. Dawn's sources, its fetched dependencies, CMake and Ninja are
   downloads the recipe fetches.
 - Mac Tint recipe: `Source/ThirdParty/Tint/chromium-8059/BuildForUE/Mac/BuildForMac.sh` builds the same Tint (Dawn
-  chromium/8059, Tint targets only, the same patches: `tint` with 1-2, `tint-sm5` with 1-3) for Mac arm64 through UAT's
-  BuildCMakeLib, with clang and `-ffile-prefix-map` in place of `/d1trimfile`, so the binaries hold no machine paths. Set
+  chromium/8059, Tint targets only, the same patches: `tint` with 1-2 and 4-14, `tint-sm5` with 1-14, both with the
+  SPIRV-Tools patch) for Mac arm64 through UAT's BuildCMakeLib, with clang and `-ffile-prefix-map` in place of
+  `/d1trimfile`, so the binaries hold no machine paths. `BuildForUE/Mac/TintBuild.cmake` (a CMake project include) adds the
+  prefix map and points the tint executable at `bin/`: the engine's Mac toolchain file sets the compile flags with FORCE,
+  and Dawn puts executables in its build tree, which BuildCMakeLib deletes. Set
   `DEVELOPER_DIR` to the Xcode that builds the engine's Mac libraries; its SDK is passed as the sysroot.
 - Linux Tint recipe: `Source/ThirdParty/Tint/chromium-8059/BuildForUE/Linux/BuildForLinux.sh` builds the same Tint for
   Linux x86_64 (CMake and Ninja, Tint targets only, `-ffile-prefix-map`), stripped and dynamically linked against glibc
@@ -40,12 +51,12 @@ The binaries the Wasm platform needs that are not built by UBT, checked in so ev
 |---|---|---|---|---|
 | `Source/ThirdParty/WebGPU/lib/Win64/webgpu_dawn.dll` | 9,519,616 | `924f27cecf6b4352f56115b1b342034528984492` | Dawn chromium/8059 (42d0e90fe355), webgpu_dawn shared library (native Dawn for the editor and Win64 tools) | BSD-3-Clause (Dawn) |
 | `Source/ThirdParty/WebGPU/lib/Win64/webgpu_dawn.lib` | 118,034 | `0033300d26df83fd9f93389c6fc3ae82efd036d2` | import library of webgpu_dawn.dll | BSD-3-Clause (Dawn) |
-| `Source/ThirdParty/WebGPU/lib/Win64/tint.exe` | 7,178,240 | `6092882481352cf403c5d907e7b2c0618546e552` | Tint "rev b" (Dawn chromium/8059 + Tint patches 1-2, BuildDawn.ps1, 8 MB stack reserve): SPIR-V to WGSL for ShaderFormatWGSL | BSD-3-Clause (Dawn/Tint) |
-| `Source/ThirdParty/WebGPU/lib/Win64/tint-sm5.exe` | 7,179,264 | `43ec14b854dc32799f87476df76ba148a7284191` | Tint for the desktop tier (SM5): a build with patch 3 (`--allow-non-uniform-subgroups`), BuildDawn.ps1, 8 MB stack reserve | BSD-3-Clause (Dawn) |
-| `Source/ThirdParty/Tint/chromium-8059/bin/Mac/arm64/Release/tint` | 8,829,416 | `26f0d08383bc604222d0c44c9968df4d54c36bc5` | Tint for Mac arm64 (Dawn chromium/8059 + Tint patches 1-2, BuildForMac.sh): SPIR-V to WGSL for ShaderFormatWGSL | BSD-3-Clause (Dawn/Tint) |
-| `Source/ThirdParty/Tint/chromium-8059/bin/Mac/arm64/Release/tint-sm5` | 8,829,560 | `40111f719eec5a54d134ceb650b531a1d87df9d2` | Tint for Mac arm64, desktop tier (SM5): the same build with patch 3 (`--allow-non-uniform-subgroups`) | BSD-3-Clause (Dawn/Tint) |
-| `Source/ThirdParty/Tint/chromium-8059/bin/Linux/x86_64/Release/tint` | 6,625,784 | `77fb8aa49767502369f941147284869efbfd8930` | Tint for Linux x86_64 (Dawn chromium/8059 + Tint patches 1-2, BuildForLinux.sh; glibc 2.28): SPIR-V to WGSL for ShaderFormatWGSL | BSD-3-Clause (Dawn/Tint) |
-| `Source/ThirdParty/Tint/chromium-8059/bin/Linux/x86_64/Release/tint-sm5` | 6,627,000 | `07a22ab558b66597baede09e15a93f5007d30272` | Tint for Linux x86_64, desktop tier (SM5): the same build with patch 3 (`--allow-non-uniform-subgroups`) | BSD-3-Clause (Dawn/Tint) |
+| `Source/ThirdParty/WebGPU/lib/Win64/tint.exe` | 7,187,456 | `8934880e60fe56cdf82c5b819cf127f8d484ff8f` | Tint "rev b" (Dawn chromium/8059 + Tint patches 1-2 and 4-14 + the SPIRV-Tools patch, BuildDawn.ps1 with 0003 left out, 8 MB stack reserve): SPIR-V to WGSL for ShaderFormatWGSL | BSD-3-Clause (Dawn/Tint) |
+| `Source/ThirdParty/WebGPU/lib/Win64/tint-sm5.exe` | 7,187,968 | `3c869f28376c9702bedce66e156fb0304c355649` | Tint for the desktop tier (SM5): patches 1-14 + the SPIRV-Tools patch, with patch 3 (`--allow-non-uniform-subgroups`), BuildDawn.ps1, 8 MB stack reserve | BSD-3-Clause (Dawn) |
+| `Source/ThirdParty/Tint/chromium-8059/bin/Mac/arm64/Release/tint` | 8,471,816 | `388643046765e99bb1e75faa701826474f743702` | Tint for Mac arm64 (Dawn chromium/8059 + Tint patches 1-2 and 4-14 + the SPIRV-Tools patch, BuildForMac.sh): SPIR-V to WGSL for ShaderFormatWGSL | BSD-3-Clause (Dawn/Tint) |
+| `Source/ThirdParty/Tint/chromium-8059/bin/Mac/arm64/Release/tint-sm5` | 8,471,960 | `182f7fe0284f2d83e21f2f5347417bf5343533ed` | Tint for Mac arm64, desktop tier (SM5): the same build with patch 3 (`--allow-non-uniform-subgroups`) | BSD-3-Clause (Dawn/Tint) |
+| `Source/ThirdParty/Tint/chromium-8059/bin/Linux/x86_64/Release/tint` | 6,647,760 | `e09af1eeacbb7367e61ed92cfc540940150080c4` | Tint for Linux x86_64 (Dawn chromium/8059 + Tint patches 1-2 and 4-14 + the SPIRV-Tools patch, BuildForLinux.sh; glibc 2.28): SPIR-V to WGSL for ShaderFormatWGSL | BSD-3-Clause (Dawn/Tint) |
+| `Source/ThirdParty/Tint/chromium-8059/bin/Linux/x86_64/Release/tint-sm5` | 6,648,944 | `7e72971a8ac8566336bfa6e8241370460d5e6425` | Tint for Linux x86_64, desktop tier (SM5): the same build with patch 3 (`--allow-non-uniform-subgroups`) | BSD-3-Clause (Dawn/Tint) |
 | `Build/ThirdParty/BLAKE3/wasm32/libBLAKE3.a` | 16,986 | `1366aa6d8e7b586e77e40764f7d03b0cbaa5b910` | BLAKE3 1.3.1 (engine source), BuildThirdParty.py, emscripten 6.0.10 (frozen cache), NDEBUG and prefix maps (no machine paths), wasm32 | CC0-1.0 / Apache-2.0 (engine TPS) |
 | `Build/ThirdParty/BLAKE3/wasm64/libBLAKE3.a` | 17,290 | `863a09c1f3aec85df234276bf0eae3f129b9ab05` | BLAKE3 1.3.1, wasm64 (as above) | CC0-1.0 / Apache-2.0 (engine TPS) |
 | `Build/ThirdParty/emdawnwebgpu/wasm32/libemdawnwebgpu.a` | 75,120 | `96fbe3e7cf3142896dc53a42ef5e5f5c604f27a9` | emdawnwebgpu's webgpu.cpp (Dawn chromium/8059 package) as a kit archive: `BuildThirdParty.py emdawnwebgpu`, the port's -O2 with NDEBUG, shared memory, prefix maps (no machine paths), emscripten 6.0.10 (frozen cache), wasm32; `emdawnwebgpu.port.py` links it instead of compiling the port into the emsdk cache | BSD-3-Clause (Dawn) |
