@@ -529,6 +529,8 @@ namespace
 		FString Message;
 	};
 
+	bool GDeviceHasTimestampQuery = false;   // the device was created with the timestamp-query feature
+
 	uint32 VendorIdFromString(const FString& Vendor)
 	{
 		const FString Lower = Vendor.ToLower();
@@ -840,7 +842,8 @@ void FWebGPUDynamicRHI::Init()
 				UE_LOGF(LogWebGPU, Log, "WebGPU: no primitive-index; the quad complexity debug views are off");
 			}
 			GWebGPU.bBGRA8Storage = Want(WGPUFeatureName_BGRA8UnormStorage);
-			Want(WGPUFeatureName_TimestampQuery);   // -WebGPUTimestamps (WebGPUQueries.cpp)
+			// The engine's timestamp queries and -WebGPUTimestamps (WebGPUQueries.cpp)
+			GDeviceHasTimestampQuery = Want(WGPUFeatureName_TimestampQuery);
 			// The desktop tier's shaders use subgroups (wave operations) and clip distances
 			const bool bWantSM5 = WebGPUWantsDesktopTier();
 			if (bWantSM5)
@@ -1185,7 +1188,15 @@ void FWebGPUDynamicRHI::Init()
 	GRHISupportsFrameCyclesBubblesRemoval = true;
 	GSupportsShaderFramebufferFetch = false;
 	GSupportsDepthBoundsTest = false;
-	GSupportsTimestampRenderQueries = false;
+	// RQT_AbsoluteTime on timestamp query sets (WebGPUQueries.cpp) on the desktop tier. Without the device's timestamp-query
+	// feature those queries return CPU time. The mobile tier does not report them yet: the engine's users of the flag (the GPU
+	// benchmark) then draw with shaders compiled for SM5 feature levels only, which the mobile tier's shader platform has not
+	const bool bDesktopTier = GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5;
+	GSupportsTimestampRenderQueries = GDeviceHasTimestampQuery && bDesktopTier;
+	UE_LOGF(LogWebGPU, Display, "WebGPU timestamp queries: %ls", GSupportsTimestampRenderQueries
+		? TEXT("on (timestamp-query; browsers may quantize the values)")
+		: !GDeviceHasTimestampQuery ? TEXT("off: the adapter has no timestamp-query feature, so the engine's timestamp queries return CPU time")
+		: TEXT("off on the mobile tier (the GPU benchmark's shaders are SM5 only), so the engine's timestamp queries return CPU time"));
 	// Raster into volume slices on the desktop tier. WebGPU has neither geometry shaders nor a vertex-shader layer output (DDPI
 	// bSupportsVertexShaderLayer=false): a pass into every slice of a volume runs each draw once per depth slice instead
 	// (FVolumePass, WebGPUCommands.cpp), and SP_WEBGPU_SM5 compiles the volume slice shaders for it (WriteToSliceMainVS and
@@ -1232,6 +1243,7 @@ void FWebGPUDynamicRHI::Shutdown()
 	GWebGPUExecutor.EnqueueAndWait([]()
 	{
 		UE::WebGPU::ReleaseOcclusionQueries();
+		UE::WebGPU::ReleaseTimestampQueries();
 		if (GWebGPU.Queue) { wgpuQueueRelease(GWebGPU.Queue); GWebGPU.Queue = nullptr; }
 		if (GWebGPU.Device) { wgpuDeviceRelease(GWebGPU.Device); GWebGPU.Device = nullptr; }
 		if (GWebGPU.Adapter) { wgpuAdapterRelease(GWebGPU.Adapter); GWebGPU.Adapter = nullptr; }
