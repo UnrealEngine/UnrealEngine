@@ -97,9 +97,6 @@ protected:
 
 	bool bUseWorldPartitionBuilder;
 
-	/** Complete the owner map's load before loading an external map data package, so the two linkers do not create the same exports. Opt out with -NoPreloadOwnerMapPackages. */
-	bool bPreloadOwnerMapForExternalMapDataPackages = true;
-
 	/** Initialisation for the FScopedEditorWorld if bUseWorldPartitionBuilder is enabled */
 	UWorld::InitializationValues WorldInitialisationValues;
 

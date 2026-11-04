@@ -24,6 +24,7 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "Misc/PackageName.h"
+#include "Misc/PackagePath.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/RedirectCollector.h"
 #include "Engine/EngineTypes.h"
@@ -35,6 +36,7 @@
 #include "Engine/MapBuildDataRegistry.h"
 #include "EngineGlobals.h"
 #include "GameFramework/WorldSettings.h"
+#include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Editor.h"
@@ -86,6 +88,61 @@ DEFINE_LOG_CATEGORY(LogIteratePackagesCommandlet);
 
 #define CURRENT_PACKAGE_VERSION 0
 #define IGNORE_PACKAGE_VERSION INDEX_NONE
+
+namespace
+{
+	void RemoveExternalPackages(TArray<FString>& InOutFilenames)
+	{
+		TArray<FName> PackageNames;
+		PackageNames.Reserve(InOutFilenames.Num());
+
+		FARFilter Filter;
+		Filter.bIncludeOnlyOnDiskAssets = true;
+		Filter.PackageNames.Reserve(InOutFilenames.Num());
+
+		FNameBuilder PackageNameBuilder;
+		for (const FString& Filename : InOutFilenames)
+		{
+			FName& PackageName = PackageNames.Add_GetRef(NAME_None);
+			if (FPackageName::TryConvertFilenameToLongPackageName(Filename, PackageNameBuilder))
+			{
+				PackageName = FName(PackageNameBuilder);
+				Filter.PackageNames.Add(PackageName);
+			}
+		}
+
+		if (Filter.PackageNames.IsEmpty())
+		{
+			return;
+		}
+
+		TSet<FName> ExternalPackageNames;
+		IAssetRegistry::GetChecked().EnumerateAssets(Filter, [&ExternalPackageNames](const FAssetData& Asset)
+			{
+				if (!Asset.GetOptionalOuterPathName().IsNone())
+				{
+					ExternalPackageNames.Add(Asset.PackageName);
+				}
+
+				return true;
+			});
+
+		if (!ExternalPackageNames.IsEmpty())
+		{
+			check(InOutFilenames.Num() == PackageNames.Num());
+
+			for (int32 Index = InOutFilenames.Num() - 1; Index >= 0; --Index)
+			{
+				if (ExternalPackageNames.Contains(PackageNames[Index]))
+				{
+					InOutFilenames.RemoveAt(Index, EAllowShrinking::No);
+				}
+			}
+
+			InOutFilenames.Shrink();
+		}
+	}
+}
 
 UBaseIteratePackagesCommandlet::UBaseIteratePackagesCommandlet(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -491,76 +548,6 @@ TSet<FName> UBaseIteratePackagesCommandlet::ParseResaveOnDemandSystems()
 	return SystemNames;
 }
 
-
-// External map data packages (e.g. scene graph entity files saved under "<MapName>/") are exports of their owner map's
-// linker as well as of their own. Loading one as a top-level package pulls the owner map in as an import, so both
-// linkers create the same exports and the second one detaches objects that still need loading.
-static bool IsExternalMapDataPackage(const FString& Filename)
-{
-	if (FPaths::GetExtension(Filename) == TEXT("umap"))
-	{
-		return false;
-	}
-	TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Filename));
-	if (!Reader)
-	{
-		return false;
-	}
-	FPackageFileSummary Summary;
-	*Reader << Summary;
-	return !Reader->IsError() && (Summary.GetPackageFlags() & PKG_ContainsMapData) != 0;
-}
-
-/** Returns the nearest ancestor of ExternalPackageName that exists on disk as a map, or an empty string when no ancestor does. */
-static FString FindOwnerMapPackageName(const FString& ExternalPackageName)
-{
-	FString CandidateName = FPackageName::GetLongPackagePath(ExternalPackageName);
-	while (FPackageName::IsValidLongPackageName(CandidateName))
-	{
-		FString MapFilename;
-		if (FPackageName::TryConvertLongPackageNameToFilename(CandidateName, MapFilename, FPackageName::GetMapPackageExtension())
-			&& IFileManager::Get().FileExists(*MapFilename))
-		{
-			return CandidateName;
-		}
-
-		FString ParentName = FPackageName::GetLongPackagePath(CandidateName);
-		if (ParentName == CandidateName)
-		{
-			break;
-		}
-		CandidateName = MoveTemp(ParentName);
-	}
-
-	return FString();
-}
-
-// Finishing the owner map's load first leaves its exports fully serialized, so the external package's own linker finds
-// them resolved rather than detaching them mid-load.
-static void PreloadOwnerMapPackage(const FString& Filename)
-{
-	FString ExternalPackageName;
-	if (!FPackageName::TryConvertFilenameToLongPackageName(Filename, ExternalPackageName))
-	{
-		return;
-	}
-
-	const FString OwnerMapPackageName = FindOwnerMapPackageName(ExternalPackageName);
-	if (OwnerMapPackageName.IsEmpty())
-	{
-		UE_LOGF(LogIteratePackagesCommandlet, Warning, "External map data package %ls has no owner map on disk, loading it standalone", *Filename);
-		return;
-	}
-
-	if (FindPackage(nullptr, *OwnerMapPackageName))
-	{
-		return;
-	}
-
-	UE_LOGF(LogIteratePackagesCommandlet, Display, "Preloading owner map %ls for external map data package %ls", *OwnerMapPackageName, *Filename);
-	LoadWorldPackageForEditor(OwnerMapPackageName);
-}
-
 bool UBaseIteratePackagesCommandlet::ShouldSkipPackage(const FString& Filename)
 {
 	return false;
@@ -660,11 +647,6 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 		{
 			PackagesConsideredForResave++;
 
-			if (bPreloadOwnerMapForExternalMapDataPackages && IsExternalMapDataPackage(Filename))
-			{
-				PreloadOwnerMapPackage(Filename);
-			}
-
 			// Assert if package couldn't be opened so we have no chance of messing up saving later packages.
 			UPackage* Package = nullptr;
 			{
@@ -718,18 +700,71 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 			}
 
 			UWorld* World = UWorld::FindWorldInPackage(Package);
+			const bool bIsPartitionedWorld = World && UWorld::IsPartitionedWorld(World);
 			if (World)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage::PerformAdditionalOperations::World);
 				PerformAdditionalOperations(World, bSavePackage);
 			}
-			
-			// hook to allow performing additional checks without lumping everything into this one function
+
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage::PerformAdditionalOperations::Package);
-				PerformAdditionalOperations(Package,bSavePackage);
+				PerformAdditionalOperations(Package, bSavePackage);
+
+				TArray<UObject*> PackageObjects;
+				GetObjectsWithPackage(Package, PackageObjects, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+
+				for (UObject* Object : PackageObjects)
+				{
+					PerformAdditionalOperations(Object, bSavePackage);
+				}
 			}
-			if (bUseWorldPartitionBuilder && World && UWorld::IsPartitionedWorld(World))
+
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage::PerformAdditionalOperations::ExternalPackages);
+
+				TArray<UPackage*> ExternalPackages = Package->GetExternalPackages();
+				Algo::SortBy(ExternalPackages, &UPackage::GetFName, FNameLexicalLess());
+
+				const FStringView ExternalActorsFolder = FPackagePath::GetExternalActorsFolderName();
+
+				TArray<UPackage*> PackagesToSave;
+				for (UPackage* ExternalPackage : ExternalPackages)
+				{
+					// Skip external actor packages in partitioned worlds that may have loaded with it, e.g. referenced in the persistent level;
+					// these should be processed via world partition mechanisms after the world is initialized (see bUseWorldPartitionBuilder)
+					if (bIsPartitionedWorld && FNameBuilder(ExternalPackage->GetFName()).ToView().Contains(ExternalActorsFolder, ESearchCase::IgnoreCase))
+					{
+						continue;
+					}
+
+					// Skip external packages created in memory during load (not on disk)
+					if (ExternalPackage->GetLoadedPath().IsEmpty())
+					{
+						continue;
+					}
+
+					bool bSaveExternalPackage = false;
+					PerformAdditionalOperations(ExternalPackage, bSaveExternalPackage);
+
+					TArray<UObject*> ExternalPackageObjects;
+					GetObjectsWithPackage(ExternalPackage, ExternalPackageObjects, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+
+					for (UObject* Object : ExternalPackageObjects)
+					{
+						PerformAdditionalOperations(Object, bSaveExternalPackage);
+					}
+
+					if (bSaveExternalPackage)
+					{
+						PackagesToSave.Add(ExternalPackage);
+					}
+				}
+
+				SavePackages(PackagesToSave);
+			}
+
+			if (bUseWorldPartitionBuilder && bIsPartitionedWorld)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage::ProcessWorldPartition);
 				// Load configuration file
@@ -737,15 +772,6 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 				if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*WorldConfigFilename))
 				{
 					LoadConfig(GetClass(), *WorldConfigFilename);
-				}
-
-
-				// process all the objects loaded with the base package.
-				TArray<UObject*> PackageObjects;
-				GetObjectsWithOuter(Package, PackageObjects);
-				for (UObject* Object : PackageObjects)
-				{
-					PerformAdditionalOperations(Object, bSavePackage);
 				}
 
 				FScopedEditorWorld ScopeEditorWorld(World, WorldInitialisationValues);
@@ -789,15 +815,7 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 						check(Package);
 
 						TArray<UObject*> DependantObjects;
-						ForEachObjectWithPackage(Package, [this, &bSavePackage, &DependantObjects](UObject* Object)
-							{
-								if (!IsValid(Object))
-								{
-									return true;
-								}
-								DependantObjects.Add(Object);
-								return true;
-							}, EGetObjectsFlags::IncludeNestedObjects);
+						GetObjectsWithPackage(Package, DependantObjects, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 						for (UObject* Object : DependantObjects)
 						{
@@ -807,32 +825,12 @@ void UBaseIteratePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filena
 						if (bSavePackage)
 						{
 							PackagesToSave.Add(Package);
-							return true;
 						}
+
 						return true;
 					}, ForEachActorWithLoadingParams);
 
 				SavePackages(PackagesToSave);
-				PackagesToSave.Empty();
-			}
-			else
-			{
-				VerboseMessage(TEXT("Post PerformAdditionalOperations"));
-
-				// Check for any special per object operations
-				TArray<UObject*> PackageObjects;
-				ForEachObjectWithOuter(Package, [this, &PackageObjects](UObject* Object)
-					{
-						if (!IsValid(Object))
-						{
-							return;
-						}
-						PackageObjects.Add(Object);
-					});
-				for(UObject* Object : PackageObjects)
-				{
-					PerformAdditionalOperations(Object, bSavePackage);
-				}
 			}
 
 			PostPerformAdditionalOperations(Package);
@@ -1138,8 +1136,6 @@ int32 UBaseIteratePackagesCommandlet::Main( const FString& Params )
 	bOnlyPayloadTrailers = Switches.Contains(TEXT("OnlyPayloadTrailers"));
 	/** only process packages containing materials */
 	bOnlyMaterials = Switches.Contains(TEXT("onlymaterials"));
-	/** whether the owner map is loaded to completion before an external map data package */
-	bPreloadOwnerMapForExternalMapDataPackages = !Switches.Contains(TEXT("NoPreloadOwnerMapPackages"));
 
 	// Start an async scan of the asset registry. The asset registry being loaded is required to set EPackageLocationFilter::FileSystem to support loading uncooked.
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
@@ -1263,7 +1259,10 @@ int32 UBaseIteratePackagesCommandlet::Main( const FString& Params )
 		TRACE_CPUPROFILER_EVENT_SCOPE(AssetRegistry.WaitForCompletion);
 		AssetRegistry.WaitForCompletion();
 	}
-	
+
+	// Filter out external packages that should be processed with their outer package
+	RemoveExternalPackages(PackageNames);
+
 	// Iterate over all packages.
 	for( int32 PackageIndex = 0; PackageIndex < PackageNames.Num(); PackageIndex++ )
 	{
@@ -1305,7 +1304,7 @@ int32 UBaseIteratePackagesCommandlet::Main( const FString& Params )
 			break;
 		}
 	}
-	
+
 	if (SourceControlQueue != nullptr)
 	{
 		// Flush any remaining source control operations
