@@ -35,6 +35,7 @@ import hashlib
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 FORMAT = {"desktop": "SF_WEBGPU_SM5", "mobile": "SF_WEBGPU_ES3_1"}
@@ -42,12 +43,54 @@ PLATFORM = {"desktop": "SP_WEBGPU_SM5", "mobile": "SP_WEBGPU_ES3_1"}
 PIPELINE_KINDS = ("compute", "render")
 
 
+def leb128(data, pos):
+    value = shift = 0
+    while True:
+        byte = data[pos]
+        pos += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if byte < 0x80:
+            return value, pos
+
+
+def code_hash(path: Path) -> str:
+    """sha1 of a WebAssembly binary's sections other than its data section and custom sections (WasmPlatform.Automation.cs
+    CodeHashOf: keep the two in step). The data section holds the build time, so two builds of one source give the same hash."""
+    data = path.read_bytes()
+    if data[:4] != b"\0asm":
+        raise SystemExit(f"prewarm_pack: {path} is not a WebAssembly binary")
+    digest = hashlib.sha1()
+    pos = 8
+    while pos < len(data):
+        section = data[pos]
+        size, start = leb128(data, pos + 1)
+        if section not in (0, 11):
+            digest.update(bytes([section]))
+            digest.update(data[start:start + size])
+        pos = start + size
+    return digest.hexdigest()
+
+
+def with_code(stage: Path, entries):
+    """The listing with each game binary's "code" hash, computed from the staged file where UAT did not write it."""
+    for e in entries:
+        url = e.get("url")
+        if isinstance(url, str) and re.search(r"/Binaries/Wasm/[^/]+\.wasm$", url) and not e.get("code") and (stage / url).exists():
+            e["code"] = code_hash(stage / url)
+    return entries
+
+
 def stamp_files(entries, tier):
-    """The "url sha1" lines the stamp covers (wasm-prewarm.js stampFiles: keep the two in step): the game binaries and the
-    tier's shader libraries and global shader map. A tier whose shader libraries are staged loose (the desktop tier) needs
-    nothing else, so a recook that changes only content keeps its pack; a tier whose shader libraries are inside the
-    containers adds the containers' tables of contents, which change with any recook."""
+    """The lines the stamp covers (wasm-prewarm.js stampFiles: keep the two in step). With the game binaries' code hashes in
+    the listing: the shader format and those hashes; the code decides every descriptor the page reproduces, and descriptor
+    matching absorbs the shaders a recook changes. Without them (an older stage): the files' "url sha1" lines of the game
+    binaries and the tier's shader libraries and global shader map, plus the containers' tables of contents for a tier whose
+    libraries are inside the containers."""
     fmt, platform = FORMAT[tier], PLATFORM[tier]
+    binaries = [e for e in entries if isinstance(e.get("url"), str) and re.search(r"/Binaries/Wasm/[^/]+\.wasm$", e["url"])]
+    if binaries and all(e.get("code") for e in binaries):
+        return sorted([f"format {fmt}"] + [f"code {e['code']}" for e in binaries])
     listed = [e for e in entries if isinstance(e.get("url"), str) and e.get("sha1")]
 
     def library(url):
@@ -61,6 +104,14 @@ def stamp_files(entries, tier):
                 or (not loose_libraries and re.search(r"/Content/Paks/[^/]+\.utoc$", url))):
             out.append(f"{url} {e['sha1']}")
     return sorted(out)
+
+
+def stamps_of_stage(stage: Path, tier):
+    """The stamps a capture made on this stage may name: the page uses the code-hash stamp when the stage's listing has the
+    binaries' code hashes and the file-based stamp otherwise (an older stage); install writes the code hashes, so after it the
+    page uses the code-hash stamp, which is the one a pack carries."""
+    listed = read_listing(stage)
+    return {stamp_of(listed, tier), stamp_of(with_code(stage, [dict(e) for e in listed]), tier)}
 
 
 def stamp_of(entries, tier):
@@ -254,8 +305,9 @@ def cmd_pack(args):
         print(f"prewarm_pack: {args.capture[0]} has no tier (the page could not tell the tier from its start arguments)", file=sys.stderr)
         return 2
     stage = Path(args.stage)
-    stamp = stamp_of(read_listing(stage), tier)
-    stale = [p for p, c in zip(args.capture, captures) if c.get("stamp") and c["stamp"] != stamp]
+    stamp = stamp_of(with_code(stage, read_listing(stage)), tier)
+    accepted = stamps_of_stage(stage, tier)
+    stale = [p for p, c in zip(args.capture, captures) if c.get("stamp") and c["stamp"] not in accepted]
     if stale:
         print(f"prewarm_pack: captured on another build than {stage}: {', '.join(stale)}", file=sys.stderr)
         return 2
@@ -307,7 +359,7 @@ def replace_file(path: Path, data: bytes):
 def install(stage: Path, packs):
     """Each pack into <Project>/Content/ of the staged build, with its Brotli sibling (when the brotli module is there) and
     its wasm-cache.json entry, written in the file's own one-entry-per-line form."""
-    entries = read_listing(stage)
+    entries = with_code(stage, read_listing(stage))
     project = project_of(entries)
     by_url = {e.get("url"): e for e in entries}
     done = []
@@ -344,7 +396,7 @@ def cmd_make(args):
     stage = Path(args.stage).resolve()
     work = Path(args.work).resolve() if args.work else stage.parent / (stage.name + "-prewarm")
     webrun = Path(__file__).resolve().parent / "webrun.py"
-    entries = read_listing(stage)
+    entries = with_code(stage, read_listing(stage))
     packs = []
     for tier in [t.strip() for t in args.tiers.split(",") if t.strip()]:
         if tier not in FORMAT:
@@ -363,7 +415,7 @@ def cmd_make(args):
                 raise SystemExit(f"prewarm_pack: load {n + 1} of tier {tier} wrote no capture (see {out})")
             captures.append(json.loads(dest.read_text(encoding="utf-8")))
         stamp = stamp_of(entries, tier)
-        if any(c.get("stamp") and c["stamp"] != stamp for c in captures):
+        if any(c.get("stamp") and c["stamp"] not in stamps_of_stage(stage, tier) for c in captures):
             raise SystemExit(f"prewarm_pack: a {tier} capture names another build than {stage}")
         pack, report = build(captures, stamp, args.after_ready, args.in_flight, args.module_kb_per_frame, args.max_pipelines)
         if report["missing_refs"]:
@@ -418,6 +470,29 @@ def selftest():
     assert len(stamp_files(entries, "mobile")) == 2, stamp_files(entries, "mobile")     # binary and the loose library: no tables
     inside = [e for e in entries if "-SF_WEBGPU_ES3_1-" not in e["url"]]
     assert len(stamp_files(inside, "mobile")) == 2, stamp_files(inside, "mobile")       # libraries in the containers: binary + tables
+    coded = [dict(e, code="c0de") if e["url"].endswith(".wasm") else e for e in entries]
+    assert stamp_files(coded, "desktop") == ["code c0de", "format SF_WEBGPU_SM5"], stamp_files(coded, "desktop")
+    rebuilt = [dict(e, sha1="other") for e in coded]
+    assert stamp_of(rebuilt, "desktop") == stamp_of(coded, "desktop"), "with a code hash, file bytes must not matter"
+    assert stamp_of(coded, "mobile") != stamp_of(coded, "desktop")
+    wasm = b"\0asm\x01\0\0\0" + bytes([10, 3, 1, 2, 3]) + bytes([11, 2, 9, 9])
+    wasm_rebuilt = b"\0asm\x01\0\0\0" + bytes([10, 3, 1, 2, 3]) + bytes([11, 2, 8, 8])
+    with tempfile.TemporaryDirectory() as tmp:
+        a, b = Path(tmp) / "a.wasm", Path(tmp) / "b.wasm"
+        a.write_bytes(wasm)
+        b.write_bytes(wasm_rebuilt)
+        assert code_hash(a) == code_hash(b), "the data section must not change the code hash"
+        b.write_bytes(wasm.replace(bytes([10, 3, 1, 2, 3]), bytes([10, 3, 1, 2, 4])))
+        assert code_hash(a) != code_hash(b), "a code change must change the code hash"
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp)
+        (stage / "G" / "Binaries" / "Wasm").mkdir(parents=True)
+        (stage / "G" / "Binaries" / "Wasm" / "G.wasm").write_bytes(wasm)
+        listing = [{"url": "G/Binaries/Wasm/G.wasm", "size": len(wasm), "sha1": "a", "br": 0}]
+        (stage / "wasm-cache.json").write_text(json.dumps(listing), encoding="utf-8")
+        both = stamps_of_stage(stage, "desktop")
+        assert stamp_of(listing, "desktop") in both, "a capture on a stage without code hashes must be accepted"
+        assert stamp_of(with_code(stage, [dict(e) for e in listing]), "desktop") in both
     recooked = [dict(e, sha1="z") if e["url"].endswith(".utoc") else e for e in entries]
     assert stamp_of(recooked, "desktop") == stamp_of(entries, "desktop"), "a content-only recook must keep the desktop stamp"
     shader_change = [dict(e, sha1="y") if "-SF_WEBGPU_SM5-" in e["url"] else e for e in entries]
@@ -429,7 +504,6 @@ def selftest():
         pass
     capped, report3 = build([capture], "s", after_ready=1.0, max_pipelines=2)
     assert [p["id"] for p in capped["pipelines"]] == ["r3", "c4"] and report3["pipelines_dropped_by_cap"] == 1, capped["pipelines"]
-    import tempfile
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp)
         (stage / "G" / "Content").mkdir(parents=True)
@@ -486,7 +560,7 @@ def main():
     if args.cmd == "make":
         return cmd_make(args)
     if args.cmd == "stamp":
-        print(stamp_of(read_listing(Path(args.stage)), args.tier))
+        print(stamp_of(with_code(Path(args.stage), read_listing(Path(args.stage))), args.tier))
         return 0
     return cmd_pack(args)
 

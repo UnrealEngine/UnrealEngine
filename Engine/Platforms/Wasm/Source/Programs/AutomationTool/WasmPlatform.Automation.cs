@@ -1190,6 +1190,40 @@ public class WasmPlatform : Platform
 	/// <summary>File names at the stage root that the page loads itself (never cached by sw.js)</summary>
 	static readonly HashSet<string> PageFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "index.html", "sw.js", "wasm-manifest.json", "wasm-cache.json" };
 
+	/// <summary>The sha1 of a WebAssembly binary's sections other than its data section and custom sections: the page's
+	/// prewarm pack is keyed on it (Build/Template/wasm-prewarm.js, Build/Tools/web/prewarm_pack.py code_hash: keep the three
+	/// in step). The data section holds the build time, so two builds of one source give the same hash.</summary>
+	static string CodeHashOf(string Path)
+	{
+		byte[] Data = System.IO.File.ReadAllBytes(Path);
+		using (SHA1 Hash = SHA1.Create())
+		{
+			int Pos = 8;
+			while (Pos < Data.Length)
+			{
+				byte Section = Data[Pos++];
+				ulong Size = 0;
+				int Shift = 0;
+				byte Byte;
+				do
+				{
+					Byte = Data[Pos++];
+					Size |= (ulong)(Byte & 0x7F) << Shift;
+					Shift += 7;
+				}
+				while (Byte >= 0x80);
+				if (Section != 0 && Section != 11)
+				{
+					Hash.TransformBlock(new byte[] { Section }, 0, 1, null, 0);
+					Hash.TransformBlock(Data, Pos, (int)Size, null, 0);
+				}
+				Pos += (int)Size;
+			}
+			Hash.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+			return Convert.ToHexString(Hash.Hash!).ToLowerInvariant();
+		}
+	}
+
 	static string Sha1Of(string Path)
 	{
 		using (SHA1 Hash = SHA1.Create())
@@ -1282,7 +1316,8 @@ public class WasmPlatform : Platform
 	}
 
 	/// <summary>wasm-cache.json, [{url, size, sha1, br}] for every file the page's service worker
-	/// (sw.js) keeps in Cache Storage: the game's binaries and the manifest's data files. br is the .br sibling's size.</summary>
+	/// (sw.js) keeps in Cache Storage: the game's binaries and the manifest's data files. br is the .br sibling's size. A .wasm
+	/// entry also has code: the hash of the binary without its data section (CodeHashOf), the stamp of the page's prewarm pack.</summary>
 	static void WriteCacheList(DirectoryReference StageDirectory)
 	{
 		List<string> Entries = new List<string>();
@@ -1295,7 +1330,8 @@ public class WasmPlatform : Platform
 			}
 			string Brotli = File.FullName + ".br";
 			long BrotliSize = System.IO.File.Exists(Brotli) ? new FileInfo(Brotli).Length : 0;
-			Entries.Add(String.Format("  {{\"url\": \"{0}\", \"size\": {1}, \"sha1\": \"{2}\", \"br\": {3}}}", Relative, new FileInfo(File.FullName).Length, Sha1Of(File.FullName), BrotliSize));
+			string Code = Relative.EndsWith(".wasm") ? String.Format(", \"code\": \"{0}\"", CodeHashOf(File.FullName)) : "";
+			Entries.Add(String.Format("  {{\"url\": \"{0}\", \"size\": {1}, \"sha1\": \"{2}\", \"br\": {3}{4}}}", Relative, new FileInfo(File.FullName).Length, Sha1Of(File.FullName), BrotliSize, Code));
 		}
 		System.IO.File.WriteAllText(Path.Combine(StageDirectory.FullName, "wasm-cache.json"), "[\n" + String.Join(",\n", Entries) + "\n]\n", new UTF8Encoding(false));
 		Logger.LogInformation("Wasm: wasm-cache.json lists {Count} files", Entries.Count);
