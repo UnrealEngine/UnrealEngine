@@ -91,6 +91,14 @@ namespace UE::WebGPU
 	void VolatileArenaWrite(uint64 Offset, const void* Data, uint64 Size);
 	/** Executor: copies one arena range to another in the CPU copy (a rewritten buffer's new range keeps what the lock did not cover) */
 	void VolatileArenaCopy(uint64 SrcOffset, uint64 DstOffset, uint64 Size);
+	/**
+	 * Executor: arena ranges the GPU writes (a copy into a volatile buffer). Their bytes are not in the CPU copy, so the
+	 * submit's upload leaves them alone until the arena hands the range out again.
+	 */
+	void VolatileArenaNoteGpuWrite(uint64 Offset, uint64 Size);
+	bool VolatileArenaHasGpuWrites(uint64 Offset, uint64 Size);
+	/** Executor: copies one arena range to another on the encoder, in its order (through a temporary buffer) */
+	void VolatileArenaCopyInOrder(WGPUCommandEncoder Encoder, uint64 SrcOffset, uint64 DstOffset, uint64 Size);
 
 	/** Any thread: whether a buffer of this usage and size is a range of the volatile arena */
 	bool UsesVolatileArena(EBufferUsageFlags Usage, uint32 Size);
