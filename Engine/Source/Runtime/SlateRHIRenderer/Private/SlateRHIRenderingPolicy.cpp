@@ -1452,7 +1452,33 @@ struct FSlateRenderBatchDrawInputs
 	FSlateElementsBuffers ElementsBuffers;
 	FIntRect ElementsViewRect;
 	bool bWireframe;
+	bool bAllowSkipDrawWhileShadersLoad;
 };
+
+// True when the shader can be created without waiting on I/O. Otherwise starts (or joins) the async read of its code,
+// so the caller can skip the draw this frame instead of blocking on the read in GetVertexShader/GetPixelShader.
+static bool IsShaderReadyOrPreload(const TShaderRef<FShader>& Shader)
+{
+	FShaderMapResource& Resource = Shader.GetResourceChecked();
+	const int32 ShaderIndex = Shader->GetResourceIndex();
+	// An orphaned resource lost its library; leave it to GetShader's existing error handling.
+	if (Resource.HasShader(ShaderIndex) || Resource.IsOrphaned())
+	{
+		return true;
+	}
+
+	FGraphEventArray PreloadEvents;
+	Resource.PreloadShader(ShaderIndex, PreloadEvents);
+	for (const FGraphEventRef& PreloadEvent : PreloadEvents)
+	{
+		if (!PreloadEvent->IsComplete())
+		{
+			// Not required: raises the pending read to max priority and returns null instead of waiting on it.
+			return Resource.GetShader(ShaderIndex, false) != nullptr;
+		}
+	}
+	return true;
+}
 
 void DrawSlateRenderBatch(
 	FRHICommandList& RHICmdList,
@@ -1492,6 +1518,18 @@ void DrawSlateRenderBatch(
 	{
 		SLATE_DRAW_EVENTF(RHICmdList, MaterialBatch, TEXT("Slate Material: %s"), *RenderBatchOp.MaterialName);
 
+		const bool bSkipDrawWhileNotReady = UPSOPrecacheSettingsManager::GetSettings().bSkipSlateMaterialDrawOnPSOStillCompiling && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate;
+		if (bSkipDrawWhileNotReady && Inputs.bAllowSkipDrawWhileShadersLoad)
+		{
+			// Query both so both reads start in the same frame.
+			const bool bVertexShaderReady = IsShaderReadyOrPreload(RenderBatchOp.VertexBindings->Shader);
+			const bool bPixelShaderReady = IsShaderReadyOrPreload(RenderBatchOp.PixelBindings->Shader);
+			if (!bVertexShaderReady || !bPixelShaderReady)
+			{
+				return;
+			}
+		}
+
 		State.GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = RenderBatchOp.InstanceBuffer ? GSlateInstancedVertexDeclaration.VertexDeclarationRHI : GSlateVertexDeclaration.VertexDeclarationRHI;
 		const bool bIsRequired = CVarSlateMaterialRequireShaders.GetValueOnRenderThread(); // Pixel and Vert shaders are required to render Slate UI.
 		State.GraphicsPSOInit.BoundShaderState.VertexShaderRHI = RenderBatchOp.VertexBindings->Shader.GetVertexShader(bIsRequired);
@@ -1506,7 +1544,7 @@ void DrawSlateRenderBatch(
 			return;
 		}
 
-		if (UPSOPrecacheSettingsManager::GetSettings().bSkipSlateMaterialDrawOnPSOStillCompiling && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+		if (bSkipDrawWhileNotReady)
 		{
 			if (!UPSOPrecacheSettingsManager::GetSettings().bSlateMaterials)
 			{
@@ -1515,7 +1553,8 @@ void DrawSlateRenderBatch(
 					return;
 				}
 			}
-			else
+			// Material PSOs are only precached in PSO mode. In shader preload mode this would hash the PSO and look it up for every batch without ever skipping.
+			else if (GetPSOPrecacheMode() == EPSOPrecacheMode::PSO)
 			{
 				// Early out draw when slate material PSO is still compiling from material precache - only need to boost here because already requested
 				// (can be consolidated with above PrecachePSO but then boost to Critical can get lost)
@@ -1666,6 +1705,7 @@ void AddSlateDrawElementsPass(
 		, .ElementsBuffers       = Inputs.ElementsBuffers
 		, .ElementsViewRect      = ElementsTexture.ViewRect
 		, .bWireframe            = Inputs.bWireframe
+		, .bAllowSkipDrawWhileShadersLoad = Inputs.bAllowSkipDrawWhileShadersLoad
 	};
 
 	ERenderTargetLoadAction ElementsLoadAction = Inputs.ElementsLoadAction;

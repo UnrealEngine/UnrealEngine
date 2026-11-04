@@ -57,7 +57,7 @@ struct FPSOPrecacheSettings
 	UPROPERTY()
 	bool bSlateMaterials = true;
 	
-	/** Skip draw of slate material batches when material based PSOs are still compiling and r.PSOPrecache.ProxyCreationStrategy != 0 (PSOs are boosted at critical priority) */
+	/** Skip draw of slate material batches while their shaders are still loading (reads are boosted to max priority) or their material based PSOs are still compiling (PSOs are boosted at critical priority), when r.PSOPrecache.ProxyCreationStrategy != 0 */
 	UPROPERTY()
 	bool bSkipSlateMaterialDrawOnPSOStillCompiling = false;
 

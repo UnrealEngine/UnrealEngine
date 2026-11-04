@@ -1203,6 +1203,8 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 	{
 		// we are in a screenshot, render everything to the base draw layer
 		LayerRange = TInterval<int32>(std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max());
+		// The captured frame must contain every batch.
+		DrawElementsInputs.bAllowSkipDrawWhileShadersLoad = false;
 	}
 
 	if (bCompositeUIWithSceneHDR)

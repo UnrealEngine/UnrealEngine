@@ -80,6 +80,8 @@ struct FSlateDrawElementsPassInputs
 	bool bElementsTextureIsHDRComposite = false;
 	bool bAllowGammaCorrection = true;
 	bool bAllowColorDeficiencyCorrection = true;
+	/** Skip material batches whose shaders are still loading (see r.PSOPrecache.SkipSlateMaterialDrawOnPSOStillCompiling). Off for render targets that may be kept across frames, where a skipped batch could stay missing. */
+	bool bAllowSkipDrawWhileShadersLoad = true;
 };
 
 void AddSlateDrawElementsPass(

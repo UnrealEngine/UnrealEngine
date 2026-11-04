@@ -181,6 +181,8 @@ void FSlate3DRenderer::DrawWindowToTarget_RenderThread(FRDGBuilder& GraphBuilder
 			, .Time                  = FGameTime::CreateDilated(Context.RealTimeSeconds, Context.DeltaRealTimeSeconds, Context.WorldTimeSeconds, Context.DeltaTimeSeconds)
 			, .bAllowGammaCorrection = bGammaCorrection
 			, .bAllowColorDeficiencyCorrection = bAllowColorDeficiencyCorrection
+			// Retainer widgets can keep this target for several frames, so a skipped batch could stay missing.
+			, .bAllowSkipDrawWhileShadersLoad = false
 		};
 
 		AddSlateDrawElementsPass(GraphBuilder, *RenderTargetPolicy, DrawElementsInputs, BatchData.GetRenderBatches(), BatchData.GetFirstRenderBatchIndex());

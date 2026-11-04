@@ -177,13 +177,6 @@ static FAutoConsoleVariableRef CVarPSOPrecacheSlateMaterials(
 	TEXT("Precache all possible required PSOs for loaded Slate Materials (-1 use engine default)"),
 	ECVF_ReadOnly);
 
-static int32 GPSOPrecacheSkipSlateMaterialDrawOnPSOStillCompiling = -1;
-static FAutoConsoleVariableRef CVarPSOPrecacheSkipSlateMaterialDrawOnPSOStillCompiling(
-	TEXT("r.PSOPrecache.SkipSlateMaterialDrawOnPSOStillCompiling"), 
-	GPSOPrecacheSkipSlateMaterialDrawOnPSOStillCompiling, 
-	TEXT("Skip draw of slate material batches when material based PSOs are still compiling and r.PSOPrecache.ProxyCreationStrategy != 0 (-1 use engine default)"),
-	ECVF_ReadOnly);
-
 static int32 GPSOPrecacheKeepSlatePSOsInMemoryForActiveMaterials = -1;
 static FAutoConsoleVariableRef CVarPSOPrecacheKeepSlatePSOsInMemoryForActiveMaterials(
 	TEXT("r.PSOPrecache.KeepSlatePSOsInMemoryForActiveMaterials"), 
@@ -211,6 +204,21 @@ FPSOPrecacheSettings& GetMutableSettings();
 // GetMutableSettings(); read by the cvar delegate so a hotfix arriving before RHI init doesn't
 // force the cache to build early against a placeholder shader platform / empty config array.
 static bool GPSOPrecacheSettingsInitialized = false;
+
+static int32 GPSOPrecacheSkipSlateMaterialDrawOnPSOStillCompiling = -1;
+static FAutoConsoleVariableRef CVarPSOPrecacheSkipSlateMaterialDrawOnPSOStillCompiling(
+	TEXT("r.PSOPrecache.SkipSlateMaterialDrawOnPSOStillCompiling"), 
+	GPSOPrecacheSkipSlateMaterialDrawOnPSOStillCompiling, 
+	TEXT("Skip draw of slate material batches while their shaders are still loading or their material based PSOs are still compiling, when r.PSOPrecache.ProxyCreationStrategy != 0 (-1 use engine default; setting -1 after startup keeps the current value)"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* CVar)
+	{
+		// Same early-hotfix handling as r.PSOPrecache.AlwaysCreateLightProxy below.
+		if (GPSOPrecacheSettingsInitialized && GPSOPrecacheSkipSlateMaterialDrawOnPSOStillCompiling >= 0)
+		{
+			GetMutableSettings().bSkipSlateMaterialDrawOnPSOStillCompiling = GPSOPrecacheSkipSlateMaterialDrawOnPSOStillCompiling > 0;
+		}
+	}),
+	ECVF_Default);
 
 static int32 GPSOPrecacheAlwaysCreateLightProxy = -1;
 static FAutoConsoleVariableRef CVarPSOPrecacheAlwaysCreateLightProxy(
