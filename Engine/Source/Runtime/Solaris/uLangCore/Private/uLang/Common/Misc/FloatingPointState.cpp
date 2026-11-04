@@ -81,6 +81,23 @@ static constexpr uint32_t FloatingPointStateCheckMask = 0x01c00000;
 // Our problematic state for AArch64 is FZ enabled and RMode=RZ
 static constexpr uint32_t ProblematicFloatingPointState = 0x01c00000;
 
+#elif defined(__wasm__)
+
+// WebAssembly has no floating-point control register: arithmetic is always IEEE 754 with all exceptions
+// masked, round to nearest and no flush to zero, which is the desired state. Nothing to read, write or check.
+AUTORTFM_OPEN static uint32_t ReadFloatingPointState()
+{
+    return 0;
+}
+
+AUTORTFM_OPEN static void WriteFloatingPointState(uint32_t State)
+{
+}
+
+static constexpr uint32_t DesiredFloatingPointState = 0;
+static constexpr uint32_t FloatingPointStateCheckMask = 0;
+static constexpr uint32_t ProblematicFloatingPointState = 0;
+
 #else
 
 #error Unrecognized target platform!
