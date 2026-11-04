@@ -86,9 +86,9 @@ void UTedsPropertyEditorFactory::RegisterWidgetConstructors(UE::Editor::DataStor
 	}
 	if (const UScriptStruct* BoolPropertyTag = DataStorage.GetTableInfo(TEXT("BoolPropertyTable")).IdTag)
 	{
-		// If needed, turn this widget off by replacing the frame's NAME_None with "Inline"
+		// Currently turned to 'inline' so it only affects the spreadsheet
 		DataStorageUi.RegisterWidgetFactory<FTedsBoolPropertyWidgetConstructor>(
-			DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "Cell", NAME_None).GeneratePurposeID()),
+			DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("PropertyEditor", "Cell", "Inline").GeneratePurposeID()),
 			Queries::TColumn<void>(BoolPropertyTag));
 	}
 }
