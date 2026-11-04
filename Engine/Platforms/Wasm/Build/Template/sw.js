@@ -32,8 +32,9 @@ self.addEventListener('install', () => self.skipWaiting());
 // LOADING_READY), the engine's reads of them go to the network as plain ranges instead of waiting for the whole file
 // w163 (EMA w163-32): only the later chunks' .ucas waits; their .pak and .utoc (a few KB) load with the start-up data, so the
 // engine's mount of late/ (after pakchunk0's, whose .ucas it waits for) reads them from the cache instead of the network
-// The optional containers (pakchunk<N>optional: for example textures' top mips) are late too
-const isLate = (url) => /\/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$/i.test(url);
+// The optional containers (pakchunk<N>optional: for example textures' top mips) are late too, and so is pakchunk99's .pak:
+// BaseWasmPakFileRules.ini [WasmLateText] puts the text and fonts a first visit does not read there (Lyra: 64 MB of Brotli)
+const isLate = (url) => /\/pakchunk(?:[1-9][0-9]*[^/]*|[0-9]+optional[^/]*)\.ucas$/i.test(url) || /\/pakchunk99-[^/]*\.pak$/i.test(url);
 let lateReleased = false;
 self.addEventListener('message', (event) => {
   indexStore();   // before the first fill queues a write
