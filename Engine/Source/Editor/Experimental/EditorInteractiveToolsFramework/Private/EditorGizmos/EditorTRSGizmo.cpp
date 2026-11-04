@@ -64,6 +64,15 @@ DEFINE_LOG_CATEGORY_STATIC(LogEditorTRSGizmo, Log, All);
 namespace GizmoLocals
 {
 
+// The adjuster is view dependent, and the gizmo view context only tracks the hovered viewport.
+static FTransform GetAdjustedTransformForView(
+	const TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster>& InTransformAdjuster,
+	const UE::GizmoRenderingUtil::ISceneViewInterface& InView,
+	const FTransform& InTransform)
+{
+	return InTransformAdjuster.IsValid() ? InTransformAdjuster->GetAdjustedComponentToWorld(InView, InTransform) : InTransform;
+}
+
 // NOTE these variables are not intended to remain here indefinitely.
 // Their purpose is to experiment the new behavior of rotation gizmos.
 
@@ -1901,8 +1910,11 @@ void UEditorTRSGizmo::Render(IToolsContextRenderAPI* RenderAPI)
 {
 	if (CanRender(RenderAPI))
 	{
+		const UE::GizmoRenderingUtil::FSceneViewWrapper SceneView(*RenderAPI->GetSceneView());
+		const FTransform RenderTransform = GizmoLocals::GetAdjustedTransformForView(TransformAdjuster, SceneView, ActiveTarget ? GetActiveTransform() : CurrentTransform);
+
 		UGizmoElementBase::FRenderTraversalState RenderState;
-		RenderState.Initialize(UE::GizmoRenderingUtil::FSceneViewWrapper(*RenderAPI->GetSceneView()), GetGizmoTransform(), RenderAPI->GetCameraState().DPIScale);
+		RenderState.Initialize(SceneView, RenderTransform, RenderAPI->GetCameraState().DPIScale);
 
 		bool bRenderGizmos = IsVisible();
 		if (GizmoLocals::DoDebugDraw())
@@ -1924,8 +1936,11 @@ void UEditorTRSGizmo::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI
 {
 	if (CanRender(RenderAPI))
 	{
+		const UE::GizmoRenderingUtil::FSceneViewWrapper SceneView(*RenderAPI->GetSceneView());
+		const FTransform RenderTransform = GizmoLocals::GetAdjustedTransformForView(TransformAdjuster, SceneView, ActiveTarget ? GetActiveTransform() : CurrentTransform);
+
 		UGizmoElementBase::FRenderTraversalState RenderState;
-		RenderState.Initialize(UE::GizmoRenderingUtil::FSceneViewWrapper(*RenderAPI->GetSceneView()), GetGizmoTransform());
+		RenderState.Initialize(SceneView, RenderTransform);
 
 		bool bRenderGizmos = true;
 		if (GizmoLocals::DoDebugDraw())
@@ -2142,8 +2157,11 @@ void UEditorTRSGizmo::DrawDebug(FCanvas* InCanvas, IToolsContextRenderAPI* Rende
 	{
 		const FGizmoDebugSettings& DebugSettings = GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.Debug;
 
+		const UE::GizmoRenderingUtil::FSceneViewWrapper SceneView(*RenderAPI->GetSceneView());
+		const FTransform RenderTransform = GizmoLocals::GetAdjustedTransformForView(TransformAdjuster, SceneView, ActiveTarget ? GetActiveTransform() : CurrentTransform);
+
 		UGizmoElementBase::FRenderTraversalState RenderState;
-		RenderState.Initialize(UE::GizmoRenderingUtil::FSceneViewWrapper(*RenderAPI->GetSceneView()), GetGizmoTransform());
+		RenderState.Initialize(SceneView, RenderTransform);
 
 		if (InCanvas)
 		{
