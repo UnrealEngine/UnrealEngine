@@ -7,10 +7,14 @@
 #include "Rig/IKRigProcessor.h"
 #include "Rig/Solvers/IKRigSolverBase.h"
 
+#include "Animation/MirrorDataTable.h"
 #include "Engine/SkeletalMesh.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "ScopedTransaction.h"
+#include "UObject/UObjectIterator.h"
 #include "RigEditor/IKRigAutoCharacterizer.h"
 #include "RigEditor/IKRigAutoFBIK.h"
+#include "RigEditor/IKRigEditorController.h"
 #include "RigEditor/IKRigStructViewer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRigController)
@@ -53,12 +57,16 @@ TObjectPtr<UIKRigDefinition>& UIKRigController::GetAssetPtr()
 
 bool UIKRigController::AddBoneSetting(const FName BoneName, int32 SolverIndex) const
 {
-	check(Asset->SolverStack.IsValidIndex(SolverIndex))
-
+	// NOTE: CanAddBoneSetting also rejects a solver index that does not exist, so the caller gets a warning and false instead of an assert
 	FText ErrorMessage;
 	if (!CanAddBoneSetting(BoneName, SolverIndex, &ErrorMessage))
 	{
 		UE_LOGF(LogIKRigEditor, Warning, "Bone settings refused by solver. Reason: %ls", *ErrorMessage.ToString());
+		if (!GetSolverAtIndex(SolverIndex))
+		{
+			// this used to be a check() that took the editor down, so a script is told as well
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AddBoneSetting: Solver does not exist at index %d."), SolverIndex));
+		}
 		return false; // prerequisites not met
 	}
 	
@@ -206,6 +214,28 @@ bool UIKRigController::DoesBoneHaveSettings(const FName BoneName) const
 	}
 
 	return false;
+}
+
+TArray<FName> UIKRigController::GetBonesWithSettings(int32 SolverIndex) const
+{
+	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	if (!Solver)
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot list bones with settings. No solver at index %d.", SolverIndex);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetBonesWithSettings: Solver does not exist at index %d."), SolverIndex));
+		return TArray<FName>();
+	}
+
+	TSet<FName> BonesWithSettings;
+	Solver->GetBonesWithSettings(BonesWithSettings);
+
+	// a set has no order, so list the bones in skeleton order
+	TArray<FName> Bones = BonesWithSettings.Array();
+	Bones.Sort([this](const FName& A, const FName& B)
+	{
+		return Asset->Skeleton.GetBoneIndexFromName(A) < Asset->Skeleton.GetBoneIndexFromName(B);
+	});
+	return Bones;
 }
 
 FName UIKRigController::AddRetargetChain(const FName ChainName, const FName StartBoneName, const FName EndBoneName, const FName GoalName) const
@@ -413,16 +443,18 @@ bool UIKRigController::SetRetargetRoot(const FName InPelvisBoneName) const
 {
 	check(Asset)
 
-	FName NewPelvisBone = InPelvisBoneName;
+	// an unknown bone is an error, it must not silently clear the existing pelvis (NAME_None is how to clear it)
 	if (InPelvisBoneName != NAME_None && Asset->Skeleton.GetBoneIndexFromName(InPelvisBoneName) == INDEX_NONE)
 	{
-		NewPelvisBone = NAME_None;
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot set the pelvis bone. Bone does not exist: %ls.", *InPelvisBoneName.ToString());
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetRetargetRoot: Bone does not exist: %s."), *InPelvisBoneName.ToString()));
+		return false;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("SetPelvisBone_Label", "Set Pelvis Bone"));
 	FScopedReinitializeIKRig Reinitialize(this);
 	Asset->Modify();
-	Asset->RetargetDefinition.PelvisBone = NewPelvisBone;
+	Asset->RetargetDefinition.PelvisBone = InPelvisBoneName;
 	return true;
 }
 
@@ -437,16 +469,18 @@ bool UIKRigController::SetRootMotionBone(const FName InRootBoneName) const
 {
 	check(Asset)
 
-	FName NewRootBone = InRootBoneName;
+	// an unknown bone is an error, it must not silently clear the existing root bone (NAME_None is how to clear it)
 	if (InRootBoneName != NAME_None && Asset->Skeleton.GetBoneIndexFromName(InRootBoneName) == INDEX_NONE)
 	{
-		NewRootBone = NAME_None;
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot set the root motion bone. Bone does not exist: %ls.", *InRootBoneName.ToString());
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetRootMotionBone: Bone does not exist: %s."), *InRootBoneName.ToString()));
+		return false;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("SetRootBone_Label", "Set Root Bone"));
 	FScopedReinitializeIKRig Reinitialize(this);
 	Asset->Modify();
-	Asset->RetargetDefinition.RootBone = NewRootBone;
+	Asset->RetargetDefinition.RootBone = InRootBoneName;
 	return true;
 }
 
@@ -467,6 +501,66 @@ void UIKRigController::SetRetargetDefinition(const FRetargetDefinition& Retarget
 	Asset->RetargetDefinition = RetargetDefinition;
 }
 
+FRetargetDefinition UIKRigController::GetRetargetDefinition() const
+{
+	check(Asset)
+	return Asset->RetargetDefinition;
+}
+
+void UIKRigController::ApplyRetargetDefinition(const FRetargetDefinition& RetargetDefinition) const
+{
+	check(Asset)
+
+	// refuse a definition that points at bones this rig does not have, or names a chain twice, before changing anything
+	auto Refuse = [](const FString& Reason)
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot apply the retarget definition. %ls", *Reason);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("ApplyRetargetDefinition: %s"), *Reason));
+	};
+	auto IsMissingFromSkeleton = [this](const FName BoneName)
+	{
+		return BoneName != NAME_None && Asset->Skeleton.GetBoneIndexFromName(BoneName) == INDEX_NONE;
+	};
+
+	if (IsMissingFromSkeleton(RetargetDefinition.RootBone))
+	{
+		Refuse(FString::Printf(TEXT("Root motion bone does not exist: %s."), *RetargetDefinition.RootBone.ToString()));
+		return;
+	}
+
+	if (IsMissingFromSkeleton(RetargetDefinition.PelvisBone))
+	{
+		Refuse(FString::Printf(TEXT("Pelvis bone does not exist: %s."), *RetargetDefinition.PelvisBone.ToString()));
+		return;
+	}
+
+	TSet<FName> ChainNames;
+	for (const FBoneChain& Chain : RetargetDefinition.BoneChains)
+	{
+		if (IsMissingFromSkeleton(Chain.StartBone.BoneName))
+		{
+			Refuse(FString::Printf(TEXT("Start bone of chain %s does not exist: %s."), *Chain.ChainName.ToString(), *Chain.StartBone.BoneName.ToString()));
+			return;
+		}
+
+		if (IsMissingFromSkeleton(Chain.EndBone.BoneName))
+		{
+			Refuse(FString::Printf(TEXT("End bone of chain %s does not exist: %s."), *Chain.ChainName.ToString(), *Chain.EndBone.BoneName.ToString()));
+			return;
+		}
+
+		bool bAlreadyHasName = false;
+		ChainNames.Add(Chain.ChainName, &bAlreadyHasName);
+		if (bAlreadyHasName)
+		{
+			Refuse(FString::Printf(TEXT("More than one chain is named %s."), *Chain.ChainName.ToString()));
+			return;
+		}
+	}
+
+	SetRetargetDefinition(RetargetDefinition);
+}
+
 bool UIKRigController::ApplyAutoGeneratedRetargetDefinition()
 {
 	check(Asset)
@@ -477,18 +571,18 @@ bool UIKRigController::ApplyAutoGeneratedRetargetDefinition()
 		return false;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("ApplyAutoCharacterization_Label", "Apply Auto Characterization"));
-	FScopedReinitializeIKRig Reinitialize(this);
-	Asset->Modify();
-	
-	// apply an auto generated retarget definition
+	// generate first, so that a skeleton no template fits leaves the rig untouched (not marked as modified, no undo entry)
 	FAutoCharacterizeResults Results;
 	AutoCharacterizer.Get()->GenerateRetargetDefinitionFromMesh(Mesh, Results);
 	if (!Results.bUsedTemplate)
 	{
 		return false;
 	}
-	
+
+	// apply the auto generated retarget definition
+	FScopedTransaction Transaction(LOCTEXT("ApplyAutoCharacterization_Label", "Apply Auto Characterization"));
+	FScopedReinitializeIKRig Reinitialize(this);
+	Asset->Modify();
 	SetRetargetDefinition(Results.AutoRetargetDefinition.RetargetDefinition);
 	return true;
 }
@@ -499,6 +593,14 @@ bool UIKRigController::ApplyAutoFBIK()
 	
 	USkeletalMesh* Mesh = GetSkeletalMesh();
 	if (!Mesh)
+	{
+		return false;
+	}
+
+	// the FBIK setup comes from the matched template, so a skeleton no template fits leaves the rig untouched (not marked as modified, no undo entry)
+	FAutoCharacterizeResults CharacterizeResults;
+	AutoCharacterizer.Get()->GenerateRetargetDefinitionFromMesh(Mesh, CharacterizeResults);
+	if (!CharacterizeResults.bUsedTemplate)
 	{
 		return false;
 	}
@@ -531,6 +633,68 @@ void UIKRigController::AutoGenerateFBIK(FAutoFBIKResults& Results) const
 	AutoFBIKCreator.Get()->CreateFBIKSetup(*this, Results);
 }
 
+FIKRigAutoFBIKReport UIKRigController::ApplyAutoFBIKWithReport()
+{
+	check(Asset)
+
+	FIKRigAutoFBIKReport Report;
+	if (!GetSkeletalMesh())
+	{
+		Report.Outcome = TEXT("MissingMesh");
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot set up Full Body IK. The IK Rig has no skeletal mesh.");
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ApplyAutoFBIKWithReport: The IK Rig has no skeletal mesh."));
+		return Report;
+	}
+
+	FAutoFBIKResults Results;
+	AutoGenerateFBIK(Results);
+
+	switch (Results.Outcome)
+	{
+	case EAutoFBIKResult::AllOk:
+		Report.Outcome = TEXT("AllOk");
+		break;
+	case EAutoFBIKResult::MissingMesh:
+		Report.Outcome = TEXT("MissingMesh");
+		break;
+	case EAutoFBIKResult::UnknownSkeletonType:
+		Report.Outcome = TEXT("UnknownSkeletonType");
+		break;
+	case EAutoFBIKResult::MissingChains:
+		Report.Outcome = TEXT("MissingChains");
+		break;
+	case EAutoFBIKResult::MissingPelvisBone:
+		Report.Outcome = TEXT("MissingPelvisBone");
+		break;
+	}
+	Report.bSuccess = Results.Outcome == EAutoFBIKResult::AllOk;
+	return Report;
+}
+
+FIKRigCharacterizationReport UIKRigController::GetCharacterizationReport() const
+{
+	FIKRigCharacterizationReport Report;
+	if (!GetSkeletalMesh())
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot characterize the skeleton. The IK Rig has no skeletal mesh.");
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetCharacterizationReport: The IK Rig has no skeletal mesh."));
+		return Report;
+	}
+
+	FAutoCharacterizeResults Results;
+	AutoGenerateRetargetDefinition(Results);
+
+	Report.bUsedTemplate = Results.bUsedTemplate;
+	Report.BestTemplateName = Results.BestTemplateName;
+	Report.NumMatchingBones = Results.BestNumMatchingBones;
+	Report.TemplateScore = Results.BestPercentageOfTemplateScore;
+	Report.MissingBones = Results.MissingBones;
+	Report.BonesWithMissingParent = Results.BonesWithMissingParent;
+	Report.ExpandedChains = Results.ExpandedChains;
+	Report.RetargetDefinition = Results.AutoRetargetDefinition.RetargetDefinition;
+	return Report;
+}
+
 const FAutoCharacterizer& UIKRigController::GetAutoCharacterizer() const
 {
 	return *AutoCharacterizer.Get();
@@ -538,6 +702,8 @@ const FAutoCharacterizer& UIKRigController::GetAutoCharacterizer() const
 
 void UIKRigController::SortRetargetChains() const
 {
+	FScopedTransaction Transaction(LOCTEXT("SortRetargetChains_Label", "Sort Retarget Chains"));
+	Asset->Modify();
 	Asset->RetargetDefinition.BoneChains.Sort([this](const FBoneChain& A, const FBoneChain& B)
 	{
 		const int32 IndexA = Asset->Skeleton.GetBoneIndexFromName(A.StartBone.BoneName);
@@ -549,6 +715,97 @@ void UIKRigController::SortRetargetChains() const
 		}
 		return IndexA < IndexB;
 	});
+}
+
+void UIKRigController::MoveRetargetChain(const FName ChainName, const int32 NewIndex) const
+{
+	TArray<FBoneChain>& Chains = Asset->RetargetDefinition.BoneChains;
+	const int32 OldIndex = Chains.IndexOfByPredicate([ChainName](const FBoneChain& Chain)
+	{
+		return Chain.ChainName == ChainName;
+	});
+
+	if (OldIndex == INDEX_NONE)
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot move retarget chain. Chain does not exist: %ls.", *ChainName.ToString());
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("MoveRetargetChain: Chain does not exist: %s."), *ChainName.ToString()));
+		return;
+	}
+
+	if (!Chains.IsValidIndex(NewIndex))
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot move retarget chain %ls. %d is not a position in the list of %d chains.", *ChainName.ToString(), NewIndex, Chains.Num());
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("MoveRetargetChain: %d is not a position in the list of %d chains."), NewIndex, Chains.Num()));
+		return;
+	}
+
+	if (OldIndex == NewIndex)
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("MoveRetargetChain_Label", "Move Retarget Chain"));
+	Asset->Modify();
+	const FBoneChain ChainToMove = Chains[OldIndex];
+	Chains.RemoveAt(OldIndex);
+	Chains.Insert(ChainToMove, NewIndex);
+}
+
+FName UIKRigController::MirrorRetargetChain(const FName ChainName) const
+{
+	auto Refuse = [](const FString& Reason)
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot mirror retarget chain. %ls", *Reason);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("MirrorRetargetChain: %s"), *Reason));
+		return NAME_None;
+	};
+
+	// copy the chain, because adding the mirrored one can move the chains in memory
+	const FBoneChain* ChainToMirror = Asset->RetargetDefinition.BoneChains.FindByPredicate([ChainName](const FBoneChain& Chain)
+	{
+		return Chain.ChainName == ChainName;
+	});
+	if (!ChainToMirror)
+	{
+		return Refuse(FString::Printf(TEXT("Chain does not exist: %s."), *ChainName.ToString()));
+	}
+	const FBoneChain Chain = *ChainToMirror;
+
+	const FIKRigSkeleton& IKRigSkeleton = Asset->Skeleton;
+	TArray<int32> BonesInChainIndices;
+	if (!IKRigSkeleton.ValidateChainAndGetBones(Chain, BonesInChainIndices))
+	{
+		return Refuse(FString::Printf(TEXT("Chain %s is not valid: its end bone must be the start bone or a child of it."), *ChainName.ToString()));
+	}
+
+	// chains in the center of the skeleton have no other side to be mirrored to
+	const FRetargetChainAnalyzer ChainAnalyzer;
+	if (ChainAnalyzer.GetSideOfChain(BonesInChainIndices, IKRigSkeleton) == EChainSide::Center)
+	{
+		return Refuse(FString::Printf(TEXT("Chain %s is in the center of the skeleton."), *ChainName.ToString()));
+	}
+
+	TArray<int32> MirroredIndices;
+	if (!IKRigSkeleton.GetMirroredBoneIndices(BonesInChainIndices, MirroredIndices))
+	{
+		return Refuse(FString::Printf(TEXT("Chain %s has bones with no mirrored equivalent."), *ChainName.ToString()));
+	}
+
+	FBoneChain MirroredChain = Chain;
+	MirroredChain.ChainName = UMirrorDataTable::GetSettingsMirrorName(Chain.ChainName);
+	MirroredChain.StartBone = IKRigSkeleton.BoneNames[MirroredIndices[0]];
+	MirroredChain.EndBone = IKRigSkeleton.BoneNames[MirroredIndices.Last()];
+	MirroredChain.IKGoalName = GetGoalNameForBone(MirroredChain.EndBone.BoneName);
+
+	// the new chain is added without touching the solvers: connecting its goal to a solver is the caller's choice (ConnectGoalToSolver), because a solver
+	// that holds one goal would lose the goal it has, and the mirrored goal may need a solver of its own
+	const FName NewChainName = AddRetargetChainInternal(MirroredChain);
+	if (!GetRetargetChainByName(NewChainName))
+	{
+		return Refuse(FString::Printf(TEXT("Could not add a mirrored copy of chain %s."), *ChainName.ToString()));
+	}
+
+	return NewChainName;
 }
 
 FName UIKRigController::GetUniqueRetargetChainName(FName NameToMakeUnique) const
@@ -730,6 +987,55 @@ bool UIKRigController::IsSkeletalMeshCompatible(USkeletalMesh* SkeletalMeshToChe
 {
 	const FIKRigInputSkeleton InputSkeleton = FIKRigInputSkeleton(SkeletalMeshToCheck);
 	return FIKRigProcessor::IsIKRigCompatibleWithSkeleton(Asset, InputSkeleton, nullptr);
+}
+
+FIKRigValidationReport UIKRigController::ValidateIKRig(USkeletalMesh* InSkeletalMesh) const
+{
+	FIKRigValidationReport Report;
+	Report.SkeletalMesh = InSkeletalMesh ? InSkeletalMesh : GetSkeletalMesh();
+
+	// the checks that only read the asset come first, so they are reported even when the IK Rig cannot be set up
+	if (!Report.SkeletalMesh)
+	{
+		Report.Errors.Add(FString::Printf(TEXT("IK Rig, '%s' has no skeletal mesh to run on. Set one with SetSkeletalMesh() or pass one in."), *Asset->GetName()));
+	}
+
+	// a solver whose type no longer exists is an empty entry, and setting up a processor reads every solver before it gets to skipping those
+	// (IsIKRigCompatibleWithSkeleton), which would assert, so report them instead
+	const TArray<FInstancedStruct>& Solvers = Asset->GetSolverStructs();
+	for (int32 SolverIndex = 0; SolverIndex < Solvers.Num(); ++SolverIndex)
+	{
+		if (!Solvers[SolverIndex].GetPtr<FIKRigSolverBase>())
+		{
+			Report.Errors.Add(FString::Printf(TEXT("IK Rig, '%s' has a solver of a type that no longer exists at index %d. Remove it with RemoveSolver()."), *Asset->GetName(), SolverIndex));
+		}
+	}
+
+	// the IK Rig runs without a retarget root, but a retargeter that uses its chains needs one to retarget the pelvis
+	if (!Asset->RetargetDefinition.BoneChains.IsEmpty() && GetRetargetRoot() == NAME_None)
+	{
+		Report.Warnings.Add(FString::Printf(TEXT("IK Rig, '%s' has retarget chains but no retarget root, so a retargeter that uses it cannot retarget the pelvis. Set one with SetRetargetRoot()."), *Asset->GetName()));
+	}
+
+	if (!Report.Errors.IsEmpty())
+	{
+		return Report;
+	}
+
+	// set up a processor the way the editor and the animation nodes do. It keeps what it logs, and its log has no target here, so nothing is shown.
+	FIKRigProcessor Processor;
+	Processor.Initialize(Asset, Report.SkeletalMesh.Get(), FIKRigGoalContainer());
+	for (const FText& Error : Processor.Log.GetErrors())
+	{
+		Report.Errors.Add(Error.ToString());
+	}
+	for (const FText& Warning : Processor.Log.GetWarnings())
+	{
+		Report.Warnings.Add(Warning.ToString());
+	}
+
+	Report.bIsValid = Processor.IsInitialized() && Report.Errors.IsEmpty();
+	return Report;
 }
 
 USkeletalMesh* UIKRigController::GetSkeletalMesh() const
@@ -1033,7 +1339,50 @@ FString UIKRigController::GetSolverUniqueName(int32 SolverIndex) const
 	}
 
 	return FString::FromInt(SolverIndex+1) + " - " + Solver->GetNiceName().ToString();
-		
+
+}
+
+TArray<FString> UIKRigController::GetSolverTypes() const
+{
+	// the same types the editor offers when adding a solver: native structs derived from the solver base
+	TArray<FString> SolverTypes;
+	for (TObjectIterator<UScriptStruct> StructIt; StructIt; ++StructIt)
+	{
+		const UScriptStruct* Struct = *StructIt;
+		if (Struct == FIKRigSolverBase::StaticStruct() || !Struct->IsNative() || !Struct->IsChildOf(FIKRigSolverBase::StaticStruct()))
+		{
+			continue;
+		}
+		SolverTypes.Add(Struct->GetPathName());
+	}
+	SolverTypes.Sort();
+	return SolverTypes;
+}
+
+FString UIKRigController::GetSolverType(int32 SolverIndex) const
+{
+	const FInstancedStruct* Solver = GetSolverStructAtIndex(SolverIndex);
+	if (!Solver || !Solver->GetScriptStruct())
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot get the solver type. No solver at index %d.", SolverIndex);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetSolverType: Solver does not exist at index %d."), SolverIndex));
+		return FString();
+	}
+
+	return Solver->GetScriptStruct()->GetPathName();
+}
+
+FString UIKRigController::GetSolverName(int32 SolverIndex) const
+{
+	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	if (!Solver)
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot get the solver name. No solver at index %d.", SolverIndex);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetSolverName: Solver does not exist at index %d."), SolverIndex));
+		return FString();
+	}
+
+	return Solver->GetNiceName().ToString();
 }
 
 int32 UIKRigController::GetNumSolvers() const
@@ -1410,21 +1759,56 @@ bool UIKRigController::DoesSolverHaveCustomGoalSettings(const FName GoalName, in
 	return Solver->GetGoalSettings(GoalName) != nullptr;
 }
 
+TArray<FName> UIKRigController::GetGoalsWithSettings(int32 SolverIndex) const
+{
+	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
+	if (!Solver)
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot list goals with settings. No solver at index %d.", SolverIndex);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetGoalsWithSettings: Solver does not exist at index %d."), SolverIndex));
+		return TArray<FName>();
+	}
+
+	TArray<FName> GoalsWithSettings;
+	if (!Solver->UsesCustomGoalSettings())
+	{
+		return GoalsWithSettings; // this solver keeps no settings per goal
+	}
+
+	for (const UIKRigEffectorGoal* Goal : Asset->Goals)
+	{
+		if (Goal && Solver->GetGoalSettings(Goal->GoalName))
+		{
+			GoalsWithSettings.Add(Goal->GoalName);
+		}
+	}
+	return GoalsWithSettings;
+}
+
 FTransform UIKRigController::GetGoalCurrentTransform(const FName GoalName) const
 {
 	if(const UIKRigEffectorGoal* Goal = GetGoal(GoalName))
 	{
 		return Goal->CurrentTransform;
 	}
-	
-	return FTransform::Identity; // no goal with that name
+
+	// no goal with that name
+	UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetGoalCurrentTransform: Goal does not exist: %s."), *GoalName.ToString()));
+	return FTransform::Identity;
 }
 
 void UIKRigController::SetGoalCurrentTransform(const FName GoalName, const FTransform& Transform) const
 {
 	UIKRigEffectorGoal* Goal = GetGoal(GoalName);
-	check(Goal);
+	if (!Goal)
+	{
+		// this used to be a check() that took the editor down, so a script is told as well
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot set the goal transform. Goal does not exist: %ls.", *GoalName.ToString());
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetGoalCurrentTransform: Goal does not exist: %s."), *GoalName.ToString()));
+		return;
+	}
 
+	Goal->Modify();
 	Goal->CurrentTransform = Transform;
 }
 
