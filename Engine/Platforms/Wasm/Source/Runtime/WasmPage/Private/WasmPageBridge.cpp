@@ -21,6 +21,8 @@
 
 #if PLATFORM_WASM
 #include "RHIFeatureLevel.h"
+#include "RHIShaderPlatform.h"
+#include "RenderUtils.h"
 #include "WasmSkyRecapture.h"
 #include "WebGPUPipelinePrewarm.h"
 #include <emscripten/em_asm.h>
@@ -421,6 +423,17 @@ namespace UE::WasmPage
 #if PLATFORM_WASM && !UE_BUILD_SHIPPING
 			emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
 				[](void*) { WasmPage_InstallExec(double(UPTRINT(GExecBuffer)), double(UPTRINT(&GExecFull)), ExecBufferSize); }, nullptr);
+			// Testers share tabs and screenshots: the renderer in the tab title says which build and tier they ran
+			const char* Renderer = GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5 ? "desktop SM5"
+				: IsMobileDeferredShadingEnabled(GMaxRHIShaderPlatform) ? "mobile deferred" : "mobile forward";
+			MAIN_THREAD_ASYNC_EM_ASM({
+				if (typeof document !== "undefined")
+				{
+					var Title = document.title;
+					var Open = Title.lastIndexOf(" (");
+					document.title = (Open >= 0 && Title.endsWith(")") ? Title.substring(0, Open) : Title) + " (" + UTF8ToString($0) + ")";
+				}
+			}, Renderer);
 #endif
 		});
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddStatic(&OnPostLoadMap);
