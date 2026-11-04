@@ -10,6 +10,10 @@
 // loading asynchronously and no hold. A game that has more to do before the player sees it holds the ready signal:
 //   FWasmPageBridge::HoldReady(TEXT("MyIntro"));  ...  FWasmPageBridge::ReleaseReady(TEXT("MyIntro"));
 // or turns the rule off (web.ReadyRule 0) and calls FWasmPageBridge::MarkReady() itself.
+// The pipeline hold (web.ReadyHoldPipelines, default 0; 1 turns it on): with the ready signal the engine announces a hold ('ue-hold' {capMs},
+// "UE_RUN HOLD <ms>") and the page keeps its cover up until 'ue-settled' {heldMs, reason} ("UE_RUN SETTLED <ms> settled|cap"):
+// web.ReadyFrames frames in a row in which the web RHI skipped no draw for a compiling pipeline, no draw waits for one and the
+// startup map's sky light recapture is done, or web.ReadyHoldMaxSeconds (5 s desktop tier, 2.5 s mobile tier).
 
 #pragma once
 
@@ -34,6 +38,12 @@ public:
 
 	/** Dispatches 'ue-exit' {code}: the page shows its end card (code 0) or an error card. The bridge sends it at engine exit. */
 	static void DispatchExit(int32 Code);
+
+	/** Dispatches 'ue-hold' {capMs}: after the ready signal the page keeps its cover up until 'ue-settled', at most capMs (plus 1 s). */
+	static void DispatchHold(int32 MaxMs);
+
+	/** Dispatches 'ue-settled' {heldMs, reason}: the pipeline hold ended. Reason ("settled" or "cap") must be a string literal. */
+	static void DispatchSettled(int32 HeldMs, const char* Reason);
 
 	/** Dispatches a page event with detail {fraction}. EventName must be a string literal. */
 	static void DispatchProgress(const char* EventName, double Fraction);

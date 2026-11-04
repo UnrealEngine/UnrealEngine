@@ -320,6 +320,7 @@ async function swKilled() {
       const failure = classifyLine(t);
       if (failure) failKind(failure, t);
       // The ready line (wasm-play.js): 'UE_RUN READY' from the engine's page bridge; the older names for one release
+      if (t.includes('UE_RUN HOLD') || t.includes('UE_RUN SETTLED')) pipelineHold.line(t);   // the pipeline hold (wasm-play.js)
       if (t.includes('UE_RUN READY') || t.includes('LOADING_READY'))
       {
         mark('ready_line');

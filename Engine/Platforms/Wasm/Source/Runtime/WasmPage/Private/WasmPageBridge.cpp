@@ -20,6 +20,9 @@
 #include <stdio.h>
 
 #if PLATFORM_WASM
+#include "RHIFeatureLevel.h"
+#include "WasmSkyRecapture.h"
+#include "WebGPUPipelinePrewarm.h"
 #include <emscripten/em_asm.h>
 #include <emscripten/em_js.h>
 #include <emscripten/html5.h>
@@ -138,9 +141,28 @@ namespace UE::WasmPage
 		TEXT("lifts on a settled picture, not on the first frame)."),
 		ECVF_Default);
 
+	static TAutoConsoleVariable<int32> CVarReadyHoldPipelines(
+		TEXT("web.ReadyHoldPipelines"), 0,
+		TEXT("1: after the ready signal, the page keeps its cover up until web.ReadyFrames frames in a row skipped no draw\n")
+		TEXT("for a compiling pipeline, no draw waits for one, and the startup map's sky light recapture is done (or until\n")
+		TEXT("web.ReadyHoldMaxSeconds). The draws the web RHI skips while their pipeline compiles (r.WebGPU.AsyncPipelines) are then\n")
+		TEXT("not seen. 0 (default): the cover lifts at the ready signal. Off by default: on a fast connection it showed Lyra's START\n")
+		TEXT("1.0-2.7 s earlier, but at 50 Mbit/s the hold always reached its cap and START came 1.6-2.4 s later"),
+		ECVF_Default);
+
+	static TAutoConsoleVariable<float> CVarReadyHoldMaxSeconds(
+		TEXT("web.ReadyHoldMaxSeconds"), -1.0f,
+		TEXT("The longest web.ReadyHoldPipelines keeps the cover up after the ready signal, in seconds. Negative (default): 5 on the\n")
+		TEXT("desktop tier, 2.5 on the mobile tier (Lyra's front end settled by 4.6 s and 2.1 s after ready on an L4)"),
+		ECVF_Default);
+
 	struct FState
 	{
 		bool bReady = false;
+		bool bHolding = false;
+		int32 HoldQuietFrames = 0;
+		int32 HoldLastSkipped = 0;
+		double HoldMaxSeconds = 0.0;
 		bool bLevelLoaded = false;
 		bool bFirstFrameSent = false;
 		int32 FramesSinceLevel = 0;
@@ -181,6 +203,42 @@ namespace UE::WasmPage
 		}
 	}
 
+	static void EndHold(FState& S, const char* Reason)
+	{
+		S.bHolding = false;
+		const int32 HeldMs = int32((FPlatformTime::Seconds() - S.ReadyAtSeconds) * 1000.0);
+		BootMarker("settled");
+		printf("UE_RUN SETTLED %d %s\n", HeldMs, Reason);
+		fflush(stdout);
+		FWasmPageBridge::DispatchSettled(HeldMs, Reason);
+	}
+
+	/** Game thread, each frame after the ready signal: ends the pipeline hold once web.ReadyFrames frames in a row were quiet */
+	static void TickHold(FState& S)
+	{
+		if (!S.bHolding)
+		{
+			return;
+		}
+#if PLATFORM_WASM
+		// The skipped count is the RHI's running total, so a frame that skipped a draw shows as a change since the last frame
+		const int32 Skipped = WebGPUDrawsSkippedPending();
+		const bool bQuiet = Skipped == S.HoldLastSkipped && WebGPUWantedRenderPipelines() == 0 && !SkyRecapture::IsPending();
+		S.HoldLastSkipped = Skipped;
+		S.HoldQuietFrames = bQuiet ? S.HoldQuietFrames + 1 : 0;
+#else
+		S.HoldQuietFrames = MAX_int32;
+#endif
+		if (S.HoldQuietFrames >= FMath::Max(1, CVarReadyFrames.GetValueOnGameThread()))
+		{
+			EndHold(S, "settled");
+		}
+		else if (FPlatformTime::Seconds() - S.ReadyAtSeconds >= S.HoldMaxSeconds)
+		{
+			EndHold(S, "cap");
+		}
+	}
+
 #if PLATFORM_WASM && !UE_BUILD_SHIPPING
 	/** Game thread, end of frame: runs the command window.ueExec handed over (one per frame; the page refills every 50 ms) */
 	static void PollExec()
@@ -206,6 +264,7 @@ namespace UE::WasmPage
 		FState& S = State();
 		if (S.bReady)
 		{
+			TickHold(S);
 			const double ExitAfter = ExitAfterReadySeconds();
 			if (ExitAfter >= 0.0 && !S.bExitRequested && FPlatformTime::Seconds() - S.ReadyAtSeconds >= ExitAfter)
 			{
@@ -385,6 +444,24 @@ void FWasmPageBridge::MarkReady()
 	S.bReady = true;
 	S.ReadyAtSeconds = FPlatformTime::Seconds();
 	UE::WasmPage::BootMarker("ready");
+	// The hold goes out before the ready signal: the page decides at ready whether to wait (wasm-play.js pipelineHold)
+	if (UE::WasmPage::CVarReadyHoldPipelines.GetValueOnGameThread() != 0)
+	{
+		const float MaxSeconds = UE::WasmPage::CVarReadyHoldMaxSeconds.GetValueOnGameThread();
+		S.HoldMaxSeconds = MaxSeconds >= 0.0f ? MaxSeconds : (GMaxRHIFeatureLevel <= ERHIFeatureLevel::ES3_1 ? 2.5 : 5.0);
+		if (S.HoldMaxSeconds > 0.0)
+		{
+			S.bHolding = true;
+			S.HoldQuietFrames = 0;
+#if PLATFORM_WASM
+			S.HoldLastSkipped = WebGPUDrawsSkippedPending();
+#endif
+			const int32 MaxMs = int32(S.HoldMaxSeconds * 1000.0);
+			printf("UE_RUN HOLD %d\n", MaxMs);
+			fflush(stdout);
+			DispatchHold(MaxMs);
+		}
+	}
 	// The console line first: a page whose build prints lifts its cover on the line (wasm-play.js), which comes after the
 	// frame's own output
 	printf("UE_RUN READY\n");
@@ -426,6 +503,24 @@ void FWasmPageBridge::DispatchExit(int32 Code)
 	MAIN_THREAD_ASYNC_EM_ASM({
 		if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new CustomEvent('ue-exit', { detail: { code: $0, done: !!$1 } }));
 	}, Code, bDoneLogged);
+#endif
+}
+
+void FWasmPageBridge::DispatchHold(int32 MaxMs)
+{
+#if PLATFORM_WASM
+	MAIN_THREAD_ASYNC_EM_ASM({
+		if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new CustomEvent('ue-hold', { detail: { capMs: $0 } }));
+	}, MaxMs);
+#endif
+}
+
+void FWasmPageBridge::DispatchSettled(int32 HeldMs, const char* Reason)
+{
+#if PLATFORM_WASM
+	MAIN_THREAD_ASYNC_EM_ASM({
+		if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new CustomEvent('ue-settled', { detail: { heldMs: $0, reason: UTF8ToString($1) } }));
+	}, HeldMs, Reason);
 #endif
 }
 

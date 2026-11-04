@@ -21,6 +21,9 @@
 <meta name="ue-query-args" content="safe">
 <meta name="ue-max-dpr" content="1">
 <meta name="ue-start" content="auto">
+<!-- The pipeline hold (wasm-play.js): engine (the default: after ready, the cover stays up while the engine holds for pipelines
+     still compiling, when it announces a hold) or off (lift at ready); ?hold= overrides it -->
+<meta name="ue-pipeline-hold" content="engine">
 <meta name="ue-hint" content="">
 <meta name="ue-gpucheck" content="0">
 <!-- Compatibility policy (wasm-compat.js): warnings below these, required texture features, phones and tablets (warn|block|
@@ -74,6 +77,10 @@ canvas{width:100%;height:100%;display:block;outline:none}
 #cover{position:fixed;inset:0;z-index:5;overflow:hidden;container-type:size;background:var(--cover-bottom);transition:opacity .5s}
 #cover.lifting{opacity:0;pointer-events:none}
 #cover[hidden]{display:none}
+/* While the opaque cover is up the canvas under it is not drawn: a game canvas the browser composites under an opaque layer
+   ran the game at about half its frame rate after ready, so the engine's pipeline hold reached its cap. It shows again as
+   the cover starts to fade (lifting) and while ue-start=click waits (pointer lock wants a visible canvas) */
+body:has(#cover:not([hidden]):not(.lifting):not(.click)) canvas{visibility:hidden}
 #cover.click{cursor:pointer}
 #shell{position:absolute;inset:0}
 #shell:empty{display:none}

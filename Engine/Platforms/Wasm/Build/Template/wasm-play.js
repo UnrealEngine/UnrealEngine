@@ -259,7 +259,54 @@ function siteStarted(tau) {
   // A build that never sends the ready signal still gets the page back after two minutes
   setTimeout(gameReady, 120000);
 }
-// The game is ready: the last line, then the cover lifts (at once, or on the player's click with ue-start=click)
+// The pipeline hold (web.ReadyHoldPipelines, WasmPageBridge.cpp): the engine can keep the cover up after the ready signal while draws
+// are still skipped for pipelines that compile (r.WebGPU.AsyncPipelines). It announces the hold with 'UE_RUN HOLD <cap ms>'
+// before 'UE_RUN READY' and ends it with 'UE_RUN SETTLED <held ms> <settled|cap>' (main-thread lines, as the ready line; a
+// build whose log does not reach the page sends the events 'ue-hold' {capMs} and 'ue-settled' {heldMs, reason}). The page
+// only waits when the engine announced a hold, and at most the engine's cap plus 1 s. The engine's game-thread log (the
+// 'Wasm pipelines: N draws skipped' reports) does not pass through Module.print, so the page cannot decide this itself.
+// <meta name="ue-pipeline-hold">: engine (follow the engine, the default) or off (lift at ready); ?hold= overrides it
+const pipelineHold = (() => {
+  const mode = String(query.get('hold') ?? pageMeta('ue-pipeline-hold', 'engine')).trim();
+  let capMs = null, settled = null, proceed = null, readyAt = 0, timer = 0;
+  function release(why) {
+    if (!proceed) return;
+    const next = proceed;
+    proceed = null;
+    clearTimeout(timer);
+    console.log(`PAGE HOLD released ${why} ${Math.round(performance.now() - readyAt)} ms after ready`);
+    next();
+  }
+  function announce(ms) {
+    if (proceed || readyAt) return;   // announced after ready: too late to hold
+    capMs = Math.max(0, Number(ms) || 0);
+  }
+  function settle(text) {
+    settled = text || 'settled';
+    release(settled);
+  }
+  window.addEventListener('ue-hold', (e) => announce(e.detail && e.detail.capMs));
+  window.addEventListener('ue-settled', (e) => settle(e.detail && e.detail.reason));
+  return {
+    // 'UE_RUN HOLD <cap ms>' and 'UE_RUN SETTLED <held ms> <reason>' (wasm-loader.js print)
+    line(t) {
+      const hold = /UE_RUN HOLD (\d+)/.exec(t);
+      if (hold) announce(hold[1]);
+      const done = /UE_RUN SETTLED (\d+) (\w+)/.exec(t);
+      if (done) settle(done[2]);
+    },
+    begin(next) {
+      readyAt = performance.now();
+      if (mode === 'off' || mode === '0' || capMs === null || capMs === 0 || settled) { next(); return; }
+      proceed = next;
+      console.log(`PAGE HOLD start: the engine holds up to ${capMs} ms`);
+      if (!harness) $('progress-text').textContent = T('Ready: preparing shaders...');
+      timer = setTimeout(() => release('page cap'), capMs + 1000);
+    },
+  };
+})();
+// The game is ready: the last line, then the cover lifts (at once, or on the player's click with ue-start=click), after the
+// engine's pipeline hold when it announced one
 function gameReady() {
   if (ready || failed) return;
   ready = true;
@@ -272,7 +319,12 @@ function gameReady() {
   shown = 1;
   $('bar').style.width = '100%';
   document.body.dataset.ready = '1';
+  pipelineHold.begin(readyProceed);
+}
+function readyProceed() {
+  if (failed || coverState === 'ended') return;   // a hold that ends after the game did must not hide the end card
   if (harness) { lifted = true; return; }
+  $('progress-text').textContent = T(startOnClick ? 'Ready: click to play' : 'Ready');
   if (startOnClick) {
     coverTo('click');
     cover.classList.add('click');
