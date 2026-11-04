@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModelContextProtocolServer.h"
-#include "ModelContextProtocolUE59.h" // UE 5.9
-#include "ModelContextProtocolJobs.h" // UE 5.9
 #include "IModelContextProtocolModule.h"
 #include "IModelContextProtocolResourceProvider.h"
 #include "IModelContextProtocolTool.h"
@@ -531,20 +529,7 @@ void FModelContextProtocolServer::Start(uint32 Port, const FString& UrlPath)
 	FHttpServerModule::Get().StartAllListeners();
 
 	// Acquire before tearing anything down. Stop() cancels every in-flight tool call and ends every session, so a running server must not be given up until the requested listener is active. Requesting a different port leaves the current listener alone, and requesting the same one hands back the listener already serving it.
-	UE::ModelContextProtocol::UE59::PinListenerBindAddress(Port); // UE 5.9: loopback only, whatever the ini's default
 	TSharedPtr<IHttpRouter> AcquiredRouter = FHttpServerModule::Get().GetHttpRouter(Port, /*bFailOnBindFailure=*/true);
-	// UE 5.9: with -ModelContextProtocolPort=auto, another process can take the probed port before the bind: try the next ones.
-	for (int32 Attempt = 0; !AcquiredRouter.IsValid() && Attempt < 16; ++Attempt)
-	{
-		const TOptional<uint32> NextPort = UE::ModelContextProtocol::UE59::NextAutoPort(Port);
-		if (!NextPort.IsSet())
-		{
-			break;
-		}
-		Port = NextPort.GetValue();
-		UE::ModelContextProtocol::UE59::PinListenerBindAddress(Port); // UE 5.9
-		AcquiredRouter = FHttpServerModule::Get().GetHttpRouter(Port, /*bFailOnBindFailure=*/true);
-	}
 	if (!AcquiredRouter.IsValid())
 	{
 		// A refused restart is a different outcome from a refused start, and the operator has to know which one they got: nothing is serving, or the old endpoint still is and clients aimed at the new port will find nothing.
@@ -599,14 +584,6 @@ void FModelContextProtocolServer::Start(uint32 Port, const FString& UrlPath)
 	UE_LOGF(LogModelContextProtocol, Log, "Starting MCP server on port %u at URL path '%ls' (override with -ModelContextProtocolPort=N).", ActivePort, *ActiveUrlPath);
 	UE_LOGF(LogModelContextProtocol, Warning, "Data transmitted via this plugin to your connected LLM service is Licensed Technology under the UE EULA. You are responsible for ensuring your LLM provider does not use it as training input. See Section 6(e) of the UE EULA for full terms.");
 
-	// UE 5.9: instance record; say when requests need the bearer token.
-	UE::ModelContextProtocol::UE59::WriteInstanceRecord(ActivePort, ActiveUrlPath);
-	if (UE::ModelContextProtocol::UE59::IsTokenRequired(ActivePort))
-	{
-		UE::ModelContextProtocol::UE59::GetOrCreateToken();
-		UE_LOGF(LogModelContextProtocol, Log, "MCP requests need 'Authorization: Bearer <token>'; the token is in '%ls'.", *UE::ModelContextProtocol::UE59::GetTokenFilePath());
-	}
-
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("ModelContextProtocolServer"), 0.0f, [this](float DeltaTime)
 	{
 		Tick(DeltaTime);
@@ -616,7 +593,6 @@ void FModelContextProtocolServer::Start(uint32 Port, const FString& UrlPath)
 
 void FModelContextProtocolServer::Stop()
 {
-	UE::ModelContextProtocol::UE59::CancelAllJobs(); // UE 5.9: no job, wait or tool reference outlives the server
 	if (bStopping)
 	{
 		return;
@@ -664,10 +640,6 @@ void FModelContextProtocolServer::Stop()
 	DeleteMcpRoute.Reset();
 	OptionsMcpRoute.Reset();
 	HttpRouter.Reset();
-	if (ActivePort != 0)
-	{
-		UE::ModelContextProtocol::UE59::RemoveInstanceRecord(ActivePort); // UE 5.9
-	}
 	ActivePort = 0;
 	ActiveUrlPath.Reset();
 
@@ -801,10 +773,6 @@ bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& R
 
 	// The wrapped callback is what travels onward, so the SSE stream-opening write that ProcessJsonRpcCall reaches carries the CORS headers too.
 	const FHttpResultCallback CorsOnComplete = UE::ModelContextProtocol::Private::MakeCorsResultCallback(OnComplete, AllowedOrigin);
-	if (!UE::ModelContextProtocol::UE59::AuthorizeRequest(ActivePort, Request, CorsOnComplete)) // UE 5.9
-	{
-		return true;
-	}
 
 	TSharedPtr<FJsonObject> RequestBodyObject;
 	const UE::ModelContextProtocol::EJsonValidationResult ValidationResult = UE::ModelContextProtocol::Private::ParseJsonRequestBody(Request.Body, RequestBodyObject);
@@ -1255,12 +1223,6 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	if (!Tool.IsValid())
 	{
 		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, FString::Printf(TEXT("Unknown tool: %s"), *ToolName));
-		return true;
-	}
-	// UE 5.9: read-only mode refuses every tool whose annotations are not readOnlyHint=true, at dispatch.
-	if (const TOptional<FString> ReadOnlyRefusal = UE::ModelContextProtocol::UE59::GetReadOnlyRefusal(*Tool))
-	{
-		UE::ModelContextProtocol::Private::CompleteWithResult(OnComplete, RequestId, TSharedPtr<FJsonValue>(MakeShared<FJsonValueObject>(UE::ModelContextProtocol::MakeErrorResult(ReadOnlyRefusal.GetValue()).JsonObject)), Version, TEXT("tools/call"), Session.IsValid() ? &Session->ID : nullptr);
 		return true;
 	}
 
@@ -1738,10 +1700,6 @@ bool FModelContextProtocolServer::ProcessGetRequest(const FHttpServerRequest& Re
 	}
 
 	const FHttpResultCallback CorsOnComplete = UE::ModelContextProtocol::Private::MakeCorsResultCallback(OnComplete, AllowedOrigin);
-	if (!UE::ModelContextProtocol::UE59::AuthorizeRequest(ActivePort, Request, CorsOnComplete)) // UE 5.9
-	{
-		return true;
-	}
 	if (!ValidateRequestHeaders(Request, CorsOnComplete))
 	{
 		return true;
@@ -1786,10 +1744,6 @@ bool FModelContextProtocolServer::ProcessDeleteRequest(const FHttpServerRequest&
 	}
 
 	const FHttpResultCallback CorsOnComplete = UE::ModelContextProtocol::Private::MakeCorsResultCallback(OnComplete, AllowedOrigin);
-	if (!UE::ModelContextProtocol::UE59::AuthorizeRequest(ActivePort, Request, CorsOnComplete)) // UE 5.9
-	{
-		return true;
-	}
 	if (!ValidateRequestHeaders(Request, CorsOnComplete))
 	{
 		return true;
