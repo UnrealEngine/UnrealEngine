@@ -399,7 +399,9 @@ namespace UE::NavDrivablePath::Test
 	bool IsPathInsideMesh(const FTestNavMesh& Mesh, const FArcPath& Path, const double InSampleStepInCells, const double Tolerance)
 	{
 		const double Length = Path.GetLength();
-		const int32 NumSamples = FMath::Max(1, FMath::CeilToInt32(Length / InSampleStepInCells));
+		// Spelled out instead of FMath::Max so static analysis sees that the divisor below is at least 1.
+		const int32 NumSteps = FMath::CeilToInt32(Length / InSampleStepInCells);
+		const int32 NumSamples = NumSteps > 0 ? NumSteps : 1;
 		for (int32 Sample = 0; Sample <= NumSamples; ++Sample)
 		{
 			const FVector2D Location = Path.GetDirectedLocationAtDistance(Length * Sample / NumSamples).Location;
