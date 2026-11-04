@@ -264,6 +264,127 @@ struct FSoundWaveBakedAnalysis
 	TArray<FSoundWaveBakedEnvelopePoint> Envelope;
 };
 
+/** How UAudioAnalysisSubsystem::AnalyzeSoundWaveDifference compares two sounds. */
+USTRUCT(meta = (PythonType))
+struct FAudioDifferenceSettings
+{
+	GENERATED_BODY()
+
+	/**
+	 * dBFS level a sample's difference must reach to count, for the difference regions. The default sits just above one
+	 * 16-bit step (-90.3 dBFS), so rounding to 16 bits doesn't count.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	float ThresholdDb = -90.f;
+
+	/** Shifts Other by the offset, within MaxAlignmentSeconds either way, that best matches Reference before comparing. */
+	UPROPERTY(meta = (PythonReadWrite))
+	bool bAlign = false;
+
+	/** Largest shift bAlign tries, more than 0 and at most 1. */
+	UPROPERTY(meta = (PythonReadWrite))
+	float MaxAlignmentSeconds = 0.1f;
+};
+
+/** A stretch of time where the difference reaches FAudioDifferenceSettings::ThresholdDb. Differences less than 10 ms apart are one region. */
+USTRUCT(meta = (PythonType))
+struct FAudioDifferenceRegion
+{
+	GENERATED_BODY()
+
+	/** On Reference's timeline: the first differing frame. Negative where an aligned Other starts before Reference. */
+	UPROPERTY(meta = (PythonReadOnly))
+	float StartSeconds = 0.f;
+
+	/** On Reference's timeline: the end of the last differing frame. */
+	UPROPERTY(meta = (PythonReadOnly))
+	float EndSeconds = 0.f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float MaxDifferenceDb = MIN_VOLUME_DECIBELS;
+};
+
+/** The difference in one channel. */
+USTRUCT(meta = (PythonType))
+struct FAudioChannelDifference
+{
+	GENERATED_BODY()
+
+	/** Speaker position, as in FAudioChannelAnalysis::ChannelName. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FName ChannelName;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float MaxDifferenceDb = MIN_VOLUME_DECIBELS;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float ResidualRmsDb = MIN_VOLUME_DECIBELS;
+
+	/** In time order. Empty if no difference in this channel reaches the threshold. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FAudioDifferenceRegion> DifferenceRegions;
+};
+
+/**
+ * Null test of two sounds: Other minus Reference, sample by sample, after any alignment. Where one sound has no frame for
+ * the other's, it counts as silence, so a longer tail is a difference. dB values are dBFS; a difference of digital
+ * silence holds FloorDb.
+ */
+USTRUCT(meta = (PythonType))
+struct FAudioDifferenceReport
+{
+	GENERATED_BODY()
+
+	static constexpr float FloorDb = MIN_VOLUME_DECIBELS;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<USoundWave> Reference;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<USoundWave> Other;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 SampleRate = 0;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 NumChannels = 0;
+
+	/** True if both have the same number of frames and every sample is equal, with no alignment offset. */
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bBitIdentical = false;
+
+	/** Frames Other starts later than Reference: Other's frame N + AlignmentOffsetFrames is compared with Reference's frame N. 0 unless FAudioDifferenceSettings::bAlign. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 AlignmentOffsetFrames = 0;
+
+	/** Other's frames minus Reference's. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 LengthDifferenceFrames = 0;
+
+	/** Frames from the earlier start of the two to the later end, after alignment. */
+	UPROPERTY(meta = (PythonReadOnly))
+	int32 NumFramesCompared = 0;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float MaxDifferenceDb = FloorDb;
+
+	/** RMS of the difference over every sample of every channel. */
+	UPROPERTY(meta = (PythonReadOnly))
+	float ResidualRmsDb = FloorDb;
+
+	/** Energy of the difference relative to Reference's. -FloorDb when Reference is silent and the difference isn't. */
+	UPROPERTY(meta = (PythonReadOnly))
+	float ResidualRelativeDb = FloorDb;
+
+	/** Where any channel's difference reaches the threshold, in time order. Empty if none does. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FAudioDifferenceRegion> DifferenceRegions;
+
+	/** One entry per channel, in the sounds' channel order. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FAudioChannelDifference> Channels;
+};
+
 /** Completes with one report per input sound, in input order. */
 UCLASS(MinimalAPI)
 class UAudioAnalysisReportsResult : public UAsyncFunctionResult
@@ -278,4 +399,20 @@ public:
 
 	UPROPERTY(meta = (PythonReadOnly))
 	TArray<FAudioAnalysisReport> Value;
+};
+
+/** Completes with the difference report. */
+UCLASS(MinimalAPI)
+class UAudioDifferenceResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	bool SetValue(FAudioDifferenceReport&& InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+
+	UPROPERTY(meta = (PythonReadOnly))
+	FAudioDifferenceReport Value;
 };

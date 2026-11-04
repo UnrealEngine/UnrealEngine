@@ -3,15 +3,20 @@
 #include "AudioAnalysisMeasurements.h"
 
 #include "Algo/Sort.h"
+#include "Algo/Transform.h"
 #include "AudioAnalysisTypes.h"
 #include "AudioMixer.h"
 #include "AudioMixerChannel.h"
+#include "DSP/AlignedBuffer.h"
 #include "DSP/AudioChannelUtils.h"
+#include "DSP/BlockCorrelator.h"
 #include "DSP/Dsp.h"
 #include "DSP/EnvelopeFollower.h"
+#include "DSP/FFTAlgorithm.h"
 #include "DSP/LoudnessAnalyzer.h"
 #include "DSP/WavFormatUtils.h"
 #include "LKFSNRTFactory.h"
+#include "Misc/Optional.h"
 #include "OnsetNRTFactory.h"
 
 namespace Audio::AnalysisSubsystem
@@ -40,26 +45,31 @@ namespace Audio::AnalysisSubsystem
 		constexpr double ConstantVariance = 1e-15;
 
 		// Clamped rather than floored in linear terms, so silence reads exactly FloorDb.
-		float AmplitudeToDb(double Amplitude)
+		static float AmplitudeToDb(double Amplitude)
 		{
 			return Amplitude > 0.0 ? FMath::Clamp(Audio::ConvertToDecibels(static_cast<float>(Amplitude), 0.f), FloorDb, CeilingDb) : FloorDb;
 		}
 
-		float PowerToDb(double Power)
+		static float PowerToDb(double Power)
 		{
 			return Power > 0.0 ? AmplitudeToDb(FMath::Sqrt(Power)) : FloorDb;
 		}
 
-		float LufsOrFloor(float Lufs)
+		static float LufsOrFloor(float Lufs)
 		{
 			return FMath::IsFinite(Lufs) ? FMath::Max(Lufs, FloorDb) : FloorDb;
+		}
+
+		static FName GetChannelName(TConstArrayView<EAudioMixerChannel::Type> Speakers, int32 Channel)
+		{
+			return Speakers.Num() == 1 ? FName(TEXT("Mono")) : EAudioMixerChannel::ToName(Speakers[Channel]);
 		}
 
 		// FMultichannelLoudnessAnalyzer weights a channel by the speaker the mixer's channel map has at its index, not by
 		// the sound's own layout, so a quad file's surround pair would be weighted as center and LFE. Returns the index
 		// that carries each channel's own speaker weight, for analyzing it in a wider buffer with silent gaps. Mono, stereo,
 		// 5.1 and 7.1 imports already line up, and get an empty array so they're analyzed exactly as the stored LUFS was.
-		TArray<int32> GetLoudnessSlots(TConstArrayView<EAudioMixerChannel::Type> Speakers)
+		static TArray<int32> GetLoudnessSlots(TConstArrayView<EAudioMixerChannel::Type> Speakers)
 		{
 			TArray<int32> Slots;
 			bool bIsIdentity = true;
@@ -317,7 +327,7 @@ namespace Audio::AnalysisSubsystem
 			const float SilenceThreshold;
 		};
 
-		float GetGatedLoudness(TConstArrayView<FLKFSNRTResults> Blocks, const FLKFSNRTAggregateStats* Stats)
+		static float GetGatedLoudness(TConstArrayView<FLKFSNRTResults> Blocks, const FLKFSNRTAggregateStats* Stats)
 		{
 			if (Blocks.IsEmpty() || !Stats || Stats->GatedLoudness < AbsoluteGateLufs)
 			{
@@ -328,7 +338,7 @@ namespace Audio::AnalysisSubsystem
 
 		// Short-term values whose window covers at least ShortTermSeconds of audio. Timestamps are block centers, so the
 		// blocks from the first up to one at Timestamp cover (Timestamp - FirstTimestamp) plus one block length.
-		TArray<float> GetFullShortTermLoudness(TConstArrayView<FLKFSNRTResults> Blocks, float ShortTermSeconds, float BlockSeconds)
+		static TArray<float> GetFullShortTermLoudness(TConstArrayView<FLKFSNRTResults> Blocks, float ShortTermSeconds, float BlockSeconds)
 		{
 			constexpr float TimestampTolerance = 1e-3f;
 			TArray<float> Values;
@@ -346,7 +356,7 @@ namespace Audio::AnalysisSubsystem
 			return Values;
 		}
 
-		float GetLoudnessRange(TArray<float> ShortTermLoudness)
+		static float GetLoudnessRange(TArray<float> ShortTermLoudness)
 		{
 			ShortTermLoudness.RemoveAll([](float Lufs)
 			{
@@ -381,7 +391,7 @@ namespace Audio::AnalysisSubsystem
 			return High - Low;
 		}
 
-		void FillLoudness(const FChunkMeasurements& Measurements, const FAudioAnalysisSettings& Settings, FAudioAnalysisReport& OutReport)
+		static void FillLoudness(const FChunkMeasurements& Measurements, const FAudioAnalysisSettings& Settings, FAudioAnalysisReport& OutReport)
 		{
 			const FLKFSNRTResult& Result = Measurements.LoudnessResult;
 			const TConstArrayView<FLKFSNRTResults> Blocks = Result.GetLoudnessArray();
@@ -416,7 +426,7 @@ namespace Audio::AnalysisSubsystem
 			}
 		}
 
-		void FillChannels(const FChunkMeasurements& Measurements, TConstArrayView<EAudioMixerChannel::Type> Speakers, FAudioAnalysisReport& OutReport)
+		static void FillChannels(const FChunkMeasurements& Measurements, TConstArrayView<EAudioMixerChannel::Type> Speakers, FAudioAnalysisReport& OutReport)
 		{
 			const int32 NumFrames = Measurements.NumFrames;
 			const int32 NumChannels = Measurements.NumChannels;
@@ -433,7 +443,7 @@ namespace Audio::AnalysisSubsystem
 				const int32 Slot = Measurements.GetLoudnessSlot(Channel);
 
 				FAudioChannelAnalysis& ChannelAnalysis = OutReport.Channels.AddDefaulted_GetRef();
-				ChannelAnalysis.ChannelName = NumChannels == 1 ? FName(TEXT("Mono")) : EAudioMixerChannel::ToName(Speakers[Channel]);
+				ChannelAnalysis.ChannelName = GetChannelName(Speakers, Channel);
 				ChannelAnalysis.IntegratedLoudnessLufs = GetGatedLoudness(LoudnessResult.GetChannelLoudnessArray(Slot), LoudnessResult.FindAggregateLoudnessStats(Slot));
 				ChannelAnalysis.SamplePeakDb = AmplitudeToDb(Stats.MaxAbs);
 				ChannelAnalysis.TruePeakDb = AmplitudeToDb(Stats.TruePeak);
@@ -457,14 +467,14 @@ namespace Audio::AnalysisSubsystem
 			OutReport.RmsDb = NumFrames > 0 ? AmplitudeToDb(FMath::Sqrt(SumOfAllSquares / (static_cast<double>(NumFrames) * NumChannels))) : FloorDb;
 		}
 
-		void FillSilence(const FChunkMeasurements& Measurements, float SampleRate, FAudioAnalysisReport& OutReport)
+		static void FillSilence(const FChunkMeasurements& Measurements, float SampleRate, FAudioAnalysisReport& OutReport)
 		{
 			OutReport.bIsSilent = (Measurements.FirstSoundFrame == INDEX_NONE);
 			OutReport.LeadingSilenceSeconds = OutReport.bIsSilent ? OutReport.DurationSeconds : Measurements.FirstSoundFrame / SampleRate;
 			OutReport.TrailingSilenceSeconds = OutReport.bIsSilent ? OutReport.DurationSeconds : (Measurements.NumFrames - 1 - Measurements.LastSoundFrame) / SampleRate;
 		}
 
-		void FillStereo(const FChunkMeasurements& Measurements, FAudioAnalysisReport& OutReport)
+		static void FillStereo(const FChunkMeasurements& Measurements, FAudioAnalysisReport& OutReport)
 		{
 			const int32 NumFrames = Measurements.NumFrames;
 			OutReport.ChannelCorrelation = 0.f;
@@ -494,7 +504,7 @@ namespace Audio::AnalysisSubsystem
 			}
 		}
 
-		void FillOnsets(const FChunkMeasurements& Measurements, FAudioAnalysisReport& OutReport)
+		static void FillOnsets(const FChunkMeasurements& Measurements, FAudioAnalysisReport& OutReport)
 		{
 			if (!Measurements.HasOnsets() || !Measurements.OnsetResult.ContainsChannel(0))
 			{
@@ -509,11 +519,210 @@ namespace Audio::AnalysisSubsystem
 				OutReport.OnsetStrengths.Add(Onset.Strength);
 			}
 		}
+
+		// Differences closer together than this are one region, so a difference signal's zero crossings don't split it.
+		constexpr double RegionMergeGapSeconds = 0.01;
+
+		// Collects the stretches of frames whose difference reaches Threshold.
+		class FDifferenceRegions
+		{
+		public:
+			FDifferenceRegions(float InThreshold, int32 InMergeGapFrames)
+				: Threshold(InThreshold)
+				, MergeGapFrames(InMergeGapFrames)
+			{
+			}
+
+			/** Frames must come in increasing order. A zero difference never counts, however low the threshold. */
+			void Add(int32 Frame, float AbsDifference)
+			{
+				if (AbsDifference <= 0.f || AbsDifference < Threshold)
+				{
+					return;
+				}
+				if (bIsOpen && Frame - LastFrame <= MergeGapFrames)
+				{
+					LastFrame = Frame;
+					MaxAbsDifference = FMath::Max(MaxAbsDifference, AbsDifference);
+					return;
+				}
+				Close();
+				bIsOpen = true;
+				StartFrame = Frame;
+				LastFrame = Frame;
+				MaxAbsDifference = AbsDifference;
+			}
+
+			TArray<FAudioDifferenceRegion> Finish(float SampleRate)
+			{
+				Close();
+				TArray<FAudioDifferenceRegion> Regions;
+				Algo::Transform(FrameRegions, Regions, [SampleRate](const FFrameRegion& Region)
+				{
+					return FAudioDifferenceRegion{ .StartSeconds = Region.StartFrame / SampleRate, .EndSeconds = Region.EndFrame / SampleRate, .MaxDifferenceDb = AmplitudeToDb(Region.MaxAbsDifference) };
+				});
+				return Regions;
+			}
+
+		private:
+			struct FFrameRegion
+			{
+				int32 StartFrame = 0;
+				int32 EndFrame = 0;
+				float MaxAbsDifference = 0.f;
+			};
+
+			void Close()
+			{
+				if (bIsOpen)
+				{
+					FrameRegions.Add({ .StartFrame = StartFrame, .EndFrame = LastFrame + 1, .MaxAbsDifference = MaxAbsDifference });
+					bIsOpen = false;
+				}
+			}
+
+			float Threshold = 0.f;
+			int32 MergeGapFrames = 0;
+			bool bIsOpen = false;
+			int32 StartFrame = 0;
+			int32 LastFrame = 0;
+			float MaxAbsDifference = 0.f;
+			TArray<FFrameRegion> FrameRegions;
+		};
+
+		// Sums the channels of Interleaved for each frame from FirstFrame, with silence outside the sound.
+		static void SumChannels(TConstArrayView<float> Interleaved, int32 NumChannels, int32 FirstFrame, TArrayView<float> OutSums)
+		{
+			const int32 NumFrames = Interleaved.Num() / NumChannels;
+			for (int32 Index = 0; Index < OutSums.Num(); ++Index)
+			{
+				const int32 Frame = FirstFrame + Index;
+				float Sum = 0.f;
+				if (Frame >= 0 && Frame < NumFrames)
+				{
+					for (int32 Channel = 0; Channel < NumChannels; ++Channel)
+					{
+						Sum += Interleaved[Frame * NumChannels + Channel];
+					}
+				}
+				OutSums[Index] = Sum;
+			}
+		}
+
+		// FBlockCorrelator only logs if it can't make its FFT, twice its block, and then never writes its output.
+		static bool CanCorrelateBlock(int32 Log2BlockFrames)
+		{
+			FFFTSettings FFTSettings;
+			FFTSettings.Log2Size = Log2BlockFrames + 1;
+			FFTSettings.bArrays128BitAligned = true;
+			FFTSettings.bEnableHardwareAcceleration = true;
+			return FFFTFactory::AreFFTSettingsSupported(FFTSettings);
+		}
+
+		static double GetSumOfSquaredChannelSums(TConstArrayView<float> Interleaved, int32 NumChannels)
+		{
+			double Total = 0.0;
+			for (int32 Start = 0; Start < Interleaved.Num(); Start += NumChannels)
+			{
+				float Sum = 0.f;
+				for (int32 Channel = 0; Channel < NumChannels; ++Channel)
+				{
+					Sum += Interleaved[Start + Channel];
+				}
+				Total += static_cast<double>(Sum) * Sum;
+			}
+			return Total;
+		}
+
+		// The delay of Other relative to Reference, at most MaxLagFrames either way, that maximizes the cross-correlation of
+		// their channel sums. Ties go to the delay nearest zero, and between equal and opposite delays to the positive one;
+		// no correlation above FFT roundoff means none. Unset once bCanceled is set.
+		static TOptional<int32> FindAlignmentOffset(
+			TConstArrayView<float> Reference,
+			TConstArrayView<float> Other,
+			int32 NumChannels,
+			int32 MaxLagFrames,
+			const std::atomic<bool>& bCanceled)
+		{
+			// Each block correlates one hop of Reference with the stretch of Other a window of lags reaches, so the sum over
+			// hops is the exact correlation for those lags, with no pairs lost at block edges. The block grows with the lag
+			// range only as far as the FFT factory allows, and a wider range is searched one window at a time.
+			const int32 NumLags = 2 * MaxLagFrames + 1;
+			constexpr int32 MinLog2BlockFrames = 10;
+			int32 Log2BlockFrames = FMath::Max(MinLog2BlockFrames, static_cast<int32>(FMath::CeilLogTwo(static_cast<uint32>(3 * MaxLagFrames))));
+			while (Log2BlockFrames > MinLog2BlockFrames && !CanCorrelateBlock(Log2BlockFrames))
+			{
+				--Log2BlockFrames;
+			}
+
+			FBlockCorrelatorSettings CorrelatorSettings;
+			CorrelatorSettings.Log2NumValuesInBlock = Log2BlockFrames;
+			CorrelatorSettings.WindowType = EWindowType::None;
+			CorrelatorSettings.bDoNormalize = false;
+			FBlockCorrelator Correlator(CorrelatorSettings);
+			const int32 BlockFrames = Correlator.GetNumInputValues();
+			const int32 WindowLags = FMath::Min(NumLags, BlockFrames - BlockFrames / 3);
+			const int32 HopFrames = BlockFrames - WindowLags + 1;
+
+			FAlignedFloatBuffer ReferenceBlock;
+			ReferenceBlock.SetNumZeroed(BlockFrames);
+			FAlignedFloatBuffer OtherBlock;
+			OtherBlock.SetNumZeroed(BlockFrames);
+			FAlignedFloatBuffer Correlation;
+			Correlation.SetNumZeroed(Correlator.GetNumOutputValues());
+			TArray<double> SumsByLag;
+			SumsByLag.SetNumZeroed(NumLags);
+
+			const int32 NumReferenceFrames = Reference.Num() / NumChannels;
+			for (int32 FirstLag = -MaxLagFrames; FirstLag <= MaxLagFrames; FirstLag += WindowLags)
+			{
+				const int32 NumWindowLags = FMath::Min(WindowLags, MaxLagFrames + 1 - FirstLag);
+				for (int32 HopStart = 0; HopStart < NumReferenceFrames; HopStart += HopFrames)
+				{
+					if (bCanceled.load(std::memory_order_relaxed))
+					{
+						return {};
+					}
+					SumChannels(Reference, NumChannels, HopStart, MakeArrayView(ReferenceBlock.GetData(), HopFrames));
+					SumChannels(Other, NumChannels, HopStart + FirstLag, OtherBlock);
+
+					// The correlator computes Correlation[K] = Sum_n OtherBlock[n + K] * ReferenceBlock[n] (the opposite lag
+					// sign from its header's comment), so K is a delay of FirstLag + K.
+					Correlator.CrossCorrelate(OtherBlock, ReferenceBlock, Correlation);
+					for (int32 Index = 0; Index < NumWindowLags; ++Index)
+					{
+						SumsByLag[FirstLag + MaxLagFrames + Index] += Correlation[Index];
+					}
+				}
+			}
+
+			// The float FFT leaves roundoff where the exact correlation is 0, as when nothing in Other is within reach of
+			// Reference. A sum this small next to the largest correlation the two could reach (Cauchy-Schwarz) is that.
+			constexpr double RoundoffFraction = 1e-4;
+			const double MaxPossibleSum = FMath::Sqrt(GetSumOfSquaredChannelSums(Reference, NumChannels) * GetSumOfSquaredChannelSums(Other, NumChannels));
+
+			int32 BestLag = 0;
+			double BestSum = RoundoffFraction * MaxPossibleSum;
+			for (int32 Distance = 0; Distance <= MaxLagFrames; ++Distance)
+			{
+				const int32 Lags[] = { Distance, -Distance };
+				for (const int32 Lag : Lags)
+				{
+					const double Sum = SumsByLag[Lag + MaxLagFrames];
+					if (Sum > BestSum)
+					{
+						BestSum = Sum;
+						BestLag = Lag;
+					}
+				}
+			}
+			return BestLag;
+		}
 	}
 
 	bool Analyze(
 		TConstArrayView<float> Interleaved,
-		float SampleRate,
+		const float SampleRate,
 		TConstArrayView<EAudioSpeakers> ChannelOrder,
 		const FAudioAnalysisSettings& Settings,
 		const FOnsetNRTSettings* OnsetSettings,
@@ -557,6 +766,116 @@ namespace Audio::AnalysisSubsystem
 		FillSilence(Measurements, SampleRate, OutReport);
 		FillStereo(Measurements, OutReport);
 		FillOnsets(Measurements, OutReport);
+		return true;
+	}
+
+	bool AnalyzeDifference(
+		TConstArrayView<float> Reference,
+		TConstArrayView<float> Other,
+		const float SampleRate,
+		TConstArrayView<EAudioSpeakers> ChannelOrder,
+		const FAudioDifferenceSettings& Settings,
+		const std::atomic<bool>& bCanceled,
+		FAudioDifferenceReport& OutReport)
+	{
+		using namespace Private;
+
+		const int32 NumChannels = ChannelOrder.Num();
+		check(NumChannels > 0);
+		check(SampleRate > 0.f);
+		check(Reference.Num() % NumChannels == 0);
+		check(Other.Num() % NumChannels == 0);
+
+		const int32 NumReferenceFrames = Reference.Num() / NumChannels;
+		const int32 NumOtherFrames = Other.Num() / NumChannels;
+		OutReport.SampleRate = FMath::RoundToInt32(SampleRate);
+		OutReport.NumChannels = NumChannels;
+		OutReport.LengthDifferenceFrames = NumOtherFrames - NumReferenceFrames;
+		OutReport.AlignmentOffsetFrames = 0;
+		if (Settings.bAlign)
+		{
+			const int32 MaxLagFrames = FMath::Max(1, FMath::RoundToInt32(Settings.MaxAlignmentSeconds * SampleRate));
+			const TOptional<int32> Offset = FindAlignmentOffset(Reference, Other, NumChannels, MaxLagFrames, bCanceled);
+			if (!Offset.IsSet())
+			{
+				return false;
+			}
+			OutReport.AlignmentOffsetFrames = Offset.GetValue();
+		}
+		const int32 Offset = OutReport.AlignmentOffsetFrames;
+
+		// Frames are on Reference's timeline, where Other's frame F is at F - Offset.
+		const int32 FirstFrame = FMath::Min(0, -Offset);
+		const int32 EndFrame = FMath::Max(NumReferenceFrames, NumOtherFrames - Offset);
+		OutReport.NumFramesCompared = EndFrame - FirstFrame;
+
+		const float Threshold = Audio::ConvertToLinear(Settings.ThresholdDb);
+		const int32 MergeGapFrames = FMath::RoundToInt32(RegionMergeGapSeconds * SampleRate);
+		FDifferenceRegions AllRegions(Threshold, MergeGapFrames);
+		TArray<FDifferenceRegions> ChannelRegions;
+		ChannelRegions.Init(FDifferenceRegions(Threshold, MergeGapFrames), NumChannels);
+		TArray<double> ChannelSumsOfSquares;
+		ChannelSumsOfSquares.SetNumZeroed(NumChannels);
+		TArray<float> ChannelMaxAbsDifferences;
+		ChannelMaxAbsDifferences.SetNumZeroed(NumChannels);
+		double ReferenceSumOfSquares = 0.0;
+
+		for (int32 ChunkStart = FirstFrame; ChunkStart < EndFrame; ChunkStart += ChunkFrames)
+		{
+			if (bCanceled.load(std::memory_order_relaxed))
+			{
+				return false;
+			}
+			const int32 ChunkEnd = FMath::Min(EndFrame, ChunkStart + ChunkFrames);
+			for (int32 Frame = ChunkStart; Frame < ChunkEnd; ++Frame)
+			{
+				const int32 OtherFrame = Frame + Offset;
+				const bool bHasReference = Frame >= 0 && Frame < NumReferenceFrames;
+				const bool bHasOther = OtherFrame >= 0 && OtherFrame < NumOtherFrames;
+				float FrameMaxAbsDifference = 0.f;
+				for (int32 Channel = 0; Channel < NumChannels; ++Channel)
+				{
+					const float ReferenceSample = bHasReference ? Reference[Frame * NumChannels + Channel] : 0.f;
+					const float OtherSample = bHasOther ? Other[OtherFrame * NumChannels + Channel] : 0.f;
+					const float AbsDifference = FMath::Abs(OtherSample - ReferenceSample);
+					ChannelSumsOfSquares[Channel] += static_cast<double>(AbsDifference) * AbsDifference;
+					ChannelMaxAbsDifferences[Channel] = FMath::Max(ChannelMaxAbsDifferences[Channel], AbsDifference);
+					ChannelRegions[Channel].Add(Frame, AbsDifference);
+					ReferenceSumOfSquares += static_cast<double>(ReferenceSample) * ReferenceSample;
+					FrameMaxAbsDifference = FMath::Max(FrameMaxAbsDifference, AbsDifference);
+				}
+				AllRegions.Add(Frame, FrameMaxAbsDifference);
+			}
+		}
+
+		const TArray<EAudioMixerChannel::Type> Speakers = WavFormatUtils::SpeakersToMixerChannels(TArray<EAudioSpeakers>(ChannelOrder));
+		check(Speakers.Num() == NumChannels);
+		double SumOfAllSquares = 0.0;
+		float MaxAbsDifference = 0.f;
+		OutReport.Channels.Reset(NumChannels);
+		for (int32 Channel = 0; Channel < NumChannels; ++Channel)
+		{
+			FAudioChannelDifference& ChannelDifference = OutReport.Channels.AddDefaulted_GetRef();
+			ChannelDifference.ChannelName = GetChannelName(Speakers, Channel);
+			ChannelDifference.MaxDifferenceDb = AmplitudeToDb(ChannelMaxAbsDifferences[Channel]);
+			ChannelDifference.ResidualRmsDb = OutReport.NumFramesCompared > 0 ? PowerToDb(ChannelSumsOfSquares[Channel] / OutReport.NumFramesCompared) : FloorDb;
+			ChannelDifference.DifferenceRegions = ChannelRegions[Channel].Finish(SampleRate);
+			SumOfAllSquares += ChannelSumsOfSquares[Channel];
+			MaxAbsDifference = FMath::Max(MaxAbsDifference, ChannelMaxAbsDifferences[Channel]);
+		}
+
+		OutReport.bBitIdentical = OutReport.LengthDifferenceFrames == 0 && Offset == 0 && MaxAbsDifference == 0.f;
+		OutReport.MaxDifferenceDb = AmplitudeToDb(MaxAbsDifference);
+		OutReport.ResidualRmsDb = OutReport.NumFramesCompared > 0 ? PowerToDb(SumOfAllSquares / (static_cast<double>(OutReport.NumFramesCompared) * NumChannels)) : FloorDb;
+		if (SumOfAllSquares > 0.0)
+		{
+			OutReport.ResidualRelativeDb = ReferenceSumOfSquares > 0.0 ? PowerToDb(SumOfAllSquares / ReferenceSumOfSquares) : CeilingDb;
+		}
+		else
+		{
+			OutReport.ResidualRelativeDb = FloorDb;
+		}
+		OutReport.DifferenceRegions = AllRegions.Finish(SampleRate);
 		return true;
 	}
 }

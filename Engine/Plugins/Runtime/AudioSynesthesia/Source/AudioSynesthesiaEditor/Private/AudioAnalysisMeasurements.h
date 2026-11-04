@@ -9,6 +9,8 @@
 
 struct FAudioAnalysisReport;
 struct FAudioAnalysisSettings;
+struct FAudioDifferenceReport;
+struct FAudioDifferenceSettings;
 namespace Audio { class FOnsetNRTSettings; }
 
 namespace Audio::AnalysisSubsystem
@@ -20,10 +22,24 @@ namespace Audio::AnalysisSubsystem
 	 */
 	bool Analyze(
 		TConstArrayView<float> Interleaved,
-		float SampleRate,
+		const float SampleRate,
 		TConstArrayView<EAudioSpeakers> ChannelOrder,
 		const FAudioAnalysisSettings& Settings,
 		const FOnsetNRTSettings* OnsetSettings,
 		const std::atomic<bool>& bCanceled,
 		FAudioAnalysisReport& OutReport);
+
+	/**
+	 * Measures Other minus Reference, both interleaved float audio with the channels of ChannelOrder, into OutReport,
+	 * leaving the sounds to the caller. Safe to call off the game thread. Returns false, with OutReport incomplete, once
+	 * bCanceled is set.
+	 */
+	bool AnalyzeDifference(
+		TConstArrayView<float> Reference,
+		TConstArrayView<float> Other,
+		const float SampleRate,
+		TConstArrayView<EAudioSpeakers> ChannelOrder,
+		const FAudioDifferenceSettings& Settings,
+		const std::atomic<bool>& bCanceled,
+		FAudioDifferenceReport& OutReport);
 }

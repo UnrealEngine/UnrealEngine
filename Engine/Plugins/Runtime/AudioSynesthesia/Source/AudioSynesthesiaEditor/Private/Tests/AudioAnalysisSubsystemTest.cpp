@@ -23,6 +23,7 @@
 #include "HAL/PlatformTime.h"
 #include "IAssetTools.h"
 #include "Math/RandomStream.h"
+#include "Memory/SharedBuffer.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
@@ -43,6 +44,9 @@ BEGIN_DEFINE_SPEC(
 
 	static constexpr int32 SampleRate = 48000;
 	static constexpr float FloorDb = FAudioAnalysisReport::FloorDb;
+
+	// The reason given for a wave whose stored audio GetImportedSoundWaveData can't parse.
+	static constexpr const TCHAR* ParseFailure = TEXT("its stored audio couldn't be parsed; LogAudio has the details");
 
 	// BS.1770: a 1 kHz sine at -20 dBFS peak reads -23.01 LUFS on one channel. The analyzer's FFT K-weighting is close
 	// to the filter the standard specifies, not identical.
@@ -80,7 +84,7 @@ BEGIN_DEFINE_SPEC(
 	}
 
 	// A 16-bit PCM WAV file. More than two channels use WAVE_FORMAT_EXTENSIBLE with ChannelMask.
-	static TArray<uint8> MakeWaveFile(int32 NumChannels, int32 NumFrames, const FSampleFunction& Sample, uint32 ChannelMask)
+	static TArray<uint8> MakeWaveFile(int32 NumChannels, int32 NumFrames, const FSampleFunction& Sample, uint32 ChannelMask, int32 WaveSampleRate)
 	{
 		const bool bIsExtensible = NumChannels > 2;
 		const uint32 FormatSize = bIsExtensible ? 40 : 16;
@@ -96,8 +100,8 @@ BEGIN_DEFINE_SPEC(
 		Append<uint32>(Wave, FormatSize);
 		Append<uint16>(Wave, bIsExtensible ? 0xFFFE : 1);
 		Append<uint16>(Wave, static_cast<uint16>(NumChannels));
-		Append<uint32>(Wave, SampleRate);
-		Append<uint32>(Wave, SampleRate * BlockAlign);
+		Append<uint32>(Wave, WaveSampleRate);
+		Append<uint32>(Wave, WaveSampleRate * BlockAlign);
 		Append<uint16>(Wave, BlockAlign);
 		Append<uint16>(Wave, 16);
 		if (bIsExtensible)
@@ -123,12 +127,12 @@ BEGIN_DEFINE_SPEC(
 	}
 
 	// Imports generated audio the way a user would, so the wave also gets the stored LUFS and peak.
-	USoundWave* ImportWave(int32 NumChannels, float Seconds, const FSampleFunction& Sample, uint32 ChannelMask = 0, const FString& Folder = TestFolder)
+	USoundWave* ImportWave(int32 NumChannels, float Seconds, const FSampleFunction& Sample, uint32 ChannelMask = 0, const FString& Folder = TestFolder, int32 WaveSampleRate = SampleRate)
 	{
 		const FString Name = FString::Printf(TEXT("SW_AudioAnalysisSpec_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Short));
 		const FString File = FPaths::ConvertRelativePathToFull(FPaths::AutomationTransientDir() / Name + TEXT(".wav"));
-		const int32 NumFrames = FMath::RoundToInt32(Seconds * SampleRate);
-		if (!TestTrue(TEXT("Wrote test wave"), FFileHelper::SaveArrayToFile(MakeWaveFile(NumChannels, NumFrames, Sample, ChannelMask), *File)))
+		const int32 NumFrames = FMath::RoundToInt32(Seconds * WaveSampleRate);
+		if (!TestTrue(TEXT("Wrote test wave"), FFileHelper::SaveArrayToFile(MakeWaveFile(NumChannels, NumFrames, Sample, ChannelMask, WaveSampleRate), *File)))
 		{
 			return nullptr;
 		}
@@ -149,6 +153,17 @@ BEGIN_DEFINE_SPEC(
 		});
 	}
 
+	// A mono wave whose stored audio is replaced with WaveFile, which the importer would have refused.
+	USoundWave* ImportMonoWithStoredFile(const TArray<uint8>& WaveFile)
+	{
+		USoundWave* Wave = ImportMonoSine(0.5f);
+		if (Wave)
+		{
+			Wave->RawData.UpdatePayload(FSharedBuffer::Clone(WaveFile.GetData(), WaveFile.Num()), Wave);
+		}
+		return Wave;
+	}
+
 	template<typename T>
 	T* NewTransient()
 	{
@@ -158,7 +173,7 @@ BEGIN_DEFINE_SPEC(
 	}
 
 	// RaiseScriptError only reports from inside a script frame, which a direct C++ call doesn't have.
-	FString CaptureErrors(TFunction<void()>&& Call)
+	static FString CaptureErrors(TFunction<void()>&& Call)
 	{
 		FScopedScriptExceptionCapture Capture;
 		FScopedScriptExceptionCapture::CallWithinScriptContext(MoveTemp(Call));
@@ -177,8 +192,9 @@ BEGIN_DEFINE_SPEC(
 		return Result;
 	}
 
-	// Calls OnComplete once Result completes, then Done.
-	void WhenComplete(UAudioAnalysisReportsResult* Result, const FDoneDelegate& Done, TFunction<void(UAudioAnalysisReportsResult&)>&& OnComplete)
+	// Calls OnComplete with the completed result, then Done.
+	template<typename ResultType, typename CallableType>
+	static void WhenComplete(ResultType* Result, const FDoneDelegate& Done, CallableType&& OnComplete)
 	{
 		if (!Result)
 		{
@@ -187,7 +203,7 @@ BEGIN_DEFINE_SPEC(
 		}
 
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-			[StrongResult = TStrongObjectPtr<UAudioAnalysisReportsResult>(Result), Done, OnComplete = MoveTemp(OnComplete)](float)
+			[StrongResult = TStrongObjectPtr<ResultType>(Result), Done, OnComplete = TFunction<void(ResultType&)>(Forward<CallableType>(OnComplete))](float)
 			{
 				if (!StrongResult->bIsComplete)
 				{
@@ -335,6 +351,109 @@ BEGIN_DEFINE_SPEC(
 		}
 	}
 
+	static constexpr float FrameSeconds = 1.f / SampleRate;
+
+	// Uniform noise, the same for the same seed. Unlike a tone it correlates with itself at one offset only.
+	static TArray<float> MakeNoise(int32 NumFrames, int32 Seed, float Amplitude = 0.25f)
+	{
+		FRandomStream Random(Seed);
+		TArray<float> Noise;
+		Noise.SetNumUninitialized(NumFrames);
+		for (float& Sample : Noise)
+		{
+			Sample = Random.FRandRange(-Amplitude, Amplitude);
+		}
+		return Noise;
+	}
+
+	USoundWave* ImportSamples(TArray<float> Samples)
+	{
+		const float Seconds = static_cast<float>(Samples.Num()) / SampleRate;
+		return ImportWave(1, Seconds, [Samples = MoveTemp(Samples)](int32 Frame, int32 Channel)
+		{
+			return Samples.IsValidIndex(Frame) ? Samples[Frame] : 0.f;
+		});
+	}
+
+	UAudioDifferenceResult* StartDifference(USoundWave* Reference, USoundWave* Other, const FAudioDifferenceSettings& Settings)
+	{
+		UAudioDifferenceResult* Result = nullptr;
+		const FString Raised = CaptureErrors([this, &Result, Reference, Other, &Settings]()
+		{
+			Result = Subsystem->AnalyzeSoundWaveDifference(Reference, Other, Settings);
+		});
+		TestEqual(TEXT("Raised error"), Raised, FString());
+		TestNotNull(TEXT("Result"), Result);
+		return Result;
+	}
+
+	// Compares the waves and calls Check with the report, failing if the call raised or the result has an error.
+	void Compare(USoundWave* Reference, USoundWave* Other, const FAudioDifferenceSettings& Settings, const FDoneDelegate& Done, TFunction<void(const FAudioDifferenceReport&)>&& Check)
+	{
+		if (!Reference || !Other)
+		{
+			Done.Execute();
+			return;
+		}
+		WhenComplete(StartDifference(Reference, Other, Settings), Done, [this, Check = MoveTemp(Check)](UAudioDifferenceResult& Result)
+		{
+			if (TestEqual(TEXT("Result error"), Result.Error, FString()))
+			{
+				Check(Result.Value);
+			}
+		});
+	}
+
+	// Compares the waves and expects the result to fail with Expected.
+	void ExpectDifferenceFailure(USoundWave* Reference, USoundWave* Other, const FDoneDelegate& Done, const FString& Expected)
+	{
+		if (!Reference || !Other)
+		{
+			Done.Execute();
+			return;
+		}
+		WhenComplete(StartDifference(Reference, Other, FAudioDifferenceSettings()), Done, [this, Expected](UAudioDifferenceResult& Result)
+		{
+			TestEqual(TEXT("Result error"), Result.Error, Expected);
+			TestNull(TEXT("No report"), Result.Value.Reference.Get());
+		});
+	}
+
+	void ExpectDifferenceRaise(USoundWave* Reference, USoundWave* Other, const FAudioDifferenceSettings& Settings, const TArray<FString>& Expected)
+	{
+		AddExpectedMessagePlain(Expected[0], ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		UAudioDifferenceResult* Result = nullptr;
+		const FString Raised = CaptureErrors([this, &Result, Reference, Other, &Settings]()
+		{
+			Result = Subsystem->AnalyzeSoundWaveDifference(Reference, Other, Settings);
+		});
+		TestNull(TEXT("Result"), Result);
+		for (const FString& Part : Expected)
+		{
+			TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Part), Raised.Contains(Part));
+		}
+	}
+
+	void ExpectNoDifference(const FAudioDifferenceReport& Report)
+	{
+		ExpectFloor(TEXT("Max difference"), Report.MaxDifferenceDb);
+		ExpectFloor(TEXT("Residual RMS"), Report.ResidualRmsDb);
+		ExpectFloor(TEXT("Residual relative to the reference"), Report.ResidualRelativeDb);
+		TestTrue(TEXT("No difference regions"), Report.DifferenceRegions.IsEmpty());
+		for (const FAudioChannelDifference& Channel : Report.Channels)
+		{
+			ExpectFloor(*(Channel.ChannelName.ToString() + TEXT(" max difference")), Channel.MaxDifferenceDb);
+			TestTrue(*(Channel.ChannelName.ToString() + TEXT(" has no difference regions")), Channel.DifferenceRegions.IsEmpty());
+		}
+	}
+
+	void ExpectRegion(const FAudioDifferenceRegion& Region, float StartSeconds, float EndSeconds)
+	{
+		// Two frames either way: the frames at the edges can land on a zero crossing.
+		TestEqual(TEXT("Region start"), Region.StartSeconds, StartSeconds, 2.f * FrameSeconds + 1e-6f);
+		TestEqual(TEXT("Region end"), Region.EndSeconds, EndSeconds, 2.f * FrameSeconds + 1e-6f);
+	}
+
 END_DEFINE_SPEC(FAudioAnalysisSubsystemSpec)
 
 void FAudioAnalysisSubsystemSpec::Define()
@@ -474,9 +593,52 @@ void FAudioAnalysisSubsystemSpec::Define()
 
 			WhenComplete(Start({ Damaged }, FAudioAnalysisSettings()), Done, [this, Damaged](UAudioAnalysisReportsResult& Result)
 			{
-				const FString Expected = FString::Printf(TEXT("AnalyzeSoundWaves: couldn't read the imported audio of '%s'"), *UE::Audio::EditorScripting::ToDisplayPath(Damaged));
+				const FString Expected = FString::Printf(TEXT("AnalyzeSoundWaves: couldn't read the imported audio of '%s' (only 4 of its 6 channels have data)"),
+					*UE::Audio::EditorScripting::ToDisplayPath(Damaged));
 				TestEqual(TEXT("Result error"), Result.Error, Expected);
 				TestTrue(TEXT("No reports"), Result.Value.IsEmpty());
+			});
+		});
+
+		LatentIt(TEXT("fails the result naming a wave whose stored sample rate is 0"), [this](const FDoneDelegate& Done)
+		{
+			const TArray<uint8> ZeroRate = MakeWaveFile(1, 480, [](int32 Frame, int32 Channel)
+			{
+				return Sine(Frame, 1000.f, SineAmplitude);
+			}, 0, 0);
+			USoundWave* Damaged = ImportMonoWithStoredFile(ZeroRate);
+			if (!Damaged)
+			{
+				Done.Execute();
+				return;
+			}
+
+			WhenComplete(Start({ Damaged }, FAudioAnalysisSettings()), Done, [this, Damaged](UAudioAnalysisReportsResult& Result)
+			{
+				const FString Expected = FString::Printf(TEXT("AnalyzeSoundWaves: couldn't read the imported audio of '%s' (its stored sample rate is 0)"),
+					*UE::Audio::EditorScripting::ToDisplayPath(Damaged));
+				TestEqual(TEXT("Result error"), Result.Error, Expected);
+			});
+		});
+
+		LatentIt(TEXT("fails the result naming a wave whose stored audio is shorter than one frame"), [this](const FDoneDelegate& Done)
+		{
+			const TArray<uint8> Empty = MakeWaveFile(1, 0, [](int32 Frame, int32 Channel)
+			{
+				return 0.f;
+			}, 0, SampleRate);
+			USoundWave* Damaged = ImportMonoWithStoredFile(Empty);
+			if (!Damaged)
+			{
+				Done.Execute();
+				return;
+			}
+
+			WhenComplete(Start({ Damaged }, FAudioAnalysisSettings()), Done, [this, Damaged](UAudioAnalysisReportsResult& Result)
+			{
+				const FString Expected = FString::Printf(TEXT("AnalyzeSoundWaves: couldn't read the imported audio of '%s' (its stored audio is shorter than one frame)"),
+					*UE::Audio::EditorScripting::ToDisplayPath(Damaged));
+				TestEqual(TEXT("Result error"), Result.Error, Expected);
 			});
 		});
 
@@ -845,7 +1007,8 @@ void FAudioAnalysisSubsystemSpec::Define()
 			AddExpectedMessagePlain(TEXT("Failed to read wave data"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 			WhenComplete(Start({ Good, Broken }, FAudioAnalysisSettings()), Done, [this, Broken](UAudioAnalysisReportsResult& Result)
 			{
-				const FString Expected = FString::Printf(TEXT("AnalyzeSoundWaves: couldn't read the imported audio of '%s'"), *UE::Audio::EditorScripting::ToDisplayPath(Broken));
+				const FString Expected = FString::Printf(TEXT("AnalyzeSoundWaves: couldn't read the imported audio of '%s' (%s)"),
+					*UE::Audio::EditorScripting::ToDisplayPath(Broken), ParseFailure);
 				TestEqual(TEXT("Result error"), Result.Error, Expected);
 				TestTrue(TEXT("No reports"), Result.Value.IsEmpty());
 			});
@@ -1325,6 +1488,579 @@ void FAudioAnalysisSubsystemSpec::Define()
 			ExpectBakedRaise({ nullptr, Wave }, {
 				TEXT("GetSoundWaveBakedAnalysis: Waves[0] must not be None; "),
 				FString::Printf(TEXT("'%s' has neither bEnableBakedFFTAnalysis nor bEnableAmplitudeEnvelopeAnalysis set"), *UE::Audio::EditorScripting::ToDisplayPath(Wave))
+			});
+		});
+	});
+
+	Describe(TEXT("AnalyzeSoundWaveDifference"), [this]()
+	{
+		LatentIt(TEXT("reports two imports of the same audio as bit-identical"), [this](const FDoneDelegate& Done)
+		{
+			USoundWave* Reference = ImportMonoSine(1.f);
+			USoundWave* Other = ImportMonoSine(1.f);
+			Compare(Reference, Other, FAudioDifferenceSettings(), Done, [this, Reference, Other](const FAudioDifferenceReport& Report)
+			{
+				TestEqual(TEXT("Reference"), Report.Reference.Get(), Reference);
+				TestEqual(TEXT("Other"), Report.Other.Get(), Other);
+				TestEqual(TEXT("Sample rate"), Report.SampleRate, SampleRate);
+				TestEqual(TEXT("Channels"), Report.NumChannels, 1);
+				TestTrue(TEXT("Bit-identical"), Report.bBitIdentical);
+				TestEqual(TEXT("Alignment offset"), Report.AlignmentOffsetFrames, 0);
+				TestEqual(TEXT("Length difference"), Report.LengthDifferenceFrames, 0);
+				TestEqual(TEXT("Frames compared"), Report.NumFramesCompared, SampleRate);
+				ExpectNoDifference(Report);
+				if (TestEqual(TEXT("Channel reports"), Report.Channels.Num(), 1))
+				{
+					TestEqual(TEXT("Channel name"), Report.Channels[0].ChannelName, FName(TEXT("Mono")));
+					ExpectFloor(TEXT("Channel residual RMS"), Report.Channels[0].ResidualRmsDb);
+				}
+			});
+		});
+
+		LatentIt(TEXT("measures a 1 dB level change against the reference"), [this](const FDoneDelegate& Done)
+		{
+			const float Gain = Audio::ConvertToLinear(-1.f);
+			USoundWave* Reference = ImportMonoSine(1.f);
+			USoundWave* Other = ImportMonoSine(1.f, SineAmplitude * Gain);
+			Compare(Reference, Other, FAudioDifferenceSettings(), Done, [this, Gain](const FAudioDifferenceReport& Report)
+			{
+				TestFalse(TEXT("Bit-identical"), Report.bBitIdentical);
+				TestEqual(TEXT("Max difference"), Report.MaxDifferenceDb, Audio::ConvertToDecibels(SineAmplitude * (1.f - Gain)), 0.05f);
+				TestEqual(TEXT("Residual RMS"), Report.ResidualRmsDb, Audio::ConvertToDecibels(SineAmplitude * (1.f - Gain) / UE_SQRT_2), 0.05f);
+				TestEqual(TEXT("Residual relative to the reference"), Report.ResidualRelativeDb, Audio::ConvertToDecibels(1.f - Gain), 0.05f);
+				if (TestEqual(TEXT("Difference regions"), Report.DifferenceRegions.Num(), 1))
+				{
+					ExpectRegion(Report.DifferenceRegions[0], 0.f, 1.f);
+					TestEqual(TEXT("Region max difference"), Report.DifferenceRegions[0].MaxDifferenceDb, Report.MaxDifferenceDb, 0.f);
+				}
+			});
+		});
+
+		LatentIt(TEXT("finds a 90 degree phase shift that loudness and spectrum analysis cannot see"), [this](const FDoneDelegate& Done)
+		{
+			USoundWave* Reference = ImportMonoSine(1.f);
+			USoundWave* Other = ImportWave(1, 1.f, [](int32 Frame, int32 Channel)
+			{
+				return Sine(Frame, 1000.0, SineAmplitude, UE_DOUBLE_HALF_PI);
+			});
+			Compare(Reference, Other, FAudioDifferenceSettings(), Done, [this](const FAudioDifferenceReport& Report)
+			{
+				// Sine minus cosine has sqrt(2) times the amplitude, so twice the reference's energy.
+				TestFalse(TEXT("Bit-identical"), Report.bBitIdentical);
+				TestEqual(TEXT("Max difference"), Report.MaxDifferenceDb, Audio::ConvertToDecibels(SineAmplitude * UE_SQRT_2), 0.05f);
+				TestEqual(TEXT("Residual relative to the reference"), Report.ResidualRelativeDb, 3.01f, 0.05f);
+			});
+		});
+
+		LatentIt(TEXT("locates a 20 ms dropout"), [this](const FDoneDelegate& Done)
+		{
+			constexpr int32 DropoutStart = SampleRate;
+			constexpr int32 DropoutFrames = SampleRate / 50;
+			USoundWave* Reference = ImportMonoSine(2.f);
+			USoundWave* Other = ImportWave(1, 2.f, [](int32 Frame, int32 Channel)
+			{
+				return Frame >= DropoutStart && Frame < DropoutStart + DropoutFrames ? 0.f : Sine(Frame, 1000.0, SineAmplitude);
+			});
+			Compare(Reference, Other, FAudioDifferenceSettings(), Done, [this](const FAudioDifferenceReport& Report)
+			{
+				TestFalse(TEXT("Bit-identical"), Report.bBitIdentical);
+				TestEqual(TEXT("Max difference"), Report.MaxDifferenceDb, -20.f, 0.01f);
+				if (TestEqual(TEXT("Difference regions"), Report.DifferenceRegions.Num(), 1))
+				{
+					ExpectRegion(Report.DifferenceRegions[0], 1.f, 1.02f);
+				}
+				if (TestEqual(TEXT("Channel reports"), Report.Channels.Num(), 1) && TestEqual(TEXT("Channel difference regions"), Report.Channels[0].DifferenceRegions.Num(), 1))
+				{
+					ExpectRegion(Report.Channels[0].DifferenceRegions[0], 1.f, 1.02f);
+				}
+			});
+		});
+
+		LatentIt(TEXT("aligns a delayed copy, putting what comes before the reference at negative times"), [this](const FDoneDelegate& Done)
+		{
+			constexpr int32 NumFrames = SampleRate / 2;
+			constexpr int32 Delay = 100;
+			const TArray<float> Noise = MakeNoise(NumFrames, 1);
+			// A quiet lead-in the reference doesn't have.
+			TArray<float> Delayed = MakeNoise(Delay, 2, 0.01f);
+			Delayed.Append(Noise);
+			USoundWave* Reference = ImportSamples(Noise);
+			USoundWave* Other = ImportSamples(MoveTemp(Delayed));
+
+			FAudioDifferenceSettings Settings;
+			Settings.bAlign = true;
+			Compare(Reference, Other, Settings, Done, [this](const FAudioDifferenceReport& Report)
+			{
+				TestEqual(TEXT("Alignment offset"), Report.AlignmentOffsetFrames, Delay);
+				TestEqual(TEXT("Length difference"), Report.LengthDifferenceFrames, Delay);
+				TestEqual(TEXT("Frames compared"), Report.NumFramesCompared, NumFrames + Delay);
+				TestFalse(TEXT("Bit-identical"), Report.bBitIdentical);
+				if (TestEqual(TEXT("Difference regions"), Report.DifferenceRegions.Num(), 1))
+				{
+					ExpectRegion(Report.DifferenceRegions[0], -Delay * FrameSeconds, 0.f);
+				}
+			});
+		});
+
+		LatentIt(TEXT("aligns a copy that starts early, comparing the reference's uncovered start with silence"), [this](const FDoneDelegate& Done)
+		{
+			constexpr int32 NumFrames = SampleRate / 2;
+			constexpr int32 Advance = 200;
+			const TArray<float> Noise = MakeNoise(NumFrames, 3);
+			USoundWave* Reference = ImportSamples(Noise);
+			USoundWave* Other = ImportSamples(TArray<float>(Noise.GetData() + Advance, NumFrames - Advance));
+
+			FAudioDifferenceSettings Settings;
+			Settings.bAlign = true;
+			Compare(Reference, Other, Settings, Done, [this](const FAudioDifferenceReport& Report)
+			{
+				TestEqual(TEXT("Alignment offset"), Report.AlignmentOffsetFrames, -Advance);
+				TestEqual(TEXT("Length difference"), Report.LengthDifferenceFrames, -Advance);
+				TestEqual(TEXT("Frames compared"), Report.NumFramesCompared, NumFrames);
+				if (TestEqual(TEXT("Difference regions"), Report.DifferenceRegions.Num(), 1))
+				{
+					ExpectRegion(Report.DifferenceRegions[0], 0.f, Advance * FrameSeconds);
+				}
+			});
+		});
+
+		// At 48 kHz, lags past about 0.455 s need a larger correlator FFT than the vector FFT factory supports.
+		LatentIt(TEXT("aligns a delay longer than one correlator block covers"), [this](const FDoneDelegate& Done)
+		{
+			constexpr int32 NumFrames = SampleRate * 3 / 2;
+			constexpr int32 Delay = SampleRate * 7 / 10;
+			const TArray<float> Noise = MakeNoise(NumFrames, 5);
+			TArray<float> Delayed = MakeNoise(Delay, 6, 0.01f);
+			Delayed.Append(Noise);
+			USoundWave* Reference = ImportSamples(Noise);
+			USoundWave* Other = ImportSamples(MoveTemp(Delayed));
+
+			FAudioDifferenceSettings Settings;
+			Settings.bAlign = true;
+			Settings.MaxAlignmentSeconds = 1.f;
+			Compare(Reference, Other, Settings, Done, [this](const FAudioDifferenceReport& Report)
+			{
+				TestEqual(TEXT("Alignment offset"), Report.AlignmentOffsetFrames, Delay);
+			});
+		});
+
+		LatentIt(TEXT("aligns an advance longer than one correlator block covers"), [this](const FDoneDelegate& Done)
+		{
+			constexpr int32 NumFrames = SampleRate * 3 / 2;
+			constexpr int32 Advance = SampleRate * 7 / 10;
+			const TArray<float> Noise = MakeNoise(NumFrames, 7);
+			USoundWave* Reference = ImportSamples(Noise);
+			USoundWave* Other = ImportSamples(TArray<float>(Noise.GetData() + Advance, NumFrames - Advance));
+
+			FAudioDifferenceSettings Settings;
+			Settings.bAlign = true;
+			Settings.MaxAlignmentSeconds = 1.f;
+			Compare(Reference, Other, Settings, Done, [this](const FAudioDifferenceReport& Report)
+			{
+				TestEqual(TEXT("Alignment offset"), Report.AlignmentOffsetFrames, -Advance);
+			});
+		});
+
+		LatentIt(TEXT("keeps no offset when nothing correlates within the window"), [this](const FDoneDelegate& Done)
+		{
+			// The same burst, further apart than MaxAlignmentSeconds reaches, so every lag tried correlates exactly 0. The
+			// correlator's block still holds both, and its FFT leaves roundoff at those lags.
+			constexpr int32 NumFrames = SampleRate / 2;
+			constexpr int32 BurstFrames = 1000;
+			constexpr int32 Gap = 8000;
+			const TArray<float> Burst = MakeNoise(BurstFrames, 8);
+			TArray<float> First = Burst;
+			First.SetNumZeroed(NumFrames);
+			TArray<float> Later;
+			Later.SetNumZeroed(Gap);
+			Later.Append(Burst);
+			Later.SetNumZeroed(NumFrames);
+			USoundWave* Reference = ImportSamples(MoveTemp(First));
+			USoundWave* Other = ImportSamples(MoveTemp(Later));
+
+			FAudioDifferenceSettings Settings;
+			Settings.bAlign = true;
+			Compare(Reference, Other, Settings, Done, [this](const FAudioDifferenceReport& Report)
+			{
+				TestEqual(TEXT("Alignment offset"), Report.AlignmentOffsetFrames, 0);
+			});
+		});
+
+		LatentIt(TEXT("keeps silence at no offset when aligning"), [this](const FDoneDelegate& Done)
+		{
+			const FSampleFunction Silence = [](int32 Frame, int32 Channel)
+			{
+				return 0.f;
+			};
+			USoundWave* Reference = ImportWave(1, 0.5f, Silence);
+			USoundWave* Other = ImportWave(1, 0.5f, Silence);
+
+			FAudioDifferenceSettings Settings;
+			Settings.bAlign = true;
+			Compare(Reference, Other, Settings, Done, [this](const FAudioDifferenceReport& Report)
+			{
+				TestEqual(TEXT("Alignment offset"), Report.AlignmentOffsetFrames, 0);
+				TestTrue(TEXT("Bit-identical"), Report.bBitIdentical);
+				ExpectNoDifference(Report);
+			});
+		});
+
+		LatentIt(TEXT("ignores MaxAlignmentSeconds when not aligning"), [this](const FDoneDelegate& Done)
+		{
+			FAudioDifferenceSettings Settings;
+			Settings.MaxAlignmentSeconds = std::numeric_limits<float>::quiet_NaN();
+			Compare(ImportMonoSine(0.5f), ImportMonoSine(0.5f), Settings, Done, [this](const FAudioDifferenceReport& Report)
+			{
+				TestTrue(TEXT("Bit-identical"), Report.bBitIdentical);
+			});
+		});
+
+		LatentIt(TEXT("counts a longer tail as a difference"), [this](const FDoneDelegate& Done)
+		{
+			USoundWave* Reference = ImportMonoSine(1.f);
+			USoundWave* Other = ImportMonoSine(1.1f);
+			Compare(Reference, Other, FAudioDifferenceSettings(), Done, [this](const FAudioDifferenceReport& Report)
+			{
+				TestFalse(TEXT("Bit-identical"), Report.bBitIdentical);
+				TestEqual(TEXT("Length difference"), Report.LengthDifferenceFrames, SampleRate / 10);
+				TestEqual(TEXT("Frames compared"), Report.NumFramesCompared, SampleRate + SampleRate / 10);
+				// A tenth of the reference's energy.
+				TestEqual(TEXT("Residual relative to the reference"), Report.ResidualRelativeDb, -10.f, 0.05f);
+				if (TestEqual(TEXT("Difference regions"), Report.DifferenceRegions.Num(), 1))
+				{
+					ExpectRegion(Report.DifferenceRegions[0], 1.f, 1.1f);
+				}
+			});
+		});
+
+		LatentIt(TEXT("leaves a difference of one 16-bit step out of the regions"), [this](const FDoneDelegate& Done)
+		{
+			USoundWave* Reference = ImportMonoSine(0.5f);
+			USoundWave* Other = ImportWave(1, 0.5f, [](int32 Frame, int32 Channel)
+			{
+				return Sine(Frame, 1000.0, SineAmplitude) + 1.f / 32768.f;
+			});
+			Compare(Reference, Other, FAudioDifferenceSettings(), Done, [this](const FAudioDifferenceReport& Report)
+			{
+				TestFalse(TEXT("Bit-identical"), Report.bBitIdentical);
+				TestEqual(TEXT("Max difference"), Report.MaxDifferenceDb, -90.31f, 0.01f);
+				TestTrue(TEXT("No difference regions"), Report.DifferenceRegions.IsEmpty());
+			});
+		});
+
+		LatentIt(TEXT("reports a difference that reaches a lower threshold"), [this](const FDoneDelegate& Done)
+		{
+			USoundWave* Reference = ImportMonoSine(0.5f);
+			USoundWave* Other = ImportWave(1, 0.5f, [](int32 Frame, int32 Channel)
+			{
+				return Sine(Frame, 1000.0, SineAmplitude) + 1.f / 32768.f;
+			});
+			FAudioDifferenceSettings Settings;
+			Settings.ThresholdDb = -100.f;
+			Compare(Reference, Other, Settings, Done, [this](const FAudioDifferenceReport& Report)
+			{
+				if (TestEqual(TEXT("Difference regions"), Report.DifferenceRegions.Num(), 1))
+				{
+					ExpectRegion(Report.DifferenceRegions[0], 0.f, 0.5f);
+				}
+			});
+		});
+
+		LatentIt(TEXT("measures each channel on its own"), [this](const FDoneDelegate& Done)
+		{
+			USoundWave* Reference = ImportWave(2, 0.5f, [](int32 Frame, int32 Channel)
+			{
+				return Sine(Frame, 1000.0, SineAmplitude);
+			});
+			USoundWave* Other = ImportWave(2, 0.5f, [](int32 Frame, int32 Channel)
+			{
+				return Channel == 0 ? Sine(Frame, 1000.0, SineAmplitude) : 0.f;
+			});
+			Compare(Reference, Other, FAudioDifferenceSettings(), Done, [this](const FAudioDifferenceReport& Report)
+			{
+				TestEqual(TEXT("Max difference"), Report.MaxDifferenceDb, -20.f, 0.01f);
+				// The whole difference is in one of two channels.
+				TestEqual(TEXT("Residual RMS"), Report.ResidualRmsDb, -23.01f - 3.01f, 0.05f);
+				TestEqual(TEXT("Residual relative to the reference"), Report.ResidualRelativeDb, -3.01f, 0.05f);
+				if (!TestEqual(TEXT("Channel reports"), Report.Channels.Num(), 2))
+				{
+					return;
+				}
+				const FAudioChannelDifference& Left = Report.Channels[0];
+				const FAudioChannelDifference& Right = Report.Channels[1];
+				TestEqual(TEXT("Left name"), Left.ChannelName, FName(TEXT("FrontLeft")));
+				TestEqual(TEXT("Right name"), Right.ChannelName, FName(TEXT("FrontRight")));
+				ExpectFloor(TEXT("Left max difference"), Left.MaxDifferenceDb);
+				ExpectFloor(TEXT("Left residual RMS"), Left.ResidualRmsDb);
+				TestTrue(TEXT("Left has no difference regions"), Left.DifferenceRegions.IsEmpty());
+				TestEqual(TEXT("Right max difference"), Right.MaxDifferenceDb, -20.f, 0.01f);
+				TestEqual(TEXT("Right residual RMS"), Right.ResidualRmsDb, -23.01f, 0.05f);
+				if (TestEqual(TEXT("Right difference regions"), Right.DifferenceRegions.Num(), 1))
+				{
+					ExpectRegion(Right.DifferenceRegions[0], 0.f, 0.5f);
+				}
+			});
+		});
+
+		LatentIt(TEXT("compares the audio after its transformations"), [this](const FDoneDelegate& Done)
+		{
+			USoundWave* Reference = ImportMonoSine(0.5f);
+			USoundWave* Other = ImportMonoSine(0.5f);
+			if (!Reference || !Other)
+			{
+				Done.Execute();
+				return;
+			}
+			UAudioAnalysisSubsystemTestGain* Gain = NewObject<UAudioAnalysisSubsystemTestGain>(Other);
+			Gain->GainDb = Audio::ConvertToDecibels(2.f);
+			Other->Transformations.Add(Gain);
+
+			Compare(Reference, Other, FAudioDifferenceSettings(), Done, [this](const FAudioDifferenceReport& Report)
+			{
+				// Twice the reference, so the difference is the reference itself.
+				TestEqual(TEXT("Max difference"), Report.MaxDifferenceDb, -20.f, 0.01f);
+				TestEqual(TEXT("Residual relative to the reference"), Report.ResidualRelativeDb, 0.f, 0.01f);
+			});
+		});
+
+		LatentIt(TEXT("fails the result naming a wave whose transformations change its channel count"), [this](const FDoneDelegate& Done)
+		{
+			const FSampleFunction Tone = [](int32 Frame, int32 Channel)
+			{
+				return Sine(Frame, 1000.0, SineAmplitude);
+			};
+			USoundWave* Reference = ImportWave(2, 0.5f, Tone);
+			USoundWave* Changed = ImportWave(2, 0.5f, Tone);
+			if (!Reference || !Changed)
+			{
+				Done.Execute();
+				return;
+			}
+			Changed->Transformations.Add(NewObject<UAudioAnalysisSubsystemTestKeepFirstChannel>(Changed));
+			ExpectDifferenceFailure(Reference, Changed, Done, FString::Printf(
+				TEXT("AnalyzeSoundWaveDifference: the transformations of '%s' change the sample rate or channel count, which the cook doesn't support"),
+				*UE::Audio::EditorScripting::ToDisplayPath(Changed)));
+		});
+
+		LatentIt(TEXT("fails the result for sounds with different speaker layouts"), [this](const FDoneDelegate& Done)
+		{
+			const FSampleFunction Tone = [](int32 Frame, int32 Channel)
+			{
+				return Sine(Frame, 1000.0, SineAmplitude);
+			};
+			USoundWave* Quad = ImportWave(4, 0.5f, Tone, MaskQuad);
+			USoundWave* Moved = ImportWave(4, 0.5f, Tone, MaskQuad);
+			if (!Quad || !Moved)
+			{
+				Done.Execute();
+				return;
+			}
+			// The importer picks speakers by channel count alone, so moving a channel to another speaker stands in for a
+			// wave made some other way.
+			Moved->ChannelOffsets[SPEAKER_LeftBack] = Moved->ChannelOffsets[SPEAKER_LeftSurround];
+			Moved->ChannelSizes[SPEAKER_LeftBack] = Moved->ChannelSizes[SPEAKER_LeftSurround];
+			Moved->ChannelOffsets[SPEAKER_LeftSurround] = 0;
+			Moved->ChannelSizes[SPEAKER_LeftSurround] = 0;
+			ExpectDifferenceFailure(Quad, Moved, Done, FString::Printf(
+				TEXT("AnalyzeSoundWaveDifference: '%s' and '%s' have different speaker layouts"),
+				*UE::Audio::EditorScripting::ToDisplayPath(Quad), *UE::Audio::EditorScripting::ToDisplayPath(Moved)));
+		});
+
+		LatentIt(TEXT("fails the result when the imported audio has different sample rates"), [this](const FDoneDelegate& Done)
+		{
+			USoundWave* Reference = ImportMonoSine(0.5f);
+			USoundWave* Other = ImportWave(1, 0.5f, [](int32 Frame, int32 Channel)
+			{
+				return Sine(Frame, 1000.0, SineAmplitude);
+			}, 0, TestFolder, 44100);
+			if (!Reference || !Other)
+			{
+				Done.Execute();
+				return;
+			}
+			// Passes the check of the waves' settings, so only the imported audio shows the difference.
+			Other->SetImportedSampleRate(SampleRate);
+			ExpectDifferenceFailure(Reference, Other, Done, FString::Printf(
+				TEXT("AnalyzeSoundWaveDifference: the imported audio of '%s' and '%s' has different sample rates (48000 and 44100 Hz)"),
+				*UE::Audio::EditorScripting::ToDisplayPath(Reference), *UE::Audio::EditorScripting::ToDisplayPath(Other)));
+		});
+
+		LatentIt(TEXT("fails the result naming the waves whose imported audio cannot be read"), [this](const FDoneDelegate& Done)
+		{
+			// Each claims more channels than its payload holds, so reading it back fails after the up-front checks pass.
+			USoundWave* First = ImportMonoSine(0.5f);
+			USoundWave* Second = ImportMonoSine(0.5f);
+			if (!First || !Second)
+			{
+				Done.Execute();
+				return;
+			}
+			for (USoundWave* Broken : TArray<USoundWave*>{ First, Second })
+			{
+				Broken->NumChannels = 3;
+				Broken->ChannelOffsets.SetNumZeroed(SPEAKER_Count);
+				Broken->ChannelSizes.SetNumZeroed(SPEAKER_Count);
+			}
+			AddExpectedMessagePlain(TEXT("Failed to read wave data"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+			ExpectDifferenceFailure(First, Second, Done, FString::Printf(
+				TEXT("AnalyzeSoundWaveDifference: couldn't read the imported audio of '%s' (%s), '%s' (%s)"),
+				*UE::Audio::EditorScripting::ToDisplayPath(First), ParseFailure, *UE::Audio::EditorScripting::ToDisplayPath(Second), ParseFailure));
+		});
+
+		LatentIt(TEXT("completes a canceled call with an error"), [this](const FDoneDelegate& Done)
+		{
+			USoundWave* Wave = ImportMonoSine(1.f);
+			UAudioDifferenceResult* Result = Wave ? StartDifference(Wave, Wave, FAudioDifferenceSettings()) : nullptr;
+			if (Result)
+			{
+				// As the MCP dispatcher does; canceled before the subsystem's first tick picks the call up.
+				UE::AsyncFunctionResult::FCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
+				Result->SetToolCallContext(UE::AsyncFunctionResult::FAsyncFunctionResultContext{ .CancellationToken = Source });
+				Source->Cancel();
+			}
+			WhenComplete(Result, Done, [this](UAudioDifferenceResult& CanceledResult)
+			{
+				TestEqual(TEXT("Result error"), CanceledResult.Error, FString(TEXT("AnalyzeSoundWaveDifference: canceled")));
+			});
+		});
+
+		It(TEXT("cancels a comparison when the editor shuts down, and refuses new ones"), [this]()
+		{
+			// A separate instance, so shutting it down leaves the editor's subsystem alone.
+			UAudioAnalysisSubsystem* ShuttingDown = NewTransient<UAudioAnalysisSubsystem>();
+			USoundWave* Wave = ImportMonoSine(0.5f);
+			if (!Wave)
+			{
+				return;
+			}
+
+			UAudioDifferenceResult* First = nullptr;
+			CaptureErrors([ShuttingDown, Wave, &First]()
+			{
+				First = ShuttingDown->AnalyzeSoundWaveDifference(Wave, Wave, FAudioDifferenceSettings());
+			});
+			if (!TestNotNull(TEXT("First result"), First))
+			{
+				return;
+			}
+			ShuttingDown->Deinitialize();
+			TestEqual(TEXT("First error"), First->Error, FString(TEXT("AnalyzeSoundWaveDifference: the editor shut down before analysis finished")));
+
+			AddExpectedMessagePlain(TEXT("AnalyzeSoundWaveDifference: the editor is shutting down"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			UAudioDifferenceResult* Second = nullptr;
+			const FString Raised = CaptureErrors([ShuttingDown, Wave, &Second]()
+			{
+				Second = ShuttingDown->AnalyzeSoundWaveDifference(Wave, Wave, FAudioDifferenceSettings());
+			});
+			TestNull(TEXT("Second result"), Second);
+			TestTrue(FString::Printf(TEXT("'%s' says the editor is shutting down"), *Raised), Raised.Contains(TEXT("AnalyzeSoundWaveDifference: the editor is shutting down")));
+		});
+
+		It(TEXT("raises for None, naming which input"), [this]()
+		{
+			USoundWave* Wave = ImportMonoSine(0.5f);
+			ExpectDifferenceRaise(nullptr, Wave, FAudioDifferenceSettings(), { TEXT("AnalyzeSoundWaveDifference: Reference must not be None") });
+			ExpectDifferenceRaise(Wave, nullptr, FAudioDifferenceSettings(), { TEXT("AnalyzeSoundWaveDifference: Other must not be None") });
+		});
+
+		It(TEXT("raises for a procedural wave"), [this]()
+		{
+			USoundWaveProcedural* Procedural = NewTransient<USoundWaveProcedural>();
+			ExpectDifferenceRaise(ImportMonoSine(0.5f), Procedural, FAudioDifferenceSettings(),
+				{ FString::Printf(TEXT("AnalyzeSoundWaveDifference: '%s' is procedural, so it has no imported audio"), *UE::Audio::EditorScripting::ToDisplayPath(Procedural)) });
+		});
+
+		It(TEXT("raises for a wave with no imported audio"), [this]()
+		{
+			USoundWave* Empty = NewTransient<USoundWave>();
+			ExpectDifferenceRaise(Empty, ImportMonoSine(0.5f), FAudioDifferenceSettings(),
+				{ FString::Printf(TEXT("AnalyzeSoundWaveDifference: '%s' has no imported audio"), *UE::Audio::EditorScripting::ToDisplayPath(Empty)) });
+		});
+
+		It(TEXT("raises for a wave in a folder the user cannot see"), [this]()
+		{
+			const FString HiddenFolder = TestFolder / TEXT("Hidden");
+			USoundWave* Hidden = ImportWave(1, 0.5f, [](int32 Frame, int32 Channel)
+			{
+				return Sine(Frame, 1000.f, SineAmplitude);
+			}, 0, HiddenFolder);
+			if (!Hidden)
+			{
+				return;
+			}
+
+			const FName Owner(TEXT("AudioAnalysisSubsystemSpec"));
+			const TSharedRef<FPathPermissionList>& Folders = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().GetFolderPermissionList();
+			Folders->AddDenyListItem(Owner, HiddenFolder);
+			ON_SCOPE_EXIT
+			{
+				Folders->UnregisterOwner(Owner);
+			};
+
+			ExpectDifferenceRaise(ImportMonoSine(0.5f), Hidden, FAudioDifferenceSettings(),
+				{ FString::Printf(TEXT("AnalyzeSoundWaveDifference: '%s' is not accessible"), *UE::Audio::EditorScripting::ToDisplayPath(Hidden)) });
+		});
+
+		It(TEXT("raises for sounds with different channel counts"), [this]()
+		{
+			USoundWave* Mono = ImportMonoSine(0.5f);
+			USoundWave* Stereo = ImportWave(2, 0.5f, [](int32 Frame, int32 Channel)
+			{
+				return Sine(Frame, 1000.f, SineAmplitude);
+			});
+			ExpectDifferenceRaise(Mono, Stereo, FAudioDifferenceSettings(), { FString::Printf(
+				TEXT("AnalyzeSoundWaveDifference: '%s' and '%s' have different channel counts (1 and 2)"),
+				*UE::Audio::EditorScripting::ToDisplayPath(Mono), *UE::Audio::EditorScripting::ToDisplayPath(Stereo)) });
+		});
+
+		It(TEXT("raises for sounds with different sample rates"), [this]()
+		{
+			USoundWave* Reference = ImportMonoSine(0.5f);
+			USoundWave* Other = ImportWave(1, 0.5f, [](int32 Frame, int32 Channel)
+			{
+				return Sine(Frame, 1000.f, SineAmplitude);
+			}, 0, TestFolder, 44100);
+			ExpectDifferenceRaise(Reference, Other, FAudioDifferenceSettings(), { FString::Printf(
+				TEXT("AnalyzeSoundWaveDifference: '%s' and '%s' have different sample rates (48000 and 44100 Hz)"),
+				*UE::Audio::EditorScripting::ToDisplayPath(Reference), *UE::Audio::EditorScripting::ToDisplayPath(Other)) });
+		});
+
+		for (const TPair<const TCHAR*, float>& Threshold : TArray<TPair<const TCHAR*, float>>{
+			{ TEXT("NaN"), std::numeric_limits<float>::quiet_NaN() },
+			{ TEXT("infinity"), std::numeric_limits<float>::infinity() },
+			{ TEXT("minus infinity"), -std::numeric_limits<float>::infinity() } })
+		{
+			It(FString::Printf(TEXT("raises for a threshold of %s"), Threshold.Key), [this, Value = Threshold.Value]()
+			{
+				FAudioDifferenceSettings Settings;
+				Settings.ThresholdDb = Value;
+				ExpectDifferenceRaise(ImportMonoSine(0.5f), ImportMonoSine(0.5f), Settings, { TEXT("AnalyzeSoundWaveDifference: ThresholdDb must be finite, not ") });
+			});
+		}
+
+		for (const TPair<const TCHAR*, float>& MaxAlignment : TArray<TPair<const TCHAR*, float>>{
+			{ TEXT("0"), 0.f },
+			{ TEXT("NaN"), std::numeric_limits<float>::quiet_NaN() },
+			{ TEXT("over 1 s"), 1.5f } })
+		{
+			It(FString::Printf(TEXT("raises for a maximum alignment of %s"), MaxAlignment.Key), [this, Value = MaxAlignment.Value]()
+			{
+				FAudioDifferenceSettings Settings;
+				Settings.bAlign = true;
+				Settings.MaxAlignmentSeconds = Value;
+				ExpectDifferenceRaise(ImportMonoSine(0.5f), ImportMonoSine(0.5f), Settings, { TEXT("AnalyzeSoundWaveDifference: MaxAlignmentSeconds must be more than 0 and at most 1, not ") });
+			});
+		}
+
+		It(TEXT("raises once, naming every problem, before doing any work"), [this]()
+		{
+			USoundWaveProcedural* Procedural = NewTransient<USoundWaveProcedural>();
+			FAudioDifferenceSettings Settings;
+			Settings.ThresholdDb = std::numeric_limits<float>::infinity();
+			ExpectDifferenceRaise(nullptr, Procedural, Settings, {
+				TEXT("AnalyzeSoundWaveDifference: ThresholdDb must be finite, not inf"),
+				TEXT("; Reference must not be None; "),
+				FString::Printf(TEXT("'%s' is procedural"), *UE::Audio::EditorScripting::ToDisplayPath(Procedural))
 			});
 		});
 	});
