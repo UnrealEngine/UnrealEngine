@@ -27,15 +27,30 @@ const mark = (name) => {
 // (wasm-loader.js: args.concat(window.__harness.ueArgs))
 window.__harness.ueArgs = ['-UERunTimeOrigin=' + performance.timeOrigin.toFixed(3)];
 
-// wasm_compiled: when the game's module (the first one over 1 MB) finishes compiling, whichever API Emscripten uses
+// wasm_compiled: when the game's module (the first one over 1 MB) finishes compiling, whichever API Emscripten uses.
+// window.__harness.memory: the linear memory the game's module was instantiated with (a threaded build imports it, another
+// exports it), for diagnostics that read the heap (wasm-memory.js); a reference only, nothing reads it on a normal load
 (() => {
   const big = (source) => source && (source.byteLength > (1 << 20) || source instanceof Response || source instanceof Promise);
+  const isMemory = (v) => typeof WebAssembly.Memory === 'function' && v instanceof WebAssembly.Memory;
+  const keepMemory = (imports, result) => {
+    if (window.__harness.memory) return;
+    try {
+      for (const space of Object.values(imports || {})) {
+        if (space && typeof space === 'object' && isMemory(space.memory)) { window.__harness.memory = space.memory; return; }
+      }
+      const instance = result && (result.instance || result);
+      const exported = instance && instance.exports && instance.exports.memory;
+      if (isMemory(exported)) window.__harness.memory = exported;
+    } catch (e) { /* not the game's module */ }
+  };
   for (const name of ['instantiateStreaming', 'compileStreaming', 'instantiate', 'compile']) {
     const original = WebAssembly[name];
     if (!original) continue;
     WebAssembly[name] = function (source, ...rest) {
       const result = original.call(this, source, ...rest);
       if (big(source) && result && result.then) result.then(() => mark('wasm_compiled'), () => {});
+      if (name.startsWith('instantiate') && result && result.then) result.then((r) => keepMemory(rest[0], r), () => {});
       return result;
     };
   }

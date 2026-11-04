@@ -1,9 +1,9 @@
-// w163 (Docs/Plans/browser-port.md P8): the game's data cache. Serves the game's binaries and the files of
+// The game's data cache. Serves the game's binaries and the files of
 // wasm-manifest.json from Cache Storage, keyed by each file's sha1, and answers the fetch backend's range reads from the
 // cached copy. A file not yet cached is fetched whole once (Brotli at transport where the host has it) and its reads wait
 // for that copy. A second visit fetches only the page, the manifests and this script.
 // wasm-cache.json (UAT, WasmPlatform.Automation.cs) lists the files: {url, size, sha1, br}.
-// UE59 POL-12: one cache per page scope (two games on one origin no longer prune each other's files); v1 was one name for
+// one cache per page scope (two games on one origin no longer prune each other's files); v1 was one name for
 // the whole origin and is removed when this worker activates
 const SW_VERSION = 2;
 const CACHE = 'ue-data-v2:' + new URL(self.registration.scope).pathname;
@@ -20,21 +20,22 @@ let manifestPromise = null;
 let cacheHandle = null;
 const openCache = () => cacheHandle || (cacheHandle = caches.open(CACHE).catch((e) => { cacheHandle = null; throw e; }));
 const pending = new Map();  // url -> promise of the cached Response
+const writes = new Map();   // url?v=sha1 -> its whole-file load's cache writes, settled (fill), until they end
 const errors = [];
 const blobs = new Map();
-// w163 (EMA w163-40: the game's first pakchunk0.ucas read, bytes 0-1 MiB, waited 967 ms for the whole 49.7 MB download, and the
+// (the game's first pakchunk0.ucas read, bytes 0-1 MiB, waited 967 ms for the whole 49.7 MB download, and the
 // engine's init with it): a file still downloading -> what has arrived ({parts, loaded, done, wake}), so a range read is answered
 // as soon as its own bytes are in
 const arriving = new Map();
 const starting = new Map();  // url?v=sha1 -> a promise of its arriving entry, or null once there is none (cached, failed)    // url?v=sha1 -> the cached file's Blob (disk-backed; slices are cheap)
 
 self.addEventListener('install', () => self.skipWaiting());
-// w163 (start-up plan C1): the page asks for every game file at once, before the engine asks for any of them, so the
+// the page asks for every game file at once, before the engine asks for any of them, so the
 // downloads overlap the wasm compile and the engine's start (the wasm and script first, then the containers)
-// w163 (with w169): containers of later pak chunks (pakchunk1 and up: audio, unused attachments) are not needed before
+// containers of later pak chunks (pakchunk1 and up: audio, unused attachments) are not needed before
 // the site, so they stay out of the start-up prefetch; until the page says the site is up ('prefetch-late', at
 // LOADING_READY), the engine's reads of them go to the network as plain ranges instead of waiting for the whole file
-// w163 (EMA w163-32): only the later chunks' .ucas waits; their .pak and .utoc (a few KB) load with the start-up data, so the
+// only the later chunks' .ucas waits; their .pak and .utoc (a few KB) load with the start-up data, so the
 // engine's mount of late/ (after pakchunk0's, whose .ucas it waits for) reads them from the cache instead of the network
 // The optional containers (pakchunk<N>optional: for example textures' top mips) are late too, and so is pakchunk99's .pak:
 // BaseWasmPakFileRules.ini [WasmLateText] puts the text and fonts a first visit does not read there (Lyra: 64 MB of Brotli)
@@ -47,6 +48,8 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'prefetch') event.waitUntil(prefetch(from));
   if (event.data && event.data.type === 'prefetch-late') { lateReleased = true; event.waitUntil(prefetchLate(from)); }
   if (event.data && event.data.type === 'prefetch-tier') event.waitUntil(prefetchTier(from, event.data.tier));
+  // a page's priming load: its pre-baked file (index.html ue-prime-file) loads with the start-up files
+  if (event.data && event.data.type === 'prefetch-file' && typeof event.data.url === 'string') event.waitUntil(prefetchFile(from, event.data.url));
   // A hard reload (Ctrl+F5, Ctrl+Shift+R) loads the page without this worker, and its every request (the game's ~280 MB
   // of Lyra) went to the network with the files already in Cache Storage. The page asks the active worker to take it over:
   // clients.claim() controls an uncontrolled page in scope, and the files are still checked against wasm-cache.json's sha1s,
@@ -69,11 +72,11 @@ async function claimUnlessBypassed(source) {
   }
   await self.clients.claim();
 }
-// UE59 REN-11a follow-up (lane tiers, ue59-h-tiers-1: each loose library fetched twice, about 6.3 MB more on a first visit):
+// (each loose library fetched twice, about 6.3 MB more on a first visit):
 // the desktop tier's files are staged loose, outside Content/Paks (WasmPlatform StageDesktopTierLoose), so prefetch() never
 // loads them and the engine's first range reads went to the network before a whole-file copy existed. When the page picks
 // the desktop tier it names it here, and those files start their whole-file loads before the engine reads them. A mobile
-// pick posts nothing, so mobile players still fetch none of them (as web-lanes 5a84ffa80 / 193bab86f did for their container)
+// pick posts nothing, so mobile players still fetch none of them
 const isDesktopTierFile = (url) => /[-_.]S[FP]_WEBGPU_SM5(?:[-_.]|$)/i.test(url.split('/').pop()) && !/\/Content\/Paks\//.test(url);
 // Only the files the engine reads during its start are prefetched: the global shader map, the global shader library and the
 // pipeline prewarm list (Lyra: 3 of 14 loose files, 44 of 55 MB). The project's chunk libraries and the cook's shader type
@@ -100,7 +103,7 @@ async function prefetchTier(clientId, tier) {
   await Promise.all(files.map(async ([url, entry]) => { if (await fits(entry.size)) await fill(url, entry); }));
 }
 
-// Review P2: each page reads the build it booted with. The page posts the wasm-cache.json it read ('bind'); its requests,
+// Each page reads the build it booted with. The page posts the wasm-cache.json it read ('bind'); its requests,
 // and those of its Workers (a Worker client is matched to its page by the time it first asks: the most recently bound live
 // page), are answered from that list, so a deploy (a new list) or a worker restart never hands a running game the next
 // build's files. The bindings are kept in this scope's cache (a restarted worker reads them back), and prune() keeps every
@@ -150,6 +153,14 @@ async function manifestFor(clientId) {
     }
   }
   return manifest();
+}
+async function prefetchFile(clientId, url) {
+  const map = await manifestFor(clientId);
+  const href = new URL(url, self.registration.scope).href;
+  const entry = map.get(href);
+  if (!entry) { post({ type: 'log', text: 'SW PRIME not listed: ' + url }); return; }
+  post({ type: 'log', text: 'SW PRIME ' + href.split('/').pop() });
+  if (cacheable(href, entry) && await fits(entry.size)) await fill(href, entry);
 }
 // started: the game is ready (the page's 'prefetch-late', or the worker's own release 20 s after the boot containers); a warm
 // visit that releases the late containers at once, during the start, passes false
@@ -209,13 +220,15 @@ async function prefetch(clientId) {
   const map = await manifestFor(clientId);
   const rank = (url) => url.endsWith('.wasm') ? 0 : url.endsWith('.js') ? 1 : url.endsWith('.pak') ? 2 : url.endsWith('.utoc') ? 3 : url.includes('/global.') ? 4 : 5;
   const wanted = [...map.entries()]
-    .filter(([url]) => /\/Binaries\/Wasm\/[^/]+\.(js|wasm)$/.test(url) || /\/Content\/Paks\//.test(url))
+    .filter(([url, entry]) => /\/Binaries\/Wasm\/[^/]+\.(js|wasm)$/.test(url) || /\/Content\/Paks\//.test(url) || (WAVES && entry.wave !== undefined))
     .sort((a, b) => rank(a[0]) - rank(b[0]));
-  // w163: the game's script and wasm first, alone, so a slow link spends its bandwidth on what the engine needs to start
-  // (EMA fill-5/fill-8 at 50 Mbit: with every file at once the runtime came up 2.3 s later); the containers follow, and a
+  // the game's script and wasm first, alone, so a slow link spends its bandwidth on what the engine needs to start
+  // (at 50 Mbit: with every file at once the runtime came up 2.3 s later); the containers follow, and a
   // read the engine makes meanwhile still starts its file's load at once (fill)
-  const code = wanted.filter(([url]) => /\.(js|wasm)$/.test(url));
-  const data = wanted.filter(([url]) => !/\.(js|wasm)$/.test(url) && !isLate(url));
+  // Only the game's binaries go first; a loose file with a wave (sw.js?waves=1), script or not, waits for its wave
+  const isBinary = (url) => /\/Binaries\/Wasm\/[^/]+\.(js|wasm)$/.test(url);
+  const code = wanted.filter(([url]) => isBinary(url));
+  const data = wanted.filter(([url]) => !isBinary(url) && !isLate(url));
   // A visit that finds every boot file cached has no boot download to protect: the late containers load now
   const store = await caches.open(CACHE);
   wasmStoredAtStart = false;
@@ -239,13 +252,23 @@ async function prefetch(clientId) {
     prefetchLate(clientId, false);
   }
   await Promise.all(code.filter(([url, entry]) => cacheable(url, entry)).map(([url, entry]) => fill(url, entry)));
-  // Ahead of the containers themselves, and only for one not in the cache yet (EMA fill-66: every repeat visit fetched the
+  // Ahead of the containers themselves, and only for one not in the cache yet (measured: every repeat visit fetched the
   // tails again, about 0.94 MB, though the whole container was already stored)
   const cache = await caches.open(CACHE);
+  const tailLoads = [];
   for (const [url, entry] of data) {
-    if (entry.tail && !(await cachedResponse(cache, url + '?v=' + entry.sha1))) loadTail(url, entry);
+    if (entry.tail && !(await cachedResponse(cache, url + '?v=' + entry.sha1))) tailLoads.push(loadTail(url, entry));
   }
-  await Promise.all(data.filter(([url, entry]) => cacheable(url, entry)).map(([url, entry]) => fill(url, entry)));
+  const fills = data.filter(([url, entry]) => cacheable(url, entry));
+  if (WAVES) {
+    const waveOf = ([, entry]) => (typeof entry.wave === 'number' ? entry.wave : entry.size <= SMALL_FILE_BYTES ? 0 : 1);
+    const waves = [...new Set(fills.map(waveOf))].sort((a, b) => a - b);
+    post({ type: 'log', text: 'SW WAVES ' + waves.map((w) => w + ': ' + fills.filter((f) => waveOf(f) === w).length).join(', ') + ' files' });
+    await Promise.all(tailLoads.concat(fills.filter((f) => waveOf(f) === waves[0]).map(([url, entry]) => fill(url, entry))));
+    for (const wave of waves.slice(1)) await Promise.all(fills.filter((f) => waveOf(f) === wave).map(([url, entry]) => fill(url, entry)));
+  } else {
+    await Promise.all(fills.map(([url, entry]) => fill(url, entry)));
+  }
   // The page releases the later chunks' containers when the game is ready (wasm-loader.js: 'ue-ready' or the ready line);
   // only if it has not 20 s after the boot containers are in does the worker release them itself
   setTimeout(() => {
@@ -256,17 +279,30 @@ async function prefetch(clientId) {
   }, 20000);
 }
 
-// w163 (EMA w163-41: the mount's read of the container's end waited 918 ms for the sequential download): a container's last
-// MiBs, staged as "<file>.tail" (stage_post.py, wasm-cache.json "tail": {url, offset, sha1}), answer reads there before the
+// (the mount's read of the container's end waited 918 ms for the sequential download): a container's last
+// MiBs, staged as "<file>.tail" (the stage tool, wasm-cache.json "tail": {url, offset, sha1}), answer reads there before the
 // whole file is in
 // Range reads go to the network until their bytes (at 50 Mbit/s on one large game: interactive 53.7 -> 40.6 s)
 // arrive in the whole-file load; sw.js?ranges=wait (the page's ?swranges=wait) waits for them instead, as before
 const RANGES_TO_NETWORK = new URL(self.location.href).searchParams.get('ranges') !== 'wait';
-// UE59 POL-43: sw.js?isolate=1 (the page's <meta name="ue-sw-isolation" content="1">, setting InjectIsolationHeaders): for a
+// sw.js?isolate=1 (the page's <meta name="ue-sw-isolation" content="1">, setting InjectIsolationHeaders): for a
 // host that cannot send COOP/COEP (a plain static host, GitHub Pages), the worker adds them to every same-origin response it
 // passes on, so the page becomes cross-origin isolated after one reload (wasm threads need SharedArrayBuffer)
 const ISOLATE = new URL(self.location.href).searchParams.get('isolate') === '1';
-// Review P35: only what isolation needs: the game page's own navigation (the scope's index) and same-origin Worker scripts;
+// sw.js?late=early (the page's <meta name="ue-sw-late-fill" content="early">): a late container's first range read before the
+// release starts its one whole-file load, at low fetch priority so the start-up downloads keep the link, and later reads take
+// what has arrived (else a range from the network, as before). By default those reads are network ranges and the whole file
+// loads at the release, so the bytes read early cross the link twice
+const EARLY_LATE_FILL = new URL(self.location.href).searchParams.get('late') === 'early';
+const lowPriority = new Set();   // url?v=sha1 of the late containers whose load a read started early
+// sw.js?waves=1 (the page's <meta name="ue-sw-waves" content="1">): the start-up containers load in waves instead of all at once.
+// Wave 0 (with the containers' tails): the small files the engine reads first, the .pak and .utoc indexes and any container of
+// SMALL_FILE_BYTES or less (the fetch backend reads a file of two chunks or less whole when it sizes it, so it waits for the whole
+// file); then wave 1 and up, the large containers, so the small files no longer share the link with them. A list entry's "wave"
+// (a stage tool's own order; a loose file with one joins the prefetch) overrides the size rule. Off by default: all at once
+const WAVES = new URL(self.location.href).searchParams.get('waves') === '1';
+const SMALL_FILE_BYTES = 2 * 1024 * 1024;
+// Only what isolation needs: the game page's own navigation (the scope's index) and same-origin Worker scripts;
 // other pages in scope (a stage at a site's root), cross-origin and CORS responses are passed on as they are
 function isGamePage(url) {
   const path = new URL(url).pathname;
@@ -324,7 +360,7 @@ function indexManifest(entries) {
   return map;
 }
 
-// Review P6: a list that cannot be fetched (offline, a host error) falls back to the last good one kept in the cache, so
+// A list that cannot be fetched (offline, a host error) falls back to the last good one kept in the cache, so
 // reads still come from Cache Storage, and the next fetch waits MANIFEST_RETRY_MS (no request storm)
 const MANIFEST_RETRY_MS = 10000;
 function manifest() {
@@ -359,14 +395,14 @@ async function killSwitch(list) {
   return [];
 }
 
-// UE59 POL-12: does a file of this size fit what the origin may still store? (no estimate: assume it does)
+// does a file of this size fit what the origin may still store? (no estimate: assume it does)
 // A15 (EngineTest, a 1.82 GB .ucas): a fill holds the whole file in the worker's memory and stores it piece by piece; Chrome's
 // Cache.put failed ("Unexpected internal error") and every read of the file failed after it. A file over MAX_CACHED_FILE_BYTES,
 // and every file not yet cached once a store failed for lack of room, is read from the network as ranges (never stored);
 // each case is logged once
 const MAX_CACHED_FILE_BYTES = 1024 * 1024 * 1024;
 let storeBroken = false;
-let notReadableFailures = 0;   // ue59 web-4 (review R5): one transient NotReadableError does not mark the store broken
+let notReadableFailures = 0;   // one transient NotReadableError does not mark the store broken
 const uncachedLogged = new Set();
 function cacheable(url, entry) {
   const why = entry.size > MAX_CACHED_FILE_BYTES ? 'over ' + (MAX_CACHED_FILE_BYTES >> 20) + ' MiB'
@@ -392,9 +428,9 @@ async function fits(bytes) {
   return true;
 }
 
-// w170: a new deploy's list drops every cached file it no longer names (a removed file, an older version), so an update
+// a new deploy's list drops every cached file it no longer names (a removed file, an older version), so an update
 // leaves no stale data in Cache Storage
-// Review P2/P4: the files a live page's build still names are kept too (a tab on build N keeps build N's files after the
+// The files a live page's build still names are kept too (a tab on build N keeps build N's files after the
 // deploy of N+1); a closed page's binding goes with the prune
 async function prune(map) {
   if (!map || !map.size) return;
@@ -416,7 +452,7 @@ async function prune(map) {
   }
 }
 
-// Review P5: a file is stored as authoritative (its index entry) only when its bytes hash to the list's sha1; a stale CDN
+// A file is stored as authoritative (its index entry) only when its bytes hash to the list's sha1; a stale CDN
 // body or a padded one is read this once and fetched again next time. Skipped without WebCrypto or over 1 GiB
 async function sha1Matches(blob, sha1) {
   if (!sha1 || !/^[0-9a-f]{40}$/i.test(sha1) || !self.crypto || !self.crypto.subtle || blob.size > (1 << 30)) return true;
@@ -424,10 +460,10 @@ async function sha1Matches(blob, sha1) {
   return [...digest].map((b) => b.toString(16).padStart(2, '0')).join('') === sha1.toLowerCase();
 }
 
-// w170: a file over a host's per-file limit (Cloudflare Pages: 25 MiB) is listed with its parts (Tools/Web/stage_post.py);
+// a file over a host's per-file limit (Cloudflare Pages: 25 MiB) is listed with its parts (by the stage tool);
 // fetch them in order as one body. Such a file needs this worker: without it (?sw=0) the fetch backend asks for the whole URL
 async function fetchWhole(key, entry) {
-  if (!entry.parts) return fetch(key, { cache: 'no-store' });
+  if (!entry.parts) return fetch(key, lowPriority.has(key) ? { cache: 'no-store', priority: 'low' } : { cache: 'no-store' });
   const scope = self.registration.scope;
   const bodies = [];
   for (const part of entry.parts) {
@@ -535,7 +571,7 @@ function rangesOf(cache, key) {
   }
   return storedRanges.get(key);
 }
-// EMA ttff-engine-init (2026-11-04): Cache Storage runs one cache's operations in order, so a match() or keys() issued while a
+// Measured: Cache Storage runs one cache's operations in order, so a match() or keys() issued while a
 // cold visit's fills store their pieces (about 80 puts of 8 MiB) waits for every put queued ahead of it: the engine's first
 // pak mount (pakchunk2's 2 KB .pak and its late .ucas) waited 3.5 s for pakchunk0's writes, all of it inside
 // engine_preinit. What the cache holds is read once, with one keys() before this worker queues a write; the read path asks
@@ -579,14 +615,14 @@ function indexStored(key, stored) {
 // At most PUTS_IN_FLIGHT piece writes wait in Cache Storage at once (the others wait here; their bytes are in memory either
 // way), so a read that does ask Cache Storage queues behind two pieces, not behind every piece of a cold visit. A piece's
 // Blob is made only when its write starts (makeBody): Chrome keeps at most about 500 MiB of Blobs in memory and pages the
-// rest to disk only as fast as it can write; Blobs made faster than that come out broken (EMA ttff-engine-init, a page making
+// rest to disk only as fast as it can write; Blobs made faster than that come out broken (measured on a page making
 // 8 MiB Blobs at 1.3 GB/s: every one past 496 MiB unreadable; at 170 MB/s none), and a cold visit on a fast link made them
 // at about 1 GB/s: NotReadableError (CACHE_PUT_FAILED, READ_FAILED) and "Unexpected internal error" (STORE_BROKEN)
 const PUTS_IN_FLIGHT = 2;
 let putsRunning = 0;
 const putsWaiting = [];
 // Work for when no write is running or waiting: reads move to a stored file's disk-backed Blob only then, since reading it
-// competes with the writes still going on (EMA ttff-engine-init: the engine's 39 reads of the global shader archive during
+// competes with the writes still going on (the engine's 39 reads of the global shader archive during
 // engine_preinit took 0.6 s longer from the stored copy while pakchunk0's 266 MB were being written)
 const whenIdle = [];
 function afterWrites(work) {
@@ -667,7 +703,7 @@ function memoryFile(parts, size) {
 function fill(url, entry) {
   const key = url + '?v=' + entry.sha1;
   if (pending.has(key)) return pending.get(key);
-  // web-lanes 56501c76c (fix46: a 6.2 MB .ucas body crossed the wire twice): a file whose load has ended is in memory before
+  // (a 6.2 MB .ucas body crossed the wire twice): a file whose load has ended is in memory before
   // its Cache Storage write lands; a read that passed the handler's in-memory check while the load ran, and calls fill() after
   // it ended, found no pending load and no stored copy and loaded the whole file again. The ended load's copy answers it
   const loaded = blobs.get(key);
@@ -695,9 +731,9 @@ function fill(url, entry) {
     const response = resuming ? await fetch(url, { cache: 'no-store', headers: { Range: 'bytes=' + resumeAt + '-' } }) : await fetchWhole(key, entry);
     if (!response.ok || (resuming && response.status !== 206)) { problem(key, 'HTTP ' + response.status); return null; }
     if (resuming) post({ type: 'log', text: 'SW RESUME ' + url.split('/').pop() + ' at ' + resumeAt + ' (' + kept.length + ' pieces kept)' });
-    // w163: the body is read once, in pieces (the page's progress bar), into chunks that answer reads as soon as the download
+    // the body is read once, in pieces (the page's progress bar), into chunks that answer reads as soon as the download
     // ends (memoryFile); the cache write takes its pieces from the same chunks alongside (queuedPut).
-    // (EMA fill-61: reads answered only after the cache write put the runtime 0.34 s and pakchunk0's mount 0.53 s later.) When
+    // (Measured: reads answered only after the cache write put the runtime 0.34 s and pakchunk0's mount 0.53 s later.) When
     // the writes are done, reads move to the stored file's disk-backed Blob and the chunks can be collected
     // (a warm visit downloaded 209.6 MB again: one cache.put of a large container had failed) the body is stored in CACHE_PART_BYTES pieces as
     // it arrives (one cache.put of a large container failed with NetworkError), plus a small index entry; a visit finds
@@ -744,7 +780,7 @@ function fill(url, entry) {
         if (loaded - reported >= (1 << 20)) { reported = loaded; report(url, loaded, false); }
       }
     } catch (e) {
-      // w170: say where a whole-file load broke (one cold load in 16 on the live host, not reproduced with net logs)
+      // say where a whole-file load broke (one cold load in 16 on the live host, not reproduced with net logs)
       throw new Error(`${e} after ${loaded} of ${entry.br || entry.size} bytes (${response.headers.get('Content-Encoding') || 'identity'}, ` +
         `${Math.round(performance.now() - fetchStarted)} ms in, ${pending.size} loads in flight)`);
     } finally {
@@ -755,13 +791,13 @@ function fill(url, entry) {
     report(url, loaded, false);
     flushPart();
     const count = pieceIndex;
-    // EMA ttff-engine-init: no whole-file Blob of the download (it doubled the Blob bytes, and the 41 MB global shader
+    // no whole-file Blob of the download (it doubled the Blob bytes, and the 41 MB global shader
     // archive's came back unreadable on cold desktop visits: CACHE_PUT_FAILED, then READ_FAILED on the engine's first read);
     // reads use the chunks until the stored copy's disk-backed Blob replaces them
     const blob = memoryFile(parts, loaded);
     const writing = Promise.all(puts).then(async () => {
       // checked on the stored pieces (disk-backed Blobs, read asynchronously), not on a copy of the download made on this
-      // worker's thread, which held up the engine's reads (EMA ttff-engine-init: about 0.6 GB copied during engine_preinit)
+      // worker's thread, which held up the engine's reads (about 0.6 GB copied during engine_preinit)
       const stored = [];
       for (let i = 0; i < count; i++) {
         const piece = await cache.match(key + '&part=' + i);
@@ -771,6 +807,9 @@ function fill(url, entry) {
       if (!(await sha1Matches(new Blob(stored), entry.sha1))) throw new Error('sha1 differs from the list (' + entry.sha1 + ')');
       await cache.put(key + '&parts', new Response(JSON.stringify({ parts: count, size: loaded })));
     });
+    // a read's fetch event holds these writes too (holdFor in the fetch handler)
+    const settled = writing.catch(() => {}).finally(() => { if (writes.get(key) === settled) writes.delete(key); });
+    writes.set(key, settled);
     if (entry.size && blob.size !== entry.size) {
       writing.catch(() => {}).finally(() => deleteCached(cache, key)).catch(() => {});
       problem(key, `size ${blob.size}, the list says ${entry.size} (Content-Encoding ${response.headers.get('Content-Encoding')})`);
@@ -787,7 +826,7 @@ function fill(url, entry) {
         const diskBlob = disk ? await disk.blob() : null;
         if (diskBlob && diskBlob.size === blob.size) afterWrites(() => { if (blobs.get(key) === blob) blobs.set(key, diskBlob); });
       } catch (e) { post({ type: 'log', text: 'SW STORED_UNREADABLE ' + key + ': ' + e + ' (reads stay on the downloaded copy)' }); }
-      // review P4: older versions go through prune(), which keeps what the current list and every live page's build name
+      // older versions go through prune(), which keeps what the current list and every live page's build name
       // (a fill of an older build finishing after a newer one no longer deletes the newer file)
       prune(await manifest()).catch(() => {});
     // a piece that could not be stored (quota, NotReadableError) leaves no index entry, so the next visit downloads the file
@@ -813,7 +852,7 @@ function fill(url, entry) {
   return job;
 }
 
-// w163: a range read of a file still arriving, answered once its last byte is in; null when the download ends first (the read
+// a range read of a file still arriving, answered once its last byte is in; null when the download ends first (the read
 // then takes the whole file's Blob)
 // a range goes to the network only while the whole-file load is more than RANGE_NET_MIN_S from
 // done at its current rate, and only up to RANGE_NET_MAX_BYTES of raw bytes per file (each such byte is fetched twice)
@@ -929,6 +968,10 @@ async function piecesReadable(key, blob, first, last, url, range) {
   return true;
 }
 
+// A whole-file load a read starts outlives that read's answer (a range from the arrived bytes or the network), so the read's
+// event holds the worker until the load is in: a browser stops a worker no event holds, which breaks the load in flight, and
+// the next worker loads the file again
+const holdFor = (event, job) => { try { event.waitUntil(job); } catch (e) { /* the event has ended: nothing to hold */ } return job; };
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' && request.method !== 'HEAD') return;
@@ -948,7 +991,7 @@ self.addEventListener('fetch', (event) => {
   }
   if (request.mode === 'navigate') {   // a new page load reads the current file list
     manifestPromise = null;
-    // the new list now, and with it a prune of what no open page's build names any more (review P2)
+    // the new list now, and with it a prune of what no open page's build names any more
     const listing = manifest().catch(() => {});
     if (event.waitUntil) event.waitUntil(listing);
     if (ISOLATE && isGamePage(request.url)) event.respondWith(fetch(request).then((r) => isolated(r, request)));
@@ -972,15 +1015,25 @@ self.addEventListener('fetch', (event) => {
     // a file this worker is loading, or one Cache Storage has nothing of, is not looked up there (see indexStore)
     const hit = !pending.has(key) && await mayBeStored(key) ? await cachedResponse(cache, key) : null;
     if (hit) { report(url, entry.size, true); return slice(key, hit, range, url); }
-    // w163: a late chunk's range read before the site goes to the network. web-lanes 8b76ad528 (fix46): a whole read does not:
+    // a late chunk's range read before the site goes to the network. a whole read does not:
     // WasmFS's fetch backend reads a small file whole at its mount, and that plain GET went out on every load while this worker
     // loaded the same bytes again after the site; a whole read joins the file's one load
-    if (isLate(url) && !lateReleased && !pending.has(key) && range) return rangeNetwork(cache, key, url, range, entry);
+    if (isLate(url) && !lateReleased && !pending.has(key) && range) {
+      if (!EARLY_LATE_FILL || !cacheable(url, entry)) return rangeNetwork(cache, key, url, range, entry);
+      // (sw.js?late=early) this read starts the file's one load below, at low priority, and is answered as any read of a file
+      // still arriving
+      if (!lowPriority.has(key)) {
+        lowPriority.add(key);
+        post({ type: 'log', text: `SW LATE early fill ${url.split('/').pop()} (first read ${range})` });
+      }
+    }
     // Not cached yet: wait for the whole file. The game reads nearly all of each container before the site is ready
-    // (w163: 58.7 of 60.6 MB of the main .ucas), so one Brotli load of the whole file is about a third of the bytes of
+    // (58.7 of 60.6 MB of the main .ucas), so one Brotli load of the whole file is about a third of the bytes of
     // the reads
     if (!cacheable(url, entry) || !(await fits(entry.size))) return toNetwork(url, range);
+    // The event holds the worker until the whole-file load and its cache writes (pieces, sha1 check, index) are done
     const filling = fill(url, entry);
+    holdFor(event, filling.then(() => writes.get(key)).catch(() => {}));
     const fromTail = await tailRead(entry, range, url);
     if (fromTail) return fromTail;
     const progress = arriving.get(key) || await starting.get(key);

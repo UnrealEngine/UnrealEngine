@@ -41,18 +41,49 @@ function progress(text, fraction) {
   $('bar').style.width = (shown * 100).toFixed(1) + '%';
   const pb = $('progressbar'); if (pb && pb.setAttribute) pb.setAttribute('aria-valuenow', String(Math.round(shown * 100)));
 }
-function fail(message) {
-  if (failed) return;
+// A stop that is this browser, GPU or device rather than a fault of the game (stop: 'browser', 'gpu' or 'device'; the compat
+// check's stops pass one): the card takes the cover's middle under a plain headline with the reason in large type, so a player
+// does not read it as the game breaking. A browser the advice line would send to Chrome (not on iOS, where every browser is
+// WebKit, and not when the project turned the advice off) also gets a button that copies the page's link and a link to Chrome
+const unsupportedTitles = {
+  browser: "%s can't run in this browser",
+  gpu: "%s can't run on this GPU",
+  device: "%s can't run on this device",
+};
+function showUnsupported(stop) {
+  cover.classList.add('unsupported');
+  const title = $('cover-title');
+  const error = $('error');
+  if (title && error && typeof title.after === 'function') title.after(error);
+  const who = window.ueCompat && window.ueCompat.browser ? window.ueCompat.browser() : { name: '', os: '' };
+  const game = document.title && !document.title.includes('%') ? document.title : 'The game';
+  // (on iOS the fix is the device or its system, never another browser)
+  const kind = stop === 'browser' && who.os === 'iOS' ? 'device' : stop;
+  $('error-title').textContent = T(unsupportedTitles[kind]).replace('%s', game);
+  console.log('PAGE UNSUPPORTED ' + kind + ' ' + (who.name || '?') + ' ' + (who.version || '') + ' ' + (who.os || ''));
+  const policy = (window.ueCompat && window.ueCompat.policy) || {};
+  if (who.name === 'Chrome' || who.os === 'iOS' || policy.browserAdvice) return;
+  const copy = $('error-copy');
+  copy.addEventListener('click', async () => {
+    const link = location.href;
+    try { await navigator.clipboard.writeText(link); copy.textContent = T('Copied: paste it into Chrome'); } catch (e) { copy.textContent = link; }
+  });
+  $('error-fix').hidden = false;
+}
+function fail(message, stop) {
+  if (failed || recovering) return;
   const kind = classifyLine(String(message));
   if (kind) { failKind(kind, String(message)); return; }
-  console.log('UE_RUN ERROR ' + JSON.stringify({ kind: 'page', message: String(message) }));
-  window.dispatchEvent(new CustomEvent('ue-error', { detail: { kind: 'page', message: String(message) } }));
+  const detail = { kind: 'page', message: String(message), ...(unsupportedTitles[stop] ? { stop } : {}) };
+  console.log('UE_RUN ERROR ' + JSON.stringify(detail));
+  window.dispatchEvent(new CustomEvent('ue-error', { detail }));
+  if (unsupportedTitles[stop]) showUnsupported(stop);
   failQuiet(message);
   // wasm traps, Emscripten aborts and script errors are the commonest crash: they reach the report too
   crashReport(/\b(Aborted|abort|RuntimeError|unreachable|trap)\b/i.test(String(message)) ? 'abort' : 'page', String(message));
 }
 function failQuiet(message) {
-  if (failed) return;
+  if (failed || recovering) return;
   failed = true;
   coverTo('failed');
   cover.hidden = false;
@@ -71,6 +102,7 @@ const errorCards = {
   'abort': 'The game stopped with an error.',
 };
 function failKind(kind, detail) {
+  if (failed || recovering) return;
   const text = T(errorCards[kind] || errorCards.abort);
   console.log('UE_RUN ERROR ' + JSON.stringify({ kind, message: String(detail || '') }));
   failQuiet(text + (detail ? '\n\n' + detail : ''));
@@ -182,6 +214,106 @@ function notice(text) {
   n.textContent = n.hidden ? text : n.textContent + ' ' + text;
   n.hidden = false;
 }
+// A note for the playing page (a line under the bar is gone once the cover lifts): shown when the cover lifts, under the key hint,
+// for 10 s or until its x is clicked; on a harness run (no cover) when the game is ready, so its captures show it. One at a
+// time: a later note replaces one not shown yet
+let toastText = '';
+function toast(text) {
+  toastText = String(text || '');
+  if (lifted) showToast();
+}
+function showToast() {
+  const box = $('toast');
+  if (!toastText || failed || !box) return;
+  $('toast-text').textContent = toastText;
+  console.log('PAGE TOAST ' + toastText);
+  toastText = '';
+  box.style.top = hint.hidden || !hint.getBoundingClientRect ? '' : Math.round(hint.getBoundingClientRect().bottom + 8) + 'px';
+  box.hidden = false;
+  let timer = 0;
+  const close = () => {
+    clearTimeout(timer);
+    box.classList.add('leaving');
+    setTimeout(() => { box.hidden = true; box.classList.remove('leaving'); }, 400);
+  };
+  timer = setTimeout(close, 10000);
+  $('toast-close').onclick = close;
+}
+// GPU failures the page recovers from (Build/Template's part of the web RHI's hooks, WebGPUPipelines.cpp and WebGPUDevice.cpp):
+// - a pipeline whose creation failed validation (a GPU short of a limit or a storage format a shader needs): the RHI skips it
+//   (r.WebGPU.SkipFailedPipelines) and calls ueOnWebGPUPipelineFailed. On the desktop renderer a compute or frame-critical
+//   failure reloads the page once on the mobile renderer, for this tab's session (sessionStorage: a saved menu choice stands).
+//   On the mobile renderer a frame-critical failure stops the game with a message instead of drawing broken frames; any other
+//   failure is logged (PAGE PIPELINE_FAILED) and the game goes on. <meta name="ue-pipeline-fallback">: mobile (the default)
+//   or off (log only). A harness run reloads only with ?pipelinefallback=1
+// - a lost device: the RHI calls ueOnWebGPUDeviceLost before its fatal error. <meta name="ue-device-lost">: stop (the default:
+//   the error card, as before) or reload (the page reloads, on the mobile renderer after a desktop start; a second loss within
+//   a minute, a harness run, or a page that cannot keep the marker stops on the card)
+// The next load says what happened in a toast after the cover lifts
+const gpuFallbackKey = 'ue.' + (pageMeta('ue-project') || 'game') + '.gpuFallback';
+const gpuRestartKey = 'ue.' + (pageMeta('ue-project') || 'game') + '.gpuRestart';
+var recovering = false;   // a reload is under way: later errors are this failure's echo, not a new stop (var: fail() reads it)
+(() => {
+  let restart = null;
+  try { restart = sessionStorage.getItem(gpuRestartKey); sessionStorage.removeItem(gpuRestartKey); } catch (e) { restart = null; }
+  if (!restart) return;
+  console.log('PAGE RESTART ' + restart);
+  if (restart === 'pipeline') toast("Switched to the mobile renderer: this GPU couldn't run the desktop one.");
+  else if (restart === 'device-lost-mobile') toast('The graphics device was lost, so the game restarted on the mobile renderer.');
+  else if (restart === 'device-lost') toast('The graphics device was lost, so the game restarted.');
+})();
+function restartPage(marker, fallback, line) {
+  try {
+    if (fallback) sessionStorage.setItem(gpuFallbackKey, JSON.stringify(fallback));
+    sessionStorage.setItem(gpuRestartKey, marker);
+  } catch (e) { return false; }   // storage off: the next load could not tell (a loop), so no reload
+  recovering = true;
+  console.log(line);
+  if (siteTimer) clearInterval(siteTimer);
+  lifted = true;
+  cover.hidden = false;
+  cover.classList.remove('lifting', 'click');
+  hint.hidden = true;
+  $('progress-text').textContent = T(fallback ? 'Switching to the mobile renderer...' : 'Restarting...');
+  if (document.pointerLockElement) document.exitPointerLock();
+  setTimeout(() => location.reload(), 1500);
+  return true;
+}
+const fellBack = () => { try { return !!sessionStorage.getItem(gpuFallbackKey); } catch (e) { return true; } };
+// The kernels whose loss leaves no usable frame: without instance culling the mobile scene is garbled, without it or the light
+// grid the desktop frame is black. A render pipeline loses one material; three, the frame
+const frameCritical = [
+  { kind: 'compute', entry: /^(InstanceCull|GPUScene)/, what: 'GPU scene culling' },
+  { kind: 'compute', entry: /^LightGrid/, what: 'the light grid' },
+  { kind: 'render', entry: /^/, count: 3, what: 'the base pass' },
+];
+const pipelineFailures = { render: 0, compute: 0 };
+window.ueOnWebGPUPipelineFailed = (kind, entry, message, desktop) => {
+  const test = /TestFailPipeline/.test((window.Module && window.Module.arguments || []).join(' '));   // the RHI's repro switch
+  pipelineFailures[kind] = (pipelineFailures[kind] || 0) + 1;
+  console.log('PAGE PIPELINE_FAILED ' + kind + ' ' + (entry || '-') + (desktop ? ' desktop' : ' mobile') + (test ? ' (test)' : '') + ': ' + String(message || '').slice(0, 300));
+  if (pageMeta('ue-pipeline-fallback', 'mobile') === 'off' || failed || recovering) return;
+  const critical = frameCritical.find((c) => c.kind === kind && c.entry.test(entry || '') && pipelineFailures[kind] >= (c.count || 1));
+  if (desktop && (critical || kind === 'compute') && !fellBack() && (!harness || query.get('pipelinefallback') === '1')) {
+    if (restartPage('pipeline', { why: 'pipeline', kind, entry: entry || kind, at: Date.now() }, 'PAGE PIPELINE_FALLBACK mobile (' + (entry || kind) + ')')) return;
+  }
+  if (critical && !desktop) {
+    const game = document.title && !document.title.includes('%') ? document.title : 'the game';
+    fail("This GPU can't run " + game + ': it could not build ' + critical.what + ' (' + (entry || kind) + ').' + (test ? ' [test]' : ''), 'gpu');
+  }
+};
+window.ueOnWebGPUDeviceLost = (reason, message) => {
+  const why = String(reason || 'unknown') + ': ' + String(message || '');
+  console.log('PAGE DEVICE_LOST ' + why.slice(0, 300));
+  if (pageMeta('ue-device-lost', 'stop') !== 'reload' || harness || failed || recovering) return false;
+  const lastKey = 'ue.' + (pageMeta('ue-project') || 'game') + '.deviceLostAt';
+  let last = 0;
+  try { last = Number(sessionStorage.getItem(lastKey)) || 0; sessionStorage.setItem(lastKey, String(Date.now())); } catch (e) { return false; }
+  if (Date.now() - last < 60000) return false;   // twice in a minute: the card
+  const desktop = ((window.Module && window.Module.arguments) || []).includes('-WebGPUSM5') && !fellBack();
+  return restartPage(desktop ? 'device-lost-mobile' : 'device-lost', desktop ? { why: 'device-lost', at: Date.now() } : null,
+    'PAGE DEVICE_LOST reload' + (desktop ? ' on the mobile renderer' : ''));
+};
 
 // The start-up steps, in order; the loader sets each one's state ('active', 'done', 'warn') and a detail line
 const ueSteps = (() => {
@@ -326,9 +458,59 @@ const pipelineHold = (() => {
     },
   };
 })();
-// The game is ready: the last line, then the cover lifts (at once, or on the player's click with ue-start=click), after the
-// engine's pipeline hold when it announced one
+// The game's own ready signal. By default (<meta name="ue-ready" content="engine">) the engine's ready marker lifts the cover. A
+// game whose first playable moment comes later (its own loading screen, a streamed level, a menu that builds after the first
+// frame) sets "game": the engine's marker then starts a wait of at most ue-ready-wait seconds (default 60) for the game's signal,
+// and the cover lifts on the signal, or on the engine's marker when the wait runs out (a PAGE READY fallback line). A game can
+// also ask for the wait itself before the engine's marker: window.ue.expectGameReady(), or the log line UE_RUN GAME_READY_EXPECTED.
+// The signal: window.ue.gameReady() on the page's main thread (from the engine: MAIN_THREAD_ASYNC_EM_ASM), the event
+// 'ue-game-ready', or the log line UE_RUN GAME_READY (wasm-loader.js print). ?ready=engine|game overrides the meta
+const readySignal = (() => {
+  const mode = String(query.get('ready') ?? pageMeta('ue-ready', 'engine')).trim();
+  const waitMs = Math.max(0, Number(pageMeta('ue-ready-wait', '60')) || 60) * 1000;
+  let expected = mode === 'game';
+  let engineAt = 0, timer = 0, signalled = false;
+  return {
+    expect() {
+      if (expected || ready || engineAt) return;
+      expected = true;
+      console.log('PAGE READY the game will signal it is ready');
+    },
+    // the engine's marker: true when the page should go on to the ready state now
+    engine() {
+      if (!expected || signalled) return true;
+      if (!engineAt) {
+        engineAt = performance.now();
+        console.log(`PAGE READY engine marker: waiting for the game's signal (at most ${waitMs / 1000} s)`);
+        timer = setTimeout(() => {
+          console.log(`PAGE READY fallback: no game signal ${waitMs / 1000} s after the engine marker`);
+          readyNow();
+        }, waitMs);
+      }
+      return false;
+    },
+    signal() {
+      if (signalled || ready || failed) return;
+      if (!expected) {
+        // ue-ready engine (the default), and no expectGameReady(): the engine's marker alone lifts the cover, as before
+        console.log('PAGE READY game signal ignored: the page waits for the engine marker (ue-ready engine)');
+        return;
+      }
+      signalled = true;
+      clearTimeout(timer);
+      console.log('PAGE READY game signal ' + (engineAt ? Math.round(performance.now() - engineAt) + ' ms after the engine marker' : 'before the engine marker'));
+      readyNow();
+    },
+  };
+})();
+// The game is ready (the engine's marker; with ue-ready=game, the game's signal): the last line, then the cover lifts (at once, or
+// on the player's click with ue-start=click), after the engine's pipeline hold when it announced one
 function gameReady() {
+  if (ready || failed) return;
+  if (!readySignal.engine()) return;
+  readyNow();
+}
+function readyNow() {
   if (ready || failed) return;
   ready = true;
   coverTo('ready');
@@ -344,7 +526,7 @@ function gameReady() {
 }
 function readyProceed() {
   if (failed || coverState === 'ended') return;   // a hold that ends after the game did must not hide the end card
-  if (harness) { lifted = true; return; }
+  if (harness) { lifted = true; showToast(); return; }
   $('progress-text').textContent = T(startOnClick ? 'Ready: click to play' : 'Ready');
   if (startOnClick) {
     coverTo('click');
@@ -401,6 +583,9 @@ const ueShell = (() => {
 })();
 window.ue = window.ue || {};
 window.ue.shell = ueShell;
+window.ue.gameReady = () => readySignal.signal();
+window.ue.expectGameReady = () => readySignal.expect();
+window.addEventListener('ue-game-ready', () => readySignal.signal());
 
 // (The cover lifted onto an empty canvas for 0.3-0.7 s; frame 1 presents before anything drew): the
 // WebGPU RHI fires ue-first-canvas-frame on the first frame it copies to the canvas, and the cover waits for it, at most 3 s past
@@ -427,6 +612,7 @@ function liftCover(force) {
     hint.hidden = false;
     hint.classList.add('fresh');   // a few pulses so the player sees the keys
   }
+  showToast();
   $('canvas').focus();
 }
 // Old name of gameReady() (scripts written for the previous page call it)
@@ -496,16 +682,24 @@ window.uePage = {
 $('reload').addEventListener('click', () => location.reload());
 $('again').addEventListener('click', () => location.reload());
 $('log').addEventListener('click', async () => {
-  // UE's log lives in OPFS (Saved/Logs/<Project>.log, lowercased by the icase backend)
+  // UE's log lives in OPFS (Saved/Logs/<Project>.log, lowercased by the icase backend). A page that stopped before the game ran
+  // (an unsupported browser) has none: the file is then the card's message and the page's own log (index.html pageLog), with a
+  // line that says so instead of the storage error. The page's address goes without its query (it can carry ?args= and tokens)
   const name = (pageMeta('ue-project') || 'game').toLowerCase() + '.log';
-  let text = 'no log';
+  let game = '';
+  let why = '';
   try {
     const root = await navigator.storage.getDirectory();
     const logs = await (await root.getDirectoryHandle('logs')).getFileHandle(name);
-    text = await (await logs.getFile()).text();
+    game = await (await logs.getFile()).text();
   } catch (e) {
-    text = 'The log could not be read: ' + e + '\n\n' + $('error-text').textContent;
+    why = e && e.name === 'NotFoundError' ? 'The game did not start, so it wrote no log of its own.' : 'The game\'s log could not be read (' + e + ').';
   }
+  const text = [(document.title || name) + ', ' + new Date().toISOString() + ', ' + location.origin + location.pathname, navigator.userAgent, '',
+    'The game stopped: ' + $('error-text').textContent, '']
+    .concat(game ? ['== The game\'s log', game, ''] : [why, ''])
+    // (the page's lines masked as an error report's are: no command line, queries or token-like runs)
+    .concat(['== The page\'s log (seconds since the page opened)'], typeof pageLog !== 'undefined' ? pageLog.map(redactLine) : []).join('\n');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
   link.download = name;
