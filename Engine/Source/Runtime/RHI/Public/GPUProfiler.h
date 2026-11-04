@@ -529,7 +529,7 @@ namespace UE::RHI::GPUProfiler
 		enum class EOnTimingResultsAction : uint8
 		{
 			Keep,   // Stat object lifetime is managed by the caller (static/global stats).
-			Delete, // Profiler will delete this object after all per-queue OnTimingResults calls for the frame have fired.
+			Delete, // Profiler will delete this object once no pending frame references it. A scope open across a frame boundary reports results in each frame it spans.
 		};
 
 		virtual EOnTimingResultsAction OnTimingResults(FQueue Queue, double BusyMs, double IdleMs, double WaitMs) { return EOnTimingResultsAction::Keep; }

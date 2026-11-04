@@ -2101,6 +2101,44 @@ namespace UE::RHI::GPUProfiler
 		TMap<uint32, FFrameState> Frames;
 		TMap<FQueue, TUniquePtr<FQueueState>> QueueStates;
 
+#if WITH_RHI_BREADCRUMBS && HAS_GPU_STATS
+		/*
+		 * Stats that requested deletion, deleted once no queue or unprocessed frame references them.
+		 * A set, so a stat reported by several queues (e.g. mGPU) is deleted once. A breadcrumb scope that is open
+		 * across a queue's frame boundary carries its stat into the next frame, so deleting it with the first frame leaves a dangling pointer.
+		 */
+		TSet<FGPUStat*> PendingStatDeletes;
+
+		bool IsStatReferenced(FGPUStat* Stat, FFrameState const& ProcessedFrame) const
+		{
+			for (auto const& [Queue, QueueState] : QueueStates)
+			{
+				if (QueueState->ActiveStats.Contains(Stat) || QueueState->QueueFrameState.Stats.Contains(Stat))
+				{
+					return true;
+				}
+			}
+
+			for (auto const& [FrameNumber, OtherFrame] : Frames)
+			{
+				if (&OtherFrame == &ProcessedFrame)
+				{
+					continue;
+				}
+
+				for (auto const& [Queue, QueueFrameState] : OtherFrame)
+				{
+					if (QueueFrameState.Stats.Contains(Stat))
+					{
+						return true;
+					}
+				}
+			}
+
+			return false;
+		}
+#endif
+
 		// Attempts to retrieve the CPU and GPU timestamps of when a fence wait is resolved by a signal on another queue.
 		TOptional<FResolvedWait> ResolveWait(FQueueState& LocalQueue, FEvent::FWaitFence const& WaitFenceEvent)
 		{
@@ -2332,19 +2370,13 @@ namespace UE::RHI::GPUProfiler
 
 			TOptional<uint64> MaxQueueBusyCycles;
 
-#if WITH_RHI_BREADCRUMBS && HAS_GPU_STATS
-			// Stats that requested deletion are collected here and deleted after all per-queue callbacks have fired. Using a TSet ensures each stat is deleted exactly once even if it spans multiple
-			// queues (e.g. mGPU) and OnTimingResults is called more than once for it.
-			TSet<FGPUStat*> StatsToDelete;
-#endif
-
 			for (auto const& [Queue, QueueFrameState] : FrameState)
 			{
 			#if WITH_RHI_BREADCRUMBS && HAS_GPU_STATS
 				// Compute the individual GPU stats
 				for (auto const& [GPUStat, StatState] : QueueFrameState.Stats)
 				{
-					StatState.EmitResults(Queue, *GPUStat, StatsToDelete
+					StatState.EmitResults(Queue, *GPUStat, PendingStatDeletes
 					#if STATS
 						, Stats
 					#endif
@@ -2358,7 +2390,7 @@ namespace UE::RHI::GPUProfiler
 
 				// Set the whole-frame per queue stat
 			#if HAS_GPU_STATS
-				QueueFrameState.WholeQueueStat.EmitResults(Queue, GPUStat_Total, StatsToDelete
+				QueueFrameState.WholeQueueStat.EmitResults(Queue, GPUStat_Total, PendingStatDeletes
 				#if STATS
 					, Stats
 				#endif
@@ -2408,11 +2440,16 @@ namespace UE::RHI::GPUProfiler
 			}
 
 #if WITH_RHI_BREADCRUMBS && HAS_GPU_STATS
-			for (FGPUStat* Stat : StatsToDelete)
+			// Runs after all per-queue callbacks have fired. A still-referenced stat is emitted again with the frame that holds it,
+			// accumulating its remaining time before it is deleted.
+			for (auto It = PendingStatDeletes.CreateIterator(); It; ++It)
 			{
-				delete Stat;
+				if (!IsStatReferenced(*It, FrameState))
+				{
+					delete *It;
+					It.RemoveCurrent();
+				}
 			}
-			StatsToDelete.Reset();
 #endif
 
 			for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; ++GPUIndex)
