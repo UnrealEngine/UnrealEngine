@@ -5,6 +5,7 @@
 #include "WebGPUQueries.h"
 #include "WebGPUBindGroups.h"
 #include "Misc/CommandLine.h"
+#include "HAL/IConsoleManager.h"
 #include <atomic>
 
 using namespace UE::WebGPU;
@@ -22,6 +23,7 @@ namespace
 		WGPUBuffer Read = nullptr;      // MapRead | CopyDst
 		TArray<FString> Names;          // per pass, in slot order
 		uint32 Frame = 0;               // the render frame of its submission
+		uint32 Epoch = 0;               // GTimingEpoch when it started recording
 		bool bBusy = false;             // recording, or its map is pending
 	};
 
@@ -41,10 +43,14 @@ namespace
 		bool bStarted = false;
 		// w167 (-WebGPUGPUTime): the frame being summed; it is published once a later frame's readback arrives
 		uint32 SumFrame = 0;
+		uint32 SumEpoch = 0;   // the epoch of SumFrame's sets
 		double SumMs = 0.0;
 	};
 
 	std::atomic<double> GLastGPUFrameMs { -1.0 };
+	// Counts the times GPU frame timing was turned off, so a frame summed before a stop is never published after a restart
+	std::atomic<uint32> GTimingEpoch { 0 };
+	std::atomic<bool> GTimingWasRequested { false };
 
 	FTimestamps& TimestampState()
 	{
@@ -118,12 +124,30 @@ namespace
 bool UE::WebGPU::GPUFrameTimeRequested()
 {
 	static const bool bRequested = FParse::Param(FCommandLine::Get(), TEXT("WebGPUGPUTime"));
-	return bRequested;
+	// Also whenever dynamic resolution runs (r.DynamicRes.OperationMode > 0): this GPU time is its only input on this RHI. Read
+	// each call, as the mode can be turned on after start-up; with the default mode 0 no timestamps are written
+	static IConsoleVariable* const DynamicResMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicRes.OperationMode"));
+	const bool bNow = bRequested || (DynamicResMode && DynamicResMode->GetInt() > 0);
+	if (!bNow)
+	{
+		// Timing is off (or was just turned off): no frame time, so no reader keeps acting on the last one measured, and
+		// readbacks still in flight belong to an ended epoch
+		if (GTimingWasRequested.exchange(false))
+		{
+			GTimingEpoch.fetch_add(1);
+		}
+		GLastGPUFrameMs.store(-1.0, std::memory_order_relaxed);
+	}
+	else
+	{
+		GTimingWasRequested.store(true);
+	}
+	return bNow;
 }
 
 double UE::WebGPU::LastGPUFrameMs()
 {
-	return GLastGPUFrameMs.load(std::memory_order_relaxed);
+	return GPUFrameTimeRequested() ? GLastGPUFrameMs.load(std::memory_order_relaxed) : -1.0;
 }
 
 bool UE::WebGPU::TimestampLogRequested()
@@ -138,17 +162,14 @@ bool UE::WebGPU::TimestampsRequested()
 
 bool UE::WebGPU::TimestampsEnabled()
 {
-	static const bool bEnabled = []()
+	// The device's feature once; the request each call (dynamic resolution can turn GPU timing on after start-up)
+	static const bool bFeature = []()
 	{
-		if (!TimestampsRequested())
-		{
-			return false;
-		}
-		const bool bFeature = wgpuDeviceHasFeature(GWebGPU.Device, WGPUFeatureName_TimestampQuery) != 0;
-		UE_LOGF(LogWebGPU, Display, "WebGPU timestamps: %ls", bFeature ? TEXT("on") : TEXT("unavailable (the device has no timestamp-query feature)"));
-		return bFeature;
+		const bool bHas = wgpuDeviceHasFeature(GWebGPU.Device, WGPUFeatureName_TimestampQuery) != 0;
+		UE_LOGF(LogWebGPU, Display, "WebGPU timestamps: %ls", bHas ? TEXT("available") : TEXT("unavailable (the device has no timestamp-query feature)"));
+		return bHas;
 	}();
-	return bEnabled;
+	return bFeature && TimestampsRequested();
 }
 
 const WGPUPassTimestampWrites* UE::WebGPU::NextPassTimestamps(const TCHAR* Name)
@@ -182,6 +203,7 @@ const WGPUPassTimestampWrites* UE::WebGPU::NextPassTimestamps(const TCHAR* Name)
 			}
 			Set.bBusy = true;
 			Set.Names.Reset();
+			Set.Epoch = GTimingEpoch.load();
 			T.Current = Index;
 			break;
 		}
@@ -223,11 +245,13 @@ void UE::WebGPU::ResolveTimestamps(WGPUCommandEncoder Encoder)
 
 void UE::WebGPU::OnTimestampsSubmitted()
 {
-	if (!TimestampsEnabled())
+	FTimestamps& T = TimestampState();
+	// A set this submission started recording is finished (mapped and released) even if timing was turned off meanwhile
+	if (T.Current < 0 && !TimestampsEnabled())
 	{
+		T.bNoFreeSet = false;
 		return;
 	}
-	FTimestamps& T = TimestampState();
 	if (T.Current < 0)
 	{
 		T.Untimed += T.bNoFreeSet ? 1 : 0;
@@ -262,11 +286,13 @@ void UE::WebGPU::OnTimestampsSubmitted()
 		if (Set.Frame != T.SumFrame)
 		{
 			// w167: readbacks arrive in submission order, so a later frame's first one closes the frame being summed
-			if (T.SumFrame != 0 && Set.Frame > T.SumFrame && !T.UntimedFrames.Contains(T.SumFrame))
+			if (T.SumFrame != 0 && Set.Frame > T.SumFrame && !T.UntimedFrames.Contains(T.SumFrame)
+				&& T.SumEpoch == GTimingEpoch.load() && UE::WebGPU::GPUFrameTimeRequested())
 			{
 				GLastGPUFrameMs.store(T.SumMs, std::memory_order_relaxed);
 			}
 			T.SumFrame = Set.Frame;
+			T.SumEpoch = Set.Epoch;
 			T.SumMs = 0.0;
 			for (auto It = T.UntimedFrames.CreateIterator(); It; ++It)
 			{

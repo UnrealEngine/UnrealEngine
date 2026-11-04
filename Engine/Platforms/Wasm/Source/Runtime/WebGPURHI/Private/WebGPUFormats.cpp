@@ -93,11 +93,13 @@ void WebGPUSetupPixelFormats()
 		// unorm (zero velocity is 32767/65535); as a half float it is stored 0x37ff, which decodes 0.6 px off at 1280 px in
 		// every pixel, so TAA's reprojection missed by that much each frame and its clamp threw the history away (the web
 		// shimmer). 32-bit floats keep the encoding exact; the velocity pass writes it without blending. Uploads convert.
+		// Without float32-filterable (many mobile GPUs) it stays RG32Float too, typed unfilterable-float (Float32Sample: the bind
+		// path makes its samplers non-filtering), rather than the half-float fallback above and its 0.6 px error
+		Set(PF_G16R16, WGPUTextureFormat_RG32Float, WGPUTextureFormat_Undefined, Float32Sample, true);
+		GWebGPUFormats[PF_G16R16].bUnorm16AsHalf = false;
+		GWebGPUFormats[PF_G16R16].bUnorm16AsFloat = true;
 		if (GWebGPU.bFloat32Filterable)
 		{
-			Set(PF_G16R16, WGPUTextureFormat_RG32Float, WGPUTextureFormat_Undefined, S::Float, true);
-			GWebGPUFormats[PF_G16R16].bUnorm16AsHalf = false;
-			GWebGPUFormats[PF_G16R16].bUnorm16AsFloat = true;
 			// PF_A16B16G16R16 is the desktop tier's velocity target when Lumen or distance fields need the depth velocity
 			// (FVelocityRendering::GetFormat): EncodeVelocityToTexture splits the 32-bit depth velocity and the pixel animation
 			// and temporal responsiveness bits across z and w as 16-bit unorm. A half float keeps 11 bits of mantissa, so those
@@ -135,6 +137,18 @@ void WebGPUSetupPixelFormats()
 		Set(PF_BC5, WGPUTextureFormat_BC5RGUnorm, WGPUTextureFormat_Undefined, S::Float, false, false, false, true);
 		Set(PF_BC6H, WGPUTextureFormat_BC6HRGBUfloat, WGPUTextureFormat_Undefined, S::Float, false, false, false, true);
 		Set(PF_BC7, WGPUTextureFormat_BC7RGBAUnorm, WGPUTextureFormat_BC7RGBAUnormSrgb, S::Float, false, false, false, true);
+	}
+	// ASTC for adapters without BC (most mobile GPUs), behind texture-compression-astc. LDR only: WebGPU has no ASTC HDR feature,
+	// so PF_ASTC_*_HDR stay unsupported, and the _NORM_RG variants are left out (they need a texture view swizzle, which WebGPU core lacks). WebGPU
+	// needs a compressed texture's size in whole blocks, which 6x6, 10x10 and 12x12 meet only at multiples of their block size;
+	// copies and readbacks round extents with AlignArbitrary for them
+	if (GWebGPU.bASTC)
+	{
+		Set(PF_ASTC_4x4, WGPUTextureFormat_ASTC4x4Unorm, WGPUTextureFormat_ASTC4x4UnormSrgb, S::Float, false, false, false, true);
+		Set(PF_ASTC_6x6, WGPUTextureFormat_ASTC6x6Unorm, WGPUTextureFormat_ASTC6x6UnormSrgb, S::Float, false, false, false, true);
+		Set(PF_ASTC_8x8, WGPUTextureFormat_ASTC8x8Unorm, WGPUTextureFormat_ASTC8x8UnormSrgb, S::Float, false, false, false, true);
+		Set(PF_ASTC_10x10, WGPUTextureFormat_ASTC10x10Unorm, WGPUTextureFormat_ASTC10x10UnormSrgb, S::Float, false, false, false, true);
+		Set(PF_ASTC_12x12, WGPUTextureFormat_ASTC12x12Unorm, WGPUTextureFormat_ASTC12x12UnormSrgb, S::Float, false, false, false, true);
 	}
 
 	for (int32 Index = 0; Index < PF_MAX; ++Index)

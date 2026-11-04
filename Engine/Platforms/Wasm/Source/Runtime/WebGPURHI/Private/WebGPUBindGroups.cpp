@@ -3,6 +3,8 @@
 // and entries; storage-format shader variants. Split out of WebGPUCommands.cpp unchanged.
 
 #include "WebGPUBindGroups.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterMetadata.h"
 #include "WebGPUStats.h"
 #include "WebGPUDebugDump.h"
 #include "WebGPUDepthAspectCopy.h"
@@ -776,6 +778,140 @@ namespace UE::WebGPU
 		return true;
 	}
 
+	/** The shader's own name for one of its uniform buffers: the prefix of the WGSL variable of the buffer's first texture or
+	 *  sampler ("MobileBasePass_SceneColorTexture" -> "MobileBasePass"); empty when the buffer has neither */
+	static FString CookedBufferName(const FWebGPUShaderData* Shader, int32 BufferIndex)
+	{
+		const FShaderResourceTable& SRT = Shader->RHIShader->GetShaderResourceTable();
+		auto FirstBind = [BufferIndex](const TArray<uint32>& Map) -> int32
+		{
+			if (!Map.IsValidIndex(BufferIndex) || Map[BufferIndex] == 0 || !Map.IsValidIndex(int32(Map[BufferIndex])))
+			{
+				return -1;
+			}
+			const uint32 Entry = Map[Map[BufferIndex]];
+			return int32(FRHIResourceTableEntry::GetUniformBufferIndex(Entry)) == BufferIndex ? int32(FRHIResourceTableEntry::GetBindIndex(Entry)) : -1;
+		};
+		const TPair<const TArray<uint32>*, EWebGPUBindingKind> Maps[] = {
+			{ &SRT.TextureMap, EWebGPUBindingKind::SampledTexture }, { &SRT.SamplerMap, EWebGPUBindingKind::Sampler } };
+		for (const TPair<const TArray<uint32>*, EWebGPUBindingKind>& Map : Maps)
+		{
+			const int32 Bind = FirstBind(*Map.Key);
+			if (Bind < 0)
+			{
+				continue;
+			}
+			for (const FWebGPUShaderBinding& Binding : Shader->View.Bindings)
+			{
+				if (Binding.Kind != Map.Value || int32(Binding.UEIndex) != Bind)
+				{
+					continue;
+				}
+				// The variable's declaration as the WGSL writer emits it, with or without the integer suffix
+				const FString Code(Shader->View.Code.Len(), Shader->View.Code.GetData());
+				int32 Start = INDEX_NONE;
+				for (const FString& Key : { FString::Printf(TEXT("@group(%u) @binding(%u) var "), uint32(Binding.Group), uint32(Binding.Binding)),
+						FString::Printf(TEXT("@group(%uu) @binding(%uu) var "), uint32(Binding.Group), uint32(Binding.Binding)) })
+				{
+					const int32 At = Code.Find(Key, ESearchCase::CaseSensitive);
+					if (At != INDEX_NONE)
+					{
+						Start = At + Key.Len();
+						break;
+					}
+				}
+				if (Start == INDEX_NONE)
+				{
+					return FString();
+				}
+				int32 End = Start;
+				while (End < Code.Len() && Code[End] != TEXT('_') && Code[End] != TEXT(' ') && Code[End] != TEXT(':'))
+				{
+					++End;
+				}
+				return Code.Mid(Start, End - Start);
+			}
+		}
+		return FString();
+	}
+
+	/**
+	 * The stale-cook guard: at a draw's or dispatch's first bind of each uniform buffer in a shader's resource table, the layout
+	 * hash the shader was compiled against (FShaderResourceTable::ResourceTableLayoutHashes) is compared with the bound buffer's.
+	 * A shader compiled for another version of a uniform buffer struct indexes that buffer's resources by the other version's
+	 * layout: a slot receives another member, and the draw reads the wrong resource or fails validation, with nothing naming
+	 * the cause.
+	 * - Equal hashes pass. A material's uniform buffer, which has no registered struct, matches here too.
+	 * - The compiled layout is one this runtime registers and the draw binds another struct there: "uniform-buffer mismatch",
+	 *   a binding bug (the shader matches this build but reads another buffer's resources).
+	 * - The compiled layout is unknown to this runtime: "stale cook", the shader was compiled by a build whose struct differs.
+	 *   A static buffer of such a layout gets no static slot (InitStaticUniformBufferSlots finds the struct by that hash), so
+	 *   what is bound at the index is unrelated, and the line names the buffer from the shader's WGSL instead.
+	 * One error per shader and buffer index; a buffer not bound yet is checked at a later bind, and a recorded hash of 0 is not
+	 * compared. -WebGPULayoutHashDump=N logs the first N comparisons, matched or not (WEBGPU_LAYOUT_HASH).
+	 */
+	static void CheckCookedLayouts(FWebGPUShaderData* Shader, FStageBindings& Bindings)
+	{
+		const FRHIShader* RHIShader = Shader->RHIShader;
+		if (!RHIShader)
+		{
+			return;
+		}
+		static int32 DumpLeft = []() { int32 Count = 0; FParse::Value(FCommandLine::Get(), TEXT("WebGPULayoutHashDump="), Count); return Count; }();
+		const FShaderResourceTable& SRT = RHIShader->GetShaderResourceTable();
+		uint32 Bits = SRT.ResourceTableBits & ~Shader->LayoutsCheckedBits;
+		while (Bits)
+		{
+			const int32 BufferIndex = FMath::CountTrailingZeros(Bits);
+			Bits &= Bits - 1;
+			const uint32 Cooked = SRT.ResourceTableLayoutHashes.IsValidIndex(BufferIndex) ? SRT.ResourceTableLayoutHashes[BufferIndex] : 0u;
+			if (Cooked == 0)
+			{
+				Shader->LayoutsCheckedBits |= 1u << BufferIndex;   // no recorded layout: nothing to compare
+				continue;
+			}
+			FRHIUniformBuffer* Buffer = StageUniformBuffer(Shader, Bindings, uint16(BufferIndex));
+			if (!Buffer)
+			{
+				// A layout this runtime does not register never gets a binding (a static buffer of it has no static slot), so a
+				// later bind would never check it: it is a stale cook now. A known layout not bound yet is checked at a later bind.
+				if (!FindUniformBufferStructByLayoutHash(Cooked))
+				{
+					Shader->LayoutsCheckedBits |= 1u << BufferIndex;
+					const FString Name = CookedBufferName(Shader, BufferIndex);
+					UE_LOGF(LogWebGPU, Error, "stale cook: shader %ls (%hs) buffer %d (%ls) was compiled with layout %08x, which this runtime does not have (nothing bound)",
+						*RHIShader->GetHash().ToString(), *Shader->EntryPoint, BufferIndex, Name.IsEmpty() ? TEXT("unnamed") : *Name, Cooked);
+				}
+				continue;
+			}
+			Shader->LayoutsCheckedBits |= 1u << BufferIndex;
+			const uint32 Runtime = Buffer->GetLayout().GetHash();
+			if (DumpLeft > 0)
+			{
+				--DumpLeft;
+				UE_LOGF(LogWebGPU, Display, "WEBGPU_LAYOUT_HASH shader %ls (%hs) buffer %d: compiled %08x, bound %ls %08x%ls", *RHIShader->GetHash().ToString(),
+					*Shader->EntryPoint, BufferIndex, Cooked, *Buffer->GetLayout().GetDebugName(), Runtime, Cooked == Runtime ? TEXT("") : TEXT(" MISMATCH"));
+			}
+			if (Cooked == Runtime)
+			{
+				continue;
+			}
+			if (const FShaderParametersMetadata* Known = FindUniformBufferStructByLayoutHash(Cooked))
+			{
+				UE_LOGF(LogWebGPU, Error, "uniform-buffer mismatch: shader %ls (%hs) buffer %d wants %ls (%08x), the draw binds %ls (%08x)",
+					*RHIShader->GetHash().ToString(), *Shader->EntryPoint, BufferIndex, *Known->GetLayout().GetDebugName(), Cooked,
+					*Buffer->GetLayout().GetDebugName(), Runtime);
+			}
+			else
+			{
+				const FString Name = CookedBufferName(Shader, BufferIndex);
+				UE_LOGF(LogWebGPU, Error, "stale cook: shader %ls (%hs) buffer %d (%ls) was compiled with layout %08x, which this runtime does not have (bound: %ls %08x)",
+					*RHIShader->GetHash().ToString(), *Shader->EntryPoint, BufferIndex, Name.IsEmpty() ? TEXT("unnamed") : *Name, Cooked,
+					*Buffer->GetLayout().GetDebugName(), Runtime);
+			}
+		}
+	}
+
 	void BuildStageGroup(FWebGPUShaderData* Shader, int32 Stage, WGPUShaderStage Visibility, FStageGroup& Out, TArray<WGPUBindGroupLayoutEntry>* OutLayoutEntries)
 	{
 		FExecState& S = Exec();
@@ -792,6 +928,12 @@ namespace UE::WebGPU
 			return;
 		}
 		FStageBindings& Bindings = S.Stages[Stage];
+		// The stale-cook guard, at draws and dispatches only: the pipeline prewarm builds stage groups with nothing bound per stage
+		// while the static slots hold whatever pass ran last, so a check there would compare against an unrelated buffer
+		if (!OutLayoutEntries && Shader->RHIShader && Shader->LayoutsCheckedBits != Shader->RHIShader->GetShaderResourceTable().ResourceTableBits)
+		{
+			CheckCookedLayouts(Shader, Bindings);
+		}
 		if (!SubmitLevers().bDirectTables || Tracing())
 		{
 			ApplyResourceTables(Shader, Bindings);   // the old path, and the trace's listing

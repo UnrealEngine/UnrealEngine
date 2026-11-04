@@ -211,7 +211,7 @@ void FWebGPUDynamicRHI::ReadTextureRegion(FWebGPUTexture* Texture, FIntRect Rect
 		Destination.layout.bytesPerRow = Pitch;
 		Destination.layout.rowsPerImage = Rows;
 		const FPixelFormatInfo& Format = GPixelFormats[Keep->GetDesc().Format];
-		WGPUExtent3D Extent = { uint32(Align(Width, Format.BlockSizeX)), uint32(Align(Height, Format.BlockSizeY)), Images };
+		WGPUExtent3D Extent = { uint32(AlignArbitrary(Width, Format.BlockSizeX)), uint32(AlignArbitrary(Height, Format.BlockSizeY)), Images };
 		wgpuCommandEncoderCopyTextureToBuffer(Encoder, &Source, &Destination, &Extent);
 		WGPUCommandBuffer Commands = wgpuCommandEncoderFinish(Encoder, nullptr);
 		wgpuQueueSubmit(GWebGPU.Queue, 1, &Commands);

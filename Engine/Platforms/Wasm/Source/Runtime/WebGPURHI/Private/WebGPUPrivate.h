@@ -233,6 +233,7 @@ struct FWebGPUDeviceState
 	WGPULimits Limits = {};
 	bool bBC = false;
 	bool bBCSliced3D = false;   // The large-game web port E2: BC formats in 3D textures
+	bool bASTC = false;   // texture-compression-astc: requested on an adapter without BC, or with -WebGPUASTC
 	bool bDepth32Stencil8 = false;
 	bool bRG11B10Renderable = false;
 	bool bFloat32Filterable = false;
@@ -426,6 +427,9 @@ struct FWebGPUShaderData
 	// w167 (-WebGPUSubmit srt): the resource table's bindings, decoded once (executor; WebGPUBindGroups.cpp)
 	TArray<uint64> ResourceSlots;
 	bool bResourceSlotsBuilt = false;
+	// The stale-cook guard (WebGPUBindGroups.cpp CheckCookedLayouts): the resource table's uniform buffers, one bit per buffer
+	// index, whose compiled layout hash has been compared with the bound buffer's (executor)
+	uint32 LayoutsCheckedBits = 0;
 	// w172 (QA-0035): (sampler binding << 8) | texture binding for each texture a sampler samples, read from the WGSL at the first
 	// draw that binds an unfilterable texture (WebGPUBindGroups.cpp SamplerPairs); PairsState 0 unread, 1 read, -1 unreadable
 	TArray<uint16> SamplerPairs;
