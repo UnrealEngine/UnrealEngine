@@ -4,6 +4,7 @@
 #include "WebGPUViewport.h"
 #include "RHICommandList.h"
 #include "Misc/CommandLine.h"
+#include "WebGPUQueries.h"
 #if PLATFORM_WASM
 #include <emscripten/em_asm.h>
 #endif
@@ -325,6 +326,7 @@ void FWebGPUDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 				Keep->CurrentTexture = nullptr;
 			}
 			Keep->FramesPresented.store(Frame);
+			UE::WebGPU::OnFramePresented(Frame);   // timestamp sets carry the executor's frame
 			// the frame is complete when the queue has done its work; the render thread paces on that, so the CPU cannot run
 			// ahead of the GPU while Dawn holds every queued frame's uploads and descriptor heaps (c3-2/c3-3's device losses)
 			GWebGPUExecutor.BeginAsync();
