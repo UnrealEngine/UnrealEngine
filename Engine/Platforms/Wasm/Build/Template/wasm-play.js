@@ -6,7 +6,7 @@
 //
 // The ready signal: the engine's page bridge (WasmPage module) dispatches 'ue-ready' and prints
 // 'UE_RUN READY'. Older names count too, for one release: the events 'ue-site-ready' and 'ue-interactive', and the log lines
-// 'LOADING_READY' and 'FNAD_INTERACTIVE' (wasm-loader.js print). A build whose log reaches the page lifts the cover on the line
+// 'LOADING_READY' (wasm-loader.js print). A build whose log reaches the page lifts the cover on the line
 // (an event sent from the game thread can run ahead of the frame that shows the level); one that prints nothing lifts it on the
 // event.
 

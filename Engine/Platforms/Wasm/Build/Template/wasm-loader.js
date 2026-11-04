@@ -317,7 +317,7 @@ async function swKilled() {
       const failure = classifyLine(t);
       if (failure) failKind(failure, t);
       // The ready line (wasm-play.js): 'UE_RUN READY' from the engine's page bridge; the older names for one release
-      if (t.includes('UE_RUN READY') || t.includes('LOADING_READY') || t.includes('FNAD_INTERACTIVE'))
+      if (t.includes('UE_RUN READY') || t.includes('LOADING_READY'))
       {
         mark('ready_line');
         gameReady();

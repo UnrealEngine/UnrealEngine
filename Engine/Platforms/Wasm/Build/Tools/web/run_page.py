@@ -98,7 +98,7 @@ WASM_MEMORY_JS = """(() => {
 })();"""
 MARKER = M.LIVE  # UE_RUN READY/DONE/ERROR/BOOT and the legacy and page lines the run loop acts on
 DONE_KINDS = ("UE_RUN DONE", "HARNESS EXIT")
-READY_KINDS = ("UE_RUN READY", "HARNESS READY", "LOADING_READY", "FNAD_INTERACTIVE")
+READY_KINDS = ("UE_RUN READY", "HARNESS READY", "LOADING_READY")
 
 # What result.json v1 names as the browser: the full version and the adapter this page gets (the game's own is the same
 # default adapter). Run before the game or after it ends: a running game blocks evaluate.

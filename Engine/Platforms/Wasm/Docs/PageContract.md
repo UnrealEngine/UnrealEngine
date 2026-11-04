@@ -102,7 +102,7 @@ or sets `web.ReadyRule 0` and calls `FWasmPageBridge::MarkReady()` itself.
 | `UE_RUN ERROR <json>` | page | with `ue-error` |
 | `LOADTIME <name> <ms>`, `LOADSTEP <step> <state> <ms>`, `WORKER <n> <ms>`, `SW ...`, `PAGE ...` | page | diagnostics |
 
-Old names read by the page for one release: `LOADING_READY`, `FNAD_INTERACTIVE`.
+Old name read by the page for one release: `LOADING_READY`.
 
 ## Accessibility and language
 
