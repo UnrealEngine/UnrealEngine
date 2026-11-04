@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md D8): no Oodle SDK for WebAssembly; a stub library that fails loudly on any call.
+// Oodle Data for the web: the engine's Oodle Data SDK built for wasm32 and wasm64 (Build/BuildThirdParty.py OodleData).
 
 using System.IO;
 using UnrealBuildTool;
@@ -7,9 +7,8 @@ using UnrealBuildTool;
 public class OodleDataCompression_Wasm : OodleDataCompression
 {
 	string Arch => Target.Architecture == UnrealArch.Wasm64 ? "wasm64" : "wasm32";
-	// UE 5.9 WEB-12: the real Oodle Data 2.9.16 built for wasm from the engine's own source zip (BuildThirdParty.py OodleData),
-	// so Oodle-compressed cooked data decodes (ControlRig's rig hierarchy aborted every map load through the stub). The stub
-	// stays the fallback for a kit without the library, and still fails loudly on every call.
+	// The real library (Oodle Data 2.9.16 from the engine's own source zip) when the kit has it, so Oodle-compressed cooked data
+	// decodes; otherwise the stub library, which fails loudly on every call.
 	bool bRealOodle => File.Exists(Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", "OodleData", Arch, "libOodleData.a"));
 	string LibName => bRealOodle ? "OodleData" : "OodleStub";
 	protected override string LibDirectory => Path.Combine(EngineDirectory, "Platforms", "Wasm", "Build", "ThirdParty", LibName, Arch);
