@@ -1249,7 +1249,27 @@ void FWidgetBlueprintCompilerContext::FinishCompilingClass(UClass* Class)
 				Algo::Reverse(NamedSlotsPerWidgetBlueprint);
 				BPGClass->NamedSlots.Append(NamedSlotsPerWidgetBlueprint);
 
-				WidgetBPIt = Cast<UWidgetBlueprint>(WidgetBPIt->ParentClass->ClassGeneratedBy);
+				UClass* WidgetBPParentClass = WidgetBPIt->ParentClass;
+				WidgetBPIt = Cast<UWidgetBlueprint>(WidgetBPParentClass->ClassGeneratedBy);
+
+				// A cooked parent has no source blueprint to walk (ClassGeneratedBy is editor-only data), but its serialized
+				// slot lists already cover its own ancestors, so take them from the class and stop.
+				const UWidgetBlueprintGeneratedClass* CookedParentClass = Cast<UWidgetBlueprintGeneratedClass>(WidgetBPParentClass);
+				if (!WidgetBPIt && CookedParentClass && CookedParentClass->GetPackage()->HasAnyPackageFlags(PKG_Cooked))
+				{
+					NamedSlotsPerWidgetBlueprint = CookedParentClass->NamedSlots;
+					Algo::Reverse(NamedSlotsPerWidgetBlueprint);
+					BPGClass->NamedSlots.Append(NamedSlotsPerWidgetBlueprint);
+
+					// Instance-only slots are the instance slots the parent did not also leave available to subclasses.
+					for (const FName& InstanceNamedSlot : CookedParentClass->InstanceNamedSlots)
+					{
+						if (!CookedParentClass->AvailableNamedSlots.Contains(InstanceNamedSlot))
+						{
+							BPGClass->InstanceNamedSlots.AddUnique(InstanceNamedSlot);
+						}
+					}
+				}
 			}
 
 			// We iterate widget blueprints from child to parent, but we need the final namedslot array to be sorted from parent to child, so we reverse it.
