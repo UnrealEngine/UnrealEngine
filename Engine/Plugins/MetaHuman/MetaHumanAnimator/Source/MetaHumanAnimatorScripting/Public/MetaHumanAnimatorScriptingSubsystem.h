@@ -39,7 +39,7 @@ class UMetaHumanPerformance;
  * first frame of the Performance's animation.
  *
  * Building an Identity is a pipeline, and each Identity pipeline function is one stage of it: create the Identity from
- * footage, promote and track at least one neutral frame, conform the face, generate the rig, then prepare it for
+ * footage or a mesh, promote and track at least one neutral frame, conform the face, generate the rig, then prepare it for
  * MetaHuman Performance. Teeth fitting is optional and runs automatically during rig generation. Preparing for
  * performance must come last: it trains solvers against the rig's current DNA, and both GenerateIdentityRig and
  * FitIdentityTeeth rewrite that DNA, which discards the solvers. Every successful Identity mutation returns a
@@ -86,6 +86,19 @@ public:
 	UE_API UMetaHumanIdentityMutationAsyncResult* CreateIdentityFromFootage(UFootageCaptureData* CaptureData, bool bAddTeethPose = false, FMetaHumanAnimatorOutputLocation OutputLocation = FMetaHumanAnimatorOutputLocation());
 
 	/**
+	 * Create a MetaHuman Identity from a Static or Skeletal Mesh of a head (Mesh to MetaHuman): a new Identity asset
+	 * with its Face component and a Neutral pose, plus the Mesh Capture Data asset the pose uses, as the editor's
+	 * Create Components From Mesh does. An existing Mesh Capture Data can be passed instead, and is then used as it is,
+	 * so several Identities can share one. WORKFLOW: the entry point for mesh-sourced identities; continue with
+	 * PromoteAndTrackCameraFrame. An existing asset is never overwritten.
+	 * @param Mesh REQUIRED. The Static or Skeletal Mesh to build the Identity from, or a Mesh Capture Data whose Target Mesh is one.
+	 * @param OutputLocation Optional. Pass {} for defaults. See FMetaHumanAnimatorOutputLocation. For a mesh, a Mesh Capture Data is created in the same folder, named after the mesh with a _CaptureData suffix; a Mesh Capture Data passed in creates no new asset.
+	 * @return An async result whose Value carries the created Identity for the next verb.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "MetaHuman Animator|Identity")
+	UE_API UMetaHumanIdentityMutationAsyncResult* CreateIdentityFromMesh(UObject* Mesh, FMetaHumanAnimatorOutputLocation OutputLocation = FMetaHumanAnimatorOutputLocation());
+
+	/**
 	 * Add a Teeth pose to an existing MetaHuman Identity, enabling teeth frame tracking and teeth fitting.
 	 *
 	 * WORKFLOW: Call when an identity was created without a teeth pose but teeth fitting is now required.
@@ -122,6 +135,26 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "MetaHuman Animator|Identity")
 	UE_API UMetaHumanIdentityFrameAsyncResult* PromoteAndTrackFrame(UMetaHumanIdentity* Identity, EIdentityPoseType PoseType, int32 FrameNumber, bool bIsFrontView, FMetaHumanIdentityFrameTrackingOptions Options = FMetaHumanIdentityFrameTrackingOptions());
+
+	/**
+	 * Promote a camera frame on a mesh-based MetaHuman Identity and track its facial contours, as promoting a view and
+	 * Track Current do in the editor: the mesh is rendered from the camera at 2048x2048 pixels and the face's markers
+	 * are tracked on that image. WORKFLOW: call this after CreateIdentityFromMesh and before conforming the face. The
+	 * neutral pose needs at least one tracked frame, and one frame marked as the front view: promoting a frame as the
+	 * front view clears the flag on the pose's other frames. Pass {} as View for the automatic front view, which suits a
+	 * MetaHuman-oriented head mesh; the result reports the view used. A pose can hold several camera frames.
+	 *
+	 * Rendering needs a renderer, so the call fails under -nullrhi. Rendering and tracking run on the calling thread,
+	 * so the editor is unresponsive until the call returns.
+	 * @param Identity REQUIRED. The identity to promote the frame on. It must have a Face component and a mesh-based pose.
+	 * @param PoseType REQUIRED. The pose the frame belongs to. Use Neutral for the primary face solve; Teeth is valid only when the identity has a mesh-based teeth pose. Invalid and Custom are rejected.
+	 * @param bIsFrontView REQUIRED. True when this frame is the frontal view. The automatic view is a front view.
+	 * @param View Optional. Pass {} for the automatic front view. See FMetaHumanIdentityCameraView for every field and its default.
+	 * @param Options Optional. Pass {} for defaults. See FMetaHumanIdentityFrameTrackingOptions; the overlay is drawn on the rendered frame.
+	 * @return An async result whose Value reports the promoted frame index, the camera view used, whether valid contour data was produced, and the reason for each optional output. Rejected preconditions leave the identity unchanged.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "MetaHuman Animator|Identity")
+	UE_API UMetaHumanIdentityFrameAsyncResult* PromoteAndTrackCameraFrame(UMetaHumanIdentity* Identity, EIdentityPoseType PoseType, bool bIsFrontView, FMetaHumanIdentityCameraView View = FMetaHumanIdentityCameraView(), FMetaHumanIdentityFrameTrackingOptions Options = FMetaHumanIdentityFrameTrackingOptions());
 
 	/**
 	 * Solve the MetaHuman Identity's face by fitting the template mesh to the tracked neutral frames.

@@ -41,6 +41,9 @@ public class MetaHumanAnimatorScripting : ModuleRules
 			"MetaHumanFaceAnimationSolver",
 			"MetaHumanFaceContourTracker",
 			"MetaHumanFaceFittingSolver",
+			"MetaHumanToolkit",  // FMetaHumanEditorViewportClient::GetDefaultPostProcessSettings, for rendering camera frames as the editor does
+			"RenderCore",
+			"RHI",  // GUsingNullRHI: camera frames need a renderer
 			"ToolsetRegistryEditor",  // UToolsetLibrary::ValidateAssetPath
 			"UnrealEd",
 		});

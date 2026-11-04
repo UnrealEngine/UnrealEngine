@@ -22,6 +22,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/NamePermissionList.h"
 #include "Misc/ScopeExit.h"
+#include "RHIGlobals.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
 
@@ -282,6 +283,7 @@ bool FMetaHumanAnimatorScriptingIdentity_Inspect::RunTest(const FString& InParam
 	TestLedgerShape(TEXT("No Face"), EmptyInspection);
 	TestTrue(TEXT("No Face: nothing is satisfied"), !Algo::AnyOf(EmptyInspection.GateLedger, [](const FMetaHumanIdentityGate& Gate) { return Gate.bSatisfied; }));
 	TestTrue(TEXT("No Face: Components names CreateIdentityFromFootage"), !EmptyInspection.GateLedger.IsEmpty() && EmptyInspection.GateLedger[0].BlockingReason.Contains(TEXT("CreateIdentityFromFootage")));
+	TestTrue(TEXT("No Face: Components names CreateIdentityFromMesh"), !EmptyInspection.GateLedger.IsEmpty() && EmptyInspection.GateLedger[0].BlockingReason.Contains(TEXT("CreateIdentityFromMesh")));
 	TestEqual(TEXT("No Face: no source"), EmptyInspection.SourceKind, EMetaHumanIdentitySourceKind::None);
 	TestTrue(TEXT("No Face: no poses"), EmptyInspection.Poses.IsEmpty());
 
@@ -290,7 +292,7 @@ bool FMetaHumanAnimatorScriptingIdentity_Inspect::RunTest(const FString& InParam
 	AddFrameWithMarkers(Identity);
 	const FMetaHumanIdentityInspectionResult Inspection = Subsystem->InspectIdentity(Identity);
 	TestLedgerShape(TEXT("Mesh pose"), Inspection);
-	TestEqual(TEXT("Mesh pose: the source is not footage"), Inspection.SourceKind, EMetaHumanIdentitySourceKind::Unknown);
+	TestEqual(TEXT("Mesh pose: the source is a mesh"), Inspection.SourceKind, EMetaHumanIdentitySourceKind::Mesh);
 	if (TestEqual(TEXT("Mesh pose: one pose"), Inspection.Poses.Num(), 1))
 	{
 		TestEqual(TEXT("Mesh pose: it is the Neutral pose"), Inspection.Poses[0].PoseType, EIdentityPoseType::Neutral);
@@ -298,6 +300,9 @@ bool FMetaHumanAnimatorScriptingIdentity_Inspect::RunTest(const FString& InParam
 	}
 	const FMetaHumanIdentityGate* Conformed = Inspection.GateLedger.FindByPredicate([](const FMetaHumanIdentityGate& Gate) { return Gate.Stage == EMetaHumanIdentityGateStage::ConformedFace; });
 	TestTrue(TEXT("Mesh pose: the face is not conformed"), Conformed && !Conformed->bSatisfied);
+	const FMetaHumanIdentityGate* Tracked = Inspection.GateLedger.FindByPredicate([](const FMetaHumanIdentityGate& Gate) { return Gate.Stage == EMetaHumanIdentityGateStage::TrackedNeutral; });
+	TestTrue(TEXT("Mesh pose: tracking is fixable from script, with PromoteAndTrackCameraFrame"),
+		Tracked && !Tracked->bSatisfied && Tracked->bCallerFixable && Tracked->BlockingReason.Contains(TEXT("PromoteAndTrackCameraFrame")));
 	return true;
 }
 
@@ -332,6 +337,7 @@ bool FMetaHumanAnimatorScriptingIdentity_FootageWorkflowRejects::RunTest(const F
 	// A mesh-based Neutral pose: no footage frames, and no Teeth pose.
 	AddFrameWithMarkers(Identity);
 	TestRejected(*this, TEXT("Promote on a mesh pose"), Subsystem->PromoteAndTrackFrame(Identity, EIdentityPoseType::Neutral, 0, true, FMetaHumanIdentityFrameTrackingOptions()), TEXT("[Unsupported:SourceData]"));
+	TestRejected(*this, TEXT("Promote on a mesh pose names the camera frame function"), Subsystem->PromoteAndTrackFrame(Identity, EIdentityPoseType::Neutral, 0, true, FMetaHumanIdentityFrameTrackingOptions()), TEXT("PromoteAndTrackCameraFrame"));
 	TestRejected(*this, TEXT("Promote on a missing Teeth pose"), Subsystem->PromoteAndTrackFrame(Identity, EIdentityPoseType::Teeth, 0, true, FMetaHumanIdentityFrameTrackingOptions()), TEXT("[InvalidState:NoPose]"));
 	TestRejected(*this, TEXT("Promote on a Custom pose"), Subsystem->PromoteAndTrackFrame(Identity, EIdentityPoseType::Custom, 0, true, FMetaHumanIdentityFrameTrackingOptions()), TEXT("[InvalidParams:PoseType]"));
 	TestRejected(*this, TEXT("Teeth pose from a mesh pose"), Subsystem->AddIdentityTeethPose(Identity), TEXT("[InvalidState:NoNeutralPose]"));
@@ -342,6 +348,72 @@ bool FMetaHumanAnimatorScriptingIdentity_FootageWorkflowRejects::RunTest(const F
 	TestRejected(*this, TEXT("Rig null"), Subsystem->GenerateIdentityRig(nullptr), NullIdentity);
 	TestRejected(*this, TEXT("Fit teeth of null"), Subsystem->FitIdentityTeeth(nullptr), NullIdentity);
 	TestRejected(*this, TEXT("Prepare null"), Subsystem->PrepareIdentityForPerformance(nullptr), NullIdentity);	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanAnimatorScriptingIdentity_MeshWorkflowRejects,
+	"MetaHuman.Identity.Scripting.MeshWorkflowRejects",
+	UE::MetaHumanAnimatorScripting::Private::IdentityTestUtils::TestFlags)
+
+bool FMetaHumanAnimatorScriptingIdentity_MeshWorkflowRejects::RunTest(const FString& InParameters)
+{
+	using namespace UE::MetaHumanAnimatorScripting::Private::IdentityTestUtils;
+
+	UMetaHumanAnimatorScriptingSubsystem* Subsystem = GetSubsystem();
+	if (!TestNotNull(TEXT("Subsystem"), Subsystem) || !Subsystem)
+	{
+		return false;
+	}
+
+	TestRejected(*this, TEXT("Create without a mesh"), Subsystem->CreateIdentityFromMesh(nullptr), TEXT("[InvalidParams:Mesh]"));
+	UMetaHumanIdentity* NotAMesh = NewObject<UMetaHumanIdentity>(GetTransientPackage(), NAME_None, RF_Transient);
+	TestRejected(*this, TEXT("Create from an object that is not a mesh"), Subsystem->CreateIdentityFromMesh(NotAMesh), TEXT("is a MetaHumanIdentity, not a Static or Skeletal Mesh or Mesh Capture Data"));
+	UMeshCaptureData* CaptureDataWithoutMesh = NewObject<UMeshCaptureData>(GetTransientPackage(), NAME_None, RF_Transient);
+	TestRejected(*this, TEXT("Create from Mesh Capture Data without a mesh"), Subsystem->CreateIdentityFromMesh(CaptureDataWithoutMesh), TEXT("has no Static or Skeletal Mesh"));
+	UMeshCaptureData* CaptureDataOfNotAMesh = NewObject<UMeshCaptureData>(GetTransientPackage(), NAME_None, RF_Transient);
+	CaptureDataOfNotAMesh->TargetMesh = NotAMesh;
+	TestRejected(*this, TEXT("Create from Mesh Capture Data whose target is not a mesh"), Subsystem->CreateIdentityFromMesh(CaptureDataOfNotAMesh), TEXT("has no Static or Skeletal Mesh"));
+
+	TestRejected(*this, TEXT("Camera frame on null"), Subsystem->PromoteAndTrackCameraFrame(nullptr, EIdentityPoseType::Neutral, true), TEXT("[InvalidParams:Identity]"));
+	TestRejected(*this, TEXT("Camera frame without a Face"), Subsystem->PromoteAndTrackCameraFrame(NotAMesh, EIdentityPoseType::Neutral, true), TEXT("[InvalidState:NoFacePart]"));
+	UMetaHumanIdentity* Identity = MakeIdentityWithFace();
+	TestRejected(*this, TEXT("Camera frame without a pose"), Subsystem->PromoteAndTrackCameraFrame(Identity, EIdentityPoseType::Neutral, true), TEXT("[InvalidState:NoPose]"));
+	TestRejected(*this, TEXT("Camera frame on a Custom pose"), Subsystem->PromoteAndTrackCameraFrame(Identity, EIdentityPoseType::Custom, true), TEXT("[InvalidParams:PoseType]"));
+
+	// A footage-based Neutral pose has no mesh to render.
+	UMetaHumanIdentity* FootageIdentity = MakeIdentityWithFace();
+	UMetaHumanIdentityFace* FootageFace = FootageIdentity->FindPartOfClass<UMetaHumanIdentityFace>();
+	UMetaHumanIdentityPose* FootagePose = NewObject<UMetaHumanIdentityPose>(FootageFace, NAME_None, RF_Transactional);
+	FootageFace->AddPoseOfType(EIdentityPoseType::Neutral, FootagePose);
+	FootagePose->SetCaptureData(NewObject<UFootageCaptureData>(FootagePose));
+	TestRejected(*this, TEXT("Camera frame on a footage pose names the footage function"), Subsystem->PromoteAndTrackCameraFrame(FootageIdentity, EIdentityPoseType::Neutral, true), TEXT("PromoteAndTrackFrame with a footage frame number"));
+
+	// Mesh Capture Data without a mesh.
+	UMetaHumanIdentity* NoMeshIdentity = MakeIdentityWithFace();
+	UMetaHumanIdentityFace* NoMeshFace = NoMeshIdentity->FindPartOfClass<UMetaHumanIdentityFace>();
+	UMetaHumanIdentityPose* NoMeshPose = NewObject<UMetaHumanIdentityPose>(NoMeshFace, NAME_None, RF_Transactional);
+	NoMeshFace->AddPoseOfType(EIdentityPoseType::Neutral, NoMeshPose);
+	NoMeshPose->SetCaptureData(NewObject<UMeshCaptureData>(NoMeshPose));
+	TestRejected(*this, TEXT("Camera frame of Mesh Capture Data without a mesh"), Subsystem->PromoteAndTrackCameraFrame(NoMeshIdentity, EIdentityPoseType::Neutral, true), TEXT("has no Static or Skeletal Mesh"));
+
+	// A mesh-based Neutral pose: views are checked before anything is promoted.
+	AddFrameWithMarkers(Identity);
+	UMetaHumanIdentityPose* MeshPose = Identity->FindPartOfClass<UMetaHumanIdentityFace>()->FindPoseByType(EIdentityPoseType::Neutral);
+	FMetaHumanIdentityCameraView NoFieldOfView;
+	NoFieldOfView.FieldOfView = 0.0f;
+	TestRejected(*this, TEXT("A field of view of 0"), Subsystem->PromoteAndTrackCameraFrame(Identity, EIdentityPoseType::Neutral, true, NoFieldOfView), TEXT("[InvalidParams:View]"));
+	FMetaHumanIdentityCameraView WideFieldOfView;
+	WideFieldOfView.FieldOfView = 171.0f;
+	TestRejected(*this, TEXT("A field of view over 170"), Subsystem->PromoteAndTrackCameraFrame(Identity, EIdentityPoseType::Neutral, true, WideFieldOfView), TEXT("[InvalidParams:View]"));
+	FMetaHumanIdentityCameraView NotFinite;
+	NotFinite.bAutomatic = false;
+	NotFinite.Location = FVector(NAN, 0.0, 0.0);
+	TestRejected(*this, TEXT("A location that is not finite"), Subsystem->PromoteAndTrackCameraFrame(Identity, EIdentityPoseType::Neutral, true, NotFinite), TEXT("[InvalidParams:View]"));
+	if (GUsingNullRHI)
+	{
+		TestRejected(*this, TEXT("Rendering without a renderer"), Subsystem->PromoteAndTrackCameraFrame(Identity, EIdentityPoseType::Neutral, true), TEXT("[Unsupported:NoRenderer]"));
+	}
+	TestEqual(TEXT("A rejected camera frame promotes nothing"), MeshPose->PromotedFrames.Num(), 1);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanAnimatorScriptingIdentity_AssetPermissions,
@@ -365,27 +437,41 @@ bool FMetaHumanAnimatorScriptingIdentity_AssetPermissions::RunTest(const FString
 	UMetaHumanIdentity* Identity = NewObject<UMetaHumanIdentity>(IdentityPackage, TEXT("ID_PermissionTest"), RF_Public | RF_Standalone);
 	UPackage* FootagePackage = CreatePackage(*(Folder / TEXT("CD_PermissionTest")));
 	UFootageCaptureData* Footage = NewObject<UFootageCaptureData>(FootagePackage, TEXT("CD_PermissionTest"), RF_Public | RF_Standalone);
+	UPackage* MeshPackage = CreatePackage(*(Folder / TEXT("SM_PermissionTest")));
+	UStaticMesh* Mesh = NewObject<UStaticMesh>(MeshPackage, TEXT("SM_PermissionTest"), RF_Public | RF_Standalone);
+	UPackage* MeshCaptureDataPackage = CreatePackage(*(Folder / TEXT("MCD_PermissionTest")));
+	UMeshCaptureData* HiddenMeshCaptureData = NewObject<UMeshCaptureData>(MeshCaptureDataPackage, TEXT("MCD_PermissionTest"), RF_Public | RF_Standalone);
+	HiddenMeshCaptureData->TargetMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	// Accessible itself, but its mesh is in the hidden folder.
+	UMeshCaptureData* CaptureDataOfHiddenMesh = NewObject<UMeshCaptureData>(GetTransientPackage(), NAME_None, RF_Transient);
+	CaptureDataOfHiddenMesh->TargetMesh = Mesh;
 	IAssetTools& AssetTools = IAssetTools::Get();
 	ON_SCOPE_EXIT
 	{
 		AssetTools.GetWritableFolderPermissionList()->UnregisterOwner(Owner);
 		AssetTools.GetFolderPermissionList()->UnregisterOwner(Owner);
-		for (UObject* Object : { static_cast<UObject*>(Identity), static_cast<UObject*>(Footage) })
+		for (UObject* Object : { static_cast<UObject*>(Identity), static_cast<UObject*>(Footage), static_cast<UObject*>(Mesh), static_cast<UObject*>(HiddenMeshCaptureData) })
 		{
 			Object->ClearFlags(RF_Public | RF_Standalone);
 			Object->MarkAsGarbage();
 		}
 		IdentityPackage->MarkAsGarbage();
 		FootagePackage->MarkAsGarbage();
+		MeshPackage->MarkAsGarbage();
+		MeshCaptureDataPackage->MarkAsGarbage();
 	};
 
 	AssetTools.GetWritableFolderPermissionList()->AddDenyListItem(Owner, Folder);
 	TestRejected(*this, TEXT("Conforming a read-only Identity"), Subsystem->ConformIdentityFace(Identity), TEXT("is read-only"));
 	TestRejected(*this, TEXT("Promoting a frame on a read-only Identity"), Subsystem->PromoteAndTrackFrame(Identity, EIdentityPoseType::Neutral, 0, true), TEXT("is read-only"));
+	TestRejected(*this, TEXT("Promoting a camera frame on a read-only Identity"), Subsystem->PromoteAndTrackCameraFrame(Identity, EIdentityPoseType::Neutral, true), TEXT("is read-only"));
 	AssetTools.GetWritableFolderPermissionList()->UnregisterOwner(Owner);
 
 	AssetTools.GetFolderPermissionList()->AddDenyListItem(Owner, Folder);
 	TestRejected(*this, TEXT("Creating an Identity from hidden footage"), Subsystem->CreateIdentityFromFootage(Footage), TEXT("is not accessible"));
+	TestRejected(*this, TEXT("Creating an Identity from a hidden mesh"), Subsystem->CreateIdentityFromMesh(Mesh), TEXT("is not accessible"));
+	TestRejected(*this, TEXT("Creating an Identity from hidden Mesh Capture Data"), Subsystem->CreateIdentityFromMesh(HiddenMeshCaptureData), TEXT("is not accessible"));
+	TestRejected(*this, TEXT("Creating an Identity from Mesh Capture Data of a hidden mesh"), Subsystem->CreateIdentityFromMesh(CaptureDataOfHiddenMesh), TEXT("is not accessible"));
 	// InspectIdentity raises its error, which only a script call sees; a rejected inspection returns no gates, where an accepted one lists all of them.
 	TestTrue(TEXT("Inspecting a hidden Identity"), Subsystem->InspectIdentity(Identity).GateLedger.IsEmpty());
 

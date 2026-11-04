@@ -7,12 +7,24 @@
 #include "MetaHumanAnimatorScriptingUtils.h"
 
 #include "Algo/AnyOf.h"
+#include "AssetCompilingManager.h"
 #include "AssetToolsModule.h"
 #include "CaptureData.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "ContentStreaming.h"
 #include "Editor.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Kismet/KismetRenderingLibrary.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "LandmarkConfigIdentityHelper.h"
 #include "MetaHumanContourData.h"
+#include "MetaHumanContourDataVersion.h"
 #include "MetaHumanCurveDataController.h"
+#include "MetaHumanEditorViewportClient.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityAutoRigTypes.h"
 #include "ObjectTools.h"
@@ -22,9 +34,16 @@
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanIdentityPromotedFrames.h"
+#include "MetaHumanSupportedRHI.h"
+#include "MetaHumanViewportSettings.h"
+#include "Misc/App.h"
 #include "Misc/PackageName.h"
+#include "PreviewScene.h"
 #include "PromotedFrameUtils.h"
+#include "RenderUtils.h"
 #include "ScopedTransaction.h"
+#include "ShaderCompiler.h"
+#include "ShowFlags.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
@@ -484,7 +503,7 @@ static UMetaHumanIdentityFace* ResolveFaceForMutation(UMetaHumanIdentity* InIden
 	{
 		OutError = MakeIdentityError(TEXT("InvalidState:NoFacePart"),
 			FString::Printf(TEXT("The identity '%s' has no Face component, so no pipeline stage can run on it."), *InIdentity->GetName()),
-			TEXT("Create the identity with CreateIdentityFromFootage, which adds the Face component."));
+			TEXT("Create the identity with CreateIdentityFromFootage or CreateIdentityFromMesh, which add the Face component."));
 		return nullptr;
 	}
 
@@ -685,7 +704,7 @@ static UMetaHumanIdentityFace* FindFace(UMetaHumanIdentity* InIdentity)
 	UMetaHumanIdentityFace* Face = InIdentity->FindPartOfClass<UMetaHumanIdentityFace>();
 	if (!Face)
 	{
-		RaiseError(ErrorCode::NotFound, TEXT("Identity"), FString::Printf(TEXT("Identity '%s' has no Face part. CreateIdentityFromFootage creates Identities with one."), *InIdentity->GetName()));
+		RaiseError(ErrorCode::NotFound, TEXT("Identity"), FString::Printf(TEXT("Identity '%s' has no Face part. CreateIdentityFromFootage and CreateIdentityFromMesh create Identities with one."), *InIdentity->GetName()));
 	}
 	return Face;
 }
@@ -771,6 +790,259 @@ static void NotifyMarkersChanged(UMetaHumanIdentityPromotedFrame* InFrame)
 	}
 }
 
+/**
+ * Tracks a promoted frame on its image, then completes InResult with InFrameResult: the frame stays promoted when tracking
+ * produced contours and is removed again otherwise. InFrameLabel names the frame in errors, such as "frame 12".
+ */
+static void TrackPromotedFrameAndComplete(UMetaHumanIdentityFrameAsyncResult* InResult, UMetaHumanIdentity* InIdentity,
+	UMetaHumanIdentityPose* InPose, UMetaHumanIdentityPromotedFrame* InPromotedFrame, const TArray<FColor>& InImageSamples,
+	FIntPoint InImageSize, const FString& InDepthFramePath, bool bInIsFrontView, const FMetaHumanIdentityFrameTrackingOptions& InOptions,
+	FMetaHumanIdentityFrameResult&& InFrameResult, const FString& InFrameLabel, const TCHAR* InRetryRecovery)
+{
+	FMetaHumanIdentityFrameResult FrameResult = MoveTemp(InFrameResult);
+	const int32 PromotedFrameIndex = FrameResult.PromotedFrameIndex;
+	FString CapitalizedFrameLabel = InFrameLabel;
+	if (!CapitalizedFrameLabel.IsEmpty())
+	{
+		CapitalizedFrameLabel[0] = FChar::ToUpper(CapitalizedFrameLabel[0]);
+	}
+
+	// Tracking is driven to completion here so the whole operation resolves inside this one call. See
+	// FScopedBlockingTracking for why the contour data below is readable immediately, and what this costs.
+	bool bTrackingSucceeded = true;
+	FString TrackingErrorMessage;
+	FText TrackingDiagnosticsWarning;
+	bool bDepthDiagnosticsUnavailable = false;
+	{
+		const FDelegateHandle TrackingFinishedHandle = InIdentity->OnFrameTrackingFinishedDelegate.AddLambda(
+			[InPromotedFrame, &bTrackingSucceeded, &TrackingErrorMessage, &TrackingDiagnosticsWarning, &bDepthDiagnosticsUnavailable](UMetaHumanIdentityPromotedFrame* InTrackedFrame,
+				bool bInSucceeded, const FString& InErrorMessage, const FText& InDiagnosticsWarning, bool bInDepthDiagnosticsUnavailable)
+			{
+				if (InTrackedFrame == InPromotedFrame)
+				{
+					bTrackingSucceeded = bInSucceeded;
+					TrackingErrorMessage = InErrorMessage;
+					TrackingDiagnosticsWarning = InDiagnosticsWarning;
+					bDepthDiagnosticsUnavailable = bInDepthDiagnosticsUnavailable;
+				}
+			});
+		const FScopedBlockingTracking BlockingTracking(InIdentity);
+		InIdentity->StartFrameTrackingPipeline(InImageSamples, InImageSize.X, InImageSize.Y, InDepthFramePath, InPose, InPromotedFrame, false);
+		InIdentity->OnFrameTrackingFinishedDelegate.Remove(TrackingFinishedHandle);
+	}
+
+	FrameResult.Base = MakeMutationResult(InIdentity, InIdentity->GetPathName());
+	FrameResult.bHasValidContourData = InPromotedFrame->FrameContoursContainActiveData();
+
+	// The pipeline writes contours as frames complete and reports its exit status afterwards, so contours alone do not
+	// mean tracking succeeded.
+	if (!bTrackingSucceeded)
+	{
+		InPose->RemovePromotedFrame(InPromotedFrame);
+		InResult->Fail(MakeIdentityError(TEXT("TrackingFailed"),
+			FString::Printf(TEXT("Tracking %s at index %d failed%s, so the frame was not promoted."), *InFrameLabel, PromotedFrameIndex,
+				TrackingErrorMessage.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(": %s"), *TrackingErrorMessage)),
+			InRetryRecovery));
+		return;
+	}
+	if (!FrameResult.bHasValidContourData)
+	{
+		InPose->RemovePromotedFrame(InPromotedFrame);
+		InResult->Fail(MakeIdentityError(TEXT("TrackingProducedNoContours"),
+			FString::Printf(TEXT("%s at index %d produced no valid contour data from tracking, so the frame cannot contribute to the solve."), *CapitalizedFrameLabel, PromotedFrameIndex),
+			InRetryRecovery));
+		return;
+	}
+
+	// As the editor's Front View toggle does, one frame of the pose is the front view.
+	if (bInIsFrontView)
+	{
+		for (UMetaHumanIdentityPromotedFrame* OtherFrame : InPose->PromotedFrames)
+		{
+			if (OtherFrame && OtherFrame != InPromotedFrame && OtherFrame->bIsFrontView)
+			{
+				OtherFrame->Modify();
+				OtherFrame->bIsFrontView = false;
+			}
+		}
+	}
+
+	if (!TrackingDiagnosticsWarning.IsEmpty())
+	{
+		FrameResult.Base.Warning = FString::Printf(TEXT("Frame contour tracking diagnostics found a potential issue with the data: %s"), *TrackingDiagnosticsWarning.ToString());
+	}
+	else if (bDepthDiagnosticsUnavailable)
+	{
+		FrameResult.Base.Warning = TEXT("Depth footage is present but depth diagnostics could not be performed. The camera calibration may be missing its depth calibration entry, so depth-related quality checks were skipped.");
+	}
+
+	// OverlayImage is left unset on every path except a fully rendered overlay, and is never assigned a
+	// default-constructed image. The transport treats a set-but-empty image as a malformed media slot and fails the whole
+	// tool call, which would discard a frame that was promoted and tracked successfully; an unset optional is the
+	// documented signal for "no image this run" and is skipped harmlessly.
+	if (InOptions.bIncludeOverlayImage)
+	{
+		// Read only after the valid-contour gate above. GetFrameTrackingContourData dereferences the frame's contour data
+		// without a null check of its own, and the gate is what establishes that the data exists.
+		const FFrameTrackingContourData* ContourData = InPromotedFrame->GetFrameTrackingContourData();
+
+		FToolsetImage OverlayImage;
+		FString OverlayReason;
+		if (ContourData == nullptr)
+		{
+			FrameResult.OverlayReason = TEXT("The promoted frame exposed no tracked contour data, so no overlay could be rendered. The tracking result itself is unaffected.");
+		}
+		else if (BuildTrackedPointOverlay(InImageSamples, InImageSize, *ContourData, InOptions, OverlayImage, OverlayReason))
+		{
+			FrameResult.OverlayImage = MoveTemp(OverlayImage);
+		}
+		else
+		{
+			// A failed overlay never fails the call: the frame is promoted and tracked, and the overlay is only a visual aid.
+			FrameResult.OverlayReason = MoveTemp(OverlayReason);
+		}
+	}
+	else
+	{
+		FrameResult.OverlayReason = TEXT("Overlay image not requested");
+	}
+
+	InResult->CompleteFrame(MoveTemp(FrameResult));
+}
+
+/** The bounds of a Static or Skeletal Mesh as placed at the origin, or false for any other object. */
+static bool GetMeshBounds(const UObject* InMesh, FBoxSphereBounds& OutBounds)
+{
+	if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(InMesh))
+	{
+		OutBounds = StaticMesh->GetBounds();
+		return true;
+	}
+	if (const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InMesh))
+	{
+		OutBounds = SkeletalMesh->GetBounds();
+		return true;
+	}
+	return false;
+}
+
+/** Sets InOutView's location and rotation to look at the mesh's head from the front, at InOutView's field of view. */
+static void FrameMeshFromFront(const FBoxSphereBounds& InBounds, FMetaHumanIdentityCameraView& InOutView)
+{
+	// A mesh taller than a head is taken as a body standing on its feet, with its head at the top.
+	constexpr double BodyHeight = 60.0;
+	constexpr double HeadHeight = 30.0;
+	FVector Center = InBounds.Origin;
+	FVector Extent = InBounds.BoxExtent;
+	if (Extent.Z * 2.0 > BodyHeight)
+	{
+		Center.Z = InBounds.Origin.Z + Extent.Z - HeadHeight * 0.5;
+		Extent.Z = HeadHeight * 0.5;
+		Extent.X = FMath::Min(Extent.X, HeadHeight * 0.5);
+	}
+
+	// Fits the framed part's width and height, with a margin, into the view at the depth of its centre.
+	const double HalfSize = FMath::Max(Extent.X, Extent.Z) * 1.1;
+	const double Distance = FMath::Max(HalfSize / FMath::Tan(FMath::DegreesToRadians(InOutView.FieldOfView * 0.5)), Extent.Y + 10.0);
+
+	InOutView.Location = FVector(Center.X, Center.Y + Distance, Center.Z);
+	InOutView.Rotation = FRotator(0.0, -90.0, 0.0);
+}
+
+static EViewModeIndex GetViewMode(EMetaHumanIdentityCameraLighting InLighting)
+{
+	switch (InLighting)
+	{
+		case EMetaHumanIdentityCameraLighting::Lit:
+			return EViewModeIndex::VMI_Lit;
+		case EMetaHumanIdentityCameraLighting::LightingOnly:
+			return EViewModeIndex::VMI_LightingOnly;
+		default:
+			return EViewModeIndex::VMI_Unlit;
+	}
+}
+
+/**
+ * Renders InTargetMesh from InFrame's camera into OutSamples at the tracker's image size, as the Identity editor's Track
+ * Current captures a camera frame: the mesh alone, with the frame's field of view, view mode and fixed exposure. The scene
+ * is a preview scene of its own, so no asset editor is needed.
+ */
+static bool RenderCameraFrame(UObject* InTargetMesh, const UMetaHumanIdentityCameraFrame* InFrame, TArray<FColor>& OutSamples, FString& OutError)
+{
+	FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().SetCreatePhysicsScene(false).SetTransactional(false));
+
+	UMeshComponent* MeshComponent = nullptr;
+	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(InTargetMesh))
+	{
+		UStaticMeshComponent* StaticMeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+		StaticMeshComponent->SetStaticMesh(StaticMesh);
+		MeshComponent = StaticMeshComponent;
+	}
+	else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InTargetMesh))
+	{
+		USkeletalMeshComponent* SkeletalMeshComponent = NewObject<USkeletalMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+		SkeletalMeshComponent->SetSkeletalMesh(SkeletalMesh);
+		MeshComponent = SkeletalMeshComponent;
+	}
+	check(MeshComponent);
+	PreviewScene.AddComponent(MeshComponent, FTransform::Identity);
+	MeshComponent->SetTextureForceResidentFlag(true);
+
+	const FIntPoint ImageSize = UMetaHumanIdentityPromotedFrame::DefaultTrackerImageSize;
+	UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient);
+	RenderTarget->InitAutoFormat(ImageSize.X, ImageSize.Y);
+	RenderTarget->UpdateResourceImmediate(false);
+
+	// As FMetaHumanIdentityAssetEditorToolkit::CreateSceneCaptureComponent and CaptureSceneForPromotedFrame set it up.
+	USceneCaptureComponent2D* SceneCapture = NewObject<USceneCaptureComponent2D>(GetTransientPackage(), NAME_None, RF_Transient);
+	SceneCapture->TextureTarget = RenderTarget;
+	SceneCapture->CaptureSource = ESceneCaptureSource::SCS_FinalToneCurveHDR;
+	SceneCapture->bCaptureEveryFrame = false;
+	SceneCapture->bCaptureOnMovement = false;
+	SceneCapture->bAlwaysPersistRenderingState = true;
+	SceneCapture->PostProcessSettings = FMetaHumanEditorViewportClient::GetDefaultPostProcessSettings();
+	const float Exposure = UMetaHumanViewportSettings::IsExtendDefaultLuminanceRangeEnabled() ? InFrame->FixedEV100 : EV100ToLuminance(InFrame->FixedEV100);
+	SceneCapture->PostProcessSettings.AutoExposureMinBrightness = Exposure;
+	SceneCapture->PostProcessSettings.AutoExposureMaxBrightness = Exposure;
+	SceneCapture->FOVAngle = InFrame->CameraViewFOV;
+	SceneCapture->ShowFlags = FEngineShowFlags{ ESFIM_Editor };
+	SceneCapture->ShowFlags.SetSelectionOutline(false);
+	SceneCapture->ShowFlags.SetAntiAliasing(false);
+	EngineShowFlagOverride(ESFIM_Editor, InFrame->ViewMode, SceneCapture->ShowFlags, false);
+	PreviewScene.AddComponent(SceneCapture, InFrame->GetCameraTransform());
+
+	// The mesh's shaders are compiled when it is first drawn, and until then it is drawn with the default material, so
+	// capture again until nothing is left to compile. Tracking on a default material or low texture mips gives poor markers.
+	constexpr int32 MaxCaptures = 5;
+	for (int32 Capture = 1; ; ++Capture)
+	{
+		if (GShaderCompilingManager)
+		{
+			GShaderCompilingManager->FinishAllCompilation();
+		}
+		FAssetCompilingManager::Get().FinishAllCompilation();
+		IStreamingManager::Get().StreamAllResources(10.0f);
+
+		SceneCapture->CaptureScene();
+		FlushRenderingCommands();
+
+		const bool bStillCompiling = (GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) || FAssetCompilingManager::Get().GetNumRemainingAssets() > 0;
+		if (!bStillCompiling || Capture == MaxCaptures)
+		{
+			break;
+		}
+	}
+
+	if (!UKismetRenderingLibrary::ReadRenderTarget(RenderTarget, RenderTarget, OutSamples) || OutSamples.Num() != ImageSize.X * ImageSize.Y)
+	{
+		OutError = MakeIdentityError(TEXT("RenderFailed"),
+			FString::Printf(TEXT("The camera frame of mesh '%s' could not be rendered and read back."), *InTargetMesh->GetName()),
+			TEXT("Retry; if it fails again, check the editor log for rendering errors."));
+		return false;
+	}
+	return true;
+}
+
 }
 
 UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::CreateIdentityFromFootage(UFootageCaptureData* CaptureData, bool bAddTeethPose, FMetaHumanAnimatorOutputLocation OutputLocation)
@@ -832,6 +1104,125 @@ UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Cre
 	}
 
 	Result->Complete(UE::MetaHumanAnimatorScripting::Private::MakeMutationResult(Identity, IdentityAssetPath));
+	return Result;
+}
+
+UMetaHumanIdentityMutationAsyncResult* UMetaHumanAnimatorScriptingSubsystem::CreateIdentityFromMesh(UObject* Mesh, FMetaHumanAnimatorOutputLocation OutputLocation)
+{
+	using namespace UE::MetaHumanAnimatorScripting::Private;
+
+	UMetaHumanIdentityMutationAsyncResult* Result = NewObject<UMetaHumanIdentityMutationAsyncResult>();
+
+	if (!IsValid(Mesh))
+	{
+		Result->Fail(MakeIdentityError(TEXT("InvalidParams:Mesh"),
+			TEXT("Mesh is null or pending destruction."),
+			TEXT("Pass an existing Static or Skeletal Mesh or Mesh Capture Data asset; this parameter is required.")));
+		return Result;
+	}
+	check(Mesh);
+	UMeshCaptureData* ExistingCaptureData = Cast<UMeshCaptureData>(Mesh);
+	if (!ExistingCaptureData && !Mesh->IsA<UStaticMesh>() && !Mesh->IsA<USkeletalMesh>())
+	{
+		Result->Fail(MakeIdentityError(TEXT("InvalidParams:Mesh"),
+			FString::Printf(TEXT("'%s' is a %s, not a Static or Skeletal Mesh or Mesh Capture Data."), *Mesh->GetName(), *Mesh->GetClass()->GetName()),
+			TEXT("Pass a Static or Skeletal Mesh of a head, or a Mesh Capture Data of one. For footage, call CreateIdentityFromFootage.")));
+		return Result;
+	}
+	const FString MeshAccessError = GetAssetAccessError(Mesh, false);
+	if (!MeshAccessError.IsEmpty())
+	{
+		Result->Fail(MakeIdentityError(TEXT("InvalidParams:Mesh"), MeshAccessError,
+			TEXT("Use a mesh the user can access, or ask the user which mesh to use.")));
+		return Result;
+	}
+
+	// An existing Mesh Capture Data is used as it is, so it is checked before anything is created.
+	if (ExistingCaptureData)
+	{
+		UObject* TargetMesh = ExistingCaptureData->TargetMesh;
+		if (!IsValid(TargetMesh) || (!TargetMesh->IsA<UStaticMesh>() && !TargetMesh->IsA<USkeletalMesh>()))
+		{
+			Result->Fail(MakeIdentityError(TEXT("InvalidParams:Mesh"),
+				FString::Printf(TEXT("Mesh Capture Data '%s' has no Static or Skeletal Mesh."), *ExistingCaptureData->GetName()),
+				TEXT("Set its Target Mesh in the asset, or pass the mesh itself.")));
+			return Result;
+		}
+		const FString TargetMeshAccessError = GetAssetAccessError(TargetMesh, false);
+		if (!TargetMeshAccessError.IsEmpty())
+		{
+			Result->Fail(MakeIdentityError(TEXT("InvalidParams:Mesh"), TargetMeshAccessError,
+				TEXT("Use a Mesh Capture Data whose mesh the user can access, or ask the user which mesh to use.")));
+			return Result;
+		}
+		if (!ExistingCaptureData->IsInitialized(ECaptureDataInitializedCheck::Full))
+		{
+			Result->Fail(MakeIdentityError(TEXT("InputUnavailable"),
+				FString::Printf(TEXT("Mesh Capture Data '%s' cannot be used as capture data."), *ExistingCaptureData->GetName()),
+				TEXT("Pass the mesh itself, or a Mesh Capture Data of a Static or Skeletal Mesh with geometry.")));
+			return Result;
+		}
+	}
+
+	FString ResolvedPackagePath;
+	FString ResolvedAssetName;
+	bool bNameIsExplicit = false;
+	FString DestinationError;
+	if (!ResolveAssetDestination(OutputLocation.PackagePath, OutputLocation.AssetName, Mesh, ResolvedPackagePath, ResolvedAssetName, bNameIsExplicit, DestinationError))
+	{
+		Result->Fail(DestinationError);
+		return Result;
+	}
+
+	FString IdentityAssetPath;
+	FString FinalAssetName;
+	UMetaHumanIdentity* Identity = CreateIdentityAsset(Result, ResolvedPackagePath, ResolvedAssetName, bNameIsExplicit, IdentityAssetPath, FinalAssetName);
+	if (Identity == nullptr)
+	{
+		return Result;
+	}
+
+	// Only the assets this call creates are discarded on failure, never a Mesh Capture Data the caller passed.
+	TArray<UObject*> AssetsToDiscardOnFailure;
+	AssetsToDiscardOnFailure.Add(Identity);
+
+	UMeshCaptureData* CaptureData = ExistingCaptureData;
+	if (!CaptureData)
+	{
+		// As the editor's Create Components From Mesh does: a Mesh Capture Data beside the Identity, named after the mesh.
+		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+		FString CaptureDataName;
+		FString UnusedPackageName;
+		AssetTools.CreateUniqueAssetName(ResolvedPackagePath / Mesh->GetName(), TEXT("_CaptureData"), UnusedPackageName, CaptureDataName);
+		CaptureData = Cast<UMeshCaptureData>(AssetTools.CreateAsset(CaptureDataName, ResolvedPackagePath, UMeshCaptureData::StaticClass(), nullptr));
+		if (!IsValid(CaptureData))
+		{
+			DiscardPartiallyCreatedAssets(AssetsToDiscardOnFailure);
+			Result->Fail(MakeIdentityError(TEXT("AssetCreationFailed"),
+				FString::Printf(TEXT("A Mesh Capture Data asset could not be created at package path '%s'."), *ResolvedPackagePath),
+				TEXT("Nothing was left behind. Verify the destination is writable, then retry.")));
+			return Result;
+		}
+		AssetsToDiscardOnFailure.Add(CaptureData);
+		CaptureData->Modify();
+		CaptureData->TargetMesh = Mesh;
+
+		if (!CaptureData->IsInitialized(ECaptureDataInitializedCheck::Full))
+		{
+			DiscardPartiallyCreatedAssets(AssetsToDiscardOnFailure);
+			Result->Fail(MakeIdentityError(TEXT("InputUnavailable"),
+				FString::Printf(TEXT("Mesh '%s' cannot be used as capture data."), *Mesh->GetName()),
+				TEXT("Nothing was left behind. Pass a Static or Skeletal Mesh with geometry.")));
+			return Result;
+		}
+	}
+
+	if (!PopulateIdentityComponents(Result, Identity, CaptureData, false, AssetsToDiscardOnFailure))
+	{
+		return Result;
+	}
+
+	Result->Complete(MakeMutationResult(Identity, IdentityAssetPath));
 	return Result;
 }
 
@@ -995,9 +1386,10 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Promot
 	UFootageCaptureData* Footage = Cast<UFootageCaptureData>(Pose->GetCaptureData());
 	if (!IsValid(Footage))
 	{
+		const bool bMeshBased = IsValid(Cast<UMeshCaptureData>(Pose->GetCaptureData()));
 		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("Unsupported:SourceData"),
-			TEXT("The pose source does not provide footage frames that can be promoted."),
-			TEXT("Use an identity created from verified footage.")));
+			bMeshBased ? TEXT("The pose is mesh-based, so it has no footage frames to promote.") : TEXT("The pose source does not provide footage frames that can be promoted."),
+			bMeshBased ? TEXT("Call PromoteAndTrackCameraFrame to promote and track a camera view of the mesh.") : TEXT("Use an identity created from verified footage.")));
 		return Result;
 	}
 
@@ -1121,108 +1513,203 @@ UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorScriptingSubsystem::Promot
 	FMetaHumanIdentityFrameResult FrameResult;
 	FrameResult.FrameNumber = FrameNumber;
 	FrameResult.PromotedFrameIndex = PromotedFrameIndex;
+	UE::MetaHumanAnimatorScripting::Private::TrackPromotedFrameAndComplete(Result, Identity, Pose, PromotedFrame, ImageSamples, ImageSize, DepthFramePath,
+		bIsFrontView, Options, MoveTemp(FrameResult), FString::Printf(TEXT("frame %d"), FrameNumber),
+		TEXT("Ask the user for a frame where the face is clearly visible and unoccluded, then retry."));
+	return Result;
+}
+UMetaHumanIdentityFrameAsyncResult* UMetaHumanAnimatorScriptingSubsystem::PromoteAndTrackCameraFrame(UMetaHumanIdentity* Identity, EIdentityPoseType PoseType, bool bIsFrontView, FMetaHumanIdentityCameraView View, FMetaHumanIdentityFrameTrackingOptions Options)
+{
+	using namespace UE::MetaHumanAnimatorScripting::Private;
 
-	// Tracking is driven to completion here so the whole operation resolves inside this one call. See
-	// FScopedBlockingTracking for why the contour data below is readable immediately, and what this costs.
-	bool bTrackingSucceeded = true;
-	FString TrackingErrorMessage;
-	FText TrackingDiagnosticsWarning;
-	bool bDepthDiagnosticsUnavailable = false;
+	UMetaHumanIdentityFrameAsyncResult* Result = NewObject<UMetaHumanIdentityFrameAsyncResult>();
+
+	if (!IsValid(Identity))
 	{
-		const FDelegateHandle TrackingFinishedHandle = Identity->OnFrameTrackingFinishedDelegate.AddLambda(
-			[PromotedFrame, &bTrackingSucceeded, &TrackingErrorMessage, &TrackingDiagnosticsWarning, &bDepthDiagnosticsUnavailable](UMetaHumanIdentityPromotedFrame* InPromotedFrame,
-				bool bInSucceeded, const FString& InErrorMessage, const FText& InDiagnosticsWarning, bool bInDepthDiagnosticsUnavailable)
-			{
-				if (InPromotedFrame == PromotedFrame)
-				{
-					bTrackingSucceeded = bInSucceeded;
-					TrackingErrorMessage = InErrorMessage;
-					TrackingDiagnosticsWarning = InDiagnosticsWarning;
-					bDepthDiagnosticsUnavailable = bInDepthDiagnosticsUnavailable;
-				}
-			});
-		const UE::MetaHumanAnimatorScripting::Private::FScopedBlockingTracking BlockingTracking(Identity);
-		Identity->StartFrameTrackingPipeline(ImageSamples, ImageSize.X, ImageSize.Y, DepthFramePath, Pose, PromotedFrame, false);
-		Identity->OnFrameTrackingFinishedDelegate.Remove(TrackingFinishedHandle);
-	}
-
-	FrameResult.Base = UE::MetaHumanAnimatorScripting::Private::MakeMutationResult(Identity, Identity->GetPathName());
-	FrameResult.bHasValidContourData = PromotedFrame->FrameContoursContainActiveData();
-
-	// The pipeline writes contours as frames complete and reports its exit status afterwards, so contours alone do not
-	// mean tracking succeeded.
-	if (!bTrackingSucceeded)
-	{
-		Pose->RemovePromotedFrame(PromotedFrame);
-		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("TrackingFailed"),
-			FString::Printf(TEXT("Tracking frame %d at index %d failed%s, so the frame was not promoted."), FrameNumber, PromotedFrameIndex,
-				TrackingErrorMessage.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(": %s"), *TrackingErrorMessage)),
-			TEXT("Ask the user for a frame where the face is clearly visible and unoccluded, then retry.")));
+		Result->Fail(MakeIdentityError(TEXT("InvalidParams:Identity"),
+			TEXT("Identity is null or pending destruction."),
+			TEXT("Pass the identity returned by CreateIdentityFromMesh; this parameter is required.")));
 		return Result;
 	}
-	if (!FrameResult.bHasValidContourData)
+	const FString AccessError = GetAssetAccessError(Identity, true);
+	if (!AccessError.IsEmpty())
 	{
-		Pose->RemovePromotedFrame(PromotedFrame);
-		Result->Fail(UE::MetaHumanAnimatorScripting::Private::MakeIdentityError(TEXT("TrackingProducedNoContours"),
-			FString::Printf(TEXT("Frame %d at index %d produced no valid contour data from tracking, so the frame cannot contribute to the solve."), FrameNumber, PromotedFrameIndex),
-			TEXT("Ask the user for a frame where the face is clearly visible and unoccluded, then retry.")));
+		Result->Fail(MakeIdentityError(TEXT("InvalidParams:Identity"), AccessError,
+			TEXT("Use an Identity the user can edit, or ask the user which Identity to use.")));
+		return Result;
+	}
+	check(Identity);
+
+	Result->AttachIdentity(Identity);
+
+	if (PoseType != EIdentityPoseType::Neutral && PoseType != EIdentityPoseType::Teeth)
+	{
+		Result->Fail(MakeIdentityError(TEXT("InvalidParams:PoseType"),
+			TEXT("PoseType must be Neutral or Teeth."),
+			TEXT("Use Neutral for the primary face solve.")));
 		return Result;
 	}
 
-	// As the editor's Front View toggle does, one frame of the pose is the front view.
-	if (bIsFrontView)
+	UMetaHumanIdentityFace* FacePart = Identity->FindPartOfClass<UMetaHumanIdentityFace>();
+	if (FacePart == nullptr)
 	{
-		for (UMetaHumanIdentityPromotedFrame* OtherFrame : Pose->PromotedFrames)
-		{
-			if (OtherFrame && OtherFrame != PromotedFrame && OtherFrame->bIsFrontView)
-			{
-				OtherFrame->Modify();
-				OtherFrame->bIsFrontView = false;
-			}
-		}
+		Result->Fail(MakeIdentityError(TEXT("InvalidState:NoFacePart"),
+			TEXT("The identity has no Face component."),
+			TEXT("Call CreateIdentityFromMesh first.")));
+		return Result;
 	}
 
-	if (!TrackingDiagnosticsWarning.IsEmpty())
+	UMetaHumanIdentityPose* Pose = FacePart->FindPoseByType(PoseType);
+	if (Pose == nullptr)
 	{
-		FrameResult.Base.Warning = FString::Printf(TEXT("Frame contour tracking diagnostics found a potential issue with the data: %s"), *TrackingDiagnosticsWarning.ToString());
-	}
-	else if (bDepthDiagnosticsUnavailable)
-	{
-		FrameResult.Base.Warning = TEXT("Depth footage is present but depth diagnostics could not be performed. The camera calibration may be missing its depth calibration entry, so depth-related quality checks were skipped.");
-	}
-
-	// OverlayImage is left unset on every path except a fully rendered overlay, and is never assigned a
-	// default-constructed image. The transport treats a set-but-empty image as a malformed media slot and fails the whole
-	// tool call, which would discard a frame that was promoted and tracked successfully; an unset optional is the
-	// documented signal for "no image this run" and is skipped harmlessly.
-	if (Options.bIncludeOverlayImage)
-	{
-		// Read only after the valid-contour gate above. GetFrameTrackingContourData dereferences the frame's contour data
-		// without a null check of its own, and the gate is what establishes that the data exists.
-		const FFrameTrackingContourData* ContourData = PromotedFrame->GetFrameTrackingContourData();
-
-		FToolsetImage OverlayImage;
-		FString OverlayReason;
-		if (ContourData == nullptr)
-		{
-			FrameResult.OverlayReason = TEXT("The promoted frame exposed no tracked contour data, so no overlay could be rendered. The tracking result itself is unaffected.");
-		}
-		else if (UE::MetaHumanAnimatorScripting::Private::BuildTrackedPointOverlay(ImageSamples, ImageSize, *ContourData, Options, OverlayImage, OverlayReason))
-		{
-			FrameResult.OverlayImage = MoveTemp(OverlayImage);
-		}
-		else
-		{
-			// A failed overlay never fails the call: the frame is promoted and tracked, and the overlay is only a visual aid.
-			FrameResult.OverlayReason = MoveTemp(OverlayReason);
-		}
-	}
-	else
-	{
-		FrameResult.OverlayReason = TEXT("Overlay image not requested");
+		Result->Fail(MakeIdentityError(TEXT("InvalidState:NoPose"),
+			FString::Printf(TEXT("The identity has no %s pose."), *UMetaHumanIdentityPose::PoseTypeAsString(PoseType)),
+			PoseType == EIdentityPoseType::Teeth
+				? TEXT("Add a teeth pose with its mesh in the MetaHuman Identity asset editor, or use Neutral.")
+				: TEXT("Recreate the identity with CreateIdentityFromMesh, then retry.")));
+		return Result;
 	}
 
-	Result->CompleteFrame(MoveTemp(FrameResult));
+	UMeshCaptureData* MeshCaptureData = Cast<UMeshCaptureData>(Pose->GetCaptureData());
+	if (!IsValid(MeshCaptureData))
+	{
+		const bool bFootageBased = IsValid(Cast<UFootageCaptureData>(Pose->GetCaptureData()));
+		Result->Fail(MakeIdentityError(bFootageBased ? TEXT("Unsupported:SourceData") : TEXT("InvalidState:NoCaptureData"),
+			bFootageBased ? TEXT("The pose is footage-based, so it has no mesh to render camera frames of.") : TEXT("The pose has no mesh capture data."),
+			bFootageBased ? TEXT("Call PromoteAndTrackFrame with a footage frame number supplied by the user.") : TEXT("Recreate the identity with CreateIdentityFromMesh, then retry.")));
+		return Result;
+	}
+
+	UObject* TargetMesh = MeshCaptureData->TargetMesh;
+	FBoxSphereBounds MeshBounds;
+	if (!IsValid(TargetMesh) || !GetMeshBounds(TargetMesh, MeshBounds))
+	{
+		Result->Fail(MakeIdentityError(TEXT("InputUnavailable"),
+			FString::Printf(TEXT("The pose's Mesh Capture Data '%s' has no Static or Skeletal Mesh."), *MeshCaptureData->GetName()),
+			TEXT("Set its Target Mesh in the asset, or recreate the identity with CreateIdentityFromMesh.")));
+		return Result;
+	}
+	const FString MeshAccessError = GetAssetAccessError(TargetMesh, false);
+	if (!MeshAccessError.IsEmpty())
+	{
+		Result->Fail(MakeIdentityError(TEXT("InputUnavailable"), MeshAccessError,
+			TEXT("Use an Identity whose mesh the user can access.")));
+		return Result;
+	}
+
+	if (!FMath::IsFinite(View.FieldOfView) || View.FieldOfView <= 0.0f || View.FieldOfView > 170.0f)
+	{
+		Result->Fail(MakeIdentityError(TEXT("InvalidParams:View"),
+			FString::Printf(TEXT("FieldOfView %g is not a field of view from above 0 to 170 degrees."), View.FieldOfView),
+			TEXT("Pass {} for the default of 45 degrees.")));
+		return Result;
+	}
+	if (View.EV100.IsSet() && !FMath::IsFinite(View.EV100.GetValue()))
+	{
+		Result->Fail(MakeIdentityError(TEXT("InvalidParams:View"), TEXT("EV100 is not a finite number."),
+			TEXT("Leave EV100 unset for the editor's default exposure.")));
+		return Result;
+	}
+	if (View.bAutomatic)
+	{
+		FrameMeshFromFront(MeshBounds, View);
+	}
+	else if (View.Location.ContainsNaN() || View.Rotation.ContainsNaN())
+	{
+		Result->Fail(MakeIdentityError(TEXT("InvalidParams:View"), TEXT("Location or Rotation is not a finite number."),
+			TEXT("Pass finite values, or set bAutomatic true for the automatic front view.")));
+		return Result;
+	}
+	View.bAutomatic = false;
+	View.EV100 = View.EV100.Get(UMetaHumanViewportSettings::GetDefaultViewportBrightness());
+
+	if (GUsingNullRHI || !FApp::CanEverRender())
+	{
+		Result->Fail(MakeIdentityError(TEXT("Unsupported:NoRenderer"),
+			TEXT("The editor is running without a renderer (-nullrhi), so the camera frame cannot be rendered."),
+			TEXT("Run the editor with a renderer; -RenderOffscreen renders without a window.")));
+		return Result;
+	}
+	if (!FMetaHumanSupportedRHI::IsSupported())
+	{
+		Result->Fail(MakeIdentityError(TEXT("Unsupported:RHI"),
+			FString::Printf(TEXT("Frames cannot be tracked with the current RHI; tracking needs %s."), *FMetaHumanSupportedRHI::GetSupportedRHINames().ToString()),
+			TEXT("Run the editor with a supported RHI, then retry.")));
+		return Result;
+	}
+	if (!Identity->GetMetaHumanAuthoringObjectsPresent())
+	{
+		Result->Fail(MakeIdentityError(TEXT("InputUnavailable"),
+			TEXT("The MetaHuman authoring objects are not present, so frames cannot be tracked."),
+			TEXT("Enable the MetaHuman plugins' authoring content, then retry.")));
+		return Result;
+	}
+	if (Identity->IsFrameTrackingPipelineProcessing())
+	{
+		Result->Fail(MakeIdentityError(TEXT("InvalidState:TrackingAlreadyRunning"),
+			TEXT("The identity is already running a frame tracking pipeline, and it supports only one at a time."),
+			TEXT("Wait for the in-flight tracking to finish, then retry.")));
+		return Result;
+	}
+	// A promoted frame takes its contour tracker from the pose, and tracking without one would dereference null.
+	if (!Pose->IsDefaultTrackerValid())
+	{
+		Result->Fail(MakeIdentityError(TEXT("InvalidState:NoContourTracker"),
+			FString::Printf(TEXT("The %s pose has no default contour tracker that can process, so its frames cannot be tracked."), *StaticEnum<EIdentityPoseType>()->GetNameStringByValue(static_cast<int64>(PoseType))),
+			TEXT("Set a valid Default Tracker on the pose in the MetaHuman Identity asset editor, then retry.")));
+		return Result;
+	}
+
+	// Promoting and tracking the frame is one undo step.
+	const FScopedTransaction Transaction(UMetaHumanIdentity::IdentityTransactionContext, LOCTEXT("PromoteAndTrackCameraFrame", "Promote and Track Camera Frame"), Identity);
+	Pose->Modify();
+
+	int32 PromotedFrameIndex = INDEX_NONE;
+	UMetaHumanIdentityPromotedFrame* PromotedFrame = Pose->AddNewPromotedFrame(PromotedFrameIndex);
+	UMetaHumanIdentityCameraFrame* CameraFrame = Cast<UMetaHumanIdentityCameraFrame>(PromotedFrame);
+	if (CameraFrame == nullptr)
+	{
+		Pose->RemovePromotedFrame(PromotedFrame);
+		Result->Fail(MakeIdentityError(TEXT("FramePromotionFailed"),
+			FString::Printf(TEXT("A camera frame could not be created on the %s pose."), *UMetaHumanIdentityPose::PoseTypeAsString(PoseType)),
+			TEXT("Inspect the identity in the editor; this indicates the pose is misconfigured.")));
+		return Result;
+	}
+
+	// As promoting the editor's current view does, locked so the view stays the one tracked.
+	CameraFrame->ViewLocation = View.Location;
+	CameraFrame->ViewRotation = View.Rotation;
+	CameraFrame->LookAtLocation = View.Location + View.Rotation.Vector() * FVector::Dist(View.Location, MeshBounds.Origin);
+	CameraFrame->CameraViewFOV = View.FieldOfView;
+	CameraFrame->ViewMode = GetViewMode(View.Lighting);
+	CameraFrame->FixedEV100 = View.EV100.GetValue();
+	CameraFrame->bIsFrontView = bIsFrontView;
+	CameraFrame->bUseToSolve = true;
+	CameraFrame->SetNavigationLocked(true);
+
+	// The frame's initial markers are the template mesh's curves seen from the camera, as the editor sets them up.
+	const FLandmarkConfigIdentityHelper LandmarkConfigHelper;
+	const FIntRect ViewRect(0, 0, UMetaHumanIdentityPromotedFrame::DefaultTrackerImageSize.X, UMetaHumanIdentityPromotedFrame::DefaultTrackerImageSize.Y);
+	const FFrameTrackingContourData InitialMarkers = LandmarkConfigHelper.ProjectPromotedFrameCurvesOnTemplateMesh(CameraFrame->GetMinimalViewInfo(),
+		FacePart->GetConformalVerticesWorldPos(PoseType), LandmarkConfigHelper.GetCurvePresetFromIdentityPose(PoseType), ViewRect);
+	CameraFrame->InitializeMarkersFromParsedConfig(InitialMarkers, FMetaHumanContourDataVersion::GetContourDataVersionString());
+
+	TArray<FColor> ImageSamples;
+	FString RenderError;
+	if (!RenderCameraFrame(TargetMesh, CameraFrame, ImageSamples, RenderError))
+	{
+		Pose->RemovePromotedFrame(CameraFrame);
+		Result->Fail(RenderError);
+		return Result;
+	}
+
+	FMetaHumanIdentityFrameResult FrameResult;
+	FrameResult.FrameNumber = INDEX_NONE;
+	FrameResult.PromotedFrameIndex = PromotedFrameIndex;
+	FrameResult.CameraView = View;
+	TrackPromotedFrameAndComplete(Result, Identity, Pose, CameraFrame, ImageSamples, UMetaHumanIdentityPromotedFrame::DefaultTrackerImageSize,
+		FString(), bIsFrontView, Options, MoveTemp(FrameResult), TEXT("the camera frame"),
+		TEXT("Pass a View from which the face of the mesh is seen clearly from the front and fills most of the frame, then retry."));
 	return Result;
 }
 
@@ -1453,6 +1940,10 @@ FMetaHumanIdentityInspectionResult UMetaHumanAnimatorScriptingSubsystem::Inspect
 				if (CaptureData->IsA<UFootageCaptureData>())
 				{
 					Result.SourceKind = EMetaHumanIdentitySourceKind::Footage;
+				}
+				else if (CaptureData->IsA<UMeshCaptureData>())
+				{
+					Result.SourceKind = EMetaHumanIdentitySourceKind::Mesh;
 				}
 				else
 				{

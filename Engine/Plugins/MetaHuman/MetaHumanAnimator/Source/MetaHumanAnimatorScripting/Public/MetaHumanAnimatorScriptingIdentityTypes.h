@@ -27,10 +27,10 @@ class UMetaHumanIdentity;
 UENUM(BlueprintType)
 enum class EMetaHumanIdentityGateStage : uint8
 {
-	/** Face component and a neutral pose with valid source data exist. Produced by CreateIdentityFromFootage. */
+	/** Face component and a neutral pose with valid source data exist. Produced by CreateIdentityFromFootage or CreateIdentityFromMesh. */
 	Components,
 
-	/** The neutral pose has at least one promoted frame with valid tracked contour data. Produced by PromoteAndTrackFrame. */
+	/** The neutral pose has at least one promoted frame with valid tracked contour data. Produced by PromoteAndTrackFrame, or PromoteAndTrackCameraFrame for a mesh. */
 	TrackedNeutral,
 
 	/** The template mesh has been fitted to the tracked neutral data. Produced by ConformIdentityFace. */
@@ -146,8 +146,11 @@ enum class EMetaHumanIdentitySourceKind : uint8
 	Footage,
 
 
-	/** A pose exists but its capture data is not footage, so no pipeline route is known for it. */
-	Unknown
+	/** A pose exists but its capture data is neither footage nor a mesh, so no pipeline route is known for it. */
+	Unknown,
+
+	/** Built from a Static or Skeletal Mesh. Camera frames must be promoted and tracked before the face can be conformed. */
+	Mesh
 };
 
 /** One pose on the inspected identity, with the frame counts that decide whether it has enough data to solve. */
@@ -224,7 +227,61 @@ struct FMetaHumanIdentityFrameTrackingOptions
 	int32 MaxOverlayEncodedBytes = 4194304;
 };
 
-/** Outcome of a successful PromoteAndTrackFrame call. */
+/** How a camera frame of a mesh-based pose is lit when it is rendered, as the MetaHuman Identity editor's lighting modes. */
+UENUM(BlueprintType)
+enum class EMetaHumanIdentityCameraLighting : uint8
+{
+	/** The mesh's colours without lighting. The editor's choice for tracking a textured mesh. */
+	Unlit,
+
+	/** Lit by a default directional light and sky light, not the editor's preview lighting. */
+	Lit,
+
+	/** The default lighting on a plain grey surface, without the mesh's textures. */
+	LightingOnly
+};
+
+/**
+ * The camera a camera frame of a mesh-based pose is rendered from, at 2048x2048 pixels.
+ *
+ * Pass {} for the automatic front view. Never substitute 0 for an omitted numeric field.
+ */
+USTRUCT(BlueprintType)
+struct FMetaHumanIdentityCameraView
+{
+	GENERATED_BODY()
+
+	/**
+	 * Default: true. When true, Location and Rotation are ignored, and the camera frames the mesh from the front: from
+	 * +Y looking along -Y, the direction a MetaHuman faces. A mesh taller than 60 cm is taken as a body, and the top
+	 * 30 cm, its head, is framed. Pass false with an explicit Location and Rotation for a mesh facing elsewhere, or for
+	 * a view other than the front.
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Identity")
+	bool bAutomatic = true;
+
+	/** The camera's position in centimetres, with the mesh at the origin. Used when bAutomatic is false. */
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Identity")
+	FVector Location = FVector::ZeroVector;
+
+	/** The camera's rotation in degrees. Yaw -90 looks along -Y. Used when bAutomatic is false. */
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Identity")
+	FRotator Rotation = FRotator(0.0, -90.0, 0.0);
+
+	/** Horizontal field of view in degrees, greater than 0 and at most 170. Default: 45. */
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Identity")
+	float FieldOfView = 45.0f;
+
+	/** Default: Unlit. */
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Identity")
+	EMetaHumanIdentityCameraLighting Lighting = EMetaHumanIdentityCameraLighting::Unlit;
+
+	/** Fixed exposure as EV100. Unset uses the editor viewport's default exposure. */
+	UPROPERTY(BlueprintReadWrite, Category = "MetaHuman Identity")
+	TOptional<float> EV100;
+};
+
+/** Outcome of a successful PromoteAndTrackFrame or PromoteAndTrackCameraFrame call. */
 USTRUCT(BlueprintType)
 struct FMetaHumanIdentityFrameResult
 {
@@ -234,9 +291,19 @@ struct FMetaHumanIdentityFrameResult
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")
 	FMetaHumanIdentityMutationResult Base;
 
-	/** The source footage frame number supplied by the caller. This is not an index into the promoted-frame array. */
+	/**
+	 * The source footage frame number supplied by the caller. This is not an index into the promoted-frame array. -1 for
+	 * a camera frame, which has no footage frame.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")
 	int32 FrameNumber = 0;
+
+	/**
+	 * For a camera frame, the camera it was rendered from, with bAutomatic false and the Location, Rotation and EV100
+	 * used, so the same view can be passed again. Unset for a footage frame.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")
+	TOptional<FMetaHumanIdentityCameraView> CameraView;
 
 	/** Index of the created promoted frame within the pose's promoted-frame array. This is not a footage frame number. */
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Identity")

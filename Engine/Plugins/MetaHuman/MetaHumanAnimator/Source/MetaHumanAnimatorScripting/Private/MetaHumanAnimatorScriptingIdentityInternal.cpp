@@ -47,7 +47,7 @@ TArray<FMetaHumanIdentityGate> BuildGateLedger(UMetaHumanIdentity* InIdentity)
 	UMetaHumanIdentityPose* NeutralPose = FacePart != nullptr ? FacePart->FindPoseByType(EIdentityPoseType::Neutral) : nullptr;
 
 	const bool bHasComponents = FacePart != nullptr && NeutralPose != nullptr && NeutralPose->IsCaptureDataValid();
-	// PromoteAndTrackFrame promotes footage frames only; a mesh-based pose's frames are camera views of the mesh.
+	// A mesh-based pose's frames are camera views of the mesh, promoted with PromoteAndTrackCameraFrame.
 	const bool bMeshBasedNeutral = bHasComponents && !Cast<UFootageCaptureData>(NeutralPose->GetCaptureData());
 	if (bHasComponents)
 	{
@@ -56,7 +56,7 @@ TArray<FMetaHumanIdentityGate> BuildGateLedger(UMetaHumanIdentity* InIdentity)
 	else
 	{
 		AddBlockedGate(Ledger, EMetaHumanIdentityGateStage::Components, true,
-			TEXT("The identity has no Face component with a neutral pose holding valid source data. Call CreateIdentityFromFootage."));
+			TEXT("The identity has no Face component with a neutral pose holding valid source data. Call CreateIdentityFromFootage, or CreateIdentityFromMesh for a mesh."));
 	}
 
 	const bool bHasTrackedNeutral = FacePart != nullptr && FacePart->HasValidPromotedFramesForPose(EIdentityPoseType::Neutral);
@@ -65,7 +65,9 @@ TArray<FMetaHumanIdentityGate> BuildGateLedger(UMetaHumanIdentity* InIdentity)
 	{
 		return Frame && Frame->bUseToSolve && Frame->FrameContoursContainActiveData();
 	});
-	const TCHAR* NoFrontViewReason = TEXT("The neutral pose has tracked frames, but none is marked as the front view, which the solve needs. Call PromoteAndTrackFrame with bIsFrontView true on another frame number supplied by the user, or mark a frame as the front view in the MetaHuman Identity asset editor.");
+	const TCHAR* NoFrontViewReason = bMeshBasedNeutral
+		? TEXT("The neutral pose has tracked frames, but none is marked as the front view, which the solve needs. Call PromoteAndTrackCameraFrame with bIsFrontView true and a front view of the mesh, or mark a frame as the front view in the MetaHuman Identity asset editor.")
+		: TEXT("The neutral pose has tracked frames, but none is marked as the front view, which the solve needs. Call PromoteAndTrackFrame with bIsFrontView true on another frame number supplied by the user, or mark a frame as the front view in the MetaHuman Identity asset editor.");
 	if (bHasTrackedNeutral)
 	{
 		AddSatisfiedGate(Ledger, EMetaHumanIdentityGateStage::TrackedNeutral);
@@ -73,16 +75,16 @@ TArray<FMetaHumanIdentityGate> BuildGateLedger(UMetaHumanIdentity* InIdentity)
 	else if (!bHasComponents)
 	{
 		AddBlockedGate(Ledger, EMetaHumanIdentityGateStage::TrackedNeutral, true,
-			TEXT("Blocked by Components. Call CreateIdentityFromFootage first, then PromoteAndTrackFrame."));
+			TEXT("Blocked by Components. Call CreateIdentityFromFootage first, then PromoteAndTrackFrame; or CreateIdentityFromMesh, then PromoteAndTrackCameraFrame."));
 	}
 	else if (bTrackedNeutralLacksFrontView)
 	{
-		AddBlockedGate(Ledger, EMetaHumanIdentityGateStage::TrackedNeutral, !bMeshBasedNeutral, NoFrontViewReason);
+		AddBlockedGate(Ledger, EMetaHumanIdentityGateStage::TrackedNeutral, true, NoFrontViewReason);
 	}
 	else if (bMeshBasedNeutral)
 	{
-		AddBlockedGate(Ledger, EMetaHumanIdentityGateStage::TrackedNeutral, false,
-			TEXT("The neutral pose is mesh-based and has no promoted frame with valid tracked contour data. Frames of a mesh-based pose cannot be promoted from script yet: promote and track them in the MetaHuman Identity asset editor."));
+		AddBlockedGate(Ledger, EMetaHumanIdentityGateStage::TrackedNeutral, true,
+			TEXT("The neutral pose is mesh-based and has no promoted frame with valid tracked contour data. Call PromoteAndTrackCameraFrame with bIsFrontView true; pass {} as View for the automatic front view."));
 	}
 	else
 	{
@@ -102,12 +104,12 @@ TArray<FMetaHumanIdentityGate> BuildGateLedger(UMetaHumanIdentity* InIdentity)
 	}
 	else if (bTrackedNeutralLacksFrontView)
 	{
-		AddBlockedGate(Ledger, EMetaHumanIdentityGateStage::ConformedFace, !bMeshBasedNeutral, FString(TEXT("Blocked by TrackedNeutral. ")) + NoFrontViewReason);
+		AddBlockedGate(Ledger, EMetaHumanIdentityGateStage::ConformedFace, true, FString(TEXT("Blocked by TrackedNeutral. ")) + NoFrontViewReason);
 	}
 	else if (!bHasTrackedNeutral && bMeshBasedNeutral)
 	{
-		AddBlockedGate(Ledger, EMetaHumanIdentityGateStage::ConformedFace, false,
-			TEXT("Blocked by TrackedNeutral. The face cannot be solved until the mesh-based neutral pose has tracked contour data, whose frames cannot be promoted from script yet: promote and track them in the MetaHuman Identity asset editor."));
+		AddBlockedGate(Ledger, EMetaHumanIdentityGateStage::ConformedFace, true,
+			TEXT("Blocked by TrackedNeutral. The face cannot be solved until the mesh-based neutral pose has tracked contour data. Call PromoteAndTrackCameraFrame with bIsFrontView true."));
 	}
 	else if (!bHasTrackedNeutral)
 	{
