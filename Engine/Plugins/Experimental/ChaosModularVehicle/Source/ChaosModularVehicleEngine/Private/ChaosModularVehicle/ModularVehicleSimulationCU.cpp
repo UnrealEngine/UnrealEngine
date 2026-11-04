@@ -83,6 +83,65 @@ namespace ModularVehicleSuspensionCache
 	}
 }
 
+namespace ModularVehicleSuspension
+{
+	/** An enabled raycast suspension and the data its raycast needs this step. */
+	struct FRaycastSuspension
+	{
+		int32 NodeIdx = INDEX_NONE;
+		Chaos::FSuspensionBaseInterface* Suspension = nullptr;
+		Chaos::FWheelBaseInterface* Wheel = nullptr;
+		/** WheelRadius and Trace are only filled on the trace path, by ComputeSuspensionTraces. */
+		float WheelRadius = 0.f;
+		Chaos::FSpringTrace Trace;
+	};
+	using FRaycastSuspensions = TArray<FRaycastSuspension, TInlineAllocator<8>>;
+	using FWheels = TArray<Chaos::FWheelBaseInterface*, TInlineAllocator<8>>;
+
+	/** Gathers the enabled wheels, and each enabled raycast suspension with its wheel, in node order. */
+	void GatherWheelsAndRaycastSuspensions(const TArray<Chaos::FSimModuleTree::FSimModuleNode>& ModuleArray, FWheels& OutWheels, FRaycastSuspensions& OutSuspensions)
+	{
+		for (int32 NodeIdx = 0; NodeIdx < ModuleArray.Num(); ++NodeIdx)
+		{
+			const Chaos::FSimModuleTree::FSimModuleNode& Node = ModuleArray[NodeIdx];
+			if (Node.IsValid() && Node.SimModule && Node.SimModule->IsEnabled())
+			{
+				if (Chaos::FWheelBaseInterface* Wheel = Node.SimModule->Cast<Chaos::FWheelBaseInterface>())
+				{
+					OutWheels.Add(Wheel);
+				}
+
+				if (Node.SimModule->IsClustered() && Node.SimModule->IsBehaviourType(Chaos::eSimModuleTypeFlags::Raycast))
+				{
+					FRaycastSuspension& Raycast = OutSuspensions.Emplace_GetRef();
+					Raycast.NodeIdx = NodeIdx;
+					Raycast.Suspension = static_cast<Chaos::FSuspensionBaseInterface*>(Node.SimModule);
+					if (Raycast.Suspension->GetWheelSimTreeIndex() != Chaos::ISimulationModuleBase::INVALID_IDX)
+					{
+						Raycast.Wheel = static_cast<Chaos::FWheelBaseInterface*>(ModuleArray[Raycast.Suspension->GetWheelSimTreeIndex()].SimModule);
+					}
+				}
+			}
+		}
+	}
+
+	/** Fills each suspension's wheel radius and world trace endpoints. Returns the bounds of all the traces. */
+	FBox ComputeSuspensionTraces(TArrayView<FRaycastSuspension> Suspensions, float DeltaSeconds, const FTransform& BodyTransform, const FVector& Velocity)
+	{
+		FBox Box;
+		Box.Init();
+		for (FRaycastSuspension& Raycast : Suspensions)
+		{
+			// would be cleaner an faster to just store radius in suspension also
+			Raycast.WheelRadius = Raycast.Wheel ? Raycast.Wheel->GetWheelRadius() : 0.f;
+			Raycast.Suspension->GetWorldTraceEndpoints(DeltaSeconds, BodyTransform, Velocity, Raycast.WheelRadius, Raycast.Trace);
+			Box += Raycast.Trace.Start;
+			Box += Raycast.Trace.End;
+		}
+		return Box;
+	}
+}
+
 void FModularVehicleSimulation::NotifySceneBodyUnregistered()
 {
 	// A Verse transaction can unregister a body on the game thread, and AutoRTFM forbids atomic writes inside one.
@@ -288,6 +347,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 	using namespace Chaos;
 	check(Proxy);
 	Chaos::EnsureIsInPhysicsThreadContext();
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_VehicleSim_PerformAdditionalSimWork);
 
 	bool bIsResimming = false;
 	int32 CurrentPhysicsFrame = INDEX_NONE;
@@ -305,24 +365,20 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 		SuspensionRaycastCache.SetNum(SuspensionRaycastCacheSize);
 	}
 
-	// clear all ground interactions
+	// One walk of the module tree serves the ground body clear and the suspension raycasts below.
+	ModularVehicleSuspension::FRaycastSuspensions RaycastSuspensions;
 	if (SimModuleTree)
 	{
-		const TArray<FSimModuleTree::FSimModuleNode>& ModuleArray = SimModuleTree->GetSimulationModuleTree();
+		ModularVehicleSuspension::FWheels Wheels;
+		ModularVehicleSuspension::GatherWheelsAndRaycastSuspensions(SimModuleTree->GetSimulationModuleTree(), Wheels, RaycastSuspensions);
 
-		for (const FSimModuleTree::FSimModuleNode& Node : ModuleArray)
+		// clear all ground interactions
+		for (FWheelBaseInterface* Wheel : Wheels)
 		{
-			if (Node.IsValid() && Node.SimModule && Node.SimModule->IsEnabled())
-			{
-				if (FWheelBaseInterface* Wheel = Node.SimModule->Cast<FWheelBaseInterface>())
-				{
-					Wheel->ClearGroundBody();
-				}
-			}
+			Wheel->ClearGroundBody();
 		}
 	}
 
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_VehicleSim_PerformAdditionalSimWork);
 	if (SimModuleTree && RootParticle)
 	{
 		FRigidTransform3 ClusterWorldTM = FRigidTransform3(RootParticle->GetX(), RootParticle->GetR());
@@ -352,24 +408,15 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 			// for the vehicle's actual resim position each frame.
 			FVector Up = ClusterWorldTM.GetUnitAxis(EAxis::Z);
 
-			for (int32 NodeIdx = 0; NodeIdx < ModuleArray.Num(); ++NodeIdx)
+			for (const ModularVehicleSuspension::FRaycastSuspension& Raycast : RaycastSuspensions)
 			{
-				const FSimModuleTree::FSimModuleNode& Node = ModuleArray[NodeIdx];
-				if (!Node.IsValid() || !Node.SimModule || !Node.SimModule->IsEnabled())
-				{
-					continue;
-				}
-				if (!Node.SimModule->IsClustered() || !Node.SimModule->IsBehaviourType(Chaos::eSimModuleTypeFlags::Raycast))
-				{
-					continue;
-				}
-				if (!ResimCacheFrame->Raycasts.IsValidIndex(NodeIdx))
+				if (!ResimCacheFrame->Raycasts.IsValidIndex(Raycast.NodeIdx))
 				{
 					continue;
 				}
 
-				const FCachedSuspensionRaycast& Cache = ResimCacheFrame->Raycasts[NodeIdx];
-				Chaos::FSuspensionBaseInterface* Suspension = static_cast<Chaos::FSuspensionBaseInterface*>(Node.SimModule);
+				const FCachedSuspensionRaycast& Cache = ResimCacheFrame->Raycasts[Raycast.NodeIdx];
+				Chaos::FSuspensionBaseInterface* Suspension = Raycast.Suspension;
 
 				float Offset = Suspension->GetMaxSpringLength();
 				FVector HitPoint = FVector::ZeroVector;
@@ -436,10 +483,9 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 				);
 				Suspension->SetTargetPoint(TargetPoint);
 
-				if (bInContact && Suspension->GetWheelSimTreeIndex() != Chaos::ISimulationModuleBase::INVALID_IDX)
+				if (bInContact)
 				{
-					Chaos::FWheelBaseInterface* Wheel = static_cast<Chaos::FWheelBaseInterface*>(ModuleArray[Suspension->GetWheelSimTreeIndex()].SimModule);
-					if (Wheel)
+					if (Chaos::FWheelBaseInterface* Wheel = Raycast.Wheel)
 					{
 						Wheel->SetSurfaceFriction(Cache.SurfaceFriction);
 						if (Cache.bHasGroundInteraction)
@@ -455,37 +501,10 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 		// NORMAL PATH  - perform raycasts and cache results
 
 		//Collect all rays, find intersecting objects via aabb box of rays.
-		FBox Box;
-		Box.Init();
-		for (const FSimModuleTree::FSimModuleNode& Node : ModuleArray)
-		{
-			if (Node.IsValid() && Node.SimModule && Node.SimModule->IsEnabled())
-			{
-				if (Node.SimModule->IsClustered() && Node.SimModule->IsBehaviourType(Chaos::eSimModuleTypeFlags::Raycast))
-				{
-					Chaos::FSpringTrace OutTrace;
-					Chaos::FSuspensionBaseInterface* Suspension = static_cast<Chaos::FSuspensionBaseInterface*>(Node.SimModule);
-					// would be cleaner an faster to just store radius in suspension also
-					float WheelRadius = 0;
-					if (Suspension->GetWheelSimTreeIndex() != Chaos::ISimulationModuleBase::INVALID_IDX)
-					{
-						Chaos::FWheelBaseInterface* Wheel = static_cast<Chaos::FWheelBaseInterface*>(ModuleArray[Suspension->GetWheelSimTreeIndex()].SimModule);
-						if (Wheel)
-						{
-							WheelRadius = Wheel->GetWheelRadius();
-						}
-					}
-					Suspension->GetWorldTraceEndpoints(DeltaSeconds, ClusterWorldTM, ClusterVelocity, WheelRadius, OutTrace);
-					FVector TraceStart = OutTrace.Start;
-					FVector TraceEnd = OutTrace.End;
-					Box += TraceStart;
-					Box += TraceEnd;
-				}
-			}
-		}
+		const FBox Box = ModularVehicleSuspension::ComputeSuspensionTraces(RaycastSuspensions, DeltaSeconds, ClusterWorldTM, ClusterVelocity);
 		FCollisionQueryParams& TraceParams = InputData.PhysicsInputs.TraceParams;
 		ECollisionChannel SpringCollisionChannel = InputData.PhysicsInputs.CollisionChannel;
-		FCollisionResponseParams ResponseParams = InputData.PhysicsInputs.TraceCollisionResponse;
+		const FCollisionResponseParams& ResponseParams = InputData.PhysicsInputs.TraceCollisionResponse;
 		TraceParams.bIgnoreTouches = true;
 		TraceParams.bSkipNarrowPhase = true;
 		TraceParams.bTraceComplex = true;
@@ -587,210 +606,156 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 			WriteCacheFrame->SceneBodyGeneration = ModularVehicleSuspensionCache::SceneBodyGeneration.load(std::memory_order_relaxed);
 		}
 
-		for (int32 NodeIdx = 0; NodeIdx < ModuleArray.Num(); ++NodeIdx)
+		const FVector Up = ClusterWorldTM.GetUnitAxis(EAxis::Z);
+
+		for (const ModularVehicleSuspension::FRaycastSuspension& Raycast : RaycastSuspensions)
 		{
-			const FSimModuleTree::FSimModuleNode& Node = ModuleArray[NodeIdx];
-			if (Node.IsValid() && Node.SimModule && Node.SimModule->IsEnabled())
+			const int32 NodeIdx = Raycast.NodeIdx;
+			Chaos::FSuspensionBaseInterface* Suspension = Raycast.Suspension;
+			Chaos::FWheelBaseInterface* Wheel = Raycast.Wheel;
+			const float WheelRadius = Raycast.WheelRadius;
+			const FVector& TraceStart = Raycast.Trace.Start;
+			const FVector& TraceEnd = Raycast.Trace.End;
+
+			ChaosInterface::FPTLocationHit HitResult = ChaosInterface::FPTLocationHit();
+			bool bHasActualHit = false;
+			if (InWorld && bHasOverlap && BlockingPhysicsObjects.Num() > 0)
 			{
-				if (Node.SimModule->IsClustered() && Node.SimModule->IsBehaviourType(Chaos::eSimModuleTypeFlags::Raycast))
+				switch (InputData.PhysicsInputs.TraceType)
 				{
-					Chaos::FSpringTrace OutTrace;
-					Chaos::FSuspensionBaseInterface* Suspension = static_cast<Chaos::FSuspensionBaseInterface*>(Node.SimModule);
-
-					// would be cleaner an faster to just store radius in suspension also
-					float WheelRadius = 0;
-					if (Suspension->GetWheelSimTreeIndex() != Chaos::ISimulationModuleBase::INVALID_IDX)
-					{
-						Chaos::FWheelBaseInterface* Wheel = static_cast<Chaos::FWheelBaseInterface*>(ModuleArray[Suspension->GetWheelSimTreeIndex()].SimModule);
-						if (Wheel)
+					case ETraceType::Spherecast:
 						{
-							WheelRadius = Wheel->GetWheelRadius();
+							TRACE_CPUPROFILER_EVENT_SCOPE(STAT_VehicleSim_ShapeSweep);
+							ChaosInterface::FPTSweepHit SweepResult = ChaosInterface::FPTSweepHit();
+							FSweepParameters SweepParams;
+							SweepParams.bComputeMTD = false;
+							SweepParams.bSweepComplex = TraceParams.bTraceComplex;
+							FTransform SphereStart(FQuat::Identity,TraceStart);
+							const FPhysicsShapeAdapter SphereShapeAdapter(FQuat::Identity, FCollisionShape::MakeSphere(WheelRadius));
+							const bool bHasHit = CollisionInterface.ShapeSweep(BlockingPhysicsObjects, SphereShapeAdapter.GetGeometry(), SphereStart, TraceEnd, SweepParams, SweepResult);
+							const bool bIgnoreShape = (bModularVehicle_IgnoreQueryOnlyShapesForSuspension && SweepResult.Shape) ? SweepResult.Shape->GetCollisionData().HasQueryOnlyData() : false;
+							bHasActualHit = bHasHit && !bIgnoreShape;
+							if (bHasActualHit)
+							{
+								HitResult.WorldPosition = SweepResult.WorldPosition;
+								HitResult.WorldNormal = SweepResult.WorldNormal;
+								HitResult.Distance = SweepResult.Distance;
+								HitResult.Actor = SweepResult.Actor;
+								HitResult.Shape = SweepResult.Shape;
+								HitResult.FaceIndex = SweepResult.FaceIndex;
+								HitResult.ElementIndex = SweepResult.ElementIndex;
+								HitResult.Flags	= SweepResult.Flags;
+								HitResult.FaceNormal = SweepResult.FaceNormal;
+							}
 						}
-					}
-
-					Suspension->GetWorldTraceEndpoints(DeltaSeconds, ClusterWorldTM, ClusterVelocity, WheelRadius, OutTrace);
-
-					FVector TraceStart = OutTrace.Start;
-					FVector TraceEnd = OutTrace.End;
-
-					FVector TraceVector(TraceStart - TraceEnd);
-					FVector TraceNormal = TraceVector.GetSafeNormal();
-					
-					ChaosInterface::FPTLocationHit HitResult = ChaosInterface::FPTLocationHit();
-					bool bHasActualHit = false;
-					if (InWorld && bHasOverlap && BlockingPhysicsObjects.Num() > 0)
-					{
-						switch (InputData.PhysicsInputs.TraceType)
+					break;
+					case ETraceType::Raycast:
+					default:
 						{
-							case ETraceType::Spherecast:
-								{
-									TRACE_CPUPROFILER_EVENT_SCOPE(STAT_VehicleSim_ShapeSweep);
-									ChaosInterface::FPTSweepHit SweepResult = ChaosInterface::FPTSweepHit();
-									FSweepParameters SweepParams;
-									SweepParams.bComputeMTD = false;
-									SweepParams.bSweepComplex = TraceParams.bTraceComplex;
-									FTransform SphereStart(FQuat::Identity,TraceStart);
-									const FPhysicsShapeAdapter SphereShapeAdapter(FQuat::Identity, FCollisionShape::MakeSphere(WheelRadius));
-									const bool bHasHit = CollisionInterface.ShapeSweep(BlockingPhysicsObjects, SphereShapeAdapter.GetGeometry(), SphereStart, TraceEnd, SweepParams, SweepResult);
-									const bool bIgnoreShape = (bModularVehicle_IgnoreQueryOnlyShapesForSuspension && SweepResult.Shape) ? SweepResult.Shape->GetCollisionData().HasQueryOnlyData() : false;
-									bHasActualHit = bHasHit && !bIgnoreShape;
-									if (bHasActualHit)
-									{
-										HitResult.WorldPosition = SweepResult.WorldPosition;
-										HitResult.WorldNormal = SweepResult.WorldNormal;
-										HitResult.Distance = SweepResult.Distance;
-										HitResult.Actor = SweepResult.Actor;
-										HitResult.Shape = SweepResult.Shape;
-										HitResult.FaceIndex = SweepResult.FaceIndex;
-										HitResult.ElementIndex = SweepResult.ElementIndex;
-										HitResult.Flags	= SweepResult.Flags;
-										HitResult.FaceNormal = SweepResult.FaceNormal;
-									}
-								}
-							break;
-							case ETraceType::Raycast:
-							default:
-								{
-									ChaosInterface::FPTRaycastHit RayResult = ChaosInterface::FPTRaycastHit();
-									TRACE_CPUPROFILER_EVENT_SCOPE(STAT_VehicleSim_LineTrace);
-									const bool bHasHit = CollisionInterface.LineTrace(BlockingPhysicsObjects, TraceStart, TraceEnd, TraceParams.bTraceComplex, RayResult);
-									const bool bIgnoreShape = (bModularVehicle_IgnoreQueryOnlyShapesForSuspension && RayResult.Shape) ? RayResult.Shape->GetCollisionData().HasQueryOnlyData() : false;
-									bHasActualHit = bHasHit && !bIgnoreShape;
-									if (bHasActualHit)
-									{
-										HitResult.WorldPosition = RayResult.WorldPosition;
-										HitResult.WorldNormal = RayResult.WorldNormal;
-										HitResult.Distance = RayResult.Distance;
-										HitResult.Actor = RayResult.Actor;
-										HitResult.Shape = RayResult.Shape;
-										HitResult.FaceIndex = RayResult.FaceIndex;
-										HitResult.ElementIndex = RayResult.ElementIndex;
-										HitResult.Flags	= RayResult.Flags;
-										HitResult.FaceNormal = RayResult.FaceNormal;
-									}
-								}
+							ChaosInterface::FPTRaycastHit RayResult = ChaosInterface::FPTRaycastHit();
+							TRACE_CPUPROFILER_EVENT_SCOPE(STAT_VehicleSim_LineTrace);
+							const bool bHasHit = CollisionInterface.LineTrace(BlockingPhysicsObjects, TraceStart, TraceEnd, TraceParams.bTraceComplex, RayResult);
+							const bool bIgnoreShape = (bModularVehicle_IgnoreQueryOnlyShapesForSuspension && RayResult.Shape) ? RayResult.Shape->GetCollisionData().HasQueryOnlyData() : false;
+							bHasActualHit = bHasHit && !bIgnoreShape;
+							if (bHasActualHit)
+							{
+								HitResult.WorldPosition = RayResult.WorldPosition;
+								HitResult.WorldNormal = RayResult.WorldNormal;
+								HitResult.Distance = RayResult.Distance;
+								HitResult.Actor = RayResult.Actor;
+								HitResult.Shape = RayResult.Shape;
+								HitResult.FaceIndex = RayResult.FaceIndex;
+								HitResult.ElementIndex = RayResult.ElementIndex;
+								HitResult.Flags	= RayResult.Flags;
+								HitResult.FaceNormal = RayResult.FaceNormal;
+							}
+						}
+					break;
+				}
+			}
+			
+			FConstPhysicsObjectHandle ActualHitObjectHandle = nullptr;
+			bool bHasGroundInteraction = false;
+			Chaos::FPBDRigidParticleHandle* GroundInteractionParticle = nullptr;
+			if (bHasActualHit)
+			{
+				if (!HitResult.Actor)
+				{
+					bHasActualHit = false;
+				}
+				else
+				{
+					const IPhysicsProxyBase* HitActorProxy = HitResult.Actor->PhysicsProxy();
+					for (const FConstPhysicsObjectHandle BlockingObject : BlockingPhysicsObjects)
+					{
+						if (HitActorProxy == BlockingObject->PhysicsProxy())
+						{
+							ActualHitObjectHandle = BlockingObject;
 							break;
 						}
 					}
-					
-					FConstPhysicsObjectHandle ActualHitObjectHandle = nullptr;
-					bool bHasGroundInteraction = false;
-					Chaos::FPBDRigidParticleHandle* GroundInteractionParticle = nullptr;
-					if (bHasActualHit)
+					if (ActualHitObjectHandle == nullptr)
 					{
-						if (!HitResult.Actor)
+						bHasActualHit = false;
+					}
+				}
+			}
+
+			// Friction and surface type both need this; the helper returns null when the hit has no proxy.
+			const FPhysicsMaterial* HitMaterial = (HitResult.Shape && HitResult.Actor && HitResult.FaceIndex >= 0)
+				? GetMaterialFromInternalFaceIndex_InternalHelper(*HitResult.Shape, *HitResult.Actor, HitResult.FaceIndex)
+				: nullptr;
+
+			float Offset = Suspension->GetMaxSpringLength();
+			if (bHasActualHit && GModularVehicleDebugParams.SuspensionRaycastsEnabled)
+			{
+				Offset = HitResult.Distance - WheelRadius;
+
+				if (Wheel)
+				{
+					if (GModularVehicleDebugParams.FrictionOverride > 0)
+					{
+						Wheel->SetSurfaceFriction(GModularVehicleDebugParams.FrictionOverride);
+					}
+					else
+					{
+						if (HitMaterial)
 						{
-							bHasActualHit = false;
+							Wheel->SetSurfaceFriction(HitMaterial->Friction);
 						}
-						else
+					}
+
+
+					IPhysicsProxyBase* HitProxy = nullptr;
+					if (InWorld)
+					{
+						HitProxy = Chaos::FPhysicsObjectInterface::GetProxy({ &ActualHitObjectHandle, 1 });
+
+						if (HitProxy && HitProxy->GetType() == EPhysicsProxyType::SingleParticleProxy)
 						{
-							for (const FConstPhysicsObjectHandle BlockingObject : BlockingPhysicsObjects)
+							if (FSingleParticlePhysicsProxy* ParticleProxy = static_cast<FSingleParticlePhysicsProxy*>(HitProxy))
 							{
-								if (HitResult.Actor->PhysicsProxy() == BlockingObject->PhysicsProxy())
-								{
-									ActualHitObjectHandle = BlockingObject;
-									break;
-								}
-							}
-							if (ActualHitObjectHandle == nullptr)
-							{
-								bHasActualHit = false;
+								Chaos::FPBDRigidParticleHandle* GroundParticle = HitResult.Actor->CastToRigidParticle();
+								Wheel->SetGroundInteraction(GroundParticle, HitResult.WorldPosition, HitResult.WorldNormal);
+								bHasGroundInteraction = true;
+								GroundInteractionParticle = GroundParticle;
 							}
 						}
 					}
 
-					float Offset = Suspension->GetMaxSpringLength();
-					if (bHasActualHit && GModularVehicleDebugParams.SuspensionRaycastsEnabled)
-					{
-						Offset = HitResult.Distance - WheelRadius;
-
-						if (Suspension->GetWheelSimTreeIndex() != Chaos::ISimulationModuleBase::INVALID_IDX)
-						{
-							const Chaos::FSimModuleTree::FSimModuleNode& WheelNode = ModuleArray[Suspension->GetWheelSimTreeIndex()];
-
-							Chaos::FWheelBaseInterface* Wheel = static_cast<Chaos::FWheelBaseInterface*>(WheelNode.SimModule);
-							if (Wheel)
-							{
-								if (GModularVehicleDebugParams.FrictionOverride > 0)
-								{
-									Wheel->SetSurfaceFriction(GModularVehicleDebugParams.FrictionOverride);
-								}
-								else
-								{
-									if (HitResult.Shape && HitResult.Actor && HitResult.Actor->PhysicsProxy() && HitResult.FaceIndex >= 0)
-									{
-										if (const FPhysicsMaterial* Material = GetMaterialFromInternalFaceIndex_InternalHelper(*HitResult.Shape, *HitResult.Actor, HitResult.FaceIndex))
-										{
-											Wheel->SetSurfaceFriction(Material->Friction);
-										}
-									}
-								}
-
-								
-								IPhysicsProxyBase* HitProxy = nullptr;
-								if (InWorld)
-								{
-									HitProxy = Chaos::FPhysicsObjectInterface::GetProxy({ &ActualHitObjectHandle, 1 });
-									
-									if (HitProxy && HitProxy->GetType() == EPhysicsProxyType::SingleParticleProxy)
-									{
-										if (FSingleParticlePhysicsProxy* ParticleProxy = static_cast<FSingleParticlePhysicsProxy*>(HitProxy))
-										{
-											Chaos::FPBDRigidParticleHandle* GroundParticle = HitResult.Actor->CastToRigidParticle(); 
-											Wheel->SetGroundInteraction(GroundParticle, HitResult.WorldPosition, HitResult.WorldNormal);
-											bHasGroundInteraction = true;
-											GroundInteractionParticle = GroundParticle;
-										}
-									}
-								}
-								 
-							}
-						}
+				}
 
 #if CHAOS_DEBUG_DRAW
-						if (GModularVehicleDebugParams.ShowSuspensionRaycasts)
-						{
-							Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(HitResult.WorldPosition, 3, 16, FColor::Red, false, -1.f, 0, 10.f);
-						}
+				if (GModularVehicleDebugParams.ShowSuspensionRaycasts)
+				{
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(HitResult.WorldPosition, 3, 16, FColor::Red, false, -1.f, 0, 10.f);
+				}
 
-						if (Suspension->GetWheelSimTreeIndex() != Chaos::ISimulationModuleBase::INVALID_IDX)
-						{
-							Chaos::FWheelBaseInterface* Wheel = static_cast<Chaos::FWheelBaseInterface*>(ModuleArray[Suspension->GetWheelSimTreeIndex()].SimModule);
-							if (Wheel)
-							{
-								if (GModularVehicleDebugParams.ShowWheelData)
-								{
-									FString TextOut = FString::Format(TEXT("{0}"), { Wheel->GetForceIntoSurface() });
-									FColor Col = FColor::White;
-									if (InWorld)
-									{
-										if (InWorld->GetNetMode() == ENetMode::NM_Client)
-										{
-											Col = FColor::Blue;
-										}
-										else
-										{
-											Col = FColor::Red;
-										}
-									}
-									Chaos::FDebugDrawQueue::GetInstance().DrawDebugString(HitResult.WorldNormal + FVec3(0, 50, 50), TextOut, nullptr, Col, -1.f, true, 1.0f);
-								}
-							}
-						}
-
-#endif
-					}
-
-#if CHAOS_DEBUG_DRAW
-					if (GModularVehicleDebugParams.ShowSuspensionRaycasts)
+				if (Wheel)
+				{
+					if (GModularVehicleDebugParams.ShowWheelData)
 					{
-						FColor DrawColor = FColor::Green;
-						DrawColor = (bHasActualHit) ? FColor::Red : FColor::Green;
-						Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(TraceStart, TraceEnd, DrawColor, false, -1.f, 0, 2.f);
-						Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(TraceStart, 3, 16, FColor::White, false, -1.f, 0, 10.f);
-						Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(HitResult.WorldPosition, 1, 16, FColor::Red, false, -1.f, 0, 10.f);
-						FString TextOut = FString::Format(TEXT("{0}"), { HitResult.Distance });
-
+						FString TextOut = FString::Format(TEXT("{0}"), { Wheel->GetForceIntoSurface() });
 						FColor Col = FColor::White;
 						if (InWorld)
 						{
@@ -803,103 +768,122 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(float DeltaSeconds, UWo
 								Col = FColor::Red;
 							}
 						}
-						Chaos::FDebugDrawQueue::GetInstance().DrawDebugString(HitResult.WorldPosition + FVector(0, 50, 50), TextOut, nullptr, Col, -1.f, true, 1.0f);
+						Chaos::FDebugDrawQueue::GetInstance().DrawDebugString(HitResult.WorldNormal + FVec3(0, 50, 50), TextOut, nullptr, Col, -1.f, true, 1.0f);
 					}
-
-					if (GModularVehicleDebugParams.ShowRaycastMaterial)
-					{
-						if (HitResult.Shape && HitResult.Actor && HitResult.Actor->PhysicsProxy() && HitResult.FaceIndex >= 0)
-						{
-							if (const FPhysicsMaterial* Material = GetMaterialFromInternalFaceIndex_InternalHelper(*HitResult.Shape, *HitResult.Actor, HitResult.FaceIndex))
-							{
-								if (UPhysicalMaterial* GTMaterial = GetUserDataHelper(*Material))
-								{
-									FDebugDrawQueue::GetInstance().DrawDebugString(HitResult.WorldPosition, GTMaterial->GetName(), nullptr, FColor::White, -1.f, true, 1.0f);
-								}
-							}
-						}
-					}
-
-					if (GModularVehicleDebugParams.ShowWheelCollisionNormal)
-					{
-						FVector Pt = HitResult.WorldPosition;
-						FDebugDrawQueue::GetInstance().DrawDebugLine(Pt, Pt + HitResult.WorldNormal * 20.0f, FColor::Yellow, false, 1.0f, 0, 1.0f);
-						FDebugDrawQueue::GetInstance().DrawDebugSphere(Pt, 5.0f, 4, FColor::White, false, 1.0f, 0, 1.0f);
-					}
+				}
 
 #endif
-					Suspension->SetSpringLength(Offset, WheelRadius);
-					FVector Up = ClusterWorldTM.GetUnitAxis(EAxis::Z);
+			}
 
-					FVector HitPoint;
-					float HitDistance = Offset;
-					if (InputData.PhysicsInputs.TraceType == ETraceType::Spherecast)
+#if CHAOS_DEBUG_DRAW
+			if (GModularVehicleDebugParams.ShowSuspensionRaycasts)
+			{
+				FColor DrawColor = FColor::Green;
+				DrawColor = (bHasActualHit) ? FColor::Red : FColor::Green;
+				Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(TraceStart, TraceEnd, DrawColor, false, -1.f, 0, 2.f);
+				Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(TraceStart, 3, 16, FColor::White, false, -1.f, 0, 10.f);
+				Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(HitResult.WorldPosition, 1, 16, FColor::Red, false, -1.f, 0, 10.f);
+				FString TextOut = FString::Format(TEXT("{0}"), { HitResult.Distance });
+
+				FColor Col = FColor::White;
+				if (InWorld)
+				{
+					if (InWorld->GetNetMode() == ENetMode::NM_Client)
 					{
-						HitPoint = HitResult.WorldPosition;
+						Col = FColor::Blue;
 					}
 					else
 					{
-						HitPoint = HitResult.WorldPosition + Up * WheelRadius;
+						Col = FColor::Red;
 					}
-					
-					TEnumAsByte<EPhysicalSurface> SurfaceType = EPhysicalSurface::SurfaceType_Default;
-					if (HitResult.Shape && HitResult.Actor && HitResult.FaceIndex >= 0)
-					{
-						if (const FPhysicsMaterial* Material = GetMaterialFromInternalFaceIndex_InternalHelper(*HitResult.Shape, *HitResult.Actor, HitResult.FaceIndex))
-						{
-							if (UPhysicalMaterial* GTMaterial = GetUserDataHelper(*Material))
-							{
-								SurfaceType = GTMaterial->SurfaceType;
-							}
-						}
-					}
-					
-					FSuspensionTargetPoint TargetPoint(
-						HitPoint
-						, HitResult.WorldNormal
-						, HitDistance
-						, bHasActualHit
-						, SurfaceType
-						, bHasActualHit && HitResult.Actor ? HitResult.Actor->PhysicsProxy() : nullptr
-					);
-
-					Suspension->SetTargetPoint(TargetPoint);
-
-					// Cache ground-plane data for resim replay. We store the raw
-					// ground hit (before wheel-radius offset) so the resim path can
-					// recompute spring length from the vehicle's actual position via
-					// ray-plane intersection.
-					if (WriteCacheFrame != nullptr)
-					{
-						FCachedSuspensionRaycast& Cache = WriteCacheFrame->Raycasts[NodeIdx];
-						Cache.bHasHit = bHasActualHit;
-						Cache.WheelRadius = WheelRadius;
-						Cache.GroundHitPosition = HitResult.WorldPosition;
-						Cache.GroundHitNormal = HitResult.WorldNormal;
-						Cache.SurfaceType = SurfaceType;
-						Cache.bHasGroundInteraction = bHasGroundInteraction;
-						Cache.GroundParticle = GroundInteractionParticle;
-						Cache.HitProxy = bHasActualHit && HitResult.Actor ? HitResult.Actor->PhysicsProxy() : nullptr;
-						Cache.TraceStart = TraceStart;
-						Cache.TraceEnd = TraceEnd;
-						Cache.SpringOffset = Offset;
-
-						if (bHasActualHit && Suspension->GetWheelSimTreeIndex() != Chaos::ISimulationModuleBase::INVALID_IDX)
-						{
-							Chaos::FWheelBaseInterface* Wheel = static_cast<Chaos::FWheelBaseInterface*>(ModuleArray[Suspension->GetWheelSimTreeIndex()].SimModule);
-							if (Wheel)
-							{
-								Cache.SurfaceFriction = Wheel->GetSurfaceFriction();
-							}
-						}
-						else
-						{
-							Cache.SurfaceFriction = 1.f;
-						}
-					}
-
 				}
+				Chaos::FDebugDrawQueue::GetInstance().DrawDebugString(HitResult.WorldPosition + FVector(0, 50, 50), TextOut, nullptr, Col, -1.f, true, 1.0f);
+			}
 
+			if (GModularVehicleDebugParams.ShowRaycastMaterial)
+			{
+				if (HitMaterial)
+				{
+					if (UPhysicalMaterial* GTMaterial = GetUserDataHelper(*HitMaterial))
+					{
+						FDebugDrawQueue::GetInstance().DrawDebugString(HitResult.WorldPosition, GTMaterial->GetName(), nullptr, FColor::White, -1.f, true, 1.0f);
+					}
+				}
+			}
+
+			if (GModularVehicleDebugParams.ShowWheelCollisionNormal)
+			{
+				FVector Pt = HitResult.WorldPosition;
+				FDebugDrawQueue::GetInstance().DrawDebugLine(Pt, Pt + HitResult.WorldNormal * 20.0f, FColor::Yellow, false, 1.0f, 0, 1.0f);
+				FDebugDrawQueue::GetInstance().DrawDebugSphere(Pt, 5.0f, 4, FColor::White, false, 1.0f, 0, 1.0f);
+			}
+
+#endif
+			Suspension->SetSpringLength(Offset, WheelRadius);
+
+			FVector HitPoint;
+			float HitDistance = Offset;
+			if (InputData.PhysicsInputs.TraceType == ETraceType::Spherecast)
+			{
+				HitPoint = HitResult.WorldPosition;
+			}
+			else
+			{
+				HitPoint = HitResult.WorldPosition + Up * WheelRadius;
+			}
+			
+			IPhysicsProxyBase* const TargetHitProxy = bHasActualHit && HitResult.Actor ? HitResult.Actor->PhysicsProxy() : nullptr;
+
+			TEnumAsByte<EPhysicalSurface> SurfaceType = EPhysicalSurface::SurfaceType_Default;
+			if (HitMaterial)
+			{
+				if (UPhysicalMaterial* GTMaterial = GetUserDataHelper(*HitMaterial))
+				{
+					SurfaceType = GTMaterial->SurfaceType;
+				}
+			}
+			
+			FSuspensionTargetPoint TargetPoint(
+				HitPoint
+				, HitResult.WorldNormal
+				, HitDistance
+				, bHasActualHit
+				, SurfaceType
+				, TargetHitProxy
+			);
+
+			Suspension->SetTargetPoint(TargetPoint);
+
+			// Cache ground-plane data for resim replay. We store the raw
+			// ground hit (before wheel-radius offset) so the resim path can
+			// recompute spring length from the vehicle's actual position via
+			// ray-plane intersection.
+			if (WriteCacheFrame != nullptr)
+			{
+				FCachedSuspensionRaycast& Cache = WriteCacheFrame->Raycasts[NodeIdx];
+				Cache.bHasHit = bHasActualHit;
+				Cache.WheelRadius = WheelRadius;
+				Cache.GroundHitPosition = HitResult.WorldPosition;
+				Cache.GroundHitNormal = HitResult.WorldNormal;
+				Cache.SurfaceType = SurfaceType;
+				Cache.bHasGroundInteraction = bHasGroundInteraction;
+				Cache.GroundParticle = GroundInteractionParticle;
+				Cache.HitProxy = TargetHitProxy;
+				Cache.TraceStart = TraceStart;
+				Cache.TraceEnd = TraceEnd;
+				Cache.SpringOffset = Offset;
+
+				if (bHasActualHit && Suspension->GetWheelSimTreeIndex() != Chaos::ISimulationModuleBase::INVALID_IDX)
+				{
+					if (Wheel)
+					{
+						Cache.SurfaceFriction = Wheel->GetSurfaceFriction();
+					}
+				}
+				else
+				{
+					Cache.SurfaceFriction = 1.f;
+				}
 			}
 
 		}
