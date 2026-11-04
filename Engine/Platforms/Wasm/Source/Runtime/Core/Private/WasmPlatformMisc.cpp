@@ -5,12 +5,15 @@
 #include "WasmStartup.h"
 #include "CoreGlobals.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Guid.h"
+#include "Misc/Parse.h"
 #include "Math/UnrealMathUtility.h"
 #include "Containers/StringConv.h"
 #include "Logging/LogMacros.h"
 #include <emscripten/emscripten.h>
+#include <emscripten/proxying.h>
 #include <emscripten/threading.h>
 #include <emscripten/console.h>
 #include <atomic>
@@ -50,6 +53,46 @@ int32 FWasmPlatformMisc::NumberOfWorkerThreadsToSpawn()
 const TCHAR* FWasmPlatformMisc::GetDefaultDeviceProfileName()
 {
 	return TEXT("Wasm");
+}
+
+/** Main thread: 1 when the device has a touch screen, plus 2 when touch is its primary pointer (a phone or a tablet) */
+EM_JS(int, WasmPlatformMisc_TouchScreen, (), {
+	var Touch = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
+	var Coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+	return (Touch ? 1 : 0) | (Touch && Coarse ? 2 : 0);
+});
+
+namespace
+{
+	/** WasmPlatformMisc_TouchScreen, asked once (the page answers on the main thread) */
+	int32 TouchScreen()
+	{
+		static const int32 Value = []()
+		{
+			if (emscripten_is_main_runtime_thread())
+			{
+				return int32(WasmPlatformMisc_TouchScreen());
+			}
+			int32 Result = 0;
+			emscripten_proxy_sync(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
+				[](void* Out) { *static_cast<int32*>(Out) = WasmPlatformMisc_TouchScreen(); }, &Result);
+			return Result;
+		}();
+		return Value;
+	}
+}
+
+bool FWasmPlatformMisc::SupportsTouchInput()
+{
+	static const bool bSupports = (TouchScreen() & 1) != 0;
+	return bSupports;
+}
+
+bool FWasmPlatformMisc::GetUseVirtualJoysticks()
+{
+	// As on Android: -joystick on the command line means the game is played with a gamepad
+	static const bool bUse = (TouchScreen() & 2) != 0 && !FParse::Param(FCommandLine::Get(), TEXT("joystick"));
+	return bUse;
 }
 
 /** Posts a log line to BroadcastChannel 'ue-log', where a page overlay or the Play panel's error box can read it from any thread */
