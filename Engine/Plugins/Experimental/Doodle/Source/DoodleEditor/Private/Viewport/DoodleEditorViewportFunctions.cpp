@@ -24,15 +24,6 @@ TSharedPtr<FEditorViewportIntegration> GetEditorViewportIntegration()
 	return EditorModule.GetEditorViewportIntegration();
 }
 
-TSharedPtr<SEditorOverlay> FindEditorOverlay(TSharedPtr<const SEditorViewport> InEditorViewport)
-{
-	if (const TSharedPtr<const FEditorViewportIntegration> EditorViewportIntegration = GetEditorViewportIntegration())
-	{
-		return EditorViewportIntegration->FindOverlay(InEditorViewport);
-	}
-	return nullptr;
-}
-
 } // Anonymous namespace
 } // Private
 
@@ -45,9 +36,18 @@ TSharedPtr<SEditorOverlay> OpenViewportOverlay(TSharedPtr<SEditorViewport> InEdi
 	return nullptr;
 }
 
+TSharedPtr<SEditorOverlay> FindViewportOverlay(TSharedPtr<const SEditorViewport> InEditorViewport)
+{
+	if (const TSharedPtr<const FEditorViewportIntegration> EditorViewportIntegration = Private::GetEditorViewportIntegration())
+	{
+		return EditorViewportIntegration->FindOverlay(InEditorViewport);
+	}
+	return nullptr;
+}
+
 const FDoodleScene* FindViewportScratchScene(TSharedPtr<const SEditorViewport> InEditorViewport)
 {
-	if (const TSharedPtr<const SEditorOverlay> EditorOverlay = Private::FindEditorOverlay(InEditorViewport))
+	if (const TSharedPtr<const SEditorOverlay> EditorOverlay = FindViewportOverlay(InEditorViewport))
 	{
 		if (const TSharedPtr<const FDefaultMode> DefaultMode = EditorOverlay->FindMode<FDefaultMode>())
 		{

@@ -14,6 +14,7 @@ namespace UE::Doodle
 {
 
 class FEditorViewportIntegration;
+class SEditorOverlay;
 
 class FEditorModule : public IModuleInterface
 {
@@ -28,6 +29,12 @@ public:
         return EditorViewportIntegration;
     }
 
+    /** Opens the debug canvas tab, or brings it to the front if it is open */
+    void OpenDebugCanvasTab();
+
+    /** Returns the overlay in the debug canvas tab, or null if the tab is not open */
+    TSharedPtr<SEditorOverlay> FindDebugCanvasOverlay() const;
+
 private:
     void OnEditorPreExit();
 
@@ -36,8 +43,6 @@ private:
 
     void RegisterDebugCanvasTab();
     void UnregisterDebugCanvasTab();
-
-    void OpenDebugCanvasTab();
 
     void RegisterEditorStateTypes();
     void UnregisterEditorStateTypes();

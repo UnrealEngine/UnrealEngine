@@ -45,6 +45,9 @@ public:
 	/** Returns the scratch doodle scene */
 	UE_API const FDoodleScene* GetScratchScene() const;
 
+	/** Returns the object holding the scratch doodle scene */
+	UDoodleSceneObject* GetScratchSceneObject() const;
+
 	/** Modifies every scene the canvas draws into. */
 	UE_API void ModifyScenes(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc, bool bInTransact);
 
@@ -53,6 +56,12 @@ public:
 
 	/** Sets the draw order to the highest draw order found in the scene. This is so that the next drawn primitive is drawn above the rest */
 	void ResetDrawOrder();
+
+	/** Returns whether the canvas draws the given scene */
+	bool DrawsScene(const UDoodleSceneObject* InSceneObject) const;
+
+	/** Makes the transform from the scenes' view box space to a canvas of the given size, as the canvas places the scenes */
+	FViewTransform MakeCanvasTransform(FVector2f InCanvasSize) const;
 
 protected:
 	//~ Begin FGCObject
