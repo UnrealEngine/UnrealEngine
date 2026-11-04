@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161: TLS through pthread keys; thread ids from Emscripten's pthread_self (the thread's control block address in the wasm
+// TLS through pthread keys; thread ids from Emscripten's pthread_self (the thread's control block address in the wasm
 // heap, unique per live thread).
 
 #pragma once

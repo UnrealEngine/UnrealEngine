@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P5.1): the platform socket layer of Socket.inl for Wasm, as its Unix branch.
+// The platform socket layer of Socket.inl for Wasm, as its Unix branch.
 
 #pragma once
 

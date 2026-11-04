@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.2): setup for the Wasm platform (WebAssembly through Emscripten, pthreads).
+// Setup for the Wasm platform (WebAssembly through Emscripten, pthreads).
 // Modelled on Unix/UnixPlatform.h. Ported from UE's own Wasm platform (D15) when its code is readable; until then written
 // from the 5.8 Unix files.
 
@@ -49,7 +49,7 @@ typedef FWasmPlatformTypes FPlatformTypes;
 #define PLATFORM_SUPPORTS_BINDLESS_RENDERING			0
 #define PLATFORM_SUPPORTS_MESH_SHADERS					0
 #define PLATFORM_SUPPORTS_LLM							0
-// No sockets in the browser (w161 P5.3: the null socket subsystem)
+// No sockets in the browser
 #define PLATFORM_HAS_BSD_SOCKETS						0
 // GuardedMain from Launch.cpp (LaunchWasm.cpp's main calls it)
 #define PLATFORM_USE_GENERIC_LAUNCH_IMPLEMENTATION		1

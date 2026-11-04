@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P5.6): the key map of InputCore/Private/Windows/WindowsPlatformInput.cpp with the DOM's
+// The key map of InputCore/Private/Windows/WindowsPlatformInput.cpp with the DOM's
 // key codes written out (they equal Windows' virtual key codes; the browser has no MapVirtualKey, so the OEM keys use the
 // US layout's characters).
 
@@ -38,10 +38,10 @@ uint32 FWasmPlatformInput::GetKeyMap(uint32* KeyCodes, FString* KeyNames, uint32
 		ADDKEYMAP(45, TEXT("Insert"));
 		ADDKEYMAP(46, TEXT("Delete"));
 
-		// w165: letters and digits by key code, which equals Windows' virtual key (the uppercase letter, the digit) whatever the
+		// Letters and digits by key code, which equals Windows' virtual key (the uppercase letter, the digit) whatever the
 		// Shift and layout state. The character code the Wasm application passes is the DOM's KeyboardEvent.key, the typed
 		// character ('w', or '!' for Shift+1), and the char map has uppercase letters only: without these, every letter typed
-		// without Shift mapped to no key, so the game saw Esc, Tab and the arrows but not WASD (Daniel, 2026-10-26 and -29)
+		// without Shift mapped to no key, so the game saw Esc, Tab and the arrows but not WASD
 		for (uint32 Index = 0; Index < 26; ++Index)
 		{
 			ADDKEYMAP('A' + Index, FString::Chr(TCHAR('A' + Index)));

@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P2.2): the WebGPU RHI module.
+// The WebGPU RHI module.
 
 #pragma once
 

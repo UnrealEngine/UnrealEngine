@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w167 (Docs/Plans/browser-lanes.md A2): draw submission counters and the submission levers' switches.
+// Draw submission counters and the submission levers' switches.
 //
 // -WebGPUStats=N logs a WEBGPU_FRAME line every N render frames with per-frame means: draws, wgpu calls by kind, bind
 // groups created and reused, ring and uniform buffer traffic, the executor's time in draw closures, and the latency from
@@ -40,8 +40,8 @@ namespace UE::WebGPU
 		RingAllocs, RingBytes, RingWrites,
 		UniformBuffersCreated, UniformBuffersInPlace, UniformBuffersSame, UniformBufferBytes, BufferWrites, ZeroStandins, PaddedCopies,
 		DrawMicros, GroupMicros,
-		PassesDrawless, ClearsFolded, ClearPasses,   // w177 (lazyclear)
-		ComputePasses, DispatchesMerged, DispatchesIndirect, DrawsIndirect,   // w177 (cpmerge; Dawn validates each indirect call with its own dispatch)
+		PassesDrawless, ClearsFolded, ClearPasses,   // lazy clear
+		ComputePasses, DispatchesMerged, DispatchesIndirect, DrawsIndirect,   // compute pass merge (Dawn validates each indirect call with its own dispatch)
 		GatherCopies, GatherBytes,   // arrays copied into the gather binding of compute stages over the storage buffer limit
 		// Render thread
 		Commands, ShaderParameterCalls, UniformBufferFills, PassesMerged, StageSame, StageSameButOffsets, StageBuilt, StageSkipped,
@@ -78,7 +78,7 @@ namespace UE::WebGPU
 		}
 		static void AddUpload(const FString& Name, uint64 Bytes);
 
-		/** w167: executor, while the counters are on: a buffer or texture view the submission being recorded uses (counted once a submission) */
+		/** Executor, while the counters are on: a buffer or texture view the submission being recorded uses (counted once a submission) */
 		static void NoteResource(const void* Handle)
 		{
 			if (Handle && Enabled())
@@ -89,12 +89,12 @@ namespace UE::WebGPU
 		static void AddResource(const void* Handle);
 
 		/**
-		 * w167: executor: a texture view's subresource count (its mips x layers x aspects) and its texture's, so the counters can weigh
+		 * Executor: a texture view's subresource count (its mips x layers x aspects) and its texture's, so the counters can weigh
 		 * views the way Dawn tracks them (per subresource, per usage scope)
 		 */
 		static void RegisterView(const void* View, uint32 ViewSubresources, uint32 TextureSubresources);
 		/** Executor, counters on: one usage scope (a dispatch, or a render pass at its end) over the views it bound */
-		/** w167: executor, counters on: an indirect draw from this args buffer (Dawn rewrites indirect draws per render pass, one batch per args buffer) */
+		/** Executor, counters on: an indirect draw from this args buffer (Dawn rewrites indirect draws per render pass, one batch per args buffer) */
 		static void NoteIndirectDraw(const void* ArgsBuffer);
 		/** Executor: the render pass ended; counts it if it held indirect draws */
 		static void EndIndirectPass();
@@ -112,7 +112,7 @@ namespace UE::WebGPU
 
 	/**
 	 * Accumulates the scope's microseconds into a counter (only when the counters are on). Times 1 scope in 16 and counts it
-	 * 16 times: a clock read is a JS call in the browser, and timing every draw cost more than the draws (w167 profile)
+	 * 16 times: a clock read is a JS call in the browser, and timing every draw cost more than the draws
 	 */
 	struct FScopedStatMicros
 	{
@@ -150,8 +150,8 @@ namespace UE::WebGPU
 		bool bPipelineKeyMemo = true;
 		bool bClosureLog = true;
 		bool bStageSkip = true;   // read by the executor itself (WebGPUDevice.cpp); here for the levers line
-		bool bMergeComputePasses = false;   // w177: consecutive dispatches share one compute pass (off by default: EMA w177-sm5c measured no gain)
-		bool bLazyClears = true;   // w177: passes begin at their first draw; draw-less passes' clears fold into the next load
+		bool bMergeComputePasses = false;   // Consecutive dispatches share one compute pass (off by default: it measured no gain)
+		bool bLazyClears = true;   // Passes begin at their first draw; draw-less passes' clears fold into the next load
 	};
 	const FSubmitLevers& SubmitLevers();
 }

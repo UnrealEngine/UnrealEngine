@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w167 (lane A2, for w171's ground fault): read a named GPU buffer back to the log, to compare GPU-side data (GPU Scene
+// Read a named GPU buffer back to the log, to compare GPU-side data (GPU Scene
 // instances, culling output) with what the CPU wrote.
 //
 // -WebGPUDumpBuffers turns the tracking on (the buffers' names by handle, executor). Then either

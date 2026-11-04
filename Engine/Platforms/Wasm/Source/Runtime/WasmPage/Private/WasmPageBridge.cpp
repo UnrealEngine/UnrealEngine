@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE59 WEB-9: the page bridge (WasmPageBridge.h). Events go to the page with MAIN_THREAD_ASYNC_EM_ASM: the game thread is a
+// The page bridge (WasmPageBridge.h). Events go to the page with MAIN_THREAD_ASYNC_EM_ASM: the game thread is a
 // pthread Worker, and the page's listeners live on the browser's main thread. Nothing here depends on logging, so Shipping
 // sends the same events.
 
@@ -69,7 +69,7 @@ EM_JS(void, WasmPage_InstallExec, (double BufferOffset, double FlagOffset, int S
 
 namespace UE::WasmPage
 {
-	// UE59 POL-10: boot markers on the page's clock. wasm-harness.js passes -UERunTimeOrigin=<performance.timeOrigin, ms since
+	// Boot markers on the page's clock. wasm-harness.js passes -UERunTimeOrigin=<performance.timeOrigin, ms since
 	// the epoch> (the harness's -UERun* switch family; -WebTimeOrigin= is read as an old name); a marker's time is the epoch now
 	// minus that origin, so it lines up with the page's own UE_RUN BOOT lines (page, wasm_compiled, runtime_ready). Without the
 	// switch the times are ms since the engine's first marker. The markers are always printed (no -UERunHarness needed): printf
@@ -85,7 +85,7 @@ namespace UE::WasmPage
 #endif
 	}
 	// A marker taken before the engine has its command line (StartOfEnginePreInit runs before FCommandLine::Set, and
-	// FCommandLine::Get() is fatal then: A14's first EMA runs) waits here with its epoch time until the origin can be read
+	// FCommandLine::Get() is fatal then) waits here with its epoch time until the origin can be read
 	struct FPendingMarker
 	{
 		const char* Phase;
@@ -309,7 +309,7 @@ namespace UE::WasmPage
 		}
 	}
 
-	// UE59 POL-7: the page's first-visit GPU check passes a starting resolution and quality (wasm-compat.js startArgs):
+	// The page's first-visit GPU check passes a starting resolution and quality (wasm-compat.js startArgs):
 	// -WebScreenPercentage=NN and -WebQualityPreset=Low|Medium|High|Epic|Cinematic. They apply once, as game settings, and
 	// only while the player has no saved scalability settings (GameUserSettings [ScalabilityGroups]), so a choice made in a
 	// game's menu stands. The result is a UE_RUN CONFIG line
@@ -334,7 +334,7 @@ namespace UE::WasmPage
 				Level = Index;
 			}
 		}
-		// Review P34: through UGameUserSettings, so the game's own ApplySettings() keeps these levels (setting only the cvars,
+		// Through UGameUserSettings, so the game's own ApplySettings() keeps these levels (setting only the cvars,
 		// its first ApplySettings() restored the defaults it had loaded). Its resolution scale stops at 100 %
 		UGameUserSettings* UserSettings = (!bSaved && GEngine) ? GEngine->GetGameUserSettings() : nullptr;
 		if (UserSettings)
@@ -382,7 +382,7 @@ namespace UE::WasmPage
 	// OnPostEngineInit 4835, Start 4879, EndOfEngineInit 4968): registered there, the bridge never saw the level load and never
 	// sent ready (the page's 120 s fallback lifted the cover). The delegates go in as soon as the object system
 	// is up; the engine_init marker and the start settings run at OnPostEngineInit, before the startup level loads
-	// Review P32: the browser's language is a default, not an override: -WebBrowserLang=<tag> (wasm-loader.js, from
+	// The browser's language is a default, not an override: -WebBrowserLang=<tag> (wasm-loader.js, from
 	// navigator.language) applies only when neither -culture= nor a saved or configured culture (GameUserSettings, Game,
 	// Engine [Internationalization] Culture) names one; -culture= on the page would override the player's saved choice
 	static void ApplyDefaultCulture()
@@ -425,8 +425,8 @@ namespace UE::WasmPage
 		});
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddStatic(&OnPostLoadMap);
 		FCoreDelegates::OnEndFrame.AddStatic(&OnEndFrame);
-		// UE59 POL-8: the page shows its end card when the engine exits (QuitGame, the console's exit, -UERunExitAfterReady);
-		// a critical error is code 3 (PLAN.md 2.10's exit codes), else 0
+		// The page shows its end card when the engine exits (QuitGame, the console's exit, -UERunExitAfterReady);
+		// a critical error is code 3 (the run harness's exit codes), else 0
 		FCoreDelegates::OnEnginePreExit.AddStatic([]()
 		{
 			FWasmPageBridge::DispatchExit(GIsCriticalError ? 3 : 0);

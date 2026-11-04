@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md Appendix B): pixel, vertex and state mappings.
+// Pixel, vertex and state mappings.
 
 #include "WebGPUPrivate.h"
 
@@ -42,7 +42,7 @@ void WebGPUSetupPixelFormats()
 	Set(PF_FloatR11G11B10, WGPUTextureFormat_RG11B10Ufloat, WGPUTextureFormat_Undefined, S::Float, GWebGPU.bRG11B10Renderable);
 	if (GWebGPU.bSM5)
 	{
-		// w177 draft: the desktop renderer's PF_FloatRGB targets (sky LUTs, scene color, Lumen) are R11G11B10, as on D3D
+		// The desktop renderer's PF_FloatRGB targets (sky LUTs, scene color, Lumen) are R11G11B10, as on D3D
 		Set(PF_FloatRGB, WGPUTextureFormat_RG11B10Ufloat, WGPUTextureFormat_Undefined, S::Float, GWebGPU.bRG11B10Renderable);
 	}
 	Set(PF_A2B10G10R10, WGPUTextureFormat_RGB10A2Unorm, WGPUTextureFormat_Undefined, S::Float, true);
@@ -60,7 +60,7 @@ void WebGPUSetupPixelFormats()
 	Set(PF_R8, WGPUTextureFormat_R8Unorm, WGPUTextureFormat_Undefined, S::Float, true);
 	Set(PF_R8G8, WGPUTextureFormat_RG8Unorm, WGPUTextureFormat_Undefined, S::Float, true);
 	Set(PF_R8_UINT, WGPUTextureFormat_R8Uint, WGPUTextureFormat_Undefined, S::Uint, true);
-	// w177: TSR's rejection anti-aliasing texture (TemporalSuperResolution.cpp, SRV and UAV); unmapped, RDG asserted on it
+	// TSR's rejection anti-aliasing texture (TemporalSuperResolution.cpp, SRV and UAV); unmapped, RDG asserted on it
 	Set(PF_R8G8_UINT, WGPUTextureFormat_RG8Uint, WGPUTextureFormat_Undefined, S::Uint, true);
 	Set(PF_R16_UINT, WGPUTextureFormat_R16Uint, WGPUTextureFormat_Undefined, S::Uint, true);
 	if (GWebGPU.bUnorm16Formats)
@@ -84,12 +84,12 @@ void WebGPUSetupPixelFormats()
 		{
 			GWebGPUFormats[Format].bUnorm16AsHalf = true;
 		}
-		// ue59 web-4: the GPU skin cache's tangent buffer views are R16G16B16A16_SNORM (GPUSkinCache.cpp, 8-byte tangents);
+		// the GPU skin cache's tangent buffer views are R16G16B16A16_SNORM (GPUSkinCache.cpp, 8-byte tangents);
 		// without a mapping RHIResources.cpp's view check asserted and ended the run (96 EngineTest tests). Buffer views do not
 		// use the texture format (typed views read as 32-bit components); textures store half floats, uploads convert
 		Set(PF_R16G16B16A16_SNORM, WGPUTextureFormat_RGBA16Float, WGPUTextureFormat_Undefined, S::Float, true);
 		GWebGPUFormats[PF_R16G16B16A16_SNORM].bSnorm16AsHalf = true;
-		// w172: PF_G16R16 is the mobile velocity target (FVelocityRendering::GetFormat). Its encoding is laid out for 16-bit
+		// PF_G16R16 is the mobile velocity target (FVelocityRendering::GetFormat). Its encoding is laid out for 16-bit
 		// unorm (zero velocity is 32767/65535); as a half float it is stored 0x37ff, which decodes 0.6 px off at 1280 px in
 		// every pixel, so TAA's reprojection missed by that much each frame and its clamp threw the history away (the web
 		// shimmer). 32-bit floats keep the encoding exact; the velocity pass writes it without blending. Uploads convert.
@@ -120,7 +120,7 @@ void WebGPUSetupPixelFormats()
 	Set(PF_R32G32B32A32_UINT, WGPUTextureFormat_RGBA32Uint, WGPUTextureFormat_Undefined, S::Uint, true);
 	Set(PF_R16G16B16A16_UINT, WGPUTextureFormat_RGBA16Uint, WGPUTextureFormat_Undefined, S::Uint, true);
 	Set(PF_R16G16_UINT, WGPUTextureFormat_RG16Uint, WGPUTextureFormat_Undefined, S::Uint, true);
-	// ue59 web-4: the signed integer formats of WebGPU core (OpenGL-style skin cache tangents are R16G16B16A16_SINT)
+	// the signed integer formats of WebGPU core (OpenGL-style skin cache tangents are R16G16B16A16_SINT)
 	Set(PF_R16G16B16A16_SINT, WGPUTextureFormat_RGBA16Sint, WGPUTextureFormat_Undefined, S::Sint, true);
 	Set(PF_R16G16_SINT, WGPUTextureFormat_RG16Sint, WGPUTextureFormat_Undefined, S::Sint, true);
 	Set(PF_R8_SINT, WGPUTextureFormat_R8Sint, WGPUTextureFormat_Undefined, S::Sint, true);
@@ -179,13 +179,13 @@ void WebGPUSetupPixelFormats()
 				Caps |= EPixelFormatCapabilities::Buffer | EPixelFormatCapabilities::VertexBuffer | EPixelFormatCapabilities::IndexBuffer
 					| EPixelFormatCapabilities::BufferLoad | EPixelFormatCapabilities::BufferStore;
 			}
-			// w163: the one storage format a typed UAV check asks about on this RHI (RHIIsTypedUAVStoreSupported, the proctex bake's
+			// The one storage format a typed UAV check asks about on this RHI (RHIIsTypedUAVStoreSupported, the proctex bake's
 			// uncompressed targets: noise_masks and soil_crumbs kept their flat placeholders in the browser without it)
 			if (Index == PF_B8G8R8A8 && GWebGPU.bBGRA8Storage)
 			{
 				Caps |= EPixelFormatCapabilities::UAV | EPixelFormatCapabilities::TypedUAVStore;
 			}
-			// w177 draft: the desktop tier writes most of its targets from compute. WebGPU's storage formats (core, plus
+			// The desktop tier writes most of its targets from compute. WebGPU's storage formats (core, plus
 			// texture-formats-tier1's) take typed stores; loads need read-write storage, which tier 2 gives these formats (r32
 			// always). Both tiers: the mobile renderer's compute users (GPU particles' grids and render targets) check these caps too
 			const bool bStorageCaps = GWebGPU.bSM5 || CVarWebGPUMobileStorageFormats.GetValueOnAnyThread() != 0;

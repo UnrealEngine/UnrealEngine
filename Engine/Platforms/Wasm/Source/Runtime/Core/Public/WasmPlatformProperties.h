@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.2): static properties of Wasm. Shared with the Win64 editor's Wasm target platform, so
+// Static properties of Wasm. Shared with the Win64 editor's Wasm target platform, so
 // this header includes nothing from Emscripten.
 
 #pragma once
@@ -21,12 +21,12 @@ struct FWasmPlatformProperties : public FGenericPlatformProperties
 	static constexpr UE_FORCEINLINE_HINT bool SupportsWindowedMode() { return true; }
 	static constexpr UE_FORCEINLINE_HINT bool AllowsFramerateSmoothing() { return true; }
 	static constexpr UE_FORCEINLINE_HINT bool SupportsAudioStreaming() { return true; }
-	// UE59 sm5boot: true as on Android (Vulkan SM5). AllowHighQualityLightmaps() still gives the mobile tier (ES3_1) low-quality
+	// True as on Android (Vulkan SM5). AllowHighQualityLightmaps() still gives the mobile tier (ES3_1) low-quality
 	// lightmaps; the desktop tier (SP_WEBGPU_SM5, not a mobile platform) needs high-quality ones, or FLightMap's console check
 	// (LightMap.cpp) stops it at boot. The cooker keeps them only for a desktop-tier project (WasmTargetPlatformSettings.h).
 	static constexpr UE_FORCEINLINE_HINT bool SupportsHighQualityLightmaps() { return true; }
 	static constexpr UE_FORCEINLINE_HINT bool SupportsLowQualityLightmaps() { return true; }
-	// UE59 polish: true as on Android. This is the stationary lights' distance-field shadow maps (FShadowMap2D::Serialize): with
+	// True as on Android. This is the stationary lights' distance-field shadow maps (FShadowMap2D::Serialize): with
 	// false the cook wrote no shadow-map textures, so stationary lights lost their static shadowing on both tiers
 	static constexpr UE_FORCEINLINE_HINT bool SupportsDistanceFieldShadows() { return true; }
 	// Mesh distance fields: the Wasm target platform keeps them only in a desktop-tier cook (WasmTargetPlatformSettings.h)

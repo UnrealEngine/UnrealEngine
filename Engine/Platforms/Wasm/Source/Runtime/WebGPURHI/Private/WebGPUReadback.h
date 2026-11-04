@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// web-lanes-0: staging buffers, fences and surface reads (lane A1, Docs/Plans/browser-lanes.md 5). The lane declares its helpers here.
+// Staging buffers, fences and surface reads: the helpers WebGPUReadback.cpp defines.
 
 #pragma once
 

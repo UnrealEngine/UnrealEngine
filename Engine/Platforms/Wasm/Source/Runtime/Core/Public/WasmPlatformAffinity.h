@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161: browsers expose no thread affinity or priority; every mask is the generic one.
+// Browsers expose no thread affinity or priority; every mask is the generic one.
 
 #pragma once
 

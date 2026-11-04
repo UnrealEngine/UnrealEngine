@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P1.2): process functions on Wasm. One process per page: no DLLs, child processes or pipes.
+// Process functions on Wasm. One process per page: no DLLs, child processes or pipes.
 // Threads are pthreads (the generic FRunnableThreadPThread through PLATFORM_USE_PTHREADS) with no priority or affinity.
 // The file system layout under WasmFS: /<Project>/Binaries/Wasm is the base directory, /<Project>/Saved is OPFS-backed.
 

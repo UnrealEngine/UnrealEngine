@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P4.2, Appendix A.4): the SF_WEBGPU_ES3_1 shader format.
+// The SF_WEBGPU_ES3_1 shader format.
 //
 // Compile path: UE's preprocessing and parameter parser -> DXC (ShaderConductor) to SPIR-V for Vulkan 1.1 -> SPIRV-Reflect:
 // descriptor set = stage group (vertex 0, pixel 1, compute 0), bindings numbered by kind (uniform buffers with the packed
@@ -37,17 +37,16 @@
 DEFINE_LOG_CATEGORY_STATIC(LogWGSLShaderCompiler, Log, All);
 
 static const FName NAME_SF_WEBGPU_ES3_1(TEXT("SF_WEBGPU_ES3_1"));
-// w177 draft (Docs/Validation/web-desktop-w177): the desktop tier, SP_WEBGPU_SM5, through the same compile path. Every error
-// of an SF_WEBGPU_SM5 shader ends in a stub, except a Tint that cannot run (a compile error in both tiers), and
-// WEBGPU_SWEEP_DIR makes each compile write a sweep record.
+// The desktop tier, SP_WEBGPU_SM5, through the same compile path. Every error
+// of an SF_WEBGPU_SM5 shader ends in a stub, and WEBGPU_SWEEP_DIR makes each compile write a sweep record.
 static const FName NAME_SF_WEBGPU_SM5(TEXT("SF_WEBGPU_SM5"));
 
 // Change to recompile every SF_WEBGPU_ES3_1 shader
-// UE59 WEB-11: 5.9's own base value (Excavator is ...5D7F, the large-game web port ...5D8x), so 5.9 DDC entries never mix with theirs;
-// bumped for the barrier-scope fix (88ffc43), the constant-operand retry (fc3e1a8) and the switch forwarders (5dbb67f),
-// which change WGSL output; ...04: identical overloads after the typed-buffer rewrite are dropped (REN-4); ...05: R5 review
-// fixes (global-scope duplicates only, phi-safe switch forwarders, stub containers reset); ...06: page-10, stub and
-// "minify rejected" lines keep no absolute paths (cached stubs carried <dawn>\src\tint\... into int-b8's ucas)
+// This branch's own base value (other web ports use ...5D7F and ...5D8x), so its DDC entries never mix with theirs;
+// bumped for the barrier-scope fix, the constant-operand retry and the switch forwarders,
+// which change WGSL output; ...04: identical overloads after the typed-buffer rewrite are dropped; ...05: review
+// fixes (global-scope duplicates only, phi-safe switch forwarders, stub containers reset); ...06: stub and
+// "minify rejected" lines keep no absolute paths (cached stubs carried <dawn>\src\tint\... into a staged .ucas)
 // ...07: storage images without a format get one in both tiers, loop-carried values and vector atomics are retried, texture
 // atomics are named in the stub; ...08: compute shaders over the per-stage storage buffer limit read some read-only arrays
 // through one gathered binding; ...09: a Tint that cannot run fails the compile instead of making a stub, and stubs keep the
@@ -158,9 +157,9 @@ namespace WGSL
 	}
 
 	/**
-	 * UE59 REN-4: drops a global-scope function definition that is identical (text, whitespace ignored) to an earlier one.
+	 * Drops a global-scope function definition that is identical (text, whitespace ignored) to an earlier one.
 	 * RewriteTypedBuffers turns overloads that differ only by Buffer<T> / StructuredBuffer<T> into the same definition
-	 * (ShaderPrintCommon.ush's ClearCounters and ReadSymbol), which DXC rejects as a redefinition. R5 (review R2): only a head
+	 * (ShaderPrintCommon.ush's ClearCounters and ReadSymbol), which DXC rejects as a redefinition. Only a head
 	 * at brace depth 0 (never inside a function, namespace or struct) that parses as `<type> <name>(<parameters>)` and is not a
 	 * control-flow keyword counts; the template<...> or [attribute] lines right above a dropped definition go with it.
 	 * Returns how many were dropped.
@@ -838,7 +837,7 @@ namespace WGSL
 	}
 
 	/**
-	 * w177: DXC leaves a storage image with no format it can infer (a RWTexture of float3, or a view the shader only writes)
+	 * DXC leaves a storage image with no format it can infer (a RWTexture of float3, or a view the shader only writes)
 	 * as Unknown and declares StorageImageWriteWithoutFormat / StorageImageReadWithoutFormat; Tint rejects both (1,298
 	 * SF_WEBGPU_SM5 shaders in the sweep, Lumen's screen probes, TSR, the sky LUTs). WGSL needs a texel format, but the RHI
 	 * rewrites each texture_storage_ declaration to the bound texture's format when it creates the pipeline
@@ -1660,7 +1659,7 @@ namespace WGSL
 	}
 
 	/**
-	 * The large-game web port E3 (88ffc43): DXC writes DeviceMemoryBarrierWithGroupSync and AllMemoryBarrierWithGroupSync as OpControlBarrier with a
+	 * DXC writes DeviceMemoryBarrierWithGroupSync and AllMemoryBarrierWithGroupSync as OpControlBarrier with a
 	 * Device memory scope; Tint rejects that ("control barrier requires workgroup memory scope", Niagara's fused ribbon
 	 * generation). WGSL's barriers all have workgroup scope, so the memory scope becomes the execution scope (Workgroup) and the
 	 * semantics stay: Tint then emits workgroupBarrier, storageBarrier and textureBarrier per semantics bit. Cross-workgroup
@@ -1698,7 +1697,7 @@ namespace WGSL
 	}
 
 	/**
-	 * The large-game web port E3 (fc3e1a8): Tint evaluates constant expressions while it converts SPIR-V and rejects what WGSL forbids at compile time
+	 * Tint evaluates constant expressions while it converts SPIR-V and rejects what WGSL forbids at compile time
 	 * (`1.0 / 0.0` not representable, smoothstep with equal constant edges, normalize of a zero vector), where HLSL gives
 	 * inf or NaN at run time: material graphs produce these (base pass, depth, velocity and Slate material shaders). On
 	 * that failure the module is compiled again with every constant operand of float arithmetic and of GLSL.std.450 calls
@@ -1838,7 +1837,7 @@ namespace WGSL
 	}
 
 	/**
-	 * The large-game web port E3 (5dbb67f): for grouped case labels (`case 1: case 10: case 11:` in ShadingModels.ush's IntegrateBxDF) DXC sometimes gives
+	 * For grouped case labels (`case 1: case 10: case 11:` in ShadingModels.ush's IntegrateBxDF) DXC sometimes gives
 	 * each label its own empty block that only branches to the next label's block; Tint's SPIR-V reader rejects that as a
 	 * switch fallthrough (140 mobile light-function shaders, LF_AthenaClouds among them). A case target that is just
 	 * OpLabel + OpBranch to another target of the same switch is retargeted to where that chain ends; the empty blocks become
@@ -1847,7 +1846,7 @@ namespace WGSL
 	bool CollapseSwitchForwarders(TArray<uint32>& Spirv)
 	{
 		TMap<uint32, uint32> Forward; // label of a block that only branches -> its successor
-		TSet<uint32> PhiBlocks;        // UE59 R5: blocks whose first instruction is an OpPhi (never a new case target)
+		TSet<uint32> PhiBlocks;        // Blocks whose first instruction is an OpPhi (never a new case target)
 		uint32 Current = 0;
 		int32 LabelAt = INDEX_NONE;
 		for (int32 Word = 5; Word < Spirv.Num();)
@@ -1898,7 +1897,7 @@ namespace WGSL
 					for (int32 Steps = 0; Steps < 64; ++Steps)
 					{
 						const uint32* Next = Forward.Find(Target);
-						if (!Next || !Targets.Contains(*Next) || *Next == Label || PhiBlocks.Contains(*Next))   // UE59 R5: keep phis valid
+						if (!Next || !Targets.Contains(*Next) || *Next == Label || PhiBlocks.Contains(*Next))   // Keep phis valid
 						{
 							break;
 						}
@@ -2021,12 +2020,12 @@ namespace WGSL
 	 * statements with short-circuit operators are left alone.
 	 */
 	/**
-	 * w172: WGSL text minify (lane C2; Tools/Web/wgsl_minify.py is the prototype). Dawn creates a shader module synchronously
+	 * WGSL text minify. Dawn creates a shader module synchronously
 	 * on the GPU process's main thread at about 0.14 ms per KB of WGSL (Tools/Web/wgsl_module_bench.py, the 5080), ahead of
-	 * the pipeline compiles: 185 modules held a cold start 1.09 s (w171-61d). Rewrites that keep the meaning: indentation and
+	 * the pipeline compiles: 185 modules held a cold start 1.09 s. Rewrites that keep the meaning: indentation and
 	 * blank lines go (a declaration stays on its line, which the RHI's storage-format rewrite reads); a float literal takes the
 	 * shortest decimal that reads back as the same f32. Tint's pad members are left alone: packing them into vec4 arrays cost
-	 * Tint's SPIR-V generation 2.7 ms a module more on the L4 (EMA w172-modbench: GenerateCS sets 581 ms as cooked, 688 packed,
+	 * Tint's SPIR-V generation 2.7 ms a module more on an NVIDIA L4 (GenerateCS sets 581 ms as cooked, 688 packed,
 	 * 563 unpacked). The caller validates the result with Tint and keeps Tint's own text when it fails.
 	 */
 	FString ShortestFloat(const FString& Text)
@@ -2128,7 +2127,7 @@ namespace WGSL
 			}
 		}
 		// (Tint's pad members stay as they are: packed into vec4 arrays they cost Tint's SPIR-V generation 2.7 ms a module more
-		// on the L4, EMA w172-modbench, though the text shrinks)
+		// on the L4, though the text shrinks)
 		return ShortenFloats(FString::Join(Trimmed, TEXT("\n")) + TEXT("\n"));
 	}
 
@@ -2214,12 +2213,12 @@ namespace WGSL
 		return FString::Printf(TEXT("WGSL: Tint could not run, so this shader was not translated: %s. The compile fails (no stub is made) and runs again once a working Tint is found (WEBGPU_TINT, and WEBGPU_TINT_SM5 for SF_WEBGPU_SM5)."), *Reason);
 	}
 
-	/** Runs tint.exe; with a timeout (w177: the SM5 sweep, where 32 workers once stalled for hours) a run that takes longer is
+	/** Runs tint.exe; with a timeout (in a desktop-tier sweep 32 workers once stalled for hours) a run that takes longer is
 	 *  killed and fails with "Tint timed out", its stdout and stderr read together. Without one, as before: ExecProcess. */
 	bool ExecTint(const FString& Tint, const FString& Args, int32& ReturnCode, FString& StdOut, FString& StdErr, double TimeoutSeconds)
 	{
 #if PLATFORM_WINDOWS
-		// The large-game web port E3 (c2ed21d): a tint.exe that cannot start (0xC0000142, an exhausted commit limit) or that crashes raised a Windows
+		// A tint.exe that cannot start (0xC0000142, an exhausted commit limit) or that crashes raised a Windows
 		// hard-error box per process; -unattended does not reach the OS. Children inherit the error mode, so the worker sets it
 		// once before it starts Tint: failures come back as exit codes.
 		static const bool bQuiet = []() { ::SetErrorMode(::GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX); return true; }();
@@ -2324,7 +2323,7 @@ namespace WGSL
 		return Value.IsEmpty() ? 120.0 : FCString::Atod(*Value);
 	}
 
-	/** UE59 page-10: compiler text that goes into a cooked module (a stub's first line, "// minify rejected") keeps no
+	/** Compiler text that goes into a cooked module (a stub's first line, "// minify rejected") keeps no
 	 *  absolute path: Tint's internal compiler errors quote its own sources (<dawn>\src\tint\...), its parse errors the
 	 *  temp file under the user's folder, and the int-b8 Shipping stage shipped six of them. A drive path (C:\ or C:/, spaces
 	 *  allowed between backslashed folders) or a POSIX path under a machine folder (/home/, /Users/, /tmp/, ...) keeps its file
@@ -2419,7 +2418,7 @@ namespace WGSL
 		return TintHasSubgroupFlag(Tint) >= 0;
 	}
 
-	/** Parses and validates WGSL text with Tint (a WGSL round trip). UE59 web-8 (BugHawk #9, polish R-6): SF_WEBGPU_SM5 text with
+	/** Parses and validates WGSL text with Tint (a WGSL round trip). SF_WEBGPU_SM5 text with
 	 *  the desktop tier's Tint and its --allow-non-uniform-subgroups, as RunTint made it; the mobile Tint rejected the desktop
 	 *  tier's non-uniform wave operations, so its flattened and minified modules were dropped. A Tint that cannot run sets
 	 *  GTintUnavailable and says why in OutError: the caller fails the compile rather than keep another text. */
@@ -2471,7 +2470,7 @@ namespace WGSL
 		return false;
 	}
 
-	/** w177 sweep: <WEBGPU_SWEEP_DIR>/<format>-<pid>.now names the shader and the step this worker is in (dxc, tint,
+	/** <WEBGPU_SWEEP_DIR>/<format>-<pid>.now names the shader and the step this worker is in (dxc, tint,
 	 *  tint-flatten, validate, done), so a stalled sweep shows which shader and which tool hung */
 	void SweepStage(const FShaderCompilerInput& Input, const TCHAR* Stage)
 	{
@@ -2495,7 +2494,7 @@ namespace WGSL
 		FShaderCodePackedResourceCounts Counts = {};
 	};
 
-	/** w177 sweep: what one compile produced, for its record */
+	/** Sweep: what one compile produced, for its record */
 	struct FSweepInfo
 	{
 		FString Why;   // the stub's class, empty for a translated shader
@@ -2522,7 +2521,7 @@ namespace WGSL
 		return Out;
 	}
 
-	/** w177 sweep: one JSON line per compile in <WEBGPU_SWEEP_DIR>/<format>-<pid>.jsonl: the shader, stub or not and why, its
+	/** One JSON line per compile in <WEBGPU_SWEEP_DIR>/<format>-<pid>.jsonl: the shader, stub or not and why, its
 	 *  first error, its WGSL bindings by kind, and a Tint WGSL round trip of the module (the resolver's checks, uniformity
 	 *  included, which the SPIR-V-to-WGSL pass does not run). Each translated module is kept as wgsl/<md5>.wgsl. */
 	void WriteSweepRecord(const FShaderCompilerInput& Input, const FShaderCompilerOutput& Output, const FSweepInfo& Info)
@@ -2589,9 +2588,8 @@ namespace WGSL
 	}
 
 	/**
-	 * UE59 REN-4: the desktop tier's Tint, the one with --allow-non-uniform-subgroups (Tint patch 3): WEBGPU_TINT_SM5,
-	 * then the kit's tint-sm5.exe beside tint.exe (REN-5), then the mobile tier's Tint. A WEBGPU_TINT_SM5 that names no file
-	 * finds nothing, as in FindTint.
+	 * The desktop tier's Tint, the one with --allow-non-uniform-subgroups (Tint patch 3): WEBGPU_TINT_SM5,
+	 * then the kit's tint-sm5.exe beside tint.exe, then the mobile tier's Tint.
 	 */
 	FString FindTintSM5(FString* OutWhy)
 	{
@@ -2647,7 +2645,7 @@ namespace WGSL
 		return false;
 	}
 
-	/** UE59 REN-4: whether a Tint takes --allow-non-uniform-subgroups (it lists the option in --help): 1 yes, 0 no, -1 the probe
+	/** UE 5.9: whether a Tint takes --allow-non-uniform-subgroups (it lists the option in --help): 1 yes, 0 no, -1 the probe
 	 *  failed */
 	int32 TintHasSubgroupFlag(const FString& Tint)
 	{
@@ -2707,9 +2705,9 @@ namespace WGSL
 			return false;
 		}
 		// Derivatives in non-uniform control flow are legal in HLSL; WGSL rejects them unless the module says otherwise
-		// w177: and wave operations, which HLSL runs on the active lanes in divergent flow (Lumen's screen probes, VSM): for
-		// SF_WEBGPU_SM5 only, through Tint's --allow-non-uniform-subgroups (Excavator's Tint flag); ES3_1 output is unchanged
-		// UE59 REN-4: only when this Tint has the option (a rev-b Tint would reject it and stub every SM5 shader)
+		// And wave operations, which HLSL runs on the active lanes in divergent flow (Lumen's screen probes, VSM): for
+		// SF_WEBGPU_SM5 only, through Tint's --allow-non-uniform-subgroups (a Tint patch in this kit); ES3_1 output is unchanged
+		// Only when this Tint has the option (a rev-b Tint would reject it and stub every SM5 shader)
 		const int32 SubgroupFlag = bSM5 ? TintHasSubgroupFlag(Tint) : 0;
 		if (SubgroupFlag < 0)
 		{
@@ -2792,14 +2790,14 @@ static void FinishWGSLStub(const FShaderCompilerInput& Input, FShaderCompilerOut
 		Output.Errors[Index].StrippedErrorMessage = FString::Printf(TEXT("warning: WGSL stub (%s): %s"), Why, *Output.Errors[Index].StrippedErrorMessage);
 	}
 	// The first line names the shader and the first error, for the RHI's log (and the sweep)
-	// UE59 page-10: no absolute path goes into the cooked module (WGSL::ScrubPaths)
+	// No absolute path goes into the cooked module (WGSL::ScrubPaths)
 	FString FirstError = WGSL::ScrubPaths(Output.Errors.IsValidIndex(FirstError0) ? Output.Errors[FirstError0].StrippedErrorMessage : FString(Why));
 	FirstError.ReplaceInline(TEXT("\r"), TEXT(" "));
 	FirstError.ReplaceInline(TEXT("\n"), TEXT(" "));
 	const FString Wgsl = FString::Printf(TEXT("// stub %s: %s\n"), *Input.GenerateShaderName(), *FirstError.Left(300)) + WGSL::StubSource(Frequency, Input.EntryPointName);
 	if (Input.DumpDebugInfoEnabled())
 	{
-		// The large-game web port E3 (8b52ff0): the debug dump names each stub (Stub.wgsl beside the .usf), so a sweep of r.DumpShaderDebugInfo lists
+		// The debug dump names each stub (Stub.wgsl beside the .usf), so a sweep of r.DumpShaderDebugInfo lists
 		// them by shader; the log's warnings carry no shader name
 		FFileHelper::SaveStringToFile(Wgsl, *FPaths::Combine(Input.DumpDebugInfoPath, TEXT("Stub.wgsl")));
 	}
@@ -2816,7 +2814,7 @@ static void FinishWGSLStub(const FShaderCompilerInput& Input, FShaderCompilerOut
 		// A partial map (resources not yet moved into the resource table) would leave parameters no shader binds
 		Output.ParameterMap = FShaderParameterMap();
 	}
-	// UE59 (review R2, sm5-l43 #2): the SM5 fallback can run after the real container, its optional data and the validation
+	// The SM5 fallback can run after the real container, its optional data and the validation
 	// block were written (a failure in ValidateShaderParameterTypes): start from an empty code, so the stub is the only one
 	Output.ShaderCode = FShaderCode();
 	Output.ShaderCode.GetWriteAccess().Append(Container);
@@ -2848,7 +2846,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	const bool bTypedBuffers = WGSL::RewriteTypedBuffers(Source);
 	if (bTypedBuffers)
 	{
-		WGSL::DropDuplicateFunctions(Source);   // UE59 REN-4: overloads the rewrite made identical
+		WGSL::DropDuplicateFunctions(Source);   // overloads the rewrite made identical
 	}
 	// WGSL has no early-fragment-tests mode (Tint rejects the SPIR-V execution mode): the attribute is only a hint
 	const bool bEarlyDepth = Source.ReplaceInline(TEXT("[earlydepthstencil]"), TEXT(""), ESearchCase::CaseSensitive) > 0;
@@ -3166,9 +3164,9 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 		}
 	}
 
-	WGSL::CollapseSwitchForwarders(Spirv);   // The large-game web port 5dbb67f
+	WGSL::CollapseSwitchForwarders(Spirv);
 	WGSL::DropImageGatherExtended(Spirv);
-	WGSL::NarrowBarrierMemoryScope(Spirv);   // The large-game web port 88ffc43
+	WGSL::NarrowBarrierMemoryScope(Spirv);
 	WGSL::ClampNonFiniteConstants(Spirv);
 	WGSL::NormalizeFragmentInterpolation(Spirv);
 	// Both tiers: without it every storage image DXC left without a format is a stub (Substrate's specular profiles)
@@ -3188,7 +3186,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	bool bTranslated = WGSL::RunTint(Input, Spirv, Wgsl, Output);
 	if (!bTranslated && Output.Errors.Num() > ErrorsBeforeTint && Output.Errors.Last().StrippedErrorMessage.Contains(TEXT("Failed to convert IR to Program")))
 	{
-		// The large-game web port fc3e1a8: constant evaluation errors (see HideConstantOperands): once more with the constants out of Tint's reach
+		// Constant evaluation errors (see HideConstantOperands): once more with the constants out of Tint's reach
 		TArray<uint32> Hidden = Spirv;
 		if (WGSL::HideConstantOperands(Hidden) > 0)
 		{
@@ -3253,7 +3251,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 	if (!bTranslated)
 	{
 		// Tint read the module and rejected it: a stub. A Tint that could not run is a compile error to retry,
-		// never a stub (UE59 R5 for a failed probe; now for every reason).
+		// never a stub, whatever the reason.
 		if (bAllowStubs && !WGSL::GTintUnavailable)
 		{
 			FinishAsStub(ErrorsBeforeTint, TEXT("Tint cannot translate this shader"));
@@ -3397,7 +3395,7 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 		FMemoryWriter Ar(ResourceTableBytes);
 		Ar << ResourceTable;
 	}
-	// w172: the minified text, when Tint accepts it (WEBGPU_WGSL_MINIFY=0 keeps Tint's text for debugging)
+	// The minified text, when Tint accepts it (WEBGPU_WGSL_MINIFY=0 keeps Tint's text for debugging)
 	if (WGSL::MinifyEnabled())
 	{
 		FString Small = WGSL::Minify(Wgsl);
@@ -3415,14 +3413,14 @@ static int32 CompileWGSLShaderFrom(const FShaderCompilerInput& Input, FString So
 		{
 			// the module records the fallback in its first line, so a sweep of the cook finds it (a worker's log may never reach
 			// the cooker's): Tools/Web/wgsl_cook_sweep.py --extract, then grep "// minify rejected"
-			// UE59 page-10: Tint's error names its temp input under the user's folder; the cooked line keeps no absolute path
+			// Tint's error names its temp input under the user's folder; the cooked line keeps no absolute path
 			Wgsl = FString::Printf(TEXT("// minify rejected: %s\n"), *WGSL::ScrubPaths(MinifyError).Left(200).Replace(TEXT("\n"), TEXT(" "))) + Wgsl;
 			UE_LOG(LogTemp, Warning, TEXT("WGSL minify of %s rejected by Tint (the unminified text is kept): %s"), *Input.GenerateShaderName(), *MinifyError.Left(300));
 		}
 	}
 	if (Input.DumpDebugInfoEnabled())
 	{
-		// The large-game web port E3 (5dbb67f): the text the container holds (flattened and minified); Output.wgsl is Tint's text before both
+		// The text the container holds (flattened and minified); Output.wgsl is Tint's text before both
 		FFileHelper::SaveStringToFile(Wgsl, *FPaths::Combine(Input.DumpDebugInfoPath, TEXT("Final.wgsl")));
 	}
 	const FTCHARToUTF8 WgslUtf8(*Wgsl);
@@ -3490,7 +3488,7 @@ void CompileWGSLShader(const FShaderCompilerInput& Input, const FShaderPreproces
 	const int32 Bytes = CompileWGSLShaderFrom(Input, Source, Output, Sweep);
 	ON_SCOPE_EXIT
 	{
-		// w177 draft: an SF_WEBGPU_SM5 shader never fails the global shader map (the sweep compiles all of them); the errors that
+		// An SF_WEBGPU_SM5 shader never fails the global shader map (the sweep compiles all of them); the errors that
 		// have no stub class above (bindings, reflection, the WGSL declarations, a stage WebGPU lacks) end in one too. A Tint
 		// that could not run stays a compile error.
 		if (Input.ShaderFormat == NAME_SF_WEBGPU_SM5 && !Output.bSucceeded && !WGSL::GTintUnavailable
@@ -3503,7 +3501,7 @@ void CompileWGSLShader(const FShaderCompilerInput& Input, const FShaderPreproces
 		WGSL::WriteSweepRecord(Input, Output, Sweep);
 	};
 	// Nested [unroll] loops (the sky dome's procedural noise) unroll to megabytes of WGSL, and Chrome compiles such a pipeline
-	// for seconds (11.6 s for 1.46 MB, w172). Over the threshold the shader compiles again with its loops kept; the looped
+	// for seconds. Over the threshold the shader compiles again with its loops kept; the looped
 	// variant replaces it when it translates and is smaller. Loops whose index must be constant (offsets, resource arrays)
 	// make that variant fail, so those shaders keep the unrolled code.
 	const int32 Threshold = LoopThresholdBytes();
@@ -3562,8 +3560,8 @@ public:
 			}();
 			return HashCombine(Version, ES31TintStamp);
 		}
-		// w177 draft: SM5 is keyed apart: its own version, the sweep directory (a sweep never reads shaders compiled without one
-		// from the DDC), and its Tint (a new Tint recompiles every SM5 shader; ES3_1 keeps its keys). UE59 REN-4: by the Tint's
+		// SM5 is keyed apart: its own version, the sweep directory (a sweep never reads shaders compiled without one
+		// from the DDC), and its Tint (a new Tint recompiles every SM5 shader; ES3_1 keeps its keys). By the Tint's
 		// content (MD5), not its size and time, so a copied tint.exe with the same bytes keeps the keys
 		static const uint32 TintStamp = []()
 		{

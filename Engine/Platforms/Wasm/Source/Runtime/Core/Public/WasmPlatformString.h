@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161: the Unix string implementation with format specifiers for wasm32 (size_t and uintptr_t are 32-bit "unsigned long").
+// The Unix string implementation with format specifiers for wasm32 (size_t and uintptr_t are 32-bit "unsigned long").
 
 #pragma once
 

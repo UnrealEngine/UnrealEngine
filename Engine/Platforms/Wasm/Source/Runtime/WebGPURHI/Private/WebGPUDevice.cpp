@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P2.2, A.1, A.3, A.6): the module, the executor, device creation and capability globals.
+// The module, the executor, device creation and capability globals.
 
 #include "WebGPUPrivate.h"
 #include "WebGPUPipelinePrewarm.h"
@@ -71,9 +71,9 @@ EM_JS(void, WebGPUAnswerPageDevice, (int bTaken, const char* Why), {
 });
 #endif
 
-// UE59 REN-3: the desktop tier is wanted when the project targets it ([/Script/WasmTargetPlatform.WasmTargetSettings]
+// UE 5.9: the desktop tier is wanted when the project targets it ([/Script/WasmTargetPlatform.WasmTargetSettings]
 // bTargetDesktopTier, the key the cook reads) or with -WebGPUSM5; -WebGPUNoSM5 keeps the mobile tier. The device still
-// decides: without what SP_WEBGPU_SM5 needs the mobile tier runs (REN-9 adds the page's tier pick).
+// decides: without what SP_WEBGPU_SM5 needs the mobile tier runs (the page picks the tier first).
 static bool WebGPUWantsDesktopTier()
 {
 	static const bool bWant = []()
@@ -90,7 +90,7 @@ static bool WebGPUWantsDesktopTier()
 #if PLATFORM_WASM
 		FConfigCacheIni* Config = GConfig;
 #else
-		// UE59 R5 (review R2 gpu-3 #6): a native Dawn run reads the Wasm config hierarchy, where the cook reads the key
+		// A native Dawn run reads the Wasm config hierarchy, where the cook reads the key
 		// (Config/Wasm/WasmEngine.ini included), so native and web runs pick the same tier
 		FConfigCacheIni* Config = FConfigCacheIni::ForPlatform(FName(TEXT("Wasm")));
 		if (!Config)
@@ -108,7 +108,7 @@ static bool WebGPUWantsDesktopTier()
 }
 
 std::atomic<int32> GWebGPUErrorCount{0};
-// The large-game web port E2: what the executor is creating, named in the error it causes (Dawn reports validation errors during the call)
+// What the executor is creating, named in the error it causes (Dawn reports validation errors during the call)
 const TCHAR* GWebGPUErrorContext = nullptr;
 FWebGPUExecutor GWebGPUExecutor;
 FWebGPUDeviceState GWebGPU;
@@ -183,7 +183,7 @@ void FWebGPUExecutor::WakeUp()
 	{
 		// The proxied task only schedules the drain: Emscripten runs the system queue until it is empty, so a proxied task that
 		// cleared the flag and drained inline let every producer's wake-up add another one to the same JS task, which then never
-		// ended (w165: the page froze while frames kept presenting). The flag stays set until the scheduled drain starts.
+		// ended. The flag stays set until the scheduled drain starts.
 		emscripten_proxy_async(emscripten_proxy_get_system_queue(), emscripten_main_runtime_thread_id(),
 			[](void*)
 			{
@@ -198,7 +198,7 @@ void FWebGPUExecutor::WakeUp()
 #endif
 }
 
-// w167 (qarena)
+// query arena
 FWebGPUClosureLog::FChunk* FWebGPUClosureLog::NewChunk()
 {
 	FChunk* Chunk = Free.Num() ? Free.Pop(EAllowShrinking::No) : new FChunk;
@@ -333,7 +333,7 @@ void FWebGPUExecutor::EnqueueAndWait(TUniqueFunction<void()>&& Work)
 
 FWebGPUWaitStats GWebGPUWaitStats;
 
-// The large-game web port R2: the executor's busy time per frame, as GRHIThreadTime (that port's frame-stats code copies it into
+// The executor's busy time per frame, as GRHIThreadTime (that port's frame-stats code copies it into
 // the frame log's Executor column)
 void FWebGPUWaitStats::MarkFrame()
 {
@@ -351,7 +351,7 @@ void FWebGPUWaitStats::MarkFrame()
 	ExecutorBusyAtLastPresent = Total;
 }
 
-// w163 (a62998584): the start-up diagnostics read the blocking waits
+// The start-up diagnostics read the blocking waits
 FString WebGPUTakeWaitSummary()
 {
 	return GWebGPUWaitStats.TakeSummary();
@@ -369,7 +369,7 @@ FString FWebGPUWaitStats::TakeSummary()
 	}
 	Out += FString::Printf(TEXT("; executor busy %.1f ms, yield wait %.1f ms; gpu lag %llu frames"), double(ExecutorBusyMicros.exchange(0)) / 1000.0,
 		double(ExecutorYieldMicros.exchange(0)) / 1000.0, GpuLag.load());
-	// The large-game web port R2: which side lags (web runtime-perf lane: 16-18 ms a frame in inflight with 1-3 ms of GPU work)
+	// Which side lags (measured: 16-18 ms a frame in inflight with 1-3 ms of GPU work)
 	const uint64 Lags = LagFrames.exchange(0), Unpresented = LagUnpresented.exchange(0), Incomplete = LagIncomplete.exchange(0);
 	const uint64 Done = DoneCount.exchange(0), DoneSum = DoneSumMicros.exchange(0), DoneMax = DoneMaxMicros.exchange(0);
 	Out += FString::Printf(TEXT("; lag (mean frames) submitted-presented %.2f, presented-completed %.2f; present to work-done mean %.1f ms, max %.1f ms (%llu)"),
@@ -382,7 +382,7 @@ FString FWebGPUWaitStats::TakeSummary()
 void FWebGPUExecutor::Drain()
 {
 	const double DrainStart = FPlatformTime::Seconds();
-	// A1: every return from this drain adds its main-thread time to the executor-busy counter. the large-game web port R2: natively too (the
+	// every return from this drain adds its main-thread time to the executor-busy counter. natively too (the
 	// executor thread waits outside Drain, so a drain's span is busy time), for native Dawn profiles. Only the outermost drain
 	// counts (a nested drain's time is inside it), and a frame end inside a drain takes the time so far (MarkFrame).
 	struct FBusy
@@ -404,7 +404,7 @@ void FWebGPUExecutor::Drain()
 	{
 #if PLATFORM_WASM
 		// The budget is read every 32 closures: on Wasm FPlatformTime::Seconds is a JS call (emscripten_get_now), 9% of a drain
-		// when read after each one (w167's V8 profile)
+		// when read after each one
 		if (!bYieldAfterCurrent && (++ClosuresSinceCheck & 31) == 0 && FPlatformTime::Seconds() - DrainStart > 0.012)
 		{
 			// No present for 12 ms (the loading cover, a frame without a viewport draw) while the render thread keeps feeding:
@@ -746,7 +746,7 @@ void FWebGPUDynamicRHI::Init()
 		WGPURequestAdapterOptions Options = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
 		Options.powerPreference = WGPUPowerPreference_HighPerformance;
 #if WITH_WEBGPU_DAWN_NATIVE
-		// w177 draft: Dawn's D3D12 backend offers subgroups only when it compiles with DXC (Chrome turns use_dxc on); it loads
+		// Dawn's D3D12 backend offers subgroups only when it compiles with DXC (Chrome turns use_dxc on); it loads
 		// dxcompiler.dll and dxil.dll from webgpu_dawn.dll's folder
 		static const char* const SM5Toggles[] = { "use_dxc" };
 		WGPUDawnTogglesDescriptor Toggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
@@ -781,7 +781,7 @@ void FWebGPUDynamicRHI::Init()
 			GWebGPU.VendorId = Info.vendorID != 0 ? Info.vendorID : VendorIdFromString(Vendor);
 			GWebGPU.Backend = Info.backendType;
 #if PLATFORM_WASM
-			// ue59 web-4 (Excavator cfd6325ce): in the browser every adapter reports the WebGPU backend, so the implementation comes
+			// In the browser every adapter reports the WebGPU backend, so the implementation comes
 			// from the page: Firefox runs wgpu, which rejects sampling one aspect of a texture the pass writes the other aspect of
 			// ("conflicting usages RESOURCE and DEPTH_STENCIL_WRITE", Firefox 157); Chrome, Edge and native run Dawn
 			GWebGPU.bPerAspectUsage = EM_ASM_INT({ return navigator.userAgent.indexOf('Firefox') < 0 ? 1 : 0; }) != 0;
@@ -817,7 +817,7 @@ void FWebGPUDynamicRHI::Init()
 			GWebGPU.bUnorm16Formats = false;
 #endif
 			GWebGPU.bBC = Want(WGPUFeatureName_TextureCompressionBC);
-			// The large-game web port E2: BC volume textures (large games have BC1 and BC3 3D textures) need the sliced-3D feature
+			// BC volume textures (large games have BC1 and BC3 3D textures) need the sliced-3D feature
 			GWebGPU.bBCSliced3D = GWebGPU.bBC && Want(WGPUFeatureName_TextureCompressionBCSliced3D);
 			// ASTC (LDR) where the adapter has no BC, as most mobile GPUs, or with -WebGPUASTC: a BC adapter otherwise requests the
 			// same features as before. WebGPUSetupPixelFormats maps the ASTC formats when the device has the feature
@@ -840,8 +840,8 @@ void FWebGPUDynamicRHI::Init()
 				UE_LOGF(LogWebGPU, Log, "WebGPU: no primitive-index; the quad complexity debug views are off");
 			}
 			GWebGPU.bBGRA8Storage = Want(WGPUFeatureName_BGRA8UnormStorage);
-			Want(WGPUFeatureName_TimestampQuery);   // w167: -WebGPUTimestamps (WebGPUQueries.cpp)
-			// w177 draft: the desktop tier's shaders use subgroups (wave operations) and clip distances
+			Want(WGPUFeatureName_TimestampQuery);   // -WebGPUTimestamps (WebGPUQueries.cpp)
+			// The desktop tier's shaders use subgroups (wave operations) and clip distances
 			const bool bWantSM5 = WebGPUWantsDesktopTier();
 			if (bWantSM5)
 			{
@@ -894,7 +894,7 @@ void FWebGPUDynamicRHI::Init()
 			Required.maxComputeWorkgroupSizeY = AdapterLimits.maxComputeWorkgroupSizeY;
 			Required.maxComputeWorkgroupSizeZ = AdapterLimits.maxComputeWorkgroupSizeZ;
 			Required.maxBindingsPerBindGroup = AdapterLimits.maxBindingsPerBindGroup;
-			// WEB-10 (the large-game web port 117c737): both tiers. The mobile deferred GBuffer (scene color + GBufferA-C) costs exactly WebGPU's
+			// Both tiers. The mobile deferred GBuffer (scene color + GBufferA-C) costs exactly WebGPU's
 			// default 32 bytes per sample and the extended GBuffer (r.Mobile.ExtendedGBuffer) 40; the desktop tier's GBuffer
 			// (several targets, some 64-bit) more. Without the request a pipeline above 32 fails validation.
 			Required.maxColorAttachmentBytesPerSample = AdapterLimits.maxColorAttachmentBytesPerSample;
@@ -903,7 +903,7 @@ void FWebGPUDynamicRHI::Init()
 				// The deferred renderer's compute passes' storage textures
 				Required.maxStorageTexturesPerShaderStage = AdapterLimits.maxStorageTexturesPerShaderStage;
 			}
-			// w163 (EMA w163-47: with the CSM shader branch the mobile base pass's pixel shader binds a fifth uniform buffer, its
+			// (with the CSM shader branch the mobile base pass's pixel shader binds a fifth uniform buffer, its
 			// loose parameters, ring-backed per draw; past the 4 dynamic offsets of a stage it took a fixed offset, so every
 			// base-pass draw made a new bind group: 9-10 to 72-73 a frame, executor +1.0-1.65 ms). Chrome offers 10, Firefox 15
 			// Every limit above is the adapter's own value, so the request never asks for more than the adapter offers (requestDevice
@@ -967,7 +967,7 @@ void FWebGPUDynamicRHI::Init()
 			DeviceDesc.requiredFeatures = Features.GetData();
 			DeviceDesc.requiredLimits = &Required;
 #if WITH_WEBGPU_DAWN_NATIVE
-			// w177 draft: use_dxc for the device too (the adapter's toggles above decide which features it offers)
+			// Use_dxc for the device too (the adapter's toggles above decide which features it offers)
 			static const char* const SM5DeviceToggles[] = { "use_dxc" };
 			WGPUDawnTogglesDescriptor DeviceToggles = WGPU_DAWN_TOGGLES_DESCRIPTOR_INIT;
 			if (bWantSM5)
@@ -1054,23 +1054,23 @@ void FWebGPUDynamicRHI::Init()
 	}
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1] = ShaderPlatform;
 
-	// w177 draft: the desktop tier, when asked for (REN-3: WebGPUWantsDesktopTier) and the device has it; otherwise the
+	// The desktop tier, when asked for (WebGPUWantsDesktopTier) and the device has it; otherwise the
 	// mobile tier as before
 	if (WebGPUWantsDesktopTier())
 	{
 		const EShaderPlatform SM5Platform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(FName(TEXT("SP_WEBGPU_SM5")));
 		FString Missing;
 		if (SM5Platform == SP_NumPlatforms) { Missing += TEXT(" SP_WEBGPU_SM5 not registered;"); }
-		// UE59 R5 (review R2 gpu-3 #7): a cooked build has the SM5 global shaders only when it was cooked with the desktop tier;
+		// A cooked build has the SM5 global shaders only when it was cooked with the desktop tier;
 		// without them the engine would stop at start (no global shader map), so the mobile tier runs
 		if (FPlatformProperties::RequiresCookedData() && !IFileManager::Get().FileExists(*(FPaths::EngineDir() / TEXT("GlobalShaderCache-SP_WEBGPU_SM5.bin"))))
 		{
 			Missing += TEXT(" no SP_WEBGPU_SM5 global shaders in this cooked build;");
 		}
-		// UE59 R5 (review R2 sm5-l43 #6): PF_FloatRGB is rg11b10ufloat on SM5 (scene colour, sky LUT, Lumen), renderable only
+		// PF_FloatRGB is rg11b10ufloat on SM5 (scene colour, sky LUT, Lumen), renderable only
 		// with this feature
 		if (!GWebGPU.bRG11B10Renderable) { Missing += TEXT(" rg11b10ufloat-renderable;"); }
-		// UE59 REN-4: Lumen's radiosity, the translucency volume injection and velocity resolve read and write
+		// Lumen's radiosity, the translucency volume injection and velocity resolve read and write
 		// rgba32float/rgba16float storage textures, which WebGPU allows only with texture-formats-tier2
 		if (!GWebGPU.bTier2Formats) { Missing += TEXT(" texture-formats-tier2;"); }
 		// Subgroups are optional: SP_WEBGPU_SM5's wave operations are RuntimeDependent, so without them the renderer takes its
@@ -1086,7 +1086,7 @@ void FWebGPUDynamicRHI::Init()
 		if (Missing.IsEmpty())
 		{
 			GWebGPU.bSM5 = true;
-			// w177: the tier's own settings, the [WebGPU.SM5] section of the engine ini (the game's Config/Wasm/WasmEngine.ini):
+			// The tier's own settings, the [WebGPU.SM5] section of the engine ini (the game's Config/Wasm/WasmEngine.ini):
 			// what SP_WEBGPU_SM5 needs to run (no Nanite, no virtual shadow maps, software Lumen within WebGPU's bindings) at
 			// device-profile priority, so -WebGPUSM5 alone runs the tier; -dpcvars and the command line still override
 			{
@@ -1150,7 +1150,7 @@ void FWebGPUDynamicRHI::Init()
 		*GWebGPU.AdapterName, GWebGPU.VendorId, int32(GWebGPU.Backend), *LexToString(ShaderPlatform),
 		*LegacyShaderPlatformToShaderFormat(ShaderPlatform).ToString(), IsMobilePlatform(ShaderPlatform) ? 1 : 0,
 		GWebGPU.bFloat32Filterable ? 1 : 0, GWebGPU.bUnorm16Formats ? 1 : 0);
-	// w177: the limits the device was granted (SM5's TSR and deferred passes need more than the defaults; Chrome's top tier caps them)
+	// The limits the device was granted (SM5's TSR and deferred passes need more than the defaults; Chrome's top tier caps them)
 	UE_LOGF(LogWebGPU, Display, "WebGPU device limits: per stage %u sampled, %u samplers, %u storage buffers, %u storage textures, %u uniform buffers; %u bind groups, %u bindings per group; %u color attachments, %u bytes per sample; workgroup storage %u, invocations %u; storage binding %llu",
 		GWebGPU.Limits.maxSampledTexturesPerShaderStage, GWebGPU.Limits.maxSamplersPerShaderStage, GWebGPU.Limits.maxStorageBuffersPerShaderStage,
 		GWebGPU.Limits.maxStorageTexturesPerShaderStage, GWebGPU.Limits.maxUniformBuffersPerShaderStage, GWebGPU.Limits.maxBindGroups,
@@ -1165,7 +1165,7 @@ void FWebGPUDynamicRHI::Init()
 	GRHIVendorId = GWebGPU.VendorId;
 	GRHISupportsRHIThread = false;
 	// Asks UE to keep deferred deletes a few frames longer, as for an RHI thread. In 5.8 it does not delay FRHIResource
-	// deletes (w167): the executor's own references keep objects alive (DeferRelease, WebGPUCommands.cpp), and that, not this,
+	// deletes: the executor's own references keep objects alive (DeferRelease, WebGPUCommands.cpp), and that, not this,
 	// fixed the OldPacked & DeletingBit aborts
 	GRHINeedsExtraDeletionLatency = true;
 	GRHISupportsParallelRHIExecute = false;
@@ -1191,7 +1191,7 @@ void FWebGPUDynamicRHI::Init()
 	// (FVolumePass, WebGPUCommands.cpp), and SP_WEBGPU_SM5 compiles the volume slice shaders for it (WriteToSliceMainVS and
 	// the translucency lighting volume's injection pixel shaders). The mobile tier does not compile them.
 	GSupportsVolumeTextureRendering = GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5;
-	// The large-game web port R2: WebGPU occlusion results are only "some samples passed or not" on some backends (Dawn D3D12: binary queries)
+	// WebGPU occlusion results are only "some samples passed or not" on some backends (Dawn D3D12: binary queries)
 	GRHISupportsExactOcclusionQueries = false;
 	GRHISupportsTextureStreaming = true;
 	GRHISupportsMSAADepthSampleAccess = false;
@@ -1231,7 +1231,7 @@ void FWebGPUDynamicRHI::Shutdown()
 	RHIBlockUntilGPUIdle();
 	GWebGPUExecutor.EnqueueAndWait([]()
 	{
-		UE::WebGPU::ReleaseOcclusionQueries();   // UE59 R5 (review R2 gpu-3 #10)
+		UE::WebGPU::ReleaseOcclusionQueries();
 		if (GWebGPU.Queue) { wgpuQueueRelease(GWebGPU.Queue); GWebGPU.Queue = nullptr; }
 		if (GWebGPU.Device) { wgpuDeviceRelease(GWebGPU.Device); GWebGPU.Device = nullptr; }
 		if (GWebGPU.Adapter) { wgpuAdapterRelease(GWebGPU.Adapter); GWebGPU.Adapter = nullptr; }
@@ -1301,6 +1301,6 @@ void FWebGPUDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	}
 	EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(ERHIPipeline::Graphics, Args, FPlatformTime::Cycles64());
 	UE::RHI::GPUProfiler::ProcessEvents(MakeArrayView(&EventStream, 1));
-	// The large-game web port R2: the executor's frame boundary for webgpu.Stats.ExecutorMs (presents are none offscreen)
+	// The executor's frame boundary for webgpu.Stats.ExecutorMs (presents are none offscreen)
 	GWebGPUExecutor.Enqueue([]() { GWebGPUWaitStats.MarkFrame(); });
 }

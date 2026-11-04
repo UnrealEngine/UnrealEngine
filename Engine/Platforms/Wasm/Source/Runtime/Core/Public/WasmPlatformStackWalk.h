@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161: call stacks from emscripten_get_callstack (the JavaScript stack trace of the wasm frames); no symbolication in the
+// Call stacks from emscripten_get_callstack (the JavaScript stack trace of the wasm frames); no symbolication in the
 // binary (the .symbols map is read offline).
 
 #pragma once

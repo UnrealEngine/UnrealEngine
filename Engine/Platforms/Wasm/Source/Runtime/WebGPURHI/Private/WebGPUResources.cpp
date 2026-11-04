@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md A.2, A.7): RHI resources. Created on the calling thread, their WebGPU objects on the
+// RHI resources. Created on the calling thread, their WebGPU objects on the
 // executor; uploads copy into memory the queued work owns.
 
 #include "WebGPUCopies.h"
@@ -21,7 +21,7 @@
 
 using namespace UE::WebGPU;
 
-/** A storage-capable stand-in for a UAV texture whose format needs texture-formats-tier1 for storage (w174: Firefox 158
+/** A storage-capable stand-in for a UAV texture whose format needs texture-formats-tier1 for storage (Firefox 158
  *  plays the site but rejected rg11b10ufloat and rg16float storage textures); shaders follow the bound format through
  *  ModuleFor's storage-format variants. The stand-in keeps the format's component type. */
 WGPUTextureFormat WebGPUCoreStorageFormat(WGPUTextureFormat Format)
@@ -80,8 +80,7 @@ namespace
 			wgpuQueueWriteBuffer(GWebGPU.Queue, Buffer, Offset, Data, size_t(Size));
 			return;
 		}
-		// WebGPU writes whole 4-byte words: widen the write to the words it touches, the data at its own offset in them (w167,
-		// from w172's review: it was written at the aligned-down offset). The other bytes of the first and last word are
+		// WebGPU writes whole 4-byte words: widen the write to the words it touches, the data at its own offset in them (it was written at the aligned-down offset). The other bytes of the first and last word are
 		// written as zero: correct for a buffer's own padding, wrong for a neighbour's bytes sharing the word
 		const uint64 Start = Offset & ~uint64(3);
 		TArray<uint8> Padded;
@@ -126,7 +125,7 @@ namespace
 	void CreateTextureObject(FWebGPUTexture* Texture)
 	{
 		// The first of the queued create and a use makes the object (GetTexture, GetView): a draw recorded on another command
-		// list can reach the executor before the create task (w161: the Low shadow map after sg.ShadowQuality changed mid-run)
+		// list can reach the executor before the create task
 		if (Texture->Texture)
 		{
 			return;
@@ -163,7 +162,7 @@ namespace
 		{
 			if (!GWebGPU.bTier1Formats)
 			{
-				// ue59 web-9 (polish R-5, BugHawk #7): the stand-in follows the linear format an sRGB UAV texture is made in (the
+				// The stand-in follows the linear format an sRGB UAV texture is made in (the
 				// sRGB format has no storage form, so every sRGB UAV texture became RGBA16Float while the block below made it
 				// linear RGBA8: Texture->Format and the created format differed)
 				const WGPUTextureFormat Linear = bSRGB ? Format.Format : Texture->Format;
@@ -187,7 +186,7 @@ namespace
 		Texture->StorageFormat = Texture->Format;
 		if (bSRGB && !bStorageStandIn && (TextureDesc.usage & WGPUTextureUsage_StorageBinding))
 		{
-			// w177 draft: no sRGB storage in WebGPU (the desktop renderer's GBufferC is an sRGB UAV): the texture is linear, its
+			// No sRGB storage in WebGPU (the desktop renderer's GBufferC is an sRGB UAV): the texture is linear, its
 			// sampled and attachment views sRGB, its storage views linear
 			TextureDesc.format = Format.Format;
 			TextureDesc.viewFormatCount = 1;
@@ -199,13 +198,13 @@ namespace
 		FSubmitStats::Add(EStat::TexturesCreated);
 		if (BufferDumpsEnabled())
 		{
-			TrackTexture(Texture->Texture, Texture->GetName().ToString(), Desc.Format, TextureDesc.format, TextureDesc.size.width, TextureDesc.size.height, TextureDesc.sampleCount);   // w167
+			TrackTexture(Texture->Texture, Texture->GetName().ToString(), Desc.Format, TextureDesc.format, TextureDesc.size.width, TextureDesc.size.height, TextureDesc.sampleCount);
 		}
 	}
 }
 
 // ----------------------------------------------------------------------------------------------------------------------
-// w169 (browser-lanes.md B2): live buffers and textures by size, for the GPU memory target. webgpu.DumpResources [N] logs
+// Live buffers and textures by size, for the GPU memory target. webgpu.DumpResources [N] logs
 // the totals per kind and the N largest (default 40) with their names; rhi.DumpMemory has the totals per stat.
 
 #if !UE_BUILD_SHIPPING
@@ -260,16 +259,16 @@ namespace
 	}
 
 	FAutoConsoleCommand GDumpResourcesCommand(TEXT("webgpu.DumpResources"),
-		TEXT("w169: log the WebGPU RHI's live buffers and textures by kind and the N largest (default 40)"),
+		TEXT("log the WebGPU RHI's live buffers and textures by kind and the N largest (default 40)"),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&DumpResources));
 }
 #endif
 
 // ----------------------------------------------------------------------------------------------------------------------
-// w169: destroy on release (WebGPUPrivate.h). Executor thread only.
+// Destroy on release (WebGPUPrivate.h). Executor thread only.
 
 static TAutoConsoleVariable<int32> CVarWebGPUDestroyOnRelease(TEXT("webgpu.DestroyOnRelease"), 1,
-	TEXT("w169: 1 destroys a released texture or buffer after the next submit, freeing its GPU memory at once; 0 only releases "
+	TEXT("1 destroys a released texture or buffer after the next submit, freeing its GPU memory at once; 0 only releases "
 		"the handle (the browser frees the memory at a later garbage collection)"));
 
 namespace
@@ -315,16 +314,16 @@ FWebGPUBuffer::~FWebGPUBuffer()
 #endif
 	if (WGPUBuffer Twin = Expanded)
 	{
-		GWebGPUExecutor.Enqueue([Twin]() { WebGPUReleaseExpanded(Twin); });   // ue59 web-6
+		GWebGPUExecutor.Enqueue([Twin]() { WebGPUReleaseExpanded(Twin); });   // the expanded twin goes with the buffer
 	}
 	if (bArena)
 	{
-		// w167 (vbarena): the arena keeps its buffer; the range is reused once the arena wraps
+		// The arena keeps its buffer; the range is reused once the arena wraps
 	}
 	else if (WGPUBuffer Handle = Buffer)
 	{
-		// w167: cached bind groups go with the handle (a new buffer can reuse it)
-		// w169: the owner destroys it
+		// Cached bind groups go with the handle (a new buffer can reuse it)
+		// The owner destroys it
 		const bool bOwns = bOwnsHandle;
 		GWebGPUExecutor.Enqueue([Handle, bOwns]() { ForgetBindGroupsUsing(Handle); UntrackBuffer(Handle); if (bOwns) { WebGPUDeferDestroy(Handle); } else { wgpuBufferRelease(Handle); } });
 	}
@@ -333,10 +332,10 @@ FWebGPUBuffer::~FWebGPUBuffer()
 FRHIBufferInitializer FWebGPUDynamicRHI::RHICreateBufferInitializer(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& CreateDesc)
 {
 	TRefCountPtr<FWebGPUBuffer> Buffer = new FWebGPUBuffer(CreateDesc);
-	// ue59 web-4: shader-visible buffers hold at least one 16-byte element (a typed view reads vec4 elements, WebGPUBindGroups.cpp)
+	// shader-visible buffers hold at least one 16-byte element (a typed view reads vec4 elements, WebGPUBindGroups.cpp)
 	Buffer->AllocatedSize = FMath::Max<uint64>(Align4(CreateDesc.Size),
 		EnumHasAnyFlags(CreateDesc.Usage, EBufferUsageFlags::ShaderResource | EBufferUsageFlags::UnorderedAccess) ? 16 : 4);
-	// w169 (browser-lanes.md B2): the RHI memory stats, so rhi.DumpMemory and stat RHI show what the GPU memory holds
+	// The RHI memory stats, so rhi.DumpMemory and stat RHI show what the GPU memory holds
 	Buffer->StatsSize = Buffer->AllocatedSize;
 	UE::RHICore::UpdateGlobalBufferStats(CreateDesc, Buffer->StatsSize, true);
 #if !UE_BUILD_SHIPPING
@@ -362,7 +361,7 @@ FRHIBufferInitializer FWebGPUDynamicRHI::RHICreateBufferInitializer(FRHICommandL
 		Desc.usage = Usage;
 		Raw->Buffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc); // created zeroed
 		FSubmitStats::Add(EStat::BuffersCreated);
-		TrackBuffer(Raw->Buffer, Label, Raw->AllocatedSize);   // w167: -WebGPUDumpBuffers
+		TrackBuffer(Raw->Buffer, Label, Raw->AllocatedSize);   // -WebGPUDumpBuffers
 	});
 
 	if (CreateDesc.InitAction == ERHIBufferInitAction::ResourceArray && CreateDesc.InitialData)
@@ -371,7 +370,7 @@ FRHIBufferInitializer FWebGPUDynamicRHI::RHICreateBufferInitializer(FRHICommandL
 		CreateDesc.InitialData->Discard();
 		GWebGPUExecutor.Enqueue([Buffer, Data = MoveTemp(Data)]() mutable
 		{
-			ON_SCOPE_EXIT { DeferRelease(Buffer); };   // ue59 web-9 (polish R-4, W13)
+			ON_SCOPE_EXIT { DeferRelease(Buffer); };   // released once the GPU work that uses it is done
 			if (Buffer->bArena)
 			{
 				VolatileArenaWrite(Buffer->ArenaOffset, Data.GetData(), Data.Num());
@@ -380,7 +379,7 @@ FRHIBufferInitializer FWebGPUDynamicRHI::RHICreateBufferInitializer(FRHICommandL
 			}
 			FSubmitStats::NoteUpload([&]() { return TEXT("init:") + Buffer->GetName().ToString(); }, Data.Num());
 			WriteBufferPadded(Buffer->Buffer, 0, Data.GetData(), Data.Num());
-			WebGPUNoteBufferWrite(Buffer.GetReference());   // ue59 web-6: an expanded twin refills
+			WebGPUNoteBufferWrite(Buffer.GetReference());   // an expanded twin refills
 		});
 	}
 
@@ -402,8 +401,8 @@ FRHIBufferInitializer FWebGPUDynamicRHI::RHICreateBufferInitializer(FRHICommandL
 				FWebGPUBuffer* Raw = Buffer.GetReference();
 				GWebGPUExecutor.Enqueue([Raw, Keep = Buffer, Data = MoveTemp(Data)]() mutable
 				{
-					ON_SCOPE_EXIT { DeferRelease(Keep); };   // ue59 web-9 (polish R-4, W13)
-					WebGPUNoteBufferWrite(Raw);   // ue59 web-6: an expanded twin refills
+					ON_SCOPE_EXIT { DeferRelease(Keep); };   // released once the GPU work that uses it is done
+					WebGPUNoteBufferWrite(Raw);   // an expanded twin refills
 					if (Raw->bArena)
 					{
 						VolatileArenaWrite(Raw->ArenaOffset, Data.GetData(), Data.Num());
@@ -490,8 +489,8 @@ void FWebGPUDynamicRHI::UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdLis
 		const uint32 Offset = Buffer->LockOffset;
 		GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUBuffer>(Buffer), Offset, Data = MoveTemp(Data)]() mutable
 		{
-			ON_SCOPE_EXIT { DeferRelease(Keep); };   // ue59 web-9 (polish R-4, W13)
-			WebGPUNoteBufferWrite(Keep.GetReference());   // ue59 web-6: an expanded twin refills
+			ON_SCOPE_EXIT { DeferRelease(Keep); };   // released once the GPU work that uses it is done
+			WebGPUNoteBufferWrite(Keep.GetReference());   // an expanded twin refills
 			if (Keep->bArena)
 			{
 				// The arena uploads once per submit, before it, so draws already encoded this submission would read this write
@@ -520,7 +519,7 @@ void FWebGPUDynamicRHI::UnlockBuffer_BottomOfPipe(FRHICommandListBase& RHICmdLis
 				return;
 			}
 			FSubmitStats::NoteUpload([&]() { return TEXT("lock:") + Keep->GetName().ToString(); }, Data.Num());
-			// ue59 web-11 (polish: View.SkyIrradianceEnvironmentMap all zeros): a queue write lands before the whole command
+			// (seen as an all-zero View.SkyIrradianceEnvironmentMap) a queue write lands before the whole command
 			// buffer being recorded, so an earlier pass in it that wrote this buffer (a pooled RDG buffer's previous user) ran
 			// after the upload and overwrote it. While that command buffer is open the write goes in its order
 			if (Exec().Encoder)
@@ -543,19 +542,19 @@ void FWebGPUDynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TAr
 		{
 			FWebGPUBuffer* Dst = static_cast<FWebGPUBuffer*>(Info.GetBuffer().Dst);
 			FWebGPUBuffer* Src = static_cast<FWebGPUBuffer*>(Info.GetBuffer().Src);
-			// ue59 web-9 (polish R-3, review W12): an arena range is the shared arena buffer's, never AddRef'd for it: neither
+			// an arena range is the shared arena buffer's, never AddRef'd for it: neither
 			// released nor referenced here; the arena flag moves with the contents (render thread, read by the destructor)
 			const bool bSrcArena = Src && Src->bArena;
 			GWebGPUExecutor.Enqueue([Dst = TRefCountPtr<FWebGPUBuffer>(Dst), Src = TRefCountPtr<FWebGPUBuffer>(Src), bDstArena = Dst->bArena, bSrcArena]() mutable
 			{
-				ON_SCOPE_EXIT { DeferRelease(Dst); DeferRelease(Src); };   // ue59 web-9 (polish R-4, W13)
+				ON_SCOPE_EXIT { DeferRelease(Dst); DeferRelease(Src); };   // released once the GPU work that uses it is done
 				if (Dst->Buffer && !bDstArena)
 				{
 					ForgetBindGroupsUsing(Dst->Buffer);
 					UntrackBuffer(Dst->Buffer);
 					if (Dst->bOwnsHandle) { WebGPUDeferDestroy(Dst->Buffer); } else { wgpuBufferRelease(Dst->Buffer); }
 				}
-				// ue59 web-6: the twin goes with the contents
+				// the twin goes with the contents
 				WebGPUReleaseExpanded(Dst->Expanded);
 				Dst->Expanded = Src ? Src->Expanded : nullptr;
 				Dst->ExpandedSize = Src ? Src->ExpandedSize : 0;
@@ -567,12 +566,12 @@ void FWebGPUDynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TAr
 				Dst->ArenaOffset = Src ? Src->ArenaOffset : 0;
 				if (Dst->Buffer && !bSrcArena) { wgpuBufferAddRef(Dst->Buffer); }
 				Dst->AllocatedSize = Src ? Src->AllocatedSize : 0;
-				// w169: the destroy goes with the contents
+				// The destroy goes with the contents
 				Dst->bOwnsHandle = Src ? Src->bOwnsHandle : false;
 				if (Src) { Src->bOwnsHandle = false; }
 			});
 			Dst->bArena = bSrcArena;
-			// ue59 web-9 (polish R-3, review W11): a null source is UE's release path (as Metal and D3D12)
+			// a null source is UE's release path (as Metal and D3D12)
 			if (Src) { Dst->TakeOwnershipFrom(*Src); } else { Dst->ReleaseOwnershipOfDesc(); }
 			if (Dst->StatsSize)
 			{
@@ -624,7 +623,7 @@ FWebGPUTexture::~FWebGPUTexture()
 		const bool bBackBuffer = bIsBackBuffer;
 		GWebGPUExecutor.Enqueue([Handle, CopyHandle, bBackBuffer, AllViews = MoveTemp(AllViews)]()
 		{
-			EndPassIfHeld();   // w167: a held pass keyed by these views must not take a new texture whose view reuses the handle
+			EndPassIfHeld();   // A held pass keyed by these views must not take a new texture whose view reuses the handle
 			for (WGPUTextureView View : AllViews) { ForgetBindGroupsUsing(View); wgpuTextureViewRelease(View); }
 			if (CopyHandle) { WebGPUDeferDestroy(CopyHandle); }
 			if (Handle) { UntrackTexture(Handle); if (bBackBuffer) { wgpuTextureRelease(Handle); } else { WebGPUDeferDestroy(Handle); } }
@@ -688,7 +687,7 @@ WGPUTextureView FWebGPUTexture::GetView(uint32 MipIndex, uint32 NumMips, uint32 
 	const uint32 Layers = ArrayLayers(ViewTextureDesc);
 	NumMips = FMath::Min<uint32>(NumMips, ViewTextureDesc.NumMips - MipIndex);
 	NumSlices = FMath::Min<uint32>(NumSlices, Layers - ArraySlice);
-	// A storage view differs only for an sRGB texture with UAVs (w177: StorageFormat)
+	// A storage view differs only for an sRGB texture with UAVs
 	bStorage = bStorage && StorageFormat != WGPUTextureFormat_Undefined && StorageFormat != Format;
 	const uint64 Key = uint64(MipIndex) | (uint64(NumMips) << 8) | (uint64(ArraySlice) << 16) | (uint64(NumSlices) << 32) | (uint64(Dimension) << 48) | (uint64(Aspect) << 56)
 		| (uint64(bStorage) << 63);
@@ -735,7 +734,7 @@ FRHITextureInitializer FWebGPUDynamicRHI::RHICreateTextureInitializer(FRHIComman
 {
 	TRefCountPtr<FWebGPUTexture> Texture = new FWebGPUTexture(CreateDesc);
 	FWebGPUTexture* Raw = Texture.GetReference();
-	// w169: the RHI memory stats, by the size the RHI reports for the description (RHICalcTexturePlatformSize)
+	// The RHI memory stats, by the size the RHI reports for the description (RHICalcTexturePlatformSize)
 	Texture->StatsSize = WebGPUTextureSize(CreateDesc);
 	UE::RHICore::UpdateGlobalTextureStats(CreateDesc, Texture->StatsSize, false, true);
 #if !UE_BUILD_SHIPPING
@@ -906,7 +905,7 @@ WGPUSampler FWebGPUSamplerState::GetSampler(bool bFiltering)
 		Desc.mipmapFilter = (bFiltering && (Initializer.Filter == SF_Trilinear || bAnisotropic)) ? WGPUMipmapFilterMode_Linear : WGPUMipmapFilterMode_Nearest;
 		Desc.lodMinClamp = FMath::Max(Initializer.MinMipLevel, 0.0f);
 		Desc.lodMaxClamp = FMath::Min(Initializer.MaxMipLevel, 32.0f);
-		// The large-game web port R2 (T1a's warm web loads, 2 of 15: "LOD min clamp (0.000000) is larger than the max clamp (0.000000)"): an
+		// An
 		// initializer whose max is below its min by a hair, or NaN, becomes a sampler clamped at the min level instead of a
 		// validation error (and the invalid bind groups that follow)
 		if (!(Desc.lodMaxClamp >= Desc.lodMinClamp))
@@ -1038,7 +1037,7 @@ WGPUShaderModule FWebGPUShaderData::CreateModule(FAnsiStringView Wgsl, const TCH
 
 void FWebGPUShaderData::ReleaseModule()
 {
-	// ue59 web-9 (polish R-5, BugHawk #8): the storage-format and interpolation variants go too when Module was never made
+	// The storage-format and interpolation variants go too when Module was never made
 	// (ModuleFor can create a variant without ModuleNow)
 	const WGPUShaderModule Handle = Module;
 	Module = nullptr;
@@ -1101,7 +1100,7 @@ FComputeShaderRHIRef FWebGPUDynamicRHI::RHICreateComputeShader(const FRHICreateS
 
 // ----------------------------------------------------------------------------------------------------------------------
 // Uniform buffers (A.7: commands recorded earlier keep the old data: an update writes a new buffer or ring slot, or in place
-// only when no draw of the submission being recorded binds the buffer, w167 ubinplace)
+// only when no draw of the submission being recorded binds the buffer, in-place uniform update)
 
 FWebGPUUniformBuffer::~FWebGPUUniformBuffer()
 {
@@ -1135,12 +1134,12 @@ void FWebGPUUniformBuffer::Fill(const void* Contents)
 	}
 	else
 	{
-		// w167: an update replaces the resources on the executor, in order with the draws queued before it, which still read
+		// An update replaces the resources on the executor, in order with the draws queued before it, which still read
 		// the old table (it was swapped on the calling thread: a draw then read a released resource, "OldPacked & DeletingBit")
 		GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUUniformBuffer>(UniformBuffer), Table = MoveTemp(Table), bUniformView]() mutable
 		{
 			ON_SCOPE_EXIT { DeferRelease(Keep); };
-			BumpBindings();   // w167 (stageskip): a group read the old table
+			BumpBindings();   // A group read the old table
 			for (TRefCountPtr<FRHIResource>& Old : Keep->ResourceTable) { DeferRelease(Old); }
 			DeferRelease(Keep->UniformViewSRV);
 			Keep->ResourceTable = MoveTemp(Table);
@@ -1160,18 +1159,18 @@ void FWebGPUUniformBuffer::Fill(const void* Contents)
 	FSubmitStats::Add(EStat::Commands);
 	GWebGPUExecutor.Enqueue([Keep = TRefCountPtr<FWebGPUUniformBuffer>(UniformBuffer), Data = MoveTemp(Data)]() mutable
 	{
-		ON_SCOPE_EXIT { DeferRelease(Keep); };   // w167: the buffer's last reference may be this one (WebGPUBindGroups.h)
+		ON_SCOPE_EXIT { DeferRelease(Keep); };   // The buffer's last reference may be this one (WebGPUBindGroups.h)
 		if (SubmitLevers().bSkipSameUniforms && Keep->Buffer && !Keep->bRingBacked && Keep->Shadow.Num() == Data.Num()
 			&& FMemory::Memcmp(Keep->Shadow.GetData(), Data.GetData(), Data.Num()) == 0)
 		{
-			// w167 (ubsame): its own buffer already holds these constants (a ring slot is reused, so a ring-backed buffer always writes)
+			// Its own buffer already holds these constants (a ring slot is reused, so a ring-backed buffer always writes)
 			FSubmitStats::Add(EStat::UniformBuffersSame);
 			return;
 		}
 		if (SubmitLevers().bUniformInPlace && Keep->Buffer && !Keep->bRingBacked && Keep->LastBoundSerial != SubmitSerial()
 			&& Keep->Shadow.Num() == Data.Num())
 		{
-			// w167 (ubinplace): no draw of the submission being recorded binds the buffer, so a queue write in place is ordered
+			// No draw of the submission being recorded binds the buffer, so a queue write in place is ordered
 			// after every submission that read the old data: no new buffer, and the bind groups that bind it stay valid
 			FSubmitStats::NoteUpload([&]() { return TEXT("ub:") + Keep->GetLayout().GetDebugName(); }, Data.Num());
 			WriteBufferPadded(Keep->Buffer, 0, Data.GetData(), Data.Num());
@@ -1191,7 +1190,7 @@ void FWebGPUUniformBuffer::Fill(const void* Contents)
 		FSubmitStats::Add(EStat::UniformBufferBytes, Data.Num());
 		if (Keep->bSingleFrame && SubmitLevers().bUniformRing)
 		{
-			// w167: no buffer of its own, a slot in the uniform ring (the bind groups that bind it stay valid across frames)
+			// No buffer of its own, a slot in the uniform ring (the bind groups that bind it stay valid across frames)
 			if (!SubmitLevers().bBatchUniformRing)
 			{
 				FSubmitStats::NoteUpload([&]() { return TEXT("ubring:") + Keep->GetLayout().GetDebugName(); }, Data.Num());
@@ -1204,7 +1203,7 @@ void FWebGPUUniformBuffer::Fill(const void* Contents)
 		FSubmitStats::Add(EStat::UniformBuffersCreated);
 		WGPUBufferDescriptor Desc = WGPU_BUFFER_DESCRIPTOR_INIT;
 		Desc.size = Align(uint64(Data.Num()), uint64(16));
-		Desc.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst | (BufferDumpsEnabled() ? WGPUBufferUsage_CopySrc : WGPUBufferUsage_None);   // w167: trace dumps copy from it
+		Desc.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst | (BufferDumpsEnabled() ? WGPUBufferUsage_CopySrc : WGPUBufferUsage_None);   // Trace dumps copy from it
 		Keep->Buffer = wgpuDeviceCreateBuffer(GWebGPU.Device, &Desc);
 		FSubmitStats::NoteUpload([&]() { return TEXT("ubnew:") + Keep->GetLayout().GetDebugName(); }, Data.Num());
 		WriteBufferPadded(Keep->Buffer, 0, Data.GetData(), Data.Num());
@@ -1215,7 +1214,7 @@ void FWebGPUUniformBuffer::Fill(const void* Contents)
 
 FUniformBufferRHIRef FWebGPUDynamicRHI::RHICreateUniformBuffer(const void* Contents, const FRHIUniformBufferLayout* Layout, EUniformBufferUsage Usage, EUniformBufferValidation Validation)
 {
-	// w167: referenced before Fill, whose closure (run inline on the executor thread) would otherwise drop the last reference
+	// Referenced before Fill, whose closure (run inline on the executor thread) would otherwise drop the last reference
 	TRefCountPtr<FWebGPUUniformBuffer> UniformBuffer = new FWebGPUUniformBuffer(Layout);
 	UniformBuffer->bSingleFrame = Usage != UniformBuffer_MultiFrame;
 	UniformBuffer->Fill(Contents);

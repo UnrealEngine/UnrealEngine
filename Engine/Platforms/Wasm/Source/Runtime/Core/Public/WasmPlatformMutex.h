@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161: pthread mutexes; a "system-wide" mutex always succeeds (one process per page).
+// Pthread mutexes; a "system-wide" mutex always succeeds (one process per page).
 
 #pragma once
 

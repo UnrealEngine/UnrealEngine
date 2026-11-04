@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE59 WEB-21, POL-48: the Wasm project settings (Project Settings > Platforms > Wasm). One section for every web option
-// (PLAN.md 2.10): [/Script/WasmTargetPlatform.WasmTargetSettings] in the project's DefaultEngine.ini. UBT, UAT, the cooker
+// The Wasm project settings (Project Settings > Platforms > Wasm). One section for every web option
+// [/Script/WasmTargetPlatform.WasmTargetSettings] in the project's DefaultEngine.ini. UBT, UAT, the cooker
 // and the page read the keys from config, so nothing at run time loads this class. UAT writes the page fields into the staged
 // index.html's <meta> tags (Engine/Platforms/Wasm/Docs/PageContract.md lists them); the defaults here are the template's.
 
@@ -42,7 +42,7 @@ enum class EWasmPersistentStorage : uint8
 	Never,
 };
 
-/** Review P3: what a link's ?args= may pass to the engine (the arguments go first on the command line) */
+/** What a link's ?args= may pass to the engine (the arguments go first on the command line) */
 UENUM(BlueprintType)
 enum class EWasmQueryArgs : uint8
 {
@@ -110,12 +110,12 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Page")
 	FString EndLinkText;
 
-	/** An intro shell (POL-5): the page path of a script the project stages through Build/Wasm/Template (for example
+	/** An intro shell: the page path of a script the project stages through Build/Wasm/Template (for example
 	 *  "shell/intro.js"); it registers with ue.shell and plays while the engine boots. Empty: none */
 	UPROPERTY(EditAnywhere, config, Category = "Page")
 	FString IntroShellScript;
 
-	// ---- Branding (POL-4) ------------------------------------------------------------------------------------------------
+	// ---- Branding ------------------------------------------------------------------------------------------------
 
 	/** The accent colour (#rrggbb): browser theme colour, loading bar and key caps. Empty: the template's */
 	UPROPERTY(EditAnywhere, config, Category = "Branding")
@@ -163,7 +163,7 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Compatibility")
 	bool bGpuCheckPicksResolution = false;
 
-	// ---- Error reports (POL-40) ---------------------------------------------------------------------------------------
+	// ---- Error reports ---------------------------------------------------------------------------------------
 
 	/** An https endpoint that takes a JSON POST when the game stops with an error (kind, message, last engine lines, browser
 	 *  and GPU; no query string, no cookies). Empty: no reports */
@@ -176,7 +176,7 @@ public:
 
 	// ---- Renderer -----------------------------------------------------------------------------------------------------
 
-	/** Cook the desktop renderer tier (SP_WEBGPU_SM5) beside the mobile tier; the page picks one per GPU (REN-3) */
+	/** Cook the desktop renderer tier (SP_WEBGPU_SM5) beside the mobile tier; the page picks one per GPU */
 	UPROPERTY(EditAnywhere, config, Category = "Renderer")
 	bool bTargetDesktopTier = false;
 
@@ -199,7 +199,7 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Packaging", meta = (ClampMin = "1", ClampMax = "11"))
 	int32 BrotliQualityDevelopment = 5;
 
-	/** Compress the pak and IoStore containers with the packaging settings' format (Oodle Kraken). On (Q-67 with WEB-12): with
+	/** Compress the pak and IoStore containers with the packaging settings' format (Oodle). On by default: with
 	 *  Oodle in wasm, Kraken containers start as soon as or sooner than raw ones with Brotli siblings and halve the browser
 	 *  cache. Off stages them uncompressed */
 	UPROPERTY(EditAnywhere, config, Category = "Packaging")
