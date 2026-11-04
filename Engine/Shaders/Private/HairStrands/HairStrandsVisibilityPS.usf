@@ -55,7 +55,7 @@ void MainVisibility(
 	, out float OutColor0 : SV_Target0
 	, out float2 OutColor1 : SV_Target1
 #elif HAIR_RENDER_MODE == RENDER_MODE_MSAA_VISIBILITY
-	, out uint OutColor0 : SV_Target0
+	, out FHairVisIdTexel OutColor0 : SV_Target0
 #endif
 )
 {
@@ -120,9 +120,9 @@ void MainVisibility(
 
 #if HAIR_RENDER_MODE == RENDER_MODE_MSAA_VISIBILITY
   #if HAIR_STRAND_MESH_FACTORY
-	OutColor0 = PackHairVisControlPointMaterialId(HairControlPointId, HairVisibilityPass_HairMaterialId);
+	OutColor0 = EncodeHairVisIdTexel(PackHairVisControlPointMaterialId(HairControlPointId, HairVisibilityPass_HairMaterialId));
   #else
-	OutColor0 = 0;
+	OutColor0 = EncodeHairVisIdTexel(0);
   #endif
 #endif
 }
