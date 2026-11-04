@@ -900,34 +900,27 @@ bool FPolygroupsGenerator::FindPolygroupsFromAreaDensityPointSampling(
 	Components.FindConnectedTriangles(TrisConnectedPredicate);
 	int32 NumConnected = Components.Num();
 
-	struct FComponentContext
-	{
-		TArray< int32 > Seeds;
-	};
+	TArray<TArray<int32>> SeedsPerComponent;
+	SeedsPerComponent.SetNum(NumConnected);
 
-	TArray<FComponentContext> Contexts;
-	Contexts.SetNum(NumConnected);
-	TArrayView<FComponentContext> ContextView = TArrayView<FComponentContext>(Contexts);
+	ParallelFor(NumConnected,
+		[this, ExpectedAreaPerSeed, &FaceGraph, &Components, &SeedsPerComponent](int32 ComponentIndex) {
 
-	ParallelForWithExistingTaskContext(ContextView, NumConnected, 1,
-		[this, ExpectedAreaPerSeed, &FaceGraph, &Components](FComponentContext &Context, int32 k) {
-
-			TArray<int32> ComponentSeeds;
+			TArray<int32>& ComponentSeeds = SeedsPerComponent[ComponentIndex];
 
 			double ComponentTotalArea = 0.0;
-			for (int32 tid : Components[k].Indices)
+			for (int32 tid : Components[ComponentIndex].Indices)
 			{
 				ComponentTotalArea += Mesh->GetTriArea(tid);
 			}
 			int32 DesiredSeeds = FMath::Max(1, FMath::CeilToInt32(ComponentTotalArea / ExpectedAreaPerSeed));
-			
-			ComponentSeeds.Add(Components[k].Indices[0]);
+
+			ComponentSeeds.Add(Components[ComponentIndex].Indices[0]);
 
 			// We're going to bail early if we only need one seed for this component.
 			// No need to build the expensive Dijkstra weights if we're already done.
 			if (DesiredSeeds == 1)
 			{
-				Context.Seeds.Append(ComponentSeeds);
 				return;
 			}
 
@@ -949,14 +942,12 @@ bool FPolygroupsGenerator::FindPolygroupsFromAreaDensityPointSampling(
 					break;
 				}
 			}
-
-			Context.Seeds.Append(ComponentSeeds);
 		}
 	);
 
-	for (int32 k = 0; k < NumConnected; ++k)
+	for (const TArray<int32>& ComponentSeeds : SeedsPerComponent)
 	{
-		SeedIndices.Append(Contexts[k].Seeds);
+		SeedIndices.Append(ComponentSeeds);
 	}
 
 	// Now that we have furthest point set, recompute a Dijkstra propagation with optional weighting
