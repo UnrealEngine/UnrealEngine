@@ -48,6 +48,9 @@ namespace UE::PoseSearch
 		DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAsyncBuildIndexCompleted, const UPoseSearchDatabase*, EAsyncBuildIndexResult);
 		static UE_API FOnAsyncBuildIndexCompleted OnAsyncBuildIndexCompleted;
 
+		/** Adds the packages, other than the Database's own, of every object the Database search index key is composed from. Game thread only. */
+		static void GetSearchIndexInputPackages(const UPoseSearchDatabase* Database, TSet<FName>& OutPackageNames);
+
 		static void Clear();
 
 	private:

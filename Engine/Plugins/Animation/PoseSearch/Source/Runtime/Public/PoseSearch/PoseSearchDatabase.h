@@ -186,6 +186,12 @@ struct FPoseSearchDatabaseAnimationAsset : public FPoseSearchDatabaseAnimationAs
 	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const override;
 	UE_API virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
+
+	/**
+	 * Cook saves write a disabled UPoseSearchDatabase entry without its AnimAsset, so the cooked database doesn't import it.
+	 * Returns false, selecting the default tagged property serialization, in every other case.
+	 */
+	UE_API bool Serialize(FStructuredArchive::FSlot Slot, UStruct* DefaultsStruct, const void* Defaults);
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
@@ -220,7 +226,12 @@ struct FPoseSearchDatabaseAnimationAsset : public FPoseSearchDatabaseAnimationAs
 
 template<> struct TStructOpsTypeTraits<FPoseSearchDatabaseAnimationAsset> : public TStructOpsTypeTraitsBase2<FPoseSearchDatabaseAnimationAsset>
 {
-	enum { WithIdenticalViaEquality = true };
+	enum
+	{
+		WithIdenticalViaEquality = true,
+		WithStructuredSerializer = WITH_EDITORONLY_DATA,
+	};
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Strong;
 };
 
 
@@ -560,6 +571,8 @@ private:
 	UPROPERTY()
 	TArray<FPoseSearchDatabaseAnimationAsset> DatabaseAnimationAssets;
 
+	// FPoseSearchDatabaseAnimationAsset::Serialize identifies the elements of DatabaseAnimationAssets
+	friend struct FPoseSearchDatabaseAnimationAsset;
 
 public:
 	/** Array of tags that can be used as metadata. */
@@ -711,6 +724,7 @@ public:
 
 	UE_API virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	UE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	UE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 
 	typedef FOnDerivedDataRebuildMulticaster::FDelegate FOnDerivedDataRebuild;
 	void RegisterOnDerivedDataRebuild(const FOnDerivedDataRebuild& Delegate) { OnDerivedDataRebuild.Add(Delegate); }
