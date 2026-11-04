@@ -652,7 +652,9 @@ $ bLinkRemote : If UBA should distribute linking to remote workers. This needs b
 
 $ StoreCapacityGb : The amount of gigabytes UBA is allowed to use to store workset and cached data. It is a good idea to have this >10gb
 
-$ MaxWorkers : Max number of worker threads that can handle messages from remotes.
+$ MaxLocalWorkerThreads : Max number of worker threads that can handle messages from remotes.
+
+$ MaxWorkers : Max number of worker threads that can handle messages from remotes; Obsolete, please use MaxLocalWorkerThreads instead
 
 $ SendSize : Max size of each message sent from server to client
 

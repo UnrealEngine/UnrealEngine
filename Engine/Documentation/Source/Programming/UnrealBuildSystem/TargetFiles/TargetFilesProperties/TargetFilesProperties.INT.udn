@@ -18,6 +18,8 @@ $ IncludeTestsFolder (Boolean): Whether the Tests folder at first level of modul
 
 $ Architecture (UnrealArch): Gets the Architecture in the normal case where there is a single Architecture in Architectures (this will throw an exception if there is more than one architecture specified)
 
+$ DisablePluginModules (Dictionary&lt;String, HashSet&lt;String&gt;&gt;): Mapping of plugin name to set of modules to disable. Can be used to disable individual modules in a target that otherwise needs the rest of the plugin.
+
 $ bIWYU (Boolean): Enables "include what you use" by default for modules in this target. Changes the default PCH mode for any module in this project to PCHUsageMode.UseExplicitOrSharedPCHs.
 
 $ DisableDebugInfoModules (HashSet&lt;String&gt;): Modules that should have debug info disabled
@@ -76,6 +78,8 @@ $ PostCleanSteps (List&lt;String&gt;): Specifies a list of steps which should be
 
 $ PreBuildSteps (List&lt;String&gt;): Specifies a list of steps which should be executed before this target is built, in the context of the host platform's shell. The following variables will be expanded before execution: $(EngineDir), $(ProjectDir), $(TargetName), $(TargetPlatform), $(TargetConfiguration), $(TargetType), $(ProjectFile).
 
+$ ExternalDependencies (List&lt;String&gt;): UE59 GAP-8: files outside the rules files that this target's rules read (a plugin deny list, a class strip list, a trim profile). A change to one invalidates the makefile, as a change to the Target.cs does, so the rules are read again. Relative paths are relative to the directory of the Target.cs. The target-level counterpart of ModuleRules.ExternalDependencies.
+
 $ PostBuildSteps (List&lt;String&gt;): Specifies a list of steps which should be executed after this target is built, in the context of the host platform's shell. The following variables will be expanded before execution: $(EngineDir), $(ProjectDir), $(TargetName), $(TargetPlatform), $(TargetConfiguration), $(TargetType), $(ProjectFile).
 
 $ AdditionalBuildProducts (List&lt;String&gt;): Specifies additional build products produced as part of this target.
@@ -87,6 +91,8 @@ $ bGenerateProjectFiles (Boolean): Expose the bGenerateProjectFiles flag to targ
 $ bShouldTargetRulesTogglePlugins (Boolean): Indicates whether target rules should be used to explicitly enable or disable plugins. Usually not needed for project generation unless project files indicate whether referenced plugins should be built or not.
 
 $ bIsEngineInstalled (Boolean): Expose a setting for whether or not the engine is installed
+
+$ AppliedTrimProfiles (List&lt;String&gt;): UE59 TRIM-5: the trim profiles applied to this target by , in order.
 
 
 ### Read/Write Properties
@@ -171,6 +177,8 @@ $ bBuildAllModules (Boolean): Build all the modules that are valid for this targ
 $ VSTestRunSettingsFile (FileReference): Set this to reference a VSTest run settings file from generated projects.
 
 $ bRuntimeDependenciesComeFromBuildPlugins (Boolean): If this is true, then the BuildPlugins list will be used to populate RuntimeDependencies, rather than EnablePlugins
+
+$ bSupportDelayedCompiledInTypes (Boolean): UE59 CON-2: UE6's switch for monolithic targets that register a module's reflected types only when the module loads (UnrealConsole.Target.cs sets it). Accepted so UE6 rules files compile unchanged; UBT does not implement it yet (CON-10) and warns when a target sets it.
 
 $ bAllowEnginePluginsEnabledByDefault (Boolean): If false, suppress loading "enabled by default" engine plugins not explicitly enabled by the project or target files.
 
@@ -696,5 +704,11 @@ $ ModuleIncludePathWarningLevel (WarningLevel): How to treat general module incl
 $ ModuleIncludePrivateWarningLevel (WarningLevel): How to treat private module include path validation messages, where a module is adding an include path that exposes private headers
 
 $ ModuleIncludeSubdirectoryWarningLevel (WarningLevel): How to treat unnecessary module sub-directory include path validation messages
+
+$ bDisabledPluginsOverrideDependencies (Boolean): UE59 TRIM-4a: when true, a plugin in  stays disabled even when another enabled plugin's descriptor lists it as a dependency (the default  drops that dependency, and GAP-36 keeps the run-time plugin manager in step). Without it UBT re-enables such a plugin ("is being enabled but found in DisablePlugins list") and its modules are built and linked. A module of a dropped plugin that a Build.cs still links is reported by UBT (the "denied but linked" warning). Default false: 5.8's behaviour.
+
+$ bWriteSizeReport (Boolean): UE59 TRIM-3a: write what the trim skill's code attribution needs next to the binary: on Windows the linker map (sets ), on Wasm the wasm-ld map (<Target>.wasm-ld.map) and the symbol map in every configuration. Inspect with SizeToolset/Skills/unreal-trim/scripts/trim_code.py. Default false.
+
+$ bExcludeEngineTestModules (Boolean): UE59 TRIM: leave the engine's automation-test suite modules that runtime modules pull in for developer builds (MassEntityTestSuite, and through it AITestSuite) out of this target. Default false: 5.8 builds them into every non-Shipping game; the trim profiles set it for game targets. Their tests are then not available in the game.
 
 
