@@ -2441,12 +2441,16 @@ void FDeferredShadingSceneRenderer::CollectLightForTranslucencyLightingVolumeInj
 	{
 		const FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
 		const TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& ShadowMaps = VisibleLightInfo.ShadowsToProject;
+		// UE59 web: a point or rect light's per-face 2D shadows (WebGPU SM5: CubeFaceShadowIndex) are injected once, with the first
+		// face; the injection samples every face of the light
+		bool bInjectedCubeFaceShadows = false;
 		for (int32 ShadowIndex = 0; ShadowIndex < ShadowMaps.Num(); ShadowIndex++)
 		{
 			const FProjectedShadowInfo* ProjectedShadowInfo = ShadowMaps[ShadowIndex];
 
 			if (ProjectedShadowInfo->bAllocated
 				&& ProjectedShadowInfo->bWholeSceneShadow
+				&& !(bInjectedCubeFaceShadows && ProjectedShadowInfo->CubeFaceShadowIndex >= 0)
 				// Not supported on translucency yet
 				&& !ProjectedShadowInfo->bRayTracedDistanceField
 				// Don't inject shadowed lighting with whole scene shadows used for previewing a light with static shadows,
@@ -2470,6 +2474,7 @@ void FDeferredShadingSceneRenderer::CollectLightForTranslucencyLightingVolumeInj
 						}
 					}
 				}
+				bInjectedCubeFaceShadows = bInjectedCubeFaceShadows || ProjectedShadowInfo->CubeFaceShadowIndex >= 0;
 			}
 		}
 	}
