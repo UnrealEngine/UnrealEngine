@@ -890,7 +890,7 @@ void UNiagaraRendererProperties::GetBindingTypeMismatchFeedback(const FVersioned
 {
 	UNiagaraEmitter* Emitter = InEmitter.Emitter;
 	const FVersionedNiagaraEmitterData* EmitterData = InEmitter.GetEmitterData();
-	const UNiagaraScript* SpawnScript = EmitterData ? EmitterData->SpawnScriptProps.Script : nullptr;
+	const UNiagaraScript* SpawnScript = EmitterData ? EmitterData->SpawnScriptProps.Script.Get() : nullptr;
 	if (Emitter == nullptr || SpawnScript == nullptr)
 	{
 		return;
