@@ -164,9 +164,10 @@ TArray<FRigModuleDescription> UControlRigBlueprintEditorLibrary::GetAvailableRig
 	// Load the asset registry module
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
-	// Collect a full list of assets with the specified class
+	// Control Rig Blueprints and Blueprint Independent assets both tag their module settings as RigModuleSettings
 	TArray<FAssetData> AssetDataList;
 	AssetRegistryModule.Get().GetAssetsByClass(UControlRigBlueprint::StaticClass()->GetClassPathName(), AssetDataList, true);
+	AssetRegistryModule.Get().GetAssetsByClass(UControlRigRuntimeAsset::StaticClass()->GetClassPathName(), AssetDataList, true);
 
 	for(const FAssetData& AssetData : AssetDataList)
 	{
@@ -174,7 +175,7 @@ TArray<FRigModuleDescription> UControlRigBlueprintEditorLibrary::GetAvailableRig
 		if(AssetData.FindTag(ModuleSettingsName))
 		{
 			const FString TagValue = AssetData.GetTagValueRef<FString>(ModuleSettingsName);
-			if(TagValue.IsEmpty())
+			if(!TagValue.IsEmpty())
 			{
 				FRigModuleDescription ModuleDescription;
 				ModuleDescription.Path = AssetData.ToSoftObjectPath();

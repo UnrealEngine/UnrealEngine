@@ -39,6 +39,18 @@ public:
 	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(BlueprintThreadSafe, BlueprintAutocast, CompactNodeTitle="->", Keywords="cast convert", DisplayName="To Control Rig Reference (Class)"))
 	static UE_API FControlRigAssetStrongReference Conv_ClassToControlRigStrongReference(TSubclassOf<UControlRig> InClass);
 
+	/** Wraps a Blueprint Independent Control Rig asset into a strong reference. */
+	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(BlueprintThreadSafe, BlueprintAutocast, CompactNodeTitle="->", Keywords="cast convert", DisplayName="To Control Rig Reference (Asset)"))
+	static UE_API FControlRigAssetStrongReference Conv_RuntimeAssetToControlRigStrongReference(UControlRigRuntimeAsset* InAsset);
+
+	/** Wraps a soft Blueprint Independent Control Rig asset into a soft reference. Does not load. */
+	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(BlueprintThreadSafe, BlueprintAutocast, CompactNodeTitle="->", Keywords="cast convert", DisplayName="To Control Rig Soft Reference (Asset)"))
+	static UE_API FControlRigAssetSoftReference Conv_SoftRuntimeAssetToControlRigSoftReference(TSoftObjectPtr<UControlRigRuntimeAsset> InAsset);
+
+	/** Wraps a soft Control Rig class into a soft reference. Does not load. */
+	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(BlueprintThreadSafe, BlueprintAutocast, CompactNodeTitle="->", Keywords="cast convert", DisplayName="To Control Rig Soft Reference (Class)"))
+	static UE_API FControlRigAssetSoftReference Conv_SoftClassToControlRigSoftReference(TSoftClassPtr<UControlRig> InClass);
+
 	UFUNCTION(BlueprintPure, Category="Animation|ControlRig", meta=(DisplayName="Equal (Control Rig Soft Reference)", CompactNodeTitle="==", ScriptOperator="==", Keywords="== equal"))
 	static UE_API bool EqualEqual_ControlRigAssetSoftReference(const FControlRigAssetSoftReference& A, const FControlRigAssetSoftReference& B);
 

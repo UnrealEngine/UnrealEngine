@@ -8,6 +8,7 @@
 #include "BlutilityMenuExtensions.h"
 #include "Components/SceneComponent.h"
 #include "ControlRig.h"
+#include "ControlRigActionUtility.h"
 #include "ControlRigEditModeSettings.h"
 #include "ControlRigGizmoActor.h"
 #include "EditorUtilityAssetPrototype.h"
@@ -148,6 +149,23 @@ USceneComponent* GetBoundComponent(const UControlRig* ControlRig, const UWorld* 
 	return nullptr;
 }
 
+// A Blueprint Independent rig is named by the asset that generated it, a Blueprint rig by its generated class.
+bool IsRigListed(const UControlRig* InRig, const TArray<FSoftObjectPath>& InRigPaths)
+{
+	if (InRigPaths.IsEmpty())
+	{
+		return false;
+	}
+	if (const UObject* GeneratedBy = InRig->GetGeneratedByAsset().GetObject())
+	{
+		if (InRigPaths.Contains(FSoftObjectPath(GeneratedBy)))
+		{
+			return true;
+		}
+	}
+	return InRigPaths.Contains(FSoftObjectPath(InRig->GetClass()));
+}
+
 FControlRigUtilityActions FControlRigUtilityActions::GetControlRigUtilityActions(
 	const UWorld* InWorld,
 	const TArrayView<TWeakObjectPtr<UControlRig>>& InRigs)
@@ -193,52 +211,52 @@ FControlRigUtilityActions FControlRigUtilityActions::GetControlRigUtilityActions
 
 	auto ProcessRigAction = [&Actions, &SelectedRigs, &SelectedModulesPerRig, bOnlyGeneric](const TSharedRef<FAssetActionUtilityPrototype>& ActionUtilityPrototype)
 	{
-		const TArray<TSoftClassPtr<UObject>> SupportedClasses = [ActionUtilityPrototype]()
-		{
-			if (ActionUtilityPrototype->IsLatestVersion() && !ActionUtilityPrototype->GetCallableFunctions().IsEmpty())
-			{
-				return ActionUtilityPrototype->GetSupportedClasses().FilterByPredicate([](const TSoftClassPtr<UObject>& SupportedClass)
-				{
-					const UClass* SupportedClassPtr = SupportedClass.Get();
-					return SupportedClassPtr && SupportedClassPtr->IsChildOf(UControlRig::StaticClass());
-				});
-			}
-			return TArray<TSoftClassPtr<UObject>>();
-		}();
-
-		if (SupportedClasses.IsEmpty())
+		if (!ActionUtilityPrototype->IsLatestVersion() || ActionUtilityPrototype->GetCallableFunctions().IsEmpty())
 		{
 			return;
 		}
-		
+
+		const TArray<TSoftClassPtr<UObject>> SupportedClasses = ActionUtilityPrototype->GetSupportedClasses().FilterByPredicate([](const TSoftClassPtr<UObject>& SupportedClass)
+		{
+			const UClass* SupportedClassPtr = SupportedClass.Get();
+			return SupportedClassPtr && SupportedClassPtr->IsChildOf(UControlRig::StaticClass());
+		});
+
+		// A mixed selection only gets the generic actions, so actions for specific rigs are left out of it
+		const TArray<FSoftObjectPath> SupportedRigPaths = bOnlyGeneric ? TArray<FSoftObjectPath>()
+			: UControlRigActionUtility::GetSupportedRigPaths(ActionUtilityPrototype->GetUtilityBlueprintAsset());
+
+		if (SupportedClasses.IsEmpty() && SupportedRigPaths.IsEmpty())
+		{
+			return;
+		}
+
+		auto IsRigSupported = [&SupportedClasses, &SupportedRigPaths, bOnlyGeneric](const UControlRig* InRig) -> bool
+		{
+			const bool bIsClassSupported = Algo::AnyOf(SupportedClasses, [InRig, bOnlyGeneric](const TSoftClassPtr<UObject>& SupportedClass)
+			{
+				return bOnlyGeneric ? SupportedClass == UControlRig::StaticClass() : InRig->IsA(SupportedClass.Get());
+			});
+			return bIsClassSupported || IsRigListed(InRig, SupportedRigPaths);
+		};
+
 		for (UControlRig* SelectedRig : SelectedRigs)
 		{
-			const bool bIsRigSupported = Algo::AnyOf(SupportedClasses, [SelectedRig, bOnlyGeneric, &SelectedModulesPerRig](const TSoftClassPtr<UObject>& SupportedClass)
-			{
-				return bOnlyGeneric ? SupportedClass == UControlRig::StaticClass() : SelectedRig->IsA(SupportedClass.Get());
-			});
-
-			if (bIsRigSupported)
+			if (IsRigSupported(SelectedRig))
 			{
 				const int32 Index = Actions.SupportedRigs.AddUnique(SelectedRig);
 				Actions.UtilityAndRigIndices.FindOrAdd(ActionUtilityPrototype).Add(Index);
 			}
 			else if (!bOnlyGeneric && SelectedRig->IsModularRig())
 			{
-				if (UModularRig* ModularRig = Cast<UModularRig>(SelectedRig))
+				if (const TSet<UControlRig*>* SelectedModules = SelectedModulesPerRig.Find(SelectedRig))
 				{
-					for (const TSoftClassPtr<UObject>& SupportedClass: SupportedClasses)
+					for (UControlRig* SelectedModuleRig: *SelectedModules)
 					{
-						if (const TSet<UControlRig*>* SelectedModules = SelectedModulesPerRig.Find(ModularRig))
+						if (IsRigSupported(SelectedModuleRig))
 						{
-							for (UControlRig* SelectedModuleRig: *SelectedModules)
-							{
-								if (SelectedModuleRig->IsA(SupportedClass.Get()))
-								{
-									const int32 Index = Actions.SupportedRigs.AddUnique(SelectedModuleRig);
-									Actions.UtilityAndRigIndices.FindOrAdd(ActionUtilityPrototype).Add(Index);
-								}
-							}
+							const int32 Index = Actions.SupportedRigs.AddUnique(SelectedModuleRig);
+							Actions.UtilityAndRigIndices.FindOrAdd(ActionUtilityPrototype).Add(Index);
 						}
 					}
 				}
