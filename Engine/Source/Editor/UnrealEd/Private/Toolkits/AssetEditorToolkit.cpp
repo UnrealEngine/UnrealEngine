@@ -39,6 +39,8 @@
 #include "Toolkits/GlobalEditorCommonCommands.h"
 #include "Toolkits/SStandaloneAssetEditorToolkitHost.h"
 #include "Toolkits/ToolkitManager.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportInteractionsUtilities.h"
@@ -93,6 +95,31 @@ void FAssetEditorToolkit::InitAssetEditor( const EToolkitMode::Type Mode, const 
 
 	bIsToolbarFocusable = bInIsToolbarFocusable;
 	bIsToolbarUsingSmallIcons = bInUseSmallToolbarIcons;
+
+	// In some asset editors, the mode manager is created by restoring the layout, and a default gizmo is created before the
+	// asset editor finishes initializing the mode manager, resulting in incorrect contexts and missed registration for delegates
+	bool bSuspendedGizmos = false;
+	ECoordSystem SuspendedCoordSystem = COORD_World;
+	UEditorTransformGizmoContextObject* SuspendedGizmoContext = nullptr;
+	if (EditorModeManager)
+	{
+		if (const UInteractiveToolsContext* ToolsContext = EditorModeManager->GetModeManagerToolsContext())
+		{
+			const UEditorInteractiveGizmoManager* SuspendedGizmoManager = Cast<UEditorInteractiveGizmoManager>(ToolsContext->GizmoManager);
+			SuspendedGizmoContext = EditorModeManager->GetGizmoContext();
+
+			if (SuspendedGizmoManager && SuspendedGizmoContext && SuspendedGizmoManager->AreEditorGizmosAllowed())
+			{
+				// Disabling the gizmos resets coordinate systems that only they support, so cache it to restore it afterward
+				// Note - this could be improved by having SetGizmosEnabled handle restoring from config values, but for now we'll cache here
+				static constexpr bool bGetRawValue = true;
+				SuspendedCoordSystem = EditorModeManager->GetCoordSystem(bGetRawValue);
+
+				SuspendedGizmoContext->SetGizmosEnabled(false);
+				bSuspendedGizmos = true;
+			}
+		}
+	}
 
 	// cache reference to ToolkitManager; also ensure it was initialized.
 	FToolkitManager& ToolkitManager = FToolkitManager::Get();
@@ -325,7 +352,14 @@ void FAssetEditorToolkit::InitAssetEditor( const EToolkitMode::Type Mode, const 
 	if (EditorModeManager)
 	{
 		EditorModeManager->SetToolkitHost(ToolkitHost.Pin().ToSharedRef());
-		
+
+		// Now that the asset editor context is available, restore the gizmos suspended above
+		if (bSuspendedGizmos)
+		{
+			EditorModeManager->SetCoordSystem(SuspendedCoordSystem);
+			SuspendedGizmoContext->SetGizmosEnabled(true);
+		}
+
 		if (UModeManagerInteractiveToolsContext* ToolsContext = EditorModeManager->GetInteractiveToolsContext())
 		{
 			ToolsContext->OnBuildViewportInteractions().AddRaw(this, &FAssetEditorToolkit::OnBuildViewportInteractions);

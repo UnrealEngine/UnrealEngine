@@ -148,9 +148,6 @@ namespace UE::Editor::InteractiveToolsFramework
 			// @see: FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale
 			bool GetEffectiveSignForAxisList(const EAxisList::Type InAxisList, const FVector& InVector, int8& OutUniformSign)
 			{
-				// For LUF, Y = -1 is positive ("left")
-				const FVector SignedVector = GizmoMath::GetAxisCoordinateSystemMultiplier();
-
 				bool bEnabledAxes[3];
 				GizmoMath::GetBoolsFromAxisList(InAxisList, bEnabledAxes);
 
@@ -163,7 +160,7 @@ namespace UE::Editor::InteractiveToolsFramework
 					if (bEnabledAxes[AxisIndex])
 					{
 						bool bIsZero = FMath::IsNearlyZero(InVector[AxisIndex]);
-						bool bIsPositive = bIsZero ? true : InVector[AxisIndex] * SignedVector[AxisIndex] > 0.0f;
+						bool bIsPositive = bIsZero ? true : InVector[AxisIndex] > 0.0f;
 						if (NumEnabledAxis == 0) // Check first
 						{
 							bFirstSignIsPositive = bIsPositive;
