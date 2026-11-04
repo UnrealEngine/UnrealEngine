@@ -11,18 +11,27 @@
 #include "AudioMixerDevice.h"
 #include "AudioMixerPlatformNonRealtime.h"
 #include "AudioMixerSubmix.h"
+#include "AudioStreamingCache.h"
 #include "Components/AudioComponent.h"
+#include "ContentStreaming.h"
+#include "HAL/Event.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "Memory/SharedBuffer.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundEngineNodesNames.h"
 #include "MetasoundSource.h"
 #include "Misc/App.h"
+#include "Misc/IQueuedWork.h"
+#include "Misc/QueuedThreadPool.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopedCVar.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundWave.h"
 #include "UObject/StrongObjectPtr.h"
+
+#include <atomic>
 
 // A Deterministic device promises the same samples for the same input, with each sound starting on the block it was
 // played in. These tests render a sound twice, each time on a fresh device pumped by hand the way Movie Render Queue
@@ -347,6 +356,48 @@ namespace AudioDeterministicRenderTest
 		}
 		return true;
 	}
+
+	constexpr uint32 BlockerTimeoutMs = 10000;
+	constexpr double BlockerStartTimeoutSeconds = 2.0;
+
+	// Holds a thread pool worker until released. It gives up after BlockerTimeoutMs, so a wait that needs a free
+	// worker fails the test instead of hanging it.
+	class FThreadPoolWorkerBlocker final : public IQueuedWork
+	{
+	public:
+		FThreadPoolWorkerBlocker(FEvent& InRelease, std::atomic<int32>& InNumStarted, std::atomic<int32>& InNumGaveUp)
+			: Release(InRelease)
+			, NumStarted(InNumStarted)
+			, NumGaveUp(InNumGaveUp)
+		{
+		}
+
+		virtual void DoThreadedWork() override
+		{
+			++NumStarted;
+			if (!Release.Wait(BlockerTimeoutMs))
+			{
+				++NumGaveUp;
+			}
+			Finished->Trigger();
+		}
+
+		virtual void Abandon() override
+		{
+			Finished->Trigger();
+		}
+
+		void WaitUntilFinished()
+		{
+			Finished->Wait();
+		}
+
+	private:
+		FEvent& Release;
+		std::atomic<int32>& NumStarted;
+		std::atomic<int32>& NumGaveUp;
+		FEventRef Finished{ EEventMode::ManualReset };
+	};
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderMetaSoundSourceTest,
@@ -478,6 +529,82 @@ bool FAudioDeterministicRenderMetaSoundWavePlayerFromStartTimeTest::RunTest(cons
 	}
 
 	TestRendersRepeatably(*this, *MetaSound);
+	return true;
+}
+
+// A Deterministic device's chunk wait holds the stream cache's lock, so it mustn't need a free GThreadPool worker to
+// run the chunk's DDC read: the workers could all be blocked on that same lock.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderChunkLoadWithBusyThreadPoolTest,
+	"Audio.Mixer.DeterministicRender.ChunkLoadWithBusyThreadPool",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderChunkLoadWithBusyThreadPoolTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	constexpr bool bUncompressed = true;
+	TStrongObjectPtr<USoundWave> Wave(CreateToneWave(ESoundWaveLoadingBehavior::LoadOnDemand, LongToneSeconds, bUncompressed));
+	if (!TestTrue(TEXT("The wave streams (au.editor.ForceAudioNonStreaming=1 prevents it)"), Wave->IsStreaming()))
+	{
+		return false;
+	}
+	if (!TestTrue(FString::Printf(TEXT("The wave has at least %u chunks (it has %u)"), LongToneMinNumChunks, Wave->GetNumChunks()), Wave->GetNumChunks() >= LongToneMinNumChunks))
+	{
+		return false;
+	}
+
+	// The last chunk, so the request doesn't also queue a look-ahead load of the next one.
+	const uint32 ChunkIndex = Wave->GetNumChunks() - 1;
+	const TSharedRef<const FSoundWaveData> WaveData = Wave->GetSoundWaveProxy()->GetSoundWaveDataRef();
+
+	FEventRef ReleaseBlockers(EEventMode::ManualReset);
+	std::atomic<int32> NumBlockersStarted = 0;
+	std::atomic<int32> NumBlockersGaveUp = 0;
+	const int32 NumWorkers = GThreadPool->GetNumThreads();
+	TArray<TUniquePtr<FThreadPoolWorkerBlocker>> Blockers;
+	for (int32 WorkerIndex = 0; WorkerIndex < NumWorkers; ++WorkerIndex)
+	{
+		Blockers.Add(MakeUnique<FThreadPoolWorkerBlocker>(*ReleaseBlockers.Get(), NumBlockersStarted, NumBlockersGaveUp));
+		GThreadPool->AddQueuedWork(Blockers.Last().Get());
+	}
+	ON_SCOPE_EXIT
+	{
+		ReleaseBlockers->Trigger();
+		for (const TUniquePtr<FThreadPoolWorkerBlocker>& Blocker : Blockers)
+		{
+			if (!GThreadPool->RetractQueuedWork(Blocker.Get()))
+			{
+				Blocker->WaitUntilFinished();
+			}
+		}
+	};
+
+	const double StartDeadline = FPlatformTime::Seconds() + BlockerStartTimeoutSeconds;
+	while (NumBlockersStarted.load() < NumWorkers && FPlatformTime::Seconds() < StartDeadline)
+	{
+		FPlatformProcess::Sleep(0.001f);
+	}
+	if (NumBlockersStarted.load() < NumWorkers)
+	{
+		AddWarning(FString::Printf(TEXT("Only %d of %d GThreadPool workers could be occupied (other work is running); skipping."), NumBlockersStarted.load(), NumWorkers));
+		return true;
+	}
+
+	FAudioChunkHandle Chunk;
+	{
+		Audio::FScopedBlockForChunkLoads BlockForChunkLoads(true);
+		constexpr bool bBlockForLoad = true;
+		constexpr bool bForImmediatePlayback = true;
+		Chunk = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(WaveData, ChunkIndex, bBlockForLoad, bForImmediatePlayback);
+	}
+
+	TestEqual(TEXT("The chunk loaded before any GThreadPool worker was free (workers that gave up waiting first)"), NumBlockersGaveUp.load(), 0);
+	TestTrue(FString::Printf(TEXT("A scoped request returned chunk %u"), ChunkIndex), Chunk.IsValid() && Chunk.Num() > 0);
 	return true;
 }
 
