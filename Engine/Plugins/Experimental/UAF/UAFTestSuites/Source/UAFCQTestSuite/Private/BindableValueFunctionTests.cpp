@@ -25,6 +25,7 @@
 #include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
 #include "Param/ParamCompatibility.h"
 #include "Param/ParamUtils.h"
+#include "EdGraph/RigVMEdGraphNode.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMFunctions/Math/RigVMFunction_MathInt.h"
@@ -55,6 +56,9 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "UncookedOnlyUtils.h"
+#include "NativeInputVariableTestTypes.h"
+#include "Variables/AnimNextSharedVariables.h"
+#include "Variables/AnimNextSharedVariablesFactory.h"
 
 // Enables the characterization test that pins the pre-fix bitfield-bool sub-property behavior.
 // It must pass against the unfixed resolver and fail against the fixed one; off by default.
@@ -982,6 +986,57 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 				const FAnimNextParamType FloatType = FAnimNextParamType::GetType<float>();
 				ASSERT_THAT(IsFalse(IsReturnTypeCompatible(FloatType, TEXT("FVector"), TBaseStructure<FVector>::Get())));
 			});
+	}
+
+	// A native Input struct gets no variable container.
+	// The dispatch must still reach a function on an asset that references the struct.
+	TEST_METHOD(FunctionBinding_CrossAssetIntoInputStructReferencer_Dispatches)
+	{
+		TestCommandBuilder.Do(TEXT("A function on a shared variable asset that references an Input struct resolves from another asset's instance"), [this]()
+		{
+			UUAFSharedVariables* Callee = CastChecked<UUAFSharedVariables>(UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass()));
+			UUAFRigVMAssetEditorData* CalleeEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Callee);
+			ASSERT_THAT(IsNotNull(CalleeEditorData->AddSharedVariablesStruct(FUAFTestNativeInputSharedVariables::StaticStruct(), false, false)));
+			URigVMLibraryNode* FuncNode = UAFTestsUtilities::AddFunctionNode(Callee, TEXT("GetFloat"));
+			UAFTestsUtilities::AddPin(Callee, FuncNode, ERigVMPinDirection::Output, TEXT("ReturnValue"), TEXT("float"), NAME_None, TEXT("42.0"));
+			UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Callee, TEXT("GetFloat"));
+
+			// GetNativeInput returns the Input struct member through a getter linked straight to the return
+			URigVMLibraryNode* ReadNode = UAFTestsUtilities::AddFunctionNode(Callee, TEXT("GetNativeInput"));
+			UAFTestsUtilities::AddPin(Callee, ReadNode, ERigVMPinDirection::Output, TEXT("ReturnValue"), TEXT("float"), NAME_None, TEXT("-1.0"));
+			UEdGraph* ReadEdGraph = Cast<UEdGraph>(CastChecked<IRigVMClientHost>(CalleeEditorData)->GetEditorObjectForRigVMGraph(ReadNode->GetContainedGraph()));
+			TArray<UEdGraphPin*> FromPins;
+			const URigVMEdGraphNode* GetterEdNode = Cast<URigVMEdGraphNode>(UAFTestsUtilities::AddVariableNode(ReadEdGraph, FUAFTestNativeInputSharedVariables::StaticStruct(),
+				GET_MEMBER_NAME_STRING_CHECKED(FUAFTestNativeInputSharedVariables, NativeInput), FAnimNextParamType::GetType<float>(),
+				FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get, FromPins, FVector2f::ZeroVector));
+			ASSERT_THAT(IsNotNull(GetterEdNode));
+			URigVMController* ReadController = UUAFTestBlueprintLibrary::GetController(Callee, ReadNode->GetContainedGraph());
+			ASSERT_THAT(IsTrue(ReadController->AddLink(GetterEdNode->GetModelNode()->FindPin(TEXT("Value")), ReadNode->GetReturnNode()->FindPin(TEXT("ReturnValue")))));
+			UUAFTestBlueprintLibrary::MarkFunctionAsPublic(Callee, TEXT("GetNativeInput"));
+			UUAFTestBlueprintLibrary::RecompileVM(Callee);
+
+			UUAFSystem* Caller = CreateEmptySystemAsset();
+			ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddSharedVariables(Caller, Callee)));
+			UUAFTestBlueprintLibrary::RecompileVM(Caller);
+
+			FUAFAssetInstance Instance;
+			FFixture::InitInstanceFromAsset(Instance, Caller);
+
+			FBindableFloat Field;
+			Field.SetConstantValue(0.0f);
+			Field.SetBinding(MakeFunctionBinding(TEXT("GetFloat"), Callee));
+			ASSERT_THAT(IsNear(Field.GetValue(&Instance), 42.0f, UE_KINDA_SMALL_NUMBER));
+
+			FBindableFloat InputField;
+			InputField.SetConstantValue(0.0f);
+			InputField.SetBinding(MakeFunctionBinding(TEXT("GetNativeInput"), Callee));
+			[[maybe_unused]] const float NativeInput = InputField.GetValue(&Instance);
+
+			// @TODO: We don't try to read the value in a function. Just validate that it compiles / dispatches.
+			// There currently is an issue where pure reads like the ones a test here would use get elided out.
+			// Once fixed, GetNativeInput returns the native default. This only happens now for direct read->returns.
+			// ASSERT_THAT(IsNear(NativeInput, 4.0f, UE_KINDA_SMALL_NUMBER));
+		});
 	}
 
 	TEST_METHOD(FunctionArguments_LiteralArgument_Dispatches)

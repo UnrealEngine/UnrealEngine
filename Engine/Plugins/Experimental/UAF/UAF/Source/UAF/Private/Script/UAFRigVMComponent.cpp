@@ -18,6 +18,7 @@
 #include "Variables/UAFInstanceVariableContainer.h"
 #include "Variables/UAFInstanceVariableData.h"
 #include "Variables/UAFInputVariableContext.h"
+#include "Variables/UAFNativeInputVariables.h"
 #include "Variables/UAFOutputVariableContext.h"
 #include "Variables/UAFVariableTypeConversion.h"
 #include "StructUtils/PropertyBag.h"
@@ -755,6 +756,13 @@ FUAFRigVMEntry* FUAFRigVMComponent::GetOrCreateReferencedAssetEntry(const UObjec
 	bool bAllBundlesResolved = true;
 	Asset->VisitReferencedVariableSources([&](const UObject* InReferencedVariableSource) -> bool
 	{
+		// A native Input struct has no container because its members live in the input variable context.
+		// InitEntry binds those members to the input variable context.
+		if (UE::UAF::IsNativeInputVariablesStruct(Cast<UScriptStruct>(InReferencedVariableSource)))
+		{
+			return true;
+		}
+
 		TSharedPtr<FUAFInstanceVariableContainer> RefContainer = FindContainerForSource(InReferencedVariableSource);
 		if (!RefContainer.IsValid())
 		{
