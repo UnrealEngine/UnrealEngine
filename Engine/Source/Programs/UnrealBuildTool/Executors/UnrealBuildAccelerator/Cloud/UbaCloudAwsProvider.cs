@@ -14,12 +14,12 @@ using Microsoft.Extensions.Logging;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// UBA Cloud's AWS provider (UBA-2): spot helpers from the launch template that `-Mode=UbaCloud -Setup` created (the baked
+	/// UBA Cloud's AWS provider: spot helpers from the launch template that `-Mode=UbaCloud -Setup` created (the baked
 	/// helper image, IMDSv2, no instance profile, terminate on shutdown, the security group that admits only this
 	/// workstation), started with RunInstances and per-session user data (agent port, crypto key, idle and dead-man limits),
 	/// tagged uba-cloud:install / uba-cloud:session / uba-cloud:expires, found with DescribeInstances, removed with
 	/// TerminateInstances. EC2 and STS Query APIs signed with SigV4 (no AWS SDK). Endpoint override (Endpoint=) is for the
-	/// API fakes of UBA-11.
+	/// API fakes.
 	/// </summary>
 	sealed class UbaCloudAwsProvider : IUbaCloudProvider
 	{
@@ -138,7 +138,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>The helper's cloud-init user data: start the agent under Wine with the session key, end the VM after the
-		/// session limit even if this workstation dies. Exposed for the UBA-11 tests (the key appears nowhere else).</summary>
+		/// session limit even if this workstation dies. Exposed for the tests (the key appears nowhere else).</summary>
 		public static string UserData(UbaCloudConfig config, UbaCloudSecret crypto) => String.Join("\n",
 			"#!/bin/bash",
 			$"shutdown -h +{config.MaxSessionMinutes}",

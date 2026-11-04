@@ -1244,7 +1244,7 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Expose UEBuildTarget.MakeBinaryFileName to external code, broadening who can use the single point of truth for
-		/// naming an output binary, like Foo.exe or Foo-Win64-Debug.exe. (UE59 CON-2: from UE6 59658120, for UnrealConsole.Target.cs)
+		/// naming an output binary, like Foo.exe or Foo-Win64-Debug.exe. (UE 5.9: from UE6 59658120, for UnrealConsole.Target.cs)
 		/// </summary>
 		public static string MakeExecutableFileName(string binaryName, string separator, UnrealTargetPlatform platform, UnrealTargetConfiguration configuration, UnrealArchitectures architectures, UnrealTargetConfiguration undecoratedConfiguration)
 		{
@@ -2812,7 +2812,7 @@ namespace UnrealBuildTool
 				Receipt.AdditionalProperties.Add(new ReceiptProperty("bAllowEnginePluginsEnabledByDefault", "false"));
 			}
 
-			// UE59 GAP-36 (review R4 G6): the ignored plugin dependencies for runtimes that read the receipt instead of the defines
+			// UE 5.9: the ignored plugin dependencies for runtimes that read the receipt instead of the defines
 			foreach (string IgnoredPair in Rules.IgnoredPluginDependencyPairs.OrderBy(x => x, StringComparer.Ordinal))
 			{
 				Receipt.AdditionalProperties.Add(new ReceiptProperty("IgnoredPluginDependency", IgnoredPair));
@@ -3719,7 +3719,7 @@ namespace UnrealBuildTool
 			// Add all the input files to the predicate store
 			Makefile.ExternalDependencies.Add(FileItem.GetItemByFileReference(TargetRulesFile));
 			Makefile.ExternalDependencies.Add(FileItem.GetItemByFileReference(Rules.TargetSourceFile));
-			// UE59 GAP-8: the files the target's rules read
+			// UE 5.9: the files the target's rules read
 			foreach (string ExternalDependency in Rules.ExternalDependencies)
 			{
 				FileReference Location = FileReference.Combine(Rules.TargetSourceFile.Directory, ExternalDependency);
@@ -4845,7 +4845,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-			// UE59 GAP-36: a plugin the target ignores as a dependency (ShouldIgnorePluginDependency) that nothing else enables stays
+			// UE 5.9: a plugin the target ignores as a dependency (ShouldIgnorePluginDependency) that nothing else enables stays
 			// disabled at run time; a module of it that is still built (a module dependency reached it) is a mismatch: say so now
 			if (Rules.IgnoredPluginDependencyPairs.Count > 0 && BuildPlugins != null)
 			{
@@ -6328,7 +6328,7 @@ namespace UnrealBuildTool
 				//UEBuildBinaryType BinaryType = ShouldCompileMonolithic() ? UEBuildBinaryType.StaticLibrary : UEBuildBinaryType.DynamicLinkLibrary;
 				if (Info.Descriptor.Modules != null)
 				{
-					// Look to see if the target disable any modules from this plugin (UE59 CON-2: 55241657)
+					// Look to see if the target disable any modules from this plugin (UE 5.9: 55241657)
 					Rules.DisablePluginModules.TryGetValue(Info.Name, out IEnumerable<string>? DisabledPluginModules);
 					foreach (ModuleDescriptor ModuleInfo in Info.Descriptor.Modules)
 					{
@@ -6366,7 +6366,7 @@ namespace UnrealBuildTool
 						if (Rules.ShouldIgnorePluginDependency(Info, NextReference))
 						{
 							Logger.LogDebug("Ignoring plugin '{PluginName}' (referenced via {ReferencingPluginName}) due to it being filtered out by the target rules.", NextReference.Name, Info.Name);
-							// UE59 GAP-36: remembered for the Projects module (UBT_TARGET_IGNORED_PLUGIN_DEPENDENCIES), so the plugin
+							// UE 5.9: remembered for the Projects module (UBT_TARGET_IGNORED_PLUGIN_DEPENDENCIES), so the plugin
 							// manager does not enable at run time a dependency that was not built
 							Rules.AddIgnoredPluginDependencyPair($"{Info.Name}:{NextReference.Name}");
 							continue;

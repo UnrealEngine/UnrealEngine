@@ -266,7 +266,7 @@ namespace UnrealBuildTool
 			}
 
 			_agentCoordinators.AddRange(UBAAgentCoordinatorHorde.Init(logger, targetDescriptors, UBAConfig, ref _remoteConnectionMode));
-			// UE 5.9 (UBA-2): helpers in the user's own cloud (or the loopback provider), when a Uba.Provider.Cloud provider is configured
+			// UE 5.9: helpers in the user's own cloud (or the loopback provider), when a Uba.Provider.Cloud provider is configured
 			_agentCoordinators.AddRange(UBAAgentCoordinatorCloud.Init(logger, targetDescriptors, UBAConfig));
 
 			if (!String.IsNullOrEmpty(UBAConfig.RootDir))

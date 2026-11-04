@@ -11,7 +11,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace UnrealBuildTool.Tests
 {
-	/// <summary>UBA Cloud unit tests (UBA-11): credentials, redaction, signing, caps, budget, user data. No network.</summary>
+	/// <summary>UBA Cloud unit tests: credentials, redaction, signing, caps, budget, user data. No network.</summary>
 	[TestClass]
 	public class UbaCloudTests
 	{

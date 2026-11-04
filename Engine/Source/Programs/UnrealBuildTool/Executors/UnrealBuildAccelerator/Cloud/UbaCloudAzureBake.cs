@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// The automatic helper image bake for Azure (UBA-17; parity with <see cref="UbaCloudAwsBake"/> and <see cref="UbaCloudGcpBake"/>):
+	/// The automatic helper image bake for Azure (parity with <see cref="UbaCloudAwsBake"/> and <see cref="UbaCloudGcpBake"/>):
 	///  1. a temporary storage account in the install's resource group (no public blob access, TLS 1.2, HTTPS only) with one
 	///     private container `bake`; the same archive (this engine's UBA agent files and the bake scripts, SHA-256 checked) is
 	///     uploaded with a write-only service SAS valid for one hour;

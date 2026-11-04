@@ -16,7 +16,7 @@ namespace UnrealBuildTool
 	using StatusUpdateAction = Action<uint, uint, string, EpicGames.UBA.LogEntryType, string?>;
 
 	/// <summary>
-	/// UBA Cloud (UBA-2; design: _UE59/Docs/uba-cloud/design.md): a Horde-less coordinator that starts helpers in the
+	/// UBA Cloud: a Horde-less coordinator that starts helpers in the
 	/// user's own cloud account (or on this machine: the loopback provider) when the scheduler has remote-able work, within
 	/// the caps of <see cref="UbaCloudBudget"/>, calls AddClient for each helper's listening agent (the workstation connects
 	/// out, so it works behind NAT), and terminates every helper when the build ends. Enabled by
@@ -104,7 +104,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// A coordinator for another UBA host (UBA-8: the editor's UbaController, through `-Mode=UbaCloudHelpers`): the host
+		/// A coordinator for another UBA host (the editor's UbaController, through `-Mode=UbaCloudHelpers`): the host
 		/// owns the session key and its own AddClient; this one only provisions helpers.
 		/// </summary>
 		internal static UBAAgentCoordinatorCloud CreateForHost(ILogger logger, UnrealBuildAcceleratorConfig ubaConfig, UbaCloudConfig config, UbaCloudSecret sessionCrypto)
@@ -151,7 +151,7 @@ namespace UnrealBuildTool
 		public Task InitAsync(UBAExecutor executor, StatusUpdateAction updateStatus, CancellationToken cancellationToken)
 			=> InitCoreAsync(executor.AgentCoordinatorInitialized, updateStatus, cancellationToken);
 
-		/// <summary>InitAsync without a UBA executor (UBA-8's helper mode reports through `initialized`).</summary>
+		/// <summary>InitAsync without a UBA executor (the helper mode reports through `initialized`).</summary>
 		internal async Task InitCoreAsync(Action<bool> initialized, StatusUpdateAction updateStatus, CancellationToken cancellationToken)
 		{
 			_updateStatus = updateStatus;
@@ -211,7 +211,7 @@ namespace UnrealBuildTool
 		internal string Refusal => _refusal;
 
 		/// <inheritdoc/>
-		public UnrealBuildAcceleratorCacheConfig? RequestCacheServer(CancellationToken cancellationToken) => null; // UBA-14 (Won't now)
+		public UnrealBuildAcceleratorCacheConfig? RequestCacheServer(CancellationToken cancellationToken) => null; // (Won't now)
 
 		/// <inheritdoc/>
 		public void Start(IUbaAgentCoordinatorScheduler scheduler, Func<LinkedAction, bool> canRunRemotely)

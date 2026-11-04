@@ -6,7 +6,7 @@ using System.Collections.Generic;
 namespace EpicGames.Core
 {
 	/// <summary>
-	/// UE59 AIX-9: finds command-line arguments that a shell mangled before they reached the tool. Git Bash (MSYS) rewrites
+	/// UE 5.9: finds command-line arguments that a shell mangled before they reached the tool. Git Bash (MSYS) rewrites
 	/// "/Game/..." into "C:/Program Files/Git/Game/...", some tools see "D:\x" as "/d/x", and an unquoted Windows path loses its
 	/// backslashes ("E:Projectsx"). The same rules as the engine's agent-mode check (Core Misc/AgentMode.cpp).
 	/// </summary>

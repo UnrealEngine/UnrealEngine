@@ -31,7 +31,7 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// UE6's names for bEnabled and bOptional (UE6 dropped the b prefix; properties since UE6 59670063), so rules files written
-		/// against UE6 (UnrealConsole.Target.cs) compile here (UE59 CON-2)
+		/// against UE6 (UnrealConsole.Target.cs) compile here (UE 5.9)
 		/// </summary>
 		public bool Enabled { get => bEnabled; set => bEnabled = value; }
 
