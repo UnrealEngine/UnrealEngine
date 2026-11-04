@@ -1,0 +1,335 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/OutputDeviceNull.h"
+#include "PlayCheckSceneParsing.h"
+#include "PlayCheckSceneRecorder.h"
+#include "PlayCheckSceneSnapshot.h"
+#include "UObject/UnrealType.h"
+
+// Console access for builds with no editor scripting: cooked clients and dedicated servers. Arguments are the fields
+// of FPlayCheckSceneQuery and FPlayCheckSceneRecordOptions, found by reflection, so a new field reaches the console
+// without a change here. Each file is written under Saved/PlayCheck/Scene/ and its path logged after a fixed tag.
+namespace UE::PlayCheckScene
+{
+namespace
+{
+	// The tag a harness greps for; the full file path follows it.
+	constexpr const TCHAR* SnapshotFileTag = TEXT("[PlayCheckScene] snapshot_file=");
+
+	TArray<FString> SplitList(const FString& Value)
+	{
+		TArray<FString> Items;
+		Value.ParseIntoArray(Items, TEXT(","));
+		for (FString& Item : Items)
+		{
+			Item.TrimStartAndEndInline();
+		}
+		Items.RemoveAll([](const FString& Item) { return Item.IsEmpty(); });
+		return Items;
+	}
+
+	// A class by path (/Script/Engine.StaticMeshActor, /Game/BP_Crate.BP_Crate_C) or short name (StaticMeshActor, BP_Crate).
+	UClass* FindActorClass(const FString& Name)
+	{
+		UClass* Class = Name.Contains(TEXT("/")) ? LoadObject<UClass>(nullptr, *Name) : UClass::TryFindTypeSlow<UClass>(Name);
+		if (Class == nullptr && !Name.Contains(TEXT("/")))
+		{
+			Class = UClass::TryFindTypeSlow<UClass>(Name + TEXT("_C"));
+		}
+		return Class != nullptr && Class->IsChildOf<AActor>() ? Class : nullptr;
+	}
+
+	FProperty* FindField(const UScriptStruct& Struct, const FString& Key)
+	{
+		for (TFieldIterator<FProperty> It(&Struct); It; ++It)
+		{
+			const FString Name = It->GetName();
+			// Bools may be named with or without their b prefix.
+			if (Name.Equals(Key, ESearchCase::IgnoreCase) || (CastField<FBoolProperty>(*It) != nullptr && Name.Mid(1).Equals(Key, ESearchCase::IgnoreCase)))
+			{
+				return *It;
+			}
+		}
+		return nullptr;
+	}
+
+	FString FieldNames(const UScriptStruct& Struct)
+	{
+		TArray<FString> Names;
+		for (TFieldIterator<FProperty> It(&Struct); It; ++It)
+		{
+			Names.Add(It->GetName());
+		}
+		return FString::Join(Names, TEXT(", "));
+	}
+
+	// Sets one field from console text, strictly: numbers and flags must parse whole, and classes must exist.
+	bool SetField(const FProperty& Property, void* const Container, const FString& Value, FString& OutError)
+	{
+		void* const Field = Property.ContainerPtrToValuePtr<void>(Container);
+		if (const FBoolProperty* const Bool = CastField<FBoolProperty>(&Property))
+		{
+			bool bValue = false;
+			if (!ParseFlag(Value, bValue))
+			{
+				OutError = TEXT("takes 0, 1, true or false");
+				return false;
+			}
+			Bool->SetPropertyValue(Field, bValue);
+			return true;
+		}
+		if (const FIntProperty* const Int = CastField<FIntProperty>(&Property))
+		{
+			int32 IntValue = 0;
+			if (!ParseWholeNumber(Value, IntValue))
+			{
+				OutError = TEXT("takes a whole number");
+				return false;
+			}
+			Int->SetPropertyValue(Field, IntValue);
+			return true;
+		}
+		if (const FNumericProperty* const Number = CastField<FNumericProperty>(&Property); Number != nullptr && Number->IsFloatingPoint())
+		{
+			double NumberValue = 0.0;
+			if (!ParseFiniteNumber(Value, NumberValue))
+			{
+				OutError = TEXT("takes a finite number");
+				return false;
+			}
+			// A float field would store a larger double as infinity.
+			if (CastField<FFloatProperty>(Number) != nullptr && FMath::Abs(NumberValue) > TNumericLimits<float>::Max())
+			{
+				OutError = TEXT("takes a number within float range");
+				return false;
+			}
+			Number->SetFloatingPointPropertyValue(Field, NumberValue);
+			return true;
+		}
+		if (const FArrayProperty* const Array = CastField<FArrayProperty>(&Property))
+		{
+			FScriptArrayHelper Helper(Array, Field);
+			Helper.EmptyValues();
+			for (const FString& Item : SplitList(Value))
+			{
+				const int32 Index = Helper.AddValue();
+				if (const FClassProperty* const ClassInner = CastField<FClassProperty>(Array->Inner))
+				{
+					UClass* const Class = FindActorClass(Item);
+					if (Class == nullptr)
+					{
+						OutError = FString::Printf(TEXT("has no actor class '%s'"), *Item);
+						return false;
+					}
+					ClassInner->SetObjectPropertyValue(Helper.GetRawPtr(Index), Class);
+				}
+				else if (FOutputDeviceNull Errors; Array->Inner->ImportText_Direct(*Item, Helper.GetRawPtr(Index), nullptr, PPF_None, &Errors) == nullptr)
+				{
+					OutError = FString::Printf(TEXT("cannot read '%s'"), *Item);
+					return false;
+				}
+			}
+			return true;
+		}
+		FOutputDeviceNull Errors;
+		if (Property.ImportText_Direct(*Value, Field, nullptr, PPF_None, &Errors) == nullptr)
+		{
+			OutError = TEXT("cannot read the value");
+			return false;
+		}
+		return true;
+	}
+
+	// Applies key=value arguments to a struct; keys in Extras are returned instead. Logs and fails on a bad argument.
+	bool ApplyArgs(const TCHAR* Verb, const UScriptStruct& Struct, void* const Value, const TArray<FString>& Args, const TArray<FString>& Extras, TMap<FString, FString>& OutExtras)
+	{
+		for (const FString& Arg : Args)
+		{
+			FString Key;
+			FString Text;
+			if (!Arg.Split(TEXT("="), &Key, &Text))
+			{
+				UE_LOGF(LogPlayCheckScene, Error, "%ls: '%ls' is not key=value; see 'help %ls'", Verb, *Arg, Verb);
+				return false;
+			}
+			if (Extras.ContainsByPredicate([&Key](const FString& Extra) { return Extra.Equals(Key, ESearchCase::IgnoreCase); }))
+			{
+				OutExtras.Add(Key.ToLower(), Text);
+				continue;
+			}
+			const FProperty* const Property = FindField(Struct, Key);
+			if (Property == nullptr)
+			{
+				UE_LOGF(LogPlayCheckScene, Error, "%ls: unknown key '%ls'; keys are %ls, %ls", Verb, *Key, *FieldNames(Struct), *FString::Join(Extras, TEXT(", ")));
+				return false;
+			}
+			FString Error;
+			if (!SetField(*Property, Value, Text, Error))
+			{
+				UE_LOGF(LogPlayCheckScene, Error, "%ls: %ls %ls (got '%ls')", Verb, *Property->GetName(), *Error, *Text);
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// The world a command acts on: world=<spec> if given, else the world the console runs in.
+	UWorld* FindWorld(const TCHAR* Verb, const TMap<FString, FString>& Extras, UWorld* HandedWorld)
+	{
+		const FString* const Spec = Extras.Find(TEXT("world"));
+		if (Spec == nullptr && HandedWorld != nullptr)
+		{
+			return HandedWorld;
+		}
+		TValueOrError<UWorld*, FString> Resolved = ResolveWorld(Spec != nullptr ? *Spec : FString());
+		if (Resolved.HasError())
+		{
+			UE_LOGF(LogPlayCheckScene, Error, "%ls: %ls", Verb, *Resolved.GetError());
+			return nullptr;
+		}
+		return Resolved.GetValue();
+	}
+
+	UPlayCheckSceneRecorder* FindRecorder(const TCHAR* Verb, const TMap<FString, FString>& Extras, UWorld* HandedWorld)
+	{
+		UWorld* const World = FindWorld(Verb, Extras, HandedWorld);
+		UPlayCheckSceneRecorder* const Recorder = World != nullptr ? World->GetSubsystem<UPlayCheckSceneRecorder>() : nullptr;
+		if (World != nullptr && Recorder == nullptr)
+		{
+			UE_LOGF(LogPlayCheckScene, Error, "%ls: world '%ls' cannot record (only PIE and game worlds can)", Verb, *World->GetName());
+		}
+		return Recorder;
+	}
+
+	void OnSnapshotCommand(const TArray<FString>& Args, UWorld* HandedWorld)
+	{
+		FPlayCheckSceneQuery Query;
+		TMap<FString, FString> Extras;
+		if (!ApplyArgs(TEXT("scene.snapshot"), *FPlayCheckSceneQuery::StaticStruct(), &Query, Args, { TEXT("world"), TEXT("log") }, Extras))
+		{
+			return;
+		}
+		bool bLog = false;
+		if (const FString* const Log = Extras.Find(TEXT("log")); Log != nullptr && !ParseFlag(*Log, bLog))
+		{
+			UE_LOGF(LogPlayCheckScene, Error, "scene.snapshot: log takes 0, 1, true or false");
+			return;
+		}
+		UWorld* const World = FindWorld(TEXT("scene.snapshot"), Extras, HandedWorld);
+		if (World == nullptr)
+		{
+			return;
+		}
+		TValueOrError<FPlayCheckSceneSnapshot, FString> Snapshot = TakeSnapshot(*World, Query);
+		if (Snapshot.HasError())
+		{
+			UE_LOGF(LogPlayCheckScene, Error, "scene.snapshot: %ls", *Snapshot.GetError());
+			return;
+		}
+		const FString Text = ToJson(Snapshot.GetValue());
+		TValueOrError<FString, FString> Path = WriteSceneFile(SnapshotFileBaseName(*World), Text);
+		if (Path.HasError())
+		{
+			UE_LOGF(LogPlayCheckScene, Error, "scene.snapshot: %ls", *Path.GetError());
+			return;
+		}
+		UE_LOGF(LogPlayCheckScene, Display, "%ls%ls", SnapshotFileTag, *Path.GetValue());
+		if (bLog)
+		{
+			UE_LOGF(LogPlayCheckScene, Display, "%ls", *Text);
+		}
+	}
+
+	void OnWorldsCommand(const TArray<FString>& Args, UWorld* HandedWorld)
+	{
+		for (const FPlayCheckSceneWorldInfo& Info : DescribeWorlds())
+		{
+			UE_LOGF(LogPlayCheckScene, Display, "%ls", *ToJson(Info));
+		}
+	}
+
+	void OnRecordStartCommand(const TArray<FString>& Args, UWorld* HandedWorld)
+	{
+		FPlayCheckSceneRecordOptions Options;
+		TMap<FString, FString> Extras;
+		if (!ApplyArgs(TEXT("scene.record.start"), *FPlayCheckSceneRecordOptions::StaticStruct(), &Options, Args, { TEXT("world") }, Extras))
+		{
+			return;
+		}
+		if (UPlayCheckSceneRecorder* const Recorder = FindRecorder(TEXT("scene.record.start"), Extras, HandedWorld))
+		{
+			TValueOrError<FPlayCheckSceneRecordingStatus, FString> Result = Recorder->StartRecording(Options);
+			if (Result.HasError())
+			{
+				UE_LOGF(LogPlayCheckScene, Error, "scene.record.start: %ls", *Result.GetError());
+			}
+		}
+	}
+
+	void OnRecordStopCommand(const TArray<FString>& Args, UWorld* HandedWorld)
+	{
+		FPlayCheckSceneRecordOptions Unused;
+		TMap<FString, FString> Extras;
+		if (!ApplyArgs(TEXT("scene.record.stop"), *FPlayCheckSceneRecordOptions::StaticStruct(), &Unused, Args, { TEXT("world") }, Extras))
+		{
+			return;
+		}
+		if (UPlayCheckSceneRecorder* const Recorder = FindRecorder(TEXT("scene.record.stop"), Extras, HandedWorld))
+		{
+			TValueOrError<FPlayCheckSceneRecordingStatus, FString> Result = Recorder->StopRecording();
+			UE_LOGF(LogPlayCheckScene, Display, "scene.record.stop: %ls", Result.HasError() ? *Result.GetError() : *ToJson(Result.GetValue()));
+		}
+	}
+
+	void OnRecordStatusCommand(const TArray<FString>& Args, UWorld* HandedWorld)
+	{
+		FPlayCheckSceneRecordOptions Unused;
+		TMap<FString, FString> Extras;
+		if (!ApplyArgs(TEXT("scene.record.status"), *FPlayCheckSceneRecordOptions::StaticStruct(), &Unused, Args, { TEXT("world") }, Extras))
+		{
+			return;
+		}
+		if (UPlayCheckSceneRecorder* const Recorder = FindRecorder(TEXT("scene.record.status"), Extras, HandedWorld))
+		{
+			UE_LOGF(LogPlayCheckScene, Display, "%ls", *ToJson(Recorder->GetStatus()));
+		}
+	}
+
+	FAutoConsoleCommandWithWorldAndArgs SnapshotCommand(
+		TEXT("scene.snapshot"),
+		TEXT("scene.snapshot [Key=Value ...] [world=<spec>] [log=0|1]\n")
+		TEXT("Write a scene snapshot as JSON under <Project>/Saved/PlayCheck/Scene/ and log its path after '[PlayCheckScene] snapshot_file='. ")
+		TEXT("Keys are FPlayCheckSceneQuery's fields: Detail=Summary|Standard|Full, Subject=player|player:N|camera|point:X,Y,Z[,Yaw]|none|<actor>, ")
+		TEXT("Radius=<cm>, Classes=A,B, Tags=A,B, NamePattern=<substring or /regex/>, IncludeEnvironment=0|1, BearingFromView=0|1, MaxActors=N, Properties=Health,Comp.Value. ")
+		TEXT("world takes auto, editor, server, client, pie:N or a world name, and defaults to the world the console runs in. log=1 also logs the JSON."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnSnapshotCommand));
+
+	FAutoConsoleCommandWithWorldAndArgs WorldsCommand(
+		TEXT("scene.worlds"),
+		TEXT("scene.worlds -- log every world the engine has a context for, one JSON line each, with the spec world= takes."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnWorldsCommand));
+
+	FAutoConsoleCommandWithWorldAndArgs RecordStartCommand(
+		TEXT("scene.record.start"),
+		TEXT("scene.record.start [Key=Value ...] [world=<spec>]\n")
+		TEXT("Record the tracked actors' location, rotation and velocity every frame to <Project>/Saved/PlayCheck/Scene/Recordings/<Name>.pcsrec ")
+		TEXT("(and a .jsonl beside it with WriteJsonLines=1), written on a background thread. Keys are FPlayCheckSceneRecordOptions' fields: ")
+		TEXT("Name, Subject, Classes, Tags, NamePattern, IncludeEnvironment, Properties, CaptureLogs, LogVerbosity, LogCategories, EveryNFrames, KeyframeEveryNSamples, PositionTolerance, ")
+		TEXT("RotationTolerance, VelocityTolerance, WriteBinaryFile, WriteJsonLines, MaxMemoryMB. ")
+		TEXT("Stop with scene.record.stop, which logs each path after '[PlayCheckScene] recording_file='."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnRecordStartCommand));
+
+	FAutoConsoleCommandWithWorldAndArgs RecordStopCommand(
+		TEXT("scene.record.stop"),
+		TEXT("scene.record.stop [world=<spec>] -- stop the scene recording, finish writing its files and log the final status."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnRecordStopCommand));
+
+	FAutoConsoleCommandWithWorldAndArgs RecordStatusCommand(
+		TEXT("scene.record.status"),
+		TEXT("scene.record.status [world=<spec>] -- log the scene recording's frames, actors, bytes, sampling cost and files."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&OnRecordStatusCommand));
+}
+}

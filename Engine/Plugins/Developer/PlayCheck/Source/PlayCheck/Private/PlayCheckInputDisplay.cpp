@@ -1,0 +1,673 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "PlayCheckInputDisplay.h"
+#include "PlayCheckBurstManager.h"
+#include "PlayCheckDriveManager.h"
+#include "PlayCheckModule.h"
+#include "PlayCheckOverlayRegistry.h"
+#include "PlayCheckPlayers.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/PackageName.h"
+#include "Slate/SGameLayerManager.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SDPIScaler.h"
+
+namespace PlayCheckInputDisplay
+{
+	TAutoConsoleVariable<int32> CVarInputDisplay(
+		TEXT("capture.InputDisplay"),
+		1,
+		TEXT("PlayCheck's live input display, the one global switch (Python: SetInputDisplay). 1 (default): while PlayCheck ")
+		TEXT("drives a player, that player's own window shows every input it can trigger, lit as PlayCheck drives them. 0: off, ")
+		TEXT("except during a Realtime capture with input_burn_in, which shows it in every filmed window PlayCheck drives. ")
+		TEXT("Saved Fixed and Dilation frames never contain the live display."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<int32> CVarAfterEffectFrames(
+		TEXT("capture.InputDisplay.AfterEffectFrames"),
+		5,
+		TEXT("How many frames of footage the faint after-effect of an input change lasts in the input display (0..30, default 5). ")
+		TEXT("Live, a frame is 1/RecordFps of a Realtime capture filming that window, else 1/capture.InputDisplay.NominalFps."),
+		ECVF_Default);
+
+	TAutoConsoleVariable<int32> CVarNominalFps(
+		TEXT("capture.InputDisplay.NominalFps"),
+		30,
+		TEXT("The frame rate the live input display times strikes and after-effects at when no Realtime capture films that ")
+		TEXT("window (1..240, default 30)."),
+		ECVF_Default);
+
+	// Above anything a project adds to the viewport, so no game widget covers the display.
+	constexpr int32 InputDisplayZOrder = 10000;
+
+	// Ticks between polls of a shown player's mapped actions: a game can apply a mapping context after its pawn spawns.
+	constexpr int32 ActionPollTicks = 30;
+
+	// One input the display could show, from the player's drivable inputs or its record.
+	struct FInputCandidate
+	{
+		FPlayCheckRecordedInputDesc Desc;
+		// The record's index of the input; INDEX_NONE for a polled one.
+		int32 RecordIndex = INDEX_NONE;
+	};
+}
+
+struct FPlayCheckInputDisplay::FLastEvent
+{
+	EPlayCheckInputEventKind Kind = EPlayCheckInputEventKind::Press;
+	FVector Value = FVector::ZeroVector;
+	double WallSeconds = 0.0;
+
+	// The frames a Realtime recorder filming the window had fed when the display first saw the event, and the run that
+	// recorder belongs to; INDEX_NONE when none was filming it.
+	int32 RecordedFrame = INDEX_NONE;
+	uint64 RecordedRunToken = 0;
+};
+
+// One per record entry. DisplayIndex is the control the entry is drawn on, INDEX_NONE for a driven key folded into the
+// actions it reaches; ReachingKey is set for a game reading.
+struct FPlayCheckInputDisplay::FRecordedInputView
+{
+	int32 DisplayIndex = INDEX_NONE;
+	FString ReachingKey;
+
+	// The entry's latest event, and its latest press or change.
+	TOptional<FLastEvent> LastEvent;
+	TOptional<FLastEvent> LastStrikeEvent;
+};
+
+struct FPlayCheckInputDisplay::FDisplayedInput
+{
+	// Its label is filled in when the Deck's content is built.
+	FPlayCheckDeckControl Control;
+	FString Path;
+
+	// A driven key with a control of its own, since it reaches no action.
+	bool bKey = false;
+};
+
+struct FPlayCheckInputDisplay::FPlayerDisplay
+{
+	int32 PlayerNumber = INDEX_NONE;
+	TWeakObjectPtr<UGameViewportClient> ViewportClient;
+	TWeakObjectPtr<UWorld> World;
+
+	// The registered overlay: an SDPIScaler undoing the game's UI scale, holding the anchoring SBox, holding the Deck.
+	TSharedPtr<SWidget> Overlay;
+	TSharedPtr<SBox> AnchorBox;
+	TSharedPtr<SPlayCheckInputDeck> Deck;
+
+	// In the order they were first seen. Nothing is removed or reordered while the overlay lives.
+	TArray<FDisplayedInput> Inputs;
+
+	// What the Deck was last given, to rebuild its content only when something changed.
+	bool bContentSet = false;
+	TArray<FPlayCheckDeckControl> ShownControls;
+	FPlayCheckDeckSettings ShownSettings;
+	FVector2f ShownAvailableSize = FVector2f::ZeroVector;
+	// The view state the Deck was last given, parallel to ShownControls.
+	FPlayCheckDeckViewState ShownViewState;
+
+	TSet<int32> SeenDriveIds;
+	int32 TicksSincePoll = 0;
+
+	// The record as the display last read it: its world, how many drives it held when its entries were last merged (each
+	// entry it gains comes with a drive), a view of each of its entries, and the Sequence of the newest event read.
+	FString RecordWorld;
+	int32 MergedRecordDriveCount = INDEX_NONE;
+	TArray<FRecordedInputView> RecordedViews;
+	uint64 ReadEventSequence = 0;
+
+	// A strike or after-effect was drawn on the last update: the overlay's tail once no drive runs.
+	bool bEffectsShown = false;
+};
+
+FPlayCheckInputDisplay::FPlayCheckInputDisplay() = default;
+
+FPlayCheckInputDisplay::~FPlayCheckInputDisplay()
+{
+	ensureMsgf(Displays.IsEmpty(), TEXT("FPlayCheckInputDisplay destroyed with %d overlay(s) still shown -- Reset was not called"), Displays.Num());
+}
+
+void FPlayCheckInputDisplay::Tick()
+{
+	using namespace PlayCheckInputDisplay;
+	const FPlayCheckDriveManager& DriveManager = FPlayCheckModule::GetDriveManager();
+	const FPlayCheckInputRecorder& Recorder = DriveManager.GetInputRecorder();
+
+	TMap<int32, TArray<int32>> DriveIdsByPlayer;
+	for (const FPlayCheckActiveDriveInfo& Drive : DriveManager.GetActiveDrives())
+	{
+		DriveIdsByPlayer.FindOrAdd(Drive.Player.Number).Add(Drive.DriveId);
+	}
+	// A player whose record changed since the last tick was driven on it, even by a drive that has already ended: a one-tick
+	// press begins and finishes before this tick sees it running.
+	for (const int32 PlayerNumber : Recorder.GetRecordedPlayers())
+	{
+		const uint32 Revision = Recorder.GetRevision(PlayerNumber);
+		const uint32* const SeenRevision = SeenRecordRevisions.Find(PlayerNumber);
+		if (SeenRevision == nullptr || *SeenRevision != Revision)
+		{
+			SeenRecordRevisions.Add(PlayerNumber, Revision);
+			DriveIdsByPlayer.FindOrAdd(PlayerNumber);
+		}
+	}
+	// A player whose drives have all ended is told again why its display is not shown when it is next driven.
+	for (TMap<int32, FString>::TIterator It = NotShownReasons.CreateIterator(); It; ++It)
+	{
+		if (!DriveIdsByPlayer.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	if (DriveIdsByPlayer.IsEmpty() && Displays.IsEmpty())
+	{
+		return;
+	}
+
+	const FPlayCheckLiveInputDisplayDemand Demand = FPlayCheckModule::Get().GetLiveInputDisplayDemand();
+	const FPlayCheckDeckSettings Settings = FPlayCheckDeckSettings::FromConsoleVariables();
+	const bool bSwitchedOn = CVarInputDisplay.GetValueOnGameThread() != 0;
+	const double NowSeconds = FPlatformTime::Seconds();
+
+	TArray<int32> PlayerNumbers;
+	DriveIdsByPlayer.GetKeys(PlayerNumbers);
+	for (const TPair<int32, TUniquePtr<FPlayerDisplay>>& Pair : Displays)
+	{
+		PlayerNumbers.AddUnique(Pair.Key);
+	}
+	PlayerNumbers.Sort();
+
+	for (const int32 PlayerNumber : PlayerNumbers)
+	{
+		const TArray<int32>* const DriveIds = DriveIdsByPlayer.Find(PlayerNumber);
+		const FPlayCheckPlayerInputRecord* const Record = Recorder.FindRecord(PlayerNumber);
+		if (!bSwitchedOn && !Demand.ForcedPlayers.Contains(PlayerNumber))
+		{
+			if (Displays.Contains(PlayerNumber))
+			{
+				Hide(PlayerNumber, TEXT("switched off"));
+			}
+			if (DriveIds != nullptr)
+			{
+				NoteNotShown(PlayerNumber, TEXT("switched off (capture.InputDisplay is 0 and no Realtime capture with input_burn_in films it)"));
+			}
+			continue;
+		}
+
+		if (DriveIds == nullptr)
+		{
+			// Not driven any more: the overlay stays until the last change's after-effect has played out, the drive's final
+			// release included.
+			FPlayerDisplay& Display = *Displays.FindChecked(PlayerNumber);
+			if (!Display.ViewportClient.IsValid())
+			{
+				Hide(PlayerNumber, TEXT("its viewport went away"));
+				continue;
+			}
+			const bool bInputsChanged = RefreshInputs(Display, nullptr, false, Record);
+			UpdateContent(Display, Settings, bInputsChanged);
+			UpdateViewState(Display, Record, Demand, NowSeconds);
+			if (!Display.bEffectsShown)
+			{
+				Hide(PlayerNumber, TEXT("no drive running"));
+			}
+			continue;
+		}
+
+		FPlayCheckPlayer Player;
+		FString Error;
+		const bool bResolved = UE::PlayCheck::ResolvePlayer(PlayerNumber, Player, Error);
+		const TCHAR* NotShownReason = nullptr;
+		if (!bResolved)
+		{
+			NotShownReason = TEXT("it is not a live player");
+		}
+		else if (!Player.HasViewport())
+		{
+			NotShownReason = TEXT("it has no viewport");
+		}
+		else if (Player.RenderMode == EPlayCheckRenderMode::Headless)
+		{
+			NotShownReason = TEXT("its render mode is Headless");
+		}
+		if (NotShownReason != nullptr)
+		{
+			if (Displays.Contains(PlayerNumber))
+			{
+				Hide(PlayerNumber, NotShownReason);
+			}
+			NoteNotShown(PlayerNumber, bResolved ? FString(NotShownReason) : FString::Printf(TEXT("%s (%s)"), NotShownReason, *Error));
+			continue;
+		}
+
+		if (const TUniquePtr<FPlayerDisplay>* const Existing = Displays.Find(PlayerNumber);
+			Existing != nullptr && (*Existing)->ViewportClient != Player.ViewportClient)
+		{
+			Hide(PlayerNumber, TEXT("its viewport changed"));
+		}
+		const bool bNewDisplay = !Displays.Contains(PlayerNumber);
+		FPlayerDisplay& Display = bNewDisplay ? Show(Player) : *Displays.FindChecked(PlayerNumber);
+		bool bNewDrive = false;
+		for (const int32 DriveId : *DriveIds)
+		{
+			bool bAlreadySeen = false;
+			Display.SeenDriveIds.Add(DriveId, &bAlreadySeen);
+			bNewDrive |= !bAlreadySeen;
+		}
+		const bool bPollActions = bNewDisplay || bNewDrive || ++Display.TicksSincePoll >= ActionPollTicks;
+		if (bPollActions)
+		{
+			Display.TicksSincePoll = 0;
+		}
+		const bool bInputsChanged = RefreshInputs(Display, &Player, bPollActions, Record);
+		UpdateContent(Display, Settings, bInputsChanged);
+		UpdateViewState(Display, Record, Demand, NowSeconds);
+		NotShownReasons.Remove(PlayerNumber);
+		if (bNewDisplay)
+		{
+			const FString ShownLabels = FString::JoinBy(Display.ShownControls, TEXT(", "), [](const FPlayCheckDeckControl& Control) { return Control.Label; });
+			UE_LOGF(LogPlayCheck, Log, "input display shown on player %d: %d control(s) (%ls)%ls", PlayerNumber, Display.Inputs.Num(), *ShownLabels,
+				bSwitchedOn ? TEXT("") : TEXT(" (forced on by a Realtime capture with input_burn_in)"));
+		}
+	}
+}
+
+FPlayCheckInputDisplay::FPlayerDisplay& FPlayCheckInputDisplay::Show(const FPlayCheckPlayer& Player)
+{
+	using namespace PlayCheckInputDisplay;
+	UGameViewportClient* const ViewportClient = Player.ViewportClient.Get();
+	check(ViewportClient);
+	const TSharedPtr<SGameLayerManager> GameLayerManager = StaticCastSharedPtr<SGameLayerManager>(ViewportClient->GetGameLayerManager());
+	check(GameLayerManager.IsValid());
+	const TWeakPtr<SGameLayerManager> WeakGameLayerManager = GameLayerManager;
+
+	TUniquePtr<FPlayerDisplay> Display = MakeUnique<FPlayerDisplay>();
+	Display->PlayerNumber = Player.Number;
+	Display->ViewportClient = ViewportClient;
+	Display->World = Player.World;
+	Display->Deck = SNew(SPlayCheckInputDeck);
+	Display->AnchorBox = SNew(SBox)
+		[
+			Display->Deck.ToSharedRef()
+		];
+	// The scaler undoes the game layer's resolution-based UI scale, so the Deck is laid out in the viewport's own pixels.
+	const TSharedRef<SWidget> Overlay = SNew(SDPIScaler)
+		.DPIScale_Lambda([WeakGameLayerManager]()
+		{
+			// The overlay lives in the game layer's own hierarchy, so the layer outlives every paint of it.
+			const TSharedPtr<SGameLayerManager> PinnedGameLayerManager = WeakGameLayerManager.Pin();
+			check(PinnedGameLayerManager.IsValid());
+			return 1.0f / PinnedGameLayerManager->GetGameViewportUIScale();
+		})
+		[
+			Display->AnchorBox.ToSharedRef()
+		];
+	// Set once and never bound: the overlay registry hides it around a show-UI screenshot and puts this value back.
+	Overlay->SetVisibility(EVisibility::HitTestInvisible);
+	ViewportClient->AddViewportWidgetContent(Overlay, InputDisplayZOrder);
+	FPlayCheckModule::GetOverlayRegistry().RegisterOverlay(*ViewportClient, Overlay);
+	Display->Overlay = Overlay;
+	return *Displays.Add(Player.Number, MoveTemp(Display));
+}
+
+void FPlayCheckInputDisplay::Hide(const int32 PlayerNumber, const TCHAR* const Reason)
+{
+	TUniquePtr<FPlayerDisplay> Display;
+	const bool bRemoved = Displays.RemoveAndCopyValue(PlayerNumber, Display);
+	check(bRemoved);
+	const TSharedRef<SWidget> Overlay = Display->Overlay.ToSharedRef();
+	// A viewport client that has gone took the overlay with it, and the registry drops its dead entry itself.
+	UGameViewportClient* const ViewportClient = Display->ViewportClient.Get();
+	if (ViewportClient != nullptr)
+	{
+		FPlayCheckModule::GetOverlayRegistry().UnregisterOverlay(Overlay);
+		ViewportClient->RemoveViewportWidgetContent(Overlay);
+	}
+	UE_LOGF(LogPlayCheck, Log, "input display hidden on player %d: %ls (%d control(s))", PlayerNumber, Reason, Display->Inputs.Num());
+}
+
+void FPlayCheckInputDisplay::NoteNotShown(const int32 PlayerNumber, const FString& Reason)
+{
+	const FString* const Previous = NotShownReasons.Find(PlayerNumber);
+	if (Previous != nullptr && *Previous == Reason)
+	{
+		return;
+	}
+	NotShownReasons.Add(PlayerNumber, Reason);
+	UE_LOGF(LogPlayCheck, Log, "input display not shown on player %d: %ls", PlayerNumber, *Reason);
+}
+
+bool FPlayCheckInputDisplay::RefreshInputs(FPlayerDisplay& Display, const FPlayCheckPlayer* const Player, const bool bPollActions,
+	const FPlayCheckPlayerInputRecord* const Record)
+{
+	using namespace PlayCheckInputDisplay;
+	TArray<FInputCandidate> Candidates;
+	if (bPollActions && Player != nullptr)
+	{
+		if (const APlayerController* const Controller = Player->Controller.Get())
+		{
+			const TArray<FPlayCheckInputAction> Actions = FPlayCheckDriveManager::GetActiveInputActions(*Controller);
+			for (FPlayCheckRecordedInputDesc& Desc : FPlayCheckDriveManager::DescribeDrivableInputs(*Controller, Actions))
+			{
+				Candidates.Add({ MoveTemp(Desc), INDEX_NONE });
+			}
+		}
+	}
+
+	// The record starts again for a new world under the same player number: nothing read from the old one applies.
+	if (Record != nullptr && (Record->PlayerWorld != Display.RecordWorld || Record->LastEventSequence < Display.ReadEventSequence))
+	{
+		Display.RecordWorld = Record->PlayerWorld;
+		Display.MergedRecordDriveCount = INDEX_NONE;
+		Display.ReadEventSequence = 0;
+		Display.RecordedViews.Reset();
+	}
+	const bool bMergeRecord = Record != nullptr
+		&& (Record->Drives.Num() != Display.MergedRecordDriveCount || Record->Inputs.Num() != Display.RecordedViews.Num());
+	const int32 PreviousViewCount = Display.RecordedViews.Num();
+	if (bMergeRecord)
+	{
+		Display.MergedRecordDriveCount = Record->Drives.Num();
+		// The events already read stay with their entries; an entry only ever gains a place.
+		Display.RecordedViews.SetNum(Record->Inputs.Num());
+		for (int32 RecordIndex = 0; RecordIndex < Record->Inputs.Num(); ++RecordIndex)
+		{
+			Candidates.Add({ Record->Inputs[RecordIndex], RecordIndex });
+		}
+	}
+
+	// The first build keeps every input's own declaration order; an input seen later goes after every input already
+	// placed, so within its group it lands last and nothing placed moves.
+	const bool bFirstBuild = Display.Inputs.IsEmpty();
+	int32 NextDeclarationIndex = 0;
+	for (const FDisplayedInput& Input : Display.Inputs)
+	{
+		NextDeclarationIndex = FMath::Max(NextDeclarationIndex, Input.Control.DeclarationIndex + 1);
+	}
+	TArray<FString> AppendedNames;
+	for (const FInputCandidate& Candidate : Candidates)
+	{
+		const FPlayCheckRecordedInputDesc& Desc = Candidate.Desc;
+		// By path, so a game reading meets its action's control, and an injected action and its reading share one.
+		int32 DisplayIndex = Display.Inputs.IndexOfByPredicate([&Desc](const FDisplayedInput& Input)
+		{
+			return UE::PlayCheck::IsSameRecordedInput(Input.Control.InputName, Input.Path, Desc.Name, Desc.Path);
+		});
+		// A driven key that reaches an action is drawn on that action's control, captioning it, and never on a control of its
+		// own, even one the same key took while it reached nothing. Its reach is known when its drive begins, so a key never
+		// has to be taken back off the panel.
+		if (Candidate.RecordIndex != INDEX_NONE && UE::PlayCheck::IsFoldedKey(Desc))
+		{
+			Display.RecordedViews[Candidate.RecordIndex].DisplayIndex = INDEX_NONE;
+			if (Candidate.RecordIndex >= PreviousViewCount)
+			{
+				const FString ReachedNames = FString::JoinBy(Desc.ReachedActionPaths, TEXT(", "),
+					[](const FString& Path) { return FPackageName::ObjectPathToObjectName(Path); });
+				UE_LOGF(LogPlayCheck, Log, "input display on player %d: %ls drives %ls, so it captions them rather than taking a control",
+					Display.PlayerNumber, *Desc.Name, *ReachedNames);
+			}
+			continue;
+		}
+		if (DisplayIndex == INDEX_NONE)
+		{
+			DisplayIndex = Display.Inputs.AddDefaulted();
+			FDisplayedInput& Added = Display.Inputs[DisplayIndex];
+			Added.Control.InputName = Desc.Name;
+			Added.Control.ValueType = Desc.ValueType;
+			Added.Control.bTriggerAxis = Desc.bTriggerAxis;
+			Added.Control.DeclarationIndex = bFirstBuild ? Desc.DeclarationIndex : NextDeclarationIndex++;
+			Added.Path = Desc.Path;
+			Added.bKey = Desc.Source == UE::PlayCheck::KeySource;
+			AppendedNames.Add(Desc.Name);
+		}
+		if (Candidate.RecordIndex != INDEX_NONE)
+		{
+			FRecordedInputView& View = Display.RecordedViews[Candidate.RecordIndex];
+			View.DisplayIndex = DisplayIndex;
+			View.ReachingKey = Desc.ReachingKey;
+		}
+	}
+	if (!bFirstBuild && !AppendedNames.IsEmpty())
+	{
+		UE_LOGF(LogPlayCheck, Log, "input display on player %d: %d control(s) appended (%ls), %d now", Display.PlayerNumber, AppendedNames.Num(),
+			*FString::Join(AppendedNames, TEXT(", ")), Display.Inputs.Num());
+	}
+	return !AppendedNames.IsEmpty();
+}
+
+void FPlayCheckInputDisplay::UpdateContent(FPlayerDisplay& Display, const FPlayCheckDeckSettings& Settings, const bool bInputsChanged)
+{
+	UGameViewportClient* const ViewportClient = Display.ViewportClient.Get();
+	check(ViewportClient);
+	FVector2D ViewportSize = FVector2D::ZeroVector;
+	ViewportClient->GetViewportSize(ViewportSize);
+	const FVector2f AvailableSize(ViewportSize);
+	if (Display.bContentSet && !bInputsChanged && Settings == Display.ShownSettings && AvailableSize == Display.ShownAvailableSize)
+	{
+		return;
+	}
+
+	TArray<FPlayCheckDeckControl> Controls;
+	Controls.Reserve(Display.Inputs.Num());
+	for (const FDisplayedInput& Input : Display.Inputs)
+	{
+		FPlayCheckDeckControl& Control = Controls.Add_GetRef(Input.Control);
+		Control.Label = UE::PlayCheck::MakeInputLabel(Input.Control.InputName, Input.bKey, Settings.LabelStyle);
+	}
+	if (Display.bContentSet && Controls == Display.ShownControls && Settings == Display.ShownSettings && AvailableSize == Display.ShownAvailableSize)
+	{
+		return;
+	}
+	const FPlayCheckDeckLayout Layout = UE::PlayCheck::BuildDeckLayout(Controls, AvailableSize, Settings);
+	Display.Deck->SetContent(Layout, Controls, Settings);
+	if (!Display.bContentSet || Settings.Anchor != Display.ShownSettings.Anchor || Settings.Offset != Display.ShownSettings.Offset)
+	{
+		const FPlayCheckDeckAlignment Alignment = UE::PlayCheck::GetDeckAlignment(Settings.Anchor, Settings.Offset);
+		Display.AnchorBox->SetHAlign(Alignment.Horizontal);
+		Display.AnchorBox->SetVAlign(Alignment.Vertical);
+		Display.AnchorBox->SetPadding(Alignment.Padding);
+	}
+	UE_LOGF(LogPlayCheck, Verbose, "input display on player %d: %d control(s) laid out at %.0fx%.0f in a %.0fx%.0f viewport, %d chip row(s)",
+		Display.PlayerNumber, Controls.Num(), Layout.Size.X, Layout.Size.Y, AvailableSize.X, AvailableSize.Y, Layout.ChipRows);
+	Display.bContentSet = true;
+	Display.ShownControls = MoveTemp(Controls);
+	Display.ShownSettings = Settings;
+	Display.ShownAvailableSize = AvailableSize;
+}
+
+void FPlayCheckInputDisplay::UpdateViewState(FPlayerDisplay& Display, const FPlayCheckPlayerInputRecord* const Record,
+	const FPlayCheckLiveInputDisplayDemand& Demand, const double NowSeconds)
+{
+	using namespace PlayCheckInputDisplay;
+	const int32* const RecordedFrames = Demand.RecordedFramesByPlayer.Find(Display.PlayerNumber);
+	if (Record != nullptr && Record->LastEventSequence > Display.ReadEventSequence)
+	{
+		// The events received since the last read are the newest by Sequence, near the end but not always last: one that
+		// lands a frame behind another is inserted before it. They are found from the end back, then read in frame order,
+		// which is each input's own order.
+		const int32 UnreadCount = static_cast<int32>(FMath::Min<uint64>(Record->LastEventSequence - Display.ReadEventSequence, Record->Events.Num()));
+		TArray<int32, TInlineAllocator<16>> UnreadIndices;
+		for (int32 EventIndex = Record->Events.Num() - 1; EventIndex >= 0 && UnreadIndices.Num() < UnreadCount; --EventIndex)
+		{
+			if (Record->Events[EventIndex].Sequence > Display.ReadEventSequence)
+			{
+				UnreadIndices.Add(EventIndex);
+			}
+		}
+		for (int32 UnreadIndex = UnreadIndices.Num() - 1; UnreadIndex >= 0; --UnreadIndex)
+		{
+			const FPlayCheckInputEvent& Event = Record->Events[UnreadIndices[UnreadIndex]];
+			// RefreshInputs merged every entry of the record before its events are read.
+			check(Display.RecordedViews.IsValidIndex(Event.InputIndex));
+			FRecordedInputView& View = Display.RecordedViews[Event.InputIndex];
+			// Only an event recorded on this tick (a release lands a frame ahead) is placed on the recorder's frames; one read
+			// later, by a display shown after it, is aged on the wall clock.
+			const bool bRecordedThisTick = Event.Frame >= static_cast<int64>(GFrameCounter) - 1;
+			const bool bOnRecordedFrames = RecordedFrames != nullptr && bRecordedThisTick;
+			const FLastEvent LastEvent{ Event.Kind, Event.Value, Event.WallSeconds, bOnRecordedFrames ? *RecordedFrames : INDEX_NONE,
+				bOnRecordedFrames ? Demand.RunToken : 0 };
+			View.LastEvent = LastEvent;
+			if (Event.Kind != EPlayCheckInputEventKind::Release)
+			{
+				View.LastStrikeEvent = LastEvent;
+			}
+		}
+		Display.ReadEventSequence = Record->LastEventSequence;
+	}
+
+	// Strikes and after-effects are counted in frames of footage. While a Realtime capture films this
+	// window they are the frames its recorder actually fed, and a strike lasts a still's whole sampling interval plus the
+	// draw-to-present lag, so every still catches every change however unevenly frames arrive; otherwise nominal frames of
+	// wall time.
+	const int32 FramesPerSecond = RecordedFrames != nullptr ? FMath::Max(1, Demand.RecordFps) : FMath::Clamp(CVarNominalFps.GetValueOnGameThread(), 1, 240);
+	const double StrikeFrames = RecordedFrames != nullptr
+		? static_cast<double>(FMath::Max(1, Demand.SampleEveryEncodedFrames) + UE::PlayCheck::InputDisplayRecordedFrameLag) : 1.0;
+	const double AfterEffectFrames = static_cast<double>(UE::PlayCheck::GetInputAfterEffectFrames());
+	// An event placed on another run's recorder (a hold that spans two captures) is aged on the wall clock.
+	const auto FramesSince = [RecordedFrames, FramesPerSecond, NowSeconds, &Demand](const FLastEvent& Event)
+	{
+		if (RecordedFrames != nullptr && Event.RecordedFrame != INDEX_NONE && Event.RecordedRunToken == Demand.RunToken)
+		{
+			return static_cast<double>(*RecordedFrames - Event.RecordedFrame);
+		}
+		return (NowSeconds - Event.WallSeconds) * static_cast<double>(FramesPerSecond);
+	};
+
+	// One entry's state, as its own events give it.
+	const auto MakeEntryState = [&FramesSince, StrikeFrames, AfterEffectFrames](const FRecordedInputView& View) -> FPlayCheckDeckControlState
+	{
+		FPlayCheckDeckControlState State;
+		const FLastEvent& LastEvent = View.LastEvent.GetValue();
+		State.bHeld = LastEvent.Kind != EPlayCheckInputEventKind::Release;
+		State.Value = State.bHeld ? LastEvent.Value : FVector::ZeroVector;
+		const double SinceStrikeEnd = View.LastStrikeEvent.IsSet() ? FramesSince(View.LastStrikeEvent.GetValue()) - StrikeFrames : TNumericLimits<double>::Max();
+		if (SinceStrikeEnd < 0.0)
+		{
+			// A press or change strikes, through a tap's release inside the strike.
+			State.Strike = 1.0f;
+		}
+		else
+		{
+			// A strike's after-effect follows it. A release has no strike: its after-effect starts on the frame it happened
+			// on and lasts the strike's frames too, so it is caught as surely as a strike.
+			double Since = SinceStrikeEnd;
+			double Length = AfterEffectFrames;
+			if (LastEvent.Kind == EPlayCheckInputEventKind::Release && FramesSince(LastEvent) < SinceStrikeEnd)
+			{
+				Since = FramesSince(LastEvent);
+				Length = StrikeFrames + AfterEffectFrames;
+			}
+			if (Length > 0.0 && Since < Length)
+			{
+				State.AfterEffect = static_cast<float>(1.0 - Since / Length);
+			}
+		}
+		return State;
+	};
+
+	// Each entry is folded into the control it is drawn on: a game reading's value wins, since it is what the game combined,
+	// and the keys whose readings are held caption the control.
+	FPlayCheckDeckViewState ViewState;
+	ViewState.Controls.SetNum(Display.Inputs.Num());
+	TArray<bool> ControlHoldsReading;
+	ControlHoldsReading.Init(false, Display.Inputs.Num());
+	TArray<TArray<FString>> CaptionKeys;
+	CaptionKeys.SetNum(Display.Inputs.Num());
+	bool bEffectsShown = false;
+	for (const FRecordedInputView& View : Display.RecordedViews)
+	{
+		if (View.DisplayIndex == INDEX_NONE || !View.LastEvent.IsSet())
+		{
+			continue;
+		}
+		const FPlayCheckDeckControlState EntryState = MakeEntryState(View);
+		const bool bGameReading = !View.ReachingKey.IsEmpty();
+		bool& bControlHoldsReading = ControlHoldsReading[View.DisplayIndex];
+		UE::PlayCheck::FoldDeckControlState(ViewState.Controls[View.DisplayIndex], bControlHoldsReading, EntryState, bGameReading);
+		if (bGameReading && EntryState.bHeld)
+		{
+			CaptionKeys[View.DisplayIndex].Add(View.ReachingKey);
+		}
+		bEffectsShown |= EntryState.Strike > 0.0f || EntryState.AfterEffect > 0.0f;
+	}
+	for (int32 ControlIndex = 0; ControlIndex < ViewState.Controls.Num(); ++ControlIndex)
+	{
+		ViewState.Controls[ControlIndex].KeyCaption = UE::PlayCheck::MakeKeyCaption(CaptionKeys[ControlIndex]);
+	}
+
+	if (Record != nullptr && !Record->Unregistered.IsEmpty())
+	{
+		// An input is unregistered now while its latest range reaches the last tick. Ranges are read from the newest back, and
+		// the read stops once every input's latest range has been seen.
+		const int64 CurrentFrame = static_cast<int64>(GFrameCounter);
+		TBitArray<> Decided(false, Record->Inputs.Num());
+		int32 Undecided = Record->Inputs.Num();
+		for (int32 RangeIndex = Record->Unregistered.Num() - 1; RangeIndex >= 0 && Undecided > 0; --RangeIndex)
+		{
+			const FPlayCheckInputRange& Range = Record->Unregistered[RangeIndex];
+			if (Decided[Range.InputIndex])
+			{
+				continue;
+			}
+			Decided[Range.InputIndex] = true;
+			--Undecided;
+			const int32 DisplayIndex = Display.RecordedViews[Range.InputIndex].DisplayIndex;
+			if (Range.LastFrame >= CurrentFrame - 1 && DisplayIndex != INDEX_NONE)
+			{
+				ViewState.Controls[DisplayIndex].bUnregistered = true;
+			}
+		}
+	}
+	Display.bEffectsShown = bEffectsShown;
+	Display.Deck->SetViewState(ViewState);
+	Display.ShownViewState = MoveTemp(ViewState);
+}
+
+TOptional<FPlayCheckShownDeck> FPlayCheckInputDisplay::FindShownDeck(const int32 PlayerNumber) const
+{
+	const TUniquePtr<FPlayerDisplay>* const Found = Displays.Find(PlayerNumber);
+	if (Found == nullptr || !(*Found)->bContentSet)
+	{
+		return {};
+	}
+	const FPlayerDisplay& Display = **Found;
+	return FPlayCheckShownDeck{ Display.ShownControls, Display.ShownSettings, Display.ShownViewState };
+}
+
+int32 UE::PlayCheck::GetInputAfterEffectFrames()
+{
+	return FMath::Clamp(PlayCheckInputDisplay::CVarAfterEffectFrames.GetValueOnGameThread(), 0, 30);
+}
+
+void FPlayCheckInputDisplay::OnWorldBeginTearDown(const UWorld& World)
+{
+	TArray<int32> TornDown;
+	for (const TPair<int32, TUniquePtr<FPlayerDisplay>>& Pair : Displays)
+	{
+		if (Pair.Value->World.Get() == &World || !Pair.Value->World.IsValid())
+		{
+			TornDown.Add(Pair.Key);
+		}
+	}
+	for (const int32 PlayerNumber : TornDown)
+	{
+		Hide(PlayerNumber, TEXT("its world is tearing down"));
+	}
+}
+
+void FPlayCheckInputDisplay::Reset()
+{
+	TArray<int32> PlayerNumbers;
+	Displays.GetKeys(PlayerNumbers);
+	for (const int32 PlayerNumber : PlayerNumbers)
+	{
+		Hide(PlayerNumber, TEXT("module shutdown"));
+	}
+	NotShownReasons.Reset();
+	SeenRecordRevisions.Reset();
+}

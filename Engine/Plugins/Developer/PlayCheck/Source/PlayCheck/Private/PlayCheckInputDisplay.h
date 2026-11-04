@@ -1,0 +1,106 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "SPlayCheckInputDeck.h"
+#include "UObject/WeakObjectPtr.h"
+
+class SBox;
+class SWidget;
+class UGameViewportClient;
+class UWorld;
+struct FPlayCheckLiveInputDisplayDemand;
+struct FPlayCheckPlayer;
+struct FPlayCheckPlayerInputRecord;
+
+// What a player's live Deck shows right now, as FPlayCheckInputDisplay::FindShownDeck gives it.
+struct FPlayCheckShownDeck
+{
+	// Valid until the display's next Tick.
+	TConstArrayView<FPlayCheckDeckControl> Controls;
+	FPlayCheckDeckSettings Settings;
+	FPlayCheckDeckViewState ViewState;
+};
+
+// PlayCheck's live input display: while PlayCheck drives a player, that player's own window shows the Deck
+// (SPlayCheckInputDeck) with every input the player can trigger. One overlay per driven player, added to that player's
+// own viewport client and registered with FPlayCheckOverlayRegistry, so a saved show-UI frame leaves it out. A show-UI
+// Realtime capture records the presented backbuffer with the overlay in it; a render-target Realtime
+// capture composites the same Deck into its frames from FindShownDeck. Its visibility is set once and never bound, and
+// nothing is drawn through the HUD canvas or the debug-draw service.
+//
+// Shown while a drive runs on the player (or one recorded input on it since the last tick) and capture.InputDisplay is
+// non-zero, or while a Realtime capture with input_burn_in films the player; never for a player with no viewport or a
+// Headless one. The overlay stays for the after-effect of the drive's last change, then goes. Owned and ticked by
+// FPlayCheckModule, after the drive manager; a Realtime capture also ticks it as it begins, before its recorders start.
+class FPlayCheckInputDisplay
+{
+public:
+	FPlayCheckInputDisplay();
+	~FPlayCheckInputDisplay();
+
+	FPlayCheckInputDisplay(const FPlayCheckInputDisplay&) = delete;
+	FPlayCheckInputDisplay& operator=(const FPlayCheckInputDisplay&) = delete;
+
+	void Tick();
+
+	// Whether PlayerNumber's overlay is up.
+	bool IsShown(const int32 PlayerNumber) const { return Displays.Contains(PlayerNumber); }
+
+	// What PlayerNumber's Deck shows: its controls, settings and view state. Unset when the player has no overlay or its
+	// overlay has no content yet.
+	TOptional<FPlayCheckShownDeck> FindShownDeck(int32 PlayerNumber) const;
+
+	// Removes the overlay of every player in World.
+	void OnWorldBeginTearDown(const UWorld& World);
+
+	// Removes every overlay, for module shutdown.
+	void Reset();
+
+private:
+	struct FDisplayedInput;
+	struct FLastEvent;
+	struct FPlayerDisplay;
+	struct FRecordedInputView;
+
+	// Adds the overlay for a driven player and polls its mapped actions.
+	FPlayerDisplay& Show(const FPlayCheckPlayer& Player);
+	void Hide(int32 PlayerNumber, const TCHAR* Reason);
+
+	// Logs once per player and reason why its display is not shown.
+	void NoteNotShown(int32 PlayerNumber, const FString& Reason);
+
+	// Merges the player's drivable inputs (when bPollActions) and, when the record has gained a drive or an entry since the
+	// last merge, every record entry into the displayed inputs, appending a newly seen input at the end of its group. A
+	// driven key that reaches an action is folded into that action's control rather than appended. True when a control was
+	// appended.
+	bool RefreshInputs(FPlayerDisplay& Display, const FPlayCheckPlayer* Player, bool bPollActions, const FPlayCheckPlayerInputRecord* Record);
+
+	// Rebuilds the Deck's content when its inputs changed (bInputsChanged), or the look settings or the viewport size did,
+	// and re-applies the anchor when the settings did.
+	void UpdateContent(FPlayerDisplay& Display, const FPlayCheckDeckSettings& Settings, bool bInputsChanged);
+
+	// The Deck's view state from the player's record, now, and when the latest change's after-effect ends.
+	void UpdateViewState(FPlayerDisplay& Display, const FPlayCheckPlayerInputRecord* Record, const FPlayCheckLiveInputDisplayDemand& Demand,
+		double NowSeconds);
+
+	TMap<int32, TUniquePtr<FPlayerDisplay>> Displays;
+	TMap<int32, FString> NotShownReasons;
+
+	// Each recorded player's record revision as the last tick saw it.
+	TMap<int32, uint32> SeenRecordRevisions;
+};
+
+namespace UE::PlayCheck
+{
+	// capture.InputDisplay.AfterEffectFrames, clamped to 0..30: the after-effect's length live and burned in.
+	int32 GetInputAfterEffectFrames();
+
+	// Frames between the display taking a state and a recorded present that shows it. A state set on engine frame N is drawn
+	// by frame N's Slate paint, or by N+1's when it was set after that paint (PlayCheck ticks after it), and the recorder
+	// publishes its fed-frame count from the render thread, which presents behind the game thread. A live strike is held
+	// this many recorded frames past a still's interval, and a recorder starting as the display is first shown keeps no
+	// present of an engine frame before N plus this, one frame of margin past the first that is sure to hold the Deck.
+	inline constexpr int32 InputDisplayRecordedFrameLag = 2;
+}

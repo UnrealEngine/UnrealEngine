@@ -1,0 +1,206 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Containers/Ticker.h"
+#include "Misc/Optional.h"
+#include "PlayCheckSessionTypes.h"
+
+class SWindow;
+class UGameViewportClient;
+struct FPlayCheckPlayer;
+struct FWorldContext;
+
+// Starts and stops play sessions for agents and places client windows: the editor plumbing
+// behind UE::PlayCheck::StartSession, StopSession, DescribeDesktop and ArrangeWindows.
+//
+// StartSession copies the editor's play settings, sets the net mode, the client count and one process on the copy, and
+// requests the session with it, so the user's own settings are never changed. Each client's setup is handed to
+// FPlayCheckRenderModes, which applies it as the client's window is created. A watcher on the core ticker checks, as soon
+// as the session has started, that it has the net mode and client count asked for: a game can rewrite them inside the
+// copied settings (Lyra forces Standalone on maps that ask for it). It completes the request once every expected client
+// has a world, a viewport and a local controller and the warmup has passed, and the roles match the net mode. A session
+// that is not the one asked for is ended and reported, never handed back as a success.
+//
+// Window positions (Pitfall 6): the engine saves every PIE window's last position and size into the play settings CDO and
+// its ini when play ends. The first time PlayCheck changes a window in a session (places, minimizes or restores it), the
+// CDO's window fields are snapshotted, and each window it changes is noted by the engine's slot for it. Once the session
+// has shut down (UE::Editor::PIE::OnShutdown, after the engine's own save) only those windows' saved positions are put
+// back -- and the primary client's size and New Window fields only when PlayCheck changed that client's window -- so a
+// PlayCheck layout never becomes the user's Play placement, while the user's own moves of other windows are kept.
+//
+// PlayCheck never closes a PIE window: closing any of them ends the whole session. Owned by FPlayCheckModule; game thread
+// only; every body needs the editor and refuses in -game, but DescribeDesktop, which needs only Slate.
+class FPlayCheckSessionControl
+{
+public:
+	FPlayCheckSessionControl();
+	~FPlayCheckSessionControl();
+
+	FPlayCheckSessionControl(const FPlayCheckSessionControl&) = delete;
+	FPlayCheckSessionControl& operator=(const FPlayCheckSessionControl&) = delete;
+
+	void StartSession(const FPlayCheckSessionOptions& Options, TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone);
+	void StopSession(TFunction<void(const FString&)> OnDone);
+	bool DescribeDesktop(FPlayCheckDesktop& OutDesktop, FString& OutError) const;
+	bool ArrangeWindows(TConstArrayView<FPlayCheckWindowPlacement> Placements, FString& OutError);
+
+	// The floating PIE window of the client WorldContext holds, the only kind of window PlayCheck moves, resizes or
+	// minimizes; null for a client in a level editor viewport (docked, or in a floating editor window), whose window
+	// belongs to the editor. WorldContext is a PIE client's, never a dedicated server's.
+	TSharedPtr<SWindow> FindFloatingWindow(const FWorldContext& WorldContext) const;
+
+	// FindFloatingWindow for a live player with a viewport client, in the editor.
+	TSharedPtr<SWindow> FindFloatingWindow(const FPlayCheckPlayer& Player) const;
+
+	// Called for every PIE client as its viewport is created: notes the engine's window slot for it (the index its
+	// position is saved under), whether that slot is the primary client's, and where the engine opened the window.
+	void RecordViewportSlot(const FWorldContext& ClientContext);
+
+	// Called as a saved preset minimizes a Headless client's window at creation on a plain Play: re-minimizes the preset's
+	// Headless windows once PresetReminimizeDelaySeconds have passed since the last such call (Pitfall 7). StartSession
+	// re-minimizes once its clients are ready instead.
+	void ScheduleHeadlessReminimize();
+
+	// Called before every change PlayCheck makes to a client's window (place, minimize, restore): snapshots the CDO's
+	// window fields the first time in a session and notes the client's slot, so its saved fields are put back at shutdown.
+	void SnapshotWindowFieldsOnce(FName ClientContextHandle);
+
+	// Moves Window to Rect's position and sizes it so ViewportClient's viewport is Rect's size; the caller has called
+	// SnapshotWindowFieldsOnce. Slate's own client-to-window size conversion leaves a PIE viewport a few rows off, so the
+	// size and position are measured once Slate has laid the window out and corrected over the next frames.
+	void PlaceWindow(SWindow& Window, UGameViewportClient& ViewportClient, const FPlayCheckWindowRect& Rect);
+
+	// False, with the reason, for a size outside 1..16384 or a rect on no monitor's work area (unless the editor renders
+	// off screen, where there are no monitors).
+	bool ValidateRect(const FPlayCheckWindowRect& Rect, const TCHAR* What, FString& OutError) const;
+
+	// The longest StopSession waits for the session to shut down.
+	static constexpr double StopTimeoutSeconds = 60.0;
+
+	// The most times one placement's size is corrected before PlayCheck gives up with a warning.
+	static constexpr int32 MaxWindowSizeCorrections = 4;
+
+	// How long after a preset's last Headless window was minimized at creation it is minimized again if it came back up.
+	static constexpr float PresetReminimizeDelaySeconds = 1.0f;
+
+private:
+	// A placed window whose viewport has not yet been measured at its rect's size.
+	struct FWindowSizeCorrection
+	{
+		TWeakPtr<SWindow> Window;
+		TWeakObjectPtr<UGameViewportClient> ViewportClient;
+		FPlayCheckWindowRect Rect;
+		int32 Corrections = 0;
+		int32 FramesSinceReshape = 0;
+	};
+
+	bool TickWindowSizeCorrections(float DeltaSeconds);
+
+	TArray<FWindowSizeCorrection> WindowSizeCorrections;
+	FTSTicker::FDelegateHandle WindowSizeCorrectionTickHandle;
+
+#if WITH_EDITOR
+	enum class EStartPhase : uint8
+	{
+		// Requested; waiting for UE::Editor::PIE::OnPostStarted.
+		Requested,
+		// Started; waiting for every expected client to be ready, then the warmup.
+		WaitingForClients,
+		// The session is not the one asked for (a forced net mode or client count, or roles that don't match): it is being
+		// ended before the request fails.
+		EndingMismatched
+	};
+
+	struct FStartRequest
+	{
+		FPlayCheckSessionOptions Options;
+		TFunction<void(const FPlayCheckSessionResult&, const FString&)> OnDone;
+		EStartPhase Phase = EStartPhase::Requested;
+		double RequestSeconds = 0.0;
+		double PhaseStartSeconds = 0.0;
+		TOptional<double> WarmupStartSeconds;
+		int32 LastReadyCount = INDEX_NONE;
+		FString MismatchError;
+	};
+
+	struct FStopRequest
+	{
+		TFunction<void(const FString&)> OnDone;
+		double RequestSeconds = 0.0;
+	};
+
+	bool TickStart(float DeltaSeconds);
+	bool TickStop(float DeltaSeconds);
+	void CompleteStart(const FPlayCheckSessionResult& Result, const FString& Error);
+
+	// For StopSession: cancels a play session request the editor has not started yet, which has no world for the end
+	// request, drops its pending client setups and fails the StartSession waiting on it. False, changing nothing, when no
+	// request is queued, a play world exists, or a session also plays without a world (its clients still logging in).
+	bool CancelQueuedPlaySession();
+
+	// Ends the session the request started because it is not the session asked for; the request fails with Error once
+	// the session is gone.
+	void EndMismatchedSession(FStartRequest& Request, const FString& Error, double NowSeconds);
+
+	// Empty when the session the engine started has the net mode and client count Options asked for. A game can rewrite
+	// both in the copied settings before its instances are created (Lyra forces Standalone on maps that ask for it).
+	FString CheckStartedSettings(const FPlayCheckSessionOptions& Options) const;
+
+	// The PIE contexts that have a game viewport and a local player controller.
+	int32 CountReadyClients() const;
+
+	// Empty when the live players' roles are what NetMode makes, otherwise the error naming the roles.
+	FString CheckRoles(EPlayCheckSessionNetMode NetMode) const;
+
+	// Minimizes every pending Headless client's floating window that is not minimized (Pitfall 7: an owned window under
+	// PIEAlwaysOnTop can come back up when its owner activates). Source names the setups' origin in the log.
+	void ReminimizeHeadlessClients(const TCHAR* Source);
+
+	void OnPostStarted(bool bIsSimulating);
+	void OnShutdown(bool bIsSimulating);
+
+	// Puts back the CDO window fields of the windows PlayCheck changed this session, and saves them.
+	void RestoreWindowFields();
+
+	TOptional<FStartRequest> StartRequest;
+	FTSTicker::FDelegateHandle StartTickHandle;
+	bool bPostStartedFired = false;
+
+	TOptional<FStopRequest> StopRequest;
+	FTSTicker::FDelegateHandle StopTickHandle;
+	bool bShutdownFired = false;
+
+	// The pending re-minimize of a preset's Headless clients (ScheduleHeadlessReminimize).
+	FTSTicker::FDelegateHandle PresetReminimizeTickHandle;
+
+	struct FWindowFieldSnapshot
+	{
+		TArray<FIntPoint> MultipleInstancePositions;
+		FIntPoint LastSize = FIntPoint::ZeroValue;
+		FIntPoint NewWindowPosition = FIntPoint::ZeroValue;
+		int32 NewWindowWidth = 0;
+		int32 NewWindowHeight = 0;
+
+		// The slots of the windows PlayCheck changed, each with where the engine opened its window, and whether one of them
+		// is the primary client's.
+		TMap<int32, FIntPoint> ChangedSlots;
+		bool bPrimaryWindowChanged = false;
+	};
+	TOptional<FWindowFieldSnapshot> WindowFieldSnapshot;
+
+	// Each PIE client's window slot, by world context handle, from its viewport's creation until the session shuts down.
+	struct FViewportSlot
+	{
+		int32 ViewportIndex = INDEX_NONE;
+		bool bPrimary = false;
+		// Where the engine opened the client's floating window; can be unset for a client in a level editor viewport.
+		TOptional<FIntPoint> OpenedPosition;
+	};
+	TMap<FName, FViewportSlot> ViewportSlots;
+
+	FDelegateHandle PostStartedHandle;
+	FDelegateHandle ShutdownHandle;
+#endif
+};

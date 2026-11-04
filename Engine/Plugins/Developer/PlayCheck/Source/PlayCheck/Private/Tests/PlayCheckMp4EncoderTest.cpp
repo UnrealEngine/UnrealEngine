@@ -1,0 +1,945 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+#include <atomic>
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "HAL/Event.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "Tasks/Task.h"
+#include "PlayCheckBurstManager.h"
+#include "PlayCheckModule.h"
+#include "PlayCheckMp4Encoder.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace PlayCheckMp4EncoderTest
+{
+	constexpr EAutomationTestFlags Flags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter;
+	constexpr int32 OddWidth = 321;
+	constexpr int32 OddHeight = 181;
+	constexpr int32 FrameCount = 12;
+	constexpr int32 Fps = 30;
+	constexpr int32 KeyframeInterval = 10;
+
+	// These tests encode through Media Foundation, which Windows N and Server installs can lack; there they
+	// say so rather than fail for the machine.
+	bool SkipWithoutMediaFoundation(FAutomationTestBase& Test)
+	{
+		if (IsPlayCheckMediaFoundationAvailable())
+		{
+			return false;
+		}
+		Test.AddWarning(TEXT("skipped: Media Foundation is not installed on this machine"));
+		return true;
+	}
+
+	FString TransientMp4Path(const TCHAR* const Leaf)
+	{
+		return FPaths::ConvertRelativePathToFull(FPaths::AutomationTransientDir() / TEXT("PlayCheckMp4Encoder") / Leaf);
+	}
+
+	// A manifest size as [w, h].
+	TArray<TSharedPtr<FJsonValue>> MakeSizeArray(const int32 Width, const int32 Height)
+	{
+		return { MakeShared<FJsonValueNumber>(Width), MakeShared<FJsonValueNumber>(Height) };
+	}
+
+	// Whether a manifest publishes FieldName as exactly [Width, Height].
+	bool HasSize(const FJsonObject& Manifest, const TCHAR* const FieldName, const int32 Width, const int32 Height)
+	{
+		const TArray<TSharedPtr<FJsonValue>>* Size = nullptr;
+		return Manifest.TryGetArrayField(FieldName, Size) && Size->Num() == 2
+			&& (*Size)[0]->AsNumber() == Width && (*Size)[1]->AsNumber() == Height;
+	}
+
+	// Deletes a test's output files (read-only or not) when the test starts and again when it returns, so
+	// a file an earlier run left can never pass for this run's output, and nothing piles up.
+	struct FScopedTransientFiles
+	{
+		explicit FScopedTransientFiles(TArray<FString> InPaths)
+			: Paths(MoveTemp(InPaths))
+		{
+			DeleteAll();
+		}
+		~FScopedTransientFiles()
+		{
+			DeleteAll();
+		}
+		void DeleteAll() const
+		{
+			for (const FString& Path : Paths)
+			{
+				IFileManager::Get().Delete(*Path, false, true, true);
+			}
+		}
+		const TArray<FString> Paths;
+	};
+
+	// A gradient across both axes whose blue channel steps each frame, so every frame differs.
+	bool ProduceGradientFrame(const int32 FrameIndex, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight, FString& OutError)
+	{
+		OutWidth = OddWidth;
+		OutHeight = OddHeight;
+		OutPixels.SetNumUninitialized(OddWidth * OddHeight);
+		for (int32 Row = 0; Row < OddHeight; ++Row)
+		{
+			for (int32 Column = 0; Column < OddWidth; ++Column)
+			{
+				OutPixels[Row * OddWidth + Column] = FColor(
+					static_cast<uint8>(Column * 255 / (OddWidth - 1)),
+					static_cast<uint8>(Row * 255 / (OddHeight - 1)),
+					static_cast<uint8>((FrameIndex * 20) % 256),
+					255);
+			}
+		}
+		return true;
+	}
+
+	// An encode on a worker whose cancel flag is raised while frame CancelAtFrame is produced, as
+	// AbortActiveRun raises it mid-encode. bOutPartialSeen reports whether the partial file existed
+	// at that moment, so the test proves the cancel had a partial to delete. Waited on through an
+	// event, as EncodeFrameSequenceOnWorker is, so TTask::Wait cannot run it inline on this thread.
+	// Inline with no worker threads, as EncodeFrameSequenceOnWorker is too: nothing would run the task.
+	FPlayCheckMp4EncodeOutcome EncodeCancelledMidway(const FString& Mp4Path, const FString& PartialPath, const int32 CancelAtFrame,
+		bool& bOutPartialSeen)
+	{
+		const TSharedRef<std::atomic<bool>> bCancelRequested = MakeShared<std::atomic<bool>>(false);
+		const TSharedRef<std::atomic<bool>> bPartialSeen = MakeShared<std::atomic<bool>>(false);
+		const auto Encode = [Mp4Path, PartialPath, CancelAtFrame, bCancelRequested, bPartialSeen]()
+		{
+			return UE::PlayCheck::EncodeFrameSequence(Mp4Path, FrameCount, Fps, KeyframeInterval,
+				[&PartialPath, CancelAtFrame, &bCancelRequested, &bPartialSeen](const int32 FrameIndex, TArray<FColor>& OutPixels,
+					int32& OutWidth, int32& OutHeight, FString& OutError) -> bool
+				{
+					if (FrameIndex == CancelAtFrame)
+					{
+						bPartialSeen->store(IFileManager::Get().FileExists(*PartialPath));
+						bCancelRequested->store(true);
+					}
+					return ProduceGradientFrame(FrameIndex, OutPixels, OutWidth, OutHeight, OutError);
+				},
+				*bCancelRequested);
+		};
+		if (!FPlatformProcess::SupportsMultithreading())
+		{
+			const FPlayCheckMp4EncodeOutcome Outcome = Encode();
+			bOutPartialSeen = bPartialSeen->load();
+			return Outcome;
+		}
+
+		const FSharedEventRef EncodeFinished;
+		UE::Tasks::TTask<FPlayCheckMp4EncodeOutcome> Task = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+			[Encode, EncodeFinished]()
+			{
+				const FPlayCheckMp4EncodeOutcome Outcome = Encode();
+				EncodeFinished->Trigger();
+				return Outcome;
+			},
+			UE::Tasks::ETaskPriority::BackgroundNormal);
+		EncodeFinished->Wait();
+		bOutPartialSeen = bPartialSeen->load();
+		return Task.GetResult();
+	}
+}
+
+// An odd-sized source is padded, not cropped, to the even size H.264 4:2:0 needs, and every frame
+// lands in the file.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckMp4EncoderOddSizeTest,
+	"PlayCheck.Mp4Encoder.EncodesOddSizedFramesToEvenH264", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckMp4EncoderOddSizeTest::RunTest(const FString& Parameters)
+{
+	if (PlayCheckMp4EncoderTest::SkipWithoutMediaFoundation(*this))
+	{
+		return true;
+	}
+	const FString Mp4Path = PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("odd.mp4"));
+	const PlayCheckMp4EncoderTest::FScopedTransientFiles Outputs({ Mp4Path, PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("odd.partial.mp4")) });
+	const FPlayCheckMp4EncodeOutcome Outcome = UE::PlayCheck::EncodeFrameSequenceOnWorker(Mp4Path, PlayCheckMp4EncoderTest::FrameCount,
+		PlayCheckMp4EncoderTest::Fps, PlayCheckMp4EncoderTest::KeyframeInterval, PlayCheckMp4EncoderTest::ProduceGradientFrame);
+
+	TestTrue(FString::Printf(TEXT("encode succeeded (%s)"), *Outcome.Error), Outcome.bSuccess);
+	TestFalse(TEXT("not cancelled"), Outcome.bCancelled);
+	TestEqual(TEXT("FramesWritten"), Outcome.FramesWritten, PlayCheckMp4EncoderTest::FrameCount);
+	TestEqual(TEXT("EncodedWidth padded to even"), Outcome.EncodedWidth, PlayCheckMp4EncoderTest::OddWidth + 1);
+	TestEqual(TEXT("EncodedHeight padded to even"), Outcome.EncodedHeight, PlayCheckMp4EncoderTest::OddHeight + 1);
+	TestTrue(TEXT("mp4 written"), IFileManager::Get().FileSize(*Mp4Path) > 0);
+	TestFalse(TEXT("the partial file was moved into place, not left beside it"),
+		IFileManager::Get().FileExists(*PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("odd.partial.mp4"))));
+	return true;
+}
+
+// A cancel -- a module shutdown mid-backfill -- deletes only its own partial file. The mp4 already at
+// the path is still the good one its manifest describes, so it must survive.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckMp4EncoderCancelTest,
+	"PlayCheck.Mp4Encoder.CancelledEncodeKeepsExistingMp4", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckMp4EncoderCancelTest::RunTest(const FString& Parameters)
+{
+	if (PlayCheckMp4EncoderTest::SkipWithoutMediaFoundation(*this))
+	{
+		return true;
+	}
+	const FString Mp4Path = PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("cancelled.mp4"));
+	const FString PartialPath = PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("cancelled.partial.mp4"));
+	const PlayCheckMp4EncoderTest::FScopedTransientFiles Outputs({ Mp4Path, PartialPath });
+	TestTrue(TEXT("existing file planted"), FFileHelper::SaveStringToFile(TEXT("existing"), *Mp4Path));
+	constexpr int32 CancelAtFrame = 4;
+
+	bool bPartialSeen = false;
+	const FPlayCheckMp4EncodeOutcome Outcome =
+		PlayCheckMp4EncoderTest::EncodeCancelledMidway(Mp4Path, PartialPath, CancelAtFrame, bPartialSeen);
+
+	TestTrue(TEXT("bCancelled"), Outcome.bCancelled);
+	TestFalse(TEXT("not a success"), Outcome.bSuccess);
+	TestEqual(TEXT("frames up to and including the one that raised the cancel were written"), Outcome.FramesWritten, CancelAtFrame + 1);
+	TestTrue(TEXT("the partial file existed while encoding"), bPartialSeen);
+	FString Contents;
+	TestTrue(TEXT("the existing file survives the cancel"), FFileHelper::LoadFileToString(Contents, *Mp4Path));
+	TestEqual(TEXT("and is untouched"), Contents, FString(TEXT("existing")));
+	TestFalse(TEXT("no partial file left"),
+		IFileManager::Get().FileExists(*PartialPath));
+	return true;
+}
+
+// A finished encode replaces the mp4 already at the path even when that file is read-only (a
+// Perforce-synced copy, say): the generic file manager's Move ignores bEvenIfReadOnly.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckMp4EncoderReadOnlyTest,
+	"PlayCheck.Mp4Encoder.ReplacesReadOnlyExistingMp4", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckMp4EncoderReadOnlyTest::RunTest(const FString& Parameters)
+{
+	if (PlayCheckMp4EncoderTest::SkipWithoutMediaFoundation(*this))
+	{
+		return true;
+	}
+	const FString Mp4Path = PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("readonly.mp4"));
+	const PlayCheckMp4EncoderTest::FScopedTransientFiles Outputs({ Mp4Path, PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("readonly.partial.mp4")) });
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	TestTrue(TEXT("existing file planted"), FFileHelper::SaveStringToFile(TEXT("existing"), *Mp4Path));
+	TestTrue(TEXT("existing file made read-only"), PlatformFile.SetReadOnly(*Mp4Path, true) && PlatformFile.IsReadOnly(*Mp4Path));
+
+	const FPlayCheckMp4EncodeOutcome Outcome = UE::PlayCheck::EncodeFrameSequenceOnWorker(Mp4Path, PlayCheckMp4EncoderTest::FrameCount,
+		PlayCheckMp4EncoderTest::Fps, PlayCheckMp4EncoderTest::KeyframeInterval, PlayCheckMp4EncoderTest::ProduceGradientFrame);
+
+	TestTrue(FString::Printf(TEXT("encode succeeded (%s)"), *Outcome.Error), Outcome.bSuccess);
+	TestTrue(TEXT("the read-only file was replaced by the encoded mp4"), IFileManager::Get().FileSize(*Mp4Path) > 1000);
+	TestFalse(TEXT("no partial file left"),
+		IFileManager::Get().FileExists(*PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("readonly.partial.mp4"))));
+	return true;
+}
+
+// A genuine failure part way through deletes its partial AND the older mp4 at the path: the manifest
+// written after it says failed, and an older mp4 left there would read as this encode's result.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckMp4EncoderFailureTest,
+	"PlayCheck.Mp4Encoder.FailedEncodeLeavesNoMp4", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckMp4EncoderFailureTest::RunTest(const FString& Parameters)
+{
+	if (PlayCheckMp4EncoderTest::SkipWithoutMediaFoundation(*this))
+	{
+		return true;
+	}
+	const FString Mp4Path = PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("failed.mp4"));
+	const PlayCheckMp4EncoderTest::FScopedTransientFiles Outputs({ Mp4Path, PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("failed.partial.mp4")) });
+	TestTrue(TEXT("older file planted"), FFileHelper::SaveStringToFile(TEXT("older"), *Mp4Path));
+	constexpr int32 FailingFrame = 5;
+
+	AddExpectedMessagePlain(TEXT("UE::PlayCheck::EncodeFrameSequence: failed"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 1);
+	const FPlayCheckMp4EncodeOutcome Outcome = UE::PlayCheck::EncodeFrameSequenceOnWorker(Mp4Path, PlayCheckMp4EncoderTest::FrameCount,
+		PlayCheckMp4EncoderTest::Fps, PlayCheckMp4EncoderTest::KeyframeInterval,
+		[](const int32 FrameIndex, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight, FString& OutError) -> bool
+		{
+			if (FrameIndex == FailingFrame)
+			{
+				OutError = TEXT("synthetic producer failure");
+				return false;
+			}
+			return PlayCheckMp4EncoderTest::ProduceGradientFrame(FrameIndex, OutPixels, OutWidth, OutHeight, OutError);
+		});
+
+	TestFalse(TEXT("not a success"), Outcome.bSuccess);
+	TestFalse(TEXT("not a cancel"), Outcome.bCancelled);
+	TestTrue(FString::Printf(TEXT("the error names the producer's failure (%s)"), *Outcome.Error),
+		Outcome.Error.Contains(TEXT("synthetic producer failure")));
+	TestEqual(TEXT("frames before the failure were written"), Outcome.FramesWritten, FailingFrame);
+	TestFalse(TEXT("the older mp4 is gone"), IFileManager::Get().FileExists(*Mp4Path));
+	TestFalse(TEXT("no partial file left"),
+		IFileManager::Get().FileExists(*PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("failed.partial.mp4"))));
+	return true;
+}
+
+// A producer that reports success with a frame whose pixel count does not match its size fails the
+// encode by name instead of tripping the encoder's asserts on a worker thread.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckMp4EncoderBadFrameTest,
+	"PlayCheck.Mp4Encoder.MismatchedFrameFailsTheEncode", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckMp4EncoderBadFrameTest::RunTest(const FString& Parameters)
+{
+	if (PlayCheckMp4EncoderTest::SkipWithoutMediaFoundation(*this))
+	{
+		return true;
+	}
+	const FString Mp4Path = PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("mismatched.mp4"));
+	const PlayCheckMp4EncoderTest::FScopedTransientFiles Outputs({ Mp4Path, PlayCheckMp4EncoderTest::TransientMp4Path(TEXT("mismatched.partial.mp4")) });
+	constexpr int32 BadFrame = 3;
+
+	AddExpectedMessagePlain(TEXT("UE::PlayCheck::EncodeFrameSequence: failed"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 1);
+	const FPlayCheckMp4EncodeOutcome Outcome = UE::PlayCheck::EncodeFrameSequenceOnWorker(Mp4Path, PlayCheckMp4EncoderTest::FrameCount,
+		PlayCheckMp4EncoderTest::Fps, PlayCheckMp4EncoderTest::KeyframeInterval,
+		[](const int32 FrameIndex, TArray<FColor>& OutPixels, int32& OutWidth, int32& OutHeight, FString& OutError) -> bool
+		{
+			const bool bProduced = PlayCheckMp4EncoderTest::ProduceGradientFrame(FrameIndex, OutPixels, OutWidth, OutHeight, OutError);
+			if (FrameIndex == BadFrame)
+			{
+				OutPixels.SetNum(OutPixels.Num() / 2);
+			}
+			return bProduced;
+		});
+
+	TestFalse(TEXT("not a success"), Outcome.bSuccess);
+	TestTrue(FString::Printf(TEXT("the error names the bad frame (%s)"), *Outcome.Error),
+		Outcome.Error.Contains(TEXT("frame 3: the producer returned")));
+	TestEqual(TEXT("frames before it were written"), Outcome.FramesWritten, BadFrame);
+	TestFalse(TEXT("no mp4 left"), IFileManager::Get().FileExists(*Mp4Path));
+	return true;
+}
+
+namespace PlayCheckComposeTest
+{
+	FString TransientRoot()
+	{
+		return FPaths::ConvertRelativePathToFull(FPaths::AutomationTransientDir() / TEXT("PlayCheckCompose"));
+	}
+
+	// A synthetic capture run directory: FrameCount solid-colour PNGs and a manifest.json carrying the
+	// fields compose reads. Each frame's colour is distinct so a wrong frame mapping is visible.
+	bool WriteSyntheticRunWith(const FString& RunDirectory, const int32 Width, const int32 Height, const int32 FrameCount,
+		const int32 Fps, const TCHAR* const TimingMode, TFunctionRef<void(FJsonObject& Manifest)> CustomizeManifest)
+	{
+		IFileManager::Get().DeleteDirectory(*RunDirectory, false, true);
+		IFileManager::Get().MakeDirectory(*RunDirectory, true);
+		IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
+
+		const FString Tag = FPaths::GetCleanFilename(RunDirectory);
+		TArray<TSharedPtr<FJsonValue>> Frames;
+		for (int32 FrameIndex = 0; FrameIndex < FrameCount; ++FrameIndex)
+		{
+			TArray<FColor> Pixels;
+			Pixels.Init(FColor(static_cast<uint8>(FrameIndex * 23), static_cast<uint8>(255 - FrameIndex * 17), 90, 255), Width * Height);
+			const TSharedPtr<IImageWrapper> Writer = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
+			if (!Writer->SetRaw(Pixels.GetData(), static_cast<int64>(Pixels.Num()) * 4, Width, Height, ERGBFormat::BGRA, 8))
+			{
+				return false;
+			}
+			const FString FrameName = FString::Printf(TEXT("%s_20260101-000000_frame_%04d.png"), *Tag, FrameIndex);
+			if (!FFileHelper::SaveArrayToFile(Writer->GetCompressed(), *(RunDirectory / FrameName)))
+			{
+				return false;
+			}
+			Frames.Add(MakeShared<FJsonValueString>(FrameName));
+		}
+
+		const TSharedRef<FJsonObject> Manifest = MakeShared<FJsonObject>();
+		Manifest->SetNumberField(TEXT("manifest_version"), 6);
+		Manifest->SetStringField(TEXT("tag"), Tag);
+		Manifest->SetStringField(TEXT("run_timestamp"), TEXT("20260101-000000"));
+		Manifest->SetStringField(TEXT("timing_mode"), TimingMode);
+		Manifest->SetNumberField(TEXT("fixed_fps"), Fps);
+		Manifest->SetNumberField(TEXT("playback_fps_used"), Fps);
+		Manifest->SetNumberField(TEXT("delivered_frames"), FrameCount);
+		Manifest->SetArrayField(TEXT("frames"), Frames);
+		CustomizeManifest(*Manifest);
+		FString ManifestText;
+		const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&ManifestText);
+		return FJsonSerializer::Serialize(Manifest, JsonWriter)
+			&& FFileHelper::SaveStringToFile(ManifestText, *(RunDirectory / TEXT("manifest.json")));
+	}
+
+	bool WriteSyntheticRun(const FString& RunDirectory, const int32 Width, const int32 Height, const int32 FrameCount,
+		const int32 Fps, const TCHAR* const TimingMode)
+	{
+		return WriteSyntheticRunWith(RunDirectory, Width, Height, FrameCount, Fps, TimingMode, [](FJsonObject&) {});
+	}
+
+	// Runs a Postprocess backfill of RunDirectory to its result, ticking the manager directly: an
+	// automation test holds the game thread, so the module's own ticker does not run meanwhile.
+	bool PostprocessToResult(FAutomationTestBase& Test, const FString& RunDirectory, const FPlayCheckBurstOptions& Options,
+		FPlayCheckBurstResult& OutResult)
+	{
+		FPlayCheckBurstManager& Manager = FPlayCheckModule::Get();
+		if (!Manager.IsIdle())
+		{
+			Test.AddError(FString::Printf(TEXT("a capture is in flight (token=%llu) -- run this with no capture running"),
+				Manager.GetActiveRunToken()));
+			return false;
+		}
+		FString Error;
+		const uint64 Token = Manager.Postprocess(RunDirectory, Options, Error);
+		if (!Test.TestNotEqual(FString::Printf(TEXT("the backfill starts (%s)"), *Error), Token, uint64(0)))
+		{
+			return false;
+		}
+		const double DeadlineSeconds = FPlatformTime::Seconds() + 60.0;
+		while (!Manager.HasResult(Token) && FPlatformTime::Seconds() < DeadlineSeconds)
+		{
+			Manager.Tick(1.0f / 60.0f);
+			FPlatformProcess::Sleep(0.005f);
+		}
+		if (!Manager.HasResult(Token))
+		{
+			// Never leave a busy manager to the tests that follow.
+			Test.AddError(FString::Printf(TEXT("the backfill of %s did not finish within 60 s -- aborting it"), *RunDirectory));
+			Manager.AbortForShutdown();
+			// The abort sets a failed result aside under the token; collect it so it is not reported as
+			// this backfill's.
+			FPlayCheckBurstResult AbortedResult;
+			Manager.TryConsumeResult(Token, AbortedResult);
+			return false;
+		}
+		return Test.TestTrue(TEXT("the backfill delivers its result"), Manager.TryConsumeResult(Token, OutResult));
+	}
+
+	void DeleteRunDirectory(const FString& RunDirectory)
+	{
+		IFileManager::Get().DeleteDirectory(*RunDirectory, false, true);
+	}
+}
+
+// Reel and side-by-side from two run directories of different sizes and rates: the output takes the
+// first input's fps, the reel takes its size, and the side-by-side scales the second input to its
+// height and holds the shorter clip's last frame.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckComposeFromRunDirectoriesTest,
+	"PlayCheck.Compose.ReelAndSideBySideFromRunDirectories", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckComposeFromRunDirectoriesTest::RunTest(const FString& Parameters)
+{
+	if (PlayCheckMp4EncoderTest::SkipWithoutMediaFoundation(*this))
+	{
+		return true;
+	}
+	const FString Root = PlayCheckComposeTest::TransientRoot();
+	const FString RunA = Root / TEXT("run_a");
+	const FString RunB = Root / TEXT("run_b");
+	const FString ReelPath = Root / TEXT("reel.mp4");
+	const FString SideBySidePath = Root / TEXT("sidebyside.mp4");
+	const PlayCheckMp4EncoderTest::FScopedTransientFiles Outputs({ ReelPath, SideBySidePath,
+		Root / TEXT("reel.partial.mp4"), Root / TEXT("sidebyside.partial.mp4") });
+	ON_SCOPE_EXIT
+	{
+		PlayCheckComposeTest::DeleteRunDirectory(RunA);
+		PlayCheckComposeTest::DeleteRunDirectory(RunB);
+	};
+	TestTrue(TEXT("run A written"), PlayCheckComposeTest::WriteSyntheticRun(RunA, 320, 180, 10, 30, TEXT("fixed")));
+	TestTrue(TEXT("run B written"), PlayCheckComposeTest::WriteSyntheticRun(RunB, 200, 160, 6, 15, TEXT("fixed")));
+	const TArray<FString> Inputs = { RunA, RunB };
+
+	const FPlayCheckComposeResult Reel = FPlayCheckModule::Get().Compose(Inputs, TEXT("reel"), ReelPath);
+	TestEqual(FString::Printf(TEXT("reel status (%s)"), *Reel.FailureReason), Reel.Status, FString(TEXT("ok")));
+	TestTrue(TEXT("reel bSuccess"), Reel.bSuccess);
+	TestEqual(TEXT("reel FrameCount = 10 + round(6 * 30 / 15)"), Reel.FrameCount, 22);
+	TestEqual(TEXT("reel Fps"), Reel.Fps, 30);
+	TestEqual(TEXT("reel Width"), Reel.Width, 320);
+	TestEqual(TEXT("reel Height"), Reel.Height, 180);
+	TestTrue(TEXT("reel file written"), IFileManager::Get().FileSize(*ReelPath) > 0);
+	TestEqual(TEXT("reel InputsUsed"), Reel.InputsUsed.Num(), 2);
+
+	const FPlayCheckComposeResult SideBySide = FPlayCheckModule::Get().Compose(Inputs, TEXT("sidebyside"), SideBySidePath);
+	TestEqual(FString::Printf(TEXT("side-by-side status (%s)"), *SideBySide.FailureReason), SideBySide.Status, FString(TEXT("ok")));
+	TestTrue(TEXT("side-by-side bSuccess"), SideBySide.bSuccess);
+	TestEqual(TEXT("side-by-side FrameCount = max(10, 12)"), SideBySide.FrameCount, 12);
+	TestEqual(TEXT("side-by-side Fps"), SideBySide.Fps, 30);
+	TestEqual(TEXT("side-by-side Width = 320 + round(200 * 180 / 160), padded to even"), SideBySide.Width, 546);
+	TestEqual(TEXT("side-by-side Height"), SideBySide.Height, 180);
+	TestTrue(TEXT("side-by-side file written"), IFileManager::Get().FileSize(*SideBySidePath) > 0);
+	return true;
+}
+
+// Compose refuses what it cannot re-encode from frames, naming the problem, and writes nothing.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckComposeRefusalsTest,
+	"PlayCheck.Compose.RefusesMp4AndRealtimeInputs", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckComposeRefusalsTest::RunTest(const FString& Parameters)
+{
+	const FString Root = PlayCheckComposeTest::TransientRoot();
+	const FString RunFixed = Root / TEXT("refuse_fixed");
+	const FString RunRealtime = Root / TEXT("refuse_realtime");
+	const FString NoManifest = Root / TEXT("refuse_no_manifest");
+	ON_SCOPE_EXIT
+	{
+		PlayCheckComposeTest::DeleteRunDirectory(RunFixed);
+		PlayCheckComposeTest::DeleteRunDirectory(RunRealtime);
+		PlayCheckComposeTest::DeleteRunDirectory(NoManifest);
+	};
+	TestTrue(TEXT("fixed run written"), PlayCheckComposeTest::WriteSyntheticRun(RunFixed, 64, 64, 3, 30, TEXT("fixed")));
+	TestTrue(TEXT("realtime run written"), PlayCheckComposeTest::WriteSyntheticRun(RunRealtime, 64, 64, 3, 30, TEXT("realtime")));
+	IFileManager::Get().DeleteDirectory(*NoManifest, false, true);
+	IFileManager::Get().MakeDirectory(*NoManifest, true);
+
+	struct FRefusalCase
+	{
+		const TCHAR* Name;
+		TArray<FString> Inputs;
+		const TCHAR* Needle;
+	};
+	const TArray<FRefusalCase> Cases = {
+		{ TEXT("mp4"), { RunFixed / TEXT("refuse_fixed.mp4"), RunFixed }, TEXT(".mp4") },
+		{ TEXT("realtime"), { RunRealtime, RunFixed }, TEXT("realtime") },
+		{ TEXT("no_manifest"), { NoManifest, RunFixed }, TEXT("manifest.json") },
+	};
+	// Each refusal logs one error by design.
+	AddExpectedErrorPlain(TEXT("FPlayCheckBurstManager::Compose: refused"), EAutomationExpectedErrorFlags::Contains, Cases.Num());
+	for (const FRefusalCase& Case : Cases)
+	{
+		const FString OutputPath = Root / FString::Printf(TEXT("refused_%s.mp4"), Case.Name);
+		IFileManager::Get().Delete(*OutputPath, false, true, true);
+		const FPlayCheckComposeResult Result = FPlayCheckModule::Get().Compose(Case.Inputs, TEXT("reel"), OutputPath);
+		TestEqual(FString::Printf(TEXT("%s: status"), Case.Name), Result.Status, FString(TEXT("failed")));
+		TestFalse(FString::Printf(TEXT("%s: not a success"), Case.Name), Result.bSuccess);
+		TestTrue(FString::Printf(TEXT("%s: reason '%s' names %s"), Case.Name, *Result.FailureReason, Case.Needle),
+			Result.FailureReason.Contains(Case.Needle));
+		TestFalse(FString::Printf(TEXT("%s: no output written"), Case.Name), IFileManager::Get().FileExists(*OutputPath));
+	}
+	return true;
+}
+
+// A backfill of a Realtime run republishes the mp4 record it was filmed with -- status, error, codec
+// and rate -- and never re-encodes its 1-in-N stills over the NVENC footage. A failed realtime mp4
+// stays failed even though the recorder left a file, and a file that is gone is reported as missing.
+// Its mp4 frame index is republished as filmed in every case: mp4_frames_path, mp4_frame_count and each
+// shot end's first_mp4_frame_after come back verbatim, the sidecar is never rewritten, and the result
+// names it and the shot end's first mp4 frame. A failed mp4 was filmed with no index, so all three come
+// back null and the result names neither; so does an index under any name but the one PlayCheck writes.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckRealtimeBackfillTest,
+	"PlayCheck.Postprocess.RealtimeBackfillRepublishesFilmedMp4", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckRealtimeBackfillTest::RunTest(const FString& Parameters)
+{
+	struct FRealtimeCase
+	{
+		const TCHAR* Name;
+		const TCHAR* FilmedStatus;
+		bool bMp4OnDisk;
+		const TCHAR* ExpectedStatus;
+		const TCHAR* FilmedMp4FramesName = TEXT("mp4_frames.jsonl");
+	};
+	const TArray<FRealtimeCase> Cases = {
+		{ TEXT("backfill_rt_failed"), TEXT("failed"), true, TEXT("failed") },
+		{ TEXT("backfill_rt_ok"), TEXT("ok"), true, TEXT("ok") },
+		{ TEXT("backfill_rt_missing"), TEXT("ok"), false, TEXT("skipped:realtime_mp4_missing") },
+		// Builds before manifest v2's timing_mode fix labelled realtime runs "dilation"; the filmed
+		// nvenc_h264 codec still marks the run as realtime.
+		{ TEXT("backfill_rt_labelled_dilation"), TEXT("ok"), true, TEXT("ok") },
+		// The result joins the index's name to the run directory, so a name that could reach outside it is refused.
+		{ TEXT("backfill_rt_index_outside_run"), TEXT("ok"), true, TEXT("ok"), TEXT("../outside.jsonl") },
+		{ TEXT("backfill_rt_index_parent"), TEXT("ok"), true, TEXT("ok"), TEXT("..") },
+	};
+	// One warning from each of the two cases naming another index.
+	AddExpectedMessagePlain(TEXT("PlayCheck writes beside the mp4, so the backfill publishes no index"),
+		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+	for (const FRealtimeCase& Case : Cases)
+	{
+		const FString RunDirectory = PlayCheckComposeTest::TransientRoot() / Case.Name;
+		ON_SCOPE_EXIT { PlayCheckComposeTest::DeleteRunDirectory(RunDirectory); };
+		const FString FilmedStatus = Case.FilmedStatus;
+		// A live run writes its index only beside an "ok" mp4.
+		const bool bIndexWritten = FilmedStatus == TEXT("ok");
+		const FString FilmedMp4FramesName = Case.FilmedMp4FramesName;
+		const bool bIndexFilmed = bIndexWritten && FilmedMp4FramesName == TEXT("mp4_frames.jsonl");
+		const TCHAR* const TimingMode = FString(Case.Name).EndsWith(TEXT("labelled_dilation")) ? TEXT("dilation") : TEXT("realtime");
+		TestTrue(FString::Printf(TEXT("%s: run written"), Case.Name), PlayCheckComposeTest::WriteSyntheticRunWith(
+			RunDirectory, 128, 96, 3, 24, TimingMode,
+			[&FilmedStatus, bIndexWritten, &FilmedMp4FramesName](FJsonObject& Manifest)
+			{
+				Manifest.SetStringField(TEXT("mp4_status"), FilmedStatus);
+				Manifest.SetStringField(TEXT("mp4_codec_used"), TEXT("nvenc_h264"));
+				Manifest.SetStringField(TEXT("mp4_error"), FilmedStatus == TEXT("failed") ? TEXT("muxer finalize failed") : TEXT(""));
+				// A live run publishes the mp4's size only beside an "ok" mp4.
+				Manifest.SetArrayField(TEXT("frame_size"), PlayCheckMp4EncoderTest::MakeSizeArray(128, 96));
+				if (FilmedStatus == TEXT("ok"))
+				{
+					Manifest.SetArrayField(TEXT("mp4_size"), PlayCheckMp4EncoderTest::MakeSizeArray(128, 96));
+				}
+				else
+				{
+					Manifest.SetField(TEXT("mp4_size"), MakeShared<FJsonValueNull>());
+				}
+				const TSharedRef<FJsonObject> ShotEnd = MakeShared<FJsonObject>();
+				ShotEnd->SetStringField(TEXT("reason"), TEXT("budget spent"));
+				ShotEnd->SetNumberField(TEXT("engine_frame"), 200);
+				ShotEnd->SetField(TEXT("first_frame_after"), MakeShared<FJsonValueNull>());
+				if (bIndexWritten)
+				{
+					Manifest.SetStringField(TEXT("mp4_frames_path"), FilmedMp4FramesName);
+					Manifest.SetNumberField(TEXT("mp4_frame_count"), 2);
+					ShotEnd->SetNumberField(TEXT("first_mp4_frame_after"), 1);
+				}
+				else
+				{
+					Manifest.SetField(TEXT("mp4_frames_path"), MakeShared<FJsonValueNull>());
+					Manifest.SetField(TEXT("mp4_frame_count"), MakeShared<FJsonValueNull>());
+					ShotEnd->SetField(TEXT("first_mp4_frame_after"), MakeShared<FJsonValueNull>());
+				}
+				Manifest.SetArrayField(TEXT("shots_ended"), { MakeShared<FJsonValueObject>(ShotEnd) });
+			}));
+		const FString Mp4Path = RunDirectory / (FString(Case.Name) + TEXT(".mp4"));
+		if (Case.bMp4OnDisk)
+		{
+			TestTrue(FString::Printf(TEXT("%s: filmed mp4 planted"), Case.Name), FFileHelper::SaveStringToFile(TEXT("nvenc footage"), *Mp4Path));
+		}
+		const FString Mp4FramesPath = RunDirectory / TEXT("mp4_frames.jsonl");
+		TArray<uint8> FilmedMp4FramesBytes;
+		if (bIndexFilmed)
+		{
+			TestTrue(FString::Printf(TEXT("%s: filmed mp4_frames.jsonl planted"), Case.Name), FFileHelper::SaveStringToFile(
+				TEXT("{\"mp4_frame\":0,\"engine_frame\":199}\n{\"mp4_frame\":1,\"engine_frame\":200}\n"), *Mp4FramesPath,
+				FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
+			FFileHelper::LoadFileToArray(FilmedMp4FramesBytes, *Mp4FramesPath);
+		}
+
+		FPlayCheckBurstResult Result;
+		if (!PlayCheckComposeTest::PostprocessToResult(*this, RunDirectory, FPlayCheckBurstOptions(), Result))
+		{
+			continue;
+		}
+		TestTrue(FString::Printf(TEXT("%s: backfill succeeded (%s)"), Case.Name, *Result.FailureReason), Result.bSuccess);
+		TestEqual(FString::Printf(TEXT("%s: mp4 status"), Case.Name), Result.Mp4Status, FString(Case.ExpectedStatus));
+		TestEqual(FString::Printf(TEXT("%s: codec"), Case.Name), Result.Mp4CodecUsed, FString(TEXT("nvenc_h264")));
+		TestEqual(FString::Printf(TEXT("%s: the recorded rate, not a recomputed one"), Case.Name), Result.PlaybackFpsUsed, 24);
+		if (FilmedStatus == TEXT("failed"))
+		{
+			TestEqual(FString::Printf(TEXT("%s: filmed error republished"), Case.Name), Result.Mp4Error, FString(TEXT("muxer finalize failed")));
+		}
+		FString Contents;
+		if (Case.bMp4OnDisk)
+		{
+			TestTrue(FString::Printf(TEXT("%s: filmed mp4 untouched"), Case.Name),
+				FFileHelper::LoadFileToString(Contents, *Mp4Path) && Contents == TEXT("nvenc footage"));
+		}
+		else
+		{
+			TestFalse(FString::Printf(TEXT("%s: nothing encoded in its place"), Case.Name), IFileManager::Get().FileExists(*Mp4Path));
+		}
+
+		if (bIndexFilmed)
+		{
+			TArray<uint8> Mp4FramesBytes;
+			TestTrue(FString::Printf(TEXT("%s: mp4_frames.jsonl untouched"), Case.Name),
+				FFileHelper::LoadFileToArray(Mp4FramesBytes, *Mp4FramesPath) && Mp4FramesBytes == FilmedMp4FramesBytes);
+		}
+		else
+		{
+			TestFalse(FString::Printf(TEXT("%s: no mp4_frames.jsonl written in its place"), Case.Name), IFileManager::Get().FileExists(*Mp4FramesPath));
+		}
+		FString ManifestText;
+		TSharedPtr<FJsonObject> Manifest;
+		const bool bRead = FFileHelper::LoadFileToString(ManifestText, *(RunDirectory / TEXT("manifest.json")))
+			&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ManifestText), Manifest) && Manifest.IsValid();
+		if (TestTrue(FString::Printf(TEXT("%s: rewritten manifest reads back"), Case.Name), bRead))
+		{
+			TestTrue(FString::Printf(TEXT("%s: frame_size republished"), Case.Name),
+				PlayCheckMp4EncoderTest::HasSize(*Manifest, TEXT("frame_size"), 128, 96));
+			// The kept mp4 keeps the size it was filmed at; a status other than ok publishes none.
+			if (FString(Case.ExpectedStatus) == TEXT("ok"))
+			{
+				TestTrue(FString::Printf(TEXT("%s: mp4_size republished"), Case.Name),
+					PlayCheckMp4EncoderTest::HasSize(*Manifest, TEXT("mp4_size"), 128, 96));
+			}
+			else
+			{
+				TestTrue(FString::Printf(TEXT("%s: mp4_size null beside a %s mp4"), Case.Name, Case.ExpectedStatus),
+					Manifest->HasTypedField<EJson::Null>(TEXT("mp4_size")));
+			}
+			const TArray<TSharedPtr<FJsonValue>>* ShotsEnded = nullptr;
+			const bool bOneShotEnd = Manifest->TryGetArrayField(TEXT("shots_ended"), ShotsEnded) && ShotsEnded->Num() == 1;
+			if (bIndexFilmed)
+			{
+				FString PublishedMp4FramesPath;
+				TestTrue(FString::Printf(TEXT("%s: mp4_frames_path republished"), Case.Name),
+					Manifest->TryGetStringField(TEXT("mp4_frames_path"), PublishedMp4FramesPath) && PublishedMp4FramesPath == TEXT("mp4_frames.jsonl"));
+				int32 PublishedMp4FrameCount = 0;
+				TestTrue(FString::Printf(TEXT("%s: mp4_frame_count republished"), Case.Name),
+					Manifest->TryGetNumberField(TEXT("mp4_frame_count"), PublishedMp4FrameCount) && PublishedMp4FrameCount == 2);
+				int32 FirstMp4FrameAfter = INDEX_NONE;
+				TestTrue(FString::Printf(TEXT("%s: shots_ended[0].first_mp4_frame_after republished"), Case.Name), bOneShotEnd
+					&& (*ShotsEnded)[0]->AsObject()->TryGetNumberField(TEXT("first_mp4_frame_after"), FirstMp4FrameAfter) && FirstMp4FrameAfter == 1);
+			}
+			else
+			{
+				TestTrue(FString::Printf(TEXT("%s: mp4_frames_path republished null"), Case.Name), Manifest->HasTypedField<EJson::Null>(TEXT("mp4_frames_path")));
+				TestTrue(FString::Printf(TEXT("%s: mp4_frame_count republished null"), Case.Name), Manifest->HasTypedField<EJson::Null>(TEXT("mp4_frame_count")));
+				TestTrue(FString::Printf(TEXT("%s: shots_ended[0].first_mp4_frame_after republished null"), Case.Name), bOneShotEnd
+					&& (*ShotsEnded)[0]->AsObject()->HasTypedField<EJson::Null>(TEXT("first_mp4_frame_after")));
+			}
+		}
+		const FString ExpectedMp4FramesPath = bIndexFilmed ? Mp4FramesPath : FString();
+		const int32 ExpectedFirstMp4FrameAfter = bIndexFilmed ? 1 : INDEX_NONE;
+		TestTrue(FString::Printf(TEXT("%s: the result's Mp4FramesPath (%s)"), Case.Name, *Result.Mp4FramesPath),
+			bIndexFilmed ? FPaths::IsSamePath(Result.Mp4FramesPath, ExpectedMp4FramesPath) : Result.Mp4FramesPath.IsEmpty());
+		if (TestEqual(FString::Printf(TEXT("%s: one client"), Case.Name), Result.Clients.Num(), 1))
+		{
+			TestTrue(FString::Printf(TEXT("%s: the client's Mp4FramesPath (%s)"), Case.Name, *Result.Clients[0].Mp4FramesPath),
+				bIndexFilmed ? FPaths::IsSamePath(Result.Clients[0].Mp4FramesPath, ExpectedMp4FramesPath) : Result.Clients[0].Mp4FramesPath.IsEmpty());
+			TestTrue(FString::Printf(TEXT("%s: the client's shot end's first mp4 frame"), Case.Name),
+				Result.Clients[0].ShotsEnded.Num() == 1 && Result.Clients[0].ShotsEnded[0].FirstMp4FrameAfter == ExpectedFirstMp4FrameAfter);
+			TestTrue(FString::Printf(TEXT("%s: the client's FrameSize"), Case.Name), Result.Clients[0].FrameSize == FIntPoint(128, 96));
+		}
+	}
+	return true;
+}
+
+// A Fixed run's backfill re-encodes its mp4 even when the options handed to Postprocess ask for
+// realtime: a backfill never runs the recorder, so the option must not send it down the live
+// realtime branch, which encodes nothing.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckBackfillIgnoresRealtimeOptionTest,
+	"PlayCheck.Postprocess.FixedRunIgnoresRealtimeOption", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckBackfillIgnoresRealtimeOptionTest::RunTest(const FString& Parameters)
+{
+	if (PlayCheckMp4EncoderTest::SkipWithoutMediaFoundation(*this))
+	{
+		return true;
+	}
+	const FString RunDirectory = PlayCheckComposeTest::TransientRoot() / TEXT("backfill_fixed");
+	ON_SCOPE_EXIT { PlayCheckComposeTest::DeleteRunDirectory(RunDirectory); };
+	TestTrue(TEXT("run written"), PlayCheckComposeTest::WriteSyntheticRun(RunDirectory, 128, 96, 6, 30, TEXT("fixed")));
+	FPlayCheckBurstOptions Options;
+	Options.bRealtime = true;
+
+	FPlayCheckBurstResult Result;
+	if (!PlayCheckComposeTest::PostprocessToResult(*this, RunDirectory, Options, Result))
+	{
+		return false;
+	}
+	TestTrue(FString::Printf(TEXT("backfill succeeded (%s)"), *Result.FailureReason), Result.bSuccess);
+	TestEqual(FString::Printf(TEXT("mp4 re-encoded (%s)"), *Result.Mp4Error), Result.Mp4Status, FString(TEXT("ok")));
+	TestEqual(TEXT("codec"), Result.Mp4CodecUsed, FString(TEXT("h264_mf")));
+	TestTrue(TEXT("mp4 on disk"), IFileManager::Get().FileSize(*Result.Mp4Path) > 0);
+	return true;
+}
+
+// A backfill's options rebuild the sheets and the mp4; they never rewrite how the run was filmed. The
+// manifest it writes keeps the original label, cadence, warm-up, stamp settings and lost frames.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckBackfillKeepsFilmingFieldsTest,
+	"PlayCheck.Postprocess.KeepsFilmingFields", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckBackfillKeepsFilmingFieldsTest::RunTest(const FString& Parameters)
+{
+	if (PlayCheckMp4EncoderTest::SkipWithoutMediaFoundation(*this))
+	{
+		return true;
+	}
+	const FString RunDirectory = PlayCheckComposeTest::TransientRoot() / TEXT("backfill_filming_fields");
+	ON_SCOPE_EXIT { PlayCheckComposeTest::DeleteRunDirectory(RunDirectory); };
+	TestTrue(TEXT("run written"), PlayCheckComposeTest::WriteSyntheticRunWith(RunDirectory, 128, 96, 4, 30, TEXT("fixed"),
+		[](FJsonObject& Manifest)
+		{
+			Manifest.SetStringField(TEXT("label"), TEXT("filmed"));
+			Manifest.SetNumberField(TEXT("interval_render_frames"), 2);
+			Manifest.SetNumberField(TEXT("warmup_frames"), 7);
+			Manifest.SetBoolField(TEXT("timecode"), true);
+			Manifest.SetNumberField(TEXT("requested_frames"), 5);
+			Manifest.SetArrayField(TEXT("missing_frames"), { MakeShared<FJsonValueString>(TEXT("lost_frame_0004.png")) });
+			Manifest.SetArrayField(TEXT("resolution"), PlayCheckMp4EncoderTest::MakeSizeArray(128, 96));
+			Manifest.SetStringField(TEXT("frame_source"), TEXT("render_target"));
+			Manifest.SetArrayField(TEXT("frame_size"), PlayCheckMp4EncoderTest::MakeSizeArray(128, 96));
+			// Not the frames' size, so the re-encode's own is seen to replace it.
+			Manifest.SetArrayField(TEXT("mp4_size"), PlayCheckMp4EncoderTest::MakeSizeArray(64, 48));
+		}));
+	FPlayCheckBurstOptions Options;
+	Options.Label = TEXT("backfill");
+	Options.IntervalRenderFrames = 1;
+	Options.WarmupFrames = 0;
+	Options.bTimecode = false;
+
+	FPlayCheckBurstResult Result;
+	if (!PlayCheckComposeTest::PostprocessToResult(*this, RunDirectory, Options, Result))
+	{
+		return false;
+	}
+	TestTrue(FString::Printf(TEXT("backfill succeeded (%s)"), *Result.FailureReason), Result.bSuccess);
+	TestEqual(TEXT("the result counts the run's lost frame"), Result.MissingFrameCount, 1);
+
+	FString ManifestText;
+	TSharedPtr<FJsonObject> Manifest;
+	const bool bRead = FFileHelper::LoadFileToString(ManifestText, *(RunDirectory / TEXT("manifest.json")))
+		&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ManifestText), Manifest) && Manifest.IsValid();
+	if (!TestTrue(TEXT("rewritten manifest reads back"), bRead))
+	{
+		return false;
+	}
+	TestEqual(TEXT("label"), Manifest->GetStringField(TEXT("label")), FString(TEXT("filmed")));
+	TestEqual(TEXT("interval_render_frames"), Manifest->GetIntegerField(TEXT("interval_render_frames")), 2);
+	TestEqual(TEXT("warmup_frames"), Manifest->GetIntegerField(TEXT("warmup_frames")), 7);
+	TestTrue(TEXT("timecode"), Manifest->GetBoolField(TEXT("timecode")));
+	TestEqual(TEXT("requested_frames"), Manifest->GetIntegerField(TEXT("requested_frames")), 5);
+	TestEqual(TEXT("delivered_frames"), Manifest->GetIntegerField(TEXT("delivered_frames")), 4);
+	const TArray<TSharedPtr<FJsonValue>>& MissingFrames = Manifest->GetArrayField(TEXT("missing_frames"));
+	TestTrue(TEXT("missing_frames kept"), MissingFrames.Num() == 1 && MissingFrames[0]->AsString() == TEXT("lost_frame_0004.png"));
+	TestTrue(TEXT("resolution kept"), PlayCheckMp4EncoderTest::HasSize(*Manifest, TEXT("resolution"), 128, 96));
+	FString FrameSource;
+	TestTrue(TEXT("frame_source kept"), Manifest->TryGetStringField(TEXT("frame_source"), FrameSource) && FrameSource == TEXT("render_target"));
+	TestTrue(TEXT("frame_size kept"), PlayCheckMp4EncoderTest::HasSize(*Manifest, TEXT("frame_size"), 128, 96));
+	TestTrue(FString::Printf(TEXT("mp4_size is the re-encode's (%s)"), *Result.Mp4Status),
+		PlayCheckMp4EncoderTest::HasSize(*Manifest, TEXT("mp4_size"), 128, 96));
+	if (TestEqual(TEXT("one client"), Result.Clients.Num(), 1))
+	{
+		TestTrue(TEXT("the client's FrameSize"), Result.Clients[0].FrameSize == FIntPoint(128, 96));
+		TestEqual(TEXT("the client's FrameSource"), Result.Clients[0].FrameSource, FString(TEXT("render_target")));
+	}
+	return true;
+}
+
+// Shutdown that finds a backfill's encode already finished completes the run rather than aborting
+// it: the result is a success with its mp4, and the manifest is rewritten to say so.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckShutdownAfterFinishedEncodeTest,
+	"PlayCheck.Postprocess.ShutdownAfterFinishedEncodeCompletesRun", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckShutdownAfterFinishedEncodeTest::RunTest(const FString& Parameters)
+{
+	if (PlayCheckMp4EncoderTest::SkipWithoutMediaFoundation(*this))
+	{
+		return true;
+	}
+	const FString RunDirectory = PlayCheckComposeTest::TransientRoot() / TEXT("backfill_shutdown");
+	ON_SCOPE_EXIT { PlayCheckComposeTest::DeleteRunDirectory(RunDirectory); };
+	TestTrue(TEXT("run written"), PlayCheckComposeTest::WriteSyntheticRun(RunDirectory, 128, 96, 3, 30, TEXT("fixed")));
+	FPlayCheckBurstManager& Manager = FPlayCheckModule::Get();
+	if (!Manager.IsIdle())
+	{
+		AddError(TEXT("a capture is in flight -- run this with no capture running"));
+		return false;
+	}
+	FString Error;
+	const uint64 Token = Manager.Postprocess(RunDirectory, FPlayCheckBurstOptions(), Error);
+	if (!TestNotEqual(FString::Printf(TEXT("the backfill starts (%s)"), *Error), Token, uint64(0)))
+	{
+		return false;
+	}
+
+	// Tick into EncodingMp4, then stop ticking so the finished encode is never collected, and wait
+	// for the encode to publish its mp4: the move over the final path is its last step, after the
+	// last cancel check, so from then on its outcome is a success whatever the cancel flag says.
+	const FString Mp4Path = RunDirectory / TEXT("backfill_shutdown.mp4");
+	const double DeadlineSeconds = FPlatformTime::Seconds() + 60.0;
+	while (Manager.GetState() != EPlayCheckBurstState::EncodingMp4 && Manager.GetState() != EPlayCheckBurstState::Completed
+		&& Manager.GetState() != EPlayCheckBurstState::Failed && FPlatformTime::Seconds() < DeadlineSeconds)
+	{
+		Manager.Tick(1.0f / 60.0f);
+		FPlatformProcess::Sleep(0.001f);
+	}
+	if (!TestEqual(TEXT("the backfill reached EncodingMp4"), Manager.GetState(), EPlayCheckBurstState::EncodingMp4))
+	{
+		// Never leave a busy manager, or its aborted run's parked result, to the tests that follow.
+		Manager.AbortForShutdown();
+		FPlayCheckBurstResult AbortedResult;
+		Manager.TryConsumeResult(Token, AbortedResult);
+		return false;
+	}
+	while (!IFileManager::Get().FileExists(*Mp4Path) && FPlatformTime::Seconds() < DeadlineSeconds)
+	{
+		FPlatformProcess::Sleep(0.01f);
+	}
+	TestTrue(TEXT("the encode published its mp4 before the shutdown"), IFileManager::Get().FileExists(*Mp4Path));
+
+	AddExpectedMessagePlain(TEXT("module_shutdown while state=EncodingMp4"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessagePlain(TEXT("had already finished"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	TestEqual(TEXT("shutdown releases this run"), Manager.AbortForShutdown(), Token);
+	TestTrue(TEXT("the manager is idle"), Manager.IsIdle());
+
+	FPlayCheckBurstResult Result;
+	if (TestTrue(TEXT("the run's result is served"), Manager.TryConsumeResult(Token, Result)))
+	{
+		TestTrue(FString::Printf(TEXT("the run succeeded (%s)"), *Result.FailureReason), Result.bSuccess);
+		TestEqual(TEXT("its mp4 is ok"), Result.Mp4Status, FString(TEXT("ok")));
+		TestEqual(TEXT("its mp4 path is published"), Result.Mp4Path, Mp4Path);
+	}
+	FString ManifestText;
+	TSharedPtr<FJsonObject> Manifest;
+	const bool bManifestRead = FFileHelper::LoadFileToString(ManifestText, *(RunDirectory / TEXT("manifest.json")))
+		&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ManifestText), Manifest) && Manifest.IsValid();
+	if (TestTrue(TEXT("the manifest reads back"), bManifestRead))
+	{
+		TestEqual(TEXT("the manifest was rewritten with the finished mp4"), Manifest->GetStringField(TEXT("mp4_status")), FString(TEXT("ok")));
+		TestEqual(TEXT("and its codec"), Manifest->GetStringField(TEXT("mp4_codec_used")), FString(TEXT("h264_mf")));
+	}
+	return true;
+}
+
+// A manifest claiming a negative delivered_frames is refused by name before it can become an array
+// bound, rather than reaching the encode and failing there.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckBackfillRefusesNegativeFramesTest,
+	"PlayCheck.Postprocess.RefusesNegativeDeliveredFrames", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckBackfillRefusesNegativeFramesTest::RunTest(const FString& Parameters)
+{
+	const FString RunDirectory = PlayCheckComposeTest::TransientRoot() / TEXT("backfill_negative");
+	ON_SCOPE_EXIT { PlayCheckComposeTest::DeleteRunDirectory(RunDirectory); };
+	TestTrue(TEXT("run written"), PlayCheckComposeTest::WriteSyntheticRunWith(RunDirectory, 64, 64, 3, 30, TEXT("fixed"),
+		[](FJsonObject& Manifest) { Manifest.SetNumberField(TEXT("delivered_frames"), -3); }));
+
+	FPlayCheckBurstManager& Manager = FPlayCheckModule::Get();
+	if (!Manager.IsIdle())
+	{
+		AddError(TEXT("a capture is in flight -- run this with no capture running"));
+		return false;
+	}
+	AddExpectedErrorPlain(TEXT("delivered_frames=-3, which is negative"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("manifest.json missing or malformed"), EAutomationExpectedErrorFlags::Contains, 1);
+	FString Error;
+	const uint64 Token = Manager.Postprocess(RunDirectory, FPlayCheckBurstOptions(), Error);
+	TestEqual(TEXT("refused"), Token, uint64(0));
+	TestFalse(TEXT("with a reason"), Error.IsEmpty());
+	TestTrue(TEXT("the manager stays idle"), Manager.IsIdle());
+	return true;
+}
+
+// A frames[] entry with a directory part is refused: the backfill reads entries as given, so one could
+// pull another run's PNGs into this run's sheets and mp4.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckBackfillRefusesFramesOutsideRunTest,
+	"PlayCheck.Postprocess.RefusesFramesOutsideRunDirectory", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckBackfillRefusesFramesOutsideRunTest::RunTest(const FString& Parameters)
+{
+	const FString RunDirectory = PlayCheckComposeTest::TransientRoot() / TEXT("backfill_escape");
+	ON_SCOPE_EXIT { PlayCheckComposeTest::DeleteRunDirectory(RunDirectory); };
+	TestTrue(TEXT("run written"), PlayCheckComposeTest::WriteSyntheticRunWith(RunDirectory, 64, 64, 2, 30, TEXT("fixed"),
+		[](FJsonObject& Manifest)
+		{
+			TArray<TSharedPtr<FJsonValue>> Frames = Manifest.GetArrayField(TEXT("frames"));
+			Frames[1] = MakeShared<FJsonValueString>(TEXT("../other_run/") + Frames[1]->AsString());
+			Manifest.SetArrayField(TEXT("frames"), Frames);
+		}));
+
+	FPlayCheckBurstManager& Manager = FPlayCheckModule::Get();
+	if (!Manager.IsIdle())
+	{
+		AddError(TEXT("a capture is in flight -- run this with no capture running"));
+		return false;
+	}
+	AddExpectedErrorPlain(TEXT("which is not a filename inside the run directory"), EAutomationExpectedErrorFlags::Contains, 1);
+	AddExpectedErrorPlain(TEXT("manifest.json missing or malformed"), EAutomationExpectedErrorFlags::Contains, 1);
+	FString Error;
+	const uint64 Token = Manager.Postprocess(RunDirectory, FPlayCheckBurstOptions(), Error);
+	TestEqual(TEXT("refused"), Token, uint64(0));
+	TestTrue(TEXT("the manager stays idle"), Manager.IsIdle());
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

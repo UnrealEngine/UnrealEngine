@@ -1,0 +1,164 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "PlayCheckSceneTypes.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
+
+#include "SceneQueryToolset.generated.h"
+
+/**
+ * To measure what happened in Play In Editor (where things moved, how fast, game values such as Health, and what the
+ * game logged on the same frames), start a scene recording instead of writing a per-frame Python sampler or reading the
+ * log file. StartSceneRecording samples every tracked actor after every world tick, with any properties you name, and
+ * records the game's log lines (UE_LOG, Print String; Log verbosity and above by default) and each Blueprint script
+ * exception, once, with its class.function site and call stack, stamped with the engine frame they happened in and that
+ * frame's world time; read them back with GetRecordedFrames and GetRecordedLogs, or the JSON Lines file it writes, for a
+ * script. GetSceneSnapshot lists actors near or around the player right now. Reads the PIE or -game world (by default
+ * the play world with a local player: a client under multiplayer PIE; NavMeshToolset defaults to the authority world
+ * instead), each process of a multiplayer PIE session, or the editor world. Loads on Win64 dedicated servers too. Every
+ * actor in a result carries an Actor reference for tools that take one (EditorToolset.ActorToolset, NavMeshToolset), a
+ * Name (its label) and, when that differs, an Id (its object name), which is what PlayCheck's camera and drive tools
+ * match: pass Id to PlayCheckCameraToolset.StageCamera's NameFilter or PlayCheckDriveToolset.FrameActor.
+ * RewindDebuggerToolset reads editor trace sessions; this toolset records in-process, so it also works on cooked clients
+ * and servers. Lights, volumes, sky, fog and other non-gameplay actors are left out unless IncludeEnvironment is set.
+ * Name filters are a case-insensitive substring, or a regular expression between slashes.
+ */
+UCLASS(MinimalAPI)
+class USceneQueryToolset : public UToolsetDefinition
+{
+	GENERATED_BODY()
+
+public:
+	/**
+	 * Lists the actors around a subject, nearest first, with distance, bearing and direction. Start with Summary;
+	 * ask for Standard (rotation, size, velocity, tags, owner, attachment, pawn and network facts) or Full
+	 * (components, physics, children) only for the actors you need, narrowed with the filters. Changes nothing.
+	 * @param Classes Only actors of these classes or their subclasses, as class paths (e.g. /Script/Engine.StaticMeshActor or a Blueprint class path); unset or empty for any.
+	 * @param Tags Only actors carrying at least one of these tags; unset or empty for any.
+	 * @param Properties Game properties to read from each listed actor, as text, by name or path: Health, a Blueprint variable such as TotalDamage, HealthComponent.Health, Ammo[0]. Actors without one leave it out. The subject is never listed: its own values are in Subject.Properties. Stats.PropertiesNotFound lists any neither has, and is empty when all were found.
+	 * @param Detail Summary, Standard or Full.
+	 * @param Subject What to measure from: player (the local viewing player's pawn), player:N (the Nth player controller in the world), camera (the player's view), point:X,Y,Z or point:X,Y,Z,Yaw, none, or an actor's label or name.
+	 * @param Radius Only actors whose bounds come within this many centimetres of the subject; 0 for no limit.
+	 * @param NamePattern Only actors whose label or name matches: a case-insensitive substring, or /regex/. Empty for any.
+	 * @param MaxActors Most actors to list; 0 for the default (Summary 10, Standard 50, Full 20), at most 1000.
+	 * @param bIncludeEnvironment Also include lights, volumes, sky, fog, navigation and other non-gameplay actors.
+	 * @param bBearingFromView Measure bearings from the player's view (control rotation) instead of the pawn's body facing.
+	 * @param World Which world: empty for the play world with a local player, or editor, server, client, pie:N, or a name from ListSceneWorlds.
+	 * @return The snapshot.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckSceneSnapshot GetSceneSnapshot(TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
+		TOptional<TArray<FString>> Properties, EPlayCheckSceneDetail Detail = EPlayCheckSceneDetail::Summary, const FString& Subject = TEXT("player"), double Radius = 0.0,
+		const FString& NamePattern = TEXT(""), int32 MaxActors = 0, bool bIncludeEnvironment = false, bool bBearingFromView = false,
+		const FString& World = TEXT(""));
+
+	/**
+	 * Lists every world the engine has right now (editor, PIE server and clients, -game) with the spec the World
+	 * arguments take, its net mode and whether it has a local player. Changes nothing.
+	 * @return The worlds.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static TArray<FPlayCheckSceneWorldInfo> ListSceneWorlds();
+
+	/**
+	 * Starts recording the scene every frame, like video but data: each tracked actor's location, rotation and velocity,
+	 * and any game properties you name (such as Health), after every world tick, cheaply enough to leave on while you
+	 * play, drive or capture. Read a window of frames back with GetRecordedFrames during or after recording; to check a
+	 * whole run with a script, read the JSON Lines file (Files.JsonLinesPath in the status StopSceneRecording returns),
+	 * which holds every frame. Frame numbers match PlayCheck capture manifests' engine_frame.
+	 * @param Classes Only track actors of these classes or their subclasses, as class paths, as for GetSceneSnapshot; unset or empty for any.
+	 * @param Tags Only track actors carrying at least one of these tags; unset or empty for any.
+	 * @param Properties Game properties to record for each tracked actor, by name or path as for GetSceneSnapshot (Health, HealthComponent.Health); written when they change, and in every frame read back. The status's PropertiesNotFound lists any no tracked actor has.
+	 * @param NamePattern Only track actors whose label or name matches: a case-insensitive substring, or /regex/. Empty for any.
+	 * @param Subject What frames measure distance and bearing from, as for GetSceneSnapshot.
+	 * @param EveryNFrames Sample every Nth world tick; 1 for every frame.
+	 * @param bWriteJsonLines Write a JSON Lines file next to the binary one, on a background thread: a header line, then a line per actor added or removed and one per frame with every tracked actor. On by default; turn it off only for very large scenes.
+	 * @param bIncludeEnvironment Also track lights, volumes and other non-gameplay actors.
+	 * @param Name File name under Saved/PlayCheck/Scene/Recordings/, or empty for map, net mode and frame.
+	 * @param World Which world, as for GetSceneSnapshot.
+	 * @return The recording's status.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	static FPlayCheckSceneRecordingStatus StartSceneRecording(TOptional<TArray<TSubclassOf<AActor>>> Classes, TOptional<TArray<FName>> Tags,
+		TOptional<TArray<FString>> Properties, const FString& NamePattern = TEXT(""), const FString& Subject = TEXT("player"), int32 EveryNFrames = 1, bool bWriteJsonLines = true,
+		bool bIncludeEnvironment = false, const FString& Name = TEXT(""), const FString& World = TEXT(""));
+
+	/**
+	 * Stops the recording, finishes writing its files, and keeps it readable through GetRecordedFrames until the next one
+	 * starts. The status's Files.JsonLinesPath is the whole run as JSON Lines, one frame per line, for a script to check.
+	 * @param World Which world, as for GetSceneSnapshot.
+	 * @return The final status, including the file paths and the per-frame sampling cost.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	static FPlayCheckSceneRecordingStatus StopSceneRecording(const FString& World = TEXT(""));
+
+	/**
+	 * Reports the recording's progress and changes nothing: frames, actors, bytes, per-frame sampling cost and files.
+	 * @param World Which world, as for GetSceneSnapshot.
+	 * @return The status.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckSceneRecordingStatus GetSceneRecordingStatus(const FString& World = TEXT(""));
+
+	/**
+	 * Reads recorded frames: per frame, every tracked actor's location, rotation, velocity, recorded properties, and
+	 * distance, bearing and direction from the subject. Use FromFrame/ToFrame and Every to scan for when something
+	 * happened, and NamePattern to follow a few actors. For every frame of a long run, read the recording's JSON Lines
+	 * file with a script instead. Decodes only from the keyframe before the first frame returned. Changes nothing.
+	 * @param FromFrame First engine frame; unset for the start of the recording.
+	 * @param ToFrame Last engine frame; unset for the latest.
+	 * @param Every Keep every Nth matching frame.
+	 * @param NamePattern Only actors whose name matches: a case-insensitive substring, or /regex/. Empty for all.
+	 * @param MaxFrames Most frames to return, the latest kept when more match; 1..1000.
+	 * @param World Which world, as for GetSceneSnapshot.
+	 * @return The frames.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckSceneFrames GetRecordedFrames(TOptional<int64> FromFrame, TOptional<int64> ToFrame, int32 Every = 1,
+		const FString& NamePattern = TEXT(""), int32 MaxFrames = 30, const FString& World = TEXT(""));
+
+	/**
+	 * Reads the log lines a recording captured (those at its LogVerbosity, Log by default, and in its LogCategories, unless
+	 * started with CaptureLogs off), each with the engine frame it was logged in and that frame's world and server time
+	 * (with EveryNFrames above 1, the next recorded frame's), so a line joins the recorded frame and the PlayCheck capture
+	 * frame (engine_frame) of the same number. Use it to find what was logged around a moment, or when a warning first
+	 * appeared. A Blueprint script exception is one entry with Kind BlueprintException, category BlueprintException, its
+	 * Site (BP_Door_C.Open), ExceptionType and CallStack, in place of the LogScript and PIE lines the engine logs for it;
+	 * CategoryPattern=BlueprintException lists only those. Kind LinesDropped marks where lines were lost because too many
+	 * arrived between two samples, and bTruncated a message cut at 4096 characters. Changes nothing.
+	 * @param FromFrame First engine frame; unset for the start of the recording.
+	 * @param ToFrame Last engine frame; unset for the latest.
+	 * @param CategoryPattern Only lines whose category matches: a case-insensitive substring, or /regex/ (/^LogNet/). Empty for all.
+	 * @param TextPattern Only lines whose message matches, likewise. Empty for all.
+	 * @param Verbosity The most verbose lines to include: Warning keeps errors and warnings, Log keeps everything recorded by default.
+	 * @param MaxLines Most lines to return, the latest kept when more match; 1..5000.
+	 * @param World Which world, as for GetSceneSnapshot.
+	 * @return The lines, oldest first.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckSceneLogs GetRecordedLogs(TOptional<int64> FromFrame, TOptional<int64> ToFrame, const FString& CategoryPattern = TEXT(""),
+		const FString& TextPattern = TEXT(""), EPlayCheckSceneLogVerbosity Verbosity = EPlayCheckSceneLogVerbosity::Log, int32 MaxLines = 200,
+		const FString& World = TEXT(""));
+
+	/**
+	 * Merges the log lines of several recording files into one list ordered by server world time: a dedicated server's
+	 * and its clients' recordings, or each world of a multiplayer PIE session. Each line names the file it came from. A
+	 * line from outside any world, which every world's recording in one process has, is kept once (Stats.DuplicatesMerged
+	 * counts the copies left out).
+	 * Pass the .pcsrec paths the recordings' status returned (Files.BinaryPath). Changes nothing.
+	 * @param RecordingPaths The .pcsrec files to merge.
+	 * @param FromServerTimeMs First server world time to include, in milliseconds; unset for the start.
+	 * @param ToServerTimeMs Last server world time to include; unset for the end.
+	 * @param CategoryPattern Only lines whose category matches: a case-insensitive substring, or /regex/. Empty for all.
+	 * @param TextPattern Only lines whose message matches, likewise. Empty for all.
+	 * @param Verbosity The most verbose lines to include.
+	 * @param MaxLines Most lines to return, the latest kept when more match; 1..5000.
+	 * @return The merged lines, oldest first, and the recordings they came from.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckSceneTimeline GetSceneTimeline(const TArray<FString>& RecordingPaths, TOptional<int64> FromServerTimeMs, TOptional<int64> ToServerTimeMs,
+		const FString& CategoryPattern = TEXT(""), const FString& TextPattern = TEXT(""), EPlayCheckSceneLogVerbosity Verbosity = EPlayCheckSceneLogVerbosity::Log,
+		int32 MaxLines = 200);
+};

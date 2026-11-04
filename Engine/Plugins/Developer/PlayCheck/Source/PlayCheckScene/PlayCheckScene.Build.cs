@@ -1,0 +1,32 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class PlayCheckScene : ModuleRules
+{
+	public PlayCheckScene(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		IWYUSupport = IWYUSupport.Full;
+
+		// Runs on dedicated servers and cooked clients as well as the editor, so it must stay free of the
+		// capture module (Win64, non-server only), of ToolsetRegistry (Win64 only) and of editor code.
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"CoreUObject",
+				"Engine",
+			}
+		);
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Json",
+				// FJsonObjectConverter: the console commands' files and JSON Lines are written from the same structs the tools return.
+				"JsonUtilities",
+			}
+		);
+	}
+}

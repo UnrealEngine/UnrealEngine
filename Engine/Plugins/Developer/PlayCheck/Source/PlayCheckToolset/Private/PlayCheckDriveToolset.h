@@ -1,0 +1,626 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "InputActionValue.h"
+#include "PlayCheckDriveManager.h"
+#include "PlayCheckPlayers.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
+
+#include "PlayCheckDriveToolset.generated.h"
+
+class UAnimMontage;
+class UAsyncFunctionResultFloat;
+
+/** One input action a player can trigger right now. */
+USTRUCT()
+struct FPlayCheckInputActionInfo
+{
+	GENERATED_BODY()
+
+	/** The action's name, usable as the Action of the drive tools. */
+	UPROPERTY()
+	FString Name;
+
+	/** The action's object path. */
+	UPROPERTY()
+	FString Path;
+
+	/** What X, Y, Z of a value mean: Boolean (pressed when X != 0), Axis1D (X), Axis2D (X, Y), Axis3D (X, Y, Z). */
+	UPROPERTY()
+	EInputActionValueType ValueType = EInputActionValueType::Boolean;
+
+	/** The keys mapped to it, player remaps included. */
+	UPROPERTY()
+	TArray<FString> Keys;
+
+	/** Whether the pawn's or controller's input component binds it. False is a hint: bindings on other actors are not inspected. */
+	UPROPERTY()
+	bool bBound = false;
+};
+
+/** One key of a legacy mapping. */
+USTRUCT()
+struct FPlayCheckLegacyKeyInfo
+{
+	GENERATED_BODY()
+
+	/** The key as the engine names it, which HoldKey and a key input take. */
+	UPROPERTY()
+	FString Key;
+
+	/** An axis key's scale: a driven key's value reaches the axis multiplied by it. 1 for an action key. */
+	UPROPERTY()
+	float Scale = 1.0f;
+
+	/** The modifier keys an action key needs held with it (LeftShift, LeftControl, LeftAlt, LeftCommand): drive them in the same DriveInputs call. */
+	UPROPERTY()
+	TArray<FString> Modifiers;
+};
+
+/** One legacy action or axis mapping, which only its keys drive. */
+USTRUCT()
+struct FPlayCheckLegacyMappingInfo
+{
+	GENERATED_BODY()
+
+	/** The mapping's name, e.g. Turn or LookUp. */
+	UPROPERTY()
+	FString Name;
+
+	/** An axis mapping, whose keys take values, rather than an action mapping, whose keys are pressed. */
+	UPROPERTY()
+	bool bAxis = false;
+
+	/** The keys mapped to it, player remaps included. */
+	UPROPERTY()
+	TArray<FPlayCheckLegacyKeyInfo> Keys;
+
+	/** Whether the pawn's or controller's input component binds it, as an action or an axis to match. False is a hint: bindings on other actors are not inspected. */
+	UPROPERTY()
+	bool bBound = false;
+
+	/** One of the engine's own mappings (what a DefaultPawn or a spectator binds) rather than the project's. */
+	UPROPERTY()
+	bool bEngineDefined = false;
+
+	/** The player inverts this axis: every key's value reaches its bindings negated. */
+	UPROPERTY()
+	bool bInverted = false;
+};
+
+/** A debug exec binding: a console command a press of the key runs, outside shipping builds, whether a person or PlayCheck presses it. */
+USTRUCT()
+struct FPlayCheckDebugBindingInfo
+{
+	GENERATED_BODY()
+
+	/** The key as the engine names it. */
+	UPROPERTY()
+	FString Key;
+
+	/** The console command it runs, e.g. ToggleDebugCamera, which hands the player to a debug camera's controller and fails every drive of it. */
+	UPROPERTY()
+	FString Command;
+
+	/** The modifier keys it needs held; empty runs it on the key alone. */
+	UPROPERTY()
+	TArray<FString> Modifiers;
+};
+
+/** The actions a player can trigger, and what the well-known roles resolve to. */
+USTRUCT()
+struct FPlayCheckInputActions
+{
+	GENERATED_BODY()
+
+	/** The player whose mappings these are. */
+	UPROPERTY()
+	FPlayCheckPlayerRef Player;
+
+	/** Every action the applied mapping contexts map, highest priority first. Empty when the pawn does not use Enhanced Input. */
+	UPROPERTY()
+	TArray<FPlayCheckInputActionInfo> Actions;
+
+	/** move, look and jump, each mapped to the action name it resolves to, or to the reason it does not resolve. */
+	UPROPERTY()
+	TMap<FString, FString> Roles;
+
+	/** The legacy action and axis mappings the player input maps (project defaults with player remaps, then the engine's own) that LegacyFilter picks, bound ones first. Input still bound this way (a look on Turn/LookUp axes, say) has no action to inject: drive its keys with HoldKey or a key input. */
+	UPROPERTY()
+	TArray<FPlayCheckLegacyMappingInfo> LegacyMappings;
+
+	/** How many legacy mappings LegacyFilter left out of LegacyMappings. */
+	UPROPERTY()
+	int32 UnlistedLegacyMappings = 0;
+
+	/** Keys the pawn's or controller's input component binds directly rather than through a mapping. HoldKey drives them; a paired 2D axis (Gamepad_Left2D) through its own X and Y keys. */
+	UPROPERTY()
+	TArray<FString> BoundKeys;
+
+	/** The debug exec bindings a driven button runs as a real one would. A drive that presses one says so in its notes. */
+	UPROPERTY()
+	TArray<FPlayCheckDebugBindingInfo> DebugBindings;
+};
+
+/** One action, or one key, and the value to drive it at. */
+USTRUCT()
+struct FPlayCheckDriveInput
+{
+	GENERATED_BODY()
+
+	/** A role (move, look, jump) or an action's own name from ListInputActions. Set exactly one of Action and Key. */
+	UPROPERTY()
+	FString Action;
+
+	/** A key, named as the engine names keys (W, SpaceBar, LeftMouseButton, MouseX, Gamepad_RightX), reaching the player controller as its device would, so its legacy mappings, input-component bindings and Enhanced Input mappings all run; the console, UI widgets and CommonUI actions never see it. */
+	UPROPERTY()
+	FString Key;
+
+	/** The value, in the action's own space: {x, y, z}. The third-person template's IA_Move is (right, forward); a Boolean is pressed when x != 0. A key takes x alone: an axis key's value each tick (a mouse axis is a per-tick device delta, which the engine and the game scale further); a button is pressed when x != 0. */
+	UPROPERTY()
+	FVector Value = FVector::ZeroVector;
+};
+
+/** One player's own inputs, for DriveInputs' PlayerInputs. */
+USTRUCT()
+struct FPlayCheckPlayerInputs
+{
+	GENERATED_BODY()
+
+	/** The player's number, as its PIE window title shows it. */
+	UPROPERTY()
+	int32 Player = INDEX_NONE;
+
+	/** The actions and values that player is driven with, resolved against that player's own mappings; each action at most once. */
+	UPROPERTY()
+	TArray<FPlayCheckDriveInput> Inputs;
+};
+
+/** One player's drive, started by a call that drove one or several players. */
+USTRUCT()
+struct FPlayCheckPlayerDrive
+{
+	GENERATED_BODY()
+
+	/** The player driven. */
+	UPROPERTY()
+	FPlayCheckPlayerRef Player;
+
+	/** Pass to WaitForDrive to wait for this player's last input frame. */
+	UPROPERTY()
+	int32 DriveId = 0;
+
+	/** The actions, keys (or direct channels) it holds. */
+	UPROPERTY()
+	TArray<FString> Inputs;
+
+	/** The engine frame it started on; every drive one call starts shares it. */
+	UPROPERTY()
+	int64 StartFrame = 0;
+
+	/** What its input will do that a real player's would not, or beyond what was asked: a debug binding a button runs, a UI-only input mode, a key mapped to an action the same drive injects. Its WaitForDrive result repeats them, with anything found as it ran. */
+	UPROPERTY()
+	TArray<FString> Notes;
+};
+
+/** A drive that has started. With several players, the top-level fields describe the first one and Drives lists each. */
+USTRUCT()
+struct FPlayCheckDriveStarted
+{
+	GENERATED_BODY()
+
+	/** Pass to WaitForDrive to wait for its last input frame. */
+	UPROPERTY()
+	int32 DriveId = 0;
+
+	/** The actions, keys (or direct channels) it holds. */
+	UPROPERTY()
+	TArray<FString> Inputs;
+
+	/** The engine frame it started on; the next frame carries its first input. */
+	UPROPERTY()
+	int64 StartFrame = 0;
+
+	/** The player DriveId runs on. */
+	UPROPERTY()
+	FPlayCheckPlayerRef Player;
+
+	/** DriveId's notes; each of Drives carries its own. */
+	UPROPERTY()
+	TArray<FString> Notes;
+
+	/** One drive per player driven, the first one included, all started on the same engine frame. */
+	UPROPERTY()
+	TArray<FPlayCheckPlayerDrive> Drives;
+
+	/** Every live player this call did not drive. */
+	UPROPERTY()
+	TArray<int32> OtherPlayers;
+};
+
+/** A running drive. */
+USTRUCT()
+struct FPlayCheckActiveDrive
+{
+	GENERATED_BODY()
+
+	/** The id to pass to WaitForDrive. */
+	UPROPERTY()
+	int32 DriveId = 0;
+
+	/** What the drive does, in words. */
+	UPROPERTY()
+	FString Description;
+
+	/** The player it runs on. */
+	UPROPERTY()
+	FPlayCheckPlayerRef Player;
+
+	/** The inputs it still carries. */
+	UPROPERTY()
+	TArray<FString> Inputs;
+};
+
+/** Whether anything is playing, and the drives running in it. */
+USTRUCT()
+struct FPlayCheckDriveStatus
+{
+	GENERATED_BODY()
+
+	/** Whether anything is playing. */
+	UPROPERTY()
+	bool bHasPlayWorld = false;
+
+	/** The running drives. */
+	UPROPERTY()
+	TArray<FPlayCheckActiveDrive> Drives;
+};
+
+/** What the player view is on, and the pawn's camera rig. Facts only. */
+USTRUCT()
+struct FPlayCheckViewTarget
+{
+	GENERATED_BODY()
+
+	/** Whether anything is playing. */
+	UPROPERTY()
+	bool bHasPlayWorld = false;
+
+	/** The player whose view this is. */
+	UPROPERTY()
+	FPlayCheckPlayerRef Player;
+
+	/** The view target actor's name, empty when there is no player controller. */
+	UPROPERTY()
+	FString ViewTarget;
+
+	/** The possessed pawn's name. */
+	UPROPERTY()
+	FString Pawn;
+
+	/** Whether the view is on the possessed pawn. */
+	UPROPERTY()
+	bool bViewTargetIsPawn = false;
+
+	/** Whether the pawn has a camera component. */
+	UPROPERTY()
+	bool bPawnOwnsCamera = false;
+
+	/** The pawn camera's distance from the actor origin in Unreal units, -1 when it has none. */
+	UPROPERTY()
+	double PawnCameraOffsetFromActor = -1.0;
+
+	/** The view target's name when it is PlayCheck's staged camera, else empty. */
+	UPROPERTY()
+	FString StagedCamera;
+
+	/** Whether the view is on PlayCheck's staged camera. */
+	UPROPERTY()
+	bool bViewTargetIsStagedCamera = false;
+
+	/** The horizontal heading a forward move input walks (the control rotation's yaw), as a unit X/Y vector: pass it to MeasureClearRun. */
+	UPROPERTY()
+	FVector2D ControlForward = FVector2D::ZeroVector;
+};
+
+/** What WaitForDrive returns: the finished drive's frames and world time. */
+UCLASS(BlueprintType)
+class UPlayCheckDriveAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	bool SetValue(const FPlayCheckDriveResult& InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(FPlayCheckDriveResult(InValue), Value);
+	}
+
+	/** The finished drive. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FPlayCheckDriveResult Value;
+};
+
+/** What WaitFrames returns: the engine frame reached, as 64-bit as every other frame number PlayCheck reports. */
+UCLASS(BlueprintType)
+class UPlayCheckFrameAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	bool SetValue(const int64 InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(int64(InValue), Value);
+	}
+
+	/** The engine frame reached. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	int64 Value = 0;
+};
+
+/**
+ * Plays the player in the running game through the project's own input (Enhanced Input actions, keys, legacy mappings)
+ * for a budget of frames or world seconds, on one or several players, so a PlayCheck capture shows real gameplay.
+ * Also waits on frames, checks a clear path, plays montages and sets time dilation. Prefer it to InputToolset when
+ * filming: captures record what it sends. In the editor, read the PlayCheck skill (AgentSkillToolset) first.
+ */
+UCLASS(MinimalAPI)
+class UPlayCheckDriveToolset : public UToolsetDefinition
+{
+	GENERATED_BODY()
+
+public:
+	/**
+	 * Reports the input actions a player can trigger right now, what move, look and jump resolve to, the legacy
+	 * action and axis mappings and directly bound keys, whose keys HoldKey drives, and the debug exec bindings a
+	 * driven button runs. Read this before driving. With no actions, no legacy mappings and no bound keys, the pawn
+	 * takes no input PlayCheck can send: use DriveDirect.
+	 * @param Players One player number (ListPlayers); empty reads the first client. Several are refused.
+	 * @param LegacyFilter Which legacy mappings to list: empty lists those the pawn or controller binds, * lists every one, and any other text lists those whose name contains it.
+	 * @return The actions, roles, legacy mappings, bound keys and debug bindings.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	static FPlayCheckInputActions ListInputActions(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>(), const FString& LegacyFilter = TEXT(""));
+
+	/**
+	 * Holds one input action at a value for a budget, then releases it; starts on the next tick and returns at once
+	 * (WaitForDrive waits). Move input is relative to the control rotation, not a world axis.
+	 * @param Action A role (move, look, jump) or an action's own name.
+	 * @param Value The value in the action's space; a component the action does not have must be 0.
+	 * @param Seconds World seconds to hold for, at most 120, or 0 to budget on frames alone. One of Seconds and Frames must be positive.
+	 * @param Frames Ticks to hold for, at most 7200, or 0 to budget on seconds alone.
+	 * @param Players Player numbers as ListPlayers reports them; empty drives the first client.
+	 * @return The started drive, one per player.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	static FPlayCheckDriveStarted HoldInput(const FString& Action, FVector Value, float Seconds = 0.0f, int32 Frames = 0,
+		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Presses a Boolean input action, such as jump: for one frame, or held down for a budget.
+	 * @param Action A role or an action name; the action must be Boolean.
+	 * @param Seconds World seconds to hold it down; with Frames also 0, one frame.
+	 * @param Frames Ticks to hold it down.
+	 * @param Players Player numbers as ListPlayers reports them; empty drives the first client.
+	 * @return The started drive, one per player.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	static FPlayCheckDriveStarted PressInput(const FString& Action, float Seconds = 0.0f, int32 Frames = 0,
+		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Holds one key for a budget, then releases it, as its device would at the player controller: for input with no
+	 * action to inject, such as a look still bound to legacy Turn/LookUp axes. Its legacy mappings, input-component
+	 * bindings, Enhanced Input mappings and debug exec bindings all run (the notes name the last); the console, UI
+	 * widgets and CommonUI never see it, so it presses no menu button. An axis key carries Value every tick; a mouse
+	 * axis is a device delta the engine scales by sensitivity, field of view and smoothing, so measure the turn a value
+	 * gives rather than compute it, or use a gamepad stick key for a steadier look (its dead zone still applies). A
+	 * button is held down. It lands from the next tick whatever the UI input mode or window focus, and is refused while
+	 * the game has not yet read the key's last release.
+	 * @param Key The key as the engine names it: W, SpaceBar, LeftShift, LeftMouseButton, MouseX, MouseY, Gamepad_RightX, Gamepad_FaceButton_Bottom.
+	 * @param Value An axis key's value, any finite number a float holds; a button is pressed when it is not 0.
+	 * @param Seconds World seconds to hold for, at most 120, or 0 to budget on frames alone.
+	 * @param Frames Ticks to hold for, at most 7200, or 0 to budget on seconds alone; 1 taps a button.
+	 * @param Players Player numbers as ListPlayers reports them; empty drives the first client.
+	 * @return The started drive, one per player, with its notes.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	static FPlayCheckDriveStarted HoldKey(const FString& Key, float Value = 1.0f, float Seconds = 0.0f, int32 Frames = 0,
+		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Drives several actions or keys starting on the same tick, e.g. move and look together, and returns at once;
+	 * WaitForDrive waits for the last input frame. Axis values are held for the budget; a Boolean action or a button
+	 * key with X != 0 is pressed for one frame at the start (HoldKey or PressInput hold one down). A budget of F frames
+	 * covers exactly F ticks; seconds are world (dilated) seconds; whichever comes first ends it, and input is also
+	 * released by ReleaseInputs, when play ends and when the world changes. Move input is relative to the control
+	 * rotation, so pick the direction from where the camera looks, and check the path with MeasureClearRun first: a
+	 * pawn that runs off a floor falls. A drive fails when something else stops or changes the input it holds, and
+	 * holding an action something else injects is refused. A key queues a tick ahead, so when mixing keys and actions
+	 * budget in frames to end them on the same tick. Pass exactly one of Inputs and PlayerInputs.
+	 * @param Inputs The actions or keys and their values, e.g. [{action: move, value: {x:0, y:1, z:0}}, {key: MouseX, value: {x:2, y:0, z:0}}]; each at most once.
+	 * @param Seconds World seconds the axis values last.
+	 * @param Frames Ticks the axis values last.
+	 * @param Players Player numbers as ListPlayers reports them, each driven with Inputs on the same tick; empty drives the first client. Only with Inputs; a player no call names is never touched.
+	 * @param PlayerInputs Per player: its number and its own inputs, resolved against that player's own mappings.
+	 * @return The started drives, one per player.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = "", CPP_Default_PlayerInputs = ""), Category = "PlayCheck")
+	static FPlayCheckDriveStarted DriveInputs(const TOptional<TArray<FPlayCheckDriveInput>>& Inputs, float Seconds = 0.0f, int32 Frames = 0,
+		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>(),
+		const TOptional<TArray<FPlayCheckPlayerInputs>>& PlayerInputs = TOptional<TArray<FPlayCheckPlayerInputs>>());
+
+	/**
+	 * FALLBACK for a pawn with no input PlayCheck can send -- no Enhanced Input actions, legacy mappings or bound
+	 * keys in ListInputActions (a DefaultPawn or a spectator binds the engine's own legacy mappings, which HoldKey
+	 * drives): writes movement input, the control rotation and Jump straight onto the pawn, so none of the
+	 * project's bindings, triggers or abilities run.
+	 * @param MoveRight Movement input to the right of the control rotation, -1..1.
+	 * @param MoveForward Movement input along the control rotation, -1..1.
+	 * @param YawPerSecond Degrees of control yaw added per world second.
+	 * @param PitchPerSecond Degrees of control pitch added per world second; pitch stays within +/-89.
+	 * @param bJump Press Jump for one frame at the start (a Character only).
+	 * @param Seconds World seconds the move and turn last.
+	 * @param Frames Ticks the move and turn last.
+	 * @param Players Player numbers as ListPlayers reports them; empty drives the first client.
+	 * @return The started drive, one per player.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	static FPlayCheckDriveStarted DriveDirect(float MoveRight = 0.0f, float MoveForward = 0.0f, float YawPerSecond = 0.0f,
+		float PitchPerSecond = 0.0f, bool bJump = false, float Seconds = 0.0f, int32 Frames = 0,
+		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Completes once a drive's last input frame has ticked -- at once when it already finished. Fails if the
+	 * drive was cancelled or interfered with, released by the safety ceiling (input still held after 7200 frames
+	 * and 240 real seconds), or play ended under it.
+	 * @param DriveId The id a drive tool returned; it names its player.
+	 * @return The frames and world seconds the drive covered, and the player it ran on.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static UPlayCheckDriveAsyncResult* WaitForDrive(int32 DriveId);
+
+	/**
+	 * Ends running drives now, releasing their input: every drive PlayCheck started, or only the named players'.
+	 * @param Players Player numbers as ListPlayers reports them; empty ends every PlayCheck drive.
+	 * @return How many drives were ended.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	static int32 ReleaseInputs(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Reports the running drives. Starts and changes nothing.
+	 * @param Players Player numbers as ListPlayers reports them, to list only their drives; empty lists every drive.
+	 * @return Whether anything is playing, and each drive with its player and the inputs it still carries.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	static FPlayCheckDriveStatus GetDriveStatus(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Waits until this many more engine frames have ticked: the counter a drive's frames and a manifest
+	 * row's engine_frame use. A paused world still counts frames.
+	 * @param Frames 1..7200.
+	 * @param Players One player number (ListPlayers), whose world ending fails the wait; empty is the first client. Several are refused.
+	 * @return The engine frame reached.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	static UPlayCheckFrameAsyncResult* WaitFrames(int32 Frames, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Waits until the world's game clock has advanced this far: dilated game time, which a paused world
+	 * does not advance and which slow motion stretches. Under a Fixed capture one frame is exactly
+	 * 1/FixedFps of it.
+	 * @param Seconds Greater than 0, at most 120.
+	 * @param Players One player number (ListPlayers), whose world clock is waited on; empty is the first client. Several are refused.
+	 * @return The world seconds that elapsed.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	static UAsyncFunctionResultFloat* WaitWorldSeconds(float Seconds, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Reports how far the pawn can travel along a heading before the stage runs out: the pawn's own
+	 * collision shape is swept from where it stands, so a crate or low wall it cannot step over blocks
+	 * as surely as a wall, and the floor is checked every step, so a floor that ends counts too.
+	 * @param DirectionX World X of the heading; normalised here.
+	 * @param DirectionY World Y of the heading.
+	 * @param MaxDistance How far to look, in Unreal units, at most 20000.
+	 * @param Players One player number (ListPlayers), whose pawn is measured; empty is the first client. Several are refused.
+	 * @return The clear distance, MaxDistance when nothing blocks the span.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	static double MeasureClearRun(double DirectionX, double DirectionY, double MaxDistance,
+		const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Blends the player view onto an actor already in the play world. Nothing restores the previous view
+	 * target. Framing the possessed pawn gives the view FROM its camera, not a view OF it; to film the
+	 * pawn from outside, stage PlayCheck's camera instead.
+	 * @param ActorName The actor's object name, matched case-insensitively in each player's own world: not its editor label (for a SceneQueryToolset result, the last segment of its Actor reference, not its Name).
+	 * @param BlendTime Seconds to blend over, 0 for a cut, at most 10.
+	 * @param Players Player numbers as ListPlayers reports them; empty frames on the first client.
+	 * @return True once every named player's view target is set.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	static bool FrameActor(const FString& ActorName, float BlendTime = 0.0f, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Reports what the player view is on and the pawn's camera rig. Facts only, no verdict on whether
+	 * framing the pawn is safe.
+	 * @param Players One player number (ListPlayers); empty reads the first client. Several are refused.
+	 * @return The view target facts.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read", CPP_Default_Players = ""), Category = "PlayCheck")
+	static FPlayCheckViewTarget DescribeViewTarget(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Slows down or speeds up the world clock until set again; 1 restores normal speed. For filming,
+	 * prefer the capture's own Slomo, which restores the clock when the capture ends. A network client's
+	 * clock is its server's, so naming a client sets its in-process server, which slows every client of it.
+	 * @param Dilation Clock rate, 0.01..10.
+	 * @param Players Player numbers as ListPlayers reports them; empty is the first client's governing world.
+	 * @return True once set; an error, with every clock left as it was, when a world's own limits would clamp it.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	static bool SetTimeDilation(float Dilation, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Shows or hides the engine's on-screen debug text during play; hide it before filming. It is one
+	 * process-wide setting, so it affects every client at once and takes no player. Needs a play world;
+	 * the setting from before the first call comes back once the last play world is torn down -- when play
+	 * ends, and also at a -game level travel, so call it again after one -- unless something else changed it
+	 * meanwhile.
+	 * @param bEnabled True to show on-screen debug text.
+	 * @return True once set.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	static bool SetScreenMessages(bool bEnabled);
+
+	/**
+	 * Shows or hides PlayCheck's live input display (on by default) in every driven player's window. A Realtime
+	 * capture with bInputBurnIn shows it for the capture's duration either way, and Fixed and Dilation frames never
+	 * contain it (bInputBurnIn burns a copy into them). One process-wide setting: takes no player and needs no play world.
+	 * @param bEnabled True to show the live input display.
+	 * @return True once set; an error when the capture.InputDisplay console variable was set from the console, which a tool cannot override.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	static bool SetInputDisplay(bool bEnabled);
+
+	/**
+	 * Plays an animation montage on the possessed character, once.
+	 * @param Montage An AnimMontage asset, e.g. /Game/Characters/Mannequins/Animations/AM_Jump.AM_Jump.
+	 * @param PlayRate Playback rate, greater than 0; 1 is the authored speed.
+	 * @param Players Player numbers as ListPlayers reports them; empty plays on the first client's character.
+	 * @return The montage's length in seconds at that rate (with several players, the first one's).
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	static float PlayMontage(UAnimMontage* Montage, float PlayRate = 1.0f, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Draws the engine's animation diagnostics (ShowDebug Animation) into the rendered frame -- the only
+	 * route to anim state names -- captured with bShowUI. It draws in the engine's tiny font, so read it
+	 * from full-resolution frames, not contact-sheet tiles. Idempotent. The display outlives the capture:
+	 * run ClearAnimationDebug afterwards.
+	 * @param SubCategories Names from SyncGroups, Montages, Graph, Curves, Notifies, FullGraph, FullBlendspaceDisplay; every other one is turned off. Montages, Curves, Notifies is a good default.
+	 * @param Players Player numbers as ListPlayers reports them; empty arms the first client.
+	 * @return True once armed.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	static bool ArmAnimationDebug(const TArray<FString>& SubCategories, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Clears the on-screen debug display and every sub-category toggle.
+	 * @param Players Player numbers as ListPlayers reports them; empty clears the first client.
+	 * @return True once cleared.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	static bool ClearAnimationDebug(const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+};
+
+namespace UE::PlayCheckToolset
+{
+	// Puts back the on-screen message setting SetScreenMessages recorded, if any: when the last play world goes,
+	// and at module shutdown.
+	void RestoreScreenMessages();
+}

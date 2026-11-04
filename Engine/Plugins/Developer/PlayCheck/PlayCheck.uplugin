@@ -1,0 +1,85 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "PlayCheck",
+	"Description": "Lets agents check their own work in the live game: captures images, video and per-frame data (PNG frame bursts, contact sheets, mp4 and a per-frame manifest) from PIE or -game, with a staged capture camera and pawn driving through the project's own Enhanced Input actions. Three timing strategies: slomo dilation, fixed-timestep (temporally exact) and realtime NVENC off the present hook (the only one that captures GPU-temporal effects). Exposed to agents as PlayCheckToolset tools, and to people as capture.* and camera.* console commands.",
+	"Category": "Developer",
+	"CreatedBy": "Epic Games, Inc.",
+	"CreatedByURL": "https://epicgames.com",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"EnabledByDefault": false,
+	"CanContainContent": true,
+	"IsBetaVersion": true,
+	"IsExperimentalVersion": false,
+	"Installed": false,
+	"NoRedist": true,
+	"TestConfig":
+	{
+		"TestPlugin": "PlayCheckTests"
+	},
+	"Modules": [
+		{
+			"Name": "PlayCheck",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64" ],
+			"TargetDenyList": [ "Server" ],
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		},
+		{
+			"Name": "PlayCheckToolset",
+			"Type": "Runtime",
+			"LoadingPhase": "PostEngineInit",
+			"PlatformAllowList": [ "Win64" ],
+			"TargetDenyList": [ "Server" ],
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		},
+		{
+			"Name": "PlayCheckScene",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64", "Linux" ],
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		},
+		{
+			"Name": "PlayCheckSceneToolset",
+			"Type": "Runtime",
+			"LoadingPhase": "PostEngineInit",
+			"PlatformAllowList": [ "Win64" ],
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "AVCodecsCore",
+			"Enabled": true,
+			"PlatformAllowList": [ "Win64" ],
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		},
+		{
+			"Name": "NVCodecs",
+			"Enabled": true,
+			"PlatformAllowList": [ "Win64" ],
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		},
+		{
+			"Name": "EnhancedInput",
+			"Enabled": true,
+			"PlatformAllowList": [ "Win64" ],
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		},
+		{
+			"Name": "ToolsetRegistry",
+			"Enabled": true,
+			"PlatformAllowList": [ "Win64" ],
+			"TargetConfigurationDenyList": [ "Shipping" ]
+		}
+	],
+	"SupportedTargetPlatforms": [
+		"Win64",
+		"Linux"
+	]
+}

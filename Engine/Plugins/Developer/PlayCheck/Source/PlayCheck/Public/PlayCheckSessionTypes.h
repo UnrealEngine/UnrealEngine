@@ -1,0 +1,215 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Misc/Optional.h"
+#include "PlayCheckPlayers.h"
+#include "Templates/Function.h"
+#include "PlayCheckSessionTypes.generated.h"
+
+#define UE_API PLAYCHECK_API
+
+/** How a session StartSession opens is networked. Every mode runs every instance in the editor's own process. */
+UENUM(BlueprintType)
+enum class EPlayCheckSessionNetMode : uint8
+{
+	/** A dedicated server (player 0, no window) and NumClients clients. */
+	PlayAsClient,
+	/** A listen server whose host plays (player 0) and NumClients - 1 clients. */
+	ListenServer,
+	/** NumClients unconnected instances, each its own authority. */
+	Standalone
+};
+
+/** A window's place on the desktop, in desktop pixels. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckWindowRect
+{
+	GENERATED_BODY()
+
+	/** The left edge of the window, title bar and border included, in desktop pixels. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	int32 X = 0;
+
+	/** The top edge of the window, title bar included, in desktop pixels. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	int32 Y = 0;
+
+	/** The width of the window's client area: the viewport's on-screen pixel width, which a bShowUI capture films at (other captures film at their Resolution). 1..16384. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	int32 Width = 0;
+
+	/** The height of the window's client area: the viewport's on-screen pixel height, which a bShowUI capture films at (other captures film at their Resolution). 1..16384. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	int32 Height = 0;
+};
+
+/** How one client of a session starts: applied when its window is created, before its first frame. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckSessionClient
+{
+	GENERATED_BODY()
+
+	/** The player this applies to, by the number its PIE window title shows ("Client 2" is 2, the listen host 0). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	int32 Player = INDEX_NONE;
+
+	/** The render mode the client starts in. Headless never renders a world frame and its window starts minimized. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	EPlayCheckRenderMode RenderMode = EPlayCheckRenderMode::Full;
+
+	/** Where the client's floating window opens; unset leaves the engine's own placement. Not applied to a client in a level editor viewport, whose window belongs to the editor. */
+	UPROPERTY(EditAnywhere, Category = "PlayCheck|Session")
+	TOptional<FPlayCheckWindowRect> Window;
+};
+
+/** Everything one StartSession call sets up. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckSessionOptions
+{
+	GENERATED_BODY()
+
+	/** The editor's "Number of Players": clients besides the dedicated server for PlayAsClient, players including the host for ListenServer, instances for Standalone. 1..10. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	int32 NumClients = 2;
+
+	/** How the session is networked. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	EPlayCheckSessionNetMode NetMode = EPlayCheckSessionNetMode::PlayAsClient;
+
+	/** True plays the first client in the active level editor viewport; false (the default) opens every client in its own floating window. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	bool bFirstClientInLevelViewport = false;
+
+	/** Per-client setups, at most one per player number. A client without one renders Full with the engine's placement. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	TArray<FPlayCheckSessionClient> Clients;
+
+	/** Seconds waited after every expected client has a world, a viewport and a local controller, before the session counts as started. Less than TimeoutSeconds, which the warmup runs inside. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	float WarmupSeconds = 2.0f;
+
+	/** Seconds from the request until StartSession gives up, naming how many clients were ready; the warmup counts toward it. A session that started is left running. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	float TimeoutSeconds = 120.0f;
+};
+
+/** What a started session holds. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckSessionResult
+{
+	GENERATED_BODY()
+
+	/** Every live player as ListPlayers reports it, ascending by number. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	TArray<FPlayCheckPlayerInfo> Players;
+
+	/** The player numbers of setups not fully applied: no client had that number, or its window rect was for a client in a level editor viewport. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	TArray<int32> UnappliedClientSetups;
+};
+
+/** One window change for ArrangeWindows. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckWindowPlacement
+{
+	GENERATED_BODY()
+
+	/** The player whose window this is, by its PIE window title number. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	int32 Player = INDEX_NONE;
+
+	/** The window's new place and client size; unset leaves it where it is. */
+	UPROPERTY(EditAnywhere, Category = "PlayCheck|Session")
+	TOptional<FPlayCheckWindowRect> Rect;
+
+	/** Minimize the window. Its client keeps running; a minimized window draws nothing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	bool bMinimize = false;
+
+	/** Restore a minimized window. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck|Session")
+	bool bRestore = false;
+};
+
+/** One monitor of the desktop, in desktop pixels. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckMonitor
+{
+	GENERATED_BODY()
+
+	/** The monitor's friendly name, or its system name when it has none. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	FString Name;
+
+	/** The system's identifier for the monitor. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	FString Id;
+
+	/** The top-left corner of the whole display. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	FIntPoint DisplayPosition = FIntPoint::ZeroValue;
+
+	/** The size of the whole display. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	FIntPoint DisplaySize = FIntPoint::ZeroValue;
+
+	/** The top-left corner of the work area: the display without the taskbar and docked bars. Place windows inside it. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	FIntPoint WorkAreaPosition = FIntPoint::ZeroValue;
+
+	/** The size of the work area. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	FIntPoint WorkAreaSize = FIntPoint::ZeroValue;
+
+	/** The DPI scale at the work area's centre (1 is 96 DPI). */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	float DpiScale = 1.0f;
+
+	/** True for the primary monitor. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	bool bPrimary = false;
+};
+
+/** The desktop windows can be placed on. */
+USTRUCT(BlueprintType, MinimalAPI)
+struct FPlayCheckDesktop
+{
+	GENERATED_BODY()
+
+	/** Every monitor. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	TArray<FPlayCheckMonitor> Monitors;
+
+	/** The index in Monitors of the monitor the editor's main window is on; INDEX_NONE when it can't be told. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck|Session")
+	int32 EditorMonitor = INDEX_NONE;
+};
+
+// Session control (PlayCheckSessionControl.h, private to this module): starting and stopping a play session with every
+// client's net mode, render mode and window set up, and placing client windows live. Starting, stopping and arranging need
+// the editor and refuse in -game, saying so.
+namespace UE::PlayCheck
+{
+	// Starts a Play In Editor session as Options describes, in the editor's own process. OnDone runs on the game thread
+	// once every expected client has a world, a viewport and a local controller and the warmup has passed, with the
+	// players; or with an error: a session already running or queued, invalid options, a timeout naming how many clients
+	// were ready, or a session that is not the one asked for -- a net mode or client count the game forced, or roles that
+	// don't match the requested net mode (the session is then ended first).
+	UE_API void StartSession(const FPlayCheckSessionOptions& Options, TFunction<void(const FPlayCheckSessionResult& Result, const FString& Error)> OnDone);
+
+	// Ends the running play session; OnDone runs once it has shut down, with an empty error, or with the reason it could not.
+	UE_API void StopSession(TFunction<void(const FString& Error)> OnDone);
+
+	// Every monitor's display rect, work area and DPI scale, and which one the editor is on. False with the reason in OutError
+	// in a process that has not started Slate (one with no UI).
+	UE_API bool DescribeDesktop(FPlayCheckDesktop& OutDesktop, FString& OutError);
+
+	// Moves, resizes, minimizes or restores client windows live. Every placement is checked first and nothing changes when
+	// any is refused: a player not playing, the dedicated server (no window), a client in a level editor viewport, docked
+	// or floating (its window belongs to the editor), or an invalid rect. False with the reason in OutError.
+	UE_API bool ArrangeWindows(TConstArrayView<FPlayCheckWindowPlacement> Placements, FString& OutError);
+}
+
+#undef UE_API

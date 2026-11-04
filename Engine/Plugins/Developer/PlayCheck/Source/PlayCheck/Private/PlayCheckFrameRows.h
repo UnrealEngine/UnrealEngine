@@ -1,0 +1,38 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Dom/JsonObject.h"
+#include "PlayCheckBurstManager.h"
+#include "PlayCheckInputRecord.h"
+
+// The camera sample the next step is measured from. The manifest carries it across rows that have no sample; the index
+// starts again after an mp4 frame without one, so a step is only ever between consecutive mp4 frames.
+struct FPlayCheckCameraStep
+{
+	FVector PreviousLocation = FVector::ZeroVector;
+	FRotator PreviousRotation = FRotator::ZeroRotator;
+	bool bHasPrevious = false;
+};
+
+// The per-frame fields manifest.json's frame_timings[] rows and a Realtime client's mp4_frames.jsonl lines share, so the
+// two keep one vocabulary: the same keys, units and absence forms.
+namespace UE::PlayCheck
+{
+	// A row's camera and subject keys, in the manifest's order and absence forms: camera_location_uu, camera_rotation_deg,
+	// camera_fov_deg, camera_step_distance_uu, camera_step_rotation_deg, subject_distance_uu, subject_bearing_deg and
+	// subject_id. A Camera writes its values, with the step from Step's sample when it has one, and becomes Step's sample;
+	// Camera null writes the absence forms and leaves Step as it is.
+	void WriteCameraRowFields(FJsonObject& Row, const FPlayCheckFrameCameraSample* Camera, FPlayCheckCameraStep& Step);
+
+	// mp4_frames.jsonl's text: one condensed JSON object per LF-terminated line, line k (from 0) describing Frames[k], with
+	// mp4_frame, mp4_time_seconds, mp4_duration_seconds, keyframe, engine_frame, wall_clock_time, world_elapsed_time,
+	// world_tick_counter, world_time_seconds, the frame_timings camera keys (steps between consecutive mp4 frames),
+	// input_held, input_events, input_unregistered and still (the clean filename of the still showing that engine frame,
+	// from StillByEngineFrame, or null), in the rows' units and absence forms. Record and InputFrames are both null (the
+	// three input keys are null on every line) or both set, InputFrames derived over the frames' own engine frames, one
+	// entry per frame; a frame with no engine frame carries null input keys either way.
+	FString MakeMp4FrameLines(TConstArrayView<FPlayCheckMp4Frame> Frames, const TMap<int64, FString>& StillByEngineFrame,
+		const FPlayCheckPlayerInputRecord* Record, const FPlayCheckInputFrames* InputFrames);
+}

@@ -1,0 +1,45 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class PlayCheckSceneTests : ModuleRules
+{
+	public PlayCheckSceneTests(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		IWYUSupport = IWYUSupport.Full;
+
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Core",
+				"CoreUObject",
+				"Engine",
+			}
+		);
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Json",
+				"JsonUtilities",
+				"ModularTestFramework",
+				"PlayCheckScene",
+			}
+		);
+
+		// The benchmark times ToolsetRegistry's JSON pipeline, the one tool results go through; the registry is Win64 only.
+		bool bWithRegistry = Target.Platform == UnrealTargetPlatform.Win64;
+		if (bWithRegistry)
+		{
+			PrivateDependencyModuleNames.Add("ToolsetRegistry");
+		}
+		PrivateDefinitions.Add("WITH_TOOLSET_REGISTRY_BENCH=" + (bWithRegistry ? "1" : "0"));
+
+		// The benchmark's T3D comparison uses the editor's copy-paste exporter.
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("UnrealEd");
+		}
+	}
+}

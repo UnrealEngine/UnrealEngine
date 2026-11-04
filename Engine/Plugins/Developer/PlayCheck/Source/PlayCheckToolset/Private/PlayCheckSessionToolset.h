@@ -1,0 +1,136 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
+#include "PlayCheckPlayers.h"
+#include "PlayCheckSessionTypes.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
+
+#include "PlayCheckSessionToolset.generated.h"
+
+/** Every live player of the play session, and the one a call without a player selector acts on. */
+USTRUCT()
+struct FPlayCheckPlayerList
+{
+	GENERATED_BODY()
+
+	/** Whether anything is playing. False with an empty list when Play In Editor is not running. */
+	UPROPERTY()
+	bool bHasPlayWorld = false;
+
+	/** Every live player, ascending by number: the dedicated server too, which has no viewport and can be neither filmed nor driven. */
+	UPROPERTY()
+	TArray<FPlayCheckPlayerInfo> Players;
+
+	/** The number of the player an empty selector picks, INDEX_NONE when nothing is playing. */
+	UPROPERTY()
+	int32 DefaultPlayer = INDEX_NONE;
+};
+
+class UAsyncFunctionResultVoid;
+
+/** What StartSession returns: the started session's players. */
+UCLASS(BlueprintType)
+class UPlayCheckSessionAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	bool SetValue(const FPlayCheckSessionResult& InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(FPlayCheckSessionResult(InValue), Value);
+	}
+
+	/** The started session. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FPlayCheckSessionResult Value;
+};
+
+/**
+ * Starts, stops and lays out Play In Editor sessions for PlayCheck, multiplayer included: net mode, client count, each
+ * client's window size (the on-screen size, which a bShowUI capture films; others film at its Resolution) and render
+ * mode (Light or Headless to save video memory). Lists
+ * players by their PIE window title number ("Client 2" is 2; 0 is the server or listen host), the number PlayCheck
+ * tools take; none means the first client (the host in a Listen Server session). Starting, stopping and arranging
+ * need the editor.
+ */
+UCLASS(MinimalAPI)
+class UPlayCheckSessionToolset : public UToolsetDefinition
+{
+	GENERATED_BODY()
+
+public:
+	/**
+	 * Reports every live player: its number, role, net mode, whether it has a viewport and the viewport's size
+	 * (the on-screen size a bShowUI capture films; while a capture holds a Resolution, that size), its render mode, its
+	 * window's position and whole size, its world and pawn, whether it has a local controller, and which player an empty selector picks. Starts and changes nothing.
+	 * @return Whether anything is playing, the players ascending by number, and the default player's number.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckPlayerList ListPlayers();
+
+	/**
+	 * Switches players' render modes live, so many clients can run without exhausting video memory. Full renders as
+	 * always. Light turns off Lumen and virtual-shadow-map caching for that client and caps its render width (1280 by
+	 * default), upscaled to the window: much cheaper and still filmable. Headless stops drawing the world but keeps
+	 * simulating, animating and taking input like a rendered client; it cannot be filmed until switched back. Every
+	 * setting is handed back when play ends; ListPlayers reports each player's mode.
+	 * @param Mode Full, Light or Headless.
+	 * @param Players Player numbers as ListPlayers reports them; empty is the first client. Every one is checked before any switches; the dedicated server has no viewport and is refused.
+	 * @return True once every named player is switched.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	static bool SetRenderMode(EPlayCheckRenderMode Mode, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>());
+
+	/**
+	 * Starts a Play In Editor session in one call, every client set up before its first frame (editor only): the net mode
+	 * (PlayAsClient: a dedicated server and NumClients clients; ListenServer: a playing host and NumClients - 1 clients;
+	 * Standalone: NumClients unconnected instances), the client count, and per client its render mode and window rect, whose
+	 * Width and Height are the viewport's on-screen size (DescribeDesktop gives the monitors). A capture films that size only
+	 * with bShowUI on; otherwise it films at its Resolution setting (1920x1080 by default) whatever the window's size. Clients
+	 * without a setup render Full with the engine's placement. Completes once every client has a
+	 * world, a viewport and a local controller and WarmupSeconds have passed; a project may need its own readiness wait after
+	 * that (a pawn spawned). Fails once TimeoutSeconds have passed, warmup included. Refused while a play session runs or is
+	 * queued. When the game forces another net mode or client count, the session is ended at once and the call fails naming
+	 * both. The user's own play settings are untouched, and saved window positions are put back when the session ends.
+	 * @param Options The client count, net mode, per-client setups, warmup and timeout.
+	 * @return The players as ListPlayers reports them, and the numbers of setups not fully applied (no such client, or a rect for a client in a level editor viewport).
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	static UPlayCheckSessionAsyncResult* StartSession(const FPlayCheckSessionOptions& Options);
+
+	/**
+	 * Ends whatever Play In Editor session is running, whoever started it, and completes once it has shut down (editor only). A
+	 * session requested but not started yet is cancelled at once, failing the StartSession waiting on it. Refused when nothing is
+	 * running or requested.
+	 * @return Completes with no value once the session has shut down.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	static UAsyncFunctionResultVoid* StopSession();
+
+	/**
+	 * Reports the desktop: every monitor's display rect, work area (place windows inside it) and DPI scale, which is the
+	 * primary, and which one the editor is on. There are no canned layouts: choose rects from this and pass them to
+	 * StartSession or ArrangeWindows. Starts and changes nothing; refused in a process with no UI.
+	 * @return The monitors and the editor's monitor index.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "PlayCheck")
+	static FPlayCheckDesktop DescribeDesktop();
+
+	/**
+	 * Moves, resizes, minimizes or restores client windows of the running Play In Editor session live (editor only); resizing
+	 * changes the on-screen size a bShowUI capture films at (other captures film at their Resolution), and a minimized client
+	 * keeps running and draws nothing. A resize during a capture holding a Resolution takes its final shape once the capture
+	 * ends. Windows are never closed
+	 * (closing one ends the whole session). Every placement is checked before any window
+	 * changes: the dedicated server has no window, and a client in a level editor viewport, docked or in a floating editor window,
+	 * is refused because its window belongs to the editor. The saved Play position of every window it changes is put back once
+	 * the session ends.
+	 * @param Windows One placement per player: the window-title number, an optional Rect (desktop pixels; Width and Height are the viewport's on-screen size), bMinimize or bRestore.
+	 * @return Every live player as ListPlayers reports it after the change.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	static FPlayCheckPlayerList ArrangeWindows(const TArray<FPlayCheckWindowPlacement>& Windows);
+};
