@@ -2430,6 +2430,11 @@ TArray<UEdGraph*> UUAFRigVMAssetEditorData::GetAllEdGraphs() const
 
 UUAFRigVMAssetEntry* UUAFRigVMAssetLibrary::FindEntry(UUAFRigVMAsset* InAsset, FName InName)
 {
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::FindEntry: Invalid asset supplied."));
+		return nullptr;
+	}
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->FindEntry(InName);
 }
 
@@ -2697,6 +2702,11 @@ void UUAFRigVMAssetEditorData::ReorderVariable(UAnimNextVariableEntry* VariableE
 
 bool UUAFRigVMAssetLibrary::RemoveEntry(UUAFRigVMAsset* InAsset, UUAFRigVMAssetEntry* InEntry,  bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::RemoveEntry: Invalid asset supplied."));
+		return false;
+	}
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->RemoveEntry(InEntry, bSetupUndoRedo, bPrintPythonCommand);
 }
 
@@ -2763,6 +2773,11 @@ bool UUAFRigVMAssetEditorData::RemoveEntry(UUAFRigVMAssetEntry* InEntry, bool bS
 
 bool UUAFRigVMAssetLibrary::RemoveEntries(UUAFRigVMAsset* InAsset, const TArray<UUAFRigVMAssetEntry*>& InEntries,  bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::RemoveEntries: Invalid asset supplied."));
+		return false;
+	}
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->RemoveEntries(InEntries, bSetupUndoRedo, bPrintPythonCommand);
 }
 
@@ -2805,6 +2820,11 @@ bool UUAFRigVMAssetEditorData::RemoveEntries(TConstArrayView<UUAFRigVMAssetEntry
 
 bool UUAFRigVMAssetLibrary::RemoveAllEntries(UUAFRigVMAsset* InAsset, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::RemoveAllEntries: Invalid asset supplied."));
+		return false;
+	}
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->RemoveAllEntries(bSetupUndoRedo, bPrintPythonCommand);
 }
 
@@ -3156,6 +3176,11 @@ bool UUAFRigVMAssetEditorData::RemoveEdGraph(URigVMGraph* InModel)
 UAnimNextVariableEntry* UUAFRigVMAssetLibrary::AddVariable(UUAFRigVMAsset* InAsset, FName InName, EPropertyBagPropertyType InValueType,
 	EPropertyBagContainerType InContainerType, const UObject* InValueTypeObject, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand, EUAFVariableScope InScope)
 {
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::AddVariable: Invalid asset supplied."));
+		return nullptr;
+	}
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddVariable(InName, FAnimNextParamType(InValueType, InContainerType, InValueTypeObject), InDefaultValue, bSetupUndoRedo, bPrintPythonCommand, InScope);
 }
 
@@ -3273,6 +3298,11 @@ UAnimNextVariableEntry* UUAFRigVMAssetEditorData::AddVariable(FName InName, FAni
 
 UAnimNextEventGraphEntry* UUAFRigVMAssetLibrary::AddEventGraph(UUAFRigVMAsset* InAsset, FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::AddEventGraph: Invalid asset supplied."));
+		return nullptr;
+	}
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddEventGraph(InName, InEventStruct, bSetupUndoRedo, bPrintPythonCommand);
 }
 
@@ -3368,6 +3398,11 @@ UAnimNextEventGraphEntry* UUAFRigVMAssetEditorData::AddEventGraph(FName InName, 
 
 UUAFSharedVariablesEntry* UUAFRigVMAssetLibrary::AddSharedVariables(UUAFRigVMAsset* InAsset, UUAFSharedVariables* InSharedVariables, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::AddSharedVariables: Invalid asset supplied."));
+		return nullptr;
+	}
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddSharedVariables(InSharedVariables, bSetupUndoRedo, bPrintPythonCommand);
 }
 
@@ -3442,6 +3477,11 @@ UUAFSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariables(const UUA
 
 UUAFSharedVariablesEntry* UUAFRigVMAssetLibrary::AddSharedVariablesStruct(UUAFRigVMAsset* InAsset, UScriptStruct* InStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::AddSharedVariablesStruct: Invalid asset supplied."));
+		return nullptr;
+	}
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddSharedVariablesStruct(InStruct, bSetupUndoRedo, bPrintPythonCommand);
 }
 
@@ -3572,27 +3612,52 @@ UUAFSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariablesRigVMAsset
 
 URigVMLibraryNode* UUAFRigVMAssetLibrary::AddFunction(UUAFRigVMAsset* InAsset, FName InFunctionName, bool bInMutable, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::AddFunction: Invalid asset supplied."));
+		return nullptr;
+	}
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddFunction(InFunctionName, bInMutable, bSetupUndoRedo, bPrintPythonCommand);
 }
 
 bool UUAFRigVMAssetLibrary::AddCategory(UUAFRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::AddCategory: Invalid asset supplied."));
+		return false;
+	}
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddCategory(CategoryName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
 bool UUAFRigVMAssetLibrary::RenameCategory(UUAFRigVMAsset* InAsset, const FString& CategoryName, const FString& NewCategoryName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::RenameCategory: Invalid asset supplied."));
+		return false;
+	}
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->RenameCategory(CategoryName, NewCategoryName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
 bool UUAFRigVMAssetLibrary::RemoveCategory(UUAFRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo,
 	bool bPrintPythonCommand)
 {
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::RemoveCategory: Invalid asset supplied."));
+		return false;
+	}
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->RemoveCategory(CategoryName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
 bool UUAFRigVMAssetLibrary::RenameVariable(UUAFRigVMAsset* InAsset, FName InVariableName, FName InNewName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	if (InAsset == nullptr)
+	{
+		UUAFRigVMAssetEditorData::ReportError(TEXT("UUAFRigVMAssetLibrary::RenameVariable: Invalid asset supplied."));
+		return false;
+	}
 	UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset);
 	if (UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(EditorData->FindEntry(InVariableName)))
 	{
