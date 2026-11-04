@@ -9,6 +9,9 @@
   the network):
     Patch          git am the Tint patches onto a clean chromium/8059 checkout in -DawnRoot
     Configure      CMake/Ninja configure of the native build (out/win-rel): D3D12 only, monolithic shared library, Tint cmd
+    PatchDeps      git am the dependency patches (Build/ThirdPartySource/dawn-spirv-tools-*.patch) inside the fetched
+                   third_party/spirv-tools/src. After every Configure: its dependency fetch checks each dependency out at
+                   its DEPS revision, which undoes them (Build refuses a checkout without them)
     Build          build webgpu_dawn, tint_cmd_tint_cmd (and the HelloTriangle sample)
     ConfigureWasm  emcmake configure of the wasm build (out/wasm) with -Emsdk
     BuildWasm      build the emdawnwebgpu package
@@ -20,7 +23,7 @@
   2026-10-31).
 
   tint-sm5.exe (the desktop tier's Tint, patch 3's --allow-non-uniform-subgroups), reproducibly:
-    -Stage Patch; -Stage Configure; -Stage Build -Targets tint_cmd_tint_cmd; -Stage Stage -TintName tint-sm5.exe -TintOnly
+    -Stage Patch; -Stage Configure; -Stage PatchDeps; -Stage Build -Targets tint_cmd_tint_cmd; -Stage Stage -TintName tint-sm5.exe -TintOnly
   Both compilers get prefix maps (MSVC /d1trimfile, clang -ffile-prefix-map): no machine path in the binaries' __FILE__.
 
   Status: recipe only. Not run yet (it needs Dawn's sources, CMake and Ninja).
@@ -30,7 +33,7 @@
   powershell -File Engine/Platforms/Wasm/Build/BuildDawn.ps1 -Stage Patch -DawnRoot <Dawn checkout>
 #>
 param(
-    [ValidateSet('Patch', 'Configure', 'Build', 'ConfigureWasm', 'BuildWasm', 'Stage')][string]$Stage = 'Build',
+    [ValidateSet('Patch', 'Configure', 'PatchDeps', 'Build', 'ConfigureWasm', 'BuildWasm', 'Stage')][string]$Stage = 'Build',
     [Parameter(Mandatory = $true)][string]$DawnRoot,
     [string]$Emsdk = $env:WASM_EMSDK_ROOT,
     [string]$MsvcRoot = $(if ($env:UE_SDKS_ROOT) { Join-Path $env:UE_SDKS_ROOT 'HostWin64\Win64\VS2026\14.50.35739' } else { '' }),
@@ -41,6 +44,8 @@ param(
     [int]$Jobs = 24,
     [string[]]$Targets = @('webgpu_dawn', 'tint_cmd_tint_cmd', 'HelloTriangle'),
     [string]$DawnBase = '42d0e90fe355',
+    # UE 5.9: the SPIRV-Tools revision chromium/8059's DEPS pins; PatchDeps applies the dawn-spirv-tools patches onto it
+    [string]$SpirvToolsBase = 'd6f63db7031c',
     # UE 5.9: the kit name the built tint.exe is staged as. With all three patches applied (Patch) the build is the
     # desktop tier's Tint: -Stage Stage -TintName tint-sm5.exe -TintOnly. With patches 1-2 only it is the kit's tint.exe
     [ValidateSet('tint.exe', 'tint-sm5.exe')][string]$TintName = 'tint.exe',
@@ -92,6 +97,21 @@ function Invoke-Checked([string]$Exe, [string[]]$ArgList) {
     if ($LASTEXITCODE -ne 0) { throw "failed ($LASTEXITCODE): $Exe $($ArgList -join ' ')" }
 }
 
+# UE 5.9: the SPIRV-Tools patches, and a check that the fetched checkout carries them ($SpirvToolsBase plus exactly those commits)
+function Get-SpirvToolsPatches {
+    return @(Get-ChildItem (Join-Path $PSScriptRoot 'ThirdPartySource') -Filter 'dawn-spirv-tools-*.patch' | Sort-Object Name)
+}
+
+function Assert-SpirvToolsPatched([string]$When) {
+    $patches = Get-SpirvToolsPatches
+    if ($patches.Count -eq 0) { return }
+    $src = Join-Path $DawnRoot 'third_party\spirv-tools\src'
+    $count = & git -C $src rev-list --count "$SpirvToolsBase..HEAD"
+    if ($LASTEXITCODE -ne 0 -or [int]$count -ne $patches.Count) {
+        throw "SPIRV-Tools in $src does not carry the $($patches.Count) dawn-spirv-tools patch(es) $When; run -Stage PatchDeps after Configure (Configure's dependency fetch undoes them)"
+    }
+}
+
 switch ($Stage) {
     'Patch' {
         $head = (& git -C $DawnRoot rev-parse HEAD).Trim()
@@ -115,9 +135,21 @@ switch ($Stage) {
             # deeply nested shaders (RenderSkyAtmosphereEditorHudPS/0: 418 selection merges, 0xC00000FD)
             '-DCMAKE_EXE_LINKER_FLAGS_INIT=/STACK:8388608')
     }
+    'PatchDeps' {
+        # UE 5.9: after Configure, whose dependency fetch (tools/fetch_dawn_dependencies.py) checks every dependency out at
+        # its DEPS revision and so undoes these
+        $src = Join-Path $DawnRoot 'third_party\spirv-tools\src'
+        $head = (& git -C $src rev-parse HEAD).Trim()
+        if (-not $head.StartsWith($SpirvToolsBase)) { throw "SPIRV-Tools checkout $src is at $head, expected $SpirvToolsBase (run Configure first)" }
+        $patches = Get-SpirvToolsPatches
+        if ($patches.Count -gt 0) { Invoke-Checked 'git' (@('-C', $src, 'am') + ($patches | ForEach-Object { $_.FullName })) }
+    }
     'Build' {
         Set-MsvcEnv
+        Assert-SpirvToolsPatched 'before the build'
         Invoke-Checked $CMake (@('--build', $Native, '-j', "$Jobs", '--target') + $Targets)
+        # A CMake re-run inside the build (a CMake file changed) fetches the dependencies again
+        Assert-SpirvToolsPatched 'after the build (CMake re-ran and fetched the dependencies: run PatchDeps, then Build again)'
     }
     'ConfigureWasm' {
         Set-EmsdkEnv

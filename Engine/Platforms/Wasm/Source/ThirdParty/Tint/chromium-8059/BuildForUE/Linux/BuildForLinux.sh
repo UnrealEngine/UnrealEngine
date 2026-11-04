@@ -2,7 +2,8 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 # Builds the shader format's Tint for Linux x86_64, the recipe Build/BuildDawn.ps1 uses for Win64 and BuildForMac.sh for Mac:
-#   tint     = Dawn chromium/8059 (42d0e90fe355) + Build/ThirdPartySource/dawn-tint-0001, 0002
+#   tint     = Dawn chromium/8059 (42d0e90fe355) + Build/ThirdPartySource/dawn-tint-0001, 0002, 0004-0014,
+#              with dawn-spirv-tools-0001 on third_party/spirv-tools/src
 #   tint-sm5 = the same + dawn-tint-0003 (--allow-non-uniform-subgroups, the desktop tier's Tint)
 # Output: bin/Linux/x86_64/Release/{tint,tint-sm5}. The Dawn checkout goes to src/ and is not checked in.
 # Release, no debug info, stripped. Dynamically linked against glibc 2.28 and libstdc++ 6.0.25 (Rocky/Alma Linux 8, the
@@ -50,6 +51,15 @@ if ! git -C "${SRC}" merge-base --is-ancestor ${DAWN_BASE} HEAD; then
 fi
 PATCH_COUNT() { git -C "${SRC}" rev-list --count ${DAWN_BASE}..HEAD; }
 GIT_AM=(git -C "${SRC}" -c user.name=ue-build -c user.email=ue-build@localhost am -q)
+SPVT=${SRC}/third_party/spirv-tools/src
+SPVT_PATCH="opt: DefUseManager builds its user entries on first use"
+
+# Fetch the dependencies here rather than at configure (DAWN_FETCH_DEPENDENCIES=ON checks out the DEPS revision of any
+# dependency whose HEAD differs, which would revert the spirv-tools patch), then patch spirv-tools
+python3 "${SRC}/tools/fetch_dawn_dependencies.py" --directory "${SRC}"
+if [ "$(git -C "${SPVT}" log -1 --format=%s)" != "${SPVT_PATCH}" ]; then
+	git -C "${SPVT}" -c user.name=ue-build -c user.email=ue-build@localhost am -q "${PATCHES}"/dawn-spirv-tools-0001-*.patch
+fi
 
 # BuildDawn.ps1's Configure flags, Tint only; the prefix map keeps machine paths out of __FILE__ (Tint's ICE messages quote it)
 MAP="-ffile-prefix-map=${SRC}/="
@@ -58,30 +68,32 @@ configure_tint() {
 		-DCMAKE_C_COMPILER="${CC}" -DCMAKE_CXX_COMPILER="${CXX}" \
 		-DCMAKE_C_FLAGS_INIT="${MAP} ${TOOLCHAIN_FLAGS}" -DCMAKE_CXX_FLAGS_INIT="${MAP} ${TOOLCHAIN_FLAGS}" \
 		-DCMAKE_EXE_LINKER_FLAGS_INIT="${TOOLCHAIN_FLAGS} ${LINK_FLAGS}" \
-		-DDAWN_FETCH_DEPENDENCIES=ON -DDAWN_BUILD_PROTOBUF=OFF \
+		-DDAWN_FETCH_DEPENDENCIES=OFF -DDAWN_BUILD_PROTOBUF=OFF \
 		-DDAWN_ENABLE_VULKAN=OFF -DDAWN_ENABLE_OPENGLES=OFF -DDAWN_ENABLE_DESKTOP_GL=OFF -DDAWN_ENABLE_NULL=ON \
 		-DDAWN_USE_X11=OFF -DDAWN_USE_WAYLAND=OFF -DDAWN_USE_GLFW=OFF \
 		-DTINT_BUILD_SPV_READER=ON -DTINT_BUILD_WGSL_WRITER=ON -DTINT_BUILD_CMD_TOOLS=ON \
 		-DDAWN_BUILD_SAMPLES=OFF -DTINT_BUILD_TESTS=OFF -DDAWN_BUILD_TESTS=OFF
 }
 build_tint() {
+	[ "$(git -C "${SPVT}" log -1 --format=%s)" = "${SPVT_PATCH}" ] || { echo "${SPVT} lost dawn-spirv-tools-0001"; exit 1; }
 	cmake --build "${BUILD}" -j "${JOBS}" --target tint_cmd_tint_cmd
+	[ "$(git -C "${SPVT}" log -1 --format=%s)" = "${SPVT_PATCH}" ] || { echo "${SPVT} lost dawn-spirv-tools-0001"; exit 1; }
 }
 
 mkdir -p "${BIN}"
 
-# tint: patches 1-2
+# tint: patches 1-2, 4-14
 if [ "$(PATCH_COUNT)" = "0" ]; then
-	"${GIT_AM[@]}" "${PATCHES}"/dawn-tint-0001-*.patch "${PATCHES}"/dawn-tint-0002-*.patch
+	"${GIT_AM[@]}" "${PATCHES}"/dawn-tint-0001-*.patch "${PATCHES}"/dawn-tint-0002-*.patch "${PATCHES}"/dawn-tint-00{04,05,06,07,08,09,10,11,12,13,14}-*.patch
 fi
-if [ "$(PATCH_COUNT)" != "2" ]; then
-	echo "${SRC} has $(PATCH_COUNT) commits over ${DAWN_BASE}; tint needs exactly patches 0001-0002 (remove src/ to start over)"; exit 1
+if [ "$(PATCH_COUNT)" != "13" ]; then
+	echo "${SRC} has $(PATCH_COUNT) commits over ${DAWN_BASE}; tint needs exactly patches 0001-0002 and 0004-0014 (remove src/ to start over)"; exit 1
 fi
 configure_tint
 build_tint
 cp "${BUILD}/tint" "${BIN}/tint"
 
-# tint-sm5: + patch 3 (the build writes tint again)
+# tint-sm5: + patch 3, which touches only the tint command's options and applies on top of 4-14 (the build writes tint again)
 "${GIT_AM[@]}" "${PATCHES}"/dawn-tint-0003-*.patch
 build_tint
 cp "${BUILD}/tint" "${BIN}/tint-sm5"
