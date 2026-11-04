@@ -19,8 +19,7 @@
 		{
 			"Name": "InputToolset",
 			"Type": "Runtime",
-			"LoadingPhase": "PostEngineInit",
-			"TargetConfigurationDenyList": [ "Shipping" ]
+			"LoadingPhase": "PostEngineInit"
 		}
 	],
 	"Plugins": [
