@@ -71,7 +71,7 @@ public:
 private:
 	NIAGARA_API void RefreshSourceParameters(UWorld* World, const TArray<TPair<FName, float>>& ScalarParameters, const TArray<TPair<FName, FLinearColor>>& VectorParameters);
 	NIAGARA_API bool EnsureNotBoundToMaterialParameterCollection(FName InVariableName, FString CallingFunction) const;
-	
+
 	void InitDelegates(UNiagaraParameterCollection* ParentCollection);
 	void ResetDelegates(UNiagaraParameterCollection* ParentCollection);
 
