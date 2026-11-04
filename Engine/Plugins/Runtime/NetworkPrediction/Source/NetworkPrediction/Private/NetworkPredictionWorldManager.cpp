@@ -858,3 +858,13 @@ ENetworkPredictionTickingPolicy UNetworkPredictionWorldManager::PreferredDefault
 	return Settings.PreferredTickingPolicy;
 }
 
+TMap<FString, int32> UNetworkPredictionWorldManager::GetActiveSimulationCounts() const
+{
+	TMap<FString, int32> Counts;
+	Services.ForEachDataStore([&Counts](const TCHAR* ModelDefName, int32 NumActiveInstances)
+	{
+		Counts.FindOrAdd(ModelDefName ? ModelDefName : TEXT("unnamed ModelDef")) += NumActiveInstances;
+	});
+	return Counts;
+}
+

@@ -123,6 +123,15 @@ struct TStableInstanceMap
 		return Data[idx].Get();
 	}
 
+	template<typename FuncType>
+	void ForEach(FuncType&& Func) const
+	{
+		for (const TUniqueObj<T>& Item : Data)
+		{
+			Func(Item.Get());
+		}
+	}
+
 private:
 
 	struct FIndex { int32 idx=INDEX_NONE; }; // just to default to INDEX_NONE for new entries

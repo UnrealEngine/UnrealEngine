@@ -109,6 +109,11 @@ public:
 	UFUNCTION(meta = (PythonCallable), Category = "Network Prediction")
 	ENetworkPredictionTickPhaseMode GetTickPhaseMode() const { return ResolvedTickPhaseMode; }
 
+	// Number of simulations with at least one active service in this world, keyed by ModelDef name.
+	// A ModelDef whose simulations have all unregistered reports 0; ModelDefs this world never used are absent.
+	UFUNCTION(meta = (PythonCallable), Category = "Network Prediction")
+	UE_API TMap<FString, int32> GetActiveSimulationCounts() const;
+
 	// Phase tick functions, for systems that want to order themselves against a specific phase.
 	// Null unless the phase is actually registered with the tick graph, which only happens in
 	// ENetworkPredictionTickPhaseMode::PhasedTickFunctions

@@ -2,9 +2,15 @@
 
 #include "NetPredictionTestDriver.h"
 #include "NetPredictionTestWorld.h"
+#include "NetworkPredictionCVars.h"
 #include "NetworkPredictionDriver.h"
 #include "NetworkPredictionSerialization.h"
 #include "NetworkPredictionProxy.h"
+#include "NetworkPredictionWorldManager.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/ScopeLock.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -234,5 +240,98 @@ TEST_CASE("NetworkPrediction, one autonomous proxy object updates sim state on c
 	}
 
 }
+
+static void TickUntilSettled(FSingleSimulatedObjectWorld& TestWorld)
+{
+	for (int32 i = 0; i < 10; ++i)
+	{
+		TestWorld.TickServer();
+		TestWorld.TickClient();
+	}
+}
+
+#if !NETSIM_CONST_CVARS
+class FCapturedLog : public FOutputDevice
+{
+public:
+	FCapturedLog()
+	{
+		GLog->AddOutputDevice(this);
+	}
+
+	virtual ~FCapturedLog() override
+	{
+		GLog->RemoveOutputDevice(this);
+	}
+
+	virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
+	{
+		FScopeLock Lock(&LinesLock);
+		Lines.Emplace(Message);
+	}
+
+	virtual bool CanBeUsedOnMultipleThreads() const override
+	{
+		return true;
+	}
+
+	bool Contains(const TCHAR* Text) const
+	{
+		GLog->Flush();
+		FScopeLock Lock(&LinesLock);
+		return Lines.ContainsByPredicate([Text](const FString& Line) { return Line.Contains(Text); });
+	}
+
+private:
+	mutable FCriticalSection LinesLock;
+	TArray<FString> Lines;
+};
+#endif // !NETSIM_CONST_CVARS
+
+TEST_CASE("NetworkPrediction, world manager counts active simulations per ModelDef")
+{
+	const bool bDefaultEnableTimeDilation = NetworkPredictionCVars::EnableTimeDilation->GetBool();
+	NetworkPredictionCVars::EnableTimeDilation->Set(false);
+	ON_SCOPE_EXIT { NetworkPredictionCVars::EnableTimeDilation->Set(bDefaultEnableTimeDilation); };
+
+	FSingleSimulatedObjectWorld TestWorld(ENetRole::ROLE_AutonomousProxy, GENERATE_NP_TICK_PHASE_MODE());
+	TickUntilSettled(TestWorld);
+
+	CHECK(TestWorld.ServerWorld.WorldManager->GetActiveSimulationCounts().FindRef(TEXT("TestModelDef")) == 1);
+	CHECK(TestWorld.ClientWorld.WorldManager->GetActiveSimulationCounts().FindRef(TEXT("TestModelDef")) == 1);
+
+	TestWorld.SimObject.ClientObject.Proxy.EndPlay();
+	const TMap<FString, int32> ClientCounts = TestWorld.ClientWorld.WorldManager->GetActiveSimulationCounts();
+	REQUIRE(ClientCounts.Contains(TEXT("TestModelDef")));
+	CHECK(ClientCounts[TEXT("TestModelDef")] == 0);
+	CHECK(TestWorld.ServerWorld.WorldManager->GetActiveSimulationCounts().FindRef(TEXT("TestModelDef")) == 1);
+}
+
+// np.ForceReconcile is compiled to a constant in Shipping and Test builds.
+#if !NETSIM_CONST_CVARS
+TEST_CASE("NetworkPrediction, np.ForceReconcile is consumed only by a client simulation")
+{
+	const bool bDefaultEnableTimeDilation = NetworkPredictionCVars::EnableTimeDilation->GetBool();
+	NetworkPredictionCVars::EnableTimeDilation->Set(false);
+	ON_SCOPE_EXIT { NetworkPredictionCVars::EnableTimeDilation->Set(bDefaultEnableTimeDilation); };
+
+	IConsoleVariable* ForceReconcile = IConsoleManager::Get().FindConsoleVariable(TEXT("np.ForceReconcile"));
+	REQUIRE(ForceReconcile != nullptr);
+	ON_SCOPE_EXIT { ForceReconcile->Set(0, ECVF_SetByConsole); };
+
+	FSingleSimulatedObjectWorld TestWorld(ENetRole::ROLE_AutonomousProxy, GENERATE_NP_TICK_PHASE_MODE());
+	TickUntilSettled(TestWorld);
+
+	FCapturedLog CapturedLog;
+	ForceReconcile->Set(1, ECVF_SetByConsole);
+	TestWorld.TickServer();
+	CHECK(ForceReconcile->GetInt() == 1);
+	CHECK_FALSE(CapturedLog.Contains(TEXT("np.ForceReconcile consumed")));
+
+	TestWorld.TickClient();
+	CHECK(ForceReconcile->GetInt() == 0);
+	CHECK(CapturedLog.Contains(TEXT("np.ForceReconcile consumed by TestModelDef")));
+}
+#endif // !NETSIM_CONST_CVARS
 
 }
