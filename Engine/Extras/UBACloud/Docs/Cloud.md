@@ -5,8 +5,8 @@ server (or in GCP or Azure). You give it a cloud identity once; builds then star
 and every helper is gone when the build ends.
 
 Status in UE 5.9: AWS, GCP and Azure providers and a loopback provider (for testing). Checked end to end against local
-API fakes and the loopback provider; not yet run against a real cloud account. The first real run is the sandbox smoke
-(`_UE59/tools/uba-cloud/sandbox_smoke.py`, steps in `_UE59/Docs/Validation/uba/daniel-smoke-steps.md`).
+API fakes and the loopback provider; not yet run against a real cloud account. The first real run is a sandbox smoke run in a new
+account (the uba-cloud skill, "The first run in a new account").
 
 ## How it works
 
@@ -167,7 +167,7 @@ writes) from your ini, or builds keep asking for helpers from a launch template 
 ## 8. Testing without a cloud
 
 - Loopback provider: `-UBACloudProvider=Loopback -UBACloudLoopbackHelpers=2` runs helpers as local agents.
-- API fake: `_UE59/tools/uba-cloud/fake_ec2.py` (and `fake_gce.py`, `fake_arm.py`): `-Endpoint=http://127.0.0.1:<port>/`
+- API fakes (a local server that answers the provider's API; not shipped with the engine): `-Endpoint=http://127.0.0.1:<port>/`
   on `-Mode=UbaCloud` verbs, `-UBACloudEndpoint=http://127.0.0.1:<port>/` on builds (loopback addresses only), on every
   call (an `Endpoint=` written by `-WriteConfig=` is read only from an ini UBT reads), plus `-EgressIp=` on setup. Put
   clearly fake test credentials in the environment of the UBT call only (for example `AWS_ACCESS_KEY_ID`,
@@ -179,9 +179,9 @@ writes) from your ini, or builds keep asking for helpers from a launch template 
   `-UBACloudMaxHelpers=`, `-UBACloudMaxSessionMinutes=`, `-UBACloudCoresPerHelper=`, `-UBACloudInstanceTypes=` (AWS),
   `-UBACloudMachineType=` (GCP), `-UBACloudVmSizes=` (Azure), `-UBACloudEndpoint=` (loopback API fakes only). Never a
   credential.
-- The sandbox smoke: `_UE59/tools/uba-cloud/sandbox_smoke.py <aws|gcp|azure> --install <id> ... --yes` runs status, setup
+- A sandbox smoke run in a new account: status, setup
   (with the bake), a forced-remote build of a small target with one 8-vCPU helper, status, doctor, teardown and a log scan
-  for secrets; `--fake` runs the same against the fakes.
+  for secrets. The same steps run against the API fakes.
 
 ## 9. GCP
 
@@ -215,7 +215,7 @@ GCP works the same way: SPOT VMs from your own helper image, in one zone of your
   its `startup-script`.
 - **Status, doctor and teardown** work as for AWS, with `-Provider=Gcp -GcpProject=... -Zone=...`. Teardown removes the
   helpers, the firewall rule and the install's images.
-- **Testing.** `_UE59/tools/uba-cloud/fake_gce.py` with `-UBACloudProvider=Gcp -UBACloudEndpoint=http://127.0.0.1:<port>/`
+- **Testing.** A Compute Engine API fake with `-UBACloudProvider=Gcp -UBACloudEndpoint=http://127.0.0.1:<port>/`
   (loopback endpoints only).
 
 ## 10. Azure
@@ -290,7 +290,7 @@ Azure works the same way: Spot VMs from your own helper image, in one resource g
   - Teardown removes the helpers and their schedules, then the NICs, IPs, network and NSG, a bake's leftover storage
     account, then the images (`-KeepImages` keeps them). It leaves the empty group (and its budget), because deleting
     the group would delete the role assignment scoped to it.
-- **Testing.** `_UE59/tools/uba-cloud/fake_arm.py` (Resource Manager and the Entra ID token endpoint, stdlib) with
+- **Testing.** An API fake of Resource Manager and the Entra ID token endpoint with
   `-UBACloudProvider=Azure -UBACloudEndpoint=http://127.0.0.1:<port>/` (loopback endpoints only; with an endpoint set,
   UBT never asks the Azure CLI or the keychain, so no real credential reaches a test).
 
