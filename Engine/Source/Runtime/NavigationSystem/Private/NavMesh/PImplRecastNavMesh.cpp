@@ -35,6 +35,23 @@ static_assert(std::is_same_v<FVector::FReal, dtReal>, "FReal and dtReal must be 
 static_assert(std::is_same_v<FVector::FReal, rcReal>, "FReal and rcReal must be the same type!");
 static_assert(std::is_same_v<FVector::FReal, duReal>, "FReal and duReal must be the same type!");
 
+DECLARE_CYCLE_STAT(TEXT("Raycast straightening"), STAT_Navigation_RaycastStraightening, STATGROUP_Navigation);
+
+namespace UE::Navigation::Private
+{
+	/** Holds the sine of the smallest turn that counts as a bend; crossing points on a straight run, and a reversal, fall below it. */
+	constexpr FVector::FReal MinBendSine = 0.001;
+
+	/** Holds how far past a bend's next point its raycast aims, in UU, so the ray ends inside a polygon instead of on a vertex. */
+	constexpr FVector::FReal RayOvershootUU = 1.;
+
+	/** Holds how far, in UU, the end point of a pull over the straightened corridor may sit from the first pull's end point. */
+	constexpr FVector::FReal PulledEndToleranceUU = 1.;
+
+	/** Holds the number of coordinates of one Detour vertex (x, y, z). */
+	constexpr int32 NumCoordinatesPerVertex = 3;
+}
+
 /// Helper for accessing navigation query from different threads
 #define INITIALIZE_NAVQUERY_SIMPLE(NavQueryVariable, NumNodes)	\
 	dtNavMeshQuery NavQueryVariable##Private;	\
@@ -1553,6 +1570,254 @@ FVector::FReal FPImplRecastNavMesh::CalcSegmentCostOnPoly(NavNodeRef PolyID, con
 	return AreaTravelCost * (EndLoc - StartLoc).Size();
 }
 
+FVector::FReal FPImplRecastNavMesh::CalcSegmentCostAlongPolys(const TConstArrayView<NavNodeRef> Polys, const dtQueryFilter* Filter
+	, const FVector& RecastStart, const FVector& RecastEnd, TArray<FVector::FReal>* const OutCostPerPoly) const
+{
+	if (OutCostPerPoly != nullptr)
+	{
+		OutCostPerPoly->Reset(Polys.Num());
+	}
+
+	auto GetTileAndPoly = [this](const NavNodeRef Ref, const dtMeshTile*& OutTile, const dtPoly*& OutPoly)
+	{
+		OutTile = nullptr;
+		OutPoly = nullptr;
+		return Ref != INVALID_NAVNODEREF && dtStatusSucceed(DetourNavMesh->getTileAndPolyByRef(Ref, &OutTile, &OutPoly));
+	};
+
+	using UE::Navigation::Private::NumCoordinatesPerVertex;
+	FVector::FReal TotalCost = 0.;
+	FVector::FReal Vertices[DT_VERTS_PER_POLYGON * NumCoordinatesPerVertex];
+	for (int32 Index = 0; Index < Polys.Num(); ++Index)
+	{
+		const dtMeshTile* Tile = nullptr;
+		const dtPoly* Poly = nullptr;
+		FVector::FReal PolyCost = 0.;
+		if (GetTileAndPoly(Polys[Index], Tile, Poly) && Poly->getType() == DT_POLYTYPE_GROUND)
+		{
+			for (int32 VertexIndex = 0; VertexIndex < Poly->vertCount; ++VertexIndex)
+			{
+				Tile->verts[Poly->verts[VertexIndex]].toWorld(Tile->header->bmin, &Vertices[VertexIndex * NumCoordinatesPerVertex]);
+			}
+
+			FVector::FReal EntryTime = 0.;
+			FVector::FReal ExitTime = 1.;
+			int32 EntryEdge = INDEX_NONE;
+			int32 ExitEdge = INDEX_NONE;
+			// A polygon the segment only touches at a vertex is not entered and takes no area entering cost. A segment that runs along a shared
+			// edge is charged in both polygons, which only raises the straight cost.
+			if (dtIntersectSegmentPoly2D(&RecastStart.X, &RecastEnd.X, Vertices, Poly->vertCount, EntryTime, ExitTime, EntryEdge, ExitEdge)
+				&& ExitTime > EntryTime)
+			{
+				// The filter gets the polygons before and after this one, as the search passes them, so area entering costs apply the same way.
+				const dtMeshTile* PreviousTile = nullptr;
+				const dtPoly* PreviousPoly = nullptr;
+				const bool bHasPrevious = Index > 0 && GetTileAndPoly(Polys[Index - 1], PreviousTile, PreviousPoly);
+				const NavNodeRef PreviousRef = bHasPrevious ? Polys[Index - 1] : INVALID_NAVNODEREF;
+				const dtMeshTile* NextTile = nullptr;
+				const dtPoly* NextPoly = nullptr;
+				const bool bHasNext = Index + 1 < Polys.Num() && GetTileAndPoly(Polys[Index + 1], NextTile, NextPoly);
+				const NavNodeRef NextRef = bHasNext ? Polys[Index + 1] : INVALID_NAVNODEREF;
+				const FVector EntryPoint = FMath::Lerp(RecastStart, RecastEnd, EntryTime);
+				const FVector ExitPoint = FMath::Lerp(RecastStart, RecastEnd, ExitTime);
+				PolyCost = Filter->getCost(&EntryPoint.X, &ExitPoint.X, PreviousRef, PreviousTile, PreviousPoly, Polys[Index], Tile, Poly
+					, NextRef, NextTile, NextPoly);
+			}
+		}
+
+		TotalCost += PolyCost;
+		if (OutCostPerPoly != nullptr)
+		{
+			OutCostPerPoly->Add(PolyCost);
+		}
+	}
+
+	return TotalCost;
+}
+
+void FPImplRecastNavMesh::StraightenPathByRaycast(FNavMeshPath& Path, const dtNavMeshQuery& NavQuery, const dtQueryFilter* Filter
+	, const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal StringPullingHeightTolerance) const
+{
+	SCOPE_CYCLE_COUNTER(STAT_Navigation_RaycastStraightening);
+
+	// Invert reverses PathCorridorCost for a backtracking search, so its entries no longer hold the travel inside the polygon before them,
+	// which is what the splice writes; such a path keeps its bends.
+	if (Filter->getIsBacktracking() || Path.GetPathPoints().IsEmpty())
+	{
+		return;
+	}
+
+	// The first pull's corridor comes back when the pull over the spliced corridor fails or stops short of the first pull's end, so an
+	// opt-in refinement does not leave a worse path than the search produced.
+	const TArray<NavNodeRef> PulledCorridor = Path.PathCorridor;
+	const TArray<FVector::FReal> PulledCorridorCost = Path.PathCorridorCost;
+	const FVector PulledEndLocation = Path.GetPathPoints().Last().Location;
+
+	// Removing a bend can expose the one before it, so passes repeat until one removes nothing. Every pass but the last removes a point,
+	// so the loop ends.
+	bool bRemovedAny = false;
+	bool bRemovedInPass = true;
+	while (bRemovedInPass)
+	{
+		bRemovedInPass = false;
+		for (int32 BendIndex = 1; BendIndex + 1 < Path.GetPathPoints().Num();)
+		{
+			if (RemoveBendByRaycast(Path, BendIndex, NavQuery, Filter))
+			{
+				bRemovedInPass = true;
+			}
+			else
+			{
+				++BendIndex;
+			}
+		}
+
+		bRemovedAny |= bRemovedInPass;
+	}
+
+	if (!bRemovedAny)
+	{
+		return;
+	}
+
+	// A pull over a corridor with a missing portal reports success with the points it reached, so the end point is checked as well.
+	Path.PerformStringPulling(StartLoc, EndLoc, StringPullingHeightTolerance);
+	const bool bReachedPulledEnd = Path.IsStringPulled() && !Path.GetPathPoints().IsEmpty()
+		&& Path.GetPathPoints().Last().Location.Equals(PulledEndLocation, UE::Navigation::Private::PulledEndToleranceUU);
+	if (!bReachedPulledEnd)
+	{
+		// The ray's polygons are joined by the links it crossed, so only a wrong splice makes the pull fail; the corridor it pulled before is
+		// restored and pulled again, which cannot fail where the first pull succeeded.
+		UE_VLOG_UELOGF(NavMeshOwner, LogNavigation, Warning
+			, "FPImplRecastNavMesh::StraightenPathByRaycast: raycast straightening built a corridor string pulling cannot follow, which is a"
+			" bug in this function; the search's path is kept. Report it as a navigation bug.");
+		Path.ReplaceCorridorRange(0, Path.PathCorridor.Num(), PulledCorridor, PulledCorridorCost);
+		Path.PerformStringPulling(StartLoc, EndLoc, StringPullingHeightTolerance);
+	}
+}
+
+bool FPImplRecastNavMesh::RemoveBendByRaycast(FNavMeshPath& Path, const int32 BendIndex, const dtNavMeshQuery& NavQuery
+	, const dtQueryFilter* Filter) const
+{
+	TArray<FNavPathPoint>& Points = Path.GetPathPoints();
+	const FNavPathPoint& Previous = Points[BendIndex - 1];
+	const FNavPathPoint& Bend = Points[BendIndex];
+	const FNavPathPoint& Next = Points[BendIndex + 1];
+
+	// A link is crossed only between its own two points.
+	if (Path.IsPathSegmentANavLink(BendIndex - 1) || Path.IsPathSegmentANavLink(BendIndex))
+	{
+		return false;
+	}
+
+	const FVector2D ToBend(Bend.Location - Previous.Location);
+	const FVector2D ToNext(Next.Location - Bend.Location);
+	if (FMath::Abs(FVector2D::CrossProduct(ToBend, ToNext)) <= UE::Navigation::Private::MinBendSine * ToBend.Size() * ToNext.Size())
+	{
+		return false;
+	}
+
+	// Each point's NodeRef is the corridor polygon entered at that point, so the three index the corridor in order.
+	const int32 PreviousCorridorIndex = Path.GetNodeRefIndex(Previous.NodeRef);
+	const int32 BendCorridorIndex = Path.GetNodeRefIndex(Bend.NodeRef);
+	const int32 NextCorridorIndex = Path.GetNodeRefIndex(Next.NodeRef);
+	if (PreviousCorridorIndex == INDEX_NONE || BendCorridorIndex < PreviousCorridorIndex || NextCorridorIndex < BendCorridorIndex)
+	{
+		return false;
+	}
+
+	// A ray that ends exactly on Next, a polygon vertex when Next is a bend, may stop in any polygon around that vertex. Aiming a little
+	// past Next along the following segment ends it inside the polygon that segment starts in, which is the one Next enters. Both sides
+	// are priced up to the ray's end below, so the ray's polygons are the ones its priced line crosses and the overshoot cancels out.
+	FVector RayTarget = Next.Location;
+	const int32 FollowingIndex = BendIndex + 2;
+	if (Points.IsValidIndex(FollowingIndex))
+	{
+		RayTarget += (Points[FollowingIndex].Location - Next.Location).GetSafeNormal() * UE::Navigation::Private::RayOvershootUU;
+	}
+
+	const FVector RecastPrevious = Unreal2RecastPoint(Previous.Location);
+	const FVector RecastBend = Unreal2RecastPoint(Bend.Location);
+	const FVector RecastNext = Unreal2RecastPoint(Next.Location);
+	const FVector RecastRayTarget = Unreal2RecastPoint(RayTarget);
+	NavNodeRef RayPolys[ARecastNavMesh::FRaycastResult::MAX_PATH_CORRIDOR_POLYS];
+	int32 NumRayPolys = 0;
+	FVector::FReal HitTime = 0.;
+	FVector::FReal HitNormal[UE::Navigation::Private::NumCoordinatesPerVertex];
+	const dtStatus RayStatus = NavQuery.raycast(Previous.NodeRef, &RecastPrevious.X, &RecastRayTarget.X, Filter, &HitTime, HitNormal, RayPolys
+		, &NumRayPolys, UE_ARRAY_COUNT(RayPolys));
+	// Detour reports a ray that reaches its end with DT_REAL_MAX; a wall or a full buffer keeps the bend.
+	if (dtStatusFailed(RayStatus) || dtStatusDetail(RayStatus, DT_BUFFER_TOO_SMALL) || HitTime != DT_REAL_MAX || NumRayPolys == 0)
+	{
+		return false;
+	}
+
+	// Detour stops the ray inside Next's polygon, or at Next itself for the last point, on the edge between that polygon and the one before
+	// it; either may be the last visited.
+	const NavNodeRef LastRayPoly = RayPolys[NumRayPolys - 1];
+	int32 ResumeCorridorIndex = INDEX_NONE;
+	if (LastRayPoly == Path.PathCorridor[NextCorridorIndex])
+	{
+		ResumeCorridorIndex = NextCorridorIndex + 1;
+	}
+	else if (NextCorridorIndex > 0 && LastRayPoly == Path.PathCorridor[NextCorridorIndex - 1])
+	{
+		ResumeCorridorIndex = NextCorridorIndex;
+	}
+	else
+	{
+		return false;
+	}
+
+	// A ray polygon that a kept part of the corridor already holds would make the corridor visit it twice.
+	for (int32 RayIndex = 1; RayIndex + 1 < NumRayPolys; ++RayIndex)
+	{
+		const int32 CorridorIndex = Path.GetNodeRefIndex(RayPolys[RayIndex]);
+		if (CorridorIndex != INDEX_NONE && (CorridorIndex <= PreviousCorridorIndex || CorridorIndex >= ResumeCorridorIndex))
+		{
+			return false;
+		}
+	}
+
+	// Two or three points entering one polygon can put the resume point at or before the bend's polygon, which leaves nothing to replace
+	// and no bent run to price.
+	const int32 FirstReplacedIndex = PreviousCorridorIndex + 1;
+	const int32 NumReplaced = ResumeCorridorIndex - FirstReplacedIndex;
+	const int32 NumInserted = NumRayPolys - 1;
+	if (NumReplaced < 0 || ResumeCorridorIndex <= BendCorridorIndex || (NumReplaced == 0 && NumInserted == 0))
+	{
+		return false;
+	}
+
+	TArray<FVector::FReal> RayCosts;
+	const TConstArrayView<NavNodeRef> Corridor = Path.PathCorridor;
+	const FVector::FReal StraightCost = CalcSegmentCostAlongPolys(MakeArrayView(RayPolys, NumRayPolys), Filter, RecastPrevious
+		, RecastRayTarget, &RayCosts);
+	// The bent side ends on the same polygon as the ray, so an area entering cost at Next is charged on both sides or on neither. The ray's
+	// end lies in its last polygon, so the bent side reaches it with a tail inside that polygon alone.
+	const TConstArrayView<NavNodeRef> PolysToBend = Corridor.Slice(PreviousCorridorIndex, BendCorridorIndex - PreviousCorridorIndex + 1);
+	const TConstArrayView<NavNodeRef> PolysFromBend = Corridor.Slice(BendCorridorIndex, ResumeCorridorIndex - BendCorridorIndex);
+	const FVector::FReal BentCost = CalcSegmentCostAlongPolys(PolysToBend, Filter, RecastPrevious, RecastBend)
+		+ CalcSegmentCostAlongPolys(PolysFromBend, Filter, RecastBend, RecastNext)
+		+ CalcSegmentCostAlongPolys(MakeArrayView(&LastRayPoly, 1), Filter, RecastNext, RecastRayTarget);
+	if (StraightCost > BentCost + UE_KINDA_SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	// An entry holds the travel inside the polygon before it, so spliced polygon k gets the straight cost inside ray polygon k - 1. At the
+	// corridor's end no entry follows, so the straight cost inside the last ray polygon joins the last spliced entry, like the search's end leg.
+	if (ResumeCorridorIndex == Path.PathCorridor.Num() && NumInserted > 0)
+	{
+		RayCosts[NumInserted - 1] += RayCosts[NumRayPolys - 1];
+	}
+
+	Path.ReplaceCorridorRange(FirstReplacedIndex, NumReplaced, MakeArrayView(RayPolys + 1, NumInserted)
+		, MakeArrayView(RayCosts.GetData(), NumInserted));
+	Points.RemoveAt(BendIndex);
+	return true;
+}
+
 // deprecated
 void FPImplRecastNavMesh::PostProcessPath(dtStatus FindPathStatus, FNavMeshPath& Path, const dtNavMeshQuery& NavQuery, const dtQueryFilter* Filter,
 	NavNodeRef StartPolyID, NavNodeRef EndPolyID, FVector StartLoc, FVector EndLoc, FVector RecastStartPos, FVector RecastEndPos,
@@ -1653,6 +1918,10 @@ void FPImplRecastNavMesh::PostProcessPath(dtStatus FindPathStatus, FNavMeshPath&
 			}
 
 			Path.PerformStringPulling(StartLoc, UseEndLoc, StringPullingHeightTolerance);
+			if (Path.WantsRaycastStraightening() && Path.IsStringPulled())
+			{
+				StraightenPathByRaycast(Path, NavQuery, Filter, StartLoc, UseEndLoc, StringPullingHeightTolerance);
+			}
 		}
 		else
 		{

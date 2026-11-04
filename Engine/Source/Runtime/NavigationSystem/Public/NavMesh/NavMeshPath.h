@@ -4,6 +4,7 @@
 
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
+#include "Containers/ArrayView.h"
 #include "NavigationPath.h"
 //#include "NavigationPath.generated.h"
 
@@ -48,11 +49,25 @@ struct FNavMeshPath : public FNavigationPath
 	inline bool WantsStringPulling() const { return bWantsStringPulling; }
 	inline bool IsStringPulled() const { return bStringPulled; }
 
-	/** find string pulled path from PathCorridor */
+	/** Finds the string pulled path from PathCorridor; CustomNavLinkIds is reset and refilled with the links the pulled path crosses. */
 	NAVIGATIONSYSTEM_API void PerformStringPulling(const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal HeightTolerance = -1);
 
 	inline void SetWantsPathCorridor(const bool bNewWantsPathCorridor) { bWantsPathCorridor = bNewWantsPathCorridor; }
 	inline bool WantsPathCorridor() const { return bWantsPathCorridor; }
+
+	/**
+	 * Asks the search to remove, after string pulling, each bend whose neighbors a navmesh raycast joins at no higher cost, replacing that
+	 * part of the corridor with the raycast's polygons. Set it on the instance before the search; it does nothing without string pulling.
+	 */
+	inline void SetWantsRaycastStraightening(const bool bNewWantsRaycastStraightening)
+	{
+		bWantsRaycastStraightening = bNewWantsRaycastStraightening;
+	}
+
+	inline bool WantsRaycastStraightening() const
+	{
+		return bWantsRaycastStraightening;
+	}
 
 	inline const TArray<FNavigationPortalEdge>& GetPathCorridorEdges() const { return bCorridorEdgesGenerated ? PathCorridorEdges : GeneratePathCorridorEdges(); }
 	inline void SetPathCorridorEdges(const TArray<FNavigationPortalEdge>& InPathCorridorEdges) { PathCorridorEdges = InPathCorridorEdges; bCorridorEdgesGenerated = true; }
@@ -110,6 +125,15 @@ struct FNavMeshPath : public FNavigationPath
 
 	NAVIGATIONSYSTEM_API void Invert();
 
+	/**
+	 * Replaces NumReplaced polys of PathCorridor from FirstIndex with Polys, and the matching PathCorridorCost entries with Costs when the
+	 * path has one cost per poly. Consecutive polys in Polys must be adjacent on the navmesh, as PathCorridor describes, and neither view
+	 * may alias the path's own arrays. A bad range or cost count logs a warning and changes nothing. The cached corridor edges are dropped;
+	 * PathPoints, the string pulled state and CustomNavLinkIds stay as they were until PerformStringPulling runs again.
+	 */
+	NAVIGATIONSYSTEM_API void ReplaceCorridorRange(int32 FirstIndex, int32 NumReplaced, TConstArrayView<NavNodeRef> Polys
+		, TConstArrayView<FVector::FReal> Costs);
+
 private:
 	NAVIGATIONSYSTEM_API bool DoesPathIntersectBoxImplementation(const FBox& Box, const FVector& StartLocation, uint32 StartingIndex, int32* IntersectingSegmentIndex, FVector* AgentExtent) const;
 	NAVIGATIONSYSTEM_API void InternalResetNavMeshPath();
@@ -140,7 +164,11 @@ protected:
 
 public:
 
-	/** sequence of navigation mesh poly ids representing an obstacle-free navigation corridor */
+	/**
+	 * Holds the navigation mesh poly ids of an obstacle-free corridor from start to goal. Consecutive polys are adjacent on the navmesh:
+	 * they share an edge, across a tile border too, or meet at a nav link endpoint. String pulling reads that adjacency as the portal
+	 * between them.
+	 */
 	TArray<NavNodeRef> PathCorridor;
 
 	/** for every poly in PathCorridor stores traversal cost from previous navpoly */
@@ -178,6 +206,9 @@ protected:
 	/** If set to true path instance will contain path corridor generated as a part
 	*	pathfinding call (i.e. without the need to generate it with GeneratePathCorridorEdges */
 	uint32 bWantsPathCorridor : 1;
+
+	/** If set to true the search removes the bends a clear, no costlier navmesh raycast can replace after string pulling. Defaults to false */
+	uint32 bWantsRaycastStraightening : 1;
 
 public:
 	static NAVIGATIONSYSTEM_API const FNavPathType Type;

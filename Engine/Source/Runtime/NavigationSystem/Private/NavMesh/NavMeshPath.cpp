@@ -26,6 +26,7 @@ const FNavPathType FNavMeshPath::Type;
 FNavMeshPath::FNavMeshPath()
 	: bWantsStringPulling(true)
 	, bWantsPathCorridor(false)
+	, bWantsRaycastStraightening(false)
 {
 	PathType = FNavMeshPath::Type;
 	InternalResetNavMeshPath();
@@ -56,9 +57,7 @@ void FNavMeshPath::InternalResetNavMeshPath()
 	bDynamic = false;
 	bStringPulled = false;
 
-	// keep:
-	// - bWantsStringPulling
-	// - bWantsPathCorridor
+	// Keeps bWantsStringPulling, bWantsPathCorridor and bWantsRaycastStraightening.
 }
 
 FVector::FReal FNavMeshPath::GetStringPulledLength(const int32 StartingPoint) const
@@ -114,7 +113,12 @@ const TArray<FNavigationPortalEdge>& FNavMeshPath::GeneratePathCorridorEdges() c
 	// mz@todo the underlying recast function queries the navmesh a portal at a time, 
 	// which is a waste of performance. A batch-query function has to be added.
 	const int32 CorridorLength = PathCorridor.Num();
-	if (CorridorLength != 0 && IsInGameThread() && NavigationDataUsed.IsValid())
+	if (CorridorLength == 0)
+	{
+		// An empty corridor has no portals, so the edges cached for the corridor it replaced must not stand in for it.
+		PathCorridorEdges.Reset();
+	}
+	else if (IsInGameThread() && NavigationDataUsed.IsValid())
 	{
 		const ARecastNavMesh* MyOwner = Cast<ARecastNavMesh>(GetNavigationDataUsed());
 		if (MyOwner)
@@ -133,11 +137,50 @@ void FNavMeshPath::PerformStringPulling(const FVector& StartLoc, const FVector& 
 	const ARecastNavMesh* MyOwner = Cast<ARecastNavMesh>(GetNavigationDataUsed());
 	if (::IsValid(MyOwner) && PathCorridor.Num())
 	{
+		// FindStraightPath appends the link ids it meets, so a repeated pull starts from none to keep the set unique.
+		CustomNavLinkIds.Reset();
 		bStringPulled = MyOwner->FindStraightPath(StartLoc, EndLoc, PathCorridor, HeightTolerance, PathPoints, &CustomNavLinkIds);
 	}
 #endif	// WITH_RECAST
 }
 
+void FNavMeshPath::ReplaceCorridorRange(const int32 FirstIndex, const int32 NumReplaced, const TConstArrayView<NavNodeRef> Polys
+	, const TConstArrayView<FVector::FReal> Costs)
+{
+	// The count is compared to the room left, so a first index near the integer limit cannot overflow the sum past the check.
+	if (FirstIndex < 0 || NumReplaced < 0 || NumReplaced > PathCorridor.Num() - FirstIndex)
+	{
+		UE_LOGF(LogNavigation, Warning, "ReplaceCorridorRange: first index %d, count %d outside a corridor of %d polys, path left unchanged"
+			, FirstIndex, NumReplaced, PathCorridor.Num());
+		return;
+	}
+
+	const bool bHasCostPerPoly = PathCorridorCost.Num() == PathCorridor.Num();
+	if (bHasCostPerPoly && Costs.Num() != Polys.Num())
+	{
+		UE_LOGF(LogNavigation, Warning, "ReplaceCorridorRange: %d costs for %d polys, path left unchanged", Costs.Num(), Polys.Num());
+		return;
+	}
+
+	PathCorridor.RemoveAt(FirstIndex, NumReplaced, EAllowShrinking::No);
+	if (!Polys.IsEmpty())
+	{
+		PathCorridor.Insert(Polys.GetData(), Polys.Num(), FirstIndex);
+	}
+
+	if (bHasCostPerPoly)
+	{
+		PathCorridorCost.RemoveAt(FirstIndex, NumReplaced, EAllowShrinking::No);
+		if (!Costs.IsEmpty())
+		{
+			PathCorridorCost.Insert(Costs.GetData(), Costs.Num(), FirstIndex);
+		}
+	}
+
+	// GeneratePathCorridorEdges regenerates on the game thread only, so the edges of the old corridor must not wait there for other threads.
+	PathCorridorEdges.Reset();
+	OnPathCorridorUpdated();
+}
 
 #if DEBUG_DRAW_OFFSET
 	UWorld* GInternalDebugWorld_ = NULL;

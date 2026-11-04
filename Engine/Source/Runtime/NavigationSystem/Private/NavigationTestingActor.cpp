@@ -53,6 +53,7 @@ ANavigationTestingActor::ANavigationTestingActor(const FObjectInitializer& Objec
 	bShouldBeVisibleInGame = false;
 	TextCanvasOffset = FVector2D::ZeroVector;
 	bGatherDetailedInfo = true;
+	bUseRaycastStraightening = false;
 	bDrawDistanceToWall = false;
 	ClosestWallLocation = FNavigationSystem::InvalidLocation;
 	RaycastHitLocation = FNavigationSystem::InvalidLocation;
@@ -572,6 +573,20 @@ void ANavigationTestingActor::SearchPathTo(ANavigationTestingActor* Goal)
 	const float HeuristicScale = NavQueryFilter->GetHeuristicScale();
 	Query.CostLimit = FPathFindingQuery::ComputeCostLimitFromHeuristic(Query.StartLocation, Query.EndLocation, HeuristicScale, CostLimitFactor, MinimumCostLimit);
 	Query.StringPullingHeightTolerance = StringPullingHeightTolerance;
+
+	if (bUseRaycastStraightening && Query.NavData.IsValid())
+	{
+		// FindPath reads the flag from the path instance it is given to fill; a derived BuildPathFindingQuery may have set one already.
+		if (!Query.PathInstanceToFill.IsValid())
+		{
+			Query.PathInstanceToFill = Query.NavData->CreatePathInstance<FNavMeshPath>(Query);
+		}
+
+		if (FNavMeshPath* const NavMeshPath = Query.PathInstanceToFill->CastPath<FNavMeshPath>())
+		{
+			NavMeshPath->SetWantsRaycastStraightening(true);
+		}
+	}
 
 	EPathFindingMode::Type Mode = bUseHierarchicalPathfinding ? EPathFindingMode::Hierarchical : EPathFindingMode::Regular;
 	FPathFindingResult Result = NavSys->FindPathSync(NavAgentProps, Query, Mode);

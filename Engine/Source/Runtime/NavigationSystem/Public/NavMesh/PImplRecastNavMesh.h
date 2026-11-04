@@ -9,6 +9,7 @@
 #pragma once 
 
 #include "UObject/WeakObjectPtr.h"
+#include "Containers/ArrayView.h"
 #include "AI/Navigation/NavigationTypes.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "NavMesh/RecastQueryFilter.h"
@@ -376,6 +377,34 @@ protected:
 		const FVector& RecastStartPos, const FVector& RecastEndPos, 
 		const FVector::FReal StringPullingHeightTolerance,
 		dtQueryResult& PathResult) const;
+
+	/**
+	 * Returns the cost of the straight segment from RecastStart to RecastEnd through Polys, in corridor order, as the sum of Filter's cost
+	 * of the part inside each polygon. It approximates the search's own cost, which runs between edge midpoints.
+	 * @param Polys ground polygons; a polygon the segment misses, an invalid ref or an off-mesh connection costs nothing
+	 * @param Filter the query filter of the search, never null
+	 * @param RecastStart segment start in Recast coordinates
+	 * @param RecastEnd segment end in Recast coordinates
+	 * @param OutCostPerPoly when given, reset and filled with one entry per polygon
+	 * @return the total cost, zero when the segment misses every polygon
+	 */
+	FVector::FReal CalcSegmentCostAlongPolys(TConstArrayView<NavNodeRef> Polys, const dtQueryFilter* Filter, const FVector& RecastStart
+		, const FVector& RecastEnd, TArray<FVector::FReal>* OutCostPerPoly = nullptr) const;
+
+	/**
+	 * Removes every bend of the string-pulled Path whose neighbors a navmesh raycast joins at no higher cost under Filter, splices the
+	 * raycast's polygons into the corridor and string-pulls it again; Path keeps its first pull when the second one fails or stops short.
+	 * Path must be string pulled, and a backtracking Filter keeps every bend. NavQuery must be initialized for DetourNavMesh; the raycast
+	 * reads no link filter from it, so the shared query the first pull re-initialized on the game thread serves as well.
+	 */
+	void StraightenPathByRaycast(FNavMeshPath& Path, const dtNavMeshQuery& NavQuery, const dtQueryFilter* Filter, const FVector& StartLoc
+		, const FVector& EndLoc, FVector::FReal StringPullingHeightTolerance) const;
+
+	/**
+	 * Removes the point at BendIndex of Path and splices the raycast's polygons into the corridor between its neighbors, when the raycast
+	 * from the previous point reaches the next one at no higher cost than the two bent segments. False leaves Path unchanged.
+	 */
+	bool RemoveBendByRaycast(FNavMeshPath& Path, int32 BendIndex, const dtNavMeshQuery& NavQuery, const dtQueryFilter* Filter) const;
 };
 
 // deprecated

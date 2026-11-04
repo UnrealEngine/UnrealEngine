@@ -103,6 +103,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Pathfinding)
 	uint32 bBacktracking : 1;
 
+	/** If set, the search straightens the string pulled path with navmesh raycasts, as FNavMeshPath::SetWantsRaycastStraightening describes. */
+	UPROPERTY(EditAnywhere, Category = Pathfinding)
+	uint32 bUseRaycastStraightening : 1;
+
 	UPROPERTY(EditAnywhere, Category=Pathfinding)
 	uint32 bUseHierarchicalPathfinding : 1;
 

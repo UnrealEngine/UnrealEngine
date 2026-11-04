@@ -468,7 +468,7 @@ void dtClosestPtPointTriangle(dtReal* closest, const dtReal* p,
 ///  @param[out]	h		The resulting height.
 bool dtClosestHeightPointTriangle(const dtReal* p, const dtReal* a, const dtReal* b, const dtReal* c, dtReal& h);
 
-bool dtIntersectSegmentPoly2D(const dtReal* p0, const dtReal* p1,
+NAVMESH_API bool dtIntersectSegmentPoly2D(const dtReal* p0, const dtReal* p1, //@UE
 							  const dtReal* verts, int nverts,
 							  dtReal& tmin, dtReal& tmax,
 							  int& segMin, int& segMax);
