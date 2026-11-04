@@ -2837,6 +2837,15 @@ void USoundWave::BeginDestroy()
 			ResolveTask.Wait();
 		}
 	}
+
+	// The streamed audio cache (CachePlatformData's async task) also reads this wave's bulkdata, through a
+	// compressed audio DDC request that only its Finalize waits for, so the request can outlive the task. The
+	// cache lives in the shared FSoundWaveData, which can outlive this wave, so finish it here, before the
+	// bulkdata and its critical section are destroyed (by GC, or by an import that recreates the wave in place).
+	if (GetWorkingSoundWaveData()->RunningPlatformData.IsCompiling())
+	{
+		GetWorkingSoundWaveData()->RunningPlatformData.FinishCache();
+	}
 #endif
 
 	{
