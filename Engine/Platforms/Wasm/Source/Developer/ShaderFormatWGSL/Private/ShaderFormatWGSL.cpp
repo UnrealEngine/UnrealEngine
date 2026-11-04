@@ -2458,19 +2458,19 @@ namespace WGSL
 		return !Beside.IsEmpty() && FPaths::FileExists(Beside) ? Beside : Tint;
 	}
 
-	/** UE59 REN-4: whether a Tint takes --allow-non-uniform-subgroups (it lists the option in --help): 1 yes, 0 no, -1 the probe
-	 *  failed (no launch, a timeout or no usage text: a commit-limit 0xC0000142, for one). Only answers are cached; a failed probe
-	 *  is retried by the next compile. The probe runs outside the lock (other compile threads do not wait on a 30 s launch) and
-	 *  reads stdout and stderr. */
-	int32 TintHasSubgroupFlag(const FString& Tint)
+	/** A Tint's --help text (its options): true with the text, false when the probe failed (no launch, a timeout or no usage
+	 *  text: a commit-limit 0xC0000142, for one). Only answers are cached; a failed probe is retried by the next compile. The
+	 *  probe runs outside the lock (other compile threads do not wait on a 30 s launch) and reads stdout and stderr. */
+	bool TintHelp(const FString& Tint, FString& OutText)
 	{
 		static FCriticalSection Lock;
-		static TMap<FString, bool> Known;
+		static TMap<FString, FString> Known;
 		{
 			FScopeLock Scope(&Lock);
-			if (const bool* Found = Known.Find(Tint))
+			if (const FString* Found = Known.Find(Tint))
 			{
-				return *Found ? 1 : 0;
+				OutText = *Found;
+				return true;
 			}
 		}
 		for (int32 Attempt = 0; Attempt < 3; ++Attempt)
@@ -2485,16 +2485,47 @@ namespace WGSL
 				FPlatformProcess::Sleep(0.5f);
 				continue;
 			}
-			const bool bHas = Text.Contains(TEXT("allow-non-uniform-subgroups"));
-			if (!bHas)
-			{
-				UE_LOG(LogWGSLShaderCompiler, Warning, TEXT("WGSL: %s has no --allow-non-uniform-subgroups: SF_WEBGPU_SM5 compiles without it (wave operations in divergent flow become stubs); set WEBGPU_TINT_SM5 or place tint-sm5.exe beside tint.exe"), *Tint);
-			}
 			FScopeLock Scope(&Lock);
-			Known.Add(Tint, bHas);
-			return bHas ? 1 : 0;
+			OutText = Known.Add(Tint, Text);
+			return true;
 		}
-		return -1;
+		return false;
+	}
+
+	/** UE59 REN-4: whether a Tint takes --allow-non-uniform-subgroups (it lists the option in --help): 1 yes, 0 no, -1 the probe
+	 *  failed */
+	int32 TintHasSubgroupFlag(const FString& Tint)
+	{
+		FString Help;
+		if (!TintHelp(Tint, Help))
+		{
+			return -1;
+		}
+		const bool bHas = Help.Contains(TEXT("allow-non-uniform-subgroups"));
+		static FCriticalSection Lock;
+		static TSet<FString> Warned;
+		bool bFirst = false;
+		if (!bHas)
+		{
+			FScopeLock Scope(&Lock);
+			Warned.Add(Tint, &bFirst);
+			bFirst = !bFirst;
+		}
+		if (bFirst)
+		{
+			UE_LOG(LogWGSLShaderCompiler, Warning, TEXT("WGSL: %s has no --allow-non-uniform-subgroups: SF_WEBGPU_SM5 compiles without it (wave operations in divergent flow become stubs); set WEBGPU_TINT_SM5 or place tint-sm5.exe beside tint.exe"), *Tint);
+		}
+		return bHas ? 1 : 0;
+	}
+
+	/** Tint's IR validation after every transform (on by default in its command line) only checks Tint's own passes: off, a
+	 *  translation takes about half the time (the SM5 corpus 309-317 s -> 157-163 s of Tint CPU on Win64) and the output is
+	 *  byte-identical (12,850 UE modules). Tint still validates its IR after the SPIR-V reader and before WGSL output, and
+	 *  the errors the retry ladder matches are still printed. A Tint without the option keeps its default */
+	const TCHAR* TintIRValidationArgs(const FString& Tint)
+	{
+		FString Help;
+		return TintHelp(Tint, Help) && Help.Contains(TEXT("--disable-ir-validation-asserts")) ? TEXT(" --disable-ir-validation-asserts true") : TEXT("");
 	}
 
 	bool RunTint(const FShaderCompilerInput& Input, const TArray<uint32>& Spirv, FString& OutWgsl, FShaderCompilerOutput& Output)
@@ -2533,7 +2564,7 @@ namespace WGSL
 			return false;
 		}
 		const TCHAR* Subgroups = SubgroupFlag > 0 ? TEXT(" --allow-non-uniform-subgroups true") : TEXT("");
-		const FString Args = FString::Printf(TEXT("\"%s\" --format wgsl --allow-non-uniform-derivatives true%s -o \"%s\""), *SpvPath, Subgroups, *WgslPath);
+		const FString Args = FString::Printf(TEXT("\"%s\" --format wgsl --allow-non-uniform-derivatives true%s%s -o \"%s\""), *SpvPath, Subgroups, TintIRValidationArgs(Tint), *WgslPath);
 		int32 ReturnCode = -1;
 		FString StdOut, StdErr;
 		const bool bLaunched = ExecTint(Tint, Args, ReturnCode, StdOut, StdErr, TintTimeoutFor(Input));
