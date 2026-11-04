@@ -1969,8 +1969,6 @@ void UPCGEditorSubsystem::Deinitialize()
 
 namespace PCGEditorScriptingAsync::Private
 {
-	UPCGExecuteGraphInstanceAsyncResult* TrackGraphExecution(IPCGGraphExecutionSource* Source, FPCGTaskId TaskId);
-
 	void TriggerSelectionUpdate()
 	{
 		if (GEditor && GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
@@ -2007,7 +2005,7 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteGraphInstance(U
 	};
 
 	const FPCGTaskId TaskId = ExecutionState.Generate(Params);
-	return PCGEditorScriptingAsync::Private::TrackGraphExecution(Source, TaskId);
+	return TrackGraphExecution(Source, TaskId);
 }
 
 UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::WaitForGraphInstance(UObject* ExecutionSource)
@@ -2026,10 +2024,34 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::WaitForGraphInstance(U
 		return MakeErrorResult<UPCGExecuteGraphInstanceAsyncResult>(TEXT("Error: Execution source is not currently generating."));
 	}
 
-	return PCGEditorScriptingAsync::Private::TrackGraphExecution(Source, ExecutionState.GetGenerationTaskId());
+	return TrackGraphExecution(Source, ExecutionState.GetGenerationTaskId());
 }
 
-UPCGExecuteGraphInstanceAsyncResult* PCGEditorScriptingAsync::Private::TrackGraphExecution(IPCGGraphExecutionSource* Source, FPCGTaskId TaskId)
+bool UPCGEditorSubsystem::CancelExecution(UPCGExecuteGraphInstanceAsyncResult* Execution)
+{
+	check(IsInGameThread());
+	if (!IsValid(Execution) || Execution->bIsComplete || Execution->GenerationTaskId == InvalidPCGTaskId)
+	{
+		return false;
+	}
+
+	IPCGGraphExecutionSource* Source = Cast<IPCGGraphExecutionSource>(Execution->ExecutionSource.Get());
+	if (!Source)
+	{
+		return false;
+	}
+
+	IPCGGraphExecutionState& ExecutionState = Source->GetExecutionState();
+	if (!ExecutionState.IsGenerating() || ExecutionState.GetGenerationTaskId() != Execution->GenerationTaskId || !ExecutionState.GetSubsystem())
+	{
+		return false;
+	}
+
+	ExecutionState.Cancel();
+	return true;
+}
+
+UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::TrackGraphExecution(IPCGGraphExecutionSource* Source, FPCGTaskId TaskId)
 {
 	using namespace UE::AsyncFunctionResult;
 
@@ -2067,6 +2089,9 @@ UPCGExecuteGraphInstanceAsyncResult* PCGEditorScriptingAsync::Private::TrackGrap
 			};
 
 			const TSharedRef<FPendingExecutionResult> PendingResult = MakeShared<FPendingExecutionResult>();
+			PendingResult->Result->ExecutionSource = Cast<UObject>(Source);
+			PendingResult->Result->GenerationTaskId = TaskId;
+
 			FPCGScheduleGenericParams CompletionParams([WeakSource = TWeakInterfacePtr<IPCGGraphExecutionSource>(Source), PendingResult](FPCGContext*)
 			{
 				if (!WeakSource.IsValid())
@@ -2441,6 +2466,11 @@ UPCGExecuteGraphInstanceAsyncResult* UPCGEditorSubsystem::ExecuteTransientGraphA
 	if (!ExecutionSource)
 	{
 		AsyncResult->SetError(TEXT("Error: Failed to create execution source"));
+	}
+	else
+	{
+		AsyncResult->ExecutionSource = ExecutionSource;
+		AsyncResult->GenerationTaskId = ExecutionSource->GetExecutionState().GetGenerationTaskId();
 	}
 
 	return AsyncResult;

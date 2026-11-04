@@ -2,6 +2,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "PCGCommon.h"
 #include "PCGGraph.h"
 #include "PCGVolume.h"
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
@@ -9,6 +10,7 @@
 #include "Containers/UnrealString.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "PCGEditorScriptingTypes.generated.h"
 
 USTRUCT(meta = (PythonType))
@@ -189,4 +191,11 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, Category = "PCG")
 	TArray<FPCGNodeExecutionMessage> Value;
+
+private:
+	friend class UPCGEditorSubsystem;
+
+	// Identify the generation without keeping its source alive or targeting a later run.
+	TWeakObjectPtr<UObject> ExecutionSource;
+	FPCGTaskId GenerationTaskId = InvalidPCGTaskId;
 };

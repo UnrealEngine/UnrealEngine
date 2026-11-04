@@ -14,6 +14,7 @@
 #include "ToolsetCore/ToolsetProvider.h"
 #include "PCGEditorSubsystem.generated.h"
 
+class IPCGGraphExecutionSource;
 class UAsyncFunctionResultVoid;
 class UPCGDataAsset;
 struct FPCGDataCollection;
@@ -184,6 +185,15 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, NonTransactableToolCall, AIAccessMode = "Read"), Category = "PCG|GraphInstanceParams")
 	PCGEDITOR_API UPCGExecuteGraphInstanceAsyncResult* WaitForGraphInstance(UObject* ExecutionSource);
+
+	/**
+	 * Cancels the generation associated with an async result, including dependent tasks. Waiting results complete with an error.
+	 * Uses PCG cancellation, which waits for active worker tasks to stop safely and cleans up unused generated resources.
+	 * @param Execution - Async result returned by ExecuteGraphInstance, WaitForGraphInstance or ExecuteTransientGraphAsync.
+	 * @return True if cancellation was requested; false for null, completed or stale results. A stale result never cancels a later generation.
+	 */
+	UFUNCTION(meta = (AICallable, PythonCallable, NonTransactableToolCall, AIAccessMode = "Execute"), Category = "PCG|GraphInstanceParams")
+	PCGEDITOR_API bool CancelExecution(UPCGExecuteGraphInstanceAsyncResult* Execution);
 
 	/**
 	 * Gets the graph instance params of a specific actor, actor MUST have a graph instance
@@ -488,5 +498,7 @@ public:
 	PCGEDITOR_API UPCGExecuteGraphInstanceAsyncResult* ExecuteTransientGraphAsync(UPCGGraph* Graph, const TMap<FString, FString>& Params);
 
 private:
+	static UPCGExecuteGraphInstanceAsyncResult* TrackGraphExecution(IPCGGraphExecutionSource* Source, FPCGTaskId TaskId);
+
 	TSharedPtr<UE::PCGEditorScripting::FPCGAttributePropertySelectorConverter> SelectorConverter;
 };

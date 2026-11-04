@@ -475,11 +475,13 @@ void FPCGEditorScriptingExecutionSpec::Define()
 				return;
 			}
 
-			Component->CancelGeneration();
+			TestTrue(TEXT("Wait token cancels generation"), PCGEditorScriptingTest::GetSubsystem().CancelExecution(WaitResult.Get()));
+			TestFalse(TEXT("Generation has stopped"), Component->IsGenerating());
 			TestTrue(TEXT("Cancellation completes the result"), Result->bIsComplete);
 			TestTrue(TEXT("Reports cancellation"), Result->Error.Contains(TEXT("cancelled")));
 			TestTrue(TEXT("Cancellation completes the wait result"), WaitResult->bIsComplete);
 			TestTrue(TEXT("Wait reports cancellation"), WaitResult->Error.Contains(TEXT("cancelled")));
+			TestFalse(TEXT("Repeated cancellation is a no-op"), PCGEditorScriptingTest::GetSubsystem().CancelExecution(Result.Get()));
 		});
 
 		It(TEXT("completes pending results when their world is destroyed"), [this]()
@@ -504,6 +506,93 @@ void FPCGEditorScriptingExecutionSpec::Define()
 
 			TestTrue(TEXT("World destruction completes the result"), Result->bIsComplete);
 			TestFalse(TEXT("Reports failure"), Result->Error.IsEmpty());
+		});
+	});
+
+	Describe(TEXT("CancelExecution"), [this]()
+	{
+		It(TEXT("ignores null, unbound and failed results"), [this]()
+		{
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			TestFalse(TEXT("Null token"), Subsystem.CancelExecution(nullptr));
+			TestFalse(TEXT("Unbound token"), Subsystem.CancelExecution(NewObject<UPCGExecuteGraphInstanceAsyncResult>()));
+			TestFalse(TEXT("Failed token"), Subsystem.CancelExecution(Subsystem.ExecuteGraphInstance(nullptr)));
+		});
+
+		It(TEXT("cancels transient graph execution"), [this]()
+		{
+			if (World.Get() == nullptr)
+			{
+				AddError(TEXT("Missing test world."));
+				return;
+			}
+
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> Result(Subsystem.ExecuteTransientGraphAsync(Graph.Get(), {}));
+			TestNotNull(TEXT("Transient result"), Result.Get());
+			if (Result.Get() == nullptr)
+			{
+				return;
+			}
+
+			TestFalse(TEXT("Initially pending"), Result->bIsComplete);
+			TestTrue(TEXT("Cancels transient execution"), Subsystem.CancelExecution(Result.Get()));
+			TestTrue(TEXT("Cancellation completes the result"), Result->bIsComplete);
+			TestFalse(TEXT("Reports cancellation as an error"), Result->Error.IsEmpty());
+			TestFalse(TEXT("Repeated cancellation is a no-op"), Subsystem.CancelExecution(Result.Get()));
+		});
+
+		It(TEXT("old tokens leave a later generation running"), [this]()
+		{
+			if (World.Get() == nullptr || Volume.Get() == nullptr)
+			{
+				AddError(TEXT("Missing test world or volume."));
+				return;
+			}
+
+			UPCGComponentBase* Component = Volume->GetPCGComponentBase();
+			TestNotNull(TEXT("Component"), Component);
+			if (Component == nullptr)
+			{
+				return;
+			}
+
+			UPCGEditorSubsystem& Subsystem = PCGEditorScriptingTest::GetSubsystem();
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> CompletedResult(Subsystem.ExecuteGraphInstance(Component));
+			TestNotNull(TEXT("First result"), CompletedResult.Get());
+			if (CompletedResult.Get() == nullptr)
+			{
+				return;
+			}
+
+			TestTrue(TEXT("First generation completes"), ExecutionTestHelpers::WaitForAsyncResult(CompletedResult.Get(), World.Get()));
+			TestTrue(TEXT("First generation succeeds"), CompletedResult->Error.IsEmpty());
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> CancelledResult(Subsystem.ExecuteGraphInstance(Component));
+			TestNotNull(TEXT("Second result"), CancelledResult.Get());
+			if (CancelledResult.Get() == nullptr)
+			{
+				return;
+			}
+
+			TestFalse(TEXT("Completed token cannot cancel the next generation"), Subsystem.CancelExecution(CompletedResult.Get()));
+			TestTrue(TEXT("Second generation remains active"), Component->IsGenerating());
+			TestTrue(TEXT("Current token cancels the second generation"), Subsystem.CancelExecution(CancelledResult.Get()));
+			TestTrue(TEXT("Cancelled result completes"), CancelledResult->bIsComplete);
+			TestTrue(TEXT("Reports cancellation"), CancelledResult->Error.Contains(TEXT("cancelled")));
+
+			const TStrongObjectPtr<UPCGExecuteGraphInstanceAsyncResult> CurrentResult(Subsystem.ExecuteGraphInstance(Component));
+			TestNotNull(TEXT("Third result"), CurrentResult.Get());
+			if (CurrentResult.Get() == nullptr)
+			{
+				return;
+			}
+
+			const FPCGTaskId CurrentTaskId = Component->GetExecutionState().GetGenerationTaskId();
+			TestFalse(TEXT("Cancelled token cannot cancel the next generation"), Subsystem.CancelExecution(CancelledResult.Get()));
+			TestEqual(TEXT("Current generation task is unchanged"), Component->GetExecutionState().GetGenerationTaskId(), CurrentTaskId);
+			TestFalse(TEXT("Current result remains pending"), CurrentResult->bIsComplete);
+			TestTrue(TEXT("Current generation completes"), ExecutionTestHelpers::WaitForAsyncResult(CurrentResult.Get(), World.Get()));
+			TestTrue(TEXT("Current generation succeeds"), CurrentResult->Error.IsEmpty());
 		});
 	});
 
