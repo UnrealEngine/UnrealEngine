@@ -120,7 +120,7 @@ namespace UE::Dataflow::Private
 	static const float DataflowLayoutTimelineMaxHeight = 75.f;
 
 	/** Create a debug draw component to visualize per node informations */
-	TUniquePtr<IDataflowDebugDrawInterface> CreateDebugDrawComponent(
+	TUniquePtr<FDataflowDebugDraw> CreateDebugDrawComponent(
 		TSharedPtr<FDataflowPreviewSceneBase>& DataflowScene,
 		TObjectPtr<class UDataflowDebugDrawComponent>& DebugDrawComponent)
 	{
@@ -142,14 +142,7 @@ namespace UE::Dataflow::Private
 
 		checkf(DebugDrawComponent, TEXT("Could not create or find a DebugDrawComponentComponent"));
 
-		// The scene proxy is not created while the component (or its owning actor) is hidden
-		FDataflowDebugRenderSceneProxy* SceneProxy = static_cast<FDataflowDebugRenderSceneProxy*>(DebugDrawComponent->GetSceneProxy());
-		if (!SceneProxy)
-		{
-			return nullptr;
-		}
-
-		return MakeUnique<FDataflowDebugDraw>(SceneProxy, DataflowScene->ModifySceneElements());
+		return MakeUnique<FDataflowDebugDraw>(*DebugDrawComponent, DataflowScene->ModifySceneElements());
 	}
 
 	/** Update the debug draw component from the selected/pinned nodes matching the NodeType */
@@ -166,8 +159,8 @@ namespace UE::Dataflow::Private
 		DataflowScene->ModifySceneElements().Reset();
 		
 		TObjectPtr<UDataflowDebugDrawComponent>& DebugDrawComponent = DataflowScene->ModifyDebugDrawComponent();
-		const TUniquePtr<IDataflowDebugDrawInterface> DebugDrawObject =
-				CreateDebugDrawComponent(DataflowScene, DebugDrawComponent);
+		const TUniquePtr<FDataflowDebugDraw> DebugDraw = CreateDebugDrawComponent(DataflowScene, DebugDrawComponent);
+		IDataflowDebugDrawInterface& DebugDrawObject = *DebugDraw;
 
 		TSharedPtr<FDataflowBaseElement> RootSceneElement = MakeShared<FDataflowBaseElement>(RootName, nullptr, FBox(ForceInitToZero), bIsConstruction);
 		DataflowScene->ModifySceneElements().Add(RootSceneElement);
@@ -182,7 +175,7 @@ namespace UE::Dataflow::Private
 		}
 	
 		const TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext();
-		if (DebugDrawObject && DataflowContext)
+		if (DataflowContext)
 		{
 			if (const UDataflowEdNode* const SelectedNode = EditorContent->GetSelectedNode())
 			{
@@ -192,13 +185,13 @@ namespace UE::Dataflow::Private
 					{
 						if (SelectedDataflowNode->CanDebugDrawViewMode(CurrentViewMode))
 						{
-							DebugDrawObject->ResetAllState();
+							DebugDrawObject.ResetAllState();
 
 							FDataflowNode::FDebugDrawParameters DebugDrawParameters;
 							DebugDrawParameters.bNodeIsSelected = true;
 							DebugDrawParameters.bNodeIsPinned = false;
 							DebugDrawParameters.CurrentViewMode = CurrentViewMode;
-							SelectedDataflowNode->DebugDraw(*DataflowContext, *DebugDrawObject, DebugDrawParameters);
+							SelectedDataflowNode->DebugDraw(*DataflowContext, DebugDrawObject, DebugDrawParameters);
 						}
 					}
 				}
@@ -214,13 +207,13 @@ namespace UE::Dataflow::Private
 						{
 							if (PinnedDataflowNode->CanDebugDrawViewMode(CurrentViewMode))
 							{
-								DebugDrawObject->ResetAllState();
+								DebugDrawObject.ResetAllState();
 
 								FDataflowNode::FDebugDrawParameters DebugDrawParameters;
 								DebugDrawParameters.bNodeIsSelected = false;
 								DebugDrawParameters.bNodeIsPinned = true;
 								DebugDrawParameters.CurrentViewMode = CurrentViewMode;
-								PinnedDataflowNode->DebugDraw(*DataflowContext, *DebugDrawObject, DebugDrawParameters);
+								PinnedDataflowNode->DebugDraw(*DataflowContext, DebugDrawObject, DebugDrawParameters);
 							}
 						}
 					}
@@ -230,10 +223,9 @@ namespace UE::Dataflow::Private
 
 		DataflowScene->RegisterSceneElements(bIsConstruction);
 
-		DebugDrawComponent->UpdateBounds();
-		DebugDrawComponent->MarkRenderTransformDirty();
+		DebugDraw->SubmitToComponent();
 
-		DebugDrawOverlay = DebugDrawObject ? DebugDrawObject->GetOverlayText() : FString();
+		DebugDrawOverlay = DebugDrawObject.GetOverlayText();
 	}
 
 	static TSharedPtr<FDataflowEditorToolkit> GetAssetEditorToolkitFromMenuContext(UAssetEditorToolkitMenuContext* Context)

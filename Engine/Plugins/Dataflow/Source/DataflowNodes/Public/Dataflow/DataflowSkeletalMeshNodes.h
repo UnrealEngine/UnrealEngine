@@ -51,6 +51,12 @@ private :
 
 	/** Skeletal mesh to use to populate/draw scene elements */
 	const FReferenceSkeleton ReferenceSkeleton;
+
+	/**
+	 * Elements created for each bone (null if the bone could not be added), indexed by bone index.
+	 * Kept here since the render thread must not read DataflowElements, which the GT resets and refills on every debug draw update.
+	 */
+	TArray<TSharedPtr<FDataflowBaseElement>> BoneElements;
 		
 	/** Previous element selection */
 	TArray<bool> PreviousSelection;
