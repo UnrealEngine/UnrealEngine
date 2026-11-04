@@ -252,7 +252,11 @@ int32 UExporter::ExportToFile( UObject* Object, UExporter* InExporter, const TCH
 
 bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 {
-	check(Task);
+	if (!Task)
+	{
+		UE_LOGF(LogExporter, Warning, "RunAssetExportTask called with a null task");
+		return false;
+	}
 
 	OnPreAssetExportTask.Broadcast(*Task);
 	const bool bSuccess = RunAssetExportTaskInternal(Task);
@@ -262,6 +266,13 @@ bool UExporter::RunAssetExportTask(class UAssetExportTask* Task)
 
 bool UExporter::RunAssetExportTaskInternal(UAssetExportTask* Task)
 {
+	if (!Task->Object)
+	{
+		Task->Errors.Add(FString::Printf(TEXT("No object to export to '%s'"), *Task->Filename));
+		UE_LOGF(LogExporter, Warning, "%ls", *Task->Errors.Last());
+		return false;
+	}
+
 	CurrentFilename = Task->Filename;
 	struct FScopedCleanup
 	{
