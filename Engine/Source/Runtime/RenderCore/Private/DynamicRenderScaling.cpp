@@ -182,4 +182,11 @@ void UpdateHeuristicsSettings()
 	}
 }
 
+void UpdateHeuristicsSettings(FBudget& Budget)
+{
+	check(IsInRenderingThread());
+	Budget.CachedSettings = (*Budget.HeuristicSettingsGetter)();
+	check(Budget.CachedSettings.Model != EHeuristicModel::Unknown);
+}
+
 } // namespace DynamicRenderScaling

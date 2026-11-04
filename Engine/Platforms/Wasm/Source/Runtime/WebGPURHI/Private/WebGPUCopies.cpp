@@ -33,7 +33,8 @@ namespace UE::WebGPU
 		Layout.rowsPerImage = RowsPerImage;
 		// Copies of block-compressed formats cover whole blocks
 		const uint32 BlockX = Info.BlockSizeX, BlockY = Info.BlockSizeY;
-		WGPUExtent3D Extent = { uint32(Align(Size.X, BlockX)), uint32(Align(Size.Y, BlockY)), uint32(FMath::Max(Size.Z, 1)) };
+		// (AlignArbitrary: Align needs a power of two, and ASTC has 6x6, 10x10 and 12x12 blocks)
+		WGPUExtent3D Extent = { uint32(AlignArbitrary(Size.X, BlockX)), uint32(AlignArbitrary(Size.Y, BlockY)), uint32(FMath::Max(Size.Z, 1)) };
 		const uint64 Bytes = uint64(RowPitch) * RowsPerImage * Extent.depthOrArrayLayers;
 		if (WebGPUGetFormat(Desc.Format).bA8AsRGBA)
 		{
@@ -127,7 +128,7 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 			To.buffer = Staging;
 			To.layout.bytesPerRow = Pitch;
 			To.layout.rowsPerImage = Rows;
-			const WGPUExtent3D Extent = { uint32(Align(Width, Info.BlockSizeX)), uint32(Align(Height, Info.BlockSizeY)), 1 };
+			const WGPUExtent3D Extent = { uint32(AlignArbitrary(Width, Info.BlockSizeX)), uint32(AlignArbitrary(Height, Info.BlockSizeY)), 1 };
 			wgpuCommandEncoderCopyTextureToBuffer(Exec().Encoder, &From, &To, &Extent);
 			SubmitPending();
 			// w177 (QA-0049): the back buffer is PF_B8G8R8A8 to UE; on an rgba8unorm surface its bytes come out RGBA, so the copy's
@@ -203,7 +204,7 @@ void FWebGPUCommandContext::RHICopyTexture(FRHITexture* SourceTexture, FRHITextu
 			// Compressed formats copy whole blocks: a mip smaller than a block copies its one (physical) block
 			const FPixelFormatInfo& Block = GPixelFormats[SourceDesc.Format];
 			const FPixelFormatInfo& DestBlock = GPixelFormats[Dest->GetDesc().Format];
-			WGPUExtent3D Extent = { uint32(Align(Size.X, Block.BlockSizeX)), uint32(Align(Size.Y, Block.BlockSizeY)), SourceDesc.IsTexture3D() ? uint32(Size.Z) : FMath::Max(CopyInfo.NumSlices, 1u) };
+			WGPUExtent3D Extent = { uint32(AlignArbitrary(Size.X, Block.BlockSizeX)), uint32(AlignArbitrary(Size.Y, Block.BlockSizeY)), SourceDesc.IsTexture3D() ? uint32(Size.Z) : FMath::Max(CopyInfo.NumSlices, 1u) };
 			const bool bSameBlockSize = Block.BlockSizeX == DestBlock.BlockSizeX && Block.BlockSizeY == DestBlock.BlockSizeY;
 			if (!bSameBlockSize && Block.BlockBytes == DestBlock.BlockBytes && Block.BlockSizeX == 1 && Block.BlockSizeY == 1 && !SourceDesc.IsTexture3D())
 			{
