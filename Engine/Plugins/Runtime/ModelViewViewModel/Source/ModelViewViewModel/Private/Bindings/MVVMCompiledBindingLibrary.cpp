@@ -266,7 +266,14 @@ TValueOrError<void, FMVVMCompiledBindingLibrary::EExecutionFailingReason> FMVVMC
 		}
 		else
 		{
-			ConversionFunction = UE::MVVM::FFunctionContext(FoundConversionFunction.GetValue().GetObjectVariant().GetUObject(), FoundConversionFunction.GetValue().GetFieldVariant().GetFunction());
+			UObject* ConversionObject = FoundConversionFunction.GetValue().GetObjectVariant().GetUObject();
+			UFunction* ConversionFunctionPtr = FoundConversionFunction.GetValue().GetFieldVariant().GetFunction();
+			// A widget left behind by a failed recompile can resolve a function from another version of its class.
+			if (!ConversionObject->GetClass()->IsChildOf(ConversionFunctionPtr->GetOuterUClass()))
+			{
+				return MakeError(EExecutionFailingReason::InvalidConversionFunction);
+			}
+			ConversionFunction = UE::MVVM::FFunctionContext(ConversionObject, ConversionFunctionPtr);
 		}
 	}
 
