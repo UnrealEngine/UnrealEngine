@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// w161 (Docs/Plans/browser-port.md P5.1): the IoStore HTTP client compiles on Wasm with POSIX socket declarations
-// (Private/CoreHttp/Http.inl). The game streams nothing on demand; Emscripten's sockets would need a proxy and stay unused.
+// The IoStore HTTP client (IoStore on demand) on Wasm runs over the browser's fetch() (Private/CoreHttp/FetchClient.inl).
 
 using UnrealBuildTool;
 
@@ -12,5 +11,10 @@ public class IoStoreHttpClient_Wasm : IoStoreHttpClient
 		PrivateDependencyModuleNames.Remove("OpenSSL");
 		PrivateDefinitions.Remove("IAS_HTTP_HAS_OPENSSL=1");
 		PrivateDefinitions.Add("IAS_HTTP_HAS_OPENSSL=0");
+
+		// The client runs over the browser's fetch() (Private/CoreHttp/FetchClient.inl): the browser owns connections, TLS and
+		// HTTP/2, so neither the socket client nor nghttp2 is compiled
+		PrivateDefinitions.Add("IAS_HTTP_FETCH=1");
+		PrivateDependencyModuleNames.Remove("nghttp2");
 	}
 }
