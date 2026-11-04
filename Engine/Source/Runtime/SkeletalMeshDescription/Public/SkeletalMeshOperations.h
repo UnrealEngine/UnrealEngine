@@ -186,7 +186,7 @@ public:
 	/**
 	 * Helper function to follow behavior generated in FSkeletalMeshImportData::GetMeshDescription, just straight on FMeshDescriptions
 	 * It will do the following steps:
-	 *		- ConvertSmoothGroupToHardEdges
+	 *		- Convert the smoothing masks to hard edges (FaceSmoothingMasks is indexed by FTriangleID, as produced by ConvertHardEdgesToSmoothMasks)
 	 *		- ValidateAndFixData
 	 *		- HasInvalidVertexInstanceNormalsOrTangents -> ComputeTriangleTangentsAndNormals
 	 *		- (Re)BuildIndexers
