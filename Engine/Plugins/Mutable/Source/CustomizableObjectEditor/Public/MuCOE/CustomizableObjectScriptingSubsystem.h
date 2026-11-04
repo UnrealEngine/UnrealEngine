@@ -7,8 +7,15 @@
 #include "Containers/UnrealString.h"
 #include "EditorSubsystem.h"
 #include "Math/Vector2D.h"
+#include "Misc/Optional.h"
+#include "MuCO/CustomizableObjectInstance.h"
+#include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
+#include "StructUtils/InstancedStruct.h"
+#include "Templates/Function.h"
+#include "Templates/SubclassOf.h"
 #include "Templates/UniquePtr.h"
 #include "ToolsetCore/ToolsetProvider.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 #include "MuCOE/CustomizableObjectScriptingTypes.h"
 
@@ -16,7 +23,12 @@
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
+class UAnimInstance;
 class UCustomizableObject;
+class UCustomizableObjectInstance;
+class UMaterialInterface;
+class USkeletalMesh;
+class UTexture;
 namespace UE::Toolset { class FToolsetRegistration; }
 
 // Functions are PythonCallable, callable as unreal.CustomizableObjectScriptingSubsystem, and AICallable: the subsystem is
@@ -50,7 +62,14 @@ namespace UE::Toolset { class FToolsetRegistration; }
  * As in the content browser, objects in folders the user cannot see are not found, read-only folders cannot be edited, and an
  * object cannot reference an asset the project's asset reference policy refuses (e.g. free content referencing paid content).
  *
- * Every change is one undo step. Errors raise, with a message starting with "[Code:Argument]". Assets are not saved.
+ * Instances: CreateCustomizableObjectInstance, then, once its object is compiled, GetCustomizableObjectInstanceInfo for its
+ * parameters and their values, the typed Set...Parameter functions (SetFloatParameter, SetEnumParameter...), and
+ * UpdateCustomizableObjectInstance followed by GetCustomizableObjectInstanceUpdateStatus to generate it.
+ *
+ * BakeCustomizableObjectInstance turns an instance into regular assets (meshes, materials, textures), which it saves.
+ *
+ * Every change is one undo step. Errors raise, with a message starting with "[Code:Argument]". Assets are not saved, except
+ * by BakeCustomizableObjectInstance.
  */
 UCLASS(MinimalAPI)
 class UCustomizableObjectScriptingSubsystem : public UEditorSubsystem, public IToolsetProvider
@@ -110,7 +129,7 @@ public:
 
 	/**
 	 * Returns the parent of a Customizable Object, its own settings (Properties: compile options...) and, once it is
-	 * compiled, its components, parameters and states with their runtime parameters and settings (mesh and texture
+	 * compiled, its components, parameters (with their types, values and default values) and states with their runtime parameters and settings (mesh and texture
 	 * streaming, live update mode, forced parameter values). States are set in the States property of the base Object node;
 	 * without any, the object has one state, "Default".
 	 * @param Object The Customizable Object to read.
@@ -393,7 +412,373 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
 	UE_API int32 RemoveAllLinks(UCustomizableObject* Object, const FString& PinPath, const FString& Direction = TEXT(""));
 
+	// Instances
+
+	/**
+	 * Creates a Customizable Object instance asset, as the Customizable Object's "Create New Instance" menu entry does. Its
+	 * parameters can be read and set once Object is compiled.
+	 * @param AssetPath Path of the new asset, e.g. "/Game/Characters/CO_Character_Inst".
+	 * @param Object The Customizable Object the instance is of. It does not need to be compiled.
+	 * @param bMakeUniqueName If an asset exists at AssetPath, create the new one next to it with a free name, as for CreateCustomizableObject.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API UCustomizableObjectInstance* CreateCustomizableObjectInstance(const FString& AssetPath, UCustomizableObject* Object, bool bMakeUniqueName = false);
+
+	/**
+	 * Deletes a Customizable Object instance asset. Refuses, listing them, while other assets reference it, as DeleteCustomizableObject does.
+	 * @param AssetPath Path of the asset, e.g. "/Game/Characters/CO_Character_Inst". Virtual paths are accepted.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void DeleteCustomizableObjectInstance(const FString& AssetPath);
+
+	/**
+	 * Makes an instance an instance of another Customizable Object. Parameters the objects share keep their values; others
+	 * take the new object's defaults once it is compiled.
+	 * @param Instance The instance to edit.
+	 * @param Object The Customizable Object the instance is to be of.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetInstanceCustomizableObject(UCustomizableObjectInstance* Instance, UCustomizableObject* Object);
+
+	/**
+	 * Returns the object of an instance and, once that is compiled, its current state and its parameters with their values.
+	 * Their types, values and defaults are the object's: see GetCustomizableObjectInfo. Which parameters have an effect is
+	 * known once the instance is updated: see GetCustomizableObjectInstanceUpdateResult.
+	 * @param Instance The instance to read.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API FCustomizableObjectScriptingInstanceInfo GetCustomizableObjectInstanceInfo(UCustomizableObjectInstance* Instance);
+
+	/**
+	 * Sets the state of an instance, as the instance editor's state selector does. Its object must be compiled.
+	 * @param Instance The instance to edit.
+	 * @param State A state of the instance's object, as GetCustomizableObjectInfo lists them.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetInstanceState(UCustomizableObjectInstance* Instance, const FString& State);
+
+	/**
+	 * Sets parameters of an instance back to their object's defaults, as the instance editor's reset buttons do, as one undo
+	 * step. Its object must be compiled. Nothing is reset if any parameter is not found.
+	 * @param Instance The instance to edit.
+	 * @param ParameterNames Parameters to reset. Empty resets all of them.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void ResetInstanceParameters(UCustomizableObjectInstance* Instance, const TArray<FString>& ParameterNames);
+
+	/**
+	 * Sets random values to the Float (between 0 and 1, whatever the parameter's range), Bool, enum and Color parameters of an
+	 * instance. Others keep their values. Its object must be compiled.
+	 * @param Instance The instance to edit.
+	 * @param Seed The same seed gives the same values for the same compiled object.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void RandomizeInstanceParameters(UCustomizableObjectInstance* Instance, int32 Seed);
+
+	/**
+	 * Starts generating the meshes, materials and textures of an instance from its parameters, and returns at once: poll
+	 * GetCustomizableObjectInstanceUpdateStatus until its Status is no longer "Updating", then read
+	 * GetCustomizableObjectInstanceUpdateResult. An update Mutable discards (e.g. mutable.GenerateInstancesWithinRange set, for an
+	 * instance no component uses) leaves the Status "NotUpdated", without a result.
+	 * The editor makes progress between calls.
+	 * Its object must be compiled. The Set...Parameter functions also start an update, as the instance editor does.
+	 * What is generated is transient: it is not saved with the instance.
+	 * @param Instance The instance to update.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void UpdateCustomizableObjectInstance(UCustomizableObjectInstance* Instance);
+
+	/**
+	 * Returns whether an instance was updated, or is updating.
+	 * @param Instance The instance to read.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API FCustomizableObjectScriptingInstanceUpdateStatus GetCustomizableObjectInstanceUpdateStatus(UCustomizableObjectInstance* Instance);
+
+	/**
+	 * Returns the result of the last update of an instance, the components it generated (their meshes, materials and
+	 * Animation Blueprints), and the parameters that had an effect.
+	 * @param Instance The instance to read.
+	 * @return No value while the instance is updating, or if it was not updated.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<FCustomizableObjectScriptingInstanceResult> GetCustomizableObjectInstanceUpdateResult(UCustomizableObjectInstance* Instance);
+
+	/**
+	 * Returns all the parameter values of an instance as text, as the instance editor's "Copy All Parameters" copies them, to
+	 * set them back or on another instance with ImportInstanceParameters.
+	 * @param Instance The instance to read.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<FString> ExportInstanceParameters(UCustomizableObjectInstance* Instance);
+
+	/**
+	 * Sets all the parameter values of an instance from text that ExportInstanceParameters returned, or that the instance
+	 * editor's "Copy All Parameters" copied, as one undo step, and starts an update of it. The parameters the text lists are
+	 * set, and the state it names; the others keep their values. The instance keeps its object: from an instance of another
+	 * object, only the parameters both objects have are set, and the instance keeps its state. Its object must be compiled. Nothing is set if the text cannot be read, or references an asset the instance could not
+	 * reference with a Set...Parameter function.
+	 * @param Instance The instance to edit.
+	 * @param Parameters The text.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void ImportInstanceParameters(UCustomizableObjectInstance* Instance, const FString& Parameters);
+
+	// Instance baking
+
+	/**
+	 * Starts baking an instance into regular assets (skeletal meshes, materials, textures...), as the Customizable Object
+	 * editor's "Bake Instance" does, and returns at once: poll GetCustomizableObjectInstanceBakeStatus until its Status is
+	 * "Baked", then read GetCustomizableObjectInstanceBakeResult. The editor makes progress between calls. The bake compiles
+	 * the object with high quality textures and updates a copy of the instance first, which can take a while.
+	 * Unlike other functions, it saves the assets it bakes, without asking, overwriting assets of the same name in OutputPath.
+	 * The baked assets reference the resources they do not bake (unless bExportAllResources), without the asset reference
+	 * policy checks that functions setting a reference apply.
+	 * Only one instance bakes at a time: while another one bakes, this raises, and while the editor's "Bake Instance" bakes one,
+	 * the bake fails (its result's bSucceeded is false).
+	 * @param Instance The instance to bake. The asset is not modified, but if the bake recompiles its object (for high quality
+	 *                 textures), the object's instances lose what they generated and must be updated again.
+	 * @param OutputPath Folder of the baked assets, e.g. "/Game/Baked". Virtual paths are accepted.
+	 * @param BaseName Name part of every baked asset, e.g. "Character" for "SK_Character_Body". Empty for the instance's name.
+	 *                 Without characters file names cannot have (e.g. ":" or "/").
+	 * @param bExportAllResources Also bake the resources the instance uses unmodified (e.g. a texture Mutable passes through),
+	 *                            rather than referencing them.
+	 * @param bGenerateConstantMaterialInstances Bake Material Instance Constants rather than the instance's material instances.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void BakeCustomizableObjectInstance(UCustomizableObjectInstance* Instance, const FString& OutputPath, const FString& BaseName = TEXT(""),
+		bool bExportAllResources = false, bool bGenerateConstantMaterialInstances = false);
+
+	/**
+	 * Returns whether an instance was baked, or is baking.
+	 * @param Instance The instance to read.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API FCustomizableObjectScriptingInstanceBakeStatus GetCustomizableObjectInstanceBakeStatus(UCustomizableObjectInstance* Instance);
+
+	/**
+	 * Returns the result of the last bake of an instance, and the assets it saved.
+	 * @param Instance The instance to read.
+	 * @return No value while the instance is baking, or if the subsystem did not bake it.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<FCustomizableObjectScriptingInstanceBakeResult> GetCustomizableObjectInstanceBakeResult(UCustomizableObjectInstance* Instance);
+
+	// Instance parameters
+	//
+	// Each type has a setter and a getter. The instance's object must be compiled, and the parameter must be of that type, as
+	// GetCustomizableObjectInstanceInfo lists it. A getter returns no value (None, or null over the toolset) when it raises:
+	// an object parameter's getter returns a null value set for a cleared parameter. A setter is one undo step, and starts an update of the instance, as the
+	// instance editor does. An asset value, or an asset a struct value references, cannot be one the project's asset
+	// reference policy does not let the instance reference, nor in a folder the user cannot see; null clears an asset value.
+
+	/**
+	 * @param Instance The instance to edit.
+	 * @param ParameterName A Bool parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetBoolParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, bool Value);
+
+	/**
+	 * @param Instance The instance to read.
+	 * @param ParameterName A Bool parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<bool> GetBoolParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName);
+
+	/**
+	 * @param Instance The instance to edit.
+	 * @param ParameterName An Enum parameter.
+	 * @param Value One of the parameter's EnumValues. "None" only if it is one of them, as for a One or None group.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetEnumParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, const FString& Value);
+
+	/**
+	 * @param Instance The instance to read.
+	 * @param ParameterName An Enum parameter.
+	 * @return The selected option.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<FString> GetEnumParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName);
+
+	/**
+	 * @param Instance The instance to edit.
+	 * @param ParameterName A Float parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetFloatParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, float Value);
+
+	/**
+	 * @param Instance The instance to read.
+	 * @param ParameterName A Float parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<float> GetFloatParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName);
+
+	/**
+	 * @param Instance The instance to edit.
+	 * @param ParameterName A Color parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetColorParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, FLinearColor Value);
+
+	/**
+	 * @param Instance The instance to read.
+	 * @param ParameterName A Color parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<FLinearColor> GetColorParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName);
+
+	/**
+	 * @param Instance The instance to edit.
+	 * @param ParameterName A Transform parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetTransformParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, const FTransform& Value);
+
+	/**
+	 * @param Instance The instance to read.
+	 * @param ParameterName A Transform parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<FTransform> GetTransformParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName);
+
+	/**
+	 * @param Instance The instance to edit.
+	 * @param ParameterName A Projector parameter.
+	 * @param Value Position, direction, up vector, scale, angle and projection type of the projector.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetProjectorParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, const FCustomizableObjectProjector& Value);
+
+	/**
+	 * @param Instance The instance to read.
+	 * @param ParameterName A Projector parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<FCustomizableObjectProjector> GetProjectorParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName);
+
+	/**
+	 * @param Instance The instance to edit.
+	 * @param ParameterName A Texture parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetTextureParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, UTexture* Value);
+
+	/**
+	 * @param Instance The instance to read.
+	 * @param ParameterName A Texture parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<UTexture*> GetTextureParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName);
+
+	/**
+	 * @param Instance The instance to edit.
+	 * @param ParameterName A SkeletalMesh parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetSkeletalMeshParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, USkeletalMesh* Value);
+
+	/**
+	 * @param Instance The instance to read.
+	 * @param ParameterName A SkeletalMesh parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<USkeletalMesh*> GetSkeletalMeshParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName);
+
+	/**
+	 * @param Instance The instance to edit.
+	 * @param ParameterName A Material parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetMaterialParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, UMaterialInterface* Value);
+
+	/**
+	 * @param Instance The instance to read.
+	 * @param ParameterName A Material parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<UMaterialInterface*> GetMaterialParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName);
+
+	/**
+	 * @param Instance The instance to edit.
+	 * @param ParameterName An AnimClass parameter.
+	 * @param Value An Animation Blueprint's generated class.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetAnimClassParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, TSubclassOf<UAnimInstance> Value);
+
+	/**
+	 * @param Instance The instance to read.
+	 * @param ParameterName An AnimClass parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<TSubclassOf<UAnimInstance>> GetAnimClassParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName);
+
+	/**
+	 * @param Instance The instance to edit.
+	 * @param ParameterName An InstancedStruct parameter (an external type).
+	 * @param Value A struct of the parameter's struct type, or of a type derived from it, as its DefaultValue shows it.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetInstancedStructParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, const FInstancedStruct& Value);
+
+	/**
+	 * @param Instance The instance to read.
+	 * @param ParameterName An InstancedStruct parameter (an external type).
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<FInstancedStruct> GetInstancedStructParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName);
+
+	/**
+	 * @param Instance The instance to edit.
+	 * @param ParameterName A Primitive parameter.
+	 * @param Value A primitive, e.g. an FCustomizableObjectPlane; an FCustomizableObjectEmptyPrimitive for none.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Mutable")
+	UE_API void SetPrimitiveParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName, const TInstancedStruct<FCustomizableObjectPrimitive>& Value);
+
+	/**
+	 * @param Instance The instance to read.
+	 * @param ParameterName A Primitive parameter.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Mutable")
+	UE_API TOptional<TInstancedStruct<FCustomizableObjectPrimitive>> GetPrimitiveParameter(UCustomizableObjectInstance* Instance, const FString& ParameterName);
+
 private:
+	/**
+	 * Makes a change to an instance as one undo step, then starts an update of it if its object is compiled, as the instance
+	 * editor does. The instance's last update result is forgotten: its status is then the instance's own.
+	 */
+	void ApplyInstanceChange(UCustomizableObjectInstance* Instance, const FText& Description, TFunctionRef<void()> Change);
+
+	/** Whether an update of an instance is running or queued, whoever started it. */
+	bool IsUpdatePending(const UCustomizableObjectInstance& Instance) const;
+
+	/** The result of the last update of an instance. No value while it is updating, or if it was not updated since it was loaded or its object compiled. */
+	TOptional<EUpdateResult> FindLastUpdateResult(const UCustomizableObjectInstance& Instance) const;
+
+	/** Bound to FBakingConfiguration::OnBakeOperationCompletedCallback by BakeCustomizableObjectInstance. Not callable from scripts. */
+	UFUNCTION()
+	void OnBakeOperationCompleted(const FCustomizableObjectInstanceBakeOutput BakeOperationOutput);
+
+	/** The instance BakeCustomizableObjectInstance is baking, while bIsBaking. */
+	TWeakObjectPtr<UCustomizableObjectInstance> BakingInstance;
+
+	bool bIsBaking = false;
+
+	/** The last bake of each instance the subsystem baked. */
+	TMap<TWeakObjectPtr<UCustomizableObjectInstance>, FCustomizableObjectScriptingInstanceBakeResult> LastBakeResults;
+
+	/** The last update UpdateCustomizableObjectInstance started for an instance, and its result. Defined in the .cpp. */
+	struct FLastUpdate;
+
+	/** Per instance, while its result is not known to be stale. */
+	TMap<TWeakObjectPtr<UCustomizableObjectInstance>, TSharedPtr<FLastUpdate>> LastUpdateResults;
+
+	uint32 LastUpdateSerial = 0;
+
 	/** While set, registers the class as a toolset whenever the toolset registry is loaded. */
 	TUniquePtr<UE::Toolset::FToolsetRegistration> ToolsetRegistration;
 };
