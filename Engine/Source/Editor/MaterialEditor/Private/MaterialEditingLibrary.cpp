@@ -106,7 +106,11 @@ static int32 GetExpressionOutputIndexByName(UMaterialExpression* Expression, con
 	
 	int32 Result = INDEX_NONE;
 
-	if (Expression->Outputs.Num() == 0)
+	// GetOutputs, not Outputs: some expressions only name their outputs there (a Dynamic Parameter copies its ParamNames in),
+	// so the stored names can be empty or stale.
+	const TArray<FExpressionOutput>& ExpressionOutputs = Expression->GetOutputs();
+
+	if (ExpressionOutputs.Num() == 0)
 	{
 		// leave as INDEX_NONE
 	}
@@ -118,11 +122,11 @@ static int32 GetExpressionOutputIndexByName(UMaterialExpression* Expression, con
 	else
 	{
 		// Iterate over outputs and look for name match
-		for (int OutIdx = 0; OutIdx < Expression->Outputs.Num(); OutIdx++)
+		for (int OutIdx = 0; OutIdx < ExpressionOutputs.Num(); OutIdx++)
 		{
 			bool bFoundMatch = false;
 
-			FExpressionOutput& Output = Expression->Outputs[OutIdx];
+			const FExpressionOutput& Output = ExpressionOutputs[OutIdx];
 			// If output name is no empty - see if it matches
 			if(!Output.OutputName.IsNone())
 			{
@@ -1424,13 +1428,13 @@ FString UMaterialEditingLibrary::GetMaterialPropertyInputNodeOutputName(UMateria
 	if (Material)
 	{
 		FExpressionInput* ExpressionInput = Material->GetExpressionInputForProperty(Property);
-		if (ExpressionInput
-			&& ExpressionInput->OutputIndex != INDEX_NONE
-			&& ExpressionInput->Expression
-			&& ExpressionInput->OutputIndex < ExpressionInput->Expression->Outputs.Num())
+		if (ExpressionInput && ExpressionInput->Expression)
 		{
-			FExpressionOutput& Output = ExpressionInput->Expression->Outputs[ExpressionInput->OutputIndex];
-			return GetExpressionOutputName(Output);
+			const TArray<FExpressionOutput>& SourceOutputs = ExpressionInput->Expression->GetOutputs();
+			if (SourceOutputs.IsValidIndex(ExpressionInput->OutputIndex))
+			{
+				return GetExpressionOutputName(SourceOutputs[ExpressionInput->OutputIndex]);
+			}
 		}
 	}
 	return FString();
@@ -1517,15 +1521,36 @@ bool UMaterialEditingLibrary::GetInputNodeOutputNameForMaterialExpression(UMater
 	{
 		if (It->Expression == InputNode)
 		{
-			if(It->OutputIndex != INDEX_NONE && It->OutputIndex < InputNode->Outputs.Num())
+			const TArray<FExpressionOutput>& SourceOutputs = InputNode->GetOutputs();
+			if (SourceOutputs.IsValidIndex(It->OutputIndex))
 			{
-				FExpressionOutput& Output = InputNode->Outputs[It->OutputIndex];
-				OutputName = GetExpressionOutputName(Output);
+				OutputName = GetExpressionOutputName(SourceOutputs[It->OutputIndex]);
 				return true;
 			}
 		}
 	}
 	return false;
+}
+
+TArray<FString> UMaterialEditingLibrary::GetInputNodeOutputNamesForMaterialExpression(UMaterialExpression* MaterialExpression)
+{
+	TArray<FString> OutputNames;
+
+	// Same walk as GetMaterialExpressionInputNames and GetInputsForMaterialExpression, so the result is index-aligned with theirs.
+	for (FExpressionInputIterator It{ MaterialExpression }; It; ++It)
+	{
+		FString& OutputName = OutputNames.AddDefaulted_GetRef();
+		if (UMaterialExpression* Source = It->Expression)
+		{
+			const TArray<FExpressionOutput>& SourceOutputs = Source->GetOutputs();
+			if (SourceOutputs.IsValidIndex(It->OutputIndex))
+			{
+				OutputName = GetExpressionOutputName(SourceOutputs[It->OutputIndex]);
+			}
+		}
+	}
+
+	return OutputNames;
 }
 
 void UMaterialEditingLibrary::GetMaterialExpressionNodePosition(UMaterialExpression* MaterialExpression, int32& NodePosX, int32& NodePosY)
@@ -2738,13 +2763,13 @@ TArray<UMaterialExpression*> UMaterialEditingLibrary::GetNodesInComment(UMateria
 	const int64 Top = CommentBox->MaterialExpressionEditorY;
 	const int64 Right = Left + CommentBox->SizeX;
 	const int64 Bottom = Top + CommentBox->SizeY;
-	for (UMaterialExpression* Node : Collection->Expressions)
+	const auto AddIfInside = [CommentBox, Left, Top, Right, Bottom, &NodesInComment](UMaterialExpression* Node)
 	{
-		// A comment made through CreateMaterialExpression is stored in Expressions and would otherwise fit inside itself.
-		// Nodes in other subgraphs share the flat list but not the comment's coordinate space.
-		if (!Node || Node->IsA<UMaterialExpressionComment>() || Node->SubgraphExpression != CommentBox->SubgraphExpression)
+		// A comment always fits inside itself. Nodes in other subgraphs share the flat lists but not the comment's
+		// coordinate space.
+		if (!Node || Node == CommentBox || Node->SubgraphExpression != CommentBox->SubgraphExpression)
 		{
-			continue;
+			return;
 		}
 
 		const FIntPoint Size = EstimateNodeSize(Node);
@@ -2755,6 +2780,17 @@ TArray<UMaterialExpression*> UMaterialEditingLibrary::GetNodesInComment(UMateria
 		{
 			NodesInComment.Add(Node);
 		}
+	};
+
+	// Nested comments count too, as the editor's group movement carries them. Comments authored in the editor are kept
+	// in EditorComments; one made through CreateMaterialExpression is in Expressions.
+	for (UMaterialExpression* Node : Collection->Expressions)
+	{
+		AddIfInside(Node);
+	}
+	for (UMaterialExpressionComment* NestedComment : Collection->EditorComments)
+	{
+		AddIfInside(NestedComment);
 	}
 	return NodesInComment;
 }
