@@ -698,6 +698,29 @@ void FVulkanCommandListContext::Finalize(TArray<FVulkanPayload*>& OutPayloads)
 	}
 
 	FVulkanContextCommon::Finalize(OutPayloads);
+
+	// When the immediate context is finalized but never destroyed, so trim its pipeline states to keep them from accumulating
+	if (IsImmediate())
+	{
+		// Trim every 1/10th of the unused frame limit, this doesn't need to be precise given the large values that are used
+		extern int32 GVulkanPSOFreeAfterUnusedFrames;
+		const int32 TrimIntervalFrames = GVulkanPSOFreeAfterUnusedFrames / 5;
+		const uint32 CurrentFrame = GFrameNumberRenderThread;
+		if ((GVulkanPSOFreeAfterUnusedFrames > 0) && ((int32)(CurrentFrame - LastPipelineStateTrimFrame) > TrimIntervalFrames))
+		{
+			LastPipelineStateTrimFrame = CurrentFrame;
+
+			if (PendingGfxState)
+			{
+				PendingGfxState->TrimPipelineStates();
+			}
+
+			if (PendingComputeState)
+			{
+				PendingComputeState->TrimPipelineStates();
+			}
+		}
+	}
 }
 
 FRHIDescriptorHandle FVulkanCommandListContext::AllocateTransientUniformBlockDescriptor(VkDeviceAddress Address, uint32 Size)

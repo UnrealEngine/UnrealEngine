@@ -19,6 +19,15 @@ static FAutoConsoleVariableRef CVarVulkanNumFramesToWaitForDescriptorDelete(
 	ECVF_ReadOnly
 );
 
+int32 GVulkanPSOFreeAfterUnusedFrames = 0;
+static FAutoConsoleVariableRef GVulkanPSOFreeAfterUnusedFramesCVar(
+	TEXT("r.Vulkan.PSOFreeAfterUnusedFrames"),
+	GVulkanPSOFreeAfterUnusedFrames,
+	TEXT("0: unused PSOs are not removed from the Context's PSO cache.\n")
+	TEXT(">0: The number of frames an unused PSO can remain in the Context's PSO cache. When this is exceeded the PSO is destroyed and memory returned to the system. This can save memory with the risk of increased hitching. (default=0)"), 
+	ECVF_ReadOnly
+);
+
 FVulkanDescriptorPool::FVulkanDescriptorPool(FVulkanDevice* InDevice, const FVulkanDescriptorSetsLayout& InLayout, uint32 MaxSetsAllocations)
 	: Device(InDevice)
 	, MaxDescriptorSets(0)
@@ -335,6 +344,25 @@ FVulkanPendingComputeState::~FVulkanPendingComputeState()
 	}
 }
 
+void FVulkanPendingComputeState::TrimPipelineStates()
+{
+	const int32 MaxUnusedFrames = GVulkanPSOFreeAfterUnusedFrames;
+	if (MaxUnusedFrames > 0)
+	{
+		const uint32 CurrentFrame = GFrameNumberRenderThread;
+		for (auto It = PipelineStates.CreateIterator(); It; ++It)
+		{
+			FVulkanComputePipelineDescriptorState* State = It->Value;
+			if ((State != CurrentState) && ((int32)(CurrentFrame - It->Key->FrameCounter.Get()) > MaxUnusedFrames))
+			{
+				// Remove before deleting, the state may hold the last reference on the pipeline used as key
+				It.RemoveCurrent();
+				delete State;
+			}
+		}
+	}
+}
+
 void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& Context)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
@@ -380,6 +408,25 @@ FVulkanPendingGfxState::~FVulkanPendingGfxState()
 	{
 		FVulkanGraphicsPipelineDescriptorState* State = Pair.Value;
 		delete State;
+	}
+}
+
+void FVulkanPendingGfxState::TrimPipelineStates()
+{
+	const int32 MaxUnusedFrames = GVulkanPSOFreeAfterUnusedFrames;
+	if (MaxUnusedFrames > 0)
+	{
+		const uint32 CurrentFrame = GFrameNumberRenderThread;
+		for (auto It = PipelineStates.CreateIterator(); It; ++It)
+		{
+			FVulkanGraphicsPipelineDescriptorState* State = It->Value;
+			if ((State != CurrentState) && ((int32)(CurrentFrame - It->Key->FrameCounter.Get()) > MaxUnusedFrames))
+			{
+				// Remove before deleting, the state may hold the last reference on the pipeline used as key
+				It.RemoveCurrent();
+				delete State;
+			}
+		}
 	}
 }
 

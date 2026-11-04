@@ -418,6 +418,7 @@ public:
 
 	FVulkanPendingGfxState* PendingGfxState = nullptr;
 	FVulkanPendingComputeState* PendingComputeState = nullptr;
+	uint32 LastPipelineStateTrimFrame = 0;
 
 	// Match the D3D12 maximum of 16 constant buffers per shader stage.
 	enum { MAX_UNIFORM_BUFFERS_PER_SHADER_STAGE = 16 };
