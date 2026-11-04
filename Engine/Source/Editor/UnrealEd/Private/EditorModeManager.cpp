@@ -102,7 +102,7 @@ TAutoConsoleVariable<bool> CVarEnableModelessTools(
 
 TAutoConsoleVariable<bool> CVarEnableITFVisualizer(
 	TEXT("Editor.EnableITFVisualizer"),
-	false,
+	true,
 	TEXT("Enable the new ITF visualizer framework."),
 	ECVF_ReadOnly);
 
