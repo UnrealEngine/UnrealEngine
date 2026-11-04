@@ -109,8 +109,9 @@ void FSceneRenderer::RenderMeshDistanceFieldVisualization(FRDGBuilder& GraphBuil
 		&& (Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0)
 		&& !bVisualizeGlobalDistanceField; // only one visualization enabled at a time
 
-	if (!DoesPlatformSupportDistanceFields(ShaderPlatform)
-		|| !IsUsingDistanceFields(ShaderPlatform)
+	// Same condition as the shaders of this pass (object culling, visualization, upsample): a mobile platform with distance
+	// fields but without mobile DFAO does not compile them.
+	if (!ShouldCompileDistanceFieldAOShaders(ShaderPlatform)
 		|| !(bVisualizeGlobalDistanceField || bVisualizeMeshDistanceFields))
 	{
 		return;
