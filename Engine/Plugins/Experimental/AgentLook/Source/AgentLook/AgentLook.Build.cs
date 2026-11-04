@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// UE 5.9 lane harness (REN-22): the look camera driver. See Private/AgentLookModule.cpp.
+// UE 5.9: the look camera driver. See Private/AgentLookModule.cpp.
 
 using UnrealBuildTool;
 

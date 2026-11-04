@@ -27,7 +27,7 @@ public class BlueprintEditorLibrary : ModuleRules
 				"InputCore",
 				"Json",
 				"JsonUtilities",
-				"KismetCompiler", // UE 5.9 compat (MCP-30): UE6 deleted the KismetCompiler module (55683557); 5.8 still has it
+				"KismetCompiler", // UE 5.9 compat: UE6 deleted the KismetCompiler module (55683557); 5.8 still has it
 				"Projects",
 				"UnrealEd",
 			}

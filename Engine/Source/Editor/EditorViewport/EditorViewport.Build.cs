@@ -2,7 +2,7 @@
 
 using UnrealBuildTool;
 
-// UE 5.9 compat (MCP-29): a shim for UE6's EditorViewport module. UE6 moved viewport types out of UnrealEd into this
+// UE 5.9 compat: a shim for UE6's EditorViewport module. UE6 moved viewport types out of UnrealEd into this
 // module (55635292, 55639942); 5.9 keeps them in UnrealEd. Modules that name "EditorViewport" (UE6's EditorToolset and
 // SceneCaptureToolset) get UnrealEd through the public dependency and UE6's include paths through Public/.
 // UE6-only types (FEditorViewportClientBase, IEditorModeInteractionContext, FViewportHoverEffects) are not provided.
