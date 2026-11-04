@@ -352,6 +352,10 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 			FRHIRenderPassInfo RPInfo(consts->RenderTargets[0].GetTexture()->GetRHI()->GetTexture2D(), MakeRenderTargetActions(RenderTargetLoadAction, ERenderTargetStoreAction::EStore));
 			RHICmdList.BeginRenderPass(RPInfo, TEXT("BinkPass"));
 
+			// Not every RHI resets the viewport at BeginRenderPass (OpenGL keeps the previous pass's), so set it to the whole target.
+			const FIntPoint TargetSize = consts->RenderTargets[0].GetTexture()->Desc.Extent;
+			RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, (float)TargetSize.X, (float)TargetSize.Y, 1.0f);
+
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
