@@ -3,8 +3,10 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "HAL/CriticalSection.h"
+#include "InputState.h"
 #include "Math/Box2D.h"
 #include "Math/Matrix.h"
 #include "Math/NumericLimits.h"
@@ -20,9 +22,12 @@
 #include "Selection/DynamicMeshSelectables.h"
 #include "Selection/DynamicMeshSelectionPixelSpace.h"
 #include "Selection/DynamicMeshSelectionTriangleVisibilityPass.h"
+#include "Selections/GeometrySelection.h"
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+
+struct FViewCameraState;
 
 namespace UE::Geometry
 {
@@ -33,6 +38,17 @@ class FDynamicMeshSelectionVisibilityBufferCache
 public:
 	struct FMarqueeQuery
 	{
+		[[nodiscard]] static TOptional<FMarqueeQuery> MakeRectangle(
+			const FInputDeviceRay& InStartDeviceRay,
+			const FInputDeviceRay& InEndDeviceRay,
+			const FViewCameraState& InCameraState,
+			bool bInIncludeOccluded);
+
+		[[nodiscard]] static TOptional<FMarqueeQuery> MakePolyLasso(
+			TConstArrayView<FInputDeviceRay> InDeviceRays,
+			const FViewCameraState& InCameraState,
+			bool bInIncludeOccluded);
+
 		uint32 ViewKey = 0;
 
 		FBox2D ViewportBounds = FBox2D(ForceInit);
@@ -43,6 +59,14 @@ public:
 
 	struct FPickQuery
 	{
+		[[nodiscard]] static TOptional<FPickQuery> Make(
+			const FInputDeviceRay& InDeviceRay,
+			const FViewCameraState& InCameraState,
+			const FGeometrySelection& InCurrentSelection,
+			const FDynamicMeshSelectables::FSelectionMode& InSelectionMode,
+			FDynamicMeshSelectables& InOutSelectables,
+			EGeometrySelectionChangeType InChangeType);
+
 		uint32 ViewKey = 0;
 
 		FVector2D ViewportPosition = FVector2D::ZeroVector;
@@ -54,6 +78,11 @@ public:
 
 	struct FSurfaceHitQuery
 	{
+		[[nodiscard]] static TOptional<FSurfaceHitQuery> Make(
+			const FInputDeviceRay& InDeviceRay,
+			const FViewCameraState& InCameraState,
+			const FDynamicMeshSelectables::FSelectionMode& InSelectionMode);
+
 		uint32 ViewKey = 0;
 
 		FVector2D ViewportPosition = FVector2D::ZeroVector;
@@ -88,7 +117,7 @@ public:
 		const FDynamicMeshSelectableModeData& InModeData,
 		const FMarqueeQuery& InMarqueeQuery) const;
 
-	TOptional<uint64> QueryPick(
+	TArray<uint64> QueryPick(
 		const FDynamicMeshSelectableModeData& InModeData,
 		const FPickQuery& InPickQuery) const;
 

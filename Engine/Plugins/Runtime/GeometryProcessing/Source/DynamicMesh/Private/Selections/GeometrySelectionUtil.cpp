@@ -2955,7 +2955,7 @@ bool UE::Geometry::CombineSelectionInPlace(
 			for (uint64 ItemA : SelectionA.Selection)
 			{
 				uint64 FoundItemB;
-				if (UE::Geometry::FindInSelectionByTopologyID(SelectionA, FGeoSelectionID(ItemA).TopologyID, FoundItemB) == false)
+				if (UE::Geometry::FindInSelectionByTopologyID(SelectionB, FGeoSelectionID(ItemA).TopologyID, FoundItemB) == false)
 				{
 					ToRemove.Add(ItemA);
 				}
@@ -2974,6 +2974,71 @@ bool UE::Geometry::CombineSelectionInPlace(
 	}
 
 	return false;
+}
+
+
+
+bool UE::Geometry::MakeInvertedSelection(
+	const UE::Geometry::FDynamicMesh3& InMesh,
+	const FGroupTopology* InGroupTopology,
+	const FGeometrySelection& InReferenceSelection,
+	FGeometrySelection& OutInvertedSelection)
+{
+	OutInvertedSelection.Reset();
+	OutInvertedSelection.InitializeTypes(InReferenceSelection);
+
+	const bool bEnableTopologyIDFiltering = InReferenceSelection.TopologyType == EGeometryTopologyType::Polygroup;
+	FGeometrySelectionEditor ReferenceEditor;
+	ReferenceEditor.Initialize(const_cast<FGeometrySelection*>(&InReferenceSelection), bEnableTopologyIDFiltering);
+
+	return MakeSelectAllSelection(InMesh, InGroupTopology,
+		[&ReferenceEditor](FGeoSelectionID InSelectionID)
+		{
+			return ReferenceEditor.IsSelected(InSelectionID.Encoded()) == false;
+		},
+		OutInvertedSelection);
+}
+
+bool UE::Geometry::MakeExpandedSelection(
+	const UE::Geometry::FDynamicMesh3& InMesh,
+	const FGroupTopology* InGroupTopology,
+	const FGeometrySelection& InReferenceSelection,
+	FGeometrySelection& OutExpandedSelection)
+{
+	OutExpandedSelection.Reset();
+	OutExpandedSelection.InitializeTypes(InReferenceSelection);
+
+	const bool bMadeBoundaryConnectedSelection = MakeBoundaryConnectedSelection(InMesh, InGroupTopology, InReferenceSelection,
+		[](FGeoSelectionID InSelectionID) { return true; },
+		OutExpandedSelection);
+	if (bMadeBoundaryConnectedSelection == false)
+	{
+		return false;
+	}
+
+	return CombineSelectionInPlace(OutExpandedSelection, InReferenceSelection, EGeometrySelectionCombineModes::Add);
+}
+
+bool UE::Geometry::MakeContractedSelection(
+	const UE::Geometry::FDynamicMesh3& InMesh,
+	const FGroupTopology* InGroupTopology,
+	const FGeometrySelection& InReferenceSelection,
+	FGeometrySelection& OutContractedSelection)
+{
+	FGeometrySelection BoundaryConnectedSelection;
+	BoundaryConnectedSelection.InitializeTypes(InReferenceSelection);
+
+	const bool bMadeBoundaryConnectedSelection = MakeBoundaryConnectedSelection(InMesh, InGroupTopology, InReferenceSelection,
+		[](FGeoSelectionID InSelectionID) { return true; },
+		BoundaryConnectedSelection);
+	if (bMadeBoundaryConnectedSelection == false)
+	{
+		return false;
+	}
+
+	OutContractedSelection = InReferenceSelection;
+	OutContractedSelection.SoftSelectedVertices.Reset();
+	return CombineSelectionInPlace(OutContractedSelection, BoundaryConnectedSelection, EGeometrySelectionCombineModes::Subtract);
 }
 
 

@@ -35,6 +35,7 @@ enum class EDynamicMeshSelectableLineSelectionRule : uint8
 	AllSelectables
 };
 
+void SetDynamicMeshSelectableDisplaySizes(float InPointSizeUnscaledPixels, float InLineWidthUnscaledPixels);
 float GetDynamicMeshSelectableMaxPointSizePixels(const FDynamicMeshSelectionPixelSpace& InPixelSpace);
 float GetDynamicMeshSelectableLineWidthPixels(const FDynamicMeshSelectionPixelSpace& InPixelSpace);
 

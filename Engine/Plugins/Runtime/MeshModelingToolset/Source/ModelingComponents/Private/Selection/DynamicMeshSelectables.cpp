@@ -522,12 +522,6 @@ constexpr uint32 NumFacesPerTriangle = 1u;
 
 using namespace DynamicMeshSelectablesLocals;
 
-bool IsDeformationOnlyChange(const FDynamicMeshChangeInfo& InChangeInfo)
-{
-	return InChangeInfo.Type == EDynamicMeshChangeType::MeshVertexChange
-		|| InChangeInfo.Type == EDynamicMeshChangeType::DeformationEdit;
-}
-
 void FDynamicMeshSelectables::FMeshData::FRenderData::UploadTopology_RenderThread(
 	FRDGBuilder& InOutGraphBuilder, TConstArrayView<uint32> InMeshVertexIDs)
 {
@@ -569,6 +563,17 @@ uint32 FDynamicMeshSelectableModeData::AllocateSerial()
 
 	static uint32 NextSerial = 1u;
 	return NextSerial++;
+}
+
+void FDynamicMeshSelectableModeData::AppendSelectionIDs(int32 InSelectableIndex, TArray<uint64>& InOutSelectionIDs) const
+{
+	check(SelectionIDPerSelectable.IsValidIndex(InSelectableIndex));
+	InOutSelectionIDs.Add(SelectionIDPerSelectable[InSelectableIndex].Encoded());
+
+	if (OtherTriEdgeSelectionIDPerSelectable.IsValidIndex(InSelectableIndex) && OtherTriEdgeSelectionIDPerSelectable[InSelectableIndex].IsSet())
+	{
+		InOutSelectionIDs.Add(OtherTriEdgeSelectionIDPerSelectable[InSelectableIndex].GetValue().Encoded());
+	}
 }
 
 FDynamicMeshSelectableBitMaskGPU::FDynamicMeshSelectableBitMaskGPU(const FDynamicMeshSelectableModeData& InModeData)
@@ -634,6 +639,24 @@ bool FDynamicMeshSelectables::IsModeSupported(const FSelectionMode& InMode)
 			|| InMode.ElementType == EGeometryElementType::Face);
 }
 
+bool FDynamicMeshSelectables::IsSelectionSystemRelevantChange(const FDynamicMeshChangeInfo& InChangeInfo)
+{
+	if (InChangeInfo.Type != EDynamicMeshChangeType::AttributeEdit || InChangeInfo.Flags == EDynamicMeshAttributeChangeFlags::Unknown)
+	{
+		return true;
+	}
+
+	constexpr EDynamicMeshAttributeChangeFlags IrrelevantFlags =
+		EDynamicMeshAttributeChangeFlags::NormalsTangents | EDynamicMeshAttributeChangeFlags::VertexColors | EDynamicMeshAttributeChangeFlags::UVs;
+	return EnumHasAnyFlags(InChangeInfo.Flags, ~IrrelevantFlags);
+}
+
+bool FDynamicMeshSelectables::IsDeformationOnlyChange(const FDynamicMeshChangeInfo& InChangeInfo)
+{
+	return InChangeInfo.Type == EDynamicMeshChangeType::MeshVertexChange
+		|| InChangeInfo.Type == EDynamicMeshChangeType::DeformationEdit;
+}
+
 FDynamicMeshSelectables::FDynamicMeshSelectables(
 	TUniqueFunction<const FDynamicMesh3*()> InGetMeshFunc,
 	TUniqueFunction<const FGroupTopology*()> InGetGroupTopologyFunc)
@@ -645,6 +668,11 @@ FDynamicMeshSelectables::FDynamicMeshSelectables(
 void FDynamicMeshSelectables::HandleMeshChanged(const FDynamicMeshChangeInfo& InChangeInfo)
 {
 	check(IsInGameThread());
+
+	if (IsSelectionSystemRelevantChange(InChangeInfo) == false)
+	{
+		return;
+	}
 
 	if (IsDeformationOnlyChange(InChangeInfo))
 	{
@@ -1104,6 +1132,7 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 	TArray<int32>& SelectablePerMeshID = MeshData.SelectableEdgePerMeshID;
 	SelectablePerMeshID.Init(INDEX_NONE, InMesh.MaxEdgeID());
 	ModeData->SelectionIDPerSelectable.Reserve(ModeData->NumSelectables);
+	ModeData->OtherTriEdgeSelectionIDPerSelectable.Reserve(ModeData->NumSelectables);
 
 	int32 NumSelectableEdges = 0;
 	for (int32 EdgeID : InMesh.EdgeIndicesItr())
@@ -1112,7 +1141,19 @@ TUniquePtr<FDynamicMeshSelectableModeData> FDynamicMeshSelectables::BuildTriangl
 		MeshVertexIDs.Add((uint32)EdgeVertices.A);
 		MeshVertexIDs.Add((uint32)EdgeVertices.B);
 		SelectablePerMeshID[EdgeID] = NumSelectableEdges++;
-		ModeData->SelectionIDPerSelectable.Add(FGeoSelectionID::MeshEdge(InMesh.GetTriEdgeIDFromEdgeID(EdgeID)));
+
+		const FMeshTriEdgeID TriEdgeID = InMesh.GetTriEdgeIDFromEdgeID(EdgeID);
+		ModeData->SelectionIDPerSelectable.Add(FGeoSelectionID::MeshEdge(TriEdgeID));
+
+		TOptional<FGeoSelectionID> OtherTriEdgeSelectionID;
+		InMesh.EnumerateTriEdgeIDsFromEdgeID(EdgeID, [&TriEdgeID, &OtherTriEdgeSelectionID](const FMeshTriEdgeID InOtherTriEdgeID)
+		{
+			if (InOtherTriEdgeID.TriangleID != TriEdgeID.TriangleID)
+			{
+				OtherTriEdgeSelectionID = FGeoSelectionID::MeshEdge(InOtherTriEdgeID);
+			}
+		});
+		ModeData->OtherTriEdgeSelectionIDPerSelectable.Add(OtherTriEdgeSelectionID);
 	}
 
 	TArray<uint32> SelectableEdgePerTriangleEdge;

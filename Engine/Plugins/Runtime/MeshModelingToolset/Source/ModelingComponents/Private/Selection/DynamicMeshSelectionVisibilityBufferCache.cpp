@@ -14,6 +14,7 @@
 #include "RenderingThread.h"
 #include "RHIGPUReadback.h"
 #include "Selection/DynamicMeshSelectableRegionTestPass.h"
+#include "ToolContextInterfaces.h"
 
 namespace UE::Geometry
 {
@@ -97,16 +98,18 @@ static constexpr uint32 NumNearestSelectableBytes = FDynamicMeshSelectableMarkHo
 static constexpr uint32 NumSurfaceHitBytes = FDynamicMeshSelectionWriteSurfaceHitCS::NumSurfaceHitWords * sizeof(uint32);
 static constexpr int32 MaxPendingSurfaceHitReadbacks = 8;
 
-[[nodiscard]] static TOptional<uint64> GetPickedSelectionID(const FDynamicMeshSelectableModeData& InModeData, uint32 InNearestSelectableKey)
+[[nodiscard]] static TArray<uint64> GetPickedSelectionIDs(const FDynamicMeshSelectableModeData& InModeData, uint32 InNearestSelectableKey)
 {
+	TArray<uint64> PickedSelectionIDs;
 	if (InNearestSelectableKey == FDynamicMeshSelectableMarkHoveredSelectableCS::PickStageClearValue)
 	{
-		return {};
+		return PickedSelectionIDs;
 	}
 
 	const uint32 PickedSelectableIndex = InNearestSelectableKey & FDynamicMeshSelectableMarkHoveredSelectableCS::PickStageSelectableIndexMask;
 	check(PickedSelectableIndex < (uint32)InModeData.NumSelectables);
-	return InModeData.SelectionIDPerSelectable[PickedSelectableIndex].Encoded();
+	InModeData.AppendSelectionIDs((int32)PickedSelectableIndex, PickedSelectionIDs);
+	return PickedSelectionIDs;
 }
 
 static void ReadSurfaceHitWords(FRHIGPUBufferReadback& InOutReadback, TArrayView<uint32, int32> OutSurfaceHitWords)
@@ -231,9 +234,170 @@ struct FCursorToleranceRegion
 	return InBuffer.IsValid() ? InOutGraphBuilder.RegisterExternalBuffer(InBuffer) : nullptr;
 }
 
+static constexpr float PointPickToleranceUnscaledPixels = 75.0f;
+static constexpr float EdgePickToleranceUnscaledPixels = 75.0f;
+static constexpr float FacePickToleranceUnscaledPixels = 0.0f;
+
+[[nodiscard]] static float GetPickToleranceUnscaledPixels(EGeometryElementType InElementType)
+{
+	switch (InElementType)
+	{
+	case EGeometryElementType::Vertex:
+		return PointPickToleranceUnscaledPixels;
+	case EGeometryElementType::Edge:
+		return EdgePickToleranceUnscaledPixels;
+	default:
+		return FacePickToleranceUnscaledPixels;
+	}
+}
+
+[[nodiscard]] static bool CanQueryVisibilityBuffer(
+	const FInputDeviceRay& InDeviceRay,
+	const FViewCameraState& InCameraState,
+	const FDynamicMeshSelectables::FSelectionMode& InSelectionMode)
+{
+	return InDeviceRay.bHas2D && InCameraState.ViewKey.IsSet()
+		&& FDynamicMeshSelectables::IsGPUSupported() && FDynamicMeshSelectables::IsModeSupported(InSelectionMode);
+}
+
+[[nodiscard]] static TOptional<TArray<FVector2D>> GetViewportPositions(TConstArrayView<FInputDeviceRay> InDeviceRays)
+{
+	TArray<FVector2D> ViewportPositions;
+	ViewportPositions.Reserve(InDeviceRays.Num());
+	for (const FInputDeviceRay& DeviceRay : InDeviceRays)
+	{
+		if (DeviceRay.bHas2D == false)
+		{
+			return {};
+		}
+		ViewportPositions.Add(DeviceRay.ScreenPosition);
+	}
+	return ViewportPositions;
+}
+
+[[nodiscard]] static FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery MakeMarqueeQuery(
+	const FViewCameraState& InCameraState,
+	bool bInIncludeOccluded,
+	const TArray<FVector2D>& InViewportPositions)
+{
+	FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery MarqueeQuery;
+	MarqueeQuery.ViewKey = InCameraState.ViewKey.Get(0);
+	MarqueeQuery.ViewportBounds = FBox2D(InViewportPositions);
+	MarqueeQuery.bIncludeOccluded = bInIncludeOccluded;
+	return MarqueeQuery;
+}
+
+[[nodiscard]] static TOptional<uint32> FindOnlySelectedSelectableIndex(
+	const FGeometrySelection& InCurrentSelection,
+	const FDynamicMeshSelectables::FSelectionMode& InSelectionMode,
+	FDynamicMeshSelectables& InOutSelectables)
+{
+	if (InCurrentSelection.IsEmpty() || FDynamicMeshSelectables::FSelectionMode(InCurrentSelection) != InSelectionMode)
+	{
+		return {};
+	}
+
+	TOptional<uint32> OnlySelectedSelectableIndex;
+	for (const uint64 SelectedElement : InCurrentSelection.Selection)
+	{
+		const int32 SelectableIndex = InOutSelectables.FindSelectableIndex(InSelectionMode, FGeoSelectionID(SelectedElement));
+		if (SelectableIndex < 0)
+		{
+			continue;
+		}
+		if (OnlySelectedSelectableIndex.IsSet() && (uint32)SelectableIndex != OnlySelectedSelectableIndex.GetValue())
+		{
+			return {};
+		}
+		OnlySelectedSelectableIndex = (uint32)SelectableIndex;
+	}
+
+	return OnlySelectedSelectableIndex;
+}
+
 } // namespace DynamicMeshSelectionVisibilityBufferCacheLocals
 
 using namespace DynamicMeshSelectionVisibilityBufferCacheLocals;
+
+TOptional<FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery> FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery::MakeRectangle(
+	const FInputDeviceRay& InStartDeviceRay,
+	const FInputDeviceRay& InEndDeviceRay,
+	const FViewCameraState& InCameraState,
+	bool bInIncludeOccluded)
+{
+	const FInputDeviceRay CornerDeviceRays[] = { InStartDeviceRay, InEndDeviceRay };
+	const TOptional<TArray<FVector2D>> ViewportPositions = GetViewportPositions(CornerDeviceRays);
+	if (ViewportPositions.IsSet() == false)
+	{
+		return {};
+	}
+
+	return MakeMarqueeQuery(InCameraState, bInIncludeOccluded, ViewportPositions.GetValue());
+}
+
+TOptional<FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery> FDynamicMeshSelectionVisibilityBufferCache::FMarqueeQuery::MakePolyLasso(
+	TConstArrayView<FInputDeviceRay> InDeviceRays,
+	const FViewCameraState& InCameraState,
+	bool bInIncludeOccluded)
+{
+	TOptional<TArray<FVector2D>> ViewportPositions = GetViewportPositions(InDeviceRays);
+	if (ViewportPositions.IsSet() == false)
+	{
+		return {};
+	}
+
+	FMarqueeQuery MarqueeQuery = MakeMarqueeQuery(InCameraState, bInIncludeOccluded, ViewportPositions.GetValue());
+	MarqueeQuery.ViewportPolygon = MoveTemp(ViewportPositions.GetValue());
+	return MarqueeQuery;
+}
+
+TOptional<FDynamicMeshSelectionVisibilityBufferCache::FPickQuery> FDynamicMeshSelectionVisibilityBufferCache::FPickQuery::Make(
+	const FInputDeviceRay& InDeviceRay,
+	const FViewCameraState& InCameraState,
+	const FGeometrySelection& InCurrentSelection,
+	const FDynamicMeshSelectables::FSelectionMode& InSelectionMode,
+	FDynamicMeshSelectables& InOutSelectables,
+	EGeometrySelectionChangeType InChangeType)
+{
+	if (CanQueryVisibilityBuffer(InDeviceRay, InCameraState, InSelectionMode) == false)
+	{
+		return {};
+	}
+
+	FPickQuery PickQuery;
+	PickQuery.ViewKey = InCameraState.ViewKey.GetValue();
+	PickQuery.ViewportPosition = InDeviceRay.ScreenPosition;
+	PickQuery.ToleranceUnscaledPixels = GetPickToleranceUnscaledPixels(InSelectionMode.ElementType);
+	if (InChangeType == EGeometrySelectionChangeType::Remove)
+	{
+		PickQuery.PreferredSelectableMask = InOutSelectables.MakeMask(InCurrentSelection);
+	}
+	else
+	{
+		PickQuery.CycleStartSelectableIndex = FindOnlySelectedSelectableIndex(InCurrentSelection, InSelectionMode, InOutSelectables);
+	}
+
+	return PickQuery;
+}
+
+TOptional<FDynamicMeshSelectionVisibilityBufferCache::FSurfaceHitQuery> FDynamicMeshSelectionVisibilityBufferCache::FSurfaceHitQuery::Make(
+	const FInputDeviceRay& InDeviceRay,
+	const FViewCameraState& InCameraState,
+	const FDynamicMeshSelectables::FSelectionMode& InSelectionMode)
+{
+	if (CanQueryVisibilityBuffer(InDeviceRay, InCameraState, InSelectionMode) == false)
+	{
+		return {};
+	}
+
+	FSurfaceHitQuery SurfaceHitQuery;
+	SurfaceHitQuery.ViewKey = InCameraState.ViewKey.GetValue();
+	SurfaceHitQuery.ViewportPosition = InDeviceRay.ScreenPosition;
+	SurfaceHitQuery.WorldRay = InDeviceRay.WorldRay;
+	SurfaceHitQuery.ToleranceUnscaledPixels = GetPickToleranceUnscaledPixels(InSelectionMode.ElementType);
+
+	return SurfaceHitQuery;
+}
 
 void FDynamicMeshSelectionVisibilityBufferCache::Reset()
 {
@@ -359,7 +523,7 @@ TArray<uint64> FDynamicMeshSelectionVisibilityBufferCache::QueryMarquee(
 			Word &= Word - 1u;
 			if (SelectableIndex < InModeData.NumSelectables)
 			{
-				EncodedSelectionIDs.Add(InModeData.SelectionIDPerSelectable[SelectableIndex].Encoded());
+				InModeData.AppendSelectionIDs(SelectableIndex, EncodedSelectionIDs);
 			}
 		}
 	}
@@ -395,7 +559,7 @@ FDynamicMeshSelectableBitMaskGPURef FDynamicMeshSelectionVisibilityBufferCache::
 	return Mask;
 }
 
-TOptional<uint64> FDynamicMeshSelectionVisibilityBufferCache::QueryPick(
+TArray<uint64> FDynamicMeshSelectionVisibilityBufferCache::QueryPick(
 	const FDynamicMeshSelectableModeData& InModeData,
 	const FPickQuery& InPickQuery) const
 {
@@ -428,7 +592,7 @@ TOptional<uint64> FDynamicMeshSelectionVisibilityBufferCache::QueryPick(
 
 	FlushRenderingCommands();
 
-	return GetPickedSelectionID(InModeData, NearestSelectableKey);
+	return GetPickedSelectionIDs(InModeData, NearestSelectableKey);
 }
 
 FDynamicMeshSelectableBitMaskGPURef FDynamicMeshSelectionVisibilityBufferCache::MakeHoverMask(
