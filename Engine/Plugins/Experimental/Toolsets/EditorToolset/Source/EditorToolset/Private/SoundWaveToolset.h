@@ -32,11 +32,15 @@ public:
 	 * @param FolderPath The content-browser folder to create the asset in.
 	 * @param AssetName The name of the new asset.
 	 * @param SourceFile The absolute path to the source audio file on disk.
+	 * @param bReplaceExisting Overwrite an existing SoundWave of the same name instead of failing.
+	 * @param bSave Save the imported asset; otherwise it is left unsaved.
 	 * @return A pending result that completes with the assets the import produced (typically a
 	 *         single SoundWave).
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SoundWaveToolset")
-	static UAsyncImportResult* ImportFile(const FString& FolderPath, const FString& AssetName, const FString& SourceFile);
+	static UAsyncImportResult* ImportFile(
+		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
+		bool bReplaceExisting = false, bool bSave = false);
 
 	/**
 	 * Exports a SoundWave to a .wav file on disk.

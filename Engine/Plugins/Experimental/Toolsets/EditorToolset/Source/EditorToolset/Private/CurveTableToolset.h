@@ -32,12 +32,16 @@ public:
 	 * @param SourceFile The absolute path to the source file on disk.
 	 * @param InterpMode Interpolation mode applied to every imported key. Must be RCIM_Linear
 	 *        or RCIM_Constant.
+	 * @param bReplaceExisting Overwrite an existing CurveTable of the same name instead of failing. A
+	 *        file the CSV reader cannot read fails the import and leaves the existing table untouched.
+	 *        The table is refilled in place, so references to it stay valid.
+	 * @param bSave Save the imported asset; otherwise it is left unsaved.
 	 * @return The assets produced by the import (typically a single CurveTable).
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "CurveTableToolset")
 	static UAsyncImportResult* ImportFile(
 		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-		ERichCurveInterpMode InterpMode);
+		ERichCurveInterpMode InterpMode, bool bReplaceExisting = false, bool bSave = false);
 
 	/**
 	 * Creates a new CurveTable asset.

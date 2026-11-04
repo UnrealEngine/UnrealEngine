@@ -29,13 +29,18 @@ public:
 	/**
 	 * Imports a mesh file from disk as a SkeletalMesh asset.
 	 *
-	 * The source file must contain a skeleton hierarchy and skinned mesh data.
+	 * Imports through Interchange with the project's import settings for the file's format, as
+	 * an editor import does, changed only by the options below, whose defaults match the
+	 * editor's. Supports the mesh formats Interchange imports, such as FBX and glTF
+	 * (.glb / .gltf).
 	 *
 	 * @param FolderPath The content-browser folder to create the asset in.
 	 * @param AssetName The name of the new asset.
 	 * @param SourceFile The absolute path to the source mesh file on disk.
-	 * @param Skeleton An existing skeleton to bind the imported mesh to. When null, a new
-	 *        Skeleton asset is created alongside the mesh.
+	 * @param Skeleton An existing skeleton to bind the imported mesh to. When null, the project's
+	 *        pipeline decides, as in an editor import: by default a new Skeleton asset is created
+	 *        alongside the mesh, or, if the pipeline auto-selects skeletons, one already in
+	 *        FolderPath is used.
 	 * @param bImportMaterials When true, create Material assets for any materials referenced in
 	 *        the file. When false, the imported mesh has no materials assigned.
 	 * @param bImportTextures When true, create Texture2D assets for any textures referenced by
@@ -44,16 +49,19 @@ public:
 	 *        in the file.
 	 * @param bCreatePhysicsAsset When true, create a PhysicsAsset bound to the imported mesh's
 	 *        skeleton.
-	 * @return A pending result that completes with the assets the import produced. The first
-	 *         entry is the imported SkeletalMesh; additional entries may include a newly created
-	 *         Skeleton (when none was supplied), a PhysicsAsset, AnimSequences, Materials, and
-	 *         Texture2Ds, depending on which options are enabled.
+	 * @param bReplaceExisting Overwrite existing assets the import would produce instead of failing.
+	 * @param bSave Save the imported assets; otherwise they are left unsaved.
+	 * @return A pending result that completes with the assets the import produced: the
+	 *         SkeletalMesh plus, depending on the options, a newly created Skeleton (when none was
+	 *         supplied or found), a PhysicsAsset, AnimSequences, Materials, and Texture2Ds, in no particular
+	 *         order, so filter by type rather than relying on position.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SkeletalMeshToolset")
 	static UAsyncImportResult* ImportFile(
 		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-		USkeleton* Skeleton = nullptr, bool bImportMaterials = false, bool bImportTextures = false,
-		bool bImportAnimations = false, bool bCreatePhysicsAsset = false);
+		USkeleton* Skeleton = nullptr, bool bImportMaterials = true, bool bImportTextures = true,
+		bool bImportAnimations = true, bool bCreatePhysicsAsset = true,
+		bool bReplaceExisting = false, bool bSave = false);
 
 	/**
 	 * Returns the number of LODs in a skeletal mesh asset.

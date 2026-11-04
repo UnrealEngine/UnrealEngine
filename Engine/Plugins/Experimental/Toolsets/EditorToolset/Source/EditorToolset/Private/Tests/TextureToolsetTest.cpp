@@ -2,17 +2,22 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetRegistry/AssetData.h"
+#include "AssetToolsModule.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Factories/TextureRenderTargetFactoryNew.h"
 #include "HAL/FileManager.h"
+#include "IAssetTools.h"
 #include "IImageWrapper.h"
 #include "ImageCore.h"
 #include "IImageWrapperModule.h"
+#include "ImportTestHelpers.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Base64.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "TextureToolset.h"
@@ -20,6 +25,7 @@
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetImage.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -76,6 +82,23 @@ BEGIN_DEFINE_SPEC(FTextureToolsetSpec, "AIAssistant.Toolsets.EditorToolset.Textu
 				}
 				UTexture2D* Texture = Sandbox->Resolve(StrongResult->Value);
 				Body(Texture, StrongResult.Get());
+				return true;
+			}));
+	}
+
+	// Waits for an import from any ImportFile call to complete, then runs Body with the completed
+	// result. Body may start and wait on further imports.
+	void WaitForImportThen(UAsyncImportResult* Result, TFunction<void(UAsyncImportResult* Result)> Body)
+	{
+		TStrongObjectPtr<UAsyncImportResult> StrongResult(Result);
+		AddCommand(new FFunctionLatentCommand(
+			[StrongResult, Body]() mutable -> bool
+			{
+				if (!StrongResult->bIsComplete)
+				{
+					return false;
+				}
+				Body(StrongResult.Get());
 				return true;
 			}));
 	}
@@ -200,6 +223,22 @@ void FTextureToolsetSpec::Define()
 			});
 		});
 
+		It(TEXT("imports an image with non-power-of-two dimensions"), [this]()
+		{
+			const FString TgaPath = WriteTgaFile(6, 10, false);
+			ImportTextureThen(TgaPath, [this](UTexture2D* Texture, UAsyncImportResult* Result)
+			{
+				if (!TestNotNull(TEXT("Is a Texture2D"), Texture))
+				{
+					AddInfo(FString::Printf(TEXT("Import error: %s"), *Result->Error));
+					return;
+				}
+				// Source dimensions are available without rendering, unlike GetSize.
+				TestEqual(TEXT("Source width"), Texture->Source.GetSizeX(), int64(6));
+				TestEqual(TEXT("Source height"), Texture->Source.GetSizeY(), int64(10));
+			});
+		});
+
 		It(TEXT("rejects file extensions TextureFactory does not declare"), [this]()
 		{
 			const FString Path = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("TextureToolsetSpecBad-"), TEXT(".txt"));
@@ -227,6 +266,161 @@ void FTextureToolsetSpec::Define()
 					TestTrue(TEXT("sRGB"), Texture->SRGB);
 				}
 			});
+		});
+
+		It(TEXT("raises for a source file that does not exist"), [this]()
+		{
+			const FString MissingPath = FPaths::ProjectIntermediateDir() / TEXT("TextureToolsetSpecDoesNotExist.tga");
+			ImportTextureThen(MissingPath, [this](UTexture2D* Texture, UAsyncImportResult* Result)
+			{
+				TestNull(TEXT("No texture produced"), Texture);
+				TestTrue(TEXT("Missing source raises"), Result->Error.Contains(TEXT("not found")));
+			});
+		});
+
+		It(TEXT("reports Interchange's reasons for an image it cannot read"), [this]()
+		{
+			// Whether Interchange logs its results depends on context (it skips them under
+			// automation), so tolerate them without requiring them; the returned error is what
+			// the test checks.
+			AddExpectedErrorPlain(TEXT("Texture has zero width or height"), EAutomationExpectedErrorFlags::Contains, -1);
+			AddExpectedErrorPlain(TEXT("Unable to retrieve the payload"), EAutomationExpectedErrorFlags::Contains, -1);
+			AddExpectedErrorPlain(TEXT("There was nothing to import"), EAutomationExpectedErrorFlags::Contains, -1);
+
+			const FString CorruptPath = UE::EditorToolset::Testing::WriteTempFile(
+				TEXT("TextureToolsetSpecCorrupt-"), TEXT(".png"), TEXT("not a png at all"));
+			ImportTextureThen(CorruptPath, [this](UTexture2D* Texture, UAsyncImportResult* Result)
+			{
+				TestNull(TEXT("No texture produced"), Texture);
+				TestTrue(TEXT("Says nothing was imported"), Result->Error.Contains(TEXT("produced no assets")));
+				TestTrue(TEXT("Includes Interchange's reason"), Result->Error.Contains(TEXT("zero width or height")));
+				TestFalse(TEXT("Does not suggest replacing, since no asset exists there"), Result->Error.Contains(TEXT("bReplaceExisting")));
+			});
+		});
+
+		It(TEXT("fails on an existing name unless bReplaceExisting is set, and replaces in place"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Replace"));
+			WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), AssetName, WriteTgaFile(4, 8, false)),
+				[this, AssetName](UAsyncImportResult* First)
+				{
+					UTexture2D* Original = Sandbox->Resolve(First->Value);
+					if (!TestNotNull(TEXT("First import succeeds"), Original))
+					{
+						return;
+					}
+
+					const FString NewTga = WriteTgaFile(8, 8, false);
+					UAsyncImportResult* Blocked = UTextureToolset::ImportFile(Sandbox->Folder(), AssetName, NewTga);
+					TestTrue(TEXT("Second import without the flag fails"), Blocked->Error.Contains(TEXT("already exists")));
+					TestTrue(TEXT("Error names the flag"), Blocked->Error.Contains(TEXT("bReplaceExisting")));
+
+					WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), AssetName, NewTga, /*bReplaceExisting=*/true),
+						[this, Original](UAsyncImportResult* Replaced)
+						{
+							TestTrue(TEXT("Import with the flag succeeds"), Replaced->Error.IsEmpty());
+							TestTrue(TEXT("Same object, so references stay valid"), Sandbox->Resolve(Replaced->Value) == Original);
+							TestEqual(TEXT("Source comes from the new file"), Original->Source.GetSizeX(), int64(8));
+						});
+				});
+		});
+
+		It(TEXT("refuses to replace an existing asset of another class"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Clash"));
+			UObject* Blocker = UE::EditorToolset::Testing::CreateBlockingBlueprint(Sandbox->Folder(), AssetName);
+			if (!TestNotNull(TEXT("Blocking Blueprint created"), Blocker))
+			{
+				return;
+			}
+
+			UAsyncImportResult* Result = UTextureToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteTgaFile(4, 8, false), /*bReplaceExisting=*/true);
+			TestTrue(TEXT("Class clash raises"), Result->Error.Contains(TEXT("cannot replace")));
+			TestTrue(TEXT("Blueprint is untouched"), IsValid(Blocker));
+		});
+
+		It(TEXT("leaves a render target in place instead of replacing it with an imported texture"), [this]()
+		{
+			// A render target is a UTexture, so the class check lets this through and Interchange
+			// itself declines to replace it. Interchange may or may not log that refusal.
+			AddExpectedErrorPlain(TEXT("There was nothing to import"), EAutomationExpectedErrorFlags::Contains, -1);
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("RenderTarget"));
+			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+			UObject* RenderTarget = AssetTools.CreateAsset(AssetName, Sandbox->Folder(),
+				UTextureRenderTarget2D::StaticClass(), NewObject<UTextureRenderTargetFactoryNew>());
+			if (!TestNotNull(TEXT("Render target created"), RenderTarget))
+			{
+				return;
+			}
+
+			WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), AssetName, WriteTgaFile(4, 8, false), /*bReplaceExisting=*/true),
+				[this, RenderTarget](UAsyncImportResult* Result)
+				{
+					TestFalse(TEXT("Import reports an error"), Result->Error.IsEmpty());
+					TestTrue(TEXT("Render target is untouched"), IsValid(RenderTarget) && RenderTarget->IsA<UTextureRenderTarget2D>());
+				});
+		});
+
+		It(TEXT("refuses to import over a folder of the same name"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Folder"));
+			if (!TestTrue(TEXT("Blocking folder created"), UE::EditorToolset::Testing::CreateBlockingFolder(Sandbox->Folder(), AssetName)))
+			{
+				return;
+			}
+
+			UAsyncImportResult* Result = UTextureToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteTgaFile(4, 8, false), /*bReplaceExisting=*/true);
+			TestTrue(TEXT("Folder clash raises"), Result->Error.Contains(TEXT("already exists as a folder")));
+		});
+
+		It(TEXT("leaves the asset unsaved by default and saves it when bSave is set"), [this]()
+		{
+			const FString TgaPath = WriteTgaFile(4, 8, false);
+			WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Unsaved")), TgaPath),
+				[this](UAsyncImportResult* Unsaved)
+				{
+					if (TestEqual(TEXT("Unsaved import succeeds"), Unsaved->Value.Num(), 1))
+					{
+						TestTrue(TEXT("Left dirty"), Unsaved->Value[0]->GetPackage()->IsDirty());
+					}
+				});
+			WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Saved")), TgaPath,
+				/*bReplaceExisting=*/false, /*bSave=*/true),
+				[this](UAsyncImportResult* Saved)
+				{
+					if (TestEqual(TEXT("Saved import succeeds"), Saved->Value.Num(), 1))
+					{
+						UPackage* Package = Saved->Value[0]->GetPackage();
+						TestFalse(TEXT("Not dirty"), Package->IsDirty());
+						TestTrue(TEXT("On disk"), FPackageName::DoesPackageExist(Package->GetName()));
+					}
+				});
+		});
+
+		It(TEXT("reports a failed save and leaves the import in memory"), [this]()
+		{
+			UE::EditorToolset::Testing::AddExpectedSaveFailureErrors(*this);
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("SaveFails"));
+			const FString TgaPath = WriteTgaFile(4, 8, false);
+			WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), AssetName, TgaPath, /*bReplaceExisting=*/false, /*bSave=*/true),
+				[this, AssetName, TgaPath](UAsyncImportResult* First)
+				{
+					UTexture2D* Texture = Sandbox->Resolve(First->Value);
+					if (!TestNotNull(TEXT("First import succeeds"), Texture) || !TestTrue(TEXT("Package file made read-only"), UE::EditorToolset::Testing::SetPackageFileReadOnly(Texture, true)))
+					{
+						return;
+					}
+
+					WaitForImportThen(UTextureToolset::ImportFile(Sandbox->Folder(), AssetName, TgaPath, /*bReplaceExisting=*/true, /*bSave=*/true),
+						[this, Texture](UAsyncImportResult* Second)
+						{
+							UE::EditorToolset::Testing::SetPackageFileReadOnly(Texture, false);
+							TestTrue(TEXT("Save failure raises"), Second->Error.Contains(TEXT("failed to save")));
+							TestTrue(TEXT("Import is left unsaved in memory"), Texture->GetPackage()->IsDirty());
+						});
+				});
 		});
 	});
 

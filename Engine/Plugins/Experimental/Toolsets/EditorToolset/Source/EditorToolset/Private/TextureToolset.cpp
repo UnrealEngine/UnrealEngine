@@ -25,7 +25,9 @@
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolsetImage.h"
 
-UAsyncImportResult* UTextureToolset::ImportFile(const FString& FolderPath, const FString& AssetName, const FString& SourceFile)
+UAsyncImportResult* UTextureToolset::ImportFile(
+	const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
+	bool bReplaceExisting, bool bSave)
 {
 	using namespace UE::AsyncFunctionResult;
 
@@ -47,10 +49,14 @@ UAsyncImportResult* UTextureToolset::ImportFile(const FString& FolderPath, const
 	// it so import settings reflect file content, not a guess.
 	UInterchangeGenericTexturePipeline* TexturePipeline = NewObject<UInterchangeGenericTexturePipeline>();
 	TexturePipeline->bDetectNormalMapTexture = false;
+	// A fresh pipeline defaults to rejecting non-power-of-two images, which the editor's own import
+	// accepts; match the editor so any image a user can import, the tool can too.
+	TexturePipeline->bAllowNonPowerOfTwo = true;
 	UInterchangePipelineStackOverride* PipelineOverride = NewObject<UInterchangePipelineStackOverride>();
 	PipelineOverride->AddPipeline(TexturePipeline);
 
-	return UE::ToolsetRegistry::ImportAsset(FolderPath, AssetName, SourceFile, /*Factory=*/nullptr, PipelineOverride);
+	return UE::ToolsetRegistry::ImportAsset(FolderPath, AssetName, SourceFile, /*Factory=*/nullptr, PipelineOverride,
+		bReplaceExisting, bSave, UTexture::StaticClass());
 }
 
 FIntPoint UTextureToolset::GetSize(UTexture2D* Texture)

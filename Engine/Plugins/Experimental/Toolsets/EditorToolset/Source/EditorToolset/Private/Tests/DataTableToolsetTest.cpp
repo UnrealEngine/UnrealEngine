@@ -7,12 +7,15 @@
 #include "DiffTestHelpers.h"
 #include "Dom/JsonObject.h"
 #include "Engine/DataTable.h"
+#include "ImportTestHelpers.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "StructUtils/UserDefinedStruct.h"
+#include "Subsystems/EditorAssetSubsystem.h"
 #include "ToolsetRegistry/Tests/TestAssetSandbox.h"
 #include "ToolsetRegistry/AssetHelpers.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -507,6 +510,165 @@ void FDataTableToolsetSpec::Define()
 			{
 				TestFalse(TEXT("Error is set"), Result->Error.IsEmpty());
 			});
+		});
+
+		// DataTable imports pin a factory, so each result below is already complete when
+		// ImportFile returns.
+		It(TEXT("fails on an existing name unless bReplaceExisting is set, and replaces in place"), [this]()
+		{
+			UScriptStruct* Schema = FDataTableToolsetTestRow::StaticStruct();
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Replace"));
+			UAsyncImportResult* First = UDataTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("---,BaseValue\nOld,1.0\n")), Schema);
+			UDataTable* Original = First->Value.IsEmpty() ? nullptr : Cast<UDataTable>(First->Value[0].Get());
+			if (!TestNotNull(TEXT("First import succeeds"), Original))
+			{
+				return;
+			}
+
+			const FString NewCsv = WriteCsvFile(TEXT("---,BaseValue\nNew,2.0\n"));
+			UAsyncImportResult* Blocked = UDataTableToolset::ImportFile(Sandbox->Folder(), AssetName, NewCsv, Schema);
+			TestTrue(TEXT("Second import without the flag fails"), Blocked->Error.Contains(TEXT("already exists")));
+			TestTrue(TEXT("Error names the flag"), Blocked->Error.Contains(TEXT("bReplaceExisting")));
+
+			UAsyncImportResult* Replaced = UDataTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, NewCsv, Schema, /*bReplaceExisting=*/true);
+			TestTrue(TEXT("Import with the flag succeeds"), Replaced->Error.IsEmpty());
+			if (TestEqual(TEXT("One asset produced"), Replaced->Value.Num(), 1))
+			{
+				TestTrue(TEXT("Same object, so references stay valid"), Replaced->Value[0].Get() == Original);
+				TestEqual(TEXT("Rows come from the new file"), UDataTableToolset::ListRows(Original), TArray<FString>{TEXT("New")});
+			}
+		});
+
+		It(TEXT("keeps an existing table's rows when the replacement file is invalid"), [this]()
+		{
+			UScriptStruct* Schema = FDataTableToolsetTestRow::StaticStruct();
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("BadReplace"));
+			UAsyncImportResult* First = UDataTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("---,BaseValue\nKept,1.0\n")), Schema);
+			UDataTable* Original = First->Value.IsEmpty() ? nullptr : Cast<UDataTable>(First->Value[0].Get());
+			if (!TestNotNull(TEXT("First import succeeds"), Original))
+			{
+				return;
+			}
+
+			UAsyncImportResult* Replaced = UDataTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("")), Schema, /*bReplaceExisting=*/true);
+			TestTrue(TEXT("Invalid file fails"), Replaced->Error.Contains(TEXT("Cannot import")));
+			TestEqual(TEXT("Existing rows are untouched"), UDataTableToolset::ListRows(Original), TArray<FString>{TEXT("Kept")});
+		});
+
+		It(TEXT("creates no table for an invalid file"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Invalid"));
+			UAsyncImportResult* Result = UDataTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("")), FDataTableToolsetTestRow::StaticStruct());
+			TestTrue(TEXT("Invalid file fails"), Result->Error.Contains(TEXT("Cannot import")));
+			TestFalse(TEXT("No table is created"),
+				UE::ToolsetRegistry::GetEditorAssetSubsystem()->DoesAssetExist(Sandbox->Folder() / AssetName));
+		});
+
+		It(TEXT("refuses to replace a table with a different schema"), [this]()
+		{
+			UDataTable* Existing = Sandbox->CreateTable();
+			if (!TestNotNull(TEXT("Existing table created"), Existing))
+			{
+				return;
+			}
+			UDataTableToolset::AddRows(Existing, {TEXT("Kept")});
+
+			UAsyncImportResult* Result = UDataTableToolset::ImportFile(
+				Sandbox->Folder(), Existing->GetName(), WriteCsvFile(TEXT("---\nRow\n")),
+				FTableRowBase::StaticStruct(), /*bReplaceExisting=*/true);
+			TestTrue(TEXT("Schema mismatch raises"), Result->Error.Contains(TEXT("uses schema")));
+			TestEqual(TEXT("Existing schema is untouched"), Existing->RowStruct.Get(), FDataTableToolsetTestRow::StaticStruct());
+			TestEqual(TEXT("Existing rows are untouched"), UDataTableToolset::ListRows(Existing), TArray<FString>{TEXT("Kept")});
+		});
+
+		It(TEXT("refuses to replace an existing asset of another class"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Clash"));
+			if (!TestNotNull(TEXT("Blocking Blueprint created"), CreateBlockingBlueprint(Sandbox->Folder(), AssetName)))
+			{
+				return;
+			}
+
+			UAsyncImportResult* Result = UDataTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("---,BaseValue\nRow,1.0\n")),
+				FDataTableToolsetTestRow::StaticStruct(), /*bReplaceExisting=*/true);
+			TestTrue(TEXT("Class clash raises"), Result->Error.Contains(TEXT("cannot replace")));
+		});
+
+		It(TEXT("leaves the asset unsaved by default and saves it when bSave is set"), [this]()
+		{
+			UScriptStruct* Schema = FDataTableToolsetTestRow::StaticStruct();
+			const FString Csv = WriteCsvFile(TEXT("---,BaseValue\nRow,1.0\n"));
+
+			UAsyncImportResult* Unsaved = UDataTableToolset::ImportFile(
+				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Unsaved")), Csv, Schema);
+			if (TestEqual(TEXT("Unsaved import succeeds"), Unsaved->Value.Num(), 1))
+			{
+				TestTrue(TEXT("Left dirty"), Unsaved->Value[0]->GetPackage()->IsDirty());
+			}
+
+			UAsyncImportResult* Saved = UDataTableToolset::ImportFile(
+				Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("Saved")), Csv, Schema,
+				/*bReplaceExisting=*/false, /*bSave=*/true);
+			if (TestEqual(TEXT("Saved import succeeds"), Saved->Value.Num(), 1))
+			{
+				UPackage* Package = Saved->Value[0]->GetPackage();
+				TestFalse(TEXT("Not dirty"), Package->IsDirty());
+				TestTrue(TEXT("On disk"), FPackageName::DoesPackageExist(Package->GetName()));
+			}
+		});
+
+		It(TEXT("reports a failed save and leaves the import in memory"), [this]()
+		{
+			AddExpectedSaveFailureErrors(*this);
+			UScriptStruct* Schema = FDataTableToolsetTestRow::StaticStruct();
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("SaveFails"));
+			const FString Csv = WriteCsvFile(TEXT("---,BaseValue\nRow,1.0\n"));
+			UAsyncImportResult* First = UDataTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, Csv, Schema, /*bReplaceExisting=*/false, /*bSave=*/true);
+			if (!TestEqual(TEXT("First import produces one asset"), First->Value.Num(), 1))
+			{
+				return;
+			}
+			UObject* Table = First->Value[0].Get();
+			if (!TestTrue(TEXT("Package file made read-only"), SetPackageFileReadOnly(Table, true)))
+			{
+				return;
+			}
+
+			UAsyncImportResult* Second = UDataTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, Csv, Schema, /*bReplaceExisting=*/true, /*bSave=*/true);
+			SetPackageFileReadOnly(Table, false);
+			TestTrue(TEXT("Save failure raises"), Second->Error.Contains(TEXT("failed to save")));
+			TestTrue(TEXT("Import is left unsaved in memory"), Table->GetPackage()->IsDirty());
+		});
+
+		It(TEXT("refuses to import over a folder of the same name"), [this]()
+		{
+			const FString AssetName = FTestAssetSandbox::UniqueName(TEXT("Folder"));
+			if (!TestTrue(TEXT("Blocking folder created"), CreateBlockingFolder(Sandbox->Folder(), AssetName)))
+			{
+				return;
+			}
+
+			UAsyncImportResult* Result = UDataTableToolset::ImportFile(
+				Sandbox->Folder(), AssetName, WriteCsvFile(TEXT("---,BaseValue\nRow,1.0\n")),
+				FDataTableToolsetTestRow::StaticStruct(), /*bReplaceExisting=*/true);
+			TestTrue(TEXT("Folder clash raises"), Result->Error.Contains(TEXT("already exists as a folder")));
+		});
+
+		It(TEXT("carries an error for a source file that does not exist"), [this]()
+		{
+			ImportFileThen(FPaths::ProjectIntermediateDir() / TEXT("DataTableToolsetSpecDoesNotExist.csv"),
+				[this](UAsyncImportResult* Result)
+				{
+					TestTrue(TEXT("Missing source raises"), Result->Error.Contains(TEXT("not found")));
+				});
 		});
 	});
 

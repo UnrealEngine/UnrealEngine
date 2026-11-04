@@ -40,12 +40,17 @@ public:
 	 * @param SourceFile The absolute path to the source file on disk.
 	 * @param Schema The struct that defines the columns of the table. Must derive from
 	 *        TableRowBase, or be a user-defined struct asset.
+	 * @param bReplaceExisting Overwrite an existing DataTable of the same name instead of failing. A
+	 *        file the CSV reader cannot read fails the import and leaves the existing table untouched.
+	 *        The table is refilled in place, so references to it stay valid; Schema must match
+	 *        the existing table's schema.
+	 * @param bSave Save the imported asset; otherwise it is left unsaved.
 	 * @return The assets produced by the import (typically a single DataTable).
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "DataTableToolset")
 	static UAsyncImportResult* ImportFile(
 		const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
-		UScriptStruct* Schema);
+		UScriptStruct* Schema, bool bReplaceExisting = false, bool bSave = false);
 
 	/**
 	 * Creates a new DataTable asset with the specified column schema.

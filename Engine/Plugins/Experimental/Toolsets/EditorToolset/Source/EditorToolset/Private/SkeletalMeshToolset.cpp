@@ -4,10 +4,13 @@
 
 #include "Animation/Skeleton.h"
 #include "Editor.h"
+#include "EditorToolsetHelpers.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
-#include "Factories/FbxFactory.h"
-#include "Factories/FbxImportUI.h"
+#include "InterchangeGenericAnimationPipeline.h"
+#include "InterchangeGenericAssetsPipeline.h"
+#include "InterchangeGenericAssetsPipelineSharedSettings.h"
+#include "InterchangeGenericMeshPipeline.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Materials/MaterialInterface.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -18,25 +21,41 @@
 UAsyncImportResult* USkeletalMeshToolset::ImportFile(
 	const FString& FolderPath, const FString& AssetName, const FString& SourceFile,
 	USkeleton* Skeleton, bool bImportMaterials, bool bImportTextures, bool bImportAnimations,
-	bool bCreatePhysicsAsset)
+	bool bCreatePhysicsAsset, bool bReplaceExisting, bool bSave)
 {
-	UFbxImportUI* Options = NewObject<UFbxImportUI>();
-	Options->bAutomatedImportShouldDetectType = false;
-	Options->bImportMesh = true;
-	Options->bImportAsSkeletal = true;
-	Options->MeshTypeToImport = FBXIT_SkeletalMesh;
-	Options->OriginalImportType = FBXIT_SkeletalMesh;
-	Options->bImportMaterials = bImportMaterials;
-	Options->bImportTextures = bImportTextures;
-	Options->bImportAnimations = bImportAnimations;
-	Options->bCreatePhysicsAsset = bCreatePhysicsAsset;
-	if (Skeleton)
-	{
-		Options->Skeleton = Skeleton;
-	}
-
-	UFbxFactory* Factory = NewObject<UFbxFactory>();
-	return UE::ToolsetRegistry::ImportAsset(FolderPath, AssetName, SourceFile, Factory, Options);
+	return UE::EditorToolset::ImportMeshFile(FolderPath, AssetName, SourceFile, bImportMaterials, bImportTextures,
+		bReplaceExisting, bSave, USkeletalMesh::StaticClass(),
+		[Skeleton, bImportAnimations, bCreatePhysicsAsset](UInterchangeGenericAssetsPipeline& Pipeline)
+		{
+			// Forces the mesh type the way UInterchangeGenericMeshPipeline does for a custom LOD
+			// import, so the project's mesh-type gates cannot leave the import with no SkeletalMesh.
+			if (Pipeline.CommonMeshesProperties)
+			{
+				Pipeline.CommonMeshesProperties->ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_SkeletalMesh;
+				Pipeline.CommonMeshesProperties->bConvertStaticsWithAnimatedTransformToSkeletals = false;
+			}
+			if (Pipeline.CommonSkeletalMeshesAndAnimationsProperties)
+			{
+				Pipeline.CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations = false;
+				Pipeline.CommonSkeletalMeshesAndAnimationsProperties->Skeleton = Skeleton;
+				// Auto-select replaces Skeleton with one found in the destination folder, so it only
+				// applies when the caller left the choice to the project's pipeline.
+				if (Skeleton)
+				{
+					Pipeline.CommonSkeletalMeshesAndAnimationsProperties->bTryAutoSelectSkeleton = false;
+				}
+			}
+			if (Pipeline.MeshPipeline)
+			{
+				Pipeline.MeshPipeline->bImportSkeletalMeshes = true;
+				Pipeline.MeshPipeline->bImportStaticMeshes = false;
+				Pipeline.MeshPipeline->bCreatePhysicsAsset = bCreatePhysicsAsset;
+			}
+			if (Pipeline.AnimationPipeline)
+			{
+				Pipeline.AnimationPipeline->bImportAnimations = bImportAnimations;
+			}
+		});
 }
 
 int32 USkeletalMeshToolset::GetLodCount(USkeletalMesh* Mesh)
