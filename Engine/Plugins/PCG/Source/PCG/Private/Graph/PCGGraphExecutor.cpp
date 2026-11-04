@@ -2571,10 +2571,6 @@ void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, FTaskIds& ResultsToM
 	constexpr uint32 DefaultHashForNoInputPin = 955333;
 	constexpr uint32 DefaultHashForNoOutputPin = 999983;
 
-	// Hoisted out of loop for performance reasons.
-	TArray<FPCGTaggedData, TInlineAllocator<16>> InputDataOnPin;
-	TArray<FPCGCrc, TInlineAllocator<16>> InputDataCrcsOnPin;
-	
 	if(Task.Inputs.Num() > 0)
 	{
 		PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
@@ -2617,26 +2613,24 @@ void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, FTaskIds& ResultsToM
 			// Note: The input data CRC will already contain the output pin (calculated in element post execute).
 			if (Input.UpstreamPin.IsSet())
 			{
-				InputDataOnPin.Reset();
-				InputDataCrcsOnPin.Reset();
-				InputCollection.GetInputsAndCrcsByPin(Input.UpstreamPin.GetValue().Label, InputDataOnPin, InputDataCrcsOnPin);
+				// Append directly to avoid copying each tagged datum and its string tags through a temporary array.
+				const int32 DataCrcOffset = Task.TaskInput.DataCrcs.Num();
+				InputCollection.GetInputsAndCrcsByPin(Input.UpstreamPin.GetValue().Label, Task.TaskInput.TaggedData, Task.TaskInput.DataCrcs);
+				const int32 NumAddedData = Task.TaskInput.TaggedData.Num() - TaggedDataOffset;
+				const int32 NumAddedCrcs = Task.TaskInput.DataCrcs.Num() - DataCrcOffset;
+				check(NumAddedCrcs == 0 || NumAddedData == NumAddedCrcs);
 
-				if (!InputDataOnPin.IsEmpty())
+				// Proceed carefully when adding data items - if pin is single-data, only keep the first item.
+				if (!bAllowMultipleData && NumAddedData > 1)
 				{
-					// Proceed carefully when adding data items - if pin is single-data, only add first item.
-					check(InputDataCrcsOnPin.IsEmpty() || InputDataOnPin.Num() == InputDataCrcsOnPin.Num());
+					Task.TaskInput.TaggedData.SetNum(TaggedDataOffset + 1, EAllowShrinking::No);
+					Task.TaskInput.DataCrcs.SetNum(DataCrcOffset + FMath::Min(1, NumAddedCrcs), EAllowShrinking::No);
+					LogDiscardedData(Input.DownstreamPin);
+				}
 
-					const int NumberDataItemsToTake = bAllowMultipleData ? InputDataOnPin.Num() : 1;
-
-					Task.TaskInput.AddDataForPin(
-						MakeArrayView(InputDataOnPin.GetData(), NumberDataItemsToTake),
-						MakeArrayView(InputDataCrcsOnPin.GetData(), FMath::Min(NumberDataItemsToTake, InputDataCrcsOnPin.Num())),
-						InputPinLabelCrc);
-
-					if (NumberDataItemsToTake < InputDataOnPin.Num())
-					{
-						LogDiscardedData(Input.DownstreamPin);
-					}
+				for (int32 DataCrcIndex = DataCrcOffset; DataCrcIndex < Task.TaskInput.DataCrcs.Num(); ++DataCrcIndex)
+				{
+					Task.TaskInput.DataCrcs[DataCrcIndex].Combine(InputPinLabelCrc);
 				}
 			}
 			else

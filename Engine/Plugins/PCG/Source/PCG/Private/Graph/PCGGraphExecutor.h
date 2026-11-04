@@ -160,6 +160,10 @@ private:
 	friend class UPCGEngineSubsystem;
 	friend class IPCGBaseSubsystem;
 
+#if WITH_EDITOR
+	friend class FPCGGraphExecutorTaskInputTest;
+#endif
+
 	IPCGBaseSubsystem* GetSubsystem() const;
 
 	FPCGPerExecutionCache PerExecutionCache;
